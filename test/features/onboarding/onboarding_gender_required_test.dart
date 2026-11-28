@@ -17,10 +17,23 @@ void main() {
     expect(v(name: ' '), 'ob_err_name');
     expect(v(phone: '12345'), 'ob_phone_required');
   });
-  // Эга 2026-11-03: туғилган сана ҳам МАЖБУРИЙ.
-  test('туғилган сана мажбурий: бўш — ob_err_birth_required', () {
-    expect(v(gender: 'female', birth: ''), 'ob_err_birth_required');
-    expect(v(gender: 'female', birth: '   '), 'ob_err_birth_required');
+  // Эга 2026-11-29: туғилган сана ИХТИЁРИЙ (2026-11-03 даги «мажбурий» бекор).
+  test('туғилган сана ихтиёрий: бўш ёки фақат бўшлиқ — ўтади', () {
+    expect(v(gender: 'female', birth: ''), isNull);
+    expect(v(gender: 'male', birth: '   '), isNull);
+  });
+  test('сана бўш бўлса ҳам жинс барибир мажбурий', () {
+    expect(v(birth: ''), 'ob_err_gender');
+  });
+  test('чегара: бугун ва 01.01.1900 — ўтади; эртага — ўтмайди', () {
+    final now = DateTime.now();
+    expect(v(gender: 'female', birth: '${now.day}.${now.month}.${now.year}'), isNull);
+    expect(v(gender: 'female', birth: '01.01.1900'), isNull);
+    final tomorrow = DateTime(now.year, now.month, now.day + 1);
+    expect(v(gender: 'female', birth: '${tomorrow.day}.${tomorrow.month}.${tomorrow.year}'), 'ob_birth_invalid_format');
+  });
+  test('чала киритилган сана — ўтмайди (бўш ҳисобланмайди)', () {
+    expect(v(gender: 'female', birth: '15.05'), 'ob_birth_invalid_format');
   });
   test('туғилган сана: нотўғри формат, келажак, 1900 дан олдин — ўтмайди; тўғри — ўтади', () {
     expect(v(gender: 'female', birth: '15.05.1995'), isNull);

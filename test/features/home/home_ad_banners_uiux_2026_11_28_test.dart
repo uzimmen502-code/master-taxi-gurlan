@@ -12,6 +12,7 @@ import 'package:ava_gurlan/features/home/widgets/home_markets_block.dart';
 import 'package:ava_gurlan/features/markets/domain/market_taxonomy.dart';
 import 'package:ava_gurlan/features/tv_market/models/tv_clip.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -245,24 +246,69 @@ void main() {
     });
   });
 
-  group('баннер матни кичраймайди (эга 2026-11-29)', () {
-    test('42 px: изоҳ бор — сарлавҳа 1 + изоҳ 1; изоҳ йўқ — сарлавҳа 2', () {
-      expect(homeBannerTextLines(maxHeight: 42, hasCaption: true), (titleLines: 1, showCaption: true));
+  group('баннер матни кичраймайди ва сарлавҳа кесилмайди (эга 2026-11-29)', () {
+    test('42 px: сарлавҳа 2 қатор сўраса — 2 қатор тўлиқ, изоҳга жой йўқ; 1 қатор — изоҳ ҳам', () {
+      expect(homeBannerTextLines(maxHeight: 42, hasCaption: true, titleNeedsLines: 2), (titleLines: 2, showCaption: false));
+      expect(homeBannerTextLines(maxHeight: 42, hasCaption: true, titleNeedsLines: 1), (titleLines: 1, showCaption: true));
       expect(homeBannerTextLines(maxHeight: 42, hasCaption: false), (titleLines: 2, showCaption: false));
     });
-    test('чегара: 2 сарлавҳа + изоҳ айнан сиғса — 2 + 1', () {
+    test('чегара: 2 сарлавҳа + изоҳ айнан сиғса — 2 + 1, 1 px кам — изоҳ йўқ', () {
       const h = 16 * 1.2 * 2 + 13 * 1.2;
       expect(homeBannerTextLines(maxHeight: h, hasCaption: true), (titleLines: 2, showCaption: true));
-      expect(homeBannerTextLines(maxHeight: h - 1, hasCaption: true), (titleLines: 1, showCaption: true));
+      expect(homeBannerTextLines(maxHeight: h - 1, hasCaption: true), (titleLines: 2, showCaption: false));
     });
-    test('1.3 шрифтда изоҳга жой йўқ — изоҳ йўқолади, сарлавҳа 1 қатор (шрифт кичраймайди)', () {
+    test('1.3 шрифтда фақат 1 қатор сиғади — сарлавҳа 1 қатор «…», шрифт кичраймайди', () {
       expect(homeBannerTextLines(maxHeight: 42, hasCaption: true, textScaler: const TextScaler.linear(1.3)),
           (titleLines: 1, showCaption: false));
       expect(HomeInfoTicker.titleFontSize, 16);
       expect(HomeInfoTicker.captionFontSize, 13);
     });
+    testWidgets('«Мижозлар сизни AVAдан топсин» 360 px да 2 қаторда ТЎЛИҚ (Inter)', (t) async {
+      await _loadInter();
+      await _pump(t, SizedBox(height: HomeInfoTicker.height, child: HomeInfoTicker(ads: const [], onCta: () {})));
+      // Тестда таржима йўқ (калит чизилади) — ҳақиқий матн шу эн ва шрифтда ўлчанади.
+      final w = t.getSize(find.byKey(const ValueKey('home_banner_title'))).width;
+      final tp = TextPainter(
+        text: const TextSpan(text: 'Мижозлар сизни AVAдан топсин', style: TextStyle(fontFamily: 'Inter', fontSize: 16, fontWeight: FontWeight.w600, height: 1.2)),
+        textDirection: TextDirection.ltr,
+        maxLines: 2,
+      )..layout(maxWidth: w);
+      final needs = tp.computeLineMetrics().length;
+      expect(tp.didExceedMaxLines, isFalse);
+      tp.dispose();
+      expect(homeBannerTextLines(maxHeight: 42, hasCaption: true, titleNeedsLines: needs).titleLines, needs, reason: 'сарлавҳа тўлиқ');
+      final rp = t.renderObject<RenderParagraph>(find.byKey(const ValueKey('home_banner_title')));
+      expect(rp.didExceedMaxLines, isFalse);
+      expect(t.takeException(), isNull);
+    });
   });
 
+  for (final width in [360.0, 412.0]) {
+    testWidgets('«Вакансиялар: Бўш иш ўринлари» (узун, 3 тил, $width px): 2 қатор сарлавҳа → изоҳ 1 қатор, ҳеч қатор кесилмайди',
+        (t) async {
+      await _loadInter();
+      const titles = ['Вакансиялар: Бўш иш ўринлари', 'Vakansiyalar: Böş iş örinlari', 'Вакансии: свободные рабочие места'];
+      const caps = ['Иш берувчилардан янги иш ўринлари', 'Iş beruvçilardan yangi iş örinlari', 'Новые места от работодателей'];
+      for (var i = 0; i < 3; i++) {
+        await _pump(
+            t,
+            HomeLiteSection(title: 'T', cards: [
+              HomeLiteCardData(id: 'v', title: titles[i], caption: caps[i], icon: Icons.work, onTap: () {}),
+            ]),
+            width: width);
+        final titleR = t.getRect(find.byKey(const ValueKey('home_lite_title_v')));
+        final capR = t.getRect(find.byKey(const ValueKey('home_lite_caption_v')));
+        final card = t.getRect(find.byKey(const ValueKey('home_lite_card_v')));
+        final titleP = t.renderObject<RenderParagraph>(find.byKey(const ValueKey('home_lite_title_v')));
+        final lines = titleP.getBoxesForSelection(TextSelection(baseOffset: 0, extentOffset: titles[i].length)).map((b) => b.top).toSet().length;
+        final capText = t.widget<Text>(find.byKey(const ValueKey('home_lite_caption_v')));
+        expect(capText.maxLines, lines >= 2 ? 1 : 2, reason: '${titles[i]}: $lines қатор');
+        expect(capR.bottom, lessThanOrEqualTo(card.bottom - 1), reason: 'изоҳ вертикал кесилмайди');
+        expect(titleR.top, greaterThanOrEqualTo(card.top + 1));
+        expect(t.takeException(), isNull);
+      }
+    });
+  }
   testWidgets('карточка расми БУТУНЛАЙ кўринади: contain (ён бўшлиқ ўша расм cover билан тўлади)', (t) async {
     await _pump(
         t,

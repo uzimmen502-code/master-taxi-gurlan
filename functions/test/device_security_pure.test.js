@@ -130,6 +130,47 @@ check('P12 adminDecidable: 72 soat ichida pending/expired/cancelled — ha; hal 
     assert.strictEqual(ds.adminDecidable({ status: st, createdAt: ts(now - 1000) }, now), false, st);
   }
   assert.strictEqual(ds.adminDecidable({ status: 'pending' }, now), false, 'createdAt yo\'q');
+  // O'sha telefon qayta o'rnatilib avtomatik hal qilingan so'rov — admin qarori yo'q (ega 2026-11-28).
+  assert.strictEqual(ds.adminDecidable({ status: 'cancelled', resolution: 'same_device_reinstall', createdAt: ts(now - 1000) }, now), false);
+});
+
+check('P-R1 sameDeviceReinstall: yangi FID + yangi Build.fingerprint, androidId/brand/model/device/product bir xil → true', () => {
+  const re = { ...ANDROID, firebaseInstallationId: 'fid_reinstalled_999', fingerprint: 'samsung/a51/2026-12' };
+  assert.strictEqual(ds.sameDeviceReinstall(ANDROID, re), true);
+  assert.strictEqual(ds.sameInstall(ANDROID, re), false, 'sameInstall FID tufayli mos emas — shuning uchun yangi qoida');
+  // normalizatsiya: trim + kichik harf
+  assert.strictEqual(ds.sameDeviceReinstall(ANDROID, { ...re, brand: ' Samsung ', androidId: 'A1B2C3D4E5F6', platform: 'Android' }), true);
+});
+
+check('P-R2 sameDeviceReinstall: boshqa androidId / brand / model / device / product → false', () => {
+  for (const [k, v] of [['androidId', 'ffffffffffff'], ['brand', 'xiaomi'], ['model', 'SM-A525F'], ['device', 'a52'], ['product', 'a52xx']]) {
+    assert.strictEqual(ds.sameDeviceReinstall(ANDROID, { ...ANDROID, [k]: v }), false, k);
+  }
+});
+
+check('P-R3 sameDeviceReinstall: bo\'sh/qisqa/ma\'lum takroriy androidId, bo\'sh model, saqlanmagan fingerprint → false', () => {
+  assert.strictEqual(ds.sameDeviceReinstall({ ...ANDROID, androidId: '' }, { ...ANDROID, androidId: '' }), false);
+  assert.strictEqual(ds.sameDeviceReinstall({ ...ANDROID, androidId: 'abc12' }, { ...ANDROID, androidId: 'abc12' }), false);
+  assert.strictEqual(ds.sameDeviceReinstall({ ...ANDROID, androidId: '9774d56d682e549c' }, { ...ANDROID, androidId: '9774d56d682e549c' }), false);
+  assert.strictEqual(ds.sameDeviceReinstall({ ...ANDROID, device: '' }, { ...ANDROID, device: '' }), false);
+  assert.strictEqual(ds.sameDeviceReinstall(undefined, ANDROID), false);
+  assert.strictEqual(ds.sameDeviceReinstall({}, ANDROID), false);
+});
+
+check('P-R4 sameDeviceReinstall: web / iOS / platforma aralash → false', () => {
+  const web = { platform: 'web', androidId: '', model: 'UA', brand: 'Google Inc.', device: 'chrome', product: 'Win32' };
+  assert.strictEqual(ds.sameDeviceReinstall(web, web), false);
+  const ios = { platform: 'ios', androidId: '', hardwareId: 'VENDOR-1234', model: 'iPhone', brand: 'Apple', device: 'iPhone14,2', product: 'iOS' };
+  assert.strictEqual(ds.sameDeviceReinstall(ios, ios), false);
+  assert.strictEqual(ds.sameDeviceReinstall({ ...ANDROID, platform: '' }, ANDROID), false, 'saqlangan platforma bo\'sh');
+  assert.strictEqual(ds.sameDeviceReinstall(ANDROID, { ...ANDROID, platform: 'ios' }), false);
+});
+
+check('P-R5 «reinstalled» xabari — 3 til, ega matni, uz_Latn yangi harflar', () => {
+  const t = ds.texts('reinstalled');
+  assert.strictEqual(t.i18n.uz_Cyrl.body, 'Илова шу телефонда қайта ўрнатилди. Сиз эмасмисиз? Операторга мурожаат қилинг.');
+  assert.ok(/ş/.test(t.i18n.uz_Latn.body) && /ö/.test(t.i18n.uz_Latn.body));
+  assert.ok(t.i18n.ru.body.includes('оператору'));
 });
 
 const passed = results.filter(Boolean).length;

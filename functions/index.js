@@ -6718,6 +6718,50 @@ exports.checkDeviceBinding = authFunctions
       return trustedDevicePayload(phone, { sameInstall: true });
     }
 
+    // O'sha telefon, ilova qayta o'rnatilgan (FID yangi, androidId + brand/model/device/product
+    // bir xil) — ega 2026-11-28: so'rovsiz va admin ko'rigisiz bog'lanadi, ADMIN raqamlari ham;
+    // 24 s pul chiqimi bloki YO'Q. «Йўқ» bloki (shu qurilmadan) amal qiladi.
+    if (aliasBinding && deviceSecurity.sameDeviceReinstall(aliasBinding.fingerprint, fingerprint)) {
+      const devDenial = await deviceSec.sameDeviceDenial(phone, fingerprint);
+      if (devDenial.blocked) {
+        await deviceSec.logEvent({
+          ...evBase, action: 'attempt_denied_device', result: 'blocked_24h', prevHash: aliasHash,
+          note: deviceSecurity.RESOLUTION_REINSTALL,
+        });
+        return {
+          status: 'blocked',
+          reason: 'owner_rejected',
+          retryAfterMs: Math.max(0, devDenial.untilMs - Date.now()),
+          selfServeHint: 'owner_rejected',
+          code: 'DEVICE_DENIED_24H',
+          messages: deviceSecurity.messagesFor('DEVICE_DENIED_24H'),
+          message: 'Bu qurilmadan kirish hisob egasi tomonidan rad etildi.',
+        };
+      }
+      await forceDeviceBindingLink({
+        hash, phone, verifiedMethod: deviceSecurity.RESOLUTION_REINSTALL, fingerprint,
+        event: {
+          ...evBase,
+          action: deviceSecurity.RESOLUTION_REINSTALL,
+          result: 'linked',
+          note: privileged ? 'privileged_phone' : '',
+        },
+      });
+      let resolved = [];
+      try {
+        resolved = await deviceSec.resolveRequestsOnReinstall({ phone, hash, fingerprint });
+      } catch (e) {
+        console.error(JSON.stringify({ action: 'reinstall_resolve_requests_failed', err: String(e && e.message) }));
+      }
+      await deviceSec.notifyAccount(phone, 'reinstalled', { label },
+        { dataType: 'device_reinstalled' });
+      console.log(JSON.stringify({
+        action: deviceSecurity.RESOLUTION_REINSTALL, result: 'linked', phoneTail: phone.slice(-4),
+        privileged, resolvedRequests: resolved.length,
+      }));
+      return trustedDevicePayload(phone, { sameDeviceReinstall: true });
+    }
+
     if (autoHonored) {
       await forceDeviceBindingLink({
         hash, phone, verifiedMethod: 'admin_auto', fingerprint,

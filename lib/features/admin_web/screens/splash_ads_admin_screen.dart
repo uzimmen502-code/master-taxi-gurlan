@@ -2,13 +2,14 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
+import '../../../core/widgets/app_launch_splash.dart' show AppLaunchSplash;
 import '../../bread/services/bread_image_storage.dart';
 import '../../splash_ad/splash_ad.dart';
 import '../../splash_ad/splash_ad_prefetcher.dart' show SplashAdPrefetcher;
 import '../services/admin_splash_ads_service.dart';
 import '../utils/web_image_compress.dart';
 
-/// Админ — «Splash реклама» (эга 2026-11-28): илова очилишидаги 2 сониялик реклама ўрни.
+/// Админ — «Splash реклама» (эга 2026-11-28): илова очилишидаги реклама ўрни ([AppLaunchSplash.displayDuration], 5 с).
 ///
 /// Ёзиш фақат `adminUpsertSplashAd` / `adminDeleteSplashAd` (сервер текширади, `admin_audit`).
 /// Расм — `platform_images/` га юкланади (мавжуд каталог йўли, сервер фақат Firebase Storage ҳаволасини олади).
@@ -87,8 +88,8 @@ class _AdsTab extends StatelessWidget {
           return ListView(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
             children: [
-              const Text(
-                'Илова ҲАР очилганда 2 сония кўринади (ўтказиб юбориш йўқ). Бир нечта мос реклама бўлса — '
+              Text(
+                'Илова ҲАР очилганда ${AppLaunchSplash.displayDuration.inSeconds} сония кўринади (ўтказиб юбориш йўқ). Бир нечта мос реклама бўлса — '
                 'навбат билан, ОҒИРЛИК бўйича (пуллик: кунига тўланган сумма; админ рекламаси: шу ерда белгиланади, '
                 'сўм/кун эквиваленти). Мос реклама йўқ пайт — «Бу ерда сизнинг рекламангиз бўлиши мумкин». '
                 'Креативлар олдиндан юкланади (~3 соатда янгиланади).',
@@ -330,8 +331,8 @@ class _TariffTabState extends State<_TariffTab> {
           const Text('Splash — алоҳида реклама жойи (премиум тариф)',
               key: SplashAdsAdminScreen.premiumTitleKey, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
           const SizedBox(height: 4),
-          const Text(
-            'Илова очилишидаги 3 сониялик ўрин — ҳар очилишда биринчи кўринадиган энг қиммат реклама жойи. '
+          Text(
+            'Илова очилишидаги ${AppLaunchSplash.displayDuration.inSeconds} сониялик ўрин — ҳар очилишда биринчи кўринадиган энг қиммат реклама жойи. '
             'Нархи Бош экран каруселидаги ва AVA TV «Реклама ва эълонлар» тарифларидан алоҳида белгиланади '
             'ва улардан юқори бўлиши керак. Нархни фақат админ қўяди — тизимда сукут нарх йўқ.',
             style: TextStyle(color: Colors.black87),

@@ -486,7 +486,7 @@ class _AdminShellState extends State<AdminShell> {
       group: 'AVAGram ва танишув',
       label: 'Splash реклама',
       icon: Icons.campaign_outlined,
-      description: 'Илова очилишидаги 2 сониялик реклама (туман, муддат)',
+      description: 'Илова очилишидаги реклама (туман, муддат)',
     ),
     _AdminSection(
       group: 'AVAGram ва танишув',

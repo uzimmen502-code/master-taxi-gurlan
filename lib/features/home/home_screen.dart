@@ -1304,14 +1304,19 @@ class _HomeViewState extends State<_HomeView> {
   /// (реклама ҳам, «Реклама бериш» ҳам AVAGram'га олиб боради).
   Widget _adCarousel(HomeAdPlacement placement) {
     if (!HomeModuleGate.showInGrid('tv_market')) return const SizedBox.shrink();
-    return ValueListenableBuilder<List<TvClip>>(
+    return ValueListenableBuilder<bool>(
+      valueListenable: _adFeed.loaded,
+      builder: (context, loaded, _) => ValueListenableBuilder<List<TvClip>>(
       valueListenable: _adFeed.ads,
       builder: (context, ads, _) => HomeAdCarousel(
         placement: placement,
+        // Биринчи юклаш тугагунча скелет («Реклама бериш» лип этиб алмашмасин).
+        loading: !loaded,
         slides: [for (final c in ads) HomeAdSlide.fromClip(c)],
         // Реклама берувчи нишони — AVAGram'да шу реклама клипидан бошлаб (қидирувдаги клип йўли билан бир хил).
         onOpen: (i) => _push(TvMarketFeedScreen(initialClip: ads[i])),
         onAdvertise: () => _push(const TvPublishScreen()),
+      ),
       ),
     );
   }
@@ -1963,21 +1968,21 @@ class _HomeViewState extends State<_HomeView> {
                                 TvMarketFeedScreen(initialClip: clip),
                               ),
                             ),
-                            // «Барча хизматлар ›» (эга 2026-11-27): қидирув тагида, «Бозорлар»дан олдин
-                            // (аввал саҳифа охирида эди — у ердан олиб ташланди, битта қолди). Босилса —
-                            // барча модуллар (Нон, Сут, Гилам, Курьер, Менинг машинам, AVA AI …) эски
-                            // расмлари билан. Дарвоза: биронта кўринадиган хизмат бўлмаса — қатор йўқ.
-                            const SizedBox(height: AvaSpace.cardGap),
-                            HomeAllServicesHeader(
-                              items: homeRowServices(buildHomeServices(
-                                context,
-                                a: _serviceActions,
-                              )),
-                              onTap: _openAllServices,
-                            ),
                             // «Бозорлар» (эга 2026-11-20): 11 карточка эга тартибида, ҳар бири ўз дарвозаси билан.
                             // Эга 2026-11-28: саватча карточкаси Супермаркетдан кейин, «Заводлар» Улгуржидан кейин; «Аралаш бозор» карточкаси йўқ.
-                            HomeMarketsBlock(onOpen: _openHomeMarket, basketCard: _basketCard(), holidayMarketCard: _holidayMarketCard(), adminBypass: _smAdmin),
+                            HomeMarketsBlock(onOpen: _openHomeMarket, basketCard: _basketCard(), holidayMarketCard: _holidayMarketCard(), adminBypass: _smAdmin,
+                              // «Барча хизматлар ›» (эга 2026-11-28: «интерфейс ёзувига айлантир ва Бозорлар сарлавҳаси
+                              // қаторига ўнг томонига чеккага жойлаштир»): алоҳида қатор олиб ташланди — «Бозорлар»
+                              // сарлавҳаси қаторининг ўнг четида матн-ҳавола (битта). Босилса — барча модуллар эски
+                              // расмлари билан. Дарвоза: биронта кўринадиган хизмат бўлмаса — ҳавола йўқ.
+                              titleTrailing: HomeAllServicesHeader(
+                                items: homeRowServices(buildHomeServices(
+                                  context,
+                                  a: _serviceActions,
+                                )),
+                                onTap: _openAllServices,
+                              ),
+                            ),
                             // Реклама каруселлари (эга 2026-11-28): «Бозорлар» / «Эълон ва хизматлар» / «Транспорт» дан кейин.
                             _adCarousel(HomeAdPlacement.markets),
                             // Аралаш маҳсулот тасмаси — «Бозорлар»дан кейин (эга 2026-11-20 қайтарилди; аввалгидек).

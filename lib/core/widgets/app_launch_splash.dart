@@ -151,7 +151,7 @@ class _SplashAdOverlay extends StatelessWidget {
     final Widget content;
     if (ad != null && bytes != null) {
       content = ClipRRect(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(AvaRadius.banner),
         child: Image.memory(
           bytes,
           key: AppLaunchSplash.imageKey,
@@ -170,20 +170,26 @@ class _SplashAdOverlay extends StatelessWidget {
         children: [
           _Message(text: SplashAdTexts.placeholder(lang)),
           const SizedBox(height: 18),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.touch_app_rounded, color: AvaLight.brandInk, size: 22),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  SplashAdTexts.tapHint(lang),
-                  key: AppLaunchSplash.tapHintKey,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: AvaLight.brandInk, fontSize: 16, fontWeight: FontWeight.w600),
+          // UI/UX аудит 2026-11-28: белги матн БИЛАН бир қаторда (WidgetSpan) — аввал Row'да матн 2 қаторга
+          // ўтганда белги экран четида «осилиб» қоларди (ru, 360 px).
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Text.rich(
+              TextSpan(children: [
+                const WidgetSpan(
+                  alignment: PlaceholderAlignment.middle,
+                  child: Padding(
+                    padding: EdgeInsets.only(right: 8),
+                    child: Icon(Icons.touch_app_rounded, color: AvaLight.brandInk, size: 22),
+                  ),
                 ),
-              ),
-            ],
+                TextSpan(text: SplashAdTexts.tapHint(lang)),
+              ]),
+              key: AppLaunchSplash.tapHintKey,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                  fontFamily: AvaFont.family, color: AvaLight.brandInk, fontSize: 16, fontWeight: FontWeight.w600),
+            ),
           ),
         ],
       );
@@ -207,6 +213,8 @@ class _SplashAdOverlay extends StatelessWidget {
                   const Text(
                     BrandLabels.brand,
                     style: TextStyle(
+                      // UI/UX аудит 2026-11-28: splash MaterialApp'дан ташқарида — илова шрифти (Inter) аниқ берилади.
+                      fontFamily: AvaFont.family,
                       color: AvaLight.brandInk,
                       fontSize: 26,
                       fontWeight: FontWeight.w800,
@@ -223,7 +231,8 @@ class _SplashAdOverlay extends StatelessWidget {
                       ),
                       child: Text(
                         SplashAdTexts.adLabel(lang),
-                        style: const TextStyle(color: AvaLight.brandInk, fontSize: 12, fontWeight: FontWeight.w600),
+                        style: const TextStyle(
+                            fontFamily: AvaFont.family, color: AvaLight.brandInk, fontSize: 12, fontWeight: FontWeight.w600),
                       ),
                     ),
                 ],
@@ -268,6 +277,7 @@ class _Message extends StatelessWidget {
         maxLines: 6,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
+          fontFamily: AvaFont.family,
           color: AvaLight.brandInk,
           fontSize: large ? 28 : 24,
           fontWeight: FontWeight.w800,

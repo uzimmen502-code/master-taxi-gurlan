@@ -178,7 +178,7 @@ void main() {
     testWidgets('сукут матни + босиш ишораси; пастки «Реклама бериш» тугмаси ЙЎҚ (эга 2026-11-28), ўтказиш йўқ', (t) async {
       await t.pumpWidget(_app());
       expect(find.text('Бу ерда сизнинг рекламангиз бўлиши мумкин'), findsOneWidget);
-      expect(find.text('Босинг — реклама беринг'), findsOneWidget);
+      expect(find.textContaining('Босинг — реклама беринг', findRichText: true), findsOneWidget);
       expect(find.text('Реклама бериш'), findsNothing);
       expect(find.byType(FilledButton), findsNothing);
       for (final s in ['Ўтказиб юбориш', 'O\'tkazib yuborish', 'Пропустить', 'Skip']) {
@@ -204,12 +204,12 @@ void main() {
     testWidgets('3 тил: лотин (янги ҳарфлар) ва рус', (t) async {
       await t.pumpWidget(_app(lang: 'uz_Latn'));
       expect(find.text('Bu yerda sizning reklamangiz bölişi mumkin'), findsOneWidget);
-      expect(find.text('Bosing — reklama bering'), findsOneWidget);
+      expect(find.textContaining('Bosing — reklama bering', findRichText: true), findsOneWidget);
       await t.pump(const Duration(seconds: 3));
       await t.pumpWidget(const SizedBox());
       await t.pumpWidget(_app(lang: 'ru'));
       expect(find.text('Здесь может быть ваша реклама'), findsOneWidget);
-      expect(find.text('Нажмите, чтобы разместить рекламу'), findsOneWidget);
+      expect(find.textContaining('Нажмите, чтобы разместить рекламу', findRichText: true), findsOneWidget);
       await t.pump(const Duration(seconds: 3));
     });
 

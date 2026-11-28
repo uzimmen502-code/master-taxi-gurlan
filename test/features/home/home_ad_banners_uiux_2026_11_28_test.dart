@@ -1,0 +1,240 @@
+// UI/UX аудит 2026-11-28 (эга: «барча янги реклама банерлари UI/UX профессионал даражада» + «расм 100×64 қатъий»
+// + «ёзув телефон шрифтидан қатъи назар бир хил»): реклама каруселлари ва бош саҳифа карточкалари.
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:ava_gurlan/core/theme/app_theme.dart';
+import 'package:ava_gurlan/features/home/widgets/home_ad_carousel.dart';
+import 'package:ava_gurlan/features/home/widgets/home_lite_cards.dart';
+import 'package:ava_gurlan/features/home/widgets/home_markets_block.dart';
+import 'package:ava_gurlan/features/markets/domain/market_taxonomy.dart';
+import 'package:ava_gurlan/features/tv_market/models/tv_clip.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+Future<void> _loadInter() async {
+  final loader = FontLoader('Inter');
+  for (final w in ['Regular', 'Medium', 'SemiBold', 'Bold', 'ExtraBold']) {
+    final bytes = File('assets/fonts/Inter-$w.ttf').readAsBytesSync();
+    loader.addFont(Future.value(ByteData.view(bytes.buffer)));
+  }
+  await loader.load();
+}
+
+Map<String, dynamic> _lang(String l) =>
+    jsonDecode(File('assets/lang/$l.json').readAsStringSync()) as Map<String, dynamic>;
+
+HomeAdSlide _s(String id) => HomeAdSlide(id: id, title: 'T$id', subtitle: 'S$id');
+
+/// Lang калити ўрнига ҳақиқий матн (тестда AppLocalizations йўқ — `tr` калитни қайтаради).
+Future<void> _pump(WidgetTester t, Widget child, {double width = 360, double scale = 1.0}) async {
+  await t.binding.setSurfaceSize(Size(width, 800));
+  addTearDown(() => t.binding.setSurfaceSize(null));
+  await t.pumpWidget(_app(child, width: width, scale: scale));
+}
+
+Widget _app(Widget child, {double width = 360, double scale = 1.0}) => MaterialApp(
+      theme: AppTheme.light,
+      home: MediaQuery(
+        data: MediaQueryData(size: Size(width, 800), textScaler: TextScaler.linear(scale)),
+        child: Scaffold(body: Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: child)),
+      ),
+    );
+
+void main() {
+  group('реклама каруселлари', () {
+    testWidgets('матн масштаби 1.0 га қисилган (1.3 да ҳам) ва баландлик қатъий', (t) async {
+      for (final slides in [const <HomeAdSlide>[], [_s('a')], [_s('a'), _s('b')]]) {
+        await _pump(t, 
+          HomeAdCarousel(placement: HomeAdPlacement.markets, slides: slides, onOpen: (_) {}, onAdvertise: () {}),
+          scale: 1.3,
+        );
+        expect(t.takeException(), isNull);
+        final text = find.byType(Text).first;
+        expect(MediaQuery.textScalerOf(t.element(text)).scale(10), 10);
+        final box = t.getSize(find.byKey(const ValueKey('home_ad_carousel_markets')));
+        expect(box.height, HomeAdCarousel.height + 20, reason: 'юқори чет 20 + карта');
+        await t.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('N реклама — индикатор нуқталари (N та), жорийси алмашади; 1 реклама — индикатор йўқ', (t) async {
+      await _pump(t, HomeAdCarousel(
+          placement: HomeAdPlacement.markets, slides: [_s('a'), _s('b'), _s('c')], onOpen: (_) {}, onAdvertise: () {}));
+      expect(find.byKey(const ValueKey('home_ad_dots')), findsOneWidget);
+      for (var i = 0; i < 3; i++) {
+        expect(find.byKey(ValueKey('home_ad_dot_$i')), findsOneWidget);
+      }
+      double w(int i) => t.getSize(find.byKey(ValueKey('home_ad_dot_$i'))).width;
+      expect(w(0), greaterThan(w(1)), reason: 'жорийси кенгроқ');
+      await t.pump(HomeAdCarousel.defaultInterval);
+      await t.pumpAndSettle();
+      expect(w(1), greaterThan(w(0)));
+      await t.pumpWidget(const SizedBox());
+      await _pump(t, HomeAdCarousel(
+          placement: HomeAdPlacement.markets, slides: [_s('a')], onOpen: (_) {}, onAdvertise: () {}));
+      expect(find.byKey(const ValueKey('home_ad_dots')), findsNothing);
+      await t.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('10 та реклама (чегара) — нуқталар постер энига сиғади, тошиш йўқ', (t) async {
+      await _pump(t, HomeAdCarousel(
+          placement: HomeAdPlacement.markets,
+          slides: [for (var i = 0; i < HomeAdCarouselFeed.limit; i++) _s('$i')],
+          onOpen: (_) {},
+          onAdvertise: () {}));
+      expect(t.takeException(), isNull);
+      expect(t.getSize(find.byKey(const ValueKey('home_ad_dots'))).width, lessThanOrEqualTo(kHomeAdPosterWidth));
+      await t.pumpWidget(const SizedBox());
+    });
+
+    test('автоматик айланиш жойлашув бўйича кечикиш билан (учаласи бир лаҳзада алмашмайди)', () {
+      expect(homeAdCarouselStagger(HomeAdPlacement.markets), 0);
+      expect(homeAdCarouselStagger(HomeAdPlacement.services), closeTo(1 / 3, 1e-9));
+      expect(homeAdCarouselStagger(HomeAdPlacement.transport), closeTo(2 / 3, 1e-9));
+    });
+
+    testWidgets('services карусели ⅓ интервалдан кейин биринчи марта ўтади', (t) async {
+      await _pump(t, HomeAdCarousel(
+          placement: HomeAdPlacement.services, slides: [_s('a'), _s('b'), _s('c')], onOpen: (_) {}, onAdvertise: () {}));
+      Finder slide(String id) => find.byKey(ValueKey('home_ad_slide_$id'));
+      bool visible(String id) => slide(id).evaluate().isNotEmpty && (t.getTopLeft(slide(id)).dx - 16).abs() < 1;
+      expect(visible('b'), isTrue);
+      await t.pump(const Duration(milliseconds: 1300));
+      expect(visible('b'), isTrue, reason: '⅓ × 4 с ≈ 1.33 с ҳали ўтмади');
+      await t.pump(const Duration(milliseconds: 100));
+      await t.pumpAndSettle();
+      expect(visible('c'), isTrue);
+      await t.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('loading — скелет («Реклама бериш» ҳам, слайд ҳам йўқ)', (t) async {
+      await _pump(t, HomeAdCarousel(
+          placement: HomeAdPlacement.markets, slides: const [], loading: true, onOpen: (_) {}, onAdvertise: () {}));
+      expect(find.byKey(const ValueKey('home_ad_skeleton')), findsOneWidget);
+      expect(find.byKey(const ValueKey('home_ad_placeholder')), findsNothing);
+      await t.pumpWidget(const SizedBox());
+    });
+
+    test('HomeAdCarouselFeed.loaded: муваффақият ва хатода true', () async {
+      final ok = HomeAdCarouselFeed(load: () async => <TvClip>[]);
+      expect(ok.loaded.value, isFalse);
+      await ok.refresh();
+      expect(ok.loaded.value, isTrue);
+      ok.dispose();
+      final bad = HomeAdCarouselFeed(load: () async => throw StateError('offline'));
+      await bad.refresh();
+      expect(bad.loaded.value, isTrue, reason: 'хато — «Реклама бериш» ўрни кўринсин');
+      bad.dispose();
+    });
+
+    testWidgets('тармоқ осилса — loadedTimeout дан кейин скелет ёпилади', (t) async {
+      final never = HomeAdCarouselFeed(load: () => Future<List<TvClip>>.delayed(const Duration(hours: 1), () => []));
+      never.refresh();
+      await t.pump(HomeAdCarouselFeed.loadedTimeout - const Duration(milliseconds: 1));
+      expect(never.loaded.value, isFalse);
+      await t.pump(const Duration(milliseconds: 2));
+      expect(never.loaded.value, isTrue);
+      await t.pump(const Duration(hours: 1));
+      never.dispose();
+    });
+
+    for (final width in [360.0, 412.0]) {
+      testWidgets('«Реклама бериш» матни 3 тилда КЕСИЛМАЙДИ ($width px, Inter)', (t) async {
+        await _loadInter();
+        for (final l in ['uz_Cyrl', 'uz_Latn', 'ru']) {
+          final title = _lang(l)['home_ad_slot_title'] as String;
+          // Карусел калитни чизади — ўлчаш учун ҳақиқий матнни шу стилда, шу энда ўлчаймиз.
+          await _pump(t, 
+              HomeAdCarousel(placement: HomeAdPlacement.markets, slides: const [], onOpen: (_) {}, onAdvertise: () {}),
+              width: width);
+          final w = t.getSize(find.byKey(const ValueKey('home_ad_placeholder_title'))).width;
+          final style = t.widget<Text>(find.byKey(const ValueKey('home_ad_placeholder_title'))).style!;
+          final tp = TextPainter(
+            text: TextSpan(text: title, style: style.copyWith(fontFamily: 'Inter')),
+            textDirection: TextDirection.ltr,
+            maxLines: 3,
+          )..layout(maxWidth: w);
+          expect(tp.didExceedMaxLines, isFalse, reason: '$l: «$title» $w px да 3 қаторга сиғиши керак');
+          tp.dispose();
+          await t.pumpWidget(const SizedBox());
+        }
+      });
+    }
+  });
+
+  group('«Барча хизматлар ›» — «Бозорлар» сарлавҳаси қаторининг ўнг четида (эга 2026-11-28)', () {
+    const link = SizedBox(key: ValueKey('trail'), width: 120, height: 48);
+    HomeLiteCardData d(String id) => HomeLiteCardData(id: id, title: id, caption: '', icon: Icons.add, onTap: () {});
+
+    testWidgets('сарлавҳа билан бир қаторда, ўнг четда; қатор 48; сарлавҳа матни аввалги жойида', (t) async {
+      await _pump(t, HomeLiteSection(title: 'Бозорлар', cards: [d('a')], titleTrailing: link));
+      final title = t.getRect(find.byKey(const ValueKey('home_lite_section_title')));
+      final trail = t.getRect(find.byKey(const ValueKey('trail')));
+      expect(trail.right, 360 - 16, reason: 'контент ўнг четида');
+      expect((trail.center.dy - title.center.dy).abs(), lessThan(1), reason: 'бир қаторда');
+      expect(trail.height, kHomeLiteTrailingRowHeight);
+      // Трейлингсиз бўлимда сарлавҳа юқоридан 20; трейлинг билан ҳам ±2 px.
+      await _pump(t, HomeLiteSection(title: 'Бозорлар', cards: [d('a')]));
+      final plain = t.getRect(find.byKey(const ValueKey('home_lite_section_title')));
+      expect((title.top - plain.top).abs(), lessThanOrEqualTo(2));
+    });
+
+    testWidgets('бозор карточкаси йўқ — ҳавола барибир ўнг четда қолади', (t) async {
+      await _pump(
+          t,
+          HomeMarketsBlock(
+            onOpen: (_) {},
+            isVisible: (_) => false,
+            loadTaxonomy: () async => MarketTaxonomy.fromMap(const {'version': 1, 'markets': {}}),
+            titleTrailing: link,
+          ));
+      expect(find.byKey(const ValueKey('home_lite_section_title')), findsNothing);
+      expect(t.getRect(find.byKey(const ValueKey('trail'))).right, 360 - 16);
+    });
+
+    testWidgets('трейлинг йўқ — эски жойлашув (оралиқ 10)', (t) async {
+      await _pump(t, HomeLiteSection(title: 'X', cards: [d('a')]));
+      final title = t.getRect(find.byKey(const ValueKey('home_lite_section_title')));
+      final card = t.getRect(find.byKey(const ValueKey('home_lite_card_a')));
+      expect(card.top - title.bottom, AvaSpace.cardGap);
+    });
+  });
+
+  group('бош саҳифа карточкаси: изоҳ қаторлари', () {
+    const style = TextStyle(fontSize: 16, fontWeight: FontWeight.w600, height: 1.25);
+    testWidgets('сарлавҳа 1 қатор — изоҳ 2; сарлавҳа 2 қатор — изоҳ 1 (чегара: айнан сиғадиган эн)', (t) async {
+      expect(homeLiteCaptionMaxLines(title: 'Такси', titleStyle: style, maxWidth: 200), 2);
+      expect(homeLiteCaptionMaxLines(title: 'Юк ташиш — шаҳарлараро / халқаро', titleStyle: style, maxWidth: 150), 1);
+      final tp = TextPainter(
+          text: const TextSpan(text: 'Гўшт бозори', style: style), textDirection: TextDirection.ltr)
+        ..layout();
+      final exact = tp.width;
+      tp.dispose();
+      expect(homeLiteCaptionMaxLines(title: 'Гўшт бозори', titleStyle: style, maxWidth: exact + 0.5), 2);
+      expect(homeLiteCaptionMaxLines(title: 'Гўшт бозори', titleStyle: style, maxWidth: exact - 4), 1);
+    });
+
+    testWidgets('360 px, 1.3: ҳамма карточка бир хил 76, тошиш йўқ, расм 100×64', (t) async {
+      await _loadInter();
+      HomeLiteCardData d(String id, String title, String cap) =>
+          HomeLiteCardData(id: id, title: title, caption: cap, icon: Icons.add, onTap: () {});
+      await _pump(t, 
+        HomeLiteSection(title: 'Транспорт', cards: [
+          d('a', 'Такси', 'Шаҳар ва туман ичида тез такси, арзон нархларда, кечаю кундуз'),
+          d('b', 'Юк ташиш — шаҳарлараро / халқаро', 'Вилоятлар ва чет элга юк жўнатиш'),
+          d('c', 'Мол', ''),
+        ]),
+        scale: 1.3,
+      );
+      expect(t.takeException(), isNull);
+      for (final id in ['a', 'b', 'c']) {
+        expect(t.getSize(find.byKey(ValueKey('home_lite_card_$id'))).height, kHomeLiteCardHeight);
+        expect(t.getSize(find.byKey(ValueKey('home_lite_image_$id'))), const Size(100, 64));
+      }
+      expect(t.widget<Text>(find.byKey(const ValueKey('home_lite_caption_a'))).maxLines, 2);
+      expect(t.widget<Text>(find.byKey(const ValueKey('home_lite_caption_b'))).maxLines, 1);
+    });
+  });
+}

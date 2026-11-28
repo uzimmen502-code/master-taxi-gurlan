@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:ava_gurlan/core/service_config_holder.dart';
+import 'package:ava_gurlan/core/theme/ava_tokens.dart';
 import 'package:ava_gurlan/features/home/widgets/home_services_olx_row.dart';
 import 'package:ava_gurlan/features/home/widgets/service_spotlight_item.dart';
 import 'package:ava_gurlan/models/service_module_config.dart';
@@ -28,8 +29,8 @@ void main() {
     ServiceSpotlightItem item(String id) =>
         ServiceSpotlightItem(moduleId: id, label: id, onTap: () {}, icon: Icons.circle);
 
-    // Эга 2026-11-27: ёзув «Барча хизматлар» (home_services_all_title), 16/600, тўлиқ энли қатор + стрелка.
-    testWidgets('16/600 + стрелка, босилса — барча хизматлар; плиткалар йўқ', (t) async {
+    // Эга 2026-11-28: интерфейс ёзуви (ҳавола) — 14/600 brandText + стрелка, тугма кўриниши йўқ, босиш ≥ 48.
+    testWidgets('ҳавола 14/600 brandText + стрелка, босилса — барча хизматлар; плиткалар йўқ', (t) async {
       ServiceConfigHolder.setForTest(
         defaults: ServiceModuleConfig({'jobs': ModuleStatus.enabled}),
         enforce: true,
@@ -42,17 +43,19 @@ void main() {
       expect(find.text('home_services_all_title'), findsOneWidget);
       expect(find.text('home_services_spotlight_title'), findsNothing);
       expect(find.byKey(const ValueKey('home_all_services_chevron')), findsOneWidget);
-      expect(HomeAllServicesHeader.titleStyle.fontSize, 16);
+      expect(HomeAllServicesHeader.titleStyle.fontSize, 14);
       expect(HomeAllServicesHeader.titleStyle.fontWeight, FontWeight.w600);
       final title = t.widget<Text>(find.byKey(const ValueKey('home_all_services_title')));
-      expect(title.style?.fontSize, 16);
+      expect(title.style?.fontSize, 14);
+      expect(title.style?.color, AvaLight.brandText);
+      expect(find.descendant(of: find.byKey(const ValueKey('home_all_services_header')), matching: find.byType(Material)), findsNothing, reason: 'тугма фони/чегараси йўқ');
       expect(title.style?.fontWeight, FontWeight.w600);
       expect(find.byType(ListView), findsNothing);
       await t.tap(find.byKey(const ValueKey('home_all_services_header')));
       expect(taps, 1);
       expect(t.getSize(find.byKey(const ValueKey('home_all_services_header'))).height, greaterThanOrEqualTo(48));
-      // Тўлиқ энли: стрелка ўнг четда (800 px экран).
-      expect(t.getTopRight(find.byKey(const ValueKey('home_all_services_chevron'))).dx, greaterThan(760));
+      expect(t.getSize(find.byKey(const ValueKey('home_all_services_header'))).width, greaterThanOrEqualTo(48));
+      expect(t.getSize(find.byKey(const ValueKey('home_all_services_header'))).width, lessThan(400), reason: 'ихчам ҳавола, тўлиқ энли қатор эмас');
     });
 
     testWidgets('дарвоза: биронта кўринадиган хизмат йўқ — сарлавҳа ҳам йўқ', (t) async {

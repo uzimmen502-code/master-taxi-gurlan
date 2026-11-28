@@ -328,9 +328,10 @@ class ServiceCircleBadge extends StatelessWidget {
 // ─────────────────────────────────────────────────────────────────────
 
 const _kServiceImages = <String, String>{
-  'local_taxi': 'assets/images/services/service_taxi_local.png',
+  // Эга 2026-11-28: маҳаллий ва маршрут такси — бош экрандаги «Транспорт» карточкаси расми.
+  'local_taxi': 'assets/images/home/card_local_taxi_v1.webp',
   'intercity': 'assets/images/home/card_intercity_v1.webp',
-  'marshrut': 'assets/images/services/service_marshrut.png',
+  'marshrut': 'assets/images/home/card_marshrut_v1.webp',
   'yuk_local': 'assets/images/home/card_yuk_local_v1.webp',
   'yuk_intercity': 'assets/images/home/card_yuk_intercity_v1.webp',
   // Эга 2026-11-28: intercity, yuk_local, yuk_intercity, restaurants, jobs, cheap_products_home — эски кичик

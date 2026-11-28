@@ -80,9 +80,9 @@ void main() {
     final between = src.substring(header, block);
     expect(between.contains('HomeMarketSection('), isFalse);
     expect(src.contains('onTap: _openAllServices'), isTrue);
-    // Экран — тўлиқ каталог (эски расмлар шу ерда).
+    // Экран — тўлиқ каталог, эга 2026-11-28: курьер тугмасисиз (allServicesScreenItems).
     expect(
-      RegExp(r'AllServicesScreen\(\s*items: buildHomeServices\(context, a: _serviceActions\)')
+      RegExp(r'AllServicesScreen\(\s*items: allServicesScreenItems\(buildHomeServices\(context, a: _serviceActions\)\)')
           .hasMatch(src),
       isTrue,
     );

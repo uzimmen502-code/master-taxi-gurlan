@@ -97,6 +97,16 @@ List<ServiceSpotlightItem> homeRowServices(List<ServiceSpotlightItem> all) => [
         if (!kHomeRowExcludedServiceIds.contains(e.moduleId)) e,
     ];
 
+/// «Барча хизматлар» экранида яширилган хизматлар (эга 2026-11-28: курьер тугмаси).
+/// Модулнинг ўзи ёпилмайди — бошқа кириш жойлари ўзгармайди.
+const Set<String> kAllServicesHiddenIds = {'courier'};
+
+/// «Барча хизматлар» экрани учун рўйхат: [kAllServicesHiddenIds] дан ташқари.
+List<ServiceSpotlightItem> allServicesScreenItems(List<ServiceSpotlightItem> all) => [
+      for (final e in all)
+        if (!kAllServicesHiddenIds.contains(e.moduleId)) e,
+    ];
+
 /// Иловадаги барча хизматлар — тартиби билан.
 ///
 /// Кўринадиганини филтрлаш чақирувчида (`HomeModuleGate.showInGrid`).
@@ -108,7 +118,8 @@ List<ServiceSpotlightItem> buildHomeServices(
     ServiceSpotlightItem(
       moduleId: 'local_taxi',
       label: context.tr('home_module_local'),
-      imagePath: 'assets/images/services/service_taxi_local.png',
+      // Эга 2026-11-28: бош экрандаги «Транспорт» карточкаси расми билан бир хил.
+      imagePath: 'assets/images/home/card_local_taxi_v1.webp',
       onTap: () => a.openModule(
         HomeModulesCatalog.byId('local_taxi'),
       ),
@@ -124,7 +135,8 @@ List<ServiceSpotlightItem> buildHomeServices(
     ServiceSpotlightItem(
       moduleId: 'marshrut',
       label: context.tr('home_module_marshrut'),
-      imagePath: 'assets/images/services/service_marshrut.png',
+      // Эга 2026-11-28: бош экрандаги «Транспорт» карточкаси расми билан бир хил.
+      imagePath: 'assets/images/home/card_marshrut_v1.webp',
       onTap: () => a.openModule(
         HomeModulesCatalog.byId('marshrut'),
       ),

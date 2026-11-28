@@ -348,6 +348,37 @@ const linkMsg = (tgId, code) => ({ message: { chat: { id: tgId }, from: { id: tg
     assert.strictEqual((await openTopUps()).length, 0);
   });
 
+  // ─── Telegram /withdraw: tug'ilgan sana (ega 2026-11-29) ─────────────
+  const wdMsg = (tgId, amount) => ({
+    message: { chat: { id: tgId }, from: { id: tgId, username: `u${tgId}` }, text: `/withdraw ${amount}` },
+  });
+  const wdCount = async () => (await db.collection('wallet_withdraw_requests').get()).size;
+  await check('B1 Telegram /withdraw: tug\'ilgan sana yo\'q — ariza YARATILMAYDI, sabab aytiladi', async () => {
+    await reset();
+    await db.collection('telegram_links').doc('930').set({ uid: USER, status: 'active' });
+    sent.length = 0;
+    await hook({ secretEnv: SECRET, header: SECRET, body: wdMsg(930, 20000) });
+    assert.strictEqual(await wdCount(), 0);
+    assert.ok(said().includes('Пул ечиш учун туғилган кунингизни киритинг'), `xabar: ${said()}`);
+  });
+  await check('B2 Telegram /withdraw: sana bor — ariza pending (o\'zgarmagan yo\'l)', async () => {
+    await reset();
+    await db.collection('users').doc(USER).set({ birthDate: '1990-01-01' }, { merge: true });
+    await db.collection('telegram_links').doc('930').set({ uid: USER, status: 'active' });
+    await hook({ secretEnv: SECRET, header: SECRET, body: wdMsg(930, 20000) });
+    const all = (await db.collection('wallet_withdraw_requests').get()).docs.map((d) => d.data());
+    assert.strictEqual(all.length, 1);
+    assert.strictEqual(all[0].status, 'pending');
+    assert.strictEqual(all[0].source, 'telegram');
+  });
+  await check('B3 Telegram /withdraw: sana yo\'q, lekin payoutKycVerified — ariza pending', async () => {
+    await reset();
+    await db.collection('users').doc(USER).set({ payoutKycVerified: true }, { merge: true });
+    await db.collection('telegram_links').doc('930').set({ uid: USER, status: 'active' });
+    await hook({ secretEnv: SECRET, header: SECRET, body: wdMsg(930, 20000) });
+    assert.strictEqual(await wdCount(), 1);
+  });
+
   const passed = results.filter(Boolean).length;
   const failed = results.length - passed;
   console.log(`\n${passed} passed, ${failed} failed`);

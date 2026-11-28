@@ -231,10 +231,13 @@ async function main() {
     assert.strictEqual(p.deliveryDays, 20);
   });
 
-  await check('F1 fayl xatolari: xlsx emas, sarlavha yo\'q, 501 qator', async () => {
+  await check('F1 fayl xatolari: xlsx emas, sarlavha yo\'q, 1001 qator; uzun xato qatorlar — TOO_MANY_ROWS (ega 2026-11-28)', async () => {
     await expectCode(call('wholesaleImportPreview', { market: 'wholesale', fileBase64: Buffer.from('not xlsx data here').toString('base64'), clientRequestId: rid() }, SELLER), 'FILE_NOT_XLSX');
-    const many = Array.from({ length: 501 }, (_, i) => row({ sku: `M-${i}` }));
+    const many = Array.from({ length: 1001 }, (_, i) => row({ sku: `M-${i}` }));
     await expectCode(call('wholesaleImportPreview', { market: 'wholesale', fileBase64: await xlsxB64('wholesale', many), clientRequestId: rid() }, SELLER), 'TOO_MANY_ROWS');
+    // 1000 qator, har biri uzun (xato) SKU + sarlavha: partiya hujjati 1 MiB'dan oshardi — rad, hujjat yozilmaydi.
+    const fat = Array.from({ length: 1000 }, (_, i) => row({ sku: `F${i}-${'x'.repeat(150)}`, title: 'Ж'.repeat(300) }));
+    await expectCode(call('wholesaleImportPreview', { market: 'wholesale', fileBase64: await xlsxB64('wholesale', fat), clientRequestId: rid() }, SELLER), 'TOO_MANY_ROWS');
   });
 
   await check('Q1 kunlik chegara: 10-chi o\'tadi, 11-chi DAILY_LIMIT; ertasi kun — yana', async () => {

@@ -43,7 +43,8 @@ async function wipe(col) {
 async function reset() {
   await Promise.all(['users', 'settings', 'admin_audit', 'wallet_withdraw_requests',
     'wallet_topup_requests', ledger.COL_JOURNAL, ledger.COL_ACCOUNTS].map(wipe));
-  await db.collection('users').doc(USER).set({ role: 'user', phone: USER, name: 'Test', bonusBalance: 100000 });
+  // Ega 2026-11-29: pul yechish uchun tug'ilgan sana kerak (KYC_BIRTH_DATE_REQUIRED).
+  await db.collection('users').doc(USER).set({ role: 'user', phone: USER, name: 'Test', birthDate: '1990-01-01', bonusBalance: 100000 });
   // Ledger проекцияси мос (passenger_credit == bonusBalance) — акс ҳолда
   // эски авто йўл ledger текширувида йиқилиб, тест ҳеч нарсани исботламасди.
   await db.collection(ledger.COL_ACCOUNTS).doc(ledger.passengerCreditAccount(USER))
@@ -138,6 +139,52 @@ const bal = async (uid) => (await db.collection('users').doc(uid).get()).data().
       phone: USER, amount: 20000, payoutCardNumber: CARD, payoutCardHolder: 'X',
     }, anonCtx), 'permission-denied');
     assert.strictEqual((await db.collection('wallet_withdraw_requests').get()).size, 0);
+  });
+
+  // ─── Tug'ilgan sana (ega 2026-11-29: «Pul olish uchun tug'ilgan kunni kiritish kerak») ───
+  const wdReq = () => fns.requestWalletWithdraw.run({
+    phone: USER, amount: 20000, payoutCardNumber: CARD, payoutCardHolder: 'Test User',
+  }, ctxOf(USER));
+  for (const [label, patch] of [
+    ['maydon yo\'q', { birthDate: admin.firestore.FieldValue.delete() }],
+    ['bo\'sh satr', { birthDate: '' }],
+    ['faqat probel', { birthDate: '   ' }],
+    ['null', { birthDate: null }],
+  ]) {
+    await reset();
+    await check(`B1 sana ${label} — failed-precondition KYC_BIRTH_DATE_REQUIRED, 3 tilda matn, ariza yo'q`, async () => {
+      await db.collection('users').doc(USER).set(patch, { merge: true });
+      const e = await rejects(wdReq(), 'failed-precondition');
+      assert.strictEqual((e.details || {}).code, 'KYC_BIRTH_DATE_REQUIRED');
+      const m = (e.details || {}).messages || {};
+      assert.strictEqual(m.uz_Cyrl, 'Пул ечиш учун туғилган кунингизни киритинг');
+      assert.strictEqual(m.uz_Latn, 'Pul yeçiş uçun tuğilgan kuningizni kiriting');
+      assert.strictEqual(m.ru, 'Для вывода денег укажите дату рождения');
+      // Eski APK: lotincha «Pul…» — «kutilayotgan ariza» (kirill) yoki «Avval…» deb noto'g'ri talqin qilinmaydi.
+      assert.ok(e.message.startsWith('Pul'), e.message);
+      assert.ok(!/[Ѐ-ӿ]/.test(e.message), 'xabar kirillsiz bo\'lsin');
+      assert.strictEqual((await db.collection('wallet_withdraw_requests').get()).size, 0);
+      assert.strictEqual(await bal(USER), 100000);
+    });
+  }
+
+  await reset();
+  await check('B2 sana yo\'q, lekin payoutKycVerified: true — ariza qabul qilinadi (istisno ishlaydi)', async () => {
+    await db.collection('users').doc(USER).set({ birthDate: '', payoutKycVerified: true }, { merge: true });
+    const r = await wdReq();
+    assert.strictEqual(r.status, 'pending');
+  });
+
+  await reset();
+  await check('B3 payoutKycVerified: "true" (satr) — istisno EMAS, rad', async () => {
+    await db.collection('users').doc(USER).set({ birthDate: '', payoutKycVerified: 'true' }, { merge: true });
+    await rejects(wdReq(), 'failed-precondition');
+  });
+
+  await reset();
+  await check('B4 nuqtali format (01.02.1990) — o\'tadi', async () => {
+    await db.collection('users').doc(USER).set({ birthDate: '01.02.1990' }, { merge: true });
+    assert.strictEqual((await wdReq()).status, 'pending');
   });
 
   const passed = results.filter(Boolean).length;

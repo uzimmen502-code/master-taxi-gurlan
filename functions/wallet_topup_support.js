@@ -231,6 +231,28 @@ async function sweepExpiredTopUps({
   return { expired, skipped, scanned };
 }
 
+/**
+ * Пул ечиш учун туғилган сана (эга 2026-11-29: «Пул олиш учун туғилган кунни киритиш керак»).
+ * Қоида — `birthday_prompt.hasBirthDate` ва клиент `birthDateMissing` билан БИР ХИЛ: null/йўқ/бўш сатр =
+ * киритилмаган. Админ тасдиқлаган `payoutKycVerified === true` — сана шарт эмас (мавжуд истисно).
+ */
+function withdrawBirthDateOk(userData) {
+  const u = userData && typeof userData === 'object' ? userData : {};
+  if (u.payoutKycVerified === true) return true;
+  const v = u.birthDate;
+  if (v == null) return false;
+  if (typeof v === 'string') return v.trim() !== '';
+  return true;
+}
+
+/** `KYC_BIRTH_DATE_REQUIRED` — фойдаланувчи матни 3 тилда (клиент калити `wlt_wd_birth_required` билан бир хил). */
+const WITHDRAW_BIRTH_DATE_CODE = 'KYC_BIRTH_DATE_REQUIRED';
+const WITHDRAW_BIRTH_DATE_MESSAGES = Object.freeze({
+  uz_Cyrl: 'Пул ечиш учун туғилган кунингизни киритинг',
+  uz_Latn: 'Pul yeçiş uçun tuğilgan kuningizni kiriting',
+  ru: 'Для вывода денег укажите дату рождения',
+});
+
 module.exports = {
   cardIsValid,
   topUpReadiness,
@@ -242,4 +264,7 @@ module.exports = {
   parseDepositPayload,
   sanitizePendingAmount,
   FINANCE_ROLES,
+  withdrawBirthDateOk,
+  WITHDRAW_BIRTH_DATE_CODE,
+  WITHDRAW_BIRTH_DATE_MESSAGES,
 };

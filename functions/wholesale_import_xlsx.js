@@ -1,7 +1,7 @@
 /**
  * Улгуржи/Хитой Excel юклаш — .xlsx ўқиш ва шаблон ясаш (exceljs, MIT).
  *
- * Хавфсизлик: файл ≤ 5 МБ (чақирувчи текширади), ZIP «бомба»га қарши — exceljs'га беришдан
+ * Хавфсизлик: файл ≤ LIMITS.maxFileBytes (7 МБ; чақирувчи текширади), ZIP «бомба»га қарши — exceljs'га беришдан
  * ОЛДИН марказий каталогдаги очилган ҳажмлар йиғиндиси ≤ LIMITS.maxUncompressedBytes; Zip64 рад.
  * Формула ҳисобланмайди — фақат Excel сақлаган натижа (`result`) олинади.
  */
@@ -150,7 +150,7 @@ async function buildTemplate(market) {
   help.addRow({});
   const notes = [
     ['«#» билан бошланган артикул — намуна, юкланмайди.', "«#» bilan boşlangan artikul — namuna, yuklanmaydi.", 'Артикул, начинающийся с «#», — образец, не загружается.'],
-    [`Бир файлда ≤ ${R.LIMITS.maxRows} қатор, ≤ 5 МБ; кунига ≤ ${R.LIMITS.maxUploadsPerDay} марта.`, `Bir faylda ≤ ${R.LIMITS.maxRows} qator, ≤ 5 MB; kuniga ≤ ${R.LIMITS.maxUploadsPerDay} marta.`, `В файле ≤ ${R.LIMITS.maxRows} строк, ≤ 5 МБ; ≤ ${R.LIMITS.maxUploadsPerDay} загрузок в день.`],
+    [`Бир файлда ≤ ${R.LIMITS.maxRows} қатор, ≤ ${R.maxFileMb()} МБ; кунига ≤ ${R.LIMITS.maxUploadsPerDay} марта.`, `Bir faylda ≤ ${R.LIMITS.maxRows} qator, ≤ ${R.maxFileMb()} MB; kuniga ≤ ${R.LIMITS.maxUploadsPerDay} marta.`, `В файле ≤ ${R.LIMITS.maxRows} строк, ≤ ${R.maxFileMb()} МБ; ≤ ${R.LIMITS.maxUploadsPerDay} загрузок в день.`],
     ['Шу артикул билан қайта юкласангиз — товар янгиланади ва қайта текширувга тушади.', "Şu artikul bilan qayta yuklasangiz — tovar yangilanadi va qayta tekşiruvga tuşadi.", 'Повторная загрузка с тем же артикулом обновит товар и отправит его на повторную проверку.'],
     ['Расм ҳаволаси очиқ бўлсин (JPG/PNG/WebP, ≤ 10 МБ).', "Rasm havolasi oçiq bölsin (JPG/PNG/WebP, ≤ 10 MB).", 'Ссылка на фото должна быть открытой (JPG/PNG/WebP, ≤ 10 МБ).'],
   ];

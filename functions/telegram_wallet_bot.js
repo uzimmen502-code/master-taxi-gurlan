@@ -10,6 +10,7 @@ const crypto = require('crypto');
 const {
   cardIsValid, topUpReadiness, makeFinanceNotifier, sweepExpiredTopUps,
   parseDepositPayload, sanitizePendingAmount, makeCardChangeNotifier, cardLast4,
+  withdrawBirthDateOk, WITHDRAW_BIRTH_DATE_CODE, WITHDRAW_BIRTH_DATE_MESSAGES,
 } = require('./wallet_topup_support');
 
 const TOPUP_COL = 'wallet_topup_requests';
@@ -567,6 +568,15 @@ function attachTelegramWalletBot(exports, deps) {
     }
 
     const userSnap = await db.collection('users').doc(uid).get();
+    // Эга 2026-11-29: туғилган санасиз ариза ЭРТА рад этилади (аввал текширув фақат эски `confirmPayout`да
+    // эди — жорий ечиш оқимида умуман йўқ эди). Матн лотинча ва «Pul…» билан бошланади: эски APK уни
+    // «пул ечиб бўлмади» деб кўрсатади (кирилл = «кутилаётган ариза бор» деб нотўғри талқин қилинарди).
+    if (!withdrawBirthDateOk(userSnap.exists ? userSnap.data() : null)) {
+      throw new functions.https.HttpsError(
+          'failed-precondition',
+          WITHDRAW_BIRTH_DATE_MESSAGES.uz_Latn,
+          { code: WITHDRAW_BIRTH_DATE_CODE, messages: WITHDRAW_BIRTH_DATE_MESSAGES });
+    }
     const bal = userSnap.exists
         ? (parseInt(String((userSnap.data() || {}).bonusBalance ?? 0), 10) || 0)
         : 0;
@@ -1448,6 +1458,12 @@ function attachTelegramWalletBot(exports, deps) {
       return;
     }
     const userSnap = await db.collection('users').doc(uid).get();
+    // Эга 2026-11-29: Telegram йўли ҳам илова билан бир хил — туғилган санасиз ариза яратилмайди.
+    if (!withdrawBirthDateOk(userSnap.exists ? userSnap.data() : null)) {
+      await tgSend(chatId,
+          `🎂 ${WITHDRAW_BIRTH_DATE_MESSAGES.uz_Cyrl} (AVA иловаси → Профил).`);
+      return;
+    }
     const bal = userSnap.exists
         ? (parseInt(String((userSnap.data() || {}).bonusBalance ?? 0), 10) || 0)
         : 0;

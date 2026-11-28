@@ -109,10 +109,11 @@ async function main() {
     assert.deepStrictEqual(codes(okCells({ delivery_days: 366 }), 'china'), ['DELIVERY_DAYS_INVALID']);
   });
 
-  await check('S1 varaq: 500 qator — o\'tadi, 501 — TOO_MANY_ROWS; namuna "#" va bo\'sh qator o\'qilmaydi', () => {
+  await check('S1 varaq: 1000 qator (ega 2026-11-28) — o\'tadi, 1001 — TOO_MANY_ROWS; namuna "#" va bo\'sh qator o\'qilmaydi', () => {
     const many = (n) => Array.from({ length: n }, (_, i) => okCells({ sku: `S-${i}` }));
-    assert.strictEqual(R.validateSheet(sheetOf('wholesale', many(500)), 'wholesale').rows.length, 500);
-    assert.strictEqual(R.validateSheet(sheetOf('wholesale', many(501)), 'wholesale').fileError, 'TOO_MANY_ROWS');
+    assert.strictEqual(R.LIMITS.maxRows, 1000);
+    assert.strictEqual(R.validateSheet(sheetOf('wholesale', many(1000)), 'wholesale').rows.length, 1000);
+    assert.strictEqual(R.validateSheet(sheetOf('wholesale', many(1001)), 'wholesale').fileError, 'TOO_MANY_ROWS');
     const s = R.validateSheet(sheetOf('wholesale', [okCells({ sku: '#NAMUNA' }), {}, okCells()]), 'wholesale');
     assert.strictEqual(s.rows.length, 1);
     assert.strictEqual(s.rows[0].row, 4);
@@ -212,7 +213,23 @@ async function main() {
     assert.strictEqual(s.rows[1].fields.title, 'Шакар оқ');
   });
 
-  await check('X3 xlsx emas / bo\'sh / 5 MB+ / zip-bomba — fayl xatosi', async () => {
+  await check('L1 chegaralar (ega 2026-11-28): fayl 7 MiB, base64 + JSON 10 MB (1-avlod callable) ichida; partiya hujjati 1 MiB dan oshmaydi', () => {
+    assert.strictEqual(R.LIMITS.maxFileBytes, 7 * 1024 * 1024);
+    assert.strictEqual(R.maxFileMb(), 7);
+    const b64 = Math.ceil((R.LIMITS.maxFileBytes * 4) / 3);
+    assert.ok(b64 + 4096 < 10 * 1000 * 1000, `base64 ${b64}`);
+    // Oddiy 1000 qator — chegaradan ancha past; uzun xato qatorlar — oshadi.
+    const normal = Array.from({ length: 1000 }, (_, i) => ({ row: i + 2, sku: `SKU-${i}`, title: 'Ун, олий нав, 50 кг', price: 350000, action: 'create', errors: [] }));
+    assert.strictEqual(R.storedRowsTooLarge(normal), false);
+    const huge = Array.from({ length: 1000 }, (_, i) => ({ row: i + 2, sku: 'X'.repeat(200), title: 'Ж'.repeat(200), price: null, action: 'error', errors: ['SKU_TOO_LONG', 'TITLE_TOO_LONG'] }));
+    assert.strictEqual(R.storedRowsTooLarge(huge), true);
+    // Chegara: 3 x maxStoredRowsBytes (preview + result + rowStatus) < 1 MiB.
+    assert.ok(R.LIMITS.maxStoredRowsBytes * 3 < 1024 * 1024);
+    assert.strictEqual(R.storedRowsTooLarge([]), false);
+  });
+
+  await check('X3 xlsx emas / bo\'sh / 7 MB+ / zip-bomba — fayl xatosi', async () => {
+    assert.ok((await X.parseXlsx(Buffer.alloc(R.LIMITS.maxFileBytes, 1))).code !== 'FILE_TOO_LARGE', '7 MiB aniq — hajm bo\'yicha rad emas');
     assert.strictEqual((await X.parseXlsx(Buffer.from('hello world, not a zip at all'))).code, 'FILE_NOT_XLSX');
     assert.strictEqual((await X.parseXlsx(Buffer.alloc(0))).code, 'FILE_EMPTY');
     assert.strictEqual((await X.parseXlsx(Buffer.alloc(R.LIMITS.maxFileBytes + 1, 1))).code, 'FILE_TOO_LARGE');

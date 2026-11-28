@@ -134,6 +134,40 @@ service firebase.storage {
       allow delete: if request.auth != null && wsOwnerPathOk();
     }
 
+    // Ulgurji karta to'lovi cheki (2026-10-31): faqat xaridor o'z papkasiga, rasm <8MB;
+    // o'qish — xaridor va admin; sotuvchi server bergan receiptUrl orqali ko'radi.
+    match /wholesale_receipts/{buyerPhone}/{orderId}/{fileName} {
+      function wrP() { return request.auth.token.phone_number.replace('\\+', ''); }
+      function wrOwn() { let p = wrP(); return p == buyerPhone
+          || (buyerPhone.size() == 12 && p == buyerPhone[3:12]) || (p.size() == 12 && buyerPhone == p[3:12]); }
+      allow create: if request.auth != null && wrOwn()
+          && request.resource.size < 8 * 1024 * 1024 && request.resource.contentType.matches('image/.*');
+      allow read: if request.auth != null && (wrOwn() || isCatalogAdmin());
+      allow update, delete: if false;
+    }
+
+    // «Расмларни оммавий юклаш» (эга 2026-11-29): вақтинча staging — фақат ЭГАСИ (папка = токендаги телефон,
+    // сервер `callerPhone` билан бир хил), ≤ 10 МБ, фақат JPG/PNG/WebP, папка = clientRequestId шакли.
+    // Ўқиш ЁПИҚ (сервер admin SDK билан ўқийди, қайта кодлаб маҳсулотга ёзади). Тозалаш: confirm якунида +
+    // `cleanupImportStaging` (48 соат). Cross-service йўқ (Firestore ўқилмайди) — роль текшируви серверда.
+    // Тест: functions/test/storage_import_staging_rules.test.js
+    match /import_staging/{uid}/{batchId}/{fileName} {
+      function isStagingOwner() {
+        return request.auth != null
+            && request.auth.token.get('phone_number', '') is string
+            && request.auth.token.get('phone_number', '') != ''
+            && request.auth.token.get('phone_number', '').replace('\\+', '') == uid;
+      }
+      allow read: if false;
+      allow create, update: if isStagingOwner()
+          && batchId.matches('[A-Za-z0-9_-]{8,64}')
+          && fileName.size() <= 120
+          && request.resource.size > 0
+          && request.resource.size <= 10 * 1024 * 1024
+          && request.resource.contentType.matches('image/(jpeg|png|webp)');
+      allow delete: if isStagingOwner();
+    }
+
     // Kafe-restoran rasmlari (logotip, muqova, taomlar) — faqat restoran
     // A'ZOSI (`restaurants/{rid}/members/{phone}`, CF yozadi), ≤ 8MB, rasm.
     // O'qish — hammaga (menyu loginsiz ko'riladi). Cross-service qoida

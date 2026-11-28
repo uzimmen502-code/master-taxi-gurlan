@@ -18,7 +18,7 @@
  * Идемпотентлик: ҳужжат ID = SKU (PRODUCT_ID_RE, adminUpsertSupermarketOffer'даги productId); preview — clientRequestId;
  * confirm — ижара (lease) + ҳар қатор якуний ҳолати (қайта чақирув қолганини давом эттиради); ўзгармаган қатор ёзилмайди.
  * Эски (smGroupId'сиз) platform_products ҳужжатига ёзилмайди — SKU_NOT_SUPERMARKET.
- * Чегара: ≤ 500 қатор (501 — TOO_MANY_ROWS), ≤ 5 МБ.
+ * Чегара: R.LIMITS — ≤ 1000 қатор (1001 — TOO_MANY_ROWS), ≤ 7 МБ (2026-11-28; аввал 500 / 5 МБ).
  * Коллекция: supermarket_imports/{batchId} (client-write ЁПИҚ — rules'да match йўқ); Storage: supermarket_imports/{batchId}.xlsx,
  * расмлар platform_products/sm/<productId>_<hash>.jpg.
  */
@@ -40,7 +40,7 @@ const CONFIRM_BUDGET_MS = 470 * 1000;
 const ROW_CONCURRENCY = 4;
 const TERMINAL = new Set(['created', 'updated', 'unchanged', 'error']);
 const IMAGE_PREFIX = 'platform_products/sm/';
-const MAX_ROWS = R.LIMITS.maxRows; // 500 — Улгуржи импорти билан бир хил
+const MAX_ROWS = R.LIMITS.maxRows; // 1000 (2026-11-28; аввал 500) — Улгуржи импорти билан бир хил
 
 const L3 = (c, l, r) => [c, l, r];
 const UNIT_HELP = Object.freeze(Object.fromEntries(sm.LANGS.map((l) => [l, sm.UNIT_DEFS.map((u) => `${u.id} (${u.labels[l]})`).join(', ')])));
@@ -257,7 +257,7 @@ async function buildTemplate() {
   help.addRow({});
   for (const n of [
     ['«#» билан бошланган артикул — намуна, юкланмайди.', '«#» bilan boşlangan artikul — namuna, yuklanmaydi.', 'Артикул, начинающийся с «#», — образец, не загружается.'],
-    [`Бир файлда ≤ ${MAX_ROWS} қатор, ≤ 5 МБ.`, `Bir faylda ≤ ${MAX_ROWS} qator, ≤ 5 MB.`, `В файле ≤ ${MAX_ROWS} строк, ≤ 5 МБ.`],
+    [`Бир файлда ≤ ${MAX_ROWS} қатор, ≤ ${R.maxFileMb()} МБ.`, `Bir faylda ≤ ${MAX_ROWS} qator, ≤ ${R.maxFileMb()} MB.`, `В файле ≤ ${MAX_ROWS} строк, ≤ ${R.maxFileMb()} МБ.`],
     ['Нарх ўзгариши аудитга ёзилади. Ўзгармаган қатор ёзилмайди.', 'Narx özgarişi auditga yoziladi. Özgarmagan qator yozilmaydi.', 'Изменение цены пишется в аудит. Неизменённые строки не записываются.'],
   ]) help.addRow({ col: '', req: '', cyr: n[0], lat: n[1], ru: n[2] });
   return Buffer.from(await wb.xlsx.writeBuffer());
@@ -359,6 +359,8 @@ function attachSupermarketImport(exportsObj, deps) {
     const fileName = String(d.fileName || 'import.xlsx').slice(0, 120);
     const fileSha256 = crypto.createHash('sha256').update(buf).digest('hex');
     const a = await analyse(buf, partner);
+    // Партия ҳужжати 1 МиБ'дан ошмасин (узун хато қаторлар) — файл рад, ёзув йўқ.
+    if (!a.fileError && R.storedRowsTooLarge(a.rows.map(compactRow))) a.fileError = 'TOO_MANY_ROWS';
     if (a.fileError) {
       await batchRef.set({ actor, ...(partner ? { partnerKey: partner.key } : {}), fileName, fileSha256, fileBytes: buf.length, clientRequestId, status: 'rejected', fileError: a.fileError, missing: a.missing || [], createdAt: ts() });
       log({ action: 'preview', userId: actor, batchId, result: a.fileError, duration: now() - started });

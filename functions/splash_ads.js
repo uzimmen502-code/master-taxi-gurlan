@@ -100,7 +100,11 @@ function placementOf(v) {
   if (v === undefined || v === null || v === '') return PLACEMENT_SPLASH;
   return typeof v === 'string' && Object.prototype.hasOwnProperty.call(PLACEMENTS, v) ? v : null;
 }
-/** Тепа банер креативи чегаралари (баннер 86 px: сарлавҳа 2 қатор, изоҳ 2 қатор; PROPOSED 2026-11-29). */
+/**
+ * Тепа банер креативи чегаралари (баннер 86 px: сарлавҳа 2 қатор, изоҳ 2 қатор). CONFIRMED — эга 2026-11-29 «ҳа»:
+ * сарлавҳа 40, изоҳ 80, логотип 256×256, 1/3/5/7 кун, туман/вилоят/республика; нархни фақат админ қўяди — тариф
+ * қўйилмагунча харид ёпиқ (эга «ок»).
+ */
 const TICKER_LIMITS = Object.freeze({ title: 40, caption: 80 });
 
 /**

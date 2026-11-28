@@ -130,6 +130,8 @@ import 'widgets/home_lite_cards.dart';
 import 'widgets/home_ad_carousel.dart';
 import '../tv_market/models/tv_clip.dart';
 import '../profile/screens/user_info_screen.dart' show openUserInfoScreen;
+import '../profile/widgets/birth_date_required_prompt.dart' show showBirthDateRequiredDialog;
+import 'widgets/home_dating_section.dart' show DatingViewerAccess, datingViewerAccess, datingGridTileVisible;
 import 'widgets/service_spotlight_item.dart';
 import '../restaurants/domain/restaurants_access.dart';
 import '../markets/open_market.dart';
@@ -519,10 +521,38 @@ class _HomeViewState extends State<_HomeView> {
   /// [DatingHomeScreen] ва унинг CF'лари РЕПОДА ҚОЛАДИ (ўчирилмайди) —
   /// келажакда бот билан синхронлаш қилинса, улар тайёр туради. Ҳозир
   /// уларга ҳеч қаердан йўл йўқ.
+  ///
+  /// Эга 2026-11-29: ҲАР кириш жойи (бош карточка, «Барча хизматлар», қидирув/модул) шу ердан ўтади —
+  /// ёш 18..50 бўлмаса бот очилмайди ([datingViewerAccess]). Сана йўқ — «18+, санангизни киритинг»
+  /// ойнаси («Киритиш» → профил); ёш ташқарида — жим (ёш ошкор этилмайди); меҳмон — аввал телефон.
   Future<void> _openDating() async {
     if (!ServiceConfigHolder.isOpenable('dating')) {
       _showTezKundaSnack();
       return;
+    }
+    final phone = phoneDigits(context.read<HomeController>().phone);
+    if (phone.length < 9) {
+      needPhoneForAction(context);
+      return;
+    }
+    var birthDate = _user?.birthDate;
+    if (_user == null) {
+      // Оқим ҳали келмаган — бир марта ўқиймиз (бўш деб ноўрин изоҳ чиқмасин).
+      try {
+        birthDate = (await context.read<UserRepository>().getById(phone))?.birthDate;
+      } catch (e) {
+        debugPrint('[Home] DATING_USER_READ_FAILED: $e');
+      }
+    }
+    if (!mounted) return;
+    switch (datingViewerAccess(birthDate)) {
+      case DatingViewerAccess.needsBirthDate:
+        await showBirthDateRequiredDialog(context, messageKey: 'dating_birth_hint');
+        return;
+      case DatingViewerAccess.hidden:
+        return;
+      case DatingViewerAccess.allowed:
+        break;
     }
     if (!mounted) return;
     await openDatingTelegramBot(context);
@@ -1263,6 +1293,7 @@ class _HomeViewState extends State<_HomeView> {
         openPayment: _openPaymentProvider,
         openDating: _openDating,
         showComingSoon: _showTezKundaSnack,
+        datingTileVisible: datingGridTileVisible(_user?.birthDate),
       );
 
   /// «Барча хизматлар» — кўринадиган модуллар рўйхати.
@@ -1406,6 +1437,11 @@ class _HomeViewState extends State<_HomeView> {
             onReturn: () => unawaited(_resolveInsuranceCard(refresh: true)),
           )
         : null;
+    final birthMissing = birthDatePromptVisibleFor(
+      hasUser: user != null,
+      phoneDigits: phoneDigits(context.read<HomeController>().phone),
+      birthDate: user?.birthDate,
+    );
     final ids = homeAdsServicesCardIds(
       insuranceAvailable: insurance != null,
       isVisible: HomeModuleGate.showInGrid,
@@ -1413,11 +1449,8 @@ class _HomeViewState extends State<_HomeView> {
       restaurantsAllowed: _restaurantsAllowed,
       holidayVisible: _holidayState.holiday,
       relativesPromptVisible: _holidayState.showRelativesPrompt,
-      birthDatePromptVisible: birthDatePromptVisibleFor(
-        hasUser: user != null,
-        phoneDigits: phoneDigits(context.read<HomeController>().phone),
-        birthDate: user?.birthDate,
-      ),
+      birthDatePromptVisible: birthMissing,
+      datingBirthHintVisible: birthMissing,
     );
     final progress = relativesBonusProgress(
       bonusActive: _holidayState.bonusActive,
@@ -1460,6 +1493,14 @@ class _HomeViewState extends State<_HomeView> {
               imagePath: kHomeRelativesCardImage,
               fit: HomeLiteImageFit.cover,
               onTap: _openRelativesAdd,
+            ),
+          // Эга 2026-11-29: сана йўқ — танишув ўрнида «18+, кўриш учун санангизни киритинг» (→ профил).
+          'dating_birth' => HomeLiteCardData(
+              id: 'dating_birth',
+              title: context.tr('dating_birth_card_title'),
+              caption: context.tr('dating_birth_card_caption'),
+              imagePath: 'assets/images/home/card_dating_v1.webp',
+              onTap: () => openUserInfoScreen(context),
             ),
           'dating' => HomeLiteCardData(
               id: 'dating',

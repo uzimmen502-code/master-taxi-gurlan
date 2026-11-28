@@ -46,6 +46,7 @@ class HomeServiceActions {
     required this.openPayment,
     required this.openDating,
     required this.showComingSoon,
+    this.datingTileVisible = true,
   });
 
   final Future<void> Function(Widget screen) push;
@@ -54,6 +55,9 @@ class HomeServiceActions {
   final Future<void> Function(PaymentProviderApp app) openPayment;
   final Future<void> Function() openDating;
   final void Function() showComingSoon;
+
+  /// Танишув плиткаси (эга 2026-11-29): ёш 18..50 дан ташқари — `false` (`datingGridTileVisible`).
+  final bool datingTileVisible;
 }
 
 /// Курьер уланган хизматлар (эга, 2026-10-19: «Курьер хизмати» босилганда
@@ -243,6 +247,7 @@ List<ServiceSpotlightItem> buildHomeServices(
       imagePath: 'assets/images/services/service_relatives_v2.webp',
       onTap: () => a.push(const RelativesScreen()),
     ),
+    if (a.datingTileVisible)
     ServiceSpotlightItem(
       moduleId: 'dating',
       label: context.tr('dating_short_label'),

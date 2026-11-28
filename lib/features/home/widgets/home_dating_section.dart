@@ -15,18 +15,42 @@ import 'ava_section.dart';
 /// 18 ёш — танишув кўриниши учун энг кичик ёш.
 const int kDatingMinViewerAge = 18;
 
-/// 60 ёш — энг катта ёш (эга 2026-11-27: «Танишув» картаси 18..60 ёшга; аввал 2026-11-20 да 18..45).
-const int kDatingMaxViewerAge = 60;
+/// 50 ёш — энг катта ёш (эга 2026-11-29: «18 дан 50 гача ўзгартир»; аввал 2026-11-27 да 18..60,
+/// 2026-11-20 да 18..45).
+const int kDatingMaxViewerAge = 50;
 
 /// Кўрувчига танишув (бош саҳифа картаси/бўлими) кўрсатиладими — ЯГОНА манба.
 ///
 /// Эга қарори: туғилган сана тўлдирилмаган бўлса ҳам КЎРСАТИЛМАЙДИ —
-/// ёши номаълум фойдаланувчига 18+ мазмун чиқармаймиз. 2026-11-27: 18..60 (иккала чет киради).
+/// ёши номаълум фойдаланувчига 18+ мазмун чиқармаймиз. 2026-11-29: 18..50 (иккала чет киради).
 bool datingSectionVisibleFor(String birthDate) {
   final age = ageFromBirthDate(birthDate);
   if (age == null) return false;
   return age >= kDatingMinViewerAge && age <= kDatingMaxViewerAge;
 }
+
+/// Танишувга кириш ҳолати (эга 2026-11-29).
+enum DatingViewerAccess {
+  /// Ёш 18..50 — бот очилади.
+  allowed,
+
+  /// Туғилган сана киритилмаган — яширилмайди, «18+, санангизни киритинг» изоҳи кўрсатилади.
+  needsBirthDate,
+
+  /// Ёш маълум ва 18..50 дан ташқари (ёки сана бузуқ) — ҳеч нарса кўрсатилмайди (изоҳ ҳам — ёш ошкор этилмайди).
+  hidden,
+}
+
+/// Кириш ҳолати — [datingSectionVisibleFor] устига: бўш сана = [DatingViewerAccess.needsBirthDate].
+DatingViewerAccess datingViewerAccess(String? birthDate) {
+  final b = (birthDate ?? '').trim();
+  if (b.isEmpty) return DatingViewerAccess.needsBirthDate;
+  return datingSectionVisibleFor(b) ? DatingViewerAccess.allowed : DatingViewerAccess.hidden;
+}
+
+/// «Барча хизматлар» гридидаги танишув плиткаси (эга 2026-11-29): ёш 18..50 дан ташқари — яширин;
+/// сана йўқ — кўринади (босилса изоҳ). Ҳужжат ҳали юкланмаган (`null`) — кўринади, очишда қайта текширилади.
+bool datingGridTileVisible(String? birthDate) => datingViewerAccess(birthDate) != DatingViewerAccess.hidden;
 
 /// Исмнинг бош ҳарфи — расм ўрнига.
 ///

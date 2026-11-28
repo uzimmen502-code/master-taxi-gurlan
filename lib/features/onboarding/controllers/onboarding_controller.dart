@@ -141,8 +141,10 @@ class OnboardingController extends ChangeNotifier {
     final d = phoneDigits(phone);
     if (d.length < 12) return 'ob_phone_required';
     if (gender != 'male' && gender != 'female') return 'ob_err_gender';
-    // Туғилган сана — МАЖБУРИЙ (эга 2026-11-03). Келажак ёки 1900 дан олдинги сана — нотўғри.
-    if (birthDate.trim().isEmpty) return 'ob_err_birth_required';
+    // Туғилган сана — ИХТИЁРИЙ (эга 2026-11-29: «мажбурий қилиб қўйилган бўлса бу ортиқча, олиб ташлаш
+    // керак»; 2026-11-03 даги «мажбурий» қарори бекор). Бўш — ўтади (кейин профилда киритилади: бош саҳифа
+    // карточкаси ва ҳафталик пуш эслатади). Киритилган бўлса — текширилади: келажак ёки 1900 дан олдин — нотўғри.
+    if (birthDate.trim().isEmpty) return null;
     final born = parseBirthDate(birthDate.trim());
     if (born == null || born.isAfter(DateTime.now()) || born.year < 1900) {
       return 'ob_birth_invalid_format';

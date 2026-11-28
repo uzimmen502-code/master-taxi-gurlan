@@ -268,7 +268,7 @@ List<String> visiblePayModules(bool Function(String moduleId) isVisible) => [
     ];
 
 /// «Эълон ва хизматлар» бўлими карточкалари — эга тартиби (2026-11-28), шу ТАРТИБДА:
-/// Танишув (`dating` + ёш 18..60) · Янги эълонлар (`jobs`) · Кафе-ресторанлар (ўз дарвозаси, [restaurantsAllowed]) ·
+/// Танишув (`dating` + ёш 18..50; сана йўқ — `dating_birth` изоҳи) · Янги эълонлар (`jobs`) · Кафе-ресторанлар (ўз дарвозаси, [restaurantsAllowed]) ·
 /// Вакансиялар (`vacancies`, [homeVacanciesCardVisible]; аввал алоҳида бўлим эди) · Ўқув марказлари ва
 /// репетиторлар (`tutors`, эга 2026-11-28) · Суғурта (`car_insurance`,
 /// [insuranceAvailable] — [homeInsuranceVisible] / [homeInsuranceCard] ҳуклари) · Почта жўнатиш (`logistics`) · Пул ўтказмалари (камида битта
@@ -285,9 +285,13 @@ List<String> homeAdsServicesCardIds({
   bool relativesPromptVisible = false,
   bool birthDatePromptVisible = false,
   bool insuranceAvailable = false,
+  bool datingBirthHintVisible = false,
 }) =>
     [
       if (isVisible('dating') && datingSectionVisibleFor(viewerBirthDate)) 'dating',
+      // Эга 2026-11-29: сана йўқ — танишув жимгина яширилмайди, шу ўринда «18+, санангизни киритинг» изоҳи.
+      // [datingBirthHintVisible] = [birthDatePromptVisibleFor] (сана бўш) — 'dating' билан бирга чиқмайди.
+      if (isVisible('dating') && datingBirthHintVisible && !datingSectionVisibleFor(viewerBirthDate)) 'dating_birth',
       if (isVisible('jobs')) 'ads',
       if (restaurantsAllowed) 'restaurants',
       if (homeVacanciesCardVisible(isVisible)) 'vacancies',

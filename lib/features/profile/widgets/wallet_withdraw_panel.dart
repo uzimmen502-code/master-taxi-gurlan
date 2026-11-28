@@ -7,6 +7,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/user_error.dart';
 import '../../../repositories/device_binding_repository.dart';
+import 'birth_date_required_prompt.dart';
 
 /// `requestWalletWithdrawal` callable xatosi -> l10n kaliti (server matni
 /// ko'rsatilmaydi: u lotincha / kirillcha aralash). Bir xil `failed-precondition`
@@ -22,6 +23,10 @@ String _withdrawErrorKey(FirebaseFunctionsException e) {
       if (d is Map && d['code'] == 'device_trust_limited') {
         return 'wlt_wd_new_device';
       }
+      // Эга 2026-11-29: сервер туғилган санасиз аризани рад этади (`KYC_BIRTH_DATE_REQUIRED`).
+      if (d is Map && d['code'] == 'KYC_BIRTH_DATE_REQUIRED') {
+        return 'wlt_wd_birth_required';
+      }
       final m = e.message ?? '';
       if (m.startsWith('Avval')) return 'prof_err_register_first';
       if (m.startsWith('Yetarli')) return 'prof_wd_failed';
@@ -34,11 +39,49 @@ String _withdrawErrorKey(FirebaseFunctionsException e) {
   }
 }
 
+/// «Пул ечиш» тугмаси (эга 2026-11-29): туғилган сана керак бўлса — тугма ўчиқ ва устида
+/// «Пул ечиш учун туғилган кунингизни киритинг» + «Киритиш» (сервер бундай аризани барибир рад этади).
+class WalletWithdrawAction extends StatelessWidget {
+  const WalletWithdrawAction({
+    super.key,
+    required this.birthDateRequired,
+    required this.onWithdraw,
+    this.onEnterBirthDate,
+  });
+
+  final bool birthDateRequired;
+  final VoidCallback onWithdraw;
+  final BirthDateEnterAction? onEnterBirthDate;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (birthDateRequired)
+          BirthDateRequiredNotice(
+            messageKey: 'wlt_wd_birth_required',
+            onEnter: onEnterBirthDate,
+          ),
+        OutlinedButton.icon(
+          key: const ValueKey('wallet_withdraw_btn'),
+          onPressed: birthDateRequired ? null : onWithdraw,
+          icon: const Icon(Icons.account_balance_wallet_outlined),
+          label: Text(context.tr('wlt_wd_btn')),
+        ),
+      ],
+    );
+  }
+}
+
 /// Фойдаланувчи ўз ҳамёнидан пул ечиш аризаси.
 class WalletWithdrawPanel extends StatelessWidget {
-  const WalletWithdrawPanel({super.key, required this.phone});
+  const WalletWithdrawPanel({super.key, required this.phone, this.birthDateRequired = false});
 
   final String phone;
+
+  /// [withdrawBirthDateRequired] — экран `users/{uid}` ҳужжатидан ҳисоблайди.
+  final bool birthDateRequired;
 
   String get _uid => canonicalPhoneId(phone);
 
@@ -74,10 +117,9 @@ class WalletWithdrawPanel extends StatelessWidget {
             );
           },
         ),
-        OutlinedButton.icon(
-          onPressed: () => _showWithdrawDialog(context),
-          icon: const Icon(Icons.account_balance_wallet_outlined),
-          label: Text(context.tr('wlt_wd_btn')),
+        WalletWithdrawAction(
+          birthDateRequired: birthDateRequired,
+          onWithdraw: () => _showWithdrawDialog(context),
         ),
         const SizedBox(height: 12),
         Text(

@@ -17,6 +17,12 @@ import '../../../shared/navigation/app_home_route.dart';
 import '../../qr_login/widgets/qr_web_login_entry.dart';
 import '../widgets/device_binding_conflict_sheet.dart';
 
+/// Қайта киришда «Профил» (жинс/туғилган сана/манзил — фақат кўрсатиш) қадами кўрсатиладими (соф функция — тест учун).
+///
+/// Туғилган сана ИХТИЁРИЙ (эга 2026-11-29) — қадамга таъсир қилмайди (аввал сана бўлмаса қадам ўтказиб
+/// юбориларди); бўш бўлса карточкада «—». Қадам ҳеч қачон блокламайди: «Иловага кириш» доим очиқ.
+bool reverifyShowsProfileStep({required String address}) => address.trim().isNotEmpty;
+
 /// Mavjud foydalanuvchi — Firebase sessiyasi yo'qolganda qayta kirish.
 ///
 /// Fingerprint + device_bindings → createPhoneSession (pending-code yo'q).
@@ -48,7 +54,7 @@ class _PhoneReverifyScreenState extends State<PhoneReverifyScreen> {
   String _address = '';
 
   bool get _showProfileStep =>
-      _birthDate.trim().isNotEmpty && _address.trim().isNotEmpty;
+      reverifyShowsProfileStep(address: _address);
 
   int get _stepCount => _showProfileStep ? 3 : 2;
 

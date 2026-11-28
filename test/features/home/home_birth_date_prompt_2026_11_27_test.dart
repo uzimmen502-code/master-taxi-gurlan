@@ -71,7 +71,9 @@ void main() {
     expect(card.contains("context.tr('home_lite_birth_title')"), isTrue);
     expect(card.contains("context.tr('home_lite_birth_caption')"), isTrue);
     expect(card.contains('onTap: () => openUserInfoScreen(context)'), isTrue);
-    expect(src.contains('birthDatePromptVisible: birthDatePromptVisibleFor('), isTrue);
+    // Эга 2026-11-29: битта ҳисоб — туғилган кун карточкаси ва танишув изоҳи бир хил қоидада.
+    expect(src.contains('final birthMissing = birthDatePromptVisibleFor('), isTrue);
+    expect(src.contains('birthDatePromptVisible: birthMissing,'), isTrue);
     final ui = File('lib/features/profile/screens/user_info_screen.dart').readAsStringSync();
     expect(ui.contains('Future<void> openUserInfoScreen(BuildContext context)'), isTrue);
     expect(ui.contains('saveBirthDateOrRequest'), isTrue);

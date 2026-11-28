@@ -229,6 +229,15 @@ void main() {
     }
     expect(row.contains('cheap_products_home'), isTrue);
     expect(row.length, all.length - 3);
+    // Эга 2026-11-28: «Барча хизматлар» экранида курьер тугмаси йўқ; бошқалари ўзгармаган.
+    final screen = allServicesScreenItems(all).map((e) => e.moduleId).toList();
+    expect(screen.contains('courier'), isFalse);
+    expect(full.contains('courier'), isTrue, reason: 'модулнинг ўзи каталогда қолади');
+    expect(screen.length, all.length - 1);
+    // Маҳаллий такси ва маршрут такси — бош экрандаги «Транспорт» карточкаси расми.
+    final byId = {for (final e in all) e.moduleId: e};
+    expect(byId['local_taxi']!.imagePath, 'assets/images/home/card_local_taxi_v1.webp');
+    expect(byId['marshrut']!.imagePath, 'assets/images/home/card_marshrut_v1.webp');
   });
 
   group('home_screen.dart манбаси', () {

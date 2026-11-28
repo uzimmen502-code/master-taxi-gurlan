@@ -1274,7 +1274,7 @@ class _HomeViewState extends State<_HomeView> {
   Future<void> _openAllServices() async {
     await _push(
       AllServicesScreen(
-        items: buildHomeServices(context, a: _serviceActions),
+        items: allServicesScreenItems(buildHomeServices(context, a: _serviceActions)),
       ),
     );
   }

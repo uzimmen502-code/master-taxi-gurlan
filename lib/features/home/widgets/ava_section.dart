@@ -505,12 +505,22 @@ class AvaSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.ava;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _Header(title: title, onSeeAll: onSeeAll, moduleId: moduleId),
-        const SizedBox(height: AvaSpace.sectionHeaderGap),
-        switch (status) {
+    // Эга 2026-11-29: ягона бўлим сарлавҳаси — [HomeSectionFrame] (сарлавҳа ↔ мазмун 1 px, ўнгда «Барчаси ›»
+    // 14/600 brandText, босиш ≥ 48). Тизим шрифти жуда катта бўлса — фақат стрелка (сарлавҳа қирқилмасин).
+    final compact = MediaQuery.textScalerOf(context).scale(11) > 15;
+    final see = onSeeAll;
+    final label = compact ? '' : context.tr('home_section_see_all');
+    return HomeSectionFrame(
+      title: _Header(title: title, moduleId: moduleId),
+      link: see == null
+          ? null
+          : HomeSectionLink(
+              label: label,
+              semanticsLabel: context.tr('home_section_see_all'),
+              onTap: see,
+            ),
+      linkLabel: label,
+      body: switch (status) {
           AvaSectionStatus.ready =>
             child ?? const SizedBox.shrink(),
           AvaSectionStatus.loading => _Skeleton(rows: skeletonRows),
@@ -528,64 +538,197 @@ class AvaSection extends StatelessWidget {
               onAction: onRetry,
             ),
         },
-      ],
     );
   }
 }
 
+/// Бўлим сарлавҳаси қатори ↔ мазмун (эга 2026-11-29: «1 px бўлсин»).
+const double kHomeSectionTitleGap = 1;
+
+/// Бош саҳифа бўлимлари орасидаги масофа — ҲАММАСИДА бир хил (эга 2026-11-29: «12рх»; аввал аралаш 4 / 20).
+const double kHomeSectionGap = 12;
+
+/// Сарлавҳа қатори энг кам баландлиги (18/600 бир қатор = 22.5 px; 2026-10-26 «Вариант А» 24).
+const double kHomeSectionHeaderBand = 24;
+
+/// Ўнг ҳаволанинг босиш майдони баландлиги (≥ 48). Кўринадиган қатор 24 px қолади: майдон пастга —
+/// мазмуннинг юқори-ўнг бурчагига (ҳавола энида) 24 px кириб туради, оралиқ 1 px бузилмайди.
+const double kHomeSectionLinkTap = 48;
+
+/// Ўнг ҳавола («Барчаси ›», «Барча хизматлар ›») — 14/600, ранги `brandText` (эга 2026-11-29: бренд тўқ сариқ
+/// фақат фон/тугма; матн — brandText).
+const TextStyle kHomeSectionLinkStyle = TextStyle(fontSize: 14, fontWeight: FontWeight.w600, height: 1.25);
+const double _kLinkPadLeft = 8;
+const double _kLinkArrowGap = 4;
+const double _kLinkMinWidth = 48;
+
+/// Ҳавола эни (ёрлиқ + стрелка) — сарлавҳа шунча жойни бўшатади.
+double homeSectionLinkWidth(BuildContext context, String label) {
+  var w = _kLinkPadLeft + _ThickArrow._size.width;
+  if (label.isNotEmpty) {
+    final tp = TextPainter(
+      text: TextSpan(text: label, style: DefaultTextStyle.of(context).style.merge(kHomeSectionLinkStyle)),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    w += tp.width + _kLinkArrowGap;
+    tp.dispose();
+  }
+  return (w < _kLinkMinWidth ? _kLinkMinWidth : w).ceilToDouble();
+}
+
+/// Ягона бўлим рамкаси (эга 2026-11-29): чапда сарлавҳа, ўнгда ихтиёрий ҳавола, остида мазмун (1 px).
+/// Ҳавола [Stack] устида чизилади — босиш майдони 48 px, лекин сарлавҳа қатори 24 px қолади.
+class HomeSectionFrame extends StatelessWidget {
+  const HomeSectionFrame({
+    super.key,
+    required this.title,
+    required this.body,
+    this.link,
+    this.linkLabel = '',
+    this.maxLinkFraction = 0.45,
+  });
+
+  final Widget title;
+  final Widget body;
+
+  /// Одатда [HomeSectionLink]; ўзи босиш майдонини тўлдиради ([kHomeSectionLinkTap] баланд).
+  final Widget? link;
+
+  /// Ҳавола энини ўлчаш учун ёрлиқ (бўш — фақат стрелка).
+  final String linkLabel;
+
+  /// Ҳавола бўлим энининг шу улушидан кенг бўлмайди (узун таржима сарлавҳани сиқмасин).
+  final double maxLinkFraction;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = link;
+    return LayoutBuilder(builder: (context, box) {
+      var linkW = l == null ? 0.0 : homeSectionLinkWidth(context, linkLabel);
+      if (l != null && box.maxWidth.isFinite) {
+        final cap = box.maxWidth * maxLinkFraction;
+        if (linkW > cap) linkW = cap;
+      }
+      final column = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: kHomeSectionHeaderBand),
+            child: Row(
+              children: [
+                Expanded(child: title),
+                if (l != null) SizedBox(width: linkW + AvaSpace.gap),
+              ],
+            ),
+          ),
+          const SizedBox(height: kHomeSectionTitleGap),
+          body,
+        ],
+      );
+      if (l == null) return column;
+      return Stack(
+        children: [
+          column,
+          Positioned(
+            top: 0,
+            right: 0,
+            width: linkW,
+            height: kHomeSectionLinkTap,
+            child: l,
+          ),
+        ],
+      );
+    });
+  }
+}
+
+/// Ўнг ҳавола: ёрлиқ + қалин стрелка (brandText), кўринадиган қисми юқори 24 px полосада (сарлавҳа билан
+/// бир қаторда), босиш майдони ота-она берган ўлчамда (48 px).
+class HomeSectionLink extends StatelessWidget {
+  const HomeSectionLink({
+    super.key,
+    required this.label,
+    required this.onTap,
+    this.semanticsLabel,
+    this.inkKey,
+    this.labelKey,
+    this.arrowKey,
+  });
+
+  final String label;
+  final VoidCallback? onTap;
+  final String? semanticsLabel;
+  final Key? inkKey;
+  final Key? labelKey;
+  final Key? arrowKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.ava;
+    return Semantics(
+      button: true,
+      label: semanticsLabel ?? label,
+      excludeSemantics: true,
+      child: InkWell(
+        key: inkKey,
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AvaRadius.search),
+        child: Align(
+          alignment: Alignment.topRight,
+          child: SizedBox(
+            height: kHomeSectionHeaderBand,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (label.isNotEmpty) ...[
+                  Flexible(
+                    child: Text(
+                      label,
+                      key: labelKey,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: kHomeSectionLinkStyle.copyWith(color: c.brandText),
+                    ),
+                  ),
+                  const SizedBox(width: _kLinkArrowGap),
+                ],
+                KeyedSubtree(key: arrowKey, child: _ThickArrow(color: c.brandText)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Сарлавҳанинг чап қисми (ихтиёрий модул белгиси + «:» ли сарлавҳа).
 class _Header extends StatelessWidget {
-  const _Header({required this.title, this.onSeeAll, this.moduleId});
+  const _Header({required this.title, this.moduleId});
 
   final String title;
-  final VoidCallback? onSeeAll;
   final String? moduleId;
 
   @override
   Widget build(BuildContext context) {
     final c = context.ava;
-    // `Row` flex бўлмаган болани аввал ЧЕКСИЗ кенгликда ўлчайди, шунинг
-    // учун узун ёрлиқ («Барчаси» нинг бошқа тилдаги варианти ёки 130%
-    // шрифт) тугмани бутун қаторни тошириб юборадиган даражада кенг
-    // қилиши мумкин эди. Тугмага қатъий юқори чегара қўямиз — ундан
-    // ошса ичидаги матн ellipsis'га тушади, сарлавҳа эса қолган жойни
-    // олади.
-    // Тизим шрифти катталашганда «Барчаси» ёрлиғи сарлавҳани сиқиб қўяди:
-    // қурилмада 130% да «Яқинингиздаги эъ…» бўлиб қирқилган эди. Шундай
-    // ҳолатда тугма фақат стрелкага айланади — босиш майдони ва
-    // Semantics ёрлиғи ўша-ўша қолади.
-    // Ёрлиқ 12 → 11px га кичрайгандан кейин тугма ҳам торайди, яъни
-    // сарлавҳани сиқиб қўйиш хавфи кечроқ бошланади — шунинг учун
-    // чегара ҳам кўтарилди (аввал `scale(12) > 14`).
-    final compact = MediaQuery.textScalerOf(context).scale(11) > 15;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final maxSeeAll = constraints.maxWidth.isFinite
-            ? constraints.maxWidth * (compact ? 0.22 : 0.45)
-            : double.infinity;
-        final id = moduleId;
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            if (id != null && hasServiceGlyph(id)) ...[
-              ServiceCircleBadge(moduleId: id),
-              const SizedBox(width: 8),
-            ],
-            Expanded(
-              child: SectionTitleText(
-                title: sectionTitleWithColon(title),
-                style: AvaText.homeSectionTitle.copyWith(color: c.ink),
-              ),
-            ),
-            if (onSeeAll != null) ...[
-              const SizedBox(width: AvaSpace.gap),
-              ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: maxSeeAll),
-                child: _SeeAllButton(onTap: onSeeAll!, iconOnly: compact),
-              ),
-            ],
-          ],
-        );
-      },
+    final id = moduleId;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        if (id != null && hasServiceGlyph(id)) ...[
+          ServiceCircleBadge(moduleId: id),
+          const SizedBox(width: 8),
+        ],
+        Expanded(
+          child: SectionTitleText(
+            title: sectionTitleWithColon(title),
+            style: AvaText.homeSectionTitle.copyWith(color: c.ink),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -655,80 +798,6 @@ class SectionTitleText extends StatelessWidget {
     });
   }
 }
-
-/// «Барчаси →» — босиш майдони камида 44.
-///
-/// Эга қарори (2026-09-27): стрелка ҚАЛИНРОҚ, «Барчаси» эса ИХЧАМРОҚ —
-/// сарлавҳага кўпроқ жой қолсин, ўтиш белгиси эса кўзга яққол ташлансин.
-class _SeeAllButton extends StatelessWidget {
-  const _SeeAllButton({required this.onTap, this.iconOnly = false});
-
-  final VoidCallback onTap;
-
-  /// Жуда катта тизим шрифтида — фақат стрелка (сарлавҳа қирқилмасин).
-  final bool iconOnly;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.ava;
-    final label = context.tr('home_section_see_all');
-    return Semantics(
-      button: true,
-      label: label,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(AvaRadius.chip),
-        child: ConstrainedBox(
-          // Матн 130% гача катталашса ҳам босиш майдони кичраймайди ва
-          // ёрлиқ қирқилмайди — шунинг учун қатъий баландлик эмас, минимум.
-          //
-          // 44 → 32 (эга қарори, 2026-09-27: «сарлавҳа билан майдон
-          // орасидаги масофа қисқартирилсин»). Айнан шу 44 сарлавҳа
-          // ҚАТОРИНИНГ баландлигини белгилар эди: сарлавҳа матни 20px,
-          // қолган 24px эса тепа-пастга бўш жой бўлиб тарқаларди. Энди
-          // қатор 32px — сарлавҳа тагидаги бўшлиқ 12px дан 6px га тушди.
-          // 2026-10-26: 32 → 24 (эга, «Вариант А») — бўшлиқ ≈3px.
-          //
-          // Босиш майдони ЁНИГА кенг қолади (матн + стрелка + чекинма),
-          // шунинг учун тегиш қийинлашмайди — фақат бўйи пасайди.
-          constraints: const BoxConstraints(minHeight: _seeAllMinHeight),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (!iconOnly) ...[
-                  Flexible(
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      // Ихчам: 11px. Аввал `AvaText.caption` эди — бу ерда
-                      // ёрлиқ иккинчи даражали, асосийси сарлавҳа.
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        height: 1.1,
-                        color: c.brand,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 3),
-                ],
-                _ThickArrow(color: c.brand),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// «Барчаси» тугмасининг баландлиги — қаранг: [_SeeAllButton] изоҳи.
-/// 32 → 24 (эга, 2026-10-26: «Вариант А» — бўлимлар зичроқ; 24 = бўлим белгиси [ServiceCircleBadge] баландлиги,
-/// WCAG 2.2 энг кичик босиш майдони 24×24).
-const double _seeAllMinHeight = 24;
 
 /// «Барчаси» стрелкасининг тест калити.
 ///
@@ -847,7 +916,8 @@ class AvaNoticeRow extends StatelessWidget {
                     const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                 child: Text(
                   actionLabel!,
-                  style: AvaText.caption.copyWith(color: c.brand),
+                  // Эга 2026-11-29: бренд тўқ сариқ матн эмас — brandText (AA контраст).
+                  style: AvaText.caption.copyWith(color: c.brandText),
                 ),
               ),
             ),

@@ -190,9 +190,15 @@ void main() {
       expect((m.shape! as RoundedRectangleBorder).borderRadius, BorderRadius.circular(16));
       expect(m.color, AvaLight.surface);
       final img = t.getSize(find.byKey(const ValueKey('home_lite_image_a')));
+      // Эга 2026-11-28: расм ҚАТЪИЙ 100×64 (чўзилмайди), карточка ҚАТЪИЙ 76 (6 px ички чет), расм вертикал марказда.
       expect(img.width, 100);
-      expect(img.height, greaterThanOrEqualTo(64));
-      expect(img.height, t.getSize(find.byKey(const ValueKey('home_lite_card_a'))).height);
+      expect(img.height, 64);
+      final card = t.getRect(find.byKey(const ValueKey('home_lite_card_a')));
+      expect(card.height, kHomeLiteCardHeight);
+      final imgRect = t.getRect(find.byKey(const ValueKey('home_lite_image_a')));
+      expect(imgRect.left - card.left, kHomeLiteImageInset);
+      expect(imgRect.top - card.top, kHomeLiteImageInset);
+      expect(card.bottom - imgRect.bottom, kHomeLiteImageInset);
       final gap = t.getTopLeft(find.byKey(const ValueKey('home_lite_card_b'))).dy -
           t.getBottomLeft(find.byKey(const ValueKey('home_lite_card_a'))).dy;
       expect(gap, inInclusiveRange(10, 12));
@@ -252,12 +258,13 @@ void main() {
           ));
           await t.pump(const Duration(milliseconds: 100));
           expect(t.takeException(), isNull);
-          // Расм ўрни катта шрифтда ҳам 100×64; карточка баландлиги ≥ 64.
+          // Эга 2026-11-28 (б): катта шрифтда ҳам расм 100×64, карточка 76, ёзув 1.0 масштабда (қисилган).
           final img = t.getSize(find.byKey(const ValueKey('home_lite_image_market_electronics')));
-          expect(img.width, 100);
-          expect(img.height, greaterThanOrEqualTo(64));
+          expect(img, const Size(100, 64));
           expect(t.getSize(find.byKey(const ValueKey('home_lite_card_market_electronics'))).height,
-              greaterThanOrEqualTo(64));
+              kHomeLiteCardHeight);
+          final titleCtx = t.element(find.byKey(const ValueKey('home_lite_title_market_electronics')));
+          expect(MediaQuery.textScalerOf(titleCtx).scale(16), 16, reason: 'ёзув телефон шрифтидан қатъи назар бир хил');
           expect(t.getSize(find.byType(HomeInfoTicker)).height, HomeInfoTicker.height);
           await t.pumpWidget(const SizedBox());
         });

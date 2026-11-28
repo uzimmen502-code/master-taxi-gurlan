@@ -89,6 +89,11 @@ class HomeInfoTicker extends StatefulWidget {
   /// Расм устуни кенглиги — баннер энининг улуши (эга 2026-11-20, 3-тур: 25%; аввал 18%).
   static const artWidthFactor = 0.25;
 
+  /// Матн ўлчами ҚАТЪИЙ (эга 2026-11-29: кичрайиб 9 px бўлиб қолмасин) — сарлавҳа 16, изоҳ 13, қатор 1.2.
+  static const double titleFontSize = 16;
+  static const double captionFontSize = 13;
+  static const double textLineHeight = 1.2;
+
   @override
   State<HomeInfoTicker> createState() => _HomeInfoTickerState();
 }
@@ -178,8 +183,8 @@ class _HomeInfoTickerState extends State<HomeInfoTicker> {
         clipBehavior: Clip.antiAlias,
         padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
         child: MediaQuery.withClampedTextScaling(
-          // 86 px жой қатъий (ҳамён билан алмашади) — катта шрифтда матн блоки
-          // ўзи кичраяди ([FittedBox]), тугма эса 1.3 гача катталашади.
+          // 86 px жой қатъий (ҳамён билан алмашади) — катта шрифтда матн КИЧРАЙМАЙДИ, қаторлари камаяди
+          // ([homeBannerTextLines], эга 2026-11-29), тугма 1.3 гача катталашади.
           maxScaleFactor: 1.3,
           child: LayoutBuilder(
             builder: (context, box) {
@@ -238,6 +243,22 @@ class _HomeInfoTickerState extends State<HomeInfoTicker> {
   }
 }
 
+/// Баннер матни қаторлари (эга 2026-11-29: «кичраймасин», «кесилмасин»): шрифт ҚАТЪИЙ (сарлавҳа 16, изоҳ 13).
+/// Устуворлик — СAРЛАВҲА: жой бўлса 2 қаторгача тўлиқ ([titleNeedsLines] — матн ўзи неча қатор сўрайди);
+/// изоҳ (1 қатор) фақат сарлавҳадан кейин жой қолса. 2 қатор ҳам сиғмаса — «…».
+({int titleLines, bool showCaption}) homeBannerTextLines({
+  required double maxHeight,
+  required bool hasCaption,
+  int titleNeedsLines = 2,
+  TextScaler textScaler = TextScaler.noScaling,
+}) {
+  final titleH = textScaler.scale(HomeInfoTicker.titleFontSize) * HomeInfoTicker.textLineHeight;
+  final capH = textScaler.scale(HomeInfoTicker.captionFontSize) * HomeInfoTicker.textLineHeight;
+  final fitLines = ((maxHeight + 0.01) / titleH).floor().clamp(1, 2);
+  final lines = titleNeedsLines.clamp(1, fitLines);
+  final showCaption = hasCaption && maxHeight + 0.01 >= lines * titleH + capH;
+  return (titleLines: lines, showCaption: showCaption);
+}
 class _BannerTextBlock extends StatelessWidget {
   const _BannerTextBlock({super.key, required this.text});
 
@@ -246,40 +267,50 @@ class _BannerTextBlock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.ava;
-    return LayoutBuilder(
-      builder: (context, box) => FittedBox(
-        // Сиғмаса — бутун блок бир хилда кичраяди (матн кесилмайди).
-        fit: BoxFit.scaleDown,
-        alignment: Alignment.centerLeft,
-        child: SizedBox(
-          width: box.maxWidth,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                text.title,
-                key: const ValueKey('home_banner_title'),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: AvaText.homeCardTitle.copyWith(color: c.ink, height: 1.2),
-              ),
-              if (text.caption.isNotEmpty)
-                Text(
-                  text.caption,
-                  key: const ValueKey('home_banner_caption'),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: AvaText.caption.copyWith(fontSize: 13, color: c.ink2, height: 1.2),
-                ),
-            ],
+    return LayoutBuilder(builder: (context, box) {
+      final scaler = MediaQuery.textScalerOf(context);
+      final titleStyle = AvaText.homeCardTitle.copyWith(
+          color: c.ink, fontSize: HomeInfoTicker.titleFontSize, height: HomeInfoTicker.textLineHeight);
+      final tp = TextPainter(
+        text: TextSpan(text: text.title, style: DefaultTextStyle.of(context).style.merge(titleStyle)),
+        textDirection: Directionality.of(context),
+        textScaler: scaler,
+        maxLines: 2,
+      )..layout(maxWidth: box.maxWidth);
+      final needs = tp.computeLineMetrics().length;
+      tp.dispose();
+      final fit = homeBannerTextLines(
+        maxHeight: box.maxHeight,
+        hasCaption: text.caption.isNotEmpty,
+        titleNeedsLines: needs,
+        textScaler: scaler,
+      );
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            text.title,
+            key: const ValueKey('home_banner_title'),
+            maxLines: fit.titleLines,
+            overflow: TextOverflow.ellipsis,
+            style: titleStyle,
           ),
-        ),
-      ),
-    );
+          if (fit.showCaption)
+            Text(
+              text.caption,
+              key: const ValueKey('home_banner_caption'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AvaText.caption.copyWith(
+                  fontSize: HomeInfoTicker.captionFontSize, color: c.ink2, height: HomeInfoTicker.textLineHeight),
+            ),
+        ],
+      );
+    });
   }
 }
-
 class _CtaButton extends StatelessWidget {
   const _CtaButton({required this.onTap});
 

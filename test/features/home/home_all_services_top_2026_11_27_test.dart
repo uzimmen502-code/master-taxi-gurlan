@@ -67,17 +67,19 @@ const _kRetiredIcons = <String>[
 void main() {
   tearDown(ServiceConfigHolder.resetForTest);
 
-  test('жойи: қидирув тагида, «Бозорлар»дан олдин; бош саҳифада битта', () {
+  // Эга 2026-11-28: «Бозорлар» сарлавҳаси қаторининг ўнг четида (HomeMarketsBlock titleTrailing).
+  test('жойи: қидирув тагида, «Бозорлар» сарлавҳаси қаторида; бош саҳифада битта', () {
     final src = File('lib/features/home/home_screen.dart').readAsStringSync();
     final search = RegExp(r'HomeGlobalSearchBar\(\s*key:').firstMatch(src)!.start;
     final header = src.indexOf('HomeAllServicesHeader(');
     final block = src.indexOf('HomeMarketsBlock(onOpen: _openHomeMarket');
     expect(search, greaterThan(0));
-    expect(header, greaterThan(search));
-    expect(block, greaterThan(header));
+    expect(block, greaterThan(search));
+    expect(header, greaterThan(block));
+    expect(src.substring(block, header).contains('titleTrailing: '), isTrue);
     expect(RegExp(r'HomeAllServicesHeader\(').allMatches(src).length, 1);
     // Ораликда бошқа виджет йўқ (фақат оралиқ).
-    final between = src.substring(header, block);
+    final between = src.substring(block, header);
     expect(between.contains('HomeMarketSection('), isFalse);
     expect(src.contains('onTap: _openAllServices'), isTrue);
     // Экран — тўлиқ каталог (эски расмлар шу ерда).

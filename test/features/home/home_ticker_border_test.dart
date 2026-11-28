@@ -35,7 +35,8 @@ String _title(WidgetTester t) => t.widget<Text>(find.byKey(const ValueKey('home_
 
 void main() {
   testWidgets('кўриниш: хошиясиз, фон #FFF3DF, радиус 16, баландлик 86', (t) async {
-    await t.pumpWidget(_app([_ad('a', 'Тошкентга такси? Шаҳарлараро такси!')]));
+    // Эн 800: тест шрифти (Ahem) кенг — сарлавҳа 1 қаторга сиғсин, изоҳга жой қолсин (эга 2026-11-29: сарлавҳа устувор).
+    await t.pumpWidget(_app([_ad('a', 'Тошкентга такси? Шаҳарлараро такси!')], width: 800));
     final d = _decoration(t);
     expect(d.border, isNull, reason: 'қора хошия йўқ');
     expect(d.color, const Color(0xFFFFF3DF));
@@ -62,7 +63,7 @@ void main() {
 
   testWidgets('админ матни йўқ — эга сукут матни; тугма onCta ни чақиради', (t) async {
     var taps = 0;
-    await t.pumpWidget(_app(const [], onCta: () => taps++));
+    await t.pumpWidget(_app(const [], onCta: () => taps++, width: 800));
     expect(_title(t), 'home_banner_default_title');
     expect(t.widget<Text>(find.byKey(const ValueKey('home_banner_caption'))).data, 'home_banner_default_caption');
     await t.tap(find.byKey(const ValueKey('home_banner_cta')));

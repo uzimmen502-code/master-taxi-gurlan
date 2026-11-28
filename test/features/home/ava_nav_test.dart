@@ -224,7 +224,8 @@ void main() {
       final inactive = tester.widget<Text>(find.text('home_nav_cabinet'));
       expect(inactive.style!.color, AvaLight.ink2);
       final active = tester.widget<Text>(find.text('home_nav_home'));
-      expect(active.style!.color, AvaLight.brand);
+      // Эга 2026-11-29: фаол ёрлиқ матни brandText (тўқ сариқ матн AA эмас); белги бренд рангида.
+      expect(active.style!.color, AvaLight.brandText);
       final badge = tester.widget<Text>(find.text('3'));
       expect(badge.style!.color, AvaLight.surface);
     });

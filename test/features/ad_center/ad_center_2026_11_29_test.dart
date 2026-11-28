@@ -276,13 +276,42 @@ void main() {
       expect(kHomeAdFourthCarouselMin, 4);
     });
 
-    test('1–2 реклама — учала карусел битта рўйхат (аввалгидек); 4-карусел йўқ', () {
-      final d = homeAdDistribution(ads(2));
-      expect(d.keys, unorderedEquals([HomeAdPlacement.markets, HomeAdPlacement.services, HomeAdPlacement.transport]));
-      for (final l in d.values) {
-        expect(l.map((c) => c.id), ['a0', 'a1']);
-      }
+    test('1–2 реклама (эга 2026-11-29 «ок»): такрор йўқ — ҳар реклама битта каруселда, қолгани «Реклама бериш» (бўш)', () {
+      final one = homeAdDistribution(ads(1));
+      expect(one.keys, unorderedEquals([HomeAdPlacement.markets, HomeAdPlacement.services, HomeAdPlacement.transport]));
+      expect(one[HomeAdPlacement.markets]!.map((c) => c.id), ['a0']);
+      expect(one[HomeAdPlacement.services], isEmpty);
+      expect(one[HomeAdPlacement.transport], isEmpty);
+      final two = homeAdDistribution(ads(2));
+      expect(two[HomeAdPlacement.markets]!.map((c) => c.id), ['a0']);
+      expect(two[HomeAdPlacement.services]!.map((c) => c.id), ['a1']);
+      expect(two[HomeAdPlacement.transport], isEmpty);
+      // Оғирроқ (pro_max) — биринчи каруселда.
+      final w = homeAdDistribution([_clip('h'), _clip('max', tier: 'pro_max')]);
+      expect(w[HomeAdPlacement.markets]!.map((c) => c.id), ['max']);
       expect(homeAdDistribution(const []).values.every((l) => l.isEmpty), isTrue);
+      expect(homeAdDistribution(ads(2)).containsKey(HomeAdPlacement.beforeServices), isFalse);
+    });
+
+    testWidgets('бўш рўйхатли карусел — «Реклама бериш» ўрни (1 реклама: 2 та карусел шундай)', (t) async {
+      final d = homeAdDistribution(ads(1));
+      await t.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: Column(children: [
+            for (final p in [HomeAdPlacement.markets, HomeAdPlacement.services, HomeAdPlacement.transport])
+              HomeAdCarousel(
+                placement: p,
+                slides: [for (final c in d[p]!) HomeAdSlide.fromClip(c)],
+                onOpen: (_) {},
+                onAdvertise: () {},
+              ),
+          ]),
+        ),
+      ));
+      await t.pump();
+      expect(find.byKey(const ValueKey('home_ad_placeholder')), findsNWidgets(2));
+      expect(find.byKey(const ValueKey('home_ad_slide_a0')), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
     });
 
     test('3 реклама → 3 карусел, 4 → 4: ҳар карусел бошқа реклама, бир вақтда такрор йўқ', () {

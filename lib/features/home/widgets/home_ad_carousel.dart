@@ -37,8 +37,8 @@ List<HomeAdPlacement> homeAdActivePlacements(int adCount) =>
 bool homeAdPlacementVisible(HomeAdPlacement p, int adCount) =>
     homeAdActivePlacements(adCount).contains(p);
 
-/// Айланишдаги улуш (PROPOSED 2026-11-29: «кўп тўлаган кўпроқ»): тариф даражаси — home 1, premium 2,
-/// pro_max 3 (мавжуд [TvClip.adBoostWeight] жадвалидан −1; реклама нархи тариф бўйича ўсади).
+/// Айланишдаги улуш (CONFIRMED — эга 2026-11-29 «ҳа»): тариф даражаси — home 1, premium 2, pro_max 3
+/// (мавжуд [TvClip.adBoostWeight] жадвалидан −1; реклама нархи тариф бўйича ўсади).
 int homeAdWeight(TvClip c) {
   final w = c.adBoostWeight - 1;
   return w < 1 ? 1 : w;
@@ -68,14 +68,13 @@ List<TvClip> homeAdWeightedSequence(List<TvClip> bucket) {
 }
 
 /// Рекламаларни кўринадиган каруселларга тақсимлаш (эга 2026-11-29 «ким қанча реклама берса шунча карусел»):
-/// реклама сони каруселлардан кам бўлмаса — ҳар реклама ФАҚАТ битта каруселда (бир вақтда такрор йўқ);
-/// оғирроқ (қимматроқ тариф) реклама камроқ «қўшни» билан ўз каруселини бўлишади → кўпроқ кўринади.
-/// Кам бўлса (1–2) — учала карусел битта рўйхатни турли бошланғич слайддан кўрсатади (аввалгидек).
+/// ҳар реклама ФАҚАТ битта каруселда (бир вақтда такрор йўқ); оғирроқ (қимматроқ тариф) реклама камроқ
+/// «қўшни» билан ўз каруселини бўлишади → кўпроқ кўринади.
+/// CONFIRMED (эга 2026-11-29 «ок»): реклама каруселлардан кам бўлса (1–2) — бир хил реклама барча каруселда
+/// ТАКРОРЛАНМАЙДИ: ҳар реклама биттадан каруселга (тартиб: markets → services → transport), қолганларида бўш
+/// рўйхат = «Реклама бериш» ўрни.
 Map<HomeAdPlacement, List<TvClip>> homeAdDistribution(List<TvClip> ads) {
   final active = homeAdActivePlacements(ads.length);
-  if (ads.length < active.length) {
-    return {for (final p in active) p: List.of(ads)};
-  }
   final sorted = [...ads]..sort((a, b) {
       final w = homeAdWeight(b).compareTo(homeAdWeight(a));
       return w != 0 ? w : a.id.compareTo(b.id);
@@ -149,9 +148,9 @@ List<TvClip> homeCarouselAds(Iterable<TvClip> clips) => [
     ];
 
 /// Жойлашув калити учун маълумот модели ҳозирча йўқ (`tv_clips`да placement майдони йўқ —
-/// қўшиш сервер+rules ўзгариши талаб қилади). Реклама каруселлар сонидан кам бўлса (1–2) учала карусел
-/// БИТТА лентани турли бошланғич слайддан кўрсатади: markets → 0, services → 1, transport → 2 (mod N);
-/// кўп бўлса — [homeAdDistribution] ҳар каруселга алоҳида рўйхат беради (эга 2026-11-29).
+/// қўшиш сервер+rules ўзгариши талаб қилади). Эга 2026-11-29: [homeAdDistribution] ҳар каруселга алоҳида
+/// рўйхат беради (такрорсиз; реклама кам бўлса — қолган каруселларда «Реклама бериш» ўрни). Бу функция фақат
+/// бир рўйхат ичидаги бошланғич слайдни беради.
 int homeAdCarouselStart(HomeAdPlacement placement, int count) =>
     count <= 0 ? 0 : placement.index % count;
 

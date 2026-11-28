@@ -79,7 +79,9 @@ abstract final class AdPlacementIds {
   static const homeTopTicker = 'home_top_ticker';
 }
 
-/// Тепа банер креативи чегаралари (сервер `TICKER_LIMITS` билан бир хил).
+/// Тепа банер креативи чегаралари (сервер `TICKER_LIMITS` билан бир хил). CONFIRMED — эга 2026-11-29 «ҳа»:
+/// сарлавҳа 40, изоҳ 80, логотип 256×256, муддат 1/3/5/7 кун, ҳудуд туман/вилоят/республика; нархни админ қўяди
+/// (тариф қўйилмагунча харид ёпиқ, эга «ок»).
 abstract final class TickerAdLimits {
   static const title = 40;
   static const caption = 80;

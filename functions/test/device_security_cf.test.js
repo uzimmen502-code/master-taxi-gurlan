@@ -146,7 +146,7 @@ async function main() {
     assert.strictEqual(r.customToken, undefined);
   });
 
-  await check('K5 bir xil o\'rnatma (OS yangilanishi) → token; admin raqamida — YO\'Q', async () => {
+  await check('K5 bir xil o\'rnatma (OS yangilanishi) → token; admin raqamida sameInstall — YO\'Q (o\'sha telefon bo\'lsa ham boshqa model yozuvi bilan)', async () => {
     const A = '998911000007';
     await seedBound(A, H('1'), FP({ firebaseInstallationId: 'fid_drift_00007', androidId: 'andr_drift_07' }));
     const r = await check_({ phone: A, deviceFingerprintHash: H('2'), fingerprint: FP({ firebaseInstallationId: 'fid_drift_00007', androidId: 'andr_drift_07', fingerprint: 'os-2' }) });
@@ -156,7 +156,10 @@ async function main() {
     assert.ok((await events(A)).some((e) => e.action === 'same_install_drift'));
 
     const P = '998911000008';
-    await seedBound(P, H('3'), FP({ firebaseInstallationId: 'fid_drift_00008', androidId: 'andr_drift_08' }), 'admin');
+    // Admin raqami: sameInstall imtiyozlilarga qo'llanmaydi. 2026-11-28 dan o'sha telefon (androidId +
+    // brand/model/device/product) qayta o'rnatishi admin raqamida ham avtomatik (K18) — bu yerda
+    // saqlangan `product` boshqa, shuning uchun faqat sameInstall tekshiriladi.
+    await seedBound(P, H('3'), FP({ firebaseInstallationId: 'fid_drift_00008', androidId: 'andr_drift_08', product: 'a51old' }), 'admin');
     const r2 = await check_({ phone: P, deviceFingerprintHash: H('4'), fingerprint: FP({ firebaseInstallationId: 'fid_drift_00008', androidId: 'andr_drift_08', fingerprint: 'os-2' }) });
     assert.strictEqual(r2.status, 'phone_bound_other_device');
     assert.strictEqual(r2.customToken, undefined);
@@ -168,7 +171,7 @@ async function main() {
     await seedBound(A, H('5'));
     const hashes = ['6', '7', '8', '9', '0'].map(H);
     for (const h of hashes) {
-      const r = await check_({ phone: A, deviceFingerprintHash: h, fingerprint: FP({ firebaseInstallationId: `fid_x_${h.slice(0, 6)}` }) });
+      const r = await check_({ phone: A, deviceFingerprintHash: h, fingerprint: FP({ firebaseInstallationId: `fid_x_${h.slice(0, 6)}`, androidId: `andr_x_${h.slice(0, 6)}` }) });
       assert.strictEqual(r.status, 'phone_bound_other_device');
     }
     await assert.rejects(check_({ phone: A, deviceFingerprintHash: H('ab'), fingerprint: FP() }), (e) => {
@@ -455,8 +458,136 @@ async function main() {
     assert.ok(audit.size >= 1);
     const X = '998977000001';
     await seedBound(X, H('7a'));
-    const att = await check_({ phone: X, deviceFingerprintHash: H('7b'), fingerprint: FP({ firebaseInstallationId: 'fid_k15_000001' }) });
+    const att = await check_({ phone: X, deviceFingerprintHash: H('7b'), fingerprint: FP({ firebaseInstallationId: 'fid_k15_000001', androidId: 'andr_k15_other' }) });
     assert.strictEqual(att.customToken, undefined);
+  });
+
+  // ── O'sha telefon, ilova qayta o'rnatilgan (ega 2026-11-28) ───────────
+  const REINSTALL_BODY = 'Илова шу телефонда қайта ўрнатилди. Сиз эмасмисиз? Операторга мурожаат қилинг.';
+  const reinstallNews = async (p) => (await db.collection('admin_news').where('targetUserId', '==', p).get())
+    .docs.map((d) => d.data()).filter((x) => x.body === REINSTALL_BODY);
+
+  await check('K17 qayta o\'rnatish (yangi FID, androidId+model bir xil) → token, so\'rovsiz, 24 s cheklov YO\'Q, audit + xabar; eski so\'rovlar hal qilindi; takroriy chaqiruv idempotent', async () => {
+    const R = '998988000001';
+    const R_OLD = H('a11');
+    const R_PREV = H('a13');
+    const R_NEW = H('a12');
+    const R_FP = FP({ androidId: 'andr_reinst_01', firebaseInstallationId: 'fid_reinst_old_1' });
+    await seedBound(R, R_OLD, R_FP);
+    // Eski server davrida qolgan so'rovlar: avvalgi o'rnatma (admin ko'rigi) va joriy o'rnatma (peer).
+    const rv = await fns.requestDeviceAdminReview.run({ phone: R, deviceFingerprintHash: R_PREV, fingerprint: { ...R_FP, firebaseInstallationId: 'fid_reinst_prev_1' } }, anon());
+    const pr = await fns.requestDeviceTransfer.run({ phone: R, deviceFingerprintHash: R_NEW, fingerprint: { ...R_FP, firebaseInstallationId: 'fid_reinst_new_1' } }, anon());
+    // Begona qurilmaning pending so'rovi — tegilmasligi kerak.
+    // (to'g'ridan-to'g'ri yoziladi: requestDeviceAdminReview shu raqamning boshqa admin so'rovini bekor qiladi)
+    const otherRef = db.collection('device_transfer_requests').doc('k17_stranger');
+    await otherRef.set({
+      phone: R, fromHash: R_OLD, toHash: H('a14'), channel: 'admin_review', status: 'pending',
+      toFingerprint: FP({ androidId: 'andr_stranger_1', firebaseInstallationId: 'fid_stranger_01' }),
+      createdAt: admin.firestore.Timestamp.now(),
+      expiresAt: admin.firestore.Timestamp.fromMillis(Date.now() + 72 * 3600 * 1000),
+    });
+    const other = { requestId: otherRef.id };
+    assert.strictEqual(rv.status, 'pending');
+    assert.strictEqual(pr.status, 'pending');
+
+    const r = await check_({ phone: R, deviceFingerprintHash: R_NEW, fingerprint: { ...R_FP, firebaseInstallationId: 'fid_reinst_new_1', fingerprint: 'os-2' } });
+    assert.strictEqual(r.status, 'trusted_device');
+    assert.strictEqual(r.sameDeviceReinstall, true);
+    assert.ok(r.customToken);
+    assert.strictEqual((await get(`device_aliases/${R}`)).deviceFingerprintHash, R_NEW);
+    assert.strictEqual((await get(`device_bindings/${R_NEW}`)).verifiedMethod, 'same_device_reinstall');
+    assert.strictEqual((await get(`device_bindings/${R_OLD}`)).phone, '');
+    const u = await get(`users/${R}`);
+    assert.strictEqual((u.security || {}).deviceTrustMode, undefined, '24 s pul chiqimi bloki yo\'q');
+    const ev = (await events(R)).filter((e) => e.action === 'same_device_reinstall');
+    assert.strictEqual(ev.length, 1);
+    assert.strictEqual(ev[0].method, 'same_device_reinstall');
+    assert.strictEqual(ev[0].result, 'linked');
+    assert.strictEqual(ev[0].prevHashPrefix, R_OLD.slice(0, 12));
+    assert.strictEqual(ev[0].note, undefined);
+    const news = await reinstallNews(R);
+    assert.strictEqual(news.length, 1);
+    assert.strictEqual(news[0].category, 'security');
+    assert.strictEqual(news[0].i18n.uz_Latn.body, 'Ilova şu telefonda qayta örnatildi. Siz emasmisiz? Operatorga murojaat qiling.');
+    assert.ok(news[0].i18n.ru.body);
+
+    const peer = await get(`device_transfer_requests/${pr.requestId}`);
+    assert.strictEqual(peer.status, 'approved');
+    assert.strictEqual(peer.resolution, 'same_device_reinstall');
+    const prev = await get(`device_transfer_requests/${rv.requestId}`);
+    assert.strictEqual(prev.status, 'cancelled');
+    assert.strictEqual(prev.resolution, 'same_device_reinstall');
+    assert.strictEqual((await get(`device_transfer_requests/${other.requestId}`)).status, 'pending', 'begona qurilma so\'rovi qoladi');
+    const st = await fns.getDeviceTransferStatus.run({ phone: R, deviceFingerprintHash: R_NEW, requestId: pr.requestId }, anon());
+    assert.strictEqual(st.status, 'approved', 'kutayotgan ekran davom etadi');
+    const q = await fns.adminListDeviceApprovals.run({}, ctxOf(ADMIN));
+    assert.ok(!q.items.some((x) => x.requestId === rv.requestId), 'admin navbatida eskirgan so\'rov yo\'q');
+    assert.ok(q.items.some((x) => x.requestId === other.requestId));
+    await assert.rejects(fns.adminDecideDeviceApproval.run({ requestId: rv.requestId, approve: true }, ctxOf(ADMIN)),
+      expectCode('failed-precondition', 'REQUEST_NOT_PENDING'));
+
+    // Takroriy chaqiruv: ishonchli qurilma yo'li — yangi audit/xabar yo'q.
+    const evCount = (await events(R)).length;
+    const again = await check_({ phone: R, deviceFingerprintHash: R_NEW, fingerprint: { ...R_FP, firebaseInstallationId: 'fid_reinst_new_1' } });
+    assert.strictEqual(again.status, 'trusted_device');
+    assert.ok(again.customToken);
+    assert.strictEqual((await events(R)).length, evCount);
+    assert.strictEqual((await reinstallNews(R)).length, 1);
+  });
+
+  await check('K18 admin raqami (admin/superadmin) o\'sha telefonda qayta o\'rnatildi → ham bog\'landi, admin ko\'rigisiz, cheklovsiz', async () => {
+    for (const [p, role, h1, h2] of [['998988000002', 'admin', 'a21', 'a22'], ['998988000003', 'superadmin', 'a23', 'a24']]) {
+      const fp = FP({ androidId: `andr_adm_${p.slice(-2)}`, firebaseInstallationId: `fid_adm_old_${p.slice(-2)}` });
+      await seedBound(p, H(h1), fp, role);
+      const r = await check_({ phone: p, deviceFingerprintHash: H(h2), fingerprint: { ...fp, firebaseInstallationId: `fid_adm_new_${p.slice(-2)}` } });
+      assert.strictEqual(r.status, 'trusted_device', role);
+      assert.ok(r.customToken, role);
+      assert.strictEqual((await get(`device_aliases/${p}`)).deviceFingerprintHash, H(h2));
+      assert.strictEqual(((await get(`users/${p}`)).security || {}).deviceTrustMode, undefined);
+      const ev = (await events(p)).find((e) => e.action === 'same_device_reinstall');
+      assert.ok(ev);
+      assert.strictEqual(ev.note, 'privileged_phone');
+    }
+  });
+
+  await check('K19 eski oqim o\'zgarmagan: boshqa androidId / boshqa model / bo\'sh androidId / web → phone_bound_other_device, token yo\'q', async () => {
+    const cases = [
+      ['998988000011', FP({ androidId: 'andr_case_11' }), (f) => ({ ...f, androidId: 'andr_case_99' })],
+      ['998988000012', FP({ androidId: 'andr_case_12' }), (f) => ({ ...f, model: 'SM-A525F' })],
+      ['998988000013', FP({ androidId: '' }), (f) => ({ ...f })],
+      ['998988000014', { platform: 'web', androidId: '', firebaseInstallationId: 'fid_web_case_14', hardwareId: '', model: 'Mozilla/5.0', brand: 'Google Inc.', device: 'chrome', product: 'Win32', fingerprint: 'uz' }, (f) => ({ ...f })],
+    ];
+    let i = 0;
+    for (const [p, stored, mut] of cases) {
+      i += 1;
+      await seedBound(p, H(`a3${i}`), stored);
+      const cur = { ...mut(stored), firebaseInstallationId: `fid_case_new_${i}0000` };
+      const r = await check_({ phone: p, deviceFingerprintHash: H(`a4${i}`), fingerprint: cur });
+      assert.strictEqual(r.status, 'phone_bound_other_device', p);
+      assert.strictEqual(r.customToken, undefined, p);
+      assert.strictEqual((await get(`device_aliases/${p}`)).deviceFingerprintHash, H(`a3${i}`), p);
+      assert.ok(!(await events(p)).some((e) => e.action === 'same_device_reinstall'), p);
+      assert.strictEqual((await reinstallNews(p)).length, 0, p);
+    }
+  });
+
+  await check('K20 «Йўқ» bloki: shu qurilma (rad etilgan hash ham, keyingi qayta o\'rnatish ham) → blocked DEVICE_DENIED_24H', async () => {
+    const D = '998988000021';
+    const fp = FP({ androidId: 'andr_denied_21', firebaseInstallationId: 'fid_denied_old1' });
+    await seedBound(D, H('a51'), fp);
+    const req = await fns.requestDeviceTransfer.run({ phone: D, deviceFingerprintHash: H('a52'), fingerprint: { ...fp, firebaseInstallationId: 'fid_denied_new1' } }, anon());
+    const no = await fns.respondDeviceTransfer.run({ requestId: req.requestId, approve: false, deviceFingerprintHash: H('a51') }, ctxOf(D));
+    assert.strictEqual(no.status, 'rejected');
+    const b1 = await check_({ phone: D, deviceFingerprintHash: H('a52'), fingerprint: { ...fp, firebaseInstallationId: 'fid_denied_new1' } });
+    assert.strictEqual(b1.status, 'blocked');
+    assert.strictEqual(b1.code, 'DEVICE_DENIED_24H');
+    assert.strictEqual(b1.customToken, undefined);
+    const b2 = await check_({ phone: D, deviceFingerprintHash: H('a53'), fingerprint: { ...fp, firebaseInstallationId: 'fid_denied_new2' } });
+    assert.strictEqual(b2.status, 'blocked', 'qayta o\'rnatib blokni chetlab bo\'lmaydi');
+    assert.strictEqual(b2.code, 'DEVICE_DENIED_24H');
+    assert.strictEqual(b2.customToken, undefined);
+    assert.strictEqual((await get(`device_aliases/${D}`)).deviceFingerprintHash, H('a51'));
+    assert.strictEqual((await reinstallNews(D)).length, 0);
   });
 
   const passed = results.filter(Boolean).length;

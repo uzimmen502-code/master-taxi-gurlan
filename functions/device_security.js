@@ -49,6 +49,8 @@ const COL = Object.freeze({
 
 const CHANNEL_PEER = 'old_device_push';
 const CHANNEL_ADMIN = 'admin_review';
+/** `device_transfer_requests.resolution` / audit `action` / binding `verifiedMethod`. */
+const RESOLUTION_REINSTALL = 'same_device_reinstall';
 
 /** Foydalanuvchiga ko'rinadigan matnlar — 3 til (§25: ichki kod alohida). */
 const MESSAGES = Object.freeze({
@@ -164,6 +166,31 @@ function sameInstall(stored, current) {
     && fpStr(stored, 'brand') === fpStr(current, 'brand');
 }
 
+/**
+ * Android 2.2 davridagi ko'p qurilmada bir xil bo'lgan ma'lum ANDROID_ID — qurilmani ajratmaydi.
+ */
+const NON_UNIQUE_ANDROID_IDS = new Set(['9774d56d682e549c']);
+
+/**
+ * O'sha telefon, ilova qayta o'rnatilgan (ega 2026-11-28, 1-faza «ўша телефонни таниш»):
+ * qayta o'rnatishda Firebase Installation ID yangilanadi (shuning uchun `sameInstall` mos kelmaydi),
+ * lekin Android 8+ da ANDROID_ID (imzo kaliti + foydalanuvchi + qurilma) o'zgarmaydi.
+ * Shart: ikkala tomonda platform `android`, androidId teng va ≥ 6 belgi, brand/model/device/product
+ * teng va bo'sh emas (trim + kichik harf). iOS — qoida YO'Q: identifierForVendor qayta o'rnatishda
+ * (shu vendorning boshqa ilovasi bo'lmasa) yangilanadi, ishonchli belgi yo'q. Web — hech qachon.
+ */
+function sameDeviceReinstall(stored, current) {
+  const low = (m, k) => fpStr(m, k).toLowerCase();
+  if (low(current, 'platform') !== 'android' || low(stored, 'platform') !== 'android') return false;
+  const aid = low(stored, 'androidId');
+  if (aid.length < 6 || NON_UNIQUE_ANDROID_IDS.has(aid) || aid !== low(current, 'androidId')) return false;
+  for (const k of ['brand', 'model', 'device', 'product']) {
+    const v = low(stored, k);
+    if (!v || v !== low(current, k)) return false;
+  }
+  return true;
+}
+
 function hashPrefix(hash) {
   return String(hash || '').slice(0, 12);
 }
@@ -227,6 +254,8 @@ function rateStep(doc, nowMs, windowMs, limit) {
  */
 function adminDecidable(req, nowMs) {
   const r = req || {};
+  // O'sha telefon qayta o'rnatilib avtomatik bog'langan — so'rov hal bo'lgan, admin qarori kerak emas.
+  if (r.resolution === RESOLUTION_REINSTALL) return false;
   if (!['pending', 'expired', 'cancelled'].includes(String(r.status || ''))) return false;
   const c = r.createdAt;
   const createdMs = c && typeof c.toMillis === 'function' ? c.toMillis() : 0;
@@ -277,6 +306,12 @@ function texts(kind, { label = '', city = '', at = '' } = {}) {
       uz_Cyrl: ['✅ Янги қурилма тасдиқланди', `Янги қурилма${meta ? ` (${meta})` : ''} ҳисобингизга уланди. 24 соат пул ечиш ва ўтказмалар ёпиқ.`],
       uz_Latn: ['✅ Yangi qurilma tasdiqlandi', `Yangi qurilma${meta ? ` (${meta})` : ''} hisobingizga ulandi. 24 soat pul yeçiş va ötkazmalar yopiq.`],
       ru: ['✅ Новое устройство подтверждено', `Новое устройство${meta ? ` (${meta})` : ''} подключено к аккаунту. 24 часа вывод и переводы денег закрыты.`],
+    },
+    // Matn — ega so'zlari (2026-11-28), faqat ma'lumot uchun.
+    reinstalled: {
+      uz_Cyrl: ['🔐 Илова қайта ўрнатилди', 'Илова шу телефонда қайта ўрнатилди. Сиз эмасмисиз? Операторга мурожаат қилинг.'],
+      uz_Latn: ['🔐 Ilova qayta örnatildi', 'Ilova şu telefonda qayta örnatildi. Siz emasmisiz? Operatorga murojaat qiling.'],
+      ru: ['🔐 Приложение переустановлено', 'Приложение переустановлено на этом телефоне. Это были не вы? Обратитесь к оператору.'],
     },
   };
   const t = T[kind] || T.attempt;
@@ -362,6 +397,64 @@ function makeDeviceSecurity({ db, admin, functions, canonicalUid, notifyUserInAp
     const until = snap.data().blockedUntil;
     const untilMs = until && typeof until.toMillis === 'function' ? until.toMillis() : 0;
     return { blocked: untilMs > nowMs, untilMs };
+  }
+
+  /**
+   * «Йўқ» bloki qayta o'rnatishdan keyin ham ishlasin: denial hash bo'yicha, qayta o'rnatish esa
+   * yangi hash beradi. Shu raqamning faol denial'lari → rad etilgan so'rovning `toFingerprint`i
+   * shu qurilma bo'lsa (sameDeviceReinstall) — blok. Odatda 0 hujjat (arzon).
+   */
+  async function sameDeviceDenial(phone, fingerprint, nowMs = Date.now()) {
+    const snap = await db.collection(COL.DENIALS).where('phone', '==', phone).limit(20).get();
+    for (const d of snap.docs) {
+      const x = d.data() || {};
+      const untilMs = x.blockedUntil && typeof x.blockedUntil.toMillis === 'function'
+        ? x.blockedUntil.toMillis() : 0;
+      if (untilMs <= nowMs || !x.requestId) continue;
+      const r = await db.collection(COL.REQUESTS).doc(String(x.requestId)).get();
+      if (r.exists && sameDeviceReinstall((r.data() || {}).toFingerprint, fingerprint)) {
+        return { blocked: true, untilMs };
+      }
+    }
+    return { blocked: false, untilMs: 0 };
+  }
+
+  /**
+   * O'sha telefon qayta o'rnatilib avtomatik bog'langach — shu qurilmadan qolgan `pending`
+   * so'rovlar (peer va admin ko'rigi) hal qilinadi, admin navbatida eskirgan element qolmaydi:
+   * `toHash` = joriy hash → `approved` (kutayotgan ekran o'zi davom etadi), shu qurilmaning
+   * oldingi o'rnatmalari → `cancelled`. Ikkalasida `resolution: same_device_reinstall`
+   * (adminDecidable → false). `approving` (bog'langan qurilma hozir javob bermoqda) — tegilmaydi.
+   */
+  async function resolveRequestsOnReinstall({ phone, hash, fingerprint }) {
+    const snap = await db.collection(COL.REQUESTS)
+      .where('phone', '==', phone)
+      .where('status', '==', 'pending')
+      .limit(20)
+      .get();
+    const mine = snap.docs.filter((d) => {
+      const x = d.data() || {};
+      return String(x.toHash || '').toLowerCase() === hash
+        || sameDeviceReinstall(x.toFingerprint, fingerprint);
+    });
+    if (!mine.length) return [];
+    return db.runTransaction(async (tx) => {
+      const snaps = await tx.getAll(...mine.map((d) => d.ref));
+      const done = [];
+      for (const s of snaps) {
+        const x = s.data() || {};
+        if (!s.exists || x.status !== 'pending') continue;
+        const status = String(x.toHash || '').toLowerCase() === hash ? 'approved' : 'cancelled';
+        tx.set(s.ref, {
+          status,
+          resolution: RESOLUTION_REINSTALL,
+          resolvedAt: ts(),
+          updatedAt: ts(),
+        }, { merge: true });
+        done.push({ id: s.id, status, channel: String(x.channel || CHANNEL_PEER) });
+      }
+      return done;
+    });
   }
 
   async function setDenial({ phone, hash, reason, requestId, nowMs = Date.now() }) {
@@ -516,6 +609,8 @@ function makeDeviceSecurity({ db, admin, functions, canonicalUid, notifyUserInAp
     logEventInTx,
     enforceRateLimits,
     getDenial,
+    sameDeviceDenial,
+    resolveRequestsOnReinstall,
     setDenial,
     roleOf,
     isPrivilegedPhone,
@@ -815,6 +910,7 @@ module.exports = {
   COL,
   CHANNEL_PEER,
   CHANNEL_ADMIN,
+  RESOLUTION_REINSTALL,
   MESSAGES,
   messagesFor,
   secError,
@@ -822,6 +918,7 @@ module.exports = {
   shouldHonorAutoApprove,
   cleanFingerprint,
   sameInstall,
+  sameDeviceReinstall,
   hashPrefix,
   platformOf,
   deviceLabelOf,

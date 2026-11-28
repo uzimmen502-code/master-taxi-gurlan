@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:ava_gurlan/features/admin_web/services/admin_supermarket_service.dart' show SmImportPreview, SmImportResult;
+import 'package:ava_gurlan/features/admin_web/services/admin_supermarket_service.dart' show SmImportPreview, SmImportResult, kSmImportMaxBytes;
 import 'package:ava_gurlan/features/supermarket/domain/sm_offer.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_taxonomy.dart';
 import 'package:ava_gurlan/features/supermarket/partner/sm_partner_screen.dart';
@@ -131,6 +131,32 @@ void main() {
     await t.pumpAndSettle();
     expect(svc.confirms, ['smi_x']);
     expect(find.byKey(const ValueKey('smp_result')), findsOneWidget);
+  });
+
+  testWidgets('Excel: 7 МБ дан катта файл серверга юборилмайди (эга 2026-11-28), 7 МБ аниқ — юборилади', (t) async {
+    await t.binding.setSurfaceSize(const Size(800, 2000));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    final d = JsonL10nDelegate();
+    final svc = _FakePartner();
+    var size = kSmImportMaxBytes + 1;
+    await t.pumpWidget(l10nApp(
+      delegate: d,
+      home: SmPartnerScreen(
+        service: svc,
+        loadTaxonomy: () async => _tx,
+        pickFile: () async => (name: 'big.xlsx', bytes: Uint8List(size)),
+      ),
+    ));
+    await t.pumpAndSettle();
+    expect(kSmImportMaxBytes, 7 * 1024 * 1024);
+    await t.tap(find.byKey(const ValueKey('smp_pick')));
+    await t.pumpAndSettle();
+    expect(svc.previews, isEmpty);
+    expect(find.text(d.tr('wsimp_err_file_too_large')), findsOneWidget);
+    size = kSmImportMaxBytes;
+    await t.tap(find.byKey(const ValueKey('smp_pick')));
+    await t.pumpAndSettle();
+    expect(svc.previews, ['big.xlsx']);
   });
 
   test('smp_* ва sm_sample_badge калитлари 3 тилда; uz_Latn янги алифбода', () {

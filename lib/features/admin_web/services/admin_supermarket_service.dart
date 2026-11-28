@@ -20,6 +20,7 @@ import '../../../repositories/service_config_repository.dart';
 import '../../supermarket/domain/sm_offer.dart';
 import '../../supermarket/domain/sm_qty.dart';
 import '../../supermarket/domain/sm_taxonomy.dart';
+import '../../wholesale/services/wholesale_import_service.dart' show WholesaleImportService;
 import 'admin_supermarket_reports.dart';
 
 export 'admin_business_orders_service.dart' show parseTesterPhones, invalidTesterPhones;
@@ -559,8 +560,12 @@ class AdminSupermarketService {
   }
 }
 
-/// Сервер чегараси (Улгуржи импорт билан бир хил деб олинди — UNKNOWN, сервер тасдиқлайди).
-const kSmImportMaxBytes = 5 * 1024 * 1024;
+/// Сервер чегараси: `supermarket_import.js` Улгуржи `LIMITS.maxFileBytes`ни ишлатади (CONFIRMED, 2026-11-28: 7 МБ) —
+/// клиентда ҳам ягона манба [WholesaleImportService.maxFileBytes].
+const kSmImportMaxBytes = WholesaleImportService.maxFileBytes;
+
+/// Админ матнлари учун МБ (масалан «7 МБ гача»).
+const kSmImportMaxMb = kSmImportMaxBytes ~/ (1024 * 1024);
 
 int _i(Object? v) => v is num ? v.toInt() : 0;
 

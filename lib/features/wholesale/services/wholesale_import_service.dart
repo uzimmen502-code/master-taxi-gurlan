@@ -13,8 +13,10 @@ class WholesaleImportService {
   final FirebaseFunctions? _fn;
   FirebaseFunctions get _functions => _fn ?? FirebaseFunctions.instance;
 
-  /// Сервер чегараси билан бир хил (`LIMITS.maxFileBytes`): катта файл юборилмайди.
-  static const maxFileBytes = 5 * 1024 * 1024;
+  /// Сервер чегараси билан бир хил (`LIMITS.maxFileBytes`, эга 2026-11-28: 5 → 7 МБ): катта файл юборилмайди.
+  /// 7 МиБ — base64 (×4/3) callable сўровининг 10 МБ чегарасига сиғадиган энг каттаси. Супермаркет импорти ҳам шуни
+  /// ишлатади (`kSmImportMaxBytes`).
+  static const maxFileBytes = 7 * 1024 * 1024;
 
   Future<({String fileName, Uint8List bytes})> template(String market) async {
     final r = await _functions

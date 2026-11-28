@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/l10n/l10n_extension.dart';
+import '../../core/widgets/app_launch_splash.dart' show AppLaunchSplash;
 import '../../core/utils/formatters.dart';
 import '../../repositories/service_config_repository.dart';
 import 'splash_ad.dart';
@@ -37,9 +38,9 @@ class SplashBuyTexts {
     'title': ['Реклама бериш', 'Reklama beriş', 'Разместить рекламу'],
     'myAds': ['Менинг рекламаларим', 'Mening reklamalarim', 'Мои рекламы'],
     'intro': [
-      'Илова очилганда 2 сония кўринади. Кўп тўлаганлар кўпроқ кўрсатилади.',
-      'Ilova oçilganda 2 soniya körinadi. Köp tölaganlar köproq körsatiladi.',
-      'Показывается 2 секунды при запуске приложения. Чем выше оплата, тем чаще показ.',
+      'Илова очилганда {n} сония кўринади. Кўп тўлаганлар кўпроқ кўрсатилади.',
+      'Ilova oçilganda {n} soniya körinadi. Köp tölaganlar köproq körsatiladi.',
+      'Показывается при запуске приложения: {n} сек. Чем выше оплата, тем чаще показ.',
     ],
     'duration': ['Муддат', 'Muddat', 'Срок'],
     'days': ['{n} кун', '{n} kun', '{n} дн.'],
@@ -407,7 +408,7 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
       children: [
-        Text(_t('intro'), style: TextStyle(color: Theme.of(context).hintColor)),
+        Text(_t('intro', n: AppLaunchSplash.displayDuration.inSeconds), style: TextStyle(color: Theme.of(context).hintColor)),
         _section(
           _t('duration'),
           Wrap(spacing: 8, children: [

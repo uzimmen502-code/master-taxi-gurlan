@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:ava_gurlan/features/business_map/domain/business.dart';
 import 'package:ava_gurlan/features/business_map/domain/business_category.dart';
@@ -250,5 +252,22 @@ void main() {
       expect(sent!['districtId'], 'gurlan');
       expect(sent!['requirements'], 'Тажриба 1 йил, масъулиятли');
     });
+  });
+  // Эга 2026-11-28: «Ваканциялар бўлими номини тўлдир» — 3 тил (янги лотин).
+  test('vac_title: тўлиқ ном 3 тилда (бош саҳифа карточкаси ва экран сарлавҳаси)', () {
+    String v(String l) => (jsonDecode(File('assets/lang/$l.json').readAsStringSync()) as Map)['vac_title'] as String;
+    expect(v('uz_Cyrl'), 'Вакансиялар: Бўш иш ўринлари');
+    expect(v('uz_Latn'), 'Vakansiyalar: Böş iş örinlari');
+    expect(v('ru'), 'Вакансии: свободные рабочие места');
+  });
+
+  testWidgets('VacanciesScreen: узун сарлавҳа тор экранда (320) тошмайди — FittedBox', (t) async {
+    await t.binding.setSurfaceSize(const Size(320, 640));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    await t.pumpWidget(_app(VacanciesScreen(watch: (_) => Stream.value(const <JobAd>[]))));
+    await t.pump();
+    expect(find.byKey(const ValueKey('vac_appbar_title')), findsOneWidget);
+    expect(find.ancestor(of: find.byKey(const ValueKey('vac_appbar_title')), matching: find.byType(FittedBox)), findsOneWidget);
+    expect(t.takeException(), isNull);
   });
 }

@@ -8,7 +8,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/utils/formatters.dart';
-import '../../admin_web/services/admin_supermarket_service.dart' show SmImportPreview, SmImportResult;
+import '../../admin_web/services/admin_supermarket_service.dart' show SmImportPreview, SmImportResult, kSmImportMaxBytes;
 import '../data/supermarket_repository.dart';
 import '../domain/sm_taxonomy.dart';
 import 'sm_partner_service.dart';
@@ -109,6 +109,11 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
   Future<void> _pickAndPreview() async {
     final f = await (widget.pickFile ?? _systemPick)();
     if (f == null || !mounted) return;
+    // Катта файл юборилмайди (callable 10 МБ чегарасидан ошса умумий хато чиқарди) — эга 2026-11-28: 7 МБ.
+    if (f.bytes.length > kSmImportMaxBytes) {
+      setState(() => _error = context.tr('wsimp_err_file_too_large'));
+      return;
+    }
     final rid = 'smp${DateTime.now().microsecondsSinceEpoch}${Random().nextInt(1 << 20)}';
     await _run(() async {
       final p = await _svc.importPreview(fileName: f.name, bytes: f.bytes, clientRequestId: rid);

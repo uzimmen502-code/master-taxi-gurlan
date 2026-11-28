@@ -129,7 +129,9 @@ class HomeLiteCard extends StatelessWidget {
                       Text(
                         data.title,
                         key: ValueKey('home_lite_title_${data.id}'),
-                        maxLines: 2,
+                        // 3 қатор (эга 2026-11-28: «Вакансиялар: Бўш иш ўринлари» 320 dp экранда 2 қаторга сиғмасди);
+                        // қисқа сарлавҳаларда ўзгариш йўқ — карточка фақат керак бўлганда баландлашади (IntrinsicHeight).
+                        maxLines: 3,
                         overflow: TextOverflow.ellipsis,
                         style: AvaText.homeCardTitle.copyWith(color: c.ink),
                       ),

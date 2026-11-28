@@ -74,7 +74,7 @@ class _SmImportAdminTabState extends State<SmImportAdminTab> {
     final f = await (widget.pickFile ?? _systemPick)();
     if (f == null || !mounted) return;
     if (f.bytes.length > kSmImportMaxBytes) {
-      setState(() => _error = 'Файл жуда катта (5 МБ гача)');
+      setState(() => _error = 'Файл жуда катта ($kSmImportMaxMb МБ гача)');
       return;
     }
     // Бир файл = бир калит: таймаутдан кейин қайта юбориш иккинчи партия очмайди.
@@ -127,7 +127,7 @@ class _SmImportAdminTabState extends State<SmImportAdminTab> {
                 icon: const Icon(Icons.download_outlined),
                 label: const Text('Шаблон'),
               )),
-          _step(2, 'Тўлдирилган файлни танланг', '.xlsx, 5 МБ гача. Аввал текширилади — ҳеч нарса ёзилмайди.',
+          _step(2, 'Тўлдирилган файлни танланг', '.xlsx, $kSmImportMaxMb МБ гача. Аввал текширилади — ҳеч нарса ёзилмайди.',
               FilledButton.icon(
                 key: const ValueKey('sm_import_pick'),
                 onPressed: _busy ? null : _pick,

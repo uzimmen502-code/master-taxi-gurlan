@@ -6,6 +6,7 @@ import '../../markets/domain/market_taxonomy.dart';
 import '../../supermarket/data/supermarket_repository.dart';
 import '../../supermarket/domain/sm_holiday.dart';
 import '../home_module_gate.dart';
+import 'ava_section.dart' show homeSectionLinkWidth, kHomeSectionGap, kHomeSectionLinkTap;
 import 'home_lite_cards.dart';
 
 /// Бош саҳифадаги «Бозорлар» блоки (STAGE 12, эга 2026-11-16; «енгил дизайн» 2026-11-20).
@@ -223,7 +224,11 @@ class HomeMarketsBlock extends StatefulWidget {
     this.holidayMarketCard,
     this.adminBypass = false,
     this.titleTrailing,
+    this.titleTrailingLabel = '',
   });
+
+  /// [titleTrailing] ёрлиғи (эни шу бўйича ўлчанади).
+  final String titleTrailingLabel;
 
   /// «Бозорлар» сарлавҳаси қаторининг ўнг четидаги виджет (эга 2026-11-28: «Барча хизматлар ›» ҳаволаси).
   /// Бозор карточкаси бўлмаса ҳам кўринади (ҳавола йўқолиб қолмасин).
@@ -301,8 +306,15 @@ class _HomeMarketsBlockState extends State<HomeMarketsBlock> {
       final trailing = widget.titleTrailing;
       if (trailing == null) return const SizedBox.shrink();
       return Padding(
-        padding: const EdgeInsets.only(top: kHomeLiteTrailingTopPadding),
-        child: Align(alignment: Alignment.centerRight, child: trailing),
+        padding: const EdgeInsets.only(top: kHomeSectionGap),
+        child: Align(
+          alignment: Alignment.centerRight,
+          child: SizedBox(
+            width: homeSectionLinkWidth(context, widget.titleTrailingLabel),
+            height: kHomeSectionLinkTap,
+            child: trailing,
+          ),
+        ),
       );
     }
     final basketAt = items.isNotEmpty && items.first.id == 'supermarket' ? 1 : 0;
@@ -310,6 +322,7 @@ class _HomeMarketsBlockState extends State<HomeMarketsBlock> {
       key: const ValueKey('home_markets_block'),
       title: context.tr('home_markets_block_title'),
       titleTrailing: widget.titleTrailing,
+      titleTrailingLabel: widget.titleTrailingLabel,
       cards: [
         for (final e in items)
           HomeLiteCardData(

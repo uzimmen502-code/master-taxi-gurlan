@@ -9,6 +9,7 @@ import '../../../core/theme/ava_tokens.dart';
 import '../../tv_market/models/tv_clip.dart';
 import '../../tv_market/repositories/tv_clips_repository.dart';
 import '../../tv_market/widgets/tv_clip_poster.dart';
+import 'ava_section.dart' show kHomeSectionGap;
 import 'home_info_ticker.dart' show kHomeBannerArtAsset;
 
 /// Бош саҳифа реклама каруселлари (эга 2026-11-28): «Бозорлар», «Эълон ва хизматлар»,
@@ -309,7 +310,8 @@ class _HomeAdCarouselState extends State<HomeAdCarousel> {
     }
     return Padding(
       key: ValueKey('home_ad_carousel_${widget.placement.name}'),
-      padding: const EdgeInsets.only(top: AvaSpace.homeSection),
+      // Эга 2026-11-29: бўлимлар орасида ҳаммасида бир хил 12 px.
+      padding: const EdgeInsets.only(top: kHomeSectionGap),
       // Эга 2026-11-28 (б): ёзув телефон шрифти катталигидан қатъи назар бир хил ўлчамда.
       child: MediaQuery.withClampedTextScaling(
         maxScaleFactor: 1.0,

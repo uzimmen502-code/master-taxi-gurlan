@@ -124,29 +124,35 @@ void main() {
       expect(find.byKey(kSeeAllArrowKey), findsNothing);
     });
 
-    testWidgets('босиш майдони камида 24, сарлавҳа қатори 24 px', (tester) async {
-      // 44 → 32 (эга қарори, 2026-09-27), 32 → 24 (эга, 2026-10-26: «Вариант А» — бўлимлар зичроқ).
-      // Айнан шу қиймат сарлавҳа ҚАТОРИНИНГ баландлигини белгилайди — сарлавҳа матни 17.5px
-      // (14 × 1.25), бўлим белгиси 24px. Тугманинг ЭНИ ўзгармади (матн + стрелка + чекинма).
+    testWidgets('эга 2026-11-29: босиш майдони 48, сарлавҳа қатори 24, сарлавҳа ↔ мазмун 1 px, ёрлиқ 14/600 brandText',
+        (tester) async {
+      // Аввал: 44 → 32 (2026-09-27) → 24 (2026-10-26 «Вариант А»). Энди кўринадиган қатор 24 қолади,
+      // босиш майдони 48 ([HomeSectionFrame] устида), мазмун сарлавҳадан 1 px пастда.
+      var taps = 0;
       await _pump(
         tester,
         AvaSection(
           title: 'AVAGram',
           status: AvaSectionStatus.ready,
-          onSeeAll: () {},
-          child: const SizedBox.shrink(),
+          onSeeAll: () => taps++,
+          child: const SizedBox(key: ValueKey('body'), height: 100),
         ),
       );
-      final box = tester.getSize(
-        find.ancestor(
-          of: find.byKey(kSeeAllArrowKey),
-          matching: find.byType(ConstrainedBox),
-        ).first,
-      );
-      expect(box.height, greaterThanOrEqualTo(24.0));
-      expect(box.height, lessThan(32.0), reason: 'эга, 2026-10-26: 32 → 24');
-      final row = tester.getSize(find.ancestor(of: find.byKey(kSeeAllArrowKey), matching: find.byType(Row)).last);
-      expect(row.height, 24.0, reason: 'сарлавҳа қатори = max(матн 17.5, белги 24, тугма 24)');
+      final ink = find.ancestor(of: find.byKey(kSeeAllArrowKey), matching: find.byType(InkWell)).first;
+      expect(tester.getSize(ink).height, kHomeSectionLinkTap);
+      expect(tester.getSize(ink).width, greaterThanOrEqualTo(48));
+      final body = tester.getRect(find.byKey(const ValueKey('body')));
+      final title = tester.getRect(find.text('AVAGram:'));
+      expect(body.top - tester.getTopLeft(find.byType(HomeSectionFrame)).dy,
+          kHomeSectionHeaderBand + kHomeSectionTitleGap);
+      expect(body.top, greaterThan(title.bottom));
+      // Майдоннинг пастки қисми (сарлавҳа қаторидан ташқарида) ҳам босилади.
+      await tester.tapAt(Offset(tester.getRect(ink).center.dx, tester.getRect(ink).bottom - 3));
+      expect(taps, 1);
+      final label = tester.widget<Text>(find.text('home_section_see_all'));
+      expect(label.style?.fontSize, 14);
+      expect(label.style?.fontWeight, FontWeight.w600);
+      expect(label.style?.color, AvaLight.brandText);
     });
 
     testWidgets('стрелка чизилган — статик иконка эмас', (tester) async {

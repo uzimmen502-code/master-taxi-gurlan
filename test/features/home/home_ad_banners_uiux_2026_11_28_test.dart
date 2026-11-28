@@ -4,7 +4,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:ava_gurlan/core/theme/app_theme.dart';
+import 'package:ava_gurlan/features/home/widgets/ava_section.dart';
 import 'package:ava_gurlan/features/home/widgets/home_ad_carousel.dart';
+import 'package:ava_gurlan/features/home/widgets/home_info_ticker.dart';
 import 'package:ava_gurlan/features/home/widgets/home_lite_cards.dart';
 import 'package:ava_gurlan/features/home/widgets/home_markets_block.dart';
 import 'package:ava_gurlan/features/markets/domain/market_taxonomy.dart';
@@ -54,7 +56,7 @@ void main() {
         final text = find.byType(Text).first;
         expect(MediaQuery.textScalerOf(t.element(text)).scale(10), 10);
         final box = t.getSize(find.byKey(const ValueKey('home_ad_carousel_markets')));
-        expect(box.height, HomeAdCarousel.height + 20, reason: 'юқори чет 20 + карта');
+        expect(box.height, HomeAdCarousel.height + kHomeSectionGap, reason: 'юқори чет 12 (эга 2026-11-29) + карта');
         await t.pumpWidget(const SizedBox());
       }
     });
@@ -165,20 +167,22 @@ void main() {
   });
 
   group('«Барча хизматлар ›» — «Бозорлар» сарлавҳаси қаторининг ўнг четида (эга 2026-11-28)', () {
-    const link = SizedBox(key: ValueKey('trail'), width: 120, height: 48);
+    const link = SizedBox.expand(key: ValueKey('trail'));
     HomeLiteCardData d(String id) => HomeLiteCardData(id: id, title: id, caption: '', icon: Icons.add, onTap: () {});
 
-    testWidgets('сарлавҳа билан бир қаторда, ўнг четда; қатор 48; сарлавҳа матни аввалги жойида', (t) async {
-      await _pump(t, HomeLiteSection(title: 'Бозорлар', cards: [d('a')], titleTrailing: link));
+    testWidgets('сарлавҳа билан бир қаторда, ўнг четда; босиш майдони 48; сарлавҳа ↔ карточка 1 px (эга 2026-11-29)',
+        (t) async {
+      await _pump(t, HomeLiteSection(title: 'Бозорлар', cards: [d('a')], titleTrailing: link, titleTrailingLabel: 'Барча хизматлар'));
       final title = t.getRect(find.byKey(const ValueKey('home_lite_section_title')));
       final trail = t.getRect(find.byKey(const ValueKey('trail')));
+      final card = t.getRect(find.byKey(const ValueKey('home_lite_card_a')));
       expect(trail.right, 360 - 16, reason: 'контент ўнг четида');
-      expect((trail.center.dy - title.center.dy).abs(), lessThan(1), reason: 'бир қаторда');
-      expect(trail.height, kHomeLiteTrailingRowHeight);
-      // Трейлингсиз бўлимда сарлавҳа юқоридан 20; трейлинг билан ҳам ±2 px.
-      await _pump(t, HomeLiteSection(title: 'Бозорлар', cards: [d('a')]));
-      final plain = t.getRect(find.byKey(const ValueKey('home_lite_section_title')));
-      expect((title.top - plain.top).abs(), lessThanOrEqualTo(2));
+      expect(trail.top, title.top - (kHomeSectionHeaderBand - title.height) / 2, reason: 'сарлавҳа қатори билан бир хил тепада');
+      expect(trail.height, kHomeSectionLinkTap);
+      expect(trail.width, greaterThanOrEqualTo(48));
+      expect(trail.right - trail.width, greaterThan(title.left + 80), reason: 'сарлавҳага жой қолади');
+      final section = t.getTopLeft(find.byType(HomeLiteSection));
+      expect(card.top - section.dy, kHomeSectionGap + kHomeSectionHeaderBand + kHomeSectionTitleGap);
     });
 
     testWidgets('бозор карточкаси йўқ — ҳавола барибир ўнг четда қолади', (t) async {
@@ -189,19 +193,22 @@ void main() {
             isVisible: (_) => false,
             loadTaxonomy: () async => MarketTaxonomy.fromMap(const {'version': 1, 'markets': {}}),
             titleTrailing: link,
+            titleTrailingLabel: 'Барча хизматлар',
           ));
       expect(find.byKey(const ValueKey('home_lite_section_title')), findsNothing);
       expect(t.getRect(find.byKey(const ValueKey('trail'))).right, 360 - 16);
+      expect(t.getRect(find.byKey(const ValueKey('trail'))).height, kHomeSectionLinkTap);
     });
 
-    testWidgets('трейлинг йўқ — эски жойлашув (оралиқ 10)', (t) async {
+    testWidgets('трейлинг йўқ — сарлавҳа ↔ карточка 1 px, бўлимлар орасида 12', (t) async {
       await _pump(t, HomeLiteSection(title: 'X', cards: [d('a')]));
-      final title = t.getRect(find.byKey(const ValueKey('home_lite_section_title')));
+      final section = t.getTopLeft(find.byType(HomeLiteSection));
       final card = t.getRect(find.byKey(const ValueKey('home_lite_card_a')));
-      expect(card.top - title.bottom, AvaSpace.cardGap);
+      expect(card.top - section.dy, kHomeSectionGap + kHomeSectionHeaderBand + kHomeSectionTitleGap);
+      expect(kHomeSectionGap, 12, reason: 'эга 2026-11-29 «12рх»');
+      expect(kHomeSectionTitleGap, 1, reason: 'эга 2026-11-29 «1 px бўлсин»');
     });
   });
-
   group('бош саҳифа карточкаси: изоҳ қаторлари', () {
     const style = TextStyle(fontSize: 16, fontWeight: FontWeight.w600, height: 1.25);
     testWidgets('сарлавҳа 1 қатор — изоҳ 2; сарлавҳа 2 қатор — изоҳ 1 (чегара: айнан сиғадиган эн)', (t) async {
@@ -236,5 +243,36 @@ void main() {
       expect(t.widget<Text>(find.byKey(const ValueKey('home_lite_caption_a'))).maxLines, 2);
       expect(t.widget<Text>(find.byKey(const ValueKey('home_lite_caption_b'))).maxLines, 1);
     });
+  });
+
+  group('баннер матни кичраймайди (эга 2026-11-29)', () {
+    test('42 px: изоҳ бор — сарлавҳа 1 + изоҳ 1; изоҳ йўқ — сарлавҳа 2', () {
+      expect(homeBannerTextLines(maxHeight: 42, hasCaption: true), (titleLines: 1, showCaption: true));
+      expect(homeBannerTextLines(maxHeight: 42, hasCaption: false), (titleLines: 2, showCaption: false));
+    });
+    test('чегара: 2 сарлавҳа + изоҳ айнан сиғса — 2 + 1', () {
+      const h = 16 * 1.2 * 2 + 13 * 1.2;
+      expect(homeBannerTextLines(maxHeight: h, hasCaption: true), (titleLines: 2, showCaption: true));
+      expect(homeBannerTextLines(maxHeight: h - 1, hasCaption: true), (titleLines: 1, showCaption: true));
+    });
+    test('1.3 шрифтда изоҳга жой йўқ — изоҳ йўқолади, сарлавҳа 1 қатор (шрифт кичраймайди)', () {
+      expect(homeBannerTextLines(maxHeight: 42, hasCaption: true, textScaler: const TextScaler.linear(1.3)),
+          (titleLines: 1, showCaption: false));
+      expect(HomeInfoTicker.titleFontSize, 16);
+      expect(HomeInfoTicker.captionFontSize, 13);
+    });
+  });
+
+  testWidgets('карточка расми БУТУНЛАЙ кўринади: contain (ён бўшлиқ ўша расм cover билан тўлади)', (t) async {
+    await _pump(
+        t,
+        HomeLiteSection(title: 'Т', cards: [
+          HomeLiteCardData(id: 'm', title: 'Мол бозори', caption: '', imagePath: 'assets/images/markets/market_livestock_v3.webp', onTap: () {}),
+        ]));
+    final img = t.widget<Image>(find.byKey(const ValueKey('home_lite_img_contain_m')));
+    expect(img.fit, BoxFit.contain);
+    final imgs = t.widgetList<Image>(find.descendant(of: find.byKey(const ValueKey('home_lite_image_m')), matching: find.byType(Image)));
+    expect(imgs.map((e) => e.fit), [BoxFit.cover, BoxFit.contain]);
+    expect(t.getSize(find.byKey(const ValueKey('home_lite_image_m'))), const Size(100, 64));
   });
 }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../../core/theme/ava_tokens.dart';
+import 'ava_section.dart' show HomeSectionFrame, kHomeSectionGap;
 import '../../car_insurance/widgets/car_insurance_home_section.dart' show carInsuranceHomeCard, carInsuranceHomeVisible;
 import 'home_dating_section.dart' show datingSectionVisibleFor;
 
@@ -20,10 +21,6 @@ const double kHomeLiteImageInset = 6;
 const double kHomeLiteCardHeight = kHomeLiteImageHeight + 2 * kHomeLiteImageInset;
 const double kHomeLiteImageRadius = AvaRadius.card - kHomeLiteImageInset;
 
-/// Сарлавҳа қатори ўнг четида виджет бўлса (масалан «Барча хизматлар ›») — қатор баландлиги (тап ≥ 48)
-/// ва юқори оралиқ: 20 − (48 − 22)/2 ≈ 7 — сарлавҳа матни аввалги жойида қолади, карточкалар ~3 px пастроқ.
-const double kHomeLiteTrailingRowHeight = 48;
-const double kHomeLiteTrailingTopPadding = 7;
 
 /// Сарлавҳа 1 қаторга сиғса — изоҳ 2 қатор; сарлавҳа 2 қатор бўлса — изоҳ 1 қатор
 /// (64 px матн баландлигидан ошмайди; ҳар икки ҳолатда ҳам ellipsis).
@@ -79,64 +76,56 @@ class HomeLiteCardData {
 }
 
 /// Бўлим: сарлавҳа (18/600) + карточкалар (оралиқ 10). Карточка бўлмаса — ҳеч нарса.
+/// Эга 2026-11-29: бўлимлар орасида [kHomeSectionGap] (12), сарлавҳа ↔ карточка 1 px, ягона [HomeSectionFrame].
 class HomeLiteSection extends StatelessWidget {
   const HomeLiteSection({
     super.key,
     required this.title,
     required this.cards,
     this.titleTrailing,
+    this.titleTrailingLabel = '',
   });
 
   final String title;
   final List<HomeLiteCardData> cards;
 
-  /// Сарлавҳа қаторининг ўнг четида (эга 2026-11-28: «Бозорлар» ёнида «Барча хизматлар ›»).
-  /// Қатор баландлиги [kHomeLiteTrailingRowHeight] (бармоқ учун ≥ 48); сарлавҳа ва карточкалар
-  /// жойи деярли ўзгармаслиги учун юқори ва пастки оралиқ шунча камаяди.
+  /// Сарлавҳа қаторининг ўнг четида (эга 2026-11-28: «Бозорлар» ёнида «Барча хизматлар ›») — одатда
+  /// [HomeSectionLink] ни ўраган виджет; эни [titleTrailingLabel] бўйича ўлчанади.
   final Widget? titleTrailing;
+  final String titleTrailingLabel;
 
   @override
   Widget build(BuildContext context) {
     if (cards.isEmpty) return const SizedBox.shrink();
     final c = context.ava;
-    final titleText = Semantics(
-      header: true,
-      child: Text(
-        title,
-        key: const ValueKey('home_lite_section_title'),
-        style: AvaText.homeSectionTitle.copyWith(color: c.ink),
-      ),
-    );
-    final trailing = titleTrailing;
     return Padding(
-      padding: EdgeInsets.only(top: trailing == null ? AvaSpace.homeSection : kHomeLiteTrailingTopPadding),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (trailing == null) ...[
-            titleText,
-            const SizedBox(height: AvaSpace.cardGap),
-          ] else
-            SizedBox(
-              height: kHomeLiteTrailingRowHeight,
-              child: Row(
-                children: [
-                  Expanded(child: titleText),
-                  const SizedBox(width: 8),
-                  trailing,
-                ],
-              ),
-            ),
-          for (var i = 0; i < cards.length; i++) ...[
-            if (i > 0) const SizedBox(height: AvaSpace.cardGap),
-            HomeLiteCard(data: cards[i]),
+      padding: const EdgeInsets.only(top: kHomeSectionGap),
+      child: HomeSectionFrame(
+        title: Semantics(
+          header: true,
+          child: Text(
+            title,
+            key: const ValueKey('home_lite_section_title'),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: AvaText.homeSectionTitle.copyWith(color: c.ink),
+          ),
+        ),
+        link: titleTrailing,
+        linkLabel: titleTrailingLabel,
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var i = 0; i < cards.length; i++) ...[
+              if (i > 0) const SizedBox(height: AvaSpace.cardGap),
+              HomeLiteCard(data: cards[i]),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
 }
-
 class HomeLiteCard extends StatelessWidget {
   const HomeLiteCard({super.key, required this.data});
 
@@ -238,15 +227,28 @@ class _CardImage extends StatelessWidget {
     );
     if (path == null) return placeholder;
     final contain = data.fit == HomeLiteImageFit.contain;
-    final Widget img = path.toLowerCase().endsWith('.svg')
-        ? SvgPicture.asset(path, fit: contain ? BoxFit.contain : BoxFit.cover)
+    Widget asset(BoxFit fit, {Key? key}) => path.toLowerCase().endsWith('.svg')
+        ? SvgPicture.asset(path, key: key, fit: fit)
         : Image.asset(
             path,
-            fit: contain ? BoxFit.contain : BoxFit.cover,
+            key: key,
+            fit: fit,
             cacheWidth: 300,
             errorBuilder: (_, __, ___) => placeholder,
           );
-    if (!contain) return img;
+    if (!contain) {
+      // Эга 2026-11-29: «расмлари картага сиғмаган — сиғдир». Расм БУТУНЛАЙ кўринади (contain); 100×64 (1.5625)
+      // дан фарқли нисбатдаги расмларда (400×276 ≈ 1.45, 400×308 ≈ 1.30 …) ён томонда қоладиган 3–9 px
+      // бўшлиқни ўша расмнинг ўзи (cover) тўлдиради — фон расмнинг ўз четлари билан бир хил, чок кўринмайди.
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          asset(BoxFit.cover),
+          asset(BoxFit.contain, key: ValueKey('home_lite_img_contain_${data.id}')),
+        ],
+      );
+    }
+    final img = asset(BoxFit.contain);
     return ColoredBox(
       color: c.surface2,
       child: Padding(padding: const EdgeInsets.all(10), child: img),

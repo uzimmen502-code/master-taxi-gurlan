@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/service_config_holder.dart';
-import '../../../core/theme/ava_tokens.dart';
 import '../home_module_gate.dart';
+import 'ava_section.dart' show HomeSectionLink, kHomeSectionLinkStyle;
 import 'service_spotlight_item.dart';
 
 /// Бош саҳифадаги «Барча хизматлар ›» (эга, 2026-11-16; 2026-11-27 — қидирув тагига кўчирилди;
@@ -32,7 +32,7 @@ class HomeAllServicesHeader extends StatefulWidget {
 
   /// Ёзув услуби — ҳавола 14/600 (бўлим сарлавҳаси 18/600 дан иккинчи даража), ранги randText`r
   /// (эга 2026-11-28: «интерфейс ёзуви»; аввал 2026-11-27 да алоҳида қатор 16/600 эди).
-  static const TextStyle titleStyle = TextStyle(fontSize: 14, fontWeight: FontWeight.w600, height: 1.25);
+  static const TextStyle titleStyle = kHomeSectionLinkStyle;
 
   /// Қатор баландлиги (камида) — бармоқ билан босишга қулай.
   static const double minHeight = 48;
@@ -63,48 +63,19 @@ class _HomeAllServicesHeaderState extends State<HomeAllServicesHeader> {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.ava;
     final anyVisible =
         widget.items.any((e) => HomeModuleGate.showInGrid(e.gate));
     if (!anyVisible) return const SizedBox.shrink();
 
     // Эга 2026-11-28: «интерфейс ёзувига айлантир ва Бозорлар сарлавҳаси қаторига ўнг томонига чеккага
-    // жойлаштир» — тугма кўриниши (оқ фон, чегара) йўқ: бренд рангли матн + стрелка, босиш майдони ≥ 48 px.
-    return Semantics(
-      button: true,
-      child: InkWell(
-        key: const ValueKey('home_all_services_header'),
-        onTap: widget.onTap,
-        borderRadius: BorderRadius.circular(AvaRadius.search),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(
-              minHeight: HomeAllServicesHeader.minHeight, minWidth: HomeAllServicesHeader.minHeight),
-          child: Padding(
-            // Ўнг чет: стрелка контент четига тегади (бўлим сарлавҳаси қатори ўнг чеккаси).
-            padding: const EdgeInsets.only(left: 8),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Flexible(
-                  child: Text(
-                    context.tr('home_services_all_title'),
-                    key: const ValueKey('home_all_services_title'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: HomeAllServicesHeader.titleStyle.copyWith(color: c.brandText),
-                  ),
-                ),
-                Icon(
-                  Icons.chevron_right_rounded,
-                  key: const ValueKey('home_all_services_chevron'),
-                  size: 20,
-                  color: c.brandText,
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
+    // жойлаштир» — тугма кўриниши йўқ; эга 2026-11-29: ягона ҳавола услуби ([HomeSectionLink] — «Барчаси ›» билан
+    // бир хил: 14/600 brandText + қалин стрелка, босиш ≥ 48). Ўлчамни ота-она беради ([HomeSectionFrame]).
+    return HomeSectionLink(
+      label: context.tr('home_services_all_title'),
+      onTap: widget.onTap,
+      inkKey: const ValueKey('home_all_services_header'),
+      labelKey: const ValueKey('home_all_services_title'),
+      arrowKey: const ValueKey('home_all_services_chevron'),
     );
   }
 }

@@ -37,7 +37,8 @@ void main() {
       );
       var taps = 0;
       await t.pumpWidget(MaterialApp(
-        home: Scaffold(body: HomeAllServicesHeader(items: [item('jobs')], onTap: () => taps++)),
+        // Ўлчамни ота-она беради (HomeSectionFrame: ҳавола эни × 48).
+        home: Scaffold(body: Align(alignment: Alignment.topRight, child: SizedBox(width: 160, height: 48, child: HomeAllServicesHeader(items: [item('jobs')], onTap: () => taps++)))),
       ));
       expect(find.byKey(const ValueKey('home_all_services_header')), findsOneWidget);
       expect(find.text('home_services_all_title'), findsOneWidget);
@@ -55,7 +56,6 @@ void main() {
       expect(taps, 1);
       expect(t.getSize(find.byKey(const ValueKey('home_all_services_header'))).height, greaterThanOrEqualTo(48));
       expect(t.getSize(find.byKey(const ValueKey('home_all_services_header'))).width, greaterThanOrEqualTo(48));
-      expect(t.getSize(find.byKey(const ValueKey('home_all_services_header'))).width, lessThan(400), reason: 'ихчам ҳавола, тўлиқ энли қатор эмас');
     });
 
     testWidgets('дарвоза: биронта кўринадиган хизмат йўқ — сарлавҳа ҳам йўқ', (t) async {

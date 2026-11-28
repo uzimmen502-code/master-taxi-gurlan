@@ -204,7 +204,8 @@ List<String> visiblePayModules(bool Function(String moduleId) isVisible) => [
 
 /// «Эълон ва хизматлар» бўлими карточкалари — эга тартиби (2026-11-28), шу ТАРТИБДА:
 /// Танишув (`dating` + ёш 18..50; сана йўқ — `dating_birth` изоҳи) · Янги эълонлар (`jobs`) · Кафе-ресторанлар (ўз дарвозаси, [restaurantsAllowed]) ·
-/// Вакансиялар (`vacancies`, [homeVacanciesCardVisible]; аввал алоҳида бўлим эди) · Суғурта (`car_insurance`,
+/// Вакансиялар (`vacancies`, [homeVacanciesCardVisible]; аввал алоҳида бўлим эди) · Ўқув марказлари ва
+/// репетиторлар (`tutors`, эга 2026-11-28) · Суғурта (`car_insurance`,
 /// [insuranceAvailable] — [homeInsuranceVisible] / [homeInsuranceCard] ҳуклари) · Почта жўнатиш (`logistics`) · Пул ўтказмалари (камида битта
 /// `pay_*`) · «Туғилган кунингизни киритинг» (`birth_date`, [birthDatePromptVisible] — [birthDatePromptVisibleFor]) ·
 /// «Яқинларингиз туғилган кунини қўшинг» (`relatives_bday`, [holidayVisible] ВА [relativesPromptVisible] —
@@ -229,6 +230,7 @@ List<String> homeAdsServicesCardIds({
       if (isVisible('jobs')) 'ads',
       if (restaurantsAllowed) 'restaurants',
       if (homeVacanciesCardVisible(isVisible)) 'vacancies',
+      if (isVisible('tutors')) 'tutors',
       if (insuranceAvailable) 'car_insurance',
       if (isVisible('logistics')) 'logistics',
       if (visiblePayModules(isVisible).isNotEmpty) 'pay',
@@ -280,3 +282,7 @@ const kHomeFactoriesCardImage = 'assets/images/home/card_factories_v1.webp';
 const kHomeVacanciesCardImage = 'assets/images/home/card_vacancies_v1.webp';
 
 bool homeVacanciesCardVisible(bool Function(String moduleId) isVisible) => isVisible('jobs');
+
+/// «Ўқув марказлари ва репетиторлар» карточкаси расми — эга расми (2026-11-28; 1536×1024 → 400×267 webp).
+/// Алмашса — янги ном (`_v2`), hosting кэши туфайли.
+const kHomeTutorsCardImage = 'assets/images/home/card_tutors_v1.webp';

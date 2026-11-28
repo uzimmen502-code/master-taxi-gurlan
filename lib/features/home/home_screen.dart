@@ -82,6 +82,7 @@ import '../intercity_taxi/passenger/screens/intercity_taxi_screen.dart';
 import '../../models/job_ad.dart';
 import '../jobs/screens/jobs_screen.dart';
 import '../factories/screens/factories_screen.dart';
+import '../tutors/open_tutors.dart';
 import '../vacancies/screens/vacancies_screen.dart';
 import '../vacancies/screens/vacancy_detail_screen.dart';
 import '../local_taxi/passenger/screens/local_taxi_active_trip_screen.dart';
@@ -1141,6 +1142,9 @@ class _HomeViewState extends State<_HomeView> {
         await openRestaurantBusiness(context, ownerUid: phone, homeCook: false);
       case AvaCreateAction.cargo:
         await _openYukModule('yuk_local', const YukLocalScreen(openPublish: true));
+      case AvaCreateAction.tutor:
+        // «Ўқув марказлари ва репетиторлар» (эга 2026-11-28): ўқитувчи кабинети.
+        await openTutorCabinet(context, phone: phone, onNeedPhone: () => needPhoneForAction(context));
       case AvaCreateAction.book:
       case AvaCreateAction.assistant:
         break; // юқорида ҳал қилинган
@@ -1475,6 +1479,25 @@ class _HomeViewState extends State<_HomeView> {
               caption: context.tr('home_lite_vacancies_caption'),
               imagePath: kHomeVacanciesCardImage,
               onTap: () => _openGated('jobs', const VacanciesScreen()),
+            ),
+          // «Ўқув марказлари ва репетиторлар» (эга 2026-11-28): фанлар → ўқитувчилар → Telegram.
+          'tutors' => HomeLiteCardData(
+              id: 'tutors',
+              title: context.tr('tutor_section_title'),
+              caption: context.tr('home_lite_tutors_caption'),
+              icon: Icons.school_rounded,
+              imagePath: kHomeTutorsCardImage,
+              onTap: () {
+                if (!HomeModuleGate.canOpen('tutors')) {
+                  HomeModuleGate.onTapBlocked(context, 'tutors');
+                  return;
+                }
+                openTutorsSection(
+                  context,
+                  phone: context.read<HomeController>().phone,
+                  onNeedPhone: () => needPhoneForAction(context),
+                );
+              },
             ),
           // «Суғурта» — [homeInsuranceCard] → `carInsuranceHomeCard`; сервер босқичи ёпиқ бўлса [ids]да йўқ.
           'car_insurance' => insurance!,

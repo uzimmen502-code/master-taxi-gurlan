@@ -27,6 +27,8 @@ import '../../onboarding/screens/onboarding_screen.dart';
 import '../../qr_login/data/qr_login_api.dart';
 import '../../qr_login/screens/web_sessions_screen.dart';
 import '../../realty/screens/my_realty_listings_screen.dart';
+import '../../tutors/open_tutors.dart';
+import '../../tutors/tutor_catalog.dart';
 import '../controllers/profile_controller.dart';
 import '../widgets/cabinet_ui.dart';
 import '../widgets/holiday_reminders_toggle.dart';
@@ -331,6 +333,18 @@ class _ProfileViewState extends State<_ProfileView> {
                     MaterialPageRoute(builder: (_) => const MyRealtyListingsScreen()),
                   ),
                 ),
+                // «Ўқув марказлари ва репетиторлар» (эга 2026-11-28): ўқитувчи маълумотларини шу ерда бошқаради.
+                if (ServiceConfigHolder.isVisible(kTutorsModuleId))
+                  CabinetRow(
+                    icon: Icons.co_present_rounded,
+                    title: context.tr('tutor_cabinet_title'),
+                    subtitle: context.tr('tutor_cabinet_sub'),
+                    onTap: () => openTutorCabinet(
+                      context,
+                      phone: c.phone,
+                      onNeedPhone: () => _snack(context.tr('need_phone_profile'), isError: true),
+                    ),
+                  ),
                 if (c.role == 'seller' || c.role == 'admin' || c.role == 'superadmin')
                   CabinetRow(
                     icon: Icons.point_of_sale_rounded,

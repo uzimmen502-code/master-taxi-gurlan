@@ -357,6 +357,8 @@ const _kServiceImages = <String, String>{
   'realty': 'assets/images/markets/market_realty_v2.webp',
   'wholesale_market': 'assets/images/markets/market_wholesale_v2.webp',
   'china_market': 'assets/images/markets/market_china_v2.webp',
+  // «Ўқув марказлари ва репетиторлар» (эга расми 2026-11-28) — бош саҳифа карточкаси билан бир манба.
+  'tutors': 'assets/images/home/card_tutors_v1.webp',
 };
 
 const _kServiceSvgs = <String, String>{
@@ -474,6 +476,9 @@ Color olxTintFor(String moduleId) {
     // «AVA Супермаркет» (эга 2026-11-20) — бренд тўқ сариғи (AVA'нинг ўз дўкони).
     case 'supermarket':
       return AvaLight.brand;
+    // «Ўқув марказлари ва репетиторлар» (эга 2026-11-28) — «билим» кўки.
+    case 'tutors':
+      return const Color(0xFF2E6FD8);
     // ── Медиа ва ижтимоий ───────────────────────────────────────
     case 'tv_market':
       return const Color(0xFFE9497F);

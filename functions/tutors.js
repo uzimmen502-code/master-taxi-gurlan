@@ -50,6 +50,50 @@ const TITLES = Object.freeze([
   'higher_category', 'first_category', 'second_category', 'master', 'phd', 'dsc', 'docent', 'professor', 'intl_cert',
 ]);
 const MAX_TITLES = 3;
+
+/**
+ * Фан бўйича сертификат/даража (эга 2026-11-29: «бўлса кирит», фақат карточкада кўрсатилади; фильтр йўқ).
+ * Ҳар фанга энг кўпи битта: {subject, type, level}. Рўйхат — тайёр (эркин матн йўқ). AVA текширмайди — «ўқитувчи маълумоти».
+ * Миллий сертификат даражалари (A+ … C) — Ўзбекистон миллий сертификат тизими (INFERRED: умумий маълумот, эга тасдиқлайди).
+ */
+const range = (from, to, step, fmt) => {
+  const out = [];
+  for (let v = from; v <= to + 1e-9; v += step) out.push(fmt(v));
+  return Object.freeze(out);
+};
+const NATIONAL_LEVELS = Object.freeze(['A+', 'A', 'B+', 'B', 'C+', 'C']);
+const CEFR_LEVELS = Object.freeze(['B1', 'B2', 'C1', 'C2']);
+const CERTS = Object.freeze({
+  english: Object.freeze({
+    ielts: range(5, 9, 0.5, (v) => v.toFixed(1)),
+    cefr: CEFR_LEVELS,
+    toefl: range(40, 120, 1, (v) => String(v)),
+  }),
+  russian: Object.freeze({ torfl: Object.freeze(['1', '2', '3', '4']), cefr: CEFR_LEVELS }),
+  math: Object.freeze({ national: NATIONAL_LEVELS }),
+  native_lit: Object.freeze({ national: NATIONAL_LEVELS }),
+  history: Object.freeze({ national: NATIONAL_LEVELS }),
+  physics: Object.freeze({ national: NATIONAL_LEVELS }),
+  chemistry: Object.freeze({ national: NATIONAL_LEVELS }),
+  biology: Object.freeze({ national: NATIONAL_LEVELS }),
+  geography: Object.freeze({ national: NATIONAL_LEVELS }),
+});
+
+/** Сертификатларни тозалаш (соф): фақат танланган фанлар, каталогдаги тур/даража, фанга битта, фан тартибида. */
+function normalizeCertificates(raw, subjects) {
+  const out = [];
+  for (const c of Array.isArray(raw) ? raw : []) {
+    if (!c || typeof c !== 'object') continue;
+    const subject = String(c.subject || '');
+    const type = String(c.type || '');
+    const level = String(c.level == null ? '' : c.level);
+    const types = CERTS[subject];
+    if (!subjects.includes(subject) || !types || !types[type] || !types[type].includes(level)) continue;
+    if (out.some((x) => x.subject === subject)) continue;
+    out.push({ subject, type, level });
+  }
+  return out.sort((a, b) => subjects.indexOf(a.subject) - subjects.indexOf(b.subject));
+}
 const CENTER_KINDS = Object.freeze(['independent', 'center']);
 /** Хизмат кўрсатиш кенглиги — ўқитувчи танлайди. */
 const SCOPES = Object.freeze(['district', 'region', 'republic']);
@@ -230,7 +274,10 @@ function normalizeProfile(input, { key, buckets } = {}) {
 
   return {
     ok: true,
-    clean: { fullName, photoUrl, subjects, titles, centerKind, centerName, scope, districtId, lessonMode, prices, telegram, phone },
+    clean: {
+      fullName, photoUrl, subjects, titles, centerKind, centerName, scope, districtId, lessonMode, prices, telegram, phone,
+      certificates: normalizeCertificates(d.certificates, subjects),
+    },
   };
 }
 
@@ -289,6 +336,7 @@ function cardOf(id, p) {
   return {
     tutorId: id,
     fullName: p.fullName, photoUrl: p.photoUrl || '', subjects: p.subjects, titles: p.titles || [],
+    certificates: Array.isArray(p.certificates) ? p.certificates : [],
     centerKind: p.centerKind, centerName: p.centerName || '', scope: p.scope, districtId: p.districtId,
     regionId: p.regionId || '', lessonMode: p.lessonMode, prices: p.prices, minPrice: minPriceOf(p.prices),
     telegram: p.telegram || null,
@@ -363,7 +411,7 @@ const sameValue = (a, b) => stableJson(a) === stableJson(b);
 
 /** Профил майдонларидан қайси бирлари ўзгарди (ҳодиса журнали учун — фақат номлар). */
 function changedFields(prev, next) {
-  const keys = ['fullName', 'photoUrl', 'subjects', 'titles', 'centerKind', 'centerName', 'scope', 'districtId', 'lessonMode', 'prices', 'telegram', 'phone'];
+  const keys = ['fullName', 'photoUrl', 'subjects', 'titles', 'certificates', 'centerKind', 'centerName', 'scope', 'districtId', 'lessonMode', 'prices', 'telegram', 'phone'];
   return keys.filter((k) => !sameValue(prev ? prev[k] : undefined, next[k]));
 }
 
@@ -605,7 +653,7 @@ function attachTutors(exportsObj, deps) {
 
 module.exports = {
   attachTutors,
-  SUBJECTS, TITLES, CENTER_KINDS, SCOPES, MODES, PRICE_KEYS, MIN_PRICE, MAX_PRICE, FREE_MONTHS, MAX_TITLES,
+  SUBJECTS, TITLES, CERTS, normalizeCertificates, CENTER_KINDS, SCOPES, MODES, PRICE_KEYS, MIN_PRICE, MAX_PRICE, FREE_MONTHS, MAX_TITLES,
   PROFILES, CARDS, CONTACTS, STATS, MARKS, EVENTS, CONFIG,
   addMonthsKey, freePeriodOf, parseTelegram, normalizePhone, isOwnProfilePhoto, normalizeProfile,
   minPriceOf, listKeysOf, queryKeysFor, computeListed, cardOf, fetchTgStats, mergeTg, changedFields, sameValue, messagesOf,

@@ -185,7 +185,7 @@ const norm = (o) => t.normalizeProfile({ ...BASE, ...o }, { key: KEY, buckets: [
 
   await check('P13 ўзгарган майдонлар — фақат номлар (PII қийматлари журналга тушмайди)', () => {
     const a = norm({}).clean;
-    assert.deepStrictEqual(t.changedFields(null, a).length, 11); // telegram: null — «ўзгармаган»
+    assert.deepStrictEqual(t.changedFields(null, a).length, 12); // telegram: null — «ўзгармаган»; certificates: [] — бор
     assert.deepStrictEqual(t.changedFields(a, { ...a, phone: '998901112233', prices: { ...a.prices, groupOffline: 20000 } }), ['prices', 'phone']);
     assert.deepStrictEqual(t.changedFields(a, { ...a }), []);
     // Firestore map калитларини бошқа тартибда қайтаради — бу «ўзгариш» эмас.
@@ -194,6 +194,38 @@ const norm = (o) => t.normalizeProfile({ ...BASE, ...o }, { key: KEY, buckets: [
     assert.deepStrictEqual(t.changedFields({ ...a, telegram: { url: tg.url, kind: 'public', username: 'k_nal' } }, { ...a, telegram: tg }), []);
     assert.ok(!t.sameValue(tg, { ...tg, username: 'other' }));
     assert.ok(t.sameValue(null, undefined));
+  });
+
+  await check('P15 сертификатлар (эга 2026-11-29): каталог, фанга битта, танланмаган фан/нотўғри даража ташланади', () => {
+    assert.deepStrictEqual(Object.keys(t.CERTS.english), ['ielts', 'cefr', 'toefl']);
+    assert.deepStrictEqual(t.CERTS.english.ielts, ['5.0', '5.5', '6.0', '6.5', '7.0', '7.5', '8.0', '8.5', '9.0']);
+    assert.strictEqual(t.CERTS.english.toefl[0], '40');
+    assert.strictEqual(t.CERTS.english.toefl.length, 81);
+    assert.deepStrictEqual(Object.keys(t.CERTS.russian), ['torfl', 'cefr']);
+    assert.deepStrictEqual(t.CERTS.math.national, ['A+', 'A', 'B+', 'B', 'C+', 'C']);
+    assert.ok(!t.CERTS.informatics && !t.CERTS.abiturient);
+    const subj = ['math', 'english', 'russian'];
+    assert.deepStrictEqual(t.normalizeCertificates([
+      { subject: 'russian', type: 'torfl', level: '2' },
+      { subject: 'english', type: 'ielts', level: '7.5' },
+      { subject: 'english', type: 'cefr', level: 'C1' }, // иккинчиси — ташланади
+      { subject: 'math', type: 'national', level: 'A+' },
+      { subject: 'physics', type: 'national', level: 'A' }, // фан танланмаган
+      { subject: 'math', type: 'ielts', level: '7.0' }, // тур бу фанга тегишли эмас
+    ], subj), [
+      { subject: 'math', type: 'national', level: 'A+' },
+      { subject: 'english', type: 'ielts', level: '7.5' },
+      { subject: 'russian', type: 'torfl', level: '2' },
+    ]);
+    assert.deepStrictEqual(t.normalizeCertificates([{ subject: 'english', type: 'ielts', level: '9.5' }], subj), []);
+    assert.deepStrictEqual(t.normalizeCertificates([{ subject: 'english', type: 'ielts', level: 7 }], subj), [], '7 ≠ «7.0» — илова сатр юборади');
+    assert.deepStrictEqual(t.normalizeCertificates([{ subject: 'english', type: 'toefl', level: 120 }], subj),
+      [{ subject: 'english', type: 'toefl', level: '120' }]);
+    assert.deepStrictEqual(t.normalizeCertificates(null, subj), []);
+    const r = norm({ subjects: ['english'], certificates: [{ subject: 'english', type: 'cefr', level: 'B2' }] });
+    assert.deepStrictEqual(r.clean.certificates, [{ subject: 'english', type: 'cefr', level: 'B2' }]);
+    assert.deepStrictEqual(t.cardOf(KEY, { ...r.clean, regionId: 'xorazm' }).certificates, r.clean.certificates);
+    assert.deepStrictEqual(t.cardOf(KEY, { ...r.clean, certificates: undefined }).certificates, [], 'эски ҳужжат');
   });
 
   await check('P14 хабарлар 3 тилда (uz_Latn — янги алифбо)', () => {

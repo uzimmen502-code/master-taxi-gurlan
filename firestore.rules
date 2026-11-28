@@ -2599,6 +2599,29 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // «Ўқув марказлари ва репетиторлар» (эга 2026-11-28; functions/tutors.js). Ёзиш ФАҚАТ CF (tutorSaveProfile,
+    // adminTutorSetState — админ фақат фаоллаштиради/яширади). Тўлиқ профил (давр/ҳолат) — эгаси ва админ;
+    // оммавий карточка фақат кўринадиганлар учун мавжуд — ҳамма ўқийди; телефон — кирган фойдаланувчи (40-банд).
+    // tutor_stat_marks / tutor_events / tutor_config — қоида йўқ = ёпиқ.
+    match /tutor_profiles/{id} {
+      allow get: if isAdmin() || (phoneFromToken().size() == 12 && phoneFromToken() == id);
+      allow list: if isAdmin();
+      allow write: if false;
+    }
+    match /tutor_cards/{id} {
+      allow read: if true;
+      allow write: if false;
+    }
+    match /tutor_contacts/{id} {
+      allow get: if isAuth() && phoneFromToken() != '';
+      allow list, write: if false;
+    }
+    match /tutor_stats/{id} {
+      allow get: if isAdmin() || (phoneFromToken().size() == 12 && phoneFromToken() == id);
+      allow list: if isAdmin();
+      allow write: if false;
+    }
+
     // Мобил ариза — marshrut/intercity маршрут майдонлари билан.
     function driverRequestGuestPatchKeys() {
       return [

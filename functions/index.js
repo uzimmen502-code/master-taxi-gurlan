@@ -211,6 +211,10 @@ attachCarInsurance(exports, { functions, db, admin, callerPhone, canonicalUid, r
 // пуллик: splashAdGetPurchaseInfo/Quote/Purchase/ListMyOrders, adminModerateSplashAdOrder, adminSplashAd{GetSettings,SaveConfig,PublishTariff}, splashAdsExpireDaily.
 const { attachSplashAds } = require('./splash_ads');
 attachSplashAds(exports, { functions, db, admin, callerPhone, canonicalUid, requireCallerRoles, notifyUserInApp });
+
+// «Ўқув марказлари ва репетиторлар» (эга 2026-11-28): tutorSaveProfile, tutorTrack, adminTutorSetState, tutorsTgRefresh.
+const { attachTutors } = require('./tutors');
+attachTutors(exports, { functions, db, admin, callerPhone, canonicalUid, requireCallerRoles });
 // Админ ўчириши (2026-10-19; торайтирилди 2026-10-20): ҳақиқий ўчириш фақат superadmin — support_chat (шахсий маълумот талаби) ва
 // 365 кундан эски resolved risk_event; admin_news — қайтариб олинади, чат — архивга олинади. Ҳаммаси callable, audit билан (§41).
 const { attachAdminDeleteRecord } = require('./admin_delete_record');

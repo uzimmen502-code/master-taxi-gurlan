@@ -6793,5 +6793,13 @@
   "tutor_stats_views": "Kartoçkani oçişdi",
   "tutor_stats_tg": "Telegram'ga ötişdi",
   "tutor_stats_phone": "Qönğiroq qilişdi",
-  "tutor_edit": "Ma'lumotlarni tahrirlaş"
+  "tutor_edit": "Ma'lumotlarni tahrirlaş",
+  "tutor_certs_label": "Sertifikat / daraja (ixtiyoriy, öqituvçi ma'lumoti)",
+  "tutor_cert_none": "Sertifikatsiz",
+  "tutor_cert_level": "Daraja",
+  "tutor_cert_ielts": "IELTS",
+  "tutor_cert_cefr": "CEFR",
+  "tutor_cert_toefl": "TOEFL iBT",
+  "tutor_cert_torfl": "TRKI",
+  "tutor_cert_national": "Milliy sertifikat"
 }

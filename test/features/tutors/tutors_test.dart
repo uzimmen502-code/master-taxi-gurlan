@@ -7,6 +7,7 @@ import 'package:ava_gurlan/features/tutors/screens/tutor_form_screen.dart';
 import 'package:ava_gurlan/features/tutors/screens/tutor_list_screen.dart';
 import 'package:ava_gurlan/features/tutors/screens/tutor_subjects_screen.dart';
 import 'package:ava_gurlan/features/tutors/tutor_catalog.dart';
+import 'package:ava_gurlan/features/tutors/widgets/tutor_card_tile.dart';
 import 'package:ava_gurlan/models/service_module_config.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
@@ -152,6 +153,24 @@ void main() {
       }
     });
 
+    test('sertifikatlar: katalog = server CERTS; buzuq taşlanadi; kartoçka matni', () {
+      expect(kTutorCerts.keys.toSet(), {'english', 'russian', 'math', 'native_lit', 'history', 'physics', 'chemistry', 'biology', 'geography'});
+      expect(kTutorCerts['english']!['ielts'], ['5.0', '5.5', '6.0', '6.5', '7.0', '7.5', '8.0', '8.5', '9.0']);
+      expect(kTutorCerts['english']!['toefl']!.length, 81);
+      expect(kTutorCerts['english']!['toefl']!.first, '40');
+      expect(kTutorCerts['russian']!.keys, ['torfl', 'cefr']);
+      expect(kTutorCerts['math']!['national'], ['A+', 'A', 'B+', 'B', 'C+', 'C']);
+      expect(TutorCertificate.listFrom([
+        {'subject': 'english', 'type': 'ielts', 'level': '7.5'},
+        {'subject': 'english', 'type': 'ielts', 'level': '9.5'},
+        {'subject': 'informatics', 'type': 'national', 'level': 'A'},
+        'x',
+      ]), [const TutorCertificate(subject: 'english', type: 'ielts', level: '7.5')]);
+      expect(tutorCertLevelText('ielts', '7.5', 'IELTS'), 'IELTS 7.5');
+      expect(tutorCertLevelText('torfl', '2', 'ТРКИ'), 'ТРКИ-2 (B2)');
+      expect(tutorCertLevelText('national', 'A+', 'Миллий сертификат'), 'Миллий сертификат A+');
+    });
+
     test('Toşkent kuni kaliti', () {
       expect(tutorDayKey(DateTime.utc(2026, 11, 28, 18, 59)), '2026-11-28');
       expect(tutorDayKey(DateTime.utc(2026, 11, 28, 19, 0)), '2026-11-29');
@@ -176,6 +195,22 @@ void main() {
       await t.pumpWidget(_app(TutorSubjectsScreen(onOpenCabinet: () => opened++)));
       await t.tap(find.byKey(const ValueKey('tutor_open_cabinet')));
       expect(opened, 1);
+    });
+
+    testWidgets('kartoçka: fan bo‘yiça sertifikat qatori («fan · IELTS 7.5»)', (t) async {
+      final c = TutorCard.tryFromMap('c1', {
+        'fullName': 'Сертификатли Устоз',
+        'subjects': ['english'],
+        'lessonMode': 'online',
+        'scope': 'republic',
+        'prices': {'individualOnline': 60000},
+        'certificates': [
+          {'subject': 'english', 'type': 'ielts', 'level': '7.5'},
+        ],
+      })!;
+      await t.pumpWidget(_app(Scaffold(body: TutorCardTile(card: c))));
+      expect(find.byKey(const ValueKey('tutor_cert_c1_english')), findsOneWidget);
+      expect(find.text('tutor_subj_english · tutor_cert_ielts 7.5'), findsOneWidget);
     });
 
     testWidgets('ro‘yxat: Telegram tugmasi faqat havolasi borda; bosilsa t.me oçiladi; obunaçi yöq — «aniqlanmadi»', (t) async {
@@ -266,6 +301,11 @@ void main() {
         'prices': {'individualOnline': 40000, 'groupOffline': 20000},
         'telegram': {'kind': 'public', 'username': 'kanal_ustoz', 'url': 'https://t.me/kanal_ustoz'},
         'phone': '998901112233',
+        'certificates': [
+          {'subject': 'physics', 'type': 'national', 'level': 'A+'},
+          {'subject': 'english', 'type': 'ielts', 'level': '7.5'}, // fan tanlanmagan — formada tuşadi
+          {'subject': 'math', 'type': 'bogus', 'level': 'x'}, // katalogda yöq — taşlanadi
+        ],
       })!;
       await t.pumpWidget(_app(TutorFormScreen(phone: '998901112233', initial: p, save: (m) async => saved = m)));
       await _scrollTo(t, const ValueKey('tutor_form_save'));
@@ -279,6 +319,9 @@ void main() {
       expect(saved!['prices'], {'individualOnline': 40000, 'individualOffline': 0, 'groupOnline': 0, 'groupOffline': 20000});
       expect(saved!['telegram'], 'https://t.me/kanal_ustoz');
       expect(saved!['phone'], '+998901112233');
+      expect(saved!['certificates'], [
+        {'subject': 'physics', 'type': 'national', 'level': 'A+'},
+      ]);
     });
   });
 }

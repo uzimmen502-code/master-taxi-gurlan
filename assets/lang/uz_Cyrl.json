@@ -6793,5 +6793,13 @@
   "tutor_stats_views": "Карточкани очишди",
   "tutor_stats_tg": "Telegram'га ўтишди",
   "tutor_stats_phone": "Қўнғироқ қилишди",
-  "tutor_edit": "Маълумотларни таҳрирлаш"
+  "tutor_edit": "Маълумотларни таҳрирлаш",
+  "tutor_certs_label": "Сертификат / даража (ихтиёрий, ўқитувчи маълумоти)",
+  "tutor_cert_none": "Сертификатсиз",
+  "tutor_cert_level": "Даража",
+  "tutor_cert_ielts": "IELTS",
+  "tutor_cert_cefr": "CEFR",
+  "tutor_cert_toefl": "TOEFL iBT",
+  "tutor_cert_torfl": "ТРКИ",
+  "tutor_cert_national": "Миллий сертификат"
 }

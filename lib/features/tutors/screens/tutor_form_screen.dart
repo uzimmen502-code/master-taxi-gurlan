@@ -45,6 +45,11 @@ class _TutorFormScreenState extends State<TutorFormScreen> {
   };
   late final Set<String> _subjects = {...?_c?.subjects};
   late final List<String> _titles = [...?_c?.titles];
+
+  /// Фан → (тур, даража); даража `null` — ҳали танланмаган (сақланмайди).
+  late final Map<String, ({String type, String? level})> _certs = {
+    for (final c in _c?.certificates ?? const <TutorCertificate>[]) c.subject: (type: c.type, level: c.level),
+  };
   late String _centerKind = _c?.centerKind == 'center' ? 'center' : 'independent';
   late String _scope = kTutorScopes.contains(_c?.scope) ? _c!.scope : 'district';
   late String _mode = kTutorModes.contains(_c?.lessonMode) ? _c!.lessonMode : 'offline';
@@ -130,6 +135,11 @@ class _TutorFormScreenState extends State<TutorFormScreen> {
         'photoUrl': photo,
         'subjects': [for (final s in kTutorSubjects) if (_subjects.contains(s)) s],
         'titles': _titles,
+        'certificates': [
+          for (final s in kTutorSubjects)
+            if (_subjects.contains(s) && _certs[s]?.level != null)
+              {'subject': s, 'type': _certs[s]!.type, 'level': _certs[s]!.level},
+        ],
         'centerKind': _centerKind,
         'centerName': _centerKind == 'center' ? _center.text.trim() : '',
         'scope': _scope,
@@ -150,6 +160,60 @@ class _TutorFormScreenState extends State<TutorFormScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// Бир фан учун сертификат: тур (ёки «Сертификатсиз») + даража.
+  Widget _certRow(String subject) {
+    final types = kTutorCerts[subject]!;
+    final cur = _certs[subject];
+    final levels = cur == null ? const <String>[] : types[cur.type] ?? const <String>[];
+    return Padding(
+      key: ValueKey('tutor_form_cert_$subject'),
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(children: [
+        Expanded(flex: 3, child: Text(context.tr(tutorSubjectKey(subject)))),
+        const SizedBox(width: 8),
+        Expanded(
+          flex: 4,
+          child: DropdownButton<String>(
+            key: ValueKey('tutor_form_cert_type_$subject'),
+            isExpanded: true,
+            value: cur?.type ?? '',
+            items: [
+              DropdownMenuItem(value: '', child: Text(context.tr('tutor_cert_none'))),
+              for (final t in types.keys) DropdownMenuItem(value: t, child: Text(context.tr(tutorCertTypeKey(t)))),
+            ],
+            onChanged: (v) => setState(() {
+              if (v == null || v.isEmpty) {
+                _certs.remove(subject);
+              } else if (cur?.type != v) {
+                _certs[subject] = (type: v, level: null);
+              }
+            }),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          flex: 3,
+          child: DropdownButton<String>(
+            key: ValueKey('tutor_form_cert_level_$subject'),
+            isExpanded: true,
+            value: cur?.level,
+            hint: Text(context.tr('tutor_cert_level')),
+            items: [
+              for (final l in levels)
+                DropdownMenuItem(
+                  value: l,
+                  child: Text(cur!.type == 'torfl'
+                      ? tutorCertLevelText('torfl', l, context.tr(tutorCertTypeKey('torfl')))
+                      : l),
+                ),
+            ],
+            onChanged: cur == null ? null : (v) => setState(() => _certs[subject] = (type: cur.type, level: v)),
+          ),
+        ),
+      ]),
+    );
   }
 
   Widget _label(String key) => Padding(
@@ -227,6 +291,11 @@ class _TutorFormScreenState extends State<TutorFormScreen> {
             padding: const EdgeInsets.only(top: 4),
             child: Text(context.tr('tutor_titles_note'), style: TextStyle(color: c.ink2, fontSize: 12)),
           ),
+          if (_subjects.any(kTutorCerts.containsKey)) ...[
+            _label('tutor_certs_label'),
+            for (final s in kTutorSubjects)
+              if (_subjects.contains(s) && kTutorCerts.containsKey(s)) _certRow(s),
+          ],
           _label('tutor_center_label'),
           SegmentedButton<String>(
             segments: [

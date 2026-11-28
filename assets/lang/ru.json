@@ -6793,5 +6793,13 @@
   "tutor_stats_views": "Открыли карточку",
   "tutor_stats_tg": "Перешли в Telegram",
   "tutor_stats_phone": "Позвонили",
-  "tutor_edit": "Редактировать данные"
+  "tutor_edit": "Редактировать данные",
+  "tutor_certs_label": "Сертификат / уровень (необязательно, со слов преподавателя)",
+  "tutor_cert_none": "Без сертификата",
+  "tutor_cert_level": "Уровень",
+  "tutor_cert_ielts": "IELTS",
+  "tutor_cert_cefr": "CEFR",
+  "tutor_cert_toefl": "TOEFL iBT",
+  "tutor_cert_torfl": "ТРКИ",
+  "tutor_cert_national": "Национальный сертификат"
 }

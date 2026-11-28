@@ -106,6 +106,14 @@ class TutorCardTile extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(subjects, style: TextStyle(color: c.ink, fontWeight: FontWeight.w500)),
                   if (titles.isNotEmpty) Text(titles, style: muted),
+                  // Фан бўйича сертификат/даража (эга 2026-11-29): «Инглиз тили · IELTS 7.5».
+                  for (final cert in card.certificates)
+                    Text(
+                      '${context.tr(tutorSubjectKey(cert.subject))} · '
+                      '${tutorCertLevelText(cert.type, cert.level, context.tr(tutorCertTypeKey(cert.type)))}',
+                      key: ValueKey('tutor_cert_${card.id}_${cert.subject}'),
+                      style: TextStyle(color: c.ink, fontSize: 13, fontWeight: FontWeight.w500),
+                    ),
                   const SizedBox(height: 2),
                   Text(card.isCenter ? card.centerName : context.tr('tutor_independent'), style: muted),
                   Text('${tutorAreaLabel(context, card)} · ${context.tr(tutorModeKey(card.lessonMode))}', style: muted),

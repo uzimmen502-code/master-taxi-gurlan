@@ -56,7 +56,7 @@ const SCOPES = Object.freeze(['district', 'region', 'republic']);
 const MODES = Object.freeze(['online', 'offline', 'both']);
 /** Бир соатлик (60 дақиқа) дарс нархи; гуруҳ — бир ўқувчи учун. 0 = кўрсатилмаган. */
 const PRICE_KEYS = Object.freeze(['individualOnline', 'individualOffline', 'groupOnline', 'groupOffline']);
-const MIN_PRICE = 1000; // PROPOSED: 1 000 сўмдан кам — хато киритиш
+const MIN_PRICE = 10000; // эга 2026-11-29: энг ками 10 000 сўм (хато киритишдан ҳимоя)
 const MAX_PRICE = 10000000;
 const FREE_MONTHS = 3; // эга 2026-11-28
 const DEFAULT_TG_REFRESH_DAYS = 15; // эга таклифи, техник созлама
@@ -83,7 +83,7 @@ const TEXT = Object.freeze({
   CENTER_NAME_REQUIRED: ['Ўқув маркази номини ёзинг.', "Öquv markazi nomini yozing.", 'Укажите название учебного центра.'],
   AREA_REQUIRED: ['Ҳудудни танланг.', 'Hududni tanlang.', 'Выберите район.'],
   PRICE_REQUIRED: ['Камида битта дарс нархини киритинг.', 'Kamida bitta dars narxini kiriting.', 'Укажите хотя бы одну цену урока.'],
-  PRICE_INVALID: ['Дарс нархи 1 000 дан 10 000 000 сўмгача бўлиши керак.', "Dars narxi 1 000 dan 10 000 000 sömgaça bölişi kerak.", 'Цена урока — от 1 000 до 10 000 000 сум.'],
+  PRICE_INVALID: ['Дарс нархи 10 000 дан 10 000 000 сўмгача бўлиши керак.', "Dars narxi 10 000 dan 10 000 000 sömgaça bölişi kerak.", 'Цена урока — от 10 000 до 10 000 000 сум.'],
   TELEGRAM_INVALID: ['Telegram ҳаволаси нотўғри. Масалан: t.me/kanal_nomi', "Telegram havolasi notöğri. Masalan: t.me/kanal_nomi", 'Неверная ссылка Telegram. Например: t.me/kanal_nomi'],
   PHONE_INVALID: ['Телефон рақами нотўғри.', "Telefon raqami notöğri.", 'Неверный номер телефона.'],
   TUTOR_NOT_FOUND: ['Ўқитувчи топилмади.', "Öqituvçi topilmadi.", 'Преподаватель не найден.'],

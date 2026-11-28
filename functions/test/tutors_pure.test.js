@@ -102,10 +102,12 @@ const norm = (o) => t.normalizeProfile({ ...BASE, ...o }, { key: KEY, buckets: [
     assert.strictEqual(norm({ telegram: '' }).clean.telegram, null);
   });
 
-  await check('P8 нархлар: бутун сўм, 1 000..10 000 000; дарс шаклига мос катаклар; камида битта', () => {
+  await check('P8 нархлар: бутун сўм, 10 000..10 000 000 (эга 2026-11-29); дарс шаклига мос катаклар; камида битта', () => {
+    assert.strictEqual(t.MIN_PRICE, 10000);
     assert.strictEqual(norm({ prices: {} }).code, 'PRICE_REQUIRED');
-    assert.strictEqual(norm({ prices: { individualOffline: 999 } }).code, 'PRICE_INVALID');
-    assert.ok(norm({ prices: { individualOffline: 1000 } }).ok);
+    assert.strictEqual(norm({ prices: { individualOffline: 9999 } }).code, 'PRICE_INVALID');
+    assert.strictEqual(norm({ prices: { individualOffline: 1000 } }).code, 'PRICE_INVALID');
+    assert.ok(norm({ prices: { individualOffline: 10000 } }).ok);
     assert.ok(norm({ prices: { individualOffline: 10000000 } }).ok);
     assert.strictEqual(norm({ prices: { individualOffline: 10000001 } }).code, 'PRICE_INVALID');
     assert.strictEqual(norm({ prices: { individualOffline: 50000.5 } }).code, 'PRICE_INVALID');

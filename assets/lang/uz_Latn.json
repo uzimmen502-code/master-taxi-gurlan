@@ -6752,7 +6752,7 @@
   "tutor_err_center_name_required": "Öquv markazi nomini yozing.",
   "tutor_err_area_required": "Hududni tanlang.",
   "tutor_err_price_required": "Kamida bitta dars narxini kiriting.",
-  "tutor_err_price_invalid": "Dars narxi 1 000 dan 10 000 000 sömgaça bölişi kerak.",
+  "tutor_err_price_invalid": "Dars narxi 10 000 dan 10 000 000 sömgaça bölişi kerak.",
   "tutor_err_telegram_invalid": "Telegram havolasi notöğri. Masalan: t.me/kanal_nomi",
   "tutor_err_phone_invalid": "Telefon raqami notöğri.",
   "tutor_err_unauthenticated": "Hisobga kiring.",

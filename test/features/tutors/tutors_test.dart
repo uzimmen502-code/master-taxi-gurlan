@@ -57,6 +57,8 @@ void main() {
       ]);
       expect(kTutorTitles.length, 9);
       expect(kTutorPriceKeys, ['individualOnline', 'individualOffline', 'groupOnline', 'groupOffline']);
+      expect(kTutorMinPrice, 10000); // ega 2026-11-29 (server MIN_PRICE)
+      expect(kTutorMaxPrice, 10000000);
     });
     test('modul `tutors`: kKnownModuleIds, glif/rang, «＋» darvozasi, bosh sahifa kartoçkasi tartibi', () {
       expect(kKnownModuleIds, contains(kTutorsModuleId));

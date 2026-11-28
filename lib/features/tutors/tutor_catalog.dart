@@ -29,7 +29,8 @@ const kTutorModes = <String>['online', 'offline', 'both'];
 
 /// Бир соатлик (60 дақиқа) дарс нархи катаклари; гуруҳ — бир ўқувчи учун.
 const kTutorPriceKeys = <String>['individualOnline', 'individualOffline', 'groupOnline', 'groupOffline'];
-const kTutorMinPrice = 1000;
+/// Эга 2026-11-29: энг ками 10 000 сўм (сервер `MIN_PRICE` билан бир хил).
+const kTutorMinPrice = 10000;
 const kTutorMaxPrice = 10000000;
 
 const _subjectIcons = <String, IconData>{

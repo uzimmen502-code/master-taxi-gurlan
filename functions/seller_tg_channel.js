@@ -536,6 +536,8 @@ module.exports = {
   createSellerChannelPoster,
   telegramBotFromSettings,
   parseChannelInput,
+  // «Ўқитувчилар» обуначилари (functions/tutors.js) — ўша Bot API чақирувчиси (токен логга чиқмайди).
+  tgCall,
   descriptionHasCode,
   buildSellerCaption,
   needsReconnectError,

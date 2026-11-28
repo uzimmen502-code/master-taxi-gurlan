@@ -40,6 +40,8 @@ import '../utils/wholesale_store.dart';
 import '../widgets/wholesale_sellers_list.dart';
 import 'wholesale_product_detail_screen.dart';
 import 'wholesale_import_screen.dart';
+import '../../bulk_images/bulk_images_screen.dart';
+import '../../bulk_images/bulk_images_service.dart' show BulkImagesScope;
 import 'wholesale_product_form_screen.dart';
 import 'wholesale_seller_products_screen.dart';
 import '../wholesale_celebrations.dart';
@@ -857,6 +859,20 @@ class _MyProductsView extends StatelessWidget {
               onTap: () => Navigator.push(
                 context,
                 MaterialPageRoute(builder: (_) => WholesaleImportScreen(market: market)),
+              ),
+            ),
+          // «Расмларни оммавий юклаш» (эга 2026-11-29): Excel импорти ёнида; SKU файл номи бўйича (сервер текширади).
+          if (seller.hasShipFrom)
+            ListTile(
+              key: const ValueKey('wholesale-bulk-images-row'),
+              dense: true,
+              leading: const Icon(Icons.photo_library_outlined),
+              title: Text(context.tr('bimg_entry')),
+              subtitle: Text(context.tr('bimg_entry_sub')),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => BulkImagesScreen(scope: BulkImagesScope.wholesale, market: market)),
               ),
             ),
           // «Супермаркетга чиқариш» (эга 2026-11-28, ҳамкор модели): тасдиқланган сотувчи ўз таклифларини AVA Супермаркетга.

@@ -322,7 +322,8 @@ void main() {
     expect(cyr['home_lite_yuk_intercity_caption'], 'Вилоятлар ва чет элга юк жўнатиш');
     expect(cyr['home_banner_default_title'], 'Мижозлар сизни AVAдан топсин');
     expect(cyr['home_banner_default_caption'], 'Хизматингизни эълон қилинг');
-    expect(cyr['home_banner_cta'], 'Эълон бериш →');
+    // Эга 2026-11-29: «Реклама бериш →» (аввал «Эълон бериш →») — «Реклама бериш» марказига олиб боради.
+    expect(cyr['home_banner_cta'], 'Реклама бериш →');
     expect(cyr['home_nav_cabinet'], 'Профиль');
     // Матн КАТТА ҲАРФда эмас (sentence case).
     for (final k in ['home_banner_default_title', 'home_banner_default_caption']) {

@@ -8,6 +8,7 @@ import '../../core/utils/formatters.dart';
 import '../chat/screens/chat_screen.dart';
 import 'splash_ad.dart';
 import 'splash_ad_purchase_screen.dart';
+import 'splash_ad_purchase_service.dart' show AdPlacementIds;
 
 /// «Реклама бериш» қаерга олиб боради (эга 2026-11-28): кирган фойдаланувчи — пуллик харид оқими
 /// ([SplashAdPurchaseScreen]; харид ёпиқ бўлса, ичида мавжуд «Админ билан чат» тугмаси);
@@ -25,6 +26,11 @@ Future<void> openSplashAdvertise(
   bool Function()? isSignedIn,
   Widget Function(String chatId, String draft)? chatBuilder,
   Widget Function(String phone, VoidCallback onAdminChat)? purchaseBuilder,
+  /// «Менинг рекламаларим» (харид экрани тугмаси ва тўловдан кейин): бўш — фақат splash рўйхати;
+  /// «Реклама бериш» марказидан — барча жойлар бирга (эга 2026-11-29).
+  WidgetBuilder? myAdsBuilder,
+  /// [AdPlacementIds] — шу харид оқими қайси жой учун (эга 2026-11-29: тепа банер ҳам).
+  String placement = AdPlacementIds.splash,
 }) async {
   final phone = readPhone != null
       ? await readPhone()
@@ -51,6 +57,8 @@ Future<void> openSplashAdvertise(
                 initialRegionId: GeoContext.active.regionId,
                 initialDistrictId: GeoContext.active.districtId,
                 onAdminChat: openChat,
+                myAdsBuilder: myAdsBuilder,
+                placement: placement,
               ),
       ));
     case SplashAdvertiseTarget.needLogin:

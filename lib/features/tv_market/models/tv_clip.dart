@@ -279,8 +279,11 @@ class TvClip {
   /// Тариф жадвали «Реклама жойлашуви» устуни: `home`/`premium`/`pro_max`
   /// Home экранида ҳам кўринади; `basic`/`visibility` — фақат AVAGram /
   /// Реклама лентасида. Ad бўлмаган клипларга тегишли эмас (ҳар доим true).
-  bool get showsOnHome =>
-      !isAd || const {'home', 'premium', 'pro_max'}.contains(adTier);
+  bool get showsOnHome => !isAd || homeAdTiers.contains(adTier);
+
+  /// Бош экран реклама каруселларига тушадиган тарифлар («Бош экран банери»; ягона манба —
+  /// «Реклама бериш» маркази ва `TvPublishScreen` ҳам шуни ишлатади).
+  static const homeAdTiers = {'home', 'premium', 'pro_max'};
 
   /// Ижро учун URL. Тартиб: HLS → сўралган MP4 варианти → асл файл.
   ///

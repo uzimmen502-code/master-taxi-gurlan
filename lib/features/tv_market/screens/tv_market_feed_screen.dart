@@ -50,6 +50,7 @@ import 'tv_clip_search_screen.dart';
 import '../../my_shop/my_shop_presence.dart';
 import '../../my_shop/open_my_shop.dart';
 import 'tv_publish_screen.dart';
+import '../../ad_center/ad_center_screen.dart' show AdCenterScreen, AdPlacementKind;
 import 'tv_shop_item_detail_screen.dart';
 import 'tv_shop_public_screen.dart';
 import '../../../core/theme/ava_tokens.dart';
@@ -213,7 +214,7 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
     switch (index) {
       case 1:
         return const ['news'];
-      case 2:
+      case kTvAdsTabIndex:
         // Эга 2026-11-19: «Реклама ва Эълонлар» — ФАҚАТ пуллик реклама (аввал product/service/ad).
         // Мавжуд индекслар (`category` whereIn билан) шу сўровни ҳам қоплайди.
         return const ['ad'];
@@ -1043,6 +1044,15 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
 
   Future<void> _openPublish() async {
     tvOnPlaybackBlocked();
+    // Эга 2026-11-29: «Реклама ва Эълонлар» табида жойлаш — «Реклама бериш» маркази, «AVAGram видео» танланган
+    // (оддий видео бошқа табларда аввалгидек).
+    if (_tabController.index == kTvAdsTabIndex) {
+      await Navigator.push(
+        context,
+        MaterialPageRoute<void>(builder: (_) => const AdCenterScreen(initial: AdPlacementKind.avagram)),
+      );
+      return;
+    }
     final result = await Navigator.push(
       context,
       MaterialPageRoute(builder: (_) => const TvPublishScreen()),
@@ -1725,6 +1735,9 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
     );
   }
 }
+
+/// «Реклама ва Эълонлар» таби индекси ([_categoriesForTab] даги case 2).
+const int kTvAdsTabIndex = 2;
 
 /// Таб ёзуви (матн қутиси) остидан яшил индикатор чизиғигача, px (эга 2026-11-06: 1 px).
 const double kTvTabLabelGap = 1;

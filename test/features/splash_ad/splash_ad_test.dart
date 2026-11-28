@@ -105,8 +105,15 @@ class _FakeBuy extends SplashAdPurchaseService {
   final purchases = <(SplashAdPurchaseRequest, int)>[];
   final uploads = <String>[];
 
+  final infoPlacements = <String>[];
+
   @override
-  Future<SplashAdPurchaseInfo> getInfo() async => SplashAdPurchaseInfo(
+  Future<SplashAdPurchaseInfo> getInfo({String placement = AdPlacementIds.splash}) async {
+    infoPlacements.add(placement);
+    return _info();
+  }
+
+  SplashAdPurchaseInfo _info() => SplashAdPurchaseInfo(
         available: available,
         perDay: const {'district': 20000, 'region': 60000, 'republic': 150000},
         tariffVersion: 2,
@@ -716,6 +723,62 @@ void main() {
       expect(svc.purchases.single.$2, 120000);
       expect(svc.purchases.single.$1.text, 'Гурлан нон');
       expect(find.text('MY ADS'), findsOneWidget);
+    });
+
+    testWidgets('тепа банер (эга 2026-11-29): шу оқим, жой юборилади; сарлавҳа шарт; логотип/изоҳ/ҳавола → сўров', (t) async {
+      final svc = _FakeBuy();
+      await t.binding.setSurfaceSize(const Size(800, 1600));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      await t.pumpWidget(MaterialApp(
+        home: SplashAdPurchaseScreen(
+          ownerPhone: '998901234567',
+          service: svc,
+          areas: _FakeAreas(),
+          initialRegionId: 'xorazm',
+          initialDistrictId: 'gurlan',
+          pickImage: () async => XFile.fromData(_png, name: 'logo.png'),
+          myAdsBuilder: (_) => const Scaffold(body: Text('MY ADS')),
+          placement: AdPlacementIds.homeTopTicker,
+        ),
+      ));
+      await t.pumpAndSettle();
+      expect(svc.infoPlacements, [AdPlacementIds.homeTopTicker]);
+      expect(find.text(SplashBuyTexts.of('tickerTitle', 'uz_Cyrl')), findsOneWidget);
+      expect(find.byKey(SplashAdPurchaseScreen.textKey), findsNothing, reason: 'splash матн майдони йўқ');
+      expect(find.text(SplashBuyTexts.of('logoSpec', 'uz_Cyrl')), findsOneWidget);
+      // Сарлавҳасиз — нарх сўралмайди.
+      await t.tap(find.byKey(SplashAdPurchaseScreen.quoteKey));
+      await t.pump();
+      expect(find.text(SplashBuyTexts.of('needTitle', 'uz_Cyrl')), findsOneWidget);
+      expect(svc.quotes, isEmpty);
+      await t.pumpAndSettle();
+      final title = t.widget<TextField>(find.byKey(SplashAdPurchaseScreen.titleKey));
+      expect(title.maxLength, TickerAdLimits.title);
+      expect(t.widget<TextField>(find.byKey(SplashAdPurchaseScreen.captionKey)).maxLength, TickerAdLimits.caption);
+      await t.enterText(find.byKey(SplashAdPurchaseScreen.titleKey), 'Гурлан нон уйи');
+      await t.enterText(find.byKey(SplashAdPurchaseScreen.captionKey), 'Иссиқ нон');
+      await t.tap(find.text(SplashBuyTexts.of('logo', 'uz_Cyrl')));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(SplashAdPurchaseScreen.quoteKey));
+      await t.pumpAndSettle();
+      final q = svc.quotes.single;
+      expect([q.placement, q.title, q.caption, q.text], [AdPlacementIds.homeTopTicker, 'Гурлан нон уйи', 'Иссиқ нон', '']);
+      expect(q.imageUrl, contains('ads%2F998901234567%2F'));
+      final m = q.toMap();
+      expect(m['placement'], AdPlacementIds.homeTopTicker);
+      expect((m['creative'] as Map).keys, containsAll(['title', 'caption', 'logoUrl', 'linkUrl']));
+      await t.tap(find.byKey(SplashAdPurchaseScreen.payKey));
+      await t.pumpAndSettle();
+      expect(svc.purchases.single.$1.placement, AdPlacementIds.homeTopTicker);
+      expect(find.text('MY ADS'), findsOneWidget);
+    });
+
+    test('splash сўровида placement майдони йўқ (эски сервер ҳам тушунади); буюртма жойи — сукут splash', () {
+      const r = SplashAdPurchaseRequest(clientRequestId: 'x1234567', days: 1, startDay: '2026-11-29', areaLevel: 'republic', text: 'Нон');
+      expect(r.toMap().containsKey('placement'), isFalse);
+      expect((r.toMap()['creative'] as Map).keys, ['imageUrl', 'text', 'linkUrl']);
+      expect(SplashAdOrderView.fromMap(const {'orderId': 'a'}).placement, AdPlacementIds.splash);
+      expect(SplashAdOrderView.fromMap(const {'orderId': 'a', 'placement': 'home_top_ticker', 'caption': 'c'}).caption, 'c');
     });
 
     testWidgets('маблағ етмаса — тўлов тугмаси ўчиқ, тўлов чақирилмайди', (t) async {

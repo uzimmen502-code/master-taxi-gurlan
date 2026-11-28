@@ -13,13 +13,32 @@ import '../utils/web_image_compress.dart';
 /// Ёзиш фақат `adminUpsertSplashAd` / `adminDeleteSplashAd` (сервер текширади, `admin_audit`).
 /// Расм — `platform_images/` га юкланади (мавжуд каталог йўли, сервер фақат Firebase Storage ҳаволасини олади).
 class SplashAdsAdminScreen extends StatelessWidget {
-  const SplashAdsAdminScreen({super.key, this.service});
+  const SplashAdsAdminScreen({super.key, this.service, this.placement = 'splash'});
 
   final AdminSplashAdsService? service;
 
+  /// `home_top_ticker` (эга 2026-11-29) — «Бош экран тепа банери»: фақат Модерация ва Тариф (админ матнлари —
+  /// мавжуд «Бош экран баннери» бўлимида, ўзгармайди).
+  final String placement;
+
   @override
   Widget build(BuildContext context) {
-    final svc = service ?? AdminSplashAdsService();
+    final svc = service ?? AdminSplashAdsService(placement: placement);
+    if (svc.isTicker) {
+      return DefaultTabController(
+        length: 2,
+        child: Scaffold(
+          appBar: AppBar(
+            title: const Text('Тепа банер рекламаси (пуллик)'),
+            bottom: const TabBar(tabs: [
+              Tab(key: SplashAdsAdminScreen.moderationTabKey, text: 'Модерация'),
+              Tab(key: SplashAdsAdminScreen.tariffTabKey, text: 'Тариф ва созлама'),
+            ]),
+          ),
+          body: TabBarView(children: [_ModerationTab(svc: svc), _TariffTab(svc: svc)]),
+        ),
+      );
+    }
     return DefaultTabController(
       length: 3,
       child: Scaffold(
@@ -105,7 +124,8 @@ class _ModerationTab extends StatelessWidget {
       builder: (context, snap) {
         if (snap.hasError) return const Center(child: Text('Юклаб бўлмади. Қайта уриниб кўринг.'));
         if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-        final docs = [...snap.data!.docs]..sort((a, b) {
+        // Битта навбат коллекцияси — шу жойнинг буюртмалари (эски буюртма = splash).
+        final docs = [for (final d in snap.data!.docs) if (svc.ownsOrder(d.data())) d]..sort((a, b) {
             final x = a.data()['createdAt'], y = b.data()['createdAt'];
             return x is Timestamp && y is Timestamp ? x.compareTo(y) : 0;
           });
@@ -166,8 +186,12 @@ class _OrderCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cr = o['creative'] is Map ? Map<String, dynamic>.from(o['creative'] as Map) : <String, dynamic>{};
-    final img = '${cr['imageUrl'] ?? ''}';
-    final text = cr['text'] is Map ? '${(cr['text'] as Map)['uz_Cyrl'] ?? ''}' : '';
+    final ticker = svc.isTicker;
+    final img = '${(ticker ? cr['logoUrl'] : cr['imageUrl']) ?? ''}';
+    // Тепа банер: сарлавҳа + изоҳ; splash: матн.
+    final text = ticker
+        ? [cr['title'], cr['caption']].where((x) => '${x ?? ''}'.isNotEmpty).join(' — ')
+        : (cr['text'] is Map ? '${(cr['text'] as Map)['uz_Cyrl'] ?? ''}' : '');
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(12),
@@ -175,7 +199,7 @@ class _OrderCard extends StatelessWidget {
           if (img.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(right: 12),
-              child: Image.network(img, width: 120, height: 160, fit: BoxFit.cover,
+              child: Image.network(img, width: ticker ? 64 : 120, height: ticker ? 64 : 160, fit: ticker ? BoxFit.contain : BoxFit.cover,
                   errorBuilder: (_, __, ___) => const Icon(Icons.broken_image, size: 48)),
             ),
           Expanded(
@@ -292,15 +316,27 @@ class _TariffTabState extends State<_TariffTab> {
       children: [
         // Эга 2026-11-28: «бу жой алоҳида пуллик реклама жойи, қиммат тарифда». Splash тарифи — ўз версияли
         // жадвали (`splash_ad_tariffs`), Бош экран/AVA TV реклама тарифидан (`settings/app.tvAdPricing`) АЛОҲИДА.
-        const Text('Splash — алоҳида реклама жойи (премиум тариф)',
-            key: SplashAdsAdminScreen.premiumTitleKey, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
-        const SizedBox(height: 4),
-        const Text(
-          'Илова очилишидаги 3 сониялик ўрин — ҳар очилишда биринчи кўринадиган энг қиммат реклама жойи. '
-          'Нархи Бош экран каруселидаги ва AVA TV «Реклама ва эълонлар» тарифларидан алоҳида белгиланади '
-          'ва улардан юқори бўлиши керак. Нархни фақат админ қўяди — тизимда сукут нарх йўқ.',
-          style: TextStyle(color: Colors.black87),
-        ),
+        if (widget.svc.isTicker) ...[
+          const Text('Бош экран тепа банери — алоҳида пуллик жой',
+              key: SplashAdsAdminScreen.premiumTitleKey, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
+          const SizedBox(height: 4),
+          const Text(
+            'Ҳамён/баннер жойидаги сариқ банер: пуллик реклама админ матнлари орасида навбат билан чиқади '
+            '(улуши ≤ 50 %, шошилинч админ эълонлари доим олдин), «Реклама» белгиси билан. Тарифи splash ва '
+            'AVAGram тарифларидан алоҳида, ўз версиялари билан. Нархни фақат админ қўяди — тизимда сукут нарх йўқ.',
+            style: TextStyle(color: Colors.black87),
+          ),
+        ] else ...[
+          const Text('Splash — алоҳида реклама жойи (премиум тариф)',
+              key: SplashAdsAdminScreen.premiumTitleKey, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
+          const SizedBox(height: 4),
+          const Text(
+            'Илова очилишидаги 3 сониялик ўрин — ҳар очилишда биринчи кўринадиган энг қиммат реклама жойи. '
+            'Нархи Бош экран каруселидаги ва AVA TV «Реклама ва эълонлар» тарифларидан алоҳида белгиланади '
+            'ва улардан юқори бўлиши керак. Нархни фақат админ қўяди — тизимда сукут нарх йўқ.',
+            style: TextStyle(color: Colors.black87),
+          ),
+        ],
         const SizedBox(height: 6),
         Text(
           s['tariff'] is Map

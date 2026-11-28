@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -129,6 +130,8 @@ import '../ads/models/ad_model.dart';
 import '../wholesale/screens/wholesale_product_detail_screen.dart';
 import 'widgets/home_lite_cards.dart';
 import 'widgets/home_ad_carousel.dart';
+import '../ad_center/ad_center_screen.dart' show AdCenterScreen, AdPlacementKind;
+import '../ad_center/home_ticker_paid.dart' show HomeTickerPaidAd, HomeTickerPaidRepository;
 import '../tv_market/models/tv_clip.dart';
 import '../profile/screens/user_info_screen.dart' show openUserInfoScreen;
 import 'widgets/service_spotlight_item.dart';
@@ -271,6 +274,7 @@ class _HomeViewState extends State<_HomeView> {
       unawaited(_resolveRestaurantsCard());
       unawaited(_resolveHolidayCards());
       unawaited(_adFeed.refresh());
+      unawaited(_refreshTickerPaid());
       unawaited(_resolveInsuranceCard());
       // Эга 2026-11-28 (I): турмуш ўртоғи / қариндошлар таклифи — бир марта, дастур фаол бўлса.
       unawaited(maybeShowFamilyPrompt(context));
@@ -340,6 +344,7 @@ class _HomeViewState extends State<_HomeView> {
       _syncUnread(),
       _resolveRestaurantsCard(),
       _adFeed.refresh(),
+      _refreshTickerPaid(),
       _resolveInsuranceCard(refresh: true),
       () async {
         _holidayCards.invalidate();
@@ -425,6 +430,7 @@ class _HomeViewState extends State<_HomeView> {
   @override
   void dispose() {
     _adFeed.dispose();
+    _tickerPaid.dispose();
     _walletHideTimer?.cancel();
     _deferredBootstrapTimer?.cancel();
     _promoSub?.cancel();
@@ -1300,19 +1306,47 @@ class _HomeViewState extends State<_HomeView> {
   // Реклама каруселлари (эга 2026-11-28): учала карусел учун битта юклагич (1 сўров / очилиш ёки тортиб янгилаш).
   final _adFeed = HomeAdCarouselFeed();
 
+  // Тепа банер — пуллик реклама (эга 2026-11-29): бир марта ўқилади (очилиш / тортиб янгилаш), листенер йўқ.
+  final _tickerPaid = ValueNotifier<List<HomeTickerPaidAd>>(const []);
+  Future<void> _refreshTickerPaid() async {
+    try {
+      final list = await HomeTickerPaidRepository().fetchForActiveArea();
+      if (mounted) _tickerPaid.value = list;
+    } catch (e) {
+      debugPrint('[Home] HOME_TICKER_PAID_LOAD_FAILED: $e');
+    }
+  }
+
+  /// Пуллик тепа банер ҳаволаси (фақат https; сервер ҳам текширади).
+  Future<void> _openTickerPaidLink(HomeTickerPaidAd ad) async {
+    final uri = Uri.tryParse(ad.linkUrl);
+    if (uri == null || uri.scheme != 'https') return;
+    try {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (e) {
+      debugPrint('[Home] HOME_TICKER_PAID_LINK_FAILED: $e');
+    }
+  }
+
   /// Пуллик Home тарифидаги AVAGram рекламаси айланади; `tv_market` модули кўринмаса — карусел йўқ
   /// (реклама ҳам, «Реклама бериш» ҳам AVAGram'га олиб боради).
   Widget _adCarousel(HomeAdPlacement placement) {
     if (!HomeModuleGate.showInGrid('tv_market')) return const SizedBox.shrink();
     return ValueListenableBuilder<List<TvClip>>(
       valueListenable: _adFeed.ads,
-      builder: (context, ads, _) => HomeAdCarousel(
-        placement: placement,
-        slides: [for (final c in ads) HomeAdSlide.fromClip(c)],
-        // Реклама берувчи нишони — AVAGram'да шу реклама клипидан бошлаб (қидирувдаги клип йўли билан бир хил).
-        onOpen: (i) => _push(TvMarketFeedScreen(initialClip: ads[i])),
-        onAdvertise: () => _push(const TvPublishScreen()),
-      ),
+      builder: (context, ads, _) {
+        // Эга 2026-11-29: реклама каруселларга тақсимланади (бир вақтда такрор йўқ); 4-карусел — фақат етарли реклама бўлса.
+        if (!homeAdPlacementVisible(placement, ads.length)) return const SizedBox.shrink();
+        final list = homeAdDistribution(ads)[placement] ?? const <TvClip>[];
+        return HomeAdCarousel(
+          placement: placement,
+          slides: [for (final c in list) HomeAdSlide.fromClip(c)],
+          // Реклама берувчи нишони — AVAGram'да шу реклама клипидан бошлаб (қидирувдаги клип йўли билан бир хил).
+          onOpen: (i) => _push(TvMarketFeedScreen(initialClip: list[i])),
+          // Эга 2026-11-29: «Реклама бериш» маркази, «Бош экран банери» олдиндан танланган.
+          onAdvertise: () => _push(const AdCenterScreen(initial: AdPlacementKind.homeBanner)),
+        );
+      },
     );
   }
 
@@ -1926,11 +1960,16 @@ class _HomeViewState extends State<_HomeView> {
                                   .read<HomeTickerRepository>()
                                   .watchForModuleCurrentRole('home_search'),
                               // Тартиб (устуворлик + аралаш) баннер ичида, фақат маълумот ўзгарганда.
-                              builder: (context, snap) => HomeWalletTickerSlot(
+                              builder: (context, snap) => ValueListenableBuilder<List<HomeTickerPaidAd>>(
+                                valueListenable: _tickerPaid,
+                                builder: (context, paid, _) => HomeWalletTickerSlot(
                                 showWallet: _walletVisible,
                                 tickerAds: snap.data ?? const <HomeTickerAd>[],
-                                // «Эълон бериш →» — «＋» (Қўшиш) варағи: эълон/хизмат/дўкон (INFERRED, эга 2026-11-20).
-                                onBannerCta: _openCreateSheet,
+                                paidAds: paid,
+                                onOpenPaid: _openTickerPaidLink,
+                                // Эга 2026-11-29: «Реклама бериш →» — «Реклама бериш» маркази, «Бош экран тепа банери» танланган
+                                // (аввал «Эълон бериш →» — «＋» варағи).
+                                onBannerCta: () => _push(const AdCenterScreen(initial: AdPlacementKind.homeTopTicker)),
                                 wallet: WalletCard(
                                   balanceAmount: formatPrice(user?.walletDisplayTotal ?? 0),
                                   balanceCurrency: kCurrencySum,
@@ -1946,6 +1985,7 @@ class _HomeViewState extends State<_HomeView> {
                                     }
                                   },
                                 ),
+                              ),
                               ),
                             ),
                             // Қидирув — баннердан кейин (эга 2026-11-20 «енгил дизайн»): иконка майдон ичида.
@@ -2004,6 +2044,8 @@ class _HomeViewState extends State<_HomeView> {
                                 onOpenShopItem: _openHomeShopItem,
                               ),
                             ],
+                            // Эга 2026-11-29: реклама кўпайса — «Эълон ва хизматлар» олдида 4-карусел.
+                            _adCarousel(HomeAdPlacement.beforeServices),
                             // «Эълон ва хизматлар» (эга 2026-11-20).
                             HomeLiteSection(
                               key: const ValueKey('home_section_ads_services'),

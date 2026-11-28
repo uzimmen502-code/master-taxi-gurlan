@@ -19,7 +19,84 @@ import 'home_info_ticker.dart' show kHomeBannerArtAsset;
 /// тўхтайди. Фарқи: эски баннерлар кодда қотирилган 8 та модул эди; энди манба —
 /// пуллик реклама (AVAGram `tv_clips`, `category == 'ad'`, тариф «Реклама жойлашуви:
 /// Home» — `adTier` `home`/`premium`/`pro_max`, [TvClip.showsOnHome]).
-enum HomeAdPlacement { markets, services, transport }
+///
+/// [beforeServices] (эга 2026-11-29: «Агар реклама кўпайса Эълон ва Хизматлар бўлими олдига ҳам битта реклама
+/// банери қўш») — 4-карусел, фақат пуллик реклама [kHomeAdFourthCarouselMin] тадан кўп бўлганда кўринади.
+enum HomeAdPlacement { markets, services, transport, beforeServices }
+
+/// 4-карусел ([HomeAdPlacement.beforeServices]) шу сондан бошлаб кўринади — ҳар карусел бошқа рекламадан
+/// бошлайди, бир вақтда такрор йўқ (PROPOSED 2026-11-29, эга тасдиғи кутилмоқда).
+const int kHomeAdFourthCarouselMin = 4;
+
+/// Реклама сонига қараб кўринадиган каруселлар (тартиб — бош саҳифадаги эмас, тақсимлаш тартиби).
+List<HomeAdPlacement> homeAdActivePlacements(int adCount) =>
+    adCount >= kHomeAdFourthCarouselMin
+        ? HomeAdPlacement.values
+        : const [HomeAdPlacement.markets, HomeAdPlacement.services, HomeAdPlacement.transport];
+
+bool homeAdPlacementVisible(HomeAdPlacement p, int adCount) =>
+    homeAdActivePlacements(adCount).contains(p);
+
+/// Айланишдаги улуш (PROPOSED 2026-11-29: «кўп тўлаган кўпроқ»): тариф даражаси — home 1, premium 2,
+/// pro_max 3 (мавжуд [TvClip.adBoostWeight] жадвалидан −1; реклама нархи тариф бўйича ўсади).
+int homeAdWeight(TvClip c) {
+  final w = c.adBoostWeight - 1;
+  return w < 1 ? 1 : w;
+}
+
+/// Бир карусел ичидаги кетма-кетлик: smooth weighted round-robin (splash айланиши билан бир хил усул),
+/// кетма-кет бир хил слайд (айлана бўйича ҳам) битта қилинади — карусел ўзига ўзи «ўтмасин».
+List<TvClip> homeAdWeightedSequence(List<TvClip> bucket) {
+  if (bucket.length <= 1) return List.of(bucket);
+  final list = [...bucket]..sort((a, b) => a.id.compareTo(b.id));
+  final total = list.fold<int>(0, (s, c) => s + homeAdWeight(c));
+  final cw = {for (final c in list) c.id: 0};
+  final out = <TvClip>[];
+  for (var step = 0; step < total; step++) {
+    TvClip? best;
+    for (final c in list) {
+      cw[c.id] = cw[c.id]! + homeAdWeight(c);
+      if (best == null || cw[c.id]! > cw[best.id]!) best = c;
+    }
+    cw[best!.id] = cw[best.id]! - total;
+    if (out.isEmpty || out.last.id != best.id) out.add(best);
+  }
+  while (out.length > 1 && out.last.id == out.first.id) {
+    out.removeLast();
+  }
+  return out;
+}
+
+/// Рекламаларни кўринадиган каруселларга тақсимлаш (эга 2026-11-29 «ким қанча реклама берса шунча карусел»):
+/// реклама сони каруселлардан кам бўлмаса — ҳар реклама ФАҚАТ битта каруселда (бир вақтда такрор йўқ);
+/// оғирроқ (қимматроқ тариф) реклама камроқ «қўшни» билан ўз каруселини бўлишади → кўпроқ кўринади.
+/// Кам бўлса (1–2) — учала карусел битта рўйхатни турли бошланғич слайддан кўрсатади (аввалгидек).
+Map<HomeAdPlacement, List<TvClip>> homeAdDistribution(List<TvClip> ads) {
+  final active = homeAdActivePlacements(ads.length);
+  if (ads.length < active.length) {
+    return {for (final p in active) p: List.of(ads)};
+  }
+  final sorted = [...ads]..sort((a, b) {
+      final w = homeAdWeight(b).compareTo(homeAdWeight(a));
+      return w != 0 ? w : a.id.compareTo(b.id);
+    });
+  final buckets = [for (final _ in active) <TvClip>[]];
+  final totals = List<int>.filled(active.length, 0);
+  for (final c in sorted) {
+    var best = 0;
+    for (var i = 1; i < active.length; i++) {
+      if (totals[i] < totals[best] ||
+          (totals[i] == totals[best] && buckets[i].length < buckets[best].length)) {
+        best = i;
+      }
+    }
+    buckets[best].add(c);
+    totals[best] += homeAdWeight(c);
+  }
+  return {
+    for (var i = 0; i < active.length; i++) active[i]: homeAdWeightedSequence(buckets[i]),
+  };
+}
 
 /// «Реклама бериш» ўрни: мегафон расми (banner_megaphone_v1.webp 400×312) нисбати.
 const double kHomeAdPlaceholderArtAspect = 400 / 312;
@@ -72,8 +149,9 @@ List<TvClip> homeCarouselAds(Iterable<TvClip> clips) => [
     ];
 
 /// Жойлашув калити учун маълумот модели ҳозирча йўқ (`tv_clips`да placement майдони йўқ —
-/// қўшиш сервер+rules ўзгариши талаб қилади). Шу сабабли учала карусел БИТТА лентани
-/// турли бошланғич слайддан кўрсатади: markets → 0, services → 1, transport → 2 (mod N).
+/// қўшиш сервер+rules ўзгариши талаб қилади). Реклама каруселлар сонидан кам бўлса (1–2) учала карусел
+/// БИТТА лентани турли бошланғич слайддан кўрсатади: markets → 0, services → 1, transport → 2 (mod N);
+/// кўп бўлса — [homeAdDistribution] ҳар каруселга алоҳида рўйхат беради (эга 2026-11-29).
 int homeAdCarouselStart(HomeAdPlacement placement, int count) =>
     count <= 0 ? 0 : placement.index % count;
 
@@ -83,8 +161,34 @@ class HomeAdCarouselFeed {
 
   final Future<List<TvClip>> Function()? _load;
 
-  /// Энг кўпи шунча реклама айланади.
-  static const limit = 10;
+  /// Эга 2026-11-29 «карусел сони чекланмасин»: аввалги 10 та чеклов олиб ташланди — ҳамма пуллик Home
+  /// рекламаси саҳифалаб юкланади ([collectAll]). [pageSize] — бир сўров.
+  static const pageSize = 30;
+
+  /// Фақат харажат/осилиш ҳимояси (37-банд; PROPOSED): муддати тугаган реклама `expireTvContent` да
+  /// `expired` бўлади, шунинг учун фаол пуллик реклама амалда бундан анча кам.
+  static const maxAds = 300;
+  static const maxPages = 20;
+
+  /// Саҳифалаб йиғиш (тестланади): [page] олдинги саҳифа ва кўрилган id'лар билан навбатдагисини беради.
+  static Future<List<TvClip>> collectAll(
+    Future<TvClipPage> Function(TvClipPage? prev, Set<String> seen) page, {
+    int maxAds = HomeAdCarouselFeed.maxAds,
+    int maxPages = HomeAdCarouselFeed.maxPages,
+  }) async {
+    final out = <TvClip>[];
+    final seen = <String>{};
+    TvClipPage? prev;
+    for (var i = 0; i < maxPages && out.length < maxAds; i++) {
+      final p = await page(prev, seen);
+      for (final c in p.clips) {
+        if (seen.add(c.id) && out.length < maxAds) out.add(c);
+      }
+      prev = p;
+      if (!p.hasMore || p.clips.isEmpty) break;
+    }
+    return out;
+  }
 
   final ValueNotifier<List<TvClip>> ads = ValueNotifier(const []);
   bool _loading = false;
@@ -106,12 +210,17 @@ class HomeAdCarouselFeed {
   Future<List<TvClip>> _fetch() async {
     // AVAGram бош саҳифа бўлими билан бир хил ҳудуд қоидаси (D-GEO-1) ва мавжуд индекслар.
     final scope = GeoContext.homeScopeFor('tv_market');
-    final page = await TvClipsRepository().fetchHomePage(
-      districtId: scope.level == GeoLevel.nation ? '' : scope.area.districtId,
-      limit: limit,
-      categories: const ['ad'],
-    );
-    return page.clips;
+    final repo = TvClipsRepository();
+    final districtId = scope.level == GeoLevel.nation ? '' : scope.area.districtId;
+    return collectAll((prev, seen) => repo.fetchHomePage(
+          districtId: districtId,
+          limit: pageSize,
+          categories: const ['ad'],
+          excludeIds: seen,
+          nearbyCursor: prev?.nearbyCursor,
+          allCursor: prev?.allCursor,
+          nearbyExhausted: prev?.nearbyExhausted ?? false,
+        ));
   }
 
   void dispose() => ads.dispose();

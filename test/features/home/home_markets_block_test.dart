@@ -162,7 +162,7 @@ void main() {
       expect(b, findsNothing, reason: 'basketCard null — карточка йўқ');
     });
 
-    testWidgets('изоҳ: 11 та карта — lang калити; расм ўрни эни 100, баландлиги ≥ 64 (карточка бўйи)', (t) async {
+    testWidgets('изоҳ: 11 та карта — lang калити; расм ўрни ҚАТЪИЙ 100×64, карточка ҚАТЪИЙ kHomeLiteCardHeight (эга 2026-11-28)', (t) async {
       await t.binding.setSurfaceSize(const Size(400, 1600));
       addTearDown(() => t.binding.setSurfaceSize(null));
       await _pump(t, isVisible: (_) => true);
@@ -171,8 +171,8 @@ void main() {
         expect(cap, e.sloganKey);
         final img = t.getSize(find.byKey(ValueKey('home_lite_image_market_${e.id}')));
         expect(img.width, 100);
-        expect(img.height, greaterThanOrEqualTo(64));
-        expect(img.height, t.getSize(_card(e.id)).height, reason: 'расм карточка баландлигида');
+        expect(img.height, 64, reason: 'расм чўзилмайди');
+        expect(t.getSize(_card(e.id)).height, kHomeLiteCardHeight, reason: 'ҳамма карточка бир хил баландликда');
       }
       expect(kHomeMarketEntries.firstWhere((e) => e.id == 'services').sloganKey, 'home_market_services_slogan');
     });
@@ -229,6 +229,15 @@ void main() {
     }
     expect(row.contains('cheap_products_home'), isTrue);
     expect(row.length, all.length - 3);
+    // Эга 2026-11-28: «Барча хизматлар» экранида курьер тугмаси йўқ; бошқалари ўзгармаган.
+    final screen = allServicesScreenItems(all).map((e) => e.moduleId).toList();
+    expect(screen.contains('courier'), isFalse);
+    expect(full.contains('courier'), isTrue, reason: 'модулнинг ўзи каталогда қолади');
+    expect(screen.length, all.length - 1);
+    // Маҳаллий такси ва маршрут такси — бош экрандаги «Транспорт» карточкаси расми.
+    final byId = {for (final e in all) e.moduleId: e};
+    expect(byId['local_taxi']!.imagePath, 'assets/images/home/card_local_taxi_v1.webp');
+    expect(byId['marshrut']!.imagePath, 'assets/images/home/card_marshrut_v1.webp');
   });
 
   group('home_screen.dart манбаси', () {
@@ -242,7 +251,7 @@ void main() {
       final confirm = src.indexOf('const CustomerConfirmBanner()');
       final order = src.indexOf('_ActiveOrderSlot(onOpen:');
       final ticker = src.indexOf('HomeWalletTickerSlot(');
-      final block = src.indexOf('HomeMarketsBlock(onOpen: _openHomeMarket, basketCard: _basketCard(), holidayMarketCard: _holidayMarketCard(), adminBypass: _smAdmin)');
+      final block = src.indexOf('HomeMarketsBlock(onOpen: _openHomeMarket, basketCard: _basketCard(), holidayMarketCard: _holidayMarketCard(), adminBypass: _smAdmin,');
       final adMarkets = src.indexOf('_adCarousel(HomeAdPlacement.markets)');
       final adServices = src.indexOf('_adCarousel(HomeAdPlacement.services)');
       final adTransport = src.indexOf('_adCarousel(HomeAdPlacement.transport)');
@@ -257,9 +266,13 @@ void main() {
       final avagram = src.indexOf('HomeAvagramSection(');
       final header = src.indexOf('HomeAllServicesHeader(');
       // Эга 2026-11-20 (2-тур): Аралаш тасмаси «Бозорлар»дан кейин; EV / Бизнес / AVAGram бўлимлари аввалгидек қайтди.
-      // Эга 2026-11-27: «Барча хизматлар ›» — қидирув тагида, «Бозорлар»дан олдин; пастда йўқ (битта).
+      // Эга 2026-11-28: «Барча хизматлар ›» — алоҳида қатор эмас, «Бозорлар» сарлавҳаси қаторининг ўнг четида
+      // (HomeMarketsBlock titleTrailing); пастда йўқ (битта).
+      final trailing = src.indexOf('titleTrailing: HomeAllServicesHeader(');
+      expect(trailing, greaterThan(block));
+      expect(trailing + 'titleTrailing: '.length, header);
       // Эга 2026-11-28: реклама каруселлари — «Бозорлар»дан кейин (Аралаш тасмасидан олдин), «Эълон ва хизматлар» ва «Транспорт»дан кейин.
-      final all = [top, confirm, order, ticker, search, header, block, adMarkets, aralash, adBeforeServices, ads, adServices, transport, adTransport, adsStrip, ev, biz, avagram];
+      final all = [top, confirm, order, ticker, search, block, adMarkets, aralash, adBeforeServices, ads, adServices, transport, adTransport, adsStrip, ev, biz, avagram];
       expect(RegExp(r'_adCarousel\(HomeAdPlacement\.').allMatches(src).length, 4);
       // Заводлар / Вакансиялар алоҳида бўлимлари олиб ташланди (карточкалар рўйхатларга кўчди).
       expect(src.contains("ValueKey('home_section_factories')"), isFalse);

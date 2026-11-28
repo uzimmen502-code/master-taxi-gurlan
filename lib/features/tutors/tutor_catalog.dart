@@ -21,6 +21,34 @@ const kTutorTitles = <String>[
 ];
 const kTutorMaxTitles = 3;
 
+/// Фан бўйича сертификат/даража (сервер `CERTS`, эга 2026-11-29): фан → тур → даражалар. Фанга энг кўпи битта;
+/// фақат карточкада кўрсатилади (фильтр йўқ).
+List<String> _range(double from, double to, double step, String Function(double) fmt) =>
+    [for (var v = from; v <= to + 1e-9; v += step) fmt(v)];
+const _kNational = ['A+', 'A', 'B+', 'B', 'C+', 'C'];
+const _kCefr = ['B1', 'B2', 'C1', 'C2'];
+final Map<String, Map<String, List<String>>> kTutorCerts = {
+  'english': {
+    'ielts': _range(5, 9, 0.5, (v) => v.toStringAsFixed(1)),
+    'cefr': _kCefr,
+    'toefl': _range(40, 120, 1, (v) => v.round().toString()),
+  },
+  'russian': {'torfl': const ['1', '2', '3', '4'], 'cefr': _kCefr},
+  for (final s in const ['math', 'native_lit', 'history', 'physics', 'chemistry', 'biology', 'geography'])
+    s: {'national': _kNational},
+};
+
+/// ТРКИ даражаси → CEFR (кўрсатиш учун).
+const _kTorflCefr = {'1': 'B1', '2': 'B2', '3': 'C1', '4': 'C2'};
+
+String tutorCertTypeKey(String type) => 'tutor_cert_$type';
+
+/// Карточкадаги даража матни: «IELTS 7.5», «ТРКИ-2 (B2)», «Миллий сертификат A+». [typeLabel] — таржима қилинган тур номи.
+String tutorCertLevelText(String type, String level, String typeLabel) => switch (type) {
+      'torfl' => '$typeLabel-$level (${_kTorflCefr[level] ?? ''})',
+      _ => '$typeLabel $level',
+    };
+
 /// Хизмат кўрсатиш кенглиги — ўқитувчи танлайди.
 const kTutorScopes = <String>['district', 'region', 'republic'];
 

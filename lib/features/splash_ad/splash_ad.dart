@@ -2,7 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../core/utils/uz_script.dart';
 
-/// «Splash реклама» (эга 2026-11-28): илова очилишида 2 сония кўринадиган реклама ўрни.
+/// «Splash реклама» (эга 2026-11-28): илова очилишида 5 сония ([AppLaunchSplash.displayDuration]) кўринадиган реклама ўрни.
 ///
 /// Манба — `splash_ads/{id}` (ёзиш ФАҚАТ сервер: админ `adminUpsertSplashAd`, пуллик — модерациядан кейин
 /// `adminModerateSplashAdOrder`; мижоз rules бўйича фақат `visible == true` ни ўқийди). Креативлар олдиндан

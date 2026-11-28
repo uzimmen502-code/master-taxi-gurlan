@@ -8,7 +8,10 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/utils/idempotency_keys.dart';
+import '../../bulk_images/bulk_images_screen.dart';
+import '../../bulk_images/bulk_images_service.dart' show BulkImagesScope;
 import '../services/admin_supermarket_service.dart';
 
 typedef SmPickedFile = ({String name, Uint8List bytes});
@@ -74,7 +77,7 @@ class _SmImportAdminTabState extends State<SmImportAdminTab> {
     final f = await (widget.pickFile ?? _systemPick)();
     if (f == null || !mounted) return;
     if (f.bytes.length > kSmImportMaxBytes) {
-      setState(() => _error = 'Файл жуда катта (5 МБ гача)');
+      setState(() => _error = 'Файл жуда катта ($kSmImportMaxMb МБ гача)');
       return;
     }
     // Бир файл = бир калит: таймаутдан кейин қайта юбориш иккинчи партия очмайди.
@@ -127,12 +130,25 @@ class _SmImportAdminTabState extends State<SmImportAdminTab> {
                 icon: const Icon(Icons.download_outlined),
                 label: const Text('Шаблон'),
               )),
-          _step(2, 'Тўлдирилган файлни танланг', '.xlsx, 5 МБ гача. Аввал текширилади — ҳеч нарса ёзилмайди.',
+          _step(2, 'Тўлдирилган файлни танланг', '.xlsx, $kSmImportMaxMb МБ гача. Аввал текширилади — ҳеч нарса ёзилмайди.',
               FilledButton.icon(
                 key: const ValueKey('sm_import_pick'),
                 onPressed: _busy ? null : _pick,
                 icon: const Icon(Icons.upload_file_outlined),
                 label: const Text('Файл танлаш'),
+              )),
+          // «Расмларни оммавий юклаш» (эга 2026-11-29): таклиф расмлари артикул (productId) файл номи бўйича.
+          _step(3, context.tr('bimg_entry'), context.tr('bimg_entry_sub'),
+              OutlinedButton.icon(
+                key: const ValueKey('sm_import_bulk_images'),
+                onPressed: _busy
+                    ? null
+                    : () => Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => const BulkImagesScreen(scope: BulkImagesScope.smAdmin)),
+                        ),
+                icon: const Icon(Icons.photo_library_outlined),
+                label: Text(context.tr('bimg_pick_short')),
               )),
         ],
         if (_busy) ...[

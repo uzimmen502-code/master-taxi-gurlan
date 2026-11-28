@@ -87,6 +87,29 @@ List<({String lesson, String format, int price})> tutorPriceRows(TutorPrices p) 
 }
 
 @immutable
+class TutorCertificate {
+  const TutorCertificate({required this.subject, required this.type, required this.level});
+  final String subject;
+  final String type;
+  final String level;
+
+  Map<String, String> toMap() => {'subject': subject, 'type': type, 'level': level};
+
+  /// Бузуқ/номаълум ёзувлар ташланади (сервер каталоги — [kTutorCerts]).
+  static List<TutorCertificate> listFrom(Object? v) => [
+        for (final m in (v is List ? v : const []))
+          if (m is Map && (kTutorCerts['${m['subject']}']?['${m['type']}']?.contains('${m['level']}') ?? false))
+            TutorCertificate(subject: '${m['subject']}', type: '${m['type']}', level: '${m['level']}'),
+      ];
+
+  @override
+  bool operator ==(Object other) =>
+      other is TutorCertificate && other.subject == subject && other.type == type && other.level == level;
+  @override
+  int get hashCode => Object.hash(subject, type, level);
+}
+
+@immutable
 class TutorCard {
   const TutorCard({
     required this.id,
@@ -94,6 +117,7 @@ class TutorCard {
     this.photoUrl = '',
     this.subjects = const [],
     this.titles = const [],
+    this.certificates = const [],
     this.centerKind = 'independent',
     this.centerName = '',
     this.scope = 'district',
@@ -112,6 +136,9 @@ class TutorCard {
   final String photoUrl;
   final List<String> subjects;
   final List<String> titles;
+
+  /// Фан бўйича сертификат/даража (ўқитувчи маълумоти, эга 2026-11-29).
+  final List<TutorCertificate> certificates;
   final String centerKind;
   final String centerName;
   final String scope;
@@ -139,6 +166,7 @@ class TutorCard {
       photoUrl: _s(d['photoUrl']),
       subjects: _list(d['subjects']),
       titles: _list(d['titles']),
+      certificates: TutorCertificate.listFrom(d['certificates']),
       centerKind: _s(d['centerKind']),
       centerName: _s(d['centerName']),
       scope: _s(d['scope']),
@@ -188,6 +216,7 @@ class TutorProfile {
         photoUrl: card.photoUrl,
         subjects: card.subjects,
         titles: card.titles,
+        certificates: card.certificates,
         centerKind: card.centerKind,
         centerName: card.centerName,
         scope: card.scope,

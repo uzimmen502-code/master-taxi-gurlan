@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/theme/ava_tokens.dart';
 import 'ava_card.dart';
 
-/// Нарх — 14/800, бренд рангида.
+/// Нарх — 14/800, randText рангида (эга 2026-11-29).
 ///
 /// Атайлаб `Expanded`/`ellipsis` ичига солинмаган: тавсиф талаби бўйича
 /// шрифт 130% гача катталашганда нарх **қирқилмаслиги** керак, шунинг
@@ -23,7 +23,8 @@ class AvaPrice extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.end,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(text, style: AvaText.price.copyWith(color: c.brand)),
+        // Эга 2026-11-29: нарх матни brandText (бренд тўқ сариқ — фақат фон).
+        Text(text, style: AvaText.price.copyWith(color: c.brandText)),
         if (note != null && note!.isNotEmpty)
           Text(note!, style: AvaText.caption.copyWith(color: c.ink3)),
       ],
@@ -216,7 +217,8 @@ class AvaTileCard extends StatelessWidget {
             const SizedBox(height: 4),
             // Нарх ва изоҳ — ёнма-ён эмас, устма-уст: катта шрифтда
             // «дан» каби изоҳ нархни сиқиб қўймасин.
-            Text(price!, style: AvaText.price.copyWith(color: c.brand)),
+            // Эга 2026-11-29: нарх матни brandText (бренд тўқ сариқ — фақат фон).
+                Text(price!, style: AvaText.price.copyWith(color: c.brandText)),
             if (priceNote != null && priceNote!.isNotEmpty)
               Text(
                 priceNote!,

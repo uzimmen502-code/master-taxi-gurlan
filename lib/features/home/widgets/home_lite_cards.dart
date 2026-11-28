@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../../core/theme/ava_tokens.dart';
+import 'ava_section.dart' show HomeSectionFrame, kHomeSectionGap;
 import '../../car_insurance/widgets/car_insurance_home_section.dart' show carInsuranceHomeCard, carInsuranceHomeVisible;
 import 'home_dating_section.dart' show datingSectionVisibleFor;
 
@@ -9,9 +10,37 @@ import 'home_dating_section.dart' show datingSectionVisibleFor;
 ///
 /// Ҳар карточка: чапда бир хил 100×64 расм ўрни, сарлавҳа (16/600) + қисқа изоҳ
 /// (14, `ink2`), ўнгда кулранг стрелка. Фон оқ, ингичка чегара, радиус 16.
-/// Катта тизим шрифтида карточка баландлиги ўсади (матн кесилмайди), расм ўрни 100×64 қолади.
+///
+/// Эга 2026-11-28: «расм ўлчами 100×64 қатъий бўлсин» + «карточкадаги ёзув телефон шрифти
+/// катталигидан қатъи назар бир хил ўлчамда» — расм ҚАТЪИЙ 100×64 (чўзилмайди), карточка ҚАТЪИЙ
+/// [kHomeLiteCardHeight] баландликда (бўлимдаги ҳамма карточка бир хил), матн масштаби 1.0 га қисилган.
+/// Расм карточка ичида [kHomeLiteImageInset] ички чет билан, бурчаги карточка радиусига концентрик.
 const double kHomeLiteImageWidth = 100;
 const double kHomeLiteImageHeight = 64;
+const double kHomeLiteImageInset = 6;
+const double kHomeLiteCardHeight = kHomeLiteImageHeight + 2 * kHomeLiteImageInset;
+const double kHomeLiteImageRadius = AvaRadius.card - kHomeLiteImageInset;
+
+
+/// Сарлавҳа 1 қаторга сиғса — изоҳ 2 қатор; сарлавҳа 2 қатор бўлса — изоҳ 1 қатор
+/// (64 px матн баландлигидан ошмайди; ҳар икки ҳолатда ҳам ellipsis).
+int homeLiteCaptionMaxLines({
+  required String title,
+  required TextStyle titleStyle,
+  required double maxWidth,
+  TextDirection textDirection = TextDirection.ltr,
+  TextScaler textScaler = TextScaler.noScaling,
+}) {
+  final tp = TextPainter(
+    text: TextSpan(text: title, style: titleStyle),
+    textDirection: textDirection,
+    maxLines: 2,
+    textScaler: textScaler,
+  )..layout(maxWidth: maxWidth);
+  final lines = tp.computeLineMetrics().length;
+  tp.dispose();
+  return lines >= 2 ? 1 : 2;
+}
 
 /// Расм ўрнида нима туради.
 enum HomeLiteImageFit {
@@ -47,44 +76,56 @@ class HomeLiteCardData {
 }
 
 /// Бўлим: сарлавҳа (18/600) + карточкалар (оралиқ 10). Карточка бўлмаса — ҳеч нарса.
+/// Эга 2026-11-29: бўлимлар орасида [kHomeSectionGap] (12), сарлавҳа ↔ карточка 1 px, ягона [HomeSectionFrame].
 class HomeLiteSection extends StatelessWidget {
   const HomeLiteSection({
     super.key,
     required this.title,
     required this.cards,
+    this.titleTrailing,
+    this.titleTrailingLabel = '',
   });
 
   final String title;
   final List<HomeLiteCardData> cards;
+
+  /// Сарлавҳа қаторининг ўнг четида (эга 2026-11-28: «Бозорлар» ёнида «Барча хизматлар ›») — одатда
+  /// [HomeSectionLink] ни ўраган виджет; эни [titleTrailingLabel] бўйича ўлчанади.
+  final Widget? titleTrailing;
+  final String titleTrailingLabel;
 
   @override
   Widget build(BuildContext context) {
     if (cards.isEmpty) return const SizedBox.shrink();
     final c = context.ava;
     return Padding(
-      padding: const EdgeInsets.only(top: AvaSpace.homeSection),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Semantics(
-            header: true,
-            child: Text(
-              title,
-              key: const ValueKey('home_lite_section_title'),
-              style: AvaText.homeSectionTitle.copyWith(color: c.ink),
-            ),
+      padding: const EdgeInsets.only(top: kHomeSectionGap),
+      child: HomeSectionFrame(
+        title: Semantics(
+          header: true,
+          child: Text(
+            title,
+            key: const ValueKey('home_lite_section_title'),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: AvaText.homeSectionTitle.copyWith(color: c.ink),
           ),
-          const SizedBox(height: AvaSpace.cardGap),
-          for (var i = 0; i < cards.length; i++) ...[
-            if (i > 0) const SizedBox(height: AvaSpace.cardGap),
-            HomeLiteCard(data: cards[i]),
+        ),
+        link: titleTrailing,
+        linkLabel: titleTrailingLabel,
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var i = 0; i < cards.length; i++) ...[
+              if (i > 0) const SizedBox(height: AvaSpace.cardGap),
+              HomeLiteCard(data: cards[i]),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
 }
-
 class HomeLiteCard extends StatelessWidget {
   const HomeLiteCard({super.key, required this.data});
 
@@ -101,58 +142,69 @@ class HomeLiteCard extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: data.onTap,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: kHomeLiteImageHeight),
-          // Расм ўрни эни доим 100; баландлиги — карточка баландлиги (камида 64): 2 қаторли
-          // изоҳ ёки катта шрифтда ҳам расм четгача тўлади (оқ бўшлиқ қолмайди).
-          child: IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SizedBox(
-                key: ValueKey('home_lite_image_${data.id}'),
-                width: kHomeLiteImageWidth,
-                // Ички баландлик 64 деб ҳисобланади (расм ўлчами карточкани чўзмасин);
-                // жойлашувда Row (stretch) уни карточка баландлигига тортади.
-                height: kHomeLiteImageHeight,
-                child: _CardImage(data: data),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        data.title,
-                        key: ValueKey('home_lite_title_${data.id}'),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: AvaText.homeCardTitle.copyWith(color: c.ink),
-                      ),
-                      if (data.caption.isNotEmpty) ...[
-                        const SizedBox(height: 2),
-                        Text(
-                          data.caption,
-                          key: ValueKey('home_lite_caption_${data.id}'),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: AvaText.homeCardCaption.copyWith(color: c.ink2),
-                        ),
-                      ],
-                    ],
+        // Эга 2026-11-28 (б): ёзув телефон шрифти катталигидан қатъи назар бир хил (155f03dc даги каби).
+        child: MediaQuery.withClampedTextScaling(
+          maxScaleFactor: 1.0,
+          child: SizedBox(
+            height: kHomeLiteCardHeight,
+            child: Row(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(left: kHomeLiteImageInset),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(kHomeLiteImageRadius),
+                    child: SizedBox(
+                      key: ValueKey('home_lite_image_${data.id}'),
+                      width: kHomeLiteImageWidth,
+                      height: kHomeLiteImageHeight,
+                      child: _CardImage(data: data),
+                    ),
                   ),
                 ),
-              ),
-              Padding(
-                padding: const EdgeInsets.only(left: 4, right: 8),
-                child: Center(child: Icon(Icons.chevron_right_rounded, size: 24, color: c.ink3)),
-              ),
-            ],
-          ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: LayoutBuilder(builder: (context, box) {
+                    final titleStyle = AvaText.homeCardTitle.copyWith(color: c.ink);
+                    // Ўлчов ҳақиқий чизиладиган шрифт билан (тема Inter'и DefaultTextStyle орқали келади).
+                    final measured = DefaultTextStyle.of(context).style.merge(titleStyle);
+                    final captionLines = homeLiteCaptionMaxLines(
+                      title: data.title,
+                      titleStyle: measured,
+                      maxWidth: box.maxWidth,
+                      textDirection: Directionality.of(context),
+                      textScaler: MediaQuery.textScalerOf(context),
+                    );
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          data.title,
+                          key: ValueKey('home_lite_title_${data.id}'),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: titleStyle,
+                        ),
+                        if (data.caption.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            data.caption,
+                            key: ValueKey('home_lite_caption_${data.id}'),
+                            maxLines: captionLines,
+                            overflow: TextOverflow.ellipsis,
+                            style: AvaText.homeCardCaption.copyWith(color: c.ink2),
+                          ),
+                        ],
+                      ],
+                    );
+                  }),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(left: 4, right: 8),
+                  child: Icon(Icons.chevron_right_rounded, size: 24, color: c.ink3),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -175,15 +227,28 @@ class _CardImage extends StatelessWidget {
     );
     if (path == null) return placeholder;
     final contain = data.fit == HomeLiteImageFit.contain;
-    final Widget img = path.toLowerCase().endsWith('.svg')
-        ? SvgPicture.asset(path, fit: contain ? BoxFit.contain : BoxFit.cover)
+    Widget asset(BoxFit fit, {Key? key}) => path.toLowerCase().endsWith('.svg')
+        ? SvgPicture.asset(path, key: key, fit: fit)
         : Image.asset(
             path,
-            fit: contain ? BoxFit.contain : BoxFit.cover,
+            key: key,
+            fit: fit,
             cacheWidth: 300,
             errorBuilder: (_, __, ___) => placeholder,
           );
-    if (!contain) return img;
+    if (!contain) {
+      // Эга 2026-11-29: «расмлари картага сиғмаган — сиғдир». Расм БУТУНЛАЙ кўринади (contain); 100×64 (1.5625)
+      // дан фарқли нисбатдаги расмларда (400×276 ≈ 1.45, 400×308 ≈ 1.30 …) ён томонда қоладиган 3–9 px
+      // бўшлиқни ўша расмнинг ўзи (cover) тўлдиради — фон расмнинг ўз четлари билан бир хил, чок кўринмайди.
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          asset(BoxFit.cover),
+          asset(BoxFit.contain, key: ValueKey('home_lite_img_contain_${data.id}')),
+        ],
+      );
+    }
+    final img = asset(BoxFit.contain);
     return ColoredBox(
       color: c.surface2,
       child: Padding(padding: const EdgeInsets.all(10), child: img),
@@ -203,7 +268,7 @@ List<String> visiblePayModules(bool Function(String moduleId) isVisible) => [
     ];
 
 /// «Эълон ва хизматлар» бўлими карточкалари — эга тартиби (2026-11-28), шу ТАРТИБДА:
-/// Танишув (`dating` + ёш 18..60) · Янги эълонлар (`jobs`) · Кафе-ресторанлар (ўз дарвозаси, [restaurantsAllowed]) ·
+/// Танишув (`dating` + ёш 18..50; сана йўқ — `dating_birth` изоҳи) · Янги эълонлар (`jobs`) · Кафе-ресторанлар (ўз дарвозаси, [restaurantsAllowed]) ·
 /// Вакансиялар (`vacancies`, [homeVacanciesCardVisible]; аввал алоҳида бўлим эди) · Ўқув марказлари ва
 /// репетиторлар (`tutors`, эга 2026-11-28) · Суғурта (`car_insurance`,
 /// [insuranceAvailable] — [homeInsuranceVisible] / [homeInsuranceCard] ҳуклари) · Почта жўнатиш (`logistics`) · Пул ўтказмалари (камида битта
@@ -220,9 +285,13 @@ List<String> homeAdsServicesCardIds({
   bool relativesPromptVisible = false,
   bool birthDatePromptVisible = false,
   bool insuranceAvailable = false,
+  bool datingBirthHintVisible = false,
 }) =>
     [
       if (isVisible('dating') && datingSectionVisibleFor(viewerBirthDate)) 'dating',
+      // Эга 2026-11-29: сана йўқ — танишув жимгина яширилмайди, шу ўринда «18+, санангизни киритинг» изоҳи.
+      // [datingBirthHintVisible] = [birthDatePromptVisibleFor] (сана бўш) — 'dating' билан бирга чиқмайди.
+      if (isVisible('dating') && datingBirthHintVisible && !datingSectionVisibleFor(viewerBirthDate)) 'dating_birth',
       if (isVisible('jobs')) 'ads',
       if (restaurantsAllowed) 'restaurants',
       if (homeVacanciesCardVisible(isVisible)) 'vacancies',

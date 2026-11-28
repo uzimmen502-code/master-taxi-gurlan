@@ -56,7 +56,12 @@ class _VacanciesScreenState extends State<VacanciesScreen> {
     return Scaffold(
       backgroundColor: c.bg,
       appBar: AppBar(
-        title: Text(context.tr('vac_title')),
+        // Тўлиқ ном (эга 2026-11-28: «Вакансиялар: Бўш иш ўринлари») тор экранда кесилмасин — шрифт кичраяди.
+        title: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: AlignmentDirectional.centerStart,
+          child: Text(context.tr('vac_title'), key: const ValueKey('vac_appbar_title')),
+        ),
         actions: [
           IconButton(
             key: const ValueKey('vac_add'),

@@ -166,13 +166,13 @@ class _FakeAreas implements SplashAreaSource {
 }
 
 void main() {
-  group('AppLaunchSplash — 3 с (эга 2026-11-28), ўтказиш йўқ, «Реклама бериш»', () {
-    testWidgets('аниқ 3 сония кўринади, кейин бир марта onFinished', (t) async {
+  group('AppLaunchSplash — 5 с (эга 2026-11-28), ўтказиш йўқ, «Реклама бериш»', () {
+    testWidgets('аниқ 5 сония кўринади (эга 2026-11-28: 3 → 5), кейин бир марта onFinished', (t) async {
       var finished = 0;
       await t.pumpWidget(_app(onFinished: () => finished++));
-      expect(AppLaunchSplash.displayDuration, const Duration(seconds: 3));
+      expect(AppLaunchSplash.displayDuration, const Duration(seconds: 5));
       expect(find.byKey(AppLaunchSplash.overlayKey), findsOneWidget);
-      await t.pump(const Duration(milliseconds: 2999));
+      await t.pump(const Duration(milliseconds: 4999));
       expect(find.byKey(AppLaunchSplash.overlayKey), findsOneWidget);
       expect(finished, 0);
       await t.pump(const Duration(milliseconds: 1));
@@ -185,7 +185,7 @@ void main() {
     testWidgets('сукут матни + босиш ишораси; пастки «Реклама бериш» тугмаси ЙЎҚ (эга 2026-11-28), ўтказиш йўқ', (t) async {
       await t.pumpWidget(_app());
       expect(find.text('Бу ерда сизнинг рекламангиз бўлиши мумкин'), findsOneWidget);
-      expect(find.text('Босинг — реклама беринг'), findsOneWidget);
+      expect(find.textContaining('Босинг — реклама беринг', findRichText: true), findsOneWidget);
       expect(find.text('Реклама бериш'), findsNothing);
       expect(find.byType(FilledButton), findsNothing);
       for (final s in ['Ўтказиб юбориш', 'O\'tkazib yuborish', 'Пропустить', 'Skip']) {
@@ -193,7 +193,7 @@ void main() {
       }
       expect(find.byType(CloseButton), findsNothing);
       expect(find.byIcon(Icons.close), findsNothing);
-      await t.pump(const Duration(seconds: 3));
+      await t.pump(AppLaunchSplash.displayDuration);
     });
 
     testWidgets('сукут банернинг исталган жойи босилса — splash дарров ёпилади ва onAdvertise (пуллик харид)', (t) async {
@@ -204,20 +204,20 @@ void main() {
       expect(adv, 1);
       expect(finished, 1);
       expect(find.byKey(AppLaunchSplash.overlayKey), findsNothing);
-      await t.pump(const Duration(seconds: 3));
+      await t.pump(AppLaunchSplash.displayDuration);
       expect(finished, 1);
     });
 
     testWidgets('3 тил: лотин (янги ҳарфлар) ва рус', (t) async {
       await t.pumpWidget(_app(lang: 'uz_Latn'));
       expect(find.text('Bu yerda sizning reklamangiz bölişi mumkin'), findsOneWidget);
-      expect(find.text('Bosing — reklama bering'), findsOneWidget);
-      await t.pump(const Duration(seconds: 3));
+      expect(find.textContaining('Bosing — reklama bering', findRichText: true), findsOneWidget);
+      await t.pump(AppLaunchSplash.displayDuration);
       await t.pumpWidget(const SizedBox());
       await t.pumpWidget(_app(lang: 'ru'));
       expect(find.text('Здесь может быть ваша реклама'), findsOneWidget);
-      expect(find.text('Нажмите, чтобы разместить рекламу'), findsOneWidget);
-      await t.pump(const Duration(seconds: 3));
+      expect(find.textContaining('Нажмите, чтобы разместить рекламу', findRichText: true), findsOneWidget);
+      await t.pump(AppLaunchSplash.displayDuration);
     });
 
     testWidgets('кешдаги креатив: расм + «Реклама» белгиси, onShown бир марта; ҳавола босилса ёпилади', (t) async {
@@ -244,7 +244,7 @@ void main() {
       await t.pumpWidget(_app(launch: SplashAdLaunch(ad: _ad()), lang: 'uz_Latn'));
       expect(find.byKey(AppLaunchSplash.textKey), findsOneWidget);
       expect(find.text('Gurlan non'), findsOneWidget);
-      await t.pump(const Duration(seconds: 3));
+      await t.pump(AppLaunchSplash.displayDuration);
     });
   });
 
@@ -627,7 +627,7 @@ void main() {
       expect(adv, 1);
     });
 
-    testWidgets('пуллик креатив ҳаволасиз — босилмайди (аввалгидек), «Реклама бериш» ҳам чақирилмайди', (t) async {
+    testWidgets('пуллик креатив ҳаволасиз — босилса «Реклама бериш» (эга 2026-11-28), splash ёпилади', (t) async {
       var adv = 0;
       SplashAd? opened;
       await t.pumpWidget(_app(
@@ -636,12 +636,40 @@ void main() {
         onOpenAd: (a) => opened = a,
       ));
       await t.pump();
-      expect(find.byKey(AppLaunchSplash.tapAreaKey), findsNothing);
+      expect(find.byKey(AppLaunchSplash.tapAreaKey), findsOneWidget);
+      expect(find.text('Реклама'), findsOneWidget, reason: 'пуллик белгиси қолади');
       await t.tap(find.byKey(AppLaunchSplash.imageKey));
-      await t.pump(const Duration(milliseconds: 500));
-      expect([adv, opened], [0, null]);
-      expect(find.byKey(AppLaunchSplash.overlayKey), findsOneWidget);
-      await t.pump(const Duration(seconds: 3));
+      await t.pump();
+      expect([adv, opened], [1, null]);
+      expect(find.byKey(AppLaunchSplash.overlayKey), findsNothing);
+    });
+
+    testWidgets('пуллик матнли креатив ҳаволасиз — бурчаги босилса ҳам «Реклама бериш»', (t) async {
+      var adv = 0;
+      await t.pumpWidget(_app(launch: SplashAdLaunch(ad: _ad()), onAdvertise: () => adv++));
+      await t.tapAt(t.getTopLeft(find.byKey(AppLaunchSplash.tapAreaKey)) + const Offset(4, 4));
+      await t.pump();
+      expect(adv, 1);
+    });
+
+    test('splashTapOpensLink: фақат https:// ҳавола (PROPOSED); http / бўш — харид', () {
+      expect(splashTapOpensLink(_ad(linkUrl: 'https://ava.uz')), isTrue);
+      expect(splashTapOpensLink(_ad(linkUrl: 'http://ava.uz')), isFalse);
+      expect(splashTapOpensLink(_ad()), isFalse);
+    });
+
+    testWidgets('пуллик креатив http:// ҳаволали — ҳавола эмас, «Реклама бериш»', (t) async {
+      var adv = 0;
+      SplashAd? opened;
+      await t.pumpWidget(_app(
+        launch: SplashAdLaunch(ad: _ad(imageUrl: _img, linkUrl: 'http://ava.uz'), imageBytes: _png),
+        onAdvertise: () => adv++,
+        onOpenAd: (a) => opened = a,
+      ));
+      await t.pump();
+      await t.tap(find.byKey(AppLaunchSplash.imageKey));
+      await t.pump();
+      expect([adv, opened], [1, null]);
     });
   });
 
@@ -814,6 +842,9 @@ void main() {
       await t.pump();
       expect(find.text(SplashBuyTexts.of('needContent', 'uz_Cyrl')), findsOneWidget);
       expect(svc.quotes, isEmpty);
+      // Эга 2026-11-28: кириш матнидаги сония — splash вақтидан (5 с), ягона манба.
+      expect(find.text('Илова очилганда 5 сония кўринади. Кўп тўлаганлар кўпроқ кўрсатилади.'), findsOneWidget);
+      expect(SplashBuyTexts.of('intro', 'ru', n: 5), contains('5 сек.'));
       // Эга 2026-11-28: креатив талаби расм танлаш ёнида.
       expect(find.byKey(SplashAdPurchaseScreen.creativeSpecKey), findsOneWidget);
       expect(find.text(SplashAdTexts.creativeSpec('uz_Cyrl')), findsOneWidget);

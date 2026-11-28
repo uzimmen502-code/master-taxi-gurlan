@@ -109,6 +109,8 @@ class _NavItem extends StatelessWidget {
     // Фаол бўлмаган таб: `ink3` (#9E9E9E) оқда ≈2.7:1 берарди, 11 px матн
     // учун 4.5:1 керак — `ink2` (#6B6B6B) ≈5.3:1.
     final color = active ? c.brand : c.ink2;
+    // Эга 2026-11-29: фаол ёрлиқ МАТНИ brandText (тўқ сариқ #FFA500 оқда ≈1.97:1 — AA эмас); белги бренд рангида қолади.
+    final labelColor = active ? c.brandText : c.ink2;
     // Экран ўқувчи белгидаги сонни ёрлиқ билан бирга ўқийди («Хабарлар,
     // 3 та ўқилмаган»), яланғоч рақамни эмас.
     final semanticLabel = badge > 0
@@ -149,7 +151,7 @@ class _NavItem extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.center,
-                    style: AvaText.navLabel.copyWith(color: color),
+                    style: AvaText.navLabel.copyWith(color: labelColor),
                   ),
                 ],
               ),

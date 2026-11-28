@@ -56,6 +56,8 @@ dependencies:
   # AVA Logistics — жўнатма QR коди (D-5/D-6): соф Dart, камера керак эмас.
   qr_flutter: ^4.1.0
   file_picker: ^8.1.7
+  # «Расмларни оммавий юклаш» (2026-11-29): ZIP мижозда очилади (аввал transitive 4.0.9 — янги юклаб олиш йўқ).
+  archive: ^4.0.9
   permission_handler: ^11.3.1
   flutter_background_service: ^5.0.5
   flutter_local_notifications: ^17.2.2

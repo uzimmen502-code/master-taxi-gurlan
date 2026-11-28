@@ -2,12 +2,13 @@ import 'package:flutter/material.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/service_config_holder.dart';
-import '../../../core/theme/ava_tokens.dart';
 import '../home_module_gate.dart';
+import 'ava_section.dart' show HomeSectionLink, kHomeSectionLinkStyle;
 import 'service_spotlight_item.dart';
 
-/// Бош саҳифадаги «Барча хизматлар ›» қатори (эга, 2026-11-16; 2026-11-27 — қидирув тагига,
-/// «Бозорлар»дан олдин кўчирилди, ёзуви «Барча хизматлар», 16/600, стрелка билан).
+/// Бош саҳифадаги «Барча хизматлар ›» (эга, 2026-11-16; 2026-11-27 — қидирув тагига кўчирилди;
+/// 2026-11-28 — алоҳида қатор эмас, «Бозорлар» сарлавҳаси қаторининг ўнг четидаги матн-ҳавола,
+/// [HomeLiteSection.titleTrailing]).
 ///
 /// Аввал бу ерда OLX услубидаги 2 қаторли доира плиткалар қатори (`HomeServicesOlxRow`)
 /// турарди; эга қарори билан плиткалар бош саҳифадан олиб ташланди — хизматларга фақат
@@ -29,9 +30,9 @@ class HomeAllServicesHeader extends StatefulWidget {
   /// Босилса — «Барча хизматлар» экрани.
   final VoidCallback? onTap;
 
-  /// Ёзув услуби — «енгил дизайн» карточка сарлавҳаси [AvaText.homeCardTitle] (16/600)
-  /// (эга 2026-11-27; аввал 2026-11-16 да 14 px w800 эди).
-  static const TextStyle titleStyle = AvaText.homeCardTitle;
+  /// Ёзув услуби — ҳавола 14/600 (бўлим сарлавҳаси 18/600 дан иккинчи даража), ранги randText`r
+  /// (эга 2026-11-28: «интерфейс ёзуви»; аввал 2026-11-27 да алоҳида қатор 16/600 эди).
+  static const TextStyle titleStyle = kHomeSectionLinkStyle;
 
   /// Қатор баландлиги (камида) — бармоқ билан босишга қулай.
   static const double minHeight = 48;
@@ -62,52 +63,19 @@ class _HomeAllServicesHeaderState extends State<HomeAllServicesHeader> {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.ava;
     final anyVisible =
         widget.items.any((e) => HomeModuleGate.showInGrid(e.gate));
     if (!anyVisible) return const SizedBox.shrink();
 
-    // Эга 2026-11-27: қидирув тагида, «Бозорлар»дан олдин — аниқ кўринадиган тўлиқ энли
-    // қатор (оқ фон, ингичка чегара, радиус 16 — «енгил дизайн» карточкаси каби), ўнгда стрелка.
-    final radius = BorderRadius.circular(AvaRadius.card);
-    return Material(
-      color: c.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: radius,
-        side: BorderSide(color: c.line),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        key: const ValueKey('home_all_services_header'),
-        onTap: widget.onTap,
-        child: ConstrainedBox(
-          constraints:
-              const BoxConstraints(minHeight: HomeAllServicesHeader.minHeight),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 10, 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    context.tr('home_services_all_title'),
-                    key: const ValueKey('home_all_services_title'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style:
-                        HomeAllServicesHeader.titleStyle.copyWith(color: c.ink),
-                  ),
-                ),
-                Icon(
-                  Icons.chevron_right_rounded,
-                  key: const ValueKey('home_all_services_chevron'),
-                  size: 26,
-                  color: c.ink,
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
+    // Эга 2026-11-28: «интерфейс ёзувига айлантир ва Бозорлар сарлавҳаси қаторига ўнг томонига чеккага
+    // жойлаштир» — тугма кўриниши йўқ; эга 2026-11-29: ягона ҳавола услуби ([HomeSectionLink] — «Барчаси ›» билан
+    // бир хил: 14/600 brandText + қалин стрелка, босиш ≥ 48). Ўлчамни ота-она беради ([HomeSectionFrame]).
+    return HomeSectionLink(
+      label: context.tr('home_services_all_title'),
+      onTap: widget.onTap,
+      inkKey: const ValueKey('home_all_services_header'),
+      labelKey: const ValueKey('home_all_services_title'),
+      arrowKey: const ValueKey('home_all_services_chevron'),
     );
   }
 }

@@ -214,13 +214,12 @@ class _Preview extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             HomeGlobalSearchBar(onOpenEntry: (_) async {}, onOpenClip: (_) async {}),
-            // «Барча хизматлар ›» — қидирув тагида, «Бозорлар»дан олдин (эга 2026-11-27).
-            const SizedBox(height: AvaSpace.cardGap),
-            HomeAllServicesHeader(
-              items: [ServiceSpotlightItem(moduleId: 'jobs', label: 'jobs', icon: Icons.circle, onTap: () {})],
-              onTap: () {},
-            ),
+            // «Барча хизматлар ›» — «Бозорлар» сарлавҳаси қаторининг ўнг четида (эга 2026-11-28).
             HomeMarketsBlock(
+              titleTrailing: HomeAllServicesHeader(
+                items: [ServiceSpotlightItem(moduleId: 'jobs', label: 'jobs', icon: Icons.circle, onTap: () {})],
+                onTap: () {},
+              ),
               onOpen: (_) {},
               isVisible: all,
               loadTaxonomy: () async => MarketTaxonomy.fromMap(const {'version': 1, 'markets': {}}),

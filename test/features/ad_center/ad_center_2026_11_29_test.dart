@@ -461,7 +461,7 @@ void main() {
       await t.pump(HomeInfoTicker.textInterval);
       await t.pumpAndSettle();
       expect(find.byKey(const ValueKey('home_banner_paid_label')), findsOneWidget);
-      expect(find.text('Px'), findsOneWidget);
+      expect(find.textContaining('Px', findRichText: true), findsOneWidget);
       await t.tap(find.byKey(const ValueKey('home_banner_text_tap')));
       expect(opened, ['x']);
       await t.tap(find.byKey(const ValueKey('home_banner_cta')));

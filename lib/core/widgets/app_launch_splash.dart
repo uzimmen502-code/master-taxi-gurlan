@@ -9,15 +9,16 @@ import '../theme/ava_tokens.dart';
 
 /// Илова очилишидаги РЕКЛАМА ЎРНИ (эга 2026-11-28; аввалги ~1.8 с лого анимацияси ўрнига).
 ///
-///  * Аниқ [displayDuration] (3 с; эга 2026-11-28: 2 с → 3 с) кўринади, «Ўтказиб юбориш» тугмаси ЙЎҚ.
-///  * Пастки «Реклама бериш» тугмаси ЙЎҚ (эга 2026-11-28). [onAdvertise] — намуна реклама ёки сукут матни (креатив
-///    йўқ) майдонининг исталган жойи босилганда (splash дарров ёпилади, кейин пуллик харид оқими).
+///  * Аниқ [displayDuration] (5 с; эга 2026-11-28: 2 с → 3 с → 5 с) кўринади, «Ўтказиб юбориш» тугмаси ЙЎҚ.
+///  * Пастки «Реклама бериш» тугмаси ЙЎҚ (эга 2026-11-28). [onAdvertise] — намуна реклама, сукут матни (креатив
+///    йўқ) ёки ҲАВОЛАСИЗ пуллик креатив майдонининг исталган жойи босилганда (splash дарров ёпилади, кейин пуллик
+///    харид оқими). Ҳаволали (`https://`) пуллик креатив — рекламачи ҳаволаси ([onOpenAd]; PROPOSED, эга ҳал қилади).
 ///  * Креатив ФАҚАТ кешдан ([launch], `main()` да олдиндан ўқилган) — тармоқ кутилмайди; йўқ бўлса
 ///    сукут матни «Бу ерда сизнинг рекламангиз бўлиши мумкин».
 ///  * Намуна (уй) реклама ([SplashAd.house]): босилса — «Реклама бериш» оқими; «Реклама» белгиси кўрсатилмайди.
 ///  * OS native launch screen ўзгармайди.
 ///
-/// Тил/биринчи кадр: [child] (`MaterialApp`) оверлей остида шаффоф ҳолда қурилади — таржималар шу 3 с
+/// Тил/биринчи кадр: [child] (`MaterialApp`) оверлей остида шаффоф ҳолда қурилади — таржималар шу 5 с
 /// ичида юкланади, қурилма тили «лип» этиб кўринмайди. Оверлей матнлари [lang] бўйича (main()да
 /// prefs'дан синхрон олинган тил), чунки бу ерда `AppLocalizations` ҳали йўқ.
 class AppLaunchSplash extends StatefulWidget {
@@ -52,8 +53,8 @@ class AppLaunchSplash extends StatefulWidget {
   /// Рекламачи креативи экранга чиқди (кўрсатишлар йиғмаси учун) — бир марта.
   final ValueChanged<SplashAd>? onShown;
 
-  /// Эга 2026-11-28: аниқ 3 сония (аввал 2 с).
-  static const Duration displayDuration = Duration(seconds: 3);
+  /// Эга 2026-11-28: аниқ 5 сония (2 с → 3 с → 5 с). ЯГОНА манба — харид экрани ва админ матнлари шуни ўқийди.
+  static const Duration displayDuration = Duration(seconds: 5);
 
   static const Key overlayKey = ValueKey('splash-ad-overlay');
   /// Креатив майдони босиладиган бўлса — шу калит (намуна/сукут: «Реклама бериш»; ҳаволали креатив: ҳавола).
@@ -74,7 +75,7 @@ class _AppLaunchSplashState extends State<AppLaunchSplash> {
   @override
   void initState() {
     super.initState();
-    // Таймер биринчи кадр чизилгач — реклама экранда ТЎЛИҚ 3 с туради.
+    // Таймер биринчи кадр чизилгач — реклама экранда ТЎЛИҚ [AppLaunchSplash.displayDuration] туради.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_overlayVisible) return;
       _timer = Timer(AppLaunchSplash.displayDuration, _finish);
@@ -128,6 +129,10 @@ class _AppLaunchSplashState extends State<AppLaunchSplash> {
   }
 }
 
+/// Пуллик креатив босилганда рекламачи ҳаволаси очиладими (фақат `https://`). Акс ҳолда — «Реклама бериш».
+/// PROPOSED (эга 2026-11-28 тасдиқлагунча): ҳавола бор бўлса — ҳавола (харид экранида «Ҳавола» майдони сотилади).
+bool splashTapOpensLink(SplashAd ad) => ad.linkUrl.startsWith('https://');
+
 class _SplashAdOverlay extends StatelessWidget {
   const _SplashAdOverlay({
     super.key,
@@ -151,7 +156,7 @@ class _SplashAdOverlay extends StatelessWidget {
     final Widget content;
     if (ad != null && bytes != null) {
       content = ClipRRect(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(AvaRadius.banner),
         child: Image.memory(
           bytes,
           key: AppLaunchSplash.imageKey,
@@ -170,30 +175,37 @@ class _SplashAdOverlay extends StatelessWidget {
         children: [
           _Message(text: SplashAdTexts.placeholder(lang)),
           const SizedBox(height: 18),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.touch_app_rounded, color: AvaLight.brandInk, size: 22),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  SplashAdTexts.tapHint(lang),
-                  key: AppLaunchSplash.tapHintKey,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: AvaLight.brandInk, fontSize: 16, fontWeight: FontWeight.w600),
+          // UI/UX аудит 2026-11-28: белги матн БИЛАН бир қаторда (WidgetSpan) — аввал Row'да матн 2 қаторга
+          // ўтганда белги экран четида «осилиб» қоларди (ru, 360 px).
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Text.rich(
+              TextSpan(children: [
+                const WidgetSpan(
+                  alignment: PlaceholderAlignment.middle,
+                  child: Padding(
+                    padding: EdgeInsets.only(right: 8),
+                    child: Icon(Icons.touch_app_rounded, color: AvaLight.brandInk, size: 22),
+                  ),
                 ),
-              ),
-            ],
+                TextSpan(text: SplashAdTexts.tapHint(lang)),
+              ]),
+              key: AppLaunchSplash.tapHintKey,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                  fontFamily: AvaFont.family, color: AvaLight.brandInk, fontSize: 16, fontWeight: FontWeight.w600),
+            ),
           ),
         ],
       );
     }
-    // Эга 2026-11-28: пастдаги «Реклама бериш» тугмаси ОЛИБ ТАШЛАНДИ. Пуллик харид экрани энди банернинг ўзидан:
-    //  * намуна (уй) реклама ёки сукут матни (креатив йўқ) — исталган жойи босилса «Реклама бериш» оқими;
-    //  * рекламачи креативи — аввалгидек: `https://` ҳаволаси бўлса ҳавола, бўлмаса босилмайди.
+    // Эга 2026-11-28: пастдаги «Реклама бериш» тугмаси ОЛИБ ТАШЛАНДИ; «босилганда реклама бериш экрани очилсин»:
+    //  * намуна (уй) реклама, сукут матни (креатив йўқ) ёки ҳаволасиз пуллик креатив — «Реклама бериш» оқими;
+    //  * пуллик креативда рекламачи тўлаб қўйган `https://` ҳавола бўлса — ўша ҳавола (PROPOSED: харид экранида
+    //    «Ҳавола» майдони сотилади; эга «ҳаммаси харидга» деса — фақат [splashTapOpensLink] ўзгаради).
     final house = ad != null && ad.house;
-    final advertises = ad == null || house;
-    final tappable = advertises || ad.linkUrl.startsWith('https://');
+    final opensLink = ad != null && !house && splashTapOpensLink(ad);
+    final advertises = !opensLink;
 
     return Material(
       color: AvaLight.brand,
@@ -207,6 +219,8 @@ class _SplashAdOverlay extends StatelessWidget {
                   const Text(
                     BrandLabels.brand,
                     style: TextStyle(
+                      // UI/UX аудит 2026-11-28: splash MaterialApp'дан ташқарида — илова шрифти (Inter) аниқ берилади.
+                      fontFamily: AvaFont.family,
                       color: AvaLight.brandInk,
                       fontSize: 26,
                       fontWeight: FontWeight.w800,
@@ -223,26 +237,25 @@ class _SplashAdOverlay extends StatelessWidget {
                       ),
                       child: Text(
                         SplashAdTexts.adLabel(lang),
-                        style: const TextStyle(color: AvaLight.brandInk, fontSize: 12, fontWeight: FontWeight.w600),
+                        style: const TextStyle(
+                            fontFamily: AvaFont.family, color: AvaLight.brandInk, fontSize: 12, fontWeight: FontWeight.w600),
                       ),
                     ),
                 ],
               ),
               const SizedBox(height: 16),
-              // Босиладиган креатив — бутун креатив майдони босилади (расм ҳали чизилмаган бўлса ҳам).
+              // Бутун креатив майдони ҲАР ДОИМ босилади (расм ҳали чизилмаган бўлса ҳам).
               Expanded(
-                child: tappable
-                    ? Semantics(
-                        button: true,
-                        label: advertises ? SplashAdTexts.advertise(lang) : null,
-                        child: GestureDetector(
-                          key: AppLaunchSplash.tapAreaKey,
-                          behavior: HitTestBehavior.opaque,
-                          onTap: advertises ? onAdvertise : () => onOpenAd(ad),
-                          child: Center(child: content),
-                        ),
-                      )
-                    : Center(child: content),
+                child: Semantics(
+                  button: true,
+                  label: advertises ? SplashAdTexts.advertise(lang) : null,
+                  child: GestureDetector(
+                    key: AppLaunchSplash.tapAreaKey,
+                    behavior: HitTestBehavior.opaque,
+                    onTap: advertises ? onAdvertise : () => onOpenAd(ad),
+                    child: Center(child: content),
+                  ),
+                ),
               ),
             ],
           ),
@@ -268,6 +281,7 @@ class _Message extends StatelessWidget {
         maxLines: 6,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
+          fontFamily: AvaFont.family,
           color: AvaLight.brandInk,
           fontSize: large ? 28 : 24,
           fontWeight: FontWeight.w800,

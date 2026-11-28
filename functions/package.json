@@ -90,6 +90,8 @@
     "test:search-tokens-rules": "firebase emulators:exec --only firestore --project demo-search-tokens-rules \"node test/market_search_tokens_rules.test.js\"",
     "test:wholesale-import": "node test/wholesale_import_rules.test.js",
     "test:wholesale-import-cf": "firebase emulators:exec --only firestore --project demo-ulg-import \"node test/wholesale_import_cf.test.js\"",
+    "test:bulk-images": "node test/bulk_images_rules.test.js",
+    "test:bulk-images-cf": "firebase emulators:exec --only firestore --project demo-bulk-images \"node test/bulk_images_cf.test.js\"",
     "test:wholesale-rules": "firebase emulators:exec --only firestore --project demo-wholesale-rules \"node test/wholesale_products_rules.test.js\"",
     "test:wholesale-orders": "firebase emulators:exec --only firestore --project demo-wholesale-orders \"node test/wholesale_orders.test.js\"",
     "test:wholesale-bank": "firebase emulators:exec --only firestore --project demo-ulgbank \"node test/wholesale_bank_cf.test.js\"",

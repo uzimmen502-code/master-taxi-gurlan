@@ -254,6 +254,10 @@ attachChinaInquiries(exports, {
 // Улгуржи/Хитой Excel юклаш (эга 2026-11-19): wholesaleImportTemplate/Preview/Confirm — янги, фақат тасдиқланган сотувчи.
 const { attachWholesaleImport } = require('./wholesale_import');
 attachWholesaleImport(exports, { functions, db, admin, callerPhone, canonicalUid });
+// «Расмларни оммавий юклаш» (эга 2026-11-29): SKU файл номи бўйича расмлар — Улгуржи/Хитой сотувчиси, супермаркет админи ва ҳамкори.
+// wholesaleBulkImages*, adminSupermarketBulkImages*, partnerSupermarketBulkImages* (Preview/Confirm) + cleanupImportStaging — янги.
+const { attachBulkImages } = require('./bulk_images');
+attachBulkImages(exports, { functions, db, admin, callerPhone, canonicalUid, smApi: supermarketApi });
 // Улгуржи/Хитой «Буюртма ёзиш» — харидор ↔ эълон эгаси чати (ega qarori 2026-11-01). `resolveFcmToken` — hoisted.
 const { attachDealChats } = require('./deal_chats');
 attachDealChats(exports, {

@@ -51,7 +51,8 @@ async function reset(botSettings = {}) {
   await Promise.all(['users', 'settings', 'admin_audit', 'admin_news', 'wallet_withdraw_requests',
     'wallet_topup_requests', ledger.COL_JOURNAL, ledger.COL_ACCOUNTS].map(wipe));
   tgSent.length = 0;
-  await db.collection('users').doc(USER).set({ role: 'user', phone: USER, name: 'Test', bonusBalance: 100000 });
+  // Ega 2026-11-29: pul yechish uchun tug'ilgan sana kerak (KYC_BIRTH_DATE_REQUIRED).
+  await db.collection('users').doc(USER).set({ role: 'user', phone: USER, name: 'Test', birthDate: '1990-01-01', bonusBalance: 100000 });
   await db.collection(ledger.COL_ACCOUNTS).doc(ledger.passengerCreditAccount(USER))
       .set({ type: 'liability', ownerUid: USER, balance: 100000 });
   await db.collection('users').doc(FINANCE).set({ role: 'finance', phone: FINANCE, telegramId: '777001' });

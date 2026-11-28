@@ -5994,9 +5994,18 @@ exports.confirmPayout = functions.https.onCall(async (data, context) => {
     const userSnap = await t.get(userRef);
     const userData = userSnap.exists ? (userSnap.data() || {}) : {};
     if (!payoutKycOk(userData)) {
+      // Эга 2026-11-29: админга аниқ сабаб — код + етишмаётган майдонлар (`missing`).
       throw new functions.https.HttpsError(
           'failed-precondition',
-          'Payout KYC talab qilinadi — profil yoki admin tasdiqlashini yakunlang');
+          'Payout KYC: foydalanuvchida ism (kamida 2 harf) yoki tug\'ilgan sana yetishmaydi — '
+          + 'profilni to\'ldirsin yoki admin payoutKycVerified belgisini qo\'ysin',
+          {
+            code: 'PAYOUT_KYC_REQUIRED',
+            missing: [
+              ...(String(userData.name || '').trim().length >= 2 ? [] : ['name']),
+              ...(userData.birthDate != null && String(userData.birthDate).length >= 4 ? [] : ['birthDate']),
+            ],
+          });
     }
     // Yangi qurilma tasdiqlanganidan 24 s — to'lov ham bajarilmaydi (ega 2026-11-28).
     if (isDeviceTrustLimited(userData)) {

@@ -5,7 +5,9 @@
  */
 'use strict';
 const assert = require('assert');
-const {cardIsValid, topUpReadiness, makeFinanceNotifier, parseDepositPayload, sanitizePendingAmount, cardLast4, makeCardChangeNotifier} = require('../wallet_topup_support');
+const {cardIsValid, topUpReadiness, makeFinanceNotifier, parseDepositPayload, sanitizePendingAmount, cardLast4, makeCardChangeNotifier,
+  withdrawBirthDateOk, WITHDRAW_BIRTH_DATE_CODE, WITHDRAW_BIRTH_DATE_MESSAGES} = require('../wallet_topup_support');
+const { hasBirthDate } = require('../birthday_prompt');
 
 const results = [];
 function check(name, pass) {
@@ -14,6 +16,21 @@ function check(name, pass) {
 }
 async function checkAsync(name, fn) {
   try { await fn(); check(name, true); } catch (e) { console.log(`       ${e.message}`); check(name, false); }
+}
+
+// Ega 2026-11-29: pul yechish uchun tug'ilgan sana — qoida birthday_prompt.hasBirthDate bilan BIR XIL.
+{
+  const samples = [undefined, null, '', '   ', '1990-01-01', '01.02.1990', 'x', { seconds: 1 }];
+  const parity = samples.every((v) => withdrawBirthDateOk({ birthDate: v }) === hasBirthDate(v));
+  const kyc = withdrawBirthDateOk({ birthDate: '', payoutKycVerified: true }) === true
+      && withdrawBirthDateOk({ birthDate: '', payoutKycVerified: 'true' }) === false
+      && withdrawBirthDateOk(null) === false && withdrawBirthDateOk(undefined) === false;
+  const msgs = WITHDRAW_BIRTH_DATE_CODE === 'KYC_BIRTH_DATE_REQUIRED'
+      && ['uz_Cyrl', 'uz_Latn', 'ru'].every((l) => typeof WITHDRAW_BIRTH_DATE_MESSAGES[l] === 'string' && WITHDRAW_BIRTH_DATE_MESSAGES[l])
+      && !/['ʻʼ‘’]/.test(WITHDRAW_BIRTH_DATE_MESSAGES.uz_Latn);
+  check('withdrawBirthDateOk: hasBirthDate bilan parity', parity);
+  check('withdrawBirthDateOk: payoutKycVerified === true istisnosi (satr emas)', kyc);
+  check('KYC_BIRTH_DATE_REQUIRED: 3 tilda matn, uz_Latn apostrofsiz', msgs);
 }
 
 // ── карта ──

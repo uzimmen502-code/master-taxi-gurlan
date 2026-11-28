@@ -9,6 +9,8 @@ import 'package:share_plus/share_plus.dart';
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/utils/formatters.dart';
 import '../../admin_web/services/admin_supermarket_service.dart' show SmImportPreview, SmImportResult, kSmImportMaxBytes;
+import '../../bulk_images/bulk_images_screen.dart';
+import '../../bulk_images/bulk_images_service.dart' show BulkImagesScope;
 import '../data/supermarket_repository.dart';
 import '../domain/sm_taxonomy.dart';
 import 'sm_partner_service.dart';
@@ -17,9 +19,12 @@ import 'sm_partner_service.dart';
 /// Супермаркетга қўяди: қўлда (гуруҳ/нав/сифат/қадоқ/нарх/қолдиқ/ҳолат) ёки Excel. Харидор «AVA Супермаркет»ни
 /// кўради; модерациядан ўтгач сотувга чиқади. Тўлов кейинга қолдирилган (матнда айтилади).
 class SmPartnerScreen extends StatefulWidget {
-  const SmPartnerScreen({super.key, this.service, this.loadTaxonomy, this.pickFile});
+  const SmPartnerScreen({super.key, this.service, this.loadTaxonomy, this.pickFile, this.bulkImagesScreen});
 
   final SmPartnerService? service;
+
+  /// Тест учун: «Расмларни оммавий юклаш» экрани (сукут — [BulkImagesScreen] smPartner).
+  final Widget Function()? bulkImagesScreen;
 
   /// Тест учун; сукут — `taxonomy/supermarket`.
   final Future<SmTaxonomy> Function()? loadTaxonomy;
@@ -136,6 +141,14 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
         await _load();
       });
 
+  Future<void> _openBulkImages() async {
+    final changed = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => widget.bulkImagesScreen?.call() ?? const BulkImagesScreen(scope: BulkImagesScope.smPartner)),
+    );
+    if (changed == true) await _load();
+  }
+
   static Future<({String name, Uint8List bytes})?> _systemPick() async {
     final picked = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: const ['xlsx'], withData: true);
     final f = picked?.files.single;
@@ -192,6 +205,13 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
                             onPressed: _busy ? null : _pickAndPreview,
                             icon: const Icon(Icons.upload_file),
                             label: Text(context.tr('smp_import_pick')),
+                          ),
+                          // «Расмларни оммавий юклаш» (эга 2026-11-29): ўз таклифларига, SKU файл номи бўйича.
+                          TextButton.icon(
+                            key: const ValueKey('smp_bulk_images'),
+                            onPressed: _busy ? null : _openBulkImages,
+                            icon: const Icon(Icons.photo_library_outlined),
+                            label: Text(context.tr('bimg_entry')),
                           ),
                         ]),
                         if (_preview != null) ...[

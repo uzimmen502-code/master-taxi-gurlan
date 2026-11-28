@@ -66,6 +66,9 @@ const List<String> kKnownModuleIds = [
   // ҳамён тўлови. Бош саҳифа «Бозорлар» блоки тепасида; модул ёқилган ВА getSupermarketAccess
   // allowed бўлса кўринади (сервер: туман, босқич, синовчилар).
   'supermarket',
+  // «Ўқув марказлари ва репетиторлар» (эга 2026-11-28): бош саҳифа «Эълон ва хизматлар» карточкаси,
+  // «＋» ва Кабинет. Ёқиш/ўчириш — админ «Ҳудудлар ва хизматлар» (эга: дарҳол PUBLIC).
+  'tutors',
 ];
 
 /// Modul mavjudlik holati — Home ekran dinamik qurishi uchun.

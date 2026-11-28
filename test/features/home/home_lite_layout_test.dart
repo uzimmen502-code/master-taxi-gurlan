@@ -42,14 +42,14 @@ HomeLiteCardData _card(String id, {String? image, HomeLiteImageFit fit = HomeLit
 void main() {
   group('«Эълон ва хизматлар» — тартиб ва дарвозалар', () {
     // Эга тартиби 2026-11-28.
-    test('ҳаммаси очиқ, ёш 30 — Танишув · Янги эълонлар · Кафе · Вакансиялар · Почта · Пул ўтказмалари', () {
+    test('ҳаммаси очиқ, ёш 30 — Танишув · Янги эълонлар · Кафе · Вакансиялар · Ўқув марказлари · Почта · Пул ўтказмалари', () {
       expect(
         homeAdsServicesCardIds(isVisible: _all, viewerBirthDate: _birthDateForAge(30), restaurantsAllowed: true),
-        ['dating', 'ads', 'restaurants', 'vacancies', 'logistics', 'pay'],
+        ['dating', 'ads', 'restaurants', 'vacancies', 'tutors', 'logistics', 'pay'],
       );
     });
 
-    test('тўлиқ тартиб (эга 2026-11-28): … Вакансиялар · Суғурта · Почта · Пул · Туғилган кун · Яқинлар; саватча йўқ', () {
+    test('тўлиқ тартиб (эга 2026-11-28): … Вакансиялар · Ўқув марказлари · Суғурта · Почта · Пул · Туғилган кун · Яқинлар; саватча йўқ', () {
       expect(
         homeAdsServicesCardIds(
           isVisible: _all,
@@ -60,7 +60,7 @@ void main() {
           birthDatePromptVisible: true,
           insuranceAvailable: true,
         ),
-        ['dating', 'ads', 'restaurants', 'vacancies', 'car_insurance', 'logistics', 'pay', 'birth_date', 'relatives_bday'],
+        ['dating', 'ads', 'restaurants', 'vacancies', 'tutors', 'car_insurance', 'logistics', 'pay', 'birth_date', 'relatives_bday'],
       );
     });
 
@@ -82,6 +82,7 @@ void main() {
       expect(ids(h: true, r: true).contains('holiday'), isFalse, reason: 'саватча «Бозорлар»га кўчди');
       expect(ids().contains('car_insurance'), isFalse);
       expect(ids(ins: true).contains('car_insurance'), isTrue);
+      expect(ids(v: (id) => id != 'tutors').contains('tutors'), isFalse);
     });
 
     // Merge'дан кейин (2026-11-28): ҳуклар car_insurance_home_section'га уланган.
@@ -138,7 +139,7 @@ void main() {
         viewerBirthDate: '',
         restaurantsAllowed: false,
       );
-      expect(ids, ['pay']);
+      expect(ids, ['tutors', 'pay']); // tutors — ўз дарвозаси (	utors)
     });
   });
 

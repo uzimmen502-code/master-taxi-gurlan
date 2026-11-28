@@ -69,6 +69,7 @@ const Map<String, String> _moduleLabels = {
   'electronics_market': 'Электроника бозори',
   'appliances_market': 'Маиший техника бозори',
   'supermarket': 'AVA Супермаркет',
+  'tutors': 'Ўқув марказлари ва репетиторлар',
 };
 
 String _labelFor(String id) => _moduleLabels[id] ?? id;

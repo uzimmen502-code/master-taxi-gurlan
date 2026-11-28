@@ -78,6 +78,7 @@ import 'anomaly_settings_screen.dart';
 import 'demand_core_admin_screen.dart';
 import 'ava_service_centers_admin_screen.dart';
 import 'car_insurance_admin_screen.dart';
+import 'tutors_admin_screen.dart';
 import 'incentive_programs_admin_screen.dart';
 import 'service_config_admin_screen.dart';
 import 'splash_taglines_screen.dart';
@@ -447,6 +448,13 @@ class _AdminShellState extends State<AdminShell> {
       label: 'Ишлаб чиқарувчилар',
       icon: Icons.factory_outlined,
       description: 'Заводларни тасдиқлаш (авто/қўлда), AVA\'га таъминотчи бўлишга тайёрлар',
+    ),
+    // Эга қарори 2026-11-28: «Ўқув марказлари ва репетиторлар» — админ ФАҚАТ фаоллаштиради/яширади (тўловга қараб).
+    _AdminSection(
+      group: 'Бозорлар ва эълонлар',
+      label: 'Репетиторлар',
+      icon: Icons.co_present_outlined,
+      description: 'Ўқитувчи карточкасини фаоллаштириш ёки вақтинча яшириш (хизмат ҳақи бўйича)',
     ),
     // Эга қарори 2026-10-25: битта сотувчининг онлайн дўкони, йўналишлари ва маҳсулотлари — блоклаш/очиш бир жойда.
     _AdminSection(
@@ -855,6 +863,9 @@ class _AdminShellState extends State<AdminShell> {
     }
     if (section.label == 'AVA Сервис марказлари') {
       return const AvaServiceCentersAdminScreen();
+    }
+    if (section.label == 'Репетиторлар') {
+      return const TutorsAdminScreen();
     }
     if (section.label == 'Автомобил суғуртаси') {
       return const CarInsuranceAdminScreen();

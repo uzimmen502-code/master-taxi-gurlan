@@ -30,6 +30,9 @@ enum AvaCreateAction {
   cargo,
   book,
   assistant,
+
+  /// «Ўқитувчи / репетитор бўлиш» (эга 2026-11-28) → ўқитувчи кабинети (рўйхатдан ўтиш ёки таҳрирлаш).
+  tutor,
 }
 
 /// «Онлайн Дўкон очиш» — маҳсулот қаерга қўшилади. Улгуржи бу ерда йўқ (эга,
@@ -72,6 +75,7 @@ const Map<AvaCreateAction, List<String>> kAvaCreateModules = {
   AvaCreateAction.homeCook: ['restaurants'],
   AvaCreateAction.cafe: ['restaurants'],
   AvaCreateAction.assistant: ['chatgpt'],
+  AvaCreateAction.tutor: ['tutors'],
 };
 
 /// «＋» бандларининг ҳолати: [hidden] — кўрсатилмайди; [locked] — кўринади,
@@ -422,6 +426,8 @@ class _BusinessSheet extends StatelessWidget {
           ),
           const _Item(AvaCreateAction.cargo, Icons.local_shipping_rounded,
               'home_create_cargo', 'home_create_cargo_sub'),
+          const _Item(AvaCreateAction.tutor, Icons.co_present_rounded,
+              'home_create_tutor', 'home_create_tutor_sub'),
         ]),
       ),
       (

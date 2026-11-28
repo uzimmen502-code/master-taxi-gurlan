@@ -7,7 +7,7 @@
  *       → { batchId, counts, rows[], quota } — ҳеч қандай товар ЁЗИЛМАЙДИ
  *   wholesaleImportConfirm({ batchId })                              → { status, counts, rows[] }
  *
- * Оқим: файл callable'га base64 бўлиб келади (≤ 5 МБ) — Storage қоидалари ўзгармайди; асл файл
+ * Оқим: файл callable'га base64 бўлиб келади (≤ LIMITS.maxFileBytes = 7 МБ, 2026-11-28) — Storage қоидалари ўзгармайди; асл файл
  * сервер томонидан `wholesale_imports/{sellerId}/{batchId}.xlsx` га сақланади (мижоз ўқий олмайди,
  * аудит учун). Confirm файлни Storage'дан ҚАЙТА ўқиб, қайта текширади — мижоз юборган натижага
  * ишонилмайди (18-банд).
@@ -18,7 +18,7 @@
  * ўзгармаса — тегилмайди.
  * Идемпотентлик: товар ID = sha256(sellerId|market|SKU) (`productIdFor`); preview — clientRequestId бўйича;
  * confirm — batch ижара (lease) + ҳар қатор якуний ҳолати; такрорий чақирув қолганини давом эттиради.
- * Чегаралар: ≤ 500 қатор, ≤ 5 МБ, кунига ≤ 10 юклаш (preview санайди, транзакция).
+ * Чегаралар: R.LIMITS (≤ 1000 қатор, ≤ 7 МБ — 2026-11-28), кунига ≤ 10 юклаш (preview санайди, транзакция).
  *
  * Коллекциялар (client-write ЁПИҚ — rules'да match йўқ = рад):
  *   wholesale_imports/{batchId}        — юклаш ёзуви (аудит: ким, қачон, сонлар, хатолар)
@@ -246,6 +246,8 @@ function attachWholesaleImport(exportsObj, deps) {
     }
 
     const a = await analyse(buf, market, seller.id);
+    // Партия ҳужжати 1 МиБ'дан ошмасин (узун хато қаторлар) — файл рад, ёзув йўқ.
+    if (!a.fileError && R.storedRowsTooLarge(a.rows.map(compactRow))) a.fileError = 'TOO_MANY_ROWS';
     const quota = { used: q.count, max: R.LIMITS.maxUploadsPerDay };
     if (a.fileError) {
       await batchRef.set({

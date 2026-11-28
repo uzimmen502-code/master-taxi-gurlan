@@ -338,11 +338,11 @@ async function main() {
     assert.strictEqual((await get('platform_products/onion_1')).price, 4200);
   });
 
-  await check('I4 чегара: 500 қатор — preview OK; 501 — TOO_MANY_ROWS; файл эмас — FILE_NOT_XLSX', async () => {
+  await check('I4 чегара: 1000 қатор — preview OK; 1001 — TOO_MANY_ROWS (эга 2026-11-28); файл эмас — FILE_NOT_XLSX', async () => {
     const many = (n) => Array.from({ length: n }, (_, i) => ({ sku: `bulk_${String(i).padStart(4, '0')}`, groupId: 'salt', price: 3000, stock: 10 }));
-    const p = await icall('adminSupermarketImportPreview', { fileBase64: await xlsxB64(many(500)), clientRequestId: 'imp-c-000001' }, ADMIN);
-    assert.deepStrictEqual([p.counts.total, p.counts.ready], [500, 500]);
-    await expectCode(icall('adminSupermarketImportPreview', { fileBase64: await xlsxB64(many(501)), clientRequestId: 'imp-d-000001' }, ADMIN), 'TOO_MANY_ROWS');
+    const p = await icall('adminSupermarketImportPreview', { fileBase64: await xlsxB64(many(1000)), clientRequestId: 'imp-c-000001' }, ADMIN);
+    assert.deepStrictEqual([p.counts.total, p.counts.ready], [1000, 1000]);
+    await expectCode(icall('adminSupermarketImportPreview', { fileBase64: await xlsxB64(many(1001)), clientRequestId: 'imp-d-000001' }, ADMIN), 'TOO_MANY_ROWS');
     await expectCode(icall('adminSupermarketImportPreview', { fileBase64: Buffer.from('hello').toString('base64'), clientRequestId: 'imp-e-000001' }, ADMIN), 'FILE_NOT_XLSX');
   });
 

@@ -19,10 +19,17 @@
 const crypto = require('crypto');
 const { words, toLatin, toCyrillic } = require('./market_search_tokens');
 
+// Файл/қатор чегаралари (эга 2026-11-28: «файл ҳажми максималлаштирилсин»; аввал 5 МБ / 500 қатор).
+// maxFileBytes: callable 1-авлод (firebase-functions v4 `functions.https.onCall`) HTTP сўров ≤ 10 МБ;
+//   base64 = ×4/3 → 7 МиБ = 9 786 712 байт + JSON ўрами < 10 000 000. Каттароғи — Storage орқали (PROPOSED).
+// maxUncompressedBytes ўзгармади — exceljs хотираси (1 ГБ) шу билан чегараланади.
+// maxRows: партия ҳужжати (preview + rowStatus + result) битта Firestore ҳужжатида (≤ 1 МиБ) —
+//   maxStoredRowsBytes (JSON) ундан ошса файл TOO_MANY_ROWS (`storedRowsTooLarge`).
 const LIMITS = Object.freeze({
-  maxFileBytes: 5 * 1024 * 1024,
+  maxFileBytes: 7 * 1024 * 1024,
   maxUncompressedBytes: 60 * 1024 * 1024,
-  maxRows: 500,
+  maxRows: 1000,
+  maxStoredRowsBytes: 300 * 1000,
   maxUploadsPerDay: 10,
   skuMax: 64,
   titleMin: 3, // rules
@@ -372,8 +379,21 @@ function moderationChanged(existing, fields, imageSources) {
   return contentChanged({ ...e, priceTiers: f.priceTiers }, f, imageSources);
 }
 
+/** Файл чегараси МБ'да (шаблон/ёрдам матни учун; ягона манба — LIMITS.maxFileBytes). */
+const maxFileMb = () => Math.floor(LIMITS.maxFileBytes / (1024 * 1024));
+
+/**
+ * Партия ҳужжатига ёзиладиган қаторлар (preview.rows) JSON ҳажми чегарадан ошадими.
+ * preview + rowStatus + result бир ҳужжатда (Firestore ≤ 1 МиБ) — шу сабаб ~2.6 × чегара < 1 МиБ.
+ */
+function storedRowsTooLarge(rows) {
+  return Buffer.byteLength(JSON.stringify(rows || []), 'utf8') > LIMITS.maxStoredRowsBytes;
+}
+
 module.exports = {
   LIMITS,
+  maxFileMb,
+  storedRowsTooLarge,
   COLUMNS,
   IMAGE_KEYS,
   DEFAULT_UNIT,

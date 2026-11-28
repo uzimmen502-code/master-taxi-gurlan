@@ -198,14 +198,14 @@ check('S8 импорт қатори: минимал (нав «Оддий», гу
   assert.deepStrictEqual(codes({ imageUrl: 'http://localhost:8080/a.jpg' }), ['IMAGE_URL_INVALID']);
 });
 
-check('S9 импорт варақ: 500 — OK, 501 — TOO_MANY_ROWS; дубликат SKU; GROUP_UNKNOWN; CATEGORY_MISMATCH; «#» намуна; сарлавҳа йўқ', () => {
+check('S9 импорт варақ: 1000 — OK, 1001 — TOO_MANY_ROWS (эга 2026-11-28); дубликат SKU; GROUP_UNKNOWN; CATEGORY_MISMATCH; «#» намуна; сарлавҳа йўқ', () => {
   const many = (n) => Array.from({ length: n }, (_, i) => ({ ...GOOD, sku: `sku_${String(i).padStart(4, '0')}` }));
-  const ok = SI.validateSheet(sheet(many(500)), TAX1);
+  const ok = SI.validateSheet(sheet(many(1000)), TAX1);
   assert.strictEqual(ok.fileError, undefined);
-  assert.strictEqual(ok.rows.length, 500);
+  assert.strictEqual(ok.rows.length, 1000);
   assert.ok(ok.rows.every((r) => r.errors.length === 0));
-  assert.strictEqual(SI.validateSheet(sheet(many(501)), TAX1).fileError, 'TOO_MANY_ROWS');
-  assert.strictEqual(SI.validateSheet(sheet([{ sku: '#beef_lean_1', groupId: 'beef', price: 1, stock: 1 }, ...many(500)]), TAX1).rows.length, 500, 'намуна саналмайди');
+  assert.strictEqual(SI.validateSheet(sheet(many(1001)), TAX1).fileError, 'TOO_MANY_ROWS');
+  assert.strictEqual(SI.validateSheet(sheet([{ sku: '#beef_lean_1', groupId: 'beef', price: 1, stock: 1 }, ...many(1000)]), TAX1).rows.length, 1000, 'намуна саналмайди');
   const r = SI.validateSheet(sheet([GOOD, { ...GOOD }, { ...GOOD, sku: 'caviar_01', groupId: 'caviar' }, { ...GOOD, sku: 'beef_cat_1', categoryId: 'dairy' }, { ...GOOD, sku: 'beef_cat_2', categoryId: 'meat_fish' }]), TAX1);
   assert.deepStrictEqual(r.rows.map((x) => x.errors), [['SKU_DUPLICATE'], ['SKU_DUPLICATE'], ['GROUP_UNKNOWN'], ['CATEGORY_MISMATCH'], []]);
   assert.strictEqual(SI.validateSheet(sheet([]), TAX1).fileError, 'NO_ROWS');

@@ -159,6 +159,19 @@ const DELIVERY_MODES = ['ava_courier', 'own_courier', 'none'];
 const FOOD_PAYMENT = ['prepay', 'cash_buyout', 'cash_to_restaurant'];
 const DELIVERY_PAYMENT = ['cash', 'wallet', 'none'];
 const FAIL_REASONS = ['customer_absent', 'customer_refused', 'courier_problem', 'other'];
+/**
+ * Restoran rad etish sabablari — KOD (ega 2026-11-29). `orders.rejectReasonCode` ga yoziladi, klient
+ * `restaurants_reject_code_*` bilan 3 tilda ko'rsatadi; `rejectReason` — faqat ixtiyoriy izoh (eski ilovalar
+ * uni xom ko'rsatadi). Tizim kodlari (faqat server yozadi): `customer_cancelled`, `admin_cancelled`, `timeout`,
+ * `no_courier_after_return`, `delivery_failed`.
+ */
+const REJECT_REASON_CODES = ['busy', 'out_of_stock', 'closing', 'no_delivery_area', 'other'];
+/** Kuryerga olishdan OLDIN ko'rsatiladigan mijoz nuqtasi aniqligi: 3 xona ≈ 110 m (aniq nuqta — olgandan keyin). */
+const DROP_PREVIEW_DECIMALS = 3;
+const roundCoord = (v, d) => {
+  const k = 10 ** d;
+  return Math.round(v * k) / k;
+};
 
 /**
  * «Етказилмади» — мижоз тасдиғи (ega qarori 2026-10-31, C-1/C-2/A-1):
@@ -305,6 +318,19 @@ function tashkentLabel(date) {
   return `${p(t.getUTCDate())}.${p(t.getUTCMonth() + 1)} ${p(t.getUTCHours())}:${p(t.getUTCMinutes())}`;
 }
 
+/**
+ * Yaqin kuryerga taklif push matni — kuryer tilida (ega 2026-11-29). `km` — kuryer→restoran,
+ * `tripKm` — restoran→mijoz (yo'l masofasi; yo'q bo'lsa qism tushib qoladi), `buyoutAmount` > 0 — naqd vykup.
+ */
+function courierOfferText(lang, { stage, name, km, fee, tripKm, buyoutAmount }) {
+  const fmt = (n) => new Intl.NumberFormat('uz-UZ').format(n);
+  const extra = (tripKm != null ? i18n.fragment('offer_trip', lang, { km: tripKm }) : '')
+    + (buyoutAmount > 0 ? i18n.fragment('offer_buyout', lang, { amount: fmt(buyoutAmount) }) : '');
+  return i18n.render(stage === 'ready' ? 'rest_k_offer_ready' : 'rest_k_offer', lang, {
+    name: name || i18n.fragment('restaurant_default', lang), km, fee: fmt(fee), extra,
+  });
+}
+
 function pickupCode() {
   return String(crypto.randomInt(0, 10000)).padStart(4, '0');
 }
@@ -312,7 +338,7 @@ function pickupCode() {
 function attachRestaurantOrders(exportsObj, deps) {
   const {
     functions, db, admin, callerPhone, canonicalUid, settlementLedger,
-    requireCallerRoles, notifyUserInApp, notifyCourierArrivedToCustomer, axios,
+    requireCallerRoles, notifyUserInApp, axios,
     fetchRoute: fetchRouteOverride, now: nowFn, courierPush,
     // Mijoz tasdig'i (D2/D7): `customer_confirm.js`. Yo'q bo'lsa — eski oqim (gate yo'q).
     customerConfirm,
@@ -577,32 +603,17 @@ function attachRestaurantOrders(exportsObj, deps) {
   }
 
   // ── Xabarlar (best-effort, tranzaksiyadan tashqarida) ───────────────────
-  async function notifyMembers(restaurantId, { title, body, orderId }) {
-    try {
-      const ms = await db.collection(RESTAURANTS).doc(restaurantId).collection(MEMBERS).limit(10).get();
-      await Promise.all(ms.docs.map((m) => notifyUserInApp({
-        userId: m.id, title, body, category: 'order', source: 'restaurant_order',
-        // Лентада буюртма бўйича гуруҳланади (аввал `orderId`сиз — кўринмасди).
-        extraNews: { orderId: String(orderId || ''), orderType: 'restaurant' },
-        dataType: 'restaurant_order', screen: 'restaurant_orders',
-        extraData: { orderId, restaurantId, ring: '1' },
-        channelId: 'courier_arrival_alarm',
-      })));
-    } catch (e) {
-      console.error('restaurant notifyMembers:', e.message || e);
-    }
-  }
+  // Ega 2026-11-29: hamma xabar 3 tilda, qabul qiluvchining `appLang` iga qarab (`notif_i18n.js`,
+  // `notifyI18n` / `notifyMembersI18n` / `notifyCourierI18n` — pastda). Aввал матнлар эски uz_Latn'да эди.
+  // Push yo'nalishi: mijoz `screen: orders` (→ buyurtma ekrani), kuryer `screen: courier` (→ kuryer paneli),
+  // restoran a'zosi `screen: restaurant_orders` (→ panel).
 
-  async function notifyCustomer(uid, { title, body, orderId }) {
-    try {
-      await notifyUserInApp({
-        userId: uid, title, body, category: 'order', source: 'restaurant_order',
-        extraNews: { orderId: String(orderId || ''), orderType: 'restaurant' },
-        dataType: 'restaurant_order', screen: 'orders', extraData: { orderId },
-      });
-    } catch (e) {
-      console.error('restaurant notifyCustomer:', e.message || e);
-    }
+  /** Rad/bekor sababi matni — xabar tanasi uchun (qabul qiluvchi tilida). Kod + ixtiyoriy izoh. */
+  function reasonText(lang, code, note) {
+    const label = i18n.fragment(`reason_${code}`, lang);
+    const n = str(note, 200);
+    if (label && n) return `${label}: «${n}»`;
+    return label || n;
   }
 
   /**
@@ -655,13 +666,17 @@ function attachRestaurantOrders(exportsObj, deps) {
         const token = await courierPush.resolveToken(c.id);
         if (!token) continue;
         const km = (c.distanceM / 1000).toFixed(1);
+        const tripM = Number(od.distanceMeters);
+        const lang = await i18n.langOfPhone(db, c.id);
+        const msg = courierOfferText(lang, {
+          stage, name: od.restaurantName, km, fee,
+          tripKm: Number.isFinite(tripM) && tripM > 0 ? (tripM / 1000).toFixed(1) : null,
+          buyoutAmount: buyout ? foodAmount : 0,
+        });
         try {
           await admin.messaging().send({
             token,
-            notification: {
-              title: stage === 'ready' ? '🍽 Tayyor buyurtma — kuryer kerak' : '🍽 Yangi restoran buyurtmasi',
-              body: `${od.restaurantName || 'Restoran'} · ${km} km · yetkazish ${fee} so'm${buyout ? ` · naqd (vykup ${foodAmount} so'm)` : ''}`,
-            },
+            notification: { title: msg.title, body: msg.body },
             data: { type: 'restaurant_courier_offer', screen: 'courier', orderId, restaurantId: String(od.restaurantId || ''), stage },
             android: { priority: 'high' },
           });
@@ -1077,7 +1092,9 @@ function attachRestaurantOrders(exportsObj, deps) {
   exportsObj.adminCancelRestaurantOrder = functions.https.onCall(async (data, context) => {
     const actor = await requireCallerRoles(context, ['admin', 'superadmin'], 'Admin role required');
     const orderId = str(data && data.orderId, 64);
-    const reason = str(data && data.reason, 300) || 'Admin bekor qildi';
+    // Sabab: kod `admin_cancelled` (klient tarjima qiladi) + adminning ixtiyoriy izohi (ega 2026-11-29).
+    const note = str(data && data.reason, 300);
+    const reason = note || 'admin_cancelled';
     const orderRef = db.collection(ORDERS).doc(orderId);
     const out = await db.runTransaction(async (t) => {
       const od = await getOrderInTx(t, orderRef);
@@ -1092,7 +1109,7 @@ function attachRestaurantOrders(exportsObj, deps) {
       // WRITE fazasi.
       const refund = commitFeeInTx(t, prep, { orderId, actorId: actor });
       t.update(orderRef, statusPatch(RS.cancelled, {
-        cancelledAt: ts(), cancelledBy: `admin:${actor}`, cancelReason: reason, rejectReason: reason,
+        cancelledAt: ts(), cancelledBy: `admin:${actor}`, cancelReason: reason, rejectReason: note, rejectReasonCode: 'admin_cancelled',
         'avaFee.refunded': refund.applied, 'avaFee.refundedAt': refund.applied ? ts() : null,
       }));
       const route = detachFromRouteInTx(t, routeRef, routeSnap, orderId, 'admin_cancelled');
@@ -1104,9 +1121,10 @@ function attachRestaurantOrders(exportsObj, deps) {
     });
     if (out.idempotent) return { ok: true, idempotent: true };
     log('admin_cancel', { orderId, userId: actor, from: out.from, refundAmount: out.refund, result: 'ok' });
-    if (out.customerUid) await notifyCustomer(canonicalUid(out.customerUid), { title: 'Buyurtma bekor qilindi', body: reason, orderId });
-    if (out.restaurantId) await notifyMembers(String(out.restaurantId), { title: 'Buyurtma bekor qilindi (admin)', body: reason, orderId });
-    if (out.courierId) await notifyCustomer(canonicalUid(out.courierId), { title: 'Buyurtma bekor bo\'ldi', body: 'Admin buyurtmani bekor qildi', orderId });
+    const why = (lang) => ({ reason: reasonText(lang, 'admin_cancelled', note) });
+    if (out.customerUid) await notifyI18n(out.customerUid, 'rest_c_admin_cancelled', why, { orderId });
+    if (out.restaurantId) await notifyMembersI18n(String(out.restaurantId), 'rest_r_admin_cancelled', why, orderId);
+    if (out.courierId) await notifyCourierI18n(out.courierId, 'rest_k_admin_cancelled', {}, orderId);
     return { ok: true, from: out.from, refundAmount: out.refund };
   });
 
@@ -1380,9 +1398,8 @@ function attachRestaurantOrders(exportsObj, deps) {
       if (txRes.dup) return { ...txRes.dup, duplicate: true };
       log('place', { orderId: orderRef.id, restaurantId, userId: uid, result: 'ok', itemsTotal, deliveryFee, deliveryMode, durationMs: Date.now() - t0 });
       const sum = new Intl.NumberFormat('uz-UZ').format(itemsTotal);
-      await notifyMembers(restaurantId, scheduledFor
-        ? { title: '📅 Oldindan buyurtma', body: `${sum} so'm · ${tashkentLabel(scheduledFor)} ga · qabul qiling`, orderId: orderRef.id }
-        : { title: '🍽 Yangi buyurtma', body: `${sum} so'm · ${ACCEPT_TIMEOUT_MIN} daqiqada qabul qiling`, orderId: orderRef.id });
+      await notifyMembersI18n(restaurantId, scheduledFor ? 'rest_r_new_preorder' : 'rest_r_new_order',
+        { amount: sum, min: ACCEPT_TIMEOUT_MIN, ...(scheduledFor ? { when: tashkentLabel(scheduledFor) } : {}) }, orderRef.id);
       return result;
     });
 
@@ -1415,13 +1432,14 @@ function attachRestaurantOrders(exportsObj, deps) {
       if (od.restaurantStatus === RS.cancelled) return { ok: true, idempotent: true };
       if (od.restaurantStatus !== RS.placed) throw fail('failed-precondition', 'CANCEL_NOT_ALLOWED', { from: od.restaurantStatus });
       assertTransition(od, RS.cancelled, orderId);
-      t.update(orderRef, statusPatch(RS.cancelled, { cancelledAt: ts(), cancelledBy: uid, rejectReason: reason || 'Mijoz bekor qildi' }));
+      // Sabab kodi — klient tarjima qiladi; `rejectReason` faqat mijoz izohi (eski ilova uni xom ko'rsatadi).
+      t.update(orderRef, statusPatch(RS.cancelled, { cancelledAt: ts(), cancelledBy: uid, rejectReason: reason, rejectReasonCode: 'customer_cancelled' }));
       addEvent(t, orderRef, { from: RS.placed, to: RS.cancelled, actor: 'customer', actorId: uid, reason });
       return { ok: true, restaurantId: od.restaurantId };
     });
     if (out.restaurantId) {
       log('customer_cancel', { orderId, restaurantId: out.restaurantId, userId: uid, result: 'ok' });
-      await notifyMembers(out.restaurantId, { title: 'Buyurtma bekor qilindi', body: 'Mijoz buyurtmani bekor qildi', orderId });
+      await notifyMembersI18n(out.restaurantId, 'rest_r_customer_cancelled', {}, orderId);
     }
     return { ok: !!out.ok };
   });
@@ -1466,9 +1484,8 @@ function attachRestaurantOrders(exportsObj, deps) {
     if (!out.idempotent) {
       const schedMs = preorder.scheduledMsOf(out.od);
       if (out.customerUid) {
-        await notifyCustomer(canonicalUid(out.customerUid), schedMs != null
-          ? { title: '✅ Oldindan buyurtma qabul qilindi', body: `${tashkentLabel(new Date(schedMs))} ga tayyor bo'ladi`, orderId }
-          : { title: '✅ Buyurtma qabul qilindi', body: `Tayyorlanmoqda, ~${out.prepTimeMin} daqiqa`, orderId });
+        await notifyI18n(out.customerUid, schedMs != null ? 'rest_c_preorder_accepted' : 'rest_c_accepted',
+          schedMs != null ? { when: tashkentLabel(new Date(schedMs)) } : { min: out.prepTimeMin }, { orderId });
       }
       // Kuryer tayyorlanish vaqtida yo'lga chiqsin (Meituan modeli, §12.9). Oldindan buyurtmada — faqat
       // bajarilishdan 90 daqiqa oldin ochilgach (kunlar oldin chaqirilmasin); oynagacha — «tayyor» bosilganda.
@@ -1483,7 +1500,11 @@ function attachRestaurantOrders(exportsObj, deps) {
   exportsObj.restaurantRejectOrder = functions.https.onCall(async (data, context) => {
     const uid = requirePhoneUid(context);
     const orderId = str(data && data.orderId, 64);
-    const reason = str(data && data.reason, 200) || 'Restoran rad etdi';
+    // Sabab KODI (ega 2026-11-29: «сабаблар код сифатида, клиентда таржима»): `reasonCode` ro'yxatdan;
+    // yo'q/noto'g'ri (eski ilova faqat matn yuboradi) — `other`. `reason` — ixtiyoriy izoh (restoran so'zi).
+    const reasonCode = REJECT_REASON_CODES.includes(data && data.reasonCode) ? data.reasonCode : 'other';
+    const note = str(data && data.reason, 200);
+    const reason = note ? `${reasonCode}:${note}` : reasonCode;
     const orderRef = db.collection(ORDERS).doc(orderId);
     const out = await db.runTransaction(async (t) => {
       const od = await getOrderInTx(t, orderRef);
@@ -1495,15 +1516,18 @@ function attachRestaurantOrders(exportsObj, deps) {
       const routeSnap = routeRef ? await t.get(routeRef) : null;
       const refund = commitFeeInTx(t, prep, { orderId, actorId: uid });
       t.delete(db.collection(COURIER_LIVE).doc(orderId)); // kuryer nuqtasi qolib ketmasin (S6, 40-qoida)
-      t.update(orderRef, statusPatch(RS.rejected, { rejectedAt: ts(), rejectedBy: uid, rejectReason: reason, 'avaFee.refunded': refund.applied, 'avaFee.refundedAt': refund.applied ? ts() : null }));
+      t.update(orderRef, statusPatch(RS.rejected, {
+        rejectedAt: ts(), rejectedBy: uid, rejectReason: note, rejectReasonCode: reasonCode,
+        'avaFee.refunded': refund.applied, 'avaFee.refundedAt': refund.applied ? ts() : null,
+      }));
       detachFromRouteInTx(t, routeRef, routeSnap, orderId, 'restaurant_rejected');
       addEvent(t, orderRef, { from, to: RS.rejected, actor: 'restaurant', actorId: uid, reason, meta: { refundAmount: refund.amount } });
       return { ok: true, customerUid: od.userPhone, courierId: od.courierId };
     });
     if (!out.idempotent) {
       log('reject', { orderId, userId: uid, result: 'ok' });
-      if (out.customerUid) await notifyCustomer(canonicalUid(out.customerUid), { title: 'Buyurtma rad etildi', body: reason, orderId });
-      if (out.courierId) await notifyCustomer(canonicalUid(out.courierId), { title: 'Buyurtma bekor bo\'ldi', body: 'Restoran buyurtmani rad etdi', orderId });
+      if (out.customerUid) await notifyI18n(out.customerUid, 'rest_c_rejected', (lang) => ({ reason: reasonText(lang, reasonCode, note) }), { orderId });
+      if (out.courierId) await notifyCourierI18n(out.courierId, 'rest_k_restaurant_rejected', {}, orderId);
     }
     return { ok: true, idempotent: !!out.idempotent };
   });
@@ -1528,8 +1552,8 @@ function attachRestaurantOrders(exportsObj, deps) {
     });
     let couriersNotified = 0;
     if (!out.idempotent) {
-      if (out.courierId) await notifyCustomer(canonicalUid(out.courierId), { title: '🍽 Buyurtma tayyor', body: 'Restorandan olib ketishingiz mumkin', orderId });
-      if (out.deliveryMode === 'pickup' && out.customerUid) await notifyCustomer(canonicalUid(out.customerUid), { title: '🍽 Buyurtmangiz tayyor', body: 'Olib ketishingiz mumkin', orderId });
+      if (out.courierId) await notifyCourierI18n(out.courierId, 'rest_k_ready', {}, orderId);
+      if (out.deliveryMode === 'pickup' && out.customerUid) await notifyI18n(out.customerUid, 'rest_c_ready_pickup', {}, { orderId });
       // Kuryer hali olmagan — yaqinlarga yana taklif (shoshilinch).
       if (!out.courierId) couriersNotified = (await notifyNearbyCouriers(orderId, out.od || {}, 'ready')).notified;
     }
@@ -1570,7 +1594,7 @@ function attachRestaurantOrders(exportsObj, deps) {
       t.set(db.collection(CUSTOMER_STATS).doc(canonicalUid(String(od.userPhone || ''))), { completedCount: inc(1), updatedAt: ts() }, { merge: true });
       return { ok: true, customerUid: od.userPhone };
     });
-    if (!out.idempotent && out.customerUid) await notifyCustomer(canonicalUid(out.customerUid), { title: '✅ Buyurtma yetkazildi', body: 'Yoqimli ishtaha!', orderId });
+    if (!out.idempotent && out.customerUid) await notifyI18n(out.customerUid, 'rest_c_delivered', {}, { orderId });
     return { ok: true };
   });
 
@@ -1602,6 +1626,11 @@ function attachRestaurantOrders(exportsObj, deps) {
     const prefsSnap = await db.collection(COURIER_PREFS).doc(courierId).get();
     const prefs = prefsSnap.exists ? (prefsSnap.data() || {}) : {};
     const buyoutLimit = prefs.buyoutEnabled === true ? intOr(prefs.buyoutLimit, 0, 0, 100000000) : 0;
+    // Ega 2026-11-29: «ресторан нуқтасидан қабул қилувчи нуқтасигача курьерга олдиндан кўрсатилсин».
+    // Eng kam oshkoralik: mijoz nuqtasi FAQAT (1) admin tasdiqlagan (`approved`) kuryerga, (2) kuryer o'z joyini
+    // yuborganda va buyurtma radius ichida bo'lsa, (3) ~110 m aniqlikda (DROP_PREVIEW_DECIMALS) beriladi.
+    // Telefon, ism, matnli manzil — olishdan oldin HECH QACHON yo'q (aniq nuqta va manzil — olgandan keyin).
+    const dropAllowed = hasLoc && (await courierAuthOf().capabilityStatus(courierId)) === 'approved';
 
     const snap = await db.collection(ORDERS)
       .where('type', '==', 'restaurant')
@@ -1628,7 +1657,13 @@ function attachRestaurantOrders(exportsObj, deps) {
         courierToRestaurantM = tariff.haversineMeters(lat, lng, rLat, rLng);
         if (courierToRestaurantM > radiusKm * 1000) continue;
       }
+      const dLat = num(od.lat);
+      const dLng = num(od.lng);
+      const drop = dropAllowed && courierToRestaurantM != null && dLat != null && dLng != null && validLatLng(dLat, dLng)
+        ? { dropLat: roundCoord(dLat, DROP_PREVIEW_DECIMALS), dropLng: roundCoord(dLng, DROP_PREVIEW_DECIMALS) }
+        : null;
       orders.push({
+        ...(drop || { dropHidden: true }),
         id: doc.id,
         restaurantId: od.restaurantId,
         restaurantName: od.restaurantName || '',
@@ -1714,8 +1749,8 @@ function attachRestaurantOrders(exportsObj, deps) {
     });
     if (!out.idempotent) {
       log('claim', { orderId, restaurantId: out.restaurantId, userId: courierId, result: 'ok', routeId: out.routeId, durationMs: Date.now() - t0 });
-      await notifyMembers(String(out.restaurantId), { title: '🛵 Kuryer biriktirildi', body: 'Kuryer buyurtmani olishga kelmoqda', orderId });
-      if (out.customerUid) await notifyCustomer(canonicalUid(out.customerUid), { title: '🛵 Kuryer topildi', body: 'Buyurtmangizni kuryer yetkazadi', orderId });
+      await notifyMembersI18n(String(out.restaurantId), 'rest_r_courier_assigned', {}, orderId);
+      if (out.customerUid) await notifyI18n(out.customerUid, 'rest_c_courier_found', {}, { orderId });
     }
     return { ok: true, routeId: out.routeId, idempotent: !!out.idempotent };
   });
@@ -1756,7 +1791,7 @@ function attachRestaurantOrders(exportsObj, deps) {
       log('pickup', { orderId, userId: courierId, result: 'denied', errorCode: 'PICKUP_CODE_MISMATCH' });
       throw fail('failed-precondition', 'PICKUP_CODE_MISMATCH', { attemptsLeft: out.left });
     }
-    if (!out.idempotent && out.customerUid) await notifyCustomer(canonicalUid(out.customerUid), { title: '🛵 Buyurtma yo\'lda', body: 'Kuryer restorandan olib chiqdi', orderId });
+    if (!out.idempotent && out.customerUid) await notifyI18n(out.customerUid, 'rest_c_picked', {}, { orderId });
     return { ok: true };
   });
 
@@ -1775,8 +1810,12 @@ function attachRestaurantOrders(exportsObj, deps) {
       addEvent(t, orderRef, { from: RS.picked, to: RS.arrived, actor: 'courier', actorId: courierId });
       return { ok: true, customerUid: od.userPhone };
     });
-    if (!out.idempotent && out.customerUid && notifyCourierArrivedToCustomer) {
-      try { await notifyCourierArrivedToCustomer(out.customerUid, { orderId, module: MODULE_ID }); } catch (e) { console.error('restaurant arrive notify:', e.message || e); }
+    // Avval umumiy `notifyCourierArrivedToCustomer` (faqat kirill). Endi 3 tilda; `type: courier_arrived` +
+    // `ring` + kanal saqlanadi (ilova qo'ng'iroq chaladi), `module: restaurants` — push restoran buyurtma ekranini ochadi.
+    if (!out.idempotent && out.customerUid) {
+      await notifyI18n(out.customerUid, 'rest_c_courier_arrived', {}, {
+        orderId, dataType: 'courier_arrived', data: { ring: '1', module: MODULE_ID }, channelId: 'courier_arrival_alarm',
+      });
     }
     return { ok: true };
   });
@@ -1985,7 +2024,7 @@ function attachRestaurantOrders(exportsObj, deps) {
         const strike = ['customer_absent', 'customer_refused'].includes(failReason);
         t.update(orderRef, statusPatch(RS.deliveryFailed, {
           failedAt: ts(), courierId, failReason, 'avaFee.refunded': refund.applied, 'avaFee.refundedAt': refund.applied ? ts() : null,
-          rejectReason: `delivery_failed:${failReason}`,
+          rejectReason: `delivery_failed:${failReason}`, rejectReasonCode: 'delivery_failed',
           ...clearMarker,
           ...resolution,
           ...(confirmStep ? customerConfirm.confirmedPatch(confirmStep, courierId) : {}),
@@ -2129,9 +2168,9 @@ function attachRestaurantOrders(exportsObj, deps) {
     log('complete', { orderId, restaurantId: out.restaurantId, userId: courierId, result: outcome, walletPaid: out.result.walletPaid, durationMs: Date.now() - t0 });
     if (outcome === 'delivered') {
       await settleCashShares(out.sharePendingIds);
-      await notifyCustomer(out.customerUid, { title: '✅ Buyurtma yetkazildi', body: 'Yoqimli ishtaha!', orderId });
+      await notifyI18n(out.customerUid, 'rest_c_delivered', {}, { orderId });
     } else {
-      await notifyMembers(String(out.restaurantId), { title: 'Yetkazib bo\'lmadi', body: 'Kuryer buyurtmani yetkaza olmadi', orderId });
+      await notifyMembersI18n(String(out.restaurantId), 'rest_r_delivery_failed', {}, orderId);
     }
     return out.result;
   });
@@ -2221,16 +2260,20 @@ function attachRestaurantOrders(exportsObj, deps) {
     });
   }
 
-  /** Xabar: 3 tilda, har qabul qiluvchining `appLang` iga qarab. Xato asosiy oqimni to'xtatmaydi. */
+  /**
+   * Xabar: 3 tilda, har qabul qiluvchining `appLang` iga qarab. Xato asosiy oqimni to'xtatmaydi.
+   * `params` funksiya bo'lsa — `(lang) => params` (tilga bog'liq qism, masalan sabab matni).
+   */
   async function notifyI18n(userId, key, params, extra) {
     try {
       if (!userId) return;
       const lang = await i18n.langOfPhone(db, userId);
-      const m = i18n.render(key, lang, params || {});
+      const p = typeof params === 'function' ? params(lang) : (params || {});
+      const m = i18n.render(key, lang, p);
       await notifyUserInApp({
         userId: canonicalUid(String(userId)), title: m.title, body: m.body, category: 'order', source: 'restaurant_order',
         extraNews: { orderId: String(extra.orderId || ''), orderType: 'restaurant' },
-        dataType: 'restaurant_order', screen: extra.screen || 'orders',
+        dataType: extra.dataType || 'restaurant_order', screen: extra.screen || 'orders',
         extraData: { orderId: extra.orderId, ...(extra.data || {}) },
         ...(extra.channelId ? { channelId: extra.channelId } : {}),
       });
@@ -2250,16 +2293,21 @@ function attachRestaurantOrders(exportsObj, deps) {
     }
   }
 
+  /** Kuryerga: push bosilsa kuryer paneli ochiladi (`screen: courier`), mijoz buyurtma ekrani emas. */
+  function notifyCourierI18n(courierId, key, params, orderId) {
+    return notifyI18n(courierId, key, params, { orderId, screen: 'courier' });
+  }
+
   async function afterFailedFinal(orderId, out, by) {
     log('delivery_failed_final', { orderId, restaurantId: out.restaurantId, result: 'delivery_failed', by, refundAmount: out.result.refundAmount });
     await notifyMembersI18n(out.restaurantId, 'restaurant_delivery_failed_final', {}, orderId);
-    if (out.courierId) await notifyI18n(out.courierId, 'courier_delivery_failed_final', {}, { orderId });
+    if (out.courierId) await notifyCourierI18n(out.courierId, 'courier_delivery_failed_final', {}, orderId);
     if (by !== 'customer' && out.customerUid) await notifyI18n(out.customerUid, 'customer_delivery_failed_final', {}, { orderId });
   }
 
   async function afterContinue(orderId, od, marker, by) {
     log('delivery_failed_continue', { orderId, restaurantId: od.restaurantId, result: 'continue', by });
-    if (marker.courierId) await notifyI18n(marker.courierId, 'courier_delivery_failed_continue', {}, { orderId });
+    if (marker.courierId) await notifyCourierI18n(marker.courierId, 'courier_delivery_failed_continue', {}, orderId);
     if (by !== 'customer' && od.userPhone) await notifyI18n(od.userPhone, 'customer_delivery_failed_continue', {}, { orderId });
   }
 
@@ -2676,7 +2724,7 @@ function attachRestaurantOrders(exportsObj, deps) {
     });
     log('handover_accept', { orderId, userId: courierId.slice(-4), result: out.idempotent ? 'idempotent' : 'ok', durationMs: Date.now() - t0 });
     if (!out.idempotent) {
-      await notifyI18n(out.fromCourier, 'courier_handover_done', {}, { orderId });
+      await notifyCourierI18n(out.fromCourier, 'courier_handover_done', {}, orderId);
       await notifyI18n(out.customerUid, 'customer_courier_changed', {}, { orderId });
     }
     return { ok: true, orderId, ...(out.idempotent ? { idempotent: true } : {}) };
@@ -2756,7 +2804,7 @@ function attachRestaurantOrders(exportsObj, deps) {
     }
     log('handover_return', { orderId, userId: uid.slice(-4), result: out.idempotent ? 'idempotent' : 'ok', durationMs: Date.now() - t0 });
     if (!out.idempotent) {
-      await notifyI18n(out.fromCourier, 'courier_return_done', {}, { orderId });
+      await notifyCourierI18n(out.fromCourier, 'courier_return_done', {}, orderId);
       await notifyNearbyCouriers(orderId, out.od, 'ready');
     }
     return { ok: true, ...(out.idempotent ? { idempotent: true } : { searchUntilMs: out.untilMs, buyoutReturnDue: out.buyoutPaid }) };
@@ -2783,7 +2831,7 @@ function attachRestaurantOrders(exportsObj, deps) {
       const prep = await prepareFeeInTx(t, od, orderRef.id, false);
       const refund = commitFeeInTx(t, prep, { orderId: orderRef.id, actorId: 'system' });
       t.update(orderRef, statusPatch(RS.rejected, {
-        rejectedAt: ts(), rejectedBy: 'system', rejectReason: 'no_courier_after_return', returnSearchUntil: delField(),
+        rejectedAt: ts(), rejectedBy: 'system', rejectReason: 'no_courier_after_return', rejectReasonCode: 'no_courier_after_return', returnSearchUntil: delField(),
         'avaFee.refunded': refund.applied, 'avaFee.refundedAt': refund.applied ? ts() : null,
       }));
       addEvent(t, orderRef, { from: od.restaurantStatus, to: RS.rejected, actor: 'system', reason: 'no_courier_after_return', meta: { refundAmount: refund.amount } });
@@ -2830,7 +2878,7 @@ function attachRestaurantOrders(exportsObj, deps) {
       const rRef = db.collection(RESTAURANTS).doc(String(od.restaurantId || ''));
       const rSnap = await t.get(rRef);
       const streak = (rSnap.exists ? Number((rSnap.data() || {}).timeoutStreak) || 0 : 0) + 1;
-      t.update(orderRef, statusPatch(RS.rejected, { rejectedAt: ts(), rejectedBy: 'system', rejectReason: 'timeout' }));
+      t.update(orderRef, statusPatch(RS.rejected, { rejectedAt: ts(), rejectedBy: 'system', rejectReason: 'timeout', rejectReasonCode: 'timeout' }));
       addEvent(t, orderRef, { from: RS.placed, to: RS.rejected, actor: 'system', reason: 'timeout' });
       if (rSnap.exists) {
         const pause = streak >= AUTO_PAUSE_AFTER_TIMEOUTS;
@@ -2858,7 +2906,7 @@ function attachRestaurantOrders(exportsObj, deps) {
         if (!r) continue;
         expired += 1;
         log('expire', { orderId: r.orderId, restaurantId: r.restaurantId, result: 'rejected_timeout', streak: r.streak });
-        await notifyCustomer(canonicalUid(String(r.customerUid || '')), { title: 'Restoran javob bermadi', body: 'Buyurtma qabul qilinmadi — boshqa restoranni tanlang', orderId: r.orderId });
+        await notifyI18n(String(r.customerUid || ''), 'rest_c_timeout', {}, { orderId: r.orderId });
       } catch (e) {
         console.error('restaurant expire:', doc.id, e.message || e);
       }
@@ -2909,5 +2957,6 @@ module.exports = {
   EARNINGS_ACCOUNT, MODULE_ID,
   // «Yetkazilmadi» sabablari — boshqa modullar (delivery_failed.js) ham shuni ishlatadi (7-qoida).
   FAIL_REASONS,
+  REJECT_REASON_CODES, DROP_PREVIEW_DECIMALS, courierOfferText,
   computeCourierShares, HANDOVER_TTL_MIN, RETURN_SEARCH_MIN, HANDOVER_CODE_ATTEMPTS,
 };

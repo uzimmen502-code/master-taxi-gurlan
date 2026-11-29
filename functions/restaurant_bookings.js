@@ -34,6 +34,7 @@
 'use strict';
 
 const crypto = require('crypto');
+const i18n = require('./notif_i18n');
 
 const BOOKINGS = 'restaurant_bookings';
 const EVENTS = 'events';
@@ -284,21 +285,32 @@ function attachRestaurantBookings(exportsObj, deps) {
   }
 
   // ── Notifications (best-effort, tranzaksiyadan tashqarida) ──────────────
-  async function notifyMembers(restaurantId, { title, body, bookingId }) {
+  // Ega 2026-11-29: 3 tilda, qabul qiluvchining `appLang` iga qarab (`notif_i18n.js` `rest_bk_*`).
+  // `params` funksiya bo'lsa — `(lang) => params` (tilga bog'liq qism: restoran nomi zaxirasi, sabab).
+  async function renderFor(uid, key, params) {
+    const lang = await i18n.langOfPhone(db, uid);
+    return i18n.render(key, lang, typeof params === 'function' ? params(lang) : (params || {}));
+  }
+
+  async function notifyMembers(restaurantId, key, params, bookingId) {
     try {
       const ms = await db.collection(RESTAURANTS).doc(restaurantId).collection(MEMBERS).limit(10).get();
-      await Promise.all(ms.docs.map((m) => notifyUserInApp({
-        userId: m.id, title, body, category: 'order', source: 'restaurant_booking',
-        extraNews: { bookingId: String(bookingId || ''), orderType: 'restaurant_booking' },
-        dataType: 'restaurant_booking', screen: 'restaurant_orders', extraData: { bookingId, restaurantId },
-      })));
+      await Promise.all(ms.docs.map(async (m) => {
+        const { title, body } = await renderFor(m.id, key, params);
+        await notifyUserInApp({
+          userId: m.id, title, body, category: 'order', source: 'restaurant_booking',
+          extraNews: { bookingId: String(bookingId || ''), orderType: 'restaurant_booking' },
+          dataType: 'restaurant_booking', screen: 'restaurant_orders', extraData: { bookingId, restaurantId },
+        });
+      }));
     } catch (e) {
       console.error('booking notifyMembers:', e.message || e);
     }
   }
 
-  async function notifyGuest(uid, { title, body, bookingId }) {
+  async function notifyGuest(uid, key, params, bookingId) {
     try {
+      const { title, body } = await renderFor(uid, key, params);
       await notifyUserInApp({
         userId: uid, title, body, category: 'order', source: 'restaurant_booking',
         extraNews: { bookingId: String(bookingId || ''), orderType: 'restaurant_booking' },
@@ -308,6 +320,7 @@ function attachRestaurantBookings(exportsObj, deps) {
       console.error('booking notifyGuest:', e.message || e);
     }
   }
+  const nameOr = (name) => (lang) => ({ name: name || i18n.fragment('restaurant_default', lang) });
 
   // ═══════════════════════════════════════════════════════════════════════
   // MIJOZ: so'rov
@@ -415,11 +428,7 @@ function attachRestaurantBookings(exportsObj, deps) {
 
     if (!out.duplicate) {
       log('place', { bookingId, restaurantId, result: 'ok', guests, durationMs: Date.now() - t0 });
-      await notifyMembers(restaurantId, {
-        title: '🍽 Yangi stol bron so\'rovi',
-        body: `${guests} kishi · ${tashkentLabel(new Date(startMs))}`,
-        bookingId,
-      });
+      await notifyMembers(restaurantId, 'rest_bk_r_new', { guests, when: tashkentLabel(new Date(startMs)) }, bookingId);
     }
     return { ok: true, bookingId, status: out.status, feeAmount: out.feeAmount, duplicate: !!out.duplicate };
   });
@@ -512,9 +521,8 @@ function attachRestaurantBookings(exportsObj, deps) {
     }), 'accept', bookingId);
     log('accept', { bookingId, userId: uid, result: 'ok', feeAmount: out.feeAmount, idempotent: !!out.idempotent, durationMs: Date.now() - t0 });
     if (!out.idempotent && out.guestUid) {
-      await notifyGuest(canonicalUid(out.guestUid), {
-        title: '✅ Stol bron qilindi', body: `${out.name || 'Restoran'} · ${tashkentLabel(new Date(out.startMs))}`, bookingId,
-      });
+      await notifyGuest(canonicalUid(out.guestUid), 'rest_bk_g_confirmed',
+        (lang) => ({ ...nameOr(out.name)(lang), when: tashkentLabel(new Date(out.startMs)) }), bookingId);
     }
     return { ok: true, feeAmount: out.feeAmount, idempotent: !!out.idempotent };
   });
@@ -524,7 +532,8 @@ function attachRestaurantBookings(exportsObj, deps) {
     const uid = requirePhoneUid(context);
     const bookingId = str(data && data.bookingId, 64);
     if (!bookingId) throw fail('invalid-argument', 'BOOKING_ID_REQUIRED');
-    const reason = str(data && data.reason, 200) || 'Restoran rad etdi';
+    const note = str(data && data.reason, 200);
+    const reason = note || 'Restoran rad etdi';
     const bookingRef = db.collection(BOOKINGS).doc(bookingId);
     const out = await runWithRetry(() => db.runTransaction(async (t) => {
       const snap = await t.get(bookingRef);
@@ -539,7 +548,7 @@ function attachRestaurantBookings(exportsObj, deps) {
     }), 'reject', bookingId);
     if (!out.idempotent) {
       log('reject', { bookingId, userId: uid, result: 'ok' });
-      if (out.guestUid) await notifyGuest(canonicalUid(out.guestUid), { title: 'Bron rad etildi', body: reason, bookingId });
+      if (out.guestUid) await notifyGuest(canonicalUid(out.guestUid), 'rest_bk_g_rejected', (lang) => ({ reason: note || i18n.fragment('booking_rejected_default', lang) }), bookingId);
     }
     return { ok: true, idempotent: !!out.idempotent };
   });
@@ -581,7 +590,7 @@ function attachRestaurantBookings(exportsObj, deps) {
     if (!out.idempotent) {
       log('restaurant_cancel', { bookingId, restaurantId: out.restaurantId, userId: uid, result: 'ok', disabled: out.disabled });
       if (out.guestUid) {
-        await notifyGuest(canonicalUid(out.guestUid), { title: 'Bron bekor qilindi', body: `${out.name || 'Restoran'} · ${tashkentLabel(new Date(out.startMs))}`, bookingId });
+        await notifyGuest(canonicalUid(out.guestUid), 'rest_bk_g_cancelled', (lang) => ({ ...nameOr(out.name)(lang), when: tashkentLabel(new Date(out.startMs)) }), bookingId);
       }
     }
     return { ok: true, idempotent: !!out.idempotent, bookingsDisabled: !!out.disabled };
@@ -606,7 +615,7 @@ function attachRestaurantBookings(exportsObj, deps) {
     }), 'guest_cancel', bookingId);
     if (!out.idempotent) {
       log('guest_cancel', { bookingId, restaurantId: out.restaurantId, userId: uid, result: 'ok' });
-      await notifyMembers(out.restaurantId, { title: 'Bron bekor qilindi', body: `${out.guests} kishi · ${tashkentLabel(new Date(out.startMs))}`, bookingId });
+      await notifyMembers(out.restaurantId, 'rest_bk_r_cancelled', { guests: out.guests, when: tashkentLabel(new Date(out.startMs)) }, bookingId);
     }
     return { ok: true, idempotent: !!out.idempotent };
   });
@@ -727,7 +736,7 @@ function attachRestaurantBookings(exportsObj, deps) {
         if (!r) continue;
         expired += 1;
         log('expire', { bookingId: doc.id, result: 'expired' });
-        if (r.guestUid) await notifyGuest(canonicalUid(String(r.guestUid)), { title: 'Restoran javob bermadi', body: 'Bron qabul qilinmadi — boshqa vaqt yoki restoranni tanlang', bookingId: doc.id });
+        if (r.guestUid) await notifyGuest(canonicalUid(String(r.guestUid)), 'rest_bk_g_timeout', {}, doc.id);
       } catch (e) {
         console.error('booking expire:', doc.id, e.message || e);
       }

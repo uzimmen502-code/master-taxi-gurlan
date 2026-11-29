@@ -128,6 +128,22 @@ check('P12 users hujjat ID nomzodlari (findUserDocByPhone tartibi)', () => {
   assert.notStrictEqual(t.i18n.uz_Cyrl.title, q.texts('web_login').i18n.uz_Cyrl.title);
 });
 
+check('P13 ega 2026-11-29: chegara user 7 / admin 10; eng eski(lar) yopiladi; muddati o\'tganlar sanalmaydi', () => {
+  assert.strictEqual(q.maxSessionsFor('user'), 7);
+  assert.strictEqual(q.maxSessionsFor('admin'), 10);
+  assert.strictEqual(q.maxSessionsFor(undefined), 7);
+  const mk = (n, base = 100) => Array.from({ length: n }, (_, i) => ({ id: `s${i}`, createdAtMs: base + i, expiresAtMs: 0 }));
+  assert.deepStrictEqual(q.planSessionSlots(mk(6), 1000, 7), { expired: [], evict: [], keep: 6 }, '7-kirish — hech kim yopilmaydi');
+  assert.deepStrictEqual(q.planSessionSlots(mk(7), 1000, 7).evict, ['s0'], '8-kirish — eng eskisi');
+  assert.deepStrictEqual(q.planSessionSlots(mk(9).reverse(), 1000, 7).evict, ['s0', 's1', 's2'], 'tartibsiz kirish ham');
+  assert.deepStrictEqual(q.planSessionSlots(mk(10), 1000, 10).evict, ['s0'], '11-admin');
+  const withExpired = [...mk(7), { id: 'old', createdAtMs: 1, expiresAtMs: 999 }];
+  const p = q.planSessionSlots(withExpired, 1000, 7);
+  assert.deepStrictEqual(p.expired, ['old']);
+  assert.deepStrictEqual(p.evict, ['s0']);
+  assert.deepStrictEqual(q.planSessionSlots([], 1000, 7), { expired: [], evict: [], keep: 0 });
+});
+
 const passed = results.filter(Boolean).length;
 console.log(`\n${passed}/${results.length} passed`);
 process.exit(passed === results.length ? 0 : 1);

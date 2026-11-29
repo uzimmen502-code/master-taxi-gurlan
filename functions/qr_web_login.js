@@ -20,7 +20,9 @@
  *     heartbeat bilan yashaydi (`qrWebSessionHeartbeat`, PROPOSED: har 5 daq., 15 daq. jim qolsa —
  *     expired). Telefondan «Компьютерни тизимдан чиқариш» → revoked + hisob refresh token'lari bekor
  *     (telefon o'zi darhol qayta kiradi); web sessiya hujjatini tinglab darhol chiqadi.
- *  6. «Битта рақам 1 та компьютер»: yangi consume oldingisini shu tranzaksiyada almashtiradi.
+ *  6. Ega 2026-11-29: bitta raqam bilan oddiy web — 7 tagacha, admin panel — 10 tagacha faol sessiya
+ *     (har target alohida, QR_WEB.MAX_ACTIVE_SESSIONS — yagona manba). Chegaradan oshsa — shu target'ning
+ *     ENG ESKI sessiyasi shu tranzaksiyada `revoked` (revokedBy `replaced_oldest`; «эскиси ёпилсин»).
  *
  * Holatlar (yagona manba — QR_STATES / canTransitionQr): pending → scanned → approved → consumed;
  * istalgan faol holat → expired; scanned → rejected; pending/scanned → cancelled.
@@ -36,9 +38,9 @@
  * (`admin_pin.PANEL_ROLES`), rol tekshiruvi peek, approve, consume va har heartbeat'da (tranzaksiya ichida).
  * Telefon tasdiqlashda `confirmTarget: 'admin'` yuborishi shart — eski ilova (umumiy «Компьютерда
  * кириш» matni) admin QR'ni tasdiqlay olmaydi (aldab tasdiqlatishdan himoya). Audit: device_binding_events
- * (channel `qr_admin`) + `admin_audit` kind `admin_qr_login`. «1 raqam = 1 kompyuter» har target uchun
- * alohida (PROPOSED: foydalanuvchi web + admin web birga yashay oladi). Bosqich: umumiy `stage` +
- * `adminEnabled: false` — faqat admin QR'ni o'chiruvchi kalit (PROPOSED; maydon yo'q = yoqiq).
+ * (channel `qr_admin`) + `admin_audit` kind `admin_qr_login`. Sessiya chegarasi har target uchun alohida
+ * (ega tasdiqladi 2026-11-29). Bosqich: umumiy `stage` + `adminEnabled: false` — faqat admin QR'ni
+ * o'chiruvchi kalit (ega tasdiqladi; maydon yo'q = yoqiq). Kirish xabari — faqat shu adminning o'ziga.
  */
 'use strict';
 
@@ -55,10 +57,11 @@ const QR_WEB = Object.freeze({
   HEARTBEAT_INTERVAL_MS: 5 * 60 * 1000,
   IDLE_TIMEOUT_MS: 15 * 60 * 1000,
   /**
-   * Ega 2026-11-28: «битта рақам 1 та компьютер». Yangi consume — oldingi faol web sessiya(lar)
-   * shu tranzaksiyada `revoked` (revokedBy `replaced`). Almashtirish (rad etish emas) — PROPOSED.
+   * Ega 2026-11-29: «Админ учун: 1 та телефон орқали 10 тагача веб Админ очилсин. Оддий фойдаланувчи
+   * учун: 1 та телефон орқали 7 тагача веб версия очилсин», «эскиси ёпилсин». Har target alohida
+   * sanaladi; oshsa — eng eski(lar) revoked (`replaced_oldest`). Avvalgi «1 raqam = 1 kompyuter» bekor.
    */
-  MAX_ACTIVE_SESSIONS: 1,
+  MAX_ACTIVE_SESSIONS: Object.freeze({ user: 7, admin: 10 }),
   RATE_WINDOW_MS: 60 * 60 * 1000,
   /** CGNAT: UZ mobil operatorlarida ko'p abonent bitta IP'da; bitta QR sahifasi soatiga ≤6 ta. */
   RATE_START_PER_IP: 120,
@@ -69,13 +72,22 @@ const QR_WEB = Object.freeze({
   RATE_HEARTBEAT_PER_SESSION: 40,
   // Ega 2026-11-28: QR tasdig'idan keyin pul chiqimi bloki YO'Q («тасдиқлаяптику ўзи эканлигини»).
   // Telefon bog'lanishidagi yangi qurilma 24 soat qoidasi o'zgarmagan (device_security.js).
-  LIST_LIMIT: 20,
+  /** Ro'yxat (7 user + 10 admin + zaxira). */
+  LIST_LIMIT: 30,
+  /** Consume tranzaksiyasida o'qiladigan faol sessiyalar chegarasi (muddati o'tganlari shu yerda yopiladi). */
+  CONSUME_SCAN_LIMIT: 60,
 });
 
 const QR_COL = Object.freeze({
   SESSIONS: 'qr_login_sessions',
   WATCH: 'qr_login_watch',
   WEB_SESSIONS: 'qr_web_sessions',
+  /**
+   * `{phone}_{target}` — faqat server (rules'da match yo'q). Parallel consume'larni ketma-ket qiladi:
+   * har consume tranzaksiyasi shu hujjatni o'qib-yozadi (aks holda ikkala tranzaksiya bir xil 6 ta
+   * sessiyani ko'rib, chegara 7 dan oshib ketardi).
+   */
+  SLOTS: 'qr_web_slots',
   CONFIG: ['server_config', 'qr_web_login'],
 });
 
@@ -222,6 +234,28 @@ function adminTargetAllowed(cfg) {
   return normalizeStage(cfg) !== 'off' && !(cfg && cfg.adminEnabled === false);
 }
 
+/** Target uchun faol sessiya chegarasi (QR_WEB.MAX_ACTIVE_SESSIONS — yagona manba). */
+function maxSessionsFor(target) {
+  return QR_WEB.MAX_ACTIVE_SESSIONS[normalizeTarget(target)];
+}
+
+/**
+ * Yangi sessiya qo'shilishidan oldin: muddati o'tgan «active»lar (`expired`) va chegaradan oshsa
+ * yopiladigan ENG ESKI(lar) (`evict`). Kirish: shu target'ning status=active hujjatlari
+ * `[{id, createdAtMs, expiresAtMs}]`. Yangi sessiya bilan birga faol soni ≤ max bo'ladi.
+ */
+function planSessionSlots(items, nowMs, max) {
+  const expired = [];
+  const live = [];
+  for (const it of items || []) {
+    if (it.expiresAtMs > 0 && it.expiresAtMs <= nowMs) expired.push(it.id);
+    else live.push(it);
+  }
+  live.sort((a, b) => (a.createdAtMs - b.createdAtMs) || String(a.id).localeCompare(String(b.id)));
+  const over = Math.max(0, live.length + 1 - Math.max(1, max));
+  return { expired, evict: live.slice(0, over).map((x) => x.id), keep: live.length - over };
+}
+
 /** `users` hujjat ID nomzodlari (index.js `findUserDocByPhone` bilan bir xil tartib, kanonik telefon uchun). */
 function userDocIdsForPhone(phone) {
   const p = String(phone || '').replace(/\D/g, '');
@@ -362,6 +396,25 @@ function attachQrWebLogin(exports, deps) {
     }
   }
 
+  /**
+   * Consume: bir raqamning parallel kirishlari slot hujjatida to'qnashadi. SDK ABORTED'ni o'zi qayta
+   * uradi; to'qnashuvda bekor qilingan tranzaksiya ba'zan INVALID_ARGUMENT «Transaction is invalid or
+   * closed» (commit BO'LMAGAN) bilan qaytadi — shuni 4 martagacha qayta uramiz (yozuv yo'q = xavfsiz).
+   */
+  async function runTxRetry(fn) {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await db.runTransaction(fn);
+      } catch (e) {
+        const msg = String((e && e.message) || '');
+        const retriable = (e && (e.code === 3 || e.code === 10)) && /Transaction is invalid or closed|ABORTED/i.test(msg);
+        if (!retriable || attempt >= 4) throw e;
+        log({ action: 'tx_retry', attempt, err: msg.slice(0, 80) });
+        await new Promise((r) => setTimeout(r, 50 * attempt + Math.floor(Math.random() * 50)));
+      }
+    }
+  }
+
   /** Umumiy 1 soatlik oyna hisoblagichi (`device_binding_rate`, sof `rateStep`). */
   async function rateLimit(specs) {
     const list = specs.filter((s) => s && s.id);
@@ -474,7 +527,7 @@ function attachQrWebLogin(exports, deps) {
       });
       await batch.commit();
       log({ action: 'qr_start', result: 'ok', sid: sid.slice(0, 8), target });
-      return { sid, secret, watchId, expiresAtMs, qrPayload: qrPayloadFor(sid), ttlMs: QR_WEB.QR_TTL_MS, target };
+      return { sid, secret, watchId, expiresAtMs, qrPayload: qrPayloadFor(sid), ttlMs: QR_WEB.QR_TTL_MS, target, maxSessions: maxSessionsFor(target) };
     });
 
   /** Telefon: QR'ni skanerladi — ma'lumot olish va sessiyani shu raqamga «band qilish». */
@@ -537,6 +590,7 @@ function attachQrWebLogin(exports, deps) {
       return {
         sid,
         target: out.target,
+        maxSessions: maxSessionsFor(out.target),
         status: QR_STATES.SCANNED,
         browserLabel: String(out.x.browserLabel || ''),
         approxCity: String(out.x.approxCity || ''),
@@ -643,7 +697,7 @@ function attachQrWebLogin(exports, deps) {
       const wsid = randomHex(16);
       // Sessiya muddati — heartbeat bilan suriladigan «jimlik» chegarasi (doimiy umr yo'q).
       const sessionExpiresAtMs = now() + QR_WEB.IDLE_TIMEOUT_MS;
-      const out = await db.runTransaction(async (tx) => {
+      const out = await runTxRetry(async (tx) => {
         const s = await tx.get(ref);
         if (!s.exists) return { ok: false, code: 'QR_SESSION_INVALID' };
         const x = s.data() || {};
@@ -672,22 +726,37 @@ function attachQrWebLogin(exports, deps) {
             return { ok: false, code: 'QR_ADMIN_ROLE_REQUIRED', target };
           }
         }
-        // «Битта рақам 1 та компьютер»: oldingi faol sessiyalar shu tranzaksiyada almashtiriladi
-        // (o'qishlar yozuvlardan oldin; parallel consume'lar tranzaksiya to'qnashuvida ketma-ket bo'ladi).
-        // PROPOSED (2026-11-29): har target uchun alohida o'rin — foydalanuvchi web va admin web bir-birini
-        // chiqarib yubormaydi (eski hujjatlarda target yo'q = 'user').
+        // Ega 2026-11-29: user — 7, admin — 10 tagacha faol sessiya (har target alohida; eski hujjatlarda
+        // target yo'q = 'user'). Oshsa — ENG ESKI(lar) shu tranzaksiyada yopiladi. Slot hujjati parallel
+        // consume'larni ketma-ket qiladi (o'qishlar yozuvlardan oldin).
+        const slotRef = db.collection(QR_COL.SLOTS).doc(`${phone}_${target}`);
+        await tx.get(slotRef);
         const prevAll = await tx.get(db.collection(QR_COL.WEB_SESSIONS)
-          .where('phone', '==', phone).where('status', '==', 'active').limit(QR_WEB.LIST_LIMIT));
-        const prev = prevAll.docs.filter((d) => targetOf(d.data() || {}) === target);
+          .where('phone', '==', phone).where('status', '==', 'active').limit(QR_WEB.CONSUME_SCAN_LIMIT));
+        const sameTarget = prevAll.docs.filter((d) => targetOf(d.data() || {}) === target);
+        const nowMs = now();
+        const max = maxSessionsFor(target);
+        const plan = planSessionSlots(sameTarget.map((d) => ({
+          id: d.id, createdAtMs: toMs((d.data() || {}).createdAt), expiresAtMs: toMs((d.data() || {}).expiresAt),
+        })), nowMs, max);
+        const byId = new Map(sameTarget.map((d) => [d.id, d]));
+        for (const id of plan.expired) {
+          tx.set(byId.get(id).ref, { status: 'expired', expiredBy: 'idle', updatedAt: ts() }, { merge: true });
+          sec.logEventInTx(tx, { phone, action: 'qr_web_expired', result: 'idle', requestId: id, channel, actor: 'server' });
+        }
+        const prev = plan.evict.map((id) => byId.get(id));
         for (const d of prev) {
           tx.set(d.ref, {
-            status: 'revoked', revokedBy: 'replaced', replacedBy: wsid, revokedAt: ts(), updatedAt: ts(),
+            status: 'revoked', revokedBy: 'replaced_oldest', replacedBy: wsid, revokedAt: ts(), updatedAt: ts(),
           }, { merge: true });
           sec.logEventInTx(tx, {
             phone, action: 'qr_web_replaced', result: 'revoked', requestId: d.id, channel,
-            actor: 'web', label: (d.data() || {}).browserLabel, note: `by:${wsid}`,
+            actor: 'web', label: (d.data() || {}).browserLabel, note: `by:${wsid}|max:${max}`,
           });
         }
+        tx.set(slotRef, {
+          phone, target, active: plan.keep + 1, max, lastWebSessionId: wsid, updatedAt: ts(),
+        });
         tx.set(ref, { status: QR_STATES.CONSUMED, consumedAt: ts(), webSessionId: wsid, updatedAt: ts() }, { merge: true });
         if (x.watchId) tx.set(db.collection(QR_COL.WATCH).doc(x.watchId), { status: QR_STATES.CONSUMED }, { merge: true });
         tx.set(db.collection(QR_COL.WEB_SESSIONS).doc(wsid), {
@@ -758,7 +827,7 @@ function attachQrWebLogin(exports, deps) {
       return {
         customToken, phone, webSessionId: wsid, sessionExpiresAtMs, replacedSessions: out.replaced,
         heartbeatIntervalMs: QR_WEB.HEARTBEAT_INTERVAL_MS, idleTimeoutMs: QR_WEB.IDLE_TIMEOUT_MS,
-        target, ...(target === QR_TARGETS.ADMIN ? { role: out.role } : {}),
+        target, maxSessions: maxSessionsFor(target), ...(target === QR_TARGETS.ADMIN ? { role: out.role } : {}),
       };
     });
 
@@ -932,6 +1001,8 @@ module.exports = {
   targetOf,
   adminTargetAllowed,
   userDocIdsForPhone,
+  maxSessionsFor,
+  planSessionSlots,
   sha256Hex,
   secretMatches,
   qrPayloadFor,

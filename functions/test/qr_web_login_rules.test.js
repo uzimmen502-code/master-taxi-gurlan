@@ -89,6 +89,12 @@ async function main() {
     await assertFails(owner.collection('qr_web_sessions').doc('w2').set({ phone: OWNER, status: 'active' }));
     await assertFails(adminDb.collection('qr_web_sessions').doc('w1').delete());
   });
+  await check('qr_web_slots (2026-11-29, faqat server): hech kim o\'qiy/yoza olmaydi (match yo\'q)', async () => {
+    for (const d of [unauth, owner, adminDb]) {
+      await assertFails(d.collection('qr_web_slots').doc(`${OWNER}_user`).get());
+      await assertFails(d.collection('qr_web_slots').doc(`${OWNER}_user`).set({ active: 0 }));
+    }
+  });
 
   await testEnv.cleanup();
   const passed = results.filter(Boolean).length;

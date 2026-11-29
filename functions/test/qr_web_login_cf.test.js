@@ -242,23 +242,21 @@ async function main() {
     assert.strictEqual(n, 1);
   });
 
-  await check('Q11b bir vaqtda ikki consume — bitta token; «1 raqam = 1 kompyuter»: oldingi sessiya almashtirildi', async () => {
+  await check('Q11b bir vaqtda ikki consume — bitta token; chegara 7 ichida — oldingi sessiya QOLADI (ega 2026-11-29)', async () => {
     const s = await approvedSession(A, HA);
     const r = await Promise.allSettled([consume(s), consume(s)]);
     const ok = r.filter((x) => x.status === 'fulfilled');
     assert.strictEqual(ok.length, 1, JSON.stringify(r.map((x) => x.status)));
     assert.strictEqual((await db.collection('qr_web_sessions').where('qrSessionId', '==', s.sid).get()).size, 1);
     const winner = ok[0].value;
-    assert.strictEqual(winner.replacedSessions, 1);
-    const old = await get(`qr_web_sessions/${WS1.webSessionId}`);
-    assert.strictEqual(old.status, 'revoked');
-    assert.strictEqual(old.revokedBy, 'replaced');
-    assert.strictEqual(old.replacedBy, winner.webSessionId);
-    await assert.rejects(hb(WS1.webSessionId, A), expectCode('permission-denied', 'QR_WEB_SESSION_INVALID'));
-    assert.ok((await events(A)).some((e) => e.action === 'qr_web_replaced' && e.requestId === WS1.webSessionId));
+    assert.strictEqual(winner.replacedSessions, 0);
+    assert.strictEqual(winner.maxSessions, 7);
+    assert.strictEqual((await get(`qr_web_sessions/${WS1.webSessionId}`)).status, 'active', 'eski kompyuter yopilmaydi');
     const l = await fns.qrWebSessionsList.run({ deviceFingerprintHash: HA }, ctxOf(A));
-    assert.deepStrictEqual(l.items.map((i) => i.webSessionId), [winner.webSessionId]);
-    WS1 = winner; // keyingi testlar shu (yagona faol) sessiya bilan
+    assert.deepStrictEqual(l.items.map((i) => i.webSessionId).sort(), [WS1.webSessionId, winner.webSessionId].sort());
+    // Keyingi testlar uchun bitta faol sessiya qoldiramiz.
+    await fns.qrWebSessionRevoke.run({ self: true, webSessionId: WS1.webSessionId }, ctxOf(A));
+    WS1 = winner;
   });
 
   await check('Q12 muddat: o\'tgan QR — skaner/tasdiq rad, expired; tasdiqdan keyin oyna o\'tsa consume rad', async () => {
@@ -361,28 +359,60 @@ async function main() {
     assert.strictEqual((await get(`qr_web_sessions/${w.webSessionId}`)).status, 'revoked');
   });
 
-  await check('Q18 «1 raqam = 1 kompyuter»: ketma-ket 3 kirish — faqat oxirgisi faol; bir vaqtda 2 xil QR — bitta faol; «all»', async () => {
+  await check('Q18 ega 2026-11-29: bitta raqam — 7 tagacha web; 8-kirish ENG ESKISINI yopadi; parallel kirishlar ≤7; «all»', async () => {
     await db.doc(`device_binding_rate/qa_p_${A}`).delete(); // 20/soat chegarasi alohida (Q21-turi) tekshiriladi
+    const act0 = await db.collection('qr_web_sessions').where('phone', '==', A).where('status', '==', 'active').get();
+    assert.strictEqual(act0.size, 0);
     const ws = [];
-    for (let i = 0; i < 3; i += 1) ws.push(await consume(await approvedSession(A, HA)));
-    for (const w of ws.slice(0, 2)) assert.strictEqual((await get(`qr_web_sessions/${w.webSessionId}`)).status, 'revoked');
-    assert.strictEqual((await get(`qr_web_sessions/${ws[2].webSessionId}`)).status, 'active');
+    for (let i = 0; i < 7; i += 1) {
+      const w = await consume(await approvedSession(A, HA));
+      assert.strictEqual(w.replacedSessions, 0, `${i + 1}-kirish hech kimni yopmaydi`);
+      ws.push(w);
+    }
     let l = await fns.qrWebSessionsList.run({ deviceFingerprintHash: HA }, ctxOf(A));
-    assert.deepStrictEqual(l.items.map((i) => i.webSessionId), [ws[2].webSessionId]);
+    assert.strictEqual(l.items.length, 7);
+    const w8 = await consume(await approvedSession(A, HA));
+    assert.strictEqual(w8.replacedSessions, 1);
+    const oldest = await get(`qr_web_sessions/${ws[0].webSessionId}`);
+    assert.strictEqual(oldest.status, 'revoked');
+    assert.strictEqual(oldest.revokedBy, 'replaced_oldest');
+    assert.strictEqual(oldest.replacedBy, w8.webSessionId);
+    await assert.rejects(hb(ws[0].webSessionId, A), expectCode('permission-denied', 'QR_WEB_SESSION_INVALID'));
+    for (const w of ws.slice(1)) assert.strictEqual((await get(`qr_web_sessions/${w.webSessionId}`)).status, 'active');
+    assert.ok((await events(A)).some((e) => e.action === 'qr_web_replaced' && e.requestId === ws[0].webSessionId));
+    l = await fns.qrWebSessionsList.run({ deviceFingerprintHash: HA }, ctxOf(A));
+    assert.strictEqual(l.items.length, 7);
+    assert.ok(!l.items.some((i) => i.webSessionId === ws[0].webSessionId));
 
-    const s1 = await approvedSession(A, HA);
-    const s2 = await approvedSession(A, HA);
-    const r = await Promise.allSettled([consume(s1), consume(s2)]);
-    assert.strictEqual(r.filter((x) => x.status === 'fulfilled').length, 2, 'ikkalasi ham kiradi (almashtirish)');
+    await db.doc(`device_binding_rate/qa_p_${A}`).delete();
+    const ss = [];
+    for (let i = 0; i < 3; i += 1) ss.push(await approvedSession(A, HA));
+    const r = await Promise.allSettled(ss.map((s) => consume(s)));
+    assert.strictEqual(r.filter((x) => x.status === 'fulfilled').length, 3, JSON.stringify(r.map((x) => x.reason && x.reason.message)));
     const act = await db.collection('qr_web_sessions').where('phone', '==', A).where('status', '==', 'active').get();
-    assert.strictEqual(act.size, 1, 'poyga yo\'q: bitta faol sessiya');
+    assert.strictEqual(act.size, 7, 'poyga yo\'q: parallel kirishlarda ham ≤7');
+    assert.strictEqual(r.reduce((n, x) => n + x.value.replacedSessions, 0), 3, 'eng eski 3 tasi yopildi');
+    for (const w of ws.slice(1, 4)) assert.strictEqual((await get(`qr_web_sessions/${w.webSessionId}`)).revokedBy, 'replaced_oldest');
+    assert.strictEqual((await get(`qr_web_slots/${A}_user`)).active, 7);
 
     const all = await fns.qrWebSessionRevoke.run({ all: true, deviceFingerprintHash: HA }, ctxOf(A));
-    assert.strictEqual(all.revoked, 1);
+    assert.strictEqual(all.revoked, 7);
     l = await fns.qrWebSessionsList.run({ deviceFingerprintHash: HA }, ctxOf(A));
     assert.strictEqual(l.items.length, 0);
     const lb = await fns.qrWebSessionsList.run({ deviceFingerprintHash: HB }, ctxOf(B));
     assert.ok(Array.isArray(lb.items), 'boshqa raqam sessiyalariga tegilmaydi');
+  });
+
+  await check('Q18b muddati o\'tgan (jim) «active» sessiyalar chegaraga kirmaydi — consume ularni expired qiladi', async () => {
+    await db.doc(`device_binding_rate/qa_p_${A}`).delete();
+    const old = await consume(await approvedSession(A, HA));
+    await db.doc(`qr_web_sessions/${old.webSessionId}`).set({ expiresAt: admin.firestore.Timestamp.fromMillis(Date.now() - 1) }, { merge: true });
+    const w = await consume(await approvedSession(A, HA));
+    assert.strictEqual(w.replacedSessions, 0);
+    const x = await get(`qr_web_sessions/${old.webSessionId}`);
+    assert.strictEqual(x.status, 'expired');
+    assert.strictEqual(x.expiredBy, 'idle');
+    await fns.qrWebSessionRevoke.run({ all: true, deviceFingerprintHash: HA }, ctxOf(A));
   });
 
   await check('Q19 admin raqami — xuddi shu qoidalar: bog\'lanmagan qurilma rad, bog\'langan kiradi, pul bloki yo\'q', async () => {
@@ -530,24 +560,46 @@ async function main() {
     AW1 = w;
   });
 
-  await check('A6 «1 raqam = 1 kompyuter» har target uchun alohida: user web + admin web birga; yangi admin faqat eski admin\'ni almashtiradi', async () => {
+  await check('A6 ega 2026-11-29: admin — 10 tagacha, user — 7 tagacha, alohida sanaladi; 11-admin ENG ESKI admin\'ni yopadi; parallel ≤10', async () => {
     await db.doc(`device_binding_rate/qa_p_${ADM}`).delete();
     const uw = await consume(await approvedSession(ADM, HADM)); // oddiy web
     assert.strictEqual(uw.target, 'user');
-    // Q19 dagi oddiy web sessiya almashtiriladi (1 ta) — admin sessiyasi emas.
-    assert.strictEqual(uw.replacedSessions, 1);
-    assert.strictEqual((await get(`qr_web_sessions/${AW1.webSessionId}`)).status, 'active', 'admin web qoldi');
-    const aw2 = await consume(await approvedAdmin(ADM, HADM));
-    assert.strictEqual(aw2.replacedSessions, 1);
-    const old = await get(`qr_web_sessions/${AW1.webSessionId}`);
+    assert.strictEqual(uw.replacedSessions, 0);
+    const activeOf = async (target) => (await db.collection('qr_web_sessions').where('phone', '==', ADM).where('status', '==', 'active').get())
+      .docs.filter((d) => (d.data().target || 'user') === target)
+      .sort((a, b) => a.data().createdAt.toMillis() - b.data().createdAt.toMillis());
+    const userIds = (await activeOf('user')).map((d) => d.id);
+    let admins = await activeOf('admin');
+    assert.strictEqual(admins.length, 2, `A4 + A5: ${JSON.stringify((await db.collection('qr_web_sessions').where('phone', '==', ADM).get()).docs.map((d) => [d.data().target, d.data().status, d.data().revokedBy]))}`);
+    const oldestAdmin = admins[0].id;
+    let last;
+    for (let i = admins.length; i < 10; i += 1) {
+      if (i % 4 === 0) await db.doc(`device_binding_rate/qa_p_${ADM}`).delete();
+      last = await consume(await approvedAdmin(ADM, HADM));
+      assert.strictEqual(last.replacedSessions, 0, `${i + 1}-admin hech kimni yopmaydi`);
+      assert.strictEqual(last.maxSessions, 10);
+    }
+    assert.strictEqual((await activeOf('admin')).length, 10);
+    await db.doc(`device_binding_rate/qa_p_${ADM}`).delete();
+    const a11 = await consume(await approvedAdmin(ADM, HADM));
+    assert.strictEqual(a11.replacedSessions, 1);
+    const old = await get(`qr_web_sessions/${oldestAdmin}`);
     assert.strictEqual(old.status, 'revoked');
-    assert.strictEqual(old.replacedBy, aw2.webSessionId);
-    assert.strictEqual((await get(`qr_web_sessions/${uw.webSessionId}`)).status, 'active', 'user web qoldi');
-    const act = await db.collection('qr_web_sessions').where('phone', '==', ADM).where('status', '==', 'active').get();
-    assert.deepStrictEqual(act.docs.map((d) => d.data().target || 'user').sort(), ['admin', 'user']);
+    assert.strictEqual(old.revokedBy, 'replaced_oldest');
+    assert.strictEqual(old.replacedBy, a11.webSessionId);
+    assert.deepStrictEqual((await activeOf('user')).map((d) => d.id), userIds, 'user web sessiyalariga tegilmaydi');
+    // Parallel ikki admin kirish — baribir ≤10.
+    const s1 = await approvedAdmin(ADM, HADM);
+    const s2 = await approvedAdmin(ADM, HADM);
+    const r = await Promise.allSettled([consume(s1), consume(s2)]);
+    assert.strictEqual(r.filter((x) => x.status === 'fulfilled').length, 2);
+    admins = await activeOf('admin');
+    assert.strictEqual(admins.length, 10, 'poyga yo\'q');
+    assert.strictEqual((await get(`qr_web_slots/${ADM}_admin`)).active, 10);
     const l = await fns.qrWebSessionsList.run({ deviceFingerprintHash: HADM }, ctxOf(ADM));
-    assert.deepStrictEqual(l.items.map((i) => i.target).sort(), ['admin', 'user']);
-    AW1 = aw2;
+    assert.strictEqual(l.items.filter((i) => i.target === 'admin').length, 10);
+    assert.strictEqual(l.items.filter((i) => i.target === 'user').length, userIds.length);
+    AW1 = r[1].value;
   });
 
   await check('A7 rol tasdiq va consume orasida olib qo\'yilsa — token YO\'Q, QR yopiladi (rol qaytsa ham), audit', async () => {
@@ -592,8 +644,7 @@ async function main() {
       assert.strictEqual(x.revokedBy, 'role_lost');
       assert.ok((await events(ADM)).some((e) => e.action === 'qr_web_revoked' && e.result === 'role_lost'));
       const act = await db.collection('qr_web_sessions').where('phone', '==', ADM).where('status', '==', 'active').get();
-      for (const d of act.docs) {
-        assert.strictEqual(d.data().target || 'user', 'user');
+      for (const d of act.docs.filter((x) => (x.data().target || 'user') === 'user')) {
         assert.strictEqual((await hb(d.id, ADM)).ok, true, 'oddiy web sessiya rolga bog\'liq emas');
       }
     } finally {

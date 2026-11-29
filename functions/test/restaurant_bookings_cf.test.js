@@ -293,6 +293,29 @@ async function main() {
     await expectCode(call('restaurantAcceptBooking', { bookingId: r.bookingId }, OWNER), 'BOOKING_INVALID_TRANSITION', 'failed-precondition');
   });
 
+  await check('B13b xabarlar 3 tilda, qabul qiluvchi appLang iga qarab (ega 2026-11-29): egaga uz_Latn (yangi harflar), mehmonga ru; sababsiz rad — tarjima qilingan zaxira', async () => {
+    await db.collection('users').doc(OWNER).set({ appLang: 'uz_Latn' }, { merge: true });
+    await db.collection('users').doc(GUEST2).set({ appLang: 'ru' }, { merge: true });
+    const news = async (uid, bookingId) => (await db.collection('admin_news').where('targetUserId', '==', uid).where('bookingId', '==', bookingId).get())
+      .docs.map((d) => d.data());
+    try {
+      const r = await place(GUEST2, { guests: 2 });
+      const toOwner = await news(OWNER, r.bookingId);
+      assert.strictEqual(toOwner.length, 1, JSON.stringify(toOwner));
+      assert.strictEqual(toOwner[0].title, '🍽 Yangi stol bron sörovi');
+      assert.ok(/^2 kişi · \d\d\.\d\d \d\d:\d\d$/.test(toOwner[0].body), toOwner[0].body);
+      await call('restaurantRejectBooking', { bookingId: r.bookingId, reason: 'Joy yo\'q' }, OWNER);
+      const toGuest = await news(GUEST2, r.bookingId);
+      assert.deepStrictEqual(toGuest.map((n) => [n.title, n.body]), [['Бронь отклонена', 'Joy yo\'q']]);
+      const r2 = await place(GUEST2, { guests: 3 });
+      await call('restaurantRejectBooking', { bookingId: r2.bookingId }, OWNER);
+      assert.deepStrictEqual((await news(GUEST2, r2.bookingId)).map((n) => n.body), ['Ресторан не смог принять бронь']);
+    } finally {
+      await db.collection('users').doc(OWNER).set({ appLang: admin.firestore.FieldValue.delete() }, { merge: true });
+      await db.collection('users').doc(GUEST2).set({ appLang: admin.firestore.FieldValue.delete() }, { merge: true });
+    }
+  });
+
   await check('B14 mijoz bekor qiladi: so\'rov va tasdiqlangan; yechilgan haq QAYTMAYDI; begona bekor qila olmaydi', async () => {
     const r1 = await place(GUEST, { guests: 2 });
     const c1 = await call('cancelRestaurantBooking', { bookingId: r1.bookingId }, GUEST);

@@ -377,6 +377,175 @@ Object.assign(MESSAGES, {
   },
 });
 
+// ── Кафе-ресторан буюртмаси ва стол брони (restaurant_orders.js, restaurant_bookings.js; эга 2026-11-29:
+// «Хабарлар фақат эски лотин ёзувида — тузат»). Аввал ~25 матн эски uz_Latn'да hardcode эди. Матнлар
+// маъноси ўзгармади (эски матнлар таржимаси) — `rest_c_delivered`га «баҳоланг» қўшилди (баҳолаш экрани).
+// Префикс: `rest_c_` мижоз, `rest_r_` ресторан а'золари, `rest_k_` курьер, `rest_bk_` стол брони.
+// `{amount}`/`{fee}` — сўм (бўшлиқ билан), `{min}` — дақиқа, `{when}` — `21.10 19:00`, `{reason}` — сабаб матни.
+Object.assign(MESSAGES, {
+  rest_r_new_order: {
+    uz_Cyrl: { title: '🍽 Янги буюртма', body: '{amount} сўм · {min} дақиқада қабул қилинг' },
+    uz_Latn: { title: '🍽 Yangi buyurtma', body: '{amount} söm · {min} daqiqada qabul qiling' },
+    ru: { title: '🍽 Новый заказ', body: '{amount} сум · примите за {min} мин' },
+  },
+  rest_r_new_preorder: {
+    uz_Cyrl: { title: '📅 Олдиндан буюртма', body: '{amount} сўм · {when} га · қабул қилинг' },
+    uz_Latn: { title: '📅 Oldindan buyurtma', body: '{amount} söm · {when} ga · qabul qiling' },
+    ru: { title: '📅 Предзаказ', body: '{amount} сум · на {when} · примите заказ' },
+  },
+  rest_r_customer_cancelled: {
+    uz_Cyrl: { title: 'Буюртма бекор қилинди', body: 'Мижоз буюртмани бекор қилди' },
+    uz_Latn: { title: 'Buyurtma bekor qilindi', body: 'Mijoz buyurtmani bekor qildi' },
+    ru: { title: 'Заказ отменён', body: 'Клиент отменил заказ' },
+  },
+  rest_r_admin_cancelled: {
+    uz_Cyrl: { title: 'Буюртма бекор қилинди (админ)', body: '{reason}' },
+    uz_Latn: { title: 'Buyurtma bekor qilindi (admin)', body: '{reason}' },
+    ru: { title: 'Заказ отменён (администратор)', body: '{reason}' },
+  },
+  rest_c_admin_cancelled: {
+    uz_Cyrl: { title: 'Буюртма бекор қилинди', body: '{reason}' },
+    uz_Latn: { title: 'Buyurtma bekor qilindi', body: '{reason}' },
+    ru: { title: 'Заказ отменён', body: '{reason}' },
+  },
+  rest_k_admin_cancelled: {
+    uz_Cyrl: { title: 'Буюртма бекор бўлди', body: 'Админ буюртмани бекор қилди' },
+    uz_Latn: { title: 'Buyurtma bekor böldi', body: 'Admin buyurtmani bekor qildi' },
+    ru: { title: 'Заказ отменён', body: 'Администратор отменил заказ' },
+  },
+  rest_c_accepted: {
+    uz_Cyrl: { title: '✅ Буюртма қабул қилинди', body: 'Тайёрланмоқда, ~{min} дақиқа' },
+    uz_Latn: { title: '✅ Buyurtma qabul qilindi', body: 'Tayyorlanmoqda, ~{min} daqiqa' },
+    ru: { title: '✅ Заказ принят', body: 'Готовится, ~{min} мин' },
+  },
+  rest_c_preorder_accepted: {
+    uz_Cyrl: { title: '✅ Олдиндан буюртма қабул қилинди', body: '{when} га тайёр бўлади' },
+    uz_Latn: { title: '✅ Oldindan buyurtma qabul qilindi', body: '{when} ga tayyor böladi' },
+    ru: { title: '✅ Предзаказ принят', body: 'Будет готов к {when}' },
+  },
+  rest_c_rejected: {
+    uz_Cyrl: { title: 'Буюртма рад этилди', body: '{reason}' },
+    uz_Latn: { title: 'Buyurtma rad etildi', body: '{reason}' },
+    ru: { title: 'Заказ отклонён', body: '{reason}' },
+  },
+  rest_k_restaurant_rejected: {
+    uz_Cyrl: { title: 'Буюртма бекор бўлди', body: 'Ресторан буюртмани рад этди' },
+    uz_Latn: { title: 'Buyurtma bekor böldi', body: 'Restoran buyurtmani rad etdi' },
+    ru: { title: 'Заказ отменён', body: 'Ресторан отклонил заказ' },
+  },
+  rest_k_ready: {
+    uz_Cyrl: { title: '🍽 Буюртма тайёр', body: 'Ресторандан олиб кетишингиз мумкин' },
+    uz_Latn: { title: '🍽 Buyurtma tayyor', body: 'Restorandan olib ketişingiz mumkin' },
+    ru: { title: '🍽 Заказ готов', body: 'Можно забрать в ресторане' },
+  },
+  rest_c_ready_pickup: {
+    uz_Cyrl: { title: '🍽 Буюртмангиз тайёр', body: 'Олиб кетишингиз мумкин' },
+    uz_Latn: { title: '🍽 Buyurtmangiz tayyor', body: 'Olib ketişingiz mumkin' },
+    ru: { title: '🍽 Ваш заказ готов', body: 'Можно забирать' },
+  },
+  rest_c_delivered: {
+    uz_Cyrl: { title: '✅ Буюртма етказилди', body: 'Ёқимли иштаҳа! Таомларни баҳолаб қўйинг.' },
+    uz_Latn: { title: '✅ Buyurtma yetkazildi', body: 'Yoqimli iştaha! Taomlarni baholab qöying.' },
+    ru: { title: '✅ Заказ доставлен', body: 'Приятного аппетита! Оцените блюда.' },
+  },
+  rest_r_courier_assigned: {
+    uz_Cyrl: { title: '🛵 Курьер бириктирилди', body: 'Курьер буюртмани олишга келмоқда' },
+    uz_Latn: { title: '🛵 Kuryer biriktirildi', body: 'Kuryer buyurtmani olişga kelmoqda' },
+    ru: { title: '🛵 Курьер назначен', body: 'Курьер едет за заказом' },
+  },
+  rest_c_courier_found: {
+    uz_Cyrl: { title: '🛵 Курьер топилди', body: 'Буюртмангизни курьер етказади' },
+    uz_Latn: { title: '🛵 Kuryer topildi', body: 'Buyurtmangizni kuryer yetkazadi' },
+    ru: { title: '🛵 Курьер найден', body: 'Курьер доставит ваш заказ' },
+  },
+  rest_c_picked: {
+    uz_Cyrl: { title: '🛵 Буюртма йўлда', body: 'Курьер ресторандан олиб чиқди' },
+    uz_Latn: { title: '🛵 Buyurtma yölda', body: 'Kuryer restorandan olib çiqdi' },
+    ru: { title: '🛵 Заказ в пути', body: 'Курьер забрал заказ из ресторана' },
+  },
+  rest_c_courier_arrived: {
+    uz_Cyrl: { title: '🔔 Курьер етиб келди', body: 'Курьер манзилингизга етиб келди. Илтимос, кутиб олинг.' },
+    uz_Latn: { title: '🔔 Kuryer yetib keldi', body: 'Kuryer manzilingizga yetib keldi. Iltimos, kutib oling.' },
+    ru: { title: '🔔 Курьер прибыл', body: 'Курьер прибыл по вашему адресу. Пожалуйста, встретьте его.' },
+  },
+  rest_r_delivery_failed: {
+    uz_Cyrl: { title: 'Етказиб бўлмади', body: 'Курьер буюртмани етказа олмади' },
+    uz_Latn: { title: 'Yetkazib bölmadi', body: 'Kuryer buyurtmani yetkaza olmadi' },
+    ru: { title: 'Доставка не удалась', body: 'Курьер не смог доставить заказ' },
+  },
+  rest_c_timeout: {
+    uz_Cyrl: { title: 'Ресторан жавоб бермади', body: 'Буюртма қабул қилинмади — бошқа ресторанни танланг' },
+    uz_Latn: { title: 'Restoran javob bermadi', body: 'Buyurtma qabul qilinmadi — boşqa restoranni tanlang' },
+    ru: { title: 'Ресторан не ответил', body: 'Заказ не принят — выберите другой ресторан' },
+  },
+  // Яқиндаги онлайн курьерга таклиф (FCM, `notifyNearbyCouriers`). `{extra}` — [REST_FRAGMENTS] бўлаклари.
+  rest_k_offer: {
+    uz_Cyrl: { title: '🍽 Янги ресторан буюртмаси', body: '{name} · {km} км · етказиш {fee} сўм{extra}' },
+    uz_Latn: { title: '🍽 Yangi restoran buyurtmasi', body: '{name} · {km} km · yetkaziş {fee} söm{extra}' },
+    ru: { title: '🍽 Новый заказ из ресторана', body: '{name} · {km} км · доставка {fee} сум{extra}' },
+  },
+  rest_k_offer_ready: {
+    uz_Cyrl: { title: '🍽 Тайёр буюртма — курьер керак', body: '{name} · {km} км · етказиш {fee} сўм{extra}' },
+    uz_Latn: { title: '🍽 Tayyor buyurtma — kuryer kerak', body: '{name} · {km} km · yetkaziş {fee} söm{extra}' },
+    ru: { title: '🍽 Заказ готов — нужен курьер', body: '{name} · {km} км · доставка {fee} сум{extra}' },
+  },
+  // Стол брони (restaurant_bookings.js).
+  rest_bk_r_new: {
+    uz_Cyrl: { title: '🍽 Янги стол брон сўрови', body: '{guests} киши · {when}' },
+    uz_Latn: { title: '🍽 Yangi stol bron sörovi', body: '{guests} kişi · {when}' },
+    ru: { title: '🍽 Новый запрос на бронь столика', body: '{guests} чел. · {when}' },
+  },
+  rest_bk_g_confirmed: {
+    uz_Cyrl: { title: '✅ Стол брон қилинди', body: '{name} · {when}' },
+    uz_Latn: { title: '✅ Stol bron qilindi', body: '{name} · {when}' },
+    ru: { title: '✅ Столик забронирован', body: '{name} · {when}' },
+  },
+  rest_bk_g_rejected: {
+    uz_Cyrl: { title: 'Брон рад этилди', body: '{reason}' },
+    uz_Latn: { title: 'Bron rad etildi', body: '{reason}' },
+    ru: { title: 'Бронь отклонена', body: '{reason}' },
+  },
+  rest_bk_g_cancelled: {
+    uz_Cyrl: { title: 'Брон бекор қилинди', body: '{name} · {when}' },
+    uz_Latn: { title: 'Bron bekor qilindi', body: '{name} · {when}' },
+    ru: { title: 'Бронь отменена', body: '{name} · {when}' },
+  },
+  rest_bk_r_cancelled: {
+    uz_Cyrl: { title: 'Брон бекор қилинди', body: '{guests} киши · {when}' },
+    uz_Latn: { title: 'Bron bekor qilindi', body: '{guests} kişi · {when}' },
+    ru: { title: 'Бронь отменена', body: '{guests} чел. · {when}' },
+  },
+  rest_bk_g_timeout: {
+    uz_Cyrl: { title: 'Ресторан жавоб бермади', body: 'Брон қабул қилинмади — бошқа вақт ёки ресторанни танланг' },
+    uz_Latn: { title: 'Restoran javob bermadi', body: 'Bron qabul qilinmadi — boşqa vaqt yoki restoranni tanlang' },
+    ru: { title: 'Ресторан не ответил', body: 'Бронь не принята — выберите другое время или ресторан' },
+  },
+});
+
+/**
+ * Хабар бўлаклари (сарлавҳасиз): курьер таклифи қўшимчалари, рад/бекор сабаблари, ресторан номи
+ * бўлмаганда. Сабаб КОДЛАРИ клиентда ҳам шу маънода таржима қилинади (`restaurants_reject_code_*`).
+ */
+const REST_FRAGMENTS = Object.freeze({
+  offer_trip: { uz_Cyrl: ' · мижозгача {km} км', uz_Latn: ' · mijozgaça {km} km', ru: ' · до клиента {km} км' },
+  offer_buyout: { uz_Cyrl: ' · нақд (выкуп {amount} сўм)', uz_Latn: ' · naqd (vykup {amount} söm)', ru: ' · наличные (выкуп {amount} сум)' },
+  restaurant_default: { uz_Cyrl: 'Ресторан', uz_Latn: 'Restoran', ru: 'Ресторан' },
+  booking_rejected_default: { uz_Cyrl: 'Ресторан бронни қабул қила олмади', uz_Latn: 'Restoran bronni qabul qila olmadi', ru: 'Ресторан не смог принять бронь' },
+  reason_busy: { uz_Cyrl: 'Ресторан ҳозир банд', uz_Latn: 'Restoran hozir band', ru: 'Ресторан сейчас занят' },
+  reason_out_of_stock: { uz_Cyrl: 'Таом тугаб қолган', uz_Latn: 'Taom tugab qolgan', ru: 'Блюдо закончилось' },
+  reason_closing: { uz_Cyrl: 'Ресторан ёпилмоқда', uz_Latn: 'Restoran yopilmoqda', ru: 'Ресторан закрывается' },
+  reason_no_delivery_area: { uz_Cyrl: 'Бу манзилга етказиб бўлмайди', uz_Latn: 'Bu manzilga yetkazib bölmaydi', ru: 'Доставка по этому адресу невозможна' },
+  reason_other: { uz_Cyrl: 'Ресторан буюртмани қабул қила олмади', uz_Latn: 'Restoran buyurtmani qabul qila olmadi', ru: 'Ресторан не смог принять заказ' },
+  reason_admin_cancelled: { uz_Cyrl: 'Администратор буюртмани бекор қилди', uz_Latn: 'Administrator buyurtmani bekor qildi', ru: 'Администратор отменил заказ' },
+});
+
+/** Бўлак матни (номаълум калит — бўш; номаълум тил — `uz_Cyrl`). */
+function fragment(key, lang, params = {}) {
+  const f = REST_FRAGMENTS[key];
+  if (!f) return '';
+  return f[normalizeLang(lang)].replace(/\{(\w+)\}/g, (_, k) => (params[k] === undefined ? `{${k}}` : String(params[k])));
+}
+
 /** Номаълум/бўш → `uz_Cyrl`. */
 function normalizeLang(v) {
   const s = String(v || '');
@@ -415,4 +584,4 @@ async function langOfPhoneTx(tx, db, phone) {
   return DEFAULT_LANG;
 }
 
-module.exports = { MESSAGES, LANGS, DEFAULT_LANG, normalizeLang, render, langOfPhone, langOfPhoneTx };
+module.exports = { MESSAGES, LANGS, DEFAULT_LANG, REST_FRAGMENTS, normalizeLang, render, fragment, langOfPhone, langOfPhoneTx };

@@ -1,6 +1,7 @@
 // Курьер — «Ресторан буюртмалари» (Б3, §12.9): яқиндаги олинмаган
 // буюртмалар (`listNearbyRestaurantOrders` — проекция, мижоз телефони/манзили
-// ЙЎҚ), «Олиш» (`courierClaimRestaurantOrder`, биринчи ғолиб) ва выкуп
+// ЙЎҚ; тасдиқланган курьерга мижознинг тахминий нуқтаси — ресторан → мижоз йўли
+// ва «Харитада очиш», эга 2026-11-29), «Олиш» (`courierClaimRestaurantOrder`, биринчи ғолиб) ва выкуп
 // созламаси (`courierSetBuyoutPrefs`). Олинган буюртма курьернинг фаол
 // маршрутига тушади — курьер панели уни ўзи кўрсатади.
 
@@ -10,6 +11,7 @@ import 'package:flutter/services.dart';
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/utils/map_launcher.dart' show openMapsEvTripRoute;
 import '../../../services/location_service.dart';
 import '../../home/widgets/ava_chip.dart';
 import '../data/restaurants_repository.dart';
@@ -18,13 +20,38 @@ import '../widgets/restaurant_row.dart' show formatDistanceLabel;
 
 typedef CourierLocate = Future<({double lat, double lng})?> Function();
 
+/// Ресторан → мижоз йўлини ташқи харитада очиш (тестда алмаштирилади).
+typedef CourierRouteOpener = Future<bool> Function({
+  required double originLat,
+  required double originLng,
+  required double destinationLat,
+  required double destinationLng,
+});
+
+Future<bool> _openRouteInMaps({
+  required double originLat,
+  required double originLng,
+  required double destinationLat,
+  required double destinationLng,
+}) =>
+    openMapsEvTripRoute(
+      originLat: originLat,
+      originLng: originLng,
+      destinationLat: destinationLat,
+      destinationLng: destinationLng,
+    );
+
 class RestaurantNearbyOrdersScreen extends StatefulWidget {
   const RestaurantNearbyOrdersScreen({
     super.key,
     required this.courierUid,
     this.repository,
     this.locate,
+    this.openRoute,
   });
+
+  /// Стандарт — Google/Яндекс харита (`map_launcher.dart`). Тестда алмаштириш учун.
+  final CourierRouteOpener? openRoute;
 
   /// Канон телефон ID (`998…`) — выкуп созламасини ўқиш учун.
   final String courierUid;
@@ -151,6 +178,19 @@ class _RestaurantNearbyOrdersScreenState extends State<RestaurantNearbyOrdersScr
     }
   }
 
+  /// Олишдан ОЛДИН: ресторан → мижоз (тахминий нуқта) йўли харитада (эга 2026-11-29).
+  Future<void> _openRoute(NearbyRestaurantOrder o) async {
+    if (!o.hasDropPoint) return;
+    final open = widget.openRoute ?? _openRouteInMaps;
+    final ok = await open(
+      originLat: o.restaurantLat!,
+      originLng: o.restaurantLng!,
+      destinationLat: o.dropLat!,
+      destinationLng: o.dropLng!,
+    );
+    if (!ok && mounted) _snack(context.tr('restaurants_courier_map_failed'), error: true);
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.ava;
@@ -197,7 +237,13 @@ class _RestaurantNearbyOrdersScreenState extends State<RestaurantNearbyOrdersScr
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     for (final o in list) ...[
-                      _NearbyOrderCard(order: o, busy: _claimingId == o.id, disabled: _claimingId != null, onClaim: () => _claim(o)),
+                      _NearbyOrderCard(
+                        order: o,
+                        busy: _claimingId == o.id,
+                        disabled: _claimingId != null,
+                        onClaim: () => _claim(o),
+                        onOpenRoute: () => _openRoute(o),
+                      ),
                       const SizedBox(height: 8),
                     ],
                   ],
@@ -300,12 +346,19 @@ class _RestaurantNearbyOrdersScreenState extends State<RestaurantNearbyOrdersScr
 }
 
 class _NearbyOrderCard extends StatelessWidget {
-  const _NearbyOrderCard({required this.order, required this.busy, required this.disabled, required this.onClaim});
+  const _NearbyOrderCard({
+    required this.order,
+    required this.busy,
+    required this.disabled,
+    required this.onClaim,
+    required this.onOpenRoute,
+  });
 
   final NearbyRestaurantOrder order;
   final bool busy;
   final bool disabled;
   final VoidCallback onClaim;
+  final VoidCallback onOpenRoute;
 
   @override
   Widget build(BuildContext context) {
@@ -370,6 +423,36 @@ class _NearbyOrderCard extends StatelessWidget {
                 ),
             ],
           ),
+          // Ресторан → мижоз (эга 2026-11-29): олишдан олдин йўналиш ва «Харитада очиш». Мижоз нуқтаси
+          // тахминий (~110 м); телефон/манзил — олгандан кейин. Сервер бермаса — изоҳ.
+          const SizedBox(height: 8),
+          if (o.hasDropPoint)
+            Row(
+              key: ValueKey('nearby-route-${o.id}'),
+              children: [
+                ExcludeSemantics(child: Icon(Icons.route_rounded, size: 16, color: c.ink2)),
+                const SizedBox(width: 4),
+                Expanded(
+                  // Масофа юқоридаги «Мижозгача …» чипида (йўл масофаси, сервер ҳисоблаган).
+                  child: Text(
+                    context.tr('restaurants_courier_route'),
+                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: c.ink),
+                  ),
+                ),
+                TextButton.icon(
+                  key: ValueKey('nearby-open-map-${o.id}'),
+                  onPressed: onOpenRoute,
+                  icon: const Icon(Icons.map_outlined, size: 18),
+                  label: Text(context.tr('restaurants_courier_open_map')),
+                ),
+              ],
+            )
+          else
+            Text(
+              context.tr('restaurants_courier_drop_after_claim'),
+              key: ValueKey('nearby-drop-hidden-${o.id}'),
+              style: TextStyle(fontSize: 12, color: c.ink2),
+            ),
           const SizedBox(height: 10),
           SizedBox(
             width: double.infinity,

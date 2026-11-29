@@ -46,6 +46,7 @@ import '../agro_pickup/screens/milk_pickup_screen.dart';
 import '../incentives/incentive_offers_flow.dart';
 import '../oil_change/screens/oil_change_home_screen.dart';
 import '../restaurants/data/restaurants_repository.dart';
+import '../restaurants/screens/restaurant_order_screen.dart';
 import '../restaurants/screens/restaurant_screen.dart';
 import '../restaurants/screens/restaurants_list_screen.dart';
 import '../ads/widgets/platform_market_card.dart' show openPlatformProductDetail;
@@ -196,8 +197,11 @@ class HomeScreen extends StatelessWidget {
       providers: [
         ChangeNotifierProvider(create: (_) => HomeController()),
         ChangeNotifierProvider(
-          create: (ctx) =>
-              ActiveOrdersController(rides: ctx.read<RidesRepository>()),
+          create: (ctx) => ActiveOrdersController(
+            rides: ctx.read<RidesRepository>(),
+            // Кафе-ресторан буюртмаси ҳам «фаол буюртма» карточкасида (эга 2026-11-29).
+            restaurantOrders: (uid) => RestaurantsRepository().watchMyActiveOrders(uid),
+          ),
         ),
       ],
       child: const _HomeView(),
@@ -1746,6 +1750,8 @@ class _HomeViewState extends State<_HomeView> {
       case ActiveOrderKind.marshrut:
         if (trip == null) return;
         await _push(MarshrutAcceptedScreen(trip: trip));
+      case ActiveOrderKind.restaurant:
+        await _push(RestaurantOrderScreen(orderId: order.id));
       case ActiveOrderKind.intercity:
         final prefs = await SharedPreferences.getInstance();
         if (!mounted) return;

@@ -10,6 +10,10 @@ class OrderModel {
   final String address;
   final String deliveryTime;
   final String rejectReason;
+
+  /// Рад/бекор сабаби КОДИ (ресторан буюртмаси, эга 2026-11-29; сервер ёзади). Эски ҳужжатда йўқ — бўш.
+  /// Матн — `RestaurantRejectReason.text` (3 тилда); [rejectReason] — фақат изоҳ.
+  final String rejectReasonCode;
   final DateTime? createdAt;
 
   final String userName;
@@ -205,6 +209,7 @@ class OrderModel {
     this.address = '',
     this.deliveryTime = '',
     this.rejectReason = '',
+    this.rejectReasonCode = '',
     this.createdAt,
     this.userName = '',
     this.userPhone = '',
@@ -428,6 +433,7 @@ class OrderModel {
       address: d['address'] ?? '',
       deliveryTime: d['deliveryTime'] ?? '',
       rejectReason: d['rejectReason'] ?? '',
+      rejectReasonCode: d['rejectReasonCode'] is String ? d['rejectReasonCode'] as String : '',
       createdAt: _parseDate(d['createdAt']),
       userName: d['userName'] ?? '',
       userPhone: d['userPhone'] ?? '',

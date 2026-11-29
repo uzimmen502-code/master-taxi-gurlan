@@ -102,7 +102,7 @@ class PlaceOrderResult {
 }
 
 /// Курьер учун яқиндаги буюртма проекцияси (`listNearbyRestaurantOrders`):
-/// мижоз телефони ва аниқ манзили ЙЎҚ (40-қоида).
+/// мижоз телефони, исми ва матнли манзили ЙЎҚ (40-қоида); нуқтаси — тахминий ([dropLat]).
 class NearbyRestaurantOrder {
   const NearbyRestaurantOrder({
     required this.id,
@@ -121,7 +121,16 @@ class NearbyRestaurantOrder {
     this.prepTimeMin,
     this.readyAt,
     this.createdAt,
+    this.dropLat,
+    this.dropLng,
   });
+
+  /// Мижоз нуқтаси ~110 м аниқликда (эга 2026-11-29): сервер фақат тасдиқланган курьерга, жойлашув
+  /// юборилганда ва радиус ичида беради; акс ҳолда `null` (аниқ нуқта — олгандан кейин).
+  final double? dropLat;
+  final double? dropLng;
+
+  bool get hasDropPoint => dropLat != null && dropLng != null && restaurantLat != null && restaurantLng != null;
 
   final String id;
   final String restaurantId;
@@ -164,6 +173,8 @@ class NearbyRestaurantOrder {
       prepTimeMin: (m['prepTimeMin'] as num?)?.toInt(),
       readyAt: ms(m['readyAtMs']),
       createdAt: ms(m['createdAtMs']),
+      dropLat: (m['dropLat'] as num?)?.toDouble(),
+      dropLng: (m['dropLng'] as num?)?.toDouble(),
     );
   }
 }
@@ -842,8 +853,24 @@ class RestaurantsRepository {
         if (prepTimeMin != null) 'prepTimeMin': prepTimeMin,
       });
 
-  Future<void> reject(String orderId, {String reason = ''}) =>
-      _call('restaurantRejectOrder', {'orderId': orderId, 'reason': reason});
+  /// Рад: [reasonCode] — [RestaurantRejectReason.restaurantChoices] дан (сервер ҳам текширади,
+  /// нотўғри — `other`); [reason] — ихтиёрий изоҳ (ресторан сўзи, таржима қилинмайди).
+  Future<void> reject(String orderId, {String reasonCode = 'other', String reason = ''}) =>
+      _call('restaurantRejectOrder', {'orderId': orderId, 'reasonCode': reasonCode, 'reason': reason});
+
+  /// Мижознинг ФАОЛ ресторан буюртмалари (бош саҳифа «фаол буюртма» карточкаси, эга 2026-11-29).
+  /// Сўров: `userPhone ==` (қоида: эгаси) + `createdAt desc` — МАВЖУД композит индекс
+  /// (`userPhone, createdAt desc`, firestore.indexes.json); тур ва фаол ҳолат — клиентда
+  /// ([RestaurantOrderStatus.isActive]). Фаол буюртма доим энг янгилари орасида бўлади.
+  Stream<List<OrderModel>> watchMyActiveOrders(String uid, {int limit = 20}) => _orders
+      .where('userPhone', isEqualTo: uid)
+      .orderBy('createdAt', descending: true)
+      .limit(limit)
+      .snapshots()
+      .map((s) => s.docs
+          .map(OrderModel.fromDoc)
+          .where((o) => o.isRestaurant && RestaurantOrderStatus.isActive(o.restaurantStatus))
+          .toList(growable: false));
 
   Future<void> markReady(String orderId) =>
       _call('restaurantMarkReady', {'orderId': orderId});

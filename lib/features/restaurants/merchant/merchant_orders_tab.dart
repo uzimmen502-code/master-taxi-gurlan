@@ -208,25 +208,14 @@ class _MerchantOrdersTabState extends State<MerchantOrdersTab> {
     await _run(o, () => widget.repository.accept(o.id, prepTimeMin: prep), okKey: 'restaurants_m_accepted_ok');
   }
 
+  /// Рад: сабаб КОДИ танланади (мижозга унинг тилида кўрсатилади, эга 2026-11-29) + ихтиёрий изоҳ.
   Future<void> _reject(OrderModel o) async {
-    final ctrl = TextEditingController();
-    final ok = await showDialog<bool>(
+    final picked = await showDialog<({String code, String note})>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(ctx.tr('restaurants_m_reject')),
-        content: TextField(
-          controller: ctrl,
-          maxLength: 200,
-          decoration: InputDecoration(hintText: ctx.tr('restaurants_m_reject_reason_hint')),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(ctx.tr('cancel'))),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(ctx.tr('restaurants_m_reject'))),
-        ],
-      ),
+      builder: (_) => const MerchantRejectDialog(),
     );
-    if (ok != true) return;
-    await _run(o, () => widget.repository.reject(o.id, reason: ctrl.text.trim()));
+    if (picked == null) return;
+    await _run(o, () => widget.repository.reject(o.id, reasonCode: picked.code, reason: picked.note));
   }
 
   Future<void> _do(OrderModel o, MerchantAction a) {
@@ -633,6 +622,72 @@ class _MerchantOrderCard extends StatelessWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+/// Рад этиш ойнаси: сабаб коди (мажбурий, [RestaurantRejectReason.restaurantChoices]) + ихтиёрий изоҳ.
+/// Натижа — `(code, note)`; бекор — `null`. Мижоз сабабни ЎЗ тилида кўради (код таржимаси).
+class MerchantRejectDialog extends StatefulWidget {
+  const MerchantRejectDialog({super.key});
+
+  @override
+  State<MerchantRejectDialog> createState() => _MerchantRejectDialogState();
+}
+
+class _MerchantRejectDialogState extends State<MerchantRejectDialog> {
+  String? _code;
+  final _note = TextEditingController();
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(context.tr('restaurants_m_reject')),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(context.tr('restaurants_m_reject_pick'), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final code in RestaurantRejectReason.restaurantChoices)
+                  ChoiceChip(
+                    key: ValueKey('reject-code-$code'),
+                    // `other` мижозга «Ресторан қабул қила олмади» бўлиб кўринади; ресторанга — «Бошқа сабаб».
+                    label: Text(context.tr(code == 'other' ? 'restaurants_m_reject_other' : 'restaurants_reject_code_$code')),
+                    selected: _code == code,
+                    onSelected: (_) => setState(() => _code = code),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              key: const ValueKey('reject-note'),
+              controller: _note,
+              maxLength: 200,
+              decoration: InputDecoration(hintText: context.tr('restaurants_m_reject_reason_hint')),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: Text(context.tr('cancel'))),
+        FilledButton(
+          key: const ValueKey('reject-confirm'),
+          onPressed: _code == null ? null : () => Navigator.pop(context, (code: _code!, note: _note.text.trim())),
+          child: Text(context.tr('restaurants_m_reject')),
+        ),
+      ],
     );
   }
 }

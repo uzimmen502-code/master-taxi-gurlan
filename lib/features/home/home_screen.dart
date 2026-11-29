@@ -272,6 +272,10 @@ class _HomeViewState extends State<_HomeView> {
       // га ўтади ва `resume_local_trip_id` ни ўша экран ишлатади.
       final c = context.read<HomeController>();
       _promoSub = c.onAgroPromo.listen(_showAgroPromo);
+      // Телефон рақами HomeController'да кечроқ (асинхрон) юкланади — шундан кейин телефонга боғлиқ карточкалар
+      // қайта текширилади (bug 2026-11-30: суғурта карточкаси рақам бўш пайтда «ёпиқ» деб қолиб кетарди).
+      _homePhone = c.phone;
+      _homeCtrl = c..addListener(_onHomeControllerChanged);
       unawaited(IntercityDriverResume.tryResumeOnAppLaunch(context));
       unawaited(_checkLocationSuggestion());
       unawaited(_askLocationOnce());
@@ -434,6 +438,7 @@ class _HomeViewState extends State<_HomeView> {
       GeoContext.revision.removeListener(_configListener!);
     }
     PendingShopLink.arrivals.removeListener(_onShopLinkArrived);
+    _homeCtrl?.removeListener(_onHomeControllerChanged);
     super.dispose();
   }
 
@@ -1490,6 +1495,20 @@ class _HomeViewState extends State<_HomeView> {
   // «Суғурта» карточкаси (эга 2026-11-28) — ҳуклар `home_lite_cards.dart` да ([homeInsuranceVisible] / [homeInsuranceCard]).
   bool _insuranceVisible = false;
 
+  HomeController? _homeCtrl;
+  String _homePhone = '';
+
+  void _onHomeControllerChanged() {
+    final phone = _homeCtrl?.phone ?? '';
+    if (!mounted || !homePhoneBecameAvailable(_homePhone, phone)) {
+      _homePhone = phone;
+      return;
+    }
+    _homePhone = phone;
+    unawaited(_resolveInsuranceCard(refresh: true));
+    unawaited(_resolveHolidayCards());
+  }
+
   Future<void> _resolveInsuranceCard({bool refresh = false}) async {
     try {
       final ok = await homeInsuranceVisible(context.read<HomeController>().phone, refresh: refresh);
@@ -2414,3 +2433,6 @@ Future<void> openProfileScreen(BuildContext context) async {
     MaterialPageRoute(builder: (_) => const ProfileScreen()),
   );
 }
+
+/// Телефон рақами пайдо бўлди ёки ўзгарди (бўш эмас) — телефонга боғлиқ карточкаларни қайта текшириш керак.
+bool homePhoneBecameAvailable(String previous, String next) => next.isNotEmpty && next != previous;

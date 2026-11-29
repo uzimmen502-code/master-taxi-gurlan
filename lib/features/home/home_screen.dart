@@ -142,6 +142,7 @@ import '../restaurants/domain/restaurants_access.dart';
 import '../markets/open_market.dart';
 import '../supermarket/screens/supermarket_home_screen.dart' show openSupermarket;
 import '../relatives/widgets/family_prompt.dart' show maybeShowFamilyPrompt;
+import '../supermarket/data/holiday_repository.dart' show holidayMarketCached;
 import '../supermarket/data/sm_basket_birthdays.dart' show loadSmBasketBirthdays;
 import '../supermarket/domain/sm_basket.dart' show smBasketBirthdayMode, smBasketImage, smBasketTitleKey;
 import '../supermarket/domain/sm_holiday.dart' show smTashkentDate;
@@ -1329,7 +1330,7 @@ class _HomeViewState extends State<_HomeView> {
 
   // «Байрам саватчаси» + «Яқинлар туғилган куни» карточкалари (эга 2026-11-26).
   // Охирги маълум саватча ҳолати (телефонда) — карточка дарҳол; сервер жавоби келгач янгиланади (эга 2026-11-30).
-  HomeHolidayState _holidayState = HomeCardHints.basket ?? HomeHolidayState.none;
+  HomeHolidayState _holidayState = (HomeCardHints.basket ?? HomeHolidayState.none).withMarket(holidayMarketCached());
   final _holidayCards = HomeHolidayCards();
   bool _holidayResolving = false;
   bool _birthdayBasket = false;
@@ -1339,7 +1340,7 @@ class _HomeViewState extends State<_HomeView> {
 
   // Тепа банер — пуллик реклама (эга 2026-11-29): бир марта ўқилади (очилиш / тортиб янгилаш), листенер йўқ.
   // Эга 2026-11-30: тепа банер ҳам расмли карусел — пастдаги банерлар шакли (`home_ticker_paid`).
-  final _tickerPaid = ValueNotifier<List<HomeBannerPaidAd>>(const []);
+  final _tickerPaid = ValueNotifier<List<HomeBannerPaidAd>>(HomeCardHints.ads(HomeCardHints.adsTicker) ?? const []);
 
   /// Охирги ўқилган пуллик рўйхат қайси ҳудуд учун (эга 2026-11-29: ҳудуд ўзгарса қайта ўқилади).
   String? _tickerAreaKey;
@@ -1353,7 +1354,10 @@ class _HomeViewState extends State<_HomeView> {
       // (бугун кечроқ бошланадиган реклама илова ёпилмасдан чиқади).
       final list = await HomeBannerPaidRepository(collection: HomeBannerPaidRepository.tickerCollection)
           .fetchForActiveArea(includeUpcoming: true);
-      if (mounted && _tickerAreaKey == key) _tickerPaid.value = list;
+      if (mounted && _tickerAreaKey == key) {
+        unawaited(HomeCardHints.saveAds(HomeCardHints.adsTicker, list));
+        _tickerPaid.value = list;
+      }
     } catch (e) {
       debugPrint('[Home] HOME_TICKER_PAID_LOAD_FAILED: $e');
     }
@@ -1512,6 +1516,9 @@ class _HomeViewState extends State<_HomeView> {
     _homePhone = phone;
     unawaited(_resolveInsuranceCard(refresh: true));
     unawaited(_resolveHolidayCards());
+    // Ҳайдовчи роллари ва «Менинг дўконим» ҳам рақамга боғлиқ — аввал рақам бўш пайтда ўқилмай қоларди.
+    unawaited(_refreshDriverRoles());
+    unawaited(_refreshShopPresence());
   }
 
   Future<void> _resolveInsuranceCard({bool refresh = false}) async {

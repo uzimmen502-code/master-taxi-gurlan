@@ -1,4 +1,8 @@
+import 'dart:convert';
+
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../ad_center/home_banner_paid.dart';
 
 import '../../../core/geo/geo_context.dart';
 import 'home_holiday_cards.dart';
@@ -20,6 +24,10 @@ class HomeCardHints {
   static bool _sm = false;
   static String _basketDistrict = '';
   static HomeHolidayState? _basket;
+  static final Map<String, (String, List<HomeBannerPaidAd>)> _ads = {};
+  static const adsBanner = 'banner';
+  static const adsTicker = 'ticker';
+  static String _adsKey(String k) => 'home_hint_ads_${k}_v1';
   static String _insDistrict = '';
   static bool _ins = false;
 
@@ -39,6 +47,13 @@ class HomeCardHints {
         _basketDistrict = b[0];
         _basket = HomeHolidayState(holiday: b[1] == '1', birthdays: int.tryParse(b[2]) ?? 0, bonusActive: b[3] == '1');
       }
+      for (final k in const [adsBanner, adsTicker]) {
+        final s = p.getString(_adsKey(k));
+        if (s == null || s.isEmpty) continue;
+        final m = jsonDecode(s);
+        if (m is! Map || m['ads'] is! List) continue;
+        _ads[k] = ('${m['d'] ?? ''}', [for (final x in m['ads'] as List) if (HomeBannerPaidAd.fromJson(x) case final a?) a]);
+      }
       final ins = (p.getString(_kInsurance) ?? '').split('|');
       if (ins.length == 2) {
         _insDistrict = ins[0];
@@ -54,6 +69,23 @@ class HomeCardHints {
 
   /// Саватча ҳолати (шу туманда); йўқ — `null`.
   static HomeHolidayState? get basket => _basketDistrict.isNotEmpty && _basketDistrict == _district ? _basket : null;
+
+  /// Реклама каруселлари / тепа банер: охирги юкланган пуллик рўйхат (шу туманда; бўш рўйхат ҳам — «реклама йўқ, намуна»);
+  /// ҳали юкланмаган — `null` (скелет).
+  static List<HomeBannerPaidAd>? ads(String key) {
+    final v = _ads[key];
+    return v != null && v.$1.isNotEmpty && v.$1 == _district ? v.$2 : null;
+  }
+
+  static Future<void> saveAds(String key, List<HomeBannerPaidAd> list) async {
+    final d = _district;
+    if (d.isEmpty) return;
+    _ads[key] = (d, List.of(list));
+    try {
+      await (await SharedPreferences.getInstance())
+          .setString(_adsKey(key), jsonEncode({'d': d, 'ads': [for (final a in list) a.toJson()]}));
+    } catch (_) {}
+  }
 
   /// «Машинангизни суғурталанг» карточкаси охирги марта кўринганми (шу туманда).
   static bool get insurance => _insDistrict.isNotEmpty && _insDistrict == _district && _ins;
@@ -97,5 +129,6 @@ class HomeCardHints {
     _basket = null;
     _insDistrict = '';
     _ins = false;
+    _ads.clear();
   }
 }

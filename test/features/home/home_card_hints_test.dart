@@ -6,7 +6,10 @@
 import 'dart:io';
 
 import 'package:ava_gurlan/core/geo/geo_context.dart';
+import 'package:ava_gurlan/features/ad_center/home_banner_paid.dart';
 import 'package:ava_gurlan/features/home/controllers/home_card_hints.dart';
+import 'package:ava_gurlan/features/home/widgets/home_ad_carousel.dart';
+import 'package:ava_gurlan/features/supermarket/data/holiday_repository.dart';
 import 'package:ava_gurlan/features/home/controllers/home_holiday_cards.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -70,6 +73,34 @@ void main() {
     expect(home.contains('bool _restaurantsAllowed = ServiceConfigHolder.isOpenable(kRestaurantsModuleId);'), isTrue);
   });
 
+  test('реклама рўйхати: сақланади ва кейинги очилишда карусел скелетсиз (шу туманда, муддати ўтган — чиқмайди)', () async {
+    await GeoContext.setActive(gurlan, GeoAreaSource.manual);
+    final now = DateTime.now();
+    final live = HomeBannerPaidAd(id: 'a', imageUrl: 'https://x/a.jpg', weight: 3, startAt: now.subtract(const Duration(days: 1)), endAt: now.add(const Duration(days: 1)));
+    final ended = HomeBannerPaidAd(id: 'b', imageUrl: 'https://x/b.jpg', startAt: now.subtract(const Duration(days: 3)), endAt: now.subtract(const Duration(days: 1)));
+    await HomeCardHints.saveAds(HomeCardHints.adsBanner, [live, ended]);
+    HomeCardHints.resetForTest();
+    await HomeCardHints.load();
+    final back = HomeCardHints.ads(HomeCardHints.adsBanner)!;
+    expect([for (final x in back) x.id], ['a', 'b']);
+    expect(back.first.weight, 3);
+    final feed = HomeAdCarouselFeed();
+    expect(feed.loaded.value, isTrue, reason: 'скелет йўқ');
+    expect([for (final x in feed.ads.value) x.id], ['a'], reason: 'муддати ўтгани чиқмайди');
+    feed.dispose();
+    await GeoContext.setActive(chilonzor, GeoAreaSource.manual);
+    final other = HomeAdCarouselFeed();
+    expect(other.loaded.value, isFalse, reason: 'бошқа туман — сервер жавобини кутади');
+    other.dispose();
+  });
+
+  test('байрам каталоги телефонда сақланади ва илова очилганда тикланади', () async {
+    await HolidayCatalogCache.persistRaw(const {'occasions': []});
+    await HolidayCatalogCache.restore();
+    expect(HolidayCatalogCache.cached, isNotNull);
+    expect(holidayMarketCached(), isNull, reason: 'бозор мақсадли байрам йўқ');
+  });
+
   test('уланишлар: main юклайди, бозорлар блоки ва бош экран белгидан бошлайди ва сақлайди; рухсат+каталог параллел', () {
     final main = File('lib/main.dart').readAsStringSync();
     expect(main.contains('await HomeCardHints.load();'), isTrue);
@@ -79,6 +110,12 @@ void main() {
     final home = File('lib/features/home/home_screen.dart').readAsStringSync();
     expect(home.contains('HomeCardHints.basket ?? HomeHolidayState.none'), isTrue);
     expect(home.contains('HomeCardHints.saveBasket(s)'), isTrue);
+    expect(home.contains('.withMarket(holidayMarketCached())'), isTrue);
+    expect(home.contains('HomeCardHints.ads(HomeCardHints.adsTicker)'), isTrue);
+    final i2 = home.indexOf('void _onHomeControllerChanged()');
+    final b2 = home.substring(i2, home.indexOf('Future<void> _resolveInsuranceCard', i2));
+    expect(b2.contains('_refreshDriverRoles()') && b2.contains('_refreshShopPresence()'), isTrue);
+    expect(main.contains('await HolidayCatalogCache.restore();'), isTrue);
     final repo = File('lib/features/supermarket/data/holiday_repository.dart').readAsStringSync();
     final i = repo.indexOf('Future<bool> holidayAvailable');
     final body = repo.substring(i, repo.indexOf(RegExp(r'\r?\n\}\r?\n'), i));

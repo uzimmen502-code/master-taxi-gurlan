@@ -43,6 +43,29 @@ class HomeBannerPaidAd {
   final List<String> districts;
   final List<String> regionIds;
 
+  /// Телефонда сақлаш учун (эга 2026-11-30: бош экран каруселлари кечикмасин) — [HomeCardHints].
+  Map<String, Object?> toJson() => {
+        'id': id, 'imageUrl': imageUrl, 'publicId': publicId, 'linkUrl': linkUrl, 'videoClipId': videoClipId,
+        'videoActive': videoActive, 'weight': weight, 'startAt': startAt?.millisecondsSinceEpoch,
+        'endAt': endAt?.millisecondsSinceEpoch, 'districts': districts, 'regionIds': regionIds,
+      };
+
+  static HomeBannerPaidAd? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final id = '${raw['id'] ?? ''}';
+    final imageUrl = '${raw['imageUrl'] ?? ''}';
+    if (id.isEmpty || imageUrl.isEmpty) return null;
+    DateTime? at(Object? v) => v is int ? DateTime.fromMillisecondsSinceEpoch(v) : null;
+    List<String> list(Object? v) => [if (v is List) for (final x in v) '$x'];
+    final w = raw['weight'];
+    return HomeBannerPaidAd(
+      id: id, imageUrl: imageUrl, publicId: '${raw['publicId'] ?? ''}', linkUrl: '${raw['linkUrl'] ?? ''}',
+      videoClipId: '${raw['videoClipId'] ?? ''}', videoActive: raw['videoActive'] == true,
+      weight: w is int && w >= 1 ? w : 1, startAt: at(raw['startAt']), endAt: at(raw['endAt']),
+      districts: list(raw['districts']), regionIds: list(raw['regionIds']),
+    );
+  }
+
   bool get hasVideo => videoClipId.isNotEmpty && videoActive;
   bool get hasPage => publicId.isNotEmpty;
   bool get hasLink => linkUrl.startsWith('https://');

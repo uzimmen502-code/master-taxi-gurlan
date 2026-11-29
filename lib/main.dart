@@ -65,6 +65,7 @@ import 'features/splash_ad/splash_ad_prefetcher.dart';
 import 'core/widgets/zone_gate.dart';
 import 'features/home/screens/home_screen.dart';
 import 'features/home/controllers/home_card_hints.dart';
+import 'features/supermarket/data/holiday_repository.dart' show HolidayCatalogCache;
 import 'core/utils/formatters.dart';
 import 'features/onboarding/screens/auth_restore_screen.dart';
 import 'features/qr_login/services/qr_web_auth.dart';
@@ -152,6 +153,7 @@ void main() async {
   await ServiceConfigHolder.loadCacheOnly();
   // Бош экран карточкалари (Супермаркет, саватча) — охирги маълум ҳолат, дарҳол кўрсатиш учун (эга 2026-11-30).
   await HomeCardHints.load();
+  await HolidayCatalogCache.restore();
   // Фаол ҳудуд ва модул танловлари (D-GEO-1) — фақат SharedPreferences.
   await GeoContext.load();
 

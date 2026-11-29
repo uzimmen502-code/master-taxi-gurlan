@@ -1,5 +1,9 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../domain/sm_access.dart';
 import '../domain/sm_holiday.dart';
@@ -35,7 +39,11 @@ class FirebaseHolidayApi implements HolidayApi {
   }
 
   @override
-  Future<HolidayCatalog> loadCatalog() async => HolidayCatalog.fromMap(await _call('getHolidayCatalog', const {}));
+  Future<HolidayCatalog> loadCatalog() async {
+    final raw = await _call('getHolidayCatalog', const {});
+    unawaited(HolidayCatalogCache.persistRaw(raw));
+    return HolidayCatalog.fromMap(raw);
+  }
 
   @override
   Future<HolidayBuildResult> build({required String basketId, int? guests, int? budget}) async =>
@@ -50,6 +58,16 @@ class FirebaseHolidayApi implements HolidayApi {
 }
 
 /// Бош саҳифа / қариндошлар / байрам экрани учун каталог кеши (37-банд): 10 дақиқа. Хато — бўш (хавфсиз томон).
+/// Охирги каталог телефонда (эга 2026-11-30: бош экран карточкалари кечикмасин) — илова очилганда [restore] билан
+/// [HolidayCatalogCache.cached] дарҳол тўлади (вақти йўқ — биринчи [HolidayCatalogCache.get] барибир серверни сўрайди).
+const _kHolidayCatalogPref = 'holiday_catalog_cache_v1';
+
+/// Бош экран учун: сақланган каталогдан бугунги бозор мақсадли байрам (серверсиз; йўқ — `null`).
+HolidayOccasion? holidayMarketCached({DateTime? today}) {
+  final c = HolidayCatalogCache.cached;
+  return c == null ? null : holidayMarketOccasion(c.occasions, today ?? smTashkentDate());
+}
+
 class HolidayCatalogCache {
   HolidayCatalogCache._();
 
@@ -59,6 +77,20 @@ class HolidayCatalogCache {
   static Future<HolidayCatalog>? _inflight;
 
   static HolidayCatalog? get cached => _value;
+
+  static Future<void> persistRaw(Object? raw) async {
+    try {
+      await (await SharedPreferences.getInstance()).setString(_kHolidayCatalogPref, jsonEncode(raw));
+    } catch (_) {}
+  }
+
+  /// Илова ишга тушганда (runApp'дан олдин).
+  static Future<void> restore() async {
+    try {
+      final s = (await SharedPreferences.getInstance()).getString(_kHolidayCatalogPref);
+      if (s != null && s.isNotEmpty && _value == null) _value = HolidayCatalog.fromMap(jsonDecode(s));
+    } catch (_) {}
+  }
 
   static Future<HolidayCatalog> get(HolidayApi api, {bool force = false}) {
     final at = _at;

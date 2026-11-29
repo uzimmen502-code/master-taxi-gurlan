@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
+import '../../../core/geo/geo_context.dart';
 import '../../ad_center/home_banner_paid.dart';
+import '../controllers/home_card_hints.dart';
 import '../../ad_center/home_ticker_paid.dart' show homeTickerPaidUnits;
 import 'ava_section.dart' show kHomeSectionGap;
 
@@ -153,7 +155,16 @@ int homeAdCarouselStart(HomeAdPlacement placement, int count) =>
 /// Тўртала карусел учун битта юклагич (бош саҳифа очилганда / тортиб янгилашда 1 сўров, 37-банд).
 /// Манба (эга 2026-11-29): пуллик бош экран банерлари `home_banner_paid` — AVAGram клиплари эмас.
 class HomeAdCarouselFeed {
-  HomeAdCarouselFeed({Future<List<HomeBannerPaidAd>> Function()? load}) : _load = load;
+  HomeAdCarouselFeed({Future<List<HomeBannerPaidAd>> Function()? load}) : _load = load {
+    // Эга 2026-11-30: охирги юкланган рўйхат (телефонда, шу туманда) — скелетсиз дарҳол; сервер жавоби келгач янгиланади.
+    final cached = load == null ? HomeCardHints.ads(HomeCardHints.adsBanner) : null;
+    if (cached != null) {
+      final now = DateTime.now();
+      final a = GeoContext.active;
+      ads.value = [for (final x in cached) if (x.isEligible(now, a.districtId, a.regionId)) x];
+      loaded.value = true;
+    }
+  }
 
   final Future<List<HomeBannerPaidAd>> Function()? _load;
 
@@ -176,6 +187,7 @@ class HomeAdCarouselFeed {
           });
     try {
       final list = await (_load?.call() ?? HomeBannerPaidRepository().fetchForActiveArea());
+      if (_load == null) unawaited(HomeCardHints.saveAds(HomeCardHints.adsBanner, list));
       if (!_disposed) ads.value = list;
     } catch (e) {
       // Хато — аввалги рўйхат қолади (бўш бўлса — намуна расмлар).

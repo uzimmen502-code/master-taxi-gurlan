@@ -1,34 +1,13 @@
 // Эга 2026-11-28: бош саҳифа реклама каруселлари — 0 / 1 / N реклама, ўнгдан чапга айланиш,
-// тегинилганда тўхташ, жойлашув бўйича бошланғич слайд, манба фильтри (пуллик Home тарифи).
+// тегинилганда тўхташ, жойлашув бўйича бошланғич слайд; пуллик банер картаси (эга 2026-11-29).
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:ava_gurlan/features/home/widgets/home_ad_carousel.dart';
-import 'package:ava_gurlan/features/tv_market/models/tv_clip.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-HomeAdSlide _s(String id) =>
-    HomeAdSlide(id: id, title: 'T$id', subtitle: 'S$id');
-
-TvClip _clip(String id,
-        {String category = 'ad',
-        String tier = 'home',
-        String processing = 'ready'}) =>
-    TvClip(
-      id: id,
-      videoUrl: '',
-      posterUrl: '',
-      title: id,
-      price: 0,
-      districtId: '',
-      districtLabel: '',
-      ownerPhone: '',
-      ownerName: '',
-      category: category,
-      adTier: tier,
-      processingStatus: processing,
-    );
+HomeAdSlide _s(String id, {bool video = false}) => HomeAdSlide(id: id, hasVideo: video);
 
 Finder _slide(String id) => find.byKey(ValueKey('home_ad_slide_$id'));
 
@@ -269,37 +248,40 @@ void main() {
     expect(homeAdCarouselStart(HomeAdPlacement.services, 0), 0);
   });
 
-  test(
-      'манба: фақат пуллик Home тарифидаги (home/premium/pro_max) ижро этиладиган реклама',
-      () {
-    final out = homeCarouselAds([
-      _clip('home'),
-      _clip('prem', tier: 'premium'),
-      _clip('max', tier: 'pro_max'),
-      _clip('basic', tier: 'basic'),
-      _clip('vis', tier: 'visibility'),
-      _clip('organic', category: 'product', tier: ''),
-      _clip('broken', processing: 'error'),
-    ]);
-    expect(out.map((c) => c.id), ['home', 'prem', 'max']);
+  testWidgets(
+      'пуллик банер (эга 2026-11-29): расм бутун картада, «Реклама» белгиси; «▶ Видео» фақат видеоли слайдда — '
+      'тугма видео, картанинг қолгани саҳифа («иккаласи ҳам»)',
+      (t) async {
+    final videos = <int>[];
+    await t.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: HomeAdCarousel(
+          placement: HomeAdPlacement.markets,
+          slides: [_s('a', video: true)],
+          onOpen: opened.add,
+          onVideo: videos.add,
+          onAdvertise: () => advertise++,
+        ),
+      ),
+    ));
+    await t.pump();
+    expect(find.text('tv_ad_label'), findsOneWidget);
+    final video = find.byKey(HomeBannerAdCard.videoKey);
+    expect(video, findsOneWidget);
+    expect(t.getSize(video).height, kHomeAdSampleCtaHeight);
+    await t.tap(video);
+    expect(videos, [0]);
+    expect(opened, isEmpty, reason: 'видео тугмаси саҳифани очмайди');
+    final card = t.getRect(_slide('a'));
+    await t.tapAt(card.topRight + const Offset(-40, 20));
+    expect(opened, [0]);
+    expect(advertise, 0);
+    await unmount(t);
+    // Видеосиз слайд — тугма йўқ.
+    await pump(t, [_s('b')]);
+    expect(find.byKey(HomeBannerAdCard.videoKey), findsNothing);
+    await unmount(t);
   });
-
-  test(
-      'HomeAdCarouselFeed: юклайди ва фильтрлайди; хато — аввалги рўйхат қолади',
-      () async {
-    var fail = false;
-    final feed = HomeAdCarouselFeed(load: () async {
-      if (fail) throw StateError('offline');
-      return [_clip('a'), _clip('b', tier: 'basic')];
-    });
-    await feed.refresh();
-    expect(feed.ads.value.map((c) => c.id), ['a']);
-    fail = true;
-    await feed.refresh();
-    expect(feed.ads.value.map((c) => c.id), ['a']);
-    feed.dispose();
-  });
-
   test('lang: 3 тилда', () {
     for (final l in ['uz_Cyrl', 'uz_Latn', 'ru']) {
       final m = jsonDecode(File('assets/lang/$l.json').readAsStringSync())
@@ -307,6 +289,8 @@ void main() {
       expect((m['home_ad_slot_title'] as String?)?.isNotEmpty, isTrue,
           reason: l);
       expect((m['home_ad_slot_cta'] as String?)?.isNotEmpty, isTrue, reason: l);
+      expect((m['home_ad_video'] as String?)?.isNotEmpty, isTrue, reason: l);
+      expect((m['home_ad_video_unavailable'] as String?)?.isNotEmpty, isTrue, reason: l);
     }
     final cyr = jsonDecode(File('assets/lang/uz_Cyrl.json').readAsStringSync())
         as Map<String, dynamic>;

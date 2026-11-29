@@ -10,7 +10,7 @@ import 'package:ava_gurlan/features/home/widgets/home_info_ticker.dart';
 import 'package:ava_gurlan/features/home/widgets/home_lite_cards.dart';
 import 'package:ava_gurlan/features/home/widgets/home_markets_block.dart';
 import 'package:ava_gurlan/features/markets/domain/market_taxonomy.dart';
-import 'package:ava_gurlan/features/tv_market/models/tv_clip.dart';
+import 'package:ava_gurlan/features/ad_center/home_banner_paid.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -28,7 +28,7 @@ Future<void> _loadInter() async {
 Map<String, dynamic> _lang(String l) =>
     jsonDecode(File('assets/lang/$l.json').readAsStringSync()) as Map<String, dynamic>;
 
-HomeAdSlide _s(String id) => HomeAdSlide(id: id, title: 'T$id', subtitle: 'S$id');
+HomeAdSlide _s(String id) => HomeAdSlide(id: id);
 
 /// Lang калити ўрнига ҳақиқий матн (тестда AppLocalizations йўқ — `tr` калитни қайтаради).
 Future<void> _pump(WidgetTester t, Widget child, {double width = 360, double scale = 1.0}) async {
@@ -88,7 +88,7 @@ void main() {
           onOpen: (_) {},
           onAdvertise: () {}));
       expect(t.takeException(), isNull);
-      expect(t.getSize(find.byKey(const ValueKey('home_ad_dots'))).width, lessThanOrEqualTo(kHomeAdPosterWidth));
+      expect(t.getSize(find.byKey(const ValueKey('home_ad_dots'))).width, lessThanOrEqualTo(120));
       await t.pumpWidget(const SizedBox());
     });
 
@@ -101,7 +101,7 @@ void main() {
       expect(t.takeException(), isNull);
       expect(find.byKey(const ValueKey('home_ad_dots_counter')), findsOneWidget);
       expect(find.byKey(const ValueKey('home_ad_dot_0')), findsNothing);
-      expect(t.getSize(find.byKey(const ValueKey('home_ad_dots'))).width, lessThanOrEqualTo(kHomeAdPosterWidth));
+      expect(t.getSize(find.byKey(const ValueKey('home_ad_dots'))).width, lessThanOrEqualTo(120));
       await t.pumpWidget(const SizedBox());
     });
 
@@ -136,7 +136,7 @@ void main() {
     });
 
     test('HomeAdCarouselFeed.loaded: муваффақият ва хатода true', () async {
-      final ok = HomeAdCarouselFeed(load: () async => <TvClip>[]);
+      final ok = HomeAdCarouselFeed(load: () async => <HomeBannerPaidAd>[]);
       expect(ok.loaded.value, isFalse);
       await ok.refresh();
       expect(ok.loaded.value, isTrue);
@@ -148,7 +148,7 @@ void main() {
     });
 
     testWidgets('тармоқ осилса — loadedTimeout дан кейин скелет ёпилади', (t) async {
-      final never = HomeAdCarouselFeed(load: () => Future<List<TvClip>>.delayed(const Duration(hours: 1), () => []));
+      final never = HomeAdCarouselFeed(load: () => Future<List<HomeBannerPaidAd>>.delayed(const Duration(hours: 1), () => []));
       never.refresh();
       await t.pump(HomeAdCarouselFeed.loadedTimeout - const Duration(milliseconds: 1));
       expect(never.loaded.value, isFalse);

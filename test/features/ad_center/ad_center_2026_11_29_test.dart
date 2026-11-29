@@ -2,12 +2,12 @@
 // (тақсимлаш, 4-карусел), «Менинг рекламаларим» барча жойлар, тепа банер — пуллик реклама айланиши.
 import 'package:ava_gurlan/features/ad_center/ad_center_my_ads_screen.dart';
 import 'package:ava_gurlan/features/ad_center/ad_center_screen.dart';
+import 'package:ava_gurlan/features/ad_center/home_banner_paid.dart';
 import 'package:ava_gurlan/features/ad_center/home_ticker_paid.dart';
 import 'package:ava_gurlan/features/home/widgets/home_ad_carousel.dart';
 import 'package:ava_gurlan/features/home/widgets/home_info_ticker.dart';
 import 'package:ava_gurlan/features/splash_ad/splash_ad_purchase_service.dart';
 import 'package:ava_gurlan/features/tv_market/models/tv_clip.dart';
-import 'package:ava_gurlan/features/tv_market/repositories/tv_clips_repository.dart';
 import 'package:ava_gurlan/features/tv_market/services/tv_ad_service.dart';
 import 'package:ava_gurlan/models/home_ticker_ad.dart';
 import 'package:ava_gurlan/services/push_navigation.dart';
@@ -39,17 +39,22 @@ TvClip _clip(String id,
     );
 
 class _FakePrices implements AdCenterPriceSource {
-  _FakePrices({this.splash, this.ticker, this.failTv = false});
+  _FakePrices({this.splash, this.ticker, this.banner, this.failTv = false});
 
   final SplashAdPurchaseInfo? splash;
   final SplashAdPurchaseInfo? ticker;
+  final SplashAdPurchaseInfo? banner;
   final bool failTv;
   final asked = <String>[];
 
   @override
   Future<SplashAdPurchaseInfo> splashInfo(String placement) async {
     asked.add(placement);
-    final v = placement == AdPlacementIds.homeTopTicker ? ticker : splash;
+    final v = switch (placement) {
+      AdPlacementIds.homeTopTicker => ticker,
+      AdPlacementIds.homeBanner => banner,
+      _ => splash,
+    };
     if (v == null) throw StateError('offline');
     return v;
   }
@@ -87,6 +92,9 @@ class _FakeMyAds implements AdCenterMyAdsSource {
       SplashAdOrderView(
           orderId: 't1', status: 'pending', days: 1, startDay: '2026-11-29', endDay: '2026-11-29', areaLevel: 'republic', amount: 15000,
           placement: AdPlacementIds.homeTopTicker, text: 'Нон уйи', caption: 'Иссиқ нон'),
+      SplashAdOrderView(
+          orderId: 'hb1', status: 'approved', days: 3, startDay: '2026-11-27', endDay: '2026-11-29', areaLevel: 'district', amount: 60000,
+          placement: AdPlacementIds.homeBanner, text: 'Иссиқ нон', hasVideo: true),
     ];
   }
 
@@ -97,6 +105,8 @@ class _FakeMyAds implements AdCenterMyAdsSource {
       _clip('h1', tier: 'premium', createdAt: DateTime.utc(2026, 11, 27), expiresAt: DateTime.utc(2026, 12, 4)),
       _clip('b1', tier: 'basic', createdAt: DateTime.utc(2026, 11, 26), expiresAt: DateTime.utc(2026, 11, 27)),
       _clip('org', category: 'product', tier: ''),
+      // Банер видеоси — банер қаторида, алоҳида эмас.
+      _clip('hb_hb1', tier: 'basic', createdAt: DateTime.utc(2026, 11, 27), expiresAt: DateTime.utc(2026, 11, 30)),
     ];
   }
 }
@@ -115,7 +125,7 @@ void main() {
       home: AdCenterScreen(initial: AdPlacementKind.homeTopTicker, prices: _GuestPrices(), onOpen: (_) {}),
     ));
     await t.pumpAndSettle();
-    for (final k in [AdPlacementKind.splash, AdPlacementKind.homeTopTicker]) {
+    for (final k in [AdPlacementKind.splash, AdPlacementKind.homeTopTicker, AdPlacementKind.homeBanner]) {
       expect(t.widget<Text>(find.byKey(AdCenterScreen.priceKey(k))).data, 'adc_price_need_login', reason: k.name);
     }
     expect(t.widget<Text>(find.byKey(AdCenterScreen.priceKey(AdPlacementKind.avagram))).data, isNot('adc_price_need_login'));
@@ -211,36 +221,41 @@ void main() {
       final src = _FakePrices(
         splash: const SplashAdPurchaseInfo(available: true, perDay: {'district': 20000}),
         ticker: const SplashAdPurchaseInfo(available: false),
+        banner: const SplashAdPurchaseInfo(available: true, perDay: {'district': 30000}),
         failTv: true,
       );
       await open(t, AdPlacementKind.splash, prices: src);
-      expect(src.asked, unorderedEquals([AdPlacementIds.splash, AdPlacementIds.homeTopTicker]));
+      // Эга 2026-11-29: бош экран банери ҳам шу харид тизимида — ўз жойи бўйича сўралади.
+      expect(src.asked, unorderedEquals([AdPlacementIds.splash, AdPlacementIds.homeTopTicker, AdPlacementIds.homeBanner]));
       Text price(AdPlacementKind k) => t.widget<Text>(find.byKey(AdCenterScreen.priceKey(k)));
       expect(price(AdPlacementKind.splash).data, 'adc_price_per_day');
       expect(price(AdPlacementKind.homeTopTicker).data, 'adc_price_closed');
-      expect(price(AdPlacementKind.homeBanner).data, 'adc_price_unknown');
+      expect(price(AdPlacementKind.homeBanner).data, 'adc_price_per_day', reason: 'кунлик тариф (эга 2026-11-29 «а»)');
       expect(price(AdPlacementKind.avagram).data, 'adc_price_unknown');
     });
   });
 
   group('«Менинг рекламаларим» — барча жойлар бирга, жой номи билан', () {
-    test('бирлаштириш: splash / тепа банер / Home тарифли клип = бош экран банери / оддий тариф = AVAGram; органик йўқ', () {
+    test('бирлаштириш: splash / тепа банер / бош экран банери (буюртма) / клиплар = AVAGram; банер видеоси ва органик йўқ', () {
       final now = DateTime.utc(2026, 11, 29, 6);
       final rows = adCenterMergeMyAds(
         [
           const SplashAdOrderView(orderId: 's1', status: 'approved', days: 3, startDay: '2026-11-28', endDay: '2026-11-30', areaLevel: 'republic'),
           const SplashAdOrderView(orderId: 't1', status: 'pending', days: 1, startDay: '2026-11-29', endDay: '2026-11-29', areaLevel: 'republic', placement: AdPlacementIds.homeTopTicker),
+          const SplashAdOrderView(orderId: 'hb1', status: 'approved', days: 3, startDay: '2026-11-27', endDay: '2026-11-29', areaLevel: 'district', placement: AdPlacementIds.homeBanner),
         ],
         [
           _clip('h1', tier: 'premium', createdAt: DateTime.utc(2026, 11, 27), expiresAt: DateTime.utc(2026, 12, 4)),
           _clip('b1', tier: 'basic', createdAt: DateTime.utc(2026, 11, 26), expiresAt: DateTime.utc(2026, 11, 27)),
           _clip('org', category: 'product', tier: ''),
+          _clip('hb_hb1', tier: 'basic', createdAt: DateTime.utc(2026, 11, 27)),
         ],
         now,
       );
-      expect(rows.map((r) => r.id), ['splash_t1', 'splash_s1', 'clip_h1', 'clip_b1'], reason: 'санаси янгиси юқорида');
-      expect(rows.map((r) => r.placement), [AdPlacementKind.homeTopTicker, AdPlacementKind.splash, AdPlacementKind.homeBanner, AdPlacementKind.avagram]);
-      expect(rows.map((r) => r.status), ['pending', 'active', 'active', 'ended']);
+      expect(rows.map((r) => r.id), ['splash_t1', 'splash_s1', 'clip_h1', 'splash_hb1', 'clip_b1'], reason: 'санаси янгиси юқорида');
+      expect(rows.map((r) => r.placement),
+          [AdPlacementKind.homeTopTicker, AdPlacementKind.splash, AdPlacementKind.avagram, AdPlacementKind.homeBanner, AdPlacementKind.avagram]);
+      expect(rows.map((r) => r.status), ['pending', 'active', 'active', 'active', 'ended']);
     });
 
     test('клип ҳолати: блок — рад, pending — модерацияда, expired/муддат ўтган — тугаган', () {
@@ -257,15 +272,16 @@ void main() {
       addTearDown(() => t.binding.setSurfaceSize(null));
       await t.pumpWidget(MaterialApp(home: AdCenterMyAdsScreen(source: _FakeMyAds(), now: () => DateTime.utc(2026, 11, 29, 6))));
       await t.pumpAndSettle();
-      for (final id in ['splash_s1', 'splash_t1', 'clip_h1', 'clip_b1']) {
+      for (final id in ['splash_s1', 'splash_t1', 'splash_hb1', 'clip_h1', 'clip_b1']) {
         expect(find.byKey(AdCenterMyAdsScreen.rowKey(id)), findsOneWidget, reason: id);
         expect(find.byKey(ValueKey('adc-my-place-$id')), findsOneWidget);
       }
       expect(find.text('adc_ticker_name'), findsOneWidget);
       expect(find.text('adc_home_name'), findsOneWidget);
-      expect(find.text('adc_avagram_name'), findsOneWidget);
+      expect(find.text('adc_avagram_name'), findsNWidgets(2));
       expect(find.text('adc_splash_name'), findsOneWidget);
       expect(find.byKey(AdCenterMyAdsScreen.rowKey('clip_org')), findsNothing);
+      expect(find.byKey(AdCenterMyAdsScreen.rowKey('clip_hb_hb1')), findsNothing, reason: 'банер видеоси алоҳида қатор эмас');
       expect(find.byKey(AdCenterMyAdsScreen.partialKey), findsNothing);
 
       await t.pumpWidget(const SizedBox());
@@ -288,18 +304,22 @@ void main() {
     });
   });
 
-  group('Бош экран каруселлари — чекловсиз, тақсимлаш, 4-карусел', () {
-    List<TvClip> ads(int n, {String tier = 'home'}) => [for (var i = 0; i < n; i++) _clip('a$i', tier: tier)];
+  group('Бош экран каруселлари — пуллик банерлар (эга 2026-11-29), тақсимлаш, 4-карусел', () {
+    final wideStart = DateTime.now().subtract(const Duration(days: 1));
+    final wideEnd = DateTime.now().add(const Duration(days: 1));
+    HomeBannerPaidAd banner(String id, {int weight = 1}) =>
+        HomeBannerPaidAd(id: id, imageUrl: 'https://x/$id.jpg', weight: weight, startAt: wideStart, endAt: wideEnd);
+    List<HomeBannerPaidAd> ads(int n) => [for (var i = 0; i < n; i++) banner('a$i')];
 
-    test('тўртала карусел доим (эга 2026-11-29 «ҳа»): 0, 1, 3, 4, 40 реклама — 4 та рўйхат', () {
+    test('тўртала карусел доим (эга 2026-11-29 «ҳа»): 0, 1, 3, 4, 40 банер — 4 та рўйхат', () {
       for (final n in [0, 1, 3, 4, 40]) {
         expect(homeAdDistribution(ads(n)).keys, unorderedEquals(HomeAdPlacement.values), reason: '$n');
       }
-      // 3 реклама — 4-карусел бўш (намуна расмлар).
+      // 3 банер — 4-карусел бўш (намуна расмлар).
       expect(homeAdDistribution(ads(3))[HomeAdPlacement.beforeServices], isEmpty);
     });
 
-    test('1–2 реклама (эга 2026-11-29 «ок»): такрор йўқ — ҳар реклама битта каруселда, қолгани «Реклама бериш» (бўш)', () {
+    test('1–2 банер (эга 2026-11-29 «ок»): такрор йўқ — ҳар банер битта каруселда, қолгани намуна (бўш)', () {
       final one = homeAdDistribution(ads(1));
       expect(one.keys, unorderedEquals(HomeAdPlacement.values));
       expect(one[HomeAdPlacement.markets]!.map((c) => c.id), ['a0']);
@@ -309,14 +329,14 @@ void main() {
       expect(two[HomeAdPlacement.markets]!.map((c) => c.id), ['a0']);
       expect(two[HomeAdPlacement.services]!.map((c) => c.id), ['a1']);
       expect(two[HomeAdPlacement.transport], isEmpty);
-      // Оғирроқ (pro_max) — биринчи каруселда.
-      final w = homeAdDistribution([_clip('h'), _clip('max', tier: 'pro_max')]);
+      // Кўпроқ тўлаган — биринчи каруселда.
+      final w = homeAdDistribution([banner('h', weight: 20000), banner('max', weight: 60000)]);
       expect(w[HomeAdPlacement.markets]!.map((c) => c.id), ['max']);
       expect(homeAdDistribution(const []).values.every((l) => l.isEmpty), isTrue);
       expect(homeAdDistribution(ads(2))[HomeAdPlacement.beforeServices], isEmpty);
     });
 
-    testWidgets('бўш рўйхатли карусел — «Реклама бериш» ўрни (1 реклама: 2 та карусел шундай)', (t) async {
+    testWidgets('бўш рўйхатли карусел — намуна расмлар (1 банер: 2 та карусел шундай)', (t) async {
       final d = homeAdDistribution(ads(1));
       await t.pumpWidget(MaterialApp(
         home: Scaffold(
@@ -325,7 +345,7 @@ void main() {
             for (final p in [HomeAdPlacement.markets, HomeAdPlacement.services, HomeAdPlacement.transport])
               HomeAdCarousel(
                 placement: p,
-                slides: [for (final c in d[p]!) HomeAdSlide.fromClip(c)],
+                slides: [for (final c in d[p]!) HomeAdSlide.fromBanner(c)],
                 onOpen: (_) {},
                 onAdvertise: () {},
               ),
@@ -338,17 +358,17 @@ void main() {
       await t.pumpWidget(const SizedBox());
     });
 
-    test('3 ва 4 реклама → доим 4 карусел: ҳар карусел бошқа реклама, бир вақтда такрор йўқ', () {
+    test('3 ва 4 банер → доим 4 карусел: ҳар карусел бошқа банер, бир вақтда такрор йўқ', () {
       for (final n in [3, 4]) {
         final d = homeAdDistribution(ads(n));
         expect(d.length, 4);
         final all = [for (final l in d.values) ...l.map((c) => c.id)];
-        expect(all.toSet().length, all.length, reason: 'бирорта реклама икки каруселда йўқ ($n)');
+        expect(all.toSet().length, all.length, reason: 'бирорта банер икки каруселда йўқ ($n)');
         expect(all.toSet(), {for (var i = 0; i < n; i++) 'a$i'});
       }
     });
 
-    test('кўп реклама (чеклов йўқ): 37 таси ҳам — ҳаммаси айланади, такрорсиз, тақсимот текис', () {
+    test('кўп банер (чеклов йўқ): 37 таси ҳам — ҳаммаси айланади, такрорсиз, тақсимот текис', () {
       final d = homeAdDistribution(ads(37));
       final all = [for (final l in d.values) ...l.map((c) => c.id)];
       expect(all.toSet().length, 37);
@@ -357,49 +377,58 @@ void main() {
       expect(sizes.last - sizes.first, lessThanOrEqualTo(1));
     });
 
-    test('оғирлик: pro_max (3) камроқ қўшни билан бўлишади; ўз каруселида кўпроқ слайд улуши', () {
-      final list = [_clip('max', tier: 'pro_max'), ...ads(8)];
+    test('оғирлик = тўлов (бир туманга кунлик): кўп тўлаган камроқ қўшни билан бўлишади; 0/манфий — 1', () {
+      final list = [banner('max', weight: 3), ...ads(8)];
       final d = homeAdDistribution(list);
       final bucket = d.values.firstWhere((l) => l.any((c) => c.id == 'max'));
       final others = d.values.where((l) => !l.any((c) => c.id == 'max')).map((l) => l.length);
       expect(bucket.length, lessThan(others.reduce((a, b) => a > b ? a : b)));
-      expect(homeAdWeight(_clip('x', tier: 'home')), 1);
-      expect(homeAdWeight(_clip('x', tier: 'premium')), 2);
-      expect(homeAdWeight(_clip('x', tier: 'pro_max')), 3);
+      expect(homeAdWeight(banner('x', weight: 20000)), 20000);
+      expect(homeAdWeight(banner('x', weight: 0)), 1);
     });
 
-    test('карусел ичидаги кетма-кетлик: оғирроқ кўпроқ, кетма-кет (айлана ҳам) бир хил слайд йўқ', () {
-      final seq = homeAdWeightedSequence([_clip('p', tier: 'pro_max'), _clip('h1'), _clip('h2'), _clip('h3')]);
+    test('карусел ичидаги кетма-кетлик: кўп тўлаган кўпроқ, кетма-кет (айлана ҳам) бир хил йўқ; катта сумма — тез', () {
+      final seq = homeAdWeightedSequence([banner('p', weight: 3), banner('h1'), banner('h2'), banner('h3')]);
       for (var i = 0; i < seq.length; i++) {
         expect(seq[i].id, isNot(seq[(i + 1) % seq.length].id), reason: 'i=$i');
       }
-      final count = seq.where((c) => c.id == 'p').length;
-      expect(count, greaterThan(1));
+      expect(seq.where((c) => c.id == 'p').length, greaterThan(1));
       expect(seq.where((c) => c.id == 'h1').length, 1);
-      expect(homeAdWeightedSequence([_clip('solo', tier: 'pro_max')]).map((c) => c.id), ['solo']);
+      expect(homeAdWeightedSequence([banner('solo', weight: 5)]).map((c) => c.id), ['solo']);
+      // Сўмдаги оғирликлар (60 000 : 20 000) — ЭКУБ билан 3 : 1, 100 қадамдан ошмайди.
+      final big = homeAdWeightedSequence([banner('a', weight: 60000), banner('b', weight: 20000)]);
+      expect(big.length, lessThanOrEqualTo(100));
+      // Икки банерда кетма-кет такрор йўқ (карусел «турғун» кўринмасин) — иккаласи ҳам чиқади.
+      expect(big.map((c) => c.id).toSet(), {'a', 'b'});
     });
 
-    test('саҳифалаш: барча саҳифалар йиғилади (10 та чеклов йўқ), такрор ташланади, хавфсизлик чегараси', () async {
-      var calls = 0;
-      Future<TvClipPage> page(TvClipPage? prev, Set<String> seen) async {
-        calls++;
-        final start = (calls - 1) * 30;
-        final more = calls < 3;
-        return TvClipPage(
-          clips: [for (var i = start; i < start + 30; i++) _clip('c$i'), if (calls == 2) _clip('c0')],
-          hasMore: more,
-        );
-      }
+    test('юклагич: банерлар; хато — аввалги рўйхат қолади; loaded ҳар ҳолда true', () async {
+      var fail = false;
+      final feed = HomeAdCarouselFeed(load: () async {
+        if (fail) throw StateError('offline');
+        return [banner('a'), banner('b')];
+      });
+      await feed.refresh();
+      expect(feed.ads.value.map((c) => c.id), ['a', 'b']);
+      expect(feed.loaded.value, isTrue);
+      fail = true;
+      await feed.refresh();
+      expect(feed.ads.value.map((c) => c.id), ['a', 'b']);
+      feed.dispose();
+    });
 
-      final all = await HomeAdCarouselFeed.collectAll(page);
-      expect(calls, 3);
-      expect(all.length, 90);
-      expect(all.map((c) => c.id).toSet().length, 90);
-      calls = 0;
-      expect((await HomeAdCarouselFeed.collectAll(page, maxAds: 45)).length, 45);
-      calls = 0;
-      expect((await HomeAdCarouselFeed.collectAll(page, maxPages: 1)).length, 30);
-      expect(HomeAdCarouselFeed.pageSize, greaterThan(10));
+    test('HomeBannerPaidAd: вақт ойнаси ва ҳудуд (positive / negative / boundary), видео фақат фаол бўлса', () {
+      final now = DateTime(2026, 11, 29, 12);
+      final b = HomeBannerPaidAd(
+          id: 'x', imageUrl: 'u', startAt: now, endAt: now.add(const Duration(days: 1)), districts: const ['gurlan']);
+      expect(b.isEligible(now, 'gurlan', 'xorazm'), isTrue, reason: 'бошланиш — киради');
+      expect(b.isEligible(now.add(const Duration(days: 1)), 'gurlan', 'xorazm'), isFalse, reason: 'тугаш — кирмайди');
+      expect(b.isEligible(now, 'urganch', 'xorazm'), isFalse);
+      final r = HomeBannerPaidAd(id: 'r', imageUrl: 'u', startAt: now, endAt: now.add(const Duration(days: 1)), regionIds: const ['xorazm']);
+      expect(r.isEligible(now, 'urganch', 'xorazm'), isTrue);
+      expect(const HomeBannerPaidAd(id: 'v', imageUrl: 'u', videoClipId: 'hb_1').hasVideo, isFalse, reason: 'ҳали scheduled');
+      expect(const HomeBannerPaidAd(id: 'v', imageUrl: 'u', videoClipId: 'hb_1', videoActive: true).hasVideo, isTrue);
+      expect(const HomeBannerPaidAd(id: 'l', imageUrl: 'u', linkUrl: 'http://x').hasLink, isFalse);
     });
   });
 

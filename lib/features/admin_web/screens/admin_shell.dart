@@ -496,6 +496,12 @@ class _AdminShellState extends State<AdminShell> {
     ),
     _AdminSection(
       group: 'AVAGram ва танишув',
+      label: 'Бош экран банер рекламаси',
+      icon: Icons.view_carousel_outlined,
+      description: 'Бош экран каруселлари банери — пуллик: модерация, тариф (эга 2026-11-29)',
+    ),
+    _AdminSection(
+      group: 'AVAGram ва танишув',
       label: '❤️ Танишув',
       icon: Icons.favorite,
       description: 'Профил модерацияси ва шикоятлар',
@@ -836,6 +842,9 @@ class _AdminShellState extends State<AdminShell> {
     }
     if (section.label == 'Тепа банер рекламаси') {
       return const SplashAdsAdminScreen(placement: 'home_top_ticker');
+    }
+    if (section.label == 'Бош экран банер рекламаси') {
+      return const SplashAdsAdminScreen(placement: 'home_banner');
     }
     if (section.label == '❤️ Танишув') {
       return const DatingModerationScreen();

@@ -25,12 +25,12 @@ class SplashAdsAdminScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final svc = service ?? AdminSplashAdsService(placement: placement);
-    if (svc.isTicker) {
+    if (svc.isTicker || svc.isHomeBanner) {
       return DefaultTabController(
         length: 2,
         child: Scaffold(
           appBar: AppBar(
-            title: const Text('Тепа банер рекламаси (пуллик)'),
+            title: Text(svc.isHomeBanner ? 'Бош экран банер рекламаси (пуллик)' : 'Тепа банер рекламаси (пуллик)'),
             bottom: const TabBar(tabs: [
               Tab(key: SplashAdsAdminScreen.moderationTabKey, text: 'Модерация'),
               Tab(key: SplashAdsAdminScreen.tariffTabKey, text: 'Тариф ва созлама'),
@@ -184,9 +184,52 @@ class _OrderCard extends StatelessWidget {
     }
   }
 
+  /// Бош экран банери буюртмаси (эга 2026-11-29): банер расми (2,8 : 1), босилганда очиладиган жой, видео (бўлса —
+  /// сарлавҳа ва ҳавола; тасдиқда AVAGram'да оддий реклама клипи бўлади).
+  Widget _bannerCard(BuildContext context, Map<String, dynamic> cr) {
+    final img = '${cr['imageUrl'] ?? ''}';
+    final publicId = '${cr['publicId'] ?? ''}';
+    final link = '${cr['linkUrl'] ?? ''}';
+    final video = cr['video'] is Map ? Map<String, dynamic>.from(cr['video'] as Map) : null;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (img.isNotEmpty)
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: AspectRatio(
+                aspectRatio: 2.8,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: Image.network(img, fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => const Center(child: Icon(Icons.broken_image, size: 48))),
+                ),
+              ),
+            ),
+          const SizedBox(height: 8),
+          Text('${o['startDay'] ?? ''} дан ${o['days'] ?? 0} кун · ${_areaLabel(o)}', style: const TextStyle(fontWeight: FontWeight.w600)),
+          Text('Тўланди: ${o['amount'] ?? 0} сўм (кунига ${o['pricePerDay'] ?? 0}) · тариф v${o['tariffVersion'] ?? '?'}'),
+          Text('Рекламачи: ***${'${o['uid'] ?? ''}'.length >= 4 ? '${o['uid']}'.substring('${o['uid']}'.length - 4) : ''}'),
+          Text(publicId.isNotEmpty ? 'Босилганда: AVA дўкони/бизнеси (/s/$publicId)' : 'Босилганда: $link'),
+          if (video != null) ...[
+            Text('Видео (AVAGram, банер нархига киради): ${video['title'] ?? ''}'),
+            SelectableText('${video['videoUrl'] ?? ''}', style: const TextStyle(fontSize: 12, color: Colors.black54)),
+          ],
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, children: [
+            FilledButton(onPressed: () => _act(context, 'approve'), child: const Text('Тасдиқлаш')),
+            OutlinedButton(onPressed: () => _act(context, 'reject'), child: const Text('Рад этиш')),
+          ]),
+        ]),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final cr = o['creative'] is Map ? Map<String, dynamic>.from(o['creative'] as Map) : <String, dynamic>{};
+    if (svc.isHomeBanner) return _bannerCard(context, cr);
     final ticker = svc.isTicker;
     final img = '${(ticker ? cr['logoUrl'] : cr['imageUrl']) ?? ''}';
     // Тепа банер: сарлавҳа + изоҳ; splash: матн.
@@ -317,7 +360,18 @@ class _TariffTabState extends State<_TariffTab> {
       children: [
         // Эга 2026-11-28: «бу жой алоҳида пуллик реклама жойи, қиммат тарифда». Splash тарифи — ўз версияли
         // жадвали (`splash_ad_tariffs`), Бош экран/AVA TV реклама тарифидан (`settings/app.tvAdPricing`) АЛОҲИДА.
-        if (widget.svc.isTicker) ...[
+        if (widget.svc.isHomeBanner) ...[
+          const Text('Бош экран банери — алоҳида пуллик жой',
+              key: SplashAdsAdminScreen.premiumTitleKey, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
+          const SizedBox(height: 4),
+          const Text(
+            'Бош экрандаги 4 та реклама каруселида айланади (расм 1120×400, кўп тўлаган кўпроқ кўрсатилади). Босилса — '
+            'рекламачининг AVA дўкони/бизнеси ёки ташқи ҳаволаси; видео бўлса AVAGram\'да оддий реклама бўлиб чиқади '
+            '(банер нархига киради). Тарифи splash, тепа банер ва AVAGram тарифларидан алоҳида. Нархни фақат админ '
+            'қўяди — тариф ва босқич белгиланмагунча харид ёпиқ.',
+            style: TextStyle(color: Colors.black87),
+          ),
+        ] else if (widget.svc.isTicker) ...[
           const Text('Бош экран тепа банери — алоҳида пуллик жой',
               key: SplashAdsAdminScreen.premiumTitleKey, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
           const SizedBox(height: 4),

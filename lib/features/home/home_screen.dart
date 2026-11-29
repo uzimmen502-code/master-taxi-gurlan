@@ -132,8 +132,8 @@ import 'widgets/home_lite_cards.dart';
 import 'widgets/ava_section.dart' show kHomeSectionGap;
 import 'widgets/home_ad_carousel.dart';
 import '../ad_center/ad_center_screen.dart' show AdCenterScreen, AdPlacementKind;
+import '../ad_center/home_banner_paid.dart' show HomeBannerPaidAd, HomeBannerPaidRepository;
 import '../ad_center/home_ticker_paid.dart' show HomeTickerPaidAd, HomeTickerPaidRepository;
-import '../tv_market/models/tv_clip.dart';
 import '../profile/screens/user_info_screen.dart' show openUserInfoScreen;
 import '../profile/widgets/birth_date_required_prompt.dart' show showBirthDateRequiredDialog;
 import 'widgets/home_dating_section.dart' show DatingViewerAccess, datingViewerAccess, datingGridTileVisible;
@@ -1381,25 +1381,57 @@ class _HomeViewState extends State<_HomeView> {
     if (!HomeModuleGate.showInGrid('tv_market')) return const SizedBox.shrink();
     return ValueListenableBuilder<bool>(
       valueListenable: _adFeed.loaded,
-      builder: (context, loaded, _) => ValueListenableBuilder<List<TvClip>>(
+      builder: (context, loaded, _) => ValueListenableBuilder<List<HomeBannerPaidAd>>(
       valueListenable: _adFeed.ads,
       builder: (context, ads, _) {
-        // Эга 2026-11-29: реклама каруселларга тақсимланади (бир вақтда такрор йўқ; кам бўлса — қолганида «Реклама бериш»);
-        // 4-карусел ҳам доим (эга 2026-11-29 «ҳа» — реклама бўлмаса намуна расмлар).
-        final list = homeAdDistribution(ads)[placement] ?? const <TvClip>[];
+        // Эга 2026-11-29: банерлар каруселларга тақсимланади (бир вақтда такрор йўқ; кам бўлса — қолганида намуна расмлар);
+        // 4-карусел ҳам доим (эга 2026-11-29 «ҳа»).
+        final list = homeAdDistribution(ads)[placement] ?? const <HomeBannerPaidAd>[];
         return HomeAdCarousel(
           placement: placement,
-          // Биринчи юклаш тугагунча скелет («Реклама бериш» лип этиб алмашмасин).
+          // Биринчи юклаш тугагунча скелет (намуна лип этиб алмашмасин).
           loading: !loaded,
-          slides: [for (final c in list) HomeAdSlide.fromClip(c)],
-          // Реклама берувчи нишони — AVAGram'да шу реклама клипидан бошлаб (қидирувдаги клип йўли билан бир хил).
-          onOpen: (i) => _push(TvMarketFeedScreen(initialClip: list[i])),
+          slides: [for (final b in list) HomeAdSlide.fromBanner(b)],
+          // Эга 2026-11-29 «б»: банер босилса — рекламачининг AVA ичидаги дўкони/бизнеси, бўлмаса ташқи ҳавола.
+          onOpen: (i) => _openHomeBanner(list[i]),
+          // «▶ Видео» — AVAGram'да шу банер видеоси.
+          onVideo: (i) => _openHomeBannerVideo(list[i]),
           // Эга 2026-11-29: «Реклама бериш» маркази, «Бош экран банери» олдиндан танланган.
           onAdvertise: () => _push(const AdCenterScreen(initial: AdPlacementKind.homeBanner)),
         );
       },
       ),
     );
+  }
+
+  Future<void> _openHomeBanner(HomeBannerPaidAd b) async {
+    if (b.hasPage) {
+      await PendingShopLink.openPublicId(context, b.publicId);
+      return;
+    }
+    if (!b.hasLink) return;
+    final uri = Uri.tryParse(b.linkUrl);
+    if (uri == null || uri.scheme != 'https') return;
+    try {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (e) {
+      debugPrint('[Home] HOME_BANNER_LINK_FAILED: $e');
+    }
+  }
+
+  Future<void> _openHomeBannerVideo(HomeBannerPaidAd b) async {
+    if (!b.hasVideo) return;
+    try {
+      final clip = await HomeBannerPaidRepository().fetchVideoClip(b.videoClipId);
+      if (!mounted) return;
+      if (clip == null) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(context.tr('home_ad_video_unavailable'))));
+        return;
+      }
+      _push(TvMarketFeedScreen(initialClip: clip));
+    } catch (e) {
+      debugPrint('[Home] HOME_BANNER_VIDEO_FAILED: $e');
+    }
   }
 
   /// Эга 2026-11-28 «Админ устун бўлсин»: админ/суперадмин супермаркетни модул ёпиқ бўлса ҳам кўради (сервер ҳам).

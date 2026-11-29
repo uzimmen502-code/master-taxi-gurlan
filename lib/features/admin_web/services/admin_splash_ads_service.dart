@@ -13,6 +13,9 @@ class AdminSplashAdsService {
   /// ўз тарифи ва босқичи; модерация навбати — битта коллекция (`splash_ad_orders`), жой бўйича ажратилади.
   final String placement;
   bool get isTicker => placement == 'home_top_ticker';
+
+  /// Бош экран банери (эга 2026-11-29): тепа банер каби — фақат Модерация ва Тариф.
+  bool get isHomeBanner => placement == 'home_banner';
   Map<String, Object?> get _p => placement == 'splash' ? const {} : {'placement': placement};
 
   /// Буюртма шу жойникими (эски буюртмада майдон йўқ = splash).

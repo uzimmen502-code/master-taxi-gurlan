@@ -23,6 +23,7 @@ class YukLocalScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return YukModuleScaffold(
       titleKey: 'home_module_yuk_local',
+      light: true,
       builder: (context, owner, name) => YukLocalNearbyPanel(
         ownerId: owner.id,
         // Эълонга ХОМ исм ёзилади: `name` — экран учун «Сиз» fallback'и,

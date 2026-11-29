@@ -34,6 +34,8 @@ class YukLocalNearbyPanel extends StatefulWidget {
     this.openPublishOnStart = false,
     this.highlightListingId,
     this.onRegister,
+    this.repository,
+    this.debugCoords,
   });
 
   /// Пуш ёки бош саҳифа қатори: шу эълон юклангач детали бир марта очилади.
@@ -51,18 +53,22 @@ class YukLocalNearbyPanel extends StatefulWidget {
   final String ownerName;
   final String ownerPhone;
 
+  /// Тест/намуна учун: сохта репозиторий ва қидирувчи координатаси (GPS сўралмайди).
+  final YukLocalDriversRepository? repository;
+  final ({double lat, double lng})? debugCoords;
+
   @override
   State<YukLocalNearbyPanel> createState() => YukLocalNearbyPanelState();
 }
 
 class YukLocalNearbyPanelState extends State<YukLocalNearbyPanel>
     with WidgetsBindingObserver {
-  static const _muted = Color(0xFF94A3B8);
-  static const _accent = Color(0xFFFACC15);
+  static const _muted = AvaLight.ink2;
+  static const _accent = AvaLight.brand;
   static const _green = AvaLight.ok;
 
   // `late` — меҳмон ҳолатида Firestore'га умуман мурожаат қилинмайди.
-  late final _repo = YukLocalDriversRepository();
+  late final _repo = widget.repository ?? YukLocalDriversRepository();
   final _ranker = YukLocalRanking();
   final _searchCtrl = TextEditingController();
 
@@ -231,6 +237,18 @@ class YukLocalNearbyPanelState extends State<YukLocalNearbyPanel>
   /// танланган ҳудуд бўйича масофасиз қолади.
   Future<void> ensureGps() async {
     if (!mounted) return;
+    final dc = widget.debugCoords;
+    if (dc != null) {
+      setState(() {
+        _userLat = dc.lat;
+        _userLng = dc.lng;
+        _loadingGps = false;
+        _recompute();
+      });
+      _markGpsPromptDone();
+      _subscribeCatalog();
+      return;
+    }
     setState(() => _loadingGps = true);
     try {
       final enabled = await Geolocator.isLocationServiceEnabled();
@@ -540,14 +558,14 @@ class YukLocalNearbyPanelState extends State<YukLocalNearbyPanel>
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF131A22),
+        backgroundColor: AvaLight.surface,
         title: Text(
           context.tr('yuk_local_delete'),
-          style: const TextStyle(color: Colors.white),
+          style: const TextStyle(color: AvaLight.ink),
         ),
         content: Text(
           context.tr('yuk_local_delete_confirm'),
-          style: const TextStyle(color: Color(0xFF94A3B8)),
+          style: const TextStyle(color: AvaLight.ink2),
         ),
         actions: [
           TextButton(
@@ -558,7 +576,7 @@ class YukLocalNearbyPanelState extends State<YukLocalNearbyPanel>
             onPressed: () => Navigator.pop(ctx, true),
             child: Text(
               context.tr('yuk_local_delete'),
-              style: const TextStyle(color: Color(0xFFEF4444)),
+              style: const TextStyle(color: AvaLight.danger),
             ),
           ),
         ],
@@ -597,7 +615,7 @@ class YukLocalNearbyPanelState extends State<YukLocalNearbyPanel>
     final mine = _isMine(d);
     await showModalBottomSheet<void>(
       context: context,
-      backgroundColor: const Color(0xFF0B0E14),
+      backgroundColor: AvaLight.bg,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
@@ -621,7 +639,7 @@ class YukLocalNearbyPanelState extends State<YukLocalNearbyPanel>
                     width: 40,
                     height: 4,
                     decoration: BoxDecoration(
-                      color: const Color(0xFF334155),
+                      color: AvaLight.line,
                       borderRadius: BorderRadius.circular(99),
                     ),
                   ),
@@ -630,7 +648,7 @@ class YukLocalNearbyPanelState extends State<YukLocalNearbyPanel>
                 Text(
                   d.plateNumber.isEmpty ? vehicle : '$vehicle · ${d.plateNumber}',
                   style: const TextStyle(
-                    color: Colors.white,
+                    color: AvaLight.ink,
                     fontSize: 17,
                     fontWeight: FontWeight.w800,
                   ),
@@ -688,7 +706,7 @@ class YukLocalNearbyPanelState extends State<YukLocalNearbyPanel>
                     child: Text(
                       context.tr('yuk_local_out_of_radius'),
                       style: const TextStyle(
-                        color: Color(0xFFFBBF24),
+                        color: AvaLight.warn,
                         fontSize: 12,
                       ),
                     ),
@@ -698,7 +716,7 @@ class YukLocalNearbyPanelState extends State<YukLocalNearbyPanel>
                   _MiniBtn(
                     key: const ValueKey('yuk_local_renew_btn'),
                     label: context.tr('yuk_local_renew'),
-                    fg: Colors.black,
+                    fg: AvaLight.brandInk,
                     border: _accent,
                     fill: _accent,
                     onTap: () => run(() => _renew(d)),
@@ -708,7 +726,7 @@ class YukLocalNearbyPanelState extends State<YukLocalNearbyPanel>
                 if (!mine)
                   _MiniBtn(
                     label: context.tr('yuk_call'),
-                    fg: Colors.black,
+                    fg: AvaLight.brandInk,
                     border: _green,
                     fill: _green,
                     onTap: () => run(() => _call(d)),
@@ -719,7 +737,7 @@ class YukLocalNearbyPanelState extends State<YukLocalNearbyPanel>
                       Expanded(
                         child: _MiniBtn(
                           label: context.tr('edit'),
-                          fg: Colors.white,
+                          fg: AvaLight.ink,
                           border: _accent,
                           fill: AvaLight.ink2,
                           onTap: () => run(() => _editAd(d)),
@@ -729,9 +747,9 @@ class YukLocalNearbyPanelState extends State<YukLocalNearbyPanel>
                       Expanded(
                         child: _MiniBtn(
                           label: context.tr('yuk_local_delete'),
-                          fg: Colors.white,
-                          border: const Color(0xFFEF4444),
-                          fill: const Color(0xFF3F1D1D),
+                          fg: AvaLight.ink,
+                          border: AvaLight.danger,
+                          fill: AvaLight.dangerSoft,
                           onTap: () => run(() => _deleteMine(d)),
                         ),
                       ),
@@ -767,7 +785,7 @@ class YukLocalNearbyPanelState extends State<YukLocalNearbyPanel>
               v,
               textAlign: TextAlign.right,
               style: const TextStyle(
-                color: Colors.white,
+                color: AvaLight.ink,
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
               ),
@@ -856,7 +874,7 @@ class YukLocalNearbyPanelState extends State<YukLocalNearbyPanel>
               onPressed: _enableGpsCta,
               style: FilledButton.styleFrom(
                 backgroundColor: _accent,
-                foregroundColor: Colors.black,
+                foregroundColor: AvaLight.brandInk,
                 padding: const EdgeInsets.symmetric(vertical: 12),
               ),
               child: Text(context.tr('yuk_local_open_gps_settings')),
@@ -882,7 +900,7 @@ class YukLocalNearbyPanelState extends State<YukLocalNearbyPanel>
               key: const ValueKey('yuk_local_guest_message'),
               textAlign: TextAlign.center,
               style: const TextStyle(
-                color: Colors.white,
+                color: AvaLight.ink,
                 fontSize: 16,
                 fontWeight: FontWeight.w700,
               ),
@@ -895,7 +913,7 @@ class YukLocalNearbyPanelState extends State<YukLocalNearbyPanel>
                   onPressed: widget.onRegister,
                   style: FilledButton.styleFrom(
                     backgroundColor: _accent,
-                    foregroundColor: Colors.black,
+                    foregroundColor: AvaLight.brandInk,
                     padding: const EdgeInsets.symmetric(vertical: 14),
                   ),
                   child: Text(context.tr('yuk_local_guest_cta')),
@@ -908,25 +926,72 @@ class YukLocalNearbyPanelState extends State<YukLocalNearbyPanel>
     );
   }
 
-  /// «Эълон қўшиш» — экран очилганда доим кўринади (эга, 2026-10-31).
+  /// Таништирув + «Эълон қўшиш» карточкаси (эга 2026-11-30: шаҳарлараро юк билан бир хил ёруғ услуб; «Эълон қўшиш»
+  /// экран очилганда доим кўринади — эга 2026-10-31).
   Widget _addButton(BuildContext context) {
+    final c = context.ava;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-      child: SizedBox(
-        width: double.infinity,
-        child: FilledButton.icon(
-          key: const ValueKey('yuk_local_add_btn'),
-          onPressed: () => _openDriverSheet(null),
-          icon: const Icon(Icons.add_rounded),
-          label: Text(context.tr('yuk_local_add')),
-          style: FilledButton.styleFrom(
-            backgroundColor: _accent,
-            foregroundColor: Colors.black,
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            textStyle: const TextStyle(fontWeight: FontWeight.w700),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Container(
+          key: const ValueKey('yuk_local_intro'),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(colors: [c.okSoft, Color.lerp(c.okSoft, c.surface, 0.5)!]),
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(color: c.ok, borderRadius: BorderRadius.circular(14)),
+                child: const Icon(Icons.near_me_rounded, color: Colors.white, size: 24),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(context.tr('yuk_lc_intro_title'),
+                    style: TextStyle(color: c.ink, fontSize: 20, fontWeight: FontWeight.w800, height: 1.2)),
+              ),
+            ]),
+            const SizedBox(height: 10),
+            Text(context.tr('yuk_lc_intro_body'), style: TextStyle(color: c.ink2, fontSize: 15, height: 1.45)),
+          ]),
+        ),
+        const SizedBox(height: 12),
+        Material(
+          color: c.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: BorderSide(color: c.ok.withValues(alpha: 0.35), width: 1.2),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            key: const ValueKey('yuk_local_add_btn'),
+            onTap: () => _openDriverSheet(null),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+              child: Row(children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(color: c.okSoft, shape: BoxShape.circle),
+                  child: Icon(Icons.add_road_rounded, color: c.ok, size: 24),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(context.tr('yuk_lc_add_title'), style: TextStyle(color: c.ink, fontSize: 16, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 2),
+                    Text(context.tr('yuk_lc_add_sub'), style: TextStyle(color: c.ink2, fontSize: 13, height: 1.35)),
+                  ]),
+                ),
+                Icon(Icons.add_circle_rounded, color: c.ok, size: 28),
+              ]),
+            ),
           ),
         ),
-      ),
+      ]),
     );
   }
 
@@ -939,6 +1004,8 @@ class YukLocalNearbyPanelState extends State<YukLocalNearbyPanel>
     final noGps = !_hasSearcherGps && !_loadingGps;
     final visible = _filtered(context);
     return CustomScrollView(
+      physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       slivers: [
         SliverToBoxAdapter(
           child: GeoTierBar(
@@ -999,7 +1066,7 @@ class YukLocalNearbyPanelState extends State<YukLocalNearbyPanel>
                   final row = visible[i];
                   return Padding(
                     padding: EdgeInsets.only(
-                      bottom: i == visible.length - 1 ? 0 : 8,
+                      bottom: i == visible.length - 1 ? 0 : 12,
                     ),
                     child: _LocalTruckCard(
                       row: row,
@@ -1030,15 +1097,15 @@ class YukLocalNearbyPanelState extends State<YukLocalNearbyPanel>
   Widget _searchField(BuildContext context) {
     return TextField(
       controller: _searchCtrl,
-      style: const TextStyle(color: Colors.white, fontSize: 14),
+      style: const TextStyle(color: AvaLight.ink, fontSize: 14),
       cursorColor: _accent,
       textInputAction: TextInputAction.search,
       decoration: InputDecoration(
         hintText: context.tr('yuk_local_search_hint'),
-        hintStyle: const TextStyle(color: Color(0xFF9FB0C4), fontSize: 13),
+        hintStyle: const TextStyle(color: AvaLight.ink3, fontSize: 13),
         prefixIcon: const Icon(
           Icons.search,
-          color: Color(0xFFE2E8F0),
+          color: AvaLight.ink2,
           size: 22,
         ),
         suffixIcon: _query.isEmpty
@@ -1051,24 +1118,24 @@ class YukLocalNearbyPanelState extends State<YukLocalNearbyPanel>
                 },
                 icon: const Icon(
                   Icons.close,
-                  color: Color(0xFFE2E8F0),
+                  color: AvaLight.ink2,
                   size: 20,
                 ),
               ),
         isDense: true,
         filled: true,
-        fillColor: const Color(0xFF1E2938),
+        fillColor: AvaLight.bg,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 12,
           vertical: 12,
         ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(99),
-          borderSide: const BorderSide(color: Color(0xFF44566E)),
+          borderSide: const BorderSide(color: AvaLight.line),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(99),
-          borderSide: const BorderSide(color: Color(0xFF44566E)),
+          borderSide: const BorderSide(color: AvaLight.line),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(99),
@@ -1101,7 +1168,7 @@ class YukLocalNearbyPanelState extends State<YukLocalNearbyPanel>
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
             child: Text(
               context.tr('yuk_load_error'),
-              style: const TextStyle(color: Color(0xFFFCA5A5), fontSize: 13),
+              style: const TextStyle(color: AvaLight.danger, fontSize: 13),
             ),
           ),
         Padding(
@@ -1147,7 +1214,7 @@ class _StickySearchBar extends SliverPersistentHeaderDelegate {
     bool overlapsContent,
   ) {
     return ColoredBox(
-      color: const Color(0xFF0B0E14),
+      color: AvaLight.bg,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
         child: SizedBox(height: 56, child: child),
@@ -1160,8 +1227,9 @@ class _StickySearchBar extends SliverPersistentHeaderDelegate {
       child != oldDelegate.child;
 }
 
-/// Ихчам қатор: 2 матн қатори + ўнгда битта амал. Тўлиқ маълумот (кузов,
-/// қамров радиуси, тўғри масофа) картага босилганда деталь варағида очилади.
+/// Яқиндаги юк машинаси карточкаси (эга 2026-11-30: «туманлараро — шаҳарлараро билан айнан бир хил бўлмасин»):
+/// ўзига хос — яшил урғу, масофа ва етиб келиш вақти ўнгда йирик («қанча яқин» — асосий савол), чапда машина,
+/// рақам, юк кўтариши ва жой; ҳолат белгилари (иш вақтида / ташқарида, меники, намойиш). Босилса — тўлиқ маълумот.
 class _LocalTruckCard extends StatelessWidget {
   const _LocalTruckCard({
     required this.row,
@@ -1177,230 +1245,164 @@ class _LocalTruckCard extends StatelessWidget {
   final YukLocalDriverRanked row;
   final bool mine;
 
-  /// Ўз эълони, муддати ≤3 кун ёки ўтган — менюда «Узайтириш».
+  /// Ўз эълони, муддати ≤3 кун ёки ўтган — «Узайтириш».
   final VoidCallback? onRenew;
 
-  /// «300 кг · 4.8 км · 11 дақ» — битта қаторда.
+  /// Эски бир қаторли факт матни (GPS йўқ ҳолатда жой номи учун ишлатилади).
   final String facts;
   final VoidCallback onCall;
   final VoidCallback onDetails;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
 
-  static const _card = Color(0xFF131A22);
-  static const _border = Color(0xFF252B36);
-  static const _muted = Color(0xFF94A3B8);
-  static const _accent = Color(0xFFFACC15);
-  static const _green = AvaLight.ok;
-  static const _amber = Color(0xFFFBBF24);
-  static const _demo = Color(0xFF93C5FD);
+  static const _demoFg = Color(0xFF1D4ED8);
+  static const _demoBg = Color(0xFFDBEAFE);
 
-  /// Чап чизиқ: меники → намойиш → иш вақтида.
-  Color get _stripeColor {
-    if (mine) return _accent;
-    if (row.driver.isDemo) return _demo;
-    return row.driver.isWithinWorkHours() ? _green : _amber;
-  }
+  String _km(double v) => v < 10 ? v.toStringAsFixed(1) : v.toStringAsFixed(0);
 
   @override
   Widget build(BuildContext context) {
+    final c = context.ava;
     final d = row.driver;
     final vehicle = context.tr(yukVehicleLabelKey(d.vehicleType));
+    final working = d.isWithinWorkHours();
+    final expired = mine && d.isExpired();
+    Widget pill(String text, Color fg, Color bg, {IconData? icon}) => Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(20)),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            if (icon != null) ...[Icon(icon, size: 13, color: fg), const SizedBox(width: 3)],
+            Text(text, style: TextStyle(color: fg, fontSize: 12, fontWeight: FontWeight.w700)),
+          ]),
+        );
+    final place = d.locationLabel.trim();
     return Material(
-      color: _card,
-      borderRadius: BorderRadius.circular(12),
+      color: c.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: mine ? c.ok : (row.inRadius ? c.line : c.ink3.withValues(alpha: 0.5)), width: mine ? 1.4 : 1),
+      ),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onDetails,
-        borderRadius: BorderRadius.circular(12),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: row.inRadius ? _border : AvaLight.ink2,
-            ),
-          ),
-          child: IntrinsicHeight(
-            child: Row(
-              children: [
-                Container(
-                  width: 3,
-                  decoration: BoxDecoration(
-                    color: _stripeColor,
-                    borderRadius: const BorderRadius.horizontal(
-                      left: Radius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Container(
+                width: 46,
+                height: 46,
+                decoration: BoxDecoration(color: c.okSoft, borderRadius: BorderRadius.circular(14)),
+                child: Icon(Icons.local_shipping_rounded, color: c.ok, size: 26),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(vehicle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: c.ink, fontSize: 16.5, fontWeight: FontWeight.w800, height: 1.2)),
+                  const SizedBox(height: 4),
+                  Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                    if (d.plateNumber.isNotEmpty)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                        decoration: BoxDecoration(
+                          color: c.surface,
+                          borderRadius: BorderRadius.circular(5),
+                          border: Border.all(color: c.ink2, width: 1.2),
+                        ),
+                        child: Text(d.plateNumber,
+                            style: TextStyle(color: c.ink, fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: 0.5)),
+                      ),
+                    if (d.capacityKg > 0)
+                      Text('${context.tr('yuk_ic_f_capacity')}: ${formatPrice(d.capacityKg)}${context.tr('yuk_kg_short')}',
+                          style: TextStyle(color: c.ink2, fontSize: 13.5)),
+                  ]),
+                ]),
+              ),
+              const SizedBox(width: 8),
+              if (row.distanceKnown)
+                Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                  Text(context.tr('yuk_local_radius_km').replaceAll('{n}', _km(row.roadKm)),
+                      key: ValueKey('yuk_local_km_${d.id}'),
+                      style: TextStyle(color: c.ok, fontSize: 20, fontWeight: FontWeight.w900, height: 1.1)),
+                  Text(context.tr('yuk_lc_eta').replaceAll('{n}', '${row.etaMinutes}'),
+                      style: TextStyle(color: c.ink2, fontSize: 12.5, fontWeight: FontWeight.w600)),
+                ]),
+            ]),
+            const SizedBox(height: 10),
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              if (expired)
+                pill(context.tr('yuk_local_expired'), c.warn, c.warnSoft, icon: Icons.history_rounded)
+              else if (mine)
+                pill(context.tr('yuk_mine'), c.ok, c.okSoft, icon: Icons.verified_rounded),
+              if (d.isDemo) pill(context.tr('yuk_demo_badge'), _demoFg, _demoBg),
+              pill(context.tr(working ? 'yuk_lc_working' : 'yuk_lc_not_working'), working ? c.ok : c.warn,
+                  working ? c.okSoft : c.warnSoft, icon: working ? Icons.circle : Icons.nightlight_round),
+              if (!row.inRadius) pill(context.tr('yuk_local_out_of_radius'), c.ink2, c.surface2),
+              if (place.isNotEmpty)
+                pill(place, c.ink2, c.surface2, icon: Icons.place_outlined),
+            ]),
+            const SizedBox(height: 10),
+            if (mine)
+              Row(children: [
+                if (onRenew != null) ...[
+                  Expanded(
+                    child: FilledButton.tonalIcon(
+                      onPressed: onRenew,
+                      style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(44)),
+                      icon: const Icon(Icons.update_rounded, size: 18),
+                      label: FittedBox(fit: BoxFit.scaleDown, child: Text(context.tr('yuk_local_renew'), maxLines: 1)),
                     ),
                   ),
-                ),
+                  const SizedBox(width: 8),
+                ],
                 Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                vehicle,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                            if (d.plateNumber.isNotEmpty) ...[
-                              const SizedBox(width: 6),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 1,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF0B0E14),
-                                  borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(color: _border),
-                                ),
-                                child: Text(
-                                  d.plateNumber,
-                                  style: const TextStyle(
-                                    color: Color(0xFFCBD5E1),
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                        const SizedBox(height: 3),
-                        Row(
-                          children: [
-                            if (mine || d.isDemo) ...[
-                              _MiniPill(
-                                text: !mine
-                                    ? context.tr('yuk_demo_badge')
-                                    : d.isExpired()
-                                        ? context.tr('yuk_local_expired')
-                                        : context.tr('yuk_mine'),
-                                fg: !mine
-                                    ? _demo
-                                    : d.isExpired()
-                                        ? _amber
-                                        : _accent,
-                              ),
-                              const SizedBox(width: 6),
-                            ],
-                            Expanded(
-                              child: Text(
-                                facts,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: _muted,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
+                  child: OutlinedButton.icon(
+                    onPressed: onEdit,
+                    style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(44), foregroundColor: c.ink),
+                    icon: const Icon(Icons.edit_rounded, size: 18),
+                    label: FittedBox(fit: BoxFit.scaleDown, child: Text(context.tr('edit'), maxLines: 1)),
                   ),
                 ),
-                if (mine)
-                  PopupMenuButton<String>(
-                    icon: const Icon(Icons.more_vert, color: _muted),
-                    color: _card,
-                    onSelected: (value) {
-                      if (value == 'edit') {
-                        onEdit();
-                      } else if (value == 'delete') {
-                        onDelete();
-                      } else if (value == 'renew') {
-                        onRenew?.call();
-                      }
-                    },
-                    itemBuilder: (_) => [
-                      if (onRenew != null)
-                        PopupMenuItem(
-                          value: 'renew',
-                          child: Text(
-                            context.tr('yuk_local_renew'),
-                            style: const TextStyle(color: _accent),
-                          ),
-                        ),
-                      PopupMenuItem(
-                        value: 'edit',
-                        child: Text(
-                          context.tr('edit'),
-                          style: const TextStyle(color: Colors.white),
-                        ),
-                      ),
-                      PopupMenuItem(
-                        value: 'delete',
-                        child: Text(
-                          context.tr('yuk_local_delete'),
-                          style: const TextStyle(color: Color(0xFFFCA5A5)),
-                        ),
-                      ),
-                    ],
-                  )
-                else
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: Tooltip(
-                      message: context.tr('yuk_call'),
-                      child: Material(
-                        color: _green,
-                        shape: const CircleBorder(),
-                        child: InkWell(
-                          customBorder: const CircleBorder(),
-                          onTap: onCall,
-                          child: const SizedBox(
-                            width: 44,
-                            height: 44,
-                            child: Center(
-                              child: Icon(
-                                Icons.phone,
-                                color: AvaLight.ink,
-                                size: 21,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: onDelete,
+                    style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(44), foregroundColor: c.danger),
+                    icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                    label: FittedBox(fit: BoxFit.scaleDown, child: Text(context.tr('delete'), maxLines: 1)),
                   ),
-              ],
-            ),
-          ),
+                ),
+              ])
+            else
+              Row(children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: onDetails,
+                    style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(44), foregroundColor: c.ink),
+                    icon: const Icon(Icons.info_outline_rounded, size: 18),
+                    label: FittedBox(fit: BoxFit.scaleDown, child: Text(context.tr('yuk_lc_details'), maxLines: 1)),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton.icon(
+                    key: ValueKey('yuk_local_call_${d.id}'),
+                    onPressed: onCall,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: c.ok,
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size.fromHeight(44),
+                    ),
+                    icon: const Icon(Icons.call_rounded, size: 18),
+                    label: FittedBox(fit: BoxFit.scaleDown, child: Text(context.tr('yuk_ic_call_btn'), maxLines: 1, style: const TextStyle(fontWeight: FontWeight.w800))),
+                  ),
+                ),
+              ]),
+          ]),
         ),
-      ),
-    );
-  }
-}
-
-class _MiniPill extends StatelessWidget {
-  const _MiniPill({required this.text, required this.fg});
-
-  final String text;
-  final Color fg;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-      decoration: BoxDecoration(
-        color: fg.withValues(alpha: 0.15),
-        borderRadius: BorderRadius.circular(99),
-      ),
-      child: Text(
-        text,
-        style: TextStyle(color: fg, fontSize: 10, fontWeight: FontWeight.w700),
       ),
     );
   }

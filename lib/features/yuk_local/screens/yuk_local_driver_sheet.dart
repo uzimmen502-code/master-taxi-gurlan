@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import '../../../core/theme/ava_tokens.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 
@@ -27,7 +28,7 @@ Future<bool?> showYukLocalDriverSheet({
   return showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: const Color(0xFF131A22),
+    backgroundColor: AvaLight.surface,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
     ),
@@ -58,9 +59,9 @@ class _YukLocalDriverSheet extends StatefulWidget {
 }
 
 class _YukLocalDriverSheetState extends State<_YukLocalDriverSheet> {
-  static const _muted = Color(0xFF94A3B8);
-  static const _accent = Color(0xFFFACC15);
-  static const _border = Color(0xFF252B36);
+  static const _muted = AvaLight.ink2;
+  static const _accent = AvaLight.brand;
+  static const _border = AvaLight.line;
 
   final _repo = YukLocalDriversRepository();
   final _plate = TextEditingController();
@@ -149,12 +150,12 @@ class _YukLocalDriverSheetState extends State<_YukLocalDriverSheet> {
 
   InputDecoration _deco(String hint) => InputDecoration(
         hintText: hint,
-        hintStyle: const TextStyle(color: Color(0xFF64748B), fontSize: 13),
+        hintStyle: const TextStyle(color: AvaLight.ink2, fontSize: 13),
         isDense: true,
         contentPadding:
             const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
         filled: true,
-        fillColor: const Color(0xFF0B0E14),
+        fillColor: AvaLight.bg,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
           borderSide: const BorderSide(color: _border),
@@ -180,7 +181,7 @@ class _YukLocalDriverSheetState extends State<_YukLocalDriverSheet> {
           data: Theme.of(ctx).copyWith(
             colorScheme: const ColorScheme.dark(
               primary: _accent,
-              surface: Color(0xFF131A22),
+              surface: AvaLight.surface,
             ),
           ),
           child: child!,
@@ -338,7 +339,7 @@ class _YukLocalDriverSheetState extends State<_YukLocalDriverSheet> {
   }) {
     return Expanded(
       child: Material(
-        color: const Color(0xFF0B0E14),
+        color: AvaLight.bg,
         borderRadius: BorderRadius.circular(14),
         child: InkWell(
           onTap: onTap,
@@ -357,7 +358,7 @@ class _YukLocalDriverSheetState extends State<_YukLocalDriverSheet> {
                 Text(
                   YukLocalSchedule.formatMinutes(minutes),
                   style: const TextStyle(
-                    color: Colors.white,
+                    color: AvaLight.ink,
                     fontWeight: FontWeight.w700,
                     fontSize: 16,
                   ),
@@ -407,7 +408,7 @@ class _YukLocalDriverSheetState extends State<_YukLocalDriverSheet> {
                             : 'yuk_local_edit_title',
                       ),
                       style: const TextStyle(
-                        color: Colors.white,
+                        color: AvaLight.ink,
                         fontWeight: FontWeight.w700,
                         fontSize: 18,
                       ),
@@ -428,7 +429,7 @@ class _YukLocalDriverSheetState extends State<_YukLocalDriverSheet> {
                     children: [
                       DropdownButtonFormField<String>(
                         initialValue: _vehicle,
-                        dropdownColor: const Color(0xFF131A22),
+                        dropdownColor: AvaLight.surface,
                         decoration: _deco(context.tr('yuk_vehicle_all')),
                         items: [
                           for (final t in yukVehicleTypesForLocal())
@@ -436,7 +437,7 @@ class _YukLocalDriverSheetState extends State<_YukLocalDriverSheet> {
                               value: t.value,
                               child: Text(
                                 context.tr(t.labelKey),
-                                style: const TextStyle(color: Colors.white),
+                                style: const TextStyle(color: AvaLight.ink),
                               ),
                             ),
                         ],
@@ -474,7 +475,7 @@ class _YukLocalDriverSheetState extends State<_YukLocalDriverSheet> {
                               side: BorderSide(
                                 color: _loadStatus == s ? _accent : _border,
                               ),
-                              backgroundColor: const Color(0xFF0B0E14),
+                              backgroundColor: AvaLight.bg,
                               onSelected: (_) =>
                                   setState(() => _loadStatus = s),
                             ),
@@ -483,14 +484,14 @@ class _YukLocalDriverSheetState extends State<_YukLocalDriverSheet> {
                       const SizedBox(height: 10),
                       TextField(
                         controller: _plate,
-                        style: const TextStyle(color: Colors.white),
+                        style: const TextStyle(color: AvaLight.ink),
                         textCapitalization: TextCapitalization.characters,
                         decoration: _deco(context.tr('yuk_local_plate_hint')),
                       ),
                       const SizedBox(height: 10),
                       TextField(
                         controller: _capacity,
-                        style: const TextStyle(color: Colors.white),
+                        style: const TextStyle(color: AvaLight.ink),
                         keyboardType: TextInputType.number,
                         inputFormatters: [
                           FilteringTextInputFormatter.digitsOnly,
@@ -503,7 +504,7 @@ class _YukLocalDriverSheetState extends State<_YukLocalDriverSheet> {
                           Expanded(
                             child: TextField(
                               controller: _len,
-                              style: const TextStyle(color: Colors.white),
+                              style: const TextStyle(color: AvaLight.ink),
                               keyboardType:
                                   const TextInputType.numberWithOptions(
                                       decimal: true),
@@ -514,7 +515,7 @@ class _YukLocalDriverSheetState extends State<_YukLocalDriverSheet> {
                           Expanded(
                             child: TextField(
                               controller: _width,
-                              style: const TextStyle(color: Colors.white),
+                              style: const TextStyle(color: AvaLight.ink),
                               keyboardType:
                                   const TextInputType.numberWithOptions(
                                       decimal: true),
@@ -525,7 +526,7 @@ class _YukLocalDriverSheetState extends State<_YukLocalDriverSheet> {
                           Expanded(
                             child: TextField(
                               controller: _height,
-                              style: const TextStyle(color: Colors.white),
+                              style: const TextStyle(color: AvaLight.ink),
                               keyboardType:
                                   const TextInputType.numberWithOptions(
                                       decimal: true),
@@ -537,7 +538,7 @@ class _YukLocalDriverSheetState extends State<_YukLocalDriverSheet> {
                       const SizedBox(height: 10),
                       TextField(
                         controller: _location,
-                        style: const TextStyle(color: Colors.white),
+                        style: const TextStyle(color: AvaLight.ink),
                         decoration:
                             _deco(context.tr('yuk_local_location_hint')),
                       ),
@@ -555,7 +556,7 @@ class _YukLocalDriverSheetState extends State<_YukLocalDriverSheet> {
                           title: Text(
                             context.tr('yuk_local_update_location'),
                             style: const TextStyle(
-                                color: Colors.white, fontSize: 13),
+                                color: AvaLight.ink, fontSize: 13),
                           ),
                         ),
                       ],
@@ -563,7 +564,7 @@ class _YukLocalDriverSheetState extends State<_YukLocalDriverSheet> {
                       Text(
                         context.tr('yuk_local_work_hours'),
                         style: const TextStyle(
-                          color: Colors.white,
+                          color: AvaLight.ink,
                           fontWeight: FontWeight.w600,
                           fontSize: 14,
                         ),
@@ -588,7 +589,7 @@ class _YukLocalDriverSheetState extends State<_YukLocalDriverSheet> {
                       Text(
                         context.tr('yuk_local_radius_title'),
                         style: const TextStyle(
-                          color: Colors.white,
+                          color: AvaLight.ink,
                           fontWeight: FontWeight.w600,
                           fontSize: 14,
                         ),
@@ -614,7 +615,7 @@ class _YukLocalDriverSheetState extends State<_YukLocalDriverSheet> {
                                     ? _accent
                                     : _border,
                               ),
-                              backgroundColor: const Color(0xFF0B0E14),
+                              backgroundColor: AvaLight.bg,
                               onSelected: (_) =>
                                   setState(() => _radiusKm = o.valueKm),
                             ),
@@ -625,7 +626,7 @@ class _YukLocalDriverSheetState extends State<_YukLocalDriverSheet> {
                         Text(
                           _error!,
                           style: const TextStyle(
-                              color: Color(0xFFFCA5A5), fontSize: 13),
+                              color: AvaLight.danger, fontSize: 13),
                         ),
                         if (_gpsFailed && !kIsWeb)
                           Align(
@@ -652,7 +653,7 @@ class _YukLocalDriverSheetState extends State<_YukLocalDriverSheet> {
                     onPressed: _busy ? null : _submit,
                     style: FilledButton.styleFrom(
                       backgroundColor: _accent,
-                      foregroundColor: Colors.black,
+                      foregroundColor: AvaLight.brandInk,
                       padding: const EdgeInsets.symmetric(vertical: 14),
                     ),
                     child: _busy

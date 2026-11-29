@@ -7089,5 +7089,13 @@
   "yuk_ic_call_btn": "Qönğiroq qiliş",
   "yuk_ic_close_btn": "Kelişildi",
   "yuk_ic_report_hint": "E'londa xato yoki aldov bölsa, sababini tanlang — moderator tekşiradi.",
-  "yuk_ic_footer": "E'lonlar 5 kun körinadi, keyin özi yopiladi. AVA pul olmaydi — tölov yuk egasi va taşuvçi örtasida."
+  "yuk_ic_footer": "E'lonlar 5 kun körinadi, keyin özi yopiladi. AVA pul olmaydi — tölov yuk egasi va taşuvçi örtasida.",
+  "yuk_lc_intro_title": "Tuman içida yuk taşiş",
+  "yuk_lc_intro_body": "Yaqin atrofdagi yuk maşinalari — masofa va yetib keliş vaqti bilan. Eng yaqini birinçi turadi. Haydovçiga töğridan-töğri qönğiroq qiling.",
+  "yuk_lc_add_title": "Maşinam bor — e'lon beraman",
+  "yuk_lc_add_sub": "Tumaningizdagi mijozlar sizni yaqindagi maşinalar orasida köradi",
+  "yuk_lc_eta": "~{n} daq yölda",
+  "yuk_lc_working": "Hozir işlaydi",
+  "yuk_lc_not_working": "Iş vaqtidan taşqari",
+  "yuk_lc_details": "Batafsil"
 }

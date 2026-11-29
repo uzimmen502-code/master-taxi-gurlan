@@ -115,7 +115,7 @@ import '../tv_market/models/tv_shop.dart';
 import '../tv_market/repositories/tv_shop_repository.dart';
 import '../tv_market/screens/tv_market_feed_screen.dart';
 import '../tv_market/screens/tv_shop_item_detail_screen.dart';
-import '../tv_market/screens/tv_shop_public_screen.dart';
+import '../factories/open_business_page.dart';
 import 'widgets/home_ads_section.dart';
 import '../business_map/screens/business_map_screen.dart';
 import '../business_map/screens/my_businesses_screen.dart';
@@ -752,7 +752,8 @@ class _HomeViewState extends State<_HomeView> {
     // Онлайн дўкон (2026-10-25): дўкон/йўналиш натижаси — айнан шу дўкон (йўналиш танланган); маҳсулот — ўзининг
     // экрани (ҳолати қайта текширилади, дўкон тугмаси ўз йўналишини очади). Топилмаса — Аҳоли бозори.
     if (e.type == SearchIndexEntry.typeShop && e.targetOwner.isNotEmpty) {
-      await _push(TvShopPublicScreen(ownerPhone: e.targetOwner, businessId: e.targetBusinessId, source: 'search'));
+      // Завод — ўз саҳифаси (эга 2026-11-29); қолгани (ёки ўқилмаса) — онлайн дўкон.
+      await _push(await resolveBusinessPage(ownerPhone: e.targetOwner, businessId: e.targetBusinessId, source: 'search'));
       return;
     }
     if (e.type == SearchIndexEntry.typeRestaurant && e.sourceId.isNotEmpty) {

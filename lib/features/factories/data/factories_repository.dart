@@ -54,6 +54,19 @@ class FactoriesRepository {
   Future<List<Business>> fetchPendingVerification({int limit = 100}) async =>
       _parse(await _col.where('producerVerification.status', isEqualTo: ProducerStatus.pending).limit(limit).get());
 
+  /// Тасдиқланганлар (админ «Тасдиқланганлар» — «Бекор қилиш», эга 2026-11-29).
+  Future<List<Business>> fetchApproved({int limit = 200}) async =>
+      _parse(await _col.where('producerVerification.status', isEqualTo: ProducerStatus.approved).limit(limit).get());
+
+  /// Админ: нишонни бекор қилиш (сабаб шарт) — `adminSetProducerVerification` decision `revoked`.
+  Future<void> adminRevokeVerification(String businessId, {required String reason}) async {
+    await _fns.httpsCallable('adminSetProducerVerification').call<Object?>({
+      'businessId': businessId,
+      'decision': 'revoked',
+      'reason': reason.trim(),
+    });
+  }
+
   /// «AVA'га таъминотчи бўлишга тайёрман» белгисини қўйганлар.
   Future<List<Business>> fetchAvaSuppliers({int limit = 100}) async =>
       _parse(await _col.where('factory.avaSupplierReady', isEqualTo: true).limit(limit).get());
@@ -82,12 +95,7 @@ List<Business> mergeFactoryRings(List<List<Business>> rings, {int limit = 60}) {
   final seen = <String>{};
   final out = <Business>[];
   for (final ring in rings) {
-    final sorted = [...ring.where(isFactoryBusiness)]..sort((a, b) {
-        final va = a.producerStatus == ProducerStatus.approved ? 0 : 1;
-        final vb = b.producerStatus == ProducerStatus.approved ? 0 : 1;
-        if (va != vb) return va - vb;
-        return (b.createdAt ?? DateTime(0)).compareTo(a.createdAt ?? DateTime(0));
-      });
+    final sorted = [...ring.where(isFactoryBusiness)]..sort(compareFactories);
     for (final b in sorted) {
       if (out.length >= limit) return out;
       if (seen.add(b.id)) out.add(b);

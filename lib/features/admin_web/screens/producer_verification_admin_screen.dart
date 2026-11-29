@@ -19,12 +19,49 @@ class ProducerVerificationAdminScreen extends StatefulWidget {
 
 class _ProducerVerificationAdminScreenState extends State<ProducerVerificationAdminScreen> {
   late final FactoriesRepository _repo = widget.repository ?? FactoriesRepository();
-  late Future<(List<Business>, List<Business>)> _future = _load();
+  late Future<(List<Business>, List<Business>, List<Business>)> _future = _load();
   bool _busy = false;
 
-  Future<(List<Business>, List<Business>)> _load() async {
-    final r = await Future.wait([_repo.fetchPendingVerification(), _repo.fetchAvaSuppliers()]);
-    return (r[0], r[1]);
+  /// Бўлим (эга 2026-11-29: «Тасдиқланганлар» таби + «Бекор қилиш»): 0 — кутаётганлар, 1 — тасдиқланганлар, 2 — таъминотчилар.
+  int _tab = 0;
+
+  Future<(List<Business>, List<Business>, List<Business>)> _load() async {
+    final r = await Future.wait([_repo.fetchPendingVerification(), _repo.fetchAvaSuppliers(), _repo.fetchApproved()]);
+    return (r[0], r[1], r[2]);
+  }
+
+  /// Сабаб ойнаси: контроллер ойнанинг ЎЗИДА (ёпилиш анимацияси тугагач dispose — аввал «disposed controller» хатоси
+  /// бўларди, эга 2026-11-29 тест). `null` — бекор қилинди.
+  Future<String?> _askReason({required String title, required String label, required String confirm, String keyPrefix = 'producer'}) =>
+      showDialog<String>(
+        context: context,
+        builder: (_) => _ReasonDialog(title: title, label: label, confirm: confirm, keyPrefix: keyPrefix),
+      );
+
+  /// Нишонни бекор қилиш — сабаб шарт (эгага хабар сабаби билан боради; admin_audit).
+  Future<void> _revoke(Business b) async {
+    final reason = await _askReason(
+      title: 'Нишонни бекор қилиш: ${b.name}',
+      label: 'Сабаб (камида 3 белги) — эгага юборилади',
+      confirm: 'Бекор қилиш',
+      keyPrefix: 'producer_revoke',
+    );
+    if (reason == null) return;
+    if (reason.length < 3) {
+      _snack('Сабабни ёзинг.');
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await _repo.adminRevokeVerification(b.id, reason: reason);
+      _snack('Нишон бекор қилинди: ${b.name}');
+      _reload();
+    } catch (e) {
+      debugPrint('[ProducerAdmin] PRODUCER_REVOKE_FAILED: $e');
+      _snack('Сақлаб бўлмади. Қайта уриниб кўринг.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   void _reload() => setState(() => _future = _load());
@@ -34,21 +71,14 @@ class _ProducerVerificationAdminScreenState extends State<ProducerVerificationAd
   Future<void> _decide(Business b, bool approve) async {
     var reason = '';
     if (!approve) {
-      final ctl = TextEditingController();
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text('Рад этиш: ${b.name}'),
-          content: TextField(controller: ctl, decoration: const InputDecoration(labelText: 'Сабаб (камида 3 белги)')),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Бекор')),
-            TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Рад этиш')),
-          ],
-        ),
+      final r = await _askReason(
+        title: 'Рад этиш: ${b.name}',
+        label: 'Сабаб (камида 3 белги) — эгага юборилади',
+        confirm: 'Рад этиш',
+        keyPrefix: 'producer_reject',
       );
-      reason = ctl.text.trim();
-      ctl.dispose();
-      if (ok != true) return;
+      if (r == null) return;
+      reason = r;
       if (reason.length < 3) {
         _snack('Сабабни ёзинг.');
         return;
@@ -100,7 +130,7 @@ class _ProducerVerificationAdminScreenState extends State<ProducerVerificationAd
           },
         ),
         const SizedBox(height: 12),
-        FutureBuilder<(List<Business>, List<Business>)>(
+        FutureBuilder<(List<Business>, List<Business>, List<Business>)>(
           future: _future,
           builder: (ctx, snap) {
             if (snap.hasError) {
@@ -110,47 +140,115 @@ class _ProducerVerificationAdminScreenState extends State<ProducerVerificationAd
               ]);
             }
             if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-            final (pending, suppliers) = snap.data!;
+            final (pending, suppliers, approved) = snap.data!;
+            String sub(Business b) => [b.subtype, b.address, b.ownerId].where((s) => s.isNotEmpty).join(' · ');
+            Widget tab(int i, String label) => ChoiceChip(
+                  key: ValueKey('producer_tab_$i'),
+                  label: Text(label),
+                  selected: _tab == i,
+                  onSelected: (_) => setState(() => _tab = i),
+                );
             return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text('Тасдиқ кутаётганлар (${pending.length})', style: Theme.of(ctx).textTheme.titleMedium),
-              if (pending.isEmpty) const Padding(padding: EdgeInsets.all(8), child: Text('Йўқ')),
-              for (final b in pending)
-                Card(
-                  key: ValueKey('producer_pending_${b.id}'),
-                  child: ListTile(
-                    title: Text(b.name),
-                    subtitle: Text([b.subtype, b.address, b.ownerId].where((s) => s.isNotEmpty).join(' · ')),
-                    trailing: Wrap(spacing: 4, children: [
-                      IconButton(
-                        key: ValueKey('producer_approve_${b.id}'),
-                        tooltip: 'Тасдиқлаш',
-                        icon: const Icon(Icons.verified_rounded, color: Colors.green),
-                        onPressed: _busy ? null : () => _decide(b, true),
-                      ),
-                      IconButton(
-                        key: ValueKey('producer_reject_${b.id}'),
-                        tooltip: 'Рад этиш',
-                        icon: const Icon(Icons.block_rounded, color: Colors.red),
-                        onPressed: _busy ? null : () => _decide(b, false),
-                      ),
-                    ]),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                tab(0, 'Кутаётганлар (${pending.length})'),
+                tab(1, 'Тасдиқланганлар (${approved.length})'),
+                tab(2, "AVA'га таъминотчилар (${suppliers.length})"),
+              ]),
+              const SizedBox(height: 12),
+              if (_tab == 0) ...[
+                if (pending.isEmpty) const Padding(padding: EdgeInsets.all(8), child: Text('Йўқ')),
+                for (final b in pending)
+                  Card(
+                    key: ValueKey('producer_pending_${b.id}'),
+                    child: ListTile(
+                      title: Text(b.name),
+                      subtitle: Text(sub(b)),
+                      trailing: Wrap(spacing: 4, children: [
+                        IconButton(
+                          key: ValueKey('producer_approve_${b.id}'),
+                          tooltip: 'Тасдиқлаш',
+                          icon: const Icon(Icons.verified_rounded, color: Colors.green),
+                          onPressed: _busy ? null : () => _decide(b, true),
+                        ),
+                        IconButton(
+                          key: ValueKey('producer_reject_${b.id}'),
+                          tooltip: 'Рад этиш',
+                          icon: const Icon(Icons.block_rounded, color: Colors.red),
+                          onPressed: _busy ? null : () => _decide(b, false),
+                        ),
+                      ]),
+                    ),
                   ),
-                ),
-              const SizedBox(height: 20),
-              Text("AVA'га таъминотчи бўлишга тайёр (${suppliers.length})", style: Theme.of(ctx).textTheme.titleMedium),
-              if (suppliers.isEmpty) const Padding(padding: EdgeInsets.all(8), child: Text('Йўқ')),
-              for (final b in suppliers)
-                Card(
-                  key: ValueKey('producer_supplier_${b.id}'),
-                  child: ListTile(
-                    title: Text(b.name),
-                    subtitle: Text([b.subtype, b.address, b.ownerId].where((s) => s.isNotEmpty).join(' · ')),
+              ],
+              if (_tab == 1) ...[
+                if (approved.isEmpty) const Padding(padding: EdgeInsets.all(8), child: Text('Йўқ')),
+                for (final b in approved)
+                  Card(
+                    key: ValueKey('producer_approved_${b.id}'),
+                    child: ListTile(
+                      leading: const Icon(Icons.verified_rounded, color: Colors.green),
+                      title: Text(b.name),
+                      subtitle: Text(sub(b)),
+                      trailing: TextButton(
+                        key: ValueKey('producer_revoke_${b.id}'),
+                        onPressed: _busy ? null : () => _revoke(b),
+                        child: const Text('Бекор қилиш', style: TextStyle(color: Colors.red)),
+                      ),
+                    ),
                   ),
-                ),
+              ],
+              if (_tab == 2) ...[
+                if (suppliers.isEmpty) const Padding(padding: EdgeInsets.all(8), child: Text('Йўқ')),
+                for (final b in suppliers)
+                  Card(
+                    key: ValueKey('producer_supplier_${b.id}'),
+                    child: ListTile(title: Text(b.name), subtitle: Text(sub(b))),
+                  ),
+              ],
             ]);
           },
         ),
       ],
     );
   }
+}
+
+/// Сабаб киритиш ойнаси (контроллер шу State'да — ёпилиш анимациясидан кейин dispose).
+class _ReasonDialog extends StatefulWidget {
+  const _ReasonDialog({required this.title, required this.label, required this.confirm, required this.keyPrefix});
+  final String title;
+  final String label;
+  final String confirm;
+  final String keyPrefix;
+
+  @override
+  State<_ReasonDialog> createState() => _ReasonDialogState();
+}
+
+class _ReasonDialogState extends State<_ReasonDialog> {
+  final _ctl = TextEditingController();
+
+  @override
+  void dispose() {
+    _ctl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: Text(widget.title),
+        content: TextField(
+          key: ValueKey('${widget.keyPrefix}_reason'),
+          controller: _ctl,
+          decoration: InputDecoration(labelText: widget.label),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Бекор')),
+          TextButton(
+            key: ValueKey('${widget.keyPrefix}_confirm'),
+            onPressed: () => Navigator.pop(context, _ctl.text.trim()),
+            child: Text(widget.confirm),
+          ),
+        ],
+      );
 }

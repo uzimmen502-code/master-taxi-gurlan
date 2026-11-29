@@ -31,7 +31,15 @@ class Business {
     this.restaurantId = '',
     this.factoryOptions = FactoryOptions.none,
     this.producerStatus = ProducerStatus.none,
+    this.producerNote = '',
+    this.producerRevoked = false,
   });
+
+  /// Админ изоҳи (`producerVerification.note`): рад этиш / бекор қилиш сабаби — эга «Бошқариш» экранида кўради.
+  final String producerNote;
+
+  /// Нишон админ томонидан бекор қилинган (`producerVerification.revokedAt`, ҳолат `rejected`; эга 2026-11-29).
+  final bool producerRevoked;
 
   /// Завод танлови (`factory`, эга 2026-11-28) — ФАҚАТ сервер `setMyFactoryOptions` ёзади; [toCallable]да йўқ.
   final FactoryOptions factoryOptions;
@@ -130,6 +138,8 @@ class Business {
       restaurantId: _s(d['restaurantId']),
       factoryOptions: FactoryOptions.fromMap(d['factory']),
       producerStatus: ProducerStatus.fromMap(d['producerVerification']),
+      producerNote: d['producerVerification'] is Map ? _s((d['producerVerification'] as Map)['note']) : '',
+      producerRevoked: d['producerVerification'] is Map && (d['producerVerification'] as Map)['revokedAt'] != null,
     );
   }
 
@@ -140,6 +150,9 @@ class Business {
         openingHours: openingHours, website: website, createdAt: createdAt, updatedAt: updatedAt, status: status,
         online: online, branchOf: branchOf, restaurantId: restaurantId,
         factoryOptions: options ?? factoryOptions, producerStatus: producer ?? producerStatus,
+        // Ҳолат ўзгарса аввалги изоҳ/бекор белгиси эскиради.
+        producerNote: producer == null || producer == producerStatus ? producerNote : '',
+        producerRevoked: producer == null || producer == producerStatus ? producerRevoked : false,
       );
 
   /// `upsertMyBusiness` / `adminUpdateBusiness` майдонлари (id, clientRequestId, reason — чақирувчида).

@@ -5,6 +5,9 @@ import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/phone_launcher.dart';
 import '../../ads/widgets/market_grid.dart';
+import '../../business_map/domain/business.dart';
+import '../../factories/open_business_page.dart';
+import '../../factories/screens/factory_page_screen.dart';
 import '../models/wholesale_product.dart';
 import '../models/wholesale_seller.dart';
 import '../repositories/wholesale_products_repository.dart';
@@ -29,7 +32,11 @@ class WholesaleSellerProductsScreen extends StatefulWidget {
     this.market,
     this.streamFactory,
     this.sellerLoader,
+    this.factoryLoader,
   });
+
+  /// Тестда: сотувчининг заводи (бўлмаса [findOwnerFactory]). Топилса AppBar'да «Завод саҳифаси» (эга 2026-11-29).
+  final Future<Business?> Function()? factoryLoader;
 
   final String sellerId;
   final String sellerName;
@@ -60,6 +67,13 @@ class _WholesaleSellerProductsScreenState
 
   String _query = '';
 
+  // Сотувчи — ишлаб чиқарувчи (завод объекти бор) бўлса, унинг саҳифасига йўл; хато — тугма йўқ.
+  late final Future<Business?> _factory = Future<Business?>.sync(widget.factoryLoader ?? () => findOwnerFactory(widget.sellerId))
+      .catchError((Object e) {
+    debugPrint('[WholesaleStore] factory $e');
+    return null;
+  });
+
   Stream<List<WholesaleProduct>> _items() =>
       _stream ??= widget.streamFactory?.call() ??
           WholesaleProductsRepository()
@@ -80,7 +94,26 @@ class _WholesaleSellerProductsScreenState
         ? context.tr('wholesale_seller_label')
         : widget.sellerName.trim();
     return Scaffold(
-      appBar: AppBar(title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis)),
+      appBar: AppBar(
+        title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        actions: [
+          FutureBuilder<Business?>(
+            future: _factory,
+            builder: (ctx, snap) {
+              final f = snap.data;
+              if (f == null) return const SizedBox.shrink();
+              return IconButton(
+                key: const ValueKey('wholesale-store-factory'),
+                tooltip: ctx.tr('factory_open_page'),
+                icon: const Icon(Icons.factory_rounded),
+                onPressed: () => Navigator.of(ctx).push<void>(
+                  MaterialPageRoute(builder: (_) => FactoryPageScreen(business: f)),
+                ),
+              );
+            },
+          ),
+        ],
+      ),
       body: WholesaleStreamBuilder<List<WholesaleProduct>>(
         stream: _items(),
         // Firestore stream хатодан кейин ёпилади: қайта улаймиз.

@@ -38,7 +38,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../tv_market/models/tv_shop.dart';
 import '../../tv_market/repositories/tv_shop_repository.dart';
 import '../../tv_market/screens/tv_shop_item_swipe_screen.dart';
-import '../../tv_market/screens/tv_shop_public_screen.dart';
+import '../../factories/open_business_page.dart';
 import '../../tv_market/widgets/tv_shop_item_grid_card.dart';
 import '../models/ad_model.dart';
 import '../repositories/ads_repository.dart';
@@ -811,9 +811,12 @@ class _ShopHitsStrip extends StatelessWidget {
               constraints: const BoxConstraints(maxWidth: 220),
               child: Text(e.title, maxLines: 1, overflow: TextOverflow.ellipsis),
             ),
-            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
-              builder: (_) => TvShopPublicScreen(ownerPhone: e.targetOwner, businessId: e.targetBusinessId, source: 'search'),
-            )),
+            // Завод — ўз саҳифаси (эга 2026-11-29); қолгани — онлайн дўкон.
+            onPressed: () async {
+              final nav = Navigator.of(context);
+              final screen = await resolveBusinessPage(ownerPhone: e.targetOwner, businessId: e.targetBusinessId, source: 'search');
+              await nav.push(MaterialPageRoute<void>(builder: (_) => screen));
+            },
           );
         },
       ),

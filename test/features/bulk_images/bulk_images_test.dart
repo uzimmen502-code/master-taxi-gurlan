@@ -26,6 +26,8 @@ class _FakeService extends BulkImagesService {
   String? previewMarket;
   String? previewRequestId;
   int confirms = 0;
+  String? previewBusinessId;
+  String? confirmBusinessId;
 
   @override
   Future<void> upload({required String requestId, required List<BulkImageFile> files, void Function(int, int)? onProgress}) async {
@@ -36,8 +38,9 @@ class _FakeService extends BulkImagesService {
   }
 
   @override
-  Future<BulkImagesPreview> preview(BulkImagesScope scope, {required String requestId, String? market}) async {
+  Future<BulkImagesPreview> preview(BulkImagesScope scope, {required String requestId, String? market, String? businessId}) async {
     previewScopeFn = scope.previewFn;
+    previewBusinessId = businessId;
     previewMarket = market;
     previewRequestId = requestId;
     if (previewError != null) throw previewError!;
@@ -45,8 +48,9 @@ class _FakeService extends BulkImagesService {
   }
 
   @override
-  Future<BulkImagesResult> confirm(BulkImagesScope scope, String batchId) async {
+  Future<BulkImagesResult> confirm(BulkImagesScope scope, String batchId, {String? businessId}) async {
     confirms++;
+    confirmBusinessId = businessId;
     return BulkImagesResult.fromMap({
       'batchId': batchId,
       'status': confirms == 1 ? 'partial' : 'done',
@@ -209,6 +213,28 @@ void main() {
       await tester.pumpAndSettle();
       expect(svc.confirms, 2);
       expect(find.text('bimg_result_done'), findsOneWidget);
+      expect(find.text('bimg_moderation_note'), findsOneWidget);
+    });
+
+    testWidgets('бизнес каталоги (эга 2026-11-29): businessId preview ва confirm чақирувларига юборилади; 7 расм; модерация изоҳи', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(800, 3000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final svc = _FakeService();
+      await tester.pumpWidget(_host(BulkImagesScreen(
+        scope: BulkImagesScope.business,
+        businessId: 'fab1',
+        service: svc,
+        pickFiles: () async => [_f('A-1.jpg')],
+      )));
+      expect(find.text('bimg_rule_help'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('bimg-pick')));
+      await tester.pumpAndSettle();
+      expect((svc.previewScopeFn, svc.previewBusinessId, svc.previewMarket), ('businessBulkImagesPreview', 'fab1', null));
+      await tester.tap(find.byKey(const ValueKey('bimg-confirm')));
+      await tester.pumpAndSettle();
+      expect(svc.confirmBusinessId, 'fab1');
+      await tester.tap(find.byKey(const ValueKey('bimg-continue')));
+      await tester.pumpAndSettle();
       expect(find.text('bimg_moderation_note'), findsOneWidget);
     });
 

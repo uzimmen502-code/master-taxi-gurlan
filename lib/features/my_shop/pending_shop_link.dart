@@ -6,7 +6,8 @@ import 'package:flutter/material.dart';
 import '../../core/l10n/l10n_extension.dart';
 import '../business_map/data/business_repository.dart';
 import '../restaurants/open_restaurant_checked.dart';
-import '../tv_market/screens/tv_shop_public_screen.dart';
+import '../business_map/domain/business.dart';
+import '../factories/open_business_page.dart';
 
 /// Веб-ҳаволадан келган дўкон (`/?shop=<publicId>`, 5-босқич): `/s/<id>` саҳифасидаги «Дўконни очиш» тугмаси
 /// Flutter веб-иловани шу параметр билан очади. Ишга тушишда ушланади ([captureFromUrl]) ва бош саҳифа очилгач
@@ -147,6 +148,7 @@ class PendingShopLink {
     Future<({String ownerPhone, String businessId, String restaurantId})?> Function(String publicId)? resolve,
     void Function(Widget screen)? push,
     Future<void> Function(BuildContext context, String restaurantId, String source)? openRestaurant,
+    Future<Business?> Function(String businessId)? loadBusiness,
   }) async {
     final broken = _broken;
     _broken = false;
@@ -172,7 +174,10 @@ class PendingShopLink {
       _showUnavailable(context);
       return;
     }
-    final screen = TvShopPublicScreen(ownerPhone: target.ownerPhone, businessId: target.businessId, source: _source);
+    // Завод ҳаволаси — завод саҳифаси (эга 2026-11-29); қолгани — онлайн дўкон (ягона қоида).
+    final screen = await resolveBusinessPage(
+        ownerPhone: target.ownerPhone, businessId: target.businessId, source: _source, load: loadBusiness);
+    if (!context.mounted) return;
     if (push != null) return push(screen);
     await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
   }

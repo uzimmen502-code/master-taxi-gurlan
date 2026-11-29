@@ -13,7 +13,10 @@ import '../services/wholesale_import_service.dart';
 /// «Excel орқали юклаш» (эга, 2026-11-19): шаблон → файл → текширув (preview) → тасдиқ.
 /// Улгуржи ва Хитой бозорида бир хил; бозор [market] билан берилади.
 class WholesaleImportScreen extends StatefulWidget {
-  const WholesaleImportScreen({super.key, required this.market, this.service, this.pickFile});
+  const WholesaleImportScreen({super.key, required this.market, this.service, this.pickFile, this.headerTitle});
+
+  /// Тепадаги кичик сарлавҳа (бозор номи ўрнига) — «Менинг бизнесим» каталогида объект номи (эга 2026-11-29).
+  final String? headerTitle;
 
   final String market;
 
@@ -154,7 +157,7 @@ class _WholesaleImportScreenState extends State<WholesaleImportScreen> {
           padding: const EdgeInsets.all(16),
           children: [
             Text(
-              context.tr(_isChina ? 'wholesale_title_china' : 'wholesale_title'),
+              widget.headerTitle ?? context.tr(_isChina ? 'wholesale_title_china' : 'wholesale_title'),
               style: TextStyle(fontSize: AppText.labelSmall, color: AppColors.sectionMuted, fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 8),

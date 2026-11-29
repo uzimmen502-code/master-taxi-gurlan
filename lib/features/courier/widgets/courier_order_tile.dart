@@ -47,10 +47,17 @@ class CourierOrderTile extends StatelessWidget {
     await callPhone(order.courierCallPhone);
   }
 
+  /// Деҳқон буюртмаси (эга 2026-11-29): ҳали олинмаган — аввал деҳқон манзилига, олингач — харидорга.
+  bool get _goPickup =>
+      order.hasPickupCoordinates &&
+      !const {'courier_picked', 'arrived', 'completed'}.contains(order.effectiveFulfillment);
+
   Future<void> _navigate() async {
-    if (!order.hasCoordinates) return;
+    final toPickup = _goPickup;
+    if (!toPickup && !order.hasCoordinates) return;
     final url = Uri.parse(
-      'https://www.google.com/maps/dir/?api=1&destination=${order.lat},${order.lng}',
+      'https://www.google.com/maps/dir/?api=1&destination='
+      '${toPickup ? order.pickupLat : order.lat},${toPickup ? order.pickupLng : order.lng}',
     );
     if (await canLaunchUrl(url)) {
       await launchUrl(url, mode: LaunchMode.externalApplication);
@@ -173,6 +180,21 @@ class CourierOrderTile extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
+            if (order.hasPickup) ...[
+              const SizedBox(height: 4),
+              Text(
+                context.tr('courier_pickup_from').replaceAll(
+                    '{place}', [order.pickupLabel, order.pickupAddress].where((s) => s.isNotEmpty).join(' — ')),
+                key: const ValueKey('courier_tile_pickup'),
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: isDone ? Colors.grey.shade400 : AppColors.primaryText,
+                ),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
             if (needsFinalize) ...[
               const SizedBox(height: 10),
               SizedBox(

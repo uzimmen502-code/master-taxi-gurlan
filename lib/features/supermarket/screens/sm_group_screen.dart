@@ -7,6 +7,7 @@ import '../domain/sm_offer.dart';
 import '../domain/sm_qty.dart';
 import '../domain/sm_taxonomy.dart';
 import '../supermarket_controller.dart';
+import '../widgets/sm_farmer_offer_card.dart';
 import '../widgets/sm_widgets.dart';
 import 'supermarket_home_screen.dart';
 
@@ -43,6 +44,10 @@ class _SmGroupScreenState extends State<SmGroupScreen> {
   Widget build(BuildContext context) {
     final c = widget.controller;
     final lang = context.contentLang;
+    final fd = c.access.farmerDirect;
+    // «Гуруч — деҳқондан тўғридан-тўғри» (эга 2026-11-29): алоҳида бўлим эмас — шу гуруҳ ичида деҳқон таклифлари.
+    final farmerMode = fd.enabled && fd.isFarmerGroup(widget.group.id) && widget.replaceProductId == null;
+    if (farmerMode) return _farmerScaffold(context, lang);
     return Scaffold(
       backgroundColor: context.ava.bg,
       appBar: AppBar(
@@ -111,7 +116,127 @@ class _SmGroupScreenState extends State<SmGroupScreen> {
     );
   }
 
-  void _onAdd(SmOffer o, int qtyMilli, String lang) {
+  /// Деҳқон режими: шартномали деҳқонлар (нав → вилоятга етказиладиган + мавжуд → 1 кг нархи ўсиши), кейин
+  /// «Бошқа сотувчилар» (шартномасиз/оддий таклифлар — алоҳида, эга: қайта сотувчи мақоми алоҳида).
+  Widget _farmerScaffold(BuildContext context, String lang) {
+    final c = widget.controller;
+    final fd = c.access.farmerDirect;
+    final title = context.tr('sm_farmer_group_title').replaceAll('{group}', widget.group.name(lang));
+    return Scaffold(
+      backgroundColor: context.ava.bg,
+      appBar: AppBar(
+        title: Text(title, maxLines: 2),
+        actions: [SmCartAction(controller: c, onTap: () => smOpenCart(context, c))],
+      ),
+      bottomNavigationBar: SmBottomBar(controller: c, onCart: () => smOpenCart(context, c)),
+      body: ListenableBuilder(
+        listenable: c,
+        builder: (context, _) {
+          final today = smTashkentDateKey(DateTime.now());
+          final all = c.offersByGroup[widget.group.id] ?? const <SmOffer>[];
+          final farm = all.where((o) => o.partnerKey.isNotEmpty && o.isContracted(today)).toList();
+          final others = all.where((o) => !farm.contains(o)).toList();
+          final varieties = smVarieties(farm);
+          final selected = varieties.any((v) => v.id == _variety) ? _variety : (varieties.isEmpty ? null : varieties.first.id);
+          final region = c.deliveryArea.regionId;
+          final list = smSortFarmerOffers(farm.where((o) => o.varietyId == selected), buyerRegionId: region);
+          final ink2 = context.ava.ink2;
+          return ListView(
+            key: const PageStorageKey('sm_farmer_group_list'),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+            children: [
+              Text(context.tr('sm_farmer_group_note'),
+                  key: const ValueKey('sm_farmer_group_note'), style: TextStyle(fontSize: 14, color: ink2)),
+              const SizedBox(height: 12),
+              if (farm.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  child: Text(context.tr('sm_group_soon'),
+                      key: const ValueKey('sm_group_soon'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 15)),
+                )
+              else ...[
+                if (varieties.length > 1 || (varieties.length == 1 && varieties.first.names.isNotEmpty))
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final v in varieties)
+                        ChoiceChip(
+                          key: ValueKey('sm_variety_${v.id}'),
+                          label: Text(v.names.isEmpty ? widget.group.name(lang) : localizedName(v.names, lang),
+                              style: const TextStyle(fontSize: 15)),
+                          selected: v.id == selected,
+                          materialTapTargetSize: MaterialTapTargetSize.padded,
+                          onSelected: (_) => setState(() => _variety = v.id),
+                        ),
+                    ],
+                  ),
+                const SizedBox(height: 12),
+                for (final o in list) ...[
+                  SmFarmerOfferCard(
+                    key: ValueKey('sm_farmer_offer_${o.id}'),
+                    offer: o,
+                    lang: lang,
+                    farmer: fd,
+                    deliverable: region.isNotEmpty && o.seller?.regionId == region,
+                    onAdd: (qty) => _onAdd(o, qty, lang),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+              ],
+              if (others.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(context.tr('sm_farmer_others_title'),
+                    key: const ValueKey('sm_farmer_others_title'),
+                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 8),
+                for (final o in smSortOffersAsc(others)) ...[
+                  SmOfferCard(
+                    key: ValueKey('sm_offer_${o.id}'),
+                    offer: o,
+                    groupName: widget.group.name(lang),
+                    lang: lang,
+                    onAdd: (qty) => _onAdd(o, qty, lang),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+              ],
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  /// Деҳқон маҳсулоти алоҳида буюртма (сервер FARMER_ORDER_MIXED) — қўшишдан олдин сўраймиз.
+  Future<bool> _confirmSeparateOrder() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        content: Text(ctx.tr('sm_farmer_separate_order'), style: const TextStyle(fontSize: 16)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(ctx.tr('cancel'))),
+          FilledButton(
+            key: const ValueKey('sm_farmer_clear_and_add'),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(ctx.tr('sm_farmer_clear_and_add')),
+          ),
+        ],
+      ),
+    );
+    return ok == true;
+  }
+
+  Future<void> _onAdd(SmOffer o, int qtyMilli, String lang) async {
+    final c = widget.controller;
+    if (widget.replaceProductId == null && c.addWouldMix(o.id)) {
+      if (!await _confirmSeparateOrder() || !mounted) return;
+      c.clearCart();
+    }
+    _addNow(o, qtyMilli, lang);
+  }
+
+  void _addNow(SmOffer o, int qtyMilli, String lang) {
     final c = widget.controller;
     final rp = widget.replaceProductId;
     if (rp != null) {

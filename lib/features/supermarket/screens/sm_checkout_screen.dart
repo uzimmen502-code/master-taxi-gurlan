@@ -214,6 +214,10 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
             cart: _c.cart,
             address: _address(),
             origin: _c.cartOrigin,
+            seenPrices: {
+              for (final l in _c.cart.lines)
+                if (_c.isFarmerOffer(_c.offers[l.productId])) l.productId: _c.offers[l.productId]!.price,
+            },
           );
     try {
       final res = await _c.api.placeOrder(payload);
@@ -384,10 +388,23 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
                       label: context.tr('sm_weighed_hold').replaceAll('{p}', smPercentText(access.weighHoldPercent)),
                       amount: t.weighedHold,
                       valueKey: const ValueKey('sm_weighed_hold')),
-                SmSumRow(
-                  label: context.tr('sm_fee_estimate').replaceAll('{p}', '${access.feePercent}'),
-                  amount: t.feeEstimate,
-                ),
+                // «Гуруч — деҳқондан»: AVA хизмат ҳақи (вилоят ичида етказиш билан) — алоҳида қатор (эга 2026-11-29).
+                if (_c.cartFarmerOffer != null) ...[
+                  SmSumRow(
+                    label: context.tr('sm_farmer_fee').replaceAll('{p}', smPercentText(_c.cartFeePercent)),
+                    amount: t.feeEstimate,
+                    valueKey: const ValueKey('sm_farmer_fee'),
+                  ),
+                  Text(
+                    context.tr('sm_farmer_seller_line').replaceAll('{farm}', _c.cartFarmerOffer!.seller?.farmName ?? ''),
+                    key: const ValueKey('sm_farmer_seller_line'),
+                    style: TextStyle(fontSize: 13, color: c.ink2),
+                  ),
+                ] else
+                  SmSumRow(
+                    label: context.tr('sm_fee_estimate').replaceAll('{p}', '${access.feePercent}'),
+                    amount: t.feeEstimate,
+                  ),
                 SmSumRow(label: context.tr('sm_hold_total'), amount: hold, bold: bonus <= 0, valueKey: const ValueKey('sm_hold')),
                 if (bonus > 0) ...[
                   SmSumRow(

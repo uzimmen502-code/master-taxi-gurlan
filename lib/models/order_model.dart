@@ -26,6 +26,16 @@ class OrderModel {
 
   /// Курьер кимга қўнғироқ қилади: совға — қабул қилувчи, акс ҳолда буюртмачи.
   String get courierCallPhone => isGift ? giftRecipientPhone : userPhone;
+
+  /// «Гуруч — деҳқондан» (сервер, эга 2026-11-29 `order.smPickup{label, address, lat, lng}`): курьер гуручни
+  /// деҳқон манзилидан олади (шартнома мажбурияти 2). Бўш — оддий буюртма (AVA нуқтасидан).
+  final String pickupLabel;
+  final String pickupAddress;
+  final double? pickupLat;
+  final double? pickupLng;
+
+  bool get hasPickup => pickupAddress.isNotEmpty;
+  bool get hasPickupCoordinates => pickupLat != null && pickupLng != null;
   final String? mfy;
   final double? lat;
   final double? lng;
@@ -211,6 +221,10 @@ class OrderModel {
     this.giftRecipientName = '',
     this.giftRecipientPhone = '',
     this.giftHidePrice = false,
+    this.pickupLabel = '',
+    this.pickupAddress = '',
+    this.pickupLat,
+    this.pickupLng,
     this.mfy,
     this.lat,
     this.lng,
@@ -438,6 +452,11 @@ class OrderModel {
           ? ((d['gift'] as Map)['recipientPhone'] as String).trim()
           : '',
       giftHidePrice: d['gift'] is Map && (d['gift'] as Map)['hidePrice'] == true,
+      pickupLabel: d['smPickup'] is Map && (d['smPickup'] as Map)['label'] is String ? ((d['smPickup'] as Map)['label'] as String).trim() : '',
+      pickupAddress:
+          d['smPickup'] is Map && (d['smPickup'] as Map)['address'] is String ? ((d['smPickup'] as Map)['address'] as String).trim() : '',
+      pickupLat: d['smPickup'] is Map ? ((d['smPickup'] as Map)['lat'] as num?)?.toDouble() : null,
+      pickupLng: d['smPickup'] is Map ? ((d['smPickup'] as Map)['lng'] as num?)?.toDouble() : null,
       mfy: d['mfy'] as String?,
       lat: (d['lat'] as num?)?.toDouble(),
       lng: (d['lng'] as num?)?.toDouble(),

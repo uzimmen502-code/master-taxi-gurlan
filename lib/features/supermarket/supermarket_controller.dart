@@ -68,10 +68,38 @@ class SupermarketController extends ChangeNotifier {
     offers = {for (final o in list) o.id: o};
     final by = <String, List<SmOffer>>{};
     for (final o in list) {
+      // «Гуруч — деҳқондан» (эга 2026-11-29): деҳқон гуруҳидаги ҳамкор таклифи — фақат сервер очган бўлса
+      // (stage internal → админ/тестер; public → ҳамма). Ёпиқ бўлса каталогда кўринмайди.
+      if (o.partnerKey.isNotEmpty && access.farmerDirect.isFarmerGroup(o.groupId) && !access.farmerDirect.enabled) continue;
       if (o.visible) (by[o.groupId] ??= []).add(o);
     }
     offersByGroup = by;
   }
+
+  /// Деҳқон буюртмасига тушадиган таклифми (сервер planFarmerOrder билан бир хил белги).
+  bool isFarmerOffer(SmOffer? o) =>
+      o != null && o.partnerKey.isNotEmpty && access.farmerDirect.isFarmerGroup(o.groupId);
+
+  /// Саватдаги деҳқон таклифи (биринчиси) ёки null.
+  SmOffer? get cartFarmerOffer {
+    for (final l in cart.lines) {
+      final o = offers[l.productId];
+      if (isFarmerOffer(o)) return o;
+    }
+    return null;
+  }
+
+  /// Шу таклифни қўшиш саватни аралаштирадими (деҳқон + бошқа, ёки икки деҳқон) — сервер FARMER_ORDER_MIXED.
+  bool addWouldMix(String productId) {
+    if (cart.isEmpty || cart.qtyOf(productId) > 0) return false;
+    final o = offers[productId];
+    final f = cartFarmerOffer;
+    if (isFarmerOffer(o)) return f == null || f.partnerKey != o!.partnerKey || cart.lines.any((l) => !isFarmerOffer(offers[l.productId]));
+    return f != null;
+  }
+
+  /// Расмийлаштириш учун хизмат/етказиш ҳақи %: деҳқон саватида — AVA хизмат ҳақи (етказиш билан).
+  num get cartFeePercent => cartFarmerOffer != null ? access.farmerDirect.feePercent : access.feePercent;
 
   /// Гуруҳда кўринадиган таклифлари борлар («Тезкор харид», «Ҳафталик сават» — фақат сотиладиганлар).
   List<SmGroup> visibleGroups(SmCategory c) =>
@@ -85,7 +113,7 @@ class SupermarketController extends ChangeNotifier {
   bool groupHasOffers(String groupId) => (offersByGroup[groupId] ?? const []).isNotEmpty;
 
   SmCartTotals get totals =>
-      smCartTotals(cart, offers, feePercent: access.feePercent, weighHoldPercent: access.weighHoldPercent);
+      smCartTotals(cart, offers, feePercent: cartFeePercent, weighHoldPercent: access.weighHoldPercent);
 
   void _setCart(SmCart next) {
     cart = next;

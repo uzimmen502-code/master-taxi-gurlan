@@ -425,6 +425,11 @@ class SmGroupRow extends StatelessWidget {
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: c.ink)),
+                    // «Гуруч — деҳқондан тўғридан-тўғри» (эга 2026-11-29): сотув манбаи, энг арзон нарх ваъдаси эмас.
+                    if (controller.access.farmerDirect.enabled && controller.access.farmerDirect.isFarmerGroup(group.id))
+                      Text(context.tr('sm_farmer_row_caption'),
+                          key: ValueKey('sm_farmer_row_${group.id}'),
+                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: c.ok)),
                     if (varieties.isNotEmpty) ...[
                       const SizedBox(height: 2),
                       Text(varieties,

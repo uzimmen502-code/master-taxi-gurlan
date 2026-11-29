@@ -54,6 +54,46 @@ String smHhMm(int min) =>
 /// Сервер `messages` (3 тил) → жорий тилдаги матн; йўқ бўлса бўш.
 String smServerMessage(Map<String, String> messages, String lang) => localizedName(messages, lang);
 
+/// «Гуруч — деҳқондан тўғридан-тўғри» (сервер `getSupermarketAccess.farmerDirect`, эга 2026-11-29):
+/// `{enabled, groupIds[], feePercent, priceGraceMin, prepHours}`. Ким кўради ва нарх — СЕРВЕР қарори; клиент кўрсатади.
+class SmFarmerDirect {
+  const SmFarmerDirect({
+    this.enabled = false,
+    this.groupIds = const {},
+    this.feePercent = 0,
+    this.priceGraceMin = 0,
+    this.prepHours = 0,
+  });
+
+  static const off = SmFarmerDirect();
+
+  final bool enabled;
+  final Set<String> groupIds;
+
+  /// AVA хизмат ҳақи (вилоят ичида етказиш билан), % — харидорга қўшилади.
+  final num feePercent;
+  final int priceGraceMin;
+  final int prepHours;
+
+  bool isFarmerGroup(String groupId) => groupIds.contains(groupId);
+
+  factory SmFarmerDirect.fromMap(Object? raw) {
+    if (raw is! Map) return off;
+    final g = raw['groupIds'];
+    return SmFarmerDirect(
+      enabled: raw['enabled'] == true,
+      groupIds: g is List ? g.whereType<String>().toSet() : const {},
+      feePercent: raw['feeBps'] is num
+          ? (raw['feeBps'] as num).toInt() / 100
+          : raw['feePercent'] is num
+              ? raw['feePercent'] as num
+              : 0,
+      priceGraceMin: (raw['priceGraceMin'] as num?)?.toInt() ?? 0,
+      prepHours: (raw['prepHours'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
 class SmAccess {
   const SmAccess({
     required this.allowed,
@@ -66,7 +106,11 @@ class SmAccess {
     this.tariffVersion = '',
     this.dateSlots = const {},
     this.maxAheadDays = 0,
+    this.farmerDirect = SmFarmerDirect.off,
   });
+
+  /// «Гуруч — деҳқондан» (эга 2026-11-29); эски сервер — off.
+  final SmFarmerDirect farmerDirect;
 
   /// Сана → оралиқлар (`withDates:true` бўлганда; бўш — сўралмаган ёки рухсат йўқ).
   final Map<String, List<SmSlot>> dateSlots;
@@ -134,6 +178,7 @@ class SmAccess {
               ? raw['weighHoldPercent'] as num
               : kSmWeighedHoldPercent,
       tariffVersion: raw['tariffVersion']?.toString() ?? '',
+      farmerDirect: SmFarmerDirect.fromMap(raw['farmerDirect']),
     );
   }
 }

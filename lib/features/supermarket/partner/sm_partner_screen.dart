@@ -2,6 +2,8 @@ import 'dart:math';
 
 import 'package:cloud_functions/cloud_functions.dart' show FirebaseFunctionsException;
 import 'package:file_picker/file_picker.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:flutter/foundation.dart' show Uint8List;
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
@@ -11,6 +13,7 @@ import '../../../core/utils/formatters.dart';
 import '../../admin_web/services/admin_supermarket_service.dart' show SmImportPreview, SmImportResult, kSmImportMaxBytes;
 import '../../bulk_images/bulk_images_screen.dart';
 import '../../bulk_images/bulk_images_service.dart' show BulkImagesScope;
+import '../../wholesale/services/wholesale_storage_service.dart';
 import '../data/supermarket_repository.dart';
 import '../domain/sm_taxonomy.dart';
 import 'sm_partner_service.dart';
@@ -301,13 +304,20 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
   late String _status = _o?.partnerStatus ?? 'active';
   // '' — гуруҳники (сервер). Номаълум сақланган қиймат ҳам '' кўринади.
   late String _unit = smKnownUnit(_o?.unit);
+  // «Гуруч — деҳқондан» (эга 2026-11-29): ҳақиқий сурат + сифат тавсифи, ҳосил йили, қадоқлар, энг кам буюртма.
+  late final _desc = TextEditingController(text: _o?.description ?? '');
+  late final _harvest = TextEditingController(text: _o?.harvestYear == null ? '' : '${_o!.harvestYear}');
+  late final _packs = TextEditingController(text: (_o?.packs ?? const []).map((v) => smFormatNum(v)).join(', '));
+  late final _minQty = TextEditingController(text: _o?.minQty == null ? '' : smFormatNum(_o!.minQty!));
+  late final List<String> _images = [...?_o?.imageUrls];
+  bool _uploading = false;
   List<String> _problems = const [];
   String? _error;
   bool _busy = false;
 
   @override
   void dispose() {
-    for (final c in [_sku, _varId, _pack, _price, _stock, ..._var.values, ..._q.values]) {
+    for (final c in [_sku, _varId, _pack, _price, _stock, _desc, _harvest, _packs, _minQty, ..._var.values, ..._q.values]) {
       c.dispose();
     }
     super.dispose();
@@ -325,6 +335,11 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
       stock: _stock.text,
       status: _status,
       unit: _unit,
+      description: _desc.text,
+      imageUrls: _images,
+      harvestYear: _harvest.text,
+      packs: _packs.text,
+      minQty: _minQty.text,
     );
     if (r.problems.isNotEmpty) return setState(() => _problems = r.problems);
     setState(() {
@@ -348,14 +363,70 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
     }
   }
 
-  Widget _tf(String key, String label, TextEditingController c, {TextInputType? kb, bool enabled = true}) => Padding(
+  Widget _tf(String key, String label, TextEditingController c,
+          {TextInputType? kb, bool enabled = true, int maxLines = 1, String? hint}) =>
+      Padding(
         padding: const EdgeInsets.only(bottom: 8),
         child: TextField(
           key: ValueKey('smp_f_$key'),
           controller: c,
           enabled: enabled,
           keyboardType: kb,
-          decoration: InputDecoration(labelText: label, border: const OutlineInputBorder(), isDense: true),
+          maxLines: maxLines,
+          decoration: InputDecoration(labelText: label, hintText: hint, border: const OutlineInputBorder(), isDense: true),
+        ),
+      );
+
+  /// Ҳақиқий суратлар (≤5) — мавжуд `wholesale_products/{sellerId}/` Storage йўли (ҳамкор = Улгуржи сотувчиси).
+  Future<void> _addPhotos() async {
+    final phone = (FirebaseAuth.instance.currentUser?.phoneNumber ?? '').replaceAll('+', '');
+    if (phone.isEmpty) return;
+    final picked = await ImagePicker().pickMultiImage(imageQuality: 85);
+    if (picked.isEmpty || !mounted) return;
+    setState(() => _uploading = true);
+    try {
+      final urls = await WholesaleStorageService().uploadImages(sellerId: phone, images: picked.take(5 - _images.length).toList());
+      if (mounted) setState(() => _images.addAll(urls));
+    } catch (_) {
+      if (mounted) setState(() => _error = context.tr('smp_err_photo'));
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
+  }
+
+  Widget _photos(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            for (var i = 0; i < _images.length; i++)
+              Stack(children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Image.network(_images[i], width: 72, height: 72, fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => const SizedBox(width: 72, height: 72)),
+                ),
+                Positioned(
+                  right: 0,
+                  top: 0,
+                  child: InkWell(
+                    onTap: () => setState(() => _images.removeAt(i)),
+                    child: const CircleAvatar(radius: 11, child: Icon(Icons.close, size: 14)),
+                  ),
+                ),
+              ]),
+            if (_images.length < 5)
+              OutlinedButton.icon(
+                key: const ValueKey('smp_f_photos'),
+                onPressed: _uploading ? null : _addPhotos,
+                icon: _uploading
+                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.add_a_photo_outlined),
+                label: Text(context.tr('smp_f_photos')),
+              ),
+          ],
         ),
       );
 
@@ -404,6 +475,11 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
             ),
             _tf('price', context.tr('smp_f_price'), _price, kb: TextInputType.number),
             _tf('stock', context.tr('smp_f_stock'), _stock, kb: const TextInputType.numberWithOptions(decimal: true)),
+            _photos(context),
+            _tf('description', context.tr('smp_f_description'), _desc, maxLines: 3, hint: context.tr('smp_f_description_hint')),
+            _tf('harvest', context.tr('smp_f_harvest'), _harvest, kb: TextInputType.number),
+            _tf('packs', context.tr('smp_f_packs'), _packs, hint: '1, 2, 3, 5, 10'),
+            _tf('min_qty', context.tr('smp_f_min_qty'), _minQty, kb: const TextInputType.numberWithOptions(decimal: true)),
             DropdownButtonFormField<String>(
               key: const ValueKey('smp_f_status'),
               initialValue: _status,

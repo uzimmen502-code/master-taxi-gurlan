@@ -210,11 +210,19 @@ Map<String, dynamic> smOrderPayload({
   String slotId = '',
   String day = '',
   String origin = smOriginCatalog,
+  // «Гуруч — деҳқондан» (эга 2026-11-29): харидор кўрган нарх — деҳқон кейин оширса, кафолат муддатида шу нарх
+  // (сервер resolveSeenPrice; фақат серверда сақланган олдинги нарх қабул қилинади).
+  Map<String, int> seenPrices = const {},
 }) =>
     {
       'clientRequestId': clientRequestId,
       'items': [
-        for (final l in cart.lines) {'productId': l.productId, 'qty': smFromMilli(l.qtyMilli)},
+        for (final l in cart.lines)
+          {
+            'productId': l.productId,
+            'qty': smFromMilli(l.qtyMilli),
+            if ((seenPrices[l.productId] ?? 0) > 0) 'seenPrice': seenPrices[l.productId],
+          },
       ],
       'address': address,
       if (slotId.isNotEmpty) 'slotId': slotId,

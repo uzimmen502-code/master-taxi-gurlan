@@ -58,7 +58,39 @@ class SmOffer {
     this.packQtyMilli,
     this.packUnit = '',
     this.sample = false,
+    this.seller,
+    this.harvestYear,
+    this.packsMilli = const [],
+    this.minQtyMilli,
+    this.special,
+    this.description = '',
+    this.imageUrls = const [],
+    this.partnerKey = '',
   });
+
+  /// Ҳамкор шаффоф калити (сервер `smPartnerKey`; телефон эмас) — деҳқон буюртмаси битта ҳамкордан бўлиши учун.
+  final String partnerKey;
+
+  /// «Гуруч — деҳқондан» (сервер `smSeller`, эга 2026-11-29): хўжалик, мақом, ҳудуд, шартнома муддати. `null` — ҳамкор
+  /// шартномасиз ёки оддий таклиф.
+  final SmSeller? seller;
+  final int? harvestYear;
+
+  /// Қадоқлар (масалан 1, 2, 3, 5, 10 кг) — мили бирликда, ўсувчи.
+  final List<int> packsMilli;
+  final int? minQtyMilli;
+  final SmSpecial? special;
+  final String description;
+  final List<String> imageUrls;
+
+  /// Шу кун (Тошкент YYYY-MM-DD) учун шартномали деҳқон/сотувчи таклифими (сервер ҳам текширади).
+  bool isContracted(String todayKey) => seller != null && seller!.contractActiveOn(todayKey);
+
+  /// Энг кичик рухсат этилган миқдор: max(қадам, минимум).
+  int get minOrderMilli {
+    final m = minQtyMilli;
+    return m != null && m > stepMilli ? m : stepMilli;
+  }
 
   /// Эга 2026-11-28 (ҳамкор модели): эски «AVA» таклифи — харидорга «Намуна» бўлиб кўринади, СОТИЛМАЙДИ (сервер ҳам рад этади).
   final bool sample;
@@ -144,8 +176,106 @@ class SmOffer {
       packQtyMilli: d['packQty'] is num ? smToMilli(d['packQty'] as num) : null,
       packUnit: (d['packUnit'] as String?)?.trim() ?? '',
       sample: sample,
+      seller: SmSeller.fromMap(d['smSeller']),
+      harvestYear: (d['smHarvestYear'] as num?)?.toInt(),
+      packsMilli: d['smPacks'] is List
+          ? [for (final v in d['smPacks'] as List) if (v is num && v > 0) smToMilli(v)]
+          : const [],
+      minQtyMilli: d['smMinQty'] is num ? smToMilli(d['smMinQty'] as num) : null,
+      special: SmSpecial.fromMap(d['smSpecial']),
+      description: (d['description'] as String?)?.trim() ?? '',
+      partnerKey: (d['smPartnerKey'] as String?)?.trim() ?? '',
+      imageUrls: urls is List ? [for (final u in urls) if (u is String && u.trim().isNotEmpty) u.trim()] : (img.isEmpty ? const [] : [img]),
     );
   }
+}
+
+/// Таклифдаги оммавий сотувчи нусхаси (сервер `smSeller`): шартнома рақами/скан/телефон/аниқ манзил ЙЎҚ (40-банд).
+class SmSeller {
+  const SmSeller({
+    required this.type,
+    required this.farmName,
+    this.regionId = '',
+    this.districtId = '',
+    this.grownArea = '',
+    this.contractUntil = '',
+    this.contract = false,
+  });
+
+  /// `farmer` | `reseller`.
+  final String type;
+  final String farmName;
+  final String regionId;
+  final String districtId;
+  final String grownArea;
+
+  /// `YYYY-MM-DD`.
+  final String contractUntil;
+
+  /// Сервер ёзган пайтда шартнома кучда эди.
+  final bool contract;
+
+  bool get isFarmer => type == 'farmer';
+
+  /// Муддат ўтган бўлса — сервер нусхаси янгиланмаган бўлса ҳам кучда эмас.
+  bool contractActiveOn(String todayKey) => contract && (contractUntil.isEmpty || contractUntil.compareTo(todayKey) >= 0);
+
+  static SmSeller? fromMap(Object? raw) {
+    if (raw is! Map) return null;
+    final name = (raw['farmName'] as String?)?.trim() ?? '';
+    if (name.isEmpty) return null;
+    String s(String k) => (raw[k] as String?)?.trim() ?? '';
+    return SmSeller(
+      type: s('type') == 'farmer' ? 'farmer' : 'reseller',
+      farmName: name,
+      regionId: s('regionId'),
+      districtId: s('districtId'),
+      grownArea: s('grownArea'),
+      contractUntil: s('contractUntil'),
+      contract: raw['contract'] == true,
+    );
+  }
+}
+
+/// «АВА махсус таклифи» (сервер `smSpecial`): муддат, ҳажм, изоҳ, белгиланган пайтдаги нарх.
+class SmSpecial {
+  const SmSpecial({required this.untilMs, this.volumeMilli, this.note = '', this.price = 0});
+
+  final int untilMs;
+  final int? volumeMilli;
+  final String note;
+  final int price;
+
+  bool activeAt(DateTime now) => untilMs > now.millisecondsSinceEpoch;
+  DateTime get until => DateTime.fromMillisecondsSinceEpoch(untilMs);
+
+  static SmSpecial? fromMap(Object? raw) {
+    if (raw is! Map || raw['untilMs'] is! num) return null;
+    return SmSpecial(
+      untilMs: (raw['untilMs'] as num).toInt(),
+      volumeMilli: raw['volume'] is num ? smToMilli(raw['volume'] as num) : null,
+      note: (raw['note'] as String?)?.trim() ?? '',
+      price: (raw['price'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+/// Тошкент санаси `YYYY-MM-DD` (UTC+5; сервер tashkentParts билан бир хил).
+String smTashkentDateKey(DateTime now) => now.toUtc().add(const Duration(hours: 5)).toIso8601String().substring(0, 10);
+
+/// «Гуруч — деҳқондан» тартиби (эга 2026-11-29, CONFIRMED): аввал харидор вилоятига етказиладиган ВА мавжуд;
+/// кейин 1 кг нархи арзонидан қимматига (нав танлови — экранда). Бошқа вилоят / тугаган — охирида.
+List<SmOffer> smSortFarmerOffers(Iterable<SmOffer> offers, {required String buyerRegionId}) {
+  final list = offers.where((o) => o.visible).toList();
+  bool deliverable(SmOffer o) => buyerRegionId.isNotEmpty && o.seller?.regionId == buyerRegionId;
+  int rank(SmOffer o) => deliverable(o) && o.available ? 0 : (deliverable(o) ? 1 : 2);
+  list.sort((a, b) {
+    final r = rank(a).compareTo(rank(b));
+    if (r != 0) return r;
+    final p = a.price.compareTo(b.price);
+    return p != 0 ? p : a.id.compareTo(b.id);
+  });
+  return list;
 }
 
 /// Сотиб бўлмайдиган таклиф ёрлиғи калити: намуна — «Намуна», бошқа — «Тугаган».

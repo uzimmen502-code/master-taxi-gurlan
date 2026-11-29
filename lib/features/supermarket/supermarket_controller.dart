@@ -73,9 +73,16 @@ class SupermarketController extends ChangeNotifier {
     offersByGroup = by;
   }
 
-  /// Гуруҳда кўринадиган таклифлари борлар (категория экрани учун).
+  /// Гуруҳда кўринадиган таклифлари борлар («Тезкор харид», «Ҳафталик сават» — фақат сотиладиганлар).
   List<SmGroup> visibleGroups(SmCategory c) =>
       [for (final g in c.groups) if ((offersByGroup[g.id] ?? const []).isNotEmpty) g];
+
+  /// Каталог (бош экран, категория экрани): эга 2026-11-29 — БАРЧА тоифа ва гуруҳ кўринади, бўш гуруҳ
+  /// «Ҳозирча таклиф йўқ — тез орада» билан (таклифи йўқ тоифа яширилмайди).
+  List<SmGroup> catalogGroups(SmCategory c) => c.groups;
+
+  /// Гуруҳда кўринадиган таклиф борми.
+  bool groupHasOffers(String groupId) => (offersByGroup[groupId] ?? const []).isNotEmpty;
 
   SmCartTotals get totals =>
       smCartTotals(cart, offers, feePercent: access.feePercent, weighHoldPercent: access.weighHoldPercent);

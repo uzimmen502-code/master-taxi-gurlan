@@ -217,11 +217,11 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
                 ..._searchResults(context, lang)
               else
                 for (final cat in _c.taxonomy.categories)
-                  if (_c.visibleGroups(cat).isNotEmpty) ...[
+                  if (_c.catalogGroups(cat).isNotEmpty) ...[
                     _CategoryCard(
                       category: cat,
                       lang: lang,
-                      groupCount: _c.visibleGroups(cat).length,
+                      groupCount: _c.catalogGroups(cat).length,
                       onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
                         builder: (_) => SmCategoryScreen(controller: _c, category: cat),
                       )),
@@ -431,6 +431,10 @@ class SmGroupRow extends StatelessWidget {
                           maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, color: c.ink2)),
                     ],
                     const SizedBox(height: 4),
+                    if (offers.isEmpty)
+                      Text(context.tr('sm_group_soon'),
+                          key: ValueKey('sm_group_soon_${group.id}'), style: TextStyle(fontSize: 14, color: c.ink2))
+                    else
                     Text(
                       cheapest == null
                           ? context.tr('sm_out_of_stock')

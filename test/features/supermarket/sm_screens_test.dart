@@ -64,6 +64,8 @@ void main() {
       expect(_k('sm_category_vegetables'), findsOneWidget);
       expect(_k('sm_category_dairy'), findsOneWidget);
       expect(c.visibleGroups(smTaxonomyFixture.category('vegetables')!).map((g) => g.id), ['onion', 'potato']);
+      // Эга 2026-11-29: каталогда бўш гуруҳ ҳам кўринади («тез орада»).
+      expect(c.catalogGroups(smTaxonomyFixture.category('vegetables')!).map((g) => g.id), ['onion', 'potato', 'empty']);
       for (final id in ['products', 'quick', 'weekly', 'orders']) {
         expect(_k('sm_chip_$id'), findsOneWidget);
       }
@@ -96,13 +98,26 @@ void main() {
       await t.tap(_k('sm_category_vegetables'));
       await t.pumpAndSettle();
       expect(_k('sm_group_onion'), findsOneWidget);
-      expect(_k('sm_group_empty'), findsNothing);
+      // Эга 2026-11-29: бўш гуруҳ яширилмайди — «Ҳозирча таклиф йўқ — тез орада»; ичида ҳам шу ёзув.
+      expect(_k('sm_group_empty'), findsOneWidget);
+      expect(_k('sm_group_soon_empty'), findsOneWidget);
+      expect(_k('sm_group_soon_onion'), findsNothing);
       final price = t.widget<Text>(_k('sm_group_price_onion')).data!;
       expect(price, 'sm_price_from', reason: 'тестда lang йўқ — калит; қиймат пастда');
     });
   });
 
-  group('3. гуруҳ', () {
+  group('2b. бўш гуруҳ (эга 2026-11-29)', () {
+    testWidgets('бўш гуруҳ экрани — «тез орада», таклиф карточкаси йўқ', (t) async {
+      final c = _controller();
+      await t.pumpWidget(_app(SmGroupScreen(controller: c, group: smTaxonomyFixture.group('empty')!)));
+      await t.pumpAndSettle();
+      expect(_k('sm_group_soon'), findsOneWidget);
+      expect(find.byType(SmOfferCard), findsNothing);
+    });
+  });
+
+  group('3.гуруҳ', () {
     testWidgets('нав → нарх ўсиши; тугагани ўчиқ; яширин йўқ; қўшиш + бирлашиш', (t) async {
       await tall(t);
       final c = _controller();

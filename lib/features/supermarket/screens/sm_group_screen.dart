@@ -57,6 +57,15 @@ class _SmGroupScreenState extends State<SmGroupScreen> {
           final varieties = smVarieties(all);
           final selected = varieties.any((v) => v.id == _variety) ? _variety : (varieties.isEmpty ? null : varieties.first.id);
           final offers = smSortOffersAsc(all.where((o) => o.varietyId == selected));
+          if (all.isEmpty) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(context.tr('sm_group_soon'),
+                    key: const ValueKey('sm_group_soon'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 15)),
+              ),
+            );
+          }
           return ListView(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
             children: [

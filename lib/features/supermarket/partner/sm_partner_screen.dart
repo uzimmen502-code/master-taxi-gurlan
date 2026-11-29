@@ -14,6 +14,7 @@ import '../../admin_web/services/admin_supermarket_service.dart' show SmImportPr
 import '../../bulk_images/bulk_images_screen.dart';
 import '../../bulk_images/bulk_images_service.dart' show BulkImagesScope;
 import '../../wholesale/services/wholesale_storage_service.dart';
+import 'sm_farmer_offer_dialog.dart';
 import '../data/supermarket_repository.dart';
 import '../domain/sm_taxonomy.dart';
 import 'sm_partner_service.dart';
@@ -47,6 +48,9 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
   SmImportPreview? _preview;
   SmImportResult? _result;
 
+  /// «Гуруч — деҳқондан» оферта ҳолати (эски сервер / хато — null, карточка кўрсатилмайди).
+  SmFarmerOfferInfo? _farm;
+
   @override
   void initState() {
     super.initState();
@@ -61,10 +65,17 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
     try {
       final tx = await (widget.loadTaxonomy ?? () => FirebaseSupermarketApi().loadTaxonomy())();
       final offers = await _svc.myOffers();
+      SmFarmerOfferInfo? farm;
+      try {
+        farm = await _svc.farmerOffer();
+      } catch (e) {
+        debugPrint('[SmPartner] farmer offer: $e');
+      }
       if (!mounted) return;
       setState(() {
         _tx = tx;
         _offers = offers;
+        _farm = farm;
       });
     } catch (e) {
       if (mounted) setState(() => _error = _err(e));
@@ -97,6 +108,16 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// Оммавий оферта (эга 2026-11-29): ўқиш → маълумот → тасдиқ (имзо).
+  Future<void> _openFarmOffer() async {
+    final info = _farm;
+    if (info == null) return;
+    final no = await showDialog<String>(context: context, builder: (_) => SmFarmerOfferDialog(service: _svc, info: info));
+    if (no == null || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.tr('smp_farm_done').replaceAll('{no}', no))));
+    await _load();
   }
 
   Future<void> _edit([SmPartnerOffer? o]) async {
@@ -191,6 +212,11 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
                       child: Text(_error!, key: const ValueKey('smp_error'), style: const TextStyle(color: Colors.red)),
                     ),
                   const SizedBox(height: 8),
+                  if (_farm != null)
+                    SmFarmerContractCard(
+                      info: _farm!,
+                      onOpen: _openFarmOffer,
+                    ),
                   Card(
                     child: Padding(
                       padding: const EdgeInsets.all(12),

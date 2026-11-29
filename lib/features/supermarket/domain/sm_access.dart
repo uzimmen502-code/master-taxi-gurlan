@@ -227,6 +227,29 @@ class SmPlaceResult {
   }
 }
 
+/// Бир неча буюртма (сават бўлаклари, эга 2026-11-29) натижаси — харидорга жами кўрсатиш учун.
+SmPlaceResult smSumPlaceResults(List<SmPlaceResult> rs) {
+  if (rs.length == 1) return rs.first;
+  var goods = 0, fee = 0, hold = 0, weigh = 0, inc = 0;
+  for (final r in rs) {
+    goods += r.goodsTotal;
+    fee += r.fee;
+    hold += r.hold;
+    weigh += r.weighHold;
+    inc += r.incentiveApplied;
+  }
+  return SmPlaceResult(
+    orderId: rs.isEmpty ? '' : rs.first.orderId,
+    goodsTotal: goods,
+    fee: fee,
+    hold: hold,
+    weighHold: weigh,
+    incentiveApplied: inc,
+    duplicate: rs.isNotEmpty && rs.every((r) => r.duplicate),
+    slotDate: rs.isEmpty ? '' : rs.first.slotDate,
+  );
+}
+
 /// Сервер хато коди (`details.code`) → lang калити (25-банд). Сервер `details.messages` берса — экран
 /// аввал ўшани кўрсатади ([SmCallError.messages]); калит — захира.
 const kSmErrorKeys = <String, String>{

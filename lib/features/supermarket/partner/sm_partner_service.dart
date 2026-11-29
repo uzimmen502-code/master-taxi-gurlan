@@ -105,6 +105,32 @@ class SmPartnerOffer {
   }
 }
 
+/// `partnerGetSmFarmerOffer` жавоби: оферта версияси, матн (3 тил, бандлар), жорий шартнома (ёки null).
+class SmFarmerOfferInfo {
+  const SmFarmerOfferInfo({required this.offerVersion, required this.text, this.contract});
+
+  final String offerVersion;
+  final Map<String, List<String>> text;
+  final Map<String, dynamic>? contract;
+
+  bool get active => contract?['active'] == true;
+  String get status => '${contract?['status'] ?? ''}';
+
+  /// Жорий версияни тасдиқлаганми (версия ўзгарса — қайта тасдиқ керак).
+  bool get acceptedCurrent => contract != null && contract!['offerVersion'] == offerVersion;
+
+  List<String> textFor(String lang) => text[lang] ?? text['uz_Cyrl'] ?? const [];
+
+  factory SmFarmerOfferInfo.fromMap(Map m) {
+    final t = m['text'] is Map ? m['text'] as Map : const {};
+    return SmFarmerOfferInfo(
+      offerVersion: _s(m['offerVersion']),
+      text: {for (final e in t.entries) if (e.value is List) '${e.key}': [for (final s in e.value as List) '$s']},
+      contract: m['contract'] is Map ? Map<String, dynamic>.from(m['contract'] as Map) : null,
+    );
+  }
+}
+
 /// Шакл маълумоти → сервер `offer` (соф; тест учун). Хатолар — lang калитлари.
 ({Map<String, dynamic> offer, List<String> problems}) smPartnerOfferFromForm({
   required String sku,
@@ -193,6 +219,13 @@ class SmPartnerService {
         if (o is Map) SmPartnerOffer.fromMap(o),
     ];
   }
+
+  /// «Гуруч — деҳқондан» оммавий офертаси (эга 2026-11-29): матн (сервер — ягона манба) + жорий шартнома.
+  Future<SmFarmerOfferInfo> farmerOffer() async => SmFarmerOfferInfo.fromMap(await _call('partnerGetSmFarmerOffer', const {}));
+
+  /// Тасдиқ = имзо. Қайтаради: шартнома рақами.
+  Future<String> acceptFarmerOffer(String offerVersion, Map<String, dynamic> details) async => _s((await _call(
+      'partnerAcceptSmFarmerOffer', {'offerVersion': offerVersion, 'accept': true, 'details': details}))['contractNo']);
 
   Future<String> upsert(String sku, Map<String, dynamic> offer) async =>
       _s((await _call('partnerUpsertSupermarketOffer', {'sku': sku, 'offer': offer}))['productId']);

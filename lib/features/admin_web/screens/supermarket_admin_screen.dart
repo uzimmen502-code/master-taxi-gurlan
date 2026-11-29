@@ -1023,6 +1023,17 @@ class _OrderCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text('#$_id · $status', style: const TextStyle(fontWeight: FontWeight.w700)),
+            // «Гуруч — деҳқондан» (эга 2026-11-29): сотувчи, олиш жойи, курьерга топшириш муддати (smFarmerPrepWatch).
+            if (order['smFarmer'] is Map)
+              Text(
+                'Деҳқон: ${(order['smFarmer'] as Map)['farmName'] ?? ''}'
+                '${order['smPickup'] is Map ? ' · олиш: ${(order['smPickup'] as Map)['address'] ?? ''}' : ''}'
+                '${order['smPrepDeadline'] is Timestamp ? ' · топшириш: ${formatDateShort((order['smPrepDeadline'] as Timestamp).toDate())} гача' : ''}',
+                key: ValueKey('sm_admin_farmer_$_id'),
+              ),
+            if (order['smPrepState'] == 'overdue')
+              Text('⚠ Топшириш муддати ўтди — деҳқон гуручни курьерга ҳали бермаган',
+                  key: ValueKey('sm_admin_prep_overdue_$_id'), style: const TextStyle(color: Colors.red, fontWeight: FontWeight.w700)),
             if (money.isNotEmpty) Text(money.join(' · ')),
             for (final l in lines)
               Row(children: [

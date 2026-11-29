@@ -105,7 +105,8 @@ class _SmFarmersAdminTabState extends State<SmFarmersAdminTab> {
             child: ListTile(
               key: ValueKey('farm_contract_${c['sellerId']}'),
               title: Text('${c['farmName'] ?? ''} · ${c['sellerType'] == 'farmer' ? 'Деҳқон' : 'Қайта сотувчи'}'),
-              subtitle: Text('№ ${c['contractNo'] ?? ''} · ${c['signedAt'] ?? ''} — ${c['validUntil'] ?? ''} · '
+              subtitle: Text('№ ${c['contractNo'] ?? ''} · ${c['signedAt'] ?? ''} — ${(c['validUntil'] ?? '') == '' ? 'муддатсиз' : c['validUntil']} · '
+                  '${c['acceptance'] is Map ? 'оферта (иловада тасдиқ) · ' : ''}'
                   '${c['committedKg'] ?? 0} кг · ҳамкор: ${c['companyName'] ?? ''} · v${c['version'] ?? 0}'),
               trailing: Chip(
                 label: Text(c['active'] == true ? 'Кучда' : '${c['status']}'),
@@ -378,7 +379,7 @@ class _ContractDialogState extends State<_ContractDialog> {
             _tf('Хўжалик номи (харидорга кўринади)', _farm),
             _tf('Шартнома рақами', _no),
             _tf('Имзоланган сана', _signed, hint: 'YYYY-MM-DD'),
-            _tf('Амал қилиш муддати', _until, hint: 'YYYY-MM-DD'),
+            _tf('Амал қилиш муддати (ихтиёрий; бўш — бекор қилингунча)', _until, hint: 'YYYY-MM-DD'),
             _tf('Сканер нусхаси (https ҳавола, ихтиёрий)', _scan),
             _tf('Келишилган ҳажм, кг', _kg),
             _tf('Етиштирилган жой (харидорга кўринади)', _grown, hint: 'Масалан: Гурлан тумани, Навбаҳор МФЙ'),

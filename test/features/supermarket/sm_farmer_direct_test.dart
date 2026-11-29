@@ -5,6 +5,9 @@ import 'package:ava_gurlan/features/supermarket/domain/sm_cart.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_offer.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_taxonomy.dart';
 import 'package:ava_gurlan/features/supermarket/partner/sm_partner_service.dart';
+import 'package:ava_gurlan/core/utils/idempotency_keys.dart';
+import 'package:ava_gurlan/features/supermarket/partner/sm_farmer_offer_dialog.dart';
+import 'package:ava_gurlan/features/supermarket/screens/sm_checkout_screen.dart';
 import 'package:ava_gurlan/features/supermarket/screens/sm_group_screen.dart';
 import 'package:ava_gurlan/features/supermarket/screens/supermarket_home_screen.dart';
 import 'package:ava_gurlan/features/supermarket/supermarket_controller.dart';
@@ -153,22 +156,34 @@ void main() {
       expect(_ctl(access: _accessOff).offersByGroup['flour']!.length, 1, reason: 'оддий гуруҳ ўзгармайди');
     });
 
-    test('аралаш сават: деҳқон + бошқа ёки икки деҳқон — addWouldMix; бир деҳқон — йўқ', () {
-      final c = _ctl(cart: SmCart.empty.add('r_exp', 2000));
-      expect(c.addWouldMix('flour1'), true);
-      expect(c.addWouldMix('r_cheap'), true, reason: 'бошқа деҳқон');
-      expect(c.addWouldMix('r_alanga'), false, reason: 'шу деҳқоннинг бошқа нави');
-      final plain = _ctl(cart: SmCart.empty.add('flour1', 1000));
-      expect(plain.addWouldMix('r_exp'), true);
-      expect(_ctl().addWouldMix('r_exp'), false, reason: 'бўш сават');
+    test('сават бўлаклари (эга «тузат»): оддий + ҳар деҳқон алоҳида; шу деҳқоннинг икки нави — битта бўлак', () {
+      final c = _ctl(cart: SmCart.empty.add('r_exp', 2000).add('flour1', 1000).add('r_cheap', 2000).add('r_alanga', 3000));
+      final parts = c.cartParts;
+      expect(parts.map((p) => p.key).toList(), ['', 'k1', 'k2']);
+      expect(parts[1].cart.lines.map((l) => l.productId).toList(), ['r_exp', 'r_alanga']);
+      expect([parts[0].feePercent, parts[1].feePercent, parts[1].isFarmer, parts[1].farmer!.seller!.farmName], [2, 10, true, 'Олтин Шоли']);
+      expect(_ctl().cartParts, isEmpty);
     });
 
-    test('хизмат ҳақи: деҳқон саватида 10 % (харидорга), оддийда 2 %', () {
-      final c = _ctl(cart: SmCart.empty.add('r_exp', 5000));
-      expect(c.cartFeePercent, 10);
-      expect(c.totals.goodsTotal, 105000);
-      expect(c.totals.feeEstimate, 10500);
-      expect(_ctl(cart: SmCart.empty.add('flour1', 2000)).cartFeePercent, 2);
+    test('хизмат ҳақи ҳар бўлакда: гуруч 5 кг × 21 000 → 10 % = 10 500; ун 2 кг × 9 000 → 2 % = 360; жами 10 860', () {
+      final c = _ctl(cart: SmCart.empty.add('r_exp', 5000).add('flour1', 2000));
+      expect([c.totals.goodsTotal, c.totals.feeEstimate], [123000, 10860]);
+      expect(_ctl(cart: SmCart.empty.add('r_exp', 5000)).totals.feeEstimate, 10500);
+      expect(_ctl(cart: SmCart.empty.add('flour1', 2000)).totals.feeEstimate, 360);
+    });
+
+    test('бўлакни олиш: removeLines фақат шу қаторларни олади', () {
+      final c = _ctl(cart: SmCart.empty.add('r_exp', 2000).add('flour1', 1000));
+      c.removeLines(['r_exp']);
+      expect(c.cart.lines.map((l) => l.productId).toList(), ['flour1']);
+    });
+
+    test('smSumPlaceResults: йиғинди', () {
+      final r = smSumPlaceResults(const [
+        SmPlaceResult(orderId: 'a', goodsTotal: 18000, fee: 360, hold: 18360),
+        SmPlaceResult(orderId: 'b', goodsTotal: 105000, fee: 10500, hold: 115500),
+      ]);
+      expect([r.goodsTotal, r.fee, r.hold], [123000, 10860, 133860]);
     });
 
     test('payload: деҳқон таклифига seenPrice (мажбурият 4), оддийга йўқ', () {
@@ -210,7 +225,7 @@ void main() {
       expect(t.widgetList<SmFarmerOfferCard>(find.byType(SmFarmerOfferCard)).map((w) => w.offer.id).toList(), ['r_alanga']);
     });
 
-    testWidgets('қадоқ танлаш → саватга; аралаштирса — сўрайди, «бўшатиб қўшиш» саватни алмаштиради', (t) async {
+    testWidgets('қадоқ танлаш → саватга; аралаш сават — сўрамайди, иккаласи қолади (расмийлаштиришда бўлинади)', (t) async {
       await tall(t);
       final c = _ctl(cart: SmCart.empty.add('flour1', 1000));
       await t.pumpWidget(MaterialApp(home: SmGroupScreen(controller: c, group: _tx.group('rice')!)));
@@ -219,10 +234,42 @@ void main() {
       await t.pump();
       await t.tap(_k('sm_offer_add_r_cheap'));
       await t.pumpAndSettle();
-      expect(_k('sm_farmer_clear_and_add'), findsOneWidget);
-      await t.tap(_k('sm_farmer_clear_and_add'));
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(c.cart.lines.map((l) => (l.productId, l.qtyMilli)).toList(), [('flour1', 1000), ('r_cheap', 5000)]);
+    });
+
+    testWidgets('расмийлаштириш: аралаш сават → 2 буюртма (ҳар бирининг ўз калити; деҳқонда seenPrice); 2-си хато — 1-си саватдан олинган, қисман хабар', (t) async {
+      await tall(t);
+      final api = FakeSupermarketApi(access: _accessOn);
+      final c = SupermarketController(api: api);
+      c.setCatalogForTest(_tx, _offers(), access: _accessOn, cart: SmCart.empty.add('flour1', 1000).add('r_cheap', 2000));
+      c.deliveryArea = const GeoArea(regionId: 'xorazm', districtId: 'gurlan', districtLabel: 'Гурлан');
+      api.placeResults.addAll([
+        const SmPlaceResult(orderId: 'o1', goodsTotal: 9000, fee: 180, hold: 9180),
+        const SmCallError('sm_err_price_changed', 'PRICE_CHANGED'),
+      ]);
+      var n = 0;
+      await t.pumpWidget(MaterialApp(
+        home: SmCheckoutScreen(
+          controller: c,
+          balance: Stream.value(1000000),
+          keys: IdempotencyKeys(generator: () => 'key-${++n}'),
+          pickArea: (_) async => null,
+        ),
+      ));
       await t.pumpAndSettle();
-      expect(c.cart.lines.map((l) => (l.productId, l.qtyMilli)).toList(), [('r_cheap', 5000)]);
+      expect(_k('sm_orders_will_split'), findsOneWidget);
+      expect(_k('sm_farmer_fee_k2'), findsOneWidget);
+      await t.tap(_k('sm_confirm'));
+      await t.pumpAndSettle();
+      expect(api.payloads.length, 2);
+      expect(api.payloads[0]['clientRequestId'] != api.payloads[1]['clientRequestId'], true);
+      final i0 = (api.payloads[0]['items'] as List).cast<Map>();
+      final i1 = (api.payloads[1]['items'] as List).cast<Map>();
+      expect([i0.single['productId'], i0.single.containsKey('seenPrice')], ['flour1', false]);
+      expect([i1.single['productId'], i1.single['seenPrice']], ['r_cheap', 17000]);
+      expect(c.cart.lines.map((l) => l.productId).toList(), ['r_cheap'], reason: '1-буюртма саватдан олинди');
+      expect(_k('sm_orders_partial'), findsOneWidget);
     });
 
     testWidgets('дарвоза ёпиқ — оддий гуруҳ экрани (деҳқон карточкаси йўқ)', (t) async {
@@ -287,6 +334,74 @@ void main() {
     });
   });
 
+  group('оммавий оферта (ҳамкор)', () {
+    final info = SmFarmerOfferInfo.fromMap(const {
+      'offerVersion': 'rice-offer-v1',
+      'text': {
+        'uz_Cyrl': ['Оферта матни', '1. Ҳажм'],
+        'uz_Latn': ['Oferta matni', '1. Hajm'],
+        'ru': ['Текст оферты', '1. Объём'],
+      },
+      'contract': null,
+    });
+
+    test('модел: шартнома йўқ / жорий версия / тўхтатилган', () {
+      expect([info.contract, info.active, info.acceptedCurrent, info.textFor('ru').first], [null, false, false, 'Текст оферты']);
+      final on = SmFarmerOfferInfo.fromMap(const {
+        'offerVersion': 'rice-offer-v1',
+        'text': {},
+        'contract': {'active': true, 'status': 'active', 'offerVersion': 'rice-offer-v1', 'contractNo': 'OF-1'},
+      });
+      expect([on.active, on.acceptedCurrent], [true, true]);
+    });
+
+    testWidgets('ойна: матн кўринади; маълумот + GPS + розилик бўлмаса — тугма ўчиқ; тасдиқ → сервисга тўғри маълумот', (t) async {
+      await t.binding.setSurfaceSize(const Size(800, 2000));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final svc = _FakePartnerSvc();
+      String? result;
+      await t.pumpWidget(MaterialApp(
+        home: Builder(
+          builder: (ctx) => TextButton(
+            onPressed: () async => result = await showDialog<String>(
+              context: ctx,
+              builder: (_) => SmFarmerOfferDialog(service: svc, info: info, locate: () async => (lat: 41.85, lng: 60.4)),
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      ));
+      await t.tap(find.text('open'));
+      await t.pumpAndSettle();
+      expect(find.text('Оферта матни'), findsOneWidget);
+      bool enabled() => t.widget<FilledButton>(_k('smp_farm_accept')).onPressed != null;
+      expect(enabled(), false);
+      await t.enterText(_k('smp_farm_name'), 'Олтин Шоли');
+      await t.enterText(_k('smp_farm_grown'), 'Гурлан, Навбаҳор');
+      await t.enterText(_k('smp_farm_volume'), '3000');
+      await t.enterText(_k('smp_farm_address'), 'Навбаҳор МФЙ, омбор');
+      await t.enterText(_k('smp_farm_district'), 'gurlan');
+      await t.tap(_k('smp_farm_gps'));
+      await t.pumpAndSettle();
+      expect(_k('smp_farm_gps_ok'), findsOneWidget);
+      expect(enabled(), false, reason: 'розилик белгисиз');
+      await t.tap(_k('smp_farm_agree'));
+      await t.pump();
+      expect(enabled(), true);
+      await t.tap(_k('smp_farm_accept'));
+      await t.pumpAndSettle();
+      expect(result, 'OF-TEST');
+      expect(svc.accepted!.$1, 'rice-offer-v1');
+      expect(svc.accepted!.$2, {
+        'sellerType': 'farmer',
+        'farmName': 'Олтин Шоли',
+        'grownArea': 'Гурлан, Навбаҳор',
+        'committedKg': 3000,
+        'pickup': {'districtId': 'gurlan', 'address': 'Навбаҳор МФЙ, омбор', 'lat': 41.85, 'lng': 60.4},
+      });
+    });
+  });
+
   test('курьер: OrderModel.smPickup — олиш жойи', () {
     final fs = FakeFirebaseFirestoreDoc({
       'type': 'platform',
@@ -297,6 +412,16 @@ void main() {
     expect([o.hasPickup, o.pickupLabel, o.pickupAddress, o.pickupLat, o.hasPickupCoordinates], [true, 'Олтин Шоли', 'Навбаҳор МФЙ, омбор', 41.85, true]);
     expect(OrderModel.fromDoc(FakeFirebaseFirestoreDoc(const {'type': 'platform', 'items': []})).hasPickup, false);
   });
+}
+
+class _FakePartnerSvc extends SmPartnerService {
+  (String, Map<String, dynamic>)? accepted;
+
+  @override
+  Future<String> acceptFarmerOffer(String offerVersion, Map<String, dynamic> details) async {
+    accepted = (offerVersion, details);
+    return 'OF-TEST';
+  }
 }
 
 /// Минимал DocumentSnapshot (OrderModel.fromDoc фақат id ва data() ўқийди).

@@ -208,35 +208,8 @@ class _SmGroupScreenState extends State<SmGroupScreen> {
     );
   }
 
-  /// Деҳқон маҳсулоти алоҳида буюртма (сервер FARMER_ORDER_MIXED) — қўшишдан олдин сўраймиз.
-  Future<bool> _confirmSeparateOrder() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        content: Text(ctx.tr('sm_farmer_separate_order'), style: const TextStyle(fontSize: 16)),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(ctx.tr('cancel'))),
-          FilledButton(
-            key: const ValueKey('sm_farmer_clear_and_add'),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(ctx.tr('sm_farmer_clear_and_add')),
-          ),
-        ],
-      ),
-    );
-    return ok == true;
-  }
-
-  Future<void> _onAdd(SmOffer o, int qtyMilli, String lang) async {
-    final c = widget.controller;
-    if (widget.replaceProductId == null && c.addWouldMix(o.id)) {
-      if (!await _confirmSeparateOrder() || !mounted) return;
-      c.clearCart();
-    }
-    _addNow(o, qtyMilli, lang);
-  }
-
-  void _addNow(SmOffer o, int qtyMilli, String lang) {
+  // Аралаш сават мумкин (эга 2026-11-29): расмийлаштиришда ҳар деҳқонга алоҳида буюртма (SupermarketController.cartParts).
+  void _onAdd(SmOffer o, int qtyMilli, String lang) {
     final c = widget.controller;
     final rp = widget.replaceProductId;
     if (rp != null) {

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:ava_gurlan/features/qr_login/data/qr_login_api.dart';
+import 'package:ava_gurlan/features/qr_login/qr_login_codes.dart';
 
 /// Firebase'сиз сохта callable'лар (виджет тестлари учун).
 class FakeQrApi implements QrLoginApi {
@@ -20,6 +21,12 @@ class FakeQrApi implements QrLoginApi {
   );
   Object? peekError;
   final List<bool> decisions = [];
+  final List<String> decideTargets = [];
+  final List<String> startTargets = [];
+  final List<String> heartbeats = [];
+  final List<String> selfRevoked = [];
+  Object? heartbeatError;
+  QrConsumeResult? consumeResult;
   Object? decideError;
 
   final List<String> consumed = [];
@@ -36,8 +43,9 @@ class FakeQrApi implements QrLoginApi {
   Future<bool> probeEnabled() async => probe;
 
   @override
-  Future<QrStartResult> start() async {
+  Future<QrStartResult> start({String target = kQrTargetUser}) async {
     starts += 1;
+    startTargets.add(target);
     if (startError != null) throw startError!;
     return QrStartResult(
       sid: 'sid$starts'.padRight(32, '0'),
@@ -45,6 +53,7 @@ class FakeQrApi implements QrLoginApi {
       watchId: 'watch$starts',
       qrPayload: 'AVAQR1:${'sid$starts'.padRight(32, '0')}',
       expiresAtMs: DateTime.now().millisecondsSinceEpoch + expiresInMs,
+      target: target,
     );
   }
 
@@ -55,7 +64,7 @@ class FakeQrApi implements QrLoginApi {
   Future<QrConsumeResult> consume({required String sid, required String secret}) async {
     consumed.add('$sid|$secret');
     if (consumeError != null) throw consumeError!;
-    return QrConsumeResult(customToken: 't', phone: '998901234567', webSessionId: 'ws');
+    return consumeResult ?? const QrConsumeResult(customToken: 't', phone: '998901234567', webSessionId: 'ws');
   }
 
   @override
@@ -65,9 +74,21 @@ class FakeQrApi implements QrLoginApi {
   }
 
   @override
-  Future<void> decide(String sid, {required bool approve}) async {
+  Future<void> decide(String sid, {required bool approve, String target = kQrTargetUser}) async {
     decisions.add(approve);
+    decideTargets.add(target);
     if (decideError != null) throw decideError!;
+  }
+
+  @override
+  Future<void> heartbeat(String webSessionId) async {
+    heartbeats.add(webSessionId);
+    if (heartbeatError != null) throw heartbeatError!;
+  }
+
+  @override
+  Future<void> revokeSelf(String webSessionId) async {
+    selfRevoked.add(webSessionId);
   }
 
   @override

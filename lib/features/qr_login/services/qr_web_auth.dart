@@ -11,6 +11,7 @@ import '../../../core/utils/formatters.dart';
 import '../../../utils/locale_utils.dart';
 import '../data/qr_login_api.dart';
 import '../data/qr_web_session_store.dart';
+import 'qr_session_keeper.dart';
 
 /// Web: QR орқали кириш (эга 2026-11-28).
 ///
@@ -90,13 +91,10 @@ class QrWebSessionGuard {
   /// Сессия тугаганда (main.dart навигацияни шу ерга улайди).
   VoidCallback? onEnded;
 
-  StreamSubscription<User?>? _authSub;
-  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _docSub;
-  Timer? _heartbeat;
-  String _watching = '';
+  QrSessionKeeper? _keeper;
   bool _ending = false;
 
-  bool get isRunning => _authSub != null;
+  bool get isRunning => _keeper?.isRunning ?? false;
 
   Future<void> start() async {
     if (!kIsWeb) return;
@@ -104,61 +102,17 @@ class QrWebSessionGuard {
     if (s == null) return;
     stop();
     _ending = false;
-    _authSub = FirebaseAuth.instance.authStateChanges().listen((user) {
-      if (user == null) {
-        unawaited(_end());
-      } else {
-        _watchDoc(s.webSessionId);
-      }
-    });
-    // Дарҳол бир марта: браузер «вкладкаларни тиклаш» билан sessionStorage'ни қайтарган бўлса ҳам,
-    // сервер сессияси жимликдан тугаган бўлса — шу заҳоти чиқилади.
-    unawaited(_beat(s.webSessionId));
-    final ms = s.heartbeatIntervalMs.clamp(60 * 1000, 30 * 60 * 1000);
-    _heartbeat = Timer.periodic(Duration(milliseconds: ms), (_) => unawaited(_beat(s.webSessionId)));
+    _keeper = QrSessionKeeper(
+      api: FirebaseQrLoginApi(),
+      webSessionId: s.webSessionId,
+      intervalMs: s.heartbeatIntervalMs,
+      onEnded: () => unawaited(_end()),
+    )..start();
   }
 
   void stop() {
-    _authSub?.cancel();
-    _authSub = null;
-    _docSub?.cancel();
-    _docSub = null;
-    _heartbeat?.cancel();
-    _heartbeat = null;
-    _watching = '';
-  }
-
-  Future<void> _beat(String id) async {
-    if (FirebaseAuth.instance.currentUser == null) return;
-    try {
-      await AvaFunctions.auth
-          .httpsCallable('qrWebSessionHeartbeat', options: HttpsCallableOptions(timeout: const Duration(seconds: 20)))
-          .call<Object?>({'webSessionId': id});
-    } on FirebaseFunctionsException catch (e) {
-      final d = e.details;
-      final code = d is Map ? (d['code'] ?? '').toString() : '';
-      if (code == 'QR_WEB_SESSION_INVALID' || code == 'QR_LOGIN_DISABLED') unawaited(_end());
-      // Тармоқ хатоси — кейинги уриниш; сервер 15 дақ. жимликдан кейин ўзи тугатади.
-    } catch (e) {
-      debugPrint('[qr_web] heartbeat: $e');
-    }
-  }
-
-  void _watchDoc(String id) {
-    if (_watching == id && _docSub != null) return;
-    _docSub?.cancel();
-    _watching = id;
-    _docSub = FirebaseFirestore.instance.collection('qr_web_sessions').doc(id).snapshots().listen(
-      (snap) {
-        final status = (snap.data()?['status'] ?? '').toString();
-        if (!snap.exists || status != 'active') unawaited(_end());
-      },
-      onError: (_) {
-        // Рухсат йўқ (масалан бошқа рақам билан кирилган) — тинглаш тўхтайди.
-        _docSub = null;
-        _watching = '';
-      },
-    );
+    _keeper?.stop();
+    _keeper = null;
   }
 
   Future<void> _end() async {

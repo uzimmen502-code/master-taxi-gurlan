@@ -1,9 +1,12 @@
 // Компьютерда QR орқали кириш (эга 2026-11-28) — соф ёрдамчилар + виджет тестлари (Firebase'сиз).
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:ava_gurlan/features/qr_login/data/qr_login_api.dart';
 import 'package:ava_gurlan/features/qr_login/data/qr_web_session_store.dart';
+import 'package:ava_gurlan/features/qr_login/services/qr_login_flow.dart';
+import 'package:ava_gurlan/features/qr_login/services/qr_session_keeper.dart';
 import 'package:ava_gurlan/features/qr_login/services/qr_web_auth.dart';
 import 'package:ava_gurlan/features/qr_login/qr_login_codes.dart';
 import 'package:ava_gurlan/features/qr_login/screens/qr_login_confirm_screen.dart';
@@ -304,6 +307,164 @@ void main() {
       await tester.pump();
       expect(find.text(t('qrl_disabled')), findsOneWidget);
       expect(find.byType(QrImageView), findsNothing);
+    });
+  });
+
+  // ── Админ панел QR орқали (эга 2026-11-29, «2»-вариант) ──
+  group('админ QR: соф', () {
+    test('target: фақат аниқ admin; бошқаси user; хато кодлари', () {
+      expect(qrTargetOf('admin'), kQrTargetAdmin);
+      expect(qrTargetOf(' ADMIN '), kQrTargetAdmin);
+      for (final v in [null, '', 'user', 'superadmin', 1]) {
+        expect(qrTargetOf(v), kQrTargetUser, reason: '$v');
+      }
+      expect(qrLoginErrorKey('QR_ADMIN_ROLE_REQUIRED'), 'qrl_err_admin_role');
+      expect(qrLoginErrorKey('QR_ADMIN_CONFIRM_REQUIRED'), 'qrl_err_update_app');
+    });
+  });
+
+  group('админ QR: телефон', () {
+    Future<FakeQrApi> openAdmin(WidgetTester tester, {FakeQrApi? api}) async {
+      final a = (api ?? FakeQrApi())
+        ..peekResult = const QrPeekResult(
+          sid: 'a',
+          browserLabel: 'Chrome · Windows',
+          approxCity: 'Urgench',
+          createdAtMs: 1,
+          expiresAtMs: 2,
+          target: kQrTargetAdmin,
+        );
+      await tester.pumpWidget(l10nApp(delegate: d, home: QrLoginConfirmScreen(sid: 'a' * 32, api: a)));
+      await tester.pumpAndSettle();
+      return a;
+    }
+
+    testWidgets('админ QR — «Админ панелга кириш» матни, белги, бошқа огоҳлантириш; оддий матн ЙЎҚ', (tester) async {
+      await openAdmin(tester);
+      expect(find.text(t('qrl_admin_confirm_title')), findsOneWidget);
+      expect(find.text(t('qrl_confirm_title')), findsNothing);
+      expect(find.byKey(const ValueKey('qrl_admin_badge')), findsOneWidget);
+      expect(find.text(t('qrl_admin_confirm_warning')), findsOneWidget);
+      expect(find.text(t('qrl_admin_confirm_yes')), findsOneWidget);
+      expect(find.byIcon(Icons.admin_panel_settings_rounded), findsOneWidget);
+      for (final k in ['qrl_admin_confirm_title', 'qrl_admin_confirm_warning', 'qrl_admin_badge']) {
+        expect(t(k), isNot(k), reason: 'l10n калити бор: $k');
+      }
+    });
+
+    testWidgets('админ QR тасдиғи серверга target=admin билан кетади (confirmTarget)', (tester) async {
+      final api = await openAdmin(tester);
+      await tester.tap(find.byKey(const ValueKey('qrl_confirm_yes')));
+      await tester.pumpAndSettle();
+      expect(api.decisions, [true]);
+      expect(api.decideTargets, [kQrTargetAdmin]);
+    });
+
+    testWidgets('оддий QR тасдиғи — target=user (confirmTarget юборилмайди)', (tester) async {
+      final api = FakeQrApi();
+      await tester.pumpWidget(l10nApp(delegate: d, home: QrLoginConfirmScreen(sid: 'a' * 32, api: api)));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('qrl_admin_badge')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('qrl_confirm_yes')));
+      await tester.pumpAndSettle();
+      expect(api.decideTargets, [kQrTargetUser]);
+    });
+
+    testWidgets('админ роли йўқ — сервер хатоси матни, тасдиқ тугмаси йўқ', (tester) async {
+      final api = FakeQrApi()..peekError = const QrLoginException('QR_ADMIN_ROLE_REQUIRED');
+      await tester.pumpWidget(l10nApp(delegate: d, home: QrLoginConfirmScreen(sid: 'a' * 32, api: api)));
+      await tester.pumpAndSettle();
+      expect(find.text(t('qrl_err_admin_role')), findsOneWidget);
+      expect(find.byKey(const ValueKey('qrl_confirm_yes')), findsNothing);
+    });
+
+    testWidgets('«Компьютерда кириш» рўйхатида админ сессия белгиланади', (tester) async {
+      final api = FakeQrApi()
+        ..list = const QrWebSessionsList(enabled: true, canManage: true, items: [
+          QrWebSessionItem(webSessionId: 'wa', browserLabel: 'Chrome · Windows', target: kQrTargetAdmin),
+          QrWebSessionItem(webSessionId: 'wu', browserLabel: 'Edge · Windows'),
+        ]);
+      await tester.pumpWidget(l10nApp(delegate: d, home: WebSessionsScreen(api: api)));
+      await tester.pumpAndSettle();
+      expect(find.descendant(of: find.byKey(const ValueKey('qrl_session_wa')), matching: find.textContaining(t('qrl_admin_badge'))),
+          findsOneWidget);
+      expect(find.descendant(of: find.byKey(const ValueKey('qrl_session_wu')), matching: find.textContaining(t('qrl_admin_badge'))),
+          findsNothing);
+    });
+  });
+
+  group('QrLoginFlow / QrSessionKeeper (ягона манба)', () {
+    test('flow: target start\'га узатилади; onConsumed хатоси — тўхтайди, калит', () async {
+      final api = FakeQrApi();
+      final flow = QrLoginFlow(
+        api: api,
+        target: kQrTargetAdmin,
+        onConsumed: (_) async => throw const QrLoginException('QR_ADMIN_ROLE_REQUIRED'),
+      );
+      await flow.begin();
+      expect(api.startTargets, [kQrTargetAdmin]);
+      expect(flow.qr?.target, kQrTargetAdmin);
+      api.watchCtrl.add('approved');
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+      expect(api.consumed.length, 1);
+      expect(flow.stopped, isTrue);
+      expect(flow.errorKey, 'qrl_err_admin_role');
+      flow.dispose();
+    });
+
+    test('keeper: дарҳол heartbeat; тармоқ хатоси — тугамайди; сервер «тугади» — onEnded бир марта', () async {
+      final api = FakeQrApi()..heartbeatError = Exception('offline');
+      var ended = 0;
+      final auth = StreamController<bool>();
+      final status = StreamController<String?>();
+      final k = QrSessionKeeper(
+        api: api,
+        webSessionId: 'w1',
+        onEnded: () => ended++,
+        signedInChanges: auth.stream,
+        isSignedIn: () => true,
+        statusOf: (_) => status.stream,
+      )..start();
+      await Future<void>.delayed(Duration.zero);
+      expect(api.heartbeats, ['w1']);
+      expect(ended, 0);
+      api.heartbeatError = const QrLoginException('QR_WEB_SESSION_INVALID');
+      expect(await k.beat(), isFalse);
+      expect(await k.beat(), isFalse);
+      expect(ended, 1);
+      expect(k.isRunning, isFalse);
+      unawaited(auth.close());
+      unawaited(status.close()); // ҳеч ким тингламаган — await қилинмайди
+    });
+
+    test('keeper: сессия ҳужжати active эмас ёки Firebase чиқди — onEnded', () async {
+      for (final scenario in ['revoked', 'missing', 'signed_out']) {
+        final api = FakeQrApi();
+        var ended = 0;
+        final auth = StreamController<bool>();
+        final status = StreamController<String?>();
+        QrSessionKeeper(
+          api: api,
+          webSessionId: 'w1',
+          onEnded: () => ended++,
+          signedInChanges: auth.stream,
+          isSignedIn: () => true,
+          statusOf: (_) => status.stream,
+        ).start();
+        auth.add(true);
+        await Future<void>.delayed(Duration.zero);
+        status.add('active');
+        await Future<void>.delayed(Duration.zero);
+        expect(ended, 0, reason: scenario);
+        if (scenario == 'revoked') status.add('revoked');
+        if (scenario == 'missing') status.add(null);
+        if (scenario == 'signed_out') auth.add(false);
+        await Future<void>.delayed(Duration.zero);
+        expect(ended, 1, reason: scenario);
+        await auth.close();
+        await status.close();
+      }
     });
   });
 

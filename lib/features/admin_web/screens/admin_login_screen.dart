@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../services/admin_auth_service.dart';
+import '../widgets/admin_qr_login_panel.dart';
 
 class AdminLoginScreen extends StatefulWidget {
   const AdminLoginScreen({super.key});
@@ -60,91 +61,116 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
     return Scaffold(
       backgroundColor: AppColors.scaffold,
       body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Card(
-            margin: const EdgeInsets.all(24),
-            shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(18)),
-            child: Padding(
-              padding: const EdgeInsets.all(32),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Text('🔐 Admin Panel',
-                      style: TextStyle(
-                          fontSize: 24, fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Admin roli berilgan telefon va shaxsiy PIN. '
-                    'PIN\'ni superadmin beradi.',
-                    style: TextStyle(color: Colors.grey.shade600),
-                  ),
-                  const SizedBox(height: 24),
-                  ...[
-                    TextField(
-                      controller: _phoneCtrl,
-                      keyboardType: TextInputType.phone,
-                      inputFormatters: [
-                        FilteringTextInputFormatter.allow(
-                            RegExp(r'[0-9 +\-()]'))
+        child: SingleChildScrollView(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: Card(
+              margin: const EdgeInsets.all(24),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(18)),
+              child: Padding(
+                padding: const EdgeInsets.all(32),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text('🔐 Admin Panel',
+                        style: TextStyle(
+                            fontSize: 24, fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 18),
+                    // Ega 2026-11-29 («2»-variant): asosiy yo'l — QR (PIN'siz), telefon + PIN — zaxira.
+                    AdminQrLoginPanel(
+                      key: const ValueKey('admin_qr_panel'),
+                      onSignedIn: (r) =>
+                          context.read<AdminAuthService>().signInWithQr(r),
+                    ),
+                    const SizedBox(height: 20),
+                    Row(
+                      children: [
+                        const Expanded(child: Divider()),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          child: Text('ёки',
+                              style: TextStyle(color: Colors.grey.shade600)),
+                        ),
+                        const Expanded(child: Divider()),
                       ],
-                      decoration: const InputDecoration(
-                        labelText: 'Telefon raqam',
-                        hintText: '+998 __ ___ __ __',
-                        prefixIcon: Icon(Icons.phone),
-                        border: OutlineInputBorder(),
-                      ),
                     ),
                     const SizedBox(height: 12),
-                    TextField(
-                      controller: _pinCtrl,
-                      obscureText: true,
-                      keyboardType: TextInputType.number,
-                      maxLength: 12,
-                      onSubmitted: (_) => _submitPhone(),
-                      inputFormatters: [
-                        FilteringTextInputFormatter.digitsOnly,
-                      ],
-                      decoration: const InputDecoration(
-                        labelText: 'PIN',
-                        prefixIcon: Icon(Icons.lock_outline),
-                        border: OutlineInputBorder(),
-                        counterText: '',
+                    const Text('Телефон рақам + PIN (заҳира)',
+                        style: TextStyle(
+                            fontSize: 15, fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Admin roli berilgan telefon va shaxsiy PIN. '
+                      'PIN\'ni superadmin beradi.',
+                      style: TextStyle(color: Colors.grey.shade600),
+                    ),
+                    const SizedBox(height: 16),
+                    ...[
+                      TextField(
+                        controller: _phoneCtrl,
+                        keyboardType: TextInputType.phone,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.allow(
+                              RegExp(r'[0-9 +\-()]'))
+                        ],
+                        decoration: const InputDecoration(
+                          labelText: 'Telefon raqam',
+                          hintText: '+998 __ ___ __ __',
+                          prefixIcon: Icon(Icons.phone),
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _pinCtrl,
+                        obscureText: true,
+                        keyboardType: TextInputType.number,
+                        maxLength: 12,
+                        onSubmitted: (_) => _submitPhone(),
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                        ],
+                        decoration: const InputDecoration(
+                          labelText: 'PIN',
+                          prefixIcon: Icon(Icons.lock_outline),
+                          border: OutlineInputBorder(),
+                          counterText: '',
+                        ),
+                      ),
+                    ],
+                    if (_error != null) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: Colors.red.shade50,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: Colors.red.shade200),
+                        ),
+                        child: Text(_error!,
+                            style: TextStyle(color: Colors.red.shade700)),
+                      ),
+                    ],
+                    const SizedBox(height: 20),
+                    SizedBox(
+                      height: 48,
+                      child: FilledButton(
+                        onPressed: auth.isSendingOtp || auth.isVerifyingOtp
+                            ? null
+                            : _submitPhone,
+                        child: auth.isSendingOtp || auth.isVerifyingOtp
+                            ? const SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(
+                                    strokeWidth: 2, color: Colors.white))
+                            : const Text('Kirish'),
                       ),
                     ),
                   ],
-                  if (_error != null) ...[
-                    const SizedBox(height: 12),
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: Colors.red.shade50,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: Colors.red.shade200),
-                      ),
-                      child: Text(_error!,
-                          style: TextStyle(color: Colors.red.shade700)),
-                    ),
-                  ],
-                  const SizedBox(height: 20),
-                  SizedBox(
-                    height: 48,
-                    child: FilledButton(
-                      onPressed: auth.isSendingOtp || auth.isVerifyingOtp
-                          ? null
-                          : _submitPhone,
-                      child: auth.isSendingOtp || auth.isVerifyingOtp
-                          ? const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(
-                                  strokeWidth: 2, color: Colors.white))
-                          : const Text('Kirish'),
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
           ),

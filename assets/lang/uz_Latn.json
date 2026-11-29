@@ -6876,5 +6876,12 @@
   "bimg_err_permission_denied": "Ruxsat yöq",
   "bimg_err_upload_failed": "Faylni yuklab bölmadi. Internetni tekşirib, qayta urinib köring.",
   "bimg_err_unauthenticated": "Iltimos, tizimga kiring",
-  "bimg_err_generic": "Amalni bajarib bölmadi. Qayta urinib köring."
+  "bimg_err_generic": "Amalni bajarib bölmadi. Qayta urinib köring.",
+  "qrl_admin_badge": "Admin panel",
+  "qrl_admin_confirm_title": "Admin panelga kirişni tasdiqlaysizmi?",
+  "qrl_admin_confirm_warning": "Bu QR kod kompyuterda AVA ADMIN PANELINI oçadi (oddiy kiriş emas). Admin panelni özingiz oçmagan bölsangiz — tasdiqlamang va «Bekor qiliş» ni bosing. Bu QR kodni heç kimning iltimosi bilan skanerlamang.",
+  "qrl_admin_confirm_one_computer": "Admin panel uçun bitta kompyuter: tasdiqlasangiz, oldingi admin panel kirişi (bölsa) çiqariladi. Oddiy kompyuterda kiriş özgarmaydi.",
+  "qrl_admin_confirm_yes": "Ha, admin panelga kiriş",
+  "qrl_err_admin_role": "Bu QR kod admin panel uçun. Hisobingizda admin panel roli yöq.",
+  "qrl_err_update_app": "Admin panelga kiriş uçun AVA ilovasini yangilang."
 }

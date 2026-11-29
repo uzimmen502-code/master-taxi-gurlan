@@ -9,6 +9,7 @@ import '../../../core/firebase_functions_client.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../repositories/device_binding_repository.dart';
 import '../../../services/device_fingerprint_service.dart';
+import '../qr_login_codes.dart';
 
 /// Сервер хатоси: ички код (`details.code`) — UI уни l10n калитига айлантиради.
 class QrLoginException implements Exception {
@@ -25,12 +26,14 @@ class QrStartResult {
     required this.watchId,
     required this.qrPayload,
     required this.expiresAtMs,
+    this.target = kQrTargetUser,
   });
   final String sid;
   final String secret;
   final String watchId;
   final String qrPayload;
   final int expiresAtMs;
+  final String target;
 }
 
 class QrPeekResult {
@@ -40,12 +43,17 @@ class QrPeekResult {
     this.approxCity = '',
     this.createdAtMs = 0,
     this.expiresAtMs = 0,
+    this.target = kQrTargetUser,
   });
   final String sid;
   final String browserLabel;
   final String approxCity;
   final int createdAtMs;
   final int expiresAtMs;
+
+  /// Сервер сессиядаги мақсад (`admin` — «Админ панелга кириш» тасдиғи, эга 2026-11-29).
+  final String target;
+  bool get isAdmin => target == kQrTargetAdmin;
 }
 
 class QrConsumeResult {
@@ -55,6 +63,8 @@ class QrConsumeResult {
     required this.webSessionId,
     this.sessionExpiresAtMs = 0,
     this.heartbeatIntervalMs = 5 * 60 * 1000,
+    this.target = kQrTargetUser,
+    this.role = '',
   });
   final String customToken;
   final String phone;
@@ -63,6 +73,10 @@ class QrConsumeResult {
 
   /// Сервер берган heartbeat оралиғи (PROPOSED 5 дақ.); жим қолса сессия тугайди.
   final int heartbeatIntervalMs;
+  final String target;
+
+  /// Админ QR: сервер текширган панел роли (UI учун; ҳуқуқ — серверда).
+  final String role;
 }
 
 class QrWebSessionItem {
@@ -72,12 +86,15 @@ class QrWebSessionItem {
     this.approxCity = '',
     this.createdAtMs = 0,
     this.lastActiveAtMs = 0,
+    this.target = kQrTargetUser,
   });
   final String webSessionId;
   final String browserLabel;
   final String approxCity;
   final int createdAtMs;
   final int lastActiveAtMs;
+  final String target;
+  bool get isAdmin => target == kQrTargetAdmin;
 }
 
 class QrWebSessionsList {
@@ -91,13 +108,25 @@ class QrWebSessionsList {
 abstract class QrLoginApi {
   // ── Web (кирмаган браузер) ──
   Future<bool> probeEnabled();
-  Future<QrStartResult> start();
+
+  /// [target] — [kQrTargetUser] (илова) ёки [kQrTargetAdmin] (админ панел).
+  Future<QrStartResult> start({String target = kQrTargetUser});
   Stream<String> watch(String watchId);
   Future<QrConsumeResult> consume({required String sid, required String secret});
 
+  // ── QR орқали кирилган web (ўз сессияси) ──
+  /// «Тирикман»; сессия тугаган бўлса [QrLoginException] (`QR_WEB_SESSION_INVALID` / `QR_LOGIN_DISABLED`).
+  Future<void> heartbeat(String webSessionId);
+
+  /// Web'нинг ўз «Чиқиш»и (фақат шу сессия; token бекор қилинмайди).
+  Future<void> revokeSelf(String webSessionId);
+
   // ── Телефон (боғланган қурилма) ──
   Future<QrPeekResult> peek(String sid);
-  Future<void> decide(String sid, {required bool approve});
+
+  /// [target] — peek қайтарган мақсад; админ QR тасдиғида сервер `confirmTarget: 'admin'` талаб қилади
+  /// (эски илова умумий матн кўрсатади — у админ QR'ни тасдиқлай олмайди).
+  Future<void> decide(String sid, {required bool approve, String target = kQrTargetUser});
   Future<QrWebSessionsList> listSessions();
 
   /// [webSessionId] ёки [all]. Сервер refresh token'ларни бекор қилса — шу телефон
@@ -168,15 +197,29 @@ class FirebaseQrLoginApi implements QrLoginApi {
   }
 
   @override
-  Future<QrStartResult> start() async {
-    final d = await _call('qrLoginStart', {});
+  Future<QrStartResult> start({String target = kQrTargetUser}) async {
+    final d = await _call('qrLoginStart', {if (target == kQrTargetAdmin) 'target': kQrTargetAdmin});
+    final got = qrTargetOf(d['target']);
+    // Эски сервер target'ни билмаса — оддий web QR берарди; админ панелда уни ишлатмаймиз.
+    if (target == kQrTargetAdmin && got != kQrTargetAdmin) throw const QrLoginException('QR_LOGIN_DISABLED');
     return QrStartResult(
       sid: _str(d['sid']),
       secret: _str(d['secret']),
       watchId: _str(d['watchId']),
       qrPayload: _str(d['qrPayload']),
       expiresAtMs: _int(d['expiresAtMs']),
+      target: got,
     );
+  }
+
+  @override
+  Future<void> heartbeat(String webSessionId) async {
+    await _call('qrWebSessionHeartbeat', {'webSessionId': webSessionId});
+  }
+
+  @override
+  Future<void> revokeSelf(String webSessionId) async {
+    await _call('qrWebSessionRevoke', {'self': true, 'webSessionId': webSessionId});
   }
 
   @override
@@ -195,6 +238,8 @@ class FirebaseQrLoginApi implements QrLoginApi {
       webSessionId: _str(d['webSessionId']),
       sessionExpiresAtMs: _int(d['sessionExpiresAtMs']),
       heartbeatIntervalMs: _int(d['heartbeatIntervalMs']) > 0 ? _int(d['heartbeatIntervalMs']) : 5 * 60 * 1000,
+      target: qrTargetOf(d['target']),
+      role: _str(d['role']),
     );
   }
 
@@ -207,12 +252,18 @@ class FirebaseQrLoginApi implements QrLoginApi {
       approxCity: _str(d['approxCity']),
       createdAtMs: _int(d['createdAtMs']),
       expiresAtMs: _int(d['expiresAtMs']),
+      target: qrTargetOf(d['target']),
     );
   }
 
   @override
-  Future<void> decide(String sid, {required bool approve}) async {
-    await _call('qrLoginApprove', {'sid': sid, 'approve': approve, ...await _deviceProof()});
+  Future<void> decide(String sid, {required bool approve, String target = kQrTargetUser}) async {
+    await _call('qrLoginApprove', {
+      'sid': sid,
+      'approve': approve,
+      if (target == kQrTargetAdmin) 'confirmTarget': kQrTargetAdmin,
+      ...await _deviceProof(),
+    });
   }
 
   @override
@@ -229,6 +280,7 @@ class FirebaseQrLoginApi implements QrLoginApi {
               approxCity: _str(e['approxCity']),
               createdAtMs: _int(e['createdAtMs']),
               lastActiveAtMs: _int(e['lastActiveAtMs']),
+              target: qrTargetOf(e['target']),
             ),
     ];
     final out = QrWebSessionsList(enabled: d['enabled'] == true, canManage: d['canManage'] == true, items: items);

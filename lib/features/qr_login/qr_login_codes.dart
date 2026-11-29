@@ -7,6 +7,14 @@ library;
 /// QR матни: `AVAQR1:<32 hex sid>` (сервер `qrPayloadFor`).
 const String kQrLoginPrefix = 'AVAQR1:';
 
+/// QR кириш мақсади (сервер `QR_TARGETS`, эга 2026-11-29): оддий web ёки админ панел.
+/// QR матнида ЙЎҚ — сервер сессияда сақлайди ва `qrLoginPeek` қайтаради (алдаб бўлмайди).
+const String kQrTargetUser = 'user';
+const String kQrTargetAdmin = 'admin';
+
+/// Сервер қийматидан: фақат аниқ `admin` — админ; қолгани (йўқ/эски сервер) — `user`.
+String qrTargetOf(Object? v) => (v ?? '').toString().trim().toLowerCase() == kQrTargetAdmin ? kQrTargetAdmin : kQrTargetUser;
+
 final RegExp _sidRe = RegExp(r'^[a-f0-9]{32}$');
 
 /// QR матнидан `sid`; AVA кириш QR'и бўлмаса — бўш сатр.
@@ -36,6 +44,10 @@ String qrLoginErrorKey(String? code) {
       return 'qrl_err_session_ended';
     case 'DEVICE_NOT_BOUND':
       return 'qrl_not_main_phone';
+    case 'QR_ADMIN_ROLE_REQUIRED':
+      return 'qrl_err_admin_role';
+    case 'QR_ADMIN_CONFIRM_REQUIRED':
+      return 'qrl_err_update_app';
     default:
       return 'qrl_err_generic';
   }

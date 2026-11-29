@@ -30,6 +30,15 @@
  *
  * Audit: `device_binding_events` (mavjud, append-only, faqat server) — action `qr_*`.
  * Rate limit: `device_binding_rate` (mavjud) — `q*_` prefikslari.
+ *
+ * Admin panel QR orqali (ega 2026-11-29, «2»-variant): `qrLoginStart({target: 'admin'})` — QR sessiya va
+ * web sessiyada `target: 'admin'`. PIN shart emas; tasdiq — bog'langan telefon + HOZIRGI panel roli
+ * (`admin_pin.PANEL_ROLES`), rol tekshiruvi peek, approve, consume va har heartbeat'da (tranzaksiya ichida).
+ * Telefon tasdiqlashda `confirmTarget: 'admin'` yuborishi shart — eski ilova (umumiy «Компьютерда
+ * кириш» matni) admin QR'ni tasdiqlay olmaydi (aldab tasdiqlatishdan himoya). Audit: device_binding_events
+ * (channel `qr_admin`) + `admin_audit` kind `admin_qr_login`. «1 raqam = 1 kompyuter» har target uchun
+ * alohida (PROPOSED: foydalanuvchi web + admin web birga yashay oladi). Bosqich: umumiy `stage` +
+ * `adminEnabled: false` — faqat admin QR'ni o'chiruvchi kalit (PROPOSED; maydon yo'q = yoqiq).
  */
 'use strict';
 
@@ -91,6 +100,9 @@ const TRANSITIONS = Object.freeze({
 });
 
 const STAGES = Object.freeze(['off', 'internal', 'public']);
+
+/** QR kirish maqsadi: oddiy ilova (web) yoki admin panel (ega 2026-11-29). */
+const QR_TARGETS = Object.freeze({ USER: 'user', ADMIN: 'admin' });
 const QR_PREFIX = 'AVAQR1:';
 const SID_RE = /^[a-f0-9]{32}$/;
 const SECRET_RE = /^[a-f0-9]{64}$/;
@@ -142,6 +154,16 @@ const MESSAGES = Object.freeze({
     uz_Latn: 'Faqat raqam boğlangan (asosiy) telefondan tasdiqlaş mumkin.',
     ru: 'Подтвердить можно только с основного телефона, к которому привязан номер.',
   },
+  QR_ADMIN_ROLE_REQUIRED: {
+    uz_Cyrl: 'Админ панелга кириш учун ҳисобингизда админ панел роли бўлиши керак.',
+    uz_Latn: 'Admin panelga kiriş uçun hisobingizda admin panel roli bölişi kerak.',
+    ru: 'Для входа в админ-панель у вашего аккаунта должна быть роль админ-панели.',
+  },
+  QR_ADMIN_CONFIRM_REQUIRED: {
+    uz_Cyrl: 'Админ панелга кириш учун AVA иловасини янгиланг.',
+    uz_Latn: 'Admin panelga kiriş uçun AVA ilovasini yangilang.',
+    ru: 'Чтобы войти в админ-панель, обновите приложение AVA.',
+  },
 });
 
 function qrMessagesFor(code) {
@@ -180,6 +202,33 @@ function stageAllows(cfg, phone) {
   if (stage !== 'internal') return false;
   const ids = Array.isArray(cfg && cfg.testerIds) ? cfg.testerIds.map((x) => String(x)) : [];
   return ids.includes(String(phone || ''));
+}
+
+/** So'rovdagi target: faqat aniq 'admin' admin; qolgani (yo'q/noma'lum) — 'user' (eski web). */
+function normalizeTarget(v) {
+  return String(v || '').trim().toLowerCase() === QR_TARGETS.ADMIN ? QR_TARGETS.ADMIN : QR_TARGETS.USER;
+}
+
+/** Saqlangan hujjat target'i (eski hujjatlarda maydon yo'q → 'user'). */
+function targetOf(doc) {
+  return normalizeTarget(doc && doc.target);
+}
+
+/**
+ * Admin QR yoqiqmi: umumiy bosqich OFF emas VA `adminEnabled !== false` (PROPOSED kill switch —
+ * maydon yo'q bo'lsa yoqiq, prod config yozuvi shart emas).
+ */
+function adminTargetAllowed(cfg) {
+  return normalizeStage(cfg) !== 'off' && !(cfg && cfg.adminEnabled === false);
+}
+
+/** `users` hujjat ID nomzodlari (index.js `findUserDocByPhone` bilan bir xil tartib, kanonik telefon uchun). */
+function userDocIdsForPhone(phone) {
+  const p = String(phone || '').replace(/\D/g, '');
+  const ids = [];
+  if (p.length >= 9) ids.push(p);
+  if (p.length >= 12 && p.startsWith('998')) ids.push(p.substring(3));
+  return ids;
 }
 
 function randomHex(bytes) {
@@ -241,6 +290,7 @@ function sessionItem(id, x, nowMs) {
   const status = String(x.status || '') === 'active' && exp > 0 && exp <= nowMs ? 'expired' : String(x.status || '');
   return {
     webSessionId: id,
+    target: targetOf(x),
     status,
     browserLabel: String(x.browserLabel || ''),
     approxCity: String(x.approxCity || ''),
@@ -259,6 +309,12 @@ function texts(kind, { label = '', city = '', at = '' } = {}) {
       uz_Cyrl: ['💻 Компьютерда кирилди', `Ҳисобингизга компьютерда кирилди${m}. Сиз бўлмасангиз — «Компьютерда кириш» бўлимида «Чиқиш» ни босинг.`],
       uz_Latn: ['💻 Kompyuterda kirildi', `Hisobingizga kompyuterda kirildi${m}. Siz bölmasangiz — «Kompyuterda kiriş» bölimida «Çiqiş» ni bosing.`],
       ru: ['💻 Вход на компьютере', `В ваш аккаунт вошли на компьютере${m}. Если это не вы — нажмите «Выйти» в разделе «Вход на компьютере».`],
+    },
+    // PROPOSED (ega 2026-11-29 dizayni): faqat shu adminning o'ziga ilova ichida xabar.
+    admin_login: {
+      uz_Cyrl: ['🛡 Админ панелга кирилди', `Админ панелга QR орқали кирилди${m}. Сиз бўлмасангиз — «Компьютерда кириш» бўлимида «Чиқиш» ни босинг ва superadmin'га хабар беринг.`],
+      uz_Latn: ['🛡 Admin panelga kirildi', `Admin panelga QR orqali kirildi${m}. Siz bölmasangiz — «Kompyuterda kiriş» bölimida «Çiqiş» ni bosing va superadmin'ga xabar bering.`],
+      ru: ['🛡 Вход в админ-панель', `В админ-панель вошли по QR${m}. Если это не вы — нажмите «Выйти» в разделе «Вход на компьютере» и сообщите superadmin.`],
     },
   };
   const t = T[kind] || T.web_login;
@@ -351,6 +407,20 @@ function attachQrWebLogin(exports, deps) {
     return hash;
   }
 
+  /**
+   * Tranzaksiya ichida HOZIRGI panel roli (`users/{id}.role`, `admin_pin.PANEL_ROLES`). Rol olib
+   * qo'yilsa — keyingi approve/consume/heartbeat darhol rad etadi. '' — hujjat yo'q.
+   */
+  async function roleInTx(tx, phone) {
+    for (const id of userDocIdsForPhone(phone)) {
+      const s = await tx.get(db.collection('users').doc(id));
+      if (s.exists) return String((s.data() || {}).role || 'user').trim().toLowerCase();
+    }
+    return '';
+  }
+  const isPanelRole = (role) => deviceSecurity.isPrivilegedRole(role);
+  const channelOf = (target) => (target === QR_TARGETS.ADMIN ? 'qr_admin' : 'qr_web');
+
   function sidOf(data) {
     const raw = String((data && (data.sid || data.qr)) || '').trim();
     const sid = SID_RE.test(raw.toLowerCase()) ? raw.toLowerCase() : parseQrPayload(raw);
@@ -364,8 +434,11 @@ function attachQrWebLogin(exports, deps) {
     .https.onCall(async (data, context) => {
       const cfg = await loadConfig();
       const enabled = normalizeStage(cfg) !== 'off';
-      if (data && data.probe === true) return { enabled };
-      if (!enabled) throw qrError(functions, 'failed-precondition', 'QR_LOGIN_DISABLED');
+      if (data && data.probe === true) return { enabled, adminEnabled: adminTargetAllowed(cfg) };
+      const target = normalizeTarget(data && data.target);
+      if (!enabled || (target === QR_TARGETS.ADMIN && !adminTargetAllowed(cfg))) {
+        throw qrError(functions, 'failed-precondition', 'QR_LOGIN_DISABLED');
+      }
 
       const ipKey = deviceSecurity.ipKeyOf(context);
       await rateLimit([{ id: `qs_i_${ipKey || 'noip'}`, limit: QR_WEB.RATE_START_PER_IP }]);
@@ -382,6 +455,7 @@ function attachQrWebLogin(exports, deps) {
       const batch = db.batch();
       batch.set(db.collection(QR_COL.SESSIONS).doc(sid), {
         status: QR_STATES.PENDING,
+        target,
         secretHash: sha256Hex(secret),
         watchId,
         browserLabel,
@@ -399,8 +473,8 @@ function attachQrWebLogin(exports, deps) {
         expireAt: tsAt(expiresAtMs + QR_WEB.TTL_GRACE_MS),
       });
       await batch.commit();
-      log({ action: 'qr_start', result: 'ok', sid: sid.slice(0, 8) });
-      return { sid, secret, watchId, expiresAtMs, qrPayload: qrPayloadFor(sid), ttlMs: QR_WEB.QR_TTL_MS };
+      log({ action: 'qr_start', result: 'ok', sid: sid.slice(0, 8), target });
+      return { sid, secret, watchId, expiresAtMs, qrPayload: qrPayloadFor(sid), ttlMs: QR_WEB.QR_TTL_MS, target };
     });
 
   /** Telefon: QR'ni skanerladi — ma'lumot olish va sessiyani shu raqamga «band qilish». */
@@ -409,7 +483,8 @@ function attachQrWebLogin(exports, deps) {
     .https.onCall(async (data, context) => {
       const phone = requirePhone(context);
       const sid = sidOf(data);
-      if (!stageAllows(await loadConfig(), phone)) {
+      const cfg = await loadConfig();
+      if (!stageAllows(cfg, phone)) {
         throw qrError(functions, 'failed-precondition', 'QR_LOGIN_DISABLED');
       }
       const hash = await requireBoundDevice(phone, data);
@@ -421,13 +496,20 @@ function attachQrWebLogin(exports, deps) {
         if (!s.exists) return { ok: false, code: 'QR_SESSION_INVALID' };
         const x = s.data() || {};
         const st = effectiveStatus(x, now());
+        const target = targetOf(x);
+        // Admin QR: rol tekshiruvi skanerda ham (oddiy foydalanuvchi QR'ni «band qila» olmaydi,
+        // aniq xato oladi). O'qishlar yozuvlardan oldin.
+        if (target === QR_TARGETS.ADMIN && (st === QR_STATES.PENDING || st === QR_STATES.SCANNED)) {
+          if (!adminTargetAllowed(cfg)) return { ok: false, code: 'QR_LOGIN_DISABLED', target };
+          if (!isPanelRole(await roleInTx(tx, phone))) return { ok: false, code: 'QR_ADMIN_ROLE_REQUIRED', target };
+        }
         if (st === QR_STATES.EXPIRED && x.status !== QR_STATES.EXPIRED) {
           tx.set(ref, { status: QR_STATES.EXPIRED, updatedAt: ts() }, { merge: true });
           if (x.watchId) tx.set(db.collection(QR_COL.WATCH).doc(x.watchId), { status: QR_STATES.EXPIRED }, { merge: true });
         }
-        if (st === QR_STATES.SCANNED && x.scannedBy !== phone) return { ok: false, code: 'QR_SESSION_OTHER_USER' };
+        if (st === QR_STATES.SCANNED && x.scannedBy !== phone) return { ok: false, code: 'QR_SESSION_OTHER_USER', target };
         if (st !== QR_STATES.PENDING && st !== QR_STATES.SCANNED) {
-          return { ok: false, code: st === QR_STATES.EXPIRED ? 'QR_SESSION_INVALID' : 'QR_SESSION_NOT_PENDING', status: st };
+          return { ok: false, code: st === QR_STATES.EXPIRED ? 'QR_SESSION_INVALID' : 'QR_SESSION_NOT_PENDING', status: st, target };
         }
         if (st === QR_STATES.PENDING) {
           tx.set(ref, {
@@ -436,21 +518,25 @@ function attachQrWebLogin(exports, deps) {
           }, { merge: true });
           if (x.watchId) tx.set(db.collection(QR_COL.WATCH).doc(x.watchId), { status: QR_STATES.SCANNED }, { merge: true });
         }
-        return { ok: true, x, first: st === QR_STATES.PENDING };
+        return { ok: true, x, target, first: st === QR_STATES.PENDING };
       });
       if (!out.ok) {
-        await sec.logEvent({ phone, action: 'qr_scan_refused', result: out.code, requestId: sid, channel: 'qr_web', actor: `phone:${phone}` });
-        throw qrError(functions, out.code === 'QR_SESSION_OTHER_USER' ? 'permission-denied' : 'failed-precondition',
+        await sec.logEvent({
+          phone, action: 'qr_scan_refused', result: out.code, requestId: sid, channel: channelOf(out.target), actor: `phone:${phone}`,
+        });
+        const denied = out.code === 'QR_SESSION_OTHER_USER' || out.code === 'QR_ADMIN_ROLE_REQUIRED';
+        throw qrError(functions, denied ? 'permission-denied' : 'failed-precondition',
           out.code, out.status ? { status: out.status } : {});
       }
       if (out.first) {
         await sec.logEvent({
-          phone, action: 'qr_scanned', result: 'scanned', hash, requestId: sid, channel: 'qr_web',
+          phone, action: 'qr_scanned', result: 'scanned', hash, requestId: sid, channel: channelOf(out.target),
           actor: `phone:${phone}`, label: out.x.browserLabel, city: out.x.approxCity,
         });
       }
       return {
         sid,
+        target: out.target,
         status: QR_STATES.SCANNED,
         browserLabel: String(out.x.browserLabel || ''),
         approxCity: String(out.x.approxCity || ''),
@@ -466,7 +552,8 @@ function attachQrWebLogin(exports, deps) {
       const phone = requirePhone(context);
       const sid = sidOf(data);
       const approve = data && data.approve === true;
-      if (approve && !stageAllows(await loadConfig(), phone)) {
+      const cfg = approve ? await loadConfig() : null;
+      if (approve && !stageAllows(cfg, phone)) {
         throw qrError(functions, 'failed-precondition', 'QR_LOGIN_DISABLED');
       }
       const hash = await requireBoundDevice(phone, data);
@@ -474,11 +561,22 @@ function attachQrWebLogin(exports, deps) {
 
       const ref = db.collection(QR_COL.SESSIONS).doc(sid);
       const target = approve ? QR_STATES.APPROVED : QR_STATES.REJECTED;
+      const confirmTarget = normalizeTarget(data && data.confirmTarget);
       const out = await db.runTransaction(async (tx) => {
         const s = await tx.get(ref);
         if (!s.exists) return { ok: false, code: 'QR_SESSION_INVALID' };
         const x = s.data() || {};
         const st = effectiveStatus(x, now());
+        const qrTarget = targetOf(x);
+        let role = '';
+        // Admin QR tasdig'i: HOZIRGI panel roli + yangi ilova «Админ панелга кириш» ekranini ko'rsatgani
+        // (`confirmTarget: 'admin'`). Rad etish (approve=false) — har doim mumkin (xavfsiz yo'nalish).
+        if (approve && qrTarget === QR_TARGETS.ADMIN && st !== QR_STATES.EXPIRED) {
+          if (!adminTargetAllowed(cfg)) return { ok: false, code: 'QR_LOGIN_DISABLED', qrTarget };
+          role = await roleInTx(tx, phone);
+          if (!isPanelRole(role)) return { ok: false, code: 'QR_ADMIN_ROLE_REQUIRED', qrTarget };
+          if (confirmTarget !== QR_TARGETS.ADMIN) return { ok: false, code: 'QR_ADMIN_CONFIRM_REQUIRED', qrTarget };
+        }
         if (st === QR_STATES.EXPIRED) {
           if (x.status !== QR_STATES.EXPIRED) {
             tx.set(ref, { status: QR_STATES.EXPIRED, updatedAt: ts() }, { merge: true });
@@ -508,16 +606,23 @@ function attachQrWebLogin(exports, deps) {
         }
         sec.logEventInTx(tx, {
           phone, action: approve ? 'qr_approved' : 'qr_rejected', result: target, hash, requestId: sid,
-          channel: 'qr_web', actor: `phone:${phone}`, label: x.browserLabel, city: x.approxCity,
+          channel: channelOf(qrTarget), actor: `phone:${phone}`, label: x.browserLabel, city: x.approxCity,
+          note: role ? `role:${role}` : undefined,
         });
-        return { ok: true };
+        return { ok: true, qrTarget };
       });
       if (!out.ok) {
-        throw qrError(functions, out.code === 'QR_SESSION_OTHER_USER' ? 'permission-denied' : 'failed-precondition',
+        if (out.qrTarget === QR_TARGETS.ADMIN) {
+          await sec.logEvent({
+            phone, action: 'qr_approve_refused', result: out.code, requestId: sid, channel: 'qr_admin', actor: `phone:${phone}`,
+          });
+        }
+        const denied = ['QR_SESSION_OTHER_USER', 'QR_ADMIN_ROLE_REQUIRED'].includes(out.code);
+        throw qrError(functions, denied ? 'permission-denied' : 'failed-precondition',
           out.code, out.status ? { status: out.status } : {});
       }
-      log({ action: approve ? 'qr_approved' : 'qr_rejected', sid: sid.slice(0, 8), phoneTail: phone.slice(-4) });
-      return { status: target, sid };
+      log({ action: approve ? 'qr_approved' : 'qr_rejected', sid: sid.slice(0, 8), phoneTail: phone.slice(-4), target: out.qrTarget });
+      return { status: target, sid, target: out.qrTarget };
     });
 
   /** Web: tasdiqlangan QR → bir martalik custom token + web sessiya. */
@@ -527,7 +632,8 @@ function attachQrWebLogin(exports, deps) {
       const sid = sidOf(data);
       const secret = String((data && data.secret) || '').trim().toLowerCase();
       if (!SECRET_RE.test(secret)) throw qrError(functions, 'permission-denied', 'QR_SESSION_INVALID');
-      if (normalizeStage(await loadConfig()) === 'off') {
+      const cfg = await loadConfig();
+      if (normalizeStage(cfg) === 'off') {
         throw qrError(functions, 'failed-precondition', 'QR_LOGIN_DISABLED');
       }
       const ipKey = deviceSecurity.ipKeyOf(context);
@@ -548,16 +654,37 @@ function attachQrWebLogin(exports, deps) {
         }
         const phone = canonicalUid(x.scannedBy || '');
         if (phone.length < 12) return { ok: false, code: 'QR_SESSION_INVALID' };
+        const target = targetOf(x);
+        const channel = channelOf(target);
+        // Admin QR: rol tasdiq va consume orasida olib qo'yilgan bo'lsa — token BERILMAYDI.
+        let role = '';
+        if (target === QR_TARGETS.ADMIN) {
+          if (!adminTargetAllowed(cfg)) return { ok: false, code: 'QR_LOGIN_DISABLED', target };
+          role = await roleInTx(tx, phone);
+          if (!isPanelRole(role)) {
+            // QR yopiladi (rol qayta berilsa ham shu QR bilan kirib bo'lmaydi); audit.
+            tx.set(ref, { status: QR_STATES.EXPIRED, expiredBy: 'role_lost', updatedAt: ts() }, { merge: true });
+            if (x.watchId) tx.set(db.collection(QR_COL.WATCH).doc(x.watchId), { status: QR_STATES.EXPIRED }, { merge: true });
+            sec.logEventInTx(tx, {
+              phone, action: 'qr_consume_refused', result: 'QR_ADMIN_ROLE_REQUIRED', requestId: sid, channel,
+              actor: 'web', note: `role:${role || 'none'}`,
+            });
+            return { ok: false, code: 'QR_ADMIN_ROLE_REQUIRED', target };
+          }
+        }
         // «Битта рақам 1 та компьютер»: oldingi faol sessiyalar shu tranzaksiyada almashtiriladi
         // (o'qishlar yozuvlardan oldin; parallel consume'lar tranzaksiya to'qnashuvida ketma-ket bo'ladi).
-        const prev = await tx.get(db.collection(QR_COL.WEB_SESSIONS)
+        // PROPOSED (2026-11-29): har target uchun alohida o'rin — foydalanuvchi web va admin web bir-birini
+        // chiqarib yubormaydi (eski hujjatlarda target yo'q = 'user').
+        const prevAll = await tx.get(db.collection(QR_COL.WEB_SESSIONS)
           .where('phone', '==', phone).where('status', '==', 'active').limit(QR_WEB.LIST_LIMIT));
-        for (const d of prev.docs) {
+        const prev = prevAll.docs.filter((d) => targetOf(d.data() || {}) === target);
+        for (const d of prev) {
           tx.set(d.ref, {
             status: 'revoked', revokedBy: 'replaced', replacedBy: wsid, revokedAt: ts(), updatedAt: ts(),
           }, { merge: true });
           sec.logEventInTx(tx, {
-            phone, action: 'qr_web_replaced', result: 'revoked', requestId: d.id, channel: 'qr_web',
+            phone, action: 'qr_web_replaced', result: 'revoked', requestId: d.id, channel,
             actor: 'web', label: (d.data() || {}).browserLabel, note: `by:${wsid}`,
           });
         }
@@ -565,6 +692,7 @@ function attachQrWebLogin(exports, deps) {
         if (x.watchId) tx.set(db.collection(QR_COL.WATCH).doc(x.watchId), { status: QR_STATES.CONSUMED }, { merge: true });
         tx.set(db.collection(QR_COL.WEB_SESSIONS).doc(wsid), {
           phone,
+          target,
           status: 'active',
           browserLabel: clip(x.browserLabel, 60),
           approxCity: clip(x.approxCity, 60),
@@ -577,30 +705,44 @@ function attachQrWebLogin(exports, deps) {
           expiresAt: tsAt(sessionExpiresAtMs),
         });
         sec.logEventInTx(tx, {
-          phone, action: 'qr_consumed', result: 'web_session_created', requestId: wsid, channel: 'qr_web',
+          phone, action: 'qr_consumed', result: 'web_session_created', requestId: wsid, channel,
           actor: 'web', label: x.browserLabel, city: x.approxCity, ipKey, note: `qr:${sid}`,
         });
-        return { ok: true, phone, x, replaced: prev.size };
+        if (target === QR_TARGETS.ADMIN) {
+          // 41-qoida: sezgir admin amali — kim, qachon, qaysi brauzer (IP/telefon fingerprint'i YO'Q).
+          tx.set(db.collection('admin_audit').doc(), {
+            kind: 'admin_qr_login', actor: phone, role, result: 'web_session_created',
+            webSessionId: wsid, qrSessionId: sid, browserLabel: clip(x.browserLabel, 60),
+            approxCity: clip(x.approxCity, 60), approverHashPrefix: clip(x.approverHashPrefix, 12), at: ts(),
+          });
+        }
+        return { ok: true, phone, x, target, role, replaced: prev.length };
       });
       if (!out.ok) {
         if (out.badSecret) {
           await sec.logEvent({ phone: '', action: 'qr_consume_bad_secret', result: 'refused', requestId: sid, channel: 'qr_web', actor: 'web', ipKey });
         }
-        log({ action: 'qr_consume', result: out.code, status: out.status || '', sid: sid.slice(0, 8) });
-        throw qrError(functions, out.code === 'QR_SESSION_INVALID' ? 'permission-denied' : 'failed-precondition',
+        log({ action: 'qr_consume', result: out.code, status: out.status || '', sid: sid.slice(0, 8), target: out.target || '' });
+        const denied = out.code === 'QR_SESSION_INVALID' || out.code === 'QR_ADMIN_ROLE_REQUIRED';
+        throw qrError(functions, denied ? 'permission-denied' : 'failed-precondition',
           out.code, out.status ? { status: out.status } : {});
       }
-      const { phone } = out;
+      const { phone, target } = out;
 
       let customToken = '';
       try {
         customToken = await createPhoneCustomToken(phone);
       } catch (e) {
         await db.collection(QR_COL.WEB_SESSIONS).doc(wsid).set({ status: 'failed', updatedAt: ts() }, { merge: true });
+        if (target === QR_TARGETS.ADMIN) {
+          await db.collection('admin_audit').add({
+            kind: 'admin_qr_login', actor: phone, role: out.role, result: 'token_failed', webSessionId: wsid, qrSessionId: sid, at: ts(),
+          }).catch(() => {});
+        }
         log({ action: 'qr_consume', result: 'token_failed', sid: sid.slice(0, 8), err: String(e && e.message).slice(0, 120) });
         throw qrError(functions, 'internal', 'QR_TOKEN_FAILED');
       }
-      const t = texts('web_login', {
+      const t = texts(target === QR_TARGETS.ADMIN ? 'admin_login' : 'web_login', {
         label: out.x.browserLabel, city: out.x.approxCity, at: deviceSecurity.tashkentTime(now()),
       });
       try {
@@ -612,10 +754,11 @@ function attachQrWebLogin(exports, deps) {
       } catch (e) {
         log({ action: 'qr_notify', result: 'error', err: String(e && e.message).slice(0, 120) });
       }
-      log({ action: 'qr_consume', result: 'ok', sid: sid.slice(0, 8), phoneTail: phone.slice(-4), replaced: out.replaced });
+      log({ action: 'qr_consume', result: 'ok', sid: sid.slice(0, 8), phoneTail: phone.slice(-4), replaced: out.replaced, target });
       return {
         customToken, phone, webSessionId: wsid, sessionExpiresAtMs, replacedSessions: out.replaced,
         heartbeatIntervalMs: QR_WEB.HEARTBEAT_INTERVAL_MS, idleTimeoutMs: QR_WEB.IDLE_TIMEOUT_MS,
+        target, ...(target === QR_TARGETS.ADMIN ? { role: out.role } : {}),
       };
     });
 
@@ -631,7 +774,8 @@ function attachQrWebLogin(exports, deps) {
       const phone = requirePhone(context);
       const wsid = String((data && data.webSessionId) || '').trim().toLowerCase();
       if (!WSID_RE.test(wsid)) throw qrError(functions, 'permission-denied', 'QR_WEB_SESSION_INVALID');
-      if (normalizeStage(await loadConfig()) === 'off') {
+      const cfg = await loadConfig();
+      if (normalizeStage(cfg) === 'off') {
         throw qrError(functions, 'failed-precondition', 'QR_LOGIN_DISABLED');
       }
       await rateLimit([{ id: `qh_s_${wsid}`, limit: QR_WEB.RATE_HEARTBEAT_PER_SESSION }]);
@@ -641,22 +785,38 @@ function attachQrWebLogin(exports, deps) {
         const x = s.exists ? (s.data() || {}) : null;
         if (!x || canonicalUid(x.phone || '') !== phone) return { ok: false, reason: 'not_found' };
         if (x.status !== 'active') return { ok: false, reason: String(x.status || '') };
+        const target = targetOf(x);
+        const channel = channelOf(target);
+        // Admin web: har heartbeat'da HOZIRGI panel roli (≤5 daq. ichida rol olib qo'yilsa — sessiya
+        // yopiladi) va admin kalit (`adminEnabled: false` — barcha admin QR sessiyalari chiqadi).
+        if (target === QR_TARGETS.ADMIN) {
+          const role = await roleInTx(tx, phone);
+          const reason = !adminTargetAllowed(cfg) ? 'admin_disabled' : (!isPanelRole(role) ? 'role_lost' : '');
+          if (reason) {
+            tx.set(ref, { status: 'revoked', revokedBy: reason, revokedAt: ts(), updatedAt: ts() }, { merge: true });
+            sec.logEventInTx(tx, {
+              phone, action: 'qr_web_revoked', result: reason, requestId: wsid, channel, actor: 'server',
+              note: `role:${role || 'none'}`,
+            });
+            return { ok: false, reason };
+          }
+        }
         if (toMs(x.expiresAt) <= now()) {
           tx.set(ref, { status: 'expired', expiredBy: 'idle', updatedAt: ts() }, { merge: true });
           sec.logEventInTx(tx, {
-            phone, action: 'qr_web_expired', result: 'idle', requestId: wsid, channel: 'qr_web', actor: 'web',
+            phone, action: 'qr_web_expired', result: 'idle', requestId: wsid, channel, actor: 'web',
           });
           return { ok: false, reason: 'idle' };
         }
         const exp = now() + QR_WEB.IDLE_TIMEOUT_MS;
         tx.set(ref, { lastActiveAt: ts(), updatedAt: ts(), expiresAt: tsAt(exp) }, { merge: true });
-        return { ok: true, exp };
+        return { ok: true, exp, target };
       });
       if (!res.ok) {
         log({ action: 'qr_heartbeat', result: res.reason, phoneTail: phone.slice(-4) });
         throw qrError(functions, 'permission-denied', 'QR_WEB_SESSION_INVALID', { reason: res.reason });
       }
-      return { ok: true, expiresAtMs: res.exp, heartbeatIntervalMs: QR_WEB.HEARTBEAT_INTERVAL_MS };
+      return { ok: true, expiresAtMs: res.exp, heartbeatIntervalMs: QR_WEB.HEARTBEAT_INTERVAL_MS, target: res.target };
     });
 
   /** Telefon (yoki web o'zi): faol web sessiyalar ro'yxati. OFF bosqichda ham (chiqish uchun). */
@@ -761,12 +921,17 @@ module.exports = {
   QR_COL,
   QR_STATES,
   QR_PREFIX,
+  QR_TARGETS,
   MESSAGES,
   qrMessagesFor,
   canTransitionQr,
   effectiveStatus,
   normalizeStage,
   stageAllows,
+  normalizeTarget,
+  targetOf,
+  adminTargetAllowed,
+  userDocIdsForPhone,
   sha256Hex,
   secretMatches,
   qrPayloadFor,

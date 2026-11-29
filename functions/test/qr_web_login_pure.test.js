@@ -100,6 +100,34 @@ check('P9 xabar va xato matnlari 3 tilda', () => {
   }
 });
 
+check('P10 admin target (ega 2026-11-29): faqat aniq «admin»; eski hujjat = user; sessionItem target', () => {
+  assert.strictEqual(q.normalizeTarget('admin'), 'admin');
+  assert.strictEqual(q.normalizeTarget(' ADMIN '), 'admin');
+  for (const v of [undefined, null, '', 'user', 'superadmin', 'adm', 1]) assert.strictEqual(q.normalizeTarget(v), 'user', String(v));
+  assert.strictEqual(q.targetOf({}), 'user');
+  assert.strictEqual(q.targetOf({ target: 'admin' }), 'admin');
+  assert.strictEqual(q.sessionItem('w', { status: 'active', target: 'admin' }, 1).target, 'admin');
+  assert.strictEqual(q.sessionItem('w', { status: 'active' }, 1).target, 'user');
+});
+
+check('P11 admin kalit: bosqich OFF yoki adminEnabled=false — yopiq; maydon yo\'q — ochiq', () => {
+  assert.strictEqual(q.adminTargetAllowed({}), false);
+  assert.strictEqual(q.adminTargetAllowed({ stage: 'off' }), false);
+  assert.strictEqual(q.adminTargetAllowed({ stage: 'public' }), true);
+  assert.strictEqual(q.adminTargetAllowed({ stage: 'internal' }), true);
+  assert.strictEqual(q.adminTargetAllowed({ stage: 'public', adminEnabled: false }), false);
+  assert.strictEqual(q.adminTargetAllowed({ stage: 'public', adminEnabled: 'false' }), true, 'faqat boolean false o\'chiradi');
+});
+
+check('P12 users hujjat ID nomzodlari (findUserDocByPhone tartibi)', () => {
+  assert.deepStrictEqual(q.userDocIdsForPhone('998901234567'), ['998901234567', '901234567']);
+  assert.deepStrictEqual(q.userDocIdsForPhone('901234567'), ['901234567']);
+  assert.deepStrictEqual(q.userDocIdsForPhone(''), []);
+  const t = q.texts('admin_login', { label: 'Chrome · Windows' });
+  for (const l of ['uz_Cyrl', 'uz_Latn', 'ru']) assert.ok(t.i18n[l].body.includes('Chrome') && t.i18n[l].title, l);
+  assert.notStrictEqual(t.i18n.uz_Cyrl.title, q.texts('web_login').i18n.uz_Cyrl.title);
+});
+
 const passed = results.filter(Boolean).length;
 console.log(`\n${passed}/${results.length} passed`);
 process.exit(passed === results.length ? 0 : 1);

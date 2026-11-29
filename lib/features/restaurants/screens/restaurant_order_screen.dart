@@ -175,6 +175,18 @@ class _StatusCard extends StatelessWidget {
 
   final OrderModel order;
 
+  /// Якуний салбий ҳолат матни: ҳолат + сабаб (код 3 тилда таржима, изоҳ — «…»), эга 2026-11-29.
+  /// Аввал `rejectReason` хом кўринарди (эски лотин стандарт матнлари ва кодлар ҳам).
+  String _failedText(BuildContext context) {
+    final code = RestaurantRejectReason.codeOf(code: order.rejectReasonCode, reason: order.rejectReason);
+    if (order.restaurantStatus == RestaurantOrderStatus.rejected && code == 'timeout') {
+      return context.tr('restaurants_status_rejected_timeout');
+    }
+    final status = context.tr(RestaurantOrderStatus.labelKey(order.restaurantStatus));
+    final why = RestaurantRejectReason.text(code: order.rejectReasonCode, reason: order.rejectReason, tr: context.tr);
+    return why.isEmpty ? status : '$status · $why';
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.ava;
@@ -210,9 +222,8 @@ class _StatusCard extends StatelessWidget {
           const SizedBox(height: 8),
           if (failed)
             AvaNoticeRow(
-              text: s == RestaurantOrderStatus.rejected && order.rejectReason == 'timeout'
-                  ? context.tr('restaurants_status_rejected_timeout')
-                  : '${context.tr(RestaurantOrderStatus.labelKey(s))}${order.rejectReason.isNotEmpty && order.rejectReason != 'timeout' ? ' · ${order.rejectReason}' : ''}',
+              key: const ValueKey('order-reject-reason'),
+              text: _failedText(context),
               icon: Icons.cancel_outlined,
               color: c.danger,
             )

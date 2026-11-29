@@ -56,8 +56,14 @@ NearbyRestaurantOrder _o(
   int fee = 8000,
   int? toRest = 1200,
   int? toCust = 3400,
+  double? dropLat,
+  double? dropLng,
 }) =>
     NearbyRestaurantOrder(
+      restaurantLat: 41.8406,
+      restaurantLng: 60.3917,
+      dropLat: dropLat,
+      dropLng: dropLng,
       id: id,
       restaurantId: 'r',
       restaurantName: 'Osh $id',
@@ -170,6 +176,64 @@ void main() {
     await tester.pumpAndSettle();
     expect(repo.listCalls, 2);
     expect(find.text('restaurants_courier_empty'), findsOneWidget);
+  });
+
+  testWidgets('ega 2026-11-29: olishdan OLDIN restoran → mijoz yo\'nalishi + «Xaritada ochish» (restoran → taxminiy nuqta)', (tester) async {
+    final repo = _FakeRepo(list: [_o('a', dropLat: 41.859, dropLng: 60.392), _o('b')]);
+    final opened = <List<double>>[];
+    await tester.pumpWidget(MaterialApp(
+      home: RestaurantNearbyOrdersScreen(
+        courierUid: 'u',
+        repository: repo,
+        locate: _gps,
+        openRoute: ({required originLat, required originLng, required destinationLat, required destinationLng}) async {
+          opened.add([originLat, originLng, destinationLat, destinationLng]);
+          return true;
+        },
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('nearby-route-a')), findsOneWidget);
+    expect(find.text('restaurants_courier_route'), findsOneWidget);
+    expect(find.byKey(const ValueKey('nearby-drop-hidden-a')), findsNothing);
+    // Nuqta berilmagan buyurtma (tasdiqlanmagan kuryer / GPS yo'q) — izoh, xarita tugmasi yo'q.
+    expect(find.byKey(const ValueKey('nearby-route-b')), findsNothing);
+    expect(find.byKey(const ValueKey('nearby-drop-hidden-b')), findsOneWidget);
+    expect(find.text('restaurants_courier_drop_after_claim'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('nearby-open-map-a')));
+    await tester.pumpAndSettle();
+    expect(opened, [
+      [41.8406, 60.3917, 41.859, 60.392],
+    ]);
+    expect(repo.claimed, isEmpty, reason: 'xarita ochish buyurtmani olmaydi');
+  });
+
+  testWidgets('xarita ochilmasa — xabar', (tester) async {
+    final repo = _FakeRepo(list: [_o('a', dropLat: 41.859, dropLng: 60.392)]);
+    await tester.pumpWidget(MaterialApp(
+      home: RestaurantNearbyOrdersScreen(
+        courierUid: 'u',
+        repository: repo,
+        locate: _gps,
+        openRoute: ({required originLat, required originLng, required destinationLat, required destinationLng}) async => false,
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('nearby-open-map-a')));
+    await tester.pumpAndSettle();
+    expect(find.text('restaurants_courier_map_failed'), findsOneWidget);
+  });
+
+  test('proeksiya: dropLat/dropLng o\'qiladi; yo\'q bo\'lsa — nuqta yo\'q', () {
+    final withDrop = NearbyRestaurantOrder.fromMap({
+      'id': 'x', 'restaurantLat': 41.84, 'restaurantLng': 60.39, 'dropLat': 41.859, 'dropLng': 60.392,
+    });
+    expect(withDrop.hasDropPoint, isTrue);
+    expect(withDrop.dropLat, 41.859);
+    final hidden = NearbyRestaurantOrder.fromMap({'id': 'y', 'restaurantLat': 41.84, 'restaurantLng': 60.39, 'dropHidden': true});
+    expect(hidden.hasDropPoint, isFalse);
   });
 
   testWidgets('vykup sozlamasi: yoqish + limit → setBuyoutPrefs', (tester) async {

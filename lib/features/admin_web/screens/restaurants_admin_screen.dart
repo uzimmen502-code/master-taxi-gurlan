@@ -465,7 +465,9 @@ class _OrderCard extends StatelessWidget {
                 _kv('Режим', o.deliveryMode),
                 if ((o.courierId ?? '').isNotEmpty) _kv('Курьер', o.courierId!),
                 _kv('AVA 2 %', '${formatPrice(o.avaFeeAmount)} сўм · ${o.avaFeeRefunded ? 'қайтарилган' : o.avaFeeCharged ? 'ечилган' : 'ечилмаган'}'),
-                if (o.rejectReason.isNotEmpty) _kv('Сабаб', o.rejectReason),
+                // Код (2026-11-29 дан) + изоҳ; эски ҳужжатда фақат матн.
+                if (o.rejectReasonCode.isNotEmpty || o.rejectReason.isNotEmpty)
+                  _kv('Сабаб', [o.rejectReasonCode, o.rejectReason].where((s) => s.isNotEmpty).join(' · ')),
                 if (o.note.isNotEmpty) _kv('Изоҳ', o.note),
               ],
             ),

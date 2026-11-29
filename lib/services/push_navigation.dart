@@ -18,6 +18,7 @@ import '../features/customer_confirm/screens/customer_confirm_screen.dart';
 import '../features/restaurants/courier/restaurant_nearby_orders_screen.dart';
 import '../features/restaurants/data/restaurants_repository.dart';
 import '../features/restaurants/screens/courier_tracking_screen.dart';
+import '../features/restaurants/screens/restaurant_order_screen.dart';
 import '../features/restaurants/merchant/restaurant_panel_screen.dart';
 import '../features/intercity_taxi/driver/intercity_driver_resume.dart';
 import '../features/intercity_taxi/driver/screens/intercity_driver_panel_screen.dart';
@@ -88,6 +89,9 @@ import 'user_audience.dart';
 /// «Менинг бизнесим» буюртмаси push'ининг манзили ([PushNavigation.businessOrderPushTarget]).
 enum BusinessOrderPushTarget { courierOffer, courierRoute, seller, buyer }
 
+/// Кафе-ресторан буюртмаси push мақсади ([PushNavigation.restaurantPushTarget]).
+enum RestaurantPushTarget { customerOrder, courierPanel }
+
 /// Супермаркет push мақсади (2-босқич).
 enum SmPushKind { weeklyList, orderDetail }
 
@@ -155,6 +159,25 @@ class PushNavigation {
     if ((data['screen'] ?? '').trim() != 'courier_tracking') return null;
     final id = (data['orderId'] ?? '').trim();
     return RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(id) ? id : null;
+  }
+
+  /// Кафе-ресторан буюртмаси push'и (`functions/restaurant_orders.js`, эга 2026-11-29):
+  /// * `type: restaurant_order` + `screen: orders` (мижоз) → [RestaurantOrderScreen] (`orderId`);
+  /// * `type: courier_arrived` + `module: restaurants` (мижоз, «курьер етиб келди») → шу экран;
+  /// * `type: restaurant_order` + `screen: courier` (курьер) → курьер панели.
+  /// Ресторан а'зоси (`screen: restaurant_orders`) ва курьер таклифи (`restaurant_courier_offer`) — бу ерда эмас.
+  /// `orderId` фақат Firestore ID шаклида; push'га ишонилмайди — экран ҳужжатни rules орқали ўқийди.
+  @visibleForTesting
+  static ({RestaurantPushTarget target, String orderId})? restaurantPushTarget(Map<String, String> data) {
+    final type = (data['type'] ?? '').trim();
+    final screen = (data['screen'] ?? '').trim();
+    final raw = (data['orderId'] ?? '').trim();
+    final orderId = RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(raw) ? raw : '';
+    final customer = (type == 'restaurant_order' && screen == 'orders') ||
+        (type == 'courier_arrived' && (data['module'] ?? '').trim() == 'restaurants');
+    if (customer) return orderId.isEmpty ? null : (target: RestaurantPushTarget.customerOrder, orderId: orderId);
+    if (type == 'restaurant_order' && screen == 'courier') return (target: RestaurantPushTarget.courierPanel, orderId: orderId);
+    return null;
   }
 
   /// «Менинг бизнесим» буюртмаси push'и қаерга олиб боради (`functions/business_orders.js`):
@@ -600,6 +623,19 @@ class PushNavigation {
     // ── Ҳудуддаги курьерга «янги буюртма» (эга 2026-11-07) → курьер панели (тайёр буюртмалар) ──
     if (type == 'courier_new_order') {
       await nav.push(MaterialPageRoute(builder: (_) => const CourierScreen()));
+      return;
+    }
+
+    // ── Кафе-ресторан буюртмаси (эга 2026-11-29): мижоз push'и → буюртма экрани (баҳолаш шу ерда),
+    // курьер push'и → курьер панели. Аввал «Янгиликлар» таб 0 очиларди — мижоз экранга қайта киролмасди.
+    final rest = restaurantPushTarget(data);
+    if (rest != null) {
+      switch (rest.target) {
+        case RestaurantPushTarget.customerOrder:
+          await nav.push(MaterialPageRoute<void>(builder: (_) => RestaurantOrderScreen(orderId: rest.orderId)));
+        case RestaurantPushTarget.courierPanel:
+          await nav.push(MaterialPageRoute<void>(builder: (_) => const CourierScreen()));
+      }
       return;
     }
 

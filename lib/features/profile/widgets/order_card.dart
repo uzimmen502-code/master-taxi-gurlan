@@ -5,6 +5,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../models/order_model.dart';
 import '../../customer_confirm/widgets/delivery_failed_order_card.dart';
+import '../../restaurants/domain/restaurant_models.dart' show RestaurantRejectReason;
 
 class OrderCard extends StatelessWidget {
   const OrderCard({
@@ -34,6 +35,10 @@ class OrderCard extends StatelessWidget {
             ? context.tr('wholesale_title')
             : context.tr('bread_order');
     final color = AppColors.primaryText;
+    // Ресторан: сабаб коди 3 тилда, изоҳ «…» ичида (эга 2026-11-29); бошқа турлар — аввалгидек хом матн.
+    final rejectText = isRestaurant
+        ? RestaurantRejectReason.text(code: order.rejectReasonCode, reason: order.rejectReason, tr: context.tr)
+        : order.rejectReason;
 
     final dt = order.createdAt;
     final dateStr =
@@ -100,9 +105,9 @@ class OrderCard extends StatelessWidget {
                 params: {'time': order.deliveryTime}),
             color: AppColors.primaryText,
           ),
-        if (order.rejectReason.isNotEmpty)
+        if (rejectText.isNotEmpty)
           _BadgeBox(
-            text: '❌ ${order.rejectReason}',
+            text: '❌ $rejectText',
             color: Colors.red,
           ),
         if (isRestaurant && order.deliveryFee > 0)

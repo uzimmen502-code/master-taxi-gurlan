@@ -2,8 +2,11 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../../../core/utils/formatters.dart' show canonicalPhoneId;
 import '../../../models/active_trip.dart';
 import '../../../models/intercity_booking.dart';
+import '../../../models/order_model.dart';
+import '../../restaurants/domain/restaurant_models.dart' show RestaurantOrderStatus;
 import '../../../repositories/intercity_bookings_repository.dart';
 import '../../../repositories/rides_repository.dart';
 
@@ -20,7 +23,11 @@ enum ActiveOrderStage {
 }
 
 /// Фаол буюртманинг тури — босилганда қайси экран очилишини аниқлайди.
-enum ActiveOrderKind { localTaxi, marshrut, intercity }
+/// `restaurant` — кафе-ресторан буюртмаси (эга 2026-11-29: мижоз экранга доим қайта кира олсин).
+enum ActiveOrderKind { localTaxi, marshrut, intercity, restaurant }
+
+/// Мижознинг фаол ресторан буюртмалари манбаи (`RestaurantsRepository.watchMyActiveOrders`).
+typedef WatchActiveRestaurantOrders = Stream<List<OrderModel>> Function(String uid);
 
 /// Бош саҳифадаги карточка учун бир хилга келтирилган буюртма.
 @immutable
@@ -33,7 +40,11 @@ class HomeActiveOrder {
     required this.sortAt,
     this.subtitle = '',
     this.trip,
+    this.labelKey,
   });
+
+  /// Ҳолат ёрлиғи калити (ресторан: `restaurants_status_*`); `null` — [stage] бўйича такси ёрлиғи.
+  final String? labelKey;
 
   final String id;
   final ActiveOrderKind kind;
@@ -55,7 +66,8 @@ class HomeActiveOrder {
 
 /// Бош саҳифадаги фаол буюртмаларни реал вақтда кузатади.
 ///
-/// Уч манба: `trips` (маҳаллий), `trips` (маршрут), `intercity_bookings`.
+/// Манбалар: `trips` (маҳаллий), `trips` (маршрут), `intercity_bookings` ва (берилса) мижознинг
+/// фаол кафе-ресторан буюртмалари (`orders`, эга 2026-11-29).
 /// Ҳеч нарса топилмаса [orders] бўш — карточка бутунлай кўринмайди.
 ///
 /// Эслатма: илгари бош саҳифа фаол буюртма топилса ДАРҲОЛ кузатиш
@@ -65,19 +77,24 @@ class ActiveOrdersController extends ChangeNotifier {
   ActiveOrdersController({
     required RidesRepository rides,
     IntercityBookingsRepository? intercity,
+    WatchActiveRestaurantOrders? restaurantOrders,
   })  : _rides = rides,
-        _intercity = intercity ?? IntercityBookingsRepository();
+        _intercity = intercity ?? IntercityBookingsRepository(),
+        _watchRestaurant = restaurantOrders;
 
   final RidesRepository _rides;
   final IntercityBookingsRepository _intercity;
+  final WatchActiveRestaurantOrders? _watchRestaurant;
 
   StreamSubscription<List<ActiveTrip>>? _localSub;
   StreamSubscription<List<ActiveTrip>>? _marshrutSub;
   StreamSubscription<List<IntercityBooking>>? _intercitySub;
+  StreamSubscription<List<OrderModel>>? _restaurantSub;
 
   List<ActiveTrip> _local = const [];
   List<ActiveTrip> _marshrut = const [];
   List<IntercityBooking> _bookings = const [];
+  List<OrderModel> _restaurant = const [];
 
   bool _disposed = false;
   String _phone = '';
@@ -106,6 +123,7 @@ class ActiveOrdersController extends ChangeNotifier {
     _local = const [];
     _marshrut = const [];
     _bookings = const [];
+    _restaurant = const [];
     if (p.isEmpty) {
       _loading = false;
       _recompute();
@@ -140,7 +158,29 @@ class ActiveOrdersController extends ChangeNotifier {
       _loading = false;
       _recompute();
     });
+
+    // Ресторан буюртмалари `userPhone` да канон (998…) шаклда сақланади.
+    final watchRestaurant = _watchRestaurant;
+    if (watchRestaurant != null) {
+      // Карточка — қўшимча: хато бўлса ресторан қатори йўқ, бошқалари ишлайди.
+      try {
+        _restaurantSub = watchRestaurant(canonicalPhoneId(p)).listen((v) {
+          _restaurant = v;
+          _recompute();
+        }, onError: (Object e) {
+          debugPrint('[ActiveOrders] restaurant stream failed: $e');
+        });
+      } catch (e) {
+        debugPrint('[ActiveOrders] restaurant stream unavailable: $e');
+      }
+    }
   }
+
+  static ActiveOrderStage _restaurantStage(String s) => switch (s) {
+        RestaurantOrderStatus.placed => ActiveOrderStage.searching,
+        RestaurantOrderStatus.arrived => ActiveOrderStage.arrived,
+        _ => ActiveOrderStage.onWay,
+      };
 
   static ActiveOrderStage _stageOf(ActiveTrip t) {
     if (t.status == 'searching' || t.status == 'pending') {
@@ -195,6 +235,18 @@ class ActiveOrdersController extends ChangeNotifier {
         sortAt: b.createdAt,
       ));
     }
+    for (final o in _restaurant) {
+      // Манба аллақачон филтрлайди; бу ерда — иккинчи қулф (ҳолат жадвали ягона манба).
+      if (!o.isRestaurant || !RestaurantOrderStatus.isActive(o.restaurantStatus)) continue;
+      out.add(HomeActiveOrder(
+        id: o.id,
+        kind: ActiveOrderKind.restaurant,
+        stage: _restaurantStage(o.restaurantStatus),
+        title: o.restaurantName,
+        sortAt: o.createdAt ?? DateTime.now(),
+        labelKey: RestaurantOrderStatus.labelKey(o.restaurantStatus),
+      ));
+    }
 
     out.sort((a, b) {
       final byPriority = a.priority.compareTo(b.priority);
@@ -215,9 +267,11 @@ class ActiveOrdersController extends ChangeNotifier {
     _localSub?.cancel();
     _marshrutSub?.cancel();
     _intercitySub?.cancel();
+    _restaurantSub?.cancel();
     _localSub = null;
     _marshrutSub = null;
     _intercitySub = null;
+    _restaurantSub = null;
   }
 
   @override

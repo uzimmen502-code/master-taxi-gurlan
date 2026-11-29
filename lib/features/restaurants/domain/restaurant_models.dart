@@ -42,6 +42,77 @@ abstract final class RestaurantOrderStatus {
 
   /// Матн калити — 3 тилда (`restaurants_status_*`).
   static String labelKey(String s) => 'restaurants_status_$s';
+
+  /// Мижоз учун ҳали тугамаган ҳолатлар — бош саҳифадаги «фаол буюртма» карточкаси (эга 2026-11-29).
+  static const active = [placed, accepted, ready, picked, arrived];
+
+  static bool isActive(String s) => active.contains(s);
+}
+
+/// Рад/бекор сабаби (эга 2026-11-29: «сабаблар код сифатида сақлансин, клиентда таржима қилинсин»).
+/// Сервер `orders.rejectReasonCode` ёзади (functions/restaurant_orders.js `REJECT_REASON_CODES` + тизим
+/// кодлари); `rejectReason` — фақат ихтиёрий изоҳ. Эски ҳужжатларда код йўқ: `timeout`,
+/// `no_courier_after_return`, `delivery_failed:<сабаб>` `rejectReason`нинг ўзида код эди — шулар танилади,
+/// қолган эски матн изоҳ сифатида кўрсатилади.
+class RestaurantRejectReason {
+  RestaurantRejectReason._();
+
+  /// Ресторан рад этганда танлайдиган сабаблар (тартиб — UI'да).
+  static const restaurantChoices = ['busy', 'out_of_stock', 'closing', 'no_delivery_area', 'other'];
+
+  static const _systemCodes = {'customer_cancelled', 'admin_cancelled', 'timeout', 'no_courier_after_return', 'delivery_failed'};
+  static const _failReasons = {'customer_absent', 'customer_refused', 'courier_problem'};
+
+  /// Эски сервер `rejectReason`га ёзган стандарт матнлар (эски лотин) — код сифатида танилади.
+  static const _legacyDefaults = {
+    'Mijoz bekor qildi': 'customer_cancelled',
+    'Restoran rad etdi': 'other',
+    'Admin bekor qildi': 'admin_cancelled',
+  };
+
+  static bool _known(String code) => restaurantChoices.contains(code) || _systemCodes.contains(code);
+
+  static bool _isLegacyCode(String r) =>
+      r == 'timeout' || r == 'no_courier_after_return' || r.startsWith('delivery_failed:') || _legacyDefaults.containsKey(r);
+
+  /// Код: аввал `rejectReasonCode`, бўлмаса эски `rejectReason` ичидаги код; номаълум — бўш.
+  static String codeOf({required String code, required String reason}) {
+    final c = code.trim();
+    if (_known(c)) return c;
+    final legacy = reason.trim();
+    if (legacy == 'timeout' || legacy == 'no_courier_after_return') return legacy;
+    if (legacy.startsWith('delivery_failed:')) return 'delivery_failed';
+    return _legacyDefaults[legacy] ?? '';
+  }
+
+  /// Таржима калити (`restaurants_reject_code_*`) ёки `null`. `delivery_failed` — курьер сабаби
+  /// маълум бўлса ўша калит (`restaurants_courier_fail_*`).
+  static String? labelKey({required String code, required String reason}) {
+    final c = codeOf(code: code, reason: reason);
+    if (c.isEmpty) return null;
+    if (c == 'delivery_failed') {
+      final r = reason.trim();
+      final part = r.startsWith('delivery_failed:') ? r.substring('delivery_failed:'.length) : '';
+      return _failReasons.contains(part) ? 'restaurants_courier_fail_$part' : null;
+    }
+    return 'restaurants_reject_code_$c';
+  }
+
+  /// Одам ёзган изоҳ (таржима қилинмайди); код бўлган эски қийматлар — бўш.
+  static String noteOf(String reason) {
+    final r = reason.trim();
+    return r.isEmpty || _isLegacyCode(r) ? '' : r;
+  }
+
+  /// Тайёр матн: `Сабаб: «изоҳ»` / `Сабаб` / `«изоҳ»` / бўш. [tr] — `context.tr`.
+  static String text({required String code, required String reason, required String Function(String key) tr}) {
+    final k = labelKey(code: code, reason: reason);
+    final label = k == null ? '' : tr(k);
+    final note = noteOf(reason);
+    if (label.isNotEmpty && note.isNotEmpty) return '$label: «$note»';
+    if (label.isNotEmpty) return label;
+    return note.isEmpty ? '' : '«$note»';
+  }
 }
 
 DateTime? _ts(dynamic v) {

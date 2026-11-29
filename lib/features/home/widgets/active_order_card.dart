@@ -30,7 +30,7 @@ class ActiveOrderCard extends StatelessWidget {
     if (o == null) return const SizedBox.shrink();
 
     final c = context.ava;
-    final (icon, label, tone) = switch (o.stage) {
+    final (stageIcon, stageLabel, tone) = switch (o.stage) {
       ActiveOrderStage.searching => (
           Icons.search_rounded,
           context.tr('home_active_order_searching'),
@@ -47,6 +47,10 @@ class ActiveOrderCard extends StatelessWidget {
           c.ok,
         ),
     };
+    // Кафе-ресторан (эга 2026-11-29): ўз ҳолат ёрлиғи ва белгиси («Ҳайдовчи қидирилмоқда» эмас).
+    final restaurant = o.kind == ActiveOrderKind.restaurant;
+    final icon = restaurant ? Icons.restaurant_rounded : stageIcon;
+    final label = o.labelKey != null ? context.tr(o.labelKey!) : stageLabel;
 
     return Material(
       color: Colors.transparent,

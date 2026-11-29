@@ -16,7 +16,8 @@ import '../../restaurants/screens/restaurant_screen.dart';
 import '../../tv_market/models/tv_shop.dart';
 import '../../tv_market/repositories/tv_shop_repository.dart';
 import '../../tv_market/screens/tv_shop_item_detail_screen.dart';
-import '../../tv_market/screens/tv_shop_public_screen.dart';
+import '../../factories/domain/factory_profile.dart';
+import '../../factories/open_business_page.dart';
 import '../../tv_market/services/shop_stats_recorder.dart';
 import '../domain/business.dart';
 import '../domain/business_pin.dart';
@@ -163,13 +164,14 @@ class BusinessDetailSheet extends StatelessWidget {
                       Navigator.of(context).pop();
                       Navigator.of(context).push(
                         MaterialPageRoute<void>(
-                          builder: (_) => TvShopPublicScreen(ownerPhone: origin.ownerId, businessId: origin.id, source: 'map'),
+                          // Завод — ўз саҳифаси (эга 2026-11-29), қолгани — онлайн дўкон (ягона қоида: businessPageFor).
+                          builder: (_) => businessPageFor(origin, source: 'map'),
                         ),
                       );
                     },
                     icon: const Icon(Icons.storefront_rounded, size: 18),
                     // Тур профилидан: дўкон — «Дўконга ўтиш», хизмат — «Барча хизматлар», бошқаси — «Саҳифага ўтиш».
-                    label: Text(context.tr(BusinessTypeProfile.forBusiness(origin).openCatalogKey)),
+                    label: Text(context.tr(isFactoryBusiness(origin) ? 'factory_open_page' : BusinessTypeProfile.forBusiness(origin).openCatalogKey)),
                   ),
                 // Ресторан бўлимига уланган объект: ресторан белгиси харитада шу белгига қўшилган (эга, 2026-11-03),
                 // меню шу ердан очилади. «Дўконга ўтиш» ҳам қолади (кафенинг маҳсулотлари бўлиши мумкин).

@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 
 import '../../../core/utils/formatters.dart' show phonesMatch;
 import '../../../repositories/service_config_repository.dart';
@@ -501,6 +502,26 @@ class TvClipsRepository {
         .limit(limit)
         .get();
     return snap.docs.map(TvClip.fromFirestore).toList();
+  }
+
+  /// Аниқ ID'лар бўйича (завод саҳифаси: маҳсулотларга бириктирилган видеолар, эга 2026-11-29). Ҳар бири битта
+  /// `get` ([max] гача — N+1 чекланган); йўқ/ўқилмаган ID ташлаб кетилади; [ownerPhone] берилса — фақат шу
+  /// эганинг клиплари (бегона клип ID'си маҳсулотга ёзилган бўлса ҳам кўрсатилмайди).
+  Future<List<TvClip>> fetchByIds(Iterable<String> ids, {String ownerPhone = '', int max = 10}) async {
+    final unique = ids.where((s) => s.isNotEmpty).toSet().take(max).toList();
+    final out = await Future.wait(unique.map((id) async {
+      try {
+        final d = await _col.doc(id).get();
+        return d.exists ? TvClip.fromFirestore(d) : null;
+      } catch (e) {
+        debugPrint('[TvClips] fetchByIds $id: $e');
+        return null;
+      }
+    }));
+    return [
+      for (final c in out)
+        if (c != null && (ownerPhone.isEmpty || phonesMatch(c.ownerPhone, ownerPhone))) c,
+    ];
   }
 
   /// Эълон/ресторанга боғланган ФАОЛ видео (`linkId` бўйича). Клип эгаси

@@ -7,6 +7,7 @@ import '../../../core/theme/ava_tokens.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../models/job_ad.dart';
 import '../../deal_chat/open_deal_chat.dart';
+import '../../factories/open_business_page.dart';
 import '../domain/job_vacancy.dart';
 
 /// Вакансия тафсилоти: лавозим, иш берувчи, маош, иш тартиби, тажриба, ҳудуд, «Талаблар» ва «Ариза бериш»
@@ -24,7 +25,9 @@ class VacancyDetailScreen extends StatefulWidget {
   @visibleForTesting
   final Future<void> Function(BuildContext context, JobAd ad)? onApply;
 
-  /// Иш берувчи (завод) номи босилганда — завод саҳифаси (чақирувчи беради; йўқ бўлса номи оддий матн).
+  /// Иш берувчи номи босилганда. Берилмаса (эга 2026-11-29: «onOpenEmployer ҳеч қаерда берилмаган» — тузатилди):
+  /// иш берувчи бизнес объекти бўлса — унинг саҳифаси ([resolveBusinessPage]: завод — завод саҳифаси, бошқаси — онлайн
+  /// дўкон); ресторан/дўкон иш берувчиси — номи оддий матн.
   final void Function(BuildContext context, JobVacancy vacancy)? onOpenEmployer;
 
   @override
@@ -52,6 +55,14 @@ class _VacancyDetailScreenState extends State<VacancyDetailScreen> {
     }
   }
 
+  /// Иш берувчи объект саҳифаси (бир ўқиш). Хато — онлайн дўкон (resolveBusinessPage ичида).
+  Future<void> _openEmployer(BuildContext context, JobVacancy v) async {
+    final nav = Navigator.of(context);
+    final screen = await resolveBusinessPage(ownerPhone: widget.ad.authorPhone, businessId: v.employerId, source: 'vacancy');
+    if (!mounted) return;
+    await nav.push<void>(MaterialPageRoute(builder: (_) => screen));
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.ava;
@@ -66,7 +77,7 @@ class _VacancyDetailScreenState extends State<VacancyDetailScreen> {
             Expanded(child: Text(value, key: key, style: TextStyle(color: c.ink, fontWeight: FontWeight.w600))),
           ]),
         );
-    final employer = widget.onOpenEmployer;
+    final employer = widget.onOpenEmployer ?? (v.employerKind == 'business' && v.employerId.isNotEmpty ? _openEmployer : null);
     return Scaffold(
       backgroundColor: c.bg,
       appBar: AppBar(title: Text(context.tr('vac_detail_title'))),

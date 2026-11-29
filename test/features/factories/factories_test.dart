@@ -105,8 +105,8 @@ void main() {
       await t.pumpWidget(_app(FactoryPageScreen(
         business: _biz('a'),
         myUid: _visitor,
-        loadProducts: (_) async => const [],
-        loadClips: (_) async => const [],
+        loadProducts: (_, __) async => const [],
+        loadClips: (_, __) async => const [],
         loadVacancies: (_) async {
           vacLoads++;
           return [_vac('v1')];
@@ -125,7 +125,7 @@ void main() {
       await t.pumpWidget(_app(FactoryPageScreen(
         business: _biz('a', factory: {'publishVacancies': true}, producer: 'approved'),
         myUid: _owner,
-        loadProducts: (_) async => const [],
+        loadProducts: (_, __) async => const [],
         loadVacancies: (_) async => [_vac('v1')],
         loadSeller: (_) async => null,
       )));

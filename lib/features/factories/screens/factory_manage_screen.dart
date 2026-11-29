@@ -4,23 +4,37 @@ import 'package:flutter/material.dart';
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
 import '../../business_map/domain/business.dart';
+import '../../business_map/screens/business_products_screen.dart';
 import '../../vacancies/screens/vacancy_form_screen.dart';
+import '../../wholesale/models/wholesale_seller.dart';
 import '../../wholesale/open_wholesale_seller.dart';
+import '../../wholesale/repositories/wholesale_sellers_repository.dart';
 import '../data/factories_repository.dart';
 import '../domain/factory_profile.dart';
 
-/// Заводни бошқариш (эга 2026-11-28): тизим уланишларни ТАКЛИФ ҚИЛАДИ, завод ЎЗИ ёқади — Улгуржида сотиш,
-/// AVAGram видеолари, вакансиялар, «AVA'га таъминотчи бўлишга тайёрман»; «Тасдиқланган ишлаб чиқарувчи» сўрови.
-/// Сақлаш — `setMyFactoryOptions` (сервер эгаликни ва `manufacturing` турини текширади).
+/// Заводни бошқариш (эга 2026-11-28; 2026-11-29 тузатишлар): тизим уланишларни ТАКЛИФ ҚИЛАДИ, завод ЎЗИ ёқади —
+/// Улгуржида сотиш, AVAGram видеолари, вакансиялар, «AVA'га таъминотчи бўлишга тайёрман»; «Тасдиқланган ишлаб
+/// чиқарувчи» сўрови. Сақлаш — `setMyFactoryOptions` (сервер эгаликни ва `manufacturing` турини текширади).
+///
+/// 2026-11-29: «Маҳсулотлар» қатори (каталог/қўшиш шу ердан ҳам); «Улгуржида сотиш» — Улгуржи сотувчи профилига
+/// ҳақиқий йўл (ҳолатга қараб: рўйхатдан ўтиш / текширувда / дўконим); рад этиш ва бекор қилиш сабаби кўринади.
 /// Натижа (pop) — янгиланган [Business] ёки `null` (ўзгармади).
 class FactoryManageScreen extends StatefulWidget {
-  const FactoryManageScreen({super.key, required this.business, this.save});
+  const FactoryManageScreen({super.key, required this.business, this.save, this.loadSeller, this.openProducts});
 
   final Business business;
 
   /// Тест учун: сервер чақируви ўрнига → ҳолат (`producerStatus`).
   @visibleForTesting
   final Future<String> Function(FactoryOptions options, bool requestVerification)? save;
+
+  /// Тест учун: эганинг Улгуржи сотувчи ҳужжати.
+  @visibleForTesting
+  final Future<WholesaleSeller?> Function(String phone)? loadSeller;
+
+  /// Тест учун: «Маҳсулотлар» ([BusinessProductsScreen] ўрнига).
+  @visibleForTesting
+  final Future<void> Function(BuildContext context, Business b)? openProducts;
 
   @override
   State<FactoryManageScreen> createState() => _FactoryManageScreenState();
@@ -30,6 +44,18 @@ class _FactoryManageScreenState extends State<FactoryManageScreen> {
   late FactoryOptions _o = widget.business.factoryOptions;
   late String _status = widget.business.producerStatus;
   bool _busy = false;
+
+  /// Улгуржи сотувчи ҳолати: `null` — юкланмоқда/ўқилмади.
+  late final Future<WholesaleSeller?> _seller = _loadSeller();
+
+  Future<WholesaleSeller?> _loadSeller() async {
+    try {
+      return await (widget.loadSeller ?? WholesaleSellersRepository().fetchByPhone)(widget.business.ownerId);
+    } catch (e) {
+      debugPrint('[FactoryManage] FACTORY_SELLER_FAILED: $e');
+      return null;
+    }
+  }
 
   Future<void> _save({bool requestVerification = false}) async {
     setState(() => _busy = true);
@@ -53,6 +79,41 @@ class _FactoryManageScreenState extends State<FactoryManageScreen> {
   }
 
   Business _updated() => widget.business.withFactory(options: _o, producer: _status);
+
+  Future<void> _openProducts() async {
+    final b = widget.business;
+    final custom = widget.openProducts;
+    if (custom != null) return custom(context, b);
+    await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => BusinessProductsScreen(business: b)));
+  }
+
+  /// Улгуржи сотувчи бўлими (рўйхатдан ўтиш, ҳолат, ўз маҳсулотлари, буюртмалар — мавжуд [WholesaleSellerScreen]).
+  void _openSellerArea() => Navigator.of(context)
+      .push<void>(MaterialPageRoute(builder: (_) => WholesaleSellerScreen(phone: widget.business.ownerId)));
+
+  Widget _wholesaleAction() => FutureBuilder<WholesaleSeller?>(
+        future: _seller,
+        builder: (ctx, snap) {
+          if (snap.connectionState != ConnectionState.done) return const LinearProgressIndicator();
+          final s = snap.data;
+          final (String statusKey, String ctaKey) = s == null
+              ? ('factory_ws_status_none', 'factory_wholesale_register')
+              : s.isApproved
+                  ? ('factory_ws_status_approved', 'factory_wholesale_profile')
+                  : s.isPending
+                      ? ('factory_ws_status_pending', 'factory_wholesale_profile')
+                      : ('factory_ws_status_rejected', 'factory_wholesale_profile');
+          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(ctx.tr(statusKey), key: const ValueKey('factory_ws_status'), style: TextStyle(color: ctx.ava.ink2)),
+            TextButton.icon(
+              key: const ValueKey('factory_open_wholesale_seller'),
+              onPressed: _openSellerArea,
+              icon: const Icon(Icons.storefront_rounded),
+              label: Text(ctx.tr(ctaKey)),
+            ),
+          ]);
+        },
+      );
 
   Widget _option({
     required String key,
@@ -79,6 +140,11 @@ class _FactoryManageScreenState extends State<FactoryManageScreen> {
   Widget build(BuildContext context) {
     final c = context.ava;
     final b = widget.business;
+    final note = _status == widget.business.producerStatus ? b.producerNote : '';
+    final revoked = _status == widget.business.producerStatus && b.producerRevoked;
+    final statusKey = revoked && _status == ProducerStatus.rejected
+        ? 'factory_verify_status_revoked'
+        : 'factory_verify_status_${_status.isEmpty ? 'none' : _status}';
     return Scaffold(
       backgroundColor: c.bg,
       appBar: AppBar(title: Text(context.tr('factory_manage_title'))),
@@ -89,18 +155,24 @@ class _FactoryManageScreenState extends State<FactoryManageScreen> {
           const SizedBox(height: 4),
           Text(context.tr('factory_manage_hint'), style: TextStyle(color: c.ink2)),
           const SizedBox(height: 8),
+          // Маҳсулотлар — каталог шу ердан ҳам (эга 2026-11-29: «маҳсулот қўшиб бўлмаяпти»).
+          ListTile(
+            key: const ValueKey('factory_manage_products'),
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(Icons.inventory_2_outlined, color: c.ink),
+            title: Text(context.tr('factory_manage_products'), style: const TextStyle(fontWeight: FontWeight.w600)),
+            subtitle: Text(context.tr('factory_manage_products_hint')),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: b.isBlocked ? null : _openProducts,
+          ),
+          const Divider(height: 1),
           _option(
             key: 'wholesale',
             value: _o.sellWholesale,
             onChanged: (v) => setState(() => _o = _o.copyWith(sellWholesale: v)),
             titleKey: 'factory_opt_wholesale',
             hintKey: 'factory_opt_wholesale_hint',
-            action: TextButton.icon(
-              key: const ValueKey('factory_open_wholesale_seller'),
-              onPressed: () => openWholesaleSeller(context, phone: b.ownerId),
-              icon: const Icon(Icons.storefront_rounded),
-              label: Text(context.tr('factory_wholesale_profile')),
-            ),
+            action: _wholesaleAction(),
           ),
           _option(
             key: 'videos',
@@ -134,8 +206,19 @@ class _FactoryManageScreenState extends State<FactoryManageScreen> {
           const SizedBox(height: 16),
           Text(context.tr('factory_verified'), style: AvaText.homeCardTitle.copyWith(color: c.ink)),
           const SizedBox(height: 4),
-          Text(context.tr('factory_verify_status_${_status.isEmpty ? 'none' : _status}'),
-              key: const ValueKey('factory_verify_status')),
+          Text(context.tr(statusKey), key: const ValueKey('factory_verify_status')),
+          if (note.isNotEmpty && _status == ProducerStatus.rejected) ...[
+            const SizedBox(height: 4),
+            Text(
+              context.tr('factory_verify_reason').replaceAll('{reason}', note),
+              key: const ValueKey('factory_verify_reason'),
+              style: TextStyle(color: c.danger),
+            ),
+          ],
+          if (_status == ProducerStatus.approved) ...[
+            const SizedBox(height: 4),
+            Text(context.tr('factory_verify_rereview_hint'), style: TextStyle(color: c.ink3, fontSize: 12)),
+          ],
           if (_status == ProducerStatus.none || _status == ProducerStatus.rejected) ...[
             const SizedBox(height: 8),
             OutlinedButton.icon(

@@ -10,6 +10,11 @@ import '../../tv_market/screens/tv_publish_screen.dart';
 import '../../tv_market/screens/tv_shop_public_screen.dart';
 import '../../tv_market/services/listing_renew_service.dart';
 import '../../my_shop/widgets/shop_link_sheet.dart';
+import '../../bulk_images/bulk_images_screen.dart';
+import '../../bulk_images/bulk_images_service.dart';
+import '../../wholesale/models/wholesale_product.dart';
+import '../../wholesale/screens/wholesale_import_screen.dart';
+import '../../wholesale/services/wholesale_import_service.dart';
 import '../domain/business.dart';
 import '../domain/business_type_profile.dart';
 import '../domain/product_kind.dart';
@@ -37,7 +42,11 @@ class BusinessProductsScreen extends StatefulWidget {
     this.customerViewScreen,
     this.loadLink,
     this.renewService,
+    this.openBulk,
   }) : _repo = repository;
+
+  /// Тест учун: оммавий юклаш экрани ўрнига (`excel` | `images`).
+  final Future<void> Function(BuildContext context, String kind)? openBulk;
 
   /// Тест учун: «Янгилаш» (`renewMarketListing`) хизмати; бўлмаса — [ListingRenewService].
   final ListingRenewService? renewService;
@@ -142,6 +151,26 @@ class _BusinessProductsScreenState extends State<BusinessProductsScreen> {
           widget.customerViewScreen?.call(b) ??
           TvShopPublicScreen(ownerPhone: b.ownerId, businessId: b.id, source: 'shop'),
     ));
+  }
+
+  /// Excel импорти / расмларни оммавий юклаш — мавжуд Улгуржи экранлари шу объект режимида (дубликат йўқ).
+  Future<void> _openBulk(String kind) async {
+    final b = widget.business;
+    final custom = widget.openBulk;
+    if (custom != null) {
+      await custom(context, kind);
+    } else {
+      await Navigator.of(context).push<Object?>(MaterialPageRoute(
+        builder: (_) => kind == 'excel'
+            ? WholesaleImportScreen(
+                market: WholesaleProduct.marketWholesale,
+                service: WholesaleImportService(businessId: b.id),
+                headerTitle: b.name,
+              )
+            : BulkImagesScreen(scope: BulkImagesScope.business, businessId: b.id),
+      ));
+    }
+    if (mounted) _reload();
   }
 
   void _openLink() => showShopLinkSheet(
@@ -281,22 +310,42 @@ class _BusinessProductsScreenState extends State<BusinessProductsScreen> {
                         '${widget.business.name}',
                 maxLines: 1,
               ),
-              actions: _isShop
-                  ? null
-                  : [
-                      IconButton(
-                        key: const ValueKey('bizprod_customer_view'),
-                        tooltip: context.tr('biz_customer_view'),
-                        icon: const Icon(Icons.visibility_outlined),
-                        onPressed: _openCustomerView,
+              actions: [
+                if (!_isShop) ...[
+                  IconButton(
+                    key: const ValueKey('bizprod_customer_view'),
+                    tooltip: context.tr('biz_customer_view'),
+                    icon: const Icon(Icons.visibility_outlined),
+                    onPressed: _openCustomerView,
+                  ),
+                  IconButton(
+                    key: const ValueKey('bizprod_link_qr'),
+                    tooltip: context.tr('biz_link_qr'),
+                    icon: const Icon(Icons.qr_code_2_rounded),
+                    onPressed: _openLink,
+                  ),
+                ],
+                // Оммавий юклаш (эга 2026-11-29): Excel ва расмлар — харита объекти каталоги (сервер эгани текширади).
+                if (!widget.business.isOwnShop && !_blocked)
+                  PopupMenuButton<String>(
+                    key: const ValueKey('bizprod_bulk_menu'),
+                    tooltip: context.tr('bizprod_bulk_menu'),
+                    icon: const Icon(Icons.upload_file_rounded),
+                    onSelected: _openBulk,
+                    itemBuilder: (ctx) => [
+                      PopupMenuItem(
+                        key: const ValueKey('bizprod_bulk_excel'),
+                        value: 'excel',
+                        child: Text(ctx.tr('bizprod_bulk_excel')),
                       ),
-                      IconButton(
-                        key: const ValueKey('bizprod_link_qr'),
-                        tooltip: context.tr('biz_link_qr'),
-                        icon: const Icon(Icons.qr_code_2_rounded),
-                        onPressed: _openLink,
+                      PopupMenuItem(
+                        key: const ValueKey('bizprod_bulk_images'),
+                        value: 'images',
+                        child: Text(ctx.tr('bizprod_bulk_images')),
                       ),
                     ],
+                  ),
+              ],
             ),
       body: Column(
         children: [

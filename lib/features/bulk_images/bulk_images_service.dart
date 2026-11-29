@@ -15,7 +15,10 @@ import 'package:firebase_storage/firebase_storage.dart';
 enum BulkImagesScope {
   wholesale('wholesaleBulkImagesPreview', 'wholesaleBulkImagesConfirm', 7),
   smAdmin('adminSupermarketBulkImagesPreview', 'adminSupermarketBulkImagesConfirm', 1),
-  smPartner('partnerSupermarketBulkImagesPreview', 'partnerSupermarketBulkImagesConfirm', 1);
+  smPartner('partnerSupermarketBulkImagesPreview', 'partnerSupermarketBulkImagesConfirm', 1),
+
+  /// «Менинг бизнесим» каталоги (эга 2026-11-29; заводлар ва ҳар бир харита объекти) — usinessId шарт.
+  business('businessBulkImagesPreview', 'businessBulkImagesConfirm', 7);
 
   const BulkImagesScope(this.previewFn, this.confirmFn, this.maxSlots);
   final String previewFn;
@@ -335,20 +338,22 @@ class BulkImagesService {
     await Future.wait(List.generate(min(4, files.length), (_) => worker()));
   }
 
-  Future<BulkImagesPreview> preview(BulkImagesScope scope, {required String requestId, String? market}) async {
+  /// [businessId] — фақат [BulkImagesScope.business] (сервер эгаликни текширади).
+  Future<BulkImagesPreview> preview(BulkImagesScope scope, {required String requestId, String? market, String? businessId}) async {
     final r = await _functions
         .httpsCallable(scope.previewFn, options: HttpsCallableOptions(timeout: const Duration(seconds: 130)))
         .call<Map<String, dynamic>>({
       'clientRequestId': requestId,
       if (market != null) 'market': market,
+      if (businessId != null) 'businessId': businessId,
     });
     return BulkImagesPreview.fromMap(Map<String, dynamic>.from(r.data));
   }
 
-  Future<BulkImagesResult> confirm(BulkImagesScope scope, String batchId) async {
+  Future<BulkImagesResult> confirm(BulkImagesScope scope, String batchId, {String? businessId}) async {
     final r = await _functions
         .httpsCallable(scope.confirmFn, options: HttpsCallableOptions(timeout: const Duration(seconds: 545)))
-        .call<Map<String, dynamic>>({'batchId': batchId});
+        .call<Map<String, dynamic>>({'batchId': batchId, if (businessId != null) 'businessId': businessId});
     return BulkImagesResult.fromMap(Map<String, dynamic>.from(r.data));
   }
 }
@@ -368,6 +373,8 @@ const kBulkImagesErrorCodes = <String>{
   'SLOT_DUPLICATE', 'FILE_CHANGED', 'IMAGE_NOT_IMAGE', 'IMAGE_PROCESS_FAILED', 'CONCURRENT_CHANGE', 'WRITE_FAILED',
   'NO_FILES', 'TOO_MANY_FILES', 'DAILY_LIMIT', 'BATCH_EXPIRED', 'BATCH_BUSY', 'SELLER_NOT_APPROVED',
   'SHIP_FROM_REQUIRED', 'PARTNER_NOT_APPROVED', 'PERMISSION_DENIED', 'UPLOAD_FAILED', 'UNAUTHENTICATED',
+  // Бизнес каталоги (эга 2026-11-29).
+  'BUSINESS_NOT_FOUND', 'BUSINESS_BLOCKED', 'SHOP_BLOCKED',
 };
 
 String bulkImagesErrorKey(String code) =>

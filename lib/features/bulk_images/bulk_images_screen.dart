@@ -7,7 +7,10 @@ import 'bulk_images_service.dart';
 /// «Расмларни оммавий юклаш» (эга 2026-11-29): файллар/ZIP танлаш → staging'га юклаш (прогресс) → текширув
 /// жадвали (мос / мос эмас / хато) → «Тасдиқлаш» → натижа. Улгуржи/Хитой, супермаркет админи ва ҳамкорида бир хил.
 class BulkImagesScreen extends StatefulWidget {
-  const BulkImagesScreen({super.key, required this.scope, this.market, this.service, this.pickFiles, this.newRequestId});
+  const BulkImagesScreen({super.key, required this.scope, this.market, this.businessId, this.service, this.pickFiles, this.newRequestId});
+
+  /// [BulkImagesScope.business] — шу объект каталоги (эга 2026-11-29).
+  final String? businessId;
 
   final BulkImagesScope scope;
 
@@ -91,7 +94,7 @@ class _BulkImagesScreenState extends State<BulkImagesScreen> {
         onProgress: (done, all) => _busyAs(progress(done, all)),
       );
       _busyAs(checking);
-      final p = await _svc.preview(widget.scope, requestId: requestId, market: widget.market);
+      final p = await _svc.preview(widget.scope, requestId: requestId, market: widget.market, businessId: widget.businessId);
       if (mounted) setState(() => _preview = p);
     });
   }
@@ -101,7 +104,7 @@ class _BulkImagesScreenState extends State<BulkImagesScreen> {
     if (batchId.isEmpty) return;
     await _run(() async {
       _busyAs(context.tr('bimg_importing'));
-      final r = await _svc.confirm(widget.scope, batchId);
+      final r = await _svc.confirm(widget.scope, batchId, businessId: widget.businessId);
       if (!mounted) return;
       setState(() {
         _result = r;
@@ -272,7 +275,8 @@ class _BulkImagesScreenState extends State<BulkImagesScreen> {
           _chip(context.tr('bimg_count_errors'), r.failed, Colors.red),
           if (r.pending > 0) _chip(context.tr('bimg_count_pending'), r.pending, Colors.orange),
         ]),
-        if (widget.scope == BulkImagesScope.wholesale && r.replaced + r.added > 0) ...[
+        if ((widget.scope == BulkImagesScope.wholesale || widget.scope == BulkImagesScope.business) &&
+            r.replaced + r.added > 0) ...[
           const SizedBox(height: 8),
           Text(context.tr('bimg_moderation_note'), textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: Colors.grey.shade700)),
         ],

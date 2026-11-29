@@ -8,9 +8,16 @@ import 'package:cloud_functions/cloud_functions.dart';
 /// (`functions/wholesale_import.js`, default codebase, us-central1). Клиент фақат файлни
 /// юборади ва натижани кўрсатади: текширув, нарх, ҳолат — ҳаммаси серверда (CLAUDE.md 18/44).
 class WholesaleImportService {
-  WholesaleImportService({FirebaseFunctions? functions}) : _fn = functions;
+  WholesaleImportService({FirebaseFunctions? functions, this.businessId}) : _fn = functions;
 
   final FirebaseFunctions? _fn;
+
+  /// «Менинг бизнесим» каталоги (эга 2026-11-29): берилса — `businessCatalogImport*` callable'лари (шу объект,
+  /// `functions/business_catalog_import.js`); бозор эътиборга олинмайди. Қатор/жавоб шакли бир хил.
+  final String? businessId;
+  bool get _biz => businessId != null;
+  String _fnName(String wholesale, String business) => _biz ? business : wholesale;
+  Map<String, Object?> get _bizArg => _biz ? {'businessId': businessId} : const {};
   FirebaseFunctions get _functions => _fn ?? FirebaseFunctions.instance;
 
   /// Сервер чегараси билан бир хил (`LIMITS.maxFileBytes`, эга 2026-11-28: 5 → 7 МБ): катта файл юборилмайди.
@@ -20,8 +27,8 @@ class WholesaleImportService {
 
   Future<({String fileName, Uint8List bytes})> template(String market) async {
     final r = await _functions
-        .httpsCallable('wholesaleImportTemplate')
-        .call<Map<String, dynamic>>({'market': market});
+        .httpsCallable(_fnName('wholesaleImportTemplate', 'businessCatalogImportTemplate'))
+        .call<Map<String, dynamic>>({'market': market, ..._bizArg});
     final d = Map<String, dynamic>.from(r.data);
     return (
       fileName: (d['fileName'] as String?) ?? 'ava_products.xlsx',
@@ -43,22 +50,23 @@ class WholesaleImportService {
     required String requestId,
   }) async {
     final r = await _functions
-        .httpsCallable('wholesaleImportPreview',
+        .httpsCallable(_fnName('wholesaleImportPreview', 'businessCatalogImportPreview'),
             options: HttpsCallableOptions(timeout: const Duration(seconds: 130)))
         .call<Map<String, dynamic>>({
       'market': market,
       'fileName': fileName,
       'fileBase64': base64Encode(bytes),
       'clientRequestId': requestId,
+      ..._bizArg,
     });
     return WholesaleImportPreview.fromMap(Map<String, dynamic>.from(r.data));
   }
 
   Future<WholesaleImportResult> confirm(String batchId) async {
     final r = await _functions
-        .httpsCallable('wholesaleImportConfirm',
+        .httpsCallable(_fnName('wholesaleImportConfirm', 'businessCatalogImportConfirm'),
             options: HttpsCallableOptions(timeout: const Duration(seconds: 545)))
-        .call<Map<String, dynamic>>({'batchId': batchId});
+        .call<Map<String, dynamic>>({'batchId': batchId, ..._bizArg});
     return WholesaleImportResult.fromMap(Map<String, dynamic>.from(r.data));
   }
 }
@@ -210,6 +218,9 @@ const kWholesaleImportErrorCodes = <String>{
   // Файл/сўров даражаси
   'FILE_EMPTY', 'FILE_TOO_LARGE', 'FILE_NOT_XLSX', 'HEADER_MISSING', 'NO_ROWS', 'TOO_MANY_ROWS',
   'DAILY_LIMIT', 'SELLER_NOT_APPROVED', 'SHIP_FROM_REQUIRED', 'BATCH_EXPIRED', 'BATCH_BUSY',
+  // Бизнес каталоги (эга 2026-11-29).
+  'PRICE_UNIT_INVALID', 'KIND_INVALID', 'SKU_NOT_OWNED', 'ITEM_BLOCKED', 'BUSINESS_NOT_FOUND', 'BUSINESS_BLOCKED',
+  'SHOP_BLOCKED',
 };
 
 String wholesaleImportErrorKey(String code) => kWholesaleImportErrorCodes.contains(code)

@@ -262,19 +262,19 @@ void main() {
     });
   });
 
-  testWidgets('админ: «Оила бонуслари» — 2 дастур; қариндошлар чегаралари; текширув; сақлаш', (t) async {
+  // Эга 2026-11-30: «Оила бонуслари» — «AVA бонус» → «Қариндошлар» варағи (FamilyBonusAdminPanel).
+  testWidgets('админ: «Қариндошлар» — 2 дастур; чегаралар, умр бўйи 10 та; текширув; сақлаш', (t) async {
     final api = _Admin();
     await t.binding.setSurfaceSize(const Size(1200, 1800));
     addTearDown(() => t.binding.setSurfaceSize(null));
-    await t.pumpWidget(_app(Scaffold(body: HolidayAdminScreen(api: api, loadTaxonomy: () async => SmTaxonomy.empty, loadOffers: (_) async => const []))));
-    await t.pumpAndSettle();
-    await t.tap(find.text('Оила бонуслари'));
+    await t.pumpWidget(_app(Scaffold(body: FamilyBonusAdminPanel(api: api))));
     await t.pumpAndSettle();
     expect(_k('hb_admin_family_spouse_link'), findsOneWidget);
     expect(_k('hb_admin_family_relative_link'), findsOneWidget);
     await t.tap(_k('hb_admin_family_relative_link'));
     await t.pumpAndSettle();
     expect(t.widget<TextField>(_k('hb_admin_family_siblings')).controller!.text, '15');
+    expect(t.widget<TextField>(_k('hb_admin_family_bonus_links')).controller!.text, '10');
     await t.enterText(_k('hb_admin_family_siblings'), '51');
     await t.tap(_k('hb_admin_family_save'));
     await t.pumpAndSettle();
@@ -284,12 +284,15 @@ void main() {
     await t.pumpAndSettle();
     expect(api.saved.single.$1, 'relative_link');
     expect(api.saved.single.$2.toMap('relative_link')['maxSiblings'], 15);
+    expect(api.saved.single.$2.toMap('relative_link')['maxBonusLinks'], 10);
+    expect(api.saved.single.$2.toMap('spouse_link').containsKey('maxBonusLinks'), isFalse);
     expect(api.saved.single.$2.toMap('spouse_link').containsKey('maxSiblings'), isFalse);
     await t.tap(_k('hb_admin_family_spouse_link'));
     await t.pumpAndSettle();
     expect(t.widget<TextField>(_k('hb_admin_family_amount')).controller!.text, '10000', reason: 'сукут 10 000');
     expect(_k('hb_admin_family_siblings'), findsNothing);
     expect(familyBonusProblems('relative_link', const FamilyBonusProgram(maxParents: 11)), contains('Ота-она чегараси 0–10.'));
+    expect(familyBonusProblems('relative_link', const FamilyBonusProgram(maxBonusLinks: 0)), contains('Умр бўйи бонус чегараси 1–50.'));
   });
 
   test('fam_* калитлари 3 тилда; uz_Latn янги алифбода', () {

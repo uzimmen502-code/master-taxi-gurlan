@@ -6487,7 +6487,7 @@
   "fam_send_invite": "Taklif yuboriş",
   "fam_invite_sent": "Taklif yuborildi",
   "fam_relatives_title": "Yaqin qarindoşlar",
-  "fam_relative_bonus": "Har bir tasdiqlangan qarindoş uçun ikkingizga ham {amount} AVA bonusi ({days} kun).",
+  "fam_relative_bonus": "Yaqinlaringizni taklif qiling — birgalikda bonus oling! AVA’da hali yöq qarindoşingiz röyxatdan ötib tasdiqlasa — ikkingizga ham {amount} AVA bonusi ({days} kun). 10 kişigaça.",
   "fam_relatives_progress": "Tasdiqlangan: {n}",
   "fam_add_relative": "Qarindoş qöşiş",
   "fam_relation": "U sizga kim",

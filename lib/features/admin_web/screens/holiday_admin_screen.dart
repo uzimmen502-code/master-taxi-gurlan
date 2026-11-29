@@ -32,7 +32,6 @@ class _HolidayAdminScreenState extends State<HolidayAdminScreen> {
   late final AdminHolidayApi _api = widget.api ?? FirebaseAdminHolidayApi();
   List<HolidayOccasion>? _occasions;
   List<HolidayBasket> _baskets = const [];
-  Map<String, FamilyBonusProgram?> _family = const {};
   SmTaxonomy _tx = SmTaxonomy.empty;
   List<SmOffer> _offers = const [];
   String? _error;
@@ -48,7 +47,6 @@ class _HolidayAdminScreenState extends State<HolidayAdminScreen> {
     try {
       final occ = await _api.loadOccasions();
       final b = await _api.loadBaskets();
-      final family = await _api.loadFamilyPrograms();
       final sm = widget.loadTaxonomy == null ? AdminSupermarketService() : null;
       final tx = await (widget.loadTaxonomy?.call() ?? sm!.loadTaxonomyRaw().then(SmTaxonomy.fromMap));
       final offers = await (widget.loadOffers?.call(tx) ?? (sm ?? AdminSupermarketService()).loadOffers(tx));
@@ -56,7 +54,6 @@ class _HolidayAdminScreenState extends State<HolidayAdminScreen> {
       setState(() {
         _occasions = occ;
         _baskets = b;
-        _family = family;
         _tx = tx;
         _offers = offers;
       });
@@ -78,21 +75,16 @@ class _HolidayAdminScreenState extends State<HolidayAdminScreen> {
     if (saved == true) await _load();
   }
 
-  Future<void> _editFamily(String programId) async {
-    final saved = await showDialog<bool>(
-        context: context, builder: (_) => _FamilyBonusDialog(api: _api, programId: programId, initial: _family[programId]));
-    if (saved == true) await _load();
-  }
-
   @override
   Widget build(BuildContext context) {
     final occ = _occasions;
     return DefaultTabController(
-      length: 4,
+      length: 3,
       child: Column(
         children: [
+          // Эга 2026-11-30: «Оила бонуслари» — «AVA бонус» бўлимига кўчди (битта админ экрани).
           const TabBar(
-            tabs: [Tab(text: 'Байрамлар'), Tab(text: 'Саватчалар'), Tab(text: 'Оила бонуслари'), Tab(text: 'Туғилган кун эслатмаси')],
+            tabs: [Tab(text: 'Байрамлар'), Tab(text: 'Саватчалар'), Tab(text: 'Туғилган кун эслатмаси')],
           ),
           Expanded(
             child: _error != null
@@ -159,36 +151,6 @@ class _HolidayAdminScreenState extends State<HolidayAdminScreen> {
                                 ),
                               ),
                           ],
-                        ]),
-                        ListView(padding: const EdgeInsets.all(16), children: [
-                          const Text(
-                            'Эга 2026-11-28: бонус фақат иккинчи томон (AVA фойдаланувчиси) ТАСДИҚЛАГАНДА — ҳар икки томонга. '
-                            'Турмуш ўртоғи — шахсга умрбод бир марта; қариндош (ота, она, ака-ука, опа-сингил) — ҳар тасдиқланган '
-                            'жуфтликда бир марта. Ажратиш бонусни қайтариб олмайди. Фақат Супермаркет (байрам саватчаси ҳам), нақдга ечилмайди. '
-                            'Эски «3 қариндош → бонус» ёпилган.',
-                            style: TextStyle(color: Colors.black54),
-                          ),
-                          const SizedBox(height: 12),
-                          for (final id in kFamilyBonusProgramIds)
-                            Card(
-                              child: ListTile(
-                                key: ValueKey('hb_admin_family_$id'),
-                                title: Text(id == 'spouse_link' ? 'Турмуш ўртоғи (spouse_link)' : 'Қариндошлар (relative_link)'),
-                                subtitle: Text(_family[id] == null
-                                    ? 'Дастур ҳали яратилмаган (OFF)'
-                                    : [
-                                        kHolidayStageLabels[_family[id]!.stage] ?? _family[id]!.stage,
-                                        '${_family[id]!.amount} сўм',
-                                        '${_family[id]!.validityDays} кун',
-                                        'буюртма ≥ ${_family[id]!.minOrderAmount} сўм',
-                                        if (id == 'relative_link') 'ота-она ≤ ${_family[id]!.maxParents}, ака-ука/опа-сингил ≤ ${_family[id]!.maxSiblings}',
-                                        'берилган: ${_family[id]!.grantedCount} та / ${_family[id]!.grantedAmount} сўм',
-                                        'бюджет: ${_family[id]!.budgetTotal} сўм',
-                                      ].join(' · ')),
-                                trailing: const Icon(Icons.edit_outlined),
-                                onTap: () => _editFamily(id),
-                              ),
-                            ),
                         ]),
                         BirthdayPromptAdminPanel(api: widget.birthdayPromptApi),
                       ]),
@@ -834,6 +796,7 @@ class _FamilyBonusDialogState extends State<_FamilyBonusDialog> {
   late final _budget = TextEditingController(text: _p.budgetTotal > 0 ? '${_p.budgetTotal}' : '');
   late final _parents = TextEditingController(text: '${_p.maxParents}');
   late final _siblings = TextEditingController(text: '${_p.maxSiblings}');
+  late final _bonusLinks = TextEditingController(text: '${_p.maxBonusLinks}');
   late final _internal = TextEditingController(text: _p.internalPhones.join(', '));
   late final _pilot = TextEditingController(text: _p.pilotDistrictIds.join(', '));
   final _reason = TextEditingController();
@@ -858,6 +821,7 @@ class _FamilyBonusDialogState extends State<_FamilyBonusDialog> {
       budgetTotal: _int(_budget),
       maxParents: _rel ? _int(_parents) : 2,
       maxSiblings: _rel ? _int(_siblings) : 15,
+      maxBonusLinks: _rel ? _int(_bonusLinks) : 10,
     );
     final errs = familyBonusProblems(widget.programId, p);
     setState(() => _errors = errs);
@@ -905,6 +869,7 @@ class _FamilyBonusDialogState extends State<_FamilyBonusDialog> {
               if (_rel) ...[
                 _f(_parents, 'Ота-она чегараси (сукут 2)', key: const ValueKey('hb_admin_family_parents')),
                 _f(_siblings, 'Ака-ука/опа-сингил чегараси (сукут 15)', key: const ValueKey('hb_admin_family_siblings')),
+                _f(_bonusLinks, 'Умр бўйи бонус чегараси — таклиф қилган + таклиф қилинган (сукут 10)', key: const ValueKey('hb_admin_family_bonus_links')),
               ],
               _f(_internal, 'Ички синов рақамлари (998…, вергул билан)', digits: false),
               _f(_pilot, 'Пилот туман ID лари (вергул билан)', digits: false),
@@ -918,4 +883,87 @@ class _FamilyBonusDialogState extends State<_FamilyBonusDialog> {
           FilledButton(key: const ValueKey('hb_admin_family_save'), onPressed: _saving ? null : _save, child: const Text('Сақлаш')),
         ],
       );
+}
+
+/// «AVA бонус» → «Қариндошлар» (эга 2026-11-30; аввал «Байрам саватчаси» ичида эди): турмуш ўртоғи ва қариндош
+/// бонус дастурлари, ўз юкланиши билан.
+class FamilyBonusAdminPanel extends StatefulWidget {
+  const FamilyBonusAdminPanel({super.key, this.api});
+
+  final AdminHolidayApi? api;
+
+  @override
+  State<FamilyBonusAdminPanel> createState() => _FamilyBonusAdminPanelState();
+}
+
+class _FamilyBonusAdminPanelState extends State<FamilyBonusAdminPanel> {
+  late final AdminHolidayApi _api = widget.api ?? FirebaseAdminHolidayApi();
+  Map<String, FamilyBonusProgram?>? _family;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _error = null);
+    try {
+      final f = await _api.loadFamilyPrograms();
+      if (mounted) setState(() => _family = f);
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Юклаб бўлмади: $e');
+    }
+  }
+
+  Future<void> _editFamily(String programId) async {
+    final saved = await showDialog<bool>(
+        context: context, builder: (_) => _FamilyBonusDialog(api: _api, programId: programId, initial: _family?[programId]));
+    if (saved == true) await _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_error != null) {
+      return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Text(_error!),
+        TextButton(onPressed: _load, child: const Text('Қайта уриниш')),
+      ]));
+    }
+    final family = _family;
+    if (family == null) return const Center(child: CircularProgressIndicator());
+    final _family0 = family;
+    return ListView(padding: const EdgeInsets.all(16), children: [
+                          const Text(
+                            '«Яқинларингизни таклиф қилинг — биргаликда бонус олинг!» Бонус фақат иккинчи томон ТАСДИҚЛАГАНДА — ҳар икки томонга '
+                            'дарров. Турмуш ўртоғи — шахсга умрбод бир марта. Қариндош — фақат таклифдан КЕЙИН рўйхатдан ўтган одам билан, '
+                            'бир шахсга умр бўйи жами 10 та (таклиф қилган + таклиф қилинган), битта қурилма — битта шахс. Ажратиш бонусни '
+                            'қайтариб олмайди, қайта бермайди. Фақат Супермаркет ва Байрам саватчаси, нақдга ечилмайди. Вилоят бюджети — '
+                            '«Вилоят бюджети» варағида.',
+                            style: TextStyle(color: Colors.black54),
+                          ),
+                          const SizedBox(height: 12),
+                          for (final id in kFamilyBonusProgramIds)
+                            Card(
+                              child: ListTile(
+                                key: ValueKey('hb_admin_family_$id'),
+                                title: Text(id == 'spouse_link' ? 'Турмуш ўртоғи (spouse_link)' : 'Қариндошлар (relative_link)'),
+                                subtitle: Text(_family0[id] == null
+                                    ? 'Дастур ҳали яратилмаган (OFF)'
+                                    : [
+                                        kHolidayStageLabels[_family0[id]!.stage] ?? _family0[id]!.stage,
+                                        '${_family0[id]!.amount} сўм',
+                                        '${_family0[id]!.validityDays} кун',
+                                        'буюртма ≥ ${_family0[id]!.minOrderAmount} сўм',
+                                        if (id == 'relative_link') 'ота-она ≤ ${_family0[id]!.maxParents}, ака-ука/опа-сингил ≤ ${_family0[id]!.maxSiblings}, умр бўйи ≤ ${_family0[id]!.maxBonusLinks}',
+                                        'берилган: ${_family0[id]!.grantedCount} та / ${_family0[id]!.grantedAmount} сўм',
+                                        'бюджет: ${_family0[id]!.budgetTotal} сўм',
+                                      ].join(' · ')),
+                                trailing: const Icon(Icons.edit_outlined),
+                                onTap: () => _editFamily(id),
+                              ),
+                            ),
+                        ]);
+  }
 }

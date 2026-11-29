@@ -1,0 +1,157 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../../core/utils/formatters.dart';
+import '../../car_insurance/car_insurance_service.dart';
+import '../services/admin_incentives_service.dart';
+import 'car_insurance_admin_screen.dart';
+import 'holiday_admin_screen.dart';
+import 'incentive_programs_admin_screen.dart';
+
+/// Админ — «AVA бонус» (эга 2026-11-30: аёллар, машина эгалари ва қариндошларга бериладиган бонуслар битта «AVA бонус»
+/// дастурида: битта ном, битта админ экрани, ҳар вилоятга 200 млрд сўмлик битта умумий бюджет).
+/// Ёзиш йўллари ўзгармади: рағбат дастурлари, оила бонуслари, машина кампанияси — ўз callable'лари (admin_audit).
+class AvaBonusAdminScreen extends StatelessWidget {
+  const AvaBonusAdminScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) => const DefaultTabController(
+        length: 4,
+        child: Scaffold(
+          appBar: _Bar(),
+          body: TabBarView(children: [
+            IncentiveProgramsAdminScreen(),
+            FamilyBonusAdminPanel(),
+            _CarTab(),
+            RegionBudgetsPanel(),
+          ]),
+        ),
+      );
+}
+
+class _Bar extends StatelessWidget implements PreferredSizeWidget {
+  const _Bar();
+
+  @override
+  Size get preferredSize => const Size.fromHeight(kToolbarHeight + kTextTabBarHeight);
+
+  @override
+  Widget build(BuildContext context) => AppBar(
+        title: const Text('AVA бонус'),
+        bottom: const TabBar(tabs: [
+          Tab(key: ValueKey('ava_bonus_tab_programs'), text: 'Аёллар ва дастурлар'),
+          Tab(key: ValueKey('ava_bonus_tab_family'), text: 'Қариндошлар'),
+          Tab(key: ValueKey('ava_bonus_tab_car'), text: 'Машина эгалари'),
+          Tab(key: ValueKey('ava_bonus_tab_regions'), text: 'Вилоят бюджети'),
+        ]),
+      );
+}
+
+class _CarTab extends StatelessWidget {
+  const _CarTab();
+
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const Padding(
+          padding: EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: Text(
+            'Машинани рўйхатга олган одам бирини танлайди: А) AVA бонуси (сукут 100 000 сўм — шина, мой, аккумулятор ва '
+            'Супермаркет + саватча) ёки Б) AVA Сервис марказида мой алмаштириш — кейинги суғуртага чегирма '
+            '(1 марта 25 %, 2 марта 50 %, 3 марта 75 %, 4 марта 100 %). Бонус вилоят бюджетидан.',
+            style: TextStyle(color: Colors.black54),
+          ),
+        ),
+        Expanded(child: InsuranceSettingsAdminTab(service: CarInsuranceService())),
+      ]);
+}
+
+/// Вилоятлар бўйича: чегара, берилган, қолган; чегарани ўзгартириш (сабаб билан, admin_audit).
+class RegionBudgetsPanel extends StatefulWidget {
+  const RegionBudgetsPanel({super.key, this.service});
+
+  final AdminIncentivesService? service;
+
+  @override
+  State<RegionBudgetsPanel> createState() => _RegionBudgetsPanelState();
+}
+
+class _RegionBudgetsPanelState extends State<RegionBudgetsPanel> {
+  late final AdminIncentivesService _svc = widget.service ?? AdminIncentivesService();
+  ({int defaultBudget, List<RegionBudget> regions})? _data;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _error = null);
+    try {
+      final d = await _svc.regionBudgets();
+      if (mounted) setState(() => _data = d);
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Юклаб бўлмади. Қайта уриниб кўринг.');
+    }
+  }
+
+  Future<void> _edit(String regionKey, int current) async {
+    final budget = TextEditingController(text: '$current');
+    final reason = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Бюджет: ${regionKey == '_none' ? 'вилояти номаълум' : regionKey}'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(
+            key: const ValueKey('region_budget_amount'),
+            controller: budget,
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            decoration: const InputDecoration(labelText: 'Чегара, сўм'),
+          ),
+          TextField(controller: reason, decoration: const InputDecoration(labelText: 'Сабаб (мажбурий)')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Бекор')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Сақлаш')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await _svc.setRegionBudget(regionKey, int.tryParse(budget.text) ?? 0, reason.text.trim());
+      await _load();
+    } catch (e) {
+      messenger.showSnackBar(const SnackBar(content: Text('Сақлаб бўлмади: чегара берилгандан кам бўлмасин, сабаб ёзилсин.')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_error != null) {
+      return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [Text(_error!), TextButton(onPressed: _load, child: const Text('Қайта уриниш'))]));
+    }
+    final d = _data;
+    if (d == null) return const Center(child: CircularProgressIndicator());
+    return ListView(padding: const EdgeInsets.all(16), children: [
+      Text('Ҳар вилоят учун сукут чегара: ${formatMoney(d.defaultBudget)}. Барча бонуслар (аёллар, машина, қариндош, '
+          'турмуш ўртоғи) битта бюджетдан. Ҳали бонус берилмаган вилоят рўйхатда кўринмайди.',
+          style: const TextStyle(color: Colors.black54)),
+      const SizedBox(height: 12),
+      if (d.regions.isEmpty) const Text('Ҳали бирорта бонус берилмаган.'),
+      for (final r in d.regions)
+        Card(
+          child: ListTile(
+            key: ValueKey('region_budget_${r.regionKey}'),
+            title: Text(r.regionKey == '_none' ? 'Вилояти номаълум' : r.regionKey),
+            subtitle: Text('Берилган: ${formatMoney(r.granted)} (${r.grantedCount} та) · қолган: ${formatMoney(r.left)} · чегара: ${formatMoney(r.budget)}'),
+            trailing: const Icon(Icons.edit_outlined),
+            onTap: () => _edit(r.regionKey, r.budget),
+          ),
+        ),
+    ]);
+  }
+}

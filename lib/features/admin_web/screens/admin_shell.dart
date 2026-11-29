@@ -78,7 +78,7 @@ import 'demand_core_admin_screen.dart';
 import 'ava_service_centers_admin_screen.dart';
 import 'car_insurance_admin_screen.dart';
 import 'tutors_admin_screen.dart';
-import 'incentive_programs_admin_screen.dart';
+import 'ava_bonus_admin_screen.dart';
 import 'service_config_admin_screen.dart';
 import 'splash_taglines_screen.dart';
 import 'users_devices_screen.dart';
@@ -594,9 +594,9 @@ class _AdminShellState extends State<AdminShell> {
     // admin + superadmin (`incentives.js` ADMIN_ROLES) — шунинг учун `users` даражаси.
     _AdminSection(
       group: 'Молия',
-      label: 'Рағбат дастурлари',
+      label: 'AVA бонус',
       icon: Icons.card_giftcard,
-      description: 'Аёллар / машина бонуси · бюджет · фойдаланувчи бўйича',
+      description: 'Аёллар, машина эгалари, қариндошлар бонуси · вилоят бюджети (эга 2026-11-30)',
       access: _SectionAccess.users,
     ),
   ];
@@ -861,8 +861,8 @@ class _AdminShellState extends State<AdminShell> {
     if (section.label == 'Автомобил суғуртаси') {
       return const CarInsuranceAdminScreen();
     }
-    if (section.label == 'Рағбат дастурлари') {
-      return const IncentiveProgramsAdminScreen();
+    if (section.label == 'AVA бонус') {
+      return const AvaBonusAdminScreen();
     }
     if (section.label == 'Харид нархлари') {
       return const ProcurementPricesScreen();

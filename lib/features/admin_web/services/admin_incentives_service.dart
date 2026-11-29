@@ -23,12 +23,46 @@ class AdminIncentivesService {
     await _fns.httpsCallable('adminSetIncentiveStage').call<Object?>({'programId': programId, 'stage': stage});
   }
 
+  /// «AVA бонус» вилоят бюджетлари (эга 2026-11-30: «битта вилоят учун 200 млрд сўм», барча бонуслар учун битта).
+  Future<({int defaultBudget, List<RegionBudget> regions})> regionBudgets() async {
+    final res = await _fns.httpsCallable('adminGetRegionBudgets').call<Object?>(const {});
+    final d = res.data is Map ? res.data as Map : const {};
+    final list = d['regions'] is List ? d['regions'] as List : const [];
+    return (
+      defaultBudget: d['defaultBudget'] is num ? (d['defaultBudget'] as num).toInt() : kDefaultRegionBudget,
+      regions: [for (final r in list) if (r is Map) RegionBudget.fromMap(Map<String, dynamic>.from(r))],
+    );
+  }
+
+  Future<void> setRegionBudget(String regionKey, int budget, String reason) async {
+    await _fns.httpsCallable('adminSetRegionBudget').call<Object?>({'regionKey': regionKey, 'budget': budget, 'reason': reason});
+  }
+
   /// → бекор қилинган қолдиқ (сўм); 0 — аллақачон фаол эмас.
   Future<int> revokeGrant(String grantId, String reason) async {
     final res = await _fns.httpsCallable('adminRevokeIncentiveGrant').call<Object?>({'grantId': grantId, 'reason': reason});
     final d = res.data;
     return d is Map && d['amount'] is num ? (d['amount'] as num).toInt() : 0;
   }
+}
+
+/// Сервер `DEFAULT_REGION_BUDGET` кўзгуси (фақат сервер жавоб бермаганда кўрсатиш учун).
+const kDefaultRegionBudget = 200000000000;
+
+/// Вилоят бюджети қатори (`incentive_region_budgets/{regionKey}`; '_none' — вилояти номаълум).
+class RegionBudget {
+  const RegionBudget({required this.regionKey, required this.budget, required this.granted, this.grantedCount = 0});
+
+  factory RegionBudget.fromMap(Map<String, dynamic> m) {
+    int i(Object? v) => v is num ? v.toInt() : 0;
+    return RegionBudget(regionKey: '${m['regionKey'] ?? ''}', budget: i(m['budget']), granted: i(m['granted']), grantedCount: i(m['grantedCount']));
+  }
+
+  final String regionKey;
+  final int budget;
+  final int granted;
+  final int grantedCount;
+  int get left => budget - granted < 0 ? 0 : budget - granted;
 }
 
 /// «Яқинлар туғилган куни» бонус дастури (сервер 5eb77906 `incentive_programs/relatives_birthdays`, `kind`).
@@ -51,7 +85,8 @@ bool incentiveProgramLocked(String id, Map<String, dynamic> data) =>
 /// Қулф матни: қайси админ бўлимида таҳрирланади (admin_shell ёрлиқлари).
 String incentiveLockedWhere(String id, Map<String, dynamic> data) {
   final kind = '${data['kind'] ?? ''}'.trim();
-  if (id == kCarInsuranceBonusProgramId || kind == kCarInsuranceBonusProgramId) return '«Автомобил суғуртаси» бўлимида';
+  if (id == kCarInsuranceBonusProgramId || kind == kCarInsuranceBonusProgramId) return '«Машина эгалари» варағида';
+  if (kFamilyBonusProgramIds.contains(id) || kFamilyBonusProgramIds.contains(kind)) return '«Қариндошлар» варағида';
   if (kSpecialIncentiveProgramIds.contains(id) || kSpecialIncentiveProgramIds.contains(kind)) return '«Байрам саватчаси» бўлимида';
   return 'ўз бўлимида';
 }

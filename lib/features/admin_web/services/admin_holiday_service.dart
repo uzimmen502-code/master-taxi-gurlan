@@ -219,6 +219,7 @@ class FamilyBonusProgram {
     this.budgetTotal = 0,
     this.maxParents = 2,
     this.maxSiblings = 15,
+    this.maxBonusLinks = 10,
     this.grantedAmount = 0,
     this.grantedCount = 0,
   });
@@ -239,6 +240,9 @@ class FamilyBonusProgram {
   final int budgetTotal;
   final int maxParents;
   final int maxSiblings;
+
+  /// «AVA бонус» (эга 2026-11-30): бир шахсга умр бўйи жами бонусли боғланишлар (таклиф қилган + таклиф қилинган).
+  final int maxBonusLinks;
   final int grantedAmount;
   final int grantedCount;
 
@@ -259,6 +263,7 @@ class FamilyBonusProgram {
       budgetTotal: i(d['budgetTotal'], 0),
       maxParents: i(d['maxParents'], 2),
       maxSiblings: i(d['maxSiblings'], 15),
+      maxBonusLinks: i(d['maxBonusLinks'], 10),
       grantedAmount: i(c['grantedAmount'], 0),
       grantedCount: i(c['grantedCount'], 0),
     );
@@ -276,6 +281,7 @@ class FamilyBonusProgram {
         'budgetTotal': budgetTotal,
         if (programId == 'relative_link') 'maxParents': maxParents,
         if (programId == 'relative_link') 'maxSiblings': maxSiblings,
+        if (programId == 'relative_link') 'maxBonusLinks': maxBonusLinks,
       };
 }
 
@@ -295,4 +301,5 @@ List<String> familyBonusProblems(String programId, FamilyBonusProgram p) => [
       if (p.budgetTotal < (p.amount < 1 ? 1 : p.amount) || p.budgetTotal > 100000000000) 'Умумий бюджет камида битта бонус миқдорича.',
       if (programId == 'relative_link' && (p.maxParents < 0 || p.maxParents > 10)) 'Ота-она чегараси 0–10.',
       if (programId == 'relative_link' && (p.maxSiblings < 0 || p.maxSiblings > 50)) 'Ака-ука/опа-сингил чегараси 0–50.',
+      if (programId == 'relative_link' && (p.maxBonusLinks < 1 || p.maxBonusLinks > 50)) 'Умр бўйи бонус чегараси 1–50.',
     ];

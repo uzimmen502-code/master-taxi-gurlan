@@ -117,8 +117,9 @@ void main() {
       expect(incentiveProgramLocked('relatives_birthdays', const {}), isTrue);
       expect(incentiveProgramLocked('car_200k', _car200k()), isFalse);
       expect(incentiveProgramLocked('women_100k', const {'kind': ''}), isFalse);
-      expect(incentiveLockedWhere('car_insurance_bonus', const {}), contains('Автомобил суғуртаси'));
-      expect(incentiveLockedWhere('spouse_link', const {'kind': 'spouse_link'}), contains('Байрам саватчаси'));
+      // Эга 2026-11-30: «AVA бонус» бўлими варақлари.
+    expect(incentiveLockedWhere('car_insurance_bonus', const {}), contains('Машина эгалари'));
+      expect(incentiveLockedWhere('spouse_link', const {'kind': 'spouse_link'}), contains('Қариндошлар'));
     });
 
     test('«Кимга»: ёш чекловсиз бўлса кўрсатилмайди (0–120 / 0–0 йўқ), «ҳамма» санаси', () {

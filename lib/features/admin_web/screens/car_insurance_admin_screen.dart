@@ -668,6 +668,20 @@ class _TariffTabState extends State<_TariffTab> {
 }
 // ══════════════════ Созламалар (босқич + кампания) ══════════════════
 
+/// «AVA бонус» → «Машина эгалари» (эга 2026-11-30): шу созламалар варағи (кампания: бонус ёки мой дастури).
+class InsuranceSettingsAdminTab extends StatelessWidget {
+  const InsuranceSettingsAdminTab({super.key, required this.service});
+
+  final CarInsuranceService service;
+
+  @override
+  Widget build(BuildContext context) => _SettingsTab(service: service);
+}
+
+/// Машина бонуси туркумлари (сервер `bonusCategories`; маҳсулот `incentiveCategory` / супермаркет бакети).
+const kCarBonusCategoryLabels = <String, String>{'tire': 'Шина', 'oil': 'Мой', 'battery': 'Аккумулятор', 'supermarket': 'Супермаркет + саватча'};
+const kCarBonusDefaultCategories = ['battery', 'oil', 'supermarket', 'tire'];
+
 class _SettingsTab extends StatefulWidget {
   const _SettingsTab({required this.service});
   final CarInsuranceService service;
@@ -698,6 +712,9 @@ class _SettingsTabState extends State<_SettingsTab> {
   final _bonusDays = TextEditingController(text: '60');
   final _bonusShare = TextEditingController(text: '100');
   final _bonusBudget = TextEditingController(text: '10000000');
+
+  /// Эга 2026-11-30: машина бонуси «шина, мой, аккумулятор ва Супермаркет + саватча»да ишлатилади.
+  Set<String> _bonusCats = {...kCarBonusDefaultCategories};
   bool _oil = false;
   final _oilSteps = TextEditingController(text: '1:50, 2:100');
 
@@ -742,6 +759,8 @@ class _SettingsTabState extends State<_SettingsTab> {
         _bonusDays.text = '${c['bonusValidityDays']}';
         _bonusShare.text = '${c['bonusMaxOrderSharePct']}';
         _bonusBudget.text = '${c['bonusBudgetTotal']}';
+      final cats = c['bonusCategories'];
+      _bonusCats = cats is List && cats.isNotEmpty ? {for (final x in cats) '$x'} : <String>{};
       }
       _oil = c['oilEnabled'] == true;
       if (_oil) _oilSteps.text = _steps(c['oilSteps']);
@@ -819,6 +838,21 @@ class _SettingsTabState extends State<_SettingsTab> {
             SizedBox(width: 140, child: TextField(controller: _bonusShare, decoration: const InputDecoration(labelText: 'Буюртмада улуш, %'))),
             SizedBox(width: 160, child: TextField(controller: _bonusBudget, decoration: const InputDecoration(labelText: 'Бюджет, сўм'))),
           ]),
+        if (_bonus)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Wrap(spacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              const Text('Қаерда ишлатилади:'),
+              for (final e in kCarBonusCategoryLabels.entries)
+                FilterChip(
+                  key: ValueKey('ins_bonus_cat_${e.key}'),
+                  label: Text(e.value),
+                  selected: _bonusCats.contains(e.key),
+                  onSelected: (on) => setState(() => on ? _bonusCats.add(e.key) : _bonusCats.remove(e.key)),
+                ),
+              if (_bonusCats.isEmpty) const Text('(ҳеч бири — ҳар қандай маҳсулот)', style: TextStyle(color: Colors.black54)),
+            ]),
+          ),
         SwitchListTile(value: _oil, title: const Text('Б) Мой алмаштириш дастури'), onChanged: (v) => setState(() => _oil = v)),
         if (_oil)
           TextField(
@@ -846,6 +880,7 @@ class _SettingsTabState extends State<_SettingsTab> {
                         'bonusValidityDays': _int(_bonusDays),
                         'bonusMaxOrderSharePct': _int(_bonusShare),
                         'bonusBudgetTotal': _int(_bonusBudget),
+            'bonusCategories': (_bonusCats.toList()..sort()),
                       },
                       'oilEnabled': _oil,
                       if (_oil) 'oilSteps': steps,

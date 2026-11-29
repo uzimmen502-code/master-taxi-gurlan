@@ -30,6 +30,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
+import '../../../core/utils/map_launcher.dart';
 import '../../demand_offer/domain/demand_match.dart';
 import '../../wholesale/models/wholesale_order.dart'
     show
@@ -276,6 +277,16 @@ class _LogisticsLegActionsState extends State<LogisticsLegActions> {
         final cash = _cashToCollect(leg);
         if (cash > 0) {
           children.add(LegCashToCollectBox(amount: cash));
+          children.add(const SizedBox(height: 8));
+        }
+        // Қабул қилувчи нуқтаси (харитада белгиланган, эга 2026-11-29) — сервер уни фақат
+        // посилка олингач (2-поғона) беради; «Харитада очиш» — Google/Yandex навигация.
+        final dLat = match.contact?.dropoffLat;
+        final dLng = match.contact?.dropoffLng;
+        if (dLat != null && dLng != null) {
+          children.add(_secondary(context, 'logistics_recipient_pin_open', () {
+            openMapsNavigation(lat: dLat, lng: dLng);
+          }, key: const ValueKey('leg-dropoff-map')));
           children.add(const SizedBox(height: 8));
         }
         children.add(_primary(context, 'logistics_delivered_btn', () => _proof(delivery: true, leg: leg)));

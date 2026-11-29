@@ -528,6 +528,7 @@ class Shipment {
     this.chain,
     this.legAssignments = const {},
     this.currentLegId = '',
+    this.recipientLocationSet = false,
   });
 
   final String id;
@@ -562,6 +563,10 @@ class Shipment {
 
   /// Ҳозир бажарилаётган бўлак ID'си (сервер `currentLegId`); бўлмаса бўш.
   final String currentLegId;
+
+  /// Қабул қилувчи манзили харитада белгиланганми (сервер `recipientLocationMeta.set`;
+  /// координата бу ҳужжатда ЙЎҚ — `getRecipientLocation` орқали, 40-банд). Эски ҳужжатда `false`.
+  final bool recipientLocationSet;
 
   /// [legIndex] бўлакни ушлаб турган курьер ID'си (маълум бўлмаса `null`).
   String? holderOfLegIndex(int legIndex) {
@@ -607,6 +612,7 @@ class Shipment {
       chain: ShipmentChain.fromMap(asDemandMap(m['chain'])),
       legAssignments: assignments,
       currentLegId: (m['currentLegId'] ?? '').toString(),
+      recipientLocationSet: asDemandMap(m['recipientLocationMeta'])?['set'] == true,
     );
   }
 }
@@ -826,4 +832,41 @@ String logisticsWeightLabel(
   final kg = grams / 1000;
   final text = kg == kg.roundToDouble() ? kg.toStringAsFixed(0) : kg.toStringAsFixed(1);
   return '${text.replaceAll('.', ',')} $kgUnit';
+}
+
+/// Қабул қилувчи манзили — харитада белгиланган нуқта (эга 2026-11-29).
+///
+/// Сервер `shipments/{id}/private/recipient_location` да сақлайди (40-банд) ва
+/// фақат `getRecipientLocation` орқали беради. Нархга таъсир ҚИЛМАЙДИ: зона
+/// матрицадан (вилоят/туман). Текширув (Ўзбекистон чегараси ва б.) — серверда.
+class RecipientPin {
+  const RecipientPin({required this.lat, required this.lng, this.accuracyM});
+
+  final double lat;
+  final double lng;
+  final int? accuracyM;
+
+  Map<String, dynamic> toInput() => <String, dynamic>{
+        'lat': lat,
+        'lng': lng,
+        if (accuracyM != null) 'accuracy': accuracyM,
+      };
+
+  /// Кўрсатиш учун (5 хона ≈ 1 м).
+  String get label => '${lat.toStringAsFixed(5)}, ${lng.toStringAsFixed(5)}';
+
+  /// `getRecipientLocation` жавоби: `{set:false}` → `null`.
+  static RecipientPin? fromResponse(Map<String, dynamic>? m) {
+    if (m == null || m['set'] != true) return null;
+    final lat = toDemandDouble(m['lat']);
+    final lng = toDemandDouble(m['lng']);
+    if (lat == null || lng == null) return null;
+    return RecipientPin(lat: lat, lng: lng, accuracyM: toDemandInt(m['accuracyM']));
+  }
+
+  @override
+  bool operator ==(Object other) => other is RecipientPin && other.lat == lat && other.lng == lng;
+
+  @override
+  int get hashCode => Object.hash(lat, lng);
 }

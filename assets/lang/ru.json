@@ -6898,5 +6898,20 @@
   "adc_until": "до {date}",
   "adc_views": "Просмотры: {n}",
   "adc_ticker_name": "Верхний баннер главного экрана",
-  "adc_ticker_where": "Показывается по очереди в жёлтом баннере вверху главного экрана: заголовок, описание и ваш логотип."
+  "adc_ticker_where": "Показывается по очереди в жёлтом баннере вверху главного экрана: заголовок, описание и ваш логотип.",
+  "logistics_recipient_pin_label": "Адрес получателя на карте",
+  "logistics_recipient_pin_add": "Отметить на карте",
+  "logistics_recipient_pin_hint": "Необязательно. Рекомендуется, чтобы курьер точно нашёл дверь.",
+  "logistics_recipient_pin_title": "Отметьте адрес получателя",
+  "logistics_recipient_pin_set": "Отмечено на карте",
+  "logistics_recipient_pin_none": "Не отмечено",
+  "logistics_recipient_pin_change": "Изменить",
+  "logistics_recipient_pin_remove": "Убрать",
+  "logistics_recipient_pin_open": "Открыть на карте",
+  "logistics_recipient_pin_saved": "Адрес на карте сохранён",
+  "logistics_recipient_pin_removed": "Отметка на карте убрана",
+  "logistics_recipient_pin_open_failed": "Не удалось открыть приложение карт",
+  "logistics_err_recipient_location_invalid": "Неверная точка на карте. Отметьте ещё раз.",
+  "logistics_err_recipient_location_outside": "Точка вне Узбекистана. Отметьте ещё раз.",
+  "logistics_err_recipient_location_locked": "Посылка уже у курьера — адрес изменить нельзя."
 }

@@ -10,11 +10,13 @@ import 'package:flutter/material.dart';
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/utils/map_launcher.dart';
 import '../../../shared/widgets/wallet_topup_ui.dart';
 import '../data/logistics_repository.dart';
 import '../domain/logistics_models.dart';
 import '../ui/logistics_text.dart';
 import '../widgets/chain_status_banner.dart';
+import '../widgets/recipient_location_field.dart';
 import '../widgets/shipment_codes_sheet.dart';
 import 'logistics_home_screen.dart' show LogisticsStatusChip;
 
@@ -24,11 +26,15 @@ class LogisticsOrderScreen extends StatefulWidget {
     required this.orderId,
     required this.ownerId,
     this.repository,
+    this.pinPicker,
   });
 
   final String orderId;
   final String ownerId;
   final LogisticsRepository? repository;
+
+  /// Харита танлагичи (тестда алмаштирилади); `null` — мавжуд MapPickerScreen.
+  final RecipientPinPicker? pinPicker;
 
   @override
   State<LogisticsOrderScreen> createState() => _LogisticsOrderScreenState();
@@ -38,6 +44,7 @@ class _LogisticsOrderScreenState extends State<LogisticsOrderScreen> {
   late final LogisticsRepository _repo = widget.repository ?? LogisticsRepository();
   String? _busyShipmentId;
   bool _cancelling = false;
+  bool _pinBusy = false;
   String? _error;
   bool _errorTopUp = false;
 
@@ -152,7 +159,7 @@ class _LogisticsOrderScreenState extends State<LogisticsOrderScreen> {
               return ListView(
                 padding: const EdgeInsets.all(12),
                 children: [
-                  _orderHeader(context, order),
+                  _orderHeader(context, order, shipments),
                   const SizedBox(height: 12),
                   if (_error != null) ...[
                     WalletInlineError(
@@ -197,7 +204,113 @@ class _LogisticsOrderScreenState extends State<LogisticsOrderScreen> {
     );
   }
 
-  Widget _orderHeader(BuildContext context, LogisticsOrder order) {
+  // ── Қабул қилувчи манзили (харитадаги нуқта, эга 2026-11-29) ─────────
+
+  /// Координата жўнатма ҳужжатида ЙЎҚ (40-банд) — сервердан олинади.
+  Future<RecipientPin?> _loadPin(List<Shipment> shipments) async {
+    final withPin = shipments.where((s) => s.recipientLocationSet).toList();
+    if (withPin.isEmpty) return null;
+    return _repo.recipientLocation(withPin.first.id);
+  }
+
+  Future<void> _openPin(List<Shipment> shipments) => _withPin(() async {
+        final pin = await _loadPin(shipments);
+        if (pin == null) return;
+        final opened = await openMapsNavigation(lat: pin.lat, lng: pin.lng);
+        if (!opened) _snack('logistics_recipient_pin_open_failed');
+      });
+
+  Future<void> _editPin(List<Shipment> shipments) => _withPin(() async {
+        final current = await _loadPin(shipments);
+        if (!mounted) return;
+        final picked = await (widget.pinPicker ?? pickRecipientPinOnMap)(context, current);
+        if (picked == null || picked == current) return;
+        await _repo.setRecipientLocation(orderId: widget.orderId, pin: picked);
+        _snack('logistics_recipient_pin_saved');
+      });
+
+  Future<void> _clearPin() => _withPin(() async {
+        await _repo.setRecipientLocation(orderId: widget.orderId, pin: null);
+        _snack('logistics_recipient_pin_removed');
+      });
+
+  Future<void> _withPin(Future<void> Function() body) async {
+    if (_pinBusy) return;
+    setState(() {
+      _pinBusy = true;
+      _error = null;
+    });
+    try {
+      await body();
+    } catch (e) {
+      if (mounted) _showError(e);
+    } finally {
+      if (mounted) setState(() => _pinBusy = false);
+    }
+  }
+
+  Widget _pinRow(BuildContext context, List<Shipment> shipments) {
+    final c = context.ava;
+    if (shipments.isEmpty) return const SizedBox.shrink();
+    final isSet = shipments.any((s) => s.recipientLocationSet);
+    // Якунланган жўнатмада ўзгартириш йўқ; охирги LEG олингани — серверда
+    // (`recipient_location_locked`).
+    final editable = shipments.every((s) => !s.status.isFinal && s.status != ShipmentStatus.delivered);
+    if (!isSet && !editable) return const SizedBox.shrink();
+    Widget action(String key, String labelKey, IconData icon, VoidCallback onTap, {bool danger = false}) =>
+        TextButton.icon(
+          key: ValueKey(key),
+          onPressed: _pinBusy ? null : onTap,
+          style: TextButton.styleFrom(
+            foregroundColor: danger ? c.danger : c.brand,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            minimumSize: const Size(0, 32),
+            visualDensity: VisualDensity.compact,
+          ),
+          icon: Icon(icon, size: 16),
+          label: Text(context.tr(labelKey), style: const TextStyle(fontSize: 12)),
+        );
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(isSet ? Icons.location_on : Icons.location_off_outlined, size: 13, color: isSet ? c.brand : c.ink3),
+              const SizedBox(width: 6),
+              Text('${context.tr('logistics_recipient_pin_label')}: ', style: TextStyle(fontSize: 12, color: c.ink3)),
+              Expanded(
+                child: Text(
+                  context.tr(isSet ? 'logistics_recipient_pin_set' : 'logistics_recipient_pin_none'),
+                  style: TextStyle(fontSize: 12, color: c.ink),
+                ),
+              ),
+              if (_pinBusy) const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+            ],
+          ),
+          Wrap(
+            spacing: 4,
+            children: [
+              if (isSet)
+                action('order-pin-open', 'logistics_recipient_pin_open', Icons.map_outlined, () => _openPin(shipments)),
+              if (editable)
+                action(
+                  isSet ? 'order-pin-edit' : 'order-pin-add',
+                  isSet ? 'logistics_recipient_pin_change' : 'logistics_recipient_pin_add',
+                  isSet ? Icons.edit_location_alt_outlined : Icons.add_location_alt_outlined,
+                  () => _editPin(shipments),
+                ),
+              if (isSet && editable)
+                action('order-pin-clear', 'logistics_recipient_pin_remove', Icons.close, _clearPin, danger: true),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _orderHeader(BuildContext context, LogisticsOrder order, List<Shipment> shipments) {
     final c = context.ava;
     return Container(
       padding: const EdgeInsets.all(12),
@@ -227,6 +340,7 @@ class _LogisticsOrderScreenState extends State<LogisticsOrderScreen> {
           _row(context, Icons.person_outline, context.tr('logistics_recipient'),
               '${order.recipientName} · +${order.recipientPhone}'),
           if (order.note.isNotEmpty) _row(context, Icons.notes_outlined, context.tr('logistics_note'), order.note),
+          _pinRow(context, shipments),
         ],
       ),
     );

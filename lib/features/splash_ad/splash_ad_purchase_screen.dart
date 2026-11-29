@@ -102,6 +102,23 @@ class SplashBuyTexts {
     'newAd': ['Янги реклама', 'Yangi reklama', 'Новая реклама'],
     'loadFailed': ['Юклаб бўлмади. Қайта уриниб кўринг.', 'Yuklab bölmadi. Qayta urinib köring.', 'Не удалось загрузить. Попробуйте ещё раз.'],
     'retry': ['Қайта уриниш', 'Qayta uriniş', 'Повторить'],
+    // Бош экран тепа банери (эга 2026-11-29) — шу харид оқими, бошқа креатив.
+    'tickerTitle': ['Тепа банерга реклама', 'Tepa bannerga reklama', 'Реклама в верхнем баннере'],
+    'tickerIntro': [
+      'Бош экран тепасидаги банерда навбат билан кўринади (ҳар матн 5 сония). Кўп тўлаганлар кўпроқ кўрсатилади.',
+      'Boş ekran tepasidagi bannerda navbat bilan körinadi (har matn 5 soniya). Köp tölaganlar köproq körsatiladi.',
+      'Показывается по очереди в верхнем баннере главного экрана (каждый текст 5 секунд). Чем выше оплата, тем чаще показ.',
+    ],
+    'tTitle': ['Сарлавҳа (мажбурий, {n} белги)', 'Sarlavha (majburiy, {n} belgi)', 'Заголовок (обязательно, {n} символов)'],
+    'tCaption': ['Изоҳ (ихтиёрий, {n} белги)', 'Izoh (ixtiyoriy, {n} belgi)', 'Описание (необязательно, {n} символов)'],
+    'logoTitle': ['Логотип (ихтиёрий)', 'Logotip (ixtiyoriy)', 'Логотип (необязательно)'],
+    'logo': ['Логотип танлаш', 'Logotip tanlaş', 'Выбрать логотип'],
+    'logoSpec': [
+      'Квадрат расм 256×256 px, PNG ёки JPG, 200 КБ гача. Банер ўнг томонида кичик кўринади.',
+      'Kvadrat rasm 256×256 px, PNG yoki JPG, 200 KB gaça. Banner öng tomonida kiçik körinadi.',
+      'Квадратное изображение 256×256 px, PNG или JPG, до 200 КБ. Показывается небольшим справа в баннере.',
+    ],
+    'needTitle': ['Сарлавҳа ёзинг.', 'Sarlavha yozing.', 'Введите заголовок.'],
   };
 
   static String of(String key, String lang, {Object? n}) {
@@ -134,7 +151,15 @@ class SplashAdPurchaseScreen extends StatefulWidget {
     this.pickImage,
     this.onAdminChat,
     this.myAdsBuilder,
+    this.placement = AdPlacementIds.splash,
   });
+
+  /// [AdPlacementIds] (эга 2026-11-29): `home_top_ticker` — шу оқим, креатив сарлавҳа/изоҳ/логотип/ҳавола.
+  final String placement;
+  bool get isTicker => placement == AdPlacementIds.homeTopTicker;
+
+  static const titleKey = Key('splash-buy-title');
+  static const captionKey = Key('splash-buy-caption');
 
   /// Канон телефон (998…) — расм `ads/{телефон}/` га юкланади.
   final String ownerPhone;
@@ -165,6 +190,9 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
   final String _clientRequestId = const Uuid().v4().replaceAll('-', '');
   final _text = TextEditingController();
   final _link = TextEditingController();
+  final _title = TextEditingController();
+  final _caption = TextEditingController();
+  bool get _ticker => widget.isTicker;
 
   SplashAdPurchaseInfo? _info;
   bool _loadFailed = false;
@@ -194,13 +222,15 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
   void dispose() {
     _text.dispose();
     _link.dispose();
+    _title.dispose();
+    _caption.dispose();
     super.dispose();
   }
 
   Future<void> _load() async {
     setState(() => _loadFailed = false);
     try {
-      final info = await _svc.getInfo();
+      final info = await _svc.getInfo(placement: widget.placement);
       if (!mounted) return;
       setState(() {
         _info = info;
@@ -228,7 +258,7 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
   Future<void> _pick() async {
     final f = widget.pickImage != null
         ? await widget.pickImage!()
-        : await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1440, imageQuality: 80);
+        : await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: _ticker ? 512 : 1440, imageQuality: 80);
     if (f == null) return;
     final bytes = await f.readAsBytes();
     if (!mounted) return;
@@ -243,7 +273,11 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
 
   /// Клиент текшируви — фақат UX учун (сервер барибир текширади).
   String? _validate() {
-    if (_image == null && _text.text.trim().isEmpty) return _t('needContent');
+    if (_ticker) {
+      if (_title.text.trim().isEmpty) return _t('needTitle');
+    } else if (_image == null && _text.text.trim().isEmpty) {
+      return _t('needContent');
+    }
     if (_level == 'district' && _districts.isEmpty) return _t('needArea');
     if (_level == 'region' && _regionId.isEmpty) return _t('needArea');
     final link = _link.text.trim();
@@ -268,8 +302,11 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
       districts: _districts.toList()..sort(),
       regionId: _regionId,
       imageUrl: _image == null ? '' : _uploadedUrl,
-      text: _text.text.trim(),
+      text: _ticker ? '' : _text.text.trim(),
       linkUrl: _link.text.trim(),
+      placement: widget.placement,
+      title: _ticker ? _title.text.trim() : '',
+      caption: _ticker ? _caption.text.trim() : '',
     );
   }
 
@@ -363,7 +400,7 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
     final info = _info;
     return Scaffold(
       appBar: AppBar(
-        title: Text(_t('title')),
+        title: Text(_t(_ticker ? 'tickerTitle' : 'title')),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
@@ -408,7 +445,8 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
       children: [
-        Text(_t('intro', n: AppLaunchSplash.displayDuration.inSeconds), style: TextStyle(color: Theme.of(context).hintColor)),
+        Text(_ticker ? _t('tickerIntro') : _t('intro', n: AppLaunchSplash.displayDuration.inSeconds),
+            style: TextStyle(color: Theme.of(context).hintColor)),
         _section(
           _t('duration'),
           Wrap(spacing: 8, children: [
@@ -471,11 +509,26 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
               ),
           ]),
         ),
+        if (_ticker) ...[
+          const SizedBox(height: 16),
+          TextField(
+            key: SplashAdPurchaseScreen.titleKey,
+            controller: _title,
+            maxLength: TickerAdLimits.title,
+            decoration: InputDecoration(labelText: _t('tTitle', n: TickerAdLimits.title), border: const OutlineInputBorder()),
+          ),
+          TextField(
+            key: SplashAdPurchaseScreen.captionKey,
+            controller: _caption,
+            maxLength: TickerAdLimits.caption,
+            decoration: InputDecoration(labelText: _t('tCaption', n: TickerAdLimits.caption), border: const OutlineInputBorder()),
+          ),
+        ],
         _section(
-          _t('imageTitle'),
+          _t(_ticker ? 'logoTitle' : 'imageTitle'),
           Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(
-              SplashAdTexts.creativeSpec(_lang),
+              _ticker ? _t('logoSpec') : SplashAdTexts.creativeSpec(_lang),
               key: SplashAdPurchaseScreen.creativeSpecKey,
               style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
             ),
@@ -489,7 +542,10 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
                   child: Image.memory(_imageBytes!, height: 96, fit: BoxFit.cover),
                 ),
               ),
-            OutlinedButton.icon(onPressed: _busy ? null : _pick, icon: const Icon(Icons.image_outlined), label: Text(_t('image'))),
+            OutlinedButton.icon(
+                onPressed: _busy ? null : _pick,
+                icon: const Icon(Icons.image_outlined),
+                label: Text(_t(_ticker ? 'logo' : 'image'))),
             if (_imageBytes != null)
               TextButton(
                 onPressed: _busy
@@ -505,12 +561,13 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
           ]),
         ),
         const SizedBox(height: 12),
-        TextField(
-          key: SplashAdPurchaseScreen.textKey,
-          controller: _text,
-          maxLength: 140,
-          decoration: InputDecoration(labelText: _t('text'), border: const OutlineInputBorder()),
-        ),
+        if (!_ticker)
+          TextField(
+            key: SplashAdPurchaseScreen.textKey,
+            controller: _text,
+            maxLength: 140,
+            decoration: InputDecoration(labelText: _t('text'), border: const OutlineInputBorder()),
+          ),
         TextField(
           controller: _link,
           keyboardType: TextInputType.url,

@@ -88,7 +88,17 @@ class TvPublishScreen extends StatefulWidget {
     this.organicOnly = false,
     this.onClipCreated,
     this.adPrefill,
+    this.adPlacement = '',
   });
+
+  /// «Реклама бериш» марказидан (эга 2026-11-29): `home_banner` — пуллик «Эълон» режими, тариф Home
+  /// олдиндан танланган ва «Бош экран банери» изоҳи; `avagram` — пуллик режим, изоҳ билан. Бўш — аввалгидек.
+  /// Таҳрир ([editClip]) ва [organicOnly] да эътиборга олинмайди. Тўлов мантиғи ўзгармайди (`publishTvAd`).
+  final String adPlacement;
+  static const adPlacementHomeBanner = 'home_banner';
+  static const adPlacementAvagram = 'avagram';
+  static const adPlacementIntroKey = ValueKey('tv-ad-placement-intro');
+  static const adHomeTierOffKey = ValueKey('tv-ad-home-tier-off');
 
   /// Берилса — экран пуллик «Эълон» (реклама) режимида очилади ва ном/нарх/тавсиф шундан тўлдирилади
   /// (Бизнес харитаси маҳсулотидан «Реклама қилиш»). Таҳрир ([editClip]) режимида эътиборга олинмайди.
@@ -224,6 +234,11 @@ class _TvPublishScreenState extends State<TvPublishScreen>
       _titleCtrl.text = pre.title;
       _priceCtrl.text = pre.price > 0 ? '${pre.price}' : '';
       _descCtrl.text = pre.description;
+    }
+    if (_fromAdCenter) {
+      _category = 'ad';
+      _categoryTouched = true;
+      if (widget.adPlacement == TvPublishScreen.adPlacementHomeBanner) _adTier = 'home';
     }
     if (widget.organicOnly) {
       _category = TvPublishRules.organicCategory(widget.linkKind);
@@ -458,6 +473,58 @@ class _TvPublishScreenState extends State<TvPublishScreen>
   bool get _categoryLocked {
     final c = widget.editClip?.category;
     return c == 'ad' || c == 'news';
+  }
+
+  /// «Реклама бериш» марказидан пуллик режимда очилдими (таҳрир/органик эмас).
+  bool get _fromAdCenter =>
+      widget.editClip == null &&
+      !widget.organicOnly &&
+      (widget.adPlacement == TvPublishScreen.adPlacementHomeBanner ||
+          widget.adPlacement == TvPublishScreen.adPlacementAvagram);
+
+  /// Марказ танлаган жой изоҳи (тариф пикери устида): қаерда кўриниши; «Бош экран банери»да
+  /// бош экранга тушмайдиган тариф танланса — огоҳлантириш.
+  List<Widget> _adPlacementIntro(BuildContext context) {
+    if (!_fromAdCenter || _category != 'ad') return const [];
+    final home = widget.adPlacement == TvPublishScreen.adPlacementHomeBanner;
+    final c = context.ava;
+    return [
+      Container(
+        key: TvPublishScreen.adPlacementIntroKey,
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: c.brandSoft,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: c.brand),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(home ? Icons.view_carousel_rounded : Icons.play_circle_outline_rounded,
+                color: c.brandText, size: 22),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                context.tr(home ? 'adc_home_intro' : 'adc_avagram_intro'),
+                style: TextStyle(color: c.ink, fontSize: 13, height: 1.3),
+              ),
+            ),
+          ],
+        ),
+      ),
+      if (home && !TvClip.homeAdTiers.contains(_adTier)) ...[
+        const SizedBox(height: 8),
+        Text(
+          context.tr('adc_home_tier_off'),
+          key: TvPublishScreen.adHomeTierOffKey,
+          style: TextStyle(
+              color: Theme.of(context).colorScheme.error,
+              fontWeight: FontWeight.w600,
+              fontSize: 13),
+        ),
+      ],
+      const SizedBox(height: 12),
+    ];
   }
 
   int get _adSelectedPrice {
@@ -1104,6 +1171,7 @@ class _TvPublishScreenState extends State<TvPublishScreen>
                 const SizedBox(height: 16),
               ],
               if (!_isEdit && _category == 'ad') ...[
+                ..._adPlacementIntro(context),
                 TvAdTierPicker(
                   selectedTier: _adTier,
                   selectedDays: _adDurationDays,

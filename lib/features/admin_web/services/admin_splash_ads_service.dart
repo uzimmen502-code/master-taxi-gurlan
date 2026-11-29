@@ -5,9 +5,18 @@ import 'package:cloud_functions/cloud_functions.dart';
 /// (`functions/splash_ads.js`: `adminUpsertSplashAd` / `adminDeleteSplashAd`, `admin_audit`);
 /// `splash_ads` ва `splash_ad_stats` ни админ rules бўйича ўқийди.
 class AdminSplashAdsService {
-  AdminSplashAdsService({FirebaseFunctions? functions, FirebaseFirestore? firestore})
+  AdminSplashAdsService({FirebaseFunctions? functions, FirebaseFirestore? firestore, this.placement = 'splash'})
       : _functions = functions,
         _firestore = firestore;
+
+  /// Пуллик жой (эга 2026-11-29): `splash` | `home_top_ticker` (сервер `splash_ads.js` PLACEMENTS). Ҳар жойнинг
+  /// ўз тарифи ва босқичи; модерация навбати — битта коллекция (`splash_ad_orders`), жой бўйича ажратилади.
+  final String placement;
+  bool get isTicker => placement == 'home_top_ticker';
+  Map<String, Object?> get _p => placement == 'splash' ? const {} : {'placement': placement};
+
+  /// Буюртма шу жойникими (эски буюртмада майдон йўқ = splash).
+  bool ownsOrder(Map<String, dynamic> o) => ('${o['placement'] ?? ''}'.isEmpty ? 'splash' : '${o['placement']}') == placement;
 
   final FirebaseFunctions? _functions;
   final FirebaseFirestore? _firestore;
@@ -57,12 +66,13 @@ class AdminSplashAdsService {
   }
 
   Future<Map<String, dynamic>> settings() async {
-    final r = await _fns.httpsCallable('adminSplashAdGetSettings').call<Object?>({});
+    final r = await _fns.httpsCallable('adminSplashAdGetSettings').call<Object?>(_p);
     return r.data is Map ? Map<String, dynamic>.from(r.data as Map) : <String, dynamic>{};
   }
 
   Future<void> saveConfig({required String stage, required List<String> internalPhones, List<String> pilotDistrictIds = const []}) async {
     await _fns.httpsCallable('adminSplashAdSaveConfig').call<Object?>({
+      ..._p,
       'config': {'stage': stage, 'internalPhones': internalPhones, 'pilotDistrictIds': pilotDistrictIds},
     });
   }
@@ -70,6 +80,7 @@ class AdminSplashAdsService {
   /// Янги ўзгармас тариф версияси (кунлик нарх, бутун сўм) → version.
   Future<int> publishTariff({required int district, required int region, required int republic, String note = ''}) async {
     final r = await _fns.httpsCallable('adminSplashAdPublishTariff').call<Object?>({
+      ..._p,
       'perDay': {'district': district, 'region': region, 'republic': republic},
       'note': note,
     });

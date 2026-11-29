@@ -255,6 +255,8 @@ void main() {
       final adMarkets = src.indexOf('_adCarousel(HomeAdPlacement.markets)');
       final adServices = src.indexOf('_adCarousel(HomeAdPlacement.services)');
       final adTransport = src.indexOf('_adCarousel(HomeAdPlacement.transport)');
+      // Эга 2026-11-29: реклама кўпайса — «Эълон ва хизматлар» олдида 4-карусел (Аралаш тасмасидан кейин).
+      final adBeforeServices = src.indexOf('_adCarousel(HomeAdPlacement.beforeServices)');
       final ads = src.indexOf("ValueKey('home_section_ads_services')");
       final transport = src.indexOf("ValueKey('home_section_transport')");
       final adsStrip = src.indexOf("titleKey: 'home_section_ads'");
@@ -270,8 +272,8 @@ void main() {
       expect(trailing, greaterThan(block));
       expect(trailing + 'titleTrailing: '.length, header);
       // Эга 2026-11-28: реклама каруселлари — «Бозорлар»дан кейин (Аралаш тасмасидан олдин), «Эълон ва хизматлар» ва «Транспорт»дан кейин.
-      final all = [top, confirm, order, ticker, search, block, adMarkets, aralash, ads, adServices, transport, adTransport, adsStrip, ev, biz, avagram];
-      expect(RegExp(r'_adCarousel\(HomeAdPlacement\.').allMatches(src).length, 3);
+      final all = [top, confirm, order, ticker, search, block, adMarkets, aralash, adBeforeServices, ads, adServices, transport, adTransport, adsStrip, ev, biz, avagram];
+      expect(RegExp(r'_adCarousel\(HomeAdPlacement\.').allMatches(src).length, 4);
       // Заводлар / Вакансиялар алоҳида бўлимлари олиб ташланди (карточкалар рўйхатларга кўчди).
       expect(src.contains("ValueKey('home_section_factories')"), isFalse);
       expect(src.contains("ValueKey('home_section_vacancies')"), isFalse);

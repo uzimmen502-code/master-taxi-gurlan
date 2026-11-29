@@ -84,7 +84,7 @@ void main() {
     testWidgets('10 та реклама (чегара) — нуқталар постер энига сиғади, тошиш йўқ', (t) async {
       await _pump(t, HomeAdCarousel(
           placement: HomeAdPlacement.markets,
-          slides: [for (var i = 0; i < HomeAdCarouselFeed.limit; i++) _s('$i')],
+          slides: [for (var i = 0; i < kHomeAdMaxDots; i++) _s('$i')],
           onOpen: (_) {},
           onAdvertise: () {}));
       expect(t.takeException(), isNull);
@@ -92,20 +92,35 @@ void main() {
       await t.pumpWidget(const SizedBox());
     });
 
-    test('автоматик айланиш жойлашув бўйича кечикиш билан (учаласи бир лаҳзада алмашмайди)', () {
-      expect(homeAdCarouselStagger(HomeAdPlacement.markets), 0);
-      expect(homeAdCarouselStagger(HomeAdPlacement.services), closeTo(1 / 3, 1e-9));
-      expect(homeAdCarouselStagger(HomeAdPlacement.transport), closeTo(2 / 3, 1e-9));
+    testWidgets('кўп реклама (чекловсиз, 11+) — нуқталар ўрнида «1 / N» ҳисоблагич, постерга сиғади', (t) async {
+      await _pump(t, HomeAdCarousel(
+          placement: HomeAdPlacement.markets,
+          slides: [for (var i = 0; i < kHomeAdMaxDots + 15; i++) _s('$i')],
+          onOpen: (_) {},
+          onAdvertise: () {}));
+      expect(t.takeException(), isNull);
+      expect(find.byKey(const ValueKey('home_ad_dots_counter')), findsOneWidget);
+      expect(find.byKey(const ValueKey('home_ad_dot_0')), findsNothing);
+      expect(t.getSize(find.byKey(const ValueKey('home_ad_dots'))).width, lessThanOrEqualTo(kHomeAdPosterWidth));
+      await t.pumpWidget(const SizedBox());
     });
 
-    testWidgets('services карусели ⅓ интервалдан кейин биринчи марта ўтади', (t) async {
+    test('автоматик айланиш жойлашув бўйича кечикиш билан (учаласи бир лаҳзада алмашмайди)', () {
+      expect(homeAdCarouselStagger(HomeAdPlacement.markets), 0);
+      // Эга 2026-11-29: 4-карусел (beforeServices) ҳам — 0 / ¼ / ½ / ¾.
+      expect(homeAdCarouselStagger(HomeAdPlacement.services), closeTo(1 / 4, 1e-9));
+      expect(homeAdCarouselStagger(HomeAdPlacement.transport), closeTo(2 / 4, 1e-9));
+      expect(homeAdCarouselStagger(HomeAdPlacement.beforeServices), closeTo(3 / 4, 1e-9));
+    });
+
+    testWidgets('services карусели ¼ интервалдан кейин биринчи марта ўтади', (t) async {
       await _pump(t, HomeAdCarousel(
           placement: HomeAdPlacement.services, slides: [_s('a'), _s('b'), _s('c')], onOpen: (_) {}, onAdvertise: () {}));
       Finder slide(String id) => find.byKey(ValueKey('home_ad_slide_$id'));
       bool visible(String id) => slide(id).evaluate().isNotEmpty && (t.getTopLeft(slide(id)).dx - 16).abs() < 1;
       expect(visible('b'), isTrue);
-      await t.pump(const Duration(milliseconds: 1300));
-      expect(visible('b'), isTrue, reason: '⅓ × 4 с ≈ 1.33 с ҳали ўтмади');
+      await t.pump(const Duration(milliseconds: 900));
+      expect(visible('b'), isTrue, reason: '¼ × 4 с = 1 с ҳали ўтмади (эга 2026-11-29: 4 карусел)');
       await t.pump(const Duration(milliseconds: 100));
       await t.pumpAndSettle();
       expect(visible('c'), isTrue);

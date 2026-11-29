@@ -70,6 +70,23 @@ class SplashAdQuote {
       );
 }
 
+/// Пуллик реклама жойлари (сервер `splash_ads.js` PLACEMENTS; эга 2026-11-29). Бир харид механизми.
+abstract final class AdPlacementIds {
+  /// Илова очилишидаги splash (эски сўровларда майдон йўқ = шу).
+  static const splash = 'splash';
+
+  /// Бош экран тепа банери (ҳамён/баннер жойи).
+  static const homeTopTicker = 'home_top_ticker';
+}
+
+/// Тепа банер креативи чегаралари (сервер `TICKER_LIMITS` билан бир хил). CONFIRMED — эга 2026-11-29 «ҳа»:
+/// сарлавҳа 40, изоҳ 80, логотип 256×256, муддат 1/3/5/7 кун, ҳудуд туман/вилоят/республика; нархни админ қўяди
+/// (тариф қўйилмагунча харид ёпиқ, эга «ок»).
+abstract final class TickerAdLimits {
+  static const title = 40;
+  static const caption = 80;
+}
+
 /// Харид сўрови (сервер шакли).
 class SplashAdPurchaseRequest {
   const SplashAdPurchaseRequest({
@@ -82,6 +99,9 @@ class SplashAdPurchaseRequest {
     this.imageUrl = '',
     this.text = '',
     this.linkUrl = '',
+    this.placement = AdPlacementIds.splash,
+    this.title = '',
+    this.caption = '',
   });
 
   final String clientRequestId;
@@ -90,18 +110,29 @@ class SplashAdPurchaseRequest {
   final String areaLevel;
   final List<String> districts;
   final String regionId;
+
+  /// Splash: расм; тепа банер: кичик логотип.
   final String imageUrl;
   final String text;
   final String linkUrl;
+  final String placement;
+
+  /// Тепа банер: сарлавҳа ва изоҳ.
+  final String title;
+  final String caption;
 
   Map<String, Object?> toMap() => {
         'clientRequestId': clientRequestId,
+        // splash'да майдон юборилмайди — эски сервер ҳам тушунади.
+        if (placement != AdPlacementIds.splash) 'placement': placement,
         'days': days,
         'startDay': startDay,
         'areaLevel': areaLevel,
         if (areaLevel == 'district') 'districts': districts,
         if (areaLevel == 'region') 'regionId': regionId,
-        'creative': {'imageUrl': imageUrl, 'text': text, 'linkUrl': linkUrl},
+        'creative': placement == AdPlacementIds.homeTopTicker
+            ? {'title': title, 'caption': caption, 'logoUrl': imageUrl, 'linkUrl': linkUrl}
+            : {'imageUrl': imageUrl, 'text': text, 'linkUrl': linkUrl},
       };
 }
 
@@ -121,7 +152,15 @@ class SplashAdOrderView {
     this.refundWallet = 0,
     this.imageUrl = '',
     this.text = '',
+    this.placement = AdPlacementIds.splash,
+    this.caption = '',
   });
+
+  /// Сервер `placement` (эски жавобда йўқ = splash).
+  final String placement;
+
+  /// Тепа банер изоҳи ([text] — сарлавҳа).
+  final String caption;
 
   final String orderId;
 
@@ -153,6 +192,8 @@ class SplashAdOrderView {
         refundWallet: m['refund'] is Map ? ((m['refund'] as Map)['wallet'] as num?)?.toInt() ?? 0 : 0,
         imageUrl: '${m['imageUrl'] ?? ''}',
         text: '${m['text'] ?? ''}',
+        placement: '${m['placement'] ?? ''}'.isEmpty ? AdPlacementIds.splash : '${m['placement']}',
+        caption: '${m['caption'] ?? ''}',
       );
 }
 
@@ -195,7 +236,15 @@ class SplashAdPurchaseService {
     }
   }
 
-  Future<SplashAdPurchaseInfo> getInfo() async => SplashAdPurchaseInfo.fromMap(await _call('splashAdGetPurchaseInfo'));
+  /// [placement] — [AdPlacementIds]; splash'да майдон юборилмайди (эски сервер ҳам тушунади).
+  /// Эски сервер `placement` ни билмайди ва splash тарифини қайтаради — жавобда шу жой йўқ бўлса «ёпиқ».
+  Future<SplashAdPurchaseInfo> getInfo({String placement = AdPlacementIds.splash}) async {
+    final m = await _call('splashAdGetPurchaseInfo', {if (placement != AdPlacementIds.splash) 'placement': placement});
+    if (placement != AdPlacementIds.splash && m['placement'] != placement) {
+      return const SplashAdPurchaseInfo(available: false);
+    }
+    return SplashAdPurchaseInfo.fromMap(m);
+  }
 
   Future<SplashAdQuote> quote(SplashAdPurchaseRequest r) async => SplashAdQuote.fromMap(await _call('splashAdQuote', r.toMap()));
 

@@ -7,6 +7,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
 import '../../../models/home_ticker_ad.dart';
+import '../../ad_center/home_ticker_paid.dart';
 
 /// Баннер ўнг томонидаги расм (карнай) — эга чизган (2026-11-20), шаффоф фонли.
 /// ЯГОНА алмаштириш нуқтаси: янги версияни `assets/images/home/` га қўйиб, шу йўлни
@@ -49,14 +50,26 @@ class HomeBannerText {
 ///
 /// Админ матнлари бўлмаса — эга берган сукут матн ([defaultTexts]).
 class HomeInfoTicker extends StatefulWidget {
-  const HomeInfoTicker({super.key, required this.ads, this.random, this.onCta});
+  const HomeInfoTicker({
+    super.key,
+    required this.ads,
+    this.random,
+    this.onCta,
+    this.paidAds = const [],
+    this.onOpenPaid,
+  });
 
   final List<HomeTickerAd> ads;
+
+  /// Пуллик реклама (эга 2026-11-29): админ матнлари орасида, улуши ≤ 50 % ([homeTickerRotation]); «Реклама»
+  /// белгиси билан; босилса — ҳаволаси ([onOpenPaid]), ҳавола йўқ бўлса ҳеч нарса.
+  final List<HomeTickerPaidAd> paidAds;
+  final void Function(HomeTickerPaidAd ad)? onOpenPaid;
 
   /// Тенг устуворликдаги матнларни аралаштириш учун (тестда — seed билан).
   final math.Random? random;
 
-  /// «Эълон бериш →» тугмаси.
+  /// «Реклама бериш →» тугмаси (эга 2026-11-29; аввал «Эълон бериш →»).
   final VoidCallback? onCta;
 
   /// Кўрсатиш тартиби (эга, 2026-10-26: «Устуворлик» ишласин): юқори устуворлик аввал; тенглари ўзаро аралаш.
@@ -108,26 +121,37 @@ class _HomeInfoTickerState extends State<HomeInfoTicker> {
   /// чизилганда баннер бошқа матнга сакраб кетмайди.
   List<HomeTickerAd> _ordered = const [];
 
+  /// Админ + пуллик айланиши ([homeTickerRotation]); `null` — сукут матн.
+  List<HomeTickerItem?> _rotation = const [];
+
   static String _signature(List<HomeTickerAd> ads) =>
       (ads.map((a) => '${a.id}:${a.priority}').toList()..sort()).join('|');
+  static String _paidSignature(List<HomeTickerPaidAd> ads) =>
+      (ads.map((a) => '${a.id}:${a.weight}').toList()..sort()).join('|');
+
+  void _rebuildRotation() => _rotation = homeTickerRotation(_ordered, widget.paidAds);
 
   @override
   void initState() {
     super.initState();
     _ordered = HomeInfoTicker.displayOrder(widget.ads, _random);
+    _rebuildRotation();
     _schedule();
   }
 
   @override
   void didUpdateWidget(covariant HomeInfoTicker old) {
     super.didUpdateWidget(old);
-    if (identical(old.ads, widget.ads)) return;
-    if (_signature(old.ads) == _signature(widget.ads)) {
+    final paidSame = _paidSignature(old.paidAds) == _paidSignature(widget.paidAds);
+    if (identical(old.ads, widget.ads) && paidSame) return;
+    if (_signature(old.ads) == _signature(widget.ads) && paidSame) {
       final byId = {for (final a in widget.ads) a.id: a};
       _ordered = [for (final a in _ordered) byId[a.id] ?? a];
+      _rebuildRotation();
       return;
     }
     _ordered = HomeInfoTicker.displayOrder(widget.ads, _random);
+    _rebuildRotation();
     _index = 0;
     _schedule();
   }
@@ -135,10 +159,10 @@ class _HomeInfoTickerState extends State<HomeInfoTicker> {
   void _schedule() {
     _timer?.cancel();
     _timer = null;
-    if (_ordered.length < 2 || _touching) return;
+    if (_rotation.length < 2 || _touching) return;
     _timer = Timer(HomeInfoTicker.textInterval, () {
       if (!mounted) return;
-      setState(() => _index = (_index + 1) % _ordered.length);
+      setState(() => _index = (_index + 1) % _rotation.length);
       _schedule();
     });
   }
@@ -155,18 +179,23 @@ class _HomeInfoTickerState extends State<HomeInfoTicker> {
     super.dispose();
   }
 
+  HomeTickerItem? get _item => _rotation.isEmpty ? null : _rotation[_index % _rotation.length];
+
   HomeBannerText _current(BuildContext context) {
-    if (_ordered.isEmpty) return HomeInfoTicker.defaultTexts(context).first;
-    final i = _index % _ordered.length;
-    return HomeBannerText.fromAdText(_ordered[i].textFor(context.contentLang));
+    final item = _item;
+    if (item == null) return HomeInfoTicker.defaultTexts(context).first;
+    final paid = item.paid;
+    if (paid != null) return HomeBannerText(paid.title, paid.caption);
+    return HomeBannerText.fromAdText(item.admin!.textFor(context.contentLang));
   }
 
   @override
   Widget build(BuildContext context) {
     final c = context.ava;
     final text = _current(context);
+    final paid = _item?.paid;
     final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    final textKey = ValueKey('banner_text_${_ordered.isEmpty ? 'default' : _index}');
+    final textKey = ValueKey('banner_text_${_rotation.isEmpty ? 'default' : _index}');
 
     return Listener(
       // Тегилганда авто-алмашиш тўхтайди; қўйиб юборилгач қайта 5 с санайди.
@@ -196,7 +225,14 @@ class _HomeInfoTickerState extends State<HomeInfoTicker> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Expanded(
-                          child: ClipRect(
+                          child: GestureDetector(
+                            key: const ValueKey('home_banner_text_tap'),
+                            behavior: HitTestBehavior.opaque,
+                            // Пуллик реклама: босилса — ҳаволаси; ҳавола йўқ ёки админ матни — ҳеч нарса (аввалгидек).
+                            onTap: paid != null && paid.hasLink && widget.onOpenPaid != null
+                                ? () => widget.onOpenPaid!(paid)
+                                : null,
+                            child: ClipRect(
                             child: AnimatedSwitcher(
                               duration: reduceMotion ? Duration.zero : HomeInfoTicker.textAnimation,
                               switchInCurve: Curves.easeOutCubic,
@@ -217,8 +253,9 @@ class _HomeInfoTickerState extends State<HomeInfoTicker> {
                                   child: SlideTransition(position: slide, child: child),
                                 );
                               },
-                              child: _BannerTextBlock(key: textKey, text: text),
+                              child: _BannerTextBlock(key: textKey, text: text, paid: paid != null),
                             ),
+                          ),
                           ),
                         ),
                         const SizedBox(height: 4),
@@ -231,7 +268,10 @@ class _HomeInfoTickerState extends State<HomeInfoTicker> {
                     key: const ValueKey('home_banner_art'),
                     width: artW,
                     height: double.infinity,
-                    child: const _BannerArt(),
+                    // Пуллик реклама логотипи бўлса — карнай ўрнида (кичик, кесилмайди).
+                    child: paid != null && paid.logoUrl.isNotEmpty
+                        ? _PaidLogo(url: paid.logoUrl)
+                        : const _BannerArt(),
                   ),
                 ],
               );
@@ -260,9 +300,12 @@ class _HomeInfoTickerState extends State<HomeInfoTicker> {
   return (titleLines: lines, showCaption: showCaption);
 }
 class _BannerTextBlock extends StatelessWidget {
-  const _BannerTextBlock({super.key, required this.text});
+  const _BannerTextBlock({super.key, required this.text, this.paid = false});
 
   final HomeBannerText text;
+
+  /// Пуллик реклама — кичик «Реклама» белгиси (эга 2026-11-29).
+  final bool paid;
 
   @override
   Widget build(BuildContext context) {
@@ -290,8 +333,32 @@ class _BannerTextBlock extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            text.title,
+          // Пуллик реклама (эга 2026-11-29): кичик «Реклама» белгиси сарлавҳа бошида, ўша қаторда — 86 px
+          // баландлик ва қатор ҳисоби ([homeBannerTextLines]) ўзгармайди. Админ матни — оддий [Text] (аввалгидек).
+          if (!paid)
+            Text(
+              text.title,
+              key: const ValueKey('home_banner_title'),
+              maxLines: fit.titleLines,
+              overflow: TextOverflow.ellipsis,
+              style: titleStyle,
+            )
+          else
+          Text.rich(
+            TextSpan(children: [
+              WidgetSpan(
+                  alignment: PlaceholderAlignment.middle,
+                  child: Container(
+                    key: const ValueKey('home_banner_paid_label'),
+                    margin: const EdgeInsets.only(right: 6),
+                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                    decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(4)),
+                    child: Text(context.tr('tv_ad_label'),
+                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: c.ink2, height: 1.2)),
+                  ),
+                ),
+              TextSpan(text: text.title),
+            ]),
             key: const ValueKey('home_banner_title'),
             maxLines: fit.titleLines,
             overflow: TextOverflow.ellipsis,
@@ -311,6 +378,7 @@ class _BannerTextBlock extends StatelessWidget {
     });
   }
 }
+
 class _CtaButton extends StatelessWidget {
   const _CtaButton({required this.onTap});
 
@@ -337,6 +405,28 @@ class _CtaButton extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Пуллик реклама логотипи (тармоқдан; юкланмаса — карнай).
+class _PaidLogo extends StatelessWidget {
+  const _PaidLogo({required this.url});
+
+  final String url;
+
+  @override
+  Widget build(BuildContext context) => Center(
+        child: ClipRRect(
+          key: const ValueKey('home_banner_paid_logo'),
+          borderRadius: BorderRadius.circular(10),
+          child: Image.network(
+            url,
+            width: 56,
+            height: 56,
+            fit: BoxFit.contain,
+            errorBuilder: (_, __, ___) => const _BannerArt(),
+          ),
+        ),
+      );
 }
 
 class _BannerArt extends StatelessWidget {

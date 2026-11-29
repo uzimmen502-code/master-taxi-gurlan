@@ -58,6 +58,7 @@ import 'core/navigation/app_route_observer.dart';
 import 'core/navigation/home_screen_resolver.dart';
 import 'core/theme/app_theme.dart';
 import 'core/widgets/app_launch_splash.dart';
+import 'features/ad_center/ad_center_screen.dart';
 import 'features/splash_ad/splash_ad_actions.dart';
 import 'features/splash_ad/splash_ad_cache.dart';
 import 'features/splash_ad/splash_ad_prefetcher.dart';
@@ -409,7 +410,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
             onShown: (ad) => unawaited(SplashAdCache.instance.recordImpression(ad.id, DateTime.now())),
             onAdvertise: () {
               final nav = MyApp.navigatorKey.currentState;
-              if (nav != null) unawaited(openSplashAdvertise(nav, lang: splashLang));
+              // Эга 2026-11-29: битта «Реклама бериш» маркази, «Илова очилганда» жойи олдиндан танланган.
+              if (nav != null) unawaited(openAdCenter(nav, AdPlacementKind.splash));
             },
             onOpenAd: (ad) => unawaited(openSplashAdLink(ad)),
             child: MaterialApp(

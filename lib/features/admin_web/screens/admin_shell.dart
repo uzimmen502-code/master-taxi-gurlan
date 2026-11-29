@@ -486,7 +486,13 @@ class _AdminShellState extends State<AdminShell> {
       group: 'AVAGram ва танишув',
       label: 'Splash реклама',
       icon: Icons.campaign_outlined,
-      description: 'Илова очилишидаги 2 сониялик реклама (туман, муддат)',
+      description: 'Илова очилишидаги реклама (туман, муддат)',
+    ),
+    _AdminSection(
+      group: 'AVAGram ва танишув',
+      label: 'Тепа банер рекламаси',
+      icon: Icons.view_day_outlined,
+      description: 'Бош экран тепа банери — пуллик: модерация, тариф (эга 2026-11-29)',
     ),
     _AdminSection(
       group: 'AVAGram ва танишув',
@@ -827,6 +833,9 @@ class _AdminShellState extends State<AdminShell> {
     }
     if (section.label == 'Splash реклама') {
       return const SplashAdsAdminScreen();
+    }
+    if (section.label == 'Тепа банер рекламаси') {
+      return const SplashAdsAdminScreen(placement: 'home_top_ticker');
     }
     if (section.label == '❤️ Танишув') {
       return const DatingModerationScreen();

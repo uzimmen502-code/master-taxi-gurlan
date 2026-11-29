@@ -10,7 +10,6 @@ import '../../tv_market/models/tv_clip.dart';
 import '../../tv_market/repositories/tv_clips_repository.dart';
 import '../../tv_market/widgets/tv_clip_poster.dart';
 import 'ava_section.dart' show kHomeSectionGap;
-import 'home_info_ticker.dart' show kHomeBannerArtAsset;
 
 /// Бош саҳифа реклама каруселлари (эга 2026-11-28): «Бозорлар», «Эълон ва хизматлар»,
 /// «Транспорт ва логистика» бўлимларидан кейин.
@@ -98,25 +97,46 @@ Map<HomeAdPlacement, List<TvClip>> homeAdDistribution(List<TvClip> ads) {
   };
 }
 
-/// «Реклама бериш» ўрни: мегафон расми (banner_megaphone_v1.webp 400×312) нисбати.
-const double kHomeAdPlaceholderArtAspect = 400 / 312;
+/// Эга 2026-11-29: «банер кенглиги экран кенглигидан сал кичикроқ ва марказда жойлашсин, чап ва ўнг томондан
+/// ён томондаги банерлар чети кўриниб турсин». Карта эни = экран × [kHomeAdCardWidthFraction], нисбат
+/// [kHomeAdCardAspect] (эга расмлари 2000×715 ≈ 2,8:1), карталар орасида [kHomeAdCardGap].
+const double kHomeAdCardWidthFraction = 0.88;
+const double kHomeAdCardAspect = 2.8;
+const double kHomeAdCardGap = 8;
 
-/// Эга 2026-11-28 (2): мегафон баннернинг ЧАП четига ёпишган, бутун баландликни тўлдиради;
-/// эни = баландлик × нисбат, лекин тор экранда карта энининг шу улушидан ошмайди (матнга жой).
-const double kHomeAdPlaceholderArtMaxFraction = 0.4;
+/// Кенг экранда (веб/планшет) баннер ҳаддан катта бўлмасин (PROPOSED) — ён карталар кўпроқ кўринади.
+const double kHomeAdCardMaxWidth = 560;
 
-/// Эга 2026-11-28 (3): «Реклама бериш» ўрни splash НАМУНА реклама фони билан бир хил крем ранг
-/// (креатив `house_uz_Latn` фонидан олинган: юқори #FDEEDC → паст #FAE0C2). Фон ёруғ/тўқ
-/// мавзуда ўзгармайди, шунинг учун матн ранги ҳам қатъий тўқ.
+/// Экран энидан карта эни.
+double homeAdCardWidth(double screenWidth) {
+  final w = screenWidth * kHomeAdCardWidthFraction;
+  return w < kHomeAdCardMaxWidth ? w : kHomeAdCardMaxWidth;
+}
+
+/// Экран энидан карусел (карта) баландлиги.
+double homeAdCardHeight(double screenWidth) => homeAdCardWidth(screenWidth) / kHomeAdCardAspect;
+
+/// Расм юкланмаса — splash НАМУНА реклама фони билан бир хил крем ранг (эга 2026-11-28 (3);
+/// креатив `house_uz_Latn` фонидан: юқори #FDEEDC → паст #FAE0C2).
 const Color kHomeAdPlaceholderBgTop = Color(0xFFFDEEDC);
 const Color kHomeAdPlaceholderBgBottom = Color(0xFFFAE0C2);
-const Color kHomeAdPlaceholderInk = Color(0xFF141414);
 
-/// Мегафон эни (карта ўлчамидан).
-double homeAdPlaceholderArtWidth(double cardWidth, double cardHeight) {
-  final natural = cardHeight * kHomeAdPlaceholderArtAspect;
-  final cap = cardWidth * kHomeAdPlaceholderArtMaxFraction;
-  return natural < cap ? natural : cap;
+/// Эга 2026-11-29: «намуна учун реклама банерларига расмлар … ҳар бирига 4 тадан турлича»; эга берган 16 расм
+/// (1120×400 WebP). Устида «Бу ерда сизнинг рекламангиз бўлиши мумкин» ва ўнг пастда «Реклама бериш» тугмаси.
+/// Каруселда пуллик реклама бўлса намуналар кўринмайди.
+const int kHomeAdSamplesPerCarousel = 4;
+
+List<String> homeAdSampleAssets(HomeAdPlacement p) {
+  final key = switch (p) {
+    HomeAdPlacement.markets => 'markets',
+    HomeAdPlacement.services => 'services',
+    HomeAdPlacement.transport => 'transport',
+    HomeAdPlacement.beforeServices => 'before_services',
+  };
+  return [
+    for (var i = 1; i <= kHomeAdSamplesPerCarousel; i++)
+      'assets/images/banners/home_ad_sample_${key}_$i.webp',
+  ];
 }
 
 /// Битта слайд (UI маълумоти; манбадан мустақил — тестланади).
@@ -251,8 +271,8 @@ class HomeAdCarouselFeed {
 const double kHomeAdPosterWidth = 100;
 const double kHomeAdPosterInset = 6;
 
-/// Карусел: 0 реклама — «Бу ерда сизнинг рекламангиз…» + «Реклама бериш»; 1 — статик;
-/// N — ўнгдан чапга автоматик айланади (тегинилганда тўхтайди).
+/// Карусел: 0 реклама — 4 та намуна расм («Бу ерда сизнинг рекламангиз…» + «Реклама бериш»); 1 — статик;
+/// 2+ — ўнгдан чапга автоматик айланади (тегинилганда тўхтайди). Жорий карта марказда, ён карталар чети кўринади.
 class HomeAdCarousel extends StatefulWidget {
   const HomeAdCarousel({
     super.key,
@@ -267,11 +287,6 @@ class HomeAdCarousel extends StatefulWidget {
 
   static const defaultInterval = Duration(seconds: 4);
   static const defaultResumeDelay = Duration(seconds: 8);
-
-  /// UI/UX аудит 2026-11-28: 104 → 112 — «Реклама бериш» матни 360 px экранда 3 қаторда тўлиқ
-  /// сиғади (аввал «…бўли…» деб кесиларди), постер 100×100. Матн масштаби 1.0 га қисилган
-  /// (эга 2026-11-28 «б»), шунинг учун баландлик қатъий.
-  static const height = 112.0;
 
   /// Биринчи юклаш тугамаган — скелет (бўш карта), [slides] эътиборсиз.
   final bool loading;
@@ -303,7 +318,13 @@ class _HomeAdCarouselState extends State<HomeAdCarousel> {
   /// Жорий слайд (индикатор нуқталари учун).
   final ValueNotifier<int> _current = ValueNotifier(0);
 
-  int get _n => widget.slides.length;
+  /// Пуллик реклама йўқ — намуналар айланади.
+  bool get _samples => !widget.loading && widget.slides.isEmpty;
+
+  int get _n => _samples ? kHomeAdSamplesPerCarousel : widget.slides.length;
+
+  /// Контроллер шу [PageController.viewportFraction] билан яратилган (экран эни ўзгарса қайта).
+  double _fraction = 1;
 
   @override
   void initState() {
@@ -314,7 +335,13 @@ class _HomeAdCarouselState extends State<HomeAdCarousel> {
   @override
   void didUpdateWidget(HomeAdCarousel old) {
     super.didUpdateWidget(old);
-    if (old.slides.length != _n || old.interval != widget.interval) _setup();
+    final oldN = (!old.loading && old.slides.isEmpty) ? kHomeAdSamplesPerCarousel : old.slides.length;
+    if (oldN != _n ||
+        old.loading != widget.loading ||
+        (old.slides.isEmpty != widget.slides.isEmpty) ||
+        old.interval != widget.interval) {
+      _setup();
+    }
   }
 
   void _setup() {
@@ -322,10 +349,11 @@ class _HomeAdCarouselState extends State<HomeAdCarousel> {
     _startTimer?.cancel();
     _controller?.dispose();
     _controller = null;
-    if (_n < 2) return;
+    if (widget.loading || _n < 2) return;
     final start = homeAdCarouselStart(widget.placement, _n);
     _current.value = start;
-    _controller = PageController(initialPage: _virtualCycles * _n + start);
+    _controller = PageController(
+        initialPage: _virtualCycles * _n + start, viewportFraction: _fraction);
     // Учала карусел бир лаҳзада алмашмасин (кўз чалғимасин): жойлашув бўйича
     // interval × 0 / ⅓ / ⅔ кечикиш билан бошланади, кейин бир хил интервал.
     final offset = widget.interval * homeAdCarouselStagger(widget.placement);
@@ -375,47 +403,27 @@ class _HomeAdCarouselState extends State<HomeAdCarousel> {
     super.dispose();
   }
 
+  /// Экран эни ўзгарса (айланиш/веб ойна) контроллер янги улуш билан қайта яратилади, жорий слайд сақланади.
+  void _syncFraction(double fraction) {
+    if ((fraction - _fraction).abs() < 1e-6) return;
+    _fraction = fraction;
+    final old = _controller;
+    if (old == null) return;
+    final page = old.hasClients ? (old.page?.round() ?? old.initialPage) : old.initialPage;
+    _controller = PageController(initialPage: page, viewportFraction: fraction);
+    // Эски контроллер PageView'дан кейинги кадрда ажралади — шундан кейин ёпилади.
+    WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+  }
+
+  Widget _card(int idx) => _samples
+      ? _AdSampleCard(
+          index: idx,
+          asset: homeAdSampleAssets(widget.placement)[idx],
+          onAdvertise: widget.onAdvertise)
+      : _AdSlideCard(slide: widget.slides[idx], onTap: () => widget.onOpen(idx));
+
   @override
   Widget build(BuildContext context) {
-    final Widget body;
-    if (widget.loading) {
-      body = const _AdSkeleton();
-    } else if (_n == 0) {
-      body = _AdPlaceholder(onAdvertise: widget.onAdvertise);
-    } else if (_n == 1) {
-      body = _AdSlideCard(
-          slide: widget.slides.first, onTap: () => widget.onOpen(0));
-    } else {
-      body = Listener(
-        onPointerDown: _onDown,
-        onPointerUp: _onUp,
-        onPointerCancel: _onUp,
-        child: Stack(
-          children: [
-            PageView.builder(
-              key: const ValueKey('home_ad_carousel_pages'),
-              controller: _controller,
-              onPageChanged: (i) => _current.value = i % _n,
-              itemBuilder: (context, i) {
-                final idx = i % _n;
-                return _AdSlideCard(
-                    slide: widget.slides[idx], onTap: () => widget.onOpen(idx));
-              },
-            ),
-            // Индикатор (UI/UX аудит 2026-11-28: аввал N та реклама борлиги кўринмасди) — постер пастида,
-            // слайдлар билан бирга сурилмайди; босишни ўтказиб юборади.
-            Positioned(
-              left: kHomeAdPosterInset,
-              width: kHomeAdPosterWidth,
-              bottom: kHomeAdPosterInset + 6,
-              child: IgnorePointer(
-                child: Center(child: _AdDots(count: _n, current: _current)),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
     return Padding(
       key: ValueKey('home_ad_carousel_${widget.placement.name}'),
       // Эга 2026-11-29: бўлимлар орасида ҳаммасида бир хил 12 px.
@@ -423,7 +431,64 @@ class _HomeAdCarouselState extends State<HomeAdCarousel> {
       // Эга 2026-11-28 (б): ёзув телефон шрифти катталигидан қатъи назар бир хил ўлчамда.
       child: MediaQuery.withClampedTextScaling(
         maxScaleFactor: 1.0,
-        child: SizedBox(height: HomeAdCarousel.height, child: body),
+        child: LayoutBuilder(builder: (context, box) {
+          // Бош саҳифа 12/16 px ён ички чети ичида — ён карталар экран четигача кўриниши учун
+          // карусел экран энига чиқарилади (марказ бир хил, ички чет симметрик).
+          final screenW = MediaQuery.sizeOf(context).width;
+          final fullW = screenW > box.maxWidth ? screenW : box.maxWidth;
+          final cardW = homeAdCardWidth(fullW);
+          final h = cardW / kHomeAdCardAspect;
+          final cardLeft = (fullW - cardW) / 2;
+          _syncFraction((cardW + kHomeAdCardGap) / fullW);
+
+          final Widget body;
+          if (widget.loading) {
+            body = Center(child: SizedBox(width: cardW, child: const _AdSkeleton()));
+          } else if (_n == 1) {
+            body = Center(child: SizedBox(width: cardW, child: _card(0)));
+          } else {
+            body = Listener(
+              onPointerDown: _onDown,
+              onPointerUp: _onUp,
+              onPointerCancel: _onUp,
+              child: Stack(
+                children: [
+                  PageView.builder(
+                    key: ValueKey(_samples ? 'home_ad_carousel_samples' : 'home_ad_carousel_pages'),
+                    controller: _controller,
+                    onPageChanged: (i) => _current.value = i % _n,
+                    itemBuilder: (context, i) => Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: kHomeAdCardGap / 2),
+                      child: _card(i % _n),
+                    ),
+                  ),
+                  // Индикатор (UI/UX аудит 2026-11-28) — слайдлар билан сурилмайди, босишни ўтказади.
+                  // Пуллик реклама: постер пастида; намуна: карта чап пастида (матн тепада, тугма ўнгда).
+                  Positioned(
+                    left: cardLeft + (_samples ? 10 : kHomeAdPosterInset),
+                    width: _samples ? null : kHomeAdPosterWidth,
+                    bottom: _samples ? 12 : kHomeAdPosterInset + 6,
+                    child: IgnorePointer(
+                      child: Center(child: _AdDots(count: _n, current: _current)),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }
+          return SizedBox(
+            height: h,
+            child: OverflowBox(
+              minWidth: fullW,
+              maxWidth: fullW,
+              alignment: Alignment.center,
+              child: KeyedSubtree(
+                key: _samples ? const ValueKey('home_ad_placeholder') : null,
+                child: body,
+              ),
+            ),
+          );
+        }),
       ),
     );
   }
@@ -609,106 +674,105 @@ class _AdChip extends StatelessWidget {
   }
 }
 
-class _AdPlaceholder extends StatelessWidget {
-  const _AdPlaceholder({required this.onAdvertise});
+/// Намуна баннер (эга 2026-11-29): эга расми бутун картада; чап тепада «Бу ерда сизнинг рекламангиз бўлиши
+/// мумкин», ўнг пастда «Реклама бериш» тугмаси. Карта ёки тугма босилса — «Реклама бериш» маркази.
+/// Расм устидаги матн ўқилиши учун чап тепадан қорайтириш (расм ранги ҳар хил).
+class _AdSampleCard extends StatelessWidget {
+  const _AdSampleCard({
+    required this.index,
+    required this.asset,
+    required this.onAdvertise,
+  });
 
+  final int index;
+  final String asset;
   final VoidCallback onAdvertise;
 
   @override
   Widget build(BuildContext context) {
     final c = context.ava;
-    final radius = BorderRadius.circular(AvaRadius.card);
+    final title = context.tr('home_ad_slot_title');
     return Material(
-      key: const ValueKey('home_ad_placeholder'),
+      key: ValueKey('home_ad_sample_$index'),
       color: kHomeAdPlaceholderBgTop,
-      shape: RoundedRectangleBorder(
-          borderRadius: radius, side: BorderSide(color: c.line)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AvaRadius.card)),
       clipBehavior: Clip.antiAlias,
-      child: Ink(
-        key: const ValueKey('home_ad_placeholder_bg'),
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [kHomeAdPlaceholderBgTop, kHomeAdPlaceholderBgBottom],
-          ),
-        ),
-        child: InkWell(
-          onTap: onAdvertise,
-          child: LayoutBuilder(
-            builder: (context, box) {
-              // Эга 2026-11-28: юқори баннердаги мегафон расми ЧАПДА, кўзгули (ўнгга — матнга қараган).
-              // Эга 2026-11-28 (2): чап четга ёпишган (ички ораликсиз), бутун баландликни тўлдиради,
-              // бурчакни картанинг Clip.antiAlias и кесади. Тор экранда энни чеклаганда даста томони
-              // (кўзгудан кейин — чап чет) кесилади, оғзи ва товуш чизиқлари кўринади.
-              final artW =
-                  homeAdPlaceholderArtWidth(box.maxWidth, box.maxHeight);
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  SizedBox(
-                    width: artW,
-                    child: Transform.flip(
-                      key: const ValueKey('home_ad_placeholder_art'),
-                      flipX: true,
-                      child: Image.asset(
-                        kHomeBannerArtAsset,
-                        fit: BoxFit.cover,
-                        // Кўзгудан олдинги чап = кўзгудан кейинги ўнг (оғиз томони) — шу сақланади.
-                        alignment: Alignment.centerLeft,
-                        errorBuilder: (_, __, ___) => Icon(
-                            Icons.campaign_rounded,
-                            size: 36,
-                            color: c.brandText),
-                      ),
+      child: Semantics(
+        button: true,
+        label: title,
+        child: LayoutBuilder(
+          builder: (context, box) => Stack(
+            fit: StackFit.expand,
+            children: [
+              Image.asset(
+                asset,
+                key: ValueKey('home_ad_sample_image_$index'),
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [kHomeAdPlaceholderBgTop, kHomeAdPlaceholderBgBottom],
                     ),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(0, 8, 12, 8),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          // UI/UX аудит 2026-11-28: 2 қатор 16 px да эга матни 360 px экранда кесиларди
-                          // («…бўли…») — 3 қатор, 15/1.2 (3 тилда тўлиқ сиғади).
-                          Flexible(
-                            child: Text(
-                              context.tr('home_ad_slot_title'),
-                              key: const ValueKey('home_ad_placeholder_title'),
-                              maxLines: 3,
-                              overflow: TextOverflow.ellipsis,
-                              style: AvaText.homeCardTitle.copyWith(
-                                  color: kHomeAdPlaceholderInk,
-                                  fontSize: 15,
-                                  height: 1.2),
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.centerLeft,
-                            child: FilledButton(
-                              key: const ValueKey('home_ad_placeholder_cta'),
-                              onPressed: onAdvertise,
-                              style: FilledButton.styleFrom(
-                                backgroundColor: c.brand,
-                                foregroundColor: c.brandInk,
-                                visualDensity: VisualDensity.compact,
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              ),
-                              child: Text(context.tr('home_ad_slot_cta'),
-                                  maxLines: 1),
-                            ),
-                          ),
-                        ],
-                      ),
+                ),
+              ),
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment(0.3, 0.7),
+                    colors: [Color(0x99000000), Color(0x00000000)],
+                  ),
+                ),
+              ),
+              Positioned(
+                left: 12,
+                top: 10,
+                width: box.maxWidth * 0.66,
+                child: ExcludeSemantics(
+                  child: Text(
+                    title,
+                    key: ValueKey('home_ad_sample_title_$index'),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: AvaText.homeCardTitle.copyWith(
+                      color: Colors.white,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      height: 1.2,
+                      shadows: const [Shadow(color: Color(0x80000000), blurRadius: 4)],
                     ),
                   ),
-                ],
-              );
-            },
+                ),
+              ),
+              Positioned.fill(
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: InkWell(onTap: onAdvertise),
+                ),
+              ),
+              Positioned(
+                right: 10,
+                bottom: 10,
+                child: FilledButton(
+                  key: ValueKey('home_ad_sample_cta_$index'),
+                  onPressed: onAdvertise,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: c.brand,
+                    foregroundColor: c.brandInk,
+                    visualDensity: VisualDensity.compact,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    elevation: 2,
+                    minimumSize: const Size(0, 30),
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                  ),
+                  child: Text(context.tr('home_ad_slot_cta'), maxLines: 1),
+                ),
+              ),
+            ],
           ),
         ),
       ),

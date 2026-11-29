@@ -4,8 +4,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:ava_gurlan/features/home/widgets/home_ad_carousel.dart';
-import 'package:ava_gurlan/features/home/widgets/home_info_ticker.dart'
-    show kHomeBannerArtAsset;
 import 'package:ava_gurlan/features/tv_market/models/tv_clip.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -34,12 +32,12 @@ TvClip _clip(String id,
 
 Finder _slide(String id) => find.byKey(ValueKey('home_ad_slide_$id'));
 
-/// Экранда тўлиқ кўринаётган слайд (PageView бир вақтда биттасини кўрсатади).
+/// Марказдаги слайд (800 px тест экрани; ён карталар чети ҳам чизилади).
 String? _visible(WidgetTester t) {
   for (final id in ['a', 'b', 'c']) {
     final f = _slide(id);
     if (f.evaluate().isEmpty) continue;
-    if (t.getTopLeft(f).dx.abs() < 1) return id;
+    if ((t.getCenter(f).dx - 400).abs() < 1) return id;
   }
   return null;
 }
@@ -76,54 +74,94 @@ void main() {
   Future<void> unmount(WidgetTester t) => t.pumpWidget(const SizedBox());
 
   testWidgets(
-      '0 реклама — «Бу ерда сизнинг рекламангиз…» + «Реклама бериш», босилса onAdvertise',
+      '0 реклама (эга 2026-11-29) — 4 та намуна расм: матн + «Реклама бериш»; карта ёки тугма → onAdvertise',
       (t) async {
     await pump(t, const []);
     expect(find.byKey(const ValueKey('home_ad_placeholder')), findsOneWidget);
-    expect(find.text('home_ad_slot_title'), findsOneWidget);
-    await t.tap(find.byKey(const ValueKey('home_ad_placeholder_cta')));
-    expect(advertise, 1);
+    expect(find.byKey(const ValueKey('home_ad_carousel_samples')), findsOneWidget);
     expect(find.byKey(const ValueKey('home_ad_carousel_pages')), findsNothing);
+    // Марказдаги карта — markets учун 1-расм.
+    final img = t.widget<Image>(find.byKey(const ValueKey('home_ad_sample_image_0')));
+    expect((img.image as AssetImage).assetName,
+        'assets/images/banners/home_ad_sample_markets_1.webp');
+    expect(img.fit, BoxFit.cover);
+    expect(find.byKey(const ValueKey('home_ad_sample_title_0')), findsOneWidget);
+    // Тугма ўнг пастки бурчакда.
+    final card = t.getRect(find.byKey(const ValueKey('home_ad_sample_0')));
+    final cta = t.getRect(find.byKey(const ValueKey('home_ad_sample_cta_0')));
+    expect(card.right - cta.right, closeTo(10, 0.5));
+    expect(card.bottom - cta.bottom, closeTo(10, 0.5));
+    final title = t.getRect(find.byKey(const ValueKey('home_ad_sample_title_0')));
+    expect(title.left - card.left, closeTo(12, 0.5));
+    expect(title.bottom, lessThan(cta.top), reason: 'матн тугма билан устма-уст тушмайди');
+    // Намуналар ҳам айланади.
+    await t.pump(const Duration(seconds: 4));
+    await t.pumpAndSettle();
+    expect((t.getCenter(find.byKey(const ValueKey('home_ad_sample_1'))).dx - 400).abs(), lessThan(1));
+    await t.tap(find.byKey(const ValueKey('home_ad_sample_cta_1')));
+    expect(advertise, 1);
+    final c1 = t.getRect(find.byKey(const ValueKey('home_ad_sample_1')));
+    await t.tapAt(c1.center);
+    expect(advertise, 2, reason: 'картанинг ўзи ҳам «Реклама бериш»');
     await unmount(t);
   });
 
+  test('homeAdSampleAssets: ҳар карусел 4 та, ҳаммаси турлича, файллар мавжуд', () {
+    final all = <String>[];
+    for (final p in HomeAdPlacement.values) {
+      final a = homeAdSampleAssets(p);
+      expect(a.length, kHomeAdSamplesPerCarousel);
+      all.addAll(a);
+    }
+    expect(all.toSet().length, 16);
+    for (final a in all) {
+      expect(File(a).existsSync(), isTrue, reason: a);
+    }
+  });
+
+  test('homeAdCardWidth/Height: экраннинг 88 %, 2,8:1; кенг экранда 560 чеклов (чегара)', () {
+    expect(homeAdCardWidth(360), closeTo(316.8, 1e-9));
+    expect(homeAdCardHeight(360), closeTo(316.8 / 2.8, 1e-9));
+    expect(homeAdCardWidth(412), closeTo(362.56, 1e-9));
+    expect(homeAdCardWidth(560 / 0.88), closeTo(560, 1e-9));
+    expect(homeAdCardWidth(1200), 560);
+  });
+
   testWidgets(
-      '«Реклама бериш» ўрни (эга 2026-11-28): мегафон чап четга ёпишган, тўла баландлик, кўзгули; матн ва тугма ўнгда; 320 px × 1.5 — тошиш йўқ',
+      'марказда, ён карталар чети кўринади (360 px, бош саҳифа 16 px ички чети ичида ҳам экран четигача)',
       (t) async {
-    await pump(t, const []);
-    final art = find.byKey(const ValueKey('home_ad_placeholder_art'));
-    expect(art, findsOneWidget);
-    expect(t.widget<Transform>(art).transform.storage[0], -1.0,
-        reason: 'горизонтал кўзгу (flipX) — ўнгга қараган');
-    final img =
-        t.widget<Image>(find.descendant(of: art, matching: find.byType(Image)));
-    expect((img.image as AssetImage).assetName, kHomeBannerArtAsset);
-    expect(img.fit, BoxFit.cover, reason: 'баландликни тўлдиради');
-    final card = t.getRect(find.byKey(const ValueKey('home_ad_placeholder')));
-    final artRect = t.getRect(art);
-    final text = t.getRect(find.text('home_ad_slot_title'));
-    final cta =
-        t.getRect(find.byKey(const ValueKey('home_ad_placeholder_cta')));
-    expect(artRect.left, card.left, reason: 'чап четга ёпишган — ораликсиз');
-    expect(artRect.top, card.top, reason: 'юқоридан ораликсиз');
-    expect(artRect.height, card.height, reason: 'тўла баландлик');
-    expect(artRect.right, lessThanOrEqualTo(text.left));
-    expect(artRect.right, lessThanOrEqualTo(cta.left));
-    // 800 px тест экрани: эни = баландлик × нисбат (чекловга етмайди).
-    expect(artRect.width,
-        closeTo(HomeAdCarousel.height * kHomeAdPlaceholderArtAspect, 0.5));
-    // Карта бурчакни кесади (бурчак радиуси бўйича кесиш).
-    final mat =
-        t.widget<Material>(find.byKey(const ValueKey('home_ad_placeholder')));
-    expect(mat.clipBehavior, Clip.antiAlias);
-    // Эга 2026-11-28 (3): фон splash намуна реклама фони билан бир хил крем градиент.
-    final ink =
-        t.widget<Ink>(find.byKey(const ValueKey('home_ad_placeholder_bg')));
-    final grad = (ink.decoration! as BoxDecoration).gradient! as LinearGradient;
-    expect(grad.colors,
-        const [kHomeAdPlaceholderBgTop, kHomeAdPlaceholderBgBottom]);
+    await t.binding.setSurfaceSize(const Size(360, 800));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    await t.pumpWidget(MediaQuery(
+      data: const MediaQueryData(size: Size(360, 800)),
+      child: MaterialApp(
+      home: Scaffold(
+        body: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: HomeAdCarousel(
+              placement: HomeAdPlacement.markets,
+              slides: const [],
+              onOpen: (_) {},
+              onAdvertise: () {}),
+        ),
+      ),
+    )));
+    await t.pump();
+    expect(t.takeException(), isNull);
+    final cur = t.getRect(find.byKey(const ValueKey('home_ad_sample_0')));
+    expect(cur.width, closeTo(316.8, 0.5));
+    expect(cur.height, closeTo(316.8 / 2.8, 0.5));
+    expect(cur.center.dx, closeTo(180, 0.5), reason: 'марказда');
+    final next = t.getRect(find.byKey(const ValueKey('home_ad_sample_1')));
+    final prev = t.getRect(find.byKey(const ValueKey('home_ad_sample_3')));
+    expect(next.left - cur.right, closeTo(kHomeAdCardGap, 0.5));
+    expect(cur.left - prev.right, closeTo(kHomeAdCardGap, 0.5));
+    expect(360 - next.left, closeTo(360 * 0.06 - kHomeAdCardGap, 0.5), reason: 'ўнгда ≈ 13,6 px кўринади');
+    expect(prev.right, closeTo(360 * 0.06 - kHomeAdCardGap, 0.5), reason: 'чапда ≈ 13,6 px кўринади');
     await unmount(t);
-    // Тор экран + катта шрифт.
+  });
+
+  testWidgets('тор экран + катта шрифт (320 px × 1.5) — тошиш йўқ', (t) async {
     await t.binding.setSurfaceSize(const Size(320, 640));
     addTearDown(() => t.binding.setSurfaceSize(null));
     await t.pumpWidget(MediaQuery(
@@ -140,28 +178,10 @@ void main() {
       ),
     ));
     await t.pump();
-    expect(t.takeException(), isNull, reason: 'RenderFlex тошиши йўқ');
-    expect(
-        find.byKey(const ValueKey('home_ad_placeholder_cta')), findsOneWidget);
-    final narrowArt =
-        t.getRect(find.byKey(const ValueKey('home_ad_placeholder_art')));
-    expect(narrowArt.left, 0, reason: 'тор экранда ҳам чап четда');
-    expect(
-        narrowArt.width, closeTo(320 * kHomeAdPlaceholderArtMaxFraction, 0.5),
-        reason: 'тор экранда эн чекланади');
-    expect(narrowArt.height, HomeAdCarousel.height);
+    expect(t.takeException(), isNull, reason: 'тошиш йўқ');
+    expect(find.byKey(const ValueKey('home_ad_sample_cta_0')), findsOneWidget);
     await unmount(t);
   });
-
-  test('homeAdPlaceholderArtWidth: табиий эн, тор картада чеклов (чегара)', () {
-    expect(homeAdPlaceholderArtWidth(800, 104), closeTo(104 * 400 / 312, 1e-9));
-    expect(homeAdPlaceholderArtWidth(320, 104), closeTo(128, 1e-9));
-    final boundary =
-        104 * kHomeAdPlaceholderArtAspect / kHomeAdPlaceholderArtMaxFraction;
-    expect(homeAdPlaceholderArtWidth(boundary, 104),
-        closeTo(104 * kHomeAdPlaceholderArtAspect, 1e-9));
-  });
-
   testWidgets(
       '1 реклама — статик (PageView йўқ, айланмайди); босилса onOpen(0)',
       (t) async {
@@ -183,8 +203,8 @@ void main() {
     await t.pump(const Duration(seconds: 4));
     // Ўтиш пайтида кейинги слайд ЎНГДАН киради (dx > 0), жорийси чапга кетади.
     await t.pump(const Duration(milliseconds: 150));
-    expect(t.getTopLeft(_slide('b')).dx, greaterThan(0));
-    expect(t.getTopLeft(_slide('a')).dx, lessThan(0));
+    expect(t.getCenter(_slide('b')).dx, greaterThan(400));
+    expect(t.getCenter(_slide('a')).dx, lessThan(400));
     await t.pumpAndSettle();
     expect(_visible(t), 'b');
     await t.pump(const Duration(seconds: 4));

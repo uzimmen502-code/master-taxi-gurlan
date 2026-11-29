@@ -324,7 +324,8 @@ void main() {
       final d = homeAdDistribution(ads(1));
       await t.pumpWidget(MaterialApp(
         home: Scaffold(
-          body: Column(children: [
+          // Карусел баландлиги экран энидан (2,8:1) — бош саҳифа каби айлантириладиган.
+          body: SingleChildScrollView(child: Column(children: [
             for (final p in [HomeAdPlacement.markets, HomeAdPlacement.services, HomeAdPlacement.transport])
               HomeAdCarousel(
                 placement: p,
@@ -332,7 +333,7 @@ void main() {
                 onOpen: (_) {},
                 onAdvertise: () {},
               ),
-          ]),
+          ])),
         ),
       ));
       await t.pump();

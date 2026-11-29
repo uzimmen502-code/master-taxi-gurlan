@@ -87,6 +87,13 @@ const AD_KEYS = Object.freeze(['title', 'text', 'imageUrl', 'imageUrls', 'linkUr
  */
 const PLACEMENT_SPLASH = 'splash';
 const PLACEMENT_TICKER = 'home_top_ticker';
+/**
+ * «Бош экран банери» (эга 2026-11-29: «маъқул», «а) кунлик тариф», «б) фақат банер расми», «расм мажбурий»,
+ * «AVA ичидаги дўкони ёки бизнес саҳифаси, бўлмаса ташқи ҳавола», «истаса видео ҳам — видео AVAGram'да, банер нархига
+ * киради», «иккаласи ҳам» — банер босилса саҳифа, «▶ Видео» тугмаси — видео). Оммавий ҳужжат — `home_banner_paid`
+ * (эски иловалар ўқимайди). Аввалги манба (AVAGram Home тарифи клиплари) бош экран каруселларидан ажратилди.
+ */
+const PLACEMENT_HOME_BANNER = 'home_banner';
 const PLACEMENTS = Object.freeze({
   [PLACEMENT_SPLASH]: Object.freeze({
     configDoc: CONFIG_DOC, tariffs: TARIFFS, publicCol: ADS, imageDir: 'platform_images/splash_ads', auditPrefix: 'splash_ad',
@@ -95,7 +102,15 @@ const PLACEMENTS = Object.freeze({
     configDoc: 'home_top_ticker', tariffs: 'home_ticker_ad_tariffs', publicCol: 'home_ticker_paid',
     imageDir: 'platform_images/home_ticker_ads', auditPrefix: 'home_ticker_ad',
   }),
+  [PLACEMENT_HOME_BANNER]: Object.freeze({
+    configDoc: 'home_banner', tariffs: 'home_banner_ad_tariffs', publicCol: 'home_banner_paid',
+    imageDir: 'platform_images/home_banner_ads', auditPrefix: 'home_banner_ad',
+  }),
 });
+/** Банер видеоси (AVAGram клипи) сарлавҳаси чегараси; клип ID си буюртмадан детерминистик (қайта тасдиқ — ўша клип). */
+const HOME_BANNER_LIMITS = Object.freeze({ videoTitle: 80, ownerName: 60 });
+const SHOP_PUBLIC_ID_RE = /^[A-Za-z0-9]{10}$/;
+const bannerClipIdOf = (orderId) => `hb_${orderId}`;
 /** Жой: бўш/йўқ — `splash` (эски мижоз); нотаниш — null. */
 function placementOf(v) {
   if (v === undefined || v === null || v === '') return PLACEMENT_SPLASH;
@@ -160,6 +175,7 @@ const MSG = Object.freeze({
   REASON_REQUIRED: ['Сабабини ёзинг.', 'Sababini yozing.', 'Укажите причину.'],
   TARIFF_INVALID: ['Тариф нотўғри.', 'Tarif notöğri.', 'Неверный тариф.'],
   CONFIG_INVALID: ['Созлама нотўғри.', 'Sozlama notöğri.', 'Неверные настройки.'],
+  TARGET_INVALID: ['Дўкон ёки бизнес саҳифаси топилмади.', 'Dökon yoki biznes sahifasi topilmadi.', 'Магазин или страница бизнеса не найдены.'],
 });
 const messagesOf = (code) => { const m = MSG[code] || MSG.INVALID_REQUEST; return { uz_Cyrl: m[0], uz_Latn: m[1], ru: m[2] }; };
 
@@ -180,6 +196,11 @@ const NOTICE = Object.freeze({
     uz_Cyrl: { title: 'Реклама буюртмаси бекор қилинди', body: 'Буюртмангиз муддатида кўриб чиқилмади. {amount} сўм ҳамёнингизга тўлиқ қайтарилди.' },
     uz_Latn: { title: 'Reklama buyurtmasi bekor qilindi', body: "Buyurtmangiz muddatida körib çiqilmadi. {amount} söm hamyoningizga töliq qaytarildi." },
     ru: { title: 'Заказ рекламы отменён', body: 'Ваш заказ не был рассмотрен вовремя. {amount} сум полностью возвращены в кошелёк.' },
+  },
+  approved_home_banner: {
+    uz_Cyrl: { title: 'Рекламангиз тасдиқланди', body: 'Банерингиз {start} дан {days} кун бош экран каруселларида кўрсатилади.' },
+    uz_Latn: { title: 'Reklamangiz tasdiqlandi', body: 'Banneringiz {start} dan {days} kun boş ekran karusellarida körsatiladi.' },
+    ru: { title: 'Ваша реклама одобрена', body: 'Ваш баннер будет показываться в каруселях главного экрана {days} дн. с {start}.' },
   },
   approved_home_top_ticker: {
     uz_Cyrl: { title: 'Рекламангиз тасдиқланди', body: 'Реклама {start} дан {days} кун бош экран тепа банерида кўрсатилади.' },
@@ -340,10 +361,43 @@ function weightPerDistrict(pricePerDay, units) {
   return Math.min(MAX_WEIGHT, Math.max(1, Number.isFinite(w) ? w : 1));
 }
 
-/** Рекламачи расми фақат ЎЗ `ads/{телефон}/` папкасидан (Storage rules ҳам шуни талаб қилади). */
-function imageOwnedBy(url, key) {
+/** Рекламачи файли фақат ЎЗ `{dir}/{телефон}/` папкасидан (Storage rules ҳам шуни талаб қилади). */
+function storageOwnedBy(url, key, dir) {
   if (typeof url !== 'string' || !url.startsWith(STORAGE_URL_PREFIX) || url.length > LIMITS.imageUrl) return false;
-  return [key, key.slice(3)].some((id) => url.includes(`/o/ads%2F${id}%2F`));
+  return [key, key.slice(3)].some((id) => url.includes(`/o/${dir}%2F${id}%2F`));
+}
+/** Рекламачи расми фақат ЎЗ `ads/{телефон}/` папкасидан. */
+const imageOwnedBy = (url, key) => storageOwnedBy(url, key, 'ads');
+
+/**
+ * Бош экран банери креативи (эга 2026-11-29): расм МАЖБУРИЙ (ўз `ads/{телефон}/` папкасидан; илова 1120×400 га
+ * кесади); босилганда — AVA ичидаги дўкон/бизнес саҳифаси (`publicId`, `shop_links.js` доимий ҳаволаси, телефонсиз)
+ * ЁКИ ташқи https ҳавола — биттаси шарт (иккаласи бўлса — дўкон устун, ҳавола сақланмайди). Ихтиёрий видео
+ * (`tv_clips/{телефон}/` — AVAGram юклаш йўли) — сарлавҳа билан; тасдиқда AVAGram'да оддий реклама клипи бўлади.
+ * `publicId` эгалиги CF ичида (базадан) текширилади ([preparePurchase]).
+ */
+function validateHomeBannerCreative(c, key, errors) {
+  const imageUrl = str(c.imageUrl);
+  if (!imageUrl || !imageOwnedBy(imageUrl, key)) errors.push('imageUrl');
+  const publicId = str(c.publicId);
+  if (publicId && !SHOP_PUBLIC_ID_RE.test(publicId)) errors.push('publicId');
+  const linkUrl = publicId ? '' : str(c.linkUrl);
+  if (linkUrl && (!/^https:\/\/[^\s]+$/.test(linkUrl) || linkUrl.length > LIMITS.linkUrl)) errors.push('linkUrl');
+  if (!publicId && !linkUrl) errors.push('target');
+  let video = null;
+  if (c.video !== undefined && c.video !== null) {
+    const v = isObj(c.video) ? c.video : {};
+    const videoUrl = str(v.videoUrl);
+    const posterUrl = str(v.posterUrl);
+    const title = str(v.title);
+    // Кўрсатиладиган ном (AVAGram'даги каби мижоз беради — `publishTvAd` билан бир хил ишонч даражаси).
+    const ownerName = str(v.ownerName).slice(0, HOME_BANNER_LIMITS.ownerName);
+    if (!storageOwnedBy(videoUrl, key, 'tv_clips')) errors.push('video.videoUrl');
+    if (posterUrl && !storageOwnedBy(posterUrl, key, 'tv_clips')) errors.push('video.posterUrl');
+    if (!title || title.length > HOME_BANNER_LIMITS.videoTitle) errors.push('video.title');
+    video = { videoUrl, posterUrl, title, ownerName };
+  }
+  return { imageUrl, publicId, linkUrl, video };
 }
 
 /**
@@ -388,8 +442,8 @@ function validatePurchase(raw, key, nowMs, placement = PLACEMENT_SPLASH) {
   }
   const c = isObj(raw.creative) ? raw.creative : {};
   const base = { days, startDay, startAtMs, endAtMs: startAtMs + days * DAY_MS, areaLevel, districts, regionId, placement };
-  if (placement === PLACEMENT_TICKER) {
-    const creative = validateTickerCreative(c, key, errors);
+  if (placement === PLACEMENT_TICKER || placement === PLACEMENT_HOME_BANNER) {
+    const creative = placement === PLACEMENT_TICKER ? validateTickerCreative(c, key, errors) : validateHomeBannerCreative(c, key, errors);
     if (errors.length) return { ok: false, errors: [...new Set(errors)], clean: null };
     return { ok: true, errors: [], clean: { ...base, creative } };
   }
@@ -513,8 +567,8 @@ function attachSplashAds(exportsObj, deps) {
    * (такрорий харид чақируви `duplicate` йўлидан қайтади).
    */
   async function notifyModerators(orderId, placement, { amount, days, areaLevel }) {
-    const isTicker = placement === PLACEMENT_TICKER;
-    const where = isTicker ? 'Тепа банер рекламаси' : 'Splash реклама';
+    const where = placement === PLACEMENT_TICKER ? 'Тепа банер рекламаси'
+      : placement === PLACEMENT_HOME_BANNER ? 'Бош экран банер рекламаси' : 'Splash реклама';
     const title = `Янги реклама буюртмаси — ${where}`;
     const body = `${amount} сўм · ${days} кун · ${areaLevel} · модерация кутмоқда`;
     let notified = 0;
@@ -701,6 +755,12 @@ function attachSplashAds(exportsObj, deps) {
       const s = await db.collection('geo_regions').doc(c.regionId).get();
       if (!s.exists || (s.data() || {}).active === false) throw fail('invalid-argument', 'AREA_INVALID');
     }
+    // Бош экран банери: дўкон/бизнес ҳаволаси ЧАҚИРУВЧИНИКИ бўлиши шарт (18-банд — мижозга ишонилмайди): онлайн дўкон
+    // ёки ўз йўналиши; блокланган/бегона/ресторан — рад (ресторан эгалиги бу ерда текширилмайди — PROPOSED).
+    if (c.placement === PLACEMENT_HOME_BANNER && c.creative.publicId) {
+      const r = await (deps.resolvePublicId || require('./shop_links').resolvePublicId)(db, c.creative.publicId);
+      if (!r || !r.available || r.kind === 'restaurant' || r.ownerPhone !== key) throw fail('invalid-argument', 'TARGET_INVALID');
+    }
     const price = priceOf(tariff.perDay, c.areaLevel, c.districts.length, c.days);
     if (!price) throw fail('failed-precondition', 'NOT_AVAILABLE');
     return { c, user, tariff, price };
@@ -721,6 +781,33 @@ function attachSplashAds(exportsObj, deps) {
     } catch (e) {
       log({ action: 'coverageUnits', result: 'error', errorCode: 'GEO_COUNT_FAILED', areaLevel: c.areaLevel });
       return 1;
+    }
+  }
+
+  /**
+   * Банер видеоси (AVAGram клипи) ҳудуди — AVAGram'нинг мавжуд майдонларида (`publishTvAd` шакли, PROPOSED 2026-11-29):
+   *   * туман(лар): `adScope: 'district'`, туман — танланганларнинг биринчиси (AVAGram клипида битта туман бўлади;
+   *     қолганлари умумий лентада кўради);
+   *   * вилоят: `adScope: 'region'` + танланган вилоят; республика: `adScope: 'national'`.
+   * Вилоят/республикада клип тумани — рекламачининг ўз тумани (AVAGram'да ҳам шундай). Номи — `geo_districts.name`.
+   */
+  async function bannerClipGeo(o) {
+    const scope = o.areaLevel === 'district' ? 'district' : o.areaLevel === 'region' ? 'region' : 'national';
+    let districtId = scope === 'district' && Array.isArray(o.districts) && o.districts.length ? String(o.districts[0]) : '';
+    try {
+      if (!districtId) {
+        const u = await userDoc(o.uid);
+        districtId = u && typeof u.data.districtId === 'string' ? u.data.districtId : '';
+      }
+      const g = districtId ? await db.collection('geo_districts').doc(districtId).get() : null;
+      const gd = g && g.exists ? (g.data() || {}) : {};
+      return {
+        adScope: scope, districtId, districtLabel: str(gd.name),
+        regionId: scope === 'region' ? (o.regionId || '') : str(gd.regionId),
+      };
+    } catch (e) {
+      log({ action: 'bannerClipGeo', result: 'error', errorCode: 'GEO_READ_FAILED' });
+      return { adScope: scope, districtId, districtLabel: '', regionId: scope === 'region' ? (o.regionId || '') : '' };
     }
   }
 
@@ -819,6 +906,7 @@ function attachSplashAds(exportsObj, deps) {
         const placement = placementOf(o.placement) || PLACEMENT_SPLASH;
         const cr = o.creative || {};
         const ticker = placement === PLACEMENT_TICKER;
+        const banner = placement === PLACEMENT_HOME_BANNER;
         return {
           // Тасдиқланганда амалдаги давр (тасдиқ вақтидан, эга 2026-11-29 5b); акс ҳолда танланган кун.
           orderId: o.id, placement, status: o.status, days: o.days,
@@ -827,8 +915,9 @@ function attachSplashAds(exportsObj, deps) {
           amount: o.amount, tariffVersion: o.tariffVersion, impressions: imp[o.id] || 0,
           rejectReason: o.rejectReason || '', refund: o.refund || null,
           imageUrl: (ticker ? cr.logoUrl : cr.imageUrl) || '',
-          text: ticker ? (cr.title || '') : ((cr.text || {}).uz_Cyrl || ''),
+          text: ticker ? (cr.title || '') : banner ? ((cr.video && cr.video.title) || '') : ((cr.text || {}).uz_Cyrl || ''),
           caption: ticker ? (cr.caption || '') : '',
+          ...(banner ? { hasVideo: !!cr.video } : {}),
         };
       }),
     };
@@ -899,6 +988,7 @@ function attachSplashAds(exportsObj, deps) {
     const target = decision === 'approve' ? 'approved' : 'rejected';
     const orderRef = db.collection(ORDERS).doc(orderId);
     let publicImageUrl = '';
+    let bannerGeo = null;
     if (decision === 'approve') {
       const pre = await orderRef.get();
       const pp = pre.exists ? (placementOf(pre.data().placement) || PLACEMENT_SPLASH) : PLACEMENT_SPLASH;
@@ -912,6 +1002,7 @@ function attachSplashAds(exportsObj, deps) {
           throw fail('internal', 'INVALID_REQUEST', { errorCode: 'IMAGE_COPY_FAILED' });
         }
       }
+      if (pp === PLACEMENT_HOME_BANNER && pc.video && pre.data().status === 'pending') bannerGeo = await bannerClipGeo(pre.data());
     }
     const res = await db.runTransaction(async (t) => {
       // ── ЎҚИШ ──
@@ -933,7 +1024,34 @@ function attachSplashAds(exportsObj, deps) {
         const cr = o.creative || {};
         const weight = isInt(o.weight, 1, MAX_WEIGHT) ? o.weight : 1;
         // ── ЁЗИШ ── (оммавий ҳужжатда рекламачи телефони йўқ)
-        if (placement === PLACEMENT_TICKER) {
+        if (placement === PLACEMENT_HOME_BANNER) {
+          // Бош экран банери: оммавий ҳужжат ўз коллекциясида; дўкон — `publicId` (телефонсиз), ёки https ҳавола.
+          // Видео бўлса — AVAGram'да ОДДИЙ реклама клипи (эга 2026-11-29 «а»: банер нархига киради, ўша муддат ва
+          // ҳудуд; алоҳида тўлов йўқ). Бошланиш келажакда бўлса — `scheduled`, соатлик иш вақтида `active` қилади.
+          const video = cr.video || null;
+          const clipId = video ? bannerClipIdOf(orderId) : '';
+          const live = win.startAtMs <= now();
+          t.set(db.collection(PLACEMENTS[placement].publicCol).doc(orderId), {
+            imageUrl: publicImageUrl, publicId: cr.publicId || '', linkUrl: cr.linkUrl || '',
+            videoClipId: clipId, videoActive: !!video && live,
+            startAt, endAt, districts, regionIds, areaKeys: areaKeysOf(districts, regionIds),
+            weight, source: 'paid', orderId,
+            active: true, visible: true, version: 1, createdAt: ts(), updatedAt: ts(),
+          });
+          if (video) {
+            const g = bannerGeo || { districtId: '', districtLabel: '', regionId: '', adScope: 'district' };
+            t.set(db.collection('tv_clips').doc(clipId), {
+              videoUrl: video.videoUrl, posterUrl: video.posterUrl || '', title: video.title, price: 0,
+              districtId: g.districtId, districtLabel: g.districtLabel, ...(g.regionId ? { regionId: g.regionId } : {}),
+              ownerPhone: o.uid, ownerName: video.ownerName || '', category: 'ad', description: '',
+              likeCount: 0, commentCount: 0, viewCount: 0,
+              status: live ? 'active' : 'scheduled', activateAt: startAt, expiresAt: endAt,
+              createdAt: ts(), adDurationDays: o.days, adTier: 'basic', adScope: g.adScope,
+              // Телефон кўрсатилмайди (40-банд: рекламачи танламаган); манба — шу банер буюртмаси.
+              showPhone: false, socialConsent: false, processingStatus: 'ready', bannerOrderId: orderId,
+            });
+          }
+        } else if (placement === PLACEMENT_TICKER) {
           // тепа банер: оммавий ҳужжат ўз коллекциясида (эски иловалар ўқимайди).
           t.set(db.collection(PLACEMENTS[placement].publicCol).doc(orderId), {
             title: cr.title || '', caption: cr.caption || '', logoUrl: cr.logoUrl ? publicImageUrl : '', linkUrl: cr.linkUrl || '',
@@ -1018,11 +1136,52 @@ function attachSplashAds(exportsObj, deps) {
     }
     return { scanned, rejected };
   }
+  /**
+   * Бош экран банери видеоси (эга 2026-11-29): бошланиши келажакда бўлган тасдиқланган банернинг AVAGram клипи
+   * `scheduled` бўлиб туради — бошланиш вақти келгач `active` (банерда `videoActive: true` — «▶ Видео» тугмаси
+   * шундан кейин чиқади). Сўров — муддат тугаш иши билан бир хил индекс (visible + endAt). Идемпотент: ҳар банер ўз
+   * транзакциясида қайта текширилади; клип аллақачон `active`/`expired` бўлса — фақат банер белгиси.
+   */
+  async function runActivateBannerVideos(nowMs) {
+    let activated = 0;
+    const snap = await db.collection(PLACEMENTS[PLACEMENT_HOME_BANNER].publicCol)
+      .where('visible', '==', true)
+      .where('endAt', '>', TS.fromMillis(nowMs))
+      .orderBy('endAt')
+      .limit(LIMITS.expireBatch)
+      .get();
+    for (const d of snap.docs) {
+      const x = d.data() || {};
+      if (!x.videoClipId || x.videoActive === true || (msOf(x.startAt) || 0) > nowMs) continue;
+      try {
+        const done = await db.runTransaction(async (t) => {
+          const bs = await t.get(d.ref);
+          const b = bs.exists ? (bs.data() || {}) : null;
+          if (!b || b.videoActive === true || !b.videoClipId) return false;
+          const clipRef = db.collection('tv_clips').doc(b.videoClipId);
+          const cs = await t.get(clipRef);
+          if (cs.exists && (cs.data() || {}).status === 'scheduled') t.update(clipRef, { status: 'active', activatedAt: ts() });
+          t.update(d.ref, { videoActive: cs.exists, updatedAt: ts() });
+          return cs.exists;
+        });
+        if (done) activated++;
+      } catch (e) {
+        log({ action: 'activateBannerVideo', result: 'error', errorCode: 'BANNER_VIDEO_ACTIVATE_FAILED', orderId: d.id });
+      }
+    }
+    return { scanned: snap.size, activated };
+  }
+
   exportsObj.splashAdsAutoRejectStale = functions.pubsub
     .schedule('every 60 minutes').timeZone('Asia/Tashkent')
     .onRun(async () => {
       const res = await runAutoReject(Date.now());
-      log({ action: 'splashAdsAutoRejectStale', result: 'ok', ...res });
+      // Бош экран банери видеолари — ўша соатлик иш (янги функция/жадвал йўқ, 37-банд).
+      let videos = null;
+      try { videos = await runActivateBannerVideos(Date.now()); } catch (e) {
+        log({ action: 'activateBannerVideos', result: 'error', errorCode: 'BANNER_VIDEO_SCAN_FAILED' });
+      }
+      log({ action: 'splashAdsAutoRejectStale', result: 'ok', ...res, videos });
       return null;
     });
 
@@ -1122,11 +1281,12 @@ function attachSplashAds(exportsObj, deps) {
       return null;
     });
 
-  return { validateAd, sanitizeImpressions, dayKeyOf, runExpire, runAutoReject };
+  return { validateAd, sanitizeImpressions, dayKeyOf, runExpire, runAutoReject, runActivateBannerVideos };
 }
 
 module.exports = {
   attachSplashAds, validateAd, adminAdFields, sanitizeImpressions, dayKeyOf, dayStartMs, areaKeysOf, priceOf, imageOwnedBy, weightPerDistrict,
   validatePurchase, validateTariff, validateConfig, orderIdOf, testOverrides, placementOf, APPROVAL_GRACE_MS, tashkentDateTime,
   MAX_IMPRESSIONS_PER_DAY, DURATIONS, ADS, STATS, IMP_LOG, ORDERS, PLACEMENTS, PLACEMENT_SPLASH, PLACEMENT_TICKER, TICKER_LIMITS,
+  PLACEMENT_HOME_BANNER, HOME_BANNER_LIMITS, bannerClipIdOf, storageOwnedBy,
 };

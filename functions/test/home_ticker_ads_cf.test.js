@@ -66,7 +66,7 @@ async function main() {
     assert.strictEqual(s.placementOf(undefined), 'splash');
     assert.strictEqual(s.placementOf(''), 'splash');
     assert.strictEqual(s.placementOf(T), T);
-    assert.strictEqual(s.placementOf('home_banner'), null);
+    assert.strictEqual(s.placementOf('home_banner_x'), null);
     assert.strictEqual(s.placementOf('__proto__'), null);
     const ok = s.validatePurchase(REQ(), ADV, NOW, T);
     assert.ok(ok.ok, JSON.stringify(ok.errors));

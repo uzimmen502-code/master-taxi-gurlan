@@ -2604,6 +2604,13 @@ service cloud.firestore {
       allow read: if resource.data.visible == true || isAdmin();
       allow write: if false;
     }
+    // Бош экран банери — пуллик (эга 2026-11-29; splash_ads.js `home_banner` жойи). Худди шундай: ёзиш ФАҚАТ CF
+    // (модерация тасдиғи, видео фаоллашуви), мижоз фақат visible==true ни ўқийди. Тариф (home_banner_ad_tariffs) —
+    // қоида йўқ = ёпиқ.
+    match /home_banner_paid/{id} {
+      allow read: if resource.data.visible == true || isAdmin();
+      allow write: if false;
+    }
 
     // «Ўқув марказлари ва репетиторлар» (эга 2026-11-28; functions/tutors.js). Ёзиш ФАҚАТ CF (tutorSaveProfile,
     // adminTutorSetState — админ фақат фаоллаштиради/яширади). Тўлиқ профил (давр/ҳолат) — эгаси ва админ;

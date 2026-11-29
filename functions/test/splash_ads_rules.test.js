@@ -130,6 +130,29 @@ async function main() {
       await assertFails(setDoc(doc(as(ADMIN), p), { x: 1 }));
     }
   });
+  // Бош экран банери (эга 2026-11-29) — тепа банер билан бир хил қоида.
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'home_banner_paid/on'), { publicId: 'Abcdefgh23', visible: true, areaKeys: ['all'] });
+    await setDoc(doc(db, 'home_banner_paid/off'), { publicId: 'Abcdefgh23', visible: false, areaKeys: ['all'] });
+    await setDoc(doc(db, 'splash_ad_config/home_banner'), { stage: 'public', activeTariffVersion: 1 });
+    await setDoc(doc(db, 'home_banner_ad_tariffs/v1'), { version: 1, perDay: { district: 1 } });
+  });
+  await check('R11 home_banner_paid: visible==true ўқилади (get + сўров); ўчиғи/филтрсиз йўқ; ёзиш йўқ (админ ҳам); тариф/созлама ёпиқ', async () => {
+    await assertSucceeds(getDoc(doc(anon(), 'home_banner_paid/on')));
+    await assertSucceeds(getDocs(query(collection(as(USER), 'home_banner_paid'), where('visible', '==', true),
+      where('areaKeys', 'array-contains-any', ['all', 'd:gurlan']))));
+    await assertFails(getDoc(doc(as(USER), 'home_banner_paid/off')));
+    await assertFails(getDocs(collection(as(USER), 'home_banner_paid')));
+    await assertSucceeds(getDoc(doc(as(ADMIN), 'home_banner_paid/off')));
+    await assertFails(setDoc(doc(as(ADMIN), 'home_banner_paid/new'), { visible: true }));
+    await assertFails(updateDoc(doc(as(USER), 'home_banner_paid/on'), { videoActive: true }));
+    await assertFails(deleteDoc(doc(as(ADMIN), 'home_banner_paid/on')));
+    for (const p of ['splash_ad_config/home_banner', 'home_banner_ad_tariffs/v1']) {
+      await assertFails(getDoc(doc(as(USER), p)));
+      await assertFails(setDoc(doc(as(ADMIN), p), { x: 1 }));
+    }
+  });
 
   await testEnv.cleanup();
   const passed = results.filter(Boolean).length;

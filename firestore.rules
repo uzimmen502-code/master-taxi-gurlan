@@ -1963,7 +1963,9 @@ service cloud.firestore {
               'weighed', 'stock', 'smStatus', 'smAutoOutOfStock', 'priceUpdatedAt', 'searchTokens',
               'smImageSrc', 'smImportBatchId',
               // Эга 2026-11-28: ҳамкор модели ва намуна — фақат CF.
-              'smSample', 'smPartnerKey', 'smPartnerStatus', 'smModeration', 'smModerationReason', 'smModeratedAt', 'smModeratedBy'];
+              'smSample', 'smPartnerKey', 'smPartnerStatus', 'smModeration', 'smModerationReason', 'smModeratedAt', 'smModeratedBy',
+              // Эга 2026-11-29: «Гуруч — деҳқондан» — сотувчи нусхаси, махсус таклиф, олдинги нарх (кафолат), қадоқлар — фақат CF.
+              'smSeller', 'smSpecial', 'smPrevPrice', 'smPacks', 'smMinQty', 'smHarvestYear'];
     }
     match /platform_products/{id} {
       allow read: if true;
@@ -2247,7 +2249,10 @@ service cloud.firestore {
           && docId != 'courier_task_payout'
           && docId != 'courier_service_fee'
           && (docId != 'supermarket' || isAdmin())
+          && (docId != 'sm_farmer_direct' || isAdmin())
           && (docId != 'birthday_prompt' || isAdmin());
+      // `sm_farmer_direct` («Гуруч — деҳқондан», эга 2026-11-29) — testerIds (телефонлар) + AVA хизмат ҳақи (тариф, 9-банд):
+      // мижоз ўқимайди (`getSupermarketAccess.farmerDirect`), ёзиш фақат CF `adminSetSmFarmerDirectSettings` (версия + admin_audit).
       // `supermarket` — testerIds (телефонлар): мижоз ўқимайди (`getSupermarketAccess`), админ ўқийди; ёзиш фақат CF.
       // `birthday_prompt` (эга 2026-11-28) — internalPhones (телефонлар): мижоз ўқимайди, ёзиш фақат CF
       // `adminSetBirthdayPromptSettings` (версия + admin_audit). Тест: functions/test/birthday_prompt_rules.test.js
@@ -2272,6 +2277,7 @@ service cloud.firestore {
           && docId != 'courier_service_fee'
           && docId != 'courier_task_payout'
           && docId != 'supermarket'
+          && docId != 'sm_farmer_direct'
           && docId != 'birthday_prompt'
           && (docId != 'anomaly_settings' || isSuperAdmin())
           // Moderatsiya rejimlari (AVTO/QO'LDA, `*AutoApprove`) — faqat CF `adminSetModerationMode` (+ eski

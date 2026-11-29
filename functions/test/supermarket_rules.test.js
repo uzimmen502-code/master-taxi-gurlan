@@ -66,7 +66,8 @@ async function main() {
     await assertSucceeds(adm.doc('platform_products/new2').set({ name: 'Янги', price: 5000, active: true }));
     await assertFails(adm.doc('platform_products/new3').set({ name: 'x', price: 1, smGroupId: 'beef' }));
     await assertFails(adm.doc('platform_products/new3').set({ name: 'x', price: 1, stock: 5 }));
-    for (const f of ['smGroupId', 'smStatus', 'stock', 'qtyStep', 'weighed', 'priceUpdatedAt', 'searchTokens', 'smAutoOutOfStock', 'packQty', 'packUnit']) {
+    for (const f of ['smGroupId', 'smStatus', 'stock', 'qtyStep', 'weighed', 'priceUpdatedAt', 'searchTokens', 'smAutoOutOfStock', 'packQty', 'packUnit',
+      'smSeller', 'smSpecial', 'smPrevPrice', 'smPacks', 'smMinQty', 'smHarvestYear']) {
       await assertFails(adm.doc('platform_products/legacy').update({ [f]: f === 'weighed' ? true : 'x' }));
     }
     await assertSucceeds(adm.doc('platform_products/new2').delete());
@@ -90,6 +91,23 @@ async function main() {
     await assertFails(adm.doc('settings/supermarket').update({ stage: 'public' }));
     await assertFails(user.doc('settings/supermarket').set({ stage: 'public' }));
     await assertSucceeds(user.doc('settings/app').get());
+  });
+
+  await check('R5b «Гуруч — деҳқондан» (эга 2026-11-29): settings/sm_farmer_direct — мижоз ўқимайди (testerIds, тариф), админ ўқийди, ҳеч ким ёзмайди; sm_farmer_contracts — ҳеч ким (фақат CF)', async () => {
+    await testEnv.withSecurityRulesDisabled(async (c) => {
+      await c.firestore().doc('settings/sm_farmer_direct').set({ stage: 'internal', testerIds: [USER], groupIds: ['rice'], feeBps: 1000, priceGraceMin: 30, prepHours: 24 });
+      await c.firestore().doc('sm_farmer_contracts/998913000001').set({ contractNo: 'AVA-1', status: 'active' });
+    });
+    await assertFails(user.doc('settings/sm_farmer_direct').get());
+    await assertFails(anon.doc('settings/sm_farmer_direct').get());
+    await assertSucceeds(adm.doc('settings/sm_farmer_direct').get());
+    await assertFails(adm.doc('settings/sm_farmer_direct').set({ stage: 'public' }));
+    await assertFails(adm.doc('settings/sm_farmer_direct').update({ feeBps: 0 }));
+    await assertFails(user.doc('settings/sm_farmer_direct').set({ stage: 'public' }));
+    await assertFails(user.doc('sm_farmer_contracts/998913000001').get());
+    await assertFails(adm.doc('sm_farmer_contracts/998913000001').get());
+    await assertFails(adm.doc('sm_farmer_contracts/998913000001').set({ status: 'active' }));
+    await assertFails(user.doc('sm_farmer_contracts/998913000002').set({ status: 'active' }));
   });
 
   await check('R6 taxonomy/supermarket — ҳамма ўқийди, ҳеч ким ёзмайди; тарих — фақат админ ўқийди', async () => {

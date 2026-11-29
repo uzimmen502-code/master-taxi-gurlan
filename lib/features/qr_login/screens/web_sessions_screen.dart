@@ -163,9 +163,14 @@ class _WebSessionsScreenState extends State<WebSessionsScreen> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         ListTile(
-                          leading: const Icon(Icons.computer_rounded),
+                          leading: Icon(
+                            s.isAdmin ? Icons.admin_panel_settings_rounded : Icons.computer_rounded,
+                            color: s.isAdmin ? Colors.red.shade700 : null,
+                          ),
                           title: Text(s.browserLabel.isEmpty ? context.tr('qrl_unknown_device') : s.browserLabel),
                           subtitle: Text([
+                            // Эга 2026-11-29: админ панел сессияси алоҳида белгиланади.
+                            if (s.isAdmin) context.tr('qrl_admin_badge'),
                             if (s.approxCity.isNotEmpty) s.approxCity,
                             context.tr('qrl_session_last_active').replaceAll('{time}', _when(s.lastActiveAtMs)),
                           ].join(' · ')),

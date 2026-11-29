@@ -43,7 +43,7 @@ class _QrLoginConfirmScreenState extends State<QrLoginConfirmScreen> {
     if (_busy) return;
     setState(() => _busy = true);
     try {
-      await widget.api.decide(widget.sid, approve: approve);
+      await widget.api.decide(widget.sid, approve: approve, target: _info?.target ?? kQrTargetUser);
       if (mounted) Navigator.of(context).pop(approve);
     } on QrLoginException catch (e) {
       if (!mounted) return;
@@ -79,6 +79,8 @@ class _QrLoginConfirmScreenState extends State<QrLoginConfirmScreen> {
   Widget build(BuildContext context) {
     final c = context.ava;
     final info = _info;
+    // Эга 2026-11-29: админ панел QR'и — бошқа матн ва ранг (оддий «компьютерда кириш» деб алданмасин).
+    final isAdmin = info?.isAdmin ?? false;
     return Scaffold(
       backgroundColor: c.bg,
       appBar: AppBar(title: Text(context.tr('qrl_sessions_title'))),
@@ -87,13 +89,35 @@ class _QrLoginConfirmScreenState extends State<QrLoginConfirmScreen> {
           padding: const EdgeInsets.all(20),
           child: info == null && _errorKey == null
               ? const Center(child: CircularProgressIndicator())
-              : Column(
+              // Узун матн (админ огоҳлантириши, кичик экран) сиғмаса — айланади; тугмалар пастда қолади.
+              : LayoutBuilder(builder: (context, box) => SingleChildScrollView(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: box.maxHeight),
+                    child: IntrinsicHeight(child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Icon(Icons.computer_rounded, size: 56, color: AppColors.primaryText),
+                    Icon(
+                      isAdmin ? Icons.admin_panel_settings_rounded : Icons.computer_rounded,
+                      size: 56,
+                      color: isAdmin ? Colors.red.shade700 : AppColors.primaryText,
+                    ),
+                    if (isAdmin) ...[
+                      const SizedBox(height: 8),
+                      Center(
+                        child: Container(
+                          key: const ValueKey('qrl_admin_badge'),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                          decoration: BoxDecoration(color: Colors.red.shade700, borderRadius: BorderRadius.circular(20)),
+                          child: Text(
+                            context.tr('qrl_admin_badge'),
+                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, letterSpacing: 0.5),
+                          ),
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 12),
                     Text(
-                      context.tr('qrl_confirm_title'),
+                      context.tr(isAdmin ? 'qrl_admin_confirm_title' : 'qrl_confirm_title'),
                       textAlign: TextAlign.center,
                       style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
                     ),
@@ -105,10 +129,21 @@ class _QrLoginConfirmScreenState extends State<QrLoginConfirmScreen> {
                         _row(context, Icons.place_outlined, 'qrl_confirm_place', info.approxCity),
                       _row(context, Icons.schedule_rounded, 'qrl_confirm_time', _time(info.createdAtMs)),
                       const SizedBox(height: 14),
-                      _note(context, context.tr('qrl_confirm_warning'), Colors.orange.shade50, Colors.orange.shade900),
-                      const SizedBox(height: 8),
-                      // Ега 2026-11-28: битта рақам — 1 та компьютер (олдинги компьютер чиқарилади).
-                      _note(context, context.tr('qrl_confirm_one_computer'), c.surface, c.ink2),
+                      _note(context, context.tr(isAdmin ? 'qrl_admin_confirm_warning' : 'qrl_confirm_warning'),
+                          isAdmin ? Colors.red.shade50 : Colors.orange.shade50, isAdmin ? Colors.red.shade900 : Colors.orange.shade900),
+                      // Эга 2026-11-29: битта рақам — user 7 / admin 10 тагача; ошса энг эскиси ёпилади.
+                      // Сон серверники (ягона манба); эски сервер бермаса — изоҳ кўрсатилмайди.
+                      if (info.maxSessions > 0) ...[
+                        const SizedBox(height: 8),
+                        _note(
+                          context,
+                          context
+                              .tr(isAdmin ? 'qrl_admin_confirm_one_computer' : 'qrl_confirm_one_computer')
+                              .replaceAll('{max}', '${info.maxSessions}'),
+                          c.surface,
+                          c.ink2,
+                        ),
+                      ],
                     ],
                     if (_errorKey != null) ...[
                       const SizedBox(height: 12),
@@ -127,11 +162,11 @@ class _QrLoginConfirmScreenState extends State<QrLoginConfirmScreen> {
                           key: const ValueKey('qrl_confirm_yes'),
                           onPressed: _busy ? null : () => _decide(true),
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.primaryDark,
-                            foregroundColor: AppColors.onPrimary,
+                            backgroundColor: isAdmin ? Colors.red.shade700 : AppColors.primaryDark,
+                            foregroundColor: isAdmin ? Colors.white : AppColors.onPrimary,
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                           ),
-                          child: Text(context.tr('qrl_confirm_yes'), style: const TextStyle(fontWeight: FontWeight.w800)),
+                          child: Text(context.tr(isAdmin ? 'qrl_admin_confirm_yes' : 'qrl_confirm_yes'), style: const TextStyle(fontWeight: FontWeight.w800)),
                         ),
                       ),
                     const SizedBox(height: 8),
@@ -143,7 +178,7 @@ class _QrLoginConfirmScreenState extends State<QrLoginConfirmScreen> {
                       child: Text(context.tr('qrl_confirm_no')),
                     ),
                   ],
-                ),
+                ))))),
         ),
       ),
     );

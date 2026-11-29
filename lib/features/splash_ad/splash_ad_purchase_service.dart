@@ -92,14 +92,29 @@ abstract final class HomeBannerAdLimits {
 
 /// Банер видеоси (ихтиёрий; AVAGram'да оддий реклама клипи бўлади — банер нархига киради, эга 2026-11-29 «а»).
 class HomeBannerVideo {
-  const HomeBannerVideo({required this.videoUrl, this.posterUrl = '', required this.title, this.ownerName = ''});
+  const HomeBannerVideo({
+    required this.videoUrl,
+    this.posterUrl = '',
+    required this.title,
+    this.ownerName = '',
+    this.socialConsent = false,
+  });
 
   final String videoUrl;
   final String posterUrl;
   final String title;
   final String ownerName;
 
-  Map<String, Object?> toMap() => {'videoUrl': videoUrl, 'posterUrl': posterUrl, 'title': title, 'ownerName': ownerName};
+  /// Эга 2026-11-29: AVA'нинг расмий ижтимоий тармоқларига — фақат рекламачи розилиги билан (сукут — йўқ).
+  final bool socialConsent;
+
+  Map<String, Object?> toMap() => {
+        'videoUrl': videoUrl,
+        'posterUrl': posterUrl,
+        'title': title,
+        'ownerName': ownerName,
+        'socialConsent': socialConsent,
+      };
 }
 
 /// Тепа банер креативи чегаралари (сервер `TICKER_LIMITS` билан бир хил). CONFIRMED — эга 2026-11-29 «ҳа»:

@@ -1,5 +1,6 @@
 // «Бош экран банери» харид оқими (эга 2026-11-29): расм мажбурий (1120×400 га кесилади), босилганда — AVA ичидаги
 // дўкон/бизнес ёки ташқи ҳавола, ихтиёрий видео (сарлавҳа шарт, бир марта юкланади), нарх — сервер.
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:ava_gurlan/features/splash_ad/home_banner_image.dart';
@@ -7,6 +8,8 @@ import 'package:ava_gurlan/features/splash_ad/home_banner_sources.dart';
 import 'package:ava_gurlan/features/splash_ad/splash_ad_purchase_screen.dart';
 import 'package:ava_gurlan/features/splash_ad/splash_ad_purchase_service.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -79,10 +82,11 @@ class _FakeTargets implements HomeBannerTargets {
 }
 
 class _FakeVideo implements HomeBannerVideoSource {
+  _FakeVideo({this.supported = true});
   int uploads = 0;
 
   @override
-  bool get supported => true;
+  final bool supported;
 
   @override
   Future<PickedBannerVideo?> pick() async => const PickedBannerVideo(path: '/tmp/v.mp4', name: 'v.mp4');
@@ -194,7 +198,8 @@ void main() {
     await t.ensureVisible(find.text(_t('videoAdd')));
     await t.tap(find.text(_t('videoAdd')));
     await t.pumpAndSettle();
-    expect(find.text('tv_ad_social_notice'), findsOneWidget);
+    // Эга 2026-11-29: ижтимоий тармоқлар — фақат рекламачи розилиги билан, сукут — белгиланмаган.
+    expect(t.widget<CheckboxListTile>(find.byKey(SplashAdPurchaseScreen.videoConsentKey)).value, isFalse);
     expect(t.widget<TextField>(find.byKey(SplashAdPurchaseScreen.videoTitleKey)).maxLength, HomeBannerAdLimits.videoTitle);
     await tapQuote(t);
     expect(find.text(_t('needVideoTitle')), findsOneWidget);
@@ -204,16 +209,63 @@ void main() {
     final q = svc.quotes.single;
     expect(q.publicId, 'Abcdefgh23', reason: 'битта дўкон — олдиндан танланган');
     expect(q.video!.title, 'Иссиқ нон');
+    expect(q.video!.socialConsent, isFalse, reason: 'белгиланмаган — розилик йўқ');
+    expect(((q.toMap()['creative'] as Map)['video'] as Map)['socialConsent'], isFalse);
     expect(q.video!.videoUrl, contains('tv_clips%2F$_phone%2F'));
     expect((q.toMap()['creative'] as Map)['video'], isA<Map>());
     // Бекор қилиб, қайта сўраш — видео қайта юкланмайди.
     await t.tap(find.text(_t('cancel')));
     await t.pumpAndSettle();
+    await t.ensureVisible(find.byKey(SplashAdPurchaseScreen.videoConsentKey));
+    await t.tap(find.byKey(SplashAdPurchaseScreen.videoConsentKey));
+    await t.pump();
     await tapQuote(t);
     expect(svc.quotes.length, 2);
+    expect(svc.quotes.last.video!.socialConsent, isTrue, reason: 'рекламачи розилик берди');
     expect(video.uploads, 1);
   });
 
+  testWidgets('вебда видео юклаб бўлмайди — тугма ўрнида изоҳ (эга 2026-11-29)', (t) async {
+    await open(t, video: _FakeVideo(supported: false));
+    expect(find.byKey(SplashAdPurchaseScreen.videoWebNoteKey), findsOneWidget);
+    expect(find.text(_t('videoWebOnly')), findsOneWidget);
+    expect(find.text(_t('videoAdd')), findsNothing);
+  });
+
+  testWidgets('360 px: сарлавҳа «Бош экран банери» тўлиқ (кесилмайди), «Менинг рекламаларим» — белги-тугма', (t) async {
+    // Ҳақиқий шрифт (Inter) — тест шрифти ҳар белгини квадрат чизади, энни ўлчаб бўлмайди.
+    final loader = FontLoader('Inter');
+    for (final w in ['Regular', 'Medium', 'SemiBold', 'Bold']) {
+      final bytes = File('assets/fonts/Inter-$w.ttf').readAsBytesSync();
+      loader.addFont(Future.value(ByteData.view(bytes.buffer)));
+    }
+    await loader.load();
+    await t.binding.setSurfaceSize(const Size(360, 800));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    await t.pumpWidget(MaterialApp(
+      theme: ThemeData(fontFamily: 'Inter'),
+      home: MediaQuery(
+        data: const MediaQueryData(size: Size(360, 800)),
+        child: SplashAdPurchaseScreen(
+          ownerPhone: _phone,
+          service: _FakeBuy(),
+          areas: _FakeAreas(),
+          placement: AdPlacementIds.homeBanner,
+          bannerTargets: _FakeTargets(const []),
+          bannerVideo: _FakeVideo(),
+          myAdsBuilder: (_) => const Scaffold(body: Text('MY ADS')),
+        ),
+      ),
+    ));
+    await t.pumpAndSettle();
+    final title = find.descendant(of: find.byType(AppBar), matching: find.text(_t('bannerTitle')));
+    expect(title, findsOneWidget);
+    expect(t.renderObject<RenderParagraph>(title).didExceedMaxLines, isFalse, reason: 'сарлавҳа кесилмайди');
+    expect(t.widget<IconButton>(find.byKey(SplashAdPurchaseScreen.myAdsKey)).tooltip, _t('myAds'));
+    await t.tap(find.byKey(SplashAdPurchaseScreen.myAdsKey));
+    await t.pumpAndSettle();
+    expect(find.text('MY ADS'), findsOneWidget);
+  });
   test('кесиш тўртбурчаги: кенг расм — ён томони, баланд — тепа/пасти; 2,8 : 1 (чегара: айнан шу нисбат)', () {
     final wide = homeBannerCropRect(2000, 400);
     expect(wide.width / wide.height, closeTo(2.8, 1e-9));

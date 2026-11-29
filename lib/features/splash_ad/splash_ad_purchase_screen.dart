@@ -170,6 +170,16 @@ class SplashBuyTexts {
     'videoAdd': ['Видео танлаш', 'Video tanlaş', 'Выбрать видео'],
     'videoRemove': ['Видеосиз', 'Videosiz', 'Без видео'],
     'videoName': ['Видео сарлавҳаси ({n} белги)', 'Video sarlavhasi ({n} belgi)', 'Заголовок видео ({n} символов)'],
+    'videoSocial': [
+      'Видеом AVA\'нинг расмий саҳифаларида ({n}) ҳам жойлансин',
+      "Videom AVA'ning rasmiy sahifalarida ({n}) ham joylansin",
+      'Разместить моё видео и на официальных страницах AVA ({n})',
+    ],
+    'videoWebOnly': [
+      'Видео фақат AVA иловасида (телефонда) қўшилади. Видеоли банер бериш учун иловадан фойдаланинг.',
+      'Video faqat AVA ilovasida (telefonda) qöşiladi. Videoli banner beriş uçun ilovadan foydalaning.',
+      'Видео добавляется только в приложении AVA (на телефоне). Чтобы разместить баннер с видео, воспользуйтесь приложением.',
+    ],
     'needVideoTitle': ['Видео сарлавҳасини ёзинг.', 'Video sarlavhasini yozing.', 'Введите заголовок видео.'],
     'videoUploadFailed': ['Видео юкланмади. Қайта уриниб кўринг.', 'Video yuklanmadi. Qayta urinib köring.', 'Не удалось загрузить видео. Попробуйте ещё раз.'],
     'targetFailed': ['Дўкон ҳаволасини олиб бўлмади. Қайта уриниб кўринг.', 'Dökon havolasini olib bölmadi. Qayta urinib köring.', 'Не удалось получить ссылку на магазин. Попробуйте ещё раз.'],
@@ -226,6 +236,9 @@ class SplashAdPurchaseScreen extends StatefulWidget {
 
   bool get isBanner => placement == AdPlacementIds.homeBanner;
 
+  static const myAdsKey = Key('splash-buy-my-ads');
+  static const videoConsentKey = Key('splash-buy-video-consent');
+  static const videoWebNoteKey = Key('splash-buy-video-web-note');
   static const bannerPreviewKey = Key('splash-buy-banner-preview');
   static const bannerLinkKey = Key('splash-buy-banner-link');
   static const videoTitleKey = Key('splash-buy-video-title');
@@ -292,6 +305,9 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
   PickedBannerVideo? _video;
   HomeBannerVideo? _uploadedVideo;
   double? _videoProgress;
+
+  /// Видео AVA'нинг расмий тармоқларига ҳам чиқсинми (эга 2026-11-29: рекламачи розилиги; сукут — йўқ).
+  bool _videoSocial = false;
 
   SplashAdPurchaseInfo? _info;
   bool _loadFailed = false;
@@ -514,7 +530,13 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
         }
       }
       final u = _uploadedVideo!;
-      video = HomeBannerVideo(videoUrl: u.videoUrl, posterUrl: u.posterUrl, title: _videoTitle.text.trim(), ownerName: u.ownerName);
+      video = HomeBannerVideo(
+        videoUrl: u.videoUrl,
+        posterUrl: u.posterUrl,
+        title: _videoTitle.text.trim(),
+        ownerName: u.ownerName,
+        socialConsent: _videoSocial,
+      );
     }
     return SplashAdPurchaseRequest(
       clientRequestId: _clientRequestId,
@@ -643,12 +665,16 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(_t(_ticker ? 'tickerTitle' : _banner ? 'bannerTitle' : 'title')),
+        // Эга 2026-11-29 («тузат»): 360 px да «Менинг рекламаларим» матни сарлавҳани кесарди («Бош экран бан…») —
+        // энди белги-тугма (номи — подсказка ва экран ўқувчи учун), сарлавҳа тўлиқ кўринади.
         actions: [
-          TextButton(
+          IconButton(
+            key: SplashAdPurchaseScreen.myAdsKey,
+            tooltip: _t('myAds'),
+            icon: const Icon(Icons.campaign_outlined),
             onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
               builder: widget.myAdsBuilder ?? (_) => MySplashAdsScreen(service: _svc),
             )),
-            child: Text(_t('myAds')),
           ),
         ],
       ),
@@ -747,7 +773,13 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
             ),
         ]),
       ),
-      if (_videoSrc.supported)
+      // Эга 2026-11-29: вебда видео юклаб бўлмайди — фойдаланувчига айтилади (тугма ўрнида изоҳ).
+      if (!_videoSrc.supported)
+        _section(
+          _t('videoTitle'),
+          Text(_t('videoWebOnly'), key: SplashAdPurchaseScreen.videoWebNoteKey, style: TextStyle(fontSize: 12, color: hint)),
+        )
+      else
         _section(
           _t('videoTitle'),
           Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -789,11 +821,17 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
                 decoration: InputDecoration(
                     labelText: _t('videoName', n: HomeBannerAdLimits.videoTitle), border: const OutlineInputBorder()),
               ),
-              // Пуллик реклама видеоси AVA'нинг расмий тармоқларига ҳам чиқади (AVAGram қоидаси, сервер `tv_social_publish`).
-              Text(
-                context.tr('tv_ad_social_notice').replaceAll(
-                    '{networks}', [for (final id in TvSocial.adForced) context.tr(TvSocial.labelKey(id))].join(', ')),
-                style: TextStyle(fontSize: 12, color: hint),
+              // Эга 2026-11-29: AVA'нинг расмий тармоқларига — фақат рекламачи розилиги билан (сукут — белгиланмаган;
+              // сервер `tv_social_publish` банер видеоси учун шу белгига қарайди).
+              CheckboxListTile(
+                key: SplashAdPurchaseScreen.videoConsentKey,
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                controlAffinity: ListTileControlAffinity.leading,
+                value: _videoSocial,
+                onChanged: _busy ? null : (v) => setState(() => _videoSocial = v ?? false),
+                title: Text(_t('videoSocial',
+                    n: [for (final id in TvSocial.adForced) context.tr(TvSocial.labelKey(id))].join(', '))),
               ),
               if (_videoProgress != null) ...[
                 const SizedBox(height: 6),

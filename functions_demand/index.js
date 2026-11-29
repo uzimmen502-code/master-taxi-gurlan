@@ -245,6 +245,14 @@ exports.getShipmentSecrets = fn.https.onCall(wrapCallable(logisticsApi.makeGetSh
 exports.getRecipientLocation = fn.https.onCall(wrapCallable(logisticsApi.makeGetRecipientLocation({ db })));
 exports.setRecipientLocation = fn.https.onCall(wrapCallable(logisticsApi.makeSetRecipientLocation({ db })));
 
+/**
+ * Ega 2026-11-29: jo'natuvchi + qabul qiluvchi nuqtalari (jo'natuvchi/admin — ikkalasi;
+ * bog'langan qabul qiluvchi — faqat o'ziniki) va qabul qiluvchining «Менга келаётган посилкалар»
+ * ro'yxati (holat + oxirgi LEG yo'lda bo'lsa kuryer joyi `provider_presence`dan; lazy bog'lash).
+ */
+exports.getShipmentPins = fn.https.onCall(wrapCallable(logisticsApi.makeGetShipmentPins({ db })));
+exports.listIncomingParcels = fn.https.onCall(wrapCallable(logisticsApi.makeListIncomingParcels({ db })));
+
 /** ADMIN — tarif qoralamasi; faol/eski versiya o'zgarmas (9-band). */
 exports.adminUpsertLogisticsTariff = fn.https.onCall(wrapCallable(
   logisticsApi.makeAdminUpsertLogisticsTariff({ db }),

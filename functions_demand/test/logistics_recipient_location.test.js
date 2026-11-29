@@ -12,7 +12,8 @@
  *   - oxirgi LEG kuryeri nuqtani FAQAT posilkani olgach oladi (2-pog'ona, dropoffSource)
  *   - getRecipientLocation: egasi / admin / oxirgi LEG (in_progress) — ha; begona, accepted kuryer — yo'q
  *   - setRecipientLocation: egasi o'zgartiradi/o'chiradi, tarix; idempotent; begona — rad;
- *     oxirgi LEG olingandan keyin — `recipient_location_locked`; bog'langan `recipientId` — ruxsat
+ *     oxirgi LEG olingandan keyin — `recipient_location_locked`; bog'langan qabul qiluvchi — rad
+ *     (ega 2026-11-29: nuqtani faqat jo'natuvchi qo'yadi)
  */
 const assert = require('assert');
 const api = require('../api/logistics');
@@ -113,7 +114,7 @@ ok('noto\'g\'ri nuqta — buyurtma yaratilmaydi', async () => {
   assert.strictEqual(Object.keys(db.dump('logistics_orders') || {}).length, 0);
 });
 
-ok('oxirgi LEG kuryeri: accepted — nuqta yo\'q; olgach — dropoffLat/Lng = pin, dropoffSource', async () => {
+ok('yagona LEG kuryeri: accepted — oldindan marshrut (route.to = pin, ega 2026-11-29), dropoff hali yo\'q; olgach — dropoffLat/Lng = pin', async () => {
   const db = fresh();
   const d = deps(db);
   const r = await api.makeCreateLogisticsOrder(d)(withPin(), ctx(OWNER));
@@ -122,7 +123,11 @@ ok('oxirgi LEG kuryeri: accepted — nuqta yo\'q; olgach — dropoffLat/Lng = pi
   await fund(db, sid);
   await api.makeAcceptLeg(d)({ legId }, ctx(K1));
   const m1 = db.dump('demand_matches')[`${legId}_${K1}`];
-  assert.ok(!JSON.stringify(m1).includes('41.856123'), '1-pog\'onada pin yo\'q');
+  // Ega 2026-11-29: «тизим курьерга олдиндан жўнатма қаердан ва қаергача эканлигини кўрсатиб турсин» —
+  // LEG-1 (bu yerda yagona) kuryeri olishdan OLDIN ham nuqtani ko'radi; telefon jadvali o'zgarmagan.
+  assert.deepStrictEqual(m1.contactUnlocked.route, { from: null, to: { lat: 41.856123, lng: 60.391235 }, source: 'map_pin' });
+  assert.strictEqual(m1.contactUnlocked.dropoffLat, undefined, '2-pog\'ona maydonlari hali yo\'q');
+  assert.strictEqual(m1.contactUnlocked.recipientPhone, undefined, 'qabul qiluvchi telefoni hali YOPIQ');
   // accepted kuryer callable orqali ham ololmaydi.
   await assert.rejects(() => api.makeGetRecipientLocation(d)({ shipmentId: sid }, ctx(K1)),
     (e) => e.code === 'permission-denied');
@@ -229,17 +234,20 @@ ok('setRecipientLocation: qo\'shish, o\'zgartirish (tarix), idempotent, o\'chiri
   assert.strictEqual(locOf(db, r.shipmentIds[1]).lat, 41.856123);
 });
 
-ok('setRecipientLocation: bekor qilingan jo\'natma — locked; bog\'langan recipientId — ruxsat', async () => {
+ok('setRecipientLocation: bekor qilingan jo\'natma — locked; bog\'langan qabul qiluvchi — faqat O\'QIYDI (ega 2026-11-29)', async () => {
   const db = fresh();
   const d = deps(db);
   const r = await api.makeCreateLogisticsOrder(d)(withPin(), ctx(OWNER));
   const sid = r.shipmentIds[0];
-  // Bog'langan qabul qiluvchi (Ulgurji/qaytish shakli: `recipientId` — server yozadi).
+  // Bog'langan qabul qiluvchi — ikkala shakl: Ulgurji `recipientId` va oddiy posilka `private/recipient_link`.
   await db.collection('shipments').doc(sid).update({ recipientId: F1 });
-  const s = await api.makeSetRecipientLocation(d)({ shipmentId: sid, location: { lat: 41.71, lng: 60.51 } }, ctx(F1));
-  assert.strictEqual(s.changed, 1);
-  assert.strictEqual(locOf(db, sid).setByRole, 'recipient');
-  assert.strictEqual((await api.makeGetRecipientLocation(d)({ shipmentId: sid }, ctx(F1))).lat, 41.71);
+  // «почта жўнатувчининг ўзи қўяди» — qabul qiluvchi o'zgartira olmaydi.
+  await assert.rejects(
+    () => api.makeSetRecipientLocation(d)({ shipmentId: sid, location: { lat: 41.71, lng: 60.51 } }, ctx(F1)),
+    (e) => e.code === 'permission-denied',
+  );
+  assert.strictEqual(locOf(db, sid).lat, 41.856123, 'nuqta o\'zgarmagan');
+  assert.strictEqual((await api.makeGetRecipientLocation(d)({ shipmentId: sid }, ctx(F1))).lat, 41.856123);
   // Qabul qiluvchi buyurtma bo'yicha (orderId) ishlay olmaydi — u jo'natuvchiniki.
   await assert.rejects(() => api.makeSetRecipientLocation(d)({ orderId: r.orderId, location: PIN }, ctx(F1)),
     (e) => e.code === 'permission-denied');

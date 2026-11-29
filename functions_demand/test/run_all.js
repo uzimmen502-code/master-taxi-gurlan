@@ -51,6 +51,7 @@ const SUITES = [
   'logistics_wholesale_guard.test.js',
   'logistics_internal_chain.test.js',
   'logistics_recipient_location.test.js',
+  'logistics_parcel_tracking.test.js',
   'courier_scopes_leg.test.js',
   'maintenance.test.js',
   'offers.test.js',

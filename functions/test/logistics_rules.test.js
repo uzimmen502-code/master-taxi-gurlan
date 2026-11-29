@@ -20,6 +20,7 @@ const OWNER = '998902223344';
 const K1 = '998903334455';    // tayinlangan ijrochi
 const F1 = '998905556677';    // ikkinchi LEG ijrochisi
 const STRANGER = '998904445566';
+const RCPT = '998906667788';  // bog'langan qabul qiluvchi (ega 2026-11-29)
 
 async function main() {
   const testEnv = await initializeTestEnvironment({
@@ -46,6 +47,18 @@ async function main() {
     await db.collection('shipments').doc('s1').collection('private').doc('recipient_location')
       .set({ lat: 41.856, lng: 60.391, source: 'map_pin', setBy: OWNER });
     await db.collection('shipments').doc('s1').update({ recipientLocationMeta: { set: true, source: 'map_pin' } });
+    // Bog'langan qabul qiluvchi va jo'natuvchi nuqtasi (ega 2026-11-29) — yopiq qatlam.
+    await db.collection('users').doc(RCPT).set({ role: 'user' });
+    await db.collection('logistics_orders').doc('o1').update({ 'recipient.phone': RCPT });
+    await db.collection('shipments').doc('s1').collection('private').doc('recipient_link')
+      .set({ recipientId: RCPT, via: 'order' });
+    await db.collection('shipments').doc('s1').collection('private').doc('sender_location')
+      .set({ lat: 41.84, lng: 60.38, source: 'map_pin', setBy: OWNER });
+    await db.collection('provider_presence').doc(K1).set({ providerId: K1, isOnline: true, lat: 41.85, lng: 60.39 });
+    await db.collection('demand_matches').doc(`L1_${K1}`).set({
+      demandId: 'L1', providerId: K1, status: 'accepted',
+      contactUnlocked: { stage: 1, route: { from: { lat: 41.84, lng: 60.38 }, to: { lat: 41.856, lng: 60.391 }, source: 'map_pin' } },
+    });
     await db.collection('custody_events').doc('e1').set({
       shipmentId: 's1', ownerId: OWNER, from: { kind: 'sender', id: OWNER }, to: { kind: 'provider', id: K1 }, kind: 'pickup',
     });
@@ -115,6 +128,30 @@ async function main() {
     const s = await assertSucceeds(k1.collection('shipments').doc('s1').get());
     if (JSON.stringify(s.data()).includes('41.856')) throw new Error('shipment hujjatida koordinata bor');
     await assertFails(owner.collection('shipments').doc('s1').update({ recipientLocationMeta: { set: false } }));
+  });
+  // Bog'langan qabul qiluvchi (ega 2026-11-29): kuzatuv FAQAT callable orqali (`listIncomingParcels`,
+  // `getShipmentPins`). Klient SDK bilan hech narsa ochilmaydi — rules o'zgartirilmagan.
+  await check('QABUL QILUVCHI: ORDER, shipment, private (link, jo\'natuvchi nuqtasi), kuryer presence — o\'qiy OLMAYDI', async () => {
+    const rc = ctxFor(RCPT).firestore();
+    await assertFails(rc.collection('logistics_orders').doc('o1').get());
+    await assertFails(rc.collection('logistics_orders').where('recipient.phone', '==', RCPT).get());
+    await assertFails(rc.collection('shipments').doc('s1').get());
+    for (const doc of ['recipient_link', 'sender_location', 'recipient_location']) {
+      await assertFails(rc.collection('shipments').doc('s1').collection('private').doc(doc).get());
+      await assertFails(rc.collection('shipments').doc('s1').collection('private').doc(doc).set({ recipientId: RCPT }));
+    }
+    await assertFails(rc.collection('provider_presence').doc(K1).get());
+    // Jo'natuvchi va kuryer ham bog'lanish/jo'natuvchi nuqtasi hujjatini o'qimaydi.
+    for (const d of [owner, k1, adminDb]) {
+      await assertFails(d.collection('shipments').doc('s1').collection('private').doc('recipient_link').get());
+      await assertFails(d.collection('shipments').doc('s1').collection('private').doc('sender_location').get());
+    }
+  });
+  await check('KURYER: o\'z match\'idagi oldindan marshrutni (`contactUnlocked.route`) o\'qiydi; begona/qabul qiluvchi — yo\'q', async () => {
+    await assertSucceeds(k1.collection('demand_matches').doc(`L1_${K1}`).get());
+    await assertFails(stranger.collection('demand_matches').doc(`L1_${K1}`).get());
+    await assertFails(ctxFor(RCPT).firestore().collection('demand_matches').doc(`L1_${K1}`).get());
+    await assertFails(k1.collection('demand_matches').doc(`L1_${K1}`).update({ 'contactUnlocked.route': null }));
   });
   await check('SHIPMENT: admin o\'qiydi, klient SDK bilan yoza olmaydi', async () => {
     await assertSucceeds(adminDb.collection('shipments').doc('s1').get());

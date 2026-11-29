@@ -85,6 +85,8 @@
     "recipient_location_invalid",
     "recipient_location_outside",
     "recipient_location_locked",
+    "sender_location_invalid",
+    "sender_location_outside",
     "tariff_not_active",
     "module_disabled",
     "client_request_id",

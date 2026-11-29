@@ -48,7 +48,8 @@
     "test:wfailed-tx": "firebase emulators:exec --only firestore --project demo-wfailed-tx \"node test/wholesale_failed_emulator.test.js\"",
     "test:chain-tx": "firebase emulators:exec --only firestore --project demo-chain-tx \"node test/logistics_chain_emulator.test.js\"",
     "test:internal-tx": "firebase emulators:exec --only firestore --project demo-internal-tx \"node test/logistics_internal_chain_emulator.test.js\"",
-    "test:recipient-loc-tx": "firebase emulators:exec --only firestore --project demo-recipient-loc-tx \"node test/logistics_recipient_location_emulator.test.js\""
+    "test:recipient-loc-tx": "firebase emulators:exec --only firestore --project demo-recipient-loc-tx \"node test/logistics_recipient_location_emulator.test.js\"",
+    "test:parcel-track-tx": "firebase emulators:exec --only firestore --project demo-parcel-track-tx \"node test/logistics_parcel_tracking_emulator.test.js\""
   },
   "dependencies": {
     "ajv": "^8.17.1",

@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
 import '../../markets/data/market_taxonomy_repository.dart';
 import '../../markets/domain/market_taxonomy.dart';
 import '../../supermarket/data/supermarket_repository.dart';
+import '../controllers/home_card_hints.dart';
 import '../../supermarket/domain/sm_holiday.dart';
 import '../home_module_gate.dart';
 import 'ava_section.dart' show homeSectionLinkWidth, kHomeSectionGap, kHomeSectionLinkTap;
@@ -263,7 +266,8 @@ class HomeMarketsBlock extends StatefulWidget {
 }
 
 class _HomeMarketsBlockState extends State<HomeMarketsBlock> {
-  bool _smAllowed = SupermarketAccessCache.cached?.allowed ?? false;
+  // Охирги маълум ҳолат (телефонда) — карточка илова очилиши билан чиқади; сервер жавоби келгач янгиланади.
+  bool _smAllowed = SupermarketAccessCache.cached?.allowed ?? HomeCardHints.smAllowed;
   bool _smRequested = false;
 
   @override
@@ -276,6 +280,7 @@ class _HomeMarketsBlockState extends State<HomeMarketsBlock> {
     try {
       final ok = await (widget.loadSupermarketAccess?.call() ??
           SupermarketAccessCache.get(FirebaseSupermarketApi()).then((a) => a.allowed));
+      if (widget.loadSupermarketAccess == null) unawaited(HomeCardHints.saveSm(ok));
       if (mounted && ok != _smAllowed) setState(() => _smAllowed = ok);
     } catch (e) {
       debugPrint('[HomeMarketsBlock] SUPERMARKET_ACCESS_FAILED: $e');

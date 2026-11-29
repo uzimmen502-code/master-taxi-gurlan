@@ -147,6 +147,7 @@ import '../supermarket/domain/sm_basket.dart' show smBasketBirthdayMode, smBaske
 import '../supermarket/domain/sm_holiday.dart' show smTashkentDate;
 import '../supermarket/screens/sm_holiday_screen.dart' show openHolidayBasket, openHolidayMarketTarget;
 import '../supermarket/domain/sm_holiday.dart' show relativesBonusProgress;
+import 'controllers/home_card_hints.dart';
 import 'controllers/home_holiday_cards.dart';
 import '../markets/data/market_taxonomy_repository.dart';
 import '../markets/domain/market_taxonomy.dart';
@@ -1326,7 +1327,8 @@ class _HomeViewState extends State<_HomeView> {
   bool? _restaurantsTester;
 
   // «Байрам саватчаси» + «Яқинлар туғилган куни» карточкалари (эга 2026-11-26).
-  HomeHolidayState _holidayState = HomeHolidayState.none;
+  // Охирги маълум саватча ҳолати (телефонда) — карточка дарҳол; сервер жавоби келгач янгиланади (эга 2026-11-30).
+  HomeHolidayState _holidayState = HomeCardHints.basket ?? HomeHolidayState.none;
   final _holidayCards = HomeHolidayCards();
   bool _holidayResolving = false;
   bool _birthdayBasket = false;
@@ -1430,6 +1432,7 @@ class _HomeViewState extends State<_HomeView> {
         smOpenable: ServiceConfigHolder.isOpenable('supermarket') || _smAdmin,
         phone: context.read<HomeController>().phone,
       );
+      unawaited(HomeCardHints.saveBasket(s));
       if (mounted && s != _holidayState) setState(() => _holidayState = s);
       // Эга 2026-11-28: карточка сарлавҳаси/расми — ўзи ёки турмуш ўртоғи туғилган кунига ≤15 кун (сессияда 1 марта).
       if (s.holiday) {

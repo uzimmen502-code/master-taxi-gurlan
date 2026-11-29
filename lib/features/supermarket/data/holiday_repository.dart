@@ -90,9 +90,11 @@ class HolidayCatalogCache {
 /// ёқилганлиги шарт ЭМАС. Каталог кешга олдиндан юкланади (туғилган кун сарлавҳаси, «Яқинлар» экрани учун).
 Future<bool> holidayAvailable({required bool smOpenable, SupermarketApi? smApi, HolidayApi? api}) async {
   if (!smOpenable) return false;
+  // Рухсат ва каталог — ПАРАЛЛЕЛ (аввал кетма-кет эди; эга 2026-11-30: «кечикиб чиқишини тузат»).
+  final catalog = HolidayCatalogCache.get(api ?? FirebaseHolidayApi());
   final SmAccess access = await SupermarketAccessCache.get(smApi ?? FirebaseSupermarketApi());
   if (!access.allowed) return false;
-  await HolidayCatalogCache.get(api ?? FirebaseHolidayApi());
+  await catalog;
   return holidayCardVisible(smOpenable: smOpenable, smAllowed: access.allowed);
 }
 

@@ -210,7 +210,11 @@ attachCarInsurance(exports, { functions, db, admin, callerPhone, canonicalUid, r
 // «Splash реклама» (эга 2026-11-28): adminUpsertSplashAd/adminDeleteSplashAd (admin_audit), recordSplashImpressions (кунлик йиғма);
 // пуллик: splashAdGetPurchaseInfo/Quote/Purchase/ListMyOrders, adminModerateSplashAdOrder, adminSplashAd{GetSettings,SaveConfig,PublishTariff}, splashAdsExpireDaily.
 const { attachSplashAds } = require('./splash_ads');
-attachSplashAds(exports, { functions, db, admin, callerPhone, canonicalUid, requireCallerRoles, notifyUserInApp });
+// sendAdminTelegram — янги буюртма модераторларга (эга 2026-11-29, 5a; wallet_invariants билан бир хил йўл).
+attachSplashAds(exports, {
+  functions, db, admin, callerPhone, canonicalUid, requireCallerRoles, notifyUserInApp,
+  sendAdminTelegram: (text) => sendAnomalyTelegramMessage(text),
+});
 
 // «Ўқув марказлари ва репетиторлар» (эга 2026-11-28): tutorSaveProfile, tutorTrack, adminTutorSetState, tutorsTgRefresh.
 const { attachTutors } = require('./tutors');

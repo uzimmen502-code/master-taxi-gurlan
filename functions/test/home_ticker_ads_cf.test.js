@@ -24,6 +24,8 @@ const ADV = '998913000001';
 const ADV2 = '998913000002';
 const ctxOf = (p) => ({ auth: { uid: `uid_${p}`, token: { phone_number: `+${p}` } } });
 const call = (name, data, who) => fns[name].run(data, typeof who === 'string' ? ctxOf(who) : (who || {}));
+/** Алоҳида уланган API (вақт/хабар алмаштирилган) — callable'ни бевосита чақириш. */
+const api_call = (api, name, data, ctx) => api.__exports[name].run(data, ctx);
 const T = 'home_top_ticker';
 
 const results = [];
@@ -55,6 +57,9 @@ async function main() {
   await db.doc(`users/${ADV}`).set({ role: 'user', districtId: 'gurlan', appLang: 'ru', bonusBalance: 300000 });
   await db.doc(`users/${ADV2}`).set({ role: 'user', districtId: 'gurlan', bonusBalance: 100 });
   await db.doc('geo_districts/gurlan').set({ regionId: 'xorazm', active: true });
+  // Оғирлик учун қамров (эга 2026-11-29): вилоятда 4 туман, бошқа вилоятда 1 → республика 5.
+  for (const id of ['urganch', 'xiva', 'xonqa']) await db.doc(`geo_districts/${id}`).set({ regionId: 'xorazm', active: true });
+  await db.doc('geo_districts/nukus').set({ regionId: 'qq', active: true });
   await db.doc('geo_regions/xorazm').set({ name: 'Xorazm', active: true });
 
   await check('T1 соф: жой номи, креатив чегаралари (positive / negative / boundary)', async () => {
@@ -70,8 +75,10 @@ async function main() {
     assert.ok(s.validatePurchase(REQ({ creative: { title: 'x'.repeat(40) } }), ADV, NOW, T).ok, 'фақат сарлавҳа, 40 белги');
     assert.deepStrictEqual(s.validatePurchase(REQ({ creative: { title: 'x'.repeat(41) } }), ADV, NOW, T).errors, ['title']);
     assert.deepStrictEqual(s.validatePurchase(REQ({ creative: { caption: 'бор' } }), ADV, NOW, T).errors, ['title']);
-    assert.ok(s.validatePurchase(REQ({ creative: { title: 'A', caption: 'c'.repeat(80) } }), ADV, NOW, T).ok);
-    assert.deepStrictEqual(s.validatePurchase(REQ({ creative: { title: 'A', caption: 'c'.repeat(81) } }), ADV, NOW, T).errors, ['caption']);
+    // Изоҳ ≤ 35 (эга 2026-11-29 «маъқул»; аввал 80).
+    assert.ok(s.validatePurchase(REQ({ creative: { title: 'A', caption: 'c'.repeat(35) } }), ADV, NOW, T).ok);
+    assert.deepStrictEqual(s.validatePurchase(REQ({ creative: { title: 'A', caption: 'c'.repeat(36) } }), ADV, NOW, T).errors, ['caption']);
+    assert.deepStrictEqual(s.validatePurchase(REQ({ creative: { title: 'A', caption: 'c'.repeat(80) } }), ADV, NOW, T).errors, ['caption']);
     assert.deepStrictEqual(s.validatePurchase(REQ({ creative: { title: 'A', logoUrl: logo(ADV2) } }), ADV, NOW, T).errors, ['logoUrl']);
     assert.deepStrictEqual(s.validatePurchase(REQ({ creative: { title: 'A', linkUrl: 'http://x.uz' } }), ADV, NOW, T).errors, ['linkUrl']);
     assert.deepStrictEqual(s.validatePurchase(REQ(), ADV, NOW, 'nope').errors, ['placement']);
@@ -172,6 +179,123 @@ async function main() {
     assert.strictEqual((await get('home_ticker_paid/old')).visible, false);
     assert.strictEqual((await get(`home_ticker_paid/${orderId}`)).visible, true);
     assert.strictEqual((await api.runExpire(NOW)).expired, 0);
+  });
+
+  // ══ Эга 2026-11-29 тузатишлари ══
+  const functionsLib = require('firebase-functions');
+  const apiAt = (nowMs, extra = {}) => { const ex = {}; const r = s.attachSplashAds(ex, {
+    functions: functionsLib, db, admin, callerPhone: (c) => String(c.auth.token.phone_number || '').replace('+', ''), canonicalUid: (x) => x,
+    requireCallerRoles: async () => ADMIN,
+    notifyUserInApp: async () => {}, nowMs: () => nowMs, ...extra,
+  }); r.__exports = ex; return r; };
+
+  await check('T8 оғирлик = бир туманга тушадиган кунлик тўлов (positive / negative / boundary) + буюртмада', async () => {
+    assert.strictEqual(s.weightPerDistrict(15000, 1), 15000);
+    assert.strictEqual(s.weightPerDistrict(150000, 10), 15000, '10 туман — ҳар туманда бир туман улуши');
+    assert.strictEqual(s.weightPerDistrict(40000, 4), 10000);
+    assert.strictEqual(s.weightPerDistrict(90000, 7), 12857, 'бутун сон (round)');
+    assert.strictEqual(s.weightPerDistrict(1, 206), 1, 'камида 1');
+    assert.strictEqual(s.weightPerDistrict(5000, 0), 5000, 'нотўғри қамров — 1');
+    assert.strictEqual(s.weightPerDistrict(5000, 2.5), 5000);
+    const reg = await call('splashAdPurchase', REQ({ clientRequestId: 'tick_reg_0001', areaLevel: 'region', regionId: 'xorazm', days: 1, creative: { title: 'Вилоят' } }), ADV);
+    const ro = await get(`splash_ad_orders/${reg.orderId}`);
+    assert.deepStrictEqual([ro.pricePerDay, ro.weightUnits, ro.weight], [40000, 4, 10000], 'вилоят 40 000 / 4 туман');
+    const rep = await call('splashAdPurchase', REQ({ clientRequestId: 'tick_rep_0001', areaLevel: 'republic', days: 1, creative: { title: 'Республика' } }), ADV);
+    const po = await get(`splash_ad_orders/${rep.orderId}`);
+    assert.deepStrictEqual([po.pricePerDay, po.weightUnits, po.weight], [90000, 5, 18000], 'республика 90 000 / 5 туман');
+    const two = await call('splashAdPurchase', REQ({ clientRequestId: 'tick_two_0001', districts: ['gurlan', 'xiva'], days: 1, creative: { title: 'Икки' } }), ADV);
+    const to = await get(`splash_ad_orders/${two.orderId}`);
+    assert.deepStrictEqual([to.pricePerDay, to.weightUnits, to.weight], [30000, 2, 15000], '2 туман = ҳар туманда 1 туман улуши');
+  });
+
+  await check('T9 модераторларга хабар: ҳар янги буюртмада админга иловада (телефонсиз), такрорий чақирувда йўқ', async () => {
+    const sent = [];
+    const list = async () => sent.filter((x) => x.source === 'splash_ad_moderation');
+    const before = 0;
+    const tg = [];
+    const api = apiAt(Date.now(), { notifyUserInApp: async (n) => { sent.push(n); }, sendAdminTelegram: async (t) => { tg.push(t); } });
+    const ctx = ctxOf(ADV);
+    const a = await api_call(api, 'splashAdPurchase', REQ({ clientRequestId: 'tick_mod_0001', days: 1, creative: { title: 'Модерация' } }), ctx);
+    const after = await list();
+    assert.strictEqual(after.length, before + 1, 'битта админ — битта хабар');
+    assert.strictEqual(after[0].userId, ADMIN);
+    const n = after.find((x) => x.extraData && x.extraData.orderId === a.orderId);
+    assert.ok(n && /Тепа банер/.test(n.title), JSON.stringify(n));
+    assert.ok(!JSON.stringify(n).includes(ADV.slice(3)), 'хабарда рекламачи телефони йўқ');
+    assert.strictEqual(tg.length, 1);
+    assert.ok(tg[0].includes(a.orderId) && !tg[0].includes(ADV.slice(3)));
+    await api_call(api, 'splashAdPurchase', REQ({ clientRequestId: 'tick_mod_0001', days: 1, creative: { title: 'Модерация' } }), ctx);
+    assert.strictEqual((await list()).length, before + 1, 'такрор — хабар йўқ');
+    assert.strictEqual(tg.length, 1);
+  });
+
+  await check('T10 давр ТАСДИҚ вақтидан: кеч тасдиқ — тўлиқ муддат; эрта тасдиқ — танланган кундан; 24 с дан кейин — ORDER_EXPIRED', async () => {
+    s.testOverrides.storage = { async copyCreative(src, id, dir) { return `https://firebasestorage.googleapis.com/v0/b/x/o/${encodeURIComponent(`${dir}/${id}`)}?alt=media&token=k`; } };
+    const DAY = 86400000;
+    // (а) бугун танланган, тасдиқ 10 соатдан кейин → бошланиш = тасдиқ вақти, тугаш = +3 кун.
+    const late = await call('splashAdPurchase', REQ({ clientRequestId: 'tick_late_001', days: 3, creative: { title: 'Кеч' } }), ADV);
+    const approveAt = s.dayStartMs(today) + 10 * 3600000 + 777;
+    const api = apiAt(approveAt);
+    await api_call(api, 'adminModerateSplashAdOrder', { orderId: late.orderId, decision: 'approve' }, ctxOf(ADMIN));
+    const lo = await get(`splash_ad_orders/${late.orderId}`);
+    const lp = await get(`home_ticker_paid/${late.orderId}`);
+    assert.deepStrictEqual([lo.startAt.toMillis(), lo.endAt.toMillis()], [approveAt, approveAt + 3 * DAY]);
+    assert.deepStrictEqual([lp.startAt.toMillis(), lp.endAt.toMillis()], [approveAt, approveAt + 3 * DAY]);
+    assert.strictEqual(lo.requestedStartAt.toMillis(), s.dayStartMs(today), 'танланган сана сақланади');
+    // (б) эртага танланган, бугун тасдиқ → эртанги 00:00 дан 1 кун.
+    const tomorrow = s.dayKeyOf(s.dayStartMs(today) + DAY + 3600000);
+    const early = await call('splashAdPurchase', REQ({ clientRequestId: 'tick_early_01', days: 1, startDay: tomorrow, creative: { title: 'Эрта' } }), ADV);
+    await api_call(api, 'adminModerateSplashAdOrder', { orderId: early.orderId, decision: 'approve' }, ctxOf(ADMIN));
+    const eo = await get(`splash_ad_orders/${early.orderId}`);
+    assert.deepStrictEqual([eo.startAt.toMillis(), eo.endAt.toMillis()], [s.dayStartMs(tomorrow), s.dayStartMs(tomorrow) + DAY]);
+    // (в) танланган бошланиш + 24 с ўтган — тасдиқлаб бўлмайди.
+    const stale = await call('splashAdPurchase', REQ({ clientRequestId: 'tick_stale_01', days: 1, creative: { title: 'Эски' } }), ADV);
+    await expectCode(api_call(apiAt(s.dayStartMs(today) + s.APPROVAL_GRACE_MS), 'adminModerateSplashAdOrder', { orderId: stale.orderId, decision: 'approve' }, ctxOf(ADMIN)), 'ORDER_EXPIRED');
+    await expectCode(api_call(apiAt(s.dayStartMs(today) + s.APPROVAL_GRACE_MS - 1), 'adminModerateSplashAdOrder', { orderId: stale.orderId, decision: 'approve' }, ctxOf(ADMIN)).then(() => { throw new Error('approved_ok'); }), 'approved_ok');
+    assert.strictEqual(s.tashkentDateTime(Date.UTC(2026, 10, 29, 5, 30)), '2026-11-29 10:30');
+  });
+
+  await check('T11 муддатида кўрилмаган буюртма — автоматик рад, ТЎЛИҚ қайтариш (ledger), хабар, идемпотент; бошқалар тегилмайди', async () => {
+    const DAY = 86400000;
+    await db.doc(`users/${ADV}`).update({ bonusBalance: 500000 }); // тест: аввалги харидлар баланс ечди
+    const mk = async (crid) => (await call('splashAdPurchase', REQ({ clientRequestId: crid, days: 1, creative: { title: crid } }), ADV)).orderId;
+    const oldId = await mk('tick_auto_old1');
+    const freshId = await mk('tick_auto_new1');
+    // eski: tanlangan boshlanish 2 kun oldin (emulyatorda sana o'zgartiriladi — test uchun).
+    await db.doc(`splash_ad_orders/${oldId}`).update({ startAt: admin.firestore.Timestamp.fromMillis(NOW - 2 * DAY) });
+    const before = await bal(ADV);
+    const amount = (await get(`splash_ad_orders/${oldId}`)).amount;
+    const notes = [];
+    const api = apiAt(NOW, { notifyUserInApp: async (n) => { notes.push(n); } });
+    const [r1, r2] = await Promise.all([api.runAutoReject(NOW), api.runAutoReject(NOW)]);
+    assert.strictEqual(r1.rejected + r2.rejected, 1, 'параллел ишга тушса ҳам бир марта');
+    const o = await get(`splash_ad_orders/${oldId}`);
+    assert.deepStrictEqual([o.status, o.autoRejected, o.refund.wallet, o.decidedBy], ['rejected', true, amount, 'system']);
+    assert.strictEqual(await bal(ADV), before + amount);
+    assert.strictEqual((await get(`users/${ADV}/wallet_ledger/splash_refund_${oldId}`)).amount, amount);
+    assert.strictEqual((await get(`splash_ad_orders/${freshId}`)).status, 'pending', '24 соат ичидагиси тегилмайди');
+    const n = notes.find((x) => x.extraData && x.extraData.orderId === oldId);
+    assert.ok(n && /вовремя|возвращены/.test(n.body), `хабар (ru): ${n && n.body}`);
+    assert.strictEqual((await audits('home_ticker_ad_order_auto_reject')).length, 1);
+    assert.strictEqual((await api.runAutoReject(NOW)).rejected, 0, 'қайта — ҳеч нарса');
+    assert.strictEqual(await bal(ADV), before + amount, 'икки марта қайтарилмади');
+  });
+
+  await check('T12 тугатиш иши: visible=true фильтри + саҳифалаш (300+ эски ёпиқ ҳужжат янгиларини тўсмайди)', async () => {
+    const TSx = admin.firestore.Timestamp;
+    for (let i = 0; i < 320; i += 160) {
+      const b = db.batch();
+      for (let j = i; j < i + 160; j++) b.set(db.doc(`home_ticker_paid/closed_${j}`), { title: 'x', visible: false, endAt: TSx.fromMillis(NOW - 10 * 86400000 + j) });
+      await b.commit();
+    }
+    const b2 = db.batch();
+    for (let j = 0; j < 305; j++) b2.set(db.doc(`home_ticker_paid/stale_${j}`), { title: 'y', visible: true, endAt: TSx.fromMillis(NOW - 1000 - j) });
+    await b2.commit();
+    const r = await apiAt(NOW).runExpire(NOW);
+    assert.ok(r.expired >= 305, JSON.stringify(r));
+    assert.ok(r.pages >= 2, 'саҳифаланди');
+    const left = await db.collection('home_ticker_paid').where('visible', '==', true).where('endAt', '<', TSx.fromMillis(NOW)).get();
+    assert.strictEqual(left.size, 0);
   });
 
   const passed = results.filter(Boolean).length;

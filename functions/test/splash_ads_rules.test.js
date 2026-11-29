@@ -105,6 +105,32 @@ async function main() {
     }
   });
 
+  // Бош экран тепа банери — пуллик (эга 2026-11-29): оммавий ҳужжат ўз коллекциясида.
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'home_ticker_paid/on'), { title: 'Нон', visible: true, areaKeys: ['all'] });
+    await setDoc(doc(db, 'home_ticker_paid/off'), { title: 'Эски', visible: false, areaKeys: ['all'] });
+    await setDoc(doc(db, 'splash_ad_config/home_top_ticker'), { stage: 'public', activeTariffVersion: 1 });
+    await setDoc(doc(db, 'home_ticker_ad_tariffs/v1'), { version: 1, perDay: { district: 1 } });
+  });
+  await check('R9 home_ticker_paid: visible==true — ҳамма ўқийди (get + visible/areaKeys сўрови); ўчиғини ва филтрсизни йўқ; админ ҳаммасини', async () => {
+    await assertSucceeds(getDoc(doc(anon(), 'home_ticker_paid/on')));
+    await assertSucceeds(getDocs(query(collection(as(USER), 'home_ticker_paid'), where('visible', '==', true),
+      where('areaKeys', 'array-contains-any', ['all', 'd:gurlan']))));
+    await assertFails(getDoc(doc(as(USER), 'home_ticker_paid/off')));
+    await assertFails(getDocs(collection(as(USER), 'home_ticker_paid')));
+    await assertSucceeds(getDoc(doc(as(ADMIN), 'home_ticker_paid/off')));
+  });
+  await check('R10 home_ticker_paid ёзиш йўқ (админ ҳам — фақат CF); тепа банер созламаси/тарифи ёпиқ', async () => {
+    await assertFails(setDoc(doc(as(ADMIN), 'home_ticker_paid/new'), { title: 'x', visible: true }));
+    await assertFails(updateDoc(doc(as(USER), 'home_ticker_paid/on'), { weight: 999 }));
+    await assertFails(deleteDoc(doc(as(ADMIN), 'home_ticker_paid/on')));
+    for (const p of ['splash_ad_config/home_top_ticker', 'home_ticker_ad_tariffs/v1']) {
+      await assertFails(getDoc(doc(as(USER), p)));
+      await assertFails(setDoc(doc(as(ADMIN), p), { x: 1 }));
+    }
+  });
+
   await testEnv.cleanup();
   const passed = results.filter(Boolean).length;
   console.log(`\n${passed} passed, ${results.length - passed} failed`);

@@ -75,6 +75,39 @@ const LIMITS = Object.freeze({
 const AD_KEYS = Object.freeze(['title', 'text', 'imageUrl', 'imageUrls', 'linkUrl', 'startAtMs', 'endAtMs', 'districts', 'regionIds', 'priority', 'weight', 'active', 'house']);
 
 /**
+ * Пуллик реклама ЖОЙЛАРИ (эга 2026-11-29: «“Реклама бериш” маркази»; «Бош экран тепа банери» — «қўш»).
+ * Битта харид/тўлов/модерация/қайтариш механизми (шу файл) — жой фақат ҚАЙСИ тариф, ҚАЙСИ креатив ва тасдиқда
+ * ҚАЙСИ оммавий коллекцияга ёзилишини белгилайди (дубликат тўлов мантиғи йўқ, 7-банд).
+ *   * `splash` — эски буюртмаларда `placement` майдони йўқ = splash (орқага мослик, 26-банд).
+ *   * `home_top_ticker` — бош экран тепа банери (ҳамён/баннер жойи). Оммавий ҳужжат АЛОҲИДА коллекцияда
+ *     (`home_ticker_paid`): `splash_ads` га ёзилса, ЭСКИ иловалар (placement фильтрисиз) уни splash сифатида
+ *     кўрсатиб юборарди; `home_ticker_ads` га ёзилса — эски иловаларда «Реклама» белгисиз админ матни бўлиб
+ *     чиқарди. Тариф — ўз версияли жадвали, созлама (босқич) — ўз ҳужжати (PROPOSED 2026-11-29).
+ */
+const PLACEMENT_SPLASH = 'splash';
+const PLACEMENT_TICKER = 'home_top_ticker';
+const PLACEMENTS = Object.freeze({
+  [PLACEMENT_SPLASH]: Object.freeze({
+    configDoc: CONFIG_DOC, tariffs: TARIFFS, publicCol: ADS, imageDir: 'platform_images/splash_ads', auditPrefix: 'splash_ad',
+  }),
+  [PLACEMENT_TICKER]: Object.freeze({
+    configDoc: 'home_top_ticker', tariffs: 'home_ticker_ad_tariffs', publicCol: 'home_ticker_paid',
+    imageDir: 'platform_images/home_ticker_ads', auditPrefix: 'home_ticker_ad',
+  }),
+});
+/** Жой: бўш/йўқ — `splash` (эски мижоз); нотаниш — null. */
+function placementOf(v) {
+  if (v === undefined || v === null || v === '') return PLACEMENT_SPLASH;
+  return typeof v === 'string' && Object.prototype.hasOwnProperty.call(PLACEMENTS, v) ? v : null;
+}
+/**
+ * Тепа банер креативи чегаралари (баннер 86 px: сарлавҳа 2 қатор, изоҳ 2 қатор). CONFIRMED — эга 2026-11-29 «ҳа»:
+ * сарлавҳа 40, изоҳ 80, логотип 256×256, 1/3/5/7 кун, туман/вилоят/республика; нархни фақат админ қўяди — тариф
+ * қўйилмагунча харид ёпиқ (эга «ок»).
+ */
+const TICKER_LIMITS = Object.freeze({ title: 40, caption: 80 });
+
+/**
  * НАМУНА (уй) реклама (эга 2026-11-28: «экранда намуна учун чорловчи Реклама банери»): `house: true` —
  * AVA'нинг ўз «Реклама бериш»га чорловчи креативи. Мижоз уни ФАҚАТ шу ҳудудда пуллик/оддий реклама
  * бўлмаганда кўрсатади (пуллик рекламанинг улушини олмайди). `imageUrls` — тил бўйича расм
@@ -127,6 +160,11 @@ const NOTICE = Object.freeze({
     uz_Cyrl: { title: 'Реклама рад этилди', body: 'Сабаб: {reason}. {amount} сўм ҳамёнингизга қайтарилди.' },
     uz_Latn: { title: 'Reklama rad etildi', body: "Sabab: {reason}. {amount} söm hamyoningizga qaytarildi." },
     ru: { title: 'Реклама отклонена', body: 'Причина: {reason}. {amount} сум возвращены в кошелёк.' },
+  },
+  approved_home_top_ticker: {
+    uz_Cyrl: { title: 'Рекламангиз тасдиқланди', body: 'Реклама {start} дан {days} кун бош экран тепа банерида кўрсатилади.' },
+    uz_Latn: { title: 'Reklamangiz tasdiqlandi', body: 'Reklama {start} dan {days} kun boş ekran tepa bannerida körsatiladi.' },
+    ru: { title: 'Ваша реклама одобрена', body: 'Реклама будет показываться в верхнем баннере главного экрана {days} дн. с {start}.' },
   },
 });
 const fill = (s, p) => String(s).replace(/\{(\w+)\}/g, (_, k) => (p[k] === undefined ? '' : String(p[k])));
@@ -272,10 +310,27 @@ function imageOwnedBy(url, key) {
   return [key, key.slice(3)].some((id) => url.includes(`/o/ads%2F${id}%2F`));
 }
 
-/** Харид сўровини текширади (география базада — CF ичида). */
-function validatePurchase(raw, key, nowMs) {
+/**
+ * Тепа банер креативи: сарлавҳа (мажбурий, ≤ 40), изоҳ (≤ 80), ихтиёрий кичик логотип (ўз `ads/{телефон}/`
+ * папкасидан), ихтиёрий https ҳавола. Рекламачи матни барча тилда ўзи ёзгандек кўрсатилади (splash билан бир хил).
+ */
+function validateTickerCreative(c, key, errors) {
+  const title = str(c.title);
+  if (!title || title.length > TICKER_LIMITS.title) errors.push('title');
+  const caption = str(c.caption);
+  if (caption.length > TICKER_LIMITS.caption) errors.push('caption');
+  const logoUrl = str(c.logoUrl);
+  if (logoUrl && !imageOwnedBy(logoUrl, key)) errors.push('logoUrl');
+  const linkUrl = str(c.linkUrl);
+  if (linkUrl && (!/^https:\/\/[^\s]+$/.test(linkUrl) || linkUrl.length > LIMITS.linkUrl)) errors.push('linkUrl');
+  return { title, caption, logoUrl, linkUrl };
+}
+
+/** Харид сўровини текширади (география базада — CF ичида). [placement] — `placementOf` натижаси. */
+function validatePurchase(raw, key, nowMs, placement = PLACEMENT_SPLASH) {
   const errors = [];
   if (!isObj(raw)) return { ok: false, errors: ['request'], clean: null };
+  if (!PLACEMENTS[placement]) return { ok: false, errors: ['placement'], clean: null };
   const days = raw.days;
   if (!DURATIONS.includes(days)) errors.push('days');
   const startDay = str(raw.startDay);
@@ -296,6 +351,12 @@ function validatePurchase(raw, key, nowMs) {
     if (!GEO_RE.test(regionId)) errors.push('regionId');
   }
   const c = isObj(raw.creative) ? raw.creative : {};
+  const base = { days, startDay, startAtMs, endAtMs: startAtMs + days * DAY_MS, areaLevel, districts, regionId, placement };
+  if (placement === PLACEMENT_TICKER) {
+    const creative = validateTickerCreative(c, key, errors);
+    if (errors.length) return { ok: false, errors: [...new Set(errors)], clean: null };
+    return { ok: true, errors: [], clean: { ...base, creative } };
+  }
   const imageUrl = str(c.imageUrl);
   if (imageUrl && !imageOwnedBy(imageUrl, key)) errors.push('imageUrl');
   const t = str(c.text);
@@ -306,13 +367,7 @@ function validatePurchase(raw, key, nowMs) {
   if (errors.length) return { ok: false, errors: [...new Set(errors)], clean: null };
   // Рекламачи матни қандай ёзилган бўлса, барча тилда шундай кўрсатилади.
   const text = t ? { uz_Cyrl: t, uz_Latn: t, ru: t } : {};
-  return {
-    ok: true, errors: [],
-    clean: {
-      days, startDay, startAtMs, endAtMs: startAtMs + days * DAY_MS, areaLevel, districts, regionId,
-      creative: { imageUrl, text, linkUrl },
-    },
-  };
+  return { ok: true, errors: [], clean: { ...base, creative: { imageUrl, text, linkUrl } } };
 }
 
 /** Пуллик буюртма ID — эгаси + clientRequestId дан детерминистик (идемпотент; `splash_ads` ID си ҳам шу). */
@@ -383,9 +438,15 @@ function attachSplashAds(exportsObj, deps) {
     return null;
   }
   const balanceOf = (d) => parseInt(String((d || {}).bonusBalance ?? 0), 10) || 0;
-  const configRef = () => db.collection(CONFIG).doc(CONFIG_DOC);
-  async function loadConfig() {
-    const s = await configRef().get();
+  const configRef = (placement = PLACEMENT_SPLASH) => db.collection(CONFIG).doc(PLACEMENTS[placement].configDoc);
+  /** Сўровдаги жой (`data.placement`); нотаниш — хато. */
+  const placementFrom = (data) => {
+    const p = placementOf(data && data.placement);
+    if (!p) throw fail('invalid-argument', 'INVALID_REQUEST', { errors: ['placement'] });
+    return p;
+  };
+  async function loadConfig(placement = PLACEMENT_SPLASH) {
+    const s = await configRef(placement).get();
     const d = s.exists ? (s.data() || {}) : {};
     return {
       stage: STAGES.includes(d.stage) ? d.stage : 'off',
@@ -394,13 +455,14 @@ function attachSplashAds(exportsObj, deps) {
       activeTariffVersion: Number.isSafeInteger(d.activeTariffVersion) ? d.activeTariffVersion : 0,
     };
   }
-  async function loadTariff(version) {
+  async function loadTariff(version, placement = PLACEMENT_SPLASH) {
     if (!version) return null;
-    const s = await db.collection(TARIFFS).doc(`v${version}`).get();
+    const s = await db.collection(PLACEMENTS[placement].tariffs).doc(`v${version}`).get();
     return s.exists ? (s.data() || null) : null;
   }
-  async function notify(userId, lang, kind, params, orderId) {
-    const t = NOTICE[kind][normalizeLang(lang)] || NOTICE[kind].uz_Cyrl;
+  async function notify(userId, lang, kind, params, orderId, placement = PLACEMENT_SPLASH) {
+    const k = NOTICE[`${kind}_${placement}`] ? `${kind}_${placement}` : kind;
+    const t = NOTICE[k][normalizeLang(lang)] || NOTICE[k].uz_Cyrl;
     try {
       await notifyUserInApp({
         userId, title: t.title, body: fill(t.body, params), category: 'info',
@@ -415,11 +477,11 @@ function attachSplashAds(exportsObj, deps) {
    * чақирув — устидан ёзади). Тестда алмаштирилади.
    */
   const defaultStorage = {
-    async copyCreative(srcUrl, orderId) {
+    async copyCreative(srcUrl, orderId, dir = PLACEMENTS[PLACEMENT_SPLASH].imageDir) {
       const m = /\/o\/([^?]+)/.exec(srcUrl);
       if (!m) throw new Error('bad url');
       const bucket = admin.storage().bucket();
-      const dst = `platform_images/splash_ads/${orderId}`;
+      const dst = `${dir}/${orderId}`;
       const token = crypto.randomUUID();
       await bucket.file(decodeURIComponent(m[1])).copy(bucket.file(dst));
       await bucket.file(dst).setMetadata({ metadata: { firebaseStorageDownloadTokens: token } });
@@ -541,11 +603,12 @@ function attachSplashAds(exportsObj, deps) {
   /** Харид маълумоти: мавжудми, кунлик нархлар, муддатлар, ҳамён қолдиғи. */
   exportsObj.splashAdGetPurchaseInfo = functions.https.onCall(async (data, context) => {
     const key = callerKey(context);
-    const [cfg, user] = await Promise.all([loadConfig(), userDoc(key)]);
-    const tariff = await loadTariff(cfg.activeTariffVersion);
+    const placement = placementFrom(data);
+    const [cfg, user] = await Promise.all([loadConfig(placement), userDoc(key)]);
+    const tariff = await loadTariff(cfg.activeTariffVersion, placement);
     const available = !!user && !!tariff && stageAllows(cfg, key, user.data.districtId);
     return {
-      ok: true, available, durations: DURATIONS, areaLevels: AREA_LEVELS,
+      ok: true, placement, available, durations: DURATIONS, areaLevels: AREA_LEVELS,
       perDay: available ? tariff.perDay : null, tariffVersion: available ? tariff.version : 0,
       balance: user ? balanceOf(user.data) : 0, maxDistricts: LIMITS.purchaseDistricts,
       maxStartAheadDays: LIMITS.startAheadDays, today: dayKeyOf(now()),
@@ -554,11 +617,12 @@ function attachSplashAds(exportsObj, deps) {
 
   /** Харидни текшириб, сервер нархини ҳисоблайди (ёзмайди). */
   async function preparePurchase(data, key) {
-    const v = validatePurchase(data, key, now());
+    const placement = placementFrom(data);
+    const v = validatePurchase(data, key, now(), placement);
     if (!v.ok) throw fail('invalid-argument', 'INVALID_REQUEST', { errors: v.errors });
     const c = v.clean;
-    const [cfg, user] = await Promise.all([loadConfig(), userDoc(key)]);
-    const tariff = await loadTariff(cfg.activeTariffVersion);
+    const [cfg, user] = await Promise.all([loadConfig(placement), userDoc(key)]);
+    const tariff = await loadTariff(cfg.activeTariffVersion, placement);
     if (!user || !tariff || !stageAllows(cfg, key, user.data.districtId)) throw fail('failed-precondition', 'NOT_AVAILABLE');
     if (c.areaLevel === 'district') {
       const snaps = await Promise.all(c.districts.map((id) => db.collection('geo_districts').doc(id).get()));
@@ -588,7 +652,10 @@ function attachSplashAds(exportsObj, deps) {
     const key = callerKey(context);
     const crid = str(data && data.clientRequestId);
     if (!IDEM_RE.test(crid)) throw fail('invalid-argument', 'INVALID_REQUEST', { errors: ['clientRequestId'] });
-    const orderId = orderIdOf(key, crid);
+    const placement = placementFrom(data);
+    // splash — аввалгидек (эски буюртмалар ID си ўзгармайди); бошқа жой — ID га жой қўшилади (бир хил crid бошқа
+    // жойнинг буюртмасини «дубликат» деб қайтармасин).
+    const orderId = orderIdOf(key, placement === PLACEMENT_SPLASH ? crid : `${placement}:${crid}`);
     const orderRef = db.collection(ORDERS).doc(orderId);
     const dup = (o) => ({ ok: true, orderId, status: o.status, amount: o.amount, tariffVersion: o.tariffVersion, duplicate: true });
     const pre = await orderRef.get();
@@ -623,11 +690,11 @@ function attachSplashAds(exportsObj, deps) {
         walletLedgerType: 'purchase_debit', walletLedgerId: `splash_pay_${orderId}`,
         walletLedger: {
           module: 'splash_ad', refType: 'splash_ad_order', refId: orderId,
-          meta: { days: c.days, areaLevel: c.areaLevel, tariffVersion: tariff.version }, createdBy: key,
+          meta: { days: c.days, areaLevel: c.areaLevel, tariffVersion: tariff.version, placement: c.placement }, createdBy: key,
         },
       });
       t.create(orderRef, {
-        uid: key, walletDocId: user.id, status: 'pending', clientRequestId: crid,
+        uid: key, walletDocId: user.id, status: 'pending', clientRequestId: crid, placement: c.placement,
         days: c.days, startDay: c.startDay, startAt: TS.fromMillis(c.startAtMs), endAt: TS.fromMillis(c.endAtMs),
         areaLevel: c.areaLevel, districts: c.districts, regionId: c.regionId, creative: c.creative,
         tariffVersion: tariff.version, pricePerDay: price.pricePerDay, amount: price.amount, weight: price.pricePerDay,
@@ -648,20 +715,28 @@ function attachSplashAds(exportsObj, deps) {
     const orders = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
       .sort((a, b) => (msOf(b.createdAt) || 0) - (msOf(a.createdAt) || 0));
     const imp = {};
-    const approved = orders.filter((o) => o.status === 'approved').map((o) => o.id);
+    // Кўрсатишлар статистикаси фақат splash'да бор (тепа банер — ҳисобланмайди, PROPOSED 2026-11-29).
+    const approved = orders.filter((o) => o.status === 'approved' && (placementOf(o.placement) || PLACEMENT_SPLASH) === PLACEMENT_SPLASH).map((o) => o.id);
     for (let i = 0; i < approved.length; i += 30) {
       const st = await db.collection(STATS).where('adId', 'in', approved.slice(i, i + 30)).get();
       st.docs.forEach((s) => { const x = s.data(); imp[x.adId] = (imp[x.adId] || 0) + (Number.isInteger(x.impressions) ? x.impressions : 0); });
     }
     return {
       ok: true,
-      orders: orders.map((o) => ({
-        orderId: o.id, status: o.status, days: o.days, startDay: o.startDay,
-        endDay: dayKeyOf((msOf(o.endAt) || 0) - 1), areaLevel: o.areaLevel, districts: o.districts || [], regionId: o.regionId || '',
-        amount: o.amount, tariffVersion: o.tariffVersion, impressions: imp[o.id] || 0,
-        rejectReason: o.rejectReason || '', refund: o.refund || null,
-        imageUrl: (o.creative || {}).imageUrl || '', text: ((o.creative || {}).text || {}).uz_Cyrl || '',
-      })),
+      orders: orders.map((o) => {
+        const placement = placementOf(o.placement) || PLACEMENT_SPLASH;
+        const cr = o.creative || {};
+        const ticker = placement === PLACEMENT_TICKER;
+        return {
+          orderId: o.id, placement, status: o.status, days: o.days, startDay: o.startDay,
+          endDay: dayKeyOf((msOf(o.endAt) || 0) - 1), areaLevel: o.areaLevel, districts: o.districts || [], regionId: o.regionId || '',
+          amount: o.amount, tariffVersion: o.tariffVersion, impressions: imp[o.id] || 0,
+          rejectReason: o.rejectReason || '', refund: o.refund || null,
+          imageUrl: (ticker ? cr.logoUrl : cr.imageUrl) || '',
+          text: ticker ? (cr.title || '') : ((cr.text || {}).uz_Cyrl || ''),
+          caption: ticker ? (cr.caption || '') : '',
+        };
+      }),
     };
   });
 
@@ -679,10 +754,12 @@ function attachSplashAds(exportsObj, deps) {
     let publicImageUrl = '';
     if (decision === 'approve') {
       const pre = await orderRef.get();
-      const src = pre.exists && pre.data().status === 'pending' ? ((pre.data().creative || {}).imageUrl || '') : '';
+      const pp = pre.exists ? (placementOf(pre.data().placement) || PLACEMENT_SPLASH) : PLACEMENT_SPLASH;
+      const pc = pre.exists ? (pre.data().creative || {}) : {};
+      const src = pre.exists && pre.data().status === 'pending' ? ((pp === PLACEMENT_TICKER ? pc.logoUrl : pc.imageUrl) || '') : '';
       if (src) {
         try {
-          publicImageUrl = await (deps.storage || testOverrides.storage || defaultStorage).copyCreative(src, orderId);
+          publicImageUrl = await (deps.storage || testOverrides.storage || defaultStorage).copyCreative(src, orderId, PLACEMENTS[pp].imageDir);
         } catch (e) {
           log({ action: 'adminModerateSplashAdOrder', result: 'error', errorCode: 'IMAGE_COPY_FAILED', orderId });
           throw fail('internal', 'INVALID_REQUEST', { errorCode: 'IMAGE_COPY_FAILED' });
@@ -697,11 +774,26 @@ function attachSplashAds(exportsObj, deps) {
       if (o.status === target) return { duplicate: true, o };
       if (!(ORDER_TRANSITIONS[o.status] || []).includes(target)) throw fail('failed-precondition', 'INVALID_TRANSITION');
       const amount = Number.isSafeInteger(o.amount) ? o.amount : 0;
+      const placement = placementOf(o.placement) || PLACEMENT_SPLASH;
+      const audit = PLACEMENTS[placement].auditPrefix;
       if (decision === 'approve') {
         if ((msOf(o.endAt) || 0) <= now()) throw fail('failed-precondition', 'ORDER_EXPIRED');
         const districts = o.areaLevel === 'district' ? (o.districts || []) : [];
         const regionIds = o.areaLevel === 'region' && o.regionId ? [o.regionId] : [];
         const cr = o.creative || {};
+        if (placement === PLACEMENT_TICKER) {
+          // ── ЁЗИШ ── тепа банер: оммавий ҳужжат ўз коллекциясида (эски иловалар ўқимайди); телефон йўқ.
+          t.set(db.collection(PLACEMENTS[placement].publicCol).doc(orderId), {
+            title: cr.title || '', caption: cr.caption || '', logoUrl: cr.logoUrl ? publicImageUrl : '', linkUrl: cr.linkUrl || '',
+            startAt: o.startAt, endAt: o.endAt, districts, regionIds, areaKeys: areaKeysOf(districts, regionIds),
+            weight: isInt(o.weight, 1, MAX_WEIGHT) ? o.weight : 1, source: 'paid', orderId,
+            active: true, visible: true, version: 1, createdAt: ts(), updatedAt: ts(),
+          });
+          t.update(orderRef, { status: 'approved', adId: orderId, decidedAt: ts(), decidedBy: actor, decisionNote: reason, updatedAt: ts() });
+          event(t, orderId, 'approved', actor, { reason, placement });
+          t.create(db.collection(ADMIN_AUDIT).doc(), { kind: `${audit}_order_approve`, actor, target: `${ORDERS}/${orderId}`, reason, amount, at: ts() });
+          return { duplicate: false, o, refund: null };
+        }
         // ── ЁЗИШ ── (оммавий ҳужжатда рекламачи телефони йўқ)
         t.set(db.collection(ADS).doc(orderId), {
           title: `Пуллик · ${o.startDay} · ${o.days} кун`, text: cr.text || {}, imageUrl: cr.imageUrl ? publicImageUrl : '', linkUrl: cr.linkUrl || '',
@@ -732,16 +824,17 @@ function attachSplashAds(exportsObj, deps) {
       }
       const refund = { wallet: walletRefund };
       t.update(orderRef, { status: 'rejected', rejectReason: reason, refund, decidedAt: ts(), decidedBy: actor, updatedAt: ts() });
-      event(t, orderId, 'rejected', actor, { reason, refund });
-      t.create(db.collection(ADMIN_AUDIT).doc(), { kind: 'splash_ad_order_reject', actor, target: `${ORDERS}/${orderId}`, reason, refund, at: ts() });
+      event(t, orderId, 'rejected', actor, { reason, refund, placement });
+      t.create(db.collection(ADMIN_AUDIT).doc(), { kind: `${audit}_order_reject`, actor, target: `${ORDERS}/${orderId}`, reason, refund, at: ts() });
       return { duplicate: false, o, refund };
     });
     log({ action: 'adminModerateSplashAdOrder', result: res.duplicate ? 'duplicate' : target, userId: tail(actor), orderId, durationMs: now() - started });
     if (!res.duplicate) {
       const user = await userDoc(res.o.uid);
       const lang = user && user.data.appLang;
-      if (decision === 'approve') await notify(user ? user.id : res.o.uid, lang, 'approved', { start: res.o.startDay, days: res.o.days }, orderId);
-      else await notify(user ? user.id : res.o.uid, lang, 'rejected', { reason, amount: res.refund.wallet }, orderId);
+      const np = placementOf(res.o.placement) || PLACEMENT_SPLASH;
+      if (decision === 'approve') await notify(user ? user.id : res.o.uid, lang, 'approved', { start: res.o.startDay, days: res.o.days }, orderId, np);
+      else await notify(user ? user.id : res.o.uid, lang, 'rejected', { reason, amount: res.refund.wallet }, orderId, np);
     }
     return { ok: true, orderId, status: target, duplicate: res.duplicate, refund: res.refund || null };
   });
@@ -749,13 +842,14 @@ function attachSplashAds(exportsObj, deps) {
   // ── Админ: созлама ва тариф ──
   exportsObj.adminSplashAdGetSettings = functions.https.onCall(async (data, context) => {
     await requireAdmin(context);
-    const cfg = await loadConfig();
+    const placement = placementFrom(data);
+    const cfg = await loadConfig(placement);
     const [tariff, list] = await Promise.all([
-      loadTariff(cfg.activeTariffVersion),
-      db.collection(TARIFFS).orderBy('version', 'desc').limit(20).get(),
+      loadTariff(cfg.activeTariffVersion, placement),
+      db.collection(PLACEMENTS[placement].tariffs).orderBy('version', 'desc').limit(20).get(),
     ]);
     return {
-      ok: true, config: cfg, durations: DURATIONS, areaLevels: AREA_LEVELS,
+      ok: true, placement, config: cfg, durations: DURATIONS, areaLevels: AREA_LEVELS,
       tariff: tariff ? { version: tariff.version, perDay: tariff.perDay, note: tariff.note || '' } : null,
       tariffVersions: list.docs.map((x) => ({ version: x.data().version, perDay: x.data().perDay, note: x.data().note || '' })),
     };
@@ -764,14 +858,15 @@ function attachSplashAds(exportsObj, deps) {
   /** { config: {stage, internalPhones, pilotDistrictIds} } — activeTariffVersion ўзгармайди. */
   exportsObj.adminSplashAdSaveConfig = functions.https.onCall(async (data, context) => {
     const actor = await requireAdmin(context);
+    const placement = placementFrom(data);
     const v = validateConfig(data && data.config);
     if (!v.ok) throw fail('invalid-argument', 'CONFIG_INVALID', { errors: v.errors });
     await db.runTransaction(async (t) => {
-      const s = await t.get(configRef());
+      const s = await t.get(configRef(placement));
       const prev = s.exists ? (s.data() || {}) : {};
-      t.set(configRef(), { ...v.value, updatedAt: ts(), updatedBy: actor }, { merge: true });
+      t.set(configRef(placement), { ...v.value, updatedAt: ts(), updatedBy: actor }, { merge: true });
       t.create(db.collection(ADMIN_AUDIT).doc(), {
-        kind: 'splash_ad_config', actor, target: `${CONFIG}/${CONFIG_DOC}`,
+        kind: `${PLACEMENTS[placement].auditPrefix}_config`, actor, target: `${CONFIG}/${PLACEMENTS[placement].configDoc}`,
         before: { stage: prev.stage || 'off', internalPhones: (prev.internalPhones || []).length }, after: { stage: v.value.stage, internalPhones: v.value.internalPhones.length }, at: ts(),
       });
     });
@@ -781,33 +876,42 @@ function attachSplashAds(exportsObj, deps) {
   /** { perDay: {district, region, republic}, note } → янги ўзгармас версия v{n} фаол бўлади. Эски буюртмалар ўз нархида. */
   exportsObj.adminSplashAdPublishTariff = functions.https.onCall(async (data, context) => {
     const actor = await requireAdmin(context);
+    const placement = placementFrom(data);
+    const P = PLACEMENTS[placement];
     const v = validateTariff(data && data.perDay);
     if (!v.ok) throw fail('invalid-argument', 'TARIFF_INVALID', { errors: v.errors });
     const note = str(data && data.note).slice(0, LIMITS.note);
     const version = await db.runTransaction(async (t) => {
-      const s = await t.get(configRef());
+      const s = await t.get(configRef(placement));
       const d = s.exists ? (s.data() || {}) : {};
       const prev = Number.isSafeInteger(d.activeTariffVersion) ? d.activeTariffVersion : 0;
       const next = (Number.isSafeInteger(d.maxTariffVersion) ? d.maxTariffVersion : prev) + 1;
-      t.create(db.collection(TARIFFS).doc(`v${next}`), { version: next, perDay: v.value, note, createdBy: actor, createdAt: ts() });
-      t.set(configRef(), { activeTariffVersion: next, maxTariffVersion: next, updatedAt: ts(), updatedBy: actor }, { merge: true });
-      t.create(db.collection(ADMIN_AUDIT).doc(), { kind: 'splash_ad_tariff_publish', actor, target: `${TARIFFS}/v${next}`, before: prev, after: v.value, note, at: ts() });
+      t.create(db.collection(P.tariffs).doc(`v${next}`), { version: next, placement, perDay: v.value, note, createdBy: actor, createdAt: ts() });
+      t.set(configRef(placement), { activeTariffVersion: next, maxTariffVersion: next, updatedAt: ts(), updatedBy: actor }, { merge: true });
+      t.create(db.collection(ADMIN_AUDIT).doc(), { kind: `${P.auditPrefix}_tariff_publish`, actor, target: `${P.tariffs}/v${next}`, before: prev, after: v.value, note, at: ts() });
       return next;
     });
-    log({ action: 'adminSplashAdPublishTariff', result: 'ok', userId: tail(actor), tariffVersion: version });
+    log({ action: 'adminSplashAdPublishTariff', result: 'ok', userId: tail(actor), placement, tariffVersion: version });
     return { ok: true, version };
   });
 
   /** Муддати ўтган рекламалар `visible=false` (мижоз сўрови кичик қолсин). Идемпотент. */
   async function runExpire(nowMs) {
-    const snap = await db.collection(ADS).where('endAt', '<', TS.fromMillis(nowMs)).limit(LIMITS.expireBatch).get();
-    const stale = snap.docs.filter((d) => (d.data() || {}).visible === true);
-    if (stale.length) {
-      const b = db.batch();
-      stale.forEach((d) => b.update(d.ref, { visible: false, updatedAt: ts() }));
-      await b.commit();
+    let scanned = 0;
+    let expired = 0;
+    // Ҳар жойнинг оммавий коллекцияси (splash_ads, home_ticker_paid).
+    for (const col of [...new Set(Object.values(PLACEMENTS).map((p) => p.publicCol))]) {
+      const snap = await db.collection(col).where('endAt', '<', TS.fromMillis(nowMs)).limit(LIMITS.expireBatch).get();
+      const stale = snap.docs.filter((d) => (d.data() || {}).visible === true);
+      if (stale.length) {
+        const b = db.batch();
+        stale.forEach((d) => b.update(d.ref, { visible: false, updatedAt: ts() }));
+        await b.commit();
+      }
+      scanned += snap.size;
+      expired += stale.length;
     }
-    return { scanned: snap.size, expired: stale.length };
+    return { scanned, expired };
   }
   exportsObj.splashAdsExpireDaily = functions.pubsub
     .schedule('every day 00:20').timeZone('Asia/Tashkent')
@@ -822,6 +926,6 @@ function attachSplashAds(exportsObj, deps) {
 
 module.exports = {
   attachSplashAds, validateAd, adminAdFields, sanitizeImpressions, dayKeyOf, dayStartMs, areaKeysOf, priceOf, imageOwnedBy,
-  validatePurchase, validateTariff, validateConfig, orderIdOf, testOverrides,
-  MAX_IMPRESSIONS_PER_DAY, DURATIONS, ADS, STATS, IMP_LOG, ORDERS,
+  validatePurchase, validateTariff, validateConfig, orderIdOf, testOverrides, placementOf,
+  MAX_IMPRESSIONS_PER_DAY, DURATIONS, ADS, STATS, IMP_LOG, ORDERS, PLACEMENTS, PLACEMENT_SPLASH, PLACEMENT_TICKER, TICKER_LIMITS,
 };

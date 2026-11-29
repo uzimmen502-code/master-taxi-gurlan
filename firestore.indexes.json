@@ -9,6 +9,14 @@
       ]
     },
     {
+      "collectionGroup": "home_ticker_paid",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "visible", "order": "ASCENDING" },
+        { "fieldPath": "areaKeys", "arrayConfig": "CONTAINS" }
+      ]
+    },
+    {
       "collectionGroup": "orders",
       "queryScope": "COLLECTION",
       "fields": [

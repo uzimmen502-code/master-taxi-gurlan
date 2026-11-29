@@ -21,21 +21,9 @@ import 'ava_section.dart' show kHomeSectionGap;
 /// Home» — `adTier` `home`/`premium`/`pro_max`, [TvClip.showsOnHome]).
 ///
 /// [beforeServices] (эга 2026-11-29: «Агар реклама кўпайса Эълон ва Хизматлар бўлими олдига ҳам битта реклама
-/// банери қўш») — 4-карусел, фақат пуллик реклама [kHomeAdFourthCarouselMin] тадан кўп бўлганда кўринади.
+/// банери қўш») — 4-карусел. Эга 2026-11-29 (кейинроқ): «4-карусел реклама бўлмаганда ҳам намуна расмлар билан
+/// кўринсинми?» — «ҳа»: тўртала карусел доим кўринади (тақсимлаш тартиби — enum тартиби).
 enum HomeAdPlacement { markets, services, transport, beforeServices }
-
-/// 4-карусел ([HomeAdPlacement.beforeServices]) шу сондан бошлаб кўринади — ҳар карусел бошқа рекламадан
-/// бошлайди, бир вақтда такрор йўқ (PROPOSED 2026-11-29, эга тасдиғи кутилмоқда).
-const int kHomeAdFourthCarouselMin = 4;
-
-/// Реклама сонига қараб кўринадиган каруселлар (тартиб — бош саҳифадаги эмас, тақсимлаш тартиби).
-List<HomeAdPlacement> homeAdActivePlacements(int adCount) =>
-    adCount >= kHomeAdFourthCarouselMin
-        ? HomeAdPlacement.values
-        : const [HomeAdPlacement.markets, HomeAdPlacement.services, HomeAdPlacement.transport];
-
-bool homeAdPlacementVisible(HomeAdPlacement p, int adCount) =>
-    homeAdActivePlacements(adCount).contains(p);
 
 /// Айланишдаги улуш (CONFIRMED — эга 2026-11-29 «ҳа»): тариф даражаси — home 1, premium 2, pro_max 3
 /// (мавжуд [TvClip.adBoostWeight] жадвалидан −1; реклама нархи тариф бўйича ўсади).
@@ -74,7 +62,7 @@ List<TvClip> homeAdWeightedSequence(List<TvClip> bucket) {
 /// ТАКРОРЛАНМАЙДИ: ҳар реклама биттадан каруселга (тартиб: markets → services → transport), қолганларида бўш
 /// рўйхат = «Реклама бериш» ўрни.
 Map<HomeAdPlacement, List<TvClip>> homeAdDistribution(List<TvClip> ads) {
-  final active = homeAdActivePlacements(ads.length);
+  const active = HomeAdPlacement.values;
   final sorted = [...ads]..sort((a, b) {
       final w = homeAdWeight(b).compareTo(homeAdWeight(a));
       return w != 0 ? w : a.id.compareTo(b.id);

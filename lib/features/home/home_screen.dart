@@ -1385,8 +1385,7 @@ class _HomeViewState extends State<_HomeView> {
       valueListenable: _adFeed.ads,
       builder: (context, ads, _) {
         // Эга 2026-11-29: реклама каруселларга тақсимланади (бир вақтда такрор йўқ; кам бўлса — қолганида «Реклама бериш»);
-        // 4-карусел — фақат етарли реклама бўлса.
-        if (!homeAdPlacementVisible(placement, ads.length)) return const SizedBox.shrink();
+        // 4-карусел ҳам доим (эга 2026-11-29 «ҳа» — реклама бўлмаса намуна расмлар).
         final list = homeAdDistribution(ads)[placement] ?? const <TvClip>[];
         return HomeAdCarousel(
           placement: placement,
@@ -2109,7 +2108,7 @@ class _HomeViewState extends State<_HomeView> {
                                 onOpenShopItem: _openHomeShopItem,
                               ),
                             ],
-                            // Эга 2026-11-29: реклама кўпайса — «Эълон ва хизматлар» олдида 4-карусел.
+                            // Эга 2026-11-29: «Эълон ва хизматлар» олдида 4-карусел (доим; реклама бўлмаса намуна расмлар).
                             _adCarousel(HomeAdPlacement.beforeServices),
                             // «Эълон ва хизматлар» (эга 2026-11-20).
                             HomeLiteSection(

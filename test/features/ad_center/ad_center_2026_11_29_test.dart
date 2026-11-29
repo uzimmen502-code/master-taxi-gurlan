@@ -291,21 +291,17 @@ void main() {
   group('Бош экран каруселлари — чекловсиз, тақсимлаш, 4-карусел', () {
     List<TvClip> ads(int n, {String tier = 'home'}) => [for (var i = 0; i < n; i++) _clip('a$i', tier: tier)];
 
-    test('кўринадиган каруселлар: 0–3 реклама — 3 та; 4+ — 4 та («Эълон ва хизматлар» олдида ҳам)', () {
-      for (final n in [0, 1, 2, 3]) {
-        expect(homeAdPlacementVisible(HomeAdPlacement.beforeServices, n), isFalse, reason: '$n');
-        expect(homeAdActivePlacements(n).length, 3);
+    test('тўртала карусел доим (эга 2026-11-29 «ҳа»): 0, 1, 3, 4, 40 реклама — 4 та рўйхат', () {
+      for (final n in [0, 1, 3, 4, 40]) {
+        expect(homeAdDistribution(ads(n)).keys, unorderedEquals(HomeAdPlacement.values), reason: '$n');
       }
-      for (final n in [4, 5, 40]) {
-        expect(homeAdPlacementVisible(HomeAdPlacement.beforeServices, n), isTrue, reason: '$n');
-        expect(homeAdActivePlacements(n).length, 4);
-      }
-      expect(kHomeAdFourthCarouselMin, 4);
+      // 3 реклама — 4-карусел бўш (намуна расмлар).
+      expect(homeAdDistribution(ads(3))[HomeAdPlacement.beforeServices], isEmpty);
     });
 
     test('1–2 реклама (эга 2026-11-29 «ок»): такрор йўқ — ҳар реклама битта каруселда, қолгани «Реклама бериш» (бўш)', () {
       final one = homeAdDistribution(ads(1));
-      expect(one.keys, unorderedEquals([HomeAdPlacement.markets, HomeAdPlacement.services, HomeAdPlacement.transport]));
+      expect(one.keys, unorderedEquals(HomeAdPlacement.values));
       expect(one[HomeAdPlacement.markets]!.map((c) => c.id), ['a0']);
       expect(one[HomeAdPlacement.services], isEmpty);
       expect(one[HomeAdPlacement.transport], isEmpty);
@@ -317,7 +313,7 @@ void main() {
       final w = homeAdDistribution([_clip('h'), _clip('max', tier: 'pro_max')]);
       expect(w[HomeAdPlacement.markets]!.map((c) => c.id), ['max']);
       expect(homeAdDistribution(const []).values.every((l) => l.isEmpty), isTrue);
-      expect(homeAdDistribution(ads(2)).containsKey(HomeAdPlacement.beforeServices), isFalse);
+      expect(homeAdDistribution(ads(2))[HomeAdPlacement.beforeServices], isEmpty);
     });
 
     testWidgets('бўш рўйхатли карусел — «Реклама бериш» ўрни (1 реклама: 2 та карусел шундай)', (t) async {
@@ -342,10 +338,10 @@ void main() {
       await t.pumpWidget(const SizedBox());
     });
 
-    test('3 реклама → 3 карусел, 4 → 4: ҳар карусел бошқа реклама, бир вақтда такрор йўқ', () {
+    test('3 ва 4 реклама → доим 4 карусел: ҳар карусел бошқа реклама, бир вақтда такрор йўқ', () {
       for (final n in [3, 4]) {
         final d = homeAdDistribution(ads(n));
-        expect(d.length, n == 3 ? 3 : 4);
+        expect(d.length, 4);
         final all = [for (final l in d.values) ...l.map((c) => c.id)];
         expect(all.toSet().length, all.length, reason: 'бирорта реклама икки каруселда йўқ ($n)');
         expect(all.toSet(), {for (var i = 0; i < n; i++) 'a$i'});

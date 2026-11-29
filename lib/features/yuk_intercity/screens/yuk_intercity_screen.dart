@@ -24,6 +24,7 @@ class YukIntercityScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return YukModuleScaffold(
       titleKey: 'home_module_yuk_intercity',
+      light: true,
       builder: (context, owner, name) => YukIntercityBoard(
         ownerId: owner.id,
         ownerName: name,

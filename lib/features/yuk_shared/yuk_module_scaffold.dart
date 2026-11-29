@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/l10n/l10n_extension.dart';
+import '../../core/theme/ava_tokens.dart';
 import 'yuk_owner.dart';
 
 /// Юк модуллари учун умумий Scaffold: тўқ тема + AppBar + эга маълумоти.
@@ -13,7 +14,11 @@ class YukModuleScaffold extends StatefulWidget {
     super.key,
     required this.titleKey,
     required this.builder,
+    this.light = false,
   });
+
+  /// Ёруғ AVA мавзуси (эга 2026-11-30: шаҳарлараро юк — «рангларини ўқимишли қил»). Сукут — аввалги тўқ мавзу.
+  final bool light;
 
   /// AppBar сарлавҳаси — l10n калити.
   final String titleKey;
@@ -55,6 +60,14 @@ class _YukModuleScaffoldState extends State<YukModuleScaffold> {
   @override
   Widget build(BuildContext context) {
     final name = _owner.name.isEmpty ? context.tr('yuk_you') : _owner.name;
+    if (widget.light) {
+      final c = context.ava;
+      return Scaffold(
+        backgroundColor: c.bg,
+        appBar: AppBar(title: Text(context.tr(widget.titleKey))),
+        body: _loaded ? widget.builder(context, _owner, name) : Center(child: CircularProgressIndicator(color: c.brand)),
+      );
+    }
     return Theme(
       data: ThemeData.dark().copyWith(
         scaffoldBackgroundColor: YukModuleScaffold.bg,

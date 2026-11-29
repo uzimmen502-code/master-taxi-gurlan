@@ -26,7 +26,11 @@ class YukIntercityBoard extends StatefulWidget {
     this.highlightListingId,
     this.autoFrom,
     this.autoTo,
+    this.store,
   });
+
+  /// Тест/намуна учун; сукут — Firestore'дан ўқийдиган [YukBirjaStore].
+  final YukBirjaStore? store;
 
   final String ownerId;
   final String ownerName;
@@ -40,15 +44,7 @@ class YukIntercityBoard extends StatefulWidget {
 }
 
 class _YukIntercityBoardState extends State<YukIntercityBoard> {
-  static const _bg = Color(0xFF0B0E14);
-  static const _card = Color(0xFF131A22);
-  static const _border = Color(0xFF252B36);
-  static const _muted = Color(0xFF94A3B8);
-  static const _accent = Color(0xFFFACC15);
-  static const _blue = Color(0xFF3B82F6);
-  static const _green = AvaLight.ok;
-
-  final _store = YukBirjaStore();
+  late final YukBirjaStore _store = widget.store ?? YukBirjaStore();
   final _listCtrl = ScrollController();
   final _fromCtrl = TextEditingController();
   final _toCtrl = TextEditingController();
@@ -68,9 +64,6 @@ class _YukIntercityBoardState extends State<YukIntercityBoard> {
   /// Жўнаш куни филтри (`null` — ҳар қандай кун): драфт ва қўлланилган.
   DateTime? _draftDay;
   DateTime? _appliedDay;
-
-  /// Пастга скроллда эълон/қидирув яширилади; юқорига — қайта очилади.
-  bool _toolsExpanded = true;
 
   List<String> _fromSuggestions = [];
   List<String> _toSuggestions = [];
@@ -116,22 +109,20 @@ class _YukIntercityBoardState extends State<YukIntercityBoard> {
     _toCtrl.dispose();
     _fromFocus.dispose();
     _toFocus.dispose();
-    _store.dispose();
+    if (widget.store == null) _store.dispose();
     super.dispose();
   }
 
-  void _onTabTap(String tab) {
+  void _onTabTap(String tab) => setState(() => _tab = tab);
+
+  void _swapRoute() {
+    final a = _fromCtrl.text;
+    _fromCtrl.text = _toCtrl.text;
+    _toCtrl.text = a;
     setState(() {
-      _tab = tab;
-      _toolsExpanded = true;
+      _fromSuggestions = [];
+      _toSuggestions = [];
     });
-    if (_listCtrl.hasClients) {
-      _listCtrl.animateTo(
-        0,
-        duration: const Duration(milliseconds: 280),
-        curve: Curves.easeOutCubic,
-      );
-    }
   }
 
   Locale get _locale => Localizations.localeOf(context);
@@ -206,28 +197,6 @@ class _YukIntercityBoardState extends State<YukIntercityBoard> {
     setState(() => _draftDay = YukListing.dayOf(picked));
   }
 
-  bool _onListScroll(ScrollNotification n) {
-    if (n.metrics.axis != Axis.vertical) return false;
-    if (n is! ScrollUpdateNotification) return false;
-    final delta = n.scrollDelta ?? 0;
-    final pixels = n.metrics.pixels;
-    if (pixels <= 8) {
-      if (!_toolsExpanded) setState(() => _toolsExpanded = true);
-      return false;
-    }
-    if (delta > 6 && _toolsExpanded) {
-      setState(() {
-        _toolsExpanded = false;
-        _fromSuggestions = [];
-        _toSuggestions = [];
-      });
-      FocusScope.of(context).unfocus();
-    } else if (delta < -6 && !_toolsExpanded) {
-      setState(() => _toolsExpanded = true);
-    }
-    return false;
-  }
-
   bool _isMine(YukListing item) =>
       _ownerId.isNotEmpty && phonesMatch(item.ownerId, _ownerId);
 
@@ -256,9 +225,9 @@ class _YukIntercityBoardState extends State<YukIntercityBoard> {
       context: context,
       backgroundColor: Colors.transparent,
       builder: (ctx) => Container(
-        decoration: const BoxDecoration(
-          color: _card,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        decoration: BoxDecoration(
+          color: ctx.ava.surface,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
         ),
         padding: const EdgeInsets.all(20),
         child: Column(
@@ -267,19 +236,17 @@ class _YukIntercityBoardState extends State<YukIntercityBoard> {
           children: [
             Text(
               context.tr('yuk_report_title'),
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-              ),
+              style: TextStyle(color: ctx.ava.ink, fontSize: 18, fontWeight: FontWeight.bold),
             ),
+            const SizedBox(height: 4),
+            Text(context.tr('yuk_ic_report_hint'), style: TextStyle(color: ctx.ava.ink2, fontSize: 14, height: 1.35)),
             const SizedBox(height: 12),
             for (final r in reasons)
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text(
                   context.tr(r),
-                  style: const TextStyle(color: Colors.white, fontSize: 15),
+                  style: TextStyle(color: ctx.ava.ink, fontSize: 16),
                 ),
                 onTap: () => Navigator.of(ctx).pop(r),
               ),
@@ -305,13 +272,8 @@ class _YukIntercityBoardState extends State<YukIntercityBoard> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: _card,
-        title: Text(context.tr('yuk_close_title'),
-            style: const TextStyle(color: Colors.white)),
-        content: Text(
-          '${item.from} → ${item.to}\n${context.tr('yuk_close_confirm')}',
-          style: const TextStyle(color: _muted),
-        ),
+        title: Text(context.tr('yuk_close_title')),
+        content: Text('${item.from} → ${item.to}\n${context.tr('yuk_close_confirm')}'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -351,10 +313,7 @@ class _YukIntercityBoardState extends State<YukIntercityBoard> {
     final created = await showModalBottomSheet<YukListing>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: _card,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
+      backgroundColor: Colors.transparent,
       builder: (_) => _CreateListingSheet(
         isCargo: cargo,
         ownerId: _ownerId,
@@ -383,10 +342,7 @@ class _YukIntercityBoardState extends State<YukIntercityBoard> {
     final updated = await showModalBottomSheet<YukListing>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: _card,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
+      backgroundColor: Colors.transparent,
       builder: (_) => _CreateListingSheet(
         isCargo: item.isCargo,
         ownerId: _ownerId,
@@ -405,283 +361,313 @@ class _YukIntercityBoardState extends State<YukIntercityBoard> {
     setState(() {});
   }
 
+  // Эга 2026-11-30: «Шаҳарлараро юк ташиш экранини UI/UX ни қайтадан профессионал даражада … рангларини ўқимишли
+  // қил, интерфейс ёзувларини кўпайтир, экран ниҳоятда чиройли ва сурилишлар ҳам силлиқ бўлсин».
+  // Битта силлиқ сурилувчи варақ (CustomScrollView, BouncingScrollPhysics): таништирув → амаллар → қидирув →
+  // ёпишиб турадиган турлар → эълонлар; тортиб янгилаш. Ёруғ AVA ранглари (ўқиладиган контраст).
   @override
   Widget build(BuildContext context) {
+    final c = context.ava;
     return ListenableBuilder(
       listenable: _store,
       builder: (context, _) {
         if (!_store.ready) {
-          return const Center(
-            child: CircularProgressIndicator(color: _accent),
-          );
+          return Center(child: CircularProgressIndicator(color: c.brand));
         }
         final items = _visible;
-        final activeCount = _store.listings.where((e) => e.isActive).length;
+        final active = _store.listings.where((e) => e.isActive).toList();
+        final cargoN = active.where((e) => e.isCargo).length;
+        final truckN = active.length - cargoN;
         final err = _store.error;
-        return Column(
-          children: [
-            if (err != null)
-              Material(
-                color: const Color(0xFF3F1D1D),
+        final filtered = _appliedFrom.isNotEmpty || _appliedTo.isNotEmpty || _appliedVehicle.isNotEmpty || _appliedDay != null;
+        return RefreshIndicator(
+          color: c.brand,
+          onRefresh: _store.reload,
+          child: CustomScrollView(
+            controller: _listCtrl,
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+            slivers: [
+              if (err != null) SliverToBoxAdapter(child: _YukErrorBanner(onRetry: _store.reload)),
+              SliverToBoxAdapter(child: _YukIntro(active: active.length, cargo: cargoN, trucks: truckN)),
+              SliverToBoxAdapter(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.error_outline,
-                          color: Color(0xFFFCA5A5), size: 20),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          context.tr('yuk_load_error'),
-                          style: const TextStyle(
-                            color: Color(0xFFFCA5A5),
-                            fontSize: 13,
-                          ),
-                        ),
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Expanded(
+                      child: _YukActionCard(
+                        key: const ValueKey('yuk_action_cargo'),
+                        icon: Icons.inventory_2_rounded,
+                        tint: _kCargoBlue,
+                        title: context.tr('yuk_ic_action_cargo_title'),
+                        subtitle: context.tr('yuk_ic_action_cargo_sub'),
+                        onTap: () => _openCreate(cargo: true),
                       ),
-                      TextButton(
-                        onPressed: () => _store.reload(),
-                        child: Text(
-                          context.tr('yuk_retry'),
-                          style: const TextStyle(color: _accent),
-                        ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _YukActionCard(
+                        key: const ValueKey('yuk_action_truck'),
+                        icon: Icons.local_shipping_rounded,
+                        tint: _kTruckGreen,
+                        title: context.tr('yuk_ic_action_truck_title'),
+                        subtitle: context.tr('yuk_ic_action_truck_sub'),
+                        onTap: () => _openCreate(cargo: false),
                       ),
-                    ],
+                    ),
+                  ]),
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: _YukSearchCard(
+                  fromCtrl: _fromCtrl,
+                  toCtrl: _toCtrl,
+                  fromFocus: _fromFocus,
+                  toFocus: _toFocus,
+                  fromSuggestions: _fromSuggestions,
+                  toSuggestions: _toSuggestions,
+                  vehicle: _draftVehicle,
+                  onVehicle: (v) => setState(() => _draftVehicle = v),
+                  onFromChanged: _refreshFromSuggestions,
+                  onToChanged: _refreshToSuggestions,
+                  onPickFrom: _pickFrom,
+                  onPickTo: _pickTo,
+                  onSwap: _swapRoute,
+                  day: _draftDay,
+                  onDay: (d) => setState(() => _draftDay = d),
+                  onPickDay: _pickDraftDay,
+                  onSearch: _runSearch,
+                ),
+              ),
+              SliverPersistentHeader(
+                pinned: true,
+                delegate: _YukTabsHeader(
+                  tab: _tab,
+                  all: active.length,
+                  cargo: cargoN,
+                  trucks: truckN,
+                  onTap: _onTabTap,
+                  bg: c.bg,
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+                  child: Text(
+                    filtered
+                        ? context.tr('yuk_ic_results_filtered').replaceAll('{n}', '${items.length}')
+                        : context.tr('yuk_ic_results').replaceAll('{n}', '${items.length}'),
+                    key: const ValueKey('yuk_results_line'),
+                    style: TextStyle(color: c.ink2, fontSize: 14, fontWeight: FontWeight.w500),
                   ),
                 ),
               ),
-            Expanded(
-              child: Column(
-                children: [
-                  ClipRect(
-                    child: AnimatedSize(
-                      duration: const Duration(milliseconds: 220),
-                      curve: Curves.easeOutCubic,
-                      alignment: Alignment.topCenter,
-                      child: _toolsExpanded
-                          ? Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Padding(
-                                  padding:
-                                      const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                                  child: Row(
-                                    children: [
-                                      Expanded(
-                                        child: _BigAction(
-                                          color: const Color(0xFF1E2A3A),
-                                          border: _blue,
-                                          emoji:
-                                              context.tr('yuk_send_cargo_emoji'),
-                                          label: context.tr('yuk_send_cargo'),
-                                          onTap: () =>
-                                              _openCreate(cargo: true),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 10),
-                                      Expanded(
-                                        child: _BigAction(
-                                          color: const Color(0xFF1E2A1E),
-                                          border: _green,
-                                          emoji:
-                                              context.tr('yuk_take_cargo_emoji'),
-                                          label: context.tr('yuk_take_cargo'),
-                                          onTap: () =>
-                                              _openCreate(cargo: false),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                _FiltersBar(
-                                  fromCtrl: _fromCtrl,
-                                  toCtrl: _toCtrl,
-                                  fromFocus: _fromFocus,
-                                  toFocus: _toFocus,
-                                  fromSuggestions: _fromSuggestions,
-                                  toSuggestions: _toSuggestions,
-                                  vehicleFilter: _draftVehicle,
-                                  onVehicle: (v) =>
-                                      setState(() => _draftVehicle = v),
-                                  onFromChanged: _refreshFromSuggestions,
-                                  onToChanged: _refreshToSuggestions,
-                                  onPickFrom: _pickFrom,
-                                  onPickTo: _pickTo,
-                                  onSearch: _runSearch,
-                                  day: _draftDay,
-                                  onPickDay: _pickDraftDay,
-                                  onClearDay: () =>
-                                      setState(() => _draftDay = null),
-                                ),
-                              ],
-                            )
-                          : const SizedBox(width: double.infinity),
-                    ),
+              if (items.isEmpty)
+                SliverToBoxAdapter(
+                  child: _YukEmpty(
+                    error: err != null,
+                    filtered: filtered,
+                    onCargo: () => _openCreate(cargo: true),
+                    onTruck: () => _openCreate(cargo: false),
                   ),
-                  Material(
-                    color: _bg,
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
-                      child: Row(
-                        children: [
-                          for (final t in [
-                            ('all', 'yuk_tab_all'),
-                            ('cargo', 'yuk_tab_cargo'),
-                            ('truck', 'yuk_tab_truck'),
-                          ])
-                            Padding(
-                              padding: const EdgeInsets.only(right: 6),
-                              child: ChoiceChip(
-                                label: Text(context.tr(t.$2)),
-                                selected: _tab == t.$1,
-                                selectedColor: _accent.withValues(alpha: 0.25),
-                                labelStyle: TextStyle(
-                                  color: _tab == t.$1 ? _accent : _muted,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                                side: BorderSide(
-                                  color: _tab == t.$1 ? _accent : _border,
-                                ),
-                                backgroundColor: _card,
-                                onSelected: (_) => _onTabTap(t.$1),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
+                )
+              else
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
+                  sliver: SliverList.separated(
+                    itemCount: items.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 12),
+                    itemBuilder: (_, i) {
+                      final item = items[i];
+                      return _ListingCard(
+                        key: ValueKey('yuk_card_${item.id}'),
+                        item: item,
+                        mine: _isMine(item),
+                        onCall: () => _call(item),
+                        onEdit: () => _openEdit(item),
+                        onClose: () => _close(item),
+                        onReport: () => _report(item),
+                      );
+                    },
                   ),
-                  if (_toolsExpanded)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          '${items.length} ${context.tr('yuk_showing')} · $activeCount ${context.tr('yuk_active')}',
-                          style: const TextStyle(color: _muted, fontSize: 13),
-                        ),
-                      ),
-                    ),
-                  Expanded(
-                    child: NotificationListener<ScrollNotification>(
-                      onNotification: _onListScroll,
-                      child: items.isEmpty
-                          ? Center(
-                              child: Text(
-                                err != null
-                                    ? context.tr('yuk_load_error')
-                                    : context.tr('yuk_empty'),
-                                style: const TextStyle(color: _muted),
-                                textAlign: TextAlign.center,
-                              ),
-                            )
-                          : ListView.separated(
-                              controller: _listCtrl,
-                              padding:
-                                  const EdgeInsets.fromLTRB(16, 4, 16, 24),
-                              itemCount: items.length,
-                              separatorBuilder: (_, __) =>
-                                  const SizedBox(height: 8),
-                              itemBuilder: (_, i) {
-                                final item = items[i];
-                                return _ListingCard(
-                                  item: item,
-                                  mine: _isMine(item),
-                                  onCall: () => _call(item),
-                                  onEdit: () => _openEdit(item),
-                                  onClose: () => _close(item),
-                                  onReport: () => _report(item),
-                                );
-                              },
-                            ),
-                    ),
+                ),
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 20, 24, 32),
+                  child: Text(
+                    context.tr('yuk_ic_footer'),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: c.ink3, fontSize: 13, height: 1.4),
                   ),
-                ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         );
       },
     );
   }
 }
 
-class _BigAction extends StatelessWidget {
-  const _BigAction({
-    required this.color,
-    required this.border,
-    required this.emoji,
-    required this.label,
+const _kCargoBlue = Color(0xFF2563EB);
+const _kTruckGreen = Color(0xFF15803D);
+
+class _YukErrorBanner extends StatelessWidget {
+  const _YukErrorBanner({required this.onRetry});
+
+  final Future<void> Function() onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.ava;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+      decoration: BoxDecoration(color: c.dangerSoft, borderRadius: BorderRadius.circular(AvaRadius.card)),
+      child: Row(children: [
+        Icon(Icons.wifi_off_rounded, color: c.danger, size: 22),
+        const SizedBox(width: 10),
+        Expanded(child: Text(context.tr('yuk_load_error'), style: TextStyle(color: c.ink, fontSize: 14, height: 1.3))),
+        TextButton(onPressed: onRetry, child: Text(context.tr('yuk_retry'))),
+      ]),
+    );
+  }
+}
+
+/// Таништирув: нима учун бу экран, қандай ишлайди, ҳозир нечта эълон бор.
+class _YukIntro extends StatelessWidget {
+  const _YukIntro({required this.active, required this.cargo, required this.trucks});
+
+  final int active;
+  final int cargo;
+  final int trucks;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.ava;
+    Widget stat(IconData icon, String text, Color tint) => Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(20)),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(icon, size: 16, color: tint),
+            const SizedBox(width: 6),
+            Text(text, style: TextStyle(color: c.ink, fontSize: 13, fontWeight: FontWeight.w600)),
+          ]),
+        );
+    return Container(
+      key: const ValueKey('yuk_intro'),
+      margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [c.brandSoft, Color.lerp(c.brandSoft, c.surface, 0.55)!],
+        ),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(color: c.brand, borderRadius: BorderRadius.circular(14)),
+            child: Icon(Icons.route_rounded, color: c.brandInk, size: 26),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(context.tr('yuk_ic_intro_title'),
+                style: TextStyle(color: c.ink, fontSize: 20, fontWeight: FontWeight.w800, height: 1.2)),
+          ),
+        ]),
+        const SizedBox(height: 10),
+        Text(context.tr('yuk_ic_intro_body'), style: TextStyle(color: c.ink2, fontSize: 15, height: 1.45)),
+        const SizedBox(height: 12),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          stat(Icons.campaign_rounded, context.tr('yuk_ic_stat_active').replaceAll('{n}', '$active'), c.brandText),
+          stat(Icons.inventory_2_rounded, context.tr('yuk_ic_stat_cargo').replaceAll('{n}', '$cargo'), _kCargoBlue),
+          stat(Icons.local_shipping_rounded, context.tr('yuk_ic_stat_trucks').replaceAll('{n}', '$trucks'), _kTruckGreen),
+        ]),
+      ]),
+    );
+  }
+}
+
+/// Катта амал карточкаси: белги, сарлавҳа ва бир-икки қатор изоҳ.
+class _YukActionCard extends StatelessWidget {
+  const _YukActionCard({
+    super.key,
+    required this.icon,
+    required this.tint,
+    required this.title,
+    required this.subtitle,
     required this.onTap,
   });
 
-  final Color color;
-  final Color border;
-  final String emoji;
-  final String label;
+  final IconData icon;
+  final Color tint;
+  final String title;
+  final String subtitle;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final c = context.ava;
     return Material(
-      color: Colors.transparent,
-      borderRadius: BorderRadius.circular(18),
+      color: c.surface,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: tint.withValues(alpha: 0.35), width: 1.2),
+      ),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
-        child: Ink(
-          padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 10),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: border.withValues(alpha: 0.85)),
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                color,
-                Color.lerp(color, const Color(0xFF0B0E14), 0.35)!,
-              ],
-            ),
-          ),
-          child: Text(
-            emoji.trim().isEmpty ? label : '$emoji $label',
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: Colors.white,
-              fontWeight: FontWeight.w700,
-              fontSize: 14,
-            ),
-          ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 14, 12, 14),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(color: tint.withValues(alpha: 0.12), shape: BoxShape.circle),
+                child: Icon(icon, color: tint, size: 22),
+              ),
+              const Spacer(),
+              Icon(Icons.add_circle_rounded, color: tint, size: 24),
+            ]),
+            const SizedBox(height: 10),
+            Text(title, style: TextStyle(color: c.ink, fontSize: 16, fontWeight: FontWeight.w800, height: 1.2)),
+            const SizedBox(height: 4),
+            Text(subtitle, style: TextStyle(color: c.ink2, fontSize: 13, height: 1.35)),
+          ]),
         ),
       ),
     );
   }
 }
 
-class _FiltersBar extends StatelessWidget {
-  const _FiltersBar({
+/// Қидирув: қаердан ↔ қаерга (алмаштириш), машина тури, жўнаш куни, «Қидириш».
+class _YukSearchCard extends StatelessWidget {
+  const _YukSearchCard({
     required this.fromCtrl,
     required this.toCtrl,
     required this.fromFocus,
     required this.toFocus,
     required this.fromSuggestions,
     required this.toSuggestions,
-    required this.vehicleFilter,
+    required this.vehicle,
     required this.onVehicle,
     required this.onFromChanged,
     required this.onToChanged,
     required this.onPickFrom,
     required this.onPickTo,
-    required this.onSearch,
+    required this.onSwap,
     required this.day,
+    required this.onDay,
     required this.onPickDay,
-    required this.onClearDay,
+    required this.onSearch,
   });
-
-  /// Жўнаш куни филтри (`null` — ҳар қандай кун).
-  final DateTime? day;
-  final VoidCallback onPickDay;
-  final VoidCallback onClearDay;
 
   final TextEditingController fromCtrl;
   final TextEditingController toCtrl;
@@ -689,183 +675,311 @@ class _FiltersBar extends StatelessWidget {
   final FocusNode toFocus;
   final List<String> fromSuggestions;
   final List<String> toSuggestions;
-  final String vehicleFilter;
+  final String vehicle;
   final ValueChanged<String> onVehicle;
   final ValueChanged<String> onFromChanged;
   final ValueChanged<String> onToChanged;
   final ValueChanged<String> onPickFrom;
   final ValueChanged<String> onPickTo;
+  final VoidCallback onSwap;
+  final DateTime? day;
+  final ValueChanged<DateTime?> onDay;
+  final VoidCallback onPickDay;
   final VoidCallback onSearch;
 
-  InputDecoration _deco(String hint) => InputDecoration(
-        hintText: hint,
-        hintStyle: const TextStyle(color: Color(0xFF64748B), fontSize: 13),
-        isDense: true,
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        filled: true,
-        fillColor: const Color(0xFF0B0E14),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(20),
-          borderSide: const BorderSide(color: Color(0xFF2D3748)),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(20),
-          borderSide: const BorderSide(color: Color(0xFF2D3748)),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(20),
-          borderSide: const BorderSide(color: Color(0xFFFACC15)),
-        ),
-      );
+  InputDecoration _deco(BuildContext context, String label, String hint, IconData icon, Color iconColor) {
+    final c = context.ava;
+    OutlineInputBorder b(Color col, [double w = 1]) =>
+        OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: col, width: w));
+    return InputDecoration(
+      labelText: label,
+      hintText: hint,
+      labelStyle: TextStyle(color: c.ink2, fontSize: 14),
+      hintStyle: TextStyle(color: c.ink3, fontSize: 14),
+      prefixIcon: Icon(icon, color: iconColor, size: 22),
+      filled: true,
+      fillColor: c.bg,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+      border: b(c.line),
+      enabledBorder: b(c.line),
+      focusedBorder: b(c.brand, 1.6),
+    );
+  }
 
-  Widget _suggestions(List<String> items, ValueChanged<String> onPick) {
+  Widget _suggestions(BuildContext context, List<String> items, ValueChanged<String> onPick) {
     if (items.isEmpty) return const SizedBox.shrink();
+    final c = context.ava;
     return Container(
       margin: const EdgeInsets.only(top: 6),
-      constraints: const BoxConstraints(maxHeight: 180),
+      constraints: const BoxConstraints(maxHeight: 200),
       decoration: BoxDecoration(
-        color: const Color(0xFF0B0E14),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFF2D3748)),
+        color: c.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: c.line),
+        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 12, offset: const Offset(0, 4))],
       ),
       child: ListView.separated(
         shrinkWrap: true,
         padding: EdgeInsets.zero,
         itemCount: items.length,
-        separatorBuilder: (_, __) =>
-            const Divider(height: 1, color: Color(0xFF252B36)),
-        itemBuilder: (_, i) {
-          final label = items[i];
-          return InkWell(
-            onTap: () => onPick(label),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              child: Row(
-                children: [
-                  const Icon(Icons.location_on_outlined,
-                      size: 16, color: Color(0xFFFACC15)),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(label,
-                        style: const TextStyle(color: Colors.white, fontSize: 13)),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
+        separatorBuilder: (_, __) => Divider(height: 1, color: c.line),
+        itemBuilder: (_, i) => InkWell(
+          onTap: () => onPick(items[i]),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(children: [
+              Icon(Icons.location_on_outlined, size: 18, color: c.brandText),
+              const SizedBox(width: 10),
+              Expanded(child: Text(items[i], style: TextStyle(color: c.ink, fontSize: 15))),
+            ]),
+          ),
+        ),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final c = context.ava;
+    final today = YukListing.dayOf(DateTime.now());
+    final tomorrow = today.add(const Duration(days: 1));
+    final custom = day != null && day != today && day != tomorrow;
+    Widget chip(String label, bool selected, VoidCallback onTap, {Key? key, IconData? icon}) => Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: ChoiceChip(
+            key: key,
+            avatar: icon == null ? null : Icon(icon, size: 16, color: selected ? c.brandInk : c.ink2),
+            label: Text(label),
+            selected: selected,
+            showCheckmark: false,
+            onSelected: (_) => onTap(),
+            labelStyle: TextStyle(
+                color: selected ? c.brandInk : c.ink, fontSize: 14, fontWeight: selected ? FontWeight.w700 : FontWeight.w500),
+            selectedColor: c.brand,
+            backgroundColor: c.bg,
+            side: BorderSide(color: selected ? c.brand : c.line),
+            shape: const StadiumBorder(),
+          ),
+        );
+    Widget label(String t) => Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Text(t, style: TextStyle(color: c.ink, fontSize: 14, fontWeight: FontWeight.w700)),
+        );
     return Container(
-      margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-      padding: const EdgeInsets.all(12),
+      key: const ValueKey('yuk_search_card'),
+      margin: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+      padding: const EdgeInsets.fromLTRB(14, 16, 14, 14),
       decoration: BoxDecoration(
-        color: const Color(0xFF131A22),
+        color: c.surface,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFF252B36)),
+        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 16, offset: const Offset(0, 6))],
       ),
-      child: Column(
-        children: [
-          TextField(
-            controller: fromCtrl,
-            focusNode: fromFocus,
-            onChanged: onFromChanged,
-            style: const TextStyle(color: Colors.white, fontSize: 13),
-            decoration: _deco(context.tr('yuk_from')),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Icon(Icons.travel_explore_rounded, color: c.brandText, size: 22),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(context.tr('yuk_ic_search_title'),
+                style: TextStyle(color: c.ink, fontSize: 17, fontWeight: FontWeight.w800)),
           ),
-          _suggestions(fromSuggestions, onPickFrom),
-          const SizedBox(height: 8),
-          TextField(
-            controller: toCtrl,
-            focusNode: toFocus,
-            onChanged: onToChanged,
-            style: const TextStyle(color: Colors.white, fontSize: 13),
-            decoration: _deco(context.tr('yuk_to')),
+        ]),
+        const SizedBox(height: 4),
+        Text(context.tr('yuk_ic_search_hint'), style: TextStyle(color: c.ink2, fontSize: 13, height: 1.35)),
+        const SizedBox(height: 14),
+        Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              TextField(
+                key: const ValueKey('yuk_from_field'),
+                controller: fromCtrl,
+                focusNode: fromFocus,
+                onChanged: onFromChanged,
+                textInputAction: TextInputAction.next,
+                style: TextStyle(color: c.ink, fontSize: 16),
+                decoration: _deco(context, context.tr('yuk_from'), context.tr('yuk_ic_from_hint'), Icons.trip_origin_rounded, _kCargoBlue),
+              ),
+              _suggestions(context, fromSuggestions, onPickFrom),
+              const SizedBox(height: 10),
+              TextField(
+                key: const ValueKey('yuk_to_field'),
+                controller: toCtrl,
+                focusNode: toFocus,
+                onChanged: onToChanged,
+                textInputAction: TextInputAction.search,
+                onSubmitted: (_) => onSearch(),
+                style: TextStyle(color: c.ink, fontSize: 16),
+                decoration: _deco(context, context.tr('yuk_to'), context.tr('yuk_ic_to_hint'), Icons.place_rounded, c.danger),
+              ),
+              _suggestions(context, toSuggestions, onPickTo),
+            ]),
           ),
-          _suggestions(toSuggestions, onPickTo),
-          const SizedBox(height: 8),
-          DropdownButtonFormField<String>(
-            // ignore: deprecated_member_use
-            value: vehicleFilter.isEmpty ? '' : vehicleFilter,
-            dropdownColor: const Color(0xFF1A232E),
-            style: const TextStyle(color: Colors.white, fontSize: 13),
-            decoration: _deco(context.tr('yuk_vehicle_type')),
-            items: [
-              DropdownMenuItem(
-                value: '',
-                child: Text(context.tr('yuk_vehicle_all')),
-              ),
-              ...yukVehicleTypesForIntercity().map(
-                (t) => DropdownMenuItem(
-                  value: t.value,
-                  child: Text(context.tr(t.labelKey)),
-                ),
-              ),
-            ],
-            onChanged: (v) => onVehicle(v ?? ''),
+          const SizedBox(width: 6),
+          IconButton.filledTonal(
+            key: const ValueKey('yuk_swap'),
+            tooltip: context.tr('yuk_ic_swap'),
+            onPressed: onSwap,
+            style: IconButton.styleFrom(backgroundColor: c.brandSoft, foregroundColor: c.brandText),
+            icon: const Icon(Icons.swap_vert_rounded),
           ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  key: const ValueKey('yuk_filter_day'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: day == null
-                        ? const Color(0xFF94A3B8)
-                        : const Color(0xFFFACC15),
-                    side: BorderSide(
-                      color: day == null
-                          ? const Color(0xFF2D3748)
-                          : const Color(0xFFFACC15),
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    alignment: Alignment.centerLeft,
-                  ),
-                  onPressed: onPickDay,
-                  icon: const Icon(Icons.event_outlined, size: 18),
-                  label: Text(
-                    day == null
-                        ? context.tr('yuk_any_day')
-                        : yukDepartLabel(context, day!),
-                    style: const TextStyle(fontSize: 13),
-                  ),
-                ),
-              ),
-              if (day != null)
-                IconButton(
-                  tooltip: context.tr('yuk_any_day'),
-                  onPressed: onClearDay,
-                  icon: const Icon(Icons.close, color: Color(0xFF94A3B8)),
-                ),
-            ],
+        ]),
+        const SizedBox(height: 16),
+        label(context.tr('yuk_ic_vehicle_label')),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          physics: const BouncingScrollPhysics(),
+          child: Row(children: [
+            chip(context.tr('yuk_ic_vehicle_any'), vehicle.isEmpty, () => onVehicle(''), key: const ValueKey('yuk_vehicle_any')),
+            for (final t in yukVehicleTypesForIntercity())
+              chip(context.tr(t.labelKey), vehicle == t.value, () => onVehicle(t.value), key: ValueKey('yuk_vehicle_${t.value}')),
+          ]),
+        ),
+        const SizedBox(height: 14),
+        label(context.tr('yuk_ic_day_label')),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          physics: const BouncingScrollPhysics(),
+          child: Row(children: [
+            chip(context.tr('yuk_ic_day_any'), day == null, () => onDay(null), key: const ValueKey('yuk_day_any')),
+            chip(context.tr('yuk_ic_day_today'), day == today, () => onDay(today), key: const ValueKey('yuk_day_today')),
+            chip(context.tr('yuk_ic_day_tomorrow'), day == tomorrow, () => onDay(tomorrow), key: const ValueKey('yuk_day_tomorrow')),
+            chip(custom ? yukDepartLabel(context, day!) : context.tr('yuk_ic_day_pick'), custom, onPickDay,
+                key: const ValueKey('yuk_filter_day'), icon: Icons.event_rounded),
+          ]),
+        ),
+        const SizedBox(height: 16),
+        FilledButton.icon(
+          key: const ValueKey('yuk_search_btn'),
+          style: FilledButton.styleFrom(
+            backgroundColor: c.brand,
+            foregroundColor: c.brandInk,
+            minimumSize: const Size.fromHeight(52),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           ),
-          const SizedBox(height: 10),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xFFFACC15),
-                foregroundColor: const Color(0xFF0B0E14),
-                padding: const EdgeInsets.symmetric(vertical: 12),
-              ),
-              onPressed: onSearch,
-              icon: const Icon(Icons.search, size: 20),
-              label: Text(
-                context.tr('yuk_search'),
-                style: const TextStyle(fontWeight: FontWeight.w800),
-              ),
+          onPressed: onSearch,
+          icon: const Icon(Icons.search_rounded, size: 22),
+          label: Text(context.tr('yuk_ic_search_btn'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+        ),
+      ]),
+    );
+  }
+}
+
+/// Ёпишиб турадиган турлар: Ҳаммаси / Юклар / Бўш машиналар (сонлари билан).
+class _YukTabsHeader extends SliverPersistentHeaderDelegate {
+  _YukTabsHeader({
+    required this.tab,
+    required this.all,
+    required this.cargo,
+    required this.trucks,
+    required this.onTap,
+    required this.bg,
+  });
+
+  final String tab;
+  final int all;
+  final int cargo;
+  final int trucks;
+  final ValueChanged<String> onTap;
+  final Color bg;
+
+  static const double height = 64;
+
+  @override
+  double get minExtent => height;
+  @override
+  double get maxExtent => height;
+
+  @override
+  bool shouldRebuild(_YukTabsHeader old) =>
+      old.tab != tab || old.all != all || old.cargo != cargo || old.trucks != trucks || old.bg != bg;
+
+  @override
+  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
+    final c = context.ava;
+    Widget seg(String id, String label, int n) {
+      final on = tab == id;
+      return Expanded(
+        child: GestureDetector(
+          key: ValueKey('yuk_tab_$id'),
+          onTap: () => onTap(id),
+          behavior: HitTestBehavior.opaque,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            margin: const EdgeInsets.all(3),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: on ? c.surface : Colors.transparent,
+              borderRadius: BorderRadius.circular(11),
+              boxShadow: on ? [BoxShadow(color: Colors.black.withValues(alpha: 0.08), blurRadius: 6, offset: const Offset(0, 2))] : null,
+            ),
+            child: Text.rich(
+              TextSpan(children: [
+                TextSpan(text: label),
+                TextSpan(text: '  $n', style: TextStyle(color: on ? c.brandText : c.ink3, fontWeight: FontWeight.w800)),
+              ]),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: on ? c.ink : c.ink2, fontSize: 14, fontWeight: on ? FontWeight.w700 : FontWeight.w500),
             ),
           ),
-        ],
+        ),
+      );
+    }
+
+    return Container(
+      color: bg,
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      child: Container(
+        decoration: BoxDecoration(color: c.surface2, borderRadius: BorderRadius.circular(14)),
+        child: Row(children: [
+          seg('all', context.tr('yuk_tab_all'), all),
+          seg('cargo', context.tr('yuk_tab_cargo'), cargo),
+          seg('truck', context.tr('yuk_tab_truck'), trucks),
+        ]),
       ),
+    );
+  }
+}
+
+class _YukEmpty extends StatelessWidget {
+  const _YukEmpty({required this.error, required this.filtered, required this.onCargo, required this.onTruck});
+
+  final bool error;
+  final bool filtered;
+  final VoidCallback onCargo;
+  final VoidCallback onTruck;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.ava;
+    return Padding(
+      key: const ValueKey('yuk_empty'),
+      padding: const EdgeInsets.fromLTRB(24, 24, 24, 8),
+      child: Column(children: [
+        Container(
+          width: 72,
+          height: 72,
+          decoration: BoxDecoration(color: c.brandSoft, shape: BoxShape.circle),
+          child: Icon(error ? Icons.wifi_off_rounded : Icons.local_shipping_outlined, color: c.brandText, size: 36),
+        ),
+        const SizedBox(height: 14),
+        Text(
+          context.tr(error ? 'yuk_load_error' : (filtered ? 'yuk_ic_empty_filtered_title' : 'yuk_ic_empty_title')),
+          textAlign: TextAlign.center,
+          style: TextStyle(color: c.ink, fontSize: 17, fontWeight: FontWeight.w800, height: 1.3),
+        ),
+        if (!error) ...[
+          const SizedBox(height: 6),
+          Text(context.tr(filtered ? 'yuk_ic_empty_filtered_body' : 'yuk_ic_empty_body'),
+              textAlign: TextAlign.center, style: TextStyle(color: c.ink2, fontSize: 14, height: 1.4)),
+          const SizedBox(height: 16),
+          Wrap(spacing: 10, runSpacing: 10, alignment: WrapAlignment.center, children: [
+            OutlinedButton.icon(onPressed: onCargo, icon: const Icon(Icons.inventory_2_outlined), label: Text(context.tr('yuk_ic_action_cargo_title'))),
+            OutlinedButton.icon(onPressed: onTruck, icon: const Icon(Icons.local_shipping_outlined), label: Text(context.tr('yuk_ic_action_truck_title'))),
+          ]),
+        ],
+      ]),
     );
   }
 }
@@ -893,8 +1007,11 @@ String _yukRemainingLabel(BuildContext context, YukListing item) {
       .replaceAll('{n}', '${left.inMinutes}');
 }
 
+/// Эълон карточкаси: тур ва қолган вақт, йўналиш (нуқта → манзил), белгиланган маълумотлар жадвали, эълон берувчи,
+/// изоҳ, амаллар (катта «Қўнғироқ қилиш»).
 class _ListingCard extends StatelessWidget {
   const _ListingCard({
+    super.key,
     required this.item,
     required this.mine,
     required this.onCall,
@@ -910,284 +1027,191 @@ class _ListingCard extends StatelessWidget {
   final VoidCallback onClose;
   final VoidCallback onReport;
 
-  static String _kgNum(double? v) => formatPrice(v ?? 0);
+  static String _kg(BuildContext context, double? v) => '${formatPrice(v ?? 0)}${context.tr('yuk_kg_short')}';
 
-  String _factsLine(BuildContext context) {
-    final kg = context.tr('yuk_kg_short');
+  List<(IconData, String, String)> _facts(BuildContext context) {
     final vLabel = context.tr(yukVehicleLabelKey(item.vehicleType));
-    final price = item.price > 0
-        ? '${formatPrice(item.price.round())} ${context.tr('sum')}'
-        : context.tr('yuk_negotiable');
-
+    final price = item.price > 0 ? '${formatPrice(item.price.round())} ${context.tr('sum')}' : context.tr('yuk_negotiable');
     if (item.isCargo) {
       final cargo = (item.cargo ?? '').trim();
       return [
-        '${_kgNum(item.weightKg)}$kg',
-        if (cargo.isNotEmpty) cargo,
-        vLabel,
-        price,
-      ].join(' · ');
+        (Icons.scale_rounded, context.tr('yuk_ic_f_weight'), _kg(context, item.weightKg)),
+        (Icons.category_rounded, context.tr('yuk_cargo_type'), cargo.isEmpty ? '—' : cargo),
+        (Icons.local_shipping_rounded, context.tr('yuk_ic_f_vehicle'), vLabel),
+        (Icons.payments_rounded, context.tr('yuk_ic_f_price'), price),
+      ];
     }
-
-    return '${_kgNum(item.capacityKg)}$kg / '
-        '${context.tr('yuk_free')} ${_kgNum(item.freeSpaceKg)}$kg · '
-        '$vLabel · $price';
+    return [
+      (Icons.fitness_center_rounded, context.tr('yuk_ic_f_capacity'), _kg(context, item.capacityKg)),
+      (Icons.inventory_rounded, context.tr('yuk_ic_f_free'), _kg(context, item.freeSpaceKg)),
+      (Icons.local_shipping_rounded, context.tr('yuk_ic_f_vehicle'), vLabel),
+      (Icons.payments_rounded, context.tr('yuk_ic_f_price'), price),
+    ];
   }
 
   @override
   Widget build(BuildContext context) {
-    final accent =
-        item.isCargo ? const Color(0xFF3B82F6) : AvaLight.ok;
+    final c = context.ava;
+    final tint = item.isCargo ? _kCargoBlue : _kTruckGreen;
     final left = item.remaining();
     final urgent = left.inHours < 6;
-    final route = '${item.from} → ${item.to}';
-
+    final comment = item.comment.trim();
+    Widget pill(String text, Color fg, Color bg, {IconData? icon}) => Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(20)),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            if (icon != null) ...[Icon(icon, size: 14, color: fg), const SizedBox(width: 4)],
+            Text(text, style: TextStyle(color: fg, fontSize: 12.5, fontWeight: FontWeight.w700)),
+          ]),
+        );
+    Widget routeRow(IconData icon, Color col, String caption, String place) => Row(children: [
+          Icon(icon, size: 18, color: col),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(caption, style: TextStyle(color: c.ink3, fontSize: 12, height: 1.2)),
+              Text(place,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: c.ink, fontSize: 17, fontWeight: FontWeight.w800, height: 1.25)),
+            ]),
+          ),
+        ]);
     return Container(
       decoration: BoxDecoration(
-        color: const Color(0xFF131A22),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: mine
-              ? const Color(0xFFFACC15).withValues(alpha: 0.4)
-              : const Color(0xFF252B36),
-        ),
+        color: c.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: mine ? c.brand : c.line, width: mine ? 1.4 : 1),
+        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 10, offset: const Offset(0, 3))],
       ),
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(
-              width: 3,
-              decoration: BoxDecoration(
-                color: accent,
-                borderRadius: const BorderRadius.horizontal(
-                  left: Radius.circular(12),
-                ),
-              ),
-            ),
-            Expanded(
-              child: Padding(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        // Сиғмаса (тор экран, узун русча матн) — кейинги қаторга ўтади, тошмайди.
+        Wrap(alignment: WrapAlignment.spaceBetween, spacing: 6, runSpacing: 6, children: [
+          Wrap(spacing: 6, runSpacing: 6, children: [
+            pill(item.isCargo ? context.tr('yuk_ic_badge_cargo') : context.tr('yuk_ic_badge_truck'), tint, tint.withValues(alpha: 0.1),
+                icon: item.isCargo ? Icons.inventory_2_rounded : Icons.local_shipping_rounded),
+            if (mine) pill(context.tr('yuk_mine'), c.brandText, c.brandSoft),
+            if (item.isDemo) pill(context.tr('yuk_demo_badge'), const Color(0xFF1D4ED8), const Color(0xFFDBEAFE)),
+          ]),
+          if (!item.isDemo)
+            pill(_yukRemainingLabel(context, item), urgent ? c.danger : c.ink2, urgent ? c.dangerSoft : c.surface2,
+                icon: Icons.schedule_rounded),
+        ]),
+        const SizedBox(height: 12),
+        Stack(children: [
+          Positioned(left: 8.5, top: 22, bottom: 22, child: Container(width: 1.5, color: c.line)),
+          Column(children: [
+            routeRow(Icons.trip_origin_rounded, _kCargoBlue, context.tr('yuk_from'), item.from),
+            const SizedBox(height: 10),
+            routeRow(Icons.place_rounded, c.danger, context.tr('yuk_to'), item.to),
+          ]),
+        ]),
+        if (item.stops.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Padding(
+            padding: const EdgeInsets.only(left: 28),
+            child: Text('${context.tr('yuk_ic_stops')}: ${item.stops.join(', ')}',
+                style: TextStyle(color: c.ink2, fontSize: 13, height: 1.3)),
+          ),
+        ],
+        const SizedBox(height: 12),
+        LayoutBuilder(builder: (context, box) {
+          final w = (box.maxWidth - 8) / 2;
+          return Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final f in _facts(context))
+              Container(
+                width: w,
                 padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      children: [
-                        _Pill(
-                          text: item.isCargo
-                              ? context.tr('yuk_badge_cargo')
-                              : context.tr('yuk_badge_truck'),
-                          fg: accent,
-                          bg: accent.withValues(alpha: 0.12),
-                        ),
-                        if (mine) ...[
-                          const SizedBox(width: 4),
-                          _Pill(
-                            text: context.tr('yuk_mine'),
-                            fg: const Color(0xFFFACC15),
-                            bg: const Color(0xFF422006),
-                          ),
-                        ],
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            route,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 14,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ),
-                        // Намойиш эълонида муддат ҳисоблагичи маъносиз —
-                        // ўрнини йўналиш матнига берамиз.
-                        if (!item.isDemo) ...[
-                          const SizedBox(width: 6),
-                          _Pill(
-                            text: _yukRemainingLabel(context, item),
-                            fg: urgent
-                                ? const Color(0xFFFCA5A5)
-                                : const Color(0xFF94A3B8),
-                            bg: urgent
-                                ? const Color(0xFF3F1D1D)
-                                : const Color(0xFF0B0E14),
-                          ),
-                        ],
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      _factsLine(context),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Color(0xFF94A3B8),
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        // Йўналиш матни қисилмаслиги учун — тугмалар қаторида.
-                        if (item.departDate != null || item.isDemo) ...[
-                          if (item.departDate != null)
-                            _Pill(
-                              text: yukDepartLabel(context, item.departDate!),
-                              fg: const Color(0xFFFACC15),
-                              bg: const Color(0xFF0B0E14),
-                            ),
-                          if (item.departDate != null && item.isDemo)
-                            const SizedBox(width: 4),
-                          if (item.isDemo)
-                            _Pill(
-                              text: context.tr('yuk_demo_badge'),
-                              fg: const Color(0xFF93C5FD),
-                              bg: const Color(0xFF1E3A5F),
-                            ),
-                          const Spacer(),
-                        ],
-                        if (mine) ...[
-                          _CompactAction(
-                            label: context.tr('edit'),
-                            fg: const Color(0xFF93C5FD),
-                            border: const Color(0xFF1E3A5F),
-                            icon: Icons.edit_outlined,
-                            onTap: onEdit,
-                          ),
-                          const SizedBox(width: 6),
-                          _CompactAction(
-                            label: context.tr('close'),
-                            fg: const Color(0xFFFCA5A5),
-                            border: const Color(0xFF3F1D1D),
-                            icon: Icons.cancel_outlined,
-                            onTap: onClose,
-                          ),
-                        ] else ...[
-                          _CompactAction(
-                            label: context.tr('yuk_call'),
-                            fg: const Color(0xFF0B0E14),
-                            border: const Color(0xFFFACC15),
-                            fill: const Color(0xFFFACC15),
-                            icon: Icons.phone,
-                            onTap: onCall,
-                          ),
-                          const SizedBox(width: 4),
-                          IconButton(
-                            tooltip: context.tr('yuk_report_title'),
-                            onPressed: onReport,
-                            visualDensity: VisualDensity.compact,
-                            constraints: const BoxConstraints(
-                              minWidth: 32,
-                              minHeight: 32,
-                            ),
-                            padding: EdgeInsets.zero,
-                            style: IconButton.styleFrom(
-                              foregroundColor: const Color(0xFFFCA5A5),
-                              side: const BorderSide(
-                                  color: Color(0xFF3F1D1D)),
-                            ),
-                            icon: const Icon(Icons.flag_outlined, size: 16),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ],
-                ),
+                decoration: BoxDecoration(color: c.bg, borderRadius: BorderRadius.circular(12)),
+                child: Row(children: [
+                  Icon(f.$1, size: 18, color: c.ink2),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(f.$2, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: c.ink3, fontSize: 11.5, height: 1.2)),
+                      Text(f.$3,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: c.ink, fontSize: 14, fontWeight: FontWeight.w700, height: 1.3)),
+                    ]),
+                  ),
+                ]),
+              ),
+          ]);
+        }),
+        if (item.departDate != null || item.ownerName.trim().isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Row(children: [
+            if (item.departDate != null) ...[
+              Icon(Icons.event_rounded, size: 16, color: c.brandText),
+              const SizedBox(width: 4),
+              Text(yukDepartLabel(context, item.departDate!),
+                  style: TextStyle(color: c.ink, fontSize: 13.5, fontWeight: FontWeight.w700)),
+              const SizedBox(width: 12),
+            ],
+            if (item.ownerName.trim().isNotEmpty) ...[
+              Icon(Icons.person_rounded, size: 16, color: c.ink3),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(item.ownerName.trim(),
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: c.ink2, fontSize: 13.5)),
+              ),
+            ],
+          ]),
+        ],
+        if (comment.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text('«$comment»', maxLines: 3, overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: c.ink2, fontSize: 14, height: 1.4, fontStyle: FontStyle.italic)),
+        ],
+        const SizedBox(height: 12),
+        if (mine)
+          Row(children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: onEdit,
+                style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46), foregroundColor: c.ink),
+                icon: const Icon(Icons.edit_rounded, size: 18),
+                label: FittedBox(fit: BoxFit.scaleDown, child: Text(context.tr('edit'), maxLines: 1)),
               ),
             ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Matn kengligidagi ixcham amal tugmasi (to'liq kenglik emas).
-class _CompactAction extends StatelessWidget {
-  const _CompactAction({
-    required this.label,
-    required this.fg,
-    required this.border,
-    required this.icon,
-    required this.onTap,
-    this.fill,
-  });
-
-  final String label;
-  final Color fg;
-  final Color border;
-  final Color? fill;
-  final IconData icon;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final child = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 14, color: fg),
-        const SizedBox(width: 4),
-        Text(
-          label,
-          style: TextStyle(
-            color: fg,
-            fontSize: 12,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      ],
-    );
-
-    return Material(
-      color: fill ?? Colors.transparent,
-      borderRadius: BorderRadius.circular(8),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: border),
-          ),
-          child: child,
-        ),
-      ),
-    );
-  }
-}
-
-class _Pill extends StatelessWidget {
-  const _Pill({
-    required this.text,
-    required this.fg,
-    required this.bg,
-  });
-
-  final String text;
-  final Color fg;
-  final Color bg;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Text(
-        text,
-        style: TextStyle(
-          color: fg,
-          fontSize: 11,
-          fontWeight: FontWeight.w600,
-        ),
-      ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: onClose,
+                style: OutlinedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(46), foregroundColor: c.danger, side: BorderSide(color: c.danger.withValues(alpha: 0.4))),
+                icon: const Icon(Icons.check_circle_outline_rounded, size: 18),
+                label: FittedBox(fit: BoxFit.scaleDown, child: Text(context.tr('yuk_ic_close_btn'), maxLines: 1)),
+              ),
+            ),
+          ])
+        else
+          Row(children: [
+            Expanded(
+              child: FilledButton.icon(
+                key: ValueKey('yuk_call_${item.id}'),
+                onPressed: onCall,
+                style: FilledButton.styleFrom(
+                  backgroundColor: c.brand,
+                  foregroundColor: c.brandInk,
+                  minimumSize: const Size.fromHeight(48),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                ),
+                icon: const Icon(Icons.call_rounded, size: 20),
+                label: Text(context.tr('yuk_ic_call_btn'), style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800)),
+              ),
+            ),
+            const SizedBox(width: 8),
+            TextButton.icon(
+              onPressed: onReport,
+              style: TextButton.styleFrom(foregroundColor: c.ink3, minimumSize: const Size(48, 48)),
+              icon: const Icon(Icons.flag_outlined, size: 18),
+              label: Text(context.tr('yuk_report_title')),
+            ),
+          ]),
+      ]),
     );
   }
 }
@@ -1312,13 +1336,21 @@ class _CreateListingSheetState extends State<_CreateListingSheet> {
       .where((s) => s.isNotEmpty)
       .toList();
 
-  InputDecoration _deco(String label) => InputDecoration(
-        labelText: label,
-        labelStyle: const TextStyle(color: Color(0xFF94A3B8)),
-        filled: true,
-        fillColor: const Color(0xFF0B0E14),
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
-      );
+  // Эга 2026-11-30: шаҳарлараро юк экрани билан бир хил ёруғ услуб.
+  InputDecoration _deco(String label) {
+    final c = context.ava;
+    OutlineInputBorder b(Color col, [double w = 1]) =>
+        OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: col, width: w));
+    return InputDecoration(
+      labelText: label,
+      labelStyle: TextStyle(color: c.ink2, fontSize: 15),
+      filled: true,
+      fillColor: c.bg,
+      border: b(c.line),
+      enabledBorder: b(c.line),
+      focusedBorder: b(c.brand, 1.6),
+    );
+  }
 
   Widget _placeSuggestions(List<String> items, ValueChanged<String> onPick) {
     if (items.isEmpty) return const SizedBox.shrink();
@@ -1326,21 +1358,19 @@ class _CreateListingSheetState extends State<_CreateListingSheet> {
       margin: const EdgeInsets.only(top: 6, bottom: 4),
       constraints: const BoxConstraints(maxHeight: 160),
       decoration: BoxDecoration(
-        color: const Color(0xFF0B0E14),
+        color: context.ava.surface,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFF2D3748)),
+        border: Border.all(color: context.ava.line),
       ),
       child: ListView.separated(
         shrinkWrap: true,
         itemCount: items.length,
         separatorBuilder: (_, __) =>
-            const Divider(height: 1, color: Color(0xFF252B36)),
+            Divider(height: 1, color: context.ava.line),
         itemBuilder: (_, i) => ListTile(
           dense: true,
-          leading: const Icon(Icons.location_on_outlined,
-              size: 16, color: Color(0xFFFACC15)),
-          title: Text(items[i],
-              style: const TextStyle(color: Colors.white, fontSize: 13)),
+          leading: Icon(Icons.location_on_outlined, size: 18, color: context.ava.brandText),
+          title: Text(items[i], style: TextStyle(color: context.ava.ink, fontSize: 15)),
           onTap: () => onPick(items[i]),
         ),
       ),
@@ -1453,7 +1483,7 @@ class _CreateListingSheetState extends State<_CreateListingSheet> {
         child: ConstrainedBox(
           constraints: BoxConstraints(maxHeight: maxH),
           child: Material(
-            color: const Color(0xFF0F172A),
+            color: context.ava.surface,
             borderRadius:
                 const BorderRadius.vertical(top: Radius.circular(24)),
             clipBehavior: Clip.antiAlias,
@@ -1472,24 +1502,19 @@ class _CreateListingSheetState extends State<_CreateListingSheet> {
                           height: 4,
                           margin: const EdgeInsets.only(bottom: 12),
                           decoration: BoxDecoration(
-                            color: const Color(0xFF334155),
+                            color: context.ava.line,
                             borderRadius: BorderRadius.circular(4),
                           ),
                         ),
                       ),
                       Text(
                         title,
-                        style: const TextStyle(
-                          color: Color(0xFFFACC15),
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                        ),
+                        style: TextStyle(color: context.ava.ink, fontSize: 20, fontWeight: FontWeight.w800),
                       ),
                       const SizedBox(height: 4),
                       Text(
                         context.tr('yuk_ttl_hint'),
-                        style: const TextStyle(
-                            color: Color(0xFF64748B), fontSize: 12),
+                        style: TextStyle(color: context.ava.ink2, fontSize: 14, height: 1.35),
                       ),
                     ],
                   ),
@@ -1507,7 +1532,7 @@ class _CreateListingSheetState extends State<_CreateListingSheet> {
                             _fromSuggestions =
                                 IntercityPlaces.search(q, locale: _locale);
                           }),
-                          style: const TextStyle(color: Colors.white),
+                          style: TextStyle(color: context.ava.ink, fontSize: 16),
                           decoration: _deco(context.tr('yuk_from')),
                         ),
                         _placeSuggestions(_fromSuggestions, (s) {
@@ -1525,7 +1550,7 @@ class _CreateListingSheetState extends State<_CreateListingSheet> {
                             _toSuggestions =
                                 IntercityPlaces.search(q, locale: _locale);
                           }),
-                          style: const TextStyle(color: Colors.white),
+                          style: TextStyle(color: context.ava.ink, fontSize: 16),
                           decoration: _deco(context.tr('yuk_to')),
                         ),
                         _placeSuggestions(_toSuggestions, (s) {
@@ -1540,8 +1565,8 @@ class _CreateListingSheetState extends State<_CreateListingSheet> {
                         OutlinedButton.icon(
                           key: const ValueKey('yuk_form_depart_day'),
                           style: OutlinedButton.styleFrom(
-                            foregroundColor: const Color(0xFFFACC15),
-                            side: const BorderSide(color: Color(0xFF334155)),
+                            foregroundColor: context.ava.ink,
+                            side: BorderSide(color: context.ava.line),
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 12, vertical: 14),
                             shape: RoundedRectangleBorder(
@@ -1555,8 +1580,7 @@ class _CreateListingSheetState extends State<_CreateListingSheet> {
                         ),
                         const SizedBox(height: 10),
                         Text(context.tr('yuk_stops'),
-                            style:
-                                const TextStyle(color: Color(0xFF94A3B8))),
+                            style: TextStyle(color: context.ava.ink, fontSize: 14, fontWeight: FontWeight.w700)),
                         const SizedBox(height: 6),
                         ..._stopCtrls.asMap().entries.map((e) {
                           return Padding(
@@ -1566,8 +1590,7 @@ class _CreateListingSheetState extends State<_CreateListingSheet> {
                                 Expanded(
                                   child: TextField(
                                     controller: e.value,
-                                    style:
-                                        const TextStyle(color: Colors.white),
+                                            style: TextStyle(color: context.ava.ink, fontSize: 16),
                                     decoration:
                                         _deco(context.tr('yuk_stop_hint')),
                                   ),
@@ -1576,8 +1599,7 @@ class _CreateListingSheetState extends State<_CreateListingSheet> {
                                   onPressed: () => setState(() {
                                     _stopCtrls.removeAt(e.key).dispose();
                                   }),
-                                  icon: const Icon(Icons.close,
-                                      color: Colors.white54),
+                                  icon: Icon(Icons.close, color: context.ava.ink3),
                                 ),
                               ],
                             ),
@@ -1595,7 +1617,7 @@ class _CreateListingSheetState extends State<_CreateListingSheet> {
                         if (widget.isCargo) ...[
                           TextField(
                             controller: _cargo,
-                            style: const TextStyle(color: Colors.white),
+                            style: TextStyle(color: context.ava.ink, fontSize: 16),
                             decoration: _deco(context.tr('yuk_cargo_type')),
                           ),
                           const SizedBox(height: 10),
@@ -1605,7 +1627,7 @@ class _CreateListingSheetState extends State<_CreateListingSheet> {
                             inputFormatters: [
                               FilteringTextInputFormatter.digitsOnly,
                             ],
-                            style: const TextStyle(color: Colors.white),
+                            style: TextStyle(color: context.ava.ink, fontSize: 16),
                             decoration: _deco(context.tr('yuk_weight_kg')),
                           ),
                         ] else ...[
@@ -1615,7 +1637,7 @@ class _CreateListingSheetState extends State<_CreateListingSheet> {
                             inputFormatters: [
                               FilteringTextInputFormatter.digitsOnly,
                             ],
-                            style: const TextStyle(color: Colors.white),
+                            style: TextStyle(color: context.ava.ink, fontSize: 16),
                             decoration: _deco(context.tr('yuk_capacity_kg')),
                           ),
                           const SizedBox(height: 10),
@@ -1625,7 +1647,7 @@ class _CreateListingSheetState extends State<_CreateListingSheet> {
                             inputFormatters: [
                               FilteringTextInputFormatter.digitsOnly,
                             ],
-                            style: const TextStyle(color: Colors.white),
+                            style: TextStyle(color: context.ava.ink, fontSize: 16),
                             decoration: _deco(context.tr('yuk_free_kg')),
                           ),
                         ],
@@ -1633,8 +1655,8 @@ class _CreateListingSheetState extends State<_CreateListingSheet> {
                         DropdownButtonFormField<String>(
                           // ignore: deprecated_member_use
                           value: _vehicle,
-                          dropdownColor: const Color(0xFF1A232E),
-                          style: const TextStyle(color: Colors.white),
+                          dropdownColor: context.ava.surface,
+                          style: TextStyle(color: context.ava.ink, fontSize: 16),
                           decoration: _deco(context.tr('yuk_vehicle_type')),
                           items: yukVehicleTypesForIntercity()
                               .map(
@@ -1654,14 +1676,14 @@ class _CreateListingSheetState extends State<_CreateListingSheet> {
                           inputFormatters: [
                             FilteringTextInputFormatter.digitsOnly
                           ],
-                          style: const TextStyle(color: Colors.white),
+                          style: TextStyle(color: context.ava.ink, fontSize: 16),
                           decoration: _deco(context.tr('yuk_price_optional')),
                         ),
                         const SizedBox(height: 10),
                         TextField(
                           controller: _comment,
                           maxLines: 2,
-                          style: const TextStyle(color: Colors.white),
+                          style: TextStyle(color: context.ava.ink, fontSize: 16),
                           decoration: _deco(context.tr('yuk_comment')),
                         ),
                       ],
@@ -1674,8 +1696,11 @@ class _CreateListingSheetState extends State<_CreateListingSheet> {
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
                     child: FilledButton(
                       style: FilledButton.styleFrom(
-                        backgroundColor: AvaLight.ok,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        backgroundColor: context.ava.brand,
+                        foregroundColor: context.ava.brandInk,
+                        minimumSize: const Size.fromHeight(52),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
                       ),
                       onPressed: _submit,
                       child: Text(

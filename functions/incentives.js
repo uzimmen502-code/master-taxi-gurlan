@@ -26,7 +26,7 @@
  *
  * Диагностика кодлари: PHONE_REQUIRED, PROGRAM_INVALID, PROGRAM_OFF, NOT_IN_STAGE, NOT_STARTED, ENDED,
  * NOT_NEW_USER, GENDER_MISMATCH, AGE_UNKNOWN, AGE_OUT_OF_RANGE, CAR_PROFILE_REQUIRED, BUDGET_EXHAUSTED,
- * DAILY_BUDGET_EXHAUSTED, GRANT_NOT_FOUND, PROGRAM_SPECIAL, PROGRAM_KEY_TAKEN, VALIDATION_<field>.
+ * DAILY_BUDGET_EXHAUSTED, REGION_BUDGET_EXHAUSTED, GRANT_NOT_FOUND, PROGRAM_SPECIAL, PROGRAM_KEY_TAKEN, VALIDATION_<field>.
  */
 'use strict';
 
@@ -54,6 +54,59 @@ const TASHKENT_OFFSET_MS = 5 * 3600 * 1000;
  * ID шу рўйхатда бўлса — PROGRAM_SPECIAL.
  */
 const SPECIAL_PROGRAM_IDS = Object.freeze(['relatives_birthdays', 'spouse_link', 'relative_link', 'car_insurance_bonus']);
+
+// ── «AVA бонус» — вилоят бюджети (эга 2026-11-30: аёллар, машина эгалари, қариндош ва турмуш ўртоғи бонуслари битта
+// «AVA бонус» дастурида; «битта вилоят учун 200 млрд сўм» — шу бонусларнинг ҲАММАСИ учун битта умумий бюджет).
+// incentive_region_budgets/{regionId|_none} {budget?, granted, grantedCount} — ёзиш фақат CF (грант транзакцияси ичида).
+// Вилояти йўқ фойдаланувчи — '_none' (ўз 200 млрд чегараси билан; эга: «бу саволни игнорироват қил» — PROPOSED сукут).
+const REGION_BUDGETS = 'incentive_region_budgets';
+const DEFAULT_REGION_BUDGET = 200000000000;
+const MAX_REGION_BUDGET = 10000000000000;
+const NO_REGION_KEY = '_none';
+const REGION_KEY_RE = /^[a-z0-9_]{2,40}$/;
+
+function regionKeyOf(userData) {
+  const r = String((userData || {}).regionId || '').trim();
+  return REGION_KEY_RE.test(r) ? r : NO_REGION_KEY;
+}
+/** Вилоят бюджети ҳолати (соф): ҳужжатда `budget` бўлмаса — сукут 200 млрд. */
+function regionBudgetOf(data) {
+  const d = data || {};
+  return {
+    budget: Number.isSafeInteger(d.budget) && d.budget > 0 ? d.budget : DEFAULT_REGION_BUDGET,
+    granted: Number.isSafeInteger(d.granted) && d.granted > 0 ? d.granted : 0,
+  };
+}
+function regionAllows(state, amount) {
+  return state.granted + amount <= state.budget;
+}
+/** Транзакция ичида ЎҚИШ (барча t.get'лар ёзишдан олдин бўлиши шарт). */
+async function readRegionBudgetInTx(t, db, userData) {
+  const key = regionKeyOf(userData);
+  const ref = db.collection(REGION_BUDGETS).doc(key);
+  const snap = await t.get(ref);
+  return { key, ref, ...regionBudgetOf(snap.exists ? snap.data() : null) };
+}
+function applyRegionGrantInTx(t, rb, amount, FieldValue) {
+  t.set(rb.ref, {
+    regionKey: rb.key, granted: FieldValue.increment(amount), grantedCount: FieldValue.increment(1),
+    updatedAt: FieldValue.serverTimestamp(),
+  }, { merge: true });
+}
+
+// Бир нечта туркумни бирга қоплайдиган бакет калити (эга 2026-11-30: машина бонуси «шина, мой, аккумулятор ва
+// Супермаркет + саватча»): саралланган, такрорсиз туркумлар '+' билан, масалан `battery+oil+supermarket+tire`.
+function isComboBucket(k) {
+  const parts = String(k || '').split('+');
+  if (parts.length < 2 || parts.length > 10) return false;
+  if (!parts.every((p) => CATEGORY_RE.test(p))) return false;
+  return parts.join('+') === [...new Set(parts)].sort().join('+');
+}
+function comboBucketOf(categories) {
+  const list = [...new Set((categories || []).map((c) => String(c || '').trim()))].filter((c) => CATEGORY_RE.test(c)).sort();
+  if (!list.length) return 'any';
+  return list.length === 1 ? list[0] : list.join('+');
+}
 
 function isSpecialProgram(id, data) {
   const d = data || {};
@@ -183,7 +236,7 @@ function validateProgram(input) {
   const cleanBuckets = buckets.map((b) => {
     const category = String((b || {}).category || '').trim();
     const bAmount = (b || {}).amount;
-    if (!CATEGORY_RE.test(category) || seen.has(category)) throw vErr('buckets');
+    if (!(CATEGORY_RE.test(category) || isComboBucket(category)) || seen.has(category)) throw vErr('buckets');
     if (!isInt(bAmount, 1, MAX_AMOUNT)) throw vErr('buckets');
     seen.add(category);
     sum += bAmount;
@@ -293,7 +346,10 @@ function computeIncentivePlan(grants, lines, nowMs) {
       .sort((a, b) => Number(a === BUCKET_ANY) - Number(b === BUCKET_ANY));
     if (!keys.length) continue;
     const coversAll = keys.includes(BUCKET_ANY);
-    const cats = coversAll ? Object.keys(lineBase) : keys.filter((k) => lineBase[k] > 0);
+    const targetsOf = (k) => (k === BUCKET_ANY ? Object.keys(lineAvail).sort() : (k.includes('+') ? k.split('+') : [k]));
+    const cats = coversAll
+      ? Object.keys(lineBase)
+      : [...new Set(keys.flatMap(targetsOf))].filter((c) => lineBase[c] > 0);
     const base = cats.reduce((s, c) => s + (lineBase[c] || 0), 0);
     let capLeft = Math.min(Math.floor(base * pct / 100), g.remaining);
     if (capLeft <= 0) continue;
@@ -301,7 +357,7 @@ function computeIncentivePlan(grants, lines, nowMs) {
     let used = 0;
     for (const k of keys) {
       let bucketLeft = g.buckets[k];
-      const targets = k === BUCKET_ANY ? Object.keys(lineAvail).sort() : [k];
+      const targets = targetsOf(k);
       for (const c of targets) {
         if (capLeft <= 0 || bucketLeft <= 0) break;
         const take = Math.min(capLeft, bucketLeft, lineAvail[c] || 0);
@@ -519,6 +575,7 @@ function attachIncentives(exportsObj, deps) {
       if (grantSnap.exists) return { duplicate: true, amount: grantSnap.data().amount };
       if (!progSnap.exists) throw fail('not-found', 'PROGRAM_INVALID');
       if (!userSnap.exists) throw fail('failed-precondition', 'PHONE_REQUIRED');
+      const rb = await readRegionBudgetInTx(t, db, userSnap.data());
       const p = progSnap.data();
       const frozen = profSnap.exists ? profSnap.data() : {};
       const patch = frozenPatch(userSnap.data(), frozen);
@@ -534,6 +591,8 @@ function attachIncentives(exportsObj, deps) {
       if (granted + p.amount > p.budgetTotal) throw fail('resource-exhausted', 'BUDGET_EXHAUSTED');
       const dayUsed = daySnap.exists && Number.isSafeInteger(daySnap.data().grantedAmount) ? daySnap.data().grantedAmount : 0;
       if (p.budgetDaily > 0 && dayUsed + p.amount > p.budgetDaily) throw fail('resource-exhausted', 'DAILY_BUDGET_EXHAUSTED');
+      if (!regionAllows(rb, p.amount)) throw fail('resource-exhausted', 'REGION_BUDGET_EXHAUSTED');
+      applyRegionGrantInTx(t, rb, p.amount, FieldValue);
 
       const buckets = {};
       if (Array.isArray(p.buckets) && p.buckets.length) p.buckets.forEach((b) => { buckets[b.category] = b.amount; });
@@ -674,6 +733,37 @@ function attachIncentives(exportsObj, deps) {
     return { ok: true };
   });
 
+  /** «AVA бонус» вилоят бюджетлари (эга 2026-11-30): ҳар вилоят — берилган сумма ва чегара. → { ok, defaultBudget, regions[] }. */
+  exportsObj.adminGetRegionBudgets = functions.https.onCall(async (data, context) => {
+    await requireAdmin(context);
+    const snap = await db.collection(REGION_BUDGETS).limit(100).get();
+    const regions = snap.docs.map((d) => ({ regionKey: d.id, ...regionBudgetOf(d.data()), grantedCount: d.get('grantedCount') || 0 }));
+    return { ok: true, defaultBudget: DEFAULT_REGION_BUDGET, regions };
+  });
+
+  /** Вилоят чегарасини ўзгартириш (admin_audit). data: { regionKey, budget, reason }. Берилгандан кам қилиб бўлмайди. */
+  exportsObj.adminSetRegionBudget = functions.https.onCall(async (data, context) => {
+    const actor = await requireAdmin(context);
+    const d = data || {};
+    const regionKey = String(d.regionKey || '').trim();
+    const reason = String(d.reason || '').trim();
+    if (!(REGION_KEY_RE.test(regionKey) || regionKey === NO_REGION_KEY)) throw fail('invalid-argument', 'VALIDATION_regionKey');
+    if (!Number.isSafeInteger(d.budget) || d.budget < 1 || d.budget > MAX_REGION_BUDGET) throw fail('invalid-argument', 'VALIDATION_budget');
+    if (reason.length < 3 || reason.length > 300) throw fail('invalid-argument', 'VALIDATION_reason');
+    const ref = db.collection(REGION_BUDGETS).doc(regionKey);
+    await db.runTransaction(async (t) => {
+      const snap = await t.get(ref);
+      const cur = regionBudgetOf(snap.exists ? snap.data() : null);
+      if (d.budget < cur.granted) throw fail('invalid-argument', 'VALIDATION_budget_below_granted');
+      t.set(ref, { regionKey, budget: d.budget, updatedAt: ts(), updatedBy: actor }, { merge: true });
+      t.create(db.collection('admin_audit').doc(), {
+        action: 'incentiveRegionBudget', regionKey, actor, from: cur.budget, to: d.budget, reason, at: ts(),
+      });
+    });
+    log({ action: 'adminSetRegionBudget', regionKey, budget: d.budget, actor: mask(actor) });
+    return { ok: true };
+  });
+
   /** Грантни бекор қилиш (сохта ҳисоб ва ҳ.к.): қолдиқ фойдаланувчидан олинади. data: { grantId, reason }. */
   exportsObj.adminRevokeIncentiveGrant = functions.https.onCall(async (data, context) => {
     const actor = await requireAdmin(context);
@@ -783,5 +873,7 @@ module.exports = {
   frozenPatch, withFrozen,
   tashkentDayKey, grantIdOf, STAGES, SPECIAL_PROGRAM_IDS, isSpecialProgram,
   computeIncentivePlan, normCategory, readActiveGrantsInTx, applyIncentiveSpendInTx,
+  REGION_BUDGETS, DEFAULT_REGION_BUDGET, MAX_REGION_BUDGET, NO_REGION_KEY, regionKeyOf, regionBudgetOf, regionAllows,
+  readRegionBudgetInTx, applyRegionGrantInTx, isComboBucket, comboBucketOf,
   prepareIncentiveRefundInTx, commitIncentiveRefundInTx,
 };

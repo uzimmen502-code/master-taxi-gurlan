@@ -42,6 +42,12 @@ const RELATIVE_PROGRAM = 'relative_link';
 const PROGRAMS = Object.freeze([SPOUSE_PROGRAM, RELATIVE_PROGRAM]);
 
 /** Чегаралар (PROPOSED сукут; эга 2026-11-28: ака-ука/опа-сингил ≤15, ота-она ≤2) — дастурда `maxParents`/`maxSiblings`. */
+// «AVA бонус» (эга 2026-11-30): қариндош бонуси — фақат таклифдан КЕЙИН рўйхатдан ўтган одам билан жуфтликда
+// (таклиф пайтида у AVA'да йўқ эди: invite.toUid === null), бир шахсга УМР БЎЙИ жами 10 та бонус (таклиф қилган ва
+// таклиф қилинган ҳолатлар бирга; узиб қайта боғланиш қайта бермайди), битта қурилма — битта шахс.
+const DEFAULT_MAX_BONUS_LINKS = 10;
+const DEVICE_CLAIMS = 'incentive_device_claims';
+const FP_RE = /^[a-f0-9]{64}$/; // index.js isValidFingerprintHash билан бир хил
 const DEFAULT_MAX_PARENTS = 2;
 const DEFAULT_MAX_SIBLINGS = 15;
 const DEFAULT_MAX_CHILDREN = 30; // PROPOSED: тескари (ўғил/қиз) — суиистеъмолга қарши юқори чегара
@@ -210,13 +216,13 @@ function rateCheck(state, kind, nowMs) {
 }
 
 const PROGRAM_KEYS = ['title', 'stage', 'internalPhones', 'pilotDistrictIds', 'amount', 'minOrderAmount', 'maxOrderSharePct',
-  'validityDays', 'budgetTotal', 'maxParents', 'maxSiblings'];
+  'validityDays', 'budgetTotal', 'maxParents', 'maxSiblings', 'maxBonusLinks'];
 function validateFamilyProgram(programId, p) {
   const errors = [];
   if (!PROGRAMS.includes(programId)) return { ok: false, errors: ['PROGRAM_ID_INVALID'] };
   if (!isObj(p)) return { ok: false, errors: ['PROGRAM_NOT_OBJECT'] };
   for (const k of Object.keys(p)) if (!PROGRAM_KEYS.includes(k)) errors.push(`UNKNOWN_KEY ${k}`);
-  if (programId === SPOUSE_PROGRAM && (p.maxParents !== undefined || p.maxSiblings !== undefined)) errors.push('CAPS_ONLY_RELATIVE');
+  if (programId === SPOUSE_PROGRAM && (p.maxParents !== undefined || p.maxSiblings !== undefined || p.maxBonusLinks !== undefined)) errors.push('CAPS_ONLY_RELATIVE');
   if (!isObj(p.title) || !['uz_Cyrl', 'uz_Latn', 'ru'].every((l) => typeof p.title[l] === 'string' && p.title[l].trim() && p.title[l].length <= 80)) errors.push('TITLE_INVALID');
   if (!STAGES.includes(p.stage)) errors.push('STAGE_INVALID');
   if (!Array.isArray(p.internalPhones) || p.internalPhones.length > 50 || !p.internalPhones.every((x) => /^998\d{9}$/.test(x))) errors.push('INTERNAL_PHONES_INVALID');
@@ -228,6 +234,7 @@ function validateFamilyProgram(programId, p) {
   if (!isInt(p.budgetTotal, Number.isInteger(p.amount) ? p.amount : 1, 100000000000)) errors.push('BUDGET_INVALID');
   if (p.maxParents !== undefined && !isInt(p.maxParents, 0, 10)) errors.push('MAX_PARENTS_INVALID');
   if (p.maxSiblings !== undefined && !isInt(p.maxSiblings, 0, 50)) errors.push('MAX_SIBLINGS_INVALID');
+  if (p.maxBonusLinks !== undefined && !isInt(p.maxBonusLinks, 1, 50)) errors.push('MAX_BONUS_LINKS_INVALID');
   return { ok: errors.length === 0, errors };
 }
 /** Дастур босқичи (рағбат тизимидаги қоида): internal — internalPhones; pilot — + туман; public — ҳамма. */
@@ -297,7 +304,9 @@ function attachFamilyLinks(exportsObj, deps) {
   /**
    * Грант (идемпотент: t.create — бир марта): дастур фаол ва шахс босқичда бўлса. Хабар (H) — фақат янги грантда.
    */
-  async function grantFamilyBonus(programId, personKey, pairKey) {
+  async function grantFamilyBonus(programId, personKey, pairKey, opts = {}) {
+    const isRel = programId === RELATIVE_PROGRAM;
+    if (isRel && opts.newUser !== true) return { result: 'skip', code: 'NOT_NEW_USER' };
     const p0 = await program(programId);
     if (!p0) return { result: 'skip', code: 'PROGRAM_OFF' };
     const user = await userDoc(personKey);
@@ -305,13 +314,34 @@ function attachFamilyLinks(exportsObj, deps) {
     if (!stageAllows(p0, personKey, user.data.districtId)) return { result: 'skip', code: 'NOT_IN_STAGE' };
     const grantId = grantIdFor(programId, personKey, pairKey);
     const grantRef = db.collection('incentive_grants').doc(grantId);
+    const stateRef = db.collection(STATE).doc(personKey);
+    const aliasRef = db.collection('device_aliases').doc(personKey);
     const out = await db.runTransaction(async (t) => {
-      const [ps, gs, us] = await Promise.all([t.get(programRef(programId)), t.get(grantRef), t.get(user.ref)]);
+      const [ps, gs, us, ss, as] = await Promise.all([t.get(programRef(programId)), t.get(grantRef), t.get(user.ref),
+        ...(isRel ? [t.get(stateRef), t.get(aliasRef)] : [])]);
       if (gs.exists) return { result: 'duplicate' };
       const p = ps.data() || {};
       if (!us.exists || !stageAllows(p, personKey, (us.data() || {}).districtId)) return { result: 'skip', code: 'NOT_IN_STAGE' };
+      const rb = await inc.readRegionBudgetInTx(t, db, us.data());
+      let claimRef = null;
+      if (isRel) {
+        const cap = Number.isInteger(p.maxBonusLinks) ? p.maxBonusLinks : DEFAULT_MAX_BONUS_LINKS;
+        const used = ss.exists && Number.isInteger((ss.data() || {}).relBonusCount) ? ss.data().relBonusCount : 0;
+        if (used >= cap) return { result: 'skip', code: 'LIFETIME_CAP' };
+        const hash = as.exists ? String((as.data() || {}).deviceFingerprintHash || '').trim().toLowerCase() : '';
+        if (!FP_RE.test(hash)) return { result: 'skip', code: 'NO_DEVICE' };
+        claimRef = db.collection(DEVICE_CLAIMS).doc(`${RELATIVE_PROGRAM}_${hash}`);
+        const cs = await t.get(claimRef);
+        if (cs.exists && (cs.data() || {}).personKey !== personKey) return { result: 'skip', code: 'DEVICE_TAKEN' };
+      }
       const granted = Number.isSafeInteger((p.counters || {}).grantedAmount) ? p.counters.grantedAmount : 0;
       if (granted + p.amount > p.budgetTotal) return { result: 'skip', code: 'BUDGET_EXHAUSTED' };
+      if (!inc.regionAllows(rb, p.amount)) return { result: 'skip', code: 'REGION_BUDGET_EXHAUSTED' };
+      inc.applyRegionGrantInTx(t, rb, p.amount, FV);
+      if (isRel) {
+        t.set(stateRef, { relBonusCount: FV.increment(1), updatedAt: ts() }, { merge: true });
+        t.set(claimRef, { programId, personKey, updatedAt: ts() }, { merge: true });
+      }
       const buckets = { [BUCKET]: p.amount };
       t.create(grantRef, {
         uid: user.id, personKey, programId, programKey: programId, amount: p.amount, remaining: p.amount, buckets,
@@ -485,7 +515,8 @@ function attachFamilyLinks(exportsObj, deps) {
       const programId = x.kind === 'spouse' ? SPOUSE_PROGRAM : RELATIVE_PROGRAM;
       bonus = {};
       for (const k of [x.fromKey, me]) {
-        try { bonus[k === me ? 'me' : 'other'] = (await grantFamilyBonus(programId, k, x.pairKey)).result; } catch (e) { bonus[k === me ? 'me' : 'other'] = 'error'; }
+        // Қариндош бонуси — фақат таклиф пайтида AVA'да йўқ бўлган одам билан жуфтликда (эга 2026-11-30, «розиман»).
+        try { bonus[k === me ? 'me' : 'other'] = (await grantFamilyBonus(programId, k, x.pairKey, { newUser: !x.toUid })).result; } catch (e) { bonus[k === me ? 'me' : 'other'] = 'error'; }
       }
       await notify(from, 'accepted', { name: displayName(meDoc) || x.name }, { source: 'family_link', dataType: 'family_link', screen: 'relatives' });
     }
@@ -616,5 +647,5 @@ module.exports = {
   personKeyOf, pairKeyOf, birthKeyOk, userBirthKey, birthMsOf, dayKeyOf, relationGroup, reverseRelation, counterOf,
   capsOf, capAllows, rateCheck, validateFamilyProgram, stageAllows, grantIdFor, messagesOf,
   SPOUSE_PROGRAM, RELATIVE_PROGRAM, PROGRAMS, INVITES, LINKS, STATE, NOTICE, RELATIONS, INVITE_RELATIONS,
-  DEFAULT_MAX_PARENTS, DEFAULT_MAX_SIBLINGS, SPOUSE_INVITES_PER_DAY, RELATIVE_INVITES_PER_DAY,
+  DEFAULT_MAX_PARENTS, DEFAULT_MAX_SIBLINGS, DEFAULT_MAX_BONUS_LINKS, DEVICE_CLAIMS, SPOUSE_INVITES_PER_DAY, RELATIVE_INVITES_PER_DAY,
 };

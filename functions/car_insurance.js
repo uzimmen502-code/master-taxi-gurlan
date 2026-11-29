@@ -150,6 +150,7 @@ const TEXT = Object.freeze({
   PLATE_ALREADY_ENROLLED: ['Бу машина аллақачон рўйхатдан ўтган.', "Bu maşina allaqaçon röyxatdan ötgan.", 'Этот автомобиль уже зарегистрирован.'],
   PERSON_ALREADY_ENROLLED: ['Сиз бу йил таклифдан фойдалангансиз.', 'Siz bu yil taklifdan foydalangansiz.', 'Вы уже воспользовались предложением в этом году.'],
   BUDGET_EXHAUSTED: ['Бонус бюджети тугади.', 'Bonus byudjeti tugadi.', 'Бюджет бонусов исчерпан.'],
+  REGION_BUDGET_EXHAUSTED: ['Бонус бюджети тугади.', 'Bonus byudjeti tugadi.', 'Бюджет бонусов исчерпан.'],
   DATE_INVALID: ['Сана нотўғри.', 'Sana notöğri.', 'Неверная дата.'],
   FILE_INVALID: ['Файл PDF ёки расм (≤5 МБ) бўлиши керак.', "Fayl PDF yoki rasm (≤5 MB) bölişi kerak.", 'Файл должен быть PDF или изображением (≤5 МБ).'],
   POLICY_FILE_MISSING: ['Полис файли топилмади.', 'Polis fayli topilmadi.', 'Файл полиса не найден.'],
@@ -413,7 +414,8 @@ function oilGoal(steps) {
 }
 
 const CAMPAIGN_KEYS = ['stage', 'internalPhones', 'pilotDistrictIds', 'bonusEnabled', 'bonusAmount', 'bonusValidityDays',
-  'bonusMaxOrderSharePct', 'bonusBudgetTotal', 'oilEnabled', 'oilSteps'];
+  'bonusMaxOrderSharePct', 'bonusBudgetTotal', 'bonusCategories', 'oilEnabled', 'oilSteps'];
+const CATEGORY_RE = /^[a-z0-9_]{2,30}$/;
 /** Кампания (бир полис йили) созламаси (соф). */
 function validateCampaign(year, input) {
   const p = isObj(input) ? input : {};
@@ -432,6 +434,9 @@ function validateCampaign(year, input) {
     if (!isInt(p.bonusValidityDays, 1, 365)) errors.push('BONUS_VALIDITY_INVALID');
     if (!isInt(p.bonusMaxOrderSharePct, 1, 100)) errors.push('BONUS_SHARE_INVALID');
     if (!isInt(p.bonusBudgetTotal, Number.isSafeInteger(p.bonusAmount) ? p.bonusAmount : 1, 100000000000)) errors.push('BONUS_BUDGET_INVALID');
+    // Эга 2026-11-30: бонус «шина, мой, аккумулятор ва Супермаркет + саватча»да ишлатилади. Бўш — ҳар қандай туркум ('any').
+    if (p.bonusCategories !== undefined && !(Array.isArray(p.bonusCategories) && p.bonusCategories.length <= 10
+      && p.bonusCategories.every((c) => typeof c === 'string' && CATEGORY_RE.test(c)))) errors.push('BONUS_CATEGORIES_INVALID');
   }
   if (oilEnabled && !validOilSteps(p.oilSteps)) errors.push('OIL_STEPS_INVALID');
   if (errors.length) return { ok: false, errors };
@@ -441,6 +446,7 @@ function validateCampaign(year, input) {
       year, stage: p.stage, internalPhones, pilotDistrictIds: pilot,
       bonusEnabled, bonusAmount: bonusEnabled ? p.bonusAmount : 0, bonusValidityDays: bonusEnabled ? p.bonusValidityDays : 0,
       bonusMaxOrderSharePct: bonusEnabled ? p.bonusMaxOrderSharePct : 0, bonusBudgetTotal: bonusEnabled ? p.bonusBudgetTotal : 0,
+      bonusCategories: bonusEnabled && Array.isArray(p.bonusCategories) ? [...new Set(p.bonusCategories)].sort() : [],
       oilEnabled, oilSteps: oilEnabled ? p.oilSteps.map((s) => ({ count: s.count, pct: s.pct })) : [],
     },
   };
@@ -940,7 +946,10 @@ function attachCarInsurance(exportsObj, deps) {
     const grantId = `${BONUS_PROGRAM}_${year}_${key}`;
     const grantRef = db.collection('incentive_grants').doc(grantId);
     const out = await db.runTransaction(async (t) => {
-      const [es, ps, cs, prs, gs] = await Promise.all([t.get(enrRef), t.get(personRef), t.get(campRef), t.get(progRef), t.get(grantRef)]);
+      const [es, ps, cs, prs, gs, us] = await Promise.all([t.get(enrRef), t.get(personRef), t.get(campRef), t.get(progRef), t.get(grantRef),
+        t.get(user.ref)]);
+      // «AVA бонус» вилоят бюджети (эга 2026-11-30) — барча t.get ёзишдан олдин.
+      const rb = await inc.readRegionBudgetInTx(t, db, us.exists ? us.data() : user.data);
       if (ps.exists) {
         if (ps.data().plateKey === car.plateKey) return { duplicate: true, option: ps.data().option };
         throw fail('failed-precondition', 'PERSON_ALREADY_ENROLLED');
@@ -959,7 +968,9 @@ function attachCarInsurance(exportsObj, deps) {
       const granted = Number.isSafeInteger((c.counters || {}).bonusGrantedAmount) ? c.counters.bonusGrantedAmount : 0;
       if (granted + c.bonusAmount > c.bonusBudgetTotal) throw fail('resource-exhausted', 'BUDGET_EXHAUSTED');
       if (!prs.exists || gs.exists) throw fail('failed-precondition', 'CAMPAIGN_OFF');
-      const buckets = { any: c.bonusAmount };
+      if (!inc.regionAllows(rb, c.bonusAmount)) throw fail('resource-exhausted', 'REGION_BUDGET_EXHAUSTED');
+      inc.applyRegionGrantInTx(t, rb, c.bonusAmount, FV);
+      const buckets = { [inc.comboBucketOf(c.bonusCategories)]: c.bonusAmount };
       t.create(grantRef, {
         uid: user.id, personKey: key, programId: BONUS_PROGRAM, programKey: BONUS_PROGRAM, amount: c.bonusAmount, remaining: c.bonusAmount,
         buckets, maxOrderSharePct: c.bonusMaxOrderSharePct, status: 'active', campaignYear: year, plateKey: car.plateKey,

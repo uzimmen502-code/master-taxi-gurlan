@@ -27,6 +27,8 @@ const E = '998912000005';
 const F = '998912000006';
 const G = '998912000007';
 const H = '998912000008'; // AVA'да йўқ (кейин қўшилади)
+const crypto = require('crypto');
+const fp = (p) => crypto.createHash('sha256').update(`dev_${p}`).digest('hex');
 const ctxOf = (p) => ({ auth: { uid: `uid_${p}`, token: { phone_number: `+${p}` } } });
 const N = { uz_Cyrl: 'Дастур', uz_Latn: 'Dastur', ru: 'Программа' };
 
@@ -63,6 +65,8 @@ async function main() {
   await db.doc(`users/${A}`).set({ role: 'user', name: 'Ali Valiyev', gender: 'male', birthDate: '1990-07-10', districtId: 'gurlan', appLang: 'uz_Cyrl', phone: 'secret-A' });
   await db.doc(`users/${B9}`).set({ role: 'user', name: 'Malika', gender: 'female', birthDate: '12.12.1992', appLang: 'uz_Latn', address: 'maxfiy' });
   for (const [p, g] of [[C, 'female'], [D, 'male'], [E, 'female'], [F, 'male'], [G, 'female']]) await db.doc(`users/${p}`).set({ role: 'user', name: `U${p.slice(-1)}`, gender: g });
+  // «AVA бонус» (эга 2026-11-30): қариндош бонуси қурилма бўйича — ҳар бир шахснинг ўз қурилмаси.
+  for (const p of [A, B, C, D, E, F, G, H]) await db.doc(`device_aliases/${p}`).set({ phone: p, deviceFingerprintHash: fp(p) });
   await db.doc(`relatives/${A}/people/me`).set({ fullName: 'Ali', isSelf: true, spouseId: null });
   await db.doc(`relatives/${B}/people/me`).set({ fullName: 'Malika', isSelf: true, spouseId: null });
 
@@ -156,7 +160,7 @@ async function main() {
     await expectCode(call('inviteSpouse', { name: 'X', birthDate: '1990-01-01', phone: G }, C), 'RATE_LIMITED');
   });
 
-  await check('K7 қариндош: ота → қабул (ўғил) — ҲАР ИККИ томонга 5 000, жуфтлик бўйича бир марта; ажратиш/қайта — қайта йўқ', async () => {
+  await check('K7 қариндош: ота (таклиф пайтида AVA\'да БОР) → қабул — боғланади, бонус ЙЎҚ (эга 2026-11-30: фақат янги фойдаланувчи); чегара; ажратиш/қайта', async () => {
     await call('adminUpsertFamilyBonusProgram', { programId: 'relative_link', program: program({ amount: 5000, maxParents: 1, maxSiblings: 1 }) }, ADMIN);
     await expectCode(call('inviteRelative', { name: 'X', phone: D, relation: 'uncle' }, A), 'INVALID_REQUEST');
     await expectCode(call('inviteRelative', { name: 'X', phone: D, relation: 'spouse' }, A), 'INVALID_REQUEST');
@@ -164,18 +168,17 @@ async function main() {
     const inv = await get(`family_invites/${r.inviteId}`);
     assert.strictEqual(inv.reverse, 'son', 'A эркак');
     const acc = await call('respondRelativeInvite', { inviteId: r.inviteId, accept: true }, D);
-    assert.deepStrictEqual([acc.result, acc.bonus], ['accepted', 'granted']);
+    assert.deepStrictEqual([acc.result, acc.bonus], ['accepted', 'skip']);
     const pair = `${A}_${D}`;
-    assert.strictEqual((await get(`incentive_grants/relative_link_${A}_${pair}`)).amount, 5000);
-    assert.strictEqual((await get(`incentive_grants/relative_link_${D}_${pair}`)).amount, 5000);
+    assert.strictEqual(await get(`incentive_grants/relative_link_${A}_${pair}`), undefined);
+    assert.strictEqual(await get(`incentive_grants/relative_link_${D}_${pair}`), undefined);
     assert.deepStrictEqual([(await get(`family_link_state/${A}`)).parents, (await get(`family_link_state/${D}`)).children], [1, 1]);
     // Чегара: ота-она ≤1 (дастурдан) — таклифда рад.
     await expectCode(call('inviteRelative', { name: 'Ona', phone: E, relation: 'mother' }, A), 'CAP_REACHED');
     await call('unlinkRelative', { pairKey: pair }, D);
     assert.strictEqual((await get(`family_link_state/${A}`)).parents, 0);
-    assert.strictEqual((await get(`incentive_grants/relative_link_${A}_${pair}`)).status, 'active', 'қайтариб олинмайди');
     const r2 = await call('inviteRelative', { name: 'Ota', phone: D, relation: 'father' }, A);
-    assert.strictEqual((await call('respondRelativeInvite', { inviteId: r2.inviteId, accept: true }, D)).bonus, 'duplicate');
+    assert.strictEqual((await call('respondRelativeInvite', { inviteId: r2.inviteId, accept: true }, D)).bonus, 'skip');
   });
 
   await check('K8 чегара қабул пайтида ҳам: ака-ука ≤1 — иккинчиси (бошқа томон таклифи) рад', async () => {
@@ -197,6 +200,10 @@ async function main() {
     assert.deepStrictEqual(mine.incoming.map((x) => [x.inviteId, x.relation, x.fromName]), [[r.inviteId, 'sister', 'U3']]);
     assert.deepStrictEqual([mine.programs.relative.active, mine.programs.relative.amount, mine.programs.spouse.amount], [true, 5000, 10000]);
     assert.strictEqual((await call('respondRelativeInvite', { inviteId: r.inviteId, accept: true }, H)).bonus, 'granted');
+    const pair = [C, H].sort().join('_');
+    assert.strictEqual((await get(`incentive_grants/relative_link_${C}_${pair}`)).amount, 5000, 'таклиф қилганга ҳам — дарров (б вариант)');
+    assert.strictEqual((await get(`family_link_state/${H}`)).relBonusCount, 1);
+    assert.strictEqual((await get(`incentive_device_claims/relative_link_${fp(H)}`)).personKey, H);
   });
 
   await check('K10 getMyFamilyLinks: боғланишлар (менга нисбатан ким), чиқувчи таклифлар; дастур OFF — бонус йўқ', async () => {
@@ -209,6 +216,62 @@ async function main() {
     const r = await call('inviteRelative', { name: 'Ona', phone: E, relation: 'mother' }, G);
     assert.strictEqual((await call('respondRelativeInvite', { inviteId: r.inviteId, accept: true }, E)).bonus, 'skip');
     assert.strictEqual((await call('getMyFamilyLinks', {}, E)).programs.relative.active, false);
+  });
+
+  // ── «AVA бонус» (эга 2026-11-30) ──
+  const X = '998913000001';
+  const NEW = ['998913000011', '998913000012', '998913000013', '998913000014', '998913000015'];
+  const invite = async (to) => (await call('inviteRelative', { name: 'Bola', phone: to, relation: 'son' }, X)).inviteId;
+  const join = async (p, device) => {
+    await db.doc(`users/${p}`).set({ role: 'user', name: `N${p.slice(-2)}`, gender: 'male', regionId: 'xorazm', districtId: 'gurlan' });
+    if (device) await db.doc(`device_aliases/${p}`).set({ phone: p, deviceFingerprintHash: device });
+  };
+  const pairOf = (p) => [X, p].sort().join('_');
+
+  await check('K11 умр бўйи чегара (maxBonusLinks): 2 тадан кейин таклиф қилганга бонус йўқ, янги одамга — бор; вилоят бюджети ҳисобланади', async () => {
+    await call('adminUpsertFamilyBonusProgram', { programId: 'relative_link', program: program({ amount: 5000, internalPhones: [X, ...NEW], maxBonusLinks: 2, validityDays: 365 }) }, ADMIN);
+    await db.doc(`users/${X}`).set({ role: 'user', name: 'X', gender: 'male', regionId: 'xorazm', districtId: 'gurlan' });
+    await db.doc(`device_aliases/${X}`).set({ phone: X, deviceFingerprintHash: fp(X) });
+    for (const p of NEW.slice(0, 3)) {
+      const id = await invite(p);
+      await join(p, fp(p));
+      assert.strictEqual((await call('respondRelativeInvite', { inviteId: id, accept: true }, p)).bonus, 'granted', p);
+    }
+    const mine = (await db.collection('incentive_grants').where('personKey', '==', X).get()).size;
+    assert.strictEqual(mine, 2, 'таклиф қилганга 2 та (чегара)');
+    assert.strictEqual((await get(`family_link_state/${X}`)).relBonusCount, 2);
+    assert.strictEqual(await get(`incentive_grants/relative_link_${X}_${pairOf(NEW[2])}`), undefined);
+    assert.strictEqual((await get(`incentive_grants/relative_link_${NEW[2]}_${pairOf(NEW[2])}`)).expiresAt.toMillis() - fakeNow, 365 * 86400000);
+    assert.strictEqual((await get('incentive_region_budgets/xorazm')).granted, 5 * 5000, 'X 2 та + 3 та янги');
+    // Узиб қайта боғлаш ҳам бермайди.
+    await call('unlinkRelative', { pairKey: pairOf(NEW[0]) }, X);
+    const again = await invite(NEW[0]);
+    assert.strictEqual((await call('respondRelativeInvite', { inviteId: again, accept: true }, NEW[0])).bonus, 'skip', 'аввал AVA\'да бор эди');
+  });
+
+  await check('K12 битта қурилма — битта шахс: бошқа одамнинг қурилмасидаги янги ҳисоб бонус олмайди; қурилмасиз — йўқ', async () => {
+    await call('adminUpsertFamilyBonusProgram', { programId: 'relative_link', program: program({ amount: 5000, internalPhones: [X, ...NEW], maxBonusLinks: 10 }) }, ADMIN);
+    const id4 = await invite(NEW[3]);
+    await join(NEW[3], fp(NEW[1])); // NEW[1] нинг қурилмаси
+    assert.strictEqual((await call('respondRelativeInvite', { inviteId: id4, accept: true }, NEW[3])).bonus, 'skip');
+    assert.strictEqual(await get(`incentive_grants/relative_link_${NEW[3]}_${pairOf(NEW[3])}`), undefined);
+    const id5 = await invite(NEW[4]);
+    await join(NEW[4], null);
+    assert.strictEqual((await call('respondRelativeInvite', { inviteId: id5, accept: true }, NEW[4])).bonus, 'skip');
+  });
+
+  await check('K13 вилоят бюджети тугаса — бонус йўқ (REGION_BUDGET_EXHAUSTED), боғланиш бўлади', async () => {
+    const Y = '998913000021'; const Z = '998913000022';
+    await call('adminUpsertFamilyBonusProgram', { programId: 'relative_link', program: program({ amount: 5000, internalPhones: [Y, Z] }) }, ADMIN);
+    await db.doc(`users/${Y}`).set({ role: 'user', name: 'Y', gender: 'female', regionId: 'navoiy' });
+    await db.doc(`device_aliases/${Y}`).set({ phone: Y, deviceFingerprintHash: fp(Y) });
+    await db.doc('incentive_region_budgets/navoiy').set({ budget: 4000, granted: 0 });
+    const id = (await call('inviteRelative', { name: 'Qiz', phone: Z, relation: 'daughter' }, Y)).inviteId;
+    await db.doc(`users/${Z}`).set({ role: 'user', name: 'Z', gender: 'female', regionId: 'navoiy' });
+    await db.doc(`device_aliases/${Z}`).set({ phone: Z, deviceFingerprintHash: fp(Z) });
+    const r = await call('respondRelativeInvite', { inviteId: id, accept: true }, Z);
+    assert.deepStrictEqual([r.result, r.bonus], ['accepted', 'skip']);
+    assert.strictEqual((await get('incentive_region_budgets/navoiy')).granted, 0);
   });
 
   const passed = results.filter(Boolean).length;

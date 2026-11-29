@@ -35,7 +35,7 @@ const N = { uz_Cyrl: 'Дастур', uz_Latn: 'Dastur', ru: 'Программа'
 let fakeNow = Date.UTC(2026, 10, 28, 6);
 const sent = [];
 const local = {};
-fl.attachFamilyLinks(local, {
+const api = fl.attachFamilyLinks(local, {
   functions, db, admin, nowMs: () => fakeNow,
   callerPhone: (c) => String(c.auth.token.phone_number || '').replace(/\D/g, ''),
   canonicalUid: (v) => { const d = String(v).replace(/\D/g, ''); return d.length === 9 ? `998${d}` : d; },
@@ -272,6 +272,43 @@ async function main() {
     const r = await call('respondRelativeInvite', { inviteId: id, accept: true }, Z);
     assert.deepStrictEqual([r.result, r.bonus], ['accepted', 'skip']);
     assert.strictEqual((await get('incentive_region_budgets/navoiy')).granted, 0);
+  });
+
+  await check('K14 эслатмалар (эга 2026-11-30): 1, 3, 5, 7, 10-кун; кунига биттадан; қариндош боғлангач тўхтайди; дастур OFF — юборилмайди', async () => {
+    const P = '998914000001'; const Q = '998914000002';
+    await call('adminUpsertFamilyBonusProgram', { programId: 'relative_link', program: program({ amount: 5000, internalPhones: [P, Q] }) }, ADMIN);
+    for (const p of [P, Q]) await db.doc(`users/${p}`).set({ role: 'user', name: p.slice(-2), districtId: 'gurlan' });
+    const day0 = Date.UTC(2026, 11, 1, 6);
+    assert.strictEqual((await api.enrollInviteReminder(P, day0)).result, 'enrolled');
+    assert.strictEqual((await api.enrollInviteReminder(P, day0)).result, 'duplicate');
+    await api.enrollInviteReminder(Q, day0);
+    const D = 86400000;
+    const sentTo = (p) => sent.filter((m) => m.source === 'family_invite_reminder' && m.userId === p).length;
+    sent.length = 0;
+    assert.strictEqual((await api.runInviteReminders(day0)).sent, 0, 'ўша куни — йўқ');
+    for (const [day, expectP] of [[1, 1], [2, 1], [3, 2], [5, 3], [5, 3], [7, 4], [10, 5], [11, 5], [20, 5]]) {
+      await api.runInviteReminders(day0 + day * D);
+      assert.strictEqual(sentTo(P), expectP, `P кун ${day}`);
+    }
+    assert.strictEqual((await get(`family_invite_reminders/${P}`)).nextDueDay, '9999-12-31');
+    const m = sent.find((x) => x.userId === P && x.source === 'family_invite_reminder');
+    assert.ok(m.title.includes('Яқинларингизни') && m.body.includes('5 000') && m.body.includes('10 кишигача'), m.body);
+    // Q ҳам худди шундай — 5 та. Z: қариндоши аллақачон боғланган — юборилмайди, тугайди.
+    assert.strictEqual(sentTo(Q), 5);
+    const Z = '998914000003';
+    await db.doc(`users/${Z}`).set({ role: 'user', name: 'Z' });
+    await api.enrollInviteReminder(Z, day0);
+    await db.doc(`family_link_state/${Z}`).set({ parents: 1 });
+    await api.runInviteReminders(day0 + D);
+    assert.strictEqual(sentTo(Z), 0);
+    assert.strictEqual((await get(`family_invite_reminders/${Z}`)).doneReason, 'linked');
+    // Дастур OFF.
+    const W = '998914000004';
+    await db.doc(`users/${W}`).set({ role: 'user', name: 'W' });
+    await api.enrollInviteReminder(W, day0);
+    await call('adminUpsertFamilyBonusProgram', { programId: 'relative_link', program: program({ amount: 5000, stage: 'off' }) }, ADMIN);
+    assert.strictEqual((await api.runInviteReminders(day0 + D)).reason, 'PROGRAM_OFF');
+    assert.strictEqual(sentTo(W), 0);
   });
 
   const passed = results.filter(Boolean).length;

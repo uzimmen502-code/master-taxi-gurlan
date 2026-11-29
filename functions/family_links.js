@@ -99,6 +99,12 @@ const NOTICE = Object.freeze({
     uz_Latn: { title: 'Tasdiqlandi', body: '{name} boğlanişni tasdiqladi.' },
     ru: { title: 'Подтверждено', body: '{name} подтвердил(а) связь.' },
   },
+  // Эга 2026-11-30: «Яқинларингизни таклиф қилинг» эслатмаси (push) — рўйхатдан ўтгандан 1, 3, 5, 7, 10-кун.
+  invite_reminder: {
+    uz_Cyrl: { title: 'Яқинларингизни таклиф қилинг — биргаликда бонус олинг!', body: 'AVA’да ҳали йўқ қариндошингиз рўйхатдан ўтиб тасдиқласа — иккингизга ҳам {amount} сўмдан бонус. {n} кишигача.' },
+    uz_Latn: { title: 'Yaqinlaringizni taklif qiling — birgalikda bonus oling!', body: 'AVA’da hali yöq qarindoşingiz röyxatdan ötib tasdiqlasa — ikkingizga ham {amount} sömdan bonus. {n} kişigaça.' },
+    ru: { title: 'Пригласите близких — получите бонус вместе!', body: 'Если родственник, которого ещё нет в AVA, зарегистрируется и подтвердит — обоим по {amount} сум бонуса. До {n} человек.' },
+  },
   // H: бонус хабари (сумма/кун — дастурдан).
   bonus: {
     uz_Cyrl: { title: 'Табриклаймиз!', body: 'Ҳисобингизга {amount} сўм AVA бонуси тушди — Супермаркет ва Байрам саватчасида ишлатинг, {days} кун амал қилади.' },
@@ -124,6 +130,29 @@ const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isInt = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
 const pad = (n) => String(n).padStart(2, '0');
 const fill = (s, p) => String(s).replace(/\{(\w+)\}/g, (m, k) => (p[k] == null ? m : String(p[k])));
+
+// ── «Яқинларингизни таклиф қилинг» эслатмалари (эга 2026-11-30: «1 кун, 3 кун, 5 кун, 7 кун ва 10 кун»; «асабига
+// тегмайдиган … кўп узоқ муддатга чўзилмасин»). Кунига биттадан кўп эмас (кунлик 11:00 Тошкент), 5 тадан кейин тўхтайди;
+// биринчи қариндош боғлангач ёки бонус чегараси тўлса — тўхтайди. Ҳолат: family_invite_reminders/{personKey} (фақат CF).
+const INVITE_REMINDERS = 'family_invite_reminders';
+const INVITE_REMINDER_OFFSETS = Object.freeze([1, 3, 5, 7, 10]);
+const REMINDER_DONE_DAY = '9999-12-31';
+/** 'YYYY-MM-DD' + n кун (соф, UTC бўйича — фақат сана). */
+function addDaysKey(day, n) {
+  const [y, m, d] = String(day).split('-').map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d) + n * 86400000);
+  return `${t.getUTCFullYear()}-${pad(t.getUTCMonth() + 1)}-${pad(t.getUTCDate())}`;
+}
+/** [step] юборилгандан кейинги муддат (соф): охиргисидан кейин — тугади. */
+function reminderNextDue(anchorDay, step) {
+  return step < INVITE_REMINDER_OFFSETS.length ? addDaysKey(anchorDay, INVITE_REMINDER_OFFSETS[step]) : REMINDER_DONE_DAY;
+}
+/** Қариндош боғланганми (соф): бонусли боғланиш ёки ҳар қандай фаол қариндошлик ҳисоблагичи. */
+function familyLinkedState(st) {
+  const x = st || {};
+  const n = (k) => (Number.isInteger(x[k]) ? x[k] : 0);
+  return n('relBonusCount') > 0 || n('parents') + n('siblings') + n('children') > 0;
+}
 
 /** Шахс калити: охирги 9 рақам → '998'+9 (барча телефон шакллари бир шахс). */
 function personKeyOf(id) {
@@ -639,7 +668,63 @@ function attachFamilyLinks(exportsObj, deps) {
     return { ok: true, programs: { [SPOUSE_PROGRAM]: view(s), [RELATIVE_PROGRAM]: view(r) } };
   });
 
-  return { grantFamilyBonus };
+  // ── «Яқинларингизни таклиф қилинг» эслатмалари ──
+  async function enrollInviteReminder(userDocId, nowMs) {
+    const key = personKeyOf(userDocId);
+    if (!key) return { result: 'skip' };
+    const today = dayKeyOf(nowMs);
+    const ref = db.collection(INVITE_REMINDERS).doc(key);
+    return db.runTransaction(async (t) => {
+      const s = await t.get(ref);
+      if (s.exists) return { result: 'duplicate' };
+      t.create(ref, { personKey: key, userDocId: String(userDocId), anchorDay: today, step: 0, nextDueDay: reminderNextDue(today, 0), createdAt: ts(), updatedAt: ts() });
+      return { result: 'enrolled' };
+    });
+  }
+
+  async function runInviteReminders(nowMs, limit = 500) {
+    const stat = { scanned: 0, sent: 0, done: 0, skipped: 0 };
+    const p = await program(RELATIVE_PROGRAM);
+    if (!p || (p.stage || 'off') === 'off') return { ...stat, reason: 'PROGRAM_OFF' };
+    const today = dayKeyOf(nowMs);
+    const cap = Number.isInteger(p.maxBonusLinks) ? p.maxBonusLinks : DEFAULT_MAX_BONUS_LINKS;
+    const snap = await db.collection(INVITE_REMINDERS).where('nextDueDay', '<=', today).orderBy('nextDueDay').limit(limit).get();
+    for (const doc of snap.docs) {
+      stat.scanned++;
+      const r = doc.data() || {};
+      const key = doc.id;
+      const user = await userDoc(key);
+      const st = (await db.collection(STATE).doc(key).get()).data() || {};
+      const finish = !user || familyLinkedState(st);
+      if (!finish && !stageAllows(p, key, user.data.districtId)) { stat.skipped++; continue; }
+      const out = await db.runTransaction(async (t) => {
+        const cur = await t.get(doc.ref);
+        const c = cur.data() || {};
+        if (c.step !== r.step || c.nextDueDay !== r.nextDueDay || c.lastSentDay === today) return 'raced';
+        if (finish) {
+          t.update(doc.ref, { nextDueDay: REMINDER_DONE_DAY, doneReason: user ? 'linked' : 'no_user', updatedAt: ts() });
+          return 'done';
+        }
+        const step = (Number.isInteger(c.step) ? c.step : 0) + 1;
+        t.update(doc.ref, { step, lastSentDay: today, nextDueDay: reminderNextDue(c.anchorDay || today, step), updatedAt: ts() });
+        return 'send';
+      });
+      if (out === 'done') stat.done++;
+      else if (out === 'send') {
+        await notify(user, 'invite_reminder', { amount: Number(p.amount || 0).toLocaleString('ru-RU').replace(/\u00a0/g, ' '), n: cap },
+          { source: 'family_invite_reminder', dataType: 'family_link', screen: 'relatives' });
+        stat.sent++;
+      } else stat.skipped++;
+    }
+    log({ action: 'familyInviteReminders', result: 'ok', ...stat });
+    return stat;
+  }
+
+  exportsObj.familyInviteReminderEnroll = functions.firestore.document('users/{userId}').onCreate((snap, ctx) =>
+    enrollInviteReminder(ctx.params.userId, now()).catch((e) => log({ action: 'enrollInviteReminder', result: 'error', errorCode: 'ENROLL_FAILED', msg: String(e && e.message) })));
+  exportsObj.familyInviteRemindersDaily = functions.pubsub.schedule('0 11 * * *').timeZone('Asia/Tashkent').onRun(() => runInviteReminders(now()));
+
+  return { grantFamilyBonus, enrollInviteReminder, runInviteReminders };
 }
 
 module.exports = {
@@ -647,5 +732,6 @@ module.exports = {
   personKeyOf, pairKeyOf, birthKeyOk, userBirthKey, birthMsOf, dayKeyOf, relationGroup, reverseRelation, counterOf,
   capsOf, capAllows, rateCheck, validateFamilyProgram, stageAllows, grantIdFor, messagesOf,
   SPOUSE_PROGRAM, RELATIVE_PROGRAM, PROGRAMS, INVITES, LINKS, STATE, NOTICE, RELATIONS, INVITE_RELATIONS,
+  INVITE_REMINDERS, INVITE_REMINDER_OFFSETS, REMINDER_DONE_DAY, addDaysKey, reminderNextDue, familyLinkedState,
   DEFAULT_MAX_PARENTS, DEFAULT_MAX_SIBLINGS, DEFAULT_MAX_BONUS_LINKS, DEVICE_CLAIMS, SPOUSE_INVITES_PER_DAY, RELATIVE_INVITES_PER_DAY,
 };

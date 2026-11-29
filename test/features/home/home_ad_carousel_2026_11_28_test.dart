@@ -91,6 +91,13 @@ void main() {
     final cta = t.getRect(find.byKey(const ValueKey('home_ad_sample_cta_0')));
     expect(card.right - cta.right, closeTo(10, 0.5));
     expect(card.bottom - cta.bottom, closeTo(10, 0.5));
+    // Эга 2026-11-29 «Б»: тўқ ярим шаффоф таблетка, баландлик 24, матн 13 px.
+    expect(cta.height, kHomeAdSampleCtaHeight);
+    final ctaMat = t.widget<Material>(find.byKey(const ValueKey('home_ad_sample_cta_0')));
+    expect(ctaMat.color, kHomeAdSampleCtaBg);
+    final ctaText = t.widget<Text>(find.descendant(
+        of: find.byKey(const ValueKey('home_ad_sample_cta_0')), matching: find.text('home_ad_slot_cta')));
+    expect(ctaText.style!.fontSize, 13);
     final title = t.getRect(find.byKey(const ValueKey('home_ad_sample_title_0')));
     expect(title.left - card.left, closeTo(12, 0.5));
     expect(title.bottom, lessThan(cta.top), reason: 'матн тугма билан устма-уст тушмайди');

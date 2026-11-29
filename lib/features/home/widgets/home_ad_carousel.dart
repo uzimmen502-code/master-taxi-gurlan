@@ -114,6 +114,10 @@ const Color kHomeAdPlaceholderBgBottom = Color(0xFFFAE0C2);
 /// Каруселда пуллик реклама бўлса намуналар кўринмайди.
 const int kHomeAdSamplesPerCarousel = 4;
 
+/// Намуна банердаги «Реклама бериш» тугмаси (эга 2026-11-29 «Б»): тўқ ярим шаффоф фон, баландлик 24.
+const Color kHomeAdSampleCtaBg = Color(0x8C000000);
+const double kHomeAdSampleCtaHeight = 24;
+
 List<String> homeAdSampleAssets(HomeAdPlacement p) {
   final key = switch (p) {
     HomeAdPlacement.markets => 'markets',
@@ -741,23 +745,34 @@ class _AdSampleCard extends StatelessWidget {
                   child: InkWell(onTap: onAdvertise),
                 ),
               ),
+              // Эга 2026-11-29 «Б»: тўқ ярим шаффоф таблетка, оқ матн + бренд рангидаги «›»; матн 13 px ўзгармади,
+              // майдонча кичикроқ (баландлик 30 → 24, ён чет 14 → 10/6). Карта ўзи ҳам босилади — кичик тугма етарли.
               Positioned(
                 right: 10,
                 bottom: 10,
-                child: FilledButton(
+                child: Material(
                   key: ValueKey('home_ad_sample_cta_$index'),
-                  onPressed: onAdvertise,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: c.brand,
-                    foregroundColor: c.brandInk,
-                    visualDensity: VisualDensity.compact,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    elevation: 2,
-                    minimumSize: const Size(0, 30),
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                  color: kHomeAdSampleCtaBg,
+                  shape: const StadiumBorder(),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: onAdvertise,
+                    child: SizedBox(
+                      height: kHomeAdSampleCtaHeight,
+                      child: Padding(
+                        padding: const EdgeInsets.only(left: 10, right: 6),
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          Text(
+                            context.tr('home_ad_slot_cta'),
+                            maxLines: 1,
+                            style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600, height: 1.2),
+                          ),
+                          const SizedBox(width: 2),
+                          Icon(Icons.chevron_right_rounded, size: 18, color: c.brand),
+                        ]),
+                      ),
+                    ),
                   ),
-                  child: Text(context.tr('home_ad_slot_cta'), maxLines: 1),
                 ),
               ),
             ],

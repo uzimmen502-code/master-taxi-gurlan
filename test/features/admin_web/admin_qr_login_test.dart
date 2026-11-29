@@ -40,6 +40,8 @@ void main() {
       expect(find.byType(QrImageView), findsOneWidget);
       expect(find.text('QR орқали кириш'), findsOneWidget);
       expect(find.textContaining('Компьютерда кириш'), findsWidgets);
+      expect(find.byKey(const ValueKey('admin_qr_limit_note')), findsOneWidget);
+      expect(find.textContaining('10 тагача'), findsOneWidget, reason: 'эга 2026-11-29: админ 10 тагача');
       await tester.pumpWidget(const SizedBox());
     });
 

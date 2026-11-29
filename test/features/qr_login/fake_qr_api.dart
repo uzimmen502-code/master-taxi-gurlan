@@ -18,6 +18,7 @@ class FakeQrApi implements QrLoginApi {
     approxCity: 'Urgench',
     createdAtMs: 1,
     expiresAtMs: 2,
+    maxSessions: 7,
   );
   Object? peekError;
   final List<bool> decisions = [];
@@ -54,6 +55,7 @@ class FakeQrApi implements QrLoginApi {
       qrPayload: 'AVAQR1:${'sid$starts'.padRight(32, '0')}',
       expiresAtMs: DateTime.now().millisecondsSinceEpoch + expiresInMs,
       target: target,
+      maxSessions: target == kQrTargetAdmin ? 10 : 7,
     );
   }
 

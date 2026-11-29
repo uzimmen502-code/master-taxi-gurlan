@@ -27,6 +27,7 @@ class QrStartResult {
     required this.qrPayload,
     required this.expiresAtMs,
     this.target = kQrTargetUser,
+    this.maxSessions = 0,
   });
   final String sid;
   final String secret;
@@ -34,6 +35,9 @@ class QrStartResult {
   final String qrPayload;
   final int expiresAtMs;
   final String target;
+
+  /// Сервер чегараси (эга 2026-11-29: user 7, admin 10); 0 — эски сервер (матн кўрсатилмайди).
+  final int maxSessions;
 }
 
 class QrPeekResult {
@@ -44,6 +48,7 @@ class QrPeekResult {
     this.createdAtMs = 0,
     this.expiresAtMs = 0,
     this.target = kQrTargetUser,
+    this.maxSessions = 0,
   });
   final String sid;
   final String browserLabel;
@@ -53,6 +58,7 @@ class QrPeekResult {
 
   /// Сервер сессиядаги мақсад (`admin` — «Админ панелга кириш» тасдиғи, эга 2026-11-29).
   final String target;
+  final int maxSessions;
   bool get isAdmin => target == kQrTargetAdmin;
 }
 
@@ -209,6 +215,7 @@ class FirebaseQrLoginApi implements QrLoginApi {
       qrPayload: _str(d['qrPayload']),
       expiresAtMs: _int(d['expiresAtMs']),
       target: got,
+      maxSessions: _int(d['maxSessions']),
     );
   }
 
@@ -253,6 +260,7 @@ class FirebaseQrLoginApi implements QrLoginApi {
       createdAtMs: _int(d['createdAtMs']),
       expiresAtMs: _int(d['expiresAtMs']),
       target: qrTargetOf(d['target']),
+      maxSessions: _int(d['maxSessions']),
     );
   }
 

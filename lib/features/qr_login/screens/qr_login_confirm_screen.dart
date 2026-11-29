@@ -131,9 +131,19 @@ class _QrLoginConfirmScreenState extends State<QrLoginConfirmScreen> {
                       const SizedBox(height: 14),
                       _note(context, context.tr(isAdmin ? 'qrl_admin_confirm_warning' : 'qrl_confirm_warning'),
                           isAdmin ? Colors.red.shade50 : Colors.orange.shade50, isAdmin ? Colors.red.shade900 : Colors.orange.shade900),
-                      const SizedBox(height: 8),
-                      // Ега 2026-11-28: битта рақам — 1 та компьютер (олдинги компьютер чиқарилади).
-                      _note(context, context.tr(isAdmin ? 'qrl_admin_confirm_one_computer' : 'qrl_confirm_one_computer'), c.surface, c.ink2),
+                      // Эга 2026-11-29: битта рақам — user 7 / admin 10 тагача; ошса энг эскиси ёпилади.
+                      // Сон серверники (ягона манба); эски сервер бермаса — изоҳ кўрсатилмайди.
+                      if (info.maxSessions > 0) ...[
+                        const SizedBox(height: 8),
+                        _note(
+                          context,
+                          context
+                              .tr(isAdmin ? 'qrl_admin_confirm_one_computer' : 'qrl_confirm_one_computer')
+                              .replaceAll('{max}', '${info.maxSessions}'),
+                          c.surface,
+                          c.ink2,
+                        ),
+                      ],
                     ],
                     if (_errorKey != null) ...[
                       const SizedBox(height: 12),

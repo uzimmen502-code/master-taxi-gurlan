@@ -121,6 +121,16 @@ class _AdminQrLoginPanelState extends State<AdminQrLoginPanel> {
           'Телефондан «Компьютерда кириш» бўлимида исталган пайт чиқариш мумкин.',
           style: TextStyle(fontSize: 12, color: Colors.grey.shade600, height: 1.35),
         ),
+        // Ega 2026-11-29: bitta raqam bilan 10 tagacha admin panel; son serverdan (yagona manba).
+        if ((_flow.qr?.maxSessions ?? 0) > 0) ...[
+          const SizedBox(height: 4),
+          Text(
+            'Битта рақам билан ${_flow.qr!.maxSessions} тагача компьютерда админ панел очиш мумкин; '
+            'ундан ошса — энг эски кириш ёпилади.',
+            key: const ValueKey('admin_qr_limit_note'),
+            style: TextStyle(fontSize: 12, color: Colors.grey.shade600, height: 1.35),
+          ),
+        ],
       ],
     );
   }

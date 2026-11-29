@@ -84,6 +84,15 @@ class _QrWebLoginScreenState extends State<QrWebLoginScreen> {
                   context.tr('qrl_web_note'),
                   style: TextStyle(fontSize: 12.5, height: 1.35, color: c.ink2),
                 ),
+                // Эга 2026-11-29: чегара серверда (user 7); сон серверникидан — эски серверда кўринмайди.
+                if ((_flow.qr?.maxSessions ?? 0) > 0) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    context.tr('qrl_web_limit_note').replaceAll('{max}', '${_flow.qr!.maxSessions}'),
+                    key: const ValueKey('qrl_web_limit_note'),
+                    style: TextStyle(fontSize: 12.5, height: 1.35, color: c.ink2),
+                  ),
+                ],
               ],
             ),
           ),

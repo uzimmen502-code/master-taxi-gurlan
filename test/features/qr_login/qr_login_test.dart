@@ -128,7 +128,9 @@ void main() {
       expect(find.text('Chrome · Windows'), findsOneWidget);
       expect(find.text('Urgench'), findsOneWidget);
       expect(find.text(t('qrl_confirm_warning')), findsOneWidget);
-      expect(find.text(t('qrl_confirm_one_computer')), findsOneWidget);
+      // Эга 2026-11-29: 7 тагача (сон серверники); «1 та компьютер» матни йўқ.
+      expect(find.text(t('qrl_confirm_one_computer').replaceAll('{max}', '7')), findsOneWidget);
+      expect(find.textContaining('1 та компьютер'), findsNothing);
       // Эга 2026-11-28: QR тасдиғидан кейин пул чиқими блоки йўқ.
       expect(t('qrl_confirm_outflow'), 'qrl_confirm_outflow', reason: 'калит олиб ташланган');
       expect(find.textContaining('24'), findsNothing);
@@ -241,6 +243,8 @@ void main() {
       expect(find.byType(QrImageView), findsOneWidget);
       expect(find.text(t('qrl_web_step2')), findsOneWidget);
       expect(find.text(t('qrl_web_note')), findsOneWidget);
+      expect(find.text(t('qrl_web_limit_note').replaceAll('{max}', '7')), findsOneWidget, reason: 'эга 2026-11-29: 7 тагача');
+      expect(t('qrl_web_note'), isNot(contains('1 та')));
       expect(t('qrl_web_note'), contains('QR'));
       api.watchCtrl.add('scanned');
       await tester.pump();
@@ -333,6 +337,7 @@ void main() {
           createdAtMs: 1,
           expiresAtMs: 2,
           target: kQrTargetAdmin,
+          maxSessions: 10,
         );
       await tester.pumpWidget(l10nApp(delegate: d, home: QrLoginConfirmScreen(sid: 'a' * 32, api: a)));
       await tester.pumpAndSettle();
@@ -350,6 +355,16 @@ void main() {
       for (final k in ['qrl_admin_confirm_title', 'qrl_admin_confirm_warning', 'qrl_admin_badge']) {
         expect(t(k), isNot(k), reason: 'l10n калити бор: $k');
       }
+    });
+
+    testWidgets('админ QR — «10 тагача» изоҳи; эски сервер (maxSessions 0) — изоҳ йўқ', (tester) async {
+      await openAdmin(tester);
+      expect(find.text(t('qrl_admin_confirm_one_computer').replaceAll('{max}', '10')), findsOneWidget);
+      final api = FakeQrApi()..peekResult = const QrPeekResult(sid: 'a', browserLabel: 'X');
+      await tester.pumpWidget(l10nApp(delegate: d, home: QrLoginConfirmScreen(sid: 'a' * 32, api: api)));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('{max}'), findsNothing);
+      expect(find.text(t('qrl_confirm_one_computer').replaceAll('{max}', '0')), findsNothing);
     });
 
     testWidgets('админ QR тасдиғи серверга target=admin билан кетади (confirmTarget)', (tester) async {
@@ -376,6 +391,29 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(t('qrl_err_admin_role')), findsOneWidget);
       expect(find.byKey(const ValueKey('qrl_confirm_yes')), findsNothing);
+    });
+
+    testWidgets('эга 2026-11-29: бир нечта компьютер — ҳаммаси рўйхатда, ҳар бирида «Чиқиш», «ҳаммасидан чиқиш»', (tester) async {
+      final api = FakeQrApi()
+        ..list = QrWebSessionsList(enabled: true, canManage: true, items: [
+          for (var i = 1; i <= 7; i++) QrWebSessionItem(webSessionId: 'u$i', browserLabel: 'Chrome · Windows'),
+          for (var i = 1; i <= 3; i++) QrWebSessionItem(webSessionId: 'a$i', browserLabel: 'Edge · Windows', target: kQrTargetAdmin),
+        ]);
+      await tester.pumpWidget(l10nApp(delegate: d, home: WebSessionsScreen(api: api)));
+      await tester.pumpAndSettle();
+      expect(find.text(t('qrl_sessions_active')), findsOneWidget);
+      expect(t('qrl_sessions_active'), endsWith('lar'), reason: 'кўплик (харнесс uz_Latn)');
+      for (final id in ['u1', 'u7', 'a3']) {
+        await tester.scrollUntilVisible(find.byKey(ValueKey('qrl_logout_$id')), 200);
+        expect(find.byKey(ValueKey('qrl_logout_$id')), findsOneWidget);
+      }
+      await tester.scrollUntilVisible(find.byKey(const ValueKey('qrl_logout_all')), 200);
+      expect(find.byKey(const ValueKey('qrl_logout_all')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('qrl_logout_a3')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('qrl_logout_yes')));
+      await tester.pumpAndSettle();
+      expect(api.revokedIds, ['a3']);
     });
 
     testWidgets('«Компьютерда кириш» рўйхатида админ сессия белгиланади', (tester) async {

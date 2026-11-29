@@ -98,8 +98,11 @@ function validateContract(c) {
   const no = str(c.contractNo);
   if (no.length < 1 || no.length > 40) err('CONTRACT_NO_INVALID', 'contractNo');
   if (!validDateKey(c.signedAt)) err('SIGNED_AT_INVALID', 'signedAt');
-  if (!validDateKey(c.validUntil)) err('VALID_UNTIL_INVALID', 'validUntil');
-  else if (validDateKey(c.signedAt) && c.validUntil < c.signedAt) err('VALID_UNTIL_BEFORE_SIGNED', 'validUntil');
+  // Оммавий оферта (эга 2026-11-29): муддатсиз бўлиши мумкин — бекор қилингунча (status) кучда.
+  if (c.validUntil != null && c.validUntil !== '') {
+    if (!validDateKey(c.validUntil)) err('VALID_UNTIL_INVALID', 'validUntil');
+    else if (validDateKey(c.signedAt) && c.validUntil < c.signedAt) err('VALID_UNTIL_BEFORE_SIGNED', 'validUntil');
+  }
   if (c.scanUrl != null && c.scanUrl !== '' && !(typeof c.scanUrl === 'string' && /^https:\/\//.test(c.scanUrl) && c.scanUrl.length <= 500)) err('SCAN_URL_INVALID', 'scanUrl');
   if (!Number.isInteger(c.committedKg) || c.committedKg < 1 || c.committedKg > 10000000) err('COMMITTED_KG_INVALID', 'committedKg');
   if (c.grownArea != null && (typeof c.grownArea !== 'string' || c.grownArea.length > 120)) err('GROWN_AREA_INVALID', 'grownArea');
@@ -123,8 +126,92 @@ function validateContract(c) {
 
 /** Шартнома шу кун (Тошкент YYYY-MM-DD) учун кучдами. */
 function contractActive(c, todayKey) {
-  return !!c && c.status === 'active' && typeof c.signedAt === 'string' && typeof c.validUntil === 'string'
-    && c.signedAt <= todayKey && todayKey <= c.validUntil;
+  if (!c || c.status !== 'active' || typeof c.signedAt !== 'string' || c.signedAt > todayKey) return false;
+  const until = typeof c.validUntil === 'string' ? c.validUntil : '';
+  return until === '' || todayKey <= until;
+}
+
+// ══════════════════════ ОММАВИЙ ОФЕРТА (эга 2026-11-29) ══════════════════════
+// Деҳқон иловада офертани тасдиқлаш билан шартнома тузади (имзо — тасдиқ). Матн — ШУ ЕРДА ягона манба (клиент сервердан
+// олади, 7-банд); версия ўзгарса — қайта тасдиқ. Юридик матнни юрист кўриб чиқиши керак (UNKNOWN: қонуний талаблар).
+// −15 % жарима — фақат огоҳлантириш (эга 2026-11-29: «амалда қилинмайди»); тизим ушламайди.
+const OFFER_VERSION = 'rice-offer-v1';
+const OFFER_TEXT = Object.freeze({
+  uz_Cyrl: [
+    'AVA орқали гуруч сотиш оммавий офертаси. Тасдиқлаш тугмасини босиш билан сиз шу шартларни қабул қиласиз:',
+    '1. Келишилган (кўрсатилган) ҳажмдаги гуручни етказиб бериш.',
+    '2. Аниқ манзилни кўрсатиш — курьер гуручни шу ердан олади.',
+    '3. Бозорда нарх ўзгарса, иловадаги нархни дарҳол ўзгартириш.',
+    '4. Нарх ўзгартирилмасдан буюртма тушса, гуручни шу эски нархда сотиш.',
+    '5. Сифат тавсиф ва суратга мос бўлиши (нав, ҳосил йили, саралаш, синган дон улуши). Мос келмаса — харидорга пул қайтарилади ва сотилган суммадан 15 % жарима қўлланиши мумкин.',
+    '6. Қолдиқни тўғри кўрсатиш: тугаса — дарҳол «тугади»; қолдиқ бор деб турган ҳолда буюртмани рад этмаслик.',
+    '7. Буюртма тушгач, белгиланган вақт ичида гуручни курьерга топшириш.',
+    '8. Харидор телефони ва манзилидан фақат шу буюртма учун фойдаланиш.',
+    'Нархни ўзингиз белгилайсиз. Вилоят ичида етказишни AVA курьери бажаради; AVA хизмат ҳақи харидор тўловига қўшилади.',
+  ],
+  uz_Latn: [
+    'AVA orqali guruç sotiş ommaviy ofertasi. Tasdiqlaş tugmasini bosiş bilan siz şu şartlarni qabul qilasiz:',
+    "1. Kelişilgan (körsatilgan) hajmdagi guruçni yetkazib beriş.",
+    "2. Aniq manzilni körsatiş — kuryer guruçni şu yerdan oladi.",
+    "3. Bozorda narx özgarsa, ilovadagi narxni darhol özgartiriş.",
+    "4. Narx özgartirilmasdan buyurtma tuşsa, guruçni şu eski narxda sotiş.",
+    "5. Sifat tavsif va suratga mos bölişi (nav, hosil yili, saralaş, singan don uluşi). Mos kelmasa — xaridorga pul qaytariladi va sotilgan summadan 15 % jarima qöllanişi mumkin.",
+    "6. Qoldiqni töğri körsatiş: tugasa — darhol «tugadi»; qoldiq bor deb turgan holda buyurtmani rad etmaslik.",
+    "7. Buyurtma tuşgaç, belgilangan vaqt içida guruçni kuryerga topşiriş.",
+    "8. Xaridor telefoni va manzilidan faqat şu buyurtma uçun foydalaniş.",
+    "Narxni özingiz belgilaysiz. Viloyat içida yetkazişni AVA kuryeri bajaradi; AVA xizmat haqi xaridor töloviga qöşiladi.",
+  ],
+  ru: [
+    'Публичная оферта на продажу риса через AVA. Нажимая «Подтвердить», вы принимаете условия:',
+    '1. Поставлять рис в согласованном (указанном) объёме.',
+    '2. Указать точный адрес — курьер забирает рис оттуда.',
+    '3. При изменении рыночной цены сразу обновлять цену в приложении.',
+    '4. Если заказ поступил до изменения цены — продать по прежней цене.',
+    '5. Качество должно соответствовать описанию и фото (сорт, год урожая, сортировка, доля дроблёного зерна). При несоответствии покупателю возвращаются деньги и может применяться штраф 15 % от суммы продажи.',
+    '6. Правильно указывать остаток: закончился — сразу «нет в наличии»; не отказывать в заказе при указанном остатке.',
+    '7. После заказа передать рис курьеру в установленный срок.',
+    '8. Использовать телефон и адрес покупателя только для этого заказа.',
+    'Цену вы устанавливаете сами. Доставку по области выполняет курьер AVA; сервисный сбор AVA добавляется к оплате покупателя.',
+  ],
+});
+const OFFER_DETAIL_KEYS = ['sellerType', 'farmName', 'grownArea', 'committedKg', 'pickup'];
+
+/** Ҳамкор офертани қабул қилганда киритадиган маълумот (соф). */
+function validateOfferDetails(d) {
+  if (!isPlainObject(d)) return { ok: false, errors: ['DETAILS_NOT_OBJECT'] };
+  const extra = Object.keys(d).filter((k) => !OFFER_DETAIL_KEYS.includes(k)).map((k) => `UNKNOWN_KEY ${k}`);
+  const probe = { ...d, contractNo: 'OFFER', signedAt: '2026-01-01', status: 'active' };
+  const r = validateContract(probe);
+  const errors = [...extra, ...r.errors];
+  if (typeof d.grownArea !== 'string' || str(d.grownArea).length < 3) errors.push('GROWN_AREA_INVALID grownArea');
+  return { ok: errors.length === 0, errors };
+}
+
+/** Оферта рақами — сотувчи калитидан детерминистик (такрор тасдиқ янги рақам ясамайди). */
+const offerContractNo = (partnerKey) => `OF-${String(partnerKey || '').slice(0, 8).toUpperCase()}`;
+
+// ══════════════════════ ТОПШИРИШ МУДДАТИ (мажбурият 7, эга 2026-11-29 «тузат») ══════════════════════
+const PREP_STATES = Object.freeze(['waiting', 'overdue', 'handed', 'cancelled']);
+const HANDED_STATUSES = new Set(['in_delivery', 'delivered', 'completed']);
+const HANDED_FS = new Set(['courier_picked', 'arrived', 'completed']);
+const PREP_REMIND_BEFORE_MS = 2 * 3600000; // муддатдан 2 соат олдин деҳқонга эслатма (PROPOSED)
+
+/**
+ * Деҳқон буюртмаси топшириш ҳолати бўйича навбатдаги амал (соф):
+ *   'handed' — курьер олди; 'cancelled' — бекор; 'overdue' — муддат ўтди (бир марта); 'remind' — 2 соат қолди (бир марта); null.
+ */
+function prepAction(od, nowMs) {
+  const st = String(od.smPrepState || '');
+  if (st !== 'waiting' && st !== 'overdue') return null;
+  const s = String(od.status || '');
+  const fs = String(od.fulfillmentStatus || '').toLowerCase();
+  if (s === 'cancelled' || s === 'rejected' || fs === 'cancelled') return 'cancelled';
+  if (HANDED_STATUSES.has(s) || HANDED_FS.has(fs)) return 'handed';
+  const dl = od.smPrepDeadline && typeof od.smPrepDeadline.toMillis === 'function' ? od.smPrepDeadline.toMillis() : NaN;
+  if (!Number.isFinite(dl)) return null;
+  if (st === 'waiting' && nowMs > dl) return 'overdue';
+  if (st === 'waiting' && od.smPrepReminded !== true && dl - nowMs <= PREP_REMIND_BEFORE_MS) return 'remind';
+  return null;
 }
 
 /**
@@ -214,4 +301,5 @@ module.exports = {
   STAGES, SELLER_TYPES, CONTRACT_STATUSES, OBLIGATIONS_VERSION, TARIFF_VERSION, SETTINGS_DOC, CONTRACTS, EXTRA_KEYS, PACKS_MAX,
   validDateKey, validateFarmerSettings, farmerSettingsOf, farmerDirectOpen, isFarmerGroup,
   validateContract, contractActive, sellerSnapshot, validateOfferExtras, resolveSeenPrice, planFarmerOrder, minQtyProblem, specialActive,
+  OFFER_VERSION, OFFER_TEXT, validateOfferDetails, offerContractNo, PREP_STATES, PREP_REMIND_BEFORE_MS, prepAction,
 };

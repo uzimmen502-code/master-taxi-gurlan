@@ -209,6 +209,52 @@ async function main() {
     assert.deepStrictEqual([after.smPacks, after.smMinQty, after.smHarvestYear, after.smSeller.contract], [[1, 2, 3, 5, 10], 2, 2026, true]);
   });
 
+  await check('F12 оммавий оферта: шартномасиз ҳамкор матнни олади; эски версия рад; қабул — шартнома (муддатсиз), acceptance, тарих, аудит; энди гуруч жойлай олади', async () => {
+    await db.doc(`users/${FARMER2}`).set({ role: 'user', districtId: 'gurlan' });
+    const g = await call('partnerGetSmFarmerOffer', {}, FARMER2);
+    assert.deepStrictEqual([g.offerVersion, g.contract, g.text.uz_Cyrl.length > 8], ['rice-offer-v1', null, true]);
+    const det = { sellerType: 'farmer', farmName: 'Янги Ҳаёт ф/х', grownArea: 'Гурлан, Янгиобод', committedKg: 2000, pickup: { districtId: 'gurlan', address: 'Янгиобод МФЙ, 5-уй', lat: 41.83, lng: 60.38 } };
+    await expectCode(call('partnerAcceptSmFarmerOffer', { offerVersion: 'rice-offer-v0', accept: true, details: det }, FARMER2), 'OFFER_VERSION_CHANGED');
+    await expectCode(call('partnerAcceptSmFarmerOffer', { offerVersion: 'rice-offer-v1', accept: true, details: { ...det, grownArea: '' } }, FARMER2), 'CONTRACT_INVALID');
+    await assert.rejects(call('partnerAcceptSmFarmerOffer', { offerVersion: 'rice-offer-v1', accept: true, details: det }, TESTER), (e) => e.code === 'permission-denied');
+    const r = await call('partnerAcceptSmFarmerOffer', { offerVersion: 'rice-offer-v1', accept: true, details: det }, FARMER2);
+    assert.ok(r.contractNo.startsWith('OF-'));
+    const c = await get(`sm_farmer_contracts/${FARMER2}`);
+    assert.deepStrictEqual([c.status, c.validUntil, c.pickup.regionId, c.acceptance.method, c.acceptance.offerVersion, c.acceptance.acceptedBy], ['active', '', 'xorazm', 'in_app_offer', 'rice-offer-v1', FARMER2]);
+    assert.ok((await db.doc(`sm_farmer_contracts/${FARMER2}/history/v1`).get()).exists);
+    assert.strictEqual((await audits('sm_farmer_offer_accepted')).length, 1);
+    const again = await call('partnerAcceptSmFarmerOffer', { offerVersion: 'rice-offer-v1', accept: true, details: det }, FARMER2);
+    assert.deepStrictEqual([again.contractNo, again.version], [r.contractNo, 2], 'рақам ўзгармайди, версия ошади');
+    const up = await call('partnerUpsertSupermarketOffer', { sku: 'rice-y', offer: { ...RICE, smVariety: variety('alanga', 'Аланга', 'Alanga', 'Аланга') } }, FARMER2);
+    assert.strictEqual((await get(`platform_products/${up.productId}`)).smSeller.contract, true);
+    // Админ тўхтатса — ҳамкор ўзи қайта фаоллаштиролмайди.
+    await call('adminUpsertSmFarmerContract', { sellerId: FARMER2, contract: { ...CONTRACT(), farmName: 'Янги Ҳаёт ф/х', status: 'suspended', validUntil: '' } }, ADMIN);
+    await expectCode(call('partnerAcceptSmFarmerOffer', { offerVersion: 'rice-offer-v1', accept: true, details: det }, FARMER2), 'CONTRACT_SUSPENDED');
+  });
+
+  await check('F13 топшириш муддати: smPrepState waiting; 2 соат қолса — эслатма (бир марта); ўтса — overdue + деҳқон ва админга хабар; курьер олса — handed', async () => {
+    const r = await call('placeSupermarketOrder', order('req-fd-prep001', [{ productId: ricePid, qty: 2 }]), TESTER);
+    const ref = db.doc(`orders/${r.orderId}`);
+    assert.strictEqual((await ref.get()).data().smPrepState, 'waiting');
+    const T = admin.firestore.Timestamp;
+    await ref.update({ smPrepDeadline: T.fromMillis(Date.now() + 3600000) });
+    await fns.smFarmerPrepWatch.run({});
+    let o = (await ref.get()).data();
+    assert.deepStrictEqual([o.smPrepState, o.smPrepReminded], ['waiting', true]);
+    await fns.smFarmerPrepWatch.run({});
+    await ref.update({ smPrepDeadline: T.fromMillis(Date.now() - 60000) });
+    await fns.smFarmerPrepWatch.run({});
+    o = (await ref.get()).data();
+    assert.strictEqual(o.smPrepState, 'overdue');
+    assert.ok(o.smPrepOverdueAt);
+    await fns.smFarmerPrepWatch.run({});
+    assert.strictEqual((await ref.get()).data().smPrepState, 'overdue', 'такрор — ўзгармайди');
+    await ref.update({ fulfillmentStatus: 'courier_picked' });
+    await fns.smFarmerPrepWatch.run({});
+    o = (await ref.get()).data();
+    assert.deepStrictEqual([o.smPrepState, !!o.smPrepHandedAt], ['handed', true]);
+  });
+
   const failed = results.filter((x) => !x).length;
   console.log(`\n${results.length - failed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

@@ -136,6 +136,49 @@ check('хабарлар: янги кодлар 3 тилда', () => {
   }
 });
 
+// ── оммавий оферта (эга 2026-11-29) ──
+const DET = { sellerType: 'farmer', farmName: 'Олтин Шоли', grownArea: 'Гурлан, Навбаҳор', committedKg: 3000, pickup: CONTRACT.pickup };
+check('оферта: маълумот тўғри — ўтади; етиштирилган жой / харита нуқтаси / номаълум калит — рад', () => {
+  assert.deepStrictEqual(fd.validateOfferDetails(DET), { ok: true, errors: [] });
+  assert.strictEqual(fd.validateOfferDetails({ ...DET, grownArea: '' }).ok, false);
+  assert.strictEqual(fd.validateOfferDetails({ ...DET, pickup: { ...DET.pickup, lat: 0, lng: 0 } }).ok, false);
+  assert.strictEqual(fd.validateOfferDetails({ ...DET, contractNo: 'X' }).ok, false);
+});
+check('оферта: муддатсиз шартнома (validUntil бўш) — бекор қилингунча кучда', () => {
+  const c = { ...CONTRACT, validUntil: '' };
+  assert.strictEqual(fd.validateContract(c).ok, true);
+  assert.strictEqual(fd.contractActive(c, '2099-01-01'), true);
+  assert.strictEqual(fd.contractActive({ ...c, status: 'ended' }, '2026-12-01'), false);
+  assert.strictEqual(fd.contractActive({ ...c, signedAt: '2026-12-01' }, '2026-11-30'), false);
+});
+check('оферта матни: 3 тил, бир хил банд сони, 15 % огоҳлантириш бор; рақам детерминистик', () => {
+  const n = fd.OFFER_TEXT.uz_Cyrl.length;
+  assert.ok(n >= 9 && fd.OFFER_TEXT.uz_Latn.length === n && fd.OFFER_TEXT.ru.length === n);
+  assert.ok(fd.OFFER_TEXT.uz_Cyrl.some((s) => s.includes('15 %')));
+  assert.ok(!/[а-яё]/i.test(fd.OFFER_TEXT.uz_Latn.join(' ')), 'lotin matnda kirill harfi yöq');
+  assert.strictEqual(fd.offerContractNo('e501c2ee0799e7e1'), 'OF-E501C2EE');
+});
+
+// ── топшириш муддати (мажбурият 7) ──
+const ts = (ms) => ({ toMillis: () => ms });
+const T0 = Date.UTC(2026, 10, 29, 6, 0);
+const O = (extra) => ({ smPrepState: 'waiting', status: 'new', smPrepDeadline: ts(T0 + 24 * 3600000), ...extra });
+check('муддат: эрта — ҳеч нарса; 2 соат қолди — remind (бир марта); ўтди — overdue (бир марта)', () => {
+  assert.strictEqual(fd.prepAction(O(), T0), null);
+  assert.strictEqual(fd.prepAction(O(), T0 + 22 * 3600000), 'remind');
+  assert.strictEqual(fd.prepAction(O({ smPrepReminded: true }), T0 + 23 * 3600000), null);
+  assert.strictEqual(fd.prepAction(O({ smPrepReminded: true }), T0 + 24 * 3600000 + 1), 'overdue');
+  assert.strictEqual(fd.prepAction(O({ smPrepState: 'overdue' }), T0 + 30 * 3600000), null);
+});
+check('муддат: курьер олди (courier_picked / in_delivery) — handed; бекор — cancelled; кечиккан ҳам handed бўлади', () => {
+  assert.strictEqual(fd.prepAction(O({ fulfillmentStatus: 'courier_picked' }), T0), 'handed');
+  assert.strictEqual(fd.prepAction(O({ status: 'in_delivery' }), T0), 'handed');
+  assert.strictEqual(fd.prepAction(O({ status: 'cancelled' }), T0), 'cancelled');
+  assert.strictEqual(fd.prepAction(O({ smPrepState: 'overdue', fulfillmentStatus: 'courier_picked' }), T0 + 30 * 3600000), 'handed');
+  assert.strictEqual(fd.prepAction(O({ status: 'ready' }), T0 + 24 * 3600000 + 1), 'overdue', 'ready — ҳали курьерга топширилмаган');
+  assert.strictEqual(fd.prepAction({ status: 'new' }, T0), null, 'деҳқон буюртмаси эмас');
+});
+
 const failed = results.filter((x) => !x).length;
 console.log(`\n${results.length - failed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

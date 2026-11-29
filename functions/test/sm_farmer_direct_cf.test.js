@@ -129,9 +129,8 @@ async function main() {
     assert.ok(!JSON.stringify(d).includes('AVA-R-001') && !JSON.stringify(d).includes(FARMER), 'шартнома рақами/телефон оммавий ҳужжатда йўқ');
   });
 
-  await check('F5 буюртма: тестер эмас — FARMER_DIRECT_CLOSED; аралаш сават — FARMER_ORDER_MIXED; минимумдан кам — MIN_QTY; бошқа вилоят — REGION_NOT_SERVED', async () => {
+  await check('F5 буюртма: тестер эмас — FARMER_DIRECT_CLOSED; минимумдан кам — MIN_QTY; бошқа вилоят — REGION_NOT_SERVED', async () => {
     await expectCode(call('placeSupermarketOrder', order('req-fd-closed1', [{ productId: ricePid, qty: 5 }]), PLAIN), 'FARMER_DIRECT_CLOSED');
-    await expectCode(call('placeSupermarketOrder', order('req-fd-mixed01', [{ productId: ricePid, qty: 5 }, { productId: 'flour_1kg_01', qty: 1 }]), TESTER), 'FARMER_ORDER_MIXED');
     await expectCode(call('placeSupermarketOrder', order('req-fd-minqty1', [{ productId: ricePid, qty: 1 }]), TESTER), 'MIN_QTY');
     await db.doc('config/module_defaults').set({ enforce: true, modules: { supermarket: 'enabled' } });
     await expectCode(call('placeSupermarketOrder', order('req-fd-region1', [{ productId: ricePid, qty: 5 }], { address: ADDR_FAR }), TESTER), 'REGION_NOT_SERVED');
@@ -142,10 +141,10 @@ async function main() {
     const before = (await get(`users/${TESTER}`)).bonusBalance;
     const r = await call('placeSupermarketOrder', order('req-fd-ok-0001', [{ productId: ricePid, qty: 5, seenPrice: 18000 }]), TESTER);
     orderId = r.orderId;
-    assert.deepStrictEqual([r.itemsTotal, r.deliveryFee, r.total, r.deliveryFeePercent, r.farmer, r.tariffVersion], [90000, 9000, 99000, 10, true, 'sm-farmer-v1']);
+    assert.deepStrictEqual([r.itemsTotal, r.deliveryFee, r.total, r.deliveryFeePercent, r.farmerFeePercent, r.farmer, r.tariffVersion], [90000, 9000, 99000, 2, 10, true, 'sm-farmer-v1']);
     assert.strictEqual((await get(`users/${TESTER}`)).bonusBalance, before - 99000);
     const o = await get(`orders/${orderId}`);
-    assert.deepStrictEqual([o.smFarmer.farmName, o.smFarmer.sellerType, o.smPickup.address, o.feeIncludesDelivery, o.deliveryFeeVersion], ['Олтин Шоли ф/х', 'farmer', 'Навбаҳор МФЙ, омбор', true, 1]);
+    assert.deepStrictEqual([o.smFarmers[0].farmName, o.smFarmers[0].sellerType, o.smPickups[0].address, o.feeIncludesDelivery, o.farmerFeeVersion, o.feeBreakdown, o.items[0].farmer], ['Олтин Шоли ф/х', 'farmer', 'Навбаҳор МФЙ, омбор', true, 1, { regular: 0, farmer: 9000, farmerGoods: 90000 }, true]);
     const h = (o.smPrepDeadline.toMillis() - o.createdAt.toMillis()) / 3600000;
     assert.ok(h > 23.9 && h < 24.1, `муддат ${h} соат`);
     assert.strictEqual((await get(`platform_products/${ricePid}`)).stock, 495);
@@ -209,27 +208,33 @@ async function main() {
     assert.deepStrictEqual([after.smPacks, after.smMinQty, after.smHarvestYear, after.smSeller.contract], [[1, 2, 3, 5, 10], 2, 2026, true]);
   });
 
-  await check('F12 оммавий оферта: шартномасиз ҳамкор матнни олади; эски версия рад; қабул — шартнома (муддатсиз), acceptance, тарих, аудит; энди гуруч жойлай олади', async () => {
+  await check('F12 оммавий оферта (маълумот ПРОФИЛДАН): профил тўлиқ эмас — PROFILE_INCOMPLETE; эски версия рад; тасдиқ — шартнома профил маълумоти билан (клиент юборгани эътиборсиз), acceptance.signed, тарих, аудит; энди гуруч жойлай олади', async () => {
     await db.doc(`users/${FARMER2}`).set({ role: 'user', districtId: 'gurlan' });
+    await db.doc('geo_regions/xorazm').set({ nameUz: 'Хоразм вилояти' });
+    await db.doc('geo_districts/gurlan').set({ regionId: 'xorazm', nameUz: 'Гурлан тумани' });
     const g = await call('partnerGetSmFarmerOffer', {}, FARMER2);
-    assert.deepStrictEqual([g.offerVersion, g.contract, g.text.uz_Cyrl.length > 8], ['rice-offer-v1', null, true]);
-    const det = { sellerType: 'farmer', farmName: 'Янги Ҳаёт ф/х', grownArea: 'Гурлан, Янгиобод', committedKg: 2000, pickup: { districtId: 'gurlan', address: 'Янгиобод МФЙ, 5-уй', lat: 41.83, lng: 60.38 } };
-    await expectCode(call('partnerAcceptSmFarmerOffer', { offerVersion: 'rice-offer-v0', accept: true, details: det }, FARMER2), 'OFFER_VERSION_CHANGED');
-    await expectCode(call('partnerAcceptSmFarmerOffer', { offerVersion: 'rice-offer-v1', accept: true, details: { ...det, grownArea: '' } }, FARMER2), 'CONTRACT_INVALID');
-    await assert.rejects(call('partnerAcceptSmFarmerOffer', { offerVersion: 'rice-offer-v1', accept: true, details: det }, TESTER), (e) => e.code === 'permission-denied');
-    const r = await call('partnerAcceptSmFarmerOffer', { offerVersion: 'rice-offer-v1', accept: true, details: det }, FARMER2);
+    assert.deepStrictEqual([g.offerVersion, g.contract, g.text.uz_Cyrl.length > 8, g.profile.missing.sort()], ['rice-offer-v1', null, true, ['address', 'district', 'location']]);
+    const accept = (v = 'rice-offer-v1', who = FARMER2, extra = {}) => call('partnerAcceptSmFarmerOffer', { offerVersion: v, accept: true, ...extra }, who);
+    await expectCode(accept(), 'PROFILE_INCOMPLETE');
+    await db.doc(`wholesale_sellers/${FARMER2}`).set({ address: 'Янгиобод МФЙ, 5-уй', districtId: 'gurlan', regionId: 'xorazm', lat: 41.83, lng: 60.38, sellerType: 'yatt' }, { merge: true });
+    const g2 = await call('partnerGetSmFarmerOffer', {}, FARMER2);
+    assert.deepStrictEqual([g2.profile.missing, g2.profile.farmName, g2.profile.sellerType, g2.profile.grownArea], [[], 'Савдо ММ', 'farmer', 'Гурлан тумани, Хоразм вилояти']);
+    await expectCode(accept('rice-offer-v0'), 'OFFER_VERSION_CHANGED');
+    await assert.rejects(accept('rice-offer-v1', TESTER), (e) => e.code === 'permission-denied');
+    const r = await accept('rice-offer-v1', FARMER2, { details: { farmName: 'СОХТА', pickup: { districtId: 'chilonzor' } } });
     assert.ok(r.contractNo.startsWith('OF-'));
     const c = await get(`sm_farmer_contracts/${FARMER2}`);
     assert.deepStrictEqual([c.status, c.validUntil, c.pickup.regionId, c.acceptance.method, c.acceptance.offerVersion, c.acceptance.acceptedBy], ['active', '', 'xorazm', 'in_app_offer', 'rice-offer-v1', FARMER2]);
+    assert.deepStrictEqual([c.farmName, c.pickup.address, c.acceptance.source, c.acceptance.signed.farmName], ['Савдо ММ', 'Янгиобод МФЙ, 5-уй', 'profile', 'Савдо ММ'], 'клиент юборган сохта маълумот ишлатилмади');
     assert.ok((await db.doc(`sm_farmer_contracts/${FARMER2}/history/v1`).get()).exists);
     assert.strictEqual((await audits('sm_farmer_offer_accepted')).length, 1);
-    const again = await call('partnerAcceptSmFarmerOffer', { offerVersion: 'rice-offer-v1', accept: true, details: det }, FARMER2);
+    const again = await accept();
     assert.deepStrictEqual([again.contractNo, again.version], [r.contractNo, 2], 'рақам ўзгармайди, версия ошади');
     const up = await call('partnerUpsertSupermarketOffer', { sku: 'rice-y', offer: { ...RICE, smVariety: variety('alanga', 'Аланга', 'Alanga', 'Аланга') } }, FARMER2);
     assert.strictEqual((await get(`platform_products/${up.productId}`)).smSeller.contract, true);
     // Админ тўхтатса — ҳамкор ўзи қайта фаоллаштиролмайди.
     await call('adminUpsertSmFarmerContract', { sellerId: FARMER2, contract: { ...CONTRACT(), farmName: 'Янги Ҳаёт ф/х', status: 'suspended', validUntil: '' } }, ADMIN);
-    await expectCode(call('partnerAcceptSmFarmerOffer', { offerVersion: 'rice-offer-v1', accept: true, details: det }, FARMER2), 'CONTRACT_SUSPENDED');
+    await expectCode(accept(), 'CONTRACT_SUSPENDED');
   });
 
   await check('F13 топшириш муддати: smPrepState waiting; 2 соат қолса — эслатма (бир марта); ўтса — overdue + деҳқон ва админга хабар; курьер олса — handed', async () => {
@@ -253,6 +258,21 @@ async function main() {
     await fns.smFarmerPrepWatch.run({});
     o = (await ref.get()).data();
     assert.deepStrictEqual([o.smPrepState, !!o.smPrepHandedAt], ['handed', true]);
+  });
+
+  await check('F14 битта сават (эга: бўлинмайди): ун + гуруч — БИТТА буюртма; ҳақ бўлаклаб (ун 2 %, гуруч 10 %); қатор олинса — қайтим шу ставкалар билан', async () => {
+    const before = (await get(`users/${TESTER}`)).bonusBalance;
+    const r = await call('placeSupermarketOrder', order('req-fd-mix0001', [{ productId: 'flour_1kg_01', qty: 1 }, { productId: ricePid, qty: 2, seenPrice: 20000 }]), TESTER);
+    // ун 9 000 → 2 % = 180; гуруч 2 × 20 000 = 40 000 → 10 % = 4 000; жами 49 000 + 4 180 = 53 180.
+    assert.deepStrictEqual([r.itemsTotal, r.deliveryFee, r.total, r.feeBreakdown], [49000, 4180, 53180, { regular: 180, farmer: 4000, farmerGoods: 40000 }]);
+    assert.strictEqual((await get(`users/${TESTER}`)).bonusBalance, before - 53180);
+    const o = await get(`orders/${r.orderId}`);
+    assert.deepStrictEqual([o.items.map((l) => l.farmer === true), o.deliveryFeePercent, o.farmerFeePercent, o.smFarmers.length, o.smPickups.length],
+      [[false, true], 2, 10, 1, 1]);
+    assert.deepStrictEqual(o.smFarmers[0].productIds, [ricePid]);
+    await call('adminRemoveSupermarketLine', { orderId: r.orderId, productId: 'flour_1kg_01', reason: 'Тугаган' }, ADMIN);
+    // Қолди: гуруч 40 000 + 10 % = 44 000 → қайтим 9 180.
+    assert.strictEqual((await get(`users/${TESTER}`)).bonusBalance, before - 44000);
   });
 
   const failed = results.filter((x) => !x).length;

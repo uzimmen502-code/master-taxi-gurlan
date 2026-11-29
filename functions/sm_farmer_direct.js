@@ -104,7 +104,8 @@ function validateContract(c) {
     else if (validDateKey(c.signedAt) && c.validUntil < c.signedAt) err('VALID_UNTIL_BEFORE_SIGNED', 'validUntil');
   }
   if (c.scanUrl != null && c.scanUrl !== '' && !(typeof c.scanUrl === 'string' && /^https:\/\//.test(c.scanUrl) && c.scanUrl.length <= 500)) err('SCAN_URL_INVALID', 'scanUrl');
-  if (!Number.isInteger(c.committedKg) || c.committedKg < 1 || c.committedKg > 10000000) err('COMMITTED_KG_INVALID', 'committedKg');
+  // Ҳажм ихтиёрий (эга 2026-11-29: маълумот профилдан — профилда ҳажм йўқ; амалда деҳқон кўрсатган қолдиқ).
+  if (c.committedKg != null && (!Number.isInteger(c.committedKg) || c.committedKg < 1 || c.committedKg > 10000000)) err('COMMITTED_KG_INVALID', 'committedKg');
   if (c.grownArea != null && (typeof c.grownArea !== 'string' || c.grownArea.length > 120)) err('GROWN_AREA_INVALID', 'grownArea');
   if (c.note != null && (typeof c.note !== 'string' || c.note.length > 500)) err('NOTE_INVALID', 'note');
   if (!CONTRACT_STATUSES.includes(c.status)) err('STATUS_INVALID', 'status');
@@ -185,6 +186,38 @@ function validateOfferDetails(d) {
   const errors = [...extra, ...r.errors];
   if (typeof d.grownArea !== 'string' || str(d.grownArea).length < 3) errors.push('GROWN_AREA_INVALID grownArea');
   return { ok: errors.length === 0, errors };
+}
+
+/**
+ * Эга 2026-11-29: оферта маълумоти фойдаланувчи ПРОФИЛИДАН (wholesale_sellers + geo) — деҳқон фақат имзолайди (соф).
+ * Мақом (INFERRED): профил sellerType 'wholesaler' (Оптовик) → қайта сотувчи; бошқаси (ишлаб чиқарувчи, ЯТТ, бўш) → деҳқон;
+ * админ реестрда ўзгартира олади. Етишмаса — missing (клиент «профилни тўлдиринг» дейди).
+ * @returns {{details, missing:string[]}}
+ */
+function offerDetailsFromProfile(seller, district, region) {
+  const s = seller || {};
+  const nm = (g) => str(g && (g.nameUz || g.name));
+  const lat = typeof s.lat === 'number' ? s.lat : NaN;
+  const lng = typeof s.lng === 'number' ? s.lng : NaN;
+  const pointOk = Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && !(lat === 0 && lng === 0);
+  const farmName = (str(s.companyName) || str(s.ownerName)).slice(0, 120);
+  const address = str(s.address).slice(0, 300);
+  const districtId = str(s.districtId);
+  const missing = [];
+  if (farmName.length < 2) missing.push('name');
+  if (address.length < 5) missing.push('address');
+  if (!DISTRICT_RE.test(districtId) || !district) missing.push('district');
+  if (!pointOk) missing.push('location');
+  const grownArea = [nm(district), nm(region)].filter(Boolean).join(', ').slice(0, 120);
+  return {
+    missing,
+    details: {
+      sellerType: s.sellerType === 'wholesaler' ? 'reseller' : 'farmer',
+      farmName,
+      grownArea,
+      pickup: { districtId, address, lat, lng },
+    },
+  };
 }
 
 /** Оферта рақами — сотувчи калитидан детерминистик (такрор тасдиқ янги рақам ясамайди). */
@@ -272,18 +305,15 @@ function resolveSeenPrice({ current, prev, changedAtMs, seen, nowMs, graceMin })
 // ══════════════════════ БУЮРТМА РЕЖАСИ ══════════════════════
 
 /**
- * products: {[id]: data}. Деҳқон гуруҳидаги ҳамкор таклифи бор бўлса — «деҳқон буюртмаси»: ҳамма қатор ШУ ҳамкорники ва
- * деҳқон гуруҳида бўлиши шарт (ҳар деҳқонга алоҳида буюртма: манзил, топшириш муддати алоҳида).
- * @returns {{farmer:false}|{farmer:true, partnerKey}|{error:'FARMER_ORDER_MIXED'}}
+ * products: {[id]: data}. Эга 2026-11-29: сават БЎЛИНМАЙДИ — битта буюртмада оддий қаторлар ва бир нечта деҳқон
+ * қаторлари бўлиши мумкин. Деҳқон қатори = деҳқон гуруҳидаги ҳамкор таклифи.
+ * @returns {{farmer:boolean, partnerKeys:string[], farmerIds:Set<string>}}
  */
 function planFarmerOrder(items, products, settings) {
   const isF = (d) => !!d && !!d.smPartnerKey && isFarmerGroup(settings, d.smGroupId);
-  const flags = items.map((it) => isF(products[it.productId]));
-  if (!flags.some(Boolean)) return { farmer: false };
-  if (!flags.every(Boolean)) return { error: 'FARMER_ORDER_MIXED' };
-  const keys = new Set(items.map((it) => products[it.productId].smPartnerKey));
-  if (keys.size !== 1) return { error: 'FARMER_ORDER_MIXED' };
-  return { farmer: true, partnerKey: [...keys][0] };
+  const farmerIds = new Set(items.filter((it) => isF(products[it.productId])).map((it) => it.productId));
+  const partnerKeys = [...new Set(items.filter((it) => farmerIds.has(it.productId)).map((it) => products[it.productId].smPartnerKey))];
+  return { farmer: farmerIds.size > 0, partnerKeys, farmerIds };
 }
 
 /** Энг кам миқдор: qMilli < smMinQty → хато коди. */
@@ -301,5 +331,5 @@ module.exports = {
   STAGES, SELLER_TYPES, CONTRACT_STATUSES, OBLIGATIONS_VERSION, TARIFF_VERSION, SETTINGS_DOC, CONTRACTS, EXTRA_KEYS, PACKS_MAX,
   validDateKey, validateFarmerSettings, farmerSettingsOf, farmerDirectOpen, isFarmerGroup,
   validateContract, contractActive, sellerSnapshot, validateOfferExtras, resolveSeenPrice, planFarmerOrder, minQtyProblem, specialActive,
-  OFFER_VERSION, OFFER_TEXT, validateOfferDetails, offerContractNo, PREP_STATES, PREP_REMIND_BEFORE_MS, prepAction,
+  OFFER_VERSION, OFFER_TEXT, validateOfferDetails, offerDetailsFromProfile, offerContractNo, PREP_STATES, PREP_REMIND_BEFORE_MS, prepAction,
 };

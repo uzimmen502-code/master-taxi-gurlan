@@ -181,13 +181,13 @@ const MSG = Object.freeze({
   AVAILABLE_QTY_INVALID: ['Мавжуд миқдор нотўғри.', "Mavjud miqdor notöğri.", 'Неверное доступное количество.'],
   // «Гуруч — деҳқондан тўғридан-тўғри» (эга 2026-11-29, sm_farmer_direct.js)
   FARMER_CONTRACT_REQUIRED: ['Бу гуруҳга фақат AVA билан шартнома тузган деҳқон маҳсулот жойлай олади.', "Bu guruhga faqat AVA bilan şartnoma tuzgan dehqon mahsulot joylay oladi.", 'В эту группу могут выставлять товар только фермеры с договором AVA.'],
-  FARMER_ORDER_MIXED: ['Деҳқон маҳсулоти алоҳида буюртма қилинади. Саватдаги бошқа маҳсулотларни алоҳида расмийлаштиринг.', "Dehqon mahsuloti alohida buyurtma qilinadi. Savatdagi boşqa mahsulotlarni alohida rasmiylaştiring.", 'Товар фермера оформляется отдельным заказом. Остальные товары оформите отдельно.'],
   FARMER_DIRECT_CLOSED: ['Деҳқонлардан буюртма ҳозирча очилмаган.', "Dehqonlardan buyurtma hozirça oçilmagan.", 'Заказы у фермеров пока недоступны.'],
   FARMER_CONTRACT_INACTIVE: ['Бу деҳқоннинг AVA билан шартномаси ҳозир кучда эмас.', "Bu dehqonning AVA bilan şartnomasi hozir kuçda emas.", 'Договор этого фермера с AVA сейчас не действует.'],
   REGION_NOT_SERVED: ['Бу деҳқон фақат ўз вилояти ичида етказиб беради.', "Bu dehqon faqat öz viloyati içida yetkazib beradi.", 'Этот фермер доставляет только в пределах своей области.'],
   PRICE_CHANGED: ['Нарх ўзгарди. Янги нархни кўриб, қайта тасдиқланг.', "Narx özgardi. Yangi narxni körib, qayta tasdiqlang.", 'Цена изменилась. Проверьте новую цену и подтвердите снова.'],
   MIN_QTY: ['Энг кам буюртма миқдоридан кам.', "Eng kam buyurtma miqdoridan kam.", 'Меньше минимального количества заказа.'],
   CONTRACT_INVALID: ['Шартнома маълумоти нотўғри.', "Şartnoma ma'lumoti notöğri.", 'Неверные данные договора.'],
+  PROFILE_INCOMPLETE: ['Профилингизда маълумот етишмайди (ном, манзил, туман ёки харитадаги жой). Улгуржи сотувчи профилини тўлдиринг.', "Profilingizda ma'lumot yetişmaydi (nom, manzil, tuman yoki xaritadagi joy). Ulgurji sotuvçi profilini töldiring.", 'В профиле не хватает данных (название, адрес, район или точка на карте). Заполните профиль оптового продавца.'],
   OFFER_VERSION_CHANGED: ['Оферта матни янгиланган. Янги матнни ўқиб, қайта тасдиқланг.', "Oferta matni yangilangan. Yangi matnni öqib, qayta tasdiqlang.", 'Текст оферты обновлён. Прочитайте новый текст и подтвердите снова.'],
   CONTRACT_SUSPENDED: ['Шартномангиз AVA томонидан тўхтатилган. Админ билан боғланинг.', "Şartnomangiz AVA tomonidan töxtatilgan. Admin bilan boğlaning.", 'Ваш договор приостановлен AVA. Свяжитесь с администратором.'],
   SELLER_NOT_FOUND: ['Сотувчи топилмади ёки тасдиқланмаган.', "Sotuvçi topilmadi yoki tasdiqlanmagan.", 'Продавец не найден или не одобрен.'],
@@ -284,21 +284,41 @@ const courierPayoutCalc = require('./courier_payout_calc');
  * Буюртма қаторларидан жорий «мақсад» ечим.
  * Олинган қатор — ҳисобга кирмайди; тортилмаган тортиладиган қатор — total + holdExtra;
  * тортилган — finalTotal; оддий — total. fee — goods'дан.
+ * bp: сон (bps, эски шакл — ўзгармаган) ЁКИ { bp, farmerBp } (эга 2026-11-29: битта сават/битта буюртма — `farmer:true`
+ * қаторларга AVA хизмат ҳақи farmerBp, қолганига bp; ҳар бўлак алоҳида яхлитланади). Деҳқон қатори йўқ — натижа айнан эски.
  */
 function computeCharge(lines, bp) {
+  const split = bp != null && typeof bp === 'object';
   let goods = 0;
+  let farmerGoods = 0;
   let extras = 0;
   for (const l of lines) {
     if (l.removed) continue;
+    let value;
     if (l.weighed && l.actualQty == null) {
-      goods += l.total;
+      value = l.total;
       extras += l.holdExtra || 0;
     } else {
-      goods += l.finalTotal != null ? l.finalTotal : l.total;
+      value = l.finalTotal != null ? l.finalTotal : l.total;
     }
+    if (split && l.farmer === true) farmerGoods += value;
+    else goods += value;
   }
-  const fee = feeOf(goods, bp);
-  return { goods, extras, fee, target: goods + extras + fee };
+  if (!split) {
+    const fee = feeOf(goods, bp);
+    return { goods, extras, fee, target: goods + extras + fee };
+  }
+  const feeRegular = feeOf(goods, bp.bp);
+  const feeFarmer = feeOf(farmerGoods, bp.farmerBp);
+  const all = goods + farmerGoods;
+  const fee = feeRegular + feeFarmer;
+  return { goods: all, extras, fee, feeRegular, feeFarmer, farmerGoods, target: all + extras + fee };
+}
+
+/** Буюртмадаги муҳрланган ставкалар → computeCharge `bp` (деҳқон қатори бор буюртмада — объект). */
+function feeSpecOfOrder(od) {
+  const bp = feeBpOf(od && od.deliveryFeePercent);
+  return od && od.farmerFeePercent != null ? { bp, farmerBp: feeBpOf(od.farmerFeePercent) } : bp;
 }
 
 // ══════════════════════ ВАҚТ ОРАЛИҚЛАРИ ══════════════════════
@@ -684,7 +704,7 @@ function offerSearchTokens({ name, variety, quality, packLabel, group, category 
  * Каталогдан қайта нархлаш. products: { [productId]: data|null }.
  * @returns {{ok:true, lines, goods, extras, fee, hold, stockOps} | {ok:false, code, details}}
  */
-function priceSupermarketOrder({ items, products, feeBp, weighHoldPercent, hold }) {
+function priceSupermarketOrder({ items, products, feeBp, weighHoldPercent, hold, farmerIds }) {
   const holdArg = hold !== undefined ? hold : weighHoldPercent;
   const lines = [];
   const partnerLines = [];
@@ -726,13 +746,18 @@ function priceSupermarketOrder({ items, products, feeBp, weighHoldPercent, hold 
     };
     if (d.smVariety && typeof d.smVariety.id === 'string') line.varietyId = d.smVariety.id;
     if (typeof d.packLabel === 'string' && d.packLabel) line.packLabel = d.packLabel;
+    // Деҳқон қатори (эга 2026-11-29): computeCharge унга AVA хизмат ҳақини (farmerBp) қўллайди; кейинги қайта ҳисоб ҳам шу белги билан.
+    if (farmerIds && farmerIds.has(productId)) line.farmer = true;
     lines.push(line);
     stockOps.push({ productId, newStockMilli: available - qMilli });
     // Ҳамкор қатори (ички, мижозга кўрсатилмайди): калит + ҳамкор нархи — кейинги ҳисоб-китоб учун.
     if (typeof d.smPartnerKey === 'string' && d.smPartnerKey) partnerLines.push({ productId, partnerKey: d.smPartnerKey, partnerPrice: price, qty: line.qty, total });
   }
   const c = computeCharge(lines, feeBp);
-  return { ok: true, lines, goods: c.goods, extras: c.extras, fee: c.fee, hold: c.target, stockOps, partnerLines };
+  return {
+    ok: true, lines, goods: c.goods, extras: c.extras, fee: c.fee, hold: c.target, stockOps, partnerLines,
+    ...(c.feeFarmer != null ? { feeRegular: c.feeRegular, feeFarmer: c.feeFarmer, farmerGoods: c.farmerGoods } : {}),
+  };
 }
 
 /**
@@ -1450,21 +1475,27 @@ function attachSupermarket(exportsObj, deps) {
           if (x.partnerKey && x.sellerId) partnerSellers[x.partnerKey] = x.sellerId;
         }
         // ── «Гуруч — деҳқондан тўғридан-тўғри» (эга 2026-11-29) ──
+        // Эга 2026-11-29: сават БЎЛИНМАЙДИ — битта буюртма, битта тўлов; ҳар деҳқон қатори алоҳида текширилади,
+        // сотувчилар бўйича тақсимлаш — кейин (private/partner_lines ҳар қаторда сотувчини сақлайди).
         const fPlan = farmerDirect.planFarmerOrder(parsed.items, products, farmerSettings);
-        if (fPlan.error) throw fail('failed-precondition', fPlan.error);
         let farmer = null;
         let pricedProducts = products;
         if (fPlan.farmer) {
           if (!farmerDirect.farmerDirectOpen(farmerSettings, { uid, role })) throw fail('failed-precondition', 'FARMER_DIRECT_CLOSED');
-          const sellerId = partnerSellers[fPlan.partnerKey];
-          const cSnap = sellerId ? await t.get(db.collection(farmerDirect.CONTRACTS).doc(sellerId)) : null;
-          const contract = cSnap && cSnap.exists ? (cSnap.data() || {}) : null;
-          if (!farmerDirect.contractActive(contract, todayKey)) throw fail('failed-precondition', 'FARMER_CONTRACT_INACTIVE');
-          // Вилоят ичида етказиш — AVA курьери (эга 2026-11-29).
-          if (!buyerRegionId || buyerRegionId !== String((contract.pickup || {}).regionId || '')) throw fail('failed-precondition', 'REGION_NOT_SERVED');
+          const contracts = {};
+          for (const key of fPlan.partnerKeys) {
+            const sellerId = partnerSellers[key];
+            const cSnap = sellerId ? await t.get(db.collection(farmerDirect.CONTRACTS).doc(sellerId)) : null;
+            const contract = cSnap && cSnap.exists ? (cSnap.data() || {}) : null;
+            if (!farmerDirect.contractActive(contract, todayKey)) throw fail('failed-precondition', 'FARMER_CONTRACT_INACTIVE', { partnerKey: key });
+            // Вилоят ичида етказиш — AVA курьери (эга 2026-11-29).
+            if (!buyerRegionId || buyerRegionId !== String((contract.pickup || {}).regionId || '')) throw fail('failed-precondition', 'REGION_NOT_SERVED', { partnerKey: key });
+            contracts[key] = { sellerId, contract };
+          }
           pricedProducts = { ...products };
           const honored = [];
           for (const it of parsed.items) {
+            if (!fPlan.farmerIds.has(it.productId)) continue;
             const pd = products[it.productId];
             const mq = farmerDirect.minQtyProblem(pd, it.qMilli);
             if (mq) throw fail('failed-precondition', 'MIN_QTY', { productId: it.productId, min: mq.min });
@@ -1476,11 +1507,12 @@ function attachSupermarket(exportsObj, deps) {
             if (r.price !== pd.price) pricedProducts[it.productId] = { ...pd, price: r.price };
             if (r.honoredOld) honored.push({ productId: it.productId, price: r.price, current: pd.price });
           }
-          farmer = { sellerId, contract, honored };
+          farmer = { contracts, honored };
         }
         const userSnap = await t.get(userRef);
-        const usedFeeBp = farmer ? farmerSettings.feeBps : feeBp;
-        const priced = priceSupermarketOrder({ items: parsed.items, products: pricedProducts, feeBp: usedFeeBp, hold });
+        // Деҳқон қатори бор — { bp, farmerBp } (оддий қаторларга мавжуд %, деҳқонникига AVA хизмат ҳақи); йўқ — эски сон.
+        const usedFeeBp = farmer ? { bp: feeBp, farmerBp: farmerSettings.feeBps } : feeBp;
+        const priced = priceSupermarketOrder({ items: parsed.items, products: pricedProducts, feeBp: usedFeeBp, hold, farmerIds: fPlan.farmerIds });
         if (!priced.ok) throw fail('failed-precondition', priced.code, priced.details);
         // Рағбат (қариндошлар бонуси, эга 2026-11-26): фақат `supermarket` туркумли грантлар, minOrderAmount ≤ goods,
         // фақат маҳсулот суммасидан (етказиш ҳақи — ҳамёндан). Мавжуд рағбат тизимининг computeIncentivePlan'и.
@@ -1538,9 +1570,9 @@ function attachSupermarket(exportsObj, deps) {
           inventoryDecrements: [],
           itemsTotal: priced.goods,
           deliveryFee: priced.fee,
-          // Деҳқон буюртмаси: AVA хизмат ҳақи (етказиш билан) — settings/sm_farmer_direct.feeBps; кейинги қайта ҳисоб шу %дан.
-          deliveryFeePercent: farmer ? usedFeeBp / 100 : feePercent,
-          deliveryFeeVersion: farmer ? farmerSettings.version : feeConfig.version,
+          // deliveryFee — жами (оддий + деҳқон қаторлари AVA хизмат ҳақи); тафсилот — feeBreakdown, ставка — farmerFeePercent.
+          deliveryFeePercent: feePercent,
+          deliveryFeeVersion: feeConfig.version,
           // Муҳр (9-банд): ставка bps + яхлитлаш — кейинги қайта ҳисоб (тортиш/алмаштириш) шу билан.
           weighHoldPercent: hold.bps / 100,
           weighHoldBps: hold.bps,
@@ -1575,14 +1607,26 @@ function attachSupermarket(exportsObj, deps) {
         };
         if (address.lat != null) { order.lat = address.lat; order.lng = address.lng; }
         if (farmer) {
-          const c = farmer.contract;
-          const p = c.pickup || {};
-          // Харидорга: кимдан (хўжалик, мақом, ҳудуд); курьерга: олиш жойи (шартнома мажбурияти 2 — деҳқон розилиги билан).
-          order.smFarmer = {
-            partnerKey: fPlan.partnerKey, farmName: String(c.farmName || '').slice(0, 120), sellerType: c.sellerType,
-            regionId: String(p.regionId || ''), districtId: String(p.districtId || ''), obligationsVersion: c.obligationsVersion || farmerDirect.OBLIGATIONS_VERSION,
-          };
-          order.smPickup = { address: String(p.address || '').slice(0, 300), districtId: String(p.districtId || ''), lat: p.lat, lng: p.lng, label: String(c.farmName || '').slice(0, 120) };
+          // Харидорга: кимдан (хўжалик, мақом, ҳудуд); курьерга: олиш жойлари (шартнома мажбурияти 2 — деҳқон розилиги
+          // билан). Битта буюртмада бир нечта деҳқон бўлиши мумкин (эга 2026-11-29: сават бўлинмайди).
+          order.smFarmers = fPlan.partnerKeys.map((key) => {
+            const c = farmer.contracts[key].contract;
+            const p = c.pickup || {};
+            return {
+              partnerKey: key, farmName: String(c.farmName || '').slice(0, 120), sellerType: c.sellerType,
+              regionId: String(p.regionId || ''), districtId: String(p.districtId || ''), obligationsVersion: c.obligationsVersion || farmerDirect.OBLIGATIONS_VERSION,
+              productIds: parsed.items.filter((it) => products[it.productId].smPartnerKey === key).map((it) => it.productId),
+            };
+          });
+          order.smPickups = fPlan.partnerKeys.map((key) => {
+            const c = farmer.contracts[key].contract;
+            const p = c.pickup || {};
+            return { partnerKey: key, address: String(p.address || '').slice(0, 300), districtId: String(p.districtId || ''), lat: p.lat, lng: p.lng, label: String(c.farmName || '').slice(0, 120) };
+          });
+          // Ставкалар муҳри (9-банд): оддий қаторлар — deliveryFeePercent, деҳқон қаторлари — farmerFeePercent.
+          order.farmerFeePercent = farmerSettings.feeBps / 100;
+          order.farmerFeeVersion = farmerSettings.version;
+          order.feeBreakdown = { regular: priced.feeRegular, farmer: priced.feeFarmer, farmerGoods: priced.farmerGoods };
           order.feeIncludesDelivery = true;
           // Мажбурият 7: курьерга топшириш муддати.
           order.smPrepDeadline = admin.firestore.Timestamp.fromMillis(now() + farmerSettings.prepHours * 3600000);
@@ -1615,7 +1659,7 @@ function attachSupermarket(exportsObj, deps) {
           ok: true, orderId: orderRef.id, itemsTotal: priced.goods, weighHold: priced.extras,
           deliveryFee: priced.fee, deliveryFeePercent: order.deliveryFeePercent, deliveryFeeVersion: order.deliveryFeeVersion, total: walletDebit, walletDebit,
           paymentStatus: 'paid', tariffVersion: order.tariffVersion, slotDate: slot.date, asap: slot.asap === true,
-          ...(farmer ? { farmer: true, feeIncludesDelivery: true } : {}),
+          ...(farmer ? { farmer: true, feeIncludesDelivery: true, farmerFeePercent: order.farmerFeePercent, feeBreakdown: order.feeBreakdown } : {}),
           ...(incentiveApplied > 0 ? { grossTotal: priced.hold, incentiveApplied } : {}),
           ...(gift ? { gift: true } : {}),
         };
@@ -1648,20 +1692,25 @@ function attachSupermarket(exportsObj, deps) {
         db.collection(ORDERS).doc(orderId).collection('private').doc('partner_lines').get(),
       ]);
       const od = oSnap.data() || {};
-      const lines = ((plSnap.data() || {}).lines) || [];
-      const sellerId = lines.length ? lines[0].sellerId : null;
-      if (!sellerId) return false;
-      const u = await userDocRef(canonicalUid(String(sellerId)));
-      if (!u) return false;
-      const m = FARMER_ORDER_TEXT[normalizeLang(u.data.appLang)] || FARMER_ORDER_TEXT.uz_Cyrl;
-      const qty = (od.items || []).reduce((a, l) => a + (Number(l.qty) || 0), 0);
+      const farmerKeys = new Set((od.smFarmers || []).map((f) => f.partnerKey));
       const hours = od.smPrepDeadline && od.createdAt && od.createdAt.toMillis
         ? Math.round((od.smPrepDeadline.toMillis() - od.createdAt.toMillis()) / 3600000) : '';
-      await notifyUserInApp({
-        userId: u.ref.id, title: m.title, body: m.body.replace('{qty}', String(qty)).replace('{hours}', String(hours)),
-        category: 'order', screen: 'home', source: 'sm_farmer_order', dataType: 'sm_farmer_order',
-      });
-      return true;
+      // Ҳар деҳқонга фақат ЎЗ қаторлари миқдори (битта буюртмада бир нечта деҳқон бўлиши мумкин).
+      const bySeller = new Map();
+      for (const l of (((plSnap.data() || {}).lines) || [])) {
+        if (!l.sellerId || !farmerKeys.has(l.partnerKey)) continue;
+        bySeller.set(l.sellerId, (bySeller.get(l.sellerId) || 0) + (Number(l.qty) || 0));
+      }
+      for (const [sellerId, qty] of bySeller) {
+        const u = await userDocRef(canonicalUid(String(sellerId)));
+        if (!u) continue;
+        const m = FARMER_ORDER_TEXT[normalizeLang(u.data.appLang)] || FARMER_ORDER_TEXT.uz_Cyrl;
+        await notifyUserInApp({
+          userId: u.ref.id, title: m.title, body: m.body.replace('{qty}', String(qty)).replace('{hours}', String(hours)),
+          category: 'order', screen: 'home', source: 'sm_farmer_order', dataType: 'sm_farmer_order',
+        });
+      }
+      return bySeller.size > 0;
     } catch (e) {
       log({ action: 'notifyFarmerNewOrder', result: 'notify_error', orderId, errorCode: 'NOTIFY_FAILED' });
       return false;
@@ -1729,7 +1778,7 @@ function attachSupermarket(exportsObj, deps) {
       const pRefs = pids.map((p) => db.collection(PRODUCTS).doc(p));
       const pSnaps = await Promise.all(pRefs.map((r) => t.get(r)));
       const charged = Math.max(0, Math.trunc(Number(od.balanceApplied || 0)));
-      const bp = feeBpOf(od.deliveryFeePercent);
+      const bp = feeSpecOfOrder(od); // деҳқон қаторлари бўлса — { bp, farmerBp } (эга 2026-11-29)
       const c = computeCharge(m.lines, bp);
       // Рағбат (эга 2026-11-26): ҳисоб брутто бўйича (ҳамён + рағбат), рағбат суммаси ўзгармайди; ҳамёндан фақат нетто.
       // Брутто мақсад рағбатдан кам бўлса — ҳамён 0, рағбат ортиғи нақдга АЙЛАНМАЙДИ (ҳамёнга қайтмайди).
@@ -1974,7 +2023,7 @@ function attachSupermarket(exportsObj, deps) {
           return s.exists ? (s.data() || {}) : null;
         },
         mutate: (lines, od, offerData) => applyShortageChoice(lines, {
-          productId, choice, offerId, qty, offerData, feeBp: feeBpOf(od.deliveryFeePercent),
+          productId, choice, offerId, qty, offerData, feeBp: feeSpecOfOrder(od),
           hold: holdSpecOfOrder(od), actor: uid, nowMs: now(),
         }),
         auditExtra: { productId, choice, ...(offerId ? { offerId } : {}), ...(qty != null ? { qty } : {}) },
@@ -2403,16 +2452,31 @@ function attachSupermarket(exportsObj, deps) {
 
   // ── Оммавий оферта (эга 2026-11-29): деҳқон иловада тасдиқлаш билан шартнома тузади ──
 
-  /** Оферта матни (ягона манба — сервер) + чақирувчининг жорий шартномаси. */
+  /** Профил (wholesale_sellers + geo_districts/geo_regions) → оферта маълумоти (эга 2026-11-29: тизим ўзи олади). */
+  async function profileOfferDetails(sellerId) {
+    const sSnap = await db.collection(SELLERS).doc(sellerId).get();
+    const s = sSnap.exists ? (sSnap.data() || {}) : {};
+    const dId = String(s.districtId || '').trim();
+    const dSnap = /^[a-z0-9_-]{2,40}$/.test(dId) ? await db.collection('geo_districts').doc(dId).get() : null;
+    const d = dSnap && dSnap.exists ? (dSnap.data() || {}) : null;
+    const rId = String((d && d.regionId) || s.regionId || '').trim();
+    const rSnap = rId ? await db.collection('geo_regions').doc(rId).get() : null;
+    const r = rSnap && rSnap.exists ? (rSnap.data() || {}) : null;
+    const out = farmerDirect.offerDetailsFromProfile(s, d, r);
+    return { ...out, regionId: rId };
+  }
+
+  /** Оферта матни (ягона манба — сервер) + профилдан олинадиган маълумот (имзоланадиган) + жорий шартнома. */
   exportsObj.partnerGetSmFarmerOffer = functions.https.onCall(async (data, context) => {
     const partner = await requirePartner(context);
-    const snap = await db.collection(farmerDirect.CONTRACTS).doc(partner.id).get();
+    const [snap, prof] = await Promise.all([db.collection(farmerDirect.CONTRACTS).doc(partner.id).get(), profileOfferDetails(partner.id)]);
     const c = snap.exists ? (snap.data() || {}) : null;
     const todayKey = tashkentParts(now()).dateKey;
     return {
       ok: true,
       offerVersion: farmerDirect.OFFER_VERSION,
       text: farmerDirect.OFFER_TEXT,
+      profile: { ...prof.details, missing: prof.missing },
       contract: c ? {
         sellerType: c.sellerType, farmName: c.farmName || '', grownArea: c.grownArea || '', committedKg: c.committedKg || 0,
         pickup: c.pickup ? { districtId: c.pickup.districtId, address: c.pickup.address, lat: c.pickup.lat, lng: c.pickup.lng } : null,
@@ -2423,21 +2487,22 @@ function attachSupermarket(exportsObj, deps) {
   });
 
   /**
-   * Офертани қабул қилиш: { offerVersion, accept:true, details{sellerType, farmName, grownArea, committedKg, pickup} }.
-   * Имзо = тасдиқ (кимдан, қачон, қайси версия — acceptance). Админ тўхтатган/тугатган шартномани ҳамкор ўзи қайта
-   * фаоллаштиролмайди (CONTRACT_SUSPENDED). Тарих + admin_audit; таклифларга сотувчи нусхаси.
+   * Офертани қабул қилиш: { offerVersion, accept:true }. Маълумот — ПРОФИЛДАН (эга 2026-11-29: «тизимнинг ўзи олади ва
+   * имзолайди»); клиент юборган маълумот ишлатилмайди (18-банд). Имзоланган маълумот нусхаси acceptance.signed да.
+   * Админ тўхтатган/тугатган шартномани ҳамкор ўзи қайта фаоллаштиролмайди (CONTRACT_SUSPENDED). Тарих + admin_audit.
    */
   exportsObj.partnerAcceptSmFarmerOffer = functions.https.onCall(async (data, context) => {
     const partner = await requirePartner(context);
     if (!data || data.accept !== true || data.offerVersion !== farmerDirect.OFFER_VERSION) {
       throw fail('failed-precondition', 'OFFER_VERSION_CHANGED', { offerVersion: farmerDirect.OFFER_VERSION });
     }
-    const details = trimDeep(data.details);
+    const prof = await profileOfferDetails(partner.id);
+    if (prof.missing.length) throw fail('failed-precondition', 'PROFILE_INCOMPLETE', { missing: prof.missing });
+    const details = prof.details;
     const v = farmerDirect.validateOfferDetails(details);
-    if (!v.ok) throw fail('invalid-argument', 'CONTRACT_INVALID', { errors: v.errors });
-    const distSnap = await db.collection('geo_districts').doc(details.pickup.districtId).get();
-    const regionId = distSnap.exists ? String((distSnap.data() || {}).regionId || '') : '';
-    if (!regionId) throw fail('invalid-argument', 'CONTRACT_INVALID', { errors: ['PICKUP_DISTRICT_UNKNOWN pickup.districtId'] });
+    if (!v.ok) throw fail('failed-precondition', 'PROFILE_INCOMPLETE', { errors: v.errors });
+    const regionId = prof.regionId;
+    if (!regionId) throw fail('failed-precondition', 'PROFILE_INCOMPLETE', { missing: ['district'] });
     const ref = db.collection(farmerDirect.CONTRACTS).doc(partner.id);
     const todayKey = tashkentParts(now()).dateKey;
     let out;
@@ -2451,7 +2516,7 @@ function attachSupermarket(exportsObj, deps) {
           sellerType: details.sellerType,
           farmName: details.farmName,
           grownArea: details.grownArea,
-          committedKg: details.committedKg,
+          committedKg: (prev && prev.committedKg) || null, // профилда йўқ; админ киритиши мумкин
           pickup: { ...details.pickup, regionId },
           contractNo: (prev && prev.contractNo) || farmerDirect.offerContractNo(partner.key),
           signedAt: (prev && prev.signedAt && prev.acceptance && prev.acceptance.offerVersion === farmerDirect.OFFER_VERSION) ? prev.signedAt : todayKey,
@@ -2459,7 +2524,7 @@ function attachSupermarket(exportsObj, deps) {
           scanUrl: (prev && prev.scanUrl) || '',
           note: (prev && prev.note) || '',
           status: 'active',
-          acceptance: { method: 'in_app_offer', offerVersion: farmerDirect.OFFER_VERSION, acceptedBy: partner.id, acceptedAtMs: now() },
+          acceptance: { method: 'in_app_offer', source: 'profile', offerVersion: farmerDirect.OFFER_VERSION, acceptedBy: partner.id, acceptedAtMs: now(), signed: { ...details, pickup: { ...details.pickup, regionId } } },
           sellerId: partner.id,
           partnerKey: partner.key,
           companyName: partner.companyName || '',
@@ -2545,11 +2610,12 @@ function attachSupermarket(exportsObj, deps) {
       counts[claimed.act] += 1;
       if (claimed.act !== 'remind' && claimed.act !== 'overdue') continue;
       const pl = await d.ref.collection('private').doc('partner_lines').get();
-      const sellerId = (((pl.data() || {}).lines) || [])[0] ? pl.data().lines[0].sellerId : null;
-      if (sellerId) await notifyPrep(sellerId, claimed.act);
+      const farmerKeys = new Set((claimed.od.smFarmers || []).map((f) => f.partnerKey));
+      const sellers = new Set(((((pl.data() || {}).lines) || []).filter((l) => l.sellerId && farmerKeys.has(l.partnerKey))).map((l) => l.sellerId));
+      for (const sellerId of sellers) await notifyPrep(sellerId, claimed.act);
       if (claimed.act === 'overdue') {
         if (!staff) staff = (await db.collection('users').where('role', 'in', [...OPERATOR_ROLES]).limit(50).get()).docs.map((x) => x.id);
-        const farm = (claimed.od.smFarmer && claimed.od.smFarmer.farmName) || '';
+        const farm = (claimed.od.smFarmers || []).map((f) => f.farmName).filter(Boolean).join(', ');
         for (const uid of staff) await notifyPrep(uid, 'staff', { farm, orderId: d.id });
       }
     }
@@ -2593,7 +2659,7 @@ module.exports = {
   toMilli, fromMilli, lineTotalOf, holdExtraOf, holdBpsOf, holdSpecOfSettings, holdSpecOfOrder, HOLD_ROUNDING, HOLD_LEGACY_ROUNDING, feeBpOf, feeOf, feeConfigFromApp, computeCharge,
   tashkentParts, availableSlots, gateFromModuleStatus, supermarketGate, removedGroupIds,
   partnerKeyOf, partnerProductId, effectiveSmStatus, nextModeration, PARTNER_PREFIX, MODERATION, validateSupermarketTaxonomy, validateSupermarketSettings,
-  validateOffer, validateCost, findGroup, offerSearchTokens, priceSupermarketOrder, applyWeights, adjustment,
+  feeSpecOfOrder, validateOffer, validateCost, findGroup, offerSearchTokens, priceSupermarketOrder, applyWeights, adjustment,
   buildTaxonomyVersionDocs, isCancelled, trimDeep, messagesOf,
   // 2-босқич
   offerSellable, applyShortageReport, applyShortageChoice, chargeAfter, remindOk, listShapeProblem, nextRemindAtMs, advanceRemindMs,

@@ -108,13 +108,40 @@ const P = {
   r3: { smPartnerKey: 'k2', smGroupId: 'rice' }, oil: { smPartnerKey: 'k1', smGroupId: 'sunflower_oil' }, a: { smGroupId: 'flour' },
 };
 const it = (...ids) => ids.map((productId) => ({ productId }));
-check('режа: деҳқон қатори йўқ — оддий буюртма', () => assert.deepStrictEqual(fd.planFarmerOrder(it('a', 'oil'), P, SETTINGS), { farmer: false }));
-check('режа: битта деҳқоннинг гуручлари — деҳқон буюртмаси', () => assert.deepStrictEqual(fd.planFarmerOrder(it('r1', 'r2'), P, SETTINGS), { farmer: true, partnerKey: 'k1' }));
-check('режа: икки деҳқон ёки гуруч + бошқа маҳсулот — FARMER_ORDER_MIXED', () => {
-  assert.strictEqual(fd.planFarmerOrder(it('r1', 'r3'), P, SETTINGS).error, 'FARMER_ORDER_MIXED');
-  assert.strictEqual(fd.planFarmerOrder(it('r1', 'a'), P, SETTINGS).error, 'FARMER_ORDER_MIXED');
+const plan = (ids, s = SETTINGS) => { const r = fd.planFarmerOrder(it(...ids), P, s); return { farmer: r.farmer, keys: r.partnerKeys, ids: [...r.farmerIds] }; };
+check('режа: деҳқон қатори йўқ — оддий буюртма', () => assert.deepStrictEqual(plan(['a', 'oil']), { farmer: false, keys: [], ids: [] }));
+check('режа (эга: сават бўлинмайди): гуруч + бошқа + икки деҳқон — БИТТА буюртма, деҳқон қаторлари белгиланади', () => {
+  assert.deepStrictEqual(plan(['r1', 'a', 'r3', 'r2', 'oil']), { farmer: true, keys: ['k1', 'k2'], ids: ['r1', 'r3', 'r2'] });
 });
-check('режа: созлама OFF (null) — деҳқон буюртмаси эмас (эски йўл)', () => assert.deepStrictEqual(fd.planFarmerOrder(it('r1'), P, null), { farmer: false }));
+check('режа: созлама OFF (null) — деҳқон буюртмаси эмас (эски йўл)', () => assert.deepStrictEqual(plan(['r1'], null), { farmer: false, keys: [], ids: [] }));
+
+// ── хизмат ҳақи бўлаклари (битта буюртма) ──
+check('computeCharge: деҳқон қатори йўқ — эски сон шакли айнан (регрессия)', () => {
+  const lines = [{ total: 18000 }, { total: 9001 }];
+  assert.deepStrictEqual(sm.computeCharge(lines, 200), { goods: 27001, extras: 0, fee: 540, target: 27541 });
+  const obj = sm.computeCharge(lines, { bp: 200, farmerBp: 1000 });
+  assert.deepStrictEqual([obj.goods, obj.fee, obj.target], [27001, 540, 27541], 'farmer қатори йўқ — бир хил');
+});
+check('computeCharge: аралаш — оддий 2 %, деҳқон 10 %, ҳар бўлак алоҳида яхлитланади; олинган қатор ҳисобга кирмайди', () => {
+  const lines = [{ total: 18000 }, { total: 90000, farmer: true }, { total: 36000, farmer: true }, { total: 5000, removed: true, farmer: true }];
+  const c = sm.computeCharge(lines, { bp: 200, farmerBp: 1000 });
+  assert.deepStrictEqual([c.goods, c.feeRegular, c.feeFarmer, c.fee, c.target], [144000, 360, 12600, 12960, 156960]);
+});
+check('feeSpecOfOrder: эски буюртма — сон; деҳқон қаторли — объект', () => {
+  assert.strictEqual(sm.feeSpecOfOrder({ deliveryFeePercent: 2 }), 200);
+  assert.deepStrictEqual(sm.feeSpecOfOrder({ deliveryFeePercent: 2, farmerFeePercent: 10 }), { bp: 200, farmerBp: 1000 });
+});
+check('priceSupermarketOrder: farmerIds қаторларини белгилайди ва ҳақни бўлаклаб ҳисоблайди', () => {
+  const prod = (price, extra = {}) => ({ smGroupId: 'g', smStatus: 'active', price, stock: 100, qtyStep: 1, unit: 'kg', ...extra });
+  const r = sm.priceSupermarketOrder({
+    items: [{ productId: 'f', qMilli: 2000 }, { productId: 'r', qMilli: 5000 }],
+    products: { f: prod(9000), r: prod(18000, { smPartnerKey: 'k1' }) },
+    feeBp: { bp: 200, farmerBp: 1000 },
+    hold: 1000,
+    farmerIds: new Set(['r']),
+  });
+  assert.deepStrictEqual([r.lines[0].farmer, r.lines[1].farmer, r.goods, r.fee, r.hold], [undefined, true, 108000, 9360, 117360]);
+});
 check('энг кам миқдор: 2 кг минимум — 1 кг рад, 2 кг ўтади', () => {
   assert.deepStrictEqual(fd.minQtyProblem({ smMinQty: 2 }, 1000), { code: 'MIN_QTY', min: 2 });
   assert.strictEqual(fd.minQtyProblem({ smMinQty: 2 }, 2000), null);
@@ -130,7 +157,7 @@ check('махсус таклиф: муддат ичида — кучда, ўтг
   assert.strictEqual(fd.specialActive(null, NOW), false);
 });
 check('хабарлар: янги кодлар 3 тилда', () => {
-  for (const code of ['FARMER_CONTRACT_REQUIRED', 'FARMER_ORDER_MIXED', 'FARMER_DIRECT_CLOSED', 'FARMER_CONTRACT_INACTIVE', 'REGION_NOT_SERVED', 'PRICE_CHANGED', 'MIN_QTY', 'CONTRACT_INVALID', 'SELLER_NOT_FOUND']) {
+  for (const code of ['FARMER_CONTRACT_REQUIRED', 'PROFILE_INCOMPLETE', 'FARMER_DIRECT_CLOSED', 'FARMER_CONTRACT_INACTIVE', 'REGION_NOT_SERVED', 'PRICE_CHANGED', 'MIN_QTY', 'CONTRACT_INVALID', 'SELLER_NOT_FOUND']) {
     const m = sm.messagesOf(code);
     assert.ok(m.uz_Cyrl && m.uz_Latn && m.ru && m.uz_Cyrl !== sm.messagesOf('INTERNAL').uz_Cyrl, code);
   }
@@ -177,6 +204,19 @@ check('муддат: курьер олди (courier_picked / in_delivery) — ha
   assert.strictEqual(fd.prepAction(O({ smPrepState: 'overdue', fulfillmentStatus: 'courier_picked' }), T0 + 30 * 3600000), 'handed');
   assert.strictEqual(fd.prepAction(O({ status: 'ready' }), T0 + 24 * 3600000 + 1), 'overdue', 'ready — ҳали курьерга топширилмаган');
   assert.strictEqual(fd.prepAction({ status: 'new' }, T0), null, 'деҳқон буюртмаси эмас');
+});
+
+
+// ── оферта профилдан (эга 2026-11-29) ──
+check('профил → оферта: ном, мақом (Оптовик → қайта сотувчи), етиштирилган жой, олиш жойи; етишмаса — missing', () => {
+  const s = { companyName: 'Олтин Шоли', sellerType: 'manufacturer', address: 'Навбаҳор МФЙ, омбор', districtId: 'gurlan', lat: 41.85, lng: 60.4 };
+  const r = fd.offerDetailsFromProfile(s, { nameUz: 'Гурлан тумани' }, { nameUz: 'Хоразм вилояти' });
+  assert.deepStrictEqual(r.missing, []);
+  assert.deepStrictEqual(r.details, { sellerType: 'farmer', farmName: 'Олтин Шоли', grownArea: 'Гурлан тумани, Хоразм вилояти', pickup: { districtId: 'gurlan', address: 'Навбаҳор МФЙ, омбор', lat: 41.85, lng: 60.4 } });
+  assert.strictEqual(fd.validateOfferDetails(r.details).ok, true, 'ҳажм ихтиёрий');
+  assert.strictEqual(fd.offerDetailsFromProfile({ ...s, sellerType: 'wholesaler' }, {}, {}).details.sellerType, 'reseller');
+  assert.strictEqual(fd.offerDetailsFromProfile({ ...s, companyName: '', ownerName: 'Ali Valiyev' }, {}, {}).details.farmName, 'Ali Valiyev');
+  assert.deepStrictEqual(fd.offerDetailsFromProfile({ companyName: 'X' }, null, null).missing.sort(), ['address', 'district', 'location', 'name']);
 });
 
 const failed = results.filter((x) => !x).length;

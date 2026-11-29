@@ -110,7 +110,7 @@ async function main() {
   await seedBound(ADM, HADM, 'admin');
 
   await check('Q1 bosqich hujjati yo\'q = OFF: probe enabled=false, start QR_LOGIN_DISABLED, ro\'yxat ishlaydi', async () => {
-    assert.deepStrictEqual(await fns.qrLoginStart.run({ probe: true }, web()), { enabled: false });
+    assert.deepStrictEqual(await fns.qrLoginStart.run({ probe: true }, web()), { enabled: false, adminEnabled: false });
     await assert.rejects(start(), expectCode('failed-precondition', 'QR_LOGIN_DISABLED'));
     const l = await fns.qrWebSessionsList.run({ deviceFingerprintHash: HA }, ctxOf(A));
     assert.strictEqual(l.enabled, false);
@@ -242,23 +242,21 @@ async function main() {
     assert.strictEqual(n, 1);
   });
 
-  await check('Q11b bir vaqtda ikki consume — bitta token; «1 raqam = 1 kompyuter»: oldingi sessiya almashtirildi', async () => {
+  await check('Q11b bir vaqtda ikki consume — bitta token; chegara 7 ichida — oldingi sessiya QOLADI (ega 2026-11-29)', async () => {
     const s = await approvedSession(A, HA);
     const r = await Promise.allSettled([consume(s), consume(s)]);
     const ok = r.filter((x) => x.status === 'fulfilled');
     assert.strictEqual(ok.length, 1, JSON.stringify(r.map((x) => x.status)));
     assert.strictEqual((await db.collection('qr_web_sessions').where('qrSessionId', '==', s.sid).get()).size, 1);
     const winner = ok[0].value;
-    assert.strictEqual(winner.replacedSessions, 1);
-    const old = await get(`qr_web_sessions/${WS1.webSessionId}`);
-    assert.strictEqual(old.status, 'revoked');
-    assert.strictEqual(old.revokedBy, 'replaced');
-    assert.strictEqual(old.replacedBy, winner.webSessionId);
-    await assert.rejects(hb(WS1.webSessionId, A), expectCode('permission-denied', 'QR_WEB_SESSION_INVALID'));
-    assert.ok((await events(A)).some((e) => e.action === 'qr_web_replaced' && e.requestId === WS1.webSessionId));
+    assert.strictEqual(winner.replacedSessions, 0);
+    assert.strictEqual(winner.maxSessions, 7);
+    assert.strictEqual((await get(`qr_web_sessions/${WS1.webSessionId}`)).status, 'active', 'eski kompyuter yopilmaydi');
     const l = await fns.qrWebSessionsList.run({ deviceFingerprintHash: HA }, ctxOf(A));
-    assert.deepStrictEqual(l.items.map((i) => i.webSessionId), [winner.webSessionId]);
-    WS1 = winner; // keyingi testlar shu (yagona faol) sessiya bilan
+    assert.deepStrictEqual(l.items.map((i) => i.webSessionId).sort(), [WS1.webSessionId, winner.webSessionId].sort());
+    // Keyingi testlar uchun bitta faol sessiya qoldiramiz.
+    await fns.qrWebSessionRevoke.run({ self: true, webSessionId: WS1.webSessionId }, ctxOf(A));
+    WS1 = winner;
   });
 
   await check('Q12 muddat: o\'tgan QR — skaner/tasdiq rad, expired; tasdiqdan keyin oyna o\'tsa consume rad', async () => {
@@ -361,28 +359,60 @@ async function main() {
     assert.strictEqual((await get(`qr_web_sessions/${w.webSessionId}`)).status, 'revoked');
   });
 
-  await check('Q18 «1 raqam = 1 kompyuter»: ketma-ket 3 kirish — faqat oxirgisi faol; bir vaqtda 2 xil QR — bitta faol; «all»', async () => {
+  await check('Q18 ega 2026-11-29: bitta raqam — 7 tagacha web; 8-kirish ENG ESKISINI yopadi; parallel kirishlar ≤7; «all»', async () => {
     await db.doc(`device_binding_rate/qa_p_${A}`).delete(); // 20/soat chegarasi alohida (Q21-turi) tekshiriladi
+    const act0 = await db.collection('qr_web_sessions').where('phone', '==', A).where('status', '==', 'active').get();
+    assert.strictEqual(act0.size, 0);
     const ws = [];
-    for (let i = 0; i < 3; i += 1) ws.push(await consume(await approvedSession(A, HA)));
-    for (const w of ws.slice(0, 2)) assert.strictEqual((await get(`qr_web_sessions/${w.webSessionId}`)).status, 'revoked');
-    assert.strictEqual((await get(`qr_web_sessions/${ws[2].webSessionId}`)).status, 'active');
+    for (let i = 0; i < 7; i += 1) {
+      const w = await consume(await approvedSession(A, HA));
+      assert.strictEqual(w.replacedSessions, 0, `${i + 1}-kirish hech kimni yopmaydi`);
+      ws.push(w);
+    }
     let l = await fns.qrWebSessionsList.run({ deviceFingerprintHash: HA }, ctxOf(A));
-    assert.deepStrictEqual(l.items.map((i) => i.webSessionId), [ws[2].webSessionId]);
+    assert.strictEqual(l.items.length, 7);
+    const w8 = await consume(await approvedSession(A, HA));
+    assert.strictEqual(w8.replacedSessions, 1);
+    const oldest = await get(`qr_web_sessions/${ws[0].webSessionId}`);
+    assert.strictEqual(oldest.status, 'revoked');
+    assert.strictEqual(oldest.revokedBy, 'replaced_oldest');
+    assert.strictEqual(oldest.replacedBy, w8.webSessionId);
+    await assert.rejects(hb(ws[0].webSessionId, A), expectCode('permission-denied', 'QR_WEB_SESSION_INVALID'));
+    for (const w of ws.slice(1)) assert.strictEqual((await get(`qr_web_sessions/${w.webSessionId}`)).status, 'active');
+    assert.ok((await events(A)).some((e) => e.action === 'qr_web_replaced' && e.requestId === ws[0].webSessionId));
+    l = await fns.qrWebSessionsList.run({ deviceFingerprintHash: HA }, ctxOf(A));
+    assert.strictEqual(l.items.length, 7);
+    assert.ok(!l.items.some((i) => i.webSessionId === ws[0].webSessionId));
 
-    const s1 = await approvedSession(A, HA);
-    const s2 = await approvedSession(A, HA);
-    const r = await Promise.allSettled([consume(s1), consume(s2)]);
-    assert.strictEqual(r.filter((x) => x.status === 'fulfilled').length, 2, 'ikkalasi ham kiradi (almashtirish)');
+    await db.doc(`device_binding_rate/qa_p_${A}`).delete();
+    const ss = [];
+    for (let i = 0; i < 3; i += 1) ss.push(await approvedSession(A, HA));
+    const r = await Promise.allSettled(ss.map((s) => consume(s)));
+    assert.strictEqual(r.filter((x) => x.status === 'fulfilled').length, 3, JSON.stringify(r.map((x) => x.reason && x.reason.message)));
     const act = await db.collection('qr_web_sessions').where('phone', '==', A).where('status', '==', 'active').get();
-    assert.strictEqual(act.size, 1, 'poyga yo\'q: bitta faol sessiya');
+    assert.strictEqual(act.size, 7, 'poyga yo\'q: parallel kirishlarda ham ≤7');
+    assert.strictEqual(r.reduce((n, x) => n + x.value.replacedSessions, 0), 3, 'eng eski 3 tasi yopildi');
+    for (const w of ws.slice(1, 4)) assert.strictEqual((await get(`qr_web_sessions/${w.webSessionId}`)).revokedBy, 'replaced_oldest');
+    assert.strictEqual((await get(`qr_web_slots/${A}_user`)).active, 7);
 
     const all = await fns.qrWebSessionRevoke.run({ all: true, deviceFingerprintHash: HA }, ctxOf(A));
-    assert.strictEqual(all.revoked, 1);
+    assert.strictEqual(all.revoked, 7);
     l = await fns.qrWebSessionsList.run({ deviceFingerprintHash: HA }, ctxOf(A));
     assert.strictEqual(l.items.length, 0);
     const lb = await fns.qrWebSessionsList.run({ deviceFingerprintHash: HB }, ctxOf(B));
     assert.ok(Array.isArray(lb.items), 'boshqa raqam sessiyalariga tegilmaydi');
+  });
+
+  await check('Q18b muddati o\'tgan (jim) «active» sessiyalar chegaraga kirmaydi — consume ularni expired qiladi', async () => {
+    await db.doc(`device_binding_rate/qa_p_${A}`).delete();
+    const old = await consume(await approvedSession(A, HA));
+    await db.doc(`qr_web_sessions/${old.webSessionId}`).set({ expiresAt: admin.firestore.Timestamp.fromMillis(Date.now() - 1) }, { merge: true });
+    const w = await consume(await approvedSession(A, HA));
+    assert.strictEqual(w.replacedSessions, 0);
+    const x = await get(`qr_web_sessions/${old.webSessionId}`);
+    assert.strictEqual(x.status, 'expired');
+    assert.strictEqual(x.expiredBy, 'idle');
+    await fns.qrWebSessionRevoke.run({ all: true, deviceFingerprintHash: HA }, ctxOf(A));
   });
 
   await check('Q19 admin raqami — xuddi shu qoidalar: bog\'lanmagan qurilma rad, bog\'langan kiradi, pul bloki yo\'q', async () => {
@@ -414,6 +444,228 @@ async function main() {
       for (const l of ['uz_Cyrl', 'uz_Latn', 'ru']) assert.ok(e.details.messages[l]);
       return true;
     });
+  });
+
+  // ── Admin panel QR orqali (ega 2026-11-29, «2»-variant) ──────────────────
+  const ADM2 = '998941000008';
+  const HADM2 = H('a2');
+  await seedBound(ADM2, HADM2, 'superadmin');
+  await db.doc(`device_binding_rate/qa_p_${ADM}`).delete();
+  const startAdmin = (ip) => fns.qrLoginStart.run({ target: 'admin' }, web(ip));
+  const approveAdmin = (sid, phone, hash, extra = { confirmTarget: 'admin' }) => fns.qrLoginApprove.run(
+    { sid, approve: true, deviceFingerprintHash: hash, fingerprint: fpFor(phone, hash), ...extra }, ctxOf(phone));
+  async function approvedAdmin(phone, hash) {
+    const s = await startAdmin();
+    await peek(s.sid, phone, hash);
+    await approveAdmin(s.sid, phone, hash);
+    return s;
+  }
+  const adminAudit = async (phone) => (await db.collection('admin_audit').where('actor', '==', phone).get())
+    .docs.map((d) => d.data()).filter((x) => x.kind === 'admin_qr_login');
+
+  await check('A1 start target=admin: sessiyada target, javobda target; probe adminEnabled; adminEnabled=false — yopiq', async () => {
+    const s = await startAdmin();
+    assert.strictEqual(s.target, 'admin');
+    assert.strictEqual((await get(`qr_login_sessions/${s.sid}`)).target, 'admin');
+    const w = await get(`qr_login_watch/${s.watchId}`);
+    assert.deepStrictEqual(Object.keys(w).sort(), ['expireAt', 'expiresAt', 'status'], 'kuzatuvda target/PII yo\'q');
+    const u = await start();
+    assert.strictEqual(u.target, 'user');
+    assert.strictEqual((await get(`qr_login_sessions/${u.sid}`)).target, 'user');
+    assert.deepStrictEqual(await fns.qrLoginStart.run({ probe: true }, web()), { enabled: true, adminEnabled: true });
+    await db.doc('server_config/qr_web_login').set({ adminEnabled: false }, { merge: true });
+    try {
+      await assert.rejects(startAdmin(), expectCode('failed-precondition', 'QR_LOGIN_DISABLED'));
+      assert.strictEqual((await start()).target, 'user', 'oddiy web QR ishlayveradi');
+      assert.deepStrictEqual(await fns.qrLoginStart.run({ probe: true }, web()), { enabled: true, adminEnabled: false });
+      // Kalit start'dan keyin o'chirilsa — peek ham rad.
+      await db.doc('server_config/qr_web_login').set({ adminEnabled: true }, { merge: true });
+      const s2 = await startAdmin();
+      await db.doc('server_config/qr_web_login').set({ adminEnabled: false }, { merge: true });
+      await assert.rejects(peek(s2.sid, ADM, HADM), expectCode('failed-precondition', 'QR_LOGIN_DISABLED'));
+    } finally {
+      await db.doc('server_config/qr_web_login').set({ adminEnabled: admin.firestore.FieldValue.delete() }, { merge: true });
+    }
+  });
+
+  await check('A2 oddiy foydalanuvchi admin QR\'ni skanerlay/tasdiqlay olmaydi — QR_ADMIN_ROLE_REQUIRED (3 til), QR band qilinmaydi, audit', async () => {
+    const s = await startAdmin();
+    await assert.rejects(peek(s.sid, A, HA), (e) => {
+      expectCode('permission-denied', 'QR_ADMIN_ROLE_REQUIRED')(e);
+      for (const l of ['uz_Cyrl', 'uz_Latn', 'ru']) assert.ok(e.details.messages[l]);
+      return true;
+    });
+    await assert.rejects(approveAdmin(s.sid, A, HA), expectCode('permission-denied', 'QR_ADMIN_ROLE_REQUIRED'));
+    const x = await get(`qr_login_sessions/${s.sid}`);
+    assert.strictEqual(x.status, 'pending');
+    assert.strictEqual(x.scannedBy, undefined);
+    assert.ok((await events(A)).some((e) => e.action === 'qr_scan_refused' && e.channel === 'qr_admin' && e.result === 'QR_ADMIN_ROLE_REQUIRED'));
+    assert.ok((await events(A)).some((e) => e.action === 'qr_approve_refused' && e.channel === 'qr_admin'));
+    // Admin keyin shu QR'ni bemalol ishlata oladi.
+    const p = await peek(s.sid, ADM, HADM);
+    assert.strictEqual(p.target, 'admin');
+  });
+
+  await check('A3 eski ilova (confirmTarget yo\'q) admin QR\'ni tasdiqlay olmaydi; rad etish mumkin; yangi ilova — approved', async () => {
+    const s = await startAdmin();
+    await peek(s.sid, ADM, HADM);
+    await assert.rejects(approveAdmin(s.sid, ADM, HADM, {}), expectCode('failed-precondition', 'QR_ADMIN_CONFIRM_REQUIRED'));
+    await assert.rejects(approveAdmin(s.sid, ADM, HADM, { confirmTarget: 'user' }), expectCode('failed-precondition', 'QR_ADMIN_CONFIRM_REQUIRED'));
+    assert.strictEqual((await get(`qr_login_sessions/${s.sid}`)).status, 'scanned');
+    const r = await approveAdmin(s.sid, ADM, HADM);
+    assert.deepStrictEqual(r, { status: 'approved', sid: s.sid, target: 'admin' });
+    const s2 = await startAdmin();
+    await peek(s2.sid, ADM, HADM);
+    const no = await fns.qrLoginApprove.run({ sid: s2.sid, approve: false, deviceFingerprintHash: HADM, fingerprint: FP() }, ctxOf(ADM));
+    assert.strictEqual(no.status, 'rejected');
+    // Oddiy (user) QR'ga confirmTarget hech narsa o'zgartirmaydi.
+    const u = await start();
+    await peek(u.sid, A, HA);
+    assert.strictEqual((await approveAdmin(u.sid, A, HA)).target, 'user');
+  });
+
+  let AW1;
+  await check('A4 consume (admin): token, target/role, web sessiya target=admin, admin_audit admin_qr_login, xabar faqat o\'ziga, kanal qr_admin', async () => {
+    const s = await approvedAdmin(ADM, HADM);
+    AW1 = await consume(s);
+    assert.strictEqual(AW1.customToken, `token_for_uid_${ADM}`);
+    assert.strictEqual(AW1.target, 'admin');
+    assert.strictEqual(AW1.role, 'admin');
+    assert.strictEqual(AW1.phone, ADM);
+    const ws = await get(`qr_web_sessions/${AW1.webSessionId}`);
+    assert.strictEqual(ws.target, 'admin');
+    assert.strictEqual(ws.status, 'active');
+    const au = await adminAudit(ADM);
+    const mine = au.find((x) => x.webSessionId === AW1.webSessionId);
+    assert.ok(mine, 'admin_audit yozuvi');
+    assert.strictEqual(mine.role, 'admin');
+    assert.strictEqual(mine.browserLabel, 'Chrome · Windows');
+    assert.strictEqual(mine.qrSessionId, s.sid);
+    assert.ok(mine.at, 'vaqt');
+    assert.ok(!JSON.stringify(mine).includes('ipKey'), 'admin_audit\'da IP kaliti yo\'q');
+    assert.ok((await events(ADM)).some((e) => e.action === 'qr_consumed' && e.channel === 'qr_admin' && e.requestId === AW1.webSessionId));
+    assert.ok((await events(ADM)).some((e) => e.action === 'qr_approved' && e.channel === 'qr_admin' && e.note === 'role:admin'));
+    const news = await db.collection('admin_news').where('targetUserId', '==', ADM).where('source', '==', 'qr_web_login').get();
+    const titles = news.docs.map((d) => d.data().title);
+    assert.ok(titles.some((t) => t.includes('Админ панел')), JSON.stringify(titles));
+    const other = await db.collection('admin_news').where('targetUserId', '==', ADM2).get();
+    assert.strictEqual(other.size, 0, 'superadmin\'larga xabar yuborilmaydi (PROPOSED)');
+  });
+
+  await check('A5 replay: ikkinchi consume — token YO\'Q', async () => {
+    const s = await approvedAdmin(ADM, HADM);
+    const w = await consume(s);
+    await assert.rejects(consume(s), expectCode('failed-precondition', 'QR_SESSION_NOT_PENDING'));
+    assert.strictEqual((await db.collection('qr_web_sessions').where('qrSessionId', '==', s.sid).get()).size, 1);
+    AW1 = w;
+  });
+
+  await check('A6 ega 2026-11-29: admin — 10 tagacha, user — 7 tagacha, alohida sanaladi; 11-admin ENG ESKI admin\'ni yopadi; parallel ≤10', async () => {
+    await db.doc(`device_binding_rate/qa_p_${ADM}`).delete();
+    const uw = await consume(await approvedSession(ADM, HADM)); // oddiy web
+    assert.strictEqual(uw.target, 'user');
+    assert.strictEqual(uw.replacedSessions, 0);
+    const activeOf = async (target) => (await db.collection('qr_web_sessions').where('phone', '==', ADM).where('status', '==', 'active').get())
+      .docs.filter((d) => (d.data().target || 'user') === target)
+      .sort((a, b) => a.data().createdAt.toMillis() - b.data().createdAt.toMillis());
+    const userIds = (await activeOf('user')).map((d) => d.id);
+    let admins = await activeOf('admin');
+    assert.strictEqual(admins.length, 2, `A4 + A5: ${JSON.stringify((await db.collection('qr_web_sessions').where('phone', '==', ADM).get()).docs.map((d) => [d.data().target, d.data().status, d.data().revokedBy]))}`);
+    const oldestAdmin = admins[0].id;
+    let last;
+    for (let i = admins.length; i < 10; i += 1) {
+      if (i % 4 === 0) await db.doc(`device_binding_rate/qa_p_${ADM}`).delete();
+      last = await consume(await approvedAdmin(ADM, HADM));
+      assert.strictEqual(last.replacedSessions, 0, `${i + 1}-admin hech kimni yopmaydi`);
+      assert.strictEqual(last.maxSessions, 10);
+    }
+    assert.strictEqual((await activeOf('admin')).length, 10);
+    await db.doc(`device_binding_rate/qa_p_${ADM}`).delete();
+    const a11 = await consume(await approvedAdmin(ADM, HADM));
+    assert.strictEqual(a11.replacedSessions, 1);
+    const old = await get(`qr_web_sessions/${oldestAdmin}`);
+    assert.strictEqual(old.status, 'revoked');
+    assert.strictEqual(old.revokedBy, 'replaced_oldest');
+    assert.strictEqual(old.replacedBy, a11.webSessionId);
+    assert.deepStrictEqual((await activeOf('user')).map((d) => d.id), userIds, 'user web sessiyalariga tegilmaydi');
+    // Parallel ikki admin kirish — baribir ≤10.
+    const s1 = await approvedAdmin(ADM, HADM);
+    const s2 = await approvedAdmin(ADM, HADM);
+    const r = await Promise.allSettled([consume(s1), consume(s2)]);
+    assert.strictEqual(r.filter((x) => x.status === 'fulfilled').length, 2);
+    admins = await activeOf('admin');
+    assert.strictEqual(admins.length, 10, 'poyga yo\'q');
+    assert.strictEqual((await get(`qr_web_slots/${ADM}_admin`)).active, 10);
+    const l = await fns.qrWebSessionsList.run({ deviceFingerprintHash: HADM }, ctxOf(ADM));
+    assert.strictEqual(l.items.filter((i) => i.target === 'admin').length, 10);
+    assert.strictEqual(l.items.filter((i) => i.target === 'user').length, userIds.length);
+    AW1 = r[1].value;
+  });
+
+  await check('A7 rol tasdiq va consume orasida olib qo\'yilsa — token YO\'Q, QR yopiladi (rol qaytsa ham), audit', async () => {
+    await db.doc(`device_binding_rate/qa_p_${ADM2}`).delete();
+    const s = await approvedAdmin(ADM2, HADM2);
+    await db.doc(`users/${ADM2}`).set({ role: 'user' }, { merge: true });
+    await assert.rejects(consume(s), expectCode('permission-denied', 'QR_ADMIN_ROLE_REQUIRED'));
+    assert.strictEqual((await get(`qr_login_sessions/${s.sid}`)).status, 'expired');
+    assert.strictEqual((await get(`qr_login_watch/${s.watchId}`)).status, 'expired');
+    assert.strictEqual((await db.collection('qr_web_sessions').where('qrSessionId', '==', s.sid).get()).size, 0);
+    assert.ok((await events(ADM2)).some((e) => e.action === 'qr_consume_refused' && e.channel === 'qr_admin'));
+    await db.doc(`users/${ADM2}`).set({ role: 'superadmin' }, { merge: true });
+    await assert.rejects(consume(s), expectCode('failed-precondition', 'QR_SESSION_NOT_PENDING'));
+    // superadmin ham panel roli: to'liq oqim ishlaydi.
+    const w = await consume(await approvedAdmin(ADM2, HADM2));
+    assert.strictEqual(w.role, 'superadmin');
+  });
+
+  await check('A8 muddat: o\'tgan admin QR — skaner rad; tasdiqdan keyin oyna o\'tsa consume rad', async () => {
+    const s = await startAdmin();
+    await db.doc(`qr_login_sessions/${s.sid}`).set({ expiresAt: admin.firestore.Timestamp.fromMillis(Date.now() - 1) }, { merge: true });
+    await assert.rejects(peek(s.sid, ADM2, HADM2), expectCode('failed-precondition', 'QR_SESSION_INVALID'));
+    await assert.rejects(approveAdmin(s.sid, ADM2, HADM2), expectCode('failed-precondition', 'QR_SESSION_INVALID'));
+    const s2 = await approvedAdmin(ADM2, HADM2);
+    await db.doc(`qr_login_sessions/${s2.sid}`).set({ expiresAt: admin.firestore.Timestamp.fromMillis(Date.now() - 1) }, { merge: true });
+    await assert.rejects(consume(s2), expectCode('failed-precondition', 'QR_SESSION_NOT_PENDING'));
+  });
+
+  await check('A9 heartbeat (admin): rol bor — uzaytiriladi; rol olinsa — revoked role_lost; adminEnabled=false — admin_disabled; user web ta\'sirlanmaydi', async () => {
+    const r = await hb(AW1.webSessionId, ADM);
+    assert.strictEqual(r.ok, true);
+    assert.strictEqual(r.target, 'admin');
+    await db.doc(`users/${ADM}`).set({ role: 'user' }, { merge: true });
+    try {
+      await assert.rejects(hb(AW1.webSessionId, ADM), (e) => {
+        expectCode('permission-denied', 'QR_WEB_SESSION_INVALID')(e);
+        assert.strictEqual(e.details.reason, 'role_lost');
+        return true;
+      });
+      const x = await get(`qr_web_sessions/${AW1.webSessionId}`);
+      assert.strictEqual(x.status, 'revoked');
+      assert.strictEqual(x.revokedBy, 'role_lost');
+      assert.ok((await events(ADM)).some((e) => e.action === 'qr_web_revoked' && e.result === 'role_lost'));
+      const act = await db.collection('qr_web_sessions').where('phone', '==', ADM).where('status', '==', 'active').get();
+      for (const d of act.docs.filter((x) => (x.data().target || 'user') === 'user')) {
+        assert.strictEqual((await hb(d.id, ADM)).ok, true, 'oddiy web sessiya rolga bog\'liq emas');
+      }
+    } finally {
+      await db.doc(`users/${ADM}`).set({ role: 'admin' }, { merge: true });
+    }
+    const w = await consume(await approvedAdmin(ADM2, HADM2));
+    await db.doc('server_config/qr_web_login').set({ adminEnabled: false }, { merge: true });
+    try {
+      await assert.rejects(hb(w.webSessionId, ADM2), (e) => e.details.reason === 'admin_disabled');
+      assert.strictEqual((await get(`qr_web_sessions/${w.webSessionId}`)).revokedBy, 'admin_disabled');
+    } finally {
+      await db.doc('server_config/qr_web_login').set({ adminEnabled: admin.firestore.FieldValue.delete() }, { merge: true });
+    }
+  });
+
+  await check('A10 begona admin boshqa admin skanerlagan admin QR\'ni tasdiqlay olmaydi; web sessiya (bog\'lanmagan) tasdiqlay olmaydi', async () => {
+    const s = await startAdmin();
+    await peek(s.sid, ADM, HADM);
+    await assert.rejects(approveAdmin(s.sid, ADM2, HADM2), expectCode('permission-denied', 'QR_SESSION_OTHER_USER'));
+    await assert.rejects(approveAdmin(s.sid, ADM, H('77')), expectCode('permission-denied', 'DEVICE_NOT_BOUND'));
+    assert.strictEqual((await get(`qr_login_sessions/${s.sid}`)).status, 'scanned');
   });
 
   await check('Q22 OFF ga qaytarilsa: heartbeat/start/consume yopiq (web chiqadi), ro\'yxat va «Чиқиш» ishlaydi (kill switch)', async () => {

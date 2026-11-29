@@ -85,7 +85,9 @@ class _SmFarmersAdminTabState extends State<SmFarmersAdminTab> {
               _snack('Созламалар сақланди');
               await _load();
             } catch (e) {
-              _snack('$e');
+              // Фойдаланувчига ички код кўрсатилмайди (25-банд) — тафсилот логда.
+              debugPrint('[SmFarmersAdmin] FARMER_SETTINGS_SAVE_FAILED: $e');
+              _snack('Созламаларни сақлаб бўлмади. Майдонларни текшириб, қайта уриниб кўринг.');
             }
           },
         ),
@@ -203,6 +205,20 @@ class _SmFarmersAdminTabState extends State<SmFarmersAdminTab> {
   }
 }
 
+/// Деҳқон гуручи созламалари — тушунарли изоҳлар (майдон калити → матн). Чегаралар сервернинг
+/// validateFarmerSettings чегаралари билан бир хил; сервер барибир текширади. Бўш натижа — хато йўқ.
+Map<String, String> smFarmerSettingsErrors({required String fee, required String grace, required String prep, required List<String> groups}) {
+  final e = <String, String>{};
+  final f = num.tryParse(fee.trim().replaceAll(',', '.'));
+  if (f == null || f < 0 || f > 50) e['fee'] = 'Хизмат ҳақини 0 дан 50 гача % да ёзинг (масалан 10).';
+  final g = int.tryParse(grace.trim());
+  if (g == null || g < 0 || g > 240) e['grace'] = '0 дан 240 гача бутун дақиқа ёзинг (масалан 30).';
+  final h = int.tryParse(prep.trim());
+  if (h == null || h < 1 || h > 168) e['prep'] = '1 дан 168 гача бутун соат ёзинг (масалан 24).';
+  if (groups.isEmpty) e['groups'] = 'Камида битта гуруҳ ёзинг (масалан rice).';
+  return e;
+}
+
 class _SettingsCard extends StatefulWidget {
   const _SettingsCard({super.key, required this.initial, required this.onSave});
 
@@ -216,12 +232,19 @@ class _SettingsCard extends StatefulWidget {
 class _SettingsCardState extends State<_SettingsCard> {
   late final Map<String, dynamic> _i = widget.initial ?? const {};
   late String _stage = '${_i['stage'] ?? 'off'}';
-  late final _fee = TextEditingController(text: _i['feeBps'] is num ? '${(_i['feeBps'] as num) / 100}' : '');
-  late final _grace = TextEditingController(text: '${_i['priceGraceMin'] ?? ''}');
+  // Эга 2026-11-29: созлама ҳали йўқ бўлса — тасдиқланган қийматлар олдиндан (хизмат ҳақи 10 % етказиш билан,
+  // эски нарх кафолати 30 дақиқа); топшириш муддати тасдиқланмаган — бўш (админ ўзи ёзади).
+  late final _fee = TextEditingController(text: _i['feeBps'] is num ? '${(_i['feeBps'] as num) / 100}' : '10');
+  late final _grace = TextEditingController(text: '${_i['priceGraceMin'] ?? 30}');
   late final _prep = TextEditingController(text: '${_i['prepHours'] ?? ''}');
   late final _groups = TextEditingController(text: (_i['groupIds'] is List ? _i['groupIds'] as List : const ['rice']).join(', '));
   late final _testers = TextEditingController(text: (_i['testerIds'] is List ? _i['testerIds'] as List : const []).join(', '));
   bool _busy = false;
+  Map<String, String> _errors = const {};
+
+  /// Сервер `validateFarmerSettings` чегаралари билан бир хил (фақат тушунарли изоҳ учун; сервер барибир текширади).
+  Map<String, String> _validate() =>
+      smFarmerSettingsErrors(fee: _fee.text, grace: _grace.text, prep: _prep.text, groups: _list(_groups.text));
 
   List<String> _list(String s) => [for (final x in s.split(RegExp(r'[,;\s]+'))) if (x.isNotEmpty) x];
 
@@ -244,10 +267,10 @@ class _SettingsCardState extends State<_SettingsCard> {
             ],
             onChanged: (v) => setState(() => _stage = v ?? _stage),
           ),
-          TextField(controller: _fee, decoration: const InputDecoration(labelText: 'AVA хизмат ҳақи, % (етказиш билан; харидорга қўшилади)')),
-          TextField(controller: _grace, decoration: const InputDecoration(labelText: 'Эски нарх кафолати, дақиқа')),
-          TextField(controller: _prep, decoration: const InputDecoration(labelText: 'Курьерга топшириш муддати, соат')),
-          TextField(controller: _groups, decoration: const InputDecoration(labelText: 'Гуруҳлар (id, вергул билан)')),
+          TextField(key: const ValueKey('farm_fee'), controller: _fee, decoration: InputDecoration(labelText: 'AVA хизмат ҳақи, % (етказиш билан; харидорга қўшилади)', errorText: _errors['fee'])),
+          TextField(key: const ValueKey('farm_grace'), controller: _grace, decoration: InputDecoration(labelText: 'Эски нарх кафолати, дақиқа', errorText: _errors['grace'])),
+          TextField(key: const ValueKey('farm_prep'), controller: _prep, decoration: InputDecoration(labelText: 'Курьерга топшириш муддати, соат', hintText: 'масалан 24', errorText: _errors['prep'])),
+          TextField(controller: _groups, decoration: InputDecoration(labelText: 'Гуруҳлар (id, вергул билан)', errorText: _errors['groups'])),
           TextField(controller: _testers, decoration: const InputDecoration(labelText: 'Тестерлар (998…, вергул билан)')),
           const SizedBox(height: 8),
           FilledButton(
@@ -255,6 +278,9 @@ class _SettingsCardState extends State<_SettingsCard> {
             onPressed: _busy
                 ? null
                 : () async {
+                    final errs = _validate();
+                    setState(() => _errors = errs);
+                    if (errs.isNotEmpty) return;
                     final feePct = num.tryParse(_fee.text.trim().replaceAll(',', '.'));
                     final s = <String, dynamic>{
                       'stage': _stage,

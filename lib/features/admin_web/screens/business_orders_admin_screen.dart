@@ -159,8 +159,6 @@ class _BusinessOrdersAdminScreenState extends State<BusinessOrdersAdminScreen> {
     return Scaffold(
       backgroundColor: AppColors.scaffold,
       appBar: AppBar(
-        backgroundColor: AppColors.primary,
-        foregroundColor: AppColors.onPrimary,
         title: const Text('Бозор буюртмалари', style: TextStyle(fontWeight: FontWeight.bold)),
         actions: [IconButton(tooltip: 'Янгилаш', onPressed: _busy ? null : _load, icon: const Icon(Icons.refresh))],
       ),

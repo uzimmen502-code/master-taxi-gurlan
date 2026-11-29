@@ -25,8 +25,6 @@ class DeliveryFailedAdminScreen extends StatelessWidget {
     return Scaffold(
       backgroundColor: AppColors.scaffold,
       appBar: AppBar(
-        backgroundColor: AppColors.primary,
-        foregroundColor: AppColors.onPrimary,
         title: const Text('Етказилмади — қарор', style: TextStyle(fontWeight: FontWeight.bold)),
       ),
       body: ListView(

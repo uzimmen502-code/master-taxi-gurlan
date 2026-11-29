@@ -103,8 +103,6 @@ class _CourierAdminScreenState extends State<CourierAdminScreen> {
     return Scaffold(
       backgroundColor: AppColors.scaffold,
       appBar: AppBar(
-        backgroundColor: AppColors.primary,
-        foregroundColor: AppColors.onPrimary,
         title: const Text(
           '🛵 Kuryer boshqaruvi',
           style: TextStyle(fontWeight: FontWeight.bold),

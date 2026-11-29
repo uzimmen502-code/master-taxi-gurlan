@@ -701,8 +701,7 @@ class _AdminShellState extends State<AdminShell> {
       appBar: isMedium
           ? null
           : AppBar(
-              backgroundColor: AvaLight.brand,
-              foregroundColor: AppColors.onPrimary,
+              // Эга 2026-11-29 «Б»: тепа қатор мавзудан — оқ, тўқ матн.
               title: Text(
                 visible[safeIndex].label,
                 style: const TextStyle(fontWeight: FontWeight.w500),
@@ -1062,13 +1061,12 @@ class _Sidebar extends StatelessWidget {
   final VoidCallback onLogout;
   final bool compact;
 
-  /// Қоронғи яшил — оқ матн контрасти (ёруғ limeEdge устида ўқиш қийин эди).
-  static const _sidebarBg = AvaLight.brand;
-  static const _sidebarBgTop = AvaLight.brand;
-  // Brand (#FFA500) fill устида матн/иконка — AppColors.onPrimary (#171717)
-  // alpha билан (const бўлиши учун ARGB литерал).
+  /// Эга 2026-11-29 «Б» («бренд ранг ўқиш жуда ёмон, кўзни толиқтиради»): оқ меню; аввал бутун меню тўқ сариқ эди.
+  static const _sidebarBg = AppTheme.adminSidebarBg;
+  static const _sidebarBgTop = AppTheme.adminSidebarBg;
+  // Оқ фон устида матн/иконка — #171717 alpha билан (const бўлиши учун ARGB литерал).
   static const _labelIdle = Color(0xF0171717); // ~94% onPrimary
-  static const _labelSelected = AppColors.onPrimary;
+  static const _labelSelected = AppTheme.adminSidebarSelectedInk;
   static const _iconIdle = Color(0xD9171717); // ~85% onPrimary
   static const _muted = Color(0xCC171717); // ~80% onPrimary
   static const _divider = Color(0x3D171717); // ~24% onPrimary
@@ -1090,9 +1088,7 @@ class _Sidebar extends StatelessWidget {
           end: Alignment.bottomCenter,
           colors: [_sidebarBgTop, _sidebarBg],
         ),
-        boxShadow: [
-          BoxShadow(color: Colors.black26, blurRadius: 10, offset: Offset(2, 0)),
-        ],
+        border: Border(right: BorderSide(color: Color(0xFFE7E1D6))),
       ),
       child: Column(children: [
         _header(compact),
@@ -1208,7 +1204,7 @@ class _Sidebar extends StatelessWidget {
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(12),
               color: selected
-                  ? Colors.white.withValues(alpha: 0.14)
+                  ? AppTheme.adminSidebarSelectedBg
                   : Colors.transparent,
             ),
             child: ClipRRect(
@@ -1223,7 +1219,7 @@ class _Sidebar extends StatelessWidget {
                       child: Container(
                         width: 3,
                         decoration: BoxDecoration(
-                          color: AppColors.limeBright,
+                          color: AvaLight.brand,
                           borderRadius: BorderRadius.circular(99),
                         ),
                       ),
@@ -1635,7 +1631,7 @@ class _Sidebar extends StatelessWidget {
         child: Row(children: [
           CircleAvatar(
             radius: 16,
-            backgroundColor: Colors.white24,
+            backgroundColor: AvaLight.brandSoft,
             child: Text(
                 (auth.displayName?.isNotEmpty == true
                         ? auth.displayName!.substring(0, 1)

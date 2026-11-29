@@ -30,13 +30,8 @@ class MarshrutAdminScreen extends StatelessWidget {
       child: Scaffold(
         backgroundColor: AppColors.scaffold,
         appBar: AppBar(
-          backgroundColor: AppColors.primary,
-          foregroundColor: AppColors.onPrimary,
           title: const Text('🚌 Маршрут мониторинги'),
           bottom: TabBar(
-            labelColor: AppColors.onPrimary,
-            unselectedLabelColor: AppColors.onPrimary.withValues(alpha: 0.6),
-            indicatorColor: AppColors.onPrimary,
             isScrollable: true,
             tabs: const [
               Tab(text: 'Фаол ҳайдовчилар'),

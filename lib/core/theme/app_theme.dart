@@ -94,7 +94,35 @@ abstract final class AppTheme {
         c: AvaColors.dark,
       );
 
-  static ThemeData get adminWeb => light;
+  /// Веб админ панел (эга 2026-11-29 «Б»: «бренд ранг ўқиш жуда ёмон, кўзни толиқтиради») — ёруғ мавзу, лекин
+  /// тепа қаторлар ОҚ, матн тўқ, пастида ингичка чизиқ; тўқ сариқ фақат урғу (тугма, танланган варақ чизиғи).
+  /// Фойдаланувчи иловаси ([light]) ўзгармайди.
+  static ThemeData get adminWeb {
+    const c = AvaColors.light;
+    final base = light;
+    return base.copyWith(
+      appBarTheme: base.appBarTheme.copyWith(
+        backgroundColor: c.surface,
+        foregroundColor: c.ink,
+        surfaceTintColor: Colors.transparent,
+        iconTheme: IconThemeData(color: c.ink),
+        actionsIconTheme: IconThemeData(color: c.ink),
+        titleTextStyle: base.appBarTheme.titleTextStyle?.copyWith(color: c.ink),
+        shape: Border(bottom: BorderSide(color: c.line)),
+      ),
+      tabBarTheme: base.tabBarTheme.copyWith(
+        labelColor: c.brandText,
+        unselectedLabelColor: c.ink2,
+        indicatorColor: c.brand,
+        dividerColor: c.line,
+      ),
+    );
+  }
+
+  /// Админ панел чап менюси (эга 2026-11-29 «Б»): оқ фон, танланган бўлим — оч сариқ фон + тўқ сариқ чизиқ.
+  static const adminSidebarBg = Color(0xFFFFFFFF);
+  static const adminSidebarSelectedBg = Color(0xFFFFF4E0);
+  static const adminSidebarSelectedInk = Color(0xFF8A4B00);
 
   /// Тўлдирилган бренд тугмаси фони: босилган/hover — Primary dark,
   /// ўчирилган — Material стандарти (null), қолган ҳолат — Primary.

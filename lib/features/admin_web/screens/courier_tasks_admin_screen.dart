@@ -34,13 +34,8 @@ class CourierTasksAdminScreen extends StatelessWidget {
       child: Scaffold(
         backgroundColor: AppColors.scaffold,
         appBar: AppBar(
-          backgroundColor: AppColors.primary,
-          foregroundColor: AppColors.onPrimary,
           title: const Text('Курьер вазифалари', style: TextStyle(fontWeight: FontWeight.bold)),
           bottom: TabBar(
-            labelColor: AppColors.onPrimary,
-            unselectedLabelColor: AppColors.onPrimary.withValues(alpha: 0.6),
-            indicatorColor: AppColors.onPrimary,
             tabs: const [
               Tab(text: 'Қотиб қолган'),
               Tab(text: 'Курьер ҳақи, %'),

@@ -90,16 +90,10 @@ class _RestaurantsAdminScreenState extends State<RestaurantsAdminScreen> {
       child: Scaffold(
         backgroundColor: AppColors.scaffold,
         appBar: AppBar(
-          backgroundColor: AppColors.primary,
-          foregroundColor: AppColors.onPrimary,
           title: const Text('🍽 Кафе-ресторанлар', style: TextStyle(fontWeight: FontWeight.bold)),
-          // Сариқ AppBar устида Material 3 стандарт танланган таб ранги
-          // (`primary`) кўринмайди — бошқа админ экранлари каби `onPrimary`.
+          // Эга 2026-11-29 «Б»: AppBar оқ — таб ранглари мавзудан (танланган — тўқ сариқ матн ва чизиқ).
           bottom: TabBar(
             isScrollable: true,
-            labelColor: AppColors.onPrimary,
-            unselectedLabelColor: AppColors.onPrimary.withValues(alpha: 0.6),
-            indicatorColor: AppColors.onPrimary,
             tabs: const [
               Tab(text: 'Ресторанлар'),
               Tab(text: 'Буюртмалар'),

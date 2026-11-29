@@ -23,8 +23,6 @@ class CustomerConfirmAdminScreen extends StatelessWidget {
     return Scaffold(
       backgroundColor: AppColors.scaffold,
       appBar: AppBar(
-        backgroundColor: AppColors.primary,
-        foregroundColor: AppColors.onPrimary,
         title: const Text('Мижоз тасдиғи', style: TextStyle(fontWeight: FontWeight.bold)),
       ),
       body: CustomerConfirmAdminBody(svc: service ?? AdminCustomerConfirmService()),

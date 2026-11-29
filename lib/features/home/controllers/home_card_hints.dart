@@ -14,11 +14,14 @@ class HomeCardHints {
 
   static const _kSm = 'home_hint_sm_allowed_v1';
   static const _kBasket = 'home_hint_basket_v1';
+  static const _kInsurance = 'home_hint_insurance_v1';
 
   static String _smDistrict = '';
   static bool _sm = false;
   static String _basketDistrict = '';
   static HomeHolidayState? _basket;
+  static String _insDistrict = '';
+  static bool _ins = false;
 
   static String get _district => GeoContext.active.districtId;
 
@@ -36,6 +39,11 @@ class HomeCardHints {
         _basketDistrict = b[0];
         _basket = HomeHolidayState(holiday: b[1] == '1', birthdays: int.tryParse(b[2]) ?? 0, bonusActive: b[3] == '1');
       }
+      final ins = (p.getString(_kInsurance) ?? '').split('|');
+      if (ins.length == 2) {
+        _insDistrict = ins[0];
+        _ins = ins[1] == '1';
+      }
     } catch (_) {
       // Белги йўқ — сервер жавоби кутилади (аввалги хатти-ҳаракат).
     }
@@ -46,6 +54,19 @@ class HomeCardHints {
 
   /// Саватча ҳолати (шу туманда); йўқ — `null`.
   static HomeHolidayState? get basket => _basketDistrict.isNotEmpty && _basketDistrict == _district ? _basket : null;
+
+  /// «Машинангизни суғурталанг» карточкаси охирги марта кўринганми (шу туманда).
+  static bool get insurance => _insDistrict.isNotEmpty && _insDistrict == _district && _ins;
+
+  static Future<void> saveInsurance(bool available) async {
+    final d = _district;
+    if (d.isEmpty) return;
+    _insDistrict = d;
+    _ins = available;
+    try {
+      await (await SharedPreferences.getInstance()).setString(_kInsurance, '$d|${available ? 1 : 0}');
+    } catch (_) {}
+  }
 
   static Future<void> saveSm(bool allowed) async {
     final d = _district;
@@ -74,5 +95,7 @@ class HomeCardHints {
     _sm = false;
     _basketDistrict = '';
     _basket = null;
+    _insDistrict = '';
+    _ins = false;
   }
 }

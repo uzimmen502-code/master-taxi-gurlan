@@ -1319,7 +1319,8 @@ class _HomeViewState extends State<_HomeView> {
 
   /// «Кафе-ресторанлар» картаси: модул очиқ — ҳамма; «Тез кунда» — фақат INTERNAL синовчи
   /// ([resolveRestaurantsAccess] — бош саҳифа бўлими ишлатган ўша ягона манба).
-  bool _restaurantsAllowed = false;
+  // Модул очиқ бўлса — биринчи кадрдан (кешланган созлама); ёпиқ/синовчи бўлса — сервер текшируви кейин.
+  bool _restaurantsAllowed = ServiceConfigHolder.isOpenable(kRestaurantsModuleId);
   bool _restaurantsResolving = false;
 
   /// Сервер синовчи жавоби — сеансда бир марта (тортиб янгилашда қайта); ҳар конфиг
@@ -1496,7 +1497,8 @@ class _HomeViewState extends State<_HomeView> {
       );
 
   // «Суғурта» карточкаси (эга 2026-11-28) — ҳуклар `home_lite_cards.dart` да ([homeInsuranceVisible] / [homeInsuranceCard]).
-  bool _insuranceVisible = false;
+  // Охирги маълум ҳолат (телефонда) — дарҳол; рақам юкланиб сервер жавоб бергач янгиланади (эга 2026-11-30).
+  bool _insuranceVisible = HomeCardHints.insurance;
 
   HomeController? _homeCtrl;
   String _homePhone = '';
@@ -1514,7 +1516,12 @@ class _HomeViewState extends State<_HomeView> {
 
   Future<void> _resolveInsuranceCard({bool refresh = false}) async {
     try {
-      final ok = await homeInsuranceVisible(context.read<HomeController>().phone, refresh: refresh);
+      final phone = context.read<HomeController>().phone;
+      // Рақам ҳали бўш — жавоб серверсиз «йўқ» бўларди: сўралмайди, белги бузилмайди (рақам юклангач қайта текширилади).
+      if (phone.isEmpty) return;
+      final ok = await homeInsuranceVisible(phone, refresh: refresh);
+      if (!mounted) return;
+      unawaited(HomeCardHints.saveInsurance(ok));
       if (mounted && ok != _insuranceVisible) setState(() => _insuranceVisible = ok);
     } catch (e) {
       debugPrint('[Home] INSURANCE_CARD_CHECK_FAILED: $e');

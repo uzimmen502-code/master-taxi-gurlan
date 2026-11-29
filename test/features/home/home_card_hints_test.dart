@@ -50,6 +50,26 @@ void main() {
     expect(HomeCardHints.smAllowed, isFalse);
   });
 
+  test('суғурта карточкаси белгиси (шу туманда), бошқа туманда — йўқ', () async {
+    await GeoContext.setActive(gurlan, GeoAreaSource.manual);
+    await HomeCardHints.saveInsurance(true);
+    HomeCardHints.resetForTest();
+    await HomeCardHints.load();
+    expect(HomeCardHints.insurance, isTrue);
+    await GeoContext.setActive(chilonzor, GeoAreaSource.manual);
+    expect(HomeCardHints.insurance, isFalse);
+  });
+
+  test('бош экран: суғурта белгидан бошлайди, рақам бўш бўлса сўрамайди ва белгини бузмайди; кафе — модул очиқ бўлса биринчи кадрдан', () {
+    final home = File('lib/features/home/home_screen.dart').readAsStringSync();
+    expect(home.contains('bool _insuranceVisible = HomeCardHints.insurance;'), isTrue);
+    final i = home.indexOf('Future<void> _resolveInsuranceCard');
+    final body = home.substring(i, home.indexOf('List<HomeLiteCardData> _adsServicesCards', i));
+    expect(body.indexOf('if (phone.isEmpty) return;'), lessThan(body.indexOf('homeInsuranceVisible(phone')));
+    expect(body.contains('HomeCardHints.saveInsurance(ok)'), isTrue);
+    expect(home.contains('bool _restaurantsAllowed = ServiceConfigHolder.isOpenable(kRestaurantsModuleId);'), isTrue);
+  });
+
   test('уланишлар: main юклайди, бозорлар блоки ва бош экран белгидан бошлайди ва сақлайди; рухсат+каталог параллел', () {
     final main = File('lib/main.dart').readAsStringSync();
     expect(main.contains('await HomeCardHints.load();'), isTrue);

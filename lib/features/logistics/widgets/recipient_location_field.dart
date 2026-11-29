@@ -17,11 +17,22 @@ import '../domain/logistics_models.dart';
 typedef RecipientPinPicker = Future<RecipientPin?> Function(BuildContext context, RecipientPin? current);
 
 /// Мавжуд [MapPickerScreen] орқали нуқта олиш. Танланмаса — `null`.
-Future<RecipientPin?> pickRecipientPinOnMap(BuildContext context, RecipientPin? current) async {
+Future<RecipientPin?> pickRecipientPinOnMap(BuildContext context, RecipientPin? current) =>
+    pickLogisticsPinOnMap(context, current, titleKey: 'logistics_recipient_pin_title');
+
+/// Жўнатувчи (олиш) нуқтаси — ўша танлагич, бошқа сарлавҳа (эга 2026-11-29).
+Future<RecipientPin?> pickSenderPinOnMap(BuildContext context, RecipientPin? current) =>
+    pickLogisticsPinOnMap(context, current, titleKey: 'logistics_sender_pin_title');
+
+Future<RecipientPin?> pickLogisticsPinOnMap(
+  BuildContext context,
+  RecipientPin? current, {
+  required String titleKey,
+}) async {
   final r = await Navigator.of(context).push<MapPickerResult>(
     MaterialPageRoute(
       builder: (_) => MapPickerScreen(
-        title: context.tr('logistics_recipient_pin_title'),
+        title: context.tr(titleKey),
         initialLat: current?.lat,
         initialLng: current?.lng,
       ),
@@ -32,6 +43,44 @@ Future<RecipientPin?> pickRecipientPinOnMap(BuildContext context, RecipientPin? 
   return RecipientPin(lat: r.lat, lng: r.lng);
 }
 
+/// Майдон матн калитлари ва виджет калитлари префикси — қабул қилувчи ва жўнатувчи
+/// нуқтаси БИТТА виджетда (дубликат йўқ, 4-банд).
+class PinFieldTexts {
+  const PinFieldTexts({
+    required this.keyPrefix,
+    required this.addKey,
+    required this.hintKey,
+    required this.setKey,
+    required this.changeKey,
+    required this.removeKey,
+  });
+
+  final String keyPrefix;
+  final String addKey;
+  final String hintKey;
+  final String setKey;
+  final String changeKey;
+  final String removeKey;
+
+  static const recipient = PinFieldTexts(
+    keyPrefix: 'recipient-pin',
+    addKey: 'logistics_recipient_pin_add',
+    hintKey: 'logistics_recipient_pin_hint',
+    setKey: 'logistics_recipient_pin_set',
+    changeKey: 'logistics_recipient_pin_change',
+    removeKey: 'logistics_recipient_pin_remove',
+  );
+
+  static const sender = PinFieldTexts(
+    keyPrefix: 'sender-pin',
+    addKey: 'logistics_sender_pin_add',
+    hintKey: 'logistics_sender_pin_hint',
+    setKey: 'logistics_recipient_pin_set',
+    changeKey: 'logistics_recipient_pin_change',
+    removeKey: 'logistics_recipient_pin_remove',
+  );
+}
+
 class RecipientLocationField extends StatelessWidget {
   const RecipientLocationField({
     super.key,
@@ -39,12 +88,14 @@ class RecipientLocationField extends StatelessWidget {
     required this.onChanged,
     this.enabled = true,
     this.picker = pickRecipientPinOnMap,
+    this.texts = PinFieldTexts.recipient,
   });
 
   final RecipientPin? value;
   final ValueChanged<RecipientPin?> onChanged;
   final bool enabled;
   final RecipientPinPicker picker;
+  final PinFieldTexts texts;
 
   Future<void> _pick(BuildContext context) async {
     final p = await picker(context, value);
@@ -60,7 +111,7 @@ class RecipientLocationField extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           OutlinedButton.icon(
-            key: const ValueKey('recipient-pin-add'),
+            key: ValueKey('${texts.keyPrefix}-add'),
             onPressed: enabled ? () => _pick(context) : null,
             style: OutlinedButton.styleFrom(
               foregroundColor: c.brand,
@@ -69,18 +120,18 @@ class RecipientLocationField extends StatelessWidget {
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             ),
             icon: const Icon(Icons.add_location_alt_outlined, size: 18),
-            label: Text(context.tr('logistics_recipient_pin_add')),
+            label: Text(context.tr(texts.addKey)),
           ),
           const SizedBox(height: 4),
           Text(
-            context.tr('logistics_recipient_pin_hint'),
+            context.tr(texts.hintKey),
             style: TextStyle(fontSize: 11, color: c.ink3),
           ),
         ],
       );
     }
     return Container(
-      key: const ValueKey('recipient-pin-set'),
+      key: ValueKey('${texts.keyPrefix}-set'),
       padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
       decoration: BoxDecoration(
         color: c.brandSoft,
@@ -96,7 +147,7 @@ class RecipientLocationField extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  context.tr('logistics_recipient_pin_set'),
+                  context.tr(texts.setKey),
                   style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: c.ink),
                 ),
                 const SizedBox(height: 2),
@@ -105,14 +156,14 @@ class RecipientLocationField extends StatelessWidget {
             ),
           ),
           IconButton(
-            key: const ValueKey('recipient-pin-edit'),
-            tooltip: context.tr('logistics_recipient_pin_change'),
+            key: ValueKey('${texts.keyPrefix}-edit'),
+            tooltip: context.tr(texts.changeKey),
             onPressed: enabled ? () => _pick(context) : null,
             icon: Icon(Icons.edit_location_alt_outlined, color: c.brand),
           ),
           IconButton(
-            key: const ValueKey('recipient-pin-clear'),
-            tooltip: context.tr('logistics_recipient_pin_remove'),
+            key: ValueKey('${texts.keyPrefix}-clear'),
+            tooltip: context.tr(texts.removeKey),
             onPressed: enabled ? () => onChanged(null) : null,
             icon: Icon(Icons.close, color: c.danger),
           ),

@@ -94,6 +94,7 @@ class LogisticsRepository {
     String note = '',
     DateTime? termsAcceptedAt,
     RecipientPin? recipientLocation,
+    RecipientPin? senderLocation,
   }) async {
     final data = await _call(_demand, 'createLogisticsOrder', {
       'clientRequestId': clientRequestId,
@@ -106,6 +107,9 @@ class LogisticsRepository {
         // Ихтиёрий харита нуқтаси — сервер фақат жўнатманинг ёпиқ қатламига ёзади.
         if (recipientLocation != null) 'location': recipientLocation.toInput(),
       },
+      // Жўнатувчи (олиш) нуқтаси — ихтиёрий (эга 2026-11-29); сервер ёпиқ қатламга ёзади,
+      // курьерга олдиндан «қаердан → қаерга» кўрсатади.
+      if (senderLocation != null) 'senderLocation': senderLocation.toInput(),
       if (note.isNotEmpty) 'note': note,
       if (termsAcceptedAt != null) 'termsAcceptedAt': termsAcceptedAt.toUtc().toIso8601String(),
     });
@@ -131,6 +135,18 @@ class LogisticsRepository {
     required RecipientPin? pin,
   }) =>
       _call(_demand, 'setRecipientLocation', {'orderId': orderId, 'location': pin?.toInput()});
+
+  /// Жўнатувчи ва қабул қилувчи нуқталари (жўнатувчи/админ — иккаласи; боғланган қабул
+  /// қилувчи — фақат ўзиники). Рухсат серверда (`getShipmentPins`).
+  Future<ShipmentPins> shipmentPins(String shipmentId) async =>
+      ShipmentPins.fromMap(await _call(_demand, 'getShipmentPins', {'shipmentId': shipmentId}));
+
+  /// «Менга келаётган посилкалар» (қабул қилувчи). [shipmentId] — фақат битта посилка
+  /// (кузатув экранини янгилаш, арзонроқ). Сервер боғламаган бўлса — шу ерда боғлайди.
+  Future<List<IncomingParcel>> incomingParcels({String? shipmentId}) async =>
+      IncomingParcel.listFrom(await _call(_demand, 'listIncomingParcels', {
+        if (shipmentId != null && shipmentId.isNotEmpty) 'shipmentId': shipmentId,
+      }));
 
   Future<Map<String, dynamic>> cancelOrder(String orderId) =>
       _call(_demand, 'cancelLogisticsOrder', {'orderId': orderId});

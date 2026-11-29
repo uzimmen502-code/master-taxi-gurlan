@@ -74,8 +74,9 @@ class _FakeRepo implements LogisticsRepository {
     String note = '',
     DateTime? termsAcceptedAt,
     RecipientPin? recipientLocation,
+    RecipientPin? senderLocation,
   }) async {
-    created.add({'name': recipientName, 'phone': recipientPhone, 'pin': recipientLocation});
+    created.add({'name': recipientName, 'phone': recipientPhone, 'pin': recipientLocation, 'senderPin': senderLocation});
     return CreateOrderResult.fromMap({'orderId': 'O1', 'shipmentIds': ['S1']});
   }
 

@@ -9,6 +9,7 @@ import '../../../core/theme/ava_tokens.dart';
 import '../data/logistics_repository.dart';
 import '../domain/logistics_models.dart';
 import '../ui/logistics_text.dart';
+import 'incoming_parcels_screen.dart';
 import 'logistics_order_screen.dart';
 import 'logistics_send_screen.dart';
 
@@ -43,6 +44,27 @@ class _LogisticsHomeScreenState extends State<LogisticsHomeScreen> {
       body: SafeArea(
         child: Column(
           children: [
+            // Қабул қилувчи: «Менга келаётган посилкалар» (эга 2026-11-29) — фақат ўқиш.
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+              child: SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  key: const ValueKey('logistics-incoming-open'),
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => IncomingParcelsScreen(repository: _repo)),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: c.brand,
+                    side: BorderSide(color: c.line),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  icon: const Icon(Icons.move_to_inbox_outlined),
+                  label: Text(context.tr('logistics_incoming_title')),
+                ),
+              ),
+            ),
             Expanded(
               child: StreamBuilder<List<LogisticsOrder>>(
                 stream: _repo.myOrders(widget.ownerId),

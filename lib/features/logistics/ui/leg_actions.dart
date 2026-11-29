@@ -45,6 +45,7 @@ import '../data/logistics_repository.dart';
 import '../domain/logistics_models.dart';
 import '../services/logistics_photo_storage.dart';
 import '../widgets/chain_status_banner.dart';
+import '../widgets/parcel_route_preview.dart';
 import '../widgets/shipment_codes_sheet.dart';
 import 'logistics_text.dart';
 
@@ -56,6 +57,7 @@ class LogisticsLegActions extends StatefulWidget {
     this.repository,
     this.photos,
     this.wholesaleRepository,
+    this.routeMapBuilder,
   });
 
   final DemandMatch match;
@@ -65,6 +67,9 @@ class LogisticsLegActions extends StatefulWidget {
 
   /// Улгуржи (3b) курьер амаллари: «Харидор тўламади», қайтиш топшириш коди.
   final WholesaleOrdersRepository? wholesaleRepository;
+
+  /// «Қаердан → қаерга» харитаси (тестда алмаштирилади); `null` — lite GoogleMap.
+  final RouteMapBuilder? routeMapBuilder;
 
   @override
   State<LogisticsLegActions> createState() => _LogisticsLegActionsState();
@@ -207,6 +212,26 @@ class _LogisticsLegActionsState extends State<LogisticsLegActions> {
       children.add(const SizedBox(height: 8));
     }
 
+    // Олдиндан маршрут (эга 2026-11-29): «тизим курьерга олдиндан жўнатма қаердан ва
+    // қаергача эканлигини кўрсатиб турсин». Сервер `contactUnlocked.route` ни фақат
+    // олган (ва занжирда — қулфланган) курьерга беради; телефонлар аввалги жадвалда.
+    final contact = match.contact;
+    if ((status == MatchStatus.accepted || status == MatchStatus.inProgress) && contact != null && contact.hasRoute) {
+      final f = contact.routeFrom;
+      final to = contact.routeTo;
+      children.add(Text(
+        context.tr('logistics_route_title'),
+        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c.ink2),
+      ));
+      children.add(const SizedBox(height: 6));
+      children.add(ParcelRoutePreview(
+        key: const ValueKey('leg-route-preview'),
+        from: f == null ? null : RoutePreviewPoint(RoutePointKind.from, f.lat, f.lng),
+        to: to == null ? null : RoutePreviewPoint(RoutePointKind.to, to.lat, to.lng),
+        mapBuilder: widget.routeMapBuilder,
+      ));
+      children.add(const SizedBox(height: 10));
+    }
     if (status.canOffer) {
       children.add(_primary(context, 'logistics_leg_take', () => _take(leg)));
       if (leg.chainMode == ChainMode.assembleAll) {

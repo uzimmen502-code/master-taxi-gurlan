@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/app_share.dart';
 import '../../../core/utils/map_launcher.dart';
 import '../../../shared/widgets/wallet_topup_ui.dart';
 import '../data/logistics_repository.dart';
@@ -161,6 +162,10 @@ class _LogisticsOrderScreenState extends State<LogisticsOrderScreen> {
                 children: [
                   _orderHeader(context, order, shipments),
                   const SizedBox(height: 12),
+                  if (shipments.any((s) => !s.status.isFinal && s.status != ShipmentStatus.delivered)) ...[
+                    _RecipientTrackHint(onShare: () => shareAvaApp(context)),
+                    const SizedBox(height: 12),
+                  ],
                   if (_error != null) ...[
                     WalletInlineError(
                       text: _error!,
@@ -310,6 +315,50 @@ class _LogisticsOrderScreenState extends State<LogisticsOrderScreen> {
     );
   }
 
+  // ── Жўнатувчи (олиш) нуқтаси (эга 2026-11-29) — фақат кўриш; ўзгартириш йўқ ────────
+
+  Future<void> _openSenderPin(List<Shipment> shipments) => _withPin(() async {
+        final withPin = shipments.where((s) => s.senderLocationSet).toList();
+        if (withPin.isEmpty) return;
+        final pins = await _repo.shipmentPins(withPin.first.id);
+        final p = pins.sender;
+        if (p == null) return;
+        final opened = await openMapsNavigation(lat: p.lat, lng: p.lng);
+        if (!opened) _snack('logistics_recipient_pin_open_failed');
+      });
+
+  Widget _senderPinRow(BuildContext context, List<Shipment> shipments) {
+    final c = context.ava;
+    if (!shipments.any((s) => s.senderLocationSet)) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Row(
+        children: [
+          Icon(Icons.location_on, size: 13, color: c.ok),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              '${context.tr('logistics_sender_pin_label')}: ${context.tr('logistics_recipient_pin_set')}',
+              style: TextStyle(fontSize: 12, color: c.ink),
+            ),
+          ),
+          TextButton.icon(
+            key: const ValueKey('order-sender-pin-open'),
+            onPressed: _pinBusy ? null : () => _openSenderPin(shipments),
+            style: TextButton.styleFrom(
+              foregroundColor: c.brand,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              minimumSize: const Size(0, 32),
+              visualDensity: VisualDensity.compact,
+            ),
+            icon: const Icon(Icons.map_outlined, size: 16),
+            label: Text(context.tr('logistics_recipient_pin_open'), style: const TextStyle(fontSize: 12)),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _orderHeader(BuildContext context, LogisticsOrder order, List<Shipment> shipments) {
     final c = context.ava;
     return Container(
@@ -341,6 +390,7 @@ class _LogisticsOrderScreenState extends State<LogisticsOrderScreen> {
               '${order.recipientName} · +${order.recipientPhone}'),
           if (order.note.isNotEmpty) _row(context, Icons.notes_outlined, context.tr('logistics_note'), order.note),
           _pinRow(context, shipments),
+          _senderPinRow(context, shipments),
         ],
       ),
     );
@@ -542,6 +592,47 @@ class _TimelineRow extends StatelessWidget {
                   ),
               ],
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// «Қабул қилувчи AVA'да рўйхатдан ўтган бўлса, курьерни кузатиши мумкин» (эга 2026-11-29).
+/// Матн рўйхатдан ўтган-ўтмаганига қараб ФАРҚЛАНМАЙДИ (телефон эгаси AVA'дами — ошкор
+/// қилинмайди); «AVA'ни юбориш» — мавжуд [shareAvaApp].
+class _RecipientTrackHint extends StatelessWidget {
+  const _RecipientTrackHint({required this.onShare});
+
+  final VoidCallback onShare;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.ava;
+    return Container(
+      key: const ValueKey('recipient-track-hint'),
+      padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+      decoration: BoxDecoration(
+        color: c.brandSoft,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: c.brand.withValues(alpha: 0.3)),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.share_location_outlined, color: c.brand, size: 22),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              context.tr('logistics_recipient_track_hint'),
+              style: TextStyle(fontSize: 12, color: c.ink),
+            ),
+          ),
+          TextButton(
+            key: const ValueKey('recipient-track-share'),
+            onPressed: onShare,
+            style: TextButton.styleFrom(foregroundColor: c.brand, visualDensity: VisualDensity.compact),
+            child: Text(context.tr('logistics_share_ava'), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
           ),
         ],
       ),

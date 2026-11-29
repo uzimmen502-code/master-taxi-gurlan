@@ -134,6 +134,7 @@ class _AdCenterScreenState extends State<AdCenterScreen> {
   // Нархлар алоҳида юкланади: бири йиқилса, бошқаси барибир кўринади.
   final Map<String, SplashAdPurchaseInfo> _splash = {};
   final Set<String> _splashFailed = {};
+  final Set<String> _splashNeedLogin = {};
   ({Map<String, Map<int, int>> pricing, Map<String, num> scope})? _tv;
   bool _tvFailed = false;
 
@@ -154,7 +155,9 @@ class _AdCenterScreenState extends State<AdCenterScreen> {
         if (mounted) setState(() => _splash[p] = v);
       }, onError: (Object e) {
         debugPrint('[AdCenter] AD_CENTER_SPLASH_INFO_FAILED $p: $e');
-        if (mounted) setState(() => _splashFailed.add(p));
+        // Кирмаган фойдаланувчи (эга 2026-11-29, аудит №15): «Нархни кўриш учун рўйхатдан ўтинг».
+        final needLogin = e is SplashAdPurchaseError && e.code.toUpperCase() == 'UNAUTHENTICATED';
+        if (mounted) setState(() => (needLogin ? _splashNeedLogin : _splashFailed).add(p));
       });
     }
     _src.tvPricing().then((v) {
@@ -172,6 +175,7 @@ class _AdCenterScreenState extends State<AdCenterScreen> {
       case AdPlacementKind.splash:
       case AdPlacementKind.homeTopTicker:
         final p = k.serverPlacement!;
+        if (_splashNeedLogin.contains(p)) return context.tr('adc_price_need_login');
         if (_splashFailed.contains(p)) return context.tr('adc_price_unknown');
         final info = _splash[p];
         if (info == null) return null;

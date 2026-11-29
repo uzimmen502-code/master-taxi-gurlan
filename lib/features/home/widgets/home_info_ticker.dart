@@ -57,7 +57,40 @@ class HomeInfoTicker extends StatefulWidget {
     this.onCta,
     this.paidAds = const [],
     this.onOpenPaid,
-  });
+    this.paidEligible,
+    this.clock,
+  })  : preview = false,
+        previewLogo = null,
+        _previewAd = null;
+
+  /// Харид формасидаги жонли намуна (эга 2026-11-29): фақат [paidAds] нинг биринчиси, алмашмайди, вақт/ҳудуд
+  /// текширилмайди, ҳавола очилмайди. Ҳақиқий банер билан бир хил виджет ва баландлик.
+  const HomeInfoTicker.preview({
+    super.key,
+    required HomeTickerPaidAd ad,
+    this.previewLogo,
+  })  : ads = const [],
+        random = null,
+        onCta = null,
+        paidAds = const [],
+        onOpenPaid = null,
+        paidEligible = null,
+        clock = null,
+        preview = true,
+        _previewAd = ad;
+
+  final HomeTickerPaidAd? _previewAd;
+
+  /// Намунада танланган (ҳали юкланмаган) логотип.
+  final ImageProvider? previewLogo;
+  final bool preview;
+
+  /// Ҳар АЛМАШИШДА қайта текширилади (эга 2026-11-29: тугаган/бошланмаган ёки бошқа ҳудуд рекламаси айланишдан
+  /// тушади, қайта ишга туширмасдан). Берилмаса — фақат вақт ойнаси (`startAt ≤ ҳозир < endAt`).
+  final bool Function(HomeTickerPaidAd ad, DateTime now)? paidEligible;
+
+  /// Тест учун соат.
+  final DateTime Function()? clock;
 
   final List<HomeTickerAd> ads;
 
@@ -129,7 +162,36 @@ class _HomeInfoTickerState extends State<HomeInfoTicker> {
   static String _paidSignature(List<HomeTickerPaidAd> ads) =>
       (ads.map((a) => '${a.id}:${a.weight}').toList()..sort()).join('|');
 
-  void _rebuildRotation() => _rotation = homeTickerRotation(_ordered, widget.paidAds);
+  /// Ҳозир кўрсатиш мумкин бўлган пулликлар ([HomeInfoTicker.paidEligible]); имзоси — ўзгаришни сезиш учун.
+  String _liveSignature = '';
+
+  DateTime _now() => (widget.clock ?? DateTime.now)();
+
+  List<HomeTickerPaidAd> _livePaid() {
+    final now = _now();
+    final ok = widget.paidEligible ??
+        (HomeTickerPaidAd a, DateTime t) =>
+            a.startAt != null && a.endAt != null && !t.isBefore(a.startAt!) && t.isBefore(a.endAt!);
+    return [for (final a in widget.paidAds) if (ok(a, now)) a];
+  }
+
+  void _rebuildRotation() {
+    if (widget.preview) {
+      _rotation = [if (widget._previewAd != null) HomeTickerItem.paid(widget._previewAd!)];
+      return;
+    }
+    final live = _livePaid();
+    _liveSignature = _paidSignature(live);
+    _rotation = homeTickerRotation(_ordered, live);
+  }
+
+  /// Ҳар алмашишда (эга 2026-11-29): тугаган/бошланмаган/ҳудуди мос келмайдиган пуллик айланишдан тушади ёки
+  /// бошланган пуллик қўшилади — тўхтатмасдан, жорий ўриндан давом этади.
+  void _refreshLive() {
+    if (widget.preview || _paidSignature(_livePaid()) == _liveSignature) return;
+    _rebuildRotation();
+    if (_rotation.isNotEmpty) _index %= _rotation.length;
+  }
 
   @override
   void initState() {
@@ -142,7 +204,12 @@ class _HomeInfoTickerState extends State<HomeInfoTicker> {
   @override
   void didUpdateWidget(covariant HomeInfoTicker old) {
     super.didUpdateWidget(old);
-    final paidSame = _paidSignature(old.paidAds) == _paidSignature(widget.paidAds);
+    if (widget.preview) {
+      _rebuildRotation();
+      return;
+    }
+    final paidSame = _paidSignature(old.paidAds) == _paidSignature(widget.paidAds) &&
+        old.paidEligible == widget.paidEligible;
     if (identical(old.ads, widget.ads) && paidSame) return;
     if (_signature(old.ads) == _signature(widget.ads) && paidSame) {
       final byId = {for (final a in widget.ads) a.id: a};
@@ -159,10 +226,15 @@ class _HomeInfoTickerState extends State<HomeInfoTicker> {
   void _schedule() {
     _timer?.cancel();
     _timer = null;
-    if (_rotation.length < 2 || _touching) return;
+    if (widget.preview || _touching) return;
+    // Битта элемент бўлса ҳам вақт ўтишини кузатамиз, агар пуллик бор бўлса (бошланадиган/тугайдиган).
+    if (_rotation.length < 2 && widget.paidAds.isEmpty) return;
     _timer = Timer(HomeInfoTicker.textInterval, () {
       if (!mounted) return;
-      setState(() => _index = (_index + 1) % _rotation.length);
+      setState(() {
+        _refreshLive();
+        if (_rotation.isNotEmpty) _index = (_index + 1) % _rotation.length;
+      });
       _schedule();
     });
   }
@@ -269,9 +341,11 @@ class _HomeInfoTickerState extends State<HomeInfoTicker> {
                     width: artW,
                     height: double.infinity,
                     // Пуллик реклама логотипи бўлса — карнай ўрнида (кичик, кесилмайди).
-                    child: paid != null && paid.logoUrl.isNotEmpty
-                        ? _PaidLogo(url: paid.logoUrl)
-                        : const _BannerArt(),
+                    child: paid != null && widget.previewLogo != null
+                        ? _PaidLogo(image: widget.previewLogo)
+                        : paid != null && paid.logoUrl.isNotEmpty
+                            ? _PaidLogo(url: paid.logoUrl)
+                            : const _BannerArt(),
                   ),
                 ],
               );
@@ -409,17 +483,20 @@ class _CtaButton extends StatelessWidget {
 
 /// Пуллик реклама логотипи (тармоқдан; юкланмаса — карнай).
 class _PaidLogo extends StatelessWidget {
-  const _PaidLogo({required this.url});
+  const _PaidLogo({this.url = '', this.image});
 
   final String url;
+
+  /// Намунада — танланган файл (ҳали юкланмаган).
+  final ImageProvider? image;
 
   @override
   Widget build(BuildContext context) => Center(
         child: ClipRRect(
           key: const ValueKey('home_banner_paid_logo'),
           borderRadius: BorderRadius.circular(10),
-          child: Image.network(
-            url,
+          child: Image(
+            image: image ?? NetworkImage(url),
             width: 56,
             height: 56,
             fit: BoxFit.contain,

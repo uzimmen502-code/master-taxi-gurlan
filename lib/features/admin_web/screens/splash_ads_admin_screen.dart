@@ -322,7 +322,7 @@ class _TariffTabState extends State<_TariffTab> {
               key: SplashAdsAdminScreen.premiumTitleKey, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
           const SizedBox(height: 4),
           const Text(
-            'Ҳамён/баннер жойидаги сариқ банер: пуллик реклама админ матнлари орасида навбат билан чиқади '
+            'Ҳамён/баннер жойидаги тепа банер: пуллик реклама админ матнлари орасида навбат билан чиқади '
             '(улуши ≤ 50 %, шошилинч админ эълонлари доим олдин), «Реклама» белгиси билан. Тарифи splash ва '
             'AVAGram тарифларидан алоҳида, ўз версиялари билан. Нархни фақат админ қўяди — тизимда сукут нарх йўқ.',
             style: TextStyle(color: Colors.black87),

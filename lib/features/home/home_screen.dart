@@ -252,6 +252,8 @@ class _HomeViewState extends State<_HomeView> {
       // Модул дарвозаси ўзгарса — «Кафе-ресторанлар» картаси қайта ҳал қилинади.
       unawaited(_resolveRestaurantsCard());
       unawaited(_resolveHolidayCards());
+      // Эга 2026-11-29: фаол ҳудуд (тепа қатор) ўзгарса — тепа банер пуллик рекламаси шу ҳудуд учун қайта ўқилади.
+      if (_tickerAreaKey != _activeAreaKey()) unawaited(_refreshTickerPaid());
     };
     ServiceConfigHolder.revision.addListener(_configListener!);
     GeoContext.revision.addListener(_configListener!);
@@ -1340,14 +1342,27 @@ class _HomeViewState extends State<_HomeView> {
 
   // Тепа банер — пуллик реклама (эга 2026-11-29): бир марта ўқилади (очилиш / тортиб янгилаш), листенер йўқ.
   final _tickerPaid = ValueNotifier<List<HomeTickerPaidAd>>(const []);
+
+  /// Охирги ўқилган пуллик рўйхат қайси ҳудуд учун (эга 2026-11-29: ҳудуд ўзгарса қайта ўқилади).
+  String? _tickerAreaKey;
+  static String _activeAreaKey() => '${GeoContext.active.districtId}|${GeoContext.active.regionId}';
+
   Future<void> _refreshTickerPaid() async {
+    final key = _activeAreaKey();
+    _tickerAreaKey = key;
     try {
-      final list = await HomeTickerPaidRepository().fetchForActiveArea();
-      if (mounted) _tickerPaid.value = list;
+      // Тугаган/ҳали бошланмаганлари ҳам олинади — [_tickerPaidEligible] ҳар алмашишда ўзи ажратади
+      // (бугун кечроқ бошланадиган реклама илова ёпилмасдан чиқади).
+      final list = await HomeTickerPaidRepository().fetchForActiveArea(includeUpcoming: true);
+      if (mounted && _tickerAreaKey == key) _tickerPaid.value = list;
     } catch (e) {
       debugPrint('[Home] HOME_TICKER_PAID_LOAD_FAILED: $e');
     }
   }
+
+  /// Тепа банер: пуллик реклама ҳар алмашишда текширилади — вақт ойнаси ва ҲОЗИРГИ фаол ҳудуд (эга 2026-11-29).
+  bool _tickerPaidEligible(HomeTickerPaidAd ad, DateTime now) =>
+      ad.isEligible(now, GeoContext.active.districtId, GeoContext.active.regionId);
 
   /// Пуллик тепа банер ҳаволаси (фақат https; сервер ҳам текширади).
   Future<void> _openTickerPaidLink(HomeTickerPaidAd ad) async {
@@ -2015,6 +2030,7 @@ class _HomeViewState extends State<_HomeView> {
                                 tickerAds: snap.data ?? const <HomeTickerAd>[],
                                 paidAds: paid,
                                 onOpenPaid: _openTickerPaidLink,
+                                paidEligible: _tickerPaidEligible,
                                 // Эга 2026-11-29: «Реклама бериш →» — «Реклама бериш» маркази, «Бош экран тепа банери» танланган
                                 // (аввал «Эълон бериш →» — «＋» варағи).
                                 onBannerCta: () => _push(const AdCenterScreen(initial: AdPlacementKind.homeTopTicker)),

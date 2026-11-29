@@ -8,6 +8,9 @@ import '../../core/l10n/l10n_extension.dart';
 import '../../core/widgets/app_launch_splash.dart' show AppLaunchSplash;
 import '../../core/utils/formatters.dart';
 import '../../repositories/service_config_repository.dart';
+import '../../shared/widgets/wallet_topup_ui.dart' show openWalletTopUp;
+import '../ad_center/home_ticker_paid.dart' show HomeTickerPaidAd;
+import '../home/widgets/home_info_ticker.dart' show HomeInfoTicker;
 import 'splash_ad.dart';
 import 'splash_ad_purchase_service.dart';
 
@@ -61,7 +64,17 @@ class SplashBuyTexts {
     'quote': ['Нархни ҳисоблаш', 'Narxni hisoblaş', 'Рассчитать цену'],
     'confirm': ['Тўловни тасдиқланг', 'Tölovni tasdiqlang', 'Подтвердите оплату'],
     'total': ['Жами', 'Jami', 'Итого'],
-    'balance': ['Ҳамёнда', 'Hamyonda', 'В кошельке'],
+    'balance': ['Ҳамёнда (асосий баланс)', 'Hamyonda (asosiy balans)', 'В кошельке (основной баланс)'],
+    // Эга 2026-11-29 (аудит №4): қайси баланс ишлатилиши аниқ; рағбат бонуси бу ерда сарфланмайди.
+    'balanceNote': [
+      'Тўлов ҳамённинг асосий балансидан ечилади. Рағбат бонуслари реклама учун ишлатилмайди.',
+      'Tölov hamyonning asosiy balansidan yeçiladi. Rağbat bonuslari reklama uçun işlatilmaydi.',
+      'Оплата списывается с основного баланса кошелька. Поощрительные бонусы на рекламу не тратятся.',
+    ],
+    'missing': ['Етишмайди: {n}', 'Yetişmaydi: {n}', 'Не хватает: {n}'],
+    'topUp': ['Ҳамённи тўлдириш', 'Hamyonni töldiriş', 'Пополнить кошелёк'],
+    'preview': ['Банерда шундай кўринади', 'Bannerda şunday körinadi', 'Так будет выглядеть баннер'],
+    'previewTitle': ['Сарлавҳангиз', 'Sarlavhangiz', 'Ваш заголовок'],
     'pay': ['Ҳамёндан тўлаш', 'Hamyondan tölaş', 'Оплатить из кошелька'],
     'cancel': ['Бекор', 'Bekor', 'Отмена'],
     'insufficient': [
@@ -128,6 +141,9 @@ class SplashBuyTexts {
   }
 }
 
+/// Тасдиқлаш ойнасидаги танлов.
+enum _Choice { pay, cancel, topUp }
+
 String _dayKey(DateTime d) =>
     '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
@@ -152,7 +168,15 @@ class SplashAdPurchaseScreen extends StatefulWidget {
     this.onAdminChat,
     this.myAdsBuilder,
     this.placement = AdPlacementIds.splash,
+    this.onTopUp,
   });
+
+  /// Пул етмаганда «Ҳамённи тўлдириш» (эга 2026-11-29): етишмаётган сумма билан. Берилмаса — мавжуд ягона йўл
+  /// `openWalletTopUp` (ҳамён экрани, сумма олдиндан ёзилган).
+  final void Function(BuildContext context, int missing)? onTopUp;
+
+  static const topUpKey = Key('splash-buy-topup');
+  static const previewKey = Key('splash-buy-preview');
 
   /// [AdPlacementIds] (эга 2026-11-29): `home_top_ticker` — шу оқим, креатив сарлавҳа/изоҳ/логотип/ҳавола.
   final String placement;
@@ -215,6 +239,11 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
   void initState() {
     super.initState();
     if (widget.initialDistrictId.isNotEmpty) _districts.add(widget.initialDistrictId);
+    // Жонли намуна (эга 2026-11-29): ёзилгани заҳоти банер кўриниши янгиланади.
+    if (_ticker) {
+      _title.addListener(_onCreativeChanged);
+      _caption.addListener(_onCreativeChanged);
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
   }
 
@@ -225,6 +254,35 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
     _title.dispose();
     _caption.dispose();
     super.dispose();
+  }
+
+  void _onCreativeChanged() {
+    if (mounted) setState(() {});
+  }
+
+  /// Тепа банер намунаси — ҳақиқий [HomeInfoTicker] (ўша баландлик, «Реклама» белгиси, қатор ҳисоби).
+  Widget _tickerPreview() {
+    final title = _title.text.trim();
+    final ad = HomeTickerPaidAd(
+      id: 'preview',
+      title: title.isEmpty ? _t('previewTitle') : title,
+      caption: _caption.text.trim(),
+    );
+    return Column(
+      key: SplashAdPurchaseScreen.previewKey,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(_t('preview'), style: const TextStyle(fontWeight: FontWeight.w600)),
+        const SizedBox(height: 8),
+        SizedBox(
+          height: HomeInfoTicker.height,
+          child: HomeInfoTicker.preview(
+            ad: ad,
+            previewLogo: _imageBytes == null ? null : MemoryImage(_imageBytes!),
+          ),
+        ),
+      ],
+    );
   }
 
   Future<void> _load() async {
@@ -323,8 +381,18 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
       var q = await _svc.quote(req);
       while (mounted) {
         setState(() => _busy = false); // диалог орқасида айланувчи белги йўқ
-        final ok = await _confirm(q);
-        if (ok != true || !mounted) return;
+        final choice = await _confirm(q);
+        if (!mounted) return;
+        if (choice == _Choice.topUp) {
+          final missing = q.amount - q.balance;
+          if (widget.onTopUp != null) {
+            widget.onTopUp!(context, missing);
+          } else {
+            await openWalletTopUp(Navigator.of(context), suggestedAmount: missing > 0 ? missing : null);
+          }
+          return;
+        }
+        if (choice != _Choice.pay) return;
         setState(() => _busy = true);
         try {
           await _svc.purchase(req, expectedAmount: q.amount);
@@ -348,7 +416,7 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
     }
   }
 
-  Future<bool?> _confirm(SplashAdQuote q) => showDialog<bool>(
+  Future<_Choice?> _confirm(SplashAdQuote q) => showDialog<_Choice>(
         context: context,
         builder: (c) => AlertDialog(
           title: Text(_t('confirm')),
@@ -357,19 +425,30 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
             const SizedBox(height: 6),
             Text('${_t('total')}: ${formatMoney(q.amount)}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 18)),
             Text('${_t('balance')}: ${formatMoney(q.balance)}'),
+            const SizedBox(height: 4),
+            Text(_t('balanceNote'), style: TextStyle(fontSize: 12, color: Theme.of(c).hintColor)),
             const SizedBox(height: 10),
-            if (!q.sufficient)
-              Text(_t('insufficient'), style: TextStyle(color: Theme.of(c).colorScheme.error))
-            else
+            if (!q.sufficient) ...[
+              Text(_t('insufficient'), style: TextStyle(color: Theme.of(c).colorScheme.error)),
+              Text(_t('missing', n: formatMoney(q.amount - q.balance)),
+                  style: TextStyle(color: Theme.of(c).colorScheme.error, fontWeight: FontWeight.w700)),
+            ] else
               Text(_t('moderation'), style: const TextStyle(fontSize: 12)),
           ]),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(c, false), child: Text(_t('cancel'))),
-            FilledButton(
-              key: SplashAdPurchaseScreen.payKey,
-              onPressed: q.sufficient ? () => Navigator.pop(c, true) : null,
-              child: Text(_t('pay')),
-            ),
+            TextButton(onPressed: () => Navigator.pop(c, _Choice.cancel), child: Text(_t('cancel'))),
+            if (!q.sufficient)
+              FilledButton(
+                key: SplashAdPurchaseScreen.topUpKey,
+                onPressed: () => Navigator.pop(c, _Choice.topUp),
+                child: Text(_t('topUp')),
+              )
+            else
+              FilledButton(
+                key: SplashAdPurchaseScreen.payKey,
+                onPressed: () => Navigator.pop(c, _Choice.pay),
+                child: Text(_t('pay')),
+              ),
           ],
         ),
       );
@@ -560,6 +639,10 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
             ]),
           ]),
         ),
+        if (_ticker) ...[
+          const SizedBox(height: 16),
+          _tickerPreview(),
+        ],
         const SizedBox(height: 12),
         if (!_ticker)
           TextField(

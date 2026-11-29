@@ -27,6 +27,7 @@ import '../features/relatives/screens/relatives_screen.dart';
 import '../features/relatives/widgets/family_prompt.dart' show familyRouteOf;
 import '../features/dating/dating_telegram_bot.dart';
 import '../l10n/app_localizations.dart';
+import '../features/ad_center/ad_center_my_ads_screen.dart' show AdCenterMyAdsScreen;
 import '../features/ads/screens/my_ads_screen.dart';
 import '../features/jobs/screens/jobs_screen.dart';
 import '../features/local_taxi/passenger/screens/local_taxi_screen.dart';
@@ -128,6 +129,12 @@ class PushNavigation {
   /// кетадиган навбат хабари (`screen: 'news'`) бунга кирмайди.
   @visibleForTesting
   static bool opensWallet(String screen) => screen == 'wallet';
+
+  /// Пуллик реклама ҳолати push'и (`functions/splash_ads.js` `notify`: `screen: splash_ads_my`,
+  /// `type: splash_ad_approved|rejected|auto_rejected`) → «Менинг рекламаларим». Модераторга кетадиган
+  /// «янги буюртма» хабари (`splash_ad_moderation`, `screen: news`) бунга кирмайди.
+  @visibleForTesting
+  static bool opensMyAds(Map<String, String> data) => (data['screen'] ?? '').trim() == 'splash_ads_my';
 
   /// Суғурта push'и (`screen: car_insurance`, `type: insurance_*`) мижоз экранини очадими. `insurance_agent_new` — йўқ.
   @visibleForTesting
@@ -245,6 +252,13 @@ class PushNavigation {
     final holiday = holidayPushTarget(data);
     if (holiday != null) {
       await openHolidayTarget(nav, holiday);
+      return;
+    }
+
+    // Пуллик реклама (splash / тепа банер) тасдиқ / рад / автоматик бекор хабари (эга 2026-11-29, аудит №13):
+    // сервер `screen: splash_ads_my` юборади → «Менинг рекламаларим» (барча жойлар).
+    if (opensMyAds(data)) {
+      await nav.push(MaterialPageRoute<void>(builder: (_) => const AdCenterMyAdsScreen()));
       return;
     }
 

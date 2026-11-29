@@ -10,6 +10,7 @@ import 'package:ava_gurlan/features/tv_market/models/tv_clip.dart';
 import 'package:ava_gurlan/features/tv_market/repositories/tv_clips_repository.dart';
 import 'package:ava_gurlan/features/tv_market/services/tv_ad_service.dart';
 import 'package:ava_gurlan/models/home_ticker_ad.dart';
+import 'package:ava_gurlan/services/push_navigation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -100,7 +101,33 @@ class _FakeMyAds implements AdCenterMyAdsSource {
   }
 }
 
+/// Кирмаган фойдаланувчи: сервер UNAUTHENTICATED (эга 2026-11-29, аудит №15).
+class _GuestPrices extends _FakePrices {
+  @override
+  Future<SplashAdPurchaseInfo> splashInfo(String placement) async => throw const SplashAdPurchaseError('UNAUTHENTICATED');
+}
+
 void main() {
+  testWidgets('кирмаган фойдаланувчи — «Нархни кўриш учун рўйхатдан ўтинг» (splash ва тепа банер), AVAGram нархи кўринади', (t) async {
+    await t.binding.setSurfaceSize(const Size(800, 1600));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    await t.pumpWidget(MaterialApp(
+      home: AdCenterScreen(initial: AdPlacementKind.homeTopTicker, prices: _GuestPrices(), onOpen: (_) {}),
+    ));
+    await t.pumpAndSettle();
+    for (final k in [AdPlacementKind.splash, AdPlacementKind.homeTopTicker]) {
+      expect(t.widget<Text>(find.byKey(AdCenterScreen.priceKey(k))).data, 'adc_price_need_login', reason: k.name);
+    }
+    expect(t.widget<Text>(find.byKey(AdCenterScreen.priceKey(AdPlacementKind.avagram))).data, isNot('adc_price_need_login'));
+  });
+
+  test('push: «splash_ads_my» → «Менинг рекламаларим»; модератор хабари (news) — йўқ (эга 2026-11-29, аудит №13)', () {
+    expect(PushNavigation.opensMyAds({'screen': 'splash_ads_my', 'type': 'splash_ad_approved'}), isTrue);
+    expect(PushNavigation.opensMyAds({'screen': 'splash_ads_my', 'type': 'splash_ad_auto_rejected'}), isTrue);
+    expect(PushNavigation.opensMyAds({'screen': 'news', 'type': 'splash_ad_moderation'}), isFalse);
+    expect(PushNavigation.opensMyAds(const {}), isFalse);
+  });
+
   group('Нарх «...дан» — манба оқимлари билан бир хил формула', () {
     test('splash: энг арзон кунлик нарх; ёпиқ/тарифсиз — null', () {
       expect(adCenterSplashFrom(const SplashAdPurchaseInfo(available: true, perDay: {'district': 20000, 'region': 60000, 'republic': 150000})), 20000);
@@ -391,7 +418,11 @@ void main() {
           priority: priority,
           active: true,
         );
-    HomeTickerPaidAd paid(String id, {int weight = 1, String link = ''}) => HomeTickerPaidAd(id: id, title: 'P$id', weight: weight, linkUrl: link);
+    // Банер ҳар алмашишда вақт ойнасини текширади (эга 2026-11-29) — намуна рекламалар ҳозир фаол.
+    final wideStart = DateTime.now().subtract(const Duration(days: 1));
+    final wideEnd = DateTime.now().add(const Duration(days: 1));
+    HomeTickerPaidAd paid(String id, {int weight = 1, String link = ''}) =>
+        HomeTickerPaidAd(id: id, title: 'P$id', weight: weight, linkUrl: link, startAt: wideStart, endAt: wideEnd);
 
     test('пуллик йўқ — фақат админ (аввалгидек); шошилинч — олдин', () {
       final r = homeTickerRotation([admin('n', 5), admin('u', 95)], const []);
@@ -416,12 +447,138 @@ void main() {
       expect({for (final x in r) if (x != null) x.paid!.id}, {'a', 'b', 'c'});
     });
 
-    test('оғирлик: кўп тўлаган кўпроқ (кетма-кет такрорсиз)', () {
-      final seq = homeTickerPaidSequence([paid('big', weight: 60000), paid('s1', weight: 20000), paid('s2', weight: 20000)]);
-      expect(seq.where((p) => p.id == 'big').length, greaterThan(seq.where((p) => p.id == 's1').length));
-      for (var i = 0; i < seq.length; i++) {
-        expect(seq[i].id, isNot(seq[(i + 1) % seq.length].id));
+    // Эга 2026-11-29: «кўпроқ тўлаганга фоиз нисбатида устунлик» — аввалги «кетма-кет такрорсиз» қоидаси
+    // икки рекламани 50/50 қилиб қўярди; энди улуш = оғирлик / жами.
+    Map<String, int> counts(List<HomeTickerPaidAd> s) {
+      final m = <String, int>{};
+      for (final p in s) {
+        m[p.id] = (m[p.id] ?? 0) + 1;
       }
+      return m;
+    }
+
+    test('ФОИЗ НИСБАТИ: 500 000 / 100 000 → 5 : 1 (аввал 1 : 1 эди)', () {
+      final seq = homeTickerPaidSequence([paid('a', weight: 500000), paid('b', weight: 100000)]);
+      expect(counts(seq), {'a': 5, 'b': 1});
+      expect(seq.length, 6);
+    });
+
+    test('ФОИЗ НИСБАТИ: 60/20/20 → 3:1:1; 300/100/100/100 → 3:1:1:1; тенг — тенг', () {
+      expect(counts(homeTickerPaidSequence([paid('big', weight: 60000), paid('s1', weight: 20000), paid('s2', weight: 20000)])),
+          {'big': 3, 's1': 1, 's2': 1});
+      expect(
+          counts(homeTickerPaidSequence(
+              [paid('a', weight: 300000), paid('b', weight: 100000), paid('c', weight: 100000), paid('d', weight: 100000)])),
+          {'a': 3, 'b': 1, 'c': 1, 'd': 1});
+      expect(counts(homeTickerPaidSequence([paid('x', weight: 15000), paid('y', weight: 15000)])), {'x': 1, 'y': 1});
+    });
+
+    test('ФОИЗ НИСБАТИ: чекланмаган (10:1 ҳам — аввал 5 баробар билан чекланарди); smooth — кичиги ораланади', () {
+      final seq = homeTickerPaidSequence([paid('a', weight: 1000000), paid('b', weight: 100000)]);
+      expect(counts(seq), {'a': 10, 'b': 1});
+      final s3 = homeTickerPaidSequence([paid('a', weight: 40000), paid('b', weight: 30000), paid('c', weight: 30000)]);
+      expect(counts(s3), {'a': 4, 'b': 3, 'c': 3});
+      for (var i = 0; i < s3.length; i++) {
+        expect(s3[i].id == s3[(i + 1) % s3.length].id && s3[i].id != 'a', isFalse, reason: 'улуши ярмидан кам — ёнма-ён эмас');
+      }
+    });
+
+    test('давр 100 дан ошса — нисбат 1 % аниқликда сақланади, ҳар реклама камида 1 марта', () {
+      expect(homeTickerPaidUnits([600000, 100000]), [6, 1], reason: 'ЭКУБ');
+      final u = homeTickerPaidUnits([12857, 15000, 4854]);
+      final total = u.reduce((a, b) => a + b);
+      expect(total, lessThanOrEqualTo(101));
+      expect(u.every((x) => x >= 1), isTrue);
+      expect((u[1] / total - 15000 / 32711).abs(), lessThan(0.02));
+      expect(homeTickerPaidUnits([1000000, 1]), [100, 1], reason: 'жуда кичиги ҳам камида 1');
+    });
+
+    test('айланиш: 15 админ + 500k/100k — пуллик улуши ≤ 50 %, пулликлар ичида АНИҚ 5 : 1, ёнма-ён пуллик йўқ', () {
+      final admins = [for (var i = 0; i < 15; i++) admin('n$i', 0)];
+      final r = homeTickerRotation(admins, [paid('a', weight: 500000), paid('b', weight: 100000)]);
+      final paidItems = [for (final x in r) if (x?.isPaid ?? false) x!.paid!.id];
+      expect(paidItems.length * 2, r.length, reason: 'роппа-роса ярми');
+      expect(paidItems.where((x) => x == 'a').length, 5 * paidItems.where((x) => x == 'b').length);
+      for (var i = 0; i < r.length; i++) {
+        expect((r[i]?.isPaid ?? false) && (r[(i + 1) % r.length]?.isPaid ?? false), isFalse);
+      }
+      expect({for (final x in r) if (x != null && !x.isPaid) x.admin!.id}.length, 15, reason: 'ҳар админ матни чиқади');
+    });
+
+    testWidgets('банер ҳар алмашишда текширади: тугаган пуллик тушади, бошланган қўшилади — қайта ишга туширмасдан', (t) async {
+      var now = DateTime.utc(2026, 11, 29, 6);
+      final base = now;
+      final ending = HomeTickerPaidAd(id: 'end', title: 'Pend', startAt: base.subtract(const Duration(hours: 1)), endAt: base.add(const Duration(seconds: 7)));
+      final later = HomeTickerPaidAd(id: 'late', title: 'Plate', startAt: base.add(const Duration(seconds: 12)), endAt: base.add(const Duration(days: 1)));
+      await t.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 380,
+            child: HomeInfoTicker(ads: [admin('n', 0)], paidAds: [ending, later], clock: () => now),
+          ),
+        ),
+      ));
+      String shown() => [
+            for (final w in t.widgetList<Text>(find.byKey(const ValueKey('home_banner_title'))))
+              w.data ?? w.textSpan?.toPlainText() ?? ''
+          ].join('|');
+      expect(shown(), contains('An'));
+      now = base.add(const Duration(seconds: 5));
+      await t.pump(HomeInfoTicker.textInterval);
+      await t.pumpAndSettle();
+      expect(shown(), contains('Pend'), reason: 'ҳали фаол');
+      now = base.add(const Duration(seconds: 10)); // «end» тугади, «late» ҳали бошланмаган
+      await t.pump(HomeInfoTicker.textInterval);
+      await t.pumpAndSettle();
+      expect(shown(), contains('An'));
+      now = base.add(const Duration(seconds: 15));
+      await t.pump(HomeInfoTicker.textInterval);
+      await t.pumpAndSettle();
+      expect(shown(), contains('Plate'), reason: 'бошланган — қайта ишга туширмасдан чиқди');
+      expect(shown(), isNot(contains('Pend')));
+      now = base.add(const Duration(seconds: 20));
+      await t.pump(HomeInfoTicker.textInterval);
+      await t.pumpAndSettle();
+      await t.pump(HomeInfoTicker.textInterval);
+      await t.pumpAndSettle();
+      expect(shown(), isNot(contains('Pend')), reason: 'тугагани қайтиб келмайди');
+      await t.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('банер: paidEligible (ҳудуд) ҳар алмашишда — ҳудуд мос келмаса пуллик чиқмайди', (t) async {
+      var area = 'gurlan';
+      final ad = HomeTickerPaidAd(id: 'g', title: 'Pg', startAt: wideStart, endAt: wideEnd, districts: const ['gurlan']);
+      await t.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 380,
+            child: HomeInfoTicker(ads: [admin('n', 0)], paidAds: [ad], paidEligible: (a, now) => a.isEligible(now, area, 'xorazm')),
+          ),
+        ),
+      ));
+      await t.pump(HomeInfoTicker.textInterval);
+      await t.pumpAndSettle();
+      expect(find.byKey(const ValueKey('home_banner_paid_label')), findsOneWidget);
+      area = 'urganch';
+      for (var i = 0; i < 3; i++) {
+        await t.pump(HomeInfoTicker.textInterval);
+        await t.pumpAndSettle();
+        expect(find.byKey(const ValueKey('home_banner_paid_label')), findsNothing, reason: 'бошқа ҳудуд');
+      }
+      await t.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('намуна (харид формаси): фақат шу реклама, алмашмайди, «Реклама» белгиси', (t) async {
+      await t.pumpWidget(const MaterialApp(
+        home: Scaffold(
+          body: SizedBox(width: 380, child: HomeInfoTicker.preview(ad: HomeTickerPaidAd(id: 'p', title: 'Намуна', caption: 'Изоҳ'))),
+        ),
+      ));
+      expect(find.byKey(const ValueKey('home_banner_paid_label')), findsOneWidget);
+      await t.pump(HomeInfoTicker.textInterval * 3);
+      await t.pumpAndSettle();
+      expect(find.textContaining('Намуна', findRichText: true), findsOneWidget);
+      expect(find.byKey(const ValueKey('home_banner_caption')), findsOneWidget);
     });
 
     test('ҳудуд ва сана: туман/вилоят/республика; ойнадан ташқари — йўқ', () {

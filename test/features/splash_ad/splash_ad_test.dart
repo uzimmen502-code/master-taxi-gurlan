@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:ava_gurlan/core/utils/formatters.dart' show formatMoney;
 import 'package:ava_gurlan/core/widgets/app_launch_splash.dart';
 import 'package:ava_gurlan/features/splash_ad/splash_ad.dart';
 import 'package:ava_gurlan/features/splash_ad/splash_ad_actions.dart';
@@ -716,8 +717,9 @@ void main() {
   });
 
   group('SplashAdPurchaseScreen — харид оқими', () {
-    Future<_FakeBuy> open(WidgetTester t, _FakeBuy svc, {Future<XFile?> Function()? pick}) async {
-      await t.binding.setSurfaceSize(const Size(800, 1600));
+    Future<_FakeBuy> open(WidgetTester t, _FakeBuy svc,
+        {Future<XFile?> Function()? pick, String placement = AdPlacementIds.splash, void Function(BuildContext, int)? onTopUp}) async {
+      await t.binding.setSurfaceSize(const Size(800, 2000));
       addTearDown(() => t.binding.setSurfaceSize(null));
       await t.pumpWidget(MaterialApp(
         home: SplashAdPurchaseScreen(
@@ -727,6 +729,8 @@ void main() {
           initialRegionId: 'xorazm',
           initialDistrictId: 'gurlan',
           pickImage: pick,
+          placement: placement,
+          onTopUp: onTopUp,
           myAdsBuilder: (_) => const Scaffold(body: Text('MY ADS')),
         ),
       ));
@@ -809,15 +813,61 @@ void main() {
       expect(SplashAdOrderView.fromMap(const {'orderId': 'a', 'placement': 'home_top_ticker', 'caption': 'c'}).caption, 'c');
     });
 
-    testWidgets('маблағ етмаса — тўлов тугмаси ўчиқ, тўлов чақирилмайди', (t) async {
-      final svc = await open(t, _FakeBuy(balance: 1000));
+    testWidgets('маблағ етмаса — тўлов тугмаси йўқ, «Ҳамённи тўлдириш» етишмаётган сумма билан; баланс тури ёзилган (эга 2026-11-29)',
+        (t) async {
+      final topUps = <int>[];
+      final svc = await open(t, _FakeBuy(balance: 1000), onTopUp: (_, missing) => topUps.add(missing));
       await t.enterText(find.byKey(SplashAdPurchaseScreen.textKey), 'Нон');
       await t.tap(find.byKey(SplashAdPurchaseScreen.quoteKey));
       await t.pumpAndSettle();
       expect(find.text(SplashBuyTexts.of('insufficient', 'uz_Cyrl')), findsOneWidget);
-      final btn = t.widget<FilledButton>(find.byKey(SplashAdPurchaseScreen.payKey));
-      expect(btn.onPressed, isNull);
+      expect(find.text(SplashBuyTexts.of('balanceNote', 'uz_Cyrl')), findsOneWidget);
+      expect(find.textContaining('Ҳамёнда (асосий баланс)'), findsOneWidget);
+      expect(find.byKey(SplashAdPurchaseScreen.payKey), findsNothing);
+      // 1 кун × 1 туман × 20 000 − 1 000 = 19 000 етишмайди.
+      expect(find.text(SplashBuyTexts.of('missing', 'uz_Cyrl', n: formatMoney(19000))), findsOneWidget);
+      await t.tap(find.byKey(SplashAdPurchaseScreen.topUpKey));
+      await t.pumpAndSettle();
+      expect(topUps, [19000]);
       expect(svc.purchases, isEmpty);
+    });
+
+    testWidgets('маблағ етарли — «Ҳамённи тўлдириш» йўқ, тўлов тугмаси бор', (t) async {
+      await open(t, _FakeBuy());
+      await t.enterText(find.byKey(SplashAdPurchaseScreen.textKey), 'Нон');
+      await t.tap(find.byKey(SplashAdPurchaseScreen.quoteKey));
+      await t.pumpAndSettle();
+      expect(find.byKey(SplashAdPurchaseScreen.topUpKey), findsNothing);
+      expect(find.byKey(SplashAdPurchaseScreen.payKey), findsOneWidget);
+      expect(find.text(SplashBuyTexts.of('balanceNote', 'uz_Cyrl')), findsOneWidget);
+    });
+
+    testWidgets('тепа банер: изоҳ ≤ 35, жонли намуна ҳақиқий банер (86 px, «Реклама»), ёзилгани заҳоти янгиланади (эга 2026-11-29)',
+        (t) async {
+      await open(t, _FakeBuy(), placement: AdPlacementIds.homeTopTicker);
+      expect(TickerAdLimits.caption, 35);
+      final caption = t.widget<TextField>(find.byKey(SplashAdPurchaseScreen.captionKey));
+      expect(caption.maxLength, 35);
+      expect(find.byKey(SplashAdPurchaseScreen.previewKey), findsOneWidget);
+      expect(find.byKey(const ValueKey('home_banner_paid_label')), findsOneWidget);
+      expect(t.getSize(find.byKey(const ValueKey('home_banner_box'))).height, 86);
+      expect(find.textContaining(SplashBuyTexts.of('previewTitle', 'uz_Cyrl'), findRichText: true), findsOneWidget);
+      await t.enterText(find.byKey(SplashAdPurchaseScreen.titleKey), 'Гурлан нон уйи');
+      await t.enterText(find.byKey(SplashAdPurchaseScreen.captionKey), 'Иссиқ нон');
+      await t.pump();
+      expect(find.textContaining('Гурлан нон уйи', findRichText: true), findsWidgets);
+      expect(find.byKey(const ValueKey('home_banner_caption')), findsOneWidget);
+      // 35 дан ортиғи ёзилмайди.
+      await t.enterText(find.byKey(SplashAdPurchaseScreen.captionKey), 'c' * 50);
+      await t.pump();
+      expect(t.widget<TextField>(find.byKey(SplashAdPurchaseScreen.captionKey)).controller!.text.length, 35);
+    });
+
+    test('админ чат қораламаси жойга мос (эга 2026-11-29, аудит №12)', () {
+      expect(SplashAdTexts.chatDraft('uz_Cyrl'), contains('splash'));
+      expect(SplashAdTexts.chatDraft('uz_Cyrl', placement: AdPlacementIds.homeTopTicker), contains('тепа банер'));
+      expect(SplashAdTexts.chatDraft('ru', placement: AdPlacementIds.homeTopTicker), contains('верхнем баннере'));
+      expect(SplashAdTexts.chatDraft('uz_Latn', placement: AdPlacementIds.homeTopTicker), contains('tepa banner'));
     });
 
     testWidgets('нарх ўзгарса — янги нарх кўрсатилади; қайта тўлов ЎША clientRequestId билан (идемпотент)', (t) async {

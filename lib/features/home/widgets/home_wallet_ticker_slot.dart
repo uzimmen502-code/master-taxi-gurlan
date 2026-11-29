@@ -20,7 +20,11 @@ class HomeWalletTickerSlot extends StatelessWidget {
     this.onBannerCta,
     this.paidAds = const [],
     this.onOpenPaid,
+    this.paidEligible,
   });
+
+  /// [HomeInfoTicker.paidEligible] — ҳар алмашишда (вақт + фаол ҳудуд).
+  final bool Function(HomeTickerPaidAd ad, DateTime now)? paidEligible;
 
   /// Пуллик тепа банер рекламаси (эга 2026-11-29) — [HomeInfoTicker.paidAds].
   final List<HomeTickerPaidAd> paidAds;
@@ -46,6 +50,7 @@ class HomeWalletTickerSlot extends StatelessWidget {
             onCta: onBannerCta,
             paidAds: paidAds,
             onOpenPaid: onOpenPaid,
+            paidEligible: paidEligible,
           );
     return SizedBox(
       key: const ValueKey('slot_box'),

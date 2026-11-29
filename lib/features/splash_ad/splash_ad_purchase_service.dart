@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -77,14 +79,51 @@ abstract final class AdPlacementIds {
 
   /// Бош экран тепа банери (ҳамён/баннер жойи).
   static const homeTopTicker = 'home_top_ticker';
+
+  /// Бош экран реклама каруселлари банери (эга 2026-11-29): расм 1120×400 мажбурий, дўкон/бизнес ёки ҳавола,
+  /// ихтиёрий видео.
+  static const homeBanner = 'home_banner';
+}
+
+/// Бош экран банери чегаралари (сервер `HOME_BANNER_LIMITS` билан бир хил).
+abstract final class HomeBannerAdLimits {
+  static const videoTitle = 80;
+}
+
+/// Банер видеоси (ихтиёрий; AVAGram'да оддий реклама клипи бўлади — банер нархига киради, эга 2026-11-29 «а»).
+class HomeBannerVideo {
+  const HomeBannerVideo({
+    required this.videoUrl,
+    this.posterUrl = '',
+    required this.title,
+    this.ownerName = '',
+    this.socialConsent = false,
+  });
+
+  final String videoUrl;
+  final String posterUrl;
+  final String title;
+  final String ownerName;
+
+  /// Эга 2026-11-29: AVA'нинг расмий ижтимоий тармоқларига — фақат рекламачи розилиги билан (сукут — йўқ).
+  final bool socialConsent;
+
+  Map<String, Object?> toMap() => {
+        'videoUrl': videoUrl,
+        'posterUrl': posterUrl,
+        'title': title,
+        'ownerName': ownerName,
+        'socialConsent': socialConsent,
+      };
 }
 
 /// Тепа банер креативи чегаралари (сервер `TICKER_LIMITS` билан бир хил). CONFIRMED — эга 2026-11-29 «ҳа»:
-/// сарлавҳа 40, изоҳ 80, логотип 256×256, муддат 1/3/5/7 кун, ҳудуд туман/вилоят/республика; нархни админ қўяди
+/// сарлавҳа 40, изоҳ 35 (2026-11-29; аввал 80), логотип 256×256, муддат 1/3/5/7 кун, ҳудуд туман/вилоят/республика; нархни админ қўяди
 /// (тариф қўйилмагунча харид ёпиқ, эга «ок»).
+/// Изоҳ 80 → 35 (эга 2026-11-29 «маъқул»): банерда изоҳ 1 қатор — 80 белгининг кўпи кўринмас эди.
 abstract final class TickerAdLimits {
   static const title = 40;
-  static const caption = 80;
+  static const caption = 35;
 }
 
 /// Харид сўрови (сервер шакли).
@@ -102,7 +141,15 @@ class SplashAdPurchaseRequest {
     this.placement = AdPlacementIds.splash,
     this.title = '',
     this.caption = '',
+    this.publicId = '',
+    this.video,
   });
+
+  /// Бош экран банери: AVA ичидаги дўкон/бизнес доимий ҳаволаси ID си (`getMyShopLink`, телефонсиз); бўш — [linkUrl].
+  final String publicId;
+
+  /// Бош экран банери: ихтиёрий видео.
+  final HomeBannerVideo? video;
 
   final String clientRequestId;
   final int days;
@@ -130,9 +177,15 @@ class SplashAdPurchaseRequest {
         'areaLevel': areaLevel,
         if (areaLevel == 'district') 'districts': districts,
         if (areaLevel == 'region') 'regionId': regionId,
-        'creative': placement == AdPlacementIds.homeTopTicker
-            ? {'title': title, 'caption': caption, 'logoUrl': imageUrl, 'linkUrl': linkUrl}
-            : {'imageUrl': imageUrl, 'text': text, 'linkUrl': linkUrl},
+        'creative': switch (placement) {
+          AdPlacementIds.homeTopTicker => {'title': title, 'caption': caption, 'logoUrl': imageUrl, 'linkUrl': linkUrl},
+          AdPlacementIds.homeBanner => {
+              'imageUrl': imageUrl,
+              if (publicId.isNotEmpty) 'publicId': publicId else 'linkUrl': linkUrl,
+              if (video != null) 'video': video!.toMap(),
+            },
+          _ => {'imageUrl': imageUrl, 'text': text, 'linkUrl': linkUrl},
+        },
       };
 }
 
@@ -154,7 +207,11 @@ class SplashAdOrderView {
     this.text = '',
     this.placement = AdPlacementIds.splash,
     this.caption = '',
+    this.hasVideo = false,
   });
+
+  /// Бош экран банерида видео бор (сарлавҳаси — [text]).
+  final bool hasVideo;
 
   /// Сервер `placement` (эски жавобда йўқ = splash).
   final String placement;
@@ -194,6 +251,7 @@ class SplashAdOrderView {
         text: '${m['text'] ?? ''}',
         placement: '${m['placement'] ?? ''}'.isEmpty ? AdPlacementIds.splash : '${m['placement']}',
         caption: '${m['caption'] ?? ''}',
+        hasVideo: m['hasVideo'] == true,
       );
 }
 
@@ -268,4 +326,8 @@ class SplashAdPurchaseService {
     final urls = await (_storage ?? AdsStorageService()).uploadImages(ownerId: ownerPhone, images: [image]);
     return urls.first;
   }
+
+  /// Тайёр байтлар (бош экран банери — 1120×400 га кесилган) — ўша `ads/{телефон}/` йўли.
+  Future<String> uploadImageBytes({required String ownerPhone, required Uint8List bytes}) =>
+      uploadImage(ownerPhone: ownerPhone, image: XFile.fromData(bytes, name: 'banner.jpg', mimeType: 'image/jpeg'));
 }

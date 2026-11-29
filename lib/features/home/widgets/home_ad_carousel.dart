@@ -2,15 +2,11 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../../../core/geo/geo_context.dart';
-import '../../../core/geo/module_geo_policy.dart';
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
-import '../../tv_market/models/tv_clip.dart';
-import '../../tv_market/repositories/tv_clips_repository.dart';
-import '../../tv_market/widgets/tv_clip_poster.dart';
+import '../../ad_center/home_banner_paid.dart';
+import '../../ad_center/home_ticker_paid.dart' show homeTickerPaidUnits;
 import 'ava_section.dart' show kHomeSectionGap;
-import 'home_info_ticker.dart' show kHomeBannerArtAsset;
 
 /// Бош саҳифа реклама каруселлари (эга 2026-11-28): «Бозорлар», «Эълон ва хизматлар»,
 /// «Транспорт ва логистика» бўлимларидан кейин.
@@ -18,45 +14,34 @@ import 'home_info_ticker.dart' show kHomeBannerArtAsset;
 /// Айланиш механикаси — эски `PromoCarousel`дан (320d6867, 2026-06-19; 6be8a0a1 да
 /// олиб ташланган): виртуал чексиз `PageView`, ўнгдан чапга автоматик ўтиш, тегинилса
 /// тўхтайди. Фарқи: эски баннерлар кодда қотирилган 8 та модул эди; энди манба —
-/// пуллик реклама (AVAGram `tv_clips`, `category == 'ad'`, тариф «Реклама жойлашуви:
-/// Home» — `adTier` `home`/`premium`/`pro_max`, [TvClip.showsOnHome]).
+/// пуллик бош экран банери (эга 2026-11-29: расм 1120×400, кунлик тариф, модерация — `home_banner_paid`,
+/// [HomeBannerPaidAd]). 2026-11-28 даги манба (AVAGram Home тарифи клиплари) ажратилди — у тарифлар AVAGram'нинг
+/// бош экран бўлимидаги ўрнида қолади.
 ///
 /// [beforeServices] (эга 2026-11-29: «Агар реклама кўпайса Эълон ва Хизматлар бўлими олдига ҳам битта реклама
-/// банери қўш») — 4-карусел, фақат пуллик реклама [kHomeAdFourthCarouselMin] тадан кўп бўлганда кўринади.
+/// банери қўш») — 4-карусел. Эга 2026-11-29 (кейинроқ): «4-карусел реклама бўлмаганда ҳам намуна расмлар билан
+/// кўринсинми?» — «ҳа»: тўртала карусел доим кўринади (тақсимлаш тартиби — enum тартиби).
 enum HomeAdPlacement { markets, services, transport, beforeServices }
 
-/// 4-карусел ([HomeAdPlacement.beforeServices]) шу сондан бошлаб кўринади — ҳар карусел бошқа рекламадан
-/// бошлайди, бир вақтда такрор йўқ (PROPOSED 2026-11-29, эга тасдиғи кутилмоқда).
-const int kHomeAdFourthCarouselMin = 4;
+/// Айланишдаги улуш (эга 2026-11-29: «кўпроқ тўлаганга фоиз нисбатида устунлик», splash/тепа банер билан бир хил):
+/// бир туманга тушадиган кунлик тўлов (сервер ҳисоблайди). Аввалги манба — AVAGram Home тариф даражаси (1/2/3) эди.
+int homeAdWeight(HomeBannerPaidAd c) => c.weight < 1 ? 1 : c.weight;
 
-/// Реклама сонига қараб кўринадиган каруселлар (тартиб — бош саҳифадаги эмас, тақсимлаш тартиби).
-List<HomeAdPlacement> homeAdActivePlacements(int adCount) =>
-    adCount >= kHomeAdFourthCarouselMin
-        ? HomeAdPlacement.values
-        : const [HomeAdPlacement.markets, HomeAdPlacement.services, HomeAdPlacement.transport];
-
-bool homeAdPlacementVisible(HomeAdPlacement p, int adCount) =>
-    homeAdActivePlacements(adCount).contains(p);
-
-/// Айланишдаги улуш (CONFIRMED — эга 2026-11-29 «ҳа»): тариф даражаси — home 1, premium 2, pro_max 3
-/// (мавжуд [TvClip.adBoostWeight] жадвалидан −1; реклама нархи тариф бўйича ўсади).
-int homeAdWeight(TvClip c) {
-  final w = c.adBoostWeight - 1;
-  return w < 1 ? 1 : w;
-}
-
-/// Бир карусел ичидаги кетма-кетлик: smooth weighted round-robin (splash айланиши билан бир хил усул),
-/// кетма-кет бир хил слайд (айлана бўйича ҳам) битта қилинади — карусел ўзига ўзи «ўтмасин».
-List<TvClip> homeAdWeightedSequence(List<TvClip> bucket) {
+/// Бир карусел ичидаги кетма-кетлик: ҳар банер бир даврда ўз улушига тенг марта ([homeTickerPaidUnits] — ЭКУБ ва
+/// 100 гача кичрайтириш, тепа банер билан бир хил), smooth weighted round-robin; кетма-кет бир хил слайд (айлана
+/// бўйича ҳам) битта қилинади — карусел ўзига ўзи «ўтмасин».
+List<HomeBannerPaidAd> homeAdWeightedSequence(List<HomeBannerPaidAd> bucket) {
   if (bucket.length <= 1) return List.of(bucket);
   final list = [...bucket]..sort((a, b) => a.id.compareTo(b.id));
-  final total = list.fold<int>(0, (s, c) => s + homeAdWeight(c));
+  final units = homeTickerPaidUnits([for (final c in list) homeAdWeight(c)]);
+  final w = {for (var i = 0; i < list.length; i++) list[i].id: units[i]};
+  final total = units.fold<int>(0, (s, u) => s + u);
   final cw = {for (final c in list) c.id: 0};
-  final out = <TvClip>[];
+  final out = <HomeBannerPaidAd>[];
   for (var step = 0; step < total; step++) {
-    TvClip? best;
+    HomeBannerPaidAd? best;
     for (final c in list) {
-      cw[c.id] = cw[c.id]! + homeAdWeight(c);
+      cw[c.id] = cw[c.id]! + w[c.id]!;
       if (best == null || cw[c.id]! > cw[best.id]!) best = c;
     }
     cw[best!.id] = cw[best.id]! - total;
@@ -68,19 +53,19 @@ List<TvClip> homeAdWeightedSequence(List<TvClip> bucket) {
   return out;
 }
 
-/// Рекламаларни кўринадиган каруселларга тақсимлаш (эга 2026-11-29 «ким қанча реклама берса шунча карусел»):
-/// ҳар реклама ФАҚАТ битта каруселда (бир вақтда такрор йўқ); оғирроқ (қимматроқ тариф) реклама камроқ
-/// «қўшни» билан ўз каруселини бўлишади → кўпроқ кўринади.
-/// CONFIRMED (эга 2026-11-29 «ок»): реклама каруселлардан кам бўлса (1–2) — бир хил реклама барча каруселда
-/// ТАКРОРЛАНМАЙДИ: ҳар реклама биттадан каруселга (тартиб: markets → services → transport), қолганларида бўш
-/// рўйхат = «Реклама бериш» ўрни.
-Map<HomeAdPlacement, List<TvClip>> homeAdDistribution(List<TvClip> ads) {
-  final active = homeAdActivePlacements(ads.length);
+/// Банерларни каруселларга тақсимлаш (эга 2026-11-29 «ким қанча реклама берса шунча карусел»):
+/// ҳар банер ФАҚАТ битта каруселда (бир вақтда такрор йўқ); кўпроқ тўлаган банер камроқ «қўшни» билан ўз каруселини
+/// бўлишади → кўпроқ кўринади.
+/// CONFIRMED (эга 2026-11-29 «ок»): банер каруселлардан кам бўлса — бир хил банер барча каруселда ТАКРОРЛАНМАЙДИ:
+/// ҳар банер биттадан каруселга (тартиб: markets → services → transport → beforeServices), қолганларида бўш
+/// рўйхат = намуна расмлар.
+Map<HomeAdPlacement, List<HomeBannerPaidAd>> homeAdDistribution(List<HomeBannerPaidAd> ads) {
+  const active = HomeAdPlacement.values;
   final sorted = [...ads]..sort((a, b) {
       final w = homeAdWeight(b).compareTo(homeAdWeight(a));
       return w != 0 ? w : a.id.compareTo(b.id);
     });
-  final buckets = [for (final _ in active) <TvClip>[]];
+  final buckets = [for (final _ in active) <HomeBannerPaidAd>[]];
   final totals = List<int>.filled(active.length, 0);
   for (final c in sorted) {
     var best = 0;
@@ -98,102 +83,84 @@ Map<HomeAdPlacement, List<TvClip>> homeAdDistribution(List<TvClip> ads) {
   };
 }
 
-/// «Реклама бериш» ўрни: мегафон расми (banner_megaphone_v1.webp 400×312) нисбати.
-const double kHomeAdPlaceholderArtAspect = 400 / 312;
+/// Эга 2026-11-29: «банер кенглиги экран кенглигидан сал кичикроқ ва марказда жойлашсин, чап ва ўнг томондан
+/// ён томондаги банерлар чети кўриниб турсин». Карта эни = экран × [kHomeAdCardWidthFraction], нисбат
+/// [kHomeAdCardAspect] (эга расмлари 2000×715 ≈ 2,8:1), карталар орасида [kHomeAdCardGap].
+const double kHomeAdCardWidthFraction = 0.88;
+const double kHomeAdCardAspect = 2.8;
+const double kHomeAdCardGap = 8;
 
-/// Эга 2026-11-28 (2): мегафон баннернинг ЧАП четига ёпишган, бутун баландликни тўлдиради;
-/// эни = баландлик × нисбат, лекин тор экранда карта энининг шу улушидан ошмайди (матнга жой).
-const double kHomeAdPlaceholderArtMaxFraction = 0.4;
+/// Кенг экранда (веб/планшет) баннер ҳаддан катта бўлмасин (PROPOSED) — ён карталар кўпроқ кўринади.
+const double kHomeAdCardMaxWidth = 560;
 
-/// Эга 2026-11-28 (3): «Реклама бериш» ўрни splash НАМУНА реклама фони билан бир хил крем ранг
-/// (креатив `house_uz_Latn` фонидан олинган: юқори #FDEEDC → паст #FAE0C2). Фон ёруғ/тўқ
-/// мавзуда ўзгармайди, шунинг учун матн ранги ҳам қатъий тўқ.
-const Color kHomeAdPlaceholderBgTop = Color(0xFFFDEEDC);
-const Color kHomeAdPlaceholderBgBottom = Color(0xFFFAE0C2);
-const Color kHomeAdPlaceholderInk = Color(0xFF141414);
-
-/// Мегафон эни (карта ўлчамидан).
-double homeAdPlaceholderArtWidth(double cardWidth, double cardHeight) {
-  final natural = cardHeight * kHomeAdPlaceholderArtAspect;
-  final cap = cardWidth * kHomeAdPlaceholderArtMaxFraction;
-  return natural < cap ? natural : cap;
+/// Экран энидан карта эни.
+double homeAdCardWidth(double screenWidth) {
+  final w = screenWidth * kHomeAdCardWidthFraction;
+  return w < kHomeAdCardMaxWidth ? w : kHomeAdCardMaxWidth;
 }
 
-/// Битта слайд (UI маълумоти; манбадан мустақил — тестланади).
+/// Экран энидан карусел (карта) баландлиги.
+double homeAdCardHeight(double screenWidth) => homeAdCardWidth(screenWidth) / kHomeAdCardAspect;
+
+/// Расм юкланмаса — splash НАМУНА реклама фони билан бир хил крем ранг (эга 2026-11-28 (3);
+/// креатив `house_uz_Latn` фонидан: юқори #FDEEDC → паст #FAE0C2).
+const Color kHomeAdPlaceholderBgTop = Color(0xFFFDEEDC);
+const Color kHomeAdPlaceholderBgBottom = Color(0xFFFAE0C2);
+
+/// Эга 2026-11-29: «намуна учун реклама банерларига расмлар … ҳар бирига 4 тадан турлича»; эга берган 16 расм
+/// (1120×400 WebP). Устида «Бу ерда сизнинг рекламангиз бўлиши мумкин» ва ўнг пастда «Реклама бериш» тугмаси.
+/// Каруселда пуллик реклама бўлса намуналар кўринмайди.
+const int kHomeAdSamplesPerCarousel = 4;
+
+/// Намуна банердаги «Реклама бериш» тугмаси (эга 2026-11-29 «Б»): тўқ ярим шаффоф фон, баландлик 24.
+const Color kHomeAdSampleCtaBg = Color(0x8C000000);
+const double kHomeAdSampleCtaHeight = 24;
+
+List<String> homeAdSampleAssets(HomeAdPlacement p) {
+  final key = switch (p) {
+    HomeAdPlacement.markets => 'markets',
+    HomeAdPlacement.services => 'services',
+    HomeAdPlacement.transport => 'transport',
+    HomeAdPlacement.beforeServices => 'before_services',
+  };
+  return [
+    for (var i = 1; i <= kHomeAdSamplesPerCarousel; i++)
+      'assets/images/banners/home_ad_sample_${key}_$i.webp',
+  ];
+}
+
+/// Битта слайд (UI маълумоти; манбадан мустақил — тестланади): банер расми ва видео бор-йўқлиги.
 @immutable
 class HomeAdSlide {
   const HomeAdSlide({
     required this.id,
-    required this.title,
-    this.subtitle = '',
     this.imageUrl = '',
+    this.hasVideo = false,
   });
 
-  factory HomeAdSlide.fromClip(TvClip c) => HomeAdSlide(
-        id: c.id,
-        title: c.title,
-        subtitle: c.displayOwnerName(''),
-        imageUrl: c.posterUrl,
-      );
+  factory HomeAdSlide.fromBanner(HomeBannerPaidAd b) => HomeAdSlide(id: b.id, imageUrl: b.imageUrl, hasVideo: b.hasVideo);
 
   final String id;
-  final String title;
-  final String subtitle;
   final String imageUrl;
+  final bool hasVideo;
 }
 
-/// Каруселга тушадиган клиплар: фақат пуллик Home тарифидаги, ижро этиладиган реклама.
-List<TvClip> homeCarouselAds(Iterable<TvClip> clips) => [
-      for (final c in clips)
-        if (c.isAd && c.showsOnHome && c.isPlayable) c,
-    ];
-
-/// Жойлашув калити учун маълумот модели ҳозирча йўқ (`tv_clips`да placement майдони йўқ —
-/// қўшиш сервер+rules ўзгариши талаб қилади). Эга 2026-11-29: [homeAdDistribution] ҳар каруселга алоҳида
-/// рўйхат беради (такрорсиз; реклама кам бўлса — қолган каруселларда «Реклама бериш» ўрни). Бу функция фақат
-/// бир рўйхат ичидаги бошланғич слайдни беради.
+/// Эга 2026-11-29: [homeAdDistribution] ҳар каруселга алоҳида рўйхат беради (такрорсиз; банер кам бўлса — қолган
+/// каруселларда намуна расмлар). Бу функция фақат бир рўйхат ичидаги бошланғич слайдни беради.
 int homeAdCarouselStart(HomeAdPlacement placement, int count) =>
     count <= 0 ? 0 : placement.index % count;
 
-/// Учала карусел учун битта юклагич (бош саҳифа очилганда / тортиб янгилашда 1 сўров, 37-банд).
+/// Тўртала карусел учун битта юклагич (бош саҳифа очилганда / тортиб янгилашда 1 сўров, 37-банд).
+/// Манба (эга 2026-11-29): пуллик бош экран банерлари `home_banner_paid` — AVAGram клиплари эмас.
 class HomeAdCarouselFeed {
-  HomeAdCarouselFeed({Future<List<TvClip>> Function()? load}) : _load = load;
+  HomeAdCarouselFeed({Future<List<HomeBannerPaidAd>> Function()? load}) : _load = load;
 
-  final Future<List<TvClip>> Function()? _load;
+  final Future<List<HomeBannerPaidAd>> Function()? _load;
 
-  /// Эга 2026-11-29 «карусел сони чекланмасин»: аввалги 10 та чеклов олиб ташланди — ҳамма пуллик Home
-  /// рекламаси саҳифалаб юкланади ([collectAll]). [pageSize] — бир сўров.
-  static const pageSize = 30;
-
-  /// Фақат харажат/осилиш ҳимояси (37-банд; PROPOSED): муддати тугаган реклама `expireTvContent` да
-  /// `expired` бўлади, шунинг учун фаол пуллик реклама амалда бундан анча кам.
-  static const maxAds = 300;
-  static const maxPages = 20;
-
-  /// Саҳифалаб йиғиш (тестланади): [page] олдинги саҳифа ва кўрилган id'лар билан навбатдагисини беради.
-  static Future<List<TvClip>> collectAll(
-    Future<TvClipPage> Function(TvClipPage? prev, Set<String> seen) page, {
-    int maxAds = HomeAdCarouselFeed.maxAds,
-    int maxPages = HomeAdCarouselFeed.maxPages,
-  }) async {
-    final out = <TvClip>[];
-    final seen = <String>{};
-    TvClipPage? prev;
-    for (var i = 0; i < maxPages && out.length < maxAds; i++) {
-      final p = await page(prev, seen);
-      for (final c in p.clips) {
-        if (seen.add(c.id) && out.length < maxAds) out.add(c);
-      }
-      prev = p;
-      if (!p.hasMore || p.clips.isEmpty) break;
-    }
-    return out;
-  }
-
-  final ValueNotifier<List<TvClip>> ads = ValueNotifier(const []);
+  final ValueNotifier<List<HomeBannerPaidAd>> ads = ValueNotifier(const []);
 
   /// Биринчи юклаш тугадими (муваффақиятли ёки хато билан). Ундан олдин карусел скелет
-  /// кўрсатади — «Реклама бериш» ўрни ҳар очилишда бир лаҳза кўриниб, кейин рекламага
+  /// кўрсатади — намуна расмлар ҳар очилишда бир лаҳза кўриниб, кейин рекламага
   /// алмашиб «лип» этмасин (UI/UX аудит 2026-11-28).
   final ValueNotifier<bool> loaded = ValueNotifier(false);
   bool _loading = false;
@@ -201,17 +168,17 @@ class HomeAdCarouselFeed {
   Future<void> refresh() async {
     if (_loading) return;
     _loading = true;
-    // Тармоқ осилиб қолса ҳам скелет абадий турмасин — [loadedTimeout] дан кейин «Реклама бериш» ўрни.
+    // Тармоқ осилиб қолса ҳам скелет абадий турмасин — [loadedTimeout] дан кейин намуналар.
     final guard = loaded.value
         ? null
         : Timer(loadedTimeout, () {
             if (!_disposed) loaded.value = true;
           });
     try {
-      final clips = await (_load?.call() ?? _fetch());
-      if (!_disposed) ads.value = homeCarouselAds(clips);
+      final list = await (_load?.call() ?? HomeBannerPaidRepository().fetchForActiveArea());
+      if (!_disposed) ads.value = list;
     } catch (e) {
-      // Хато — аввалги рўйхат қолади (бўш бўлса — «Реклама бериш» ўрни).
+      // Хато — аввалги рўйхат қолади (бўш бўлса — намуна расмлар).
       debugPrint('[HomeAdCarousel] HOME_AD_CAROUSEL_LOAD_FAILED: $e');
     } finally {
       guard?.cancel();
@@ -223,22 +190,6 @@ class HomeAdCarouselFeed {
   static const loadedTimeout = Duration(seconds: 3);
   bool _disposed = false;
 
-  Future<List<TvClip>> _fetch() async {
-    // AVAGram бош саҳифа бўлими билан бир хил ҳудуд қоидаси (D-GEO-1) ва мавжуд индекслар.
-    final scope = GeoContext.homeScopeFor('tv_market');
-    final repo = TvClipsRepository();
-    final districtId = scope.level == GeoLevel.nation ? '' : scope.area.districtId;
-    return collectAll((prev, seen) => repo.fetchHomePage(
-          districtId: districtId,
-          limit: pageSize,
-          categories: const ['ad'],
-          excludeIds: seen,
-          nearbyCursor: prev?.nearbyCursor,
-          allCursor: prev?.allCursor,
-          nearbyExhausted: prev?.nearbyExhausted ?? false,
-        ));
-  }
-
   void dispose() {
     _disposed = true;
     ads.dispose();
@@ -246,13 +197,8 @@ class HomeAdCarouselFeed {
   }
 }
 
-/// Реклама слайди постери: карточка ичида [kHomeAdPosterInset] чет билан, бурчаги концентрик
-/// (бош саҳифа карточкалари расми билан бир хил тил — [kHomeLiteImageInset]).
-const double kHomeAdPosterWidth = 100;
-const double kHomeAdPosterInset = 6;
-
-/// Карусел: 0 реклама — «Бу ерда сизнинг рекламангиз…» + «Реклама бериш»; 1 — статик;
-/// N — ўнгдан чапга автоматик айланади (тегинилганда тўхтайди).
+/// Карусел: 0 реклама — 4 та намуна расм («Бу ерда сизнинг рекламангиз…» + «Реклама бериш»); 1 — статик;
+/// 2+ — ўнгдан чапга автоматик айланади (тегинилганда тўхтайди). Жорий карта марказда, ён карталар чети кўринади.
 class HomeAdCarousel extends StatefulWidget {
   const HomeAdCarousel({
     super.key,
@@ -260,6 +206,7 @@ class HomeAdCarousel extends StatefulWidget {
     required this.slides,
     required this.onOpen,
     required this.onAdvertise,
+    this.onVideo,
     this.interval = defaultInterval,
     this.resumeDelay = defaultResumeDelay,
     this.loading = false,
@@ -267,11 +214,6 @@ class HomeAdCarousel extends StatefulWidget {
 
   static const defaultInterval = Duration(seconds: 4);
   static const defaultResumeDelay = Duration(seconds: 8);
-
-  /// UI/UX аудит 2026-11-28: 104 → 112 — «Реклама бериш» матни 360 px экранда 3 қаторда тўлиқ
-  /// сиғади (аввал «…бўли…» деб кесиларди), постер 100×100. Матн масштаби 1.0 га қисилган
-  /// (эга 2026-11-28 «б»), шунинг учун баландлик қатъий.
-  static const height = 112.0;
 
   /// Биринчи юклаш тугамаган — скелет (бўш карта), [slides] эътиборсиз.
   final bool loading;
@@ -281,6 +223,9 @@ class HomeAdCarousel extends StatefulWidget {
 
   /// Слайд босилди — [slides] ичидаги индекс.
   final void Function(int index) onOpen;
+
+  /// «▶ Видео» босилди (эга 2026-11-29 «иккаласи ҳам») — [slides] ичидаги индекс; видеоси бор слайдларда.
+  final void Function(int index)? onVideo;
   final VoidCallback onAdvertise;
   final Duration interval;
 
@@ -303,7 +248,13 @@ class _HomeAdCarouselState extends State<HomeAdCarousel> {
   /// Жорий слайд (индикатор нуқталари учун).
   final ValueNotifier<int> _current = ValueNotifier(0);
 
-  int get _n => widget.slides.length;
+  /// Пуллик реклама йўқ — намуналар айланади.
+  bool get _samples => !widget.loading && widget.slides.isEmpty;
+
+  int get _n => _samples ? kHomeAdSamplesPerCarousel : widget.slides.length;
+
+  /// Контроллер шу [PageController.viewportFraction] билан яратилган (экран эни ўзгарса қайта).
+  double _fraction = 1;
 
   @override
   void initState() {
@@ -314,7 +265,13 @@ class _HomeAdCarouselState extends State<HomeAdCarousel> {
   @override
   void didUpdateWidget(HomeAdCarousel old) {
     super.didUpdateWidget(old);
-    if (old.slides.length != _n || old.interval != widget.interval) _setup();
+    final oldN = (!old.loading && old.slides.isEmpty) ? kHomeAdSamplesPerCarousel : old.slides.length;
+    if (oldN != _n ||
+        old.loading != widget.loading ||
+        (old.slides.isEmpty != widget.slides.isEmpty) ||
+        old.interval != widget.interval) {
+      _setup();
+    }
   }
 
   void _setup() {
@@ -322,10 +279,11 @@ class _HomeAdCarouselState extends State<HomeAdCarousel> {
     _startTimer?.cancel();
     _controller?.dispose();
     _controller = null;
-    if (_n < 2) return;
+    if (widget.loading || _n < 2) return;
     final start = homeAdCarouselStart(widget.placement, _n);
     _current.value = start;
-    _controller = PageController(initialPage: _virtualCycles * _n + start);
+    _controller = PageController(
+        initialPage: _virtualCycles * _n + start, viewportFraction: _fraction);
     // Учала карусел бир лаҳзада алмашмасин (кўз чалғимасин): жойлашув бўйича
     // interval × 0 / ⅓ / ⅔ кечикиш билан бошланади, кейин бир хил интервал.
     final offset = widget.interval * homeAdCarouselStagger(widget.placement);
@@ -375,47 +333,33 @@ class _HomeAdCarouselState extends State<HomeAdCarousel> {
     super.dispose();
   }
 
+  /// Экран эни ўзгарса (айланиш/веб ойна) контроллер янги улуш билан қайта яратилади, жорий слайд сақланади.
+  void _syncFraction(double fraction) {
+    if ((fraction - _fraction).abs() < 1e-6) return;
+    _fraction = fraction;
+    final old = _controller;
+    if (old == null) return;
+    final page = old.hasClients ? (old.page?.round() ?? old.initialPage) : old.initialPage;
+    _controller = PageController(initialPage: page, viewportFraction: fraction);
+    // Эски контроллер PageView'дан кейинги кадрда ажралади — шундан кейин ёпилади.
+    WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+  }
+
+  Widget _card(int idx) => _samples
+      ? _AdSampleCard(
+          index: idx,
+          asset: homeAdSampleAssets(widget.placement)[idx],
+          onAdvertise: widget.onAdvertise)
+      : HomeBannerAdCard(
+          key: ValueKey('home_ad_slide_${widget.slides[idx].id}'),
+          image: widget.slides[idx].imageUrl.isEmpty ? null : NetworkImage(widget.slides[idx].imageUrl),
+          hasVideo: widget.slides[idx].hasVideo,
+          onTap: () => widget.onOpen(idx),
+          onVideo: widget.onVideo == null ? null : () => widget.onVideo!(idx),
+        );
+
   @override
   Widget build(BuildContext context) {
-    final Widget body;
-    if (widget.loading) {
-      body = const _AdSkeleton();
-    } else if (_n == 0) {
-      body = _AdPlaceholder(onAdvertise: widget.onAdvertise);
-    } else if (_n == 1) {
-      body = _AdSlideCard(
-          slide: widget.slides.first, onTap: () => widget.onOpen(0));
-    } else {
-      body = Listener(
-        onPointerDown: _onDown,
-        onPointerUp: _onUp,
-        onPointerCancel: _onUp,
-        child: Stack(
-          children: [
-            PageView.builder(
-              key: const ValueKey('home_ad_carousel_pages'),
-              controller: _controller,
-              onPageChanged: (i) => _current.value = i % _n,
-              itemBuilder: (context, i) {
-                final idx = i % _n;
-                return _AdSlideCard(
-                    slide: widget.slides[idx], onTap: () => widget.onOpen(idx));
-              },
-            ),
-            // Индикатор (UI/UX аудит 2026-11-28: аввал N та реклама борлиги кўринмасди) — постер пастида,
-            // слайдлар билан бирга сурилмайди; босишни ўтказиб юборади.
-            Positioned(
-              left: kHomeAdPosterInset,
-              width: kHomeAdPosterWidth,
-              bottom: kHomeAdPosterInset + 6,
-              child: IgnorePointer(
-                child: Center(child: _AdDots(count: _n, current: _current)),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
     return Padding(
       key: ValueKey('home_ad_carousel_${widget.placement.name}'),
       // Эга 2026-11-29: бўлимлар орасида ҳаммасида бир хил 12 px.
@@ -423,7 +367,66 @@ class _HomeAdCarouselState extends State<HomeAdCarousel> {
       // Эга 2026-11-28 (б): ёзув телефон шрифти катталигидан қатъи назар бир хил ўлчамда.
       child: MediaQuery.withClampedTextScaling(
         maxScaleFactor: 1.0,
-        child: SizedBox(height: HomeAdCarousel.height, child: body),
+        child: LayoutBuilder(builder: (context, box) {
+          // Бош саҳифа 12/16 px ён ички чети ичида — ён карталар экран четигача кўриниши учун
+          // карусел экран энига чиқарилади (марказ бир хил, ички чет симметрик).
+          final screenW = MediaQuery.sizeOf(context).width;
+          final fullW = screenW > box.maxWidth ? screenW : box.maxWidth;
+          final cardW = homeAdCardWidth(fullW);
+          final h = cardW / kHomeAdCardAspect;
+          final cardLeft = (fullW - cardW) / 2;
+          _syncFraction((cardW + kHomeAdCardGap) / fullW);
+
+          final Widget body;
+          if (widget.loading) {
+            body = Center(child: SizedBox(width: cardW, child: const _AdSkeleton()));
+          } else if (_n == 1) {
+            body = Center(child: SizedBox(width: cardW, child: _card(0)));
+          } else {
+            body = Listener(
+              onPointerDown: _onDown,
+              onPointerUp: _onUp,
+              onPointerCancel: _onUp,
+              child: Stack(
+                children: [
+                  PageView.builder(
+                    key: ValueKey(_samples ? 'home_ad_carousel_samples' : 'home_ad_carousel_pages'),
+                    controller: _controller,
+                    onPageChanged: (i) => _current.value = i % _n,
+                    itemBuilder: (context, i) => Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: kHomeAdCardGap / 2),
+                      child: _card(i % _n),
+                    ),
+                  ),
+                  // Индикатор (UI/UX аудит 2026-11-28) — слайдлар билан сурилмайди, босишни ўтказади.
+                  // Намуна: карта чап пастида (матн тепада, тугма ўнгда); пуллик банер: ўнг тепада (пастда «▶ Видео» ва
+                  // «Реклама» белгиси).
+                  Positioned(
+                    left: _samples ? cardLeft + 10 : null,
+                    right: _samples ? null : cardLeft + 10,
+                    bottom: _samples ? 12 : null,
+                    top: _samples ? null : 10,
+                    child: IgnorePointer(
+                      child: Center(child: _AdDots(count: _n, current: _current)),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }
+          return SizedBox(
+            height: h,
+            child: OverflowBox(
+              minWidth: fullW,
+              maxWidth: fullW,
+              alignment: Alignment.center,
+              child: KeyedSubtree(
+                key: _samples ? const ValueKey('home_ad_placeholder') : null,
+                child: body,
+              ),
+            ),
+          );
+        }),
       ),
     );
   }
@@ -506,209 +509,212 @@ class _AdDots extends StatelessWidget {
   }
 }
 
-class _AdSlideCard extends StatelessWidget {
-  const _AdSlideCard({required this.slide, required this.onTap});
+/// Пуллик бош экран банери картаси (эга 2026-11-29): рекламачи расми бутун картада (1120×400, 2,8 : 1); ўнг пастда
+/// «Реклама» белгиси; видео бўлса — чап пастда «▶ Видео» тугмаси (босилса — видео), картанинг қолган қисми босилса —
+/// рекламачи саҳифаси («иккаласи ҳам»). Харид экранидаги намуна ҳам шу виджет ([image] — хотирадаги расм).
+class HomeBannerAdCard extends StatelessWidget {
+  const HomeBannerAdCard({super.key, this.image, this.hasVideo = false, this.onTap, this.onVideo});
 
-  final HomeAdSlide slide;
-  final VoidCallback onTap;
+  final ImageProvider? image;
+  final bool hasVideo;
+  final VoidCallback? onTap;
+  final VoidCallback? onVideo;
+
+  static const videoKey = ValueKey('home_ad_banner_video');
 
   @override
   Widget build(BuildContext context) {
     final c = context.ava;
-    final radius = BorderRadius.circular(AvaRadius.card);
+    final img = image;
     return Material(
-      key: ValueKey('home_ad_slide_${slide.id}'),
-      color: c.surface,
-      shape: RoundedRectangleBorder(
-          borderRadius: radius, side: BorderSide(color: c.line)),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // UI/UX аудит 2026-11-28: постер карточка ичида 6 px чет билан, концентрик бурчак — бош саҳифа
-            // карточкалари расми (100×64, шу чет) билан бир тил; чегара постер остида қолиб кетмайди.
-            Padding(
-              padding: const EdgeInsets.all(kHomeAdPosterInset),
-              child: ClipRRect(
-                key: ValueKey('home_ad_poster_${slide.id}'),
-                borderRadius:
-                    BorderRadius.circular(AvaRadius.card - kHomeAdPosterInset),
-                child: SizedBox(
-                  width: kHomeAdPosterWidth,
-                  child: slide.imageUrl.isEmpty
-                      ? ColoredBox(
-                          color: c.surface2,
-                          child: Icon(Icons.campaign_rounded,
-                              color: c.ink2, size: 32))
-                      : TvClipPoster(url: slide.imageUrl),
-                ),
-              ),
-            ),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    _AdChip(text: context.tr('tv_ad_label')),
-                    const SizedBox(height: 4),
-                    Flexible(
-                      child: Text(
-                        slide.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: AvaText.homeCardTitle.copyWith(color: c.ink),
-                      ),
-                    ),
-                    if (slide.subtitle.isNotEmpty)
-                      Text(
-                        slide.subtitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AvaText.homeCardCaption.copyWith(color: c.ink2),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.only(left: 4, right: 8),
-              child: Center(
-                  child: Icon(Icons.chevron_right_rounded,
-                      size: 24, color: c.ink3)),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _AdChip extends StatelessWidget {
-  const _AdChip({required this.text});
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.ava;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-          color: c.brandSoft, borderRadius: BorderRadius.circular(6)),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-        child: Text(text,
-            style: AvaText.homeCardCaption
-                .copyWith(color: c.brandText, fontSize: 11)),
-      ),
-    );
-  }
-}
-
-class _AdPlaceholder extends StatelessWidget {
-  const _AdPlaceholder({required this.onAdvertise});
-
-  final VoidCallback onAdvertise;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.ava;
-    final radius = BorderRadius.circular(AvaRadius.card);
-    return Material(
-      key: const ValueKey('home_ad_placeholder'),
       color: kHomeAdPlaceholderBgTop,
-      shape: RoundedRectangleBorder(
-          borderRadius: radius, side: BorderSide(color: c.line)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AvaRadius.card)),
       clipBehavior: Clip.antiAlias,
-      child: Ink(
-        key: const ValueKey('home_ad_placeholder_bg'),
-        decoration: const BoxDecoration(
+      child: Stack(fit: StackFit.expand, children: [
+        if (img != null)
+          Image(
+            image: img,
+            fit: BoxFit.cover,
+            errorBuilder: (_, __, ___) => const _CreamFallback(),
+          )
+        else
+          const _CreamFallback(),
+        Positioned.fill(
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(onTap: onTap),
+          ),
+        ),
+        Positioned(
+          right: 10,
+          bottom: 10,
+          child: IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(color: kHomeAdSampleCtaBg, borderRadius: BorderRadius.circular(AvaRadius.chip)),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                child: Text(context.tr('tv_ad_label'),
+                    style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600)),
+              ),
+            ),
+          ),
+        ),
+        if (hasVideo)
+          Positioned(
+            left: 10,
+            bottom: 10,
+            child: Material(
+              key: videoKey,
+              color: kHomeAdSampleCtaBg,
+              shape: const StadiumBorder(),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: onVideo,
+                child: SizedBox(
+                  height: kHomeAdSampleCtaHeight,
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 6, right: 10),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(Icons.play_arrow_rounded, size: 18, color: c.brand),
+                      const SizedBox(width: 2),
+                      Text(context.tr('home_ad_video'),
+                          style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600, height: 1.2)),
+                    ]),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ]),
+    );
+  }
+}
+
+class _CreamFallback extends StatelessWidget {
+  const _CreamFallback();
+
+  @override
+  Widget build(BuildContext context) => const DecoratedBox(
+        decoration: BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
             colors: [kHomeAdPlaceholderBgTop, kHomeAdPlaceholderBgBottom],
           ),
         ),
-        child: InkWell(
-          onTap: onAdvertise,
-          child: LayoutBuilder(
-            builder: (context, box) {
-              // Эга 2026-11-28: юқори баннердаги мегафон расми ЧАПДА, кўзгули (ўнгга — матнга қараган).
-              // Эга 2026-11-28 (2): чап четга ёпишган (ички ораликсиз), бутун баландликни тўлдиради,
-              // бурчакни картанинг Clip.antiAlias и кесади. Тор экранда энни чеклаганда даста томони
-              // (кўзгудан кейин — чап чет) кесилади, оғзи ва товуш чизиқлари кўринади.
-              final artW =
-                  homeAdPlaceholderArtWidth(box.maxWidth, box.maxHeight);
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  SizedBox(
-                    width: artW,
-                    child: Transform.flip(
-                      key: const ValueKey('home_ad_placeholder_art'),
-                      flipX: true,
-                      child: Image.asset(
-                        kHomeBannerArtAsset,
-                        fit: BoxFit.cover,
-                        // Кўзгудан олдинги чап = кўзгудан кейинги ўнг (оғиз томони) — шу сақланади.
-                        alignment: Alignment.centerLeft,
-                        errorBuilder: (_, __, ___) => Icon(
-                            Icons.campaign_rounded,
-                            size: 36,
-                            color: c.brandText),
+      );
+}
+
+/// Намуна баннер (эга 2026-11-29): эга расми бутун картада; чап тепада «Бу ерда сизнинг рекламангиз бўлиши
+/// мумкин», ўнг пастда «Реклама бериш» тугмаси. Карта ёки тугма босилса — «Реклама бериш» маркази.
+/// Расм устидаги матн ўқилиши учун чап тепадан қорайтириш (расм ранги ҳар хил).
+class _AdSampleCard extends StatelessWidget {
+  const _AdSampleCard({
+    required this.index,
+    required this.asset,
+    required this.onAdvertise,
+  });
+
+  final int index;
+  final String asset;
+  final VoidCallback onAdvertise;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.ava;
+    final title = context.tr('home_ad_slot_title');
+    return Material(
+      key: ValueKey('home_ad_sample_$index'),
+      color: kHomeAdPlaceholderBgTop,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AvaRadius.card)),
+      clipBehavior: Clip.antiAlias,
+      child: Semantics(
+        button: true,
+        label: title,
+        child: LayoutBuilder(
+          builder: (context, box) => Stack(
+            fit: StackFit.expand,
+            children: [
+              Image.asset(
+                asset,
+                key: ValueKey('home_ad_sample_image_$index'),
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [kHomeAdPlaceholderBgTop, kHomeAdPlaceholderBgBottom],
+                    ),
+                  ),
+                ),
+              ),
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment(0.3, 0.7),
+                    colors: [Color(0x99000000), Color(0x00000000)],
+                  ),
+                ),
+              ),
+              Positioned(
+                left: 12,
+                top: 10,
+                width: box.maxWidth * 0.66,
+                child: ExcludeSemantics(
+                  child: Text(
+                    title,
+                    key: ValueKey('home_ad_sample_title_$index'),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: AvaText.homeCardTitle.copyWith(
+                      color: Colors.white,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      height: 1.2,
+                      shadows: const [Shadow(color: Color(0x80000000), blurRadius: 4)],
+                    ),
+                  ),
+                ),
+              ),
+              Positioned.fill(
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: InkWell(onTap: onAdvertise),
+                ),
+              ),
+              // Эга 2026-11-29 «Б»: тўқ ярим шаффоф таблетка, оқ матн + бренд рангидаги «›»; матн 13 px ўзгармади,
+              // майдонча кичикроқ (баландлик 30 → 24, ён чет 14 → 10/6). Карта ўзи ҳам босилади — кичик тугма етарли.
+              Positioned(
+                right: 10,
+                bottom: 10,
+                child: Material(
+                  key: ValueKey('home_ad_sample_cta_$index'),
+                  color: kHomeAdSampleCtaBg,
+                  shape: const StadiumBorder(),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: onAdvertise,
+                    child: SizedBox(
+                      height: kHomeAdSampleCtaHeight,
+                      child: Padding(
+                        padding: const EdgeInsets.only(left: 10, right: 6),
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          Text(
+                            context.tr('home_ad_slot_cta'),
+                            maxLines: 1,
+                            style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600, height: 1.2),
+                          ),
+                          const SizedBox(width: 2),
+                          Icon(Icons.chevron_right_rounded, size: 18, color: c.brand),
+                        ]),
                       ),
                     ),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(0, 8, 12, 8),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          // UI/UX аудит 2026-11-28: 2 қатор 16 px да эга матни 360 px экранда кесиларди
-                          // («…бўли…») — 3 қатор, 15/1.2 (3 тилда тўлиқ сиғади).
-                          Flexible(
-                            child: Text(
-                              context.tr('home_ad_slot_title'),
-                              key: const ValueKey('home_ad_placeholder_title'),
-                              maxLines: 3,
-                              overflow: TextOverflow.ellipsis,
-                              style: AvaText.homeCardTitle.copyWith(
-                                  color: kHomeAdPlaceholderInk,
-                                  fontSize: 15,
-                                  height: 1.2),
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.centerLeft,
-                            child: FilledButton(
-                              key: const ValueKey('home_ad_placeholder_cta'),
-                              onPressed: onAdvertise,
-                              style: FilledButton.styleFrom(
-                                backgroundColor: c.brand,
-                                foregroundColor: c.brandInk,
-                                visualDensity: VisualDensity.compact,
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              ),
-                              child: Text(context.tr('home_ad_slot_cta'),
-                                  maxLines: 1),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              );
-            },
+                ),
+              ),
+            ],
           ),
         ),
       ),

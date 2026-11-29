@@ -177,6 +177,25 @@ class PendingShopLink {
     await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
   }
 
+  /// Иловадан (бош экран банери, эга 2026-11-29) дўкон/бизнес ҳаволасини очиш — веб/App Link билан ЎША йўл:
+  /// навбатга қўйилади ва [openIfAny] (resolve → дўкон экрани ёки «вақтинча мавжуд эмас»). [source] — статистика.
+  static Future<void> openPublicId(
+    BuildContext context,
+    String publicId, {
+    String source = 'home_banner',
+    Future<({String ownerPhone, String businessId, String restaurantId})?> Function(String publicId)? resolve,
+    void Function(Widget screen)? push,
+  }) async {
+    if (!_idRe.hasMatch(publicId)) {
+      _showUnavailable(context);
+      return;
+    }
+    _id = publicId;
+    _broken = false;
+    _source = source;
+    await openIfAny(context, resolve: resolve, push: push);
+  }
+
   static void _showUnavailable(BuildContext context) =>
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(context.tr('shop_unavailable'))));
 }

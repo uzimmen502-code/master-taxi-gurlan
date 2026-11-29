@@ -8,6 +8,13 @@ import '../../core/l10n/l10n_extension.dart';
 import '../../core/widgets/app_launch_splash.dart' show AppLaunchSplash;
 import '../../core/utils/formatters.dart';
 import '../../repositories/service_config_repository.dart';
+import '../../shared/widgets/wallet_topup_ui.dart' show openWalletTopUp;
+import '../ad_center/home_ticker_paid.dart' show HomeTickerPaidAd;
+import '../home/widgets/home_ad_carousel.dart' show HomeBannerAdCard;
+import '../home/widgets/home_info_ticker.dart' show HomeInfoTicker;
+import '../tv_market/services/tv_social.dart';
+import 'home_banner_image.dart';
+import 'home_banner_sources.dart';
 import 'splash_ad.dart';
 import 'splash_ad_purchase_service.dart';
 
@@ -61,7 +68,17 @@ class SplashBuyTexts {
     'quote': ['Нархни ҳисоблаш', 'Narxni hisoblaş', 'Рассчитать цену'],
     'confirm': ['Тўловни тасдиқланг', 'Tölovni tasdiqlang', 'Подтвердите оплату'],
     'total': ['Жами', 'Jami', 'Итого'],
-    'balance': ['Ҳамёнда', 'Hamyonda', 'В кошельке'],
+    'balance': ['Ҳамёнда (асосий баланс)', 'Hamyonda (asosiy balans)', 'В кошельке (основной баланс)'],
+    // Эга 2026-11-29 (аудит №4): қайси баланс ишлатилиши аниқ; рағбат бонуси бу ерда сарфланмайди.
+    'balanceNote': [
+      'Тўлов ҳамённинг асосий балансидан ечилади. Рағбат бонуслари реклама учун ишлатилмайди.',
+      'Tölov hamyonning asosiy balansidan yeçiladi. Rağbat bonuslari reklama uçun işlatilmaydi.',
+      'Оплата списывается с основного баланса кошелька. Поощрительные бонусы на рекламу не тратятся.',
+    ],
+    'missing': ['Етишмайди: {n}', 'Yetişmaydi: {n}', 'Не хватает: {n}'],
+    'topUp': ['Ҳамённи тўлдириш', 'Hamyonni töldiriş', 'Пополнить кошелёк'],
+    'preview': ['Банерда шундай кўринади', 'Bannerda şunday körinadi', 'Так будет выглядеть баннер'],
+    'previewTitle': ['Сарлавҳангиз', 'Sarlavhangiz', 'Ваш заголовок'],
     'pay': ['Ҳамёндан тўлаш', 'Hamyondan tölaş', 'Оплатить из кошелька'],
     'cancel': ['Бекор', 'Bekor', 'Отмена'],
     'insufficient': [
@@ -119,6 +136,53 @@ class SplashBuyTexts {
       'Квадратное изображение 256×256 px, PNG или JPG, до 200 КБ. Показывается небольшим справа в баннере.',
     ],
     'needTitle': ['Сарлавҳа ёзинг.', 'Sarlavha yozing.', 'Введите заголовок.'],
+    // Бош экран банери (эга 2026-11-29) — шу харид оқими, ўз креативи.
+    'bannerTitle': ['Бош экран банери', 'Boş ekran banneri', 'Баннер на главном экране'],
+    'bannerIntro': [
+      'Бош экрандаги реклама каруселларида айланади. Кўп тўлаганлар кўпроқ кўрсатилади.',
+      'Boş ekrandagi reklama karusellarida aylanadi. Köp tölaganlar köproq körsatiladi.',
+      'Показывается в рекламных каруселях главного экрана. Чем выше оплата, тем чаще показ.',
+    ],
+    'bannerImageTitle': ['Банер расми (мажбурий)', 'Banner rasmi (majburiy)', 'Изображение баннера (обязательно)'],
+    'bannerImageSpec': [
+      '1120×400 px (нисбат 2,8 : 1). Бошқа ўлчамдаги расм марказидан шу нисбатда кесилади. Матн ва логотипни четдан камида 60 px ичкарида жойлаштиринг.',
+      '1120×400 px (nisbat 2,8 : 1). Boşqa ölçamdagi rasm markazidan şu nisbatda kesiladi. Matn va logotipni çetdan kamida 60 px içkarida joylaştiring.',
+      '1120×400 px (соотношение 2,8 : 1). Изображение другого размера обрезается по центру. Текст и логотип размещайте не ближе 60 px к краю.',
+    ],
+    'needImage': ['Банер расмини танланг.', 'Banner rasmini tanlang.', 'Выберите изображение баннера.'],
+    'cropFailed': ['Расмни очиб бўлмади. Бошқа расм танланг.', 'Rasmni oçib bölmadi. Boşqa rasm tanlang.', 'Не удалось открыть изображение. Выберите другое.'],
+    'targetTitle': ['Банер босилганда очилади', 'Banner bosilganda oçiladi', 'При нажатии на баннер открывается'],
+    'targetLink': ['Ташқи ҳавола (сайт, Telegram, Instagram)', 'Taşqi havola (sayt, Telegram, Instagram)', 'Внешняя ссылка (сайт, Telegram, Instagram)'],
+    'targetNone': [
+      'AVA\'да дўконингиз ёки бизнес саҳифангиз топилмади — ташқи ҳавола киритинг.',
+      "AVA'da dökoningiz yoki biznes sahifangiz topilmadi — taşqi havola kiriting.",
+      'Магазин или страница бизнеса в AVA не найдены — укажите внешнюю ссылку.',
+    ],
+    'linkHint': ['https://…', 'https://…', 'https://…'],
+    'needTarget': ['Банер босилганда нима очилишини танланг.', 'Banner bosilganda nima oçilişini tanlang.', 'Выберите, что откроется при нажатии.'],
+    'needLink': ['Ҳавола https:// билан бошлансин.', 'Havola https:// bilan boşlansin.', 'Ссылка должна начинаться с https://.'],
+    'videoTitle': ['Видео (ихтиёрий)', 'Video (ixtiyoriy)', 'Видео (необязательно)'],
+    'videoNote': [
+      'Видео AVAGram\'да оддий реклама бўлиб, банер билан бир хил муддат ва ҳудудда кўринади. Алоҳида пул олинмайди. Банерда «▶ Видео» тугмаси пайдо бўлади.',
+      "Video AVAGram'da oddiy reklama bölib, banner bilan bir xil muddat va hududda körinadi. Alohida pul olinmaydi. Bannerda «▶ Video» tugmasi paydo böladi.",
+      'Видео показывается в AVAGram как обычная реклама — тот же срок и регион, что у баннера. Отдельная плата не берётся. На баннере появится кнопка «▶ Видео».',
+    ],
+    'videoAdd': ['Видео танлаш', 'Video tanlaş', 'Выбрать видео'],
+    'videoRemove': ['Видеосиз', 'Videosiz', 'Без видео'],
+    'videoName': ['Видео сарлавҳаси ({n} белги)', 'Video sarlavhasi ({n} belgi)', 'Заголовок видео ({n} символов)'],
+    'videoSocial': [
+      'Видеом AVA\'нинг расмий саҳифаларида ({n}) ҳам жойлансин',
+      "Videom AVA'ning rasmiy sahifalarida ({n}) ham joylansin",
+      'Разместить моё видео и на официальных страницах AVA ({n})',
+    ],
+    'videoWebOnly': [
+      'Видео фақат AVA иловасида (телефонда) қўшилади. Видеоли банер бериш учун иловадан фойдаланинг.',
+      'Video faqat AVA ilovasida (telefonda) qöşiladi. Videoli banner beriş uçun ilovadan foydalaning.',
+      'Видео добавляется только в приложении AVA (на телефоне). Чтобы разместить баннер с видео, воспользуйтесь приложением.',
+    ],
+    'needVideoTitle': ['Видео сарлавҳасини ёзинг.', 'Video sarlavhasini yozing.', 'Введите заголовок видео.'],
+    'videoUploadFailed': ['Видео юкланмади. Қайта уриниб кўринг.', 'Video yuklanmadi. Qayta urinib köring.', 'Не удалось загрузить видео. Попробуйте ещё раз.'],
+    'targetFailed': ['Дўкон ҳаволасини олиб бўлмади. Қайта уриниб кўринг.', 'Dökon havolasini olib bölmadi. Qayta urinib köring.', 'Не удалось получить ссылку на магазин. Попробуйте ещё раз.'],
   };
 
   static String of(String key, String lang, {Object? n}) {
@@ -127,6 +191,9 @@ class SplashBuyTexts {
     return n == null ? s : s.replaceAll('{n}', '$n');
   }
 }
+
+/// Тасдиқлаш ойнасидаги танлов.
+enum _Choice { pay, cancel, topUp }
 
 String _dayKey(DateTime d) =>
     '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
@@ -152,7 +219,37 @@ class SplashAdPurchaseScreen extends StatefulWidget {
     this.onAdminChat,
     this.myAdsBuilder,
     this.placement = AdPlacementIds.splash,
+    this.onTopUp,
+    this.bannerTargets,
+    this.bannerVideo,
+    this.cropBannerImage,
   });
+
+  /// Бош экран банери (эга 2026-11-29): рекламачининг AVA ичидаги дўкони/бизнеси; бўш — Firestore + `getMyShopLink`.
+  final HomeBannerTargets? bannerTargets;
+
+  /// Бош экран банери видеоси (танлаш/юклаш); бўш — AVAGram юклаш йўли.
+  final HomeBannerVideoSource? bannerVideo;
+
+  /// Расмни 1120×400 га кесиш (тестда алмаштирилади); бўш — [cropHomeBannerImage].
+  final Future<Uint8List?> Function(Uint8List source)? cropBannerImage;
+
+  bool get isBanner => placement == AdPlacementIds.homeBanner;
+
+  static const myAdsKey = Key('splash-buy-my-ads');
+  static const videoConsentKey = Key('splash-buy-video-consent');
+  static const videoWebNoteKey = Key('splash-buy-video-web-note');
+  static const bannerPreviewKey = Key('splash-buy-banner-preview');
+  static const bannerLinkKey = Key('splash-buy-banner-link');
+  static const videoTitleKey = Key('splash-buy-video-title');
+  static Key targetKey(String k) => Key('splash-buy-target-$k');
+
+  /// Пул етмаганда «Ҳамённи тўлдириш» (эга 2026-11-29): етишмаётган сумма билан. Берилмаса — мавжуд ягона йўл
+  /// `openWalletTopUp` (ҳамён экрани, сумма олдиндан ёзилган).
+  final void Function(BuildContext context, int missing)? onTopUp;
+
+  static const topUpKey = Key('splash-buy-topup');
+  static const previewKey = Key('splash-buy-preview');
 
   /// [AdPlacementIds] (эга 2026-11-29): `home_top_ticker` — шу оқим, креатив сарлавҳа/изоҳ/логотип/ҳавола.
   final String placement;
@@ -192,7 +289,25 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
   final _link = TextEditingController();
   final _title = TextEditingController();
   final _caption = TextEditingController();
+  final _videoTitle = TextEditingController();
   bool get _ticker => widget.isTicker;
+  bool get _banner => widget.isBanner;
+
+  // Бош экран банери.
+  late final HomeBannerTargets _targetsSrc = widget.bannerTargets ?? FirestoreHomeBannerTargets();
+  late final HomeBannerVideoSource _videoSrc = widget.bannerVideo ?? DefaultHomeBannerVideoSource();
+  List<HomeBannerTarget> _targets = const [];
+
+  /// Танланган: [HomeBannerTarget.key] ёки `link`; бўш — ҳали танланмаган.
+  String _target = '';
+  String _publicId = '';
+  String _publicIdFor = '';
+  PickedBannerVideo? _video;
+  HomeBannerVideo? _uploadedVideo;
+  double? _videoProgress;
+
+  /// Видео AVA'нинг расмий тармоқларига ҳам чиқсинми (эга 2026-11-29: рекламачи розилиги; сукут — йўқ).
+  bool _videoSocial = false;
 
   SplashAdPurchaseInfo? _info;
   bool _loadFailed = false;
@@ -215,6 +330,11 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
   void initState() {
     super.initState();
     if (widget.initialDistrictId.isNotEmpty) _districts.add(widget.initialDistrictId);
+    // Жонли намуна (эга 2026-11-29): ёзилгани заҳоти банер кўриниши янгиланади.
+    if (_ticker) {
+      _title.addListener(_onCreativeChanged);
+      _caption.addListener(_onCreativeChanged);
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
   }
 
@@ -224,7 +344,37 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
     _link.dispose();
     _title.dispose();
     _caption.dispose();
+    _videoTitle.dispose();
     super.dispose();
+  }
+
+  void _onCreativeChanged() {
+    if (mounted) setState(() {});
+  }
+
+  /// Тепа банер намунаси — ҳақиқий [HomeInfoTicker] (ўша баландлик, «Реклама» белгиси, қатор ҳисоби).
+  Widget _tickerPreview() {
+    final title = _title.text.trim();
+    final ad = HomeTickerPaidAd(
+      id: 'preview',
+      title: title.isEmpty ? _t('previewTitle') : title,
+      caption: _caption.text.trim(),
+    );
+    return Column(
+      key: SplashAdPurchaseScreen.previewKey,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(_t('preview'), style: const TextStyle(fontWeight: FontWeight.w600)),
+        const SizedBox(height: 8),
+        SizedBox(
+          height: HomeInfoTicker.height,
+          child: HomeInfoTicker.preview(
+            ad: ad,
+            previewLogo: _imageBytes == null ? null : MemoryImage(_imageBytes!),
+          ),
+        ),
+      ],
+    );
   }
 
   Future<void> _load() async {
@@ -238,6 +388,15 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
         if (info.today.isNotEmpty) _start = _parseDay(info.today);
       });
       if (!info.available) return;
+      if (_banner) {
+        final targets = await _targetsSrc.mine(widget.ownerPhone);
+        if (!mounted) return;
+        setState(() {
+          _targets = targets;
+          // Битта саҳифа бўлса — олдиндан танланган; ҳеч бири бўлмаса — ҳавола.
+          _target = targets.length == 1 ? targets.first.key : (targets.isEmpty ? 'link' : '');
+        });
+      }
       final regions = await _areas.regions(_lang);
       if (!mounted) return;
       setState(() => _regions = regions);
@@ -258,9 +417,20 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
   Future<void> _pick() async {
     final f = widget.pickImage != null
         ? await widget.pickImage!()
-        : await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: _ticker ? 512 : 1440, imageQuality: 80);
+        : await ImagePicker().pickImage(
+            source: ImageSource.gallery, maxWidth: _ticker ? 512 : (_banner ? 2240 : 1440), imageQuality: _banner ? 90 : 80);
     if (f == null) return;
-    final bytes = await f.readAsBytes();
+    var bytes = await f.readAsBytes();
+    if (_banner) {
+      // Эга 2026-11-29: банер 1120×400 (2,8 : 1) — марказидан кесилади, намунада айнан шундай кўринади.
+      final cropped = await (widget.cropBannerImage ?? cropHomeBannerImage)(bytes);
+      if (!mounted) return;
+      if (cropped == null) {
+        _snack(_t('cropFailed'));
+        return;
+      }
+      bytes = cropped;
+    }
     if (!mounted) return;
     setState(() {
       _image = f;
@@ -273,7 +443,12 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
 
   /// Клиент текшируви — фақат UX учун (сервер барибир текширади).
   String? _validate() {
-    if (_ticker) {
+    if (_banner) {
+      if (_imageBytes == null) return _t('needImage');
+      if (_target.isEmpty) return _t('needTarget');
+      if (_target == 'link' && !_link.text.trim().startsWith('https://')) return _t('needLink');
+      if (_video != null && _videoTitle.text.trim().isEmpty) return _t('needVideoTitle');
+    } else if (_ticker) {
       if (_title.text.trim().isEmpty) return _t('needTitle');
     } else if (_image == null && _text.text.trim().isEmpty) {
       return _t('needContent');
@@ -288,12 +463,16 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
   Future<SplashAdPurchaseRequest?> _request() async {
     if (_image != null && _uploadedUrl.isEmpty) {
       try {
-        _uploadedUrl = await _svc.uploadImage(ownerPhone: widget.ownerPhone, image: _image!);
+        // Банер — кесилган байтлар (1120×400); бошқалари — асл расм.
+        _uploadedUrl = _banner
+            ? await _svc.uploadImageBytes(ownerPhone: widget.ownerPhone, bytes: _imageBytes!)
+            : await _svc.uploadImage(ownerPhone: widget.ownerPhone, image: _image!);
       } catch (_) {
         _snack(_t('uploadFailed'));
         return null;
       }
     }
+    if (_banner) return _bannerRequest();
     return SplashAdPurchaseRequest(
       clientRequestId: _clientRequestId,
       days: _days,
@@ -310,6 +489,70 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
     );
   }
 
+  /// Бош экран банери сўрови: дўкон/бизнес ҳаволаси (бир марта олинади) ва ихтиёрий видео (бир марта юкланади —
+  /// нарх ўзгариб қайта сўралса ҳам қайта юкланмайди).
+  Future<SplashAdPurchaseRequest?> _bannerRequest() async {
+    var publicId = '';
+    if (_target != 'link') {
+      final t = _targets.where((x) => x.key == _target).firstOrNull;
+      if (t == null) {
+        _snack(_t('needTarget'));
+        return null;
+      }
+      if (_publicIdFor != t.key || _publicId.isEmpty) {
+        try {
+          _publicId = await _targetsSrc.publicIdFor(t);
+          _publicIdFor = t.key;
+        } catch (_) {
+          _publicId = '';
+        }
+        if (_publicId.isEmpty) {
+          _snack(_t('targetFailed'));
+          return null;
+        }
+      }
+      publicId = _publicId;
+    }
+    HomeBannerVideo? video;
+    final picked = _video;
+    if (picked != null) {
+      if (_uploadedVideo == null) {
+        try {
+          setState(() => _videoProgress = 0);
+          final up = await _videoSrc.upload(widget.ownerPhone, picked,
+              onProgress: (p) => mounted ? setState(() => _videoProgress = p) : null);
+          _uploadedVideo = HomeBannerVideo(videoUrl: up.videoUrl, posterUrl: up.posterUrl, title: '', ownerName: up.ownerName);
+        } catch (_) {
+          _snack(_t('videoUploadFailed'));
+          return null;
+        } finally {
+          if (mounted) setState(() => _videoProgress = null);
+        }
+      }
+      final u = _uploadedVideo!;
+      video = HomeBannerVideo(
+        videoUrl: u.videoUrl,
+        posterUrl: u.posterUrl,
+        title: _videoTitle.text.trim(),
+        ownerName: u.ownerName,
+        socialConsent: _videoSocial,
+      );
+    }
+    return SplashAdPurchaseRequest(
+      clientRequestId: _clientRequestId,
+      days: _days,
+      startDay: _dayKey(_start),
+      areaLevel: _level,
+      districts: _districts.toList()..sort(),
+      regionId: _regionId,
+      imageUrl: _uploadedUrl,
+      linkUrl: _target == 'link' ? _link.text.trim() : '',
+      placement: widget.placement,
+      publicId: publicId,
+      video: video,
+    );
+  }
+
   Future<void> _quoteAndPay() async {
     final err = _validate();
     if (err != null) {
@@ -323,8 +566,18 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
       var q = await _svc.quote(req);
       while (mounted) {
         setState(() => _busy = false); // диалог орқасида айланувчи белги йўқ
-        final ok = await _confirm(q);
-        if (ok != true || !mounted) return;
+        final choice = await _confirm(q);
+        if (!mounted) return;
+        if (choice == _Choice.topUp) {
+          final missing = q.amount - q.balance;
+          if (widget.onTopUp != null) {
+            widget.onTopUp!(context, missing);
+          } else {
+            await openWalletTopUp(Navigator.of(context), suggestedAmount: missing > 0 ? missing : null);
+          }
+          return;
+        }
+        if (choice != _Choice.pay) return;
         setState(() => _busy = true);
         try {
           await _svc.purchase(req, expectedAmount: q.amount);
@@ -348,7 +601,7 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
     }
   }
 
-  Future<bool?> _confirm(SplashAdQuote q) => showDialog<bool>(
+  Future<_Choice?> _confirm(SplashAdQuote q) => showDialog<_Choice>(
         context: context,
         builder: (c) => AlertDialog(
           title: Text(_t('confirm')),
@@ -357,19 +610,30 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
             const SizedBox(height: 6),
             Text('${_t('total')}: ${formatMoney(q.amount)}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 18)),
             Text('${_t('balance')}: ${formatMoney(q.balance)}'),
+            const SizedBox(height: 4),
+            Text(_t('balanceNote'), style: TextStyle(fontSize: 12, color: Theme.of(c).hintColor)),
             const SizedBox(height: 10),
-            if (!q.sufficient)
-              Text(_t('insufficient'), style: TextStyle(color: Theme.of(c).colorScheme.error))
-            else
+            if (!q.sufficient) ...[
+              Text(_t('insufficient'), style: TextStyle(color: Theme.of(c).colorScheme.error)),
+              Text(_t('missing', n: formatMoney(q.amount - q.balance)),
+                  style: TextStyle(color: Theme.of(c).colorScheme.error, fontWeight: FontWeight.w700)),
+            ] else
               Text(_t('moderation'), style: const TextStyle(fontSize: 12)),
           ]),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(c, false), child: Text(_t('cancel'))),
-            FilledButton(
-              key: SplashAdPurchaseScreen.payKey,
-              onPressed: q.sufficient ? () => Navigator.pop(c, true) : null,
-              child: Text(_t('pay')),
-            ),
+            TextButton(onPressed: () => Navigator.pop(c, _Choice.cancel), child: Text(_t('cancel'))),
+            if (!q.sufficient)
+              FilledButton(
+                key: SplashAdPurchaseScreen.topUpKey,
+                onPressed: () => Navigator.pop(c, _Choice.topUp),
+                child: Text(_t('topUp')),
+              )
+            else
+              FilledButton(
+                key: SplashAdPurchaseScreen.payKey,
+                onPressed: () => Navigator.pop(c, _Choice.pay),
+                child: Text(_t('pay')),
+              ),
           ],
         ),
       );
@@ -400,13 +664,17 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
     final info = _info;
     return Scaffold(
       appBar: AppBar(
-        title: Text(_t(_ticker ? 'tickerTitle' : 'title')),
+        title: Text(_t(_ticker ? 'tickerTitle' : _banner ? 'bannerTitle' : 'title')),
+        // Эга 2026-11-29 («тузат»): 360 px да «Менинг рекламаларим» матни сарлавҳани кесарди («Бош экран бан…») —
+        // энди белги-тугма (номи — подсказка ва экран ўқувчи учун), сарлавҳа тўлиқ кўринади.
         actions: [
-          TextButton(
+          IconButton(
+            key: SplashAdPurchaseScreen.myAdsKey,
+            tooltip: _t('myAds'),
+            icon: const Icon(Icons.campaign_outlined),
             onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
               builder: widget.myAdsBuilder ?? (_) => MySplashAdsScreen(service: _svc),
             )),
-            child: Text(_t('myAds')),
           ),
         ],
       ),
@@ -439,13 +707,154 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
     );
   }
 
+  /// Битта танлов қатори (дўкон / бизнес / ташқи ҳавола) — танлангани белгиланади.
+  Widget _targetTile(String key, IconData icon, String title) {
+    final on = _target == key;
+    return ListTile(
+      key: SplashAdPurchaseScreen.targetKey(key),
+      contentPadding: EdgeInsets.zero,
+      dense: true,
+      selected: on,
+      leading: Icon(icon),
+      title: Text(title),
+      trailing: Icon(on ? Icons.radio_button_checked : Icons.radio_button_unchecked),
+      onTap: _busy ? null : () => setState(() => _target = key),
+    );
+  }
+
+  /// Бош экран банери креативи: расм (1120×400, намуна — бош экрандаги картанинг ўзи), босилганда нима очилиши,
+  /// ихтиёрий видео.
+  List<Widget> _bannerCreative() {
+    final hint = Theme.of(context).hintColor;
+    final bytes = _imageBytes;
+    return [
+      _section(
+        _t('bannerImageTitle'),
+        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(_t('bannerImageSpec'), key: SplashAdPurchaseScreen.creativeSpecKey, style: TextStyle(fontSize: 12, color: hint)),
+          const SizedBox(height: 8),
+          if (bytes != null) ...[
+            Text(_t('preview'), style: const TextStyle(fontWeight: FontWeight.w600)),
+            const SizedBox(height: 6),
+            AspectRatio(
+              key: SplashAdPurchaseScreen.bannerPreviewKey,
+              aspectRatio: kHomeBannerImageAspect,
+              child: HomeBannerAdCard(image: MemoryImage(bytes), hasVideo: _video != null),
+            ),
+            const SizedBox(height: 8),
+          ],
+          OutlinedButton.icon(
+            onPressed: _busy ? null : _pick,
+            icon: const Icon(Icons.image_outlined),
+            label: Text(_t('image')),
+          ),
+        ]),
+      ),
+      _section(
+        _t('targetTitle'),
+        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (_targets.isEmpty) Text(_t('targetNone'), style: TextStyle(fontSize: 12, color: hint)),
+          for (final t in _targets)
+            _targetTile(t.key, t.isShop ? Icons.storefront_outlined : Icons.business_outlined, t.name),
+          if (_targets.isNotEmpty) _targetTile('link', Icons.link, _t('targetLink')),
+          if (_target == 'link')
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: TextField(
+                key: SplashAdPurchaseScreen.bannerLinkKey,
+                controller: _link,
+                keyboardType: TextInputType.url,
+                decoration: InputDecoration(
+                  labelText: _t('targetLink'),
+                  hintText: _t('linkHint'),
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+            ),
+        ]),
+      ),
+      // Эга 2026-11-29: вебда видео юклаб бўлмайди — фойдаланувчига айтилади (тугма ўрнида изоҳ).
+      if (!_videoSrc.supported)
+        _section(
+          _t('videoTitle'),
+          Text(_t('videoWebOnly'), key: SplashAdPurchaseScreen.videoWebNoteKey, style: TextStyle(fontSize: 12, color: hint)),
+        )
+      else
+        _section(
+          _t('videoTitle'),
+          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(_t('videoNote'), style: TextStyle(fontSize: 12, color: hint)),
+            const SizedBox(height: 8),
+            Row(children: [
+              OutlinedButton.icon(
+                onPressed: _busy
+                    ? null
+                    : () async {
+                        final v = await _videoSrc.pick();
+                        if (v != null && mounted) {
+                          setState(() {
+                            _video = v;
+                            _uploadedVideo = null;
+                          });
+                        }
+                      },
+                icon: const Icon(Icons.videocam_outlined),
+                label: Text(_video == null ? _t('videoAdd') : _video!.name),
+              ),
+              if (_video != null)
+                TextButton(
+                  onPressed: _busy
+                      ? null
+                      : () => setState(() {
+                            _video = null;
+                            _uploadedVideo = null;
+                          }),
+                  child: Text(_t('videoRemove')),
+                ),
+            ]),
+            if (_video != null) ...[
+              const SizedBox(height: 8),
+              TextField(
+                key: SplashAdPurchaseScreen.videoTitleKey,
+                controller: _videoTitle,
+                maxLength: HomeBannerAdLimits.videoTitle,
+                decoration: InputDecoration(
+                    labelText: _t('videoName', n: HomeBannerAdLimits.videoTitle), border: const OutlineInputBorder()),
+              ),
+              // Эга 2026-11-29: AVA'нинг расмий тармоқларига — фақат рекламачи розилиги билан (сукут — белгиланмаган;
+              // сервер `tv_social_publish` банер видеоси учун шу белгига қарайди).
+              CheckboxListTile(
+                key: SplashAdPurchaseScreen.videoConsentKey,
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                controlAffinity: ListTileControlAffinity.leading,
+                value: _videoSocial,
+                onChanged: _busy ? null : (v) => setState(() => _videoSocial = v ?? false),
+                title: Text(_t('videoSocial',
+                    n: [for (final id in TvSocial.adForced) context.tr(TvSocial.labelKey(id))].join(', '))),
+              ),
+              if (_videoProgress != null) ...[
+                const SizedBox(height: 6),
+                LinearProgressIndicator(value: _videoProgress),
+              ],
+            ],
+          ]),
+        ),
+    ];
+  }
+
   Widget _form(SplashAdPurchaseInfo info) {
     final districts = _districtsByRegion[_regionId] ?? const [];
     final perDay = info.perDay[_level];
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
       children: [
-        Text(_ticker ? _t('tickerIntro') : _t('intro', n: AppLaunchSplash.displayDuration.inSeconds),
+        Text(
+            _ticker
+                ? _t('tickerIntro')
+                : _banner
+                    ? _t('bannerIntro')
+                    : _t('intro', n: AppLaunchSplash.displayDuration.inSeconds),
             style: TextStyle(color: Theme.of(context).hintColor)),
         _section(
           _t('duration'),
@@ -524,6 +933,7 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
             decoration: InputDecoration(labelText: _t('tCaption', n: TickerAdLimits.caption), border: const OutlineInputBorder()),
           ),
         ],
+        if (_banner) ..._bannerCreative() else
         _section(
           _t(_ticker ? 'logoTitle' : 'imageTitle'),
           Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -560,19 +970,24 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
             ]),
           ]),
         ),
+        if (_ticker) ...[
+          const SizedBox(height: 16),
+          _tickerPreview(),
+        ],
         const SizedBox(height: 12),
-        if (!_ticker)
+        if (!_ticker && !_banner)
           TextField(
             key: SplashAdPurchaseScreen.textKey,
             controller: _text,
             maxLength: 140,
             decoration: InputDecoration(labelText: _t('text'), border: const OutlineInputBorder()),
           ),
-        TextField(
-          controller: _link,
-          keyboardType: TextInputType.url,
-          decoration: InputDecoration(labelText: _t('link'), border: const OutlineInputBorder()),
-        ),
+        if (!_banner)
+          TextField(
+            controller: _link,
+            keyboardType: TextInputType.url,
+            decoration: InputDecoration(labelText: _t('link'), border: const OutlineInputBorder()),
+          ),
         const SizedBox(height: 20),
         FilledButton(
           key: SplashAdPurchaseScreen.quoteKey,

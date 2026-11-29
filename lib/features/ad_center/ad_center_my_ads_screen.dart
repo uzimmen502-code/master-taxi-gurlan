@@ -11,6 +11,9 @@ import '../tv_market/models/tv_clip.dart';
 import '../tv_market/repositories/tv_clips_repository.dart';
 import 'ad_center_screen.dart' show AdPlacementKind, AdPlacementKindText;
 
+/// Бош экран банери видеоси клип ID си олди қўшимчаси (сервер `splash_ads.js` `bannerClipIdOf`).
+const String kHomeBannerClipPrefix = 'hb_';
+
 /// Тошкент куни `YYYY-MM-DD` (splash саналари ҳам шу кун бўйича).
 String adCenterDay(DateTime t) => t.toUtc().add(const Duration(hours: 5)).toIso8601String().substring(0, 10);
 
@@ -42,7 +45,11 @@ class AdCenterMyAd {
   /// Splash буюртмаси (мавжуд ҳолат қоидаси — [MySplashAdsScreenStatus]).
   factory AdCenterMyAd.fromSplash(SplashAdOrderView o, String today) => AdCenterMyAd(
         id: 'splash_${o.orderId}',
-        placement: o.placement == AdPlacementIds.homeTopTicker ? AdPlacementKind.homeTopTicker : AdPlacementKind.splash,
+        placement: switch (o.placement) {
+          AdPlacementIds.homeTopTicker => AdPlacementKind.homeTopTicker,
+          AdPlacementIds.homeBanner => AdPlacementKind.homeBanner,
+          _ => AdPlacementKind.splash,
+        },
         status: MySplashAdsScreenStatus.of(o, today),
         sortDay: o.startDay,
         title: o.text,
@@ -50,10 +57,11 @@ class AdCenterMyAd {
         splash: o,
       );
 
-  /// AVAGram реклама клипи: Home тарифлари — «Бош экран банери», қолгани — «AVAGram видео».
+  /// AVAGram реклама клипи — «AVAGram видео» (эга 2026-11-29: бош экран банери энди алоҳида расмли реклама; Home
+  /// тарифлари AVAGram'нинг бош экран бўлимидаги ўрнида қолади).
   factory AdCenterMyAd.fromClip(TvClip c, DateTime now) => AdCenterMyAd(
         id: 'clip_${c.id}',
-        placement: TvClip.homeAdTiers.contains(c.adTier) ? AdPlacementKind.homeBanner : AdPlacementKind.avagram,
+        placement: AdPlacementKind.avagram,
         status: adCenterClipStatus(c, now),
         sortDay: c.createdAt == null ? '' : adCenterDay(c.createdAt!),
         title: c.title,
@@ -81,8 +89,9 @@ List<AdCenterMyAd> adCenterMergeMyAds(
   final today = adCenterDay(now);
   final out = [
     for (final o in splash) AdCenterMyAd.fromSplash(o, today),
+    // Бош экран банери видеоси (`hb_{orderId}`, сервер `bannerClipIdOf`) — банер қаторининг ўзида, алоҳида эмас.
     for (final c in clips)
-      if (c.isAd) AdCenterMyAd.fromClip(c, now),
+      if (c.isAd && !c.id.startsWith(kHomeBannerClipPrefix)) AdCenterMyAd.fromClip(c, now),
   ];
   out.sort((a, b) {
     final d = b.sortDay.compareTo(a.sortDay);

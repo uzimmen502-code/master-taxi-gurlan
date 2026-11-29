@@ -10,7 +10,7 @@ import 'package:ava_gurlan/features/home/widgets/home_info_ticker.dart';
 import 'package:ava_gurlan/features/home/widgets/home_lite_cards.dart';
 import 'package:ava_gurlan/features/home/widgets/home_markets_block.dart';
 import 'package:ava_gurlan/features/markets/domain/market_taxonomy.dart';
-import 'package:ava_gurlan/features/tv_market/models/tv_clip.dart';
+import 'package:ava_gurlan/features/ad_center/home_banner_paid.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -28,7 +28,7 @@ Future<void> _loadInter() async {
 Map<String, dynamic> _lang(String l) =>
     jsonDecode(File('assets/lang/$l.json').readAsStringSync()) as Map<String, dynamic>;
 
-HomeAdSlide _s(String id) => HomeAdSlide(id: id, title: 'T$id', subtitle: 'S$id');
+HomeAdSlide _s(String id) => HomeAdSlide(id: id);
 
 /// Lang калити ўрнига ҳақиқий матн (тестда AppLocalizations йўқ — `tr` калитни қайтаради).
 Future<void> _pump(WidgetTester t, Widget child, {double width = 360, double scale = 1.0}) async {
@@ -47,7 +47,7 @@ Widget _app(Widget child, {double width = 360, double scale = 1.0}) => MaterialA
 
 void main() {
   group('реклама каруселлари', () {
-    testWidgets('матн масштаби 1.0 га қисилган (1.3 да ҳам) ва баландлик қатъий', (t) async {
+    testWidgets('матн масштаби 1.0 га қисилган (1.3 да ҳам) ва баландлик экран энидан (2,8:1)', (t) async {
       for (final slides in [const <HomeAdSlide>[], [_s('a')], [_s('a'), _s('b')]]) {
         await _pump(t, 
           HomeAdCarousel(placement: HomeAdPlacement.markets, slides: slides, onOpen: (_) {}, onAdvertise: () {}),
@@ -57,7 +57,7 @@ void main() {
         final text = find.byType(Text).first;
         expect(MediaQuery.textScalerOf(t.element(text)).scale(10), 10);
         final box = t.getSize(find.byKey(const ValueKey('home_ad_carousel_markets')));
-        expect(box.height, HomeAdCarousel.height + kHomeSectionGap, reason: 'юқори чет 12 (эга 2026-11-29) + карта');
+        expect(box.height, closeTo(homeAdCardHeight(360) + kHomeSectionGap, 0.01), reason: 'юқори чет 12 (эга 2026-11-29) + карта');
         await t.pumpWidget(const SizedBox());
       }
     });
@@ -88,7 +88,7 @@ void main() {
           onOpen: (_) {},
           onAdvertise: () {}));
       expect(t.takeException(), isNull);
-      expect(t.getSize(find.byKey(const ValueKey('home_ad_dots'))).width, lessThanOrEqualTo(kHomeAdPosterWidth));
+      expect(t.getSize(find.byKey(const ValueKey('home_ad_dots'))).width, lessThanOrEqualTo(120));
       await t.pumpWidget(const SizedBox());
     });
 
@@ -101,7 +101,7 @@ void main() {
       expect(t.takeException(), isNull);
       expect(find.byKey(const ValueKey('home_ad_dots_counter')), findsOneWidget);
       expect(find.byKey(const ValueKey('home_ad_dot_0')), findsNothing);
-      expect(t.getSize(find.byKey(const ValueKey('home_ad_dots'))).width, lessThanOrEqualTo(kHomeAdPosterWidth));
+      expect(t.getSize(find.byKey(const ValueKey('home_ad_dots'))).width, lessThanOrEqualTo(120));
       await t.pumpWidget(const SizedBox());
     });
 
@@ -117,7 +117,7 @@ void main() {
       await _pump(t, HomeAdCarousel(
           placement: HomeAdPlacement.services, slides: [_s('a'), _s('b'), _s('c')], onOpen: (_) {}, onAdvertise: () {}));
       Finder slide(String id) => find.byKey(ValueKey('home_ad_slide_$id'));
-      bool visible(String id) => slide(id).evaluate().isNotEmpty && (t.getTopLeft(slide(id)).dx - 16).abs() < 1;
+      bool visible(String id) => slide(id).evaluate().isNotEmpty && (t.getCenter(slide(id)).dx - 180).abs() < 1;
       expect(visible('b'), isTrue);
       await t.pump(const Duration(milliseconds: 900));
       expect(visible('b'), isTrue, reason: '¼ × 4 с = 1 с ҳали ўтмади (эга 2026-11-29: 4 карусел)');
@@ -136,7 +136,7 @@ void main() {
     });
 
     test('HomeAdCarouselFeed.loaded: муваффақият ва хатода true', () async {
-      final ok = HomeAdCarouselFeed(load: () async => <TvClip>[]);
+      final ok = HomeAdCarouselFeed(load: () async => <HomeBannerPaidAd>[]);
       expect(ok.loaded.value, isFalse);
       await ok.refresh();
       expect(ok.loaded.value, isTrue);
@@ -148,7 +148,7 @@ void main() {
     });
 
     testWidgets('тармоқ осилса — loadedTimeout дан кейин скелет ёпилади', (t) async {
-      final never = HomeAdCarouselFeed(load: () => Future<List<TvClip>>.delayed(const Duration(hours: 1), () => []));
+      final never = HomeAdCarouselFeed(load: () => Future<List<HomeBannerPaidAd>>.delayed(const Duration(hours: 1), () => []));
       never.refresh();
       await t.pump(HomeAdCarouselFeed.loadedTimeout - const Duration(milliseconds: 1));
       expect(never.loaded.value, isFalse);
@@ -159,7 +159,7 @@ void main() {
     });
 
     for (final width in [360.0, 412.0]) {
-      testWidgets('«Реклама бериш» матни 3 тилда КЕСИЛМАЙДИ ($width px, Inter)', (t) async {
+      testWidgets('намуна баннер матни 3 тилда 2 қаторда КЕСИЛМАЙДИ ($width px, Inter)', (t) async {
         await _loadInter();
         for (final l in ['uz_Cyrl', 'uz_Latn', 'ru']) {
           final title = _lang(l)['home_ad_slot_title'] as String;
@@ -167,14 +167,14 @@ void main() {
           await _pump(t, 
               HomeAdCarousel(placement: HomeAdPlacement.markets, slides: const [], onOpen: (_) {}, onAdvertise: () {}),
               width: width);
-          final w = t.getSize(find.byKey(const ValueKey('home_ad_placeholder_title'))).width;
-          final style = t.widget<Text>(find.byKey(const ValueKey('home_ad_placeholder_title'))).style!;
+          final w = t.getSize(find.byKey(const ValueKey('home_ad_sample_title_0'))).width;
+          final style = t.widget<Text>(find.byKey(const ValueKey('home_ad_sample_title_0'))).style!;
           final tp = TextPainter(
             text: TextSpan(text: title, style: style.copyWith(fontFamily: 'Inter')),
             textDirection: TextDirection.ltr,
-            maxLines: 3,
+            maxLines: 2,
           )..layout(maxWidth: w);
-          expect(tp.didExceedMaxLines, isFalse, reason: '$l: «$title» $w px да 3 қаторга сиғиши керак');
+          expect(tp.didExceedMaxLines, isFalse, reason: '$l: «$title» $w px да 2 қаторга сиғиши керак');
           tp.dispose();
           await t.pumpWidget(const SizedBox());
         }

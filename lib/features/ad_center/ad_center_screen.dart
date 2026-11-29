@@ -7,7 +7,6 @@ import '../../core/widgets/app_launch_splash.dart' show AppLaunchSplash;
 import '../splash_ad/splash_ad_actions.dart';
 import '../splash_ad/splash_ad_purchase_screen.dart' show SplashBuyTexts;
 import '../splash_ad/splash_ad_purchase_service.dart';
-import '../tv_market/models/tv_clip.dart';
 import '../tv_market/screens/tv_publish_screen.dart';
 import '../tv_market/services/tv_ad_service.dart';
 import 'ad_center_my_ads_screen.dart';
@@ -17,8 +16,8 @@ import 'ad_center_my_ads_screen.dart';
 ///   * [AdPlacementKind.splash] — `SplashAdPurchaseScreen` (`splash_ads.js`, кунлик тариф × ҳудуд, ҳамён, модерация);
 ///   * [AdPlacementKind.homeTopTicker] — ўша `SplashAdPurchaseScreen`, жой `home_top_ticker` (эга 2026-11-29 «қўш»;
 ///     ўз тарифи, креатив — сарлавҳа/изоҳ/логотип/ҳавола);
-///   * [AdPlacementKind.homeBanner] — AVAGram пуллик реклама, тариф Home олдиндан танланган (`publishTvAd`;
-///     `home`/`premium`/`pro_max` клиплари бош экран каруселларига тушади — [TvClip.homeAdTiers]);
+///   * [AdPlacementKind.homeBanner] — эга 2026-11-29: ўша `SplashAdPurchaseScreen`, жой `home_banner` (расм 1120×400
+///     мажбурий, дўкон/бизнес ёки ҳавола, ихтиёрий видео; кунлик тариф). Аввалги AVAGram Home тарифи йўли ажратилди;
 ///   * [AdPlacementKind.avagram] — AVAGram пуллик реклама (ҳамма тарифлар).
 /// Нарх «...дан» — ўша оқимлар ишлатадиган манбалардан (сервер `splashAdGetPurchaseInfo`, `settings/app.tvAdPricing`),
 /// клиент ўзи нарх ўйлаб топмайди; якуний нарх тўловдан олдин сервер ҳисоблайди.
@@ -42,6 +41,7 @@ extension AdPlacementKindText on AdPlacementKind {
   String? get serverPlacement => switch (this) {
         AdPlacementKind.splash => AdPlacementIds.splash,
         AdPlacementKind.homeTopTicker => AdPlacementIds.homeTopTicker,
+        AdPlacementKind.homeBanner => AdPlacementIds.homeBanner,
         _ => null,
       };
 }
@@ -134,6 +134,7 @@ class _AdCenterScreenState extends State<AdCenterScreen> {
   // Нархлар алоҳида юкланади: бири йиқилса, бошқаси барибир кўринади.
   final Map<String, SplashAdPurchaseInfo> _splash = {};
   final Set<String> _splashFailed = {};
+  final Set<String> _splashNeedLogin = {};
   ({Map<String, Map<int, int>> pricing, Map<String, num> scope})? _tv;
   bool _tvFailed = false;
 
@@ -149,12 +150,14 @@ class _AdCenterScreenState extends State<AdCenterScreen> {
         Scrollable.ensureVisible(ctx, alignment: 0.5, duration: Duration.zero);
       }
     });
-    for (final p in const [AdPlacementIds.splash, AdPlacementIds.homeTopTicker]) {
+    for (final p in const [AdPlacementIds.splash, AdPlacementIds.homeTopTicker, AdPlacementIds.homeBanner]) {
       _src.splashInfo(p).then((v) {
         if (mounted) setState(() => _splash[p] = v);
       }, onError: (Object e) {
         debugPrint('[AdCenter] AD_CENTER_SPLASH_INFO_FAILED $p: $e');
-        if (mounted) setState(() => _splashFailed.add(p));
+        // Кирмаган фойдаланувчи (эга 2026-11-29, аудит №15): «Нархни кўриш учун рўйхатдан ўтинг».
+        final needLogin = e is SplashAdPurchaseError && e.code.toUpperCase() == 'UNAUTHENTICATED';
+        if (mounted) setState(() => (needLogin ? _splashNeedLogin : _splashFailed).add(p));
       });
     }
     _src.tvPricing().then((v) {
@@ -171,7 +174,9 @@ class _AdCenterScreenState extends State<AdCenterScreen> {
     switch (k) {
       case AdPlacementKind.splash:
       case AdPlacementKind.homeTopTicker:
+      case AdPlacementKind.homeBanner:
         final p = k.serverPlacement!;
+        if (_splashNeedLogin.contains(p)) return context.tr('adc_price_need_login');
         if (_splashFailed.contains(p)) return context.tr('adc_price_unknown');
         final info = _splash[p];
         if (info == null) return null;
@@ -179,7 +184,6 @@ class _AdCenterScreenState extends State<AdCenterScreen> {
         final from = adCenterSplashFrom(info);
         if (from == null) return context.tr('adc_price_unknown');
         return context.tr('adc_price_per_day').replaceAll('{price}', formatMoney(from));
-      case AdPlacementKind.homeBanner:
       case AdPlacementKind.avagram:
         if (_tvFailed) return context.tr('adc_price_unknown');
         final tv = _tv;
@@ -187,7 +191,7 @@ class _AdCenterScreenState extends State<AdCenterScreen> {
         final from = adCenterTvFrom(
           tv.pricing,
           tv.scope,
-          k == AdPlacementKind.homeBanner ? TvClip.homeAdTiers : tvAdTiers,
+          tvAdTiers,
         );
         if (from == null) return context.tr('adc_price_unknown');
         return context
@@ -208,16 +212,13 @@ class _AdCenterScreenState extends State<AdCenterScreen> {
     switch (k) {
       case AdPlacementKind.splash:
       case AdPlacementKind.homeTopTicker:
+      case AdPlacementKind.homeBanner:
         await openSplashAdvertise(
           nav,
           lang: context.contentLang,
           myAdsBuilder: (_) => const AdCenterMyAdsScreen(),
           placement: k.serverPlacement!,
         );
-      case AdPlacementKind.homeBanner:
-        await nav.push(MaterialPageRoute<void>(
-          builder: (_) => const TvPublishScreen(adPlacement: TvPublishScreen.adPlacementHomeBanner),
-        ));
       case AdPlacementKind.avagram:
         await nav.push(MaterialPageRoute<void>(
           builder: (_) => const TvPublishScreen(adPlacement: TvPublishScreen.adPlacementAvagram),

@@ -292,6 +292,12 @@ class SplashAdTexts {
     'uz_Latn': 'Salom! Ilova oçilişidagi (splash) reklamani bermoqçiman.',
     'ru': 'Здравствуйте! Хочу разместить рекламу на заставке приложения.',
   };
+  // Эга 2026-11-29 (аудит №12): тепа банердан келганда қоралама тепа банер ҳақида.
+  static const Map<String, String> _chatDraftTicker = {
+    'uz_Cyrl': 'Салом! Бош экран тепа банерига реклама бермоқчиман.',
+    'uz_Latn': 'Salom! Boş ekran tepa banneriga reklama bermoqçiman.',
+    'ru': 'Здравствуйте! Хочу разместить рекламу в верхнем баннере главного экрана.',
+  };
   static const Map<String, String> _needLogin = {
     'uz_Cyrl': 'Реклама бериш учун рўйхатдан ўтинг.',
     'uz_Latn': "Reklama beriş uçun röyxatdan öting.",
@@ -319,6 +325,8 @@ class SplashAdTexts {
   static String advertise(String lang) => _of(_advertise, lang);
   static String tapHint(String lang) => _of(_tapHint, lang);
   static String adLabel(String lang) => _of(_adLabel, lang);
-  static String chatDraft(String lang) => _of(_chatDraft, lang);
+  /// [placement] — `AdPlacementIds` (`splash` | `home_top_ticker`).
+  static String chatDraft(String lang, {String placement = 'splash'}) =>
+      _of(placement == 'home_top_ticker' ? _chatDraftTicker : _chatDraft, lang);
   static String needLogin(String lang) => _of(_needLogin, lang);
 }

@@ -43,7 +43,7 @@ Future<void> openSplashAdvertise(
     case SplashAdvertiseTarget.purchase:
       final id = canonicalPhoneId(phone);
       void openChat() {
-        final draft = SplashAdTexts.chatDraft(lang);
+        final draft = SplashAdTexts.chatDraft(lang, placement: placement);
         nav.push(MaterialPageRoute<void>(
           builder: (_) => chatBuilder != null ? chatBuilder(id, draft) : ChatScreen(targetPhone: id, initialDraft: draft),
         ));

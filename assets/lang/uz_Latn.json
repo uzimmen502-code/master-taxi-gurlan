@@ -6554,6 +6554,8 @@
   "home_badge_vacancy": "Vakansiya",
   "home_ad_slot_title": "Bu yerda sizning reklamangiz bölişi mumkin",
   "home_ad_slot_cta": "Reklama beriş",
+  "home_ad_video": "Video",
+  "home_ad_video_unavailable": "Video hozirça mavjud emas.",
   "ins_home_section": "Avtomobil suğurtasi",
   "ins_home_title": "Maşinangizni suğurtalang",
   "ins_home_caption": "OSAGO ilovada: ariza, tölov hamyondan, polis telefonda",
@@ -6890,7 +6892,7 @@
   "adc_splash_name": "Ilova oçilganda",
   "adc_splash_where": "Ilova oçilganda {n} soniya butun ekranda körinadi. Köp tölaganlar köproq körsatiladi.",
   "adc_home_name": "Boş ekran banneri",
-  "adc_home_where": "Boş ekrandagi reklama karusellarida aylanadi. Videongiz posteri banner böladi, bosilsa video oçiladi.",
+  "adc_home_where": "Boş ekrandagi reklama karusellarida aylanadi. Rasm 1120×400, bosilsa dökoningiz yoki havolangiz oçiladi. Xohlasangiz video ham qöşasiz — u AVAGram'da çiqadi.",
   "adc_avagram_name": "AVAGram video",
   "adc_avagram_where": "AVAGram video lentasida va «Reklama va E'lonlar» bölimida körinadi.",
   "adc_price_per_day": "kuniga {price}dan",
@@ -6905,6 +6907,7 @@
   "adc_until": "{date} gaça",
   "adc_views": "Körişlar: {n}",
   "adc_ticker_name": "Boş ekran tepa banneri",
-  "adc_ticker_where": "Boş ekran tepasidagi sariq bannerda navbat bilan körinadi: sarlavha, izoh va logotipingiz.",
+  "adc_ticker_where": "Boş ekran tepasidagi bannerda navbat bilan körinadi: sarlavha, izoh va logotipingiz.",
+  "adc_price_need_login": "Narxni köriş uçun röyxatdan öting",
   "qrl_web_limit_note": "Bitta raqam bilan {max} tagaça kompyuterda kiriş mumkin; undan oşsa — eng eski kiriş yopiladi."
 }

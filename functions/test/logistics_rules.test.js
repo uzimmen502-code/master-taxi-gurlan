@@ -42,6 +42,10 @@ async function main() {
     });
     await db.collection('shipments').doc('s1').collection('private').doc('secrets').set({ qrSecret: 'abc' });
     await db.collection('shipments').doc('s1').collection('private').doc('internal').set({ platformShare: 48000 });
+    // Qabul qiluvchi xarita nuqtasi (ega 2026-11-29) — faqat callable orqali.
+    await db.collection('shipments').doc('s1').collection('private').doc('recipient_location')
+      .set({ lat: 41.856, lng: 60.391, source: 'map_pin', setBy: OWNER });
+    await db.collection('shipments').doc('s1').update({ recipientLocationMeta: { set: true, source: 'map_pin' } });
     await db.collection('custody_events').doc('e1').set({
       shipmentId: 's1', ownerId: OWNER, from: { kind: 'sender', id: OWNER }, to: { kind: 'provider', id: K1 }, kind: 'pickup',
     });
@@ -100,6 +104,17 @@ async function main() {
     await assertFails(k1.collection('shipments').doc('s1').collection('private').doc('secrets').get());
     await assertFails(owner.collection('shipments').doc('s1').collection('private').doc('internal').get());
     await assertFails(adminDb.collection('shipments').doc('s1').collection('private').doc('secrets').get());
+  });
+  await check('SHIPMENT private/recipient_location (xarita nuqtasi, 40-band): klient SDK bilan HECH KIM o\'qimaydi/yozmaydi', async () => {
+    const ref = (d) => d.collection('shipments').doc('s1').collection('private').doc('recipient_location');
+    for (const d of [owner, k1, f1, stranger, adminDb, unauth]) await assertFails(ref(d).get());
+    await assertFails(owner.collection('shipments').doc('s1').collection('private').get());
+    await assertFails(ref(owner).set({ lat: 41.7, lng: 60.5 }));
+    await assertFails(ref(k1).set({ lat: 41.7, lng: 60.5 }));
+    // Ochiq hujjatda faqat PII'siz belgi; uni ham klient o'zgartirmaydi.
+    const s = await assertSucceeds(k1.collection('shipments').doc('s1').get());
+    if (JSON.stringify(s.data()).includes('41.856')) throw new Error('shipment hujjatida koordinata bor');
+    await assertFails(owner.collection('shipments').doc('s1').update({ recipientLocationMeta: { set: false } }));
   });
   await check('SHIPMENT: admin o\'qiydi, klient SDK bilan yoza olmaydi', async () => {
     await assertSucceeds(adminDb.collection('shipments').doc('s1').get());

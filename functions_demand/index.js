@@ -237,6 +237,14 @@ exports.cancelLogisticsOrder = fn.https.onCall(wrapCallable(logisticsApi.makeCan
 /** QR payload va kodlar — egasi (hammasi) / joriy custodian (yetkazish kodisiz). */
 exports.getShipmentSecrets = fn.https.onCall(wrapCallable(logisticsApi.makeGetShipmentSecrets({ db })));
 
+/**
+ * Qabul qiluvchi xarita nuqtasi (ega 2026-11-29): o'qish — jo'natuvchi / bog'langan qabul
+ * qiluvchi / oxirgi LEG ijrochisi (olgach) / admin; o'zgartirish — jo'natuvchi yoki bog'langan
+ * qabul qiluvchi, oxirgi LEG olinmaguncha. Koordinata `shipments/{id}/private/recipient_location`.
+ */
+exports.getRecipientLocation = fn.https.onCall(wrapCallable(logisticsApi.makeGetRecipientLocation({ db })));
+exports.setRecipientLocation = fn.https.onCall(wrapCallable(logisticsApi.makeSetRecipientLocation({ db })));
+
 /** ADMIN — tarif qoralamasi; faol/eski versiya o'zgarmas (9-band). */
 exports.adminUpsertLogisticsTariff = fn.https.onCall(wrapCallable(
   logisticsApi.makeAdminUpsertLogisticsTariff({ db }),

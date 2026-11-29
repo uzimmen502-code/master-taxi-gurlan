@@ -395,7 +395,9 @@ function validateHomeBannerCreative(c, key, errors) {
     if (!storageOwnedBy(videoUrl, key, 'tv_clips')) errors.push('video.videoUrl');
     if (posterUrl && !storageOwnedBy(posterUrl, key, 'tv_clips')) errors.push('video.posterUrl');
     if (!title || title.length > HOME_BANNER_LIMITS.videoTitle) errors.push('video.title');
-    video = { videoUrl, posterUrl, title, ownerName };
+    // Эга 2026-11-29: AVA ижтимоий тармоқларига — фақат рекламачи розилиги билан (сукут — йўқ).
+    if (v.socialConsent !== undefined && typeof v.socialConsent !== 'boolean') errors.push('video.socialConsent');
+    video = { videoUrl, posterUrl, title, ownerName, socialConsent: v.socialConsent === true };
   }
   return { imageUrl, publicId, linkUrl, video };
 }
@@ -1048,7 +1050,7 @@ function attachSplashAds(exportsObj, deps) {
               status: live ? 'active' : 'scheduled', activateAt: startAt, expiresAt: endAt,
               createdAt: ts(), adDurationDays: o.days, adTier: 'basic', adScope: g.adScope,
               // Телефон кўрсатилмайди (40-банд: рекламачи танламаган); манба — шу банер буюртмаси.
-              showPhone: false, socialConsent: false, processingStatus: 'ready', bannerOrderId: orderId,
+              showPhone: false, socialConsent: video.socialConsent === true, processingStatus: 'ready', bannerOrderId: orderId,
             });
           }
         } else if (placement === PLACEMENT_TICKER) {

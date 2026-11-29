@@ -50,6 +50,11 @@ function str(v, max) {
 }
 
 function requestedNetworks(clip) {
+  // Бош экран банери видеоси (эга 2026-11-29: «реклама берувчининг розилиги қўлланилсин») — фақат рекламачи
+  // харид пайтида розилик берган бўлса (`socialConsent === true`, сервер `splash_ads.js` ёзади) ўша 3 та тармоқ.
+  if (clip.category === 'ad' && clip.bannerOrderId) {
+    return clip.socialConsent === true ? AD_FORCED_NETWORKS.slice() : [];
+  }
   // Пуллик реклама — эга танловидан қатъи назар мажбурий 3 та тармоқ.
   if (clip.category === 'ad') return AD_FORCED_NETWORKS.slice();
   const raw = Array.isArray(clip.socialNetworks) ? clip.socialNetworks : [];
@@ -98,6 +103,10 @@ function consentRecord(clip, networks) {
   const ver = (v) => (Number.isInteger(v) && v > 0 && v < 100 ? v : 0);
   const at = clip.socialConsentAt && typeof clip.socialConsentAt.toMillis === 'function'
       ? clip.socialConsentAt : null;
+  // Бош экран банери видеоси — рекламачи харид пайтида алоҳида розилик берган (эга 2026-11-29).
+  if (clip.category === 'ad' && clip.bannerOrderId) {
+    return { basis: 'banner_consent', version: 0, networks: networks.slice(), consentAt: null };
+  }
   if (clip.category === 'ad') {
     return { basis: 'ad_terms', version: ver(clip.socialNoticeVersion), networks: networks.slice(), consentAt: null };
   }

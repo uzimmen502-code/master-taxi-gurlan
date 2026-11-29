@@ -164,6 +164,14 @@ check('requestedNetworks — pullik reklama — majburiy 3 tarmoq', () => {
     ['instagram', 'facebook', 'telegram']);
 });
 
+check('requestedNetworks — bosh ekran banneri videosi: faqat reklamachi roziligi bilan (ega 2026-11-29)', () => {
+  assert.deepStrictEqual(requestedNetworks({ category: 'ad', bannerOrderId: 'sa1', socialConsent: true }),
+    ['instagram', 'facebook', 'telegram']);
+  assert.deepStrictEqual(requestedNetworks({ category: 'ad', bannerOrderId: 'sa1', socialConsent: false }), []);
+  assert.deepStrictEqual(requestedNetworks({ category: 'ad', bannerOrderId: 'sa1' }), [], 'belgisiz — yoq');
+  assert.strictEqual(consentRecord({ category: 'ad', bannerOrderId: 'sa1', socialConsent: true }, ['telegram']).basis, 'banner_consent');
+});
+
 // ── 7-bosqich (2026-10-25): rozilik belgisi va uning asosi ──
 check('requestedNetworks — tarmoq tanlangan, lekin socialConsent yo\'q/false → hech qayer', () => {
   assert.deepStrictEqual(requestedNetworks({ socialNetworks: ['telegram'] }), []);

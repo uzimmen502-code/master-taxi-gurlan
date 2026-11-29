@@ -83,7 +83,9 @@ async function main() {
     const v = (video) => s.validatePurchase(REQ({ creative: { imageUrl: img(ADV), publicId: SHOP_ID, video } }), ADV, NOW, B);
     const withVideo = v({ videoUrl: vid(ADV), posterUrl: poster(ADV), title: 'Иссиқ нон', ownerName: 'Али' });
     assert.ok(withVideo.ok, JSON.stringify(withVideo.errors));
-    assert.deepStrictEqual(withVideo.clean.creative.video, { videoUrl: vid(ADV), posterUrl: poster(ADV), title: 'Иссиқ нон', ownerName: 'Али' });
+    assert.deepStrictEqual(withVideo.clean.creative.video, { videoUrl: vid(ADV), posterUrl: poster(ADV), title: 'Иссиқ нон', ownerName: 'Али', socialConsent: false }, 'розилик сукути — йўқ');
+    assert.strictEqual(v({ videoUrl: vid(ADV), title: 'x', socialConsent: true }).clean.creative.video.socialConsent, true);
+    assert.deepStrictEqual(v({ videoUrl: vid(ADV), title: 'x', socialConsent: 'yes' }).errors, ['video.socialConsent']);
     assert.ok(v({ videoUrl: vid(ADV), title: 't'.repeat(80) }).ok, 'сарлавҳа 80 — чегара');
     assert.deepStrictEqual(v({ videoUrl: vid(ADV), title: 't'.repeat(81) }).errors, ['video.title']);
     assert.deepStrictEqual(v({ videoUrl: vid(ADV), title: '' }).errors, ['video.title']);
@@ -155,7 +157,7 @@ async function main() {
   await check('H5 видео билан, бугун: AVAGram оддий реклама клипи (active, basic, муддат = банер, телефон кўрсатилмайди)', async () => {
     const req = REQ({
       clientRequestId: 'banner_video_01', areaLevel: 'district', districts: ['urganch', 'gurlan'], days: 5,
-      creative: { imageUrl: img(ADV), linkUrl: 'https://ava.uz', video: { videoUrl: vid(ADV), posterUrl: poster(ADV), title: 'Иссиқ нон', ownerName: 'Али' } },
+      creative: { imageUrl: img(ADV), linkUrl: 'https://ava.uz', video: { videoUrl: vid(ADV), posterUrl: poster(ADV), title: 'Иссиқ нон', ownerName: 'Али', socialConsent: true } },
     });
     const r = await call('splashAdPurchase', req, ADV);
     videoOrder = r.orderId;
@@ -169,6 +171,7 @@ async function main() {
       ['ad', 'basic', 'active', 'district', 'gurlan', 'Гурлан', 'xorazm']);
     assert.deepStrictEqual([c.videoUrl, c.posterUrl, c.title, c.ownerName, c.ownerPhone, c.showPhone, c.bannerOrderId, c.adDurationDays],
       [vid(ADV), poster(ADV), 'Иссиқ нон', 'Али', ADV, false, videoOrder, 5]);
+    assert.strictEqual(c.socialConsent, true, 'рекламачи розилиги клипда');
     assert.strictEqual(c.expiresAt.toMillis(), ad.endAt.toMillis(), 'клип банер билан бирга тугайди');
   });
 
@@ -182,6 +185,7 @@ async function main() {
     const clipId = s.bannerClipIdOf(r.orderId);
     let c = await get(`tv_clips/${clipId}`);
     assert.deepStrictEqual([c.status, c.adScope, c.districtId, c.regionId], ['scheduled', 'national', 'gurlan', 'xorazm']);
+    assert.strictEqual(c.socialConsent, false, 'розиликсиз — ижтимоий тармоқларга чиқмайди');
     assert.strictEqual((await get(`home_banner_paid/${r.orderId}`)).videoActive, false);
     const api = s.attachSplashAds({}, {
       functions: functionsLib, db, admin, callerPhone: () => '', canonicalUid: (x) => x, requireCallerRoles: async () => ADMIN, notifyUserInApp: async () => {},

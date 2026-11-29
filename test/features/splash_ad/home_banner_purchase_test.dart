@@ -107,7 +107,8 @@ class _FakeVideo implements HomeBannerVideoSource {
 String _t(String k, {Object? n}) => SplashBuyTexts.of(k, 'uz_Cyrl', n: n);
 
 void main() {
-  Future<_FakeBuy> open(WidgetTester t, {List<HomeBannerTarget> targets = const [], _FakeVideo? video, int? crops}) async {
+  Future<_FakeBuy> open(WidgetTester t,
+      {List<HomeBannerTarget> targets = const [], _FakeVideo? video, int? crops, String placement = AdPlacementIds.homeBanner}) async {
     final svc = _FakeBuy();
     await t.binding.setSurfaceSize(const Size(800, 2600));
     addTearDown(() => t.binding.setSurfaceSize(null));
@@ -118,7 +119,7 @@ void main() {
         areas: _FakeAreas(),
         initialRegionId: 'xorazm',
         initialDistrictId: 'gurlan',
-        placement: AdPlacementIds.homeBanner,
+        placement: placement,
         pickImage: () async => XFile.fromData(_bytes, name: 'p.jpg'),
         cropBannerImage: (b) async => Uint8List.fromList([...b, 1]),
         bannerTargets: _FakeTargets(targets),
@@ -266,6 +267,39 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('MY ADS'), findsOneWidget);
   });
+  // Эга 2026-11-30: «тепадаги каруселли банерни пастдаги банерларга тенглаштир» — тепа банер ҳам шу креатив, жойи алоҳида
+  // (тарифи алоҳида ва қимматроқ — «шуниси»).
+  testWidgets('тепа банер: худди шу расм/дўкон/видео формаси, сарлавҳа ва жой — тепа банер; эски сарлавҳа/логотип йўқ', (t) async {
+    final svc = await open(t, placement: AdPlacementIds.homeTopTicker, targets: const [HomeBannerTarget.shop('Гурлан нон')]);
+    expect(svc.infoPlacements, [AdPlacementIds.homeTopTicker]);
+    expect(find.text(_t('tickerTitle')), findsOneWidget);
+    expect(find.text(_t('bannerImageSpec')), findsOneWidget);
+    expect(find.byKey(SplashAdPurchaseScreen.textKey), findsNothing);
+    expect(find.byKey(const Key('splash-buy-title')), findsNothing, reason: 'эски сарлавҳа майдони олиб ташланди');
+    await tapQuote(t);
+    expect(find.text(_t('needImage')), findsOneWidget, reason: 'расм мажбурий');
+    expect(svc.quotes, isEmpty);
+    await t.tap(find.text(_t('image')));
+    await t.pumpAndSettle();
+    await tapQuote(t);
+    final q = svc.quotes.single;
+    expect([q.placement, q.publicId, q.title, q.caption], [AdPlacementIds.homeTopTicker, 'Abcdefgh23', '', '']);
+    expect(svc.byteUploads, [_bytes.length + 1], reason: 'кесилган (1120×400) байтлар');
+    final m = q.toMap();
+    expect(m['placement'], AdPlacementIds.homeTopTicker);
+    expect((m['creative'] as Map).keys, unorderedEquals(['imageUrl', 'publicId']));
+    await t.tap(find.byKey(SplashAdPurchaseScreen.payKey));
+    await t.pumpAndSettle();
+    expect(svc.purchases.single.$1.placement, AdPlacementIds.homeTopTicker);
+  });
+
+  test('тепа банер сўрови — банер креативи (ҳавола ёки дўкон, видео ихтиёрий)', () {
+    const r = SplashAdPurchaseRequest(
+        clientRequestId: 'x1234567', days: 1, startDay: '2026-11-30', areaLevel: 'republic',
+        placement: AdPlacementIds.homeTopTicker, imageUrl: 'u', linkUrl: 'https://x.uz');
+    expect(r.toMap()['creative'], {'imageUrl': 'u', 'linkUrl': 'https://x.uz'});
+  });
+
   test('кесиш тўртбурчаги: кенг расм — ён томони, баланд — тепа/пасти; 2,8 : 1 (чегара: айнан шу нисбат)', () {
     final wide = homeBannerCropRect(2000, 400);
     expect(wide.width / wide.height, closeTo(2.8, 1e-9));

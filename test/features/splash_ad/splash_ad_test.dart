@@ -757,54 +757,6 @@ void main() {
       expect(find.text('MY ADS'), findsOneWidget);
     });
 
-    testWidgets('тепа банер (эга 2026-11-29): шу оқим, жой юборилади; сарлавҳа шарт; логотип/изоҳ/ҳавола → сўров', (t) async {
-      final svc = _FakeBuy();
-      await t.binding.setSurfaceSize(const Size(800, 1600));
-      addTearDown(() => t.binding.setSurfaceSize(null));
-      await t.pumpWidget(MaterialApp(
-        home: SplashAdPurchaseScreen(
-          ownerPhone: '998901234567',
-          service: svc,
-          areas: _FakeAreas(),
-          initialRegionId: 'xorazm',
-          initialDistrictId: 'gurlan',
-          pickImage: () async => XFile.fromData(_png, name: 'logo.png'),
-          myAdsBuilder: (_) => const Scaffold(body: Text('MY ADS')),
-          placement: AdPlacementIds.homeTopTicker,
-        ),
-      ));
-      await t.pumpAndSettle();
-      expect(svc.infoPlacements, [AdPlacementIds.homeTopTicker]);
-      expect(find.text(SplashBuyTexts.of('tickerTitle', 'uz_Cyrl')), findsOneWidget);
-      expect(find.byKey(SplashAdPurchaseScreen.textKey), findsNothing, reason: 'splash матн майдони йўқ');
-      expect(find.text(SplashBuyTexts.of('logoSpec', 'uz_Cyrl')), findsOneWidget);
-      // Сарлавҳасиз — нарх сўралмайди.
-      await t.tap(find.byKey(SplashAdPurchaseScreen.quoteKey));
-      await t.pump();
-      expect(find.text(SplashBuyTexts.of('needTitle', 'uz_Cyrl')), findsOneWidget);
-      expect(svc.quotes, isEmpty);
-      await t.pumpAndSettle();
-      final title = t.widget<TextField>(find.byKey(SplashAdPurchaseScreen.titleKey));
-      expect(title.maxLength, TickerAdLimits.title);
-      expect(t.widget<TextField>(find.byKey(SplashAdPurchaseScreen.captionKey)).maxLength, TickerAdLimits.caption);
-      await t.enterText(find.byKey(SplashAdPurchaseScreen.titleKey), 'Гурлан нон уйи');
-      await t.enterText(find.byKey(SplashAdPurchaseScreen.captionKey), 'Иссиқ нон');
-      await t.tap(find.text(SplashBuyTexts.of('logo', 'uz_Cyrl')));
-      await t.pumpAndSettle();
-      await t.tap(find.byKey(SplashAdPurchaseScreen.quoteKey));
-      await t.pumpAndSettle();
-      final q = svc.quotes.single;
-      expect([q.placement, q.title, q.caption, q.text], [AdPlacementIds.homeTopTicker, 'Гурлан нон уйи', 'Иссиқ нон', '']);
-      expect(q.imageUrl, contains('ads%2F998901234567%2F'));
-      final m = q.toMap();
-      expect(m['placement'], AdPlacementIds.homeTopTicker);
-      expect((m['creative'] as Map).keys, containsAll(['title', 'caption', 'logoUrl', 'linkUrl']));
-      await t.tap(find.byKey(SplashAdPurchaseScreen.payKey));
-      await t.pumpAndSettle();
-      expect(svc.purchases.single.$1.placement, AdPlacementIds.homeTopTicker);
-      expect(find.text('MY ADS'), findsOneWidget);
-    });
-
     test('splash сўровида placement майдони йўқ (эски сервер ҳам тушунади); буюртма жойи — сукут splash', () {
       const r = SplashAdPurchaseRequest(clientRequestId: 'x1234567', days: 1, startDay: '2026-11-29', areaLevel: 'republic', text: 'Нон');
       expect(r.toMap().containsKey('placement'), isFalse);
@@ -840,27 +792,6 @@ void main() {
       expect(find.byKey(SplashAdPurchaseScreen.topUpKey), findsNothing);
       expect(find.byKey(SplashAdPurchaseScreen.payKey), findsOneWidget);
       expect(find.text(SplashBuyTexts.of('balanceNote', 'uz_Cyrl')), findsOneWidget);
-    });
-
-    testWidgets('тепа банер: изоҳ ≤ 35, жонли намуна ҳақиқий банер (86 px, «Реклама»), ёзилгани заҳоти янгиланади (эга 2026-11-29)',
-        (t) async {
-      await open(t, _FakeBuy(), placement: AdPlacementIds.homeTopTicker);
-      expect(TickerAdLimits.caption, 35);
-      final caption = t.widget<TextField>(find.byKey(SplashAdPurchaseScreen.captionKey));
-      expect(caption.maxLength, 35);
-      expect(find.byKey(SplashAdPurchaseScreen.previewKey), findsOneWidget);
-      expect(find.byKey(const ValueKey('home_banner_paid_label')), findsOneWidget);
-      expect(t.getSize(find.byKey(const ValueKey('home_banner_box'))).height, 86);
-      expect(find.textContaining(SplashBuyTexts.of('previewTitle', 'uz_Cyrl'), findRichText: true), findsOneWidget);
-      await t.enterText(find.byKey(SplashAdPurchaseScreen.titleKey), 'Гурлан нон уйи');
-      await t.enterText(find.byKey(SplashAdPurchaseScreen.captionKey), 'Иссиқ нон');
-      await t.pump();
-      expect(find.textContaining('Гурлан нон уйи', findRichText: true), findsWidgets);
-      expect(find.byKey(const ValueKey('home_banner_caption')), findsOneWidget);
-      // 35 дан ортиғи ёзилмайди.
-      await t.enterText(find.byKey(SplashAdPurchaseScreen.captionKey), 'c' * 50);
-      await t.pump();
-      expect(t.widget<TextField>(find.byKey(SplashAdPurchaseScreen.captionKey)).controller!.text.length, 35);
     });
 
     test('админ чат қораламаси жойга мос (эга 2026-11-29, аудит №12)', () {

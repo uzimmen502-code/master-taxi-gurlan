@@ -526,3 +526,41 @@ class _BannerArt extends StatelessWidget {
           );
   }
 }
+
+/// Тепа карусел (эга 2026-11-30: «битта расм битта матн алмашиб турсин») — админ матни слайди: аввалги баннер
+/// кўриниши (brandSoft фон, сарлавҳа + изоҳ, «Реклама бериш →», ўнгда карнай), фақат баландлиги карусел картасиники.
+/// Матн ўзи алмашмайди — алмашишни карусел бошқаради.
+class HomeTickerTextSlide extends StatelessWidget {
+  const HomeTickerTextSlide({super.key, required this.text, this.onCta});
+
+  final HomeBannerText text;
+  final VoidCallback? onCta;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.ava;
+    return Container(
+      key: const ValueKey('home_top_text_slide'),
+      decoration: BoxDecoration(color: c.brandSoft, borderRadius: BorderRadius.circular(AvaRadius.card)),
+      clipBehavior: Clip.antiAlias,
+      padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+      child: MediaQuery.withClampedTextScaling(
+        maxScaleFactor: 1.0,
+        child: LayoutBuilder(builder: (context, box) {
+          final artW = (box.maxWidth * HomeInfoTicker.artWidthFactor).clamp(40.0, 120.0);
+          return Row(children: [
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(child: Align(alignment: Alignment.centerLeft, child: _BannerTextBlock(text: text))),
+                const SizedBox(height: 4),
+                _CtaButton(onTap: onCta),
+              ]),
+            ),
+            const SizedBox(width: 8),
+            SizedBox(width: artW, height: double.infinity, child: const _BannerArt()),
+          ]);
+        }),
+      ),
+    );
+  }
+}

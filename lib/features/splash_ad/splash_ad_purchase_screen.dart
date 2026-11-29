@@ -9,9 +9,7 @@ import '../../core/widgets/app_launch_splash.dart' show AppLaunchSplash;
 import '../../core/utils/formatters.dart';
 import '../../repositories/service_config_repository.dart';
 import '../../shared/widgets/wallet_topup_ui.dart' show openWalletTopUp;
-import '../ad_center/home_ticker_paid.dart' show HomeTickerPaidAd;
 import '../home/widgets/home_ad_carousel.dart' show HomeBannerAdCard;
-import '../home/widgets/home_info_ticker.dart' show HomeInfoTicker;
 import '../tv_market/services/tv_social.dart';
 import 'home_banner_image.dart';
 import 'home_banner_sources.dart';
@@ -78,7 +76,6 @@ class SplashBuyTexts {
     'missing': ['Етишмайди: {n}', 'Yetişmaydi: {n}', 'Не хватает: {n}'],
     'topUp': ['Ҳамённи тўлдириш', 'Hamyonni töldiriş', 'Пополнить кошелёк'],
     'preview': ['Банерда шундай кўринади', 'Bannerda şunday körinadi', 'Так будет выглядеть баннер'],
-    'previewTitle': ['Сарлавҳангиз', 'Sarlavhangiz', 'Ваш заголовок'],
     'pay': ['Ҳамёндан тўлаш', 'Hamyondan tölaş', 'Оплатить из кошелька'],
     'cancel': ['Бекор', 'Bekor', 'Отмена'],
     'insufficient': [
@@ -121,21 +118,12 @@ class SplashBuyTexts {
     'retry': ['Қайта уриниш', 'Qayta uriniş', 'Повторить'],
     // Бош экран тепа банери (эга 2026-11-29) — шу харид оқими, бошқа креатив.
     'tickerTitle': ['Тепа банерга реклама', 'Tepa bannerga reklama', 'Реклама в верхнем баннере'],
+    // Эга 2026-11-30: тепа банер — расмли карусел (ҳамён, расм, матн навбат билан; ҳар слайд 4 сония).
     'tickerIntro': [
-      'Бош экран тепасидаги банерда навбат билан кўринади (ҳар матн 5 сония). Кўп тўлаганлар кўпроқ кўрсатилади.',
-      'Boş ekran tepasidagi bannerda navbat bilan körinadi (har matn 5 soniya). Köp tölaganlar köproq körsatiladi.',
-      'Показывается по очереди в верхнем баннере главного экрана (каждый текст 5 секунд). Чем выше оплата, тем чаще показ.',
+      'Бош экран энг тепасидаги каруселда навбат билан кўринади (ҳар слайд 4 сония). Кўп тўлаганлар кўпроқ кўрсатилади.',
+      'Boş ekran eng tepasidagi karuselda navbat bilan körinadi (har slayd 4 soniya). Köp tölaganlar köproq körsatiladi.',
+      'Показывается по очереди в самой верхней карусели главного экрана (каждый слайд 4 секунды). Чем выше оплата, тем чаще показ.',
     ],
-    'tTitle': ['Сарлавҳа (мажбурий, {n} белги)', 'Sarlavha (majburiy, {n} belgi)', 'Заголовок (обязательно, {n} символов)'],
-    'tCaption': ['Изоҳ (ихтиёрий, {n} белги)', 'Izoh (ixtiyoriy, {n} belgi)', 'Описание (необязательно, {n} символов)'],
-    'logoTitle': ['Логотип (ихтиёрий)', 'Logotip (ixtiyoriy)', 'Логотип (необязательно)'],
-    'logo': ['Логотип танлаш', 'Logotip tanlaş', 'Выбрать логотип'],
-    'logoSpec': [
-      'Квадрат расм 256×256 px, PNG ёки JPG, 200 КБ гача. Банер ўнг томонида кичик кўринади.',
-      'Kvadrat rasm 256×256 px, PNG yoki JPG, 200 KB gaça. Banner öng tomonida kiçik körinadi.',
-      'Квадратное изображение 256×256 px, PNG или JPG, до 200 КБ. Показывается небольшим справа в баннере.',
-    ],
-    'needTitle': ['Сарлавҳа ёзинг.', 'Sarlavha yozing.', 'Введите заголовок.'],
     // Бош экран банери (эга 2026-11-29) — шу харид оқими, ўз креативи.
     'bannerTitle': ['Бош экран банери', 'Boş ekran banneri', 'Баннер на главном экране'],
     'bannerIntro': [
@@ -249,14 +237,11 @@ class SplashAdPurchaseScreen extends StatefulWidget {
   final void Function(BuildContext context, int missing)? onTopUp;
 
   static const topUpKey = Key('splash-buy-topup');
-  static const previewKey = Key('splash-buy-preview');
 
-  /// [AdPlacementIds] (эга 2026-11-29): `home_top_ticker` — шу оқим, креатив сарлавҳа/изоҳ/логотип/ҳавола.
+  /// [AdPlacementIds] (эга 2026-11-29): `home_top_ticker` — шу оқим; эга 2026-11-30 дан креативи бош экран банериники
+  /// (расм, дўкон/бизнес ёки ҳавола, ихтиёрий видео).
   final String placement;
   bool get isTicker => placement == AdPlacementIds.homeTopTicker;
-
-  static const titleKey = Key('splash-buy-title');
-  static const captionKey = Key('splash-buy-caption');
 
   /// Канон телефон (998…) — расм `ads/{телефон}/` га юкланади.
   final String ownerPhone;
@@ -287,11 +272,13 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
   final String _clientRequestId = const Uuid().v4().replaceAll('-', '');
   final _text = TextEditingController();
   final _link = TextEditingController();
-  final _title = TextEditingController();
-  final _caption = TextEditingController();
   final _videoTitle = TextEditingController();
+  /// Тепа банер — фақат сарлавҳа/кириш матни учун; креатив [_banner] билан бир хил.
   bool get _ticker => widget.isTicker;
-  bool get _banner => widget.isBanner;
+
+  /// Расмли банер креативи (расм 1120×400, дўкон/бизнес ёки ҳавола, ихтиёрий видео): бош экран каруселлари ва
+  /// эга 2026-11-30 дан тепа банер ҳам («тенглаштир»).
+  bool get _banner => widget.isBanner || widget.isTicker;
 
   // Бош экран банери.
   late final HomeBannerTargets _targetsSrc = widget.bannerTargets ?? FirestoreHomeBannerTargets();
@@ -330,11 +317,6 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
   void initState() {
     super.initState();
     if (widget.initialDistrictId.isNotEmpty) _districts.add(widget.initialDistrictId);
-    // Жонли намуна (эга 2026-11-29): ёзилгани заҳоти банер кўриниши янгиланади.
-    if (_ticker) {
-      _title.addListener(_onCreativeChanged);
-      _caption.addListener(_onCreativeChanged);
-    }
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
   }
 
@@ -342,39 +324,8 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
   void dispose() {
     _text.dispose();
     _link.dispose();
-    _title.dispose();
-    _caption.dispose();
     _videoTitle.dispose();
     super.dispose();
-  }
-
-  void _onCreativeChanged() {
-    if (mounted) setState(() {});
-  }
-
-  /// Тепа банер намунаси — ҳақиқий [HomeInfoTicker] (ўша баландлик, «Реклама» белгиси, қатор ҳисоби).
-  Widget _tickerPreview() {
-    final title = _title.text.trim();
-    final ad = HomeTickerPaidAd(
-      id: 'preview',
-      title: title.isEmpty ? _t('previewTitle') : title,
-      caption: _caption.text.trim(),
-    );
-    return Column(
-      key: SplashAdPurchaseScreen.previewKey,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(_t('preview'), style: const TextStyle(fontWeight: FontWeight.w600)),
-        const SizedBox(height: 8),
-        SizedBox(
-          height: HomeInfoTicker.height,
-          child: HomeInfoTicker.preview(
-            ad: ad,
-            previewLogo: _imageBytes == null ? null : MemoryImage(_imageBytes!),
-          ),
-        ),
-      ],
-    );
   }
 
   Future<void> _load() async {
@@ -418,7 +369,7 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
     final f = widget.pickImage != null
         ? await widget.pickImage!()
         : await ImagePicker().pickImage(
-            source: ImageSource.gallery, maxWidth: _ticker ? 512 : (_banner ? 2240 : 1440), imageQuality: _banner ? 90 : 80);
+            source: ImageSource.gallery, maxWidth: _banner ? 2240 : 1440, imageQuality: _banner ? 90 : 80);
     if (f == null) return;
     var bytes = await f.readAsBytes();
     if (_banner) {
@@ -448,8 +399,6 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
       if (_target.isEmpty) return _t('needTarget');
       if (_target == 'link' && !_link.text.trim().startsWith('https://')) return _t('needLink');
       if (_video != null && _videoTitle.text.trim().isEmpty) return _t('needVideoTitle');
-    } else if (_ticker) {
-      if (_title.text.trim().isEmpty) return _t('needTitle');
     } else if (_image == null && _text.text.trim().isEmpty) {
       return _t('needContent');
     }
@@ -481,11 +430,9 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
       districts: _districts.toList()..sort(),
       regionId: _regionId,
       imageUrl: _image == null ? '' : _uploadedUrl,
-      text: _ticker ? '' : _text.text.trim(),
+      text: _text.text.trim(),
       linkUrl: _link.text.trim(),
       placement: widget.placement,
-      title: _ticker ? _title.text.trim() : '',
-      caption: _ticker ? _caption.text.trim() : '',
     );
   }
 
@@ -918,27 +865,12 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
               ),
           ]),
         ),
-        if (_ticker) ...[
-          const SizedBox(height: 16),
-          TextField(
-            key: SplashAdPurchaseScreen.titleKey,
-            controller: _title,
-            maxLength: TickerAdLimits.title,
-            decoration: InputDecoration(labelText: _t('tTitle', n: TickerAdLimits.title), border: const OutlineInputBorder()),
-          ),
-          TextField(
-            key: SplashAdPurchaseScreen.captionKey,
-            controller: _caption,
-            maxLength: TickerAdLimits.caption,
-            decoration: InputDecoration(labelText: _t('tCaption', n: TickerAdLimits.caption), border: const OutlineInputBorder()),
-          ),
-        ],
         if (_banner) ..._bannerCreative() else
         _section(
-          _t(_ticker ? 'logoTitle' : 'imageTitle'),
+          _t('imageTitle'),
           Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(
-              _ticker ? _t('logoSpec') : SplashAdTexts.creativeSpec(_lang),
+              SplashAdTexts.creativeSpec(_lang),
               key: SplashAdPurchaseScreen.creativeSpecKey,
               style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
             ),
@@ -955,7 +887,7 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
             OutlinedButton.icon(
                 onPressed: _busy ? null : _pick,
                 icon: const Icon(Icons.image_outlined),
-                label: Text(_t(_ticker ? 'logo' : 'image'))),
+                label: Text(_t('image'))),
             if (_imageBytes != null)
               TextButton(
                 onPressed: _busy
@@ -970,12 +902,8 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
             ]),
           ]),
         ),
-        if (_ticker) ...[
-          const SizedBox(height: 16),
-          _tickerPreview(),
-        ],
         const SizedBox(height: 12),
-        if (!_ticker && !_banner)
+        if (!_banner)
           TextField(
             key: SplashAdPurchaseScreen.textKey,
             controller: _text,

@@ -82,9 +82,15 @@ class HomeBannerPaidAd {
 
 /// `home_banner_paid` ўқиш: бир марта (бош экран очилганда / тортиб янгилашда), ҳудуд калити бўйича (37-банд).
 class HomeBannerPaidRepository {
-  HomeBannerPaidRepository({FirebaseFirestore? db}) : _db = db;
+  HomeBannerPaidRepository({FirebaseFirestore? db, this.collection = 'home_banner_paid'}) : _db = db;
 
   final FirebaseFirestore? _db;
+
+  /// Эга 2026-11-30: тепа банер ҳам расмли карусел — [tickerCollection] (сервер ўша шаклда ёзади, rules/индекс бир хил).
+  final String collection;
+
+  /// Тепа карусел пуллик слайдлари манбаи.
+  static const tickerCollection = 'home_ticker_paid';
 
   /// Харажат ҳимояси (PROPOSED): бир ҳудудда фаол банерлар амалда бундан анча кам.
   static const limit = 100;
@@ -98,11 +104,13 @@ class HomeBannerPaidRepository {
     return clip.status == 'active' && clip.isPlayable ? clip : null;
   }
 
-  Future<List<HomeBannerPaidAd>> fetchForActiveArea({DateTime? now}) async {
+  /// [includeUpcoming] (тепа карусел, эга 2026-11-29 қоидаси): тугамаган, лекин ҳали бошланмаганлари ҳам — карусел
+  /// ҳар даврда `isEligible` ни ўзи текширади (бошланган заҳоти чиқади).
+  Future<List<HomeBannerPaidAd>> fetchForActiveArea({DateTime? now, bool includeUpcoming = false}) async {
     final area = GeoContext.active;
     final keys = SplashAd.areaQueryKeys(area.districtId, area.regionId);
     final snap = await (_db ?? FirebaseFirestore.instance)
-        .collection('home_banner_paid')
+        .collection(collection)
         .where('visible', isEqualTo: true)
         .where('areaKeys', arrayContainsAny: keys)
         .limit(limit)
@@ -110,7 +118,11 @@ class HomeBannerPaidRepository {
     final t = now ?? DateTime.now();
     return [
       for (final d in snap.docs)
-        if (HomeBannerPaidAd.fromDoc(d) case final ad? when ad.isEligible(t, area.districtId, area.regionId)) ad,
+        if (HomeBannerPaidAd.fromDoc(d) case final ad?
+            when includeUpcoming
+                ? ad.endAt != null && t.isBefore(ad.endAt!) && ad.isEligible(ad.startAt ?? t, area.districtId, area.regionId)
+                : ad.isEligible(t, area.districtId, area.regionId))
+          ad,
     ];
   }
 }

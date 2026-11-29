@@ -30,7 +30,7 @@ import '../deal_chat/data/deal_chat_repository.dart';
 import '../../repositories/home_ticker_repository.dart';
 import '../../shared/widgets/no_internet_banner.dart';
 import '../customer_confirm/widgets/customer_confirm_banner.dart';
-import 'widgets/home_wallet_ticker_slot.dart';
+import 'widgets/home_top_carousel.dart';
 import '../../core/widgets/zone_gate.dart';
 import '../ads/screens/cheap_products_screen.dart';
 import '../profile/screens/news_hub_screen.dart';
@@ -134,7 +134,6 @@ import 'widgets/ava_section.dart' show kHomeSectionGap;
 import 'widgets/home_ad_carousel.dart';
 import '../ad_center/ad_center_screen.dart' show AdCenterScreen, AdPlacementKind;
 import '../ad_center/home_banner_paid.dart' show HomeBannerPaidAd, HomeBannerPaidRepository;
-import '../ad_center/home_ticker_paid.dart' show HomeTickerPaidAd, HomeTickerPaidRepository;
 import '../profile/screens/user_info_screen.dart' show openUserInfoScreen;
 import '../profile/widgets/birth_date_required_prompt.dart' show showBirthDateRequiredDialog;
 import 'widgets/home_dating_section.dart' show DatingViewerAccess, datingViewerAccess, datingGridTileVisible;
@@ -233,15 +232,13 @@ class _HomeViewState extends State<_HomeView> {
   /// маълумотини қайта сўрайди (қаранг: [_refreshHome]).
   int _refreshEpoch = 0;
 
-  /// Ҳамён банери: очилганда кўринади, 11 с дан кейин йиғилади. Профилдан
-  /// қайтганда яна 11 с кўринади (хизматдан қайтганда — йўқ).
-  bool _walletVisible = true;
-  Timer? _walletHideTimer;
+  /// Тепа карусел (эга 2026-11-30): ҳамён — биринчи слайд, очилганда 12 с. Ҳамён/профилдан қайтганда шу ҳисоблагич
+  /// ошади — карусел ҳамёнга қайтиб яна 12 с кўрсатади (хизматдан қайтганда — йўқ, аввалги қоида).
+  int _walletReveal = 0;
 
   @override
   void initState() {
     super.initState();
-    _armWalletHideTimer();
     final news = context.read<NewsRepository>();
     _unread = HomeUnreadBadge(
       watch: ({required userId, required audiences}) =>
@@ -290,24 +287,12 @@ class _HomeViewState extends State<_HomeView> {
     });
   }
 
-  void _armWalletHideTimer() {
-    _walletHideTimer?.cancel();
-    // Ҳамён картаси бош экранда 12 с кўринади (эга, 2026-10-26: «12 сонияга ўзгартир»; аввал 11 с).
-    _walletHideTimer = Timer(const Duration(seconds: 12), () {
-      if (!mounted) return;
-      setState(() => _walletVisible = false);
-    });
-  }
-
   /// Home яна кўринганда.
   /// [revealWallet]: фақат профил/ҳамён дан қайтганда — хизматдан
   /// қайтганда ҳамён мажбурий очилмайди (сатҳ силжиши йўқ).
   void _onHomeResurface({bool revealWallet = false}) {
     if (!mounted) return;
-    if (revealWallet) {
-      setState(() => _walletVisible = true);
-      _armWalletHideTimer();
-    }
+    if (revealWallet) setState(() => _walletReveal++);
     // Config sync — fade тугагач, фақат керак бўлса; ортиқча rebuild йўқ.
     _scheduleDeferredConfigBootstrap();
     unawaited(_checkLocationSuggestion());
@@ -440,7 +425,6 @@ class _HomeViewState extends State<_HomeView> {
   void dispose() {
     _adFeed.dispose();
     _tickerPaid.dispose();
-    _walletHideTimer?.cancel();
     _deferredBootstrapTimer?.cancel();
     _promoSub?.cancel();
     _unread.dispose();
@@ -1346,7 +1330,8 @@ class _HomeViewState extends State<_HomeView> {
   final _adFeed = HomeAdCarouselFeed();
 
   // Тепа банер — пуллик реклама (эга 2026-11-29): бир марта ўқилади (очилиш / тортиб янгилаш), листенер йўқ.
-  final _tickerPaid = ValueNotifier<List<HomeTickerPaidAd>>(const []);
+  // Эга 2026-11-30: тепа банер ҳам расмли карусел — пастдаги банерлар шакли (`home_ticker_paid`).
+  final _tickerPaid = ValueNotifier<List<HomeBannerPaidAd>>(const []);
 
   /// Охирги ўқилган пуллик рўйхат қайси ҳудуд учун (эга 2026-11-29: ҳудуд ўзгарса қайта ўқилади).
   String? _tickerAreaKey;
@@ -1358,7 +1343,8 @@ class _HomeViewState extends State<_HomeView> {
     try {
       // Тугаган/ҳали бошланмаганлари ҳам олинади — [_tickerPaidEligible] ҳар алмашишда ўзи ажратади
       // (бугун кечроқ бошланадиган реклама илова ёпилмасдан чиқади).
-      final list = await HomeTickerPaidRepository().fetchForActiveArea(includeUpcoming: true);
+      final list = await HomeBannerPaidRepository(collection: HomeBannerPaidRepository.tickerCollection)
+          .fetchForActiveArea(includeUpcoming: true);
       if (mounted && _tickerAreaKey == key) _tickerPaid.value = list;
     } catch (e) {
       debugPrint('[Home] HOME_TICKER_PAID_LOAD_FAILED: $e');
@@ -1366,19 +1352,8 @@ class _HomeViewState extends State<_HomeView> {
   }
 
   /// Тепа банер: пуллик реклама ҳар алмашишда текширилади — вақт ойнаси ва ҲОЗИРГИ фаол ҳудуд (эга 2026-11-29).
-  bool _tickerPaidEligible(HomeTickerPaidAd ad, DateTime now) =>
+  bool _tickerPaidEligible(HomeBannerPaidAd ad, DateTime now) =>
       ad.isEligible(now, GeoContext.active.districtId, GeoContext.active.regionId);
-
-  /// Пуллик тепа банер ҳаволаси (фақат https; сервер ҳам текширади).
-  Future<void> _openTickerPaidLink(HomeTickerPaidAd ad) async {
-    final uri = Uri.tryParse(ad.linkUrl);
-    if (uri == null || uri.scheme != 'https') return;
-    try {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-    } catch (e) {
-      debugPrint('[Home] HOME_TICKER_PAID_LINK_FAILED: $e');
-    }
-  }
 
   /// Пуллик Home тарифидаги AVAGram рекламаси айланади; `tv_market` модули кўринмаса — карусел йўқ
   /// (реклама ҳам, «Реклама бериш» ҳам AVAGram'га олиб боради).
@@ -2049,9 +2024,8 @@ class _HomeViewState extends State<_HomeView> {
                             // Бўш бўлса ёки сервер жавобермаса — жой эгалламайди.
                             const CustomerConfirmBanner(),
                             _ActiveOrderSlot(onOpen: _openActiveOrder),
-                            // Ҳамён ва сариқ баннер БИТТА 86 px жойда (эга, 2026-10-26): ҳамён 12 с, кейин шу жойда баннер ағдарилиб
-                            // чиқади — пастдаги мазмун қимирламайди. Юқори қатордан жойгача доим 2 px (ҳамён ҳам; аввал 6–10 px эди —
-                            // акс ҳолда алмашганда юқори чет 4–8 px сурилар эди). Ҳамён → баннер оралиғи (2 px) энди йўқ — улар устма-уст эмас.
+                            // Тепа карусел (эга 2026-11-30): пастдаги банерлар ўлчамида; ҳамён — битта слайд (ўша баландликда,
+                            // алмашганда пастдаги мазмун қимирламайди), кейин расм ва админ матни навбат билан.
                             const SizedBox(
                               key: ValueKey('home_ticker_top_gap'),
                               height: kHomeWalletTickerGap,
@@ -2060,34 +2034,35 @@ class _HomeViewState extends State<_HomeView> {
                               stream: context
                                   .read<HomeTickerRepository>()
                                   .watchForModuleCurrentRole('home_search'),
-                              // Тартиб (устуворлик + аралаш) баннер ичида, фақат маълумот ўзгарганда.
-                              builder: (context, snap) => ValueListenableBuilder<List<HomeTickerPaidAd>>(
+                              builder: (context, snap) => ValueListenableBuilder<List<HomeBannerPaidAd>>(
                                 valueListenable: _tickerPaid,
-                                builder: (context, paid, _) => HomeWalletTickerSlot(
-                                showWallet: _walletVisible,
-                                tickerAds: snap.data ?? const <HomeTickerAd>[],
-                                paidAds: paid,
-                                onOpenPaid: _openTickerPaidLink,
-                                paidEligible: _tickerPaidEligible,
-                                // Эга 2026-11-29: «Реклама бериш →» — «Реклама бериш» маркази, «Бош экран тепа банери» танланган
-                                // (аввал «Эълон бериш →» — «＋» варағи).
-                                onBannerCta: () => _push(const AdCenterScreen(initial: AdPlacementKind.homeTopTicker)),
-                                wallet: WalletCard(
-                                  balanceAmount: formatPrice(user?.walletDisplayTotal ?? 0),
-                                  balanceCurrency: kCurrencySum,
-                                  lastTxAmount: '—',
-                                  displayName: _displayName(context, user, home),
-                                  dateText: _todayText(context),
-                                  locationText: ServiceConfigHolder.districtLabel,
-                                  lastTxIsCredit: null,
-                                  onHistoryTap: () async {
-                                    await openWalletScreen(context);
-                                    if (mounted) {
-                                      _onHomeResurface(revealWallet: true);
-                                    }
-                                  },
+                                builder: (context, paid, _) => HomeTopCarousel(
+                                  walletReveal: _walletReveal,
+                                  texts: snap.data ?? const <HomeTickerAd>[],
+                                  paid: paid,
+                                  paidEligible: _tickerPaidEligible,
+                                  // Пастдаги банерлар каби: дўкон/бизнес, бўлмаса ташқи ҳавола; «▶ Видео» — AVAGram.
+                                  onOpenPaid: _openHomeBanner,
+                                  onVideo: _openHomeBannerVideo,
+                                  // «Реклама бериш» маркази, «Бош экран тепа банери» танланган.
+                                  onAdvertise: () => _push(const AdCenterScreen(initial: AdPlacementKind.homeTopTicker)),
+                                  wallet: WalletCard(
+                                    fillHeight: true,
+                                    balanceAmount: formatPrice(user?.walletDisplayTotal ?? 0),
+                                    balanceCurrency: kCurrencySum,
+                                    lastTxAmount: '—',
+                                    displayName: _displayName(context, user, home),
+                                    dateText: _todayText(context),
+                                    locationText: ServiceConfigHolder.districtLabel,
+                                    lastTxIsCredit: null,
+                                    onHistoryTap: () async {
+                                      await openWalletScreen(context);
+                                      if (mounted) {
+                                        _onHomeResurface(revealWallet: true);
+                                      }
+                                    },
+                                  ),
                                 ),
-                              ),
                               ),
                             ),
                             // Қидирув — баннердан кейин (эга 2026-11-20 «енгил дизайн»): иконка майдон ичида.

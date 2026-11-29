@@ -14,7 +14,7 @@ import '../utils/web_image_compress.dart';
 /// Ёзиш фақат `adminUpsertSplashAd` / `adminDeleteSplashAd` (сервер текширади, `admin_audit`).
 /// Расм — `platform_images/` га юкланади (мавжуд каталог йўли, сервер фақат Firebase Storage ҳаволасини олади).
 class SplashAdsAdminScreen extends StatelessWidget {
-  const SplashAdsAdminScreen({super.key, this.service, this.placement = 'splash'});
+  const SplashAdsAdminScreen({super.key, this.service, this.placement = 'splash', this.embedded = false});
 
   final AdminSplashAdsService? service;
 
@@ -22,10 +22,26 @@ class SplashAdsAdminScreen extends StatelessWidget {
   /// мавжуд «Бош экран баннери» бўлимида, ўзгармайди).
   final String placement;
 
+  /// «Бош экран рекламаси» бўлими ичида (эга 2026-11-30: «барчасини битта экранда»): сарлавҳасиз, фақат
+  /// Модерация / Тариф ички варақлари.
+  final bool embedded;
+
   @override
   Widget build(BuildContext context) {
     final svc = service ?? AdminSplashAdsService(placement: placement);
     if (svc.isTicker || svc.isHomeBanner) {
+      if (embedded) {
+        return DefaultTabController(
+          length: 2,
+          child: Column(children: [
+            const TabBar(tabs: [
+              Tab(key: SplashAdsAdminScreen.moderationTabKey, text: 'Модерация'),
+              Tab(key: SplashAdsAdminScreen.tariffTabKey, text: 'Тариф ва созлама'),
+            ]),
+            Expanded(child: TabBarView(children: [_ModerationTab(svc: svc), _TariffTab(svc: svc)])),
+          ]),
+        );
+      }
       return DefaultTabController(
         length: 2,
         child: Scaffold(
@@ -229,7 +245,8 @@ class _OrderCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cr = o['creative'] is Map ? Map<String, dynamic>.from(o['creative'] as Map) : <String, dynamic>{};
-    if (svc.isHomeBanner) return _bannerCard(context, cr);
+    // Эга 2026-11-30: тепа банер ҳам расмли (пастдаги банер креативи); эски сарлавҳали буюртмалар — қуйидаги карта.
+    if (svc.isHomeBanner || (svc.isTicker && '${cr['imageUrl'] ?? ''}'.isNotEmpty)) return _bannerCard(context, cr);
     final ticker = svc.isTicker;
     final img = '${(ticker ? cr['logoUrl'] : cr['imageUrl']) ?? ''}';
     // Тепа банер: сарлавҳа + изоҳ; splash: матн.
@@ -376,9 +393,11 @@ class _TariffTabState extends State<_TariffTab> {
               key: SplashAdsAdminScreen.premiumTitleKey, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
           const SizedBox(height: 4),
           const Text(
-            'Ҳамён/баннер жойидаги тепа банер: пуллик реклама админ матнлари орасида навбат билан чиқади '
-            '(улуши ≤ 50 %, шошилинч админ эълонлари доим олдин), «Реклама» белгиси билан. Тарифи splash ва '
-            'AVAGram тарифларидан алоҳида, ўз версиялари билан. Нархни фақат админ қўяди — тизимда сукут нарх йўқ.',
+            'Бош экран энг тепасидаги карусел: ҳамён → расм → админ матни → расм → … навбат билан, '
+            'ҳар слайд 4 сония (очилганда ҳамён 12 сония). Креатив пастдаги банерлар билан бир хил: расм 1120×400, '
+            'босилса — рекламачининг AVA дўкони/бизнеси ёки ташқи ҳаволаси, ихтиёрий видео. Кўп тўлаган кўпроқ '
+            'кўрсатилади. Тарифи пастдаги банер, splash ва AVAGram тарифларидан алоҳида, ўз версиялари билан. Нархни '
+            'фақат админ қўяди — тизимда сукут нарх йўқ.',
             style: TextStyle(color: Colors.black87),
           ),
         ] else ...[

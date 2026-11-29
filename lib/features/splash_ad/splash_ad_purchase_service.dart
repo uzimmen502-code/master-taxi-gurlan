@@ -178,8 +178,8 @@ class SplashAdPurchaseRequest {
         if (areaLevel == 'district') 'districts': districts,
         if (areaLevel == 'region') 'regionId': regionId,
         'creative': switch (placement) {
-          AdPlacementIds.homeTopTicker => {'title': title, 'caption': caption, 'logoUrl': imageUrl, 'linkUrl': linkUrl},
-          AdPlacementIds.homeBanner => {
+          // Эга 2026-11-30: тепа банер ҳам расмли карусел — креатив пастдаги банерники билан бир хил (сервер ҳам).
+          AdPlacementIds.homeTopTicker || AdPlacementIds.homeBanner => {
               'imageUrl': imageUrl,
               if (publicId.isNotEmpty) 'publicId': publicId else 'linkUrl': linkUrl,
               if (video != null) 'video': video!.toMap(),

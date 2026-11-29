@@ -18,6 +18,7 @@ class WalletCard extends StatefulWidget {
     required this.locationText,
     this.lastTxIsCredit,
     this.onHistoryTap,
+    this.fillHeight = false,
   });
 
   /// Масалан `19 562` (`formatPrice`).
@@ -33,6 +34,10 @@ class WalletCard extends StatefulWidget {
   /// `true` — kirim (oq), `false` — chiqim (qizil), `null` — tranzaksiya yo'q.
   final bool? lastTxIsCredit;
   final VoidCallback? onHistoryTap;
+
+  /// Тепа карусел слайди (эга 2026-11-30: «ҳамён ҳам 113 px га баландлашсин, алмашганда пастдагилар
+  /// сурилмаслиги учун»): қаторлар карта баландлигига тенг тақсимланади (аввал — тепадан).
+  final bool fillHeight;
 
   @override
   State<WalletCard> createState() => _WalletCardState();
@@ -106,6 +111,7 @@ class _WalletCardState extends State<WalletCard>
                 vertical: 7,
               ),
               child: Column(
+                mainAxisAlignment: widget.fillHeight ? MainAxisAlignment.spaceEvenly : MainAxisAlignment.start,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Row(

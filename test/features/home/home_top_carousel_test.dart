@@ -1,0 +1,266 @@
+// Эга 2026-11-30: «Энг тепадаги каруселли банерни пастдаги банерларга тенглаштир»; «ҳамён ҳам шу каруселнинг ичидаги
+// битта слайд»; «битта расм битта матн алмашиб турсин» (ҳамён → расм → матн → … → ҳамён, «тўғри»);
+// «ҳамён ҳам 113 px га баландлашсин, алмашганда пастдагилар сурилмаслиги учун»; 12 с ҳамён, кейин ҳар 4 с («маъқул»).
+import 'dart:io';
+import 'dart:math' as math;
+
+import 'package:ava_gurlan/core/theme/app_theme.dart';
+import 'package:ava_gurlan/features/ad_center/home_banner_paid.dart';
+import 'package:ava_gurlan/features/home/widgets/home_ad_carousel.dart';
+import 'package:ava_gurlan/features/home/widgets/home_info_ticker.dart';
+import 'package:ava_gurlan/features/home/widgets/home_top_carousel.dart';
+import 'package:ava_gurlan/features/home/widgets/wallet_card.dart';
+import 'package:ava_gurlan/models/home_ticker_ad.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+Future<void> _loadInter() async {
+  final loader = FontLoader('Inter');
+  for (final w in ['Regular', 'Medium', 'SemiBold', 'Bold', 'ExtraBold']) {
+    final bytes = File('assets/fonts/Inter-$w.ttf').readAsBytesSync();
+    loader.addFont(Future.value(ByteData.view(bytes.buffer)));
+  }
+  await loader.load();
+}
+
+const _wallet = WalletCard(
+  key: ValueKey('wallet'),
+  fillHeight: true,
+  balanceAmount: '19 562', balanceCurrency: 'сўм', lastTxAmount: '—',
+  displayName: 'Азиз Каримов', dateText: 'Бугун: 30.11.2026', locationText: 'Гурлан',
+);
+
+HomeTickerAd _ad(String id, {int priority = 0}) => HomeTickerAd(
+      id: id, text: 'Такси керакми? Илова орқали чақиринг $id.', audience: 'all', durationSec: 6, scrollSpeed: 45,
+      animationStyle: 'auto', fontSize: 13, priority: priority, active: true,
+    );
+
+final _t0 = DateTime(2026, 11, 30, 10);
+HomeBannerPaidAd _paid(String id, {int weight = 1, DateTime? end}) => HomeBannerPaidAd(
+      id: id,
+      imageUrl: 'https://example.invalid/$id.jpg',
+      linkUrl: 'https://ava.uz',
+      weight: weight,
+      startAt: _t0.subtract(const Duration(days: 1)),
+      endAt: end ?? _t0.add(const Duration(days: 1)),
+    );
+
+List<String> _ids(List<HomeTopSlide> s) => [for (final x in s) x.id];
+
+class _Probe {
+  final opened = <String>[];
+  var advertise = 0;
+}
+
+Widget _screen({
+  List<HomeTickerAd> texts = const [],
+  List<HomeBannerPaidAd> paid = const [],
+  int reveal = 0,
+  _Probe? probe,
+  bool Function(HomeBannerPaidAd, DateTime)? eligible,
+  double width = 360,
+}) =>
+    MaterialApp(
+      theme: AppTheme.light,
+      home: MediaQuery(
+        data: MediaQueryData(size: Size(width, 800), disableAnimations: true),
+        // Сирт эни ҳам [width] — [_pump].
+        child: Scaffold(
+          body: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              HomeTopCarousel(
+                wallet: _wallet,
+                texts: texts,
+                paid: paid,
+                walletReveal: reveal,
+                random: math.Random(1),
+                paidEligible: eligible,
+                onOpenPaid: (a) => probe?.opened.add(a.id),
+                onAdvertise: () => probe?.advertise++,
+              ),
+              const Text('Қидирув', key: ValueKey('below')),
+            ]),
+          ),
+        ),
+      ),
+    );
+
+/// Тест сирти эни = экран эни (сукут 800 px — кенг экран чегараси 560 px га тушиб қолади).
+Future<void> _pump(WidgetTester t, Widget w, {double width = 360}) async {
+  t.view.physicalSize = Size(width, 800);
+  t.view.devicePixelRatio = 1;
+  addTearDown(t.view.reset);
+  await t.pumpWidget(w);
+}
+
+double _belowY(WidgetTester t) => t.getTopLeft(find.byKey(const ValueKey('below'))).dy;
+
+/// Марказдаги (жорий) слайд — экран марказига энг яқини.
+bool _centered(WidgetTester t, Finder f, {double width = 360}) {
+  if (f.evaluate().isEmpty) return false;
+  return f.evaluate().any((e) {
+    final box = e.renderObject! as RenderBox;
+    final c = box.localToGlobal(box.size.center(Offset.zero)).dx;
+    return (c - width / 2).abs() < 2;
+  });
+}
+
+void main() {
+  group('homeTopSlides — тартиб', () {
+    test('ҳамён → расм → матн → расм → матн; жуфтлар = каттаси, камроғи айланади', () {
+      final s = homeTopSlides(paid: [_paid('a'), _paid('b')], orderedTexts: [_ad('1'), _ad('2'), _ad('3')]);
+      expect(_ids(s), ['wallet', 'paid_a', 'text_1', 'paid_b', 'text_2', 'paid_a', 'text_3']);
+    });
+    test('пуллик йўқ — 4 намуна расм; матн йўқ — сукут матн', () {
+      expect(_ids(homeTopSlides(paid: const [], orderedTexts: const [])),
+          ['wallet', 'sample_0', 'text_default', 'sample_1', 'text_default', 'sample_2', 'text_default', 'sample_3', 'text_default']);
+    });
+    test('битта расм, битта матн — 3 слайд; кетма-кет бир хил расм йўқ', () {
+      expect(_ids(homeTopSlides(paid: [_paid('a')], orderedTexts: [_ad('1')])), ['wallet', 'paid_a', 'text_1']);
+    });
+    test('кўпроқ тўлаган кўпроқ чиқади (пастдаги банерлар улуши билан бир хил)', () {
+      final s = homeTopSlides(paid: [_paid('a', weight: 2), _paid('b')], orderedTexts: const []);
+      expect(_ids(s), ['wallet', 'paid_a', 'text_default', 'paid_b', 'text_default', 'paid_a', 'text_default']);
+      final paidIds = [for (final x in s) if (x.kind == HomeTopSlideKind.paid) x.paid!.id];
+      expect(paidIds.where((e) => e == 'a').length, greaterThan(paidIds.where((e) => e == 'b').length));
+    });
+    test('намуна расмлар — мавжуд 16 расмдан (тўрт хил)', () {
+      final a = homeTopSampleAssets();
+      expect(a.length, kHomeAdSamplesPerCarousel);
+      expect(a.toSet().length, a.length);
+      for (final p in a) {
+        expect(File(p).existsSync(), isTrue, reason: p);
+      }
+    });
+  });
+
+  testWidgets('баландлик = пастдаги банер (360 px экранда ≈113 px); ҳамён шу баландликда, Inter шрифтида сиғади', (t) async {
+    await _loadInter();
+    for (final w in [320.0, 360.0, 412.0]) {
+      await _pump(t, _screen(width: w), width: w);
+      final h = t.getSize(find.byKey(const ValueKey('home_top_carousel'))).height;
+      expect(h, closeTo(homeAdCardHeight(w), 0.01));
+      expect(t.getSize(find.byKey(const ValueKey('wallet'))).height, closeTo(h, 0.01), reason: 'эни $w');
+      expect(t.takeException(), isNull, reason: 'ҳамён $w да тошиб кетмасин');
+    }
+    expect(homeAdCardHeight(360), closeTo(113.1, 0.1));
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('очилганда ҳамён 12 с, кейин ҳар 4 с: расм → матн; пастдаги мазмун қимирламайди', (t) async {
+    await _pump(t, _screen(texts: [_ad('1')], paid: [_paid('a')]));
+    final y0 = _belowY(t);
+    expect(_centered(t, find.byKey(const ValueKey('wallet'))), isTrue);
+
+    await t.pump(const Duration(seconds: 11));
+    await t.pump();
+    expect(_centered(t, find.byKey(const ValueKey('wallet'))), isTrue, reason: '12 с тугамаган');
+
+    await t.pump(const Duration(seconds: 1));
+    await t.pump();
+    expect(_centered(t, find.byKey(const ValueKey('home_top_paid_a'))), isTrue, reason: '12 с дан кейин расм');
+    expect(_belowY(t), y0);
+
+    await t.pump(const Duration(seconds: 4));
+    await t.pump();
+    expect(_centered(t, find.byKey(const ValueKey('home_top_text_slide'))), isTrue, reason: '4 с дан кейин матн');
+    expect(find.textContaining('Такси керакми?'), findsWidgets);
+    expect(_belowY(t), y0);
+
+    await t.pump(const Duration(seconds: 4));
+    await t.pump();
+    expect(_centered(t, find.byKey(const ValueKey('wallet'))), isTrue, reason: 'давр тугади — яна ҳамён (4 с)');
+    await t.pump(const Duration(seconds: 4));
+    await t.pump();
+    expect(_centered(t, find.byKey(const ValueKey('home_top_paid_a'))), isTrue, reason: 'кейинги даврда ҳамён ҳам 4 с');
+    expect(_belowY(t), y0);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('ҳамёндан қайтганда (walletReveal) — ҳамён яна 12 с', (t) async {
+    await _pump(t, _screen(texts: [_ad('1')], paid: [_paid('a')]));
+    await t.pump(const Duration(seconds: 12));
+    await t.pump();
+    expect(_centered(t, find.byKey(const ValueKey('home_top_paid_a'))), isTrue);
+
+    await _pump(t, _screen(texts: [_ad('1')], paid: [_paid('a')], reveal: 1));
+    await t.pump();
+    expect(_centered(t, find.byKey(const ValueKey('wallet'))), isTrue);
+    await t.pump(const Duration(seconds: 11));
+    await t.pump();
+    expect(_centered(t, find.byKey(const ValueKey('wallet'))), isTrue);
+    await t.pump(const Duration(seconds: 1));
+    await t.pump();
+    expect(_centered(t, find.byKey(const ValueKey('home_top_paid_a'))), isTrue);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('тегинилганда айланиш тўхтайди, қўйиб юборилгач давом этади', (t) async {
+    await _pump(t, _screen(texts: [_ad('1')], paid: [_paid('a')]));
+    final g = await t.startGesture(t.getCenter(find.byKey(const ValueKey('wallet'))));
+    await t.pump(const Duration(seconds: 20));
+    await t.pump();
+    expect(_centered(t, find.byKey(const ValueKey('wallet'))), isTrue, reason: 'босиб турилганда алмашмайди');
+    await g.up();
+    await t.pump(HomeAdCarousel.defaultResumeDelay);
+    await t.pump();
+    expect(_centered(t, find.byKey(const ValueKey('home_top_paid_a'))), isTrue);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('пуллик расм босилса — рекламачи; матн слайдидаги «Реклама бериш» — реклама маркази', (t) async {
+    final p = _Probe();
+    await _pump(t, _screen(texts: [_ad('1')], paid: [_paid('a')], probe: p));
+    await t.pump(const Duration(seconds: 12));
+    await t.pump();
+    await t.tap(find.byKey(const ValueKey('home_top_paid_a')).hitTestable().first);
+    expect(p.opened, ['a']);
+    // Тегиниш айланишни тўхтатади — қўйиб юборилгач 8 с дан кейин давом этади.
+    await t.pump(HomeAdCarousel.defaultResumeDelay);
+    await t.pump();
+    await t.tap(find.byKey(const ValueKey('home_banner_cta')).hitTestable().first);
+    expect(p.advertise, 1);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('намуна расмда ҳам «Реклама бериш»', (t) async {
+    final p = _Probe();
+    await _pump(t, _screen(probe: p));
+    await t.pump(const Duration(seconds: 12));
+    await t.pump();
+    expect(_centered(t, find.byKey(const ValueKey('home_ad_sample_0'))), isTrue);
+    await t.tap(find.byKey(const ValueKey('home_ad_sample_cta_0')).hitTestable().first);
+    expect(p.advertise, 1);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('вақти тугаган/бошқа ҳудуд рекламаси айланишга кирмайди (paidEligible)', (t) async {
+    await _pump(t, _screen(
+      paid: [_paid('a'), _paid('gone')],
+      texts: [_ad('1')],
+      eligible: (ad, _) => ad.id != 'gone',
+    ));
+    for (var i = 0; i < 8; i++) {
+      await t.pump(const Duration(seconds: 12));
+      await t.pump();
+      expect(find.byKey(const ValueKey('home_top_paid_gone')), findsNothing);
+    }
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('маълумот ҳамён турганда келса — дарров қўлланади (намуна → пуллик)', (t) async {
+    await _pump(t, _screen());
+    await t.pump(const Duration(seconds: 2));
+    await _pump(t, _screen(paid: [_paid('a')], texts: [_ad('1')]));
+    await t.pump(const Duration(seconds: 10));
+    await t.pump();
+    expect(_centered(t, find.byKey(const ValueKey('home_top_paid_a'))), isTrue, reason: 'жами 12 с ҳамён, кейин пуллик');
+    await t.pumpWidget(const SizedBox());
+  });
+
+  test('эски 86 px баннер виджети харид намунасида қолди', () {
+    expect(HomeInfoTicker.height, 86);
+  });
+}

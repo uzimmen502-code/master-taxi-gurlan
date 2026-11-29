@@ -250,7 +250,8 @@ void main() {
       final search = searchRe.firstMatch(src)?.start ?? -1;
       final confirm = src.indexOf('const CustomerConfirmBanner()');
       final order = src.indexOf('_ActiveOrderSlot(onOpen:');
-      final ticker = src.indexOf('HomeWalletTickerSlot(');
+      // Эга 2026-11-30: ҳамён ↔ баннер жойи — тепа карусел (ҳамён — битта слайд).
+      final ticker = src.indexOf('HomeTopCarousel(');
       final block = src.indexOf('HomeMarketsBlock(onOpen: _openHomeMarket, basketCard: _basketCard(), holidayMarketCard: _holidayMarketCard(), adminBypass: _smAdmin,');
       final adMarkets = src.indexOf('_adCarousel(HomeAdPlacement.markets)');
       final adServices = src.indexOf('_adCarousel(HomeAdPlacement.services)');

@@ -346,7 +346,7 @@ class _HomeAdCarouselState extends State<HomeAdCarousel> {
   }
 
   Widget _card(int idx) => _samples
-      ? _AdSampleCard(
+      ? HomeAdSampleCard(
           index: idx,
           asset: homeAdSampleAssets(widget.placement)[idx],
           onAdvertise: widget.onAdvertise)
@@ -407,7 +407,7 @@ class _HomeAdCarouselState extends State<HomeAdCarousel> {
                     bottom: _samples ? 12 : null,
                     top: _samples ? null : 10,
                     child: IgnorePointer(
-                      child: Center(child: _AdDots(count: _n, current: _current)),
+                      child: Center(child: HomeAdDots(count: _n, current: _current)),
                     ),
                   ),
                 ],
@@ -458,8 +458,8 @@ class _AdSkeleton extends StatelessWidget {
 /// Нуқталар шу сонгача; кўп бўлса (эга 2026-11-29: карусел чекловсиз) — ихчам «3 / 14» ҳисоблагич (постер энига сиғади).
 const int kHomeAdMaxDots = 10;
 
-class _AdDots extends StatelessWidget {
-  const _AdDots({required this.count, required this.current});
+class HomeAdDots extends StatelessWidget {
+  const HomeAdDots({super.key, required this.count, required this.current});
 
   final int count;
   final ValueNotifier<int> current;
@@ -608,8 +608,9 @@ class _CreamFallback extends StatelessWidget {
 /// Намуна баннер (эга 2026-11-29): эга расми бутун картада; чап тепада «Бу ерда сизнинг рекламангиз бўлиши
 /// мумкин», ўнг пастда «Реклама бериш» тугмаси. Карта ёки тугма босилса — «Реклама бериш» маркази.
 /// Расм устидаги матн ўқилиши учун чап тепадан қорайтириш (расм ранги ҳар хил).
-class _AdSampleCard extends StatelessWidget {
-  const _AdSampleCard({
+class HomeAdSampleCard extends StatelessWidget {
+  const HomeAdSampleCard({
+    super.key,
     required this.index,
     required this.asset,
     required this.onAdvertise,

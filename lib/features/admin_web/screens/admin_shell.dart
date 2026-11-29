@@ -23,7 +23,7 @@ import '../widgets/change_pin_dialog.dart';
 import '../../../models/job_ad.dart';
 import '../../../repositories/news_repository.dart';
 import 'admin_all_orders_screen.dart';
-import 'admin_home_ticker_screen.dart';
+import 'home_ads_admin_screen.dart';
 import 'admin_news_list_screen.dart';
 import 'admin_order_news_list_screen.dart';
 import 'birthday_bonus_screen.dart';
@@ -488,17 +488,13 @@ class _AdminShellState extends State<AdminShell> {
       icon: Icons.campaign_outlined,
       description: 'Илова очилишидаги реклама (туман, муддат)',
     ),
+    // Эга 2026-11-30: «барчасини битта экранда» — тепа банер, карусел банерлар ва админ матнлари (аввалги
+    // «Тепа банер рекламаси», «Бош экран банер рекламаси», «Бегущая строка») битта бўлимда.
     _AdminSection(
       group: 'AVAGram ва танишув',
-      label: 'Тепа банер рекламаси',
-      icon: Icons.view_day_outlined,
-      description: 'Бош экран тепа банери — пуллик: модерация, тариф (эга 2026-11-29)',
-    ),
-    _AdminSection(
-      group: 'AVAGram ва танишув',
-      label: 'Бош экран банер рекламаси',
+      label: 'Бош экран рекламаси',
       icon: Icons.view_carousel_outlined,
-      description: 'Бош экран каруселлари банери — пуллик: модерация, тариф (эга 2026-11-29)',
+      description: 'Тепа банер, карусел банерлар (пуллик: модерация, тариф) ва админ матнлари',
     ),
     _AdminSection(
       group: 'AVAGram ва танишув',
@@ -519,12 +515,6 @@ class _AdminShellState extends State<AdminShell> {
       label: 'Хабарлaр',
       icon: Icons.campaign,
       description: 'Promo va yangilik yuborish',
-    ),
-    _AdminSection(
-      group: 'Алоқа',
-      label: 'Бегущая строка',
-      icon: Icons.view_stream_outlined,
-      description: 'Bosh ekran yuguruvchi matn',
     ),
     _AdminSection(
       group: 'Алоқа',
@@ -740,9 +730,6 @@ class _AdminShellState extends State<AdminShell> {
     if (section.label == 'Хабарлaр') {
       return const AdminNewsListScreen();
     }
-    if (section.label == 'Бегущая строка') {
-      return const AdminHomeTickerScreen();
-    }
     if (section.label == 'Ҳудудлар ва хизматлар') {
       return const ServiceConfigAdminScreen();
     }
@@ -839,11 +826,8 @@ class _AdminShellState extends State<AdminShell> {
     if (section.label == 'Splash реклама') {
       return const SplashAdsAdminScreen();
     }
-    if (section.label == 'Тепа банер рекламаси') {
-      return const SplashAdsAdminScreen(placement: 'home_top_ticker');
-    }
-    if (section.label == 'Бош экран банер рекламаси') {
-      return const SplashAdsAdminScreen(placement: 'home_banner');
+    if (section.label == 'Бош экран рекламаси') {
+      return const HomeAdsAdminScreen();
     }
     if (section.label == '❤️ Танишув') {
       return const DatingModerationScreen();

@@ -6531,7 +6531,7 @@
   "factory_wholesale_open": "Ulgurji dökonini oçiş",
   "factory_wholesale_profile": "Ulgurji sotuvçi profili",
   "factory_opt_wholesale": "Ulgurjida sotiş",
-  "factory_opt_wholesale_hint": "Ulgurji sotuvçi profilingiz tasdiqlangan bölsa, Ulgurji mahsulotlaringiz zavod sahifasida ham körinadi. Profil yöq bölsa — quyida röyxatdan öting.",
+  "factory_opt_wholesale_hint": "Zavod sahifasida «Ulgurji dökonini oçiş» tugmasi körinadi. Tasdiqlangan Ulgurji sotuvçisi bölsangiz, Ulgurji mahsulotlaringiz zavod sahifasida doim körinadi. Profil yöq bölsa — quyida röyxatdan öting.",
   "factory_opt_videos": "AVAGram videolarini körsatiş",
   "factory_opt_videos_hint": "Mahsulotlaringizga biriktirilgan AVAGram videolari zavod sahifasida körinadi (video mahsulot formasidan yuklanadi).",
   "factory_opt_vacancies": "Vakansiyalar e'lon qiliş",

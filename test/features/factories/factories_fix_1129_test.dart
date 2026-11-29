@@ -167,7 +167,22 @@ void main() {
       expect(find.text('Нонвойхона'), findsOneWidget);
     });
 
-    testWidgets('Улгуржи ёқилмаган ёки сотувчи тасдиқланмаган — Улгуржи маҳсулотлари сўралмайди; видео йўқ бўлса сўров йўқ', (t) async {
+    testWidgets('эга 2026-11-29 «шу он»: тасдиқланган сотувчи — Улгуржи маҳсулотлари калит ЎЧИҚ бўлса ҳам дарров; дўкон тугмаси йўқ', (t) async {
+      await t.pumpWidget(_app(FactoryPageScreen(
+        business: _biz('f1'), // factory йўқ — sellWholesale false
+        myUid: _visitor,
+        loadProducts: (_, __) async => const [],
+        loadSeller: (_) async => _approvedSeller,
+        loadWholesale: (_) async => [_ws('w1'), _ws('pp_copy')],
+      )));
+      await t.pumpAndSettle();
+      expect(find.byKey(const ValueKey('factory_tile_w_w1')), findsOneWidget);
+      expect(find.byKey(const ValueKey('factory_price_w_w1')), findsOneWidget);
+      expect(find.byKey(const ValueKey('factory_tile_w_pp_copy')), findsNothing);
+      expect(find.byKey(const ValueKey('factory_wholesale_open')), findsNothing, reason: 'калит фақат дўкон тугмасини бошқаради');
+    });
+
+    testWidgets('сотувчи тасдиқланмаган — Улгуржи маҳсулотлари сўралмайди; видео йўқ бўлса сўров йўқ', (t) async {
       var wsLoads = 0;
       var clipLoads = 0;
       await t.pumpWidget(_app(FactoryPageScreen(

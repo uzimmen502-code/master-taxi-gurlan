@@ -37,7 +37,8 @@ import 'factory_manage_screen.dart';
 /// вакансиялар, Улгуржи.
 ///
 /// * Маҳсулотлар — ФАҚАТ заводнинг ЎЗИНИКИ: шу объект каталоги (`tv_shop_items.businessId`) + эга тасдиқланган
-///   Улгуржи сотувчиси бўлса ва «Улгуржида сотиш» ёқиқ бўлса — унинг ЎЗ Улгуржи маҳсулотлари (AVA `pp_*` нусхаларисиз).
+///   Улгуржи сотувчиси бўлса — унинг ЎЗ Улгуржи маҳсулотлари ДАРРОВ (калитсиз, эга 2026-11-29; AVA `pp_*` нусхаларисиз).
+///   «Улгуржида сотиш» калити фақат «Улгуржи дўконини очиш» блокини бошқаради.
 ///   Нарх ҳар плиткада. Эгага — текширувдаги/рад этилганлари ҳам (ҳолат белгиси билан) ва «Маҳсулот қўшиш».
 /// * Видеолар — фақат шу заводнинг маҳсулотларига БИРИКТИРИЛГАН клиплар (юклашда боғланади); бошқаси кўрсатилмайди.
 /// * Телефон кўринади (эга 2026-11-29: «тузат кўриниб турсин»), «Ёзиш» чати ҳам қолади.
@@ -139,15 +140,14 @@ class _FactoryPageScreenState extends State<FactoryPageScreen> {
               const <JobAd>[],
               'FACTORY_VACANCIES_FAILED')
           : Future.value(const <JobAd>[]),
-      // Сотувчи ҳолати: эгага ҳар доим (Улгуржи йўли), меҳмонга — фақат завод «Улгуржида сотиш»ни ёққан бўлса.
-      o.sellWholesale || owner
-          ? _safe(() => widget.loadSeller?.call(b) ?? WholesaleSellersRepository().fetchByPhone(b.ownerId), null,
-              'FACTORY_SELLER_FAILED')
-          : Future.value(null),
+      // Сотувчи ҳолати ҲАР ДОИМ (эга 2026-11-29 «шу он»: тасдиқланган сотувчининг Улгуржи маҳсулотлари дарров кўринади).
+      _safe(() => widget.loadSeller?.call(b) ?? WholesaleSellersRepository().fetchByPhone(b.ownerId), null,
+          'FACTORY_SELLER_FAILED'),
     ]);
     final products = results[0] as List<TvShopItem>;
     final seller = results[2] as WholesaleSeller?;
-    final wholesale = o.sellWholesale && seller != null && seller.isApproved
+    // «Улгуржида сотиш» калити бу ерда ТЕКШИРИЛМАЙДИ — у фақат «Улгуржи дўконини очиш» блокини бошқаради.
+    final wholesale = seller != null && seller.isApproved
         ? WholesaleProduct.forAralash(await _safe(
             () => widget.loadWholesale?.call(b) ??
                 WholesaleProductsRepository()

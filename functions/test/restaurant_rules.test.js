@@ -619,6 +619,12 @@ async function main() {
     await assertSucceeds(as(CUSTOMER).doc(`orders/${O1}`).get(), 'egasi');
     await assertSucceeds(as(ADMIN).doc(`orders/${O1}`).get());
   });
+  await check('orders: mijoz FAOL restoran buyurtmalari (bosh sahifa kartochkasi, ega 2026-11-29) — `userPhone == men` + `restaurantStatus in` ha; begona telefon bilan — yo\'q', async () => {
+    const active = ['placed', 'accepted', 'ready', 'picked', 'arrived'];
+    await assertSucceeds(as(CUSTOMER).collection('orders').where('userPhone', '==', CUSTOMER).where('restaurantStatus', 'in', active).limit(10).get());
+    await assertFails(as(STRANGER).collection('orders').where('userPhone', '==', CUSTOMER).where('restaurantStatus', 'in', active).limit(10).get());
+    await assertFails(as(CUSTOMER).collection('orders').where('restaurantStatus', 'in', active).limit(10).get());
+  });
   await check('orders: a\'zo buyurtmani YOZOLMAYDI (holat faqat CF)', async () => {
     await assertFails(as(OWNER).doc(`orders/${O1}`).update({ restaurantStatus: 'delivered' }));
     await assertFails(as(OWNER).doc(`orders/${O1}`).update({ status: 'ready' }));

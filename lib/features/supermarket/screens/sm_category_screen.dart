@@ -28,7 +28,7 @@ class SmCategoryScreen extends StatelessWidget {
       body: ListenableBuilder(
         listenable: controller,
         builder: (context, _) {
-          final groups = controller.visibleGroups(category);
+          final groups = controller.catalogGroups(category);
           if (groups.isEmpty) {
             return Center(child: Text(context.tr('sm_empty_category'), style: const TextStyle(fontSize: 15)));
           }

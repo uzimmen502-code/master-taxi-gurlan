@@ -81,6 +81,8 @@ void main() {
     expect(ok.problems, isEmpty);
     expect(ok.offer, {
       'smGroupId': 'potato', 'smVariety': {'id': 'red', 'names': _n('Қизил')}, 'price': 6000, 'stock': 12.5, 'smStatus': 'active',
+      // Эга 2026-11-29: тавсиф ва суратлар ҳар доим юборилади (ҳамкор ўчирса — серверда ҳам ўчсин).
+      'description': '', 'imageUrls': <String>[],
     });
     final bad = smPartnerOfferFromForm(
       sku: 'a b', groupId: '', varietyId: 'Red!', varietyNames: const {'uz_Cyrl': 'x'}, qualityNames: const {'ru': 'x'},

@@ -546,6 +546,30 @@ class AdminSupermarketService {
   Future<void> unmarkCourierPaid(String orderId, String reason) =>
       _call('adminUnmarkSupermarketCourierPaid', {'orderId': orderId, 'reason': reason});
 
+  // ── «Гуруч — деҳқондан тўғридан-тўғри» (эга 2026-11-29; сервер sm_farmer_direct.js) ──
+
+  /// Шартномалар + тасдиқланган ҳамкорлар (`adminListSmFarmerContracts`).
+  Future<({List<Map<String, dynamic>> contracts, List<Map<String, dynamic>> sellers, String todayKey})> farmerContracts() async {
+    final r = await _callData('adminListSmFarmerContracts', const {});
+    List<Map<String, dynamic>> maps(Object? v) => [for (final e in (v is List ? v : const [])) if (e is Map) Map<String, dynamic>.from(e)];
+    return (contracts: maps(r['contracts']), sellers: maps(r['sellers']), todayKey: '${r['todayKey'] ?? ''}');
+  }
+
+  /// Шартномани ёзиш (сервер текширади: шакл, сотувчи тасдиқланган, туман → вилоят; тарих + аудит).
+  Future<int> saveFarmerContract(String sellerId, Map<String, dynamic> contract) async =>
+      ((await _callData('adminUpsertSmFarmerContract', {'sellerId': sellerId, 'contract': contract}))['version'] as num?)?.toInt() ?? 0;
+
+  /// `settings/sm_farmer_direct` (админ ўқийди — rules; ёзиш фақат callable).
+  Future<Map<String, dynamic>?> loadFarmerSettings() async =>
+      (await _db.collection('settings').doc('sm_farmer_direct').get()).data();
+
+  Future<void> saveFarmerSettings(Map<String, dynamic> settings, {required int expectedVersion}) =>
+      _call('adminSetSmFarmerDirectSettings', {'settings': settings, 'expectedVersion': expectedVersion});
+
+  /// «АВА махсус таклифи»: [untilMs] null — олиб ташлаш.
+  Future<void> setSpecialOffer(String productId, {int? untilMs, num? volume, String note = ''}) =>
+      _call('adminSetSmSpecialOffer', {'productId': productId, 'untilMs': untilMs, if (volume != null) 'volume': volume, 'note': note});
+
   Future<void> _call(String name, Map<String, dynamic> data) => _callData(name, data);
 
   Future<Map<String, dynamic>> _callData(String name, Map<String, dynamic> data, {Duration? timeout}) async {

@@ -18,6 +18,7 @@ import '../services/admin_supermarket_service.dart';
 import 'supermarket_import_admin_tab.dart';
 import 'supermarket_reports_admin_tab.dart';
 import 'supermarket_partners_admin_tab.dart';
+import 'supermarket_farmers_admin_tab.dart';
 
 export 'supermarket_import_admin_tab.dart';
 export 'supermarket_reports_admin_tab.dart';
@@ -42,7 +43,7 @@ class SupermarketAdminScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = service ?? AdminSupermarketService();
     return DefaultTabController(
-      length: 9,
+      length: 10,
       child: Column(
         children: [
           const TabBar(
@@ -57,6 +58,7 @@ class SupermarketAdminScreen extends StatelessWidget {
               Tab(text: 'Аналитика'),
               Tab(text: 'Курьерларга тўлов'),
               Tab(text: 'Ҳамкорлар'),
+              Tab(text: 'Деҳқонлар (гуруч)'),
             ],
           ),
           Expanded(
@@ -70,6 +72,7 @@ class SupermarketAdminScreen extends StatelessWidget {
               SmAnalyticsAdminTab(service: s),
               SmCourierPayoutsAdminTab(service: s),
               SmPartnersAdminTab(service: s),
+              SmFarmersAdminTab(service: s),
             ]),
           ),
         ],
@@ -1020,6 +1023,23 @@ class _OrderCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text('#$_id · $status', style: const TextStyle(fontWeight: FontWeight.w700)),
+            // «Гуруч — деҳқондан» (эга 2026-11-29): сотувчи, олиш жойи, курьерга топшириш муддати (smFarmerPrepWatch).
+            if (order['smPickups'] is List && (order['smPickups'] as List).isNotEmpty)
+              Text(
+                [
+                  for (final p in (order['smPickups'] as List).whereType<Map>())
+                    'Деҳқон: ${p['label'] ?? ''} · олиш: ${p['address'] ?? ''}',
+                  if (order['smPrepDeadline'] is Timestamp)
+                    'Топшириш: ${formatDateShort((order['smPrepDeadline'] as Timestamp).toDate())} гача',
+                  if (order['feeBreakdown'] is Map)
+                    'Ҳақ: оддий ${formatMoney(((order['feeBreakdown'] as Map)['regular'] as num?) ?? 0)}, '
+                        'деҳқон (${order['farmerFeePercent'] ?? ''} %) ${formatMoney(((order['feeBreakdown'] as Map)['farmer'] as num?) ?? 0)}',
+                ].join('\n'),
+                key: ValueKey('sm_admin_farmer_$_id'),
+              ),
+            if (order['smPrepState'] == 'overdue')
+              Text('⚠ Топшириш муддати ўтди — деҳқон гуручни курьерга ҳали бермаган',
+                  key: ValueKey('sm_admin_prep_overdue_$_id'), style: const TextStyle(color: Colors.red, fontWeight: FontWeight.w700)),
             if (money.isNotEmpty) Text(money.join(' · ')),
             for (final l in lines)
               Row(children: [

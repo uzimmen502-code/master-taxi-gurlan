@@ -198,6 +198,7 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
       _serverShort = 0;
     });
     final h = widget.holiday;
+    // Эга 2026-11-29: сават бўлинмайди — битта буюртма, битта тўлов (деҳқон + оддий маҳсулотлар аралаш).
     final payload = h != null
         ? smHolidayOrderPayload(
             clientRequestId: _keys.keyFor(_scope),
@@ -214,6 +215,11 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
             cart: _c.cart,
             address: _address(),
             origin: _c.cartOrigin,
+            // Деҳқон қаторларига харидор кўрган нарх (мажбурият 4, сервер resolveSeenPrice).
+            seenPrices: {
+              for (final l in _c.cart.lines)
+                if (_c.isFarmerOffer(_c.offers[l.productId])) l.productId: _c.offers[l.productId]!.price,
+            },
           );
     try {
       final res = await _c.api.placeOrder(payload);
@@ -384,10 +390,31 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
                       label: context.tr('sm_weighed_hold').replaceAll('{p}', smPercentText(access.weighHoldPercent)),
                       amount: t.weighedHold,
                       valueKey: const ValueKey('sm_weighed_hold')),
-                SmSumRow(
-                  label: context.tr('sm_fee_estimate').replaceAll('{p}', '${access.feePercent}'),
-                  amount: t.feeEstimate,
-                ),
+                // Битта буюртма, ҳақ бўлаклаб (эга 2026-11-29): деҳқон маҳсулотларига AVA хизмат ҳақи (вилоят ичида
+                // етказиш билан) ва сотувчилар; оддий маҳсулотларга — етказиш ҳақи.
+                for (final p in (widget.holiday != null ? const <SmCartPart>[] : _c.cartParts))
+                  if (p.isFarmer) ...[
+                    SmSumRow(
+                      label: context.tr('sm_farmer_fee').replaceAll('{p}', smPercentText(p.feePercent)),
+                      amount: _c.partTotals(p).feeEstimate,
+                      valueKey: const ValueKey('sm_farmer_fee'),
+                    ),
+                    Text(
+                      context.tr('sm_farmer_seller_line').replaceAll(
+                          '{farm}', p.farmers.map((o) => o.seller?.farmName ?? '').where((s) => s.isNotEmpty).join(', ')),
+                      key: const ValueKey('sm_farmer_seller_line'),
+                      style: TextStyle(fontSize: 13, color: c.ink2),
+                    ),
+                  ] else
+                    SmSumRow(
+                      label: context.tr('sm_fee_estimate').replaceAll('{p}', '${p.feePercent}'),
+                      amount: _c.partTotals(p).feeEstimate,
+                    ),
+                if (widget.holiday != null || _c.cartParts.isEmpty)
+                  SmSumRow(
+                    label: context.tr('sm_fee_estimate').replaceAll('{p}', '${access.feePercent}'),
+                    amount: t.feeEstimate,
+                  ),
                 SmSumRow(label: context.tr('sm_hold_total'), amount: hold, bold: bonus <= 0, valueKey: const ValueKey('sm_hold')),
                 if (bonus > 0) ...[
                   SmSumRow(

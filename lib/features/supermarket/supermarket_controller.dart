@@ -11,6 +11,20 @@ import 'domain/sm_taxonomy.dart';
 
 /// Супермаркет экранлари учун ягона ҳолат: таксономия, таклифлар, сават, рухсат.
 /// Экранлар уни конструктор орқали олади (Provider шарт эмас — модул ичида).
+/// Ҳақ бўлаги (битта буюртма ичида): [key] '' — оддий қаторлар; 'farmer' — барча деҳқон қаторлари.
+class SmCartPart {
+  const SmCartPart({required this.key, required this.cart, required this.feePercent, this.farmers = const []});
+
+  final String key;
+  final SmCart cart;
+  final num feePercent;
+
+  /// Деҳқон бўлагида — ҳар деҳқоннинг биринчи таклифи (хўжалик номлари учун).
+  final List<SmOffer> farmers;
+
+  bool get isFarmer => key.isNotEmpty;
+}
+
 class SupermarketController extends ChangeNotifier {
   SupermarketController({SupermarketApi? api, SmCartStore? cartStore})
       : api = api ?? FirebaseSupermarketApi(),
@@ -68,17 +82,75 @@ class SupermarketController extends ChangeNotifier {
     offers = {for (final o in list) o.id: o};
     final by = <String, List<SmOffer>>{};
     for (final o in list) {
+      // «Гуруч — деҳқондан» (эга 2026-11-29): деҳқон гуруҳидаги ҳамкор таклифи — фақат сервер очган бўлса
+      // (stage internal → админ/тестер; public → ҳамма). Ёпиқ бўлса каталогда кўринмайди.
+      if (o.partnerKey.isNotEmpty && access.farmerDirect.isFarmerGroup(o.groupId) && !access.farmerDirect.enabled) continue;
       if (o.visible) (by[o.groupId] ??= []).add(o);
     }
     offersByGroup = by;
   }
 
-  /// Гуруҳда кўринадиган таклифлари борлар (категория экрани учун).
+  /// Деҳқон буюртмасига тушадиган таклифми (сервер planFarmerOrder билан бир хил белги).
+  bool isFarmerOffer(SmOffer? o) =>
+      o != null && o.partnerKey.isNotEmpty && access.farmerDirect.isFarmerGroup(o.groupId);
+
+  /// Ҳақ БЎЛАКЛАРИ (эга 2026-11-29: сават бўлинмайди — битта буюртма, битта тўлов). Фақат ҳисоб учун — сервер
+  /// computeCharge кўзгуси: оддий қаторлар (мавжуд %) ва БАРЧА деҳқон қаторлари бирга (AVA хизмат ҳақи %), ҳар бўлак
+  /// алоҳида яхлитланади. Сотувчилар бўйича тўлов тақсимоти — кейин (сервер ҳар қаторда сотувчини сақлайди).
+  List<SmCartPart> get cartParts {
+    final regular = <SmCartLine>[];
+    final farmer = <SmCartLine>[];
+    final farmers = <String, SmOffer>{};
+    for (final l in cart.lines) {
+      final o = offers[l.productId];
+      if (isFarmerOffer(o)) {
+        farmer.add(l);
+        farmers.putIfAbsent(o!.partnerKey, () => o);
+      } else {
+        regular.add(l);
+      }
+    }
+    return [
+      if (regular.isNotEmpty) SmCartPart(key: '', cart: SmCart(regular), feePercent: access.feePercent),
+      if (farmer.isNotEmpty)
+        SmCartPart(key: 'farmer', cart: SmCart(farmer), feePercent: access.farmerDirect.feePercent, farmers: farmers.values.toList()),
+    ];
+  }
+
+  /// Гуруҳда кўринадиган таклифлари борлар («Тезкор харид», «Ҳафталик сават» — фақат сотиладиганлар).
   List<SmGroup> visibleGroups(SmCategory c) =>
       [for (final g in c.groups) if ((offersByGroup[g.id] ?? const []).isNotEmpty) g];
 
-  SmCartTotals get totals =>
-      smCartTotals(cart, offers, feePercent: access.feePercent, weighHoldPercent: access.weighHoldPercent);
+  /// Каталог (бош экран, категория экрани): эга 2026-11-29 — БАРЧА тоифа ва гуруҳ кўринади, бўш гуруҳ
+  /// «Ҳозирча таклиф йўқ — тез орада» билан (таклифи йўқ тоифа яширилмайди).
+  List<SmGroup> catalogGroups(SmCategory c) => c.groups;
+
+  /// Гуруҳда кўринадиган таклиф борми.
+  bool groupHasOffers(String groupId) => (offersByGroup[groupId] ?? const []).isNotEmpty;
+
+  /// Бўлак учун тахминий ҳисоб (ҳар бўлакнинг ўз ҳақи %).
+  SmCartTotals partTotals(SmCartPart p) =>
+      smCartTotals(p.cart, offers, feePercent: p.feePercent, weighHoldPercent: access.weighHoldPercent);
+
+  /// Жами = бўлаклар йиғиндиси (ҳақ ҳар бўлакда алоҳида яхлитланади — сервер ҳам ҳар буюртмада алоҳида).
+  SmCartTotals get totals {
+    final parts = cartParts;
+    if (parts.length <= 1) {
+      return smCartTotals(cart, offers,
+          feePercent: parts.isEmpty ? access.feePercent : parts.first.feePercent, weighHoldPercent: access.weighHoldPercent);
+    }
+    var goods = 0, weighed = 0, hold = 0, fee = 0;
+    final bad = <String>[];
+    for (final p in parts) {
+      final t = partTotals(p);
+      goods += t.goodsTotal;
+      weighed += t.weighedTotal;
+      hold += t.weighedHold;
+      fee += t.feeEstimate;
+      bad.addAll(t.unavailableIds);
+    }
+    return SmCartTotals(goodsTotal: goods, weighedTotal: weighed, weighedHold: hold, feeEstimate: fee, unavailableIds: bad);
+  }
 
   void _setCart(SmCart next) {
     cart = next;

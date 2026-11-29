@@ -11,6 +11,9 @@ import '../domain/sm_units.dart' show kSmUnits;
 /// Харидор «AVA Супермаркет»ни кўради; ҳамкорга тўлов КЕЙИНГА қолдирилган.
 
 int _i(Object? v) => v is num ? v.toInt() : 0;
+
+/// Шаклда сонни кўрсатиш: бутун — нуқтасиз (5), касрли — 1.5.
+String smFormatNum(num v) => v == v.roundToDouble() ? '${v.toInt()}' : '$v';
 String _s(Object? v) => v == null ? '' : '$v';
 
 class SmPartnerOffer {
@@ -31,7 +34,19 @@ class SmPartnerOffer {
     this.moderation = 'pending',
     this.moderationReason = '',
     this.varietyId = '',
+    this.description = '',
+    this.imageUrls = const [],
+    this.harvestYear,
+    this.packs = const [],
+    this.minQty,
   });
+
+  /// «Гуруч — деҳқондан» (эга 2026-11-29): ҳақиқий сурат ва сифат тавсифи, ҳосил йили, қадоқлар, энг кам буюртма.
+  final String description;
+  final List<String> imageUrls;
+  final int? harvestYear;
+  final List<num> packs;
+  final num? minQty;
 
   final String productId;
   final String sku;
@@ -79,6 +94,46 @@ class SmPartnerOffer {
       partnerStatus: _s(m['smPartnerStatus']).isEmpty ? 'active' : _s(m['smPartnerStatus']),
       moderation: _s(m['smModeration']).isEmpty ? 'pending' : _s(m['smModeration']),
       moderationReason: _s(m['smModerationReason']),
+      description: _s(m['description']),
+      imageUrls: m['imageUrls'] is List
+          ? [for (final u in m['imageUrls'] as List) if (u is String && u.isNotEmpty) u]
+          : (_s(m['imageUrl']).isEmpty ? const [] : [_s(m['imageUrl'])]),
+      harvestYear: m['smHarvestYear'] is num ? (m['smHarvestYear'] as num).toInt() : null,
+      packs: m['smPacks'] is List ? [for (final v in m['smPacks'] as List) if (v is num) v] : const [],
+      minQty: m['smMinQty'] is num ? m['smMinQty'] as num : null,
+    );
+  }
+}
+
+/// `partnerGetSmFarmerOffer` жавоби: оферта версияси, матн (3 тил, бандлар), жорий шартнома (ёки null).
+class SmFarmerOfferInfo {
+  const SmFarmerOfferInfo({required this.offerVersion, required this.text, this.contract, this.profile = const {}});
+
+  final String offerVersion;
+  final Map<String, List<String>> text;
+  final Map<String, dynamic>? contract;
+
+  /// Профилдан олинадиган (имзоланадиган) маълумот: farmName, sellerType, grownArea, pickup, missing[].
+  final Map<String, dynamic> profile;
+
+  /// Профилда етишмаётганлар: name | address | district | location.
+  List<String> get missing => profile['missing'] is List ? [for (final m in profile['missing'] as List) '$m'] : const [];
+
+  bool get active => contract?['active'] == true;
+  String get status => '${contract?['status'] ?? ''}';
+
+  /// Жорий версияни тасдиқлаганми (версия ўзгарса — қайта тасдиқ керак).
+  bool get acceptedCurrent => contract != null && contract!['offerVersion'] == offerVersion;
+
+  List<String> textFor(String lang) => text[lang] ?? text['uz_Cyrl'] ?? const [];
+
+  factory SmFarmerOfferInfo.fromMap(Map m) {
+    final t = m['text'] is Map ? m['text'] as Map : const {};
+    return SmFarmerOfferInfo(
+      offerVersion: _s(m['offerVersion']),
+      text: {for (final e in t.entries) if (e.value is List) '${e.key}': [for (final s in e.value as List) '$s']},
+      contract: m['contract'] is Map ? Map<String, dynamic>.from(m['contract'] as Map) : null,
+      profile: m['profile'] is Map ? Map<String, dynamic>.from(m['profile'] as Map) : const {},
     );
   }
 }
@@ -95,9 +150,23 @@ class SmPartnerOffer {
   required String stock,
   required String status,
   String unit = '',
+  String description = '',
+  List<String> imageUrls = const [],
+  String harvestYear = '',
+  String packs = '',
+  String minQty = '',
 }) {
   final p = int.tryParse(price.replaceAll(RegExp(r'[\s ]'), ''));
   final st = num.tryParse(stock.trim().replaceAll(',', '.'));
+  // Деҳқон қўшимчалари (ихтиёрий; сервер validateOfferExtras ҳам текширади).
+  final hy = harvestYear.trim().isEmpty ? null : int.tryParse(harvestYear.trim());
+  final packList = packs.trim().isEmpty
+      ? const <num>[]
+      : [for (final s in packs.split(RegExp(r'[,;\s]+'))) if (s.isNotEmpty) num.tryParse(s.replaceAll(',', '.')) ?? -1];
+  final mq = minQty.trim().isEmpty ? null : num.tryParse(minQty.trim().replaceAll(',', '.'));
+  final packsOk = packList.length <= 6 &&
+      packList.every((v) => v > 0) &&
+      [for (var i = 1; i < packList.length; i++) packList[i] > packList[i - 1]].every((x) => x);
   final quality = {for (final e in qualityNames.entries) if (e.value.trim().isNotEmpty) e.key: e.value.trim()};
   final problems = [
     if (!RegExp(r'^[A-Za-z0-9_-]{1,40}$').hasMatch(sku.trim())) 'smp_err_sku',
@@ -110,6 +179,10 @@ class SmPartnerOffer {
     if (st == null || st < 0) 'smp_err_stock',
     // Бирлик ихтиёрий: бўш — гуруҳники (сервер offer.unit || group.unit); фақат kSmUnits (сервер ҳам текширади).
     if (unit.trim().isNotEmpty && !kSmUnits.contains(unit.trim())) 'smp_err_unit',
+    if (harvestYear.trim().isNotEmpty && (hy == null || hy < 2000 || hy > 2100)) 'smp_err_harvest_year',
+    if (!packsOk) 'smp_err_packs',
+    if (minQty.trim().isNotEmpty && (mq == null || mq <= 0)) 'smp_err_min_qty',
+    if (description.length > 1000) 'smp_err_description',
   ];
   return (
     offer: {
@@ -124,6 +197,11 @@ class SmPartnerOffer {
       'price': p ?? 0,
       'stock': st ?? 0,
       'smStatus': const ['active', 'out_of_stock', 'hidden'].contains(status) ? status : 'active',
+      'description': description.trim(),
+      'imageUrls': imageUrls.take(10).toList(),
+      if (hy != null) 'smHarvestYear': hy,
+      if (packList.isNotEmpty && packsOk) 'smPacks': packList,
+      if (mq != null && mq > 0) 'smMinQty': mq,
     },
     problems: problems.toSet().toList(),
   );
@@ -148,6 +226,13 @@ class SmPartnerService {
         if (o is Map) SmPartnerOffer.fromMap(o),
     ];
   }
+
+  /// «Гуруч — деҳқондан» оммавий офертаси (эга 2026-11-29): матн (сервер — ягона манба) + жорий шартнома.
+  Future<SmFarmerOfferInfo> farmerOffer() async => SmFarmerOfferInfo.fromMap(await _call('partnerGetSmFarmerOffer', const {}));
+
+  /// Тасдиқ = имзо (эга 2026-11-29: маълумотни сервер ПРОФИЛДАН олади — клиент юбормайди). Қайтаради: шартнома рақами.
+  Future<String> acceptFarmerOffer(String offerVersion) async =>
+      _s((await _call('partnerAcceptSmFarmerOffer', {'offerVersion': offerVersion, 'accept': true}))['contractNo']);
 
   Future<String> upsert(String sku, Map<String, dynamic> offer) async =>
       _s((await _call('partnerUpsertSupermarketOffer', {'sku': sku, 'offer': offer}))['productId']);

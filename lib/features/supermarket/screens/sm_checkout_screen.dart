@@ -71,9 +71,6 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
   final _landmark = TextEditingController();
   final _phone = TextEditingController();
   bool _submitting = false;
-
-  /// Сават бўлакларидан нечтаси хатодан олдин юборилди (0 — ҳеч бири / бўлак йўқ).
-  int _placedCount = 0;
   String? _errorKey;
 
   /// Сервер берган матн (`details.messages`) — бўлса калит ўрнига кўрсатилади.
@@ -199,15 +196,10 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
       _submitting = true;
       _errorKey = null;
       _serverShort = 0;
-      _placedCount = 0;
     });
     final h = widget.holiday;
-    // Оддий расмийлаштириш: сават бўлаклари (ҳар деҳқон алоҳида, эга 2026-11-29) — кетма-кет, ҳар бирининг ўз
-    // idempotency калити (`scope:бўлак`); муваффақиятли бўлак саватдан олинади, хатода қолганлари саватда қолади.
-    final parts = h != null ? const <SmCartPart>[] : _c.cartParts;
-    final placed = <SmPlaceResult>[];
-    String scopeOf(SmCartPart? p) => p == null || (parts.length <= 1 && !p.isFarmer) ? _scope : '$_scope:${p.key}';
-    Map<String, dynamic> payloadOf(SmCartPart? p) => h != null
+    // Эга 2026-11-29: сават бўлинмайди — битта буюртма, битта тўлов (деҳқон + оддий маҳсулотлар аралаш).
+    final payload = h != null
         ? smHolidayOrderPayload(
             clientRequestId: _keys.keyFor(_scope),
             cart: _c.cart,
@@ -219,34 +211,20 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
             origin: h.origin,
           )
         : smOrderPayload(
-            clientRequestId: _keys.keyFor(scopeOf(p)),
-            cart: p!.cart,
+            clientRequestId: _keys.keyFor(_scope),
+            cart: _c.cart,
             address: _address(),
             origin: _c.cartOrigin,
+            // Деҳқон қаторларига харидор кўрган нарх (мажбурият 4, сервер resolveSeenPrice).
             seenPrices: {
-              if (p.isFarmer)
-                for (final l in p.cart.lines)
-                  if (_c.offers[l.productId] != null) l.productId: _c.offers[l.productId]!.price,
+              for (final l in _c.cart.lines)
+                if (_c.isFarmerOffer(_c.offers[l.productId])) l.productId: _c.offers[l.productId]!.price,
             },
           );
-    SmCartPart? current;
     try {
-      SmPlaceResult res;
-      if (h != null) {
-        res = await _c.api.placeOrder(payloadOf(null));
-        _keys.settled(_scope);
-        _c.clearCart();
-      } else {
-        for (final p in parts) {
-          current = p;
-          final r = await _c.api.placeOrder(payloadOf(p));
-          _keys.settled(scopeOf(p));
-          placed.add(r);
-          _c.removeLines(p.cart.lines.map((l) => l.productId));
-        }
-        current = null;
-        res = smSumPlaceResults(placed);
-      }
+      final res = await _c.api.placeOrder(payload);
+      _keys.settled(_scope);
+      _c.clearCart();
       if (!mounted) return;
       // Сават бўш — тугма барибир ўчиқ қолади (_formOk); айланувчи белги диалог ортида қолмасин.
       setState(() => _submitting = false);
@@ -267,11 +245,6 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
                     amount: res.incentiveApplied,
                     valueKey: const ValueKey('sm_incentive_applied')),
               SmSumRow(label: ctx.tr('sm_hold_total'), amount: res.hold, bold: true),
-              if (placed.length > 1) ...[
-                const SizedBox(height: 4),
-                Text(ctx.tr('sm_orders_split').replaceAll('{n}', '${placed.length}'),
-                    key: const ValueKey('sm_orders_split'), style: const TextStyle(fontSize: 14)),
-              ],
               const SizedBox(height: 8),
               Text(ctx.tr('sm_order_placed_body'), style: const TextStyle(fontSize: 15)),
             ],
@@ -285,12 +258,10 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
       Navigator.of(context).popUntil((r) => r.settings.name == kSmHomeRouteName || r.isFirst);
     } on SmCallError catch (e) {
       // Тармоқ/вақт хатоси — натижа номаълум: калит САҚЛАНАДИ (қайта уриниш дубль ясамайди).
-      if (e.key != 'sm_err_network') _keys.settled(h != null ? _scope : scopeOf(current));
+      if (e.key != 'sm_err_network') _keys.settled(_scope);
       if (mounted) {
         setState(() {
           _errorKey = e.key;
-          // Бир қисм юборилган бўлса — харидор билсин (қолгани саватда).
-          _placedCount = placed.length;
           _errorMessages = e.messages;
           _serverShort = e.key == 'sm_err_insufficient_funds' ? smServerShortfall(e.details) : 0;
         });
@@ -419,18 +390,19 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
                       label: context.tr('sm_weighed_hold').replaceAll('{p}', smPercentText(access.weighHoldPercent)),
                       amount: t.weighedHold,
                       valueKey: const ValueKey('sm_weighed_hold')),
-                // Ҳақ — ҳар буюртма бўлаги алоҳида (эга 2026-11-29): деҳқон бўлагида AVA хизмат ҳақи (вилоят ичида
-                // етказиш билан) ва сотувчи; оддий бўлакда — етказиш ҳақи.
+                // Битта буюртма, ҳақ бўлаклаб (эга 2026-11-29): деҳқон маҳсулотларига AVA хизмат ҳақи (вилоят ичида
+                // етказиш билан) ва сотувчилар; оддий маҳсулотларга — етказиш ҳақи.
                 for (final p in (widget.holiday != null ? const <SmCartPart>[] : _c.cartParts))
                   if (p.isFarmer) ...[
                     SmSumRow(
                       label: context.tr('sm_farmer_fee').replaceAll('{p}', smPercentText(p.feePercent)),
                       amount: _c.partTotals(p).feeEstimate,
-                      valueKey: ValueKey('sm_farmer_fee_${p.key}'),
+                      valueKey: const ValueKey('sm_farmer_fee'),
                     ),
                     Text(
-                      context.tr('sm_farmer_seller_line').replaceAll('{farm}', p.farmer?.seller?.farmName ?? ''),
-                      key: ValueKey('sm_farmer_seller_line_${p.key}'),
+                      context.tr('sm_farmer_seller_line').replaceAll(
+                          '{farm}', p.farmers.map((o) => o.seller?.farmName ?? '').where((s) => s.isNotEmpty).join(', ')),
+                      key: const ValueKey('sm_farmer_seller_line'),
                       style: TextStyle(fontSize: 13, color: c.ink2),
                     ),
                   ] else
@@ -443,9 +415,6 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
                     label: context.tr('sm_fee_estimate').replaceAll('{p}', '${access.feePercent}'),
                     amount: t.feeEstimate,
                   ),
-                if (_c.cartParts.length > 1)
-                  Text(context.tr('sm_orders_will_split').replaceAll('{n}', '${_c.cartParts.length}'),
-                      key: const ValueKey('sm_orders_will_split'), style: TextStyle(fontSize: 13, color: c.ink2)),
                 SmSumRow(label: context.tr('sm_hold_total'), amount: hold, bold: bonus <= 0, valueKey: const ValueKey('sm_hold')),
                 if (bonus > 0) ...[
                   SmSumRow(
@@ -485,9 +454,6 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
             const SizedBox(height: 12),
             Text(_errorText(context),
                 key: const ValueKey('sm_checkout_error'), style: TextStyle(fontSize: 15, color: c.danger)),
-            if (_placedCount > 0)
-              Text(context.tr('sm_orders_partial').replaceAll('{n}', '$_placedCount'),
-                  key: const ValueKey('sm_orders_partial'), style: TextStyle(fontSize: 15, color: c.ink)),
           ],
           const SizedBox(height: 16),
           FilledButton(

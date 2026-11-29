@@ -1,13 +1,11 @@
 import 'package:cloud_functions/cloud_functions.dart' show FirebaseFunctionsException;
 import 'package:flutter/material.dart';
-import 'package:geolocator/geolocator.dart';
 
-import '../../../core/geo/geo_context.dart';
 import '../../../core/l10n/l10n_extension.dart';
 import 'sm_partner_service.dart';
 
-/// «Гуруч — деҳқондан тўғридан-тўғри» оммавий офертаси (эга 2026-11-29): деҳқон матнни ўқийди, маълумот киритади
-/// ва тасдиқлайди — тасдиқ = имзо (сервер `partnerAcceptSmFarmerOffer`: версия, вақт, ким — сақланади, аудит).
+/// «Гуруч — деҳқондан тўғридан-тўғри» оммавий офертаси (эга 2026-11-29): деҳқон матнни ва ПРОФИЛИДАН олинган
+/// маълумотни кўради ва тасдиқлайди — тасдиқ = имзо (сервер `partnerAcceptSmFarmerOffer`: версия, вақт, ким — сақланади, аудит).
 class SmFarmerContractCard extends StatelessWidget {
   const SmFarmerContractCard({super.key, required this.info, required this.onOpen});
 
@@ -51,72 +49,21 @@ class SmFarmerContractCard extends StatelessWidget {
 }
 
 class SmFarmerOfferDialog extends StatefulWidget {
-  const SmFarmerOfferDialog({super.key, required this.service, required this.info, this.locate});
+  const SmFarmerOfferDialog({super.key, required this.service, required this.info});
 
   final SmPartnerService service;
   final SmFarmerOfferInfo info;
-
-  /// Тест учун: жорий жой (lat, lng); бўлмаса — Geolocator.
-  final Future<({double lat, double lng})?> Function()? locate;
 
   @override
   State<SmFarmerOfferDialog> createState() => _SmFarmerOfferDialogState();
 }
 
+/// Эга 2026-11-29: маълумотни тизим ўзи фойдаланувчи профилидан олади ва имзолайди — шаклда киритиш ЙЎҚ.
+/// Профилда етишмаса (ном, манзил, туман, харитадаги жой) — тасдиқ тугмаси ўчиқ, «профилни тўлдиринг».
 class _SmFarmerOfferDialogState extends State<SmFarmerOfferDialog> {
-  late final Map<String, dynamic> _c = widget.info.contract ?? const {};
-  late final Map _p = _c['pickup'] is Map ? _c['pickup'] as Map : const {};
-  late String _type = '${_c['sellerType'] ?? 'farmer'}';
-  late final _farm = TextEditingController(text: '${_c['farmName'] ?? ''}');
-  late final _grown = TextEditingController(text: '${_c['grownArea'] ?? ''}');
-  late final _kg = TextEditingController(text: _c['committedKg'] == null || _c['committedKg'] == 0 ? '' : '${_c['committedKg']}');
-  late final _addr = TextEditingController(text: '${_p['address'] ?? ''}');
-  late final _district = TextEditingController(text: '${_p['districtId'] ?? GeoContext.home.districtId}');
-  late double? _lat = (_p['lat'] as num?)?.toDouble();
-  late double? _lng = (_p['lng'] as num?)?.toDouble();
   bool _agree = false;
   bool _busy = false;
   String? _error;
-
-  @override
-  void dispose() {
-    for (final t in [_farm, _grown, _kg, _addr, _district]) {
-      t.dispose();
-    }
-    super.dispose();
-  }
-
-  Future<void> _gps() async {
-    try {
-      final p = await (widget.locate ?? _deviceLocation)();
-      if (p == null) throw StateError('no location');
-      setState(() {
-        _lat = p.lat;
-        _lng = p.lng;
-        _error = null;
-      });
-    } catch (_) {
-      if (mounted) setState(() => _error = context.tr('smp_farm_gps_fail'));
-    }
-  }
-
-  static Future<({double lat, double lng})?> _deviceLocation() async {
-    var perm = await Geolocator.checkPermission();
-    if (perm == LocationPermission.denied) perm = await Geolocator.requestPermission();
-    if (perm == LocationPermission.denied || perm == LocationPermission.deniedForever) return null;
-    final pos = await Geolocator.getCurrentPosition();
-    return (lat: pos.latitude, lng: pos.longitude);
-  }
-
-  bool get _ok =>
-      _agree &&
-      _farm.text.trim().length >= 2 &&
-      _grown.text.trim().length >= 3 &&
-      (int.tryParse(_kg.text.trim()) ?? 0) > 0 &&
-      _addr.text.trim().length >= 5 &&
-      _district.text.trim().isNotEmpty &&
-      _lat != null &&
-      _lng != null;
 
   Future<void> _accept() async {
     setState(() {
@@ -124,13 +71,7 @@ class _SmFarmerOfferDialogState extends State<SmFarmerOfferDialog> {
       _error = null;
     });
     try {
-      final no = await widget.service.acceptFarmerOffer(widget.info.offerVersion, {
-        'sellerType': _type,
-        'farmName': _farm.text.trim(),
-        'grownArea': _grown.text.trim(),
-        'committedKg': int.parse(_kg.text.trim()),
-        'pickup': {'districtId': _district.text.trim(), 'address': _addr.text.trim(), 'lat': _lat, 'lng': _lng},
-      });
+      final no = await widget.service.acceptFarmerOffer(widget.info.offerVersion);
       if (mounted) Navigator.of(context).pop(no);
     } catch (e) {
       if (!mounted) return;
@@ -144,20 +85,23 @@ class _SmFarmerOfferDialogState extends State<SmFarmerOfferDialog> {
     }
   }
 
-  Widget _tf(String key, String label, TextEditingController c, {TextInputType? kb}) => Padding(
-        padding: const EdgeInsets.only(bottom: 8),
-        child: TextField(
-          key: ValueKey('smp_farm_$key'),
-          controller: c,
-          keyboardType: kb,
-          onChanged: (_) => setState(() {}),
-          decoration: InputDecoration(labelText: label, border: const OutlineInputBorder(), isDense: true),
+  Widget _row(String key, String label, String value) => Padding(
+        padding: const EdgeInsets.only(bottom: 4),
+        child: Text.rich(
+          TextSpan(children: [
+            TextSpan(text: '$label: ', style: const TextStyle(fontWeight: FontWeight.w600)),
+            TextSpan(text: value.isEmpty ? '—' : value),
+          ]),
+          key: ValueKey('smp_farm_p_$key'),
         ),
       );
 
   @override
   Widget build(BuildContext context) {
     final lang = context.contentLang;
+    final p = widget.info.profile;
+    final pickup = p['pickup'] is Map ? p['pickup'] as Map : const {};
+    final missing = widget.info.missing;
     return AlertDialog(
       title: Text(context.tr('smp_farm_title')),
       content: SizedBox(
@@ -174,40 +118,30 @@ class _SmFarmerOfferDialogState extends State<SmFarmerOfferDialog> {
               ]),
             ),
             const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              key: const ValueKey('smp_farm_type'),
-              initialValue: _type == 'reseller' ? 'reseller' : 'farmer',
-              decoration: InputDecoration(labelText: context.tr('smp_farm_type'), border: const OutlineInputBorder(), isDense: true),
-              items: [
-                DropdownMenuItem(value: 'farmer', child: Text(context.tr('smp_farm_type_farmer'))),
-                DropdownMenuItem(value: 'reseller', child: Text(context.tr('smp_farm_type_reseller'))),
-              ],
-              onChanged: (v) => setState(() => _type = v ?? _type),
-            ),
-            const SizedBox(height: 8),
-            _tf('name', context.tr('smp_farm_name'), _farm),
-            _tf('grown', context.tr('smp_farm_grown'), _grown),
-            _tf('volume', context.tr('smp_farm_volume'), _kg, kb: TextInputType.number),
-            _tf('address', context.tr('smp_farm_address'), _addr),
-            _tf('district', context.tr('smp_farm_district'), _district),
-            OutlinedButton.icon(
-              key: const ValueKey('smp_farm_gps'),
-              onPressed: _busy ? null : _gps,
-              icon: const Icon(Icons.my_location),
-              label: Text(context.tr('smp_farm_gps')),
-            ),
-            if (_lat != null && _lng != null)
-              Text(
-                context.tr('smp_farm_gps_ok').replaceAll('{lat}', _lat!.toStringAsFixed(5)).replaceAll('{lng}', _lng!.toStringAsFixed(5)),
-                key: const ValueKey('smp_farm_gps_ok'),
+            Text(context.tr('smp_farm_profile_title'), style: const TextStyle(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 4),
+            _row('name', context.tr('smp_farm_name'), '${p['farmName'] ?? ''}'),
+            _row('type', context.tr('smp_farm_type'),
+                context.tr(p['sellerType'] == 'reseller' ? 'smp_farm_type_reseller' : 'smp_farm_type_farmer')),
+            _row('grown', context.tr('smp_farm_grown'), '${p['grownArea'] ?? ''}'),
+            _row('address', context.tr('smp_farm_address'), '${pickup['address'] ?? ''}'),
+            if (missing.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  context.tr('smp_farm_missing').replaceAll('{list}', missing.map((m) => context.tr('smp_farm_missing_$m')).join(', ')),
+                  key: const ValueKey('smp_farm_missing'),
+                  style: const TextStyle(color: Colors.red),
+                ),
+              )
+            else
+              CheckboxListTile(
+                key: const ValueKey('smp_farm_agree'),
+                contentPadding: EdgeInsets.zero,
+                value: _agree,
+                onChanged: (v) => setState(() => _agree = v == true),
+                title: Text(context.tr('smp_farm_agree')),
               ),
-            CheckboxListTile(
-              key: const ValueKey('smp_farm_agree'),
-              contentPadding: EdgeInsets.zero,
-              value: _agree,
-              onChanged: (v) => setState(() => _agree = v == true),
-              title: Text(context.tr('smp_farm_agree')),
-            ),
             if (_error != null) Text(_error!, key: const ValueKey('smp_farm_error'), style: const TextStyle(color: Colors.red)),
           ]),
         ),
@@ -216,7 +150,7 @@ class _SmFarmerOfferDialogState extends State<SmFarmerOfferDialog> {
         TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(context.tr('smp_cancel'))),
         FilledButton(
           key: const ValueKey('smp_farm_accept'),
-          onPressed: _busy || !_ok ? null : _accept,
+          onPressed: _busy || !_agree || missing.isNotEmpty ? null : _accept,
           child: Text(context.tr('smp_farm_accept')),
         ),
       ],

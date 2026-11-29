@@ -1024,11 +1024,17 @@ class _OrderCard extends StatelessWidget {
           children: [
             Text('#$_id · $status', style: const TextStyle(fontWeight: FontWeight.w700)),
             // «Гуруч — деҳқондан» (эга 2026-11-29): сотувчи, олиш жойи, курьерга топшириш муддати (smFarmerPrepWatch).
-            if (order['smFarmer'] is Map)
+            if (order['smPickups'] is List && (order['smPickups'] as List).isNotEmpty)
               Text(
-                'Деҳқон: ${(order['smFarmer'] as Map)['farmName'] ?? ''}'
-                '${order['smPickup'] is Map ? ' · олиш: ${(order['smPickup'] as Map)['address'] ?? ''}' : ''}'
-                '${order['smPrepDeadline'] is Timestamp ? ' · топшириш: ${formatDateShort((order['smPrepDeadline'] as Timestamp).toDate())} гача' : ''}',
+                [
+                  for (final p in (order['smPickups'] as List).whereType<Map>())
+                    'Деҳқон: ${p['label'] ?? ''} · олиш: ${p['address'] ?? ''}',
+                  if (order['smPrepDeadline'] is Timestamp)
+                    'Топшириш: ${formatDateShort((order['smPrepDeadline'] as Timestamp).toDate())} гача',
+                  if (order['feeBreakdown'] is Map)
+                    'Ҳақ: оддий ${formatMoney(((order['feeBreakdown'] as Map)['regular'] as num?) ?? 0)}, '
+                        'деҳқон (${order['farmerFeePercent'] ?? ''} %) ${formatMoney(((order['feeBreakdown'] as Map)['farmer'] as num?) ?? 0)}',
+                ].join('\n'),
                 key: ValueKey('sm_admin_farmer_$_id'),
               ),
             if (order['smPrepState'] == 'overdue')

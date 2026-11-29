@@ -55,9 +55,10 @@ class CourierOrderTile extends StatelessWidget {
   Future<void> _navigate() async {
     final toPickup = _goPickup;
     if (!toPickup && !order.hasCoordinates) return;
+    final p = order.firstPickup;
     final url = Uri.parse(
       'https://www.google.com/maps/dir/?api=1&destination='
-      '${toPickup ? order.pickupLat : order.lat},${toPickup ? order.pickupLng : order.lng}',
+      '${toPickup ? p!.lat : order.lat},${toPickup ? p!.lng : order.lng}',
     );
     if (await canLaunchUrl(url)) {
       await launchUrl(url, mode: LaunchMode.externalApplication);
@@ -180,12 +181,12 @@ class CourierOrderTile extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
-            if (order.hasPickup) ...[
+            // Деҳқон(лар)дан олиш жойлари (битта буюртмада бир нечта бўлиши мумкин; навигация — биринчисига).
+            for (var i = 0; i < order.pickups.length; i++) ...[
               const SizedBox(height: 4),
               Text(
-                context.tr('courier_pickup_from').replaceAll(
-                    '{place}', [order.pickupLabel, order.pickupAddress].where((s) => s.isNotEmpty).join(' — ')),
-                key: const ValueKey('courier_tile_pickup'),
+                context.tr('courier_pickup_from').replaceAll('{place}', order.pickups[i].text),
+                key: ValueKey('courier_tile_pickup_$i'),
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,

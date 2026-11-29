@@ -11,16 +11,16 @@ import 'domain/sm_taxonomy.dart';
 
 /// Супермаркет экранлари учун ягона ҳолат: таксономия, таклифлар, сават, рухсат.
 /// Экранлар уни конструктор орқали олади (Provider шарт эмас — модул ичида).
-/// Саватнинг бир буюртмага тушадиган бўлаги: [key] '' — оддий; акс ҳолда деҳқон ҳамкор калити.
+/// Ҳақ бўлаги (битта буюртма ичида): [key] '' — оддий қаторлар; 'farmer' — барча деҳқон қаторлари.
 class SmCartPart {
-  const SmCartPart({required this.key, required this.cart, required this.feePercent, this.farmer});
+  const SmCartPart({required this.key, required this.cart, required this.feePercent, this.farmers = const []});
 
   final String key;
   final SmCart cart;
   final num feePercent;
 
-  /// Деҳқон бўлагида — шу деҳқоннинг биринчи таклифи (хўжалик номи учун).
-  final SmOffer? farmer;
+  /// Деҳқон бўлагида — ҳар деҳқоннинг биринчи таклифи (хўжалик номлари учун).
+  final List<SmOffer> farmers;
 
   bool get isFarmer => key.isNotEmpty;
 }
@@ -94,36 +94,27 @@ class SupermarketController extends ChangeNotifier {
   bool isFarmerOffer(SmOffer? o) =>
       o != null && o.partnerKey.isNotEmpty && access.farmerDirect.isFarmerGroup(o.groupId);
 
-  /// Сават БЎЛАКЛАРИ (эга 2026-11-29 «тузат»): ҳар деҳқон — алоҳида буюртма (сервер FARMER_ORDER_MIXED), қолганлари —
-  /// битта оддий буюртма. Расмийлаштиришда ҳар бўлак кетма-кет юборилади; харидор аралаш сават тузавериши мумкин
-  /// (каталог, «Тезкор харид», «Ҳафталик сават» — барчаси). Тартиб: оддий бўлак олдин, кейин деҳқонлар.
+  /// Ҳақ БЎЛАКЛАРИ (эга 2026-11-29: сават бўлинмайди — битта буюртма, битта тўлов). Фақат ҳисоб учун — сервер
+  /// computeCharge кўзгуси: оддий қаторлар (мавжуд %) ва БАРЧА деҳқон қаторлари бирга (AVA хизмат ҳақи %), ҳар бўлак
+  /// алоҳида яхлитланади. Сотувчилар бўйича тўлов тақсимоти — кейин (сервер ҳар қаторда сотувчини сақлайди).
   List<SmCartPart> get cartParts {
     final regular = <SmCartLine>[];
-    final byFarmer = <String, List<SmCartLine>>{};
-    final farmerOffer = <String, SmOffer>{};
+    final farmer = <SmCartLine>[];
+    final farmers = <String, SmOffer>{};
     for (final l in cart.lines) {
       final o = offers[l.productId];
       if (isFarmerOffer(o)) {
-        (byFarmer[o!.partnerKey] ??= []).add(l);
-        farmerOffer.putIfAbsent(o.partnerKey, () => o);
+        farmer.add(l);
+        farmers.putIfAbsent(o!.partnerKey, () => o);
       } else {
         regular.add(l);
       }
     }
     return [
       if (regular.isNotEmpty) SmCartPart(key: '', cart: SmCart(regular), feePercent: access.feePercent),
-      for (final e in byFarmer.entries)
-        SmCartPart(key: e.key, cart: SmCart(e.value), feePercent: access.farmerDirect.feePercent, farmer: farmerOffer[e.key]),
+      if (farmer.isNotEmpty)
+        SmCartPart(key: 'farmer', cart: SmCart(farmer), feePercent: access.farmerDirect.feePercent, farmers: farmers.values.toList()),
     ];
-  }
-
-  /// Бўлакни саватдан олиш (шу буюртма муваффақиятли юборилгач).
-  void removeLines(Iterable<String> productIds) {
-    var next = cart;
-    for (final id in productIds) {
-      next = next.remove(id);
-    }
-    _setCart(next);
   }
 
   /// Гуруҳда кўринадиган таклифлари борлар («Тезкор харид», «Ҳафталик сават» — фақат сотиладиганлар).

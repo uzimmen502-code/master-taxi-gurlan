@@ -107,11 +107,17 @@ class SmPartnerOffer {
 
 /// `partnerGetSmFarmerOffer` жавоби: оферта версияси, матн (3 тил, бандлар), жорий шартнома (ёки null).
 class SmFarmerOfferInfo {
-  const SmFarmerOfferInfo({required this.offerVersion, required this.text, this.contract});
+  const SmFarmerOfferInfo({required this.offerVersion, required this.text, this.contract, this.profile = const {}});
 
   final String offerVersion;
   final Map<String, List<String>> text;
   final Map<String, dynamic>? contract;
+
+  /// Профилдан олинадиган (имзоланадиган) маълумот: farmName, sellerType, grownArea, pickup, missing[].
+  final Map<String, dynamic> profile;
+
+  /// Профилда етишмаётганлар: name | address | district | location.
+  List<String> get missing => profile['missing'] is List ? [for (final m in profile['missing'] as List) '$m'] : const [];
 
   bool get active => contract?['active'] == true;
   String get status => '${contract?['status'] ?? ''}';
@@ -127,6 +133,7 @@ class SmFarmerOfferInfo {
       offerVersion: _s(m['offerVersion']),
       text: {for (final e in t.entries) if (e.value is List) '${e.key}': [for (final s in e.value as List) '$s']},
       contract: m['contract'] is Map ? Map<String, dynamic>.from(m['contract'] as Map) : null,
+      profile: m['profile'] is Map ? Map<String, dynamic>.from(m['profile'] as Map) : const {},
     );
   }
 }
@@ -223,9 +230,9 @@ class SmPartnerService {
   /// «Гуруч — деҳқондан» оммавий офертаси (эга 2026-11-29): матн (сервер — ягона манба) + жорий шартнома.
   Future<SmFarmerOfferInfo> farmerOffer() async => SmFarmerOfferInfo.fromMap(await _call('partnerGetSmFarmerOffer', const {}));
 
-  /// Тасдиқ = имзо. Қайтаради: шартнома рақами.
-  Future<String> acceptFarmerOffer(String offerVersion, Map<String, dynamic> details) async => _s((await _call(
-      'partnerAcceptSmFarmerOffer', {'offerVersion': offerVersion, 'accept': true, 'details': details}))['contractNo']);
+  /// Тасдиқ = имзо (эга 2026-11-29: маълумотни сервер ПРОФИЛДАН олади — клиент юбормайди). Қайтаради: шартнома рақами.
+  Future<String> acceptFarmerOffer(String offerVersion) async =>
+      _s((await _call('partnerAcceptSmFarmerOffer', {'offerVersion': offerVersion, 'accept': true}))['contractNo']);
 
   Future<String> upsert(String sku, Map<String, dynamic> offer) async =>
       _s((await _call('partnerUpsertSupermarketOffer', {'sku': sku, 'offer': offer}))['productId']);

@@ -93,6 +93,8 @@ class MatchContact {
     this.dropoffLng,
     this.nextProviderPhone,
     this.deliveryCodeRequired = false,
+    this.routeFrom,
+    this.routeTo,
   });
 
   /// 1 — юборувчи; 2 — қабул қилувчи ҳам.
@@ -119,6 +121,14 @@ class MatchContact {
   /// AVA Logistics: бу LEG охиргиси — етказиш 6 хонали код билан ёпилади.
   final bool deliveryCodeRequired;
 
+  /// AVA Logistics, олдиндан маршрут (эга 2026-11-29): жўнатувчи ва қабул қилувчи
+  /// харитада қўйган нуқталар. Сервер `contactUnlocked.route` — кетма-кет режимда фақат
+  /// LEG-1 курьерига, занжирда — қулфда ҳаммага. Телефон эмас; бўлмаса `null`.
+  final MatchPoint? routeFrom;
+  final MatchPoint? routeTo;
+
+  bool get hasRoute => routeFrom != null || routeTo != null;
+
   bool get hasRecipient => stage >= 2 && (recipientPhone?.isNotEmpty ?? false);
 
   static MatchContact? fromMap(Map<String, dynamic>? m) {
@@ -136,7 +146,24 @@ class MatchContact {
       dropoffLng: toDemandDouble(m['dropoffLng']),
       nextProviderPhone: demandEmptyToNull(m['nextProviderPhone']),
       deliveryCodeRequired: m['deliveryCodeRequired'] == true,
+      routeFrom: MatchPoint.fromMap(asDemandMap(asDemandMap(m['route'])?['from'])),
+      routeTo: MatchPoint.fromMap(asDemandMap(asDemandMap(m['route'])?['to'])),
     );
+  }
+}
+
+/// Харитадаги нуқта (фақат координата).
+class MatchPoint {
+  const MatchPoint(this.lat, this.lng);
+
+  final double lat;
+  final double lng;
+
+  static MatchPoint? fromMap(Map<String, dynamic>? m) {
+    if (m == null) return null;
+    final lat = toDemandDouble(m['lat']);
+    final lng = toDemandDouble(m['lng']);
+    return lat == null || lng == null ? null : MatchPoint(lat, lng);
   }
 }
 

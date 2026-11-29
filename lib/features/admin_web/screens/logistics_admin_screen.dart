@@ -16,8 +16,9 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 
+import '../../../core/utils/map_launcher.dart';
 import '../../demand_offer/data/demand_repository.dart' show kDemandCoreRegion;
-import '../../logistics/domain/logistics_models.dart' show ShipmentChain, logisticsMoney;
+import '../../logistics/domain/logistics_models.dart' show RecipientPin, ShipmentChain, ShipmentPins, logisticsMoney;
 import '../../logistics/domain/tariff_adjust.dart';
 import '../services/admin_courier_payout_service.dart';
 import '../services/admin_logistics_service.dart';
@@ -492,6 +493,43 @@ class _LogisticsAdminScreenState extends State<LogisticsAdminScreen> {
     );
   }
 
+  static bool _metaSet(Object? m) => m is Map && m['set'] == true;
+
+  Future<void> _showPins(String shipmentId, Map<String, dynamic> s) async {
+    final res = await _call('getShipmentPins', {'shipmentId': shipmentId});
+    if (res == null || !mounted) return;
+    final pins = ShipmentPins.fromMap(res);
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        Widget row(String label, RecipientPin? p) => ListTile(
+              dense: true,
+              leading: Icon(Icons.location_on, color: p == null ? Colors.grey : Colors.orange.shade700),
+              title: Text(label),
+              subtitle: Text(p == null ? 'белгиланмаган' : p.label),
+              trailing: p == null
+                  ? null
+                  : TextButton.icon(
+                      onPressed: () => openMapsNavigation(lat: p.lat, lng: p.lng),
+                      icon: const Icon(Icons.map_outlined, size: 16),
+                      label: const Text('Харитада очиш'),
+                    ),
+            );
+        return AlertDialog(
+          title: Text('Нуқталар — ${s['trackingNumber'] ?? shipmentId}'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              row('Қаердан (жўнатувчи)', pins.sender),
+              row('Қаерга (қабул қилувчи)', pins.recipient),
+            ],
+          ),
+          actions: [TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Ёпиш'))],
+        );
+      },
+    );
+  }
+
   Widget _shipmentsTab() {
     return Column(
       children: [
@@ -651,6 +689,15 @@ class _LogisticsAdminScreenState extends State<LogisticsAdminScreen> {
               icon: const Icon(Icons.history, size: 16),
               label: const Text('Custody'),
             ),
+            // Жўнатувчи ва қабул қилувчи нуқталари (эга 2026-11-29: админ иккаласини кўради) —
+            // координата жўнатма ҳужжатида ЙЎҚ, `getShipmentPins` (админ текшируви серверда).
+            if (_metaSet(s['recipientLocationMeta']) || _metaSet(s['senderLocationMeta']))
+              OutlinedButton.icon(
+                key: ValueKey('admin-pins-$id'),
+                onPressed: _busy ? null : () => _showPins(id, s),
+                icon: const Icon(Icons.place_outlined, size: 16),
+                label: const Text('Нуқталар'),
+              ),
             // Тугма фақат кўрсатма; рухсат (in_transit/disputed, ижрочи қўлида,
             // тўлов ҳолати) серверда текширилади (`adminMarkShipmentLost`).
             if ((status == 'in_transit' || status == 'disputed') && cust['kind'] == 'provider')

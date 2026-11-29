@@ -15,6 +15,7 @@ import '../../models/job_ad.dart';
 import '../jobs/jobs_sections.dart';
 import '../jobs/screens/jobs_screen.dart';
 import '../logistics/data/logistics_repository.dart';
+import '../logistics/screens/incoming_parcels_screen.dart';
 import '../logistics/screens/logistics_home_screen.dart';
 import '../oil_change/screens/oil_change_home_screen.dart';
 import '../realty/screens/realty_screen.dart';
@@ -320,6 +321,13 @@ List<ServiceSpotlightItem> buildHomeServices(
           return;
         }
         if (!openable && !await LogisticsRepository().hasAccess()) {
+          // Модуль ҳали ёпиқ (INTERNAL), лекин бу одамга посилка келаётган бўлса — фақат
+          // кузатув экрани очилади (эга 2026-11-29: қабул қилувчи курьерни кузатсин).
+          final incoming = await logisticsIncomingOrEmpty();
+          if (incoming.isNotEmpty) {
+            await a.push(IncomingParcelsScreen(initial: incoming));
+            return;
+          }
           a.showComingSoon();
           return;
         }

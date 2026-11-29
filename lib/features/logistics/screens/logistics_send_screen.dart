@@ -18,6 +18,7 @@ import '../../../repositories/service_config_repository.dart';
 import '../data/logistics_repository.dart';
 import '../domain/logistics_models.dart';
 import '../ui/logistics_text.dart';
+import '../widgets/recipient_location_field.dart';
 import 'logistics_order_screen.dart';
 
 /// Сервер `MAX_PARCELS` билан бир хил (api/logistics.js).
@@ -29,11 +30,19 @@ class LogisticsSendScreen extends StatefulWidget {
     required this.ownerId,
     this.repository,
     this.geoRepository,
+    this.pinPicker,
+    this.senderPinPicker,
   });
 
   final String ownerId;
   final LogisticsRepository? repository;
   final ServiceConfigRepository? geoRepository;
+
+  /// Харита танлагичи (тестда алмаштирилади); `null` — мавжуд MapPickerScreen.
+  final RecipientPinPicker? pinPicker;
+
+  /// Жўнатувчи нуқтаси танлагичи (тестда алмаштирилади); `null` — мавжуд MapPickerScreen.
+  final RecipientPinPicker? senderPinPicker;
 
   @override
   State<LogisticsSendScreen> createState() => _LogisticsSendScreenState();
@@ -53,6 +62,12 @@ class _LogisticsSendScreenState extends State<LogisticsSendScreen> {
   final _recipientName = TextEditingController();
   final _recipientPhone = TextEditingController();
   final _note = TextEditingController();
+
+  /// Қабул қилувчи манзили — харитадаги нуқта (ихтиёрий; нархга таъсир қилмайди).
+  RecipientPin? _recipientPin;
+
+  /// Жўнатувчи (олиш) нуқтаси — ихтиёрий (эга 2026-11-29); нархга таъсир қилмайди.
+  RecipientPin? _senderPin;
 
   LogisticsQuote? _quote;
   bool _busy = false;
@@ -144,6 +159,8 @@ class _LogisticsSendScreenState extends State<LogisticsSendScreen> {
         recipientName: _recipientName.text.trim(),
         recipientPhone: _recipientPhone.text.trim(),
         note: _note.text.trim(),
+        recipientLocation: _recipientPin,
+        senderLocation: _senderPin,
       );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -204,6 +221,20 @@ class _LogisticsSendScreenState extends State<LogisticsSendScreen> {
                 _ensureDistricts(p.regionId);
                 _changed();
               },
+            ),
+            const SizedBox(height: 10),
+            Text(
+              context.tr('logistics_sender_pin_label'),
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.ink2),
+            ),
+            const SizedBox(height: 6),
+            // Нархга таъсир ҚИЛМАЙДИ (зона матрицадан) — `_changed()` чақирилмайди.
+            RecipientLocationField(
+              value: _senderPin,
+              enabled: !_busy,
+              texts: PinFieldTexts.sender,
+              picker: widget.senderPinPicker ?? pickSenderPinOnMap,
+              onChanged: (p) => setState(() => _senderPin = p),
             ),
             const SizedBox(height: 18),
             _section(context, 'logistics_to', Icons.move_to_inbox_outlined),
@@ -292,7 +323,20 @@ class _LogisticsSendScreenState extends State<LogisticsSendScreen> {
               keyboardType: TextInputType.phone,
               onChanged: (_) => _changed(),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
+            Text(
+              context.tr('logistics_recipient_pin_label'),
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.ink2),
+            ),
+            const SizedBox(height: 6),
+            // Нархга таъсир ҚИЛМАЙДИ (зона матрицадан) — `_changed()` чақирилмайди.
+            RecipientLocationField(
+              value: _recipientPin,
+              enabled: !_busy,
+              picker: widget.pinPicker ?? pickRecipientPinOnMap,
+              onChanged: (p) => setState(() => _recipientPin = p),
+            ),
+            const SizedBox(height: 10),
             _field(
               context,
               controller: _note,

@@ -528,6 +528,8 @@ class Shipment {
     this.chain,
     this.legAssignments = const {},
     this.currentLegId = '',
+    this.recipientLocationSet = false,
+    this.senderLocationSet = false,
   });
 
   final String id;
@@ -562,6 +564,14 @@ class Shipment {
 
   /// Ҳозир бажарилаётган бўлак ID'си (сервер `currentLegId`); бўлмаса бўш.
   final String currentLegId;
+
+  /// Қабул қилувчи манзили харитада белгиланганми (сервер `recipientLocationMeta.set`;
+  /// координата бу ҳужжатда ЙЎҚ — `getRecipientLocation` орқали, 40-банд). Эски ҳужжатда `false`.
+  final bool recipientLocationSet;
+
+  /// Жўнатувчи (олиш) нуқтаси харитада белгиланганми (сервер `senderLocationMeta.set`,
+  /// эга 2026-11-29). Координата — фақат `getShipmentPins` орқали.
+  final bool senderLocationSet;
 
   /// [legIndex] бўлакни ушлаб турган курьер ID'си (маълум бўлмаса `null`).
   String? holderOfLegIndex(int legIndex) {
@@ -607,6 +617,8 @@ class Shipment {
       chain: ShipmentChain.fromMap(asDemandMap(m['chain'])),
       legAssignments: assignments,
       currentLegId: (m['currentLegId'] ?? '').toString(),
+      recipientLocationSet: asDemandMap(m['recipientLocationMeta'])?['set'] == true,
+      senderLocationSet: asDemandMap(m['senderLocationMeta'])?['set'] == true,
     );
   }
 }
@@ -826,4 +838,139 @@ String logisticsWeightLabel(
   final kg = grams / 1000;
   final text = kg == kg.roundToDouble() ? kg.toStringAsFixed(0) : kg.toStringAsFixed(1);
   return '${text.replaceAll('.', ',')} $kgUnit';
+}
+
+/// Қабул қилувчи манзили — харитада белгиланган нуқта (эга 2026-11-29).
+///
+/// Сервер `shipments/{id}/private/recipient_location` да сақлайди (40-банд) ва
+/// фақат `getRecipientLocation` орқали беради. Нархга таъсир ҚИЛМАЙДИ: зона
+/// матрицадан (вилоят/туман). Текширув (Ўзбекистон чегараси ва б.) — серверда.
+class RecipientPin {
+  const RecipientPin({required this.lat, required this.lng, this.accuracyM});
+
+  final double lat;
+  final double lng;
+  final int? accuracyM;
+
+  Map<String, dynamic> toInput() => <String, dynamic>{
+        'lat': lat,
+        'lng': lng,
+        if (accuracyM != null) 'accuracy': accuracyM,
+      };
+
+  /// Кўрсатиш учун (5 хона ≈ 1 м).
+  String get label => '${lat.toStringAsFixed(5)}, ${lng.toStringAsFixed(5)}';
+
+  /// `getRecipientLocation` жавоби: `{set:false}` → `null`.
+  static RecipientPin? fromResponse(Map<String, dynamic>? m) {
+    if (m == null || m['set'] != true) return null;
+    final lat = toDemandDouble(m['lat']);
+    final lng = toDemandDouble(m['lng']);
+    if (lat == null || lng == null) return null;
+    return RecipientPin(lat: lat, lng: lng, accuracyM: toDemandInt(m['accuracyM']));
+  }
+
+  /// Оддий `{lat, lng}` харита (`getShipmentPins`, `listIncomingParcels.courier`); бўлмаса `null`.
+  static RecipientPin? fromLatLng(Object? raw) {
+    final m = asDemandMap(raw);
+    if (m == null) return null;
+    final lat = toDemandDouble(m['lat']);
+    final lng = toDemandDouble(m['lng']);
+    if (lat == null || lng == null) return null;
+    return RecipientPin(lat: lat, lng: lng);
+  }
+
+  @override
+  bool operator ==(Object other) => other is RecipientPin && other.lat == lat && other.lng == lng;
+
+  @override
+  int get hashCode => Object.hash(lat, lng);
+}
+
+/// `getShipmentPins` жавоби (эга 2026-11-29): жўнатувчи/админ — иккаласи;
+/// боғланган қабул қилувчи — фақат ўз нуқтаси (`sender` = `null`).
+class ShipmentPins {
+  const ShipmentPins({this.sender, this.recipient});
+
+  final RecipientPin? sender;
+  final RecipientPin? recipient;
+
+  bool get isEmpty => sender == null && recipient == null;
+
+  factory ShipmentPins.fromMap(Map<String, dynamic>? m) => ShipmentPins(
+        sender: RecipientPin.fromLatLng(m?['sender']),
+        recipient: RecipientPin.fromLatLng(m?['recipient']),
+      );
+}
+
+/// «Менга келаётган посилкалар» — бир посилка (сервер `listIncomingParcels`, эга 2026-11-29).
+///
+/// Фақат ўқиш: ҳолат, жўнатувчи исми, вилоят/туман, етказиш манзили ва — охирги
+/// бўлак курьери посилкани олган бўлса — курьернинг жонли нуқтаси. Телефонлар,
+/// жўнатувчи нуқтаси, курьер кимлиги ЙЎҚ (40-банд).
+class IncomingParcel {
+  const IncomingParcel({
+    required this.shipmentId,
+    required this.trackingNumber,
+    required this.status,
+    this.senderName = '',
+    this.fromRegionId = '',
+    this.fromDistrictId = '',
+    this.toRegionId = '',
+    this.toDistrictId = '',
+    this.toAddress = '',
+    this.createdAt,
+    this.deliveredAt,
+    this.inDelivery = false,
+    this.courier,
+    this.courierUpdatedAt,
+  });
+
+  final String shipmentId;
+  final String trackingNumber;
+  final ShipmentStatus status;
+  final String senderName;
+  final String fromRegionId;
+  final String fromDistrictId;
+  final String toRegionId;
+  final String toDistrictId;
+  final String toAddress;
+  final DateTime? createdAt;
+  final DateTime? deliveredAt;
+
+  /// Охирги бўлак курьери посилкани олган — йўлда сизга.
+  final bool inDelivery;
+
+  /// Курьернинг сўнгги нуқтаси (≤ 15 дақиқа янги); бўлмаса `null`.
+  final RecipientPin? courier;
+  final DateTime? courierUpdatedAt;
+
+  factory IncomingParcel.fromMap(Map<String, dynamic> m) {
+    final c = asDemandMap(m['courier']);
+    return IncomingParcel(
+      shipmentId: (m['shipmentId'] ?? '').toString(),
+      trackingNumber: (m['trackingNumber'] ?? '').toString(),
+      status: ShipmentStatus.tryParse(m['status']?.toString()) ?? ShipmentStatus.awaitingPayment,
+      senderName: (m['senderName'] ?? '').toString(),
+      fromRegionId: (m['fromRegionId'] ?? '').toString(),
+      fromDistrictId: (m['fromDistrictId'] ?? '').toString(),
+      toRegionId: (m['toRegionId'] ?? '').toString(),
+      toDistrictId: (m['toDistrictId'] ?? '').toString(),
+      toAddress: (m['toAddress'] ?? '').toString(),
+      createdAt: parseDemandDate(m['createdAt']),
+      deliveredAt: parseDemandDate(m['deliveredAt']),
+      inDelivery: m['inDelivery'] == true,
+      courier: RecipientPin.fromLatLng(c),
+      courierUpdatedAt: parseDemandDate(c?['updatedAt']),
+    );
+  }
+
+  static List<IncomingParcel> listFrom(Map<String, dynamic>? res) {
+    final raw = res?['parcels'];
+    if (raw is! List) return const [];
+    return [
+      for (final e in raw)
+        if (asDemandMap(e) != null) IncomingParcel.fromMap(asDemandMap(e)!),
+    ];
+  }
 }

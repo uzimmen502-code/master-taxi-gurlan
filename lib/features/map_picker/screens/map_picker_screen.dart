@@ -16,10 +16,17 @@ class MapPickerScreen extends StatefulWidget {
     super.key,
     required this.title,
     this.recentPlaces = const [],
+    this.initialLat,
+    this.initialLng,
   });
 
   final String title;
   final List<SavedPlace> recentPlaces;
+
+  /// Олдин танланган нуқта (таҳрирлаш): берилса харита шу ерда очилади ва
+  /// маркер турган бўлади; GPS сўралмайди. Иккаласи бирга берилади.
+  final double? initialLat;
+  final double? initialLng;
 
   @override
   State<MapPickerScreen> createState() => _MapPickerScreenState();
@@ -39,6 +46,16 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
   @override
   void initState() {
     super.initState();
+    final lat = widget.initialLat;
+    final lng = widget.initialLng;
+    if (lat != null && lng != null) {
+      final p = LatLng(lat, lng);
+      _mapCenter = p;
+      _selectedLocation = p;
+      _selectedAddress = '${lat.toStringAsFixed(4)}, ${lng.toStringAsFixed(4)}';
+      _loadingGps = false;
+      return;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadInitialCenter());
   }
 

@@ -438,6 +438,9 @@ function attachBusinessDirectory(exportsObj, deps) {
   const ts = () => admin.firestore.FieldValue.serverTimestamp();
   const fail = (status, code, message) => new HttpsError(status, message || code, { code });
   const log = (o) => console.log(JSON.stringify({ module: 'business_directory', ...o }));
+  // Завод нишони қайта текшируви хабарлари (factories.js билан ягона матн/юборувчи).
+  const factories = require('./factories');
+  const factoryNotifier = factories.makeFactoryNotifier({ db, notifyUserInApp: deps.notifyUserInApp });
 
   function requireUser(context) {
     if (!context || !context.auth) throw new HttpsError('unauthenticated', 'Authentication required');
@@ -508,12 +511,26 @@ function attachBusinessDirectory(exportsObj, deps) {
         const cur = snap.data();
         if (cur.ownerId !== uid) throw fail('permission-denied', 'BUSINESS_NOT_OWNER', 'Объект топилмади.');
         if (changedKeys(effective(cur), fields).length === 0) return { changed: false };
+        // Завод нишони (эга 2026-11-29): тасдиқлангандан кейин ном/тавсиф ўзгарса — қайта текширув (factories.js).
+        const review = factories.needsReReview(cur, fields)
+          ? factories.reReviewPlan(cur, fields, (await t.get(db.collection('settings').doc('app'))).data(), admin.firestore.FieldValue)
+          : null;
         if ((fields.branchOf || '') !== (cur.branchOf || '')) await assertBranch(t, uid, fields, ref.id);
-        t.update(ref, { ...editPatch(admin.firestore.FieldValue, cur, fields, fail), updatedAt: ts() });
-        return { changed: true };
+        t.update(ref, {
+          ...editPatch(admin.firestore.FieldValue, cur, fields, fail),
+          ...(review && review.patch ? review.patch : {}),
+          updatedAt: ts(),
+        });
+        if (review) t.set(db.collection('admin_audit').doc(), { ...review.audit, target: ref.id, at: ts() });
+        return { changed: true, review: review ? review.event : '', name: fields.name };
       });
-      log({ action: 'upsertMyBusiness', userId: uid, businessId: ref.id, result: out.changed ? 'updated' : 'noop', durationMs: Date.now() - started });
-      return { ok: true, businessId: ref.id, ...out };
+      log({ action: 'upsertMyBusiness', userId: uid, businessId: ref.id, result: out.changed ? 'updated' : 'noop',
+        ...(out.review ? { producerReview: out.review } : {}), durationMs: Date.now() - started });
+      if (out.review === 'rereview_pending') {
+        await factoryNotifier.notifyAdmins('producer_rereview_admin', { name: out.name }, ref.id);
+        await factoryNotifier.notifyOne(uid, 'producer_rereview_owner', { name: out.name }, ref.id);
+      }
+      return { ok: true, businessId: ref.id, changed: out.changed };
     }
 
     const clientRequestId = str(d.clientRequestId, 64);

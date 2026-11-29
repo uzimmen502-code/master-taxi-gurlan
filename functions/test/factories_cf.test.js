@@ -168,6 +168,107 @@ async function main() {
     await assert.rejects(call('adminSetProducerAutoApprove', { enabled: true }, OWNER), (e) => e.code === 'permission-denied');
   });
 
+  // ───── 2026-11-29: хабарлар, «Бекор қилиш», ном/тавсиф ўзгарса қайта текширув ─────
+  const news = async (uid) => (await db.collection('admin_news').where('targetUserId', '==', uid).get()).docs
+    .map((x) => x.data()).filter((x) => x.source === 'factory_verification');
+
+  await check('P2 sof: 3 til matnlari, needsReReview chegaralari', async () => {
+    const { renderFactoryMessage, MESSAGES, needsReReview } = require('../factories');
+    for (const k of Object.keys(MESSAGES)) {
+      for (const l of ['uz_Cyrl', 'uz_Latn', 'ru']) assert.ok(MESSAGES[k][l].title && MESSAGES[k][l].body, `${k}/${l}`);
+    }
+    assert.ok(renderFactoryMessage('producer_rejected', 'ru', { name: 'Z', reason: 'R' }).body.includes('«Z»: R'));
+    assert.strictEqual(renderFactoryMessage('producer_approved', 'xx', { name: 'Z' }).title, MESSAGES.producer_approved.uz_Cyrl.title);
+    const ap = { category: 'manufacturing', name: 'A', description: 'd', producerVerification: { status: 'approved' } };
+    assert.strictEqual(needsReReview(ap, { name: 'A', description: 'd' }), false);
+    assert.strictEqual(needsReReview(ap, { name: ' A ', description: 'd' }), false); // фақат бўшлиқ
+    assert.strictEqual(needsReReview(ap, { name: 'B', description: 'd' }), true);
+    assert.strictEqual(needsReReview(ap, { name: 'A', description: '' }), true);
+    assert.strictEqual(needsReReview({ ...ap, producerVerification: { status: 'pending' } }, { name: 'B' }), false);
+    assert.strictEqual(needsReReview({ ...ap, category: 'retail' }, { name: 'B' }), false);
+  });
+
+  await seed();
+  await check('F7 MANUAL so\'rov → adminlarga xabar (ega emas); AUTO → egaga «tasdiqlandi»', async () => {
+    await call('setMyFactoryOptions', { businessId: 'f1', ...OPTS, requestVerification: true }, OWNER);
+    const a = await news(ADMIN);
+    assert.strictEqual(a.length, 1);
+    assert.ok(a[0].body.includes('«Завод»'));
+    assert.strictEqual((await news(OWNER)).length, 0);
+    // takror so'rov — yangi xabar yo'q
+    await call('setMyFactoryOptions', { businessId: 'f1', ...OPTS, requestVerification: true }, OWNER);
+    assert.strictEqual((await news(ADMIN)).length, 1);
+    await seed();
+    await db.doc('settings/app').set({ producerVerifyAutoApprove: true });
+    await db.doc(`users/${OWNER}`).set({ role: 'user', appLang: 'ru' });
+    await call('setMyFactoryOptions', { businessId: 'f1', ...OPTS, requestVerification: true }, OWNER);
+    const o = await news(OWNER);
+    assert.strictEqual(o.length, 1);
+    assert.strictEqual(o[0].title, '✅ Проверенный производитель');
+    assert.strictEqual((await news(ADMIN)).length, 0);
+  });
+
+  await seed();
+  await check('F8 admin tasdiq/rad → egaga xabar (sabab bilan); «Bekor qilish» faqat approved dan, sabab shart', async () => {
+    await call('setMyFactoryOptions', { businessId: 'f1', ...OPTS, requestVerification: true }, OWNER);
+    await call('adminSetProducerVerification', { businessId: 'f1', decision: 'rejected', reason: 'Ҳужжат йўқ' }, ADMIN);
+    let o = await news(OWNER);
+    assert.strictEqual(o.length, 1);
+    assert.ok(o[0].body.includes('Ҳужжат йўқ'));
+    assert.strictEqual((await biz('f1')).producerVerification.note, 'Ҳужжат йўқ');
+    await expectCode(call('adminSetProducerVerification', { businessId: 'f1', decision: 'revoked', reason: 'abc' }, ADMIN), 'VERIFY_NOT_APPROVED');
+    await call('adminSetProducerVerification', { businessId: 'f1', decision: 'approved' }, ADMIN);
+    assert.strictEqual((await news(OWNER)).length, 2);
+    await expectCode(call('adminSetProducerVerification', { businessId: 'f1', decision: 'revoked' }, ADMIN), 'REASON_REQUIRED');
+    const r = await call('adminSetProducerVerification', { businessId: 'f1', decision: 'revoked', reason: 'Сохта ҳужжат' }, ADMIN);
+    assert.strictEqual(r.changed, true);
+    const pv = (await biz('f1')).producerVerification;
+    assert.strictEqual(pv.status, 'rejected');
+    assert.ok(pv.revokedAt);
+    assert.strictEqual(pv.note, 'Сохта ҳужжат');
+    o = await news(OWNER);
+    assert.strictEqual(o.length, 3);
+    assert.ok(o.some((x) => x.title.includes('олиб ташланди') && x.body.includes('Сохта ҳужжат')));
+    assert.ok((await audits('producer_verification')).some((x) => x.to === 'revoked' && x.from === 'approved'));
+    // takror bekor qilish — noop, yangi xabar yo'q
+    assert.strictEqual((await call('adminSetProducerVerification', { businessId: 'f1', decision: 'revoked', reason: 'Сохта ҳужжат' }, ADMIN)).changed, false);
+    assert.strictEqual((await news(OWNER)).length, 3);
+  });
+
+  const BIZ = {
+    name: 'Завод', category: 'manufacturing', subtype: 'Нонвойхона', description: 'Нон',
+    phone: '+998 91 400-00-01', address: 'Гурлан', lat: 41.8442, lng: 60.3925,
+  };
+  async function approvedFactory() {
+    await seed();
+    await db.doc('businesses/f1').set({ ...BIZ, ownerId: OWNER, status: 'active', producerVerification: { status: 'approved' } });
+  }
+
+  await approvedFactory();
+  await check('F9 MANUAL: tasdiqlangan zavod nomi o\'zgardi → pending + audit + admin/egaga xabar; boshqa maydon — o\'zgarmaydi', async () => {
+    await call('upsertMyBusiness', { ...BIZ, businessId: 'f1', address: 'Гурлан, 5' }, OWNER);
+    assert.strictEqual((await biz('f1')).producerVerification.status, 'approved'); // manzil — nişon qoladi
+    await call('upsertMyBusiness', { ...BIZ, businessId: 'f1', address: 'Гурлан, 5', name: 'Янги завод' }, OWNER);
+    const pv = (await biz('f1')).producerVerification;
+    assert.strictEqual(pv.status, 'pending');
+    assert.strictEqual(pv.reason, 'content_changed');
+    assert.ok((await audits('producer_verification')).some((x) => x.to === 'pending' && x.reason === 'content_changed' && x.target === 'f1'));
+    assert.strictEqual((await news(ADMIN)).length, 1);
+    assert.strictEqual((await news(OWNER)).length, 1);
+    // pending da yana tahrir — qayta xabar yo'q
+    await call('upsertMyBusiness', { ...BIZ, businessId: 'f1', address: 'Гурлан, 5', name: 'Янги завод 2' }, OWNER);
+    assert.strictEqual((await news(ADMIN)).length, 1);
+  });
+
+  await approvedFactory();
+  await check('F10 AUTO: tavsif o\'zgardi → nişon qoladi, audit content_changed_auto, xabar yo\'q', async () => {
+    await db.doc('settings/app').set({ producerVerifyAutoApprove: true });
+    await call('upsertMyBusiness', { ...BIZ, businessId: 'f1', description: 'Янги тавсиф' }, OWNER);
+    assert.strictEqual((await biz('f1')).producerVerification.status, 'approved');
+    assert.ok((await audits('producer_verification')).some((x) => x.reason === 'content_changed_auto'));
+    assert.strictEqual((await news(ADMIN)).length, 0);
+  });
+
   const passed = results.filter(Boolean).length;
   console.log(`\n${passed}/${results.length} passed`);
   process.exit(passed === results.length ? 0 : 1);

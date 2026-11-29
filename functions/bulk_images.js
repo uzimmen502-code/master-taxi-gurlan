@@ -47,6 +47,13 @@ const TERMINAL = new Set(['replaced', 'added', 'unchanged', 'error']);
 const SM_PRODUCTS = 'platform_products';
 const SM_IMAGE_PREFIX = 'platform_products/sm/';
 const WS_PRODUCTS = 'wholesale_products';
+const TV_ITEMS = 'tv_shop_items';
+const { businessItemIdFor } = require('./business_catalog_import');
+
+/** Бизнес каталоги ҳужжати шу эга ва объектники, ўчирилмаган/блокланмаган. */
+function ownsBusinessItem(d, actor) {
+  return d.ownerPhone === actor.id && d.businessId === actor.businessId && d.status !== 'deleted' && d.status !== 'blocked';
+}
 
 /** Ҳақиқий Storage (admin SDK): Excel импорти қатлами + staging рўйхати/ўқиш/тозалаш. Тестда алмаштирилади. */
 function realBulkStore(admin) {
@@ -128,6 +135,18 @@ function attachBulkImages(exportsObj, deps) {
   /** Актёр: { key (эгалик/квота), id (аудит), scope, market, partner? }. */
   async function actorFor(scope, context, data) {
     phoneOf(context);
+    if (scope === 'business') {
+      // «Менинг бизнесим» каталоги (эга 2026-11-29): объект ЭГАСИ, объект ва онлайн дўкон блокланмаган.
+      const uid = canonicalUid(phoneOf(context));
+      const bizId = String((data && data.businessId) == null ? '' : data.businessId).trim();
+      if (!/^[A-Za-z0-9_-]{1,128}$/.test(bizId)) throw fail('invalid-argument', 'BUSINESS_NOT_FOUND');
+      const [b, shop] = await Promise.all([db.collection('businesses').doc(bizId).get(), db.collection('tv_shops').doc(uid).get()]);
+      const d = b.exists ? (b.data() || {}) : null;
+      if (!d || d.ownerId !== uid) throw fail('not-found', 'BUSINESS_NOT_FOUND');
+      if (d.status === 'blocked') throw fail('failed-precondition', 'BUSINESS_BLOCKED');
+      if (shop.exists && (shop.data() || {}).status === 'blocked') throw fail('permission-denied', 'SHOP_BLOCKED');
+      return { key: uid, id: uid, scope, market: bizId, businessId: bizId };
+    }
     if (scope === 'wholesale') {
       const m = String((data && data.market) == null ? 'wholesale' : data.market);
       if (!R.MARKETS.includes(m)) throw fail('invalid-argument', 'MARKET_INVALID');
@@ -147,6 +166,18 @@ function attachBulkImages(exportsObj, deps) {
   async function resolveProducts(actor, rawSkus) {
     const found = new Map();
     if (!rawSkus.length) return found;
+    if (actor.scope === 'business') {
+      // ID = business_catalog_import.businessItemIdFor(эга|объект|normSku) — Excel импорти билан ягона қоида.
+      const keys = [...new Set(rawSkus.map(R.normSku))];
+      const snaps = await db.getAll(...keys.map((k) => db.collection(TV_ITEMS).doc(businessItemIdFor(actor.id, actor.businessId, k))));
+      snaps.forEach((s, i) => {
+        if (!s.exists) return;
+        const d = s.data() || {};
+        if (!ownsBusinessItem(d, actor)) return;
+        found.set(keys[i], { productId: s.id, title: String(d.title || ''), images: B.currentImages(d) });
+      });
+      return found;
+    }
     if (actor.scope === 'wholesale') {
       // ID = sha256(сотувчи|бозор|normSku) — регистрдан мустақил, 1 ўқиш/SKU.
       const keys = [...new Set(rawSkus.map(R.normSku))];
@@ -276,12 +307,16 @@ function attachBulkImages(exportsObj, deps) {
   async function writeProduct(pid, rows, files, ctx) {
     const out = {};
     const isWs = ctx.actor.scope === 'wholesale';
-    const ref = db.collection(isWs ? WS_PRODUCTS : SM_PRODUCTS).doc(pid);
-    const imagePrefix = isWs ? `${WS_PRODUCTS}/${ctx.actor.id}/` : SM_IMAGE_PREFIX;
+    const isBiz = ctx.actor.scope === 'business';
+    const ref = db.collection(isBiz ? TV_ITEMS : isWs ? WS_PRODUCTS : SM_PRODUCTS).doc(pid);
+    // Бизнес каталоги: қўлда қўшилган расмлар билан бир папка (`tv_shop/{эга}/`, storage.rules ўзгармайди).
+    const imagePrefix = isBiz ? `tv_shop/${ctx.actor.id}/` : isWs ? `${WS_PRODUCTS}/${ctx.actor.id}/` : SM_IMAGE_PREFIX;
     const ownPrefix = `${imagePrefix}${pid}_`;
-    const owns = (d) => (isWs
-      ? d.sellerId === ctx.actor.id
-      : !!d.smGroupId && (!ctx.actor.partner || (d.smPartnerKey === ctx.actor.partner.key && d.smSample !== true)));
+    const owns = (d) => (isBiz
+      ? ownsBusinessItem(d, ctx.actor)
+      : isWs
+        ? d.sellerId === ctx.actor.id
+        : !!d.smGroupId && (!ctx.actor.partner || (d.smPartnerKey === ctx.actor.partner.key && d.smSample !== true)));
 
     const pre = await ref.get();
     if (!pre.exists || !owns(pre.data() || {})) {
@@ -316,8 +351,11 @@ function attachBulkImages(exportsObj, deps) {
       const applied = B.applySlots(B.currentImages(cur), items, B.LIMITS.maxSlots[ctx.actor.scope], pathOf);
       const changed = applied.outcomes.some((o) => o.status === 'replaced' || o.status === 'added');
       if (changed) {
-        const patch = { imageUrls: applied.images, updatedAt: ts() };
-        if (isWs) {
+        // Бизнес каталоги: photoUrls/photoUrl; ҳолат ёзилмайди — контент ўзгариши onShopItemModeration'да (ягона манба).
+        const patch = isBiz ? { photoUrls: applied.images, photoUrl: applied.images[0] || '' } : { imageUrls: applied.images, updatedAt: ts() };
+        if (isBiz) {
+          patch.imagesBatchId = ctx.batchId;
+        } else if (isWs) {
           patch.status = R.statusAfterUpdate(cur.status, false);
           patch.imagesBatchId = ctx.batchId;
         } else {
@@ -358,6 +396,7 @@ function attachBulkImages(exportsObj, deps) {
       if (!s.exists) throw fail('not-found', 'BATCH_NOT_FOUND');
       const b = s.data() || {};
       if (b.actorKey !== actor.key || b.scope !== scope) throw fail('not-found', 'BATCH_NOT_FOUND');
+      if (scope === 'business' && b.market !== actor.businessId) throw fail('not-found', 'BATCH_NOT_FOUND');
       if (b.status === 'done') return { done: true, b };
       if (!['previewed', 'partial', 'processing'].includes(b.status)) throw fail('failed-precondition', 'BATCH_NOT_FOUND');
       if (b.status === 'previewed' && now() - Number(b.createdAtMs || 0) > B.LIMITS.batchTtlMs) {
@@ -425,6 +464,9 @@ function attachBulkImages(exportsObj, deps) {
   exportsObj.adminSupermarketBulkImagesConfirm = functions.runWith(CONFIRM_OPTS).https.onCall((d, c) => confirm('sm_admin', d, c));
   exportsObj.partnerSupermarketBulkImagesPreview = functions.runWith(PREVIEW_OPTS).https.onCall((d, c) => preview('sm_partner', d, c));
   exportsObj.partnerSupermarketBulkImagesConfirm = functions.runWith(CONFIRM_OPTS).https.onCall((d, c) => confirm('sm_partner', d, c));
+  // «Менинг бизнесим» каталоги (эга 2026-11-29): data { businessId, clientRequestId } / { businessId, batchId }.
+  exportsObj.businessBulkImagesPreview = functions.runWith(PREVIEW_OPTS).https.onCall((d, c) => preview('business', d, c));
+  exportsObj.businessBulkImagesConfirm = functions.runWith(CONFIRM_OPTS).https.onCall((d, c) => confirm('business', d, c));
 
   /** 48 соатдан эски staging файллари (тасдиқланмаган/ташлаб кетилган юклашлар). Бир ишга ≤ 5000 ўчириш. */
   async function cleanupStaging() {

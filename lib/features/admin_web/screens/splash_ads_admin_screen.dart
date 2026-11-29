@@ -56,6 +56,19 @@ class SplashAdsAdminScreen extends StatelessWidget {
         ),
       );
     }
+    if (embedded) {
+      return DefaultTabController(
+        length: 3,
+        child: Column(children: [
+          const TabBar(tabs: [
+            Tab(text: 'Рекламалар'),
+            Tab(key: SplashAdsAdminScreen.moderationTabKey, text: 'Модерация'),
+            Tab(key: SplashAdsAdminScreen.tariffTabKey, text: 'Премиум тариф ва созлама'),
+          ]),
+          Expanded(child: TabBarView(children: [_AdsTab(svc: svc), _ModerationTab(svc: svc), _TariffTab(svc: svc)])),
+        ]),
+      );
+    }
     return DefaultTabController(
       length: 3,
       child: Scaffold(

@@ -13,7 +13,7 @@ void main() {
     test('битта «Бош экран рекламаси» бўлими; аввалги учта бўлим йўқ', () {
       expect("label: 'Бош экран рекламаси'".allMatches(src).length, 1);
       expect(src.contains('return const HomeAdsAdminScreen();'), isTrue);
-      for (final old in ['Тепа банер рекламаси', 'Бош экран банер рекламаси', 'Бегущая строка']) {
+      for (final old in ['Тепа банер рекламаси', 'Бош экран банер рекламаси', 'Бегущая строка', 'Splash реклама']) {
         expect(src.contains("label: '$old'"), isFalse, reason: old);
         expect(src.contains("section.label == '$old'"), isFalse, reason: old);
       }
@@ -23,6 +23,11 @@ void main() {
       expect(s.contains("SplashAdsAdminScreen(placement: 'home_top_ticker', embedded: true)"), isTrue);
       expect(s.contains("SplashAdsAdminScreen(placement: 'home_banner', embedded: true)"), isTrue);
       expect(s.contains('AdminHomeTickerScreen()'), isTrue);
+      // 2-тур: «Илова юкланишдаги ҳам шу бўлим ичига»; «Карусел банер номи - Пастдаги банерлар бўлсин».
+      expect(s.contains('SplashAdsAdminScreen(embedded: true)'), isTrue);
+      expect(s.contains("text: 'Илова юкланишида'"), isTrue);
+      expect(s.contains("text: 'Пастдаги банерлар'"), isTrue);
+      expect(s.contains('Карусел банерлар'), isFalse);
     });
   });
 

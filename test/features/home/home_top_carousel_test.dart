@@ -12,6 +12,7 @@ import 'package:ava_gurlan/features/home/widgets/home_top_carousel.dart';
 import 'package:ava_gurlan/features/home/widgets/wallet_card.dart';
 import 'package:ava_gurlan/models/home_ticker_ad.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -220,7 +221,7 @@ void main() {
     // Тегиниш айланишни тўхтатади — қўйиб юборилгач 8 с дан кейин давом этади.
     await t.pump(HomeAdCarousel.defaultResumeDelay);
     await t.pump();
-    await t.tap(find.byKey(const ValueKey('home_banner_cta')).hitTestable().first);
+    await t.tap(find.byKey(HomeTickerTextSlide.ctaKey).hitTestable().first);
     expect(p.advertise, 1);
     await t.pumpWidget(const SizedBox());
   });
@@ -258,6 +259,57 @@ void main() {
     await t.pump();
     expect(_centered(t, find.byKey(const ValueKey('home_top_paid_a'))), isTrue, reason: 'жами 12 с ҳамён, кейин пуллик');
     await t.pumpWidget(const SizedBox());
+  });
+
+  // Эга 2026-11-30 (2-тур): «Админ матни тўлиқ кўрсатилсин, Мегафон матнга қараб мослаб кичрайтирилсин, "Реклама бериш"
+  // майдончаси ҳам пастдаги банерларникидай кўринишда бўлсин лекин янада кичикроқ».
+  group('homeTopTextLayout', () {
+    // Сохта ўлчов: ҳар 10 px эн учун 1 белги, қатор 20 px × шрифт улуши; матн [n] белги.
+    double Function(double, double) h(int n) => (w, s) => (n / (w / (10 * s))).ceil() * 20 * s;
+    test('қисқа матн — шрифт 1.0, тугма карнай остида, карнай энг катта', () {
+      final l = homeTopTextLayout(width: 300, height: 93, ctaWidth: 140, ctaBand: 24, heightAt: h(20));
+      expect([l.scale, l.stacked, l.fits, l.artWidth], [1.0, false, true, 140.0]);
+    });
+    test('узун матн — аввал тугма пастга тушиб карнай торайди (шрифт 1.0 қолади)', () {
+      final l = homeTopTextLayout(width: 300, height: 93, ctaWidth: 140, ctaBand: 24, heightAt: h(75));
+      expect([l.scale, l.stacked, l.fits], [1.0, true, true]);
+      expect(l.artWidth, lessThan(140));
+      expect(l.artWidth, greaterThanOrEqualTo(kHomeTopTextArtMin));
+    });
+    test('карнай энг кичик бўлса ҳам сиғмаса — шрифт кичраяди, 0.75 дан пастга эмас', () {
+      final l = homeTopTextLayout(width: 300, height: 93, ctaWidth: 140, ctaBand: 24, heightAt: h(110));
+      expect(l.fits, isTrue);
+      expect(l.scale, lessThan(1.0));
+      expect(l.scale, greaterThanOrEqualTo(kHomeTopTextMinScale - 1e-9));
+      final none = homeTopTextLayout(width: 300, height: 93, ctaWidth: 140, ctaBand: 24, heightAt: h(5000));
+      expect([none.fits, none.scale, none.artWidth], [false, kHomeTopTextMinScale, kHomeTopTextArtMin]);
+    });
+  });
+
+  testWidgets('прод матнлари (38…123 белги) Inter шрифтида 360 px да тўлиқ; узунида карнай кичик', (t) async {
+    await _loadInter();
+    final cw = homeAdCardWidth(360);
+    Future<({bool cut, double art})> render(String text) async {
+      await t.pumpWidget(MaterialApp(
+        theme: AppTheme.light.copyWith(textTheme: AppTheme.light.textTheme.apply(fontFamily: 'Inter')),
+        home: DefaultTextStyle(
+          style: const TextStyle(fontFamily: 'Inter'),
+          child: Center(child: SizedBox(width: cw, height: cw / kHomeAdCardAspect,
+              child: HomeTickerTextSlide(text: HomeBannerText.fromAdText(text)))),
+        ),
+      ));
+      final p = t.renderObject<RenderParagraph>(find.descendant(of: find.byKey(HomeTickerTextSlide.titleKey), matching: find.byType(RichText)));
+      return (cut: p.didExceedMaxLines, art: t.getSize(find.byKey(HomeTickerTextSlide.artKey)).width);
+    }
+    final short = await render('Тошкентга такси?  -- Шаҳарлараро такси!');
+    final long = await render('Ишга таклиф қиламиз:AVA жамоасига қўшилинг — агент бўлинг!\nЎз ҳудудингизда ишланг ва даромад топиш имкониятидан фойдаланинг');
+    expect(short.cut, isFalse);
+    expect(long.cut, isFalse, reason: 'тўлиқ кўрсатилсин');
+    expect(t.takeException(), isNull);
+    expect(long.art, lessThan(short.art), reason: 'карнай матнга қараб кичраяди');
+    expect(find.byKey(HomeTickerTextSlide.ctaKey), findsOneWidget);
+    expect(t.getSize(find.byKey(HomeTickerTextSlide.ctaKey)).height, kHomeTopTextCtaHeight);
+    expect(t.widget<Material>(find.byKey(HomeTickerTextSlide.ctaKey)).color, kHomeAdSampleCtaBg, reason: 'пастдаги банер тугмаси кўриниши');
   });
 
   test('эски 86 px баннер виджети харид намунасида қолди', () {

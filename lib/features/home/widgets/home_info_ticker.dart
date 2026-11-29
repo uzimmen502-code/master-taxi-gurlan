@@ -8,6 +8,7 @@ import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
 import '../../../models/home_ticker_ad.dart';
 import '../../ad_center/home_ticker_paid.dart';
+import 'home_ad_carousel.dart' show kHomeAdSampleCtaBg;
 
 /// Баннер ўнг томонидаги расм (карнай) — эга чизган (2026-11-20), шаффоф фонли.
 /// ЯГОНА алмаштириш нуқтаси: янги версияни `assets/images/home/` га қўйиб, шу йўлни
@@ -527,14 +528,71 @@ class _BannerArt extends StatelessWidget {
   }
 }
 
-/// Тепа карусел (эга 2026-11-30: «битта расм битта матн алмашиб турсин») — админ матни слайди: аввалги баннер
-/// кўриниши (brandSoft фон, сарлавҳа + изоҳ, «Реклама бериш →», ўнгда карнай), фақат баландлиги карусел картасиники.
-/// Матн ўзи алмашмайди — алмашишни карусел бошқаради.
+/// Тепа карусел админ матни слайди — ўлчамлар (эга 2026-11-30, 2-тур: «Админ матни тўлиқ кўрсатилсин, Мегафон матнга
+/// қараб мослаб кичрайтирилсин, "Реклама бериш" майдончаси ҳам пастдаги банерларникидай кўринишда бўлсин лекин янада
+/// кичикроқ ўлчамда»).
+/// «Реклама бериш»: пастдаги намуна банер тугмаси ([kHomeAdSampleCtaBg], оқ матн + бренд «›»), лекин кичикроқ.
+const double kHomeTopTextCtaHeight = 20;
+const double kHomeTopTextCtaFontSize = 11;
+
+/// Карнай устуни энг кўпи — слайд энининг улуши (қисқа матнда карнай катта).
+const double kHomeTopTextArtMaxFactor = 0.30;
+
+/// Матн сиғмаса шрифт шу улушгача кичраяди (сарлавҳа 16 → 12, изоҳ 13 → 11). PROPOSED: эга 2026-11-29 «кичраймасин»
+/// ва 2026-11-30 «тўлиқ кўрсатилсин» орасидаги мувозанат — аввал карнай кичраяди, кейингина шрифт.
+const double kHomeTopTextMinScale = 0.75;
+const double kHomeTopTextCaptionMinFont = 11;
+
+/// Карнай устуни энг ками (узун матнда — кичик карнай).
+const double kHomeTopTextArtMin = 36;
+
+/// Матн жойлашуви: шрифт улуши, карнай устуни эни; [stacked] — тугма пастки қаторда (матн устида эмас, тагида ўнгда),
+/// карнай устуни тугмадан тор бўлиши мумкин; [fits] — бутун матн сиғдими.
+typedef HomeTopTextLayout = ({double scale, double artWidth, bool stacked, bool fits});
+
+/// Танлов тартиби: аввал шрифт ўлчами (катта яхши), кейин карнай (катта яхши). Ҳар шрифтда: (а) ён жойлашув —
+/// карнай устуни тугма энидан тор эмас, тугма карнай остида, матн бутун баландликда; (б) сиғмаса — тугма пастки
+/// қаторга тушади, карнай [kHomeTopTextArtMin] гача торайиб матнга жой беради.
+HomeTopTextLayout homeTopTextLayout({
+  required double width,
+  required double height,
+  required double ctaWidth,
+  required double ctaBand,
+  required double Function(double textWidth, double scale) heightAt,
+  double gap = 8,
+}) {
+  final sideMax = math.max(ctaWidth, width * kHomeTopTextArtMaxFactor);
+  const scaleStep = 0.05;
+  const artStep = 4.0;
+  bool ok(double art, double h, double scale) {
+    final tw = width - art - gap;
+    return tw > 0 && heightAt(tw, scale) <= h + 0.01;
+  }
+
+  for (var scale = 1.0; scale >= kHomeTopTextMinScale - 1e-9; scale -= scaleStep) {
+    for (var art = sideMax; art >= ctaWidth - 1e-9; art -= artStep) {
+      if (ok(art, height, scale)) return (scale: scale, artWidth: art, stacked: false, fits: true);
+    }
+    for (var art = ctaWidth; art >= kHomeTopTextArtMin - 1e-9; art -= artStep) {
+      if (ok(art, height - ctaBand, scale)) return (scale: scale, artWidth: art, stacked: true, fits: true);
+    }
+  }
+  return (scale: kHomeTopTextMinScale, artWidth: kHomeTopTextArtMin, stacked: true, fits: false);
+}
+
+/// Тепа карусел (эга 2026-11-30: «битта расм битта матн алмашиб турсин») — админ матни слайди: brandSoft фон, чапда
+/// матн ТЎЛИҚ (сарлавҳа + изоҳ), ўнгда карнай ва унинг остида кичик «Реклама бериш ›». Матн ўзи алмашмайди —
+/// алмашишни карусел бошқаради. Жуда узун матн (5 қатордан ортиқ) энг кичик шрифтда ҳам сиғмаса — охири «…».
 class HomeTickerTextSlide extends StatelessWidget {
   const HomeTickerTextSlide({super.key, required this.text, this.onCta});
 
   final HomeBannerText text;
   final VoidCallback? onCta;
+
+  static const titleKey = ValueKey('home_top_text_title');
+  static const captionKey = ValueKey('home_top_text_caption');
+  static const artKey = ValueKey('home_top_text_art');
+  static const ctaKey = ValueKey('home_top_text_cta');
 
   @override
   Widget build(BuildContext context) {
@@ -543,23 +601,130 @@ class HomeTickerTextSlide extends StatelessWidget {
       key: const ValueKey('home_top_text_slide'),
       decoration: BoxDecoration(color: c.brandSoft, borderRadius: BorderRadius.circular(AvaRadius.card)),
       clipBehavior: Clip.antiAlias,
-      padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+      padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
       child: MediaQuery.withClampedTextScaling(
         maxScaleFactor: 1.0,
         child: LayoutBuilder(builder: (context, box) {
-          final artW = (box.maxWidth * HomeInfoTicker.artWidthFactor).clamp(40.0, 120.0);
-          return Row(children: [
+          final dir = Directionality.of(context);
+          final base = DefaultTextStyle.of(context).style;
+          TextStyle titleStyle(double s) => base.merge(AvaText.homeCardTitle.copyWith(
+              color: c.ink, fontSize: HomeInfoTicker.titleFontSize * s, height: HomeInfoTicker.textLineHeight));
+          TextStyle captionStyle(double s) => base.merge(AvaText.caption.copyWith(
+              color: c.ink2,
+              fontSize: math.max(kHomeTopTextCaptionMinFont, HomeInfoTicker.captionFontSize * s),
+              height: HomeInfoTicker.textLineHeight));
+          double measure(String t, TextStyle st, double w) {
+            if (t.isEmpty) return 0;
+            final tp = TextPainter(text: TextSpan(text: t, style: st), textDirection: dir)..layout(maxWidth: w);
+            final h = tp.height;
+            tp.dispose();
+            return h;
+          }
+
+          final ctaW = _SmallCta.widthOf(context);
+          const band = kHomeTopTextCtaHeight + 4;
+          final layout = homeTopTextLayout(
+            width: box.maxWidth,
+            height: box.maxHeight,
+            ctaWidth: ctaW,
+            ctaBand: band,
+            heightAt: (w, s) =>
+                measure(text.title, titleStyle(s), w) + measure(text.caption, captionStyle(s), w),
+          );
+          final textH = layout.stacked ? box.maxHeight - band : box.maxHeight;
+          final lineH = HomeInfoTicker.titleFontSize * layout.scale * HomeInfoTicker.textLineHeight;
+          // Сиғмаса (500 белгигача рухсат, прод матнлари ≤ 123) — сарлавҳа қаторлари чекланади, изоҳ тушиб қолади.
+          final maxTitleLines = layout.fits ? null : math.max(1, (textH / lineH).floor());
+          final textBlock = Align(
+            alignment: Alignment.centerLeft,
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(text.title,
+                  key: titleKey,
+                  maxLines: maxTitleLines,
+                  overflow: layout.fits ? TextOverflow.visible : TextOverflow.ellipsis,
+                  style: titleStyle(layout.scale)),
+              if (text.caption.isNotEmpty && layout.fits)
+                Text(text.caption, key: captionKey, style: captionStyle(layout.scale)),
+            ]),
+          );
+          final art = SizedBox(key: artKey, width: layout.artWidth, child: const Center(child: _BannerArt()));
+          if (!layout.stacked) {
+            return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Expanded(child: textBlock),
+              const SizedBox(width: 8),
+              SizedBox(
+                width: layout.artWidth,
+                child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                  Expanded(child: art),
+                  const SizedBox(height: 4),
+                  _SmallCta(onTap: onCta),
+                ]),
+              ),
+            ]);
+          }
+          return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Expanded(child: Align(alignment: Alignment.centerLeft, child: _BannerTextBlock(text: text))),
-                const SizedBox(height: 4),
-                _CtaButton(onTap: onCta),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Expanded(child: textBlock),
+                const SizedBox(width: 8),
+                art,
               ]),
             ),
-            const SizedBox(width: 8),
-            SizedBox(width: artW, height: double.infinity, child: const _BannerArt()),
+            const SizedBox(height: 4),
+            Align(alignment: Alignment.centerRight, child: _SmallCta(onTap: onCta)),
           ]);
         }),
+      ),
+    );
+  }
+}
+
+/// Пастдаги намуна банердаги «Реклама бериш ›» кўриниши (тўқ ярим шаффоф таблетка, оқ матн, бренд «›»), кичикроқ.
+class _SmallCta extends StatelessWidget {
+  const _SmallCta({required this.onTap});
+
+  final VoidCallback? onTap;
+
+  static const _style = TextStyle(
+      color: Colors.white, fontSize: kHomeTopTextCtaFontSize, fontWeight: FontWeight.w600, height: 1.2);
+  static const _padL = 8.0, _padR = 3.0, _icon = 15.0, _gap = 1.0;
+
+  /// [Material] ичидаги матн услуби (Material ўз DefaultTextStyle'ини қўяди — ўлчов ва чизиш бир хил бўлсин).
+  static TextStyle styleOf(BuildContext context) =>
+      (Theme.of(context).textTheme.bodyMedium ?? const TextStyle()).merge(_style);
+
+  /// Тугма эни (карнай устуни шундан тор бўлмайди).
+  static double widthOf(BuildContext context) {
+    final tp = TextPainter(
+      text: TextSpan(text: context.tr('home_ad_slot_cta'), style: styleOf(context)),
+      textDirection: Directionality.of(context),
+      maxLines: 1,
+    )..layout();
+    final w = tp.width;
+    tp.dispose();
+    return (w + _padL + _padR + _icon + _gap).ceilToDouble() + 1;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      key: HomeTickerTextSlide.ctaKey,
+      color: kHomeAdSampleCtaBg,
+      shape: const StadiumBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: SizedBox(
+          height: kHomeTopTextCtaHeight,
+          child: Padding(
+            padding: const EdgeInsets.only(left: _padL, right: _padR),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Text(context.tr('home_ad_slot_cta'), maxLines: 1, style: styleOf(context)),
+              const SizedBox(width: _gap),
+              Icon(Icons.chevron_right_rounded, size: _icon, color: context.ava.brand),
+            ]),
+          ),
+        ),
       ),
     );
   }

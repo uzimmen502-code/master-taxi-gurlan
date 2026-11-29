@@ -51,7 +51,6 @@ import 'marshrut_dispatch_history_screen.dart';
 import 'chat_support_screen.dart';
 import 'dating_moderation_screen.dart';
 import 'tv_clips_moderation_screen.dart';
-import 'splash_ads_admin_screen.dart';
 import 'tv_ad_pricing_admin_screen.dart';
 import 'carpet_wash_admin_screen.dart';
 import 'agro_pickup_admin_screen.dart';
@@ -482,19 +481,13 @@ class _AdminShellState extends State<AdminShell> {
       icon: Icons.price_change_outlined,
       description: 'Реклама ва эълонлар тарифлари (7/15/30 кун)',
     ),
-    _AdminSection(
-      group: 'AVAGram ва танишув',
-      label: 'Splash реклама',
-      icon: Icons.campaign_outlined,
-      description: 'Илова очилишидаги реклама (туман, муддат)',
-    ),
     // Эга 2026-11-30: «барчасини битта экранда» — тепа банер, карусел банерлар ва админ матнлари (аввалги
     // «Тепа банер рекламаси», «Бош экран банер рекламаси», «Бегущая строка») битта бўлимда.
     _AdminSection(
       group: 'AVAGram ва танишув',
       label: 'Бош экран рекламаси',
       icon: Icons.view_carousel_outlined,
-      description: 'Тепа банер, карусел банерлар (пуллик: модерация, тариф) ва админ матнлари',
+      description: 'Илова юкланишидаги, тепа ва пастдаги банерлар (модерация, тариф) ва админ матнлари',
     ),
     _AdminSection(
       group: 'AVAGram ва танишув',
@@ -822,9 +815,6 @@ class _AdminShellState extends State<AdminShell> {
     }
     if (section.label == 'AVAGram реклама нархи') {
       return const TvAdPricingAdminScreen();
-    }
-    if (section.label == 'Splash реклама') {
-      return const SplashAdsAdminScreen();
     }
     if (section.label == 'Бош экран рекламаси') {
       return const HomeAdsAdminScreen();

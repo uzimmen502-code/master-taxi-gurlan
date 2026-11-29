@@ -2682,6 +2682,14 @@
       ]
     },
     {
+      "collectionGroup": "logistics_orders",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "recipient.phone", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "shipments",
       "queryScope": "COLLECTION",
       "fields": [

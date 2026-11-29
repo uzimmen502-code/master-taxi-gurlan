@@ -178,6 +178,128 @@ function validateRecipient(raw) {
   return { name, phone };
 }
 
+// ═══════════════════════════════════════════════════════════════════════
+// QABUL QILUVCHI MANZILI — XARITADAGI NUQTA (ega 2026-11-29)
+// ═══════════════════════════════════════════════════════════════════════
+//
+// «Почта/Посилка жўнатиш» formasida jo'natuvchi qabul qiluvchining joyini
+// xaritada belgilaydi (IXTIYORIY: eski APK yubormaydi, manzil matni bor).
+// Saqlash joyi — SHIPMENT'ning YOPIQ qatlami `shipments/{id}/private/recipient_location`
+// (qoida: `private/*` klientga yopiq; ORDER'da emas, `destination`da emas —
+// `destination` LEG hujjatlari va zanjirdagi BARCHA kuryerlar o'qiydigan
+// shipment hujjatiga ko'chadi, 40-band). Ochiq hujjatda faqat PII'siz belgi
+// `recipientLocationMeta { set, source, updatedAt }`.
+// Kim ko'radi: jo'natuvchi, bog'langan qabul qiluvchi (`recipientId`), admin
+// (`getRecipientLocation`) va OXIRGI LEG kuryeri — posilkani olgach (2-pog'ona,
+// qabul qiluvchi telefoni bilan bir vaqtda: `contactUnlocked.dropoffLat/Lng`).
+// NARXGA TA'SIR QILMAYDI: zona faqat matritsadan (viloyat/tuman), koordinata
+// tarif hisobiga kirmaydi (10, 18-band).
+
+/** O'zbekiston chegarasi (taxminiy to'rtburchak, kenglik/uzunlik). */
+const UZ_BBOX = Object.freeze({ minLat: 37.1, maxLat: 45.6, minLng: 55.9, maxLng: 73.2 });
+const RECIPIENT_LOCATION_DOC = 'recipient_location';
+/** Jo'natuvchi (olish) nuqtasi — xuddi shunday yopiq qatlamda (ega 2026-11-29). */
+const SENDER_LOCATION_DOC = 'sender_location';
+/**
+ * Bog'langan qabul qiluvchi (ega 2026-11-29: «рўйхатдан ўтса — кузатиши мумкин»):
+ * `shipments/{id}/private/recipient_link { recipientId (kanon telefon), via, linkedAt }`.
+ * `via: 'order'` — buyurtma paytida `users/{telefon}` bor edi; `'lazy'` — keyin ro'yxatdan
+ * o'tib «Менга келаётган посилкалар»ni ochganda. Ulgurji/qaytish jo'natmasining eski
+ * `shipment.recipientId` maydoni ham tan olinadi (o'zgartirilmaydi).
+ */
+const RECIPIENT_LINK_DOC = 'recipient_link';
+const RECIPIENT_LOCATION_HISTORY_MAX = 10;
+const RECIPIENT_LOCATION_SOURCE = 'map_pin';
+/** 6 xona ≈ 0,1 m — ortiqcha aniqlik saqlanmaydi. */
+const round6 = (x) => Math.round(x * 1e6) / 1e6;
+
+/**
+ * Klient nuqtasi → toza qiymat yoki `null` (berilmagan). Faqat SON qabul qilinadi.
+ * Xato sabablari: `recipient_location_invalid` (shakl/diapazon),
+ * `recipient_location_outside` (O'zbekistondan tashqari).
+ */
+/**
+ * Umumiy xarita nuqtasi tekshiruvi (qabul qiluvchi VA jo'natuvchi nuqtasi uchun BITTA
+ * manba): `null` | `{ pin }` | `{ err: 'invalid' | 'outside' }`. Sabab kodlari
+ * chaqiruvchida LITERAL (paritet testi `fail(..., '<reason>')` ni manbadan o'qiydi).
+ */
+function checkMapPin(raw) {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== 'object' || Array.isArray(raw)) return { err: 'invalid' };
+  const { lat, lng } = raw;
+  if (typeof lat !== 'number' || typeof lng !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lng)
+    || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+    return { err: 'invalid' };
+  }
+  if (lat < UZ_BBOX.minLat || lat > UZ_BBOX.maxLat || lng < UZ_BBOX.minLng || lng > UZ_BBOX.maxLng) {
+    return { err: 'outside' };
+  }
+  const acc = raw.accuracy;
+  const accuracyM = typeof acc === 'number' && Number.isFinite(acc) && acc >= 0 && acc <= 100000
+    ? Math.round(acc) : null;
+  const rlat = round6(lat);
+  const rlng = round6(lng);
+  return { pin: { lat: rlat, lng: rlng, geohash: geoHash.encode(rlat, rlng, 9), accuracyM } };
+}
+
+function validateRecipientLocation(raw) {
+  const r = checkMapPin(raw);
+  if (!r) return null;
+  if (r.err === 'invalid') throw fail('invalid-argument', 'Qabul qiluvchi nuqtasi noto\'g\'ri', 'recipient_location_invalid');
+  if (r.err === 'outside') throw fail('invalid-argument', 'Nuqta O\'zbekiston hududida emas', 'recipient_location_outside');
+  return r.pin;
+}
+
+/** Jo'natuvchi (olish) nuqtasi — ega 2026-11-29: ixtiyoriy, xuddi shu qoidalar. */
+function validateSenderLocation(raw) {
+  const r = checkMapPin(raw);
+  if (!r) return null;
+  if (r.err === 'invalid') throw fail('invalid-argument', 'Jo\'natuvchi nuqtasi noto\'g\'ri', 'sender_location_invalid');
+  if (r.err === 'outside') throw fail('invalid-argument', 'Nuqta O\'zbekiston hududida emas', 'sender_location_outside');
+  return r.pin;
+}
+
+/** Yopiq qatlamdagi nuqta hujjatidan `{lat,lng}` yoki `null`. */
+function pinOf(snap) {
+  const d = snap && snap.exists ? (snap.data() || {}) : null;
+  return d && typeof d.lat === 'number' && typeof d.lng === 'number' ? { lat: d.lat, lng: d.lng } : null;
+}
+
+/**
+ * Kuryerga OLDINDAN marshrut (ega 2026-11-29: «тизим курьерга олдиндан жўнатма қаердан ва
+ * қаергача эканлигини кўрсатиб турсин»). Hech bir nuqta bo'lmasa — `null` (kalit yozilmaydi,
+ * shakl o'zgarmaydi). Telefonlar bu yerda YO'Q — ular avvalgi pog'ona jadvalida.
+ */
+function routePreviewOf(senderPin, recipientPin) {
+  if (!senderPin && !recipientPin) return null;
+  return { from: senderPin || null, to: recipientPin || null, source: RECIPIENT_LOCATION_SOURCE };
+}
+
+/** Yopiq hujjat (birinchi yozuv). */
+function recipientLocationDoc(loc, { setBy, role, now }) {
+  return {
+    lat: loc.lat,
+    lng: loc.lng,
+    geohash: loc.geohash,
+    accuracyM: loc.accuracyM,
+    source: RECIPIENT_LOCATION_SOURCE,
+    setBy,
+    setByRole: role,
+    setAt: now,
+    revision: 1,
+    history: [],
+    updatedAt: now,
+  };
+}
+
+function recipientLinkDoc(recipientId, via, now) {
+  return { recipientId, via, linkedAt: now };
+}
+
+function recipientLocationMeta(set, now) {
+  return { set, source: RECIPIENT_LOCATION_SOURCE, updatedAt: now };
+}
+
 async function requireActiveTariff(db) {
   const t = await tariffCore.getActiveTariff(db);
   if (!t) throw fail('failed-precondition', 'Jo\'natma xizmati hali ishga tushmagan', 'tariff_not_active');
@@ -457,7 +579,8 @@ async function reserveTrackingSeq(db, now, count) {
  */
 function addShipmentWrites(write, {
   db, now, order, ownerId, tariff, origin, destination, recipientName, parcel, priceSnapshot,
-  trackingNumber, adapter, ttl, segments, chainMode, shipmentExtra,
+  trackingNumber, adapter, ttl, segments, chainMode, shipmentExtra, recipientLocation, senderLocation,
+  recipientLinkId,
 }) {
   const points = Array.isArray(segments) && segments.length ? segments : [{ from: origin, to: destination }];
   const shipmentRef = db.collection(L.SHIPMENTS).doc();
@@ -487,6 +610,9 @@ function addShipmentWrites(write, {
     createdAt: now,
     updatedAt: now,
     ...(shipmentExtra || {}),
+    // Faqat nuqta berilganda (shakl o'zgarmaydi — paritet); koordinata EMAS, PII'siz belgi.
+    ...(recipientLocation ? { recipientLocationMeta: recipientLocationMeta(true, now) } : {}),
+    ...(senderLocation ? { senderLocationMeta: recipientLocationMeta(true, now) } : {}),
   };
   if (assemble) {
     shipment.chain = {
@@ -514,6 +640,19 @@ function addShipmentWrites(write, {
 
   write.set(shipmentRef, shipment);
   write.set(shipmentRef.collection('private').doc('secrets'), { qrSecret, createdAt: now });
+  if (recipientLocation) {
+    write.set(shipmentRef.collection('private').doc(RECIPIENT_LOCATION_DOC),
+      recipientLocationDoc(recipientLocation, { setBy: ownerId, role: 'sender', now }));
+  }
+  if (senderLocation) {
+    write.set(shipmentRef.collection('private').doc(SENDER_LOCATION_DOC),
+      recipientLocationDoc(senderLocation, { setBy: ownerId, role: 'sender', now }));
+  }
+  if (recipientLinkId) {
+    // Bog'langan qabul qiluvchi — YOPIQ qatlamda (shipment hujjatida EMAS: uni tayinlangan
+    // kuryerlar o'qiydi, telefon 2-pog'onadan oldin ochilib qolardi — 40-band).
+    write.set(shipmentRef.collection('private').doc(RECIPIENT_LINK_DOC), recipientLinkDoc(recipientLinkId, 'order', now));
+  }
   // ICHKI qatlam — mijoz o'qimaydi (qoida: private/* yopiq).
   write.set(shipmentRef.collection('private').doc('internal'), {
     platformShare: route.split.platformShare,
@@ -568,6 +707,12 @@ function makeCreateLogisticsOrder(deps) {
 
     const q = await quoteOrderInternal(db, input, ownerId);
     const recipient = validateRecipient(input.recipient);
+    // Ixtiyoriy xarita nuqtasi — FAQAT shipment'ning yopiq qatlamiga (ORDER'ga emas).
+    const recipientLocation = validateRecipientLocation((input.recipient || {}).location);
+    // Jo'natuvchi (olish) nuqtasi — ORIGIN'ga EMAS (u LEG hujjatlariga ko'chadi), yopiq qatlamga.
+    const senderLocation = validateSenderLocation(input.senderLocation);
+    // Qabul qiluvchi AVA'da ro'yxatdan o'tganmi (ega 2026-11-29) — server tekshiradi, klientga ishonilmaydi.
+    const recipientUserId = await registeredUserIdOf(db, recipient.phone, ownerId);
     const adapter = getAdapter(L.MODULE);
     if (!adapter) throw fail('unimplemented', 'logistics adapteri ulanmagan');
     const config = await getModuleConfig(db, L.MODULE, CONFIG_REGION);
@@ -611,6 +756,10 @@ function makeCreateLogisticsOrder(deps) {
         ttl,
         segments,
         chainMode: assemble ? chainMode : null,
+        recipientLocation,
+        senderLocation,
+        // Bog'lash: faqat ro'yxatdan o'tgan qabul qiluvchi — yopiq `private/recipient_link`.
+        recipientLinkId: recipientUserId,
       });
       shipmentIds.push(w.shipmentId);
       trackingNumbers.push(trackingNumber);
@@ -656,10 +805,21 @@ function makeCreateLogisticsOrder(deps) {
       throw e;
     }
 
+    // Jo'natuvchiga AVA eslatmasi (ega 2026-11-29) — buyurtma yozilgandan KEYIN, xatosi
+    // buyurtmani buzmaydi; ID deterministik (21-band: qayta urinishda takror yo'q).
+    try {
+      await writeSenderTrackingHint(db, orderRef.id, ownerId, trackingNumbers[0] || '', now);
+    } catch (e) {
+      console.error(JSON.stringify({
+        action: 'createLogisticsOrder.notify', result: 'error', errorCode: 'SENDER_HINT_FAILED', orderId: orderRef.id, message: e.message,
+      }));
+    }
+
     return {
       orderId: orderRef.id,
       shipmentIds,
       trackingNumbers,
+      // `recipientRegistered` ATAYLAB qaytarilmaydi (telefon egasi AVA'dami — oshkor qilinmaydi).
       total: q.total,
       currency: 'UZS',
       paymentStatus: L.PAYMENT_STATUS.PENDING,
@@ -1120,6 +1280,7 @@ async function deleteStaleMatches(db, legId) {
 
 /** Trigger: shipments/{id} `paymentStatus` → escrow_funded bo'lganda LEG-1. */
 function makeOnShipmentFunded(deps) {
+  const { db, now: nowFn } = deps;
   return async function onShipmentFunded(before, after, shipmentId) {
     const was = (before || {}).paymentStatus;
     const is = (after || {}).paymentStatus;
@@ -1127,6 +1288,24 @@ function makeOnShipmentFunded(deps) {
     if (!L.isCustodyFunded(after) || was === is) return { skipped: 'no_change' };
     const legIds = Array.isArray(after.legIds) ? after.legIds : [];
     if (!legIds.length) return { skipped: 'no_legs' };
+    // Bog'langan qabul qiluvchiga «Сизга посилка келмоқда» (ega 2026-11-29) — to'langach
+    // (posilka haqiqatan yo'lga chiqadi). Ulgurji jo'natmasi — o'z xabarlari bor, tegilmaydi.
+    if (!isWholesaleRecord(after)) {
+      try {
+        const link = await db.collection(L.SHIPMENTS).doc(shipmentId).collection('private').doc(RECIPIENT_LINK_DOC).get();
+        const recipientId = link.exists ? toCanonicalId((link.data() || {}).recipientId || '') : '';
+        if (recipientId) {
+          await writeRecipientIncomingNews(db, {
+            orderId: after.orderId, shipmentId, recipientId, ownerId: after.ownerId,
+            trackingNumber: after.trackingNumber || '', now: nowFn ? nowFn() : new Date(),
+          });
+        }
+      } catch (e) {
+        console.error(JSON.stringify({
+          action: 'onShipmentFunded.notify', result: 'error', errorCode: 'RECIPIENT_NEWS_FAILED', shipmentId, message: e.message,
+        }));
+      }
+    }
     if (L.isAssembleAll(after)) return activateChain(deps, shipmentId);
     const r = await activateLeg(deps, legIds[0]);
     console.log(`onShipmentFunded ${shipmentId}: ${JSON.stringify(r)}`);
@@ -1478,6 +1657,111 @@ async function writeChainNews(db, shipmentId, userId, role, trackingNumber, now)
   });
 }
 // ═══════════════════════════════════════════════════════════════════════
+// QABUL QILUVCHINI BOG'LASH VA ESLATMALAR (ega 2026-11-29)
+// ═══════════════════════════════════════════════════════════════════════
+//
+// «Агар қабул қилувчи рўйхатдан ўтса, курьернинг ҳаракатини кузатиши мумкин.
+// Бу ҳақда жўнатувчига АВАдан хабар-эслатма борсин».
+//   - Bog'lash: buyurtma paytida `users/{telefon}` bor bo'lsa → `shipment.recipientId`;
+//     keyin ro'yxatdan o'tsa — `listIncomingParcels` birinchi ochilganda (lazy).
+//   - Eslatma: `admin_news` (mavjud shaxsiy inbox), 3 til, ID deterministik.
+
+const PARCEL_NEWS = {
+  // BITTA neytral matn (ro'yxatdan o'tgan/o'tmaganiga qarab FARQLANMAYDI): aks holda istalgan
+  // telefon AVA foydalanuvchisimi — buyurtma ochib bilib olish mumkin bo'lardi (40-band, PII).
+  senderHint: {
+    uz_Cyrl: { title: 'Қабул қилувчи курьерни кузатиши мумкин', body: 'Қабул қилувчи AVA\'да рўйхатдан ўтган бўлса, посилка ва курьер ҳаракатини AVA иловасида кузатиши мумкин. Ҳали рўйхатдан ўтмаган бўлса — унга AVA иловасини юборинг.' },
+    uz_Latn: { title: 'Qabul qiluvçi kuryerni kuzatişi mumkin', body: 'Qabul qiluvçi AVA\'da röyxatdan ötgan bölsa, posilka va kuryer harakatini AVA ilovasida kuzatişi mumkin. Hali röyxatdan ötmagan bölsa — unga AVA ilovasini yuboring.' },
+    ru: { title: 'Получатель может следить за курьером', body: 'Если получатель зарегистрирован в AVA, он может следить за посылкой и движением курьера в приложении AVA. Если ещё нет — отправьте ему приложение AVA.' },
+  },
+  recipientIncoming: {
+    // Yo'l — ilovadagi haqiqiy nomlar: bosh ekran «Жўнатма» (`parcel`) → «Менга келаётган посилкалар».
+    uz_Cyrl: { title: 'Сизга посилка келмоқда', from: (n) => `${n} сизга посилка жўнатди.`, anon: 'Сизга посилка жўнатилди.', tail: ' Ҳолатини ва курьерни AVA → «Жўнатма» → «Менга келаётган посилкалар» бўлимида кузатинг.' },
+    uz_Latn: { title: 'Sizga posilka kelmoqda', from: (n) => `${n} sizga posilka jönatdi.`, anon: 'Sizga posilka jönatildi.', tail: ' Holatini va kuryerni AVA → «Jönatma» → «Menga kelayotgan posilkalar» bölimida kuzating.' },
+    ru: { title: 'Вам едет посылка', from: (n) => `${n} отправил(а) вам посылку.`, anon: 'Вам отправили посылку.', tail: ' Следите за статусом и курьером: AVA → «Посылка» → «Входящие посылки».' },
+  },
+};
+
+/** Telefon egasi AVA foydalanuvchisimi → kanon ID; jo'natuvchining o'zi yoki yo'q bo'lsa `null`. */
+async function registeredUserIdOf(db, phone, ownerId) {
+  const canon = toCanonicalId(phone || '');
+  if (!canon || canon === ownerId) return null;
+  for (const id of candidateIdsFor(canon)) {
+    const s = await db.collection('users').doc(id).get();
+    if (s.exists) return canon;
+  }
+  return null;
+}
+
+/** Ism — `users` (repo naqshi `name || fullName || displayName`); yo'q bo'lsa bo'sh (o'ylab topilmaydi). */
+async function userDisplayNameOf(db, userId) {
+  for (const id of candidateIdsFor(toCanonicalId(userId || ''))) {
+    const s = await db.collection('users').doc(id).get();
+    if (s.exists) {
+      const u = s.data() || {};
+      return String(u.name || u.fullName || u.displayName || '').trim().slice(0, 80);
+    }
+  }
+  return '';
+}
+
+/** Bitta mavjud hujjat bo'lsa yozilmaydi (trigger/qayta urinish takrori — 21-band). */
+async function setNewsOnce(ref, doc) {
+  if ((await ref.get()).exists) return false;
+  await ref.set(doc);
+  return true;
+}
+
+async function writeSenderTrackingHint(db, orderId, ownerId, trackingNumber, now) {
+  const t = PARCEL_NEWS.senderHint;
+  const suffix = trackingNumber ? ` (${trackingNumber})` : '';
+  await setNewsOnce(db.collection('admin_news').doc(`parcelTrackHint_${orderId}`), {
+    title: t.uz_Latn.title + suffix,
+    body: t.uz_Latn.body,
+    i18n: {
+      uz_Latn: { title: t.uz_Latn.title + suffix, body: t.uz_Latn.body },
+      uz_Cyrl: { title: t.uz_Cyrl.title + suffix, body: t.uz_Cyrl.body },
+      ru: { title: t.ru.title + suffix, body: t.ru.body },
+    },
+    category: 'info',
+    audience: 'user',
+    targetUserId: ownerId,
+    source: 'logistics',
+    dataType: 'logistics_recipient_tracking_hint',
+    orderId,
+    priority: 4,
+    createdAt: now,
+  });
+}
+
+/** Qabul qiluvchiga: «Сизга посилка келмоқда» — buyurtma bo'yicha BIR MARTA (ko'p posilka — bitta xabar). */
+async function writeRecipientIncomingNews(db, { orderId, shipmentId, recipientId, ownerId, trackingNumber, now }) {
+  const uid = toCanonicalId(recipientId || '');
+  if (!uid) return;
+  const senderName = await userDisplayNameOf(db, ownerId);
+  const t = PARCEL_NEWS.recipientIncoming;
+  const suffix = trackingNumber ? ` (${trackingNumber})` : '';
+  const body = (lang) => (senderName ? t[lang].from(senderName) : t[lang].anon) + t[lang].tail;
+  await setNewsOnce(db.collection('admin_news').doc(`parcelIncoming_${orderId || shipmentId}_${uid}`), {
+    title: t.uz_Latn.title + suffix,
+    body: body('uz_Latn'),
+    i18n: {
+      uz_Latn: { title: t.uz_Latn.title + suffix, body: body('uz_Latn') },
+      uz_Cyrl: { title: t.uz_Cyrl.title + suffix, body: body('uz_Cyrl') },
+      ru: { title: t.ru.title + suffix, body: body('ru') },
+    },
+    category: 'info',
+    audience: 'user',
+    targetUserId: uid,
+    source: 'logistics',
+    dataType: 'logistics_parcel_incoming',
+    shipmentId,
+    priority: 5,
+    createdAt: now,
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════════════
 // ORDER holati (derived) — har o'zgarishdan keyin
 // ═══════════════════════════════════════════════════════════════════════
 
@@ -1607,7 +1891,10 @@ function assertChainAcceptable(ship, leg, now) {
  * buzilmaydi — faqat `nextProviderPhone` yangilanadi; `completed` tegilmaydi.
  * `extraFor` — shu tranzaksiyada boshqa maydonlar ham yoziladigan match (bitta yozuv).
  */
-function chainContactWrites(tx, db, legs, extraFor) {
+function chainContactWrites(tx, db, legs, extraFor, pins) {
+  // Marshrut oldindan (ega 2026-11-29): zanjir qulflanganda HAR LEG kuryeriga ikkala nuqta.
+  const route = (pins || {}).route || null;
+  const senderPin = (pins || {}).senderPin || null;
   for (let i = 0; i < legs.length; i += 1) {
     const x = legs[i];
     const p = providerOf(x.d);
@@ -1626,14 +1913,17 @@ function chainContactWrites(tx, db, legs, extraFor) {
           stage: 1,
           ownerPhone: pickup,
           pickupAddress: loc.addressText || '',
-          pickupLat: loc.lat == null ? null : loc.lat,
-          pickupLng: loc.lng == null ? null : loc.lng,
+          pickupLat: i === 0 && senderPin ? senderPin.lat : (loc.lat == null ? null : loc.lat),
+          pickupLng: i === 0 && senderPin ? senderPin.lng : (loc.lng == null ? null : loc.lng),
           handoverFromKind: a.handoverFromKind || null,
           nextProviderPhone: nextP || null,
+          ...(route ? { route } : {}),
         },
       }, { merge: true });
     } else if (x.d.status === sm.STATUS.IN_PROGRESS) {
-      tx.set(ref, { ...extra, contactUnlocked: { nextProviderPhone: nextP || null } }, { merge: true });
+      tx.set(ref, {
+        ...extra, contactUnlocked: { nextProviderPhone: nextP || null, ...(route ? { route } : {}) },
+      }, { merge: true });
     }
   }
 }
@@ -1648,7 +1938,7 @@ function chainContactWrites(tx, db, legs, extraFor) {
  * Qulfgacha kontakt YO'Q (`contactUnlocked: null`).
  */
 async function acceptChainLegInTx(tx, {
-  db, now, leg, legId, legRef, matchRef, ship, shipmentRef, providerId,
+  db, now, leg, legId, legRef, matchRef, ship, shipmentRef, providerId, route, senderPin,
 }) {
   const legIds = Array.isArray(ship.legIds) ? ship.legIds : [legId];
   const otherIds = legIds.filter((id) => id !== legId);
@@ -1671,7 +1961,7 @@ async function acceptChainLegInTx(tx, {
   });
   const matchFields = { status: 'accepted', acceptedAt: now };
   if (full) {
-    chainContactWrites(tx, db, legs, { legId, fields: matchFields });
+    chainContactWrites(tx, db, legs, { legId, fields: matchFields }, { route, senderPin });
   } else {
     tx.set(matchRef, { ...matchFields, contactUnlocked: null }, { merge: true });
   }
@@ -1753,9 +2043,21 @@ function makeAcceptLeg(deps) {
       if (Array.isArray(ship.legIds) && !ship.legIds.includes(legId)) {
         throw fail('failed-precondition', 'Bu LEG joriy marshrutda yo\'q (qayta rejalangan)', 'leg_superseded', { legId });
       }
+      // Marshrut oldindan (ega 2026-11-29): jo'natuvchi va qabul qiluvchi xarita nuqtalari
+      // (yopiq qatlam) — faqat meta bo'lsa va shu LEG kuryeri oluvchilar ro'yxatida bo'lsa
+      // o'qiladi ([routeAudienceLegIds]; eski/nuqtasiz jo'natmada qo'shimcha o'qish yo'q).
+      const pinsWanted = routeAudienceLegIds(ship).includes(legId);
+      const [senderPinSnap, recipientPinSnap] = await Promise.all([
+        pinsWanted && ship.senderLocationMeta && ship.senderLocationMeta.set
+          ? tx.get(shipmentRef.collection('private').doc(SENDER_LOCATION_DOC)) : Promise.resolve(null),
+        pinsWanted && ship.recipientLocationMeta && ship.recipientLocationMeta.set
+          ? tx.get(shipmentRef.collection('private').doc(RECIPIENT_LOCATION_DOC)) : Promise.resolve(null),
+      ]);
+      const senderPin = pinOf(senderPinSnap);
+      const route = routePreviewOf(senderPin, pinOf(recipientPinSnap));
       if (chainMode) {
         return acceptChainLegInTx(tx, {
-          db, now, leg, legId, legRef, matchRef, ship, shipmentRef, providerId,
+          db, now, leg, legId, legRef, matchRef, ship, shipmentRef, providerId, route, senderPin,
         });
       }
 
@@ -1784,10 +2086,12 @@ function makeAcceptLeg(deps) {
           stage: 1,
           ownerPhone: pickupPhone,
           pickupAddress: loc.addressText || '',
-          pickupLat: loc.lat == null ? null : loc.lat,
-          pickupLng: loc.lng == null ? null : loc.lng,
+          // LEG-1 olish nuqtasi = jo'natuvchi xaritada qo'ygan nuqta (bo'lsa).
+          pickupLat: idx === 0 && senderPin ? senderPin.lat : (loc.lat == null ? null : loc.lat),
+          pickupLng: idx === 0 && senderPin ? senderPin.lng : (loc.lng == null ? null : loc.lng),
           handoverFromKind: a.handoverFromKind || null,
           ...(nextProvider ? { nextProviderPhone: nextProvider } : {}),
+          ...(route ? { route } : {}),
         },
       }, { merge: true });
       const assigned = Array.isArray(ship.assignedProviderIds) ? ship.assignedProviderIds : [];
@@ -2077,7 +2381,13 @@ function makeScanHandover(deps) {
     const result = await db.runTransaction(async (tx) => {
       const reads = [tx.get(legRef), tx.get(shipmentRef), tx.get(secretsRef), tx.get(eventRef), tx.get(orderRef), tx.get(attemptsRef)];
       if (prevLegRef) reads.push(tx.get(prevLegRef));
-      const [legSnap, shipSnap, secSnap, evSnap, orderSnap, attSnap, prevSnap] = await Promise.all(reads);
+      // Oxirgi LEG: qabul qiluvchi xarita nuqtasi (yopiq qatlam) — 2-pog'ona kontaktga.
+      // AYNI tranzaksiyada o'qiladi: `setRecipientLocation` bilan poyga bo'lmaydi.
+      const locPromise = idx === count - 1
+        ? tx.get(shipmentRef.collection('private').doc(RECIPIENT_LOCATION_DOC)) : Promise.resolve(null);
+      const [[legSnap, shipSnap, secSnap, evSnap, orderSnap, attSnap, prevSnap], locSnap] = await Promise.all([
+        Promise.all(reads), locPromise,
+      ]);
 
       if (evSnap.exists) {
         return { idempotent: true, event: evSnap.data() };
@@ -2190,6 +2500,9 @@ function makeScanHandover(deps) {
       const dest = leg.destination || {};
       const isLast = idx === count - 1;
       const order = orderSnap.exists ? (orderSnap.data() || {}) : {};
+      // Xarita nuqtasi bor bo'lsa — u ustun (manzil matni/tuman markazidan aniqroq).
+      const pin = isLast && locSnap && locSnap.exists ? (locSnap.data() || {}) : null;
+      const hasPin = !!pin && typeof pin.lat === 'number' && typeof pin.lng === 'number';
       tx.set(db.collection(MATCHES).doc(`${legId}_${providerId}`), {
         status: 'in_progress',
         contactUnlocked: {
@@ -2197,8 +2510,10 @@ function makeScanHandover(deps) {
           recipientPhone: isLast ? ((order.recipient || {}).phone || null) : null,
           recipientName: isLast ? ((order.recipient || {}).name || '') : '',
           dropoffAddress: dest.addressText || '',
-          dropoffLat: dest.lat == null ? null : dest.lat,
-          dropoffLng: dest.lng == null ? null : dest.lng,
+          dropoffLat: hasPin ? pin.lat : (dest.lat == null ? null : dest.lat),
+          dropoffLng: hasPin ? pin.lng : (dest.lng == null ? null : dest.lng),
+          // Faqat nuqta bo'lsa (shakl o'zgarmaydi — paritet fixturasi).
+          ...(hasPin ? { dropoffSource: RECIPIENT_LOCATION_SOURCE } : {}),
           handoverToKind: a.handoverToKind || null,
           deliveryCodeRequired: isLast,
         },
@@ -2698,6 +3013,438 @@ function makeGetShipmentSecrets(deps) {
       || (typeof ship.recipientId === 'string' && ship.recipientId !== '' && ship.recipientId === callerId));
     if (ownerGetsCode) out.deliveryCode = L.deliveryCodeFor(shipmentId, qrSecret);
     return out;
+  };
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// QABUL QILUVCHI XARITA NUQTASI — o'qish / o'zgartirish (ega 2026-11-29)
+// ═══════════════════════════════════════════════════════════════════════
+
+/** Yakunlangan / muzlatilgan jo'natmada nuqta o'zgarmaydi. */
+const RECIPIENT_LOCATION_FINAL_STATUSES = new Set([
+  L.SHIPMENT_STATUS.DELIVERED, L.SHIPMENT_STATUS.CLOSED, L.SHIPMENT_STATUS.CANCELLED,
+  L.SHIPMENT_STATUS.DISPUTED, L.SHIPMENT_STATUS.LOST,
+]);
+
+function lastLegIdOf(ship) {
+  const ids = Array.isArray(ship.legIds) ? ship.legIds : [];
+  return ids.length ? String(ids[ids.length - 1]) : null;
+}
+
+/** Jo'natuvchi yoki bog'langan qabul qiluvchi (`recipientId`, masalan Ulgurji xaridori). */
+function recipientLocationRoleOf(ship, callerId) {
+  if (ship.ownerId === callerId) return 'sender';
+  if (typeof ship.recipientId === 'string' && ship.recipientId !== '' && ship.recipientId === callerId) return 'recipient';
+  return null;
+}
+
+/** Yuqoridagi + yopiq `private/recipient_link` (oddiy posilka qabul qiluvchisi, ega 2026-11-29). */
+async function recipientRoleOf(shipRef, ship, callerId) {
+  const r = recipientLocationRoleOf(ship, callerId);
+  if (r) return r;
+  const link = await shipRef.collection('private').doc(RECIPIENT_LINK_DOC).get();
+  const id = link.exists ? toCanonicalId((link.data() || {}).recipientId || '') : '';
+  return id && id === callerId ? 'recipient' : null;
+}
+
+function toIsoOrNull(v) {
+  if (!v) return null;
+  const d = typeof v.toDate === 'function' ? v.toDate() : (v instanceof Date ? v : new Date(v));
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+/**
+ * `getRecipientLocation({ shipmentId })` → `{ set:false }` | `{ set:true, lat, lng, source, accuracyM, updatedAt }`.
+ * Ruxsat (40-band, «kerakli tomonlar»): jo'natuvchi; bog'langan qabul qiluvchi;
+ * OXIRGI LEG ijrochisi — faqat posilkani olgach (LEG `in_progress`, telefon bilan bir xil
+ * pog'ona); admin (admin/superadmin/dispatcher). Boshqalar — `permission-denied`.
+ */
+function makeGetRecipientLocation(deps) {
+  const { db } = deps;
+
+  return async function getRecipientLocation(data, context) {
+    const callerId = callerIdFrom(context);
+    if (!callerId) throw fail('unauthenticated', 'Telefon bilan kirish talab qilinadi');
+    const shipmentId = String((data || {}).shipmentId || '');
+    if (!shipmentId) throw fail('invalid-argument', 'shipmentId majburiy');
+    const shipRef = db.collection(L.SHIPMENTS).doc(shipmentId);
+    const [shipSnap, locSnap] = await Promise.all([
+      shipRef.get(), shipRef.collection('private').doc(RECIPIENT_LOCATION_DOC).get(),
+    ]);
+    if (!shipSnap.exists) throw fail('not-found', 'Jo\'natma topilmadi');
+    const ship = shipSnap.data() || {};
+
+    let role = await recipientRoleOf(shipRef, ship, callerId);
+    if (!role) {
+      const lastLegId = lastLegIdOf(ship);
+      if (lastLegId) {
+        const legSnap = await db.collection(DEMANDS).doc(lastLegId).get();
+        const leg = legSnap.exists ? (legSnap.data() || {}) : {};
+        if ((leg.assignment || {}).providerId === callerId && leg.status === sm.STATUS.IN_PROGRESS) role = 'last_leg';
+      }
+    }
+    if (!role) {
+      try {
+        await assertAnalyticsAdmin(db, context);
+        role = 'admin';
+      } catch (_) {
+        throw fail('permission-denied', 'Ruxsat yo\'q');
+      }
+    }
+    const loc = locSnap.exists ? (locSnap.data() || {}) : null;
+    console.log(JSON.stringify({
+      action: 'getRecipientLocation', result: 'ok', shipmentId, role, set: !!(loc && typeof loc.lat === 'number'),
+    }));
+    if (!loc || typeof loc.lat !== 'number' || typeof loc.lng !== 'number') return { set: false };
+    return {
+      set: true,
+      lat: loc.lat,
+      lng: loc.lng,
+      source: loc.source || RECIPIENT_LOCATION_SOURCE,
+      accuracyM: loc.accuracyM == null ? null : loc.accuracyM,
+      updatedAt: toIsoOrNull(loc.updatedAt),
+    };
+  };
+}
+
+/**
+ * `setRecipientLocation({ orderId | shipmentId, location | null })` — belgilash,
+ * o'zgartirish yoki (`location: null`) o'chirish. Ruxsat: FAQAT jo'natuvchi (ega 2026-11-29:
+ * «почта жўнатувчининг ўзи қўяди»; bog'langan qabul qiluvchi faqat o'qiydi). OXIRGI LEG posilkani olgandan keyin / yakunlangan jo'natmada —
+ * `recipient_location_locked` (kuryer allaqachon yo'lda, nuqta 2-pog'onada berilgan).
+ * `orderId` — buyurtmaning BARCHA jo'natmalari bitta tranzaksiyada (bittasi qulf — hech biri).
+ * Idempotent: o'sha nuqta qayta yuborilsa — yozuvsiz `unchanged`.
+ * Tarix: oldingi qiymat `history`da (≤ 10), `revision` oshadi (16-band).
+ */
+function makeSetRecipientLocation(deps) {
+  const { db, now: nowFn } = deps;
+
+  return async function setRecipientLocation(data, context) {
+    const now = nowFn ? nowFn() : new Date();
+    const callerId = callerIdFrom(context);
+    if (!callerId) throw fail('unauthenticated', 'Telefon bilan kirish talab qilinadi');
+    const input = data || {};
+    if (!Object.prototype.hasOwnProperty.call(input, 'location')) {
+      throw fail('invalid-argument', 'location majburiy (o\'chirish uchun null)', 'recipient_location_invalid');
+    }
+    const loc = validateRecipientLocation(input.location);
+    const orderId = String(input.orderId || '');
+    const oneShipmentId = String(input.shipmentId || '');
+    if (!orderId && !oneShipmentId) throw fail('invalid-argument', 'orderId yoki shipmentId majburiy');
+
+    let shipmentIds;
+    if (orderId) {
+      const orderSnap = await db.collection(L.ORDERS).doc(orderId).get();
+      if (!orderSnap.exists) throw fail('not-found', 'Buyurtma topilmadi');
+      const order = orderSnap.data() || {};
+      // Buyurtma — faqat jo'natuvchiniki (qabul qiluvchi `shipmentId` bilan ishlaydi).
+      if (order.ownerId !== callerId) throw fail('permission-denied', 'Ruxsat yo\'q');
+      shipmentIds = (Array.isArray(order.shipmentIds) ? order.shipmentIds : []).map(String).filter(Boolean);
+      if (!shipmentIds.length) throw fail('failed-precondition', 'Buyurtmada jo\'natma yo\'q', 'shipment_missing');
+    } else {
+      shipmentIds = [oneShipmentId];
+    }
+
+    const out = await db.runTransaction(async (tx) => {
+      const shipRefs = shipmentIds.map((id) => db.collection(L.SHIPMENTS).doc(id));
+      const locRefs = shipRefs.map((r) => r.collection('private').doc(RECIPIENT_LOCATION_DOC));
+      const shipSnaps = await Promise.all(shipRefs.map((r) => tx.get(r)));
+      const ships = shipSnaps.map((s) => {
+        if (!s.exists) throw fail('not-found', 'Jo\'natma topilmadi');
+        return s.data() || {};
+      });
+      // Ega 2026-11-29: «почта жўнатувчининг ўзи қўяди» — nuqtani FAQAT jo'natuvchi qo'yadi/o'zgartiradi
+      // (bog'langan qabul qiluvchi o'qiydi, lekin o'zgartirmaydi).
+      const roles = ships.map((s) => (s.ownerId === callerId ? 'sender' : null));
+      if (roles.some((r) => !r)) throw fail('permission-denied', 'Ruxsat yo\'q');
+      const lastLegRefs = ships.map((s) => {
+        const id = lastLegIdOf(s);
+        return id ? db.collection(DEMANDS).doc(id) : null;
+      });
+      const [legSnaps, locSnaps] = await Promise.all([
+        Promise.all(lastLegRefs.map((r) => (r ? tx.get(r) : Promise.resolve(null)))),
+        Promise.all(locRefs.map((r) => tx.get(r))),
+      ]);
+      // ── o'qishlar tugadi ──
+      for (let i = 0; i < ships.length; i += 1) {
+        const legStatus = legSnaps[i] && legSnaps[i].exists ? (legSnaps[i].data() || {}).status : null;
+        if (RECIPIENT_LOCATION_FINAL_STATUSES.has(ships[i].status)
+          || legStatus === sm.STATUS.IN_PROGRESS || legStatus === sm.STATUS.COMPLETED) {
+          throw fail('failed-precondition', 'Posilka yetkazishga olingan — nuqtani o\'zgartirib bo\'lmaydi',
+            'recipient_location_locked', { shipmentId: shipmentIds[i] });
+        }
+      }
+      let changed = 0;
+      for (let i = 0; i < ships.length; i += 1) {
+        const cur = locSnaps[i].exists ? (locSnaps[i].data() || {}) : null;
+        const curSet = !!cur && typeof cur.lat === 'number' && typeof cur.lng === 'number';
+        if (!loc && !curSet) continue;
+        if (loc && curSet && cur.lat === loc.lat && cur.lng === loc.lng) continue;
+        const prev = curSet ? [{
+          lat: cur.lat, lng: cur.lng, setBy: cur.setBy || null, setByRole: cur.setByRole || null,
+          updatedAt: cur.updatedAt || null,
+        }] : [];
+        const history = [...prev, ...(cur && Array.isArray(cur.history) ? cur.history : [])]
+          .slice(0, RECIPIENT_LOCATION_HISTORY_MAX);
+        const revision = (cur && Number(cur.revision)) ? Number(cur.revision) + 1 : 1;
+        tx.set(locRefs[i], {
+          lat: loc ? loc.lat : null,
+          lng: loc ? loc.lng : null,
+          geohash: loc ? loc.geohash : null,
+          accuracyM: loc ? loc.accuracyM : null,
+          source: RECIPIENT_LOCATION_SOURCE,
+          setBy: callerId,
+          setByRole: roles[i],
+          setAt: cur && cur.setAt ? cur.setAt : now,
+          revision,
+          history,
+          updatedAt: now,
+          ...(loc ? {} : { clearedAt: now }),
+        });
+        tx.update(shipRefs[i], { recipientLocationMeta: recipientLocationMeta(!!loc, now), updatedAt: now });
+        changed += 1;
+      }
+      return { changed, roles };
+    });
+
+    // 24-band: PII'siz (koordinata log'ga CHIQMAYDI).
+    console.log(JSON.stringify({
+      action: 'setRecipientLocation', result: out.changed ? 'ok' : 'unchanged', orderId: orderId || null,
+      shipmentIds, userId: callerId, role: out.roles[0], cleared: !loc, changed: out.changed,
+    }));
+    // Kuryerlarga oldindan ko'rsatilgan marshrut (`contactUnlocked.route`) yangilanadi —
+    // eskirgan nuqta qolmasin. Best-effort: xato o'zgarishni bekor qilmaydi (log).
+    if (out.changed) {
+      for (const sid of shipmentIds) {
+        try { await refreshRouteInMatches(db, sid); } catch (e) {
+          console.error(JSON.stringify({
+            action: 'setRecipientLocation.route', result: 'error', errorCode: 'ROUTE_REFRESH_FAILED', shipmentId: sid, message: e.message,
+          }));
+        }
+      }
+    }
+    return { ok: true, set: !!loc, changed: out.changed, unchanged: out.changed === 0 };
+  };
+}
+
+/**
+ * Oldindan marshrut kimga (ega 2026-11-29 «тизим курьерга олдиндан жўнатма қаердан ва
+ * қаергача эканлигини кўрсатиб турсин»): zanjir (`assemble_all`) — qulfda HAR bo'lak
+ * kuryeriga (ular butun zanjirni olgan); ketma-ket rejim — FAQAT LEG-1 (olish) kuryeriga.
+ * Oraliq LEG kuryeri jo'natuvchi/qabul qiluvchi uyining aniq nuqtasini olmaydi (40-band).
+ */
+function routeAudienceLegIds(ship) {
+  const legIds = (Array.isArray(ship.legIds) ? ship.legIds : []).map(String);
+  if (!legIds.length) return [];
+  return L.isAssembleAll(ship) ? legIds : [legIds[0]];
+}
+
+/**
+ * Kuryerlar match'idagi oldindan marshrutni (`contactUnlocked.route`) joriy nuqtalardan
+ * qayta yozadi: faqat [routeAudienceLegIds] va kontakt ochilgan (`contactUnlocked` bor)
+ * match'larda. Idempotent (o'sha qiymat qayta yoziladi).
+ */
+async function refreshRouteInMatches(db, shipmentId) {
+  const shipRef = db.collection(L.SHIPMENTS).doc(shipmentId);
+  const [shipSnap, sSnap, rSnap] = await Promise.all([
+    shipRef.get(),
+    shipRef.collection('private').doc(SENDER_LOCATION_DOC).get(),
+    shipRef.collection('private').doc(RECIPIENT_LOCATION_DOC).get(),
+  ]);
+  if (!shipSnap.exists) return 0;
+  const ship = shipSnap.data() || {};
+  const route = routePreviewOf(pinOf(sSnap), pinOf(rSnap));
+  let n = 0;
+  for (const legId of routeAudienceLegIds(ship)) {
+    // Tranzaksiyada: o'qish va yozish orasida topshirish/yetkazish kontaktni yopsa
+    // (`contactUnlocked: null`), marshrut qayta paydo bo'lmasin (40-band).
+    const wrote = await db.runTransaction(async (tx) => {
+      const legSnap = await tx.get(db.collection(DEMANDS).doc(legId));
+      const leg = legSnap.exists ? (legSnap.data() || {}) : {};
+      const pid = ((leg.assignment || {}).providerId) || null;
+      // Faqat posilka hali yetkazilmagan bo'lak (tugagan match'da kontakt allaqachon yopiq).
+      if (!pid || ![sm.STATUS.ACCEPTED, sm.STATUS.IN_PROGRESS].includes(leg.status)) return false;
+      const mRef = db.collection(MATCHES).doc(`${legId}_${pid}`);
+      const m = await tx.get(mRef);
+      if (!m.exists || !(m.data() || {}).contactUnlocked) return false;
+      tx.update(mRef, { 'contactUnlocked.route': route });
+      return true;
+    });
+    if (wrote) n += 1;
+  }
+  return n;
+}
+
+/**
+ * `getShipmentPins({ shipmentId })` → `{ sender: {lat,lng}|null, recipient: {lat,lng}|null }`.
+ * Jo'natuvchi va admin — ikkalasi (ega 2026-11-29: admin ikkalasini ko'radi); bog'langan qabul
+ * qiluvchi — faqat qabul qiluvchi nuqtasi (jo'natuvchi joyi — uning PII'si). Kuryer nuqtalarni
+ * o'z match'idagi `contactUnlocked.route` dan oladi (bu callable orqali emas).
+ */
+function makeGetShipmentPins(deps) {
+  const { db } = deps;
+  return async function getShipmentPins(data, context) {
+    const callerId = callerIdFrom(context);
+    if (!callerId) throw fail('unauthenticated', 'Telefon bilan kirish talab qilinadi');
+    const shipmentId = String((data || {}).shipmentId || '');
+    if (!shipmentId) throw fail('invalid-argument', 'shipmentId majburiy');
+    const shipRef = db.collection(L.SHIPMENTS).doc(shipmentId);
+    const shipSnap = await shipRef.get();
+    if (!shipSnap.exists) throw fail('not-found', 'Jo\'natma topilmadi');
+    const ship = shipSnap.data() || {};
+    let role = await recipientRoleOf(shipRef, ship, callerId);
+    if (!role) {
+      try {
+        await assertAnalyticsAdmin(db, context);
+        role = 'admin';
+      } catch (_) {
+        throw fail('permission-denied', 'Ruxsat yo\'q');
+      }
+    }
+    const [sSnap, rSnap] = await Promise.all([
+      role === 'recipient' ? Promise.resolve(null) : shipRef.collection('private').doc(SENDER_LOCATION_DOC).get(),
+      shipRef.collection('private').doc(RECIPIENT_LOCATION_DOC).get(),
+    ]);
+    console.log(JSON.stringify({ action: 'getShipmentPins', result: 'ok', shipmentId, role }));
+    return { sender: pinOf(sSnap), recipient: pinOf(rSnap) };
+  };
+}
+
+const INCOMING_LIMIT = 20;
+/** Kuryer joyi shu muddatdan eski bo'lsa ko'rsatilmaydi (presence heartbeat). */
+const COURIER_FRESH_MS = 15 * 60 * 1000;
+
+function millisOf(v) {
+  if (!v) return null;
+  if (typeof v.toMillis === 'function') return v.toMillis();
+  if (v instanceof Date) return v.getTime();
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? null : d.getTime();
+}
+
+/**
+ * Qabul qiluvchiga ko'rinish: holat + OXIRGI LEG posilkani olgan (`in_progress`) bo'lsa kuryer
+ * joyi (`provider_presence` — kuryer ilovasi heartbeat'i, ≤ 15 daqiqa yangi). Jo'natuvchidan —
+ * faqat ism va viloyat/tuman; telefonlar, jo'natuvchi nuqtasi, kuryer kimligi QAYTARILMAYDI.
+ */
+async function incomingParcelView(db, shipmentId, ship, senderName, now) {
+  let inDelivery = false;
+  let courier = null;
+  const lastLegId = lastLegIdOf(ship);
+  if (ship.status === L.SHIPMENT_STATUS.IN_TRANSIT && lastLegId) {
+    const legSnap = await db.collection(DEMANDS).doc(lastLegId).get();
+    const leg = legSnap.exists ? (legSnap.data() || {}) : {};
+    if (leg.status === sm.STATUS.IN_PROGRESS) {
+      inDelivery = true;
+      const pid = toCanonicalId(((leg.assignment || {}).providerId) || '');
+      if (pid) {
+        const p = await db.collection('provider_presence').doc(pid).get();
+        const pd = p.exists ? (p.data() || {}) : {};
+        const at = millisOf(pd.updatedAt);
+        if (pd.isOnline !== false && typeof pd.lat === 'number' && typeof pd.lng === 'number'
+          && at && now.getTime() - at <= COURIER_FRESH_MS) {
+          courier = { lat: pd.lat, lng: pd.lng, updatedAt: new Date(at).toISOString() };
+        }
+      }
+    }
+  }
+  const dest = ship.destination || {};
+  const orig = ship.origin || {};
+  return {
+    shipmentId,
+    trackingNumber: ship.trackingNumber || '',
+    status: ship.status || '',
+    senderName: senderName || '',
+    fromRegionId: orig.regionId || '',
+    fromDistrictId: orig.districtId || '',
+    toRegionId: dest.regionId || '',
+    toDistrictId: dest.districtId || '',
+    toAddress: dest.addressText || '',
+    createdAt: toIsoOrNull(ship.createdAt),
+    deliveredAt: toIsoOrNull(ship.deliveredAt),
+    inDelivery,
+    courier,
+  };
+}
+
+/**
+ * Qabul qiluvchi shu jo'natmaga bog'lanadimi; kerak bo'lsa LAZY bog'laydi.
+ * Haqiqat manbai — ORDER (`recipient.phone`, jo'natuvchi kiritgan, server kanonlagan).
+ * Qaytaradi: `true` (ko'rsatiladi) | `false` (boshqa odamga bog'langan / ulgurji / bekor).
+ */
+async function ensureRecipientLink(db, shipSnap, callerId, now, counters) {
+  const ship = shipSnap.data() || {};
+  if (isWholesaleRecord(ship) || ship.status === L.SHIPMENT_STATUS.CANCELLED) return false;
+  const linkRef = shipSnap.ref.collection('private').doc(RECIPIENT_LINK_DOC);
+  const link = await linkRef.get();
+  if (link.exists) return toCanonicalId((link.data() || {}).recipientId || '') === callerId;
+  // Buyurtma paytida ro'yxatdan o'tmagan edi — endi kirdi: bir marta yoziladi.
+  await linkRef.set(recipientLinkDoc(callerId, 'lazy', now));
+  if (counters) counters.linked += 1;
+  return true;
+}
+
+/**
+ * `listIncomingParcels({ shipmentId? })` — menga kelayotgan posilkalar (ega 2026-11-29). Faqat o'qish.
+ * Manba: `logistics_orders.recipient.phone == chaqiruvchi`, yangisi birinchi (indeks
+ * `recipient.phone ASC, createdAt DESC`; indeks hali qurilmagan bo'lsa — tartibsiz so'rov,
+ * serverda saralanadi). `shipmentId` berilsa — faqat shu posilka (kuzatuv ekrani yangilashi,
+ * 1 ta ORDER o'qish). LAZY BOG'LASH: `private/recipient_link` yo'q bo'lsa shu yerda yoziladi.
+ * Ulgurji va bekor qilingan jo'natmalar chiqarilmaydi. Hech qanday telefon QAYTARILMAYDI (40-band).
+ */
+function makeListIncomingParcels(deps) {
+  const { db, now: nowFn } = deps;
+  return async function listIncomingParcels(data, context) {
+    const startedAt = Date.now();
+    const now = nowFn ? nowFn() : new Date();
+    const callerId = callerIdFrom(context);
+    if (!callerId) throw fail('unauthenticated', 'Telefon bilan kirish talab qilinadi');
+    const oneShipmentId = String((data || {}).shipmentId || '');
+
+    let orderDocs;
+    if (oneShipmentId) {
+      const s = await db.collection(L.SHIPMENTS).doc(oneShipmentId).get();
+      const orderId = s.exists ? String((s.data() || {}).orderId || '') : '';
+      const o = orderId ? await db.collection(L.ORDERS).doc(orderId).get() : null;
+      // Mavjudligini oshkor qilmaymiz: begona/yo'q — bir xil javob.
+      if (!o || !o.exists || ((o.data() || {}).recipient || {}).phone !== callerId) {
+        throw fail('permission-denied', 'Ruxsat yo\'q');
+      }
+      orderDocs = [o];
+    } else {
+      const base = db.collection(L.ORDERS).where('recipient.phone', '==', callerId);
+      try {
+        orderDocs = (await base.orderBy('createdAt', 'desc').limit(INCOMING_LIMIT).get()).docs;
+      } catch (e) {
+        // FAILED_PRECONDITION (9) — kompozit indeks hali yo'q: ishlashda davom etamiz.
+        if (!(e && (e.code === 9 || e.code === 'failed-precondition'))) throw e;
+        console.warn(JSON.stringify({ action: 'listIncomingParcels', result: 'fallback', errorCode: 'INDEX_MISSING' }));
+        orderDocs = (await base.limit(INCOMING_LIMIT).get()).docs;
+      }
+    }
+
+    const parcels = [];
+    const counters = { linked: 0 };
+    for (const od of orderDocs) {
+      const o = od.data() || {};
+      if (!o.ownerId || o.ownerId === callerId) continue;
+      const ids = (Array.isArray(o.shipmentIds) ? o.shipmentIds : []).map(String).filter(Boolean)
+        .filter((id) => !oneShipmentId || id === oneShipmentId);
+      const snaps = await Promise.all(ids.map((id) => db.collection(L.SHIPMENTS).doc(id).get()));
+      let senderName = null;
+      for (const s of snaps) {
+        if (!s.exists) continue;
+        if (!(await ensureRecipientLink(db, s, callerId, now, counters))) continue;
+        if (senderName === null) senderName = await userDisplayNameOf(db, o.ownerId);
+        parcels.push(await incomingParcelView(db, s.id, s.data() || {}, senderName, now));
+      }
+    }
+    parcels.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    console.log(JSON.stringify({
+      action: 'listIncomingParcels', result: 'ok', userId: callerId, count: parcels.length,
+      linked: counters.linked, single: !!oneShipmentId, duration: Date.now() - startedAt,
+    }));
+    return { parcels };
   };
 }
 
@@ -3547,6 +4294,19 @@ module.exports = {
   makeConfirmDelivery,
   makeCancelLogisticsOrder,
   makeGetShipmentSecrets,
+  makeGetRecipientLocation,
+  makeSetRecipientLocation,
+  makeGetShipmentPins,
+  makeListIncomingParcels,
+  refreshRouteInMatches,
+  registeredUserIdOf,
+  routeAudienceLegIds,
+  validateRecipientLocation,
+  validateSenderLocation,
+  SENDER_LOCATION_DOC,
+  RECIPIENT_LINK_DOC,
+  RECIPIENT_LOCATION_DOC,
+  UZ_BBOX,
   makeAdminUpsertLogisticsTariff,
   makeAdminActivateLogisticsTariff,
   makeAdminPlanShipmentRoute,

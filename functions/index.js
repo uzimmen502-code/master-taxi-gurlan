@@ -262,6 +262,10 @@ attachChinaInquiries(exports, {
 // Улгуржи/Хитой Excel юклаш (эга 2026-11-19): wholesaleImportTemplate/Preview/Confirm — янги, фақат тасдиқланган сотувчи.
 const { attachWholesaleImport } = require('./wholesale_import');
 attachWholesaleImport(exports, { functions, db, admin, callerPhone, canonicalUid });
+// «Менинг бизнесим» каталоги Excel импорти (эга 2026-11-29, заводлар «барчасини тузат»): Улгуржи двигатели қайта ишлатилади.
+// businessCatalogImport{Template,Preview,Confirm} — янги.
+const { attachBusinessCatalogImport } = require('./business_catalog_import');
+attachBusinessCatalogImport(exports, { functions, db, admin, callerPhone, canonicalUid });
 // «Расмларни оммавий юклаш» (эга 2026-11-29): SKU файл номи бўйича расмлар — Улгуржи/Хитой сотувчиси, супермаркет админи ва ҳамкори.
 // wholesaleBulkImages*, adminSupermarketBulkImages*, partnerSupermarketBulkImages* (Preview/Confirm) + cleanupImportStaging — янги.
 const { attachBulkImages } = require('./bulk_images');
@@ -274,13 +278,13 @@ attachDealChats(exports, {
 // Бизнес харитаси (2026-10-23, ega): объектни эгаси қўшади, админ фақат таҳрирлайди/ўчиради. Дарвоза — мижозда (`business_map` модули).
 const { attachBusinessDirectory } = require('./business_directory');
 attachBusinessDirectory(exports, {
-  functions, db, admin, callerPhone, canonicalUid, requireCallerRoles,
+  functions, db, admin, callerPhone, canonicalUid, requireCallerRoles, notifyUserInApp,
 });
 // «Ишлаб чиқарувчи завод/фабрикалар» (эга 2026-11-28): завод = `businesses` (manufacturing) объекти; эга ўзи
 // улайди (Улгуржи, видео, вакансия, AVA'га таъминот), «Тасдиқланган ишлаб чиқарувчи» — AUTO/MANUAL + audit.
 const { attachFactories } = require('./factories');
 attachFactories(exports, {
-  functions, db, admin, callerPhone, canonicalUid, requireCallerRoles,
+  functions, db, admin, callerPhone, canonicalUid, requireCallerRoles, notifyUserInApp,
 });
 // Moderatsiya rejimlari (AVTO/QO'LDA) — yagona registr + o'quvchi + yozuvchi (audit) (ega 2026-11-28, audit C-1).
 const moderationModes = require('./moderation_modes');

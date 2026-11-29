@@ -21,7 +21,8 @@ const crypto = require('crypto');
 const R = require('./wholesale_import_rules');
 const IMGLIB = require('./wholesale_import_images');
 
-const SCOPES = Object.freeze(['wholesale', 'sm_admin', 'sm_partner']);
+// 'business' (эга 2026-11-29): «Менинг бизнесим» каталоги (tv_shop_items + businessId), SKU — business_catalog_import.
+const SCOPES = Object.freeze(['wholesale', 'sm_admin', 'sm_partner', 'business']);
 
 const LIMITS = Object.freeze({
   maxFileBytes: IMGLIB.IMG.maxBytes, // 10 МБ — Storage қоидаси ҳам шу (storage.rules import_staging)
@@ -32,7 +33,7 @@ const LIMITS = Object.freeze({
   stagingTtlMs: 48 * 60 * 60 * 1000,
   // Улгуржи: rules `imageUrls.size() <= 7`, WholesaleProduct.maxImages. Супермаркет: илова фақат 1-расмни
   // кўрсатади (SmOffer.fromMap → imageUrls.first), сервер модели 10 гача рухсат беради — шу сабаб 1 (INFERRED).
-  maxSlots: Object.freeze({ wholesale: 7, sm_admin: 1, sm_partner: 1 }),
+  maxSlots: Object.freeze({ wholesale: 7, sm_admin: 1, sm_partner: 1, business: 7 }), // business: rules photoUrls ≤ 7
 });
 
 const EXTENSIONS = Object.freeze({ jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' });
@@ -79,7 +80,7 @@ function parseFileName(raw) {
 function skuShapeOk(scope, sku) {
   const s = String(sku || '').trim();
   if (!s) return false;
-  if (scope === 'wholesale') return s.length <= R.LIMITS.skuMax;
+  if (scope === 'wholesale' || scope === 'business') return s.length <= R.LIMITS.skuMax;
   if (scope === 'sm_partner') return /^[A-Za-z0-9_-]{1,40}$/.test(s);
   return /^[A-Za-z0-9_-]{6,64}$/.test(s); // sm_admin: SKU = productId (supermarket.PRODUCT_ID_RE)
 }
@@ -99,6 +100,10 @@ function currentImages(doc) {
   const d = doc || {};
   const arr = Array.isArray(d.imageUrls) ? d.imageUrls.filter((u) => typeof u === 'string' && u) : [];
   if (arr.length) return arr;
+  // Бизнес каталоги (tv_shop_items): photoUrls / photoUrl.
+  const photos = Array.isArray(d.photoUrls) ? d.photoUrls.filter((u) => typeof u === 'string' && u) : [];
+  if (photos.length) return photos;
+  if (typeof d.photoUrl === 'string' && d.photoUrl) return [d.photoUrl];
   return typeof d.imageUrl === 'string' && d.imageUrl ? [d.imageUrl] : [];
 }
 

@@ -491,7 +491,8 @@ function validateSupermarketDepartments(list, categories) {
   return done();
 }
 
-const CATEGORY_KEYS = ['id', 'order', 'icon', 'names', 'groups'];
+// mixed (эга 2026-12-01, ихтиёрий): харидорга категория ичидаги барча гуруҳ таклифлари битта аралаш рўйхатда.
+const CATEGORY_KEYS = ['id', 'order', 'icon', 'names', 'groups', 'mixed'];
 const GROUP_KEYS = ['id', 'order', 'names', 'unit', 'step', 'weighed', 'synonyms', 'pairs'];
 const PAIRS_MAX = 10; // «бирга олинади» (cross-sell) — гуруҳга ≤10 бошқа гуруҳ (эга 2026-11-21)
 
@@ -517,6 +518,7 @@ function validateSupermarketTaxonomy(obj) {
     else catIds.add(c.id);
     if (!Number.isInteger(c.order)) err('ORDER_INVALID', `${cp}.order`);
     if (typeof c.icon !== 'string' || !/^[a-z0-9_]{1,40}$/.test(c.icon)) err('ICON_INVALID', `${cp}.icon`);
+    if (c.mixed !== undefined && typeof c.mixed !== 'boolean') err('MIXED_INVALID', `${cp}.mixed`);
     checkLocalized(c.names, `${cp}.names`, 'NAME', LIMITS.name, err);
     if (!Array.isArray(c.groups) || c.groups.length === 0) { err('GROUPS_EMPTY', `${cp}.groups`); return; }
     c.groups.forEach((g, j) => {

@@ -119,13 +119,15 @@ async function upgrade(args, taxonomy) {
     console.log(`${args.apply ? 'APPLY' : 'DRY RUN'} — v${expected} → v${p.v} (PRODUCTION REST): ${sm.TAXONOMY_DOC.join('/')}, ${p.historyPath}, ${p.auditPath}`);
     if (!args.apply) return;
     const name = (x) => `projects/${args.project}/databases/(default)/documents/${x}`;
-    const w = (path, data, tsField, precondition) => ({
+    const w = (path, data, tsField, precondition, mask) => ({
       update: { name: name(path), fields: toValue(Object.fromEntries(Object.entries(data).filter(([k]) => k !== tsField))).mapValue.fields },
+      // Эга 2026-12-01: таксономия ҳужжатида йўналишлар (departments) ҳам бор — фақат таксономия майдонлари ёзилсин.
+      ...(mask ? { updateMask: { fieldPaths: Object.keys(data).filter((k) => k !== tsField) } } : {}),
       updateTransforms: [{ fieldPath: tsField, setToServerValue: 'REQUEST_TIME' }],
       currentDocument: precondition,
     });
     const writes = [
-      w(sm.TAXONOMY_DOC.join('/'), p.docs.doc, 'updatedAt', { updateTime: raw.updateTime }),
+      w(sm.TAXONOMY_DOC.join('/'), p.docs.doc, 'updatedAt', { updateTime: raw.updateTime }, true),
       w(p.historyPath, p.docs.history, 'updatedAt', { exists: false }),
       w(p.auditPath, p.docs.audit, 'at', { exists: false }),
     ];

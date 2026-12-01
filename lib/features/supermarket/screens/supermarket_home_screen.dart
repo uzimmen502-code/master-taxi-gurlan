@@ -210,6 +210,17 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
                 ),
                 const SizedBox(height: 16),
                 // Пастки қаторда фақат «Қайта харид» (эга 2026-12-01); ҳафталик/байрам саватчаси бошқа жойлардан очилади.
+                // Эга 2026-12-01: «Гуруч — деҳқондан тўғридан-тўғри» карусели (деҳқон гуруҳлари — админ «Деҳқонлар» табида;
+                // бўлим ёпиқ бўлса кўринмайди).
+                _FarmerCarousel(
+                  groups: [
+                    if (_c.access.farmerDirect.enabled)
+                      for (final id in _c.access.farmerDirect.groupIds)
+                        if (_c.taxonomy.group(id) != null) _c.taxonomy.group(id)!,
+                  ],
+                  lang: lang,
+                  onOpen: (g) => _push(SmGroupScreen(controller: _c, group: g)),
+                ),
                 _ReorderTile(onTap: () => _push(SmOrderHistoryScreen(controller: _c, loader: widget.ordersLoader))),
               ],
             ],
@@ -323,6 +334,88 @@ class SmGroupRow extends StatelessWidget {
 }
 
 /// «Қайта харид»: аввалги буюртмалар (жорий нархлар билан солиштириб саватга қўшиш — [SmOrderHistoryScreen]).
+/// Деҳқон гуруҳлари карусели: ҳар гуруҳ — битта слайд («{гуруҳ} — деҳқондан тўғридан-тўғри»), бир нечта бўлса нуқталар.
+class _FarmerCarousel extends StatefulWidget {
+  const _FarmerCarousel({required this.groups, required this.lang, required this.onOpen});
+
+  final List<SmGroup> groups;
+  final String lang;
+  final ValueChanged<SmGroup> onOpen;
+
+  @override
+  State<_FarmerCarousel> createState() => _FarmerCarouselState();
+}
+
+class _FarmerCarouselState extends State<_FarmerCarousel> {
+  int _page = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.groups.isEmpty) return const SizedBox.shrink();
+    final c = context.ava;
+    return Padding(
+      key: const ValueKey('sm_farmer_carousel'),
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Column(children: [
+        SizedBox(
+          height: 128,
+          child: PageView(
+            onPageChanged: (i) => setState(() => _page = i),
+            children: [
+              for (final g in widget.groups)
+                Material(
+                  key: ValueKey('sm_farmer_slide_${g.id}'),
+                  color: c.brandSoft,
+                  borderRadius: BorderRadius.circular(16),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: () => widget.onOpen(g),
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Row(children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(context.tr('sm_farmer_group_title').replaceAll('{group}', g.name(widget.lang)),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: c.ink)),
+                              const SizedBox(height: 4),
+                              Text(context.tr('sm_home_farmer_sub'),
+                                  maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: c.ink2)),
+                              const SizedBox(height: 8),
+                              Text('${context.tr('sm_home_farmer_cta')} ›',
+                                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: c.brandText)),
+                            ],
+                          ),
+                        ),
+                        Icon(Icons.agriculture_outlined, size: 44, color: c.brandText),
+                      ]),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        if (widget.groups.length > 1) ...[
+          const SizedBox(height: 6),
+          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            for (var i = 0; i < widget.groups.length; i++)
+              Container(
+                width: i == _page ? 16 : 6,
+                height: 6,
+                margin: const EdgeInsets.symmetric(horizontal: 2),
+                decoration: BoxDecoration(color: i == _page ? c.brand : c.line, borderRadius: BorderRadius.circular(3)),
+              ),
+          ]),
+        ],
+      ]),
+    );
+  }
+}
+
 class _ReorderTile extends StatelessWidget {
   const _ReorderTile({required this.onTap});
 

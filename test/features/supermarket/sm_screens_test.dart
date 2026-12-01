@@ -103,6 +103,23 @@ void main() {
       expect(_k('sm_tile_empty'), findsOneWidget, reason: 'бўш гуруҳ ҳам — «Тез орада»');
     });
 
+    testWidgets('деҳқон карусели (эга 2026-12-01): бўлим ёқилган — слайд, босилса гуруҳ экрани; ёпиқ — йўқ', (t) async {
+      await tall(t);
+      final off = _controller();
+      await t.pumpWidget(_app(SupermarketHomeScreen(controller: off)));
+      await t.pumpAndSettle();
+      expect(_k('sm_farmer_carousel'), findsNothing);
+      final on = _controller(
+          access: const SmAccess(allowed: true, farmerDirect: SmFarmerDirect(enabled: true, groupIds: {'onion', 'ghost'})));
+      await t.pumpWidget(_app(SupermarketHomeScreen(key: const ValueKey('on'), controller: on)));
+      await t.pumpAndSettle();
+      expect(_k('sm_farmer_carousel'), findsOneWidget);
+      expect(_k('sm_farmer_slide_onion'), findsOneWidget);
+      expect(_k('sm_farmer_slide_ghost'), findsNothing, reason: 'таксономияда йўқ гуруҳ — слайд йўқ');
+      await t.tap(_k('sm_farmer_slide_onion'));
+      await t.pumpAndSettle();
+      expect(find.byType(SmGroupScreen), findsOneWidget);
+    });
     testWidgets('рухсат йўқ — огоҳлантириш кўрсатилмайди (эга 2026-12-01: ҳудуд админда)', (t) async {
       final c = _controller(access: const SmAccess(allowed: false));
       await t.pumpWidget(_app(SupermarketHomeScreen(controller: c)));

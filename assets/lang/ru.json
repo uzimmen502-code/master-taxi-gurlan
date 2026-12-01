@@ -6118,6 +6118,8 @@
   "sm_dept_home_goods": "Товары для дома и гигиены",
   "sm_dept_perfume": "Парфюмерия",
   "sm_reorder_tile": "Повторить покупку",
+  "sm_home_farmer_sub": "От фермеров с договором AVA",
+  "sm_home_farmer_cta": "Смотреть сорта",
   "sm_tab_home": "Главная",
   "sm_tab_orders": "Заказы",
   "sm_offers_count": "Предложений: {n}",

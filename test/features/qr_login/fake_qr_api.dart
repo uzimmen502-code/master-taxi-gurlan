@@ -105,4 +105,15 @@ class FakeQrApi implements QrLoginApi {
     revokedAll = revokedAll || all;
     return 1;
   }
+
+  int makeMainCalls = 0;
+  String makeMainStatus = 'pending';
+  Object? makeMainError;
+
+  @override
+  Future<String> requestMakeMainDevice() async {
+    makeMainCalls += 1;
+    if (makeMainError != null) throw makeMainError!;
+    return makeMainStatus;
+  }
 }

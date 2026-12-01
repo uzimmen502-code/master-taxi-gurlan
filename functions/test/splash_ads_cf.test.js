@@ -202,11 +202,11 @@ async function main() {
   const today = s.dayKeyOf(NOW);
   const advImg = (p) => `https://firebasestorage.googleapis.com/v0/b/x.appspot.com/o/ads%2F${p}%2F1.jpg?alt=media&token=t`;
   const REQ = (over = {}) => ({
-    clientRequestId: 'req_00000001', days: 3, startDay: today, areaLevel: 'district', districts: ['gurlan', 'urganch'],
+    clientRequestId: 'req_00000001', days: 3, startDay: today, areaLevel: 'republic',
     creative: { imageUrl: advImg(ADV), text: 'Гурлан нон', linkUrl: 'https://ava.uz' }, ...over,
   });
   const bal = async (p) => (await get(`users/${p}`)).bonusBalance;
-  await db.doc(`users/${ADV}`).set({ role: 'user', districtId: 'gurlan', appLang: 'uz_Latn', bonusBalance: 500000 });
+  await db.doc(`users/${ADV}`).set({ role: 'user', districtId: 'gurlan', appLang: 'uz_Latn', bonusBalance: 2000000 });
   await db.doc(`users/${ADV2}`).set({ role: 'user', districtId: 'gurlan', appLang: 'ru', bonusBalance: 1000 });
   await db.doc('geo_districts/gurlan').set({ regionId: 'xorazm', active: true });
   await db.doc('geo_districts/urganch').set({ regionId: 'xorazm', active: true });
@@ -232,7 +232,8 @@ async function main() {
     assert.ok(s.imageOwnedBy(advImg(ADV.slice(3)), ADV));
     assert.ok(!s.imageOwnedBy(advImg(ADV2), ADV));
     assert.ok(!s.imageOwnedBy('https://evil.example/o/ads%2F998913000001%2Fa.jpg', ADV));
-    const v = s.validatePurchase(REQ(), ADV, NOW);
+    const DREQ = (o = {}) => REQ({ areaLevel: 'district', districts: ['gurlan', 'urganch'], ...o });
+    const v = s.validatePurchase(DREQ(), ADV, NOW);
     assert.ok(v.ok, JSON.stringify(v.errors));
     assert.strictEqual(v.clean.endAtMs - v.clean.startAtMs, 3 * 86400000);
     assert.deepStrictEqual(v.clean.creative.text, { uz_Cyrl: 'Гурлан нон', uz_Latn: 'Гурлан нон', ru: 'Гурлан нон' });
@@ -242,9 +243,9 @@ async function main() {
     assert.deepStrictEqual(s.validatePurchase(REQ({ startDay: far }), ADV, NOW).errors, ['startDay']);
     assert.ok(s.validatePurchase(REQ({ startDay: s.dayKeyOf(NOW + 60 * 86400000) }), ADV, NOW).ok);
     assert.deepStrictEqual(s.validatePurchase(REQ({ days: 2 }), ADV, NOW).errors, ['days']);
-    assert.deepStrictEqual(s.validatePurchase(REQ({ districts: [] }), ADV, NOW).errors, ['districts']);
+    assert.deepStrictEqual(s.validatePurchase(DREQ({ districts: [] }), ADV, NOW).errors, ['districts']);
     assert.deepStrictEqual(s.validatePurchase(REQ({ areaLevel: 'region', regionId: 'Bad!' }), ADV, NOW).errors, ['regionId']);
-    assert.ok(s.validatePurchase(REQ({ areaLevel: 'republic', districts: undefined }), ADV, NOW).ok);
+    assert.ok(s.validatePurchase(REQ(), ADV, NOW).ok);
     assert.deepStrictEqual(s.validatePurchase(REQ({ creative: { imageUrl: advImg(ADV2) } }), ADV, NOW).errors, ['imageUrl']);
     assert.deepStrictEqual(s.validatePurchase(REQ({ creative: {} }), ADV, NOW).errors, ['content']);
     assert.ok(s.validatePurchase(REQ({ creative: { text: 'Фақат матн' } }), ADV, NOW).ok);
@@ -258,7 +259,7 @@ async function main() {
     await expectCode(call('adminSplashAdPublishTariff', { perDay: { district: 20000, region: 0, republic: 1 } }, ADMIN), 'TARIFF_INVALID');
     const info0 = await call('splashAdGetPurchaseInfo', {}, ADV);
     assert.strictEqual(info0.available, false);
-    assert.strictEqual(info0.balance, 500000);
+    assert.strictEqual(info0.balance, 2000000);
     const t1 = await call('adminSplashAdPublishTariff', { perDay: { district: 10000, region: 50000, republic: 100000 }, note: 'v1' }, ADMIN);
     assert.strictEqual(t1.version, 1);
     const t2 = await call('adminSplashAdPublishTariff', { perDay: { district: 20000, region: 60000, republic: 150000 }, note: 'v2' }, ADMIN);
@@ -271,6 +272,9 @@ async function main() {
     const info = await call('splashAdGetPurchaseInfo', {}, ADV);
     assert.deepStrictEqual([info.available, info.tariffVersion, info.perDay.district], [true, 2, 20000]);
     assert.deepStrictEqual(info.durations, [1, 3, 5, 7]);
+    // Эга 2026-12-01: ягона жой — фақат республика; бўш календарь — ҳар муддат бугундан.
+    assert.deepStrictEqual([info.exclusive, info.areaLevels, info.busyDays], [true, ['republic'], []]);
+    assert.deepStrictEqual(info.suggestions['3'], { startDay: today, endDay: s.dayKeyOf(NOW + 2 * 86400000) });
     const st = await call('adminSplashAdGetSettings', {}, ADMIN);
     assert.deepStrictEqual([st.config.stage, st.tariff.version, st.tariffVersions.length], ['internal', 2, 2]);
     assert.strictEqual((await audits('splash_ad_tariff_publish')).length, 2);
@@ -280,45 +284,49 @@ async function main() {
   let orderId;
   await check('P3 харид: сервер нархи, ҳамёндан ечиш, ledger, tariffVersion, идемпотент (retry — қайта ечмайди)', async () => {
     const q = await call('splashAdQuote', REQ(), ADV);
-    assert.deepStrictEqual([q.amount, q.pricePerDay, q.tariffVersion, q.sufficient], [120000, 40000, 2, true]);
+    assert.deepStrictEqual([q.amount, q.pricePerDay, q.tariffVersion, q.sufficient, q.slotFree, q.proposal], [450000, 150000, 2, true, true, null]);
     await expectCode(call('splashAdPurchase', { ...REQ(), expectedAmount: 999 }, ADV), 'PRICE_CHANGED');
-    assert.strictEqual(await bal(ADV), 500000);
+    assert.strictEqual(await bal(ADV), 2000000);
     await expectCode(call('splashAdPurchase', REQ({ clientRequestId: 'x' }), ADV), 'INVALID_REQUEST');
-    const r = await call('splashAdPurchase', { ...REQ(), expectedAmount: 120000 }, ADV);
+    const r = await call('splashAdPurchase', { ...REQ(), expectedAmount: 450000 }, ADV);
     orderId = r.orderId;
-    assert.deepStrictEqual([r.status, r.amount, r.tariffVersion, r.duplicate], ['pending', 120000, 2, false]);
-    assert.strictEqual(await bal(ADV), 380000);
+    assert.deepStrictEqual([r.status, r.amount, r.tariffVersion, r.duplicate], ['pending', 450000, 2, false]);
+    assert.strictEqual(await bal(ADV), 1550000);
     const o = await get(`splash_ad_orders/${orderId}`);
-    // Оғирлик = бир туманга тушадиган кунлик тўлов (эга 2026-11-29): 40 000 / 2 туман = 20 000.
-    assert.deepStrictEqual([o.uid, o.status, o.pricePerDay, o.weight, o.weightUnits, o.days, o.areaLevel], [ADV, 'pending', 40000, 20000, 2, 3, 'district']);
-    assert.deepStrictEqual(o.districts, ['gurlan', 'urganch']);
+    // Оғирлик = бир туманга тушадиган кунлик тўлов (эга 2026-11-29): 150 000 / 3 туман = 50 000.
+    assert.deepStrictEqual([o.uid, o.status, o.pricePerDay, o.weight, o.weightUnits, o.days, o.areaLevel], [ADV, 'pending', 150000, 50000, 3, 3, 'republic']);
+    assert.deepStrictEqual(o.districts, []);
+    // Кунлар буюртмага банд (тўлов билан бир транзакцияда).
+    const cal = (await get('splash_ad_slots/splash')).days;
+    assert.deepStrictEqual(Object.keys(cal).sort(), s.dayRange(today, 3));
+    assert.ok(Object.values(cal).every((x) => x === orderId));
     const led = await get(`users/${ADV}/wallet_ledger/splash_pay_${orderId}`);
-    assert.strictEqual(led.amount, -120000);
+    assert.strictEqual(led.amount, -450000);
     // retry (тармоқ узилди) — бир хил clientRequestId
     const again = await call('splashAdPurchase', REQ(), ADV);
     assert.deepStrictEqual([again.orderId, again.duplicate], [orderId, true]);
     const both = await Promise.all([call('splashAdPurchase', REQ(), ADV), call('splashAdPurchase', REQ(), ADV)]);
     assert.ok(both.every((x) => x.orderId === orderId));
-    assert.strictEqual(await bal(ADV), 380000);
+    assert.strictEqual(await bal(ADV), 1550000);
     assert.strictEqual((await db.collection('splash_ad_orders').get()).size, 1);
     // тариф кейин ўзгарса — эски буюртма нархи ўзгармайди
     await call('adminSplashAdPublishTariff', { perDay: { district: 25000, region: 60000, republic: 150000 } }, ADMIN);
-    assert.strictEqual((await get(`splash_ad_orders/${orderId}`)).amount, 120000);
+    assert.strictEqual((await get(`splash_ad_orders/${orderId}`)).amount, 450000);
   });
 
   await check('P4 харид рад: маблағ етмайди (ҳеч нарса ёзилмайди), ҳудуд нотўғри, бегона расм, кирмаган', async () => {
-    await expectCode(call('splashAdPurchase', REQ({ clientRequestId: 'poor_00000001', creative: { imageUrl: advImg(ADV2) } }), ADV2), 'INSUFFICIENT_BALANCE');
+    await expectCode(call('splashAdPurchase', REQ({ clientRequestId: 'poor_00000001', startDay: s.dayKeyOf(NOW + 20 * 86400000), creative: { imageUrl: advImg(ADV2) } }), ADV2), 'INSUFFICIENT_BALANCE');
     assert.strictEqual(await bal(ADV2), 1000);
     assert.strictEqual((await db.collection('splash_ad_orders').where('uid', '==', ADV2).get()).size, 0);
-    await expectCode(call('splashAdQuote', REQ({ districts: ['nowhere'] }), ADV), 'AREA_INVALID');
-    await expectCode(call('splashAdQuote', REQ({ districts: ['oldone'] }), ADV), 'AREA_INVALID');
-    await expectCode(call('splashAdQuote', REQ({ areaLevel: 'region', regionId: 'nowhere' }), ADV), 'AREA_INVALID');
+    // Эга 2026-12-01: ягона жой фақат бутун республикага (эски илова туман/вилоят юборса — тушунарли рад).
+    await expectCode(call('splashAdQuote', REQ({ areaLevel: 'district', districts: ['gurlan'] }), ADV), 'AREA_REPUBLIC_ONLY');
+    await expectCode(call('splashAdQuote', REQ({ areaLevel: 'region', regionId: 'xorazm' }), ADV), 'AREA_REPUBLIC_ONLY');
+    await expectCode(call('splashAdPurchase', REQ({ clientRequestId: 'dist_0000001', areaLevel: 'district', districts: ['gurlan'] }), ADV), 'AREA_REPUBLIC_ONLY');
     await expectCode(call('splashAdQuote', REQ({ creative: { imageUrl: advImg(ADV2) } }), ADV), 'INVALID_REQUEST');
     await expectCode(call('splashAdPurchase', REQ(), anonCtx('anonY')), 'UNAUTHENTICATED');
-    const reg = await call('splashAdQuote', REQ({ areaLevel: 'region', regionId: 'xorazm', days: 7 }), ADV);
-    assert.deepStrictEqual([reg.pricePerDay, reg.amount], [60000, 420000]);
-    const rep = await call('splashAdQuote', REQ({ areaLevel: 'republic', days: 1 }), ADV);
+    const rep = await call('splashAdQuote', REQ({ days: 1 }), ADV);
     assert.strictEqual(rep.amount, 150000);
+    assert.strictEqual(await bal(ADV), 1550000);
   });
 
   let order2;
@@ -335,8 +343,10 @@ async function main() {
     assert.deepStrictEqual(copies, [advImg(ADV)]);
     assert.deepStrictEqual([r.status, r.duplicate], ['approved', false]);
     const ad = await get(`splash_ads/${orderId}`);
-    assert.deepStrictEqual([ad.visible, ad.active, ad.source, ad.weight], [true, true, 'paid', 20000]);
-    assert.deepStrictEqual(ad.areaKeys, ['d:gurlan', 'd:urganch']);
+    assert.deepStrictEqual([ad.visible, ad.active, ad.source, ad.weight], [true, true, 'paid', 50000]);
+    assert.deepStrictEqual(ad.areaKeys, ['all']);
+    // Ягона жой: тугаш — ўз банд кунлари охири (кеч тасдиқда суриб юборилмайди).
+    assert.strictEqual(ad.endAt.toMillis(), s.dayStartMs(today) + 3 * 86400000);
     assert.ok(!JSON.stringify(ad).includes(ADV.slice(3)), 'оммавий ҳужжатда рекламачи телефони йўқ (расм ҳаволасида ҳам)');
     assert.ok(ad.imageUrl.includes(`platform_images%2Fsplash_ads%2F${orderId}`));
     assert.strictEqual((await call('adminModerateSplashAdOrder', { orderId, decision: 'approve' }, ADMIN)).duplicate, true);
@@ -344,7 +354,7 @@ async function main() {
     await expectCode(call('adminUpsertSplashAd', { ad: { ...AD, id: orderId } }, ADMIN), 'SPLASH_AD_PAID_READONLY');
     assert.strictEqual((await audits('splash_ad_order_approve')).length, 1);
     // танланган бошланишдан 24 соат (тасдиқ муддати) ўтган — тасдиқлаб бўлмайди (эга 2026-11-29, 5c)
-    const r2 = await call('splashAdPurchase', REQ({ clientRequestId: 'req_00000002', areaLevel: 'region', regionId: 'xorazm', days: 1 }), ADV);
+    const r2 = await call('splashAdPurchase', REQ({ clientRequestId: 'req_00000002', startDay: s.dayKeyOf(NOW + 3 * 86400000), days: 1 }), ADV);
     order2 = r2.orderId;
     await db.doc(`splash_ad_orders/${order2}`).update({ startAt: admin.firestore.Timestamp.fromMillis(NOW - s.APPROVAL_GRACE_MS - 1000) });
     await expectCode(call('adminModerateSplashAdOrder', { orderId: order2, decision: 'approve' }, ADMIN), 'ORDER_EXPIRED');
@@ -353,7 +363,7 @@ async function main() {
   await check('P6 рад: сабаб шарт, ТЎЛИҚ қайтариш (ledger + аудит), идемпотент (икки марта — бир қайтариш)', async () => {
     const before = await bal(ADV);
     const amount = (await get(`splash_ad_orders/${order2}`)).amount;
-    assert.strictEqual(amount, 60000);
+    assert.strictEqual(amount, 150000);
     await expectCode(call('adminModerateSplashAdOrder', { orderId: order2, decision: 'reject', reason: '' }, ADMIN), 'REASON_REQUIRED');
     const [a, b] = await Promise.all([
       call('adminModerateSplashAdOrder', { orderId: order2, decision: 'reject', reason: 'Расм талабга жавоб бермайди' }, ADMIN),
@@ -369,6 +379,9 @@ async function main() {
     await expectCode(call('adminModerateSplashAdOrder', { orderId: order2, decision: 'approve' }, ADMIN), 'INVALID_TRANSITION');
     const ev = (await db.collection('splash_ad_events').where('orderId', '==', order2).get()).docs.map((d) => d.data().type).sort();
     assert.deepStrictEqual(ev, ['paid', 'rejected']);
+    // Рад — шу буюртма банд қилган кун бўшади; бошқа буюртманинг кунлари қолди.
+    const cal = (await get('splash_ad_slots/splash')).days;
+    assert.deepStrictEqual(Object.keys(cal).sort(), s.dayRange(today, 3));
   });
 
   await check('P7 «Менинг рекламаларим»: фақат ўзиники, ҳолат, кўрсатишлар йиғиндиси', async () => {
@@ -377,12 +390,11 @@ async function main() {
     const mine = await call('splashAdListMyOrders', {}, ADV);
     assert.strictEqual(mine.orders.length, 2);
     const ok = mine.orders.find((x) => x.orderId === orderId);
-    assert.deepStrictEqual([ok.status, ok.impressions, ok.amount, ok.startDay], ['approved', 12, 120000, today]);
-    // Давр тасдиқ вақтидан (эга 2026-11-29, 5b): тугаш = тасдиқ + 3 × 24 соат.
-    const approvedStart = (await get(`splash_ad_orders/${orderId}`)).startAt.toMillis();
-    assert.strictEqual(ok.endDay, s.dayKeyOf(approvedStart + 3 * 86400000 - 1));
+    assert.deepStrictEqual([ok.status, ok.impressions, ok.amount, ok.startDay], ['approved', 12, 450000, today]);
+    // Ягона жой (эга 2026-12-01): тугаш — банд қилинган 3 кун охири.
+    assert.strictEqual(ok.endDay, s.dayKeyOf(NOW + 2 * 86400000));
     const rej = mine.orders.find((x) => x.orderId === order2);
-    assert.deepStrictEqual([rej.status, rej.refund.wallet], ['rejected', 60000]);
+    assert.deepStrictEqual([rej.status, rej.refund.wallet], ['rejected', 150000]);
     assert.strictEqual((await call('splashAdListMyOrders', {}, ADV2)).orders.length, 0);
   });
 
@@ -397,6 +409,62 @@ async function main() {
     assert.strictEqual((await get('splash_ads/old_ad')).visible, false);
     assert.strictEqual((await get(`splash_ads/${orderId}`)).visible, true);
     assert.strictEqual((await api.runExpire(NOW)).expired, 0);
+  });
+
+  await check('P9 соф: ягона жой — навбатдаги бўш давр, банд кунлар (positive / negative / boundary)', async () => {
+    const d = (n) => s.dayKeyOf(NOW + n * 86400000);
+    const taken = { [d(0)]: 'a', [d(1)]: 'a', [d(4)]: 'b' };
+    assert.deepStrictEqual(s.dayRange(d(0), 3), [d(0), d(1), d(2)]);
+    assert.deepStrictEqual(s.dayRange('bad', 3), []);
+    assert.deepStrictEqual(s.nextFreeRange({}, d(0), 7, d(60)), { startDay: d(0), endDay: d(6) });
+    assert.deepStrictEqual(s.nextFreeRange(taken, d(0), 1, d(60)), { startDay: d(2), endDay: d(2) });
+    assert.deepStrictEqual(s.nextFreeRange(taken, d(0), 2, d(60)), { startDay: d(2), endDay: d(3) });
+    assert.deepStrictEqual(s.nextFreeRange(taken, d(0), 3, d(60)), { startDay: d(5), endDay: d(7) }, '2–3 кун орасига 3 кун сиғмайди');
+    assert.strictEqual(s.nextFreeRange(taken, d(0), 3, d(4)), null, 'ойна охиригача бўш давр йўқ');
+    assert.deepStrictEqual(s.nextFreeRange(taken, d(0), 3, d(5)), { startDay: d(5), endDay: d(7) }, 'чегара: охирги бошланиш куни');
+    const full = Object.fromEntries(Array.from({ length: 70 }, (_, i) => [d(i), 'x']));
+    assert.strictEqual(s.nextFreeRange(full, d(0), 1, d(60)), null);
+    assert.deepStrictEqual(s.busyDaysFrom({ ...taken, [d(-1)]: 'old', junk: 'x' }, d(0)), [d(0), d(1), d(4)]);
+  });
+
+  await check('P10 ягона жой: банд кунга харид — пул ечилмайди, жадвал таклиф қилинади; таклиф билан харид ўтади', async () => {
+    const d = (n) => s.dayKeyOf(NOW + n * 86400000);
+    await db.doc(`users/${ADV2}`).update({ bonusBalance: 1000000 });
+    const busy = REQ({ clientRequestId: 'busy_0000001', days: 1, creative: { imageUrl: advImg(ADV2), text: 'Б' } });
+    const q = await call('splashAdQuote', busy, ADV2);
+    assert.deepStrictEqual([q.slotFree, q.proposal, q.busyDays], [false, { startDay: d(3), endDay: d(3) }, [d(0), d(1), d(2)]]);
+    await assert.rejects(call('splashAdPurchase', busy, ADV2), (e) => {
+      assert.strictEqual(e.details.code, 'SLOT_TAKEN');
+      assert.deepStrictEqual(e.details.proposal, { startDay: d(3), endDay: d(3) });
+      assert.ok(e.details.messages.ru);
+      return true;
+    });
+    assert.strictEqual(await bal(ADV2), 1000000, 'пул ечилмади');
+    assert.strictEqual((await db.collection('splash_ad_orders').where('uid', '==', ADV2).get()).size, 0);
+    // Таклиф қилинган сана билан (ўша clientRequestId — буюртма яратилмаган эди).
+    const ok = await call('splashAdPurchase', { ...busy, startDay: d(3) }, ADV2);
+    assert.strictEqual(ok.status, 'pending');
+    assert.strictEqual(await bal(ADV2), 850000);
+    const info = await call('splashAdGetPurchaseInfo', {}, ADV2);
+    assert.deepStrictEqual(info.busyDays, [d(0), d(1), d(2), d(3)]);
+    assert.deepStrictEqual(info.suggestions['1'], { startDay: d(4), endDay: d(4) });
+    assert.ok(!JSON.stringify(info).includes(ok.orderId), 'кимники экани берилмайди');
+  });
+
+  await check('P11 ягона жой: икки харидор бир вақтда бир кунни — фақат биттаси, иккинчисига жадвал, пул ечилмайди', async () => {
+    const d = (n) => s.dayKeyOf(NOW + n * 86400000);
+    await db.doc(`users/${ADV}`).update({ bonusBalance: 1000000 });
+    await db.doc(`users/${ADV2}`).update({ bonusBalance: 1000000 });
+    const reqOf = (who, id) => REQ({ clientRequestId: id, startDay: d(10), days: 1, creative: { imageUrl: advImg(who), text: 'R' } });
+    const res = await Promise.allSettled([call('splashAdPurchase', reqOf(ADV, 'race_000000a'), ADV), call('splashAdPurchase', reqOf(ADV2, 'race_000000b'), ADV2)]);
+    const won = res.filter((r) => r.status === 'fulfilled');
+    const lost = res.filter((r) => r.status === 'rejected');
+    assert.strictEqual(won.length, 1, JSON.stringify(res.map((r) => r.status)));
+    assert.strictEqual(lost[0].reason.details.code, 'SLOT_TAKEN');
+    assert.deepStrictEqual(lost[0].reason.details.proposal, { startDay: d(11), endDay: d(11) });
+    const balances = [await bal(ADV), await bal(ADV2)].sort((x, y) => x - y);
+    assert.deepStrictEqual(balances, [850000, 1000000], 'фақат ғолибдан ечилди');
+    assert.strictEqual((await get('splash_ad_slots/splash')).days[d(10)], won[0].value.orderId);
   });
 
   const passed = results.filter(Boolean).length;

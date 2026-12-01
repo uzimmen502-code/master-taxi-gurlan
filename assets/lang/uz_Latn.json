@@ -7097,5 +7097,12 @@
   "yuk_lc_eta": "~{n} daq yölda",
   "yuk_lc_working": "Hozir işlaydi",
   "yuk_lc_not_working": "Iş vaqtidan taşqari",
-  "yuk_lc_details": "Batafsil"
+  "yuk_lc_details": "Batafsil",
+  "home_crowd_p1": "Supermarket narxlari arzon ekan!",
+  "home_crowd_p2": "Ha, bular ulgurji narxlar!",
+  "home_crowd_p3": "Uydan buyurtma bersak böladimi?",
+  "home_crowd_p4": "7% tejadim!",
+  "home_crowd_p5": "Ha, buyurtma qilsa böladi!",
+  "home_crowd_p6": "10% arzon bölsa, yana uyga olib kelib bersa!",
+  "home_crowd_p7": "Keyingi safar uyga buyurtma beraman!"
 }

@@ -1479,9 +1479,10 @@ class _HomeViewState extends State<_HomeView> {
 
   /// «Туғилган кун саватчаси / Менинг ҳафталик харид саватчам» (эга 2026-11-26; 2026-11-28 дан «Бозорлар»да) —
   /// дарвоза [HomeHolidayState.holiday]; сарлавҳа/расм туғилган кун режимига қараб.
-  HomeLiteCardData? _basketCard() => !_holidayState.holiday
-      ? null
-      : HomeLiteCardData(
+  HomeLiteCardData? _basketCard() => !_holidayState.holiday ? null : _basketCardData();
+
+  /// Супермаркет карточкаси билан доим бирга чиқадиган саватча (эга 2026-12-01; [HomeMarketsBlock.supermarketBasketCard]).
+  HomeLiteCardData _basketCardData() => HomeLiteCardData(
           id: 'holiday',
           title: context.tr(smBasketTitleKey(birthday: _birthdayBasket)),
           caption: context.tr('hb_home_caption'),
@@ -2118,7 +2119,7 @@ class _HomeViewState extends State<_HomeView> {
                             ),
                             // «Бозорлар» (эга 2026-11-20): 11 карточка эга тартибида, ҳар бири ўз дарвозаси билан.
                             // Эга 2026-11-28: саватча карточкаси Супермаркетдан кейин, «Заводлар» Улгуржидан кейин; «Аралаш бозор» карточкаси йўқ.
-                            HomeMarketsBlock(onOpen: _openHomeMarket, basketCard: _basketCard(), holidayMarketCard: _holidayMarketCard(), adminBypass: _smAdmin,
+                            HomeMarketsBlock(onOpen: _openHomeMarket, basketCard: _basketCard(), supermarketBasketCard: _basketCardData(), holidayMarketCard: _holidayMarketCard(), adminBypass: _smAdmin,
                               // «Барча хизматлар ›» (эга 2026-11-28: «интерфейс ёзувига айлантир ва Бозорлар сарлавҳаси
                               // қаторига ўнг томонига чеккага жойлаштир»): алоҳида қатор олиб ташланди — «Бозорлар»
                               // сарлавҳаси қаторининг ўнг четида матн-ҳавола (битта). Босилса — барча модуллар эски

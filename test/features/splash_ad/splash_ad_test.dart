@@ -471,6 +471,64 @@ void main() {
   group('SplashAdPrefetcher — кейинги очилишлар учун, ҳудуд бўйича, ҳажм чегараси', () {
     setUp(() => SharedPreferences.setMockInitialValues({}));
 
+    // Эга 2026-12-01 («ҳа, қўш»): пуллик реклама модерациясиз чиқади — рад этилгани ҳар очилишда кешдан чиқади.
+    test('ҳар очилишда (3 соат ичида ҳам) кешдаги пуллик реклама ҳолати текширилади; рад этилгани кешдан чиқади', () async {
+      final store = _MemStore();
+      final cache = SplashAdCache(store: store);
+      await cache.saveAll([
+        SplashAdCached(_ad(id: 'p', imageUrl: _img, paid: true), imageCached: true),
+        SplashAdCached(_ad(id: 'a')),
+      ], images: {'p': _png});
+      SharedPreferences.setMockInitialValues({
+        'splash_ad_fetched_at_v1': _now.subtract(const Duration(hours: 1)).millisecondsSinceEpoch,
+        'splash_ad_fetched_lang_v1': 'uz_Cyrl',
+      });
+      var fetches = 0;
+      final asked = <List<String>>[];
+      var visible = <String>{'p'};
+      SplashAdPrefetcher pf() => SplashAdPrefetcher(
+            cache: cache,
+            now: () => _now,
+            fetchAds: (d, r) async {
+              fetches++;
+              return const [];
+            },
+            sendStats: (_) async {},
+            stillVisible: (ids) async {
+              asked.add(ids);
+              return visible;
+            },
+          );
+      await pf().run(districtId: 'gurlan');
+      expect(fetches, 0, reason: 'тўлиқ янгилаш 3 соатда бир марта');
+      expect(asked, [['p']], reason: 'фақат пуллик ўқилади');
+      expect((await cache.cached()).map((c) => c.ad.id), ['p', 'a']);
+      visible = {};
+      await pf().run(districtId: 'gurlan');
+      expect((await cache.cached()).map((c) => c.ad.id), ['a'], reason: 'рад этилган пуллик реклама кешдан чиқди');
+      expect(store.images.containsKey('p'), isFalse);
+      asked.clear();
+      await pf().run(districtId: 'gurlan');
+      expect(asked, isEmpty, reason: 'пуллик йўқ — ўқиш йўқ');
+    });
+
+    test('ҳолат текшируви хато берса — кеш тегилмайди', () async {
+      final cache = SplashAdCache(store: _MemStore());
+      await cache.saveAll([SplashAdCached(_ad(id: 'p', paid: true))]);
+      SharedPreferences.setMockInitialValues({
+        'splash_ad_fetched_at_v1': _now.subtract(const Duration(hours: 1)).millisecondsSinceEpoch,
+        'splash_ad_fetched_lang_v1': 'uz_Cyrl',
+      });
+      await SplashAdPrefetcher(
+        cache: cache,
+        now: () => _now,
+        fetchAds: (d, r) async => const [],
+        sendStats: (_) async {},
+        stillVisible: (_) async => throw Exception('offline'),
+      ).run(districtId: 'gurlan');
+      expect((await cache.cached()).map((c) => c.ad.id), ['p']);
+    });
+
     test('бир нечта креатив ва расмлар кешланади; статистика бир чақирувда; ҳудуд калитлари узатилади', () async {
       final cache = SplashAdCache(store: _MemStore());
       await cache.recordImpression('ad1', _now.subtract(const Duration(days: 1)));

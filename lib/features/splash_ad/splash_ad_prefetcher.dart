@@ -23,7 +23,9 @@ class SplashAdPrefetcher {
     Future<void> Function(Map<String, Map<String, int>> days)? sendStats,
     DateTime Function()? now,
     int? maxCacheBytes,
+    Future<Set<String>> Function(List<String> ids)? stillVisible,
   })  : _cache = cache ?? SplashAdCache.instance,
+        _stillVisible = stillVisible ?? _firestoreStillVisible,
         _fetchAds = fetchAds ?? _firestoreAds,
         _download = download ?? _httpDownload,
         _sendStats = sendStats ?? _callableStats,
@@ -35,6 +37,9 @@ class SplashAdPrefetcher {
   final Future<Uint8List?> Function(String url) _download;
   final Future<void> Function(Map<String, Map<String, int>> days) _sendStats;
   final DateTime Function() _now;
+
+  /// Берилган ID лардан ҳали `visible == true` бўлганлари (рад этилган/ўчирилган — йўқ).
+  final Future<Set<String>> Function(List<String> ids) _stillVisible;
 
   /// Кешдаги расмлар жами ҳажми (web — localStorage кичик).
   final int maxCacheBytes;
@@ -63,6 +68,12 @@ class SplashAdPrefetcher {
     return [for (final d in snap.docs) SplashAd.fromDoc(d)].whereType<SplashAd>().toList();
   }
 
+  static Future<Set<String>> _firestoreStillVisible(List<String> ids) async {
+    final col = FirebaseFirestore.instance.collection('splash_ads');
+    final snaps = await Future.wait([for (final id in ids) col.doc(id).get()]);
+    return {for (final d in snaps) if (d.exists && d.data()?['visible'] == true) d.id};
+  }
+
   static Future<Uint8List?> _httpDownload(String url) async {
     final r = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 25));
     if (r.statusCode != 200 || r.bodyBytes.isEmpty || r.bodyBytes.length > maxImageBytes) return null;
@@ -86,6 +97,7 @@ class SplashAdPrefetcher {
       final last = prefs.getInt(_fetchedAtKey) ?? 0;
       final sameLang = (prefs.getString(_fetchedLangKey) ?? 'uz_Cyrl') == lang;
       if (!force && sameLang && now.millisecondsSinceEpoch - last < refreshEvery.inMilliseconds && last <= now.millisecondsSinceEpoch) {
+        await _dropRejectedPaid();
         return;
       }
       // Расм ҳаволаси шу тилга аниқланади ([SplashAd.forLang]) — кешдаги расм қайси ҳаволадан экани аниқ.
@@ -135,6 +147,23 @@ class SplashAdPrefetcher {
       }
     } catch (e) {
       debugPrint('SplashAdPrefetcher.refresh: $e');
+    }
+  }
+
+  /// Эга 2026-12-01 («б» — пуллик реклама модерациясиз чиқади, рад этилса дарҳол олиб ташланади): ҳар очилишда
+  /// (тўлиқ янгилаш [refreshEvery] да бир марта бўлса ҳам) кешдаги ПУЛЛИК рекламалар ҳолати текширилади — рад
+  /// этилган/ўчирилгани кешдан чиқарилади. Арзон: фақат пуллик (ягона жой — одатда 1–3 та) ҳужжат ўқилади.
+  /// Тармоқ хатоси — жим (кеш тегилмайди).
+  Future<void> _dropRejectedPaid() async {
+    try {
+      final items = await _cache.cached();
+      final paid = [for (final c in items) if (c.ad.paid) c.ad.id];
+      if (paid.isEmpty) return;
+      final ok = await _stillVisible(paid);
+      if (paid.every(ok.contains)) return;
+      await _cache.saveAll([for (final c in items) if (!c.ad.paid || ok.contains(c.ad.id)) c]);
+    } catch (e) {
+      debugPrint('SplashAdPrefetcher.dropRejectedPaid: $e');
     }
   }
 

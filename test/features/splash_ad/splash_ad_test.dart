@@ -168,12 +168,12 @@ class _FakeAreas implements SplashAreaSource {
 
 void main() {
   group('AppLaunchSplash — 5 с (эга 2026-11-28), ўтказиш йўқ, «Реклама бериш»', () {
-    testWidgets('аниқ 5 сония кўринади (эга 2026-11-28: 3 → 5), кейин бир марта onFinished', (t) async {
+    testWidgets('аниқ 4 сония кўринади (эга 2026-12-01: 5 → 4), кейин бир марта onFinished', (t) async {
       var finished = 0;
       await t.pumpWidget(_app(onFinished: () => finished++));
-      expect(AppLaunchSplash.displayDuration, const Duration(seconds: 5));
+      expect(AppLaunchSplash.displayDuration, const Duration(seconds: 4)); // эга 2026-12-01
       expect(find.byKey(AppLaunchSplash.overlayKey), findsOneWidget);
-      await t.pump(const Duration(milliseconds: 4999));
+      await t.pump(const Duration(milliseconds: 3999));
       expect(find.byKey(AppLaunchSplash.overlayKey), findsOneWidget);
       expect(finished, 0);
       await t.pump(const Duration(milliseconds: 1));
@@ -824,7 +824,7 @@ void main() {
       expect(find.text(SplashBuyTexts.of('needContent', 'uz_Cyrl')), findsOneWidget);
       expect(svc.quotes, isEmpty);
       // Эга 2026-11-28: кириш матнидаги сония — splash вақтидан (5 с), ягона манба.
-      expect(find.text('Илова очилганда 5 сония кўринади. Кўп тўлаганлар кўпроқ кўрсатилади.'), findsOneWidget);
+      expect(find.text('Илова очилганда 4 сония кўринади. Кўп тўлаганлар кўпроқ кўрсатилади.'), findsOneWidget);
       expect(SplashBuyTexts.of('intro', 'ru', n: 5), contains('5 сек.'));
       // Эга 2026-11-28: креатив талаби расм танлаш ёнида.
       expect(find.byKey(SplashAdPurchaseScreen.creativeSpecKey), findsOneWidget);

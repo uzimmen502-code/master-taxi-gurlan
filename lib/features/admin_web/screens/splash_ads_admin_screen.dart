@@ -9,7 +9,7 @@ import '../../splash_ad/splash_ad_prefetcher.dart' show SplashAdPrefetcher;
 import '../services/admin_splash_ads_service.dart';
 import '../utils/web_image_compress.dart';
 
-/// Админ — «Splash реклама» (эга 2026-11-28): илова очилишидаги реклама ўрни ([AppLaunchSplash.displayDuration], 5 с).
+/// Админ — «Splash реклама» (эга 2026-11-28): илова очилишидаги реклама ўрни ([AppLaunchSplash.displayDuration], 4 с).
 ///
 /// Ёзиш фақат `adminUpsertSplashAd` / `adminDeleteSplashAd` (сервер текширади, `admin_audit`).
 /// Расм — `platform_images/` га юкланади (мавжуд каталог йўли, сервер фақат Firebase Storage ҳаволасини олади).

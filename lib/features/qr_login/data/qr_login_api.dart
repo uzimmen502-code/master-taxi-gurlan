@@ -138,6 +138,11 @@ abstract class QrLoginApi {
   /// [webSessionId] ёки [all]. Сервер refresh token'ларни бекор қилса — шу телефон
   /// ўз боғланиши билан дарҳол жим қайта киради (ичида).
   Future<int> revoke({String? webSessionId, bool all = false});
+
+  /// «Шу телефонни асосий қилиш» (ега 2026-12-01): рақам бошқа қурилмага (масалан, эски
+  /// браузерга) боғланган бўлса — мавжуд `requestDeviceAdminReview` орқали админ кўриги.
+  /// Қайтаради: `pending` (сўров бор/юборилди) ёки `already_bound`.
+  Future<String> requestMakeMainDevice();
 }
 
 String _codeOf(Object e) {
@@ -307,6 +312,19 @@ class FirebaseQrLoginApi implements QrLoginApi {
       await _reauthThisPhone();
     }
     return _int(d['revoked']);
+  }
+
+  @override
+  Future<String> requestMakeMainDevice() async {
+    final prefs = await SharedPreferences.getInstance();
+    final phone = phoneDigits(prefs.getString('user_phone') ?? '');
+    if (phone.length < 12) throw const QrLoginException('PHONE_UNKNOWN');
+    final d = await _call('requestDeviceAdminReview', {
+      'phone': phone,
+      'note': 'qr_make_main',
+      ...await _deviceProof(),
+    });
+    return _str(d['status']);
   }
 
   /// Сервер ҳисобнинг refresh token'ларини бекор қилди — шу (боғланган) телефон дарҳол

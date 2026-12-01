@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/app_share.dart';
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/navigation/app_home_route.dart';
@@ -93,6 +95,22 @@ class _QrWebLoginScreenState extends State<QrWebLoginScreen> {
                     style: TextStyle(fontSize: 12.5, height: 1.35, color: c.ink2),
                   ),
                 ],
+                // Эга 2026-12-01: компьютерда рақам билан кириш/рўйхатдан ўтиш йўқ — иловаси
+                // йўқ одам аввал телефонга ўрнатади.
+                const SizedBox(height: 18),
+                Divider(color: c.line, height: 1),
+                const SizedBox(height: 12),
+                Text(
+                  context.tr('qrl_web_no_app'),
+                  key: const ValueKey('qrl_web_no_app'),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 13.5, height: 1.35, color: c.ink2),
+                ),
+                TextButton(
+                  key: const ValueKey('qrl_web_install'),
+                  onPressed: () => launchUrl(Uri.parse(kAvaPlayStoreUrl), mode: LaunchMode.externalApplication),
+                  child: Text(context.tr('qrl_web_install'), style: const TextStyle(fontWeight: FontWeight.w800)),
+                ),
               ],
             ),
           ),

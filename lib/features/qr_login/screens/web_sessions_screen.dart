@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
+import '../../../core/app_share.dart';
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/app_theme.dart';
 import '../data/qr_login_api.dart';
@@ -28,6 +30,7 @@ class _WebSessionsScreenState extends State<WebSessionsScreen> {
   QrWebSessionsList? _list;
   String? _errorKey;
   bool _busy = false;
+  bool _makeMainSent = false;
 
   @override
   void initState() {
@@ -128,12 +131,17 @@ class _WebSessionsScreenState extends State<WebSessionsScreen> {
             if (_errorKey != null)
               Text(context.tr(_errorKey!), style: TextStyle(color: Colors.red.shade700)),
             if (l != null) ...[
-              Text(context.tr('qrl_sessions_intro'), style: TextStyle(color: c.ink2, height: 1.35)),
+              // Эга 2026-12-01: манзил ёзилмаган эди — фойдаланувчи сайтни топа олмасди.
+              Text(context.tr('qrl_sessions_open_site'), style: TextStyle(color: c.ink2, height: 1.35)),
+              const SizedBox(height: 6),
+              _siteRow(context),
+              const SizedBox(height: 8),
+              Text(context.tr('qrl_sessions_scan_hint'), style: TextStyle(color: c.ink2, height: 1.35)),
               const SizedBox(height: 14),
               if (!l.enabled)
                 Text(context.tr('qrl_disabled'), key: const ValueKey('qrl_disabled_text'), style: TextStyle(color: c.ink2))
               else if (!l.canManage)
-                Text(context.tr('qrl_not_main_phone'), style: TextStyle(color: c.ink2))
+                _notMainBox(context)
               else
                 SizedBox(
                   height: 50,
@@ -210,5 +218,97 @@ class _WebSessionsScreenState extends State<WebSessionsScreen> {
         ),
       ),
     );
+  }
+
+  Widget _siteRow(BuildContext context) {
+    final c = context.ava;
+    return Material(
+      color: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: c.line),
+      ),
+      child: InkWell(
+        key: const ValueKey('qrl_copy_site'),
+        borderRadius: BorderRadius.circular(12),
+        onTap: () async {
+          await Clipboard.setData(const ClipboardData(text: kAvaWebHost));
+          if (mounted) _snack('qrl_site_copied');
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: [
+              const Expanded(
+                child: Text(kAvaWebHost, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+              ),
+              Icon(Icons.copy_rounded, size: 20, color: c.ink2),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Рақам бошқа қурилмага (масалан, эски браузерга) боғланган: нима учун ва нима қилиш керак.
+  Widget _notMainBox(BuildContext context) {
+    final c = context.ava;
+    return Column(
+      key: const ValueKey('qrl_not_main_box'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFFF4E0),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Text(context.tr('qrl_not_main_explain'), style: const TextStyle(height: 1.35)),
+        ),
+        const SizedBox(height: 12),
+        if (_makeMainSent)
+          Text(
+            context.tr('qrl_make_main_sent'),
+            key: const ValueKey('qrl_make_main_sent'),
+            style: TextStyle(color: c.ink2, height: 1.35),
+          )
+        else ...[
+          SizedBox(
+            height: 50,
+            child: OutlinedButton(
+              key: const ValueKey('qrl_make_main_btn'),
+              onPressed: _busy ? null : _makeMain,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.primaryText,
+                side: BorderSide(color: c.line),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              ),
+              child: Text(context.tr('qrl_make_main_btn'), style: const TextStyle(fontWeight: FontWeight.w800)),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(context.tr('qrl_make_main_hint'), style: TextStyle(color: c.ink2, fontSize: 12.5, height: 1.35)),
+        ],
+      ],
+    );
+  }
+
+  Future<void> _makeMain() async {
+    setState(() => _busy = true);
+    try {
+      final st = await _api.requestMakeMainDevice();
+      if (!mounted) return;
+      if (st == 'already_bound') {
+        await _reload();
+      } else {
+        setState(() => _makeMainSent = true);
+      }
+    } on QrLoginException catch (e) {
+      if (mounted) _snack(qrLoginErrorKey(e.code));
+    } catch (_) {
+      if (mounted) _snack('qrl_err_generic');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 }

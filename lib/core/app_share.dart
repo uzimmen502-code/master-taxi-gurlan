@@ -20,6 +20,9 @@ const kAvaPlayStoreUrl =
 /// қурилмалар учун заҳира йўл.
 const kAvaAppDownloadPage = 'https://master-taxi-gurlan.web.app/downloads/';
 
+/// Веб илова манзили (компьютерда QR билан кириш, эга 2026-12-01) — фойдаланувчига кўрсатилади.
+const kAvaWebHost = 'master-taxi-gurlan.web.app';
+
 /// Тўғридан APK файл.
 const kAvaAppDownloadApk =
     'https://master-taxi-gurlan.web.app/downloads/master-taxi-gurlan.apk';

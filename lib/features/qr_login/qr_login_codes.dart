@@ -48,6 +48,14 @@ String qrLoginErrorKey(String? code) {
       return 'qrl_err_admin_role';
     case 'QR_ADMIN_CONFIRM_REQUIRED':
       return 'qrl_err_update_app';
+    // «Шу телефонни асосий қилиш» (`requestDeviceAdminReview`, эга 2026-12-01).
+    case 'ADMIN_REVIEW_LIMIT':
+    case 'DEVICE_BINDING_RATE_LIMITED':
+      return 'qrl_err_rate';
+    case 'DEVICE_DENIED_24H':
+      return 'qrl_make_main_denied';
+    case 'WEB_QR_ONLY':
+      return 'qrl_web_qr_only';
     default:
       return 'qrl_err_generic';
   }

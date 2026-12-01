@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -11,6 +12,7 @@ import '../../../repositories/user_repository.dart';
 import '../controllers/onboarding_controller.dart';
 import '../widgets/device_binding_conflict_sheet.dart';
 import '../../../repositories/device_binding_repository.dart';
+import '../../qr_login/screens/qr_web_login_screen.dart';
 import '../../qr_login/widgets/qr_web_login_entry.dart';
 import 'onboarding_bootstrap_screen.dart';
 
@@ -20,6 +22,8 @@ class OnboardingScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Веб: рақам билан кириш ва рўйхатдан ўтиш йўқ — фақат телефондаги QR (эга 2026-12-01).
+    if (kIsWeb) return const QrWebLoginScreen();
     return ChangeNotifierProvider<OnboardingController>(
       create: (ctx) {
         final c = OnboardingController(

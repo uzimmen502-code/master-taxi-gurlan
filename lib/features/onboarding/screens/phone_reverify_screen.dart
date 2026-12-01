@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -14,6 +15,7 @@ import '../../../repositories/device_binding_repository.dart';
 import '../../../repositories/user_repository.dart';
 import '../../../services/device_fingerprint_service.dart';
 import '../../../shared/navigation/app_home_route.dart';
+import '../../qr_login/screens/qr_web_login_screen.dart';
 import '../../qr_login/widgets/qr_web_login_entry.dart';
 import '../widgets/device_binding_conflict_sheet.dart';
 
@@ -306,6 +308,8 @@ class _PhoneReverifyScreenState extends State<PhoneReverifyScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Веб: рақам билан кириш йўқ — фақат телефондаги QR (эга 2026-12-01; сервер ҳам рад этади).
+    if (kIsWeb) return const QrWebLoginScreen();
     if (_loadingProfile) {
       return Scaffold(
         body: Container(

@@ -101,7 +101,7 @@ void main() {
   });
 
   group('йўналишлар', () {
-    test('сервер бермаса — сукут 6 та: «Озиқ-овқат» = household’дан бошқалари, household → «Уй-рўзғор буюмлари»', () {
+    test('сервер бермаса — сукут 5 та: «Озиқ-овқат» = household’дан бошқалари, household → «Уй-рўзғор буюмлари»', () {
       final tx = SmTaxonomy.fromMap({
         'categories': [
           {'id': 'vegetables', 'order': 1, 'groups': []},

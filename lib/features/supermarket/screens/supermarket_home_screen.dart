@@ -194,7 +194,7 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
               if (_query.trim().isNotEmpty)
                 ..._searchResults(context, lang)
               else ...[
-                // Эга 2026-12-01: бош экран 6 та йўналиш билан бошланади; «Озиқ-овқат» — маҳсулотлар витринаси.
+                // Эга 2026-12-01: бош экран йўналишлар билан бошланади (сукут 5 та; «Ўғитлар ва уруғлар» олиб ташланди); «Озиқ-овқат» — маҳсулотлар витринаси.
                 GridView.count(
                   key: const ValueKey('sm_departments'),
                   crossAxisCount: 3,

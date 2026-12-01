@@ -58,7 +58,7 @@ void main() {
     addTearDown(() => t.binding.setSurfaceSize(null));
   }
 
-  group('1. бош саҳифа (эга 2026-12-01: 6 йўналиш)', () {
+  group('1. бош саҳифа (эга 2026-12-01: 5 йўналиш)', () {
     testWidgets('йўналишлар: «Озиқ-овқат» очиқ, категорияси йўқлари «Тез орада»; «Қайта харид»; чип/манзил йўқ', (t) async {
       await tall(t);
       final c = _controller(cart: SmCart.empty.add('p1', 1000));
@@ -66,7 +66,7 @@ void main() {
       await t.pumpAndSettle();
       expect(_k('sm_dept_food'), findsOneWidget);
       expect(_k('sm_dept_soon_food'), findsNothing);
-      for (final id in ['household_chem', 'hygiene_kids', 'home_goods', 'fertilizers_seeds', 'perfume']) {
+      for (final id in ['household_chem', 'hygiene_kids', 'home_goods', 'perfume']) {
         expect(_k('sm_dept_soon_$id'), findsOneWidget, reason: '$id: фикстурада категорияси йўқ');
       }
       expect(_k('sm_reorder_tile'), findsOneWidget);

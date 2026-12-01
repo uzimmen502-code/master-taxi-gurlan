@@ -53,11 +53,11 @@ Future<void> _pump(WidgetTester t, _Fake s) async {
 void main() {
   final cats = [_cat('vegetables', 'Сабзавотлар', 1), _cat('dairy', 'Сут', 2), _cat('household', 'Уй-рўзғор', 3)];
 
-  testWidgets('сервер рўйхати йўқ — сукут 6 та (номлар тил файлидан), household → home_goods; сақлаш — серверга, v0', (t) async {
+  testWidgets('сервер рўйхати йўқ — сукут 5 та (номлар тил файлидан), household → home_goods; сақлаш — серверга, v0', (t) async {
     final s = _Fake({'version': 2, 'categories': cats});
     await _pump(t, s);
     expect(_k('sm_dept_default_note'), findsOneWidget);
-    for (final id in ['food', 'household_chem', 'hygiene_kids', 'home_goods', 'fertilizers_seeds', 'perfume']) {
+    for (final id in ['food', 'household_chem', 'hygiene_kids', 'home_goods', 'perfume']) {
       expect(_k('sm_dept_row_$id'), findsOneWidget);
     }
     expect(find.text('N_food'), findsWidgets);
@@ -70,10 +70,10 @@ void main() {
     await t.pumpAndSettle();
     final (list, v) = s.saves.single;
     expect(v, 0);
-    expect(list.map((d) => d['id']), ['food', 'household_chem', 'hygiene_kids', 'home_goods', 'fertilizers_seeds', 'perfume']);
+    expect(list.map((d) => d['id']), ['food', 'household_chem', 'hygiene_kids', 'home_goods', 'perfume']);
     expect(list.first['categoryIds'], ['vegetables', 'dairy']);
     expect(list[3]['categoryIds'], ['household']);
-    expect(list.map((d) => d['order']), [0, 1, 2, 3, 4, 5]);
+    expect(list.map((d) => d['order']), [0, 1, 2, 3, 4]);
     expect(list.first['names'], _n3('N_food'));
     expect(_k('sm_dept_default_note'), findsNothing, reason: 'энди сервер рўйхати');
     expect(_k('sm_dept_last_change'), findsOneWidget);

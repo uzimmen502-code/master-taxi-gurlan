@@ -183,7 +183,7 @@ class SmDepartment {
 /// Сервер `departments` бермаса (ҳозирги prod v2) — эга 2026-12-01 рўйхати: «Озиқ-овқат» = `household`'дан бошқа
 /// барча категориялар; `household` («Уй-рўзғор ва гигиена») → «Уй-рўзғор буюмлари» (INFERRED, эга тасдиғи
 /// кутилмоқда); қолганлари категорияси пайдо бўлгунча «Тез орада». Номлар — lang `sm_dept_<id>`.
-const kSmDepartmentIds = ['food', 'household_chem', 'hygiene_kids', 'home_goods', 'fertilizers_seeds', 'perfume'];
+const kSmDepartmentIds = ['food', 'household_chem', 'hygiene_kids', 'home_goods', 'perfume'];
 const kSmHouseholdCategoryId = 'household';
 
 class SmTaxonomy {

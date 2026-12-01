@@ -254,7 +254,6 @@ IconData smDepartmentIcon(String key) => switch (key) {
       'household_chem' => Icons.sanitizer_outlined,
       'hygiene_kids' => Icons.child_friendly_outlined,
       'home_goods' => Icons.kitchen_outlined,
-      'fertilizers_seeds' => Icons.grass_outlined,
       'perfume' => Icons.spa_outlined,
       _ => Icons.local_grocery_store_outlined,
     };

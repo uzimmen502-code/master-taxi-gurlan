@@ -225,9 +225,17 @@ void main() {
         ]);
       await tester.pumpWidget(l10nApp(delegate: d, home: WebSessionsScreen(api: api)));
       await tester.pumpAndSettle();
-      expect(find.text(t('qrl_not_main_phone')), findsOneWidget);
+      // Эга 2026-12-01 (web фақат QR): изоҳ қутиси + «Шу телефонни асосий қилиш» → админ кўриб чиқиши.
+      expect(find.byKey(const ValueKey('qrl_not_main_box')), findsOneWidget);
+      expect(find.text(t('qrl_not_main_explain')), findsOneWidget);
       expect(find.byKey(const ValueKey('qrl_scan_btn')), findsNothing);
       expect(find.byKey(const ValueKey('qrl_logout_w2')), findsNothing);
+      await tester.ensureVisible(find.byKey(const ValueKey('qrl_make_main_btn')));
+      await tester.tap(find.byKey(const ValueKey('qrl_make_main_btn')));
+      await tester.pumpAndSettle();
+      expect(api.makeMainCalls, 1);
+      expect(find.byKey(const ValueKey('qrl_make_main_sent')), findsOneWidget);
+      expect(find.byKey(const ValueKey('qrl_make_main_btn')), findsNothing, reason: 'такрор юборилмайди');
     });
   });
 

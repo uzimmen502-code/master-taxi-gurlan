@@ -151,6 +151,9 @@ class _ProfileViewState extends State<_ProfileView> {
   /// ёки фаол web кириш бўлса (OFF'да ҳам чиқиш мумкин бўлсин). Жараёнда бир марта сўралади.
   bool _webSessionsVisible = false;
 
+  /// Эга 2026-12-02: «Уланган компьютерлар рўйхати кўрсатилсин» — қатор остида уланганлар номи.
+  List<QrWebSessionItem> _webItems = const [];
+
   @override
   void initState() {
     super.initState();
@@ -161,7 +164,10 @@ class _ProfileViewState extends State<_ProfileView> {
     try {
       final l = FirebaseQrLoginApi.cachedList ?? await FirebaseQrLoginApi().listSessions();
       if (mounted && (l.enabled || l.items.isNotEmpty)) {
-        setState(() => _webSessionsVisible = true);
+        setState(() {
+          _webSessionsVisible = true;
+          _webItems = l.items;
+        });
       }
     } catch (_) {}
   }
@@ -294,11 +300,20 @@ class _ProfileViewState extends State<_ProfileView> {
                     key: const ValueKey('profile-web-sessions'),
                     icon: Icons.computer_rounded,
                     title: context.tr('qrl_sessions_title'),
-                    subtitle: context.tr('qrl_sessions_sub'),
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => const WebSessionsScreen()),
-                    ),
+                    subtitle: _webItems.isEmpty
+                        ? context.tr('qrl_sessions_sub')
+                        : context.tr('qrl_sessions_connected').replaceAll('{list}', [
+                            for (final s in _webItems) s.browserLabel.isEmpty ? context.tr('qrl_unknown_device') : s.browserLabel,
+                          ].join(', ')),
+                    onTap: () async {
+                      await Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const WebSessionsScreen()),
+                      );
+                      // Экранда уланган/чиқарилган бўлса — рўйхат янгиланган (cachedList).
+                      final l = FirebaseQrLoginApi.cachedList;
+                      if (mounted && l != null) setState(() => _webItems = l.items);
+                    },
                   ),
               ],
             ),

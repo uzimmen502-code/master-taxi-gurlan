@@ -107,13 +107,25 @@ class FakeQrApi implements QrLoginApi {
   }
 
   int makeMainCalls = 0;
+  final List<bool> makeMainAutoOnly = [];
   String makeMainStatus = 'pending';
+
+  /// autoOnly чақирувда қайтадиган ҳолат (сукут — сервер кўчира олмади).
+  String makeMainAutoStatus = 'not_auto';
+
+  /// Автомат кўчгандан кейин рўйхат (null — ўзгармайди).
+  QrWebSessionsList? listAfterAuto;
   Object? makeMainError;
 
   @override
-  Future<String> requestMakeMainDevice() async {
+  Future<String> requestMakeMainDevice({bool autoOnly = false}) async {
     makeMainCalls += 1;
+    makeMainAutoOnly.add(autoOnly);
     if (makeMainError != null) throw makeMainError!;
+    if (autoOnly) {
+      if (makeMainAutoStatus == 'already_bound' && listAfterAuto != null) list = listAfterAuto!;
+      return makeMainAutoStatus;
+    }
     return makeMainStatus;
   }
 }

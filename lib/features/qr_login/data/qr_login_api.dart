@@ -142,7 +142,9 @@ abstract class QrLoginApi {
   /// «Шу телефонни асосий қилиш» (ега 2026-12-01): рақам бошқа қурилмага (масалан, эски
   /// браузерга) боғланган бўлса — мавжуд `requestDeviceAdminReview` орқали админ кўриги.
   /// Қайтаради: `pending` (сўров бор/юборилди) ёки `already_bound`.
-  Future<String> requestMakeMainDevice();
+  /// [autoOnly] — экран очилганда автомат уриниш: сервер фақат дарҳол кўчира олса кўчиради, акс ҳолда
+  /// `not_auto` (сўров ҳам, админ хабари ҳам йўқ).
+  Future<String> requestMakeMainDevice({bool autoOnly = false});
 }
 
 String _codeOf(Object e) {
@@ -315,13 +317,14 @@ class FirebaseQrLoginApi implements QrLoginApi {
   }
 
   @override
-  Future<String> requestMakeMainDevice() async {
+  Future<String> requestMakeMainDevice({bool autoOnly = false}) async {
     final prefs = await SharedPreferences.getInstance();
     final phone = phoneDigits(prefs.getString('user_phone') ?? '');
     if (phone.length < 12) throw const QrLoginException('PHONE_UNKNOWN');
     final d = await _call('requestDeviceAdminReview', {
       'phone': phone,
       'note': 'qr_make_main',
+      if (autoOnly) 'autoOnly': true,
       ...await _deviceProof(),
     });
     return _str(d['status']);

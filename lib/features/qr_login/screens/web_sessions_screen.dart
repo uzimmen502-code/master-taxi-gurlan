@@ -32,6 +32,10 @@ class _WebSessionsScreenState extends State<WebSessionsScreen> {
   bool _busy = false;
   bool _makeMainSent = false;
 
+  // Эга 2026-12-02: «телефонни компьютерга улаш содда ва қисқа бўлсин» — асосий бўлмаса, экран очилганда
+  // бир марта ўзи сўрайди (рақам браузерга боғланган бўлса сервер дарҳол кўчиради, тугма керак эмас).
+  bool _autoMainTried = false;
+
   @override
   void initState() {
     super.initState();
@@ -40,7 +44,15 @@ class _WebSessionsScreenState extends State<WebSessionsScreen> {
 
   Future<void> _reload() async {
     try {
-      final l = await _api.listSessions();
+      var l = await _api.listSessions();
+      if (l.enabled && !l.canManage && !_autoMainTried) {
+        _autoMainTried = true;
+        try {
+          if (await _api.requestMakeMainDevice(autoOnly: true) == 'already_bound') l = await _api.listSessions();
+        } catch (_) {
+          // Автомат ўтмаса — қутида «асосий қилиш» тугмаси қолади.
+        }
+      }
       if (mounted) {
         setState(() {
           _list = l;

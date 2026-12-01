@@ -6804,6 +6804,7 @@
   "qrl_web_note": "Har safar kirganda QR skanerlanadi; brauzer yopilsa yoki kompyuter öçib-yonsa çiqasiz. Telefonda istalgan paytda «Kompyuterni tizimdan çiqariş» mumkin.",
   "qrl_sessions_title": "Kompyuterda kiriş",
   "qrl_sessions_sub": "QR kod orqali kompyuterda kiriş va çiqiş",
+  "qrl_sessions_connected": "Ulangan: {list}",
   "qrl_sessions_intro": "Kompyuter brauzerida AVA saytini oçing va undagi QR kodni şu telefon bilan skanerlang.",
   "qrl_sessions_open_site": "Kompyuter brauzerida şu manzilni oçing:",
   "qrl_sessions_scan_hint": "Ekranda çiqqan QR kodni şu telefon bilan skanerlang.",

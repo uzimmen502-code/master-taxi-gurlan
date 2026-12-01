@@ -233,9 +233,29 @@ void main() {
       await tester.ensureVisible(find.byKey(const ValueKey('qrl_make_main_btn')));
       await tester.tap(find.byKey(const ValueKey('qrl_make_main_btn')));
       await tester.pumpAndSettle();
-      expect(api.makeMainCalls, 1);
+      // 1-чақирув — экран очилганда автомат (autoOnly, сервер кўчира олмади), 2-чи — тугма.
+      expect(api.makeMainAutoOnly, [true, false]);
       expect(find.byKey(const ValueKey('qrl_make_main_sent')), findsOneWidget);
       expect(find.byKey(const ValueKey('qrl_make_main_btn')), findsNothing, reason: 'такрор юборилмайди');
+    });
+
+    testWidgets('эга 12-02: рақам браузерга боғланган — экран очилиши билан телефон асосий, дарҳол «Сканерлаш»', (tester) async {
+      final api = FakeQrApi()
+        ..list = const QrWebSessionsList(enabled: true, canManage: false, items: [])
+        ..makeMainAutoStatus = 'already_bound'
+        ..listAfterAuto = const QrWebSessionsList(enabled: true, canManage: true, items: []);
+      await tester.pumpWidget(l10nApp(delegate: d, home: WebSessionsScreen(api: api)));
+      await tester.pumpAndSettle();
+      expect(api.makeMainAutoOnly, [true]);
+      expect(find.byKey(const ValueKey('qrl_scan_btn')), findsOneWidget);
+      expect(find.byKey(const ValueKey('qrl_not_main_box')), findsNothing);
+    });
+
+    testWidgets('асосий телефон — автомат чақирув йўқ', (tester) async {
+      final api = FakeQrApi();
+      await tester.pumpWidget(l10nApp(delegate: d, home: WebSessionsScreen(api: api)));
+      await tester.pumpAndSettle();
+      expect(api.makeMainCalls, 0);
     });
   });
 

@@ -326,6 +326,18 @@ check('P16 йўналишлар (эга 2026-12-01): шакл, 3 тил, ҳар 
   assert.deepStrictEqual(sm.keepDepartments(null), {});
 });
 
+check('P17 таксономия расми (эга 2026-12-01): категория/гуруҳ imageUrl ихтиёрий, фақат https', () => {
+  const t = clone(TAX);
+  t.categories[0].imageUrl = 'https://x/cat.jpg';
+  t.categories[0].groups[0].imageUrl = 'https://x/g.jpg';
+  assert.ok(sm.validateSupermarketTaxonomy(t).ok, JSON.stringify(sm.validateSupermarketTaxonomy(t).errors));
+  t.categories[0].groups[0].imageUrl = 'http://x/g.jpg';
+  assert.ok(sm.validateSupermarketTaxonomy(t).errors.includes('IMAGE_URL_INVALID categories[0].groups[0].imageUrl'));
+  t.categories[0].groups[0].imageUrl = '';
+  t.categories[0].imageUrl = 5;
+  assert.ok(sm.validateSupermarketTaxonomy(t).errors.includes('IMAGE_URL_INVALID categories[0].imageUrl'));
+});
+
 const passed = results.filter(Boolean).length;
 console.log(`\n${passed}/${results.length} passed`);
 process.exit(passed === results.length ? 0 : 1);

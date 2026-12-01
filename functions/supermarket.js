@@ -492,8 +492,10 @@ function validateSupermarketDepartments(list, categories) {
 }
 
 // mixed (эга 2026-12-01, ихтиёрий): харидорга категория ичидаги барча гуруҳ таклифлари битта аралаш рўйхатда.
-const CATEGORY_KEYS = ['id', 'order', 'icon', 'names', 'groups', 'mixed'];
-const GROUP_KEYS = ['id', 'order', 'names', 'unit', 'step', 'weighed', 'synonyms', 'pairs'];
+const CATEGORY_KEYS = ['id', 'order', 'icon', 'names', 'groups', 'mixed', 'imageUrl'];
+// imageUrl (эга 2026-12-01, ихтиёрий): плитка расми (https, ≤ LIMITS.imageUrl).
+const GROUP_KEYS = ['id', 'order', 'names', 'unit', 'step', 'weighed', 'synonyms', 'pairs', 'imageUrl'];
+const taxImageOk = (u) => u === undefined || u === '' || (typeof u === 'string' && /^https:\/\//.test(u) && u.length <= LIMITS.imageUrl);
 const PAIRS_MAX = 10; // «бирга олинади» (cross-sell) — гуруҳга ≤10 бошқа гуруҳ (эга 2026-11-21)
 
 /** taxonomy {categories:[...]} → {ok, errors}. Гуруҳ id'лари БУТУН таксономияда ягона (таклиф smGroupId'ни ишлатади). */
@@ -519,6 +521,7 @@ function validateSupermarketTaxonomy(obj) {
     if (!Number.isInteger(c.order)) err('ORDER_INVALID', `${cp}.order`);
     if (typeof c.icon !== 'string' || !/^[a-z0-9_]{1,40}$/.test(c.icon)) err('ICON_INVALID', `${cp}.icon`);
     if (c.mixed !== undefined && typeof c.mixed !== 'boolean') err('MIXED_INVALID', `${cp}.mixed`);
+    if (!taxImageOk(c.imageUrl)) err('IMAGE_URL_INVALID', `${cp}.imageUrl`);
     checkLocalized(c.names, `${cp}.names`, 'NAME', LIMITS.name, err);
     if (!Array.isArray(c.groups) || c.groups.length === 0) { err('GROUPS_EMPTY', `${cp}.groups`); return; }
     c.groups.forEach((g, j) => {
@@ -533,6 +536,7 @@ function validateSupermarketTaxonomy(obj) {
       if (!UNITS.includes(g.unit)) err('UNIT_INVALID', `${gp}.unit`);
       if (!stepOk(g.step)) err('STEP_INVALID', `${gp}.step`);
       if (typeof g.weighed !== 'boolean') err('WEIGHED_INVALID', `${gp}.weighed`);
+      if (!taxImageOk(g.imageUrl)) err('IMAGE_URL_INVALID', `${gp}.imageUrl`);
       if (!Array.isArray(g.synonyms) || g.synonyms.length > LIMITS.synonyms) err('SYNONYMS_INVALID', `${gp}.synonyms`);
       else g.synonyms.forEach((s, k) => {
         if (typeof s !== 'string' || !s.trim() || s.length > LIMITS.synonym) err('SYNONYM_INVALID', `${gp}.synonyms[${k}]`);

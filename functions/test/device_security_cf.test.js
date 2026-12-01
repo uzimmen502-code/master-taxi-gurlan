@@ -563,7 +563,8 @@ async function main() {
       await seedBound(p, H(`a3${i}`), stored);
       const cur = { ...mut(stored), firebaseInstallationId: `fid_case_new_${i}0000` };
       const r = await check_({ phone: p, deviceFingerprintHash: H(`a4${i}`), fingerprint: cur });
-      assert.strictEqual(r.status, 'phone_bound_other_device', p);
+      // Brauzer (ega 2026-12-01): «tasdiq kerak» o'rniga darhol «faqat QR».
+      assert.strictEqual(r.status, cur.platform === 'web' ? 'web_qr_only' : 'phone_bound_other_device', p);
       assert.strictEqual(r.customToken, undefined, p);
       assert.strictEqual((await get(`device_aliases/${p}`)).deviceFingerprintHash, H(`a3${i}`), p);
       assert.ok(!(await events(p)).some((e) => e.action === 'same_device_reinstall'), p);
@@ -588,6 +589,97 @@ async function main() {
     assert.strictEqual(b2.customToken, undefined);
     assert.strictEqual((await get(`device_aliases/${D}`)).deviceFingerprintHash, H('a51'));
     assert.strictEqual((await reinstallNews(D)).length, 0);
+  });
+
+  // ── Brauzer = faqat QR (ega 2026-12-01) ─────────────────────────────────────
+  const WEB = (over = {}) => ({
+    platform: 'web', model: 'Mozilla/5.0 (Windows NT 10.0) Chrome/158', device: 'chrome', product: 'Win32', ...over,
+  });
+
+  await check('W1 brauzer + YANGI raqam → web_qr_only, bog\'lanish/token yo\'q (ro\'yxatdan o\'tish yopiq)', async () => {
+    const N = '998977100001';
+    const r = await check_({ phone: N, deviceFingerprintHash: H('e91'), fingerprint: WEB() });
+    assert.strictEqual(r.status, 'web_qr_only', JSON.stringify(r));
+    assert.strictEqual(r.code, 'WEB_QR_ONLY');
+    assert.ok(r.messages && r.messages.uz_Cyrl && r.messages.uz_Latn && r.messages.ru, '3 til');
+    assert.strictEqual(r.customToken, undefined);
+    assert.strictEqual(await get(`device_bindings/${H('e91')}`), undefined);
+    assert.strictEqual(await get(`device_aliases/${N}`), undefined);
+  });
+
+  await check('W2 brauzer + bog\'langan raqam → web_qr_only, telefon asosiy bo\'lib qoladi', async () => {
+    const A = '998977100002';
+    await seedBound(A, H('f2a'));
+    const r = await check_({ phone: A, deviceFingerprintHash: H('f2b'), fingerprint: WEB() });
+    assert.strictEqual(r.status, 'web_qr_only');
+    assert.strictEqual((await get(`device_aliases/${A}`)).deviceFingerprintHash, H('f2a'));
+  });
+
+  await check('W3 telefon (android) oqimi o\'zgarmagan: bog\'langan qurilma → trusted token', async () => {
+    const A = '998977100003';
+    await seedBound(A, H('f3a'));
+    const r = await check_({ phone: A, deviceFingerprintHash: H('f3a'), fingerprint: FP() });
+    assert.notStrictEqual(r.status, 'web_qr_only');
+    assert.ok(r.customToken, 'telefon token oladi');
+  });
+
+  await check('W4 brauzer «Бу сизми?» / admin ko\'rigi so\'rovi yubora olmaydi → WEB_QR_ONLY', async () => {
+    const A = '998977100004';
+    await seedBound(A, H('f4a'));
+    await assert.rejects(fns.requestDeviceTransfer.run({ phone: A, deviceFingerprintHash: H('f4b'), fingerprint: WEB() }, anon()),
+      expectCode('failed-precondition', 'WEB_QR_ONLY'));
+    await assert.rejects(fns.requestDeviceAdminReview.run({ phone: A, deviceFingerprintHash: H('f4b'), fingerprint: WEB() }, anon()),
+      expectCode('failed-precondition', 'WEB_QR_ONLY'));
+    const reqs = await db.collection('device_transfer_requests').where('phone', '==', A).get();
+    assert.strictEqual(reqs.size, 0);
+  });
+
+  await check('W5 12-01 gacha brauzer so\'rovi: «Ҳа» ham, admin tasdig\'i ham → WEB_QR_ONLY, alias o\'zgarmaydi; rad etish mumkin', async () => {
+    const A = '998977100005';
+    await seedBound(A, H('f5a'));
+    const mk = async (channel) => (await db.collection('device_transfer_requests').add({
+      phone: A, fromHash: H('f5a'), toHash: H('f5b'), toFingerprint: WEB(), platform: 'web', channel,
+      status: 'pending', createdAt: admin.firestore.Timestamp.now(),
+      expiresAt: admin.firestore.Timestamp.fromMillis(Date.now() + 3600000),
+    })).id;
+    const peer = await mk('old_device_push');
+    await assert.rejects(fns.respondDeviceTransfer.run({ requestId: peer, approve: true, deviceFingerprintHash: H('f5a') }, ctxOf(A)),
+      expectCode('failed-precondition', 'WEB_QR_ONLY'));
+    const adm = await mk('admin_review');
+    await assert.rejects(fns.adminDecideDeviceApproval.run({ requestId: adm, approve: true }, ctxOf(ADMIN)),
+      expectCode('failed-precondition', 'WEB_QR_ONLY'));
+    assert.strictEqual((await get(`device_aliases/${A}`)).deviceFingerprintHash, H('f5a'));
+    assert.strictEqual(await get(`device_bindings/${H('f5b')}`), undefined);
+    const no = await fns.adminDecideDeviceApproval.run({ requestId: adm, approve: false }, ctxOf(ADMIN));
+    assert.strictEqual(no.status, 'rejected');
+  });
+
+  await check('W6 brauzerga bog\'lanib qolgan raqam: brauzer raqam bilan token olmaydi; telefon admin ko\'rigi bilan asosiyga qaytadi', async () => {
+    const A = '998977100006';
+    await seedBound(A, H('f6e'), WEB());
+    await db.doc(`device_bindings/${H('f6d')}`).set({ phone: '', previousPhone: A, deviceFingerprintHash: H('f6d'), fingerprint: FP() });
+    const r = await check_({ phone: A, deviceFingerprintHash: H('f6e'), fingerprint: WEB() });
+    assert.strictEqual(r.status, 'web_qr_only');
+    assert.strictEqual(r.customToken, undefined);
+    await assert.rejects(fns.createPhoneSession.run({ phone: A, deviceFingerprintHash: H('f6e') }, anon()),
+      expectCode('permission-denied', 'WEB_QR_ONLY'));
+    const rq = await fns.requestDeviceAdminReview.run({ phone: A, deviceFingerprintHash: H('f6d'), fingerprint: FP() }, anon());
+    assert.strictEqual(rq.status, 'pending');
+    const ok = await fns.adminDecideDeviceApproval.run({ requestId: rq.requestId, approve: true }, ctxOf(ADMIN));
+    assert.strictEqual(ok.status, 'approved');
+    assert.strictEqual((await get(`device_aliases/${A}`)).deviceFingerprintHash, H('f6d'));
+    assert.strictEqual((await get(`device_bindings/${H('f6d')}`)).phone, A);
+    assert.strictEqual((await get(`device_bindings/${H('f6e')}`)).phone, '', 'brauzer bog\'lanishi bo\'shatildi');
+  });
+
+  await check('W7 admin qo\'lda bog\'lash ham brauzer barmoq izli qurilmani bog\'lamaydi', async () => {
+    const A = '998977100007';
+    await db.doc(`users/${A}`).set({ role: 'user', name: 'W7' });
+    await db.doc(`device_bindings/${H('f7e')}`).set({ phone: '', deviceFingerprintHash: H('f7e'), fingerprint: WEB() });
+    await assert.rejects(
+      fns.adminManualApproveDeviceBinding.run({ adminPhone: ADMIN, phone: A, deviceFingerprintHash: H('f7e') }, ctxOf(ADMIN)),
+      (e) => (e.details || {}).code === 'WEB_QR_ONLY');
+    assert.strictEqual(await get(`device_aliases/${A}`), undefined);
   });
 
   const passed = results.filter(Boolean).length;

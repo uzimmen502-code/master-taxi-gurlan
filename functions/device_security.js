@@ -99,6 +99,11 @@ const MESSAGES = Object.freeze({
     uz_Latn: 'Sörov allaqaçon körib çiqilgan yoki muddati tugagan.',
     ru: 'Запрос уже рассмотрен или истёк.',
   },
+  WEB_QR_ONLY: {
+    uz_Cyrl: 'Компьютерда фақат телефондаги AVA орқали QR билан кирилади: Кабинет → «Компьютерда кириш».',
+    uz_Latn: 'Kompyuterda faqat telefondagi AVA orqali QR bilan kiriladi: Kabinet → «Kompyuterda kiriş».',
+    ru: 'На компьютере вход только по QR через AVA на телефоне: Кабинет → «Вход на компьютере».',
+  },
 });
 
 function messagesFor(code) {
@@ -198,6 +203,15 @@ function hashPrefix(hash) {
 function platformOf(fp) {
   const p = fpStr(fp, 'platform').toLowerCase();
   return ['android', 'ios', 'web'].includes(p) ? p : (p ? 'other' : '');
+}
+
+/**
+ * Brauzer barmoq izi (ega 2026-12-01): brauzer HECH QACHON raqamning asosiy qurilmasi bo'lmaydi —
+ * kompyuterga faqat telefondagi QR orqali kiriladi. Platformani klient yuboradi (§18): bu belgi
+ * faqat RAD ETISH uchun ishlatiladi, hech qachon ruxsat bermaydi.
+ */
+function isWebFingerprint(fp) {
+  return platformOf(fp) === 'web';
 }
 
 /** «Samsung SM-A515F», «Web · chrome · Win32». */
@@ -659,6 +673,9 @@ function attachDeviceSecurity(exports, deps) {
       if (!isValidFingerprintHash(toHash)) {
         throw new functions.https.HttpsError('invalid-argument', 'deviceFingerprintHash noto\'g\'ri');
       }
+      if (isWebFingerprint(fingerprint)) {
+        throw secError(functions, 'failed-precondition', 'WEB_QR_ONLY');
+      }
       const ipKey = ipKeyOf(context);
       const city = approxCityOf(context);
 
@@ -839,6 +856,10 @@ function attachDeviceSecurity(exports, deps) {
       const channel = String(req0.channel || CHANNEL_PEER);
       await sec.assertCanApproveFor({ callerUid, targetPhone: phone, storedPrivileged: req0.privileged === true });
       if (approve) {
+        // Eski (12-01 gacha) brauzer so'rovlari: tasdiqlab bo'lmaydi, faqat rad etiladi.
+        if (isWebFingerprint(req0.toFingerprint) || String(req0.platform || '') === 'web') {
+          throw secError(functions, 'failed-precondition', 'WEB_QR_ONLY');
+        }
         const denial = await sec.getDenial(phone, String(req0.toHash || ''));
         if (denial.blocked) {
           throw secError(functions, 'failed-precondition', 'DEVICE_DENIED_24H', { untilMs: denial.untilMs });
@@ -921,6 +942,7 @@ module.exports = {
   sameDeviceReinstall,
   hashPrefix,
   platformOf,
+  isWebFingerprint,
   deviceLabelOf,
   ipKeyOf,
   approxCityOf,

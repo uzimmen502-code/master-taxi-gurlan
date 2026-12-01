@@ -129,7 +129,7 @@ void main() {
   test('ҳамкор шакли: бирлик ихтиёрий — бўш → offer\'да йўқ (гуруҳники); маълум → юборилади; номаълум → smp_err_unit', () {
     ({Map<String, dynamic> offer, List<String> problems}) f(String unit) => smPartnerOfferFromForm(
           sku: 'oil-1', groupId: 'sunflower_oil', varietyId: 'std', varietyNames: _n('Оддий'), qualityNames: const {},
-          packLabel: '', price: '25000', stock: '5', status: 'active', unit: unit,
+          packLabel: '', price: '25000', stock: '5', status: 'active', unit: unit, imageUrls: const ['https://x/p.jpg'],
         );
     expect(f('').offer.containsKey('unit'), isFalse);
     expect(f('').problems, isEmpty);

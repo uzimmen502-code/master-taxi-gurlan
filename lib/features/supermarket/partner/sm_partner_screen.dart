@@ -23,7 +23,10 @@ import 'sm_partner_service.dart';
 /// Супермаркетга қўяди: қўлда (гуруҳ/нав/сифат/қадоқ/нарх/қолдиқ/ҳолат) ёки Excel. Харидор «AVA Супермаркет»ни
 /// кўради; модерациядан ўтгач сотувга чиқади. Тўлов кейинга қолдирилган (матнда айтилади).
 class SmPartnerScreen extends StatefulWidget {
-  const SmPartnerScreen({super.key, this.service, this.loadTaxonomy, this.pickFile, this.bulkImagesScreen});
+  const SmPartnerScreen({super.key, this.service, this.loadTaxonomy, this.pickFile, this.bulkImagesScreen, this.addPhotos});
+
+  /// Тест учун: расм танлаш+юклаш (сукут — галерея → Storage). Юкланган ҳаволалар қайтади.
+  final Future<List<String>> Function()? addPhotos;
 
   final SmPartnerService? service;
 
@@ -123,7 +126,7 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
   Future<void> _edit([SmPartnerOffer? o]) async {
     final saved = await showDialog<bool>(
       context: context,
-      builder: (_) => SmPartnerOfferDialog(service: _svc, taxonomy: _tx, initial: o),
+      builder: (_) => SmPartnerOfferDialog(service: _svc, taxonomy: _tx, initial: o, addPhotos: widget.addPhotos),
     );
     if (saved == true) await _load();
   }
@@ -253,7 +256,7 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
                             key: const ValueKey('smp_preview'),
                           ),
                           for (final r in _preview!.errorRows.take(20))
-                            Text('#${r.row} ${r.key}: ${r.errors.join(', ')}', style: const TextStyle(color: Colors.red, fontSize: 12)),
+                            Text('#${r.row} ${r.key}: ${r.errors.map((c) => c == 'PHOTO_REQUIRED' ? context.tr('smp_err_photo_required') : c).join(', ')}', style: const TextStyle(color: Colors.red, fontSize: 12)),
                           if (_preview!.canConfirm)
                             FilledButton(
                               key: const ValueKey('smp_confirm'),
@@ -303,8 +306,10 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
 
 /// Таклиф шакли (яратиш/таҳрирлаш). SKU — ҳамкорнинг ўз коди (ўзгармайди).
 class SmPartnerOfferDialog extends StatefulWidget {
-  const SmPartnerOfferDialog({super.key, required this.service, required this.taxonomy, this.initial});
+  const SmPartnerOfferDialog({super.key, required this.service, required this.taxonomy, this.initial, this.addPhotos});
 
+  /// Тест учун (сукут — галерея → Storage).
+  final Future<List<String>> Function()? addPhotos;
   final SmPartnerService service;
   final SmTaxonomy taxonomy;
   final SmPartnerOffer? initial;
@@ -405,6 +410,12 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
 
   /// Ҳақиқий суратлар (≤5) — мавжуд `wholesale_products/{sellerId}/` Storage йўли (ҳамкор = Улгуржи сотувчиси).
   Future<void> _addPhotos() async {
+    final hook = widget.addPhotos;
+    if (hook != null) {
+      final urls = await hook();
+      if (mounted) setState(() => _images.addAll(urls.take(5 - _images.length)));
+      return;
+    }
     final phone = (FirebaseAuth.instance.currentUser?.phoneNumber ?? '').replaceAll('+', '');
     if (phone.isEmpty) return;
     final picked = await ImagePicker().pickMultiImage(imageQuality: 85);

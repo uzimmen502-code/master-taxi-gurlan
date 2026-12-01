@@ -76,19 +76,19 @@ void main() {
   test('ҳамкор шакли: тўғри → сервер offer; хатолар калит билан', () {
     final ok = smPartnerOfferFromForm(
       sku: 'kart-1', groupId: 'potato', varietyId: 'red', varietyNames: _n('Қизил'), qualityNames: const {},
-      packLabel: '', price: '6 000', stock: '12,5', status: 'active',
+      packLabel: '', price: '6 000', stock: '12,5', status: 'active', imageUrls: const ['https://x/p.jpg'],
     );
     expect(ok.problems, isEmpty);
     expect(ok.offer, {
       'smGroupId': 'potato', 'smVariety': {'id': 'red', 'names': _n('Қизил')}, 'price': 6000, 'stock': 12.5, 'smStatus': 'active',
       // Эга 2026-11-29: тавсиф ва суратлар ҳар доим юборилади (ҳамкор ўчирса — серверда ҳам ўчсин).
-      'description': '', 'imageUrls': <String>[],
+      'description': '', 'imageUrls': <String>['https://x/p.jpg'],
     });
     final bad = smPartnerOfferFromForm(
       sku: 'a b', groupId: '', varietyId: 'Red!', varietyNames: const {'uz_Cyrl': 'x'}, qualityNames: const {'ru': 'x'},
       packLabel: '', price: '0', stock: '-1', status: 'zzz',
     );
-    expect(bad.problems.toSet(), {'smp_err_sku', 'smp_err_group', 'smp_err_variety_id', 'smp_err_variety_name', 'smp_err_quality', 'smp_err_price', 'smp_err_stock'});
+    expect(bad.problems.toSet(), {'smp_err_sku', 'smp_err_group', 'smp_err_variety_id', 'smp_err_variety_name', 'smp_err_quality', 'smp_err_price', 'smp_err_stock', 'smp_err_photo_required'});
   });
 
   testWidgets('экран: маҳсулот қўшиш → upsert, рўйхатда «Текширувда»; Excel: preview → confirm', (t) async {
@@ -102,6 +102,7 @@ void main() {
         service: svc,
         loadTaxonomy: () async => _tx,
         pickFile: () async => (name: 'p.xlsx', bytes: Uint8List.fromList([1, 2, 3])),
+        addPhotos: () async => ['https://x/p.jpg'],
       ),
     ));
     await t.pumpAndSettle();
@@ -119,9 +120,17 @@ void main() {
     }
     await t.enterText(find.byKey(const ValueKey('smp_f_price')), '6000');
     await t.enterText(find.byKey(const ValueKey('smp_f_stock')), '10');
+    // Эга 2026-12-01: расмсиз — сақланмайди (серверга юборилмайди).
+    await t.tap(find.byKey(const ValueKey('smp_f_save')));
+    await t.pumpAndSettle();
+    expect(svc.upserts, isEmpty);
+    expect(find.textContaining(d.tr('smp_err_photo_required')), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('smp_f_photos')));
+    await t.pumpAndSettle();
     await t.tap(find.byKey(const ValueKey('smp_f_save')));
     await t.pumpAndSettle();
     expect(svc.upserts.single.$1, 'kart-1');
+    expect(svc.upserts.single.$2['imageUrls'], ['https://x/p.jpg']);
     expect(svc.upserts.single.$2['price'], 6000);
     expect(find.byKey(const ValueKey('smp_offer_kart-1')), findsOneWidget);
     expect(find.textContaining(d.tr('smp_mod_pending')), findsOneWidget);

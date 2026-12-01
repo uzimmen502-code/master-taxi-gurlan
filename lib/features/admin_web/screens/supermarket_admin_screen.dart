@@ -262,8 +262,61 @@ class _SmOfferEditorDialogState extends State<SmOfferEditorDialog> {
   late final _price = TextEditingController(text: _o.price > 0 ? '${_o.price}' : '');
   final _purchase = TextEditingController();
   final _supplier = TextEditingController();
+  // Эга 2026-12-01: расм мажбурий (камида 1 та) — мавжуд `platform_images/` йўли (splash админи билан бир хил).
+  late final List<String> _images = [..._o.imageUrls];
+  bool _uploading = false;
   List<String> _errors = const [];
   bool _busy = false;
+
+  Future<void> _addPhoto() async {
+    setState(() => _uploading = true);
+    try {
+      final url = await widget.service.pickAndUploadOfferImage(_productId, _images.length);
+      if (url != null && mounted) setState(() => _images.add(url));
+    } catch (e) {
+      debugPrint('[SmAdmin] SM_ADMIN_PHOTO_UPLOAD_FAILED: $e');
+      if (mounted) setState(() => _errors = ['Расм юкланмади. Қайта уриниб кўринг.']);
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
+  }
+
+  Widget _photos() => Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            for (var i = 0; i < _images.length; i++)
+              Stack(children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Image.network(_images[i], width: 72, height: 72, fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => const SizedBox(width: 72, height: 72)),
+                ),
+                Positioned(
+                  right: 0,
+                  top: 0,
+                  child: InkWell(
+                    key: ValueKey('sm_admin_photo_remove_$i'),
+                    onTap: () => setState(() => _images.removeAt(i)),
+                    child: const CircleAvatar(radius: 11, child: Icon(Icons.close, size: 14)),
+                  ),
+                ),
+              ]),
+            if (_images.length < 10)
+              OutlinedButton.icon(
+                key: const ValueKey('sm_admin_photo_add'),
+                onPressed: _uploading ? null : _addPhoto,
+                icon: _uploading
+                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.add_a_photo_outlined),
+                label: const Text('Расм қўшиш (камида 1 та)'),
+              ),
+          ],
+        ),
+      );
 
   @override
   void initState() {
@@ -301,6 +354,7 @@ class _SmOfferEditorDialogState extends State<SmOfferEditorDialog> {
         stock: _stock.text.trim().isEmpty ? null : num.tryParse(_stock.text.trim().replaceAll(',', '.')),
         status: _status,
         price: int.tryParse(_price.text.trim().replaceAll(' ', '')) ?? 0,
+        imageUrls: List.of(_images),
       );
 
   Future<void> _save() async {
@@ -363,6 +417,7 @@ class _SmOfferEditorDialogState extends State<SmOfferEditorDialog> {
                   }
                 }),
               ),
+              _photos(),
               _f('name', 'Номи (бўш — «гуруҳ + нав»)', _name),
               _f('variety_id', 'Нав ID (лотин, масалан red)', _varietyId),
               _f('variety_cyr', 'Нав (uz_Cyrl)', _vCyr),

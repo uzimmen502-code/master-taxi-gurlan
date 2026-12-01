@@ -6255,6 +6255,7 @@
   "smp_err_packs": "Қадоқлар нотўғри: 6 тагача, ўсиш тартибида (масалан 1, 2, 5, 10)",
   "smp_err_min_qty": "Энг кам буюртма нотўғри",
   "smp_err_description": "Тавсиф жуда узун",
+  "smp_err_photo_required": "Камида 1 та расм юкланг",
   "smp_f_status": "Ҳолат",
   "smp_status_active": "Сотувда",
   "smp_status_out_of_stock": "Тугаган",

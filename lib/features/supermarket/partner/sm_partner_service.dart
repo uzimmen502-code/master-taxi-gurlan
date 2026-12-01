@@ -183,6 +183,8 @@ class SmFarmerOfferInfo {
     if (!packsOk) 'smp_err_packs',
     if (minQty.trim().isNotEmpty && (mq == null || mq <= 0)) 'smp_err_min_qty',
     if (description.length > 1000) 'smp_err_description',
+    // Эга 2026-12-01: камида 1 та расм мажбурий (сервер ҳам PHOTO_REQUIRED билан рад этади).
+    if (!imageUrls.any((u) => u.trim().isNotEmpty)) 'smp_err_photo_required',
   ];
   return (
     offer: {

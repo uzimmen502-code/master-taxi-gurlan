@@ -6255,6 +6255,7 @@
   "smp_err_packs": "Неверные фасовки: до 6, по возрастанию (например 1, 2, 5, 10)",
   "smp_err_min_qty": "Неверный минимальный заказ",
   "smp_err_description": "Слишком длинное описание",
+  "smp_err_photo_required": "Загрузите хотя бы 1 фото",
   "smp_f_status": "Статус",
   "smp_status_active": "В продаже",
   "smp_status_out_of_stock": "Нет в наличии",

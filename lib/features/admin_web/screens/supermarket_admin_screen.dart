@@ -18,7 +18,9 @@ import '../services/admin_supermarket_service.dart';
 import 'supermarket_import_admin_tab.dart';
 import 'supermarket_reports_admin_tab.dart';
 import 'supermarket_partners_admin_tab.dart';
+import 'supermarket_departments_admin_tab.dart';
 import 'supermarket_farmers_admin_tab.dart';
+
 
 export 'supermarket_import_admin_tab.dart';
 export 'supermarket_reports_admin_tab.dart';
@@ -43,7 +45,7 @@ class SupermarketAdminScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = service ?? AdminSupermarketService();
     return DefaultTabController(
-      length: 10,
+      length: 11,
       child: Column(
         children: [
           const TabBar(
@@ -52,6 +54,7 @@ class SupermarketAdminScreen extends StatelessWidget {
               Tab(text: 'Таклифлар'),
               Tab(text: 'Excel импорт'),
               Tab(text: 'Тоифалар ва гуруҳлар'),
+              Tab(text: 'Йўналишлар'),
               Tab(text: 'Буюртмалар'),
               Tab(text: 'Созламалар'),
               Tab(text: 'Харид режаси'),
@@ -66,6 +69,7 @@ class SupermarketAdminScreen extends StatelessWidget {
               SmOffersAdminTab(service: s),
               SmImportAdminTab(service: s),
               SmTaxonomyAdminTab(service: s),
+              SmDepartmentsAdminTab(service: s),
               SmOrdersAdminTab(service: s),
               SmSettingsAdminTab(service: s),
               SmProcurementAdminTab(service: s),

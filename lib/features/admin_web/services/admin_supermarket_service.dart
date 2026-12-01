@@ -15,6 +15,7 @@ import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/services.dart';
 
 import '../../bread/services/bread_image_storage.dart';
@@ -387,6 +388,43 @@ class AdminSupermarketService {
       bytes: f.bytes!,
       contentType: ext == 'png' ? 'image/png' : ext == 'webp' ? 'image/webp' : 'image/jpeg',
       index: index,
+    );
+  }
+
+  // ── Йўналишлар (эга 2026-12-01) ──
+
+  /// `adminSetSupermarketDepartments` — бутун рўйхат (тартиб `order` бўйича). Янги версия қайтади.
+  Future<int> saveDepartments(List<Map<String, dynamic>> departments, int expectedVersion) async {
+    final r = await _callData('adminSetSupermarketDepartments', {'departments': departments, 'expectedVersion': expectedVersion});
+    return (r['version'] as num?)?.toInt() ?? expectedVersion;
+  }
+
+  /// Сукут йўналиш номлари — иловадаги тил файлларидан (`sm_dept_<id>`), ягона манба; топилмаса — бўш.
+  Future<Map<String, String>> defaultDepartmentNames(String id) async {
+    final out = <String, String>{};
+    for (final lang in const ['uz_Cyrl', 'uz_Latn', 'ru']) {
+      try {
+        final m = jsonDecode(await rootBundle.loadString('assets/lang/$lang.json'));
+        final v = m is Map ? m['sm_dept_$id'] : null;
+        if (v is String && v.trim().isNotEmpty) out[lang] = v.trim();
+      } catch (e) {
+        debugPrint('[SmAdmin] SM_DEPT_DEFAULT_NAME_FAILED $lang: $e');
+      }
+    }
+    return out;
+  }
+
+  /// Йўналиш расми: файл танлаш → `platform_images/` (таклиф расми билан бир йўл). Бекор — `null`.
+  Future<String?> pickAndUploadDepartmentImage(String departmentId) async {
+    final res = await FilePicker.platform.pickFiles(type: FileType.image, withData: true);
+    final f = res?.files.single;
+    if (f?.bytes == null) return null;
+    final ext = (f!.extension ?? 'jpg').toLowerCase();
+    return BreadImageStorage().uploadPlatformImage(
+      docId: 'sm_dept_$departmentId',
+      bytes: f.bytes!,
+      contentType: ext == 'png' ? 'image/png' : ext == 'webp' ? 'image/webp' : 'image/jpeg',
+      index: 0,
     );
   }
 

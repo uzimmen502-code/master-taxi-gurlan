@@ -142,6 +142,25 @@ class SmDepartment {
 
   bool get isOpen => categoryIds.isNotEmpty;
 
+  /// Сервер шакли (`adminSetSupermarketDepartments`): бўш icon/imageUrl юборилмайди.
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'order': order,
+        'names': names,
+        if (icon.isNotEmpty) 'icon': icon,
+        if (imageUrl.isNotEmpty) 'imageUrl': imageUrl,
+        'categoryIds': categoryIds,
+      };
+
+  SmDepartment copyWith({int? order, Map<String, String>? names, String? imageUrl, List<String>? categoryIds}) => SmDepartment(
+        id: id,
+        order: order ?? this.order,
+        names: names ?? this.names,
+        icon: icon,
+        imageUrl: imageUrl ?? this.imageUrl,
+        categoryIds: categoryIds ?? this.categoryIds,
+      );
+
   static SmDepartment? fromMap(Object? raw) {
     if (raw is! Map) return null;
     final id = _str(raw['id']);

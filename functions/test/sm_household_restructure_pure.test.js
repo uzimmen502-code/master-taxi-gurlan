@@ -55,7 +55,7 @@ check('R3 «Бир марталик идишлар» фақат битта жо�
   for (const c of p.categories) for (const g of c.groups) for (const x of g.pairs || []) assert.ok(ids.has(x), `${g.id} -> ${x}`);
 });
 
-check('R4 намуналар: 15 та кўчади (гели/совун/қопқоқ/қўлқоп), «Гугурт» яширилади; гуруҳи сақланганлари — фақат категория', () => {
+check('R4 намуналар: 15 та кўчади (гели/совун/қопқоқ/қўлқоп), «Гугурт» — қўлқоплар гуруҳига; гуруҳи сақланганлари — фақат категория', () => {
   const p = planHouseholdRestructure(PROD, DEFS, PROD_OFFERS);
   assert.strictEqual(p.moves.length, 15);
   const m = Object.fromEntries(p.moves.map((x) => [x.id, x.after]));
@@ -64,7 +64,7 @@ check('R4 намуналар: 15 та кўчади (гели/совун/қопқ
   assert.deepStrictEqual(m.NYvMoQsnI7kLK7n9HBE3, { smGroupId: 'laundry_soap', smCategoryId: 'laundry_care' });
   assert.deepStrictEqual(m['97mbmz9UPsWs81yFuoGU'], { smGroupId: 'toilet_paper', smCategoryId: 'paper_disposable' });
   assert.deepStrictEqual(m.B1cbjZOnfittPY7UB07N, { smGroupId: 'food_storage', smCategoryId: 'kitchen_tools' });
-  assert.deepStrictEqual(m.U7hCYU5jMZ5hVWIlWn3L, { smGroupId: 'household_gloves', smCategoryId: 'household_goods', smStatus: 'hidden' });
+  assert.deepStrictEqual(m.U7hCYU5jMZ5hVWIlWn3L, { smGroupId: 'household_gloves', smCategoryId: 'household_goods' }, 'эга: яширилмайди');
 });
 
 check('R5 етим таклиф (ўчадиган гуруҳда, кўчириш йўқ) — режа рад этади; кўчириш мақсади йўқ — муаммо', () => {

@@ -109,13 +109,13 @@
     ]}
   ],
   "offerMoves": {
-    "_comment": "Эски household намуналари (prod, 2026-12-01 ўқилди). Гуруҳи ўзгармайдиганларда фақат smCategoryId янгиланади. «Гугурт» — мос гуруҳ йўқ: яширилади (smStatus hidden; эга кейин ҳал қилади).",
+    "_comment": "Эски household намуналари (prod, 2026-12-01 ўқилди). Гуруҳи ўзгармайдиганларда фақат smCategoryId янгиланади. «Гугурт» — эга 2026-12-01: «Хўжалик қўлқоплари»га (яширилмайди).",
     "1Q66QvFx1U4TAvIrmP9Q": { "group": "laundry_gel" },
     "55v7KilRuDMECmJT9KIq": { "group": "laundry_gel" },
     "SHK6j0g93weqhyMlJS7i": { "group": "laundry_gel" },
     "NYvMoQsnI7kLK7n9HBE3": { "group": "laundry_soap" },
     "B1cbjZOnfittPY7UB07N": { "group": "food_storage" },
     "bfF7EYZgfBQEdbC0y5BZ": { "group": "household_gloves" },
-    "U7hCYU5jMZ5hVWIlWn3L": { "group": "household_gloves", "hide": true }
+    "U7hCYU5jMZ5hVWIlWn3L": { "group": "household_gloves" }
   }
 }

@@ -30,11 +30,12 @@ class SmCoverImage extends StatelessWidget {
 
 /// Витринадаги гуруҳ плиткаси: расм, ном, «N та таклиф», «X дан» (ёки «Намуна» / «Тез орада»).
 class SmGroupTile extends StatelessWidget {
-  const SmGroupTile({super.key, required this.group, required this.summary, required this.lang, required this.onTap});
+  const SmGroupTile({super.key, required this.id, required this.title, required this.summary, required this.onTap});
 
-  final SmGroup group;
+  /// Калит учун: гуруҳ id'си ёки аралаш категория учун «cat_» + id.
+  final String id;
+  final String title;
   final SmGroupSummary summary;
-  final String lang;
   final VoidCallback onTap;
 
   @override
@@ -50,7 +51,7 @@ class SmGroupTile extends StatelessWidget {
       priceLine = context.tr(summary.samplesOnly ? 'sm_sample_badge' : 'sm_out_of_stock');
     }
     return Material(
-      key: ValueKey('sm_tile_${group.id}'),
+      key: ValueKey('sm_tile_$id'),
       color: empty ? c.surface2 : c.surface,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: c.line)),
@@ -68,18 +69,18 @@ class SmGroupTile extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(group.name(lang),
-                      maxLines: 1,
+                  Text(title,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: empty ? c.ink2 : c.ink)),
                   if (!empty)
                     Text(context.tr('sm_offers_count').replaceAll('{n}', '${summary.count}'),
-                        key: ValueKey('sm_tile_count_${group.id}'),
+                        key: ValueKey('sm_tile_count_$id'),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontSize: 12, color: c.ink2)),
                   Text(priceLine,
-                      key: ValueKey('sm_tile_price_${group.id}'),
+                      key: ValueKey('sm_tile_price_$id'),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -108,8 +109,11 @@ class SmShowcaseOfferCard extends StatelessWidget {
     required this.now,
     required this.onOpen,
     required this.onQuickAdd,
+    this.groupLabel = '',
   });
 
+  /// Аралаш категорияда (эга 2026-12-01): карточка тепасида кичик гуруҳ номи («Тиш пасталари»).
+  final String groupLabel;
   final SmOffer offer;
   final String groupName;
   final String lang;
@@ -170,6 +174,12 @@ class SmShowcaseOfferCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (groupLabel.isNotEmpty)
+                    Text(groupLabel,
+                        key: ValueKey('sm_card_group_${o.id}'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: small),
                   Text.rich(
                     TextSpan(children: [
                       TextSpan(

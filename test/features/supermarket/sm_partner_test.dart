@@ -181,4 +181,36 @@ void main() {
       expect(RegExp(r"o'|g'|sh|ch", caseSensitive: false).hasMatch('${latn[k]}'), isFalse, reason: k);
     }
   });
+
+  testWidgets('шакл (эга 2026-12-01): аввал категория — гуруҳлар фақат шу категориядан; гуруҳ танланса категория ўзи', (t) async {
+    await t.binding.setSurfaceSize(const Size(800, 2000));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    final tx = SmTaxonomy.fromMap({
+      'categories': [
+        {'id': 'vegetables', 'order': 1, 'icon': 'vegetables', 'names': _n('Сабзавот'), 'groups': [
+          {'id': 'potato', 'order': 1, 'names': _n('Картошка'), 'unit': 'kg', 'step': 1, 'weighed': true, 'synonyms': []},
+        ]},
+        {'id': 'personal_hygiene', 'order': 2, 'icon': 'hygiene', 'mixed': true, 'names': _n('Шахсий гигиена'), 'groups': [
+          {'id': 'soap', 'order': 1, 'names': _n('Совунлар'), 'unit': 'piece', 'step': 1, 'weighed': false, 'synonyms': []},
+          {'id': 'toothpaste', 'order': 2, 'names': _n('Тиш пасталари'), 'unit': 'piece', 'step': 1, 'weighed': false, 'synonyms': []},
+        ]},
+      ],
+    });
+    await t.pumpWidget(l10nApp(
+      delegate: JsonL10nDelegate(),
+      home: Scaffold(body: SmPartnerOfferDialog(service: _FakePartner(), taxonomy: tx)),
+    ));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('smp_f_category')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Шахсий гигиена').last);
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('smp_f_group_personal_hygiene')));
+    await t.pumpAndSettle();
+    expect(find.text('Тиш пасталари'), findsWidgets);
+    expect(find.text('Картошка'), findsNothing, reason: 'бошқа категория гуруҳи кўринмайди');
+    await t.tap(find.text('Тиш пасталари').last);
+    await t.pumpAndSettle();
+    expect(t.widget<DropdownButtonFormField<String>>(find.byKey(const ValueKey('smp_f_group_personal_hygiene'))).initialValue, 'toothpaste');
+  });
 }

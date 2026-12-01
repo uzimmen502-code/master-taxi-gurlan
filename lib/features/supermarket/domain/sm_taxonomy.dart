@@ -90,7 +90,12 @@ class SmCategory {
     required this.icon,
     required this.names,
     required this.groups,
+    this.mixed = false,
   });
+
+  /// Эга 2026-12-01: харидорга категория ичидаги барча гуруҳ таклифлари битта аралаш рўйхатда (гуруҳ чиплари билан);
+  /// ҳамкор барибир аниқ гуруҳни танлайди. Сервер `mixed` (ихтиёрий).
+  final bool mixed;
 
   final String id;
   final int order;
@@ -116,6 +121,7 @@ class SmCategory {
       icon: _str(raw['icon']),
       names: smNames(raw['names']),
       groups: List.unmodifiable(groups),
+      mixed: raw['mixed'] == true,
     );
   }
 }
@@ -180,11 +186,24 @@ class SmDepartment {
   }
 }
 
-/// Сервер `departments` бермаса (ҳозирги prod v2) — эга 2026-12-01 рўйхати: «Озиқ-овқат» = `household`'дан бошқа
-/// барча категориялар; `household` («Уй-рўзғор ва гигиена») → «Уй-рўзғор буюмлари» (INFERRED, эга тасдиғи
-/// кутилмоқда); қолганлари категорияси пайдо бўлгунча «Тез орада». Номлар — lang `sm_dept_<id>`.
+/// Сервер `departments` бермаса — эга 2026-12-01 рўйхати (Б вариант, CONFIRMED): озиқ-овқат бўлмаган категориялар
+/// [kSmDefaultNonFoodCategories] бўйича; «Озиқ-овқат» = қолган барча категориялар; категорияси йўқ йўналиш — «Тез орада».
+/// Номлар — lang `sm_dept_<id>`. Админ «Йўналишлар» табида сақлагач — сервер рўйхати ишлатилади.
 const kSmDepartmentIds = ['food', 'household_chem', 'hygiene_kids', 'home_goods', 'perfume'];
 const kSmHouseholdCategoryId = 'household';
+const kSmDefaultNonFoodCategories = <String, List<String>>{
+  'hygiene_kids': ['personal_hygiene', 'baby_care'],
+  'household_chem': ['laundry_care', 'home_cleaning'],
+  'home_goods': [
+    kSmHouseholdCategoryId,
+    'paper_disposable',
+    'cookware',
+    'kitchen_tools',
+    'household_goods',
+    'home_textile',
+    'small_appliances',
+  ],
+};
 
 class SmTaxonomy {
   SmTaxonomy({required this.version, required List<SmCategory> categories, List<SmDepartment> departments = const []})
@@ -218,17 +237,19 @@ class SmTaxonomy {
           ),
       ];
     }
+    final nonFood = {for (final ids in kSmDefaultNonFoodCategories.values) ...ids};
     return [
       for (final (i, id) in kSmDepartmentIds.indexed)
         SmDepartment(
           id: id,
           order: i,
           icon: id,
-          categoryIds: switch (id) {
-            'food' => [for (final c in categories) if (c.id != kSmHouseholdCategoryId) c.id],
-            'home_goods' => [if (known.contains(kSmHouseholdCategoryId)) kSmHouseholdCategoryId],
-            _ => const [],
-          },
+          categoryIds: id == 'food'
+              ? [for (final c in categories) if (!nonFood.contains(c.id)) c.id]
+              : [
+                  for (final c in categories)
+                    if ((kSmDefaultNonFoodCategories[id] ?? const <String>[]).contains(c.id)) c.id,
+                ],
         ),
     ];
   }

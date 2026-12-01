@@ -296,29 +296,8 @@ class _SmGroupScreenState extends State<SmGroupScreen> {
 
   /// Карточка босилса — мавжуд батафсил карточка (миқдор танлаш билан) пастдан очилади. Тўлиқ маълумот
   /// экрани — 3-қадам.
-  void _openOfferSheet(SmOffer o, String lang) {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      builder: (sheet) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-        child: SingleChildScrollView(
-          child: SmOfferCard(
-            key: ValueKey('sm_sheet_offer_${o.id}'),
-            offer: o,
-            groupName: widget.group.name(lang),
-            lang: lang,
-            onAdd: (qty) {
-              Navigator.of(sheet).pop();
-              _onAdd(o, qty, lang);
-            },
-          ),
-        ),
-      ),
-    );
-  }
+  void _openOfferSheet(SmOffer o, String lang) =>
+      smShowOfferSheet(context, offer: o, groupName: widget.group.name(lang), lang: lang, onAdd: (qty) => _onAdd(o, qty, lang));
 
   /// Деҳқон режими: шартномали деҳқонлар (нав → вилоятга етказиладиган + мавжуд → 1 кг нархи ўсиши), кейин
   /// «Бошқа сотувчилар» (шартномасиз/оддий таклифлар — алоҳида, эга: қайта сотувчи мақоми алоҳида).
@@ -421,20 +400,63 @@ class _SmGroupScreenState extends State<SmGroupScreen> {
       Navigator.of(context).pop();
       return;
     }
-    c.addToCart(o.id, qtyMilli);
-    final name = o.varietyNames.isNotEmpty ? o.varietyName(lang) : widget.group.name(lang);
-    final unit = smUnitLabel(context, o.unit);
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(
-        key: const ValueKey('sm_added_snack'),
-        content: Text(context
-            .tr('sm_added_to_cart')
-            .replaceAll('{name}', name)
-            .replaceAll('{qty}', '${smFormatQty(qtyMilli)} $unit'.trim())),
-        action: SnackBarAction(label: context.tr('cart'), onPressed: () => smOpenCart(context, c)),
-      ));
+    smAddToCartWithSnack(context, c, o, qtyMilli, groupName: widget.group.name(lang), lang: lang);
   }
+}
+
+/// Саватга қўшиш + «… саватга қўшилди» (Сават тугмаси билан). Гуруҳ ва аралаш категория экранлари учун умумий.
+void smAddToCartWithSnack(
+  BuildContext context,
+  SupermarketController c,
+  SmOffer o,
+  int qtyMilli, {
+  required String groupName,
+  required String lang,
+}) {
+  c.addToCart(o.id, qtyMilli);
+  final name = o.varietyNames.isNotEmpty ? o.varietyName(lang) : (o.name.isNotEmpty ? o.name : groupName);
+  final unit = smUnitLabel(context, o.unit);
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(
+      key: const ValueKey('sm_added_snack'),
+      content: Text(context
+          .tr('sm_added_to_cart')
+          .replaceAll('{name}', name)
+          .replaceAll('{qty}', '${smFormatQty(qtyMilli)} $unit'.trim())),
+      action: SnackBarAction(label: context.tr('cart'), onPressed: () => smOpenCart(context, c)),
+    ));
+}
+
+/// Карточка босилса — батафсил карточка (миқдор танлаш билан) пастдан. Тўлиқ маълумот экрани — 3-қадам.
+void smShowOfferSheet(
+  BuildContext context, {
+  required SmOffer offer,
+  required String groupName,
+  required String lang,
+  required ValueChanged<int> onAdd,
+}) {
+  showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    showDragHandle: true,
+    builder: (sheet) => Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+      child: SingleChildScrollView(
+        child: SmOfferCard(
+          key: ValueKey('sm_sheet_offer_${offer.id}'),
+          offer: offer,
+          groupName: groupName,
+          lang: lang,
+          onAdd: (qty) {
+            Navigator.of(sheet).pop();
+            onAdd(qty);
+          },
+        ),
+      ),
+    ),
+  );
 }
 
 /// Битта таклиф: сифат/қадоқ/партия ёрлиғи, нарх/бирлик, пакетда бирлик нархи, миқдор, сатр суммаси.

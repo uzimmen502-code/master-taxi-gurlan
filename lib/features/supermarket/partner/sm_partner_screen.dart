@@ -322,6 +322,8 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
   late final SmPartnerOffer? _o = widget.initial;
   late final _sku = TextEditingController(text: _o?.sku ?? '');
   late String _group = _o?.groupId ?? '';
+  // Эга 2026-12-01: аввал категория, кейин гуруҳ (173 гуруҳни битта рўйхатда эмас). Гуруҳ танланса — категория ўзи.
+  late String _cat = widget.taxonomy.group(_group)?.categoryId ?? '';
   late final _varId = TextEditingController(text: _o?.varietyId ?? '');
   late final Map<String, TextEditingController> _var = {
     for (final l in const ['uz_Cyrl', 'uz_Latn', 'ru']) l: TextEditingController(text: _o?.varietyNames[l] ?? ''),
@@ -481,12 +483,33 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: DropdownButtonFormField<String>(
-                key: const ValueKey('smp_f_group'),
+                key: const ValueKey('smp_f_category'),
+                initialValue: widget.taxonomy.categories.any((x) => x.id == _cat) ? _cat : null,
+                isExpanded: true,
+                decoration: InputDecoration(labelText: context.tr('smp_f_category'), border: const OutlineInputBorder(), isDense: true),
+                items: [for (final x in widget.taxonomy.categories) DropdownMenuItem(value: x.id, child: Text(x.name(lang)))],
+                onChanged: (v) => setState(() {
+                  _cat = v ?? '';
+                  if (widget.taxonomy.group(_group)?.categoryId != _cat) _group = '';
+                }),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: DropdownButtonFormField<String>(
+                // Категория ўзгарса — рўйхат янгидан қурилади (initialValue фақат биринчи марта ўқилади).
+                key: ValueKey(_cat.isEmpty ? 'smp_f_group' : 'smp_f_group_$_cat'),
                 initialValue: groups.any((g) => g.id == _group) ? _group : null,
                 isExpanded: true,
                 decoration: InputDecoration(labelText: context.tr('smp_f_group'), border: const OutlineInputBorder(), isDense: true),
-                items: [for (final g in groups) DropdownMenuItem(value: g.id, child: Text(g.name(lang)))],
-                onChanged: (v) => setState(() => _group = v ?? ''),
+                items: [
+                  for (final g in groups)
+                    if (_cat.isEmpty || g.categoryId == _cat) DropdownMenuItem(value: g.id, child: Text(g.name(lang))),
+                ],
+                onChanged: (v) => setState(() {
+                  _group = v ?? '';
+                  _cat = widget.taxonomy.group(_group)?.categoryId ?? _cat;
+                }),
               ),
             ),
             _tf('variety_id', context.tr('smp_f_variety_id'), _varId),

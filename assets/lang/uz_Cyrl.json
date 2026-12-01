@@ -6212,6 +6212,7 @@
   "smp_err_stock": "Қолдиқ — 0 ёки мусбат сон",
   "smp_f_sku": "Маҳсулот коди (SKU)",
   "smp_f_group": "Гуруҳ",
+  "smp_f_category": "Категория",
   "smp_f_variety_id": "Нав коди (лотин)",
   "smp_f_variety": "Нав номи",
   "smp_f_quality": "Сифат (ихтиёрий)",

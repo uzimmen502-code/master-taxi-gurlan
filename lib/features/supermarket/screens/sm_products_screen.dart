@@ -11,6 +11,7 @@ import '../widgets/sm_showcase_widgets.dart';
 import '../widgets/sm_widgets.dart';
 import 'sm_category_screen.dart';
 import 'sm_group_screen.dart';
+import 'sm_mixed_category_screen.dart';
 import 'supermarket_home_screen.dart';
 
 /// «Маҳсулотлар» витринаси (эга 2026-12-01; аввалги «Тезкор харид» ўрнида): мижоз супермаркетнинг барча
@@ -41,8 +42,17 @@ class _SmProductsScreenState extends State<SmProductsScreen> {
     super.dispose();
   }
 
-  void _openGroup(SmGroup g) => Navigator.of(context)
-      .push(MaterialPageRoute<void>(builder: (_) => SmGroupScreen(controller: widget.controller, group: g)));
+  /// Гуруҳ: аралаш категорияда — категория рўйхати шу гуруҳ чипи билан (эга 2026-12-01), акс ҳолда гуруҳ экрани.
+  void _openGroup(SmGroup g) {
+    final cat = widget.controller.taxonomy.category(g.categoryId);
+    Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => cat != null && cat.mixed
+            ? SmMixedCategoryScreen(controller: widget.controller, category: cat, initialGroupId: g.id)
+            : SmGroupScreen(controller: widget.controller, group: g)));
+  }
+
+  void _openMixed(SmCategory cat) => Navigator.of(context)
+      .push(MaterialPageRoute<void>(builder: (_) => SmMixedCategoryScreen(controller: widget.controller, category: cat)));
 
   void _openCategory(SmCategory cat) => Navigator.of(context)
       .push(MaterialPageRoute<void>(builder: (_) => SmCategoryScreen(controller: widget.controller, category: cat)));
@@ -92,14 +102,17 @@ class _SmProductsScreenState extends State<SmProductsScreen> {
                 ),
               if (searching)
                 ..._grid(context, _searchIn(cats), lang, keyPrefix: 'search')
-              else
-                for (final cat in shown) ...[
+              else ...[
+                // Аралаш категориялар (эга 2026-12-01) — гуруҳ плиткалари эмас, битта категория плиткаси.
+                if (shown.any((x) => x.mixed)) _mixedGrid(context, [for (final x in shown) if (x.mixed) x], lang),
+                for (final cat in shown.where((x) => !x.mixed)) ...[
                   SliverPadding(
                     padding: const EdgeInsets.fromLTRB(16, 8, 8, 4),
                     sliver: SliverToBoxAdapter(child: _sectionHeader(context, cat, lang)),
                   ),
                   ..._grid(context, c.catalogGroups(cat), lang, keyPrefix: cat.id),
                 ],
+              ],
               const SliverToBoxAdapter(child: SizedBox(height: 24)),
             ],
           );
@@ -140,15 +153,15 @@ class _SmProductsScreenState extends State<SmProductsScreen> {
             maxCrossAxisExtent: 160,
             mainAxisSpacing: 8,
             crossAxisSpacing: 8,
-            childAspectRatio: 0.7,
+            childAspectRatio: 0.64,
           ),
           delegate: SliverChildBuilderDelegate(
             (context, i) {
               final g = groups[i];
               return SmGroupTile(
-                group: g,
+                id: g.id,
+                title: g.name(lang),
                 summary: smGroupSummary(c.offersByGroup[g.id] ?? const <SmOffer>[]),
-                lang: lang,
                 onTap: () => _openGroup(g),
               );
             },
@@ -157,6 +170,30 @@ class _SmProductsScreenState extends State<SmProductsScreen> {
         ),
       ),
     ];
+  }
+
+  Widget _mixedGrid(BuildContext context, List<SmCategory> cats, String lang) {
+    final c = widget.controller;
+    return SliverPadding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+      sliver: SliverGrid(
+        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+          maxCrossAxisExtent: 160,
+          mainAxisSpacing: 8,
+          crossAxisSpacing: 8,
+          childAspectRatio: 0.64,
+        ),
+        delegate: SliverChildBuilderDelegate(
+          (context, i) => SmGroupTile(
+            id: 'cat_${cats[i].id}',
+            title: cats[i].name(lang),
+            summary: smCategorySummary(cats[i], c.offersByGroup),
+            onTap: () => _openMixed(cats[i]),
+          ),
+          childCount: cats.length,
+        ),
+      ),
+    );
   }
 
   Widget _sectionHeader(BuildContext context, SmCategory cat, String lang) {

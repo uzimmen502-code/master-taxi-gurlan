@@ -1,5 +1,7 @@
+import '../../../core/utils/catalog_search.dart';
 import 'sm_offer.dart';
 import 'sm_qty.dart';
+import 'sm_taxonomy.dart';
 
 /// «Маҳсулотлар» витринаси (эга 2026-12-01, 1-қадам): мижоз барча таклифларни кўриб, солиштириб, ишонч билан
 /// танлайди. Бу файл — соф ҳисоб (UI'сиз): гуруҳ хулосаси, саралаш, нарх янгиланган вақти, тез қўшиш миқдори.
@@ -92,3 +94,37 @@ bool smLowStock(SmOffer o) {
   final s = o.stockMilli;
   return o.available && s != null && s < o.minOrderMilli * 10;
 }
+
+/// Аралаш категория (эга 2026-12-01, [SmCategory.mixed]): категориядаги БАРЧА гуруҳ таклифлари битта рўйхатда.
+/// [groupId] — гуруҳ чипи (`null` — барчаси); [query] — таклиф номи/нави ва гуруҳ номи/синонимлари бўйича.
+/// Тартиб [smShowcaseOffers] билан бир хил (сотиладиганлар аввал, нарх бўйича).
+List<SmOffer> smMixedOffers(
+  SmCategory category,
+  Map<String, List<SmOffer>> offersByGroup, {
+  String? groupId,
+  String query = '',
+  SmOfferSort sort = SmOfferSort.priceAsc,
+}) {
+  final q = query.trim();
+  final all = <SmOffer>[];
+  for (final g in category.groups) {
+    if (groupId != null && g.id != groupId) continue;
+    for (final o in offersByGroup[g.id] ?? const <SmOffer>[]) {
+      if (q.isNotEmpty && !CatalogSearch.matches(q, [o.name, ...o.varietyNames.values, ...g.names.values, ...g.synonyms])) {
+        continue;
+      }
+      all.add(o);
+    }
+  }
+  return smShowcaseOffers(all, sort: sort);
+}
+
+/// Категория хулосаси (аралаш категория плиткаси): барча гуруҳлар таклифлари бўйича.
+SmGroupSummary smCategorySummary(SmCategory category, Map<String, List<SmOffer>> offersByGroup) =>
+    smGroupSummary([for (final g in category.groups) ...?offersByGroup[g.id]]);
+
+/// Аралаш категориядаги таклифи бор гуруҳлар (чиплар учун, таксономия тартибида).
+List<SmGroup> smGroupsWithOffers(SmCategory category, Map<String, List<SmOffer>> offersByGroup) => [
+      for (final g in category.groups)
+        if ((offersByGroup[g.id] ?? const <SmOffer>[]).any((o) => o.visible)) g,
+    ];

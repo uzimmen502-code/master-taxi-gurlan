@@ -246,6 +246,7 @@ class _SmOfferEditorDialogState extends State<SmOfferEditorDialog> {
   late final String _productId = widget.offer?.id ?? widget.service.newProductId();
   late final _name = TextEditingController(text: widget.offer?.name ?? '');
   late String _group = _o.groupId;
+  late String _cat = widget.taxonomy.group(_group)?.categoryId ?? '';
   late String _unit = _o.unit.isEmpty ? 'kg' : _o.unit;
   late String _status = smStatusWire(_o.status);
   late bool _weighed = _o.weighed;
@@ -405,14 +406,31 @@ class _SmOfferEditorDialogState extends State<SmOfferEditorDialog> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              // Эга 2026-12-01: аввал категория, кейин гуруҳ; гуруҳ танланса — категория ўзи.
               DropdownButtonFormField<String>(
-                key: const ValueKey('sm_admin_group'),
+                key: const ValueKey('sm_admin_category'),
+                initialValue: widget.taxonomy.categories.any((x) => x.id == _cat) ? _cat : null,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Категория', border: OutlineInputBorder(), isDense: true),
+                items: [for (final x in widget.taxonomy.categories) DropdownMenuItem(value: x.id, child: Text(x.name('uz_Cyrl')))],
+                onChanged: (v) => setState(() {
+                  _cat = v ?? '';
+                  if (widget.taxonomy.group(_group)?.categoryId != _cat) _group = '';
+                }),
+              ),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                key: ValueKey(_cat.isEmpty ? 'sm_admin_group' : 'sm_admin_group_$_cat'),
                 initialValue: groups.any((g) => g.id == _group) ? _group : null,
                 isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Гуруҳ', border: OutlineInputBorder(), isDense: true),
-                items: [for (final g in groups) DropdownMenuItem(value: g.id, child: Text(g.name('uz_Cyrl')))],
+                items: [
+                  for (final g in groups)
+                    if (_cat.isEmpty || g.categoryId == _cat) DropdownMenuItem(value: g.id, child: Text(g.name('uz_Cyrl'))),
+                ],
                 onChanged: (v) => setState(() {
                   _group = v ?? _group;
+                  _cat = widget.taxonomy.group(_group)?.categoryId ?? _cat;
                   final g = widget.taxonomy.group(_group);
                   if (g != null) {
                     _unit = g.unit;

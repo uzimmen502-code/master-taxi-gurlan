@@ -288,6 +288,20 @@ check('P14 0.01 % аниқлик (эга 2026-11-28): weighHoldBps / courierPayo
   assert.strictEqual(sm.applyWeights(r.lines, [{ productId: 'beef', actualQty: 1.687 }], { bps: 1250, rounding: 'half_up' }).ok, true);
 });
 
+check('P15 расм мажбурий (эга 2026-12-01): юборилган расм ёки эски расм; бўш рўйхат/бўш ҳавола — йўқ', () => {
+  const U = 'https://x/a.jpg';
+  assert.strictEqual(sm.offerHasPhoto({ imageUrls: [U], imageUrl: U }, null), true, 'янги таклиф расм билан');
+  assert.strictEqual(sm.offerHasPhoto({}, null), false, 'янги таклиф расмсиз');
+  assert.strictEqual(sm.offerHasPhoto({ imageUrls: [], imageUrl: '' }, null), false, 'бўш');
+  assert.strictEqual(sm.offerHasPhoto({}, { imageUrl: U }), true, 'таҳрир: расм юборилмади — эскиси қолади');
+  assert.strictEqual(sm.offerHasPhoto({}, { imageUrls: [U] }), true);
+  assert.strictEqual(sm.offerHasPhoto({ imageUrls: [], imageUrl: '' }, { imageUrl: U }), false, 'таҳрир: расм ўчирилди');
+  assert.strictEqual(sm.offerHasPhoto({}, { imageUrl: '' }), false, 'эски расмсиз таклифни таҳрирлаш — расм керак');
+  assert.strictEqual(sm.offerHasPhoto({ imageUrls: ['', U] }, null), true);
+  assert.strictEqual(sm.messagesOf('PHOTO_REQUIRED').uz_Cyrl.length > 0, true, '3 тилли матн бор');
+  assert.ok(sm.messagesOf('PHOTO_REQUIRED').uz_Latn && sm.messagesOf('PHOTO_REQUIRED').ru);
+});
+
 const passed = results.filter(Boolean).length;
 console.log(`\n${passed}/${results.length} passed`);
 process.exit(passed === results.length ? 0 : 1);

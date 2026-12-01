@@ -4,6 +4,8 @@
  *   firebase emulators:exec --only firestore --project demo-supermarket3 "node test/supermarket_reports_cf.test.js"
  */
 'use strict';
+// Эга 2026-12-01: таклифда камида 1 та расм мажбурий — тест таклифлари расм билан.
+const TEST_IMG = 'https://img.test/offer.jpg';
 const assert = require('assert');
 
 process.env.FIRESTORE_EMULATOR_HOST = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:18080';
@@ -78,8 +80,8 @@ async function main() {
   await call('adminSetSupermarketTaxonomy', { taxonomy: TAX2, expectedVersion: 0 }, ADMIN);
   await call('adminSetSupermarketSettings', { settings: { ...SETTINGS, testerIds: [USER, OTHER] }, expectedVersion: 0 }, ADMIN);
   const up = (productId, offer) => call('adminUpsertSupermarketOffer', { productId, offer }, ADMIN);
-  await up('beef_lean_1', { smGroupId: 'beef', smVariety: variety('lean', 'Лаҳм'), stock: 4, smStatus: 'active', price: 80000 });
-  await up('milk_1l_01', { smGroupId: 'milk', smVariety: variety('cow', 'Сигир'), stock: 10, smStatus: 'active', price: 12000 });
+  await up('beef_lean_1', { imageUrl: TEST_IMG, smGroupId: 'beef', smVariety: variety('lean', 'Лаҳм'), stock: 4, smStatus: 'active', price: 80000 });
+  await up('milk_1l_01', { imageUrl: TEST_IMG, smGroupId: 'milk', smVariety: variety('cow', 'Сигир'), stock: 10, smStatus: 'active', price: 12000 });
 
   const ids = {};
   await check('K1 origin: weekly/quick сақланади, йўқ → catalog, нотўғри → INVALID_REQUEST (field origin), пул ечилмайди', async () => {

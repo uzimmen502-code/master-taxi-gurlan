@@ -67,7 +67,7 @@ const COLUMNS = Object.freeze([
   { key: 'status', h: L3('Ҳолат', 'Holat', 'Статус'), help: L3('active, out_of_stock, hidden. Бўш — active', 'active, out_of_stock, hidden. Böş — active', 'active, out_of_stock, hidden. Пусто — active') },
   { key: 'purchasePrice', h: L3('Харид нархи', 'Xarid narxi', 'Закупочная цена'), help: L3('Ихтиёрий, бутун сон ≥ 0 (фақат админ кўради)', 'Ixtiyoriy, butun son ≥ 0 (faqat admin köradi)', 'Необязательно, целое ≥ 0 (видит только админ)') },
   { key: 'supplier', h: L3('Таъминотчи', 'Ta\'minotçi', 'Поставщик'), help: L3('Ихтиёрий, ≤120', 'Ixtiyoriy, ≤120', 'Необязательно, ≤120') },
-  { key: 'imageUrl', h: L3('Расм (URL)', 'Rasm (URL)', 'Фото (URL)'), help: L3('Ихтиёрий, очиқ http(s) ҳавола (JPG/PNG/WebP ≤ 10 МБ)', 'Ixtiyoriy, oçiq http(s) havola (JPG/PNG/WebP ≤ 10 MB)', 'Необязательно, открытая ссылка http(s) (JPG/PNG/WebP ≤ 10 МБ)') },
+  { key: 'imageUrl', h: L3('Расм (URL)', 'Rasm (URL)', 'Фото (URL)'), help: L3('Мажбурий (маҳсулотда расм бўлмаса): очиқ http(s) ҳавола (JPG/PNG/WebP ≤ 10 МБ)', 'Majburiy (mahsulotda rasm bölmasa): oçiq http(s) havola (JPG/PNG/WebP ≤ 10 MB)', 'Обязательно (если у товара нет фото): открытая ссылка http(s) (JPG/PNG/WebP ≤ 10 МБ)') },
 ]);
 const KEY_BY_LOWER = new Map(COLUMNS.map((c) => [c.key.toLowerCase(), c.key]));
 
@@ -309,6 +309,8 @@ function attachSupermarketImport(exportsObj, deps) {
       const e = existing.get(r.row);
       if (e && !e.smGroupId) r.errors.push('SKU_NOT_SUPERMARKET');
       if (partner && e && (e.smPartnerKey !== partner.key || e.smSample === true)) r.errors.push('SKU_NOT_OWNED');
+      // Эга 2026-12-01: расм мажбурий — қаторда ҳавола йўқ ва мавжуд таклифда ҳам расм йўқ (confirm'да upsertOfferTx ҳам рад этади).
+      if (!r.imageSource && !sm.offerHasPhoto({}, e)) r.errors.push('PHOTO_REQUIRED');
       r.action = e ? 'update' : 'create';
     }
     return { rows: v.rows };

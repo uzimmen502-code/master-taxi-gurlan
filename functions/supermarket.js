@@ -180,6 +180,7 @@ const MSG = Object.freeze({
   SUBSTITUTE_INVALID: ['Алмаштириладиган маҳсулот нотўғри ёки сотувда йўқ.', "Almaştiriladigan mahsulot notöğri yoki sotuvda yöq.", 'Товар для замены неверный или недоступен.'],
   AVAILABLE_QTY_INVALID: ['Мавжуд миқдор нотўғри.', "Mavjud miqdor notöğri.", 'Неверное доступное количество.'],
   // «Гуруч — деҳқондан тўғридан-тўғри» (эга 2026-11-29, sm_farmer_direct.js)
+  PHOTO_REQUIRED: ['Маҳсулотнинг камида 1 та расмини юкланг.', "Mahsulotning kamida 1 ta rasmini yuklang.", 'Загрузите хотя бы 1 фото товара.'],
   FARMER_CONTRACT_REQUIRED: ['Бу гуруҳга фақат AVA билан шартнома тузган деҳқон маҳсулот жойлай олади.', "Bu guruhga faqat AVA bilan şartnoma tuzgan dehqon mahsulot joylay oladi.", 'В эту группу могут выставлять товар только фермеры с договором AVA.'],
   FARMER_DIRECT_CLOSED: ['Деҳқонлардан буюртма ҳозирча очилмаган.', "Dehqonlardan buyurtma hozirça oçilmagan.", 'Заказы у фермеров пока недоступны.'],
   FARMER_CONTRACT_INACTIVE: ['Бу деҳқоннинг AVA билан шартномаси ҳозир кучда эмас.', "Bu dehqonning AVA bilan şartnomasi hozir kuçda emas.", 'Договор этого фермера с AVA сейчас не действует.'],
@@ -674,6 +675,18 @@ function validateOffer(o) {
   const stepMilli = o.qtyStep != null && stepOk(o.qtyStep) ? toMilli(o.qtyStep) : null;
   for (const e of farmerDirect.validateOfferExtras(o, { stepMilli })) err(...e.split(' '));
   return done();
+}
+
+/**
+ * Эга 2026-12-01: таклифда камида 1 та расм МАЖБУРИЙ (ҳамкор, админ, Excel импорт — ҳаммаси). Сақланадиган ҳолат =
+ * patch (юборилган расм майдонлари) устига cur (юборилмаганлари). Эски расмсиз таклифларга тегилмайди — қоида фақат
+ * ёзишда (вариант А).
+ */
+function offerHasPhoto(patch, cur) {
+  const has = (u) => typeof u === 'string' && u !== '';
+  const urls = patch.imageUrls !== undefined ? patch.imageUrls : (cur && cur.imageUrls);
+  const url = patch.imageUrl !== undefined ? patch.imageUrl : (cur && cur.imageUrl);
+  return (Array.isArray(urls) && urls.some(has)) || has(url);
 }
 
 function validateCost(c) {
@@ -1282,6 +1295,7 @@ function attachSupermarket(exportsObj, deps) {
       patch.imageUrl = offer.imageUrl;
       patch.imageUrls = offer.imageUrl ? [offer.imageUrl] : [];
     }
+    if (!offerHasPhoto(patch, cur)) throw fail('invalid-argument', 'PHOTO_REQUIRED', { productId });
     if (imp) {
       patch.smImageSrc = imp.imageSrc || '';
       patch.smImportBatchId = imp.batchId;
@@ -2659,7 +2673,7 @@ module.exports = {
   toMilli, fromMilli, lineTotalOf, holdExtraOf, holdBpsOf, holdSpecOfSettings, holdSpecOfOrder, HOLD_ROUNDING, HOLD_LEGACY_ROUNDING, feeBpOf, feeOf, feeConfigFromApp, computeCharge,
   tashkentParts, availableSlots, gateFromModuleStatus, supermarketGate, removedGroupIds,
   partnerKeyOf, partnerProductId, effectiveSmStatus, nextModeration, PARTNER_PREFIX, MODERATION, validateSupermarketTaxonomy, validateSupermarketSettings,
-  feeSpecOfOrder, validateOffer, validateCost, findGroup, offerSearchTokens, priceSupermarketOrder, applyWeights, adjustment,
+  feeSpecOfOrder, validateOffer, validateCost, offerHasPhoto, findGroup, offerSearchTokens, priceSupermarketOrder, applyWeights, adjustment,
   buildTaxonomyVersionDocs, isCancelled, trimDeep, messagesOf,
   // 2-босқич
   offerSellable, applyShortageReport, applyShortageChoice, chargeAfter, remindOk, listShapeProblem, nextRemindAtMs, advanceRemindMs,

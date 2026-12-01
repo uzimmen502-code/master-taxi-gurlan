@@ -4,6 +4,8 @@
  *   firebase emulators:exec --only firestore --project demo-supermarket "node test/supermarket_cf.test.js"
  */
 'use strict';
+// Эга 2026-12-01: таклифда камида 1 та расм мажбурий — тест таклифлари расм билан.
+const TEST_IMG = 'https://img.test/offer.jpg';
 const assert = require('assert');
 
 process.env.FIRESTORE_EMULATOR_HOST = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:18080';
@@ -133,7 +135,7 @@ async function main() {
 
   await check('C3 таклиф: admin яратади (active:false, sm майдонлар, searchTokens, private/cost), нарх аудити; такрор — аудитсиз; GROUP_UNKNOWN', async () => {
     await assert.rejects(call('adminUpsertSupermarketOffer', { productId: 'beef_lean_1', offer: {} }, USER), (e) => e.code === 'permission-denied');
-    const beefOffer = { smGroupId: 'beef', smVariety: variety('lean', 'Лаҳм', 'Lahm', 'Постная'), smQuality: { uz_Cyrl: 'Олий', uz_Latn: 'Oliy', ru: 'Высший' }, stock: 10, smStatus: 'active', price: 80000 };
+    const beefOffer = { imageUrl: TEST_IMG, smGroupId: 'beef', smVariety: variety('lean', 'Лаҳм', 'Lahm', 'Постная'), smQuality: { uz_Cyrl: 'Олий', uz_Latn: 'Oliy', ru: 'Высший' }, stock: 10, smStatus: 'active', price: 80000 };
     const r = await call('adminUpsertSupermarketOffer', { productId: 'beef_lean_1', offer: beefOffer, cost: { purchasePrice: 70000, supplier: 'Гурлан бозори' } }, ADMIN);
     assert.deepStrictEqual([r.created, r.priceChanged, r.costChanged], [true, true, true]);
     const d = await get('platform_products/beef_lean_1');
@@ -141,12 +143,12 @@ async function main() {
     assert.ok(d.priceUpdatedAt && d.searchTokens.includes('говядина') && d.searchTokens.includes('mol'));
     assert.strictEqual(d.purchasePrice, undefined, 'харид нархи оммавий ҳужжатда йўқ');
     assert.deepStrictEqual((await get('platform_products/beef_lean_1/private/cost')).purchasePrice, 70000);
-    await call('adminUpsertSupermarketOffer', { productId: 'milk_1l_1', offer: { smGroupId: 'milk', smVariety: variety('cow', 'Сигир', 'Sigir', 'Коровье'), packLabel: '1 л', stock: 5, smStatus: 'active', price: 12000 } }, ADMIN);
-    await call('adminUpsertSupermarketOffer', { productId: 'potato_1', offer: { smGroupId: 'potato', smVariety: variety('local', 'Маҳаллий', 'Mahalliy', 'Местный'), stock: 100, smStatus: 'active', price: 5000 } }, ADMIN);
+    await call('adminUpsertSupermarketOffer', { productId: 'milk_1l_1', offer: { imageUrl: TEST_IMG, smGroupId: 'milk', smVariety: variety('cow', 'Сигир', 'Sigir', 'Коровье'), packLabel: '1 л', stock: 5, smStatus: 'active', price: 12000 } }, ADMIN);
+    await call('adminUpsertSupermarketOffer', { productId: 'potato_1', offer: { imageUrl: TEST_IMG, smGroupId: 'potato', smVariety: variety('local', 'Маҳаллий', 'Mahalliy', 'Местный'), stock: 100, smStatus: 'active', price: 5000 } }, ADMIN);
     const same = await call('adminUpsertSupermarketOffer', { productId: 'beef_lean_1', offer: beefOffer, cost: { purchasePrice: 70000, supplier: 'Гурлан бозори' } }, ADMIN);
     assert.deepStrictEqual([same.created, same.priceChanged, same.costChanged], [false, false, false]);
     assert.strictEqual((await audits('supermarket_offer_price')).length, 3);
-    await call('adminUpsertSupermarketOffer', { productId: 'potato_1', offer: { smGroupId: 'potato', smVariety: variety('local', 'Маҳаллий', 'Mahalliy', 'Местный'), stock: 100, smStatus: 'active', price: 5500 } }, ADMIN);
+    await call('adminUpsertSupermarketOffer', { productId: 'potato_1', offer: { imageUrl: TEST_IMG, smGroupId: 'potato', smVariety: variety('local', 'Маҳаллий', 'Mahalliy', 'Местный'), stock: 100, smStatus: 'active', price: 5500 } }, ADMIN);
     const pa = (await audits('supermarket_offer_price')).find((a) => a.target === 'platform_products/potato_1' && a.oldPrice === 5000);
     assert.deepStrictEqual([pa.newPrice, pa.actor], [5500, ADMIN]);
     await expectCode(call('adminUpsertSupermarketOffer', { productId: 'zz_unknown', offer: { ...beefOffer, smGroupId: 'caviar' } }, ADMIN), 'GROUP_UNKNOWN');
@@ -288,10 +290,10 @@ async function main() {
   });
 
   await check('C12 dispatcher тортади/олади (аудитда роль); ҳамён изоҳи калит + 3 тил; packQty/packUnit сақланади', async () => {
-    await call('adminUpsertSupermarketOffer', { productId: 'water_15_1', offer: { smGroupId: 'drinking_water', smVariety: variety('still', 'Газсиз', 'Gazsiz', 'Без газа'), packLabel: '1.5 л', packQty: 1.5, packUnit: 'l', stock: 50, smStatus: 'active', price: 4500 } }, ADMIN);
+    await call('adminUpsertSupermarketOffer', { productId: 'water_15_1', offer: { imageUrl: TEST_IMG, smGroupId: 'drinking_water', smVariety: variety('still', 'Газсиз', 'Gazsiz', 'Без газа'), packLabel: '1.5 л', packQty: 1.5, packUnit: 'l', stock: 50, smStatus: 'active', price: 4500 } }, ADMIN);
     const w = await get('platform_products/water_15_1');
     assert.deepStrictEqual([w.packQty, w.packUnit], [1.5, 'l']);
-    await assert.rejects(call('adminUpsertSupermarketOffer', { productId: 'water_15_2', offer: { smGroupId: 'drinking_water', smVariety: variety('still', 'Газсиз', 'Gazsiz', 'Без газа'), stock: 1, smStatus: 'active', price: 1 } }, DISP), (e) => e.code === 'permission-denied');
+    await assert.rejects(call('adminUpsertSupermarketOffer', { productId: 'water_15_2', offer: { imageUrl: TEST_IMG, smGroupId: 'drinking_water', smVariety: variety('still', 'Газсиз', 'Gazsiz', 'Без газа'), stock: 1, smStatus: 'active', price: 1 } }, DISP), (e) => e.code === 'permission-denied');
     const r = await call('placeSupermarketOrder', order('req-disp-00001', [{ productId: 'beef_lean_1', qty: 1 }, { productId: 'water_15_1', qty: 2 }]), USER);
     const s = await call('adminSettleSupermarketWeights', { orderId: r.orderId, lines: [{ productId: 'beef_lean_1', actualQty: 0.9 }] }, DISP);
     assert.ok(s.refund > 0);
@@ -340,7 +342,7 @@ async function main() {
     await db.doc(`wholesale_sellers/${P1}`).set({ approvalStatus: 'approved', companyName: 'Деҳқон ММ', districtId: 'gurlan' });
     await db.doc(`wholesale_sellers/${P2}`).set({ approvalStatus: 'pending', companyName: 'X' });
     await db.doc(`users/${P1}`).set({ role: 'user', districtId: 'gurlan' });
-    const offer = { smGroupId: 'potato', smVariety: variety('red', 'Қизил', 'Qizil', 'Красный'), stock: 50, smStatus: 'active', price: 6000 };
+    const offer = { imageUrl: TEST_IMG, smGroupId: 'potato', smVariety: variety('red', 'Қизил', 'Qizil', 'Красный'), stock: 50, smStatus: 'active', price: 6000 };
     await expectCode(call('partnerUpsertSupermarketOffer', { sku: 'kart-1', offer }, P2), 'PARTNER_NOT_APPROVED');
     await expectCode(call('partnerUpsertSupermarketOffer', { sku: 'bad sku!', offer }, P1), 'OFFER_INVALID');
     const r = await call('partnerUpsertSupermarketOffer', { sku: 'kart-1', offer }, P1);

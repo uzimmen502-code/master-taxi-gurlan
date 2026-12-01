@@ -4,6 +4,8 @@
  *   firebase emulators:exec --only firestore --project demo-holiday "node test/holiday_cf.test.js"
  */
 'use strict';
+// Эга 2026-12-01: таклифда камида 1 та расм мажбурий — тест таклифлари расм билан.
+const TEST_IMG = 'https://img.test/offer.jpg';
 const assert = require('assert');
 
 process.env.FIRESTORE_EMULATOR_HOST = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:18080';
@@ -90,10 +92,10 @@ async function main() {
   await call('adminSetSupermarketSettings', { settings: { ...SETTINGS, testerIds: [USER, OPTOUT] }, expectedVersion: 0 }, ADMIN);
   const v = (id) => ({ id, names: N('Нав', 'Nav', 'Сорт') });
   const up = (productId, offer) => call('adminUpsertSupermarketOffer', { productId, offer }, ADMIN);
-  await up('beef_lean_1', { smGroupId: 'beef', smVariety: v('lean'), stock: 50, smStatus: 'active', price: 80000 });
-  await up('beef_bone_1', { smGroupId: 'beef', smVariety: v('bone'), stock: 50, smStatus: 'active', price: 60000 });
-  await up('soda_cola_1', { smGroupId: 'soda', smVariety: v('cola'), stock: 100, smStatus: 'active', price: 12000 });
-  await up('bread_non_1', { smGroupId: 'bread', smVariety: v('non'), stock: 100, smStatus: 'active', price: 4000 });
+  await up('beef_lean_1', { imageUrl: TEST_IMG, smGroupId: 'beef', smVariety: v('lean'), stock: 50, smStatus: 'active', price: 80000 });
+  await up('beef_bone_1', { imageUrl: TEST_IMG, smGroupId: 'beef', smVariety: v('bone'), stock: 50, smStatus: 'active', price: 60000 });
+  await up('soda_cola_1', { imageUrl: TEST_IMG, smGroupId: 'soda', smVariety: v('cola'), stock: 100, smStatus: 'active', price: 12000 });
+  await up('bread_non_1', { imageUrl: TEST_IMG, smGroupId: 'bread', smVariety: v('non'), stock: 100, smStatus: 'active', price: 4000 });
 
   await check('C1 adminUpsertHolidayOccasion: рухсат, текширув, visible, аудит, идемпотент', async () => {
     const occ = { id: 'birthday', kind: 'birthday', names: N('Туғилган кун', 'Tuğilgan kun', 'День рождения'), stage: 'internal', order: 1 };

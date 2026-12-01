@@ -4,6 +4,8 @@
  *   firebase emulators:exec --only firestore --project demo-smfarmer --config ../firebase.tests.json "node test/sm_farmer_direct_cf.test.js"
  */
 'use strict';
+// Эга 2026-12-01: таклифда камида 1 та расм мажбурий — тест таклифлари расм билан.
+const TEST_IMG = 'https://img.test/offer.jpg';
 const assert = require('assert');
 
 process.env.FIRESTORE_EMULATOR_HOST = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:18311';
@@ -60,7 +62,7 @@ const CONTRACT = () => ({
   pickup: { districtId: 'gurlan', address: 'Навбаҳор МФЙ, омбор', lat: 41.85, lng: 60.4 },
 });
 const SET = { stage: 'internal', testerIds: [TESTER], groupIds: ['rice'], feeBps: 1000, priceGraceMin: 30, prepHours: 24 };
-const RICE = { smGroupId: 'rice', smVariety: variety('lazer', 'Лазер', 'Lazer', 'Лазер'), stock: 500, smStatus: 'active', price: 18000, qtyStep: 1, smPacks: [1, 2, 3, 5, 10], smMinQty: 2, smHarvestYear: 2026, description: 'Саралаган, синган дон 2 %' };
+const RICE = { imageUrl: TEST_IMG, smGroupId: 'rice', smVariety: variety('lazer', 'Лазер', 'Lazer', 'Лазер'), stock: 500, smStatus: 'active', price: 18000, qtyStep: 1, smPacks: [1, 2, 3, 5, 10], smMinQty: 2, smHarvestYear: 2026, description: 'Саралаган, синган дон 2 %' };
 
 async function main() {
   await clearEmulator();
@@ -78,7 +80,7 @@ async function main() {
   moduleGate.resetCache();
   await call('adminSetSupermarketTaxonomy', { taxonomy: TAX, expectedVersion: 0 }, ADMIN);
   // Оддий (деҳқон бўлмаган) таклиф — регрессия учун.
-  await call('adminUpsertSupermarketOffer', { productId: 'flour_1kg_01', offer: { smGroupId: 'flour', smVariety: variety('oliy', 'Олий', 'Oliy', 'Высший'), stock: 100, smStatus: 'active', price: 9000 } }, ADMIN);
+  await call('adminUpsertSupermarketOffer', { productId: 'flour_1kg_01', offer: { imageUrl: TEST_IMG, smGroupId: 'flour', smVariety: variety('oliy', 'Олий', 'Oliy', 'Высший'), stock: 100, smStatus: 'active', price: 9000 } }, ADMIN);
 
   await check('F1 созламалар: йўқ — OFF; user рад; admin v1 (аудит before/after); версия конфликти; access: admin/тестер очиқ, бошқа — ёпиқ', async () => {
     const off = await call('getSupermarketAccess', {}, TESTER);
@@ -99,7 +101,7 @@ async function main() {
   let ricePid;
   await check('F2 шартномасиз ҳамкор гуручга жойлай олмайди (FARMER_CONTRACT_REQUIRED); бошқа гуруҳга — мумкин', async () => {
     await expectCode(call('partnerUpsertSupermarketOffer', { sku: 'rice-1', offer: RICE }, FARMER), 'FARMER_CONTRACT_REQUIRED');
-    const potato = await call('partnerUpsertSupermarketOffer', { sku: 'kart-1', offer: { smGroupId: 'potato', smVariety: variety('red', 'Қизил', 'Qizil', 'Красный'), stock: 50, smStatus: 'active', price: 6000 } }, FARMER);
+    const potato = await call('partnerUpsertSupermarketOffer', { sku: 'kart-1', offer: { imageUrl: TEST_IMG, smGroupId: 'potato', smVariety: variety('red', 'Қизил', 'Qizil', 'Красный'), stock: 50, smStatus: 'active', price: 6000 } }, FARMER);
     assert.ok(potato.productId.startsWith('ps_'));
     assert.strictEqual((await get(`platform_products/${potato.productId}`)).smSeller, null);
   });
@@ -203,7 +205,7 @@ async function main() {
 
   await check('F11 админ эски экрани деҳқон қадоқларини ўчирмайди (юборилмаган қўшимча — ўзгармайди)', async () => {
     const d = await get(`platform_products/${ricePid}`);
-    await call('adminUpsertSupermarketOffer', { productId: ricePid, offer: { smGroupId: 'rice', smVariety: d.smVariety, stock: d.stock, smStatus: 'active', price: d.price } }, ADMIN);
+    await call('adminUpsertSupermarketOffer', { productId: ricePid, offer: { imageUrl: TEST_IMG, smGroupId: 'rice', smVariety: d.smVariety, stock: d.stock, smStatus: 'active', price: d.price } }, ADMIN);
     const after = await get(`platform_products/${ricePid}`);
     assert.deepStrictEqual([after.smPacks, after.smMinQty, after.smHarvestYear, after.smSeller.contract], [[1, 2, 3, 5, 10], 2, 2026, true]);
   });

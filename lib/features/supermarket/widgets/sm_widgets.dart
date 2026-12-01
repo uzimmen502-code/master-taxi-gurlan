@@ -6,6 +6,7 @@ import '../../../core/utils/formatters.dart';
 import '../domain/sm_cart.dart' show kSmWeighedHoldPercent;
 import '../domain/sm_qty.dart';
 import '../domain/sm_units.dart' show kSmUnits;
+import '../screens/sm_order_history_screen.dart';
 import '../supermarket_controller.dart';
 
 /// Супермаркет илдиз маршрути номи — «Каталог» тугмаси шу ергача қайтаради.
@@ -21,7 +22,7 @@ String smPricePerUnit(BuildContext context, int price, String unit) {
   return u.isEmpty ? formatMoney(price) : '${formatMoney(price)}/$u';
 }
 
-/// Пастки панел: Каталог · Сават (сават ҳар экрандан очилади).
+/// Пастки панел: Асосий · Сават · Буюртмалар (ҳар экрандан очилади).
 class SmBottomBar extends StatelessWidget {
   const SmBottomBar({super.key, required this.controller, required this.onCart, this.cartActive = false});
 
@@ -47,8 +48,8 @@ class SmBottomBar extends StatelessWidget {
                   Expanded(
                     child: _BarButton(
                       key: const ValueKey('sm_bar_catalog'),
-                      icon: Icons.grid_view_rounded,
-                      label: context.tr('sm_tab_catalog'),
+                      icon: Icons.home_outlined,
+                      label: context.tr('sm_tab_home'),
                       active: !cartActive,
                       onTap: () => Navigator.of(context).popUntil(
                         (r) => r.settings.name == kSmHomeRouteName || r.isFirst,
@@ -63,6 +64,18 @@ class SmBottomBar extends StatelessWidget {
                       active: cartActive,
                       badge: n,
                       onTap: cartActive ? null : onCart,
+                    ),
+                  ),
+                  // Эга 2026-12-01: Асосий · Сават · Буюртмалар (бош экрандаги «Буюртмаларим» чипи ўрнида).
+                  Expanded(
+                    child: _BarButton(
+                      key: const ValueKey('sm_bar_orders'),
+                      icon: Icons.inventory_2_outlined,
+                      label: context.tr('sm_tab_orders'),
+                      active: false,
+                      onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                        builder: (_) => SmOrderHistoryScreen(controller: controller),
+                      )),
                     ),
                   ),
                 ],

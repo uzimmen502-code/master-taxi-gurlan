@@ -5,9 +5,11 @@ import '../../../core/theme/ava_tokens.dart';
 import '../../../core/utils/formatters.dart';
 import '../domain/sm_offer.dart';
 import '../domain/sm_qty.dart';
+import '../domain/sm_showcase.dart';
 import '../domain/sm_taxonomy.dart';
 import '../supermarket_controller.dart';
 import '../widgets/sm_farmer_offer_card.dart';
+import '../widgets/sm_showcase_widgets.dart';
 import '../widgets/sm_widgets.dart';
 import 'supermarket_home_screen.dart';
 
@@ -48,6 +50,7 @@ class _SmGroupScreenState extends State<SmGroupScreen> {
     // «Гуруч — деҳқондан тўғридан-тўғри» (эга 2026-11-29): алоҳида бўлим эмас — шу гуруҳ ичида деҳқон таклифлари.
     final farmerMode = fd.enabled && fd.isFarmerGroup(widget.group.id) && widget.replaceProductId == null;
     if (farmerMode) return _farmerScaffold(context, lang);
+    if (widget.replaceProductId == null) return _showcaseScaffold(context, lang);
     return Scaffold(
       backgroundColor: context.ava.bg,
       appBar: AppBar(
@@ -115,6 +118,186 @@ class _SmGroupScreenState extends State<SmGroupScreen> {
       ),
     );
   }
+
+  /// Расмли (сукут) / рўйхат кўриниши.
+  bool _listView = false;
+  SmOfferSort _sort = SmOfferSort.priceAsc;
+
+  /// «Маҳсулотлар» витринаси (эга 2026-12-01): шу гуруҳнинг БАРЧА сотувчилари таклифлари, арзони аввал;
+  /// нав бўйича сузиш (ихтиёрий), расмли ёки рўйхат кўриниши. Рўйхат пастга сурилган сари чизилади (sliver).
+  Widget _showcaseScaffold(BuildContext context, String lang) {
+    final c = widget.controller;
+    final t = context.ava;
+    return Scaffold(
+      backgroundColor: t.bg,
+      appBar: AppBar(
+        title: ListenableBuilder(
+          listenable: c,
+          builder: (context, _) {
+            final all = c.offersByGroup[widget.group.id] ?? const <SmOffer>[];
+            final range = smPriceRange(all);
+            final unit = all.isEmpty ? widget.group.unit : all.first.unit;
+            final sub = [
+              if (all.isNotEmpty) context.tr('sm_offers_count').replaceAll('{n}', '${all.length}'),
+              if (range != null)
+                range.min == range.max
+                    ? smPricePerUnit(context, range.min, unit)
+                    : '${formatPrice(range.min)} – ${smPricePerUnit(context, range.max, unit)}',
+            ].join(' · ');
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(widget.group.name(lang), maxLines: 1, overflow: TextOverflow.ellipsis),
+                if (sub.isNotEmpty)
+                  Text(sub,
+                      key: const ValueKey('sm_group_subtitle'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w400, color: t.ink2)),
+              ],
+            );
+          },
+        ),
+        actions: [
+          // Битта тугма: расмли ↔ рўйхат (иконка — ўтиладиган кўриниш). Саралаш чиплари учун бутун кенглик қолади.
+          IconButton(
+            key: const ValueKey('sm_view_toggle'),
+            tooltip: context.tr(_listView ? 'sm_view_grid' : 'sm_view_list'),
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            onPressed: () => setState(() => _listView = !_listView),
+            icon: Icon(_listView ? Icons.grid_view_rounded : Icons.view_agenda_outlined),
+          ),
+          SmCartAction(controller: c, onTap: () => smOpenCart(context, c)),
+        ],
+      ),
+      bottomNavigationBar: SmBottomBar(controller: c, onCart: () => smOpenCart(context, c)),
+      body: ListenableBuilder(
+        listenable: c,
+        builder: (context, _) {
+          final all = c.offersByGroup[widget.group.id] ?? const <SmOffer>[];
+          if (all.isEmpty) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(context.tr('sm_group_soon'),
+                    key: const ValueKey('sm_group_soon'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 15)),
+              ),
+            );
+          }
+          final varieties = smVarieties(all).where((v) => v.names.isNotEmpty).toList();
+          final variety = varieties.any((v) => v.id == _variety) ? _variety : null;
+          final offers = smShowcaseOffers(all, varietyId: variety, sort: _sort);
+          final now = DateTime.now();
+          return CustomScrollView(
+            key: PageStorageKey('sm_group_showcase_${widget.group.id}'),
+            slivers: [
+              SliverToBoxAdapter(child: _showcaseControls(context, lang, varieties, variety)),
+              if (widget.group.weighed || offers.any((o) => o.weighed))
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                  sliver: SliverToBoxAdapter(child: SmWeighedNote(percent: c.access.weighHoldPercent)),
+                ),
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                sliver: _listView
+                    ? SliverList.separated(
+                        itemCount: offers.length,
+                        separatorBuilder: (_, __) => const SizedBox(height: 10),
+                        itemBuilder: (context, i) {
+                          final o = offers[i];
+                          return SmOfferCard(
+                            key: ValueKey('sm_offer_${o.id}'),
+                            offer: o,
+                            groupName: widget.group.name(lang),
+                            lang: lang,
+                            onAdd: (qty) => _onAdd(o, qty, lang),
+                          );
+                        },
+                      )
+                    : SliverGrid(
+                        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                          maxCrossAxisExtent: 220,
+                          mainAxisSpacing: 10,
+                          crossAxisSpacing: 10,
+                          mainAxisExtent: 308,
+                        ),
+                        delegate: SliverChildBuilderDelegate(
+                          (context, i) {
+                            final o = offers[i];
+                            return SmShowcaseOfferCard(
+                              offer: o,
+                              groupName: widget.group.name(lang),
+                              lang: lang,
+                              now: now,
+                              onOpen: () => _openOfferSheet(o, lang),
+                              onQuickAdd: (qty) => _onAdd(o, qty, lang),
+                            );
+                          },
+                          childCount: offers.length,
+                        ),
+                      ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _showcaseControls(
+    BuildContext context,
+    String lang,
+    List<({String id, Map<String, String> names})> varieties,
+    String? variety,
+  ) {
+    final t = context.ava;
+    Widget chip(String key, String label, bool selected, VoidCallback onTap) => Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: ChoiceChip(
+            key: ValueKey(key),
+            label: Text(label, style: TextStyle(fontSize: 14, color: selected ? t.brandInk : t.ink)),
+            selected: selected,
+            selectedColor: t.brand,
+            showCheckmark: false,
+            onSelected: (_) => onTap(),
+          ),
+        );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(children: [
+              chip('sm_sort_asc', context.tr('sm_sort_cheap_first'), _sort == SmOfferSort.priceAsc,
+                  () => setState(() => _sort = SmOfferSort.priceAsc)),
+              chip('sm_sort_desc', context.tr('sm_sort_expensive_first'), _sort == SmOfferSort.priceDesc,
+                  () => setState(() => _sort = SmOfferSort.priceDesc)),
+            ]),
+          ),
+          if (varieties.length > 1) ...[
+            const SizedBox(height: 4),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(children: [
+                chip('sm_variety_all', context.tr('sm_all_varieties'), variety == null, () => setState(() => _variety = null)),
+                for (final v in varieties)
+                  chip('sm_variety_${v.id}', localizedName(v.names, lang), v.id == variety,
+                      () => setState(() => _variety = v.id)),
+              ]),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// Карточка босилса — мавжуд батафсил карточка (миқдор танлаш билан) пастдан очилади. Тўлиқ маълумот
+  /// экрани — 3-қадам.
+  void _openOfferSheet(SmOffer o, String lang) =>
+      smShowOfferSheet(context, offer: o, groupName: widget.group.name(lang), lang: lang, onAdd: (qty) => _onAdd(o, qty, lang));
 
   /// Деҳқон режими: шартномали деҳқонлар (нав → вилоятга етказиладиган + мавжуд → 1 кг нархи ўсиши), кейин
   /// «Бошқа сотувчилар» (шартномасиз/оддий таклифлар — алоҳида, эга: қайта сотувчи мақоми алоҳида).
@@ -217,20 +400,63 @@ class _SmGroupScreenState extends State<SmGroupScreen> {
       Navigator.of(context).pop();
       return;
     }
-    c.addToCart(o.id, qtyMilli);
-    final name = o.varietyNames.isNotEmpty ? o.varietyName(lang) : widget.group.name(lang);
-    final unit = smUnitLabel(context, o.unit);
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(
-        key: const ValueKey('sm_added_snack'),
-        content: Text(context
-            .tr('sm_added_to_cart')
-            .replaceAll('{name}', name)
-            .replaceAll('{qty}', '${smFormatQty(qtyMilli)} $unit'.trim())),
-        action: SnackBarAction(label: context.tr('cart'), onPressed: () => smOpenCart(context, c)),
-      ));
+    smAddToCartWithSnack(context, c, o, qtyMilli, groupName: widget.group.name(lang), lang: lang);
   }
+}
+
+/// Саватга қўшиш + «… саватга қўшилди» (Сават тугмаси билан). Гуруҳ ва аралаш категория экранлари учун умумий.
+void smAddToCartWithSnack(
+  BuildContext context,
+  SupermarketController c,
+  SmOffer o,
+  int qtyMilli, {
+  required String groupName,
+  required String lang,
+}) {
+  c.addToCart(o.id, qtyMilli);
+  final name = o.varietyNames.isNotEmpty ? o.varietyName(lang) : (o.name.isNotEmpty ? o.name : groupName);
+  final unit = smUnitLabel(context, o.unit);
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(
+      key: const ValueKey('sm_added_snack'),
+      content: Text(context
+          .tr('sm_added_to_cart')
+          .replaceAll('{name}', name)
+          .replaceAll('{qty}', '${smFormatQty(qtyMilli)} $unit'.trim())),
+      action: SnackBarAction(label: context.tr('cart'), onPressed: () => smOpenCart(context, c)),
+    ));
+}
+
+/// Карточка босилса — батафсил карточка (миқдор танлаш билан) пастдан. Тўлиқ маълумот экрани — 3-қадам.
+void smShowOfferSheet(
+  BuildContext context, {
+  required SmOffer offer,
+  required String groupName,
+  required String lang,
+  required ValueChanged<int> onAdd,
+}) {
+  showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    showDragHandle: true,
+    builder: (sheet) => Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+      child: SingleChildScrollView(
+        child: SmOfferCard(
+          key: ValueKey('sm_sheet_offer_${offer.id}'),
+          offer: offer,
+          groupName: groupName,
+          lang: lang,
+          onAdd: (qty) {
+            Navigator.of(sheet).pop();
+            onAdd(qty);
+          },
+        ),
+      ),
+    ),
+  );
 }
 
 /// Битта таклиф: сифат/қадоқ/партия ёрлиғи, нарх/бирлик, пакетда бирлик нархи, миқдор, сатр суммаси.

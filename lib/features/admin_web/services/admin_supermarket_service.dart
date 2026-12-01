@@ -14,7 +14,11 @@ import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/services.dart';
+
+import '../../bread/services/bread_image_storage.dart';
 
 import '../../../repositories/service_config_repository.dart';
 import '../../supermarket/domain/sm_offer.dart';
@@ -264,7 +268,11 @@ class SmOfferDraft {
     this.name = '',
     this.packQty,
     this.packUnit = '',
+    this.imageUrls = const [],
   });
+
+  /// Таклиф расмлари (камида 1 та — эга 2026-12-01), биринчиси — асосий.
+  final List<String> imageUrls;
 
   /// Қадоқ ичидаги миқдор (масалан 0.9) ва бирлиги (kg|l|piece) — «1 л — N сўм» учун (эга 2026-11-20).
   /// Иккаласи бирга ёки ҳеч бири.
@@ -302,6 +310,8 @@ class SmOfferDraft {
         if (packQty != null && (packQty! <= 0 || smToMilli(packQty!) <= 0)) 'Қадоқ миқдори 0 дан катта бўлсин',
         if (packQty != null && !kSmPackUnits.contains(packUnit)) 'Қадоқ бирлиги: кг, л ёки дона',
         if (packQty == null && packUnit.isNotEmpty) 'Қадоқ миқдорини киритинг (ёки бирликни бўш қолдиринг)',
+        // Эга 2026-12-01: расм мажбурий — админ учун ҳам (сервер PHOTO_REQUIRED).
+        if (!imageUrls.any((u) => u.trim().isNotEmpty)) 'Камида 1 та расм юкланг',
       ];
 
   Map<String, dynamic> toOffer() => {
@@ -318,6 +328,7 @@ class SmOfferDraft {
         if (name.trim().isNotEmpty) 'name': name.trim(),
         if (packQty != null) 'packQty': packQty,
         if (packQty != null) 'packUnit': packUnit,
+        'imageUrls': imageUrls.take(10).toList(),
       };
 }
 
@@ -363,6 +374,58 @@ class AdminSupermarketService {
   Future<List<SmOffer>> loadOffers(SmTaxonomy tx) async {
     final snap = await _db.collection('platform_products').where('smGroupId', isGreaterThan: '').limit(2000).get();
     return [for (final d in snap.docs) SmOffer.fromMap(d.id, d.data(), group: tx.group('${d.data()['smGroupId']}'))];
+  }
+
+  /// Таклиф расми (эга 2026-12-01: камида 1 та мажбурий): файл танлаш → мавжуд `platform_images/` йўли (splash
+  /// админи билан бир хил, Storage rules — каталог админи). Бекор қилинса — `null`.
+  Future<String?> pickAndUploadOfferImage(String productId, int index) async {
+    final res = await FilePicker.platform.pickFiles(type: FileType.image, withData: true);
+    final f = res?.files.single;
+    if (f?.bytes == null) return null;
+    final ext = (f!.extension ?? 'jpg').toLowerCase();
+    return BreadImageStorage().uploadPlatformImage(
+      docId: 'sm_$productId',
+      bytes: f.bytes!,
+      contentType: ext == 'png' ? 'image/png' : ext == 'webp' ? 'image/webp' : 'image/jpeg',
+      index: index,
+    );
+  }
+
+  // ── Йўналишлар (эга 2026-12-01) ──
+
+  /// `adminSetSupermarketDepartments` — бутун рўйхат (тартиб `order` бўйича). Янги версия қайтади.
+  Future<int> saveDepartments(List<Map<String, dynamic>> departments, int expectedVersion) async {
+    final r = await _callData('adminSetSupermarketDepartments', {'departments': departments, 'expectedVersion': expectedVersion});
+    return (r['version'] as num?)?.toInt() ?? expectedVersion;
+  }
+
+  /// Сукут йўналиш номлари — иловадаги тил файлларидан (`sm_dept_<id>`), ягона манба; топилмаса — бўш.
+  Future<Map<String, String>> defaultDepartmentNames(String id) async {
+    final out = <String, String>{};
+    for (final lang in const ['uz_Cyrl', 'uz_Latn', 'ru']) {
+      try {
+        final m = jsonDecode(await rootBundle.loadString('assets/lang/$lang.json'));
+        final v = m is Map ? m['sm_dept_$id'] : null;
+        if (v is String && v.trim().isNotEmpty) out[lang] = v.trim();
+      } catch (e) {
+        debugPrint('[SmAdmin] SM_DEPT_DEFAULT_NAME_FAILED $lang: $e');
+      }
+    }
+    return out;
+  }
+
+  /// Йўналиш расми: файл танлаш → `platform_images/` (таклиф расми билан бир йўл). Бекор — `null`.
+  Future<String?> pickAndUploadDepartmentImage(String departmentId) async {
+    final res = await FilePicker.platform.pickFiles(type: FileType.image, withData: true);
+    final f = res?.files.single;
+    if (f?.bytes == null) return null;
+    final ext = (f!.extension ?? 'jpg').toLowerCase();
+    return BreadImageStorage().uploadPlatformImage(
+      docId: 'sm_dept_$departmentId',
+      bytes: f.bytes!,
+      contentType: ext == 'png' ? 'image/png' : ext == 'webp' ? 'image/webp' : 'image/jpeg',
+      index: 0,
+    );
   }
 
   /// Янги таклиф ID (клиентда ясалади — қайта юбориш идемпотент; сервер `PRODUCT_ID_RE` 6–64).

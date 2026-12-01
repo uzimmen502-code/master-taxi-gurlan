@@ -23,7 +23,10 @@ import 'sm_partner_service.dart';
 /// Супермаркетга қўяди: қўлда (гуруҳ/нав/сифат/қадоқ/нарх/қолдиқ/ҳолат) ёки Excel. Харидор «AVA Супермаркет»ни
 /// кўради; модерациядан ўтгач сотувга чиқади. Тўлов кейинга қолдирилган (матнда айтилади).
 class SmPartnerScreen extends StatefulWidget {
-  const SmPartnerScreen({super.key, this.service, this.loadTaxonomy, this.pickFile, this.bulkImagesScreen});
+  const SmPartnerScreen({super.key, this.service, this.loadTaxonomy, this.pickFile, this.bulkImagesScreen, this.addPhotos});
+
+  /// Тест учун: расм танлаш+юклаш (сукут — галерея → Storage). Юкланган ҳаволалар қайтади.
+  final Future<List<String>> Function()? addPhotos;
 
   final SmPartnerService? service;
 
@@ -123,7 +126,7 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
   Future<void> _edit([SmPartnerOffer? o]) async {
     final saved = await showDialog<bool>(
       context: context,
-      builder: (_) => SmPartnerOfferDialog(service: _svc, taxonomy: _tx, initial: o),
+      builder: (_) => SmPartnerOfferDialog(service: _svc, taxonomy: _tx, initial: o, addPhotos: widget.addPhotos),
     );
     if (saved == true) await _load();
   }
@@ -253,7 +256,7 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
                             key: const ValueKey('smp_preview'),
                           ),
                           for (final r in _preview!.errorRows.take(20))
-                            Text('#${r.row} ${r.key}: ${r.errors.join(', ')}', style: const TextStyle(color: Colors.red, fontSize: 12)),
+                            Text('#${r.row} ${r.key}: ${r.errors.map((c) => c == 'PHOTO_REQUIRED' ? context.tr('smp_err_photo_required') : c).join(', ')}', style: const TextStyle(color: Colors.red, fontSize: 12)),
                           if (_preview!.canConfirm)
                             FilledButton(
                               key: const ValueKey('smp_confirm'),
@@ -303,8 +306,10 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
 
 /// Таклиф шакли (яратиш/таҳрирлаш). SKU — ҳамкорнинг ўз коди (ўзгармайди).
 class SmPartnerOfferDialog extends StatefulWidget {
-  const SmPartnerOfferDialog({super.key, required this.service, required this.taxonomy, this.initial});
+  const SmPartnerOfferDialog({super.key, required this.service, required this.taxonomy, this.initial, this.addPhotos});
 
+  /// Тест учун (сукут — галерея → Storage).
+  final Future<List<String>> Function()? addPhotos;
   final SmPartnerService service;
   final SmTaxonomy taxonomy;
   final SmPartnerOffer? initial;
@@ -317,6 +322,8 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
   late final SmPartnerOffer? _o = widget.initial;
   late final _sku = TextEditingController(text: _o?.sku ?? '');
   late String _group = _o?.groupId ?? '';
+  // Эга 2026-12-01: аввал категория, кейин гуруҳ (173 гуруҳни битта рўйхатда эмас). Гуруҳ танланса — категория ўзи.
+  late String _cat = widget.taxonomy.group(_group)?.categoryId ?? '';
   late final _varId = TextEditingController(text: _o?.varietyId ?? '');
   late final Map<String, TextEditingController> _var = {
     for (final l in const ['uz_Cyrl', 'uz_Latn', 'ru']) l: TextEditingController(text: _o?.varietyNames[l] ?? ''),
@@ -405,6 +412,12 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
 
   /// Ҳақиқий суратлар (≤5) — мавжуд `wholesale_products/{sellerId}/` Storage йўли (ҳамкор = Улгуржи сотувчиси).
   Future<void> _addPhotos() async {
+    final hook = widget.addPhotos;
+    if (hook != null) {
+      final urls = await hook();
+      if (mounted) setState(() => _images.addAll(urls.take(5 - _images.length)));
+      return;
+    }
     final phone = (FirebaseAuth.instance.currentUser?.phoneNumber ?? '').replaceAll('+', '');
     if (phone.isEmpty) return;
     final picked = await ImagePicker().pickMultiImage(imageQuality: 85);
@@ -470,12 +483,33 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: DropdownButtonFormField<String>(
-                key: const ValueKey('smp_f_group'),
+                key: const ValueKey('smp_f_category'),
+                initialValue: widget.taxonomy.categories.any((x) => x.id == _cat) ? _cat : null,
+                isExpanded: true,
+                decoration: InputDecoration(labelText: context.tr('smp_f_category'), border: const OutlineInputBorder(), isDense: true),
+                items: [for (final x in widget.taxonomy.categories) DropdownMenuItem(value: x.id, child: Text(x.name(lang)))],
+                onChanged: (v) => setState(() {
+                  _cat = v ?? '';
+                  if (widget.taxonomy.group(_group)?.categoryId != _cat) _group = '';
+                }),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: DropdownButtonFormField<String>(
+                // Категория ўзгарса — рўйхат янгидан қурилади (initialValue фақат биринчи марта ўқилади).
+                key: ValueKey(_cat.isEmpty ? 'smp_f_group' : 'smp_f_group_$_cat'),
                 initialValue: groups.any((g) => g.id == _group) ? _group : null,
                 isExpanded: true,
                 decoration: InputDecoration(labelText: context.tr('smp_f_group'), border: const OutlineInputBorder(), isDense: true),
-                items: [for (final g in groups) DropdownMenuItem(value: g.id, child: Text(g.name(lang)))],
-                onChanged: (v) => setState(() => _group = v ?? ''),
+                items: [
+                  for (final g in groups)
+                    if (_cat.isEmpty || g.categoryId == _cat) DropdownMenuItem(value: g.id, child: Text(g.name(lang))),
+                ],
+                onChanged: (v) => setState(() {
+                  _group = v ?? '';
+                  _cat = widget.taxonomy.group(_group)?.categoryId ?? _cat;
+                }),
               ),
             ),
             _tf('variety_id', context.tr('smp_f_variety_id'), _varId),

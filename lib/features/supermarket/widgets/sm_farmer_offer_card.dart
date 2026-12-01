@@ -112,22 +112,7 @@ class _SmFarmerOfferCardState extends State<SmFarmerOfferCard> {
                           style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: c.ink)),
                       if (quality.isNotEmpty) Text(quality, style: TextStyle(fontSize: 14, color: c.ink2)),
                       const SizedBox(height: 4),
-                      if (s != null)
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Text(s.farmName,
-                                key: ValueKey('sm_farmer_name_${o.id}'),
-                                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: c.ink)),
-                            _Badge(
-                              key: ValueKey('sm_farmer_type_${o.id}'),
-                              text: context.tr(s.isFarmer ? 'sm_farmer_type_farmer' : 'sm_farmer_type_reseller'),
-                              color: s.isFarmer ? c.ok : c.ink2,
-                            ),
-                          ],
-                        ),
+                      // Эга 2026-12-01: супермаркетда сотувчи (хўжалик номи, деҳқон/қайта сотувчи белгиси) кўрсатилмайди.
                       if (s != null && s.grownArea.isNotEmpty)
                         Text(context.tr('sm_farmer_grown').replaceAll('{area}', s.grownArea),
                             style: TextStyle(fontSize: 14, color: c.ink2)),

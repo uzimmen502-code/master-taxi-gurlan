@@ -202,8 +202,11 @@ void main() {
       final order = t.widgetList<SmFarmerOfferCard>(find.byType(SmFarmerOfferCard)).map((w) => w.offer.id).toList();
       expect(order, ['r_cheap', 'r_exp', 'r_oos', 'r_far']);
       expect(t.widget<SmFarmerOfferCard>(_k('sm_farmer_offer_r_far')).deliverable, false);
-      expect(_k('sm_farmer_name_r_cheap'), findsOneWidget);
-      expect(_k('sm_farmer_type_r_cheap'), findsOneWidget);
+      // Эга 2026-12-01: супермаркетда сотувчи кўрсатилмайди (хўжалик номи ҳам, деҳқон/қайта сотувчи белгиси ҳам).
+      expect(_k('sm_farmer_name_r_cheap'), findsNothing);
+      expect(_k('sm_farmer_type_r_cheap'), findsNothing);
+      final farm = _offers().firstWhere((o) => o.id == 'r_cheap').seller!.farmName;
+      expect(find.textContaining(farm), findsNothing);
       expect(_k('sm_farmer_pack_r_cheap_5000'), findsOneWidget);
       expect(_k('sm_farmer_others_title'), findsOneWidget, reason: 'шартномасиз — алоҳида');
       expect(_k('sm_offer_r_nocontract'), findsOneWidget);
@@ -242,7 +245,7 @@ void main() {
       ));
       await t.pumpAndSettle();
       expect(_k('sm_farmer_fee'), findsOneWidget);
-      expect(_k('sm_farmer_seller_line'), findsOneWidget);
+      expect(_k('sm_farmer_seller_line'), findsNothing, reason: 'эга 2026-12-01: сотувчи номи кўрсатилмайди');
       await t.tap(_k('sm_confirm'));
       await t.pumpAndSettle();
       expect(api.payloads.length, 1);

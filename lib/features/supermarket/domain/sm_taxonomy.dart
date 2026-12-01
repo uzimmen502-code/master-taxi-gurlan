@@ -90,7 +90,12 @@ class SmCategory {
     required this.icon,
     required this.names,
     required this.groups,
+    this.mixed = false,
   });
+
+  /// Эга 2026-12-01: харидорга категория ичидаги барча гуруҳ таклифлари битта аралаш рўйхатда (гуруҳ чиплари билан);
+  /// ҳамкор барибир аниқ гуруҳни танлайди. Сервер `mixed` (ихтиёрий).
+  final bool mixed;
 
   final String id;
   final int order;
@@ -116,13 +121,94 @@ class SmCategory {
       icon: _str(raw['icon']),
       names: smNames(raw['names']),
       groups: List.unmodifiable(groups),
+      mixed: raw['mixed'] == true,
     );
   }
 }
 
+/// Йўналиш (эга 2026-12-01): категориялардан юқори даража — бош экрандаги 6 та плитка. Сервер шакли
+/// (ихтиёрий, PROPOSED): `departments:[{id, order, icon, names, imageUrl, categoryIds[]}]`. Категорияси йўқ
+/// йўналиш — «Тез орада».
+class SmDepartment {
+  const SmDepartment({
+    required this.id,
+    required this.order,
+    required this.categoryIds,
+    this.names = const {},
+    this.icon = '',
+    this.imageUrl = '',
+  });
+
+  final String id;
+  final int order;
+  final Map<String, String> names;
+  final String icon;
+  final String imageUrl;
+  final List<String> categoryIds;
+
+  bool get isOpen => categoryIds.isNotEmpty;
+
+  /// Сервер шакли (`adminSetSupermarketDepartments`): бўш icon/imageUrl юборилмайди.
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'order': order,
+        'names': names,
+        if (icon.isNotEmpty) 'icon': icon,
+        if (imageUrl.isNotEmpty) 'imageUrl': imageUrl,
+        'categoryIds': categoryIds,
+      };
+
+  SmDepartment copyWith({int? order, Map<String, String>? names, String? imageUrl, List<String>? categoryIds}) => SmDepartment(
+        id: id,
+        order: order ?? this.order,
+        names: names ?? this.names,
+        icon: icon,
+        imageUrl: imageUrl ?? this.imageUrl,
+        categoryIds: categoryIds ?? this.categoryIds,
+      );
+
+  static SmDepartment? fromMap(Object? raw) {
+    if (raw is! Map) return null;
+    final id = _str(raw['id']);
+    if (id.isEmpty) return null;
+    return SmDepartment(
+      id: id,
+      order: _int(raw['order']),
+      names: smNames(raw['names']),
+      icon: _str(raw['icon']),
+      imageUrl: _str(raw['imageUrl']),
+      categoryIds: [
+        if (raw['categoryIds'] is List)
+          for (final c in (raw['categoryIds'] as List).toSet())
+            if (c is String && c.trim().isNotEmpty) c.trim(),
+      ],
+    );
+  }
+}
+
+/// Сервер `departments` бермаса — эга 2026-12-01 рўйхати (Б вариант, CONFIRMED): озиқ-овқат бўлмаган категориялар
+/// [kSmDefaultNonFoodCategories] бўйича; «Озиқ-овқат» = қолган барча категориялар; категорияси йўқ йўналиш — «Тез орада».
+/// Номлар — lang `sm_dept_<id>`. Админ «Йўналишлар» табида сақлагач — сервер рўйхати ишлатилади.
+const kSmDepartmentIds = ['food', 'household_chem', 'hygiene_kids', 'home_goods', 'perfume'];
+const kSmHouseholdCategoryId = 'household';
+const kSmDefaultNonFoodCategories = <String, List<String>>{
+  'hygiene_kids': ['personal_hygiene', 'baby_care'],
+  'household_chem': ['laundry_care', 'home_cleaning'],
+  'home_goods': [
+    kSmHouseholdCategoryId,
+    'paper_disposable',
+    'cookware',
+    'kitchen_tools',
+    'household_goods',
+    'home_textile',
+    'small_appliances',
+  ],
+};
+
 class SmTaxonomy {
-  SmTaxonomy({required this.version, required List<SmCategory> categories})
+  SmTaxonomy({required this.version, required List<SmCategory> categories, List<SmDepartment> departments = const []})
       : categories = List.unmodifiable(categories),
+        _serverDepartments = List.unmodifiable(departments),
         _groups = {
           for (final c in categories)
             for (final g in c.groups) g.id: g,
@@ -132,7 +218,47 @@ class SmTaxonomy {
 
   final int version;
   final List<SmCategory> categories;
+  final List<SmDepartment> _serverDepartments;
   final Map<String, SmGroup> _groups;
+
+  /// Бош экран йўналишлари: серверники (бўлса) ёки сукут рўйхат. Мавжуд бўлмаган категория id'лари ташланади.
+  List<SmDepartment> get departments {
+    final known = {for (final c in categories) c.id};
+    if (_serverDepartments.isNotEmpty) {
+      return [
+        for (final d in _serverDepartments)
+          SmDepartment(
+            id: d.id,
+            order: d.order,
+            names: d.names,
+            icon: d.icon,
+            imageUrl: d.imageUrl,
+            categoryIds: [for (final id in d.categoryIds) if (known.contains(id)) id],
+          ),
+      ];
+    }
+    final nonFood = {for (final ids in kSmDefaultNonFoodCategories.values) ...ids};
+    return [
+      for (final (i, id) in kSmDepartmentIds.indexed)
+        SmDepartment(
+          id: id,
+          order: i,
+          icon: id,
+          categoryIds: id == 'food'
+              ? [for (final c in categories) if (!nonFood.contains(c.id)) c.id]
+              : [
+                  for (final c in categories)
+                    if ((kSmDefaultNonFoodCategories[id] ?? const <String>[]).contains(c.id)) c.id,
+                ],
+        ),
+    ];
+  }
+
+  /// Йўналишнинг категориялари (таксономия тартибида).
+  List<SmCategory> categoriesOf(SmDepartment d) {
+    final ids = d.categoryIds.toSet();
+    return [for (final c in categories) if (ids.contains(c.id)) c];
+  }
 
   SmGroup? group(String id) => _groups[id];
 
@@ -149,6 +275,10 @@ class SmTaxonomy {
       if (raw['categories'] is List)
         ...(raw['categories'] as List).map(SmCategory.fromMap).whereType<SmCategory>(),
     ]..sort((a, b) => a.order.compareTo(b.order));
-    return SmTaxonomy(version: _int(raw['version']), categories: cats);
+    final deps = <SmDepartment>[
+      if (raw['departments'] is List)
+        ...(raw['departments'] as List).map(SmDepartment.fromMap).whereType<SmDepartment>(),
+    ]..sort((a, b) => a.order.compareTo(b.order));
+    return SmTaxonomy(version: _int(raw['version']), categories: cats, departments: deps);
   }
 }

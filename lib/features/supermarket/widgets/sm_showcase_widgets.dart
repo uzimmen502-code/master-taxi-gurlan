@@ -1,0 +1,349 @@
+import 'package:flutter/material.dart';
+
+import '../../../core/l10n/l10n_extension.dart';
+import '../../../core/theme/ava_tokens.dart';
+import '../../../core/utils/formatters.dart';
+import '../domain/sm_offer.dart';
+import '../domain/sm_qty.dart';
+import '../domain/sm_showcase.dart';
+import '../domain/sm_taxonomy.dart';
+import 'sm_widgets.dart';
+
+/// Тўлиқ кенгликдаги расм (тармоқ) ёки ўрин — витрина карточкалари учун.
+class SmCoverImage extends StatelessWidget {
+  const SmCoverImage({super.key, required this.url, this.cacheWidth = 400});
+
+  final String url;
+  final int cacheWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.ava;
+    final ph = ColoredBox(
+      color: c.surface2,
+      child: Center(child: Icon(Icons.local_grocery_store_outlined, color: c.ink3, size: 28)),
+    );
+    if (url.isEmpty) return ph;
+    return Image.network(url, fit: BoxFit.cover, cacheWidth: cacheWidth, errorBuilder: (_, __, ___) => ph);
+  }
+}
+
+/// Витринадаги гуруҳ плиткаси: расм, ном, «N та таклиф», «X дан» (ёки «Намуна» / «Тез орада»).
+class SmGroupTile extends StatelessWidget {
+  const SmGroupTile({super.key, required this.id, required this.title, required this.summary, required this.onTap});
+
+  /// Калит учун: гуруҳ id'си ёки аралаш категория учун «cat_» + id.
+  final String id;
+  final String title;
+  final SmGroupSummary summary;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.ava;
+    final empty = summary.isEmpty;
+    final String priceLine;
+    if (empty) {
+      priceLine = context.tr('sm_group_soon_short');
+    } else if (summary.cheapest != null) {
+      priceLine = context.tr('sm_price_from').replaceAll('{price}', formatPrice(summary.cheapest!));
+    } else {
+      priceLine = context.tr(summary.samplesOnly ? 'sm_sample_badge' : 'sm_out_of_stock');
+    }
+    return Material(
+      key: ValueKey('sm_tile_$id'),
+      color: empty ? c.surface2 : c.surface,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: c.line)),
+      child: InkWell(
+        onTap: onTap,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AspectRatio(
+              aspectRatio: 1.35,
+              child: Opacity(opacity: empty ? 0.5 : 1, child: SmCoverImage(url: summary.imageUrl, cacheWidth: 300)),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: empty ? c.ink2 : c.ink)),
+                  if (!empty)
+                    Text(context.tr('sm_offers_count').replaceAll('{n}', '${summary.count}'),
+                        key: ValueKey('sm_tile_count_$id'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12, color: c.ink2)),
+                  Text(priceLine,
+                      key: ValueKey('sm_tile_price_$id'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: summary.cheapest != null ? 14 : 12,
+                        fontWeight: summary.cheapest != null ? FontWeight.w700 : FontWeight.w400,
+                        color: summary.cheapest != null ? c.ink : c.ink2,
+                      )),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Гуруҳ ичидаги расмли таклиф карточкаси: нарх/бирлик, нав, сифат · ҳосил йили, ҳудуд, нарх янгиланган вақт,
+/// қолдиқ огоҳлантириши, «＋ Саватга» (энг кичик миқдор). Карточка босилса — миқдор танлаш ([onOpen]).
+class SmShowcaseOfferCard extends StatelessWidget {
+  const SmShowcaseOfferCard({
+    super.key,
+    required this.offer,
+    required this.groupName,
+    required this.lang,
+    required this.now,
+    required this.onOpen,
+    required this.onQuickAdd,
+    this.groupLabel = '',
+  });
+
+  /// Аралаш категорияда (эга 2026-12-01): карточка тепасида кичик гуруҳ номи («Тиш пасталари»).
+  final String groupLabel;
+  final SmOffer offer;
+  final String groupName;
+  final String lang;
+  final DateTime now;
+  final VoidCallback onOpen;
+  final ValueChanged<int> onQuickAdd;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.ava;
+    final o = offer;
+    final unit = smUnitLabel(context, o.unit);
+    final title = o.varietyNames.isNotEmpty ? o.varietyName(lang) : (o.name.isEmpty ? groupName : o.name);
+    final meta = [o.qualityName(lang), if (o.harvestYear != null) '${o.harvestYear}']
+        .where((s) => s.isNotEmpty)
+        .join(' · ');
+    final area = o.seller?.grownArea ?? '';
+    final quick = smQuickAddQty(o);
+    final age = smPriceAge(o.priceUpdatedAt, now);
+    final small = TextStyle(fontSize: 12, color: c.ink2);
+    return Material(
+      key: ValueKey('sm_card_${o.id}'),
+      color: c.surface,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: c.line)),
+      child: InkWell(
+        onTap: onOpen,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AspectRatio(
+              aspectRatio: 1.25,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Opacity(opacity: o.available ? 1 : 0.55, child: SmCoverImage(url: o.imageUrl)),
+                  if (o.imageUrls.length > 1)
+                    Positioned(
+                      right: 6,
+                      bottom: 6,
+                      child: _Pill(
+                        key: ValueKey('sm_card_photos_${o.id}'),
+                        icon: Icons.photo_library_outlined,
+                        text: '${o.imageUrls.length}',
+                      ),
+                    ),
+                  if (!o.available)
+                    Positioned(
+                      left: 6,
+                      top: 6,
+                      child: _Pill(key: ValueKey('sm_card_na_${o.id}'), text: context.tr(smUnavailableKey(o))),
+                    ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (groupLabel.isNotEmpty)
+                    Text(groupLabel,
+                        key: ValueKey('sm_card_group_${o.id}'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: small),
+                  Text.rich(
+                    TextSpan(children: [
+                      TextSpan(
+                          text: formatPrice(o.price),
+                          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: c.ink)),
+                      TextSpan(
+                          text: unit.isEmpty ? ' $kCurrencySum' : ' $kCurrencySum/$unit',
+                          style: TextStyle(fontSize: 12, color: c.ink2)),
+                    ]),
+                    key: ValueKey('sm_card_price_${o.id}'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 2),
+                  Text(title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: c.ink)),
+                  if (meta.isNotEmpty) Text(meta, maxLines: 1, overflow: TextOverflow.ellipsis, style: small),
+                  if (area.isNotEmpty)
+                    Row(
+                      children: [
+                        Icon(Icons.place_outlined, size: 13, color: c.ink2),
+                        const SizedBox(width: 2),
+                        Expanded(child: Text(area, maxLines: 1, overflow: TextOverflow.ellipsis, style: small)),
+                      ],
+                    ),
+                  if (age != SmPriceAge.unknown)
+                    Text(
+                      switch (age) {
+                        SmPriceAge.today => context.tr('sm_price_today').replaceAll('{time}', smTashkentHhMm(o.priceUpdatedAt!)),
+                        SmPriceAge.yesterday => context.tr('sm_price_yesterday'),
+                        _ => context.tr('sm_price_date').replaceAll('{date}', formatDateShort(o.priceUpdatedAt)),
+                      },
+                      key: ValueKey('sm_card_age_${o.id}'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12, color: age == SmPriceAge.today ? c.ok : c.ink2),
+                    ),
+                  if (smLowStock(o))
+                    Text(context.tr('sm_low_stock').replaceAll('{qty}', '${smFormatQty(o.stockMilli!)} $unit'.trim()),
+                        key: ValueKey('sm_card_low_${o.id}'),
+                        maxLines: 1,
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.danger)),
+                  if (quick != null) ...[
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        key: ValueKey('sm_card_add_${o.id}'),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size.fromHeight(40),
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          foregroundColor: c.brandText,
+                          side: BorderSide(color: c.brand),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                        onPressed: () => onQuickAdd(quick),
+                        icon: const Icon(Icons.add_rounded, size: 18),
+                        label: Text(context.tr('sm_quick_add'),
+                            maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14)),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Йўналиш номи: сервер `names` бўлса — ўша, бўлмаса lang `sm_dept_<id>`.
+String smDepartmentName(BuildContext context, SmDepartment d, String lang) =>
+    d.names.isNotEmpty ? localizedName(d.names, lang, fallback: d.id) : context.tr('sm_dept_${d.id}');
+
+/// Йўналиш иконкаси (расм бўлмаганда): сервер/сукут калити → Material иконка.
+IconData smDepartmentIcon(String key) => switch (key) {
+      'food' => Icons.restaurant_outlined,
+      'household_chem' => Icons.sanitizer_outlined,
+      'hygiene_kids' => Icons.child_friendly_outlined,
+      'home_goods' => Icons.kitchen_outlined,
+      'perfume' => Icons.spa_outlined,
+      _ => Icons.local_grocery_store_outlined,
+    };
+
+/// Бош экрандаги йўналиш плиткаси: расм (ёки иконка) + ном; ёпиқ йўналиш — кулранг, «Тез орада».
+class SmDepartmentTile extends StatelessWidget {
+  const SmDepartmentTile({super.key, required this.department, required this.lang, required this.onTap});
+
+  final SmDepartment department;
+  final String lang;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.ava;
+    final open = department.isOpen;
+    return Material(
+      key: ValueKey('sm_dept_${department.id}'),
+      color: open ? c.surface : c.surface2,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: c.line)),
+      child: InkWell(
+        onTap: onTap,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (department.imageUrl.isNotEmpty)
+                    Opacity(opacity: open ? 1 : 0.5, child: SmCoverImage(url: department.imageUrl, cacheWidth: 300))
+                  else
+                    ColoredBox(
+                      color: open ? c.brandSoft : c.surface2,
+                      child: Icon(smDepartmentIcon(department.icon.isEmpty ? department.id : department.icon),
+                          size: 30, color: open ? c.brandText : c.ink3),
+                    ),
+                  if (!open)
+                    Positioned(
+                      left: 6,
+                      top: 6,
+                      child: _Pill(key: ValueKey('sm_dept_soon_${department.id}'), text: context.tr('sm_group_soon_short')),
+                    ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(6, 6, 6, 8),
+              child: Text(smDepartmentName(context, department, lang),
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontSize: 12, height: 1.2, fontWeight: FontWeight.w600, color: open ? c.ink : c.ink2)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+class _Pill extends StatelessWidget {
+  const _Pill({super.key, required this.text, this.icon});
+
+  final String text;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.ava;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(color: c.surface.withValues(alpha: 0.92), borderRadius: BorderRadius.circular(8)),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[Icon(icon, size: 13, color: c.ink2), const SizedBox(width: 3)],
+          Text(text, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: c.ink2)),
+        ],
+      ),
+    );
+  }
+}

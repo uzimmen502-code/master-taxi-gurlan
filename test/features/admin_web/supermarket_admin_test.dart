@@ -38,6 +38,12 @@ class _FakeAdmin extends AdminSupermarketService {
   final moderated = <(String, bool, String)>[];
   final autoSet = <bool>[];
   final sampled = <(List<String>, bool)>[];
+  final uploads = <(String, int)>[];
+  @override
+  Future<String?> pickAndUploadOfferImage(String productId, int index) async {
+    uploads.add((productId, index));
+    return 'https://x/up_$index.jpg';
+  }
   @override
   Future<List<SmPartnerQueueItem>> partnerModerationQueue({int limit = 200}) async => [
         SmPartnerQueueItem.fromMap('ps_k_a', {'name': 'Картошка Қизил', 'price': 6000, 'smGroupId': 'potato', 'smPartnerKey': 'k', 'stock': 5}),
@@ -117,6 +123,7 @@ SmOfferDraft _d({
   String variety = 'red',
   Map<String, String>? vNames,
   Map<String, String> quality = const {},
+  List<String> images = const ['https://x/a.jpg'],
 }) =>
     SmOfferDraft(
       groupId: group,
@@ -130,6 +137,7 @@ SmOfferDraft _d({
       stock: stock,
       status: 'active',
       price: price,
+      imageUrls: images,
     );
 
 void main() {
@@ -195,7 +203,7 @@ void main() {
 
     test('таклиф payload — сервер OFFER_KEYS; харид нархи offer ичида эмас', () {
       final o = _d(price: 5500).toOffer();
-      expect(o.keys.toSet(), {'smGroupId', 'smVariety', 'packLabel', 'unit', 'qtyStep', 'weighed', 'stock', 'smStatus', 'price'});
+      expect(o.keys.toSet(), {'smGroupId', 'smVariety', 'packLabel', 'unit', 'qtyStep', 'weighed', 'stock', 'smStatus', 'price', 'imageUrls'});
       expect(o['smVariety'], {'id': 'red', 'names': _n3('Қизил')});
       expect(_d(quality: _n3('1-сорт')).toOffer()['smQuality'], _n3('1-сорт'));
     });
@@ -204,7 +212,7 @@ void main() {
       final tx = SmTaxonomy.fromMap(_txRaw());
       SmOfferDraft p(num? q, String u) => SmOfferDraft(
             groupId: 'onion', varietyId: 'red', varietyNames: _n3('Қизил'), qualityNames: const {}, packLabel: '0,9 л',
-            unit: 'pack', qtyStep: 1, weighed: false, stock: 5, status: 'active', price: 12000, packQty: q, packUnit: u);
+            unit: 'pack', qtyStep: 1, weighed: false, stock: 5, status: 'active', price: 12000, packQty: q, packUnit: u, imageUrls: const ['https://x/a.jpg']);
       expect(p(0.9, 'l').validate(tx), isEmpty);
       expect(p(0.9, 'l').toOffer()['packQty'], 0.9);
       expect(p(0.9, 'l').toOffer()['packUnit'], 'l');
@@ -212,6 +220,14 @@ void main() {
       expect(p(0, 'l').validate(tx), contains('Қадоқ миқдори 0 дан катта бўлсин'));
       expect(p(1, '').validate(tx), contains('Қадоқ бирлиги: кг, л ёки дона'));
       expect(p(null, 'kg').validate(tx), isNotEmpty);
+    });
+
+    test('расм мажбурий (эга 2026-12-01): расмсиз — хато; расмлар offer.imageUrls га', () {
+      final tx = SmTaxonomy.fromMap(_txRaw());
+      expect(_d(images: const []).validate(tx), contains('Камида 1 та расм юкланг'));
+      expect(_d(images: const ['  ']).validate(tx), contains('Камида 1 та расм юкланг'));
+      expect(_d().validate(tx), isNot(contains('Камида 1 та расм юкланг')));
+      expect(_d().toOffer()['imageUrls'], ['https://x/a.jpg']);
     });
 
     test('сервер хатоси → Кирилл матн', () {
@@ -289,11 +305,19 @@ void main() {
       expect(s.saved, isEmpty);
       await t.enterText(_k('sm_admin_price'), '5500');
       await t.enterText(_k('sm_admin_purchase'), '4200');
+      // Эга 2026-12-01: расмсиз таклиф (o1) — расм мажбурий.
+      await t.tap(_k('sm_admin_save_offer'));
+      await t.pumpAndSettle();
+      expect(find.text('Камида 1 та расм юкланг'), findsOneWidget);
+      expect(s.saved, isEmpty);
+      await t.tap(_k('sm_admin_photo_add'));
+      await t.pumpAndSettle();
       await t.tap(_k('sm_admin_save_offer'));
       await t.pumpAndSettle();
       expect(s.saved.single.id, 'o1');
       expect(s.saved.single.draft.price, 5500);
       expect(s.saved.single.purchase, 4200);
+      expect(s.saved.single.draft.imageUrls, ['https://x/up_0.jpg']);
       expect(s.saved.single.supplier, 'Деҳқон');
     });
 
@@ -318,6 +342,9 @@ void main() {
       expect(find.text('Нав номи 3 тилда бўлиши шарт'), findsOneWidget);
       await t.enterText(_k('sm_admin_variety_lat'), 'Qizil');
       await t.enterText(_k('sm_admin_variety_ru'), 'Красный');
+      await t.tap(_k('sm_admin_photo_add'));
+      await t.pumpAndSettle();
+      expect(s.uploads.single, ('newProd123', 0));
       await t.tap(_k('sm_admin_save_offer'));
       await t.pumpAndSettle();
       expect(s.saved.single.id, 'newProd123');

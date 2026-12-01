@@ -1,0 +1,172 @@
+// Аралаш категориялар (эга 2026-12-01): ҳамкор аниқ гуруҳни танлайди, харидорга категория ичида аралаш + гуруҳ чиплари.
+import 'package:ava_gurlan/features/supermarket/domain/sm_access.dart';
+import 'package:ava_gurlan/features/supermarket/domain/sm_offer.dart';
+import 'package:ava_gurlan/features/supermarket/domain/sm_showcase.dart';
+import 'package:ava_gurlan/features/supermarket/domain/sm_taxonomy.dart';
+import 'package:ava_gurlan/features/supermarket/screens/sm_mixed_category_screen.dart';
+import 'package:ava_gurlan/features/supermarket/screens/sm_products_screen.dart';
+import 'package:ava_gurlan/features/supermarket/supermarket_controller.dart';
+import 'package:ava_gurlan/features/supermarket/widgets/sm_showcase_widgets.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'sm_fixture.dart';
+
+Map<String, String> _n(String s) => {'uz_Cyrl': s, 'uz_Latn': s, 'ru': s};
+
+Map<String, dynamic> _g(String id, String name, {String unit = 'piece', List<String> syn = const []}) =>
+    {'id': id, 'order': 1, 'names': _n(name), 'unit': unit, 'step': 1, 'weighed': false, 'synonyms': syn};
+
+final _tx = SmTaxonomy.fromMap({
+  'version': 3,
+  'categories': [
+    {'id': 'vegetables', 'order': 1, 'icon': 'vegetable', 'names': _n('Сабзавотлар'), 'groups': [_g('onion', 'Пиёз', unit: 'kg')]},
+    {
+      'id': 'personal_hygiene', 'order': 11, 'icon': 'hygiene', 'mixed': true, 'names': _n('Шахсий гигиена'),
+      'groups': [_g('soap', 'Совунлар'), _g('toothpaste', 'Тиш пасталари', syn: ['паста']), _g('deodorant', 'Дезодорантлар')],
+    },
+    {'id': 'baby_care', 'order': 12, 'icon': 'baby', 'mixed': true, 'names': _n('Болалар парвариши'), 'groups': [_g('diapers', 'Тагликлар', unit: 'pack')]},
+    {'id': 'laundry_care', 'order': 13, 'icon': 'laundry', 'mixed': true, 'names': _n('Кир ювиш'), 'groups': [_g('laundry', 'Кукунлар', unit: 'pack')]},
+    {'id': 'cookware', 'order': 16, 'icon': 'cookware', 'mixed': true, 'names': _n('Идиш-товоқлар'), 'groups': [_g('kazan', 'Қозонлар')]},
+  ],
+});
+
+SmOffer _o(String id, String group, int price, {String name = '', String status = 'active'}) => SmOffer.fromMap(id, {
+      'name': name.isEmpty ? id : name,
+      'smGroupId': group,
+      'unit': 'piece',
+      'qtyStep': 1,
+      'smStatus': status,
+      'stock': 20,
+      'price': price,
+    });
+
+final _offers = [
+  _o('s1', 'soap', 6500, name: 'Хўжалик совуни'),
+  _o('s2', 'soap', 4000, name: 'Атир совун'),
+  _o('t1', 'toothpaste', 12000, name: 'Тиш пастаси 100 мл'),
+  _o('t2', 'toothpaste', 9000, name: 'Болалар пастаси', status: 'out_of_stock'),
+  _o('o1', 'onion', 3000, name: 'Пиёз'),
+];
+
+SupermarketController _ctl() {
+  final c = SupermarketController(api: FakeSupermarketApi());
+  c.setCatalogForTest(_tx, _offers, access: const SmAccess(allowed: true));
+  return c;
+}
+
+Widget _app(Widget w) => MaterialApp(home: w);
+Finder _k(String k) => find.byKey(ValueKey(k));
+
+void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({'user_phone': '+998901234567'}));
+
+  group('соф ҳисоб', () {
+    test('SmCategory.mixed — сервер белгиси; йўқ бўлса false', () {
+      expect(_tx.category('personal_hygiene')!.mixed, isTrue);
+      expect(_tx.category('vegetables')!.mixed, isFalse);
+    });
+
+    test('сукут йўналишлар — Б вариант: гигиена+болалар, кир+тозалаш, қолганлари уй-рўзғор; қолгани озиқ-овқат', () {
+      final d = {for (final x in _tx.departments) x.id: x.categoryIds};
+      expect(d['food'], ['vegetables']);
+      expect(d['hygiene_kids'], ['personal_hygiene', 'baby_care']);
+      expect(d['household_chem'], ['laundry_care']);
+      expect(d['home_goods'], ['cookware']);
+      expect(d['perfume'], isEmpty);
+    });
+
+    test('smMixedOffers: барча гуруҳлар бирга, сотиладиганлар аввал арзонидан; чип; қидирув (синоним ҳам)', () {
+      final cat = _tx.category('personal_hygiene')!;
+      final by = _ctl().offersByGroup;
+      expect(smMixedOffers(cat, by).map((o) => o.id), ['s2', 's1', 't1', 't2']);
+      expect(smMixedOffers(cat, by, sort: SmOfferSort.priceDesc).map((o) => o.id), ['t1', 's1', 's2', 't2']);
+      expect(smMixedOffers(cat, by, groupId: 'toothpaste').map((o) => o.id), ['t1', 't2']);
+      expect(smMixedOffers(cat, by, query: 'хўжалик').map((o) => o.id), ['s1']);
+      expect(smMixedOffers(cat, by, query: 'паста').map((o) => o.id).toSet(), {'t1', 't2'});
+      expect(smGroupsWithOffers(cat, by).map((g) => g.id), ['soap', 'toothpaste'], reason: 'дезодорантда таклиф йўқ');
+      final s = smCategorySummary(cat, by);
+      expect([s.count, s.cheapest], [4, 4000]);
+    });
+  });
+
+  group('экранлар', () {
+    testWidgets('аралаш экран: гуруҳ ёзуви, чиплар, қидирув, «＋ Саватга»', (t) async {
+      await t.binding.setSurfaceSize(const Size(420, 2400));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final c = _ctl();
+      await t.pumpWidget(_app(SmMixedCategoryScreen(controller: c, category: _tx.category('personal_hygiene')!)));
+      await t.pumpAndSettle();
+      List<String> ids() => t.widgetList<SmShowcaseOfferCard>(find.byType(SmShowcaseOfferCard)).map((w) => w.offer.id).toList();
+      expect(ids(), ['s2', 's1', 't1', 't2']);
+      expect(t.widget<Text>(_k('sm_card_group_t1')).data, 'Тиш пасталари');
+      expect(_k('sm_mixed_group_deodorant'), findsNothing, reason: 'таклифсиз гуруҳ чипи йўқ');
+      await t.tap(_k('sm_mixed_group_toothpaste'));
+      await t.pumpAndSettle();
+      expect(ids(), ['t1', 't2']);
+      await t.tap(_k('sm_mixed_group_all'));
+      await t.pumpAndSettle();
+      await t.enterText(_k('sm_mixed_search'), 'хўжалик');
+      await t.pumpAndSettle();
+      expect(ids(), ['s1']);
+      await t.tap(_k('sm_card_add_s1'));
+      await t.pump();
+      expect(_k('sm_added_snack'), findsOneWidget);
+      expect(c.cart.qtyOf('s1'), 1000);
+      await t.enterText(_k('sm_mixed_search'), 'zzz');
+      await t.pumpAndSettle();
+      expect(_k('sm_mixed_empty'), findsOneWidget);
+    });
+
+    testWidgets('қидирувдан гуруҳ — аралаш экран шу чип билан очилади', (t) async {
+      await t.binding.setSurfaceSize(const Size(420, 2400));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final c = _ctl();
+      final dep = _tx.departments.firstWhere((d) => d.id == 'hygiene_kids');
+      await t.pumpWidget(_app(SmProductsScreen(controller: c, department: dep)));
+      await t.pumpAndSettle();
+      // Аралаш категориялар — битта категория плиткаси (гуруҳ плиткалари эмас).
+      expect(_k('sm_tile_cat_personal_hygiene'), findsOneWidget);
+      expect(_k('sm_tile_soap'), findsNothing);
+      expect(_k('sm_products_section_personal_hygiene'), findsNothing);
+      await t.enterText(_k('sm_products_search'), 'паста');
+      await t.pumpAndSettle();
+      await t.tap(_k('sm_tile_toothpaste'));
+      await t.pumpAndSettle();
+      expect(find.byType(SmMixedCategoryScreen), findsOneWidget);
+      final ids = t.widgetList<SmShowcaseOfferCard>(find.byType(SmShowcaseOfferCard)).map((w) => w.offer.id).toList();
+      expect(ids, ['t1', 't2']);
+    });
+
+    testWidgets('категория плиткаси босилса — аралаш рўйхат', (t) async {
+      await t.binding.setSurfaceSize(const Size(420, 2400));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final c = _ctl();
+      final dep = _tx.departments.firstWhere((d) => d.id == 'hygiene_kids');
+      await t.pumpWidget(_app(SmProductsScreen(controller: c, department: dep)));
+      await t.pumpAndSettle();
+      await t.tap(_k('sm_tile_cat_personal_hygiene'));
+      await t.pumpAndSettle();
+      expect(find.byType(SmMixedCategoryScreen), findsOneWidget);
+      expect(find.byType(SmShowcaseOfferCard), findsNWidgets(4));
+    });
+
+    testWidgets('катта шрифт 1.5 / 320 px — аралаш экранда overflow йўқ', (t) async {
+      await t.binding.setSurfaceSize(const Size(320, 640));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      await t.pumpWidget(MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.5)),
+          child: child!,
+        ),
+        home: SmMixedCategoryScreen(controller: _ctl(), category: _tx.category('personal_hygiene')!),
+      ));
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      await t.drag(find.byType(Scrollable).first, const Offset(0, -3000));
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+    });
+  });
+}

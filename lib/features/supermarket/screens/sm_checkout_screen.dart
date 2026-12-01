@@ -393,19 +393,14 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
                 // Битта буюртма, ҳақ бўлаклаб (эга 2026-11-29): деҳқон маҳсулотларига AVA хизмат ҳақи (вилоят ичида
                 // етказиш билан) ва сотувчилар; оддий маҳсулотларга — етказиш ҳақи.
                 for (final p in (widget.holiday != null ? const <SmCartPart>[] : _c.cartParts))
-                  if (p.isFarmer) ...[
+                  // Эга 2026-12-01: сотувчи номи («Сотувчи: …») кўрсатилмайди.
+                  if (p.isFarmer)
                     SmSumRow(
                       label: context.tr('sm_farmer_fee').replaceAll('{p}', smPercentText(p.feePercent)),
                       amount: _c.partTotals(p).feeEstimate,
                       valueKey: const ValueKey('sm_farmer_fee'),
-                    ),
-                    Text(
-                      context.tr('sm_farmer_seller_line').replaceAll(
-                          '{farm}', p.farmers.map((o) => o.seller?.farmName ?? '').where((s) => s.isNotEmpty).join(', ')),
-                      key: const ValueKey('sm_farmer_seller_line'),
-                      style: TextStyle(fontSize: 13, color: c.ink2),
-                    ),
-                  ] else
+                    )
+                  else
                     SmSumRow(
                       label: context.tr('sm_fee_estimate').replaceAll('{p}', '${p.feePercent}'),
                       amount: _c.partTotals(p).feeEstimate,

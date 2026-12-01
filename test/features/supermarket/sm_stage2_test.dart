@@ -17,6 +17,7 @@ import 'package:ava_gurlan/features/supermarket/domain/sm_taxonomy.dart';
 import 'package:ava_gurlan/features/supermarket/screens/sm_cart_screen.dart';
 import 'package:ava_gurlan/features/supermarket/screens/sm_checkout_screen.dart';
 import 'package:ava_gurlan/features/supermarket/screens/sm_order_history_screen.dart';
+import 'package:ava_gurlan/features/supermarket/screens/sm_products_screen.dart';
 import 'package:ava_gurlan/features/supermarket/screens/sm_quick_buy_screen.dart';
 import 'package:ava_gurlan/features/supermarket/screens/sm_basket_screen.dart';
 import 'package:ava_gurlan/features/supermarket/screens/sm_weekly_screen.dart';
@@ -510,22 +511,20 @@ void main() {
       expect(store.lists, hasLength(1));
     });
 
-    testWidgets('бош саҳифа чиплари очади (тез орада эмас)', (t) async {
+    // Эга 2026-12-01: бош экран — йўналишлар + «Қайта харид»; чиплар йўқ.
+    testWidgets('бош саҳифа: «Озиқ-овқат» витринани, «Қайта харид» тарихни очади', (t) async {
       await tall(t);
       final c = _controller();
       await t.pumpWidget(_app(SupermarketHomeScreen(controller: c, listsStore: _FakeStore(), ordersLoader: () async => const [])));
       await t.pumpAndSettle();
-      await t.tap(_k('sm_chip_quick'));
+      expect(_k('sm_chip_quick'), findsNothing);
+      expect(_k('sm_chip_weekly'), findsNothing);
+      await t.tap(_k('sm_dept_food'));
       await t.pumpAndSettle();
-      expect(find.byType(SmQuickBuyScreen), findsOneWidget);
+      expect(find.byType(SmProductsScreen), findsOneWidget);
       await t.pageBack();
       await t.pumpAndSettle();
-      await t.tap(_k('sm_chip_weekly'));
-      await t.pumpAndSettle();
-      expect(find.byType(SmBasketScreen), findsOneWidget);
-      await t.pageBack();
-      await t.pumpAndSettle();
-      await t.tap(_k('sm_chip_orders'));
+      await t.tap(_k('sm_reorder_tile'));
       await t.pumpAndSettle();
       expect(_k('sm_history_empty'), findsOneWidget);
     });

@@ -18,7 +18,9 @@ import '../services/admin_supermarket_service.dart';
 import 'supermarket_import_admin_tab.dart';
 import 'supermarket_reports_admin_tab.dart';
 import 'supermarket_partners_admin_tab.dart';
+import 'supermarket_departments_admin_tab.dart';
 import 'supermarket_farmers_admin_tab.dart';
+
 
 export 'supermarket_import_admin_tab.dart';
 export 'supermarket_reports_admin_tab.dart';
@@ -43,7 +45,7 @@ class SupermarketAdminScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = service ?? AdminSupermarketService();
     return DefaultTabController(
-      length: 10,
+      length: 11,
       child: Column(
         children: [
           const TabBar(
@@ -52,6 +54,7 @@ class SupermarketAdminScreen extends StatelessWidget {
               Tab(text: 'Таклифлар'),
               Tab(text: 'Excel импорт'),
               Tab(text: 'Тоифалар ва гуруҳлар'),
+              Tab(text: 'Йўналишлар'),
               Tab(text: 'Буюртмалар'),
               Tab(text: 'Созламалар'),
               Tab(text: 'Харид режаси'),
@@ -66,6 +69,7 @@ class SupermarketAdminScreen extends StatelessWidget {
               SmOffersAdminTab(service: s),
               SmImportAdminTab(service: s),
               SmTaxonomyAdminTab(service: s),
+              SmDepartmentsAdminTab(service: s),
               SmOrdersAdminTab(service: s),
               SmSettingsAdminTab(service: s),
               SmProcurementAdminTab(service: s),
@@ -242,6 +246,7 @@ class _SmOfferEditorDialogState extends State<SmOfferEditorDialog> {
   late final String _productId = widget.offer?.id ?? widget.service.newProductId();
   late final _name = TextEditingController(text: widget.offer?.name ?? '');
   late String _group = _o.groupId;
+  late String _cat = widget.taxonomy.group(_group)?.categoryId ?? '';
   late String _unit = _o.unit.isEmpty ? 'kg' : _o.unit;
   late String _status = smStatusWire(_o.status);
   late bool _weighed = _o.weighed;
@@ -262,8 +267,61 @@ class _SmOfferEditorDialogState extends State<SmOfferEditorDialog> {
   late final _price = TextEditingController(text: _o.price > 0 ? '${_o.price}' : '');
   final _purchase = TextEditingController();
   final _supplier = TextEditingController();
+  // Эга 2026-12-01: расм мажбурий (камида 1 та) — мавжуд `platform_images/` йўли (splash админи билан бир хил).
+  late final List<String> _images = [..._o.imageUrls];
+  bool _uploading = false;
   List<String> _errors = const [];
   bool _busy = false;
+
+  Future<void> _addPhoto() async {
+    setState(() => _uploading = true);
+    try {
+      final url = await widget.service.pickAndUploadOfferImage(_productId, _images.length);
+      if (url != null && mounted) setState(() => _images.add(url));
+    } catch (e) {
+      debugPrint('[SmAdmin] SM_ADMIN_PHOTO_UPLOAD_FAILED: $e');
+      if (mounted) setState(() => _errors = ['Расм юкланмади. Қайта уриниб кўринг.']);
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
+  }
+
+  Widget _photos() => Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            for (var i = 0; i < _images.length; i++)
+              Stack(children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Image.network(_images[i], width: 72, height: 72, fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => const SizedBox(width: 72, height: 72)),
+                ),
+                Positioned(
+                  right: 0,
+                  top: 0,
+                  child: InkWell(
+                    key: ValueKey('sm_admin_photo_remove_$i'),
+                    onTap: () => setState(() => _images.removeAt(i)),
+                    child: const CircleAvatar(radius: 11, child: Icon(Icons.close, size: 14)),
+                  ),
+                ),
+              ]),
+            if (_images.length < 10)
+              OutlinedButton.icon(
+                key: const ValueKey('sm_admin_photo_add'),
+                onPressed: _uploading ? null : _addPhoto,
+                icon: _uploading
+                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.add_a_photo_outlined),
+                label: const Text('Расм қўшиш (камида 1 та)'),
+              ),
+          ],
+        ),
+      );
 
   @override
   void initState() {
@@ -301,6 +359,7 @@ class _SmOfferEditorDialogState extends State<SmOfferEditorDialog> {
         stock: _stock.text.trim().isEmpty ? null : num.tryParse(_stock.text.trim().replaceAll(',', '.')),
         status: _status,
         price: int.tryParse(_price.text.trim().replaceAll(' ', '')) ?? 0,
+        imageUrls: List.of(_images),
       );
 
   Future<void> _save() async {
@@ -347,14 +406,31 @@ class _SmOfferEditorDialogState extends State<SmOfferEditorDialog> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              // Эга 2026-12-01: аввал категория, кейин гуруҳ; гуруҳ танланса — категория ўзи.
               DropdownButtonFormField<String>(
-                key: const ValueKey('sm_admin_group'),
+                key: const ValueKey('sm_admin_category'),
+                initialValue: widget.taxonomy.categories.any((x) => x.id == _cat) ? _cat : null,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Категория', border: OutlineInputBorder(), isDense: true),
+                items: [for (final x in widget.taxonomy.categories) DropdownMenuItem(value: x.id, child: Text(x.name('uz_Cyrl')))],
+                onChanged: (v) => setState(() {
+                  _cat = v ?? '';
+                  if (widget.taxonomy.group(_group)?.categoryId != _cat) _group = '';
+                }),
+              ),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                key: ValueKey(_cat.isEmpty ? 'sm_admin_group' : 'sm_admin_group_$_cat'),
                 initialValue: groups.any((g) => g.id == _group) ? _group : null,
                 isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Гуруҳ', border: OutlineInputBorder(), isDense: true),
-                items: [for (final g in groups) DropdownMenuItem(value: g.id, child: Text(g.name('uz_Cyrl')))],
+                items: [
+                  for (final g in groups)
+                    if (_cat.isEmpty || g.categoryId == _cat) DropdownMenuItem(value: g.id, child: Text(g.name('uz_Cyrl'))),
+                ],
                 onChanged: (v) => setState(() {
                   _group = v ?? _group;
+                  _cat = widget.taxonomy.group(_group)?.categoryId ?? _cat;
                   final g = widget.taxonomy.group(_group);
                   if (g != null) {
                     _unit = g.unit;
@@ -363,6 +439,7 @@ class _SmOfferEditorDialogState extends State<SmOfferEditorDialog> {
                   }
                 }),
               ),
+              _photos(),
               _f('name', 'Номи (бўш — «гуруҳ + нав»)', _name),
               _f('variety_id', 'Нав ID (лотин, масалан red)', _varietyId),
               _f('variety_cyr', 'Нав (uz_Cyrl)', _vCyr),

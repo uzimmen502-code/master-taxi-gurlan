@@ -6133,6 +6133,7 @@
   "sm_price_date": "Цена: {date}",
   "sm_low_stock": "Осталось: {qty}",
   "sm_quick_add": "В корзину",
+  "sm_compare_add_short": "В корзину",
   "sm_compare_offers_title": "Сравнение предложений",
   "sm_detail_about": "О товаре",
   "sm_detail_variety": "Сорт",

@@ -6133,6 +6133,7 @@
   "sm_price_date": "Narx: {date}",
   "sm_low_stock": "Qoldi: {qty}",
   "sm_quick_add": "Savatga",
+  "sm_compare_add_short": "Savatga",
   "sm_compare_offers_title": "Takliflarni soliştiriş",
   "sm_detail_about": "Mahsulot haqida",
   "sm_detail_variety": "Navi",

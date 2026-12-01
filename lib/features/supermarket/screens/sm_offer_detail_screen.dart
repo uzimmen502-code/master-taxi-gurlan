@@ -15,6 +15,16 @@ import 'supermarket_home_screen.dart';
 
 /// Харидорга кўрсатиладиган «Маҳсулот ҳақида» қаторлари (соф): мавжуд таклиф майдонлари + гуруҳ хусусиятлари
 /// (таъриф тартибида, бўшлари ташланади). Сотувчи ва рейтинг — йўқ (эга 2026-12-01).
+/// Гуруҳ хусусиятидаги «Етиштирилган жойи» калити (supermarket_attrs_v1.json). У сотувчи профилидаги grownArea билан бир
+/// маънода — экранда битта «Етиштирилган жой» қатори: таклифнинг ўз қиймати, бўлмаса профилдаги.
+const kSmAreaAttrKey = 'region';
+
+String smOfferArea(SmOffer o, SmGroup? group, String lang) {
+  final def = group?.attrs.where((a) => a.key == kSmAreaAttrKey).firstOrNull;
+  final own = def == null ? '' : def.display(o.attrs[kSmAreaAttrKey], lang).trim();
+  return own.isNotEmpty ? own : (o.seller?.grownArea ?? '');
+}
+
 List<({String key, String label, String value})> smOfferAboutRows(
   BuildContext context, {
   required SmOffer offer,
@@ -31,13 +41,14 @@ List<({String key, String label, String value})> smOfferAboutRows(
   add('variety', context.tr('sm_detail_variety'), o.varietyNames.isNotEmpty ? o.varietyName(lang) : '');
   add('quality', context.tr('sm_detail_quality'), o.qualityName(lang));
   add('harvest', context.tr('sm_detail_harvest'), o.harvestYear == null ? '' : '${o.harvestYear}');
-  add('area', context.tr('sm_detail_area'), o.seller?.grownArea ?? '');
+  add('area', context.tr('sm_detail_area'), smOfferArea(o, group, lang));
   if (unit.isNotEmpty) add('unit', context.tr('sm_detail_unit'), o.weighed ? '$unit (${context.tr('sm_detail_weighed')})' : unit);
   if (o.minOrderMilli > o.stepMilli || o.minQtyMilli != null) {
     add('min', context.tr('sm_detail_min'), '${smFormatQty(o.minOrderMilli)} $unit'.trim());
   }
   add('pack', context.tr('sm_detail_pack'), o.packLabel);
   for (final a in group?.attrs ?? const <SmGroupAttr>[]) {
+    if (a.key == kSmAreaAttrKey) continue;
     add('attr_${a.key}', a.name(lang), a.display(o.attrs[a.key], lang));
   }
   return rows;

@@ -118,6 +118,19 @@ void main() {
       expect(d(const {'cut': 'leg', 'origin': ' '}).toOffer()['smAttrs'], {'cut': 'leg'});
       expect(d(const {}).toOffer().containsKey('smAttrs'), isFalse);
     });
+
+    test('«Етиштирилган жой» битта қатор: таклифдаги region устун, бўлмаса профилдаги grownArea; гуруҳда region йўқ — профил', () {
+      final g = SmGroup.fromMap({'id': 'onion', 'names': _n('Пиёз'), 'unit': 'kg', 'attrs': [
+        {'key': kSmAreaAttrKey, 'names': _n('Етиштирилган жойи'), 'type': 'text'},
+      ]}, 'vegetables')!;
+      SmOffer o(Map<String, Object> attrs) => SmOffer.fromMap('o', {
+            'smGroupId': 'onion', 'unit': 'kg', 'price': 3000, 'smAttrs': attrs,
+            'smSeller': {'farmName': 'Фермер', 'type': 'farmer', 'grownArea': 'Гурлан'},
+          });
+      expect(smOfferArea(o({kSmAreaAttrKey: 'Шовот'}), g, 'uz_Cyrl'), 'Шовот');
+      expect(smOfferArea(o(const {}), g, 'uz_Cyrl'), 'Гурлан');
+      expect(smOfferArea(o({kSmAreaAttrKey: 'Шовот'}), _tx.group('fish'), 'uz_Cyrl'), 'Гурлан', reason: 'гуруҳда таъриф йўқ');
+    });
   });
 
   group('3-қадам: таклиф саҳифаси', () {

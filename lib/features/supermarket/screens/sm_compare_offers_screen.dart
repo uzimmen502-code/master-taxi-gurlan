@@ -42,14 +42,14 @@ List<({String key, String label, List<String> values})> smCompareRows(
   add('variety', context.tr('sm_detail_variety'), (o) => o.varietyNames.isNotEmpty ? o.varietyName(lang) : '');
   add('quality', context.tr('sm_detail_quality'), (o) => o.qualityName(lang));
   add('harvest', context.tr('sm_detail_harvest'), (o) => o.harvestYear == null ? '' : '${o.harvestYear}');
-  add('area', context.tr('sm_detail_area'), (o) => o.seller?.grownArea ?? '');
+  add('area', context.tr('sm_detail_area'), (o) => smOfferArea(o, taxonomy.group(o.groupId), lang));
   final defs = <String, SmGroupAttr>{};
   for (final o in offers) {
     for (final a in taxonomy.group(o.groupId)?.attrs ?? const <SmGroupAttr>[]) {
       defs.putIfAbsent(a.key, () => a);
     }
   }
-  for (final a in defs.values) {
+  for (final a in defs.values.where((a) => a.key != kSmAreaAttrKey)) {
     add('attr_${a.key}', a.name(lang), (o) {
       final own = taxonomy.group(o.groupId)?.attrs.where((x) => x.key == a.key).firstOrNull ?? a;
       return own.display(o.attrs[a.key], lang);
@@ -89,7 +89,6 @@ class SmCompareOffersScreen extends StatelessWidget {
       return o.varietyNames.isNotEmpty ? o.varietyName(lang) : (o.name.isNotEmpty ? o.name : g);
     }
 
-    const labelW = 112.0;
     return Scaffold(
       backgroundColor: t.bg,
       appBar: AppBar(
@@ -97,10 +96,12 @@ class SmCompareOffersScreen extends StatelessWidget {
         actions: [SmCartAction(controller: c, onTap: () => smOpenCart(context, c))],
       ),
       body: LayoutBuilder(builder: (context, box) {
-        final colW = ((box.maxWidth - 32 - labelW) / offers.length).clamp(96.0, 220.0);
+        // Тор экранда (телефон) 3 устун ҳам сиғсин: ёрлиқ устуни торроқ, устун энг ками 80.
+        final labelW = box.maxWidth < 480 ? 84.0 : 112.0;
+        final colW = ((box.maxWidth - 32 - labelW) / offers.length).clamp(80.0, 220.0);
         Widget cell(Widget child, {bool head = false}) => Container(
               width: colW,
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
               alignment: Alignment.topLeft,
               child: child,
             );
@@ -111,7 +112,7 @@ class SmCompareOffersScreen extends StatelessWidget {
             scrollDirection: Axis.horizontal,
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const SizedBox(width: labelW),
+                SizedBox(width: labelW),
                 for (final o in offers)
                   cell(
                     InkWell(
@@ -143,34 +144,37 @@ class SmCompareOffersScreen extends StatelessWidget {
                     Container(
                       width: labelW,
                       padding: const EdgeInsets.fromLTRB(6, 8, 6, 8),
-                      child: Text(r.label, style: TextStyle(fontSize: 13, color: t.ink2)),
+                      child: Text(r.label, style: TextStyle(fontSize: 12, color: t.ink2)),
                     ),
                     for (var j = 0; j < offers.length; j++)
                       cell(Text(r.values[j],
                           key: ValueKey('sm_compare_${r.key}_${offers[j].id}'),
                           style: TextStyle(
-                              fontSize: 14,
+                              fontSize: 13,
                               fontWeight: r.key == 'price' ? FontWeight.w700 : FontWeight.w500,
                               color: t.ink))),
                   ]),
                 ),
               const SizedBox(height: 8),
               Row(children: [
-                const SizedBox(width: labelW),
+                SizedBox(width: labelW),
                 for (final o in offers)
                   cell(
                     smQuickAddQty(o) == null
                         ? const SizedBox.shrink()
-                        : OutlinedButton(
+                        : OutlinedButton.icon(
                             key: ValueKey('sm_compare_add_${o.id}'),
                             style: OutlinedButton.styleFrom(
                               minimumSize: const Size.fromHeight(44),
+                              padding: const EdgeInsets.symmetric(horizontal: 6),
                               foregroundColor: t.brandText,
                               side: BorderSide(color: t.brand),
                             ),
                             onPressed: () => smAddToCartWithSnack(context, c, o, smQuickAddQty(o)!,
                                 groupName: c.taxonomy.group(o.groupId)?.name(lang) ?? '', lang: lang),
-                            child: Text(context.tr('sm_quick_add'), maxLines: 1, overflow: TextOverflow.ellipsis),
+                            icon: const Icon(Icons.add_shopping_cart_rounded, size: 20),
+                            // Тор устунда матн сиғмаса фақат белги қолади (FittedBox).
+                            label: FittedBox(fit: BoxFit.scaleDown, child: Text(context.tr('sm_compare_add_short'))),
                           ),
                   ),
               ]),

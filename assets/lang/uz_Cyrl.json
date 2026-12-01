@@ -6133,6 +6133,7 @@
   "sm_price_date": "Нарх: {date}",
   "sm_low_stock": "Қолди: {qty}",
   "sm_quick_add": "Саватга",
+  "sm_compare_add_short": "Саватга",
   "sm_compare_offers_title": "Таклифларни солиштириш",
   "sm_detail_about": "Маҳсулот ҳақида",
   "sm_detail_variety": "Нави",

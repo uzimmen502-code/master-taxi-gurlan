@@ -5,6 +5,8 @@
  *   firebase emulators:exec --only firestore --project demo-supermarket2 "node test/supermarket_stage2_cf.test.js"
  */
 'use strict';
+// Эга 2026-12-01: таклифда камида 1 та расм мажбурий — тест таклифлари расм билан.
+const TEST_IMG = 'https://img.test/offer.jpg';
 const assert = require('assert');
 
 process.env.FIRESTORE_EMULATOR_HOST = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:18080';
@@ -118,10 +120,10 @@ async function main() {
     assert.deepStrictEqual((await get('taxonomy/supermarket')).categories[0].groups[0].pairs, ['onion', 'carrot', 'rice', 'cottonseed_oil']);
     await call('adminSetSupermarketSettings', { settings: { ...SETTINGS, testerIds: [USER, OTHER] }, expectedVersion: 0 }, ADMIN);
     const up = (productId, offer) => call('adminUpsertSupermarketOffer', { productId, offer }, ADMIN);
-    await up('beef_lean_1', { smGroupId: 'beef', smVariety: variety('lean', 'Лаҳм', 'Lahm', 'Постная'), stock: 20, smStatus: 'active', price: 80000 });
-    await up('milk_1l_1', { smGroupId: 'milk', smVariety: variety('cow', 'Сигир', 'Sigir', 'Коровье'), stock: 10, smStatus: 'active', price: 12000 });
-    await up('kefir_1l_1', { smGroupId: 'kefir', smVariety: variety('cow', 'Сигир', 'Sigir', 'Коровье'), stock: 5, smStatus: 'active', price: 15000 });
-    await up('ayran_1l_1', { smGroupId: 'katyk', smVariety: variety('ayran', 'Айрон', 'Ayron', 'Айран'), stock: 3, smStatus: 'active', price: 9000 });
+    await up('beef_lean_1', { imageUrl: TEST_IMG, smGroupId: 'beef', smVariety: variety('lean', 'Лаҳм', 'Lahm', 'Постная'), stock: 20, smStatus: 'active', price: 80000 });
+    await up('milk_1l_1', { imageUrl: TEST_IMG, smGroupId: 'milk', smVariety: variety('cow', 'Сигир', 'Sigir', 'Коровье'), stock: 10, smStatus: 'active', price: 12000 });
+    await up('kefir_1l_1', { imageUrl: TEST_IMG, smGroupId: 'kefir', smVariety: variety('cow', 'Сигир', 'Sigir', 'Коровье'), stock: 5, smStatus: 'active', price: 15000 });
+    await up('ayran_1l_1', { imageUrl: TEST_IMG, smGroupId: 'katyk', smVariety: variety('ayran', 'Айрон', 'Ayron', 'Айран'), stock: 3, smStatus: 'active', price: 9000 });
   });
 
   let o1;
@@ -278,10 +280,14 @@ async function main() {
 
   // ── Excel импорт ──
   const IMG1 = 'https://cdn.example.com/potato.jpg';
+  const IMG2 = 'https://cdn.example.com/onion.jpg';
+  const IMG3 = 'https://cdn.example.com/water.jpg';
   const rowsA = [
     { sku: 'potato_local_1', categoryId: 'vegetables', groupId: 'potato', variety_uz_Cyrl: 'Маҳаллий', variety_uz_Latn: 'Mahalliy', variety_ru: 'Местный', price: 5000, stock: 100, purchasePrice: 3500, supplier: 'Фермер', imageUrl: IMG1 },
-    { sku: 'onion_1', groupId: 'onion', price: 4000, stock: 50 },
-    { sku: 'water_15_1', groupId: 'drinking_water', packLabel: '1.5 л', packQty: 1.5, packUnit: 'l', price: 4500, stock: 40 },
+    { sku: 'onion_1', groupId: 'onion', price: 4000, stock: 50, imageUrl: IMG2 },
+    { sku: 'water_15_1', groupId: 'drinking_water', packLabel: '1.5 л', packQty: 1.5, packUnit: 'l', price: 4500, stock: 40, imageUrl: IMG3 },
+    // Эга 2026-12-01: расм мажбурий — ҳаволасиз янги қатор рад.
+    { sku: 'nophoto_1', groupId: 'salt', price: 3000, stock: 5 },
     { sku: 'caviar_01', groupId: 'caviar', price: 1, stock: 1 },
     { sku: 'legacy_01', groupId: 'beef', price: 1, stock: 1 },
     { sku: 'dup_000001', groupId: 'beef', price: 1, stock: 1 },
@@ -297,8 +303,8 @@ async function main() {
     await assert.rejects(icall('adminSupermarketImportPreview', { fileBase64, clientRequestId: 'imp-a-000001' }, USER), (e) => e.code === 'permission-denied');
     const p = await icall('adminSupermarketImportPreview', { fileName: 'a.xlsx', fileBase64, clientRequestId: 'imp-a-000001' }, ADMIN);
     batchA = p.batchId;
-    assert.deepStrictEqual(p.counts, { total: 7, ready: 3, errors: 4, create: 3, update: 0 });
-    assert.deepStrictEqual(p.rows.map((r) => r.errors.join(',')), ['', '', '', 'GROUP_UNKNOWN', 'SKU_NOT_SUPERMARKET', 'SKU_DUPLICATE', 'SKU_DUPLICATE']);
+    assert.deepStrictEqual(p.counts, { total: 8, ready: 3, errors: 5, create: 3, update: 0 });
+    assert.deepStrictEqual(p.rows.map((r) => r.errors.join(',')), ['', '', '', 'PHOTO_REQUIRED', 'GROUP_UNKNOWN,PHOTO_REQUIRED', 'SKU_NOT_SUPERMARKET,PHOTO_REQUIRED', 'SKU_DUPLICATE,PHOTO_REQUIRED', 'SKU_DUPLICATE,PHOTO_REQUIRED']);
     assert.strictEqual((await db.doc('platform_products/potato_local_1').get()).exists, false);
     const again = await icall('adminSupermarketImportPreview', { fileBase64, clientRequestId: 'imp-a-000001' }, ADMIN);
     assert.deepStrictEqual([again.duplicate, again.batchId], [true, batchA]);
@@ -307,7 +313,7 @@ async function main() {
   await check('I2 confirm: 3 яратилди (upsertOfferTx — бир йўл), нарх аудити source import, харид нархи private/cost, расм бир марта; legacy тегилмади; такрор confirm — duplicate', async () => {
     await assert.rejects(icall('adminSupermarketImportConfirm', { batchId: batchA }, DISP), (e) => e.code === 'permission-denied');
     const c = await icall('adminSupermarketImportConfirm', { batchId: batchA }, ADMIN);
-    assert.deepStrictEqual([c.status, c.counts.created, c.counts.error, c.counts.pending], ['done', 3, 4, 0]);
+    assert.deepStrictEqual([c.status, c.counts.created, c.counts.error, c.counts.pending], ['done', 3, 5, 0]);
     const p = await get('platform_products/potato_local_1');
     assert.deepStrictEqual([p.smGroupId, p.smCategoryId, p.price, p.stock, p.smStatus, p.active, p.smImageSrc, p.smImportBatchId, p.smVariety.names.ru], ['potato', 'vegetables', 5000, 100, 'active', false, IMG1, batchA, 'Местный']);
     assert.ok(p.imageUrl.startsWith('https://firebasestorage.googleapis.com/') && p.searchTokens.includes('картошка'));
@@ -316,7 +322,7 @@ async function main() {
     const pa = (await audits('supermarket_offer_price')).filter((a) => a.source === 'import');
     assert.strictEqual(pa.length, 3);
     assert.strictEqual(pa[0].batchId, batchA);
-    assert.strictEqual(imageCalls.length, 1);
+    assert.strictEqual(imageCalls.length, 3);
     assert.strictEqual((await get('platform_products/legacy_01')).smGroupId, undefined);
     assert.strictEqual((await audits('supermarket_import')).length, 1);
     const again = await icall('adminSupermarketImportConfirm', { batchId: batchA }, ADMIN);
@@ -334,12 +340,12 @@ async function main() {
     const pa = await audits('supermarket_offer_price');
     assert.strictEqual(pa.length, before + 1);
     assert.ok(pa.some((a) => a.target === 'platform_products/onion_1' && a.oldPrice === 4000 && a.newPrice === 4200));
-    assert.strictEqual(imageCalls.length, 1, 'расм кеши');
+    assert.strictEqual(imageCalls.length, 3, 'расм кеши');
     assert.strictEqual((await get('platform_products/onion_1')).price, 4200);
   });
 
   await check('I4 чегара: 1000 қатор — preview OK; 1001 — TOO_MANY_ROWS (эга 2026-11-28); файл эмас — FILE_NOT_XLSX', async () => {
-    const many = (n) => Array.from({ length: n }, (_, i) => ({ sku: `bulk_${String(i).padStart(4, '0')}`, groupId: 'salt', price: 3000, stock: 10 }));
+    const many = (n) => Array.from({ length: n }, (_, i) => ({ sku: `bulk_${String(i).padStart(4, '0')}`, groupId: 'salt', price: 3000, stock: 10, imageUrl: IMG1 }));
     const p = await icall('adminSupermarketImportPreview', { fileBase64: await xlsxB64(many(1000)), clientRequestId: 'imp-c-000001' }, ADMIN);
     assert.deepStrictEqual([p.counts.total, p.counts.ready], [1000, 1000]);
     await expectCode(icall('adminSupermarketImportPreview', { fileBase64: await xlsxB64(many(1001)), clientRequestId: 'imp-d-000001' }, ADMIN), 'TOO_MANY_ROWS');
@@ -350,8 +356,8 @@ async function main() {
     const PA = '998913000011';
     await db.doc(`wholesale_sellers/${PA}`).set({ approvalStatus: 'approved', companyName: 'Ферма', districtId: 'gurlan' });
     const rowsP = [
-      { sku: 'p-onion-1', groupId: 'onion', price: 4100, stock: 30, purchasePrice: 999, supplier: 'x' },
-      { sku: 'potato_local_1', groupId: 'potato', price: 1, stock: 1 },
+      { sku: 'p-onion-1', groupId: 'onion', price: 4100, stock: 30, purchasePrice: 999, supplier: 'x', imageUrl: IMG2 },
+      { sku: 'potato_local_1', groupId: 'potato', price: 1, stock: 1, imageUrl: IMG1 },
     ];
     const fileBase64 = await xlsxB64(rowsP);
     await assert.rejects(icall('partnerSupermarketImportPreview', { fileBase64, clientRequestId: 'pimp-000001' }, USER), (e) => e.details && e.details.code === 'PARTNER_NOT_APPROVED');

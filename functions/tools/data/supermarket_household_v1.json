@@ -1,0 +1,121 @@
+{
+  "_comment": "Эга 2026-12-01: эски «Уй-рўзғор ва гигиена» (household) ўрнига 10 категория / 84 гуруҳ. Ҳамкор аниқ гуруҳни танлайди; харидорга категория ичида аралаш (mixed). Мавжуд id'лар (soap, shampoo, toothpaste, laundry, dish_wash, toilet_paper, napkins, diapers, trash_bags, disposable_tableware) сақланади — тегишли таклифлар ва ҳаволалар бузилмайди. Ёзувчи — tools/sm_household_restructure.js.",
+  "removeCategories": ["household"],
+  "removeGroups": ["cleaner", "small_household"],
+  "categories": [
+    { "id": "personal_hygiene", "order": 11, "icon": "hygiene", "mixed": true, "names": { "uz_Cyrl": "Шахсий гигиена", "uz_Latn": "Şaxsiy gigiyena", "ru": "Личная гигиена" }, "groups": [
+      { "id": "soap", "names": { "uz_Cyrl": "Совунлар", "uz_Latn": "Sovunlar", "ru": "Мыло" }, "unit": "piece", "synonyms": ["sovun", "мыло", "soap"] },
+      { "id": "shampoo", "names": { "uz_Cyrl": "Шампунь ва кондиционерлар", "uz_Latn": "Şampun va konditsionerlar", "ru": "Шампуни и кондиционеры" }, "unit": "piece", "synonyms": ["şampun", "шампунь", "кондиционер"] },
+      { "id": "shower_gel", "names": { "uz_Cyrl": "Душ учун геллар", "uz_Latn": "Duş uçun gellar", "ru": "Гели для душа" }, "unit": "piece", "synonyms": ["gel", "гель для душа"] },
+      { "id": "toothpaste", "names": { "uz_Cyrl": "Тиш пасталари", "uz_Latn": "Tiş pastalari", "ru": "Зубные пасты" }, "unit": "piece", "synonyms": ["tiş pastasi", "зубная паста"] },
+      { "id": "toothbrush", "names": { "uz_Cyrl": "Тиш чўткалари", "uz_Latn": "Tiş çötkalari", "ru": "Зубные щётки" }, "unit": "piece", "synonyms": ["щётка", "çötka"] },
+      { "id": "oral_care", "names": { "uz_Cyrl": "Оғиз бўшлиғини парваришлаш воситалари", "uz_Latn": "Oğiz böşliğini parvarişlaş vositalari", "ru": "Средства для ухода за полостью рта" }, "unit": "piece", "synonyms": ["ополаскиватель", "зубная нить"] },
+      { "id": "deodorant", "names": { "uz_Cyrl": "Дезодорантлар", "uz_Latn": "Dezodorantlar", "ru": "Дезодоранты" }, "unit": "piece", "synonyms": ["дезодорант", "антиперспирант"] },
+      { "id": "shaving", "names": { "uz_Cyrl": "Соқол олиш воситалари", "uz_Latn": "Soqol oliş vositalari", "ru": "Средства для бритья" }, "unit": "piece", "synonyms": ["бритва", "пена для бритья", "britva"] },
+      { "id": "feminine_care", "names": { "uz_Cyrl": "Аёллар гигиенаси воситалари", "uz_Latn": "Ayollar gigiyenasi vositalari", "ru": "Средства женской гигиены" }, "unit": "pack", "synonyms": ["прокладки", "тампоны"] },
+      { "id": "wet_wipes", "names": { "uz_Cyrl": "Нам салфеткалар", "uz_Latn": "Nam salfetkalar", "ru": "Влажные салфетки" }, "unit": "pack", "synonyms": ["салфетка", "salfetka"] },
+      { "id": "cotton_pads", "names": { "uz_Cyrl": "Пахта дисклари ва таёқчалари", "uz_Latn": "Paxta disklari va tayoqçalari", "ru": "Ватные диски и палочки" }, "unit": "pack", "synonyms": ["ватные диски", "ватные палочки"] },
+      { "id": "body_face_care", "names": { "uz_Cyrl": "Тана ва юз парвариши воситалари", "uz_Latn": "Tana va yuz parvarişi vositalari", "ru": "Уход за телом и лицом" }, "unit": "piece", "synonyms": ["крем", "лосьон", "krem"] }
+    ]},
+    { "id": "baby_care", "order": 12, "icon": "baby", "mixed": true, "names": { "uz_Cyrl": "Болалар парвариши", "uz_Latn": "Bolalar parvarişi", "ru": "Уход за детьми" }, "groups": [
+      { "id": "diapers", "names": { "uz_Cyrl": "Болалар тагликлари", "uz_Latn": "Bolalar tagliklari", "ru": "Детские подгузники" }, "unit": "pack", "synonyms": ["taglik", "подгузники", "памперс"] },
+      { "id": "baby_wipes", "names": { "uz_Cyrl": "Болалар нам салфеткалари", "uz_Latn": "Bolalar nam salfetkalari", "ru": "Детские влажные салфетки" }, "unit": "pack", "synonyms": ["детские салфетки"] },
+      { "id": "baby_soap", "names": { "uz_Cyrl": "Болалар совунлари", "uz_Latn": "Bolalar sovunlari", "ru": "Детское мыло" }, "unit": "piece", "synonyms": ["детское мыло"] },
+      { "id": "baby_shampoo", "names": { "uz_Cyrl": "Болалар шампунлари", "uz_Latn": "Bolalar şampunlari", "ru": "Детские шампуни" }, "unit": "piece", "synonyms": ["детский шампунь"] },
+      { "id": "baby_cream", "names": { "uz_Cyrl": "Болалар кремлари ва упалари", "uz_Latn": "Bolalar kremlari va upalari", "ru": "Детские кремы и присыпки" }, "unit": "piece", "synonyms": ["присыпка", "детский крем"] },
+      { "id": "pacifiers", "names": { "uz_Cyrl": "Эмизик ва сўрғичлар", "uz_Latn": "Emizik va sörğiçlar", "ru": "Пустышки и соски" }, "unit": "piece", "synonyms": ["соска", "пустышка", "emizik"] },
+      { "id": "baby_feeding", "names": { "uz_Cyrl": "Овқатлантириш идишлари", "uz_Latn": "Ovqatlantiriş idişlari", "ru": "Посуда для кормления" }, "unit": "piece", "synonyms": ["бутылочка", "поильник"] },
+      { "id": "baby_food", "names": { "uz_Cyrl": "Болалар озуқалари", "uz_Latn": "Bolalar ozuqalari", "ru": "Детское питание" }, "unit": "piece", "synonyms": ["детское питание", "смесь", "pyure"] }
+    ]},
+    { "id": "laundry_care", "order": 13, "icon": "laundry", "mixed": true, "names": { "uz_Cyrl": "Кир ювиш воситалари", "uz_Latn": "Kir yuviş vositalari", "ru": "Средства для стирки" }, "groups": [
+      { "id": "laundry", "names": { "uz_Cyrl": "Кир ювиш кукунлари", "uz_Latn": "Kir yuviş kukunlari", "ru": "Стиральные порошки" }, "unit": "pack", "synonyms": ["poroşok", "порошок", "kir kukuni"] },
+      { "id": "laundry_gel", "names": { "uz_Cyrl": "Кир ювиш геллари", "uz_Latn": "Kir yuviş gellari", "ru": "Гели для стирки" }, "unit": "piece", "synonyms": ["гель для стирки", "жидкий порошок", "suyuq poroşok"] },
+      { "id": "laundry_caps", "names": { "uz_Cyrl": "Кир ювиш капсулалари", "uz_Latn": "Kir yuviş kapsulalari", "ru": "Капсулы для стирки" }, "unit": "pack", "synonyms": ["капсулы"] },
+      { "id": "laundry_soap", "names": { "uz_Cyrl": "Кир совунлари", "uz_Latn": "Kir sovunlari", "ru": "Хозяйственное мыло" }, "unit": "piece", "synonyms": ["xöjalik sovuni", "хозяйственное мыло"] },
+      { "id": "fabric_softener", "names": { "uz_Cyrl": "Кийим юмшатгичлар", "uz_Latn": "Kiyim yumşatgiçlar", "ru": "Кондиционеры для белья" }, "unit": "piece", "synonyms": ["ополаскиватель для белья"] },
+      { "id": "stain_remover", "names": { "uz_Cyrl": "Доғ кетказувчилар", "uz_Latn": "Doğ ketkazuvçilar", "ru": "Пятновыводители" }, "unit": "piece", "synonyms": ["пятновыводитель"] },
+      { "id": "bleach", "names": { "uz_Cyrl": "Оқартирувчи воситалар", "uz_Latn": "Oqartiruvçi vositalar", "ru": "Отбеливатели" }, "unit": "piece", "synonyms": ["отбеливатель", "белизна"] }
+    ]},
+    { "id": "home_cleaning", "order": 14, "icon": "cleaning", "mixed": true, "names": { "uz_Cyrl": "Уйни тозалаш воситалари", "uz_Latn": "Uyni tozalaş vositalari", "ru": "Средства для уборки" }, "groups": [
+      { "id": "dish_wash", "names": { "uz_Cyrl": "Идиш ювиш воситалари", "uz_Latn": "Idiş yuviş vositalari", "ru": "Средства для мытья посуды" }, "unit": "piece", "synonyms": ["fairy", "посуда", "idiş yuviş"] },
+      { "id": "floor_cleaner", "names": { "uz_Cyrl": "Пол тозалаш воситалари", "uz_Latn": "Pol tozalaş vositalari", "ru": "Средства для мытья пола" }, "unit": "piece", "synonyms": ["для пола"] },
+      { "id": "glass_cleaner", "names": { "uz_Cyrl": "Ойна тозалаш воситалари", "uz_Latn": "Oyna tozalaş vositalari", "ru": "Средства для стёкол" }, "unit": "piece", "synonyms": ["для стёкол", "для окон"] },
+      { "id": "kitchen_cleaner", "names": { "uz_Cyrl": "Ошхона тозалаш воситалари", "uz_Latn": "Oşxona tozalaş vositalari", "ru": "Средства для кухни" }, "unit": "piece", "synonyms": ["антижир"] },
+      { "id": "bathroom_cleaner", "names": { "uz_Cyrl": "Ҳаммом тозалаш воситалари", "uz_Latn": "Hammom tozalaş vositalari", "ru": "Средства для ванной" }, "unit": "piece", "synonyms": ["для ванной"] },
+      { "id": "toilet_cleaner", "names": { "uz_Cyrl": "Ҳожатхона тозалаш воситалари", "uz_Latn": "Hojatxona tozalaş vositalari", "ru": "Средства для унитаза" }, "unit": "piece", "synonyms": ["для унитаза", "доместос"] },
+      { "id": "disinfectant", "names": { "uz_Cyrl": "Дезинфекция воситалари", "uz_Latn": "Dezinfeksiya vositalari", "ru": "Дезинфицирующие средства" }, "unit": "piece", "synonyms": ["антисептик", "хлорка"] },
+      { "id": "air_freshener", "names": { "uz_Cyrl": "Ҳаво хушбўйлантиргичлар", "uz_Latn": "Havo xuşböylantirgiçlar", "ru": "Освежители воздуха" }, "unit": "piece", "synonyms": ["освежитель"] }
+    ]},
+    { "id": "paper_disposable", "order": 15, "icon": "paper", "mixed": true, "names": { "uz_Cyrl": "Қоғоз ва бир марталик маҳсулотлар", "uz_Latn": "Qoğoz va bir martalik mahsulotlar", "ru": "Бумажные и одноразовые товары" }, "groups": [
+      { "id": "toilet_paper", "names": { "uz_Cyrl": "Ҳожатхона қоғозлари", "uz_Latn": "Hojatxona qoğozlari", "ru": "Туалетная бумага" }, "unit": "pack", "synonyms": ["туалетная бумага", "hojatxona qoğozi"] },
+      { "id": "napkins", "names": { "uz_Cyrl": "Қоғоз салфеткалар", "uz_Latn": "Qoğoz salfetkalar", "ru": "Бумажные салфетки" }, "unit": "pack", "synonyms": ["салфетки"] },
+      { "id": "paper_towels", "names": { "uz_Cyrl": "Қоғоз сочиқлар", "uz_Latn": "Qoğoz soçiqlar", "ru": "Бумажные полотенца" }, "unit": "pack", "synonyms": ["бумажные полотенца"] },
+      { "id": "trash_bags", "names": { "uz_Cyrl": "Ахлат пакетлари", "uz_Latn": "Axlat paketlari", "ru": "Мешки для мусора" }, "unit": "pack", "synonyms": ["мусорные пакеты", "axlat paketi"] },
+      { "id": "food_bags", "names": { "uz_Cyrl": "Озиқ-овқат пакетлари", "uz_Latn": "Oziq-ovqat paketlari", "ru": "Пакеты для продуктов" }, "unit": "pack", "synonyms": ["пакеты", "zip"] },
+      { "id": "cling_film", "names": { "uz_Cyrl": "Озиқ-овқат плёнкалари", "uz_Latn": "Oziq-ovqat plyonkalari", "ru": "Пищевая плёнка" }, "unit": "piece", "synonyms": ["стрейч", "плёнка"] },
+      { "id": "foil", "names": { "uz_Cyrl": "Алюминий фольгалар", "uz_Latn": "Alyuminiy folgalar", "ru": "Алюминиевая фольга" }, "unit": "piece", "synonyms": ["фольга", "folga"] },
+      { "id": "disposable_tableware", "names": { "uz_Cyrl": "Бир марталик идишлар", "uz_Latn": "Bir martalik idişlar", "ru": "Одноразовая посуда" }, "unit": "pack", "synonyms": ["одноразовая посуда", "stakan", "tarelka"] }
+    ]},
+    { "id": "cookware", "order": 16, "icon": "cookware", "mixed": true, "names": { "uz_Cyrl": "Идиш-товоқлар", "uz_Latn": "Idiş-tovoqlar", "ru": "Посуда" }, "groups": [
+      { "id": "kazan", "names": { "uz_Cyrl": "Қозонлар", "uz_Latn": "Qozonlar", "ru": "Казаны" }, "unit": "piece", "synonyms": ["казан", "qozon"] },
+      { "id": "saucepan", "names": { "uz_Cyrl": "Кастрюлкалар", "uz_Latn": "Kastryulkalar", "ru": "Кастрюли" }, "unit": "piece", "synonyms": ["кастрюля"] },
+      { "id": "frying_pan", "names": { "uz_Cyrl": "Товалар", "uz_Latn": "Tovalar", "ru": "Сковороды" }, "unit": "piece", "synonyms": ["сковорода", "tova"] },
+      { "id": "serving_platter", "names": { "uz_Cyrl": "Лаганлар", "uz_Latn": "Laganlar", "ru": "Блюда (лаганы)" }, "unit": "piece", "synonyms": ["лаган", "блюдо"] },
+      { "id": "plates", "names": { "uz_Cyrl": "Ликопчалар", "uz_Latn": "Likopçalar", "ru": "Тарелки" }, "unit": "piece", "synonyms": ["тарелка", "likopça"] },
+      { "id": "bowls", "names": { "uz_Cyrl": "Пиёла ва косалар", "uz_Latn": "Piyola va kosalar", "ru": "Пиалы и косы" }, "unit": "piece", "synonyms": ["пиала", "piyola", "kosa"] },
+      { "id": "cups", "names": { "uz_Cyrl": "Стакан ва кружкалар", "uz_Latn": "Stakan va krujkalar", "ru": "Стаканы и кружки" }, "unit": "piece", "synonyms": ["кружка", "стакан"] },
+      { "id": "teapots", "names": { "uz_Cyrl": "Чойнаклар", "uz_Latn": "Çoynaklar", "ru": "Заварочные чайники" }, "unit": "piece", "synonyms": ["чайник", "çoynak"] },
+      { "id": "cutlery", "names": { "uz_Cyrl": "Қошиқ ва санчқилар", "uz_Latn": "Qoşiq va sançqilar", "ru": "Ложки и вилки" }, "unit": "piece", "synonyms": ["ложка", "вилка", "qoşiq"] },
+      { "id": "kitchen_knives", "names": { "uz_Cyrl": "Ошхона пичоқлари", "uz_Latn": "Oşxona piçoqlari", "ru": "Кухонные ножи" }, "unit": "piece", "synonyms": ["нож", "piçoq"] }
+    ]},
+    { "id": "kitchen_tools", "order": 17, "icon": "kitchen", "mixed": true, "names": { "uz_Cyrl": "Ошхона анжомлари", "uz_Latn": "Oşxona anjomlari", "ru": "Кухонные принадлежности" }, "groups": [
+      { "id": "food_storage", "names": { "uz_Cyrl": "Маҳсулот сақлаш идишлари", "uz_Latn": "Mahsulot saqlaş idişlari", "ru": "Контейнеры для хранения" }, "unit": "piece", "synonyms": ["контейнер", "банка", "qopqoq"] },
+      { "id": "cutting_boards", "names": { "uz_Cyrl": "Тахтакачлар", "uz_Latn": "Taxtakaçlar", "ru": "Разделочные доски" }, "unit": "piece", "synonyms": ["разделочная доска"] },
+      { "id": "graters", "names": { "uz_Cyrl": "Қирғичлар", "uz_Latn": "Qirğiçlar", "ru": "Тёрки" }, "unit": "piece", "synonyms": ["тёрка"] },
+      { "id": "sieves", "names": { "uz_Cyrl": "Элаклар", "uz_Latn": "Elaklar", "ru": "Сита" }, "unit": "piece", "synonyms": ["сито", "дуршлаг"] },
+      { "id": "ladles", "names": { "uz_Cyrl": "Чўмичлар", "uz_Latn": "Çömiçlar", "ru": "Половники" }, "unit": "piece", "synonyms": ["половник", "çömiç"] },
+      { "id": "skimmers", "names": { "uz_Cyrl": "Капгирлар", "uz_Latn": "Kapgirlar", "ru": "Шумовки" }, "unit": "piece", "synonyms": ["шумовка", "kapgir"] },
+      { "id": "kitchen_scales", "names": { "uz_Cyrl": "Ошхона тарозилари", "uz_Latn": "Oşxona tarozilari", "ru": "Кухонные весы" }, "unit": "piece", "synonyms": ["весы", "tarozi"] },
+      { "id": "kitchen_towels", "names": { "uz_Cyrl": "Ошхона сочиқлари", "uz_Latn": "Oşxona soçiqlari", "ru": "Кухонные полотенца" }, "unit": "piece", "synonyms": ["кухонное полотенце"] }
+    ]},
+    { "id": "household_goods", "order": 18, "icon": "household", "mixed": true, "names": { "uz_Cyrl": "Хўжалик буюмлари", "uz_Latn": "Xöjalik buyumlari", "ru": "Хозяйственные товары" }, "groups": [
+      { "id": "brooms", "names": { "uz_Cyrl": "Супургилар", "uz_Latn": "Supurgilar", "ru": "Веники" }, "unit": "piece", "synonyms": ["веник", "supurgi"] },
+      { "id": "mops", "names": { "uz_Cyrl": "Швабралар", "uz_Latn": "Şvabralar", "ru": "Швабры" }, "unit": "piece", "synonyms": ["швабра"] },
+      { "id": "buckets", "names": { "uz_Cyrl": "Челаклар", "uz_Latn": "Çelaklar", "ru": "Вёдра" }, "unit": "piece", "synonyms": ["ведро", "çelak"] },
+      { "id": "basins", "names": { "uz_Cyrl": "Тоғоралар", "uz_Latn": "Toğoralar", "ru": "Тазы" }, "unit": "piece", "synonyms": ["таз", "toğora"] },
+      { "id": "cleaning_brushes", "names": { "uz_Cyrl": "Тозалаш чўткалари", "uz_Latn": "Tozalaş çötkalari", "ru": "Щётки для уборки" }, "unit": "piece", "synonyms": ["щётка"] },
+      { "id": "sponges", "names": { "uz_Cyrl": "Губкалар", "uz_Latn": "Gubkalar", "ru": "Губки" }, "unit": "pack", "synonyms": ["губка", "gubka"] },
+      { "id": "household_gloves", "names": { "uz_Cyrl": "Хўжалик қўлқоплари", "uz_Latn": "Xöjalik qölqoplari", "ru": "Хозяйственные перчатки" }, "unit": "piece", "synonyms": ["перчатки", "rezina qölqop"] },
+      { "id": "clothespins", "names": { "uz_Cyrl": "Кир илгичлар", "uz_Latn": "Kir ilgiçlar", "ru": "Прищепки" }, "unit": "pack", "synonyms": ["прищепки"] },
+      { "id": "hangers", "names": { "uz_Cyrl": "Кийим илгичлар", "uz_Latn": "Kiyim ilgiçlar", "ru": "Вешалки" }, "unit": "piece", "synonyms": ["вешалка", "pleçiki"] }
+    ]},
+    { "id": "home_textile", "order": 19, "icon": "textile", "mixed": true, "names": { "uz_Cyrl": "Уй учун тўқимачилик маҳсулотлари", "uz_Latn": "Uy uçun töqimaçilik mahsulotlari", "ru": "Домашний текстиль" }, "groups": [
+      { "id": "towels", "names": { "uz_Cyrl": "Сочиқлар", "uz_Latn": "Soçiqlar", "ru": "Полотенца" }, "unit": "piece", "synonyms": ["полотенце", "soçiq"] },
+      { "id": "bed_sheets", "names": { "uz_Cyrl": "Чойшаблар", "uz_Latn": "Çoyşablar", "ru": "Простыни" }, "unit": "piece", "synonyms": ["простыня", "постельное бельё"] },
+      { "id": "pillowcases", "names": { "uz_Cyrl": "Ёстиқ жилдлари", "uz_Latn": "Yostiq jildlari", "ru": "Наволочки" }, "unit": "piece", "synonyms": ["наволочка"] },
+      { "id": "tablecloths", "names": { "uz_Cyrl": "Дастурхонлар", "uz_Latn": "Dasturxonlar", "ru": "Скатерти" }, "unit": "piece", "synonyms": ["скатерть", "dasturxon"] },
+      { "id": "blankets", "names": { "uz_Cyrl": "Кўрпа ва ёпинчиқлар", "uz_Latn": "Körpa va yopinçiqlar", "ru": "Одеяла и покрывала" }, "unit": "piece", "synonyms": ["одеяло", "плед", "körpa"] },
+      { "id": "aprons", "names": { "uz_Cyrl": "Ошхона фартуклари", "uz_Latn": "Oşxona fartuklari", "ru": "Кухонные фартуки" }, "unit": "piece", "synonyms": ["фартук"] }
+    ]},
+    { "id": "small_appliances", "order": 20, "icon": "appliance", "mixed": true, "names": { "uz_Cyrl": "Майда маиший техника", "uz_Latn": "Mayda maişiy texnika", "ru": "Мелкая бытовая техника" }, "groups": [
+      { "id": "electric_kettle", "names": { "uz_Cyrl": "Электр чойнаклар", "uz_Latn": "Elektr çoynaklar", "ru": "Электрочайники" }, "unit": "piece", "synonyms": ["электрочайник"] },
+      { "id": "irons", "names": { "uz_Cyrl": "Дазмоллар", "uz_Latn": "Dazmollar", "ru": "Утюги" }, "unit": "piece", "synonyms": ["утюг", "dazmol"] },
+      { "id": "blenders", "names": { "uz_Cyrl": "Блендерлар", "uz_Latn": "Blenderlar", "ru": "Блендеры" }, "unit": "piece", "synonyms": ["блендер"] },
+      { "id": "mixers", "names": { "uz_Cyrl": "Миксерлар", "uz_Latn": "Mikserlar", "ru": "Миксеры" }, "unit": "piece", "synonyms": ["миксер"] },
+      { "id": "meat_grinders", "names": { "uz_Cyrl": "Гўшт қиймалагичлар", "uz_Latn": "Göşt qiymalagiçlar", "ru": "Мясорубки" }, "unit": "piece", "synonyms": ["мясорубка", "myasorubka"] },
+      { "id": "juicers", "names": { "uz_Cyrl": "Шарбат чиқаргичлар", "uz_Latn": "Şarbat çiqargiçlar", "ru": "Соковыжималки" }, "unit": "piece", "synonyms": ["соковыжималка"] },
+      { "id": "hair_dryers", "names": { "uz_Cyrl": "Фенлар", "uz_Latn": "Fenlar", "ru": "Фены" }, "unit": "piece", "synonyms": ["фен"] },
+      { "id": "trimmers", "names": { "uz_Cyrl": "Электр соч-соқол олиш машинкалари", "uz_Latn": "Elektr soç-soqol oliş maşinkalari", "ru": "Машинки для стрижки и бритья" }, "unit": "piece", "synonyms": ["машинка для стрижки", "триммер"] }
+    ]}
+  ],
+  "offerMoves": {
+    "_comment": "Эски household намуналари (prod, 2026-12-01 ўқилди). Гуруҳи ўзгармайдиганларда фақат smCategoryId янгиланади. «Гугурт» — эга 2026-12-01: «Хўжалик қўлқоплари»га (яширилмайди).",
+    "1Q66QvFx1U4TAvIrmP9Q": { "group": "laundry_gel" },
+    "55v7KilRuDMECmJT9KIq": { "group": "laundry_gel" },
+    "SHK6j0g93weqhyMlJS7i": { "group": "laundry_gel" },
+    "NYvMoQsnI7kLK7n9HBE3": { "group": "laundry_soap" },
+    "B1cbjZOnfittPY7UB07N": { "group": "food_storage" },
+    "bfF7EYZgfBQEdbC0y5BZ": { "group": "household_gloves" },
+    "U7hCYU5jMZ5hVWIlWn3L": { "group": "household_gloves" }
+  }
+}

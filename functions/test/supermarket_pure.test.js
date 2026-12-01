@@ -288,6 +288,44 @@ check('P14 0.01 % аниқлик (эга 2026-11-28): weighHoldBps / courierPayo
   assert.strictEqual(sm.applyWeights(r.lines, [{ productId: 'beef', actualQty: 1.687 }], { bps: 1250, rounding: 'half_up' }).ok, true);
 });
 
+check('P15 расм мажбурий (эга 2026-12-01): юборилган расм ёки эски расм; бўш рўйхат/бўш ҳавола — йўқ', () => {
+  const U = 'https://x/a.jpg';
+  assert.strictEqual(sm.offerHasPhoto({ imageUrls: [U], imageUrl: U }, null), true, 'янги таклиф расм билан');
+  assert.strictEqual(sm.offerHasPhoto({}, null), false, 'янги таклиф расмсиз');
+  assert.strictEqual(sm.offerHasPhoto({ imageUrls: [], imageUrl: '' }, null), false, 'бўш');
+  assert.strictEqual(sm.offerHasPhoto({}, { imageUrl: U }), true, 'таҳрир: расм юборилмади — эскиси қолади');
+  assert.strictEqual(sm.offerHasPhoto({}, { imageUrls: [U] }), true);
+  assert.strictEqual(sm.offerHasPhoto({ imageUrls: [], imageUrl: '' }, { imageUrl: U }), false, 'таҳрир: расм ўчирилди');
+  assert.strictEqual(sm.offerHasPhoto({}, { imageUrl: '' }), false, 'эски расмсиз таклифни таҳрирлаш — расм керак');
+  assert.strictEqual(sm.offerHasPhoto({ imageUrls: ['', U] }, null), true);
+  assert.strictEqual(sm.messagesOf('PHOTO_REQUIRED').uz_Cyrl.length > 0, true, '3 тилли матн бор');
+  assert.ok(sm.messagesOf('PHOTO_REQUIRED').uz_Latn && sm.messagesOf('PHOTO_REQUIRED').ru);
+});
+
+check('P16 йўналишлар (эга 2026-12-01): шакл, 3 тил, ҳар категория ≤1 йўналишда, номаълум категория; keepDepartments', () => {
+  const N = { uz_Cyrl: 'А', uz_Latn: 'A', ru: 'А' };
+  const cats = [{ id: 'meat' }, { id: 'dairy' }, { id: 'household' }];
+  const ok = sm.validateSupermarketDepartments([
+    { id: 'food', order: 0, names: N, categoryIds: ['meat', 'dairy'], icon: 'food', imageUrl: 'https://x/f.jpg' },
+    { id: 'perfume', order: 1, names: N, categoryIds: [] },
+  ], cats);
+  assert.ok(ok.ok, JSON.stringify(ok.errors));
+  const v = (list) => sm.validateSupermarketDepartments(list, cats).errors;
+  assert.deepStrictEqual(v([]), ['DEPARTMENTS_EMPTY departments']);
+  assert.deepStrictEqual(v(Array.from({ length: 13 }, (_, i) => ({ id: `d${i}x`, order: i, names: N, categoryIds: [] }))), ['DEPARTMENTS_TOO_MANY departments']);
+  assert.ok(v([{ id: 'a1', order: 0, names: N, categoryIds: ['meat'] }, { id: 'b1', order: 1, names: N, categoryIds: ['meat'] }])
+    .includes('CATEGORY_IN_TWO_DEPARTMENTS departments[1].categoryIds[0]'));
+  assert.ok(v([{ id: 'a1', order: 0, names: N, categoryIds: ['ghost'] }]).includes('CATEGORY_UNKNOWN departments[0].categoryIds[0]'));
+  assert.ok(v([{ id: 'a1', order: 0, names: { uz_Cyrl: 'А' }, categoryIds: [] }]).includes('NAME_MISSING departments[0].names.uz_Latn'));
+  assert.ok(v([{ id: 'a1', order: 0, names: N, categoryIds: [] }, { id: 'a1', order: 1, names: N, categoryIds: [] }]).includes('DEPARTMENT_ID_DUPLICATE departments[1].id'));
+  assert.ok(v([{ id: 'a1', order: 0, names: N, categoryIds: [], imageUrl: 'http://x' }]).includes('IMAGE_URL_INVALID departments[0].imageUrl'));
+  assert.ok(v([{ id: 'a1', order: 0, names: N, categoryIds: [], role: 'admin' }]).includes('UNKNOWN_KEY departments[0].role'));
+  assert.ok(v([{ id: 'a1', order: -1, names: N, categoryIds: [] }]).includes('ORDER_INVALID departments[0].order'));
+  assert.deepStrictEqual(sm.keepDepartments({ version: 3, categories: [], departments: [1], departmentsVersion: 2 }), { departments: [1], departmentsVersion: 2 });
+  assert.deepStrictEqual(sm.keepDepartments({ version: 3 }), {});
+  assert.deepStrictEqual(sm.keepDepartments(null), {});
+});
+
 const passed = results.filter(Boolean).length;
 console.log(`\n${passed}/${results.length} passed`);
 process.exit(passed === results.length ? 0 : 1);

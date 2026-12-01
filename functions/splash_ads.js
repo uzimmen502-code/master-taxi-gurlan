@@ -44,6 +44,8 @@ const CONFIG = 'splash_ad_config';
 const CONFIG_DOC = 'main';
 const TARIFFS = 'splash_ad_tariffs';
 const EVENTS = 'splash_ad_events';
+/** Ягона жой календари: `splash_ad_slots/{placement}` = { days: { 'YYYY-MM-DD': orderId } } (ёзиш ФАҚАТ CF). */
+const SLOTS = 'splash_ad_slots';
 const ADMIN_AUDIT = 'admin_audit';
 const ADMIN_ROLES = Object.freeze(['admin', 'superadmin']);
 const LANGS = Object.freeze(['uz_Cyrl', 'uz_Latn', 'ru']);
@@ -94,9 +96,20 @@ const PLACEMENT_TICKER = 'home_top_ticker';
  * (эски иловалар ўқимайди). Аввалги манба (AVAGram Home тарифи клиплари) бош экран каруселларидан ажратилди.
  */
 const PLACEMENT_HOME_BANNER = 'home_banner';
+/**
+ * ЯГОНА ЖОЙ (эга 2026-12-01: «бу ерда фақат битта реклама жойлаштирилади», «бу жой фақат бутун республикага сотилсин»):
+ * `exclusive` жойда бир кунга фақат БИТТА пуллик реклама — кунлар [SLOTS] календарида буюртмага банд қилинади
+ * (тўлов билан бир транзакцияда; рад — бўшатилади). Банд кунга харид — пул ЕЧИЛМАЙДИ, сервер навбатдаги
+ * бўш даврни (жадвал) таклиф қилади (`SLOT_TAKEN` + `proposal`). `republicOnly` — фақат `republic` ҳудуди.
+ * Эга 2026-12-01 («б) вариант»: «реклама тизим белгилаган вақтдан чиқади, модерацияни муддатга алоқаси йўқ у параллел
+ * қилинади»): `exclusive` жойда оммавий ҳужжат ТЎЛОВ пайтида банд кунлар учун ёзилади — реклама модерацияни кутмасдан
+ * ўз вақтида чиқади; тасдиқ даврни ўзгартирмайди; рад — реклама дарҳол олиб ташланади ва пул ТЎЛИҚ қайтади;
+ * муддатида кўрилмаган буюртма автоматик рад ЭТИЛМАЙДИ.
+ */
 const PLACEMENTS = Object.freeze({
   [PLACEMENT_SPLASH]: Object.freeze({
     configDoc: CONFIG_DOC, tariffs: TARIFFS, publicCol: ADS, imageDir: 'platform_images/splash_ads', auditPrefix: 'splash_ad',
+    exclusive: true, republicOnly: true,
   }),
   [PLACEMENT_TICKER]: Object.freeze({
     configDoc: 'home_top_ticker', tariffs: 'home_ticker_ad_tariffs', publicCol: 'home_ticker_paid',
@@ -176,6 +189,21 @@ const MSG = Object.freeze({
   TARIFF_INVALID: ['Тариф нотўғри.', 'Tarif notöğri.', 'Неверный тариф.'],
   CONFIG_INVALID: ['Созлама нотўғри.', 'Sozlama notöğri.', 'Неверные настройки.'],
   TARGET_INVALID: ['Дўкон ёки бизнес саҳифаси топилмади.', 'Dökon yoki biznes sahifasi topilmadi.', 'Магазин или страница бизнеса не найдены.'],
+  AREA_REPUBLIC_ONLY: [
+    'Бу реклама жойи фақат бутун республикага сотилади.',
+    'Bu reklama joyi faqat butun respublikaga sotiladi.',
+    'Это рекламное место продаётся только на всю республику.',
+  ],
+  SLOT_TAKEN: [
+    'Танланган кунлар банд. Рекламангиз учун навбатдаги бўш кунлар таклиф қилинди.',
+    'Tanlangan kunlar band. Reklamangiz uçun navbatdagi böş kunlar taklif qilindi.',
+    'Выбранные дни заняты. Для вашей рекламы предложены ближайшие свободные дни.',
+  ],
+  NO_FREE_SLOT: [
+    'Яқин 60 кун ичида бўш кунлар йўқ. Кейинроқ уриниб кўринг.',
+    'Yaqin 60 kun içida böş kunlar yöq. Keyinroq urinib köring.',
+    'В ближайшие 60 дней свободных дней нет. Попробуйте позже.',
+  ],
 });
 const messagesOf = (code) => { const m = MSG[code] || MSG.INVALID_REQUEST; return { uz_Cyrl: m[0], uz_Latn: m[1], ru: m[2] }; };
 
@@ -333,6 +361,36 @@ function sanitizeImpressions(days, nowMs) {
     if (out.length >= LIMITS.statsDays + 1) break;
   }
   return out;
+}
+
+/** `startDay` дан бошлаб [n] та кетма-кет кун калити (Тошкент). Нотўғри сана — []. */
+function dayRange(startDay, n) {
+  const s = dayStartMs(startDay);
+  if (s === null || !Number.isSafeInteger(n) || n < 1) return [];
+  return Array.from({ length: n }, (_, i) => dayKeyOf(s + i * DAY_MS));
+}
+
+/**
+ * Ягона жой: [taken] (`{day: orderId}`) да [fromDay] дан кейинги ([lastStartDay] гача бошланадиган) [n] кунлик биринчи
+ * БЎШ давр. Қайтаради: {startDay, endDay} ёки null (ойна ичида бўш давр йўқ).
+ */
+function nextFreeRange(taken, fromDay, n, lastStartDay) {
+  const busy = isObj(taken) ? taken : {};
+  let s = dayStartMs(fromDay);
+  const last = dayStartMs(lastStartDay);
+  if (s === null || last === null) return null;
+  for (; s <= last; s += DAY_MS) {
+    const days = dayRange(dayKeyOf(s), n);
+    const clash = days.findIndex((d) => busy[d]);
+    if (clash < 0) return { startDay: days[0], endDay: days[days.length - 1] };
+    s += clash * DAY_MS; // банд кундан кейинги кунгача сакраймиз
+  }
+  return null;
+}
+
+/** Банд кунлар (саралган, [fromDay] дан бошлаб) — мижозга календарь учун (кимники экани берилмайди, 40-банд). */
+function busyDaysFrom(taken, fromDay) {
+  return Object.keys(isObj(taken) ? taken : {}).filter((d) => DAY_RE.test(d) && d >= fromDay && taken[d]).sort();
 }
 
 /** Тариф нархи (бутун сўм): кунлик нарх × (туман бўлса — туманлар сони) × кун. Нарх йўқ — null. */
@@ -736,13 +794,52 @@ function attachSplashAds(exportsObj, deps) {
     const [cfg, user] = await Promise.all([loadConfig(placement), userDoc(key)]);
     const tariff = await loadTariff(cfg.activeTariffVersion, placement);
     const available = !!user && !!tariff && stageAllows(cfg, key, user.data.districtId);
+    const pc = PLACEMENTS[placement];
+    const today = dayKeyOf(now());
+    let slots = {};
+    if (pc.exclusive) {
+      // Ягона жой: банд кунлар ва ҳар муддат учун энг яқин бўш давр (эга 2026-12-01: «бўш саналарни таклиф қилади»).
+      const taken = await loadSlotDays(placement);
+      const last = dayKeyOf(now() + LIMITS.startAheadDays * DAY_MS);
+      slots = {
+        exclusive: true,
+        busyDays: busyDaysFrom(taken, today),
+        suggestions: Object.fromEntries(DURATIONS.map((n) => [String(n), nextFreeRange(taken, today, n, last)])),
+      };
+    }
     return {
-      ok: true, placement, available, durations: DURATIONS, areaLevels: AREA_LEVELS,
+      ok: true, placement, available, durations: DURATIONS, areaLevels: pc.republicOnly ? ['republic'] : AREA_LEVELS,
       perDay: available ? tariff.perDay : null, tariffVersion: available ? tariff.version : 0,
       balance: user ? balanceOf(user.data) : 0, maxDistricts: LIMITS.purchaseDistricts,
-      maxStartAheadDays: LIMITS.startAheadDays, today: dayKeyOf(now()),
+      maxStartAheadDays: LIMITS.startAheadDays, today, exclusive: false, ...slots,
     };
   });
+
+  const slotsRef = (placement) => db.collection(SLOTS).doc(placement);
+  async function loadSlotDays(placement) {
+    const s = await slotsRef(placement).get();
+    return s.exists && isObj((s.data() || {}).days) ? s.data().days : {};
+  }
+
+  /**
+   * Ягона жой: танланган кунлар бўшми; банд бўлса — шу муддатдаги навбатдаги бўш давр (танланган кундан, ҳеч бўлмаса
+   * бугундан). Қайтаради: {free, proposal|null, busyDays}.
+   */
+  function slotCheck(taken, c) {
+    const today = dayKeyOf(now());
+    const days = dayRange(c.startDay, c.days);
+    const free = days.length > 0 && days.every((d) => !taken[d]);
+    const last = dayKeyOf(now() + LIMITS.startAheadDays * DAY_MS);
+    return {
+      free,
+      proposal: free ? null : nextFreeRange(taken, c.startDay > today ? c.startDay : today, c.days, last),
+      busyDays: busyDaysFrom(taken, today),
+    };
+  }
+  /** Банд кунларга харид: пул ечилмайди — жадвал (бўш давр) таклиф қилинади; ойнада бўш давр йўқ — NO_FREE_SLOT. */
+  const slotTakenError = (chk) => (chk.proposal
+    ? fail('failed-precondition', 'SLOT_TAKEN', { proposal: chk.proposal, busyDays: chk.busyDays })
+    : fail('failed-precondition', 'NO_FREE_SLOT', { busyDays: chk.busyDays }));
 
   /** Харидни текшириб, сервер нархини ҳисоблайди (ёзмайди). */
   async function preparePurchase(data, key) {
@@ -753,6 +850,8 @@ function attachSplashAds(exportsObj, deps) {
     const [cfg, user] = await Promise.all([loadConfig(placement), userDoc(key)]);
     const tariff = await loadTariff(cfg.activeTariffVersion, placement);
     if (!user || !tariff || !stageAllows(cfg, key, user.data.districtId)) throw fail('failed-precondition', 'NOT_AVAILABLE');
+    // Эга 2026-12-01: ягона жой фақат бутун республикага (эски иловалар туман/вилоят юборса — тушунарли рад).
+    if (PLACEMENTS[c.placement].republicOnly && c.areaLevel !== 'republic') throw fail('invalid-argument', 'AREA_REPUBLIC_ONLY');
     if (c.areaLevel === 'district') {
       const snaps = await Promise.all(c.districts.map((id) => db.collection('geo_districts').doc(id).get()));
       if (snaps.some((s) => !s.exists || (s.data() || {}).active === false)) throw fail('invalid-argument', 'AREA_INVALID');
@@ -820,9 +919,11 @@ function attachSplashAds(exportsObj, deps) {
     const key = callerKey(context);
     const { c, user, tariff, price } = await preparePurchase(data, key);
     const balance = balanceOf(user.data);
+    const slot = PLACEMENTS[c.placement].exclusive ? slotCheck(await loadSlotDays(c.placement), c) : null;
     return {
       ok: true, amount: price.amount, pricePerDay: price.pricePerDay, days: c.days, tariffVersion: tariff.version,
       balance, sufficient: price.amount <= balance,
+      ...(slot ? { slotFree: slot.free, proposal: slot.proposal, busyDays: slot.busyDays } : {}),
     };
   });
 
@@ -850,10 +951,33 @@ function attachSplashAds(exportsObj, deps) {
     const weightUnits = await coverageUnits(c);
     const weight = weightPerDistrict(price.pricePerDay, weightUnits);
     const userRef = user.ref;
+    // Ягона жой: реклама модерацияни кутмайди — расм ҳозир оммавий папкага кўчирилади (телефон ҳаволада бўлмасин,
+    // 40-банд). Кўчириш муваффақиятсиз — пул ечилмайди.
+    const liveOnPay = PLACEMENTS[c.placement].exclusive === true;
+    let publicImageUrl = '';
+    if (liveOnPay && c.creative.imageUrl) {
+      try {
+        publicImageUrl = await (deps.storage || testOverrides.storage || defaultStorage).copyCreative(c.creative.imageUrl, orderId, PLACEMENTS[c.placement].imageDir);
+      } catch (e) {
+        log({ action: 'splashAdPurchase', result: 'error', errorCode: 'IMAGE_COPY_FAILED', orderId });
+        throw fail('internal', 'INVALID_REQUEST', { errorCode: 'IMAGE_COPY_FAILED' });
+      }
+    }
     const out = await db.runTransaction(async (t) => {
       // ── ЎҚИШ ──
       const os = await t.get(orderRef);
       if (os.exists) return { duplicate: true, o: os.data() };
+      // Ягона жой: календарь ШУ транзакцияда ўқилади — икки харидор бир вақтда бир кунни ололмайди (22-банд).
+      const exclusive = PLACEMENTS[c.placement].exclusive === true;
+      const ss = exclusive ? await t.get(slotsRef(c.placement)) : null;
+      const taken = ss && ss.exists && isObj((ss.data() || {}).days) ? ss.data().days : {};
+      if (exclusive) {
+        const chk = slotCheck(taken, c);
+        if (!chk.free) {
+          log({ action: 'splashAdPurchase', result: 'refused', errorCode: chk.proposal ? 'SLOT_TAKEN' : 'NO_FREE_SLOT', orderId });
+          throw slotTakenError(chk);
+        }
+      }
       const us = await t.get(userRef);
       const bonusCtx = await settlementLedger.prepareBonusInTx(t, db, user.id, { idempotencyKey: `splash_pay_${orderId}` });
       const balance = balanceOf(us.exists ? us.data() : {});
@@ -881,8 +1005,27 @@ function attachSplashAds(exportsObj, deps) {
         areaLevel: c.areaLevel, districts: c.districts, regionId: c.regionId, creative: c.creative,
         // Оғирлик = бир туманга тушадиган кунлик тўлов (эга 2026-11-29, [weightPerDistrict]); weightUnits — изоҳ учун.
         tariffVersion: tariff.version, pricePerDay: price.pricePerDay, amount: price.amount, weight, weightUnits,
+        ...(liveOnPay ? { adId: orderId, liveOnPay: true, publicImageUrl } : {}),
         createdAt: ts(), updatedAt: ts(),
       });
+      if (liveOnPay) {
+        // Банд кунлар учун оммавий ҳужжат (модерация параллел; рад — visible=false).
+        t.set(db.collection(PLACEMENTS[c.placement].publicCol).doc(orderId), {
+          title: `Пуллик · ${c.startDay} · ${c.days} кун`, text: c.creative.text || {}, imageUrl: publicImageUrl,
+          linkUrl: c.creative.linkUrl || '', startAt: TS.fromMillis(c.startAtMs), endAt: TS.fromMillis(c.endAtMs),
+          districts: [], regionIds: [], areaKeys: areaKeysOf([], []),
+          priority: 0, weight, source: 'paid', orderId, moderation: 'pending',
+          active: true, visible: true, version: 1, createdAt: ts(), updatedAt: ts(),
+        });
+      }
+      if (exclusive) {
+        // Кунларни банд қилиш + ўтиб кетган кунларни тозалаш (ҳужжат ўсиб кетмасин).
+        const today = dayKeyOf(now());
+        const days = {};
+        for (const d of Object.keys(taken)) if (d < today) days[d] = FV.delete();
+        for (const d of dayRange(c.startDay, c.days)) days[d] = orderId;
+        t.set(slotsRef(c.placement), { days, updatedAt: ts() }, { merge: true });
+      }
       event(t, orderId, 'paid', key, { amount: price.amount, tariffVersion: tariff.version });
       return { duplicate: false };
     });
@@ -900,7 +1043,8 @@ function attachSplashAds(exportsObj, deps) {
       .sort((a, b) => (msOf(b.createdAt) || 0) - (msOf(a.createdAt) || 0));
     const imp = {};
     // Кўрсатишлар статистикаси фақат splash'да бор (тепа банер — ҳисобланмайди, PROPOSED 2026-11-29).
-    const approved = orders.filter((o) => o.status === 'approved' && (placementOf(o.placement) || PLACEMENT_SPLASH) === PLACEMENT_SPLASH).map((o) => o.id);
+    // Ягона жой (б вариант): модерацияда бўлса ҳам кўрсатилган — статистика ҳам.
+    const approved = orders.filter((o) => (o.status === 'approved' || (o.status === 'pending' && o.liveOnPay === true)) && (placementOf(o.placement) || PLACEMENT_SPLASH) === PLACEMENT_SPLASH).map((o) => o.id);
     for (let i = 0; i < approved.length; i += 30) {
       const st = await db.collection(STATS).where('adId', 'in', approved.slice(i, i + 30)).get();
       st.docs.forEach((s) => { const x = s.data(); imp[x.adId] = (imp[x.adId] || 0) + (Number.isInteger(x.impressions) ? x.impressions : 0); });
@@ -919,7 +1063,7 @@ function attachSplashAds(exportsObj, deps) {
           startDay: o.status === 'approved' && msOf(o.startAt) ? dayKeyOf(msOf(o.startAt)) : o.startDay,
           endDay: dayKeyOf((msOf(o.endAt) || 0) - 1), areaLevel: o.areaLevel, districts: o.districts || [], regionId: o.regionId || '',
           amount: o.amount, tariffVersion: o.tariffVersion, impressions: imp[o.id] || 0,
-          rejectReason: o.rejectReason || '', refund: o.refund || null,
+          rejectReason: o.rejectReason || '', refund: o.refund || null, liveOnPay: o.liveOnPay === true,
           imageUrl: (ticker ? cr.logoUrl : cr.imageUrl) || '',
           text: ticker ? (cr.title || '') : banner ? ((cr.video && cr.video.title) || '') : ((cr.text || {}).uz_Cyrl || ''),
           caption: ticker ? (cr.caption || '') : '',
@@ -943,7 +1087,19 @@ function attachSplashAds(exportsObj, deps) {
     const userRef = db.collection('users').doc(o.walletDocId || o.uid);
     const us = amount > 0 ? await t.get(userRef) : null;
     const bonusCtx = amount > 0 ? await settlementLedger.prepareBonusInTx(t, db, o.walletDocId || o.uid, { idempotencyKey: `splash_refund_${orderId}` }) : null;
+    // Ягона жой: шу буюртма банд қилган кунлар бўшатилади (фақат ҳали шу буюртманики бўлганлари).
+    const ss = PLACEMENTS[placement].exclusive ? await t.get(db.collection(SLOTS).doc(placement)) : null;
+    // Ягона жой (б вариант): тўловда чиққан реклама рад этилса — дарҳол олиб ташланади.
+    const adRef = o.liveOnPay === true ? db.collection(PLACEMENTS[placement].publicCol).doc(orderId) : null;
+    const as = adRef ? await t.get(adRef) : null;
     // ── ЁЗИШ ──
+    if (as && as.exists) t.update(adRef, { visible: false, active: false, moderation: 'rejected', updatedAt: ts() });
+    if (ss && ss.exists) {
+      const taken = isObj((ss.data() || {}).days) ? ss.data().days : {};
+      const days = {};
+      for (const d of Object.keys(taken)) if (taken[d] === orderId) days[d] = FV.delete();
+      if (Object.keys(days).length) t.set(ss.ref, { days, updatedAt: ts() }, { merge: true });
+    }
     let walletRefund = 0;
     if (bonusCtx && !bonusCtx.jExists) {
       // Ягона ёзиш йўли (W-1).
@@ -979,6 +1135,10 @@ function attachSplashAds(exportsObj, deps) {
     if (nowMs >= chosen + APPROVAL_GRACE_MS) return null;
     const days = DURATIONS.includes(o.days) ? o.days : 1;
     const startAtMs = Math.max(nowMs, chosen);
+    // Ягона жой (эга 2026-12-01): реклама ўз банд кунларидан чиқмайди — кейинги кунлар бошқа рекламачиники.
+    // Кеч тасдиқда (≤ 24 соат) тугаш суриб юборилмайди (PROPOSED; эгага айтилган).
+    const placement = placementOf(o.placement) || PLACEMENT_SPLASH;
+    if (PLACEMENTS[placement].exclusive) return { startAtMs, endAtMs: chosen + days * DAY_MS };
     return { startAtMs, endAtMs: startAtMs + days * DAY_MS };
   }
 
@@ -999,7 +1159,8 @@ function attachSplashAds(exportsObj, deps) {
       const pre = await orderRef.get();
       const pp = pre.exists ? (placementOf(pre.data().placement) || PLACEMENT_SPLASH) : PLACEMENT_SPLASH;
       const pc = pre.exists ? (pre.data().creative || {}) : {};
-      const src = pre.exists && pre.data().status === 'pending' ? ((pc.imageUrl || pc.logoUrl) || '') : '';
+      const live = pre.exists && pre.data().liveOnPay === true; // ягона жой: расм тўловда кўчирилган
+      const src = pre.exists && pre.data().status === 'pending' && !live ? ((pc.imageUrl || pc.logoUrl) || '') : '';
       if (src) {
         try {
           publicImageUrl = await (deps.storage || testOverrides.storage || defaultStorage).copyCreative(src, orderId, PLACEMENTS[pp].imageDir);
@@ -1020,6 +1181,17 @@ function attachSplashAds(exportsObj, deps) {
       const amount = Number.isSafeInteger(o.amount) ? o.amount : 0;
       const placement = placementOf(o.placement) || PLACEMENT_SPLASH;
       const audit = PLACEMENTS[placement].auditPrefix;
+      if (decision === 'approve' && o.liveOnPay === true) {
+        // Ягона жой (б вариант): реклама банд кунларда аллақачон чиқмоқда — тасдиқ фақат ҳолат; давр ўзгармайди.
+        const adRef = db.collection(PLACEMENTS[placement].publicCol).doc(orderId);
+        const as = await t.get(adRef);
+        const win = { startAtMs: msOf(o.startAt) || 0, endAtMs: msOf(o.endAt) || 0 };
+        if (as.exists) t.update(adRef, { moderation: 'approved', updatedAt: ts() });
+        t.update(orderRef, { status: 'approved', decidedAt: ts(), decidedBy: actor, decisionNote: reason, updatedAt: ts(), approvedAtMs: now() });
+        event(t, orderId, 'approved', actor, { reason, placement, startAtMs: win.startAtMs, endAtMs: win.endAtMs, liveOnPay: true });
+        t.create(db.collection(ADMIN_AUDIT).doc(), { kind: `${audit}_order_approve`, actor, target: `${ORDERS}/${orderId}`, reason, amount, at: ts() });
+        return { duplicate: false, o, refund: null, win };
+      }
       if (decision === 'approve') {
         const win = approvalWindow(o, now());
         if (!win) throw fail('failed-precondition', 'ORDER_EXPIRED');
@@ -1109,13 +1281,16 @@ function attachSplashAds(exportsObj, deps) {
     let scanned = 0;
     let rejected = 0;
     const cutoff = TS.fromMillis(nowMs - APPROVAL_GRACE_MS);
+    let last = null; // курсор: ўтказиб юборилган (ягона жой) буюртмалар кейингиларини тўсмасин
     for (let page = 0; page < LIMITS.autoRejectPages; page++) {
-      const snap = await db.collection(ORDERS)
+      let q = db.collection(ORDERS)
         .where('status', '==', 'pending')
         .where('startAt', '<=', cutoff)
         .orderBy('startAt')
-        .limit(LIMITS.autoRejectBatch)
-        .get();
+        .limit(LIMITS.autoRejectBatch);
+      if (last) q = q.startAfter(last);
+      const snap = await q.get();
+      if (snap.size) last = snap.docs[snap.docs.length - 1];
       scanned += snap.size;
       let progressed = 0;
       for (const d of snap.docs) {
@@ -1124,11 +1299,13 @@ function attachSplashAds(exportsObj, deps) {
             const os = await t.get(d.ref);
             const o = os.exists ? os.data() : null;
             if (!o || o.status !== 'pending' || (msOf(o.startAt) || 0) > nowMs - APPROVAL_GRACE_MS) return null;
+            if (o.liveOnPay === true) return { skipped: true }; // ягона жой: реклама модерациясиз ўз вақтида чиқади
             const refund = await rejectInTx(t, d.ref, o, { actor: 'system', role: 'system', reason: AUTO_REJECT_REASON, kind: 'auto_reject' });
             return { o, refund };
           });
           if (!res) continue;
-          progressed++;
+          progressed++; // ўтказиб юборилганлар ҳам — кейинги саҳифа ўқилсин
+          if (res.skipped) continue;
           rejected++;
           const user = await userDoc(res.o.uid);
           await notify(user ? user.id : res.o.uid, user && user.data.appLang, 'auto_rejected', { amount: res.refund.wallet }, d.id,
@@ -1301,5 +1478,5 @@ module.exports = {
   attachSplashAds, validateAd, adminAdFields, sanitizeImpressions, dayKeyOf, dayStartMs, areaKeysOf, priceOf, imageOwnedBy, weightPerDistrict,
   validatePurchase, validateTariff, validateConfig, orderIdOf, testOverrides, placementOf, APPROVAL_GRACE_MS, tashkentDateTime,
   MAX_IMPRESSIONS_PER_DAY, DURATIONS, ADS, STATS, IMP_LOG, ORDERS, PLACEMENTS, PLACEMENT_SPLASH, PLACEMENT_TICKER, TICKER_LIMITS,
-  PLACEMENT_HOME_BANNER, HOME_BANNER_LIMITS, bannerClipIdOf, storageOwnedBy,
+  PLACEMENT_HOME_BANNER, HOME_BANNER_LIMITS, bannerClipIdOf, storageOwnedBy, dayRange, nextFreeRange, busyDaysFrom, SLOTS,
 };

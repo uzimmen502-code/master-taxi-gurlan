@@ -16,6 +16,7 @@ import '../../bulk_images/bulk_images_service.dart' show BulkImagesScope;
 import '../../wholesale/services/wholesale_storage_service.dart';
 import 'sm_farmer_offer_dialog.dart';
 import '../data/supermarket_repository.dart';
+import '../domain/sm_import_errors.dart';
 import '../domain/sm_taxonomy.dart';
 import 'sm_partner_service.dart';
 
@@ -256,7 +257,7 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
                             key: const ValueKey('smp_preview'),
                           ),
                           for (final r in _preview!.errorRows.take(20))
-                            Text('#${r.row} ${r.key}: ${r.errors.map((c) => c == 'PHOTO_REQUIRED' ? context.tr('smp_err_photo_required') : c).join(', ')}', style: const TextStyle(color: Colors.red, fontSize: 12)),
+                            Text('#${r.row} ${r.key}: ${smImportErrorsText(r.errors, context.tr)}', style: const TextStyle(color: Colors.red, fontSize: 12)),
                           if (_preview!.canConfirm)
                             FilledButton(
                               key: const ValueKey('smp_confirm'),

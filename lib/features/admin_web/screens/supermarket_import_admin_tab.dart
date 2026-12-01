@@ -12,6 +12,7 @@ import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/utils/idempotency_keys.dart';
 import '../../bulk_images/bulk_images_screen.dart';
 import '../../bulk_images/bulk_images_service.dart' show BulkImagesScope;
+import '../../supermarket/domain/sm_import_errors.dart';
 import '../services/admin_supermarket_service.dart';
 
 typedef SmPickedFile = ({String name, Uint8List bytes});
@@ -202,7 +203,8 @@ class _SmImportAdminTabState extends State<SmImportAdminTab> {
               dense: true,
               leading: Text('#${row.row}'),
               title: Text([row.key, row.title, if (row.price != null) '${row.price} сўм'].where((s) => s.isNotEmpty).toSet().join(' · ')),
-              subtitle: Text(row.errors.map((c) => c == 'PHOTO_REQUIRED' ? 'Расм йўқ (Расм URL устуни мажбурий)' : c).join(', '), style: const TextStyle(color: Colors.red)),
+              // Ички код эмас — фойдаланувчи матни (CLAUDE.md 25); ҳамкор экрани билан ягона helper.
+              subtitle: Text(smImportErrorsText(row.errors, context.tr), style: const TextStyle(color: Colors.red)),
             ),
         ],
       ];

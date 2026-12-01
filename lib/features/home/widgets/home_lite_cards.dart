@@ -84,10 +84,15 @@ class HomeLiteSection extends StatelessWidget {
     required this.cards,
     this.titleTrailing,
     this.titleTrailingLabel = '',
+    this.leadingPairWrapper,
   });
 
   final String title;
   final List<HomeLiteCardData> cards;
+
+  /// Биринчи икки карточка (ораси билан) шу функция ўрамига олинади — масалан, улар устидаги анимация
+  /// қатлами ([HomeCardsCrowdOverlay], эга 2026-12-01). `null` ёки карточка < 2 — ўрамсиз.
+  final Widget Function(Widget pair)? leadingPairWrapper;
 
   /// Сарлавҳа қаторининг ўнг четида (эга 2026-11-28: «Бозорлар» ёнида «Барча хизматлар ›») — одатда
   /// [HomeSectionLink] ни ўраган виджет; эни [titleTrailingLabel] бўйича ўлчанади.
@@ -98,6 +103,7 @@ class HomeLiteSection extends StatelessWidget {
   Widget build(BuildContext context) {
     if (cards.isEmpty) return const SizedBox.shrink();
     final c = context.ava;
+    final wrap = cards.length >= 2 ? leadingPairWrapper : null;
     return Padding(
       padding: const EdgeInsets.only(top: kHomeSectionGap),
       child: HomeSectionFrame(
@@ -116,7 +122,13 @@ class HomeLiteSection extends StatelessWidget {
         body: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            for (var i = 0; i < cards.length; i++) ...[
+            if (wrap != null)
+              wrap(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                HomeLiteCard(data: cards[0]),
+                const SizedBox(height: AvaSpace.cardGap),
+                HomeLiteCard(data: cards[1]),
+              ])),
+            for (var i = wrap != null ? 2 : 0; i < cards.length; i++) ...[
               if (i > 0) const SizedBox(height: AvaSpace.cardGap),
               HomeLiteCard(data: cards[i]),
             ],

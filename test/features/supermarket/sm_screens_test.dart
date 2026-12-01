@@ -458,19 +458,18 @@ void main() {
       await t.pumpAndSettle();
     }
 
-    testWidgets('модул ВА сервер рухсати бўлса — блок ТЕПАСИДА; акс ҳолда йўқ', (t) async {
-      await pump(t, module: true, allowed: true);
-      final sm = _k('home_lite_card_market_supermarket');
-      expect(sm, findsOneWidget);
-      expect(t.getTopLeft(sm).dy, lessThan(t.getTopLeft(_k('home_lite_card_market_electronics')).dy));
-      await pump(t, module: true, allowed: false);
-      expect(_k('home_lite_card_market_supermarket'), findsNothing);
-      await pump(t, module: false, allowed: true);
-      expect(_k('home_lite_card_market_supermarket'), findsNothing);
+    // Эга 2026-12-01 «Супермаркет карточкаси доимий кўринсин»: модул/сервер рухсатидан қатъи назар — блок ТЕПАСИДА.
+    testWidgets('Супермаркет карточкаси доим блок ТЕПАСИДА (модул ёпиқ / рухсат йўқ бўлса ҳам)', (t) async {
+      for (final (module, allowed) in [(true, true), (true, false), (false, true), (false, false)]) {
+        await pump(t, module: module, allowed: allowed);
+        final sm = _k('home_lite_card_market_supermarket');
+        expect(sm, findsOneWidget, reason: 'module=$module allowed=$allowed');
+        expect(t.getTopLeft(sm).dy, lessThan(t.getTopLeft(_k('home_lite_card_market_electronics')).dy));
+      }
     });
 
-    test('visibleHomeMarkets: рухсатсиз супермаркет йўқ', () {
-      expect(visibleHomeMarkets((_) => true).first.id, isNot('supermarket'));
+    test('visibleHomeMarkets: Супермаркет доим биринчи', () {
+      expect(visibleHomeMarkets((_) => true).first.id, 'supermarket');
       expect(visibleHomeMarkets((_) => true, supermarketAllowed: true).first.id, 'supermarket');
       expect(File(kHomeMarketEntries.first.imagePath!).existsSync(), isTrue);
     });

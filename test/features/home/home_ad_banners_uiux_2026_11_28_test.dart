@@ -201,7 +201,8 @@ void main() {
       expect(card.top - section.dy, kHomeSectionGap + kHomeSectionHeaderBand + kHomeSectionTitleGap);
     });
 
-    testWidgets('бозор карточкаси йўқ — ҳавола барибир ўнг четда қолади', (t) async {
+    // Эга 2026-12-01: Супермаркет карточкаси доимий — бошқа бозорлар ёпиқ бўлса ҳам блок сарлавҳа билан чиқади.
+    testWidgets('бошқа бозорлар ёпиқ — Супермаркет билан, ҳавола барибир ўнг четда қолади', (t) async {
       await _pump(
           t,
           HomeMarketsBlock(
@@ -211,7 +212,8 @@ void main() {
             titleTrailing: link,
             titleTrailingLabel: 'Барча хизматлар',
           ));
-      expect(find.byKey(const ValueKey('home_lite_section_title')), findsNothing);
+      expect(find.byKey(const ValueKey('home_lite_section_title')), findsOneWidget);
+      expect(find.byKey(const ValueKey('home_lite_card_market_supermarket')), findsOneWidget);
       expect(t.getRect(find.byKey(const ValueKey('trail'))).right, 360 - 16);
       expect(t.getRect(find.byKey(const ValueKey('trail'))).height, kHomeSectionLinkTap);
     });

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
+import '../../../core/theme/ava_tokens.dart' show AvaSpace;
 import '../../markets/data/market_taxonomy_repository.dart';
 import '../../markets/domain/market_taxonomy.dart';
 import '../../supermarket/data/supermarket_repository.dart';
@@ -10,6 +11,7 @@ import '../controllers/home_card_hints.dart';
 import '../../supermarket/domain/sm_holiday.dart';
 import '../home_module_gate.dart';
 import 'ava_section.dart' show homeSectionLinkWidth, kHomeSectionGap, kHomeSectionLinkTap;
+import 'home_cards_crowd_overlay.dart';
 import 'home_lite_cards.dart';
 
 /// Бош саҳифадаги «Бозорлар» блоки (STAGE 12, эга 2026-11-16; «енгил дизайн» 2026-11-20).
@@ -201,8 +203,9 @@ HomeLiteCardData? holidayMarketCardFor(
 }
 
 /// Дарвоза бўйича кўринадиган карточкалар — [kHomeMarketEntries] тартибида.
-/// Супермаркет — модул дарвозаси ВА [supermarketAllowed] (сервер рухсати) бирга.
-/// Эга 2026-11-28 «Админ устун бўлсин»: [adminBypass] — супермаркет модули ёпиқ бўлса ҳам (сервер рухсати барибир шарт).
+/// Эга 2026-12-01: «Супермаркет карточкаси доимий кўринсин» — модул дарвозаси ва сервер рухсатидан қатъи назар ДОИМ
+/// (рухсат йўқ туманда экран «бу ҳудудда ҳозирча йўқ» деб кўрсатади; буюртмани сервер `placeSupermarketOrder` →
+/// `supermarketGate` барибир текширади). [supermarketAllowed] / [adminBypass] энди кўринишга таъсир қилмайди.
 List<HomeMarketEntry> visibleHomeMarkets(
   bool Function(String moduleId) isVisible, {
   bool supermarketAllowed = false,
@@ -210,9 +213,7 @@ List<HomeMarketEntry> visibleHomeMarkets(
 }) =>
     [
       for (final e in kHomeMarketEntries)
-        if (e.moduleId == 'supermarket'
-            ? (isVisible(e.moduleId) || adminBypass) && supermarketAllowed
-            : isVisible(e.moduleId))
+        if (e.moduleId == 'supermarket' || isVisible(e.moduleId))
           e,
     ];
 
@@ -224,6 +225,7 @@ class HomeMarketsBlock extends StatefulWidget {
     this.loadTaxonomy,
     this.loadSupermarketAccess,
     this.basketCard,
+    this.supermarketBasketCard,
     this.holidayMarketCard,
     this.adminBypass = false,
     this.titleTrailing,
@@ -247,6 +249,11 @@ class HomeMarketsBlock extends StatefulWidget {
   /// «Туғилган кун саватчаси / Менинг ҳафталик харид саватчам» (эга 2026-11-28: «Эълон ва хизматлар»дан шу ерга) —
   /// Супермаркетдан кейин (у бўлмаса — биринчи). Дарвоза ва сарлавҳа/расм — чақирувчида; `null` — карточка йўқ.
   final HomeLiteCardData? basketCard;
+
+  /// Эга 2026-12-01 («саватча карточкаси бўлиши шарт»): Супермаркет карточкаси кўринса, [basketCard] `null` бўлса ҳам
+  /// саватча шу маълумот билан доим унинг остида (иккаласи устида [HomeCardsCrowdOverlay] анимацияси). Саватча
+  /// экрани ҳам супермаркет рухсатини талаб қилади — Супермаркет карточкаси кўринган бўлса, рухсат бор.
+  final HomeLiteCardData? supermarketBasketCard;
 
   /// Тест учун; сукут — [SupermarketAccessCache.get] (`getSupermarketAccess`, 5 дақ кеш).
   /// Фақат `supermarket` модули дарвозадан ўтса чақирилади (37-банд).
@@ -305,7 +312,8 @@ class _HomeMarketsBlockState extends State<HomeMarketsBlock> {
       _loadSmAccess();
     }
     final items = visibleHomeMarkets(isVisible, supermarketAllowed: _smAllowed, adminBypass: widget.adminBypass);
-    final basket = widget.basketCard;
+    final smFirst = items.isNotEmpty && items.first.id == 'supermarket';
+    final basket = widget.basketCard ?? (smFirst ? widget.supermarketBasketCard : null);
     final occasion = widget.holidayMarketCard;
     if (items.isEmpty && basket == null && occasion == null) {
       final trailing = widget.titleTrailing;
@@ -322,12 +330,22 @@ class _HomeMarketsBlockState extends State<HomeMarketsBlock> {
         ),
       );
     }
-    final basketAt = items.isNotEmpty && items.first.id == 'supermarket' ? 1 : 0;
+    final basketAt = smFirst ? 1 : 0;
     return HomeLiteSection(
       key: const ValueKey('home_markets_block'),
       title: context.tr('home_markets_block_title'),
       titleTrailing: widget.titleTrailing,
       titleTrailingLabel: widget.titleTrailingLabel,
+      // Супермаркет + саватча ёнма-ён бўлса — улар устида одамчалар анимацияси (эга 2026-12-01).
+      leadingPairWrapper: smFirst && basket != null
+          ? (pair) => HomeCardsCrowdOverlay(
+                phrases: [for (var i = 1; i <= 7; i++) context.tr('home_crowd_p$i')],
+                topCardHeight: kHomeLiteCardHeight,
+                gap: AvaSpace.cardGap,
+                bottomCardHeight: kHomeLiteCardHeight,
+                child: pair,
+              )
+          : null,
       cards: [
         for (final e in items)
           HomeLiteCardData(

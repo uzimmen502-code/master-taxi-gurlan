@@ -263,7 +263,12 @@ class SplashAdOrderView {
     this.placement = AdPlacementIds.splash,
     this.caption = '',
     this.hasVideo = false,
+    this.liveOnPay = false,
   });
+
+  /// Ягона жой (эга 2026-12-01 «б»): реклама модерацияни кутмасдан банд кунларда чиқади — `pending` бўлса ҳам
+  /// ҳолати сана бўйича ([MySplashAdsScreenStatus]).
+  final bool liveOnPay;
 
   /// Бош экран банерида видео бор (сарлавҳаси — [text]).
   final bool hasVideo;
@@ -307,6 +312,7 @@ class SplashAdOrderView {
         placement: '${m['placement'] ?? ''}'.isEmpty ? AdPlacementIds.splash : '${m['placement']}',
         caption: '${m['caption'] ?? ''}',
         hasVideo: m['hasVideo'] == true,
+        liveOnPay: m['liveOnPay'] == true,
       );
 }
 

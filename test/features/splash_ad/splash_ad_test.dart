@@ -1039,6 +1039,19 @@ void main() {
     });
   });
 
+  test('ягона жой: модерациядаги (liveOnPay) реклама — ҳолати сана бўйича; рад — rejected (эга 2026-12-01 «б»)', () {
+    SplashAdOrderView v(String status) => SplashAdOrderView.fromMap({
+          'orderId': 'o', 'status': status, 'days': 3, 'startDay': '2026-11-27', 'endDay': '2026-11-29', 'areaLevel': 'republic',
+          'liveOnPay': true,
+        });
+    expect(v('pending').liveOnPay, isTrue);
+    expect(MySplashAdsScreenStatus.of(v('pending'), '2026-11-28'), 'active');
+    expect(MySplashAdsScreenStatus.of(v('pending'), '2026-11-26'), 'scheduled');
+    expect(MySplashAdsScreenStatus.of(v('pending'), '2026-11-30'), 'ended');
+    expect(MySplashAdsScreenStatus.of(v('rejected'), '2026-11-28'), 'rejected');
+    expect(SplashAdOrderView.fromMap(const {'orderId': 'a'}).liveOnPay, isFalse);
+  });
+
   group('«Менинг рекламаларим»', () {
     const base = SplashAdOrderView(orderId: 'o', status: 'approved', days: 3, startDay: '2026-11-27', endDay: '2026-11-29', areaLevel: 'district');
     test('ҳолат сана бўйича', () {

@@ -213,6 +213,17 @@ class SplashBuyTexts {
     ],
     'scheduleAccept': ['Шу кунларга ўтказиш', 'Şu kunlarga ötkaziş', 'Перенести на эти дни'],
     'secShort': ['{n} с', '{n} s', '{n} с'],
+    // Эга 2026-12-01 («б) вариант»): реклама тизим белгилаган вақтда чиқади, модерация параллел.
+    'moderationOne': [
+      'Реклама белгиланган кунларда ўз вақтида чиқади, модерация параллел ўтади. Рад этилса, реклама олиб ташланади ва пул тўлиқ қайтарилади.',
+      'Reklama belgilangan kunlarda öz vaqtida çiqadi, moderatsiya parallel ötadi. Rad etilsa, reklama olib taşlanadi va pul töliq qaytariladi.',
+      'Реклама выходит в выбранные дни вовремя, модерация идёт параллельно. При отказе реклама снимается, деньги возвращаются полностью.',
+    ],
+    'paidOne': [
+      'Тўланди. Реклама белгиланган кунларда чиқади.',
+      'Tölandi. Reklama belgilangan kunlarda çiqadi.',
+      'Оплачено. Реклама выйдет в выбранные дни.',
+    ],
   };
 
   static String of(String key, String lang, {Object? n}) {
@@ -635,7 +646,7 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
         try {
           await _svc.purchase(req!, expectedAmount: q.amount);
           if (!mounted) return;
-          _snack(_t('paid'));
+          _snack(_t((_info?.exclusive ?? false) ? 'paidOne' : 'paid'));
           await Navigator.of(context).pushReplacement(MaterialPageRoute<void>(
             builder: widget.myAdsBuilder ?? (_) => MySplashAdsScreen(service: _svc),
           ));
@@ -681,7 +692,7 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
               Text(_t('missing', n: formatMoney(q.amount - q.balance)),
                   style: TextStyle(color: Theme.of(c).colorScheme.error, fontWeight: FontWeight.w700)),
             ] else
-              Text(_t('moderation'), style: const TextStyle(fontSize: 12)),
+              Text(_t((_info?.exclusive ?? false) ? 'moderationOne' : 'moderation'), style: const TextStyle(fontSize: 12)),
           ]),
           actions: [
             TextButton(onPressed: () => Navigator.pop(c, _Choice.cancel), child: Text(_t('cancel'))),
@@ -1199,7 +1210,7 @@ class _SplashOneIntro extends StatelessWidget {
           step(Icons.looks_one_rounded, t('stepOne'), t('stepOneSub')),
           step(Icons.public_rounded, t('stepRepublic'), t('republicOnly')),
           step(Icons.calendar_month_rounded, t('stepDays'), t('stepDaysSub')),
-          step(Icons.verified_user_rounded, t('stepModeration'), t('moderation')),
+          step(Icons.verified_user_rounded, t('stepModeration'), t('moderationOne')),
           step(Icons.account_balance_wallet_rounded, t('stepWallet'), t('balanceNote')),
         ]),
       ),
@@ -1222,7 +1233,8 @@ class MySplashAdsScreenStatus {
 
   static String of(SplashAdOrderView o, String today) {
     if (o.status == 'rejected') return 'rejected';
-    if (o.status != 'approved') return 'pending';
+    // Ягона жой (эга 2026-12-01 «б»): модерацияда бўлса ҳам банд кунларда кўрсатилади — ҳолат сана бўйича.
+    if (o.status != 'approved' && !o.liveOnPay) return 'pending';
     if (o.endDay.compareTo(today) < 0) return 'ended';
     if (o.startDay.compareTo(today) > 0) return 'scheduled';
     return 'active';

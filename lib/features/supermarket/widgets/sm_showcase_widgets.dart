@@ -30,7 +30,10 @@ class SmCoverImage extends StatelessWidget {
 
 /// Витринадаги гуруҳ плиткаси: расм, ном, «N та таклиф», «X дан» (ёки «Намуна» / «Тез орада»).
 class SmGroupTile extends StatelessWidget {
-  const SmGroupTile({super.key, required this.id, required this.title, required this.summary, required this.onTap});
+  const SmGroupTile({super.key, required this.id, required this.title, required this.summary, required this.onTap, this.imageUrl = ''});
+
+  /// Таксономия расми (эга 2026-12-01) — бўлса шу, бўлмаса биринчи таклиф расми.
+  final String imageUrl;
 
   /// Калит учун: гуруҳ id'си ёки аралаш категория учун «cat_» + id.
   final String id;
@@ -62,7 +65,7 @@ class SmGroupTile extends StatelessWidget {
           children: [
             AspectRatio(
               aspectRatio: 1.35,
-              child: Opacity(opacity: empty ? 0.5 : 1, child: SmCoverImage(url: summary.imageUrl, cacheWidth: 300)),
+              child: Opacity(opacity: empty ? 0.5 : 1, child: SmCoverImage(url: imageUrl.isNotEmpty ? imageUrl : summary.imageUrl, cacheWidth: 300)),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),

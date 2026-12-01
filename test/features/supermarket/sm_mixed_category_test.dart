@@ -168,5 +168,30 @@ void main() {
       await t.pumpAndSettle();
       expect(t.takeException(), isNull);
     });
+
+    testWidgets('плитка расми (эга 2026-12-01): таксономия imageUrl бўлса — шу, бўлмаса таклиф расми', (t) async {
+      await t.binding.setSurfaceSize(const Size(420, 2400));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final tx = SmTaxonomy.fromMap({
+        'categories': [
+          {'id': 'vegetables', 'order': 1, 'icon': 'v', 'names': _n('Сабзавотлар'), 'groups': [
+            {..._g('onion', 'Пиёз', unit: 'kg'), 'imageUrl': 'https://img.test/grp_onion.jpg'},
+            _g('potato', 'Картошка', unit: 'kg'),
+          ]},
+          {'id': 'personal_hygiene', 'order': 11, 'icon': 'h', 'mixed': true, 'imageUrl': 'https://img.test/cat_ph.jpg',
+           'names': _n('Шахсий гигиена'), 'groups': [_g('soap', 'Совунлар')]},
+        ],
+      });
+      expect(tx.group('onion')!.imageUrl, 'https://img.test/grp_onion.jpg');
+      expect(tx.category('personal_hygiene')!.imageUrl, 'https://img.test/cat_ph.jpg');
+      final c = SupermarketController(api: FakeSupermarketApi());
+      c.setCatalogForTest(tx, _offers, access: const SmAccess(allowed: true));
+      await t.pumpWidget(_app(SmProductsScreen(controller: c)));
+      await t.pump();
+      String url(String tile) => t.widget<SmCoverImage>(find.descendant(of: _k(tile), matching: find.byType(SmCoverImage))).url;
+      expect(url('sm_tile_onion'), 'https://img.test/grp_onion.jpg');
+      expect(url('sm_tile_potato'), '', reason: 'расм ҳам, таклиф ҳам йўқ — ўрин');
+      expect(url('sm_tile_cat_personal_hygiene'), 'https://img.test/cat_ph.jpg');
+    });
   });
 }

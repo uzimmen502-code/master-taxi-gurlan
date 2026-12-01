@@ -37,7 +37,11 @@ class SmGroup {
     required this.weighed,
     this.synonyms = const [],
     this.pairs = const [],
+    this.imageUrl = '',
   });
+
+  /// Плитка расми (эга 2026-12-01, сервер `imageUrl`, ихтиёрий); бўш — таклиф расми.
+  final String imageUrl;
 
   /// «Буни ҳам қўшасизми?» учун жуфт гуруҳлар (2-босқич шартномаси, ихтиёрий; эски ҳужжатда йўқ).
   final List<String> pairs;
@@ -79,6 +83,7 @@ class SmGroup {
           for (final p in (raw['pairs'] as List).toSet())
             if (p is String && p.trim().isNotEmpty && p.trim() != id) p.trim(),
       ],
+      imageUrl: _str(raw['imageUrl']),
     );
   }
 }
@@ -91,7 +96,11 @@ class SmCategory {
     required this.names,
     required this.groups,
     this.mixed = false,
+    this.imageUrl = '',
   });
+
+  /// Аралаш категория плиткаси расми (эга 2026-12-01, ихтиёрий).
+  final String imageUrl;
 
   /// Эга 2026-12-01: харидорга категория ичидаги барча гуруҳ таклифлари битта аралаш рўйхатда (гуруҳ чиплари билан);
   /// ҳамкор барибир аниқ гуруҳни танлайди. Сервер `mixed` (ихтиёрий).
@@ -122,6 +131,7 @@ class SmCategory {
       names: smNames(raw['names']),
       groups: List.unmodifiable(groups),
       mixed: raw['mixed'] == true,
+      imageUrl: _str(raw['imageUrl']),
     );
   }
 }

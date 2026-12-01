@@ -7783,6 +7783,7 @@ deviceSecurity.attachDeviceSecurity(exports, {
   isValidFingerprintHash,
   forceDeviceBindingLink,
   oldDeviceLabelFromBinding,
+  callerPhone,
   sec: deviceSec,
 });
 

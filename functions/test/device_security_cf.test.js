@@ -682,6 +682,41 @@ async function main() {
     assert.strictEqual(await get(`device_aliases/${A}`), undefined);
   });
 
+  await check('W8 «асосий қилиш» (эга 12-02): ҳисобга кирган телефон, рақам браузерда → дарҳол кўчади, админ сўровлари бекор, 24 с чеклов', async () => {
+    const A = '998977100008';
+    await seedBound(A, H('f8e'), WEB());
+    const old = await fns.requestDeviceAdminReview.run({ phone: A, deviceFingerprintHash: H('f8d'), fingerprint: FP() }, anon());
+    assert.strictEqual(old.status, 'pending', 'сессиясиз (anon) — эски йўл');
+    const r = await fns.requestDeviceAdminReview.run({ phone: A, deviceFingerprintHash: H('f8d'), fingerprint: FP(), note: 'qr_make_main' }, ctxOf(A));
+    assert.strictEqual(r.status, 'already_bound');
+    assert.strictEqual(r.autoBound, true);
+    assert.strictEqual((await get(`device_aliases/${A}`)).deviceFingerprintHash, H('f8d'));
+    assert.strictEqual((await get(`device_bindings/${H('f8e')}`)).phone, '', 'браузер бўшатилди');
+    assert.strictEqual((await get(`device_transfer_requests/${old.requestId}`)).status, 'cancelled');
+    assert.strictEqual((await get(`users/${A}`)).security.deviceTrustMode, 'limited');
+    assert.ok((await events(A)).some((e) => e.action === 'make_main_auto'));
+    const again = await fns.requestDeviceAdminReview.run({ phone: A, deviceFingerprintHash: H('f8d'), fingerprint: FP() }, ctxOf(A));
+    assert.strictEqual(again.status, 'already_bound', 'қайта чақирув — ўзгармайди');
+  });
+
+  await check('W9 асосий қурилма бошқа ТЕЛЕФОН ёки бошқа ҳисоб сессияси → автомат эмас (сўров кутади)', async () => {
+    const A = '998977100009';
+    const B = '998977100010';
+    await seedBound(A, H('f9a'));
+    await seedBound(B, H('f9c'), WEB());
+    const r = await fns.requestDeviceAdminReview.run({ phone: A, deviceFingerprintHash: H('f9b'), fingerprint: FP({ firebaseInstallationId: 'fid_w9_000001' }) }, ctxOf(A));
+    assert.strictEqual(r.status, 'pending');
+    assert.strictEqual((await get(`device_aliases/${A}`)).deviceFingerprintHash, H('f9a'));
+    const x = await fns.requestDeviceAdminReview.run({ phone: B, deviceFingerprintHash: H('f9d'), fingerprint: FP({ firebaseInstallationId: 'fid_w9_000002' }) }, ctxOf(A));
+    assert.strictEqual(x.status, 'pending', 'бошқа рақам сессияси автомат қила олмайди');
+    assert.strictEqual((await get(`device_aliases/${B}`)).deviceFingerprintHash, H('f9c'));
+    const C = '998977100011';
+    await seedBound(C, H('f9e'));
+    const n = await fns.requestDeviceAdminReview.run({ phone: C, deviceFingerprintHash: H('f9f'), fingerprint: FP({ firebaseInstallationId: 'fid_w9_000003' }), autoOnly: true }, ctxOf(C));
+    assert.strictEqual(n.status, 'not_auto');
+    assert.strictEqual((await db.collection('device_transfer_requests').where('phone', '==', C).get()).size, 0, 'autoOnly — сўров ёзилмайди');
+  });
+
   const passed = results.filter(Boolean).length;
   console.log(`\n${passed}/${results.length} passed`);
   process.exit(passed === results.length ? 0 : 1);

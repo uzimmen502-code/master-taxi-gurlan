@@ -651,10 +651,52 @@ function attachDeviceSecurity(exports, deps) {
     isValidFingerprintHash,
     forceDeviceBindingLink,
     oldDeviceLabelFromBinding,
+    callerPhone,
     sec,
   } = deps;
   const ts = () => admin.firestore.FieldValue.serverTimestamp();
   const toMs = (v) => (v && typeof v.toMillis === 'function' ? v.toMillis() : 0);
+
+  /**
+   * Рақам браузерга боғланган (ёки боғланиш йўқ) бўлса — шу ҳисобга кирган телефонни асосий қилади.
+   * null — шарт бажарилмади (асосий қурилма бошқа телефон): чақирувчи эски йўлдан давом этади.
+   * Қайтарилган `already_bound` — эски APK ҳам рўйхатни янгилаб, сканер тугмасини кўрсатади.
+   */
+  async function autoMakeMainFromWeb({ phone, toHash, fingerprint, ipKey, city }) {
+    const aliasSnap = await db.collection('device_aliases').doc(phone).get();
+    const fromHash = aliasSnap.exists ? String(aliasSnap.data().deviceFingerprintHash || '').toLowerCase() : '';
+    let fromFp = null;
+    if (isValidFingerprintHash(fromHash)) {
+      const ob = await db.collection('device_bindings').doc(fromHash).get();
+      fromFp = ob.exists ? (ob.data() || {}).fingerprint : null;
+      // Асосий қурилма — ҳақиқий телефон: автомат эмас.
+      if (ob.exists && canonicalUid(ob.data().phone || '') === phone && !isWebFingerprint(fromFp)) return null;
+    }
+    await sec.enforceRateLimits({ phone, hash: toHash, ipKey });
+    const label = deviceLabelOf(fingerprint);
+    const platform = platformOf(fingerprint);
+    await forceDeviceBindingLink({
+      hash: toHash,
+      phone,
+      verifiedMethod: 'make_main_auto',
+      fingerprint,
+      event: {
+        action: 'make_main_auto', result: 'bound', channel: 'make_main', actor: 'phone', label, platform,
+        ipKey, city, note: isValidFingerprintHash(fromHash) ? `from:${deviceLabelOf(fromFp) || 'web'}` : 'from:none',
+      },
+    });
+    const limitedUntilMs = await sec.markTrustLimited(phone, 'make_main_auto');
+    // Шу рақамнинг кутаётган админ сўровлари энди керак эмас.
+    const pend = await db.collection(COL.REQUESTS).where('phone', '==', phone).where('status', '==', 'pending').limit(30).get();
+    if (!pend.empty) {
+      const batch = db.batch();
+      pend.docs.forEach((d) => batch.set(d.ref, { status: 'cancelled', resolution: 'make_main_auto', updatedAt: ts() }, { merge: true }));
+      await batch.commit();
+    }
+    await sec.notifyAccount(phone, 'approved', { label, at: tashkentTime(Date.now()) }, { dataType: 'device_approved' });
+    console.log(JSON.stringify({ action: 'make_main_auto', result: 'ok', phoneTail: phone.slice(-4), cancelled: pend.size }));
+    return { status: 'already_bound', autoBound: true, limitedUntilMs };
+  }
 
   /**
    * «Эски телефоним йўқ»: yangi qurilma admin ko'rigini so'raydi (auth yo'q — hali sessiya yo'q).
@@ -687,6 +729,17 @@ function attachDeviceSecurity(exports, deps) {
       if (denial.blocked) {
         throw secError(functions, 'failed-precondition', 'DEVICE_DENIED_24H', { untilMs: denial.untilMs });
       }
+
+      // «Шу телефонни асосий қилиш» (эга 2026-12-02: «Админ тасдиғи керакмас, автоматлаштирилсин»): шу ҳисобга
+      // кирган телефон сўраса ва рақам ҳозир БРАУЗЕРГА боғланган бўлса (12-01 дан браузер асосий бўлмайди) —
+      // дарҳол кўчади. Асосий қурилма бошқа телефон бўлса — эски йўл (админ / «Бу сизми?»).
+      const authPhone = context && context.auth ? canonicalUid(callerPhone(context) || '') : '';
+      if (authPhone && authPhone === phone) {
+        const auto = await autoMakeMainFromWeb({ phone, toHash, fingerprint, ipKey, city });
+        if (auto) return auto;
+      }
+      // Экран очилганда автомат уриниш (`autoOnly`): шарт бажарилмаса — сўров ҳам, админ хабари ҳам йўқ.
+      if (data && data.autoOnly === true) return { status: 'not_auto' };
 
       const dayAgo = admin.firestore.Timestamp.fromMillis(Date.now() - 24 * 60 * 60 * 1000);
       const recent = await db.collection(COL.REQUESTS)

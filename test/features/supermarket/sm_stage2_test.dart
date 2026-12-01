@@ -783,7 +783,9 @@ void main() {
       expect(find.text('Хато: 1'), findsOneWidget);
       expect(find.text('Тайёр: 3'), findsOneWidget);
       expect(_k('sm_import_err_5'), findsOneWidget);
-      expect(find.textContaining('PRICE_INVALID'), findsOneWidget);
+      // CLAUDE.md 25: ички код эмас — матн калити (бу тестда l10n йўқ, калит ўзи кўринади).
+      expect(find.textContaining('smimp_err_price_invalid'), findsOneWidget);
+      expect(find.textContaining('PRICE_INVALID'), findsNothing);
       await t.tap(_k('sm_import_confirm'));
       await t.pumpAndSettle();
       expect(s.confirmCalls, ['b1']);

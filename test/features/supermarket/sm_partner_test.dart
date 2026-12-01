@@ -137,7 +137,9 @@ void main() {
     await t.tap(find.byKey(const ValueKey('smp_pick')));
     await t.pumpAndSettle();
     expect(svc.previews, ['p.xlsx']);
-    expect(find.textContaining('SKU_NOT_OWNED'), findsOneWidget);
+    // CLAUDE.md 25: ички код эмас — фойдаланувчи матни.
+    expect(find.textContaining(d.tr('smimp_err_sku_not_owned')), findsOneWidget);
+    expect(find.textContaining('SKU_NOT_OWNED'), findsNothing);
     await t.tap(find.byKey(const ValueKey('smp_confirm')));
     await t.pumpAndSettle();
     expect(svc.confirms, ['smi_x']);

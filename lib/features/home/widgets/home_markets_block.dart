@@ -203,8 +203,9 @@ HomeLiteCardData? holidayMarketCardFor(
 }
 
 /// Дарвоза бўйича кўринадиган карточкалар — [kHomeMarketEntries] тартибида.
-/// Супермаркет — модул дарвозаси ВА [supermarketAllowed] (сервер рухсати) бирга.
-/// Эга 2026-11-28 «Админ устун бўлсин»: [adminBypass] — супермаркет модули ёпиқ бўлса ҳам (сервер рухсати барибир шарт).
+/// Эга 2026-12-01: «Супермаркет карточкаси доимий кўринсин» — модул дарвозаси ва сервер рухсатидан қатъи назар ДОИМ
+/// (рухсат йўқ туманда экран «бу ҳудудда ҳозирча йўқ» деб кўрсатади; буюртмани сервер `placeSupermarketOrder` →
+/// `supermarketGate` барибир текширади). [supermarketAllowed] / [adminBypass] энди кўринишга таъсир қилмайди.
 List<HomeMarketEntry> visibleHomeMarkets(
   bool Function(String moduleId) isVisible, {
   bool supermarketAllowed = false,
@@ -212,9 +213,7 @@ List<HomeMarketEntry> visibleHomeMarkets(
 }) =>
     [
       for (final e in kHomeMarketEntries)
-        if (e.moduleId == 'supermarket'
-            ? (isVisible(e.moduleId) || adminBypass) && supermarketAllowed
-            : isVisible(e.moduleId))
+        if (e.moduleId == 'supermarket' || isVisible(e.moduleId))
           e,
     ];
 

@@ -104,16 +104,19 @@ void main() {
       expect(kHomeMarketEntries.map((e) => e.moduleId).toList(), _allIds);
     });
 
-    testWidgets('дарвоза: фақат кўринадиган модул карточкаси; ҳеч бири бўлмаса — блок йўқ', (t) async {
+    testWidgets('дарвоза: фақат кўринадиган модул карточкаси; Супермаркет — доим (эга 2026-12-01)', (t) async {
       await _pump(t, isVisible: (id) => id == 'meat_market' || id == 'china_market' || id == 'jobs');
       expect(_card('meat'), findsOneWidget);
       expect(_card('china'), findsOneWidget);
       expect(_card('services'), findsOneWidget);
-      for (final id in ['supermarket', 'livestock', 'auto', 'farm', 'electronics', 'appliances', 'realty', 'wholesale', 'factories']) {
+      expect(_card('supermarket'), findsOneWidget, reason: 'эга 2026-12-01: доимий');
+      for (final id in ['livestock', 'auto', 'farm', 'electronics', 'appliances', 'realty', 'wholesale', 'factories']) {
         expect(_card(id), findsNothing, reason: id);
       }
       await _pump(t, isVisible: (_) => false);
-      expect(find.byKey(const ValueKey('home_markets_block')), findsNothing);
+      expect(find.byKey(const ValueKey('home_markets_block')), findsOneWidget);
+      expect(_card('supermarket'), findsOneWidget);
+      expect(_card('meat'), findsNothing);
     });
 
     testWidgets('сукут — HomeModuleGate.showInGrid (ServiceConfigHolder, enforce)', (t) async {
@@ -162,9 +165,10 @@ void main() {
       expect(taps, 1);
     });
 
-    testWidgets('саватча: Супермаркет бўлмаса — биринчи; бозорлар йўқ бўлса ҳам блок саватча билан чиқади', (t) async {
+    testWidgets('саватча: бошқа бозорлар ёпиқ бўлса ҳам — Супермаркетдан кейин', (t) async {
       await _pump(t, isVisible: (id) => id == 'electronics_market', basket: basket(() {}));
       final b = find.byKey(const ValueKey('home_lite_card_holiday'));
+      expect(t.getTopLeft(b).dy, greaterThan(t.getTopLeft(_card('supermarket')).dy));
       expect(t.getTopLeft(b).dy, lessThan(t.getTopLeft(_card('electronics')).dy));
       await _pump(t, isVisible: (_) => false, basket: basket(() {}));
       expect(find.byKey(const ValueKey('home_markets_block')), findsOneWidget);
@@ -194,14 +198,12 @@ void main() {
       await t.pumpWidget(const SizedBox()); // тикерни тўхтатиш
     });
 
-    testWidgets('Супермаркет кўринмаса — supermarketBasketCard чиқмайди, анимация йўқ', (t) async {
+    testWidgets('супермаркет модули ёпиқ бўлса ҳам — Супермаркет, остида саватча ва анимация (эга 2026-12-01)', (t) async {
       await _pump(t, isVisible: (id) => id == 'electronics_market', smBasket: basket(() {}), animate: true);
-      expect(b, findsNothing);
-      expect(overlay, findsNothing);
-      // basketCard (эски дарвоза) бўлса — саватча биринчи, лекин тепада Супермаркет йўқ — анимация йўқ.
-      await _pump(t, isVisible: (id) => id == 'electronics_market', basket: basket(() {}), animate: true);
+      expect(_card('supermarket'), findsOneWidget);
       expect(b, findsOneWidget);
-      expect(overlay, findsNothing);
+      expect(overlay, findsOneWidget);
+      await t.pumpWidget(const SizedBox());
     });
 
     testWidgets('«ҳаракатни камайтириш» ёқилган — карточкалар бор, анимация қатлами йўқ', (t) async {
@@ -416,12 +418,12 @@ void main() {
     }
   });
 
-  // Эга 2026-11-28 «Админ устун бўлсин».
-  test('visibleHomeMarkets: супермаркет модули ёпиқ — оддий фойдаланувчига йўқ, админга бор (сервер рухсати шарт)', () {
+  // Эга 2026-12-01 «Супермаркет карточкаси доимий кўринсин» (аввал 2026-11-28: ёпиқ модулда фақат админга).
+  test('visibleHomeMarkets: Супермаркет доим биринчи — модул ёпиқ / сервер рухсати йўқ / админ эмас бўлса ҳам', () {
     bool hidden(String id) => id != 'supermarket';
-    expect(visibleHomeMarkets(hidden, supermarketAllowed: true).any((e) => e.id == 'supermarket'), isFalse);
-    expect(visibleHomeMarkets(hidden, supermarketAllowed: true, adminBypass: true).first.id, 'supermarket');
-    expect(visibleHomeMarkets(hidden, supermarketAllowed: false, adminBypass: true).any((e) => e.id == 'supermarket'), isFalse);
+    expect(visibleHomeMarkets(hidden).first.id, 'supermarket');
+    expect(visibleHomeMarkets(hidden, supermarketAllowed: false).first.id, 'supermarket');
+    expect(visibleHomeMarkets((_) => false).map((e) => e.id).toList(), ['supermarket']);
     expect(visibleHomeMarkets(hidden, adminBypass: true).length, visibleHomeMarkets(hidden).length, reason: 'бошқа бозорларга таъсир йўқ');
   });
 

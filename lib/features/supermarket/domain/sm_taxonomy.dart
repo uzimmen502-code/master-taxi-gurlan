@@ -120,9 +120,57 @@ class SmCategory {
   }
 }
 
+/// Йўналиш (эга 2026-12-01): категориялардан юқори даража — бош экрандаги 6 та плитка. Сервер шакли
+/// (ихтиёрий, PROPOSED): `departments:[{id, order, icon, names, imageUrl, categoryIds[]}]`. Категорияси йўқ
+/// йўналиш — «Тез орада».
+class SmDepartment {
+  const SmDepartment({
+    required this.id,
+    required this.order,
+    required this.categoryIds,
+    this.names = const {},
+    this.icon = '',
+    this.imageUrl = '',
+  });
+
+  final String id;
+  final int order;
+  final Map<String, String> names;
+  final String icon;
+  final String imageUrl;
+  final List<String> categoryIds;
+
+  bool get isOpen => categoryIds.isNotEmpty;
+
+  static SmDepartment? fromMap(Object? raw) {
+    if (raw is! Map) return null;
+    final id = _str(raw['id']);
+    if (id.isEmpty) return null;
+    return SmDepartment(
+      id: id,
+      order: _int(raw['order']),
+      names: smNames(raw['names']),
+      icon: _str(raw['icon']),
+      imageUrl: _str(raw['imageUrl']),
+      categoryIds: [
+        if (raw['categoryIds'] is List)
+          for (final c in (raw['categoryIds'] as List).toSet())
+            if (c is String && c.trim().isNotEmpty) c.trim(),
+      ],
+    );
+  }
+}
+
+/// Сервер `departments` бермаса (ҳозирги prod v2) — эга 2026-12-01 рўйхати: «Озиқ-овқат» = `household`'дан бошқа
+/// барча категориялар; `household` («Уй-рўзғор ва гигиена») → «Уй-рўзғор буюмлари» (INFERRED, эга тасдиғи
+/// кутилмоқда); қолганлари категорияси пайдо бўлгунча «Тез орада». Номлар — lang `sm_dept_<id>`.
+const kSmDepartmentIds = ['food', 'household_chem', 'hygiene_kids', 'home_goods', 'fertilizers_seeds', 'perfume'];
+const kSmHouseholdCategoryId = 'household';
+
 class SmTaxonomy {
-  SmTaxonomy({required this.version, required List<SmCategory> categories})
+  SmTaxonomy({required this.version, required List<SmCategory> categories, List<SmDepartment> departments = const []})
       : categories = List.unmodifiable(categories),
+        _serverDepartments = List.unmodifiable(departments),
         _groups = {
           for (final c in categories)
             for (final g in c.groups) g.id: g,
@@ -132,7 +180,45 @@ class SmTaxonomy {
 
   final int version;
   final List<SmCategory> categories;
+  final List<SmDepartment> _serverDepartments;
   final Map<String, SmGroup> _groups;
+
+  /// Бош экран йўналишлари: серверники (бўлса) ёки сукут рўйхат. Мавжуд бўлмаган категория id'лари ташланади.
+  List<SmDepartment> get departments {
+    final known = {for (final c in categories) c.id};
+    if (_serverDepartments.isNotEmpty) {
+      return [
+        for (final d in _serverDepartments)
+          SmDepartment(
+            id: d.id,
+            order: d.order,
+            names: d.names,
+            icon: d.icon,
+            imageUrl: d.imageUrl,
+            categoryIds: [for (final id in d.categoryIds) if (known.contains(id)) id],
+          ),
+      ];
+    }
+    return [
+      for (final (i, id) in kSmDepartmentIds.indexed)
+        SmDepartment(
+          id: id,
+          order: i,
+          icon: id,
+          categoryIds: switch (id) {
+            'food' => [for (final c in categories) if (c.id != kSmHouseholdCategoryId) c.id],
+            'home_goods' => [if (known.contains(kSmHouseholdCategoryId)) kSmHouseholdCategoryId],
+            _ => const [],
+          },
+        ),
+    ];
+  }
+
+  /// Йўналишнинг категориялари (таксономия тартибида).
+  List<SmCategory> categoriesOf(SmDepartment d) {
+    final ids = d.categoryIds.toSet();
+    return [for (final c in categories) if (ids.contains(c.id)) c];
+  }
 
   SmGroup? group(String id) => _groups[id];
 
@@ -149,6 +235,10 @@ class SmTaxonomy {
       if (raw['categories'] is List)
         ...(raw['categories'] as List).map(SmCategory.fromMap).whereType<SmCategory>(),
     ]..sort((a, b) => a.order.compareTo(b.order));
-    return SmTaxonomy(version: _int(raw['version']), categories: cats);
+    final deps = <SmDepartment>[
+      if (raw['departments'] is List)
+        ...(raw['departments'] as List).map(SmDepartment.fromMap).whereType<SmDepartment>(),
+    ]..sort((a, b) => a.order.compareTo(b.order));
+    return SmTaxonomy(version: _int(raw['version']), categories: cats, departments: deps);
   }
 }

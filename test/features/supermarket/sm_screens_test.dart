@@ -12,6 +12,8 @@ import 'package:ava_gurlan/features/supermarket/domain/sm_access.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_cart.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_order_progress.dart';
 import 'package:ava_gurlan/features/supermarket/screens/sm_cart_screen.dart';
+import 'package:ava_gurlan/features/supermarket/screens/sm_category_screen.dart';
+import 'package:ava_gurlan/features/supermarket/widgets/sm_showcase_widgets.dart';
 import 'package:ava_gurlan/features/supermarket/screens/sm_checkout_screen.dart';
 import 'package:ava_gurlan/features/supermarket/screens/sm_group_screen.dart';
 import 'package:ava_gurlan/features/supermarket/screens/supermarket_home_screen.dart';
@@ -56,46 +58,64 @@ void main() {
     addTearDown(() => t.binding.setSurfaceSize(null));
   }
 
-  group('1. бош саҳифа', () {
-    testWidgets('категориялар (гуруҳ сони; бўш гуруҳ саналмайди), чиплар, қидирув, сават нишони', (t) async {
+  group('1. бош саҳифа (эга 2026-12-01: 6 йўналиш)', () {
+    testWidgets('йўналишлар: «Озиқ-овқат» очиқ, категорияси йўқлари «Тез орада»; «Қайта харид»; чип/манзил йўқ', (t) async {
+      await tall(t);
       final c = _controller(cart: SmCart.empty.add('p1', 1000));
       await t.pumpWidget(_app(SupermarketHomeScreen(controller: c)));
       await t.pumpAndSettle();
-      expect(_k('sm_category_vegetables'), findsOneWidget);
-      expect(_k('sm_category_dairy'), findsOneWidget);
-      expect(c.visibleGroups(smTaxonomyFixture.category('vegetables')!).map((g) => g.id), ['onion', 'potato']);
-      // Эга 2026-11-29: каталогда бўш гуруҳ ҳам кўринади («тез орада»).
-      expect(c.catalogGroups(smTaxonomyFixture.category('vegetables')!).map((g) => g.id), ['onion', 'potato', 'empty']);
-      for (final id in ['products', 'quick', 'weekly', 'orders']) {
-        expect(_k('sm_chip_$id'), findsOneWidget);
+      expect(_k('sm_dept_food'), findsOneWidget);
+      expect(_k('sm_dept_soon_food'), findsNothing);
+      for (final id in ['household_chem', 'hygiene_kids', 'home_goods', 'fertilizers_seeds', 'perfume']) {
+        expect(_k('sm_dept_soon_$id'), findsOneWidget, reason: '$id: фикстурада категорияси йўқ');
       }
-      // 2-босқич (эга 2026-11-21): чиплар ишлайди — sm_stage2_test.dart.
-      expect(find.text('sm_soon_badge'), findsNothing);
+      expect(_k('sm_reorder_tile'), findsOneWidget);
+      for (final id in ['products', 'quick', 'weekly', 'orders']) {
+        expect(_k('sm_chip_$id'), findsNothing);
+      }
+      expect(_k('sm_address_line'), findsNothing);
+      expect(_k('sm_category_vegetables'), findsNothing, reason: 'категориялар — «Озиқ-овқат» ичида');
       expect(find.text('1'), findsWidgets, reason: 'сават нишони');
       await t.enterText(_k('sm_search'), 'piyoz');
       await t.pump();
       expect(_k('sm_group_onion'), findsOneWidget);
-      expect(_k('sm_category_vegetables'), findsNothing);
+      expect(_k('sm_departments'), findsNothing);
       await t.enterText(_k('sm_search'), 'zzzz');
       await t.pump();
       expect(_k('sm_search_none'), findsOneWidget);
     });
 
-    testWidgets('рухсат йўқ — огоҳлантириш (каталог кўринади)', (t) async {
+    testWidgets('ёпиқ йўналиш — «тез орада» хабари; «Озиқ-овқат» — фақат озиқ-овқат категориялари', (t) async {
+      final c = _controller();
+      await t.pumpWidget(_app(SupermarketHomeScreen(controller: c)));
+      await t.pumpAndSettle();
+      await t.ensureVisible(_k('sm_dept_perfume'));
+      await t.pumpAndSettle();
+      await t.tap(_k('sm_dept_perfume'));
+      await t.pump();
+      expect(_k('sm_dept_soon_snack'), findsOneWidget);
+      await t.ensureVisible(_k('sm_dept_food'));
+      await t.pumpAndSettle();
+      await t.tap(_k('sm_dept_food'));
+      await t.pumpAndSettle();
+      expect(_k('sm_products_section_vegetables'), findsOneWidget);
+      expect(_k('sm_tile_onion'), findsOneWidget);
+      expect(_k('sm_tile_empty'), findsOneWidget, reason: 'бўш гуруҳ ҳам — «Тез орада»');
+    });
+
+    testWidgets('рухсат йўқ — огоҳлантириш кўрсатилмайди (эга 2026-12-01: ҳудуд админда)', (t) async {
       final c = _controller(access: const SmAccess(allowed: false));
       await t.pumpWidget(_app(SupermarketHomeScreen(controller: c)));
       await t.pumpAndSettle();
-      expect(_k('sm_not_available'), findsOneWidget);
-      expect(_k('sm_category_vegetables'), findsOneWidget);
+      expect(_k('sm_not_available'), findsNothing);
+      expect(_k('sm_dept_food'), findsOneWidget);
     });
   });
 
   group('2. категория', () {
     testWidgets('гуруҳ нархи — фақат мавжуд энг арзон таклифдан', (t) async {
       final c = _controller();
-      await t.pumpWidget(_app(SupermarketHomeScreen(controller: c)));
-      await t.pumpAndSettle();
-      await t.tap(_k('sm_category_vegetables'));
+      await t.pumpWidget(_app(SmCategoryScreen(controller: c, category: smTaxonomyFixture.category('vegetables')!)));
       await t.pumpAndSettle();
       expect(_k('sm_group_onion'), findsOneWidget);
       // Эга 2026-11-29: бўш гуруҳ яширилмайди — «Ҳозирча таклиф йўқ — тез орада»; ичида ҳам шу ёзув.
@@ -118,13 +138,44 @@ void main() {
   });
 
   group('3.гуруҳ', () {
-    testWidgets('нав → нарх ўсиши; тугагани ўчиқ; яширин йўқ; қўшиш + бирлашиш', (t) async {
+    testWidgets('витрина (сукут расмли): барча навлар, арзони аввал, тугагани охирида; саралаш; «＋ Саватга»', (t) async {
       await tall(t);
       final c = _controller();
       await t.pumpWidget(_app(SmGroupScreen(controller: c, group: smTaxonomyFixture.group('onion')!)));
       await t.pumpAndSettle();
-      // Биринчи нав — энг арзон таклифи бор нав (white 4 000).
+      List<String> order() =>
+          t.widgetList<SmShowcaseOfferCard>(find.byType(SmShowcaseOfferCard)).map((w) => w.offer.id).toList();
+      expect(order(), ['o_white', 'o_red_cheap', 'o_red_exp', 'o_red_oos']);
+      expect(_k('sm_card_o_red_hidden'), findsNothing);
+      expect(t.widget<Text>(_k('sm_group_subtitle')).data, contains('sm_offers_count'));
+      expect(_k('sm_card_na_o_red_oos'), findsOneWidget);
+      expect(_k('sm_card_add_o_red_oos'), findsNothing, reason: 'тугаганга тез қўшиш йўқ');
+      await t.ensureVisible(_k('sm_sort_desc'));
+      await t.pumpAndSettle();
+      await t.tap(_k('sm_sort_desc'));
+      await t.pumpAndSettle();
+      expect(order(), ['o_red_exp', 'o_red_cheap', 'o_white', 'o_red_oos'], reason: 'тугагани доим охирида');
+      await t.ensureVisible(_k('sm_variety_red'));
+      await t.pumpAndSettle();
+      await t.tap(_k('sm_variety_red'));
+      await t.pumpAndSettle();
+      expect(order(), ['o_red_exp', 'o_red_cheap', 'o_red_oos']);
+      await t.tap(_k('sm_card_add_o_red_cheap'));
+      await t.pump();
+      expect(_k('sm_added_snack'), findsOneWidget);
+      expect(c.cart.lines.map((l) => '${l.productId}:${l.qtyMilli}'), ['o_red_cheap:500'], reason: 'энг кичик миқдор');
+    });
+
+    testWidgets('рўйхат кўриниши: нав → нарх ўсиши; тугагани ўчиқ; яширин йўқ; қўшиш + бирлашиш', (t) async {
+      await tall(t);
+      final c = _controller();
+      await t.pumpWidget(_app(SmGroupScreen(controller: c, group: smTaxonomyFixture.group('onion')!)));
+      await t.pumpAndSettle();
+      await t.tap(_k('sm_view_toggle'));
+      await t.pumpAndSettle();
       expect(_k('sm_offer_o_white'), findsOneWidget);
+      await t.ensureVisible(_k('sm_variety_red'));
+      await t.pumpAndSettle();
       await t.tap(_k('sm_variety_red'));
       await t.pumpAndSettle();
       final order = t.widgetList<SmOfferCard>(find.byType(SmOfferCard)).map((w) => w.offer.id).toList();
@@ -157,6 +208,8 @@ void main() {
     testWidgets('пакет: бирлик нархи кўрсатилади', (t) async {
       final c = _controller();
       await t.pumpWidget(_app(SmGroupScreen(controller: c, group: smTaxonomyFixture.group('milk')!)));
+      await t.pumpAndSettle();
+      await t.tap(_k('sm_view_toggle'));
       await t.pumpAndSettle();
       expect(_k('sm_offer_unit_price_m1'), findsOneWidget);
     });

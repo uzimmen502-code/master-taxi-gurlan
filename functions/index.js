@@ -877,6 +877,12 @@ async function forceDeviceBindingLink({
       ? String(aliasSnap.data().deviceFingerprintHash || '').toLowerCase()
       : '';
     const prevBoundPhone = bindingSnap.exists ? canonicalUid(bindingSnap.data().phone || '') : '';
+    // Yagona himoya nuqtasi (ega 2026-12-01): brauzer raqamning asosiy qurilmasi bo'lmaydi.
+    // Barmoq izi berilmagan chaqiruvlar (admin qo'lda bog'lash) — saqlangan izga qaraladi.
+    if (deviceSecurity.isWebFingerprint(fingerprint)
+        || (bindingSnap.exists && deviceSecurity.isWebFingerprint(bindingSnap.data().fingerprint))) {
+      throw deviceSecurity.secError(functions, 'failed-precondition', 'WEB_QR_ONLY');
+    }
     deviceSec.logEventInTx(tx, {
       action: 'bind',
       ...(event || {}),
@@ -6604,6 +6610,21 @@ exports.checkDeviceBinding = authFunctions
     throw new functions.https.HttpsError('invalid-argument', 'deviceFingerprintHash noto\'g\'ri');
   }
 
+  // Kompyuter brauzeri raqam bilan kirmaydi va ro'yxatdan o'tmaydi — faqat telefondagi QR
+  // (ega 2026-12-01). Aks holda bog'lanish brauzerga ko'chib, telefon «asosiy»likdan chiqardi.
+  if (deviceSecurity.isWebFingerprint(deviceSecurity.cleanFingerprint(data.fingerprint))) {
+    // Firestore'ga yozilmaydi (auth'siz chaqiruv — yozuv spami/narx, §37); faqat log.
+    console.log(JSON.stringify({
+      action: 'attempt_web_number_login', result: 'refused_qr_only', phoneTail: phone.slice(-4),
+    }));
+    return {
+      status: 'web_qr_only',
+      code: 'WEB_QR_ONLY',
+      messages: deviceSecurity.messagesFor('WEB_QR_ONLY'),
+      message: 'Kompyuterda faqat telefondagi AVA orqali QR bilan kiriladi.',
+    };
+  }
+
   const bindingRef = db.collection('device_bindings').doc(hash);
   const bindingSnap = await bindingRef.get();
   const binding = bindingSnap.exists ? (bindingSnap.data() || {}) : null;
@@ -6901,6 +6922,11 @@ exports.createPhoneSession = authFunctions
       'Qurilma va telefon mos emas.',
     );
   }
+  // 12-01 gacha brauzerga bog'lanib qolgan raqamlar: brauzer raqam bilan token olmaydi (faqat QR).
+  if (deviceSecurity.isWebFingerprint(binding.fingerprint)
+      || deviceSecurity.isWebFingerprint(deviceSecurity.cleanFingerprint(data.fingerprint))) {
+    throw deviceSecurity.secError(functions, 'permission-denied', 'WEB_QR_ONLY');
+  }
 
   try {
     const customToken = await createPhoneCustomToken(phone);
@@ -6933,6 +6959,9 @@ exports.requestDeviceTransfer = authFunctions
   }
   if (!isValidFingerprintHash(toHash)) {
     throw new functions.https.HttpsError('invalid-argument', 'deviceFingerprintHash noto\'g\'ri');
+  }
+  if (deviceSecurity.isWebFingerprint(fingerprint)) {
+    throw deviceSecurity.secError(functions, 'failed-precondition', 'WEB_QR_ONLY');
   }
 
   const aliasSnap = await db.collection('device_aliases').doc(phone).get();
@@ -7175,6 +7204,10 @@ exports.respondDeviceTransfer = authFunctions
   if (!isValidFingerprintHash(toHash)) {
     throw new functions.https.HttpsError('failed-precondition', 'Yangi qurilma hash yaroqsiz');
   }
+  // 12-01 gacha yaratilgan brauzer so'rovi: «Ҳа» bilan brauzer asosiy bo'lmaydi («Йўқ» — mumkin).
+  if (approve && (deviceSecurity.isWebFingerprint(req.toFingerprint) || String(req.platform || '') === 'web')) {
+    throw deviceSecurity.secError(functions, 'failed-precondition', 'WEB_QR_ONLY');
+  }
   const channel = String(req.channel || 'old_device_push');
 
   // Bitta g'olib (§22): pending → approving | rejected tranzaksiyada.
@@ -7333,6 +7366,9 @@ exports.registerDeviceBinding = authFunctions.https.onCall(async (data, context)
   if (!['sms', 'admin_code'].includes(verifiedMethod)) {
     throw new functions.https.HttpsError('invalid-argument', 'verifiedMethod noto\'g\'ri');
   }
+  if (deviceSecurity.isWebFingerprint(fingerprint)) {
+    throw deviceSecurity.secError(functions, 'failed-precondition', 'WEB_QR_ONLY');
+  }
 
   if (verifiedMethod === 'admin_code') {
     const code = String(data.adminCode || '').trim();
@@ -7484,6 +7520,9 @@ exports.changeDevicePhone = functions.https.onCall(async (data, context) => {
   }
   if (oldPhone !== tokenPhone) {
     throw new functions.https.HttpsError('permission-denied', 'DEVICE_NOT_YOURS');
+  }
+  if (deviceSecurity.isWebFingerprint(bindingSnap.data().fingerprint)) {
+    throw deviceSecurity.secError(functions, 'failed-precondition', 'WEB_QR_ONLY');
   }
   if (newPhone === oldPhone) {
     return { ok: true, unchanged: true };

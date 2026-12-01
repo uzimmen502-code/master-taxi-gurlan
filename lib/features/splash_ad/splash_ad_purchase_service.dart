@@ -5,6 +5,13 @@ import 'package:image_picker/image_picker.dart';
 
 import '../ads/services/ads_storage_service.dart';
 
+/// Ягона жойдаги давр (Тошкент кунлари `YYYY-MM-DD`, иккаласи ҳам киради).
+typedef SplashSlotRange = ({String startDay, String endDay});
+
+SplashSlotRange? _rangeOf(Object? v) => v is Map && v['startDay'] is String && v['endDay'] is String
+    ? (startDay: v['startDay'] as String, endDay: v['endDay'] as String)
+    : null;
+
 /// Пуллик splash реклама — мижоз хизмати (эга 2026-11-28). Нарх, тўлов, ҳолат — ФАҚАТ сервер
 /// (`functions/splash_ads.js`): клиент нарх ҳисобламайди, фақат кўрсатади.
 class SplashAdPurchaseInfo {
@@ -17,9 +24,39 @@ class SplashAdPurchaseInfo {
     this.maxDistricts = 10,
     this.maxStartAheadDays = 60,
     this.today = '',
+    this.exclusive = false,
+    this.areaLevels = const ['district', 'region', 'republic'],
+    this.busyDays = const [],
+    this.suggestions = const {},
   });
 
   final bool available;
+
+  /// Ягона жой (эга 2026-12-01: «фақат битта реклама», «фақат бутун республикага»): бир кунга битта реклама.
+  final bool exclusive;
+
+  /// Сотиладиган ҳудуд даражалари (ягона жойда — фақат `republic`).
+  final List<String> areaLevels;
+
+  /// Банд кунлар (саралган, бугундан) — календарда танлаб бўлмайди.
+  final List<String> busyDays;
+
+  /// Ҳар муддат (кун) учун энг яқин бўш давр; бўш давр йўқ — `null`.
+  final Map<int, SplashSlotRange?> suggestions;
+
+  /// [startDay] дан [days] кун — банд кунга тушмайдими (фақат кўрсатиш учун; сервер барибир текширади).
+  bool rangeFree(String startDay, int days) {
+    if (!exclusive || busyDays.isEmpty) return true;
+    final s = DateTime.tryParse(startDay);
+    if (s == null) return false;
+    final busy = busyDays.toSet();
+    for (var i = 0; i < days; i++) {
+      final d = DateTime(s.year, s.month, s.day + i);
+      final k = '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+      if (busy.contains(k)) return false;
+    }
+    return true;
+  }
   final List<int> durations;
 
   /// Кунлик нарх даража бўйича: `district` (бир туман), `region`, `republic` — бутун сўм.
@@ -45,6 +82,16 @@ class SplashAdPurchaseInfo {
         maxDistricts: (m['maxDistricts'] as num?)?.toInt() ?? 10,
         maxStartAheadDays: (m['maxStartAheadDays'] as num?)?.toInt() ?? 60,
         today: '${m['today'] ?? ''}',
+        exclusive: m['exclusive'] == true,
+        areaLevels: m['areaLevels'] is List && (m['areaLevels'] as List).isNotEmpty
+            ? [for (final x in m['areaLevels'] as List) '$x']
+            : const ['district', 'region', 'republic'],
+        busyDays: [if (m['busyDays'] is List) for (final x in m['busyDays'] as List) if (x is String) x],
+        suggestions: {
+          if (m['suggestions'] is Map)
+            for (final e in (m['suggestions'] as Map).entries)
+              if (int.tryParse('${e.key}') != null) int.parse('${e.key}'): _rangeOf(e.value),
+        },
       );
 }
 
@@ -55,9 +102,15 @@ class SplashAdQuote {
     required this.balance,
     required this.sufficient,
     this.tariffVersion = 0,
+    this.slotFree,
+    this.proposal,
   });
 
   final int amount;
+
+  /// Ягона жой: танланган кунлар бўшми (`null` — бошқа жой); банд бўлса [proposal] — навбатдаги бўш давр.
+  final bool? slotFree;
+  final SplashSlotRange? proposal;
   final int pricePerDay;
   final int balance;
   final bool sufficient;
@@ -69,6 +122,8 @@ class SplashAdQuote {
         balance: (m['balance'] as num?)?.toInt() ?? 0,
         sufficient: m['sufficient'] == true,
         tariffVersion: (m['tariffVersion'] as num?)?.toInt() ?? 0,
+        slotFree: m['slotFree'] is bool ? m['slotFree'] as bool : null,
+        proposal: _rangeOf(m['proposal']),
       );
 }
 
@@ -208,7 +263,12 @@ class SplashAdOrderView {
     this.placement = AdPlacementIds.splash,
     this.caption = '',
     this.hasVideo = false,
+    this.liveOnPay = false,
   });
+
+  /// Ягона жой (эга 2026-12-01 «б»): реклама модерацияни кутмасдан банд кунларда чиқади — `pending` бўлса ҳам
+  /// ҳолати сана бўйича ([MySplashAdsScreenStatus]).
+  final bool liveOnPay;
 
   /// Бош экран банерида видео бор (сарлавҳаси — [text]).
   final bool hasVideo;
@@ -252,18 +312,22 @@ class SplashAdOrderView {
         placement: '${m['placement'] ?? ''}'.isEmpty ? AdPlacementIds.splash : '${m['placement']}',
         caption: '${m['caption'] ?? ''}',
         hasVideo: m['hasVideo'] == true,
+        liveOnPay: m['liveOnPay'] == true,
       );
 }
 
 /// Сервер хатоси (фойдаланувчи матни 3 тилда сервердан; ички код — `code`).
 class SplashAdPurchaseError implements Exception {
-  const SplashAdPurchaseError(this.code, {this.messages = const {}, this.amount});
+  const SplashAdPurchaseError(this.code, {this.messages = const {}, this.amount, this.proposal});
 
   final String code;
   final Map<String, String> messages;
 
   /// PRICE_CHANGED — янги нарх.
   final int? amount;
+
+  /// SLOT_TAKEN (ягона жой, эга 2026-12-01) — рекламачига таклиф қилинган жадвал (навбатдаги бўш давр); пул ечилмаган.
+  final SplashSlotRange? proposal;
 
   String messageFor(String lang, String fallback) => messages[lang] ?? messages['uz_Cyrl'] ?? fallback;
 }
@@ -290,6 +354,7 @@ class SplashAdPurchaseService {
             for (final x in (d['messages'] as Map).entries) '${x.key}': '${x.value}',
         },
         amount: d is Map && d['amount'] is num ? (d['amount'] as num).toInt() : null,
+        proposal: d is Map ? _rangeOf(d['proposal']) : null,
       );
     }
   }

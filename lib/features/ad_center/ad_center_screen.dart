@@ -46,12 +46,14 @@ extension AdPlacementKindText on AdPlacementKind {
       };
 }
 
-/// Энг арзон кунлик splash нархи (даража бўйича — туман / вилоят / республика). Харид ёпиқ ёки тариф йўқ — `null`.
+/// Энг арзон кунлик splash нархи — фақат СОТИЛАДИГАН даражалар ([SplashAdPurchaseInfo.areaLevels]; ягона жойда
+/// эга 2026-12-01 — фақат республика). Харид ёпиқ ёки тариф йўқ — `null`.
 int? adCenterSplashFrom(SplashAdPurchaseInfo info) {
   if (!info.available) return null;
   int? best;
-  for (final v in info.perDay.values) {
-    if (v > 0 && (best == null || v < best)) best = v;
+  for (final l in info.areaLevels) {
+    final v = info.perDay[l];
+    if (v != null && v > 0 && (best == null || v < best)) best = v;
   }
   return best;
 }

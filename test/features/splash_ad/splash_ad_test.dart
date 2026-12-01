@@ -60,6 +60,7 @@ SplashAd _ad({
   String linkUrl = '',
   bool house = false,
   Map<String, String> imageUrls = const {},
+  bool paid = false,
 }) =>
     SplashAd(
       id: id,
@@ -74,6 +75,7 @@ SplashAd _ad({
       weight: weight,
       house: house,
       imageUrls: imageUrls,
+      paid: paid,
     );
 
 Widget _app({
@@ -96,9 +98,16 @@ Widget _app({
 
 /// Сохта сервер хизмати (нарх — серверники каби: кунлик × туманлар × кун).
 class _FakeBuy extends SplashAdPurchaseService {
-  _FakeBuy({this.available = true, this.balance = 500000, this.priceChangeOnce = false});
+  _FakeBuy({this.available = true, this.balance = 500000, this.priceChangeOnce = false, this.exclusive = false});
 
   final bool available;
+
+  /// Ягона жой (эга 2026-12-01): банд кунлар, таклифлар; нарх сўрови / тўлов бир марта «банд» қайтариши.
+  final bool exclusive;
+  List<String> busy = const [];
+  Map<int, SplashSlotRange?> suggestions = const {};
+  SplashSlotRange? quoteBusyOnce;
+  SplashSlotRange? slotTakenOnce;
   int balance;
   bool priceChangeOnce;
   int perDistrict = 20000;
@@ -121,6 +130,10 @@ class _FakeBuy extends SplashAdPurchaseService {
         balance: balance,
         maxDistricts: 10,
         today: '2026-11-28',
+        exclusive: exclusive,
+        areaLevels: exclusive ? const ['republic'] : const ['district', 'region', 'republic'],
+        busyDays: busy,
+        suggestions: suggestions,
       );
 
   int _amount(SplashAdPurchaseRequest r) {
@@ -132,12 +145,27 @@ class _FakeBuy extends SplashAdPurchaseService {
   Future<SplashAdQuote> quote(SplashAdPurchaseRequest r) async {
     quotes.add(r);
     final a = _amount(r);
-    return SplashAdQuote(amount: a, pricePerDay: a ~/ r.days, balance: balance, sufficient: a <= balance, tariffVersion: 2);
+    final busyNow = quoteBusyOnce;
+    quoteBusyOnce = null;
+    return SplashAdQuote(
+      amount: a,
+      pricePerDay: a ~/ r.days,
+      balance: balance,
+      sufficient: a <= balance,
+      tariffVersion: 2,
+      slotFree: exclusive ? busyNow == null : null,
+      proposal: busyNow,
+    );
   }
 
   @override
   Future<String> purchase(SplashAdPurchaseRequest r, {required int expectedAmount}) async {
     purchases.add((r, expectedAmount));
+    final taken = slotTakenOnce;
+    if (taken != null) {
+      slotTakenOnce = null;
+      throw SplashAdPurchaseError('SLOT_TAKEN', proposal: taken);
+    }
     if (priceChangeOnce) {
       priceChangeOnce = false;
       perDistrict = 25000;
@@ -443,6 +471,64 @@ void main() {
   group('SplashAdPrefetcher — кейинги очилишлар учун, ҳудуд бўйича, ҳажм чегараси', () {
     setUp(() => SharedPreferences.setMockInitialValues({}));
 
+    // Эга 2026-12-01 («ҳа, қўш»): пуллик реклама модерациясиз чиқади — рад этилгани ҳар очилишда кешдан чиқади.
+    test('ҳар очилишда (3 соат ичида ҳам) кешдаги пуллик реклама ҳолати текширилади; рад этилгани кешдан чиқади', () async {
+      final store = _MemStore();
+      final cache = SplashAdCache(store: store);
+      await cache.saveAll([
+        SplashAdCached(_ad(id: 'p', imageUrl: _img, paid: true), imageCached: true),
+        SplashAdCached(_ad(id: 'a')),
+      ], images: {'p': _png});
+      SharedPreferences.setMockInitialValues({
+        'splash_ad_fetched_at_v1': _now.subtract(const Duration(hours: 1)).millisecondsSinceEpoch,
+        'splash_ad_fetched_lang_v1': 'uz_Cyrl',
+      });
+      var fetches = 0;
+      final asked = <List<String>>[];
+      var visible = <String>{'p'};
+      SplashAdPrefetcher pf() => SplashAdPrefetcher(
+            cache: cache,
+            now: () => _now,
+            fetchAds: (d, r) async {
+              fetches++;
+              return const [];
+            },
+            sendStats: (_) async {},
+            stillVisible: (ids) async {
+              asked.add(ids);
+              return visible;
+            },
+          );
+      await pf().run(districtId: 'gurlan');
+      expect(fetches, 0, reason: 'тўлиқ янгилаш 3 соатда бир марта');
+      expect(asked, [['p']], reason: 'фақат пуллик ўқилади');
+      expect((await cache.cached()).map((c) => c.ad.id), ['p', 'a']);
+      visible = {};
+      await pf().run(districtId: 'gurlan');
+      expect((await cache.cached()).map((c) => c.ad.id), ['a'], reason: 'рад этилган пуллик реклама кешдан чиқди');
+      expect(store.images.containsKey('p'), isFalse);
+      asked.clear();
+      await pf().run(districtId: 'gurlan');
+      expect(asked, isEmpty, reason: 'пуллик йўқ — ўқиш йўқ');
+    });
+
+    test('ҳолат текшируви хато берса — кеш тегилмайди', () async {
+      final cache = SplashAdCache(store: _MemStore());
+      await cache.saveAll([SplashAdCached(_ad(id: 'p', paid: true))]);
+      SharedPreferences.setMockInitialValues({
+        'splash_ad_fetched_at_v1': _now.subtract(const Duration(hours: 1)).millisecondsSinceEpoch,
+        'splash_ad_fetched_lang_v1': 'uz_Cyrl',
+      });
+      await SplashAdPrefetcher(
+        cache: cache,
+        now: () => _now,
+        fetchAds: (d, r) async => const [],
+        sendStats: (_) async {},
+        stillVisible: (_) async => throw Exception('offline'),
+      ).run(districtId: 'gurlan');
+      expect((await cache.cached()).map((c) => c.ad.id), ['p']);
+    });
+
     test('бир нечта креатив ва расмлар кешланади; статистика бир чақирувда; ҳудуд калитлари узатилади', () async {
       final cache = SplashAdCache(store: _MemStore());
       await cache.recordImpression('ad1', _now.subtract(const Duration(days: 1)));
@@ -674,6 +760,27 @@ void main() {
     });
   });
 
+  // Эга 2026-12-01: «ҳозирги келишган қоидамиз илова юкланишидаги банерга тааллуқли, бу ягона қоида».
+  group('Ягона жой — пуллик реклама бор вақтда фақат у', () {
+    test('пуллик бор — фақат пуллик (админ ва намуна йўқ); пуллик йўқ — админ; у ҳам йўқ — намуна', () {
+      final paid = _ad(id: 'p', paid: true, weight: 12000000);
+      final admin = _ad(id: 'a', weight: 5);
+      final house = _ad(id: 'h', house: true);
+      List<String> pick(List<SplashAd> l) => SplashAd.preferPaid<SplashAd>(l, (a) => a).map((a) => a.id).toList();
+      expect(pick([admin, paid, house]), ['p']);
+      expect(pick([admin, house]), ['a']);
+      expect(pick([house]), ['h']);
+      expect(pick(const []), isEmpty);
+    });
+
+    test('paid белгиси кешда сақланади (эски кеш — пуллик эмас)', () {
+      final a = _ad(id: 'p', paid: true);
+      expect(SplashAd.fromCacheMap(a.toCacheMap())!.paid, isTrue);
+      expect(SplashAd.fromCacheMap(_ad(id: 'x').toCacheMap())!.paid, isFalse);
+      expect(a.forLang('ru').paid, isTrue);
+    });
+  });
+
   group('«Реклама бериш» йўли', () {
     test('кирган — харид оқими; кирмаган — рўйхатдан ўтиш хабари', () {
       expect(splashAdvertiseTargetFor(phone: '+998 90 123 45 67', signedIn: true), SplashAdvertiseTarget.purchase);
@@ -844,6 +951,163 @@ void main() {
       await t.pumpAndSettle();
       expect(svc.uploads.length, 1, reason: 'расм қайта юкланмайди');
     });
+  });
+
+  // Эга 2026-12-01: «бу ерда фақат битта реклама», «фақат бутун республикага сотилсин, бу ҳақда хабар берилсин»,
+  // «бўш саналарни таклиф қилади», «иккинчисига ва кейингиларга … жадвали тақдим қилинади».
+  group('SplashAdPurchaseScreen — ягона жой (бир кунда битта реклама, фақат республика)', () {
+    Future<_FakeBuy> open(WidgetTester t, _FakeBuy svc, {VoidCallback? onOther}) async {
+      await t.binding.setSurfaceSize(const Size(800, 2600));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      await t.pumpWidget(MaterialApp(
+        home: SplashAdPurchaseScreen(
+          ownerPhone: '998901234567',
+          service: svc,
+          areas: _FakeAreas(),
+          initialRegionId: 'xorazm',
+          initialDistrictId: 'gurlan',
+          onOtherPlacements: onOther,
+          myAdsBuilder: (_) => const Scaffold(body: Text('MY ADS')),
+        ),
+      ));
+      await t.pumpAndSettle();
+      return svc;
+    }
+
+    String tr(String k, {Object? n}) => SplashBuyTexts.of(k, 'uz_Cyrl', n: n);
+
+    testWidgets('тушунтириш: ҳар очилишда, бир кунда битта, фақат республика (хабар); туман/вилоят танлови йўқ; «кўп тўлаган» йўқ',
+        (t) async {
+      var other = 0;
+      await open(t, _FakeBuy(exclusive: true), onOther: () => other++);
+      expect(find.text(tr('oneTitle')), findsOneWidget);
+      expect(find.byKey(SplashAdPurchaseScreen.introKey), findsOneWidget);
+      expect(find.text(tr('heroTitle')), findsOneWidget);
+      expect(find.text(tr('heroSub', n: 4)), findsOneWidget, reason: 'сония — splash вақтидан (ягона манба)');
+      expect(find.text(tr('stepOne')), findsOneWidget);
+      expect(find.byKey(SplashAdPurchaseScreen.republicOnlyKey), findsOneWidget);
+      expect(find.text(tr('republicOnly')), findsNWidgets(2));
+      expect(find.text(tr('district')), findsNothing);
+      expect(find.text(tr('region')), findsNothing);
+      expect(find.text('Урганч'), findsNothing);
+      expect(find.textContaining('кўпроқ кўрсатилади'), findsNothing);
+      expect(find.textContaining('150 000'), findsOneWidget, reason: 'республика кунлик нархи');
+      await t.tap(find.byKey(SplashAdPurchaseScreen.otherPlacesKey));
+      expect(other, 1);
+    });
+
+    testWidgets('«Бошқа реклама жойлари ›» — фақат ҳавола берилганда (марказдан очилганда йўқ)', (t) async {
+      await open(t, _FakeBuy(exclusive: true));
+      expect(find.byKey(SplashAdPurchaseScreen.otherPlacesKey), findsNothing);
+      expect(find.byKey(SplashAdPurchaseScreen.introKey), findsOneWidget);
+    });
+
+    testWidgets('бугун банд — бошланиш энг яқин бўш кунга ўтади; муддат ўзгарса ҳам; сўровда фақат republic', (t) async {
+      final svc = _FakeBuy(exclusive: true)
+        ..busy = const ['2026-11-28', '2026-11-29', '2026-12-02']
+        ..suggestions = const {
+          1: (startDay: '2026-11-30', endDay: '2026-11-30'),
+          3: (startDay: '2026-12-03', endDay: '2026-12-05'),
+        };
+      await open(t, svc);
+      expect(find.text('30.11.2026'), findsOneWidget);
+      expect(find.byKey(SplashAdPurchaseScreen.freeNearestKey), findsNothing, reason: 'танланган кун бўш');
+      await t.tap(find.text('3 кун'));
+      await t.pump();
+      expect(find.text('03.12.2026'), findsOneWidget, reason: '30.11–02.12 да 02.12 банд');
+      await t.enterText(find.byKey(SplashAdPurchaseScreen.textKey), 'Нон');
+      await t.tap(find.byKey(SplashAdPurchaseScreen.quoteKey));
+      await t.pumpAndSettle();
+      expect(svc.quotes.single.startDay, '2026-12-03');
+      expect(svc.quotes.single.areaLevel, 'republic');
+      expect(svc.quotes.single.days, 3);
+    });
+
+    testWidgets('нарх сўровида кунлар банд — жадвал таклифи; рози бўлса янги кунлар билан ҳисоб ва тўлов', (t) async {
+      final svc = _FakeBuy(exclusive: true, balance: 1000000)..quoteBusyOnce = (startDay: '2026-12-01', endDay: '2026-12-01');
+      await open(t, svc);
+      await t.enterText(find.byKey(SplashAdPurchaseScreen.textKey), 'Нон');
+      await t.tap(find.byKey(SplashAdPurchaseScreen.quoteKey));
+      await t.pumpAndSettle();
+      expect(find.text(tr('scheduleTitle')), findsOneWidget);
+      expect(find.text(tr('scheduleBody', n: '01.12.2026')), findsOneWidget);
+      expect(find.byKey(SplashAdPurchaseScreen.payKey), findsNothing, reason: 'банд кунлар учун тўлов сўралмайди');
+      await t.tap(find.byKey(SplashAdPurchaseScreen.scheduleAcceptKey));
+      await t.pumpAndSettle();
+      expect(svc.quotes.map((q) => q.startDay).toList(), ['2026-11-28', '2026-12-01']);
+      await t.tap(find.byKey(SplashAdPurchaseScreen.payKey));
+      await t.pumpAndSettle();
+      expect(svc.purchases.single.$1.startDay, '2026-12-01');
+      expect(find.text('MY ADS'), findsOneWidget);
+    });
+
+    testWidgets('тўлов пайтида бошқа рекламачи олиб қўйди (SLOT_TAKEN) — иккинчига жадвал; рад этса тўлов қайта юборилмайди', (t) async {
+      final svc = _FakeBuy(exclusive: true, balance: 1000000)..slotTakenOnce = (startDay: '2026-11-29', endDay: '2026-11-29');
+      await open(t, svc);
+      await t.enterText(find.byKey(SplashAdPurchaseScreen.textKey), 'Нон');
+      await t.tap(find.byKey(SplashAdPurchaseScreen.quoteKey));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(SplashAdPurchaseScreen.payKey));
+      await t.pumpAndSettle();
+      expect(find.text(tr('scheduleBody', n: '29.11.2026')), findsOneWidget);
+      await t.tap(find.text(tr('cancel')));
+      await t.pumpAndSettle();
+      expect(svc.purchases.length, 1);
+      expect(svc.balance, 1000000, reason: 'пул ечилмади');
+      expect(find.text('MY ADS'), findsNothing);
+    });
+
+    testWidgets('SLOT_TAKEN → рози → ўша clientRequestId билан янги кунларга тўлов', (t) async {
+      final svc = _FakeBuy(exclusive: true, balance: 1000000)..slotTakenOnce = (startDay: '2026-11-29', endDay: '2026-11-29');
+      await open(t, svc);
+      await t.enterText(find.byKey(SplashAdPurchaseScreen.textKey), 'Нон');
+      await t.tap(find.byKey(SplashAdPurchaseScreen.quoteKey));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(SplashAdPurchaseScreen.payKey));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(SplashAdPurchaseScreen.scheduleAcceptKey));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(SplashAdPurchaseScreen.payKey));
+      await t.pumpAndSettle();
+      expect(svc.purchases.length, 2);
+      expect(svc.purchases[1].$1.startDay, '2026-11-29');
+      expect(svc.purchases[0].$1.clientRequestId, svc.purchases[1].$1.clientRequestId);
+      expect(find.text('MY ADS'), findsOneWidget);
+    });
+
+    test('SplashAdPurchaseInfo.fromMap / rangeFree; SplashAdQuote таклифи', () {
+      final i = SplashAdPurchaseInfo.fromMap(const {
+        'available': true, 'exclusive': true, 'areaLevels': ['republic'], 'today': '2026-11-28',
+        'busyDays': ['2026-11-28', '2026-12-01'],
+        'suggestions': {'1': {'startDay': '2026-11-29', 'endDay': '2026-11-29'}, '7': null},
+      });
+      expect([i.exclusive, i.areaLevels], [true, ['republic']]);
+      expect(i.suggestions[1], (startDay: '2026-11-29', endDay: '2026-11-29'));
+      expect(i.suggestions.containsKey(7), isTrue);
+      expect(i.suggestions[7], isNull);
+      expect(i.rangeFree('2026-11-29', 2), isTrue);
+      expect(i.rangeFree('2026-11-29', 3), isFalse, reason: '01.12 банд');
+      expect(i.rangeFree('2026-11-28', 1), isFalse);
+      // Эски сервер (майдонлар йўқ) — аввалгидек: ягона жой эмас, барча даражалар.
+      final old = SplashAdPurchaseInfo.fromMap(const {'available': true});
+      expect([old.exclusive, old.areaLevels, old.rangeFree('2026-11-28', 7)], [false, ['district', 'region', 'republic'], true]);
+      final q = SplashAdQuote.fromMap(const {'amount': 1, 'slotFree': false, 'proposal': {'startDay': 'a', 'endDay': 'b'}});
+      expect([q.slotFree, q.proposal], [false, (startDay: 'a', endDay: 'b')]);
+      expect(SplashAdQuote.fromMap(const {'amount': 1}).slotFree, isNull);
+    });
+  });
+
+  test('ягона жой: модерациядаги (liveOnPay) реклама — ҳолати сана бўйича; рад — rejected (эга 2026-12-01 «б»)', () {
+    SplashAdOrderView v(String status) => SplashAdOrderView.fromMap({
+          'orderId': 'o', 'status': status, 'days': 3, 'startDay': '2026-11-27', 'endDay': '2026-11-29', 'areaLevel': 'republic',
+          'liveOnPay': true,
+        });
+    expect(v('pending').liveOnPay, isTrue);
+    expect(MySplashAdsScreenStatus.of(v('pending'), '2026-11-28'), 'active');
+    expect(MySplashAdsScreenStatus.of(v('pending'), '2026-11-26'), 'scheduled');
+    expect(MySplashAdsScreenStatus.of(v('pending'), '2026-11-30'), 'ended');
+    expect(MySplashAdsScreenStatus.of(v('rejected'), '2026-11-28'), 'rejected');
+    expect(SplashAdOrderView.fromMap(const {'orderId': 'a'}).liveOnPay, isFalse);
   });
 
   group('«Менинг рекламаларим»', () {

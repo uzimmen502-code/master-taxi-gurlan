@@ -23,7 +23,12 @@ class SplashAd {
     this.weight = 1,
     this.house = false,
     this.imageUrls = const {},
+    this.paid = false,
   });
+
+  /// Пуллик реклама (сервер `source: 'paid'`). Эга 2026-12-01 («бу ягона қоида»): splash — ягона жой; пуллик
+  /// реклама бор вақтда ФАҚАТ у кўрсатилади (админ рекламаси ҳам, намуна ҳам чиқмайди) — [preferPaid].
+  final bool paid;
 
   final String id;
 
@@ -81,6 +86,7 @@ class SplashAd {
         priority: priority,
         weight: weight,
         house: house,
+        paid: paid,
       );
 
   static int _weightOf(Object? v) {
@@ -108,6 +114,7 @@ class SplashAd {
       weight: _weightOf(d['weight']),
       house: d['house'] == true,
       imageUrls: _texts(d['imageUrls']),
+      paid: d['source'] == 'paid',
     );
   }
 
@@ -126,6 +133,7 @@ class SplashAd {
         'weight': weight,
         if (house) 'house': true,
         if (imageUrls.isNotEmpty) 'imageUrls': imageUrls,
+        if (paid) 'paid': true,
       };
 
   static SplashAd? fromCacheMap(Object? raw) {
@@ -147,6 +155,7 @@ class SplashAd {
       weight: _weightOf(raw['weight']),
       house: raw['house'] == true,
       imageUrls: _texts(raw['imageUrls']),
+      paid: raw['paid'] == true,
     );
   }
 
@@ -212,9 +221,12 @@ class SplashAd {
     ];
   }
 
-  /// Очилишда кўрсатиш мумкин бўлганлар ичидан: оддий/пуллик реклама бор бўлса — фақат улар (намуна
-  /// чиқмайди); бўлмаса — намуна(лар).
+  /// Очилишда кўрсатиш мумкин бўлганлар ичидан (эга 2026-12-01: ягона жой — «бу ягона қоида»): пуллик реклама
+  /// бор бўлса — ФАҚАТ у (админ рекламаси ва намуна чиқмайди); бўлмаса — оддий (админ) реклама; у ҳам бўлмаса —
+  /// намуна(лар).
   static List<T> preferPaid<T>(List<T> candidates, SplashAd Function(T) adOf) {
+    final paid = [for (final c in candidates) if (adOf(c).paid) c];
+    if (paid.isNotEmpty) return paid;
     final regular = [for (final c in candidates) if (!adOf(c).house) c];
     return regular.isNotEmpty ? regular : candidates;
   }

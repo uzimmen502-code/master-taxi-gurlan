@@ -415,8 +415,15 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
             onShown: (ad) => unawaited(SplashAdCache.instance.recordImpression(ad.id, DateTime.now())),
             onAdvertise: () {
               final nav = MyApp.navigatorKey.currentState;
-              // Эга 2026-11-29: битта «Реклама бериш» маркази, «Илова очилганда» жойи олдиндан танланган.
-              if (nav != null) unawaited(openAdCenter(nav, AdPlacementKind.splash));
+              // Эга 2026-12-01: банер босилса — шу жойнинг ўз экрани (тушунтириш + харид); бошқа жойлар —
+              // «Бошқа реклама жойлари ›» орқали «Реклама бериш» марказида.
+              if (nav != null) {
+                unawaited(openSplashAdvertise(
+                  nav,
+                  lang: splashLang,
+                  onOtherPlacements: () => unawaited(openAdCenter(nav, AdPlacementKind.splash)),
+                ));
+              }
             },
             onOpenAd: (ad) => unawaited(openSplashAdLink(ad)),
             child: MaterialApp(

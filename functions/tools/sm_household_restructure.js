@@ -48,6 +48,7 @@ function planHouseholdRestructure(cur, defs, offers = []) {
     order: dc.order,
     icon: dc.icon,
     ...(dc.mixed === true ? { mixed: true } : {}),
+    ...(dc.imageUrl ? { imageUrl: dc.imageUrl } : {}),
     names: dc.names,
     groups: dc.groups.map((dg, j) => {
       newGroupIds.add(dg.id);
@@ -67,6 +68,8 @@ function planHouseholdRestructure(cur, defs, offers = []) {
         synonyms: syn.slice(0, SYN_MAX),
       };
       if (prev && Array.isArray(prev.g.pairs) && prev.g.pairs.length) g.pairs = [...prev.g.pairs];
+      const img = dg.imageUrl || (prev && prev.g.imageUrl);
+      if (img) g.imageUrl = img;
       return g;
     }),
   }));

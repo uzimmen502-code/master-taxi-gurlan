@@ -202,7 +202,7 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
                   physics: const NeverScrollableScrollPhysics(),
                   mainAxisSpacing: 8,
                   crossAxisSpacing: 8,
-                  childAspectRatio: 0.82,
+                  childAspectRatio: 0.74,
                   children: [
                     for (final d in _c.taxonomy.departments)
                       SmDepartmentTile(department: d, lang: lang, onTap: () => _openDepartment(d)),

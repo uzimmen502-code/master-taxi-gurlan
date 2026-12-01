@@ -303,12 +303,12 @@ class SmDepartmentTile extends StatelessWidget {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
+              padding: const EdgeInsets.fromLTRB(6, 6, 6, 8),
               child: Text(smDepartmentName(context, department, lang),
-                  maxLines: 2,
+                  maxLines: 3,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                      fontSize: 13, height: 1.2, fontWeight: FontWeight.w600, color: open ? c.ink : c.ink2)),
+                      fontSize: 12, height: 1.2, fontWeight: FontWeight.w600, color: open ? c.ink : c.ink2)),
             ),
           ],
         ),

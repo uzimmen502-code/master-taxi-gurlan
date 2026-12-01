@@ -162,6 +162,7 @@ class _SmProductsScreenState extends State<SmProductsScreen> {
                 id: g.id,
                 title: g.name(lang),
                 summary: smGroupSummary(c.offersByGroup[g.id] ?? const <SmOffer>[]),
+                imageUrl: g.imageUrl,
                 onTap: () => _openGroup(g),
               );
             },
@@ -188,6 +189,7 @@ class _SmProductsScreenState extends State<SmProductsScreen> {
             id: 'cat_${cats[i].id}',
             title: cats[i].name(lang),
             summary: smCategorySummary(cats[i], c.offersByGroup),
+            imageUrl: cats[i].imageUrl,
             onTap: () => _openMixed(cats[i]),
           ),
           childCount: cats.length,

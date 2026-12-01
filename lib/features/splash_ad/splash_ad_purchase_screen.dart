@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/l10n/l10n_extension.dart';
+import '../../core/theme/ava_tokens.dart';
 import '../../core/widgets/app_launch_splash.dart' show AppLaunchSplash;
 import '../../core/utils/formatters.dart';
 import '../../repositories/service_config_repository.dart';
@@ -171,6 +172,47 @@ class SplashBuyTexts {
     'needVideoTitle': ['Видео сарлавҳасини ёзинг.', 'Video sarlavhasini yozing.', 'Введите заголовок видео.'],
     'videoUploadFailed': ['Видео юкланмади. Қайта уриниб кўринг.', 'Video yuklanmadi. Qayta urinib köring.', 'Не удалось загрузить видео. Попробуйте ещё раз.'],
     'targetFailed': ['Дўкон ҳаволасини олиб бўлмади. Қайта уриниб кўринг.', 'Dökon havolasini olib bölmadi. Qayta urinib köring.', 'Не удалось получить ссылку на магазин. Попробуйте ещё раз.'],
+    // Ягона жой (эга 2026-12-01: «фақат битта реклама», «фақат бутун республикага сотилсин, бу ҳақда хабар берилсин»).
+    'oneTitle': ['Илова очилганда реклама', 'Ilova oçilganda reklama', 'Реклама при запуске приложения'],
+    'heroTitle': ['Рекламангизни ҳар бир очилишда кўрсатамиз', 'Reklamangizni har bir oçilişda körsatamiz', 'Покажем вашу рекламу при каждом запуске'],
+    'heroSub': [
+      'AVA иловаси очилганда биринчи бўлиб {n} сония кўринади.',
+      'AVA ilovasi oçilganda birinçi bölib {n} soniya körinadi.',
+      'При запуске приложения AVA она показывается первой — {n} сек.',
+    ],
+    'stepOne': ['Бир кунда — фақат битта реклама', 'Bir kunda — faqat bitta reklama', 'Один день — только одна реклама'],
+    'stepOneSub': [
+      'Танланган кунларда илова очилганда фақат сизнинг рекламангиз чиқади.',
+      'Tanlangan kunlarda ilova oçilganda faqat sizning reklamangiz çiqadi.',
+      'В выбранные дни при запуске приложения показывается только ваша реклама.',
+    ],
+    'stepRepublic': ['Бутун республика бўйлаб', 'Butun respublika böylab', 'По всей республике'],
+    'republicOnly': [
+      'Бу жой фақат бутун республикага сотилади — реклама барча вилоят ва туманларда кўринади.',
+      'Bu joy faqat butun respublikaga sotiladi — reklama barça viloyat va tumanlarda körinadi.',
+      'Это место продаётся только на всю республику — реклама видна во всех областях и районах.',
+    ],
+    'stepDays': ['Муддат — 1, 3, 5 ёки 7 кун', 'Muddat — 1, 3, 5 yoki 7 kun', 'Срок — 1, 3, 5 или 7 дней'],
+    'stepDaysSub': [
+      'Банд кунлар календарда белгиланган, энг яқин бўш кунлар таклиф қилинади.',
+      'Band kunlar kalendarda belgilangan, eng yaqin böş kunlar taklif qilinadi.',
+      'Занятые дни отмечены в календаре, предлагаются ближайшие свободные дни.',
+    ],
+    'stepModeration': ['Модерация ва кафолат', 'Moderatsiya va kafolat', 'Модерация и гарантия'],
+    'stepWallet': ['Тўлов ҳамёндан', 'Tölov hamyondan', 'Оплата из кошелька'],
+    'otherPlaces': ['Бошқа реклама жойлари ›', 'Boşqa reklama joylari ›', 'Другие места для рекламы ›'],
+    'freeNearest': ['Энг яқин бўш кунлар: {n}', 'Eng yaqin böş kunlar: {n}', 'Ближайшие свободные дни: {n}'],
+    'useFree': ['Шу кунларни танлаш', 'Şu kunlarni tanlaş', 'Выбрать эти дни'],
+    'rangeBusy': ['Танланган кунларда жой банд.', 'Tanlangan kunlarda joy band.', 'В выбранные дни место занято.'],
+    'noFree': ['Яқин {n} кун ичида бўш кунлар йўқ.', 'Yaqin {n} kun içida böş kunlar yöq.', 'В ближайшие {n} дней свободных дней нет.'],
+    'scheduleTitle': ['Танланган кунлар банд', 'Tanlangan kunlar band', 'Выбранные дни заняты'],
+    'scheduleBody': [
+      'Рекламангиз чиқариш жадвали: {n}. Шу кунларга ўтказайликми? Пул ҳали ечилмаган.',
+      'Reklamangiz çiqariş jadvali: {n}. Şu kunlarga ötkazaylikmi? Pul hali yeçilmagan.',
+      'График показа вашей рекламы: {n}. Перенести на эти дни? Деньги ещё не списаны.',
+    ],
+    'scheduleAccept': ['Шу кунларга ўтказиш', 'Şu kunlarga ötkaziş', 'Перенести на эти дни'],
+    'secShort': ['{n} с', '{n} s', '{n} с'],
   };
 
   static String of(String key, String lang, {Object? n}) {
@@ -185,6 +227,15 @@ enum _Choice { pay, cancel, topUp }
 
 String _dayKey(DateTime d) =>
     '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+/// `YYYY-MM-DD` → `DD.MM.YYYY`.
+String _fmtDay(String k) {
+  final p = k.split('-');
+  return p.length == 3 ? '${p[2]}.${p[1]}.${p[0]}' : k;
+}
+
+String _fmtRange(SplashSlotRange r) =>
+    r.startDay == r.endDay ? _fmtDay(r.startDay) : '${_fmtDay(r.startDay)} – ${_fmtDay(r.endDay)}';
 
 DateTime _parseDay(String s) {
   final p = s.split('-').map(int.tryParse).toList();
@@ -211,7 +262,17 @@ class SplashAdPurchaseScreen extends StatefulWidget {
     this.bannerTargets,
     this.bannerVideo,
     this.cropBannerImage,
+    this.onOtherPlacements,
   });
+
+  /// Ягона жой тушунтиришидаги «Бошқа реклама жойлари ›» (эга 2026-12-01); `null` — ҳавола йўқ
+  /// (масалан, «Реклама бериш» марказининг ўзидан очилганда).
+  final VoidCallback? onOtherPlacements;
+  static const otherPlacesKey = Key('splash-buy-other-places');
+  static const introKey = Key('splash-buy-one-intro');
+  static const republicOnlyKey = Key('splash-buy-republic-only');
+  static const freeNearestKey = Key('splash-buy-free-nearest');
+  static const scheduleAcceptKey = Key('splash-buy-schedule-accept');
 
   /// Бош экран банери (эга 2026-11-29): рекламачининг AVA ичидаги дўкони/бизнеси; бўш — Firestore + `getMyShopLink`.
   final HomeBannerTargets? bannerTargets;
@@ -337,6 +398,8 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
         _info = info;
         _days = info.durations.isNotEmpty ? info.durations.first : 1;
         if (info.today.isNotEmpty) _start = _parseDay(info.today);
+        if (!info.areaLevels.contains(_level)) _level = info.areaLevels.first;
+        _moveToFreeIfBusy(info);
       });
       if (!info.available) return;
       if (_banner) {
@@ -355,6 +418,40 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
     } catch (_) {
       if (mounted) setState(() => _loadFailed = true);
     }
+  }
+
+  /// Ягона жой: танланган давр банд бўлса — шу муддатнинг энг яқин бўш даврига (бўлса).
+  void _moveToFreeIfBusy(SplashAdPurchaseInfo info) {
+    if (!info.exclusive || info.rangeFree(_dayKey(_start), _days)) return;
+    final r = info.suggestions[_days];
+    if (r != null) _start = _parseDay(r.startDay);
+  }
+
+  /// Банд кунга харид (`SLOT_TAKEN`) ёки банд нарх сўрови: сервер таклиф қилган жадвални кўрсатади; рози бўлса —
+  /// бошланиш санаси шу даврга ўтади (пул ҳали ечилмаган). Таклиф йўқ — хабар.
+  Future<bool> _acceptSchedule(SplashSlotRange? r) async {
+    if (r == null) {
+      _snack(_t('noFree', n: _info?.maxStartAheadDays ?? 60));
+      return false;
+    }
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(_t('scheduleTitle')),
+        content: Text(_t('scheduleBody', n: _fmtRange(r))),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(_t('cancel'))),
+          FilledButton(
+            key: SplashAdPurchaseScreen.scheduleAcceptKey,
+            onPressed: () => Navigator.pop(c, true),
+            child: Text(_t('scheduleAccept')),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return false;
+    setState(() => _start = _parseDay(r.startDay));
+    return true;
   }
 
   Future<void> _ensureDistricts(String regionId) async {
@@ -508,11 +605,20 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
     }
     setState(() => _busy = true);
     try {
-      final req = await _request();
+      var req = await _request();
       if (req == null) return;
       var q = await _svc.quote(req);
       while (mounted) {
         setState(() => _busy = false); // диалог орқасида айланувчи белги йўқ
+        // Ягона жой: танланган кунлар банд — жадвал таклифи, рози бўлса янги кунлар билан қайта ҳисоб.
+        if (q.slotFree == false) {
+          if (!await _acceptSchedule(q.proposal)) return;
+          req = await _request();
+          if (req == null || !mounted) return;
+          setState(() => _busy = true);
+          q = await _svc.quote(req);
+          continue;
+        }
         final choice = await _confirm(q);
         if (!mounted) return;
         if (choice == _Choice.topUp) {
@@ -527,7 +633,7 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
         if (choice != _Choice.pay) return;
         setState(() => _busy = true);
         try {
-          await _svc.purchase(req, expectedAmount: q.amount);
+          await _svc.purchase(req!, expectedAmount: q.amount);
           if (!mounted) return;
           _snack(_t('paid'));
           await Navigator.of(context).pushReplacement(MaterialPageRoute<void>(
@@ -535,8 +641,18 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
           ));
           return;
         } on SplashAdPurchaseError catch (e) {
+          if (e.code == 'SLOT_TAKEN') {
+            // Бошқа рекламачи шу пайтда олиб қўйди (пул ечилмаган) — унга ҳам жадвал таклиф қилинади.
+            setState(() => _busy = false);
+            if (!await _acceptSchedule(e.proposal)) return;
+            req = await _request();
+            if (req == null || !mounted) return;
+            setState(() => _busy = true);
+            q = await _svc.quote(req);
+            continue;
+          }
           if (e.code != 'PRICE_CHANGED') rethrow;
-          q = await _svc.quote(req); // нарх ўзгарди — янги нархни қайта кўрсатиш
+          q = await _svc.quote(req!); // нарх ўзгарди — янги нархни қайта кўрсатиш
         }
       }
     } on SplashAdPurchaseError catch (e) {
@@ -588,11 +704,20 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
   Future<void> _pickDate() async {
     final info = _info!;
     final first = info.today.isNotEmpty ? _parseDay(info.today) : DateTime.now();
+    bool selectable(DateTime d) => info.rangeFree(_dayKey(d), _days);
+    final last = first.add(Duration(days: info.maxStartAheadDays));
+    var initial = _start;
+    if (!selectable(initial)) {
+      final r = info.suggestions[_days];
+      initial = r != null ? _parseDay(r.startDay) : initial;
+    }
+    final usePredicate = info.exclusive && selectable(initial);
     final d = await showDatePicker(
       context: context,
-      initialDate: _start,
+      initialDate: initial,
       firstDate: first,
-      lastDate: first.add(Duration(days: info.maxStartAheadDays)),
+      lastDate: last,
+      selectableDayPredicate: usePredicate ? selectable : null,
     );
     if (d != null) setState(() => _start = d);
   }
@@ -611,7 +736,7 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
     final info = _info;
     return Scaffold(
       appBar: AppBar(
-        title: Text(_t(_ticker ? 'tickerTitle' : _banner ? 'bannerTitle' : 'title')),
+        title: Text(_t(_ticker ? 'tickerTitle' : _banner ? 'bannerTitle' : (info?.exclusive ?? false) ? 'oneTitle' : 'title')),
         // Эга 2026-11-29 («тузат»): 360 px да «Менинг рекламаларим» матни сарлавҳани кесарди («Бош экран бан…») —
         // энди белги-тугма (номи — подсказка ва экран ўқувчи учун), сарлавҳа тўлиқ кўринади.
         actions: [
@@ -790,30 +915,90 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
     ];
   }
 
+  /// Ягона жой: танланган давр банд бўлса — огоҳлантириш ва энг яқин бўш кунлар (бир босишда танлаш).
+  List<Widget> _slotHint(SplashAdPurchaseInfo info) {
+    if (info.rangeFree(_dayKey(_start), _days)) return const [];
+    final r = info.suggestions[_days];
+    final c = context.ava;
+    return [
+      const SizedBox(height: 8),
+      Text(_t('rangeBusy'), style: TextStyle(color: c.danger, fontWeight: FontWeight.w600)),
+      const SizedBox(height: 4),
+      if (r == null)
+        Text(_t('noFree', n: info.maxStartAheadDays), style: TextStyle(color: c.ink2))
+      else
+        Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 8, children: [
+          Text(_t('freeNearest', n: _fmtRange(r)), key: SplashAdPurchaseScreen.freeNearestKey, style: TextStyle(color: c.ink2)),
+          TextButton(
+            onPressed: () => setState(() => _start = _parseDay(r.startDay)),
+            child: Text(_t('useFree')),
+          ),
+        ]),
+    ];
+  }
+
   Widget _form(SplashAdPurchaseInfo info) {
     final districts = _districtsByRegion[_regionId] ?? const [];
     final perDay = info.perDay[_level];
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
       children: [
-        Text(
-            _ticker
-                ? _t('tickerIntro')
-                : _banner
-                    ? _t('bannerIntro')
-                    : _t('intro', n: AppLaunchSplash.displayDuration.inSeconds),
-            style: TextStyle(color: Theme.of(context).hintColor)),
+        if (info.exclusive && !_banner)
+          _SplashOneIntro(t: _t, onOtherPlacements: widget.onOtherPlacements)
+        else
+          Text(
+              _ticker
+                  ? _t('tickerIntro')
+                  : _banner
+                      ? _t('bannerIntro')
+                      : _t('intro', n: AppLaunchSplash.displayDuration.inSeconds),
+              style: TextStyle(color: Theme.of(context).hintColor)),
         _section(
           _t('duration'),
           Wrap(spacing: 8, children: [
             for (final d in info.durations)
-              ChoiceChip(label: Text(_t('days', n: d)), selected: _days == d, onSelected: (_) => setState(() => _days = d)),
+              ChoiceChip(
+                label: Text(_t('days', n: d)),
+                selected: _days == d,
+                onSelected: (_) => setState(() {
+                  _days = d;
+                  _moveToFreeIfBusy(info);
+                }),
+              ),
           ]),
         ),
         _section(
           _t('start'),
-          OutlinedButton.icon(onPressed: _pickDate, icon: const Icon(Icons.event), label: Text(_dayKey(_start))),
+          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            OutlinedButton.icon(onPressed: _pickDate, icon: const Icon(Icons.event), label: Text(_fmtDay(_dayKey(_start)))),
+            if (info.exclusive) ..._slotHint(info),
+          ]),
         ),
+        if (info.areaLevels.length == 1 && info.areaLevels.first == 'republic')
+          _section(
+            _t('area'),
+            Container(
+              key: SplashAdPurchaseScreen.republicOnlyKey,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: context.ava.brandSoft, borderRadius: BorderRadius.circular(12)),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Icon(Icons.public_rounded, color: context.ava.brandText, size: 20),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(_t('republic'), style: TextStyle(fontWeight: FontWeight.w700, color: context.ava.ink)),
+                    const SizedBox(height: 2),
+                    Text(_t('republicOnly'), style: TextStyle(fontSize: 13, color: context.ava.ink2)),
+                    if (perDay != null) ...[
+                      const SizedBox(height: 6),
+                      Text('${_t('perDay')}: ${formatMoney(perDay)}', style: TextStyle(color: context.ava.ink)),
+                    ],
+                  ]),
+                ),
+              ]),
+            ),
+          )
+        else
         _section(
           _t('area'),
           Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -929,6 +1114,105 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
         ),
       ],
     );
+  }
+}
+
+/// Ягона жой тушунтириши (эга 2026-12-01; намуна тасдиқланган): тепада «ҳар очилишда» блоки, остида қоидалар
+/// (бир кунда битта реклама, фақат бутун республика, муддат ва бўш кунлар, модерация, ҳамён) ва
+/// «Бошқа реклама жойлари ›». Матнлар — [SplashBuyTexts] (3 тил).
+class _SplashOneIntro extends StatelessWidget {
+  const _SplashOneIntro({required this.t, this.onOtherPlacements});
+
+  final String Function(String k, {Object? n}) t;
+  final VoidCallback? onOtherPlacements;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.ava;
+    final secs = AppLaunchSplash.displayDuration.inSeconds;
+    Widget step(IconData i, String title, String sub) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 7),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(color: c.brandSoft, borderRadius: BorderRadius.circular(10)),
+              child: Icon(i, size: 20, color: c.brandText),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(title, style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: c.ink)),
+                const SizedBox(height: 2),
+                Text(sub, style: TextStyle(fontSize: 13.5, color: c.ink2, height: 1.3)),
+              ]),
+            ),
+          ]),
+        );
+    return Column(key: SplashAdPurchaseScreen.introKey, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(colors: [Color(0xFFFFA500), Color(0xFFFF8A00)]),
+          borderRadius: BorderRadius.circular(18),
+        ),
+        child: Row(children: [
+          Container(
+            width: 72,
+            height: 120,
+            padding: const EdgeInsets.all(5),
+            decoration: BoxDecoration(color: const Color(0xFF1F2937), borderRadius: BorderRadius.circular(14)),
+            child: Container(
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)),
+              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Container(
+                  margin: const EdgeInsets.symmetric(horizontal: 6),
+                  height: 56,
+                  decoration: BoxDecoration(color: const Color(0xFFFFE7BF), borderRadius: BorderRadius.circular(6)),
+                  child: const Center(child: Icon(Icons.campaign_rounded, color: Color(0xFFE07B00), size: 28)),
+                ),
+                const SizedBox(height: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(color: const Color(0xFF1F2937), borderRadius: BorderRadius.circular(8)),
+                  child: Text(t('secShort', n: secs), style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700)),
+                ),
+              ]),
+            ),
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(t('heroTitle'),
+                  style: const TextStyle(color: Color(0xFF1F1300), fontSize: 18, fontWeight: FontWeight.w800, height: 1.2)),
+              const SizedBox(height: 6),
+              Text(t('heroSub', n: secs), style: const TextStyle(color: Color(0xFF3A2600), fontSize: 13.5, height: 1.3)),
+            ]),
+          ),
+        ]),
+      ),
+      const SizedBox(height: 14),
+      Container(
+        padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+        decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: c.line)),
+        child: Column(children: [
+          step(Icons.looks_one_rounded, t('stepOne'), t('stepOneSub')),
+          step(Icons.public_rounded, t('stepRepublic'), t('republicOnly')),
+          step(Icons.calendar_month_rounded, t('stepDays'), t('stepDaysSub')),
+          step(Icons.verified_user_rounded, t('stepModeration'), t('moderation')),
+          step(Icons.account_balance_wallet_rounded, t('stepWallet'), t('balanceNote')),
+        ]),
+      ),
+      if (onOtherPlacements != null)
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton(
+            key: SplashAdPurchaseScreen.otherPlacesKey,
+            onPressed: onOtherPlacements,
+            child: Text(t('otherPlaces'), style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
+          ),
+        ),
+    ]);
   }
 }
 

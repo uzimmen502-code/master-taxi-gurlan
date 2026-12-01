@@ -143,6 +143,8 @@ void main() {
       expect(adCenterSplashFrom(const SplashAdPurchaseInfo(available: true, perDay: {'district': 20000, 'region': 60000, 'republic': 150000})), 20000);
       expect(adCenterSplashFrom(const SplashAdPurchaseInfo(available: false, perDay: {'district': 20000})), isNull);
       expect(adCenterSplashFrom(const SplashAdPurchaseInfo(available: true)), isNull);
+    // Эга 2026-12-01: ягона жой фақат республикага — «...дан» нархи республика нархи.
+    expect(adCenterSplashFrom(const SplashAdPurchaseInfo(available: true, areaLevels: ['republic'], perDay: {'district': 20000, 'region': 60000, 'republic': 150000})), 150000);
       expect(adCenterSplashFrom(const SplashAdPurchaseInfo(available: true, perDay: {'district': 0, 'region': 5})), 5);
     });
 

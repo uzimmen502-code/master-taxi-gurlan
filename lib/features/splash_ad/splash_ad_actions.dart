@@ -31,6 +31,8 @@ Future<void> openSplashAdvertise(
   WidgetBuilder? myAdsBuilder,
   /// [AdPlacementIds] — шу харид оқими қайси жой учун (эга 2026-11-29: тепа банер ҳам).
   String placement = AdPlacementIds.splash,
+  /// Ягона жой тушунтиришидаги «Бошқа реклама жойлари ›» (эга 2026-12-01) — одатда «Реклама бериш» маркази.
+  VoidCallback? onOtherPlacements,
 }) async {
   final phone = readPhone != null
       ? await readPhone()
@@ -59,6 +61,7 @@ Future<void> openSplashAdvertise(
                 onAdminChat: openChat,
                 myAdsBuilder: myAdsBuilder,
                 placement: placement,
+                onOtherPlacements: onOtherPlacements,
               ),
       ));
     case SplashAdvertiseTarget.needLogin:

@@ -269,7 +269,11 @@ class SmOfferDraft {
     this.packQty,
     this.packUnit = '',
     this.imageUrls = const [],
+    this.attrs = const {},
   });
+
+  /// Гуруҳ хусусиятлари (эга 2026-12-01): калит → қиймат матни (бўшлари юборилмайди).
+  final Map<String, String> attrs;
 
   /// Таклиф расмлари (камида 1 та — эга 2026-12-01), биринчиси — асосий.
   final List<String> imageUrls;
@@ -312,6 +316,8 @@ class SmOfferDraft {
         if (packQty == null && packUnit.isNotEmpty) 'Қадоқ миқдорини киритинг (ёки бирликни бўш қолдиринг)',
         // Эга 2026-12-01: расм мажбурий — админ учун ҳам (сервер PHOTO_REQUIRED).
         if (!imageUrls.any((u) => u.trim().isNotEmpty)) 'Камида 1 та расм юкланг',
+        for (final a in taxonomy.group(groupId)?.attrs ?? const <SmGroupAttr>[])
+          if (a.required && (attrs[a.key] ?? '').trim().isEmpty) 'Мажбурий хусусият: ${a.name('uz_Cyrl')}',
       ];
 
   Map<String, dynamic> toOffer() => {
@@ -329,6 +335,8 @@ class SmOfferDraft {
         if (packQty != null) 'packQty': packQty,
         if (packQty != null) 'packUnit': packUnit,
         'imageUrls': imageUrls.take(10).toList(),
+        if (attrs.values.any((v) => v.trim().isNotEmpty))
+          'smAttrs': {for (final e in attrs.entries) if (e.value.trim().isNotEmpty) e.key: e.value.trim()},
       };
 }
 

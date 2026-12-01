@@ -11,6 +11,8 @@ import '../supermarket_controller.dart';
 import '../widgets/sm_farmer_offer_card.dart';
 import '../widgets/sm_showcase_widgets.dart';
 import '../widgets/sm_widgets.dart';
+import 'sm_compare_offers_screen.dart';
+import 'sm_offer_detail_screen.dart';
 import 'supermarket_home_screen.dart';
 
 /// 3-экран: гуруҳ тафсилоти — нав чиплари → шу нав таклифлари нарх ўсиши бўйича.
@@ -123,6 +125,9 @@ class _SmGroupScreenState extends State<SmGroupScreen> {
   bool _listView = false;
   SmOfferSort _sort = SmOfferSort.priceAsc;
 
+  /// 5-қадам: солиштиришга белгиланган таклифлар (≤ 3).
+  Set<String> _cmp = {};
+
   /// «Маҳсулотлар» витринаси (эга 2026-12-01): шу гуруҳнинг БАРЧА сотувчилари таклифлари, арзони аввал;
   /// нав бўйича сузиш (ихтиёрий), расмли ёки рўйхат кўриниши. Рўйхат пастга сурилган сари чизилади (sliver).
   Widget _showcaseScaffold(BuildContext context, String lang) {
@@ -171,7 +176,17 @@ class _SmGroupScreenState extends State<SmGroupScreen> {
           SmCartAction(controller: c, onTap: () => smOpenCart(context, c)),
         ],
       ),
-      bottomNavigationBar: SmBottomBar(controller: c, onCart: () => smOpenCart(context, c)),
+      bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [
+        if (_cmp.isNotEmpty)
+          SmCompareBar(
+            count: _cmp.length,
+            onClear: () => setState(() => _cmp = {}),
+            onOpen: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => SmCompareOffersScreen(
+                    controller: c, offers: [for (final id in _cmp) if (c.offers[id] != null) c.offers[id]!]))),
+          ),
+        SmBottomBar(controller: c, onCart: () => smOpenCart(context, c)),
+      ]),
       body: ListenableBuilder(
         listenable: c,
         builder: (context, _) {
@@ -232,6 +247,8 @@ class _SmGroupScreenState extends State<SmGroupScreen> {
                               now: now,
                               onOpen: () => _openOfferSheet(o, lang),
                               onQuickAdd: (qty) => _onAdd(o, qty, lang),
+                              compareSelected: _cmp.contains(o.id),
+                              onCompare: () => setState(() => _cmp = smToggleCompare(context, _cmp, o.id)),
                             );
                           },
                           childCount: offers.length,
@@ -296,8 +313,9 @@ class _SmGroupScreenState extends State<SmGroupScreen> {
 
   /// Карточка босилса — мавжуд батафсил карточка (миқдор танлаш билан) пастдан очилади. Тўлиқ маълумот
   /// экрани — 3-қадам.
-  void _openOfferSheet(SmOffer o, String lang) =>
-      smShowOfferSheet(context, offer: o, groupName: widget.group.name(lang), lang: lang, onAdd: (qty) => _onAdd(o, qty, lang));
+  /// 3-қадам (эга 2026-12-01): карточка босилса — таклифнинг тўлиқ саҳифаси.
+  void _openOfferSheet(SmOffer o, String lang) => Navigator.of(context)
+      .push(MaterialPageRoute<void>(builder: (_) => SmOfferDetailScreen(controller: widget.controller, offer: o)));
 
   /// Деҳқон режими: шартномали деҳқонлар (нав → вилоятга етказиладиган + мавжуд → 1 кг нархи ўсиши), кейин
   /// «Бошқа сотувчилар» (шартномасиз/оддий таклифлар — алоҳида, эга: қайта сотувчи мақоми алоҳида).

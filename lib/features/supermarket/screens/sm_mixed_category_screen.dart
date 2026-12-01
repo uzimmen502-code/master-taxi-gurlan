@@ -8,6 +8,8 @@ import '../supermarket_controller.dart';
 import '../widgets/sm_showcase_widgets.dart';
 import '../widgets/sm_widgets.dart';
 import 'sm_group_screen.dart';
+import 'sm_compare_offers_screen.dart';
+import 'sm_offer_detail_screen.dart';
 import 'supermarket_home_screen.dart';
 
 /// Аралаш категория (эга 2026-12-01, масалан «Шахсий гигиена»): категориядаги БАРЧА гуруҳ таклифлари битта
@@ -29,6 +31,9 @@ class SmMixedCategoryScreen extends StatefulWidget {
 class _SmMixedCategoryScreenState extends State<SmMixedCategoryScreen> {
   late String? _groupId = widget.initialGroupId;
   SmOfferSort _sort = SmOfferSort.priceAsc;
+
+  /// 5-қадам: солиштиришга белгиланган таклифлар (≤ 3).
+  Set<String> _cmp = {};
   final _search = TextEditingController();
   String _query = '';
 
@@ -66,7 +71,17 @@ class _SmMixedCategoryScreenState extends State<SmMixedCategoryScreen> {
         ),
         actions: [SmCartAction(controller: c, onTap: () => smOpenCart(context, c))],
       ),
-      bottomNavigationBar: SmBottomBar(controller: c, onCart: () => smOpenCart(context, c)),
+      bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [
+        if (_cmp.isNotEmpty)
+          SmCompareBar(
+            count: _cmp.length,
+            onClear: () => setState(() => _cmp = {}),
+            onOpen: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => SmCompareOffersScreen(
+                    controller: c, offers: [for (final id in _cmp) if (c.offers[id] != null) c.offers[id]!]))),
+          ),
+        SmBottomBar(controller: c, onCart: () => smOpenCart(context, c)),
+      ]),
       body: ListenableBuilder(
         listenable: c,
         builder: (context, _) {
@@ -178,12 +193,11 @@ class _SmMixedCategoryScreenState extends State<SmMixedCategoryScreen> {
                           groupLabel: gName,
                           lang: lang,
                           now: now,
-                          onOpen: () => smShowOfferSheet(context,
-                              offer: o,
-                              groupName: gName,
-                              lang: lang,
-                              onAdd: (qty) => smAddToCartWithSnack(context, c, o, qty, groupName: gName, lang: lang)),
+                          onOpen: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                              builder: (_) => SmOfferDetailScreen(controller: c, offer: o))),
                           onQuickAdd: (qty) => smAddToCartWithSnack(context, c, o, qty, groupName: gName, lang: lang),
+                          compareSelected: _cmp.contains(o.id),
+                          onCompare: () => setState(() => _cmp = smToggleCompare(context, _cmp, o.id)),
                         );
                       },
                       childCount: offers.length,

@@ -269,6 +269,41 @@ class _SmOfferEditorDialogState extends State<SmOfferEditorDialog> {
   final _supplier = TextEditingController();
   // Эга 2026-12-01: расм мажбурий (камида 1 та) — мавжуд `platform_images/` йўли (splash админи билан бир хил).
   late final List<String> _images = [..._o.imageUrls];
+  // Гуруҳ хусусиятлари (эга 2026-12-01): қийматлар матн; майдонлар танланган гуруҳ таърифидан.
+  late final Map<String, String> _attrs = {for (final e in _o.attrs.entries) e.key: '${e.value}'};
+  final Map<String, TextEditingController> _attrCtl = {};
+
+  List<Widget> _attrFields() {
+    final defs = widget.taxonomy.group(_group)?.attrs ?? const <SmGroupAttr>[];
+    return [
+      for (final a in defs)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: a.type == 'select'
+              ? DropdownButtonFormField<String>(
+                  key: ValueKey('sm_admin_attr_${a.key}'),
+                  initialValue: a.options.any((o) => o.id == _attrs[a.key]) ? _attrs[a.key] : null,
+                  isExpanded: true,
+                  decoration: InputDecoration(
+                      labelText: '${a.name('uz_Cyrl')}${a.required ? ' *' : ''}', border: const OutlineInputBorder(), isDense: true),
+                  items: [for (final o in a.options) DropdownMenuItem(value: o.id, child: Text(localizedName(o.names, 'uz_Cyrl', fallback: o.id)))],
+                  onChanged: (v) => setState(() => _attrs[a.key] = v ?? ''),
+                )
+              : TextField(
+                  key: ValueKey('sm_admin_attr_${a.key}'),
+                  controller: _attrCtl.putIfAbsent(a.key, () => TextEditingController(text: _attrs[a.key] ?? '')),
+                  keyboardType: a.type == 'number' ? const TextInputType.numberWithOptions(decimal: true) : null,
+                  decoration: InputDecoration(
+                    labelText: '${a.name('uz_Cyrl')}${a.unit.isNotEmpty ? ' (${a.unit})' : ''}${a.required ? ' *' : ''}',
+                    hintText: a.type == 'date' ? 'ЙЙЙЙ-ОО-КК' : null,
+                    border: const OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  onChanged: (v) => _attrs[a.key] = v,
+                ),
+        ),
+    ];
+  }
   bool _uploading = false;
   List<String> _errors = const [];
   bool _busy = false;
@@ -360,6 +395,7 @@ class _SmOfferEditorDialogState extends State<SmOfferEditorDialog> {
         status: _status,
         price: int.tryParse(_price.text.trim().replaceAll(' ', '')) ?? 0,
         imageUrls: List.of(_images),
+        attrs: Map.of(_attrs),
       );
 
   Future<void> _save() async {
@@ -440,6 +476,7 @@ class _SmOfferEditorDialogState extends State<SmOfferEditorDialog> {
                 }),
               ),
               _photos(),
+              ..._attrFields(),
               _f('name', 'Номи (бўш — «гуруҳ + нав»)', _name),
               _f('variety_id', 'Нав ID (лотин, масалан red)', _varietyId),
               _f('variety_cyr', 'Нав (uz_Cyrl)', _vCyr),

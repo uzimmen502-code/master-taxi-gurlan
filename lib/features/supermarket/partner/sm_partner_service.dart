@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:cloud_functions/cloud_functions.dart';
 
 import '../../admin_web/services/admin_supermarket_service.dart' show SmImportPreview, SmImportResult;
+import '../domain/sm_taxonomy.dart' show SmGroupAttr;
 import '../domain/sm_units.dart' show kSmUnits;
 
 /// «AVA Супермаркет» ҳамкори (эга 2026-11-28, а-вариант): тасдиқланган Улгуржи сотувчиси ўз таклифларини супермаркетга
@@ -39,7 +40,11 @@ class SmPartnerOffer {
     this.harvestYear,
     this.packs = const [],
     this.minQty,
+    this.attrs = const {},
   });
+
+  /// Гуруҳ хусусиятлари (эга 2026-12-01, сервер `smAttrs`): калит → қиймат матни.
+  final Map<String, String> attrs;
 
   /// «Гуруч — деҳқондан» (эга 2026-11-29): ҳақиқий сурат ва сифат тавсифи, ҳосил йили, қадоқлар, энг кам буюртма.
   final String description;
@@ -101,6 +106,9 @@ class SmPartnerOffer {
       harvestYear: m['smHarvestYear'] is num ? (m['smHarvestYear'] as num).toInt() : null,
       packs: m['smPacks'] is List ? [for (final v in m['smPacks'] as List) if (v is num) v] : const [],
       minQty: m['smMinQty'] is num ? m['smMinQty'] as num : null,
+      attrs: m['smAttrs'] is Map
+          ? {for (final e in (m['smAttrs'] as Map).entries) if (e.value != null) '${e.key}': '${e.value}'}
+          : const {},
     );
   }
 }
@@ -155,7 +163,15 @@ class SmFarmerOfferInfo {
   String harvestYear = '',
   String packs = '',
   String minQty = '',
+  Map<String, String> attrs = const {},
+  List<SmGroupAttr> groupAttrs = const [],
 }) {
+  // Гуруҳ хусусиятлари (эга 2026-12-01): фақат таърифланганлари, бўшлари юборилмайди; мажбурийси бўш — хато.
+  final attrOut = <String, String>{
+    for (final a in groupAttrs)
+      if ((attrs[a.key] ?? '').trim().isNotEmpty) a.key: attrs[a.key]!.trim(),
+  };
+  final attrMissing = groupAttrs.any((a) => a.required && !attrOut.containsKey(a.key));
   final p = int.tryParse(price.replaceAll(RegExp(r'[\s ]'), ''));
   final st = num.tryParse(stock.trim().replaceAll(',', '.'));
   // Деҳқон қўшимчалари (ихтиёрий; сервер validateOfferExtras ҳам текширади).
@@ -185,6 +201,7 @@ class SmFarmerOfferInfo {
     if (description.length > 1000) 'smp_err_description',
     // Эга 2026-12-01: камида 1 та расм мажбурий (сервер ҳам PHOTO_REQUIRED билан рад этади).
     if (!imageUrls.any((u) => u.trim().isNotEmpty)) 'smp_err_photo_required',
+    if (attrMissing) 'smp_err_attr_required',
   ];
   return (
     offer: {
@@ -204,6 +221,7 @@ class SmFarmerOfferInfo {
       if (hy != null) 'smHarvestYear': hy,
       if (packList.isNotEmpty && packsOk) 'smPacks': packList,
       if (mq != null && mq > 0) 'smMinQty': mq,
+      if (groupAttrs.isNotEmpty) 'smAttrs': attrOut,
     },
     problems: problems.toSet().toList(),
   );

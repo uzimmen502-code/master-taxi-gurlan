@@ -215,4 +215,58 @@ void main() {
     await t.pumpAndSettle();
     expect(t.widget<DropdownButtonFormField<String>>(find.byKey(const ValueKey('smp_f_group_personal_hygiene'))).initialValue, 'toothpaste');
   });
+
+  testWidgets('шакл (эга 2026-12-01, 4-қадам): гуруҳ хусусиятлари майдонлари; мажбурийси бўш — юборилмайди; тўлдирилгач smAttrs', (t) async {
+    await t.binding.setSurfaceSize(const Size(800, 2400));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    final tx = SmTaxonomy.fromMap({
+      'categories': [
+        {'id': 'meat_fish', 'order': 1, 'icon': 'meat', 'names': _n('Гўшт'), 'groups': [
+          {'id': 'beef', 'order': 1, 'names': _n('Мол гўшти'), 'unit': 'kg', 'step': 0.5, 'weighed': true, 'synonyms': [], 'attrs': [
+            {'key': 'cut', 'names': _n('Қисми'), 'type': 'select', 'required': true, 'options': [
+              {'id': 'leg', 'names': _n('Сон')}, {'id': 'ribs', 'names': _n('Қовурға')},
+            ]},
+            {'key': 'origin', 'names': _n('Келиб чиқиши'), 'type': 'text'},
+          ]},
+        ]},
+      ],
+    });
+    final svc = _FakePartner();
+    await t.pumpWidget(l10nApp(
+      delegate: JsonL10nDelegate(),
+      home: Scaffold(body: SmPartnerOfferDialog(service: svc, taxonomy: tx, addPhotos: () async => ['https://x/p.jpg'])),
+    ));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('smp_attr_cut')), findsNothing, reason: 'гуруҳ танланмаган');
+    await t.enterText(find.byKey(const ValueKey('smp_f_sku')), 'beef-1');
+    await t.tap(find.byKey(const ValueKey('smp_f_group')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Мол гўшти').last);
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('smp_attr_cut')), findsOneWidget);
+    expect(find.byKey(const ValueKey('smp_attr_origin')), findsOneWidget);
+    await t.enterText(find.byKey(const ValueKey('smp_f_variety_id')), 'lean');
+    for (final l in const ['uz_Cyrl', 'uz_Latn', 'ru']) {
+      await t.enterText(find.byKey(ValueKey('smp_f_variety_$l')), 'Лаҳм');
+    }
+    await t.enterText(find.byKey(const ValueKey('smp_f_price')), '90000');
+    await t.enterText(find.byKey(const ValueKey('smp_f_stock')), '5');
+    await t.ensureVisible(find.byKey(const ValueKey('smp_f_photos')));
+    await t.tap(find.byKey(const ValueKey('smp_f_photos')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const ValueKey('smp_attr_origin')), 'Гурлан');
+    await t.ensureVisible(find.byKey(const ValueKey('smp_f_save')));
+    await t.tap(find.byKey(const ValueKey('smp_f_save')));
+    await t.pumpAndSettle();
+    expect(svc.upserts, isEmpty, reason: 'мажбурий «Қисми» бўш');
+    await t.ensureVisible(find.byKey(const ValueKey('smp_attr_cut')));
+    await t.tap(find.byKey(const ValueKey('smp_attr_cut')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Қовурға').last);
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.byKey(const ValueKey('smp_f_save')));
+    await t.tap(find.byKey(const ValueKey('smp_f_save')));
+    await t.pumpAndSettle();
+    expect(svc.upserts.single.$2['smAttrs'], {'cut': 'ribs', 'origin': 'Гурлан'});
+  });
 }

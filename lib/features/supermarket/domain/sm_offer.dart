@@ -66,7 +66,11 @@ class SmOffer {
     this.description = '',
     this.imageUrls = const [],
     this.partnerKey = '',
+    this.attrs = const {},
   });
+
+  /// Гуруҳ хусусиятлари қийматлари (эга 2026-12-01, сервер `smAttrs`): калит → матн/сон/сана.
+  final Map<String, Object> attrs;
 
   /// Ҳамкор шаффоф калити (сервер `smPartnerKey`; телефон эмас) — деҳқон буюртмаси битта ҳамкордан бўлиши учун.
   final String partnerKey;
@@ -185,6 +189,12 @@ class SmOffer {
       special: SmSpecial.fromMap(d['smSpecial']),
       description: (d['description'] as String?)?.trim() ?? '',
       partnerKey: (d['smPartnerKey'] as String?)?.trim() ?? '',
+      attrs: d['smAttrs'] is Map
+          ? {
+              for (final e in (d['smAttrs'] as Map).entries)
+                if (e.key is String && (e.value is String || e.value is num)) e.key as String: e.value as Object,
+            }
+          : const {},
       imageUrls: urls is List ? [for (final u in urls) if (u is String && u.trim().isNotEmpty) u.trim()] : (img.isEmpty ? const [] : [img]),
     );
   }

@@ -26,6 +26,67 @@ Map<String, String> smNames(Object? raw) {
 String _str(Object? v) => v is String ? v.trim() : '';
 int _int(Object? v, [int d = 0]) => v is num ? v.toInt() : d;
 
+/// Гуруҳ хусусияти таърифи (эга 2026-12-01, 4-қадам; сервер `attrs`): ҳамкор формаси ва таклиф саҳифаси шундан.
+class SmGroupAttr {
+  const SmGroupAttr({
+    required this.key,
+    required this.names,
+    required this.type,
+    this.required = false,
+    this.options = const [],
+    this.unit = '',
+  });
+
+  final String key;
+  final Map<String, String> names;
+
+  /// `text` | `select` | `number` | `date`.
+  final String type;
+  final bool required;
+  final List<({String id, Map<String, String> names})> options;
+  final String unit;
+
+  String name(String lang) => localizedName(names, lang, fallback: key);
+
+  static const types = ['text', 'select', 'number', 'date'];
+
+  static SmGroupAttr? fromMap(Object? raw) {
+    if (raw is! Map) return null;
+    final key = _str(raw['key']);
+    final type = _str(raw['type']);
+    if (key.isEmpty || !types.contains(type)) return null;
+    final opts = <({String id, Map<String, String> names})>[
+      if (raw['options'] is List)
+        for (final o in raw['options'] as List)
+          if (o is Map && _str(o['id']).isNotEmpty) (id: _str(o['id']), names: smNames(o['names'])),
+    ];
+    if (type == 'select' && opts.length < 2) return null;
+    return SmGroupAttr(key: key, names: smNames(raw['names']), type: type, required: raw['required'] == true, options: opts, unit: _str(raw['unit']));
+  }
+
+  /// Харидорга кўрсатиладиган қиймат: select — вариант номи, сон — бирлиги билан, сана — `dd.MM.yyyy`; бўш — ''.
+  String display(Object? value, String lang) {
+    if (value == null || (value is String && value.trim().isEmpty)) return '';
+    switch (type) {
+      case 'select':
+        for (final o in options) {
+          if (o.id == value) return localizedName(o.names, lang, fallback: o.id);
+        }
+        return '';
+      case 'number':
+        final n = value is num ? value : num.tryParse('$value'.replaceAll(',', '.'));
+        if (n == null) return '';
+        final t = n == n.roundToDouble() ? '${n.toInt()}' : '$n'.replaceAll('.', ',');
+        return unit.isEmpty ? t : '$t $unit';
+      case 'date':
+        final m = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch('$value');
+        return m == null ? '' : '${m[3]}.${m[2]}.${m[1]}';
+      default:
+        return '$value'.trim();
+    }
+  }
+}
+
 class SmGroup {
   const SmGroup({
     required this.id,
@@ -38,7 +99,11 @@ class SmGroup {
     this.synonyms = const [],
     this.pairs = const [],
     this.imageUrl = '',
+    this.attrs = const [],
   });
+
+  /// Гуруҳ хусусиятлари таърифи (эга 2026-12-01; бўш — хусусиятсиз гуруҳ).
+  final List<SmGroupAttr> attrs;
 
   /// Плитка расми (эга 2026-12-01, сервер `imageUrl`, ихтиёрий); бўш — таклиф расми.
   final String imageUrl;
@@ -84,6 +149,9 @@ class SmGroup {
             if (p is String && p.trim().isNotEmpty && p.trim() != id) p.trim(),
       ],
       imageUrl: _str(raw['imageUrl']),
+      attrs: [
+        if (raw['attrs'] is List) ...(raw['attrs'] as List).map(SmGroupAttr.fromMap).whereType<SmGroupAttr>(),
+      ],
     );
   }
 }

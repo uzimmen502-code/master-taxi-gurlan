@@ -113,7 +113,13 @@ class SmShowcaseOfferCard extends StatelessWidget {
     required this.onOpen,
     required this.onQuickAdd,
     this.groupLabel = '',
+    this.compareSelected = false,
+    this.onCompare,
   });
+
+  /// 5-қадам (эга 2026-12-01): солиштиришга белгиланганми; [onCompare] `null` — белги кўрсатилмайди.
+  final bool compareSelected;
+  final VoidCallback? onCompare;
 
   /// Аралаш категорияда (эга 2026-12-01): карточка тепасида кичик гуруҳ номи («Тиш пасталари»).
   final String groupLabel;
@@ -161,6 +167,25 @@ class SmShowcaseOfferCard extends StatelessWidget {
                         key: ValueKey('sm_card_photos_${o.id}'),
                         icon: Icons.photo_library_outlined,
                         text: '${o.imageUrls.length}',
+                      ),
+                    ),
+                  if (onCompare != null)
+                    Positioned(
+                      right: 4,
+                      top: 4,
+                      child: Material(
+                        key: ValueKey('sm_card_compare_${o.id}'),
+                        color: compareSelected ? c.brand : c.surface.withValues(alpha: 0.92),
+                        shape: const CircleBorder(),
+                        child: InkWell(
+                          customBorder: const CircleBorder(),
+                          onTap: onCompare,
+                          child: Padding(
+                            padding: const EdgeInsets.all(8),
+                            child: Icon(compareSelected ? Icons.check_rounded : Icons.compare_arrows_rounded,
+                                size: 20, color: compareSelected ? c.brandInk : c.ink2, semanticLabel: context.tr('sm_compare')),
+                          ),
+                        ),
                       ),
                     ),
                   if (!o.available)

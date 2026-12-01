@@ -343,6 +343,73 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
   late final _harvest = TextEditingController(text: _o?.harvestYear == null ? '' : '${_o!.harvestYear}');
   late final _packs = TextEditingController(text: (_o?.packs ?? const []).map((v) => smFormatNum(v)).join(', '));
   late final _minQty = TextEditingController(text: _o?.minQty == null ? '' : smFormatNum(_o!.minQty!));
+  // Гуруҳ хусусиятлари (эга 2026-12-01, 4-қадам): қийматлар матн сифатида; майдонлар танланган гуруҳ таърифидан.
+  late final Map<String, String> _attrs = {...?_o?.attrs};
+  final Map<String, TextEditingController> _attrCtl = {};
+  TextEditingController _attrController(String key) =>
+      _attrCtl.putIfAbsent(key, () => TextEditingController(text: _attrs[key] ?? ''));
+
+  List<Widget> _attrFields(BuildContext context, String lang) {
+    final defs = widget.taxonomy.group(_group)?.attrs ?? const <SmGroupAttr>[];
+    if (defs.isEmpty) return const [];
+    return [
+      Padding(
+        padding: const EdgeInsets.only(top: 4, bottom: 8),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: Text(context.tr('smp_attrs_title'), style: const TextStyle(fontWeight: FontWeight.w700)),
+        ),
+      ),
+      for (final a in defs)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: _attrField(context, a, lang),
+        ),
+    ];
+  }
+
+  Widget _attrField(BuildContext context, SmGroupAttr a, String lang) {
+    final label = '${a.name(lang)}${a.unit.isNotEmpty ? ' (${a.unit})' : ''}${a.required ? ' *' : ''}';
+    final deco = InputDecoration(labelText: label, border: const OutlineInputBorder(), isDense: true);
+    switch (a.type) {
+      case 'select':
+        return DropdownButtonFormField<String>(
+          key: ValueKey('smp_attr_${a.key}'),
+          initialValue: a.options.any((o) => o.id == _attrs[a.key]) ? _attrs[a.key] : null,
+          isExpanded: true,
+          decoration: deco,
+          items: [for (final o in a.options) DropdownMenuItem(value: o.id, child: Text(localizedName(o.names, lang, fallback: o.id)))],
+          onChanged: (v) => setState(() => _attrs[a.key] = v ?? ''),
+        );
+      case 'date':
+        return TextField(
+          key: ValueKey('smp_attr_${a.key}'),
+          controller: _attrController(a.key),
+          readOnly: true,
+          decoration: deco.copyWith(hintText: context.tr('smp_date_pick'), suffixIcon: const Icon(Icons.event_outlined)),
+          onTap: () async {
+            final now = DateTime.now();
+            final cur = DateTime.tryParse(_attrs[a.key] ?? '');
+            final d = await showDatePicker(
+                context: context, initialDate: cur ?? now, firstDate: DateTime(now.year - 3), lastDate: DateTime(now.year + 5));
+            if (d == null || !mounted) return;
+            final iso = '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+            setState(() {
+              _attrs[a.key] = iso;
+              _attrController(a.key).text = iso;
+            });
+          },
+        );
+      default:
+        return TextField(
+          key: ValueKey('smp_attr_${a.key}'),
+          controller: _attrController(a.key),
+          keyboardType: a.type == 'number' ? const TextInputType.numberWithOptions(decimal: true) : null,
+          decoration: deco,
+          onChanged: (v) => _attrs[a.key] = v,
+        );
+    }
+  }
   late final List<String> _images = [...?_o?.imageUrls];
   bool _uploading = false;
   List<String> _problems = const [];
@@ -351,7 +418,7 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
 
   @override
   void dispose() {
-    for (final c in [_sku, _varId, _pack, _price, _stock, _desc, _harvest, _packs, _minQty, ..._var.values, ..._q.values]) {
+    for (final c in [_sku, _varId, _pack, _price, _stock, _desc, _harvest, _packs, _minQty, ..._var.values, ..._q.values, ..._attrCtl.values]) {
       c.dispose();
     }
     super.dispose();
@@ -374,6 +441,8 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
       harvestYear: _harvest.text,
       packs: _packs.text,
       minQty: _minQty.text,
+      attrs: _attrs,
+      groupAttrs: widget.taxonomy.group(_group)?.attrs ?? const [],
     );
     if (r.problems.isNotEmpty) return setState(() => _problems = r.problems);
     setState(() {
@@ -537,6 +606,7 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
             _tf('price', context.tr('smp_f_price'), _price, kb: TextInputType.number),
             _tf('stock', context.tr('smp_f_stock'), _stock, kb: const TextInputType.numberWithOptions(decimal: true)),
             _photos(context),
+            ..._attrFields(context, lang),
             _tf('description', context.tr('smp_f_description'), _desc, maxLines: 3, hint: context.tr('smp_f_description_hint')),
             _tf('harvest', context.tr('smp_f_harvest'), _harvest, kb: TextInputType.number),
             _tf('packs', context.tr('smp_f_packs'), _packs, hint: '1, 2, 3, 5, 10'),

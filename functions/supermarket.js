@@ -180,6 +180,8 @@ const MSG = Object.freeze({
   SUBSTITUTE_INVALID: ['Алмаштириладиган маҳсулот нотўғри ёки сотувда йўқ.', "Almaştiriladigan mahsulot notöğri yoki sotuvda yöq.", 'Товар для замены неверный или недоступен.'],
   AVAILABLE_QTY_INVALID: ['Мавжуд миқдор нотўғри.', "Mavjud miqdor notöğri.", 'Неверное доступное количество.'],
   // «Гуруч — деҳқондан тўғридан-тўғри» (эга 2026-11-29, sm_farmer_direct.js)
+  DEPARTMENTS_INVALID: ['Йўналишлар маълумоти нотўғри.', "Yönalişlar ma'lumoti notöğri.", 'Неверные данные направлений.'],
+  DEPARTMENTS_VERSION_CONFLICT: ['Йўналишлар бошқа админ томонидан ўзгартирилган. Саҳифани янгиланг.', "Yönalişlar boşqa admin tomonidan özgartirilgan. Sahifani yangilang.", 'Направления изменены другим админом. Обновите страницу.'],
   PHOTO_REQUIRED: ['Маҳсулотнинг камида 1 та расмини юкланг.', "Mahsulotning kamida 1 ta rasmini yuklang.", 'Загрузите хотя бы 1 фото товара.'],
   FARMER_CONTRACT_REQUIRED: ['Бу гуруҳга фақат AVA билан шартнома тузган деҳқон маҳсулот жойлай олади.', "Bu guruhga faqat AVA bilan şartnoma tuzgan dehqon mahsulot joylay oladi.", 'В эту группу могут выставлять товар только фермеры с договором AVA.'],
   FARMER_DIRECT_CLOSED: ['Деҳқонлардан буюртма ҳозирча очилмаган.', "Dehqonlardan buyurtma hozirça oçilmagan.", 'Заказы у фермеров пока недоступны.'],
@@ -436,6 +438,57 @@ function unknownKeys(o, allowed, p, err) {
 function stepOk(step) {
   const m = toMilli(step);
   return m != null && m >= 1 && m <= 1000 * 1000;
+}
+
+// ── Йўналишлар (эга 2026-12-01): бош экрандаги плиткалар — категориялардан юқори даража ──
+// taxonomy/supermarket ичида: departments[], departmentsVersion, departmentsUpdatedAt/By. Ягона ёзувчи —
+// adminSetSupermarketDepartments; категория ёзувчилари (adminSetSupermarketTaxonomy, seed) уларни САҚЛАЙДИ.
+const DEPARTMENT_KEYS = ['id', 'order', 'names', 'icon', 'imageUrl', 'categoryIds'];
+const DEPARTMENT_FIELDS = ['departments', 'departmentsVersion', 'departmentsUpdatedAt', 'departmentsUpdatedBy'];
+const DEPARTMENTS_MAX = 12;
+
+/** Категория ёзилганда йўналиш майдонларини йўқотмаслик учун (t.set бутун ҳужжатни алмаштиради). */
+function keepDepartments(cur) {
+  const out = {};
+  if (!isPlainObject(cur)) return out;
+  for (const k of DEPARTMENT_FIELDS) if (cur[k] !== undefined) out[k] = cur[k];
+  return out;
+}
+
+/**
+ * departments [{id, order, names{3 тил}, icon?, imageUrl?, categoryIds[]}] → {ok, errors}. Ҳар категория ≤ 1 йўналишда;
+ * категория id'лари жорий таксономияда бўлиши шарт. Бўш categoryIds — мумкин (мижозга «Тез орада»).
+ */
+function validateSupermarketDepartments(list, categories) {
+  const { errors, err } = makeErr();
+  const done = () => ({ ok: errors.length === 0, errors });
+  if (!Array.isArray(list) || list.length === 0) { err('DEPARTMENTS_EMPTY', 'departments'); return done(); }
+  if (list.length > DEPARTMENTS_MAX) { err('DEPARTMENTS_TOO_MANY', 'departments'); return done(); }
+  const known = new Set((Array.isArray(categories) ? categories : []).map((c) => c && c.id).filter(Boolean));
+  const ids = new Set();
+  const owner = new Map();
+  list.forEach((d, i) => {
+    const p = `departments[${i}]`;
+    if (!isPlainObject(d)) { err('DEPARTMENT_NOT_OBJECT', p); return; }
+    unknownKeys(d, DEPARTMENT_KEYS, p, err);
+    if (typeof d.id !== 'string' || !ID_RE.test(d.id)) err('DEPARTMENT_ID_INVALID', `${p}.id`);
+    else if (ids.has(d.id)) err('DEPARTMENT_ID_DUPLICATE', `${p}.id`);
+    else ids.add(d.id);
+    if (!Number.isInteger(d.order) || d.order < 0 || d.order > 999) err('ORDER_INVALID', `${p}.order`);
+    checkLocalized(d.names, `${p}.names`, 'NAME', LIMITS.name, err);
+    if (d.icon != null && (typeof d.icon !== 'string' || (d.icon !== '' && !ID_RE.test(d.icon)))) err('ICON_INVALID', `${p}.icon`);
+    if (d.imageUrl != null && d.imageUrl !== '' && (typeof d.imageUrl !== 'string' || !/^https:\/\//.test(d.imageUrl) || d.imageUrl.length > LIMITS.imageUrl)) {
+      err('IMAGE_URL_INVALID', `${p}.imageUrl`);
+    }
+    if (!Array.isArray(d.categoryIds)) { err('CATEGORY_IDS_INVALID', `${p}.categoryIds`); return; }
+    d.categoryIds.forEach((c, j) => {
+      const cp = `${p}.categoryIds[${j}]`;
+      if (typeof c !== 'string' || !known.has(c)) err('CATEGORY_UNKNOWN', cp);
+      else if (owner.has(c)) err('CATEGORY_IN_TWO_DEPARTMENTS', cp);
+      else owner.set(c, d.id);
+    });
+  });
+  return done();
 }
 
 const CATEGORY_KEYS = ['id', 'order', 'icon', 'names', 'groups'];
@@ -1079,7 +1132,8 @@ function attachSupermarket(exportsObj, deps) {
         if (expectedVersion !== currentVersion) throw fail('failed-precondition', 'TAXONOMY_VERSION_CONFLICT', { currentVersion });
         const version = currentVersion + 1;
         const docs = buildTaxonomyVersionDocs({ categories: taxonomy.categories, version, previousVersion: snap.exists ? currentVersion : null, actor, ts: ts() });
-        t.set(ref, docs.doc);
+        // Эга 2026-12-01: йўналишлар шу ҳужжатда — категория ёзилганда йўқолмасин.
+        t.set(ref, { ...keepDepartments(cur), ...docs.doc });
         t.create(db.collection(HISTORY_COLLECTION).doc(`${HISTORY_PREFIX}${version}`), docs.history);
         t.set(db.collection(ADMIN_AUDIT).doc(), docs.audit);
         return { version, changed: true };
@@ -1091,8 +1145,45 @@ function attachSupermarket(exportsObj, deps) {
     return { ok: true, ...out };
   });
 
+  // ── 1b. Йўналишлар (эга 2026-12-01) ──
+  exportsObj.adminSetSupermarketDepartments = functions.https.onCall(async (data, context) => {
+    const actor = await requireAdmin(context);
+    const expectedVersion = data ? data.expectedVersion : undefined;
+    if (!Number.isInteger(expectedVersion) || expectedVersion < 0) throw fail('invalid-argument', 'EXPECTED_VERSION_INVALID');
+    const departments = trimDeep(data ? data.departments : undefined);
+    const ref = db.collection(TAXONOMY_DOC[0]).doc(TAXONOMY_DOC[1]);
+    let out;
+    try {
+      out = await db.runTransaction(async (t) => {
+        const snap = await t.get(ref);
+        if (!snap.exists) throw fail('failed-precondition', 'TAXONOMY_MISSING');
+        const cur = snap.data() || {};
+        const v = validateSupermarketDepartments(departments, cur.categories);
+        if (!v.ok) throw fail('invalid-argument', 'DEPARTMENTS_INVALID', { errors: v.errors });
+        const sorted = [...departments].sort((a, b) => a.order - b.order);
+        const currentVersion = Number.isInteger(cur.departmentsVersion) ? cur.departmentsVersion : 0;
+        const same = Array.isArray(cur.departments) && stableStringify(cur.departments) === stableStringify(sorted);
+        if (same && (expectedVersion === currentVersion || expectedVersion + 1 === currentVersion)) {
+          return { version: currentVersion, changed: false };
+        }
+        if (expectedVersion !== currentVersion) throw fail('failed-precondition', 'DEPARTMENTS_VERSION_CONFLICT', { currentVersion });
+        const version = currentVersion + 1;
+        t.update(ref, { departments: sorted, departmentsVersion: version, departmentsUpdatedAt: ts(), departmentsUpdatedBy: actor });
+        t.set(db.collection(ADMIN_AUDIT).doc(), {
+          kind: 'supermarket_departments_set', actor, target: `taxonomy/supermarket departments v${version}`, version,
+          before: Array.isArray(cur.departments) ? cur.departments : null, after: sorted, at: ts(),
+        });
+        return { version, changed: true };
+      });
+    } catch (e) {
+      rethrow(e, 'adminSetSupermarketDepartments', { userId: actor, expectedVersion });
+    }
+    log({ action: 'adminSetSupermarketDepartments', result: 'ok', userId: actor, ...out, departments: departments.length });
+    return { ok: true, ...out };
+  });
+
   // ── 3. Созламалар ──
-  exportsObj.adminSetSupermarketSettings = functions.https.onCall(async (data, context) => {
+  exportsObj.adminSetSupermarketSettings =functions.https.onCall(async (data, context) => {
     const actor = await requireAdmin(context);
     const expectedVersion = data ? data.expectedVersion : undefined;
     if (!Number.isInteger(expectedVersion) || expectedVersion < 0) throw fail('invalid-argument', 'EXPECTED_VERSION_INVALID');
@@ -2673,7 +2764,7 @@ module.exports = {
   toMilli, fromMilli, lineTotalOf, holdExtraOf, holdBpsOf, holdSpecOfSettings, holdSpecOfOrder, HOLD_ROUNDING, HOLD_LEGACY_ROUNDING, feeBpOf, feeOf, feeConfigFromApp, computeCharge,
   tashkentParts, availableSlots, gateFromModuleStatus, supermarketGate, removedGroupIds,
   partnerKeyOf, partnerProductId, effectiveSmStatus, nextModeration, PARTNER_PREFIX, MODERATION, validateSupermarketTaxonomy, validateSupermarketSettings,
-  feeSpecOfOrder, validateOffer, validateCost, offerHasPhoto, findGroup, offerSearchTokens, priceSupermarketOrder, applyWeights, adjustment,
+  feeSpecOfOrder, validateOffer, validateCost, offerHasPhoto, validateSupermarketDepartments, keepDepartments, DEPARTMENT_FIELDS, findGroup, offerSearchTokens, priceSupermarketOrder, applyWeights, adjustment,
   buildTaxonomyVersionDocs, isCancelled, trimDeep, messagesOf,
   // 2-босқич
   offerSellable, applyShortageReport, applyShortageChoice, chargeAfter, remindOk, listShapeProblem, nextRemindAtMs, advanceRemindMs,

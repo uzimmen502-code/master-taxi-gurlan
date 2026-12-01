@@ -95,6 +95,40 @@ async function main() {
     assert.strictEqual((await audits('supermarket_taxonomy_set')).length, 1);
   });
 
+  await check('C1b йўналишлар (эга 2026-12-01): фақат админ; текширув; v0→v1 + audit; такрор — ўзгармайди; конфликт; категория сақланганда йўқолмайди', async () => {
+    const N = (c, l, r) => ({ uz_Cyrl: c, uz_Latn: l, ru: r });
+    const catIds = TAX.categories.map((c) => c.id);
+    const food = catIds.filter((id) => id !== 'household');
+    const DEPS = [
+      { id: 'home_goods', order: 1, names: N('Уй-рўзғор', 'Uy-rözğor', 'Дом'), categoryIds: catIds.includes('household') ? ['household'] : [] },
+      { id: 'food', order: 0, names: N('Озиқ-овқат', 'Oziq-ovqat', 'Продукты'), icon: 'food', imageUrl: 'https://img.test/food.jpg', categoryIds: food },
+      { id: 'perfume', order: 2, names: N('Парфюмерия', 'Parfyumeriya', 'Парфюмерия'), categoryIds: [] },
+    ];
+    await assert.rejects(call('adminSetSupermarketDepartments', { departments: DEPS, expectedVersion: 0 }, USER), (e) => e.code === 'permission-denied');
+    const twice = await expectCode(call('adminSetSupermarketDepartments', {
+      departments: [DEPS[1], { ...DEPS[2], categoryIds: [food[0]] }], expectedVersion: 0,
+    }, ADMIN), 'DEPARTMENTS_INVALID');
+    assert.ok(twice.details.errors.includes('CATEGORY_IN_TWO_DEPARTMENTS departments[1].categoryIds[0]'));
+    await expectCode(call('adminSetSupermarketDepartments', { departments: [{ ...DEPS[2], categoryIds: ['ghost'] }], expectedVersion: 0 }, ADMIN), 'DEPARTMENTS_INVALID');
+    await expectCode(call('adminSetSupermarketDepartments', { departments: [{ ...DEPS[2], names: { uz_Cyrl: 'x' } }], expectedVersion: 0 }, ADMIN), 'DEPARTMENTS_INVALID');
+    const r = await call('adminSetSupermarketDepartments', { departments: DEPS, expectedVersion: 0 }, ADMIN);
+    assert.deepStrictEqual([r.version, r.changed], [1, true]);
+    let doc = await get('taxonomy/supermarket');
+    assert.deepStrictEqual(doc.departments.map((d) => d.id), ['food', 'home_goods', 'perfume'], 'тартиб бўйича сақланади');
+    assert.deepStrictEqual([doc.departmentsVersion, doc.departmentsUpdatedBy, doc.version], [1, ADMIN, 1], 'категория версияси ўзгармайди');
+    const again = await call('adminSetSupermarketDepartments', { departments: DEPS, expectedVersion: 0 }, ADMIN);
+    assert.deepStrictEqual([again.version, again.changed], [1, false]);
+    await expectCode(call('adminSetSupermarketDepartments', { departments: DEPS.slice(1), expectedVersion: 0 }, ADMIN), 'DEPARTMENTS_VERSION_CONFLICT');
+    const au = await audits('supermarket_departments_set');
+    assert.strictEqual(au.length, 1);
+    assert.strictEqual(au[0].before, null);
+    // Категориялар қайта сақланса (v1 → v2) — йўналишлар жойида қолади.
+    const t3 = JSON.parse(JSON.stringify(TAX)); t3.categories[0].groups[0].synonyms.push('yangi');
+    await call('adminSetSupermarketTaxonomy', { taxonomy: t3, expectedVersion: 1 }, ADMIN);
+    doc = await get('taxonomy/supermarket');
+    assert.deepStrictEqual([doc.version, doc.departmentsVersion, doc.departments.length], [2, 1, 3]);
+  });
+
   await check('C2 дарвоза (эга 2026-11-28): ФАҚАТ модул созламаси — hidden/coming_soon рад, туман override enabled; settings ҳужжати йўқ — ёпиқ ЭМАС; % йўқ → TARIFF_NOT_CONFIGURED', async () => {
     await setModules({ supermarket: 'hidden' });
     const hid = await call('getSupermarketAccess', {}, USER);

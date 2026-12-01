@@ -147,7 +147,8 @@ async function upgrade(args, taxonomy) {
     if (!s.exists) throw new Error("taxonomy/supermarket yo'q — avval seed (--apply)");
     const p = plan2(s.data() || {});
     if (!p || !args.apply) return p;
-    t.set(ref, { ...p.docs.doc, updatedAt: ts });
+    // Эга 2026-12-01: йўналишлар (departments) шу ҳужжатда — категория кўтарилганда йўқолмасин.
+    t.set(ref, { ...sm.keepDepartments(s.data() || {}), ...p.docs.doc, updatedAt: ts });
     t.create(db.doc(p.historyPath), { ...p.docs.history, updatedAt: ts });
     t.create(db.doc(p.auditPath), { ...p.docs.audit, at: ts });
     return p;

@@ -425,6 +425,30 @@ async function main() {
     assert.strictEqual((await get('platform_products/potato_1')).smSample, false);
   });
 
+  await check('C1c гуруҳ хусусиятлари (эга 2026-12-01): мажбурийсиз — ATTR_REQUIRED; тўғриси нормаллашиб сақланади; юборилмаса — сақланган қолади', async () => {
+    const N = { uz_Cyrl: 'А', uz_Latn: 'A', ru: 'А' };
+    const cur = await get('taxonomy/supermarket');
+    const cats = JSON.parse(JSON.stringify(cur.categories));
+    const beef = cats.flatMap((c) => c.groups).find((g) => g.id === 'beef');
+    beef.attrs = [
+      { key: 'cut', names: N, type: 'select', required: true, options: [{ id: 'leg', names: N }, { id: 'ribs', names: N }] },
+      { key: 'slaughter_date', names: N, type: 'date' },
+    ];
+    await call('adminSetSupermarketTaxonomy', { taxonomy: { categories: cats }, expectedVersion: cur.version }, ADMIN);
+    const base = { imageUrl: TEST_IMG, smGroupId: 'beef', smVariety: variety('lean', 'Лаҳм', 'Lahm', 'Постная'), stock: 5, smStatus: 'active', price: 90000 };
+    const e = await expectCode(call('adminUpsertSupermarketOffer', { productId: 'beef_attr_01', offer: base }, ADMIN), 'ATTR_REQUIRED');
+    assert.ok(e.details.errors.includes('ATTR_REQUIRED cut'));
+    await expectCode(call('adminUpsertSupermarketOffer', { productId: 'beef_attr_01', offer: { ...base, smAttrs: { cut: 'neck' } } }, ADMIN), 'ATTRS_INVALID');
+    await call('adminUpsertSupermarketOffer', { productId: 'beef_attr_01', offer: { ...base, smAttrs: { cut: 'leg', slaughter_date: '2026-12-01', extra: '' } } }, ADMIN).catch(async (er) => {
+      assert.strictEqual(er.details.code, 'ATTRS_INVALID', 'номаълум калит (бўш бўлса ҳам) рад');
+    });
+    await call('adminUpsertSupermarketOffer', { productId: 'beef_attr_01', offer: { ...base, smAttrs: { cut: 'leg', slaughter_date: '2026-12-01' } } }, ADMIN);
+    assert.deepStrictEqual((await get('platform_products/beef_attr_01')).smAttrs, { cut: 'leg', slaughter_date: '2026-12-01' });
+    await call('adminUpsertSupermarketOffer', { productId: 'beef_attr_01', offer: { ...base, price: 91000 } }, ADMIN);
+    const d = await get('platform_products/beef_attr_01');
+    assert.deepStrictEqual([d.price, d.smAttrs], [91000, { cut: 'leg', slaughter_date: '2026-12-01' }], 'юборилмаса — сақланган');
+  });
+
   const passed = results.filter(Boolean).length;
   console.log(`\n${passed}/${results.length} passed`);
   process.exit(passed === results.length ? 0 : 1);

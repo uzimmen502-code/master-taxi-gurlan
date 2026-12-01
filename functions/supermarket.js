@@ -182,6 +182,8 @@ const MSG = Object.freeze({
   // «Гуруч — деҳқондан тўғридан-тўғри» (эга 2026-11-29, sm_farmer_direct.js)
   DEPARTMENTS_INVALID: ['Йўналишлар маълумоти нотўғри.', "Yönalişlar ma'lumoti notöğri.", 'Неверные данные направлений.'],
   DEPARTMENTS_VERSION_CONFLICT: ['Йўналишлар бошқа админ томонидан ўзгартирилган. Саҳифани янгиланг.', "Yönalişlar boşqa admin tomonidan özgartirilgan. Sahifani yangilang.", 'Направления изменены другим админом. Обновите страницу.'],
+  ATTR_REQUIRED: ['Маҳсулот ҳақидаги мажбурий маълумотларни тўлдиринг.', "Mahsulot haqidagi majburiy ma'lumotlarni töldiring.", 'Заполните обязательные характеристики товара.'],
+  ATTRS_INVALID: ['Маҳсулот хусусиятлари нотўғри.', "Mahsulot xususiyatlari notöğri.", 'Неверные характеристики товара.'],
   PHOTO_REQUIRED: ['Маҳсулотнинг камида 1 та расмини юкланг.', "Mahsulotning kamida 1 ta rasmini yuklang.", 'Загрузите хотя бы 1 фото товара.'],
   FARMER_CONTRACT_REQUIRED: ['Бу гуруҳга фақат AVA билан шартнома тузган деҳқон маҳсулот жойлай олади.', "Bu guruhga faqat AVA bilan şartnoma tuzgan dehqon mahsulot joylay oladi.", 'В эту группу могут выставлять товар только фермеры с договором AVA.'],
   FARMER_DIRECT_CLOSED: ['Деҳқонлардан буюртма ҳозирча очилмаган.', "Dehqonlardan buyurtma hozirça oçilmagan.", 'Заказы у фермеров пока недоступны.'],
@@ -494,7 +496,78 @@ function validateSupermarketDepartments(list, categories) {
 // mixed (эга 2026-12-01, ихтиёрий): харидорга категория ичидаги барча гуруҳ таклифлари битта аралаш рўйхатда.
 const CATEGORY_KEYS = ['id', 'order', 'icon', 'names', 'groups', 'mixed', 'imageUrl'];
 // imageUrl (эга 2026-12-01, ихтиёрий): плитка расми (https, ≤ LIMITS.imageUrl).
-const GROUP_KEYS = ['id', 'order', 'names', 'unit', 'step', 'weighed', 'synonyms', 'pairs', 'imageUrl'];
+const GROUP_KEYS = ['id', 'order', 'names', 'unit', 'step', 'weighed', 'synonyms', 'pairs', 'imageUrl', 'attrs'];
+
+// ── Гуруҳ хусусиятлари (эга 2026-12-01, 4-қадам): ҳар гуруҳнинг ўз майдонлари; ҳамкор формаси шулардан қурилади,
+// мажбурийлари серверда текширилади. Шакл: attrs:[{key, names{3}, type text|select|number|date, required?, options?, unit?}].
+const ATTR_TYPES = ['text', 'select', 'number', 'date'];
+const ATTR_LIMITS = Object.freeze({ attrs: 12, options: 30, text: 100, unit: 10, numberMax: 1000000 });
+const ATTR_KEYS = ['key', 'names', 'type', 'required', 'options', 'unit'];
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const dateOk = (s) => typeof s === 'string' && DATE_RE.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`))
+  && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
+
+function validateGroupAttrs(attrs, gp, err) {
+  if (attrs === undefined) return;
+  if (!Array.isArray(attrs) || attrs.length > ATTR_LIMITS.attrs) { err('ATTRS_INVALID', `${gp}.attrs`); return; }
+  const keys = new Set();
+  attrs.forEach((a, k) => {
+    const ap = `${gp}.attrs[${k}]`;
+    if (!isPlainObject(a)) { err('ATTR_NOT_OBJECT', ap); return; }
+    unknownKeys(a, ATTR_KEYS, ap, err);
+    if (typeof a.key !== 'string' || !ID_RE.test(a.key)) err('ATTR_KEY_INVALID', `${ap}.key`);
+    else if (keys.has(a.key)) err('ATTR_KEY_DUPLICATE', `${ap}.key`);
+    else keys.add(a.key);
+    checkLocalized(a.names, `${ap}.names`, 'NAME', LIMITS.name, err);
+    if (!ATTR_TYPES.includes(a.type)) err('ATTR_TYPE_INVALID', `${ap}.type`);
+    if (a.required !== undefined && typeof a.required !== 'boolean') err('ATTR_REQUIRED_INVALID', `${ap}.required`);
+    if (a.unit !== undefined && (typeof a.unit !== 'string' || a.unit.length > ATTR_LIMITS.unit || a.type !== 'number')) err('ATTR_UNIT_INVALID', `${ap}.unit`);
+    if (a.type === 'select') {
+      if (!Array.isArray(a.options) || a.options.length < 2 || a.options.length > ATTR_LIMITS.options) { err('ATTR_OPTIONS_INVALID', `${ap}.options`); return; }
+      const ids = new Set();
+      a.options.forEach((o, j) => {
+        const op = `${ap}.options[${j}]`;
+        if (!isPlainObject(o)) { err('ATTR_OPTION_INVALID', op); return; }
+        unknownKeys(o, ['id', 'names'], op, err);
+        if (typeof o.id !== 'string' || !ID_RE.test(o.id) || ids.has(o.id)) err('ATTR_OPTION_ID_INVALID', `${op}.id`);
+        else ids.add(o.id);
+        checkLocalized(o.names, `${op}.names`, 'NAME', LIMITS.name, err);
+      });
+    } else if (a.options !== undefined) err('ATTR_OPTIONS_INVALID', `${ap}.options`);
+  });
+}
+
+/**
+ * Таклиф хусусиятлари гуруҳ таърифига кўра: фақат таърифланган калитлар, тури бўйича нормаллаштирилади; мажбурийси
+ * йўқ бўлса — ATTR_REQUIRED. → {ok, attrs (нормал), errors[]}. Таъриф йўқ гуруҳ — attrs = null.
+ */
+function checkOfferAttrs(groupAttrs, raw) {
+  const errors = [];
+  const defs = Array.isArray(groupAttrs) ? groupAttrs : [];
+  if (!defs.length) return { ok: true, attrs: null, errors };
+  const src = isPlainObject(raw) ? raw : {};
+  const out = {};
+  for (const k of Object.keys(src)) if (!defs.some((d) => d.key === k)) errors.push(`ATTR_UNKNOWN ${k}`);
+  for (const d of defs) {
+    let v = src[d.key];
+    if (typeof v === 'string') v = v.trim();
+    const empty = v === undefined || v === null || v === '';
+    if (empty) { if (d.required === true) errors.push(`ATTR_REQUIRED ${d.key}`); continue; }
+    if (d.type === 'number') {
+      const n = typeof v === 'number' ? v : Number(String(v).replace(',', '.'));
+      if (!Number.isFinite(n) || n < 0 || n > ATTR_LIMITS.numberMax) errors.push(`ATTR_VALUE_INVALID ${d.key}`);
+      else out[d.key] = Math.round(n * 1000) / 1000;
+    } else if (d.type === 'select') {
+      if (typeof v !== 'string' || !(d.options || []).some((o) => o.id === v)) errors.push(`ATTR_VALUE_INVALID ${d.key}`);
+      else out[d.key] = v;
+    } else if (d.type === 'date') {
+      if (!dateOk(v)) errors.push(`ATTR_VALUE_INVALID ${d.key}`);
+      else out[d.key] = v;
+    } else if (typeof v !== 'string' || v.length > ATTR_LIMITS.text) errors.push(`ATTR_VALUE_INVALID ${d.key}`);
+    else out[d.key] = v;
+  }
+  return { ok: errors.length === 0, attrs: Object.keys(out).length ? out : null, errors };
+}
 const taxImageOk = (u) => u === undefined || u === '' || (typeof u === 'string' && /^https:\/\//.test(u) && u.length <= LIMITS.imageUrl);
 const PAIRS_MAX = 10; // «бирга олинади» (cross-sell) — гуруҳга ≤10 бошқа гуруҳ (эга 2026-11-21)
 
@@ -537,6 +610,7 @@ function validateSupermarketTaxonomy(obj) {
       if (!stepOk(g.step)) err('STEP_INVALID', `${gp}.step`);
       if (typeof g.weighed !== 'boolean') err('WEIGHED_INVALID', `${gp}.weighed`);
       if (!taxImageOk(g.imageUrl)) err('IMAGE_URL_INVALID', `${gp}.imageUrl`);
+      validateGroupAttrs(g.attrs, gp, err);
       if (!Array.isArray(g.synonyms) || g.synonyms.length > LIMITS.synonyms) err('SYNONYMS_INVALID', `${gp}.synonyms`);
       else g.synonyms.forEach((s, k) => {
         if (typeof s !== 'string' || !s.trim() || s.length > LIMITS.synonym) err('SYNONYM_INVALID', `${gp}.synonyms[${k}]`);
@@ -693,7 +767,7 @@ const IMPORT_COMPARE_KEYS = Object.freeze(['name', 'price', 'unit', 'qtyStep', '
 
 const farmerDirect = require('./sm_farmer_direct');
 const OFFER_KEYS = ['smGroupId', 'smVariety', 'smQuality', 'packLabel', 'unit', 'qtyStep', 'weighed', 'stock',
-  'smStatus', 'packQty', 'packUnit', 'price', 'name', 'description', 'imageUrl', 'imageUrls', ...farmerDirect.EXTRA_KEYS];
+  'smStatus', 'packQty', 'packUnit', 'price', 'name', 'description', 'imageUrl', 'imageUrls', 'smAttrs', ...farmerDirect.EXTRA_KEYS];
 
 /** Таклиф (adminUpsertSupermarketOffer `offer`) — тоза текширув. */
 function validateOffer(o) {
@@ -733,6 +807,11 @@ function validateOffer(o) {
   // Деҳқон таклифи қўшимчалари (ҳосил йили, қадоқлар, энг кам буюртма) — ихтиёрий; қадоқ/минимум qtyStep каррали.
   const stepMilli = o.qtyStep != null && stepOk(o.qtyStep) ? toMilli(o.qtyStep) : null;
   for (const e of farmerDirect.validateOfferExtras(o, { stepMilli })) err(...e.split(' '));
+  // Хусусиятлар (4-қадам): шакл — бу ерда; гуруҳ таърифига мослиги — upsertOfferTx (таксономия ўқилгач).
+  if (o.smAttrs != null && (!isPlainObject(o.smAttrs) || Object.keys(o.smAttrs).length > ATTR_LIMITS.attrs
+    || Object.values(o.smAttrs).some((v) => !(typeof v === 'string' || typeof v === 'number' || v === null)))) {
+    err('ATTRS_INVALID', 'offer.smAttrs');
+  }
   return done();
 }
 
@@ -1393,6 +1472,13 @@ function attachSupermarket(exportsObj, deps) {
       patch.imageUrls = offer.imageUrl ? [offer.imageUrl] : [];
     }
     if (!offerHasPhoto(patch, cur)) throw fail('invalid-argument', 'PHOTO_REQUIRED', { productId });
+    // Гуруҳ хусусиятлари (эга 2026-12-01): юборилган (ёки юборилмаса — сақланган) қийматлар гуруҳ таърифига кўра;
+    // мажбурийси йўқ — ATTR_REQUIRED. Гуруҳ ўзгарса — эски гуруҳнинг калитлари ташланади.
+    const sameGroup = cur && cur.smGroupId === group.id;
+    const attrSrc = offer.smAttrs !== undefined ? offer.smAttrs : (sameGroup ? cur.smAttrs : undefined);
+    const ac = checkOfferAttrs(group.attrs, attrSrc);
+    if (!ac.ok) throw fail('invalid-argument', ac.errors.some((e) => e.startsWith('ATTR_REQUIRED')) ? 'ATTR_REQUIRED' : 'ATTRS_INVALID', { errors: ac.errors });
+    patch.smAttrs = ac.attrs;
     if (imp) {
       patch.smImageSrc = imp.imageSrc || '';
       patch.smImportBatchId = imp.batchId;
@@ -2346,6 +2432,8 @@ function attachSupermarket(exportsObj, deps) {
           description: x.description || '', imageUrls: Array.isArray(x.imageUrls) ? x.imageUrls : (x.imageUrl ? [x.imageUrl] : []),
           smHarvestYear: x.smHarvestYear == null ? null : x.smHarvestYear, smPacks: Array.isArray(x.smPacks) ? x.smPacks : null,
           smMinQty: x.smMinQty == null ? null : x.smMinQty,
+          // Гуруҳ хусусиятлари (эга 2026-12-01): таҳрирлашда формада кўринсин.
+          smAttrs: x.smAttrs && typeof x.smAttrs === 'object' ? x.smAttrs : null,
           smSeller: x.smSeller || null,
         };
       }),
@@ -2770,7 +2858,7 @@ module.exports = {
   toMilli, fromMilli, lineTotalOf, holdExtraOf, holdBpsOf, holdSpecOfSettings, holdSpecOfOrder, HOLD_ROUNDING, HOLD_LEGACY_ROUNDING, feeBpOf, feeOf, feeConfigFromApp, computeCharge,
   tashkentParts, availableSlots, gateFromModuleStatus, supermarketGate, removedGroupIds,
   partnerKeyOf, partnerProductId, effectiveSmStatus, nextModeration, PARTNER_PREFIX, MODERATION, validateSupermarketTaxonomy, validateSupermarketSettings,
-  feeSpecOfOrder, validateOffer, validateCost, offerHasPhoto, validateSupermarketDepartments, keepDepartments, DEPARTMENT_FIELDS, findGroup, offerSearchTokens, priceSupermarketOrder, applyWeights, adjustment,
+  feeSpecOfOrder, validateOffer, validateCost, offerHasPhoto, checkOfferAttrs, validateGroupAttrs, ATTR_TYPES, validateSupermarketDepartments, keepDepartments, DEPARTMENT_FIELDS, findGroup, offerSearchTokens, priceSupermarketOrder, applyWeights, adjustment,
   buildTaxonomyVersionDocs, isCancelled, trimDeep, messagesOf,
   // 2-босқич
   offerSellable, applyShortageReport, applyShortageChoice, chargeAfter, remindOk, listShapeProblem, nextRemindAtMs, advanceRemindMs,

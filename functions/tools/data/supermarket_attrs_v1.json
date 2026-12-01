@@ -1,0 +1,92 @@
+{
+  "_comment": "Эга 2026-12-01 (4-қадам): гуруҳ хусусиятлари — эга намунаси (гўшт, гуруч, тухум, сут, ёғ, олма) + ўхшашлари (PROPOSED). Нав, сифат, ҳосил йили, қадоқ, тавсиф — таклифнинг мавжуд майдонлари (бу ерда такрорланмайди). Ёзувчи — tools/sm_apply_attrs.js (DRY RUN сукут, версия қулфи, нусха).",
+  "sets": {
+    "size3": [
+      { "id": "small", "names": { "uz_Cyrl": "Майда", "uz_Latn": "Mayda", "ru": "Мелкий" } },
+      { "id": "medium", "names": { "uz_Cyrl": "Ўртача", "uz_Latn": "Örtaça", "ru": "Средний" } },
+      { "id": "large", "names": { "uz_Cyrl": "Йирик", "uz_Latn": "Yirik", "ru": "Крупный" } }
+    ],
+    "fresh_frozen": [
+      { "id": "fresh", "names": { "uz_Cyrl": "Янги", "uz_Latn": "Yangi", "ru": "Свежее" } },
+      { "id": "frozen", "names": { "uz_Cyrl": "Музлатилган", "uz_Latn": "Muzlatilgan", "ru": "Замороженное" } }
+    ],
+    "bone": [
+      { "id": "bone_in", "names": { "uz_Cyrl": "Суякли", "uz_Latn": "Suyakli", "ru": "С костью" } },
+      { "id": "boneless", "names": { "uz_Cyrl": "Суяксиз", "uz_Latn": "Suyaksiz", "ru": "Без кости" } }
+    ],
+    "red_meat_cut": [
+      { "id": "leg", "names": { "uz_Cyrl": "Сон", "uz_Latn": "Son", "ru": "Окорок" } },
+      { "id": "brisket", "names": { "uz_Cyrl": "Тўш", "uz_Latn": "Töş", "ru": "Грудинка" } },
+      { "id": "ribs", "names": { "uz_Cyrl": "Қовурға", "uz_Latn": "Qovurğa", "ru": "Рёбра" } },
+      { "id": "fillet", "names": { "uz_Cyrl": "Лаҳм (филе)", "uz_Latn": "Lahm (file)", "ru": "Мякоть (филе)" } },
+      { "id": "shoulder", "names": { "uz_Cyrl": "Курак", "uz_Latn": "Kurak", "ru": "Лопатка" } },
+      { "id": "mixed", "names": { "uz_Cyrl": "Аралаш", "uz_Latn": "Aralaş", "ru": "Ассорти" } }
+    ],
+    "chicken_part": [
+      { "id": "whole", "names": { "uz_Cyrl": "Бутун", "uz_Latn": "Butun", "ru": "Целая тушка" } },
+      { "id": "thigh", "names": { "uz_Cyrl": "Сон", "uz_Latn": "Son", "ru": "Бедро" } },
+      { "id": "breast", "names": { "uz_Cyrl": "Тўш", "uz_Latn": "Töş", "ru": "Грудка" } },
+      { "id": "wings", "names": { "uz_Cyrl": "Қанот", "uz_Latn": "Qanot", "ru": "Крылья" } },
+      { "id": "fillet", "names": { "uz_Cyrl": "Филе", "uz_Latn": "File", "ru": "Филе" } }
+    ],
+    "egg_category": [
+      { "id": "c0", "names": { "uz_Cyrl": "С0 (энг йирик)", "uz_Latn": "S0 (eng yirik)", "ru": "С0 (отборное)" } },
+      { "id": "c1", "names": { "uz_Cyrl": "С1", "uz_Latn": "S1", "ru": "С1" } },
+      { "id": "c2", "names": { "uz_Cyrl": "С2", "uz_Latn": "S2", "ru": "С2" } },
+      { "id": "c3", "names": { "uz_Cyrl": "С3 (майда)", "uz_Latn": "S3 (mayda)", "ru": "С3 (мелкое)" } }
+    ],
+    "milk_kind": [
+      { "id": "natural", "names": { "uz_Cyrl": "Табиий (уй сути)", "uz_Latn": "Tabiiy (uy suti)", "ru": "Натуральное (домашнее)" } },
+      { "id": "pasteurized", "names": { "uz_Cyrl": "Пастеризацияланган", "uz_Latn": "Pasterizatsiyalangan", "ru": "Пастеризованное" } },
+      { "id": "uht", "names": { "uz_Cyrl": "Ультрапастеризацияланган", "uz_Latn": "Ultrapasterizatsiyalangan", "ru": "Ультрапастеризованное" } }
+    ],
+    "oil_refined": [
+      { "id": "refined", "names": { "uz_Cyrl": "Тозаланган", "uz_Latn": "Tozalangan", "ru": "Рафинированное" } },
+      { "id": "unrefined", "names": { "uz_Cyrl": "Тозаланмаган", "uz_Latn": "Tozalanmagan", "ru": "Нерафинированное" } }
+    ],
+    "apple_taste": [
+      { "id": "sweet", "names": { "uz_Cyrl": "Ширин", "uz_Latn": "Şirin", "ru": "Сладкий" } },
+      { "id": "sour", "names": { "uz_Cyrl": "Нордон", "uz_Latn": "Nordon", "ru": "Кислый" } },
+      { "id": "sweet_sour", "names": { "uz_Cyrl": "Ширин-нордон", "uz_Latn": "Şirin-nordon", "ru": "Кисло-сладкий" } }
+    ]
+  },
+  "fields": {
+    "size": { "names": { "uz_Cyrl": "Катталиги", "uz_Latn": "Kattaligi", "ru": "Размер" }, "type": "select", "set": "size3" },
+    "region": { "names": { "uz_Cyrl": "Етиштирилган жойи", "uz_Latn": "Yetiştirilgan joyi", "ru": "Место выращивания" }, "type": "text" },
+    "origin": { "names": { "uz_Cyrl": "Келиб чиқиши", "uz_Latn": "Kelib çiqişi", "ru": "Происхождение" }, "type": "text" },
+    "state": { "names": { "uz_Cyrl": "Ҳолати", "uz_Latn": "Holati", "ru": "Состояние" }, "type": "select", "set": "fresh_frozen", "required": true },
+    "bone": { "names": { "uz_Cyrl": "Суяги", "uz_Latn": "Suyagi", "ru": "Кость" }, "type": "select", "set": "bone", "required": true },
+    "cut": { "names": { "uz_Cyrl": "Қисми", "uz_Latn": "Qismi", "ru": "Часть туши" }, "type": "select", "set": "red_meat_cut", "required": true },
+    "chicken_part": { "names": { "uz_Cyrl": "Қисми", "uz_Latn": "Qismi", "ru": "Часть" }, "type": "select", "set": "chicken_part", "required": true },
+    "slaughter_date": { "names": { "uz_Cyrl": "Сўйилган санаси", "uz_Latn": "Söyilgan sanasi", "ru": "Дата забоя" }, "type": "date" },
+    "grain_size": { "names": { "uz_Cyrl": "Дон катталиги", "uz_Latn": "Don kattaligi", "ru": "Размер зерна" }, "type": "select", "set": "size3" },
+    "broken_pct": { "names": { "uz_Cyrl": "Синиқ дон улуши", "uz_Latn": "Siniq don ulushi", "ru": "Доля дроблёного зерна" }, "type": "number", "unit": "%", "required": true },
+    "egg_category": { "names": { "uz_Cyrl": "Тоифаси", "uz_Latn": "Toifasi", "ru": "Категория" }, "type": "select", "set": "egg_category", "required": true },
+    "count": { "names": { "uz_Cyrl": "Қадоқдаги сони", "uz_Latn": "Qadoqdagi soni", "ru": "Количество в упаковке" }, "type": "number", "unit": "дона", "required": true },
+    "producer": { "names": { "uz_Cyrl": "Ишлаб чиқарувчи", "uz_Latn": "Işlab çiqaruvçi", "ru": "Производитель" }, "type": "text" },
+    "produced_date": { "names": { "uz_Cyrl": "Ишлаб чиқарилган санаси", "uz_Latn": "Işlab çiqarilgan sanasi", "ru": "Дата производства" }, "type": "date" },
+    "best_before": { "names": { "uz_Cyrl": "Яроқлилик муддати", "uz_Latn": "Yaroqlilik muddati", "ru": "Годен до" }, "type": "date", "required": true },
+    "fat_pct": { "names": { "uz_Cyrl": "Ёғлилиги", "uz_Latn": "Yoğliligi", "ru": "Жирность" }, "type": "number", "unit": "%", "required": true },
+    "milk_kind": { "names": { "uz_Cyrl": "Тури", "uz_Latn": "Turi", "ru": "Вид" }, "type": "select", "set": "milk_kind", "required": true },
+    "storage": { "names": { "uz_Cyrl": "Сақлаш шароити", "uz_Latn": "Saqlaş şaroiti", "ru": "Условия хранения" }, "type": "text" },
+    "brand": { "names": { "uz_Cyrl": "Бренди", "uz_Latn": "Brendi", "ru": "Бренд" }, "type": "text", "required": true },
+    "refined": { "names": { "uz_Cyrl": "Тозаланганми", "uz_Latn": "Tozalanganmi", "ru": "Рафинация" }, "type": "select", "set": "oil_refined", "required": true },
+    "taste": { "names": { "uz_Cyrl": "Таъми", "uz_Latn": "Ta'mi", "ru": "Вкус" }, "type": "select", "set": "apple_taste" }
+  },
+  "groups": {
+    "beef": ["cut", "bone", "state", "slaughter_date", "origin"],
+    "mutton": ["cut", "bone", "state", "slaughter_date", "origin"],
+    "chicken": ["chicken_part", "state", "slaughter_date", "producer"],
+    "rice": ["grain_size", "broken_pct", "region"],
+    "chicken_eggs": ["egg_category", "count", "producer", "produced_date", "best_before"],
+    "quail_eggs": ["count", "producer", "produced_date", "best_before"],
+    "milk": ["milk_kind", "fat_pct", "producer", "best_before", "storage"],
+    "cottonseed_oil": ["brand", "refined", "producer", "produced_date"],
+    "sunflower_oil": ["brand", "refined", "producer", "produced_date"],
+    "apple": ["size", "taste", "region"],
+    "onion": ["size", "region"],
+    "potato": ["size", "region"],
+    "carrot": ["size", "region"],
+    "tomato": ["size", "region"]
+  }
+}

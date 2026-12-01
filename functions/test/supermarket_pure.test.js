@@ -338,6 +338,59 @@ check('P17 таксономия расми (эга 2026-12-01): категори
   assert.ok(sm.validateSupermarketTaxonomy(t).errors.includes('IMAGE_URL_INVALID categories[0].imageUrl'));
 });
 
+check('P18 гуруҳ хусусиятлари таърифи (эга 2026-12-01): шакл, турлар, select вариантлари, такрор калит', () => {
+  const N = { uz_Cyrl: 'А', uz_Latn: 'A', ru: 'А' };
+  const t = clone(TAX);
+  const ok = [
+    { key: 'cut', names: N, type: 'select', required: true, options: [{ id: 'leg', names: N }, { id: 'ribs', names: N }] },
+    { key: 'fat_pct', names: N, type: 'number', unit: '%' },
+    { key: 'best_before', names: N, type: 'date', required: true },
+    { key: 'origin', names: N, type: 'text' },
+  ];
+  t.categories[0].groups[0].attrs = ok;
+  assert.ok(sm.validateSupermarketTaxonomy(t).ok, JSON.stringify(sm.validateSupermarketTaxonomy(t).errors));
+  const errs = (attrs) => { const x = clone(TAX); x.categories[0].groups[0].attrs = attrs; return sm.validateSupermarketTaxonomy(x).errors.join('|'); };
+  assert.ok(errs([{ key: 'a1', names: N, type: 'color' }]).includes('ATTR_TYPE_INVALID'));
+  assert.ok(errs([{ key: 'a1', names: N, type: 'select', options: [{ id: 'x1', names: N }] }]).includes('ATTR_OPTIONS_INVALID'), '≥2 вариант');
+  assert.ok(errs([{ key: 'a1', names: N, type: 'text' }, { key: 'a1', names: N, type: 'text' }]).includes('ATTR_KEY_DUPLICATE'));
+  assert.ok(errs([{ key: 'a1', names: N, type: 'text', unit: 'kg' }]).includes('ATTR_UNIT_INVALID'), 'unit фақат number');
+  assert.ok(errs([{ key: 'a1', names: { uz_Cyrl: 'А' }, type: 'text' }]).includes('NAME_MISSING'));
+});
+
+check('P19 таклиф хусусиятлари: нормаллаштириш, мажбурий, номаълум калит, нотўғри қиймат; таърифсиз гуруҳ — null', () => {
+  const N = { uz_Cyrl: 'А', uz_Latn: 'A', ru: 'А' };
+  const defs = [
+    { key: 'cut', names: N, type: 'select', required: true, options: [{ id: 'leg', names: N }, { id: 'ribs', names: N }] },
+    { key: 'fat_pct', names: N, type: 'number', unit: '%' },
+    { key: 'best_before', names: N, type: 'date', required: true },
+    { key: 'origin', names: N, type: 'text' },
+  ];
+  const r = sm.checkOfferAttrs(defs, { cut: 'leg', fat_pct: '3,2', best_before: '2026-12-31', origin: '  Хоразм ' });
+  assert.deepStrictEqual(r, { ok: true, attrs: { cut: 'leg', fat_pct: 3.2, best_before: '2026-12-31', origin: 'Хоразм' }, errors: [] });
+  assert.deepStrictEqual(sm.checkOfferAttrs(defs, { cut: 'leg' }).errors, ['ATTR_REQUIRED best_before']);
+  assert.ok(sm.checkOfferAttrs(defs, { cut: 'neck', best_before: '2026-12-31' }).errors.includes('ATTR_VALUE_INVALID cut'));
+  assert.ok(sm.checkOfferAttrs(defs, { cut: 'leg', best_before: '2026-02-30' }).errors.includes('ATTR_VALUE_INVALID best_before'), 'мавжуд бўлмаган сана');
+  assert.ok(sm.checkOfferAttrs(defs, { cut: 'leg', best_before: '2026-12-31', fat_pct: -1 }).errors.includes('ATTR_VALUE_INVALID fat_pct'));
+  assert.ok(sm.checkOfferAttrs(defs, { cut: 'leg', best_before: '2026-12-31', role: 'admin' }).errors.includes('ATTR_UNKNOWN role'));
+  assert.deepStrictEqual(sm.checkOfferAttrs([], { any: 1 }), { ok: true, attrs: null, errors: [] }, 'таърифсиз гуруҳ');
+  assert.deepStrictEqual(sm.checkOfferAttrs(undefined, undefined), { ok: true, attrs: null, errors: [] });
+  // validateOffer: шакл.
+  const o = { smGroupId: 'beef', smVariety: { id: 'lean', names: N }, stock: 1, smStatus: 'active', price: 1000 };
+  assert.ok(sm.validateOffer({ ...o, smAttrs: { cut: 'leg' } }).ok);
+  assert.ok(sm.validateOffer({ ...o, smAttrs: { cut: { x: 1 } } }).errors.includes('ATTRS_INVALID offer.smAttrs'));
+});
+
+check('P20 attrs маълумот файли: 14 гуруҳ, prod v2 таксономиясига қўйилганда текширувдан ўтади', () => {
+  const { expandAttrs, planAttrs } = require('../tools/sm_apply_attrs');
+  const attrs = expandAttrs(require('../tools/data/supermarket_attrs_v1.json'));
+  assert.strictEqual(Object.keys(attrs).length, 14);
+  const p = planAttrs(require('./fixtures/sm_taxonomy_prod_v2_2026-12-01.json'), attrs);
+  assert.deepStrictEqual([p.problems, p.missing], [[], []]);
+  assert.strictEqual(p.changed.length, 14);
+  assert.deepStrictEqual(attrs.beef.filter((a) => a.required).map((a) => a.key), ['cut', 'bone', 'state']);
+  assert.strictEqual(planAttrs({ categories: p.categories }, attrs).changed.length, 0, 'такрор — ўзгариш йўқ');
+});
+
 const passed = results.filter(Boolean).length;
 console.log(`\n${passed}/${results.length} passed`);
 process.exit(passed === results.length ? 0 : 1);

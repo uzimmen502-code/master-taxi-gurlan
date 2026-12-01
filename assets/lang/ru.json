@@ -6135,7 +6135,7 @@
   "sm_farmer_group_title": "{group} — напрямую от фермеров",
   "sm_farmer_row_caption": "Напрямую от фермеров",
   "sm_farmer_group_note": "Здесь предложения фермеров и хозяйств, заключивших договор с AVA. Каждый фермер сам устанавливает цену — выберите сорт и сравните.",
-  "sm_farmer_others_title": "Другие продавцы",
+  "sm_farmer_others_title": "Другие предложения",
   "sm_farmer_fee": "Сервисный сбор AVA с доставкой ({p} %)",
   "sm_farmer_seller_line": "Продавец: {farm}",
   "sm_farmer_harvest": "Урожай: {year}",

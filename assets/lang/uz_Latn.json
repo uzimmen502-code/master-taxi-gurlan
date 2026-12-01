@@ -6135,7 +6135,7 @@
   "sm_farmer_group_title": "{group} — dehqondan töğridan-töğri",
   "sm_farmer_row_caption": "Dehqondan töğridan-töğri",
   "sm_farmer_group_note": "Bu yerda AVA bilan şartnoma tuzgan dehqon va xöjaliklarning takliflari. Narxni har bir dehqon özi belgilaydi — navni tanlang va soliştiring.",
-  "sm_farmer_others_title": "Boşqa sotuvçilar",
+  "sm_farmer_others_title": "Boşqa takliflar",
   "sm_farmer_fee": "AVA xizmat haqi, yetkaziş bilan ({p} %)",
   "sm_farmer_seller_line": "Sotuvçi: {farm}",
   "sm_farmer_harvest": "Hosil: {year}",

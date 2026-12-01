@@ -6135,7 +6135,7 @@
   "sm_farmer_group_title": "{group} — деҳқондан тўғридан-тўғри",
   "sm_farmer_row_caption": "Деҳқондан тўғридан-тўғри",
   "sm_farmer_group_note": "Бу ерда AVA билан шартнома тузган деҳқон ва хўжаликларнинг таклифлари. Нархни ҳар бир деҳқон ўзи белгилайди — навни танланг ва солиштиринг.",
-  "sm_farmer_others_title": "Бошқа сотувчилар",
+  "sm_farmer_others_title": "Бошқа таклифлар",
   "sm_farmer_fee": "AVA хизмат ҳақи, етказиш билан ({p} %)",
   "sm_farmer_seller_line": "Сотувчи: {farm}",
   "sm_farmer_harvest": "Ҳосил: {year}",

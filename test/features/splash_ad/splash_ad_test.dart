@@ -60,6 +60,7 @@ SplashAd _ad({
   String linkUrl = '',
   bool house = false,
   Map<String, String> imageUrls = const {},
+  bool paid = false,
 }) =>
     SplashAd(
       id: id,
@@ -74,6 +75,7 @@ SplashAd _ad({
       weight: weight,
       house: house,
       imageUrls: imageUrls,
+      paid: paid,
     );
 
 Widget _app({
@@ -697,6 +699,27 @@ void main() {
       await t.tap(find.byKey(AppLaunchSplash.imageKey));
       await t.pump();
       expect([adv, opened], [1, null]);
+    });
+  });
+
+  // Эга 2026-12-01: «ҳозирги келишган қоидамиз илова юкланишидаги банерга тааллуқли, бу ягона қоида».
+  group('Ягона жой — пуллик реклама бор вақтда фақат у', () {
+    test('пуллик бор — фақат пуллик (админ ва намуна йўқ); пуллик йўқ — админ; у ҳам йўқ — намуна', () {
+      final paid = _ad(id: 'p', paid: true, weight: 12000000);
+      final admin = _ad(id: 'a', weight: 5);
+      final house = _ad(id: 'h', house: true);
+      List<String> pick(List<SplashAd> l) => SplashAd.preferPaid<SplashAd>(l, (a) => a).map((a) => a.id).toList();
+      expect(pick([admin, paid, house]), ['p']);
+      expect(pick([admin, house]), ['a']);
+      expect(pick([house]), ['h']);
+      expect(pick(const []), isEmpty);
+    });
+
+    test('paid белгиси кешда сақланади (эски кеш — пуллик эмас)', () {
+      final a = _ad(id: 'p', paid: true);
+      expect(SplashAd.fromCacheMap(a.toCacheMap())!.paid, isTrue);
+      expect(SplashAd.fromCacheMap(_ad(id: 'x').toCacheMap())!.paid, isFalse);
+      expect(a.forLang('ru').paid, isTrue);
     });
   });
 

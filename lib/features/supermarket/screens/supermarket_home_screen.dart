@@ -14,6 +14,7 @@ import '../widgets/sm_showcase_widgets.dart';
 import '../widgets/sm_widgets.dart';
 import 'sm_cart_screen.dart';
 import 'sm_group_screen.dart';
+import 'sm_mixed_category_screen.dart';
 import 'sm_order_history_screen.dart';
 import 'sm_products_screen.dart';
 import 'sm_basket_screen.dart';
@@ -129,7 +130,11 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
 
   void _openDepartment(SmDepartment d) {
     if (d.isOpen) {
-      _push(SmProductsScreen(controller: _c, department: d));
+      final mixed = _c.taxonomy.departmentMixed(d);
+      _push(mixed != null
+          ? SmMixedCategoryScreen(
+              controller: _c, category: mixed, title: smDepartmentName(context, d, context.contentLang))
+          : SmProductsScreen(controller: _c, department: d));
       return;
     }
     ScaffoldMessenger.of(context)

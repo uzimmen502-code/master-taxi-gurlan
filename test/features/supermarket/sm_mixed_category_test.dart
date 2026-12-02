@@ -5,6 +5,7 @@ import 'package:ava_gurlan/features/supermarket/domain/sm_showcase.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_taxonomy.dart';
 import 'package:ava_gurlan/features/supermarket/screens/sm_mixed_category_screen.dart';
 import 'package:ava_gurlan/features/supermarket/screens/sm_products_screen.dart';
+import 'package:ava_gurlan/features/supermarket/screens/supermarket_home_screen.dart';
 import 'package:ava_gurlan/features/supermarket/supermarket_controller.dart';
 import 'package:ava_gurlan/features/supermarket/widgets/sm_showcase_widgets.dart';
 import 'package:flutter/material.dart';
@@ -88,6 +89,65 @@ void main() {
       expect(smGroupsWithOffers(cat, by).map((g) => g.id), ['soap', 'toothpaste'], reason: 'дезодорантда таклиф йўқ');
       final s = smCategorySummary(cat, by);
       expect([s.count, s.cheapest], [4, 4000]);
+    });
+  });
+
+  group('йўналиш бутунича аралаш (эга 2026-12-02)', () {
+    test('ҳамма категорияси аралаш — битта виртуал категория, гуруҳлар тартибда', () {
+      final d = _tx.departments.firstWhere((x) => x.id == 'hygiene_kids');
+      final m = _tx.departmentMixed(d)!;
+      expect(m.id, 'dept_hygiene_kids');
+      expect(m.mixed, isTrue);
+      expect(m.groups.map((g) => g.id), ['soap', 'toothpaste', 'deodorant', 'diapers']);
+    });
+
+    test('аралаш бўлмаган категорияси бор (Озиқ-овқат) ва бўш йўналиш — null', () {
+      expect(_tx.departmentMixed(_tx.departments.firstWhere((x) => x.id == 'food')), isNull);
+      expect(_tx.departmentMixed(_tx.departments.firstWhere((x) => x.id == 'perfume')), isNull);
+      final tx = SmTaxonomy.fromMap({
+        'categories': [
+          {'id': 'personal_hygiene', 'order': 1, 'icon': 'h', 'mixed': true, 'names': _n('Г'), 'groups': [_g('soap', 'С')]},
+          {'id': 'misc', 'order': 2, 'icon': 'm', 'names': _n('Аралаш эмас'), 'groups': [_g('x', 'Х')]},
+        ],
+        'departments': [
+          {'id': 'd', 'order': 0, 'names': _n('Д'), 'categoryIds': ['personal_hygiene', 'misc']},
+        ],
+      });
+      expect(tx.departmentMixed(tx.departments.single), isNull, reason: 'битта категория аралаш эмас — эски экран');
+    });
+
+    testWidgets('бош экрандан йўналиш — категория плиткасисиз, иккала категория таклифлари битта рўйхатда', (t) async {
+      await t.binding.setSurfaceSize(const Size(420, 2400));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final c = SupermarketController(api: FakeSupermarketApi())
+        ..setCatalogForTest(_tx, [..._offers, _o('d1', 'diapers', 90000, name: 'Тагликлар')], access: const SmAccess(allowed: true));
+      await t.pumpWidget(_app(SupermarketHomeScreen(controller: c)));
+      await t.pumpAndSettle();
+      await t.tap(_k('sm_dept_hygiene_kids'));
+      await t.pumpAndSettle();
+      expect(find.byType(SmMixedCategoryScreen), findsOneWidget);
+      expect(find.byType(SmProductsScreen), findsNothing);
+      expect(_k('sm_tile_cat_personal_hygiene'), findsNothing, reason: 'категория плиткаси йўқ');
+      final ids = t.widgetList<SmShowcaseOfferCard>(find.byType(SmShowcaseOfferCard)).map((w) => w.offer.id).toSet();
+      expect(ids, {'s1', 's2', 't1', 't2', 'd1'});
+      expect(_k('sm_mixed_group_diapers'), findsOneWidget);
+      expect(_k('sm_mixed_group_deodorant'), findsNothing, reason: 'таклифсиз гуруҳ чипи йўқ');
+      await t.ensureVisible(_k('sm_mixed_group_diapers')); // чиплар ёнга сурилади
+      await t.pumpAndSettle();
+      await t.tap(_k('sm_mixed_group_diapers'));
+      await t.pumpAndSettle();
+      expect(t.widgetList<SmShowcaseOfferCard>(find.byType(SmShowcaseOfferCard)).map((w) => w.offer.id), ['d1']);
+    });
+
+    testWidgets('Озиқ-овқат — эски экран (гуруҳ плиткалари)', (t) async {
+      await t.binding.setSurfaceSize(const Size(420, 2400));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      await t.pumpWidget(_app(SupermarketHomeScreen(controller: _ctl())));
+      await t.pumpAndSettle();
+      await t.tap(_k('sm_dept_food'));
+      await t.pumpAndSettle();
+      expect(find.byType(SmProductsScreen), findsOneWidget);
+      expect(find.byType(SmMixedCategoryScreen), findsNothing);
     });
   });
 

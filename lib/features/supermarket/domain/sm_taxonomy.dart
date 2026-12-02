@@ -338,6 +338,23 @@ class SmTaxonomy {
     return [for (final c in categories) if (ids.contains(c.id)) c];
   }
 
+  /// Эга 2026-12-02 («қайта бўлма, аралашиб турсин»): йўналишнинг БАРЧА категориялари аралаш бўлса — йўналиш
+  /// очилганда категория плиткалари йўқ, барча гуруҳлар битта аралаш рўйхатда (виртуал категория `dept_<id>`).
+  /// Аралаш бўлмаган категорияси бор йўналиш (Озиқ-овқат) — `null`.
+  SmCategory? departmentMixed(SmDepartment d) {
+    final cats = categoriesOf(d);
+    if (cats.isEmpty || cats.any((c) => !c.mixed)) return null;
+    return SmCategory(
+      id: 'dept_${d.id}',
+      order: d.order,
+      icon: d.icon,
+      names: d.names,
+      imageUrl: d.imageUrl,
+      mixed: true,
+      groups: List.unmodifiable([for (final c in cats) ...c.groups]),
+    );
+  }
+
   SmGroup? group(String id) => _groups[id];
 
   SmCategory? category(String id) {

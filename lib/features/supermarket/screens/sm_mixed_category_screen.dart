@@ -16,10 +16,13 @@ import 'supermarket_home_screen.dart';
 /// рўйхатда; тепада гуруҳ чиплари (фақат таклифи борлари), қидирув ва нарх саралаши фақат шу категория ичида.
 /// Ҳамкор эса аниқ гуруҳни танлайди — карточкада кичик гуруҳ номи.
 class SmMixedCategoryScreen extends StatefulWidget {
-  const SmMixedCategoryScreen({super.key, required this.controller, required this.category, this.initialGroupId});
+  const SmMixedCategoryScreen({super.key, required this.controller, required this.category, this.initialGroupId, this.title});
 
   final SupermarketController controller;
   final SmCategory category;
+
+  /// Йўналиш бутунича очилганда ([SmTaxonomy.departmentMixed]) — йўналиш номи; `null` — категория номи.
+  final String? title;
 
   /// Қидирувдан гуруҳ босилганда — шу чип танланган ҳолда очилади.
   final String? initialGroupId;
@@ -60,7 +63,7 @@ class _SmMixedCategoryScreenState extends State<SmMixedCategoryScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(cat.name(lang), maxLines: 1, overflow: TextOverflow.ellipsis),
+                Text(widget.title ?? cat.name(lang), maxLines: 1, overflow: TextOverflow.ellipsis),
                 if (n > 0)
                   Text(context.tr('sm_offers_count').replaceAll('{n}', '$n'),
                       key: const ValueKey('sm_mixed_subtitle'),

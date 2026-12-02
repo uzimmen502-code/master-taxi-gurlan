@@ -20,6 +20,7 @@ import 'package:ava_gurlan/features/supermarket/screens/sm_cart_screen.dart';
 import 'package:ava_gurlan/features/supermarket/screens/sm_category_screen.dart';
 import 'package:ava_gurlan/features/supermarket/screens/sm_checkout_screen.dart';
 import 'package:ava_gurlan/features/supermarket/screens/sm_group_screen.dart';
+import 'package:ava_gurlan/features/supermarket/screens/sm_mixed_category_screen.dart';
 import 'package:ava_gurlan/features/supermarket/screens/supermarket_home_screen.dart';
 import 'package:ava_gurlan/features/supermarket/supermarket_controller.dart';
 import 'package:ava_gurlan/features/supermarket/widgets/sm_order_cancel_bar.dart';
@@ -301,6 +302,44 @@ void main() {
 
   testWidgets('sm_home', (t) async {
     await _shoot(t, 'sm_home', SupermarketHomeScreen(controller: _controller()), stops: const ['top', 'bottom']);
+  }, skip: !_enabled);
+
+  // Эга 2026-12-02: аралаш йўналиш очилганда категория плиткаси йўқ — битта рўйхат, гуруҳ чиплари.
+  testWidgets('sm_dept_mixed', (t) async {
+    final tx = SmTaxonomy.fromMap({
+      'version': 1,
+      'categories': [
+        for (final (i, id, c, groups) in [
+          (1, 'personal_hygiene', 'Шахсий гигиена', [('soap_bar', 'Совунлар'), ('shampoo', 'Шампунь ва кондиционерлар'), ('toothpaste', 'Тиш пасталари')]),
+          (2, 'baby_care', 'Болалар парвариши', [('diapers', 'Болалар тагликлари'), ('baby_wipes', 'Болалар нам салфеткалари')]),
+        ])
+          {
+            'id': id,
+            'order': i,
+            'icon': 'household',
+            'mixed': true,
+            'names': _n(c, c, c),
+            'groups': [
+              for (final (j, (gid, name)) in groups.indexed)
+                {'id': gid, 'order': j, 'names': _n(name, name, name), 'unit': 'piece', 'step': 1, 'weighed': false, 'synonyms': <String>[]},
+            ],
+          },
+      ],
+      'departments': [
+        {'id': 'hygiene_kids', 'order': 0, 'names': _n('Шахсий гигиена', 'Şaxsiy gigiyena', 'Личная гигиена'), 'categoryIds': ['personal_hygiene', 'baby_care']},
+      ],
+    });
+    SmOffer p(String id, String g, String name, int price) => _o(id, g, name, price, unit: 'piece', step: 1, weighed: false);
+    final c = SupermarketController(api: FakeSupermarketApi(access: _access))
+      ..setCatalogForTest(tx, [
+        p('h1', 'soap_bar', 'Совун, 90 г', 7000),
+        p('h2', 'shampoo', 'Шампунь, 400 мл', 32000),
+        p('h3', 'toothpaste', 'Тиш пастаси, 100 мл', 15000),
+        p('h4', 'diapers', 'Тагликлар, 4-ўлчам, 40 дона', 95000),
+        p('h5', 'baby_wipes', 'Болалар нам салфеткаси, 72 дона', 14000),
+      ], access: _access);
+    await _shoot(t, 'sm_dept_mixed',
+        SmMixedCategoryScreen(controller: c, category: tx.departmentMixed(tx.departments.single)!, title: 'Шахсий гигиена'));
   }, skip: !_enabled);
 
   testWidgets('sm_category', (t) async {

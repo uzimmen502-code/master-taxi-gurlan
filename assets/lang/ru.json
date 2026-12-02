@@ -7272,5 +7272,8 @@
   "smpr_edit": "Изменить данные",
   "home_create_sm_partner": "Стать партнёром AVA",
   "home_create_sm_partner_sub": "Продавайте свои товары в AVA Супермаркете",
-  "ship_locate_short": "Определить по GPS"
+  "ship_locate_short": "Определить по GPS",
+  "smimp_err_attr_required": "Не заполнена обязательная характеристика {col}",
+  "smimp_err_attr_value_invalid": "Неверное значение характеристики {col}",
+  "smimp_err_attrs_invalid": "Неверные характеристики"
 }

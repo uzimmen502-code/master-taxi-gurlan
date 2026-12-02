@@ -61,4 +61,18 @@ void main() {
       expect(RegExp('[а-яА-ЯёЁ]').hasMatch('${l[k]}'), isFalse, reason: 'uz_Latn кирилл: $k');
     }
   });
+
+  test('хусусият хатоси (эга 2026-12-03): матнда устун [attr_<калит>]; калитсиз — устунсиз', () {
+    String tr(String k) => {
+          'smimp_err_attr_required': 'Мажбурий хусусият бўш {col}',
+          'smimp_err_attr_value_invalid': 'Хусусият қиймати нотўғри {col}',
+          'smimp_err_price_required': 'Нарх йўқ',
+        }[k] ??
+        k;
+    expect(smImportErrorsText(['ATTR_REQUIRED volume_ml'], tr), 'Мажбурий хусусият бўш [attr_volume_ml]');
+    expect(smImportErrorsText(['ATTR_VALUE_INVALID cleaner_form', 'PRICE_REQUIRED'], tr),
+        'Хусусият қиймати нотўғри [attr_cleaner_form], Нарх йўқ');
+    expect(smImportErrorsText(['ATTR_REQUIRED'], tr), 'Мажбурий хусусият бўш');
+    expect(smImportErrorsText(['ATTR_REQUIRED Bad!'], tr), 'Мажбурий хусусият бўш', reason: 'нотўғри калит кўрсатилмайди');
+  });
 }

@@ -1,0 +1,1565 @@
+{
+  "_comment": "Эга 2026-12-03 «тасдиқлайман»: озиқ-овқат бўлмаган гуруҳлар хусусиятлари (PROPOSED → тасдиқланган). Мажбурийлари — фақат ҳажм/сон/ўлчам (солиштириш учун). Бренд — «Тури» (smVariety) майдонида. Ёзувчи — tools/sm_apply_attrs.js --data supermarket_attrs_nonfood_v1.json.",
+  "sets": {
+    "wash_method": [
+      {
+        "id": "hand",
+        "names": {
+          "uz_Cyrl": "Қўлда",
+          "uz_Latn": "Qölda",
+          "ru": "Ручная стирка"
+        }
+      },
+      {
+        "id": "auto",
+        "names": {
+          "uz_Cyrl": "Автомат",
+          "uz_Latn": "Avtomat",
+          "ru": "Автомат"
+        }
+      },
+      {
+        "id": "universal",
+        "names": {
+          "uz_Cyrl": "Универсал",
+          "uz_Latn": "Universal",
+          "ru": "Универсальное"
+        }
+      }
+    ],
+    "laundry_kind": [
+      {
+        "id": "white",
+        "names": {
+          "uz_Cyrl": "Оқ кир",
+          "uz_Latn": "Oq kir",
+          "ru": "Белое бельё"
+        }
+      },
+      {
+        "id": "color",
+        "names": {
+          "uz_Cyrl": "Рангли кир",
+          "uz_Latn": "Rangli kir",
+          "ru": "Цветное бельё"
+        }
+      },
+      {
+        "id": "universal",
+        "names": {
+          "uz_Cyrl": "Универсал",
+          "uz_Latn": "Universal",
+          "ru": "Универсальное"
+        }
+      },
+      {
+        "id": "baby",
+        "names": {
+          "uz_Cyrl": "Болалар кийими",
+          "uz_Latn": "Bolalar kiyimi",
+          "ru": "Детское бельё"
+        }
+      }
+    ],
+    "cleaner_form": [
+      {
+        "id": "gel",
+        "names": {
+          "uz_Cyrl": "Гель",
+          "uz_Latn": "Gel",
+          "ru": "Гель"
+        }
+      },
+      {
+        "id": "liquid",
+        "names": {
+          "uz_Cyrl": "Суюқ",
+          "uz_Latn": "Suyuq",
+          "ru": "Жидкость"
+        }
+      },
+      {
+        "id": "spray",
+        "names": {
+          "uz_Cyrl": "Спрей",
+          "uz_Latn": "Sprey",
+          "ru": "Спрей"
+        }
+      },
+      {
+        "id": "powder",
+        "names": {
+          "uz_Cyrl": "Кукун",
+          "uz_Latn": "Kukun",
+          "ru": "Порошок"
+        }
+      }
+    ],
+    "freshener_form": [
+      {
+        "id": "spray",
+        "names": {
+          "uz_Cyrl": "Спрей",
+          "uz_Latn": "Sprey",
+          "ru": "Спрей"
+        }
+      },
+      {
+        "id": "auto",
+        "names": {
+          "uz_Cyrl": "Автомат",
+          "uz_Latn": "Avtomat",
+          "ru": "Автоматический"
+        }
+      },
+      {
+        "id": "gel",
+        "names": {
+          "uz_Cyrl": "Гель",
+          "uz_Latn": "Gel",
+          "ru": "Гель"
+        }
+      }
+    ],
+    "skin_type": [
+      {
+        "id": "normal",
+        "names": {
+          "uz_Cyrl": "Оддий",
+          "uz_Latn": "Oddiy",
+          "ru": "Нормальная"
+        }
+      },
+      {
+        "id": "dry",
+        "names": {
+          "uz_Cyrl": "Қуруқ",
+          "uz_Latn": "Quruq",
+          "ru": "Сухая"
+        }
+      },
+      {
+        "id": "oily",
+        "names": {
+          "uz_Cyrl": "Ёғли",
+          "uz_Latn": "Yoğli",
+          "ru": "Жирная"
+        }
+      },
+      {
+        "id": "all",
+        "names": {
+          "uz_Cyrl": "Ҳамма учун",
+          "uz_Latn": "Hamma uçun",
+          "ru": "Для всех типов"
+        }
+      }
+    ],
+    "for_whom": [
+      {
+        "id": "men",
+        "names": {
+          "uz_Cyrl": "Эркаклар",
+          "uz_Latn": "Erkaklar",
+          "ru": "Мужчины"
+        }
+      },
+      {
+        "id": "women",
+        "names": {
+          "uz_Cyrl": "Аёллар",
+          "uz_Latn": "Ayollar",
+          "ru": "Женщины"
+        }
+      },
+      {
+        "id": "all",
+        "names": {
+          "uz_Cyrl": "Ҳамма",
+          "uz_Latn": "Hamma",
+          "ru": "Унисекс"
+        }
+      }
+    ],
+    "age_group": [
+      {
+        "id": "adult",
+        "names": {
+          "uz_Cyrl": "Катталар",
+          "uz_Latn": "Kattalar",
+          "ru": "Взрослые"
+        }
+      },
+      {
+        "id": "kids",
+        "names": {
+          "uz_Cyrl": "Болалар",
+          "uz_Latn": "Bolalar",
+          "ru": "Дети"
+        }
+      }
+    ],
+    "hardness": [
+      {
+        "id": "soft",
+        "names": {
+          "uz_Cyrl": "Юмшоқ",
+          "uz_Latn": "Yumşoq",
+          "ru": "Мягкая"
+        }
+      },
+      {
+        "id": "medium",
+        "names": {
+          "uz_Cyrl": "Ўртача",
+          "uz_Latn": "Örtaça",
+          "ru": "Средняя"
+        }
+      },
+      {
+        "id": "hard",
+        "names": {
+          "uz_Cyrl": "Қаттиқ",
+          "uz_Latn": "Qattiq",
+          "ru": "Жёсткая"
+        }
+      }
+    ],
+    "deo_form": [
+      {
+        "id": "spray",
+        "names": {
+          "uz_Cyrl": "Спрей",
+          "uz_Latn": "Sprey",
+          "ru": "Спрей"
+        }
+      },
+      {
+        "id": "roll",
+        "names": {
+          "uz_Cyrl": "Роликли",
+          "uz_Latn": "Rolikli",
+          "ru": "Роликовый"
+        }
+      },
+      {
+        "id": "stick",
+        "names": {
+          "uz_Cyrl": "Қаттиқ",
+          "uz_Latn": "Qattiq",
+          "ru": "Твёрдый"
+        }
+      }
+    ],
+    "shaving_kind": [
+      {
+        "id": "razor",
+        "names": {
+          "uz_Cyrl": "Устара",
+          "uz_Latn": "Ustara",
+          "ru": "Бритва"
+        }
+      },
+      {
+        "id": "foam",
+        "names": {
+          "uz_Cyrl": "Кўпик",
+          "uz_Latn": "Köpik",
+          "ru": "Пена"
+        }
+      },
+      {
+        "id": "gel",
+        "names": {
+          "uz_Cyrl": "Гель",
+          "uz_Latn": "Gel",
+          "ru": "Гель"
+        }
+      }
+    ],
+    "diaper_size": [
+      {
+        "id": "nb",
+        "names": {
+          "uz_Cyrl": "NB (янги туғилган)",
+          "uz_Latn": "NB (yangi tuğilgan)",
+          "ru": "NB (новорождённые)"
+        }
+      },
+      {
+        "id": "size1",
+        "names": {
+          "uz_Cyrl": "1",
+          "uz_Latn": "1",
+          "ru": "1"
+        }
+      },
+      {
+        "id": "size2",
+        "names": {
+          "uz_Cyrl": "2",
+          "uz_Latn": "2",
+          "ru": "2"
+        }
+      },
+      {
+        "id": "size3",
+        "names": {
+          "uz_Cyrl": "3",
+          "uz_Latn": "3",
+          "ru": "3"
+        }
+      },
+      {
+        "id": "size4",
+        "names": {
+          "uz_Cyrl": "4",
+          "uz_Latn": "4",
+          "ru": "4"
+        }
+      },
+      {
+        "id": "size5",
+        "names": {
+          "uz_Cyrl": "5",
+          "uz_Latn": "5",
+          "ru": "5"
+        }
+      },
+      {
+        "id": "size6",
+        "names": {
+          "uz_Cyrl": "6",
+          "uz_Latn": "6",
+          "ru": "6"
+        }
+      }
+    ],
+    "pacifier_material": [
+      {
+        "id": "silicone",
+        "names": {
+          "uz_Cyrl": "Силикон",
+          "uz_Latn": "Silikon",
+          "ru": "Силикон"
+        }
+      },
+      {
+        "id": "latex",
+        "names": {
+          "uz_Cyrl": "Латекс",
+          "uz_Latn": "Lateks",
+          "ru": "Латекс"
+        }
+      }
+    ],
+    "ply": [
+      {
+        "id": "ply1",
+        "names": {
+          "uz_Cyrl": "1 қатлам",
+          "uz_Latn": "1 qatlam",
+          "ru": "1 слой"
+        }
+      },
+      {
+        "id": "ply2",
+        "names": {
+          "uz_Cyrl": "2 қатлам",
+          "uz_Latn": "2 qatlam",
+          "ru": "2 слоя"
+        }
+      },
+      {
+        "id": "ply3",
+        "names": {
+          "uz_Cyrl": "3 қатлам",
+          "uz_Latn": "3 qatlam",
+          "ru": "3 слоя"
+        }
+      }
+    ],
+    "tableware_kind": [
+      {
+        "id": "plates",
+        "names": {
+          "uz_Cyrl": "Ликопча",
+          "uz_Latn": "Likopça",
+          "ru": "Тарелки"
+        }
+      },
+      {
+        "id": "cups",
+        "names": {
+          "uz_Cyrl": "Стакан",
+          "uz_Latn": "Stakan",
+          "ru": "Стаканы"
+        }
+      },
+      {
+        "id": "cutlery",
+        "names": {
+          "uz_Cyrl": "Қошиқ-санчқи",
+          "uz_Latn": "Qoşiq-sançqi",
+          "ru": "Приборы"
+        }
+      }
+    ],
+    "cookware_material": [
+      {
+        "id": "cast_iron",
+        "names": {
+          "uz_Cyrl": "Чўян",
+          "uz_Latn": "Çöyan",
+          "ru": "Чугун"
+        }
+      },
+      {
+        "id": "aluminium",
+        "names": {
+          "uz_Cyrl": "Алюмин",
+          "uz_Latn": "Alyumin",
+          "ru": "Алюминий"
+        }
+      },
+      {
+        "id": "stainless",
+        "names": {
+          "uz_Cyrl": "Зангламас пўлат",
+          "uz_Latn": "Zanglamas pölat",
+          "ru": "Нержавеющая сталь"
+        }
+      },
+      {
+        "id": "ceramic",
+        "names": {
+          "uz_Cyrl": "Сопол",
+          "uz_Latn": "Sopol",
+          "ru": "Керамика"
+        }
+      }
+    ],
+    "pan_coating": [
+      {
+        "id": "teflon",
+        "names": {
+          "uz_Cyrl": "Тефлон",
+          "uz_Latn": "Teflon",
+          "ru": "Тефлон"
+        }
+      },
+      {
+        "id": "granite",
+        "names": {
+          "uz_Cyrl": "Гранит",
+          "uz_Latn": "Granit",
+          "ru": "Гранит"
+        }
+      },
+      {
+        "id": "cast_iron",
+        "names": {
+          "uz_Cyrl": "Чўян",
+          "uz_Latn": "Çöyan",
+          "ru": "Чугун"
+        }
+      },
+      {
+        "id": "steel",
+        "names": {
+          "uz_Cyrl": "Пўлат",
+          "uz_Latn": "Pölat",
+          "ru": "Сталь"
+        }
+      }
+    ],
+    "dish_material": [
+      {
+        "id": "porcelain",
+        "names": {
+          "uz_Cyrl": "Чинни",
+          "uz_Latn": "Çinni",
+          "ru": "Фарфор"
+        }
+      },
+      {
+        "id": "glass",
+        "names": {
+          "uz_Cyrl": "Шиша",
+          "uz_Latn": "Şişa",
+          "ru": "Стекло"
+        }
+      },
+      {
+        "id": "ceramic",
+        "names": {
+          "uz_Cyrl": "Керамика",
+          "uz_Latn": "Keramika",
+          "ru": "Керамика"
+        }
+      },
+      {
+        "id": "plastic",
+        "names": {
+          "uz_Cyrl": "Пластик",
+          "uz_Latn": "Plastik",
+          "ru": "Пластик"
+        }
+      }
+    ],
+    "board_material": [
+      {
+        "id": "wood",
+        "names": {
+          "uz_Cyrl": "Ёғоч",
+          "uz_Latn": "Yoğoç",
+          "ru": "Дерево"
+        }
+      },
+      {
+        "id": "plastic",
+        "names": {
+          "uz_Cyrl": "Пластик",
+          "uz_Latn": "Plastik",
+          "ru": "Пластик"
+        }
+      },
+      {
+        "id": "glass",
+        "names": {
+          "uz_Cyrl": "Шиша",
+          "uz_Latn": "Şişa",
+          "ru": "Стекло"
+        }
+      }
+    ],
+    "scale_kind": [
+      {
+        "id": "electronic",
+        "names": {
+          "uz_Cyrl": "Электрон",
+          "uz_Latn": "Elektron",
+          "ru": "Электронные"
+        }
+      },
+      {
+        "id": "mechanical",
+        "names": {
+          "uz_Cyrl": "Механик",
+          "uz_Latn": "Mexanik",
+          "ru": "Механические"
+        }
+      }
+    ],
+    "glove_size": [
+      {
+        "id": "size_s",
+        "names": {
+          "uz_Cyrl": "S",
+          "uz_Latn": "S",
+          "ru": "S"
+        }
+      },
+      {
+        "id": "size_m",
+        "names": {
+          "uz_Cyrl": "M",
+          "uz_Latn": "M",
+          "ru": "M"
+        }
+      },
+      {
+        "id": "size_l",
+        "names": {
+          "uz_Cyrl": "L",
+          "uz_Latn": "L",
+          "ru": "L"
+        }
+      },
+      {
+        "id": "size_xl",
+        "names": {
+          "uz_Cyrl": "XL",
+          "uz_Latn": "XL",
+          "ru": "XL"
+        }
+      }
+    ],
+    "textile_material": [
+      {
+        "id": "cotton",
+        "names": {
+          "uz_Cyrl": "Пахта",
+          "uz_Latn": "Paxta",
+          "ru": "Хлопок"
+        }
+      },
+      {
+        "id": "bamboo",
+        "names": {
+          "uz_Cyrl": "Бамбук",
+          "uz_Latn": "Bambuk",
+          "ru": "Бамбук"
+        }
+      },
+      {
+        "id": "microfiber",
+        "names": {
+          "uz_Cyrl": "Микрофибра",
+          "uz_Latn": "Mikrofibra",
+          "ru": "Микрофибра"
+        }
+      }
+    ],
+    "bed_size": [
+      {
+        "id": "single",
+        "names": {
+          "uz_Cyrl": "1,5 кишилик",
+          "uz_Latn": "1,5 kişilik",
+          "ru": "1,5-спальное"
+        }
+      },
+      {
+        "id": "double",
+        "names": {
+          "uz_Cyrl": "2 кишилик",
+          "uz_Latn": "2 kişilik",
+          "ru": "2-спальное"
+        }
+      },
+      {
+        "id": "euro",
+        "names": {
+          "uz_Cyrl": "Евро",
+          "uz_Latn": "Yevro",
+          "ru": "Евро"
+        }
+      }
+    ],
+    "filler": [
+      {
+        "id": "cotton",
+        "names": {
+          "uz_Cyrl": "Пахта",
+          "uz_Latn": "Paxta",
+          "ru": "Хлопок"
+        }
+      },
+      {
+        "id": "wool",
+        "names": {
+          "uz_Cyrl": "Жун",
+          "uz_Latn": "Jun",
+          "ru": "Шерсть"
+        }
+      },
+      {
+        "id": "synthetic",
+        "names": {
+          "uz_Cyrl": "Синтепон",
+          "uz_Latn": "Sintepon",
+          "ru": "Синтепон"
+        }
+      }
+    ],
+    "yes_no": [
+      {
+        "id": "yes",
+        "names": {
+          "uz_Cyrl": "Бор",
+          "uz_Latn": "Bor",
+          "ru": "Есть"
+        }
+      },
+      {
+        "id": "no",
+        "names": {
+          "uz_Cyrl": "Йўқ",
+          "uz_Latn": "Yöq",
+          "ru": "Нет"
+        }
+      }
+    ]
+  },
+  "fields": {
+    "net_amount": {
+      "names": {
+        "uz_Cyrl": "Миқдори (кг, л ёки дона)",
+        "uz_Latn": "Miqdori (kg, l yoki dona)",
+        "ru": "Количество (кг, л или шт.)"
+      },
+      "type": "text",
+      "required": true
+    },
+    "volume_ml": {
+      "names": {
+        "uz_Cyrl": "Ҳажми",
+        "uz_Latn": "Hajmi",
+        "ru": "Объём"
+      },
+      "type": "number",
+      "unit": "мл",
+      "required": true
+    },
+    "volume_ml_opt": {
+      "names": {
+        "uz_Cyrl": "Ҳажми",
+        "uz_Latn": "Hajmi",
+        "ru": "Объём"
+      },
+      "type": "number",
+      "unit": "мл"
+    },
+    "volume_l": {
+      "names": {
+        "uz_Cyrl": "Ҳажми",
+        "uz_Latn": "Hajmi",
+        "ru": "Объём"
+      },
+      "type": "number",
+      "unit": "л",
+      "required": true
+    },
+    "volume_l_opt": {
+      "names": {
+        "uz_Cyrl": "Ҳажми",
+        "uz_Latn": "Hajmi",
+        "ru": "Объём"
+      },
+      "type": "number",
+      "unit": "л"
+    },
+    "weight_g": {
+      "names": {
+        "uz_Cyrl": "Оғирлиги",
+        "uz_Latn": "Oğirligi",
+        "ru": "Вес"
+      },
+      "type": "number",
+      "unit": "г",
+      "required": true
+    },
+    "amount_mlg": {
+      "names": {
+        "uz_Cyrl": "Ҳажми / оғирлиги (мл ёки г)",
+        "uz_Latn": "Hajmi / oğirligi (ml yoki g)",
+        "ru": "Объём / вес (мл или г)"
+      },
+      "type": "text",
+      "required": true
+    },
+    "count_pcs": {
+      "names": {
+        "uz_Cyrl": "Сони",
+        "uz_Latn": "Soni",
+        "ru": "Количество"
+      },
+      "type": "number",
+      "unit": "дона",
+      "required": true
+    },
+    "set_count": {
+      "names": {
+        "uz_Cyrl": "Сони (тўпламда)",
+        "uz_Latn": "Soni (töplamda)",
+        "ru": "Количество в наборе"
+      },
+      "type": "number",
+      "unit": "дона"
+    },
+    "amount_text": {
+      "names": {
+        "uz_Cyrl": "Сони ёки ҳажми",
+        "uz_Latn": "Soni yoki hajmi",
+        "ru": "Количество или объём"
+      },
+      "type": "text",
+      "required": true
+    },
+    "rolls": {
+      "names": {
+        "uz_Cyrl": "Рулон сони",
+        "uz_Latn": "Rulon soni",
+        "ru": "Количество рулонов"
+      },
+      "type": "number",
+      "unit": "дона",
+      "required": true
+    },
+    "wash_method": {
+      "names": {
+        "uz_Cyrl": "Ювиш усули",
+        "uz_Latn": "Yuviş usuli",
+        "ru": "Способ стирки"
+      },
+      "type": "select",
+      "set": "wash_method"
+    },
+    "laundry_kind": {
+      "names": {
+        "uz_Cyrl": "Кир тури",
+        "uz_Latn": "Kir turi",
+        "ru": "Тип белья"
+      },
+      "type": "select",
+      "set": "laundry_kind"
+    },
+    "scent": {
+      "names": {
+        "uz_Cyrl": "Ҳиди",
+        "uz_Latn": "Hidi",
+        "ru": "Аромат"
+      },
+      "type": "text"
+    },
+    "cleaner_form": {
+      "names": {
+        "uz_Cyrl": "Шакли",
+        "uz_Latn": "Şakli",
+        "ru": "Форма"
+      },
+      "type": "select",
+      "set": "cleaner_form"
+    },
+    "freshener_form": {
+      "names": {
+        "uz_Cyrl": "Шакли",
+        "uz_Latn": "Şakli",
+        "ru": "Форма"
+      },
+      "type": "select",
+      "set": "freshener_form"
+    },
+    "skin_type": {
+      "names": {
+        "uz_Cyrl": "Тери тури",
+        "uz_Latn": "Teri turi",
+        "ru": "Тип кожи"
+      },
+      "type": "select",
+      "set": "skin_type"
+    },
+    "hair_skin_type": {
+      "names": {
+        "uz_Cyrl": "Соч ёки тери тури",
+        "uz_Latn": "Soç yoki teri turi",
+        "ru": "Тип волос или кожи"
+      },
+      "type": "select",
+      "set": "skin_type"
+    },
+    "for_whom": {
+      "names": {
+        "uz_Cyrl": "Кимга",
+        "uz_Latn": "Kimga",
+        "ru": "Для кого"
+      },
+      "type": "select",
+      "set": "for_whom"
+    },
+    "age_group": {
+      "names": {
+        "uz_Cyrl": "Ёши",
+        "uz_Latn": "Yoşi",
+        "ru": "Возраст"
+      },
+      "type": "select",
+      "set": "age_group"
+    },
+    "hardness": {
+      "names": {
+        "uz_Cyrl": "Қаттиқлиги",
+        "uz_Latn": "Qattiqligi",
+        "ru": "Жёсткость"
+      },
+      "type": "select",
+      "set": "hardness"
+    },
+    "deo_form": {
+      "names": {
+        "uz_Cyrl": "Шакли",
+        "uz_Latn": "Şakli",
+        "ru": "Форма"
+      },
+      "type": "select",
+      "set": "deo_form"
+    },
+    "shaving_kind": {
+      "names": {
+        "uz_Cyrl": "Тури",
+        "uz_Latn": "Turi",
+        "ru": "Вид"
+      },
+      "type": "select",
+      "set": "shaving_kind"
+    },
+    "drops": {
+      "names": {
+        "uz_Cyrl": "Томчи даражаси",
+        "uz_Latn": "Tomçi darajasi",
+        "ru": "Количество капель"
+      },
+      "type": "number"
+    },
+    "diaper_size": {
+      "names": {
+        "uz_Cyrl": "Ўлчами",
+        "uz_Latn": "Ölçami",
+        "ru": "Размер"
+      },
+      "type": "select",
+      "set": "diaper_size",
+      "required": true
+    },
+    "baby_weight": {
+      "names": {
+        "uz_Cyrl": "Бола вазни (масалан, 4–9 кг)",
+        "uz_Latn": "Bola vazni (masalan, 4–9 kg)",
+        "ru": "Вес ребёнка (например, 4–9 кг)"
+      },
+      "type": "text"
+    },
+    "baby_age": {
+      "names": {
+        "uz_Cyrl": "Ёши (масалан, 0+ ёки 0–6 ой)",
+        "uz_Latn": "Yoşi (masalan, 0+ yoki 0–6 oy)",
+        "ru": "Возраст (например, 0+ или 0–6 мес.)"
+      },
+      "type": "text",
+      "required": true
+    },
+    "baby_age_opt": {
+      "names": {
+        "uz_Cyrl": "Ёши (масалан, 3+)",
+        "uz_Latn": "Yoşi (masalan, 3+)",
+        "ru": "Возраст (например, 3+)"
+      },
+      "type": "text"
+    },
+    "pacifier_material": {
+      "names": {
+        "uz_Cyrl": "Материали",
+        "uz_Latn": "Materiali",
+        "ru": "Материал"
+      },
+      "type": "select",
+      "set": "pacifier_material"
+    },
+    "material": {
+      "names": {
+        "uz_Cyrl": "Материали",
+        "uz_Latn": "Materiali",
+        "ru": "Материал"
+      },
+      "type": "text"
+    },
+    "age_months": {
+      "names": {
+        "uz_Cyrl": "Ёши (неча ойдан)",
+        "uz_Latn": "Yoşi (neça oydan)",
+        "ru": "Возраст (с какого месяца)"
+      },
+      "type": "number",
+      "unit": "ой",
+      "required": true
+    },
+    "best_before": {
+      "names": {
+        "uz_Cyrl": "Яроқлилик муддати",
+        "uz_Latn": "Yaroqlilik muddati",
+        "ru": "Срок годности"
+      },
+      "type": "date",
+      "required": true
+    },
+    "ply": {
+      "names": {
+        "uz_Cyrl": "Қатлам",
+        "uz_Latn": "Qatlam",
+        "ru": "Слойность"
+      },
+      "type": "select",
+      "set": "ply"
+    },
+    "size_cm": {
+      "names": {
+        "uz_Cyrl": "Ўлчами (см)",
+        "uz_Latn": "Ölçami (sm)",
+        "ru": "Размер (см)"
+      },
+      "type": "text",
+      "required": true
+    },
+    "size_cm_opt": {
+      "names": {
+        "uz_Cyrl": "Ўлчами (см)",
+        "uz_Latn": "Ölçami (sm)",
+        "ru": "Размер (см)"
+      },
+      "type": "text"
+    },
+    "length_m": {
+      "names": {
+        "uz_Cyrl": "Узунлиги",
+        "uz_Latn": "Uzunligi",
+        "ru": "Длина"
+      },
+      "type": "number",
+      "unit": "м",
+      "required": true
+    },
+    "width_cm": {
+      "names": {
+        "uz_Cyrl": "Эни",
+        "uz_Latn": "Eni",
+        "ru": "Ширина"
+      },
+      "type": "number",
+      "unit": "см"
+    },
+    "tableware_kind": {
+      "names": {
+        "uz_Cyrl": "Тури",
+        "uz_Latn": "Turi",
+        "ru": "Вид"
+      },
+      "type": "select",
+      "set": "tableware_kind"
+    },
+    "cookware_material": {
+      "names": {
+        "uz_Cyrl": "Материали",
+        "uz_Latn": "Materiali",
+        "ru": "Материал"
+      },
+      "type": "select",
+      "set": "cookware_material"
+    },
+    "diameter_cm": {
+      "names": {
+        "uz_Cyrl": "Диаметри",
+        "uz_Latn": "Diametri",
+        "ru": "Диаметр"
+      },
+      "type": "number",
+      "unit": "см",
+      "required": true
+    },
+    "pan_coating": {
+      "names": {
+        "uz_Cyrl": "Қопламаси",
+        "uz_Latn": "Qoplamasi",
+        "ru": "Покрытие"
+      },
+      "type": "select",
+      "set": "pan_coating"
+    },
+    "dish_material": {
+      "names": {
+        "uz_Cyrl": "Материали",
+        "uz_Latn": "Materiali",
+        "ru": "Материал"
+      },
+      "type": "select",
+      "set": "dish_material"
+    },
+    "diameter_or_volume": {
+      "names": {
+        "uz_Cyrl": "Диаметри ёки ҳажми",
+        "uz_Latn": "Diametri yoki hajmi",
+        "ru": "Диаметр или объём"
+      },
+      "type": "text"
+    },
+    "blade_cm": {
+      "names": {
+        "uz_Cyrl": "Тиғ узунлиги",
+        "uz_Latn": "Tiğ uzunligi",
+        "ru": "Длина лезвия"
+      },
+      "type": "number",
+      "unit": "см"
+    },
+    "board_material": {
+      "names": {
+        "uz_Cyrl": "Материали",
+        "uz_Latn": "Materiali",
+        "ru": "Материал"
+      },
+      "type": "select",
+      "set": "board_material"
+    },
+    "scale_kind": {
+      "names": {
+        "uz_Cyrl": "Тури",
+        "uz_Latn": "Turi",
+        "ru": "Тип"
+      },
+      "type": "select",
+      "set": "scale_kind"
+    },
+    "max_weight_kg": {
+      "names": {
+        "uz_Cyrl": "Энг кўп тортиши",
+        "uz_Latn": "Eng köp tortişi",
+        "ru": "Максимальный вес"
+      },
+      "type": "number",
+      "unit": "кг"
+    },
+    "glove_size": {
+      "names": {
+        "uz_Cyrl": "Ўлчами",
+        "uz_Latn": "Ölçami",
+        "ru": "Размер"
+      },
+      "type": "select",
+      "set": "glove_size",
+      "required": true
+    },
+    "textile_material": {
+      "names": {
+        "uz_Cyrl": "Материали",
+        "uz_Latn": "Materiali",
+        "ru": "Материал"
+      },
+      "type": "select",
+      "set": "textile_material"
+    },
+    "bed_size": {
+      "names": {
+        "uz_Cyrl": "Ўлчами",
+        "uz_Latn": "Ölçami",
+        "ru": "Размер"
+      },
+      "type": "select",
+      "set": "bed_size",
+      "required": true
+    },
+    "bed_size_any": {
+      "names": {
+        "uz_Cyrl": "Ўлчами",
+        "uz_Latn": "Ölçami",
+        "ru": "Размер"
+      },
+      "type": "text",
+      "required": true
+    },
+    "filler": {
+      "names": {
+        "uz_Cyrl": "Тўлдиргичи",
+        "uz_Latn": "Töldirgiçi",
+        "ru": "Наполнитель"
+      },
+      "type": "select",
+      "set": "filler"
+    },
+    "power_w": {
+      "names": {
+        "uz_Cyrl": "Қуввати",
+        "uz_Latn": "Quvvati",
+        "ru": "Мощность"
+      },
+      "type": "number",
+      "unit": "Вт",
+      "required": true
+    },
+    "warranty_months": {
+      "names": {
+        "uz_Cyrl": "Кафолат",
+        "uz_Latn": "Kafolat",
+        "ru": "Гарантия"
+      },
+      "type": "number",
+      "unit": "ой",
+      "required": true
+    },
+    "made_in": {
+      "names": {
+        "uz_Cyrl": "Ишлаб чиқарилган мамлакат",
+        "uz_Latn": "Işlab çiqarilgan mamlakat",
+        "ru": "Страна производства"
+      },
+      "type": "text"
+    },
+    "steam": {
+      "names": {
+        "uz_Cyrl": "Буғ",
+        "uz_Latn": "Buğ",
+        "ru": "Пар"
+      },
+      "type": "select",
+      "set": "yes_no"
+    },
+    "speeds": {
+      "names": {
+        "uz_Cyrl": "Тезликлар сони",
+        "uz_Latn": "Tezliklar soni",
+        "ru": "Количество скоростей"
+      },
+      "type": "number"
+    },
+    "grind_rate": {
+      "names": {
+        "uz_Cyrl": "Унумдорлиги",
+        "uz_Latn": "Unumdorligi",
+        "ru": "Производительность"
+      },
+      "type": "number",
+      "unit": "кг/дақ"
+    },
+    "cordless": {
+      "names": {
+        "uz_Cyrl": "Аккумуляторли",
+        "uz_Latn": "Akkumulyatorli",
+        "ru": "Аккумуляторный"
+      },
+      "type": "select",
+      "set": "yes_no"
+    }
+  },
+  "groups": {
+    "laundry": [
+      "net_amount",
+      "wash_method",
+      "laundry_kind"
+    ],
+    "laundry_gel": [
+      "net_amount",
+      "wash_method",
+      "laundry_kind"
+    ],
+    "laundry_caps": [
+      "net_amount",
+      "wash_method",
+      "laundry_kind"
+    ],
+    "laundry_soap": [
+      "weight_g",
+      "laundry_kind"
+    ],
+    "fabric_softener": [
+      "volume_ml",
+      "scent"
+    ],
+    "stain_remover": [
+      "volume_ml",
+      "scent"
+    ],
+    "bleach": [
+      "volume_ml",
+      "scent"
+    ],
+    "dish_wash": [
+      "volume_ml",
+      "cleaner_form",
+      "scent"
+    ],
+    "floor_cleaner": [
+      "volume_ml",
+      "cleaner_form",
+      "scent"
+    ],
+    "glass_cleaner": [
+      "volume_ml",
+      "cleaner_form",
+      "scent"
+    ],
+    "disinfectant": [
+      "volume_ml",
+      "cleaner_form",
+      "scent"
+    ],
+    "air_freshener": [
+      "volume_ml",
+      "freshener_form",
+      "scent"
+    ],
+    "soap": [
+      "weight_g",
+      "skin_type"
+    ],
+    "shampoo": [
+      "volume_ml",
+      "hair_skin_type",
+      "for_whom"
+    ],
+    "shower_gel": [
+      "volume_ml",
+      "hair_skin_type",
+      "for_whom"
+    ],
+    "body_face_care": [
+      "volume_ml",
+      "hair_skin_type",
+      "for_whom"
+    ],
+    "toothpaste": [
+      "volume_ml",
+      "age_group"
+    ],
+    "toothbrush": [
+      "hardness",
+      "count_pcs"
+    ],
+    "deodorant": [
+      "volume_ml",
+      "deo_form",
+      "for_whom"
+    ],
+    "shaving": [
+      "shaving_kind",
+      "amount_text"
+    ],
+    "feminine_care": [
+      "count_pcs",
+      "drops"
+    ],
+    "wet_wipes": [
+      "count_pcs"
+    ],
+    "cotton_pads": [
+      "count_pcs"
+    ],
+    "diapers": [
+      "diaper_size",
+      "baby_weight",
+      "count_pcs"
+    ],
+    "baby_wipes": [
+      "count_pcs"
+    ],
+    "baby_soap": [
+      "amount_mlg",
+      "baby_age_opt"
+    ],
+    "baby_shampoo": [
+      "amount_mlg",
+      "baby_age_opt"
+    ],
+    "baby_cream": [
+      "amount_mlg",
+      "baby_age_opt"
+    ],
+    "pacifiers": [
+      "baby_age",
+      "pacifier_material"
+    ],
+    "baby_feeding": [
+      "volume_ml_opt",
+      "material"
+    ],
+    "baby_food": [
+      "weight_g",
+      "age_months",
+      "best_before"
+    ],
+    "toilet_paper": [
+      "rolls",
+      "ply"
+    ],
+    "paper_towels": [
+      "rolls",
+      "ply"
+    ],
+    "napkins": [
+      "count_pcs",
+      "ply"
+    ],
+    "trash_bags": [
+      "volume_l",
+      "count_pcs"
+    ],
+    "food_bags": [
+      "count_pcs",
+      "size_cm_opt"
+    ],
+    "cling_film": [
+      "length_m",
+      "width_cm"
+    ],
+    "foil": [
+      "length_m",
+      "width_cm"
+    ],
+    "disposable_tableware": [
+      "count_pcs",
+      "tableware_kind"
+    ],
+    "kazan": [
+      "volume_l",
+      "cookware_material"
+    ],
+    "saucepan": [
+      "volume_l",
+      "cookware_material"
+    ],
+    "teapots": [
+      "volume_l",
+      "cookware_material"
+    ],
+    "frying_pan": [
+      "diameter_cm",
+      "pan_coating"
+    ],
+    "serving_platter": [
+      "dish_material",
+      "set_count",
+      "diameter_or_volume"
+    ],
+    "plates": [
+      "dish_material",
+      "set_count",
+      "diameter_or_volume"
+    ],
+    "bowls": [
+      "dish_material",
+      "set_count",
+      "diameter_or_volume"
+    ],
+    "cups": [
+      "dish_material",
+      "set_count",
+      "diameter_or_volume"
+    ],
+    "cutlery": [
+      "material",
+      "set_count"
+    ],
+    "kitchen_knives": [
+      "material",
+      "set_count",
+      "blade_cm"
+    ],
+    "food_storage": [
+      "volume_l_opt",
+      "material",
+      "set_count"
+    ],
+    "cutting_boards": [
+      "board_material",
+      "size_cm_opt"
+    ],
+    "graters": [
+      "material"
+    ],
+    "sieves": [
+      "material"
+    ],
+    "ladles": [
+      "material"
+    ],
+    "skimmers": [
+      "material"
+    ],
+    "kitchen_scales": [
+      "scale_kind",
+      "max_weight_kg"
+    ],
+    "kitchen_towels": [
+      "textile_material",
+      "set_count"
+    ],
+    "brooms": [
+      "material"
+    ],
+    "mops": [
+      "material"
+    ],
+    "cleaning_brushes": [
+      "material"
+    ],
+    "buckets": [
+      "volume_l",
+      "material"
+    ],
+    "basins": [
+      "volume_l",
+      "material"
+    ],
+    "sponges": [
+      "count_pcs"
+    ],
+    "clothespins": [
+      "count_pcs"
+    ],
+    "hangers": [
+      "count_pcs"
+    ],
+    "household_gloves": [
+      "glove_size",
+      "material"
+    ],
+    "towels": [
+      "size_cm",
+      "textile_material"
+    ],
+    "tablecloths": [
+      "size_cm",
+      "textile_material"
+    ],
+    "pillowcases": [
+      "size_cm",
+      "textile_material"
+    ],
+    "bed_sheets": [
+      "bed_size",
+      "textile_material"
+    ],
+    "blankets": [
+      "bed_size_any",
+      "filler"
+    ],
+    "aprons": [
+      "material"
+    ],
+    "electric_kettle": [
+      "power_w",
+      "warranty_months",
+      "volume_l",
+      "made_in"
+    ],
+    "irons": [
+      "power_w",
+      "warranty_months",
+      "steam",
+      "made_in"
+    ],
+    "blenders": [
+      "power_w",
+      "warranty_months",
+      "speeds",
+      "made_in"
+    ],
+    "mixers": [
+      "power_w",
+      "warranty_months",
+      "speeds",
+      "made_in"
+    ],
+    "meat_grinders": [
+      "power_w",
+      "warranty_months",
+      "grind_rate",
+      "made_in"
+    ],
+    "juicers": [
+      "power_w",
+      "warranty_months",
+      "made_in"
+    ],
+    "hair_dryers": [
+      "power_w",
+      "warranty_months",
+      "cordless",
+      "made_in"
+    ],
+    "trimmers": [
+      "power_w",
+      "warranty_months",
+      "cordless",
+      "made_in"
+    ]
+  }
+}

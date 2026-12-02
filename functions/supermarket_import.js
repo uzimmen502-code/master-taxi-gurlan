@@ -71,6 +71,11 @@ const COLUMNS = Object.freeze([
 ]);
 const KEY_BY_LOWER = new Map(COLUMNS.map((c) => [c.key.toLowerCase(), c.key]));
 
+// Гуруҳ хусусиятлари устунлари (эга 2026-12-03, «В»): `[attr_<калит>]` — таксономиядаги гуруҳ `attrs` калитлари;
+// қатор гуруҳида таърифланмаган устун эътиборсиз. Мажбурийлиги гуруҳга боғлиқ (сарлавҳада «*» йўқ).
+const ATTR_PREFIX = 'attr_';
+const ATTR_COL_RE = /^attr_[a-z][a-z0-9_]{1,39}$/;
+
 function headerText(c) {
   const star = c.required ? '*' : '';
   return `${c.h[0]}${star} / ${c.h[1]}${star} / ${c.h[2]}${star} [${c.key}]`;
@@ -78,7 +83,73 @@ function headerText(c) {
 function keyOfHeader(text) {
   const s = String(text == null ? '' : text).trim();
   const m = s.match(/\[([A-Za-z0-9_]+)\]/);
-  return KEY_BY_LOWER.get((m ? m[1] : s.replace(/\*/g, '')).trim().toLowerCase()) || null;
+  const k = (m ? m[1] : s.replace(/\*/g, '')).trim().toLowerCase();
+  return KEY_BY_LOWER.get(k) || (ATTR_COL_RE.test(k) ? k : null);
+}
+
+/** Таксономиядаги барча хусусият таърифлари (калит бўйича биринчиси, таксономия тартибида). */
+function attrColumns(taxonomy) {
+  const seen = new Map();
+  for (const c of (taxonomy && taxonomy.categories) || []) {
+    for (const g of c.groups || []) for (const a of g.attrs || []) if (!seen.has(a.key)) seen.set(a.key, a);
+  }
+  return [...seen.values()];
+}
+const attrHeaderText = (a) => {
+  const u = a.unit ? `, ${a.unit}` : '';
+  return `${sm.LANGS.map((l) => `${(a.names && a.names[l]) || a.key}${u}`).join(' / ')} [${ATTR_PREFIX}${a.key}]`;
+};
+
+/**
+ * Ячейка → хусусият хом қиймати (checkOfferAttrs нормаллаштиради ва текширади): select — вариант id'си ёки номи (3 тил,
+ * катта-кичик ҳарф фарқсиз) → id; сон — «750 мл» ҳам (бошидаги сон); сана — ISO ёки кк.оо.йййй. Бўш — null.
+ */
+function attrCellValue(def, v) {
+  const s = R.cellStr(v).replace(/\s+/g, ' ').trim();
+  if (!s) return null;
+  if (def.type === 'select') {
+    const low = s.toLowerCase();
+    const o = (def.options || []).find((x) => x.id === low
+      || sm.LANGS.some((l) => String((x.names && x.names[l]) || '').trim().toLowerCase() === low));
+    return o ? o.id : s;
+  }
+  if (def.type === 'number') {
+    const m = s.replace(/\s/g, '').match(/^-?\d+(?:[.,]\d+)?/);
+    return m ? Number(m[0].replace(',', '.')) : s;
+  }
+  if (def.type === 'date') {
+    const m = s.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/);
+    return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : s;
+  }
+  return s;
+}
+
+/** Қатор ячейкаларидан гуруҳ хусусиятлари — фақат тўлдирилганлари. */
+function attrsFromCells(cells, defs) {
+  const out = {};
+  for (const d of defs || []) {
+    const v = attrCellValue(d, cells[`${ATTR_PREFIX}${d.key}`]);
+    if (v !== null) out[d.key] = v;
+  }
+  return out;
+}
+
+/**
+ * Хусусиятлар якуни (эга 2026-12-03): файлдагилари + мавжуд таклифда сақланганлари (шу гуруҳ бўлса; файлда бўш устун
+ * эскисини ўчирмайди). → { attrs (нормал) | undefined (файлда йўқ — upsertOfferTx сақланганини олади), errors[] }.
+ * Хато коди «ATTR_REQUIRED <калит>» / «ATTR_VALUE_INVALID <калит>» — илова устунни кўрсатади.
+ */
+function resolveRowAttrs(group, filled, existing) {
+  const defs = (group && group.attrs) || [];
+  if (!defs.length) return { attrs: undefined, errors: [] };
+  const keys = new Set(defs.map((d) => d.key));
+  const saved = existing && existing.smGroupId === group.id && existing.smAttrs && typeof existing.smAttrs === 'object' ? existing.smAttrs : {};
+  const merged = {};
+  for (const [k, v] of Object.entries(saved)) if (keys.has(k)) merged[k] = v;
+  Object.assign(merged, filled);
+  const ac = sm.checkOfferAttrs(defs, merged);
+  const errors = ac.ok ? [] : ac.errors.filter((e) => /^ATTR_(REQUIRED|VALUE_INVALID) /.test(e));
+  return { attrs: Object.keys(filled).length && ac.ok ? ac.attrs : undefined, errors };
 }
 
 /** Каср сон: рақам ёки «1,5» матни → { value } | { empty } | { error }. */
@@ -216,21 +287,31 @@ function validateSheet(sheet, taxonomy) {
   const rows = data.map((d) => ({ row: d.rowNumber, ...validateRow(d.cells) }));
   const count = new Map();
   for (const r of rows) if (r.sku) count.set(r.sku, (count.get(r.sku) || 0) + 1);
-  for (const r of rows) {
+  rows.forEach((r, i) => {
     if (r.sku && count.get(r.sku) > 1) r.errors.push('SKU_DUPLICATE');
-    if (r.errors.includes('GROUP_ID_INVALID')) continue;
+    if (r.errors.includes('GROUP_ID_INVALID')) return;
     const found = sm.findGroup(taxonomy, r.offer.smGroupId);
     if (!found) r.errors.push('GROUP_UNKNOWN');
     else if (r.categoryId && found.category.id !== r.categoryId) r.errors.push('CATEGORY_MISMATCH');
-  }
+    if (found) {
+      // Хусусиятлар — analyse'да мавжуд таклиф билан бирга якунланади ([resolveRowAttrs]).
+      r.group = found.group;
+      r.attrsFilled = attrsFromCells(data[i].cells, found.group.attrs);
+    }
+  });
   return { rows };
 }
 
-async function buildTemplate() {
+/** [taxonomy] берилса (эга 2026-12-03) — гуруҳ хусусиятлари устунлари ва «Хусусиятлар» изоҳи қўшилади. */
+async function buildTemplate(taxonomy = null) {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'AVA';
   const ws = wb.addWorksheet(X.SHEET_PRODUCTS, { views: [{ state: 'frozen', ySplit: 1 }] });
-  ws.columns = COLUMNS.map((c) => ({ header: headerText(c), key: c.key, width: 22 }));
+  const attrCols = attrColumns(taxonomy);
+  ws.columns = [
+    ...COLUMNS.map((c) => ({ header: headerText(c), key: c.key, width: 22 })),
+    ...attrCols.map((a) => ({ header: attrHeaderText(a), key: `${ATTR_PREFIX}${a.key}`, width: 20 })),
+  ];
   const head = ws.getRow(1);
   head.font = { bold: true };
   head.alignment = { wrapText: true, vertical: 'top' };
@@ -260,6 +341,25 @@ async function buildTemplate() {
     [`Бир файлда ≤ ${MAX_ROWS} қатор, ≤ ${R.maxFileMb()} МБ.`, `Bir faylda ≤ ${MAX_ROWS} qator, ≤ ${R.maxFileMb()} MB.`, `В файле ≤ ${MAX_ROWS} строк, ≤ ${R.maxFileMb()} МБ.`],
     ['Нарх ўзгариши аудитга ёзилади. Ўзгармаган қатор ёзилмайди.', 'Narx özgarişi auditga yoziladi. Özgarmagan qator yozilmaydi.', 'Изменение цены пишется в аудит. Неизменённые строки не записываются.'],
   ]) help.addRow({ col: '', req: '', cyr: n[0], lat: n[1], ru: n[2] });
+  if (attrCols.length) {
+    help.addRow({});
+    help.addRow({
+      col: '', req: '',
+      cyr: 'Хусусиятлар ([attr_...] устунлари): фақат шу гуруҳникини тўлдиринг; ✔ — шу гуруҳда мажбурий. Танлов — рўйхатдаги ном ёки id; сон — фақат сон (масалан 750); сана — кк.оо.йййй.',
+      lat: "Xususiyatlar ([attr_...] ustunlari): faqat şu guruhnikini töldiring; ✔ — şu guruhda majburiy. Tanlov — röyxatdagi nom yoki id; son — faqat son (masalan 750); sana — kk.oo.yyyy.",
+      ru: 'Характеристики (колонки [attr_...]): заполняйте только для своей группы; ✔ — обязательно в этой группе. Выбор — название из списка или id; число — только число (например 750); дата — дд.мм.гггг.',
+    }).font = { bold: true };
+    for (const c of taxonomy.categories || []) {
+      for (const g of c.groups || []) {
+        if (!(g.attrs || []).length) continue;
+        const cols = g.attrs.map((a) => {
+          const opts = a.type === 'select' ? ` (${(a.options || []).map((o) => o.names.uz_Cyrl).join(' / ')})` : '';
+          return `[${ATTR_PREFIX}${a.key}]${a.required ? ' ✔' : ''}${opts}`;
+        }).join('; ');
+        help.addRow({ col: `${g.id}`, req: '', cyr: `${g.names.uz_Cyrl}: ${cols}`, lat: g.names.uz_Latn, ru: g.names.ru });
+      }
+    }
+  }
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 
@@ -311,6 +411,11 @@ function attachSupermarketImport(exportsObj, deps) {
       if (partner && e && (e.smPartnerKey !== partner.key || e.smSample === true)) r.errors.push('SKU_NOT_OWNED');
       // Эга 2026-12-01: расм мажбурий — қаторда ҳавола йўқ ва мавжуд таклифда ҳам расм йўқ (confirm'да upsertOfferTx ҳам рад этади).
       if (!r.imageSource && !sm.offerHasPhoto({}, e)) r.errors.push('PHOTO_REQUIRED');
+      if (r.group) {
+        const ra = resolveRowAttrs(r.group, r.attrsFilled || {}, e);
+        for (const x of ra.errors) r.errors.push(x);
+        if (ra.attrs) r.offer.smAttrs = ra.attrs;
+      }
       r.action = e ? 'update' : 'create';
     }
     return { rows: v.rows };
@@ -327,8 +432,19 @@ function attachSupermarketImport(exportsObj, deps) {
 
   exportsObj.adminSupermarketImportTemplate = functions.https.onCall(async (data, context) => {
     await requireAdmin(context);
-    return { fileName: 'ava_supermarket_offers.xlsx', base64: (await buildTemplate()).toString('base64') };
+    return { fileName: 'ava_supermarket_offers.xlsx', base64: (await buildTemplate(await loadTaxonomy())).toString('base64') };
   });
+
+  /** Шаблон учун таксономия (хусусият устунлари); ўқиб бўлмаса — устунсиз шаблон (импорт ишлайверади). */
+  async function loadTaxonomy() {
+    try {
+      const s = await db.collection(sm.TAXONOMY_DOC[0]).doc(sm.TAXONOMY_DOC[1]).get();
+      return s.exists ? (s.data() || null) : null;
+    } catch (e) {
+      log({ action: 'template_taxonomy', result: 'error', errorCode: (e && e.code) || 'READ_FAILED' });
+      return null;
+    }
+  }
 
   exportsObj.adminSupermarketImportPreview = functions.runWith({ timeoutSeconds: 120, memory: '1GB' }).https.onCall(async (data, context) =>
     previewFor(await requireAdmin(context), null, data));
@@ -336,7 +452,7 @@ function attachSupermarketImport(exportsObj, deps) {
   /** Ҳамкор (тасдиқланган Улгуржи сотувчиси) — ўз таклифлари учун ўша импорт (эга 2026-11-28). */
   exportsObj.partnerSupermarketImportTemplate = functions.https.onCall(async (data, context) => {
     await smApi.requirePartner(context);
-    return { fileName: 'ava_supermarket_partner.xlsx', base64: (await buildTemplate()).toString('base64') };
+    return { fileName: 'ava_supermarket_partner.xlsx', base64: (await buildTemplate(await loadTaxonomy())).toString('base64') };
   });
   exportsObj.partnerSupermarketImportPreview = functions.runWith({ timeoutSeconds: 120, memory: '1GB' }).https.onCall(async (data, context) => {
     const partner = await smApi.requirePartner(context);
@@ -485,4 +601,5 @@ function attachSupermarketImport(exportsObj, deps) {
 
 module.exports = {
   attachSupermarketImport, COLUMNS, MAX_ROWS, headerText, keyOfHeader, validateRow, validateSheet, buildTemplate, parseDecimalCell, parseBoolCell,
+  attrColumns, attrCellValue, attrsFromCells, resolveRowAttrs,
 };

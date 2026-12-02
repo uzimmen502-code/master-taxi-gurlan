@@ -160,9 +160,15 @@ class _CompareRow extends StatelessWidget {
     final o = offer;
     final unit = smUnitLabel(context, o.unit);
     final title = o.name.isNotEmpty ? o.name : (o.varietyNames.isNotEmpty ? o.varietyName(lang) : group.name(lang));
+    // Гуруҳ хусусиятларидан биринчи 2 та тўлдирилгани (эга 2026-12-03: «750 мл · гель»); ҳудуд — пастда алоҳида.
+    final groupAttrs = [
+      for (final a in group.attrs)
+        if (a.key != kSmAreaAttrKey) a.display(o.attrs[a.key], lang),
+    ].where((s) => s.isNotEmpty).take(2);
     final attrs = [
       // Ном нав номи билан бир хил бўлса — такрорланмасин.
       if (o.varietyNames.isNotEmpty && o.varietyName(lang) != title) o.varietyName(lang),
+      ...groupAttrs,
       o.qualityName(lang),
       if (o.harvestYear != null) '${o.harvestYear}',
       smOfferArea(o, group, lang),

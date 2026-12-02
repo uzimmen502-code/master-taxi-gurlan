@@ -7228,5 +7228,8 @@
   "smp_variety_title_type": "Вид",
   "smp_variety_other_type": "＋ Другой вид",
   "smp_variety_other_hint_type": "Бренд или вид, например: гель",
-  "smp_err_variety_pick_type": "Выберите вид или впишите в «Другой вид»"
+  "smp_err_variety_pick_type": "Выберите вид или впишите в «Другой вид»",
+  "smimp_err_attr_required": "Не заполнена обязательная характеристика {col}",
+  "smimp_err_attr_value_invalid": "Неверное значение характеристики {col}",
+  "smimp_err_attrs_invalid": "Неверные характеристики"
 }

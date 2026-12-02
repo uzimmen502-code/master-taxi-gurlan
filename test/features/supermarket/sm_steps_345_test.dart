@@ -198,6 +198,9 @@ void main() {
       expect(rows.map((w) => '${(w.key as ValueKey).value}'), ['sm_gc_row_b2', 'sm_gc_row_b1', 'sm_gc_row_b3', 'sm_gc_row_b4'],
           reason: 'танланган (b3) тепага чиқмайди; f1 — бошқа гуруҳ');
       expect(_k('sm_gc_cheapest_b2'), findsOneWidget);
+      // Эга 2026-12-03: қаторда гуруҳ хусусиятларидан биринчи 2 таси (b1: Қисми = Сон, Ёғлилиги = 12,5 %).
+      expect(t.widget<Text>(_k('sm_gc_attrs_b1')).data, contains('Сон · 12,5 %'));
+      expect(t.widget<Text>(_k('sm_gc_attrs_b1')).data, isNot(contains('01.12.2026')), reason: 'фақат 2 таси');
       await t.tap(_k('sm_gc_add_b3'));
       await t.pumpAndSettle();
       await t.tap(_k('sm_offer_add_b3'));

@@ -7228,5 +7228,8 @@
   "smp_variety_title_type": "Turi",
   "smp_variety_other_type": "＋ Boşqa tur",
   "smp_variety_other_hint_type": "Brend yoki turi, masalan: gel",
-  "smp_err_variety_pick_type": "Turini tanlang yoki «Boşqa tur»ga yozing"
+  "smp_err_variety_pick_type": "Turini tanlang yoki «Boşqa tur»ga yozing",
+  "smimp_err_attr_required": "Majburiy xususiyat böş {col}",
+  "smimp_err_attr_value_invalid": "Xususiyat qiymati notöğri {col}",
+  "smimp_err_attrs_invalid": "Xususiyatlar notöğri"
 }

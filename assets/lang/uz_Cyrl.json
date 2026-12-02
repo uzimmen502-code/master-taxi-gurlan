@@ -7228,5 +7228,8 @@
   "smp_variety_title_type": "Тури",
   "smp_variety_other_type": "＋ Бошқа тур",
   "smp_variety_other_hint_type": "Бренд ёки тури, масалан: гель",
-  "smp_err_variety_pick_type": "Турини танланг ёки «Бошқа тур»га ёзинг"
+  "smp_err_variety_pick_type": "Турини танланг ёки «Бошқа тур»га ёзинг",
+  "smimp_err_attr_required": "Мажбурий хусусият бўш {col}",
+  "smimp_err_attr_value_invalid": "Хусусият қиймати нотўғри {col}",
+  "smimp_err_attrs_invalid": "Хусусиятлар нотўғри"
 }

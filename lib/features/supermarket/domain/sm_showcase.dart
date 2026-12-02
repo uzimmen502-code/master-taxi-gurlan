@@ -113,6 +113,12 @@ int? smQuickAddQty(SmOffer o) {
   return q;
 }
 
+/// Харидорга «Қолди: N» кўрсатиладими (эга 2026-12-03): сотувда ва ҳамкор миқдорни киритган (сервер ҳар буюртмада камайтиради).
+bool smStockShown(SmOffer o) {
+  final s = o.stockMilli;
+  return o.available && s != null && s > 0;
+}
+
 /// Қолдиқ кам — огоҳлантириш чегараси: 10 та минимал харид миқдоридан кам (PROPOSED, фақат UI белги).
 bool smLowStock(SmOffer o) {
   final s = o.stockMilli;

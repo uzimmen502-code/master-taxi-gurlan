@@ -140,10 +140,16 @@ class SmPartnerOrder {
   final int partsTotal;
   final int partsReady;
   final bool weighPending;
-  final List<({String name, num? qty, String unit, bool removed})> lines;
+  final List<SmPartnerOrderLine> lines;
 
   /// Ҳамкор ҳали «Тайёр» боса оладими (сервер PART_READY_ORDER_STATUSES билан бир хил).
   bool get canMarkReady => !ready && (status == 'new' || status == 'accepted');
+
+  /// Етишмовчилик жавоби кутилмоқда — «Тайёр» вақтинча йўқ (сервер LINE_SHORTAGE_PENDING).
+  bool get shortagePending => lines.any((l) => !l.removed && l.shortage == 'pending');
+
+  /// «Тайёр» олдидан вазн киритиладиган қаторлар (тортиладиган, ҳали тортилмаган).
+  List<SmPartnerOrderLine> get toWeigh => [for (final l in lines) if (l.needsWeight) l];
 
   /// Ҳамкорга кўринадиган ҳолат калити (lang `smpo_state_*`).
   String get stateKey {
@@ -166,9 +172,65 @@ class SmPartnerOrder {
         allReady: m['allReady'] == true,
         lines: [
           for (final l in (m['lines'] is List ? m['lines'] as List : const []))
-            if (l is Map) (name: _s(l['name']), qty: l['qty'] is num ? l['qty'] as num : null, unit: _s(l['unit']), removed: l['removed'] == true),
+            if (l is Map) SmPartnerOrderLine.fromMap(l),
         ],
       );
+}
+
+/// Ҳамкор буюртмасидаги ўз қатори (эга 2026-12-03): вазн (тортиладиган) ва етишмовчилик ҳолати билан.
+class SmPartnerOrderLine {
+  const SmPartnerOrderLine({
+    required this.name,
+    this.productId = '',
+    this.qty,
+    this.unit = '',
+    this.removed = false,
+    this.weighed = false,
+    this.actualQty,
+    this.maxQty,
+    this.qtyStep,
+    this.shortage,
+  });
+
+  final String productId;
+  final String name;
+  final num? qty;
+  final String unit;
+  final bool removed;
+  final bool weighed;
+  final num? actualQty;
+
+  /// Тортишда рухсат этилган энг кўп вазн (сервер ҳисоблайди).
+  final num? maxQty;
+  final num? qtyStep;
+
+  /// pending | substituted | reduced | removed | admin_removed | null.
+  final String? shortage;
+
+  bool get needsWeight => weighed && !removed && actualQty == null;
+
+  factory SmPartnerOrderLine.fromMap(Map l) => SmPartnerOrderLine(
+        productId: _s(l['productId']),
+        name: _s(l['name']),
+        qty: l['qty'] is num ? l['qty'] as num : null,
+        unit: _s(l['unit']),
+        removed: l['removed'] == true,
+        weighed: l['weighed'] == true,
+        actualQty: l['actualQty'] is num ? l['actualQty'] as num : null,
+        maxQty: l['maxQty'] is num ? l['maxQty'] as num : null,
+        qtyStep: l['qtyStep'] is num ? l['qtyStep'] as num : null,
+        shortage: l['shortage'] is String && (l['shortage'] as String).isNotEmpty ? l['shortage'] as String : null,
+      );
+}
+
+/// Вазн матни → сон (соф): «2,5» → 2.5; 0 дан катта ва [max] дан ошмаса — сон, акс ҳолда null.
+num? smParseWeight(String raw, {num? max}) {
+  final v = num.tryParse(raw.trim().replaceAll(',', '.'));
+  if (v == null || v <= 0) return null;
+  if (max != null && v > max) return null;
+  // 3 хонагача каср (сервер мили бирлик).
+  if ((v * 1000 - (v * 1000).roundToDouble()).abs() > 1e-6) return null;
+  return v;
 }
 
 /// `partnerGetSmFarmerOffer` жавоби: оферта версияси, матн (3 тил, бандлар), жорий шартнома (ёки null).
@@ -314,11 +376,19 @@ class SmPartnerService {
   }
 
   /// Бўлакни «Тайёр» қилиш → буюртманинг янги ҳолати (ҳаммаси тайёр бўлса — `ready`, курьерга чиқди).
-  Future<({String status, bool allReady})> markReady(String orderId) async {
-    final d = await _call('partnerMarkSupermarketPartReady', {'orderId': orderId});
+  Future<({String status, bool allReady})> markReady(String orderId, {Map<String, num> weights = const {}}) async {
+    final d = await _call('partnerMarkSupermarketPartReady', {
+      'orderId': orderId,
+      // Тортиладиган маҳсулот ҳақиқий вазни (эга 2026-12-03): сервер ҳисоблаб, фарқни харидорга қайтаради.
+      if (weights.isNotEmpty) 'weights': [for (final e in weights.entries) {'productId': e.key, 'actualQty': e.value}],
+    });
     // allReady — ҳамма ҳамкор тайёр (мануал режимда диспетчер курьерга чиқаради, эга 2026-12-03).
     return (status: _s(d['status']), allReady: d['allReady'] == true);
   }
+
+  /// Етишмовчилик (эга 2026-12-03): мавжуд миқдор (0 — йўқ) → харидор камайтириш/олиб ташлашни танлайди.
+  Future<void> reportShortage(String orderId, String productId, num availableQty) async =>
+      _call('partnerReportSupermarketShortage', {'orderId': orderId, 'productId': productId, 'availableQty': availableQty});
 
   Future<List<SmPartnerOffer>> myOffers() async {
     final d = await _call('partnerListSupermarketOffers', const {});

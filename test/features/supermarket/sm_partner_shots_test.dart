@@ -12,6 +12,7 @@ import 'package:ava_gurlan/features/courier/widgets/courier_order_tile.dart';
 import 'package:ava_gurlan/models/order_model.dart';
 import 'package:ava_gurlan/features/supermarket/partner/sm_partner_registration.dart';
 import 'package:ava_gurlan/features/supermarket/partner/sm_partner_screen.dart';
+import 'package:ava_gurlan/features/supermarket/partner/sm_partner_service.dart';
 import 'package:ava_gurlan/features/supermarket/screens/supermarket_home_screen.dart';
 import 'package:ava_gurlan/features/supermarket/supermarket_controller.dart';
 import 'package:ava_gurlan/l10n/app_localizations.dart';
@@ -190,5 +191,22 @@ void main() {
         ),
       ),
     ));
+  }, skip: !_enabled);
+
+  testWidgets('smpo_weigh_dialog', (t) async {
+    final svc = FakeSmPartnerService(state: 'active')
+      ..orders = [
+        SmPartnerOrder.fromMap({
+          'orderId': 'ordA1', 'no': 'ABC123', 'status': 'new', 'ready': false, 'partsTotal': 2,
+          'lines': [
+            {'productId': 'ps_l5', 'name': 'Гуруч Лазер', 'qty': 5, 'unit': 'кг'},
+            {'productId': 'ps_kart', 'name': 'Картошка', 'qty': 3, 'unit': 'кг', 'weighed': true, 'maxQty': 3.3},
+          ],
+        }),
+      ];
+    await _shoot(t, 'smpo_weigh_dialog', SmPartnerOrdersScreen(service: svc), before: (t) async {
+      await t.tap(find.byKey(const ValueKey('smpo_ready_ordA1')));
+      await t.pumpAndSettle();
+    });
   }, skip: !_enabled);
 }

@@ -90,8 +90,8 @@ class FakeSmPartnerService extends SmPartnerService {
       'orderId': 'ordA1', 'no': 'ABC123', 'status': 'new', 'createdAtMs': DateTime(2026, 12, 3, 14, 20).millisecondsSinceEpoch,
       'ready': false, 'partsTotal': 2, 'partsReady': 0,
       'lines': [
-        {'name': 'Гуруч Лазер', 'qty': 5, 'unit': 'кг'},
-        {'name': 'Гуруч Кенжа', 'qty': 2, 'unit': 'кг'},
+        {'productId': 'ps_l5', 'name': 'Гуруч Лазер', 'qty': 5, 'unit': 'кг'},
+        {'productId': 'ps_k2', 'name': 'Гуруч Кенжа', 'qty': 2, 'unit': 'кг'},
       ],
     }),
     SmPartnerOrder.fromMap({
@@ -108,9 +108,17 @@ class FakeSmPartnerService extends SmPartnerService {
 
   bool readyAll = false;
 
+  final weightCalls = <Map<String, num>>[];
+  final shortageCalls = <(String, String, num)>[];
+
   @override
-  Future<({String status, bool allReady})> markReady(String orderId) async {
+  Future<void> reportShortage(String orderId, String productId, num availableQty) async =>
+      shortageCalls.add((orderId, productId, availableQty));
+
+  @override
+  Future<({String status, bool allReady})> markReady(String orderId, {Map<String, num> weights = const {}}) async {
     readyCalls.add(orderId);
+    weightCalls.add(weights);
     final res = (status: readyResult, allReady: readyAll);
     orders = [
       for (final o in orders)

@@ -782,7 +782,9 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
               ),
             ),
             _tf('price', context.tr('smp_f_price'), _price, kb: TextInputType.number),
-            _tf('stock', context.tr('smp_f_stock'), _stock, kb: const TextInputType.numberWithOptions(decimal: true)),
+            // Эга 2026-12-03: сотиладиган миқдор — харидорга «Қолди: N», ҳар буюртмада тизим ўзи камайтиради.
+            _tf('stock', context.tr('smp_f_stock'), _stock,
+                kb: const TextInputType.numberWithOptions(decimal: true), hint: context.tr('smp_f_stock_hint')),
             _photos(context),
             ..._attrFields(context, lang),
             _tf('description', context.tr('smp_f_description'), _desc, maxLines: 3, hint: context.tr('smp_f_description_hint')),

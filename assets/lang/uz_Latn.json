@@ -6247,7 +6247,7 @@
   "smp_f_unit": "Ölçov birligi",
   "smp_unit_group_default": "Guruhniki",
   "smp_err_unit": "Ölçov birligi notöğri",
-  "smp_f_stock": "Qoldiq",
+  "smp_f_stock": "Sotiladigan miqdor",
   "smp_farm_title": "Guruç — dehqondan töğridan-töğri: ommaviy oferta",
   "smp_farm_profile_title": "Profilingizdan olingan ma'lumot (şu bilan imzolanadi):",
   "smp_farm_missing": "Profilingizda yetişmaydi: {list}. Ulgurji sotuvçi profilini töldiring, keyin tasdiqlang.",
@@ -7299,5 +7299,18 @@
   "smpo_wait_weigh": "Tortiladigan mahsulot bor — AVA dispetçeri vaznni tasdiqlab, kuryerga yuboradi.",
   "courier_pickup_items": "{n} ta mahsulot",
   "smpo_done_dispatcher": "Belgilandi. Hamma sotuvçi tayyor — AVA dispetçeri kuryerga yuboradi.",
-  "smpo_wait_dispatcher": "Hamma tayyor — AVA dispetçeri kuryerga yuboradi."
+  "smpo_wait_dispatcher": "Hamma tayyor — AVA dispetçeri kuryerga yuboradi.",
+  "smp_f_stock_hint": "Xaridorga «Qoldi: …» körinadi; har buyurtmada tizim özi kamaytiradi",
+  "smpo_weigh_title": "Haqiqiy vaznni kiriting",
+  "smpo_weigh_hint": "Buyurtma: {qty} {unit} · eng köpi {max} {unit}. Farq puli xaridorga özi qaytadi.",
+  "smpo_weigh_err": "Vazn notöğri: 0 dan katta va eng köpidan oşmasin",
+  "smpo_weighed": "Tortildi: {qty} {unit}",
+  "smpo_shortage_btn": "Yetişmaydi",
+  "smpo_shortage_title": "«{name}» yetişmaydimi?",
+  "smpo_shortage_hint": "Buyurtma: {qty} {unit}. Qançasi bor? (0 — umuman yöq). Xaridorga xabar boradi, u kamaytiriş yoki olib taşlaşni tanlaydi.",
+  "smpo_shortage_available": "Mavjud miqdor",
+  "smpo_shortage_send": "Xaridorga yuboriş",
+  "smpo_shortage_sent": "Xaridorga yuborildi. Javobini kuting (30 daqiqagaça).",
+  "smpo_shortage_pending": "Xaridor javobini kutmoqda",
+  "smpo_shortage_resolved": "Xaridor javob berdi"
 }

@@ -251,11 +251,17 @@ class SmShowcaseOfferCard extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 12, color: age == SmPriceAge.today ? c.ok : c.ink2),
                     ),
+                  // Қолдиқ (эга 2026-12-03): ҳамкор киритган миқдордан тизим ҳисоблаган «Қолди» — доим; кам бўлса қизил.
                   if (smLowStock(o))
                     Text(context.tr('sm_low_stock').replaceAll('{qty}', '${smFormatQty(o.stockMilli!)} $unit'.trim()),
                         key: ValueKey('sm_card_low_${o.id}'),
                         maxLines: 1,
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.danger)),
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.danger))
+                  else if (smStockShown(o))
+                    Text(context.tr('sm_low_stock').replaceAll('{qty}', '${smFormatQty(o.stockMilli!)} $unit'.trim()),
+                        key: ValueKey('sm_card_stock_${o.id}'),
+                        maxLines: 1,
+                        style: TextStyle(fontSize: 12, color: c.ink2)),
                   if (inCartMilli > 0) ...[
                     const SizedBox(height: 8),
                     SmInCartButton(

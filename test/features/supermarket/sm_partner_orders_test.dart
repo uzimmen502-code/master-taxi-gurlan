@@ -1,5 +1,7 @@
 // «AVA ҳамкори» 2-босқич (эга 2026-12-03, вариант «а»): ҳамкор буюртмалари, «Тайёр», кабинет қатори, push, олиш жойи.
 import 'package:ava_gurlan/features/admin_web/screens/supermarket_partner_registry_admin.dart';
+import 'package:ava_gurlan/features/supermarket/domain/sm_offer.dart';
+import 'package:ava_gurlan/features/supermarket/domain/sm_showcase.dart' show smStockShown;
 import 'package:ava_gurlan/features/supermarket/partner/sm_partner_orders_screen.dart';
 import 'package:ava_gurlan/features/supermarket/partner/sm_partner_screen.dart';
 import 'package:ava_gurlan/features/supermarket/partner/sm_partner_service.dart';
@@ -81,6 +83,67 @@ void main() {
     await t.pumpAndSettle();
     expect(admin.flowCalls, [false]);
     expect(t.widget<SwitchListTile>(sw).value, isFalse);
+  });
+
+  test('«Қолди: N» (эга 2026-12-03): сотувда ва миқдор киритилган бўлса — доим; тугаган/номаълум — йўқ', () {
+    SmOffer o(Map<String, dynamic> x) => SmOffer.fromMap('ps_1', {'smGroupId': 'rice', 'smStatus': 'active', 'price': 1000, 'qtyStep': 1, ...x});
+    expect(smStockShown(o({'stock': 500})), isTrue);
+    expect(smStockShown(o({'stock': 0})), isFalse);
+    expect(smStockShown(o({})), isFalse);
+    expect(smStockShown(o({'stock': 5, 'smStatus': 'hidden'})), isFalse);
+  });
+
+  test('вазн матни: 0 дан катта, энг кўпидан ошмайди, 3 хонагача каср', () {
+    expect([smParseWeight('2,5', max: 3), smParseWeight('3', max: 3), smParseWeight('0.125')], [2.5, 3, 0.125]);
+    expect([smParseWeight('3.1', max: 3), smParseWeight('0'), smParseWeight('-1'), smParseWeight('abc'), smParseWeight('1.2345')],
+        [null, null, null, null, null]);
+  });
+
+  testWidgets('тортиладиган: «Тайёр» → вазн ойнаси (ортиқча — хато) → серверга вазн юборилади', (t) async {
+    final svc = FakeSmPartnerService(state: 'active')
+      ..readyResult = 'ready'
+      ..orders = [
+        SmPartnerOrder.fromMap({
+          'orderId': 'ordW', 'no': 'WWW111', 'status': 'new', 'ready': false,
+          'lines': [{'productId': 'ps_k1', 'name': 'Картошка', 'qty': 2, 'unit': 'кг', 'weighed': true, 'maxQty': 2.2}],
+        }),
+      ];
+    await t.pumpWidget(l10nApp(home: SmPartnerOrdersScreen(service: svc)));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('smpo_ready_ordW')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const ValueKey('smpo_weigh_ps_k1')), '3');
+    await t.tap(find.byKey(const ValueKey('smpo_weigh_ok')));
+    await t.pump();
+    expect(svc.readyCalls, isEmpty, reason: 'чегарадан ортиқ — юборилмайди');
+    await t.enterText(find.byKey(const ValueKey('smpo_weigh_ps_k1')), '1,8');
+    await t.tap(find.byKey(const ValueKey('smpo_weigh_ok')));
+    await t.pumpAndSettle();
+    expect(svc.weightCalls.single, {'ps_k1': 1.8});
+  });
+
+  testWidgets('етишмовчилик: «Етишмайди» → мавжуд миқдор → серверга; жавоб кутилса «Тайёр» ўчиқ', (t) async {
+    final svc = FakeSmPartnerService(state: 'active');
+    await t.pumpWidget(l10nApp(home: SmPartnerOrdersScreen(service: svc)));
+    await t.pumpAndSettle();
+    final btn = find.byWidgetPredicate((w) => w.key is ValueKey && '${(w.key as ValueKey).value}'.startsWith('smpo_shortage_ordA1_'));
+    expect(btn, findsNWidgets(2));
+    await t.tap(btn.first);
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const ValueKey('smpo_shortage_qty')), '2');
+    await t.tap(find.byKey(const ValueKey('smpo_shortage_send')));
+    await t.pumpAndSettle();
+    expect(svc.shortageCalls.single.$3, 2);
+    svc.orders = [
+      SmPartnerOrder.fromMap({
+        'orderId': 'ordS', 'no': 'SSS111', 'status': 'new', 'ready': false,
+        'lines': [{'productId': 'ps_x', 'name': 'Ун', 'qty': 3, 'unit': 'кг', 'shortage': 'pending'}],
+      }),
+    ];
+    await t.pumpWidget(l10nApp(home: SmPartnerOrdersScreen(key: const ValueKey('s2'), service: svc)));
+    await t.pumpAndSettle();
+    expect(t.widget<ButtonStyleButton>(find.byKey(const ValueKey('smpo_ready_ordS'))).onPressed, isNull);
+    expect(find.byKey(const ValueKey('smpo_shortage_state_ordS_ps_x')), findsOneWidget);
   });
 
   testWidgets('буюртма йўқ — тушунтириш', (t) async {

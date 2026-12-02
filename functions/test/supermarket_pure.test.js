@@ -357,6 +357,21 @@ check('P18 гуруҳ хусусиятлари таърифи (эга 2026-12-01
   assert.ok(errs([{ key: 'a1', names: { uz_Cyrl: 'А' }, type: 'text' }]).includes('NAME_MISSING'));
 });
 
+check('P18b гуруҳ навлари (эга 2026-12-02): ихтиёрий; {id, names 3 тил}; такрор id, номаълум калит, кўпи 40', () => {
+  const N = (s) => ({ uz_Cyrl: s, uz_Latn: s, ru: s });
+  const errs = (v) => { const x = clone(TAX); x.categories[0].groups[0].varieties = v; return sm.validateSupermarketTaxonomy(x).errors.join('|'); };
+  assert.strictEqual(errs(undefined), '', 'йўқ — эски ҳужжатлар');
+  assert.strictEqual(errs([{ id: 'kenja', names: N('Кенжа') }, { id: 'nukus', names: N('Нукус') }]), '');
+  assert.strictEqual(errs([]), '', 'бўш рўйхат');
+  assert.ok(errs([{ id: 'kenja', names: N('А') }, { id: 'kenja', names: N('Б') }]).includes('VARIETY_ID_DUPLICATE'));
+  assert.ok(errs([{ id: 'Kenja', names: N('А') }]).includes('VARIETY_ID_INVALID'));
+  assert.ok(errs([{ id: 'kenja', names: { uz_Cyrl: 'Кенжа' } }]).includes('NAME_MISSING'));
+  assert.ok(errs([{ id: 'kenja', names: N('А'), color: 'x' }]).includes('UNKNOWN_KEY'));
+  assert.ok(errs('kenja').includes('VARIETIES_INVALID'));
+  assert.strictEqual(errs(Array.from({ length: 40 }, (_, i) => ({ id: `v${i}x`, names: N(`Н${i}`) }))), '', '40 — чегара');
+  assert.ok(errs(Array.from({ length: 41 }, (_, i) => ({ id: `v${i}x`, names: N(`Н${i}`) }))).includes('VARIETIES_INVALID'));
+});
+
 check('P19 таклиф хусусиятлари: нормаллаштириш, мажбурий, номаълум калит, нотўғри қиймат; таърифсиз гуруҳ — null', () => {
   const N = { uz_Cyrl: 'А', uz_Latn: 'A', ru: 'А' };
   const defs = [

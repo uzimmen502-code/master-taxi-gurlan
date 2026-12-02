@@ -496,7 +496,24 @@ function validateSupermarketDepartments(list, categories) {
 // mixed (эга 2026-12-01, ихтиёрий): харидорга категория ичидаги барча гуруҳ таклифлари битта аралаш рўйхатда.
 const CATEGORY_KEYS = ['id', 'order', 'icon', 'names', 'groups', 'mixed', 'imageUrl'];
 // imageUrl (эга 2026-12-01, ихтиёрий): плитка расми (https, ≤ LIMITS.imageUrl).
-const GROUP_KEYS = ['id', 'order', 'names', 'unit', 'step', 'weighed', 'synonyms', 'pairs', 'imageUrl', 'attrs'];
+const GROUP_KEYS = ['id', 'order', 'names', 'unit', 'step', 'weighed', 'synonyms', 'pairs', 'imageUrl', 'attrs', 'varieties'];
+// varieties (эга 2026-12-02, ихтиёрий): сотувчи формасидаги тайёр нав тугмалари (масалан гуруч: Кенжа, Нукус). Админ
+// бошқармайди; сотувчи «Бошқа нав»ни эркин ёзади (offer.smVariety). Харидорга фақат таклифлардаги навлар кўринади.
+const VARIETIES_MAX = 40;
+function validateGroupVarieties(list, gp, err) {
+  if (list === undefined) return;
+  if (!Array.isArray(list) || list.length > VARIETIES_MAX) { err('VARIETIES_INVALID', `${gp}.varieties`); return; }
+  const seen = new Set();
+  list.forEach((v, k) => {
+    const p = `${gp}.varieties[${k}]`;
+    if (!isPlainObject(v)) { err('VARIETY_NOT_OBJECT', p); return; }
+    unknownKeys(v, ['id', 'names'], p, err);
+    if (typeof v.id !== 'string' || !ID_RE.test(v.id)) err('VARIETY_ID_INVALID', `${p}.id`);
+    else if (seen.has(v.id)) err('VARIETY_ID_DUPLICATE', `${p}.id`);
+    else seen.add(v.id);
+    checkLocalized(v.names, `${p}.names`, 'NAME', LIMITS.name, err);
+  });
+}
 
 // ── Гуруҳ хусусиятлари (эга 2026-12-01, 4-қадам): ҳар гуруҳнинг ўз майдонлари; ҳамкор формаси шулардан қурилади,
 // мажбурийлари серверда текширилади. Шакл: attrs:[{key, names{3}, type text|select|number|date, required?, options?, unit?}].
@@ -611,6 +628,7 @@ function validateSupermarketTaxonomy(obj) {
       if (typeof g.weighed !== 'boolean') err('WEIGHED_INVALID', `${gp}.weighed`);
       if (!taxImageOk(g.imageUrl)) err('IMAGE_URL_INVALID', `${gp}.imageUrl`);
       validateGroupAttrs(g.attrs, gp, err);
+      validateGroupVarieties(g.varieties, gp, err);
       if (!Array.isArray(g.synonyms) || g.synonyms.length > LIMITS.synonyms) err('SYNONYMS_INVALID', `${gp}.synonyms`);
       else g.synonyms.forEach((s, k) => {
         if (typeof s !== 'string' || !s.trim() || s.length > LIMITS.synonym) err('SYNONYM_INVALID', `${gp}.synonyms[${k}]`);

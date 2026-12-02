@@ -97,11 +97,11 @@ class FakeSmAdminService extends AdminSupermarketService {
         'counts': {'total': 3, 'active': 2, 'suspended': 1, 'offer_update': 0},
         'partners': [
           {'partnerId': '998913000001', 'companyName': 'Хоразм гуруч савдоси', 'ownerName': 'Алиев Вали', 'legalStatus': 'farm',
-            'districtId': 'gurlan', 'directions': ['food'], 'status': 'active', 'state': 'active'},
+            'districtId': 'gurlan', 'districtName': 'Гурлан тумани', 'regionName': 'Хоразм вилояти', 'directions': ['food'], 'directionNames': ['Озиқ-овқат'], 'status': 'active', 'state': 'active'},
           {'partnerId': '998913000002', 'companyName': 'Маиший маҳсулотлар дўкони', 'ownerName': 'Каримова Нилуфар', 'legalStatus': 'yatt',
-            'districtId': 'urganch', 'directions': ['household_chem', 'home_goods'], 'status': 'active', 'state': 'active'},
+            'districtId': 'urganch', 'districtName': 'Урганч шаҳри', 'regionName': 'Хоразм вилояти', 'directions': ['household_chem', 'home_goods'], 'directionNames': ['Тозалаш ва ювиш воситалари', 'Уй-рўзғор буюмлари'], 'status': 'active', 'state': 'active'},
           {'partnerId': '998913000003', 'companyName': 'Маҳаллий деҳқон хўжалиги', 'ownerName': 'Собиров Ботир', 'legalStatus': 'dehqon',
-            'districtId': 'gurlan', 'directions': ['food'], 'status': 'suspended', 'statusReason': 'Сифат шикояти', 'state': 'suspended'},
+            'districtId': 'gurlan', 'districtName': 'Гурлан тумани', 'regionName': 'Хоразм вилояти', 'directions': ['food'], 'directionNames': ['Озиқ-овқат'], 'status': 'suspended', 'statusReason': 'Сифат шикояти', 'state': 'suspended'},
         ],
       };
 

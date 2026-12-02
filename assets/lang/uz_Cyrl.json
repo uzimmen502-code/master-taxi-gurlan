@@ -7271,5 +7271,6 @@
   "smpr_rate": "AVA воситачилик ҳақи: {rate}",
   "smpr_edit": "Маълумотни ўзгартириш",
   "home_create_sm_partner": "AVA ҳамкори бўлиш",
-  "home_create_sm_partner_sub": "Маҳсулотларингизни AVA Супермаркетда сотинг"
+  "home_create_sm_partner_sub": "Маҳсулотларингизни AVA Супермаркетда сотинг",
+  "ship_locate_short": "GPS орқали аниқлаш"
 }

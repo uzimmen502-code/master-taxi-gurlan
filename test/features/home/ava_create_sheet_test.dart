@@ -165,8 +165,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('need_phone_profile'), findsOneWidget);
     // Эслатмадаги қулф + 12 та телефон талаб қиладиган банд (14 − китоб − AI;
-    // 13-банд «Улгуржи/Ишлаб чиқарувчи», эга 2026-11-13; 14-банд «Ўқитувчи / репетитор бўлиш», эга 2026-11-28).
-    expect(find.byIcon(Icons.lock_outline_rounded), findsNWidgets(13));
+    // 13-банд «Улгуржи/Ишлаб чиқарувчи», эга 2026-11-13; 14-банд «Ўқитувчи / репетитор бўлиш», эга 2026-11-28;
+    // 15-банд «AVA ҳамкори бўлиш», эга 2026-12-03 — ҳамкор телефон бўйича, телефонсиз қулф тўғри).
+    expect(find.byIcon(Icons.lock_outline_rounded), findsNWidgets(14));
   });
 
   testWidgets('телефон бор: эслатма ва қулф йўқ', (tester) async {

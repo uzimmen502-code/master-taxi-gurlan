@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:ava_gurlan/features/admin_web/services/admin_supermarket_service.dart' show SmImportPreview, SmImportResult, kSmImportMaxBytes;
 import 'package:ava_gurlan/features/supermarket/domain/sm_offer.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_taxonomy.dart';
+import 'package:ava_gurlan/features/supermarket/partner/sm_partner_registration.dart' show SmPartnerRegInfo;
 import 'package:ava_gurlan/features/supermarket/partner/sm_partner_screen.dart';
 import 'package:ava_gurlan/features/supermarket/partner/sm_partner_service.dart';
 import 'package:flutter/material.dart';
@@ -35,6 +36,15 @@ class _FakePartner extends SmPartnerService {
 
   @override
   Future<List<SmPartnerOffer>> myOffers() async => offers;
+
+  /// Эга 2026-12-03: кабинет фақат фаол «AVA ҳамкори»га (бу тестлар — фаол ҳамкор).
+  @override
+  Future<SmPartnerRegInfo> registration() async => SmPartnerRegInfo.fromMap({
+        'offerVersion': 'partner-offer-v1',
+        'state': 'active',
+        'partner': {'companyName': 'Ферма', 'legalStatus': 'farm', 'directions': <String>[]},
+        'supermarketOpen': true,
+      });
 
   @override
   Future<String> upsert(String sku, Map<String, dynamic> offer) async {

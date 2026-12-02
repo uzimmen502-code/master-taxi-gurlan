@@ -221,8 +221,18 @@ class _SmPartnerRegisterScreenState extends State<SmPartnerRegisterScreen> {
   }
 
   Widget _title(String key) => Padding(
-        padding: const EdgeInsets.only(top: 18, bottom: 8),
-        child: Text(context.tr(key), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+        padding: const EdgeInsets.only(top: 16, bottom: 6),
+        child: Text(context.tr(key), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5)),
+      );
+
+  /// Ихчам майдон (эга 2026-12-03 «ихчамлаштирилсин»): зич, белгилар ҳисоблагичи кўринмайди (чегара — maxLength).
+  InputDecoration _input(String labelKey, String problemKey) => InputDecoration(
+        labelText: context.tr(labelKey),
+        isDense: true,
+        counterText: '',
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        border: const OutlineInputBorder(),
+        errorText: _problems[problemKey] == null ? null : context.tr(_problems[problemKey]!),
       );
 
   @override
@@ -247,46 +257,43 @@ class _SmPartnerRegisterScreenState extends State<SmPartnerRegisterScreen> {
               : ListView(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
                   children: [
-                    Text(context.tr('smpr_intro'), style: TextStyle(color: AppColors.sectionMuted)),
+                    Text(context.tr('smpr_intro'), style: TextStyle(color: AppColors.sectionMuted, fontSize: 13, height: 1.3)),
                     if (info.state == 'suspended')
                       _Note(key: const ValueKey('smpr_suspended'), text: context.tr('smpr_suspended'), color: AppColors.error),
                     if (info.state == 'offer_update')
                       _Note(key: const ValueKey('smpr_offer_update'), text: context.tr('smpr_offer_update'), color: Colors.orange.shade800),
                     _title('smpr_step_who'),
-                    Wrap(spacing: 8, runSpacing: 6, children: [
+                    Wrap(spacing: 6, runSpacing: 4, children: [
                       for (final s in kSmLegalStatuses)
                         ChoiceChip(
                           key: ValueKey('smpr_legal_$s'),
-                          label: Text(context.tr('smpr_legal_$s')),
+                          label: Text(context.tr('smpr_legal_$s'), style: const TextStyle(fontSize: 13)),
                           selected: _legal == s,
+                          visualDensity: VisualDensity.compact,
+                          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          labelPadding: const EdgeInsets.symmetric(horizontal: 4),
                           onSelected: (_) => setState(() => _legal = s),
                         ),
                     ]),
                     _fieldError('legal'),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 12),
                     TextField(
                       key: const ValueKey('smpr_company'),
                       controller: _company,
                       maxLength: 120,
-                      decoration: InputDecoration(
-                        labelText: context.tr('smpr_company'),
-                        border: const OutlineInputBorder(),
-                        errorText: _problems['company'] == null ? null : context.tr(_problems['company']!),
-                      ),
+                      decoration: _input('smpr_company', 'company'),
                     ),
+                    const SizedBox(height: 10),
                     TextField(
                       key: const ValueKey('smpr_owner'),
                       controller: _owner,
                       maxLength: 120,
-                      decoration: InputDecoration(
-                        labelText: context.tr('smpr_owner'),
-                        border: const OutlineInputBorder(),
-                        errorText: _problems['owner'] == null ? null : context.tr(_problems['owner']!),
-                      ),
+                      decoration: _input('smpr_owner', 'owner'),
                     ),
                     _title('smpr_step_where'),
                     ShipFromFields(
                       geoRepository: widget.geoRepository,
+                      compact: true,
                       value: _place,
                       locationRequired: true,
                       titleKey: 'smpr_place_title',
@@ -295,17 +302,21 @@ class _SmPartnerRegisterScreenState extends State<SmPartnerRegisterScreen> {
                     ),
                     _fieldError('place'),
                     _title('smpr_step_what'),
-                    Wrap(spacing: 8, runSpacing: 6, children: [
+                    Wrap(spacing: 6, runSpacing: 4, children: [
                       for (final d in _tx.departments)
                         FilterChip(
                           key: ValueKey('smpr_dir_${d.id}'),
-                          label: Text(localizedName(d.names, lang, fallback: context.tr('sm_dept_${d.id}'))),
+                          label: Text(localizedName(d.names, lang, fallback: context.tr('sm_dept_${d.id}')),
+                              style: const TextStyle(fontSize: 13)),
                           selected: _dirs.contains(d.id),
+                          visualDensity: VisualDensity.compact,
+                          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          labelPadding: const EdgeInsets.symmetric(horizontal: 4),
                           onSelected: (v) => setState(() => v ? _dirs.add(d.id) : _dirs.remove(d.id)),
                         ),
                     ]),
                     Padding(
-                      padding: const EdgeInsets.only(top: 6),
+                      padding: const EdgeInsets.only(top: 4),
                       child: Text(context.tr('smpr_dirs_hint').replaceAll('{n}', '${_dirs.length}'),
                           style: TextStyle(color: AppColors.sectionMuted, fontSize: 12)),
                     ),
@@ -313,14 +324,21 @@ class _SmPartnerRegisterScreenState extends State<SmPartnerRegisterScreen> {
                     _title('smpr_step_offer'),
                     Container(
                       key: const ValueKey('smpr_offer_text'),
-                      constraints: const BoxConstraints(maxHeight: 220),
-                      decoration: BoxDecoration(border: Border.all(color: Colors.grey.shade300), borderRadius: BorderRadius.circular(8)),
+                      constraints: const BoxConstraints(maxHeight: 170),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        border: Border.all(color: Colors.grey.shade300),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
                       child: Scrollbar(
                         child: SingleChildScrollView(
-                          padding: const EdgeInsets.all(12),
+                          padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                             for (final p in info.textFor(lang))
-                              Padding(padding: const EdgeInsets.only(bottom: 6), child: Text(p, style: const TextStyle(fontSize: 13))),
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 4),
+                                child: Text(p, style: const TextStyle(fontSize: 12.5, height: 1.3)),
+                              ),
                           ]),
                         ),
                       ),
@@ -328,10 +346,12 @@ class _SmPartnerRegisterScreenState extends State<SmPartnerRegisterScreen> {
                     CheckboxListTile(
                       key: const ValueKey('smpr_accept'),
                       contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      visualDensity: VisualDensity.compact,
                       controlAffinity: ListTileControlAffinity.leading,
                       value: _accepted,
                       onChanged: (v) => setState(() => _accepted = v == true),
-                      title: Text(context.tr('smpr_accept'), style: const TextStyle(fontSize: 14)),
+                      title: Text(context.tr('smpr_accept'), style: const TextStyle(fontSize: 13.5)),
                     ),
                     _fieldError('offer'),
                     if (!info.supermarketOpen && info.state == 'none')
@@ -341,10 +361,10 @@ class _SmPartnerRegisterScreenState extends State<SmPartnerRegisterScreen> {
                         padding: const EdgeInsets.only(top: 8),
                         child: Text(_error!, key: const ValueKey('smpr_error'), style: TextStyle(color: AppColors.error)),
                       ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 10),
                     FilledButton(
                       key: const ValueKey('smpr_submit'),
-                      style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+                      style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(46)),
                       onPressed: _busy || info.state == 'suspended' ? null : _submit,
                       child: _busy
                           ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
@@ -402,8 +422,8 @@ class SmBecomePartnerBanner extends StatelessWidget {
     }
     return Container(
       key: const ValueKey('sm_partner_banner'),
-      margin: const EdgeInsets.only(top: 16, bottom: 8),
-      padding: const EdgeInsets.all(16),
+      margin: const EdgeInsets.only(top: 12, bottom: 4),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
       decoration: BoxDecoration(
         color: AppColors.primary.withValues(alpha: 0.08),
         borderRadius: BorderRadius.circular(14),
@@ -411,22 +431,27 @@ class SmBecomePartnerBanner extends StatelessWidget {
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          const Icon(Icons.handshake_outlined, color: AppColors.primary),
+          const Icon(Icons.handshake_outlined, color: AppColors.primary, size: 22),
           const SizedBox(width: 8),
           Expanded(
             child: Text(context.tr(active ? 'smpr_cabinet' : 'smpr_banner_title'),
-                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
           ),
         ]),
         if (!active) ...[
-          const SizedBox(height: 6),
-          Text(context.tr('smpr_banner_body'), style: const TextStyle(fontSize: 13)),
+          const SizedBox(height: 4),
+          Text(context.tr('smpr_banner_body'), style: const TextStyle(fontSize: 12.5, height: 1.3)),
         ],
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         FilledButton(
           key: const ValueKey('sm_partner_banner_btn'),
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(0, 38),
+            padding: const EdgeInsets.symmetric(horizontal: 18),
+            visualDensity: VisualDensity.compact,
+          ),
           onPressed: () => _open(context),
-          child: Text(context.tr(active ? 'smpr_cabinet_open' : 'smpr_banner_cta')),
+          child: Text(context.tr(active ? 'smpr_cabinet_open' : 'smpr_banner_cta'), style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
         ),
       ]),
     );

@@ -7271,5 +7271,6 @@
   "smpr_rate": "Посредническое вознаграждение AVA: {rate}",
   "smpr_edit": "Изменить данные",
   "home_create_sm_partner": "Стать партнёром AVA",
-  "home_create_sm_partner_sub": "Продавайте свои товары в AVA Супермаркете"
+  "home_create_sm_partner_sub": "Продавайте свои товары в AVA Супермаркете",
+  "ship_locate_short": "Определить по GPS"
 }

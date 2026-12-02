@@ -793,15 +793,16 @@ class _JoinCard extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.all(24),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(suspended ? Icons.block : Icons.handshake_outlined, size: 48, color: suspended ? Colors.red : Colors.orange),
-          const SizedBox(height: 12),
-          Text(context.tr('smpr_banner_title'), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+          Icon(suspended ? Icons.block : Icons.handshake_outlined, size: 40, color: suspended ? Colors.red : Colors.orange),
           const SizedBox(height: 8),
-          Text(context.tr(key), key: const ValueKey('smp_join_text'), textAlign: TextAlign.center),
+          Text(context.tr('smpr_banner_title'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 6),
+          Text(context.tr(key), key: const ValueKey('smp_join_text'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 13.5, height: 1.3)),
           if (!suspended) ...[
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
             FilledButton(
               key: const ValueKey('smp_join_btn'),
+              style: FilledButton.styleFrom(minimumSize: const Size(0, 40), padding: const EdgeInsets.symmetric(horizontal: 22)),
               onPressed: () async {
                 final ok = await Navigator.push<bool>(
                   context,
@@ -842,35 +843,44 @@ class _PartnerHeader extends StatelessWidget {
     return Card(
       key: const ValueKey('smp_partner_header'),
       child: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            Expanded(child: Text('${p['companyName'] ?? ''}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16))),
+            Expanded(child: Text('${p['companyName'] ?? ''}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15))),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
               decoration: BoxDecoration(color: Colors.green.shade50, borderRadius: BorderRadius.circular(10)),
-              child: Text(context.tr('smpr_state_active'), style: TextStyle(color: Colors.green.shade800, fontSize: 12, fontWeight: FontWeight.w700)),
+              child: Text(context.tr('smpr_state_active'), style: TextStyle(color: Colors.green.shade800, fontSize: 11.5, fontWeight: FontWeight.w700)),
             ),
-          ]),
-          const SizedBox(height: 4),
-          Text(context.tr('smpr_legal_${p['legalStatus'] ?? ''}'), style: TextStyle(color: Colors.grey.shade700)),
-          if (dirNames.isNotEmpty) Text(dirNames.join(' · '), style: TextStyle(color: Colors.grey.shade700, fontSize: 13)),
-          if (rate.isNotEmpty)
-            Text(context.tr('smpr_rate').replaceAll('{rate}', rate), key: const ValueKey('smp_rate'), style: const TextStyle(fontSize: 13)),
-          if (!info.supermarketOpen)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text(context.tr('smpr_region_closed'), style: TextStyle(color: Colors.blueGrey.shade700, fontSize: 13)),
-            ),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton.icon(
+            // Таҳрир — ихчам белги (эга 2026-12-03 «ихчамлаштирилсин»).
+            IconButton(
               key: const ValueKey('smp_edit_profile'),
+              tooltip: context.tr('smpr_edit'),
+              visualDensity: VisualDensity.compact,
               onPressed: onEdit,
               icon: const Icon(Icons.edit_outlined, size: 18),
-              label: Text(context.tr('smpr_edit')),
+            ),
+          ]),
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: Text(
+              [context.tr('smpr_legal_${p['legalStatus'] ?? ''}'), ...dirNames].join(' · '),
+              style: TextStyle(color: Colors.grey.shade700, fontSize: 12.5),
             ),
           ),
+          if (rate.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(context.tr('smpr_rate').replaceAll('{rate}', rate),
+                  key: const ValueKey('smp_rate'), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+            ),
+          if (!info.supermarketOpen)
+            Container(
+              margin: const EdgeInsets.only(top: 6, right: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              decoration: BoxDecoration(color: Colors.blueGrey.shade50, borderRadius: BorderRadius.circular(8)),
+              child: Text(context.tr('smpr_region_closed'), style: TextStyle(color: Colors.blueGrey.shade700, fontSize: 12, height: 1.3)),
+            ),
         ]),
       ),
     );

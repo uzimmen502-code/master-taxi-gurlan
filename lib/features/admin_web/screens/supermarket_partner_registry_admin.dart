@@ -151,8 +151,9 @@ class _SmPartnerRegistrySectionState extends State<SmPartnerRegistrySection> {
             subtitle: Text([
               kSmLegalLabels['${p['legalStatus']}'] ?? '${p['legalStatus']}',
               '${p['ownerName']}',
-              '${p['districtId']}',
-              if (p['directions'] is List) (p['directions'] as List).join(', '),
+              // Номлар (эга 2026-12-03); эски сервер — id.
+              [p['districtName'] ?? p['districtId'], p['regionName'] ?? p['regionId']].where((x) => '${x ?? ''}'.isNotEmpty).join(', '),
+              ((p['directionNames'] ?? p['directions']) is List ? (p['directionNames'] ?? p['directions']) as List : const []).join(', '),
               if ('${p['statusReason'] ?? ''}'.isNotEmpty) 'Сабаб: ${p['statusReason']}',
             ].where((x) => x.isNotEmpty).join(' · ')),
             trailing: Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [

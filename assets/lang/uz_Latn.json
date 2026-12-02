@@ -7271,5 +7271,6 @@
   "smpr_rate": "AVA vositaçilik haqi: {rate}",
   "smpr_edit": "Ma'lumotni özgartiriş",
   "home_create_sm_partner": "AVA hamkori böliş",
-  "home_create_sm_partner_sub": "Mahsulotlaringizni AVA Supermarketda soting"
+  "home_create_sm_partner_sub": "Mahsulotlaringizni AVA Supermarketda soting",
+  "ship_locate_short": "GPS orqali aniqlaş"
 }

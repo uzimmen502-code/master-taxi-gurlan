@@ -76,7 +76,11 @@ class ShipFromFields extends StatefulWidget {
     this.titleKey = 'wholesale_ship_from_title',
     this.helpKey = 'wholesale_ship_from_help',
     this.addressLabelKey = 'wholesale_field_ship_address',
+    this.compact = false,
   });
+
+  /// Ихчам кўриниш (эга 2026-12-03, «AVA ҳамкори» формаси): вилоят+туман бир қаторда, тугмалар кичик. Сукут — эскиси.
+  final bool compact;
 
   /// Сарлавҳа/изоҳ/манзил ёрлиғи калитлари: харидорнинг ЕТКАЗИШ манзили ҳам
   /// шу виджет билан олинади (4-босқич чекаути), фақат матн бошқа.
@@ -168,6 +172,42 @@ class _ShipFromFieldsState extends State<ShipFromFields> {
     widget.onChanged(next);
   }
 
+  Widget _regionField(ShipFromDraft v, String? regionValue, InputDecoration Function(String) deco) => DropdownButtonFormField<String>(
+        key: ValueKey('ship-region-${_regions.length}-$regionValue'),
+        initialValue: regionValue,
+        isExpanded: true,
+        decoration: deco('logistics_region'),
+        items: [for (final r in _regions) DropdownMenuItem(value: r.id, child: Text(r.nameFor(context.contentLang), overflow: TextOverflow.ellipsis))],
+        onChanged: (id) {
+          final rid = id ?? '';
+          widget.onChanged(v.copyWith(regionId: rid, districtId: ''));
+          _ensureDistricts(rid);
+        },
+      );
+
+  Widget _districtField(ShipFromDraft v, List<GeoDistrict> districts, String? districtValue, InputDecoration Function(String) deco) =>
+      DropdownButtonFormField<String>(
+        key: ValueKey('ship-district-${v.regionId}-${districts.length}-$districtValue'),
+        initialValue: districtValue,
+        isExpanded: true,
+        decoration: deco('logistics_district'),
+        items: [for (final d in districts) DropdownMenuItem(value: d.id, child: Text(d.nameFor(context.contentLang), overflow: TextOverflow.ellipsis))],
+        onChanged: v.regionId.isEmpty ? null : (id) => widget.onChanged(v.copyWith(districtId: id ?? '')),
+      );
+
+  Widget _compactButton(IconData icon, String key, VoidCallback onTap, {bool busy = false}) => OutlinedButton.icon(
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size(0, 38),
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          visualDensity: VisualDensity.compact,
+        ),
+        onPressed: _locating ? null : onTap,
+        icon: busy
+            ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+            : Icon(icon, size: 15),
+        label: Text(context.tr(key), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+      );
+
   @override
   Widget build(BuildContext context) {
     final v = widget.value;
@@ -184,6 +224,13 @@ class _ShipFromFieldsState extends State<ShipFromFields> {
         const SizedBox(height: 4),
         Text(context.tr(widget.helpKey), style: TextStyle(fontSize: 12, color: AppColors.sectionMuted)),
         const SizedBox(height: 10),
+        if (widget.compact)
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(child: _regionField(v, regionValue, deco)),
+            const SizedBox(width: 8),
+            Expanded(child: _districtField(v, districts, districtValue, deco)),
+          ])
+        else ...[
         DropdownButtonFormField<String>(
           key: ValueKey('ship-region-${_regions.length}-$regionValue'),
           initialValue: regionValue,
@@ -203,6 +250,7 @@ class _ShipFromFieldsState extends State<ShipFromFields> {
           items: [for (final d in districts) DropdownMenuItem(value: d.id, child: Text(d.nameFor(context.contentLang)))],
           onChanged: v.regionId.isEmpty ? null : (id) => widget.onChanged(v.copyWith(districtId: id ?? '')),
         ),
+        ],
         const SizedBox(height: 8),
         TextFormField(
           key: ValueKey('ship-address-$_addressNonce'),
@@ -213,6 +261,13 @@ class _ShipFromFieldsState extends State<ShipFromFields> {
           onChanged: (s) => widget.onChanged(v.copyWith(address: s)),
         ),
         const SizedBox(height: 8),
+        if (widget.compact)
+          Row(children: [
+            Expanded(child: _compactButton(Icons.add_location_alt_rounded, 'wholesale_pick_on_map', _pickOnMap)),
+            const SizedBox(width: 8),
+            Expanded(child: _compactButton(Icons.my_location, 'ship_locate_short', _locateMe, busy: _locating)),
+          ])
+        else
         Wrap(
           spacing: 8,
           runSpacing: 4,

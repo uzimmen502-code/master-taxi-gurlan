@@ -66,7 +66,8 @@ async function main() {
   await db.doc(`users/${P1}`).set({ role: 'user', districtId: 'gurlan' });
   await db.doc(`users/${P2}`).set({ role: 'user', districtId: 'gurlan' });
   await db.doc(`wholesale_sellers/${P1}`).set({ approvalStatus: 'approved', companyName: 'Ферма ММ', ownerName: 'Вали', districtId: 'gurlan', regionId: 'xorazm', address: 'Эски манзил 1', lat: 41.8, lng: 60.3, sellerType: 'yatt' });
-  await db.doc('geo_districts/gurlan').set({ regionId: 'xorazm' });
+  await db.doc('geo_districts/gurlan').set({ regionId: 'xorazm', nameUz: 'Гурлан тумани' });
+  await db.doc('geo_regions/xorazm').set({ nameUz: 'Хоразм вилояти' });
   await db.doc('geo_districts/chilonzor').set({ regionId: 'toshkent_sh' });
   await db.doc('settings/app').set({ platformDeliveryFeePercent: 2, platformDeliveryFeeVersion: 3 });
   await db.doc('config/module_defaults').set({ enforce: true, modules: { supermarket: 'enabled' } });
@@ -179,6 +180,9 @@ async function main() {
     assert.deepStrictEqual([g.state, g.partner.companyName, g.rates.partnerBps, g.rates.departments.food], ['active', 'Олтин Шоли ф/х', null, 800]);
     const l = await call('adminListSmPartners', {}, ADMIN);
     assert.deepStrictEqual([l.counts.total, l.counts.active, l.counts.suspended], [2, 2, 0]);
+    // Номлар (эга 2026-12-03): ички id эмас.
+    const p2 = l.partners.find((x) => x.partnerId === P2);
+    assert.deepStrictEqual([p2.districtName, p2.regionName, p2.directionNames], ['Гурлан тумани', 'Хоразм вилояти', ['Озиқ-овқат', 'Тозалаш']]);
     await assert.rejects(call('adminListSmPartners', {}, P2), (e) => e.code === 'permission-denied');
     const c = await call('adminGetSmCommission', {}, ADMIN);
     assert.deepStrictEqual([c.rates.version, c.departments.length, c.partners.length > 0], [2, 2, true]);

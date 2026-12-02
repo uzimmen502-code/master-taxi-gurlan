@@ -2749,9 +2749,21 @@ function attachSupermarket(exportsObj, deps) {
   /** Админ: ҳамкорлар рўйхати + сонлар (жами / фаол / тўхтатилган / янги оферта кутилмоқда). */
   exportsObj.adminListSmPartners = functions.https.onCall(async (data, context) => {
     await requireAdmin(context);
-    const snap = await db.collection(PARTNERS).limit(1000).get();
-    const partners = snap.docs.map((d) => partnerView(d.id, d.data() || {}))
-      .sort((a, b) => (b.registeredAtMs || 0) - (a.registeredAtMs || 0));
+    const [snap, taxSnap] = await Promise.all([db.collection(PARTNERS).limit(1000).get(), db.collection(TAXONOMY_DOC[0]).doc(TAXONOMY_DOC[1]).get()]);
+    // Админга ички id эмас, номлар (эга 2026-12-03): йўналиш — таксономиядан, туман/вилоят — гео ҳужжатлардан (бир марта ҳар id).
+    const deps = Array.isArray((taxSnap.data() || {}).departments) ? taxSnap.data().departments : [];
+    const depName = (id) => { const d = deps.find((x) => x.id === id); return (d && d.names && d.names.uz_Cyrl) || id; };
+    const geoName = async (col, ids) => {
+      const uniq = [...new Set(ids.filter((x) => DISTRICT_RE.test(x)))];
+      const snaps = await Promise.all(uniq.map((id) => db.collection(col).doc(id).get()));
+      return Object.fromEntries(snaps.map((s, i) => [uniq[i], s.exists ? String((s.data() || {}).nameUz || (s.data() || {}).name || uniq[i]) : uniq[i]]));
+    };
+    const raw = snap.docs.map((d) => d.data() || {});
+    const [dNames, rNames] = await Promise.all([geoName('geo_districts', raw.map((x) => String(x.districtId || ''))), geoName('geo_regions', raw.map((x) => String(x.regionId || '')))]);
+    const partners = snap.docs.map((d, i) => {
+      const v = partnerView(d.id, raw[i]);
+      return { ...v, districtName: dNames[v.districtId] || v.districtId, regionName: rNames[v.regionId] || v.regionId, directionNames: v.directions.map(depName) };
+    }).sort((a, b) => (b.registeredAtMs || 0) - (a.registeredAtMs || 0));
     const counts = { total: partners.length, active: 0, suspended: 0, offer_update: 0 };
     for (const x of partners) if (has(counts, x.state)) counts[x.state] += 1;
     return { ok: true, partners, counts };

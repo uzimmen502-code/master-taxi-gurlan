@@ -65,6 +65,14 @@ class CourierOrderTile extends StatelessWidget {
     }
   }
 
+  /// Аниқ олиш жойига навигация (бир нечта ҳамкор бўлса — курьер навбат билан боради).
+  Future<void> _navigateTo(double lat, double lng) async {
+    final url = Uri.parse('https://www.google.com/maps/dir/?api=1&destination=$lat,$lng');
+    if (await canLaunchUrl(url)) {
+      await launchUrl(url, mode: LaunchMode.externalApplication);
+    }
+  }
+
   Future<void> _openPayment(BuildContext context) async {
     await showModalBottomSheet<bool>(
       context: context,
@@ -181,19 +189,36 @@ class CourierOrderTile extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
-            // Деҳқон(лар)дан олиш жойлари (битта буюртмада бир нечта бўлиши мумкин; навигация — биринчисига).
+            // Олиш жойлари — деҳқон ва супермаркет ҳамкорлари (битта буюртмада бир нечта бўлиши мумкин). Эга 2026-12-03:
+            // ҳар жой алоҳида босилади (шу жойга навигация) ва ундан нечта маҳсулот олиниши кўрсатилади.
             for (var i = 0; i < order.pickups.length; i++) ...[
               const SizedBox(height: 4),
-              Text(
-                context.tr('courier_pickup_from').replaceAll('{place}', order.pickups[i].text),
-                key: ValueKey('courier_tile_pickup_$i'),
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: isDone ? Colors.grey.shade400 : AppColors.primaryText,
-                ),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
+              InkWell(
+                key: ValueKey('courier_tile_pickup_tap_$i'),
+                borderRadius: BorderRadius.circular(6),
+                onTap: order.pickups[i].hasCoordinates ? () => _navigateTo(order.pickups[i].lat!, order.pickups[i].lng!) : null,
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Icon(Icons.storefront_outlined, size: 15, color: isDone ? Colors.grey.shade400 : AppColors.primaryText),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: Text(
+                      context.tr('courier_pickup_from').replaceAll('{place}', order.pickups[i].text) +
+                          (order.pickups[i].itemsCount > 0
+                              ? ' · ${context.tr('courier_pickup_items').replaceAll('{n}', '${order.pickups[i].itemsCount}')}'
+                              : ''),
+                      key: ValueKey('courier_tile_pickup_$i'),
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: isDone ? Colors.grey.shade400 : AppColors.primaryText,
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  if (order.pickups[i].hasCoordinates && !isDone)
+                    Icon(Icons.near_me_outlined, size: 15, color: AppColors.primaryText),
+                ]),
               ),
             ],
             if (needsFinalize) ...[

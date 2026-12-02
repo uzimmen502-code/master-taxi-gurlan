@@ -537,9 +537,12 @@ class OrderModel {
   }
 }
 
-/// Деҳқон олиш жойи (сервер `smPickups[]`, эга 2026-11-29).
+/// Олиш жойи (сервер `smPickups[]`): деҳқон (эга 2026-11-29) ва ҳар супермаркет ҳамкори (эга 2026-12-03).
 class OrderPickup {
-  const OrderPickup({this.label = '', this.address = '', this.lat, this.lng});
+  const OrderPickup({this.label = '', this.address = '', this.lat, this.lng, this.itemsCount = 0});
+
+  /// Шу жойдан олинадиган маҳсулотлар сони (эски буюртма — 0).
+  final int itemsCount;
 
   final String label;
   final String address;
@@ -554,6 +557,7 @@ class OrderPickup {
         address: m['address'] is String ? (m['address'] as String).trim() : '',
         lat: (m['lat'] as num?)?.toDouble(),
         lng: (m['lng'] as num?)?.toDouble(),
+        itemsCount: (m['itemsCount'] as num?)?.toInt() ?? 0,
       );
 }
 

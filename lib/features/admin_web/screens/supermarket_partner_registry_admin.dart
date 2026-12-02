@@ -55,6 +55,7 @@ class SmPartnerRegistrySection extends StatefulWidget {
 class _SmPartnerRegistrySectionState extends State<SmPartnerRegistrySection> {
   List<Map<String, dynamic>> _partners = const [];
   Map<String, dynamic> _counts = const {};
+  bool _autoReady = true;
   bool _busy = false;
   bool _loaded = false;
   String? _msg;
@@ -72,6 +73,8 @@ class _SmPartnerRegistrySectionState extends State<SmPartnerRegistrySection> {
       setState(() {
         _partners = [for (final p in (r['partners'] is List ? r['partners'] as List : const [])) if (p is Map) Map<String, dynamic>.from(p)];
         _counts = r['counts'] is Map ? Map<String, dynamic>.from(r['counts'] as Map) : const {};
+        // Сервер бермаса (эски) — авто (сервер сукути ҳам авто).
+        _autoReady = !(r['flow'] is Map && (r['flow'] as Map)['autoReady'] == false);
         _loaded = true;
       });
     } catch (e) {
@@ -116,6 +119,22 @@ class _SmPartnerRegistrySectionState extends State<SmPartnerRegistrySection> {
     }
   }
 
+  Future<void> _setFlow(bool v) async {
+    setState(() {
+      _busy = true;
+      _msg = null;
+    });
+    try {
+      await widget.service.setSmPartnerFlow(v);
+      if (mounted) setState(() => _msg = v ? 'Авто режим ёқилди' : 'Мануал режим: диспетчер чиқаради');
+      await _load();
+    } catch (e) {
+      if (mounted) setState(() => _msg = 'Хато: $e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Widget _count(String label, Object? n) => Expanded(
         child: Card(
           child: Padding(
@@ -142,6 +161,17 @@ class _SmPartnerRegistrySectionState extends State<SmPartnerRegistrySection> {
         _count('Тўхтатилган', _counts['suspended']),
         _count('Янги оферта', _counts['offer_update']),
       ]),
+      // Авто/мануал (эга 2026-12-03): ҳамма ҳамкор «Тайёр» босгач буюртма курьерга ўзи чиқадими ёки диспетчер чиқарадими.
+      SwitchListTile(
+        key: const ValueKey('smpa_flow_auto'),
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Ҳамма ҳамкор тайёр бўлса — буюртма курьерга автоматик чиқади'),
+        subtitle: Text(_autoReady
+            ? 'Авто: диспетчер аралашмайди (керак бўлса доскада қўлда ҳам чиқаради)'
+            : 'Мануал: ҳамкорлар тайёр бўлгач диспетчерга хабар боради, у доскада «Тайёр» қилади'),
+        value: _autoReady,
+        onChanged: _busy ? null : _setFlow,
+      ),
       if (_partners.isEmpty) const Padding(padding: EdgeInsets.all(12), child: Text('Ҳали ҳамкор йўқ')),
       for (final p in _partners)
         Card(

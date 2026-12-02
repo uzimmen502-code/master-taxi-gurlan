@@ -7,6 +7,9 @@ import 'dart:ui' as ui;
 import 'package:ava_gurlan/core/theme/app_theme.dart';
 import 'package:ava_gurlan/features/admin_web/screens/supermarket_partners_admin_tab.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_access.dart';
+import 'package:ava_gurlan/features/supermarket/partner/sm_partner_orders_screen.dart';
+import 'package:ava_gurlan/features/courier/widgets/courier_order_tile.dart';
+import 'package:ava_gurlan/models/order_model.dart';
 import 'package:ava_gurlan/features/supermarket/partner/sm_partner_registration.dart';
 import 'package:ava_gurlan/features/supermarket/partner/sm_partner_screen.dart';
 import 'package:ava_gurlan/features/supermarket/screens/supermarket_home_screen.dart';
@@ -163,5 +166,29 @@ void main() {
     await _shoot(t, 'smpr_admin', Scaffold(body: SmPartnersAdminTab(service: FakeSmAdminService())),
         size: const Size(1280, 1500));
   }, skip: !_enabled);
-}
 
+  testWidgets('smpo_orders', (t) async {
+    await _shoot(t, 'smpo_orders', SmPartnerOrdersScreen(service: FakeSmPartnerService(state: 'active')));
+  }, skip: !_enabled);
+
+  testWidgets('smpo_courier_tile', (t) async {
+    const order = OrderModel(
+      id: 'ordA1', type: 'platform', subtype: 'supermarket', total: 58000, status: 'ready', userName: 'Дилноза',
+      address: 'Навоий МФЙ, Мустақиллик к., 12', items: [],
+      pickups: [
+        OrderPickup(label: 'Олтин Шоли ф/х', address: 'Навбаҳор МФЙ, 5-уй', lat: 41.84, lng: 60.39, itemsCount: 2),
+        OrderPickup(label: 'Маиший маҳсулотлар дўкони', address: 'Урганч, Ал-Хоразмий 7', lat: 41.55, lng: 60.63, itemsCount: 1),
+      ],
+    );
+    await _shoot(t, 'smpo_courier_tile', Scaffold(
+      appBar: AppBar(title: const Text('Курьер')),
+      body: Padding(
+        padding: const EdgeInsets.all(12),
+        child: CourierOrderTile(
+          order: order, index: 0, isDone: false, isCurrent: true,
+          onPicked: () async {}, onArrived: () async {}, onPayment: (_) async => <String, dynamic>{}, onFinalizeRoute: () async {},
+        ),
+      ),
+    ));
+  }, skip: !_enabled);
+}

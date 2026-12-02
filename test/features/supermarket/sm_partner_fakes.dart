@@ -84,6 +84,44 @@ class FakeSmPartnerService extends SmPartnerService {
   @override
   Future<List<SmPartnerOffer>> myOffers() async => const [];
 
+  /// 2-босқич (эга 2026-12-03): буюртмалар.
+  List<SmPartnerOrder> orders = [
+    SmPartnerOrder.fromMap({
+      'orderId': 'ordA1', 'no': 'ABC123', 'status': 'new', 'createdAtMs': DateTime(2026, 12, 3, 14, 20).millisecondsSinceEpoch,
+      'ready': false, 'partsTotal': 2, 'partsReady': 0,
+      'lines': [
+        {'name': 'Гуруч Лазер', 'qty': 5, 'unit': 'кг'},
+        {'name': 'Гуруч Кенжа', 'qty': 2, 'unit': 'кг'},
+      ],
+    }),
+    SmPartnerOrder.fromMap({
+      'orderId': 'ordB2', 'no': 'XYZ789', 'status': 'ready', 'createdAtMs': DateTime(2026, 12, 2, 10, 5).millisecondsSinceEpoch,
+      'ready': true, 'partsTotal': 1, 'partsReady': 1, 'lines': [{'name': 'Гуруч Лазер', 'qty': 10, 'unit': 'кг'}],
+    }),
+  ];
+  final readyCalls = <String>[];
+  String readyResult = 'accepted';
+
+  @override
+  Future<({List<SmPartnerOrder> orders, int pending})> myOrders() async =>
+      (orders: orders, pending: orders.where((o) => o.canMarkReady).length);
+
+  bool readyAll = false;
+
+  @override
+  Future<({String status, bool allReady})> markReady(String orderId) async {
+    readyCalls.add(orderId);
+    final res = (status: readyResult, allReady: readyAll);
+    orders = [
+      for (final o in orders)
+        o.orderId == orderId
+            ? SmPartnerOrder(orderId: o.orderId, no: o.no, status: readyResult, createdAt: o.createdAt, ready: true,
+                partsTotal: o.partsTotal, partsReady: o.partsReady + 1, allReady: readyAll, lines: o.lines)
+            : o,
+    ];
+    return res;
+  }
+
   @override
   Future<SmFarmerOfferInfo> farmerOffer() async => throw Exception('farmer offer off in test');
 }
@@ -103,7 +141,17 @@ class FakeSmAdminService extends AdminSupermarketService {
           {'partnerId': '998913000003', 'companyName': 'Маҳаллий деҳқон хўжалиги', 'ownerName': 'Собиров Ботир', 'legalStatus': 'dehqon',
             'districtId': 'gurlan', 'districtName': 'Гурлан тумани', 'regionName': 'Хоразм вилояти', 'directions': ['food'], 'directionNames': ['Озиқ-овқат'], 'status': 'suspended', 'statusReason': 'Сифат шикояти', 'state': 'suspended'},
         ],
+        'flow': {'autoReady': flowAuto, 'version': 1},
       };
+
+  bool flowAuto = true;
+  final flowCalls = <bool>[];
+
+  @override
+  Future<void> setSmPartnerFlow(bool autoReady) async {
+    flowCalls.add(autoReady);
+    flowAuto = autoReady;
+  }
 
   @override
   Future<void> setSmPartnerStatus(String partnerId, String status, {String reason = ''}) async =>

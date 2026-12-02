@@ -44,6 +44,7 @@ import '../features/profile/screens/news_hub_screen.dart';
 import '../features/profile/screens/user_info_screen.dart' show openUserInfoScreen;
 import '../features/profile/screens/order_news_detail_screen.dart';
 import '../features/supermarket/screens/supermarket_home_screen.dart' show openSupermarketWith;
+import '../features/supermarket/partner/sm_partner_orders_screen.dart' show SmPartnerOrdersScreen;
 import '../features/supermarket/screens/sm_holiday_screen.dart' show openHolidayBasket, openHolidayMarketTarget;
 import '../features/supermarket/domain/sm_holiday.dart'
     show
@@ -167,6 +168,11 @@ class PushNavigation {
     final id = (data['orderId'] ?? '').trim();
     return RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(id) ? id : null;
   }
+
+  /// «AVA ҳамкори»га янги буюртма push'и (`screen: sm_partner_orders`, эга 2026-12-03) → ҳамкор буюртмалари экрани.
+  /// Push маълумотига ишонилмайди: экран ҳамкор буюртмаларини серверни (requirePartner) орқали олади.
+  @visibleForTesting
+  static bool smPartnerOrdersPush(Map<String, String> data) => (data['screen'] ?? '').trim() == 'sm_partner_orders';
 
   /// Кафе-ресторан буюртмаси push'и (`functions/restaurant_orders.js`, эга 2026-11-29):
   /// * `type: restaurant_order` + `screen: orders` (мижоз) → [RestaurantOrderScreen] (`orderId`);
@@ -650,6 +656,12 @@ class PushNavigation {
         case RestaurantPushTarget.courierPanel:
           await nav.push(MaterialPageRoute<void>(builder: (_) => const CourierScreen()));
       }
+      return;
+    }
+
+    // ── «AVA ҳамкори»: янги буюртма (supermarket.js notifyPartnersNewOrder, эга 2026-12-03) ──
+    if (smPartnerOrdersPush(data)) {
+      await nav.push(MaterialPageRoute<void>(builder: (_) => const SmPartnerOrdersScreen()));
       return;
     }
 

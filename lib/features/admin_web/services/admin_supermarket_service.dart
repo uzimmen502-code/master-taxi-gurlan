@@ -650,6 +650,9 @@ class AdminSupermarketService {
   Future<void> setSmPartnerStatus(String partnerId, String status, {String reason = ''}) =>
       _call('adminSetSmPartnerStatus', {'partnerId': partnerId, 'status': status, 'reason': reason});
 
+  /// Авто/мануал (эга 2026-12-03): ҳамма ҳамкор тайёр бўлса буюртма курьерга ўзи чиқадими.
+  Future<void> setSmPartnerFlow(bool autoReady) => _call('adminSetSmPartnerFlow', {'autoReady': autoReady});
+
   /// Ставкалар + танлов рўйхатлари (йўналиш/категория/гуруҳ номлари, ҳамкорлар).
   Future<Map<String, dynamic>> getSmCommission() => _callData('adminGetSmCommission', const {});
 

@@ -1141,8 +1141,9 @@ class _OrderCard extends StatelessWidget {
             if (order['smPickups'] is List && (order['smPickups'] as List).isNotEmpty)
               Text(
                 [
+                  // Эга 2026-12-03: олиш жойлари — деҳқон ва ҳар супермаркет ҳамкори.
                   for (final p in (order['smPickups'] as List).whereType<Map>())
-                    'Деҳқон: ${p['label'] ?? ''} · олиш: ${p['address'] ?? ''}',
+                    'Олиш: ${p['label'] ?? ''} · ${p['address'] ?? ''}${p['itemsCount'] is num ? ' (${p['itemsCount']} та)' : ''}',
                   if (order['smPrepDeadline'] is Timestamp)
                     'Топшириш: ${formatDateShort((order['smPrepDeadline'] as Timestamp).toDate())} гача',
                   if (order['feeBreakdown'] is Map)
@@ -1151,6 +1152,27 @@ class _OrderCard extends StatelessWidget {
                 ].join('\n'),
                 key: ValueKey('sm_admin_farmer_$_id'),
               ),
+            // Ҳамкор бўлаклари (эга 2026-12-03, вариант «а»): ким тайёр, ким кутилмоқда; ҳаммаси тайёр — буюртма авто «Тайёр».
+            if (order['smParts'] is List && (order['smParts'] as List).isNotEmpty)
+              Wrap(key: ValueKey('sm_admin_parts_$_id'), spacing: 6, runSpacing: 4, children: [
+                for (final p in (order['smParts'] as List).whereType<Map>())
+                  Chip(
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    avatar: Icon(p['ready'] == true ? Icons.check_circle : Icons.hourglass_top,
+                        size: 16, color: p['ready'] == true ? Colors.green : Colors.orange),
+                    label: Text('${p['label'] ?? ''}${p['pickupMissing'] == true ? ' · манзил йўқ' : ''}', style: const TextStyle(fontSize: 12)),
+                  ),
+                if (order['smAutoReady'] == true) const Chip(visualDensity: VisualDensity.compact, label: Text('Авто «Тайёр»', style: TextStyle(fontSize: 12))),
+                // Мануал режим / тортиш: ҳамма ҳамкор тайёр — диспетчер «Тайёр» қилиши керак.
+                if (order['smAllPartsReady'] == true && order['smAutoReady'] != true && order['status'] == 'accepted')
+                  Chip(
+                    key: ValueKey('sm_admin_parts_all_ready_$_id'),
+                    visualDensity: VisualDensity.compact,
+                    backgroundColor: Colors.orange.shade50,
+                    label: const Text('Ҳамма тайёр — «Тайёр» қилинг', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                  ),
+              ]),
             if (order['smPrepState'] == 'overdue')
               Text('⚠ Топшириш муддати ўтди — деҳқон гуручни курьерга ҳали бермаган',
                   key: ValueKey('sm_admin_prep_overdue_$_id'), style: const TextStyle(color: Colors.red, fontWeight: FontWeight.w700)),

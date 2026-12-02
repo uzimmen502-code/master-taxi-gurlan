@@ -114,6 +114,63 @@ class SmPartnerOffer {
   }
 }
 
+/// Ҳамкор буюртмаси (сервер `partnerListSupermarketOrders`, эга 2026-12-03): фақат ўз қаторлари, харидор маълумоти йўқ.
+class SmPartnerOrder {
+  const SmPartnerOrder({
+    required this.orderId,
+    required this.no,
+    required this.status,
+    this.createdAt,
+    this.ready = false,
+    this.partsTotal = 1,
+    this.partsReady = 0,
+    this.weighPending = false,
+    this.allReady = false,
+    this.lines = const [],
+  });
+
+  /// Ҳамма ҳамкор тайёр (мануал режимда диспетчер курьерга чиқаради).
+  final bool allReady;
+
+  final String orderId;
+  final String no;
+  final String status;
+  final DateTime? createdAt;
+  final bool ready;
+  final int partsTotal;
+  final int partsReady;
+  final bool weighPending;
+  final List<({String name, num? qty, String unit, bool removed})> lines;
+
+  /// Ҳамкор ҳали «Тайёр» боса оладими (сервер PART_READY_ORDER_STATUSES билан бир хил).
+  bool get canMarkReady => !ready && (status == 'new' || status == 'accepted');
+
+  /// Ҳамкорга кўринадиган ҳолат калити (lang `smpo_state_*`).
+  String get stateKey {
+    if (status == 'rejected' || status == 'cancelled') return 'smpo_state_cancelled';
+    if (status == 'delivered') return 'smpo_state_delivered';
+    if (status == 'in_delivery' || status == 'courier') return 'smpo_state_courier';
+    if (status == 'ready') return 'smpo_state_waiting_courier';
+    return ready ? 'smpo_state_ready' : 'smpo_state_prepare';
+  }
+
+  factory SmPartnerOrder.fromMap(Map m) => SmPartnerOrder(
+        orderId: _s(m['orderId']),
+        no: _s(m['no']),
+        status: _s(m['status']),
+        createdAt: m['createdAtMs'] is num ? DateTime.fromMillisecondsSinceEpoch((m['createdAtMs'] as num).toInt()) : null,
+        ready: m['ready'] == true,
+        partsTotal: _i(m['partsTotal']) > 0 ? _i(m['partsTotal']) : 1,
+        partsReady: _i(m['partsReady']),
+        weighPending: m['weighPending'] == true,
+        allReady: m['allReady'] == true,
+        lines: [
+          for (final l in (m['lines'] is List ? m['lines'] as List : const []))
+            if (l is Map) (name: _s(l['name']), qty: l['qty'] is num ? l['qty'] as num : null, unit: _s(l['unit']), removed: l['removed'] == true),
+        ],
+      );
+}
+
 /// `partnerGetSmFarmerOffer` жавоби: оферта версияси, матн (3 тил, бандлар), жорий шартнома (ёки null).
 class SmFarmerOfferInfo {
   const SmFarmerOfferInfo({required this.offerVersion, required this.text, this.contract, this.profile = const {}});
@@ -246,6 +303,22 @@ class SmPartnerService {
   /// «Ҳамкор бўлиш» — дарҳол фаол (сервер текширади: мақом, жой, йўналишлар, оферта версияси).
   Future<void> register({required String offerVersion, required Map<String, dynamic> registration}) async =>
       _call('partnerRegisterSupermarket', {'offerVersion': offerVersion, 'accept': true, 'registration': registration});
+
+  /// Ҳамкор буюртмалари (эга 2026-12-03, 2-босқич): фақат ўз қаторлари; `pending` — «Тайёр» кутаётганлари.
+  Future<({List<SmPartnerOrder> orders, int pending})> myOrders() async {
+    final d = await _call('partnerListSupermarketOrders', const {});
+    return (
+      orders: [for (final o in (d['orders'] is List ? d['orders'] as List : const [])) if (o is Map) SmPartnerOrder.fromMap(o)],
+      pending: _i(d['pending']),
+    );
+  }
+
+  /// Бўлакни «Тайёр» қилиш → буюртманинг янги ҳолати (ҳаммаси тайёр бўлса — `ready`, курьерга чиқди).
+  Future<({String status, bool allReady})> markReady(String orderId) async {
+    final d = await _call('partnerMarkSupermarketPartReady', {'orderId': orderId});
+    // allReady — ҳамма ҳамкор тайёр (мануал режимда диспетчер курьерга чиқаради, эга 2026-12-03).
+    return (status: _s(d['status']), allReady: d['allReady'] == true);
+  }
 
   Future<List<SmPartnerOffer>> myOffers() async {
     final d = await _call('partnerListSupermarketOffers', const {});

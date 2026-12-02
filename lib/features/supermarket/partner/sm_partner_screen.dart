@@ -15,6 +15,7 @@ import '../../bulk_images/bulk_images_screen.dart';
 import '../../bulk_images/bulk_images_service.dart' show BulkImagesScope;
 import '../../wholesale/services/wholesale_storage_service.dart';
 import 'sm_farmer_offer_dialog.dart';
+import 'sm_partner_orders_screen.dart';
 import 'sm_partner_registration.dart';
 import '../data/supermarket_repository.dart';
 import '../domain/sm_import_errors.dart';
@@ -65,6 +66,9 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
   /// «AVA ҳамкори» ҳолати (эга 2026-12-03); фаол бўлмаса — рўйхатдан ўтиш карточкаси (таклифлар юкланмайди).
   SmPartnerRegInfo? _reg;
 
+  /// «Тайёр» кутаётган буюртмалар (эга 2026-12-03).
+  int _pendingOrders = 0;
+
   @override
   void initState() {
     super.initState();
@@ -95,12 +99,20 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
       } catch (e) {
         debugPrint('[SmPartner] farmer offer: $e');
       }
+      // «Тайёр» кутаётган буюртмалар сони (эга 2026-12-03, 2-босқич); хато — 0 (кабинет ишлайверади).
+      var pendingOrders = 0;
+      try {
+        pendingOrders = (await _svc.myOrders()).pending;
+      } catch (e) {
+        debugPrint('[SmPartner] orders: $e');
+      }
       if (!mounted) return;
       setState(() {
         _tx = tx;
         _reg = reg;
         _offers = offers;
         _farm = farm;
+        _pendingOrders = pendingOrders;
       });
     } catch (e) {
       if (mounted) setState(() => _error = _err(e));
@@ -274,6 +286,32 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
                     ),
                   const SizedBox(height: 8),
                   if (_reg != null) _PartnerHeader(info: _reg!, taxonomy: _tx, onEdit: _editProfile),
+                  // Буюртмалар (эга 2026-12-03, 2-босқич): тайёрлаш ва «Тайёр» — ҳаммаси тайёр бўлса курьерга авто чиқади.
+                  if (_reg != null)
+                    Card(
+                      child: ListTile(
+                        key: const ValueKey('smp_orders_row'),
+                        dense: true,
+                        leading: const Icon(Icons.receipt_long_outlined),
+                        title: Text(context.tr('smpo_title'), style: const TextStyle(fontWeight: FontWeight.w700)),
+                        subtitle: Text(context.tr(_pendingOrders > 0 ? 'smpo_row_pending' : 'smpo_row_none')
+                            .replaceAll('{n}', '$_pendingOrders')),
+                        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                          if (_pendingOrders > 0)
+                            Container(
+                              key: const ValueKey('smp_orders_badge'),
+                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                              decoration: BoxDecoration(color: Colors.orange.shade700, borderRadius: BorderRadius.circular(10)),
+                              child: Text('$_pendingOrders', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
+                            ),
+                          const Icon(Icons.chevron_right),
+                        ]),
+                        onTap: () async {
+                          await Navigator.push(context, MaterialPageRoute(builder: (_) => SmPartnerOrdersScreen(service: _svc)));
+                          if (mounted) await _load();
+                        },
+                      ),
+                    ),
                   if (_farm != null)
                     SmFarmerContractCard(
                       info: _farm!,

@@ -16,7 +16,9 @@ const fs = require('fs');
 const path = require('path');
 const sm = require('../supermarket');
 
-const DATA = path.join(__dirname, 'data', 'supermarket_attrs_v1.json');
+// `--data <файл>` (эга 2026-12-03): tools/data ичидаги бошқа файл (масалан supermarket_attrs_nonfood_v1.json); сукут — v1.
+const dataArg = (() => { const i = process.argv.indexOf('--data'); return i >= 0 ? process.argv[i + 1] : null; })();
+const DATA = path.join(__dirname, 'data', dataArg ? path.basename(dataArg) : 'supermarket_attrs_v1.json');
 const ACTOR = 'tool:sm_apply_attrs';
 
 /** Маълумот файлини гуруҳ → attrs[] га ёяди (set'лар options'га). */

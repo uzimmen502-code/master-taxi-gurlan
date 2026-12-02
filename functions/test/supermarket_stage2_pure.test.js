@@ -221,6 +221,73 @@ check('S10 шаблон: .xlsx мавжуд парсер (`[sku]` сарлавҳ
   assert.strictEqual(SI.validateSheet(p.sheet, TAX1).fileError, 'NO_ROWS');
 });
 
+// ── Excel импорт: гуруҳ хусусиятлари (эга 2026-12-03, «В») ──
+const NN = (s) => ({ uz_Cyrl: s, uz_Latn: s, ru: s });
+const ATAX = (() => {
+  const t = JSON.parse(JSON.stringify(TAX1));
+  const g = t.categories[0].groups.find((x) => x.id === 'beef');
+  g.attrs = [
+    { key: 'volume_ml', names: NN('Ҳажми'), type: 'number', unit: 'мл', required: true },
+    { key: 'cleaner_form', names: NN('Шакли'), type: 'select', options: [{ id: 'gel', names: { uz_Cyrl: 'Гель', uz_Latn: 'Gel', ru: 'Гель' } }, { id: 'spray', names: NN('Спрей') }] },
+    { key: 'best_before', names: NN('Муддати'), type: 'date' },
+    { key: 'scent', names: NN('Ҳиди'), type: 'text' },
+  ];
+  return t;
+})();
+const AH = [...H, ...SI.attrColumns(ATAX).map((a) => `x [attr_${a.key}]`)];
+const asheet = (objs) => ({ header: AH, rows: objs.map((o, i) => ({ rowNumber: i + 2, cells: AH.map((h) => {
+  const k = SI.keyOfHeader(h);
+  return o[k] === undefined ? null : o[k];
+}) })) });
+
+check('S11 хусусият устунлари: [attr_*] танилади, номаълум устун эмас; қиймат: танлов номи/id, «750 мл», сана кк.оо.йййй', () => {
+  assert.strictEqual(SI.keyOfHeader('Ҳажми, мл / … [attr_volume_ml]'), 'attr_volume_ml');
+  assert.strictEqual(SI.keyOfHeader('[attr_X]'), null, 'катта ҳарф — калит қоидасида эмас');
+  assert.strictEqual(SI.keyOfHeader('[zzz]'), null);
+  const d = Object.fromEntries(ATAX.categories[0].groups.find((x) => x.id === 'beef').attrs.map((a) => [a.key, a]));
+  assert.strictEqual(SI.attrCellValue(d.cleaner_form, 'гель'), 'gel');
+  assert.strictEqual(SI.attrCellValue(d.cleaner_form, 'GEL'), 'gel');
+  assert.strictEqual(SI.attrCellValue(d.cleaner_form, 'spray'), 'spray');
+  assert.strictEqual(SI.attrCellValue(d.cleaner_form, 'кукун'), 'кукун', 'номаълум — хом (текширувда хато)');
+  assert.strictEqual(SI.attrCellValue(d.volume_ml, '750 мл'), 750);
+  assert.strictEqual(SI.attrCellValue(d.volume_ml, '1,5'), 1.5);
+  assert.strictEqual(SI.attrCellValue(d.volume_ml, 500), 500);
+  assert.strictEqual(SI.attrCellValue(d.best_before, '05.03.2027'), '2027-03-05');
+  assert.strictEqual(SI.attrCellValue(d.best_before, '2027-03-05'), '2027-03-05');
+  assert.strictEqual(SI.attrCellValue(d.scent, '  лимон  '), 'лимон');
+  assert.strictEqual(SI.attrCellValue(d.scent, ''), null);
+});
+
+check('S12 хусусиятлар якуни: мажбурийси йўқ — «ATTR_REQUIRED volume_ml»; нотўғри — «ATTR_VALUE_INVALID»; эски қиймат сақланади', () => {
+  const g = ATAX.categories[0].groups.find((x) => x.id === 'beef');
+  const s = SI.validateSheet(asheet([
+    { ...GOOD, sku: 'a_ok_0001', attr_volume_ml: '750 мл', attr_cleaner_form: 'Гель' },
+    { ...GOOD, sku: 'a_req_0001', attr_scent: 'лимон' },
+    { ...GOOD, sku: 'a_bad_0001', attr_volume_ml: 'кўп', attr_cleaner_form: 'кукун' },
+  ]), ATAX);
+  assert.deepStrictEqual(s.rows.map((r) => r.attrsFilled), [{ volume_ml: 750, cleaner_form: 'gel' }, { scent: 'лимон' }, { volume_ml: 'кўп', cleaner_form: 'кукун' }]);
+  const ok = SI.resolveRowAttrs(g, s.rows[0].attrsFilled, null);
+  assert.deepStrictEqual(ok, { attrs: { volume_ml: 750, cleaner_form: 'gel' }, errors: [] });
+  assert.deepStrictEqual(SI.resolveRowAttrs(g, s.rows[1].attrsFilled, null).errors, ['ATTR_REQUIRED volume_ml']);
+  assert.deepStrictEqual(SI.resolveRowAttrs(g, s.rows[2].attrsFilled, null).errors.sort(), ['ATTR_VALUE_INVALID cleaner_form', 'ATTR_VALUE_INVALID volume_ml']);
+  // Мавжуд таклифда volume_ml бор — файлда бўш бўлса ўчирилмайди; файлдагиси устун.
+  const saved = { smGroupId: 'beef', smAttrs: { volume_ml: 500, old_key: 'x' } };
+  assert.deepStrictEqual(SI.resolveRowAttrs(g, { scent: 'лимон' }, saved), { attrs: { volume_ml: 500, scent: 'лимон' }, errors: [] });
+  assert.deepStrictEqual(SI.resolveRowAttrs(g, {}, saved), { attrs: undefined, errors: [] }, 'файлда йўқ — upsertOfferTx сақланганини олади');
+  assert.deepStrictEqual(SI.resolveRowAttrs(g, {}, { smGroupId: 'pork', smAttrs: { volume_ml: 500 } }).errors, ['ATTR_REQUIRED volume_ml'], 'бошқа гуруҳнинг қиймати олинмайди');
+  assert.deepStrictEqual(SI.resolveRowAttrs({ id: 'x', attrs: [] }, { a: 1 }, null), { attrs: undefined, errors: [] }, 'хусусиятсиз гуруҳ');
+});
+
+check('S13 шаблон таксономия билан: хусусият устунлари сарлавҳада, парсер ўқийди; таксономиясиз — эски устунлар', async () => {
+  const p = await X.parseXlsx(await SI.buildTemplate(ATAX));
+  assert.ok(p.ok, p.code);
+  assert.strictEqual(p.sheet.header.length, SI.COLUMNS.length + 4);
+  assert.deepStrictEqual(p.sheet.header.slice(-4).map(SI.keyOfHeader), ['attr_volume_ml', 'attr_cleaner_form', 'attr_best_before', 'attr_scent']);
+  assert.strictEqual(SI.validateSheet(p.sheet, ATAX).fileError, 'NO_ROWS');
+  const old = await X.parseXlsx(await SI.buildTemplate());
+  assert.strictEqual(old.sheet.header.length, SI.COLUMNS.length);
+});
+
 Promise.all(pending).then(() => {
   const passed = results.filter(Boolean).length;
   console.log(`\n${passed}/${results.length} passed`);

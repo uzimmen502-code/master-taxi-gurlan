@@ -236,7 +236,99 @@ function partnerRatesView(rates, partnerId) {
   };
 }
 
+// ══════════════════════ БУЮРТМАДАГИ ҲАМКОР БЎЛАКЛАРИ (2-босқич, эга 2026-12-03) ══════════════════════
+// Вариант (а): ҳар ҳамкор ўз бўлагини «Тайёр» қилади; ҳаммаси тайёр бўлса — буюртма АВТОМАТИК «Тайёр» (курьерларга чиқади).
+// Диспетчер мавжуд админ доскасида қўлда ҳам чиқара олади.
+
+const num6 = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+
+/**
+ * Буюртма майдонлари (соф): smPartnerKeys[] (ҳамкор ўз буюртмаларини топиши учун; калит — шаффоф хеш), smParts[]
+ * (ҳамкор бўлаги: номи, маҳсулотлари, ready), smPickups[] (курьерга олиш жойлари; мавжуд деҳқон нуқтаси сақланади).
+ * Ҳамкор телефони/ички id — оммавий буюртма ҳужжатига ЁЗИЛМАЙДИ (sellerId — private/partner_lines да).
+ */
+function buildPartnerParts({ partnerLines, profiles = {}, existingPickups = [] }) {
+  const keys = [];
+  const byKey = {};
+  for (const l of partnerLines || []) {
+    if (!l || !l.partnerKey) continue;
+    if (!byKey[l.partnerKey]) { byKey[l.partnerKey] = []; keys.push(l.partnerKey); }
+    if (!byKey[l.partnerKey].includes(l.productId)) byKey[l.partnerKey].push(l.productId);
+  }
+  const pickups = [...existingPickups];
+  const parts = keys.map((key) => {
+    const p = profiles[key] || {};
+    const label = str(p.companyName || p.ownerName).slice(0, 120);
+    const lat = num6(p.lat);
+    const lng = num6(p.lng);
+    const address = str(p.address).slice(0, 300);
+    const has = pickups.find((x) => x && x.partnerKey === key);
+    const pointOk = lat != null && lng != null && !(lat === 0 && lng === 0) && address.length >= 3;
+    if (has) has.itemsCount = byKey[key].length;
+    else if (pointOk) pickups.push({ partnerKey: key, label, address, districtId: str(p.districtId), lat, lng, itemsCount: byKey[key].length });
+    return { partnerKey: key, label, productIds: byKey[key], ready: false, readyAtMs: null, pickupMissing: !has && !pointOk };
+  });
+  return { smPartnerKeys: keys, smParts: parts, smPartsReady: 0, ...(pickups.length ? { smPickups: pickups } : {}) };
+}
+
+/** Буюртма ҳамкор «Тайёр» қила оладиган ҳолатдами (курьерга чиқмаган, бекор қилинмаган). */
+const PART_READY_ORDER_STATUSES = Object.freeze(['new', 'accepted']);
+
+/**
+ * Ҳамкор бўлагини «Тайёр» қилиш режаси (соф). → { ok:false, code } | { ok:true, already, parts, readyCount, nextStatus|null }.
+ * nextStatus: биринчи бўлак → 'accepted' (харидорга «тайёрланмоқда»); ҳаммаси тайёр ва тортиш кутилмаса → 'ready' (авто).
+ * Тортиладиган маҳсулот вазни ҳали аниқланмаган бўлса (smWeighPending) — авто «Тайёр» ЙЎҚ: диспетчер тортиб чиқаради.
+ */
+// Авто/мануал (эга 2026-12-03): ҳамма ҳамкор тайёр бўлганда буюртма курьерга ЎЗИ чиқадими (авто) ёки диспетчер чиқарадими
+// (мануал). Ҳужжат йўқ ёки autoReady ≠ false — АВТО (эга: «авто ҳам қўшилсин», «авто/мануал бўлсин»). Ёзиш — фақат CF.
+const FLOW_DOC = Object.freeze(['settings', 'sm_partner_flow']);
+function partnerFlowOf(doc) {
+  const d = doc && typeof doc === 'object' ? doc : {};
+  return { autoReady: d.autoReady !== false, version: Number.isInteger(d.version) ? d.version : 0 };
+}
+
+function planPartReady(order, partnerKey, nowMs, { autoReady = true } = {}) {
+  const od = order || {};
+  if (!PART_READY_ORDER_STATUSES.includes(String(od.status || ''))) return { ok: false, code: 'ORDER_STATE_LOCKED' };
+  const parts = Array.isArray(od.smParts) ? od.smParts.map((x) => ({ ...x })) : [];
+  const i = parts.findIndex((x) => x && x.partnerKey === partnerKey);
+  if (i < 0) return { ok: false, code: 'ORDER_NOT_FOUND' };
+  if (parts[i].ready === true) return { ok: true, already: true, parts, readyCount: parts.filter((x) => x.ready === true).length, nextStatus: null };
+  parts[i] = { ...parts[i], ready: true, readyAtMs: nowMs };
+  const readyCount = parts.filter((x) => x.ready === true).length;
+  // Барча маҳсулоти буюртмадан олинган (етишмовчилик/диспетчер) бўлак — кутилмайди.
+  const removed = new Set((Array.isArray(od.items) ? od.items : []).filter((l) => l && l.removed === true).map((l) => l.productId));
+  const done = (p) => p.ready === true || (Array.isArray(p.productIds) && p.productIds.length > 0 && p.productIds.every((id) => removed.has(id)));
+  const all = parts.every(done);
+  let nextStatus = null;
+  if (all && autoReady && od.smWeighPending !== true) nextStatus = 'ready';
+  else if (String(od.status) === 'new') nextStatus = 'accepted';
+  // Диспетчер чиқариши керак: ҳаммаси тайёр, лекин авто ўчиқ ёки тортиш кутилмоқда.
+  const needsDispatcher = all && nextStatus !== 'ready';
+  return { ok: true, already: false, parts, readyCount, allReady: all, nextStatus, needsDispatcher };
+}
+
+/**
+ * Ҳамкорга кўринадиган буюртма (соф): фақат ЎЗ қаторлари; харидор телефони/манзили ЙЎҚ (40-банд — ҳамкор етказмайди).
+ */
+function partnerOrderView(orderId, od, partnerKey, msOf) {
+  const part = (Array.isArray(od.smParts) ? od.smParts : []).find((x) => x && x.partnerKey === partnerKey) || null;
+  if (!part) return null;
+  const ids = Array.isArray(part.productIds) ? part.productIds : [];
+  const lines = (Array.isArray(od.items) ? od.items : []).filter((l) => l && ids.includes(l.productId)).map((l) => ({
+    productId: l.productId, name: str(l.name), qty: typeof l.qty === 'number' ? l.qty : null, unit: str(l.unit), smUnit: str(l.smUnit),
+    packLabel: str(l.packLabel), weighed: l.weighed === true, removed: l.removed === true,
+  }));
+  return {
+    orderId, no: orderId.slice(-6).toUpperCase(), status: str(od.status), fulfillmentStatus: str(od.fulfillmentStatus),
+    createdAtMs: msOf(od.createdAt), deliveryDate: str(od.deliveryDate), ready: part.ready === true, readyAtMs: part.readyAtMs || null,
+    partsTotal: Array.isArray(od.smParts) ? od.smParts.length : 1, partsReady: Number.isInteger(od.smPartsReady) ? od.smPartsReady : 0,
+    weighPending: od.smWeighPending === true, allReady: od.smAllPartsReady === true, lines,
+  };
+}
+
 module.exports = {
+  buildPartnerParts, planPartReady, partnerOrderView, PART_READY_ORDER_STATUSES, FLOW_DOC, partnerFlowOf,
   PARTNERS, COMMISSION_DOC, COMMISSION_HISTORY, LEGAL_STATUSES, PARTNER_STATUSES, RATE_LEVELS, RATE_MAX_BPS,
   PARTNER_OFFER_VERSION, PARTNER_OFFER_TEXT,
   validateRegistration, partnerActive, partnerAccessState, prefillFromWholesale, farmerProfileView, directionAllowed,

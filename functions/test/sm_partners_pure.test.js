@@ -130,6 +130,66 @@ check('P13 деҳқон офертаси профили: фермер/деҳқо
   assert.strictEqual(P.farmerProfileView({ legalStatus: 'legal_entity' }).sellerType, 'wholesaler');
 });
 
+const LINES = [
+  { productId: 'ps_a_1', partnerKey: 'ka' }, { productId: 'ps_a_2', partnerKey: 'ka' }, { productId: 'ps_b_1', partnerKey: 'kb' },
+];
+const PROFILES = {
+  ka: { companyName: 'Ферма А', address: 'Навбаҳор МФЙ, 5-уй', districtId: 'gurlan', lat: 41.84, lng: 60.39, phone: '998913000001' },
+  kb: { companyName: 'Дўкон Б' }, // манзилсиз эски сотувчи
+};
+
+check('P14 бўлаклар: ҳар ҳамкорга ўз маҳсулотлари; олиш нуқтаси манзили борларга; манзилсиз — pickupMissing; телефон ёзилмайди', () => {
+  const r = P.buildPartnerParts({ partnerLines: LINES, profiles: PROFILES });
+  assert.deepStrictEqual(r.smPartnerKeys, ['ka', 'kb']);
+  assert.deepStrictEqual(r.smParts.map((p) => [p.partnerKey, p.productIds, p.ready, p.pickupMissing]), [['ka', ['ps_a_1', 'ps_a_2'], false, false], ['kb', ['ps_b_1'], false, true]]);
+  assert.deepStrictEqual(r.smPickups.map((p) => [p.partnerKey, p.label, p.itemsCount]), [['ka', 'Ферма А', 2]]);
+  assert.strictEqual(JSON.stringify(r).includes('998913000001'), false, '40-банд');
+  assert.strictEqual(r.smPartsReady, 0);
+});
+
+check('P15 мавжуд деҳқон олиш нуқтаси сақланади (такрор қўшилмайди), маҳсулот сони қўшилади', () => {
+  const r = P.buildPartnerParts({ partnerLines: LINES, profiles: PROFILES, existingPickups: [{ partnerKey: 'ka', label: 'Деҳқон', address: 'Омбор', lat: 41.85, lng: 60.4 }] });
+  assert.deepStrictEqual(r.smPickups.map((p) => [p.label, p.itemsCount]), [['Деҳқон', 2]]);
+});
+
+const ORDER = (x = {}) => ({ status: 'new', smParts: [{ partnerKey: 'ka', productIds: ['ps_a_1'], ready: false }, { partnerKey: 'kb', productIds: ['ps_b_1'], ready: false }], items: [], ...x });
+
+check('P16 «Тайёр»: биринчиси → accepted; иккинчиси (ҳаммаси) → ready (авто); такрор — already; бегона/ҳолат — рад', () => {
+  const a = P.planPartReady(ORDER(), 'ka', 1000);
+  assert.deepStrictEqual([a.ok, a.nextStatus, a.readyCount, a.parts[0].readyAtMs], [true, 'accepted', 1, 1000]);
+  const b = P.planPartReady(ORDER({ status: 'accepted', smParts: a.parts }), 'kb', 2000);
+  assert.deepStrictEqual([b.nextStatus, b.readyCount, b.allReady], ['ready', 2, true]);
+  assert.strictEqual(P.planPartReady(ORDER({ smParts: a.parts }), 'ka', 3000).already, true);
+  assert.deepStrictEqual(P.planPartReady(ORDER(), 'kx', 1).code, 'ORDER_NOT_FOUND');
+  for (const s of ['ready', 'in_delivery', 'delivered', 'rejected', 'cancelled']) assert.strictEqual(P.planPartReady(ORDER({ status: s }), 'ka', 1).code, 'ORDER_STATE_LOCKED', s);
+});
+
+check('P17 ягона ҳамкор — дарҳол ready; тортиш кутилса — авто ready ЙЎҚ (accepted); олинган маҳсулот бўлаги кутилмайди', () => {
+  assert.strictEqual(P.planPartReady({ status: 'new', smParts: [{ partnerKey: 'ka', productIds: ['x'] }] }, 'ka', 1).nextStatus, 'ready');
+  assert.strictEqual(P.planPartReady({ status: 'new', smWeighPending: true, smParts: [{ partnerKey: 'ka', productIds: ['x'] }] }, 'ka', 1).nextStatus, 'accepted');
+  const r = P.planPartReady(ORDER({ items: [{ productId: 'ps_b_1', removed: true }] }), 'ka', 1);
+  assert.strictEqual(r.nextStatus, 'ready', 'Б нинг ягона маҳсулоти олинган');
+});
+
+check('P18 ҳамкорга кўриниш: фақат ўз қаторлари, харидор телефони/манзили йўқ', () => {
+  const od = { ...ORDER(), userPhone: '998912000001', address: 'Мустақиллик 12', items: [{ productId: 'ps_a_1', name: 'Гуруч', qty: 5, unit: 'кг' }, { productId: 'ps_b_1', name: 'Совун', qty: 1 }] };
+  const v = P.partnerOrderView('ord_ABCDEF123', od, 'ka', () => 5);
+  assert.deepStrictEqual([v.no, v.lines.length, v.lines[0].name, v.ready, v.partsTotal], ['DEF123', 1, 'Гуруч', false, 2]);
+  assert.strictEqual(JSON.stringify(v).includes('998912000001') || JSON.stringify(v).includes('Мустақиллик'), false);
+  assert.strictEqual(P.partnerOrderView('o', od, 'kx', () => 0), null);
+});
+
+check('P19 авто/мануал: сукут — авто; мануалда ҳаммаси тайёр — ready ЭМАС, needsDispatcher', () => {
+  assert.deepStrictEqual(P.partnerFlowOf(null), { autoReady: true, version: 0 });
+  assert.deepStrictEqual(P.partnerFlowOf({ autoReady: false, version: 3 }), { autoReady: false, version: 3 });
+  assert.strictEqual(P.partnerFlowOf({ autoReady: 'false' }).autoReady, true, 'фақат аниқ false ўчиради');
+  const one = { status: 'new', smParts: [{ partnerKey: 'ka', productIds: ['x'] }] };
+  const m = P.planPartReady(one, 'ka', 1, { autoReady: false });
+  assert.deepStrictEqual([m.nextStatus, m.allReady, m.needsDispatcher], ['accepted', true, true]);
+  const a = P.planPartReady(one, 'ka', 1, { autoReady: true });
+  assert.deepStrictEqual([a.nextStatus, a.needsDispatcher], ['ready', false]);
+});
+
 const failed = results.filter((x) => !x).length;
 console.log(`\n${results.length - failed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

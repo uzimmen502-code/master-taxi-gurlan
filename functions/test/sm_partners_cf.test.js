@@ -202,6 +202,75 @@ async function main() {
     assert.strictEqual((await audits('sm_partner_status_set')).length, 2);
   });
 
+  // ── 2-босқич (эга 2026-12-03, вариант «а»): ҳамкор бўлаклари, олиш нуқталари, «Тайёр» → АВТО «Тайёр» ──
+  let ordId;
+  let ordWeighId;
+  await check('R9 буюртма: ҳар ҳамкорга бўлак, курьерга ҳар ҳамкорнинг олиш нуқтаси (харитадан), ҳамкорларга хабар; ички маълумот оммавий ҳужжатда йўқ', async () => {
+    await call('adminSetSupermarketPartnerAutoApprove', { enabled: true }, ADMIN);
+    const a = await call('partnerUpsertSupermarketOffer', { sku: 'un-1', offer: OFFER('flour', 9000) }, P1);
+    const b = await call('partnerUpsertSupermarketOffer', { sku: 'guruch-1', offer: OFFER('rice', 18000) }, P2);
+    const o = await call('placeSupermarketOrder', order('req-sp-parts01', [{ productId: a.productId, qty: 2 }, { productId: b.productId, qty: 1 }]), BUYER);
+    ordId = o.orderId;
+    const od = await get(`orders/${ordId}`);
+    assert.deepStrictEqual([od.status, od.smParts.length, od.smPartsReady, od.smPartnerKeys.length], ['new', 2, 0, 2]);
+    assert.deepStrictEqual(od.smPickups.map((p) => [p.label, p.address, p.itemsCount]).sort(), [['Олтин Шоли ф/х', 'Навбаҳор МФЙ, 5-уй', 1], ['Ферма ММ', 'Навбаҳор МФЙ, 5-уй', 1]].sort());
+    assert.strictEqual(JSON.stringify(od.smParts).includes(P1) || JSON.stringify(od.smPickups).includes(P1), false, 'ҳамкор телефони оммавий ҳужжатда йўқ');
+    const news = (await db.collection('admin_news').where('source', '==', 'sm_partner_order').where('orderId', '==', ordId).get()).docs.map((d) => d.data().targetUserId).sort();
+    assert.deepStrictEqual(news, [P1, P2].sort());
+    // Тортиладиган маҳсулот (картошка) — авто «Тайёр» кутмайди (R11).
+    const w = await call('placeSupermarketOrder', order('req-sp-parts02', [{ productId: pidP2, qty: 1 }]), BUYER);
+    ordWeighId = w.orderId;
+    await call('adminSetSupermarketPartnerAutoApprove', { enabled: false }, ADMIN);
+  });
+
+  await check('R10 ҳамкор рўйхати: фақат ўз қаторлари, харидор маълумоти йўқ; «Тайёр»: биринчиси → accepted, иккинчиси → АВТО ready; такрор — ўзгармайди; бегона — рад', async () => {
+    const l1 = await call('partnerListSupermarketOrders', {}, P1);
+    const v = l1.orders.find((x) => x.orderId === ordId);
+    assert.deepStrictEqual([v.lines.length, v.lines[0].name.length > 0, v.ready, v.partsTotal, l1.pending >= 1], [1, true, false, 2, true]);
+    assert.strictEqual(JSON.stringify(l1).includes(BUYER) || JSON.stringify(l1).includes('Mustaqillik'), false, '40-банд');
+    await assert.rejects(call('partnerMarkSupermarketPartReady', { orderId: ordId }, BUYER), (e) => e.code === 'permission-denied');
+    const r1 = await call('partnerMarkSupermarketPartReady', { orderId: ordId }, P1);
+    assert.deepStrictEqual([r1.status, r1.readyCount, r1.autoReady], ['accepted', 1, false]);
+    assert.strictEqual((await get(`orders/${ordId}`)).fulfillmentStatus, 'confirmed', 'мавжуд ҳолат патчи');
+    const again = await call('partnerMarkSupermarketPartReady', { orderId: ordId }, P1);
+    assert.strictEqual(again.already, true);
+    const r2 = await call('partnerMarkSupermarketPartReady', { orderId: ordId }, P2);
+    assert.deepStrictEqual([r2.status, r2.readyCount, r2.autoReady], ['ready', 2, true]);
+    const od = await get(`orders/${ordId}`);
+    assert.deepStrictEqual([od.status, od.smAutoReady, od.smParts.every((p) => p.ready === true)], ['ready', true, true]);
+    assert.strictEqual((await audits('sm_partner_part_ready')).length, 2);
+    await expectCode(call('partnerMarkSupermarketPartReady', { orderId: 'nope_order_1' }, P1), 'ORDER_NOT_FOUND');
+  });
+
+  await check('R11 тортиладиган маҳсулот: ҳамкор тайёр деса ҳам авто ready ЙЎҚ (accepted — диспетчер тортиб чиқаради); бекор қилинган — рад', async () => {
+    const r = await call('partnerMarkSupermarketPartReady', { orderId: ordWeighId }, P2);
+    assert.deepStrictEqual([r.status, r.autoReady], ['accepted', false]);
+    await db.doc(`orders/${ordWeighId}`).update({ status: 'rejected' });
+    await db.doc(`orders/${ordWeighId}`).update({ smParts: [{ partnerKey: (await get(`orders/${ordWeighId}`)).smPartnerKeys[0], productIds: [pidP2], ready: false }] });
+    await expectCode(call('partnerMarkSupermarketPartReady', { orderId: ordWeighId }, P2), 'ORDER_STATE_LOCKED');
+  });
+
+  await check('R12 мануал режим (эга 2026-12-03 «авто/мануал»): ҳамма тайёр — буюртма accepted да қолади, smAllPartsReady, диспетчерга хабар; авто қайтарилса — яна авто', async () => {
+    await assert.rejects(call('adminSetSmPartnerFlow', { autoReady: false }, P1), (e) => e.code === 'permission-denied');
+    await expectCode(call('adminSetSmPartnerFlow', { autoReady: 'no' }, ADMIN), 'INVALID_REQUEST');
+    const s = await call('adminSetSmPartnerFlow', { autoReady: false }, ADMIN);
+    assert.deepStrictEqual([s.changed, s.version], [true, 1]);
+    assert.strictEqual((await call('adminSetSmPartnerFlow', { autoReady: false }, ADMIN)).changed, false, 'такрор — noop');
+    assert.deepStrictEqual((await call('adminListSmPartners', {}, ADMIN)).flow, { autoReady: false, version: 1 });
+    await call('adminSetSupermarketPartnerAutoApprove', { enabled: true }, ADMIN);
+    const b = await call('partnerUpsertSupermarketOffer', { sku: 'guruch-2', offer: OFFER('rice', 17000) }, P2);
+    const o = await call('placeSupermarketOrder', order('req-sp-manual1', [{ productId: b.productId, qty: 1 }]), BUYER);
+    const r = await call('partnerMarkSupermarketPartReady', { orderId: o.orderId }, P2);
+    assert.deepStrictEqual([r.status, r.autoReady, r.allReady, r.needsDispatcher], ['accepted', false, true, true]);
+    const od = await get(`orders/${o.orderId}`);
+    assert.deepStrictEqual([od.status, od.smAllPartsReady, od.smAutoReady], ['accepted', true, undefined]);
+    const news = (await db.collection('admin_news').where('source', '==', 'sm_parts_ready').where('orderId', '==', o.orderId).get()).docs.map((d) => d.data().targetUserId);
+    assert.deepStrictEqual(news, [ADMIN], 'диспетчер/админга хабар');
+    assert.strictEqual((await audits('sm_partner_flow_set')).length, 1);
+    await call('adminSetSmPartnerFlow', { autoReady: true }, ADMIN);
+    await call('adminSetSupermarketPartnerAutoApprove', { enabled: false }, ADMIN);
+  });
+
   const failed = results.filter((x) => !x).length;
   console.log(`\n${results.length - failed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

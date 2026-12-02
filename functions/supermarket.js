@@ -1162,6 +1162,9 @@ function attachSupermarket(exportsObj, deps) {
   const {
     functions, db, admin, callerPhone, canonicalUid, requireCallerRoles, settlementLedger, notifyUserInApp,
   } = deps;
+  // Буюртма ҳолати патчи — мавжуд ягона манба (index.js, админ доскаси билан бир хил); тестда йўқ бўлса — минимал.
+  const buildOrderStatusPatch = deps.buildOrderStatusPatch
+    || ((s) => ({ status: s, statusUpdatedAt: admin.firestore.FieldValue.serverTimestamp() }));
   const HttpsError = functions.https.HttpsError;
   const FV = admin.firestore.FieldValue;
   const ts = () => FV.serverTimestamp();
@@ -1741,6 +1744,13 @@ function attachSupermarket(exportsObj, deps) {
           const x = ps.exists ? (ps.data() || {}) : {};
           if (x.partnerKey && x.sellerId) partnerSellers[x.partnerKey] = x.sellerId;
         }
+        // Ҳамкор профиллари (эга 2026-12-03, 2-босқич): олиш нуқтаси (харитадаги жой) ва номи — курьер ва ҳамкор бўлаги учун.
+        // Эски (рўйхатдан ўтмаган) сотувчи — wholesale_sellers манзили; ҳеч бири бўлмаса — нуқтасиз (диспетчер ҳал қилади).
+        const partnerProfiles = {};
+        for (const [key, sellerId] of Object.entries(partnerSellers)) {
+          const [pSnap, wSnap] = await Promise.all([t.get(db.collection(PARTNERS).doc(sellerId)), t.get(db.collection(SELLERS).doc(sellerId))]);
+          partnerProfiles[key] = { sellerId, ...(pSnap.exists ? pSnap.data() : (wSnap.exists ? wSnap.data() : {})) };
+        }
         // Вилоят бўйича (эга 2026-12-03): ҳамкор таклифи фақат ўз вилоятига. Вилояти ёзилмаган эски таклиф — ўтказилади (26-банд).
         for (const it of parsed.items) {
           const pd = products[it.productId];
@@ -1906,6 +1916,13 @@ function attachSupermarket(exportsObj, deps) {
           order.smPrepState = 'waiting'; // smFarmerPrepWatch кузатади (эга 2026-11-29 «тузат»)
           if (farmer.honored.length) order.smPriceHonored = farmer.honored;
         }
+        // Ҳамкор бўлаклари + олиш нуқталари (эга 2026-12-03, 2-босқич): ҳар ҳамкорда ўз маҳсулотлари, «Тайёр» белгиси;
+        // курьерга ҳамма ҳамкорнинг олиш жойи (деҳқонники — шартномадан, қолганлари — ҳамкор харитадаги жойи).
+        if (priced.partnerLines.length) {
+          Object.assign(order, smPartners.buildPartnerParts({
+            partnerLines: priced.partnerLines, profiles: partnerProfiles, existingPickups: order.smPickups || [],
+          }));
+        }
         if (incentiveApplied > 0) {
           // Мавжуд рағбат майдонлари (placeOrderPostPaid билан бир хил): бекор қилишда грант тикланади.
           Object.assign(order, { grossTotal: priced.hold, incentiveApplied, incentiveUid: userRef.id, incentiveGrants: plan.perGrant });
@@ -1958,6 +1975,7 @@ function attachSupermarket(exportsObj, deps) {
     }
     if (dup) return { ...dup, duplicate: true };
     if (out.farmer) await notifyFarmerNewOrder(out.orderId);
+    await notifyPartnersNewOrder(out.orderId);
     // Совға олувчига хабар бу ерда ЮБОРИЛМАЙДИ (эга 2026-11-27) — курьер олганда (onSupermarketOrderCancelStock).
     log({
       action: 'placeSupermarketOrder', result: 'ok', orderId: out.orderId, userTail: uid.slice(-4),
@@ -1966,12 +1984,52 @@ function attachSupermarket(exportsObj, deps) {
     return out;
   });
 
+  // Ҳамкорга янги буюртма (эга 2026-12-03, 2-босқич) — 3 тил; харидор маълумоти ЙЎҚ.
+  const PARTNER_ORDER_TEXT = Object.freeze({
+    uz_Cyrl: { title: 'Янги буюртма — AVA Супермаркет', body: '№{no}: {n} та маҳсулотингиз буюртма қилинди. Тайёрлаб, кабинетда «Тайёр» тугмасини босинг — курьер олиб кетади.' },
+    uz_Latn: { title: 'Yangi buyurtma — AVA Supermarket', body: "№{no}: {n} ta mahsulotingiz buyurtma qilindi. Tayyorlab, kabinetda «Tayyor» tugmasini bosing — kuryer olib ketadi." },
+    ru: { title: 'Новый заказ — AVA Супермаркет', body: '№{no}: заказано товаров: {n}. Подготовьте и нажмите «Готово» в кабинете — курьер заберёт.' },
+  });
   const FARMER_ORDER_TEXT = Object.freeze({
     uz_Cyrl: { title: 'Янги буюртма — гуруч', body: 'AVA орқали {qty} кг буюртма тушди. Гуручни {hours} соат ичида курьерга топширинг.' },
     uz_Latn: { title: 'Yangi buyurtma — guruç', body: 'AVA orqali {qty} kg buyurtma tuşdi. Guruçni {hours} soat içida kuryerga topşiring.' },
     ru: { title: 'Новый заказ — рис', body: 'Через AVA поступил заказ на {qty} кг. Передайте рис курьеру в течение {hours} ч.' },
   });
   /** Деҳқонга ички хабар (best-effort; харидор маълумоти ЙЎҚ — мажбурият 8). Сотувчи ID — private/partner_lines. */
+  /**
+   * Ҳамкорга «янги буюртма» (эга 2026-12-03, 2-босқич): деҳқон бўлмаган ҳар ҳамкорга (деҳқонга — notifyFarmerNewOrder),
+   * фақат ўз маҳсулотлари сони; босилса — ҳамкор буюртмалари экрани. Best-effort (хато буюртмани тўхтатмайди).
+   */
+  async function notifyPartnersNewOrder(orderId) {
+    try {
+      const [oSnap, plSnap] = await Promise.all([
+        db.collection(ORDERS).doc(orderId).get(),
+        db.collection(ORDERS).doc(orderId).collection('private').doc('partner_lines').get(),
+      ]);
+      const od = oSnap.data() || {};
+      const farmerKeys = new Set((od.smFarmers || []).map((f) => f.partnerKey));
+      const bySeller = new Map();
+      for (const l of (((plSnap.data() || {}).lines) || [])) {
+        if (!l.sellerId || farmerKeys.has(l.partnerKey)) continue;
+        bySeller.set(l.sellerId, (bySeller.get(l.sellerId) || 0) + 1);
+      }
+      for (const [sellerId, n] of bySeller) {
+        const u = await userDocRef(canonicalUid(String(sellerId)));
+        if (!u) continue;
+        const m = PARTNER_ORDER_TEXT[normalizeLang(u.data.appLang)] || PARTNER_ORDER_TEXT.uz_Cyrl;
+        await notifyUserInApp({
+          userId: u.ref.id, title: m.title, body: m.body.replace('{n}', String(n)).replace('{no}', orderId.slice(-6).toUpperCase()),
+          category: 'order', screen: 'sm_partner_orders', source: 'sm_partner_order', dataType: 'sm_partner_order', extraData: { orderId }, extraNews: { orderId },
+        });
+      }
+      log({ action: 'notifyPartnersNewOrder', result: 'ok', orderId, partners: bySeller.size });
+      return bySeller.size;
+    } catch (e) {
+      log({ action: 'notifyPartnersNewOrder', result: 'notify_error', orderId, errorCode: 'NOTIFY_FAILED' });
+      return 0;
+    }
+  }
+
   async function notifyFarmerNewOrder(orderId) {
     try {
       const [oSnap, plSnap] = await Promise.all([
@@ -2766,7 +2824,9 @@ function attachSupermarket(exportsObj, deps) {
     }).sort((a, b) => (b.registeredAtMs || 0) - (a.registeredAtMs || 0));
     const counts = { total: partners.length, active: 0, suspended: 0, offer_update: 0 };
     for (const x of partners) if (has(counts, x.state)) counts[x.state] += 1;
-    return { ok: true, partners, counts };
+    // Авто/мануал (эга 2026-12-03) — шу табда кўрсатилади.
+    const flowSnap = await db.collection(smPartners.FLOW_DOC[0]).doc(smPartners.FLOW_DOC[1]).get();
+    return { ok: true, partners, counts, flow: smPartners.partnerFlowOf(flowSnap.exists ? flowSnap.data() : null) };
   });
 
   /**
@@ -2857,6 +2917,108 @@ function attachSupermarket(exportsObj, deps) {
       rethrow(e, 'adminSetSmCommissionRates', { userId: actor });
     }
     log({ action: 'adminSetSmCommissionRates', result: 'ok', userId: actor, ...out });
+    return { ok: true, ...out };
+  });
+
+  // ── Ҳамкор буюртмалари (эга 2026-12-03, 2-босқич, вариант «а»): ҳамкор ўз бўлагини «Тайёр» қилади → ҳаммаси тайёр бўлса АВТО «Тайёр» ──
+
+  // Мануал режим (эга 2026-12-03): ҳамма ҳамкор тайёр — диспетчер чиқаради. Матн 3 тилда, харидор маълумоти йўқ.
+  const DISPATCH_READY_TEXT = Object.freeze({
+    uz_Cyrl: { title: 'Ҳамкорлар тайёр — курьерга чиқаринг', body: 'AVA Супермаркет №{no}: барча сотувчилар маҳсулотни тайёрлади. Админ доскасида «Тайёр» қилинг.' },
+    uz_Latn: { title: 'Hamkorlar tayyor — kuryerga çiqaring', body: "AVA Supermarket №{no}: barça sotuvçilar mahsulotni tayyorladi. Admin doskasida «Tayyor» qiling." },
+    ru: { title: 'Партнёры готовы — отправьте курьеру', body: 'AVA Супермаркет №{no}: все продавцы подготовили товар. Отметьте «Готов» на доске заказов.' },
+  });
+  async function notifyDispatchersPartsReady(orderId) {
+    try {
+      const snap = await db.collection('users').where('role', 'in', [...OPERATOR_ROLES]).limit(50).get();
+      for (const d of snap.docs) {
+        const m = DISPATCH_READY_TEXT[normalizeLang((d.data() || {}).appLang)] || DISPATCH_READY_TEXT.uz_Cyrl;
+        await notifyUserInApp({
+          userId: d.id, title: m.title, body: m.body.replace('{no}', orderId.slice(-6).toUpperCase()),
+          category: 'order', source: 'sm_parts_ready', dataType: 'sm_parts_ready', extraNews: { orderId }, extraData: { orderId },
+        });
+      }
+      log({ action: 'notifyDispatchersPartsReady', result: 'ok', orderId, recipients: snap.size });
+    } catch (e) {
+      log({ action: 'notifyDispatchersPartsReady', result: 'notify_error', orderId, errorCode: 'NOTIFY_FAILED' });
+    }
+  }
+
+  /** Админ: авто/мануал — { autoReady:boolean }. Версия + аудит (41-банд); бир хил қиймат — noop. */
+  exportsObj.adminSetSmPartnerFlow = functions.https.onCall(async (data, context) => {
+    const actor = await requireAdmin(context);
+    if (!data || typeof data.autoReady !== 'boolean') throw fail('invalid-argument', 'INVALID_REQUEST', { field: 'autoReady' });
+    const autoReady = data.autoReady;
+    const ref = db.collection(smPartners.FLOW_DOC[0]).doc(smPartners.FLOW_DOC[1]);
+    const out = await db.runTransaction(async (t) => {
+      const snap = await t.get(ref);
+      const cur = smPartners.partnerFlowOf(snap.exists ? snap.data() : null);
+      if (snap.exists && cur.autoReady === autoReady) return { changed: false, version: cur.version };
+      const version = cur.version + 1;
+      t.set(ref, { autoReady, version, updatedAt: ts(), updatedBy: actor });
+      t.set(db.collection(ADMIN_AUDIT).doc(), { kind: 'sm_partner_flow_set', actor, target: smPartners.FLOW_DOC.join('/'), before: cur.autoReady, after: autoReady, version, at: ts() });
+      return { changed: true, version };
+    });
+    log({ action: 'adminSetSmPartnerFlow', result: 'ok', userId: actor, autoReady, ...out });
+    return { ok: true, autoReady, ...out };
+  });
+
+  /** Ҳамкорнинг буюртмалари (фақат ўз қаторлари; харидор маълумоти йўқ). Янгилари биринчи. */
+  exportsObj.partnerListSupermarketOrders = functions.https.onCall(async (data, context) => {
+    const partner = await requirePartner(context);
+    // array-contains + тартиб — композит индекссиз: 200 тагача олиб, хотирада саралаймиз (36-банд: чекланган).
+    const snap = await db.collection(ORDERS).where('smPartnerKeys', 'array-contains', partner.key).limit(200).get();
+    const orders = snap.docs
+      .map((d) => smPartners.partnerOrderView(d.id, d.data() || {}, partner.key, msOf))
+      .filter(Boolean)
+      .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0))
+      .slice(0, 100);
+    const pending = orders.filter((o) => !o.ready && smPartners.PART_READY_ORDER_STATUSES.includes(o.status)).length;
+    return { ok: true, orders, pending };
+  });
+
+  /**
+   * Ҳамкор бўлагини «Тайёр» қилиш: { orderId }. Идемпотент (такрор — ўзгармайди). Биринчи бўлак → буюртма «accepted»
+   * (харидорга «тайёрланмоқда»); ҳаммаси тайёр (ва тортиш кутилмаса) → «ready» — мавжуд onOrderUpdate курьерларга push юборади.
+   * Ҳолат ўтиши — мавжуд buildOrderStatusPatch (админ доскаси билан бир хил майдонлар). Аудит — admin_audit (16-банд).
+   */
+  exportsObj.partnerMarkSupermarketPartReady = functions.https.onCall(async (data, context) => {
+    const partner = await requirePartner(context);
+    const orderId = String((data && data.orderId) || '').trim();
+    if (!PRODUCT_ID_RE.test(orderId)) throw fail('invalid-argument', 'INVALID_REQUEST', { field: 'orderId' });
+    const ref = db.collection(ORDERS).doc(orderId);
+    let out;
+    try {
+      out = await db.runTransaction(async (t) => {
+        const [snap, flowSnap] = await Promise.all([t.get(ref), t.get(db.collection(smPartners.FLOW_DOC[0]).doc(smPartners.FLOW_DOC[1]))]);
+        const flow = smPartners.partnerFlowOf(flowSnap.exists ? flowSnap.data() : null);
+        const od = snap.exists ? (snap.data() || {}) : null;
+        if (!od || String(od.subtype || '') !== 'supermarket' || !(Array.isArray(od.smPartnerKeys) && od.smPartnerKeys.includes(partner.key))) {
+          throw fail('not-found', 'ORDER_NOT_FOUND');
+        }
+        const plan = smPartners.planPartReady(od, partner.key, now(), { autoReady: flow.autoReady });
+        if (!plan.ok) throw fail('failed-precondition', plan.code);
+        if (plan.already) return { already: true, status: String(od.status), readyCount: plan.readyCount };
+        const patch = { smParts: plan.parts, smPartsReady: plan.readyCount, updatedAt: ts() };
+        if (plan.nextStatus) Object.assign(patch, buildOrderStatusPatch(plan.nextStatus));
+        if (plan.nextStatus === 'ready') Object.assign(patch, { smAutoReady: true, smAutoReadyAt: ts() });
+        if (plan.allReady) patch.smAllPartsReady = true;
+        t.update(ref, patch);
+        t.set(db.collection(ADMIN_AUDIT).doc(), {
+          kind: 'sm_partner_part_ready', actor: partner.id, target: `${ORDERS}/${orderId}`, partnerKey: partner.key,
+          readyCount: plan.readyCount, partsTotal: plan.parts.length, statusFrom: String(od.status), statusTo: plan.nextStatus || String(od.status), at: ts(),
+        });
+        return {
+          already: false, status: plan.nextStatus || String(od.status), readyCount: plan.readyCount, partsTotal: plan.parts.length,
+          autoReady: plan.nextStatus === 'ready', allReady: plan.allReady === true, needsDispatcher: plan.needsDispatcher === true,
+        };
+      });
+    } catch (e) {
+      rethrow(e, 'partnerMarkSupermarketPartReady', { partnerKey: partner.key, orderId });
+    }
+    // Мануал режим / тортиш (эга 2026-12-03): ҳамма тайёр — диспетчерларга «курьерга чиқаринг» (best-effort, бир марта: шу ўтишда).
+    if (out.needsDispatcher) await notifyDispatchersPartsReady(orderId);
+    log({ action: 'partnerMarkSupermarketPartReady', result: 'ok', partnerKey: partner.key, orderId, ...out });
     return { ok: true, ...out };
   });
 

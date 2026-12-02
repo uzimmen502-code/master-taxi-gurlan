@@ -183,6 +183,8 @@ attachProductPromo(exports, { functions, db, admin, requireCallerRoles, notifyUs
 const { attachSupermarket } = require('./supermarket');
 const supermarketApi = attachSupermarket(exports, {
   functions, db, admin, callerPhone, canonicalUid, requireCallerRoles, settlementLedger, notifyUserInApp,
+  // Ҳамкор «Тайёр» → буюртма ҳолати (эга 2026-12-03): админ доскаси билан бир хил патч (function declaration — hoisted).
+  buildOrderStatusPatch,
 });
 // «AVA Супермаркет» 2-босқич (эга 2026-11-21): Excel импорт (фақат админ) — Улгуржи импорти парсер/расм қатламлари + ягона таклиф ёзиш йўли.
 const { attachSupermarketImport } = require('./supermarket_import');
@@ -1310,13 +1312,23 @@ const COURIER_ORDER_LABELS = Object.freeze({
  * Онлайн рўйхати `courierPush.onlineCouriers()` (presence ≤120 с + capability + «Туман» тоифаси).
  * Best-effort: хато буюртма оқимини тўхтатмайди. Чақирувчи уни бир марта чақиради (news gate).
  */
+/**
+ * Курьер учун буюртманинг «бошланиш» нуқтаси (эга 2026-12-03): ҳамкор/деҳқон олиш жойи бўлса — БИРИНЧИ олиш нуқтаси
+ * (курьер аввал ўша ерга боради), акс ҳолда буюртма (харидор) нуқтаси. Push ва `courierListReadyOrders` — БИР ХИЛ қоида.
+ */
+function orderCourierOrigin(od) {
+  const p = Array.isArray(od && od.smPickups) ? od.smPickups.find((x) => x && Number.isFinite(Number(x.lat)) && Number.isFinite(Number(x.lng))) : null;
+  return p ? { lat: Number(p.lat), lng: Number(p.lng) } : { lat: Number(od && od.lat), lng: Number(od && od.lng) };
+}
+
 async function notifyCouriersOrderReady(orderId, order) {
   try {
     const type = String(order.type || 'bread');
     if (type === 'restaurant' || isBusinessOrder(order) || isCourierExcludedFulfillment(order)) return { notified: 0 };
     if ((order.courierId || '').toString().trim()) return { notified: 0 };
-    const oLat = Number(order.lat);
-    const oLng = Number(order.lng);
+    const origin = orderCourierOrigin(order);
+    const oLat = origin.lat;
+    const oLng = origin.lng;
     const orderGeo = Number.isFinite(oLat) && Number.isFinite(oLng) && !(oLat === 0 && oLng === 0)
       && Math.abs(oLat) <= 90 && Math.abs(oLng) <= 180;
     const radiusM = COURIER_READY_RADIUS_KM_DEFAULT * 1000;
@@ -5063,8 +5075,12 @@ exports.courierListReadyOrders = functions.https.onCall(async (data, context) =>
     if (isCourierExcludedFulfillment(od)) return;
     const oLat = num(od.lat);
     const oLng = num(od.lng);
-    if (hasLoc && oLat != null && oLng != null
-      && localTaxiGeo.haversineMeters(cLat, cLng, oLat, oLng) > radiusKm * 1000) {
+    // Радиус — олиш нуқтасидан (бўлса), push билан бир хил қоида (orderCourierOrigin, эга 2026-12-03).
+    const origin = orderCourierOrigin(od);
+    const gLat = num(origin.lat);
+    const gLng = num(origin.lng);
+    if (hasLoc && gLat != null && gLng != null
+      && localTaxiGeo.haversineMeters(cLat, cLng, gLat, gLng) > radiusKm * 1000) {
       return;
     }
     const created = od.createdAt && typeof od.createdAt.toMillis === 'function'

@@ -341,7 +341,7 @@ void main() {
         p('h5', 'baby_wipes', 'Болалар нам салфеткаси, 72 дона', 14000),
       ], access: _access);
     await _shoot(t, 'sm_dept_mixed',
-        SmMixedCategoryScreen(controller: c, category: tx.departmentMixed(tx.departments.single)!, title: 'Шахсий гигиена'));
+        SmMixedCategoryScreen(controller: c, category: tx.departmentMixed(tx.departments.single)!, title: 'Шахсий гигиена', heroImageUrl: 'https://img.invalid/dept.jpg'));
   }, skip: !_enabled);
 
   // Эга 2026-12-02: Озиқ-овқат → категориялар; категория ичи (ихчам чиплар, «✓ Саватда»); гуруҳни солиштириш.

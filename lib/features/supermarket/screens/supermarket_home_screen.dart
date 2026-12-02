@@ -133,7 +133,7 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
       final mixed = _c.taxonomy.departmentMixed(d);
       _push(mixed != null
           ? SmMixedCategoryScreen(
-              controller: _c, category: mixed, title: smDepartmentName(context, d, context.contentLang))
+              controller: _c, category: mixed, title: smDepartmentName(context, d, context.contentLang), heroImageUrl: d.imageUrl)
           : SmDepartmentScreen(controller: _c, department: d));
       return;
     }

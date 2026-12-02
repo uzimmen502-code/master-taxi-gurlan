@@ -288,7 +288,8 @@ class _SmGroupScreenState extends State<SmGroupScreen> {
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(children: [
-                chip('sm_variety_all', context.tr('sm_all_varieties'), variety == null, () => setState(() => _variety = null)),
+                chip('sm_variety_all', context.tr(widget.controller.taxonomy.isFoodGroup(widget.group.id) ? 'sm_all_varieties' : 'sm_all_types'),
+                    variety == null, () => setState(() => _variety = null)),
                 for (final v in varieties)
                   chip('sm_variety_${v.id}', localizedName(v.names, lang), v.id == variety,
                       () => setState(() => _variety = v.id)),

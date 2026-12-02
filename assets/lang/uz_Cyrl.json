@@ -7223,5 +7223,10 @@
   "smp_variety_other": "＋ Бошқа нав",
   "smp_variety_other_hint": "Масалан: Кенжа",
   "smp_variety_match": "«{name}» — мавжуд нав танланади",
-  "smp_err_variety_pick": "Навни танланг ёки «Бошқа нав»га ёзинг"
+  "smp_err_variety_pick": "Навни танланг ёки «Бошқа нав»га ёзинг",
+  "sm_all_types": "Барча турлар",
+  "smp_variety_title_type": "Тури",
+  "smp_variety_other_type": "＋ Бошқа тур",
+  "smp_variety_other_hint_type": "Бренд ёки тури, масалан: гель",
+  "smp_err_variety_pick_type": "Турини танланг ёки «Бошқа тур»га ёзинг"
 }

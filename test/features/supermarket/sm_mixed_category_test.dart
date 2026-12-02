@@ -117,6 +117,25 @@ void main() {
       expect(tx.departmentMixed(tx.departments.single), isNull, reason: 'битта категория аралаш эмас — эски экран');
     });
 
+    test('isFoodGroup: озиқ-овқат гуруҳи — true, бошқа йўналиш — false, номаълум — true', () {
+      expect(_tx.isFoodGroup('onion'), isTrue);
+      expect(_tx.isFoodGroup('soap'), isFalse);
+      expect(_tx.isFoodGroup('kazan'), isFalse);
+      expect(_tx.isFoodGroup('nope'), isTrue);
+    });
+
+    testWidgets('аралаш йўналиш: йўналиш расми банер (бўлса), йўқ бўлса — банер йўқ', (t) async {
+      await t.binding.setSurfaceSize(const Size(420, 2400));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final m = _tx.departmentMixed(_tx.departments.firstWhere((d) => d.id == 'hygiene_kids'))!;
+      await t.pumpWidget(_app(SmMixedCategoryScreen(controller: _ctl(), category: m, heroImageUrl: 'https://img.test/dept.jpg')));
+      await t.pump();
+      expect(_k('sm_mixed_hero'), findsOneWidget);
+      await t.pumpWidget(_app(SmMixedCategoryScreen(key: const ValueKey('b'), controller: _ctl(), category: m)));
+      await t.pump();
+      expect(_k('sm_mixed_hero'), findsNothing);
+    });
+
     testWidgets('бош экрандан йўналиш — категория плиткасисиз, иккала категория таклифлари битта рўйхатда', (t) async {
       await t.binding.setSurfaceSize(const Size(420, 2400));
       addTearDown(() => t.binding.setSurfaceSize(null));

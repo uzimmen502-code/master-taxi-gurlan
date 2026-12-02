@@ -7223,5 +7223,10 @@
   "smp_variety_other": "＋ Boşqa nav",
   "smp_variety_other_hint": "Masalan: Kenja",
   "smp_variety_match": "«{name}» — mavjud nav tanlanadi",
-  "smp_err_variety_pick": "Navni tanlang yoki «Boşqa nav»ga yozing"
+  "smp_err_variety_pick": "Navni tanlang yoki «Boşqa nav»ga yozing",
+  "sm_all_types": "Barça turlar",
+  "smp_variety_title_type": "Turi",
+  "smp_variety_other_type": "＋ Boşqa tur",
+  "smp_variety_other_hint_type": "Brend yoki turi, masalan: gel",
+  "smp_err_variety_pick_type": "Turini tanlang yoki «Boşqa tur»ga yozing"
 }

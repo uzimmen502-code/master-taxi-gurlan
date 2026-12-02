@@ -16,7 +16,11 @@ import 'supermarket_home_screen.dart';
 /// рўйхатда; тепада гуруҳ чиплари (фақат таклифи борлари), қидирув ва нарх саралаши фақат шу категория ичида.
 /// Ҳамкор эса аниқ гуруҳни танлайди — карточкада кичик гуруҳ номи.
 class SmMixedCategoryScreen extends StatefulWidget {
-  const SmMixedCategoryScreen({super.key, required this.controller, required this.category, this.initialGroupId, this.title});
+  const SmMixedCategoryScreen(
+      {super.key, required this.controller, required this.category, this.initialGroupId, this.title, this.heroImageUrl = ''});
+
+  /// Йўналиш расми (эга 2026-12-02: аралаш йўналишларда категория расми йўқ — йўналиш расми етарли); бўш — банер йўқ.
+  final String heroImageUrl;
 
   final SupermarketController controller;
   final SmCategory category;
@@ -83,6 +87,17 @@ class _SmMixedCategoryScreenState extends State<SmMixedCategoryScreen> {
           return CustomScrollView(
             key: PageStorageKey('sm_mixed_${cat.id}'),
             slivers: [
+              if (widget.heroImageUrl.isNotEmpty)
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                  sliver: SliverToBoxAdapter(
+                    child: ClipRRect(
+                      key: const ValueKey('sm_mixed_hero'),
+                      borderRadius: BorderRadius.circular(16),
+                      child: AspectRatio(aspectRatio: 2.6, child: SmCoverImage(url: widget.heroImageUrl, cacheWidth: 900)),
+                    ),
+                  ),
+                ),
               SliverPadding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
                 sliver: SliverToBoxAdapter(

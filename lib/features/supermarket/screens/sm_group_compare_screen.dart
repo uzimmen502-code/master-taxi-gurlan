@@ -95,7 +95,10 @@ class _SmGroupCompareScreenState extends State<SmGroupCompareScreen> {
               if (varieties.length > 1) ...[
                 SmCompactChips(
                   keyPrefix: 'sm_gc_variety',
-                  items: [(null, context.tr('sm_all_varieties')), for (final v in varieties) (v.id, localizedName(v.names, lang))],
+                  items: [
+                    (null, context.tr(c.taxonomy.isFoodGroup(g.id) ? 'sm_all_varieties' : 'sm_all_types')),
+                    for (final v in varieties) (v.id, localizedName(v.names, lang)),
+                  ],
                   selectedId: variety,
                   onSelected: (id) => setState(() => _variety = id),
                 ),

@@ -385,13 +385,16 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
         _varNames = v == null ? {} : {...v.names};
       });
 
+  /// Озиқ-овқатда «нав», бошқа йўналишларда «тур» (эга 2026-12-02): калит охирига `_type`.
+  String _vk(String key) => widget.taxonomy.isFoodGroup(_group) ? key : '${key}_type';
+
   Widget _varietyPicker(BuildContext context, String lang) {
     final list = _varSuggestions;
     final matched = _varOtherMode ? smMatchVariety(_varOther.text, list) : null;
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(context.tr('smp_variety_title'), style: const TextStyle(fontWeight: FontWeight.w600)),
+        Text(context.tr(_vk('smp_variety_title')), style: const TextStyle(fontWeight: FontWeight.w600)),
         const SizedBox(height: 6),
         Wrap(spacing: 6, runSpacing: 6, children: [
           for (final v in list)
@@ -403,7 +406,7 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
             ),
           ChoiceChip(
             key: const ValueKey('smp_variety_other'),
-            label: Text(context.tr('smp_variety_other')),
+            label: Text(context.tr(_vk('smp_variety_other'))),
             selected: _varOtherMode,
             onSelected: (_) => setState(() {
               _varOtherMode = true;
@@ -421,8 +424,8 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
             autofocus: true,
             onChanged: _onVarOther,
             decoration: InputDecoration(
-              labelText: context.tr('smp_f_variety'),
-              hintText: context.tr('smp_variety_other_hint'),
+              labelText: context.tr(_vk('smp_variety_title')),
+              hintText: context.tr(_vk('smp_variety_other_hint')),
               border: const OutlineInputBorder(),
               isDense: true,
               helperText: matched != null
@@ -530,7 +533,7 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
   }
 
   Future<void> _save() async {
-    if (_group.isNotEmpty && _varId.isEmpty) return setState(() => _problems = const ['smp_err_variety_pick']);
+    if (_group.isNotEmpty && _varId.isEmpty) return setState(() => _problems = [_vk('smp_err_variety_pick')]);
     final r = smPartnerOfferFromForm(
       sku: _sku.text,
       groupId: _group,

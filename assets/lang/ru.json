@@ -7223,5 +7223,10 @@
   "smp_variety_other": "＋ Другой сорт",
   "smp_variety_other_hint": "Например: Кенжа",
   "smp_variety_match": "«{name}» — будет выбран существующий сорт",
-  "smp_err_variety_pick": "Выберите сорт или впишите в «Другой сорт»"
+  "smp_err_variety_pick": "Выберите сорт или впишите в «Другой сорт»",
+  "sm_all_types": "Все виды",
+  "smp_variety_title_type": "Вид",
+  "smp_variety_other_type": "＋ Другой вид",
+  "smp_variety_other_hint_type": "Бренд или вид, например: гель",
+  "smp_err_variety_pick_type": "Выберите вид или впишите в «Другой вид»"
 }

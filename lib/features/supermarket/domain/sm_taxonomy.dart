@@ -280,7 +280,8 @@ class SmDepartment {
 /// Сервер `departments` бермаса — эга 2026-12-01 рўйхати (Б вариант, CONFIRMED): озиқ-овқат бўлмаган категориялар
 /// [kSmDefaultNonFoodCategories] бўйича; «Озиқ-овқат» = қолган барча категориялар; категорияси йўқ йўналиш — «Тез орада».
 /// Номлар — lang `sm_dept_<id>`. Админ «Йўналишлар» табида сақлагач — сервер рўйхати ишлатилади.
-const kSmDepartmentIds = ['food', 'household_chem', 'hygiene_kids', 'home_goods', 'perfume'];
+const kSmDepartmentIds = [kSmFoodDepartmentId, 'household_chem', 'hygiene_kids', 'home_goods', 'perfume'];
+const kSmFoodDepartmentId = 'food';
 const kSmHouseholdCategoryId = 'household';
 const kSmDefaultNonFoodCategories = <String, List<String>>{
   'hygiene_kids': ['personal_hygiene', 'baby_care'],
@@ -366,6 +367,17 @@ class SmTaxonomy {
       mixed: true,
       groups: List.unmodifiable([for (final c in cats) ...c.groups]),
     );
+  }
+
+  /// Гуруҳ «Озиқ-овқат» йўналишидами (эга 2026-12-02): озиқ-овқатда «нав», бошқа йўналишларда «тур» (кир ювиш
+  /// кукунига «нав» тўғри келмайди). Гуруҳ ёки йўналиш топилмаса — `true` (эски матн).
+  bool isFoodGroup(String groupId) {
+    final catId = _groups[groupId]?.categoryId;
+    if (catId == null) return true;
+    for (final d in departments) {
+      if (d.categoryIds.contains(catId)) return d.id == kSmFoodDepartmentId;
+    }
+    return true;
   }
 
   SmGroup? group(String id) => _groups[id];

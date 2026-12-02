@@ -21,6 +21,10 @@ final _tx = SmTaxonomy.fromMap({
        ]},
       {'id': 'flour', 'order': 2, 'names': _n('Ун', 'Un'), 'unit': 'kg', 'step': 1, 'weighed': false, 'synonyms': []},
     ]},
+    // Озиқ-овқат эмас (сукут йўналиш: «Тозалаш ва ювиш») — «нав» эмас, «тур».
+    {'id': 'laundry_care', 'order': 2, 'icon': 'laundry', 'mixed': true, 'names': _n('Кир ювиш', 'Kir yuviş'), 'groups': [
+      {'id': 'laundry_gel', 'order': 1, 'names': _n('Кир ювиш геллари', 'Кир ювиш геллари'), 'unit': 'piece', 'step': 1, 'weighed': false, 'synonyms': []},
+    ]},
   ],
 });
 
@@ -139,6 +143,21 @@ void main() {
       expect(find.textContaining(RegExp('«(Кенжа|Kenja)»')), findsOneWidget, reason: '«мавжуд нав танланади» изоҳи');
       await save(t);
       expect(svc.upserts.single['smVariety']['id'], 'kenja');
+    });
+
+    testWidgets('озиқ-овқат бўлмаган гуруҳ — «Тури» / «Бошқа тур» (нав эмас)', (t) async {
+      await t.binding.setSurfaceSize(const Size(800, 2200));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final d = JsonL10nDelegate();
+      await t.pumpWidget(l10nApp(delegate: d, home: Scaffold(body: SmPartnerOfferDialog(service: _Svc(), taxonomy: _tx))));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('smp_f_group')));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Кир ювиш геллари').last);
+      await t.pumpAndSettle();
+      expect(find.text(d.tr('smp_variety_title_type')), findsOneWidget);
+      expect(find.text(d.tr('smp_variety_other_type')), findsOneWidget);
+      expect(find.text(d.tr('smp_variety_other')), findsNothing);
     });
 
     testWidgets('«Бошқа нав»: янги ном — янги id, лотин ёзуви автомат', (t) async {

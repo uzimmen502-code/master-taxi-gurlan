@@ -22,6 +22,9 @@ enum AvaCreateAction {
   /// «Улгуржи/Ишлаб чиқарувчи маҳсулотлари» (эга, 2026-11-13): асосий дўкондаги
   /// «Улгуржи» таби ўрнига — тасдиқланган сотувчига маҳсулот формаси дарҳол.
   wholesale,
+
+  /// «AVA ҳамкори бўлиш» (эга 2026-12-03): барча бозорларда сотмоқчи бўлганларга таклиф — AVA Супермаркетда сотиш.
+  smPartner,
   businessMap,
   driver,
   courier,
@@ -396,6 +399,8 @@ class _BusinessSheet extends StatelessWidget {
           ),
           const _Item(AvaCreateAction.wholesale, Icons.factory_rounded,
               'home_create_wholesale', 'home_create_wholesale_sub'),
+          const _Item(AvaCreateAction.smPartner, Icons.handshake_rounded,
+              'home_create_sm_partner', 'home_create_sm_partner_sub'),
         ]),
       ),
       (

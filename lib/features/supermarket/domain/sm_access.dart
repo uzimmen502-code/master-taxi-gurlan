@@ -107,7 +107,15 @@ class SmAccess {
     this.dateSlots = const {},
     this.maxAheadDays = 0,
     this.farmerDirect = SmFarmerDirect.off,
+    this.regionId = '',
+    this.partnerState = 'none',
   });
+
+  /// Харидор вилояти (эга 2026-12-03: каталог вилоят бўйича); эски сервер — бўш (сузгич ишламайди).
+  final String regionId;
+
+  /// «AVA ҳамкори» ҳолати: none | active | suspended | offer_update (эски сервер — none).
+  final String partnerState;
 
   /// «Гуруч — деҳқондан» (эга 2026-11-29); эски сервер — off.
   final SmFarmerDirect farmerDirect;
@@ -179,6 +187,8 @@ class SmAccess {
               : kSmWeighedHoldPercent,
       tariffVersion: raw['tariffVersion']?.toString() ?? '',
       farmerDirect: SmFarmerDirect.fromMap(raw['farmerDirect']),
+      regionId: raw['regionId']?.toString() ?? '',
+      partnerState: raw['partnerState']?.toString() ?? 'none',
     );
   }
 }

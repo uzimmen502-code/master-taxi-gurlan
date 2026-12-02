@@ -67,7 +67,11 @@ class SmOffer {
     this.imageUrls = const [],
     this.partnerKey = '',
     this.attrs = const {},
+    this.regionId = '',
   });
+
+  /// Ҳамкор вилояти (сервер `smRegionId`, эга 2026-12-03): харидорга фақат ўз вилоятидагилари кўринади. Бўш — чекланмаган.
+  final String regionId;
 
   /// Гуруҳ хусусиятлари қийматлари (эга 2026-12-01, сервер `smAttrs`): калит → матн/сон/сана.
   final Map<String, Object> attrs;
@@ -189,6 +193,7 @@ class SmOffer {
       special: SmSpecial.fromMap(d['smSpecial']),
       description: (d['description'] as String?)?.trim() ?? '',
       partnerKey: (d['smPartnerKey'] as String?)?.trim() ?? '',
+      regionId: (d['smRegionId'] as String?)?.trim() ?? '',
       attrs: d['smAttrs'] is Map
           ? {
               for (final e in (d['smAttrs'] as Map).entries)

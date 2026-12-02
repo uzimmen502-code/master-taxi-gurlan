@@ -641,6 +641,22 @@ class AdminSupermarketService {
   Future<void> setSpecialOffer(String productId, {int? untilMs, num? volume, String note = ''}) =>
       _call('adminSetSmSpecialOffer', {'productId': productId, 'untilMs': untilMs, if (volume != null) 'volume': volume, 'note': note});
 
+  // ── «AVA ҳамкори» (эга 2026-12-03): ҳамкорлар реестри, тўхтатиш, воситачилик ҳақи ставкалари ──
+
+  /// `{partners:[…], counts:{total, active, suspended, offer_update}}`.
+  Future<Map<String, dynamic>> listSmPartners() => _callData('adminListSmPartners', const {});
+
+  /// status: active | suspended (тўхтатишда сабаб ≥ 3 белги — сервер текширади).
+  Future<void> setSmPartnerStatus(String partnerId, String status, {String reason = ''}) =>
+      _call('adminSetSmPartnerStatus', {'partnerId': partnerId, 'status': status, 'reason': reason});
+
+  /// Ставкалар + танлов рўйхатлари (йўналиш/категория/гуруҳ номлари, ҳамкорлар).
+  Future<Map<String, dynamic>> getSmCommission() => _callData('adminGetSmCommission', const {});
+
+  /// rates: {defaultBps|null, departments{}, categories{}, groups{}, partners{}} — бутун bps (1 % = 100).
+  Future<void> setSmCommission(int expectedVersion, Map<String, dynamic> rates) =>
+      _call('adminSetSmCommissionRates', {'expectedVersion': expectedVersion, 'rates': rates});
+
   Future<void> _call(String name, Map<String, dynamic> data) => _callData(name, data);
 
   Future<Map<String, dynamic>> _callData(String name, Map<String, dynamic> data, {Duration? timeout}) async {

@@ -1,0 +1,434 @@
+import 'package:cloud_functions/cloud_functions.dart' show FirebaseFunctionsException;
+import 'package:flutter/material.dart';
+
+import '../../../core/l10n/l10n_extension.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../repositories/service_config_repository.dart';
+import '../../wholesale/widgets/ship_from_fields.dart';
+import '../data/supermarket_repository.dart';
+import '../domain/sm_taxonomy.dart';
+import 'sm_partner_screen.dart';
+import 'sm_partner_service.dart';
+
+/// «AVA ҳамкори» (эга 2026-12-03): AVA'да сотмоқчи бўлган ҲАР ҚАНДАЙ фойдаланувчи — ариза йўқ, рўйхатдан ўтиш →
+/// оферта → ДАРҲОЛ фаол. Мақом (5 та), ном, Ф.И.Ш., харитадаги жой (мажбурий), йўналишлар. Ҳаммаси серверда
+/// текширилади (`partnerRegisterSupermarket`); бу ерда — фақат майдон ёнида хато кўрсатиш учун.
+
+/// Ҳуқуқий мақомлар (сервер `LEGAL_STATUSES` билан бир хил тартиб; матн — `smpr_legal_<id>`).
+const kSmLegalStatuses = ['legal_entity', 'yatt', 'farm', 'dehqon', 'self_employed'];
+
+/// `partnerGetSmRegistration` жавоби.
+class SmPartnerRegInfo {
+  const SmPartnerRegInfo({
+    required this.offerVersion,
+    required this.text,
+    this.state = 'none',
+    this.partner,
+    this.prefill = const {},
+    this.supermarketOpen = false,
+    this.rates,
+  });
+
+  final String offerVersion;
+  final Map<String, List<String>> text;
+
+  /// none | active | suspended | offer_update.
+  final String state;
+  final Map<String, dynamic>? partner;
+  final Map<String, dynamic> prefill;
+
+  /// Ҳамкор туманида супермаркет очиқми (ёпиқ — «маҳсулотларингиз очилганда кўринади», эга 2026-12-03).
+  final bool supermarketOpen;
+  final Map<String, dynamic>? rates;
+
+  bool get isActive => state == 'active';
+  List<String> textFor(String lang) => text[lang] ?? text['uz_Cyrl'] ?? const [];
+
+  /// Формага бошланғич қиймат: ҳамкор маълумоти ёки (янги бўлса) Улгуржи профилидан олдиндан тўлдириш.
+  Map<String, dynamic> get initial => partner ?? prefill;
+
+  factory SmPartnerRegInfo.fromMap(Map m) {
+    final t = m['text'] is Map ? m['text'] as Map : const {};
+    return SmPartnerRegInfo(
+      offerVersion: '${m['offerVersion'] ?? ''}',
+      text: {for (final e in t.entries) if (e.value is List) '${e.key}': [for (final s in e.value as List) '$s']},
+      state: '${m['state'] ?? 'none'}',
+      partner: m['partner'] is Map ? Map<String, dynamic>.from(m['partner'] as Map) : null,
+      prefill: m['prefill'] is Map ? Map<String, dynamic>.from(m['prefill'] as Map) : const {},
+      supermarketOpen: m['supermarketOpen'] == true,
+      rates: m['rates'] is Map ? Map<String, dynamic>.from(m['rates'] as Map) : null,
+    );
+  }
+}
+
+/// Майдон хатолари (соф; калит — майдон, қиймат — lang калити). Бўш — хато йўқ.
+Map<String, String> smPartnerRegProblems({
+  required String legalStatus,
+  required String companyName,
+  required String ownerName,
+  required ShipFromDraft place,
+  required List<String> directions,
+  required bool accepted,
+}) =>
+    {
+      if (!kSmLegalStatuses.contains(legalStatus)) 'legal': 'smpr_err_legal',
+      if (companyName.trim().length < 2) 'company': 'smpr_err_company',
+      if (ownerName.trim().length < 3) 'owner': 'smpr_err_owner',
+      if (place.validate(requireCoords: true) != null) 'place': place.validate(requireCoords: true)!,
+      if (directions.isEmpty) 'directions': 'smpr_err_directions',
+      if (!accepted) 'offer': 'smpr_err_offer',
+    };
+
+class SmPartnerRegisterScreen extends StatefulWidget {
+  const SmPartnerRegisterScreen({super.key, this.service, this.loadTaxonomy, this.openCabinet = true, this.geoRepository});
+
+  final SmPartnerService? service;
+
+  /// Тест учун (вилоят/туман рўйхати); сукут — Firestore `geo_*`.
+  final ServiceConfigRepository? geoRepository;
+
+  /// Тест учун; сукут — `taxonomy/supermarket` (йўналишлар).
+  final Future<SmTaxonomy> Function()? loadTaxonomy;
+
+  /// Муваффақиятдан кейин кабинетни очиш (сукут); `false` — фақат `true` қайтаради.
+  final bool openCabinet;
+
+  @override
+  State<SmPartnerRegisterScreen> createState() => _SmPartnerRegisterScreenState();
+}
+
+class _SmPartnerRegisterScreenState extends State<SmPartnerRegisterScreen> {
+  late final SmPartnerService _svc = widget.service ?? SmPartnerService();
+  final _company = TextEditingController();
+  final _owner = TextEditingController();
+  SmPartnerRegInfo? _info;
+  SmTaxonomy _tx = SmTaxonomy.empty;
+  String _legal = '';
+  ShipFromDraft _place = shipFromDraftFromCurrentArea();
+  final Set<String> _dirs = {};
+  bool _accepted = false;
+  bool _loading = true;
+  bool _busy = false;
+  String? _error;
+  Map<String, String> _problems = const {};
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _company.dispose();
+    _owner.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final info = await _svc.registration();
+      final tx = await (widget.loadTaxonomy ?? () => FirebaseSupermarketApi().loadTaxonomy())();
+      if (!mounted) return;
+      final m = info.initial;
+      double? d(Object? v) => v is num ? v.toDouble() : null;
+      setState(() {
+        _info = info;
+        _tx = tx;
+        _company.text = '${m['companyName'] ?? ''}';
+        _owner.text = '${m['ownerName'] ?? ''}';
+        // Эга 2026-12-03: мақом ЯНГИДАН танланади (Улгуржи профилидан олинмайди); ҳамкор таҳририда — ўзиники.
+        _legal = info.partner == null ? '' : '${m['legalStatus'] ?? ''}';
+        final region = '${m['regionId'] ?? ''}';
+        final district = '${m['districtId'] ?? ''}';
+        if (district.isNotEmpty) {
+          _place = ShipFromDraft(regionId: region, districtId: district, address: '${m['address'] ?? ''}', lat: d(m['lat']), lng: d(m['lng']));
+        }
+        if (m['directions'] is List) _dirs.addAll([for (final x in m['directions'] as List) '$x']);
+      });
+    } catch (e) {
+      if (mounted) setState(() => _error = _err(e));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  String _err(Object e) {
+    if (e is FirebaseFunctionsException && e.details is Map) {
+      final m = (e.details as Map)['messages'];
+      if (m is Map && m[context.contentLang] != null) return '${m[context.contentLang]}';
+    }
+    return context.tr('smpr_err_generic');
+  }
+
+  Future<void> _submit() async {
+    final info = _info;
+    if (info == null || _busy) return;
+    final problems = smPartnerRegProblems(
+      legalStatus: _legal,
+      companyName: _company.text,
+      ownerName: _owner.text,
+      place: _place,
+      directions: _dirs.toList(),
+      accepted: _accepted,
+    );
+    setState(() {
+      _problems = problems;
+      _error = null;
+    });
+    if (problems.isNotEmpty) return;
+    setState(() => _busy = true);
+    try {
+      await _svc.register(
+        offerVersion: info.offerVersion,
+        registration: {
+          'legalStatus': _legal,
+          'companyName': _company.text.trim(),
+          'ownerName': _owner.text.trim(),
+          'regionId': _place.regionId,
+          'districtId': _place.districtId,
+          'address': _place.address.trim(),
+          'lat': _place.lat,
+          'lng': _place.lng,
+          'directions': [for (final d in _tx.departments) if (_dirs.contains(d.id)) d.id],
+        },
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.tr('smpr_done'))));
+      if (widget.openCabinet) {
+        await Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const SmPartnerScreen()));
+      } else {
+        Navigator.pop(context, true);
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = _err(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Widget _fieldError(String key) {
+    final p = _problems[key];
+    if (p == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Text(context.tr(p), key: ValueKey('smpr_err_$key'), style: TextStyle(color: AppColors.error, fontSize: 12)),
+    );
+  }
+
+  Widget _title(String key) => Padding(
+        padding: const EdgeInsets.only(top: 18, bottom: 8),
+        child: Text(context.tr(key), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final info = _info;
+    final lang = context.contentLang;
+    return Scaffold(
+      appBar: AppBar(title: Text(context.tr(info != null && info.partner != null ? 'smpr_title_edit' : 'smpr_title'))),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : info == null
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      Text(_error ?? context.tr('smpr_err_generic'), textAlign: TextAlign.center),
+                      const SizedBox(height: 12),
+                      FilledButton(onPressed: _load, child: Text(context.tr('wholesale_retry'))),
+                    ]),
+                  ),
+                )
+              : ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+                  children: [
+                    Text(context.tr('smpr_intro'), style: TextStyle(color: AppColors.sectionMuted)),
+                    if (info.state == 'suspended')
+                      _Note(key: const ValueKey('smpr_suspended'), text: context.tr('smpr_suspended'), color: AppColors.error),
+                    if (info.state == 'offer_update')
+                      _Note(key: const ValueKey('smpr_offer_update'), text: context.tr('smpr_offer_update'), color: Colors.orange.shade800),
+                    _title('smpr_step_who'),
+                    Wrap(spacing: 8, runSpacing: 6, children: [
+                      for (final s in kSmLegalStatuses)
+                        ChoiceChip(
+                          key: ValueKey('smpr_legal_$s'),
+                          label: Text(context.tr('smpr_legal_$s')),
+                          selected: _legal == s,
+                          onSelected: (_) => setState(() => _legal = s),
+                        ),
+                    ]),
+                    _fieldError('legal'),
+                    const SizedBox(height: 14),
+                    TextField(
+                      key: const ValueKey('smpr_company'),
+                      controller: _company,
+                      maxLength: 120,
+                      decoration: InputDecoration(
+                        labelText: context.tr('smpr_company'),
+                        border: const OutlineInputBorder(),
+                        errorText: _problems['company'] == null ? null : context.tr(_problems['company']!),
+                      ),
+                    ),
+                    TextField(
+                      key: const ValueKey('smpr_owner'),
+                      controller: _owner,
+                      maxLength: 120,
+                      decoration: InputDecoration(
+                        labelText: context.tr('smpr_owner'),
+                        border: const OutlineInputBorder(),
+                        errorText: _problems['owner'] == null ? null : context.tr(_problems['owner']!),
+                      ),
+                    ),
+                    _title('smpr_step_where'),
+                    ShipFromFields(
+                      geoRepository: widget.geoRepository,
+                      value: _place,
+                      locationRequired: true,
+                      titleKey: 'smpr_place_title',
+                      helpKey: 'smpr_place_help',
+                      onChanged: (v) => setState(() => _place = v),
+                    ),
+                    _fieldError('place'),
+                    _title('smpr_step_what'),
+                    Wrap(spacing: 8, runSpacing: 6, children: [
+                      for (final d in _tx.departments)
+                        FilterChip(
+                          key: ValueKey('smpr_dir_${d.id}'),
+                          label: Text(localizedName(d.names, lang, fallback: context.tr('sm_dept_${d.id}'))),
+                          selected: _dirs.contains(d.id),
+                          onSelected: (v) => setState(() => v ? _dirs.add(d.id) : _dirs.remove(d.id)),
+                        ),
+                    ]),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(context.tr('smpr_dirs_hint').replaceAll('{n}', '${_dirs.length}'),
+                          style: TextStyle(color: AppColors.sectionMuted, fontSize: 12)),
+                    ),
+                    _fieldError('directions'),
+                    _title('smpr_step_offer'),
+                    Container(
+                      key: const ValueKey('smpr_offer_text'),
+                      constraints: const BoxConstraints(maxHeight: 220),
+                      decoration: BoxDecoration(border: Border.all(color: Colors.grey.shade300), borderRadius: BorderRadius.circular(8)),
+                      child: Scrollbar(
+                        child: SingleChildScrollView(
+                          padding: const EdgeInsets.all(12),
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            for (final p in info.textFor(lang))
+                              Padding(padding: const EdgeInsets.only(bottom: 6), child: Text(p, style: const TextStyle(fontSize: 13))),
+                          ]),
+                        ),
+                      ),
+                    ),
+                    CheckboxListTile(
+                      key: const ValueKey('smpr_accept'),
+                      contentPadding: EdgeInsets.zero,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      value: _accepted,
+                      onChanged: (v) => setState(() => _accepted = v == true),
+                      title: Text(context.tr('smpr_accept'), style: const TextStyle(fontSize: 14)),
+                    ),
+                    _fieldError('offer'),
+                    if (!info.supermarketOpen && info.state == 'none')
+                      _Note(key: const ValueKey('smpr_closed'), text: context.tr('smpr_region_closed'), color: Colors.blueGrey.shade700),
+                    if (_error != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(_error!, key: const ValueKey('smpr_error'), style: TextStyle(color: AppColors.error)),
+                      ),
+                    const SizedBox(height: 12),
+                    FilledButton(
+                      key: const ValueKey('smpr_submit'),
+                      style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+                      onPressed: _busy || info.state == 'suspended' ? null : _submit,
+                      child: _busy
+                          ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                          : Text(context.tr(info.partner != null ? 'smpr_save' : 'smpr_submit')),
+                    ),
+                  ],
+                ),
+    );
+  }
+}
+
+class _Note extends StatelessWidget {
+  const _Note({super.key, required this.text, required this.color});
+
+  final String text;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        margin: const EdgeInsets.only(top: 10),
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(color: color.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(8)),
+        child: Text(text, style: TextStyle(color: color, fontSize: 13)),
+      );
+}
+
+/// «AVA ҳамкори бўлинг!» баннери (эга 2026-12-03): супермаркет бош экранида пастда ва бошқа бозорларнинг «сотиш»
+/// жойларида. Ҳамкор бўлса — «Ҳамкор кабинети». [state] — getSupermarketAccess.partnerState.
+class SmBecomePartnerBanner extends StatelessWidget {
+  const SmBecomePartnerBanner({super.key, this.state = 'none', this.compact = false});
+
+  final String state;
+
+  /// Бошқа бозорлардаги ихчам кўриниш (бир қатор).
+  final bool compact;
+
+  void _open(BuildContext context) => Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => state == 'active' ? const SmPartnerScreen() : const SmPartnerRegisterScreen()),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final active = state == 'active';
+    if (compact) {
+      return ListTile(
+        key: const ValueKey('sm_partner_banner_compact'),
+        dense: true,
+        leading: const Icon(Icons.handshake_outlined, color: AppColors.primary),
+        title: Text(context.tr(active ? 'smpr_cabinet' : 'smpr_banner_title')),
+        subtitle: active ? null : Text(context.tr('smpr_banner_short')),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => _open(context),
+      );
+    }
+    return Container(
+      key: const ValueKey('sm_partner_banner'),
+      margin: const EdgeInsets.only(top: 16, bottom: 8),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.primary.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.primary.withValues(alpha: 0.35)),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          const Icon(Icons.handshake_outlined, color: AppColors.primary),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(context.tr(active ? 'smpr_cabinet' : 'smpr_banner_title'),
+                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+          ),
+        ]),
+        if (!active) ...[
+          const SizedBox(height: 6),
+          Text(context.tr('smpr_banner_body'), style: const TextStyle(fontSize: 13)),
+        ],
+        const SizedBox(height: 12),
+        FilledButton(
+          key: const ValueKey('sm_partner_banner_btn'),
+          onPressed: () => _open(context),
+          child: Text(context.tr(active ? 'smpr_cabinet_open' : 'smpr_banner_cta')),
+        ),
+      ]),
+    );
+  }
+}

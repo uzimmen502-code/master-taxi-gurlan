@@ -7,6 +7,7 @@ import '../../../core/theme/ava_tokens.dart';
 import '../../../core/utils/formatters.dart';
 import '../data/sm_lists_repository.dart';
 import '../domain/sm_offer.dart';
+import '../partner/sm_partner_registration.dart' show SmBecomePartnerBanner;
 import '../domain/sm_search.dart';
 import '../domain/sm_taxonomy.dart';
 import '../supermarket_controller.dart';
@@ -227,6 +228,8 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
                   onOpen: (g) => _push(SmGroupScreen(controller: _c, group: g)),
                 ),
                 _ReorderTile(onTap: () => _push(SmOrderHistoryScreen(controller: _c, loader: widget.ordersLoader))),
+                // Эга 2026-12-03: бош экраннинг пастида — «AVA ҳамкори бўлинг!» (ҳамкор бўлса — «Ҳамкор кабинети»).
+                SmBecomePartnerBanner(state: _c.access.partnerState),
               ],
             ],
           );

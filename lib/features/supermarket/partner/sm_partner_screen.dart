@@ -15,6 +15,7 @@ import '../../bulk_images/bulk_images_screen.dart';
 import '../../bulk_images/bulk_images_service.dart' show BulkImagesScope;
 import '../../wholesale/services/wholesale_storage_service.dart';
 import 'sm_farmer_offer_dialog.dart';
+import 'sm_partner_registration.dart';
 import '../data/supermarket_repository.dart';
 import '../domain/sm_import_errors.dart';
 import '../domain/sm_offer.dart';
@@ -61,6 +62,9 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
   /// «Гуруч — деҳқондан» оферта ҳолати (эски сервер / хато — null, карточка кўрсатилмайди).
   SmFarmerOfferInfo? _farm;
 
+  /// «AVA ҳамкори» ҳолати (эга 2026-12-03); фаол бўлмаса — рўйхатдан ўтиш карточкаси (таклифлар юкланмайди).
+  SmPartnerRegInfo? _reg;
+
   @override
   void initState() {
     super.initState();
@@ -74,6 +78,16 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
     });
     try {
       final tx = await (widget.loadTaxonomy ?? () => FirebaseSupermarketApi().loadTaxonomy())();
+      final reg = await _svc.registration();
+      if (!reg.isActive) {
+        if (mounted) {
+          setState(() {
+            _tx = tx;
+            _reg = reg;
+          });
+        }
+        return;
+      }
       final offers = await _svc.myOffers();
       SmFarmerOfferInfo? farm;
       try {
@@ -84,6 +98,7 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
       if (!mounted) return;
       setState(() {
         _tx = tx;
+        _reg = reg;
         _offers = offers;
         _farm = farm;
       });
@@ -118,6 +133,15 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// Ҳамкор маълумотини таҳрирлаш (мақом, манзил, йўналишлар) — ўша рўйхатдан ўтиш саҳифаси.
+  Future<void> _editProfile() async {
+    final saved = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => SmPartnerRegisterScreen(service: _svc, loadTaxonomy: widget.loadTaxonomy, openCabinet: false)),
+    );
+    if (saved == true) await _load();
   }
 
   /// Оммавий оферта (эга 2026-11-29): ўқиш → маълумот → тасдиқ (имзо).
@@ -225,7 +249,9 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
     final lang = context.contentLang;
     return Scaffold(
       appBar: AppBar(title: Text(context.tr('smp_title'))),
-      floatingActionButton: FloatingActionButton.extended(
+      floatingActionButton: _reg != null && !_reg!.isActive
+          ? null
+          : FloatingActionButton.extended(
         key: const ValueKey('smp_add'),
         onPressed: _busy || _loading ? null : () => _edit(),
         icon: const Icon(Icons.add),
@@ -233,7 +259,9 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : RefreshIndicator(
+          : _reg != null && !_reg!.isActive
+              ? _JoinCard(info: _reg!, onDone: _load)
+              : RefreshIndicator(
               onRefresh: _load,
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
@@ -245,6 +273,7 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
                       child: Text(_error!, key: const ValueKey('smp_error'), style: const TextStyle(color: Colors.red)),
                     ),
                   const SizedBox(height: 8),
+                  if (_reg != null) _PartnerHeader(info: _reg!, taxonomy: _tx, onEdit: _editProfile),
                   if (_farm != null)
                     SmFarmerContractCard(
                       info: _farm!,
@@ -741,6 +770,109 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
         TextButton(onPressed: () => Navigator.of(context).pop(false), child: Text(context.tr('smp_cancel'))),
         FilledButton(key: const ValueKey('smp_f_save'), onPressed: _busy ? null : _save, child: Text(context.tr('smp_save'))),
       ],
+    );
+  }
+}
+
+/// Ҳамкор эмас / тўхтатилган / янги оферта (эга 2026-12-03): таклифлар ўрнига — рўйхатдан ўтишга чақирув.
+class _JoinCard extends StatelessWidget {
+  const _JoinCard({required this.info, required this.onDone});
+
+  final SmPartnerRegInfo info;
+  final Future<void> Function() onDone;
+
+  @override
+  Widget build(BuildContext context) {
+    final suspended = info.state == 'suspended';
+    final key = switch (info.state) {
+      'suspended' => 'smpr_suspended',
+      'offer_update' => 'smpr_offer_update',
+      _ => 'smpr_join_body',
+    };
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Icon(suspended ? Icons.block : Icons.handshake_outlined, size: 48, color: suspended ? Colors.red : Colors.orange),
+          const SizedBox(height: 12),
+          Text(context.tr('smpr_banner_title'), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 8),
+          Text(context.tr(key), key: const ValueKey('smp_join_text'), textAlign: TextAlign.center),
+          if (!suspended) ...[
+            const SizedBox(height: 16),
+            FilledButton(
+              key: const ValueKey('smp_join_btn'),
+              onPressed: () async {
+                final ok = await Navigator.push<bool>(
+                  context,
+                  MaterialPageRoute(builder: (_) => const SmPartnerRegisterScreen(openCabinet: false)),
+                );
+                if (ok == true) await onDone();
+              },
+              child: Text(context.tr(info.state == 'offer_update' ? 'smpr_offer_update_cta' : 'smpr_banner_cta')),
+            ),
+          ],
+        ]),
+      ),
+    );
+  }
+}
+
+/// Кабинет боши: ном, мақом, «Фаол», йўналишлар, воситачилик ҳақи (админ белгилаган), супермаркет ёпиқ бўлса — изоҳ.
+class _PartnerHeader extends StatelessWidget {
+  const _PartnerHeader({required this.info, required this.taxonomy, required this.onEdit});
+
+  final SmPartnerRegInfo info;
+  final SmTaxonomy taxonomy;
+  final VoidCallback onEdit;
+
+  String _pct(Object? bps) => bps is num ? '${smFormatNum(bps / 100)} %' : '';
+
+  @override
+  Widget build(BuildContext context) {
+    final p = info.partner ?? const {};
+    final lang = context.contentLang;
+    final dirs = [for (final x in (p['directions'] is List ? p['directions'] as List : const [])) '$x'];
+    final dirNames = [
+      for (final d in taxonomy.departments)
+        if (dirs.contains(d.id)) localizedName(d.names, lang, fallback: context.tr('sm_dept_${d.id}')),
+    ];
+    final r = info.rates ?? const {};
+    final rate = _pct(r['partnerBps']).isNotEmpty ? _pct(r['partnerBps']) : _pct(r['defaultBps']);
+    return Card(
+      key: const ValueKey('smp_partner_header'),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Expanded(child: Text('${p['companyName'] ?? ''}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16))),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(color: Colors.green.shade50, borderRadius: BorderRadius.circular(10)),
+              child: Text(context.tr('smpr_state_active'), style: TextStyle(color: Colors.green.shade800, fontSize: 12, fontWeight: FontWeight.w700)),
+            ),
+          ]),
+          const SizedBox(height: 4),
+          Text(context.tr('smpr_legal_${p['legalStatus'] ?? ''}'), style: TextStyle(color: Colors.grey.shade700)),
+          if (dirNames.isNotEmpty) Text(dirNames.join(' · '), style: TextStyle(color: Colors.grey.shade700, fontSize: 13)),
+          if (rate.isNotEmpty)
+            Text(context.tr('smpr_rate').replaceAll('{rate}', rate), key: const ValueKey('smp_rate'), style: const TextStyle(fontSize: 13)),
+          if (!info.supermarketOpen)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(context.tr('smpr_region_closed'), style: TextStyle(color: Colors.blueGrey.shade700, fontSize: 13)),
+            ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              key: const ValueKey('smp_edit_profile'),
+              onPressed: onEdit,
+              icon: const Icon(Icons.edit_outlined, size: 18),
+              label: Text(context.tr('smpr_edit')),
+            ),
+          ),
+        ]),
+      ),
     );
   }
 }

@@ -85,6 +85,7 @@ import '../../models/job_ad.dart';
 import '../jobs/screens/jobs_screen.dart';
 import '../factories/screens/factories_screen.dart';
 import '../tutors/open_tutors.dart';
+import '../supermarket/partner/sm_partner_screen.dart' show SmPartnerScreen;
 import '../vacancies/screens/vacancies_screen.dart';
 import '../vacancies/screens/vacancy_detail_screen.dart';
 import '../local_taxi/passenger/screens/local_taxi_active_trip_screen.dart';
@@ -1133,6 +1134,9 @@ class _HomeViewState extends State<_HomeView> {
           _onHomeResurface();
           unawaited(_refreshShopPresence());
         }
+      case AvaCreateAction.smPartner:
+        // «AVA ҳамкори» (эга 2026-12-03): ҳамкор бўлмаса — рўйхатдан ўтиш, бўлса — кабинет (экран ўзи ҳал қилади).
+        await _push(const SmPartnerScreen());
       case AvaCreateAction.businessMap:
         // Эга — HomeController телефони (бошқа оқимлар билан бир хил; аввал экран
         // FirebaseAuth.phoneNumber'ни ўқирди ва у бўш бўлса рўйхат бўш чиқарди — А-7).

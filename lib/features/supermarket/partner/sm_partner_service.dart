@@ -6,6 +6,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import '../../admin_web/services/admin_supermarket_service.dart' show SmImportPreview, SmImportResult;
 import '../domain/sm_taxonomy.dart' show SmGroupAttr;
 import '../domain/sm_units.dart' show kSmUnits;
+import 'sm_partner_registration.dart' show SmPartnerRegInfo;
 
 /// «AVA Супермаркет» ҳамкори (эга 2026-11-28, а-вариант): тасдиқланган Улгуржи сотувчиси ўз таклифларини супермаркетга
 /// чиқаради. Ҳаммаси серверда (`supermarket.js` partner* callable'лари): эгалик, модерация, нарх бутун сўм.
@@ -238,6 +239,13 @@ class SmPartnerService {
         .call<Object?>(data);
     return res.data is Map ? res.data as Map : const {};
   }
+
+  /// «AVA ҳамкори» (эга 2026-12-03): оферта матни, ҳолат, олдиндан тўлдириш, ставкалар.
+  Future<SmPartnerRegInfo> registration() async => SmPartnerRegInfo.fromMap(await _call('partnerGetSmRegistration', const {}));
+
+  /// «Ҳамкор бўлиш» — дарҳол фаол (сервер текширади: мақом, жой, йўналишлар, оферта версияси).
+  Future<void> register({required String offerVersion, required Map<String, dynamic> registration}) async =>
+      _call('partnerRegisterSupermarket', {'offerVersion': offerVersion, 'accept': true, 'registration': registration});
 
   Future<List<SmPartnerOffer>> myOffers() async {
     final d = await _call('partnerListSupermarketOffers', const {});

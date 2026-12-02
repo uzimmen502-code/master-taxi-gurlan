@@ -25,6 +25,11 @@ class SmCartPart {
   bool get isFarmer => key.isNotEmpty;
 }
 
+/// Вилоят сузгичи (соф, эга 2026-12-03): вилояти ёзилмаган таклиф (намуна, эски) ёки харидор вилояти номаълум — кўринади;
+/// акс ҳолда фақат харидор вилоятидаги ҳамкор таклифи.
+bool smOfferInBuyerRegion(SmOffer o, String buyerRegionId) =>
+    o.regionId.isEmpty || buyerRegionId.isEmpty || o.regionId == buyerRegionId;
+
 class SupermarketController extends ChangeNotifier {
   SupermarketController({SupermarketApi? api, SmCartStore? cartStore})
       : api = api ?? FirebaseSupermarketApi(),
@@ -85,6 +90,8 @@ class SupermarketController extends ChangeNotifier {
       // «Гуруч — деҳқондан» (эга 2026-11-29): деҳқон гуруҳидаги ҳамкор таклифи — фақат сервер очган бўлса
       // (stage internal → админ/тестер; public → ҳамма). Ёпиқ бўлса каталогда кўринмайди.
       if (o.partnerKey.isNotEmpty && access.farmerDirect.isFarmerGroup(o.groupId) && !access.farmerDirect.enabled) continue;
+      // Вилоят бўйича (эга 2026-12-03): бошқа вилоят ҳамкорининг таклифи кўринмайди (сервер буюртмада ҳам рад этади).
+      if (!smOfferInBuyerRegion(o, access.regionId)) continue;
       if (o.visible) (by[o.groupId] ??= []).add(o);
     }
     offersByGroup = by;

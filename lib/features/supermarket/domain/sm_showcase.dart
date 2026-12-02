@@ -49,6 +49,30 @@ List<SmOffer> smShowcaseOffers(Iterable<SmOffer> offers, {String? varietyId, SmO
   return list;
 }
 
+/// Солиштириш нархи (эга 2026-12-02): қадоқда — бирлик нархи (1 кг / 1 л учун, «5 кг қоп» ва «1 кг» тенг
+/// солиштирилсин), акс ҳолда таклиф нархи.
+int smComparablePrice(SmOffer o) => o.unitPriceOfPack ?? o.price;
+
+/// Гуруҳни солиштириш рўйхати (эга 2026-12-02): шу гуруҳнинг кўринадиган таклифлари, [varietyId] бўйича (ихтиёрий);
+/// сотиладиганлар аввал, кейин АРЗОНИДАН қимматига ([smComparablePrice]); тенгда id. Танланган таклиф алоҳида
+/// тепага чиқмайди (эга).
+List<SmOffer> smCompareGroupOffers(Iterable<SmOffer> offers, {String? varietyId}) {
+  final list = offers.where((o) => o.visible && (varietyId == null || o.varietyId == varietyId)).toList();
+  list.sort((a, b) {
+    if (a.available != b.available) return a.available ? -1 : 1;
+    final byPrice = smComparablePrice(a).compareTo(smComparablePrice(b));
+    return byPrice != 0 ? byPrice : a.id.compareTo(b.id);
+  });
+  return list;
+}
+
+/// «энг арзон» белгиси: сотиладиган таклифлар ичида солиштириш нархи энг кичиги (битта); 2 тадан кам бўлса `null`.
+String? smCheapestComparableId(List<SmOffer> sorted) {
+  final avail = sorted.where((o) => o.available).toList();
+  if (avail.length < 2) return null;
+  return smComparablePrice(avail[0]) < smComparablePrice(avail[1]) ? avail[0].id : null;
+}
+
 /// Нарх оралиғи (кўринадиган таклифлар бўйича, намуна ҳам) — сарлавҳа остида «3 000 – 5 000 сўм/кг».
 ({int min, int max})? smPriceRange(Iterable<SmOffer> offers) {
   int? lo, hi;

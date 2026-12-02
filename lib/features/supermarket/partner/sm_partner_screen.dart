@@ -17,14 +17,20 @@ import '../../wholesale/services/wholesale_storage_service.dart';
 import 'sm_farmer_offer_dialog.dart';
 import '../data/supermarket_repository.dart';
 import '../domain/sm_import_errors.dart';
+import '../domain/sm_offer.dart';
 import '../domain/sm_taxonomy.dart';
+import '../domain/sm_variety.dart';
 import 'sm_partner_service.dart';
 
 /// «Супермаркетга чиқариш» (эга 2026-11-28, а-вариант) — тасдиқланган Улгуржи сотувчиси ЎЗ таклифларини AVA
 /// Супермаркетга қўяди: қўлда (гуруҳ/нав/сифат/қадоқ/нарх/қолдиқ/ҳолат) ёки Excel. Харидор «AVA Супермаркет»ни
 /// кўради; модерациядан ўтгач сотувга чиқади. Тўлов кейинга қолдирилган (матнда айтилади).
 class SmPartnerScreen extends StatefulWidget {
-  const SmPartnerScreen({super.key, this.service, this.loadTaxonomy, this.pickFile, this.bulkImagesScreen, this.addPhotos});
+  const SmPartnerScreen(
+      {super.key, this.service, this.loadTaxonomy, this.pickFile, this.bulkImagesScreen, this.addPhotos, this.loadCatalog});
+
+  /// Тест учун: каталог таклифлари (навлар тугмалари учун); сукут — [FirebaseSupermarketApi.loadOffers].
+  final Future<List<SmOffer>> Function(SmTaxonomy tx)? loadCatalog;
 
   /// Тест учун: расм танлаш+юклаш (сукут — галерея → Storage). Юкланган ҳаволалар қайтади.
   final Future<List<String>> Function()? addPhotos;
@@ -124,10 +130,33 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
     await _load();
   }
 
+  /// Бошқа сотувчилар ёзган навлар (эга 2026-12-02) — каталогдан, бир марта; хато бўлса — бўш (форма ишлайверади).
+  List<(String, SmVarietyRef)>? _catalogVarieties;
+
+  Future<List<(String, SmVarietyRef)>> _loadCatalogVarieties() async {
+    final cached = _catalogVarieties;
+    if (cached != null) return cached;
+    try {
+      final offers = await (widget.loadCatalog ?? (SmTaxonomy tx) => FirebaseSupermarketApi().loadOffers(tx))(_tx);
+      return _catalogVarieties = smUsedVarieties(offers).toList();
+    } catch (e) {
+      debugPrint('[SmPartner] catalog varieties: $e');
+      return const [];
+    }
+  }
+
   Future<void> _edit([SmPartnerOffer? o]) async {
+    final catalog = await _loadCatalogVarieties();
+    if (!mounted) return;
+    final used = [
+      ...catalog,
+      for (final x in _offers)
+        if (x.varietyNames.isNotEmpty) (x.groupId, (id: x.varietyId, names: x.varietyNames)),
+    ];
     final saved = await showDialog<bool>(
       context: context,
-      builder: (_) => SmPartnerOfferDialog(service: _svc, taxonomy: _tx, initial: o, addPhotos: widget.addPhotos),
+      builder: (_) =>
+          SmPartnerOfferDialog(service: _svc, taxonomy: _tx, initial: o, addPhotos: widget.addPhotos, usedVarieties: used),
     );
     if (saved == true) await _load();
   }
@@ -307,7 +336,11 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
 
 /// Таклиф шакли (яратиш/таҳрирлаш). SKU — ҳамкорнинг ўз коди (ўзгармайди).
 class SmPartnerOfferDialog extends StatefulWidget {
-  const SmPartnerOfferDialog({super.key, required this.service, required this.taxonomy, this.initial, this.addPhotos});
+  const SmPartnerOfferDialog(
+      {super.key, required this.service, required this.taxonomy, this.initial, this.addPhotos, this.usedVarieties = const []});
+
+  /// Сотувчилар аллақачон ёзган навлар (гуруҳ id, нав) — тайёр тугмалар учун ([smVarietySuggestions]).
+  final List<(String, SmVarietyRef)> usedVarieties;
 
   /// Тест учун (сукут — галерея → Storage).
   final Future<List<String>> Function()? addPhotos;
@@ -325,10 +358,82 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
   late String _group = _o?.groupId ?? '';
   // Эга 2026-12-01: аввал категория, кейин гуруҳ (173 гуруҳни битта рўйхатда эмас). Гуруҳ танланса — категория ўзи.
   late String _cat = widget.taxonomy.group(_group)?.categoryId ?? '';
-  late final _varId = TextEditingController(text: _o?.varietyId ?? '');
-  late final Map<String, TextEditingController> _var = {
-    for (final l in const ['uz_Cyrl', 'uz_Latn', 'ru']) l: TextEditingController(text: _o?.varietyNames[l] ?? ''),
-  };
+  // Нав (эга 2026-12-02): битта «Нави» — тайёр нав тугмаси ёки «Бошқа нав» (эркин ном → id, иккинчи ёзув автомат).
+  late String _varId = _o?.varietyId ?? '';
+  late Map<String, String> _varNames = {...?_o?.varietyNames};
+  final _varOther = TextEditingController();
+  bool _varOtherMode = false;
+
+  List<SmVarietyRef> get _varSuggestions {
+    final list = smVarietySuggestions(widget.taxonomy.group(_group), widget.usedVarieties);
+    // Таҳрирланаётган таклифнинг нави рўйхатда бўлмаса ҳам тугма бўлиб турсин.
+    if (_varId.isNotEmpty && _varNames.isNotEmpty && !list.any((v) => v.id == _varId)) {
+      return [...list, (id: _varId, names: _varNames)];
+    }
+    return list;
+  }
+
+  void _pickVariety(SmVarietyRef v) => setState(() {
+        _varOtherMode = false;
+        _varId = v.id;
+        _varNames = {...v.names};
+      });
+
+  void _onVarOther(String text) => setState(() {
+        final v = smMatchVariety(text, _varSuggestions) ?? smVarietyFromText(text);
+        _varId = v?.id ?? '';
+        _varNames = v == null ? {} : {...v.names};
+      });
+
+  Widget _varietyPicker(BuildContext context, String lang) {
+    final list = _varSuggestions;
+    final matched = _varOtherMode ? smMatchVariety(_varOther.text, list) : null;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(context.tr('smp_variety_title'), style: const TextStyle(fontWeight: FontWeight.w600)),
+        const SizedBox(height: 6),
+        Wrap(spacing: 6, runSpacing: 6, children: [
+          for (final v in list)
+            ChoiceChip(
+              key: ValueKey('smp_variety_${v.id}'),
+              label: Text(localizedName(v.names, lang, fallback: v.id)),
+              selected: !_varOtherMode && v.id == _varId,
+              onSelected: (_) => _pickVariety(v),
+            ),
+          ChoiceChip(
+            key: const ValueKey('smp_variety_other'),
+            label: Text(context.tr('smp_variety_other')),
+            selected: _varOtherMode,
+            onSelected: (_) => setState(() {
+              _varOtherMode = true;
+              _varOther.clear();
+              _varId = '';
+              _varNames = {};
+            }),
+          ),
+        ]),
+        if (_varOtherMode) ...[
+          const SizedBox(height: 8),
+          TextField(
+            key: const ValueKey('smp_f_variety_other'),
+            controller: _varOther,
+            autofocus: true,
+            onChanged: _onVarOther,
+            decoration: InputDecoration(
+              labelText: context.tr('smp_f_variety'),
+              hintText: context.tr('smp_variety_other_hint'),
+              border: const OutlineInputBorder(),
+              isDense: true,
+              helperText: matched != null
+                  ? context.tr('smp_variety_match').replaceAll('{name}', localizedName(matched.names, lang, fallback: matched.id))
+                  : null,
+            ),
+          ),
+        ],
+      ]),
+    );
+  }
   late final Map<String, TextEditingController> _q = {
     for (final l in const ['uz_Cyrl', 'uz_Latn', 'ru']) l: TextEditingController(text: _o?.qualityNames[l] ?? ''),
   };
@@ -418,18 +523,19 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
 
   @override
   void dispose() {
-    for (final c in [_sku, _varId, _pack, _price, _stock, _desc, _harvest, _packs, _minQty, ..._var.values, ..._q.values, ..._attrCtl.values]) {
+    for (final c in [_sku, _varOther, _pack, _price, _stock, _desc, _harvest, _packs, _minQty, ..._q.values, ..._attrCtl.values]) {
       c.dispose();
     }
     super.dispose();
   }
 
   Future<void> _save() async {
+    if (_group.isNotEmpty && _varId.isEmpty) return setState(() => _problems = const ['smp_err_variety_pick']);
     final r = smPartnerOfferFromForm(
       sku: _sku.text,
       groupId: _group,
-      varietyId: _varId.text,
-      varietyNames: {for (final e in _var.entries) e.key: e.value.text},
+      varietyId: _varId,
+      varietyNames: _varNames,
       qualityNames: {for (final e in _q.entries) e.key: e.value.text},
       packLabel: _pack.text,
       price: _price.text,
@@ -579,13 +685,15 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
                 onChanged: (v) => setState(() {
                   _group = v ?? '';
                   _cat = widget.taxonomy.group(_group)?.categoryId ?? _cat;
+                  // Бошқа гуруҳнинг нави қолиб кетмасин (эркин ёзилгани сақланади).
+                  if (!_varOtherMode) {
+                    _varId = '';
+                    _varNames = {};
+                  }
                 }),
               ),
             ),
-            _tf('variety_id', context.tr('smp_f_variety_id'), _varId),
-            _tf('variety_uz_Cyrl', '${context.tr('smp_f_variety')} (кирилл)', _var['uz_Cyrl']!),
-            _tf('variety_uz_Latn', '${context.tr('smp_f_variety')} (lotin)', _var['uz_Latn']!),
-            _tf('variety_ru', '${context.tr('smp_f_variety')} (рус)', _var['ru']!),
+            if (_group.isNotEmpty) _varietyPicker(context, lang),
             _tf('quality_uz_Cyrl', '${context.tr('smp_f_quality')} (кирилл)', _q['uz_Cyrl']!),
             _tf('quality_uz_Latn', '${context.tr('smp_f_quality')} (lotin)', _q['uz_Latn']!),
             _tf('quality_ru', '${context.tr('smp_f_quality')} (рус)', _q['ru']!),

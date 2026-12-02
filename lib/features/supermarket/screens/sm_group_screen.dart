@@ -11,7 +11,7 @@ import '../supermarket_controller.dart';
 import '../widgets/sm_farmer_offer_card.dart';
 import '../widgets/sm_showcase_widgets.dart';
 import '../widgets/sm_widgets.dart';
-import 'sm_compare_offers_screen.dart';
+import 'sm_group_compare_screen.dart';
 import 'sm_offer_detail_screen.dart';
 import 'supermarket_home_screen.dart';
 
@@ -125,9 +125,6 @@ class _SmGroupScreenState extends State<SmGroupScreen> {
   bool _listView = false;
   SmOfferSort _sort = SmOfferSort.priceAsc;
 
-  /// 5-қадам: солиштиришга белгиланган таклифлар (≤ 3).
-  Set<String> _cmp = {};
-
   /// «Маҳсулотлар» витринаси (эга 2026-12-01): шу гуруҳнинг БАРЧА сотувчилари таклифлари, арзони аввал;
   /// нав бўйича сузиш (ихтиёрий), расмли ёки рўйхат кўриниши. Рўйхат пастга сурилган сари чизилади (sliver).
   Widget _showcaseScaffold(BuildContext context, String lang) {
@@ -176,17 +173,7 @@ class _SmGroupScreenState extends State<SmGroupScreen> {
           SmCartAction(controller: c, onTap: () => smOpenCart(context, c)),
         ],
       ),
-      bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [
-        if (_cmp.isNotEmpty)
-          SmCompareBar(
-            count: _cmp.length,
-            onClear: () => setState(() => _cmp = {}),
-            onOpen: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                builder: (_) => SmCompareOffersScreen(
-                    controller: c, offers: [for (final id in _cmp) if (c.offers[id] != null) c.offers[id]!]))),
-          ),
-        SmBottomBar(controller: c, onCart: () => smOpenCart(context, c)),
-      ]),
+      bottomNavigationBar: SmBottomBar(controller: c, onCart: () => smOpenCart(context, c)),
       body: ListenableBuilder(
         listenable: c,
         builder: (context, _) {
@@ -247,8 +234,10 @@ class _SmGroupScreenState extends State<SmGroupScreen> {
                               now: now,
                               onOpen: () => _openOfferSheet(o, lang),
                               onQuickAdd: (qty) => _onAdd(o, qty, lang),
-                              compareSelected: _cmp.contains(o.id),
-                              onCompare: () => setState(() => _cmp = smToggleCompare(context, _cmp, o.id)),
+                              inCartMilli: c.cart.qtyOf(o.id),
+                              onInCartTap: () => smChangeCartQty(context, c, o, groupName: widget.group.name(lang), lang: lang),
+                              onCompare: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                                  builder: (_) => SmGroupCompareScreen(controller: c, group: widget.group))),
                             );
                           },
                           childCount: offers.length,
@@ -447,14 +436,17 @@ void smAddToCartWithSnack(
 }
 
 /// Карточка босилса — батафсил карточка (миқдор танлаш билан) пастдан. Тўлиқ маълумот экрани — 3-қадам.
-void smShowOfferSheet(
+/// [initialQtyMilli] ва [buttonLabelKey] — саватдаги миқдорни ўзгартиришда («✓ Саватда», эга 2026-12-02).
+Future<void> smShowOfferSheet(
   BuildContext context, {
   required SmOffer offer,
   required String groupName,
   required String lang,
   required ValueChanged<int> onAdd,
+  int? initialQtyMilli,
+  String? buttonLabelKey,
 }) {
-  showModalBottomSheet<void>(
+  return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
@@ -467,6 +459,8 @@ void smShowOfferSheet(
           offer: offer,
           groupName: groupName,
           lang: lang,
+          initialQtyMilli: initialQtyMilli,
+          buttonLabelKey: buttonLabelKey,
           onAdd: (qty) {
             Navigator.of(sheet).pop();
             onAdd(qty);
@@ -476,6 +470,19 @@ void smShowOfferSheet(
     ),
   );
 }
+
+/// «✓ Саватда: 2 кг» босилди (эга 2026-12-02, (а)): шу ерда миқдорни ўзгартириш — саватдаги миқдор билан очилади,
+/// «Сақлаш» миқдорни алмаштиради (қўшмайди).
+Future<void> smChangeCartQty(BuildContext context, SupermarketController c, SmOffer o, {required String groupName, required String lang}) =>
+    smShowOfferSheet(
+      context,
+      offer: o,
+      groupName: groupName,
+      lang: lang,
+      initialQtyMilli: c.cart.qtyOf(o.id),
+      buttonLabelKey: 'save',
+      onAdd: (qty) => c.setQty(o.id, qty),
+    );
 
 /// Битта таклиф: сифат/қадоқ/партия ёрлиғи, нарх/бирлик, пакетда бирлик нархи, миқдор, сатр суммаси.
 class SmOfferCard extends StatefulWidget {
@@ -487,6 +494,7 @@ class SmOfferCard extends StatefulWidget {
     required this.onAdd,
     this.replaceMode = false,
     this.initialQtyMilli,
+    this.buttonLabelKey,
   });
 
   final SmOffer offer;
@@ -495,6 +503,9 @@ class SmOfferCard extends StatefulWidget {
   final ValueChanged<int> onAdd;
   final bool replaceMode;
   final int? initialQtyMilli;
+
+  /// Тугма матни калити; `null` — «Саватга қўшиш» / «Шуни танлаш».
+  final String? buttonLabelKey;
 
   @override
   State<SmOfferCard> createState() => _SmOfferCardState();
@@ -594,7 +605,7 @@ class _SmOfferCardState extends State<SmOfferCard> {
                 style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
                 onPressed: enabled && smIsValidQty(_qty, o.stepMilli) ? () => widget.onAdd(_qty) : null,
                 child: Text(
-                  context.tr(widget.replaceMode ? 'sm_choose_this' : 'sm_add_to_cart'),
+                  context.tr(widget.buttonLabelKey ?? (widget.replaceMode ? 'sm_choose_this' : 'sm_add_to_cart')),
                   style: const TextStyle(fontSize: 16),
                 ),
               ),

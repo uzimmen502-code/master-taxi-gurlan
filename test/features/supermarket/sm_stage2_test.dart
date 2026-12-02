@@ -17,7 +17,7 @@ import 'package:ava_gurlan/features/supermarket/domain/sm_taxonomy.dart';
 import 'package:ava_gurlan/features/supermarket/screens/sm_cart_screen.dart';
 import 'package:ava_gurlan/features/supermarket/screens/sm_checkout_screen.dart';
 import 'package:ava_gurlan/features/supermarket/screens/sm_order_history_screen.dart';
-import 'package:ava_gurlan/features/supermarket/screens/sm_products_screen.dart';
+import 'package:ava_gurlan/features/supermarket/screens/sm_department_screen.dart';
 import 'package:ava_gurlan/features/supermarket/screens/sm_quick_buy_screen.dart';
 import 'package:ava_gurlan/features/supermarket/screens/sm_basket_screen.dart';
 import 'package:ava_gurlan/features/supermarket/screens/sm_weekly_screen.dart';
@@ -521,7 +521,7 @@ void main() {
       expect(_k('sm_chip_weekly'), findsNothing);
       await t.tap(_k('sm_dept_food'));
       await t.pumpAndSettle();
-      expect(find.byType(SmProductsScreen), findsOneWidget);
+      expect(find.byType(SmDepartmentScreen), findsOneWidget);
       await t.pageBack();
       await t.pumpAndSettle();
       await t.tap(_k('sm_reorder_tile'));

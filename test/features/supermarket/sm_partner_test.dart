@@ -103,6 +103,7 @@ void main() {
         loadTaxonomy: () async => _tx,
         pickFile: () async => (name: 'p.xlsx', bytes: Uint8List.fromList([1, 2, 3])),
         addPhotos: () async => ['https://x/p.jpg'],
+        loadCatalog: (_) async => const [],
       ),
     ));
     await t.pumpAndSettle();
@@ -114,10 +115,10 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('Картошка').last);
     await t.pumpAndSettle();
-    await t.enterText(find.byKey(const ValueKey('smp_f_variety_id')), 'red');
-    for (final l in const ['uz_Cyrl', 'uz_Latn', 'ru']) {
-      await t.enterText(find.byKey(ValueKey('smp_f_variety_$l')), 'Қизил');
-    }
+    // Эга 2026-12-02: битта «Нави» — «Бошқа нав»га эркин ном; id ва лотин ёзуви автомат.
+    await t.tap(find.byKey(const ValueKey('smp_variety_other')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const ValueKey('smp_f_variety_other')), 'Қизил');
     await t.enterText(find.byKey(const ValueKey('smp_f_price')), '6000');
     await t.enterText(find.byKey(const ValueKey('smp_f_stock')), '10');
     // Эга 2026-12-01: расмсиз — сақланмайди (серверга юборилмайди).
@@ -132,6 +133,7 @@ void main() {
     expect(svc.upserts.single.$1, 'kart-1');
     expect(svc.upserts.single.$2['imageUrls'], ['https://x/p.jpg']);
     expect(svc.upserts.single.$2['price'], 6000);
+    expect(svc.upserts.single.$2['smVariety'], {'id': 'qizil', 'names': {'uz_Cyrl': 'Қизил', 'uz_Latn': 'Qizil', 'ru': 'Қизил'}});
     expect(find.byKey(const ValueKey('smp_offer_kart-1')), findsOneWidget);
     expect(find.textContaining(d.tr('smp_mod_pending')), findsOneWidget);
     await t.tap(find.byKey(const ValueKey('smp_pick')));
@@ -245,10 +247,9 @@ void main() {
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('smp_attr_cut')), findsOneWidget);
     expect(find.byKey(const ValueKey('smp_attr_origin')), findsOneWidget);
-    await t.enterText(find.byKey(const ValueKey('smp_f_variety_id')), 'lean');
-    for (final l in const ['uz_Cyrl', 'uz_Latn', 'ru']) {
-      await t.enterText(find.byKey(ValueKey('smp_f_variety_$l')), 'Лаҳм');
-    }
+    await t.tap(find.byKey(const ValueKey('smp_variety_other')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const ValueKey('smp_f_variety_other')), 'Лаҳм');
     await t.enterText(find.byKey(const ValueKey('smp_f_price')), '90000');
     await t.enterText(find.byKey(const ValueKey('smp_f_stock')), '5');
     await t.ensureVisible(find.byKey(const ValueKey('smp_f_photos')));

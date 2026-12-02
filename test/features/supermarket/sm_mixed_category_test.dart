@@ -3,6 +3,7 @@ import 'package:ava_gurlan/features/supermarket/domain/sm_access.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_offer.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_showcase.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_taxonomy.dart';
+import 'package:ava_gurlan/features/supermarket/screens/sm_department_screen.dart';
 import 'package:ava_gurlan/features/supermarket/screens/sm_mixed_category_screen.dart';
 import 'package:ava_gurlan/features/supermarket/screens/sm_products_screen.dart';
 import 'package:ava_gurlan/features/supermarket/screens/supermarket_home_screen.dart';
@@ -139,15 +140,43 @@ void main() {
       expect(t.widgetList<SmShowcaseOfferCard>(find.byType(SmShowcaseOfferCard)).map((w) => w.offer.id), ['d1']);
     });
 
-    testWidgets('Озиқ-овқат — эски экран (гуруҳ плиткалари)', (t) async {
+    testWidgets('Озиқ-овқат (эга 2026-12-02) — категориялар рўйхати → категория: таклифлар, ихчам гуруҳ чиплари', (t) async {
       await t.binding.setSurfaceSize(const Size(420, 2400));
       addTearDown(() => t.binding.setSurfaceSize(null));
       await t.pumpWidget(_app(SupermarketHomeScreen(controller: _ctl())));
       await t.pumpAndSettle();
       await t.tap(_k('sm_dept_food'));
       await t.pumpAndSettle();
-      expect(find.byType(SmProductsScreen), findsOneWidget);
+      expect(find.byType(SmDepartmentScreen), findsOneWidget);
       expect(find.byType(SmMixedCategoryScreen), findsNothing);
+      await t.tap(_k('sm_dept_cat_vegetables'));
+      await t.pumpAndSettle();
+      expect(find.byType(SmMixedCategoryScreen), findsOneWidget);
+      expect(t.widgetList<SmShowcaseOfferCard>(find.byType(SmShowcaseOfferCard)).map((w) => w.offer.id), ['o1']);
+    });
+
+    testWidgets('«Бошқалар ▾»: кўп чипда йиғилган, босилса ҳаммаси; танлангани йиғилганда ҳам кўринади', (t) async {
+      String? sel;
+      Widget host(String? s) => MaterialApp(
+            home: Scaffold(
+              body: SmCompactChips(
+                collapsedCount: 3,
+                items: [(null, 'Ҳаммаси'), for (var i = 0; i < 8; i++) ('g$i', 'Г$i')],
+                selectedId: s,
+                onSelected: (id) => sel = id,
+              ),
+            ),
+          );
+      await t.pumpWidget(host('g6'));
+      expect(_k('sm_chip_g1'), findsOneWidget);
+      expect(_k('sm_chip_g4'), findsNothing);
+      expect(_k('sm_chip_g6'), findsOneWidget, reason: 'танланган');
+      await t.tap(_k('sm_chip_more'));
+      await t.pump();
+      expect(_k('sm_chip_g4'), findsOneWidget);
+      expect(_k('sm_chip_more'), findsNothing);
+      await t.tap(_k('sm_chip_g4'));
+      expect(sel, 'g4');
     });
   });
 

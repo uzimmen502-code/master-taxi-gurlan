@@ -4,11 +4,12 @@ import 'package:ava_gurlan/features/supermarket/domain/sm_access.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_offer.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_taxonomy.dart';
 import 'package:ava_gurlan/features/supermarket/partner/sm_partner_service.dart';
-import 'package:ava_gurlan/features/supermarket/screens/sm_compare_offers_screen.dart';
+import 'package:ava_gurlan/features/supermarket/domain/sm_showcase.dart';
+import 'package:ava_gurlan/features/supermarket/screens/sm_group_compare_screen.dart';
 import 'package:ava_gurlan/features/supermarket/screens/sm_group_screen.dart';
 import 'package:ava_gurlan/features/supermarket/screens/sm_offer_detail_screen.dart';
 import 'package:ava_gurlan/features/supermarket/supermarket_controller.dart';
-import 'package:ava_gurlan/features/supermarket/widgets/sm_showcase_widgets.dart';
+import 'package:ava_gurlan/features/supermarket/widgets/sm_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -171,53 +172,104 @@ void main() {
     });
   });
 
-  group('5-қадам: солиштириш', () {
-    testWidgets('белгилаш (кўпи 3, тўртинчиси — хабар), панел, жадвал (нарх, 10 кг, хусусиятлар), саватга', (t) async {
-      await _big(t);
-      final c = _ctl();
-      await t.pumpWidget(MaterialApp(home: SmGroupScreen(controller: c, group: _tx.group('beef')!)));
-      await t.pumpAndSettle();
-      expect(_k('sm_compare_bar'), findsNothing);
-      for (final id in ['b2', 'b1', 'b3']) {
-        await t.tap(_k('sm_card_compare_$id'));
-        await t.pump();
-      }
-      expect(_k('sm_compare_bar'), findsOneWidget);
-      await t.tap(_k('sm_card_compare_b4'));
-      await t.pump();
-      expect(_k('sm_compare_max_snack'), findsOneWidget);
-      await t.tap(_k('sm_compare_open'));
-      await t.pumpAndSettle();
-      expect(find.byType(SmCompareOffersScreen), findsOneWidget);
-      expect(_k('sm_compare_row_price'), findsOneWidget);
-      expect(_k('sm_compare_row_per10'), findsOneWidget);
-      expect(t.widget<Text>(_k('sm_compare_attr_cut_b2')).data, 'Қовурға');
-      expect(t.widget<Text>(_k('sm_compare_attr_origin_b2')).data, '—', reason: 'бўш қиймат');
-      expect(t.widget<Text>(_k('sm_compare_attr_origin_b3')).data, 'Урганч');
-      expect(_k('sm_compare_row_attr_slaughter_date'), findsOneWidget);
-      await t.tap(_k('sm_compare_add_b3'));
-      await t.pump();
-      expect(c.cart.qtyOf('b3'), 500);
+  // Эга 2026-12-02: ⇄ — гуруҳнинг БАРЧА таклифлари арзонидан; қўшилгач солиштириш ёпилади; саватдагиси «✓ N».
+  group('солиштириш (гуруҳ)', () {
+    test('тартиб: сотиладиганлар аввал, қадоқда 1 бирлик нархи бўйича; «энг арзон» — фақат якка энг арзон', () {
+      SmOffer p(String id, int price, {num? packQty, String status = 'active'}) => SmOffer.fromMap(id, {
+            'smGroupId': 'rice', 'unit': packQty == null ? 'kg' : 'pack', 'qtyStep': 1, 'smStatus': status, 'stock': 50,
+            'price': price, if (packQty != null) 'packQty': packQty, if (packQty != null) 'packUnit': 'kg',
+          });
+      final list = smCompareGroupOffers([p('kg24', 24000), p('bag5', 110000, packQty: 5), p('oos', 1000, status: 'out_of_stock'), p('kg27', 27000)]);
+      expect(list.map((o) => o.id), ['bag5', 'kg24', 'kg27', 'oos'], reason: '5 кг қоп = 22 000/кг — энг арзон; тугагани охирида');
+      expect(smCheapestComparableId(list), 'bag5');
+      expect(smCheapestComparableId(smCompareGroupOffers([p('a', 1000), p('b', 1000)])), isNull, reason: 'тенг — белги йўқ');
+      expect(smCheapestComparableId(smCompareGroupOffers([p('a', 1000)])), isNull, reason: 'битта таклиф — белги йўқ');
     });
 
-    testWidgets('белгини қайта босиш — олиб ташлайди; «тозалаш» — панел йўқолади; 1 та белгида очиш ўчиқ', (t) async {
+    testWidgets('⇄ → барча таклифлар арзонидан, бошқа гуруҳ йўқ; «+» → миқдор → саватга → экран ёпилади, карточкада «✓»', (t) async {
+      await _big(t);
+      final c = _ctl();
+      await t.pumpWidget(MaterialApp(home: SmGroupScreen(controller: c, group: _tx.group('beef')!)));
+      await t.pumpAndSettle();
+      await t.tap(_k('sm_card_compare_b3'));
+      await t.pumpAndSettle();
+      expect(find.byType(SmGroupCompareScreen), findsOneWidget);
+      final rows = t.widgetList<Material>(find.byWidgetPredicate((w) => w.key is ValueKey && '${(w.key as ValueKey).value}'.startsWith('sm_gc_row_')));
+      expect(rows.map((w) => '${(w.key as ValueKey).value}'), ['sm_gc_row_b2', 'sm_gc_row_b1', 'sm_gc_row_b3', 'sm_gc_row_b4'],
+          reason: 'танланган (b3) тепага чиқмайди; f1 — бошқа гуруҳ');
+      expect(_k('sm_gc_cheapest_b2'), findsOneWidget);
+      await t.tap(_k('sm_gc_add_b3'));
+      await t.pumpAndSettle();
+      await t.tap(_k('sm_offer_add_b3'));
+      await t.pumpAndSettle();
+      expect(c.cart.qtyOf('b3'), 500);
+      expect(find.byType(SmGroupCompareScreen), findsNothing, reason: 'қўшилгач олдинги экранга');
+      expect(_k('sm_added_snack'), findsOneWidget);
+      expect(_k('sm_card_incart_b3'), findsOneWidget);
+      expect(_k('sm_card_add_b3'), findsNothing);
+    });
+
+    testWidgets('саватдагиси яширилмайди — «✓ 1 кг»; босилса миқдор алмаштирилади (қўшилмайди), экран қолади', (t) async {
+      await _big(t);
+      final c = _ctl()..addToCart('b1', 1000);
+      await t.pumpWidget(MaterialApp(home: SmGroupCompareScreen(controller: c, group: _tx.group('beef')!)));
+      await t.pumpAndSettle();
+      expect(find.descendant(of: _k('sm_gc_incart_b1'), matching: find.textContaining('1')), findsOneWidget);
+      await t.tap(_k('sm_gc_incart_b1'));
+      await t.pumpAndSettle();
+      await t.tap(_k('sm_qty_inc'));
+      await t.pump();
+      await t.tap(_k('sm_offer_add_b1'));
+      await t.pumpAndSettle();
+      expect(c.cart.qtyOf('b1'), 1500);
+      expect(find.byType(SmGroupCompareScreen), findsOneWidget);
+    });
+
+    testWidgets('қатор → таклиф саҳифаси → «Саватга» → саҳифа ҳам, солиштириш ҳам ёпилади', (t) async {
       await _big(t);
       final c = _ctl();
       await t.pumpWidget(MaterialApp(home: SmGroupScreen(controller: c, group: _tx.group('beef')!)));
       await t.pumpAndSettle();
       await t.tap(_k('sm_card_compare_b1'));
-      await t.pump();
-      expect(t.widget<FilledButton>(_k('sm_compare_open')).onPressed, isNull);
-      await t.tap(_k('sm_card_compare_b1'));
-      await t.pump();
-      expect(_k('sm_compare_bar'), findsNothing);
-      await t.tap(_k('sm_card_compare_b1'));
-      await t.tap(_k('sm_card_compare_b2'));
-      await t.pump();
-      await t.tap(_k('sm_compare_clear'));
-      await t.pump();
-      expect(_k('sm_compare_bar'), findsNothing);
-      expect(t.widget<SmShowcaseOfferCard>(find.byType(SmShowcaseOfferCard).first).compareSelected, isFalse);
+      await t.pumpAndSettle();
+      await t.tap(_k('sm_gc_row_b2'));
+      await t.pumpAndSettle();
+      expect(find.byType(SmOfferDetailScreen), findsOneWidget);
+      await t.tap(_k('sm_detail_add'));
+      await t.pumpAndSettle();
+      expect(c.cart.qtyOf('b2'), 500);
+      expect(find.byType(SmOfferDetailScreen), findsNothing);
+      expect(find.byType(SmGroupCompareScreen), findsNothing);
+      expect(find.byType(SmGroupScreen), findsOneWidget);
+    });
+
+    testWidgets('расм тўлиқ экранда: ← , сават, «＋ Саватга» — қўшилгач расм ёпилади', (t) async {
+      await _big(t);
+      final c = _ctl();
+      await t.pumpWidget(MaterialApp(home: SmOfferDetailScreen(controller: c, offer: _offers.first)));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('sm_detail_photos')));
+      await t.pumpAndSettle();
+      expect(_k('sm_photo_viewer'), findsOneWidget);
+      expect(find.byType(BackButton), findsOneWidget);
+      expect(find.byType(SmCartAction), findsWidgets);
+      await t.tap(_k('sm_photo_add'));
+      await t.pumpAndSettle();
+      expect(_k('sm_photo_viewer'), findsNothing);
+      expect(c.cart.qtyOf('b1'), 500);
+    });
+
+    testWidgets('катта шрифт 1.5 / 320 px — солиштириш экранида overflow йўқ', (t) async {
+      await t.binding.setSurfaceSize(const Size(320, 640));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final c = _ctl()..addToCart('b1', 1000);
+      await t.pumpWidget(MaterialApp(
+        builder: (context, child) =>
+            MediaQuery(data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.5)), child: child!),
+        home: SmGroupCompareScreen(controller: c, group: _tx.group('beef')!),
+      ));
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
     });
   });
 }

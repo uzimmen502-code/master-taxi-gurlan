@@ -100,7 +100,12 @@ class SmGroup {
     this.pairs = const [],
     this.imageUrl = '',
     this.attrs = const [],
+    this.varieties = const [],
   });
+
+  /// Сотувчи формасидаги тайёр навлар (эга 2026-12-02, сервер `varieties`, ихтиёрий; масалан гуруч: Кенжа, Нукус).
+  /// Админ бошқармайди; харидорга фақат таклифлардаги навлар кўринади.
+  final List<SmVarietyRef> varieties;
 
   /// Гуруҳ хусусиятлари таърифи (эга 2026-12-01; бўш — хусусиятсиз гуруҳ).
   final List<SmGroupAttr> attrs;
@@ -152,9 +157,17 @@ class SmGroup {
       attrs: [
         if (raw['attrs'] is List) ...(raw['attrs'] as List).map(SmGroupAttr.fromMap).whereType<SmGroupAttr>(),
       ],
+      varieties: [
+        if (raw['varieties'] is List)
+          for (final v in raw['varieties'] as List)
+            if (v is Map && _str(v['id']).isNotEmpty && smNames(v['names']).isNotEmpty) (id: _str(v['id']), names: smNames(v['names'])),
+      ],
     );
   }
 }
+
+/// Нав: id + 3 тилдаги номлар (таклиф `smVariety` шакли).
+typedef SmVarietyRef = ({String id, Map<String, String> names});
 
 class SmCategory {
   const SmCategory({

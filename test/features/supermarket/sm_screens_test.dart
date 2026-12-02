@@ -98,9 +98,9 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(_k('sm_dept_food'));
       await t.pumpAndSettle();
-      expect(_k('sm_products_section_vegetables'), findsOneWidget);
-      expect(_k('sm_tile_onion'), findsOneWidget);
-      expect(_k('sm_tile_empty'), findsOneWidget, reason: 'бўш гуруҳ ҳам — «Тез орада»');
+      // Эга 2026-12-02: йўналиш → категориялар рўйхати (гуруҳ плиткалари эмас).
+      expect(_k('sm_dept_cat_vegetables'), findsOneWidget);
+      expect(_k('sm_tile_onion'), findsNothing);
     });
 
     testWidgets('деҳқон карусели (эга 2026-12-01): бўлим ёқилган — слайд, босилса гуруҳ экрани; ёпиқ — йўқ', (t) async {

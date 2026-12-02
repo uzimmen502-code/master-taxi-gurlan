@@ -7,8 +7,8 @@ import '../domain/sm_taxonomy.dart';
 import '../supermarket_controller.dart';
 import '../widgets/sm_showcase_widgets.dart';
 import '../widgets/sm_widgets.dart';
+import 'sm_group_compare_screen.dart';
 import 'sm_group_screen.dart';
-import 'sm_compare_offers_screen.dart';
 import 'sm_offer_detail_screen.dart';
 import 'supermarket_home_screen.dart';
 
@@ -34,9 +34,6 @@ class SmMixedCategoryScreen extends StatefulWidget {
 class _SmMixedCategoryScreenState extends State<SmMixedCategoryScreen> {
   late String? _groupId = widget.initialGroupId;
   SmOfferSort _sort = SmOfferSort.priceAsc;
-
-  /// 5-қадам: солиштиришга белгиланган таклифлар (≤ 3).
-  Set<String> _cmp = {};
   final _search = TextEditingController();
   String _query = '';
 
@@ -74,17 +71,7 @@ class _SmMixedCategoryScreenState extends State<SmMixedCategoryScreen> {
         ),
         actions: [SmCartAction(controller: c, onTap: () => smOpenCart(context, c))],
       ),
-      bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [
-        if (_cmp.isNotEmpty)
-          SmCompareBar(
-            count: _cmp.length,
-            onClear: () => setState(() => _cmp = {}),
-            onOpen: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                builder: (_) => SmCompareOffersScreen(
-                    controller: c, offers: [for (final id in _cmp) if (c.offers[id] != null) c.offers[id]!]))),
-          ),
-        SmBottomBar(controller: c, onCart: () => smOpenCart(context, c)),
-      ]),
+      bottomNavigationBar: SmBottomBar(controller: c, onCart: () => smOpenCart(context, c)),
       body: ListenableBuilder(
         listenable: c,
         builder: (context, _) {
@@ -93,17 +80,6 @@ class _SmMixedCategoryScreenState extends State<SmMixedCategoryScreen> {
           final offers = smMixedOffers(cat, c.offersByGroup, groupId: groupId, query: _query, sort: _sort);
           final groupOf = {for (final g in cat.groups) for (final o in c.offersByGroup[g.id] ?? const []) o.id: g};
           final now = DateTime.now();
-          Widget chip(String key, String label, bool selected, VoidCallback onTap) => Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: ChoiceChip(
-                  key: ValueKey(key),
-                  label: Text(label, style: TextStyle(fontSize: 14, color: selected ? t.brandInk : t.ink)),
-                  selected: selected,
-                  selectedColor: t.brand,
-                  showCheckmark: false,
-                  onSelected: (_) => onTap(),
-                ),
-              );
           return CustomScrollView(
             key: PageStorageKey('sm_mixed_${cat.id}'),
             slivers: [
@@ -140,30 +116,61 @@ class _SmMixedCategoryScreenState extends State<SmMixedCategoryScreen> {
               ),
               SliverToBoxAdapter(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      // Эга 2026-12-02: ихчам чиплар, бир неча қаторга ўралади, кўп бўлса «Бошқалар ▾».
                       if (groups.length > 1)
-                        SingleChildScrollView(
+                        SmCompactChips(
                           key: const ValueKey('sm_mixed_groups'),
-                          scrollDirection: Axis.horizontal,
-                          child: Row(children: [
-                            chip('sm_mixed_group_all', context.tr('sm_all'), groupId == null, () => setState(() => _groupId = null)),
-                            for (final g in groups)
-                              chip('sm_mixed_group_${g.id}', g.name(lang), g.id == groupId, () => setState(() => _groupId = g.id)),
-                          ]),
+                          keyPrefix: 'sm_mixed_group',
+                          items: [(null, context.tr('sm_all')), for (final g in groups) (g.id, g.name(lang))],
+                          selectedId: groupId,
+                          onSelected: (id) => setState(() => _groupId = id),
                         ),
-                      const SizedBox(height: 4),
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(children: [
-                          chip('sm_sort_asc', context.tr('sm_sort_cheap_first'), _sort == SmOfferSort.priceAsc,
-                              () => setState(() => _sort = SmOfferSort.priceAsc)),
-                          chip('sm_sort_desc', context.tr('sm_sort_expensive_first'), _sort == SmOfferSort.priceDesc,
-                              () => setState(() => _sort = SmOfferSort.priceDesc)),
-                        ]),
-                      ),
+                      const SizedBox(height: 6),
+                      Row(children: [
+                        Expanded(
+                          child: Text(context.tr('sm_products_n').replaceAll('{n}', '${offers.length}'),
+                              key: const ValueKey('sm_mixed_count'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: t.ink)),
+                        ),
+                        Flexible(
+                          child: PopupMenuButton<SmOfferSort>(
+                          key: const ValueKey('sm_sort_menu'),
+                          initialValue: _sort,
+                          onSelected: (s) => setState(() => _sort = s),
+                          itemBuilder: (_) => [
+                            PopupMenuItem(
+                                key: const ValueKey('sm_sort_asc'),
+                                value: SmOfferSort.priceAsc,
+                                child: Text(context.tr('sm_sort_cheap_first'))),
+                            PopupMenuItem(
+                                key: const ValueKey('sm_sort_desc'),
+                                value: SmOfferSort.priceDesc,
+                                child: Text(context.tr('sm_sort_expensive_first'))),
+                          ],
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+                            child: Row(mainAxisSize: MainAxisSize.min, children: [
+                              Icon(Icons.swap_vert_rounded, size: 18, color: t.ink2),
+                              const SizedBox(width: 2),
+                              Flexible(
+                                child: Text(
+                                    context.tr(_sort == SmOfferSort.priceAsc ? 'sm_sort_cheap_first' : 'sm_sort_expensive_first'),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(fontSize: 13, color: t.ink2)),
+                              ),
+                              Icon(Icons.expand_more_rounded, size: 18, color: t.ink2),
+                            ]),
+                          ),
+                        ),
+                        ),
+                      ]),
                     ],
                   ),
                 ),
@@ -199,8 +206,12 @@ class _SmMixedCategoryScreenState extends State<SmMixedCategoryScreen> {
                           onOpen: () => Navigator.of(context).push(MaterialPageRoute<void>(
                               builder: (_) => SmOfferDetailScreen(controller: c, offer: o))),
                           onQuickAdd: (qty) => smAddToCartWithSnack(context, c, o, qty, groupName: gName, lang: lang),
-                          compareSelected: _cmp.contains(o.id),
-                          onCompare: () => setState(() => _cmp = smToggleCompare(context, _cmp, o.id)),
+                          inCartMilli: c.cart.qtyOf(o.id),
+                          onInCartTap: () => smChangeCartQty(context, c, o, groupName: gName, lang: lang),
+                          onCompare: groupOf[o.id] == null
+                              ? null
+                              : () => Navigator.of(context).push(MaterialPageRoute<void>(
+                                  builder: (_) => SmGroupCompareScreen(controller: c, group: groupOf[o.id]!))),
                         );
                       },
                       childCount: offers.length,

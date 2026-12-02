@@ -113,13 +113,18 @@ class SmShowcaseOfferCard extends StatelessWidget {
     required this.onOpen,
     required this.onQuickAdd,
     this.groupLabel = '',
-    this.compareSelected = false,
     this.onCompare,
+    this.inCartMilli = 0,
+    this.onInCartTap,
   });
 
-  /// 5-қадам (эга 2026-12-01): солиштиришга белгиланганми; [onCompare] `null` — белги кўрсатилмайди.
-  final bool compareSelected;
+  /// ⇄ (эга 2026-12-02): шу гуруҳнинг солиштириш экранини очади; `null` — белги кўрсатилмайди.
   final VoidCallback? onCompare;
+
+  /// Саватдаги миқдор (эга 2026-12-02): > 0 бўлса «＋ Саватга» ўрнига «✓ Саватда: N»; босилса — [onInCartTap]
+  /// (миқдорни шу ерда ўзгартириш).
+  final int inCartMilli;
+  final VoidCallback? onInCartTap;
 
   /// Аралаш категорияда (эга 2026-12-01): карточка тепасида кичик гуруҳ номи («Тиш пасталари»).
   final String groupLabel;
@@ -175,15 +180,14 @@ class SmShowcaseOfferCard extends StatelessWidget {
                       top: 4,
                       child: Material(
                         key: ValueKey('sm_card_compare_${o.id}'),
-                        color: compareSelected ? c.brand : c.surface.withValues(alpha: 0.92),
+                        color: c.surface.withValues(alpha: 0.92),
                         shape: const CircleBorder(),
                         child: InkWell(
                           customBorder: const CircleBorder(),
                           onTap: onCompare,
                           child: Padding(
                             padding: const EdgeInsets.all(8),
-                            child: Icon(compareSelected ? Icons.check_rounded : Icons.compare_arrows_rounded,
-                                size: 20, color: compareSelected ? c.brandInk : c.ink2, semanticLabel: context.tr('sm_compare')),
+                            child: Icon(Icons.compare_arrows_rounded, size: 20, color: c.ink2, semanticLabel: context.tr('sm_compare')),
                           ),
                         ),
                       ),
@@ -252,7 +256,14 @@ class SmShowcaseOfferCard extends StatelessWidget {
                         key: ValueKey('sm_card_low_${o.id}'),
                         maxLines: 1,
                         style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.danger)),
-                  if (quick != null) ...[
+                  if (inCartMilli > 0) ...[
+                    const SizedBox(height: 8),
+                    SmInCartButton(
+                      key: ValueKey('sm_card_incart_${o.id}'),
+                      label: context.tr('sm_in_cart_qty').replaceAll('{qty}', '${smFormatQty(inCartMilli)} $unit'.trim()),
+                      onTap: onInCartTap,
+                    ),
+                  ] else if (quick != null) ...[
                     const SizedBox(height: 8),
                     SizedBox(
                       width: double.infinity,
@@ -278,6 +289,106 @@ class SmShowcaseOfferCard extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// «✓ Саватда: 2 кг» (эга 2026-12-02): яшил тугма, босилса — миқдорни ўзгартириш.
+class SmInCartButton extends StatelessWidget {
+  const SmInCartButton({super.key, required this.label, required this.onTap, this.dense = false});
+
+  final String label;
+  final VoidCallback? onTap;
+
+  /// Солиштириш қаторида — ихчам.
+  final bool dense;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.ava;
+    return SizedBox(
+      width: dense ? null : double.infinity,
+      child: OutlinedButton(
+        style: OutlinedButton.styleFrom(
+          minimumSize: Size(dense ? 0 : double.infinity, dense ? 32 : 40),
+          padding: EdgeInsets.symmetric(horizontal: dense ? 8 : 6),
+          tapTargetSize: dense ? MaterialTapTargetSize.shrinkWrap : MaterialTapTargetSize.padded,
+          foregroundColor: c.ok,
+          backgroundColor: c.ok.withValues(alpha: 0.08),
+          side: BorderSide(color: c.ok.withValues(alpha: 0.6)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        ),
+        onPressed: onTap,
+        child: Text(label,
+            maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: dense ? 12 : 14, fontWeight: FontWeight.w600)),
+      ),
+    );
+  }
+}
+
+/// Ихчам танлаш чиплари (эга 2026-12-02: «матн ўлчамига яқин»): бир неча қаторга ўралади; [collapsedCount] дан
+/// кўп бўлса — охирида «Бошқалар ▾» (босилса ҳаммаси очилади).
+class SmCompactChips extends StatefulWidget {
+  const SmCompactChips({
+    super.key,
+    required this.items,
+    required this.selectedId,
+    required this.onSelected,
+    this.collapsedCount = 11,
+    this.keyPrefix = 'sm_chip',
+  });
+
+  /// (id, label); id `null` — «Ҳаммаси».
+  final List<(String?, String)> items;
+  final String? selectedId;
+  final ValueChanged<String?> onSelected;
+  final int collapsedCount;
+  final String keyPrefix;
+
+  @override
+  State<SmCompactChips> createState() => _SmCompactChipsState();
+}
+
+class _SmCompactChipsState extends State<SmCompactChips> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.ava;
+    final items = widget.items;
+    // Танланган чип яшириниб қолмасин — йиғилганда ҳам кўринади.
+    final selIndex = items.indexWhere((x) => x.$1 == widget.selectedId);
+    final collapse = !_expanded && items.length > widget.collapsedCount + 1;
+    final shown = !collapse
+        ? items
+        : [
+            ...items.take(widget.collapsedCount),
+            if (selIndex >= widget.collapsedCount) items[selIndex],
+          ];
+    Widget chip(String key, String label, bool on, VoidCallback onTap) => Material(
+          key: ValueKey(key),
+          color: on ? c.brand : c.surface,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8), side: BorderSide(color: on ? c.brand : c.line)),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+              child: Text(label,
+                  style: TextStyle(
+                      fontSize: 13, height: 1.25, fontWeight: on ? FontWeight.w600 : FontWeight.w400, color: on ? c.brandInk : c.ink)),
+            ),
+          ),
+        );
+    return Wrap(
+      spacing: 4,
+      runSpacing: 4,
+      children: [
+        for (final (id, label) in shown)
+          chip('${widget.keyPrefix}_${id ?? 'all'}', label, id == widget.selectedId, () => widget.onSelected(id)),
+        if (collapse)
+          chip('${widget.keyPrefix}_more', '${context.tr('sm_chips_more')} ▾', false, () => setState(() => _expanded = true)),
+      ],
     );
   }
 }

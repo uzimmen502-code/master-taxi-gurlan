@@ -7213,5 +7213,15 @@
   "home_crowd_p4": "7% tejadim!",
   "home_crowd_p5": "Ha, buyurtma qilsa böladi!",
   "home_crowd_p6": "10% arzon bölsa, yana uyga olib kelib bersa!",
-  "home_crowd_p7": "Keyingi safar uyga buyurtma beraman!"
+  "home_crowd_p7": "Keyingi safar uyga buyurtma beraman!",
+  "sm_group_compare_title": "{group}ni soliştiriş",
+  "sm_cheapest_badge": "eng arzon",
+  "sm_in_cart_qty": "✓ Savatda: {qty}",
+  "sm_chips_more": "Boşqalar",
+  "sm_products_n": "Mahsulotlar ({n})",
+  "smp_variety_title": "Navi",
+  "smp_variety_other": "＋ Boşqa nav",
+  "smp_variety_other_hint": "Masalan: Kenja",
+  "smp_variety_match": "«{name}» — mavjud nav tanlanadi",
+  "smp_err_variety_pick": "Navni tanlang yoki «Boşqa nav»ga yozing"
 }

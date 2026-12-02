@@ -19,6 +19,8 @@ import 'package:ava_gurlan/features/supermarket/domain/sm_taxonomy.dart';
 import 'package:ava_gurlan/features/supermarket/screens/sm_cart_screen.dart';
 import 'package:ava_gurlan/features/supermarket/screens/sm_category_screen.dart';
 import 'package:ava_gurlan/features/supermarket/screens/sm_checkout_screen.dart';
+import 'package:ava_gurlan/features/supermarket/screens/sm_department_screen.dart';
+import 'package:ava_gurlan/features/supermarket/screens/sm_group_compare_screen.dart';
 import 'package:ava_gurlan/features/supermarket/screens/sm_group_screen.dart';
 import 'package:ava_gurlan/features/supermarket/screens/sm_mixed_category_screen.dart';
 import 'package:ava_gurlan/features/supermarket/screens/supermarket_home_screen.dart';
@@ -340,6 +342,20 @@ void main() {
       ], access: _access);
     await _shoot(t, 'sm_dept_mixed',
         SmMixedCategoryScreen(controller: c, category: tx.departmentMixed(tx.departments.single)!, title: 'Шахсий гигиена'));
+  }, skip: !_enabled);
+
+  // Эга 2026-12-02: Озиқ-овқат → категориялар; категория ичи (ихчам чиплар, «✓ Саватда»); гуруҳни солиштириш.
+  testWidgets('sm_food_dept', (t) async {
+    await _shoot(t, 'sm_food_dept',
+        SmDepartmentScreen(controller: _controller(), department: _tx.departments.firstWhere((d) => d.id == 'food')));
+  }, skip: !_enabled);
+
+  testWidgets('sm_food_cat', (t) async {
+    await _shoot(t, 'sm_food_cat', SmMixedCategoryScreen(controller: _controller(), category: _tx.category('vegetables')!));
+  }, skip: !_enabled);
+
+  testWidgets('sm_group_compare', (t) async {
+    await _shoot(t, 'sm_group_compare', SmGroupCompareScreen(controller: _controller(), group: _tx.group('onion')!));
   }, skip: !_enabled);
 
   testWidgets('sm_category', (t) async {

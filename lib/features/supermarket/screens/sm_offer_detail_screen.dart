@@ -57,10 +57,14 @@ List<({String key, String label, String value})> smOfferAboutRows(
 /// 3-қадам (эга 2026-12-01): таклифнинг тўлиқ саҳифаси — расмлар (катталаштириш), нарх, мавжудлик, нарх вақти,
 /// «Маҳсулот ҳақида», тавсиф, тортиш изоҳи, миқдор + «Саватга · сумма».
 class SmOfferDetailScreen extends StatefulWidget {
-  const SmOfferDetailScreen({super.key, required this.controller, required this.offer});
+  const SmOfferDetailScreen({super.key, required this.controller, required this.offer, this.closeOnAdd = false});
 
   final SupermarketController controller;
   final SmOffer offer;
+
+  /// Солиштириш экранидан очилганда (эга 2026-12-02): саватга қўшилгач саҳифа `true` билан ёпилади — солиштириш
+  /// экрани ҳам ёпилиб, харидор категорияга қайтади.
+  final bool closeOnAdd;
 
   @override
   State<SmOfferDetailScreen> createState() => _SmOfferDetailScreenState();
@@ -78,10 +82,31 @@ class _SmOfferDetailScreenState extends State<SmOfferDetailScreen> {
   }
 
   void _openPhoto(List<String> urls, int start) {
+    final o = widget.offer;
     Navigator.of(context).push(MaterialPageRoute<void>(
       fullscreenDialog: true,
-      builder: (_) => _PhotoViewer(urls: urls, start: start),
+      builder: (_) => _PhotoViewer(
+        urls: urls,
+        start: start,
+        controller: widget.controller,
+        price: smPricePerUnit(context, o.price, o.unit),
+        // Расм кўрилаётганда ҳам саватга қўшиш (эга 2026-12-02): шу саҳифадаги миқдор билан.
+        onAdd: o.available && smIsValidQty(_qty, o.stepMilli)
+            ? () {
+                Navigator.of(context).pop();
+                _add();
+              }
+            : null,
+      ),
     ));
+  }
+
+  void _add() {
+    final c = widget.controller;
+    final lang = context.contentLang;
+    final groupName = c.taxonomy.group(widget.offer.groupId)?.name(lang) ?? '';
+    smAddToCartWithSnack(context, c, widget.offer, _qty, groupName: groupName, lang: lang);
+    if (widget.closeOnAdd) Navigator.of(context).pop(true);
   }
 
   @override
@@ -123,9 +148,7 @@ class _SmOfferDetailScreenState extends State<SmOfferDetailScreen> {
                     child: FilledButton(
                       key: const ValueKey('sm_detail_add'),
                       style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-                      onPressed: canBuy
-                          ? () => smAddToCartWithSnack(context, c, o, _qty, groupName: groupName, lang: lang)
-                          : null,
+                      onPressed: canBuy ? _add : null,
                       child: Text(
                         context.tr('sm_detail_add').replaceAll('{sum}', formatMoney(smLineTotal(o.price, _qty))),
                         maxLines: 1,
@@ -290,17 +313,49 @@ class _Tag extends StatelessWidget {
       );
 }
 
-/// Тўлиқ экран расм кўриш: чимчилаб катталаштириш (InteractiveViewer), варақлаш.
+/// Тўлиқ экран расм кўриш: чимчилаб катталаштириш (InteractiveViewer), варақлаш. Эга 2026-12-02: ← чап тепада,
+/// сават ўнг тепада (сони билан), пастда нарх + «＋ Саватга» (бош бармоқ етадиган жой).
 class _PhotoViewer extends StatelessWidget {
-  const _PhotoViewer({required this.urls, required this.start});
+  const _PhotoViewer({required this.urls, required this.start, required this.controller, required this.price, this.onAdd});
 
   final List<String> urls;
   final int start;
+  final SupermarketController controller;
+  final String price;
+  final VoidCallback? onAdd;
 
   @override
   Widget build(BuildContext context) => Scaffold(
         backgroundColor: Colors.black,
-        appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white),
+        appBar: AppBar(
+          backgroundColor: Colors.black,
+          foregroundColor: Colors.white,
+          leading: const BackButton(),
+          actions: [SmCartAction(controller: controller, onTap: () => smOpenCart(context, controller))],
+        ),
+        bottomNavigationBar: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+            child: Row(children: [
+              Expanded(
+                child: Text(price,
+                    key: const ValueKey('sm_photo_price'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Colors.white)),
+              ),
+              if (onAdd != null)
+                FilledButton.icon(
+                  key: const ValueKey('sm_photo_add'),
+                  style: FilledButton.styleFrom(minimumSize: const Size(0, 44)),
+                  onPressed: onAdd,
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: Text(context.tr('sm_quick_add')),
+                ),
+            ]),
+          ),
+        ),
         body: PageView.builder(
           key: const ValueKey('sm_photo_viewer'),
           controller: PageController(initialPage: start),

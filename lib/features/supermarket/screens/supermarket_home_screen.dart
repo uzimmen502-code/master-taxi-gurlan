@@ -13,10 +13,10 @@ import '../supermarket_controller.dart';
 import '../widgets/sm_showcase_widgets.dart';
 import '../widgets/sm_widgets.dart';
 import 'sm_cart_screen.dart';
+import 'sm_department_screen.dart';
 import 'sm_group_screen.dart';
 import 'sm_mixed_category_screen.dart';
 import 'sm_order_history_screen.dart';
-import 'sm_products_screen.dart';
 import 'sm_basket_screen.dart';
 
 /// Категория иконкаси: сервер `icon` калити (seed `supermarket_taxonomy_v1.json`: meat, grain, vegetable,
@@ -134,7 +134,7 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
       _push(mixed != null
           ? SmMixedCategoryScreen(
               controller: _c, category: mixed, title: smDepartmentName(context, d, context.contentLang))
-          : SmProductsScreen(controller: _c, department: d));
+          : SmDepartmentScreen(controller: _c, department: d));
       return;
     }
     ScaffoldMessenger.of(context)

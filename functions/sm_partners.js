@@ -294,6 +294,11 @@ function planPartReady(order, partnerKey, nowMs, { autoReady = true } = {}) {
   const i = parts.findIndex((x) => x && x.partnerKey === partnerKey);
   if (i < 0) return { ok: false, code: 'ORDER_NOT_FOUND' };
   if (parts[i].ready === true) return { ok: true, already: true, parts, readyCount: parts.filter((x) => x.ready === true).length, nextStatus: null };
+  // Ўз қаторлари (эга 2026-12-03): етишмовчилик жавоби кутилса — «Тайёр» йўқ; тортиладигани тортилмаган бўлса — вазн керак.
+  const ownIds = Array.isArray(parts[i].productIds) ? parts[i].productIds : [];
+  const own = (Array.isArray(od.items) ? od.items : []).filter((l) => l && ownIds.includes(l.productId) && !l.removed);
+  if (own.some((l) => l.shortage && l.shortage.state === 'pending')) return { ok: false, code: 'LINE_SHORTAGE_PENDING' };
+  if (own.some((l) => l.weighed === true && l.actualQty == null)) return { ok: false, code: 'WEIGHTS_REQUIRED' };
   parts[i] = { ...parts[i], ready: true, readyAtMs: nowMs };
   const readyCount = parts.filter((x) => x.ready === true).length;
   // Барча маҳсулоти буюртмадан олинган (етишмовчилик/диспетчер) бўлак — кутилмайди.
@@ -301,7 +306,9 @@ function planPartReady(order, partnerKey, nowMs, { autoReady = true } = {}) {
   const done = (p) => p.ready === true || (Array.isArray(p.productIds) && p.productIds.length > 0 && p.productIds.every((id) => removed.has(id)));
   const all = parts.every(done);
   let nextStatus = null;
-  if (all && autoReady && od.smWeighPending !== true) nextStatus = 'ready';
+  // Эга 2026-12-03: тортиладиган маҳсулот ҳам авто — ҳамкор вазнни киритади (smWeighPending ўша транзакциядан олдин
+  // ҳисобланади); фақат бошқа сабаб (эски, диспетчер тортиши керак бўлган) қолса — диспетчер.
+  if (all && autoReady && od.smWeighPending !== true && od.smShortagePending !== true) nextStatus = 'ready';
   else if (String(od.status) === 'new') nextStatus = 'accepted';
   // Диспетчер чиқариши керак: ҳаммаси тайёр, лекин авто ўчиқ ёки тортиш кутилмоқда.
   const needsDispatcher = all && nextStatus !== 'ready';
@@ -315,10 +322,18 @@ function partnerOrderView(orderId, od, partnerKey, msOf) {
   const part = (Array.isArray(od.smParts) ? od.smParts : []).find((x) => x && x.partnerKey === partnerKey) || null;
   if (!part) return null;
   const ids = Array.isArray(part.productIds) ? part.productIds : [];
-  const lines = (Array.isArray(od.items) ? od.items : []).filter((l) => l && ids.includes(l.productId)).map((l) => ({
-    productId: l.productId, name: str(l.name), qty: typeof l.qty === 'number' ? l.qty : null, unit: str(l.unit), smUnit: str(l.smUnit),
-    packLabel: str(l.packLabel), weighed: l.weighed === true, removed: l.removed === true,
-  }));
+  const holdBps = Number.isInteger(od.weighHoldBps) ? od.weighHoldBps : 0;
+  const lines = (Array.isArray(od.items) ? od.items : []).filter((l) => l && ids.includes(l.productId)).map((l) => {
+    const q = typeof l.qty === 'number' ? l.qty : null;
+    // Тортишда рухсат этилган энг кўп вазн (сервер applyWeights билан бир хил: floor(q × (10000 + bps) / 10000), мили бирликда).
+    const maxQty = l.weighed === true && q != null ? Math.floor((Math.round(q * 1000) * (10000 + holdBps)) / 10000) / 1000 : null;
+    return {
+      productId: l.productId, name: str(l.name), qty: q, unit: str(l.unit), smUnit: str(l.smUnit),
+      packLabel: str(l.packLabel), weighed: l.weighed === true, removed: l.removed === true,
+      qtyStep: typeof l.qtyStep === 'number' ? l.qtyStep : null, actualQty: typeof l.actualQty === 'number' ? l.actualQty : null, maxQty,
+      shortage: l.shortage && l.shortage.state ? str(l.shortage.state) : null,
+    };
+  });
   return {
     orderId, no: orderId.slice(-6).toUpperCase(), status: str(od.status), fulfillmentStatus: str(od.fulfillmentStatus),
     createdAtMs: msOf(od.createdAt), deliveryDate: str(od.deliveryDate), ready: part.ready === true, readyAtMs: part.readyAtMs || null,

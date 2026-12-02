@@ -190,6 +190,16 @@ check('P19 авто/мануал: сукут — авто; мануалда ҳа
   assert.deepStrictEqual([a.nextStatus, a.needsDispatcher], ['ready', false]);
 });
 
+check('P20 ўз қатори: етишмовчилик кутилса — LINE_SHORTAGE_PENDING; тортилмаган — WEIGHTS_REQUIRED; тортилгач — ready; кўринишда энг кўп вазн', () => {
+  const base = { status: 'new', weighHoldBps: 1000, smParts: [{ partnerKey: 'ka', productIds: ['w1'] }] };
+  assert.strictEqual(P.planPartReady({ ...base, items: [{ productId: 'w1', shortage: { state: 'pending' } }] }, 'ka', 1).code, 'LINE_SHORTAGE_PENDING');
+  assert.strictEqual(P.planPartReady({ ...base, items: [{ productId: 'w1', weighed: true, qty: 1 }] }, 'ka', 1).code, 'WEIGHTS_REQUIRED');
+  assert.strictEqual(P.planPartReady({ ...base, items: [{ productId: 'w1', weighed: true, qty: 1, actualQty: 0.9 }] }, 'ka', 1).nextStatus, 'ready');
+  assert.strictEqual(P.planPartReady({ ...base, smShortagePending: true, items: [] }, 'ka', 1).nextStatus, 'accepted', 'бошқа қаторда етишмовчилик — авто йўқ');
+  const v = P.partnerOrderView('o1', { ...base, items: [{ productId: 'w1', name: 'Картошка', weighed: true, qty: 2, qtyStep: 0.5 }] }, 'ka', () => 0);
+  assert.deepStrictEqual([v.lines[0].maxQty, v.lines[0].actualQty, v.lines[0].shortage], [2.2, null, null]);
+});
+
 const failed = results.filter((x) => !x).length;
 console.log(`\n${results.length - failed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

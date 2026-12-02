@@ -242,9 +242,18 @@ async function main() {
     await expectCode(call('partnerMarkSupermarketPartReady', { orderId: 'nope_order_1' }, P1), 'ORDER_NOT_FOUND');
   });
 
-  await check('R11 тортиладиган маҳсулот: ҳамкор тайёр деса ҳам авто ready ЙЎҚ (accepted — диспетчер тортиб чиқаради); бекор қилинган — рад', async () => {
-    const r = await call('partnerMarkSupermarketPartReady', { orderId: ordWeighId }, P2);
-    assert.deepStrictEqual([r.status, r.autoReady], ['accepted', false]);
+  await check('R11 тортиладиган (эга 2026-12-03 «авто чиқсин»): вазнсиз — WEIGHTS_REQUIRED; чегарадан ортиқ/бегона — рад; вазн билан — ҳисоб, фарқ ҳамёнга, АВТО ready; бекор қилинган — рад', async () => {
+    await expectCode(call('partnerMarkSupermarketPartReady', { orderId: ordWeighId }, P2), 'WEIGHTS_REQUIRED');
+    const v = (await call('partnerListSupermarketOrders', {}, P2)).orders.find((x) => x.orderId === ordWeighId);
+    assert.deepStrictEqual([v.lines[0].weighed, v.lines[0].qty, v.lines[0].maxQty > v.lines[0].qty], [true, 1, true], 'ҳамкорга энг кўп вазн кўринади');
+    await expectCode(call('partnerMarkSupermarketPartReady', { orderId: ordWeighId, weights: [{ productId: pidP2, actualQty: 5 }] }, P2), 'ACTUAL_QTY_OVER_LIMIT');
+    await expectCode(call('partnerMarkSupermarketPartReady', { orderId: ordWeighId, weights: [{ productId: 'smp_rice', actualQty: 1 }] }, P2), 'OFFER_NOT_OWNED');
+    const before = (await get(`orders/${ordWeighId}`)).balanceApplied;
+    const r = await call('partnerMarkSupermarketPartReady', { orderId: ordWeighId, weights: [{ productId: pidP2, actualQty: 0.8 }] }, P2);
+    assert.deepStrictEqual([r.status, r.autoReady, r.weighRefund > 0], ['ready', true, true]);
+    const od = await get(`orders/${ordWeighId}`);
+    assert.deepStrictEqual([od.items[0].actualQty, od.smWeighPending, od.balanceApplied < before], [0.8, false, true]);
+    assert.ok((await audits('supermarket_weigh_settle')).some((a) => a.actorRole === 'partner'), 'аудит: ҳамкор тортди');
     await db.doc(`orders/${ordWeighId}`).update({ status: 'rejected' });
     await db.doc(`orders/${ordWeighId}`).update({ smParts: [{ partnerKey: (await get(`orders/${ordWeighId}`)).smPartnerKeys[0], productIds: [pidP2], ready: false }] });
     await expectCode(call('partnerMarkSupermarketPartReady', { orderId: ordWeighId }, P2), 'ORDER_STATE_LOCKED');
@@ -268,6 +277,27 @@ async function main() {
     assert.deepStrictEqual(news, [ADMIN], 'диспетчер/админга хабар');
     assert.strictEqual((await audits('sm_partner_flow_set')).length, 1);
     await call('adminSetSmPartnerFlow', { autoReady: true }, ADMIN);
+    await call('adminSetSupermarketPartnerAutoApprove', { enabled: false }, ADMIN);
+  });
+
+  await check('R13 етишмовчилик (эга 2026-12-03 «белгиласин»): ҳамкор ўз қаторини белгилайди → мижозга хабар; жавобгача «Тайёр» йўқ; бегона қатор — рад; мижоз камайтирса — «Тайёр» → авто', async () => {
+    await call('adminSetSupermarketPartnerAutoApprove', { enabled: true }, ADMIN);
+    const a = await call('partnerUpsertSupermarketOffer', { sku: 'un-2', offer: OFFER('flour', 9000) }, P1);
+    const b = await call('partnerUpsertSupermarketOffer', { sku: 'guruch-3', offer: OFFER('rice', 16000) }, P2);
+    const o = await call('placeSupermarketOrder', order('req-sp-short01', [{ productId: a.productId, qty: 3 }, { productId: b.productId, qty: 1 }]), BUYER);
+    await expectCode(call('partnerReportSupermarketShortage', { orderId: o.orderId, productId: b.productId, availableQty: 0 }, P1), 'OFFER_NOT_OWNED');
+    await expectCode(call('partnerReportSupermarketShortage', { orderId: o.orderId, productId: a.productId, availableQty: 3 }, P1), 'AVAILABLE_QTY_INVALID');
+    const s = await call('partnerReportSupermarketShortage', { orderId: o.orderId, productId: a.productId, availableQty: 1 }, P1);
+    assert.strictEqual(s.changed, true);
+    const od = await get(`orders/${o.orderId}`);
+    assert.deepStrictEqual([od.smShortagePending, od.items.find((l) => l.productId === a.productId).shortage.state], [true, 'pending']);
+    assert.ok((await db.collection('admin_news').where('source', '==', 'supermarket_shortage').where('orderId', '==', o.orderId).get()).size >= 1, 'мижозга хабар');
+    await expectCode(call('partnerMarkSupermarketPartReady', { orderId: o.orderId }, P1), 'LINE_SHORTAGE_PENDING');
+    await call('partnerMarkSupermarketPartReady', { orderId: o.orderId }, P2); // бошқаси тайёр — аммо етишмовчилик кутилмоқда
+    assert.strictEqual((await get(`orders/${o.orderId}`)).status, 'accepted');
+    await call('respondSupermarketShortage', { orderId: o.orderId, productId: a.productId, choice: 'reduce', clientRequestId: 'resp-short-0001' }, BUYER);
+    const r = await call('partnerMarkSupermarketPartReady', { orderId: o.orderId }, P1);
+    assert.deepStrictEqual([r.status, r.autoReady], ['ready', true]);
     await call('adminSetSupermarketPartnerAutoApprove', { enabled: false }, ADMIN);
   });
 

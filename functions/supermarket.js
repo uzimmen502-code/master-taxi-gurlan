@@ -152,6 +152,7 @@ const MSG = Object.freeze({
   DIRECTION_NOT_SELECTED: ['Бу маҳсулот йўналишини танламагансиз. Кабинетда йўналишни қўшинг.', "Bu mahsulot yönalişini tanlamagansiz. Kabinetda yönalişni qöşing.", 'Вы не выбрали это направление товаров. Добавьте его в кабинете.'],
   PARTNER_NOT_FOUND: ['Ҳамкор топилмади.', 'Hamkor topilmadi.', 'Партнёр не найден.'],
   OFFER_REGION_MISMATCH: ['Бу маҳсулот сизнинг вилоятингизга етказилмайди.', "Bu mahsulot sizning viloyatingizga yetkazilmaydi.", 'Этот товар не доставляется в вашу область.'],
+  WEIGHTS_REQUIRED: ['Тортиладиган маҳсулотларнинг ҳақиқий вазнини киритинг.', "Tortiladigan mahsulotlarning haqiqiy vaznini kiriting.", 'Введите фактический вес весовых товаров.'],
   RATES_INVALID: ['Ставкалар нотўғри.', "Stavkalar notöğri.", 'Неверные ставки.'],
   PRODUCT_UNAVAILABLE: ['Маҳсулот ҳозир сотувда йўқ.', "Mahsulot hozir sotuvda yöq.", 'Товар сейчас недоступен.'],
   OUT_OF_STOCK: ['Маҳсулот етарли эмас.', 'Mahsulot yetarli emas.', 'Недостаточно товара.'],
@@ -2098,7 +2099,7 @@ function attachSupermarket(exportsObj, deps) {
    * preRead(t, od) — мутациядан олдин транзакцияда ўқиш (масалан алмаштириш таклифи);
    * authorize(od) — мижоз амали учун эгалик текшируви; idem — {ref, type}: натижа шу транзакцияда сақланади.
    */
-  async function adjustOrder({ orderId, actor, actorRole, action, mutate, auditExtra, preRead, authorize, idem }) {
+  async function adjustOrder({ orderId, actor, actorRole, action, mutate, auditExtra, preRead, authorize, idem, by: byOverride }) {
     const orderRef = db.collection(ORDERS).doc(orderId);
     return db.runTransaction(async (t) => {
       if (idem) {
@@ -2160,7 +2161,8 @@ function attachSupermarket(exportsObj, deps) {
         if (next === 0 && delta < 0 && (s.data() || {}).smStatus === 'active') Object.assign(patch, { smStatus: 'out_of_stock', smAutoOutOfStock: true });
         t.update(pRefs[i], patch);
       });
-      const by = ADJUST_META[action].by;
+      // Ким ёзди (wallet_ledger createdBy): ҳамкор йўли (эга 2026-12-03) ўз номини беради, акс ҳолда — амал эгаси.
+      const by = byOverride || ADJUST_META[action].by;
       if (moves) {
         const delta = adj.refund > 0 ? adj.refund : -adj.debit;
         const note = adj.refund > 0 ? REFUND_NOTES[action] : DEBIT_NOTES[action];
@@ -2987,6 +2989,37 @@ function attachSupermarket(exportsObj, deps) {
     const orderId = String((data && data.orderId) || '').trim();
     if (!PRODUCT_ID_RE.test(orderId)) throw fail('invalid-argument', 'INVALID_REQUEST', { field: 'orderId' });
     const ref = db.collection(ORDERS).doc(orderId);
+    // Тортиладиган маҳсулот (эга 2026-12-03 «булар ҳам автоматик чиқсин»): ҳамкор ҳақиқий вазнни киритади → мавжуд
+    // ҳисоб (applyWeights + adjustOrder: қайтим, stock, аудит) — фақат ЎЗ қаторлари, ҳали тортилмаганлари (такрор — идемпотент).
+    const rawW = data && data.weights;
+    if (rawW != null && (!Array.isArray(rawW) || rawW.length > LIMITS.items)) throw fail('invalid-argument', 'INVALID_REQUEST', { field: 'weights' });
+    const weights = (rawW || []).map((r) => ({
+      productId: isPlainObject(r) && typeof r.productId === 'string' ? r.productId.trim() : '',
+      actualQty: isPlainObject(r) ? r.actualQty : null,
+    }));
+    if (weights.some((r) => !r.productId)) throw fail('invalid-argument', 'INVALID_REQUEST', { field: 'weights' });
+    let weighed = null;
+    if (weights.length) {
+      try {
+        weighed = await adjustOrder({
+          orderId, actor: partner.id, actorRole: 'partner', action: 'weigh', by: 'partnerMarkSupermarketPartReady',
+          authorize: (od) => {
+            const part = (Array.isArray(od.smParts) ? od.smParts : []).find((x) => x && x.partnerKey === partner.key);
+            if (!part) throw fail('not-found', 'ORDER_NOT_FOUND');
+            if (!weights.every((w) => (part.productIds || []).includes(w.productId))) throw fail('permission-denied', 'OFFER_NOT_OWNED');
+            if (!smPartners.PART_READY_ORDER_STATUSES.includes(String(od.status || ''))) throw fail('failed-precondition', 'ORDER_STATE_LOCKED');
+          },
+          mutate: (lines, od) => {
+            const todo = weights.filter((w) => { const l = lines.find((x) => x.productId === w.productId); return l && !l.removed && l.weighed && l.actualQty == null; });
+            if (!todo.length) return { ok: true, changed: false, lines };
+            return applyWeights(lines, todo, holdSpecOfOrder(od));
+          },
+          auditExtra: { partnerKey: partner.key, lines: weights },
+        });
+      } catch (e) {
+        rethrow(e, 'partnerMarkSupermarketPartReady', { partnerKey: partner.key, orderId, step: 'weigh' });
+      }
+    }
     let out;
     try {
       out = await db.runTransaction(async (t) => {
@@ -3018,8 +3051,45 @@ function attachSupermarket(exportsObj, deps) {
     }
     // Мануал режим / тортиш (эга 2026-12-03): ҳамма тайёр — диспетчерларга «курьерга чиқаринг» (best-effort, бир марта: шу ўтишда).
     if (out.needsDispatcher) await notifyDispatchersPartsReady(orderId);
+    if (weighed) Object.assign(out, { weighRefund: weighed.refund || 0, total: weighed.total });
     log({ action: 'partnerMarkSupermarketPartReady', result: 'ok', partnerKey: partner.key, orderId, ...out });
     return { ok: true, ...out };
+  });
+
+  /**
+   * Ҳамкор етишмовчилиги (эга 2026-12-03 «белгиласин»): { orderId, productId, availableQty } — фақат ЎЗ қатори. Мавжуд
+   * оқим (applyShortageReport + adjustOrder): мижозга хабар, 30 дақиқа ичида «камайтириш / олиб ташлаш» танлови;
+   * жавоб келмаса — диспетчер олади (мавжуд). Ҳамкор алмаштириш таклиф қилмайди (бошқа сотувчи маҳсулоти — диспетчер).
+   */
+  exportsObj.partnerReportSupermarketShortage = functions.https.onCall(async (data, context) => {
+    const partner = await requirePartner(context);
+    const d = data || {};
+    const orderId = typeof d.orderId === 'string' ? d.orderId.trim() : '';
+    const productId = typeof d.productId === 'string' ? d.productId.trim() : '';
+    if (!PRODUCT_ID_RE.test(orderId) || !PRODUCT_ID_RE.test(productId) || typeof d.availableQty !== 'number') throw fail('invalid-argument', 'INVALID_REQUEST');
+    let out;
+    try {
+      out = await adjustOrder({
+        orderId, actor: partner.id, actorRole: 'partner', action: 'shortage_report', by: 'partnerReportSupermarketShortage',
+        authorize: (od) => {
+          const part = (Array.isArray(od.smParts) ? od.smParts : []).find((x) => x && x.partnerKey === partner.key);
+          if (!part || !(part.productIds || []).includes(productId)) throw fail('permission-denied', 'OFFER_NOT_OWNED');
+          if (part.ready === true) throw fail('failed-precondition', 'ORDER_STATE_LOCKED'); // «Тайёр» деган — энди диспетчер
+          if (!smPartners.PART_READY_ORDER_STATUSES.includes(String(od.status || ''))) throw fail('failed-precondition', 'ORDER_STATE_LOCKED');
+        },
+        mutate: (lines) => applyShortageReport(lines, { productId, availableQty: d.availableQty, subs: [], actor: partner.id, nowMs: now() }),
+        auditExtra: { partnerKey: partner.key, productId, availableQty: d.availableQty },
+      });
+    } catch (e) {
+      rethrow(e, 'partnerReportSupermarketShortage', { partnerKey: partner.key, orderId, productId });
+    }
+    if (out.changed && out.userId) {
+      await notifyCustomer(out.userId, SHORTAGE_TEXT, { name: (out.info && out.info.name) || '' }, {
+        source: 'supermarket_shortage', dataType: 'supermarket_shortage', extraNews: { orderId, productId }, extraData: { orderId, productId },
+      });
+    }
+    log({ action: 'partnerReportSupermarketShortage', result: 'ok', partnerKey: partner.key, orderId, productId, changed: out.changed });
+    return { ok: true, orderId, productId, changed: out.changed, answerWithinMin: SHORTAGE_ANSWER_MS / 60000 };
   });
 
   // ══════════════════════ «Гуруч — деҳқондан тўғридан-тўғри» (эга 2026-11-29) ══════════════════════

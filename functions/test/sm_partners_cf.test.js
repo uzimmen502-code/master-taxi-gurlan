@@ -1,0 +1,206 @@
+/**
+ * «AVA ҳамкори» (эга 2026-12-03) — callable'лар, ҲАҚИҚИЙ `functions/index.js`, Firestore Emulator.
+ *
+ *   firebase emulators:exec --only firestore --project demo-sm-partners "node test/sm_partners_cf.test.js"
+ */
+'use strict';
+const TEST_IMG = 'https://img.test/offer.jpg';
+const assert = require('assert');
+
+process.env.FIRESTORE_EMULATOR_HOST = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:18451';
+require('../../functions_demand/test/helpers/emulator_hooks').installEmulatorClosedTxRetry();
+process.env.GCLOUD_PROJECT = process.env.GCLOUD_PROJECT || 'demo-sm-partners';
+process.env.FUNCTIONS_EMULATOR = 'true';
+if (!/^demo-/.test(process.env.GCLOUD_PROJECT)) throw new Error('demo-* loyiha kerak');
+
+const fns = require('../index');
+const admin = require('firebase-admin');
+const TAX = require('../tools/data/supermarket_taxonomy_v1.json');
+const moduleGate = require('../module_gate');
+const { PARTNER_OFFER_VERSION } = require('../sm_partners');
+
+const db = admin.firestore();
+const ADMIN = '998915000001';
+const BUYER = '998912000001'; // Хоразм, Гурлан
+const FAR = '998912000003'; // Тошкент
+const P1 = '998913000001'; // эски тасдиқланган Улгуржи сотувчиси
+const P2 = '998913000002'; // янги фойдаланувчи
+const ctxOf = (p) => ({ auth: { uid: `uid_${p}`, token: { phone_number: `+${p}` } } });
+const call = (name, data, who) => fns[name].run(data, who ? ctxOf(who) : {});
+
+const results = [];
+const check = async (name, fn) => {
+  try { await fn(); results.push(true); console.log(`PASS - ${name}`); } catch (e) {
+    results.push(false); console.log(`FAIL - ${name} :: ${e.message}`);
+  }
+};
+async function expectCode(promise, code) {
+  await assert.rejects(promise, (e) => {
+    const got = (e.details && e.details.code) || e.message;
+    assert.strictEqual(got, code, `kod ${got}: ${e.message}`);
+    return true;
+  });
+}
+async function clearEmulator() {
+  const res = await fetch(`http://${process.env.FIRESTORE_EMULATOR_HOST}/emulator/v1/projects/${process.env.GCLOUD_PROJECT}/databases/(default)/documents`, { method: 'DELETE' });
+  if (!res.ok) throw new Error(`emulator clear: HTTP ${res.status}`);
+}
+const get = async (path) => (await db.doc(path).get()).data();
+const audits = async (kind) => (await db.collection('admin_audit').where('kind', '==', kind).get()).docs.map((d) => d.data());
+const variety = (id, c) => ({ id, names: { uz_Cyrl: c, uz_Latn: c, ru: c } });
+const ADDR = { districtId: 'gurlan', mahalla: 'Navoiy', street: 'Mustaqillik', house: '12', phone: '901234567', lat: 41.84, lng: 60.39 };
+const ADDR_FAR = { ...ADDR, districtId: 'chilonzor', lat: 41.28, lng: 69.2 };
+const order = (rid, items, address = ADDR) => ({ clientRequestId: rid, items, address });
+const REG = (x = {}) => ({
+  legalStatus: 'farm', companyName: 'Олтин Шоли ф/х', ownerName: 'Алиев Вали', regionId: 'xorazm', districtId: 'gurlan',
+  address: 'Навбаҳор МФЙ, 5-уй', lat: 41.84, lng: 60.39, directions: ['food'], ...x,
+});
+const register = (who, reg = REG(), v = PARTNER_OFFER_VERSION) => call('partnerRegisterSupermarket', { registration: reg, offerVersion: v, accept: true }, who);
+const OFFER = (groupId, price = 6000) => ({ imageUrl: TEST_IMG, smGroupId: groupId, smVariety: variety('v1', 'Нав'), stock: 50, smStatus: 'active', price });
+
+async function main() {
+  await clearEmulator();
+  await db.doc(`users/${ADMIN}`).set({ role: 'admin', districtId: 'gurlan' });
+  await db.doc(`users/${BUYER}`).set({ role: 'user', bonusBalance: 1000000, districtId: 'gurlan' });
+  await db.doc(`users/${FAR}`).set({ role: 'user', bonusBalance: 1000000, districtId: 'chilonzor' });
+  await db.doc(`users/${P1}`).set({ role: 'user', districtId: 'gurlan' });
+  await db.doc(`users/${P2}`).set({ role: 'user', districtId: 'gurlan' });
+  await db.doc(`wholesale_sellers/${P1}`).set({ approvalStatus: 'approved', companyName: 'Ферма ММ', ownerName: 'Вали', districtId: 'gurlan', regionId: 'xorazm', address: 'Эски манзил 1', lat: 41.8, lng: 60.3, sellerType: 'yatt' });
+  await db.doc('geo_districts/gurlan').set({ regionId: 'xorazm' });
+  await db.doc('geo_districts/chilonzor').set({ regionId: 'toshkent_sh' });
+  await db.doc('settings/app').set({ platformDeliveryFeePercent: 2, platformDeliveryFeeVersion: 3 });
+  await db.doc('config/module_defaults').set({ enforce: true, modules: { supermarket: 'enabled' } });
+  moduleGate.resetCache();
+  await call('adminSetSupermarketTaxonomy', { taxonomy: TAX, expectedVersion: 0 }, ADMIN);
+  // Йўналишлар (тест учун тўғридан-тўғри): озиқ-овқат — қолганлари, маиший — household.
+  const cats = TAX.categories.map((c) => c.id);
+  await db.doc('taxonomy/supermarket').update({
+    departments: [
+      { id: 'food', order: 1, names: { uz_Cyrl: 'Озиқ-овқат', uz_Latn: 'Oziq-ovqat', ru: 'Продукты' }, categoryIds: cats.filter((c) => c !== 'household') },
+      { id: 'household_chem', order: 2, names: { uz_Cyrl: 'Тозалаш', uz_Latn: 'Tozalaş', ru: 'Чистящие' }, categoryIds: ['household'] },
+    ],
+  });
+  // «Намуна»лар (эски AVA маҳсулотлари): картошка ва гуруч.
+  for (const [id, g] of [['smp_potato', 'potato'], ['smp_rice', 'rice'], ['smp_flour', 'flour']]) {
+    await call('adminUpsertSupermarketOffer', { productId: id, offer: OFFER(g, 5000) }, ADMIN);
+  }
+  await call('adminSetSupermarketSample', { productIds: ['smp_potato', 'smp_rice', 'smp_flour'], sample: true }, ADMIN);
+
+  await check('R1 рўйхатдан ўтиш саҳифаси: ҳамкор эмас — none, оферта 3 тилда, Улгуржи профилидан олдиндан тўлдириш (мақомсиз), супермаркет очиқ', async () => {
+    const g = await call('partnerGetSmRegistration', {}, P1);
+    assert.deepStrictEqual([g.state, g.partner, g.offerVersion, g.supermarketOpen], ['none', null, PARTNER_OFFER_VERSION, true]);
+    assert.strictEqual(g.text.ru.length, g.text.uz_Cyrl.length);
+    assert.deepStrictEqual([g.prefill.companyName, g.prefill.districtId, g.prefill.lat, 'legalStatus' in g.prefill], ['Ферма ММ', 'gurlan', 41.8, false]);
+    assert.strictEqual((await call('getSupermarketAccess', {}, P1)).partnerState, 'none');
+  });
+
+  await check('R2 эски тасдиқланган Улгуржи сотувчиси рўйхатдан ўтмагунча сота олмайди (эга: мақом янгидан, оферта)', async () => {
+    await expectCode(call('partnerUpsertSupermarketOffer', { sku: 'k-1', offer: OFFER('potato') }, P1), 'PARTNER_NOT_APPROVED');
+    await expectCode(call('partnerListSupermarketOffers', {}, P1), 'PARTNER_NOT_APPROVED');
+  });
+
+  await check('R3 «Ҳамкор бўлиш»: эски оферта — рад; жой йўқ / туман-вилоят мос эмас — REGISTRATION_INVALID; тўғри — ДАРҲОЛ фаол, тарих, аудит', async () => {
+    await expectCode(register(P2, REG(), 'partner-offer-v0'), 'OFFER_VERSION_CHANGED');
+    await expectCode(call('partnerRegisterSupermarket', { registration: REG(), offerVersion: PARTNER_OFFER_VERSION }, P2), 'OFFER_VERSION_CHANGED');
+    await expectCode(register(P2, REG({ lat: null, lng: null })), 'REGISTRATION_INVALID');
+    await expectCode(register(P2, REG({ regionId: 'toshkent_sh' })), 'REGISTRATION_INVALID');
+    await expectCode(register(P2, REG({ directions: ['perfume'] })), 'REGISTRATION_INVALID');
+    await assert.rejects(register(null), (e) => e.code === 'unauthenticated');
+    const r = await register(P2);
+    assert.deepStrictEqual([r.state, r.partnerId, r.version], ['active', P2, 1]);
+    const d = await get(`sm_partners/${P2}`);
+    assert.deepStrictEqual([d.status, d.legalStatus, d.phone, d.regionId, d.acceptance.offerVersion, d.acceptance.method], ['active', 'farm', P2, 'xorazm', PARTNER_OFFER_VERSION, 'in_app_offer']);
+    assert.ok((await db.doc(`sm_partners/${P2}/history/v1`).get()).exists);
+    assert.strictEqual((await audits('sm_partner_registered')).length, 1);
+    assert.strictEqual((await call('getSupermarketAccess', {}, P2)).partnerState, 'active');
+    const again = await register(P2, REG({ directions: ['food', 'household_chem'] }));
+    assert.strictEqual(again.version, 2, 'қайта юбориш — янгиланади, иккинчи ҳамкор яратилмайди');
+    assert.strictEqual((await db.collection('sm_partners').get()).size, 1);
+  });
+
+  let pidP2;
+  await check('R4 ҳамкор таклифи: вилоят ҳамкордан ёзилади; танланмаган йўналиш — DIRECTION_NOT_SELECTED', async () => {
+    await register(P1, REG({ legalStatus: 'yatt', companyName: 'Ферма ММ', directions: ['food'] }));
+    await expectCode(call('partnerUpsertSupermarketOffer', { sku: 'soap-1', offer: OFFER('soap') }, P1), 'DIRECTION_NOT_SELECTED');
+    const r = await call('partnerUpsertSupermarketOffer', { sku: 'kart-1', offer: OFFER('potato') }, P2);
+    pidP2 = r.productId;
+    const d = await get(`platform_products/${pidP2}`);
+    assert.deepStrictEqual([d.smRegionId, d.smModeration, d.smStatus], ['xorazm', 'pending', 'hidden']);
+  });
+
+  await check('R5 «Намуна»: ҳақиқий маҳсулот сотувга чиққанда — битта намуна кетади (аввал шу гуруҳдан), бир таклиф учун бир марта; тугагач — хато йўқ', async () => {
+    await call('adminModerateSupermarketOffer', { productId: pidP2, decision: 'approve' }, ADMIN);
+    let d = await get(`platform_products/${pidP2}`);
+    assert.deepStrictEqual([d.smStatus, d.smSampleRetireDone, d.smRetiredSampleId], ['active', true, 'smp_potato']);
+    assert.deepStrictEqual([(await get('platform_products/smp_potato')).smStatus, (await get('platform_products/smp_rice')).smStatus], ['hidden', 'active']);
+    // Қайта сақлаш (нарх) — яна намуна кетмайди.
+    await call('adminSetSupermarketPartnerAutoApprove', { enabled: true }, ADMIN);
+    await call('partnerUpsertSupermarketOffer', { sku: 'kart-1', offer: OFFER('potato', 6100) }, P2);
+    assert.strictEqual((await get('platform_products/smp_rice')).smStatus, 'active');
+    // Бошқа гуруҳ (шу гуруҳда намуна йўқ) — исталган намуна.
+    const r2 = await call('partnerUpsertSupermarketOffer', { sku: 'piyoz-1', offer: OFFER('onion') }, P2);
+    d = await get(`platform_products/${r2.productId}`);
+    assert.ok(['smp_rice', 'smp_flour'].includes(d.smRetiredSampleId));
+    const r3 = await call('partnerUpsertSupermarketOffer', { sku: 'sabzi-1', offer: OFFER('carrot') }, P2);
+    assert.ok(['smp_rice', 'smp_flour'].includes((await get(`platform_products/${r3.productId}`)).smRetiredSampleId));
+    const r4 = await call('partnerUpsertSupermarketOffer', { sku: 'pomidor-1', offer: OFFER('tomato') }, P2);
+    d = await get(`platform_products/${r4.productId}`);
+    assert.deepStrictEqual([d.smStatus, d.smRetiredSampleId], ['active', null], 'намуна қолмади — таклиф барибир чиқади');
+    const left = (await db.collection('platform_products').where('smSample', '==', true).where('smStatus', '==', 'active').get()).size;
+    assert.strictEqual(left, 0);
+    assert.strictEqual((await audits('supermarket_sample_retired')).length, 3);
+    await call('adminSetSupermarketPartnerAutoApprove', { enabled: false }, ADMIN);
+  });
+
+  await check('R6 вилоят бўйича: бошқа вилоят харидори — OFFER_REGION_MISMATCH; шу вилоят — буюртма, ставка муҳри partner_lines да', async () => {
+    await expectCode(call('placeSupermarketOrder', order('req-sp-far001', [{ productId: pidP2, qty: 1 }], ADDR_FAR), FAR), 'OFFER_REGION_MISMATCH');
+    await expectCode(call('adminSetSmCommissionRates', { expectedVersion: 0, rates: { defaultBps: 1000, departments: { food: 800 }, categories: {}, groups: { potato: 10.5 }, partners: {} } }, ADMIN), 'RATES_INVALID');
+    await assert.rejects(call('adminSetSmCommissionRates', { expectedVersion: 0, rates: { defaultBps: 1000, departments: {}, categories: {}, groups: {}, partners: {} } }, BUYER), (e) => e.code === 'permission-denied');
+    const s = await call('adminSetSmCommissionRates', { expectedVersion: 0, rates: { defaultBps: 1000, departments: { food: 800 }, categories: {}, groups: {}, partners: { [P2]: 500 } } }, ADMIN);
+    assert.strictEqual(s.version, 1);
+    await expectCode(call('adminSetSmCommissionRates', { expectedVersion: 0, rates: { defaultBps: 900, departments: {}, categories: {}, groups: {}, partners: {} } }, ADMIN), 'SETTINGS_VERSION_CONFLICT');
+    assert.ok((await db.doc('sm_commission_history/v1').get()).exists);
+    assert.strictEqual((await audits('sm_commission_set')).length, 1);
+    const o = await call('placeSupermarketOrder', order('req-sp-ok0001', [{ productId: pidP2, qty: 2 }]), BUYER);
+    const pl = await get(`orders/${o.orderId}/private/partner_lines`);
+    assert.deepStrictEqual([pl.commissionVersion, pl.lines[0].sellerId, pl.lines[0].commissionBps, pl.lines[0].commissionLevel], [1, P2, 500, 'partner']);
+    const od = await get(`orders/${o.orderId}`);
+    assert.strictEqual(JSON.stringify(od).includes('commission'), false, 'ички ставка мижоз буюртмасида йўқ (14-банд)');
+    // Ставка ўзгарса — эски буюртма ўзгармайди.
+    await call('adminSetSmCommissionRates', { expectedVersion: 1, rates: { defaultBps: 1000, departments: { food: 800 }, categories: {}, groups: {}, partners: {} } }, ADMIN);
+    assert.strictEqual((await get(`orders/${o.orderId}/private/partner_lines`)).lines[0].commissionBps, 500);
+    const o2 = await call('placeSupermarketOrder', order('req-sp-ok0002', [{ productId: pidP2, qty: 1 }]), BUYER);
+    const pl2 = await get(`orders/${o2.orderId}/private/partner_lines`);
+    assert.deepStrictEqual([pl2.commissionVersion, pl2.lines[0].commissionBps, pl2.lines[0].commissionLevel], [2, 800, 'department']);
+  });
+
+  await check('R7 ҳамкорга кўриниш: ставкалари (фақат ўзиники), ҳолат; админ рўйхати ва сонлари; оддий фойдаланувчига — рад', async () => {
+    const g = await call('partnerGetSmRegistration', {}, P2);
+    assert.deepStrictEqual([g.state, g.partner.companyName, g.rates.partnerBps, g.rates.departments.food], ['active', 'Олтин Шоли ф/х', null, 800]);
+    const l = await call('adminListSmPartners', {}, ADMIN);
+    assert.deepStrictEqual([l.counts.total, l.counts.active, l.counts.suspended], [2, 2, 0]);
+    await assert.rejects(call('adminListSmPartners', {}, P2), (e) => e.code === 'permission-denied');
+    const c = await call('adminGetSmCommission', {}, ADMIN);
+    assert.deepStrictEqual([c.rates.version, c.departments.length, c.partners.length > 0], [2, 2, true]);
+  });
+
+  await check('R8 тўхтатиш: сабабсиз — рад; тўхтатилса таклифлар яширилади, ҳамкор сота олмайди ва ўзини қайта ёқолмайди; фаоллаштириш тиклайди', async () => {
+    await expectCode(call('adminSetSmPartnerStatus', { partnerId: P2, status: 'suspended', reason: '' }, ADMIN), 'REASON_REQUIRED');
+    const s = await call('adminSetSmPartnerStatus', { partnerId: P2, status: 'suspended', reason: 'Сифат шикояти' }, ADMIN);
+    assert.strictEqual(s.changed, true);
+    assert.deepStrictEqual([(await get(`platform_products/${pidP2}`)).smStatus, (await get(`platform_products/${pidP2}`)).smPartnerSuspended], ['hidden', true]);
+    await expectCode(call('partnerUpsertSupermarketOffer', { sku: 'kart-1', offer: OFFER('potato') }, P2), 'PARTNER_SUSPENDED');
+    await expectCode(register(P2), 'PARTNER_SUSPENDED');
+    assert.strictEqual((await call('getSupermarketAccess', {}, P2)).partnerState, 'suspended');
+    assert.strictEqual((await call('adminSetSmPartnerStatus', { partnerId: P2, status: 'suspended', reason: 'Яна' }, ADMIN)).changed, false, 'такрор — noop');
+    await call('adminSetSmPartnerStatus', { partnerId: P2, status: 'active' }, ADMIN);
+    assert.strictEqual((await get(`platform_products/${pidP2}`)).smStatus, 'active');
+    assert.strictEqual((await audits('sm_partner_status_set')).length, 2);
+  });
+
+  const failed = results.filter((x) => !x).length;
+  console.log(`\n${results.length - failed} passed, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
+}
+
+main().catch((e) => { console.error(e); process.exit(1); });

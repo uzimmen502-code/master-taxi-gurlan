@@ -118,6 +118,10 @@ async function main() {
   await db.collection('wholesale_sellers').doc(PENDING).set({ approvalStatus: 'pending', districtId: 'gurlan' });
   await db.collection('wholesale_sellers').doc(P1).set({ approvalStatus: 'approved', districtId: 'gurlan', companyName: 'P1' });
   await db.collection('wholesale_sellers').doc(P2).set({ approvalStatus: 'approved', districtId: 'gurlan', companyName: 'P2' });
+  // Эга 2026-12-03: супермаркетда сотиш ҳуқуқи — «AVA ҳамкори» (sm_partners).
+  const { seedSmPartner } = require('./helpers/sm_partner_seed');
+  await seedSmPartner(db, P1, { companyName: 'P1', districtId: 'gurlan' });
+  await seedSmPartner(db, P2, { companyName: 'P2', districtId: 'gurlan' });
   await db.collection('users').doc(ADMIN).set({ role: 'admin' });
   await db.collection('users').doc(USER).set({ role: 'user' });
   const oldA = url(`wholesale_products/${SELLER}/${wsId('A-1')}_old1.jpg`);

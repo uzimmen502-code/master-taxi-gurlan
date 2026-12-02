@@ -31,6 +31,8 @@ const { normalizeLang, langOfPhone } = require('./notif_i18n');
 const incentivesLib = require('./incentives');
 const moduleGate = require('./module_gate');
 const moderationModes = require('./moderation_modes');
+// «AVA ҳамкори» (эга 2026-12-03): рўйхатдан ўтиш, оферта, воситачилик ҳақи ставкалари — соф қоидалар.
+const smPartners = require('./sm_partners');
 // Байрам саватчаси (эга 2026-11-26) — holiday.js бу модулни талаб қилади, шунинг учун кеч юкланади (айланма require йўқ).
 let holidayMod = null;
 const hol = () => holidayMod || (holidayMod = require('./holiday'));
@@ -143,7 +145,14 @@ const MSG = Object.freeze({
   PRODUCT_NOT_FOUND: ['Маҳсулот топилмади.', 'Mahsulot topilmadi.', 'Товар не найден.'],
   SAMPLE_NOT_FOR_SALE: ['Бу маҳсулот намуна — сотилмайди.', 'Bu mahsulot namuna — sotilmaydi.', 'Это образец — не продаётся.'],
   OFFER_NOT_OWNED: ['Бу таклиф сизники эмас.', 'Bu taklif sizniki emas.', 'Это предложение не ваше.'],
-  PARTNER_NOT_APPROVED: ['Фақат тасдиқланган Улгуржи сотувчиси супермаркетга маҳсулот чиқара олади.', 'Faqat tasdiqlangan Ulgurji sotuvçisi supermarketga mahsulot çiqara oladi.', 'Выставлять товары в супермаркет может только одобренный оптовый продавец.'],
+  // Эга 2026-12-03: сотиш учун «AVA ҳамкори» рўйхати + жорий оферта (код ўша — эски клиентлар учун).
+  PARTNER_NOT_APPROVED: ['Маҳсулот сотиш учун «AVA ҳамкори» бўлиб рўйхатдан ўтинг ва офертани қабул қилинг.', "Mahsulot sotiş uçun «AVA hamkori» bölib röyxatdan öting va ofertani qabul qiling.", 'Чтобы продавать, зарегистрируйтесь как «Партнёр AVA» и примите оферту.'],
+  PARTNER_SUSPENDED: ['Ҳамкорлигингиз AVA томонидан вақтинча тўхтатилган. Админ билан боғланинг.', "Hamkorligingiz AVA tomonidan vaqtinça töxtatilgan. Admin bilan boğlaning.", 'Ваше партнёрство временно приостановлено AVA. Свяжитесь с администратором.'],
+  REGISTRATION_INVALID: ['Рўйхатдан ўтиш маълумоти тўлиқ эмас ёки нотўғри.', "Röyxatdan ötiş ma'lumoti töliq emas yoki notöğri.", 'Данные регистрации неполные или неверные.'],
+  DIRECTION_NOT_SELECTED: ['Бу маҳсулот йўналишини танламагансиз. Кабинетда йўналишни қўшинг.', "Bu mahsulot yönalişini tanlamagansiz. Kabinetda yönalişni qöşing.", 'Вы не выбрали это направление товаров. Добавьте его в кабинете.'],
+  PARTNER_NOT_FOUND: ['Ҳамкор топилмади.', 'Hamkor topilmadi.', 'Партнёр не найден.'],
+  OFFER_REGION_MISMATCH: ['Бу маҳсулот сизнинг вилоятингизга етказилмайди.', "Bu mahsulot sizning viloyatingizga yetkazilmaydi.", 'Этот товар не доставляется в вашу область.'],
+  RATES_INVALID: ['Ставкалар нотўғри.', "Stavkalar notöğri.", 'Неверные ставки.'],
   PRODUCT_UNAVAILABLE: ['Маҳсулот ҳозир сотувда йўқ.', "Mahsulot hozir sotuvda yöq.", 'Товар сейчас недоступен.'],
   OUT_OF_STOCK: ['Маҳсулот етарли эмас.', 'Mahsulot yetarli emas.', 'Недостаточно товара.'],
   QTY_STEP_INVALID: ['Миқдор нотўғри.', "Miqdor notöğri.", 'Неверное количество.'],
@@ -192,7 +201,7 @@ const MSG = Object.freeze({
   PRICE_CHANGED: ['Нарх ўзгарди. Янги нархни кўриб, қайта тасдиқланг.', "Narx özgardi. Yangi narxni körib, qayta tasdiqlang.", 'Цена изменилась. Проверьте новую цену и подтвердите снова.'],
   MIN_QTY: ['Энг кам буюртма миқдоридан кам.', "Eng kam buyurtma miqdoridan kam.", 'Меньше минимального количества заказа.'],
   CONTRACT_INVALID: ['Шартнома маълумоти нотўғри.', "Şartnoma ma'lumoti notöğri.", 'Неверные данные договора.'],
-  PROFILE_INCOMPLETE: ['Профилингизда маълумот етишмайди (ном, манзил, туман ёки харитадаги жой). Улгуржи сотувчи профилини тўлдиринг.', "Profilingizda ma'lumot yetişmaydi (nom, manzil, tuman yoki xaritadagi joy). Ulgurji sotuvçi profilini töldiring.", 'В профиле не хватает данных (название, адрес, район или точка на карте). Заполните профиль оптового продавца.'],
+  PROFILE_INCOMPLETE: ['Профилингизда маълумот етишмайди (ном, манзил, туман ёки харитадаги жой). Ҳамкор маълумотларини тўлдиринг.', "Profilingizda ma'lumot yetişmaydi (nom, manzil, tuman yoki xaritadagi joy). Hamkor ma'lumotlarini töldiring.", 'В профиле не хватает данных (название, адрес, район или точка на карте). Заполните данные партнёра.'],
   OFFER_VERSION_CHANGED: ['Оферта матни янгиланган. Янги матнни ўқиб, қайта тасдиқланг.', "Oferta matni yangilangan. Yangi matnni öqib, qayta tasdiqlang.", 'Текст оферты обновлён. Прочитайте новый текст и подтвердите снова.'],
   CONTRACT_SUSPENDED: ['Шартномангиз AVA томонидан тўхтатилган. Админ билан боғланинг.', "Şartnomangiz AVA tomonidan töxtatilgan. Admin bilan boğlaning.", 'Ваш договор приостановлен AVA. Свяжитесь с администратором.'],
   SELLER_NOT_FOUND: ['Сотувчи топилмади ёки тасдиқланмаган.', "Sotuvçi topilmadi yoki tasdiqlanmagan.", 'Продавец не найден или не одобрен.'],
@@ -1355,9 +1364,12 @@ function attachSupermarket(exportsObj, deps) {
 
   exportsObj.getSupermarketAccess = functions.https.onCall(async (data, context) => {
     const uid = callerUidOrThrow(context);
-    const [{ settings, feeConfig, user }, farmerSettings] = await Promise.all([loadGateContext(uid), loadFarmerSettings()]);
+    const [{ settings, feeConfig, user }, farmerSettings, partnerDoc] = await Promise.all([loadGateContext(uid), loadFarmerSettings(), partnerDocOf(uid)]);
     const reqDistrict = typeof (data && data.districtId) === 'string' ? data.districtId.trim() : '';
     const districtId = reqDistrict || String((user && user.data.districtId) || '').trim();
+    // Вилоят бўйича каталог (эга 2026-12-03): харидор вилояти — туман ҳужжатидан (статик гео).
+    const distSnap = DISTRICT_RE.test(districtId) ? await db.collection('geo_districts').doc(districtId).get() : null;
+    const regionId = distSnap && distSnap.exists ? String((distSnap.data() || {}).regionId || '') : '';
     const g = await supermarketGate(db, { uid, districtId, requireDistrict: true, nowMs: now(), role: String((user && user.data.role) || 'user') });
     // Эга 2026-11-28: оддий буюртма — имкон қадар тез (вақт оралиғи йўқ). Эски клиент учун settings.slots бўлса — берилади.
     const slots = g.allowed ? availableSlots(settings, now()) : { today: [], tomorrow: [] };
@@ -1366,6 +1378,9 @@ function attachSupermarket(exportsObj, deps) {
       reason: g.reason,
       ...(g.reason ? { messages: messagesOf(g.reason) } : {}),
       districtId,
+      regionId,
+      // «AVA ҳамкори» (эга 2026-12-03): 'none' | 'active' | 'suspended' | 'offer_update' — бош экран тугмаси учун.
+      partnerState: smPartners.partnerAccessState(partnerDoc && partnerDoc.data),
       slots,
       feePercent: feeConfig ? feeConfig.percent : null,
       ...(g.allowed && !feeConfig ? { allowed: false, reason: 'TARIFF_NOT_CONFIGURED', messages: messagesOf('TARIFF_NOT_CONFIGURED') } : {}),
@@ -1412,6 +1427,28 @@ function attachSupermarket(exportsObj, deps) {
   });
 
   /**
+   * «Намуна»ни олиб ташлаш (эга 2026-12-03): ҳақиқий ҳамкор маҳсулоти биринчи марта сотувга чиққанда — битта намуна
+   * яширилади (аввал шу гуруҳдан, бўлмаса исталгани), токи ҳаммаси кетмагунча. Транзакция ичида: ЎҚИШ шу ерда, ЁЗИШ
+   * чақирувчи ҳамма ўқишни тугатгандан кейин (қайтган `write` орқали) — бир таклиф учун бир марта (smSampleRetireDone).
+   * @returns {Promise<object>} таклифга қўшиладиган майдонлар (+ ички `__sampleWrite`).
+   */
+  async function retireSampleTx(t, { groupId }) {
+    const base = db.collection(PRODUCTS).where('smSample', '==', true).where('smStatus', '==', 'active');
+    let snap = await t.get(base.where('smGroupId', '==', groupId).limit(1));
+    if (snap.empty) snap = await t.get(base.limit(1));
+    const sample = snap.empty ? null : snap.docs[0];
+    return { smSampleRetireDone: true, smRetiredSampleId: sample ? sample.id : null, __sampleRef: sample ? sample.ref : null };
+  }
+  /** retireSampleTx натижасини ёзиш (ўқишлардан кейин). patch'дан ички калит олиб ташланади. */
+  function writeRetiredSample(t, patch, { productId, actor }) {
+    const ref = patch.__sampleRef;
+    delete patch.__sampleRef;
+    if (!ref) return;
+    t.update(ref, { smStatus: 'hidden', smSampleRetired: true, smSampleRetiredBy: productId, updatedAt: ts() });
+    t.set(db.collection(ADMIN_AUDIT).doc(), { kind: 'supermarket_sample_retired', actor, target: `${PRODUCTS}/${ref.id}`, byProductId: productId, at: ts() });
+  }
+
+  /**
    * Таклифни ёзиш — ЯГОНА йўл (callable ва Excel импорт): таксономия текшируви, searchTokens, нарх/харид аудити.
    * imp: {batchId, imageSrc} — импортдан; эски (smGroupId'сиз) ҳужжатга импорт ёзмайди (SKU_NOT_SUPERMARKET).
    */
@@ -1437,6 +1474,11 @@ function attachSupermarket(exportsObj, deps) {
     const found = findGroup(taxSnap.data() || {}, offer.smGroupId);
     if (!found) throw fail('invalid-argument', 'GROUP_UNKNOWN', { groupId: offer.smGroupId });
     const { group, category } = found;
+    // Ҳамкор фақат ўзи танлаган йўналишларга (эга 2026-12-03); йўналиши йўқ категория — чекланмайди.
+    if (partner && Array.isArray(partner.directions)) {
+      const dir = smPartners.directionAllowed(taxSnap.data() || {}, category.id, partner.directions);
+      if (!dir.ok) throw fail('failed-precondition', 'DIRECTION_NOT_SELECTED', { departmentId: dir.departmentId, groupId: group.id });
+    }
     // Деҳқон гуруҳи (эга 2026-11-29): ҳамкор фақат кучдаги AVA шартномаси билан жойлай олади (админ — тўлиқ назорат).
     const fSettings = farmerDirect.farmerSettingsOf(fsSnap.exists ? fsSnap.data() : null);
     const contract = contractSnap && contractSnap.exists ? (contractSnap.data() || {}) : null;
@@ -1508,6 +1550,12 @@ function attachSupermarket(exportsObj, deps) {
         smStatus: effectiveSmStatus(moderation, offer.smStatus),
       });
       if (cur && cur.smModeration === 'rejected') patch.smModerationReason = '';
+      // Вилоят бўйича кўриниш (эга 2026-12-03): таклиф вилояти — ҳамкор манзилидан (клиентдан эмас, 18-банд).
+      if (partner.regionId) patch.smRegionId = partner.regionId;
+      // Биринчи марта сотувга чиққанда — битта «Намуна» олиб ташланади (эга 2026-12-03). Ўқиш — ёзишлардан олдин.
+      if (patch.smStatus === 'active' && !(cur && cur.smSampleRetireDone === true)) {
+        Object.assign(patch, await retireSampleTx(t, { groupId: group.id, productId, actor }));
+      }
     } else if (cur && cur.smPartnerKey) {
       // Админ ҳамкор таклифини таҳрирлади (тўлиқ назорат): ҳолат — админники, ҳамкор белгиси сақланади.
       patch.smPartnerStatus = offer.smStatus;
@@ -1515,7 +1563,7 @@ function attachSupermarket(exportsObj, deps) {
     const prevCost = costSnap.exists ? (costSnap.data() || {}) : null;
     const costChanged = !!cost && (!prevCost || prevCost.purchasePrice !== cost.purchasePrice || prevCost.supplier !== cost.supplier);
     // Импорт: ҳеч нарса ўзгармаган қатор — ёзилмайди (қайта юклаш идемпотент, аудит шовқини йўқ).
-    if (imp && cur && !costChanged && IMPORT_COMPARE_KEYS.every((k) => stableStringify(cur[k] === undefined ? null : cur[k]) === stableStringify(patch[k] === undefined ? null : patch[k]))) {
+    if (imp && cur && !costChanged && !patch.__sampleRef && IMPORT_COMPARE_KEYS.every((k) => stableStringify(cur[k] === undefined ? null : cur[k]) === stableStringify(patch[k] === undefined ? null : patch[k]))) {
       return { created: false, priceChanged: false, costChanged: false, unchanged: true };
     }
     const priceChanged = !cur || cur.price !== offer.price;
@@ -1526,6 +1574,7 @@ function attachSupermarket(exportsObj, deps) {
       // Эски Улгуржи/«Тавсия»/бозор лентаси `active == true` ни кутади — супермаркет таклифи у ерга тушмасин.
       Object.assign(patch, { active: false, showInMarket: false, featuredOnHome: false, sortOrder: 0, createdAt: ts() });
     }
+    if (has(patch, '__sampleRef')) writeRetiredSample(t, patch, { productId, actor });
     t.set(ref, patch, { merge: true });
     if (partner && !cur) t.set(partnerRef, { partnerKey: partner.key, sellerId: partner.id, companyName: partner.companyName || '', createdAt: ts() });
     const src = { ...(imp ? { source: 'import', batchId: imp.batchId } : {}), ...(partner ? { partnerKey: partner.key } : {}) };
@@ -1662,9 +1711,12 @@ function attachSupermarket(exportsObj, deps) {
     const feePercent = feeConfig.percent;
     const feeBp = feeConfig.bps;
     // Деҳқон буюртмаси учун (эга 2026-11-29): созлама + харидор тумани вилояти (geo_districts.regionId — статик, транзакциядан ташқарида).
-    const [farmerSettings, buyerDistrictSnap] = await Promise.all([
+    // Воситачилик ҳақи ставкалари + йўналишлар (эга 2026-12-03) — муҳр учун, транзакциядан ташқарида (версия муҳрланади).
+    const [farmerSettings, buyerDistrictSnap, commissionRates, taxForCommission] = await Promise.all([
       loadFarmerSettings(),
       db.collection('geo_districts').doc(address.districtId).get(),
+      loadCommissionRates(),
+      db.collection(TAXONOMY_DOC[0]).doc(TAXONOMY_DOC[1]).get(),
     ]);
     const buyerRegionId = buyerDistrictSnap.exists ? String((buyerDistrictSnap.data() || {}).regionId || '') : '';
     const role = String(user.data.role || 'user');
@@ -1688,6 +1740,12 @@ function attachSupermarket(exportsObj, deps) {
         for (const ps of await Promise.all(pRefs.map((r) => t.get(r)))) {
           const x = ps.exists ? (ps.data() || {}) : {};
           if (x.partnerKey && x.sellerId) partnerSellers[x.partnerKey] = x.sellerId;
+        }
+        // Вилоят бўйича (эга 2026-12-03): ҳамкор таклифи фақат ўз вилоятига. Вилояти ёзилмаган эски таклиф — ўтказилади (26-банд).
+        for (const it of parsed.items) {
+          const pd = products[it.productId];
+          const offerRegion = pd && pd.smPartnerKey ? String(pd.smRegionId || '') : '';
+          if (offerRegion && offerRegion !== buyerRegionId) throw fail('failed-precondition', 'OFFER_REGION_MISMATCH', { productId: it.productId });
         }
         // ── «Гуруч — деҳқондан тўғридан-тўғри» (эга 2026-11-29) ──
         // Эга 2026-11-29: сават БЎЛИНМАЙДИ — битта буюртма, битта тўлов; ҳар деҳқон қатори алоҳида текширилади,
@@ -1862,8 +1920,22 @@ function attachSupermarket(exportsObj, deps) {
         // orders/{id}/private/courier_payout (фақат админ ўқийди, ёзиш фақат CF). Пул тизимда ЮРМАЙДИ.
         if (priced.partnerLines.length) {
           // Ҳамкор тўлови КЕЙИНГА қолдирилган (эга 2026-11-28): фақат ёзув — ҳамён/пул ўтказмаси ЙЎҚ.
+          // Воситачилик ҳақи МУҲРИ (эга 2026-12-03, 9-банд): ҳар қаторга ставка (bps) + даража + ставкалар версияси.
+          // Сумма ҲИСОБЛАНМАЙДИ (тортиш қаторни ўзгартиради) — тақсимлаш кейин, шу ставка билан.
+          const taxData = taxForCommission.exists ? (taxForCommission.data() || {}) : {};
           t.set(orderRef.collection('private').doc('partner_lines'), {
-            orderId: orderRef.id, lines: priced.partnerLines.map((l) => ({ ...l, sellerId: partnerSellers[l.partnerKey] || null })),
+            orderId: orderRef.id,
+            lines: priced.partnerLines.map((l) => {
+              const sellerId = partnerSellers[l.partnerKey] || null;
+              const pd = products[l.productId] || {};
+              const categoryId = String(pd.smCategoryId || '');
+              const dep = smPartners.directionAllowed(taxData, categoryId, []);
+              const c = smPartners.resolveCommission(commissionRates, {
+                partnerId: sellerId, groupId: String(pd.smGroupId || ''), categoryId, departmentId: dep.departmentId,
+              });
+              return { ...l, sellerId, commissionBps: c.bps, commissionLevel: c.level };
+            }),
+            commissionVersion: commissionRates.version,
             payoutStatus: 'postponed', createdAt: ts(),
           });
         }
@@ -2394,18 +2466,50 @@ function attachSupermarket(exportsObj, deps) {
   // Ички API (Excel импорт модули учун — таклиф ёзиш йўли ягона бўлсин, 7-банд).
   // ── Ҳамкорлар (эга 2026-11-28) ──
   const SELLERS = 'wholesale_sellers';
-  /** Тасдиқланган Улгуржи сотувчиси (мавжуд identity, 12 ёки эски 9 хонали ҳужжат) → {id, key, companyName}. */
+  const PARTNERS = smPartners.PARTNERS;
+  /**
+   * «AVA ҳамкори» (эга 2026-12-03): sm_partners/{sellerId} фаол + жорий оферта → {id, key, companyName, directions}.
+   * Ҳужжат id — сотувчи id (12 ёки эски 9 хонали; мавжуд Улгуржи ҳужжати бўлса ўша — таклиф калити ўзгармасин).
+   * Аввал тасдиқланган Улгуржи сотувчиси ҳам қайта рўйхатдан ўтади (эга: мақом янгидан, оферта қабул).
+   */
   async function requirePartner(context) {
     const uid = callerUidOrThrow(context);
     for (const id of [uid, uid.slice(3)]) {
-      const snap = await db.collection(SELLERS).doc(id).get();
+      const snap = await db.collection(PARTNERS).doc(id).get();
       if (!snap.exists) continue;
       const x = snap.data() || {};
-      if (x.approvalStatus !== 'approved') break;
-      return { id, key: partnerKeyOf(id), companyName: String(x.companyName || '').trim().slice(0, 120) };
+      if (x.status === 'suspended') throw fail('permission-denied', 'PARTNER_SUSPENDED');
+      if (!smPartners.partnerActive(x)) break;
+      return {
+        id, key: partnerKeyOf(id), companyName: String(x.companyName || '').trim().slice(0, 120),
+        directions: Array.isArray(x.directions) ? x.directions : [],
+        regionId: String(x.regionId || ''),
+      };
     }
     throw fail('permission-denied', 'PARTNER_NOT_APPROVED');
   }
+  /** Жорий фойдаланувчининг ҳамкор ҳужжати (йўқ — null): {id, ref, data}. */
+  async function partnerDocOf(uid) {
+    for (const id of [uid, uid.slice(3)]) {
+      const ref = db.collection(PARTNERS).doc(id);
+      const snap = await ref.get();
+      if (snap.exists) return { id, ref, data: snap.data() || {} };
+    }
+    return null;
+  }
+  /** Мавжуд Улгуржи ҳужжати (12 ёки 9 хонали) — таклиф калити шу id'дан (эски таклифлар йўқолмасин). */
+  async function wholesaleDocOf(uid) {
+    for (const id of [uid, uid.slice(3)]) {
+      const snap = await db.collection(SELLERS).doc(id).get();
+      if (snap.exists) return { id, data: snap.data() || {} };
+    }
+    return null;
+  }
+  async function loadCommissionRates() {
+    const s = await db.collection(smPartners.COMMISSION_DOC[0]).doc(smPartners.COMMISSION_DOC[1]).get();
+    return smPartners.commissionRatesOf(s.exists ? s.data() : null);
+  }
+  const departmentIdsOf = (tax) => (Array.isArray(tax && tax.departments) ? tax.departments.map((d) => String(d.id)) : []);
   async function partnerAutoApprove() {
     return moderationModes.readModeAuto(db, 'supermarketPartner'); // yagona o'quvchi (moderation_modes.js)
   }
@@ -2472,8 +2576,15 @@ function attachSupermarket(exportsObj, deps) {
       if (!snap.exists || !(snap.data() || {}).smPartnerKey) throw fail('not-found', 'PRODUCT_NOT_FOUND', { productId });
       const x = snap.data();
       const moderation = decision === 'approve' ? 'approved' : 'rejected';
-      const smStatus = effectiveSmStatus(moderation, x.smPartnerStatus || 'active');
-      t.update(ref, { smModeration: moderation, smModerationReason: decision === 'reject' ? reason : '', smStatus, smModeratedAt: ts(), smModeratedBy: actor, updatedAt: ts() });
+      // Тўхтатилган ҳамкор (эга 2026-12-03): тасдиқ ҳам сотувга чиқармайди — фаоллаштирилганда тикланади.
+      const smStatus = x.smPartnerSuspended === true ? 'hidden' : effectiveSmStatus(moderation, x.smPartnerStatus || 'active');
+      const patch = { smModeration: moderation, smModerationReason: decision === 'reject' ? reason : '', smStatus, smModeratedAt: ts(), smModeratedBy: actor, updatedAt: ts() };
+      // Биринчи марта сотувга чиқди — битта «Намуна» кетади (эга 2026-12-03).
+      if (smStatus === 'active' && x.smSampleRetireDone !== true) {
+        Object.assign(patch, await retireSampleTx(t, { groupId: x.smGroupId }));
+        writeRetiredSample(t, patch, { productId, actor });
+      }
+      t.update(ref, patch);
       t.set(db.collection(ADMIN_AUDIT).doc(), { kind: 'supermarket_offer_moderation', actor, target: `${PRODUCTS}/${productId}`, decision, reason, at: ts() });
       return { moderation, smStatus };
     });
@@ -2519,6 +2630,224 @@ function attachSupermarket(exportsObj, deps) {
     return { ok: true, ...res };
   });
 
+  // ══════════════════════ «AVA ҳамкори» — рўйхатдан ўтиш, админ, ставкалар (эга 2026-12-03) ══════════════════════
+
+  /** Ҳамкор таклифларига оммавий патч (400 тадан batch). fn(data) → patch|null. */
+  async function fanOutPartnerOffers(sellerId, fn) {
+    const snap = await db.collection(PRODUCTS).where('smPartnerKey', '==', partnerKeyOf(sellerId)).limit(1000).get();
+    let n = 0;
+    for (let i = 0; i < snap.docs.length; i += 400) {
+      const b = db.batch();
+      let k = 0;
+      for (const d of snap.docs.slice(i, i + 400)) {
+        const p = fn(d.data() || {});
+        if (p) { b.update(d.ref, { ...p, updatedAt: ts() }); k += 1; }
+      }
+      if (k) await b.commit();
+      n += k;
+    }
+    return n;
+  }
+
+  /** Ҳамкор кўриниши (ўзига ва админга): ички майдонлар ва телефон — фақат шулар. */
+  function partnerView(id, x) {
+    return {
+      partnerId: id, legalStatus: x.legalStatus || '', companyName: x.companyName || '', ownerName: x.ownerName || '',
+      regionId: x.regionId || '', districtId: x.districtId || '', address: x.address || '',
+      lat: typeof x.lat === 'number' ? x.lat : null, lng: typeof x.lng === 'number' ? x.lng : null,
+      directions: Array.isArray(x.directions) ? x.directions : [], status: x.status || 'active', statusReason: x.statusReason || '',
+      state: smPartners.partnerAccessState(x), offerVersion: (x.acceptance && x.acceptance.offerVersion) || '',
+      acceptedAtMs: (x.acceptance && x.acceptance.acceptedAtMs) || null, registeredAtMs: msOf(x.registeredAt), version: x.version || 0,
+    };
+  }
+
+  /**
+   * Рўйхатдан ўтиш саҳифаси учун: оферта матни (ягона манба), жорий ҳолат, олдиндан тўлдириш (Улгуржи профилидан, мақомсиз),
+   * супермаркет шу туманда очиқми, ҳамкорга тегишли ставкалар.
+   */
+  exportsObj.partnerGetSmRegistration = functions.https.onCall(async (data, context) => {
+    const uid = callerUidOrThrow(context);
+    const [p, w, rates] = await Promise.all([partnerDocOf(uid), wholesaleDocOf(uid), loadCommissionRates()]);
+    const view = p ? partnerView(p.id, p.data) : null;
+    const districtId = (view && view.districtId) || (w && String(w.data.districtId || '')) || '';
+    let supermarketOpen = false;
+    if (districtId) {
+      const g = await supermarketGate(db, { uid, districtId, requireDistrict: true, nowMs: now(), role: 'user' });
+      supermarketOpen = g.allowed === true;
+    }
+    return {
+      ok: true,
+      offerVersion: smPartners.PARTNER_OFFER_VERSION,
+      text: smPartners.PARTNER_OFFER_TEXT,
+      legalStatuses: smPartners.LEGAL_STATUSES,
+      state: smPartners.partnerAccessState(p && p.data),
+      partner: view,
+      prefill: view ? null : smPartners.prefillFromWholesale(w && w.data),
+      supermarketOpen,
+      rates: p ? smPartners.partnerRatesView(rates, p.id) : null,
+    };
+  });
+
+  /**
+   * «Ҳамкор бўлиш»: { registration, offerVersion, accept:true } → ДАРҲОЛ фаол (эга 2026-12-03). Қайта юбориш — маълумот
+   * янгиланади (версия +1, тарих). Тўхтатилган ҳамкор ўзини қайта фаоллаштиролмайди. Вилоят — туман ҳужжатидан.
+   */
+  exportsObj.partnerRegisterSupermarket = functions.https.onCall(async (data, context) => {
+    const started = Date.now();
+    const uid = callerUidOrThrow(context);
+    if (!data || data.accept !== true || data.offerVersion !== smPartners.PARTNER_OFFER_VERSION) {
+      throw fail('failed-precondition', 'OFFER_VERSION_CHANGED', { offerVersion: smPartners.PARTNER_OFFER_VERSION });
+    }
+    const reg = trimDeep(data.registration);
+    const taxSnap = await db.collection(TAXONOMY_DOC[0]).doc(TAXONOMY_DOC[1]).get();
+    const v = smPartners.validateRegistration(reg, { departmentIds: departmentIdsOf(taxSnap.exists ? taxSnap.data() : null) });
+    if (!v.ok) throw fail('invalid-argument', 'REGISTRATION_INVALID', { errors: v.errors });
+    const value = v.value;
+    const distSnap = await db.collection('geo_districts').doc(value.districtId).get();
+    const regionId = distSnap.exists ? String((distSnap.data() || {}).regionId || '') : '';
+    if (!regionId || regionId !== value.regionId) throw fail('invalid-argument', 'REGISTRATION_INVALID', { errors: ['DISTRICT_REGION_MISMATCH districtId'] });
+    const [p, w] = await Promise.all([partnerDocOf(uid), wholesaleDocOf(uid)]);
+    const sellerId = p ? p.id : (w ? w.id : uid); // таклиф калити мавжуд id'дан (эски таклифлар йўқолмасин)
+    const ref = db.collection(PARTNERS).doc(sellerId);
+    let out;
+    try {
+      out = await db.runTransaction(async (t) => {
+        const cur = await t.get(ref);
+        const prev = cur.exists ? (cur.data() || {}) : null;
+        if (prev && prev.status === 'suspended') throw fail('permission-denied', 'PARTNER_SUSPENDED');
+        const version = (prev && Number.isInteger(prev.version) ? prev.version : 0) + 1;
+        const doc = {
+          ...value,
+          sellerId,
+          partnerKey: partnerKeyOf(sellerId),
+          phone: uid,
+          status: 'active',
+          statusReason: '',
+          acceptance: { method: 'in_app_offer', offerVersion: smPartners.PARTNER_OFFER_VERSION, acceptedBy: uid, acceptedAtMs: now() },
+          version,
+          updatedAt: ts(),
+          updatedBy: uid,
+          registeredAt: prev && prev.registeredAt ? prev.registeredAt : ts(),
+        };
+        t.set(ref, doc);
+        t.create(ref.collection('history').doc(`v${version}`), { ...doc, at: ts() });
+        t.set(db.collection(ADMIN_AUDIT).doc(), {
+          kind: prev ? 'sm_partner_updated' : 'sm_partner_registered', actor: uid, target: `${PARTNERS}/${sellerId}`, version,
+          legalStatus: value.legalStatus, regionId, directions: value.directions, offerVersion: smPartners.PARTNER_OFFER_VERSION, at: ts(),
+        });
+        return { version, prevRegion: prev ? String(prev.regionId || '') : '' };
+      });
+    } catch (e) {
+      rethrow(e, 'partnerRegisterSupermarket', { userId: uid });
+    }
+    // Вилоят ўзгарса — таклифлар ҳам (эски таклифларда вилоят йўқ бўлса ҳам ёзилади).
+    const offersUpdated = await fanOutPartnerOffers(sellerId, (x) => (x.smRegionId === regionId ? null : { smRegionId: regionId }));
+    log({ action: 'partnerRegisterSupermarket', result: 'ok', userId: uid, version: out.version, regionId, offersUpdated, duration: Date.now() - started });
+    return { ok: true, partnerId: sellerId, state: 'active', version: out.version, offersUpdated };
+  });
+
+  /** Админ: ҳамкорлар рўйхати + сонлар (жами / фаол / тўхтатилган / янги оферта кутилмоқда). */
+  exportsObj.adminListSmPartners = functions.https.onCall(async (data, context) => {
+    await requireAdmin(context);
+    const snap = await db.collection(PARTNERS).limit(1000).get();
+    const partners = snap.docs.map((d) => partnerView(d.id, d.data() || {}))
+      .sort((a, b) => (b.registeredAtMs || 0) - (a.registeredAtMs || 0));
+    const counts = { total: partners.length, active: 0, suspended: 0, offer_update: 0 };
+    for (const x of partners) if (has(counts, x.state)) counts[x.state] += 1;
+    return { ok: true, partners, counts };
+  });
+
+  /**
+   * Админ: { partnerId, status:'active'|'suspended', reason } — тўхтатиш таклифларни яширади, фаоллаштириш тиклайди.
+   * Тарих + admin_audit (41-банд). Бир хил ҳолат — noop.
+   */
+  exportsObj.adminSetSmPartnerStatus = functions.https.onCall(async (data, context) => {
+    const actor = await requireAdmin(context);
+    const partnerId = String((data && data.partnerId) || '').trim();
+    const status = String((data && data.status) || '');
+    const reason = String((data && data.reason) || '').trim().slice(0, LIMITS.reason);
+    if (!/^\d{9,12}$/.test(partnerId) || !smPartners.PARTNER_STATUSES.includes(status)) throw fail('invalid-argument', 'INVALID_REQUEST');
+    if (status === 'suspended' && reason.length < 3) throw fail('invalid-argument', 'REASON_REQUIRED');
+    const ref = db.collection(PARTNERS).doc(partnerId);
+    const out = await db.runTransaction(async (t) => {
+      const cur = await t.get(ref);
+      if (!cur.exists) throw fail('not-found', 'PARTNER_NOT_FOUND');
+      const prev = cur.data() || {};
+      if ((prev.status || 'active') === status) return { changed: false };
+      const version = (Number.isInteger(prev.version) ? prev.version : 0) + 1;
+      const patch = { status, statusReason: status === 'suspended' ? reason : '', version, updatedAt: ts(), updatedBy: actor };
+      t.update(ref, patch);
+      t.create(ref.collection('history').doc(`v${version}`), { ...prev, ...patch, at: ts() });
+      t.set(db.collection(ADMIN_AUDIT).doc(), { kind: 'sm_partner_status_set', actor, target: `${PARTNERS}/${partnerId}`, status, prevStatus: prev.status || 'active', reason, version, at: ts() });
+      return { changed: true };
+    });
+    let offersUpdated = 0;
+    if (out.changed) {
+      offersUpdated = await fanOutPartnerOffers(partnerId, (x) => (status === 'suspended'
+        ? { smPartnerSuspended: true, smStatus: 'hidden' }
+        : { smPartnerSuspended: false, smStatus: effectiveSmStatus(x.smModeration || 'pending', x.smPartnerStatus || 'active') }));
+    }
+    log({ action: 'adminSetSmPartnerStatus', result: 'ok', userId: actor, partnerId, status, changed: out.changed, offersUpdated });
+    return { ok: true, ...out, offersUpdated };
+  });
+
+  /** Админ: ставкалар + танлов учун рўйхатлар (йўналиш/категория/гуруҳ номлари, ҳамкорлар). */
+  exportsObj.adminGetSmCommission = functions.https.onCall(async (data, context) => {
+    await requireAdmin(context);
+    const [rates, taxSnap, pSnap] = await Promise.all([
+      loadCommissionRates(), db.collection(TAXONOMY_DOC[0]).doc(TAXONOMY_DOC[1]).get(), db.collection(PARTNERS).limit(1000).get(),
+    ]);
+    const tax = taxSnap.exists ? (taxSnap.data() || {}) : {};
+    const cats = Array.isArray(tax.categories) ? tax.categories : [];
+    return {
+      ok: true,
+      rates,
+      maxBps: smPartners.RATE_MAX_BPS,
+      departments: (Array.isArray(tax.departments) ? tax.departments : []).map((d) => ({ id: d.id, names: d.names || {}, categoryIds: d.categoryIds || [] })),
+      categories: cats.map((c) => ({ id: c.id, names: c.names || {}, groups: (Array.isArray(c.groups) ? c.groups : []).map((g) => ({ id: g.id, names: g.names || {} })) })),
+      partners: pSnap.docs.map((d) => ({ partnerId: d.id, companyName: String((d.data() || {}).companyName || '') })),
+    };
+  });
+
+  /** Админ: { expectedVersion, rates } — версия қулфи, ўзгармас тарих (sm_commission_history/v{n}) + аудит (олдинги/янги). */
+  exportsObj.adminSetSmCommissionRates = functions.https.onCall(async (data, context) => {
+    const actor = await requireAdmin(context);
+    const expectedVersion = data ? data.expectedVersion : undefined;
+    if (!Number.isInteger(expectedVersion) || expectedVersion < 0) throw fail('invalid-argument', 'EXPECTED_VERSION_INVALID');
+    const rates = data && data.rates;
+    const [taxSnap, pSnap] = await Promise.all([db.collection(TAXONOMY_DOC[0]).doc(TAXONOMY_DOC[1]).get(), db.collection(PARTNERS).limit(1000).get()]);
+    const tax = taxSnap.exists ? (taxSnap.data() || {}) : {};
+    const cats = Array.isArray(tax.categories) ? tax.categories : [];
+    const known = {
+      departments: departmentIdsOf(tax),
+      categories: cats.map((c) => String(c.id)),
+      groups: cats.flatMap((c) => (Array.isArray(c.groups) ? c.groups : []).map((g) => String(g.id))),
+      partners: pSnap.docs.map((d) => d.id),
+    };
+    const v = smPartners.validateCommissionRates(rates, known);
+    if (!v.ok) throw fail('invalid-argument', 'RATES_INVALID', { errors: v.errors });
+    const ref = db.collection(smPartners.COMMISSION_DOC[0]).doc(smPartners.COMMISSION_DOC[1]);
+    let out;
+    try {
+      out = await db.runTransaction(async (t) => {
+        const snap = await t.get(ref);
+        const cur = smPartners.commissionRatesOf(snap.exists ? snap.data() : null);
+        if (expectedVersion !== cur.version) throw fail('failed-precondition', 'SETTINGS_VERSION_CONFLICT', { currentVersion: cur.version });
+        const version = cur.version + 1;
+        const doc = { defaultBps: rates.defaultBps, departments: rates.departments, categories: rates.categories, groups: rates.groups, partners: rates.partners };
+        t.set(ref, { ...doc, version, updatedAt: ts(), updatedBy: actor });
+        t.create(db.collection(smPartners.COMMISSION_HISTORY).doc(`v${version}`), { ...doc, version, at: ts(), by: actor });
+        const { version: _v, ...before } = cur;
+        t.set(db.collection(ADMIN_AUDIT).doc(), { kind: 'sm_commission_set', actor, target: smPartners.COMMISSION_DOC.join('/'), version, before, after: doc, at: ts() });
+        return { version };
+      });
+    } catch (e) {
+      rethrow(e, 'adminSetSmCommissionRates', { userId: actor });
+    }
+    log({ action: 'adminSetSmCommissionRates', result: 'ok', userId: actor, ...out });
+    return { ok: true, ...out };
+  });
+
   // ══════════════════════ «Гуруч — деҳқондан тўғридан-тўғри» (эга 2026-11-29) ══════════════════════
 
   /** Ҳамкор таклифларига оммавий сотувчи нусхасини ёзиш (шартнома ўзгарганда). 400 тадан batch. */
@@ -2545,11 +2874,14 @@ function attachSupermarket(exportsObj, deps) {
     const contract = trimDeep(data && data.contract);
     const v = farmerDirect.validateContract(contract);
     if (!v.ok) throw fail('invalid-argument', 'CONTRACT_INVALID', { errors: v.errors });
-    const [sellerSnap, distSnap] = await Promise.all([
+    const [sellerSnap, distSnap, partnerSnap] = await Promise.all([
       db.collection(SELLERS).doc(sellerId).get(),
       db.collection('geo_districts').doc(contract.pickup.districtId).get(),
+      db.collection(PARTNERS).doc(sellerId).get(),
     ]);
-    if (!sellerSnap.exists || (sellerSnap.data() || {}).approvalStatus !== 'approved') throw fail('failed-precondition', 'SELLER_NOT_FOUND');
+    // Ҳамкор (эга 2026-12-03) ёки эски тасдиқланган Улгуржи сотувчиси.
+    const sellerOk = partnerSnap.exists || (sellerSnap.exists && (sellerSnap.data() || {}).approvalStatus === 'approved');
+    if (!sellerOk) throw fail('failed-precondition', 'SELLER_NOT_FOUND');
     const regionId = distSnap.exists ? String((distSnap.data() || {}).regionId || '') : '';
     if (!regionId) throw fail('invalid-argument', 'CONTRACT_INVALID', { errors: ['PICKUP_DISTRICT_UNKNOWN pickup.districtId'] });
     const ref = db.collection(farmerDirect.CONTRACTS).doc(sellerId);
@@ -2567,7 +2899,7 @@ function attachSupermarket(exportsObj, deps) {
           pickup: { ...contract.pickup, regionId },
           sellerId,
           partnerKey: partnerKeyOf(sellerId),
-          companyName: String((sellerSnap.data() || {}).companyName || '').slice(0, 120),
+          companyName: String((partnerSnap.data() || {}).companyName || (sellerSnap.data() || {}).companyName || '').slice(0, 120),
           obligationsVersion: farmerDirect.OBLIGATIONS_VERSION,
           version,
           updatedAt: ts(),
@@ -2593,10 +2925,13 @@ function attachSupermarket(exportsObj, deps) {
   /** Шартномалар рўйхати (admin) + тасдиқланган ҳамкорлар (шартнома тузиш учун танлов). */
   exportsObj.adminListSmFarmerContracts = functions.https.onCall(async (data, context) => {
     await requireAdmin(context);
-    const [cs, ss] = await Promise.all([
+    const [cs, ws, ps] = await Promise.all([
       db.collection(farmerDirect.CONTRACTS).limit(500).get(),
       db.collection(SELLERS).where('approvalStatus', '==', 'approved').limit(500).get(),
+      db.collection(PARTNERS).limit(1000).get(),
     ]);
+    // Танлов: ҳамкорлар (эга 2026-12-03) + эски тасдиқланган Улгуржи сотувчилари (бир id — бир марта).
+    const ss = { docs: [...ps.docs, ...ws.docs.filter((d) => !ps.docs.some((p) => p.id === d.id))] };
     const todayKey = tashkentParts(now()).dateKey;
     const plain = (x) => JSON.parse(JSON.stringify(x, (k, v) => (v && typeof v.toMillis === 'function' ? v.toMillis() : v)));
     return {
@@ -2671,8 +3006,9 @@ function attachSupermarket(exportsObj, deps) {
 
   /** Профил (wholesale_sellers + geo_districts/geo_regions) → оферта маълумоти (эга 2026-11-29: тизим ўзи олади). */
   async function profileOfferDetails(sellerId) {
-    const sSnap = await db.collection(SELLERS).doc(sellerId).get();
-    const s = sSnap.exists ? (sSnap.data() || {}) : {};
+    // Эга 2026-12-03: ҳамкор маълумоти — sm_partners (харитадаги жой мажбурий); эски — wholesale_sellers.
+    const [pSnap, sSnap] = await Promise.all([db.collection(PARTNERS).doc(sellerId).get(), db.collection(SELLERS).doc(sellerId).get()]);
+    const s = pSnap.exists ? smPartners.farmerProfileView(pSnap.data() || {}) : (sSnap.exists ? (sSnap.data() || {}) : {});
     const dId = String(s.districtId || '').trim();
     const dSnap = /^[a-z0-9_-]{2,40}$/.test(dId) ? await db.collection('geo_districts').doc(dId).get() : null;
     const d = dSnap && dSnap.exists ? (dSnap.data() || {}) : null;

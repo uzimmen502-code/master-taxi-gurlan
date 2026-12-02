@@ -58,6 +58,7 @@ const ADDR = { districtId: 'gurlan', mahalla: 'Navoiy', street: 'Mustaqillik', h
 const order = (rid, items, extra = {}) => ({ clientRequestId: rid, items, address: ADDR, ...extra });
 const legacyOrder = (rid, items, extra = {}) => order(rid, items, { slotId: 'morning', day: 'tomorrow', ...extra });
 const moduleGate = require('../module_gate');
+const { seedSmPartner } = require('./helpers/sm_partner_seed');
 async function setModules(defaults, districts = {}) {
   await db.doc('config/module_defaults').set({ enforce: true, modules: defaults });
   for (const [id, status] of Object.entries(districts)) {
@@ -375,6 +376,9 @@ async function main() {
     const P2 = '998913000002';
     await db.doc(`wholesale_sellers/${P1}`).set({ approvalStatus: 'approved', companyName: 'Деҳқон ММ', districtId: 'gurlan' });
     await db.doc(`wholesale_sellers/${P2}`).set({ approvalStatus: 'pending', companyName: 'X' });
+    // Эга 2026-12-03: сотиш — «AVA ҳамкори»дан; барча йўналишлар танланган (йўналиш чеклови — sm_partners_cf).
+    const allDirs = ((await get('taxonomy/supermarket')).departments || []).map((x) => x.id);
+    await seedSmPartner(db, P1, { companyName: 'Деҳқон ММ', districtId: 'gurlan', directions: allDirs });
     await db.doc(`users/${P1}`).set({ role: 'user', districtId: 'gurlan' });
     const offer = { imageUrl: TEST_IMG, smGroupId: 'potato', smVariety: variety('red', 'Қизил', 'Qizil', 'Красный'), stock: 50, smStatus: 'active', price: 6000 };
     await expectCode(call('partnerUpsertSupermarketOffer', { sku: 'kart-1', offer }, P2), 'PARTNER_NOT_APPROVED');
@@ -400,7 +404,7 @@ async function main() {
     await call('adminModerateSupermarketOffer', { productId: pid, decision: 'approve' }, ADMIN);
     assert.strictEqual((await get(`platform_products/${pid}`)).smStatus, 'active');
     // Бошқа ҳамкор/админ ID'си — рад.
-    await db.doc(`wholesale_sellers/${P2}`).update({ approvalStatus: 'approved' });
+    await seedSmPartner(db, P2, { companyName: 'X', directions: allDirs });
     const r3 = await call('partnerUpsertSupermarketOffer', { sku: 'kart-1', offer }, P2); // ўша SKU — P2 нинг ЎЗ калити билан бошқа ҳужжат
     assert.notStrictEqual(r3.productId, pid);
     assert.strictEqual((await get(`platform_products/${pid}`)).price, 6500, 'P1 таклифи ўзгармади');

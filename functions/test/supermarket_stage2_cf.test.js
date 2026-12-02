@@ -355,6 +355,7 @@ async function main() {
   await check('I9 ҳамкор импорти (эга 2026-11-28): фақат тасдиқланган Улгуржи сотувчиси; SKU ўз калитига (ps_…), харид нархи эътиборсиз, модерация pending → hidden; бегона партия/SKU — рад', async () => {
     const PA = '998913000011';
     await db.doc(`wholesale_sellers/${PA}`).set({ approvalStatus: 'approved', companyName: 'Ферма', districtId: 'gurlan' });
+    await require('./helpers/sm_partner_seed').seedSmPartner(db, PA, { companyName: 'Ферма', districtId: 'gurlan' }); // эга 2026-12-03
     const rowsP = [
       { sku: 'p-onion-1', groupId: 'onion', price: 4100, stock: 30, purchasePrice: 999, supplier: 'x', imageUrl: IMG2 },
       { sku: 'potato_local_1', groupId: 'potato', price: 1, stock: 1, imageUrl: IMG1 },

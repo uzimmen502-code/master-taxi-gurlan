@@ -18,6 +18,7 @@ const fns = require('../index');
 const admin = require('firebase-admin');
 const TAX = require('../tools/data/supermarket_taxonomy_v4.json');
 const moduleGate = require('../module_gate');
+const { seedSmPartner } = require('./helpers/sm_partner_seed');
 
 const db = admin.firestore();
 const ADMIN = '998915000001';
@@ -73,6 +74,9 @@ async function main() {
   await db.doc(`users/${FARMER}`).set({ role: 'user', districtId: 'gurlan', appLang: 'uz_Cyrl' });
   await db.doc(`wholesale_sellers/${FARMER}`).set({ approvalStatus: 'approved', companyName: 'Олтин Шоли' });
   await db.doc(`wholesale_sellers/${FARMER2}`).set({ approvalStatus: 'approved', companyName: 'Савдо ММ' });
+  // Эга 2026-12-03: сотиш ҳуқуқи ва профиль — «AVA ҳамкори» (sm_partners); манзилсиз (профиль тўлиқ эмас ҳолатини текшириш учун).
+  await seedSmPartner(db, FARMER, { companyName: 'Олтин Шоли', legalStatus: 'farm' });
+  await seedSmPartner(db, FARMER2, { companyName: 'Савдо ММ', legalStatus: 'legal_entity' });
   await db.doc('geo_districts/gurlan').set({ regionId: 'xorazm' });
   await db.doc('geo_districts/chilonzor').set({ regionId: 'toshkent_sh' });
   await db.doc('settings/app').set({ platformDeliveryFeePercent: 2, platformDeliveryFeeVersion: 3 });
@@ -218,7 +222,8 @@ async function main() {
     assert.deepStrictEqual([g.offerVersion, g.contract, g.text.uz_Cyrl.length > 8, g.profile.missing.sort()], ['rice-offer-v1', null, true, ['address', 'district', 'location']]);
     const accept = (v = 'rice-offer-v1', who = FARMER2, extra = {}) => call('partnerAcceptSmFarmerOffer', { offerVersion: v, accept: true, ...extra }, who);
     await expectCode(accept(), 'PROFILE_INCOMPLETE');
-    await db.doc(`wholesale_sellers/${FARMER2}`).set({ address: 'Янгиобод МФЙ, 5-уй', districtId: 'gurlan', regionId: 'xorazm', lat: 41.83, lng: 60.38, sellerType: 'yatt' }, { merge: true });
+    // Профиль — ҳамкор ҳужжатидан (эга 2026-12-03); деҳқон хўжалиги → «деҳқон».
+    await db.doc(`sm_partners/${FARMER2}`).set({ address: 'Янгиобод МФЙ, 5-уй', districtId: 'gurlan', regionId: 'xorazm', lat: 41.83, lng: 60.38, legalStatus: 'dehqon' }, { merge: true });
     const g2 = await call('partnerGetSmFarmerOffer', {}, FARMER2);
     assert.deepStrictEqual([g2.profile.missing, g2.profile.farmName, g2.profile.sellerType, g2.profile.grownArea], [[], 'Савдо ММ', 'farmer', 'Гурлан тумани, Хоразм вилояти']);
     await expectCode(accept('rice-offer-v0'), 'OFFER_VERSION_CHANGED');

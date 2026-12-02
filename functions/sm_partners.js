@@ -1,0 +1,244 @@
+'use strict';
+/**
+ * «AVA ҳамкори» (эга 2026-12-03) — супермаркетдаги барча маҳсулот ҳамкорларники; AVA воситачи. Мавжуд ҳамкор модели
+ * (supermarket.js requirePartner, таклифлар, импорт) устида — ЯНГИ ПАРАЛЛЕЛ ТИЗИМ ЭМАС (4-банд). Соф функциялар.
+ *
+ * CONFIRMED (эга 2026-12-03):
+ *   - Ҳуқуқий мақом — 5 та: юридик шахс, ЯТТ, фермер хўжалиги, деҳқон хўжалиги, ўзини ўзи банд қилган шахс.
+ *   - Ариза йўқ: супермаркет бош экранидаги «AVA ҳамкори бўлинг!» → рўйхатдан ўтиш → ДАРҲОЛ ФАОЛ (админ тўхтата олади).
+ *   - Шартнома — иловада қабул қилинадиган, версияли оферта (етарли).
+ *   - Маҳсулот манзили харитада мажбурий.
+ *   - Тасдиқланган Улгуржи сотувчилар ҳам мақомни ЯНГИДАН танлаб офертани қабул қилади.
+ *   - Ҳақни сотувчи тўлайди; тақсимлаш улуши веб админда киритилади; пулни тақсимлаш — КЕЙИН (тўлов билан).
+ *   - СТИР/ЖШШИР, банк, ҳужжатлар, юридик модель — КЕЙИН (тўлов билан).
+ * PROPOSED: ставка даражалари ҳамкор > гуруҳ > категория > йўналиш > умумий (энг аниқ ютади).
+ *
+ * Сақлаш: `sm_partners/{sellerId}` + `history/v{n}` (ўзгармас), ставкалар `settings/sm_commission` + `sm_commission_history/v{n}`.
+ * Ёзиш ва ўқиш фақат CF (rules'да match йўқ = клиентга рад; 20-банд).
+ */
+
+const PARTNERS = 'sm_partners';
+const COMMISSION_DOC = Object.freeze(['settings', 'sm_commission']);
+const COMMISSION_HISTORY = 'sm_commission_history';
+const LEGAL_STATUSES = Object.freeze(['legal_entity', 'yatt', 'farm', 'dehqon', 'self_employed']);
+const PARTNER_STATUSES = Object.freeze(['active', 'suspended']);
+const DISTRICT_RE = /^[a-z0-9_-]{2,40}$/;
+const DIRECTION_RE = /^[a-z][a-z0-9_]{1,39}$/;
+const RATE_KEY_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const DIRECTIONS_MAX = 20;
+const RATE_MAX_BPS = 5000; // 50 % — юқори чегара (PROPOSED: хато киритишдан ҳимоя)
+const RATE_ENTRIES_MAX = 500;
+const RATE_LEVELS = Object.freeze(['partners', 'groups', 'categories', 'departments']);
+const LEVEL_NAME = Object.freeze({ partners: 'partner', groups: 'group', categories: 'category', departments: 'department' });
+// Ўзбекистон чегараси (rules wholesaleSellerLocationRequiredOk билан бир хил).
+const LAT_MIN = 36;
+const LAT_MAX = 46;
+const LNG_MIN = 55;
+const LNG_MAX = 74;
+
+const isPlainObject = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
+const str = (v) => (typeof v === 'string' ? v.trim() : '');
+
+// ══════════════════════ ОФЕРТА ══════════════════════
+// Матн — ШУ ЕРДА ягона манба (клиент сервердан олади, 7-банд); версия ўзгарса — ҳамкор қайта қабул қилади.
+// Юридик матнни юрист кўриб чиқади (эга 2026-12-03: юридик модель кейин, тўлов билан) — бу умумий шартлар.
+const PARTNER_OFFER_VERSION = 'partner-offer-v1';
+const PARTNER_OFFER_TEXT = Object.freeze({
+  uz_Cyrl: [
+    'AVA Супермаркетда сотувчи бўлиш (AVA ҳамкори) оммавий офертаси. «Ҳамкор бўлиш» тугмасини босиш билан сиз ушбу шартларни қабул қиласиз. Шартнома ADANA МЧЖ ҚК номидан тузилади.',
+    '1. Сиз маҳсулотларингизни AVA платформаси орқали сотасиз; харидорга етказишни AVA курьери бажаради.',
+    '2. Нархни ўзингиз белгилайсиз. Иловадаги нарх, миқдор ва маълумот тўғри ва долзарб бўлиши шарт.',
+    '3. Маҳсулот сифати, яроқлилик муддати ва кафолати учун сиз жавоб берасиз; маҳсулот тавсиф ва суратга мос бўлиши керак.',
+    '4. Буюртма тушгач, маҳсулотни белгиланган вақтда тайёрлаб курьерга топширасиз.',
+    '5. AVA амалга оширилган савдодан воситачилик ҳақини олади. Ставка AVA админи томонидан белгиланади ва кабинетингизда кўрсатилади. Ставка ўзгарса, аввал қабул қилинган буюртмаларга эски ставка қўлланади.',
+    '6. Тўловни қабул қилиш, ўзаро ҳисоб-китоб муддатлари, фискал чек ва солиқ тартиби алоҳида эълон қилинади ва шу офертанинг янги версиясида белгиланади.',
+    '7. Товарни қайтариш: маҳсулот сифатсиз ёки тавсифга мос бўлмаса, харидорга пул қайтарилади.',
+    '8. Харидор телефони ва манзилидан фақат шу буюртма учун фойдаланасиз.',
+    '9. Шартларни бузсангиз, AVA ҳамкорликни вақтинча тўхтатиши мумкин. Ҳамкорликни истаган вақтда тугатиш мумкин; бажарилмаган буюртмалар охирига етказилади.',
+  ],
+  uz_Latn: [
+    "AVA Supermarketda sotuvçi böliş (AVA hamkori) ommaviy ofertasi. «Hamkor böliş» tugmasini bosiş bilan siz uşbu şartlarni qabul qilasiz. Şartnoma ADANA MÇJ QK nomidan tuziladi.",
+    "1. Siz mahsulotlaringizni AVA platformasi orqali sotasiz; xaridorga yetkazişni AVA kuryeri bajaradi.",
+    "2. Narxni özingiz belgilaysiz. Ilovadagi narx, miqdor va ma'lumot töğri va dolzarb bölişi şart.",
+    "3. Mahsulot sifati, yaroqlilik muddati va kafolati uçun siz javob berasiz; mahsulot tavsif va suratga mos bölişi kerak.",
+    "4. Buyurtma tuşgaç, mahsulotni belgilangan vaqtda tayyorlab kuryerga topşirasiz.",
+    "5. AVA amalga oşirilgan savdodan vositaçilik haqini oladi. Stavka AVA admini tomonidan belgilanadi va kabinetingizda körsatiladi. Stavka özgarsa, avval qabul qilingan buyurtmalarga eski stavka qöllanadi.",
+    "6. Tölovni qabul qiliş, özaro hisob-kitob muddatlari, fiskal çek va soliq tartibi alohida e'lon qilinadi va şu ofertaning yangi versiyasida belgilanadi.",
+    "7. Tovarni qaytariş: mahsulot sifatsiz yoki tavsifga mos bölmasa, xaridorga pul qaytariladi.",
+    "8. Xaridor telefoni va manzilidan faqat şu buyurtma uçun foydalanasiz.",
+    "9. Şartlarni buzsangiz, AVA hamkorlikni vaqtinça töxtatişi mumkin. Hamkorlikni istagan vaqtda tugatiş mumkin; bajarilmagan buyurtmalar oxiriga yetkaziladi.",
+  ],
+  ru: [
+    'Публичная оферта для продавцов AVA Супермаркета (партнёр AVA). Нажимая «Стать партнёром», вы принимаете эти условия. Договор заключается от имени ООО СП «ADANA».',
+    '1. Вы продаёте свои товары через платформу AVA; доставку покупателю выполняет курьер AVA.',
+    '2. Цену устанавливаете вы. Цена, количество и сведения в приложении должны быть верными и актуальными.',
+    '3. Вы отвечаете за качество, срок годности и гарантию товара; товар должен соответствовать описанию и фото.',
+    '4. После заказа вы готовите товар и передаёте курьеру в установленный срок.',
+    '5. AVA удерживает посредническое вознаграждение с совершённой продажи. Ставку устанавливает администратор AVA, она видна в вашем кабинете. При изменении ставки к ранее принятым заказам применяется прежняя ставка.',
+    '6. Порядок приёма платежей, сроки взаиморасчётов, фискальные чеки и налоги будут объявлены отдельно и закреплены в новой версии этой оферты.',
+    '7. Возврат: если товар некачественный или не соответствует описанию, покупателю возвращаются деньги.',
+    '8. Телефон и адрес покупателя используются только для этого заказа.',
+    '9. При нарушении условий AVA может временно приостановить партнёрство. Партнёрство можно прекратить в любое время; принятые заказы выполняются до конца.',
+  ],
+});
+
+// ══════════════════════ РЎЙХАТДАН ЎТИШ ══════════════════════
+const REG_KEYS = ['legalStatus', 'companyName', 'ownerName', 'regionId', 'districtId', 'address', 'lat', 'lng', 'directions'];
+
+/**
+ * Рўйхатдан ўтиш маълумоти (соф). departmentIds — таксономиядаги йўналишлар (бўш — текширилмайди эмас: рад).
+ * @returns {{ok:boolean, errors:string[], value?:object}}
+ */
+function validateRegistration(d, { departmentIds = [] } = {}) {
+  if (!isPlainObject(d)) return { ok: false, errors: ['REG_NOT_OBJECT'] };
+  const errors = [];
+  const err = (code, p) => { if (errors.length < 30) errors.push(p ? `${code} ${p}` : code); };
+  for (const k of Object.keys(d)) if (!REG_KEYS.includes(k)) err('UNKNOWN_KEY', k);
+  if (!LEGAL_STATUSES.includes(d.legalStatus)) err('LEGAL_STATUS_INVALID', 'legalStatus');
+  const companyName = str(d.companyName);
+  if (companyName.length < 2 || companyName.length > 120) err('COMPANY_NAME_INVALID', 'companyName');
+  const ownerName = str(d.ownerName);
+  if (ownerName.length < 3 || ownerName.length > 120) err('OWNER_NAME_INVALID', 'ownerName');
+  const regionId = str(d.regionId);
+  if (!DISTRICT_RE.test(regionId)) err('REGION_INVALID', 'regionId');
+  const districtId = str(d.districtId);
+  if (!DISTRICT_RE.test(districtId)) err('DISTRICT_INVALID', 'districtId');
+  const address = str(d.address);
+  if (address.length < 5 || address.length > 300) err('ADDRESS_INVALID', 'address');
+  const { lat, lng } = d;
+  if (typeof lat !== 'number' || typeof lng !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lng)
+      || lat < LAT_MIN || lat > LAT_MAX || lng < LNG_MIN || lng > LNG_MAX) err('LOCATION_REQUIRED', 'lat');
+  const dirs = Array.isArray(d.directions) ? d.directions.map(str) : null;
+  if (!dirs || dirs.length < 1 || dirs.length > DIRECTIONS_MAX) err('DIRECTIONS_REQUIRED', 'directions');
+  else {
+    if (new Set(dirs).size !== dirs.length) err('DIRECTIONS_DUPLICATE', 'directions');
+    for (const x of dirs) if (!DIRECTION_RE.test(x) || !departmentIds.includes(x)) err('DIRECTION_UNKNOWN', `directions ${x}`.slice(0, 80));
+  }
+  if (errors.length) return { ok: false, errors };
+  return {
+    ok: true,
+    errors,
+    value: { legalStatus: d.legalStatus, companyName, ownerName, regionId, districtId, address, lat, lng, directions: [...dirs] },
+  };
+}
+
+/** Ҳамкор ҳозир сота оладими (фаол + жорий оферта версиясини қабул қилган). */
+function partnerActive(p) {
+  return !!p && p.status === 'active' && !!p.acceptance && p.acceptance.offerVersion === PARTNER_OFFER_VERSION;
+}
+
+/** Ҳамкор ҳолати клиентга (getSupermarketAccess): 'none' | 'active' | 'suspended' | 'offer_update' (янги версия). */
+function partnerAccessState(p) {
+  if (!p) return 'none';
+  if (p.status === 'suspended') return 'suspended';
+  return partnerActive(p) ? 'active' : 'offer_update';
+}
+
+/** Эски Улгуржи профилидан формага олдиндан тўлдириш (мақом ЭМАС — эга: янгидан танланади). */
+function prefillFromWholesale(s) {
+  const x = s || {};
+  const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  return {
+    companyName: str(x.companyName).slice(0, 120),
+    ownerName: str(x.ownerName).slice(0, 120),
+    regionId: str(x.regionId),
+    districtId: str(x.districtId),
+    address: str(x.address).slice(0, 300),
+    lat: num(x.lat),
+    lng: num(x.lng),
+  };
+}
+
+/**
+ * Деҳқон офертаси учун профиль кўриниши (sm_farmer_direct.offerDetailsFromProfile кутадиган шакл).
+ * INFERRED: фермер ва деҳқон хўжалиги → «деҳқон», қолганлари → «қайта сотувчи» (админ шартномада ўзгартира олади).
+ */
+function farmerProfileView(p) {
+  return {
+    companyName: p.companyName, ownerName: p.ownerName, address: p.address, districtId: p.districtId, regionId: p.regionId,
+    lat: p.lat, lng: p.lng, sellerType: ['farm', 'dehqon'].includes(p.legalStatus) ? '' : 'wholesaler',
+  };
+}
+
+/** Таклифнинг йўналиши ҳамкор танлаганлар ичидами (категория → йўналиш таксономиядан). Йўналиши йўқ категория — рухсат. */
+function directionAllowed(taxonomy, categoryId, directions) {
+  const deps = Array.isArray(taxonomy && taxonomy.departments) ? taxonomy.departments : [];
+  const dep = deps.find((x) => Array.isArray(x.categoryIds) && x.categoryIds.includes(categoryId));
+  if (!dep) return { ok: true, departmentId: null };
+  return { ok: Array.isArray(directions) && directions.includes(dep.id), departmentId: dep.id };
+}
+
+// ══════════════════════ ВОСИТАЧИЛИК ҲАҚИ (ставкалар) ══════════════════════
+const RATES_KEYS = ['defaultBps', ...RATE_LEVELS];
+const bpsOk = (v) => Number.isInteger(v) && v >= 0 && v <= RATE_MAX_BPS;
+
+/**
+ * Ставкалар (бутун bps, 1 % = 100): { defaultBps|null, departments{}, categories{}, groups{}, partners{} }.
+ * known: { departments:[], categories:[], groups:[], partners:[] } — мавжуд id'лар (йўқ id — рад).
+ */
+function validateCommissionRates(r, known = {}) {
+  if (!isPlainObject(r)) return { ok: false, errors: ['RATES_NOT_OBJECT'] };
+  const errors = [];
+  const err = (code, p) => { if (errors.length < 50) errors.push(p ? `${code} ${p}` : code); };
+  for (const k of Object.keys(r)) if (!RATES_KEYS.includes(k)) err('UNKNOWN_KEY', k);
+  if (r.defaultBps !== null && !bpsOk(r.defaultBps)) err('RATE_INVALID', 'defaultBps');
+  for (const lvl of RATE_LEVELS) {
+    const m = r[lvl];
+    if (!isPlainObject(m)) { err('LEVEL_NOT_OBJECT', lvl); continue; }
+    const keys = Object.keys(m);
+    if (keys.length > RATE_ENTRIES_MAX) err('LEVEL_TOO_MANY', lvl);
+    const ids = Array.isArray(known[lvl]) ? known[lvl] : [];
+    for (const id of keys) {
+      if (!RATE_KEY_RE.test(id)) { err('KEY_INVALID', `${lvl}.${id}`.slice(0, 80)); continue; }
+      if (!ids.includes(id)) err('KEY_UNKNOWN', `${lvl}.${id}`.slice(0, 80));
+      if (!bpsOk(m[id])) err('RATE_INVALID', `${lvl}.${id}`.slice(0, 80));
+    }
+  }
+  return { ok: errors.length === 0, errors };
+}
+
+/** Сақланган ҳужжат → тоза ставкалар (йўқ — бўш). */
+function commissionRatesOf(doc) {
+  const d = isPlainObject(doc) ? doc : {};
+  const out = { defaultBps: bpsOk(d.defaultBps) ? d.defaultBps : null, version: Number.isInteger(d.version) ? d.version : 0 };
+  for (const lvl of RATE_LEVELS) {
+    out[lvl] = {};
+    if (isPlainObject(d[lvl])) for (const [k, v] of Object.entries(d[lvl])) if (bpsOk(v)) out[lvl][k] = v;
+  }
+  return out;
+}
+
+/**
+ * Қатор учун ставка (соф): ҳамкор > гуруҳ > категория > йўналиш > умумий. Ҳеч бири йўқ → {bps:null, level:'none'}.
+ */
+function resolveCommission(rates, { partnerId, groupId, categoryId, departmentId }) {
+  const r = rates || {};
+  const pick = [
+    ['partners', partnerId], ['groups', groupId], ['categories', categoryId], ['departments', departmentId],
+  ];
+  for (const [lvl, id] of pick) {
+    if (id && r[lvl] && bpsOk(r[lvl][id])) return { bps: r[lvl][id], level: LEVEL_NAME[lvl] };
+  }
+  if (bpsOk(r.defaultBps)) return { bps: r.defaultBps, level: 'default' };
+  return { bps: null, level: 'none' };
+}
+
+/** Ҳамкорга кўрсатиладиган ставкалар (фақат унга тегишлилари): ҳамкор махсуси + умумий + даражалар. */
+function partnerRatesView(rates, partnerId) {
+  const r = rates || {};
+  return {
+    version: r.version || 0,
+    partnerBps: partnerId && r.partners && bpsOk(r.partners[partnerId]) ? r.partners[partnerId] : null,
+    defaultBps: bpsOk(r.defaultBps) ? r.defaultBps : null,
+    departments: { ...(r.departments || {}) },
+    categories: { ...(r.categories || {}) },
+    groups: { ...(r.groups || {}) },
+  };
+}
+
+module.exports = {
+  PARTNERS, COMMISSION_DOC, COMMISSION_HISTORY, LEGAL_STATUSES, PARTNER_STATUSES, RATE_LEVELS, RATE_MAX_BPS,
+  PARTNER_OFFER_VERSION, PARTNER_OFFER_TEXT,
+  validateRegistration, partnerActive, partnerAccessState, prefillFromWholesale, farmerProfileView, directionAllowed,
+  validateCommissionRates, commissionRatesOf, resolveCommission, partnerRatesView,
+};

@@ -31,6 +31,8 @@ const DEVICE_SEC = Object.freeze({
   ATTEMPT_NOTIFY_THROTTLE_MS: 15 * 60 * 1000,
   DENIAL_MS: 24 * 60 * 60 * 1000,
   TRUST_LIMITED_MS: 24 * 60 * 60 * 1000,
+  // Эга 2026-12-02: «ҳамма учун бекор» — янги қурилмадан кейин 24 с пул ечиш чеклови қўйилмайди.
+  TRUST_LIMIT_ENABLED: false,
   ADMIN_REVIEW_TTL_MS: 72 * 60 * 60 * 1000,
   ADMIN_REVIEW_MAX_PER_DAY: 3,
   NOTE_MAX: 300,
@@ -580,7 +582,13 @@ function makeDeviceSecurity({ db, admin, functions, canonicalUid, notifyUserInAp
     }
   }
 
+  /**
+   * Эга 2026-12-02: «24 соатлик пул ечиш чеклови — ҳамма учун бекор». Ягона ёзиш нуқтаси шу ерда ўчирилди:
+   * ҳеч бир йўл (Бу сизми? Ҳа / админ / асосий қилиш / қайта ўрнатиш) чеклов қўймайди. 0 — чеклов йўқ.
+   * Қайта ёқиш: DEVICE_SEC.TRUST_LIMIT_ENABLED = true.
+   */
   async function markTrustLimited(phone, reason, nowMs = Date.now()) {
+    if (!DEVICE_SEC.TRUST_LIMIT_ENABLED) return 0;
     const untilMs = nowMs + DEVICE_SEC.TRUST_LIMITED_MS;
     await db.collection('users').doc(canonicalUid(phone)).set({
       security: {
@@ -685,7 +693,6 @@ function attachDeviceSecurity(exports, deps) {
         ipKey, city, note: isValidFingerprintHash(fromHash) ? `from:${deviceLabelOf(fromFp) || 'web'}` : 'from:none',
       },
     });
-    const limitedUntilMs = await sec.markTrustLimited(phone, 'make_main_auto');
     // Шу рақамнинг кутаётган админ сўровлари энди керак эмас.
     const pend = await db.collection(COL.REQUESTS).where('phone', '==', phone).where('status', '==', 'pending').limit(30).get();
     if (!pend.empty) {
@@ -695,7 +702,7 @@ function attachDeviceSecurity(exports, deps) {
     }
     await sec.notifyAccount(phone, 'approved', { label, at: tashkentTime(Date.now()) }, { dataType: 'device_approved' });
     console.log(JSON.stringify({ action: 'make_main_auto', result: 'ok', phoneTail: phone.slice(-4), cancelled: pend.size }));
-    return { status: 'already_bound', autoBound: true, limitedUntilMs };
+    return { status: 'already_bound', autoBound: true };
   }
 
   /**
@@ -969,7 +976,7 @@ function attachDeviceSecurity(exports, deps) {
       const limitedUntilMs = await sec.markTrustLimited(phone, 'admin_review');
       await ref.set({
         status: 'approved',
-        limitedUntil: admin.firestore.Timestamp.fromMillis(limitedUntilMs),
+        limitedUntil: limitedUntilMs ? admin.firestore.Timestamp.fromMillis(limitedUntilMs) : null,
         updatedAt: ts(),
       }, { merge: true });
       await db.collection('admin_audit').add({ kind: 'device_approval_approved', ...auditBase });

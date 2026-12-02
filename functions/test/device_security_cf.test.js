@@ -228,11 +228,11 @@ async function main() {
 
     const ok = await fns.respondDeviceTransfer.run({ requestId: reqId, approve: true, deviceFingerprintHash: OLD }, ctxOf(A));
     assert.strictEqual(ok.status, 'approved');
-    assert.ok(ok.limitedUntilMs > Date.now() + 23 * 3600 * 1000);
+    assert.strictEqual(ok.limitedUntilMs, 0, 'эга 12-02: 24 с чеклов ҳамма учун бекор');
     assert.strictEqual((await get(`device_aliases/${A}`)).deviceFingerprintHash, NEW);
     assert.strictEqual((await get(`device_bindings/${NEW}`)).verifiedMethod, 'peer_device_transfer');
     assert.strictEqual((await get(`device_bindings/${OLD}`)).phone, '');
-    assert.strictEqual((await get(`users/${A}`)).security.deviceTrustMode, 'limited');
+    assert.strictEqual(((await get(`users/${A}`)).security || {}).deviceTrustMode, undefined, 'эга 12-02: чеклов йўқ');
     const st = await fns.getDeviceTransferStatus.run({ phone: A, deviceFingerprintHash: NEW, requestId: reqId }, anon());
     assert.strictEqual(st.status, 'approved');
     const s = await fns.createPhoneSession.run({ phone: A, deviceFingerprintHash: NEW }, anon());
@@ -319,7 +319,7 @@ async function main() {
     const ok = await fns.adminDecideDeviceApproval.run({ requestId: r.requestId, approve: true, identityCheck: 'pasport ko\'rildi' }, ctxOf(ADMIN));
     assert.strictEqual(ok.status, 'approved');
     assert.strictEqual((await get(`device_aliases/${U}`)).deviceFingerprintHash, dev);
-    assert.strictEqual((await get(`users/${U}`)).security.deviceTrustMode, 'limited');
+    assert.strictEqual(((await get(`users/${U}`)).security || {}).deviceTrustMode, undefined, 'эга 12-02: чеклов йўқ');
     const audit = await db.collection('admin_audit').where('requestId', '==', r.requestId).get();
     assert.strictEqual(audit.docs[0].data().kind, 'device_approval_approved');
     assert.strictEqual(audit.docs[0].data().identityCheck, 'pasport ko\'rildi');
@@ -682,7 +682,7 @@ async function main() {
     assert.strictEqual(await get(`device_aliases/${A}`), undefined);
   });
 
-  await check('W8 «асосий қилиш» (эга 12-02): ҳисобга кирган телефон, рақам браузерда → дарҳол кўчади, админ сўровлари бекор, 24 с чеклов', async () => {
+  await check('W8 «асосий қилиш» (эга 12-02): ҳисобга кирган телефон, рақам браузерда → дарҳол кўчади, админ сўровлари бекор, пул чеклови йўқ', async () => {
     const A = '998977100008';
     await seedBound(A, H('f8e'), WEB());
     const old = await fns.requestDeviceAdminReview.run({ phone: A, deviceFingerprintHash: H('f8d'), fingerprint: FP() }, anon());
@@ -693,7 +693,7 @@ async function main() {
     assert.strictEqual((await get(`device_aliases/${A}`)).deviceFingerprintHash, H('f8d'));
     assert.strictEqual((await get(`device_bindings/${H('f8e')}`)).phone, '', 'браузер бўшатилди');
     assert.strictEqual((await get(`device_transfer_requests/${old.requestId}`)).status, 'cancelled');
-    assert.strictEqual((await get(`users/${A}`)).security.deviceTrustMode, 'limited');
+    assert.strictEqual(((await get(`users/${A}`)).security || {}).deviceTrustMode, undefined, 'эга 12-02: чеклов йўқ');
     assert.ok((await events(A)).some((e) => e.action === 'make_main_auto'));
     const again = await fns.requestDeviceAdminReview.run({ phone: A, deviceFingerprintHash: H('f8d'), fingerprint: FP() }, ctxOf(A));
     assert.strictEqual(again.status, 'already_bound', 'қайта чақирув — ўзгармайди');

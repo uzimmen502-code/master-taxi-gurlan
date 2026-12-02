@@ -7288,7 +7288,7 @@ exports.respondDeviceTransfer = authFunctions
   await ref.set({
     status: 'approved',
     updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-    limitedUntil: admin.firestore.Timestamp.fromMillis(limitedUntilMs),
+    limitedUntil: limitedUntilMs ? admin.firestore.Timestamp.fromMillis(limitedUntilMs) : null,
   }, { merge: true });
 
   return {

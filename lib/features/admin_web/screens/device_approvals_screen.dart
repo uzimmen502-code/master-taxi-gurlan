@@ -191,7 +191,7 @@ class _DeviceApprovalsScreenState extends State<DeviceApprovalsScreen> {
               if (approve)
                 const Text(
                   'Тасдиқлашдан олдин шахсни текширинг (қўнғироқ, паспорт, '
-                  'буюртмалар тарихи). Тасдиқдан кейин 24 соат пул ечиш ёпиқ.',
+                  'буюртмалар тарихи).',
                   style: TextStyle(fontSize: 12, color: Colors.black54),
                 ),
               const SizedBox(height: 8),

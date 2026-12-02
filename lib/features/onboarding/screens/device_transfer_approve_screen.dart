@@ -21,7 +21,7 @@ typedef DeviceSessionReauth = Future<void> Function();
 
 /// Bog'langan telefon: «Бу сизми?» — yangi qurilma shu raqam bilan kirmoqchi
 /// (ega 2026-11-28). Qurilma modeli/platformasi, taxminiy shahar va vaqt
-/// ko'rsatiladi. «Ҳа» → yangi qurilma kiradi (24 soat pul chiqimi yopiq).
+/// ko'rsatiladi. «Ҳа» → yangi qurilma kiradi (pul chiqimi cheklovi yo'q — ega 2026-12-02).
 /// «Йўқ» → o'sha qurilma 24 soat blok, hisobning barcha sessiyalari bekor,
 /// shu telefon esa o'z bog'lanishi bilan jim qayta kiradi.
 class DeviceTransferApproveScreen extends StatefulWidget {

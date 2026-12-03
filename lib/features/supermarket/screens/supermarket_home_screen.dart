@@ -206,7 +206,11 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
                 // Эга 2026-12-03 (UI/UX таклиф 1, 2, 3, 4→ҳамкор, 5, 7 маъқул): 1) «Озиқ-овқат» — катта карточка,
                 // қолган йўналишлар 2×2; 2) озиқ-овқат категориялари қатори; 3) «Бугунги нархлар»; 4) «AVA ҳамкори
                 // бўлинг!» (ҳамкор — ягона «Ҳамкор кабинети»); деҳқон карусели; 5) «Қайта харид» + «Ҳафталик сават».
-                _DepartmentsBlock(controller: _c, lang: lang, onOpen: _openDepartment),
+                // Кичик ёзувлар тизим шрифти 130 % да сўз ўртасида бўлинмасин (эга телефонида кўрилди) — 1.15 гача.
+                MediaQuery.withClampedTextScaling(
+                  maxScaleFactor: 1.15,
+                  child: _DepartmentsBlock(controller: _c, lang: lang, onOpen: _openDepartment),
+                ),
                 ..._foodCategoriesRow(context, lang),
                 ..._todayPrices(context, lang),
                 SmBecomePartnerBanner(state: _c.access.partnerState),
@@ -262,10 +266,12 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
         action: context.tr('all_categories'),
         onAction: () => _push(SmDepartmentScreen(controller: _c, department: food)),
       ),
-      SizedBox(
+      MediaQuery.withClampedTextScaling(
+        maxScaleFactor: 1.15,
+        child: SizedBox(
         key: const ValueKey('sm_home_categories'),
         // Расм 58 + 4 + ном 2 қатор (катта шрифтда ҳам сиғсин).
-        height: 66 + MediaQuery.textScalerOf(context).scale(11.5) * 1.15 * 2 + 4,
+        height: 66 + MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.15).scale(11.5) * 1.15 * 2 + 4,
         child: ListView.separated(
           scrollDirection: Axis.horizontal,
           itemCount: cats.length,
@@ -277,7 +283,7 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
               borderRadius: BorderRadius.circular(12),
               onTap: () => _push(SmMixedCategoryScreen(controller: _c, category: cat)),
               child: SizedBox(
-                width: 82,
+                width: 86,
                 child: Column(children: [
                   ClipOval(
                     child: SizedBox(
@@ -300,6 +306,7 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
           },
         ),
       ),
+      ),
       const SizedBox(height: 6),
     ];
   }
@@ -310,7 +317,9 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
     if (items.isEmpty) return const [];
     return [
       _SectionHeader(title: context.tr('sm_home_today_prices')),
-      SizedBox(
+      MediaQuery.withClampedTextScaling(
+        maxScaleFactor: 1.15,
+        child: SizedBox(
         key: const ValueKey('sm_home_today'),
         height: 176,
         child: ListView.separated(
@@ -331,6 +340,7 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
             );
           },
         ),
+      ),
       ),
       const SizedBox(height: 4),
     ];
@@ -826,8 +836,9 @@ class _PriceCard extends StatelessWidget {
                           TextSpan(
                               text: formatPrice(o.price),
                               style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: t.ink)),
+                          // Бирлик коди нотўғри бўлса (намуналарда «дона» матни) — витринадагидек фақат «сўм».
                           TextSpan(
-                              text: unit.isEmpty ? '' : ' /$unit', style: TextStyle(fontSize: 11, color: t.ink2)),
+                              text: unit.isEmpty ? ' $kCurrencySum' : ' /$unit', style: TextStyle(fontSize: 11, color: t.ink2)),
                         ]),
                         key: ValueKey('sm_today_price_${o.id}'),
                         maxLines: 1,

@@ -12,7 +12,6 @@ import '../supermarket_controller.dart';
 
 /// Супермаркет расмлари диск кешидан (CachedNetworkImage). Скриншот тестларида (path_provider плагини йўқ) —
 /// `false`: оддий Image.network.
-@visibleForTesting
 bool smDiskImageCache = true;
 
 /// Супермаркет илдиз маршрути номи — «Каталог» тугмаси шу ергача қайтаради.

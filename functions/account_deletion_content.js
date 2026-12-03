@@ -105,6 +105,36 @@ function createContentSteps({ db, admin, deleteStoragePrefix }) {
       },
     },
     {
+      name: 'close_sm_partner',
+      /**
+       * «AVA ҳамкори» (эга 2026-12-03 аудит): ҳамкор ҳужжати ҳолати 'deleted' ва шахсий майдонлари (Ф.И.Ш., манзил, харитадаги
+       * жой, телефон) тозаланади; маҳсулотлари каталогдан яширилади. Маҳсулот ҳужжатлари ва `history/v{n}` (оферта қабули —
+       * юридик далил) қолади: эски буюртмалар, чеклар ва ҳамкор тўлови ҳисоб-китоби уларга таянади (сотувчи id — молиявий калит).
+       */
+      async run({ identity }) {
+        const { partnerKeyOf } = require('./supermarket'); // кеч юклаш — айланма require бўлмасин
+        const c = { partners: 0, offers: 0 };
+        for (const id of uniq([identity.d12, identity.d9])) {
+          const ref = db.collection('sm_partners').doc(id);
+          const s = await ref.get();
+          if (s.exists && (s.data() || {}).status !== 'deleted') {
+            await ref.update({
+              status: 'deleted', statusReason: '', deletedAt: FV.serverTimestamp(), updatedAt: FV.serverTimestamp(),
+              ownerName: FV.delete(), address: FV.delete(), lat: FV.delete(), lng: FV.delete(), phone: FV.delete(),
+            });
+            c.partners += 1;
+          }
+          await eachDoc('platform_products', 'smPartnerKey', partnerKeyOf(id), async (d) => {
+            const x = d.data() || {};
+            if (x.smDeleted === true && x.smStatus === 'hidden') return;
+            await d.ref.update({ smDeleted: true, smPartnerLeft: true, smStatus: 'hidden', updatedAt: FV.serverTimestamp() });
+            c.offers += 1;
+          });
+        }
+        return c;
+      },
+    },
+    {
       name: 'release_ev_stations',
       /** Станция жамоат инфратузилмаси: қолади, фақат эга боғланиши олинади; яширилган бўлса қайта фаоллаштирилади. */
       async run({ identity, uid }) {

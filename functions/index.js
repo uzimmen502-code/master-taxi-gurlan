@@ -1318,7 +1318,11 @@ const COURIER_ORDER_LABELS = Object.freeze({
  */
 function orderCourierOrigin(od) {
   const p = Array.isArray(od && od.smPickups) ? od.smPickups.find((x) => x && Number.isFinite(Number(x.lat)) && Number.isFinite(Number(x.lng))) : null;
-  return p ? { lat: Number(p.lat), lng: Number(p.lng) } : { lat: Number(od && od.lat), lng: Number(od && od.lng) };
+  if (p) return { lat: Number(p.lat), lng: Number(p.lng) };
+  // Эга 2026-12-03: аниқ олиш нуқталари private/sm_pickups'да (харидор кўрмасин); радиус учун ~1 км яхлит нуқта.
+  const a = od && od.smOriginApprox;
+  if (a && Number.isFinite(Number(a.lat)) && Number.isFinite(Number(a.lng))) return { lat: Number(a.lat), lng: Number(a.lng) };
+  return { lat: Number(od && od.lat), lng: Number(od && od.lng) };
 }
 
 async function notifyCouriersOrderReady(orderId, order) {
@@ -5887,6 +5891,12 @@ exports.courierSubmitPayment = functions.https.onCall(async (data, context) => {
     if (guard.exists && isBusinessOrder(guard.data())) {
       throw new functions.https.HttpsError('failed-precondition',
           'USE_BUSINESS_COMPLETION', { code: 'USE_BUSINESS_COMPLETION' });
+    }
+    // AVA Супермаркет (эга 2026-12-03): харидор айтган 6 рақамли код — тўғри бўлмаса якунлаб бўлмайди
+    // (5 хато → 15 дақиқа қулф). Код талаб қилинмаган эски буюртма — аввалгидек.
+    const gd = guard.exists ? (guard.data() || {}) : {};
+    if (String(gd.subtype || '') === 'supermarket' && gd.smDeliveryCodeRequired === true) {
+      await supermarketApi.verifySmDeliveryCode({ orderId, code: data.deliveryCode, courierId });
     }
   }
   const tx = await runCourierSubmitTx({

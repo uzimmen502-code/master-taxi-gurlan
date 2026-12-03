@@ -129,8 +129,10 @@ function partnerActive(p) {
 
 /** Ҳамкор ҳолати клиентга (getSupermarketAccess): 'none' | 'active' | 'suspended' | 'offer_update' (янги версия). */
 function partnerAccessState(p) {
-  if (!p) return 'none';
+  if (!p || p.status === 'deleted') return 'none';
   if (p.status === 'suspended') return 'suspended';
+  // Ҳамкорликни ўзи тугатган (эга 2026-12-03) — қайта рўйхатдан ўтиши мумкин.
+  if (p.status === 'left') return 'left';
   return partnerActive(p) ? 'active' : 'offer_update';
 }
 
@@ -377,7 +379,31 @@ function partnerOrderView(orderId, od, partnerKey, msOf) {
   };
 }
 
+/**
+ * Ҳамкор тўлови ёзуви (private/partner_lines) — буюртма қаторлари ўзгаргач (тортиш, етишмовчилик, олиб ташлаш, алмаштириш)
+ * ЯКУНИЙ миқдор/суммани акс эттирсин (эга 2026-12-03 «тузат»: кейинги тақсимлаш нотўғри бўлмасин). Соф.
+ * Асл qty/total ЎЗГАРМАЙДИ (тарих); қўшилади: finalQty, finalTotal, removed?, substitutedBy?.
+ * Алмаштирилган янги қатор бу ерда ҚЎШИЛМАЙДИ (сотувчи/ставка керак) — чақирувчи [newLines] билан қўшади.
+ */
+function syncPartnerLines(plLines, orderLines) {
+  const order = Array.isArray(orderLines) ? orderLines : [];
+  return (Array.isArray(plLines) ? plLines : []).map((pl) => {
+    const l = order.find((x) => x && x.productId === pl.productId);
+    if (!l) {
+      const sub = order.find((x) => x && x.substitutedFrom && x.substitutedFrom.productId === pl.productId);
+      return { ...pl, finalQty: 0, finalTotal: 0, ...(sub ? { substitutedBy: sub.productId } : { removed: true }) };
+    }
+    if (l.removed) return { ...pl, finalQty: 0, finalTotal: 0, removed: true };
+    const finalQty = typeof l.actualQty === 'number' ? l.actualQty : (typeof l.qty === 'number' ? l.qty : pl.qty);
+    const finalTotal = Number.isInteger(l.finalTotal) ? l.finalTotal : (Number.isInteger(l.total) ? l.total : pl.total);
+    const out = { ...pl, finalQty, finalTotal };
+    delete out.removed;
+    return out;
+  });
+}
+
 module.exports = {
+  syncPartnerLines,
   buildPartnerParts, planPartReady, partnerOrderView, PART_READY_ORDER_STATUSES, FLOW_DOC, partnerFlowOf,
   LOW_STOCK_PCT_DEFAULT, stockTransition,
   PARTNERS, COMMISSION_DOC, COMMISSION_HISTORY, LEGAL_STATUSES, PARTNER_STATUSES, RATE_LEVELS, RATE_MAX_BPS,

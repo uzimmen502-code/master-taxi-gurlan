@@ -5,7 +5,7 @@
  */
 'use strict';
 // Эга 2026-12-01: таклифда камида 1 та расм мажбурий — тест таклифлари расм билан.
-const TEST_IMG = 'https://img.test/offer.jpg';
+const TEST_IMG = 'https://firebasestorage.googleapis.com/v0/b/demo.appspot.com/o/wholesale_products%2Foffer.jpg?alt=media&token=t'; // ҳамкор расми фақат AVA омборидан (эга 2026-12-03)
 const assert = require('assert');
 
 process.env.FIRESTORE_EMULATOR_HOST = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:18080';

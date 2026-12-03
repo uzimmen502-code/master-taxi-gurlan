@@ -4,7 +4,7 @@
  *   firebase emulators:exec --only firestore --project demo-sm-partners "node test/sm_partners_cf.test.js"
  */
 'use strict';
-const TEST_IMG = 'https://img.test/offer.jpg';
+const TEST_IMG = 'https://firebasestorage.googleapis.com/v0/b/demo.appspot.com/o/wholesale_products%2Foffer.jpg?alt=media&token=t'; // ҳамкор расми фақат AVA омборидан (эга 2026-12-03)
 const assert = require('assert');
 
 process.env.FIRESTORE_EMULATOR_HOST = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:18451';
@@ -213,8 +213,12 @@ async function main() {
     ordId = o.orderId;
     const od = await get(`orders/${ordId}`);
     assert.deepStrictEqual([od.status, od.smParts.length, od.smPartsReady, od.smPartnerKeys.length], ['new', 2, 0, 2]);
-    assert.deepStrictEqual(od.smPickups.map((p) => [p.label, p.address, p.itemsCount]).sort(), [['Олтин Шоли ф/х', 'Навбаҳор МФЙ, 5-уй', 1], ['Ферма ММ', 'Навбаҳор МФЙ, 5-уй', 1]].sort());
-    assert.strictEqual(JSON.stringify(od.smParts).includes(P1) || JSON.stringify(od.smPickups).includes(P1), false, 'ҳамкор телефони оммавий ҳужжатда йўқ');
+    // Эга 2026-12-03: олиш нуқталари харидорга кўринмасин — private/sm_pickups; буюртмада фақат сони ва ~1 км нуқта.
+    const pk = (await get(`orders/${ordId}/private/sm_pickups`)).pickups;
+    assert.deepStrictEqual(pk.map((p) => [p.label, p.address, p.itemsCount]).sort(), [['Олтин Шоли ф/х', 'Навбаҳор МФЙ, 5-уй', 1], ['Ферма ММ', 'Навбаҳор МФЙ, 5-уй', 1]].sort());
+    assert.deepStrictEqual([od.smPickups, od.smPickupCount, od.smOriginApprox], [undefined, 2, { lat: 41.84, lng: 60.39 }]);
+    assert.strictEqual(JSON.stringify(od.smParts).includes(P1) || JSON.stringify(pk).includes(P1), false, 'ҳамкор телефони йўқ');
+    assert.strictEqual(JSON.stringify(od).includes('Навбаҳор МФЙ'), false, 'ҳамкор манзили харидор ўқийдиган ҳужжатда йўқ');
     const news = (await db.collection('admin_news').where('source', '==', 'sm_partner_order').where('orderId', '==', ordId).get()).docs.map((d) => d.data().targetUserId).sort();
     assert.deepStrictEqual(news, [P1, P2].sort());
     // Тортиладиган маҳсулот (картошка) — авто «Тайёр» кутмайди (R11).
@@ -354,7 +358,163 @@ async function main() {
     await expectCode(call('adminSetSmPartnerFlow', { lowStockPct: 95 }, ADMIN), 'INVALID_REQUEST');
     const f = await call('adminSetSmPartnerFlow', { lowStockPct: 30 }, ADMIN);
     assert.deepStrictEqual([f.lowStockPct, f.autoReady], [30, true]);
+    assert.deepStrictEqual([(await get(`platform_products/${a.productId}`)).stock, (await get(`platform_products/${a.productId}`)).smStatus], [0, 'out_of_stock'],
+      'эга 2026-12-03 аудит: «қолмаган» — таклиф қолдиғи ҳам 0, бошқалар буюртма бермайди');
     await call('adminSetSupermarketPartnerAutoApprove', { enabled: false }, ADMIN);
+  });
+
+  // ══════════ Эга 2026-12-03: харидор оқими ва ҳамкор тузатишлари ══════════
+  const COURIER = '998914000001';
+  await db.doc(`users/${COURIER}`).set({ role: 'user', accountId: 'acc_c1', bonusBalance: 0 });
+  await db.doc('provider_capabilities/acc_c1').set({ identity: { accountId: 'acc_c1', primaryUid: COURIER }, courier: { active: true }, status: { courier: 'approved' } });
+  const toArrived = async (oid) => {
+    await db.doc(`orders/${oid}`).update({ status: 'in_delivery', fulfillmentStatus: 'arrived', courierId: COURIER, deliveryRouteId: `r_${oid}` });
+    await db.doc(`delivery_routes/r_${oid}`).set({ courierId: COURIER, status: 'active', orders: [oid], currentIndex: 0 });
+  };
+  const submit = (oid, deliveryCode) => call('courierSubmitPayment', { orderId: oid, courierPhone: COURIER, lines: [], ...(deliveryCode !== undefined ? { deliveryCode } : {}) }, COURIER);
+
+  await check('R16 нарх ошди: харидор кўрган нархдан қиммат — PRICE_CHANGED (жимгина ечилмайди); арзонлашса — арзон нархда; seenPrice йўқ (эски клиент) — аввалгидек', async () => {
+    await call('adminSetSupermarketPartnerAutoApprove', { enabled: true }, ADMIN);
+    const a = await call('partnerUpsertSupermarketOffer', { sku: 'un-price', offer: OFFER('flour', 9000) }, P1);
+    await call('partnerUpsertSupermarketOffer', { sku: 'un-price', offer: OFFER('flour', 9500) }, P1);
+    await expectCode(call('placeSupermarketOrder', order('req-price-up01', [{ productId: a.productId, qty: 1, seenPrice: 9000 }]), BUYER), 'PRICE_CHANGED');
+    const cheaper = await call('placeSupermarketOrder', order('req-price-dn01', [{ productId: a.productId, qty: 1, seenPrice: 9900 }]), BUYER);
+    assert.strictEqual(cheaper.itemsTotal, 9500, 'арзон (жорий) нарх');
+    const legacy = await call('placeSupermarketOrder', order('req-price-lg01', [{ productId: a.productId, qty: 1 }]), BUYER);
+    assert.strictEqual(legacy.itemsTotal, 9500);
+  });
+
+  let codeOrder;
+  await check('R17 топшириш коди: харидор олади, бегона — рад; курьер кодсиз/нотўғри — рад; тўғри — етказилди; 5 хато — қулф', async () => {
+    const a = await call('partnerUpsertSupermarketOffer', { sku: 'un-code', offer: OFFER('flour', 9000) }, P1);
+    const o = await call('placeSupermarketOrder', order('req-code-0001', [{ productId: a.productId, qty: 1 }]), BUYER);
+    codeOrder = o.orderId;
+    const od = await get(`orders/${codeOrder}`);
+    assert.strictEqual(od.smDeliveryCodeRequired, true);
+    assert.strictEqual(JSON.stringify(od).includes((await get(`orders/${codeOrder}/private/sm_delivery`)).secret), false, 'сир буюртмада йўқ');
+    const { code } = await call('smGetDeliveryCode', { orderId: codeOrder }, BUYER);
+    assert.match(code, /^\d{6}$/);
+    await assert.rejects(call('smGetDeliveryCode', { orderId: codeOrder }, FAR), (e) => e.code === 'permission-denied');
+    await toArrived(codeOrder);
+    await expectCode(submit(codeOrder), 'DELIVERY_CODE_REQUIRED');
+    const wrong = String((Number(code) + 1) % 1000000).padStart(6, '0');
+    await expectCode(submit(codeOrder, wrong), 'DELIVERY_CODE_INVALID');
+    assert.strictEqual((await get(`orders/${codeOrder}/private/sm_delivery`)).fails, 1);
+    const r = await submit(codeOrder, code);
+    assert.strictEqual(r.ok, true);
+    assert.deepStrictEqual([(await get(`orders/${codeOrder}`)).status, (await get(`orders/${codeOrder}`)).fulfillmentStatus], ['delivered', 'completed']);
+    assert.strictEqual((await call('smGetDeliveryCode', { orderId: codeOrder }, BUYER)).code, null, 'етказилгандан кейин код кўрсатилмайди');
+    // Қулф: 5 хато.
+    const o2 = await call('placeSupermarketOrder', order('req-code-0002', [{ productId: a.productId, qty: 1 }]), BUYER);
+    await toArrived(o2.orderId);
+    const c2 = (await call('smGetDeliveryCode', { orderId: o2.orderId }, BUYER)).code;
+    const w2 = String((Number(c2) + 7) % 1000000).padStart(6, '0');
+    for (let i = 0; i < 4; i += 1) await expectCode(submit(o2.orderId, w2), 'DELIVERY_CODE_INVALID');
+    await expectCode(submit(o2.orderId, w2), 'DELIVERY_CODE_LOCKED');
+    await expectCode(submit(o2.orderId, c2), 'DELIVERY_CODE_LOCKED', 'қулф вақтида тўғри код ҳам ўтмайди');
+    // Эски буюртма (код талаб қилинмаган) — кодсиз якунланади (26-банд).
+    const o3 = await call('placeSupermarketOrder', order('req-code-0003', [{ productId: a.productId, qty: 1 }]), BUYER);
+    await db.doc(`orders/${o3.orderId}`).update({ smDeliveryCodeRequired: admin.firestore.FieldValue.delete() });
+    await toArrived(o3.orderId);
+    assert.strictEqual((await submit(o3.orderId)).ok, true);
+  });
+
+  await check('R18 совға: олувчи AVA фойдаланувчиси бўлмаса — GIFT_RECIPIENT_NOT_USER; бўлса — у ҳам кодни кўради', async () => {
+    const a = await call('partnerUpsertSupermarketOffer', { sku: 'un-gift', offer: OFFER('flour', 9000) }, P1);
+    const gift = (phone) => ({ recipientName: 'Онам', recipientPhone: phone, message: 'Табриклайман' });
+    await expectCode(call('placeSupermarketOrder', { ...order('req-gift-0001', [{ productId: a.productId, qty: 1 }]), gift: gift('998919999999') }, BUYER), 'GIFT_RECIPIENT_NOT_USER');
+    const o = await call('placeSupermarketOrder', { ...order('req-gift-0002', [{ productId: a.productId, qty: 1 }]), gift: gift(FAR) }, BUYER);
+    assert.match((await call('smGetDeliveryCode', { orderId: o.orderId }, FAR)).code, /^\d{6}$/);
+  });
+
+  await check('R19 тортиш: харидорга якуний сумма + қайтим хабари (бир марта); ҳамкор тўлови ёзуви якуний миқдор/суммада', async () => {
+    const w = await call('partnerUpsertSupermarketOffer', { sku: 'kart-w2', offer: OFFER('potato', 10000) }, P2);
+    const o = await call('placeSupermarketOrder', order('req-weigh-n01', [{ productId: w.productId, qty: 2 }]), BUYER);
+    await call('partnerMarkSupermarketPartReady', { orderId: o.orderId, weights: [{ productId: w.productId, actualQty: 1.5 }] }, P2);
+    const news = (await db.collection('admin_news').where('source', '==', 'supermarket_weighed').where('orderId', '==', o.orderId).get()).docs.map((d) => d.data());
+    assert.strictEqual(news.length, 1);
+    const od = await get(`orders/${o.orderId}`);
+    assert.ok(news[0].body.includes(String(od.total).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')) && /қайтарилди/.test(news[0].body), news[0].body);
+    const pl = (await get(`orders/${o.orderId}/private/partner_lines`)).lines[0];
+    assert.deepStrictEqual([pl.qty, pl.total, pl.finalQty, pl.finalTotal], [2, 20000, 1.5, 15000]);
+  });
+
+  await check('R20 ҳамкор: «янги» артикул мавжудни устидан ёзмайди (SKU_EXISTS); ташқи расм — рад; миқдорни ўзгартирмаса — сотилгани тикланмайди', async () => {
+    await expectCode(call('partnerUpsertSupermarketOffer', { sku: 'un-code', offer: OFFER('flour', 1), createOnly: true }, P1), 'SKU_EXISTS');
+    await expectCode(call('partnerUpsertSupermarketOffer', { sku: 'un-ext', offer: { ...OFFER('flour'), imageUrl: 'https://evil.example/x.jpg' } }, P1), 'IMAGE_URL_INVALID');
+    const a = await call('partnerUpsertSupermarketOffer', { sku: 'un-stock', offer: { ...OFFER('flour', 9000), stock: 10 } }, P1);
+    await call('placeSupermarketOrder', order('req-stock-0001', [{ productId: a.productId, qty: 3 }]), BUYER);
+    assert.strictEqual((await get(`platform_products/${a.productId}`)).stock, 7);
+    await call('partnerUpsertSupermarketOffer', { sku: 'un-stock', offer: { ...OFFER('flour', 9100), stock: 10 }, stockSeen: 10 }, P1);
+    assert.deepStrictEqual([(await get(`platform_products/${a.productId}`)).stock, (await get(`platform_products/${a.productId}`)).price], [7, 9100], 'кўрилган миқдор ўзгармаган — жорий 7 сақланди');
+    await call('partnerUpsertSupermarketOffer', { sku: 'un-stock', offer: { ...OFFER('flour', 9100), stock: 25 }, stockSeen: 10 }, P1);
+    assert.strictEqual((await get(`platform_products/${a.productId}`)).stock, 25, 'ҳамкор янги миқдор киритди');
+    await call('partnerUpsertSupermarketOffer', { sku: 'un-stock', offer: { ...OFFER('flour', 9100), stock: 0 } }, P1);
+    assert.strictEqual((await get(`platform_products/${a.productId}`)).smStatus, 'out_of_stock', '0 — «фаол» бўлиб қолмайди');
+  });
+
+  await check('R21 қайта текширув: қўлда режимда тасдиқланган маҳсулот номи/расми ўзгарса — «текширувда»; фақат нарх — ўзгармайди', async () => {
+    const a = await call('partnerUpsertSupermarketOffer', { sku: 'un-mod', offer: OFFER('flour', 9000) }, P1);
+    await call('adminSetSupermarketPartnerAutoApprove', { enabled: false }, ADMIN);
+    await call('partnerUpsertSupermarketOffer', { sku: 'un-mod', offer: OFFER('flour', 9300) }, P1);
+    assert.deepStrictEqual([(await get(`platform_products/${a.productId}`)).smModeration, (await get(`platform_products/${a.productId}`)).smStatus], ['approved', 'active']);
+    await call('partnerUpsertSupermarketOffer', { sku: 'un-mod', offer: { ...OFFER('flour', 9300), name: 'Бошқа ном ун' } }, P1);
+    assert.deepStrictEqual([(await get(`platform_products/${a.productId}`)).smModeration, (await get(`platform_products/${a.productId}`)).smStatus], ['pending', 'hidden']);
+    await call('adminSetSupermarketPartnerAutoApprove', { enabled: true }, ADMIN);
+  });
+
+  await check('R22 ўчириш: каталогдан ва ҳамкор рўйхатидан йўқолади, ҳужжат қолади, буюртма бериб бўлмайди; такрор — идемпотент', async () => {
+    const a = await call('partnerUpsertSupermarketOffer', { sku: 'un-del', offer: OFFER('flour', 9000) }, P1);
+    const r = await call('partnerDeleteSupermarketOffer', { sku: 'un-del' }, P1);
+    assert.strictEqual(r.already, false);
+    assert.strictEqual((await call('partnerDeleteSupermarketOffer', { sku: 'un-del' }, P1)).already, true);
+    const d = await get(`platform_products/${a.productId}`);
+    assert.deepStrictEqual([d.smDeleted, d.smStatus], [true, 'hidden']);
+    assert.strictEqual((await call('partnerListSupermarketOffers', {}, P1)).offers.some((o) => o.productId === a.productId), false);
+    await expectCode(call('placeSupermarketOrder', order('req-del-00001', [{ productId: a.productId, qty: 1 }]), BUYER), 'PRODUCT_UNAVAILABLE');
+    await assert.rejects(call('partnerDeleteSupermarketOffer', { sku: 'un-del' }, P2), (e) => e.code === 'permission-denied');
+  });
+
+  await check('R23 тўхтатилган ҳамкор: яшириш ярим қолса ҳам буюртма рад; жараёндаги буюртмасини «Тайёр» қила олади; қайта чақирув яширишни тугатади', async () => {
+    const a = await call('partnerUpsertSupermarketOffer', { sku: 'un-susp', offer: OFFER('flour', 9000) }, P1);
+    const o = await call('placeSupermarketOrder', order('req-susp-0001', [{ productId: a.productId, qty: 1 }]), BUYER);
+    await call('adminSetSmPartnerStatus', { partnerId: P1, status: 'suspended', reason: 'Сифат шикояти' }, ADMIN);
+    await db.doc(`platform_products/${a.productId}`).update({ smStatus: 'active', smPartnerSuspended: false }); // яшириш «ярим қолди»
+    await expectCode(call('placeSupermarketOrder', order('req-susp-0002', [{ productId: a.productId, qty: 1 }]), BUYER), 'PRODUCT_UNAVAILABLE');
+    const r = await call('partnerMarkSupermarketPartReady', { orderId: o.orderId }, P1);
+    assert.ok(['accepted', 'ready'].includes(r.status), 'бажарилмаган буюртма охирига етказилади (оферта 9)');
+    await call('adminSetSmPartnerStatus', { partnerId: P1, status: 'suspended', reason: 'Сифат шикояти' }, ADMIN);
+    assert.strictEqual((await get(`platform_products/${a.productId}`)).smStatus, 'hidden', 'қайта чақирув — яшириш тугади');
+    assert.strictEqual((await call('partnerGetSmRegistration', {}, P1)).partner.statusReason, 'Сифат шикояти');
+    await call('adminSetSmPartnerStatus', { partnerId: P1, status: 'active' }, ADMIN);
+  });
+
+  await check('R24 ҳамкорликдан чиқиш: бажарилмаган буюртма бўлса — рад; бўлмаса — left, маҳсулотлар яширилади; қайта рўйхат — тикланади', async () => {
+    const a = await call('partnerUpsertSupermarketOffer', { sku: 'kart-leave', offer: OFFER('potato', 8000) }, P2);
+    const o = await call('placeSupermarketOrder', order('req-leave-0001', [{ productId: a.productId, qty: 1 }]), BUYER);
+    await expectCode(call('partnerLeaveSupermarket', {}, P2), 'PARTNER_HAS_ACTIVE_ORDERS');
+    const key2 = (await get(`orders/${o.orderId}`)).smPartnerKeys[0];
+    for (const d of (await db.collection('orders').where('smPartnerKeys', 'array-contains', key2).get()).docs) await d.ref.update({ status: 'cancelled' });
+    const l = await call('partnerLeaveSupermarket', {}, P2);
+    assert.strictEqual(l.changed, true);
+    assert.strictEqual((await call('partnerLeaveSupermarket', {}, P2)).changed, false);
+    assert.deepStrictEqual([(await get(`sm_partners/${P2}`)).status, (await get(`platform_products/${a.productId}`)).smStatus], ['left', 'hidden']);
+    assert.strictEqual((await call('getSupermarketAccess', {}, P2)).partnerState, 'left');
+    await expectCode(call('partnerUpsertSupermarketOffer', { sku: 'kart-leave', offer: OFFER('potato') }, P2), 'PARTNER_LEFT');
+    await register(P2, REG({ directions: ['food', 'household_chem'] }));
+    assert.strictEqual((await get(`platform_products/${a.productId}`)).smStatus, 'active', 'қайтгач — тикланди');
+  });
+
+  await check('R25 рўйхатдан ўтиш саҳифаси: туман номаълум — «очилмаган» ёзуви йўқ (null); танланган туман бўйича жавоб', async () => {
+    const NEW = '998913000009';
+    await db.doc(`users/${NEW}`).set({ role: 'user' });
+    assert.strictEqual((await call('partnerGetSmRegistration', {}, NEW)).supermarketOpen, null);
+    assert.strictEqual((await call('partnerGetSmRegistration', { districtId: 'gurlan' }, NEW)).supermarketOpen, true);
+    await db.doc('config/module_defaults').set({ enforce: true, modules: { supermarket: 'hidden' } });
+    moduleGate.resetCache();
+    assert.strictEqual((await call('partnerGetSmRegistration', { districtId: 'gurlan' }, NEW)).supermarketOpen, false);
+    await db.doc('config/module_defaults').set({ enforce: true, modules: { supermarket: 'enabled' } });
+    moduleGate.resetCache();
   });
 
   const failed = results.filter((x) => !x).length;

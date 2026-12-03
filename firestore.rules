@@ -1863,8 +1863,25 @@ service cloud.firestore {
       // айтади) ва админ; мижоз ва курьер ўқимайди.
       // `private/courier_payout` — супермаркет курьер тўлови нусхаси + «тўланди» белгиси (ИЧКИ харажат, 14-банд):
       // фақат админ ўқийди; ёзиш фақат CF. private/partner_lines — ҳамкор қаторлари (эга 2026-11-28) — фақат админ.
+      // AVA Супермаркет (эга 2026-12-03): `private/sm_delivery` — топшириш коди сири (фақат админ; харидор кодни callable
+      // орқали олади); `private/sm_pickups` — ҳамкор олиш нуқталари (харидор кўрмасин) — фақат админ ва шу буюртма
+      // фаол маршрутидаги курьер. Тест: functions/test/sm_flow_rules.test.js
+      function isActiveRouteCourierOfParentOrder() {
+        let me = userDocIdFromPhoneToken();
+        let od = restaurantOrderParent();
+        let routeId = od.get('deliveryRouteId', '');
+        let routePath = /databases/$(database)/documents/delivery_routes/$(routeId);
+        return me != ''
+            && routeId is string && routeId != ''
+            && phoneDocIdsMatch(me, string(od.get('courierId', '')))
+            && exists(routePath)
+            && get(routePath).data.get('status', '') in ['ready', 'active']
+            && phoneDocIdsMatch(me, string(get(routePath).data.get('courierId', '')));
+      }
       match /private/{doc} {
-        allow read: if isAdmin() || (doc != 'courier_payout' && doc != 'partner_lines' && ((
+        allow read: if isAdmin()
+            || (doc == 'sm_pickups' && isActiveRouteCourierOfParentOrder())
+            || (doc != 'courier_payout' && doc != 'partner_lines' && doc != 'sm_delivery' && doc != 'sm_pickups' && ((
             isAuth()
             && restaurantOrderParent().get('restaurantId', '') != ''
             && isRestaurantMember(restaurantOrderParent().get('restaurantId', ''))
@@ -2250,7 +2267,11 @@ service cloud.firestore {
           && docId != 'courier_service_fee'
           && (docId != 'supermarket' || isAdmin())
           && (docId != 'sm_farmer_direct' || isAdmin())
-          && (docId != 'birthday_prompt' || isAdmin());
+          && (docId != 'birthday_prompt' || isAdmin())
+          // `sm_commission` (ҳамкор ставкалари — калитлар ҳамкор телефонлари) ва `sm_partner_flow` (эга 2026-12-03 аудит):
+          // илова ўқимайди, админ ҳам CF орқали (adminGetSmCommission / adminListSmPartners). Тест: sm_flow_rules.test.js
+          && docId != 'sm_commission'
+          && docId != 'sm_partner_flow';
       // `sm_farmer_direct` («Гуруч — деҳқондан», эга 2026-11-29) — testerIds (телефонлар) + AVA хизмат ҳақи (тариф, 9-банд):
       // мижоз ўқимайди (`getSupermarketAccess.farmerDirect`), ёзиш фақат CF `adminSetSmFarmerDirectSettings` (версия + admin_audit).
       // `supermarket` — testerIds (телефонлар): мижоз ўқимайди (`getSupermarketAccess`), админ ўқийди; ёзиш фақат CF.
@@ -2279,6 +2300,9 @@ service cloud.firestore {
           && docId != 'supermarket'
           && docId != 'sm_farmer_direct'
           && docId != 'birthday_prompt'
+          // Ёзиш фақат CF (версия қулфи + тарих + admin_audit): adminSetSmCommissionRates / adminSetSmPartnerFlow.
+          && docId != 'sm_commission'
+          && docId != 'sm_partner_flow'
           && (docId != 'anomaly_settings' || isSuperAdmin())
           // Moderatsiya rejimlari (AVTO/QO'LDA, `*AutoApprove`) — faqat CF `adminSetModerationMode` (+ eski
           // `adminSet*AutoApprove`) audit bilan yozadi (ega 2026-11-28, audit C-1, 41-band). Ro'yxat =

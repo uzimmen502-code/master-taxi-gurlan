@@ -1,0 +1,134 @@
+/**
+ * AVA Супермаркет — харидор оқими ва ҳамкор тузатишлари (эга 2026-12-03) соф қоидалари:
+ * топшириш коди, ҳамкор тўлови ёзуви синхрони, ҳамкор ҳолати (left/deleted), ҳамкор расми фақат AVA омборидан.
+ *   node test/sm_flow_pure.test.js
+ */
+'use strict';
+const assert = require('assert');
+const C = require('../sm_delivery_code');
+const P = require('../sm_partners');
+const S = require('../supermarket');
+
+const results = [];
+const check = (name, fn) => {
+  try { fn(); results.push(true); console.log(`PASS - ${name}`); } catch (e) {
+    results.push(false); console.log(`FAIL - ${name} :: ${e.message}`);
+  }
+};
+const canon = (p) => { const d = String(p || '').replace(/\D/g, ''); return d.length === 9 ? `998${d}` : d; };
+
+check('F1 код: 6 рақам, детерминистик, буюртма ва сирга боғлиқ', () => {
+  const s = 'a'.repeat(32);
+  const c = C.deliveryCodeFor('ord123456', s);
+  assert.match(c, /^\d{6}$/);
+  assert.strictEqual(C.deliveryCodeFor('ord123456', s), c);
+  assert.notStrictEqual(C.deliveryCodeFor('ord123457', s), c, 'бошқа буюртма — бошқа код');
+  assert.notStrictEqual(C.deliveryCodeFor('ord123456', 'b'.repeat(32)), c, 'бошқа сир — бошқа код');
+  assert.match(C.newDeliverySecret(), /^[0-9a-f]{32}$/);
+  assert.notStrictEqual(C.newDeliverySecret(), C.newDeliverySecret());
+});
+
+check('F2 кодни текшириш: тўғри / бўшлиқ-чизиқча билан / нотўғри / бўш / сирсиз', () => {
+  const s = C.newDeliverySecret();
+  const c = C.deliveryCodeFor('o1xxxx', s);
+  assert.strictEqual(C.verifyDeliveryCode('o1xxxx', s, c), true);
+  assert.strictEqual(C.verifyDeliveryCode('o1xxxx', s, `${c.slice(0, 3)} ${c.slice(3)}`), true);
+  assert.strictEqual(C.verifyDeliveryCode('o1xxxx', s, `${c.slice(0, 3)}-${c.slice(3)}`), true);
+  const wrong = String((Number(c) + 1) % 1000000).padStart(6, '0');
+  assert.strictEqual(C.verifyDeliveryCode('o1xxxx', s, wrong), false);
+  assert.strictEqual(C.verifyDeliveryCode('o1xxxx', s, ''), false);
+  assert.strictEqual(C.verifyDeliveryCode('o1xxxx', s, null), false);
+  assert.strictEqual(C.verifyDeliveryCode('o1xxxx', s, '12345'), false, '5 рақам');
+  assert.strictEqual(C.verifyDeliveryCode('o1xxxx', '', c), false, 'сир йўқ');
+});
+
+check('F3 хато уринишлар: 5-чисида 15 дақиқа қулф; муддат ўтгач ҳисоб нолдан', () => {
+  const now = 1_000_000_000_000;
+  let d = {};
+  for (let i = 1; i <= 4; i += 1) {
+    d = C.registerFailedCodeAttempt(d, now);
+    assert.strictEqual(d.fails, i);
+    assert.strictEqual(d.lockedUntil, null);
+  }
+  d = C.registerFailedCodeAttempt(d, now);
+  assert.strictEqual(d.fails, 5);
+  assert.strictEqual(d.lockedUntil.getTime(), now + 15 * 60000);
+  assert.strictEqual(C.codeLockRemainingMs(d, now + 60000), 14 * 60000);
+  assert.strictEqual(C.codeLockRemainingMs(d, now + 15 * 60000), 0, 'чегара: айнан 15 дақиқада очилади');
+  const after = C.registerFailedCodeAttempt(d, now + 16 * 60000);
+  assert.strictEqual(after.fails, 1, 'қулф ўтгач — ҳисоб нолдан');
+});
+
+check('F4 кодни ким кўради: харидор, совға олувчи (9/12 хонали), бегона — йўқ', () => {
+  const od = { userPhone: '998901112233', gift: { recipientPhone: '998907778899' } };
+  assert.strictEqual(C.codeViewerRole(od, '998901112233', canon), 'buyer');
+  assert.strictEqual(C.codeViewerRole(od, '901112233', canon), 'buyer');
+  assert.strictEqual(C.codeViewerRole(od, '998907778899', canon), 'recipient');
+  assert.strictEqual(C.codeViewerRole(od, '998900000000', canon), null);
+  assert.strictEqual(C.codeViewerRole({ userPhone: '998901112233' }, '', canon), null);
+});
+
+check('F5 ҳамкор тўлови ёзуви: тортиш → якуний миқдор/сумма; асл qty/total сақланади', () => {
+  const pl = [{ productId: 'a', partnerKey: 'k1', qty: 2, total: 20000 }, { productId: 'b', partnerKey: 'k1', qty: 1, total: 5000 }];
+  const lines = [
+    { productId: 'a', qty: 2, total: 20000, weighed: true, actualQty: 1.8, finalTotal: 18000 },
+    { productId: 'b', qty: 1, total: 5000 },
+  ];
+  const r = P.syncPartnerLines(pl, lines);
+  assert.deepStrictEqual(r.map((x) => [x.productId, x.qty, x.total, x.finalQty, x.finalTotal]), [['a', 2, 20000, 1.8, 18000], ['b', 1, 5000, 1, 5000]]);
+});
+
+check('F6 ҳамкор тўлови ёзуви: олинган — 0; камайтирилган — янги миқдор; алмаштирилган — substitutedBy', () => {
+  const pl = [{ productId: 'a', qty: 2, total: 20000 }, { productId: 'b', qty: 3, total: 9000 }, { productId: 'c', qty: 1, total: 7000 }];
+  const lines = [
+    { productId: 'a', qty: 2, total: 20000, removed: { reason: 'shortage' } },
+    { productId: 'b', qty: 2, total: 6000, reducedFrom: { qty: 3, total: 9000 } },
+    { productId: 'x', qty: 1, total: 6500, substitutedFrom: { productId: 'c' } },
+  ];
+  const r = P.syncPartnerLines(pl, lines);
+  assert.deepStrictEqual(r[0], { productId: 'a', qty: 2, total: 20000, finalQty: 0, finalTotal: 0, removed: true });
+  assert.deepStrictEqual([r[1].finalQty, r[1].finalTotal, r[1].removed], [2, 6000, undefined]);
+  assert.deepStrictEqual([r[2].finalQty, r[2].finalTotal, r[2].substitutedBy], [0, 0, 'x']);
+  assert.deepStrictEqual(P.syncPartnerLines(null, lines), []);
+});
+
+check('F7 ҳамкор ҳолати: left — қайта рўйхат; deleted — none; suspended — ўзгармаган', () => {
+  const acc = { offerVersion: P.PARTNER_OFFER_VERSION };
+  assert.strictEqual(P.partnerAccessState({ status: 'left', acceptance: acc }), 'left');
+  assert.strictEqual(P.partnerAccessState({ status: 'deleted', acceptance: acc }), 'none');
+  assert.strictEqual(P.partnerAccessState({ status: 'suspended', acceptance: acc }), 'suspended');
+  assert.strictEqual(P.partnerAccessState({ status: 'active', acceptance: acc }), 'active');
+  assert.strictEqual(P.partnerActive({ status: 'left', acceptance: acc }), false);
+});
+
+check('F8 ҳамкор расми: фақат firebasestorage.googleapis.com (https); ташқи/http/бузуқ — рад', () => {
+  assert.strictEqual(S.ownStorageUrl('https://firebasestorage.googleapis.com/v0/b/x/o/a.jpg?alt=media&token=t'), true);
+  assert.strictEqual(S.ownStorageUrl('https://evil.example.com/a.jpg'), false);
+  assert.strictEqual(S.ownStorageUrl('http://firebasestorage.googleapis.com/v0/b/x/o/a.jpg'), false);
+  assert.strictEqual(S.ownStorageUrl('https://firebasestorage.googleapis.com.evil.com/a.jpg'), false);
+  assert.strictEqual(S.ownStorageUrl('not a url'), false);
+  assert.ok(S.OFFER_CONTENT_KEYS.includes('imageUrls') && !S.OFFER_CONTENT_KEYS.includes('price') && !S.OFFER_CONTENT_KEYS.includes('stock'),
+    'нарх/миқдор ўзгариши қайта текширувга юбормайди');
+});
+
+check('F9 хабарлар: янги кодлар 3 тилда', () => {
+  for (const code of ['GIFT_RECIPIENT_NOT_USER', 'DELIVERY_CODE_REQUIRED', 'DELIVERY_CODE_INVALID', 'DELIVERY_CODE_LOCKED',
+    'SKU_EXISTS', 'PARTNER_HAS_ACTIVE_ORDERS', 'PARTNER_LEFT', 'IMAGE_URL_INVALID']) {
+    const m = S.messagesOf(code);
+    assert.ok(m.uz_Cyrl && m.uz_Latn && m.ru && m.uz_Cyrl !== S.messagesOf('INTERNAL').uz_Cyrl, code);
+  }
+});
+
+check('F10 «умуман қолмаган»: олиб ташлаш/алмаштиришда эски маҳсулот омборга қайтмайди; қисман (N>0) — аввалгидек', () => {
+  const line = (avail) => ({ productId: 'milk', name: 'Сут', price: 10000, qty: 2, total: 20000, qtyStep: 1, shortage: { state: 'pending', availableQty: avail, substitutes: [] } });
+  const other = { productId: 'bread', name: 'Нон', price: 3000, qty: 1, total: 3000, qtyStep: 1 };
+  const base = { productId: 'milk', offerId: null, qty: null, offerData: null, feeBp: 200, hold: 10, actor: 'u', nowMs: 1 };
+  const none = S.applyShortageChoice([line(0), other], { ...base, choice: 'remove' });
+  assert.deepStrictEqual(none.stockDeltas, {});
+  const some = S.applyShortageChoice([line(1), other], { ...base, choice: 'remove' });
+  assert.deepStrictEqual(some.stockDeltas, { milk: 2000 });
+});
+
+const failed = results.filter((x) => !x).length;
+console.log(`\n${results.length - failed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

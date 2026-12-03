@@ -33,6 +33,8 @@ const moduleGate = require('./module_gate');
 const moderationModes = require('./moderation_modes');
 // «AVA ҳамкори» (эга 2026-12-03): рўйхатдан ўтиш, оферта, воситачилик ҳақи ставкалари — соф қоидалар.
 const smPartners = require('./sm_partners');
+// Топшириш коди (эга 2026-12-03) — соф ёрдамчилар.
+const smDeliveryCode = require('./sm_delivery_code');
 // Байрам саватчаси (эга 2026-11-26) — holiday.js бу модулни талаб қилади, шунинг учун кеч юкланади (айланма require йўқ).
 let holidayMod = null;
 const hol = () => holidayMod || (holidayMod = require('./holiday'));
@@ -213,6 +215,15 @@ const MSG = Object.freeze({
   OFFER_VERSION_CHANGED: ['Оферта матни янгиланган. Янги матнни ўқиб, қайта тасдиқланг.', "Oferta matni yangilangan. Yangi matnni öqib, qayta tasdiqlang.", 'Текст оферты обновлён. Прочитайте новый текст и подтвердите снова.'],
   CONTRACT_SUSPENDED: ['Шартномангиз AVA томонидан тўхтатилган. Админ билан боғланинг.', "Şartnomangiz AVA tomonidan töxtatilgan. Admin bilan boğlaning.", 'Ваш договор приостановлен AVA. Свяжитесь с администратором.'],
   SELLER_NOT_FOUND: ['Сотувчи топилмади ёки тасдиқланмаган.', "Sotuvçi topilmadi yoki tasdiqlanmagan.", 'Продавец не найден или не одобрен.'],
+  // Эга 2026-12-03: харидор оқими ва ҳамкор тузатишлари.
+  GIFT_RECIPIENT_NOT_USER: ['Бу рақам AVA\'да рўйхатдан ўтмаган. Совға фақат AVA фойдаланувчисига юборилади.', "Bu raqam AVA'da röyxatdan ötmagan. Sovğa faqat AVA foydalanuvçisiga yuboriladi.", 'Этот номер не зарегистрирован в AVA. Подарок можно отправить только пользователю AVA.'],
+  DELIVERY_CODE_REQUIRED: ['Харидордан 6 рақамли кодни сўраб киритинг.', "Xaridordan 6 raqamli kodni sörab kiriting.", 'Спросите у покупателя 6-значный код и введите его.'],
+  DELIVERY_CODE_INVALID: ['Код нотўғри. Харидордан қайта сўранг.', "Kod notöğri. Xaridordan qayta sörang.", 'Неверный код. Уточните у покупателя.'],
+  DELIVERY_CODE_LOCKED: ['Код кўп марта нотўғри киритилди. 15 дақиқадан кейин уриниб кўринг ёки диспетчер билан боғланинг.', "Kod köp marta notöğri kiritildi. 15 daqiqadan keyin urinib köring yoki dispetçer bilan boğlaning.", 'Код введён неверно слишком много раз. Повторите через 15 минут или свяжитесь с диспетчером.'],
+  SKU_EXISTS: ['Бу артикул (SKU) билан маҳсулот бор. Бошқа артикул киритинг ёки ўша маҳсулотни таҳрирланг.', "Bu artikul (SKU) bilan mahsulot bor. Boşqa artikul kiriting yoki öşa mahsulotni tahrirlang.", 'Товар с таким артикулом (SKU) уже есть. Введите другой или отредактируйте тот товар.'],
+  PARTNER_HAS_ACTIVE_ORDERS: ['Бажарилмаган буюртмаларингиз бор. Аввал уларни тайёрлаб топширинг.', "Bajarilmagan buyurtmalaringiz bor. Avval ularni tayyorlab topşiring.", 'У вас есть невыполненные заказы. Сначала подготовьте и передайте их.'],
+  PARTNER_LEFT: ['Сиз ҳамкорликни тугатгансиз. Қайта ҳамкор бўлиш учун рўйхатдан ўтинг.', "Siz hamkorlikni tugatgansiz. Qayta hamkor böliş uçun röyxatdan öting.", 'Вы прекратили партнёрство. Чтобы снова стать партнёром, зарегистрируйтесь.'],
+  IMAGE_URL_INVALID: ['Расмни иловадан юкланг.', 'Rasmni ilovadan yuklang.', 'Загрузите фото через приложение.'],
 });
 
 function messagesOf(code) {
@@ -392,6 +403,17 @@ function partnerProductId(sellerId, sku) {
 /** Харидорга кўринадиган ҳолат (соф): модерация тасдиқланмаса — hidden. */
 function effectiveSmStatus(moderation, partnerStatus) {
   return moderation === 'approved' && SM_STATUSES.includes(partnerStatus) ? partnerStatus : 'hidden';
+}
+/** Харидорга кўринадиган мазмун (эга 2026-12-03 «қайта текшир»): тасдиқлангач булар ўзгарса — қўлда режимда қайта текширув. */
+const OFFER_CONTENT_KEYS = Object.freeze(['name', 'imageUrls', 'description', 'smVariety', 'smQuality', 'smAttrs', 'smGroupId', 'packLabel', 'packQty', 'packUnit', 'unit']);
+/** Ҳамкор расми фақат AVA Firebase Storage'идан (иловадан юкланган) — ташқи ҳавола эмас. */
+function ownStorageUrl(u) {
+  try {
+    const x = new URL(String(u || ''));
+    return x.protocol === 'https:' && x.hostname === 'firebasestorage.googleapis.com';
+  } catch (_) {
+    return false;
+  }
 }
 /** Ҳамкор ёзуви учун модерация (соф): янги — auto бўйича; рад этилгани қайта ёзилса — pending; бошқаси — ўзгармайди. */
 function nextModeration(cur, autoApprove) {
@@ -992,6 +1014,8 @@ function adjustment(charged, target) {
 // ══════════════════════ ЕТИШМОВЧИЛИК (тоза, 2-босқич) ══════════════════════
 
 const linePending = (l) => !!(l && !l.removed && l.shortage && l.shortage.state === 'pending');
+/** Етишмовчиликда «умуман қолмаган» (availableQty 0) — бу қатор маҳсулоти омборга қайтарилмайди (эга 2026-12-03 аудит). */
+const shortageNoneLeft = (l) => !!(l && l.shortage && toMilli(l.shortage.availableQty) === 0);
 const stepMilliOf = (l) => (stepOk(l && l.qtyStep) ? toMilli(l.qtyStep) : 1000);
 const bad = (code, details) => ({ ok: false, code, details: details || {} });
 
@@ -1081,7 +1105,9 @@ function applyShortageChoice(lines, { productId, choice, offerId, qty, offerData
       substitutedFrom: { productId: l.productId, name: l.name, price: l.price, qty: l.qty, total: l.total },
       shortage: resolved,
     };
-    return { ok: true, changed: true, lines: replace(nl), stockDeltas: { [l.productId]: oldQ, [offerId]: -qMilli }, pricing: 'delta' };
+    // «Умуман қолмаган» (эга 2026-12-03 аудит): эски маҳсулот омборга қайтмайди — ҳамкор «йўқ» деган.
+    const back = shortageNoneLeft(l) ? {} : { [l.productId]: oldQ };
+    return { ok: true, changed: true, lines: replace(nl), stockDeltas: { ...back, [offerId]: -qMilli }, pricing: 'delta' };
   }
   if (choice === 'reduce') {
     const aMilli = toMilli(l.shortage.availableQty);
@@ -1099,7 +1125,7 @@ function applyShortageChoice(lines, { productId, choice, offerId, qty, offerData
   if (choice === 'remove') {
     if (lines.filter((x) => !x.removed).length <= 1) return bad('LAST_LINE');
     const nl = { ...l, removed: { reason: 'shortage', by: actor, atMs: nowMs }, shortage: resolved };
-    return { ok: true, changed: true, lines: replace(nl), stockDeltas: { [productId]: oldQ }, pricing: 'cap' };
+    return { ok: true, changed: true, lines: replace(nl), stockDeltas: shortageNoneLeft(l) ? {} : { [productId]: oldQ }, pricing: 'cap' };
   }
   return bad('INVALID_REQUEST');
 }
@@ -1463,7 +1489,7 @@ function attachSupermarket(exportsObj, deps) {
    * Таклифни ёзиш — ЯГОНА йўл (callable ва Excel импорт): таксономия текшируви, searchTokens, нарх/харид аудити.
    * imp: {batchId, imageSrc} — импортдан; эски (smGroupId'сиз) ҳужжатга импорт ёзмайди (SKU_NOT_SUPERMARKET).
    */
-  async function upsertOfferTx(t, { productId, offer, cost, actor, imp, partner, autoApprove }) {
+  async function upsertOfferTx(t, { productId, offer, cost, actor, imp, partner, autoApprove, createOnly = false, stockSeen = null }) {
     const ref = db.collection(PRODUCTS).doc(productId);
     const costRef = ref.collection('private').doc('cost');
     const partnerRef = ref.collection('private').doc('partner');
@@ -1499,6 +1525,8 @@ function attachSupermarket(exportsObj, deps) {
     }
     const cur = snap.exists ? (snap.data() || {}) : null;
     if (imp && cur && !cur.smGroupId) throw fail('failed-precondition', 'SKU_NOT_SUPERMARKET', { productId });
+    // «Янги маҳсулот» (эга 2026-12-03 аудит): мавжуд артикул жимгина устидан ёзилмасин. Ўчирилган (smDeleted) — қайта яратиш мумкин.
+    if (createOnly && cur && cur.smDeleted !== true) throw fail('failed-precondition', 'SKU_EXISTS', { productId });
     const unit = offer.unit || group.unit;
     const qtyStep = offer.qtyStep != null ? offer.qtyStep : group.step;
     const weighed = offer.weighed != null ? offer.weighed : group.weighed;
@@ -1525,8 +1553,13 @@ function attachSupermarket(exportsObj, deps) {
       updatedAt: ts(),
     };
     if (offer.description != null) patch.description = offer.description;
+    // Қолдиқ устидан ёзилмасин (эга 2026-12-03 аудит): ҳамкор формани очганда кўрган миқдорни (stockSeen) ўзгартирмаган
+    // бўлса — жорий қолдиқ сақланади (орада сотилгани «тикланиб» ортиқча сотув бўлмасин). Ўзгартирган бўлса — янги миқдор.
+    const stockKept = !!(partner && cur && stockSeen != null && toMilli(stockSeen) === toMilli(offer.stock));
+    if (stockKept) patch.stock = cur.stock == null ? null : fromMilli(Math.max(0, toMilli(Number(cur.stock)) || 0));
     // Қолдиқ базаси (эга 2026-12-03): сотувчи киритган миқдор — «20 % қолди» огоҳлантириши шундан ҳисобланади.
-    if (!cur || toMilli(Number(cur.stock)) !== toMilli(offer.stock)) Object.assign(patch, { smStockBase: patch.stock, smLowStockAlerted: false });
+    if (!stockKept && (!cur || toMilli(Number(cur.stock)) !== toMilli(offer.stock))) Object.assign(patch, { smStockBase: patch.stock, smLowStockAlerted: false });
+    if (cur && cur.smDeleted === true) Object.assign(patch, { smDeleted: false, smDeletedAt: null });
     // Деҳқон қўшимчалари: ҳамкор ёзса — тўлиқ (йўқ = null, эски қиймат қолмасин); админ/импорт — фақат юборилганлари
     // (эски админ экрани юбормаса деҳқон қадоқлари ўчиб кетмасин).
     const extras = {
@@ -1557,11 +1590,26 @@ function attachSupermarket(exportsObj, deps) {
       patch.smImportBatchId = imp.batchId;
     }
     if (partner) {
-      const moderation = nextModeration(cur && cur.smModeration, autoApprove === true);
+      // Расм фақат AVA омборидан (эга 2026-12-03 аудит): ташқи сайт ҳаволаси қабул қилинмайди. Импорт расмни ўзи
+      // юклаб AVA омборига қайта сақлайди (supermarket_import writeRow) — у ерда текширув шарт эмас.
+      const urls = Array.isArray(patch.imageUrls) ? patch.imageUrls : [];
+      if (!imp && (offer.imageUrls != null || offer.imageUrl != null)) {
+        for (const u of urls) if (!ownStorageUrl(u)) throw fail('invalid-argument', 'IMAGE_URL_INVALID', { productId });
+      }
+      // Тасдиқлангандан кейин мазмун ўзгарса — қайта текширув (эга 2026-12-03 «қайта текшир»). Нарх/миқдор/ҳолат — йўқ.
+      let moderation = nextModeration(cur && cur.smModeration, autoApprove === true);
+      if (cur && moderation === 'approved' && autoApprove !== true && OFFER_CONTENT_KEYS.some((k) => has(patch, k)
+          && stableStringify(cur[k] === undefined ? null : cur[k]) !== stableStringify(patch[k] === undefined ? null : patch[k]))) {
+        moderation = 'pending';
+      }
+      // Қолдиқ 0 — «фаол» бўлиб қайтмасин (аудит): тизим «тугади» қилади, миқдор киритилса ўзи фаоллашади.
+      const partnerStatus = offer.smStatus;
+      const zeroStock = patch.stock != null && (toMilli(Number(patch.stock)) || 0) <= 0;
       Object.assign(patch, {
-        smPartnerKey: partner.key, smPartnerStatus: offer.smStatus, smModeration: moderation,
-        smStatus: effectiveSmStatus(moderation, offer.smStatus),
+        smPartnerKey: partner.key, smPartnerStatus: partnerStatus, smModeration: moderation,
+        smStatus: effectiveSmStatus(moderation, partnerStatus),
       });
+      if (zeroStock && patch.smStatus === 'active') Object.assign(patch, { smStatus: 'out_of_stock', smAutoOutOfStock: true });
       if (cur && cur.smModeration === 'rejected') patch.smModerationReason = '';
       // Вилоят бўйича кўриниш (эга 2026-12-03): таклиф вилояти — ҳамкор манзилидан (клиентдан эмас, 18-банд).
       if (partner.regionId) patch.smRegionId = partner.regionId;
@@ -1696,6 +1744,8 @@ function attachSupermarket(exportsObj, deps) {
 
     const { settings, feeConfig, user } = await loadGateContext(uid);
     if (!user) throw fail('not-found', 'USER_NOT_FOUND');
+    // Совға олувчи — фақат AVA фойдаланувчиси (эга 2026-12-03): топшириш кодини ўз иловасида кўради.
+    if (gift && !(await userDocRef(canonicalUid(gift.recipientPhone)))) throw fail('failed-precondition', 'GIFT_RECIPIENT_NOT_USER');
     const gate = await supermarketGate(db, { uid, districtId: address.districtId, requireDistrict: true, nowMs: now(), role: String(user.data.role || 'user') });
     if (!gate.allowed) {
       log({ action: 'placeSupermarketOrder', result: 'refused', errorCode: gate.reason, userTail: uid.slice(-4) });
@@ -1759,6 +1809,13 @@ function attachSupermarket(exportsObj, deps) {
         const partnerProfiles = {};
         for (const [key, sellerId] of Object.entries(partnerSellers)) {
           const [pSnap, wSnap] = await Promise.all([t.get(db.collection(PARTNERS).doc(sellerId)), t.get(db.collection(SELLERS).doc(sellerId))]);
+          // Тўхтатилган / чиқиб кетган ҳамкор (эга 2026-12-03): таклифларни яшириш алоҳида (fan-out) — у ярим қолса ҳам
+          // буюртма шу ерда рад этилади (ягона ишончли текширув — транзакция ичида).
+          const pStatus = pSnap.exists ? String((pSnap.data() || {}).status || 'active') : 'active';
+          if (pStatus !== 'active') {
+            const it = parsed.items.find((x) => products[x.productId] && products[x.productId].smPartnerKey === key);
+            throw fail('failed-precondition', 'PRODUCT_UNAVAILABLE', { productId: it ? it.productId : '' });
+          }
           partnerProfiles[key] = { sellerId, ...(pSnap.exists ? pSnap.data() : (wSnap.exists ? wSnap.data() : {})) };
         }
         // Вилоят бўйича (эга 2026-12-03): ҳамкор таклифи фақат ўз вилоятига. Вилояти ёзилмаган эски таклиф — ўтказилади (26-банд).
@@ -1801,6 +1858,15 @@ function attachSupermarket(exportsObj, deps) {
             if (r.honoredOld) honored.push({ productId: it.productId, price: r.price, current: pd.price });
           }
           farmer = { contracts, honored };
+        }
+        // Нарх ошди (эга 2026-12-03 «тузат»): оддий қаторда ҳам харидор кўрган нарх (seenPrice) текширилади — ОШГАН бўлса
+        // буюртма тўхтайди (жимгина қиммат ечилмасин), арзонлашган бўлса — жорий (арзон) нарх. Эски клиент юбормайди — аввалгидек.
+        for (const it of parsed.items) {
+          if (fPlan.farmerIds.has(it.productId) || it.seenPrice == null) continue;
+          const pd = products[it.productId];
+          if (pd && Number.isInteger(pd.price) && pd.price > it.seenPrice) {
+            throw fail('failed-precondition', 'PRICE_CHANGED', { productId: it.productId, price: pd.price });
+          }
         }
         const userSnap = await t.get(userRef);
         // Деҳқон қатори бор — { bp, farmerBp } (оддий қаторларга мавжуд %, деҳқонникига AVA хизмат ҳақи); йўқ — эски сон.
@@ -1895,6 +1961,8 @@ function attachSupermarket(exportsObj, deps) {
           ...(basketId ? { smBasketId: basketId } : {}),
           smAdjustSeq: 0,
           smWeighPending: priced.lines.some((l) => l.weighed),
+          // Топшириш коди талаб қилинади (эга 2026-12-03); эски буюртмаларда йўқ — курьер кодсиз якунлайди (26-банд).
+          smDeliveryCodeRequired: true,
           createdAt: ts(),
           statusUpdatedAt: ts(),
         };
@@ -1933,6 +2001,16 @@ function attachSupermarket(exportsObj, deps) {
             partnerLines: priced.partnerLines, profiles: partnerProfiles, existingPickups: order.smPickups || [],
           }));
         }
+        // Ҳамкор олиш нуқталари харидорга кўринмасин (эга 2026-12-03): буюртма ҳужжатини харидор ўқийди — нуқталар
+        // private/sm_pickups'да (админ + шу буюртма курьери). Буюртмада фақат курьер радиуси учун ~1 км яхлит нуқта.
+        let pickupsPrivate = null;
+        if (Array.isArray(order.smPickups) && order.smPickups.length) {
+          pickupsPrivate = order.smPickups;
+          delete order.smPickups;
+          order.smPickupCount = pickupsPrivate.length;
+          const first = pickupsPrivate.find((x) => x && Number.isFinite(Number(x.lat)) && Number.isFinite(Number(x.lng)));
+          if (first) order.smOriginApprox = { lat: Math.round(Number(first.lat) * 100) / 100, lng: Math.round(Number(first.lng) * 100) / 100 };
+        }
         if (incentiveApplied > 0) {
           // Мавжуд рағбат майдонлари (placeOrderPostPaid билан бир хил): бекор қилишда грант тикланади.
           Object.assign(order, { grossTotal: priced.hold, incentiveApplied, incentiveUid: userRef.id, incentiveGrants: plan.perGrant });
@@ -1969,6 +2047,11 @@ function attachSupermarket(exportsObj, deps) {
         t.set(orderRef.collection('private').doc('courier_payout'), {
           ...courierPayoutSnapshot((settings || {}).courierPayout, priced.fee, (settings || {}).version), orderId: orderRef.id, createdAt: ts(),
         });
+        if (pickupsPrivate) t.set(orderRef.collection('private').doc('sm_pickups'), { pickups: pickupsPrivate, orderId: orderRef.id, createdAt: ts() });
+        // Топшириш коди сири (эга 2026-12-03): курьер якунлашда харидор айтган 6 рақамни киритади.
+        t.set(orderRef.collection('private').doc(smDeliveryCode.DELIVERY_DOC), {
+          secret: smDeliveryCode.newDeliverySecret(), fails: 0, lockedUntil: null, createdAt: ts(),
+        });
         const result = {
           ok: true, orderId: orderRef.id, itemsTotal: priced.goods, weighHold: priced.extras,
           deliveryFee: priced.fee, deliveryFeePercent: order.deliveryFeePercent, deliveryFeeVersion: order.deliveryFeeVersion, total: walletDebit, walletDebit,
@@ -1993,6 +2076,53 @@ function attachSupermarket(exportsObj, deps) {
     });
     return out;
   });
+
+  // ── Топшириш коди (эга 2026-12-03: «Буюртма коди тасдиқлансин») ──
+  const CODE_OPEN_STATUSES = new Set(['new', 'accepted', 'ready', 'courier', 'in_delivery']);
+
+  /** Харидор ёки совға олувчи (AVA фойдаланувчиси) ўз кодини олади: { orderId } → { code }. */
+  exportsObj.smGetDeliveryCode = functions.https.onCall(async (data, context) => {
+    const uid = callerUidOrThrow(context);
+    const orderId = String((data && data.orderId) || '');
+    if (!PRODUCT_ID_RE.test(orderId)) throw fail('invalid-argument', 'INVALID_REQUEST');
+    const ref = db.collection(ORDERS).doc(orderId);
+    const [oSnap, sSnap] = await Promise.all([ref.get(), ref.collection('private').doc(smDeliveryCode.DELIVERY_DOC).get()]);
+    const od = oSnap.exists ? (oSnap.data() || {}) : null;
+    if (!od || od.subtype !== 'supermarket') throw fail('not-found', 'ORDER_NOT_FOUND');
+    const role = smDeliveryCode.codeViewerRole(od, uid, canonicalUid);
+    if (!role) throw fail('permission-denied', 'PERMISSION_DENIED');
+    if (!sSnap.exists || !CODE_OPEN_STATUSES.has(String(od.status || ''))) return { ok: true, code: null, status: String(od.status || '') };
+    log({ action: 'smGetDeliveryCode', result: 'ok', orderId, role });
+    return { ok: true, code: smDeliveryCode.deliveryCodeFor(orderId, (sSnap.data() || {}).secret), status: String(od.status || '') };
+  });
+
+  /**
+   * Курьер якунлашда (index.js courierSubmitPayment) — супермаркет буюртмаси коди. Кодсиз эски буюртма (сир йўқ) — ўтказилади.
+   * Хато киритиш санаб борилади (5 → 15 дақиқа қулф); транзакция — параллел уринишлар ҳисобдан қочмасин.
+   */
+  async function verifySmDeliveryCode({ orderId, code, courierId }) {
+    const ref = db.collection(ORDERS).doc(orderId);
+    const sRef = ref.collection('private').doc(smDeliveryCode.DELIVERY_DOC);
+    const res = await db.runTransaction(async (t) => {
+      const [oSnap, sSnap] = await Promise.all([t.get(ref), t.get(sRef)]);
+      const od = oSnap.exists ? (oSnap.data() || {}) : {};
+      if (od.subtype !== 'supermarket' || !sSnap.exists) return { ok: true, skipped: true };
+      const s = sSnap.data() || {};
+      const nowMs = now();
+      if (smDeliveryCode.codeLockRemainingMs(s, nowMs) > 0) return { ok: false, code: 'DELIVERY_CODE_LOCKED' };
+      if (code == null || String(code).trim() === '') return { ok: false, code: 'DELIVERY_CODE_REQUIRED' };
+      if (smDeliveryCode.verifyDeliveryCode(orderId, s.secret, code)) {
+        t.update(sRef, { verifiedAt: ts(), verifiedBy: courierId, fails: 0, lockedUntil: null });
+        return { ok: true };
+      }
+      const next = smDeliveryCode.registerFailedCodeAttempt(s, nowMs);
+      t.update(sRef, next);
+      return { ok: false, code: next.lockedUntil ? 'DELIVERY_CODE_LOCKED' : 'DELIVERY_CODE_INVALID' };
+    });
+    log({ action: 'verifySmDeliveryCode', result: res.ok ? 'ok' : 'refused', errorCode: res.code || null, orderId, courierTail: String(courierId || '').slice(-4) });
+    if (!res.ok) throw fail('failed-precondition', res.code);
+    return res;
+  }
 
   // Ҳамкорга янги буюртма (эга 2026-12-03, 2-босқич) — 3 тил; харидор маълумоти ЙЎҚ.
   const PARTNER_ORDER_TEXT = Object.freeze({
@@ -2159,7 +2289,41 @@ function attachSupermarket(exportsObj, deps) {
         if (adj.debit > bal) throw fail('failed-precondition', 'INSUFFICIENT_FUNDS', { required: adj.debit, balance: bal });
         bonusCtx = await settlementLedger.prepareBonusInTx(t, db, walletDocId, { idempotencyKey: `sm_adjust_${orderId}_${seq}` });
       }
+      // Ҳамкор тўлови ёзуви (эга 2026-12-03 «тузат»): якуний миқдор/сумма; алмаштирилган ҳамкор маҳсулоти — янги қатор
+      // (сотувчи + ставка муҳри). Ўқишлар ёзишдан олдин.
+      const plRef = orderRef.collection('private').doc('partner_lines');
+      const plSnap = await t.get(plRef);
+      let plNext = null;
+      if (plSnap.exists) {
+        const pl = plSnap.data() || {};
+        const known = new Set((Array.isArray(pl.lines) ? pl.lines : []).map((x) => x.productId));
+        const added = [];
+        const fresh = m.lines.filter((l) => l && !l.removed && l.substitutedFrom && !known.has(l.productId));
+        if (fresh.length) {
+          const [rSnap, taxSnap] = await Promise.all([
+            t.get(db.collection(smPartners.COMMISSION_DOC[0]).doc(smPartners.COMMISSION_DOC[1])),
+            t.get(db.collection(TAXONOMY_DOC[0]).doc(TAXONOMY_DOC[1])),
+          ]);
+          const rates = smPartners.commissionRatesOf(rSnap.exists ? rSnap.data() : null);
+          for (const l of fresh) {
+            const pRef = db.collection(PRODUCTS).doc(l.productId);
+            const [ps, prv] = await Promise.all([t.get(pRef), t.get(pRef.collection('private').doc('partner'))]);
+            const pd = ps.exists ? (ps.data() || {}) : {};
+            if (!pd.smPartnerKey) continue;
+            const sellerId = prv.exists ? String((prv.data() || {}).sellerId || '') || null : null;
+            const categoryId = String(pd.smCategoryId || '');
+            const dep = smPartners.directionAllowed(taxSnap.exists ? taxSnap.data() : null, categoryId, []);
+            const c = smPartners.resolveCommission(rates, { partnerId: sellerId, groupId: String(pd.smGroupId || ''), categoryId, departmentId: dep.departmentId });
+            added.push({
+              productId: l.productId, partnerKey: pd.smPartnerKey, partnerPrice: l.price, qty: l.qty, total: l.total, sellerId,
+              commissionBps: c.bps, commissionLevel: c.level, commissionVersion: rates.version, addedBy: action,
+            });
+          }
+        }
+        plNext = smPartners.syncPartnerLines([...(Array.isArray(pl.lines) ? pl.lines : []), ...added], m.lines);
+      }
       // ── ёзишлар ──
+      if (plNext) t.update(plRef, { lines: plNext, syncedSeq: seq, updatedAt: ts() });
       pSnaps.forEach((s, i) => {
         if (!s.exists) return;
         const delta = m.stockDeltas[pids[i]];
@@ -2237,6 +2401,49 @@ function attachSupermarket(exportsObj, deps) {
     }
   }
 
+  // Тортиш якуни (эга 2026-12-03): харидорга якуний сумма + қайтим. Ҳеч қачон қўшимча ечилмайди (ушлаб туриш чегараси):
+  // якуний сумма ушланганидан ошса — фарқни AVA қоплайди (smCapDiscount) → «қўшимча пул олинмади».
+  const WEIGH_DONE_TEXT = Object.freeze({
+    refund: {
+      uz_Cyrl: { title: 'Маҳсулотлар тортилди', body: 'Якуний сумма: {total} сўм. {refund} сўм ҳамёнингизга қайтарилди.' },
+      uz_Latn: { title: 'Mahsulotlar tortildi', body: 'Yakuniy summa: {total} söm. {refund} söm hamyoningizga qaytarildi.' },
+      ru: { title: 'Товары взвешены', body: 'Итоговая сумма: {total} сум. {refund} сум возвращено в кошелёк.' },
+    },
+    covered: {
+      uz_Cyrl: { title: 'Маҳсулотлар тортилди', body: 'Якуний сумма: {total} сўм. Вазн бироз кўп чиқди — қўшимча пул олинмади.' },
+      uz_Latn: { title: 'Mahsulotlar tortildi', body: "Yakuniy summa: {total} söm. Vazn biroz köp çiqdi — qöşimça pul olinmadi." },
+      ru: { title: 'Товары взвешены', body: 'Итоговая сумма: {total} сум. Вес вышел немного больше — доплата не взимается.' },
+    },
+    exact: {
+      uz_Cyrl: { title: 'Маҳсулотлар тортилди', body: 'Якуний сумма: {total} сўм. Ушланган сумма тўлиқ ишлатилди — қайтим йўқ.' },
+      uz_Latn: { title: 'Mahsulotlar tortildi', body: "Yakuniy summa: {total} söm. Uşlangan summa töliq işlatildi — qaytim yöq." },
+      ru: { title: 'Товары взвешены', body: 'Итоговая сумма: {total} сум. Удержанная сумма использована полностью — возврата нет.' },
+    },
+  });
+  const fmtSum = (n) => String(Math.max(0, Math.trunc(Number(n) || 0))).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  /** Барча тортиладиган қатор тортилгач — БИР МАРТА (smWeighNotified) харидорга хабар. Best-effort. */
+  async function notifyWeighResult(orderId) {
+    try {
+      const ref = db.collection(ORDERS).doc(orderId);
+      const od = await db.runTransaction(async (t) => {
+        const s = await t.get(ref);
+        const x = s.exists ? (s.data() || {}) : null;
+        if (!x || x.smWeighPending === true || x.smWeighNotified === true) return null;
+        if (!(Array.isArray(x.items) ? x.items : []).some((l) => l && l.weighed && !l.removed && l.actualQty != null)) return null;
+        t.update(ref, { smWeighNotified: true });
+        return x;
+      });
+      if (!od) return;
+      const refund = Number((od.smRefundByAction || {}).weigh) || 0;
+      const kind = refund > 0 ? 'refund' : (Number(od.smCapDiscount) > 0 ? 'covered' : 'exact');
+      await notifyCustomer(String(od.userPhone || ''), WEIGH_DONE_TEXT[kind], { total: fmtSum(od.total), refund: fmtSum(refund) }, {
+        source: 'supermarket_weighed', dataType: 'supermarket_weighed', extraNews: { orderId }, extraData: { orderId },
+      });
+    } catch (e) {
+      log({ action: 'notifyWeighResult', result: 'error', errorCode: 'NOTIFY_FAILED', orderId });
+    }
+  }
+
   exportsObj.adminSettleSupermarketWeights = functions.https.onCall(async (data, context) => {
     const started = Date.now();
     const { uid: actor, role: actorRole } = await requireOperator(context);
@@ -2260,6 +2467,7 @@ function attachSupermarket(exportsObj, deps) {
     } catch (e) {
       rethrow(e, 'adminSettleSupermarketWeights', { orderId, userId: actor });
     }
+    if (out.changed) await notifyWeighResult(orderId);
     log({ action: 'adminSettleSupermarketWeights', result: 'ok', orderId, userId: actor, changed: out.changed, refund: out.refund, duration: Date.now() - started });
     return { ok: true, orderId, changed: out.changed, refund: out.refund, total: out.total };
   });
@@ -2285,7 +2493,8 @@ function attachSupermarket(exportsObj, deps) {
           // Етишмовчилик жавоби келмаган (30 дақиқа) — админ олади; ҳолат тарихда қолади.
           const sh = linePending(l) ? { shortage: { ...l.shortage, state: 'admin_removed', resolvedBy: actor, resolvedAtMs: now() } } : {};
           const next = lines.map((x, i) => (i === idx ? { ...x, ...sh, removed: { reason, by: actor, atMs: now() } } : x));
-          return { ok: true, changed: true, lines: next, stockDeltas: { [productId]: qMilli } };
+          // «Умуман қолмаган» (эга 2026-12-03 аудит): йўқ маҳсулот омборга «қайтарилмайди» (ортиқча сотув бўлмасин).
+          return { ok: true, changed: true, lines: next, stockDeltas: shortageNoneLeft(l) ? {} : { [productId]: qMilli } };
         },
         auditExtra: { productId, reason },
       });
@@ -2655,13 +2864,22 @@ function attachSupermarket(exportsObj, deps) {
    * Ҳужжат id — сотувчи id (12 ёки эски 9 хонали; мавжуд Улгуржи ҳужжати бўлса ўша — таклиф калити ўзгармасин).
    * Аввал тасдиқланган Улгуржи сотувчиси ҳам қайта рўйхатдан ўтади (эга: мақом янгидан, оферта қабул).
    */
-  async function requirePartner(context) {
+  async function requirePartner(context, { forOrders = false } = {}) {
     const uid = callerUidOrThrow(context);
     for (const id of [uid, uid.slice(3)]) {
       const snap = await db.collection(PARTNERS).doc(id).get();
       if (!snap.exists) continue;
       const x = snap.data() || {};
+      // Бажарилаётган буюртмалар (эга 2026-12-03, оферта 9-банд): тўхтатилган / чиқиб кетган / янги офертани кутаётган
+      // ҳамкор ҳам ўз буюртмаларини кўради ва тайёрлаб топширади — янги маҳсулот қўша олмайди.
+      if (forOrders) {
+        return {
+          id, key: partnerKeyOf(id), companyName: String(x.companyName || '').trim().slice(0, 120),
+          directions: Array.isArray(x.directions) ? x.directions : [], regionId: String(x.regionId || ''),
+        };
+      }
       if (x.status === 'suspended') throw fail('permission-denied', 'PARTNER_SUSPENDED');
+      if (x.status === 'left') throw fail('permission-denied', 'PARTNER_LEFT');
       if (!smPartners.partnerActive(x)) break;
       return {
         id, key: partnerKeyOf(id), companyName: String(x.companyName || '').trim().slice(0, 120),
@@ -2706,9 +2924,12 @@ function attachSupermarket(exportsObj, deps) {
     const v = validateOffer(offer);
     if (!v.ok) throw fail('invalid-argument', 'OFFER_INVALID', { errors: v.errors });
     const autoApprove = await partnerAutoApprove();
+    // Эга 2026-12-03 аудит: «Янги маҳсулот» — мавжуд артикулни устидан ёзмайди; stockSeen — формада кўрилган миқдор.
+    const createOnly = data && data.createOnly === true;
+    const stockSeen = data && typeof data.stockSeen === 'number' && Number.isFinite(data.stockSeen) && data.stockSeen >= 0 ? data.stockSeen : null;
     let out;
     try {
-      out = await db.runTransaction((t) => upsertOfferTx(t, { productId, offer, cost: null, actor: partner.id, partner, autoApprove }));
+      out = await db.runTransaction((t) => upsertOfferTx(t, { productId, offer, cost: null, actor: partner.id, partner, autoApprove, createOnly, stockSeen }));
     } catch (e) {
       rethrow(e, 'partnerUpsertSupermarketOffer', { partnerKey: partner.key, productId });
     }
@@ -2724,7 +2945,8 @@ function attachSupermarket(exportsObj, deps) {
     return {
       ok: true,
       partnerKey: partner.key,
-      offers: snap.docs.map((d) => {
+      // Ўчирилганлар (эга 2026-12-03) рўйхатда кўринмайди — ҳужжат эски буюртмалар/чеклар учун сақланади.
+      offers: snap.docs.filter((d) => (d.data() || {}).smDeleted !== true).map((d) => {
         const x = d.data() || {};
         return {
           productId: d.id, sku: d.id.startsWith(prefix) ? d.id.slice(prefix.length) : d.id, name: x.name || '', price: x.price || 0,
@@ -2747,6 +2969,62 @@ function attachSupermarket(exportsObj, deps) {
     };
   });
 
+  /**
+   * Ҳамкор маҳсулотини ўчиради (эга 2026-12-03 «ўчириш қўш»): { sku }. Юмшоқ ўчириш — каталогдан ва ҳамкор рўйхатидан
+   * йўқолади (smDeleted, smStatus hidden), ҳужжат эски буюртмалар, чеклар ва аудит учун сақланади (16-банд). Идемпотент.
+   * Жараёндаги буюртмалар қатори ўзгармайди (буюртмада нусха бор).
+   */
+  exportsObj.partnerDeleteSupermarketOffer = functions.https.onCall(async (data, context) => {
+    const partner = await requirePartner(context);
+    const productId = partnerProductId(partner.id, data && data.sku);
+    if (!productId) throw fail('invalid-argument', 'INVALID_REQUEST');
+    const ref = db.collection(PRODUCTS).doc(productId);
+    const out = await db.runTransaction(async (t) => {
+      const s = await t.get(ref);
+      const x = s.exists ? (s.data() || {}) : null;
+      if (!x || x.smPartnerKey !== partner.key) throw fail('permission-denied', 'OFFER_NOT_OWNED', { productId });
+      if (x.smDeleted === true) return { already: true };
+      t.update(ref, { smDeleted: true, smDeletedAt: ts(), smStatus: 'hidden', smPartnerStatus: 'hidden', updatedAt: ts() });
+      t.set(db.collection(ADMIN_AUDIT).doc(), { kind: 'sm_partner_offer_deleted', actor: partner.id, target: `${PRODUCTS}/${productId}`, partnerKey: partner.key, name: String(x.name || ''), at: ts() });
+      return { already: false };
+    });
+    log({ action: 'partnerDeleteSupermarketOffer', result: 'ok', partnerKey: partner.key, productId, ...out });
+    return { ok: true, productId, ...out };
+  });
+
+  /**
+   * Ҳамкорликни тугатиш (эга 2026-12-03, оферта 9-банд): бажарилмаган буюртма бўлса — рад (аввал топширсин). Ҳолат 'left',
+   * тарих + аудит; маҳсулотлар каталогдан яширилади (қайта рўйхатдан ўтса — тикланади). Идемпотент.
+   */
+  exportsObj.partnerLeaveSupermarket = functions.https.onCall(async (data, context) => {
+    const uid = callerUidOrThrow(context);
+    const p = await partnerDocOf(uid);
+    if (!p) throw fail('permission-denied', 'PARTNER_NOT_APPROVED');
+    const key = partnerKeyOf(p.id);
+    const oSnap = await db.collection(ORDERS).where('smPartnerKeys', 'array-contains', key).orderBy('createdAt', 'desc').limit(200).get();
+    const open = oSnap.docs.filter((d) => {
+      const od = d.data() || {};
+      const part = (Array.isArray(od.smParts) ? od.smParts : []).find((x) => x && x.partnerKey === key);
+      return part && part.ready !== true && smPartners.PART_READY_ORDER_STATUSES.includes(String(od.status || ''));
+    }).length;
+    if (open > 0) throw fail('failed-precondition', 'PARTNER_HAS_ACTIVE_ORDERS', { open });
+    const out = await db.runTransaction(async (t) => {
+      const cur = await t.get(p.ref);
+      const prev = cur.data() || {};
+      if (prev.status === 'left') return { changed: false };
+      if (prev.status === 'suspended') throw fail('permission-denied', 'PARTNER_SUSPENDED');
+      const version = (Number.isInteger(prev.version) ? prev.version : 0) + 1;
+      const patch = { status: 'left', statusReason: '', leftAt: ts(), version, updatedAt: ts(), updatedBy: uid };
+      t.update(p.ref, patch);
+      t.create(p.ref.collection('history').doc(`v${version}`), { ...prev, ...patch, at: ts() });
+      t.set(db.collection(ADMIN_AUDIT).doc(), { kind: 'sm_partner_left', actor: uid, target: `${PARTNERS}/${p.id}`, version, at: ts() });
+      return { changed: true };
+    });
+    const offersHidden = await fanOutPartnerOffers(p.id, (x) => (x.smPartnerLeft === true && x.smStatus === 'hidden' ? null : { smPartnerLeft: true, smStatus: 'hidden' }));
+    log({ action: 'partnerLeaveSupermarket', result: 'ok', userId: uid, ...out, offersHidden });
+    return { ok: true, ...out, offersHidden };
+  });
+
   /** Админ модерацияси: { productId, decision:'approve'|'reject', reason }. */
   exportsObj.adminModerateSupermarketOffer = functions.https.onCall(async (data, context) => {
     const actor = await requireAdmin(context);
@@ -2762,7 +3040,8 @@ function attachSupermarket(exportsObj, deps) {
       const x = snap.data();
       const moderation = decision === 'approve' ? 'approved' : 'rejected';
       // Тўхтатилган ҳамкор (эга 2026-12-03): тасдиқ ҳам сотувга чиқармайди — фаоллаштирилганда тикланади.
-      const smStatus = x.smPartnerSuspended === true ? 'hidden' : effectiveSmStatus(moderation, x.smPartnerStatus || 'active');
+      const smStatus = x.smPartnerSuspended === true || x.smPartnerLeft === true || x.smDeleted === true
+        ? 'hidden' : effectiveSmStatus(moderation, x.smPartnerStatus || 'active');
       const patch = { smModeration: moderation, smModerationReason: decision === 'reject' ? reason : '', smStatus, smModeratedAt: ts(), smModeratedBy: actor, updatedAt: ts() };
       // Биринчи марта сотувга чиқди — битта «Намуна» кетади (эга 2026-12-03).
       if (smStatus === 'active' && x.smSampleRetireDone !== true) {
@@ -2854,8 +3133,11 @@ function attachSupermarket(exportsObj, deps) {
     const uid = callerUidOrThrow(context);
     const [p, w, rates] = await Promise.all([partnerDocOf(uid), wholesaleDocOf(uid), loadCommissionRates()]);
     const view = p ? partnerView(p.id, p.data) : null;
-    const districtId = (view && view.districtId) || (w && String(w.data.districtId || '')) || '';
-    let supermarketOpen = false;
+    // Эга 2026-12-03 «жиддий хато»: янги фойдаланувчида туман йўқ эди → ҳамма учун «очилмаган» чиқарди. Энди: формада танланган
+    // туман (districtId) ёки профиль тумани; туман номаълум — null (клиент ёзув кўрсатмайди).
+    const asked = typeof (data && data.districtId) === 'string' && DISTRICT_RE.test(data.districtId) ? data.districtId : '';
+    const districtId = asked || (view && view.districtId) || (w && String(w.data.districtId || '')) || '';
+    let supermarketOpen = null;
     if (districtId) {
       const g = await supermarketGate(db, { uid, districtId, requireDistrict: true, nowMs: now(), role: 'user' });
       supermarketOpen = g.allowed === true;
@@ -2926,7 +3208,16 @@ function attachSupermarket(exportsObj, deps) {
       rethrow(e, 'partnerRegisterSupermarket', { userId: uid });
     }
     // Вилоят ўзгарса — таклифлар ҳам (эски таклифларда вилоят йўқ бўлса ҳам ёзилади).
-    const offersUpdated = await fanOutPartnerOffers(sellerId, (x) => (x.smRegionId === regionId ? null : { smRegionId: regionId }));
+    // Ҳамкорликни тугатиб қайтган (эга 2026-12-03): яширилган маҳсулотлари тикланади (ўчирилгани/тўхтатилгани — йўқ).
+    const offersUpdated = await fanOutPartnerOffers(sellerId, (x) => {
+      const p = {};
+      if (x.smRegionId !== regionId) p.smRegionId = regionId;
+      if (x.smPartnerLeft === true) {
+        p.smPartnerLeft = false;
+        if (x.smDeleted !== true && x.smPartnerSuspended !== true) p.smStatus = effectiveSmStatus(x.smModeration || 'pending', x.smPartnerStatus || 'active');
+      }
+      return Object.keys(p).length ? p : null;
+    });
     log({ action: 'partnerRegisterSupermarket', result: 'ok', userId: uid, version: out.version, regionId, offersUpdated, duration: Date.now() - started });
     return { ok: true, partnerId: sellerId, state: 'active', version: out.version, offersUpdated };
   });
@@ -2949,7 +3240,7 @@ function attachSupermarket(exportsObj, deps) {
       const v = partnerView(d.id, raw[i]);
       return { ...v, districtName: dNames[v.districtId] || v.districtId, regionName: rNames[v.regionId] || v.regionId, directionNames: v.directions.map(depName) };
     }).sort((a, b) => (b.registeredAtMs || 0) - (a.registeredAtMs || 0));
-    const counts = { total: partners.length, active: 0, suspended: 0, offer_update: 0 };
+    const counts = { total: partners.length, active: 0, suspended: 0, offer_update: 0, left: 0 };
     for (const x of partners) if (has(counts, x.state)) counts[x.state] += 1;
     // Авто/мануал (эга 2026-12-03) — шу табда кўрсатилади.
     const flowSnap = await db.collection(smPartners.FLOW_DOC[0]).doc(smPartners.FLOW_DOC[1]).get();
@@ -2980,12 +3271,13 @@ function attachSupermarket(exportsObj, deps) {
       t.set(db.collection(ADMIN_AUDIT).doc(), { kind: 'sm_partner_status_set', actor, target: `${PARTNERS}/${partnerId}`, status, prevStatus: prev.status || 'active', reason, version, at: ts() });
       return { changed: true };
     });
-    let offersUpdated = 0;
-    if (out.changed) {
-      offersUpdated = await fanOutPartnerOffers(partnerId, (x) => (status === 'suspended'
-        ? { smPartnerSuspended: true, smStatus: 'hidden' }
-        : { smPartnerSuspended: false, smStatus: effectiveSmStatus(x.smModeration || 'pending', x.smPartnerStatus || 'active') }));
-    }
+    // Ҳар чақирувда (қайта уриниш ҳам) — идемпотент: аввал ярим қолган яшириш шу билан тугайди (эга 2026-12-03 аудит).
+    // Буюртмада ҳамкор ҳолати транзакция ичида ҳам текширилади (placeSupermarketOrder) — бу фақат каталогдан яшириш.
+    const offersUpdated = await fanOutPartnerOffers(partnerId, (x) => {
+      if (status === 'suspended') return x.smPartnerSuspended === true && x.smStatus === 'hidden' ? null : { smPartnerSuspended: true, smStatus: 'hidden' };
+      if (x.smPartnerSuspended !== true || x.smDeleted === true) return null;
+      return { smPartnerSuspended: false, smStatus: effectiveSmStatus(x.smModeration || 'pending', x.smPartnerStatus || 'active') };
+    });
     log({ action: 'adminSetSmPartnerStatus', result: 'ok', userId: actor, partnerId, status, changed: out.changed, offersUpdated });
     return { ok: true, ...out, offersUpdated };
   });
@@ -3101,9 +3393,10 @@ function attachSupermarket(exportsObj, deps) {
 
   /** Ҳамкорнинг буюртмалари (фақат ўз қаторлари; харидор маълумоти йўқ). Янгилари биринчи. */
   exportsObj.partnerListSupermarketOrders = functions.https.onCall(async (data, context) => {
-    const partner = await requirePartner(context);
-    // array-contains + тартиб — композит индекссиз: 200 тагача олиб, хотирада саралаймиз (36-банд: чекланган).
-    const snap = await db.collection(ORDERS).where('smPartnerKeys', 'array-contains', partner.key).limit(200).get();
+    const partner = await requirePartner(context, { forOrders: true });
+    // Энг янгилари (эга 2026-12-03 аудит): аввал тартибсиз 200 та олинарди — кўп буюртмали ҳамкор янгиларини кўрмай қоларди.
+    // Композит индекс: orders (smPartnerKeys CONTAINS, createdAt DESC) — firestore.indexes.json.
+    const snap = await db.collection(ORDERS).where('smPartnerKeys', 'array-contains', partner.key).orderBy('createdAt', 'desc').limit(200).get();
     const orders = snap.docs
       .map((d) => smPartners.partnerOrderView(d.id, d.data() || {}, partner.key, msOf))
       .filter(Boolean)
@@ -3119,7 +3412,7 @@ function attachSupermarket(exportsObj, deps) {
    * Ҳолат ўтиши — мавжуд buildOrderStatusPatch (админ доскаси билан бир хил майдонлар). Аудит — admin_audit (16-банд).
    */
   exportsObj.partnerMarkSupermarketPartReady = functions.https.onCall(async (data, context) => {
-    const partner = await requirePartner(context);
+    const partner = await requirePartner(context, { forOrders: true });
     const orderId = String((data && data.orderId) || '').trim();
     if (!PRODUCT_ID_RE.test(orderId)) throw fail('invalid-argument', 'INVALID_REQUEST', { field: 'orderId' });
     const ref = db.collection(ORDERS).doc(orderId);
@@ -3186,6 +3479,7 @@ function attachSupermarket(exportsObj, deps) {
     // Мануал режим / тортиш (эга 2026-12-03): ҳамма тайёр — диспетчерларга «курьерга чиқаринг» (best-effort, бир марта: шу ўтишда).
     if (out.needsDispatcher) await notifyDispatchersPartsReady(orderId);
     if (weighed) Object.assign(out, { weighRefund: weighed.refund || 0, total: weighed.total });
+    if (weighed && weighed.changed) await notifyWeighResult(orderId);
     log({ action: 'partnerMarkSupermarketPartReady', result: 'ok', partnerKey: partner.key, orderId, ...out });
     return { ok: true, ...out };
   });
@@ -3196,7 +3490,7 @@ function attachSupermarket(exportsObj, deps) {
    * жавоб келмаса — диспетчер олади (мавжуд). Ҳамкор алмаштириш таклиф қилмайди (бошқа сотувчи маҳсулоти — диспетчер).
    */
   exportsObj.partnerReportSupermarketShortage = functions.https.onCall(async (data, context) => {
-    const partner = await requirePartner(context);
+    const partner = await requirePartner(context, { forOrders: true });
     const d = data || {};
     const orderId = typeof d.orderId === 'string' ? d.orderId.trim() : '';
     const productId = typeof d.productId === 'string' ? d.productId.trim() : '';
@@ -3220,6 +3514,17 @@ function attachSupermarket(exportsObj, deps) {
     if (out.changed && out.userId) {
       await notifyCustomer(out.userId, d.availableQty === 0 ? SHORTAGE_NONE_TEXT : SHORTAGE_TEXT, { name: (out.info && out.info.name) || '' }, {
         source: 'supermarket_shortage', dataType: 'supermarket_shortage', extraNews: { orderId, productId }, extraData: { orderId, productId },
+      });
+    }
+    // «Умуман қолмаган» (эга 2026-12-03 аудит): таклиф қолдиғи ҳам 0 — бошқа харидорлар буюртма бермасин (ортиқча сотув).
+    // Ҳамкор кейин миқдорни киритса — мавжуд «келганда хабар» оқими ишлайди.
+    if (out.changed && d.availableQty === 0) {
+      const pRef = db.collection(PRODUCTS).doc(productId);
+      await db.runTransaction(async (t) => {
+        const s = await t.get(pRef);
+        const x = s.exists ? (s.data() || {}) : null;
+        if (!x || x.smPartnerKey !== partner.key || !(Number(x.stock) > 0 || x.smStatus === 'active')) return;
+        t.update(pRef, { stock: 0, ...(x.smStatus === 'active' ? { smStatus: 'out_of_stock', smAutoOutOfStock: true } : {}), updatedAt: ts() });
       });
     }
     log({ action: 'partnerReportSupermarketShortage', result: 'ok', partnerKey: partner.key, orderId, productId, changed: out.changed });
@@ -3559,7 +3864,7 @@ function attachSupermarket(exportsObj, deps) {
     .timeZone('Asia/Tashkent')
     .onRun(() => runFarmerPrepWatch());
 
-  return { upsertOfferTx, requireAdmin, requirePartner, partnerAutoApprove, fail, runWeeklyReminders, runFarmerPrepWatch };
+  return { upsertOfferTx, requireAdmin, requirePartner, partnerAutoApprove, fail, runWeeklyReminders, runFarmerPrepWatch, verifySmDeliveryCode };
 }
 
 /** Тизим ўзи «тугади» қилган (stock 0) — admin қўлда қўйган эмас. */
@@ -3589,7 +3894,7 @@ module.exports = {
   // тоза (тестлар)
   toMilli, fromMilli, lineTotalOf, holdExtraOf, holdBpsOf, holdSpecOfSettings, holdSpecOfOrder, HOLD_ROUNDING, HOLD_LEGACY_ROUNDING, feeBpOf, feeOf, feeConfigFromApp, computeCharge,
   tashkentParts, availableSlots, gateFromModuleStatus, supermarketGate, removedGroupIds,
-  partnerKeyOf, partnerProductId, effectiveSmStatus, nextModeration, PARTNER_PREFIX, MODERATION, validateSupermarketTaxonomy, validateSupermarketSettings,
+  partnerKeyOf, partnerProductId, effectiveSmStatus, nextModeration, ownStorageUrl, OFFER_CONTENT_KEYS, PARTNER_PREFIX, MODERATION, validateSupermarketTaxonomy, validateSupermarketSettings,
   feeSpecOfOrder, validateOffer, validateCost, offerHasPhoto, checkOfferAttrs, validateGroupAttrs, ATTR_TYPES, validateSupermarketDepartments, keepDepartments, DEPARTMENT_FIELDS, findGroup, offerSearchTokens, priceSupermarketOrder, applyWeights, adjustment,
   buildTaxonomyVersionDocs, isCancelled, trimDeep, messagesOf,
   // 2-босқич

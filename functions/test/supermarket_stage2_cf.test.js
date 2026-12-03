@@ -212,7 +212,8 @@ async function main() {
     await expectCode(respond(o2, 'milk_1l_1', 'reduce'), 'QTY_STEP_INVALID');
     const rm = await respond(o2, 'milk_1l_1', 'remove');
     assert.deepStrictEqual([rm.refund, rm.total], [13320, 96800]);
-    assert.strictEqual(await stock('milk_1l_1'), m0, 'олинган қатор омборга қайтди');
+    // Эга 2026-12-03 аудит: «умуман қолмаган» (0) маҳсулот омборга «қайтарилмайди» — йўқ нарса сотилмасин.
+    assert.strictEqual(await stock('milk_1l_1'), m0 - 1, '0 қолган қатор омборга қайтмади');
     assert.strictEqual((await get(`orders/${o2}`)).items[0].removed.reason, 'shortage');
   });
 

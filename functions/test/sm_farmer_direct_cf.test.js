@@ -5,7 +5,7 @@
  */
 'use strict';
 // Эга 2026-12-01: таклифда камида 1 та расм мажбурий — тест таклифлари расм билан.
-const TEST_IMG = 'https://img.test/offer.jpg';
+const TEST_IMG = 'https://firebasestorage.googleapis.com/v0/b/demo.appspot.com/o/wholesale_products%2Foffer.jpg?alt=media&token=t'; // ҳамкор расми фақат AVA омборидан (эга 2026-12-03)
 const assert = require('assert');
 
 process.env.FIRESTORE_EMULATOR_HOST = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:18311';
@@ -150,7 +150,8 @@ async function main() {
     assert.deepStrictEqual([r.itemsTotal, r.deliveryFee, r.total, r.deliveryFeePercent, r.farmerFeePercent, r.farmer, r.tariffVersion], [90000, 9000, 99000, 2, 10, true, 'sm-farmer-v1']);
     assert.strictEqual((await get(`users/${TESTER}`)).bonusBalance, before - 99000);
     const o = await get(`orders/${orderId}`);
-    assert.deepStrictEqual([o.smFarmers[0].farmName, o.smFarmers[0].sellerType, o.smPickups[0].address, o.feeIncludesDelivery, o.farmerFeeVersion, o.feeBreakdown, o.items[0].farmer], ['Олтин Шоли ф/х', 'farmer', 'Навбаҳор МФЙ, омбор', true, 1, { regular: 0, farmer: 9000, farmerGoods: 90000 }, true]);
+    const pk = (await get(`orders/${orderId}/private/sm_pickups`)).pickups;
+    assert.deepStrictEqual([o.smFarmers[0].farmName, o.smFarmers[0].sellerType, pk[0].address, o.feeIncludesDelivery, o.farmerFeeVersion, o.feeBreakdown, o.items[0].farmer], ['Олтин Шоли ф/х', 'farmer', 'Навбаҳор МФЙ, омбор', true, 1, { regular: 0, farmer: 9000, farmerGoods: 90000 }, true]);
     const h = (o.smPrepDeadline.toMillis() - o.createdAt.toMillis()) / 3600000;
     assert.ok(h > 23.9 && h < 24.1, `муддат ${h} соат`);
     assert.strictEqual((await get(`platform_products/${ricePid}`)).stock, 495);
@@ -274,8 +275,9 @@ async function main() {
     assert.deepStrictEqual([r.itemsTotal, r.deliveryFee, r.total, r.feeBreakdown], [49000, 4180, 53180, { regular: 180, farmer: 4000, farmerGoods: 40000 }]);
     assert.strictEqual((await get(`users/${TESTER}`)).bonusBalance, before - 53180);
     const o = await get(`orders/${r.orderId}`);
-    assert.deepStrictEqual([o.items.map((l) => l.farmer === true), o.deliveryFeePercent, o.farmerFeePercent, o.smFarmers.length, o.smPickups.length],
-      [[false, true], 2, 10, 1, 1]);
+    // Олиш нуқталари — private/sm_pickups (эга 2026-12-03: харидор кўрмасин); буюртмада сони.
+    assert.deepStrictEqual([o.items.map((l) => l.farmer === true), o.deliveryFeePercent, o.farmerFeePercent, o.smFarmers.length, o.smPickupCount, o.smPickups],
+      [[false, true], 2, 10, 1, 1, undefined]);
     assert.deepStrictEqual(o.smFarmers[0].productIds, [ricePid]);
     await call('adminRemoveSupermarketLine', { orderId: r.orderId, productId: 'flour_1kg_01', reason: 'Тугаган' }, ADMIN);
     // Қолди: гуруч 40 000 + 10 % = 44 000 → қайтим 9 180.

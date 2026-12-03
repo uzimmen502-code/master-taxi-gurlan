@@ -380,6 +380,16 @@ class SmTaxonomy {
     return true;
   }
 
+  /// Ҳамкор шу категорияга маҳсулот қўя оладими (эга 2026-12-03): сервер `directionAllowed` нусхаси — фақат СЕРВЕР
+  /// йўналишлари бўйича; категорияси ҳеч бир йўналишда бўлмаса — чекланмайди. [directions] `null` — чекланмайди.
+  bool partnerCategoryAllowed(String categoryId, List<String>? directions) {
+    if (directions == null) return true;
+    for (final d in _serverDepartments) {
+      if (d.categoryIds.contains(categoryId)) return directions.contains(d.id);
+    }
+    return true;
+  }
+
   SmGroup? group(String id) => _groups[id];
 
   SmCategory? category(String id) {

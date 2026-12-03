@@ -182,7 +182,6 @@ void main() {
       [
         ('smp_add_2_empty', null, null),
         ('smp_add_3_category_group', (t) async {
-          await _type(t, 'smp_f_sku', 'GURUCH-LAZER-5');
           await _pick(t, 'smp_f_category', 'Ёрма ва дон');
           await _pick(t, 'smp_f_group_grains', 'Гуруч');
         }, 0),
@@ -192,10 +191,10 @@ void main() {
           await t.pumpAndSettle();
         }, 120),
         ('smp_add_5_quality_price', (t) async {
-          await _type(t, 'smp_f_quality_uz_Cyrl', 'Олий нав');
-          await _type(t, 'smp_f_quality_uz_Latn', 'Oliy nav');
-          await _type(t, 'smp_f_quality_ru', 'Высший сорт');
-          await _type(t, 'smp_f_pack', '5 кг қоп');
+          await t.ensureVisible(find.byKey(const ValueKey('smp_price_pack')));
+          await t.tap(find.byKey(const ValueKey('smp_price_pack')));
+          await t.pumpAndSettle();
+          await _type(t, 'smp_f_pack_qty', '5');
           await _type(t, 'smp_f_price', '95000');
           await _type(t, 'smp_f_stock', '40');
           FocusManager.instance.primaryFocus?.unfocus();
@@ -204,9 +203,23 @@ void main() {
         ('smp_add_6_attrs_bottom', (t) async {
           await _pick(t, 'smp_attr_grain', 'Узун');
           await _type(t, 'smp_attr_grown_area', 'Гурлан');
+          await t.ensureVisible(find.byKey(const ValueKey('smp_more')));
+          await t.tap(find.byKey(const ValueKey('smp_more')));
+          await t.pumpAndSettle();
+          await _type(t, 'smp_f_quality', 'Олий нав');
           FocusManager.instance.primaryFocus?.unfocus();
           await t.pumpAndSettle();
         }, 100000),
+        ('smp_add_7_preview', (t) async {
+          await t.ensureVisible(find.byKey(const ValueKey('smp_preview_btn')));
+          await t.tap(find.byKey(const ValueKey('smp_preview_btn')));
+          await t.pumpAndSettle();
+          await t.pump(const Duration(milliseconds: 300));
+        }, null),
+        ('smp_add_7b_close', (t) async {
+          await t.tap(find.text('ОК').last);
+          await t.pumpAndSettle();
+        }, null),
         ('smp_add_8_save_errors', (t) async {
           await t.tap(find.byKey(const ValueKey('smp_f_save')));
           await t.pumpAndSettle();

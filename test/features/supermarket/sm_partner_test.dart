@@ -101,6 +101,36 @@ void main() {
     expect(bad.problems.toSet(), {'smp_err_sku', 'smp_err_group', 'smp_err_variety_id', 'smp_err_variety_name', 'smp_err_quality', 'smp_err_price', 'smp_err_stock', 'smp_err_photo_required'});
   });
 
+  test('шакл ихчам (эга 2026-12-03): йўналиш фильтри, «1 қадоқ» нархи, яшириш — мазмун ўзгармайди', () {
+    final tx = SmTaxonomy.fromMap({
+      'departments': [
+        {'id': 'food', 'order': 1, 'names': _n('Озиқ'), 'categoryIds': ['vegetables']},
+        {'id': 'home', 'order': 2, 'names': _n('Уй'), 'categoryIds': ['hygiene']},
+      ],
+      'categories': [
+        {'id': 'vegetables', 'order': 1, 'names': _n('Сабзавот'), 'groups': []},
+        {'id': 'hygiene', 'order': 2, 'names': _n('Гигиена'), 'groups': []},
+        {'id': 'other', 'order': 3, 'names': _n('Бошқа'), 'groups': []},
+      ],
+    });
+    expect(tx.partnerCategoryAllowed('vegetables', ['food']), isTrue);
+    expect(tx.partnerCategoryAllowed('hygiene', ['food']), isFalse);
+    expect(tx.partnerCategoryAllowed('other', ['food']), isTrue, reason: 'йўналишсиз категория — чекланмайди (сервер каби)');
+    expect(tx.partnerCategoryAllowed('hygiene', null), isTrue);
+    ({Map<String, dynamic> offer, List<String> problems}) f(String packQty) => smPartnerOfferFromForm(
+        sku: 'm1', groupId: 'rice', varietyId: 'lazer', varietyNames: _n('Лазер'), qualityNames: const {}, packLabel: '5 кг',
+        price: '95000', stock: '40', status: 'active', imageUrls: const ['https://x/p.jpg'], packQty: packQty, packUnit: 'kg');
+    final ok = f('5').offer;
+    expect([ok['unit'], ok['packQty'], ok['packUnit'], ok['qtyStep'], ok['weighed']], ['pack', 5, 'kg', 1, false]);
+    expect(f('0').problems, ['smp_err_pack_qty']);
+    expect(f('').problems, ['smp_err_pack_qty']);
+    const o = SmPartnerOffer(productId: 'p', sku: 'm1', name: 'Гуруч Лазер', price: 95000, groupId: 'rice', stock: 3, unit: 'kg',
+        varietyId: 'lazer', varietyNames: {'uz_Cyrl': 'Лазер'}, attrs: {'grain': 'long'});
+    final h = smPartnerOfferWithStatus(o, 'hidden');
+    expect([h['smStatus'], h['name'], h['price'], h['stock'], h['unit']], ['hidden', 'Гуруч Лазер', 95000, 3, 'kg']);
+    expect(h.containsKey('smAttrs'), isFalse, reason: 'сервер жорийсини сақлайди');
+  });
+
   testWidgets('экран: маҳсулот қўшиш → upsert, рўйхатда «Текширувда»; Excel: preview → confirm', (t) async {
     await t.binding.setSurfaceSize(const Size(800, 2000));
     addTearDown(() => t.binding.setSurfaceSize(null));
@@ -120,8 +150,8 @@ void main() {
     expect(find.byKey(const ValueKey('smp_empty')), findsOneWidget);
     await t.tap(find.byKey(const ValueKey('smp_add')));
     await t.pumpAndSettle();
-    await t.enterText(find.byKey(const ValueKey('smp_f_sku')), 'kart-1');
-    await t.tap(find.byKey(const ValueKey('smp_f_group')));
+    // Битта категория — ўзи танланади (эга 2026-12-03: фақат ҳамкор йўналишлари).
+    await t.tap(find.byKey(const ValueKey('smp_f_group_vegetables')));
     await t.pumpAndSettle();
     await t.tap(find.text('Картошка').last);
     await t.pumpAndSettle();
@@ -140,11 +170,12 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.byKey(const ValueKey('smp_f_save')));
     await t.pumpAndSettle();
-    expect(svc.upserts.single.$1, 'kart-1');
+    final sku = svc.upserts.single.$1;
+    expect(sku, startsWith('m'), reason: 'артикулни тизим яратади');
     expect(svc.upserts.single.$2['imageUrls'], ['https://x/p.jpg']);
     expect(svc.upserts.single.$2['price'], 6000);
     expect(svc.upserts.single.$2['smVariety'], {'id': 'qizil', 'names': {'uz_Cyrl': 'Қизил', 'uz_Latn': 'Qizil', 'ru': 'Қизил'}});
-    expect(find.byKey(const ValueKey('smp_offer_kart-1')), findsOneWidget);
+    expect(find.byKey(ValueKey('smp_offer_$sku')), findsOneWidget);
     expect(find.textContaining(d.tr('smp_mod_pending')), findsOneWidget);
     await t.tap(find.byKey(const ValueKey('smp_pick')));
     await t.pumpAndSettle();
@@ -250,8 +281,7 @@ void main() {
     ));
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('smp_attr_cut')), findsNothing, reason: 'гуруҳ танланмаган');
-    await t.enterText(find.byKey(const ValueKey('smp_f_sku')), 'beef-1');
-    await t.tap(find.byKey(const ValueKey('smp_f_group')));
+    await t.tap(find.byKey(const ValueKey('smp_f_group_meat_fish')));
     await t.pumpAndSettle();
     await t.tap(find.text('Мол гўшти').last);
     await t.pumpAndSettle();

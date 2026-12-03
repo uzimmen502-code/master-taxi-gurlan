@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:cloud_functions/cloud_functions.dart';
 
 import '../../admin_web/services/admin_supermarket_service.dart' show SmImportPreview, SmImportResult;
+import '../domain/sm_offer.dart' show kSmPackUnits;
 import '../domain/sm_taxonomy.dart' show SmGroupAttr;
 import '../domain/sm_units.dart' show kSmUnits;
 import 'sm_partner_registration.dart' show SmPartnerRegInfo;
@@ -44,7 +45,13 @@ class SmPartnerOffer {
     this.minQty,
     this.attrs = const {},
     this.waitCount = 0,
+    this.packQty,
+    this.packUnit = '',
   });
+
+  /// «1 қадоқ» нархи (эга 2026-12-03): қадоқдаги миқдор + бирлиги (kg | l | piece).
+  final num? packQty;
+  final String packUnit;
 
   /// «Келганда хабар беринг» навбатидаги харидорлар (сервер `smWaitCount`, эга 2026-12-03).
   final int waitCount;
@@ -116,6 +123,8 @@ class SmPartnerOffer {
           ? {for (final e in (m['smAttrs'] as Map).entries) if (e.value != null) '${e.key}': '${e.value}'}
           : const {},
       waitCount: _i(m['smWaitCount']),
+      packQty: m['packQty'] is num ? m['packQty'] as num : null,
+      packUnit: _s(m['packUnit']),
     );
   }
 }
@@ -291,7 +300,12 @@ class SmFarmerOfferInfo {
   String minQty = '',
   Map<String, String> attrs = const {},
   List<SmGroupAttr> groupAttrs = const [],
+  String packQty = '',
+  String packUnit = '',
 }) {
+  // «Нарх нимага? — 1 қадоқ» (эга 2026-12-03): бирлик `pack`, қадоқдаги миқдор + бирлиги, бутун қадоқ сотилади.
+  final byPack = packUnit.isNotEmpty;
+  final pq = byPack ? num.tryParse(packQty.trim().replaceAll(',', '.')) : null;
   // Гуруҳ хусусиятлари (эга 2026-12-01): фақат таърифланганлари, бўшлари юборилмайди; мажбурийси бўш — хато.
   final attrOut = <String, String>{
     for (final a in groupAttrs)
@@ -316,11 +330,12 @@ class SmFarmerOfferInfo {
     if (!RegExp(r'^[a-z0-9_]{1,40}$').hasMatch(varietyId.trim())) 'smp_err_variety_id',
     for (final l in const ['uz_Cyrl', 'uz_Latn', 'ru'])
       if ((varietyNames[l] ?? '').trim().isEmpty) 'smp_err_variety_name',
-    if (quality.isNotEmpty && quality.length != 3) 'smp_err_quality',
+    if (quality.isNotEmpty && (quality.length != 3 || quality.values.any((v) => v.length > 30))) 'smp_err_quality',
     if (p == null || p <= 0) 'smp_err_price',
     if (st == null || st < 0) 'smp_err_stock',
     // Бирлик ихтиёрий: бўш — гуруҳники (сервер offer.unit || group.unit); фақат kSmUnits (сервер ҳам текширади).
     if (unit.trim().isNotEmpty && !kSmUnits.contains(unit.trim())) 'smp_err_unit',
+    if (byPack && (pq == null || pq <= 0 || pq > 100000 || !kSmPackUnits.contains(packUnit))) 'smp_err_pack_qty',
     if (harvestYear.trim().isNotEmpty && (hy == null || hy < 2000 || hy > 2100)) 'smp_err_harvest_year',
     if (!packsOk) 'smp_err_packs',
     if (minQty.trim().isNotEmpty && (mq == null || mq <= 0)) 'smp_err_min_qty',
@@ -338,7 +353,14 @@ class SmFarmerOfferInfo {
       },
       if (quality.length == 3) 'smQuality': quality,
       if (packLabel.trim().isNotEmpty) 'packLabel': packLabel.trim(),
-      if (kSmUnits.contains(unit.trim())) 'unit': unit.trim(),
+      if (byPack) ...{
+        'unit': 'pack',
+        'packQty': pq ?? 0,
+        'packUnit': packUnit,
+        'qtyStep': 1,
+        'weighed': false,
+      } else if (kSmUnits.contains(unit.trim()))
+        'unit': unit.trim(),
       'price': p ?? 0,
       'stock': st ?? 0,
       'smStatus': const ['active', 'out_of_stock', 'hidden'].contains(status) ? status : 'active',
@@ -352,6 +374,29 @@ class SmFarmerOfferInfo {
     problems: problems.toSet().toList(),
   );
 }
+
+/// Мавжуд таклиф → сервер `offer`, фақат ҳолат янги (эга 2026-12-03: яшириш/қайтариш рўйхат менюсида). Мазмун
+/// сақланган қийматлардан айнан қайтарилади — сервер қайта модерацияга юбормасин (ном ҳам юборилади).
+Map<String, dynamic> smPartnerOfferWithStatus(SmPartnerOffer o, String status) => {
+      if (o.name.isNotEmpty) 'name': o.name,
+      'smGroupId': o.groupId,
+      'smVariety': {'id': o.varietyId, 'names': o.varietyNames},
+      if (o.qualityNames.length == 3) 'smQuality': o.qualityNames,
+      if (o.packLabel.isNotEmpty) 'packLabel': o.packLabel,
+      if (kSmUnits.contains(o.unit)) 'unit': o.unit,
+      if (o.packQty != null && kSmPackUnits.contains(o.packUnit)) ...{'packQty': o.packQty, 'packUnit': o.packUnit},
+      if (o.qtyStep != null) 'qtyStep': o.qtyStep,
+      'weighed': o.weighed,
+      'price': o.price,
+      'stock': o.stock ?? 0,
+      'smStatus': status,
+      if (o.description.isNotEmpty) 'description': o.description,
+      if (o.imageUrls.isNotEmpty) 'imageUrls': o.imageUrls,
+      if (o.harvestYear != null) 'smHarvestYear': o.harvestYear,
+      if (o.packs.isNotEmpty) 'smPacks': o.packs,
+      if (o.minQty != null) 'smMinQty': o.minQty,
+      // smAttrs юборилмайди — сервер ўша гуруҳда жорийсини сақлайди.
+    };
 
 /// Қўлда қўшилган маҳсулот артикули (эга 2026-12-03: сотувчи код ўйлаб топмайди) — вақт + тасодифий, 36-лик, ≤ 20 белги,
 /// сервер PARTNER_SKU_RE (`[A-Za-z0-9_-]{1,40}`) га мос. Тўқнашса — сервер SKU_EXISTS (createOnly), қайта уриниш янги код.

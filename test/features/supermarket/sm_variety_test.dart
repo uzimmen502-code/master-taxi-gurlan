@@ -96,7 +96,6 @@ void main() {
             body: SmPartnerOfferDialog(service: svc, taxonomy: _tx, addPhotos: () async => ['https://x/p.jpg'], usedVarieties: used)),
       ));
       await t.pumpAndSettle();
-      await t.enterText(find.byKey(const ValueKey('smp_f_sku')), 'r-1');
       await t.tap(find.byKey(const ValueKey('smp_f_group')));
       await t.pumpAndSettle();
       await t.tap(find.text('Гуруч').last);

@@ -63,6 +63,32 @@ async function main() {
   await check('R8 mijoz vakansiya yarata olmaydi (faqat CF)', () =>
     assertFails(as(OWNER).collection('ads').add({ ...base, type: 'work', vacancy: { position: 'x' } })));
 
+  // Эга ўз эълонини яширади / қайта кўрсатади (эга 2026-12-03): ФАҚАТ active ↔ inactive.
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.doc('ads/pend').set({ ...base, type: 'ad', status: 'pending' });
+    await db.doc('ads/blk').set({ ...base, type: 'ad', status: 'blocked' });
+    await db.doc('ads/done').set({ ...base, type: 'work', status: 'completed', vacancy: { position: 'x', employerKey: 'business:f1' } });
+  });
+  await check('H1 egasi faol e\'lonni yashiradi (active → inactive)', () =>
+    assertSucceeds(as(OWNER).doc('ads/plain').update({ status: 'inactive' })));
+  await check('H2 egasi yashiringanini qayta ko\'rsatadi (inactive → active)', () =>
+    assertSucceeds(as(OWNER).doc('ads/plain').update({ status: 'active' })));
+  await check('H3 begona yashira olmaydi', () =>
+    assertFails(as(STRANGER).doc('ads/plain').update({ status: 'inactive' })));
+  await check('H4 moderatsiyadagi (pending) e\'lonni egasi faol qila olmaydi', () =>
+    assertFails(as(OWNER).doc('ads/pend').update({ status: 'active' })));
+  await check('H5 pending → inactive ham yo\'q (faqat active ↔ inactive)', () =>
+    assertFails(as(OWNER).doc('ads/pend').update({ status: 'inactive' })));
+  await check('H6 bloklangan e\'lonni egasi ocholmaydi', () =>
+    assertFails(as(OWNER).doc('ads/blk').update({ status: 'active' })));
+  await check('H7 yopilgan (completed) vakansiyani egasi qayta ocholmaydi', () =>
+    assertFails(as(OWNER).doc('ads/done').update({ status: 'active' })));
+  await check('H8 egasi boshqa holat yoza olmaydi (active → completed)', () =>
+    assertFails(as(OWNER).doc('ads/vac').update({ status: 'completed' })));
+  await check('H9 vakansiyani ham yashirish mumkin (active → inactive) va matn bilan birga', () =>
+    assertSucceeds(as(OWNER).doc('ads/vac').update({ status: 'inactive', text: 'Талаб 2', editedAt: ts() })));
+
   await env.cleanup();
   const failed = results.filter((x) => !x).length;
   console.log(`\n${results.length - failed} passed, ${failed} failed`);

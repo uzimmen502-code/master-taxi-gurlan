@@ -6,7 +6,7 @@ const { encode: geohashEncode } = require('./geo_hash');
 const moderationModes = require('./moderation_modes');
 const {
   isValidIdemKey, idemDocId, idemMatches, storageBucketsFor,
-  checkImageUrls, countActiveFromDocs,
+  checkImageUrls, countActiveFromDocs, ownAdsImageObjectOf,
 } = require('./realty_guards');
 // Ихтиёрий қўшимча майдонлар (эга 2026-11-19): тур, сотих, таъмир, валюта…
 const {
@@ -718,9 +718,42 @@ function attachRealty(exports, deps) {
     const snap = await ref.get();
     if (!snap.exists) throw fail('not-found', 'listing_not_found');
     await assertOwner(listingId, uid);
+    const imageUrls = Array.isArray((snap.data() || {}).imageUrls) ? snap.data().imageUrls : [];
     await deleteListingDeep(ref);
+    // Расмлар Storage'дан (эга 2026-12-03): best-effort, ФАҚАТ ўз bucket'имиз ва эганинг `ads/{uid}/…` папкаси.
+    // Хато эълон ўчиришини бузмайди (ҳужжат аллақачон ўчган) — фақат логга.
+    const images = await deleteOwnImages(imageUrls, uid);
+    console.log(JSON.stringify({
+      module: 'realty', action: 'deleteRealtyListing', listingId, result: 'deleted',
+      imagesDeleted: images.deleted, imagesFailed: images.failed, imagesSkipped: images.skipped,
+    }));
     return { ok: true };
   });
+
+  /** Эълон расмларини ўчириш (best-effort). Тестда `deps.deleteStorageObject` алмаштирилади. */
+  async function deleteOwnImages(urls, uid) {
+    const buckets = imageBuckets();
+    const del = deps.deleteStorageObject
+      || ((o) => admin.storage().bucket(o.bucket).file(o.path).delete({ ignoreNotFound: true }));
+    let deleted = 0;
+    let failed = 0;
+    let skipped = 0;
+    for (const u of [...new Set(urls)].slice(0, MAX_IMAGES * 2)) {
+      const o = ownAdsImageObjectOf(u, uid, canonicalUid, buckets);
+      if (!o) { skipped += 1; continue; }
+      try {
+        await del(o);
+        deleted += 1;
+      } catch (e) {
+        failed += 1;
+        console.error(JSON.stringify({
+          module: 'realty', action: 'deleteRealtyListingImage', result: 'error',
+          errorCode: 'REALTY_IMAGE_DELETE_FAILED', message: String((e && e.message) || e).slice(0, 160),
+        }));
+      }
+    }
+    return { deleted, failed, skipped };
+  }
 
   /**
    * Ёзувни ёпиқ ҳужжати билан бирга ўчиради.

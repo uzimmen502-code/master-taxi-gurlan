@@ -43,6 +43,7 @@ const localTaxi = require('./local_taxi');
 const qtyTiers = require('./restaurant_qty_tiers');
 const preorder = require('./restaurant_preorder');
 const moduleGate = require('./module_gate');
+const restaurantClose = require('./restaurant_close');
 
 /** `restaurantRegister` idempotentligi (C-2): mijoz kaliti va deterministik restoran id. */
 const REGISTER_REQUEST_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
@@ -853,6 +854,47 @@ function attachRestaurantOrders(exportsObj, deps) {
     });
     log('admin_status', { restaurantId, userId: actor, from, to, result: 'ok' });
     return { ok: true, from, to };
+  });
+
+  /**
+   * ЭГА ресторанини ЁПАДИ (эга 2026-12-03): data { restaurantId } → { ok, changed, status }.
+   * Фақат эгаси (`ownerUid` ёки `members/{uid}.role == owner`). Фаол буюртма/стол брони бўлса —
+   * `RESTAURANT_HAS_ACTIVE_ORDERS` / `RESTAURANT_HAS_ACTIVE_BOOKINGS`, ҳеч нарса ёзилмайди. Юмшоқ: `status: closed`
+   * (харидорга кўринмайди, тарих сақланади), `admin_audit`. Қайта чақирув — `changed: false` (21-банд).
+   * Рад этилган (`rejected`) ресторан — `RESTAURANT_INVALID_TRANSITION`. Қайта очиш — фақат админ (жадвалда йўқ).
+   */
+  exportsObj.restaurantOwnerClose = functions.https.onCall(async (data, context) => {
+    const t0 = Date.now();
+    const uid = requirePhoneUid(context);
+    const restaurantId = str(data && data.restaurantId, 64);
+    if (!restaurantId) throw fail('invalid-argument', 'RESTAURANT_ID_REQUIRED');
+    let out;
+    try {
+      out = await db.runTransaction(async (t) => {
+        const state = await restaurantClose.readCloseStateInTx(t, db, restaurantId);
+        if (!state.exists) throw fail('not-found', 'RESTAURANT_NOT_FOUND');
+        const mSnap = await t.get(state.rRef.collection(MEMBERS).doc(uid));
+        const isOwner = canonicalUid(String(state.r.ownerUid || '')) === uid
+          || (mSnap.exists && (mSnap.data() || {}).role === 'owner');
+        if (!isOwner) throw fail('permission-denied', 'NOT_RESTAURANT_OWNER');
+        const cur = String(state.r.status || '');
+        if (cur === restaurantClose.CLOSED) return { changed: false, from: cur };
+        if (!restaurantClose.OWNER_CLOSABLE.includes(cur)) {
+          throw fail('failed-precondition', 'RESTAURANT_INVALID_TRANSITION', { from: cur, to: restaurantClose.CLOSED });
+        }
+        const blocker = restaurantClose.closeBlockerOf(state);
+        if (blocker) throw fail('failed-precondition', blocker);
+        return restaurantClose.writeCloseInTx(t, db, state, { actor: uid, via: 'owner', ts });
+      });
+    } catch (e) {
+      log('owner_close', {
+        restaurantId, userId: uid, result: 'error',
+        errorCode: (e && e.details && e.details.code) || 'INTERNAL', durationMs: Date.now() - t0,
+      });
+      throw e;
+    }
+    log('owner_close', { restaurantId, userId: uid, result: out.changed ? 'closed' : 'noop', from: out.from, durationMs: Date.now() - t0 });
+    return { ok: true, changed: out.changed, status: restaurantClose.CLOSED };
   });
 
   /**

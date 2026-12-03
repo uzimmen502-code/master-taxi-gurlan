@@ -356,6 +356,44 @@ function attachEvCharging(exportsObj, deps) {
 
     return result;
   });
+
+  /**
+   * ЭГА ўз станциясини ЎЧИРАДИ (эга 2026-12-03, «ўчириш» вазифаси 5-банд): data { stationId } → { ok, changed }.
+   * Эгалик — `createdBy` (тўлаган фойдаланувчи, каноник телефон). Юмшоқ: `isActive: false` (харита/рўйхат
+   * сўровлари `isActive == true`) + `ownerDeletedAt`; ҳужжат ва тўлов ёзувлари САҚЛАНАДИ. Пул ҚАЙТАРИЛМАЙДИ —
+   * тўланган муддат куяди (эга шарти; огоҳлантириш иловадаги тасдиқ ойнасида). `admin_audit`, транзакция;
+   * қайта чақирув — `changed: false` (21-банд). Бегона станция — EV_STATION_NOT_FOUND (мавжудлиги ошкор этилмайди).
+   */
+  exportsObj.evStationOwnerDelete = functions.https.onCall(async (data, context) => {
+    const started = Date.now();
+    const uid = requireEvUid(context);
+    const stationId = String((data && data.stationId) || '').trim();
+    const fail = (status, code) => new functions.https.HttpsError(status, code, { code });
+    if (!stationId || stationId.length > 128 || stationId.includes('/')) throw fail('invalid-argument', 'EV_STATION_ID_REQUIRED');
+    const FieldValue = admin.firestore.FieldValue;
+    const ref = db.collection('ev_charging_stations').doc(stationId);
+    const out = await db.runTransaction(async (t) => {
+      const snap = await t.get(ref);
+      const st = snap.exists ? (snap.data() || {}) : null;
+      if (!st || canonicalUid(String(st.createdBy || '')) !== uid) throw fail('not-found', 'EV_STATION_NOT_FOUND');
+      if (st.ownerDeletedAt) return { changed: false };
+      t.update(ref, {
+        isActive: false, ownerDeletedAt: FieldValue.serverTimestamp(), ownerDeletedBy: uid,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      t.set(db.collection('admin_audit').doc(), {
+        kind: 'ev_station_owner_delete', actor: uid, target: `ev_charging_stations/${stationId}`,
+        wasActive: st.isActive !== false, listingType: st.listingType || null,
+        paidUntil: st.paidUntil || null, refund: 0, at: FieldValue.serverTimestamp(),
+      });
+      return { changed: true };
+    });
+    console.log(JSON.stringify({
+      module: 'ev_charging', action: 'evStationOwnerDelete', stationId, userTail: uid.slice(-4),
+      result: out.changed ? 'deleted' : 'noop', durationMs: Date.now() - started,
+    }));
+    return { ok: true, ...out };
+  });
 }
 
 module.exports = { attachEvCharging };

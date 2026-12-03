@@ -326,6 +326,29 @@ async function main() {
     await assertFails(col(other).doc(EXISTING).update({ minOrderQty: 5 }));
   });
 
+  // ── H. «Сотишни тўхтатиш» (эга 2026-12-03): `sellingPaused` — янги маҳсулот ва қайта модерация йўқ ──────
+  await seed();
+  await testEnv.withSecurityRulesDisabled(async (c) => {
+    const db = c.firestore();
+    await db.collection('wholesale_sellers').doc(SELLER).update({ sellingPaused: true });
+    await db.collection('wholesale_products').doc(EXISTING).update({ status: 'inactive', sellerPausePrevStatus: 'active' });
+  });
+  await check('H1 to\'xtatilgan sotuvchi yangi mahsulot qo\'sha olmaydi', () =>
+    assertFails(col(seller).add(appCreatePayload())));
+  await check('H2 to\'xtatilganda yashirilgan mahsulotni pending\'ga yubora olmaydi', () =>
+    assertFails(col(seller).doc(EXISTING).update({ status: 'pending', updatedAt: serverTimestamp() })));
+  await check('H3 to\'xtatilganda narxni (holatsiz) tahrirlash mumkin', () =>
+    assertSucceeds(col(seller).doc(EXISTING).update({ priceTiers: [{ minQty: 1, price: 3900 }], updatedAt: serverTimestamp() })));
+  await check('H4 sotuvchi sellingPaused maydonini o\'zi o\'zgartira olmaydi', () =>
+    assertFails(seller.collection('wholesale_sellers').doc(SELLER).update({ sellingPaused: false })));
+  await testEnv.withSecurityRulesDisabled(async (c) => {
+    await c.firestore().collection('wholesale_sellers').doc(SELLER).update({ sellingPaused: false });
+  });
+  await check('H5 qayta boshlangach — yaratish va pending yana mumkin', async () => {
+    await assertSucceeds(col(seller).add(appCreatePayload()));
+    await assertSucceeds(col(seller).doc(EXISTING).update({ status: 'pending', updatedAt: serverTimestamp() }));
+  });
+
   const failed = results.filter((r) => !r).length;
   console.log(`\n${results.length - failed}/${results.length} passed`);
   await testEnv.cleanup();

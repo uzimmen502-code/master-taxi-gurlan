@@ -31,6 +31,8 @@
 
 const { encode: geohashEncode } = require('./geo_hash');
 const moduleGate = require('./module_gate');
+const restaurantClose = require('./restaurant_close');
+const { employerKeyOf } = require('./job_vacancy');
 
 /** Admin «Ҳудудлар ва хизматлар» модул id'си (Dart `kKnownModuleIds`): фақат ЯНГИ объект яратиш тўсилади. */
 const GATE_MODULE = 'business_map';
@@ -566,21 +568,58 @@ function attachBusinessDirectory(exportsObj, deps) {
     return { ok: true, businessId: ref.id, ...out };
   });
 
-  /** data: { businessId } → { ok, deleted }. Бегона ёзув — BUSINESS_NOT_FOUND (мавжудлигини ошкор қилмайди). */
+  /**
+   * data: { businessId } → { ok, deleted, restaurantClosed }. Бегона ёзув — BUSINESS_NOT_FOUND (мавжудлигини ошкор қилмайди).
+   * Уланган ресторан бўлими (`restaurantId`, linkBusinessRestaurant) — эга 2026-12-03: объект билан БИРГА ёпилади
+   * (`restaurant_close.js`, `status: closed`, audit). Ресторанда фаол буюртма/брон бўлса — ОБЪЕКТ ҲАМ ЎЧМАЙДИ
+   * (`RESTAURANT_HAS_ACTIVE_ORDERS` / `RESTAURANT_HAS_ACTIVE_BOOKINGS`): аввал буюртмалар тугасин.
+   * Вакансиялар (`vacancy.employerKey == business:{id}`) — `businessProductsCascade` триггерида ёпилади.
+   */
   exportsObj.deleteMyBusiness = functions.https.onCall(async (data, context) => {
     const started = Date.now();
     const uid = requireUser(context);
     const ref = db.collection(COLLECTION).doc(docId(data && data.businessId, 'BUSINESS_NOT_FOUND'));
-    const out = await db.runTransaction(async (t) => {
-      const snap = await t.get(ref);
-      if (!snap.exists) return { deleted: false };
-      if (snap.data().ownerId !== uid) throw fail('permission-denied', 'BUSINESS_NOT_OWNER', 'Объект топилмади.');
-      // Блокдан қочиш йўли ёпилади: ўчириб, қайта очиб бўлмайди (админ ўзи ўчиради).
-      if (isBlocked(snap)) throw fail('failed-precondition', 'BUSINESS_BLOCKED', 'Объект вақтинча блокланган.');
-      t.delete(ref);
-      return { deleted: true };
+    let out;
+    try {
+      out = await db.runTransaction(async (t) => {
+        const snap = await t.get(ref);
+        if (!snap.exists) return { deleted: false, restaurantClosed: false };
+        const bx = snap.data() || {};
+        if (bx.ownerId !== uid) throw fail('permission-denied', 'BUSINESS_NOT_OWNER', 'Объект топилмади.');
+        // Блокдан қочиш йўли ёпилади: ўчириб, қайта очиб бўлмайди (админ ўзи ўчиради).
+        if (isBlocked(snap)) throw fail('failed-precondition', 'BUSINESS_BLOCKED', 'Объект вақтинча блокланган.');
+        const rid = str(bx.restaurantId, 128);
+        let rest = null;
+        if (rid && DOC_ID_RE.test(rid)) {
+          const st = await restaurantClose.readCloseStateInTx(t, db, rid);
+          // Фақат шу эганинг ресторани ёпилади (уланиш вақтида текширилган; эгаси ўзгарган бўлса — тегилмайди).
+          if (st.exists && canonicalUid(String(st.r.ownerUid || '')) === uid
+            && restaurantClose.OWNER_CLOSABLE.includes(String(st.r.status || ''))) {
+            const blocker = restaurantClose.closeBlockerOf(st);
+            if (blocker) {
+              throw fail('failed-precondition', blocker, 'Ресторанда тугалланмаган буюртма бор.');
+            }
+            rest = st;
+          }
+        }
+        let restaurantClosed = false;
+        if (rest) {
+          restaurantClosed = restaurantClose.writeCloseInTx(t, db, rest, {
+            actor: uid, via: 'business_delete', ts, businessId: ref.id,
+          }).changed;
+        }
+        t.delete(ref);
+        return { deleted: true, restaurantClosed };
+      });
+    } catch (e) {
+      log({ action: 'deleteMyBusiness', userId: uid, businessId: ref.id, result: 'error',
+        errorCode: (e && e.details && e.details.code) || 'INTERNAL', durationMs: Date.now() - started });
+      throw e;
+    }
+    log({
+      action: 'deleteMyBusiness', userId: uid, businessId: ref.id, result: out.deleted ? 'deleted' : 'noop',
+      restaurantClosed: out.restaurantClosed, durationMs: Date.now() - started,
     });
-    log({ action: 'deleteMyBusiness', userId: uid, businessId: ref.id, result: out.deleted ? 'deleted' : 'noop', durationMs: Date.now() - started });
     return { ok: true, ...out };
   });
 
@@ -883,6 +922,13 @@ function attachBusinessDirectory(exportsObj, deps) {
         const orphans = await patchPaged(db, admin, db.collection(COLLECTION).where('branchOf', '==', businessId),
           () => ({ branchOf: FV.delete(), updatedAt: FV.serverTimestamp() }));
         out.branchesDetached = orphans.updated;
+        // Объект вакансиялари (эга 2026-12-03): иш берувчи йўқ — эълон `completed` («ёпилган»; эгаси «Менинг
+        // эълонларим»да кўради, админ қайта очиши мумкин). Ўчирилмайди. Идемпотент: фақат ҳали ёпилмаганлари.
+        const vac = await patchPaged(db, admin,
+          db.collection('ads').where('vacancy.employerKey', '==', employerKeyOf('business', businessId)),
+          (x) => (['active', 'pending', 'inactive'].includes(String(x.status || ''))
+            ? { status: 'completed', closedReason: 'employer_deleted', closedAt: FV.serverTimestamp() } : null));
+        out.vacanciesClosed = vac.updated;
         log({ action: 'businessProductsCascade', businessId, result: out.updated ? 'deleted_products' : 'noop', ...out, durationMs: Date.now() - t0 });
       } catch (e) {
         console.error(JSON.stringify({
@@ -1071,5 +1117,5 @@ function attachBusinessDirectory(exportsObj, deps) {
 module.exports = {
   attachBusinessDirectory, normalizeInput, changedKeys, CATEGORIES, LEGACY_CATEGORIES, categoryOf, LIMITS, BOUNDS, EDITABLE, PRODUCT_LIMITS,
   cascadeBusinessProducts, cascadeBusinessBlock, cascadeShopBlock, visibleFields, PARENT_SHOP, parentOfBusiness,
-  COMPLAINT_TYPE, COMPLAINT_DAILY_LIMIT,
+  COMPLAINT_TYPE, COMPLAINT_DAILY_LIMIT, patchPaged,
 };

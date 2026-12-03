@@ -82,6 +82,18 @@ function isOwnAdsImageUrl(url, uid, canon, buckets) {
 }
 
 /**
+ * Эълон ўчирилганда Storage'дан ўчириладиган объект (эга 2026-12-03): ФАҚАТ [isOwnAdsImageUrl] ўтган URL
+ * (ўз bucket'имиз, `ads/{эга}/…`) → `{ bucket, path }`; бошқаси — `null` (бегона/ташқи файлга тегилмайди).
+ */
+function ownAdsImageObjectOf(url, uid, canon, buckets) {
+  if (!isOwnAdsImageUrl(url, uid, canon, buckets)) return null;
+  const m = /^\/v0\/b\/([^/]+)\/o\/(.+)$/.exec(new URL(String(url)).pathname);
+  const path = decodeURIComponent(m[2]);
+  if (path.split('/').some((s) => s === '' || s === '.' || s === '..')) return null;
+  return { bucket: m[1], path };
+}
+
+/**
  * Расм рўйхатини текширади. [allowed] — аллақачон эълонда турган URL'лар
  * (таҳрирда эски расмлар ўз ҳолича қолади: орқага мослик). Қайтаради:
  * `{urls}` (энг кўпи [max]; эълонлар `realty_fields.MAX_IMAGES` = 10 юборади,
@@ -123,6 +135,7 @@ module.exports = {
   idemMatches,
   storageBucketsFor,
   isOwnAdsImageUrl,
+  ownAdsImageObjectOf,
   checkImageUrls,
   countActiveFromDocs,
 };

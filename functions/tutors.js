@@ -110,6 +110,12 @@ const TG_TIMEOUT_MS = 8000;
 const REFRESH_BATCH = 200;
 const STAT_KINDS = Object.freeze({ view: 'views', tg: 'tgClicks', phone: 'phoneClicks' });
 const STATES = Object.freeze(['active', 'hidden']);
+/**
+ * Эганинг ўз ҳолати (`ownerState`, эга 2026-12-03): active | hidden (вақтинча яширди) | deleted (ўчирди — юмшоқ:
+ * профил ҳужжати қолади, чунки бепул давр телефон рақамига БИР МАРТА). `adminState`дан алоҳида — эга админ
+ * яширганини очолмайди. `deleted` профилни эга қайта сақласа (`tutorSaveProfile`) — қайта `active`.
+ */
+const OWNER_STATES = Object.freeze(['active', 'hidden']);
 const ADMIN_ROLES = Object.freeze(['admin', 'superadmin']);
 const DAY_MS = 86400000;
 const TZ_OFFSET_MS = 5 * 3600000;
@@ -326,6 +332,8 @@ const toMs = (v) => {
  */
 function computeListed(profile, cfg, nowMs) {
   if (!profile || profile.adminState === 'hidden') return false;
+  // Эганинг ўз танлови (эга 2026-12-03): `ownerState` hidden/deleted — кўринмайди; майдон йўқ (эски) = active.
+  if (profile.ownerState === 'hidden' || profile.ownerState === 'deleted') return false;
   if (!(cfg && cfg.billingEnforced)) return true;
   return nowMs < Math.max(toMs(profile.freeUntil), toMs(profile.paidUntil));
 }
@@ -528,6 +536,9 @@ function attachTutors(exportsObj, deps) {
           tutorId: key, adminState: 'active', createdAt: ts(), activatedAt: TS.fromMillis(nowMs),
           freeMonths: FREE_MONTHS, freeUntil: TS.fromMillis(fp.freeUntilMs), freeEndsOn: fp.endKey, paidUntil: null,
         });
+      } else if (prev.ownerState === 'deleted') {
+        // Ўчирган ўқитувчи қайта рўйхатдан ўтди — карточка яна очилади (бепул давр ЯНГИЛАНМАЙДИ).
+        Object.assign(patch, { ownerState: 'active', ownerStateAt: ts() });
       }
       if (linkChanged) {
         patch.tg = next.telegram && next.telegram.kind === 'public'
@@ -613,6 +624,64 @@ function attachTutors(exportsObj, deps) {
       return { changed: true, listed };
     });
     log({ action: 'adminTutorSetState', actor: tail(actor), userId: tail(tutorId), state, result: out.changed ? 'changed' : 'same' });
+    return { ok: true, ...out };
+  });
+
+  /**
+   * Эга ўз карточкасини ўзгартиради (транзакция, эгалик = ҳужжат id = чақирувчи рақами). `deleted` профил —
+   * TUTOR_NOT_FOUND (аввал қайта рўйхатдан ўтади). Ҳолат ўзгармаса — `changed: false`, audit ёзилмайди (21-банд).
+   */
+  async function setOwnerState(key, next, action) {
+    const cfg = await loadConfig();
+    const ref = db.collection(PROFILES).doc(key);
+    const out = await db.runTransaction(async (t) => {
+      const snap = await t.get(ref);
+      const p = snap.exists ? (snap.data() || {}) : null;
+      if (!p || p.ownerState === 'deleted') throw fail('not-found', 'TUTOR_NOT_FOUND');
+      const before = p.ownerState === 'hidden' ? 'hidden' : 'active';
+      if (before === next) return { changed: false, listed: p.listed === true };
+      const merged = { ...p, ownerState: next };
+      const listed = computeListed(merged, cfg, now());
+      t.update(ref, { ownerState: next, ownerStateAt: ts(), listed, updatedAt: ts() });
+      syncPublic(t, key, merged, listed);
+      t.create(db.collection(EVENTS).doc(), { tutorId: key, type: `owner_${next}`, actor: key, at: ts() });
+      t.set(db.collection(ADMIN_AUDIT).doc(), {
+        kind: 'tutor_owner_state', actor: key, target: `${PROFILES}/${key}`, before, after: next, at: ts(),
+      });
+      return { changed: true, listed };
+    });
+    log({ action, userId: tail(key), state: next, result: out.changed ? 'changed' : 'same' });
+    return out;
+  }
+
+  // ── 3а. Ўқитувчи: карточкани яшириш / қайта кўрсатиш (эга 2026-12-03) ──
+  exportsObj.tutorSetMyProfileState = functions.https.onCall(async (data, context) => {
+    const key = callerKey(context);
+    const state = data && data.state;
+    if (!OWNER_STATES.includes(state)) throw fail('invalid-argument', 'INVALID_REQUEST');
+    const out = await setOwnerState(key, state, 'tutorSetMyProfileState');
+    return { ok: true, ...out };
+  });
+
+  // ── 3б. Ўқитувчи: профилни ўчириш (юмшоқ — `ownerState: deleted`, карточка ва телефон ёзуви олинади) ──
+  exportsObj.tutorDeleteMyProfile = functions.https.onCall(async (data, context) => {
+    const key = callerKey(context);
+    const ref = db.collection(PROFILES).doc(key);
+    const out = await db.runTransaction(async (t) => {
+      const snap = await t.get(ref);
+      if (!snap.exists) throw fail('not-found', 'TUTOR_NOT_FOUND');
+      const p = snap.data() || {};
+      if (p.ownerState === 'deleted') return { changed: false };
+      const before = p.ownerState === 'hidden' ? 'hidden' : 'active';
+      t.update(ref, { ownerState: 'deleted', ownerStateAt: ts(), listed: false, updatedAt: ts() });
+      syncPublic(t, key, { ...p, ownerState: 'deleted' }, false);
+      t.create(db.collection(EVENTS).doc(), { tutorId: key, type: 'owner_deleted', actor: key, at: ts() });
+      t.set(db.collection(ADMIN_AUDIT).doc(), {
+        kind: 'tutor_owner_delete', actor: key, target: `${PROFILES}/${key}`, before, after: 'deleted', at: ts(),
+      });
+      return { changed: true };
+    });
+    log({ action: 'tutorDeleteMyProfile', userId: tail(key), result: out.changed ? 'deleted' : 'same' });
     return { ok: true, ...out };
   });
 

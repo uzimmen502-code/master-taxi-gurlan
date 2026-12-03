@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:cloud_functions/cloud_functions.dart';
@@ -350,6 +351,14 @@ class SmFarmerOfferInfo {
     },
     problems: problems.toSet().toList(),
   );
+}
+
+/// Қўлда қўшилган маҳсулот артикули (эга 2026-12-03: сотувчи код ўйлаб топмайди) — вақт + тасодифий, 36-лик, ≤ 20 белги,
+/// сервер PARTNER_SKU_RE (`[A-Za-z0-9_-]{1,40}`) га мос. Тўқнашса — сервер SKU_EXISTS (createOnly), қайта уриниш янги код.
+String smNewPartnerSku({DateTime? now, Random? random}) {
+  final t = (now ?? DateTime.now()).microsecondsSinceEpoch.toRadixString(36);
+  final r = (random ?? Random.secure()).nextInt(1 << 30).toRadixString(36).padLeft(6, '0');
+  return 'm$t$r';
 }
 
 class SmPartnerService {

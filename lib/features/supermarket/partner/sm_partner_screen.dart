@@ -489,7 +489,9 @@ class SmPartnerOfferDialog extends StatefulWidget {
 
 class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
   late final SmPartnerOffer? _o = widget.initial;
-  late final _sku = TextEditingController(text: _o?.sku ?? '');
+  // Эга 2026-12-03 («сотувчи кодни қаердан олади?»): қўлда қўшишда артикулни ТИЗИМ ўзи яратади (майдон кўрсатилмайди);
+  // ўз коди фақат Excel импортида (сотувчининг ҳисоб тизими билан мослаштириш). Таҳрирда — мавжуд код.
+  late final _sku = TextEditingController(text: _o?.sku ?? smNewPartnerSku());
   late String _group = _o?.groupId ?? '';
   // Эга 2026-12-01: аввал категория, кейин гуруҳ (173 гуруҳни битта рўйхатда эмас). Гуруҳ танланса — категория ўзи.
   late String _cat = widget.taxonomy.group(_group)?.categoryId ?? '';
@@ -796,7 +798,6 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
         width: 460,
         child: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            _tf('sku', context.tr('smp_f_sku'), _sku, enabled: _o == null),
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: DropdownButtonFormField<String>(

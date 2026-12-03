@@ -15,6 +15,7 @@ import 'package:ava_gurlan/features/supermarket/partner/sm_partner_screen.dart';
 import 'package:ava_gurlan/features/supermarket/partner/sm_partner_service.dart';
 import 'package:ava_gurlan/features/supermarket/screens/supermarket_home_screen.dart';
 import 'package:ava_gurlan/features/supermarket/supermarket_controller.dart';
+import 'package:ava_gurlan/features/supermarket/widgets/sm_waitlist.dart';
 import 'package:ava_gurlan/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -206,6 +207,19 @@ void main() {
       ];
     await _shoot(t, 'smpo_weigh_dialog', SmPartnerOrdersScreen(service: svc), before: (t) async {
       await t.tap(find.byKey(const ValueKey('smpo_ready_ordA1')));
+      await t.pumpAndSettle();
+    });
+  }, skip: !_enabled);
+
+  testWidgets('smw_dialog', (t) async {
+    await _shoot(t, 'smw_dialog', Scaffold(
+      appBar: AppBar(title: const Text('Гуруч Лазер')),
+      body: const Center(child: Padding(padding: EdgeInsets.all(16), child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Text('Ҳозир мавжуд эмас', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: Colors.red)),
+        SmNotifyWhenBackButton(productId: 'ps_demo'),
+      ]))),
+    ), before: (t) async {
+      await t.tap(find.byKey(const ValueKey('sm_wait_ps_demo')));
       await t.pumpAndSettle();
     });
   }, skip: !_enabled);

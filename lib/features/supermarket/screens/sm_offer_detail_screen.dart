@@ -9,6 +9,7 @@ import '../domain/sm_showcase.dart';
 import '../domain/sm_taxonomy.dart';
 import '../supermarket_controller.dart';
 import '../widgets/sm_showcase_widgets.dart';
+import '../widgets/sm_waitlist.dart';
 import '../widgets/sm_widgets.dart';
 import 'sm_group_screen.dart' show smAddToCartWithSnack;
 import 'supermarket_home_screen.dart';
@@ -157,10 +158,14 @@ class _SmOfferDetailScreenState extends State<SmOfferDetailScreen> {
                     ),
                   ),
                 ])
-              : Text(context.tr(smUnavailableKey(o)),
-                  key: const ValueKey('sm_detail_unavailable'),
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: t.danger)),
+              : Column(mainAxisSize: MainAxisSize.min, children: [
+                  Text(context.tr(smUnavailableKey(o)),
+                      key: const ValueKey('sm_detail_unavailable'),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: t.danger)),
+                  // Эга 2026-12-03: тугаган (намуна эмас) — «Келганда хабар беринг», тўловсиз.
+                  if (!o.sample) SmNotifyWhenBackButton(productId: o.id),
+                ]),
         ),
       ),
       body: ListView(

@@ -42,7 +42,11 @@ class SmPartnerOffer {
     this.packs = const [],
     this.minQty,
     this.attrs = const {},
+    this.waitCount = 0,
   });
+
+  /// «Келганда хабар беринг» навбатидаги харидорлар (сервер `smWaitCount`, эга 2026-12-03).
+  final int waitCount;
 
   /// Гуруҳ хусусиятлари (эга 2026-12-01, сервер `smAttrs`): калит → қиймат матни.
   final Map<String, String> attrs;
@@ -110,6 +114,7 @@ class SmPartnerOffer {
       attrs: m['smAttrs'] is Map
           ? {for (final e in (m['smAttrs'] as Map).entries) if (e.value != null) '${e.key}': '${e.value}'}
           : const {},
+      waitCount: _i(m['smWaitCount']),
     );
   }
 }

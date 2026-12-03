@@ -7,6 +7,7 @@ import '../domain/sm_offer.dart';
 import '../domain/sm_qty.dart';
 import '../domain/sm_showcase.dart';
 import '../domain/sm_taxonomy.dart';
+import 'sm_waitlist.dart';
 import 'sm_widgets.dart';
 
 /// Тўлиқ кенгликдаги расм (тармоқ) ёки ўрин — витрина карточкалари учун.
@@ -251,6 +252,8 @@ class SmShowcaseOfferCard extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 12, color: age == SmPriceAge.today ? c.ok : c.ink2),
                     ),
+                  // Тугаган (намуна эмас, эга 2026-12-03): «Келганда хабар беринг» — тўловсиз навбат.
+                  if (!o.available && !o.sample) SmNotifyWhenBackButton(productId: o.id, compact: true),
                   // Қолдиқ (эга 2026-12-03): ҳамкор киритган миқдордан тизим ҳисоблаган «Қолди» — доим; кам бўлса қизил.
                   if (smLowStock(o))
                     Text(context.tr('sm_low_stock').replaceAll('{qty}', '${smFormatQty(o.stockMilli!)} $unit'.trim()),

@@ -56,7 +56,31 @@ class _SmPartnerRegistrySectionState extends State<SmPartnerRegistrySection> {
   List<Map<String, dynamic>> _partners = const [];
   Map<String, dynamic> _counts = const {};
   bool _autoReady = true;
+  final _pct = TextEditingController(text: '20');
   bool _busy = false;
+
+  @override
+  void dispose() {
+    _pct.dispose();
+    super.dispose();
+  }
+
+  Future<void> _savePct() async {
+    final v = int.tryParse(_pct.text.trim());
+    if (v == null || v < 1 || v > 90) return setState(() => _msg = 'Фоиз 1–90 оралиғида бўлсин');
+    setState(() {
+      _busy = true;
+      _msg = null;
+    });
+    try {
+      await widget.service.setSmLowStockPct(v);
+      if (mounted) setState(() => _msg = 'Сақланди: $v % қолганда сотувчига хабар');
+    } catch (e) {
+      if (mounted) setState(() => _msg = 'Хато: $e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
   bool _loaded = false;
   String? _msg;
 
@@ -75,6 +99,8 @@ class _SmPartnerRegistrySectionState extends State<SmPartnerRegistrySection> {
         _counts = r['counts'] is Map ? Map<String, dynamic>.from(r['counts'] as Map) : const {};
         // Сервер бермаса (эски) — авто (сервер сукути ҳам авто).
         _autoReady = !(r['flow'] is Map && (r['flow'] as Map)['autoReady'] == false);
+        final pct = r['flow'] is Map ? (r['flow'] as Map)['lowStockPct'] : null;
+        _pct.text = '${pct is num ? pct.toInt() : 20}';
         _loaded = true;
       });
     } catch (e) {
@@ -172,6 +198,21 @@ class _SmPartnerRegistrySectionState extends State<SmPartnerRegistrySection> {
         value: _autoReady,
         onChanged: _busy ? null : _setFlow,
       ),
+      // Қолдиқ огоҳлантириши (эга 2026-12-03 «масалан 20 % қолганда сотувчига хабар»).
+      Row(children: [
+        const Expanded(child: Text('Сотувчига «маҳсулот камайди» хабари — киритган миқдорининг шу фоизи қолганда')),
+        SizedBox(
+          width: 80,
+          child: TextField(
+            key: const ValueKey('smpa_low_pct'),
+            controller: _pct,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(isDense: true, suffixText: '%', border: OutlineInputBorder()),
+          ),
+        ),
+        const SizedBox(width: 8),
+        TextButton(key: const ValueKey('smpa_low_pct_save'), onPressed: _busy ? null : _savePct, child: const Text('Сақлаш')),
+      ]),
       if (_partners.isEmpty) const Padding(padding: EdgeInsets.all(12), child: Text('Ҳали ҳамкор йўқ')),
       for (final p in _partners)
         Card(

@@ -160,11 +160,14 @@ Map<String, dynamic> smShortagePayload({
   required SmShortageChoice choice,
   required String clientRequestId,
   SmShortageSub? substitute,
+  bool notifyWhenBack = false,
 }) =>
     {
       'orderId': orderId,
       'productId': shortage.productId,
       'choice': smShortageChoiceWire(choice),
+      // Эга 2026-12-03: олиб ташлашда «келганда хабар беринг» (тўловсиз навбат) — сервер фақат remove билан қабул қилади.
+      if (notifyWhenBack && choice == SmShortageChoice.remove) 'notifyWhenBack': true,
       if (choice == SmShortageChoice.substitute && substitute != null) ...{
         'offerId': substitute.offerId,
         'qty': smFromMilli(smShortageSubstituteQty(shortage, substitute)),

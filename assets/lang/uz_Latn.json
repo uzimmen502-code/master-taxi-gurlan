@@ -7312,5 +7312,15 @@
   "smpo_shortage_send": "Xaridorga yuboriş",
   "smpo_shortage_sent": "Xaridorga yuborildi. Javobini kuting (30 daqiqagaça).",
   "smpo_shortage_pending": "Xaridor javobini kutmoqda",
-  "smpo_shortage_resolved": "Xaridor javob berdi"
+  "smpo_shortage_resolved": "Xaridor javob berdi",
+  "sm_wait_btn": "Kelganda xabar bering",
+  "sm_wait_title": "Hozir qolmagan",
+  "sm_wait_body": "Bu mahsulot hozir qolmagan. Kelganda sizga xabar yuboramiz — istasangiz buyurtma berasiz. Hozir tölov qilmaysiz.",
+  "sm_wait_yes": "Xabar bering",
+  "sm_wait_done": "Mahsulot kelganda xabar beramiz.",
+  "sm_wait_on": "Kelganda xabar beramiz",
+  "sm_wait_err": "Saqlab bölmadi. Qayta urinib köring.",
+  "sm_shortage_body_none": "«{name}» hozir qolmagan. Pulingiz hamyonga qaytadi. Kelganda xabar beramiz — istasangiz buyurtma berasiz, hozir tölov yöq.",
+  "sm_shortage_notify_back": "Kelganda xabar bering (hozir tölov yöq)",
+  "smp_wait_count": "{n} xaridor kutmoqda — miqdorni kiritsangiz, ularga xabar boradi"
 }

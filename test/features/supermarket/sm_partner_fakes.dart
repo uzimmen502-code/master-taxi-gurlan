@@ -154,6 +154,10 @@ class FakeSmAdminService extends AdminSupermarketService {
 
   bool flowAuto = true;
   final flowCalls = <bool>[];
+  final pctCalls = <int>[];
+
+  @override
+  Future<void> setSmLowStockPct(int pct) async => pctCalls.add(pct);
 
   @override
   Future<void> setSmPartnerFlow(bool autoReady) async {

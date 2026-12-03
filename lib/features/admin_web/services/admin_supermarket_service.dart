@@ -653,6 +653,9 @@ class AdminSupermarketService {
   /// Авто/мануал (эга 2026-12-03): ҳамма ҳамкор тайёр бўлса буюртма курьерга ўзи чиқадими.
   Future<void> setSmPartnerFlow(bool autoReady) => _call('adminSetSmPartnerFlow', {'autoReady': autoReady});
 
+  /// Қолдиқ огоҳлантириши (эга 2026-12-03): ҳамкор киритган миқдорнинг шу фоизи қолганда сотувчига хабар (1..90).
+  Future<void> setSmLowStockPct(int pct) => _call('adminSetSmPartnerFlow', {'lowStockPct': pct});
+
   /// Ставкалар + танлов рўйхатлари (йўналиш/категория/гуруҳ номлари, ҳамкорлар).
   Future<Map<String, dynamic>> getSmCommission() => _callData('adminGetSmCommission', const {});
 

@@ -143,6 +143,9 @@ class SmShortageCard extends StatefulWidget {
 class _SmShortageCardState extends State<SmShortageCard> {
   SmShortageChoice? _choice;
   SmShortageSub? _sub;
+
+  /// Маҳсулот умуман қолмаган (эга 2026-12-03): олиб ташлашда «келганда хабар беринг» — сукут бўйича ёқиқ.
+  bool _notifyBack = true;
   bool _busy = false;
   SmShortageResult? _result;
   String? _errorKey;
@@ -186,6 +189,7 @@ class _SmShortageCardState extends State<SmShortageCard> {
         shortage: widget.shortage,
         choice: choice,
         substitute: _sub,
+        notifyWhenBack: _notifyBack && widget.shortage.availableQtyMilli == 0,
         clientRequestId: widget.keys.keyFor(_scope),
       ));
       widget.keys.settled(_scope);
@@ -241,7 +245,8 @@ class _SmShortageCardState extends State<SmShortageCard> {
           const SizedBox(height: 4),
           Text(
             context
-                .tr('sm_shortage_body')
+                // Умуман қолмаган — бошқа матн (эга 2026-12-03): «ҳозир қолмаган, пулингиз қайтади, келганда хабар берамиз».
+                .tr(s.availableQtyMilli == 0 ? 'sm_shortage_body_none' : 'sm_shortage_body')
                 .replaceAll('{name}', s.name)
                 .replaceAll('{qty}', smFormatQty(s.qtyMilli))
                 .replaceAll('{avail}', smFormatQty(s.availableQtyMilli)),
@@ -309,6 +314,17 @@ class _SmShortageCardState extends State<SmShortageCard> {
                 _sub = null;
               }),
             ),
+            // Умуман қолмаган (эга 2026-12-03): пул қайтади; келганда хабар — харидор истаса буюртма беради, ҳозир тўлов йўқ.
+            if (s.availableQtyMilli == 0 && _choice == SmShortageChoice.remove)
+              CheckboxListTile(
+                key: ValueKey('sm_shortage_notify_${s.productId}'),
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                controlAffinity: ListTileControlAffinity.leading,
+                value: _notifyBack,
+                onChanged: _busy ? null : (v) => setState(() => _notifyBack = v == true),
+                title: Text(context.tr('sm_shortage_notify_back'), style: TextStyle(fontSize: 14, color: c.ink)),
+              ),
             const SizedBox(height: 4),
             Text(context.tr('sm_shortage_estimate_note'), style: TextStyle(fontSize: 13, color: c.ink2)),
             if (_errorKey != null) ...[

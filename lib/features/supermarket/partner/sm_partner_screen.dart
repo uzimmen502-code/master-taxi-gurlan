@@ -388,6 +388,8 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
                           '${_tx.group(o.groupId)?.name(lang) ?? o.groupId} · ${formatMoney(o.price)} · ${o.stock ?? 0}',
                           _modLabel(o.moderation),
                           if (o.moderation == 'rejected' && o.moderationReason.isNotEmpty) o.moderationReason,
+                          // Эга 2026-12-03: тугаган маҳсулотни кутаётган харидорлар — миқдорни киритса, уларга хабар боради.
+                          if (o.waitCount > 0) context.tr('smp_wait_count').replaceAll('{n}', '${o.waitCount}'),
                         ].join('\n')),
                         isThreeLine: true,
                         trailing: const Icon(Icons.edit_outlined),

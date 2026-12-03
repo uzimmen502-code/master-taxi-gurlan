@@ -6663,12 +6663,20 @@ exports.checkDeviceBinding = authFunctions
 
     const boundPhone = canonicalUid(binding.phone || '');
     if (boundPhone === phone) {
+      // Haqiqiy ANDROID_ID (`ssaid`, APK 135+) saqlangan fingerprint'da bo'lmasa — bir marta qo'shiladi:
+      // keyingi qayta o'rnatishda «ўша телефон» shu bilan taniladi (2026-12-03). Hash o'zgarmaydi.
+      const ssaidNow = String((deviceSecurity.cleanFingerprint(data.fingerprint) || {}).ssaid || '').trim();
+      const storedFp = binding.fingerprint && typeof binding.fingerprint === 'object' ? binding.fingerprint : {};
+      const ssaidPatch = ssaidNow && !String(storedFp.ssaid || '').trim()
+        ? { fingerprint: { ssaid: ssaidNow } }
+        : {};
       await bindingRef.set({
         lastSeenAt: admin.firestore.FieldValue.serverTimestamp(),
         failedAttempts: 0,
         isBlocked: false,
         blockedUntil: admin.firestore.FieldValue.delete(),
         updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        ...ssaidPatch,
       }, { merge: true });
 
       // Auth token шу жавобда — bootstrap 2-чи CF чақирувини кутмайди.

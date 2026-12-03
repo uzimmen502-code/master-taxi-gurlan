@@ -166,9 +166,17 @@ function sameInstall(stored, current) {
   if (storedPlatform && storedPlatform !== platform) return false;
   const fidA = fpStr(stored, 'firebaseInstallationId');
   if (fidA.length < 10 || fidA !== fpStr(current, 'firebaseInstallationId')) return false;
-  const hwKey = platform === 'android' ? 'androidId' : 'hardwareId';
-  const hwA = fpStr(stored, hwKey);
-  if (hwA.length < 6 || hwA !== fpStr(current, hwKey)) return false;
+  if (platform === 'ios') {
+    const hwA = fpStr(stored, 'hardwareId');
+    if (hwA.length < 6 || hwA !== fpStr(current, 'hardwareId')) return false;
+  } else {
+    // Android: klient `androidId` maydoniga aslida Build.ID (proshivka raqami) yozadi — OS yangilanishida
+    // o'zgaradi (2026-12-03 …6333 hodisasi), shuning uchun bu yerda SOLISHTIRILMAYDI. O'rnatma = FID.
+    // Ikkala tomonda haqiqiy ANDROID_ID (`ssaid`) bo'lsa — u ham teng bo'lishi shart.
+    const sA = fpStr(stored, 'ssaid').toLowerCase();
+    const sB = fpStr(current, 'ssaid').toLowerCase();
+    if (sA && sB && sA !== sB) return false;
+  }
   return fpStr(stored, 'model') === fpStr(current, 'model')
     && fpStr(stored, 'brand') === fpStr(current, 'brand');
 }
@@ -182,15 +190,18 @@ const NON_UNIQUE_ANDROID_IDS = new Set(['9774d56d682e549c']);
  * O'sha telefon, ilova qayta o'rnatilgan (ega 2026-11-28, 1-faza «ўша телефонни таниш»):
  * qayta o'rnatishda Firebase Installation ID yangilanadi (shuning uchun `sameInstall` mos kelmaydi),
  * lekin Android 8+ da ANDROID_ID (imzo kaliti + foydalanuvchi + qurilma) o'zgarmaydi.
- * Shart: ikkala tomonda platform `android`, androidId teng va ≥ 6 belgi, brand/model/device/product
+ * 2026-12-03 tuzatish: haqiqiy ANDROID_ID — `ssaid` maydoni (APK 1.0.38+135 dan). Eski `androidId`
+ * maydoni aslida Build.ID: bir xil model + proshivkadagi BARCHA telefonlarda bir xil (begona telefon
+ * «qayta o'rnatma» bo'lib o'tib ketardi) va OS yangilanishida o'zgaradi — endi ishlatilmaydi.
+ * Shart: ikkala tomonda platform `android`, ssaid teng va ≥ 8 belgi, brand/model/device/product
  * teng va bo'sh emas (trim + kichik harf). iOS — qoida YO'Q: identifierForVendor qayta o'rnatishda
  * (shu vendorning boshqa ilovasi bo'lmasa) yangilanadi, ishonchli belgi yo'q. Web — hech qachon.
  */
 function sameDeviceReinstall(stored, current) {
   const low = (m, k) => fpStr(m, k).toLowerCase();
   if (low(current, 'platform') !== 'android' || low(stored, 'platform') !== 'android') return false;
-  const aid = low(stored, 'androidId');
-  if (aid.length < 6 || NON_UNIQUE_ANDROID_IDS.has(aid) || aid !== low(current, 'androidId')) return false;
+  const aid = low(stored, 'ssaid');
+  if (aid.length < 8 || NON_UNIQUE_ANDROID_IDS.has(aid) || aid !== low(current, 'ssaid')) return false;
   for (const k of ['brand', 'model', 'device', 'product']) {
     const v = low(stored, k);
     if (!v || v !== low(current, k)) return false;

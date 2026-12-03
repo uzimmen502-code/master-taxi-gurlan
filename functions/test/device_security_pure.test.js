@@ -16,7 +16,7 @@ const check = (name, fn) => {
 const ANDROID = {
   platform: 'android', androidId: 'a1b2c3d4e5f6', firebaseInstallationId: 'fid_0123456789abc',
   hardwareId: 'SER123', model: 'SM-A515F', brand: 'samsung', device: 'a51', product: 'a51nsxx',
-  fingerprint: 'samsung/a51/2026-10',
+  fingerprint: 'samsung/a51/2026-10', ssaid: '5f3e9a1c7b2d4e60',
 };
 
 check('P1 avto-tasdiq: favqulodda bayroq OFF — sozlama true bo\'lsa ham false', () => {
@@ -42,9 +42,15 @@ check('P4 sameInstall: OS yangilanishi (Build.fingerprint) — bir xil o\'rnatma
   assert.strictEqual(ds.sameInstall(ANDROID, { ...ANDROID, fingerprint: 'samsung/a51/2026-11' }), true);
 });
 
-check('P5 sameInstall: boshqa FID / androidId / model / web — mos emas', () => {
+check('P4b sameInstall: OS yangilanishi Build.ID («androidId» maydoni) ni o\'zgartirdi, FID o\'sha → true (2026-12-03)', () => {
+  assert.strictEqual(ds.sameInstall(ANDROID, { ...ANDROID, androidId: 'AP3A.240905.015' }), true);
+  const old = { ...ANDROID }; delete old.ssaid; // eski binding (ssaid yo'q)
+  assert.strictEqual(ds.sameInstall(old, { ...ANDROID, androidId: 'AP3A.240905.015' }), true);
+});
+
+check('P5 sameInstall: boshqa FID / ssaid / model / web — mos emas', () => {
   assert.strictEqual(ds.sameInstall(ANDROID, { ...ANDROID, firebaseInstallationId: 'fid_other_000000' }), false);
-  assert.strictEqual(ds.sameInstall(ANDROID, { ...ANDROID, androidId: 'ffffffffffff' }), false);
+  assert.strictEqual(ds.sameInstall(ANDROID, { ...ANDROID, ssaid: 'ffffffffffffffff' }), false);
   assert.strictEqual(ds.sameInstall(ANDROID, { ...ANDROID, model: 'SM-A525F' }), false);
   const web = { platform: 'web', androidId: '', firebaseInstallationId: 'fid_web_000000000', model: 'UA' };
   assert.strictEqual(ds.sameInstall(web, { ...web, fingerprint: 'en' }), false);
@@ -134,24 +140,33 @@ check('P12 adminDecidable: 72 soat ichida pending/expired/cancelled — ha; hal 
   assert.strictEqual(ds.adminDecidable({ status: 'cancelled', resolution: 'same_device_reinstall', createdAt: ts(now - 1000) }, now), false);
 });
 
-check('P-R1 sameDeviceReinstall: yangi FID + yangi Build.fingerprint, androidId/brand/model/device/product bir xil → true', () => {
-  const re = { ...ANDROID, firebaseInstallationId: 'fid_reinstalled_999', fingerprint: 'samsung/a51/2026-12' };
+check('P-R1 sameDeviceReinstall: yangi FID + yangi Build.ID/fingerprint, ssaid/brand/model/device/product bir xil → true', () => {
+  const re = { ...ANDROID, firebaseInstallationId: 'fid_reinstalled_999', fingerprint: 'samsung/a51/2026-12', androidId: 'AP3A.240905.015' };
   assert.strictEqual(ds.sameDeviceReinstall(ANDROID, re), true);
   assert.strictEqual(ds.sameInstall(ANDROID, re), false, 'sameInstall FID tufayli mos emas — shuning uchun yangi qoida');
   // normalizatsiya: trim + kichik harf
-  assert.strictEqual(ds.sameDeviceReinstall(ANDROID, { ...re, brand: ' Samsung ', androidId: 'A1B2C3D4E5F6', platform: 'Android' }), true);
+  assert.strictEqual(ds.sameDeviceReinstall(ANDROID, { ...re, brand: ' Samsung ', ssaid: '5F3E9A1C7B2D4E60', platform: 'Android' }), true);
 });
 
-check('P-R2 sameDeviceReinstall: boshqa androidId / brand / model / device / product → false', () => {
-  for (const [k, v] of [['androidId', 'ffffffffffff'], ['brand', 'xiaomi'], ['model', 'SM-A525F'], ['device', 'a52'], ['product', 'a52xx']]) {
+check('P-R2 sameDeviceReinstall: boshqa ssaid / brand / model / device / product → false', () => {
+  for (const [k, v] of [['ssaid', 'ffffffffffffffff'], ['brand', 'xiaomi'], ['model', 'SM-A525F'], ['device', 'a52'], ['product', 'a52xx']]) {
     assert.strictEqual(ds.sameDeviceReinstall(ANDROID, { ...ANDROID, [k]: v }), false, k);
   }
 });
 
-check('P-R3 sameDeviceReinstall: bo\'sh/qisqa/ma\'lum takroriy androidId, bo\'sh model, saqlanmagan fingerprint → false', () => {
-  assert.strictEqual(ds.sameDeviceReinstall({ ...ANDROID, androidId: '' }, { ...ANDROID, androidId: '' }), false);
-  assert.strictEqual(ds.sameDeviceReinstall({ ...ANDROID, androidId: 'abc12' }, { ...ANDROID, androidId: 'abc12' }), false);
-  assert.strictEqual(ds.sameDeviceReinstall({ ...ANDROID, androidId: '9774d56d682e549c' }, { ...ANDROID, androidId: '9774d56d682e549c' }), false);
+check('P-R2b TESHIK YOPILDI: bir xil model + proshivka (Build.ID teng), ssaid yo\'q / boshqa → false (2026-12-03)', () => {
+  const noS = (m) => { const x = { ...m }; delete x.ssaid; return x; };
+  const other = { ...ANDROID, firebaseInstallationId: 'fid_attacker_00001' };
+  assert.strictEqual(ds.sameDeviceReinstall(noS(ANDROID), noS(other)), false, 'eski binding + eski APK');
+  assert.strictEqual(ds.sameDeviceReinstall(noS(ANDROID), other), false, 'eski binding (ssaid yo\'q)');
+  assert.strictEqual(ds.sameDeviceReinstall(ANDROID, noS(other)), false, 'eski APK (ssaid yubormaydi)');
+  assert.strictEqual(ds.sameDeviceReinstall(ANDROID, { ...other, ssaid: '0000aaaa1111bbbb' }), false, 'boshqa telefon');
+});
+
+check('P-R3 sameDeviceReinstall: bo\'sh/qisqa/ma\'lum takroriy ssaid, bo\'sh model, saqlanmagan fingerprint → false', () => {
+  assert.strictEqual(ds.sameDeviceReinstall({ ...ANDROID, ssaid: '' }, { ...ANDROID, ssaid: '' }), false);
+  assert.strictEqual(ds.sameDeviceReinstall({ ...ANDROID, ssaid: 'abc1234' }, { ...ANDROID, ssaid: 'abc1234' }), false);
+  assert.strictEqual(ds.sameDeviceReinstall({ ...ANDROID, ssaid: '9774d56d682e549c' }, { ...ANDROID, ssaid: '9774d56d682e549c' }), false);
   assert.strictEqual(ds.sameDeviceReinstall({ ...ANDROID, device: '' }, { ...ANDROID, device: '' }), false);
   assert.strictEqual(ds.sameDeviceReinstall(undefined, ANDROID), false);
   assert.strictEqual(ds.sameDeviceReinstall({}, ANDROID), false);

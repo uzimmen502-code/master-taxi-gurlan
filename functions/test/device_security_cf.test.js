@@ -58,11 +58,17 @@ const H = (c) => c.repeat(64).slice(0, 64);
 let ipSeq = 0;
 const anon = () => ({ rawRequest: { headers: { 'x-forwarded-for': `10.0.0.${(ipSeq += 1)}` }, ip: '127.0.0.1' } });
 const ctxOf = (p) => ({ auth: { uid: `uid_${p}`, token: { phone_number: `+${p}` } }, rawRequest: { headers: {} } });
-const FP = (over = {}) => ({
-  platform: 'android', androidId: 'andr0id0001', firebaseInstallationId: 'fid_install_0001',
-  hardwareId: 'SER1', model: 'SM-A515F', brand: 'samsung', device: 'a51', product: 'a51', fingerprint: 'os-1',
-  ...over,
-});
+// `ssaid` = haqiqiy ANDROID_ID (APK 135+, 2026-12-03). Testlarda qurilma kimligi `androidId` bilan
+// berilgan — ssaid undan hosil qilinadi (aniq berilmasa); `androidId` o'zi endi Build.ID ma'nosida.
+const FP = (over = {}) => {
+  const f = {
+    platform: 'android', androidId: 'andr0id0001', firebaseInstallationId: 'fid_install_0001',
+    hardwareId: 'SER1', model: 'SM-A515F', brand: 'samsung', device: 'a51', product: 'a51', fingerprint: 'os-1',
+    ...over,
+  };
+  if (!('ssaid' in over)) f.ssaid = f.androidId ? `ss_${f.androidId}` : '';
+  return f;
+};
 const check_ = (data, ctx) => fns.checkDeviceBinding.run(data, ctx || anon());
 const events = async (phone) => (await db.collection('device_binding_events').where('phone', '==', phone).get())
   .docs.map((d) => d.data());
@@ -552,7 +558,7 @@ async function main() {
 
   await check('K19 eski oqim o\'zgarmagan: boshqa androidId / boshqa model / bo\'sh androidId / web → phone_bound_other_device, token yo\'q', async () => {
     const cases = [
-      ['998988000011', FP({ androidId: 'andr_case_11' }), (f) => ({ ...f, androidId: 'andr_case_99' })],
+      ['998988000011', FP({ androidId: 'andr_case_11' }), (f) => ({ ...f, androidId: 'andr_case_99', ssaid: 'ss_andr_case_99' })],
       ['998988000012', FP({ androidId: 'andr_case_12' }), (f) => ({ ...f, model: 'SM-A525F' })],
       ['998988000013', FP({ androidId: '' }), (f) => ({ ...f })],
       ['998988000014', { platform: 'web', androidId: '', firebaseInstallationId: 'fid_web_case_14', hardwareId: '', model: 'Mozilla/5.0', brand: 'Google Inc.', device: 'chrome', product: 'Win32', fingerprint: 'uz' }, (f) => ({ ...f })],
@@ -589,6 +595,50 @@ async function main() {
     assert.strictEqual(b2.customToken, undefined);
     assert.strictEqual((await get(`device_aliases/${D}`)).deviceFingerprintHash, H('a51'));
     assert.strictEqual((await reinstallNews(D)).length, 0);
+  });
+
+  // ── 2026-12-03: …6333 hodisasi (OS yangilanishi Build.ID ni o'zgartirdi) + Build.ID teshigi ─────────
+  await check('K21 OS yangilanishi: o\'sha o\'rnatma (FID teng), «androidId» (Build.ID) o\'zgardi → token, so\'rovsiz', async () => {
+    const O = '998988000031';
+    const fp = FP({ androidId: 'UP1A.231005.007', firebaseInstallationId: 'fid_osupd_000031', ssaid: '' });
+    await seedBound(O, H('a61'), fp);
+    const r = await check_({ phone: O, deviceFingerprintHash: H('a62'), fingerprint: { ...fp, androidId: 'AP3A.240905.015', fingerprint: 'os-2' } });
+    assert.strictEqual(r.status, 'trusted_device');
+    assert.ok(r.customToken);
+    assert.strictEqual((await get(`device_aliases/${O}`)).deviceFingerprintHash, H('a62'));
+    assert.strictEqual((await get(`device_bindings/${H('a62')}`)).verifiedMethod, 'same_install_drift');
+  });
+
+  await check('K22 teshik yopildi: bir xil model + proshivka (Build.ID teng), boshqa FID, ssaid yo\'q (eski APK/eski binding) → tasdiq kerak, token yo\'q', async () => {
+    const T = '998988000032';
+    const victim = FP({ androidId: 'AP3A.240905.015', firebaseInstallationId: 'fid_victim_00032', ssaid: '' });
+    await seedBound(T, H('a63'), victim);
+    const r = await check_({ phone: T, deviceFingerprintHash: H('a64'), fingerprint: { ...victim, firebaseInstallationId: 'fid_attack_00032' } });
+    assert.strictEqual(r.status, 'phone_bound_other_device');
+    assert.strictEqual(r.customToken, undefined);
+    assert.strictEqual((await get(`device_aliases/${T}`)).deviceFingerprintHash, H('a63'));
+    // yangi APK'dagi begona telefon (o'z ssaid'i bilan) — ham o'tmaydi
+    const r2 = await check_({ phone: T, deviceFingerprintHash: H('a65'), fingerprint: { ...victim, firebaseInstallationId: 'fid_attack_00033', ssaid: 'ss_attacker_phone' } });
+    assert.strictEqual(r2.status, 'phone_bound_other_device');
+    assert.strictEqual(r2.customToken, undefined);
+  });
+
+  await check('K23 ssaid backfill: bog\'langan qurilma yangi APK bilan kirdi → binding fingerprint\'ga ssaid bir marta yoziladi; keyin qayta o\'rnatish taniladi', async () => {
+    const B = '998988000033';
+    const fp = FP({ androidId: 'AP3A.240905.015', firebaseInstallationId: 'fid_backfill_033', ssaid: '' });
+    await seedBound(B, H('a66'), fp);
+    const r = await check_({ phone: B, deviceFingerprintHash: H('a66'), fingerprint: { ...fp, ssaid: 'ss_real_b33_0001' } });
+    assert.strictEqual(r.status, 'trusted_device');
+    const stored = (await get(`device_bindings/${H('a66')}`)).fingerprint;
+    assert.strictEqual(stored.ssaid, 'ss_real_b33_0001');
+    assert.strictEqual(stored.firebaseInstallationId, 'fid_backfill_033', 'qolgan maydonlar saqlanadi');
+    // ikkinchi kirish boshqa ssaid bilan — ustiga yozilmaydi
+    await check_({ phone: B, deviceFingerprintHash: H('a66'), fingerprint: { ...fp, ssaid: 'ss_other_xxxxxxx' } });
+    assert.strictEqual((await get(`device_bindings/${H('a66')}`)).fingerprint.ssaid, 'ss_real_b33_0001');
+    // qayta o'rnatish (yangi FID, yangi Build.ID) — ssaid bilan taniladi
+    const re = await check_({ phone: B, deviceFingerprintHash: H('a67'), fingerprint: { ...fp, androidId: 'BP1A.250305.019', firebaseInstallationId: 'fid_backfill_new', ssaid: 'ss_real_b33_0001' } });
+    assert.strictEqual(re.status, 'trusted_device');
+    assert.strictEqual(re.sameDeviceReinstall, true);
   });
 
   // ── Brauzer = faqat QR (ega 2026-12-01) ─────────────────────────────────────

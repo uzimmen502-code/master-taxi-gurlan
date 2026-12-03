@@ -219,6 +219,19 @@ class EvStationRepository {
     });
   }
 
+  /// Жорий фойдаланувчи станция эгасими (тўлаб қўшган, `createdBy`). Фақат UI белгиси — рухсатни сервер
+  /// текширади (`evStationOwnerDelete`).
+  bool isOwnStation(EvChargingStation station) {
+    final me = _currentUserId;
+    return me.isNotEmpty && station.createdBy.isNotEmpty && phonesMatch(station.createdBy, me);
+  }
+
+  /// Эга станциясини ЎЧИРАДИ (эга 2026-12-03): юмшоқ — харитадан йўқолади, ҳужжат қолади; пул ҚАЙТАРИЛМАЙДИ
+  /// (тўланган муддат куяди). Хато — [FirebaseFunctionsException].
+  Future<void> ownerDeleteStation(String stationId) async {
+    await _functions.httpsCallable('evStationOwnerDelete').call<Object?>({'stationId': stationId});
+  }
+
   /// "Ҳа, шу ерда" — idempotent, docId = joriy foydalanuvchi (26-band).
   Future<void> confirmStation(String stationId) {
     final userId = _currentUserId;

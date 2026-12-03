@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 
 import '../../../core/utils/formatters.dart';
 import '../models/wholesale_seller.dart';
@@ -97,6 +98,15 @@ class WholesaleSellersRepository {
         'selfDelivery': settings.toFirestore(),
         'updatedAt': FieldValue.serverTimestamp(),
       };
+
+  /// «Сотишни тўхтатиш / қайта бошлаш» (эга 2026-12-03) — `wholesaleSellerSetSelling` (CF): сервер эгаликни
+  /// ва тугалланмаган буюртмани (`WHOLESALE_SELLER_HAS_OPEN_ORDERS`) текширади, маҳсулотларни яширади/тиклайди
+  /// (ўчирмайди). `sellingPaused` майдонини клиент ёза олмайди (rules). Хато — [FirebaseFunctionsException].
+  Future<void> setSelling({required bool selling, FirebaseFunctions? functions}) async {
+    await (functions ?? FirebaseFunctions.instance)
+        .httpsCallable('wholesaleSellerSetSelling')
+        .call<Object?>({'selling': selling});
+  }
 
   /// Рад этилган сотувчи маълумотини тузатиб қайта юборади (`rejected` →
   /// `pending`). Rules фақат шу ўтишга рухсат беради; бошқа ҳолатда

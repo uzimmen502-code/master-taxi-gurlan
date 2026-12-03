@@ -270,4 +270,50 @@ void main() {
     expect(find.ancestor(of: find.byKey(const ValueKey('vac_appbar_title')), matching: find.byType(FittedBox)), findsOneWidget);
     expect(t.takeException(), isNull);
   });
+
+  group('Ўз вакансиясини ўчириш (эга 2026-12-03)', () {
+    test('isOwnVacancy: 9/12 рақам шакли тенг; бегона ва бўш телефон — йўқ', () {
+      expect(isOwnVacancy(_vac(phone: _me), _me), isTrue);
+      expect(isOwnVacancy(_vac(phone: '901110002'), _me), isTrue);
+      expect(isOwnVacancy(_vac(phone: _employer), _me), isFalse);
+      expect(isOwnVacancy(_vac(phone: _me), ''), isFalse);
+    });
+
+    testWidgets('ўчириш тугмаси ФАҚАТ ўз вакансиясида; тасдиқдан кейин ўчирилади, бекорда — йўқ', (t) async {
+      final deleted = <String>[];
+      await t.pumpWidget(_app(VacanciesScreen(
+        watch: (_) => Stream.value([_vac(id: 'mine', phone: _me), _vac(id: 'other')]),
+        myPhone: _me,
+        deleteAd: (ad) async => deleted.add(ad.id),
+      )));
+      await t.pumpAndSettle();
+      expect(find.byKey(const ValueKey('vac_delete_mine')), findsOneWidget);
+      expect(find.byKey(const ValueKey('vac_delete_other')), findsNothing);
+      await t.tap(find.byKey(const ValueKey('vac_delete_mine')));
+      await t.pumpAndSettle();
+      await t.tap(find.text('no'));
+      await t.pumpAndSettle();
+      expect(deleted, isEmpty);
+      await t.tap(find.byKey(const ValueKey('vac_delete_mine')));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('vac_delete_confirm')));
+      await t.pumpAndSettle();
+      expect(deleted, ['mine']);
+      expect(find.text('jobs_deleted'), findsOneWidget);
+    });
+
+    testWidgets('ўчириш хатоси — умумий матн (хом хато йўқ)', (t) async {
+      await t.pumpWidget(_app(VacanciesScreen(
+        watch: (_) => Stream.value([_vac(id: 'mine', phone: _me)]),
+        myPhone: _me,
+        deleteAd: (_) async => throw StateError('permission-denied'),
+      )));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('vac_delete_mine')));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('vac_delete_confirm')));
+      await t.pumpAndSettle();
+      expect(find.text('jobs_err_generic'), findsOneWidget);
+    });
+  });
 }

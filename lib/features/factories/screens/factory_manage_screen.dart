@@ -3,8 +3,14 @@ import 'package:flutter/material.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
+import '../../../models/job_ad.dart';
+import '../../../repositories/jobs_repository.dart';
+import '../../business_map/data/business_repository.dart';
 import '../../business_map/domain/business.dart';
 import '../../business_map/screens/business_products_screen.dart';
+import '../../jobs/jobs_sections.dart';
+import '../../vacancies/domain/job_vacancy.dart';
+import '../../vacancies/screens/vacancies_screen.dart' show confirmDeleteOwnVacancy;
 import '../../vacancies/screens/vacancy_form_screen.dart';
 import '../../wholesale/models/wholesale_seller.dart';
 import '../../wholesale/open_wholesale_seller.dart';
@@ -20,9 +26,29 @@ import '../domain/factory_profile.dart';
 /// ҳақиқий йўл (ҳолатга қараб: рўйхатдан ўтиш / текширувда / дўконим); рад этиш ва бекор қилиш сабаби кўринади.
 /// Натижа (pop) — янгиланган [Business] ёки `null` (ўзгармади).
 class FactoryManageScreen extends StatefulWidget {
-  const FactoryManageScreen({super.key, required this.business, this.save, this.loadSeller, this.openProducts});
+  const FactoryManageScreen({
+    super.key,
+    required this.business,
+    this.save,
+    this.loadSeller,
+    this.openProducts,
+    this.watchVacancies,
+    this.deleteBusiness,
+    this.onDeleted,
+  });
 
   final Business business;
+
+  /// Завод ўчирилгач (эга 2026-12-03) — чақирувчи экран ҳам ёпилсин (масалан завод саҳифаси).
+  final VoidCallback? onDeleted;
+
+  /// Тест учун: заводнинг ўз вакансиялари оқими (сукут — эганинг `ads`идан `business:{id}` иш берувчилилари).
+  @visibleForTesting
+  final Stream<List<JobAd>> Function(Business b)? watchVacancies;
+
+  /// Тест учун: заводни ўчириш (сукут — `deleteMyBusiness`).
+  @visibleForTesting
+  final Future<void> Function(Business b)? deleteBusiness;
 
   /// Тест учун: сервер чақируви ўрнига → ҳолат (`producerStatus`).
   @visibleForTesting
@@ -79,6 +105,87 @@ class _FactoryManageScreenState extends State<FactoryManageScreen> {
   }
 
   Business _updated() => widget.business.withFactory(options: _o, producer: _status);
+
+  /// Заводнинг ўз вакансиялари (ҳар қандай ҳолатда — эга кутилаётган/яширинни ҳам кўради). Firebase йўқ (тест)
+  /// ёки хато — бўш рўйхат (экран бузилмайди).
+  late final Stream<List<JobAd>> _vacancies = _openVacancies();
+
+  Stream<List<JobAd>> _openVacancies() {
+    final b = widget.business;
+    try {
+      if (widget.watchVacancies != null) return widget.watchVacancies!(b);
+      final key = JobVacancy.employerKeyOf('business', b.id);
+      return JobsRepository()
+          .watchAdsByAuthor(b.ownerId)
+          .map((list) => list.where((a) => a.isVacancy && a.vacancy!.employerKey == key).toList(growable: false))
+          .handleError((Object e) => debugPrint('[FactoryManage] FACTORY_VACANCIES_FAILED: $e'));
+    } catch (e) {
+      debugPrint('[FactoryManage] FACTORY_VACANCIES_FAILED: $e');
+      return Stream.value(const <JobAd>[]);
+    }
+  }
+
+  Widget _vacancyList() => StreamBuilder<List<JobAd>>(
+        stream: _vacancies,
+        builder: (ctx, snap) {
+          final list = snap.data ?? const <JobAd>[];
+          if (list.isEmpty) return const SizedBox.shrink();
+          return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const SizedBox(height: 8),
+            Text(ctx.tr('factory_my_vacancies'), style: const TextStyle(fontWeight: FontWeight.w600)),
+            for (final ad in list)
+              ListTile(
+                key: ValueKey('factory_vac_${ad.id}'),
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: Text(ad.vacancy!.position),
+                subtitle: Text(ctx.tr(JobsSections.statusKeyFor(ad.status, expired: ad.isExpired))),
+                trailing: IconButton(
+                  key: ValueKey('factory_vac_delete_${ad.id}'),
+                  tooltip: ctx.tr('delete'),
+                  icon: Icon(Icons.delete_outline_rounded, color: ctx.ava.danger),
+                  onPressed: _busy ? null : () => confirmDeleteOwnVacancy(ctx, ad, phone: widget.business.ownerId),
+                ),
+              ),
+          ]);
+        },
+      );
+
+  /// Заводни ўчириш (эга 2026-12-03): «Менинг бизнесим»даги билан бир хил `deleteMyBusiness` — сервер эгаликни
+  /// текширади; маҳсулотлари юмшоқ ўчади, вакансиялари ёпилади (`businessProductsCascade`).
+  Future<void> _deleteFactory() async {
+    final b = widget.business;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(ctx.tr('bizmap_delete_title')),
+        content: Text('${b.name}\n\n${ctx.tr('factory_delete_note')}'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(ctx.tr('cancel'))),
+          TextButton(
+            key: const ValueKey('factory_delete_confirm'),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(ctx.tr('bizmap_delete'), style: TextStyle(color: ctx.ava.danger)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await (widget.deleteBusiness ?? (x) => BusinessRepository().deleteMine(x.id))(b);
+      if (!mounted) return;
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(context.tr('bizmap_deleted'))));
+      Navigator.of(context).pop();
+      widget.onDeleted?.call();
+    } catch (e) {
+      final key = BusinessRepository.deleteErrorKey(e);
+      if (!mounted) return;
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(context.tr(key))));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
 
   Future<void> _openProducts() async {
     final b = widget.business;
@@ -196,6 +303,8 @@ class _FactoryManageScreenState extends State<FactoryManageScreen> {
               label: Text(context.tr('vac_add')),
             ),
           ),
+          // Заводнинг ўз вакансиялари — шу ердан ўчириш (эга 2026-12-03); тугма ўчиқ бўлса ҳам кўринади.
+          _vacancyList(),
           _option(
             key: 'supplier',
             value: _o.avaSupplierReady,
@@ -233,6 +342,13 @@ class _FactoryManageScreenState extends State<FactoryManageScreen> {
             key: const ValueKey('factory_save'),
             onPressed: _busy ? null : () => _save(),
             child: Text(context.tr('factory_save')),
+          ),
+          const SizedBox(height: 24),
+          OutlinedButton.icon(
+            key: const ValueKey('factory_delete'),
+            onPressed: _busy ? null : _deleteFactory,
+            icon: Icon(Icons.delete_outline_rounded, color: c.danger),
+            label: Text(context.tr('factory_delete'), style: TextStyle(color: c.danger)),
           ),
         ],
       ),

@@ -132,6 +132,50 @@ class _TvCommentSheetState extends State<_TvCommentSheet> {
     }
   }
 
+  /// Изоҳ шу кўрувчиникими (телефон шакллари 9/12 рақам — охирги 9 рақам тенг). Ҳақиқий рухсат — rules.
+  bool _isMine(TvComment c) {
+    String tail(String p) {
+      final d = p.replaceAll(RegExp(r'\D'), '');
+      return d.length >= 9 ? d.substring(d.length - 9) : '';
+    }
+
+    final me = tail(widget.viewerPhone);
+    return me.isNotEmpty && tail(c.authorPhone) == me;
+  }
+
+  /// Ўз изоҳини ўчириш: тасдиқ → `comments/{id}` delete; рўйхат қайта юкланади.
+  Future<void> _deleteComment(TvComment c) async {
+    if (_sending) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(ctx.tr('tv_comment_delete_title')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(ctx.tr('cancel'))),
+          TextButton(
+            key: const ValueKey('tv_comment_delete_confirm'),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(ctx.tr('delete'), style: const TextStyle(color: Colors.red)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() {
+      _sending = true;
+      _error = '';
+    });
+    try {
+      await _repo.deleteComment(clipId: widget.clip.id, commentId: c.id);
+      if (!mounted) return;
+      await _load();
+    } catch (e) {
+      if (mounted) setState(() => _error = userErrorMessage(context, e));
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final bottom = MediaQuery.viewInsetsOf(context).bottom;
@@ -198,7 +242,8 @@ class _TvCommentSheetState extends State<_TvCommentSheet> {
                               final name = c.authorName.trim().isEmpty
                                   ? context.tr('tv_comment_title')
                                   : c.authorName.trim();
-                              return Padding(
+                              final mine = _isMine(c);
+                              final row = Padding(
                                 padding: const EdgeInsets.symmetric(vertical: 6),
                                 child: Row(
                                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -225,9 +270,19 @@ class _TvCommentSheetState extends State<_TvCommentSheet> {
                                         ],
                                       ),
                                     ),
+                                    if (mine)
+                                      IconButton(
+                                        key: ValueKey('tv_comment_delete_${c.id}'),
+                                        tooltip: context.tr('delete'),
+                                        visualDensity: VisualDensity.compact,
+                                        icon: Icon(Icons.delete_outline_rounded, size: 18, color: Colors.grey.shade600),
+                                        onPressed: () => _deleteComment(c),
+                                      ),
                                   ],
                                 ),
                               );
+                              // Ўз изоҳи — узоқ босиш ёки 🗑 тугмаси билан ўчириш (эга 2026-12-03).
+                              return mine ? GestureDetector(onLongPress: () => _deleteComment(c), child: row) : row;
                             },
                           ),
               ),

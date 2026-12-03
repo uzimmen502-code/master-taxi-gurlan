@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/geo/geo_context.dart';
 import '../../../core/geo/geo_names.dart';
 import '../../../core/geo/geo_tier_bar.dart';
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
+import '../../../core/utils/formatters.dart';
 import '../../../models/job_ad.dart';
 import '../../../repositories/jobs_repository.dart';
 import '../domain/job_vacancy.dart';
@@ -17,7 +19,7 @@ import 'vacancy_form_screen.dart';
 /// сервер `vacancy` харитасини ёзган `work` ҳужжатларини кўрсатади. Ҳудуд — `jobs` модули ҳалқалари (туман →
 /// вилоят → Республика), модерация ва 30 кунлик муддат — сервер.
 class VacanciesScreen extends StatefulWidget {
-  const VacanciesScreen({super.key, this.highlightAdId = '', this.watch});
+  const VacanciesScreen({super.key, this.highlightAdId = '', this.watch, this.myPhone, this.deleteAd});
 
   /// Бош саҳифа тасмасидан босилган вакансия — рўйхат бошида.
   final String highlightAdId;
@@ -25,6 +27,14 @@ class VacanciesScreen extends StatefulWidget {
   /// Тест учун оқим (сукут — Firestore).
   @visibleForTesting
   final Stream<List<JobAd>> Function(GeoScope scope)? watch;
+
+  /// Тест учун: жорий телефон (сукут — SharedPreferences `user_phone`).
+  @visibleForTesting
+  final String? myPhone;
+
+  /// Тест учун: ўчириш (сукут — [JobsRepository.deleteAdByOwner]).
+  @visibleForTesting
+  final Future<void> Function(JobAd ad)? deleteAd;
 
   static const moduleId = 'jobs';
 
@@ -35,6 +45,21 @@ class VacanciesScreen extends StatefulWidget {
 class _VacanciesScreenState extends State<VacanciesScreen> {
   GeoScope _scope = GeoContext.scopeFor(VacanciesScreen.moduleId);
   late Stream<List<JobAd>> _stream = _open();
+
+  /// Жорий фойдаланувчи телефони (ўз вакансиясида «Ўчириш» тугмаси; ҳақиқий рухсат — rules `adJobsBoardDeleteOk`).
+  String _myPhone = '';
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.myPhone != null) {
+      _myPhone = widget.myPhone!;
+    } else {
+      currentVacancyOwnerPhone().then((p) {
+        if (mounted && p.isNotEmpty) setState(() => _myPhone = p);
+      });
+    }
+  }
 
   Stream<List<JobAd>> _open() => widget.watch?.call(_scope) ?? JobsRepository().watchVacancies(_scope);
 
@@ -106,6 +131,10 @@ class _VacanciesScreenState extends State<VacanciesScreen> {
                     onTap: () => Navigator.of(context).push<void>(
                       MaterialPageRoute(builder: (_) => VacancyDetailScreen(ad: list[i])),
                     ),
+                    // Ўз вакансиясини шу ерда ўчириш (эга 2026-12-03).
+                    onDelete: isOwnVacancy(list[i], _myPhone)
+                        ? () => confirmDeleteOwnVacancy(context, list[i], phone: _myPhone, delete: widget.deleteAd)
+                        : null,
                   ),
                 );
               },
@@ -125,13 +154,69 @@ List<JobAd> vacanciesWithHighlightFirst(List<JobAd> list, String id) {
   return [...hit, ...list.where((a) => a.id != id)];
 }
 
+/// Жорий фойдаланувчининг каноник телефони (SharedPreferences `user_phone`; йўқ бўлса — '').
+Future<String> currentVacancyOwnerPhone() async {
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    return canonicalPhoneId(prefs.getString('user_phone') ?? '');
+  } catch (e) {
+    debugPrint('[Vacancies] VACANCY_PHONE_READ_FAILED: $e');
+    return '';
+  }
+}
+
+/// Вакансия шу фойдаланувчиникими (`authorPhone`; 9/12 рақам шакллари тенг). Фақат UI белгиси — рухсатни rules
+/// текширади.
+bool isOwnVacancy(JobAd ad, String phone) => phone.isNotEmpty && phonesMatch(ad.authorPhone, phone);
+
+/// Ўз вакансиясини ўчириш (эга 2026-12-03): тасдиқ → `ads/{id}` delete (rules: муаллиф). «Вакансиялар» рўйхати ва
+/// завод бошқаруви экрани учун ЯГОНА йўл. Натижа — ўчирилдими.
+Future<bool> confirmDeleteOwnVacancy(
+  BuildContext context,
+  JobAd ad, {
+  required String phone,
+  Future<void> Function(JobAd ad)? delete,
+}) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(ctx.tr('jobs_delete_title')),
+      content: Text('${ad.vacancy?.position ?? ad.title}\n\n${ctx.tr('jobs_delete_confirm')}'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(ctx.tr('no'))),
+        TextButton(
+          key: const ValueKey('vac_delete_confirm'),
+          onPressed: () => Navigator.pop(ctx, true),
+          child: Text(ctx.tr('delete'), style: const TextStyle(color: Colors.red)),
+        ),
+      ],
+    ),
+  );
+  if (ok != true || !context.mounted) return false;
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final doneText = context.tr('jobs_deleted');
+  final errText = context.tr('jobs_err_generic');
+  try {
+    await (delete ?? (a) => JobsRepository().deleteAdByOwner(adId: a.id, callerPhone: phone))(ad);
+    messenger?.showSnackBar(SnackBar(content: Text(doneText)));
+    return true;
+  } catch (e) {
+    debugPrint('[Vacancies] VACANCY_DELETE_FAILED: $e');
+    messenger?.showSnackBar(SnackBar(content: Text(errText), backgroundColor: Colors.red));
+    return false;
+  }
+}
+
 /// Вакансия карточкаси: лавозим, иш берувчи, маош, иш тартиби, ҳудуд.
 class VacancyCard extends StatelessWidget {
-  const VacancyCard({super.key, required this.ad, required this.onTap, this.highlighted = false});
+  const VacancyCard({super.key, required this.ad, required this.onTap, this.highlighted = false, this.onDelete});
 
   final JobAd ad;
   final VoidCallback onTap;
   final bool highlighted;
+
+  /// Эганинг ўз вакансияси — «Ўчириш» тугмаси; `null` — тугма йўқ.
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -153,7 +238,17 @@ class VacancyCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(v.position, style: AvaText.homeCardTitle.copyWith(color: c.ink)),
+              Row(children: [
+                Expanded(child: Text(v.position, style: AvaText.homeCardTitle.copyWith(color: c.ink))),
+                if (onDelete != null)
+                  IconButton(
+                    key: ValueKey('vac_delete_${ad.id}'),
+                    tooltip: context.tr('delete'),
+                    visualDensity: VisualDensity.compact,
+                    icon: Icon(Icons.delete_outline_rounded, color: c.danger),
+                    onPressed: onDelete,
+                  ),
+              ]),
               if (v.employerName.isNotEmpty) ...[
                 const SizedBox(height: 2),
                 Text(v.employerName, style: TextStyle(color: c.ink2)),

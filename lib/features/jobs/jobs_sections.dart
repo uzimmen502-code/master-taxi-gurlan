@@ -75,6 +75,8 @@ abstract final class JobsSections {
         return 'jobs_status_completed';
       case 'blocked':
         return 'jobs_status_blocked';
+      case JobAd.statusHidden:
+        return 'jobs_status_hidden';
       default:
         return 'jobs_status_active';
     }

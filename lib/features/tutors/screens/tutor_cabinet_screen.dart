@@ -41,6 +41,61 @@ class _TutorCabinetScreenState extends State<TutorCabinetScreen> {
     }
   }
 
+  bool _busy = false;
+
+  void _snack(String key, {bool error = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(content: Text(context.tr(key)), backgroundColor: error ? Colors.red.shade700 : null),
+    );
+  }
+
+  /// Карточкани яшириш / қайта кўрсатиш (эга 2026-12-03, `tutorSetMyProfileState`). Маълумот ва статистика қолади.
+  Future<void> _setVisible(bool visible) async {
+    setState(() => _busy = true);
+    try {
+      await _repo.setMyVisibility(visible: visible);
+      _snack(visible ? 'tutor_shown_done' : 'tutor_hidden_done');
+      if (mounted) setState(() => _future = _load());
+    } catch (e) {
+      debugPrint('[TutorCabinet] TUTOR_VISIBILITY_FAILED: $e');
+      _snack('tutor_action_failed', error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// Профилни ўчириш (эга 2026-12-03, `tutorDeleteMyProfile`, юмшоқ): тасдиқ ойнаси — бўлимдан йўқолади.
+  Future<void> _delete() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(ctx.tr('tutor_delete_title')),
+        content: Text(ctx.tr('tutor_delete_body')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(ctx.tr('cancel'))),
+          TextButton(
+            key: const ValueKey('tutor_delete_confirm'),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(ctx.tr('delete'), style: TextStyle(color: ctx.ava.danger)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await _repo.deleteMine();
+      _snack('tutor_deleted_done');
+      if (mounted) setState(() => _future = _load());
+    } catch (e) {
+      debugPrint('[TutorCabinet] TUTOR_DELETE_FAILED: $e');
+      _snack('tutor_action_failed', error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Widget _stat(String label, int n, IconData icon) {
     final c = context.ava;
     return Expanded(
@@ -102,7 +157,10 @@ class _TutorCabinetScreenState extends State<TutorCabinetScreen> {
               ),
             ]);
           }
-          final visible = p.listed && !p.adminHidden;
+          final visible = p.listed && !p.adminHidden && !p.ownerHidden;
+          final statusKey = visible
+              ? 'tutor_status_visible'
+              : (p.ownerHidden && !p.adminHidden ? 'tutor_status_owner_hidden' : 'tutor_status_hidden');
           return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [
             Container(
               key: const ValueKey('tutor_cabinet_status'),
@@ -114,7 +172,7 @@ class _TutorCabinetScreenState extends State<TutorCabinetScreen> {
               child: Row(children: [
                 Icon(visible ? Icons.visibility_rounded : Icons.visibility_off_rounded, color: visible ? c.ok : c.warn),
                 const SizedBox(width: 8),
-                Expanded(child: Text(ctx.tr(visible ? 'tutor_status_visible' : 'tutor_status_hidden'))),
+                Expanded(child: Text(ctx.tr(statusKey))),
               ]),
             ),
             const SizedBox(height: 12),
@@ -142,6 +200,21 @@ class _TutorCabinetScreenState extends State<TutorCabinetScreen> {
                 icon: const Icon(Icons.edit_rounded),
                 label: Text(ctx.tr('tutor_edit')),
               ),
+            ),
+            const SizedBox(height: 12),
+            // Эга ўзи яширади / қайта кўрсатади ва ўчиради (эга 2026-12-03). Админ яширгани эга тугмаси билан очилмайди.
+            OutlinedButton.icon(
+              key: const ValueKey('tutor_cabinet_visibility'),
+              onPressed: _busy ? null : () => _setVisible(p.ownerHidden),
+              icon: Icon(p.ownerHidden ? Icons.visibility_rounded : Icons.visibility_off_rounded),
+              label: Text(ctx.tr(p.ownerHidden ? 'tutor_show_card' : 'tutor_hide_card')),
+            ),
+            const SizedBox(height: 8),
+            TextButton.icon(
+              key: const ValueKey('tutor_cabinet_delete'),
+              onPressed: _busy ? null : _delete,
+              icon: Icon(Icons.delete_outline_rounded, color: c.danger),
+              label: Text(ctx.tr('tutor_delete_profile'), style: TextStyle(color: c.danger)),
             ),
           ]);
         },

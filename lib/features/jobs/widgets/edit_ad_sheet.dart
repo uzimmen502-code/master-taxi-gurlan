@@ -138,6 +138,27 @@ class _EditAdViewState extends State<_EditAdView> {
     ));
   }
 
+  /// Эга эълонини яширади / қайта кўрсатади (эга 2026-12-03): маълумот ва муддат ўзгармайди.
+  Future<void> _toggleHidden() async {
+    final c = context.read<JobsController>();
+    final hide = !widget.ad.isHiddenByOwner;
+    setState(() => _isSaving = true);
+    final result = await c.setHidden(widget.ad, hidden: hide);
+    if (!mounted) return;
+    setState(() => _isSaving = false);
+    if (!result.success) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(context.trMsg(result.error ?? 'jobs_err_generic')),
+        backgroundColor: Colors.red,
+      ));
+      return;
+    }
+    final msg = context.tr(hide ? 'jobs_hidden_done' : 'jobs_shown_done');
+    final messenger = ScaffoldMessenger.of(context);
+    Navigator.of(context).pop();
+    messenger.showSnackBar(SnackBar(content: Text(msg)));
+  }
+
   Widget _statusBtn(String value, String label) {
     final selected = _status == value;
     return GestureDetector(
@@ -248,6 +269,20 @@ class _EditAdViewState extends State<_EditAdView> {
                             onTap: () =>
                                 setState(() => _isUrgent = !_isUrgent),
                           ),
+                          const SizedBox(height: 16),
+                        ],
+                        if (c.isOwner(widget.ad) && JobAd.ownerCanToggleHidden(widget.ad.status)) ...[
+                          OutlinedButton.icon(
+                            key: const ValueKey('jobs_toggle_hidden'),
+                            onPressed: _isSaving ? null : _toggleHidden,
+                            icon: Icon(widget.ad.isHiddenByOwner
+                                ? Icons.visibility_rounded
+                                : Icons.visibility_off_rounded),
+                            label: Text(context.tr(widget.ad.isHiddenByOwner ? 'jobs_show_ad' : 'jobs_hide_ad')),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(context.tr('jobs_hide_hint'),
+                              style: TextStyle(fontSize: AppText.labelSmall, color: Colors.grey.shade600)),
                           const SizedBox(height: 16),
                         ],
                         if (c.isAdmin) ...[

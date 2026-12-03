@@ -375,6 +375,11 @@ class RestaurantsRepository {
         'updatedAt': FieldValue.serverTimestamp(),
       });
 
+  /// Эга ресторанини ЁПАДИ (эга 2026-12-03): `restaurantOwnerClose` — серверда эгалик ва фаол буюртма
+  /// текширилади; ёпилгани харидорга кўринмайди, тарих сақланади. Хато — [RestaurantsException]
+  /// (`reason`: RESTAURANT_HAS_ACTIVE_ORDERS / RESTAURANT_HAS_ACTIVE_BOOKINGS / NOT_RESTAURANT_OWNER).
+  Future<void> ownerClose(String restaurantId) => _call('restaurantOwnerClose', {'restaurantId': restaurantId});
+
   Stream<Map<String, dynamic>?> watchPaymentDetails(String restaurantId) =>
       _restaurants.doc(restaurantId).collection('private').doc('payment').snapshots().map((d) => d.data());
 

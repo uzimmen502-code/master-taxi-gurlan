@@ -41,11 +41,24 @@ class TutorsRepository {
     return '${s.data()?['phone'] ?? ''}';
   }
 
-  /// Эгасининг профили (йўқ бўлса — `null`).
+  /// Эгасининг профили (йўқ ёки эгаси ўчирган бўлса — `null`: кабинет яна «рўйхатдан ўтиш»ни кўрсатади).
   Future<TutorProfile?> fetchMine(String phone) async {
     final s = await _db.collection('tutor_profiles').doc(phone).get();
     final d = s.data();
-    return d == null ? null : TutorProfile.tryFromMap(s.id, d);
+    final p = d == null ? null : TutorProfile.tryFromMap(s.id, d);
+    return p == null || p.ownerDeleted ? null : p;
+  }
+
+  /// Эга карточкасини яширади / қайта кўрсатади (`tutorSetMyProfileState`, эга 2026-12-03). Қайтади — кўринадими.
+  Future<bool> setMyVisibility({required bool visible}) async {
+    final res = await _fns.httpsCallable('tutorSetMyProfileState').call<Object?>({'state': visible ? 'active' : 'hidden'});
+    final d = res.data is Map ? res.data as Map : const {};
+    return d['listed'] == true;
+  }
+
+  /// Эга профилини ўчиради (`tutorDeleteMyProfile`, юмшоқ: карточка йўқолади, бепул давр рақамда сақланади).
+  Future<void> deleteMine() async {
+    await _fns.httpsCallable('tutorDeleteMyProfile').call<Object?>(const {});
   }
 
   Future<TutorStats> fetchMyStats(String phone) async {

@@ -184,7 +184,15 @@ class _FactoryPageScreenState extends State<FactoryPageScreen> {
 
   Future<void> _manage() async {
     final updated = await Navigator.of(context).push<Business>(
-      MaterialPageRoute(builder: (_) => FactoryManageScreen(business: _b)),
+      MaterialPageRoute(
+        builder: (_) => FactoryManageScreen(
+          business: _b,
+          // Завод ўчирилди — унинг саҳифаси ҳам ёпилади (эга 2026-12-03).
+          onDeleted: () {
+            if (mounted) Navigator.of(context).maybePop();
+          },
+        ),
+      ),
     );
     if (updated != null && mounted) {
       setState(() => _b = updated);

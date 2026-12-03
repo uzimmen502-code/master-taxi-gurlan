@@ -7,6 +7,8 @@ import 'package:image_picker/image_picker.dart';
 import 'package:flutter/foundation.dart' show Uint8List;
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../../chat/screens/chat_screen.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/utils/formatters.dart';
@@ -394,14 +396,76 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
                           if (o.waitCount > 0) context.tr('smp_wait_count').replaceAll('{n}', '${o.waitCount}'),
                         ].join('\n')),
                         isThreeLine: true,
-                        trailing: const Icon(Icons.edit_outlined),
+                        // Эга 2026-12-03 «ўчириш қўш»: таҳрирлаш + ўчириш.
+                        trailing: PopupMenuButton<String>(
+                          key: ValueKey('smp_offer_menu_${o.sku}'),
+                          enabled: !_busy,
+                          onSelected: (v) => v == 'delete' ? _delete(o) : _edit(o),
+                          itemBuilder: (ctx) => [
+                            PopupMenuItem(value: 'edit', child: Text(ctx.tr('smp_edit'))),
+                            PopupMenuItem(
+                              key: ValueKey('smp_offer_delete_${o.sku}'),
+                              value: 'delete',
+                              child: Text(ctx.tr('smp_delete'), style: const TextStyle(color: Colors.red)),
+                            ),
+                          ],
+                        ),
                         onTap: _busy ? null : () => _edit(o),
                       ),
                     ),
+                  // Ҳамкорликни тугатиш (эга 2026-12-03, оферта 9-банд): бажарилмаган буюртма бўлса — сервер рад этади.
+                  if (_reg != null) ...[
+                    const SizedBox(height: 24),
+                    Center(
+                      child: TextButton.icon(
+                        key: const ValueKey('smp_leave'),
+                        onPressed: _busy ? null : _leave,
+                        icon: const Icon(Icons.logout, color: Colors.red),
+                        label: Text(context.tr('smpr_leave'), style: const TextStyle(color: Colors.red)),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
     );
+  }
+
+  Future<bool> _confirm2(String titleKey, String bodyKey, String okKey) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(ctx.tr(titleKey)),
+          content: Text(ctx.tr(bodyKey)),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(ctx.tr('cancel'))),
+            FilledButton(
+              key: const ValueKey('smp_confirm_yes'),
+              style: FilledButton.styleFrom(backgroundColor: Colors.red),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(ctx.tr(okKey)),
+            ),
+          ],
+        ),
+      ) ==
+      true;
+
+  Future<void> _delete(SmPartnerOffer o) async {
+    if (!await _confirm2('smp_delete_title', 'smp_delete_body', 'smp_delete')) return;
+    await _run(() async {
+      await _svc.deleteOffer(o.sku);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.tr('smp_deleted'))));
+      await _load();
+    });
+  }
+
+  Future<void> _leave() async {
+    if (!await _confirm2('smpr_leave_title', 'smpr_leave_body', 'smpr_leave')) return;
+    await _run(() async {
+      await _svc.leave();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.tr('smpr_left_done'))));
+      await _load();
+    });
   }
 }
 
@@ -631,7 +695,10 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
       _error = null;
     });
     try {
-      await widget.service.upsert(_sku.text.trim(), r.offer);
+      // Эга 2026-12-03 аудит: янги маҳсулот мавжуд артикулни устидан ёзмайди; таҳрирда кўрилган миқдор (ўзгармаса —
+      // орада сотилгани сақланади).
+      await widget.service.upsert(_sku.text.trim(), r.offer,
+          createOnly: widget.initial == null, stockSeen: widget.initial?.stock);
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
       if (!mounted) return;
@@ -818,6 +885,15 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
   }
 }
 
+/// Админ билан боғланиш — мавжуд ёрдам чати (`support_chats/{phone}`, push'даги каби [ChatScreen]).
+Future<void> _openSupport(BuildContext context) async {
+  final nav = Navigator.of(context);
+  final prefs = await SharedPreferences.getInstance();
+  final phone = phoneDigits(prefs.getString('user_phone') ?? '');
+  if (phone.length < 9) return;
+  await nav.push(MaterialPageRoute<void>(builder: (_) => ChatScreen(targetPhone: phone)));
+}
+
 /// Ҳамкор эмас / тўхтатилган / янги оферта (эга 2026-12-03): таклифлар ўрнига — рўйхатдан ўтишга чақирув.
 class _JoinCard extends StatelessWidget {
   const _JoinCard({required this.info, required this.onDone});
@@ -831,6 +907,7 @@ class _JoinCard extends StatelessWidget {
     final key = switch (info.state) {
       'suspended' => 'smpr_suspended',
       'offer_update' => 'smpr_offer_update',
+      'left' => 'smpr_left_note',
       _ => 'smpr_join_body',
     };
     return Center(
@@ -842,6 +919,23 @@ class _JoinCard extends StatelessWidget {
           Text(context.tr('smpr_banner_title'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
           const SizedBox(height: 6),
           Text(context.tr(key), key: const ValueKey('smp_join_text'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 13.5, height: 1.3)),
+          // Тўхтатиш сабаби (эга 2026-12-03 «сабабини кўрсатиш мумкинми» → ҳа) + админ билан боғланиш.
+          if (suspended && info.statusReason.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(context.tr('smpr_suspended_reason').replaceAll('{reason}', info.statusReason),
+                key: const ValueKey('smp_suspended_reason'),
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Colors.red)),
+          ],
+          if (suspended) ...[
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              key: const ValueKey('smp_contact_admin'),
+              onPressed: () => _openSupport(context),
+              icon: const Icon(Icons.support_agent),
+              label: Text(context.tr('smpr_contact_admin')),
+            ),
+          ],
           if (!suspended) ...[
             const SizedBox(height: 12),
             FilledButton(
@@ -918,7 +1012,7 @@ class _PartnerHeader extends StatelessWidget {
               child: Text(context.tr('smpr_rate').replaceAll('{rate}', rate),
                   key: const ValueKey('smp_rate'), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
             ),
-          if (!info.supermarketOpen)
+          if (info.supermarketOpen == false)
             Container(
               margin: const EdgeInsets.only(top: 6, right: 8),
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),

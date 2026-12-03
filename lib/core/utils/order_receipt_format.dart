@@ -25,6 +25,11 @@ class OrderReceiptFormat {
         }
         break;
       default:
+        if (order.isSupermarket) {
+          // Эга 2026-12-03: чек якуний суммага мос — тортилган вазн ва сумма, олинган қатор, қайтим.
+          out.addAll(_supermarketLines(order, tr));
+          break;
+        }
         for (final it in order.items) {
           out.add('• ${_genericItemLine(it)}');
         }
@@ -145,6 +150,40 @@ class OrderReceiptFormat {
       return _qtyItemLine(it);
     }
     return _breadBaseLine(it);
+  }
+
+  // ─── AVA Супермаркет (эга 2026-12-03) ───────────────────────────────
+
+  static String _qtyText(num q, String unit) {
+    final s = q == q.roundToDouble() ? '${q.toInt()}' : '$q';
+    return unit.isNotEmpty ? '$s $unit' : s;
+  }
+
+  /// Сервер қатори: `removed` — олинган; `actualQty`/`finalTotal` — тортилгандан кейин; акс ҳолда буюртма миқдори.
+  static Iterable<String> _supermarketLines(OrderModel order, ReceiptTr tr) sync* {
+    for (final it in order.items) {
+      final r = it.raw;
+      final q = (r['qty'] as num?) ?? it.qty ?? 0;
+      if (r['removed'] != null && r['removed'] != false) {
+        yield '• ${tr('rcpt_sm_removed', params: {'name': it.name, 'qty': _qtyText(q, it.unit)})}';
+        continue;
+      }
+      final actual = r['actualQty'];
+      final finalTotal = r['finalTotal'];
+      if (actual is num && finalTotal is num) {
+        yield '• ${tr('rcpt_sm_weighed', params: {
+              'name': it.name,
+              'qty': _qtyText(actual, it.unit),
+              'sum': formatMoney(finalTotal.toInt()),
+              'ordered': _qtyText(q, it.unit),
+            })}';
+        continue;
+      }
+      yield '• ${_genericItemLine(it)}';
+    }
+    if (order.itemsTotal > 0) yield '${tr('sm_goods_total')}: ${formatMoney(order.itemsTotal)}';
+    if (order.deliveryFee > 0) yield '${tr('delivery')}: ${formatMoney(order.deliveryFee)}';
+    if (order.smRefundedTotal > 0) yield '${tr('rcpt_sm_refunded')}: ${formatMoney(order.smRefundedTotal)}';
   }
 
   // ─── Жами, манзил ───────────────────────────────────────────────────

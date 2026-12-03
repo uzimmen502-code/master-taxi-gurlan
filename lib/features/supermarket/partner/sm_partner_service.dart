@@ -365,7 +365,15 @@ class SmPartnerService {
   }
 
   /// «AVA ҳамкори» (эга 2026-12-03): оферта матни, ҳолат, олдиндан тўлдириш, ставкалар.
-  Future<SmPartnerRegInfo> registration() async => SmPartnerRegInfo.fromMap(await _call('partnerGetSmRegistration', const {}));
+  /// [districtId] — формада танланган туман (эга 2026-12-03: «очилмаган» ёзуви фақат шу туман бўйича; номаълум — йўқ).
+  Future<SmPartnerRegInfo> registration({String? districtId}) async => SmPartnerRegInfo.fromMap(
+      await _call('partnerGetSmRegistration', {if (districtId != null && districtId.isNotEmpty) 'districtId': districtId}));
+
+  /// Маҳсулотни ўчириш (эга 2026-12-03): каталогдан ва рўйхатдан йўқолади; эски буюртма/чеклар учун ҳужжат сақланади.
+  Future<void> deleteOffer(String sku) async => _call('partnerDeleteSupermarketOffer', {'sku': sku});
+
+  /// Ҳамкорликни тугатиш (эга 2026-12-03, оферта 9-банд): бажарилмаган буюртма бўлса — сервер рад этади.
+  Future<void> leave() async => _call('partnerLeaveSupermarket', const {});
 
   /// «Ҳамкор бўлиш» — дарҳол фаол (сервер текширади: мақом, жой, йўналишлар, оферта версияси).
   Future<void> register({required String offerVersion, required Map<String, dynamic> registration}) async =>
@@ -410,8 +418,15 @@ class SmPartnerService {
   Future<String> acceptFarmerOffer(String offerVersion) async =>
       _s((await _call('partnerAcceptSmFarmerOffer', {'offerVersion': offerVersion, 'accept': true}))['contractNo']);
 
-  Future<String> upsert(String sku, Map<String, dynamic> offer) async =>
-      _s((await _call('partnerUpsertSupermarketOffer', {'sku': sku, 'offer': offer}))['productId']);
+  /// [createOnly] — «Янги маҳсулот» (мавжуд артикул устидан ёзилмайди, сервер SKU_EXISTS); [stockSeen] — формани
+  /// очганда кўрилган миқдор: ҳамкор уни ўзгартирмаса, орада сотилгани «тикланмайди» (эга 2026-12-03 аудит).
+  Future<String> upsert(String sku, Map<String, dynamic> offer, {bool createOnly = false, num? stockSeen}) async =>
+      _s((await _call('partnerUpsertSupermarketOffer', {
+        'sku': sku,
+        'offer': offer,
+        if (createOnly) 'createOnly': true,
+        if (stockSeen != null) 'stockSeen': stockSeen,
+      }))['productId']);
 
   Future<({String fileName, Uint8List bytes})> importTemplate() async {
     final d = await _call('partnerSupermarketImportTemplate', const {});

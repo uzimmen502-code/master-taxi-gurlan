@@ -10,6 +10,7 @@ import '../../../models/delivery_failed.dart';
 import '../../../models/order_model.dart';
 import '../../customer_confirm/widgets/delivery_failed_courier_controls.dart';
 import 'courier_payment_sheet.dart';
+import 'courier_sm_handover.dart';
 
 class CourierOrderTile extends StatelessWidget {
   const CourierOrderTile({
@@ -24,7 +25,12 @@ class CourierOrderTile extends StatelessWidget {
     required this.onPayment,
     required this.onFinalizeRoute,
     this.onReportFailed,
+    this.onHandover,
   });
+
+  /// AVA Супермаркет (эга 2026-12-03): олдиндан тўланган буюртмани топшириш — харидор айтган 6 рақамли код билан
+  /// (`courierSubmitPayment` + `deliveryCode`). `null` — эски чақирувчи (тўлов варағи).
+  final Future<Map<String, dynamic>> Function(String? deliveryCode)? onHandover;
 
   final OrderModel order;
   final int index;
@@ -85,12 +91,27 @@ class CourierOrderTile extends StatelessWidget {
   }
 
   bool get _canSubmitPayment =>
+      !order.isSupermarket &&
       order.effectiveFulfillment == 'arrived' &&
       order.effectivePayment != 'paid';
 
-  bool get _isFinalized =>
-      order.effectivePayment == 'paid' ||
-      order.effectiveFulfillment == 'completed';
+  /// Супермаркет: етиб келгач — «Топшириш» (код билан); тўлов варағи йўқ (ҳамёндан олдиндан тўланган).
+  bool get _canHandover => order.isSupermarket && onHandover != null && order.effectiveFulfillment == 'arrived';
+
+  bool get _isFinalized => order.isSupermarket
+      ? (order.effectiveFulfillment == 'completed' || order.status == 'delivered')
+      : (order.effectivePayment == 'paid' || order.effectiveFulfillment == 'completed');
+
+  Future<void> _handover(BuildContext context) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => CourierHandoverCodeDialog(
+        codeRequired: order.smDeliveryCodeRequired,
+        onSubmit: (code) => onHandover!(code),
+      ),
+    );
+    if (ok == true) await onFinalizeRoute();
+  }
 
   String _statusLabel(BuildContext context) {
     if (order.isOrderDeliveryFailedFinal) return context.tr('delivery_failed_btn_failed');
@@ -191,6 +212,10 @@ class CourierOrderTile extends StatelessWidget {
             ),
             // Олиш жойлари — деҳқон ва супермаркет ҳамкорлари (битта буюртмада бир нечта бўлиши мумкин). Эга 2026-12-03:
             // ҳар жой алоҳида босилади (шу жойга навигация) ва ундан нечта маҳсулот олиниши кўрсатилади.
+            // Эга 2026-12-03: янги супермаркет буюртмаларида олиш нуқталари `private/sm_pickups`да (харидор кўрмасин) —
+            // фақат шу буюртма курьери ўқийди (rules); буюртмада фақат сони.
+            if (order.pickups.isEmpty && order.smPickupCount > 0)
+              CourierSmPickups(orderId: order.id, isDone: isDone, onNavigate: _navigateTo),
             for (var i = 0; i < order.pickups.length; i++) ...[
               const SizedBox(height: 4),
               InkWell(
@@ -317,6 +342,9 @@ class CourierOrderTile extends StatelessWidget {
           () => _openPayment(context),
         ),
       );
+    }
+    if (_canHandover) {
+      chips.add(_actionChip(context.tr('courier_sm_handover_btn'), () => _handover(context)));
     }
     if (chips.isEmpty) return const SizedBox.shrink();
 

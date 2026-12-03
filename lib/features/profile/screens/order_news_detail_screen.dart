@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -15,13 +17,74 @@ import '../../restaurants/screens/restaurant_order_screen.dart';
 import '../../restaurants/domain/courier_tracking.dart';
 import '../../restaurants/widgets/courier_info_card.dart';
 import '../../supermarket/domain/sm_order_progress.dart';
+import '../../supermarket/widgets/sm_delivery_code.dart';
 import '../../supermarket/widgets/sm_order_cancel_bar.dart';
 import '../../supermarket/widgets/sm_order_progress_view.dart';
 import '../../supermarket/widgets/sm_shortage_panel.dart';
 
 /// Битта буюртма: чек + барча статус хабарлари.
-class OrderNewsDetailScreen extends StatelessWidget {
+/// Супермаркет буюртмаси (эга 2026-12-03 «экран ўзи янгилансин») — биринчи ўқишдан кейин жонли обуна; бошқа
+/// турлар — аввалгидек бир марта ўқилади.
+class OrderNewsDetailScreen extends StatefulWidget {
   const OrderNewsDetailScreen({super.key, required this.group, this.currentPhone, this.restaurantsRepository});
+
+  final OrderNewsGroup group;
+  final String? currentPhone;
+  final RestaurantsRepository? restaurantsRepository;
+
+  @override
+  State<OrderNewsDetailScreen> createState() => _OrderNewsDetailScreenState();
+}
+
+class _OrderNewsDetailScreenState extends State<OrderNewsDetailScreen> {
+  late final OrdersRepository _repo = context.read<OrdersRepository>();
+  late final Future<OrderModel?> _first = _repo.getById(widget.group.orderId).then((o) {
+    if (o != null && isSupermarketOrder(o.type, o.subtype)) _watch();
+    return o;
+  });
+  StreamSubscription<OrderModel?>? _sub;
+  OrderModel? _live;
+
+  void _watch() {
+    try {
+      _sub = _repo.watchById(widget.group.orderId).listen(
+        (o) {
+          if (mounted && o != null) setState(() => _live = o);
+        },
+        onError: (Object e) => debugPrint('[OrderDetail] SM_ORDER_WATCH_FAILED: $e'),
+      );
+    } catch (e) {
+      debugPrint('[OrderDetail] SM_ORDER_WATCH_FAILED: $e');
+    }
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => _OrderNewsDetailBody(
+        group: widget.group,
+        currentPhone: widget.currentPhone,
+        restaurantsRepository: widget.restaurantsRepository,
+        first: _first,
+        live: _live,
+      );
+}
+
+class _OrderNewsDetailBody extends StatelessWidget {
+  const _OrderNewsDetailBody({
+    required this.group,
+    this.currentPhone,
+    this.restaurantsRepository,
+    required this.first,
+    this.live,
+  });
+
+  final Future<OrderModel?> first;
+  final OrderModel? live;
 
   final OrderNewsGroup group;
 
@@ -72,8 +135,6 @@ class OrderNewsDetailScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ordersRepo = context.read<OrdersRepository>();
-
     return Scaffold(
       backgroundColor: AppColors.scaffold,
       appBar: AppBar(
@@ -82,41 +143,48 @@ class OrderNewsDetailScreen extends StatelessWidget {
         foregroundColor: AppColors.onPrimary,
       ),
       body: FutureBuilder<OrderModel?>(
-        future: ordersRepo.getById(group.orderId),
+        future: first,
         builder: (context, orderSnap) {
+          final order = live ?? orderSnap.data;
+          final sm = order != null && isSupermarketOrder(order.type, order.subtype);
           return ListView(
             padding: const EdgeInsets.all(12),
             children: [
-              if (orderSnap.connectionState == ConnectionState.waiting)
+              if (order == null && orderSnap.connectionState == ConnectionState.waiting)
                 const Padding(
                   padding: EdgeInsets.all(24),
                   child: Center(child: CircularProgressIndicator()),
                 )
-              else if (orderSnap.data != null) ...[
+              else if (order != null) ...[
                 // «AVA Супермаркет» (эга 2026-11-20): 5 босқич — қабул → йиғилмоқда → тайёр → курьерда → етказилди.
-                if (isSupermarketOrder(orderSnap.data!.type, orderSnap.data!.subtype)) ...[
+                if (sm) ...[
                   SmOrderProgressView(
-                    status: orderSnap.data!.status,
-                    fulfillmentStatus: orderSnap.data!.fulfillmentStatus,
+                    status: order.status,
+                    fulfillmentStatus: order.fulfillmentStatus,
                   ),
                   const SizedBox(height: 8),
+                  // Топшириш коди (эга 2026-12-03): курьерга айтилади; етказилгач/бекорда — кўринмайди.
+                  if (order.smDeliveryCodeRequired && smDeliveryCodeVisible(order.status)) ...[
+                    SmDeliveryCodeCard(key: ValueKey('sm_code_${order.id}'), orderId: order.id),
+                    const SizedBox(height: 8),
+                  ],
                   // Бекор — фақат `new` (эга 2026-11-20).
-                  SmOrderCancelBar(order: orderSnap.data!),
+                  SmOrderCancelBar(order: order),
                   const SizedBox(height: 12),
                   // 2-босқич: етишмовчилик — ўрнини босувчи / камайтириш / олиб ташлаш (бўлмаса — ҳеч нарса).
-                  SmShortagePanel(order: orderSnap.data!),
+                  SmShortagePanel(order: order),
                 ],
                 // Кафе-ресторан (эга 2026-11-29): мижоз буюртма экранига (босқичлар, тўлов, курьер, баҳолаш)
                 // шу ердан доим қайта кира олади. Курьер/ресторан а'зоси учун тугма йўқ (уларнинг ўз панели).
-                if (orderSnap.data!.isRestaurant)
-                  RestaurantOrderEntryButton(order: orderSnap.data!, currentPhone: currentPhone, repository: restaurantsRepository),
-                OrderReceiptView(order: orderSnap.data!),
+                if (order.isRestaurant)
+                  RestaurantOrderEntryButton(order: order, currentPhone: currentPhone, repository: restaurantsRepository),
+                OrderReceiptView(order: order),
                 // «Курьерга топширилди — кузатиш учун ҳаволага ўтинг» (эга 2026-11-07): курьер буюртмани
                 // олгандан мижозга етгунча — курьер маълумоти ва «Курьерни кузатиш» (мавжуд карточка).
-                if (CourierTracking.canTrack(orderSnap.data!))
+                if (CourierTracking.canTrack(order))
                   Padding(
                     padding: const EdgeInsets.only(top: 12),
-                    child: CourierInfoCard(order: orderSnap.data!, repository: restaurantsRepository ?? RestaurantsRepository()),
+                    child: CourierInfoCard(order: order, repository: restaurantsRepository ?? RestaurantsRepository()),
                   ),
               ] else
                 Container(

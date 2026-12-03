@@ -280,7 +280,7 @@ void main() {
       final api = FakeSupermarketApi()..placeResults.add(const SmCallError('sm_err_network', 'unavailable'));
       final c = _controller(api: api, cart: SmCart.empty.add('o_red_cheap', 1000));
       var n = 0;
-      await t.pumpWidget(_app(SmCheckoutScreen(
+      await t.pumpWidget(_app(SmCheckoutScreen(initialPin: kSmTestPin, 
         controller: c,
         balance: Stream.value(1000000),
         keys: IdempotencyKeys(generator: () => 'key-${++n}'),
@@ -301,8 +301,12 @@ void main() {
       expect(api.payloads.last.containsKey('slotId'), isFalse); // эга 2026-11-28: вақт оралиғи йўқ
       expect(api.payloads.last.containsKey('day'), isFalse);
       expect((api.payloads.last['address'] as Map)['phone'], '+998 90 123 45 67');
-      expect(_k('sm_order_done'), findsOneWidget);
+      // Эга 2026-12-03: тўлиқ тасдиқ экрани (маҳсулотлар нархи билан, «Буюртмани кузатиш»).
+      expect(_k('sm_order_placed'), findsOneWidget);
+      expect(_k('sm_placed_track'), findsOneWidget);
       expect(c.cart.isEmpty, isTrue);
+      // Нуқта харитадан — курьерга координата (эга 2026-12-03).
+      expect([(api.payloads.last['address'] as Map)['lat'], (api.payloads.last['address'] as Map)['lng']], [41.84, 60.39]);
     });
 
     testWidgets('юбориш пайтида тугма ўчиқ (иккинчи босиш — иккинчи буюртма эмас)', (t) async {
@@ -310,7 +314,7 @@ void main() {
       final done = Completer<SmPlaceResult>();
       final api = FakeSupermarketApi()..placeResults.add(done.future);
       final c = _controller(api: api, cart: SmCart.empty.add('o_red_cheap', 1000));
-      await t.pumpWidget(_app(SmCheckoutScreen(controller: c, balance: Stream.value(1000000))));
+      await t.pumpWidget(_app(SmCheckoutScreen(initialPin: kSmTestPin, controller: c, balance: Stream.value(1000000))));
       await fill(t);
       await t.ensureVisible(_k('sm_confirm'));
       await t.tap(_k('sm_confirm'));
@@ -329,7 +333,7 @@ void main() {
       final c = _controller(api: api, cart: SmCart.empty.add('o_red_cheap', 2000));
       var n = 0;
       int? topUp;
-      await t.pumpWidget(_app(SmCheckoutScreen(
+      await t.pumpWidget(_app(SmCheckoutScreen(initialPin: kSmTestPin, 
         controller: c,
         balance: Stream.value(1000),
         keys: IdempotencyKeys(generator: () => 'key-${++n}'),
@@ -352,7 +356,7 @@ void main() {
         ..placeResults.add(const SmCallError('sm_err_insufficient_funds', 'INSUFFICIENT_BALANCE'));
       final c = _controller(api: api, cart: SmCart.empty.add('o_red_cheap', 2000));
       var n = 0;
-      await t.pumpWidget(_app(SmCheckoutScreen(
+      await t.pumpWidget(_app(SmCheckoutScreen(initialPin: kSmTestPin, 
         controller: c,
         balance: Stream.value(1000000),
         keys: IdempotencyKeys(generator: () => 'key-${++n}'),
@@ -380,7 +384,7 @@ void main() {
         ),
       );
       final c = _controller(api: api, cart: SmCart.empty.add('o_red_cheap', 1000));
-      await t.pumpWidget(_app(SmCheckoutScreen(controller: c, balance: Stream.value(1000000))));
+      await t.pumpWidget(_app(SmCheckoutScreen(initialPin: kSmTestPin, controller: c, balance: Stream.value(1000000))));
       await t.pumpAndSettle();
       expect(api.accessDistricts, ['gurlan']);
       expect(find.text('Бу ҳудудга ҳозирча етказиб бермаймиз.'), findsOneWidget);
@@ -394,7 +398,7 @@ void main() {
         ..placeResults.add(const SmCallError('sm_err_out_of_stock', 'OUT_OF_STOCK',
             messages: {'uz_Cyrl': 'Маҳсулот етарли эмас.', 'uz_Latn': 'Mahsulot yetarli emas.', 'ru': 'Недостаточно товара.'}));
       final c = _controller(api: api, cart: SmCart.empty.add('o_red_cheap', 1000));
-      await t.pumpWidget(_app(SmCheckoutScreen(controller: c, balance: Stream.value(1000000))));
+      await t.pumpWidget(_app(SmCheckoutScreen(initialPin: kSmTestPin, controller: c, balance: Stream.value(1000000))));
       await t.pumpAndSettle();
       await t.enterText(_k('sm_addr_phone'), '+998901234567');
       await t.pump();
@@ -458,11 +462,16 @@ void main() {
       await t.pumpAndSettle();
     }
 
-    // Эга 2026-12-01 «Супермаркет карточкаси доимий кўринсин»: модул/сервер рухсатидан қатъи назар — блок ТЕПАСИДА.
-    testWidgets('Супермаркет карточкаси доим блок ТЕПАСИДА (модул ёпиқ / рухсат йўқ бўлса ҳам)', (t) async {
+    // Эга 2026-12-03 (12-01 «доимий кўринсин» бекор): «Ҳудудлар ва хизматлар»да модул ёпиқ — карточка КЎРИНМАЙДИ;
+    // очиқ бўлса — блок ТЕПАСИДА (сервер рухсатидан қатъи назар).
+    testWidgets('Супермаркет карточкаси: модул очиқ — блок ТЕПАСИДА; ёпиқ — кўринмайди', (t) async {
       for (final (module, allowed) in [(true, true), (true, false), (false, true), (false, false)]) {
         await pump(t, module: module, allowed: allowed);
         final sm = _k('home_lite_card_market_supermarket');
+        if (!module) {
+          expect(sm, findsNothing, reason: 'module=$module allowed=$allowed');
+          continue;
+        }
         expect(sm, findsOneWidget, reason: 'module=$module allowed=$allowed');
         expect(t.getTopLeft(sm).dy, lessThan(t.getTopLeft(_k('home_lite_card_market_electronics')).dy));
       }
@@ -498,7 +507,7 @@ void main() {
           'home' => SupermarketHomeScreen(controller: c),
           'group' => SmGroupScreen(controller: c, group: smTaxonomyFixture.group('onion')!),
           'cart' => SmCartScreen(controller: c),
-          _ => SmCheckoutScreen(controller: c, balance: Stream.value(10)),
+          _ => SmCheckoutScreen(initialPin: kSmTestPin, controller: c, balance: Stream.value(10)),
         };
         await t.pumpWidget(_app(w, textScale: 1.5));
         await t.pumpAndSettle();

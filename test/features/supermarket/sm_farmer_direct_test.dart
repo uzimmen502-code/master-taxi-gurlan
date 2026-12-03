@@ -236,7 +236,7 @@ void main() {
       c.deliveryArea = const GeoArea(regionId: 'xorazm', districtId: 'gurlan', districtLabel: 'Гурлан');
       var n = 0;
       await t.pumpWidget(MaterialApp(
-        home: SmCheckoutScreen(
+        home: SmCheckoutScreen(initialPin: kSmTestPin, 
           controller: c,
           balance: Stream.value(1000000),
           keys: IdempotencyKeys(generator: () => 'key-${++n}'),
@@ -250,8 +250,9 @@ void main() {
       await t.pumpAndSettle();
       expect(api.payloads.length, 1);
       final items = (api.payloads.single['items'] as List).cast<Map>();
+      // Эга 2026-12-03: харидор кўрган нарх БАРЧА қаторларда (нарх ошса сервер PRICE_CHANGED, жимгина ечилмайди).
       expect(items.map((m) => [m['productId'], m['seenPrice']]).toList(), [
-        ['flour1', null],
+        ['flour1', 9000],
         ['r_cheap', 17000],
       ]);
       expect(c.cart.isEmpty, true);

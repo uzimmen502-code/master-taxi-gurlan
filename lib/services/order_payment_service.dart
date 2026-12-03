@@ -84,6 +84,8 @@ class OrderPaymentService {
     required List<Map<String, dynamic>> lines,
     double? lat,
     double? lng,
+    // AVA Супермаркет (эга 2026-12-03): харидор айтган 6 рақамли топшириш коди.
+    String? deliveryCode,
   }) async {
     final result = await _fn.httpsCallable('courierSubmitPayment').call({
       'orderId': orderId,
@@ -91,6 +93,7 @@ class OrderPaymentService {
       'lines': lines,
       if (lat != null) 'lat': lat,
       if (lng != null) 'lng': lng,
+      if (deliveryCode != null && deliveryCode.isNotEmpty) 'deliveryCode': deliveryCode,
     });
     return Map<String, dynamic>.from(result.data as Map);
   }

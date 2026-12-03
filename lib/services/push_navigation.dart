@@ -44,6 +44,7 @@ import '../features/profile/screens/news_hub_screen.dart';
 import '../features/profile/screens/user_info_screen.dart' show openUserInfoScreen;
 import '../features/profile/screens/order_news_detail_screen.dart';
 import '../features/supermarket/screens/supermarket_home_screen.dart' show openSupermarketWith;
+import '../features/supermarket/widgets/sm_delivery_code.dart' show SmGiftCodeScreen;
 import '../features/supermarket/partner/sm_partner_orders_screen.dart' show SmPartnerOrdersScreen;
 import '../features/supermarket/screens/sm_holiday_screen.dart' show openHolidayBasket, openHolidayMarketTarget;
 import '../features/supermarket/domain/sm_holiday.dart'
@@ -95,7 +96,7 @@ enum BusinessOrderPushTarget { courierOffer, courierRoute, seller, buyer }
 enum RestaurantPushTarget { customerOrder, courierPanel }
 
 /// Супермаркет push мақсади (2-босқич).
-enum SmPushKind { weeklyList, orderDetail }
+enum SmPushKind { weeklyList, orderDetail, giftCode }
 
 /// FCM / local push босилганда тегишли экранга ўтиш.
 class PushNavigation {
@@ -241,7 +242,13 @@ class PushNavigation {
       final id = (data['smListId'] ?? '').trim();
       return (kind: SmPushKind.weeklyList, id: ok(id) ? id : '');
     }
-    if (type == 'supermarket_shortage') {
+    // Совға олувчи (эга 2026-12-03, AVA фойдаланувчиси): буюртмани ўқий олмайди — фақат топшириш коди экрани.
+    if (type == 'sm_gift_received') {
+      final id = (data['orderId'] ?? '').trim();
+      return ok(id) ? (kind: SmPushKind.giftCode, id: id) : null;
+    }
+    // Эга 2026-12-03: тортиш якуни (якуний сумма + қайтим) ва «маҳсулот олинди» ҳам — шу буюртма.
+    if (type == 'supermarket_shortage' || type == 'supermarket_weighed' || type == 'supermarket_line_removed') {
       final id = (data['orderId'] ?? '').trim();
       return ok(id) ? (kind: SmPushKind.orderDetail, id: id) : null;
     }
@@ -264,7 +271,10 @@ class PushNavigation {
     final sm = supermarketPushTarget(data);
     if (sm != null) {
       if (sm.kind == SmPushKind.weeklyList) {
-        await openSupermarketWith(nav, initialWeeklyListId: sm.id);
+        // Эга 2026-12-03: модул ёпиқ ҳудудда супермаркет очилмайди (буюртма тафсилоти — очилади, у ўз буюртмаси).
+        if (_moduleOpen(nav, 'supermarket')) await openSupermarketWith(nav, initialWeeklyListId: sm.id);
+      } else if (sm.kind == SmPushKind.giftCode) {
+        await nav.push(MaterialPageRoute<void>(builder: (_) => SmGiftCodeScreen(orderId: sm.id)));
       } else {
         await nav.push(MaterialPageRoute<void>(
           builder: (_) => OrderNewsDetailScreen(

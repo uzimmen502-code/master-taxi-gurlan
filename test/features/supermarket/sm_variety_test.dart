@@ -31,7 +31,7 @@ final _tx = SmTaxonomy.fromMap({
 class _Svc extends SmPartnerService {
   final upserts = <Map<String, dynamic>>[];
   @override
-  Future<String> upsert(String sku, Map<String, dynamic> offer) async {
+  Future<String> upsert(String sku, Map<String, dynamic> offer, {bool createOnly = false, num? stockSeen}) async {
     upserts.add(offer);
     return 'ps_$sku';
   }

@@ -23,6 +23,7 @@ import '../../../repositories/realty_repository.dart';
 import '../../../repositories/search_index_repository.dart';
 import '../../../core/utils/formatters.dart';
 import '../../home/home_market_nav.dart';
+import '../../home/home_module_gate.dart';
 import '../../home/home_strip_mix.dart' show HomeShopFeed;
 import '../../markets/widgets/market_form_fields.dart' show marketShortBadge;
 import '../../my_shop/my_shop_entry.dart';
@@ -372,7 +373,9 @@ class _CheapProductsScreenState extends State<CheapProductsScreen> {
   }
 
   List<PlatformProduct> _filteredPlatform() {
-    final priced = _platform.where((p) => p.price > 0).toList();
+    // Эга 2026-12-03: супермаркет модули ёпиқ ҳудудда унинг маҳсулотлари ҳам кўринмайди («Ҳудудлар ва хизматлар»).
+    final smOpen = HomeModuleGate.canOpen('supermarket');
+    final priced = _platform.where((p) => p.price > 0 && (smOpen || !p.isSupermarket)).toList();
     var list =
         priced.where((p) => CatalogSearch.matchesProduct(p, _query)).toList();
     if (CatalogSearch.normalize(_query).isNotEmpty) {

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 
 import '../../core/geo/geo_context.dart';
+import '../../core/service_config_holder.dart';
 
 import 'data/supermarket_repository.dart';
 import 'domain/sm_access.dart';
@@ -58,7 +59,13 @@ class SupermarketController extends ChangeNotifier {
   bool loading = false;
   String? loadErrorKey;
 
-  Future<void> load() async {
+  /// Охирги муваффақиятли юклаш вақти (эга 2026-12-03 «тузат»: нарх ва қолдиқ эскирмасин).
+  DateTime? loadedAt;
+
+  /// Экранга қайтганда шундан эски бўлса — қайта ўқилади (ҳар қайтишда эмас: 37-банд, ўқишлар сони).
+  static const staleAfter = Duration(minutes: 2);
+
+  Future<void> load({bool forceAccess = false}) async {
     loading = true;
     loadErrorKey = null;
     notifyListeners();
@@ -66,13 +73,14 @@ class SupermarketController extends ChangeNotifier {
       // Параллел (эга 2026-12-03 «кечикиш»): сават, каталог ва рухсат бир вақтда; таклифлар — каталогдан кейин.
       final cartF = _store.load();
       final txF = api.loadTaxonomy();
-      final accessF = SupermarketAccessCache.get(api);
+      final accessF = SupermarketAccessCache.get(api, force: forceAccess);
       final tx = await txF;
       _warmCatalogImages(tx);
       final list = await api.loadOffers(tx);
       cart = await cartF;
       access = await accessF;
       _setCatalog(tx, list);
+      loadedAt = DateTime.now();
     } catch (e) {
       debugPrint('[Supermarket] SUPERMARKET_LOAD_FAILED: $e');
       loadErrorKey = e is SmCallError ? e.key : 'sm_err_load';
@@ -81,6 +89,45 @@ class SupermarketController extends ChangeNotifier {
       notifyListeners();
     }
   }
+
+  /// Пастга тортиб янгилаш (эга 2026-12-03): каталог + рухсат қайта ўқилади. Хато — эски маълумот қолади.
+  Future<void> refresh() => load(forceAccess: true);
+
+  /// Экранга қайтганда: охирги юклаш [staleAfter] дан эски бўлса — жимгина қайта ўқиш.
+  Future<void> refreshIfStale() async {
+    final at = loadedAt;
+    if (loading || (at != null && DateTime.now().difference(at) < staleAfter)) return;
+    await load();
+  }
+
+  /// Расмийлаштиришдан олдин (эга 2026-12-03): сават таклифларининг ЖОРИЙ нарх/қолдиғи (фақат шу ҳужжатлар).
+  /// Қайтаради: нархи ўзгарган қаторлар {productId: (old, now)}. Хато — бўш (сервер барибир текширади).
+  Future<Map<String, ({int was, int now})>> refreshCartOffers() async {
+    final ids = [for (final l in cart.lines) l.productId];
+    if (ids.isEmpty) return const {};
+    try {
+      final fresh = await api.loadOffersByIds(ids, taxonomy);
+      final changed = <String, ({int was, int now})>{};
+      final next = Map<String, SmOffer>.of(offers);
+      for (final o in fresh) {
+        final old = offers[o.id];
+        if (old != null && old.price != o.price) changed[o.id] = (was: old.price, now: o.price);
+        next[o.id] = o;
+      }
+      // Ўчирилган таклиф ҳужжати сақланади (smDeleted → hidden) — «мавжуд эмас» бўлиб келади; ҳужжати йўқ бўлса —
+      // эскиси қолади (сервер буюртмада барибир текширади).
+      _setCatalog(taxonomy, next.values.toList());
+      notifyListeners();
+      return changed;
+    } catch (e) {
+      debugPrint('[Supermarket] SM_CART_REFRESH_FAILED: $e');
+      return const {};
+    }
+  }
+
+  /// Харидор вилояти (эга 2026-12-03 аудит): сервер рухсати келмаса (тармоқ хатоси) — илова ҳудуди вилояти;
+  /// аввал бўш қоларди ва БОШҚА вилоятлар таклифлари ҳам кўринарди.
+  String get buyerRegionId => access.regionId.isNotEmpty ? access.regionId : ServiceConfigHolder.regionId;
 
   /// Йўналиш ва категория расмлари таклифлар юкланаётганда диск кешига олдиндан тушади — экран
   /// чизилганда тайёр бўлади (CachedNetworkImage ўша DefaultCacheManager'дан ўқийди). Web — йўқ.
@@ -123,7 +170,7 @@ class SupermarketController extends ChangeNotifier {
       // (stage internal → админ/тестер; public → ҳамма). Ёпиқ бўлса каталогда кўринмайди.
       if (o.partnerKey.isNotEmpty && access.farmerDirect.isFarmerGroup(o.groupId) && !access.farmerDirect.enabled) continue;
       // Вилоят бўйича (эга 2026-12-03): бошқа вилоят ҳамкорининг таклифи кўринмайди (сервер буюртмада ҳам рад этади).
-      if (!smOfferInBuyerRegion(o, access.regionId)) continue;
+      if (!smOfferInBuyerRegion(o, buyerRegionId)) continue;
       if (o.visible) (by[o.groupId] ??= []).add(o);
     }
     offersByGroup = by;

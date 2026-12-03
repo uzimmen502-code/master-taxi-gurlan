@@ -208,10 +208,22 @@ class OrderModel {
   /// «AVA Супермаркет» буюртмаси (`type 'platform'` + `subtype 'supermarket'`).
   bool get isSupermarket => type == 'platform' && subtype == 'supermarket';
 
+  /// Топшириш коди талаб қилинади (эга 2026-12-03, сервер `smDeliveryCodeRequired`); эски буюртмада — йўқ.
+  final bool smDeliveryCodeRequired;
+
+  /// Ҳамкор олиш нуқталари сони (эга 2026-12-03: нуқталар `private/sm_pickups`да — харидор кўрмайди).
+  final int smPickupCount;
+
+  /// Тортиш/етишмовчиликдан ҳамёнга қайтган жами (сервер `smRefundedTotal`).
+  final int smRefundedTotal;
+
   const OrderModel({
     required this.id,
     required this.type,
     this.subtype = '',
+    this.smDeliveryCodeRequired = false,
+    this.smPickupCount = 0,
+    this.smRefundedTotal = 0,
     required this.total,
     required this.status,
     required this.items,
@@ -434,6 +446,9 @@ class OrderModel {
       id: doc.id,
       type: d['type'] ?? 'bread',
       subtype: d['subtype'] is String ? d['subtype'] as String : '',
+      smDeliveryCodeRequired: d['smDeliveryCodeRequired'] == true,
+      smPickupCount: (d['smPickupCount'] as num?)?.toInt() ?? 0,
+      smRefundedTotal: (d['smRefundedTotal'] as num?)?.toInt() ?? 0,
       total: (d['total'] as num?)?.toInt() ?? 0,
       status: d['status'] ?? 'new',
       items: rawItems

@@ -503,7 +503,7 @@ void main() {
       await t.binding.setSurfaceSize(const Size(420, 2600));
       addTearDown(() => t.binding.setSurfaceSize(null));
       var n = 0;
-      await t.pumpWidget(_app(SmCheckoutScreen(
+      await t.pumpWidget(_app(SmCheckoutScreen(initialPin: kSmTestPin, 
         controller: c,
         balance: Stream.value(10000000),
         keys: IdempotencyKeys(generator: () => 'key-${++n}'),
@@ -553,7 +553,7 @@ void main() {
       c.addToCart('p1', 1000);
       await t.binding.setSurfaceSize(const Size(420, 2600));
       addTearDown(() => t.binding.setSurfaceSize(null));
-      await t.pumpWidget(_app(SmCheckoutScreen(
+      await t.pumpWidget(_app(SmCheckoutScreen(initialPin: kSmTestPin, 
         controller: c,
         balance: Stream.value(10000000),
         today: _today,
@@ -569,7 +569,7 @@ void main() {
       final api = FakeSupermarketApi();
       final c = _controller(api: api);
       c.addToCart('p1', 1000);
-      await t.pumpWidget(_app(SmCheckoutScreen(controller: c, balance: Stream.value(1000000), pickArea: (_) async => null)));
+      await t.pumpWidget(_app(SmCheckoutScreen(initialPin: kSmTestPin, controller: c, balance: Stream.value(1000000), pickArea: (_) async => null)));
       await t.pumpAndSettle();
       expect(_k('sm_gift_section'), findsNothing);
       expect(_k('sm_delivery_dates'), findsNothing);
@@ -582,7 +582,7 @@ void main() {
       'checkout': () {
         final c = _controller(api: FakeSupermarketApi(access: _datedAccess), access: _datedAccess);
         c.addToCart('p1', 1000);
-        return SmCheckoutScreen(
+        return SmCheckoutScreen(initialPin: kSmTestPin, 
           controller: c,
           balance: Stream.value(10000000),
           today: _today,

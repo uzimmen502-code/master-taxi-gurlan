@@ -1816,9 +1816,13 @@ class _HomeViewState extends State<_HomeView> {
       // «Заводлар» (эга 2026-11-28): аввалги алоҳида бўлимдаги йўл — `business_map` дарвозаси.
       case 'business_map':
         await _openGated('business_map', const FactoriesScreen());
-      // «AVA Супермаркет»: эга 2026-12-01 «доимий кўринсин» — карточка доим, экран ҳам доим очилади (рухсат йўқ
-      // туманда экран ўзи «бу ҳудудда ҳозирча йўқ» деб кўрсатади; буюртмани сервер `supermarketGate` текширади).
+      // «AVA Супермаркет» (эга 2026-12-03, 12-01 қарори бекор): модул ёпиқ ҳудудда кўринмайди ва очилмайди —
+      // бошқа бозорлар каби «Ҳудудлар ва хизматлар» дарвозаси; админга текширув учун очиқ.
       case 'supermarket':
+        if (!HomeModuleGate.canOpen('supermarket') && !_smAdmin) {
+          HomeModuleGate.onTapBlocked(context, 'supermarket');
+          return;
+        }
         await openSupermarket(context);
     }
   }

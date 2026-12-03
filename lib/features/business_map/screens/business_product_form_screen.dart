@@ -17,6 +17,7 @@ import '../../markets/data/market_listings_source.dart' show resolveRegionIdForD
 import '../../markets/data/market_taxonomy_repository.dart';
 import '../../markets/domain/market_taxonomy.dart';
 import '../../markets/widgets/market_form_fields.dart';
+import '../../supermarket/partner/sm_partner_registration.dart' show SmPartnerOfferTile, kSmPartnerOfferMarkets;
 import '../../tv_market/domain/listing_status_view.dart';
 import '../../tv_market/domain/price_unit.dart';
 import '../../tv_market/models/tv_shop.dart';
@@ -724,6 +725,11 @@ class _BusinessProductFormScreenState extends State<BusinessProductFormScreen> {
           ..add(const SizedBox(height: 8));
       }
     }
+    // «AVA ҳамкори бўлинг» (эга 2026-12-03): Аралаш, Деҳқон, Гўшт, Маиший техника, Электроника — супермаркетда ҳам сотиш
+    // таклифи (янги маҳсулот формасида; ҳамкорларга — кўрсатилмайди).
+    if (widget.existing == null && kSmPartnerOfferMarkets.contains(_market) && ServiceConfigHolder.isVisible('supermarket')) {
+      out.insert(0, const SmPartnerOfferTile());
+    }
     final m = _marketDef;
     if (m != null && m.hasCategoryChoice) {
       out
@@ -830,6 +836,8 @@ class _BusinessProductFormScreenState extends State<BusinessProductFormScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          // Бизнес каталоги (Заводлар ва ҳ.к., бозор танлови йўқ) — «AVA ҳамкори бўлинг» шу ерда (эга 2026-12-03).
+          if (!_needsTaxonomy && widget.existing == null && ServiceConfigHolder.isVisible('supermarket')) const SmPartnerOfferTile(),
           ..._marketHeader(),
           if (_showKindChoice) ...[
             SegmentedButton<String>(

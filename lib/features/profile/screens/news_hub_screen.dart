@@ -9,6 +9,7 @@ import '../../../services/device_transfer_inbox_service.dart';
 import '../../supermarket/domain/sm_inbox.dart';
 import '../../../services/push_navigation.dart' show PushNavigation;
 import '../../supermarket/screens/supermarket_home_screen.dart' show openSupermarketWith;
+import '../../supermarket/widgets/sm_delivery_code.dart' show SmGiftCodeScreen;
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
 import '../../../core/utils/formatters.dart';
@@ -28,6 +29,7 @@ import '../inbox/inbox_read_store.dart';
 import '../inbox/inbox_tile.dart';
 import '../inbox/news_detail_screen.dart';
 import '../inbox_hide_keys.dart';
+import '../../home/home_module_gate.dart';
 import '../../relatives/screens/family_links_screen.dart';
 import '../../relatives/widgets/family_prompt.dart' show familyRouteOf;
 import '../domain/birthday_prompt_push.dart';
@@ -243,18 +245,30 @@ class _NewsHubScreenState extends State<NewsHubScreen> {
     // «AVA Супермаркет» ҳафталик эслатмаси (сервер cd02561a) — ўша рўйхат очилади.
     final smList = smWeeklyReminderListId(e.payload);
     if (smList != null) {
+      // Эга 2026-12-03: модул ёпиқ ҳудудда супермаркет очилмайди («Ҳудудлар ва хизматлар»).
+      if (!HomeModuleGate.canOpen('supermarket')) {
+        HomeModuleGate.onTapBlocked(context, 'supermarket');
+        return;
+      }
       await openSupermarketWith(Navigator.of(context), initialWeeklyListId: smList);
       return;
     }
     // «Байрам саватчаси» хабарлари (сервер 5eb77906) — push билан бир хил йўл.
     // Оила боғланиши хабарлари (эга 2026-11-28) — push билан бир хил.
     final fp = e.payload;
+    // Совға олувчи (эга 2026-12-03): топшириш коди экрани (буюртмани ўқий олмайди — фақат код).
+    if (fp is NewsItem && fp.source == 'sm_gift_received' && fp.orderId.isNotEmpty) {
+      await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SmGiftCodeScreen(orderId: fp.orderId)));
+      return;
+    }
     final family = familyRouteOf(fp is NewsItem ? fp.source : '');
     if (family != null) {
       if (family == 'links') {
         await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const FamilyLinksScreen()));
-      } else {
+      } else if (HomeModuleGate.canOpen('supermarket')) {
         await openSupermarketWith(Navigator.of(context));
+      } else {
+        HomeModuleGate.onTapBlocked(context, 'supermarket');
       }
       return;
     }

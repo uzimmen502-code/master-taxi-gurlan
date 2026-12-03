@@ -25,20 +25,24 @@ class SmPartnerRegInfo {
     this.state = 'none',
     this.partner,
     this.prefill = const {},
-    this.supermarketOpen = false,
+    this.supermarketOpen,
     this.rates,
   });
 
   final String offerVersion;
   final Map<String, List<String>> text;
 
-  /// none | active | suspended | offer_update.
+  /// none | active | suspended | offer_update | left (эга 2026-12-03: ҳамкорликни ўзи тугатган).
   final String state;
+
+  /// Тўхтатиш сабаби (админ ёзган, эга 2026-12-03 «сабабини кўрсатиш»).
+  String get statusReason => '${partner?['statusReason'] ?? ''}'.trim();
   final Map<String, dynamic>? partner;
   final Map<String, dynamic> prefill;
 
   /// Ҳамкор туманида супермаркет очиқми (ёпиқ — «маҳсулотларингиз очилганда кўринади», эга 2026-12-03).
-  final bool supermarketOpen;
+  /// `null` — туман номаълум (эга 2026-12-03 «жиддий хато»: янги фойдаланувчига «очилмаган» чиқмасин).
+  final bool? supermarketOpen;
   final Map<String, dynamic>? rates;
 
   bool get isActive => state == 'active';
@@ -55,7 +59,7 @@ class SmPartnerRegInfo {
       state: '${m['state'] ?? 'none'}',
       partner: m['partner'] is Map ? Map<String, dynamic>.from(m['partner'] as Map) : null,
       prefill: m['prefill'] is Map ? Map<String, dynamic>.from(m['prefill'] as Map) : const {},
-      supermarketOpen: m['supermarketOpen'] == true,
+      supermarketOpen: m['supermarketOpen'] is bool ? m['supermarketOpen'] as bool : null,
       rates: m['rates'] is Map ? Map<String, dynamic>.from(m['rates'] as Map) : null,
     );
   }
@@ -157,6 +161,22 @@ class _SmPartnerRegisterScreenState extends State<SmPartnerRegisterScreen> {
       if (mounted) setState(() => _error = _err(e));
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  /// Танланган туманда супермаркет очиқми (эга 2026-12-03): сервер жавоби; хато — номаълум (ёзув кўрсатилмайди).
+  bool? _openForDistrict;
+  int _districtSeq = 0;
+
+  Future<void> _checkDistrict(String districtId) async {
+    final seq = ++_districtSeq;
+    setState(() => _openForDistrict = null);
+    if (districtId.isEmpty) return;
+    try {
+      final r = await _svc.registration(districtId: districtId);
+      if (mounted && seq == _districtSeq) setState(() => _openForDistrict = r.supermarketOpen);
+    } catch (e) {
+      debugPrint('[SmPartnerRegister] SM_DISTRICT_CHECK_FAILED: $e');
     }
   }
 
@@ -262,7 +282,14 @@ class _SmPartnerRegisterScreenState extends State<SmPartnerRegisterScreen> {
                   children: [
                     Text(context.tr('smpr_intro'), style: TextStyle(color: AppColors.sectionMuted, fontSize: 13, height: 1.3)),
                     if (info.state == 'suspended')
-                      _Note(key: const ValueKey('smpr_suspended'), text: context.tr('smpr_suspended'), color: AppColors.error),
+                      _Note(
+                          key: const ValueKey('smpr_suspended'),
+                          text: info.statusReason.isEmpty
+                              ? context.tr('smpr_suspended')
+                              : '${context.tr('smpr_suspended')}\n${context.tr('smpr_suspended_reason').replaceAll('{reason}', info.statusReason)}',
+                          color: AppColors.error),
+                    if (info.state == 'left')
+                      _Note(key: const ValueKey('smpr_left'), text: context.tr('smpr_left_note'), color: Colors.blueGrey.shade700),
                     if (info.state == 'offer_update')
                       _Note(key: const ValueKey('smpr_offer_update'), text: context.tr('smpr_offer_update'), color: Colors.orange.shade800),
                     _title('smpr_step_who'),
@@ -301,7 +328,11 @@ class _SmPartnerRegisterScreenState extends State<SmPartnerRegisterScreen> {
                       locationRequired: true,
                       titleKey: 'smpr_place_title',
                       helpKey: 'smpr_place_help',
-                      onChanged: (v) => setState(() => _place = v),
+                      onChanged: (v) {
+                        final changed = v.districtId != _place.districtId;
+                        setState(() => _place = v);
+                        if (changed) _checkDistrict(v.districtId);
+                      },
                     ),
                     _fieldError('place'),
                     _title('smpr_step_what'),
@@ -357,7 +388,8 @@ class _SmPartnerRegisterScreenState extends State<SmPartnerRegisterScreen> {
                       title: Text(context.tr('smpr_accept'), style: const TextStyle(fontSize: 13.5)),
                     ),
                     _fieldError('offer'),
-                    if (!info.supermarketOpen && info.state == 'none')
+                    // Эга 2026-12-03 («жиддий хато» тузатилди): фақат ТАНЛАНГАН туманда ҳақиқатан ёпиқ бўлса; номаълум — йўқ.
+                    if ((_openForDistrict ?? info.supermarketOpen) == false && info.state != 'active')
                       _Note(key: const ValueKey('smpr_closed'), text: context.tr('smpr_region_closed'), color: Colors.blueGrey.shade700),
                     if (_error != null)
                       Padding(
@@ -394,6 +426,44 @@ class _Note extends StatelessWidget {
       );
 }
 
+/// Эга 2026-12-03: «Ҳамкор бўлинг» таклифи шу бозорларнинг сотиш шаклида (Аралаш онлайн дўкон, Деҳқон, Гўшт, Маиший
+/// техника, Электроника, Заводлар). Бўш — бозор танланмаган (Аралаш / бизнес каталоги).
+const kSmPartnerOfferMarkets = {'', 'farm', 'meat', 'appliances', 'electronics', 'business_map'};
+
+/// Сотиш шаклидаги ихчам таклиф: ҳамкор ҳолати сервердан (мавжуд 5 дақиқалик кеш); кабинети борларга — кўрсатилмайди
+/// (уларга таклиф керак эмас). Ҳолат номаълум/хато — «none» деб кўрсатилади (таклиф — зарарсиз).
+class SmPartnerOfferTile extends StatefulWidget {
+  const SmPartnerOfferTile({super.key, @visibleForTesting this.loadState});
+
+  final Future<String> Function()? loadState;
+
+  @override
+  State<SmPartnerOfferTile> createState() => _SmPartnerOfferTileState();
+}
+
+class _SmPartnerOfferTileState extends State<SmPartnerOfferTile> {
+  String? _state = SupermarketAccessCache.cached?.partnerState;
+
+  @override
+  void initState() {
+    super.initState();
+    (widget.loadState ?? () => SupermarketAccessCache.get(FirebaseSupermarketApi()).then((a) => a.partnerState))()
+        .then((s) => mounted ? setState(() => _state = s) : null, onError: (Object e) => debugPrint('[SmPartnerOffer] $e'));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = _state ?? 'none';
+    if (s == 'active' || s == 'suspended' || s == 'offer_update') return const SizedBox.shrink();
+    return Card(
+      key: const ValueKey('sm_partner_offer_tile'),
+      margin: const EdgeInsets.only(bottom: 8),
+      color: AppColors.primary.withValues(alpha: 0.06),
+      child: SmBecomePartnerBanner(state: s, compact: true),
+    );
+  }
+}
+
 /// «AVA ҳамкори бўлинг!» баннери (эга 2026-12-03): супермаркет бош экранида пастда ва бошқа бозорларнинг «сотиш»
 /// жойларида. Ҳамкор бўлса — «Ҳамкор кабинети». [state] — getSupermarketAccess.partnerState.
 class SmBecomePartnerBanner extends StatelessWidget {
@@ -404,21 +474,25 @@ class SmBecomePartnerBanner extends StatelessWidget {
   /// Бошқа бозорлардаги ихчам кўриниш (бир қатор).
   final bool compact;
 
+  /// Кабинети бор ҳамкор (фаол, тўхтатилган, янги офертани кутаётган) — кабинетга (тўхтатилган сабабни кўради);
+  /// эга 2026-12-03 аудит: тўхтатилганга «Ҳамкор бўлинг» дейилмасин.
+  bool get _hasCabinet => state == 'active' || state == 'suspended' || state == 'offer_update';
+
   void _open(BuildContext context) => Navigator.push(
         context,
-        MaterialPageRoute(builder: (_) => state == 'active' ? const SmPartnerScreen() : const SmPartnerRegisterScreen()),
+        MaterialPageRoute(builder: (_) => _hasCabinet ? const SmPartnerScreen() : const SmPartnerRegisterScreen()),
       );
 
   @override
   Widget build(BuildContext context) {
-    final active = state == 'active';
+    final active = _hasCabinet;
     if (compact) {
       return ListTile(
         key: const ValueKey('sm_partner_banner_compact'),
         dense: true,
         leading: const Icon(Icons.handshake_outlined, color: AppColors.primary),
         title: Text(context.tr(active ? 'smpr_cabinet' : 'smpr_banner_title')),
-        subtitle: active ? null : Text(context.tr('smpr_banner_short')),
+        subtitle: active ? null : Text(context.tr('smpr_offer_market_body')),
         trailing: const Icon(Icons.chevron_right),
         onTap: () => _open(context),
       );

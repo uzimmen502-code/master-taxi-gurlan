@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../core/geo/geo_context.dart';
@@ -145,7 +147,11 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
       ..showSnackBar(SnackBar(key: const ValueKey('sm_dept_soon_snack'), content: Text(context.tr('sm_soon'))));
   }
 
-  void _push(Widget screen) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
+  /// Ички экрандан қайтганда (эга 2026-12-03 «тузат»): маълумот эскирган бўлса — жимгина янгиланади.
+  Future<void> _push(Widget screen) async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
+    if (mounted && widget.controller == null) unawaited(_c.refreshIfStale());
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -168,8 +174,13 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
             return _ErrorView(textKey: _c.loadErrorKey!, onRetry: _c.load);
           }
           final lang = context.contentLang;
-          return ListView(
+          // Пастга тортиб янгилаш (эга 2026-12-03): нарх, қолдиқ ва рухсат қайта ўқилади.
+          return RefreshIndicator(
+            key: const ValueKey('sm_home_refresh'),
+            onRefresh: _c.refresh,
+            child: ListView(
             key: const PageStorageKey('sm_home_list'),
+            physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
             children: [
               // Манзил ва туман огоҳлантириши олиб ташланди (эга 2026-12-01: ҳудуд админ орқали бошқарилади).
@@ -247,6 +258,7 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
                 ]),
               ],
             ],
+            ),
           );
         },
       ),

@@ -84,6 +84,13 @@ class OrdersRepository {
     return OrderModel.fromDoc(snap);
   }
 
+  /// Жонли кузатиш (эга 2026-12-03: супермаркет буюртма экрани ўзи янгилансин) — битта ҳужжат; экран ёпилганда
+  /// обуна бекор қилинади (36-банд). Rules: `get` билан бир хил (харидор ўз буюртмаси).
+  Stream<OrderModel?> watchById(String id) {
+    if (id.isEmpty) return Stream.value(null);
+    return _col.doc(id).snapshots().map((s) => s.exists ? OrderModel.fromDoc(s) : null);
+  }
+
   /// Bir nechta buyurtmani parallel o'qish — kuryer marshrutidagi tartiblanган
   /// orderIds bo'yicha. Topilmaganlari o'tkazib yuboriladi.
   Future<List<OrderModel>> getByIds(List<String> ids) async {

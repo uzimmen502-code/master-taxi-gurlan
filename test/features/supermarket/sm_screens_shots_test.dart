@@ -37,7 +37,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'sm_fixture.dart' show FakeSupermarketApi;
+import 'sm_fixture.dart' show FakeSupermarketApi, kSmTestPin;
 
 final _enabled = Platform.environment['AVA_SCREENS'] == '1';
 
@@ -387,12 +387,12 @@ void main() {
   }
 
   testWidgets('sm_checkout_ok', (t) async {
-    await _shoot(t, 'sm_checkout_ok', SmCheckoutScreen(controller: _controller(), balance: Stream.value(250000)),
+    await _shoot(t, 'sm_checkout_ok', SmCheckoutScreen(initialPin: kSmTestPin, controller: _controller(), balance: Stream.value(250000)),
         before: fill, stops: const ['top', 'bottom']);
   }, skip: !_enabled);
 
   testWidgets('sm_checkout_short', (t) async {
-    await _shoot(t, 'sm_checkout_short', SmCheckoutScreen(controller: _controller(), balance: Stream.value(30000)),
+    await _shoot(t, 'sm_checkout_short', SmCheckoutScreen(initialPin: kSmTestPin, controller: _controller(), balance: Stream.value(30000)),
         before: fill, stops: const ['bottom']);
   }, skip: !_enabled);
 

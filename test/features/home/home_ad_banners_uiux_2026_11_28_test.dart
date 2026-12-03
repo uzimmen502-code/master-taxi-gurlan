@@ -202,12 +202,13 @@ void main() {
     });
 
     // Эга 2026-12-01: Супермаркет карточкаси доимий — бошқа бозорлар ёпиқ бўлса ҳам блок сарлавҳа билан чиқади.
+    // Эга 2026-12-03: Супермаркет ҳам дарвоза бўйича — бу ерда фақат у очиқ.
     testWidgets('бошқа бозорлар ёпиқ — Супермаркет билан, ҳавола барибир ўнг четда қолади', (t) async {
       await _pump(
           t,
           HomeMarketsBlock(
             onOpen: (_) {},
-            isVisible: (_) => false,
+            isVisible: (id) => id == 'supermarket',
             loadTaxonomy: () async => MarketTaxonomy.fromMap(const {'version': 1, 'markets': {}}),
             titleTrailing: link,
             titleTrailingLabel: 'Барча хизматлар',

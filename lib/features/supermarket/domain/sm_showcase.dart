@@ -159,13 +159,13 @@ List<SmGroup> smGroupsWithOffers(SmCategory category, Map<String, List<SmOffer>>
         if ((offersByGroup[g.id] ?? const <SmOffer>[]).any((o) => o.visible)) g,
     ];
 
-/// Йўналишдаги кўринадиган таклифлар сони (бош экран «N та маҳсулот», эга 2026-12-03). Намуналар ҳам киради
-/// (витринада кўринади); 0 — ёзув кўрсатилмайди.
+/// Йўналишдаги СОТИБ ОЛСА БЎЛАДИГАН таклифлар сони (бош экран «N та маҳсулот»). Эга 2026-12-03: намуналар (ва
+/// тугаганлар) саналмайди; 0 — ёзув кўрсатилмайди.
 int smDepartmentOfferCount(SmTaxonomy tx, SmDepartment d, Map<String, List<SmOffer>> offersByGroup) {
   var n = 0;
   for (final c in tx.categoriesOf(d)) {
     for (final g in c.groups) {
-      n += (offersByGroup[g.id] ?? const <SmOffer>[]).where((o) => o.visible).length;
+      n += (offersByGroup[g.id] ?? const <SmOffer>[]).where((o) => o.available).length;
     }
   }
   return n;

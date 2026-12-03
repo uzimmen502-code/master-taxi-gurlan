@@ -297,6 +297,8 @@ class _CourierViewState extends State<_CourierView> {
             onPayment: (lines) => c.submitPayment(o.id, lines),
             onFinalizeRoute: () => c.confirmAndAdvance(orderId: o.id),
             onReportFailed: (reason) => _reportFailed(context, c, o.id, reason),
+            // AVA Супермаркет (эга 2026-12-03): олдиндан тўланган — топшириш харидор коди билан.
+            onHandover: (code) => c.submitPayment(o.id, const [], deliveryCode: code),
           );
           // Нон/бозор буюртмаси етказиш йўлида (курьер олган → етган): курьернинг жонли нуқтаси мижозга кўринади
           // (ресторан буюртмасидаги каби; фон хизмати + ёзув ҳуқуқи `firestore.rules`да).

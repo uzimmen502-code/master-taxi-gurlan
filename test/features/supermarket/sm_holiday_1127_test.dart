@@ -108,7 +108,7 @@ void main() {
       final c = _controller(api: api)..addToCart('p1', 1000);
       await t.binding.setSurfaceSize(const Size(420, 2000));
       addTearDown(() => t.binding.setSurfaceSize(null));
-      await t.pumpWidget(_app(SmCheckoutScreen(
+      await t.pumpWidget(_app(SmCheckoutScreen(initialPin: kSmTestPin, 
         controller: c,
         balance: Stream.value(5000),
         incentive: Stream.value(10000),
@@ -129,7 +129,7 @@ void main() {
 
       await t.pumpWidget(const SizedBox());
       final c2 = _controller()..addToCart('p1', 1000);
-      await t.pumpWidget(_app(SmCheckoutScreen(
+      await t.pumpWidget(_app(SmCheckoutScreen(initialPin: kSmTestPin, 
         controller: c2,
         balance: Stream.value(1000),
         incentive: Stream.value(0),
@@ -148,7 +148,7 @@ void main() {
       final c = _controller(api: api)..addToCart('p1', 1000);
       await t.binding.setSurfaceSize(const Size(420, 2000));
       addTearDown(() => t.binding.setSurfaceSize(null));
-      await t.pumpWidget(_app(SmCheckoutScreen(
+      await t.pumpWidget(_app(SmCheckoutScreen(initialPin: kSmTestPin, 
         controller: c,
         balance: Stream.value(5000),
         incentive: Stream.value(10000),
@@ -180,7 +180,7 @@ void main() {
     await t.binding.setSurfaceSize(const Size(320, 900));
     addTearDown(() => t.binding.setSurfaceSize(null));
     await t.pumpWidget(_app(
-      SmCheckoutScreen(
+      SmCheckoutScreen(initialPin: kSmTestPin, 
         controller: c,
         balance: Stream.value(10000000),
         incentive: Stream.value(0),

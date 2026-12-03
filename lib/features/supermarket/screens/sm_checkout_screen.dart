@@ -11,13 +11,30 @@ import '../../../core/utils/formatters.dart';
 import '../../../core/utils/idempotency_keys.dart';
 import '../../../repositories/user_repository.dart';
 import '../../../shared/widgets/wallet_topup_ui.dart';
+import '../../logistics/domain/logistics_models.dart' show RecipientPin;
+import '../../logistics/widgets/recipient_location_field.dart';
+import '../data/sm_address_book.dart';
 import '../data/supermarket_repository.dart';
 import '../domain/sm_access.dart';
 import '../domain/sm_holiday.dart';
-import '../domain/sm_qty.dart' show smPercentText;
+import '../domain/sm_qty.dart' show smPercentText, smFormatQty, smLineTotal;
 import '../supermarket_controller.dart';
 import '../widgets/sm_gift_form.dart';
 import '../widgets/sm_widgets.dart';
+import 'sm_order_placed_screen.dart';
+
+/// Супермаркет манзили нуқтаси — мавжуд харита танлагичи, ўз матнлари (эга 2026-12-03: нуқта МАЖБУРИЙ).
+const smPinTexts = PinFieldTexts(
+  keyPrefix: 'sm-pin',
+  addKey: 'sm_addr_pin_add',
+  hintKey: 'sm_addr_pin_hint',
+  setKey: 'logistics_recipient_pin_set',
+  changeKey: 'logistics_recipient_pin_change',
+  removeKey: 'logistics_recipient_pin_remove',
+);
+
+Future<RecipientPin?> smPickPinOnMap(BuildContext context, RecipientPin? current) =>
+    pickLogisticsPinOnMap(context, current, titleKey: 'sm_addr_pin_title');
 
 /// 5-экран: расмийлаштириш — манзил, кун + вақт (сервердан), ҳамён тўлови.
 ///
@@ -35,7 +52,19 @@ class SmCheckoutScreen extends StatefulWidget {
     this.holiday,
     @visibleForTesting this.today,
     @visibleForTesting this.incentive,
+    @visibleForTesting this.addressBook,
+    @visibleForTesting this.pinPicker,
+    @visibleForTesting this.initialPin,
   });
+
+  /// Тест учун: харитадаги нуқта олдиндан танланган.
+  final RecipientPin? initialPin;
+
+  /// Тест учун; бўлмаса — `users/{id}.smAddresses` ([SmAddressBook]).
+  final SmAddressBook? addressBook;
+
+  /// Тест учун; бўлмаса — мавжуд харита танлагичи ([smPickPinOnMap]).
+  final RecipientPinPicker? pinPicker;
 
   /// Тест учун; бўлмаса — `users/{uid}.incentiveBalance` (AVA бонуси). Қанча қўлланиши — СЕРВЕР қарори
   /// (эга 2026-11-27: бонус ҳамма супермаркет буюртмасида).
@@ -73,6 +102,12 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
   bool _submitting = false;
   String? _errorKey;
 
+  // ── Манзил (эга 2026-12-03): харитадаги нуқта мажбурий, 5 тагача сақланган манзил ──
+  late final SmAddressBook _book = widget.addressBook ?? SmAddressBook();
+  List<SmSavedAddress> _saved = const [];
+  int _savedIndex = -1;
+  late RecipientPin? _pin = widget.initialPin;
+
   /// Сервер берган матн (`details.messages`) — бўлса калит ўрнига кўрсатилади.
   Map<String, String> _errorMessages = const {};
 
@@ -107,6 +142,7 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
     super.initState();
     if (_holiday) _pickDefaultDate();
     _prefillPhone();
+    _loadAddresses();
     // Танланган туман учун рухсат ва вақтлар — сервердан (getSupermarketAccess({districtId})).
     _refreshAccess();
     // Битта обуна: баланс ҳам кўрсатилади, ҳам тасдиқ тугмасини бошқаради (етмаса — ўчиқ, тўлдириш тугмаси).
@@ -143,6 +179,126 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
     });
   }
 
+  /// Сақланган манзиллар: биринчиси (охирги ишлатилгани) танланади. Йўқ бўлса — профиль манзили (фақат майдонлар,
+  /// туман — харидор танлагани). Совға/байрамда олувчи манзили — олдиндан тўлдирилмайди.
+  Future<void> _loadAddresses() async {
+    final r = await _book.load();
+    if (!mounted) return;
+    setState(() => _saved = r.saved);
+    if (_holiday) return;
+    if (r.saved.isNotEmpty) {
+      await _applySaved(0);
+    } else if (r.profile != null && _mahalla.text.isEmpty && _street.text.isEmpty) {
+      _fillFields(SmSavedAddress.fromProfile(r.profile!, area: _c.deliveryArea));
+    }
+  }
+
+  void _fillFields(SmSavedAddress a) {
+    setState(() {
+      _mahalla.text = a.mahalla;
+      _street.text = a.street;
+      _house.text = a.house;
+      _landmark.text = a.landmark;
+      if (a.phone.isNotEmpty) _phone.text = a.phone;
+      _pin = a.hasPin ? RecipientPin(lat: a.lat!, lng: a.lng!) : null;
+    });
+  }
+
+  Future<void> _applySaved(int i) async {
+    final a = _saved[i];
+    _fillFields(a);
+    setState(() => _savedIndex = i);
+    if (a.districtId.isNotEmpty && a.districtId != _c.deliveryArea.districtId) {
+      _c.deliveryArea = a.area;
+      await _refreshAccess();
+    }
+  }
+
+  void _newAddress() {
+    setState(() {
+      _savedIndex = -1;
+      for (final t in [_mahalla, _street, _house, _landmark]) {
+        t.clear();
+      }
+      _pin = null;
+    });
+  }
+
+  /// Ҳозирги формадаги манзил (сақлаш учун).
+  SmSavedAddress get _currentAddress {
+    String v(TextEditingController t) => t.text.trim();
+    final a = _c.deliveryArea;
+    return SmSavedAddress(
+      districtId: a.districtId,
+      regionId: a.regionId,
+      regionLabel: a.regionLabel,
+      districtLabel: a.districtLabel,
+      mahalla: v(_mahalla),
+      street: v(_street),
+      house: v(_house),
+      landmark: v(_landmark),
+      phone: v(_phone),
+      lat: _pin?.lat,
+      lng: _pin?.lng,
+    );
+  }
+
+  String _offerTitle(String productId) {
+    final o = _c.offers[productId];
+    if (o == null) return productId;
+    if (o.name.isNotEmpty) return o.name;
+    return _c.taxonomy.group(o.groupId)?.name(context.contentLang) ?? productId;
+  }
+
+  /// Тасдиқ экрани қаторлари: ном, «миқдор бирлик × нарх», сумма (жорий нарх бўйича — сервер ҳам шуни олади).
+  List<SmPlacedLine> _placedLines() => [
+        for (final l in _c.cart.lines)
+          if (_c.offers[l.productId] case final o?)
+            SmPlacedLine(
+              name: _offerTitle(l.productId),
+              qtyText: '${smFormatQty(l.qtyMilli)} ${smUnitLabel(context, o.unit)} × ${formatMoney(o.price)}',
+              total: smLineTotal(o.price, l.qtyMilli),
+              weighed: o.weighed,
+            ),
+      ];
+
+  /// Нарх ўзгарган қаторлар — харидор кўриб тасдиқлайди (эга 2026-12-03). `true` — давом этиш.
+  Future<bool> _confirmPrices(Map<String, ({int was, int now})> changed) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const ValueKey('sm_price_changed_dialog'),
+        title: Text(ctx.tr('sm_price_changed_title')),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          for (final e in changed.entries)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Text(
+                ctx.tr('sm_price_changed_row')
+                    .replaceAll('{name}', _offerTitle(e.key))
+                    .replaceAll('{old}', formatMoney(e.value.was))
+                    .replaceAll('{new}', formatMoney(e.value.now)),
+                style: const TextStyle(fontSize: 15),
+              ),
+            ),
+          const SizedBox(height: 8),
+          Text(ctx.tr('sm_price_changed_body'), style: const TextStyle(fontSize: 14)),
+        ]),
+        actions: [
+          TextButton(
+              key: const ValueKey('sm_price_back'),
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: Text(ctx.tr('sm_price_back_to_cart'))),
+          FilledButton(
+              key: const ValueKey('sm_price_continue'),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: Text(ctx.tr('sm_price_continue'))),
+        ],
+      ),
+    );
+    return ok == true;
+  }
+
   Future<void> _prefillPhone() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -170,6 +326,9 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
       if (v(_house).isNotEmpty) 'house': v(_house),
       if (v(_landmark).isNotEmpty) 'landmark': v(_landmark),
       'phone': v(_phone),
+      // Харитадаги нуқта (эга 2026-12-03) — курьер навигацияси шунга (сервер parseAddress → order.lat/lng).
+      if (_pin != null) 'lat': _pin!.lat,
+      if (_pin != null) 'lng': _pin!.lng,
     };
   }
 
@@ -179,6 +338,7 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
   bool get _baseOk =>
       _c.access.allowed &&
       _c.deliveryArea.districtId.isNotEmpty &&
+      _pin != null &&
       phoneDigits(_phone.text).length >= 9 &&
       (!_holiday || (_date != null && smDeliveryDateOk(_date!, _today, maxDays: _maxDays))) &&
       !_c.cart.isEmpty;
@@ -197,6 +357,26 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
       _errorKey = null;
       _serverShort = 0;
     });
+    // Нарх ва қолдиқ ЖОРИЙми (эга 2026-12-03 «тузат»): фақат сават таклифлари қайта ўқилади; нарх ўзгарган бўлса —
+    // харидор янги нархни кўриб тасдиқлайди (жимгина бошқа нарх ечилмайди; сервер ҳам seenPrice билан текширади).
+    final changed = await _c.refreshCartOffers();
+    if (!mounted) return;
+    if (_c.totals.unavailableIds.isNotEmpty) {
+      setState(() {
+        _submitting = false;
+        _errorKey = 'sm_cart_remove_unavailable';
+        _errorMessages = const {};
+      });
+      return;
+    }
+    if (changed.isNotEmpty && !await _confirmPrices(changed)) {
+      if (mounted) setState(() => _submitting = false);
+      return;
+    }
+    if (!mounted) return;
+    // Тасдиқ экрани учун нусха (сават муваффақиятдан кейин тозаланади).
+    final placedLines = _placedLines();
+    final address = _currentAddress;
     final h = widget.holiday;
     // Эга 2026-11-29: сават бўлинмайди — битта буюртма, битта тўлов (деҳқон + оддий маҳсулотлар аралаш).
     final payload = h != null
@@ -215,47 +395,31 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
             cart: _c.cart,
             address: _address(),
             origin: _c.cartOrigin,
-            // Деҳқон қаторларига харидор кўрган нарх (мажбурият 4, сервер resolveSeenPrice).
+            // Харидор кўрган нарх — БАРЧА қаторларда (эга 2026-12-03): нарх ошган бўлса сервер PRICE_CHANGED қайтаради;
+            // деҳқон қаторида — кафолат муддати (resolveSeenPrice).
             seenPrices: {
               for (final l in _c.cart.lines)
-                if (_c.isFarmerOffer(_c.offers[l.productId])) l.productId: _c.offers[l.productId]!.price,
+                if (_c.offers[l.productId] != null) l.productId: _c.offers[l.productId]!.price,
             },
           );
     try {
       final res = await _c.api.placeOrder(payload);
       _keys.settled(_scope);
       _c.clearCart();
+      // Манзил эслаб қолинади (5 тагача; best-effort). Совғада олувчи манзили сақланмайди.
+      if (!_holiday) unawaited(_book.remember(_saved, address));
       if (!mounted) return;
-      // Сават бўш — тугма барибир ўчиқ қолади (_formOk); айланувчи белги диалог ортида қолмасин.
       setState(() => _submitting = false);
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          key: const ValueKey('sm_order_done'),
-          title: Text(ctx.tr('sm_order_placed_title')),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SmSumRow(label: ctx.tr('sm_goods_total'), amount: res.goodsTotal),
-              SmSumRow(label: ctx.tr('delivery'), amount: res.fee),
-              if (res.incentiveApplied > 0)
-                SmSumRow(
-                    label: ctx.tr('sm_incentive_applied'),
-                    amount: res.incentiveApplied,
-                    valueKey: const ValueKey('sm_incentive_applied')),
-              SmSumRow(label: ctx.tr('sm_hold_total'), amount: res.hold, bold: true),
-              const SizedBox(height: 8),
-              Text(ctx.tr('sm_order_placed_body'), style: const TextStyle(fontSize: 15)),
-            ],
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: Text(ctx.tr('sm_ok'))),
-          ],
+      // 7-экран (эга 2026-12-03): тўлиқ тасдиқ экрани — маҳсулотлар нархи билан, «Буюртмани кузатиш».
+      final nav = Navigator.of(context);
+      await nav.push(MaterialPageRoute<void>(
+        builder: (_) => SmOrderPlacedScreen(
+          result: res,
+          lines: placedLines,
+          weighHoldPercent: _c.access.weighHoldPercent,
+          onContinue: () => nav.popUntil((r) => r.settings.name == kSmHomeRouteName || r.isFirst),
         ),
-      );
-      if (!mounted) return;
-      Navigator.of(context).popUntil((r) => r.settings.name == kSmHomeRouteName || r.isFirst);
+      ));
     } on SmCallError catch (e) {
       // Тармоқ/вақт хатоси — натижа номаълум: калит САҚЛАНАДИ (қайта уриниш дубль ясамайди).
       if (e.key != 'sm_err_network') _keys.settled(_scope);
@@ -268,6 +432,11 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
       }
       // Вақт ўтиб кетган / туман ёпилган — янги вақтлар.
       if (e.code == 'SLOT_UNAVAILABLE' || e.code == 'DISTRICT_NOT_SERVED' || e.code == 'MODULE_CLOSED') await _refreshAccess();
+      // Нарх/қолдиқ ўзгарди (сервер): сават таклифлари қайта ўқилади — экранда янги нарх ва «тугаган» кўринади.
+      if (e.code == 'PRICE_CHANGED' || e.code == 'OUT_OF_STOCK' || e.code == 'PRODUCT_UNAVAILABLE') {
+        await _c.refreshCartOffers();
+        if (mounted) setState(() {});
+      }
     } catch (e) {
       debugPrint('[Supermarket] SUPERMARKET_ORDER_FAILED: $e');
       if (mounted) {
@@ -326,6 +495,29 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
             const SizedBox(height: 12),
           ],
           _Section(title: context.tr(_holiday && _asGift ? 'sm_gift_address' : 'sm_address'), children: [
+            // Сақланган манзиллар (эга 2026-12-03, 5 тагача): чип — шу манзил, «＋ Янги манзил» — бўш форма.
+            if (_saved.isNotEmpty && !(_holiday && _asGift)) ...[
+              Wrap(spacing: 6, runSpacing: 6, children: [
+                for (var i = 0; i < _saved.length; i++)
+                  ChoiceChip(
+                    key: ValueKey('sm_saved_addr_$i'),
+                    avatar: Icon(Icons.home_outlined, size: 16, color: c.brandText),
+                    label: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 220),
+                      child: Text(_saved[i].title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    ),
+                    selected: _savedIndex == i,
+                    onSelected: (_) => _applySaved(i),
+                  ),
+                ActionChip(
+                  key: const ValueKey('sm_saved_addr_new'),
+                  avatar: Icon(Icons.add, size: 16, color: c.brandText),
+                  label: Text(context.tr('sm_addr_new')),
+                  onPressed: _newAddress,
+                ),
+              ]),
+              const SizedBox(height: 4),
+            ],
             ListTile(
               key: const ValueKey('sm_checkout_district'),
               contentPadding: EdgeInsets.zero,
@@ -337,6 +529,14 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
               ),
               trailing: const Icon(Icons.edit_outlined),
               onTap: _editArea,
+            ),
+            // Харитадаги нуқта — МАЖБУРИЙ (эга 2026-12-03): курьер шу нуқтага боради.
+            RecipientLocationField(
+              key: const ValueKey('sm_pin_field'),
+              value: _pin,
+              texts: smPinTexts,
+              picker: widget.pinPicker ?? smPickPinOnMap,
+              onChanged: (p) => setState(() => _pin = p),
             ),
             _Field(controller: _mahalla, label: context.tr('sm_addr_mahalla'), fieldKey: 'mahalla'),
             _Field(controller: _street, label: context.tr('sm_addr_street'), fieldKey: 'street'),

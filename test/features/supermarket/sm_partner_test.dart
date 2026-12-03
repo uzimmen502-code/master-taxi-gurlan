@@ -39,7 +39,7 @@ class _FakePartner extends SmPartnerService {
 
   /// Эга 2026-12-03: кабинет фақат фаол «AVA ҳамкори»га (бу тестлар — фаол ҳамкор).
   @override
-  Future<SmPartnerRegInfo> registration() async => SmPartnerRegInfo.fromMap({
+  Future<SmPartnerRegInfo> registration({String? districtId}) async => SmPartnerRegInfo.fromMap({
         'offerVersion': 'partner-offer-v1',
         'state': 'active',
         'partner': {'companyName': 'Ферма', 'legalStatus': 'farm', 'directions': <String>[]},
@@ -47,7 +47,7 @@ class _FakePartner extends SmPartnerService {
       });
 
   @override
-  Future<String> upsert(String sku, Map<String, dynamic> offer) async {
+  Future<String> upsert(String sku, Map<String, dynamic> offer, {bool createOnly = false, num? stockSeen}) async {
     upserts.add((sku, offer));
     offers = [
       SmPartnerOffer.fromMap({'productId': 'ps_k_$sku', 'sku': sku, 'name': 'Картошка Қизил', 'price': offer['price'], 'smGroupId': 'potato', 'stock': 10, 'smModeration': 'pending'}),

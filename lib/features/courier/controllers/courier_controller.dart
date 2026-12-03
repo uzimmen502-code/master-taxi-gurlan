@@ -112,6 +112,9 @@ class CourierController extends ChangeNotifier {
     // «Етказилмади» деб ёпилган (эга, 2026-10-31): сервер уни маршрутдан ўзи чиқаради;
     // эскирган snapshot'да ҳам «кейинги буюртма» тугмаси чиқсин.
     if (o.isOrderDeliveryFailedFinal || o.status == 'cancelled') return true;
+    // AVA Супермаркет (эга 2026-12-03): буюртма ҳамёндан ОЛДИНДАН тўланган — `paid` «етказилди» эмас; фақат топширилгач
+    // (харидор коди билан, сервер `completed`/`delivered`) тугайди. Аввал дарров «тугалланган» кўринарди.
+    if (o.isSupermarket) return o.effectiveFulfillment == 'completed' || o.status == 'delivered' || o.status == 'rejected';
     return o.effectivePayment == 'paid' ||
         o.effectiveFulfillment == 'completed' ||
         o.status == 'delivered';
@@ -413,8 +416,9 @@ class CourierController extends ChangeNotifier {
 
   Future<Map<String, dynamic>> submitPayment(
     String orderId,
-    List<Map<String, dynamic>> lines,
-  ) async {
+    List<Map<String, dynamic>> lines, {
+    String? deliveryCode,
+  }) async {
     try {
       final result = await OrderPaymentService.courierSubmitPayment(
         orderId: orderId,
@@ -422,6 +426,7 @@ class CourierController extends ChangeNotifier {
         lines: lines,
         lat: _currentPos?.latitude,
         lng: _currentPos?.longitude,
+        deliveryCode: deliveryCode,
       );
       await _refreshOrder(orderId);
       _pendingPaymentOrderId = orderId;

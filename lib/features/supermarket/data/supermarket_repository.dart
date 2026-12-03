@@ -41,6 +41,9 @@ class SmCallError implements Exception {
 abstract class SupermarketApi {
   Future<SmTaxonomy> loadTaxonomy();
   Future<List<SmOffer>> loadOffers(SmTaxonomy taxonomy);
+
+  /// Фақат шу таклифлар (саватни расмийлаштиришдан олдин жорий нарх/қолдиқ, эга 2026-12-03) — бутун каталог эмас.
+  Future<List<SmOffer>> loadOffersByIds(List<String> ids, SmTaxonomy taxonomy);
   /// [districtId] берилса — шу туман учун (расмийлаштириш); йўқ — профиль тумани (бош саҳифа).
   /// [withDates] — байрам/совға: бугундан +14 кунгача `dateSlots` ҳам (сервер 5eb77906).
   Future<SmAccess> getAccess({String? districtId, bool withDates = false});
@@ -77,6 +80,21 @@ class FirebaseSupermarketApi implements SupermarketApi {
       for (final d in snap.docs)
         SmOffer.fromMap(d.id, d.data(), group: taxonomy.group((d.data()['smGroupId'] as String?) ?? '')),
     ];
+  }
+
+  /// 30 тадан (Firestore `whereIn` чегараси) — сават ≤ 60 қатор → ≤ 2 сўров.
+  @override
+  Future<List<SmOffer>> loadOffersByIds(List<String> ids, SmTaxonomy taxonomy) async {
+    final out = <SmOffer>[];
+    final uniq = ids.toSet().toList();
+    for (var i = 0; i < uniq.length; i += 30) {
+      final chunk = uniq.sublist(i, i + 30 > uniq.length ? uniq.length : i + 30);
+      final snap = await _db.collection('platform_products').where(FieldPath.documentId, whereIn: chunk).get();
+      for (final d in snap.docs) {
+        out.add(SmOffer.fromMap(d.id, d.data(), group: taxonomy.group((d.data()['smGroupId'] as String?) ?? '')));
+      }
+    }
+    return out;
   }
 
   Future<Object?> _call(String name, Map<String, dynamic> data) async {

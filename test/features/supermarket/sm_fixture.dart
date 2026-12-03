@@ -1,3 +1,4 @@
+import 'package:ava_gurlan/features/logistics/domain/logistics_models.dart' show RecipientPin;
 import 'package:ava_gurlan/features/supermarket/data/supermarket_repository.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_access.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_offer.dart';
@@ -109,6 +110,13 @@ class FakeSupermarketApi implements SupermarketApi {
   @override
   Future<List<SmOffer>> loadOffers(SmTaxonomy taxonomy) async => smOffersFixture();
 
+  /// Расмийлаштиришдан олдинги қайта ўқиш (эга 2026-12-03): тест бермаса — бўш (ўзгариш йўқ).
+  List<SmOffer> freshOffers = const [];
+
+  @override
+  Future<List<SmOffer>> loadOffersByIds(List<String> ids, SmTaxonomy taxonomy) async =>
+      [for (final o in freshOffers) if (ids.contains(o.id)) o];
+
   @override
   Future<SmTaxonomy> loadTaxonomy() async => smTaxonomyFixture;
 
@@ -139,3 +147,5 @@ class FakeSupermarketApi implements SupermarketApi {
     return r as SmShortageResult;
   }
 }
+/// Расмийлаштириш тестлари: харитадаги нуқта олдиндан танланган (эга 2026-12-03: нуқта мажбурий).
+const kSmTestPin = RecipientPin(lat: 41.84, lng: 60.39);

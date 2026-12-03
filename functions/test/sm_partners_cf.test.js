@@ -541,6 +541,22 @@ async function main() {
     moduleGate.resetCache();
   });
 
+  await check('R26 эга 2026-12-03: энг кам буюртма барча ҳамкорларга — минимумдан кам — MIN_QTY; тенг — буюртма; бизнес профилидан олдиндан тўлдириш', async () => {
+    await call('adminSetSupermarketPartnerAutoApprove', { enabled: true }, ADMIN);
+    const a = await call('partnerUpsertSupermarketOffer', { sku: 'un-min1', offer: { ...OFFER('flour', 9000), smMinQty: 3 } }, P1);
+    await expectCode(call('placeSupermarketOrder', order('req-sp-min0001', [{ productId: a.productId, qty: 1 }]), BUYER), 'MIN_QTY');
+    const ok = await call('placeSupermarketOrder', order('req-sp-min0002', [{ productId: a.productId, qty: 3 }]), BUYER);
+    assert.ok(ok.orderId);
+    await call('adminSetSupermarketPartnerAutoApprove', { enabled: false }, ADMIN);
+    const NEW = '998913000011';
+    await db.doc(`users/${NEW}`).set({ role: 'user' });
+    await db.doc('businesses/biz_min_1').set({ ownerId: NEW, category: 'manufacturing', name: 'Гурлан Ун Заводи', address: 'Саноат 7', lat: 41.85, lng: 60.4, regionId: 'xorazm', districtId: 'gurlan', status: 'active' });
+    const r = await call('partnerGetSmRegistration', { businessId: 'biz_min_1' }, NEW);
+    assert.deepStrictEqual([r.prefill.companyName, r.prefill.address, r.prefill.businessId], ['Гурлан Ун Заводи', 'Саноат 7', 'biz_min_1']);
+    const other = await call('partnerGetSmRegistration', { businessId: 'biz_min_1' }, P2);
+    assert.notStrictEqual((other.prefill || {}).businessId, 'biz_min_1', 'бегона бизнес — олинмайди');
+  });
+
   const failed = results.filter((x) => !x).length;
   console.log(`\n${results.length - failed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

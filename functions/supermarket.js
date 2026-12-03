@@ -1908,6 +1908,13 @@ function attachSupermarket(exportsObj, deps) {
             throw fail('failed-precondition', 'PRICE_CHANGED', { productId: it.productId, price: pd.price });
           }
         }
+        // Энг кам буюртма (эга 2026-12-03 «тузат»: заводлар учун ҳам) — ҳар қандай ҳамкор таклифида (деҳқонники юқорида).
+        for (const it of parsed.items) {
+          if (fPlan.farmerIds.has(it.productId)) continue;
+          const pd = products[it.productId];
+          const mq = pd && pd.smPartnerKey ? farmerDirect.minQtyProblem(pd, it.qMilli) : null;
+          if (mq) throw fail('failed-precondition', 'MIN_QTY', { productId: it.productId, min: mq.min });
+        }
         const userSnap = await t.get(userRef);
         // Деҳқон қатори бор — { bp, farmerBp } (оддий қаторларга мавжуд %, деҳқонникига AVA хизмат ҳақи); йўқ — эски сон.
         const usedFeeBp = farmer ? { bp: feeBp, farmerBp: farmerSettings.feeBps } : feeBp;

@@ -177,6 +177,9 @@ attachMarketModeration(exports, { functions, db, admin, requireCallerRoles, noti
 // Сервер қидируви (2026-11-16): tv_shop_items + realty_listings `searchTokens` — фақат шу триггерлар ёзади.
 const { attachMarketSearchTokens } = require('./market_search_tokens');
 attachMarketSearchTokens(exports, { functions, db });
+// Ўчирилган маҳсулот абадий қолмасин (эга 2026-12-03): `status: deleted` → эганинг ўз расмлари Storage'дан, ҳужжат —
+// тўлиқ ўчирилади (`onShopItemDeletedPurge`; қолдиқ — tools/purge_deleted_shop_items.js).
+require('./shop_item_purge').attachShopItemPurge(exports, { functions, db, admin, canonicalUid });
 // Карточка белгиси (эга 2026-11-19): «−N%» (модерация) · «Акция» · «Сўнгги доналар» · «Янги» — нарх тарихи сервери.
 const { attachProductPromo } = require('./product_promo');
 attachProductPromo(exports, { functions, db, admin, requireCallerRoles, notifyUserInApp });

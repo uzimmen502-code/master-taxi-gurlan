@@ -2494,10 +2494,13 @@ service cloud.firestore {
             'uid', 'vehicleId', 'packageId', 'servicePointId', 'slotAt', 'status'
           ])
           && request.resource.data.status == 'new';
+      // Эга брони бекор қилиши — ФАҚАТ `new` ҳолатидан (эга 2026-12-03): тасдиқланган/бажарилган/бекор
+      // қилинган бронни эга ўзгартира олмайди; бошқа ўтишлар — админ.
       allow update: if isAdmin()
           || (
             isAuth()
             && resource.data.uid == userDocIdFromPhoneToken()
+            && resource.data.get('status', '') == 'new'
             && request.resource.data.diff(resource.data).affectedKeys()
                 .hasOnly(['status', 'updatedAt'])
             && request.resource.data.status == 'cancelled'
@@ -3228,9 +3231,10 @@ service cloud.firestore {
       allow read, write: if isOwner(userId);
     }
 
+    // Эски очиқ коллекция (ҳамма ўқир/ёзарди) ЁПИЛДИ (эга 2026-12-03): клиент ва серверда `requests` коллекциясини
+    // ишлатадиган код йўқ (lib/ ва functions/ текширилди). Admin SDK'га таъсир қилмайди.
     match /requests/{id} {
-      allow read, create, update: if true;
-      allow delete: if false;
+      allow read, write: if false;
     }
 
     function isJobsBoardAdData(d) {

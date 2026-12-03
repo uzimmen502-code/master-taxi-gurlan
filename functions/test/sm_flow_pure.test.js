@@ -17,6 +17,17 @@ const check = (name, fn) => {
 };
 const canon = (p) => { const d = String(p || '').replace(/\D/g, ''); return d.length === 9 ? `998${d}` : d; };
 
+check('F0 қадоқ тури (эга 2026-12-03): қоп/пачка/шиша/қути/банка; фақат қадоқ нархида', () => {
+  const base = { smGroupId: 'rice', smVariety: { id: 'lazer', names: { uz_Cyrl: 'Лазер', uz_Latn: 'Lazer', ru: 'Лазер' } },
+    stock: 40, smStatus: 'active', price: 95000, unit: 'pack', packQty: 5, packUnit: 'kg', qtyStep: 1 };
+  assert.deepStrictEqual(S.PACK_KINDS, ['bag', 'pack', 'bottle', 'box', 'jar']);
+  assert.strictEqual(S.validateOffer({ ...base, packKind: 'bag' }).ok, true);
+  assert.strictEqual(S.validateOffer(base).ok, true, 'тури ихтиёрий (эски/импорт)');
+  assert.strictEqual(S.validateOffer({ ...base, packKind: 'sack' }).ok, false);
+  const { packQty, packUnit, ...noPack } = base;
+  assert.strictEqual(S.validateOffer({ ...noPack, unit: 'kg', packKind: 'bag' }).ok, false, 'қадоқсиз тур — рад');
+});
+
 check('F1 код: 6 рақам, детерминистик, буюртма ва сирга боғлиқ', () => {
   const s = 'a'.repeat(32);
   const c = C.deliveryCodeFor('ord123456', s);

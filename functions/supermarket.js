@@ -52,6 +52,8 @@ const IDEM = 'wallet_idempotency';
 const ADMIN_ROLES = Object.freeze(['admin', 'superadmin']);
 const OPERATOR_ROLES = Object.freeze(['admin', 'superadmin', 'dispatcher']);
 const PACK_UNITS = Object.freeze(['kg', 'l', 'piece']);
+// Қадоқ тури (эга 2026-12-03: «қадоқни ҳаммаям тушунмайди» → қоп, пачка, шиша, қути, банка) — харидорга «сўм/қоп».
+const PACK_KINDS = Object.freeze(['bag', 'pack', 'bottle', 'box', 'jar']);
 // Ҳамён тарихи изоҳи: калит + 3 тил (note — эски клиентлар учун uz_Cyrl).
 const REFUND_NOTES = Object.freeze({
   weigh: { key: 'sm_refund_weigh', messages: { uz_Cyrl: 'Супермаркет: тортилгандан кейинги қайтим', uz_Latn: 'Supermarket: tortilgandan keyingi qaytim', ru: 'Супермаркет: возврат после взвешивания' } },
@@ -405,7 +407,7 @@ function effectiveSmStatus(moderation, partnerStatus) {
   return moderation === 'approved' && SM_STATUSES.includes(partnerStatus) ? partnerStatus : 'hidden';
 }
 /** Харидорга кўринадиган мазмун (эга 2026-12-03 «қайта текшир»): тасдиқлангач булар ўзгарса — қўлда режимда қайта текширув. */
-const OFFER_CONTENT_KEYS = Object.freeze(['name', 'imageUrls', 'description', 'smVariety', 'smQuality', 'smAttrs', 'smGroupId', 'packLabel', 'packQty', 'packUnit', 'unit']);
+const OFFER_CONTENT_KEYS = Object.freeze(['name', 'imageUrls', 'description', 'smVariety', 'smQuality', 'smAttrs', 'smGroupId', 'packLabel', 'packQty', 'packUnit', 'packKind', 'unit']);
 /** Ҳамкор расми фақат AVA Firebase Storage'идан (иловадан юкланган) — ташқи ҳавола эмас. */
 function ownStorageUrl(u) {
   try {
@@ -824,7 +826,7 @@ const IMPORT_COMPARE_KEYS = Object.freeze(['name', 'price', 'unit', 'qtyStep', '
 
 const farmerDirect = require('./sm_farmer_direct');
 const OFFER_KEYS = ['smGroupId', 'smVariety', 'smQuality', 'packLabel', 'unit', 'qtyStep', 'weighed', 'stock',
-  'smStatus', 'packQty', 'packUnit', 'price', 'name', 'description', 'imageUrl', 'imageUrls', 'smAttrs', ...farmerDirect.EXTRA_KEYS];
+  'smStatus', 'packQty', 'packUnit', 'packKind', 'price', 'name', 'description', 'imageUrl', 'imageUrls', 'smAttrs', ...farmerDirect.EXTRA_KEYS];
 
 /** Таклиф (adminUpsertSupermarketOffer `offer`) — тоза текширув. */
 function validateOffer(o) {
@@ -850,6 +852,7 @@ function validateOffer(o) {
     if (pm == null || pm <= 0 || pm > 100000 * 1000) err('PACK_QTY_INVALID', 'offer.packQty');
     if (!PACK_UNITS.includes(o.packUnit)) err('PACK_UNIT_INVALID', 'offer.packUnit');
   }
+  if (o.packKind != null && (!PACK_KINDS.includes(o.packKind) || o.packQty == null)) err('PACK_KIND_INVALID', 'offer.packKind');
   const sm = toMilli(o.stock);
   if (sm == null || sm < 0 || sm > LIMITS.stockMax * 1000) err('STOCK_INVALID', 'offer.stock');
   if (!SM_STATUSES.includes(o.smStatus)) err('SM_STATUS_INVALID', 'offer.smStatus');
@@ -1555,6 +1558,9 @@ function attachSupermarket(exportsObj, deps) {
       updatedAt: ts(),
     };
     if (offer.description != null) patch.description = offer.description;
+    // Қадоқ тури: қадоқсиз — йўқ; юборилмаса (админ/импорт) — жорийси қолади.
+    if (offer.packQty == null) patch.packKind = null;
+    else if (offer.packKind !== undefined) patch.packKind = offer.packKind || null;
     // Қолдиқ устидан ёзилмасин (эга 2026-12-03 аудит): ҳамкор формани очганда кўрган миқдорни (stockSeen) ўзгартирмаган
     // бўлса — жорий қолдиқ сақланади (орада сотилгани «тикланиб» ортиқча сотув бўлмасин). Ўзгартирган бўлса — янги миқдор.
     const stockKept = !!(partner && cur && stockSeen != null && toMilli(stockSeen) === toMilli(offer.stock));
@@ -2984,7 +2990,7 @@ function attachSupermarket(exportsObj, deps) {
           productId: d.id, sku: d.id.startsWith(prefix) ? d.id.slice(prefix.length) : d.id, name: x.name || '', price: x.price || 0,
           stock: x.stock == null ? null : x.stock, unit: x.unit || '', qtyStep: x.qtyStep || null, weighed: x.weighed === true,
           smGroupId: x.smGroupId || '', smVariety: x.smVariety || null, smQuality: x.smQuality || null, packLabel: x.packLabel || '',
-          packQty: x.packQty == null ? null : x.packQty, packUnit: x.packUnit || null, imageUrl: x.imageUrl || '',
+          packQty: x.packQty == null ? null : x.packQty, packUnit: x.packUnit || null, packKind: x.packKind || null, imageUrl: x.imageUrl || '',
           smStatus: x.smStatus || 'hidden', smPartnerStatus: x.smPartnerStatus || x.smStatus || 'hidden', smModeration: x.smModeration || 'pending',
           smModerationReason: x.smModerationReason || '',
           // «Гуруч — деҳқондан» (эга 2026-11-29): таҳрирлашда йўқолмасин.
@@ -3923,7 +3929,7 @@ module.exports = {
   offerSellable, applyShortageReport, applyShortageChoice, chargeAfter, remindOk, listShapeProblem, nextRemindAtMs, advanceRemindMs,
   stableStringify, isPlainObject, stepOk,
   DEBIT_NOTES, REMIND_TEXT, SHORTAGE_TEXT, SHORTAGE_ANSWER_MS, PAIRS_MAX, LIST_ID_RE, ID_RE, PRODUCT_ID_RE, LIMITS,
-  MSG, UNITS, PACK_UNITS, OPERATOR_ROLES, REFUND_NOTES, STAGES, SM_STATUSES, LANGS, TAXONOMY_DOC, SETTINGS_DOC, HISTORY_COLLECTION, HISTORY_PREFIX,
+  MSG, UNITS, PACK_UNITS, PACK_KINDS, OPERATOR_ROLES, REFUND_NOTES, STAGES, SM_STATUSES, LANGS, TAXONOMY_DOC, SETTINGS_DOC, HISTORY_COLLECTION, HISTORY_PREFIX,
   TARIFF_VERSION, UNIT_LABELS, UNIT_DEFS, unitFromInput, ORDER_ORIGINS,
   // 3-босқич: курьер тўлови
   courierPayoutProblems, courierPayoutSnapshot, normalizeCourierPayout, COURIER_PAYOUT_MODES,

@@ -213,7 +213,7 @@ class _OfferOption extends StatelessWidget {
                   ),
                   const SizedBox(width: 8),
                   Flexible(
-                    child: Text(smPricePerUnit(context, o.price, o.unit),
+                    child: Text(smOfferPrice(context, o),
                         textAlign: TextAlign.end,
                         style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: c.ink)),
                   ),

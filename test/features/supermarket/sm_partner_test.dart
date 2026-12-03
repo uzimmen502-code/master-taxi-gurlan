@@ -117,13 +117,16 @@ void main() {
     expect(tx.partnerCategoryAllowed('hygiene', ['food']), isFalse);
     expect(tx.partnerCategoryAllowed('other', ['food']), isTrue, reason: 'йўналишсиз категория — чекланмайди (сервер каби)');
     expect(tx.partnerCategoryAllowed('hygiene', null), isTrue);
-    ({Map<String, dynamic> offer, List<String> problems}) f(String packQty) => smPartnerOfferFromForm(
+    ({Map<String, dynamic> offer, List<String> problems}) f(String packQty, [String kind = 'bag']) => smPartnerOfferFromForm(
         sku: 'm1', groupId: 'rice', varietyId: 'lazer', varietyNames: _n('Лазер'), qualityNames: const {}, packLabel: '5 кг',
-        price: '95000', stock: '40', status: 'active', imageUrls: const ['https://x/p.jpg'], packQty: packQty, packUnit: 'kg');
+        price: '95000', stock: '40', status: 'active', imageUrls: const ['https://x/p.jpg'], packQty: packQty, packUnit: 'kg',
+        packKind: kind);
     final ok = f('5').offer;
-    expect([ok['unit'], ok['packQty'], ok['packUnit'], ok['qtyStep'], ok['weighed']], ['pack', 5, 'kg', 1, false]);
+    expect([ok['unit'], ok['packQty'], ok['packUnit'], ok['packKind'], ok['qtyStep'], ok['weighed']], ['pack', 5, 'kg', 'bag', 1, false]);
     expect(f('0').problems, ['smp_err_pack_qty']);
     expect(f('').problems, ['smp_err_pack_qty']);
+    expect(f('5', '').problems, ['smp_err_pack_kind'], reason: '«қадоқ» эмас — қоп/пачка/… танланади (эга 2026-12-03)');
+    expect(SmOffer.fromMap('x', {...ok, 'smStatus': 'active'}).packKind, 'bag');
     const o = SmPartnerOffer(productId: 'p', sku: 'm1', name: 'Гуруч Лазер', price: 95000, groupId: 'rice', stock: 3, unit: 'kg',
         varietyId: 'lazer', varietyNames: {'uz_Cyrl': 'Лазер'}, attrs: {'grain': 'long'});
     final h = smPartnerOfferWithStatus(o, 'hidden');

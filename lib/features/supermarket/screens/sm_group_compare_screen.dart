@@ -158,7 +158,7 @@ class _CompareRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.ava;
     final o = offer;
-    final unit = smUnitLabel(context, o.unit);
+    final unit = smOfferUnitLabel(context, o);
     final title = o.name.isNotEmpty ? o.name : (o.varietyNames.isNotEmpty ? o.varietyName(lang) : group.name(lang));
     // Гуруҳ хусусиятларидан биринчи 2 та тўлдирилгани (эга 2026-12-03: «750 мл · гель»); ҳудуд — пастда алоҳида.
     final groupAttrs = [

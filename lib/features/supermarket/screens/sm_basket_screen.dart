@@ -435,11 +435,11 @@ class _SmBasketScreenState extends State<SmBasketScreen> {
                           Text(
                               context
                                   .tr('smb_past_last')
-                                  .replaceAll('{qty}', '${smFormatQty(p.qtyMilli)} ${smUnitLabel(context, o.unit)}'.trim()),
+                                  .replaceAll('{qty}', '${smFormatQty(p.qtyMilli)} ${smOfferUnitLabel(context, o)}'.trim()),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(fontSize: 13, color: c.ink2)),
-                          Text(smPricePerUnit(context, o.price, o.unit),
+                          Text(smOfferPrice(context, o),
                               maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: c.ink)),
                         ],
                       ),
@@ -651,7 +651,7 @@ class _OfferCard extends StatelessWidget {
                       Text(o.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, color: c.ink2)),
                     if (details.isNotEmpty) Text(details, style: TextStyle(fontSize: 14, color: c.ink2)),
                     const SizedBox(height: 2),
-                    Text(smPricePerUnit(context, o.price, o.unit),
+                    Text(smOfferPrice(context, o),
                         key: ValueKey('smb_offer_price_${o.id}'),
                         style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: c.ink)),
                   ],
@@ -668,7 +668,7 @@ class _OfferCard extends StatelessWidget {
               stepMilli: o.stepMilli,
               maxMilli: o.maxQtyMilli,
               allowZero: true,
-              unitLabel: smUnitLabel(context, o.unit),
+              unitLabel: smOfferUnitLabel(context, o),
               onChanged: (v) => basket.setOffer(o, v),
             ),
           ),

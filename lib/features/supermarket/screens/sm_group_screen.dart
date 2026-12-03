@@ -423,7 +423,7 @@ void smAddToCartWithSnack(
 }) {
   c.addToCart(o.id, qtyMilli);
   final name = o.varietyNames.isNotEmpty ? o.varietyName(lang) : (o.name.isNotEmpty ? o.name : groupName);
-  final unit = smUnitLabel(context, o.unit);
+  final unit = smOfferUnitLabel(context, o);
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(
@@ -527,7 +527,7 @@ class _SmOfferCardState extends State<SmOfferCard> {
       o.packLabel,
     ].where((s) => s.isNotEmpty).join(' · ');
     final perUnit = o.unitPriceOfPack;
-    final unitLabel = smUnitLabel(context, o.unit);
+    final unitLabel = smOfferUnitLabel(context, o);
     return Opacity(
       opacity: enabled ? 1 : 0.55,
       child: Container(
@@ -558,7 +558,7 @@ class _SmOfferCardState extends State<SmOfferCard> {
                         Text(labels, style: TextStyle(fontSize: 14, color: c.ink2)),
                       ],
                       const SizedBox(height: 4),
-                      Text(smPricePerUnit(context, o.price, o.unit),
+                      Text(smOfferPrice(context, o),
                           key: ValueKey('sm_offer_price_${o.id}'),
                           style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: c.ink)),
                       if (perUnit != null)

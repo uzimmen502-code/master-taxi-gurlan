@@ -260,7 +260,7 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
           if (_c.offers[l.productId] case final o?)
             SmPlacedLine(
               name: _offerTitle(l.productId),
-              qtyText: '${smFormatQty(l.qtyMilli)} ${smUnitLabel(context, o.unit)} × ${formatMoney(o.price)}',
+              qtyText: '${smFormatQty(l.qtyMilli)} ${smOfferUnitLabel(context, o)} × ${formatMoney(o.price)}',
               total: smLineTotal(o.price, l.qtyMilli),
               weighed: o.weighed,
             ),

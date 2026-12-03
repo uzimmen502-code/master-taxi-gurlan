@@ -191,8 +191,8 @@ void main() {
           await t.pumpAndSettle();
         }, 120),
         ('smp_add_5_quality_price', (t) async {
-          await t.ensureVisible(find.byKey(const ValueKey('smp_price_pack')));
-          await t.tap(find.byKey(const ValueKey('smp_price_pack')));
+          await t.ensureVisible(find.byKey(const ValueKey('smp_price_bag')));
+          await t.tap(find.byKey(const ValueKey('smp_price_bag')));
           await t.pumpAndSettle();
           await _type(t, 'smp_f_pack_qty', '5');
           await _type(t, 'smp_f_price', '95000');

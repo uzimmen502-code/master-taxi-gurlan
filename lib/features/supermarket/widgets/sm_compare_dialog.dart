@@ -97,7 +97,7 @@ class _SmCompareDialogState extends State<SmCompareDialog> {
     final group = widget.controller.taxonomy.group(l.item.groupId);
     final o = l.offer;
     final title = o?.name.isNotEmpty == true ? o!.name : (group?.name(lang) ?? l.item.groupId);
-    final unit = smUnitLabel(context, o?.unit ?? group?.unit ?? '');
+    final unit = o != null ? smOfferUnitLabel(context, o) : smUnitLabel(context, group?.unit ?? '');
     final notes = <(String, Color)>[
       switch (l.status) {
         SmCompareStatus.ok => ('', c.ink2),
@@ -130,7 +130,7 @@ class _SmCompareDialogState extends State<SmCompareDialog> {
         children: [
           if (o != null)
             Text(
-              '${smFormatQty(l.qtyMilli)} $unit × ${smPricePerUnit(context, o.price, o.unit)} = ${formatMoney(smLineTotal(o.price, l.qtyMilli))}',
+              '${smFormatQty(l.qtyMilli)} $unit × ${smOfferPrice(context, o)} = ${formatMoney(smLineTotal(o.price, l.qtyMilli))}',
               style: TextStyle(fontSize: 14, color: c.ink2),
             ),
           for (final (j, n) in notes.indexed)

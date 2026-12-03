@@ -189,7 +189,7 @@ class _CartLineTile extends StatelessWidget {
                         style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: c.ink)),
                     if (sub.isNotEmpty) Text(sub, style: TextStyle(fontSize: 14, color: c.ink2)),
                     if (o != null)
-                      Text(smPricePerUnit(context, o.price, o.unit), style: TextStyle(fontSize: 14, color: c.ink2)),
+                      Text(smOfferPrice(context, o), style: TextStyle(fontSize: 14, color: c.ink2)),
                     if (!ok)
                       Text(context.tr(smUnavailableKey(o)),
                           style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: c.danger)),
@@ -215,7 +215,7 @@ class _CartLineTile extends StatelessWidget {
                 SmQtyStepper(
                   qtyMilli: qtyMilli,
                   stepMilli: o.stepMilli,
-                  unitLabel: smUnitLabel(context, o.unit),
+                  unitLabel: smOfferUnitLabel(context, o),
                   maxMilli: o.maxQtyMilli,
                   allowZero: true,
                   onChanged: (v) => controller.setQty(productId, v),
@@ -279,7 +279,7 @@ class _CrossSell extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(fontSize: 15, color: c.ink),
                         ),
-                        Text(smPricePerUnit(context, o.price, o.unit),
+                        Text(smOfferPrice(context, o),
                             style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: c.ink2)),
                       ],
                     ),

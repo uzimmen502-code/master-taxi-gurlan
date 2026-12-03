@@ -33,7 +33,7 @@ List<({String key, String label, String value})> smOfferAboutRows(
   required String lang,
 }) {
   final o = offer;
-  final unit = smUnitLabel(context, o.unit);
+  final unit = smOfferUnitLabel(context, o);
   final rows = <({String key, String label, String value})>[];
   void add(String key, String label, String value) {
     if (value.trim().isNotEmpty) rows.add((key: key, label: label, value: value.trim()));
@@ -90,7 +90,7 @@ class _SmOfferDetailScreenState extends State<SmOfferDetailScreen> {
         urls: urls,
         start: start,
         controller: widget.controller,
-        price: smPricePerUnit(context, o.price, o.unit),
+        price: smOfferPrice(context, o),
         // Расм кўрилаётганда ҳам саватга қўшиш (эга 2026-12-02): шу саҳифадаги миқдор билан.
         onAdd: o.available && smIsValidQty(_qty, o.stepMilli)
             ? () {
@@ -120,7 +120,7 @@ class _SmOfferDetailScreenState extends State<SmOfferDetailScreen> {
     final groupName = group?.name(lang) ?? '';
     final title = o.varietyNames.isNotEmpty ? o.varietyName(lang) : (o.name.isNotEmpty ? o.name : groupName);
     final urls = o.imageUrls.isNotEmpty ? o.imageUrls : [if (o.imageUrl.isNotEmpty) o.imageUrl];
-    final unit = smUnitLabel(context, o.unit);
+    final unit = smOfferUnitLabel(context, o);
     final age = smPriceAge(o.priceUpdatedAt, DateTime.now());
     final rows = smOfferAboutRows(context, offer: o, group: group, lang: lang);
     final canBuy = o.available && smIsValidQty(_qty, o.stepMilli);

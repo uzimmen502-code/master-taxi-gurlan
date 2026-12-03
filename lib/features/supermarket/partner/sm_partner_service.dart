@@ -5,7 +5,7 @@ import 'dart:typed_data';
 import 'package:cloud_functions/cloud_functions.dart';
 
 import '../../admin_web/services/admin_supermarket_service.dart' show SmImportPreview, SmImportResult;
-import '../domain/sm_offer.dart' show kSmPackUnits;
+import '../domain/sm_offer.dart' show kSmPackKinds, kSmPackUnits;
 import '../domain/sm_taxonomy.dart' show SmGroupAttr;
 import '../domain/sm_units.dart' show kSmUnits;
 import 'sm_partner_registration.dart' show SmPartnerRegInfo;
@@ -47,11 +47,13 @@ class SmPartnerOffer {
     this.waitCount = 0,
     this.packQty,
     this.packUnit = '',
+    this.packKind = '',
   });
 
-  /// «1 қадоқ» нархи (эга 2026-12-03): қадоқдаги миқдор + бирлиги (kg | l | piece).
+  /// «1 қоп / пачка / …» нархи (эга 2026-12-03): ичидаги миқдор + бирлиги (kg | l | piece) + тури ([kSmPackKinds]).
   final num? packQty;
   final String packUnit;
+  final String packKind;
 
   /// «Келганда хабар беринг» навбатидаги харидорлар (сервер `smWaitCount`, эга 2026-12-03).
   final int waitCount;
@@ -125,6 +127,7 @@ class SmPartnerOffer {
       waitCount: _i(m['smWaitCount']),
       packQty: m['packQty'] is num ? m['packQty'] as num : null,
       packUnit: _s(m['packUnit']),
+      packKind: kSmPackKinds.contains(m['packKind']) ? m['packKind'] as String : '',
     );
   }
 }
@@ -302,6 +305,7 @@ class SmFarmerOfferInfo {
   List<SmGroupAttr> groupAttrs = const [],
   String packQty = '',
   String packUnit = '',
+  String packKind = '',
 }) {
   // «Нарх нимага? — 1 қадоқ» (эга 2026-12-03): бирлик `pack`, қадоқдаги миқдор + бирлиги, бутун қадоқ сотилади.
   final byPack = packUnit.isNotEmpty;
@@ -335,6 +339,7 @@ class SmFarmerOfferInfo {
     if (st == null || st < 0) 'smp_err_stock',
     // Бирлик ихтиёрий: бўш — гуруҳники (сервер offer.unit || group.unit); фақат kSmUnits (сервер ҳам текширади).
     if (unit.trim().isNotEmpty && !kSmUnits.contains(unit.trim())) 'smp_err_unit',
+    if (byPack && !kSmPackKinds.contains(packKind)) 'smp_err_pack_kind',
     if (byPack && (pq == null || pq <= 0 || pq > 100000 || !kSmPackUnits.contains(packUnit))) 'smp_err_pack_qty',
     if (harvestYear.trim().isNotEmpty && (hy == null || hy < 2000 || hy > 2100)) 'smp_err_harvest_year',
     if (!packsOk) 'smp_err_packs',
@@ -357,6 +362,7 @@ class SmFarmerOfferInfo {
         'unit': 'pack',
         'packQty': pq ?? 0,
         'packUnit': packUnit,
+        if (kSmPackKinds.contains(packKind)) 'packKind': packKind,
         'qtyStep': 1,
         'weighed': false,
       } else if (kSmUnits.contains(unit.trim()))
@@ -384,7 +390,11 @@ Map<String, dynamic> smPartnerOfferWithStatus(SmPartnerOffer o, String status) =
       if (o.qualityNames.length == 3) 'smQuality': o.qualityNames,
       if (o.packLabel.isNotEmpty) 'packLabel': o.packLabel,
       if (kSmUnits.contains(o.unit)) 'unit': o.unit,
-      if (o.packQty != null && kSmPackUnits.contains(o.packUnit)) ...{'packQty': o.packQty, 'packUnit': o.packUnit},
+      if (o.packQty != null && kSmPackUnits.contains(o.packUnit)) ...{
+        'packQty': o.packQty,
+        'packUnit': o.packUnit,
+        if (o.packKind.isNotEmpty) 'packKind': o.packKind,
+      },
       if (o.qtyStep != null) 'qtyStep': o.qtyStep,
       'weighed': o.weighed,
       'price': o.price,

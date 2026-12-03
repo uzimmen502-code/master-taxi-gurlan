@@ -59,7 +59,7 @@ class _SmFarmerOfferCardState extends State<SmFarmerOfferCard> {
     final now = widget.now ?? DateTime.now();
     final special = o.special != null && o.special!.activeAt(now) ? o.special : null;
     final enabled = o.available && widget.deliverable;
-    final unit = smUnitLabel(context, o.unit);
+    final unit = smOfferUnitLabel(context, o);
     final quality = [
       o.qualityName(widget.lang),
       if (o.harvestYear != null) context.tr('sm_farmer_harvest').replaceAll('{year}', '${o.harvestYear}'),
@@ -126,7 +126,7 @@ class _SmFarmerOfferCardState extends State<SmFarmerOfferCard> {
               Text(o.description, maxLines: 3, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, color: c.ink)),
             ],
             const SizedBox(height: 8),
-            Text(smPricePerUnit(context, o.price, o.unit),
+            Text(smOfferPrice(context, o),
                 key: ValueKey('sm_offer_price_${o.id}'),
                 style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: c.ink)),
             const SizedBox(height: 4),

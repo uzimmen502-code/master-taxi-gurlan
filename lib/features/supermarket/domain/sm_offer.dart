@@ -15,6 +15,9 @@ import 'sm_taxonomy.dart';
 /// Қадоқ ичидаги миқдор бирлиги (эга 2026-11-20, сервер `packUnit`): «1 л — N сўм» учун.
 const kSmPackUnits = <String>{'kg', 'l', 'piece'};
 
+/// Қадоқ тури (эга 2026-12-03: «қадоқни ҳаммаям тушунмайди», сервер `packKind`): харидорга «сўм/қоп».
+const kSmPackKinds = <String>['bag', 'pack', 'bottle', 'box', 'jar'];
+
 enum SmStatus { active, outOfStock, hidden }
 
 SmStatus smParseStatus(Object? raw, {required bool legacyActive}) {
@@ -57,6 +60,7 @@ class SmOffer {
     this.priceUpdatedBy = '',
     this.packQtyMilli,
     this.packUnit = '',
+    this.packKind = '',
     this.sample = false,
     this.seller,
     this.harvestYear,
@@ -129,6 +133,9 @@ class SmOffer {
   final int? packQtyMilli;
   final String packUnit;
 
+  /// [kSmPackKinds] дан бири ёки '' (эски/импорт — «қадоқ»).
+  final String packKind;
+
   bool get isSupermarket => groupId.isNotEmpty;
   bool get visible => isSupermarket && status != SmStatus.hidden && price > 0;
   /// Сотувда: ҳолат active ВА қолдиқ бор. Сервер (supermarket.js) stock йўқ/0 ни «0 мавжуд» деб
@@ -183,6 +190,7 @@ class SmOffer {
       priceUpdatedBy: (d['priceUpdatedBy'] as String?)?.trim() ?? '',
       packQtyMilli: d['packQty'] is num ? smToMilli(d['packQty'] as num) : null,
       packUnit: (d['packUnit'] as String?)?.trim() ?? '',
+      packKind: kSmPackKinds.contains(d['packKind']) ? d['packKind'] as String : '',
       sample: sample,
       seller: SmSeller.fromMap(d['smSeller']),
       harvestYear: (d['smHarvestYear'] as num?)?.toInt(),

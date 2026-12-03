@@ -153,7 +153,7 @@ class SmShowcaseOfferCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.ava;
     final o = offer;
-    final unit = smUnitLabel(context, o.unit);
+    final unit = smOfferUnitLabel(context, o);
     final title = o.varietyNames.isNotEmpty ? o.varietyName(lang) : (o.name.isEmpty ? groupName : o.name);
     final meta = [o.qualityName(lang), if (o.harvestYear != null) '${o.harvestYear}']
         .where((s) => s.isNotEmpty)

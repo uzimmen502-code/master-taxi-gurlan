@@ -574,6 +574,7 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
   // «Нарх нимага?» (эга 2026-12-03): 1 бирлик (гуруҳники) ёки 1 қадоқ.
   // Эски «қадоқ» (миқдорсиз) ҳам қадоқ бўлиб қолади — нарх маъноси жимгина «1 кг»га ўзгармасин (миқдорни сўрайди).
   late bool _byPack = _o?.unit == 'pack';
+  late String _packKind = _o?.packKind ?? '';
   late final _packQty = TextEditingController(text: _o?.packQty == null ? '' : smFormatNum(_o!.packQty!));
   // Эски шаклда танланган бошқа бирлик (масалан «г») — сақланади (нарх маъноси ўзгармасин).
   late String _legacyUnit = () {
@@ -602,7 +603,7 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
   final Map<String, GlobalKey> _keys = {};
   GlobalKey _k(String field) => _keys.putIfAbsent(field, GlobalKey.new);
   static const _order = [
-    'group', 'variety', 'photos', 'pack_qty', 'price', 'stock', 'attrs', 'quality', 'description', 'harvest', 'packs', 'min_qty',
+    'group', 'variety', 'photos', 'pack_kind', 'pack_qty', 'price', 'stock', 'attrs', 'quality', 'description', 'harvest', 'packs', 'min_qty',
   ];
   static const _moreFields = {'quality', 'description', 'harvest', 'packs', 'min_qty'};
   static const _problemField = {
@@ -613,6 +614,7 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
     'smp_err_variety_pick_type': 'variety',
     'smp_err_photo_required': 'photos',
     'smp_err_pack_qty': 'pack_qty',
+    'smp_err_pack_kind': 'pack_kind',
     'smp_err_price': 'price',
     'smp_err_stock': 'stock',
     'smp_err_attr_required': 'attrs',
@@ -864,6 +866,7 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
         groupAttrs: widget.taxonomy.group(_group)?.attrs ?? const [],
         packQty: _packMode ? _packQty.text : '',
         packUnit: _packMode ? _groupUnit : '',
+        packKind: _packMode ? _packKind : '',
       );
 
   void _showProblems(List<String> problems) {
@@ -1037,7 +1040,9 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
         ]),
       );
 
+  // Эга 2026-12-03 («қадоқни ҳаммаям тушунмайди»): битта қатор — 1 кг · 1 қоп · 1 пачка · 1 шиша · 1 қути · 1 банка.
   Widget _priceFor(BuildContext context) => Padding(
+        key: _k('pack_kind'),
         padding: const EdgeInsets.only(bottom: 8),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(context.tr('smp_price_for'), style: const TextStyle(fontWeight: FontWeight.w600)),
@@ -1049,18 +1054,28 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
               selected: !_byPack,
               onSelected: (_) => setState(() {
                 _byPack = false;
-                _fieldErr = {..._fieldErr}..remove('pack_qty');
+                _fieldErr = {..._fieldErr}
+                  ..remove('pack_qty')
+                  ..remove('pack_kind');
               }),
             ),
-            ChoiceChip(
-              key: const ValueKey('smp_price_pack'),
-              label: Text('1 ${_unitLabel('pack')}'),
-              selected: _byPack,
-              onSelected: (_) => setState(() => _byPack = true),
-            ),
+            for (final k in kSmPackKinds)
+              ChoiceChip(
+                key: ValueKey('smp_price_$k'),
+                label: Text('1 ${context.tr('sm_pack_kind_$k')}'),
+                selected: _byPack && _packKind == k,
+                onSelected: (_) => setState(() {
+                  _byPack = true;
+                  _packKind = k;
+                  _fieldErr = {..._fieldErr}..remove('pack_kind');
+                }),
+              ),
           ]),
+          _errLine('pack_kind'),
         ]),
       );
+
+  String get _kindLabel => _packKind.isEmpty ? _unitLabel('pack') : context.tr('sm_pack_kind_$_packKind');
 
   @override
   Widget build(BuildContext context) {
@@ -1074,7 +1089,7 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
     if (_cat.isEmpty && cats.length == 1) _cat = cats.first.id;
     final groups = [for (final c in cats) if (_cat.isEmpty || c.id == _cat) ...c.groups];
     final pack = _packMode;
-    final qtyUnit = pack ? _unitLabel('pack') : _unitLabel(_legacyUnit.isNotEmpty ? _legacyUnit : _groupUnit);
+    final qtyUnit = pack ? _kindLabel :_unitLabel(_legacyUnit.isNotEmpty ? _legacyUnit : _groupUnit);
     final more = [
       _tf('quality', context.tr('smp_f_quality_one'), _quality, maxLength: 30),
       _tf('description', context.tr('smp_f_description'), _desc, maxLines: 3, hint: context.tr('smp_f_description_hint')),
@@ -1141,7 +1156,7 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
             _photos(context),
             if (_group.isNotEmpty && _packAllowed) _priceFor(context),
             if (pack)
-              _tf('pack_qty', context.tr('smp_pack_qty').replaceAll('{unit}', _unitLabel(_groupUnit)), _packQty,
+              _tf('pack_qty', context.tr('smp_pack_qty').replaceAll('{kind}', _kindLabel).replaceAll('{unit}', _unitLabel(_groupUnit)), _packQty,
                   kb: const TextInputType.numberWithOptions(decimal: true)),
             _tf(
                 'price',

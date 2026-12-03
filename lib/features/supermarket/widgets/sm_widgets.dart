@@ -5,6 +5,7 @@ import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
 import '../../../core/utils/formatters.dart';
 import '../domain/sm_cart.dart' show kSmWeighedHoldPercent;
+import '../domain/sm_offer.dart' show SmOffer;
 import '../domain/sm_qty.dart';
 import '../domain/sm_units.dart' show kSmUnits;
 import '../screens/sm_order_history_screen.dart';
@@ -20,6 +21,16 @@ const kSmHomeRouteName = '/supermarket';
 /// Бирлик номи (lang калити `sm_unit_<id>`). Номаълум/бўш бирлик → '' (нотўғри бирлик ёки хом калит кўрсатилмайди).
 String smUnitLabel(BuildContext context, String unit) =>
     kSmUnits.contains(unit) ? context.tr('sm_unit_$unit') : '';
+
+/// Таклиф бирлиги: қадоқ нархида — тури («қоп», «пачка», …, эга 2026-12-03), бўлмаса — [smUnitLabel].
+String smOfferUnitLabel(BuildContext context, SmOffer o) =>
+    o.unit == 'pack' && o.packKind.isNotEmpty ? context.tr('sm_pack_kind_${o.packKind}') : smUnitLabel(context, o.unit);
+
+/// «95 000 сўм/қоп» — [smOfferUnitLabel] билан.
+String smOfferPrice(BuildContext context, SmOffer o) {
+  final u = smOfferUnitLabel(context, o);
+  return u.isEmpty ? formatMoney(o.price) : '${formatMoney(o.price)}/$u';
+}
 
 /// «12 000 сўм/кг».
 String smPricePerUnit(BuildContext context, int price, String unit) {

@@ -7370,11 +7370,17 @@
   "smp_price_for": "Цена за:",
   "smp_f_price_per": "Цена, сум (за 1 {unit})",
   "smp_f_stock_in": "В наличии, {unit}",
-  "smp_pack_qty": "В одной упаковке, {unit}",
-  "smp_err_pack_qty": "Укажите количество в упаковке",
+  "smp_pack_qty": "Сколько в 1 ({kind}), {unit}",
+  "smp_err_pack_qty": "Укажите количество внутри (например 5)",
   "smp_more_optional": "Дополнительно (необязательно)",
   "smp_f_quality_one": "Качество (например: высший сорт)",
   "smp_preview": "Как увидит покупатель",
   "smp_hide": "Скрыть из продажи",
-  "smp_show": "Вернуть в продажу"
+  "smp_show": "Вернуть в продажу",
+  "sm_pack_kind_bag": "мешок",
+  "sm_pack_kind_pack": "пачка",
+  "sm_pack_kind_bottle": "бутылка",
+  "sm_pack_kind_box": "коробка",
+  "sm_pack_kind_jar": "банка",
+  "smp_err_pack_kind": "Выберите: мешок, пачка, бутылка, коробка или банка"
 }

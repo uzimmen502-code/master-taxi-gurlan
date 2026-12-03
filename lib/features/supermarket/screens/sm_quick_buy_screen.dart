@@ -63,7 +63,7 @@ class _SmQuickBuyScreenState extends State<SmQuickBuyScreen> {
     _c.quickAdd(o, qtyMilli);
     final lang = context.contentLang;
     final name = o.varietyNames.isNotEmpty ? o.varietyName(lang) : g.name(lang);
-    final unit = smUnitLabel(context, o.unit);
+    final unit = smOfferUnitLabel(context, o);
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(

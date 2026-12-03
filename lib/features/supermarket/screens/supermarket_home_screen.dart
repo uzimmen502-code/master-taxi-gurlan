@@ -800,7 +800,7 @@ class _PriceCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.ava;
     final o = offer;
-    final unit = smUnitLabel(context, o.unit);
+    final unit = smOfferUnitLabel(context, o);
     final title = o.varietyNames.isNotEmpty ? '$groupName · ${o.varietyName(lang)}' : groupName;
     final quick = smQuickAddQty(o);
     return SizedBox(

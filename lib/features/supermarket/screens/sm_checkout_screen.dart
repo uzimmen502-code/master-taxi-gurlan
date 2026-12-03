@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -22,6 +23,9 @@ import '../supermarket_controller.dart';
 import '../widgets/sm_gift_form.dart';
 import '../widgets/sm_widgets.dart';
 import 'sm_order_placed_screen.dart';
+
+/// Харитадаги нуқта мажбурийми: иловада — ҳа, вебда — йўқ (эга 2026-12-03 «веб версияда керакмас»).
+const bool kSmPinRequired = !kIsWeb;
 
 /// Супермаркет манзили нуқтаси — мавжуд харита танлагичи, ўз матнлари (эга 2026-12-03: нуқта МАЖБУРИЙ).
 const smPinTexts = PinFieldTexts(
@@ -338,7 +342,7 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
   bool get _baseOk =>
       _c.access.allowed &&
       _c.deliveryArea.districtId.isNotEmpty &&
-      _pin != null &&
+      (_pin != null || !kSmPinRequired) &&
       phoneDigits(_phone.text).length >= 9 &&
       (!_holiday || (_date != null && smDeliveryDateOk(_date!, _today, maxDays: _maxDays))) &&
       !_c.cart.isEmpty;
@@ -530,7 +534,9 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
               trailing: const Icon(Icons.edit_outlined),
               onTap: _editArea,
             ),
-            // Харитадаги нуқта — МАЖБУРИЙ (эга 2026-12-03): курьер шу нуқтага боради.
+            // Харитадаги нуқта — иловада МАЖБУРИЙ (эга 2026-12-03): курьер шу нуқтага боради. Вебда — йўқ (эга: «веб
+            // версияда керакмас»); сақланган манзилда нуқта бўлса, барибир юборилади.
+            if (kSmPinRequired)
             RecipientLocationField(
               key: const ValueKey('sm_pin_field'),
               value: _pin,

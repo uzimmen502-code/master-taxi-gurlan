@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../models/delivery_failed.dart';
 import '../../../models/order_model.dart';
 import '../../customer_confirm/widgets/delivery_failed_courier_controls.dart';
+import '../controllers/courier_controller.dart';
 import 'courier_payment_sheet.dart';
 import 'courier_sm_handover.dart';
 
@@ -95,12 +96,14 @@ class CourierOrderTile extends StatelessWidget {
       order.effectiveFulfillment == 'arrived' &&
       order.effectivePayment != 'paid';
 
-  /// Супермаркет: етиб келгач — «Топшириш» (код билан); тўлов варағи йўқ (ҳамёндан олдиндан тўланган).
-  bool get _canHandover => order.isSupermarket && onHandover != null && order.effectiveFulfillment == 'arrived';
+  /// Олдиндан тўланган (эга 2026-12-03 аудит: супермаркет, нон, AVA дўкони): етиб келгач — «Топшириш»; тўлов варағи
+  /// йўқ. Код — фақат супермаркетда (smDeliveryCodeRequired), бошқаларида — тасдиқ.
+  bool get _canHandover =>
+      onHandover != null &&
+      order.effectiveFulfillment == 'arrived' &&
+      (order.isSupermarket || CourierController.isPrepaidOpen(order));
 
-  bool get _isFinalized => order.isSupermarket
-      ? (order.effectiveFulfillment == 'completed' || order.status == 'delivered')
-      : (order.effectivePayment == 'paid' || order.effectiveFulfillment == 'completed');
+  bool get _isFinalized => order.effectiveFulfillment == 'completed' || order.status == 'delivered';
 
   Future<void> _handover(BuildContext context) async {
     final ok = await showDialog<bool>(

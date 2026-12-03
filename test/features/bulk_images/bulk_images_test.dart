@@ -8,6 +8,7 @@ import 'package:ava_gurlan/features/admin_web/services/admin_supermarket_service
 import 'package:ava_gurlan/features/bulk_images/bulk_images_screen.dart';
 import 'package:ava_gurlan/features/bulk_images/bulk_images_service.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_taxonomy.dart';
+import 'package:ava_gurlan/features/supermarket/partner/sm_partner_registration.dart' show SmPartnerRegInfo;
 import 'package:ava_gurlan/features/supermarket/partner/sm_partner_screen.dart';
 import 'package:ava_gurlan/features/supermarket/partner/sm_partner_service.dart';
 import 'package:cloud_functions/cloud_functions.dart';
@@ -64,6 +65,18 @@ class _FakeService extends BulkImagesService {
 
 class _FakePartnerList extends SmPartnerService {
   int loads = 0;
+
+  // Кабинет фақат фаол «AVA ҳамкори»га (эга 2026-12-03) — сохта сервис ҳам фаол ҳолат беради (аввал тармоққа борарди).
+  @override
+  Future<SmPartnerRegInfo> registration({String? districtId}) async =>
+      SmPartnerRegInfo.fromMap({'offerVersion': 'partner-offer-v1', 'state': 'active', 'partner': {'companyName': 'Ферма', 'directions': <String>[]}});
+
+  @override
+  Future<({List<SmPartnerOrder> orders, int pending})> myOrders() async => (orders: const <SmPartnerOrder>[], pending: 0);
+
+  @override
+  Future<SmFarmerOfferInfo> farmerOffer() async => throw Exception('no farmer');
+
   @override
   Future<List<SmPartnerOffer>> myOffers() async {
     loads++;

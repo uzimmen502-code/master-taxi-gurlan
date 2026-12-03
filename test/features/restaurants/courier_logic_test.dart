@@ -57,9 +57,12 @@ void main() {
       expect(paidPicked.effectivePayment, 'paid');
       expect(isRestaurantOrderFinalized(paidPicked), isFalse);
       expect(CourierController.isOrderFinalized(paidPicked), isFalse, reason: 'eski `paid` belgisi restoran buyurtmasini yopmasin');
-      // Eski (non) buyurtma — eski qoida o'zgarmagan.
+      // Эга 2026-12-03 аудит: ҳамёндан олдиндан тўланган нон буюртмаси ҳам топширилгунча ОЧИҚ (аввал `paid` = «тугади»
+      // эди — курьерда «Топшириш» йўқ, буюртма «етказилди» бўлмасди). Топширилгач — тугайди.
       const bread = OrderModel(id: 'b', type: 'bread', total: 10000, status: 'in_delivery', items: [], paymentStatus: 'paid');
-      expect(CourierController.isOrderFinalized(bread), isTrue);
+      expect(CourierController.isOrderFinalized(bread), isFalse);
+      const breadDone = OrderModel(id: 'b3', type: 'bread', total: 10000, status: 'delivered', fulfillmentStatus: 'completed', items: [], paymentStatus: 'paid');
+      expect(CourierController.isOrderFinalized(breadDone), isTrue);
       const breadOpen = OrderModel(id: 'b2', type: 'bread', total: 10000, status: 'in_delivery', items: [], fulfillmentStatus: 'arrived');
       expect(CourierController.isOrderFinalized(breadOpen), isFalse);
     });

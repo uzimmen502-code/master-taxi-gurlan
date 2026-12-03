@@ -112,13 +112,15 @@ class CourierController extends ChangeNotifier {
     // «Етказилмади» деб ёпилган (эга, 2026-10-31): сервер уни маршрутдан ўзи чиқаради;
     // эскирган snapshot'да ҳам «кейинги буюртма» тугмаси чиқсин.
     if (o.isOrderDeliveryFailedFinal || o.status == 'cancelled') return true;
-    // AVA Супермаркет (эга 2026-12-03): буюртма ҳамёндан ОЛДИНДАН тўланган — `paid` «етказилди» эмас; фақат топширилгач
-    // (харидор коди билан, сервер `completed`/`delivered`) тугайди. Аввал дарров «тугалланган» кўринарди.
-    if (o.isSupermarket) return o.effectiveFulfillment == 'completed' || o.status == 'delivered' || o.status == 'rejected';
-    return o.effectivePayment == 'paid' ||
-        o.effectiveFulfillment == 'completed' ||
-        o.status == 'delivered';
+    // Эга 2026-12-03 аудит: ҳамёндан ОЛДИНДАН тўланган буюртма (супермаркет, нон, AVA дўкони — `placeOrderPostPaid`
+    // ҳамён тўлиқ ёпса `paid` ёзади) — `paid` «етказилди» эмас; фақат топширилгач (сервер `completed`/`delivered`)
+    // тугайди. Аввал дарров «тугалланган» кўринарди: курьерда «Олдим/Етдим/Топширдим» йўқ, буюртма етказилмай қоларди.
+    return o.effectiveFulfillment == 'completed' || o.status == 'delivered' || o.status == 'rejected';
   }
+
+  /// Олдиндан тўланган ва ҳали топширилмаган (тўлов варағи эмас — «Топшириш»).
+  static bool isPrepaidOpen(OrderModel o) =>
+      o.effectivePayment == 'paid' && o.effectiveFulfillment != 'completed' && o.status != 'delivered';
 
   OrderModel? get currentOrder {
     if (_currentOrderIndex < 0 || _currentOrderIndex >= _routeOrders.length) {

@@ -108,9 +108,17 @@ void main() {
       expect(CourierController.isOrderFinalized(sm(status: 'cancelled')), isTrue);
     });
 
-    test('бошқа (нон) буюртмада — аввалгидек: paid = тугалланган', () {
-      const bread = OrderModel(id: 'b', type: 'bread', total: 1, status: 'in_delivery', paymentStatus: 'paid', items: []);
-      expect(CourierController.isOrderFinalized(bread), isTrue);
+    test('нон / AVA дўкони ҳамёндан тўлиқ тўланган (эга 2026-12-03 аудит) — ҳам топширилгунча очиқ; нақд — тўловдан кейин тугайди', () {
+      const bread = OrderModel(id: 'b', type: 'bread', total: 1, status: 'in_delivery', fulfillmentStatus: 'arrived', paymentStatus: 'paid', items: []);
+      expect(CourierController.isOrderFinalized(bread), isFalse);
+      expect(CourierController.isPrepaidOpen(bread), isTrue);
+      const platform = OrderModel(id: 'p', type: 'platform', total: 1, status: 'in_delivery', paymentStatus: 'paid', items: []);
+      expect(CourierController.isOrderFinalized(platform), isFalse);
+      const cashDone = OrderModel(id: 'c', type: 'bread', total: 1, status: 'delivered', fulfillmentStatus: 'completed', paymentStatus: 'paid', items: []);
+      expect(CourierController.isOrderFinalized(cashDone), isTrue);
+      expect(CourierController.isPrepaidOpen(cashDone), isFalse);
+      const cashOpen = OrderModel(id: 'u', type: 'bread', total: 1, status: 'in_delivery', fulfillmentStatus: 'arrived', paymentStatus: 'unpaid', items: []);
+      expect([CourierController.isOrderFinalized(cashOpen), CourierController.isPrepaidOpen(cashOpen)], [false, false], reason: 'нақд — тўлов варағи');
     });
   });
 

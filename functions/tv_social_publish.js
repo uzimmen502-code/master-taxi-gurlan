@@ -582,11 +582,13 @@ function attachTvSocialPublish(exports, deps) {
     const avaThisRun = claimed.nets.some((n) => n !== sellerTg.NET);
     if (avaPosted && avaThisRun && str(clip.shopItemId, 80)) {
       try {
-        await db.collection('tv_shop_items').doc(clip.shopItemId).set(
+        // update (merge-set эмас): маҳсулот ўчирилган бўлса (эга 2026-12-03 — ўчирилганлари абадий қолмайди) ҳужжат
+        // қайта яратилмасин — ҳолатсиз «бўш» ҳужжат қолиб кетарди.
+        await db.collection('tv_shop_items').doc(clip.shopItemId).update(
             { socialPostedAt: admin.firestore.FieldValue.serverTimestamp() },
-            { merge: true },
         );
       } catch (e) {
+        if (e && (e.code === 5 || e.code === 'not-found')) return { clipId, status, results };
         console.error('[tvSocial] shop item stamp', e);
       }
     }

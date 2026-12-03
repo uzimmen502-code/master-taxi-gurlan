@@ -191,6 +191,16 @@ check('F14 хизмат ҳудуди: бириктирилган туман — 
   assert.strictEqual(P.validateServiceRegions({ gurlan: 'mars' }, known).ok, false);
 });
 
+check('F15 эга 2026-12-03: завод/дўкон профилидан олдиндан тўлдириш; СТИР — фақат ҳамкорликда, МАЖБУРИЙ (9 рақам)', () => {
+  const pre = P.prefillFromBusiness({ name: 'Гурлан Сут ЗАВОДИ', address: 'Гурлан, Саноат 5', lat: 41.8, lng: 60.4, regionId: 'xorazm', districtId: 'gurlan' });
+  assert.deepStrictEqual([pre.companyName, pre.districtId, pre.lat, pre.ownerName], ['Гурлан Сут ЗАВОДИ', 'gurlan', 41.8, '']);
+  const base = { legalStatus: 'legal_entity', companyName: 'Завод', ownerName: 'Али Валиев', regionId: 'xorazm', districtId: 'gurlan', address: 'Гурлан, 5-уй', lat: 41.8, lng: 60.4, directions: ['food'] };
+  const ok = P.validateRegistration({ ...base, stir: '305 123 456', businessId: 'biz_1' }, { departmentIds: ['food'] });
+  assert.deepStrictEqual([ok.ok, ok.value.stir, ok.value.businessId], [true, '305123456', 'biz_1']);
+  assert.strictEqual(P.validateRegistration(base, { departmentIds: ['food'] }).ok, false, 'СТИРсиз — рад');
+  assert.strictEqual(P.validateRegistration({ ...base, stir: '12345' }, { departmentIds: ['food'] }).ok, false);
+});
+
 const failed = results.filter((x) => !x).length;
 console.log(`\n${results.length - failed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

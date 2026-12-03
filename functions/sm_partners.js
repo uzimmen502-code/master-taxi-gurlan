@@ -83,7 +83,7 @@ const PARTNER_OFFER_TEXT = Object.freeze({
 });
 
 // ══════════════════════ РЎЙХАТДАН ЎТИШ ══════════════════════
-const REG_KEYS = ['legalStatus', 'companyName', 'ownerName', 'regionId', 'districtId', 'address', 'lat', 'lng', 'directions'];
+const REG_KEYS = ['legalStatus', 'companyName', 'ownerName', 'regionId', 'districtId', 'address', 'lat', 'lng', 'directions', 'stir', 'businessId'];
 
 /**
  * Рўйхатдан ўтиш маълумоти (соф). departmentIds — таксономиядаги йўналишлар (бўш — текширилмайди эмас: рад).
@@ -114,11 +114,40 @@ function validateRegistration(d, { departmentIds = [] } = {}) {
     if (new Set(dirs).size !== dirs.length) err('DIRECTIONS_DUPLICATE', 'directions');
     for (const x of dirs) if (!DIRECTION_RE.test(x) || !departmentIds.includes(x)) err('DIRECTION_UNKNOWN', `directions ${x}`.slice(0, 80));
   }
+  // СТИР (эга 2026-12-03: «Супермаркетга ҳамкорлик қилишда талаб қилинсин фақат»): 9 рақам, МАЖБУРИЙ — фақат шу ерда.
+  const stir = str(d.stir).replace(/\s/g, '');
+  if (!STIR_RE.test(stir)) err('STIR_INVALID', 'stir');
+  // Ҳамкор қайси бизнес объектидан (завод/дўкон) келди — ихтиёрий боғланиш (эгалиги серверда текширилади).
+  const businessId = str(d.businessId);
+  if (businessId && !/^[A-Za-z0-9_-]{1,128}$/.test(businessId)) err('BUSINESS_INVALID', 'businessId');
   if (errors.length) return { ok: false, errors };
   return {
     ok: true,
     errors,
-    value: { legalStatus: d.legalStatus, companyName, ownerName, regionId, districtId, address, lat, lng, directions: [...dirs] },
+    value: {
+      legalStatus: d.legalStatus, companyName, ownerName, regionId, districtId, address, lat, lng, directions: [...dirs], stir,
+      ...(businessId ? { businessId } : {}),
+    },
+  };
+}
+
+const STIR_RE = /^\d{9}$/;
+
+/**
+ * Бизнес объекти (завод/дўкон, `businesses/{id}`) → рўйхатдан ўтиш формасига олдиндан тўлдириш (соф). Эга 2026-12-03
+ * «барча узилишлар тузатилсин»: ном, манзил, туман, харитадаги жой иккинчи марта ёзилмасин (мақом ва СТИР — формада).
+ */
+function prefillFromBusiness(b) {
+  const x = b || {};
+  const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  return {
+    companyName: str(x.name).slice(0, 120),
+    ownerName: '',
+    regionId: str(x.regionId),
+    districtId: str(x.districtId),
+    address: str(x.address).slice(0, 300),
+    lat: num(x.lat),
+    lng: num(x.lng),
   };
 }
 
@@ -518,6 +547,7 @@ module.exports = {
   LOW_STOCK_PCT_DEFAULT, stockTransition,
   PARTNERS, COMMISSION_DOC, COMMISSION_HISTORY, LEGAL_STATUSES, PARTNER_STATUSES, RATE_LEVELS, RATE_MAX_BPS,
   PARTNER_OFFER_VERSION, PARTNER_OFFER_TEXT,
-  validateRegistration, partnerActive, partnerAccessState, prefillFromWholesale, farmerProfileView, directionAllowed,
+  validateRegistration, partnerActive, partnerAccessState, prefillFromWholesale, prefillFromBusiness, farmerProfileView, directionAllowed,
+  STIR_RE,
   validateCommissionRates, commissionRatesOf, resolveCommission, partnerRatesView,
 };

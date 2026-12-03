@@ -3422,6 +3422,7 @@ function attachSupermarket(exportsObj, deps) {
       directions: Array.isArray(x.directions) ? x.directions : [], status: x.status || 'active', statusReason: x.statusReason || '',
       state: smPartners.partnerAccessState(x), offerVersion: (x.acceptance && x.acceptance.offerVersion) || '',
       acceptedAtMs: (x.acceptance && x.acceptance.acceptedAtMs) || null, registeredAtMs: msOf(x.registeredAt), version: x.version || 0,
+      stir: x.stir || '', businessId: x.businessId || '',
     };
   }
 
@@ -3429,9 +3430,30 @@ function attachSupermarket(exportsObj, deps) {
    * Рўйхатдан ўтиш саҳифаси учун: оферта матни (ягона манба), жорий ҳолат, олдиндан тўлдириш (Улгуржи профилидан, мақомсиз),
    * супермаркет шу туманда очиқми, ҳамкорга тегишли ставкалар.
    */
+  /**
+   * Олдиндан тўлдириш учун эганинг бизнес объекти (эга 2026-12-03 «барча узилишлар тузатилсин»): [businessId] берилса —
+   * фақат ўзиники; бўлмаса — ўз объектларидан ишлаб чиқариш > савдо > қишлоқ хўжалиги.
+   */
+  const PREFILL_CATEGORIES = Object.freeze(['manufacturing', 'retail', 'agriculture']);
+  async function businessPrefillOf(uid, businessId) {
+    let doc = null;
+    if (businessId && /^[A-Za-z0-9_-]{1,128}$/.test(businessId)) {
+      const s = await db.collection('businesses').doc(businessId).get();
+      if (s.exists && (s.data() || {}).ownerId === uid) doc = s;
+    } else {
+      const q = await db.collection('businesses').where('ownerId', '==', uid).limit(20).get();
+      const rank = (d) => { const i = PREFILL_CATEGORIES.indexOf(String((d.data() || {}).category || '')); return i < 0 ? 99 : i; };
+      doc = q.docs.filter((d) => (d.data() || {}).status !== 'blocked').sort((a, b) => rank(a) - rank(b))[0] || null;
+    }
+    if (!doc) return null;
+    return { id: doc.id, prefill: smPartners.prefillFromBusiness(doc.data()) };
+  }
+
   exportsObj.partnerGetSmRegistration = functions.https.onCall(async (data, context) => {
     const uid = callerUidOrThrow(context);
+    const askedBusiness = typeof (data && data.businessId) === 'string' ? data.businessId.trim() : '';
     const [p, w, rates] = await Promise.all([partnerDocOf(uid), wholesaleDocOf(uid), loadCommissionRates()]);
+    const biz = p ? null : await businessPrefillOf(uid, askedBusiness);
     const view = p ? partnerView(p.id, p.data) : null;
     // Эга 2026-12-03 «жиддий хато»: янги фойдаланувчида туман йўқ эди → ҳамма учун «очилмаган» чиқарди. Энди: формада танланган
     // туман (districtId) ёки профиль тумани; туман номаълум — null (клиент ёзув кўрсатмайди).
@@ -3449,7 +3471,14 @@ function attachSupermarket(exportsObj, deps) {
       legalStatuses: smPartners.LEGAL_STATUSES,
       state: smPartners.partnerAccessState(p && p.data),
       partner: view,
-      prefill: view ? null : smPartners.prefillFromWholesale(w && w.data),
+      // Бизнес объекти (завод/дўкон) маълумоти устун; бўш майдонлар — Улгуржи профилидан.
+      prefill: view ? null : (() => {
+        const ws = smPartners.prefillFromWholesale(w && w.data);
+        if (!biz) return ws;
+        const out = { ...ws };
+        for (const [k, v] of Object.entries(biz.prefill)) if (v !== '' && v != null) out[k] = v;
+        return { ...out, businessId: biz.id };
+      })(),
       supermarketOpen,
       rates: p ? smPartners.partnerRatesView(rates, p.id) : null,
     };
@@ -3473,6 +3502,11 @@ function attachSupermarket(exportsObj, deps) {
     const distSnap = await db.collection('geo_districts').doc(value.districtId).get();
     const regionId = distSnap.exists ? String((distSnap.data() || {}).regionId || '') : '';
     if (!regionId || regionId !== value.regionId) throw fail('invalid-argument', 'REGISTRATION_INVALID', { errors: ['DISTRICT_REGION_MISMATCH districtId'] });
+    // Бизнес объекти боғланиши (эга 2026-12-03): фақат ўзиники; бегонаси — рад.
+    if (value.businessId) {
+      const b = await db.collection('businesses').doc(value.businessId).get();
+      if (!b.exists || (b.data() || {}).ownerId !== uid) throw fail('invalid-argument', 'REGISTRATION_INVALID', { errors: ['BUSINESS_NOT_OWNER businessId'] });
+    }
     const [p, w] = await Promise.all([partnerDocOf(uid), wholesaleDocOf(uid)]);
     const sellerId = p ? p.id : (w ? w.id : uid); // таклиф калити мавжуд id'дан (эски таклифлар йўқолмасин)
     const ref = db.collection(PARTNERS).doc(sellerId);

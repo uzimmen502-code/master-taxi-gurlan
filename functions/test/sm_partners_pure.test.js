@@ -15,7 +15,7 @@ const check = (name, fn) => {
 
 const DEPS = ['food', 'household_chem'];
 const REG = () => ({
-  legalStatus: 'farm', companyName: 'Олтин Шоли ф/х', ownerName: 'Алиев Вали', regionId: 'xorazm', districtId: 'gurlan',
+  legalStatus: 'farm', stir: '305123456', companyName: 'Олтин Шоли ф/х', ownerName: 'Алиев Вали', regionId: 'xorazm', districtId: 'gurlan',
   address: 'Навбаҳор МФЙ, 5-уй', lat: 41.84, lng: 60.39, directions: ['food'],
 });
 

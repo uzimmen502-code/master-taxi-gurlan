@@ -121,7 +121,7 @@ function createContentSteps({ db, admin, deleteStoragePrefix }) {
           if (s.exists && (s.data() || {}).status !== 'deleted') {
             await ref.update({
               status: 'deleted', statusReason: '', deletedAt: FV.serverTimestamp(), updatedAt: FV.serverTimestamp(),
-              ownerName: FV.delete(), address: FV.delete(), lat: FV.delete(), lng: FV.delete(), phone: FV.delete(),
+              ownerName: FV.delete(), address: FV.delete(), lat: FV.delete(), lng: FV.delete(), phone: FV.delete(), stir: FV.delete(),
             });
             c.partners += 1;
           }
@@ -129,8 +129,8 @@ function createContentSteps({ db, admin, deleteStoragePrefix }) {
           const hist = await ref.collection('history').limit(500).get();
           for (const h of hist.docs) {
             const x = h.data() || {};
-            if (['ownerName', 'address', 'lat', 'lng', 'phone'].some((k) => k in x)) {
-              await h.ref.update({ ownerName: FV.delete(), address: FV.delete(), lat: FV.delete(), lng: FV.delete(), phone: FV.delete(), piiRedactedAt: FV.serverTimestamp() });
+            if (['ownerName', 'address', 'lat', 'lng', 'phone', 'stir'].some((k) => k in x)) {
+              await h.ref.update({ ownerName: FV.delete(), address: FV.delete(), lat: FV.delete(), lng: FV.delete(), phone: FV.delete(), stir: FV.delete(), piiRedactedAt: FV.serverTimestamp() });
               c.history = (c.history || 0) + 1;
             }
           }

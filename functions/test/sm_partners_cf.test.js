@@ -52,7 +52,7 @@ const ADDR = { districtId: 'gurlan', mahalla: 'Navoiy', street: 'Mustaqillik', h
 const ADDR_FAR = { ...ADDR, districtId: 'chilonzor', lat: 41.28, lng: 69.2 };
 const order = (rid, items, address = ADDR) => ({ clientRequestId: rid, items, address });
 const REG = (x = {}) => ({
-  legalStatus: 'farm', companyName: 'Олтин Шоли ф/х', ownerName: 'Алиев Вали', regionId: 'xorazm', districtId: 'gurlan',
+  legalStatus: 'farm', stir: '305123456', companyName: 'Олтин Шоли ф/х', ownerName: 'Алиев Вали', regionId: 'xorazm', districtId: 'gurlan',
   address: 'Навбаҳор МФЙ, 5-уй', lat: 41.84, lng: 60.39, directions: ['food'], ...x,
 });
 const register = (who, reg = REG(), v = PARTNER_OFFER_VERSION) => call('partnerRegisterSupermarket', { registration: reg, offerVersion: v, accept: true }, who);

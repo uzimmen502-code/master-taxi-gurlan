@@ -44,6 +44,8 @@ const qtyTiers = require('./restaurant_qty_tiers');
 const preorder = require('./restaurant_preorder');
 const moduleGate = require('./module_gate');
 const restaurantClose = require('./restaurant_close');
+// Ресторан ёпилганда вакансиялари (эга 2026-12-03) — бизнес объекти каскади билан ЯГОНА функция.
+const { closeEmployerVacancies } = require('./business_directory');
 
 /** `restaurantRegister` idempotentligi (C-2): mijoz kaliti va deterministik restoran id. */
 const REGISTER_REQUEST_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
@@ -862,6 +864,7 @@ function attachRestaurantOrders(exportsObj, deps) {
    * `RESTAURANT_HAS_ACTIVE_ORDERS` / `RESTAURANT_HAS_ACTIVE_BOOKINGS`, ҳеч нарса ёзилмайди. Юмшоқ: `status: closed`
    * (харидорга кўринмайди, тарих сақланади), `admin_audit`. Қайта чақирув — `changed: false` (21-банд).
    * Рад этилган (`rejected`) ресторан — `RESTAURANT_INVALID_TRANSITION`. Қайта очиш — фақат админ (жадвалда йўқ).
+   * Ресторан вакансиялари (`vacancy.employerKey == restaurant:{rid}`) — `completed` (эга 2026-12-03).
    */
   exportsObj.restaurantOwnerClose = functions.https.onCall(async (data, context) => {
     const t0 = Date.now();
@@ -893,7 +896,19 @@ function attachRestaurantOrders(exportsObj, deps) {
       });
       throw e;
     }
-    log('owner_close', { restaurantId, userId: uid, result: out.changed ? 'closed' : 'noop', from: out.from, durationMs: Date.now() - t0 });
+    // Ресторан вакансиялари (`restaurant:{rid}`, эга 2026-12-03) — `completed`. Ресторан ёпиқ бўлса ҲАР чақирувда
+    // юради: ярим қолган каскад қайта чақирувда тугайди (21-банд, идемпотент). Хато — клиентга (қайта уринади).
+    let vacancies;
+    try {
+      vacancies = await closeEmployerVacancies(db, admin, 'restaurant', restaurantId, 'employer_closed');
+    } catch (e) {
+      log('owner_close', { restaurantId, userId: uid, result: 'error', errorCode: 'VACANCY_CASCADE_FAILED', durationMs: Date.now() - t0 });
+      throw e;
+    }
+    log('owner_close', {
+      restaurantId, userId: uid, result: out.changed ? 'closed' : 'noop', from: out.from,
+      vacanciesClosed: vacancies.updated, durationMs: Date.now() - t0,
+    });
     return { ok: true, changed: out.changed, status: restaurantClose.CLOSED };
   });
 

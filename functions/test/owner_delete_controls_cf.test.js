@@ -5,8 +5,9 @@
  *   firebase emulators:exec --only firestore --project demo-owner-controls "node test/owner_delete_controls_cf.test.js"
  *
  * Қулфланади:
- *   - restaurantOwnerClose: эгалик, фаол буюртма/брон тўсиғи, юмшоқ `closed`, audit, идемпотент;
- *   - deleteMyBusiness: уланган ресторан бирга ёпилади ёки фаол буюртмада объект ҲАМ ўчмайди;
+ *   - restaurantOwnerClose: эгалик, фаол буюртма/брон тўсиғи, юмшоқ `closed`, audit, идемпотент; `restaurant:{rid}`
+ *     вакансиялари `completed` (12-03 давоми);
+ *   - deleteMyBusiness: уланган ресторан бирга ёпилади (вакансиялари ҳам) ёки фаол буюртмада объект ҲАМ ўчмайди;
  *   - businessProductsCascade: объект вакансиялари `completed`;
  *   - tutorSetMyProfileState / tutorDeleteMyProfile: карточка олинади/қайтади, audit, қайта рўйхат;
  *   - wholesaleSellerSetSelling: очиқ буюртма тўсиғи, маҳсулотлар яширилади/тикланади (таҳрирлангани — pending);
@@ -98,6 +99,39 @@ async function main() {
     assert.ok(!listed.docs.some((x) => x.id === 'rst_r1'), 'xaridor ro\'yxatida yo\'q');
   });
 
+  await check('R4 restaurantOwnerClose: `restaurant:{rid}` вакансиялари completed (employer_closed); блокланган/бошқа — ўзгармайди; қайта чақирув каскадни тугатади', async () => {
+    await seedRestaurant('rst_v1');
+    const vac = (id, status, key) => db.doc(`ads/${id}`).set({ type: 'work', status, authorPhone: OWNER, vacancy: { employerKey: key } });
+    await vac('rv_1', 'active', 'restaurant:rst_v1');
+    await vac('rv_2', 'pending', 'restaurant:rst_v1');
+    await vac('rv_3', 'blocked', 'restaurant:rst_v1');
+    await vac('rv_4', 'active', 'restaurant:rst_other');
+    await vac('rv_5', 'active', 'business:rst_v1');
+    // Тўсиқ бўлса — вакансиялар ҳам ўзгармайди.
+    await db.doc('orders/o_v1').set({ type: 'restaurant', restaurantId: 'rst_v1', restaurantStatus: 'accepted' });
+    await expectCode(call('restaurantOwnerClose', { restaurantId: 'rst_v1' }, OWNER), 'RESTAURANT_HAS_ACTIVE_ORDERS');
+    assert.strictEqual((await get('ads/rv_1')).status, 'active');
+    await db.doc('orders/o_v1').update({ restaurantStatus: 'delivered' });
+    // Бегона — вакансияларга тегилмайди.
+    await expectCode(call('restaurantOwnerClose', { restaurantId: 'rst_v1' }, STRANGER), 'NOT_RESTAURANT_OWNER');
+    assert.strictEqual((await get('ads/rv_1')).status, 'active');
+    const r = await call('restaurantOwnerClose', { restaurantId: 'rst_v1' }, OWNER);
+    assert.strictEqual(r.changed, true);
+    const v1 = await get('ads/rv_1');
+    assert.deepStrictEqual([v1.status, v1.closedReason], ['completed', 'employer_closed']);
+    assert.ok(v1.closedAt);
+    assert.strictEqual((await get('ads/rv_2')).status, 'completed');
+    assert.strictEqual((await get('ads/rv_3')).status, 'blocked');
+    assert.strictEqual((await get('ads/rv_4')).status, 'active');
+    assert.strictEqual((await get('ads/rv_5')).status, 'active');
+    // Ярим қолган каскад (масалан, хато): қайта чақирув changed:false, лекин вакансияни ёпади.
+    await vac('rv_6', 'inactive', 'restaurant:rst_v1');
+    const again = await call('restaurantOwnerClose', { restaurantId: 'rst_v1' }, OWNER);
+    assert.strictEqual(again.changed, false);
+    assert.strictEqual((await get('ads/rv_6')).status, 'completed');
+    assert.strictEqual((await audits('restaurant_owner_close')).filter((x) => x.target === 'rst_v1').length, 1);
+  });
+
   await check('R3 рад этилган ресторан — RESTAURANT_INVALID_TRANSITION; тўхтатилган (suspended) — ёпилади', async () => {
     await seedRestaurant('rst_rej', { status: 'rejected' });
     await expectCode(call('restaurantOwnerClose', { restaurantId: 'rst_rej' }, OWNER), 'RESTAURANT_INVALID_TRANSITION');
@@ -124,6 +158,19 @@ async function main() {
     assert.strictEqual(a.businessId, 'biz_b1');
     const again = await call('deleteMyBusiness', { businessId: 'biz_b1' }, OWNER);
     assert.strictEqual(again.deleted, false);
+  });
+
+  await check('B3 deleteMyBusiness: уланган ресторан ёпилса — унинг вакансиялари completed; жавоб шакли ўзгармаган', async () => {
+    await seedRestaurant('rst_b3');
+    await db.doc('businesses/biz_b3').set({ ownerId: OWNER, category: 'food', status: 'active', name: 'Kafe 3', restaurantId: 'rst_b3' });
+    await db.doc('ads/rb_1').set({ type: 'work', status: 'active', authorPhone: OWNER, vacancy: { employerKey: 'restaurant:rst_b3' } });
+    await db.doc('ads/rb_2').set({ type: 'work', status: 'active', authorPhone: OWNER, vacancy: { employerKey: 'restaurant:rst_x' } });
+    const r = await call('deleteMyBusiness', { businessId: 'biz_b3' }, OWNER);
+    assert.deepStrictEqual(Object.keys(r).sort(), ['deleted', 'ok', 'restaurantClosed']);
+    assert.deepStrictEqual([r.deleted, r.restaurantClosed], [true, true]);
+    const v = await get('ads/rb_1');
+    assert.deepStrictEqual([v.status, v.closedReason], ['completed', 'employer_closed']);
+    assert.strictEqual((await get('ads/rb_2')).status, 'active');
   });
 
   await check('B2 deleteMyBusiness: ресторансиз объект — аввалгидек; бегона — BUSINESS_NOT_OWNER', async () => {

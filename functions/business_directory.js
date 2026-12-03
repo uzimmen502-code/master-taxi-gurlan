@@ -303,6 +303,24 @@ async function patchPaged(db, admin, query, patchOf) {
   return { scanned, updated };
 }
 
+/** Иш берувчиси йўқолганда ёпиладиган вакансия ҳолатлари (блокланган/ёпилган — тегилмайди). */
+const VACANCY_OPEN_STATUSES = Object.freeze(['active', 'pending', 'inactive']);
+
+/**
+ * Иш берувчи вакансияларини ёпади (эга 2026-12-03): `vacancy.employerKey == <kind>:<id>` эълонлари `completed`
+ * («ёпилган»; эгаси «Менинг эълонларим»да кўради, админ қайта очиши мумкин). Ўчирилмайди. Идемпотент: фақат ҳали
+ * ёпилмаганлари ёзилади, қайта чақирув ярим қолган ишни тугатади. `reason` — `closedReason`
+ * ('employer_deleted' — объект ўчди, 'employer_closed' — ресторан ёпилди).
+ */
+async function closeEmployerVacancies(db, admin, kind, id, reason) {
+  const key = employerKeyOf(kind, id);
+  if (!key) return { scanned: 0, updated: 0 };
+  const FV = admin.firestore.FieldValue;
+  return patchPaged(db, admin, db.collection('ads').where('vacancy.employerKey', '==', key),
+    (x) => (VACANCY_OPEN_STATUSES.includes(String(x.status || ''))
+      ? { status: 'completed', closedReason: reason, closedAt: FV.serverTimestamp() } : null));
+}
+
 /** Эга телефонининг Firestore'да учрайдиган ёзувлари (`998…`, 9 рақам, `+998…`) — `in` сўрови учун. */
 function phoneVariants(phone12) {
   return [phone12, phone12.slice(3), `+${phone12}`];
@@ -573,7 +591,8 @@ function attachBusinessDirectory(exportsObj, deps) {
    * Уланган ресторан бўлими (`restaurantId`, linkBusinessRestaurant) — эга 2026-12-03: объект билан БИРГА ёпилади
    * (`restaurant_close.js`, `status: closed`, audit). Ресторанда фаол буюртма/брон бўлса — ОБЪЕКТ ҲАМ ЎЧМАЙДИ
    * (`RESTAURANT_HAS_ACTIVE_ORDERS` / `RESTAURANT_HAS_ACTIVE_BOOKINGS`): аввал буюртмалар тугасин.
-   * Вакансиялар (`vacancy.employerKey == business:{id}`) — `businessProductsCascade` триггерида ёпилади.
+   * Вакансиялар (`vacancy.employerKey == business:{id}`) — `businessProductsCascade` триггерида ёпилади; ресторан
+   * шу ерда ёпилса — унинг `restaurant:{rid}` вакансиялари ҳам (`closeEmployerVacancies`, эга 2026-12-03).
    */
   exportsObj.deleteMyBusiness = functions.https.onCall(async (data, context) => {
     const started = Date.now();
@@ -609,18 +628,30 @@ function attachBusinessDirectory(exportsObj, deps) {
           }).changed;
         }
         t.delete(ref);
-        return { deleted: true, restaurantClosed };
+        return { deleted: true, restaurantClosed, closedRestaurantId: restaurantClosed ? rid : '' };
       });
     } catch (e) {
       log({ action: 'deleteMyBusiness', userId: uid, businessId: ref.id, result: 'error',
         errorCode: (e && e.details && e.details.code) || 'INTERNAL', durationMs: Date.now() - started });
       throw e;
     }
+    // Ёпилган ресторан вакансиялари (эга 2026-12-03, `restaurant:{rid}`) — транзакциядан кейин. Объект аллақачон
+    // ўчди (қайта чақирув бу ерга етмайди): хато логга `VACANCY_CASCADE_FAILED`; эга `restaurantOwnerClose`ни
+    // қайта чақирса ҳам каскад юради (идемпотент).
+    let vacanciesClosed = 0;
+    if (out.closedRestaurantId) {
+      try {
+        vacanciesClosed = (await closeEmployerVacancies(db, admin, 'restaurant', out.closedRestaurantId, 'employer_closed')).updated;
+      } catch (e) {
+        log({ action: 'deleteMyBusiness', userId: uid, businessId: ref.id, result: 'error', errorCode: 'VACANCY_CASCADE_FAILED',
+          message: String((e && e.message) || e).slice(0, 200) });
+      }
+    }
     log({
       action: 'deleteMyBusiness', userId: uid, businessId: ref.id, result: out.deleted ? 'deleted' : 'noop',
-      restaurantClosed: out.restaurantClosed, durationMs: Date.now() - started,
+      restaurantClosed: out.restaurantClosed, vacanciesClosed, durationMs: Date.now() - started,
     });
-    return { ok: true, ...out };
+    return { ok: true, deleted: out.deleted, restaurantClosed: out.restaurantClosed };
   });
 
   /**
@@ -922,12 +953,8 @@ function attachBusinessDirectory(exportsObj, deps) {
         const orphans = await patchPaged(db, admin, db.collection(COLLECTION).where('branchOf', '==', businessId),
           () => ({ branchOf: FV.delete(), updatedAt: FV.serverTimestamp() }));
         out.branchesDetached = orphans.updated;
-        // Объект вакансиялари (эга 2026-12-03): иш берувчи йўқ — эълон `completed` («ёпилган»; эгаси «Менинг
-        // эълонларим»да кўради, админ қайта очиши мумкин). Ўчирилмайди. Идемпотент: фақат ҳали ёпилмаганлари.
-        const vac = await patchPaged(db, admin,
-          db.collection('ads').where('vacancy.employerKey', '==', employerKeyOf('business', businessId)),
-          (x) => (['active', 'pending', 'inactive'].includes(String(x.status || ''))
-            ? { status: 'completed', closedReason: 'employer_deleted', closedAt: FV.serverTimestamp() } : null));
+        // Объект вакансиялари (эга 2026-12-03): иш берувчи йўқ — эълон `completed` ([closeEmployerVacancies]).
+        const vac = await closeEmployerVacancies(db, admin, 'business', businessId, 'employer_deleted');
         out.vacanciesClosed = vac.updated;
         log({ action: 'businessProductsCascade', businessId, result: out.updated ? 'deleted_products' : 'noop', ...out, durationMs: Date.now() - t0 });
       } catch (e) {
@@ -1117,5 +1144,5 @@ function attachBusinessDirectory(exportsObj, deps) {
 module.exports = {
   attachBusinessDirectory, normalizeInput, changedKeys, CATEGORIES, LEGACY_CATEGORIES, categoryOf, LIMITS, BOUNDS, EDITABLE, PRODUCT_LIMITS,
   cascadeBusinessProducts, cascadeBusinessBlock, cascadeShopBlock, visibleFields, PARENT_SHOP, parentOfBusiness,
-  COMPLAINT_TYPE, COMPLAINT_DAILY_LIMIT, patchPaged,
+  COMPLAINT_TYPE, COMPLAINT_DAILY_LIMIT, patchPaged, closeEmployerVacancies, VACANCY_OPEN_STATUSES,
 };

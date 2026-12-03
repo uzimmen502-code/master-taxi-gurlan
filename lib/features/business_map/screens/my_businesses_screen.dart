@@ -167,7 +167,8 @@ class _MyBusinessesScreenState extends State<MyBusinessesScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(context.tr('bizmap_delete_title')),
-        content: Text(b.name),
+        // Уланган ресторан бўлими объект билан бирга ёпилади (эга 2026-12-03) — эгага олдиндан айтилади.
+        content: Text(b.hasRestaurant ? '${b.name}\n\n${context.tr('bizmap_delete_rest_note')}' : b.name),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(context.tr('cancel'))),
           TextButton(
@@ -184,12 +185,10 @@ class _MyBusinessesScreenState extends State<MyBusinessesScreen> {
       ScaffoldMessenger.maybeOf(context)
           ?.showSnackBar(SnackBar(content: Text(context.tr('bizmap_deleted'))));
     } catch (e) {
-      // `deleteMyBusiness`: блокланган объект — `BUSINESS_BLOCKED`; қолгани — умумий хабар (хом хато йўқ).
-      final code = BusinessRepository.errorCode(e);
+      // `deleteMyBusiness` коди → матн ([BusinessRepository.deleteErrorKey]; хом хато йўқ).
+      final key = BusinessRepository.deleteErrorKey(e);
       if (!mounted) return;
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
-        content: Text(context.tr(code == 'BUSINESS_BLOCKED' ? 'bizmap_delete_blocked' : 'bizmap_err_generic')),
-      ));
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(context.tr(key))));
     }
   }
 

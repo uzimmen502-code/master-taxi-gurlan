@@ -292,6 +292,19 @@ class OilChangeRepository {
     return ref.id;
   }
 
+  /// Бронни бекор қилиш мумкинми (эга 2026-12-03): фақат `new` — сервис ҳали қабул қилмаган (account_deletion
+  /// `ACTIVE.oilBooking` билан бир хил). Rules эгага `status: cancelled` ёзишга рухсат беради.
+  static bool canCancel(OilBooking b) => b.status == 'new';
+
+  /// Эга ўз бронини бекор қилади — rules: ФАҚАТ `status` + `updatedAt`, қиймат `cancelled`.
+  Future<void> cancelBooking(String bookingId) async {
+    if (bookingId.isEmpty) return;
+    await _db.collection('oil_change_bookings').doc(bookingId).update({
+      'status': 'cancelled',
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
   Stream<List<OilBooking>> watchMyBookings(String uid) {
     final id = canonicalPhoneId(uid);
     return _db

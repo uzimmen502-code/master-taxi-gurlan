@@ -346,6 +346,22 @@ class JobsRepository {
     await _ads.doc(adId).update(updates);
   }
 
+  /// Муаллиф ўз эълонини яширади / қайта кўрсатади (эга 2026-12-03). Rules `adOwnerPatchOk`: ФАҚАТ
+  /// `active` ↔ `inactive` (модерациядаги/блокланган/ёпилган эълонга тегилмайди). Умумий рўйхатлар
+  /// `status == active` сўрайди — яширилган эълон кўринмайди.
+  Future<void> setAdHiddenByOwner({
+    required String adId,
+    required String callerPhone,
+    required bool hidden,
+  }) async {
+    final snap = await _ads.doc(adId).get();
+    if (!snap.exists) throw StateError('Эълон топилмади');
+    final ad = JobAd.fromDoc(snap);
+    _assertOwner(ad, callerPhone);
+    if (!JobAd.ownerCanToggleHidden(ad.status)) throw StateError('Ҳолатни ўзгартириб бўлмайди');
+    await _ads.doc(adId).update({'status': hidden ? JobAd.statusHidden : 'active'});
+  }
+
   /// Муаллиф ўз эълони (ўчириш).
   Future<void> deleteAdByOwner({
     required String adId,

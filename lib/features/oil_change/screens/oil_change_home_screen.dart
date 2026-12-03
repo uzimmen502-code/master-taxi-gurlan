@@ -188,6 +188,74 @@ class _OilChangeHomeScreenState extends State<OilChangeHomeScreen> {
     );
   }
 
+  /// Эганинг фаол (`new`) бронлари — бекор қилиш тугмаси билан (эга 2026-12-03). Йўқ бўлса — ҳеч нарса.
+  Stream<List<OilBooking>>? _bookings;
+
+  Widget _myActiveBookings() {
+    final stream = _bookings ??= _repo.watchMyBookings(_uid);
+    return StreamBuilder<List<OilBooking>>(
+      stream: stream,
+      builder: (context, snap) {
+        final list = (snap.data ?? const <OilBooking>[]).where(OilChangeRepository.canCancel).toList();
+        if (list.isEmpty) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _sectionTitle(context.tr('oil_my_bookings')),
+              for (final b in list)
+                Card(
+                  key: ValueKey('oil_booking_${b.id}'),
+                  child: ListTile(
+                    title: Text(b.serviceName.isNotEmpty ? b.serviceName : b.packageName),
+                    subtitle: Text(
+                      '${b.packageName.isNotEmpty ? '${b.packageName} · ' : ''}'
+                      '${b.slotAt.day.toString().padLeft(2, '0')}.${b.slotAt.month.toString().padLeft(2, '0')} '
+                      '${b.slotAt.hour.toString().padLeft(2, '0')}:${b.slotAt.minute.toString().padLeft(2, '0')}',
+                    ),
+                    trailing: TextButton(
+                      key: ValueKey('oil_booking_cancel_${b.id}'),
+                      onPressed: () => _cancelBooking(b),
+                      child: Text(context.tr('oil_booking_cancel'), style: const TextStyle(color: Colors.red)),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _cancelBooking(OilBooking b) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(ctx.tr('oil_booking_cancel_title')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(ctx.tr('no'))),
+          TextButton(
+            key: const ValueKey('oil_booking_cancel_confirm'),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(ctx.tr('oil_booking_cancel'), style: const TextStyle(color: Colors.red)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final doneText = context.tr('oil_booking_cancelled');
+    final errText = context.tr('oil_booking_cancel_failed');
+    try {
+      await _repo.cancelBooking(b.id);
+      messenger.showSnackBar(SnackBar(content: Text(doneText)));
+    } catch (e) {
+      debugPrint('[OilChange] OIL_BOOKING_CANCEL_FAILED: $e');
+      messenger.showSnackBar(SnackBar(content: Text(errText), backgroundColor: Colors.red));
+    }
+  }
+
   Widget _hub(
     OilVehicle selected,
     List<OilVehicle> vehicles,
@@ -224,6 +292,7 @@ class _OilChangeHomeScreenState extends State<OilChangeHomeScreen> {
           ),
           const SizedBox(height: 12),
         ],
+        _myActiveBookings(),
         _carBlock(selected),
         const SizedBox(height: 16),
         _doctorOilSectionTitle(),

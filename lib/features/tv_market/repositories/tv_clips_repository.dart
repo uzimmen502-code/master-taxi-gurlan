@@ -904,6 +904,13 @@ class TvClipsRepository {
     });
   }
 
+  /// Муаллиф ўз изоҳини ўчиради (эга 2026-12-03; rules: `comments` delete — муаллиф ёки админ).
+  /// `commentCount` КАМАЙТИРИЛМАЙДИ: rules клиентга фақат +1 га рухсат беради (ҳисоблагич тахминий қолади).
+  Future<void> deleteComment({required String clipId, required String commentId}) async {
+    if (clipId.isEmpty || commentId.isEmpty) return;
+    await _col.doc(clipId).collection('comments').doc(commentId).delete();
+  }
+
   Future<Set<String>> savedClipIds(String userId) async {
     if (userId.isEmpty) return {};
     final snap = await _db

@@ -81,7 +81,12 @@ class WholesaleSeller {
     this.cardLast4 = '',
     this.chinaSellerType = '',
     this.selfDelivery = WholesaleSelfDeliverySettings.off,
+    this.sellingPaused = false,
   });
+
+  /// «Сотишни тўхтатиш» (эга 2026-12-03): фақат сервер ёзади (`wholesaleSellerSetSelling`); тўхтатилганда
+  /// маҳсулотлар харидорга кўринмайди, янги маҳсулот қўшиб бўлмайди. Майдон йўқ (эски) — сотмоқда.
+  final bool sellingPaused;
 
   /// S4: ўз етказиши созламаси (йўқ — ўчиқ).
   final WholesaleSelfDeliverySettings selfDelivery;
@@ -211,6 +216,7 @@ class WholesaleSeller {
       cardLast4: (d['cardLast4'] as String?)?.trim() ?? '',
       chinaSellerType: (d['chinaSellerType'] as String?)?.trim() ?? '',
       selfDelivery: WholesaleSelfDeliverySettings.fromMap(d['selfDelivery']),
+      sellingPaused: d['sellingPaused'] == true,
     );
   }
 

@@ -12,21 +12,45 @@ import '../data/restaurants_repository.dart';
 import '../domain/menu_category_choice.dart';
 import '../domain/menu_category_suggestions.dart';
 import '../domain/restaurant_models.dart';
+import '../services/restaurant_storage_service.dart';
 import '../widgets/restaurant_checkout_sheet.dart' show restaurantsErrorText;
 import 'menu_category_dialog.dart';
 import 'menu_item_form_screen.dart';
 
+/// Таом ўчирилгач унинг расмини Storage'дан ўчириш керакми (соф, эга 2026-12-03): фақат шу ресторан папкаси
+/// (`restaurant_images/{rid}/…`) ва бошқа ҳеч бир таом шу расмни ишлатмаса. Бегона/ташқи URL — тегилмайди.
+bool shouldDeleteDishPhoto(MenuItem item, {required String rid, required List<MenuItem> all}) {
+  final url = item.photoUrl.trim();
+  if (url.isEmpty || rid.isEmpty) return false;
+  final Uri u;
+  try {
+    u = Uri.parse(url);
+  } catch (_) {
+    return false;
+  }
+  if (u.host != 'firebasestorage.googleapis.com') return false;
+  final m = RegExp(r'^/v0/b/[^/]+/o/(.+)$').firstMatch(u.path);
+  if (m == null) return false;
+  final parts = Uri.decodeComponent(m.group(1)!).split('/');
+  if (parts.length != 3 || parts[0] != 'restaurant_images' || parts[1] != rid || parts[2].isEmpty) return false;
+  return !all.any((x) => x.id != item.id && x.photoUrl.trim() == url);
+}
+
 class MerchantMenuTab extends StatefulWidget {
-  const MerchantMenuTab({super.key, required this.restaurant, required this.repository});
+  const MerchantMenuTab({super.key, required this.restaurant, required this.repository, this.storage});
 
   final Restaurant restaurant;
   final RestaurantsRepository repository;
+
+  /// Тест учун (сукут — [RestaurantStorageService]).
+  final RestaurantStorageService? storage;
 
   @override
   State<MerchantMenuTab> createState() => _MerchantMenuTabState();
 }
 
 class _MerchantMenuTabState extends State<MerchantMenuTab> {
+  late final RestaurantStorageService _storage = widget.storage ?? RestaurantStorageService();
   String? _selectedCategory; // null — барчаси
 
   String get _rid => widget.restaurant.id;
@@ -260,7 +284,17 @@ class _MerchantMenuTabState extends State<MerchantMenuTab> {
                             },
                             onDelete: () async {
                               if (await _confirm(context.tr('restaurants_m_delete_confirm'))) {
-                                await _guard(() => widget.repository.deleteMenuItem(_rid, items[i].id));
+                                final item = items[i];
+                                final all = itemSnap.data ?? const <MenuItem>[];
+                                var deleted = false;
+                                await _guard(() async {
+                                  await widget.repository.deleteMenuItem(_rid, item.id);
+                                  deleted = true;
+                                });
+                                // Таом расми Storage'дан (эга 2026-12-03): ҳужжат ўчгандан КЕЙИН, best-effort.
+                                if (deleted && shouldDeleteDishPhoto(item, rid: _rid, all: all)) {
+                                  await _storage.deleteByUrl(item.photoUrl.trim());
+                                }
                               }
                             },
                           ),

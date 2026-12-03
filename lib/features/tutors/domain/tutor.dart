@@ -190,6 +190,8 @@ class TutorProfile {
     this.phone = '',
     this.telegramRaw = '',
     this.adminHidden = false,
+    this.ownerHidden = false,
+    this.ownerDeleted = false,
     this.listed = true,
     this.freeUntil,
     this.paidUntil,
@@ -200,6 +202,10 @@ class TutorProfile {
   final String phone;
   final String telegramRaw;
   final bool adminHidden;
+
+  /// Эганинг ўз танлови (`ownerState`, эга 2026-12-03): вақтинча яширган / ўчирган. Майдон йўқ (эски) — фаол.
+  final bool ownerHidden;
+  final bool ownerDeleted;
   final bool listed;
   final DateTime? freeUntil;
   final DateTime? paidUntil;
@@ -232,6 +238,8 @@ class TutorProfile {
       phone: _s(d['phone']),
       telegramRaw: card.telegram?.url ?? '',
       adminHidden: d['adminState'] == 'hidden',
+      ownerHidden: d['ownerState'] == 'hidden',
+      ownerDeleted: d['ownerState'] == 'deleted',
       listed: d['listed'] != false,
       freeUntil: _date(d['freeUntil']),
       paidUntil: _date(d['paidUntil']),

@@ -137,8 +137,16 @@ class JobAd {
   final String address;
   final bool isUrgent;
 
-  /// `pending` | `active` | `completed` | `blocked`.
+  /// `pending` | `active` | `completed` | `blocked` | `inactive` (эга ўзи яширган, эга 2026-12-03).
   final String status;
+
+  /// Эга яширган эълон ҳолати (rules `adOwnerPatchOk`: эга фақат `active` ↔ `inactive`).
+  static const statusHidden = 'inactive';
+
+  /// Эга яшириш/кўрсатиш тугмасини кўрадими — фақат фаол ёки ўзи яширган эълонда.
+  static bool ownerCanToggleHidden(String status) => status == 'active' || status == statusHidden;
+
+  bool get isHiddenByOwner => status == statusHidden;
   final DateTime? expiresAt;
   final DateTime? createdAt;
   final DateTime? editedAt;

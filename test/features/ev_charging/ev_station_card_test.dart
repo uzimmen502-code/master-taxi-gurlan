@@ -119,4 +119,60 @@ void main() {
     await _pump(tester, _station());
     expect(find.textContaining('ev_card_official_listing'), findsNothing);
   });
+  group('Эга станцияни ўчиради (эга 2026-12-03)', () {
+    Future<void> pumpOwner(WidgetTester tester, Future<void> Function()? onDelete) => tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (ctx) => TextButton(
+                  onPressed: () => showModalBottomSheet<void>(
+                    context: ctx,
+                    builder: (_) => SingleChildScrollView(
+                      child: EvStationCard(
+                        station: _station(listingType: 'paid'),
+                        distanceKm: null,
+                        onNavigate: () {},
+                        onOwnerDelete: onDelete,
+                      ),
+                    ),
+                  ),
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        );
+
+    testWidgets('эга эмас — тугма йўқ', (tester) async {
+      await _pump(tester, _station());
+      expect(find.byKey(const ValueKey('ev_station_owner_delete')), findsNothing);
+    });
+
+    testWidgets('эга — тасдиқ матни (пул қайтмайди) → ўчирилади, варақ ёпилади', (tester) async {
+      var calls = 0;
+      await pumpOwner(tester, () async => calls++);
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ev_station_owner_delete')));
+      await tester.pumpAndSettle();
+      expect(find.text('ev_owner_delete_body'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('ev_station_owner_delete_confirm')));
+      await tester.pumpAndSettle();
+      expect(calls, 1);
+      expect(find.byType(EvStationCard), findsNothing);
+      expect(find.text('ev_owner_deleted'), findsOneWidget);
+    });
+
+    testWidgets('эга — хато бўлса варақ қолади ва хато матни', (tester) async {
+      await pumpOwner(tester, () async => throw StateError('x'));
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ev_station_owner_delete')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ev_station_owner_delete_confirm')));
+      await tester.pumpAndSettle();
+      expect(find.byType(EvStationCard), findsOneWidget);
+      expect(find.text('ev_owner_delete_failed'), findsOneWidget);
+    });
+  });
 }

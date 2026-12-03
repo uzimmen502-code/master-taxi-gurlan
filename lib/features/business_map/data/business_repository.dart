@@ -250,4 +250,20 @@ class BusinessRepository {
     debugPrint('[BusinessRepository] $e');
     return '';
   }
+
+  /// `deleteMyBusiness` хатоси → матн калити (эга 2026-12-03): блок; уланган ресторанда тугалланмаган
+  /// буюртма/брон бўлса объект ҲАМ ўчмайди; қолгани — умумий хабар (хом хато йўқ). «Менинг бизнесим» ва
+  /// завод бошқаруви экрани учун ЯГОНА манба.
+  static String deleteErrorKey(Object e) {
+    switch (errorCode(e)) {
+      case 'BUSINESS_BLOCKED':
+        return 'bizmap_delete_blocked';
+      case 'RESTAURANT_HAS_ACTIVE_ORDERS':
+        return 'bizmap_delete_rest_active_orders';
+      case 'RESTAURANT_HAS_ACTIVE_BOOKINGS':
+        return 'bizmap_delete_rest_active_bookings';
+      default:
+        return 'bizmap_err_generic';
+    }
+  }
 }

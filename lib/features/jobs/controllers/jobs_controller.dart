@@ -336,6 +336,19 @@ class JobsController extends ChangeNotifier {
     }
   }
 
+  /// Эга эълонини яширади / қайта кўрсатади (эга 2026-12-03; rules: фақат active ↔ inactive).
+  Future<({bool success, String? error})> setHidden(JobAd ad, {required bool hidden}) async {
+    await ensureReady();
+    if (phoneDigits(userPhone).length < 9) return (success: false, error: 'jobs_err_phone');
+    try {
+      await _repo.setAdHiddenByOwner(adId: ad.id, callerPhone: userPhone, hidden: hidden);
+      return (success: true, error: null);
+    } catch (e) {
+      debugPrint('[Jobs] setHidden: $e');
+      return (success: false, error: 'jobs_err_generic');
+    }
+  }
+
   Future<({bool success, String? error})> submitComplaint({
     required String adId,
     required String reason,

@@ -204,6 +204,10 @@ class _EvChargingMapViewState extends State<_EvChargingMapView>
                   station.id,
                   busy: busy,
                 ),
+        // Эга ўз станциясини ўчиради (эга 2026-12-03); бошқаларда тугма йўқ.
+        onOwnerDelete: context.read<EvStationRepository>().isOwnStation(station)
+            ? () => context.read<EvStationRepository>().ownerDeleteStation(station.id)
+            : null,
         onNavigate: () {
           Navigator.pop(context);
           openMapsNavigation(lat: station.latitude, lng: station.longitude);

@@ -36,6 +36,7 @@ import '../widgets/wholesale_empty_market.dart';
 import '../widgets/wholesale_field_error.dart';
 import '../widgets/wholesale_order_entries.dart';
 import '../widgets/wholesale_product_card.dart';
+import '../widgets/wholesale_selling_toggle.dart';
 import '../widgets/wholesale_stream_builder.dart';
 import '../utils/wholesale_store.dart';
 import '../widgets/wholesale_sellers_list.dart';
@@ -787,7 +788,11 @@ class _MyProductsView extends StatelessWidget {
       floatingActionButton: FloatingActionButton.extended(
         // Жўнатиш манзили МАЖБУРИЙ (D-GEO-14): усиз товар қўшиб бўлмайди
         // (rules ҳам рад этади) — аввал манзил ойнаси.
-        onPressed: () => seller.hasShipFrom
+        onPressed: () => seller.sellingPaused
+            // Сотиш тўхтатилган — янги маҳсулот йўқ (rules ҳам рад этади); аввал «Сотишни қайта бошлаш».
+            ? ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text(context.tr('wholesale_selling_paused_add_hint'))))
+            : seller.hasShipFrom
             ? Navigator.push(
                 context,
                 MaterialPageRoute(
@@ -808,6 +813,8 @@ class _MyProductsView extends StatelessWidget {
               // S4: «Ўзим етказаман» (эга, 2026-11-13/14).
               selfDelivery: seller.selfDelivery,
             ),
+          // «Сотишни тўхтатиш / қайта бошлаш» (эга 2026-12-03) — тасдиқланган сотувчи.
+          if (seller.isApproved) WholesaleSellingToggleTile(seller: seller),
           // Эски сотувчи (У1 дан олдин рўйхатдан ўтган) — жўнатиш манзили
           // йўқ: етказиш ҳақи ҳисобланмайди, шунинг учун эслатиб турамиз.
           if (!seller.hasShipFrom)
@@ -1044,6 +1051,7 @@ class _MyProductsView extends StatelessWidget {
   ) async {
     final messenger = ScaffoldMessenger.of(context);
     final deletedText = context.tr('wholesale_deleted');
+    final failedText = context.tr('wholesale_delete_failed');
     final ok = await showDialog<bool>(
       context: context,
       builder: (dialogCtx) => AlertDialog(
@@ -1067,11 +1075,23 @@ class _MyProductsView extends StatelessWidget {
       ),
     );
     if (ok != true) return;
-    await repo.delete(p.id);
+    // Хато фойдаланувчига кўрсатилади (эга 2026-12-03): аввал `repo.delete` хатоси жим ютилар, сотувчи
+    // маҳсулот ўчди деб ўйларди. Матн уч тилда (`wholesale_delete_failed`), ички сабаб — фақат логда.
+    try {
+      await repo.delete(p.id);
+    } catch (e) {
+      debugPrint('[Wholesale] WHOLESALE_PRODUCT_DELETE_FAILED: $e');
+      messenger.showSnackBar(SnackBar(backgroundColor: AppColors.error, content: Text(failedText)));
+      return;
+    }
     // Расмлар ҳужжатдан КЕЙИН ўчирилади: Storage хатоси эълоннинг
     // ўчишига тўсқинлик қилмасин.
     if (p.imageUrls.isNotEmpty) {
-      await WholesaleStorageService().deleteImages(p.imageUrls);
+      try {
+        await WholesaleStorageService().deleteImages(p.imageUrls);
+      } catch (e) {
+        debugPrint('[Wholesale] WHOLESALE_IMAGE_DELETE_FAILED: $e');
+      }
     }
     messenger.showSnackBar(SnackBar(content: Text(deletedText)));
   }

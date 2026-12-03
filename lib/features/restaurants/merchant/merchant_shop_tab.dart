@@ -38,6 +38,7 @@ class _MerchantShopTabState extends State<MerchantShopTab> {
   bool _dirty = false;
   bool _saving = false;
   bool _uploading = false;
+  bool _closing = false;
 
   Restaurant get _r => widget.restaurant;
 
@@ -251,8 +252,54 @@ class _MerchantShopTabState extends State<MerchantShopTab> {
               ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
               : Text(context.tr('restaurants_m_save'), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
         ),
+        if (_r.status != 'closed') ...[
+          const SizedBox(height: 24),
+          OutlinedButton.icon(
+            key: const ValueKey('restaurant_owner_close'),
+            onPressed: _closing ? null : _closeRestaurant,
+            icon: const Icon(Icons.store_mall_directory_outlined),
+            label: Text(context.tr('restaurants_m_close')),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: Colors.red.shade700,
+              side: BorderSide(color: Colors.red.shade300),
+              padding: const EdgeInsets.symmetric(vertical: 12),
+            ),
+          ),
+        ],
       ],
     );
+  }
+
+  /// «Ресторанни ёпиш» (эга 2026-12-03): тасдиқ → `restaurantOwnerClose`. Фаол буюртма бўлса сервер рад этади
+  /// (матн — `restaurants_err_<код>`). Ёпилгач харидорга кўринмайди, буюртмалар тарихи сақланади.
+  Future<void> _closeRestaurant() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(ctx.tr('restaurants_m_close_title')),
+        content: Text(ctx.tr('restaurants_m_close_body')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(ctx.tr('cancel'))),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(ctx.tr('restaurants_m_close_confirm'), style: TextStyle(color: Colors.red.shade700)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _closing = true);
+    try {
+      await widget.repository.ownerClose(_r.id);
+      if (!mounted) return;
+      final navigator = Navigator.of(context);
+      _snack(key: 'restaurants_m_closed_done');
+      await navigator.maybePop();
+    } catch (e) {
+      _snack(error: e);
+    } finally {
+      if (mounted) setState(() => _closing = false);
+    }
   }
 }
 

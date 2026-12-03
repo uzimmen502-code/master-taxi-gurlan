@@ -20,11 +20,15 @@ class EvStationCard extends StatelessWidget {
     required this.distanceKm,
     required this.onNavigate,
     this.onSetOccupancy,
+    this.onOwnerDelete,
   });
 
   final EvChargingStation station;
   final double? distanceKm;
   final VoidCallback onNavigate;
+
+  /// Эга ўз станциясини ўчиради (эга 2026-12-03). `null` — тугма йўқ (эга эмас).
+  final Future<void> Function()? onOwnerDelete;
 
   /// «Ҳозир банд / бўш» — жамоа хабари. `null` бўлса тугмалар йўқ.
   final Future<void> Function({required bool busy})? onSetOccupancy;
@@ -159,10 +163,53 @@ class EvStationCard extends StatelessWidget {
                 ),
               ),
             ),
+            if (onOwnerDelete != null) ...[
+              const SizedBox(height: 8),
+              Center(
+                child: TextButton.icon(
+                  key: const ValueKey('ev_station_owner_delete'),
+                  onPressed: () => _confirmOwnerDelete(context),
+                  icon: const Icon(Icons.delete_outline_rounded, color: Colors.red),
+                  label: Text(context.tr('ev_owner_delete'), style: const TextStyle(color: Colors.red)),
+                ),
+              ),
+            ],
           ],
         ),
       ),
     );
+  }
+
+  /// Тасдиқ: харитадан йўқолади, тўланган пул ҚАЙТАРИЛМАЙДИ (эга шарти) — матнда очиқ айтилади.
+  Future<void> _confirmOwnerDelete(BuildContext context) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(ctx.tr('ev_owner_delete_title')),
+        content: Text(ctx.tr('ev_owner_delete_body')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(ctx.tr('cancel'))),
+          TextButton(
+            key: const ValueKey('ev_station_owner_delete_confirm'),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(ctx.tr('delete'), style: const TextStyle(color: Colors.red)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final navigator = Navigator.of(context);
+    final doneText = context.tr('ev_owner_deleted');
+    final errText = context.tr('ev_owner_delete_failed');
+    try {
+      await onOwnerDelete!();
+      if (navigator.canPop()) navigator.pop();
+      messenger?.showSnackBar(SnackBar(content: Text(doneText)));
+    } catch (e) {
+      debugPrint('[EvStationCard] EV_STATION_OWNER_DELETE_FAILED: $e');
+      messenger?.showSnackBar(SnackBar(content: Text(errText), backgroundColor: Colors.red));
+    }
   }
 
   Widget _line(String emoji, String text) => Padding(

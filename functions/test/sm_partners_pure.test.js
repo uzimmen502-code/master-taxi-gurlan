@@ -180,8 +180,8 @@ check('P18 ҳамкорга кўриниш: фақат ўз қаторлари, 
 });
 
 check('P19 авто/мануал: сукут — авто; мануалда ҳаммаси тайёр — ready ЭМАС, needsDispatcher', () => {
-  assert.deepStrictEqual(P.partnerFlowOf(null), { autoReady: true, version: 0 });
-  assert.deepStrictEqual(P.partnerFlowOf({ autoReady: false, version: 3 }), { autoReady: false, version: 3 });
+  assert.deepStrictEqual(P.partnerFlowOf(null), { autoReady: true, lowStockPct: 20, version: 0 });
+  assert.deepStrictEqual(P.partnerFlowOf({ autoReady: false, version: 3, lowStockPct: 30 }), { autoReady: false, lowStockPct: 30, version: 3 });
   assert.strictEqual(P.partnerFlowOf({ autoReady: 'false' }).autoReady, true, 'фақат аниқ false ўчиради');
   const one = { status: 'new', smParts: [{ partnerKey: 'ka', productIds: ['x'] }] };
   const m = P.planPartReady(one, 'ka', 1, { autoReady: false });
@@ -198,6 +198,21 @@ check('P20 ўз қатори: етишмовчилик кутилса — LINE_S
   assert.strictEqual(P.planPartReady({ ...base, smShortagePending: true, items: [] }, 'ka', 1).nextStatus, 'accepted', 'бошқа қаторда етишмовчилик — авто йўқ');
   const v = P.partnerOrderView('o1', { ...base, items: [{ productId: 'w1', name: 'Картошка', weighed: true, qty: 2, qtyStep: 0.5 }] }, 'ka', () => 0);
   assert.deepStrictEqual([v.lines[0].maxQty, v.lines[0].actualQty, v.lines[0].shortage], [2.2, null, null]);
+});
+
+check('P21 қолдиқ ўзгариши: 20 % чегарадан пастга ўтди — lowStock (бир марта); 0 — outOfStock; 0 → бор — backInStock; намуна/тўхтатилган — йўқ', () => {
+  const p = { smGroupId: 'rice', smPartnerKey: 'ka', smStatus: 'active', smStockBase: 100 };
+  assert.strictEqual(P.stockTransition({ ...p, stock: 30 }, { ...p, stock: 20 }).lowStock, true, 'чегара (=20) — киради');
+  assert.strictEqual(P.stockTransition({ ...p, stock: 20 }, { ...p, stock: 15 }).lowStock, false, 'аллақачон пастда — такрорламайди');
+  assert.strictEqual(P.stockTransition({ ...p, stock: 30 }, { ...p, stock: 15, smLowStockAlerted: true }).lowStock, false);
+  assert.strictEqual(P.stockTransition({ ...p, stock: 30 }, { ...p, stock: 25 }).lowStock, false, '25 % — ҳали эмас');
+  assert.strictEqual(P.stockTransition({ ...p, stock: 60 }, { ...p, stock: 40 }, 50).lowStock, true, 'админ фоизи');
+  assert.strictEqual(P.stockTransition({ ...p, stock: 2 }, { ...p, stock: 0, smStatus: 'out_of_stock' }).outOfStock, true);
+  assert.strictEqual(P.stockTransition({ ...p, stock: 0, smStatus: 'out_of_stock' }, { ...p, stock: 50 }).backInStock, true);
+  assert.strictEqual(P.stockTransition({ ...p, stock: 0 }, { ...p, stock: 50, smStatus: 'hidden' }).backInStock, false);
+  assert.strictEqual(P.stockTransition({ ...p, stock: 0 }, { ...p, stock: 50, smSample: true }).backInStock, false);
+  assert.deepStrictEqual(P.stockTransition({ ...p, stock: 30 }, { ...p, stock: 30 }), { backInStock: false, lowStock: false, outOfStock: false });
+  assert.strictEqual(P.partnerFlowOf({ lowStockPct: 0 }).lowStockPct, 20, 'нотўғри фоиз — сукут');
 });
 
 const failed = results.filter((x) => !x).length;

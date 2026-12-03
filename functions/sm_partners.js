@@ -282,9 +282,44 @@ const PART_READY_ORDER_STATUSES = Object.freeze(['new', 'accepted']);
 // Авто/мануал (эга 2026-12-03): ҳамма ҳамкор тайёр бўлганда буюртма курьерга ЎЗИ чиқадими (авто) ёки диспетчер чиқарадими
 // (мануал). Ҳужжат йўқ ёки autoReady ≠ false — АВТО (эга: «авто ҳам қўшилсин», «авто/мануал бўлсин»). Ёзиш — фақат CF.
 const FLOW_DOC = Object.freeze(['settings', 'sm_partner_flow']);
+// Қолдиқ огоҳлантириши (эга 2026-12-03 «масалан 20 % қолганда»): ҳамкор охирги киритган миқдорнинг шу фоизи. Админ ўзгартиради.
+const LOW_STOCK_PCT_DEFAULT = 20;
+const lowPctOk = (v) => Number.isInteger(v) && v >= 1 && v <= 90;
 function partnerFlowOf(doc) {
   const d = doc && typeof doc === 'object' ? doc : {};
-  return { autoReady: d.autoReady !== false, version: Number.isInteger(d.version) ? d.version : 0 };
+  return {
+    autoReady: d.autoReady !== false,
+    lowStockPct: lowPctOk(d.lowStockPct) ? d.lowStockPct : LOW_STOCK_PCT_DEFAULT,
+    version: Number.isInteger(d.version) ? d.version : 0,
+  };
+}
+
+// ══════════════════════ ҚОЛДИҚ ЎЗГАРИШИ (эга 2026-12-03) ══════════════════════
+const milliOf = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v * 1000) : null);
+
+/**
+ * Таклиф ҳужжати ўзгариши (соф) → нима қилиш керак:
+ *  - backInStock: тугаган (stock ≤ 0 ёки out_of_stock) → яна сотувда (active, stock > 0) — навбатдаги харидорларга хабар;
+ *  - lowStock: ҳамкор таклифи, база (охирги киритилган миқдор) бор, қолдиқ фоиз чегарасидан ПАСТГА ЎТДИ, ҳали огоҳлантирилмаган;
+ *  - outOfStock: ҳамкор таклифи қолдиғи 0 га тушди (буюртмалар туфайли).
+ * Пул эмас — миқдор; мили бирликда бутун ҳисоб.
+ */
+function stockTransition(before, after, pct = LOW_STOCK_PCT_DEFAULT) {
+  const b = before || {};
+  const a = after || {};
+  const bs = milliOf(b.stock);
+  const as = milliOf(a.stock);
+  const out = { backInStock: false, lowStock: false, outOfStock: false };
+  if (!a.smGroupId || as == null) return out;
+  const wasOut = (bs != null && bs <= 0) || b.smStatus === 'out_of_stock';
+  out.backInStock = wasOut && as > 0 && a.smStatus === 'active' && a.smSample !== true;
+  if (a.smPartnerKey) {
+    const base = milliOf(a.smStockBase);
+    const limit = base != null && base > 0 ? Math.floor((base * pct) / 100) : null;
+    out.lowStock = limit != null && as > 0 && as <= limit && bs != null && bs > limit && a.smLowStockAlerted !== true;
+    out.outOfStock = bs != null && bs > 0 && as <= 0;
+  }
+  return out;
 }
 
 function planPartReady(order, partnerKey, nowMs, { autoReady = true } = {}) {
@@ -344,6 +379,7 @@ function partnerOrderView(orderId, od, partnerKey, msOf) {
 
 module.exports = {
   buildPartnerParts, planPartReady, partnerOrderView, PART_READY_ORDER_STATUSES, FLOW_DOC, partnerFlowOf,
+  LOW_STOCK_PCT_DEFAULT, stockTransition,
   PARTNERS, COMMISSION_DOC, COMMISSION_HISTORY, LEGAL_STATUSES, PARTNER_STATUSES, RATE_LEVELS, RATE_MAX_BPS,
   PARTNER_OFFER_VERSION, PARTNER_OFFER_TEXT,
   validateRegistration, partnerActive, partnerAccessState, prefillFromWholesale, farmerProfileView, directionAllowed,

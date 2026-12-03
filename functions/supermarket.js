@@ -74,6 +74,12 @@ const REMIND_TEXT = Object.freeze({
   uz_Latn: { title: 'AVA Supermarket', body: 'AVA Supermarket: haftalik savatingiz tayyor. Mahsulotlar va joriy narxlarni körib çiqing.' },
   ru: { title: 'AVA Супермаркет', body: 'AVA Супермаркет: ваша недельная корзина готова. Проверьте товары и текущие цены.' },
 });
+// Эга 2026-12-03: умуман қолмаган — тўлов қайтади, «келганда хабар берайликми?» (буюртма тафсилотида танлов).
+const SHORTAGE_NONE_TEXT = Object.freeze({
+  uz_Cyrl: { title: 'Маҳсулот ҳозир қолмаган', body: '«{name}» ҳозир қолмаган. Пулингиз қайтарилади. Келганда хабар берайликми? Ҳозир тўлов қилмайсиз — келгач истасангиз буюртма берасиз.' },
+  uz_Latn: { title: 'Mahsulot hozir qolmagan', body: "«{name}» hozir qolmagan. Pulingiz qaytariladi. Kelganda xabar beraylikmi? Hozir tölov qilmaysiz — kelgaç istasangiz buyurtma berasiz." },
+  ru: { title: 'Товара сейчас нет', body: '«{name}» сейчас нет. Деньги вернутся. Сообщить, когда поступит? Сейчас платить не нужно — закажете, если захотите.' },
+});
 const SHORTAGE_TEXT = Object.freeze({
   uz_Cyrl: { title: 'Буюртмада битта маҳсулот етишмаяпти', body: '«{name}» етарли эмас. Алмаштириш, миқдорни камайтириш ёки олиб ташлашни танланг (30 дақиқа ичида).' },
   uz_Latn: { title: 'Buyurtmada bitta mahsulot yetişmayapti', body: '«{name}» yetarli emas. Almaştiriş, miqdorni kamaytiriş yoki olib taşlaşni tanlang (30 daqiqa içida).' },
@@ -151,6 +157,7 @@ const MSG = Object.freeze({
   REGISTRATION_INVALID: ['Рўйхатдан ўтиш маълумоти тўлиқ эмас ёки нотўғри.', "Röyxatdan ötiş ma'lumoti töliq emas yoki notöğri.", 'Данные регистрации неполные или неверные.'],
   DIRECTION_NOT_SELECTED: ['Бу маҳсулот йўналишини танламагансиз. Кабинетда йўналишни қўшинг.', "Bu mahsulot yönalişini tanlamagansiz. Kabinetda yönalişni qöşing.", 'Вы не выбрали это направление товаров. Добавьте его в кабинете.'],
   PARTNER_NOT_FOUND: ['Ҳамкор топилмади.', 'Hamkor topilmadi.', 'Партнёр не найден.'],
+  ALREADY_AVAILABLE: ['Бу маҳсулот ҳозир сотувда — буюртма беришингиз мумкин.', "Bu mahsulot hozir sotuvda — buyurtma berişingiz mumkin.", 'Этот товар сейчас в продаже — можно заказать.'],
   OFFER_REGION_MISMATCH: ['Бу маҳсулот сизнинг вилоятингизга етказилмайди.', "Bu mahsulot sizning viloyatingizga yetkazilmaydi.", 'Этот товар не доставляется в вашу область.'],
   WEIGHTS_REQUIRED: ['Тортиладиган маҳсулотларнинг ҳақиқий вазнини киритинг.', "Tortiladigan mahsulotlarning haqiqiy vaznini kiriting.", 'Введите фактический вес весовых товаров.'],
   RATES_INVALID: ['Ставкалар нотўғри.', "Stavkalar notöğri.", 'Неверные ставки.'],
@@ -1518,6 +1525,8 @@ function attachSupermarket(exportsObj, deps) {
       updatedAt: ts(),
     };
     if (offer.description != null) patch.description = offer.description;
+    // Қолдиқ базаси (эга 2026-12-03): сотувчи киритган миқдор — «20 % қолди» огоҳлантириши шундан ҳисобланади.
+    if (!cur || toMilli(Number(cur.stock)) !== toMilli(offer.stock)) Object.assign(patch, { smStockBase: patch.stock, smLowStockAlerted: false });
     // Деҳқон қўшимчалари: ҳамкор ёзса — тўлиқ (йўқ = null, эски қиймат қолмасин); админ/импорт — фақат юборилганлари
     // (эски админ экрани юбормаса деҳқон қадоқлари ўчиб кетмасин).
     const extras = {
@@ -2334,7 +2343,7 @@ function attachSupermarket(exportsObj, deps) {
       rethrow(e, 'adminReportSupermarketShortage', { orderId, productId, userId: actor });
     }
     if (out.changed && out.userId) {
-      await notifyCustomer(out.userId, SHORTAGE_TEXT, { name: (out.info && out.info.name) || '' }, {
+      await notifyCustomer(out.userId, d.availableQty === 0 ? SHORTAGE_NONE_TEXT : SHORTAGE_TEXT, { name: (out.info && out.info.name) || '' }, {
         source: 'supermarket_shortage', dataType: 'supermarket_shortage', extraNews: { orderId, productId }, extraData: { orderId, productId },
       });
     }
@@ -2378,9 +2387,123 @@ function attachSupermarket(exportsObj, deps) {
     } catch (e) {
       rethrow(e, 'respondSupermarketShortage', { orderId, productId, userTail: uid.slice(-4), choice });
     }
+    // Эга 2026-12-03: маҳсулот қолмаган бўлса — харидор рози бўлса «келганда хабар беринг» навбатига (тўловсиз).
+    if (d.notifyWhenBack === true && choice === 'remove' && !out.duplicate) await waitlistAdd(uid, productId, 'shortage');
     log({ action: 'respondSupermarketShortage', result: 'ok', orderId, productId, userTail: uid.slice(-4), choice, refund: out.refund, debit: out.debit, duplicate: !!out.duplicate, duration: Date.now() - started });
     return { ok: true, orderId, productId, choice, refund: out.refund || 0, debit: out.debit || 0, total: out.total, ...(out.duplicate ? { duplicate: true } : {}) };
   });
+
+  // ── 6б. «Келганда хабар беринг» ва қолдиқ огоҳлантириши (эга 2026-12-03) ──
+  // Навбат: sm_stock_waitlist/{productId}_{uid} — фақат CF (rules'да match йўқ). Тўлов ЙЎҚ, бронь ЙЎҚ: маҳсулот келганда
+  // хабар — харидор истаса оддий буюртма беради. Таклифда smWaitCount — ҳамкорга «N харидор кутмоқда».
+  const WAITLIST = 'sm_stock_waitlist';
+  const BACK_TEXT = Object.freeze({
+    uz_Cyrl: { title: 'Маҳсулот яна сотувда', body: '«{name}» келди. Истасангиз, AVA Супермаркетда буюртма беришингиз мумкин.' },
+    uz_Latn: { title: 'Mahsulot yana sotuvda', body: '«{name}» keldi. Istasangiz, AVA Supermarketda buyurtma berişingiz mumkin.' },
+    ru: { title: 'Товар снова в продаже', body: '«{name}» поступил. Если хотите, можете заказать в AVA Супермаркете.' },
+  });
+  const LOW_STOCK_TEXT = Object.freeze({
+    uz_Cyrl: { title: 'Маҳсулот камайди', body: '«{name}»: {left} қолди ({pct} %). Миқдорни янгиланг — тугаса харидорга кўринмайди.' },
+    uz_Latn: { title: 'Mahsulot kamaydi', body: "«{name}»: {left} qoldi ({pct} %). Miqdorni yangilang — tugasa xaridorga körinmaydi." },
+    ru: { title: 'Товар заканчивается', body: '«{name}»: осталось {left} ({pct} %). Обновите количество — при нуле покупатели его не увидят.' },
+  });
+  const OUT_STOCK_TEXT = Object.freeze({
+    uz_Cyrl: { title: 'Маҳсулот тугади', body: '«{name}» тугади. Миқдорни янгиласангиз, яна сотувга чиқади{wait}.' },
+    uz_Latn: { title: 'Mahsulot tugadi', body: "«{name}» tugadi. Miqdorni yangilasangiz, yana sotuvga çiqadi{wait}." },
+    ru: { title: 'Товар закончился', body: '«{name}» закончился. Обновите количество — он снова появится в продаже{wait}.' },
+  });
+  const WAIT_SUFFIX = Object.freeze({ uz_Cyrl: ' ({n} харидор кутмоқда)', uz_Latn: ' ({n} xaridor kutmoqda)', ru: ' (ждут покупателей: {n})' });
+
+  /** Навбатга қўшиш (идемпотент: такрор — ўзгармайди, ҳисоблагич бир марта ошади). → true агар янги. */
+  async function waitlistAdd(uid, productId, source) {
+    const ref = db.collection(WAITLIST).doc(`${productId}_${uid}`);
+    const pRef = db.collection(PRODUCTS).doc(productId);
+    return db.runTransaction(async (t) => {
+      const [w, p] = await Promise.all([t.get(ref), t.get(pRef)]);
+      if (!p.exists || !(p.data() || {}).smGroupId) throw fail('not-found', 'PRODUCT_NOT_FOUND');
+      if (w.exists && (w.data() || {}).active === true) return false;
+      t.set(ref, { productId, uid, groupId: String((p.data() || {}).smGroupId), source, active: true, createdAt: ts(), notifiedAt: null });
+      t.update(pRef, { smWaitCount: FV.increment(1) });
+      return true;
+    });
+  }
+
+  /** Харидор: «Келганда хабар беринг» — фақат ҳозир сотувда бўлмаган (тугаган) таклифга. */
+  exportsObj.smWaitlistSubscribe = functions.https.onCall(async (data, context) => {
+    const uid = callerUidOrThrow(context);
+    const productId = String((data && data.productId) || '').trim();
+    if (!PRODUCT_ID_RE.test(productId)) throw fail('invalid-argument', 'INVALID_REQUEST');
+    const p = await db.collection(PRODUCTS).doc(productId).get();
+    const x = p.exists ? (p.data() || {}) : null;
+    if (!x || !x.smGroupId || x.smSample === true) throw fail('not-found', 'PRODUCT_NOT_FOUND');
+    const stock = toMilli(Number(x.stock));
+    if (x.smStatus === 'active' && stock != null && stock > 0) throw fail('failed-precondition', 'ALREADY_AVAILABLE');
+    const added = await waitlistAdd(uid, productId, 'catalog');
+    log({ action: 'smWaitlistSubscribe', result: 'ok', productId, userTail: uid.slice(-4), added });
+    return { ok: true, added };
+  });
+
+  /**
+   * Қолдиқ ўзгариши (эга 2026-12-03): яна сотувда → навбатдагиларга хабар (бир марта, навбат ёпилади); ҳамкорга —
+   * «{pct} % қолди» (бир марта, янги миқдор киритилгунча) ва «тугади» (кутаётганлар сони билан). Best-effort.
+   */
+  exportsObj.onSupermarketStockChange = functions.firestore
+    .document(`${PRODUCTS}/{productId}`)
+    .onUpdate(async (change, context) => {
+      const productId = context.params.productId;
+      const before = change.before.data() || {};
+      const after = change.after.data() || {};
+      if (!after.smGroupId) return null;
+      const flowSnap = await db.collection(smPartners.FLOW_DOC[0]).doc(smPartners.FLOW_DOC[1]).get();
+      const flow = smPartners.partnerFlowOf(flowSnap.exists ? flowSnap.data() : null);
+      const tr = smPartners.stockTransition(before, after, flow.lowStockPct);
+      if (!tr.backInStock && !tr.lowStock && !tr.outOfStock) return null;
+      const name = String(after.name || productId).slice(0, 80);
+      const unitTxt = (UNIT_LABELS[after.unit] || {});
+      const notifyPartner = async (texts, vars) => {
+        const pp = await change.after.ref.collection('private').doc('partner').get();
+        const sellerId = pp.exists ? String((pp.data() || {}).sellerId || '') : '';
+        if (!sellerId) return;
+        const u = await userDocRef(canonicalUid(sellerId));
+        if (!u) return;
+        const lang = normalizeLang(u.data.appLang);
+        const m = texts[lang] || texts.uz_Cyrl;
+        const v = typeof vars === 'function' ? vars(lang) : vars;
+        const fill = (s) => Object.entries(v).reduce((acc, [k, x]) => acc.split(`{${k}}`).join(String(x)), s);
+        await notifyUserInApp({ userId: u.ref.id, title: m.title, body: fill(m.body), category: 'order', source: 'sm_partner_stock', dataType: 'sm_partner_stock', extraData: { productId } });
+      };
+      try {
+        if (tr.lowStock) {
+          await change.after.ref.update({ smLowStockAlerted: true });
+          const left = fromMilli(toMilli(Number(after.stock)));
+          await notifyPartner(LOW_STOCK_TEXT, (lang) => ({ name, left: `${left} ${unitTxt[lang] || ''}`.trim(), pct: flow.lowStockPct }));
+        }
+        if (tr.outOfStock) {
+          const n = Number.isInteger(after.smWaitCount) ? after.smWaitCount : 0;
+          await notifyPartner(OUT_STOCK_TEXT, (lang) => ({ name, wait: n > 0 ? WAIT_SUFFIX[lang].replace('{n}', String(n)) : '' }));
+        }
+        if (tr.backInStock) {
+          const snap = await db.collection(WAITLIST).where('productId', '==', productId).where('active', '==', true).limit(500).get();
+          for (const d of snap.docs) {
+            const w = d.data() || {};
+            const u = await userDocRef(canonicalUid(String(w.uid || '')));
+            if (u) {
+              const m = BACK_TEXT[normalizeLang(u.data.appLang)] || BACK_TEXT.uz_Cyrl;
+              await notifyUserInApp({
+                userId: u.ref.id, title: m.title, body: m.body.replace('{name}', name), category: 'info', screen: 'supermarket',
+                source: 'sm_back_in_stock', dataType: 'sm_back_in_stock', extraNews: { productId }, extraData: { productId, groupId: String(after.smGroupId) },
+              });
+            }
+            await d.ref.update({ active: false, notifiedAt: ts() });
+          }
+          if (snap.size) await change.after.ref.update({ smWaitCount: 0 });
+          log({ action: 'onSupermarketStockChange', result: 'ok', productId, backInStock: snap.size });
+        }
+      } catch (e) {
+        log({ action: 'onSupermarketStockChange', result: 'notify_error', productId, errorCode: 'NOTIFY_FAILED' });
+      }
+      return null;
+    });
 
   // ── 7. Ҳафталик саватлар (2-босқич): эслатма вақти — фақат сервер ҳисоблайди ──
   const TS = admin.firestore.Timestamp;
@@ -2617,6 +2740,8 @@ function attachSupermarket(exportsObj, deps) {
           // Гуруҳ хусусиятлари (эга 2026-12-01): таҳрирлашда формада кўринсин.
           smAttrs: x.smAttrs && typeof x.smAttrs === 'object' ? x.smAttrs : null,
           smSeller: x.smSeller || null,
+          // Эга 2026-12-03: «келганда хабар беринг» навбатидагилар сони.
+          smWaitCount: Number.isInteger(x.smWaitCount) ? x.smWaitCount : 0,
         };
       }),
     };
@@ -2949,20 +3074,29 @@ function attachSupermarket(exportsObj, deps) {
   /** Админ: авто/мануал — { autoReady:boolean }. Версия + аудит (41-банд); бир хил қиймат — noop. */
   exportsObj.adminSetSmPartnerFlow = functions.https.onCall(async (data, context) => {
     const actor = await requireAdmin(context);
-    if (!data || typeof data.autoReady !== 'boolean') throw fail('invalid-argument', 'INVALID_REQUEST', { field: 'autoReady' });
-    const autoReady = data.autoReady;
+    // { autoReady?:boolean, lowStockPct?:1..90 } — камида биттаси (эга 2026-12-03: қолдиқ огоҳлантириш фоизи ҳам шу ерда).
+    const hasAuto = !!data && typeof data.autoReady === 'boolean';
+    const hasPct = !!data && data.lowStockPct !== undefined;
+    if (!hasAuto && !hasPct) throw fail('invalid-argument', 'INVALID_REQUEST', { field: 'autoReady' });
+    if (hasPct && !(Number.isInteger(data.lowStockPct) && data.lowStockPct >= 1 && data.lowStockPct <= 90)) {
+      throw fail('invalid-argument', 'INVALID_REQUEST', { field: 'lowStockPct' });
+    }
     const ref = db.collection(smPartners.FLOW_DOC[0]).doc(smPartners.FLOW_DOC[1]);
     const out = await db.runTransaction(async (t) => {
       const snap = await t.get(ref);
       const cur = smPartners.partnerFlowOf(snap.exists ? snap.data() : null);
-      if (snap.exists && cur.autoReady === autoReady) return { changed: false, version: cur.version };
+      const next = { autoReady: hasAuto ? data.autoReady : cur.autoReady, lowStockPct: hasPct ? data.lowStockPct : cur.lowStockPct };
+      if (snap.exists && cur.autoReady === next.autoReady && cur.lowStockPct === next.lowStockPct) return { changed: false, version: cur.version, ...next };
       const version = cur.version + 1;
-      t.set(ref, { autoReady, version, updatedAt: ts(), updatedBy: actor });
-      t.set(db.collection(ADMIN_AUDIT).doc(), { kind: 'sm_partner_flow_set', actor, target: smPartners.FLOW_DOC.join('/'), before: cur.autoReady, after: autoReady, version, at: ts() });
-      return { changed: true, version };
+      t.set(ref, { ...next, version, updatedAt: ts(), updatedBy: actor });
+      t.set(db.collection(ADMIN_AUDIT).doc(), {
+        kind: 'sm_partner_flow_set', actor, target: smPartners.FLOW_DOC.join('/'),
+        before: { autoReady: cur.autoReady, lowStockPct: cur.lowStockPct }, after: next, version, at: ts(),
+      });
+      return { changed: true, version, ...next };
     });
-    log({ action: 'adminSetSmPartnerFlow', result: 'ok', userId: actor, autoReady, ...out });
-    return { ok: true, autoReady, ...out };
+    log({ action: 'adminSetSmPartnerFlow', result: 'ok', userId: actor, ...out });
+    return { ok: true, ...out };
   });
 
   /** Ҳамкорнинг буюртмалари (фақат ўз қаторлари; харидор маълумоти йўқ). Янгилари биринчи. */
@@ -3084,7 +3218,7 @@ function attachSupermarket(exportsObj, deps) {
       rethrow(e, 'partnerReportSupermarketShortage', { partnerKey: partner.key, orderId, productId });
     }
     if (out.changed && out.userId) {
-      await notifyCustomer(out.userId, SHORTAGE_TEXT, { name: (out.info && out.info.name) || '' }, {
+      await notifyCustomer(out.userId, d.availableQty === 0 ? SHORTAGE_NONE_TEXT : SHORTAGE_TEXT, { name: (out.info && out.info.name) || '' }, {
         source: 'supermarket_shortage', dataType: 'supermarket_shortage', extraNews: { orderId, productId }, extraData: { orderId, productId },
       });
     }

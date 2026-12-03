@@ -265,7 +265,7 @@ async function main() {
     const s = await call('adminSetSmPartnerFlow', { autoReady: false }, ADMIN);
     assert.deepStrictEqual([s.changed, s.version], [true, 1]);
     assert.strictEqual((await call('adminSetSmPartnerFlow', { autoReady: false }, ADMIN)).changed, false, 'такрор — noop');
-    assert.deepStrictEqual((await call('adminListSmPartners', {}, ADMIN)).flow, { autoReady: false, version: 1 });
+    assert.deepStrictEqual((await call('adminListSmPartners', {}, ADMIN)).flow, { autoReady: false, lowStockPct: 20, version: 1 });
     await call('adminSetSupermarketPartnerAutoApprove', { enabled: true }, ADMIN);
     const b = await call('partnerUpsertSupermarketOffer', { sku: 'guruch-2', offer: OFFER('rice', 17000) }, P2);
     const o = await call('placeSupermarketOrder', order('req-sp-manual1', [{ productId: b.productId, qty: 1 }]), BUYER);
@@ -298,6 +298,62 @@ async function main() {
     await call('respondSupermarketShortage', { orderId: o.orderId, productId: a.productId, choice: 'reduce', clientRequestId: 'resp-short-0001' }, BUYER);
     const r = await call('partnerMarkSupermarketPartReady', { orderId: o.orderId }, P1);
     assert.deepStrictEqual([r.status, r.autoReady], ['ready', true]);
+    await call('adminSetSupermarketPartnerAutoApprove', { enabled: false }, ADMIN);
+  });
+
+  await check('R14 «келганда хабар беринг» + қолдиқ огоҳлантириши (эга 2026-12-03): сотувдаги — рад; тугаган — навбат (тўловсиз, такрор — бир марта); ҳамкор 20 % га тушса ва тугаса — хабар; миқдор киритилса — навбатга хабар', async () => {
+    await call('adminSetSupermarketPartnerAutoApprove', { enabled: true }, ADMIN);
+    const r = await call('partnerUpsertSupermarketOffer', { sku: 'un-low', offer: { ...OFFER('flour', 8000), stock: 10 } }, P1);
+    const pid = r.productId;
+    assert.strictEqual((await get(`platform_products/${pid}`)).smStockBase, 10, 'база — киритилган миқдор');
+    await expectCode(call('smWaitlistSubscribe', { productId: pid }, FAR), 'ALREADY_AVAILABLE');
+    // 10 → 8 (20 % = 2 дан юқори) — йўқ; 8 → 2 — «камайди»; trigger'ни қўлда чақирамиз (эмуляторда триггер йўқ).
+    const fire = async (beforeStock, afterStock) => {
+      const ref = db.doc(`platform_products/${pid}`);
+      const cur = (await ref.get()).data();
+      const after = { ...cur, stock: afterStock, smStatus: afterStock > 0 ? 'active' : 'out_of_stock' };
+      await ref.update({ stock: afterStock, smStatus: after.smStatus });
+      const snap = (d) => ({ data: () => d, ref, exists: true });
+      await fns.onSupermarketStockChange.run({ before: snap({ ...cur, stock: beforeStock }), after: snap(after) }, { params: { productId: pid } });
+    };
+    await fire(10, 8);
+    await fire(8, 2);
+    const low = (await db.collection('admin_news').where('source', '==', 'sm_partner_stock').get()).docs.map((d) => d.data());
+    assert.deepStrictEqual([low.length, low[0].targetUserId], [1, P1]);
+    assert.strictEqual((await get(`platform_products/${pid}`)).smLowStockAlerted, true);
+    await fire(2, 0);
+    assert.strictEqual((await db.collection('admin_news').where('source', '==', 'sm_partner_stock').get()).size, 2, '«тугади» хабари');
+    const s1 = await call('smWaitlistSubscribe', { productId: pid }, FAR);
+    const s2 = await call('smWaitlistSubscribe', { productId: pid }, FAR);
+    assert.deepStrictEqual([s1.added, s2.added], [true, false]);
+    assert.strictEqual((await get(`platform_products/${pid}`)).smWaitCount, 1);
+    assert.strictEqual((await call('partnerListSupermarketOffers', {}, P1)).offers.find((o) => o.productId === pid).smWaitCount, 1, 'ҳамкорга кўринади');
+    // Ҳамкор миқдорни қайта киритади → навбатдагиларга хабар, навбат ёпилади, база янгиланади.
+    await call('partnerUpsertSupermarketOffer', { sku: 'un-low', offer: { ...OFFER('flour', 8000), stock: 50 } }, P1);
+    const now = await get(`platform_products/${pid}`);
+    assert.deepStrictEqual([now.smStockBase, now.smLowStockAlerted], [50, false]);
+    await fns.onSupermarketStockChange.run({
+      before: { data: () => ({ ...now, stock: 0, smStatus: 'out_of_stock' }) }, after: { data: () => now, ref: db.doc(`platform_products/${pid}`) },
+    }, { params: { productId: pid } });
+    const back = (await db.collection('admin_news').where('source', '==', 'sm_back_in_stock').get()).docs.map((d) => d.data().targetUserId);
+    assert.deepStrictEqual(back, [FAR]);
+    assert.deepStrictEqual([(await get(`sm_stock_waitlist/${pid}_${FAR}`)).active, (await get(`platform_products/${pid}`)).smWaitCount], [false, 0]);
+    await call('adminSetSupermarketPartnerAutoApprove', { enabled: false }, ADMIN);
+  });
+
+  await check('R15 етишмовчилик 0 — «қолмаган» хабари; харидор «олиб ташлаш + келганда хабар» — навбатга; фоиз админда (1..90)', async () => {
+    await call('adminSetSupermarketPartnerAutoApprove', { enabled: true }, ADMIN);
+    const a = await call('partnerUpsertSupermarketOffer', { sku: 'un-3', offer: OFFER('flour', 9000) }, P1);
+    const b = await call('partnerUpsertSupermarketOffer', { sku: 'guruch-4', offer: OFFER('rice', 16000) }, P2);
+    const o = await call('placeSupermarketOrder', order('req-sp-none001', [{ productId: a.productId, qty: 2 }, { productId: b.productId, qty: 1 }]), BUYER);
+    await call('partnerReportSupermarketShortage', { orderId: o.orderId, productId: a.productId, availableQty: 0 }, P1);
+    const msg = (await db.collection('admin_news').where('source', '==', 'supermarket_shortage').where('orderId', '==', o.orderId).get()).docs[0].data();
+    assert.ok(/қолмаган|qolmagan|нет/i.test(msg.title), msg.title);
+    await call('respondSupermarketShortage', { orderId: o.orderId, productId: a.productId, choice: 'remove', clientRequestId: 'resp-none-0001', notifyWhenBack: true }, BUYER);
+    assert.strictEqual((await get(`sm_stock_waitlist/${a.productId}_${BUYER}`)).active, true);
+    await expectCode(call('adminSetSmPartnerFlow', { lowStockPct: 95 }, ADMIN), 'INVALID_REQUEST');
+    const f = await call('adminSetSmPartnerFlow', { lowStockPct: 30 }, ADMIN);
+    assert.deepStrictEqual([f.lowStockPct, f.autoReady], [30, true]);
     await call('adminSetSupermarketPartnerAutoApprove', { enabled: false }, ADMIN);
   });
 

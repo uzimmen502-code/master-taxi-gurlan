@@ -173,6 +173,15 @@ void main() {
       expect(BusinessPin.fromWholesaleSeller(s('approved')), isNull);
     });
 
+    test('WholesaleSeller: сотишни тўхтатган — харитада йўқ; қайта бошласа — бор (эга 2026-12-03)', () {
+      WholesaleSeller s({bool paused = false}) => WholesaleSeller(
+            phone: '998901234567', companyName: 'Sunlight', approvalStatus: WholesaleSeller.statusApproved,
+            lat: 41.3, lng: 69.2, sellingPaused: paused,
+          );
+      expect(BusinessPin.fromWholesaleSeller(s(paused: true)), isNull);
+      expect(BusinessPin.fromWholesaleSeller(s()), isNotNull);
+    });
+
     test('EV: фаол станция — auto; номсиз бўлса оператор номи; ноактив — null', () {
       EvChargingStation st({bool active = true, String? name, String? op}) => EvChargingStation(
             id: 'e1', latitude: 41.3, longitude: 69.2, geohash: 'tn', chargingTypes: const [], connectors: const [],

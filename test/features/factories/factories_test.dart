@@ -161,15 +161,14 @@ void main() {
       await t.tap(find.text('open'));
       await t.pumpAndSettle();
       expect(find.text('factory_verify_status_none'), findsOneWidget);
-      await t.tap(find.byKey(const ValueKey('factory_opt_supplier')));
-      await t.pump();
+      // Эга 2026-12-03: «таъминотчи» белгиси ўрнига ягона ҳамкорлик таклифи — белги экранда йўқ, сақланганда ўзгармайди.
+      expect(find.byKey(const ValueKey('factory_opt_supplier')), findsNothing);
       await t.ensureVisible(find.byKey(const ValueKey('factory_request_verify')));
       await t.tap(find.byKey(const ValueKey('factory_request_verify')));
       await t.pumpAndSettle();
-      expect(calls.single.$1.avaSupplierReady, isTrue);
+      expect(calls.single.$1.avaSupplierReady, isFalse);
       expect(calls.single.$2, isTrue);
       expect(popped?.producerStatus, ProducerStatus.pending);
-      expect(popped?.factoryOptions.avaSupplierReady, isTrue);
     });
   });
 }

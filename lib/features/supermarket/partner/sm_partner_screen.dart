@@ -39,7 +39,12 @@ class SmPartnerScreen extends StatefulWidget {
       this.bulkImagesScreen,
       this.addPhotos,
       this.loadCatalog,
-      this.loadFarmerGroups});
+      this.loadFarmerGroups,
+      this.offerPrefill});
+
+  /// Бозор/Улгуржи маҳсулотидан «ҳамкорлик орқали кўчириш» (эга 2026-12-03): кабинет юклангач — шу маҳсулот шакли
+  /// (ном, расм, нарх, тавсиф тўлдирилган) ўзи очилади; ҳамкор фаол бўлмаса — очилмайди.
+  final SmOfferPrefill? offerPrefill;
 
   /// Тест учун: деҳқон гуруҳлари; сукут — `getSupermarketAccess` кеши.
   final Future<Set<String>> Function()? loadFarmerGroups;
@@ -88,7 +93,10 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
   @override
   void initState() {
     super.initState();
-    _load();
+    _load().then((_) {
+      // Бозор маҳсулотидан кўчириш (эга 2026-12-03): фаол ҳамкорга — тўлдирилган шакл бир марта очилади.
+      if (mounted && widget.offerPrefill != null && _reg != null && _reg!.isActive) _edit(null, widget.offerPrefill);
+    });
   }
 
   Future<void> _load() async {
@@ -217,7 +225,7 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
     }
   }
 
-  Future<void> _edit([SmPartnerOffer? o]) async {
+  Future<void> _edit([SmPartnerOffer? o, SmOfferPrefill? prefill]) async {
     final farmerF = _loadFarmerGroups();
     final catalog = await _loadCatalogVarieties();
     final farmerGroups = await farmerF;
@@ -238,7 +246,8 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
           addPhotos: widget.addPhotos,
           usedVarieties: used,
           directions: dirs,
-          farmerGroupIds: farmerGroups),
+          farmerGroupIds: farmerGroups,
+          prefill: prefill),
     );
     if (saved == true) await _load();
   }
@@ -544,7 +553,11 @@ class SmPartnerOfferDialog extends StatefulWidget {
       this.addPhotos,
       this.usedVarieties = const [],
       this.directions,
-      this.farmerGroupIds = const {}});
+      this.farmerGroupIds = const {},
+      this.prefill});
+
+  /// Бозор/Улгуржи маҳсулотидан кўчириш (эга 2026-12-03): ном («Бошқа нав»), расм, нарх, тавсиф тўлдирилади.
+  final SmOfferPrefill? prefill;
 
   /// Сотувчилар аллақачон ёзган навлар (гуруҳ id, нав) — тайёр тугмалар учун ([smVarietySuggestions]).
   final List<(String, SmVarietyRef)> usedVarieties;
@@ -576,8 +589,8 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
   // Нав (эга 2026-12-02): битта «Нави» — тайёр нав тугмаси ёки «Бошқа нав» (эркин ном → id, иккинчи ёзув автомат).
   late String _varId = _o?.varietyId ?? '';
   late Map<String, String> _varNames = {...?_o?.varietyNames};
-  final _varOther = TextEditingController();
-  bool _varOtherMode = false;
+  late final _varOther = TextEditingController(text: widget.prefill?.name ?? '');
+  late bool _varOtherMode = (widget.prefill?.name ?? '').trim().isNotEmpty;
 
   // Сифат — битта майдон (эга 2026-12-03): қолган ёзувларни тизим ўзи ясайди ([smVarietyFromText]).
   final _quality = TextEditingController();
@@ -597,15 +610,16 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
   }();
   late final bool _hidden = _o?.partnerStatus == 'hidden';
 
-  late final _price = TextEditingController(text: _o == null ? '' : '${_o.price}');
+  late final _price = TextEditingController(
+      text: _o != null ? '${_o.price}' : ((widget.prefill?.price ?? 0) > 0 ? '${widget.prefill!.price}' : ''));
   late final _stock = TextEditingController(text: _o?.stock == null ? '' : smFormatNum(_o!.stock!));
-  late final _desc = TextEditingController(text: _o?.description ?? '');
+  late final _desc = TextEditingController(text: _o?.description ?? widget.prefill?.description ?? '');
   late final _harvest = TextEditingController(text: _o?.harvestYear == null ? '' : '${_o!.harvestYear}');
   late final _packs = TextEditingController(text: (_o?.packs ?? const []).map((v) => smFormatNum(v)).join(', '));
   late final _minQty = TextEditingController(text: _o?.minQty == null ? '' : smFormatNum(_o!.minQty!));
   late final Map<String, String> _attrs = {...?_o?.attrs};
   final Map<String, TextEditingController> _attrCtl = {};
-  late final List<String> _images = [...?_o?.imageUrls];
+  late final List<String> _images = [...?(_o?.imageUrls ?? widget.prefill?.imageUrls)];
   late bool _moreOpen = _o != null && (_o.qualityNames.isNotEmpty || _o.description.isNotEmpty || _hasFarmerData);
   bool _uploading = false;
   String? _error;

@@ -381,6 +381,17 @@ class SmFarmerOfferInfo {
   );
 }
 
+/// Бозор/Улгуржи маҳсулотидан «ҳамкорлик орқали кўчириш» (эга 2026-12-03): Супермаркет маҳсулот шаклига ўтадиганлар.
+/// Супермаркет гуруҳи, миқдор, қадоқ — сотувчи ўзи танлайди (бозор категорияси Супермаркет гуруҳига мос эмас).
+class SmOfferPrefill {
+  const SmOfferPrefill({this.name = '', this.description = '', this.price = 0, this.imageUrls = const []});
+
+  final String name;
+  final String description;
+  final int price;
+  final List<String> imageUrls;
+}
+
 /// Кабинетдаги воситачилик ҳақи (эга 2026-12-03 аудит «тузат»): сервер `resolveCommission` тартиби — ҳамкор > гуруҳ >
 /// категория > йўналиш > умумий. Ҳамкор махсуси бўлса — битта фоиз; акс ҳолда ҳар танланган йўналиш учун шу йўналиш
 /// гуруҳларидаги энг кам–энг кўп ставка. → [(departmentId, minBps, maxBps)]; ставка йўқ — рўйхатда йўқ.
@@ -464,8 +475,12 @@ class SmPartnerService {
 
   /// «AVA ҳамкори» (эга 2026-12-03): оферта матни, ҳолат, олдиндан тўлдириш, ставкалар.
   /// [districtId] — формада танланган туман (эга 2026-12-03: «очилмаган» ёзуви фақат шу туман бўйича; номаълум — йўқ).
-  Future<SmPartnerRegInfo> registration({String? districtId}) async => SmPartnerRegInfo.fromMap(
-      await _call('partnerGetSmRegistration', {if (districtId != null && districtId.isNotEmpty) 'districtId': districtId}));
+  /// [businessId] — завод/дўкон профилидан олдиндан тўлдириш (эга 2026-12-03; сервер эгалигини текширади).
+  Future<SmPartnerRegInfo> registration({String? districtId, String? businessId}) async =>
+      SmPartnerRegInfo.fromMap(await _call('partnerGetSmRegistration', {
+        if (districtId != null && districtId.isNotEmpty) 'districtId': districtId,
+        if (businessId != null && businessId.isNotEmpty) 'businessId': businessId,
+      }));
 
   /// Маҳсулотни ўчириш (эга 2026-12-03): каталогдан ва рўйхатдан йўқолади; эски буюртма/чеклар учун ҳужжат сақланади.
   Future<void> deleteOffer(String sku) async => _call('partnerDeleteSupermarketOffer', {'sku': sku});

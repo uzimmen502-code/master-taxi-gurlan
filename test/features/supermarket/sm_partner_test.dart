@@ -39,7 +39,7 @@ class _FakePartner extends SmPartnerService {
 
   /// Эга 2026-12-03: кабинет фақат фаол «AVA ҳамкори»га (бу тестлар — фаол ҳамкор).
   @override
-  Future<SmPartnerRegInfo> registration({String? districtId}) async => SmPartnerRegInfo.fromMap({
+  Future<SmPartnerRegInfo> registration({String? districtId, String? businessId}) async => SmPartnerRegInfo.fromMap({
         'offerVersion': 'partner-offer-v1',
         'state': 'active',
         'partner': {'companyName': 'Ферма', 'legalStatus': 'farm', 'directions': <String>[]},

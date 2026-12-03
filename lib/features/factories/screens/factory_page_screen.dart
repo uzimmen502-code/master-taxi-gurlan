@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 
 import '../../../core/geo/geo_names.dart';
 import '../../../core/l10n/l10n_extension.dart';
+import '../../../core/service_config_holder.dart';
 import '../../../core/theme/ava_tokens.dart';
+import '../../supermarket/partner/sm_partner_registration.dart' show SmPartnerOfferTile;
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/phone_launcher.dart';
 import '../../../models/job_ad.dart';
@@ -329,6 +331,11 @@ class _FactoryPageScreenState extends State<FactoryPageScreen> {
           if (showsVerifiedProducerBadge(b)) ...[
             const SizedBox(height: 8),
             const VerifiedProducerBadge(),
+          ],
+          // Эга 2026-12-03 («ҳамкорлик таклифи»): эгасига — ҳамма жойдаги ягона Супермаркет ҳамкорлик картаси.
+          if (_isOwner && !b.isBlocked && ServiceConfigHolder.isVisible('supermarket')) ...[
+            const SizedBox(height: 12),
+            SmPartnerOfferTile(businessId: b.id, showForPartners: true),
           ],
           // ── Ҳақида ──
           _title('factory_about'),

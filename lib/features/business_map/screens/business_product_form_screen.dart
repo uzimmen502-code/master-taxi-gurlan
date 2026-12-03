@@ -17,7 +17,9 @@ import '../../markets/data/market_listings_source.dart' show resolveRegionIdForD
 import '../../markets/data/market_taxonomy_repository.dart';
 import '../../markets/domain/market_taxonomy.dart';
 import '../../markets/widgets/market_form_fields.dart';
-import '../../supermarket/partner/sm_partner_registration.dart' show SmPartnerOfferTile, kSmPartnerOfferMarkets;
+import '../../supermarket/partner/sm_partner_registration.dart'
+    show SmPartnerOfferTile, kSmPartnerOfferMarkets, kSmPartnerOfferBusinessCategories;
+import '../../supermarket/partner/sm_partner_service.dart' show SmOfferPrefill;
 import '../../tv_market/domain/listing_status_view.dart';
 import '../../tv_market/domain/price_unit.dart';
 import '../../tv_market/models/tv_shop.dart';
@@ -363,6 +365,31 @@ class _BusinessProductFormScreenState extends State<BusinessProductFormScreen> {
   Future<void> _defaultAddVideo(BuildContext context, String itemId) =>
       Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => TvPublishScreen(attachItemId: itemId)));
 
+  /// Супермаркет ҳамкорлик таклифи шу маҳсулотга мосми (эга 2026-12-03): бозорда — мос бозорлар; бизнес каталогида —
+  /// савдо, ишлаб чиқариш, қишлоқ хўжалиги (кафе ва хизматларда эмас).
+  bool get _offerFits => _needsTaxonomy
+      ? kSmPartnerOfferMarkets.contains(_market)
+      : kSmPartnerOfferBusinessCategories.contains(widget.business.category.wire) && _kind == 'product';
+
+  /// Сақлангандан кейин (эга 2026-12-03 «ҳамкорлик қилиш орқали кўчириш»): ўша ягона карта — фаол ҳамкорга «Супермаркетга
+  /// ҳам қўшиш» (ном, расм, нарх, тавсиф тўлдирилган шакл), бошқаларга — «Ҳамкор бўлинг» (рўйхатдан ўтгач — ўша шакл).
+  Future<void> _offerSupermarketCopy(SmOfferPrefill prefill) async {
+    if (!_offerFits || !ServiceConfigHolder.isVisible('supermarket')) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            SmPartnerOfferTile(key: const ValueKey('bizprod_sm_copy'), businessId: widget.business.id, prefill: prefill, showForPartners: true),
+            TextButton(onPressed: () => Navigator.pop(ctx), child: Text(ctx.tr('bizprod_sm_copy_later'))),
+          ]),
+        ),
+      ),
+    );
+  }
+
   Future<void> _save() async {
     // Қайта кириш ҳимояси (C-2): бир кадр ичидаги иккинчи босиш иккинчи маҳсулот ёзмасин.
     if (_busy) return;
@@ -404,6 +431,7 @@ class _BusinessProductFormScreenState extends State<BusinessProductFormScreen> {
       }
       attrs = serializeAttrs(market, category, _attrValues);
     }
+    SmOfferPrefill? copyPrefill;
 
     setState(() {
       _busy = true;
@@ -453,6 +481,7 @@ class _BusinessProductFormScreenState extends State<BusinessProductFormScreen> {
       } else {
         final urls = await (widget.uploadPhotos ?? _defaultUpload)(_phone, List.of(_photos));
         if (urls.isEmpty) throw StateError('no photos uploaded');
+        copyPrefill = SmOfferPrefill(name: name, description: _desc.text.trim(), price: price, imageUrls: urls);
         await _repo.ensureShop(ownerPhone: _phone, name: widget.business.name);
         // Ҳалқалар ва нисбий жой учун эълон туманининг вилояти (фақат бозор эълонида).
         final regionId = market == null
@@ -494,6 +523,9 @@ class _BusinessProductFormScreenState extends State<BusinessProductFormScreen> {
       ));
       // Видео формадаги ягона жойда танланади (эга, 2026-10-26) — аввалги «Видео қўшасизми?» ойнаси йўқ.
       if (!_isEdit && _wantVideo) await (widget.addVideo ?? _defaultAddVideo)(context, itemId);
+      if (!mounted) return;
+      final prefill = copyPrefill;
+      if (prefill != null) await _offerSupermarketCopy(prefill);
       if (!mounted) return;
       Navigator.of(context).pop(true);
     } catch (e) {
@@ -728,7 +760,7 @@ class _BusinessProductFormScreenState extends State<BusinessProductFormScreen> {
     // «AVA ҳамкори бўлинг» (эга 2026-12-03): Аралаш, Деҳқон, Гўшт, Маиший техника, Электроника — супермаркетда ҳам сотиш
     // таклифи (янги маҳсулот формасида; ҳамкорларга — кўрсатилмайди).
     if (widget.existing == null && kSmPartnerOfferMarkets.contains(_market) && ServiceConfigHolder.isVisible('supermarket')) {
-      out.insert(0, const SmPartnerOfferTile());
+      out.insert(0, SmPartnerOfferTile(businessId: widget.business.id));
     }
     final m = _marketDef;
     if (m != null && m.hasCategoryChoice) {
@@ -837,7 +869,8 @@ class _BusinessProductFormScreenState extends State<BusinessProductFormScreen> {
         padding: const EdgeInsets.all(16),
         children: [
           // Бизнес каталоги (Заводлар ва ҳ.к., бозор танлови йўқ) — «AVA ҳамкори бўлинг» шу ерда (эга 2026-12-03).
-          if (!_needsTaxonomy && widget.existing == null && ServiceConfigHolder.isVisible('supermarket')) const SmPartnerOfferTile(),
+          if (!_needsTaxonomy && widget.existing == null && _offerFits && ServiceConfigHolder.isVisible('supermarket'))
+            SmPartnerOfferTile(businessId: widget.business.id),
           ..._marketHeader(),
           if (_showKindChoice) ...[
             SegmentedButton<String>(

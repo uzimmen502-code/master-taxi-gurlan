@@ -6,6 +6,9 @@ import '../../../core/l10n/l10n_extension.dart';
 import '../../product_badges/product_promo_sheet.dart';
 import '../utils/wholesale_price_only.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/service_config_holder.dart';
+import '../../supermarket/partner/sm_partner_registration.dart' show SmPartnerOfferTile;
+import '../../supermarket/partner/sm_partner_service.dart' show SmOfferPrefill;
 import '../models/wholesale_product.dart';
 import '../models/wholesale_seller.dart';
 import '../repositories/wholesale_products_repository.dart';
@@ -366,6 +369,24 @@ class _WholesaleProductFormScreenState
       // Битта ихтиёрий видео (эга, 2026-10-31): видео бор бўлса таклиф йўқ.
       if ((widget.existing?.videoClipIds ?? const []).isEmpty) {
         await _offerVideo(productId);
+      }
+      // «Ҳамкорлик орқали Супермаркетга кўчириш» (эга 2026-12-03): янги Улгуржи маҳсулоти — ўша ягона карта.
+      if (!_isEdit && !_isChina && ServiceConfigHolder.isVisible('supermarket') && mounted) {
+        final prefill = SmOfferPrefill(
+            name: product.title, description: product.description, price: product.basePrice, imageUrls: imageUrls);
+        await showModalBottomSheet<void>(
+          context: context,
+          showDragHandle: true,
+          builder: (ctx) => SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                SmPartnerOfferTile(key: const ValueKey('wholesale_sm_copy'), prefill: prefill, showForPartners: true),
+                TextButton(onPressed: () => Navigator.pop(ctx), child: Text(ctx.tr('bizprod_sm_copy_later'))),
+              ]),
+            ),
+          ),
+        );
       }
       if (!mounted) return;
       Navigator.pop(context, true);

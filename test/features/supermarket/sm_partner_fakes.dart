@@ -64,7 +64,7 @@ class FakeSmPartnerService extends SmPartnerService {
       };
 
   @override
-  Future<SmPartnerRegInfo> registration({String? districtId}) async => SmPartnerRegInfo.fromMap({
+  Future<SmPartnerRegInfo> registration({String? districtId, String? businessId}) async => SmPartnerRegInfo.fromMap({
         'offerVersion': 'partner-offer-v1',
         'text': _offerText,
         'state': state,

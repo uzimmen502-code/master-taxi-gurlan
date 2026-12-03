@@ -2,7 +2,9 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
+import '../../../core/service_config_holder.dart';
 import '../../../core/theme/ava_tokens.dart';
+import '../../supermarket/partner/sm_partner_registration.dart' show SmPartnerOfferTile;
 import '../../business_map/domain/business.dart';
 import '../../business_map/screens/business_products_screen.dart';
 import '../../vacancies/screens/vacancy_form_screen.dart';
@@ -196,13 +198,12 @@ class _FactoryManageScreenState extends State<FactoryManageScreen> {
               label: Text(context.tr('vac_add')),
             ),
           ),
-          _option(
-            key: 'supplier',
-            value: _o.avaSupplierReady,
-            onChanged: (v) => setState(() => _o = _o.copyWith(avaSupplierReady: v)),
-            titleKey: 'factory_opt_supplier',
-            hintKey: 'factory_opt_supplier_hint',
-          ),
+          // Эга 2026-12-03: «AVA'га таъминотчи бўлишга тайёрман» белгиси ўрнига — ҳамма жойдаги ЯГОНА ҳамкорлик таклифи
+          // (завод маълумоти рўйхатдан ўтиш формасига олдиндан тўлдирилади). Эски белги серверда тегилмайди.
+          if (ServiceConfigHolder.isVisible('supermarket') && !b.isBlocked) ...[
+            const SizedBox(height: 12),
+            SmPartnerOfferTile(businessId: b.id, showForPartners: true),
+          ],
           const SizedBox(height: 16),
           Text(context.tr('factory_verified'), style: AvaText.homeCardTitle.copyWith(color: c.ink)),
           const SizedBox(height: 4),

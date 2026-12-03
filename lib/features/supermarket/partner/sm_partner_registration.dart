@@ -73,9 +73,12 @@ Map<String, String> smPartnerRegProblems({
   required ShipFromDraft place,
   required List<String> directions,
   required bool accepted,
+  String stir = '',
 }) =>
     {
       if (!kSmLegalStatuses.contains(legalStatus)) 'legal': 'smpr_err_legal',
+      // СТИР — фақат Супермаркет ҳамкорлигида, мажбурий (эга 2026-12-03): 9 рақам.
+      if (!RegExp(r'^\d{9}$').hasMatch(stir.replaceAll(RegExp(r'\s'), ''))) 'stir': 'smpr_err_stir',
       if (companyName.trim().length < 2) 'company': 'smpr_err_company',
       if (ownerName.trim().length < 3) 'owner': 'smpr_err_owner',
       if (place.validate(requireCoords: true) != null) 'place': place.validate(requireCoords: true)!,
@@ -84,9 +87,16 @@ Map<String, String> smPartnerRegProblems({
     };
 
 class SmPartnerRegisterScreen extends StatefulWidget {
-  const SmPartnerRegisterScreen({super.key, this.service, this.loadTaxonomy, this.openCabinet = true, this.geoRepository});
+  const SmPartnerRegisterScreen(
+      {super.key, this.service, this.loadTaxonomy, this.openCabinet = true, this.geoRepository, this.businessId, this.offerPrefill});
 
   final SmPartnerService? service;
+
+  /// Қайси бизнес объектидан (завод/дўкон) келди (эга 2026-12-03): ном, манзил, жой шу профилдан олдиндан тўлдирилади.
+  final String? businessId;
+
+  /// Бозор маҳсулотидан «ҳамкорлик орқали кўчириш» (эга 2026-12-03): рўйхатдан ўтгач кабинетда шу маҳсулот шакли очилади.
+  final SmOfferPrefill? offerPrefill;
 
   /// Тест учун (вилоят/туман рўйхати); сукут — Firestore `geo_*`.
   final ServiceConfigRepository? geoRepository;
@@ -105,6 +115,8 @@ class _SmPartnerRegisterScreenState extends State<SmPartnerRegisterScreen> {
   late final SmPartnerService _svc = widget.service ?? SmPartnerService();
   final _company = TextEditingController();
   final _owner = TextEditingController();
+  final _stir = TextEditingController();
+  String _businessId = '';
   SmPartnerRegInfo? _info;
   SmTaxonomy _tx = SmTaxonomy.empty;
   String _legal = '';
@@ -126,6 +138,7 @@ class _SmPartnerRegisterScreenState extends State<SmPartnerRegisterScreen> {
   void dispose() {
     _company.dispose();
     _owner.dispose();
+    _stir.dispose();
     super.dispose();
   }
 
@@ -136,7 +149,7 @@ class _SmPartnerRegisterScreenState extends State<SmPartnerRegisterScreen> {
     });
     try {
       // Параллел (эга 2026-12-03: «юкланиши чўзилиб турипти»).
-      final infoF = _svc.registration();
+      final infoF = _svc.registration(businessId: widget.businessId);
       final txF = (widget.loadTaxonomy ?? () => FirebaseSupermarketApi().loadTaxonomy())();
       final info = await infoF;
       final tx = await txF;
@@ -148,6 +161,8 @@ class _SmPartnerRegisterScreenState extends State<SmPartnerRegisterScreen> {
         _tx = tx;
         _company.text = '${m['companyName'] ?? ''}';
         _owner.text = '${m['ownerName'] ?? ''}';
+        _stir.text = '${m['stir'] ?? ''}';
+        _businessId = '${m['businessId'] ?? widget.businessId ?? ''}';
         // Эга 2026-12-03: мақом ЯНГИДАН танланади (Улгуржи профилидан олинмайди); ҳамкор таҳририда — ўзиники.
         _legal = info.partner == null ? '' : '${m['legalStatus'] ?? ''}';
         final region = '${m['regionId'] ?? ''}';
@@ -198,6 +213,7 @@ class _SmPartnerRegisterScreenState extends State<SmPartnerRegisterScreen> {
       place: _place,
       directions: _dirs.toList(),
       accepted: _accepted,
+      stir: _stir.text,
     );
     setState(() {
       _problems = problems;
@@ -218,12 +234,14 @@ class _SmPartnerRegisterScreenState extends State<SmPartnerRegisterScreen> {
           'lat': _place.lat,
           'lng': _place.lng,
           'directions': [for (final d in _tx.departments) if (_dirs.contains(d.id)) d.id],
+          'stir': _stir.text.replaceAll(RegExp(r'\s'), ''),
+          if (_businessId.isNotEmpty) 'businessId': _businessId,
         },
       );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.tr('smpr_done'))));
       if (widget.openCabinet) {
-        await Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const SmPartnerScreen()));
+        await Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => SmPartnerScreen(offerPrefill: widget.offerPrefill)));
       } else {
         Navigator.pop(context, true);
       }
@@ -307,6 +325,14 @@ class _SmPartnerRegisterScreenState extends State<SmPartnerRegisterScreen> {
                     ]),
                     _fieldError('legal'),
                     const SizedBox(height: 12),
+                    TextField(
+                      key: const ValueKey('smpr_stir'),
+                      controller: _stir,
+                      maxLength: 11,
+                      keyboardType: TextInputType.number,
+                      decoration: _input('smpr_stir', 'stir'),
+                    ),
+                    const SizedBox(height: 10),
                     TextField(
                       key: const ValueKey('smpr_company'),
                       controller: _company,
@@ -426,15 +452,27 @@ class _Note extends StatelessWidget {
       );
 }
 
-/// Эга 2026-12-03: «Ҳамкор бўлинг» таклифи шу бозорларнинг сотиш шаклида (Аралаш онлайн дўкон, Деҳқон, Гўшт, Маиший
-/// техника, Электроника, Заводлар). Бўш — бозор танланмаган (Аралаш / бизнес каталоги).
-const kSmPartnerOfferMarkets = {'', 'farm', 'meat', 'appliances', 'electronics', 'business_map'};
+/// Эга 2026-12-03: «Ҳамкор бўлинг» таклифи — моли Супермаркетга мос бозорларнинг сотиш шаклида (Аралаш онлайн дўкон,
+/// Деҳқон, Гўшт, Маиший техника — кичик техника). Электроника — Супермаркетда йўналиш йўқ (эга: «ҳозирча қўшмаслик —
+/// маъқул»), таклиф кўрсатилмайди. Бўш — бозор танланмаган (Аралаш).
+const kSmPartnerOfferMarkets = {'', 'farm', 'meat', 'appliances', 'business_map'};
 
-/// Сотиш шаклидаги ихчам таклиф: ҳамкор ҳолати сервердан (мавжуд 5 дақиқалик кеш); кабинети борларга — кўрсатилмайди
-/// (уларга таклиф керак эмас). Ҳолат номаълум/хато — «none» деб кўрсатилади (таклиф — зарарсиз).
+/// Бизнес каталогида таклиф (эга 2026-12-03: «фақат Супермаркетга мос бозорлар ва заводларда; кафе ва хизматларда
+/// чиқмасин») — савдо, ишлаб чиқариш, қишлоқ хўжалиги объектлари.
+const kSmPartnerOfferBusinessCategories = {'retail', 'manufacturing', 'agriculture'};
+
+/// Ягона таклиф картаси (эга 2026-12-03: «барча жойларда Супермаркет ҳамкорлик таклифи бир хил кўринишда бўлсин —
+/// фойдаланувчи адашмасин»): маҳсулот шакли, сақлангандан кейин, завод саҳифаси, Улгуржи кабинети, Супермаркет бош экрани.
+/// Ҳамкор ҳолати сервердан (мавжуд 5 дақиқалик кеш); ҳолат номаълум/хато — «none» (таклиф — зарарсиз).
+/// [showForPartners] `false` — кабинети борларга кўрсатилмайди (маҳсулот шакли тепаси); [prefill] — бозор маҳсулотидан
+/// «ҳамкорлик орқали кўчириш»: фаол ҳамкорга «Супермаркетга ҳам қўшиш», бошқаларга — рўйхатдан ўтгач ўша шакл.
 class SmPartnerOfferTile extends StatefulWidget {
-  const SmPartnerOfferTile({super.key, @visibleForTesting this.loadState});
+  const SmPartnerOfferTile(
+      {super.key, this.businessId, this.prefill, this.showForPartners = false, @visibleForTesting this.loadState});
 
+  final String? businessId;
+  final SmOfferPrefill? prefill;
+  final bool showForPartners;
   final Future<String> Function()? loadState;
 
   @override
@@ -454,25 +492,22 @@ class _SmPartnerOfferTileState extends State<SmPartnerOfferTile> {
   @override
   Widget build(BuildContext context) {
     final s = _state ?? 'none';
-    if (s == 'active' || s == 'suspended' || s == 'offer_update') return const SizedBox.shrink();
-    return Card(
+    if (!widget.showForPartners && (s == 'active' || s == 'suspended' || s == 'offer_update')) return const SizedBox.shrink();
+    return KeyedSubtree(
       key: const ValueKey('sm_partner_offer_tile'),
-      margin: const EdgeInsets.only(bottom: 8),
-      color: AppColors.primary.withValues(alpha: 0.06),
-      child: SmBecomePartnerBanner(state: s, compact: true),
+      child: SmBecomePartnerBanner(state: s, businessId: widget.businessId, prefill: widget.prefill),
     );
   }
 }
 
-/// «AVA ҳамкори бўлинг!» баннери (эга 2026-12-03): супермаркет бош экранида пастда ва бошқа бозорларнинг «сотиш»
-/// жойларида. Ҳамкор бўлса — «Ҳамкор кабинети». [state] — getSupermarketAccess.partnerState.
+/// «AVA ҳамкори бўлинг!» картаси — ЯГОНА кўриниш (эга 2026-12-03). Ҳамкор бўлса — «Ҳамкор кабинети» (ёки [prefill]
+/// бўлса — «Супермаркетга ҳам қўшиш»). [state] — getSupermarketAccess.partnerState.
 class SmBecomePartnerBanner extends StatelessWidget {
-  const SmBecomePartnerBanner({super.key, this.state = 'none', this.compact = false});
+  const SmBecomePartnerBanner({super.key, this.state = 'none', this.businessId, this.prefill});
 
   final String state;
-
-  /// Бошқа бозорлардаги ихчам кўриниш (бир қатор).
-  final bool compact;
+  final String? businessId;
+  final SmOfferPrefill? prefill;
 
   /// Кабинети бор ҳамкор (фаол, тўхтатилган, янги офертани кутаётган) — кабинетга (тўхтатилган сабабни кўради);
   /// эга 2026-12-03 аудит: тўхтатилганга «Ҳамкор бўлинг» дейилмасин.
@@ -480,23 +515,17 @@ class SmBecomePartnerBanner extends StatelessWidget {
 
   void _open(BuildContext context) => Navigator.push(
         context,
-        MaterialPageRoute(builder: (_) => _hasCabinet ? const SmPartnerScreen() : const SmPartnerRegisterScreen()),
+        MaterialPageRoute(
+          builder: (_) => _hasCabinet
+              ? SmPartnerScreen(offerPrefill: state == 'active' ? prefill : null)
+              : SmPartnerRegisterScreen(businessId: businessId, offerPrefill: prefill),
+        ),
       );
 
   @override
   Widget build(BuildContext context) {
     final active = _hasCabinet;
-    if (compact) {
-      return ListTile(
-        key: const ValueKey('sm_partner_banner_compact'),
-        dense: true,
-        leading: const Icon(Icons.handshake_outlined, color: AppColors.primary),
-        title: Text(context.tr(active ? 'smpr_cabinet' : 'smpr_banner_title')),
-        subtitle: active ? null : Text(context.tr('smpr_offer_market_body')),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () => _open(context),
-      );
-    }
+    final copy = prefill != null && state == 'active';
     return Container(
       key: const ValueKey('sm_partner_banner'),
       margin: const EdgeInsets.only(top: 12, bottom: 4),
@@ -511,13 +540,13 @@ class SmBecomePartnerBanner extends StatelessWidget {
           const Icon(Icons.handshake_outlined, color: AppColors.primary, size: 22),
           const SizedBox(width: 8),
           Expanded(
-            child: Text(context.tr(active ? 'smpr_cabinet' : 'smpr_banner_title'),
+            child: Text(context.tr(copy ? 'smpr_copy_title' : (active ? 'smpr_cabinet' : 'smpr_banner_title')),
                 style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
           ),
         ]),
-        if (!active) ...[
+        if (!active || copy) ...[
           const SizedBox(height: 4),
-          Text(context.tr('smpr_banner_body'), style: const TextStyle(fontSize: 12.5, height: 1.3)),
+          Text(context.tr(copy ? 'smpr_copy_body' : 'smpr_banner_body'), style: const TextStyle(fontSize: 12.5, height: 1.3)),
         ],
         const SizedBox(height: 10),
         FilledButton(
@@ -528,7 +557,8 @@ class SmBecomePartnerBanner extends StatelessWidget {
             visualDensity: VisualDensity.compact,
           ),
           onPressed: () => _open(context),
-          child: Text(context.tr(active ? 'smpr_cabinet_open' : 'smpr_banner_cta'), style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+          child: Text(context.tr(copy ? 'smpr_copy_cta' : (active ? 'smpr_cabinet_open' : 'smpr_banner_cta')),
+              style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
         ),
       ]),
     );

@@ -18,7 +18,7 @@ void main() {
   group('smPartnerRegProblems', () {
     test('тўлиқ — хато йўқ', () {
       expect(
-        smPartnerRegProblems(legalStatus: 'farm', companyName: 'Ферма', ownerName: 'Алиев Вали', place: _place, directions: ['food'], accepted: true),
+        smPartnerRegProblems(legalStatus: 'farm', companyName: 'Ферма', ownerName: 'Алиев Вали', place: _place, directions: ['food'], accepted: true, stir: '305 123 456'),
         isEmpty,
       );
     });
@@ -26,12 +26,12 @@ void main() {
       final p = smPartnerRegProblems(
           legalStatus: '', companyName: 'A', ownerName: 'Ва', place: const ShipFromDraft(regionId: 'xorazm', districtId: 'gurlan', address: 'Навбаҳор 5'),
           directions: const [], accepted: false);
-      expect(p.keys.toSet(), {'legal', 'company', 'owner', 'place', 'directions', 'offer'});
+      expect(p.keys.toSet(), {'legal', 'stir', 'company', 'owner', 'place', 'directions', 'offer'}, reason: 'СТИР — мажбурий (эга 2026-12-03)');
       expect(p['place'], 'wholesale_err_location_required');
     });
     test('мақом — фақат 5 та', () {
       expect(kSmLegalStatuses, ['legal_entity', 'yatt', 'farm', 'dehqon', 'self_employed']);
-      expect(smPartnerRegProblems(legalStatus: 'wholesaler', companyName: 'Ферма', ownerName: 'Алиев', place: _place, directions: ['food'], accepted: true).keys,
+      expect(smPartnerRegProblems(legalStatus: 'wholesaler', companyName: 'Ферма', ownerName: 'Алиев', place: _place, directions: ['food'], accepted: true, stir: '305123456').keys,
           ['legal']);
     });
   });
@@ -64,6 +64,7 @@ void main() {
     expect(find.byKey(const ValueKey('smpr_err_legal')), findsOneWidget, reason: 'мақом янгидан танланади');
     expect(svc.registered, isEmpty);
     await t.tap(find.byKey(const ValueKey('smpr_legal_dehqon')));
+    await t.enterText(find.byKey(const ValueKey('smpr_stir')), '305123456');
     await t.tap(find.byKey(const ValueKey('smpr_dir_food')));
     await t.tap(find.byKey(const ValueKey('smpr_dir_household_chem')));
     await t.tap(find.byKey(const ValueKey('smpr_accept')));
@@ -75,6 +76,7 @@ void main() {
     expect([r['offerVersion'], r['legalStatus'], r['districtId'], r['lat'], r['directions']],
         ['partner-offer-v1', 'dehqon', 'gurlan', 41.84, ['food', 'household_chem']]);
     expect(r.containsKey('phone'), isFalse, reason: 'телефон клиентдан юборилмайди');
+    expect(r['stir'], '305123456');
   });
 
   testWidgets('кабинет: ҳамкор эмас — таклифлар ўрнига «Ҳамкор бўлиш»; фаол — сарлавҳа карточкаси', (t) async {

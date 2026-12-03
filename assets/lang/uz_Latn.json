@@ -7391,5 +7391,11 @@
   "sm_shortage_remove_last": "Bu buyurtmadagi oxirgi mahsulot — buyurtma bekor qilinadi, pul töliq qaytadi",
   "sm_shortage_done_cancelled": "Buyurtma bekor qilindi. Hamyonga {sum} qaytdi.",
   "sm_err_item_region": "«{name}» bu manzilga yetkazilmaydi. Uni savatdan olib taşlang.",
-  "sm_err_item_unavailable": "«{name}» hozir sotuvda yöq. Uni savatdan olib taşlang."
+  "sm_err_item_unavailable": "«{name}» hozir sotuvda yöq. Uni savatdan olib taşlang.",
+  "smpr_stir": "STIR (9 raqam)",
+  "smpr_err_stir": "STIR 9 raqamdan iborat bölişi kerak",
+  "smpr_copy_title": "AVA Supermarketda ham soting",
+  "smpr_copy_body": "Şu mahsulotni Supermarketga qöşing: nom, rasm va narx özi ötadi, guruh va miqdorni tanlaysiz.",
+  "smpr_copy_cta": "Supermarketga qöşiş",
+  "bizprod_sm_copy_later": "Keyinroq"
 }

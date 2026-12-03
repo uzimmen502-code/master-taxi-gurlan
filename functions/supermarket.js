@@ -2203,15 +2203,24 @@ function attachSupermarket(exportsObj, deps) {
   }
 
   /** Совға олувчи AVA фойдаланувчиси бўлса — нархсиз ички хабар (best-effort; харидорнинг ўзи бўлса — йўқ). */
-  async function notifyGiftRecipient(gift, buyerUid) {
+  // Эга 2026-12-03: совға олувчи — AVA фойдаланувчиси; топшириш кодини шу хабардан очиб кўради.
+  const GIFT_CODE_TEXT = Object.freeze({
+    // Матнда рақам йўқ (нарх кўринмаслиги текширилади — holiday_cf C5).
+    uz_Cyrl: { title: 'Сизга совға!', body: 'Сизга AVA орқали совға юборилди. Курьер йўлда. Хабарни очиб, топшириш кодини курьерга айтинг.' },
+    uz_Latn: { title: 'Sizga sovğa!', body: "Sizga AVA orqali sovğa yuborildi. Kuryer yölda. Xabarni oçib, topşiriş kodini kuryerga ayting." },
+    ru: { title: 'Вам подарок!', body: 'Вам отправили подарок через AVA. Курьер в пути. Откройте сообщение и назовите курьеру код получения.' },
+  });
+  async function notifyGiftRecipient(gift, buyerUid, codeOrderId = null) {
     if (!gift || !gift.recipientPhone || gift.redacted === true || gift.recipientPhone === canonicalUid(buyerUid)) return false;
     try {
       const u = await userDocRef(gift.recipientPhone);
       if (!u) return false;
-      const m = hol().GIFT_TEXT[normalizeLang(u.data.appLang)] || hol().GIFT_TEXT.uz_Cyrl;
+      const lang = normalizeLang(u.data.appLang);
+      const m = codeOrderId ? (GIFT_CODE_TEXT[lang] || GIFT_CODE_TEXT.uz_Cyrl) : (hol().GIFT_TEXT[lang] || hol().GIFT_TEXT.uz_Cyrl);
       await notifyUserInApp({
         userId: gift.recipientPhone, title: m.title, body: m.body, category: 'order', screen: 'home',
         source: 'sm_gift_received', dataType: 'sm_gift_received',
+        ...(codeOrderId ? { extraNews: { orderId: codeOrderId }, extraData: { orderId: codeOrderId } } : {}),
       });
       return true;
     } catch (e) {
@@ -2807,7 +2816,7 @@ function attachSupermarket(exportsObj, deps) {
       return od;
     });
     if (!claimed) return 'noop';
-    const sent = await notifyGiftRecipient(claimed.gift, claimed.userPhone);
+    const sent = await notifyGiftRecipient(claimed.gift, claimed.userPhone, claimed.smDeliveryCodeRequired === true ? orderId : null);
     log({ action: 'notifyGiftRecipient', orderId, result: sent ? 'sent' : 'skipped' });
     return sent ? 'sent' : 'skipped';
   }

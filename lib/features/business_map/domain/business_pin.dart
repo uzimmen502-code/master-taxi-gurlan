@@ -116,11 +116,13 @@ class BusinessPin {
     );
   }
 
-  /// Улгуржи сотувчи: фақат тасдиқланган ва координатаси бор. (Кўпида `lat/lng` бўш — docs R-2.)
+  /// Улгуржи сотувчи: фақат тасдиқланган, координатаси бор ва сотишни ТЎХТАТМАГАН (эга 2026-12-03: тўхтатилган
+  /// сотувчи харитадан ҳам йўқолсин; `sellingPaused` — фақат сервер `wholesaleSellerSetSelling` ёзади, қайта
+  /// бошланса — яна кўринади). (Кўпида `lat/lng` бўш — docs R-2.)
   static BusinessPin? fromWholesaleSeller(WholesaleSeller s) {
     final lat = s.lat;
     final lng = s.lng;
-    if (lat == null || lng == null || !s.isApproved) return null;
+    if (lat == null || lng == null || !s.isApproved || s.sellingPaused) return null;
     return BusinessPin(
       source: BusinessSource.wholesaleSeller,
       id: s.phone,

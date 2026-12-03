@@ -1138,12 +1138,24 @@ class _OrderCard extends StatelessWidget {
           children: [
             Text('#$_id · $status', style: const TextStyle(fontWeight: FontWeight.w700)),
             // «Гуруч — деҳқондан» (эга 2026-11-29): сотувчи, олиш жойи, курьерга топшириш муддати (smFarmerPrepWatch).
-            if (order['smPickups'] is List && (order['smPickups'] as List).isNotEmpty)
+            // Эга 2026-12-03 аудит «тузат»: олиш жойлари янги буюртмаларда private/sm_pickups да — диспетчер кўрсин.
+            if ((order['smPickups'] is List && (order['smPickups'] as List).isNotEmpty) ||
+                (order['smPickupCount'] is num && (order['smPickupCount'] as num) > 0))
+              FutureBuilder<List<Map<String, dynamic>>>(
+                key: ValueKey('sm_admin_pickups_$_id'),
+                future: service.loadPickups(order),
+                builder: (context, s) => Text(
+                  s.hasError
+                      ? 'Олиш жойларини юклаб бўлмади'
+                      : [
+                          for (final p in s.data ?? const <Map<String, dynamic>>[])
+                            'Олиш: ${p['label'] ?? ''} · ${p['address'] ?? ''}${p['itemsCount'] is num ? ' (${p['itemsCount']} та)' : ''}',
+                        ].join('\n'),
+                ),
+              ),
+            if (order['smPrepDeadline'] is Timestamp || order['feeBreakdown'] is Map)
               Text(
                 [
-                  // Эга 2026-12-03: олиш жойлари — деҳқон ва ҳар супермаркет ҳамкори.
-                  for (final p in (order['smPickups'] as List).whereType<Map>())
-                    'Олиш: ${p['label'] ?? ''} · ${p['address'] ?? ''}${p['itemsCount'] is num ? ' (${p['itemsCount']} та)' : ''}',
                   if (order['smPrepDeadline'] is Timestamp)
                     'Топшириш: ${formatDateShort((order['smPrepDeadline'] as Timestamp).toDate())} гача',
                   if (order['feeBreakdown'] is Map)
@@ -1212,10 +1224,31 @@ class _OrderCard extends StatelessWidget {
                   child: const Text('Тортиб ҳисоблаш'),
                 ),
               ),
+            // Эга 2026-12-03 аудит «тузат»: курьер 5 марта хато код киритса — 15 дақиқа қулф; диспетчер очади (аудитда).
+            if (order['smDeliveryCodeRequired'] == true && const {'ready', 'courier', 'in_delivery'}.contains(rawStatus))
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  key: ValueKey('sm_admin_unlock_code_$_id'),
+                  icon: const Icon(Icons.lock_open_outlined, size: 18),
+                  label: const Text('Топшириш коди қулфини очиш'),
+                  onPressed: () => _unlockCode(context),
+                ),
+              ),
           ],
         ),
       ),
     );
+  }
+
+  Future<void> _unlockCode(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await service.unlockDeliveryCode(_id);
+      messenger.showSnackBar(const SnackBar(content: Text('Қулф очилди — курьер кодни қайта киритиши мумкин')));
+    } catch (e) {
+      messenger.showSnackBar(const SnackBar(content: Text('Қулфни очиб бўлмади. Қайта уриниб кўринг.')));
+    }
   }
 
   Future<void> _remove(BuildContext context, String productId, String name) async {

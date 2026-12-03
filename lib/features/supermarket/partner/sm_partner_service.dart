@@ -6,7 +6,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 
 import '../../admin_web/services/admin_supermarket_service.dart' show SmImportPreview, SmImportResult;
 import '../domain/sm_offer.dart' show kSmPackKinds, kSmPackUnits;
-import '../domain/sm_taxonomy.dart' show SmGroupAttr;
+import '../domain/sm_taxonomy.dart' show SmGroupAttr, SmTaxonomy;
 import '../domain/sm_units.dart' show kSmUnits;
 import 'sm_partner_registration.dart' show SmPartnerRegInfo;
 
@@ -379,6 +379,40 @@ class SmFarmerOfferInfo {
     },
     problems: problems.toSet().toList(),
   );
+}
+
+/// Кабинетдаги воситачилик ҳақи (эга 2026-12-03 аудит «тузат»): сервер `resolveCommission` тартиби — ҳамкор > гуруҳ >
+/// категория > йўналиш > умумий. Ҳамкор махсуси бўлса — битта фоиз; акс ҳолда ҳар танланган йўналиш учун шу йўналиш
+/// гуруҳларидаги энг кам–энг кўп ставка. → [(departmentId, minBps, maxBps)]; ставка йўқ — рўйхатда йўқ.
+List<(String, int, int)> smPartnerRateRanges(Map rates, SmTaxonomy tx, List<String> directions) {
+  int? bps(Object? v) => v is num ? v.toInt() : null;
+  int? at(String level, String id) => rates[level] is Map ? bps((rates[level] as Map)[id]) : null;
+  final partner = bps(rates['partnerBps']);
+  final def = bps(rates['defaultBps']);
+  final out = <(String, int, int)>[];
+  for (final d in tx.departments) {
+    if (!directions.contains(d.id)) continue;
+    final values = <int>[];
+    if (partner != null) {
+      values.add(partner);
+    } else {
+      final depRate = at('departments', d.id) ?? def;
+      final cats = tx.categoriesOf(d);
+      for (final c in cats) {
+        final catRate = at('categories', c.id) ?? depRate;
+        if (c.groups.isEmpty && catRate != null) values.add(catRate);
+        for (final g in c.groups) {
+          final r = at('groups', g.id) ?? catRate;
+          if (r != null) values.add(r);
+        }
+      }
+      if (cats.isEmpty && depRate != null) values.add(depRate);
+    }
+    if (values.isEmpty) continue;
+    values.sort();
+    out.add((d.id, values.first, values.last));
+  }
+  return out;
 }
 
 /// Мавжуд таклиф → сервер `offer`, фақат ҳолат янги (эга 2026-12-03: яшириш/қайтариш рўйхат менюсида). Мазмун

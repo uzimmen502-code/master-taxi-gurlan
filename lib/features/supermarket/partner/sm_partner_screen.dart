@@ -82,6 +82,9 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
   /// «Тайёр» кутаётган буюртмалар (эга 2026-12-03).
   int _pendingOrders = 0;
 
+  /// Фаол бўлмаган ҳамкорнинг буюртмалари сони (аудит «тузат»): бўлса — кабинетда «Буюртмалар» қатори қолади.
+  int _ordersTotal = 0;
+
   @override
   void initState() {
     super.initState();
@@ -100,10 +103,16 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
       final tx = await txF;
       final reg = await regF;
       if (!reg.isActive) {
+        // Эга 2026-12-03 аудит «тузат»: тўхтатилган / чиққан / янги офертани кутаётган ҳамкор ҳам бажарилаётган
+        // буюртмаларини кўради ва топширади (сервер forOrders рухсат беради); рўйхатдан ўтмаган — хато → 0.
+        final orders = await _svc.myOrders().then<({int pending, int total})>((r) => (pending: r.pending, total: r.orders.length),
+            onError: (Object e) => (pending: 0, total: 0));
         if (mounted) {
           setState(() {
             _tx = tx;
             _reg = reg;
+            _pendingOrders = orders.pending;
+            _ordersTotal = orders.total;
           });
         }
         return;
@@ -309,7 +318,9 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _reg != null && !_reg!.isActive
-              ? _JoinCard(info: _reg!, onDone: _load)
+              ? (_ordersTotal > 0
+                  ? ListView(padding: const EdgeInsets.all(12), children: [_ordersRow(context), _JoinCard(info: _reg!, onDone: _load)])
+                  : _JoinCard(info: _reg!, onDone: _load))
               : RefreshIndicator(
               onRefresh: _load,
               child: ListView(
@@ -323,31 +334,7 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
                     ),
                   if (_reg != null) _PartnerHeader(info: _reg!, taxonomy: _tx, onEdit: _editProfile),
                   // Буюртмалар (эга 2026-12-03, 2-босқич): тайёрлаш ва «Тайёр» — ҳаммаси тайёр бўлса курьерга авто чиқади.
-                  if (_reg != null)
-                    Card(
-                      child: ListTile(
-                        key: const ValueKey('smp_orders_row'),
-                        dense: true,
-                        leading: const Icon(Icons.receipt_long_outlined),
-                        title: Text(context.tr('smpo_title'), style: const TextStyle(fontWeight: FontWeight.w700)),
-                        subtitle: Text(context.tr(_pendingOrders > 0 ? 'smpo_row_pending' : 'smpo_row_none')
-                            .replaceAll('{n}', '$_pendingOrders')),
-                        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                          if (_pendingOrders > 0)
-                            Container(
-                              key: const ValueKey('smp_orders_badge'),
-                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                              decoration: BoxDecoration(color: Colors.orange.shade700, borderRadius: BorderRadius.circular(10)),
-                              child: Text('$_pendingOrders', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
-                            ),
-                          const Icon(Icons.chevron_right),
-                        ]),
-                        onTap: () async {
-                          await Navigator.push(context, MaterialPageRoute(builder: (_) => SmPartnerOrdersScreen(service: _svc)));
-                          if (mounted) await _load();
-                        },
-                      ),
-                    ),
+                  if (_reg != null) _ordersRow(context),
                   if (_farm != null)
                     SmFarmerContractCard(
                       info: _farm!,
@@ -473,6 +460,32 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
             ),
     );
   }
+
+  // Эга 2026-12-03 аудит «тузат»: фаол бўлмаган ҳамкор кабинетида ҳам шу қатор.
+  Widget _ordersRow(BuildContext context) => Card(
+                      child: ListTile(
+                        key: const ValueKey('smp_orders_row'),
+                        dense: true,
+                        leading: const Icon(Icons.receipt_long_outlined),
+                        title: Text(context.tr('smpo_title'), style: const TextStyle(fontWeight: FontWeight.w700)),
+                        subtitle: Text(context.tr(_pendingOrders > 0 ? 'smpo_row_pending' : 'smpo_row_none')
+                            .replaceAll('{n}', '$_pendingOrders')),
+                        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                          if (_pendingOrders > 0)
+                            Container(
+                              key: const ValueKey('smp_orders_badge'),
+                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                              decoration: BoxDecoration(color: Colors.orange.shade700, borderRadius: BorderRadius.circular(10)),
+                              child: Text('$_pendingOrders', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
+                            ),
+                          const Icon(Icons.chevron_right),
+                        ]),
+                        onTap: () async {
+                          await Navigator.push(context, MaterialPageRoute(builder: (_) => SmPartnerOrdersScreen(service: _svc)));
+                          if (mounted) await _load();
+                        },
+                      ),
+                    );
 
   Future<bool> _confirm2(String titleKey, String bodyKey, String okKey) async =>
       await showDialog<bool>(
@@ -1293,7 +1306,18 @@ class _PartnerHeader extends StatelessWidget {
         if (dirs.contains(d.id)) localizedName(d.names, lang, fallback: context.tr('sm_dept_${d.id}')),
     ];
     final r = info.rates ?? const {};
-    final rate = _pct(r['partnerBps']).isNotEmpty ? _pct(r['partnerBps']) : _pct(r['defaultBps']);
+    // Эга 2026-12-03 аудит «тузат»: буюртмага муҳрланадиган ставка (ҳамкор > гуруҳ > категория > йўналиш > умумий).
+    final ranges = smPartnerRateRanges(r, taxonomy, dirs);
+    String pctRange((String, int, int) x) => x.$2 == x.$3 ? _pct(x.$2) : '${smFormatNum(x.$2 / 100)}–${_pct(x.$3)}';
+    final sameAll = ranges.isNotEmpty && ranges.every((x) => x.$2 == ranges.first.$2 && x.$3 == ranges.first.$3);
+    final rate = ranges.isEmpty
+        ? ''
+        : sameAll
+            ? pctRange(ranges.first)
+            : [
+                for (final x in ranges)
+                  '${localizedName(taxonomy.departments.firstWhere((d) => d.id == x.$1).names, lang, fallback: context.tr('sm_dept_${x.$1}'))} ${pctRange(x)}',
+              ].join(', ');
     return Card(
       key: const ValueKey('smp_partner_header'),
       child: Padding(

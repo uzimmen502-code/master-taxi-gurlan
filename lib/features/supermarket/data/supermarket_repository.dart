@@ -262,11 +262,18 @@ Map<String, dynamic> smHolidayOrderPayload({
   String occasionId = '',
   String basketId = '',
   String origin = smOriginHoliday,
+  Map<String, int> seenPrices = const {},
 }) =>
     {
       'clientRequestId': clientRequestId,
+      // Аудит «тузат» (эга 2026-12-03): байрам/ҳафталик/совғада ҳам харидор кўрган нарх — ошса сервер тўхтатади.
       'items': [
-        for (final l in cart.lines) {'productId': l.productId, 'qty': smFromMilli(l.qtyMilli)},
+        for (final l in cart.lines)
+          {
+            'productId': l.productId,
+            'qty': smFromMilli(l.qtyMilli),
+            if ((seenPrices[l.productId] ?? 0) > 0) 'seenPrice': seenPrices[l.productId],
+          },
       ],
       'address': address,
       if (slotId.isNotEmpty) 'slotId': slotId,

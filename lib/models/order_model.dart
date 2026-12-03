@@ -217,12 +217,17 @@ class OrderModel {
   /// Тортиш/етишмовчиликдан ҳамёнга қайтган жами (сервер `smRefundedTotal`).
   final int smRefundedTotal;
 
+  /// Ҳамкор бўлаклари (сервер `smParts[{partnerKey, label, productIds[], ready, pickupMissing}]`) — курьерга «ким нимани
+  /// беради» рўйхати учун (эга 2026-12-03 аудит). Эски буюртмада — бўш.
+  final List<Map<String, dynamic>> smParts;
+
   const OrderModel({
     required this.id,
     required this.type,
     this.subtype = '',
     this.smDeliveryCodeRequired = false,
     this.smPickupCount = 0,
+    this.smParts = const [],
     this.smRefundedTotal = 0,
     required this.total,
     required this.status,
@@ -448,6 +453,7 @@ class OrderModel {
       subtype: d['subtype'] is String ? d['subtype'] as String : '',
       smDeliveryCodeRequired: d['smDeliveryCodeRequired'] == true,
       smPickupCount: (d['smPickupCount'] as num?)?.toInt() ?? 0,
+      smParts: d['smParts'] is List ? [for (final p in d['smParts'] as List) if (p is Map) Map<String, dynamic>.from(p)] : const [],
       smRefundedTotal: (d['smRefundedTotal'] as num?)?.toInt() ?? 0,
       total: (d['total'] as num?)?.toInt() ?? 0,
       status: d['status'] ?? 'new',

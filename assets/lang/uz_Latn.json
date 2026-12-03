@@ -7382,5 +7382,14 @@
   "sm_pack_kind_bottle": "şişa",
   "sm_pack_kind_box": "quti",
   "sm_pack_kind_jar": "banka",
-  "smp_err_pack_kind": "Qop, paçka, şişa, quti yoki bankani tanlang"
+  "smp_err_pack_kind": "Qop, paçka, şişa, quti yoki bankani tanlang",
+  "courier_sm_items_title": "Olish kerak:",
+  "courier_sm_items_other": "Boşqa mahsulotlar",
+  "courier_sm_pickup_missing": "manzil yöq — dispetçerga qöngiroq qiling",
+  "courier_sm_items_weighed": "tortilgan: {qty}",
+  "courier_sm_items_count": "{n} ta mahsulot",
+  "sm_shortage_remove_last": "Bu buyurtmadagi oxirgi mahsulot — buyurtma bekor qilinadi, pul töliq qaytadi",
+  "sm_shortage_done_cancelled": "Buyurtma bekor qilindi. Hamyonga {sum} qaytdi.",
+  "sm_err_item_region": "«{name}» bu manzilga yetkazilmaydi. Uni savatdan olib taşlang.",
+  "sm_err_item_unavailable": "«{name}» hozir sotuvda yöq. Uni savatdan olib taşlang."
 }

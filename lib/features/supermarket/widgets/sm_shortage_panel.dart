@@ -52,12 +52,15 @@ class _SmShortagePanelState extends State<SmShortagePanel> {
     final list = SmShortagePanel.shortagesOf(widget.order);
     final done = SmShortagePanel.resolutionsOf(widget.order);
     if (list.isEmpty && done.isEmpty) return const SizedBox.shrink();
+    // Буюртмада шу биттагина маҳсулот қолган (эга қарори 2026-12-03): олиб ташлаш = буюртмани бекор қилиш, тўлиқ қайтим.
+    final activeLines = widget.order.items.where((i) => i.raw['removed'] == null || i.raw['removed'] == false).length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (final s in list) ...[
           SmShortageCard(
             orderId: widget.order.id,
+            lastLine: activeLines <= 1,
             shortage: s,
             api: _api,
             keys: _keys,
@@ -127,8 +130,11 @@ class SmShortageCard extends StatefulWidget {
     required this.keys,
     this.openTopUp,
     this.now,
+    this.lastLine = false,
   });
 
+  /// Буюртмада шу биттагина маҳсулот қолган — «олиб ташлаш» буюртмани бекор қилади (тўлиқ қайтим).
+  final bool lastLine;
   final String orderId;
   final SmShortage shortage;
   final SupermarketApi api;
@@ -307,7 +313,7 @@ class _SmShortageCardState extends State<SmShortageCard> {
               selected: _choice == SmShortageChoice.remove,
               enabled: !_busy,
               title: context.tr('sm_shortage_remove'),
-              lines: const [],
+              lines: [if (widget.lastLine) context.tr('sm_shortage_remove_last')],
               delta: smShortageWalletDelta(s, SmShortageChoice.remove),
               onTap: () => setState(() {
                 _choice = SmShortageChoice.remove;
@@ -365,6 +371,7 @@ class _SmShortageCardState extends State<SmShortageCard> {
   /// Сервер жавоби: аниқ ечилган/қайтган сумма.
   String _doneText(BuildContext context, SmShortageResult r) {
     final head = context.tr('sm_shortage_done');
+    if (r.cancelled) return context.tr('sm_shortage_done_cancelled').replaceAll('{sum}', formatMoney(r.refund));
     if (r.debit > 0) return '$head ${context.tr('sm_shortage_done_debit').replaceAll('{sum}', formatMoney(r.debit))}';
     if (r.refund > 0) return '$head ${context.tr('sm_shortage_done_refund').replaceAll('{sum}', formatMoney(r.refund))}';
     return head;

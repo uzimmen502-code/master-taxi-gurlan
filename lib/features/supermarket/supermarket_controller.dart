@@ -125,6 +125,24 @@ class SupermarketController extends ChangeNotifier {
     }
   }
 
+  /// Деҳқон нарх кафолати (эга 2026-11-29; 2026-12-03 аудит «адолатли ҳаққоний бўлсин»): деҳқон қаторида нарх ОШГАН ва
+  /// ўзгариш кафолат муддати ичида — харидор кўрган (олдинги) нархда сотилади (сервер resolveSeenPrice ҳам текширади:
+  /// фақат smPrevPrice ва муддат ичида). Арзонлашса — янги (арзон) нарх. → {productId: кўрилган нарх}.
+  Map<String, int> honoredFarmerPrices(Map<String, ({int was, int now})> changed, {DateTime? now}) {
+    final fd = access.farmerDirect;
+    final out = <String, int>{};
+    if (!fd.enabled || fd.priceGraceMin <= 0) return out;
+    final t = now ?? DateTime.now();
+    for (final e in changed.entries) {
+      final o = offers[e.key];
+      if (o == null || o.partnerKey.isEmpty || !fd.isFarmerGroup(o.groupId) || e.value.now <= e.value.was) continue;
+      final at = o.priceUpdatedAt;
+      if (at == null || t.isBefore(at) || t.difference(at).inSeconds > fd.priceGraceMin * 60) continue;
+      out[e.key] = e.value.was;
+    }
+    return out;
+  }
+
   /// Харидор вилояти (эга 2026-12-03 аудит): сервер рухсати келмаса (тармоқ хатоси) — илова ҳудуди вилояти;
   /// аввал бўш қоларди ва БОШҚА вилоятлар таклифлари ҳам кўринарди.
   String get buyerRegionId => access.regionId.isNotEmpty ? access.regionId : ServiceConfigHolder.regionId;

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../../core/utils/formatters.dart';
 import '../services/admin_supermarket_service.dart';
 import 'supermarket_partner_registry_admin.dart';
+import 'supermarket_service_regions_admin.dart';
 
 class SmPartnersAdminTab extends StatefulWidget {
   const SmPartnersAdminTab({super.key, required this.service});
@@ -94,8 +95,11 @@ class _SmPartnersAdminTabState extends State<SmPartnersAdminTab> {
         const Divider(height: 28),
         SmCommissionSection(service: widget.service),
         const Divider(height: 28),
+        // Хизмат ҳудудлари (эга 2026-12-03): ҳудуд — бутун вилоят; қўшни вилоят туманини яқинроқ вилоятга бириктириш.
+        SmServiceRegionsSection(service: widget.service),
+        const Divider(height: 28),
         const Text(
-          'AVA\'нинг ўз маҳсулоти йўқ: ҳар таклиф ҳамкорники. Харидор ўз вилоятидаги ҳамкорлар таклифларини кўради. '
+          'AVA\'нинг ўз маҳсулоти йўқ: ҳар таклиф ҳамкорники. Харидор ўз вилоятидаги (хизмат ҳудудидаги) ҳамкорлар таклифларини кўради. '
           'Ҳамкорга тўлов КЕЙИНГА қолдирилган — буюртмада фақат ёзув (private/partner_lines, ставка муҳри билан).',
           style: TextStyle(color: Colors.black54),
         ),

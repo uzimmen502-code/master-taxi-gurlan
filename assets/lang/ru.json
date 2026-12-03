@@ -7382,5 +7382,14 @@
   "sm_pack_kind_bottle": "бутылка",
   "sm_pack_kind_box": "коробка",
   "sm_pack_kind_jar": "банка",
-  "smp_err_pack_kind": "Выберите: мешок, пачка, бутылка, коробка или банка"
+  "smp_err_pack_kind": "Выберите: мешок, пачка, бутылка, коробка или банка",
+  "courier_sm_items_title": "Забрать:",
+  "courier_sm_items_other": "Прочие товары",
+  "courier_sm_pickup_missing": "нет адреса — позвоните диспетчеру",
+  "courier_sm_items_weighed": "взвешено: {qty}",
+  "courier_sm_items_count": "товаров: {n}",
+  "sm_shortage_remove_last": "Это последний товар в заказе — заказ отменится, деньги вернутся полностью",
+  "sm_shortage_done_cancelled": "Заказ отменён. В кошелёк возвращено {sum}.",
+  "sm_err_item_region": "«{name}» не доставляется по этому адресу. Удалите его из корзины.",
+  "sm_err_item_unavailable": "«{name}» сейчас нет в продаже. Удалите его из корзины."
 }

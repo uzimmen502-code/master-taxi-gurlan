@@ -178,17 +178,21 @@ Map<String, dynamic> smShortagePayload({
 
 /// Жавоб натижаси: `{ok, refund, debit, total, duplicate?}`.
 class SmShortageResult {
-  const SmShortageResult({this.refund = 0, this.debit = 0, this.total = 0, this.duplicate = false});
+  const SmShortageResult({this.refund = 0, this.debit = 0, this.total = 0, this.duplicate = false, this.cancelled = false});
 
   final int refund;
   final int debit;
   final int total;
   final bool duplicate;
 
+  /// Охирги маҳсулот олиб ташланди — буюртма бекор, тўлиқ қайтим (эга қарори 2026-12-03, сервер `cancelled`).
+  final bool cancelled;
+
   factory SmShortageResult.fromMap(Object? raw) {
     final m = raw is Map ? raw : const {};
     int i(String k) => (m[k] as num?)?.toInt() ?? 0;
-    return SmShortageResult(refund: i('refund'), debit: i('debit'), total: i('total'), duplicate: m['duplicate'] == true);
+    return SmShortageResult(
+        refund: i('refund'), debit: i('debit'), total: i('total'), duplicate: m['duplicate'] == true, cancelled: m['cancelled'] == true);
   }
 }
 

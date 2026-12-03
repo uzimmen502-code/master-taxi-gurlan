@@ -7382,5 +7382,14 @@
   "sm_pack_kind_bottle": "шиша",
   "sm_pack_kind_box": "қути",
   "sm_pack_kind_jar": "банка",
-  "smp_err_pack_kind": "Қоп, пачка, шиша, қути ёки банкани танланг"
+  "smp_err_pack_kind": "Қоп, пачка, шиша, қути ёки банкани танланг",
+  "courier_sm_items_title": "Олиш керак:",
+  "courier_sm_items_other": "Бошқа маҳсулотлар",
+  "courier_sm_pickup_missing": "манзил йўқ — диспетчерга қўнғироқ қилинг",
+  "courier_sm_items_weighed": "тортилган: {qty}",
+  "courier_sm_items_count": "{n} та маҳсулот",
+  "sm_shortage_remove_last": "Бу буюртмадаги охирги маҳсулот — буюртма бекор қилинади, пул тўлиқ қайтади",
+  "sm_shortage_done_cancelled": "Буюртма бекор қилинди. Ҳамёнга {sum} қайтди.",
+  "sm_err_item_region": "«{name}» бу манзилга етказилмайди. Уни саватдан олиб ташланг.",
+  "sm_err_item_unavailable": "«{name}» ҳозир сотувда йўқ. Уни саватдан олиб ташланг."
 }

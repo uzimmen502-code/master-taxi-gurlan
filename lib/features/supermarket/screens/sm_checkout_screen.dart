@@ -115,6 +115,9 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
   /// Сервер берган матн (`details.messages`) — бўлса калит ўрнига кўрсатилади.
   Map<String, String> _errorMessages = const {};
 
+  /// Хато матнидаги маҳсулот номи ({name}) — ҳудуд/сотув хатосида (аудит «тузат»).
+  String _errorName = '';
+
   SupermarketController get _c => widget.controller;
 
   // ── Байрам оқими ──
@@ -356,6 +359,7 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
       return;
     }
     if (!_formOk) return;
+    final lang = context.contentLang;
     setState(() {
       _submitting = true;
       _errorKey = null;
@@ -373,7 +377,10 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
       });
       return;
     }
-    if (changed.isNotEmpty && !await _confirmPrices(changed)) {
+    // Деҳқон кафолати (аудит «адолатли»): муддат ичида ошган деҳқон нархи — харидор кўрган нархда, сўралмайди.
+    final honored = _c.honoredFarmerPrices(changed);
+    final toConfirm = {for (final e in changed.entries) if (!honored.containsKey(e.key)) e.key: e.value};
+    if (toConfirm.isNotEmpty && !await _confirmPrices(toConfirm)) {
       if (mounted) setState(() => _submitting = false);
       return;
     }
@@ -382,6 +389,12 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
     final placedLines = _placedLines();
     final address = _currentAddress;
     final h = widget.holiday;
+    // Харидор кўрган нарх — БАРЧА қаторларда ва БАРЧА буюртма турида (байрам/ҳафталик/совға ҳам — аудит «тузат»): нарх
+    // ошган бўлса сервер PRICE_CHANGED қайтаради; деҳқон қаторида — кафолат муддати (resolveSeenPrice).
+    final seenPrices = {
+      for (final l in _c.cart.lines)
+        if (_c.offers[l.productId] != null) l.productId: honored[l.productId] ?? _c.offers[l.productId]!.price,
+    };
     // Эга 2026-11-29: сават бўлинмайди — битта буюртма, битта тўлов (деҳқон + оддий маҳсулотлар аралаш).
     final payload = h != null
         ? smHolidayOrderPayload(
@@ -393,18 +406,14 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
             occasionId: h.occasionId,
             basketId: h.basketId,
             origin: h.origin,
+            seenPrices: seenPrices,
           )
         : smOrderPayload(
             clientRequestId: _keys.keyFor(_scope),
             cart: _c.cart,
             address: _address(),
             origin: _c.cartOrigin,
-            // Харидор кўрган нарх — БАРЧА қаторларда (эга 2026-12-03): нарх ошган бўлса сервер PRICE_CHANGED қайтаради;
-            // деҳқон қаторида — кафолат муддати (resolveSeenPrice).
-            seenPrices: {
-              for (final l in _c.cart.lines)
-                if (_c.offers[l.productId] != null) l.productId: _c.offers[l.productId]!.price,
-            },
+            seenPrices: seenPrices,
           );
     try {
       final res = await _c.api.placeOrder(payload);
@@ -427,10 +436,23 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
     } on SmCallError catch (e) {
       // Тармоқ/вақт хатоси — натижа номаълум: калит САҚЛАНАДИ (қайта уриниш дубль ясамайди).
       if (e.key != 'sm_err_network') _keys.settled(_scope);
+      // Аудит «тузат» (эга 2026-12-03): қайси маҳсулот бу ҳудудга етказилмаслиги / сотувда йўқлиги — номи билан.
+      final badId = '${e.details['productId'] ?? ''}';
+      final badName = _c.offers[badId]?.varietyNames.isNotEmpty == true
+          ? _c.offers[badId]!.varietyName(lang)
+          : (_c.offers[badId]?.name ?? '');
+      final itemKey = badName.isEmpty
+          ? null
+          : switch (e.code) {
+              'OFFER_REGION_MISMATCH' || 'REGION_NOT_SERVED' => 'sm_err_item_region',
+              'PRODUCT_UNAVAILABLE' => 'sm_err_item_unavailable',
+              _ => null,
+            };
       if (mounted) {
         setState(() {
-          _errorKey = e.key;
-          _errorMessages = e.messages;
+          _errorKey = itemKey ?? e.key;
+          _errorMessages = itemKey != null ? const {} : e.messages;
+          _errorName = itemKey != null ? badName : '';
           _serverShort = e.key == 'sm_err_insufficient_funds' ? smServerShortfall(e.details) : 0;
         });
       }
@@ -465,7 +487,7 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
 
   String _errorText(BuildContext context) {
     final server = smServerMessage(_errorMessages, context.contentLang);
-    return server.isNotEmpty ? server : context.tr(_errorKey!);
+    return server.isNotEmpty ? server : context.tr(_errorKey!).replaceAll('{name}', _errorName);
   }
 
   @override

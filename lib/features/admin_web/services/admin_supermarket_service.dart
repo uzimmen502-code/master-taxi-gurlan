@@ -547,6 +547,19 @@ class AdminSupermarketService {
   Future<void> removeLine(String orderId, String productId, String reason) =>
       _call('adminRemoveSupermarketLine', {'orderId': orderId, 'productId': productId, 'reason': reason});
 
+  /// Олиш нуқталари (эга 2026-12-03 аудит «тузат»): янги буюртмаларда `orders/{id}/private/sm_pickups` (харидор кўрмасин;
+  /// rules — админ ўқийди), эскиларида — буюртманинг ўзида `smPickups`.
+  Future<List<Map<String, dynamic>>> loadPickups(Map<String, dynamic> order) async {
+    final own = order['smPickups'];
+    if (own is List && own.isNotEmpty) return [for (final p in own) if (p is Map) Map<String, dynamic>.from(p)];
+    final s = await _db.collection('orders').doc('${order['id']}').collection('private').doc('sm_pickups').get();
+    final raw = s.data()?['pickups'];
+    return raw is List ? [for (final p in raw) if (p is Map) Map<String, dynamic>.from(p)] : const [];
+  }
+
+  /// Топшириш коди қулфини очиш (эга 2026-12-03 аудит «тузат»: 5 хатодан кейин). Аудит — серверда.
+  Future<void> unlockDeliveryCode(String orderId) => _call('adminUnlockSmDeliveryCode', {'orderId': orderId});
+
   /// Етишмовчилик (2-босқич шартномаси): `adminReportSupermarketShortage({orderId, productId, availableQty,
   /// substitutes:[offerId]})` — admin/dispatcher; мижоз ўзи танлайди (respondSupermarketShortage).
   Future<void> reportShortage(String orderId, String productId, num availableQty, List<String> substitutes) =>
@@ -662,6 +675,12 @@ class AdminSupermarketService {
   /// rates: {defaultBps|null, departments{}, categories{}, groups{}, partners{}} — бутун bps (1 % = 100).
   Future<void> setSmCommission(int expectedVersion, Map<String, dynamic> rates) =>
       _call('adminSetSmCommissionRates', {'expectedVersion': expectedVersion, 'rates': rates});
+
+  /// Хизмат ҳудудлари (эга 2026-12-03): {overrides{districtId: regionId}, version, regions[{id,name}], districts[{id,name,regionId}]}.
+  Future<Map<String, dynamic>> getSmServiceRegions() => _callData('adminGetSmServiceRegions', const {});
+
+  Future<Map<String, dynamic>> setSmServiceRegions(int expectedVersion, Map<String, String> overrides) =>
+      _callData('adminSetSmServiceRegions', {'expectedVersion': expectedVersion, 'overrides': overrides});
 
   Future<void> _call(String name, Map<String, dynamic> data) => _callData(name, data);
 

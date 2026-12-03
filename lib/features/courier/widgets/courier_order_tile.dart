@@ -134,10 +134,13 @@ class CourierOrderTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final itemsPreview = order.items
-        .take(2)
-        .map((e) => '${e.name} ×${e.count}')
-        .join(', ');
+    // Супермаркетда қисқа сатр ўрнига тўлиқ рўйхат пастда (CourierSmItemsList) — бу ерда фақат маҳсулот сони.
+    final itemsPreview = order.isSupermarket
+        ? context.tr('courier_sm_items_count').replaceAll('{n}', '${order.items.where((e) => e.raw['removed'] == null || e.raw['removed'] == false).length}')
+        : order.items
+            .take(2)
+            .map((e) => '${e.name} ×${e.count}')
+            .join(', ');
 
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
@@ -213,6 +216,8 @@ class CourierOrderTile extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
+            // Эга 2026-12-03 аудит: супермаркетда — тўлиқ рўйхат ҳамкор бўйича (миқдор, бирлик, тортилган вазн).
+            if (order.isSupermarket) CourierSmItemsList(items: order.items, parts: order.smParts, isDone: isDone),
             // Олиш жойлари — деҳқон ва супермаркет ҳамкорлари (битта буюртмада бир нечта бўлиши мумкин). Эга 2026-12-03:
             // ҳар жой алоҳида босилади (шу жойга навигация) ва ундан нечта маҳсулот олиниши кўрсатилади.
             // Эга 2026-12-03: янги супермаркет буюртмаларида олиш нуқталари `private/sm_pickups`да (харидор кўрмасин) —

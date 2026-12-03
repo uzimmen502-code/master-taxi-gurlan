@@ -127,7 +127,7 @@ check('S6 алмаштириш: қимматроқ (кефир 2 л) → +6660 �
   const nl = up.lines[1];
   assert.deepStrictEqual([nl.productId, nl.price, nl.qty, nl.total, nl.substitutedFrom.productId, nl.substitutedFrom.total, nl.shortage.state, nl.shortage.choice],
     ['kefir_1', 15000, 2, 30000, 'milk', 24000, 'resolved', 'substitute']);
-  assert.deepStrictEqual(up.stockDeltas, { milk: 2000, kefir_1: -2000 });
+  assert.deepStrictEqual(up.stockDeltas, { kefir_1: -2000 }); // эга 2026-12-03 «В»: етишмаган сут омборга қайтмайди
   assert.deepStrictEqual(sm.chargeAfter(171840, rep, up.lines, BP, 'delta'), { next: 178500, refund: 0, debit: 6660, capDiscount: 0, target: 178500 });
   // айрон stock 1 — 2 л сўраса OUT_OF_STOCK; 1 л — қайтим
   assert.strictEqual(choose(rep, 'substitute', { offerId: 'ayran_1', offerData: AYRAN }).code, 'OUT_OF_STOCK');
@@ -149,7 +149,7 @@ check('S7 камайтириш (2→1 л): қайтим 13320; олиб ташл
   const rep = report(baseLines()).lines;
   const red = choose(rep, 'reduce');
   assert.deepStrictEqual([red.lines[1].qty, red.lines[1].total, red.lines[1].reducedFrom.qty, red.pricing], [1, 12000, 2, 'cap']);
-  assert.deepStrictEqual(red.stockDeltas, { milk: 1000 });
+  assert.deepStrictEqual(red.stockDeltas, {}); // эга 2026-12-03 «В»: камайтирилган миқдор омборга қайтмайди
   assert.deepStrictEqual(sm.chargeAfter(171840, rep, red.lines, BP, 'cap'), { next: 158520, refund: 13320, debit: 0, capDiscount: 0, target: 158520 });
   assert.strictEqual(choose(rep, 'reduce', { qty: 2 }).code, 'QTY_STEP_INVALID', '> available');
   assert.strictEqual(choose(rep, 'reduce', { qty: 0 }).code, 'QTY_STEP_INVALID');

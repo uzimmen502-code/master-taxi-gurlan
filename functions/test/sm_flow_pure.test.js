@@ -119,14 +119,16 @@ check('F9 хабарлар: янги кодлар 3 тилда', () => {
   }
 });
 
-check('F10 «умуман қолмаган»: олиб ташлаш/алмаштиришда эски маҳсулот омборга қайтмайди; қисман (N>0) — аввалгидек', () => {
+check('F10 «В» (эга 2026-12-03): етишмовчилик белгиланган қатор — умуман ёки қисман — омборга қайтмайди; етишмовчиликсиз олиб ташлаш — қайтади', () => {
   const line = (avail) => ({ productId: 'milk', name: 'Сут', price: 10000, qty: 2, total: 20000, qtyStep: 1, shortage: { state: 'pending', availableQty: avail, substitutes: [] } });
   const other = { productId: 'bread', name: 'Нон', price: 3000, qty: 1, total: 3000, qtyStep: 1 };
   const base = { productId: 'milk', offerId: null, qty: null, offerData: null, feeBp: 200, hold: 10, actor: 'u', nowMs: 1 };
   const none = S.applyShortageChoice([line(0), other], { ...base, choice: 'remove' });
   assert.deepStrictEqual(none.stockDeltas, {});
   const some = S.applyShortageChoice([line(1), other], { ...base, choice: 'remove' });
-  assert.deepStrictEqual(some.stockDeltas, { milk: 2000 });
+  assert.deepStrictEqual(some.stockDeltas, {});
+  const plain = S.applyShortageChoice([line(1), other], { ...base, choice: 'reduce', qty: 1 });
+  assert.deepStrictEqual(plain.stockDeltas, {});
 });
 
 const failed = results.filter((x) => !x).length;

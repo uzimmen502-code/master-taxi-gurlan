@@ -172,7 +172,8 @@ async function main() {
     const o = await get(`orders/${o1}`);
     assert.deepStrictEqual([o.items[1].productId, o.items[1].total, o.items[1].substitutedFrom.productId, o.balanceApplied, o.total, o.smExtraChargedTotal, o.smShortagePending],
       ['kefir_1l_1', 30000, 'milk_1l_1', 178500, 178500, 6660, false]);
-    assert.deepStrictEqual([await stock('kefir_1l_1'), await stock('milk_1l_1')], [3, 10]);
+    // Эга 2026-12-03 «В»: етишмовчилик белгилангач сут қолдиғи 0 (ҳамкор қайта киритади); алмаштирилгани омборга қайтмайди.
+    assert.deepStrictEqual([await stock('kefir_1l_1'), await stock('milk_1l_1')], [3, 0]);
     const wl = (await db.collection('users/912000001/wallet_ledger').where('refId', '==', o1).get()).docs.map((d) => d.data()).find((d) => d.meta && d.meta.noteKey === 'sm_debit_substitute');
     assert.deepStrictEqual([wl.type, wl.amount, wl.createdBy], ['purchase_debit', -6660, 'respondSupermarketShortage']);
     assert.ok(wl.meta.messages.uz_Latn && wl.meta.messages.ru);
@@ -189,7 +190,11 @@ async function main() {
     await db.doc('users/912000001').update({ bonusBalance: 1000000 });
   });
 
+  // «В»: ҳар етишмовчиликдан кейин сут «тугайди» — тест учун ҳамкор миқдорни қайта киритгандек.
+  const restockMilk = () => db.doc('platform_products/milk_1l_1').update({ stock: 10, smStatus: 'active', smAutoOutOfStock: false });
+
   await check('K5 арзонроқ алмаштириш: қайтим 3330 (айрон 1 л)', async () => {
+    await restockMilk();
     const o = (await place([{ productId: 'beef_lean_1', qty: 1 }, { productId: 'milk_1l_1', qty: 1 }])).orderId;
     await report(o, 'milk_1l_1', 0, ['ayran_1l_1']);
     const r = await respond(o, 'milk_1l_1', 'substitute', { offerId: 'ayran_1l_1' });
@@ -200,24 +205,28 @@ async function main() {
   });
 
   await check('K6 камайтириш (3→1 л): қайтим 26640; K7 олиб ташлаш: қайтим 13320 + stock', async () => {
+    await restockMilk();
     const before = await bal();
     const o = (await place([{ productId: 'milk_1l_1', qty: 3 }, { productId: 'beef_lean_1', qty: 1 }])).orderId;
     await report(o, 'milk_1l_1', 1, []);
     const r = await respond(o, 'milk_1l_1', 'reduce');
     assert.deepStrictEqual([r.refund, r.total], [26640, 110120]);
     assert.strictEqual(await bal(), before - 136760 + 26640);
+    assert.strictEqual(await stock('milk_1l_1'), 0, '«В»: қисман етишмовчиликдан кейин ҳам 0 — камайтирилгани қайтмади');
+    await restockMilk();
     const m0 = await stock('milk_1l_1');
     const o2 = (await place([{ productId: 'milk_1l_1', qty: 1 }, { productId: 'beef_lean_1', qty: 1 }])).orderId;
     await report(o2, 'milk_1l_1', 0, []);
     await expectCode(respond(o2, 'milk_1l_1', 'reduce'), 'QTY_STEP_INVALID');
     const rm = await respond(o2, 'milk_1l_1', 'remove');
     assert.deepStrictEqual([rm.refund, rm.total], [13320, 96800]);
-    // Эга 2026-12-03 аудит: «умуман қолмаган» (0) маҳсулот омборга «қайтарилмайди» — йўқ нарса сотилмасин.
-    assert.strictEqual(await stock('milk_1l_1'), m0 - 1, '0 қолган қатор омборга қайтмади');
+    // Эга 2026-12-03 «В»: етишмовчилик белгилангач қолдиқ 0, олиб ташлангани омборга қайтмайди.
+    assert.deepStrictEqual([m0, await stock('milk_1l_1')], [10, 0]);
     assert.strictEqual((await get(`orders/${o2}`)).items[0].removed.reason, 'shortage');
   });
 
   await check('K8 30 дақиқадан кейин: админ мавжуд adminRemoveSupermarketLine билан олади — shortage.state admin_removed', async () => {
+    await restockMilk();
     const o = (await place([{ productId: 'milk_1l_1', qty: 1 }, { productId: 'beef_lean_1', qty: 1 }])).orderId;
     await report(o, 'milk_1l_1', 0, []);
     const rm = await call('adminRemoveSupermarketLine', { orderId: o, productId: 'milk_1l_1', reason: 'Жавоб йўқ' }, ADMIN);

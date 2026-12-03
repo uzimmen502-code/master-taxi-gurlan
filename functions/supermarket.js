@@ -1014,8 +1014,9 @@ function adjustment(charged, target) {
 // ══════════════════════ ЕТИШМОВЧИЛИК (тоза, 2-босқич) ══════════════════════
 
 const linePending = (l) => !!(l && !l.removed && l.shortage && l.shortage.state === 'pending');
-/** Етишмовчиликда «умуман қолмаган» (availableQty 0) — бу қатор маҳсулоти омборга қайтарилмайди (эга 2026-12-03 аудит). */
-const shortageNoneLeft = (l) => !!(l && l.shortage && toMilli(l.shortage.availableQty) === 0);
+// Эга 2026-12-03 «В»: етишмовчилик белгиланган қатор (қисман бўлса ҳам) — йўқ миқдор омборга ҚАЙТАРИЛМАЙДИ; таклиф
+// қолдиғи 0 қилинади (partner/adminReportSupermarketShortage), ҳамкор ҳақиқий миқдорни қайта киритади.
+const shortageNoReturn = (l) => !!(l && l.shortage);
 const stepMilliOf = (l) => (stepOk(l && l.qtyStep) ? toMilli(l.qtyStep) : 1000);
 const bad = (code, details) => ({ ok: false, code, details: details || {} });
 
@@ -1105,8 +1106,8 @@ function applyShortageChoice(lines, { productId, choice, offerId, qty, offerData
       substitutedFrom: { productId: l.productId, name: l.name, price: l.price, qty: l.qty, total: l.total },
       shortage: resolved,
     };
-    // «Умуман қолмаган» (эга 2026-12-03 аудит): эски маҳсулот омборга қайтмайди — ҳамкор «йўқ» деган.
-    const back = shortageNoneLeft(l) ? {} : { [l.productId]: oldQ };
+    // «В» (эга 2026-12-03): эски маҳсулот омборга қайтмайди — ҳамкор «етишмайди» деган.
+    const back = shortageNoReturn(l) ? {} : { [l.productId]: oldQ };
     return { ok: true, changed: true, lines: replace(nl), stockDeltas: { ...back, [offerId]: -qMilli }, pricing: 'delta' };
   }
   if (choice === 'reduce') {
@@ -1120,12 +1121,13 @@ function applyShortageChoice(lines, { productId, choice, offerId, qty, offerData
       ...l, qty: fromMilli(qMilli), total, holdExtra: l.weighed ? holdExtraOf(total, holdArg) : 0,
       reducedFrom: { qty: l.qty, total: l.total }, shortage: resolved,
     };
-    return { ok: true, changed: true, lines: replace(nl), stockDeltas: { [productId]: oldQ - qMilli }, pricing: 'cap' };
+    // «В» (эга 2026-12-03): камайтирилган миқдор омборга қайтмайди (у аслида йўқ).
+    return { ok: true, changed: true, lines: replace(nl), stockDeltas: {}, pricing: 'cap' };
   }
   if (choice === 'remove') {
     if (lines.filter((x) => !x.removed).length <= 1) return bad('LAST_LINE');
     const nl = { ...l, removed: { reason: 'shortage', by: actor, atMs: nowMs }, shortage: resolved };
-    return { ok: true, changed: true, lines: replace(nl), stockDeltas: shortageNoneLeft(l) ? {} : { [productId]: oldQ }, pricing: 'cap' };
+    return { ok: true, changed: true, lines: replace(nl), stockDeltas: shortageNoReturn(l) ? {} : { [productId]: oldQ }, pricing: 'cap' };
   }
   return bad('INVALID_REQUEST');
 }
@@ -2502,8 +2504,8 @@ function attachSupermarket(exportsObj, deps) {
           // Етишмовчилик жавоби келмаган (30 дақиқа) — админ олади; ҳолат тарихда қолади.
           const sh = linePending(l) ? { shortage: { ...l.shortage, state: 'admin_removed', resolvedBy: actor, resolvedAtMs: now() } } : {};
           const next = lines.map((x, i) => (i === idx ? { ...x, ...sh, removed: { reason, by: actor, atMs: now() } } : x));
-          // «Умуман қолмаган» (эга 2026-12-03 аудит): йўқ маҳсулот омборга «қайтарилмайди» (ортиқча сотув бўлмасин).
-          return { ok: true, changed: true, lines: next, stockDeltas: shortageNoneLeft(l) ? {} : { [productId]: qMilli } };
+          // Етишмовчилик белгиланган қатор (эга 2026-12-03, «В»): йўқ маҳсулот омборга «қайтарилмайди» (ортиқча сотув бўлмасин).
+          return { ok: true, changed: true, lines: next, stockDeltas: shortageNoReturn(l) ? {} : { [productId]: qMilli } };
         },
         auditExtra: { productId, reason },
       });
@@ -2565,9 +2567,30 @@ function attachSupermarket(exportsObj, deps) {
         source: 'supermarket_shortage', dataType: 'supermarket_shortage', extraNews: { orderId, productId }, extraData: { orderId, productId },
       });
     }
+    if (out.changed) await zeroOfferStockAfterShortage(productId, null);
     log({ action: 'adminReportSupermarketShortage', result: 'ok', orderId, productId, userId: actor, changed: out.changed });
     return { ok: true, orderId, productId, changed: out.changed, answerWithinMin: SHORTAGE_ANSWER_MS / 60000 };
   });
+
+  /**
+   * Эга 2026-12-03 «В»: етишмовчилик белгиланса (қисман ёки умуман) — таклиф қолдиғи 0 ва «тугади»: бошқа харидорлар йўқ
+   * маҳсулотни буюртма қилмасин. Ҳамкор ҳақиқий миқдорни киритса — сотувга қайтади (мавжуд «келганда хабар» оқими).
+   * [partnerKey] — ҳамкор йўли: фақат ўз таклифи; null — админ. Best-effort (хато буюртмага таъсир қилмайди).
+   */
+  async function zeroOfferStockAfterShortage(productId, partnerKey) {
+    try {
+      const pRef = db.collection(PRODUCTS).doc(productId);
+      await db.runTransaction(async (t) => {
+        const s = await t.get(pRef);
+        const x = s.exists ? (s.data() || {}) : null;
+        if (!x || (partnerKey && x.smPartnerKey !== partnerKey)) return;
+        if (!(Number(x.stock) > 0) && x.smStatus !== 'active') return;
+        t.update(pRef, { stock: 0, ...(x.smStatus === 'active' ? { smStatus: 'out_of_stock', smAutoOutOfStock: true } : {}), updatedAt: ts() });
+      });
+    } catch (e) {
+      log({ action: 'zeroOfferStockAfterShortage', result: 'error', errorCode: 'STOCK_ZERO_FAILED', productId });
+    }
+  }
 
   exportsObj.respondSupermarketShortage = functions.https.onCall(async (data, context) => {
     const started = Date.now();
@@ -3525,17 +3548,7 @@ function attachSupermarket(exportsObj, deps) {
         source: 'supermarket_shortage', dataType: 'supermarket_shortage', extraNews: { orderId, productId }, extraData: { orderId, productId },
       });
     }
-    // «Умуман қолмаган» (эга 2026-12-03 аудит): таклиф қолдиғи ҳам 0 — бошқа харидорлар буюртма бермасин (ортиқча сотув).
-    // Ҳамкор кейин миқдорни киритса — мавжуд «келганда хабар» оқими ишлайди.
-    if (out.changed && d.availableQty === 0) {
-      const pRef = db.collection(PRODUCTS).doc(productId);
-      await db.runTransaction(async (t) => {
-        const s = await t.get(pRef);
-        const x = s.exists ? (s.data() || {}) : null;
-        if (!x || x.smPartnerKey !== partner.key || !(Number(x.stock) > 0 || x.smStatus === 'active')) return;
-        t.update(pRef, { stock: 0, ...(x.smStatus === 'active' ? { smStatus: 'out_of_stock', smAutoOutOfStock: true } : {}), updatedAt: ts() });
-      });
-    }
+    if (out.changed) await zeroOfferStockAfterShortage(productId, partner.key);
     log({ action: 'partnerReportSupermarketShortage', result: 'ok', partnerKey: partner.key, orderId, productId, changed: out.changed });
     return { ok: true, orderId, productId, changed: out.changed, answerWithinMin: SHORTAGE_ANSWER_MS / 60000 };
   });

@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
@@ -25,7 +26,16 @@ class SmCoverImage extends StatelessWidget {
       child: Center(child: Icon(Icons.local_grocery_store_outlined, color: c.ink3, size: 28)),
     );
     if (url.isEmpty) return ph;
-    return Image.network(url, fit: BoxFit.cover, cacheWidth: cacheWidth, errorBuilder: (_, __, ___) => ph);
+    // Диск кеши (эга 2026-12-03 «расмлар кечикиб чиқяпти»): Image.network фақат хотирада сақларди —
+    // ҳар очилишда қайта юкланарди. Юкланаётганда — ўрин (бўш оқ жой эмас).
+    return CachedNetworkImage(
+      imageUrl: url,
+      fit: BoxFit.cover,
+      memCacheWidth: cacheWidth,
+      fadeInDuration: const Duration(milliseconds: 120),
+      placeholder: (_, __) => ph,
+      errorWidget: (_, __, ___) => ph,
+    );
   }
 }
 

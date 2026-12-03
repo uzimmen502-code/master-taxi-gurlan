@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
@@ -298,7 +299,14 @@ class SmThumb extends StatelessWidget {
         height: size,
         child: url.isEmpty
             ? ph
-            : Image.network(url, fit: BoxFit.cover, cacheWidth: 200, errorBuilder: (_, __, ___) => ph),
+            : CachedNetworkImage(
+                imageUrl: url,
+                fit: BoxFit.cover,
+                memCacheWidth: 200,
+                fadeInDuration: const Duration(milliseconds: 120),
+                placeholder: (_, __) => ph,
+                errorWidget: (_, __, ___) => ph,
+              ),
       ),
     );
   }

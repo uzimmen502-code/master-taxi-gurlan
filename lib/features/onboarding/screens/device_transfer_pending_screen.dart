@@ -12,6 +12,7 @@ import '../../../core/utils/user_error.dart';
 import '../../../repositories/device_binding_repository.dart';
 import '../../../services/device_fingerprint_service.dart';
 import '../controllers/onboarding_controller.dart';
+import '../widgets/device_binding_conflict_sheet.dart';
 import 'onboarding_bootstrap_screen.dart';
 
 /// Yangi qurilma: eski qurilmadan tasdiq kutish.
@@ -145,7 +146,10 @@ class _DeviceTransferPendingScreenState
         backgroundColor: AppColors.primary,
         foregroundColor: AppColors.onPrimary,
       ),
-      body: Padding(
+      // SafeArea: «Ҳолатни янгилаш» тизим навигация панели остида қолмасин (2026-12-03 скриншот).
+      body: SafeArea(
+        top: false,
+        child: Padding(
         padding: const EdgeInsets.all(24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -188,6 +192,15 @@ class _DeviceTransferPendingScreenState
               ),
             ],
             const Spacer(),
+            // Eski telefon javob bermasa (yo'qolgan / o'sha telefon qayta o'rnatilgan) — admin ko'rigiga
+            // shu yerdan o'tiladi (2026-12-03: …6333 ekranda chiqish yo'li yo'q edi).
+            if (!widget.adminReview)
+              OutlinedButton.icon(
+                key: const ValueKey('dev_pending_no_old_phone'),
+                onPressed: _finishing ? null : _noOldPhone,
+                icon: const Icon(Icons.support_agent, size: 18),
+                label: Text(context.tr('ob_dev_no_old_phone')),
+              ),
             TextButton(
               onPressed: _finishing ? null : _poll,
               child: Text(context.tr('ob_dev_pending_refresh')),
@@ -195,6 +208,25 @@ class _DeviceTransferPendingScreenState
           ],
         ),
       ),
+      ),
     );
+  }
+
+  Future<void> _noOldPhone() async {
+    _timer?.cancel();
+    final ok = await requestDeviceAdminReviewFlow(
+      context: context,
+      phone: widget.phone,
+      name: widget.name,
+      snapshot: widget.snapshot,
+      controller: widget.controller,
+    );
+    if (!mounted) return;
+    if (ok) {
+      Navigator.pop(context, true);
+      return;
+    }
+    // Admin so'rovi yuborilmadi / bekor qilindi — eski qurilmani kutish davom etadi.
+    _timer = Timer.periodic(const Duration(seconds: 3), (_) => _poll());
   }
 }

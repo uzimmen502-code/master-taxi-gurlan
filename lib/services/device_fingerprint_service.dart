@@ -4,6 +4,7 @@ import 'package:crypto/crypto.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:firebase_app_installations/firebase_app_installations.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 
 /// Composite device fingerprint (variant 3) — SHA-256 hash asosiy kalit.
 class DeviceFingerprintService {
@@ -56,6 +57,9 @@ class DeviceFingerprintService {
           'device': info.device.trim(),
           'product': info.product.trim(),
           'fingerprint': info.fingerprint.trim(),
+          // Haqiqiy ANDROID_ID (2026-12-03). Hash'ga KIRMAYDI (_computeHash kalitlari o'zgarmaydi —
+          // mavjud bog'lanishlar buzilmaydi); server «ўша телефон қайта ўрнатилди»ни shu bilan taniydi.
+          'ssaid': await _ssaid(),
         };
       case TargetPlatform.iOS:
         final info = await _deviceInfo.iosInfo;
@@ -97,6 +101,17 @@ class DeviceFingerprintService {
     return (raw['serialNumber'] ?? raw['serial'] ?? info.hardware)
         .toString()
         .trim();
+  }
+
+  static const _deviceIdChannel = MethodChannel('uz.ava.gurlan/device_id');
+
+  /// `Settings.Secure.ANDROID_ID` (MainActivity). `id` (device_info_plus) — Build.ID, qurilmani ajratmaydi.
+  Future<String> _ssaid() async {
+    try {
+      return ((await _deviceIdChannel.invokeMethod<String>('getSsaid')) ?? '').trim();
+    } catch (_) {
+      return '';
+    }
   }
 
   Future<String> _firebaseInstallationId() async {

@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 
 import '../../core/geo/geo_context.dart';
 
@@ -60,10 +63,15 @@ class SupermarketController extends ChangeNotifier {
     loadErrorKey = null;
     notifyListeners();
     try {
-      cart = await _store.load();
-      final tx = await api.loadTaxonomy();
+      // Параллел (эга 2026-12-03 «кечикиш»): сават, каталог ва рухсат бир вақтда; таклифлар — каталогдан кейин.
+      final cartF = _store.load();
+      final txF = api.loadTaxonomy();
+      final accessF = SupermarketAccessCache.get(api);
+      final tx = await txF;
+      _warmCatalogImages(tx);
       final list = await api.loadOffers(tx);
-      access = await SupermarketAccessCache.get(api);
+      cart = await cartF;
+      access = await accessF;
       _setCatalog(tx, list);
     } catch (e) {
       debugPrint('[Supermarket] SUPERMARKET_LOAD_FAILED: $e');
@@ -73,6 +81,30 @@ class SupermarketController extends ChangeNotifier {
       notifyListeners();
     }
   }
+
+  /// Йўналиш ва категория расмлари таклифлар юкланаётганда диск кешига олдиндан тушади — экран
+  /// чизилганда тайёр бўлади (CachedNetworkImage ўша DefaultCacheManager'дан ўқийди). Web — йўқ.
+  void _warmCatalogImages(SmTaxonomy tx) {
+    if (kIsWeb || !warmImages) return;
+    final urls = <String>{
+      for (final d in tx.departments) if (d.imageUrl.isNotEmpty) d.imageUrl,
+      for (final c in tx.categories) if (c.imageUrl.isNotEmpty) c.imageUrl,
+    };
+    try {
+      final cm = DefaultCacheManager();
+      for (final u in urls) {
+        unawaited(cm.downloadFile(u).then((_) {}, onError: (Object e) {
+          debugPrint('[Supermarket] image warm: $e');
+        }));
+      }
+    } catch (e) {
+      debugPrint('[Supermarket] image warm: $e');
+    }
+  }
+
+  /// Тестларда (плагинсиз муҳит) ўчирилади.
+  @visibleForTesting
+  static bool warmImages = true;
 
   @visibleForTesting
   void setCatalogForTest(SmTaxonomy tx, List<SmOffer> list, {SmAccess? access, SmCart? cart}) {

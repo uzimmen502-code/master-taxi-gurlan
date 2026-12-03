@@ -77,6 +77,25 @@ class MainActivity : FlutterActivity() {
                     result.notImplemented()
                 }
             }
+
+        // Haqiqiy ANDROID_ID (Settings.Secure, Android 8+: imzo kaliti + foydalanuvchi + qurilma) —
+        // qayta o'rnatishda va OS yangilanishida o'zgarmaydi (2026-12-03). device_info_plus `id` =
+        // Build.ID (proshivka raqami), qurilmani ajratmaydi. Xato — bo'sh satr.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, DEVICE_ID_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                if (call.method == "getSsaid") {
+                    val id = try {
+                        android.provider.Settings.Secure.getString(
+                            contentResolver, android.provider.Settings.Secure.ANDROID_ID
+                        ) ?: ""
+                    } catch (e: Exception) {
+                        ""
+                    }
+                    result.success(id)
+                } else {
+                    result.notImplemented()
+                }
+            }
     }
 
     /// Install Referrer'ni o'qiydi. Binder chaqiruvi (`installReferrer`) asosiy oqimda EMAS
@@ -143,5 +162,6 @@ class MainActivity : FlutterActivity() {
         const val MEDIA_CACHE_CHANNEL = "uz.ava.gurlan/tv_media_cache"
         const val INSTALL_REFERRER_CHANNEL = "uz.ava.gurlan/install_referrer"
         const val REFERRER_TAG = "AvaInstallReferrer"
+        const val DEVICE_ID_CHANNEL = "uz.ava.gurlan/device_id"
     }
 }

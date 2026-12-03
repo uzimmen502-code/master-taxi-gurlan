@@ -33,7 +33,7 @@ Future<bool> showDeviceBindingConflictSheet({
   }
 
   if (outcome == ConflictAction.requestAdminReview) {
-    return _requestAdminReview(
+    return requestDeviceAdminReviewFlow(
       context: context,
       phone: phone,
       name: name,
@@ -102,7 +102,8 @@ Future<bool> showDeviceBindingConflictSheet({
 }
 
 /// «Эски телефоним йўқ» → admin ko'rigi so'rovi → kutish ekrani (2026-11-28).
-Future<bool> _requestAdminReview({
+/// Eski qurilma kutish ekranidan ham chaqiriladi (2026-12-03: eski telefon javob bermasa — chiqish yo'li).
+Future<bool> requestDeviceAdminReviewFlow({
   required BuildContext context,
   required String phone,
   required String name,

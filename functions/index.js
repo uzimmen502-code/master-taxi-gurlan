@@ -94,6 +94,8 @@ attachWholesaleOrders(exports, {
   // S57: `relayCash` — naqd raddagi qaytish eskrousini darhol o'tkazish (bir codebase, idempotent).
   functions, db, admin, callerPhone, canonicalUid, settlementLedger, requireCallerRoles, relayCash,
 });
+// Улгуржи сотувчи «Сотишни тўхтатиш / қайта бошлаш» (эга 2026-12-03): маҳсулотлар яширилади, ўчирилмайди.
+require('./wholesale_seller_pause').attachWholesaleSellerPause(exports, { functions, db, admin, callerPhone, canonicalUid });
 // Relay kuryer haqi AVTOMATIK hamyonga (ega, 2026-10-31): EARNED → courierPayout:{s}:{l},
 // xizmat haqi % ushlanadi (settings/courier_service_fee). relay_escrow.js o'zgarmaydi.
 const { attachCourierPayout } = require('./courier_payout');

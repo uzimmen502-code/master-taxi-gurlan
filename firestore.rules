@@ -3260,8 +3260,13 @@ service cloud.firestore {
           && adAuthorIsCaller()
           && adAuthorImmutable()
           && changed.hasOnly([
-            'text', 'title', 'priceText', 'isUrgent', 'type', 'editedAt'
+            'text', 'title', 'priceText', 'isUrgent', 'type', 'editedAt', 'status'
           ])
+          // Эга ўз эълонини ЯШИРАДИ / қайта КЎРСАТАДИ (эга 2026-12-03): ФАҚАТ active ↔ inactive. Модерациядаги
+          // (`pending`), блокланган, ёпилган (`completed`) эълонга тегилмайди — модерация четлаб ўтилмайди.
+          && (!changed.hasAny(['status'])
+              || (resource.data.get('status', '') == 'active' && request.resource.data.status == 'inactive')
+              || (resource.data.get('status', '') == 'inactive' && request.resource.data.status == 'active'))
           && (!changed.hasAny(['type'])
               || request.resource.data.get('type', '') in ['work', 'service', 'ad', 'announcement'])
           // Вакансия (эга 2026-11-28, `submitJobAd` `vacancy`): тури ва шошилинчлиги ўзгармайди — `work` дан
@@ -3604,7 +3609,15 @@ service cloud.firestore {
     function wholesaleProductSellerApproved(sellerId) {
       return exists(/databases/$(database)/documents/wholesale_sellers/$(sellerId))
           && get(/databases/$(database)/documents/wholesale_sellers/$(sellerId))
-               .data.approvalStatus == 'approved';
+               .data.approvalStatus == 'approved'
+          && !wholesaleSellerPaused(sellerId);
+    }
+
+    // «Сотишни тўхтатиш» (эга 2026-12-03, `wholesaleSellerSetSelling` — фақат сервер ёзади): тўхтатилган сотувчи
+    // янги маҳсулот қўшмайди ва яширилган маҳсулотни қайта модерацияга (`pending`) юбормайди.
+    function wholesaleSellerPaused(sellerId) {
+      return get(/databases/$(database)/documents/wholesale_sellers/$(sellerId))
+               .data.get('sellingPaused', false) == true;
     }
 
     // Манзилсиз сотувчи товар қўша олмайди (D-GEO-14) — товар ҳудуди
@@ -3730,7 +3743,12 @@ service cloud.firestore {
                     && resource.data.status in ['active', 'pending'])
                 || (request.resource.data.status == 'pending'
                     && resource.data.status in ['inactive', 'active'])
-              ));
+              ))
+          // Сотиш тўхтатилган бўлса — `pending`га (қайта модерацияга) ўтиш йўқ (эга 2026-12-03).
+          && (!changed.hasAny(['status'])
+              || request.resource.data.status != 'pending'
+              || !exists(/databases/$(database)/documents/wholesale_sellers/$(resource.data.sellerId))
+              || !wholesaleSellerPaused(resource.data.sellerId));
     }
 
     function wholesaleProductAdminPatchOnly() {

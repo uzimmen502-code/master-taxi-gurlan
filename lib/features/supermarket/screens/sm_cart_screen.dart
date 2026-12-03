@@ -218,7 +218,9 @@ class _CartLineTile extends StatelessWidget {
                   unitLabel: smOfferUnitLabel(context, o),
                   maxMilli: o.maxQtyMilli,
                   allowZero: true,
-                  onChanged: (v) => controller.setQty(productId, v),
+                  // Энг кам буюртма (эга 2026-12-03, ҳамкорлар ҳам): ундан пастга камайтириш — саватдан олиш; ошириш — минимумдан.
+                  onChanged: (v) => controller.setQty(
+                      productId, v > 0 && v < o.minOrderMilli ? (v < qtyMilli ? 0 : o.minOrderMilli) : v),
                 ),
                 Text(formatMoney(smLineTotal(o.price, qtyMilli)),
                     key: ValueKey('sm_cart_line_total_$productId'),

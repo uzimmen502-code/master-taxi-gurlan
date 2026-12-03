@@ -888,7 +888,7 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
         imageUrls: _images,
         harvestYear: _showFarmer ? _harvest.text : '',
         packs: _showFarmer ? _packs.text : '',
-        minQty: _showFarmer ? _minQty.text : '',
+        minQty: _minQty.text,
         attrs: _attrs,
         groupAttrs: widget.taxonomy.group(_group)?.attrs ?? const [],
         packQty: _packMode ? _packQty.text : '',
@@ -1120,10 +1120,11 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
     final more = [
       _tf('quality', context.tr('smp_f_quality_one'), _quality, maxLength: 30),
       _tf('description', context.tr('smp_f_description'), _desc, maxLines: 3, hint: context.tr('smp_f_description_hint')),
+      // Энг кам буюртма — барча ҳамкорларга (эга 2026-12-03 «тузат»: заводлар учун ҳам); ҳосил йили, қадоқлар — деҳқонга.
+      _tf('min_qty', context.tr('smp_f_min_qty'), _minQty, kb: const TextInputType.numberWithOptions(decimal: true)),
       if (_showFarmer) ...[
         _tf('harvest', context.tr('smp_f_harvest'), _harvest, kb: TextInputType.number),
         _tf('packs', context.tr('smp_f_packs'), _packs, hint: '1, 2, 3, 5, 10'),
-        _tf('min_qty', context.tr('smp_f_min_qty'), _minQty, kb: const TextInputType.numberWithOptions(decimal: true)),
       ],
     ];
     return AlertDialog(
@@ -1365,6 +1366,25 @@ class _PartnerHeader extends StatelessWidget {
               padding: const EdgeInsets.only(top: 2),
               child: Text(context.tr('smpr_rate').replaceAll('{rate}', rate),
                   key: const ValueKey('smp_rate'), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+            ),
+          // Эга 2026-12-03: СТИР ҳамкорликда мажбурий — аввал рўйхатдан ўтганларга эслатма (профилни таҳрирлаш — ўша форма).
+          if ('${p['stir'] ?? ''}'.trim().isEmpty)
+            Container(
+              key: const ValueKey('smp_stir_missing'),
+              margin: const EdgeInsets.only(top: 6, right: 8),
+              padding: const EdgeInsets.fromLTRB(8, 4, 4, 4),
+              decoration: BoxDecoration(color: Colors.orange.shade50, borderRadius: BorderRadius.circular(8)),
+              child: Row(children: [
+                Expanded(
+                  child: Text(context.tr('smpr_stir_missing'),
+                      style: TextStyle(color: Colors.orange.shade900, fontSize: 12.5, fontWeight: FontWeight.w600)),
+                ),
+                TextButton(
+                  key: const ValueKey('smp_stir_add'),
+                  onPressed: onEdit,
+                  child: Text(context.tr('smpr_stir_add')),
+                ),
+              ]),
             ),
           if (info.supermarketOpen == false)
             Container(

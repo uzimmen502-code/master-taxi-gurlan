@@ -7450,5 +7450,8 @@
   "jobs_show_ad": "E'lonni qayta körsatiş",
   "jobs_hide_hint": "Yaşirilgan e'lon boşqalarga körinmaydi, muddati özgarmaydi.",
   "jobs_hidden_done": "E'lon yaşirildi.",
-  "jobs_shown_done": "E'lon yana körinadi."
+  "jobs_shown_done": "E'lon yana körinadi.",
+  "smpr_stir_missing": "STIR kiritilmagan — Supermarketda hamkorlik uçun majburiy",
+  "smpr_stir_add": "STIRni kiritiş",
+  "sm_err_item_min": "«{name}»: eng kam buyurtma miqdoridan kam. Miqdorni oşiring."
 }

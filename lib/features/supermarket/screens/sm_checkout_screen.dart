@@ -446,6 +446,7 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
           : switch (e.code) {
               'OFFER_REGION_MISMATCH' || 'REGION_NOT_SERVED' => 'sm_err_item_region',
               'PRODUCT_UNAVAILABLE' => 'sm_err_item_unavailable',
+              'MIN_QTY' => 'sm_err_item_min',
               _ => null,
             };
       if (mounted) {

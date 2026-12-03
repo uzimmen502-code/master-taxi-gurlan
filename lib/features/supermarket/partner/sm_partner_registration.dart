@@ -131,8 +131,11 @@ class _SmPartnerRegisterScreenState extends State<SmPartnerRegisterScreen> {
       _error = null;
     });
     try {
-      final info = await _svc.registration();
-      final tx = await (widget.loadTaxonomy ?? () => FirebaseSupermarketApi().loadTaxonomy())();
+      // Параллел (эга 2026-12-03: «юкланиши чўзилиб турипти»).
+      final infoF = _svc.registration();
+      final txF = (widget.loadTaxonomy ?? () => FirebaseSupermarketApi().loadTaxonomy())();
+      final info = await infoF;
+      final tx = await txF;
       if (!mounted) return;
       final m = info.initial;
       double? d(Object? v) => v is num ? v.toDouble() : null;

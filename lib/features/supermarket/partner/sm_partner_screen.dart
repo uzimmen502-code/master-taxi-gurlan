@@ -81,8 +81,11 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
       _error = null;
     });
     try {
-      final tx = await (widget.loadTaxonomy ?? () => FirebaseSupermarketApi().loadTaxonomy())();
-      final reg = await _svc.registration();
+      // Параллел (эга 2026-12-03: «юкланиши чўзилиб турипти») — кетма-кет совуқ старт вақтлари қўшилмасин.
+      final txF = (widget.loadTaxonomy ?? () => FirebaseSupermarketApi().loadTaxonomy())();
+      final regF = _svc.registration();
+      final tx = await txF;
+      final reg = await regF;
       if (!reg.isActive) {
         if (mounted) {
           setState(() {
@@ -92,20 +95,19 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
         }
         return;
       }
-      final offers = await _svc.myOffers();
-      SmFarmerOfferInfo? farm;
-      try {
-        farm = await _svc.farmerOffer();
-      } catch (e) {
+      final offersF = _svc.myOffers();
+      final farmF = _svc.farmerOffer().then<SmFarmerOfferInfo?>((v) => v, onError: (Object e) {
         debugPrint('[SmPartner] farmer offer: $e');
-      }
+        return null;
+      });
       // «Тайёр» кутаётган буюртмалар сони (эга 2026-12-03, 2-босқич); хато — 0 (кабинет ишлайверади).
-      var pendingOrders = 0;
-      try {
-        pendingOrders = (await _svc.myOrders()).pending;
-      } catch (e) {
+      final ordersF = _svc.myOrders().then<int>((r) => r.pending, onError: (Object e) {
         debugPrint('[SmPartner] orders: $e');
-      }
+        return 0;
+      });
+      final offers = await offersF;
+      final farm = await farmF;
+      final pendingOrders = await ordersF;
       if (!mounted) return;
       setState(() {
         _tx = tx;

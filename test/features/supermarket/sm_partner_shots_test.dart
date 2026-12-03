@@ -7,6 +7,7 @@ import 'dart:ui' as ui;
 import 'package:ava_gurlan/core/theme/app_theme.dart';
 import 'package:ava_gurlan/features/admin_web/screens/supermarket_partners_admin_tab.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_access.dart';
+import 'package:ava_gurlan/features/supermarket/widgets/sm_widgets.dart' show smDiskImageCache;
 import 'package:ava_gurlan/features/supermarket/partner/sm_partner_orders_screen.dart';
 import 'package:ava_gurlan/features/courier/widgets/courier_order_tile.dart';
 import 'package:ava_gurlan/models/order_model.dart';
@@ -25,10 +26,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../wholesale/wholesale_orders_fakes.dart' show FakeGeo;
-import 'sm_fixture.dart' show FakeSupermarketApi;
+import 'sm_fixture.dart' show FakeSupermarketApi, smAccessFixture, smOffersFixture, smTaxonomyFixture;
 import 'sm_partner_fakes.dart';
 
 final _enabled = Platform.environment['AVA_SCREENS'] == '1';
+
 
 Future<void> _loadFonts() async {
   final inter = FontLoader('Inter');
@@ -114,6 +116,7 @@ void main() {
   setUpAll(() async {
     if (!_enabled) return;
     SharedPreferences.setMockInitialValues({'user_phone': '+998901234567'});
+    smDiskImageCache = false; // path_provider плагини тестда йўқ
     await _loadFonts();
   });
 
@@ -121,6 +124,13 @@ void main() {
     const access = SmAccess(allowed: true, feePercent: 2, regionId: 'xorazm');
     final c = SupermarketController(api: FakeSupermarketApi(access: access))..setCatalogForTest(kSmprTaxonomy, const [], access: access);
     await _shoot(t, 'smpr_home_banner', SupermarketHomeScreen(controller: c), stops: const ['bottom']);
+  }, skip: !_enabled);
+
+  // Эга 2026-12-03: бош экран янги кўриниши (йўналишлар, категориялар, «Бугунги нархлар», ҳамкор, қайта харид/ҳафталик).
+  testWidgets('sm_home_v2', (t) async {
+    final c = SupermarketController(api: FakeSupermarketApi(access: smAccessFixture))
+      ..setCatalogForTest(smTaxonomyFixture, smOffersFixture(), access: smAccessFixture);
+    await _shoot(t, 'sm_home_v2', SupermarketHomeScreen(controller: c), stops: const ['top', 'bottom']);
   }, skip: !_enabled);
 
   testWidgets('smpr_register', (t) async {

@@ -158,3 +158,55 @@ List<SmGroup> smGroupsWithOffers(SmCategory category, Map<String, List<SmOffer>>
       for (final g in category.groups)
         if ((offersByGroup[g.id] ?? const <SmOffer>[]).any((o) => o.visible)) g,
     ];
+
+/// Йўналишдаги кўринадиган таклифлар сони (бош экран «N та маҳсулот», эга 2026-12-03). Намуналар ҳам киради
+/// (витринада кўринади); 0 — ёзув кўрсатилмайди.
+int smDepartmentOfferCount(SmTaxonomy tx, SmDepartment d, Map<String, List<SmOffer>> offersByGroup) {
+  var n = 0;
+  for (final c in tx.categoriesOf(d)) {
+    for (final g in c.groups) {
+      n += (offersByGroup[g.id] ?? const <SmOffer>[]).where((o) => o.visible).length;
+    }
+  }
+  return n;
+}
+
+/// «Бугунги нархлар» (эга 2026-12-03): ҳар гуруҳдан энг арзон СОТИЛАДИГАН таклиф ([smComparablePrice]; намуна/тугаган эмас),
+/// таксономия тартибида (йўналишлар → категориялар → гуруҳлар), [limit] тагача. Сотиладиган таклиф умуман йўқ —
+/// намуналар (кўринадиган); улар ҳам йўқ — бўш.
+List<({SmGroup group, SmOffer offer})> smTodayPrices(
+  SmTaxonomy tx,
+  Map<String, List<SmOffer>> offersByGroup, {
+  int limit = 10,
+}) {
+  final real = _cheapestPerGroup(tx, offersByGroup, limit, (o) => o.available);
+  if (real.isNotEmpty) return real;
+  // Ҳақиқий ҳамкор таклифи ҳали йўқ (2026-12-03 prod: 59 таклифнинг ҳаммаси намуна) — витринадагидек намуналар
+  // («Намуна» белгиси, «＋»сиз). Биринчи ҳақиқий таклиф пайдо бўлиши билан фақат ҳақиқийлар.
+  return _cheapestPerGroup(tx, offersByGroup, limit, (o) => o.visible && o.sample);
+}
+
+List<({SmGroup group, SmOffer offer})> _cheapestPerGroup(
+  SmTaxonomy tx,
+  Map<String, List<SmOffer>> offersByGroup,
+  int limit,
+  bool Function(SmOffer) take,
+) {
+  final out = <({SmGroup group, SmOffer offer})>[];
+  final seen = <String>{};
+  for (final d in tx.departments) {
+    for (final c in tx.categoriesOf(d)) {
+      for (final g in c.groups) {
+        if (!seen.add(g.id)) continue;
+        SmOffer? best;
+        for (final o in offersByGroup[g.id] ?? const <SmOffer>[]) {
+          if (!take(o)) continue;
+          if (best == null || smComparablePrice(o) < smComparablePrice(best)) best = o;
+        }
+        if (best != null) out.add((group: g, offer: best));
+        if (out.length >= limit) return out;
+      }
+    }
+  }
+  return out;
+}

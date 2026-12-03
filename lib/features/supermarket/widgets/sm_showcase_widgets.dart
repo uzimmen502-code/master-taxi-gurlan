@@ -26,6 +26,9 @@ class SmCoverImage extends StatelessWidget {
       child: Center(child: Icon(Icons.local_grocery_store_outlined, color: c.ink3, size: 28)),
     );
     if (url.isEmpty) return ph;
+    if (!smDiskImageCache) {
+      return Image.network(url, fit: BoxFit.cover, cacheWidth: cacheWidth, errorBuilder: (_, __, ___) => ph);
+    }
     // Диск кеши (эга 2026-12-03 «расмлар кечикиб чиқяпти»): Image.network фақат хотирада сақларди —
     // ҳар очилишда қайта юкланарди. Юкланаётганда — ўрин (бўш оқ жой эмас).
     return CachedNetworkImage(

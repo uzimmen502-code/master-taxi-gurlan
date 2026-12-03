@@ -7322,5 +7322,7 @@
   "sm_wait_err": "Saqlab bölmadi. Qayta urinib köring.",
   "sm_shortage_body_none": "«{name}» hozir qolmagan. Pulingiz hamyonga qaytadi. Kelganda xabar beramiz — istasangiz buyurtma berasiz, hozir tölov yöq.",
   "sm_shortage_notify_back": "Kelganda xabar bering (hozir tölov yöq)",
-  "smp_wait_count": "{n} xaridor kutmoqda — miqdorni kiritsangiz, ularga xabar boradi"
+  "smp_wait_count": "{n} xaridor kutmoqda — miqdorni kiritsangiz, ularga xabar boradi",
+  "sm_home_categories": "Kategoriyalar",
+  "sm_home_today_prices": "Bugungi narxlar"
 }

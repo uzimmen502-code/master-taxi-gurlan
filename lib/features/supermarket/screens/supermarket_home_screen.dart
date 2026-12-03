@@ -9,6 +9,7 @@ import '../data/sm_lists_repository.dart';
 import '../domain/sm_offer.dart';
 import '../partner/sm_partner_registration.dart' show SmBecomePartnerBanner;
 import '../domain/sm_search.dart';
+import '../domain/sm_showcase.dart';
 import '../domain/sm_taxonomy.dart';
 import '../supermarket_controller.dart';
 import '../widgets/sm_showcase_widgets.dart';
@@ -17,6 +18,7 @@ import 'sm_cart_screen.dart';
 import 'sm_department_screen.dart';
 import 'sm_group_screen.dart';
 import 'sm_mixed_category_screen.dart';
+import 'sm_offer_detail_screen.dart';
 import 'sm_order_history_screen.dart';
 import 'sm_basket_screen.dart';
 
@@ -159,7 +161,8 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
         listenable: _c,
         builder: (context, _) {
           if (_c.loading && _c.taxonomy.categories.isEmpty) {
-            return const Center(child: CircularProgressIndicator());
+            // Скелет (эга 2026-12-03, 7-банд): экран шакли дарров кўринади, бўш оқ жой ва айланувчи белги эмас.
+            return const _HomeSkeleton();
           }
           if (_c.loadErrorKey != null && _c.taxonomy.categories.isEmpty) {
             return _ErrorView(textKey: _c.loadErrorKey!, onRetry: _c.load);
@@ -200,22 +203,14 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
               if (_query.trim().isNotEmpty)
                 ..._searchResults(context, lang)
               else ...[
-                // Эга 2026-12-01: бош экран йўналишлар билан бошланади (сукут 5 та; «Ўғитлар ва уруғлар» олиб ташланди); «Озиқ-овқат» — маҳсулотлар витринаси.
-                GridView.count(
-                  key: const ValueKey('sm_departments'),
-                  crossAxisCount: 3,
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  mainAxisSpacing: 8,
-                  crossAxisSpacing: 8,
-                  childAspectRatio: 0.74,
-                  children: [
-                    for (final d in _c.taxonomy.departments)
-                      SmDepartmentTile(department: d, lang: lang, onTap: () => _openDepartment(d)),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                // Пастки қаторда фақат «Қайта харид» (эга 2026-12-01); ҳафталик/байрам саватчаси бошқа жойлардан очилади.
+                // Эга 2026-12-03 (UI/UX таклиф 1, 2, 3, 4→ҳамкор, 5, 7 маъқул): 1) «Озиқ-овқат» — катта карточка,
+                // қолган йўналишлар 2×2; 2) озиқ-овқат категориялари қатори; 3) «Бугунги нархлар»; 4) «AVA ҳамкори
+                // бўлинг!» (ҳамкор — ягона «Ҳамкор кабинети»); деҳқон карусели; 5) «Қайта харид» + «Ҳафталик сават».
+                _DepartmentsBlock(controller: _c, lang: lang, onOpen: _openDepartment),
+                ..._foodCategoriesRow(context, lang),
+                ..._todayPrices(context, lang),
+                SmBecomePartnerBanner(state: _c.access.partnerState),
+                const SizedBox(height: 12),
                 // Эга 2026-12-01: «Гуруч — деҳқондан тўғридан-тўғри» карусели (деҳқон гуруҳлари — админ «Деҳқонлар» табида;
                 // бўлим ёпиқ бўлса кўринмайди).
                 _FarmerCarousel(
@@ -227,15 +222,118 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
                   lang: lang,
                   onOpen: (g) => _push(SmGroupScreen(controller: _c, group: g)),
                 ),
-                _ReorderTile(onTap: () => _push(SmOrderHistoryScreen(controller: _c, loader: widget.ordersLoader))),
-                // Эга 2026-12-03: бош экраннинг пастида — «AVA ҳамкори бўлинг!» (ҳамкор бўлса — «Ҳамкор кабинети»).
-                SmBecomePartnerBanner(state: _c.access.partnerState),
+                Row(children: [
+                  Expanded(
+                    child: _ShortcutTile(
+                      key: const ValueKey('sm_reorder_tile'),
+                      icon: Icons.replay_rounded,
+                      label: context.tr('sm_reorder_tile'),
+                      onTap: () => _push(SmOrderHistoryScreen(controller: _c, loader: widget.ordersLoader)),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _ShortcutTile(
+                      key: const ValueKey('sm_weekly_tile'),
+                      icon: Icons.event_repeat_rounded,
+                      label: context.tr('sm_weekly_title'),
+                      onTap: () => _push(SmBasketScreen(controller: _c, store: widget.listsStore)),
+                    ),
+                  ),
+                ]),
               ],
             ],
           );
         },
       ),
     );
+  }
+
+  /// 2) «Озиқ-овқат» категориялари: юмалоқ расм + ном, ёнга сурилади; «Барчаси ›» — йўналиш экрани.
+  List<Widget> _foodCategoriesRow(BuildContext context, String lang) {
+    final food = _c.taxonomy.departments.where((d) => d.id == kSmFoodDepartmentId && d.isOpen).firstOrNull;
+    if (food == null) return const [];
+    final cats = _c.taxonomy.categoriesOf(food);
+    if (cats.isEmpty) return const [];
+    final t = context.ava;
+    return [
+      _SectionHeader(
+        title: context.tr('sm_home_categories'),
+        action: context.tr('all_categories'),
+        onAction: () => _push(SmDepartmentScreen(controller: _c, department: food)),
+      ),
+      SizedBox(
+        key: const ValueKey('sm_home_categories'),
+        // Расм 58 + 4 + ном 2 қатор (катта шрифтда ҳам сиғсин).
+        height: 66 + MediaQuery.textScalerOf(context).scale(11.5) * 1.15 * 2 + 4,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          itemCount: cats.length,
+          separatorBuilder: (_, __) => const SizedBox(width: 10),
+          itemBuilder: (context, i) {
+            final cat = cats[i];
+            return InkWell(
+              key: ValueKey('sm_home_cat_${cat.id}'),
+              borderRadius: BorderRadius.circular(12),
+              onTap: () => _push(SmMixedCategoryScreen(controller: _c, category: cat)),
+              child: SizedBox(
+                width: 82,
+                child: Column(children: [
+                  ClipOval(
+                    child: SizedBox(
+                      width: 58,
+                      height: 58,
+                      child: cat.imageUrl.isNotEmpty
+                          ? SmCoverImage(url: cat.imageUrl, cacheWidth: 180)
+                          : ColoredBox(color: t.brandSoft, child: Icon(smCategoryIcon(cat.icon), color: t.brandText)),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(cat.name(lang),
+                      maxLines: 2,
+                      textAlign: TextAlign.center,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 11.5, height: 1.15, color: t.ink)),
+                ]),
+              ),
+            );
+          },
+        ),
+      ),
+      const SizedBox(height: 6),
+    ];
+  }
+
+  /// 3) «Бугунги нархлар»: ҳар гуруҳнинг энг арзон сотиладиган таклифи (намуна эмас); йўқ бўлса — бўлим йўқ.
+  List<Widget> _todayPrices(BuildContext context, String lang) {
+    final items = smTodayPrices(_c.taxonomy, _c.offersByGroup);
+    if (items.isEmpty) return const [];
+    return [
+      _SectionHeader(title: context.tr('sm_home_today_prices')),
+      SizedBox(
+        key: const ValueKey('sm_home_today'),
+        height: 176,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          itemCount: items.length,
+          separatorBuilder: (_, __) => const SizedBox(width: 8),
+          itemBuilder: (context, i) {
+            final (:group, :offer) = items[i];
+            final gName = group.name(lang);
+            return _PriceCard(
+              offer: offer,
+              groupName: gName,
+              lang: lang,
+              inCartMilli: _c.cart.qtyOf(offer.id),
+              onOpen: () => _push(SmOfferDetailScreen(controller: _c, offer: offer)),
+              onAdd: (qty) => smAddToCartWithSnack(context, _c, offer, qty, groupName: gName, lang: lang),
+              onChange: () => smChangeCartQty(context, _c, offer, groupName: gName, lang: lang),
+            );
+          },
+        ),
+      ),
+      const SizedBox(height: 4),
+    ];
   }
 
   List<Widget> _searchResults(BuildContext context, String lang) {
@@ -424,41 +522,423 @@ class _FarmerCarouselState extends State<_FarmerCarousel> {
   }
 }
 
-class _ReorderTile extends StatelessWidget {
-  const _ReorderTile({required this.onTap});
+/// 1) Йўналишлар (эга 2026-12-03): «Озиқ-овқат» — расмли катта карточка («N та маҳсулот»), қолганлари 2 устунли
+/// ихчам плиткалар (расм + ном). Ёпиқ йўналиш — хира, «Тез орада».
+class _DepartmentsBlock extends StatelessWidget {
+  const _DepartmentsBlock({required this.controller, required this.lang, required this.onOpen});
 
+  final SupermarketController controller;
+  final String lang;
+  final ValueChanged<SmDepartment> onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final depts = controller.taxonomy.departments;
+    final food = depts.where((d) => d.id == kSmFoodDepartmentId).firstOrNull;
+    final rest = [for (final d in depts) if (d.id != kSmFoodDepartmentId) d];
+    return Column(
+      key: const ValueKey('sm_departments'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (food != null) _FoodCard(controller: controller, department: food, lang: lang, onTap: () => onOpen(food)),
+        if (food != null && rest.isNotEmpty) const SizedBox(height: 8),
+        if (rest.isNotEmpty)
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            padding: EdgeInsets.zero,
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,
+              mainAxisSpacing: 8,
+              crossAxisSpacing: 8,
+              // Ном 2 қатор + «Тез орада» (катта шрифтда ҳам сиғсин), камида 60.
+              mainAxisExtent: [
+                60.0,
+                MediaQuery.textScalerOf(context).scale(12.5) * 1.15 * 2 + MediaQuery.textScalerOf(context).scale(11) * 1.2 + 10,
+              ].reduce((a, b) => a > b ? a : b),
+            ),
+            itemCount: rest.length,
+            itemBuilder: (context, i) => _DeptTile(department: rest[i], lang: lang, onTap: () => onOpen(rest[i])),
+          ),
+        const SizedBox(height: 6),
+      ],
+    );
+  }
+}
+
+class _FoodCard extends StatelessWidget {
+  const _FoodCard({required this.controller, required this.department, required this.lang, required this.onTap});
+
+  final SupermarketController controller;
+  final SmDepartment department;
+  final String lang;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final c = context.ava;
+    final t = context.ava;
+    final open = department.isOpen;
+    final n = smDepartmentOfferCount(controller.taxonomy, department, controller.offersByGroup);
     return Material(
-      key: const ValueKey('sm_reorder_tile'),
-      color: c.surface,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: c.line)),
+      key: ValueKey('sm_dept_${department.id}'),
+      color: t.brandSoft,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: t.line)),
+      child: InkWell(
+        onTap: onTap,
+        child: AspectRatio(
+          aspectRatio: 2.5,
+          child: Stack(fit: StackFit.expand, children: [
+            if (department.imageUrl.isNotEmpty)
+              Opacity(opacity: open ? 1 : 0.5, child: SmCoverImage(url: department.imageUrl, cacheWidth: 900))
+            else
+              Align(
+                alignment: Alignment.centerRight,
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 20),
+                  child: Icon(smDepartmentIcon(department.id), size: 56, color: t.brandText),
+                ),
+              ),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(12, 18, 12, 10),
+                decoration: BoxDecoration(
+                  gradient: department.imageUrl.isEmpty
+                      ? null
+                      : LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [Colors.black.withValues(alpha: 0), Colors.black.withValues(alpha: 0.6)],
+                        ),
+                ),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                  Text(smDepartmentName(context, department, lang),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                          color: department.imageUrl.isEmpty ? t.ink : Colors.white)),
+                  if (n > 0)
+                    Text(context.tr('sm_weekly_items_count').replaceAll('{n}', '$n'),
+                        key: const ValueKey('sm_dept_food_count'),
+                        style: TextStyle(
+                            fontSize: 12.5, color: department.imageUrl.isEmpty ? t.ink2 : Colors.white.withValues(alpha: 0.92))),
+                ]),
+              ),
+            ),
+            if (!open)
+              Positioned(left: 8, top: 8, child: _SoonPill(key: ValueKey('sm_dept_soon_${department.id}'))),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+class _DeptTile extends StatelessWidget {
+  const _DeptTile({required this.department, required this.lang, required this.onTap});
+
+  final SmDepartment department;
+  final String lang;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.ava;
+    final open = department.isOpen;
+    return Material(
+      key: ValueKey('sm_dept_${department.id}'),
+      color: open ? t.surface : t.surface2,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: t.line)),
+      child: InkWell(
+        onTap: onTap,
+        child: Row(children: [
+          SizedBox(
+            width: 60,
+            height: 60,
+            child: Stack(fit: StackFit.expand, children: [
+              if (department.imageUrl.isNotEmpty)
+                Opacity(opacity: open ? 1 : 0.5, child: SmCoverImage(url: department.imageUrl, cacheWidth: 180))
+              else
+                ColoredBox(
+                  color: open ? t.brandSoft : t.surface2,
+                  child: Icon(smDepartmentIcon(department.icon.isEmpty ? department.id : department.icon),
+                      size: 24, color: open ? t.brandText : t.ink3),
+                ),
+            ]),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(smDepartmentName(context, department, lang),
+                  maxLines: open ? 3 : 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12.5, height: 1.15, fontWeight: FontWeight.w600, color: open ? t.ink : t.ink2)),
+              if (!open)
+                Text(context.tr('sm_group_soon_short'),
+                    key: ValueKey('sm_dept_soon_${department.id}'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 11, height: 1.2, color: t.ink3)),
+            ]),
+          ),
+          const SizedBox(width: 6),
+        ]),
+      ),
+    );
+  }
+}
+
+class _SoonPill extends StatelessWidget {
+  const _SoonPill({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.ava;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+      decoration: BoxDecoration(color: t.surface.withValues(alpha: 0.92), borderRadius: BorderRadius.circular(8)),
+      child: Text(context.tr('sm_group_soon_short'),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: t.ink2)),
+    );
+  }
+}
+
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader({required this.title, this.action, this.onAction});
+
+  final String title;
+  final String? action;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.ava;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(2, 10, 0, 6),
+      child: Row(children: [
+        Expanded(
+          flex: 3,
+          child: Text(title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: t.ink)),
+        ),
+        if (action != null && onAction != null)
+          Flexible(
+            flex: 2,
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: onAction,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  child: Text('$action ›',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: t.brandText)),
+                ),
+              ),
+            ),
+          ),
+      ]),
+    );
+  }
+}
+
+/// «Бугунги нархлар» карточкаси (ихчам): расм, нарх/бирлик, ном, «＋» (ёки «✓ N» — миқдорни ўзгартириш).
+class _PriceCard extends StatelessWidget {
+  const _PriceCard({
+    required this.offer,
+    required this.groupName,
+    required this.lang,
+    required this.inCartMilli,
+    required this.onOpen,
+    required this.onAdd,
+    required this.onChange,
+  });
+
+  final SmOffer offer;
+  final String groupName;
+  final String lang;
+  final int inCartMilli;
+  final VoidCallback onOpen;
+  final ValueChanged<int> onAdd;
+  final VoidCallback onChange;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.ava;
+    final o = offer;
+    final unit = smUnitLabel(context, o.unit);
+    final title = o.varietyNames.isNotEmpty ? '$groupName · ${o.varietyName(lang)}' : groupName;
+    final quick = smQuickAddQty(o);
+    return SizedBox(
+      width: 132,
+      child: Material(
+        key: ValueKey('sm_today_${o.id}'),
+        color: t.surface,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: t.line)),
+        child: InkWell(
+          onTap: onOpen,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            SizedBox(
+              height: 86,
+              child: Stack(fit: StackFit.expand, children: [
+                SmCoverImage(url: o.imageUrl, cacheWidth: 300),
+                // Намуна / тугаган — витринадаги каби белги («＋» кўрсатилмайди).
+                if (!o.available)
+                  Positioned(
+                    left: 6,
+                    top: 6,
+                    child: Container(
+                      key: ValueKey('sm_today_na_${o.id}'),
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(color: t.surface.withValues(alpha: 0.92), borderRadius: BorderRadius.circular(8)),
+                      child: Text(context.tr(smUnavailableKey(o)),
+                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: t.ink2)),
+                    ),
+                  ),
+              ]),
+            ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(8, 6, 4, 6),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12.5, height: 1.2, fontWeight: FontWeight.w600, color: t.ink)),
+                  const Spacer(),
+                  Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                    Expanded(
+                      child: Text.rich(
+                        TextSpan(children: [
+                          TextSpan(
+                              text: formatPrice(o.price),
+                              style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: t.ink)),
+                          TextSpan(
+                              text: unit.isEmpty ? '' : ' /$unit', style: TextStyle(fontSize: 11, color: t.ink2)),
+                        ]),
+                        key: ValueKey('sm_today_price_${o.id}'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (inCartMilli > 0)
+                      InkWell(
+                        key: ValueKey('sm_today_incart_${o.id}'),
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: onChange,
+                        child: Padding(
+                          padding: const EdgeInsets.all(4),
+                          child: Icon(Icons.check_circle_rounded, size: 26, color: t.ok),
+                        ),
+                      )
+                    else if (quick != null)
+                      InkWell(
+                        key: ValueKey('sm_today_add_${o.id}'),
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: () => onAdd(quick),
+                        child: Padding(
+                          padding: const EdgeInsets.all(4),
+                          child: Icon(Icons.add_circle_rounded, size: 26, color: t.brand),
+                        ),
+                      ),
+                  ]),
+                ]),
+              ),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// 5) «Қайта харид» / «Ҳафталик сават» — ёнма-ён ихчам тугмалар.
+class _ShortcutTile extends StatelessWidget {
+  const _ShortcutTile({super.key, required this.icon, required this.label, required this.onTap});
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.ava;
+    return Material(
+      color: t.surface,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: t.line)),
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            children: [
-              Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(color: c.brandSoft, borderRadius: BorderRadius.circular(12)),
-                child: Icon(Icons.replay_rounded, color: c.brandText),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(context.tr('sm_reorder_tile'),
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: c.ink)),
-              ),
-              Icon(Icons.chevron_right_rounded, color: c.ink3),
-            ],
-          ),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          child: Row(children: [
+            Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(color: t.brandSoft, borderRadius: BorderRadius.circular(10)),
+              child: Icon(icon, size: 19, color: t.brandText),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(label,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 13.5, height: 1.15, fontWeight: FontWeight.w600, color: t.ink)),
+            ),
+          ]),
         ),
       ),
+    );
+  }
+}
+
+/// 7) Юкланаётганда — экран шакли (кулранг блоклар).
+class _HomeSkeleton extends StatelessWidget {
+  const _HomeSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.ava;
+    Widget box(double h, {double? w, double r = 14}) => Container(
+          width: w,
+          height: h,
+          decoration: BoxDecoration(color: t.surface2, borderRadius: BorderRadius.circular(r)),
+        );
+    return ListView(
+      key: const ValueKey('sm_home_skeleton'),
+      physics: const NeverScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+      children: [
+        box(48),
+        const SizedBox(height: 14),
+        AspectRatio(aspectRatio: 2.5, child: box(0, r: 16)),
+        const SizedBox(height: 8),
+        Row(children: [Expanded(child: box(60)), const SizedBox(width: 8), Expanded(child: box(60))]),
+        const SizedBox(height: 8),
+        Row(children: [Expanded(child: box(60)), const SizedBox(width: 8), Expanded(child: box(60))]),
+        const SizedBox(height: 18),
+        Row(children: [
+          for (var i = 0; i < 5; i++) ...[
+            Expanded(child: AspectRatio(aspectRatio: 1, child: box(0, r: 100))),
+            if (i < 4) const SizedBox(width: 12),
+          ],
+        ]),
+        const SizedBox(height: 18),
+        Row(children: [for (var i = 0; i < 3; i++) ...[Expanded(child: box(170)), if (i < 2) const SizedBox(width: 8)]]),
+      ],
     );
   }
 }

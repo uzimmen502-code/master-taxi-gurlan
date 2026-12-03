@@ -27,6 +27,7 @@ import 'package:ava_gurlan/features/supermarket/screens/supermarket_home_screen.
 import 'package:ava_gurlan/features/supermarket/supermarket_controller.dart';
 import 'package:ava_gurlan/features/supermarket/widgets/sm_order_cancel_bar.dart';
 import 'package:ava_gurlan/features/supermarket/widgets/sm_order_progress_view.dart';
+import 'package:ava_gurlan/features/supermarket/widgets/sm_widgets.dart' show smDiskImageCache;
 import 'package:ava_gurlan/l10n/app_localizations.dart';
 import 'package:ava_gurlan/models/order_model.dart';
 import 'package:flutter/material.dart';
@@ -190,7 +191,8 @@ Future<void> _shoot(
       home: _Host(child: screen),
     ),
   ));
-  for (var i = 0; i < 20 && find.byType(_Host).evaluate().isEmpty; i++) {
+  // Локализация (7300+ калит × 3) юкланишини кутиш — 2 с камлик қилиб бўш скриншот чиқарди (2026-12-03).
+  for (var i = 0; i < 100 && find.byType(_Host).evaluate().isEmpty; i++) {
     await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
     await t.pump();
   }
@@ -277,6 +279,7 @@ void main() {
   setUpAll(() async {
     if (!_enabled) return;
     SharedPreferences.setMockInitialValues({'user_phone': '+998901234567'});
+    smDiskImageCache = false; // path_provider плагини тестда йўқ
     await _loadFonts();
   });
 

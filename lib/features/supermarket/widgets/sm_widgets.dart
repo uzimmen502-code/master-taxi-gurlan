@@ -10,6 +10,11 @@ import '../domain/sm_units.dart' show kSmUnits;
 import '../screens/sm_order_history_screen.dart';
 import '../supermarket_controller.dart';
 
+/// Супермаркет расмлари диск кешидан (CachedNetworkImage). Скриншот тестларида (path_provider плагини йўқ) —
+/// `false`: оддий Image.network.
+@visibleForTesting
+bool smDiskImageCache = true;
+
 /// Супермаркет илдиз маршрути номи — «Каталог» тугмаси шу ергача қайтаради.
 const kSmHomeRouteName = '/supermarket';
 
@@ -299,7 +304,9 @@ class SmThumb extends StatelessWidget {
         height: size,
         child: url.isEmpty
             ? ph
-            : CachedNetworkImage(
+            : !smDiskImageCache
+                ? Image.network(url, fit: BoxFit.cover, cacheWidth: 200, errorBuilder: (_, __, ___) => ph)
+                : CachedNetworkImage(
                 imageUrl: url,
                 fit: BoxFit.cover,
                 memCacheWidth: 200,

@@ -185,6 +185,8 @@ const supermarketApi = attachSupermarket(exports, {
   functions, db, admin, callerPhone, canonicalUid, requireCallerRoles, settlementLedger, notifyUserInApp,
   // Ҳамкор «Тайёр» → буюртма ҳолати (эга 2026-12-03): админ доскаси билан бир хил патч (function declaration — hoisted).
   buildOrderStatusPatch,
+  // Етишмовчиликда охирги маҳсулот олинса — буюртма бекор + тўлиқ қайтим (эга 2026-12-03 аудит «тузат»; hoisted).
+  prepareOrderCancelInTx, commitOrderCancelInTx,
 });
 // «AVA Супермаркет» 2-босқич (эга 2026-11-21): Excel импорт (фақат админ) — Улгуржи импорти парсер/расм қатламлари + ягона таклиф ёзиш йўли.
 const { attachSupermarketImport } = require('./supermarket_import');
@@ -9328,6 +9330,13 @@ async function applyAdminOrderStatus(orderId, status, adminUid) {
       return { orderId, status, walletRefund };
     }
     t.update(ref, buildOrderStatusPatch(status));
+    // Эга 2026-12-03 аудит «тузат»: админ ҳолат ўзгариши ҳам аудитда (айниқса «Етказилди» — курьер кодисиз ёпилади).
+    t.set(db.collection('admin_audit').doc(), {
+      kind: 'order_status_set', actor: adminUid, target: `orders/${orderId}`, from: String(od.status || ''), to: status,
+      subtype: String(od.subtype || ''), courierId: String(od.courierId || ''),
+      ...(od.smDeliveryCodeRequired === true && status === 'delivered' ? { deliveryCodeBypassed: true } : {}),
+      at: admin.firestore.FieldValue.serverTimestamp(),
+    });
     return { orderId, status };
   });
 }

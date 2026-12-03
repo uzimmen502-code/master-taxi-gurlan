@@ -142,6 +142,55 @@ check('F10 «В» (эга 2026-12-03): етишмовчилик белгилан
   assert.deepStrictEqual(plain.stockDeltas, {});
 });
 
+// ── Аудит «тузат» (эга 2026-12-03) ──
+const prof = { companyName: 'Б ҳамкор', address: 'Гурлан, 1-уй', lat: 41.8, lng: 60.4, districtId: 'gurlan' };
+const it = (productId, extra = {}) => ({ productId, name: productId, qty: 1, ...extra });
+
+check('F11 бошқа ҳамкордан алмаштириш: бўлак + олиш нуқтаси + янги калит; эски бўлак «тугади» (алмаштирилган)', () => {
+  const od = { status: 'accepted', smPartnerKeys: ['A'], smParts: [{ partnerKey: 'A', label: 'A', productIds: ['a1'], ready: false }] };
+  const items = [it('b1', { substitutedFrom: { productId: 'a1' } })];
+  const r = P.planPartsAfterAdjust(od, { items, pickups: [{ partnerKey: 'A', itemsCount: 1 }], added: [{ partnerKey: 'B', productId: 'b1', profile: prof }], autoReady: true });
+  assert.deepStrictEqual(r.smPartnerKeys, ['A', 'B']);
+  assert.deepStrictEqual(r.newKeys, ['B']);
+  assert.strictEqual(r.smParts[1].ready, false);
+  assert.deepStrictEqual(r.pickups.map((p) => [p.partnerKey, p.itemsCount]), [['A', 0], ['B', 1]]);
+  assert.strictEqual(P.partDone(r.smParts[0], items), true, 'A нинг маҳсулоти алмаштирилган — A кутилмайди');
+  assert.strictEqual(r.nextStatus, null, 'B ҳали тайёр эмас');
+});
+
+check('F12 тайёр бўлак ўз маҳсулотидан бошқасига алмаштирилса — қайта «тайёр эмас»; буюртма ready → accepted', () => {
+  const od = { status: 'ready', smPartnerKeys: ['A'], smParts: [{ partnerKey: 'A', label: 'A', productIds: ['a1'], ready: true }] };
+  const items = [it('a2', { substitutedFrom: { productId: 'a1' } })];
+  const r = P.planPartsAfterAdjust(od, { items, added: [{ partnerKey: 'A', productId: 'a2', profile: prof }], autoReady: true });
+  assert.strictEqual(r.smParts[0].ready, false);
+  assert.deepStrictEqual(r.smParts[0].productIds, ['a1', 'a2']);
+  assert.strictEqual(r.nextStatus, 'accepted');
+  assert.deepStrictEqual(r.newKeys, ['A']);
+});
+
+check('F13 етишмовчиликдан кейин: қолган бўлаклар тайёр + бўлак маҳсулоти олинди → авто «ready»; тортиш/жавоб кутилса — йўқ', () => {
+  const od = { status: 'accepted', smParts: [{ partnerKey: 'A', productIds: ['a1'], ready: true }, { partnerKey: 'B', productIds: ['b1'], ready: false }] };
+  const items = [it('a1'), it('b1', { removed: { reason: 'shortage' } })];
+  assert.strictEqual(P.planPartsAfterAdjust(od, { items, autoReady: true }).nextStatus, 'ready');
+  assert.strictEqual(P.planPartsAfterAdjust(od, { items, autoReady: true, weighPending: true }).nextStatus, null);
+  const manual = P.planPartsAfterAdjust(od, { items, autoReady: false });
+  assert.strictEqual(manual.nextStatus, null);
+  assert.strictEqual(manual.needsDispatcher, true, 'мануал — диспетчерга хабар');
+  assert.strictEqual(P.planPartsAfterAdjust({ ...od, smAllPartsReady: true }, { items, autoReady: false }).needsDispatcher, false, 'бир марта');
+});
+
+check('F14 хизмат ҳудуди: бириктирилган туман — бошқа вилоят; текширув (номаълум, ўз вилояти — рад)', () => {
+  const sr = P.serviceRegionsOf({ overrides: { gurlan: 'karakalpak', 'BAD ID': 'x' }, version: 2 });
+  assert.deepStrictEqual(sr, { overrides: { gurlan: 'karakalpak' }, version: 2 });
+  assert.strictEqual(P.serviceRegionOf('gurlan', 'xorazm', sr), 'karakalpak');
+  assert.strictEqual(P.serviceRegionOf('urgench', 'xorazm', sr), 'xorazm');
+  const known = { districts: { gurlan: 'xorazm', nukus: 'karakalpak' }, regions: ['xorazm', 'karakalpak'] };
+  assert.strictEqual(P.validateServiceRegions({ gurlan: 'karakalpak' }, known).ok, true);
+  assert.strictEqual(P.validateServiceRegions({ gurlan: 'xorazm' }, known).ok, false, 'ўз вилояти');
+  assert.strictEqual(P.validateServiceRegions({ nowhere: 'xorazm' }, known).ok, false);
+  assert.strictEqual(P.validateServiceRegions({ gurlan: 'mars' }, known).ok, false);
+});
+
 const failed = results.filter((x) => !x).length;
 console.log(`\n${results.length - failed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

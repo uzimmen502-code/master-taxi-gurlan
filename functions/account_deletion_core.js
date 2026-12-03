@@ -196,6 +196,10 @@ async function findBlockers(db, identity, { cap = SCAN_CAP } = {}) {
   const orderSel = ['status', 'fulfillmentStatus', 'restaurantStatus'];
   add('ORDER_ACTIVE', 'orders', await sc('orders', 'userPhone', forms, orderSel, orderActive));
   add('COURIER_ORDER_ACTIVE', 'courier', await sc('orders', 'courierId', ids, orderSel, orderActive));
+  // «AVA ҳамкори» (эга 2026-12-03 аудит «тузат»): ҳамкор маҳсулоти бор тугалланмаган супермаркет буюртмаси — ўчириш тўхтайди
+  // (харидор пули ва ҳамкор бўлаги очиқ қолмасин). Калит — supermarket.js partnerKeyOf билан бир хил (sha256, 16 hex).
+  const partnerKeys = ids.map((id) => require('crypto').createHash('sha256').update(`sm_partner|${String(id)}`).digest('hex').slice(0, 16));
+  add('SM_PARTNER_ORDER_ACTIVE', 'orders', await sc('orders', 'smPartnerKeys', partnerKeys, orderSel, orderActive, { op: 'array' }));
   add('CARPET_ACTIVE', 'orders',
     await sc('carpet_wash_orders', 'customerPhone', forms, ['status'], (d) => inList(A.carpet, d.status)));
   add('AGRO_ACTIVE', 'orders',

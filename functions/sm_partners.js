@@ -338,10 +338,7 @@ function planPartReady(order, partnerKey, nowMs, { autoReady = true } = {}) {
   if (own.some((l) => l.weighed === true && l.actualQty == null)) return { ok: false, code: 'WEIGHTS_REQUIRED' };
   parts[i] = { ...parts[i], ready: true, readyAtMs: nowMs };
   const readyCount = parts.filter((x) => x.ready === true).length;
-  // Барча маҳсулоти буюртмадан олинган (етишмовчилик/диспетчер) бўлак — кутилмайди.
-  const removed = new Set((Array.isArray(od.items) ? od.items : []).filter((l) => l && l.removed === true).map((l) => l.productId));
-  const done = (p) => p.ready === true || (Array.isArray(p.productIds) && p.productIds.length > 0 && p.productIds.every((id) => removed.has(id)));
-  const all = parts.every(done);
+  const all = parts.every((p) => partDone(p, od.items));
   let nextStatus = null;
   // Эга 2026-12-03: тортиладиган маҳсулот ҳам авто — ҳамкор вазнни киритади (smWeighPending ўша транзакциядан олдин
   // ҳисобланади); фақат бошқа сабаб (эски, диспетчер тортиши керак бўлган) қолса — диспетчер.
@@ -350,6 +347,117 @@ function planPartReady(order, partnerKey, nowMs, { autoReady = true } = {}) {
   // Диспетчер чиқариши керак: ҳаммаси тайёр, лекин авто ўчиқ ёки тортиш кутилмоқда.
   const needsDispatcher = all && nextStatus !== 'ready';
   return { ok: true, already: false, parts, readyCount, allReady: all, nextStatus, needsDispatcher };
+}
+
+/**
+ * Бўлак тугадими (соф): «Тайёр» босилган ёки унинг фаол (олинмаган) қатори қолмаган — етишмовчиликда олиб ташланган ёки
+ * бошқа маҳсулотга алмаштирилган (эга 2026-12-03 аудит «тузат»: алмаштирилган бўлак буюртмани тўхтатиб турмасин).
+ */
+function partDone(p, items) {
+  if (!p) return false;
+  if (p.ready === true) return true;
+  const ids = Array.isArray(p.productIds) ? p.productIds : [];
+  const list = Array.isArray(items) ? items : [];
+  const removed = new Set(list.filter((l) => l && l.removed).map((l) => l.productId));
+  const swapped = new Set(list.filter((l) => l && !l.removed && l.substitutedFrom).map((l) => l.substitutedFrom.productId));
+  const active = new Set(list.filter((l) => l && !l.removed).map((l) => l.productId));
+  // Ҳар маҳсулоти: олиб ташланган ёки бошқасига алмаштирилган (ва ўзи фаол қаторда йўқ).
+  return ids.length > 0 && ids.every((id) => !active.has(id) && (removed.has(id) || swapped.has(id)));
+}
+
+/**
+ * Қаторлар ўзгаргач (алмаштириш/етишмовчилик/олиб ташлаш) бўлаклар ва буюртма ҳолати (соф, эга 2026-12-03 аудит «тузат»).
+ *  - added: [{partnerKey, productId, profile}] — бошқа (ёки ўша) ҳамкордан алмаштирилган янги қатор: бўлакка қўшилади,
+ *    тайёр деган бўлак қайта «тайёр эмас» (янги маҳсулотни тайёрлаши керак), курьерга олиш нуқтаси қўшилади;
+ *  - ҳаммаси тугаган бўлса — авто «Тайёр» (ёки диспетчерга хабар); янги бўлак тайёр эмас, буюртма «ready» бўлса — «accepted».
+ * → { smPartnerKeys, smParts, smPartsReady, pickups, nextStatus|null, needsDispatcher, newKeys[] }
+ */
+function planPartsAfterAdjust(od, { items, pickups = [], added = [], autoReady = true, weighPending, shortagePending }) {
+  const parts = Array.isArray(od.smParts) ? od.smParts.map((x) => ({ ...x, productIds: [...(x.productIds || [])] })) : [];
+  const keys = Array.isArray(od.smPartnerKeys) ? [...od.smPartnerKeys] : [];
+  const nextPickups = (Array.isArray(pickups) ? pickups : []).map((x) => ({ ...x }));
+  const newKeys = [];
+  for (const a of added) {
+    if (!a || !a.partnerKey || !a.productId) continue;
+    let part = parts.find((x) => x.partnerKey === a.partnerKey);
+    if (!part) {
+      const p = a.profile || {};
+      const lat = num6(p.lat);
+      const lng = num6(p.lng);
+      const address = str(p.address).slice(0, 300);
+      const pointOk = lat != null && lng != null && !(lat === 0 && lng === 0) && address.length >= 3;
+      const label = str(p.companyName || p.ownerName).slice(0, 120);
+      part = { partnerKey: a.partnerKey, label, productIds: [], ready: false, readyAtMs: null, pickupMissing: !pointOk };
+      parts.push(part);
+      if (!keys.includes(a.partnerKey)) keys.push(a.partnerKey);
+      newKeys.push(a.partnerKey);
+      if (pointOk && !nextPickups.some((x) => x && x.partnerKey === a.partnerKey)) {
+        nextPickups.push({ partnerKey: a.partnerKey, label, address, districtId: str(p.districtId), lat, lng, itemsCount: 0 });
+      }
+    } else if (part.ready === true) {
+      Object.assign(part, { ready: false, readyAtMs: null });
+      if (!newKeys.includes(a.partnerKey)) newKeys.push(a.partnerKey);
+    }
+    if (!part.productIds.includes(a.productId)) part.productIds.push(a.productId);
+  }
+  // Олиш нуқтасидаги маҳсулот сони — фаол қаторлар бўйича (курьер рўйхати).
+  const active = (Array.isArray(items) ? items : []).filter((l) => l && !l.removed);
+  for (const pk of nextPickups) {
+    const part = parts.find((x) => x.partnerKey === pk.partnerKey);
+    if (part) pk.itemsCount = active.filter((l) => part.productIds.includes(l.productId)).length;
+  }
+  const readyCount = parts.filter((x) => x.ready === true).length;
+  const all = parts.length > 0 && parts.every((p) => partDone(p, items));
+  const status = String(od.status || '');
+  let nextStatus = null;
+  if (PART_READY_ORDER_STATUSES.includes(status)) {
+    if (all && autoReady && !weighPending && !shortagePending) nextStatus = 'ready';
+  } else if (status === 'ready' && !all) {
+    nextStatus = 'accepted'; // янги бўлак тайёр эмас — курьерларга чиқиб турмасин
+  }
+  const wasAll = od.smAllPartsReady === true;
+  const needsDispatcher = all && nextStatus !== 'ready' && status !== 'ready' && !wasAll;
+  return { smPartnerKeys: keys, smParts: parts, smPartsReady: readyCount, allReady: all, pickups: nextPickups, nextStatus, needsDispatcher, newKeys };
+}
+
+// ══════════════════════ ХИЗМАТ ҲУДУДИ (эга 2026-12-03) ══════════════════════
+// Ҳудуд — бутун вилоят: вилоят ичидаги барча туманларга шу вилоят ҳамкорлари маҳсулоти кўрсатилади. Қўшни вилоятнинг
+// айрим туманлари ўз марказидан узоқ, бошқа вилоят марказига яқин бўлса — админ уларни ўша вилоятга бириктиради.
+const SERVICE_REGIONS_DOC = Object.freeze(['settings', 'sm_service_regions']);
+const SERVICE_REGION_OVERRIDES_MAX = 300;
+
+/** Сақланган ҳужжат → {overrides: {districtId: regionId}, version}. */
+function serviceRegionsOf(doc) {
+  const d = isPlainObject(doc) ? doc : {};
+  const overrides = {};
+  if (isPlainObject(d.overrides)) {
+    for (const [k, v] of Object.entries(d.overrides)) if (DISTRICT_RE.test(k) && typeof v === 'string' && DISTRICT_RE.test(v)) overrides[k] = v;
+  }
+  return { overrides, version: Number.isInteger(d.version) ? d.version : 0 };
+}
+
+/** Туманнинг хизмат вилояти: админ бириктирган бўлса — ўша, акс ҳолда — туманнинг ўз вилояти. */
+function serviceRegionOf(districtId, geoRegionId, sr) {
+  const o = sr && sr.overrides ? sr.overrides : {};
+  return (districtId && o[districtId]) || String(geoRegionId || '');
+}
+
+/**
+ * Админ киритган бириктиришлар: { districtId: regionId }. districts — {districtId: geoRegionId} (мавжудлари), regions — [id].
+ * Туманни ўз вилоятига бириктириш маъносиз — рад (рўйхат тоза бўлсин).
+ */
+function validateServiceRegions(overrides, { districts = {}, regions = [] } = {}) {
+  if (!isPlainObject(overrides)) return { ok: false, errors: ['OVERRIDES_NOT_OBJECT'] };
+  const errors = [];
+  const keys = Object.keys(overrides);
+  if (keys.length > SERVICE_REGION_OVERRIDES_MAX) errors.push('TOO_MANY');
+  for (const k of keys) {
+    const v = overrides[k];
+    if (!DISTRICT_RE.test(k) || !(k in districts)) { errors.push(`DISTRICT_UNKNOWN ${k}`.slice(0, 80)); continue; }
+    if (typeof v !== 'string' || !regions.includes(v)) { errors.push(`REGION_UNKNOWN ${k}`.slice(0, 80)); continue; }
+    if (districts[k] === v) errors.push(`SAME_REGION ${k}`.slice(0, 80));
+  }
+  return { ok: errors.length === 0, errors };
 }
 
 /**
@@ -405,6 +513,8 @@ function syncPartnerLines(plLines, orderLines) {
 module.exports = {
   syncPartnerLines,
   buildPartnerParts, planPartReady, partnerOrderView, PART_READY_ORDER_STATUSES, FLOW_DOC, partnerFlowOf,
+  partDone, planPartsAfterAdjust,
+  SERVICE_REGIONS_DOC, SERVICE_REGION_OVERRIDES_MAX, serviceRegionsOf, serviceRegionOf, validateServiceRegions,
   LOW_STOCK_PCT_DEFAULT, stockTransition,
   PARTNERS, COMMISSION_DOC, COMMISSION_HISTORY, LEGAL_STATUSES, PARTNER_STATUSES, RATE_LEVELS, RATE_MAX_BPS,
   PARTNER_OFFER_VERSION, PARTNER_OFFER_TEXT,

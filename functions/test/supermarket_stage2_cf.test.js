@@ -236,6 +236,59 @@ async function main() {
     await expectCode(respond(o, 'milk_1l_1', 'remove'), 'LINE_SHORTAGE_RESOLVED');
   });
 
+  await check('K8a эга қарори 2026-12-03: охирги маҳсулот етишмади + «олиб ташлаш» → буюртма бекор, ТЎЛИҚ қайтим (етказиш ҳам), аудит; такрор — duplicate; қолдиқ қайтмайди', async () => {
+    await restockMilk();
+    const before = await bal();
+    const placed = await place([{ productId: 'milk_1l_1', qty: 1 }]);
+    const o = placed.orderId;
+    const charged = before - (await bal());
+    assert.ok(charged > 0);
+    await report(o, 'milk_1l_1', 0, []);
+    const req = rid('sh');
+    const r = await call('respondSupermarketShortage', { orderId: o, productId: 'milk_1l_1', choice: 'remove', clientRequestId: req }, USER);
+    assert.deepStrictEqual([r.cancelled, r.refund], [true, charged]);
+    assert.strictEqual(await bal(), before, 'тўлиқ қайтди');
+    const od = await get(`orders/${o}`);
+    assert.deepStrictEqual([od.status, od.cancelReason, od.smShortagePending, od.items[0].removed.reason], ['cancelled', 'sm_shortage_last_line', false, 'shortage']);
+    assert.strictEqual((await audits('supermarket_shortage_cancel')).filter((a) => a.target === `orders/${o}`).length, 1);
+    const dup = await call('respondSupermarketShortage', { orderId: o, productId: 'milk_1l_1', choice: 'remove', clientRequestId: req }, USER);
+    assert.strictEqual(dup.duplicate, true);
+    assert.strictEqual(await bal(), before, 'иккинчи марта қайтмади');
+    await fns.onSupermarketOrderCancelStock.run(
+      { before: { data: () => ({ ...od, status: 'new' }) }, after: await db.doc(`orders/${o}`).get() }, { params: { orderId: o } });
+    assert.strictEqual(await stock('milk_1l_1'), 0, '«В»: бекорда ҳам етишмаган маҳсулот омборга қайтмайди');
+  });
+
+  await check('K8b эга қарори 2026-12-03: 30 дақиқада жавоб йўқ → smShortageExpireSweep олиб ташлайди (қайтим); охиргиси — бекор + тўлиқ қайтим; такрор ишга тушиш — ўзгармайди', async () => {
+    await restockMilk();
+    const o = (await place([{ productId: 'milk_1l_1', qty: 1 }, { productId: 'beef_lean_1', qty: 1 }])).orderId;
+    await report(o, 'milk_1l_1', 0, []);
+    const expire = async (orderId) => {
+      const od = await get(`orders/${orderId}`);
+      await db.doc(`orders/${orderId}`).update({ items: od.items.map((l) => (l.shortage && l.shortage.state === 'pending' ? { ...l, shortage: { ...l.shortage, answerByMs: Date.now() - 1000 } } : l)) });
+    };
+    await fns.smShortageExpireSweep.run({});
+    assert.strictEqual((await get(`orders/${o}`)).smShortagePending, true, 'муддат ўтмаган — тегилмайди');
+    await expire(o);
+    const b0 = await bal();
+    await fns.smShortageExpireSweep.run({});
+    const od = await get(`orders/${o}`);
+    assert.deepStrictEqual([od.items[0].removed.reason, od.items[0].shortage.choice, od.smShortagePending], ['shortage', 'remove', false]);
+    assert.strictEqual(await bal(), b0 + 13320);
+    await fns.smShortageExpireSweep.run({});
+    assert.strictEqual(await bal(), b0 + 13320, 'такрор — иккинчи қайтим йўқ');
+    // Охирги маҳсулот.
+    await restockMilk();
+    const before = await bal();
+    const o2 = (await place([{ productId: 'milk_1l_1', qty: 1 }])).orderId;
+    await report(o2, 'milk_1l_1', 0, []);
+    await expire(o2);
+    await fns.smShortageExpireSweep.run({});
+    const od2 = await get(`orders/${o2}`);
+    assert.deepStrictEqual([od2.status, od2.cancelReason], ['cancelled', 'sm_shortage_last_line']);
+    assert.strictEqual(await bal(), before, 'тўлиқ қайтди');
+  });
+
   const listRef = db.doc('users/912000001/sm_lists/weekly1');
   const runTrigger = async () => { const s = await listRef.get(); await fns.onSmListWrite.run({ before: s, after: s }, { params: { userId: '912000001', listId: 'weekly1' } }); return get(listRef.path); };
   await check('K9 onSmListWrite: remindNextAt сервер ҳисоблайди (келажак, Тошкент), такрор — ўзгармайди; бузуқ қатор — smInvalid, эслатма йўқ; ўчирилса — remindNextAt ўчади', async () => {

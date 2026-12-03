@@ -108,8 +108,9 @@ function createContentSteps({ db, admin, deleteStoragePrefix }) {
       name: 'close_sm_partner',
       /**
        * «AVA ҳамкори» (эга 2026-12-03 аудит): ҳамкор ҳужжати ҳолати 'deleted' ва шахсий майдонлари (Ф.И.Ш., манзил, харитадаги
-       * жой, телефон) тозаланади; маҳсулотлари каталогдан яширилади. Маҳсулот ҳужжатлари ва `history/v{n}` (оферта қабули —
-       * юридик далил) қолади: эски буюртмалар, чеклар ва ҳамкор тўлови ҳисоб-китоби уларга таянади (сотувчи id — молиявий калит).
+       * жой, телефон) тозаланади — `history/v{n}` нусхаларида ҳам; маҳсулотлари каталогдан яширилади. Маҳсулот ҳужжатлари ва
+       * тарихдаги оферта қабули (юридик далил) қолади: эски буюртмалар, чеклар ва ҳамкор тўлови ҳисоб-китоби уларга таянади.
+       * Тугалланмаган буюртма бўлса — ўчириш аввалроқ тўхтайди (account_deletion_core SM_PARTNER_ORDER_ACTIVE).
        */
       async run({ identity }) {
         const { partnerKeyOf } = require('./supermarket'); // кеч юклаш — айланма require бўлмасин
@@ -123,6 +124,15 @@ function createContentSteps({ db, admin, deleteStoragePrefix }) {
               ownerName: FV.delete(), address: FV.delete(), lat: FV.delete(), lng: FV.delete(), phone: FV.delete(),
             });
             c.partners += 1;
+          }
+          // Тарих нусхалари (эга 2026-12-03 аудит «тузат»): шахсий майдонлар тозаланади; оферта қабули, мақом, версия — қолади.
+          const hist = await ref.collection('history').limit(500).get();
+          for (const h of hist.docs) {
+            const x = h.data() || {};
+            if (['ownerName', 'address', 'lat', 'lng', 'phone'].some((k) => k in x)) {
+              await h.ref.update({ ownerName: FV.delete(), address: FV.delete(), lat: FV.delete(), lng: FV.delete(), phone: FV.delete(), piiRedactedAt: FV.serverTimestamp() });
+              c.history = (c.history || 0) + 1;
+            }
           }
           await eachDoc('platform_products', 'smPartnerKey', partnerKeyOf(id), async (d) => {
             const x = d.data() || {};

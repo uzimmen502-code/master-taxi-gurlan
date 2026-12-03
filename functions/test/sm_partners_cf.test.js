@@ -305,6 +305,30 @@ async function main() {
     await call('adminSetSupermarketPartnerAutoApprove', { enabled: false }, ADMIN);
   });
 
+  await check('R13b аудит «тузат» (эга 2026-12-03): бошқа ҳамкордан алмаштириш — ўша ҳамкорга бўлак, олиш нуқтаси ва хабар; эски ҳамкорга «харидор жавоб берди»; янги ҳамкор «Тайёр» → авто', async () => {
+    await call('adminSetSupermarketPartnerAutoApprove', { enabled: true }, ADMIN);
+    const a = await call('partnerUpsertSupermarketOffer', { sku: 'un-sub1', offer: OFFER('flour', 9000) }, P1);
+    const b = await call('partnerUpsertSupermarketOffer', { sku: 'guruch-sub1', offer: OFFER('rice', 9500) }, P2);
+    const o = await call('placeSupermarketOrder', order('req-sp-subst01', [{ productId: a.productId, qty: 1 }]), BUYER);
+    const od0 = await get(`orders/${o.orderId}`);
+    assert.deepStrictEqual([od0.smPartnerKeys.length, od0.smParts.length], [1, 1]);
+    await call('adminReportSupermarketShortage', { orderId: o.orderId, productId: a.productId, availableQty: 0, substitutes: [b.productId] }, ADMIN);
+    await call('respondSupermarketShortage', { orderId: o.orderId, productId: a.productId, choice: 'substitute', offerId: b.productId, clientRequestId: 'resp-subst-0001' }, BUYER);
+    const od = await get(`orders/${o.orderId}`);
+    assert.deepStrictEqual([od.smPartnerKeys.length, od.smParts.length, od.smParts[1].ready, od.smParts[1].productIds], [2, 2, false, [b.productId]]);
+    const pk = (await get(`orders/${o.orderId}/private/sm_pickups`)).pickups;
+    assert.strictEqual(pk.length, 2, 'курьерга янги ҳамкор нуқтаси');
+    const added = (await db.collection('admin_news').where('source', '==', 'sm_partner_added').where('orderId', '==', o.orderId).get()).docs.map((d) => d.data().targetUserId);
+    assert.deepStrictEqual(added, [P2]);
+    const answered = (await db.collection('admin_news').where('source', '==', 'sm_partner_shortage_answer').where('orderId', '==', o.orderId).get()).docs.map((d) => d.data().targetUserId);
+    assert.deepStrictEqual(answered, [P1]);
+    const l2 = (await call('partnerListSupermarketOrders', {}, P2)).orders.find((x) => x.orderId === o.orderId);
+    assert.ok(l2 && l2.lines.length === 1, 'янги ҳамкор буюртмани кўради');
+    const r = await call('partnerMarkSupermarketPartReady', { orderId: o.orderId }, P2);
+    assert.deepStrictEqual([r.status, r.autoReady], ['ready', true], 'эски ҳамкор маҳсулоти алмаштирилган — кутилмайди');
+    await call('adminSetSupermarketPartnerAutoApprove', { enabled: false }, ADMIN);
+  });
+
   await check('R14 «келганда хабар беринг» + қолдиқ огоҳлантириши (эга 2026-12-03): сотувдаги — рад; тугаган — навбат (тўловсиз, такрор — бир марта); ҳамкор 20 % га тушса ва тугаса — хабар; миқдор киритилса — навбатга хабар', async () => {
     await call('adminSetSupermarketPartnerAutoApprove', { enabled: true }, ADMIN);
     const r = await call('partnerUpsertSupermarketOffer', { sku: 'un-low', offer: { ...OFFER('flour', 8000), stock: 10 } }, P1);

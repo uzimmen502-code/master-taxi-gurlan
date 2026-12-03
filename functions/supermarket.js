@@ -68,7 +68,7 @@ const DEBIT_NOTES = Object.freeze({
 });
 const SHORTAGE_CHOICES = Object.freeze(['substitute', 'reduce', 'remove']);
 const SHORTAGE_SUBS_MAX = 3;
-const SHORTAGE_ANSWER_MS = 30 * 60000; // 30 дақиқа — кейин админ қаторни олиши мумкин (мавжуд callable)
+const SHORTAGE_ANSWER_MS = 30 * 60000; // 30 дақиқа — кейин тизим қаторни олади, пул қайтади (smShortageExpireSweep, эга қарори 2026-12-03)
 const LIST_ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
 const WEEK_MS = 7 * 86400000;
 const REMIND_BATCH = 400;
@@ -84,10 +84,22 @@ const SHORTAGE_NONE_TEXT = Object.freeze({
   uz_Latn: { title: 'Mahsulot hozir qolmagan', body: "«{name}» hozir qolmagan. Pulingiz qaytariladi. Kelganda xabar beraylikmi? Hozir tölov qilmaysiz — kelgaç istasangiz buyurtma berasiz." },
   ru: { title: 'Товара сейчас нет', body: '«{name}» сейчас нет. Деньги вернутся. Сообщить, когда поступит? Сейчас платить не нужно — закажете, если захотите.' },
 });
+// Эга қарори 2026-12-03: охирги (етишмаган) маҳсулот олиб ташланса — буюртма бекор, тўлиқ қайтим; 30 дақиқада жавоб
+// келмаса — тизим маҳсулотни олиб ташлайди, пул қайтади («Автомат олиб ташлаш»).
+const SHORTAGE_TIMEOUT_TEXT = Object.freeze({
+  uz_Cyrl: { title: 'Маҳсулот буюртмадан олинди', body: '30 дақиқада жавоб келмади: «{name}» буюртмадан олинди. {refund} сўм ҳамёнингизга қайтарилди. Қолган маҳсулотлар етказилади.' },
+  uz_Latn: { title: 'Mahsulot buyurtmadan olindi', body: '30 daqiqada javob kelmadi: «{name}» buyurtmadan olindi. {refund} söm hamyoningizga qaytarildi. Qolgan mahsulotlar yetkaziladi.' },
+  ru: { title: 'Товар удалён из заказа', body: 'Ответа не было 30 минут: «{name}» удалён из заказа. {refund} сум возвращено в кошелёк. Остальные товары доставим.' },
+});
+const SHORTAGE_CANCEL_TEXT = Object.freeze({
+  uz_Cyrl: { title: 'Буюртма бекор қилинди', body: 'Маҳсулот етишмагани сабабли буюртма бекор қилинди. {refund} сўм ҳамёнингизга қайтарилди.' },
+  uz_Latn: { title: 'Buyurtma bekor qilindi', body: 'Mahsulot yetişmagani sababli buyurtma bekor qilindi. {refund} söm hamyoningizga qaytarildi.' },
+  ru: { title: 'Заказ отменён', body: 'Заказ отменён из-за нехватки товара. {refund} сум возвращено в кошелёк.' },
+});
 const SHORTAGE_TEXT = Object.freeze({
-  uz_Cyrl: { title: 'Буюртмада битта маҳсулот етишмаяпти', body: '«{name}» етарли эмас. Алмаштириш, миқдорни камайтириш ёки олиб ташлашни танланг (30 дақиқа ичида).' },
-  uz_Latn: { title: 'Buyurtmada bitta mahsulot yetişmayapti', body: '«{name}» yetarli emas. Almaştiriş, miqdorni kamaytiriş yoki olib taşlaşni tanlang (30 daqiqa içida).' },
-  ru: { title: 'В заказе не хватает товара', body: '«{name}» недостаточно. Выберите замену, уменьшение количества или удаление (в течение 30 минут).' },
+  uz_Cyrl: { title: 'Буюртмада битта маҳсулот етишмаяпти', body: '«{name}» етарли эмас. 30 дақиқа ичида алмаштириш, миқдорни камайтириш ёки олиб ташлашни танланг. Жавоб бўлмаса, маҳсулот олиб ташланади ва пули қайтади.' },
+  uz_Latn: { title: 'Buyurtmada bitta mahsulot yetişmayapti', body: '«{name}» yetarli emas. 30 daqiqa içida almaştiriş, miqdorni kamaytiriş yoki olib taşlaşni tanlang. Javob bölmasa, mahsulot olib taşlanadi va puli qaytadi.' },
+  ru: { title: 'В заказе не хватает товара', body: '«{name}» недостаточно. В течение 30 минут выберите замену, уменьшение или удаление. Без ответа товар удалим и вернём деньги.' },
 });
 
 const LANGS = Object.freeze(['uz_Cyrl', 'uz_Latn', 'ru']);
@@ -1204,6 +1216,8 @@ function attachSupermarket(exportsObj, deps) {
   // Буюртма ҳолати патчи — мавжуд ягона манба (index.js, админ доскаси билан бир хил); тестда йўқ бўлса — минимал.
   const buildOrderStatusPatch = deps.buildOrderStatusPatch
     || ((s) => ({ status: s, statusUpdatedAt: admin.firestore.FieldValue.serverTimestamp() }));
+  // Буюртмани бекор қилиш + ҳамёнга тўлиқ қайтим — мавжуд ягона йўл (index.js, админ «рад» билан бир хил; эга 2026-12-03 аудит).
+  const { prepareOrderCancelInTx, commitOrderCancelInTx } = deps;
   const HttpsError = functions.https.HttpsError;
   const FV = admin.firestore.FieldValue;
   const ts = () => FV.serverTimestamp();
@@ -1396,6 +1410,19 @@ function attachSupermarket(exportsObj, deps) {
     const s = await db.collection(farmerDirect.SETTINGS_DOC[0]).doc(farmerDirect.SETTINGS_DOC[1]).get();
     return farmerDirect.farmerSettingsOf(s.exists ? s.data() : null);
   }
+  /** Хизмат ҳудудлари (эга 2026-12-03): қўшни вилоят туманини яқинроқ вилоят марказига бириктириш (админ). */
+  async function loadServiceRegions() {
+    const s = await db.collection(smPartners.SERVICE_REGIONS_DOC[0]).doc(smPartners.SERVICE_REGIONS_DOC[1]).get();
+    return smPartners.serviceRegionsOf(s.exists ? s.data() : null);
+  }
+  /** Туманнинг хизмат вилояти (geo_districts.regionId + админ бириктириши); туман номаълум — ''. */
+  async function serviceRegionOfDistrict(districtId, sr) {
+    if (!DISTRICT_RE.test(String(districtId || ''))) return '';
+    const [d, regions] = await Promise.all([db.collection('geo_districts').doc(districtId).get(), sr ? Promise.resolve(sr) : loadServiceRegions()]);
+    const geo = d.exists ? String((d.data() || {}).regionId || '') : '';
+    return geo ? smPartners.serviceRegionOf(districtId, geo, regions) : '';
+  }
+
   /** Клиентга (UI): деҳқон гуруҳлари очиқми, хизмат ҳақи %, нарх кафолати, топшириш муддати. Ҳисоб — серверда. */
   function farmerAccessView(fs, uid, role) {
     const open = farmerDirect.farmerDirectOpen(fs, { uid, role });
@@ -1409,9 +1436,8 @@ function attachSupermarket(exportsObj, deps) {
     const [{ settings, feeConfig, user }, farmerSettings, partnerDoc] = await Promise.all([loadGateContext(uid), loadFarmerSettings(), partnerDocOf(uid)]);
     const reqDistrict = typeof (data && data.districtId) === 'string' ? data.districtId.trim() : '';
     const districtId = reqDistrict || String((user && user.data.districtId) || '').trim();
-    // Вилоят бўйича каталог (эга 2026-12-03): харидор вилояти — туман ҳужжатидан (статик гео).
-    const distSnap = DISTRICT_RE.test(districtId) ? await db.collection('geo_districts').doc(districtId).get() : null;
-    const regionId = distSnap && distSnap.exists ? String((distSnap.data() || {}).regionId || '') : '';
+    // Вилоят бўйича каталог (эга 2026-12-03): харидор хизмат вилояти — туман ҳужжати + админ бириктириши.
+    const regionId = await serviceRegionOfDistrict(districtId);
     const g = await supermarketGate(db, { uid, districtId, requireDistrict: true, nowMs: now(), role: String((user && user.data.role) || 'user') });
     // Эга 2026-11-28: оддий буюртма — имкон қадар тез (вақт оралиғи йўқ). Эски клиент учун settings.slots бўлса — берилади.
     const slots = g.allowed ? availableSlots(settings, now()) : { today: [], tomorrow: [] };
@@ -1783,13 +1809,16 @@ function attachSupermarket(exportsObj, deps) {
     const feeBp = feeConfig.bps;
     // Деҳқон буюртмаси учун (эга 2026-11-29): созлама + харидор тумани вилояти (geo_districts.regionId — статик, транзакциядан ташқарида).
     // Воситачилик ҳақи ставкалари + йўналишлар (эга 2026-12-03) — муҳр учун, транзакциядан ташқарида (версия муҳрланади).
-    const [farmerSettings, buyerDistrictSnap, commissionRates, taxForCommission] = await Promise.all([
+    const [farmerSettings, buyerDistrictSnap, commissionRates, taxForCommission, serviceRegions] = await Promise.all([
       loadFarmerSettings(),
       db.collection('geo_districts').doc(address.districtId).get(),
       loadCommissionRates(),
       db.collection(TAXONOMY_DOC[0]).doc(TAXONOMY_DOC[1]).get(),
+      loadServiceRegions(),
     ]);
-    const buyerRegionId = buyerDistrictSnap.exists ? String((buyerDistrictSnap.data() || {}).regionId || '') : '';
+    // Хизмат вилояти (эга 2026-12-03): туман вилояти ёки админ бириктирган яқинроқ вилоят.
+    const buyerGeoRegion = buyerDistrictSnap.exists ? String((buyerDistrictSnap.data() || {}).regionId || '') : '';
+    const buyerRegionId = buyerGeoRegion ? smPartners.serviceRegionOf(address.districtId, buyerGeoRegion, serviceRegions) : '';
     const role = String(user.data.role || 'user');
     const orderRef = db.collection(ORDERS).doc();
     const userRef = user.ref;
@@ -1819,8 +1848,9 @@ function attachSupermarket(exportsObj, deps) {
           const [pSnap, wSnap] = await Promise.all([t.get(db.collection(PARTNERS).doc(sellerId)), t.get(db.collection(SELLERS).doc(sellerId))]);
           // Тўхтатилган / чиқиб кетган ҳамкор (эга 2026-12-03): таклифларни яшириш алоҳида (fan-out) — у ярим қолса ҳам
           // буюртма шу ерда рад этилади (ягона ишончли текширув — транзакция ичида).
-          const pStatus = pSnap.exists ? String((pSnap.data() || {}).status || 'active') : 'active';
-          if (pStatus !== 'active') {
+          // Эга 2026-12-03 аудит «тузат»: янги офертани ҳали қабул қилмаган ҳамкор ҳам сотмайди (partnerActive) — акс ҳолда
+          // буюртмани кабинетдан очолмайдиган ҳамкорга буюртма тушарди.
+          if (pSnap.exists && !smPartners.partnerActive(pSnap.data() || {})) {
             const it = parsed.items.find((x) => products[x.productId] && products[x.productId].smPartnerKey === key);
             throw fail('failed-precondition', 'PRODUCT_UNAVAILABLE', { productId: it ? it.productId : '' });
           }
@@ -1847,7 +1877,9 @@ function attachSupermarket(exportsObj, deps) {
             const contract = cSnap && cSnap.exists ? (cSnap.data() || {}) : null;
             if (!farmerDirect.contractActive(contract, todayKey)) throw fail('failed-precondition', 'FARMER_CONTRACT_INACTIVE', { partnerKey: key });
             // Вилоят ичида етказиш — AVA курьери (эга 2026-11-29).
-            if (!buyerRegionId || buyerRegionId !== String((contract.pickup || {}).regionId || '')) throw fail('failed-precondition', 'REGION_NOT_SERVED', { partnerKey: key });
+            const pk = contract.pickup || {};
+            const farmRegion = smPartners.serviceRegionOf(String(pk.districtId || ''), String(pk.regionId || ''), serviceRegions);
+            if (!buyerRegionId || buyerRegionId !== farmRegion) throw fail('failed-precondition', 'REGION_NOT_SERVED', { partnerKey: key });
             contracts[key] = { sellerId, contract };
           }
           pricedProducts = { ...products };
@@ -2132,6 +2164,33 @@ function attachSupermarket(exportsObj, deps) {
     return res;
   }
 
+  /**
+   * Диспетчер: топшириш коди қулфини очиш (эга 2026-12-03 аудит «тузат»: 5 хатодан кейин очадиган йўл йўқ эди).
+   * { orderId } → хато ҳисоби 0, қулф йўқ; код ўзгармайди. Аудит (41-банд). Қулф бўлмаса ҳам — идемпотент.
+   */
+  exportsObj.adminUnlockSmDeliveryCode = functions.https.onCall(async (data, context) => {
+    const { uid: actor, role: actorRole } = await requireOperator(context);
+    const orderId = String((data && data.orderId) || '').trim();
+    if (!PRODUCT_ID_RE.test(orderId)) throw fail('invalid-argument', 'INVALID_REQUEST');
+    const ref = db.collection(ORDERS).doc(orderId);
+    const sRef = ref.collection('private').doc(smDeliveryCode.DELIVERY_DOC);
+    const out = await db.runTransaction(async (t) => {
+      const [oSnap, sSnap] = await Promise.all([t.get(ref), t.get(sRef)]);
+      const od = oSnap.exists ? (oSnap.data() || {}) : null;
+      if (!od || od.subtype !== 'supermarket') throw fail('not-found', 'ORDER_NOT_FOUND');
+      if (!sSnap.exists) return { unlocked: false, noCode: true };
+      const s = sSnap.data() || {};
+      const wasLocked = smDeliveryCode.codeLockRemainingMs(s, now()) > 0;
+      t.update(sRef, { fails: 0, lockedUntil: null, unlockedAt: ts(), unlockedBy: actor });
+      t.set(db.collection(ADMIN_AUDIT).doc(), {
+        kind: 'sm_delivery_code_unlock', actor, actorRole, target: `${ORDERS}/${orderId}`, wasLocked, fails: Number(s.fails) || 0, at: ts(),
+      });
+      return { unlocked: true, wasLocked };
+    });
+    log({ action: 'adminUnlockSmDeliveryCode', result: 'ok', orderId, userId: actor, ...out });
+    return { ok: true, ...out };
+  });
+
   // Ҳамкорга янги буюртма (эга 2026-12-03, 2-босқич) — 3 тил; харидор маълумоти ЙЎҚ.
   const PARTNER_ORDER_TEXT = Object.freeze({
     uz_Cyrl: { title: 'Янги буюртма — AVA Супермаркет', body: '№{no}: {n} та маҳсулотингиз буюртма қилинди. Тайёрлаб, кабинетда «Тайёр» тугмасини босинг — курьер олиб кетади.' },
@@ -2176,6 +2235,137 @@ function attachSupermarket(exportsObj, deps) {
       log({ action: 'notifyPartnersNewOrder', result: 'notify_error', orderId, errorCode: 'NOTIFY_FAILED' });
       return 0;
     }
+  }
+
+  // Эга 2026-12-03 аудит «тузат»: бошқа ҳамкордан алмаштириш — ўша ҳамкорга хабар; харидор етишмовчиликка жавоб берди —
+  // етишмаган маҳсулот ҳамкорига хабар. 3 тил, харидор маълумоти ЙЎҚ.
+  const PARTNER_ADDED_TEXT = Object.freeze({
+    uz_Cyrl: { title: 'Буюртмага маҳсулотингиз қўшилди', body: '№{no}: харидор маҳсулотингизни танлади ({n} та). Тайёрлаб, кабинетда «Тайёр» тугмасини босинг.' },
+    uz_Latn: { title: 'Buyurtmaga mahsulotingiz qöşildi', body: "№{no}: xaridor mahsulotingizni tanladi ({n} ta). Tayyorlab, kabinetda «Tayyor» tugmasini bosing." },
+    ru: { title: 'В заказ добавлен ваш товар', body: '№{no}: покупатель выбрал ваш товар ({n} шт.). Подготовьте и нажмите «Готово» в кабинете.' },
+  });
+  const PARTNER_SHORTAGE_ANSWER_TEXT = Object.freeze({
+    substitute: {
+      uz_Cyrl: { title: 'Харидор жавоб берди', body: '№{no}: «{name}» ўрнига бошқа маҳсулот танланди — уни тайёрламанг.' },
+      uz_Latn: { title: 'Xaridor javob berdi', body: '№{no}: «{name}» örniga boşqa mahsulot tanlandi — uni tayyorlamang.' },
+      ru: { title: 'Покупатель ответил', body: '№{no}: вместо «{name}» выбран другой товар — не готовьте его.' },
+    },
+    reduce: {
+      uz_Cyrl: { title: 'Харидор жавоб берди', body: '№{no}: «{name}» — харидор {qty} га рози. Шунча тайёрлаб, «Тайёр» тугмасини босинг.' },
+      uz_Latn: { title: 'Xaridor javob berdi', body: '№{no}: «{name}» — xaridor {qty} ga rozi. Şunça tayyorlab, «Tayyor» tugmasini bosing.' },
+      ru: { title: 'Покупатель ответил', body: '№{no}: «{name}» — покупатель согласен на {qty}. Подготовьте столько и нажмите «Готово».' },
+    },
+    remove: {
+      uz_Cyrl: { title: 'Харидор жавоб берди', body: '№{no}: «{name}» буюртмадан олиб ташланди — уни тайёрламанг.' },
+      uz_Latn: { title: 'Xaridor javob berdi', body: '№{no}: «{name}» buyurtmadan olib taşlandi — uni tayyorlamang.' },
+      ru: { title: 'Покупатель ответил', body: '№{no}: «{name}» удалён из заказа — не готовьте его.' },
+    },
+    cancelled: {
+      uz_Cyrl: { title: 'Буюртма бекор қилинди', body: '№{no}: етишмаган маҳсулот сабабли буюртма бекор қилинди — тайёрламанг.' },
+      uz_Latn: { title: 'Buyurtma bekor qilindi', body: '№{no}: yetişmagan mahsulot sababli buyurtma bekor qilindi — tayyorlamang.' },
+      ru: { title: 'Заказ отменён', body: '№{no}: заказ отменён из-за нехватки товара — не готовьте.' },
+    },
+  });
+
+  /** partner_lines бўйича ҳамкорлар (калит → сотувчи ID), best-effort. */
+  async function partnerSellersOf(orderId, keys) {
+    const s = await db.collection(ORDERS).doc(orderId).collection('private').doc('partner_lines').get();
+    const out = new Map();
+    for (const l of (((s.data() || {}).lines) || [])) {
+      if (l && l.sellerId && (!keys || keys.includes(l.partnerKey))) {
+        const cur = out.get(l.sellerId) || { partnerKey: l.partnerKey, n: 0 };
+        if (!l.removed) cur.n += 1;
+        out.set(l.sellerId, cur);
+      }
+    }
+    return out;
+  }
+
+  async function pushPartner(sellerId, texts, fill, orderId, source) {
+    const u = await userDocRef(canonicalUid(String(sellerId)));
+    if (!u) return false;
+    const m = texts[normalizeLang(u.data.appLang)] || texts.uz_Cyrl;
+    const f = (s) => s.replace(/\{(\w+)\}/g, (_, k) => (fill[k] === undefined ? '' : String(fill[k])));
+    await notifyUserInApp({
+      userId: u.ref.id, title: f(m.title), body: f(m.body), category: 'order', screen: 'sm_partner_orders',
+      source, dataType: 'sm_partner_order', extraData: { orderId }, extraNews: { orderId },
+    });
+    return true;
+  }
+
+  async function notifyPartnersAdded(orderId, keys) {
+    try {
+      const sellers = await partnerSellersOf(orderId, keys);
+      for (const [sellerId, x] of sellers) {
+        await pushPartner(sellerId, PARTNER_ADDED_TEXT, { no: orderId.slice(-6).toUpperCase(), n: x.n || 1 }, orderId, 'sm_partner_added');
+      }
+      log({ action: 'notifyPartnersAdded', result: 'ok', orderId, partners: sellers.size });
+    } catch (e) {
+      log({ action: 'notifyPartnersAdded', result: 'notify_error', orderId, errorCode: 'NOTIFY_FAILED' });
+    }
+  }
+
+  /** Етишмаган маҳсулот ҳамкорига: харидор жавоби (choice: substitute|reduce|remove|cancelled). */
+  async function notifyPartnerShortageAnswer(orderId, productId, choice, extra = {}) {
+    try {
+      const s = await db.collection(ORDERS).doc(orderId).collection('private').doc('partner_lines').get();
+      const line = ((((s.data() || {}).lines) || []).find((l) => l && l.productId === productId));
+      if (!line || !line.sellerId) return;
+      const texts = PARTNER_SHORTAGE_ANSWER_TEXT[choice];
+      if (!texts) return;
+      await pushPartner(line.sellerId, texts, { no: orderId.slice(-6).toUpperCase(), name: extra.name || '', qty: extra.qty || '' }, orderId, 'sm_partner_shortage_answer');
+    } catch (e) {
+      log({ action: 'notifyPartnerShortageAnswer', result: 'notify_error', orderId, errorCode: 'NOTIFY_FAILED' });
+    }
+  }
+
+  /**
+   * Етишмовчилик — охирги маҳсулот (эга 2026-12-03 аудит «тузат»: «охирги қаторни олиб бўлмайди, бекор ҳам қилиб бўлмайди»):
+   * буюртма бекор қилинади, ҳамёнга ТЎЛИҚ қайтим (етказиш ҳам) — мавжуд ягона бекор йўли (prepare/commitOrderCancelInTx).
+   * Харидор жавоби ёки 30 дақиқа ўтгач тизим. Идемпотент (idem) ва транзакцияда (16, 21-банд).
+   */
+  async function cancelOrderForShortage({ orderId, productId, actor, actorRole, authorize, idem }) {
+    if (!prepareOrderCancelInTx || !commitOrderCancelInTx) throw fail('failed-precondition', 'LAST_LINE');
+    const orderRef = db.collection(ORDERS).doc(orderId);
+    return db.runTransaction(async (t) => {
+      if (idem) {
+        const prev = await t.get(idem.ref);
+        if (prev.exists) return { ...(prev.data().result || {}), duplicate: true };
+      }
+      const snap = await t.get(orderRef);
+      if (!snap.exists) throw fail('not-found', 'ORDER_NOT_FOUND');
+      const od = snap.data() || {};
+      if (od.type !== 'platform' || od.subtype !== 'supermarket') throw fail('failed-precondition', 'ORDER_NOT_SUPERMARKET');
+      if (authorize) authorize(od);
+      const status = String(od.status || '');
+      const fs = String(od.fulfillmentStatus || '').toLowerCase();
+      if (!ADJUSTABLE_STATUSES.has(status) || COURIER_HOLD_FS.has(fs)) throw fail('failed-precondition', 'ORDER_STATE_LOCKED', { status });
+      const lines = Array.isArray(od.items) ? od.items : [];
+      const idx = lines.findIndex((l) => l.productId === productId);
+      if (idx < 0) throw fail('failed-precondition', 'LINE_NOT_FOUND', { productId });
+      if (!linePending(lines[idx])) throw fail('failed-precondition', 'LINE_SHORTAGE_RESOLVED', { productId });
+      if (lines.filter((l) => !l.removed).length > 1) throw fail('failed-precondition', 'INVALID_REQUEST');
+      const nowMs = now();
+      const items = lines.map((l, i) => (i === idx
+        ? { ...l, removed: { reason: 'shortage', by: actor, atMs: nowMs }, shortage: { ...l.shortage, state: 'resolved', choice: 'remove', resolvedBy: actor, resolvedAtMs: nowMs } }
+        : l));
+      const cancelCtx = await prepareOrderCancelInTx(t, orderRef, od);
+      const refund = commitOrderCancelInTx(t, cancelCtx, {
+        orderPatch: {
+          status: 'cancelled', fulfillmentStatus: 'cancelled', statusUpdatedAt: ts(), cancelledAt: ts(),
+          cancelledBy: actorRole === 'system' ? 'system' : 'customer', cancelReason: 'sm_shortage_last_line',
+          items, smShortagePending: false, updatedAt: ts(),
+        },
+        actorUid: actor, actorRole, createdBy: actorRole === 'system' ? 'smShortageExpireSweep' : 'respondSupermarketShortage',
+        reason: 'Супермаркет: охирги маҳсулот етишмади — буюртма бекор',
+      });
+      t.set(db.collection(ADMIN_AUDIT).doc(), {
+        kind: 'supermarket_shortage_cancel', actor, actorRole, target: `${ORDERS}/${orderId}`, productId, refund, at: ts(),
+      });
+      const result = { changed: true, cancelled: true, refund, debit: 0, total: 0, userId: String(od.userPhone || ''), info: { name: String(lines[idx].name || '') } };
+      if (idem) t.set(idem.ref, { type: idem.type, result, createdAt: ts() });
+      return result;
+    });
   }
 
   async function notifyFarmerNewOrder(orderId) {
@@ -2257,7 +2447,7 @@ function attachSupermarket(exportsObj, deps) {
    */
   async function adjustOrder({ orderId, actor, actorRole, action, mutate, auditExtra, preRead, authorize, idem, by: byOverride }) {
     const orderRef = db.collection(ORDERS).doc(orderId);
-    return db.runTransaction(async (t) => {
+    const out = await db.runTransaction(async (t) => {
       if (idem) {
         const prev = await t.get(idem.ref);
         if (prev.exists) return { ...(prev.data().result || {}), duplicate: true };
@@ -2310,37 +2500,63 @@ function attachSupermarket(exportsObj, deps) {
       // (сотувчи + ставка муҳри). Ўқишлар ёзишдан олдин.
       const plRef = orderRef.collection('private').doc('partner_lines');
       const plSnap = await t.get(plRef);
-      let plNext = null;
-      if (plSnap.exists) {
-        const pl = plSnap.data() || {};
-        const known = new Set((Array.isArray(pl.lines) ? pl.lines : []).map((x) => x.productId));
-        const added = [];
-        const fresh = m.lines.filter((l) => l && !l.removed && l.substitutedFrom && !known.has(l.productId));
-        if (fresh.length) {
-          const [rSnap, taxSnap] = await Promise.all([
-            t.get(db.collection(smPartners.COMMISSION_DOC[0]).doc(smPartners.COMMISSION_DOC[1])),
-            t.get(db.collection(TAXONOMY_DOC[0]).doc(TAXONOMY_DOC[1])),
-          ]);
-          const rates = smPartners.commissionRatesOf(rSnap.exists ? rSnap.data() : null);
-          for (const l of fresh) {
-            const pRef = db.collection(PRODUCTS).doc(l.productId);
-            const [ps, prv] = await Promise.all([t.get(pRef), t.get(pRef.collection('private').doc('partner'))]);
-            const pd = ps.exists ? (ps.data() || {}) : {};
-            if (!pd.smPartnerKey) continue;
-            const sellerId = prv.exists ? String((prv.data() || {}).sellerId || '') || null : null;
-            const categoryId = String(pd.smCategoryId || '');
-            const dep = smPartners.directionAllowed(taxSnap.exists ? taxSnap.data() : null, categoryId, []);
-            const c = smPartners.resolveCommission(rates, { partnerId: sellerId, groupId: String(pd.smGroupId || ''), categoryId, departmentId: dep.departmentId });
-            added.push({
-              productId: l.productId, partnerKey: pd.smPartnerKey, partnerPrice: l.price, qty: l.qty, total: l.total, sellerId,
-              commissionBps: c.bps, commissionLevel: c.level, commissionVersion: rates.version, addedBy: action,
-            });
+      const pl = plSnap.exists ? (plSnap.data() || {}) : null;
+      const plLines = pl && Array.isArray(pl.lines) ? pl.lines : [];
+      const known = new Set(plLines.map((x) => x.productId));
+      const added = [];
+      const addedParts = []; // эга 2026-12-03 аудит «тузат»: бошқа ҳамкордан алмаштириш — ўша ҳамкор бўлаги ва олиш нуқтаси
+      const fresh = m.lines.filter((l) => l && !l.removed && l.substitutedFrom && !known.has(l.productId));
+      if (fresh.length) {
+        const [rSnap, taxSnap] = await Promise.all([
+          t.get(db.collection(smPartners.COMMISSION_DOC[0]).doc(smPartners.COMMISSION_DOC[1])),
+          t.get(db.collection(TAXONOMY_DOC[0]).doc(TAXONOMY_DOC[1])),
+        ]);
+        const rates = smPartners.commissionRatesOf(rSnap.exists ? rSnap.data() : null);
+        for (const l of fresh) {
+          const pRef = db.collection(PRODUCTS).doc(l.productId);
+          const [ps, prv] = await Promise.all([t.get(pRef), t.get(pRef.collection('private').doc('partner'))]);
+          const pd = ps.exists ? (ps.data() || {}) : {};
+          if (!pd.smPartnerKey) continue;
+          const sellerId = prv.exists ? String((prv.data() || {}).sellerId || '') || null : null;
+          const categoryId = String(pd.smCategoryId || '');
+          const dep = smPartners.directionAllowed(taxSnap.exists ? taxSnap.data() : null, categoryId, []);
+          const c = smPartners.resolveCommission(rates, { partnerId: sellerId, groupId: String(pd.smGroupId || ''), categoryId, departmentId: dep.departmentId });
+          added.push({
+            productId: l.productId, partnerKey: pd.smPartnerKey, partnerPrice: l.price, qty: l.qty, total: l.total, sellerId,
+            commissionBps: c.bps, commissionLevel: c.level, commissionVersion: rates.version, addedBy: action,
+          });
+          let profile = {};
+          if (sellerId) {
+            const [pp, ws] = await Promise.all([t.get(db.collection(PARTNERS).doc(sellerId)), t.get(db.collection(SELLERS).doc(sellerId))]);
+            profile = pp.exists ? (pp.data() || {}) : (ws.exists ? (ws.data() || {}) : {});
           }
+          addedParts.push({ partnerKey: pd.smPartnerKey, productId: l.productId, profile });
         }
-        plNext = smPartners.syncPartnerLines([...(Array.isArray(pl.lines) ? pl.lines : []), ...added], m.lines);
+      }
+      const plNext = pl || added.length ? smPartners.syncPartnerLines([...plLines, ...added], m.lines) : null;
+      // Бўлаклар ва тайёрлик (эга 2026-12-03 аудит «тузат»): ҳар ўзгаришдан кейин қайта текширилади — етишмовчилик/олиб
+      // ташлашдан кейин буюртма «тўхтаб» қолмасин; алмаштирилган ҳамкорга бўлак ва курьерга олиш нуқтаси қўшилади.
+      const weighPending = m.lines.some((l) => !l.removed && l.weighed && l.actualQty == null);
+      const shortagePending = m.lines.some(linePending);
+      const pkRef = orderRef.collection('private').doc('sm_pickups');
+      let partsPlan = null;
+      let pkSnap = null;
+      if ((Array.isArray(od.smParts) && od.smParts.length) || addedParts.length) {
+        const [pks, flowSnap] = await Promise.all([t.get(pkRef), t.get(db.collection(smPartners.FLOW_DOC[0]).doc(smPartners.FLOW_DOC[1]))]);
+        pkSnap = pks;
+        const flow = smPartners.partnerFlowOf(flowSnap.exists ? flowSnap.data() : null);
+        const pickupsNow = pks.exists ? ((pks.data() || {}).pickups || []) : (Array.isArray(od.smPickups) ? od.smPickups : []);
+        partsPlan = smPartners.planPartsAfterAdjust(od, { items: m.lines, pickups: pickupsNow, added: addedParts, autoReady: flow.autoReady, weighPending, shortagePending });
       }
       // ── ёзишлар ──
-      if (plNext) t.update(plRef, { lines: plNext, syncedSeq: seq, updatedAt: ts() });
+      if (plNext) {
+        if (plSnap.exists) t.update(plRef, { lines: plNext, syncedSeq: seq, updatedAt: ts() });
+        else t.set(plRef, { lines: plNext, orderId, syncedSeq: seq, createdAt: ts(), updatedAt: ts() });
+      }
+      if (partsPlan && partsPlan.pickups.length) {
+        if (pkSnap && pkSnap.exists) t.update(pkRef, { pickups: partsPlan.pickups, updatedAt: ts() });
+        else if (!Array.isArray(od.smPickups)) t.set(pkRef, { pickups: partsPlan.pickups, orderId, createdAt: ts() });
+      }
       pSnaps.forEach((s, i) => {
         if (!s.exists) return;
         const delta = m.stockDeltas[pids[i]];
@@ -2372,10 +2588,17 @@ function attachSupermarket(exportsObj, deps) {
           },
         });
       }
-      const weighPending = m.lines.some((l) => !l.removed && l.weighed && l.actualQty == null);
       const extrasLeft = c.extras;
       const feeShown = Math.max(0, adj.gross - c.goods - extrasLeft);
+      const partsPatch = partsPlan ? {
+        smPartnerKeys: partsPlan.smPartnerKeys, smParts: partsPlan.smParts, smPartsReady: partsPlan.smPartsReady, smAllPartsReady: partsPlan.allReady,
+        // Эски буюртма (олиш нуқталари буюртманинг ўзида) — ўша ерда янгиланади.
+        ...(Array.isArray(od.smPickups) && !(pkSnap && pkSnap.exists) ? { smPickups: partsPlan.pickups } : {}),
+        ...(partsPlan.nextStatus ? buildOrderStatusPatch(partsPlan.nextStatus) : {}),
+        ...(partsPlan.nextStatus === 'ready' ? { smAutoReady: true, smAutoReadyAt: ts() } : {}),
+      } : {};
       t.update(orderRef, {
+        ...partsPatch,
         ...(incApplied > 0 ? { grossTotal: adj.gross } : {}),
         items: m.lines,
         itemsTotal: c.goods,
@@ -2386,7 +2609,7 @@ function attachSupermarket(exportsObj, deps) {
         paidAmount: adj.next,
         smAdjustSeq: seq,
         smWeighPending: weighPending,
-        smShortagePending: m.lines.some(linePending),
+        smShortagePending: shortagePending,
         ...(adj.capDiscount > 0 ? { smCapDiscount: adj.capDiscount } : {}),
         smRefundedTotal: FV.increment(adj.refund),
         // 3-босқич: қайтим тури бўйича (аналитика; эски буюртмаларда йўқ → «unattributed»).
@@ -2398,10 +2621,22 @@ function attachSupermarket(exportsObj, deps) {
         kind: ADJUST_META[action].audit, actor, actorRole, target: `${ORDERS}/${orderId}`,
         seq, chargedBefore: charged, chargedAfter: adj.next, refund: adj.refund, debit: adj.debit, ...auditExtra, at: ts(),
       });
-      const result = { changed: true, refund: adj.refund, debit: adj.debit, total: adj.next, userId: String(od.userPhone || ''), weighPending, ...(m.info ? { info: m.info } : {}) };
+      const result = {
+        changed: true, refund: adj.refund, debit: adj.debit, total: adj.next, userId: String(od.userPhone || ''), weighPending,
+        ...(m.info ? { info: m.info } : {}),
+        ...(partsPlan && partsPlan.newKeys.length ? { newPartnerKeys: partsPlan.newKeys } : {}),
+        ...(partsPlan && partsPlan.needsDispatcher ? { needsDispatcher: true } : {}),
+        ...(partsPlan && partsPlan.nextStatus ? { statusTo: partsPlan.nextStatus } : {}),
+      };
       if (idem) t.set(idem.ref, { type: idem.type, result, createdAt: ts() });
       return result;
     });
+    // Транзакциядан кейин (best-effort): янги қўшилган ҳамкорга «тайёрланг», ҳамма тайёр — диспетчерга (такрор юбориш — йўқ).
+    if (!out.duplicate) {
+      if (out.newPartnerKeys) await notifyPartnersAdded(orderId, out.newPartnerKeys);
+      if (out.needsDispatcher) await notifyDispatchersPartsReady(orderId);
+    }
+    return out;
   }
 
   /** Мижозга хабар (ўз тилида, best-effort). texts: {lang:{title, body}} — body'да {name}/{refund}. */
@@ -2614,12 +2849,13 @@ function attachSupermarket(exportsObj, deps) {
       throw fail('invalid-argument', 'INVALID_REQUEST');
     }
     const idemRef = db.collection(IDEM).doc(`sm_short_${uid}_${clientRequestId}`);
+    const authorize = (od) => { if (canonicalUid(String(od.userPhone || '')) !== uid) throw fail('permission-denied', 'PERMISSION_DENIED'); };
     let out;
     try {
       out = await adjustOrder({
         orderId, actor: uid, actorRole: 'client', action: `shortage_${choice}`,
         idem: { ref: idemRef, type: 'respondSupermarketShortage' },
-        authorize: (od) => { if (canonicalUid(String(od.userPhone || '')) !== uid) throw fail('permission-denied', 'PERMISSION_DENIED'); },
+        authorize,
         preRead: async (t) => {
           if (choice !== 'substitute') return null;
           const s = await t.get(db.collection(PRODUCTS).doc(offerId));
@@ -2632,12 +2868,34 @@ function attachSupermarket(exportsObj, deps) {
         auditExtra: { productId, choice, ...(offerId ? { offerId } : {}), ...(qty != null ? { qty } : {}) },
       });
     } catch (e) {
-      rethrow(e, 'respondSupermarketShortage', { orderId, productId, userTail: uid.slice(-4), choice });
+      // Охирги маҳсулот (эга 2026-12-03 аудит «тузат»): олиб ташлаш = буюртмани бекор қилиш, тўлиқ қайтим.
+      const code = e && e.details && e.details.code;
+      if (choice === 'remove' && code === 'LAST_LINE') {
+        try {
+          out = await cancelOrderForShortage({ orderId, productId, actor: uid, actorRole: 'client', authorize, idem: { ref: idemRef, type: 'respondSupermarketShortage' } });
+        } catch (e2) {
+          rethrow(e2, 'respondSupermarketShortage', { orderId, productId, userTail: uid.slice(-4), choice, step: 'cancel' });
+        }
+      } else {
+        rethrow(e, 'respondSupermarketShortage', { orderId, productId, userTail: uid.slice(-4), choice });
+      }
+    }
+    if (!out.duplicate) {
+      const name = (out.info && out.info.name) || '';
+      await notifyPartnerShortageAnswer(orderId, productId, out.cancelled ? 'cancelled' : choice, { name, qty: qty != null ? qty : '' });
+      if (out.cancelled && out.userId) {
+        await notifyCustomer(out.userId, SHORTAGE_CANCEL_TEXT, { refund: fmtSum(out.refund) }, {
+          source: 'supermarket_shortage_cancel', dataType: 'supermarket_shortage', extraNews: { orderId }, extraData: { orderId },
+        });
+      }
     }
     // Эга 2026-12-03: маҳсулот қолмаган бўлса — харидор рози бўлса «келганда хабар беринг» навбатига (тўловсиз).
     if (d.notifyWhenBack === true && choice === 'remove' && !out.duplicate) await waitlistAdd(uid, productId, 'shortage');
     log({ action: 'respondSupermarketShortage', result: 'ok', orderId, productId, userTail: uid.slice(-4), choice, refund: out.refund, debit: out.debit, duplicate: !!out.duplicate, duration: Date.now() - started });
-    return { ok: true, orderId, productId, choice, refund: out.refund || 0, debit: out.debit || 0, total: out.total, ...(out.duplicate ? { duplicate: true } : {}) };
+    return {
+      ok: true, orderId, productId, choice, refund: out.refund || 0, debit: out.debit || 0, total: out.total,
+      ...(out.cancelled ? { cancelled: true } : {}), ...(out.duplicate ? { duplicate: true } : {}),
+    };
   });
 
   // ── 6б. «Келганда хабар беринг» ва қолдиқ огоҳлантириши (эга 2026-12-03) ──
@@ -2868,7 +3126,9 @@ function attachSupermarket(exportsObj, deps) {
         if (od.smStockRestored === true || !isCancelled(od)) return 'noop';
         const deltas = {};
         for (const l of (Array.isArray(od.items) ? od.items : [])) {
-          if (l.removed) continue;
+          // «В» (эга 2026-12-03, аудит «тузат»): етишмовчилик белгиланган қатор бекор қилинганда ҳам омборга ҚАЙТМАЙДИ —
+          // таклиф 0 да қолади, «маҳсулот келди» хабари кетмайди; ҳамкор ҳақиқий миқдорни ўзи киритади.
+          if (l.removed || shortageNoReturn(l)) continue;
           const q = toMilli(l.actualQty != null ? l.actualQty : l.qty);
           if (q > 0) deltas[l.productId] = (deltas[l.productId] || 0) + q;
         }
@@ -2919,10 +3179,12 @@ function attachSupermarket(exportsObj, deps) {
       if (x.status === 'suspended') throw fail('permission-denied', 'PARTNER_SUSPENDED');
       if (x.status === 'left') throw fail('permission-denied', 'PARTNER_LEFT');
       if (!smPartners.partnerActive(x)) break;
+      // Таклиф вилояти — хизмат вилояти (эга 2026-12-03: туман бошқа вилоят марказига бириктирилган бўлиши мумкин).
+      const sr = await loadServiceRegions();
       return {
         id, key: partnerKeyOf(id), companyName: String(x.companyName || '').trim().slice(0, 120),
         directions: Array.isArray(x.directions) ? x.directions : [],
-        regionId: String(x.regionId || ''),
+        regionId: smPartners.serviceRegionOf(String(x.districtId || ''), String(x.regionId || ''), sr),
       };
     }
     throw fail('permission-denied', 'PARTNER_NOT_APPROVED');
@@ -3245,11 +3507,12 @@ function attachSupermarket(exportsObj, deps) {
     } catch (e) {
       rethrow(e, 'partnerRegisterSupermarket', { userId: uid });
     }
-    // Вилоят ўзгарса — таклифлар ҳам (эски таклифларда вилоят йўқ бўлса ҳам ёзилади).
+    // Вилоят ўзгарса — таклифлар ҳам (эски таклифларда вилоят йўқ бўлса ҳам ёзилади). Хизмат вилояти (эга 2026-12-03).
     // Ҳамкорликни тугатиб қайтган (эга 2026-12-03): яширилган маҳсулотлари тикланади (ўчирилгани/тўхтатилгани — йўқ).
+    const offerRegion = smPartners.serviceRegionOf(value.districtId, regionId, await loadServiceRegions());
     const offersUpdated = await fanOutPartnerOffers(sellerId, (x) => {
       const p = {};
-      if (x.smRegionId !== regionId) p.smRegionId = regionId;
+      if (x.smRegionId !== offerRegion) p.smRegionId = offerRegion;
       if (x.smPartnerLeft === true) {
         p.smPartnerLeft = false;
         if (x.smDeleted !== true && x.smPartnerSuspended !== true) p.smStatus = effectiveSmStatus(x.smModeration || 'pending', x.smPartnerStatus || 'active');
@@ -3375,6 +3638,66 @@ function attachSupermarket(exportsObj, deps) {
     }
     log({ action: 'adminSetSmCommissionRates', result: 'ok', userId: actor, ...out });
     return { ok: true, ...out };
+  });
+
+  // ── Хизмат ҳудудлари (эга 2026-12-03): ҳудуд — бутун вилоят; қўшни вилоят тумани яқинроқ вилоят марказига бириктирилади ──
+
+  /** Админ: бириктиришлар + танлов учун вилоят/туман рўйхати (номлар билан). */
+  exportsObj.adminGetSmServiceRegions = functions.https.onCall(async (data, context) => {
+    await requireAdmin(context);
+    const [sr, rSnap, dSnap] = await Promise.all([loadServiceRegions(), db.collection('geo_regions').get(), db.collection('geo_districts').get()]);
+    const nameOf = (x, id) => String(x.nameUz || x.name || id);
+    return {
+      ok: true,
+      overrides: sr.overrides,
+      version: sr.version,
+      regions: rSnap.docs.map((d) => ({ id: d.id, name: nameOf(d.data() || {}, d.id) })),
+      districts: dSnap.docs.map((d) => ({ id: d.id, name: nameOf(d.data() || {}, d.id), regionId: String((d.data() || {}).regionId || '') })),
+    };
+  });
+
+  /**
+   * Админ: { expectedVersion, overrides: {districtId: regionId} } — версия қулфи, аудит (олдинги/янги). Ўзгарган туманлардаги
+   * ҳамкорлар таклифлари вилояти қайта ёзилади (каталог фильтри ва буюртма текшируви — smRegionId бўйича).
+   */
+  exportsObj.adminSetSmServiceRegions = functions.https.onCall(async (data, context) => {
+    const actor = await requireAdmin(context);
+    const expectedVersion = data ? data.expectedVersion : undefined;
+    if (!Number.isInteger(expectedVersion) || expectedVersion < 0) throw fail('invalid-argument', 'EXPECTED_VERSION_INVALID');
+    const overrides = data && data.overrides;
+    const [rSnap, dSnap] = await Promise.all([db.collection('geo_regions').get(), db.collection('geo_districts').get()]);
+    const districts = Object.fromEntries(dSnap.docs.map((d) => [d.id, String((d.data() || {}).regionId || '')]));
+    const v = smPartners.validateServiceRegions(overrides, { districts, regions: rSnap.docs.map((d) => d.id) });
+    if (!v.ok) throw fail('invalid-argument', 'SERVICE_REGIONS_INVALID', { errors: v.errors });
+    const ref = db.collection(smPartners.SERVICE_REGIONS_DOC[0]).doc(smPartners.SERVICE_REGIONS_DOC[1]);
+    let out;
+    try {
+      out = await db.runTransaction(async (t) => {
+        const snap = await t.get(ref);
+        const cur = smPartners.serviceRegionsOf(snap.exists ? snap.data() : null);
+        if (expectedVersion !== cur.version) throw fail('failed-precondition', 'SETTINGS_VERSION_CONFLICT', { currentVersion: cur.version });
+        const version = cur.version + 1;
+        t.set(ref, { overrides: { ...overrides }, version, updatedAt: ts(), updatedBy: actor });
+        t.set(db.collection(ADMIN_AUDIT).doc(), { kind: 'sm_service_regions_set', actor, target: smPartners.SERVICE_REGIONS_DOC.join('/'), version, before: cur.overrides, after: overrides, at: ts() });
+        const changed = [...new Set([...Object.keys(cur.overrides), ...Object.keys(overrides)])].filter((k) => cur.overrides[k] !== overrides[k]);
+        return { version, changed };
+      });
+    } catch (e) {
+      rethrow(e, 'adminSetSmServiceRegions', { userId: actor });
+    }
+    // Ўзгарган туманлардаги ҳамкорлар (best-effort, идемпотент — қайта сақлаш ҳам тугатади).
+    const sr = { overrides: { ...overrides } };
+    let offersUpdated = 0;
+    for (const districtId of out.changed) {
+      const ps = await db.collection(PARTNERS).where('districtId', '==', districtId).limit(500).get();
+      for (const p of ps.docs) {
+        const region = smPartners.serviceRegionOf(districtId, String((p.data() || {}).regionId || ''), sr);
+        if (!region) continue;
+        offersUpdated += await fanOutPartnerOffers(p.id, (x) => (x.smRegionId === region ? null : { smRegionId: region }));
+      }
+    }
+    log({ action: 'adminSetSmServiceRegions', result: 'ok', userId: actor, version: out.version, changed: out.changed.length, offersUpdated });
+    return { ok: true, version: out.version, changed: out.changed.length, offersUpdated };
   });
 
   // ── Ҳамкор буюртмалари (эга 2026-12-03, 2-босқич, вариант «а»): ҳамкор ўз бўлагини «Тайёр» қилади → ҳаммаси тайёр бўлса АВТО «Тайёр» ──
@@ -3892,7 +4215,70 @@ function attachSupermarket(exportsObj, deps) {
     .timeZone('Asia/Tashkent')
     .onRun(() => runFarmerPrepWatch());
 
-  return { upsertOfferTx, requireAdmin, requirePartner, partnerAutoApprove, fail, runWeeklyReminders, runFarmerPrepWatch, verifySmDeliveryCode };
+  /**
+   * Етишмовчиликка 30 дақиқада жавоб келмади — эга қарори 2026-12-03 («Автомат олиб ташлаш»): тизим маҳсулотни олиб
+   * ташлайди, ҳамёнга қайтим (мавжуд adjustOrder, 'cap'); охирги маҳсулот бўлса — буюртма бекор, тўлиқ қайтим (эга:
+   * «Бекор + тўлиқ қайтим»). Идемпотент: ҳар қатор учун idem ҳужжати (қайта ишга тушиш — такрор ечим/хабар йўқ, 21-банд).
+   */
+  async function runShortageExpireSweep() {
+    const started = Date.now();
+    const snap = await db.collection(ORDERS).where('smShortagePending', '==', true).limit(300).get();
+    const nowMs = now();
+    const counts = { removed: 0, cancelled: 0, skipped: 0, errors: 0 };
+    for (const d of snap.docs) {
+      const od = d.data() || {};
+      if (od.subtype !== 'supermarket') continue;
+      const due = (Array.isArray(od.items) ? od.items : []).filter((l) => linePending(l) && Number(l.shortage.answerByMs) > 0 && Number(l.shortage.answerByMs) <= nowMs);
+      for (const l of due) {
+        const idem = { ref: db.collection(IDEM).doc(`sm_short_expire_${d.id}_${l.productId}_${l.shortage.reportedAtMs || 0}`), type: 'smShortageExpireSweep' };
+        let out = null;
+        try {
+          out = await adjustOrder({
+            orderId: d.id, actor: 'system', actorRole: 'system', action: 'shortage_remove', by: 'smShortageExpireSweep', idem,
+            mutate: (lines, o) => applyShortageChoice(lines, { productId: l.productId, choice: 'remove', feeBp: feeSpecOfOrder(o), hold: holdSpecOfOrder(o), actor: 'system', nowMs: now() }),
+            auditExtra: { productId: l.productId, choice: 'remove', reason: 'shortage_timeout' },
+          });
+        } catch (e) {
+          const code = e && e.details && e.details.code;
+          if (code === 'LAST_LINE') {
+            try {
+              out = await cancelOrderForShortage({ orderId: d.id, productId: l.productId, actor: 'system', actorRole: 'system', idem });
+            } catch (e2) {
+              counts.errors += 1;
+              log({ action: 'smShortageExpireSweep', result: 'error', orderId: d.id, errorCode: (e2 && e2.details && e2.details.code) || 'INTERNAL' });
+            }
+          } else if (['LINE_SHORTAGE_RESOLVED', 'ORDER_STATE_LOCKED', 'LINE_NOT_FOUND'].includes(code)) {
+            counts.skipped += 1;
+          } else {
+            counts.errors += 1;
+            log({ action: 'smShortageExpireSweep', result: 'error', orderId: d.id, errorCode: code || 'INTERNAL' });
+          }
+        }
+        if (!out || out.duplicate || !out.changed) continue;
+        const name = String(l.name || '');
+        await notifyPartnerShortageAnswer(d.id, l.productId, out.cancelled ? 'cancelled' : 'remove', { name });
+        if (out.userId) {
+          await notifyCustomer(out.userId, out.cancelled ? SHORTAGE_CANCEL_TEXT : SHORTAGE_TIMEOUT_TEXT, { name, refund: fmtSum(out.refund) }, {
+            source: 'supermarket_shortage_timeout', dataType: 'supermarket_shortage', extraNews: { orderId: d.id }, extraData: { orderId: d.id },
+          });
+        }
+        counts[out.cancelled ? 'cancelled' : 'removed'] += 1;
+      }
+    }
+    log({ action: 'smShortageExpireSweep', result: 'ok', scanned: snap.size, ...counts, duration: Date.now() - started });
+    return counts;
+  }
+
+  exportsObj.smShortageExpireSweep = functions.pubsub
+    .schedule('every 5 minutes')
+    .timeZone('Asia/Tashkent')
+    .onRun(() => runShortageExpireSweep());
+
+
+  return {
+    upsertOfferTx, requireAdmin, requirePartner, partnerAutoApprove, fail, runWeeklyReminders, runFarmerPrepWatch, verifySmDeliveryCode,
+    runShortageExpireSweep,
+  };
 }
 
 /** Тизим ўзи «тугади» қилган (stock 0) — admin қўлда қўйган эмас. */

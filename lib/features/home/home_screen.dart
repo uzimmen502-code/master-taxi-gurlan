@@ -911,6 +911,9 @@ class _HomeViewState extends State<_HomeView> {
   /// «Бош» скролли: «Бош» табини қайта босиш — тепага.
   final ScrollController _homeScroll = ScrollController();
 
+  /// Қидирув майдончаси — Супермаркет устидаги одамчалар гаплари шу остигача кўтарилади (эга 2026-12-04).
+  final GlobalKey _searchCeilingKey = GlobalKey(debugLabel: 'home_search_ceiling');
+
   void _selectTab(AvaNavTab tab) {
     if (tab == AvaNavTab.create) return;
     if (tab == _tab) {
@@ -2109,22 +2112,26 @@ class _HomeViewState extends State<_HomeView> {
                             ),
                             // Қидирув — баннердан кейин (эга 2026-11-20 «енгил дизайн»): иконка майдон ичида.
                             const SizedBox(height: 12),
-                            HomeGlobalSearchBar(
-                              key: const ValueKey('home_global_search_top'),
-                              // «Уста чақириш» (аудит №4): дарвоза ёпиқ бўлса
-                              // `null` — карточка умуман чиқмайди.
-                              onIntent: ServiceConfigHolder.isOpenable(
-                                      'demand_intent')
-                                  ? _openIntent
-                                  : null,
-                              onOpenEntry: _openSearchEntry,
-                              onOpenClip: (clip) => _push(
-                                TvMarketFeedScreen(initialClip: clip),
+                            KeyedSubtree(
+                              key: _searchCeilingKey,
+                              child: HomeGlobalSearchBar(
+                                key: const ValueKey('home_global_search_top'),
+                                // «Уста чақириш» (аудит №4): дарвоза ёпиқ бўлса
+                                // `null` — карточка умуман чиқмайди.
+                                onIntent: ServiceConfigHolder.isOpenable(
+                                        'demand_intent')
+                                    ? _openIntent
+                                    : null,
+                                onOpenEntry: _openSearchEntry,
+                                onOpenClip: (clip) => _push(
+                                  TvMarketFeedScreen(initialClip: clip),
+                                ),
                               ),
                             ),
                             // «Бозорлар» (эга 2026-11-20): 11 карточка эга тартибида, ҳар бири ўз дарвозаси билан.
                             // Эга 2026-11-28: саватча карточкаси Супермаркетдан кейин, «Заводлар» Улгуржидан кейин; «Аралаш бозор» карточкаси йўқ.
                             HomeMarketsBlock(onOpen: _openHomeMarket, basketCard: _basketCard(), supermarketBasketCard: _basketCardData(), holidayMarketCard: _holidayMarketCard(), adminBypass: _smAdmin,
+                              crowdCeilingKey: _searchCeilingKey,
                               // «Барча хизматлар ›» (эга 2026-11-28: «интерфейс ёзувига айлантир ва Бозорлар сарлавҳаси
                               // қаторига ўнг томонига чеккага жойлаштир»): алоҳида қатор олиб ташланди — «Бозорлар»
                               // сарлавҳаси қаторининг ўнг четида матн-ҳавола (битта). Босилса — барча модуллар эски

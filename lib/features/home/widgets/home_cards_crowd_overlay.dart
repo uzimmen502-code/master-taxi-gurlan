@@ -1,16 +1,20 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
 /// «Бозорлар» бўлимидаги «AVA Супермаркет» + «Менинг ҳафталик харид саватчам» карточкалари устидаги анимация
-/// қатлами (эга 2026-12-01; намуна тасдиқланган):
+/// қатлами (эга 2026-12-01; намуна тасдиқланган). Эга 2026-12-04 (А вариант): ҳаммаси фақат Супермаркет
+/// карточкасида — гўё Супермаркетдан харид қилиб қайтишаётгандек; саватча карточкаси устида ҳеч нарса чизилмайди:
 ///  • юқори карточка пасти бўйлаб гуруҳлар (9–10 / 6–7 киши) чапдан ўнгга, ҳар бири ўз тезлигида югуради;
-///  • гуруҳ ўтиб бўлгач — пастки карточка пасти бўйлаб ўнгдан чапга сумка билан секин қайтади
-///    (кичик сумка — тезроқ; катта сумка — секин, гавда олдинга эгилган); қайтиш тугамасдан янги гуруҳ келади;
+///  • гуруҳ ўтиб бўлгач — ўша карточка пасти бўйлаб ўнгдан чапга сумка билан секин қайтади
+///    (кичик сумка — тезроқ; катта сумка — секин, гавда олдинга эгилган); қайтиш тугамасдан янги гуруҳ келади
+///    (бир чизиқда: бирлари киради, бирлари сумка билан чиқади);
 ///  • қайтаётганлар [phrases] (7 та, эга матни) ни навбат билан айтади: ёзув бошдан кичик чиқиб, кўтарилиб
-///    узлуксиз катталашади ва юқори карточканинг тепа четида хиралашиб эрийди.
+///    узлуксиз катталашади ва [HomeCardsCrowdOverlay.ceilingKey] (қидирув майдончаси) остида хиралашиб эрийди
+///    (эга 2026-12-04; аввал — юқори карточканинг тепа четида).
 /// Карточкалар ўзгармайди (дизайн, расм, матн, босиш): қатлам [IgnorePointer]. «Ҳаракатни камайтириш» ёқилган —
 /// анимация йўқ; экрандан скролл билан чиққанда ёки [TickerMode] ўчганда (бошқа таб) — тўхтайди, қайтганда давом этади.
 class HomeCardsCrowdOverlay extends StatefulWidget {
@@ -19,16 +23,18 @@ class HomeCardsCrowdOverlay extends StatefulWidget {
     required this.child,
     required this.phrases,
     this.topCardHeight = 76,
-    this.gap = 10,
-    this.bottomCardHeight = 76,
+    this.ceilingKey,
     this.debugTimeOffset = 0,
   });
 
   final Widget child;
   final List<String> phrases;
   final double topCardHeight;
-  final double gap;
-  final double bottomCardHeight;
+
+  /// Эга 2026-12-04: ёзувлар шу виджетнинг (бош экранда — қидирув майдончаси) пастки четигача кўтарилиб
+  /// катталашади ва ўша ерда эрийди; ҳар кадрда ўлчанади (майдонча остида натижалар очилса — уларнинг остигача).
+  /// `null` ёки ўлчаб бўлмаса — Супермаркет карточкасининг тепа чети.
+  final GlobalKey? ceilingKey;
 
   /// Фақат намуна/тест учун: вақтни олдинга суриш (сония).
   final double debugTimeOffset;
@@ -39,7 +45,13 @@ class HomeCardsCrowdOverlay extends StatefulWidget {
 
 class _HomeCardsCrowdOverlayState extends State<HomeCardsCrowdOverlay> with SingleTickerProviderStateMixin {
   final _time = ValueNotifier<double>(0);
-  late final Ticker _ticker = createTicker((e) => _time.value = _base + e.inMicroseconds / 1e6);
+
+  /// Ёзувлар эрийдиган чизиқ — қатлам координатасида (манфий — карточкадан юқорида).
+  final _ceiling = ValueNotifier<double>(0);
+  late final Ticker _ticker = createTicker((e) {
+    _measureCeiling();
+    _time.value = _base + e.inMicroseconds / 1e6;
+  });
 
   /// Тўхтатилгунча ўтган вақт — қайта ёқилганда шу ердан давом этади.
   late double _base = widget.debugTimeOffset;
@@ -75,6 +87,17 @@ class _HomeCardsCrowdOverlayState extends State<HomeCardsCrowdOverlay> with Sing
     }
   }
 
+  // Олдинги кадр layout'идан ўқилади (ticker фазасида) — 1 кадр кечикиш сезилмайди.
+  void _measureCeiling() {
+    final self = context.findRenderObject();
+    final target = widget.ceilingKey?.currentContext?.findRenderObject();
+    var y = 0.0;
+    if (self is RenderBox && self.attached && self.hasSize && target is RenderBox && target.attached && target.hasSize) {
+      y = math.min(0.0, self.globalToLocal(target.localToGlobal(Offset(0, target.size.height))).dy);
+    }
+    if (y != _ceiling.value) _ceiling.value = y;
+  }
+
   void _sync() {
     final run = _onScreen && !MediaQuery.disableAnimationsOf(context);
     if (run && !_ticker.isActive) {
@@ -90,6 +113,7 @@ class _HomeCardsCrowdOverlayState extends State<HomeCardsCrowdOverlay> with Sing
     _scroll?.removeListener(_checkVisible);
     _ticker.dispose();
     _time.dispose();
+    _ceiling.dispose();
     super.dispose();
   }
 
@@ -97,20 +121,23 @@ class _HomeCardsCrowdOverlayState extends State<HomeCardsCrowdOverlay> with Sing
   Widget build(BuildContext context) {
     if (MediaQuery.disableAnimationsOf(context)) return widget.child;
     return Stack(
+      clipBehavior: Clip.none,
       children: [
         widget.child,
         Positioned.fill(
           child: IgnorePointer(
+            // Ён томонлари ва пасти — карточкалар чегарасида; тепаси — [ceilingKey] гача (ёзувлар учун).
             child: ClipRect(
+              clipper: _UpToCeiling(_ceiling),
               child: RepaintBoundary(
                 child: CustomPaint(
                   key: const ValueKey('home_crowd_overlay_paint'),
                   painter: _CrowdPainter(
                     time: _time,
+                    ceiling: _ceiling,
                     phrases: widget.phrases,
                     fontFamily: DefaultTextStyle.of(context).style.fontFamily,
-                    topBase: widget.topCardHeight - 3,
-                    bottomBase: widget.topCardHeight + widget.gap + widget.bottomCardHeight - 3,
+                    base: widget.topCardHeight - 3,
                   ),
                 ),
               ),
@@ -121,9 +148,21 @@ class _HomeCardsCrowdOverlayState extends State<HomeCardsCrowdOverlay> with Sing
     );
   }
 }
+
+class _UpToCeiling extends CustomClipper<Rect> {
+  _UpToCeiling(this.ceiling) : super(reclip: ceiling);
+
+  final ValueListenable<double> ceiling;
+
+  @override
+  Rect getClip(Size size) => Rect.fromLTRB(0, ceiling.value, size.width, size.height);
+
+  @override
+  bool shouldReclip(_UpToCeiling old) => old.ceiling != ceiling;
+}
 // ─── Модель ──────────────────────────────────────────────────────────────────
 
-const _groupPeriod = 22.0; // янги гуруҳ ҳар 22 с (олдингилари пастда ҳали қайтаётган бўлади)
+const _groupPeriod = 22.0; // янги гуруҳ ҳар 22 с (олдингилари ҳали сумка билан қайтаётган бўлади)
 const _phraseGap = 2.6; // гаплар орасидаги вақт
 const _phraseLife = 4.4; // битта ёзувнинг кўтарилиш вақти
 
@@ -159,7 +198,7 @@ class _Person {
   final int bag; // 0 кичик (қўлда), 1 ўрта, 2 катта (ғилдиракли, тортиб)
   late final double vRet;
   late double tTop; // юқоридан чиқиб кетган вақт (группа бошидан)
-  late double tRet; // пастда пайдо бўлган вақт
+  late double tRet; // сумка билан қайта пайдо бўлган вақт
 }
 
 class _Group {
@@ -191,20 +230,24 @@ class _Group {
   final Map<int, double> speakerX = {};
 
   double retX(_Person p, double t, double w) => w + 25 - (t - p.tRet) * p.vRet;
-  bool onBottom(_Person p, double t, double w) => t >= p.tRet && retX(p, t, w) > -30;
+  bool isReturning(_Person p, double t, double w) => t >= p.tRet && retX(p, t, w) > -30;
 }
 
 // ─── Чизиш ───────────────────────────────────────────────────────────────────
 
 class _CrowdPainter extends CustomPainter {
-  _CrowdPainter({required this.time, required this.phrases, required this.topBase, required this.bottomBase, this.fontFamily})
+  _CrowdPainter({required this.time, required this.ceiling, required this.phrases, required this.base, this.fontFamily})
       : super(repaint: time);
 
   final ValueNotifier<double> time;
+
+  /// Ёзувлар эрийдиган чизиқ (ticker ҳар кадрда [time] дан олдин янгилайди — алоҳида тинглаш шарт эмас).
+  final ValueListenable<double> ceiling;
   final List<String> phrases;
   final String? fontFamily;
-  final double topBase;
-  final double bottomBase;
+
+  /// Супермаркет карточкасининг пастки чети — югуриш ҳам, сумка билан қайтиш ҳам шу чизиқда.
+  final double base;
 
   static final Map<int, _Group> _cache = {};
   static double _cacheW = -1;
@@ -223,21 +266,21 @@ class _CrowdPainter extends CustomPainter {
     final w = size.width;
     final t = time.value + 0.5;
     final kNow = (t / _groupPeriod).floor();
-    // Пастда ҳали қайтаётганлар (олдинги 2 гуруҳ) + юқоридаги жорий гуруҳ.
+    // Ҳали қайтаётганлар (олдинги 2 гуруҳ) + жорий гуруҳ — ҳаммаси Супермаркет карточкаси пастида.
     for (var k = math.max(0, kNow - 2); k <= kNow; k++) {
       final g = _group(k, w);
       final lt = t - g.start;
       for (final p in g.people) {
-        // Юқори: чапдан ўнгга югуриш.
+        // Чапдан ўнгга югуриш (Супермаркетга).
         final runT = lt - p.delay;
         if (runT > 0 && lt < p.tTop) {
           final dist = runT * p.vRun;
-          _drawPerson(canvas, p, x: -25 + dist, base: topBase, dir: 1, dist: dist, running: true);
+          _drawPerson(canvas, p, x: -25 + dist, base: base, dir: 1, dist: dist, running: true);
         }
-        // Паст: ўнгдан чапга сумка билан.
-        if (g.onBottom(p, lt, w)) {
+        // Ўнгдан чапга сумка билан (Супермаркетдан харид қилиб қайтиш).
+        if (g.isReturning(p, lt, w)) {
           final dist = (lt - p.tRet) * p.vRet;
-          _drawPerson(canvas, p, x: g.retX(p, lt, w), base: bottomBase, dir: -1, dist: dist, running: false);
+          _drawPerson(canvas, p, x: g.retX(p, lt, w), base: base, dir: -1, dist: dist, running: false);
         }
       }
       _drawPhrases(canvas, g, lt, w);
@@ -249,7 +292,7 @@ class _CrowdPainter extends CustomPainter {
         final te = g.retStart + 1.2 + i * _phraseGap;
         final visible = [
           for (final p in g.people)
-            if (g.onBottom(p, te, w) && g.retX(p, te, w) > 40 && g.retX(p, te, w) < w - 30) p,
+            if (g.isReturning(p, te, w) && g.retX(p, te, w) > 40 && g.retX(p, te, w) < w - 30) p,
         ];
         if (visible.isEmpty) return w / 2;
         if (i.isOdd) {
@@ -266,7 +309,7 @@ class _CrowdPainter extends CustomPainter {
       final te = g.retStart + 1.2 + i * _phraseGap;
       final p = (lt - te) / _phraseLife;
       if (p < 0 || p > 1) continue;
-      final scale = 0.42 + 0.68 * p; // узлуксиз катталашади — тепа четигача
+      final scale = 0.42 + 0.68 * p; // узлуксиз катталашади — қидирув майдончаси остигача
       final fadeIn = (p / 0.08).clamp(0.0, 1.0);
       final fadeOut = p < 0.82 ? 1.0 : (1 - (p - 0.82) / 0.18).clamp(0.0, 1.0);
       final alpha = fadeIn * fadeOut;
@@ -295,8 +338,8 @@ class _CrowdPainter extends CustomPainter {
       final outline = tp(mk(Colors.white, stroke: 3.2));
       final fill = tp(mk(const Color(0xFF15803D)));
       final tw = fill.width * scale, th = fill.height * scale;
-      final y0 = bottomBase - 24; // одамча боши
-      final yEnd = th / 2; // ёзув маркази тепа четга етганда эрийди
+      final y0 = base - 24; // одамча боши
+      final yEnd = ceiling.value + th / 2; // ёзув тепаси қидирув майдончаси остига етганда эрийди
       final cy = ui.lerpDouble(y0, yEnd, p)!;
       final cx = _speakerX(g, i, w).clamp(tw / 2 + 4, w - tw / 2 - 4); // четдан кесилмайди
       canvas
@@ -421,5 +464,5 @@ class _CrowdPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _CrowdPainter old) =>
-      old.phrases != phrases || old.topBase != topBase || old.bottomBase != bottomBase;
+      old.phrases != phrases || old.base != base || old.ceiling != ceiling;
 }

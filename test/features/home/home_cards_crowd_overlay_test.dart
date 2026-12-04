@@ -1,5 +1,6 @@
 import 'package:ava_gurlan/features/home/widgets/home_cards_crowd_overlay.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // Эга 2026-12-01: «AVA Супермаркет» + саватча устидаги одамчалар анимацияси.
@@ -47,6 +48,53 @@ void main() {
       expect(paint, findsOneWidget, reason: '$offset');
     }
     await pumpAt(t, 24.5, width: 280);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  // Эга 2026-12-04 (А вариант): югуриш, сумка билан қайтиш ва гаплар — фақат Супермаркет карточкасида.
+  testWidgets('ҳаммаси Супермаркет карточкасида чизилади, саватча карточкаси тоза', (t) async {
+    const capture = ValueKey('crowd_capture');
+    // 13.5 — фақат қайтаётганлар ва гаплар; 19.5/24.5 — янги гуруҳ югуради, олдингиси қайтади; 70 — бир неча гуруҳ.
+    for (final offset in [13.5, 19.5, 24.5, 70.0]) {
+      await t.pumpWidget(MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(size: Size(400, 800)),
+          child: Center(
+            child: RepaintBoundary(
+              key: capture,
+              child: SizedBox(
+                width: 360,
+                child: HomeCardsCrowdOverlay(
+                  key: ValueKey(offset), // ҳар offset — янги ҳолат (вақт шу ердан бошланади)
+                  phrases: phrases,
+                  debugTimeOffset: offset,
+                  child: const Column(children: [SizedBox(height: 76), SizedBox(height: 10), SizedBox(height: 76)]),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ));
+      for (var i = 0; i < 6; i++) {
+        await t.pump(const Duration(milliseconds: 400));
+      }
+      final boundary = t.renderObject<RenderRepaintBoundary>(find.byKey(capture));
+      final image = (await t.runAsync(() => boundary.toImage()))!;
+      final bytes = (await t.runAsync(() => image.toByteData()))!;
+      int inked(int fromRow, int toRow) {
+        var n = 0;
+        for (var y = fromRow; y < toRow; y++) {
+          for (var x = 0; x < image.width; x++) {
+            if (bytes.getUint8((y * image.width + x) * 4 + 3) > 0) n++;
+          }
+        }
+        return n;
+      }
+
+      expect(inked(0, 76), greaterThan(0), reason: '$offset: Супермаркет карточкасида одамчалар бор');
+      expect(inked(86, image.height), 0, reason: '$offset: саватча карточкаси устида ҳеч нарса йўқ');
+      image.dispose();
+    }
     await t.pumpWidget(const SizedBox());
   });
 

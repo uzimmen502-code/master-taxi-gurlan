@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
-import '../../../core/theme/ava_tokens.dart' show AvaSpace;
 import '../../markets/data/market_taxonomy_repository.dart';
 import '../../markets/domain/market_taxonomy.dart';
 import '../../supermarket/data/supermarket_repository.dart';
@@ -230,7 +229,12 @@ class HomeMarketsBlock extends StatefulWidget {
     this.adminBypass = false,
     this.titleTrailing,
     this.titleTrailingLabel = '',
+    this.crowdCeilingKey,
   });
+
+  /// Одамчалар анимацияси ёзувлари шу виджет (бош экранда — қидирув майдончаси) остигача кўтарилади
+  /// ([HomeCardsCrowdOverlay.ceilingKey], эга 2026-12-04). `null` — Супермаркет карточкасининг тепа четигача.
+  final GlobalKey? crowdCeilingKey;
 
   /// [titleTrailing] ёрлиғи (эни шу бўйича ўлчанади).
   final String titleTrailingLabel;
@@ -336,13 +340,13 @@ class _HomeMarketsBlockState extends State<HomeMarketsBlock> {
       title: context.tr('home_markets_block_title'),
       titleTrailing: widget.titleTrailing,
       titleTrailingLabel: widget.titleTrailingLabel,
-      // Супермаркет + саватча ёнма-ён бўлса — улар устида одамчалар анимацияси (эга 2026-12-01).
+      // Супермаркет + саватча ёнма-ён бўлса — одамчалар анимацияси (эга 2026-12-01); 2026-12-04 дан фақат
+      // Супермаркет карточкаси устида, саватча тоза.
       leadingPairWrapper: smFirst && basket != null
           ? (pair) => HomeCardsCrowdOverlay(
                 phrases: [for (var i = 1; i <= 7; i++) context.tr('home_crowd_p$i')],
                 topCardHeight: kHomeLiteCardHeight,
-                gap: AvaSpace.cardGap,
-                bottomCardHeight: kHomeLiteCardHeight,
+                ceilingKey: widget.crowdCeilingKey,
                 child: pair,
               )
           : null,

@@ -3196,22 +3196,25 @@ function attachSupermarket(exportsObj, deps) {
     }
     throw fail('permission-denied', 'PARTNER_NOT_APPROVED');
   }
+  /**
+   * 12 ёки 9 хонали id'даги биринчи мавжуд ҳужжат (12 хоналиси устун): {id, ref, data} | null.
+   * Иккала вариант БИТТА сўровда (эга 2026-12-04 «ҳамкор бўлиш секин очилади») — аввал кетма-кет икки сўров эди.
+   */
+  async function docByPhoneIds(collection, uid) {
+    const ids = [...new Set([uid, uid.slice(3)].filter(Boolean))];
+    const refs = ids.map((id) => db.collection(collection).doc(id));
+    const snaps = await db.getAll(...refs);
+    const i = snaps.findIndex((s) => s.exists);
+    return i < 0 ? null : { id: ids[i], ref: refs[i], data: snaps[i].data() || {} };
+  }
   /** Жорий фойдаланувчининг ҳамкор ҳужжати (йўқ — null): {id, ref, data}. */
   async function partnerDocOf(uid) {
-    for (const id of [uid, uid.slice(3)]) {
-      const ref = db.collection(PARTNERS).doc(id);
-      const snap = await ref.get();
-      if (snap.exists) return { id, ref, data: snap.data() || {} };
-    }
-    return null;
+    return docByPhoneIds(PARTNERS, uid);
   }
   /** Мавжуд Улгуржи ҳужжати (12 ёки 9 хонали) — таклиф калити шу id'дан (эски таклифлар йўқолмасин). */
   async function wholesaleDocOf(uid) {
-    for (const id of [uid, uid.slice(3)]) {
-      const snap = await db.collection(SELLERS).doc(id).get();
-      if (snap.exists) return { id, data: snap.data() || {} };
-    }
-    return null;
+    const d = await docByPhoneIds(SELLERS, uid);
+    return d && { id: d.id, data: d.data };
   }
   async function loadCommissionRates() {
     const s = await db.collection(smPartners.COMMISSION_DOC[0]).doc(smPartners.COMMISSION_DOC[1]).get();
@@ -3460,17 +3463,18 @@ function attachSupermarket(exportsObj, deps) {
     const uid = callerUidOrThrow(context);
     const askedBusiness = typeof (data && data.businessId) === 'string' ? data.businessId.trim() : '';
     const [p, w, rates] = await Promise.all([partnerDocOf(uid), wholesaleDocOf(uid), loadCommissionRates()]);
-    const biz = p ? null : await businessPrefillOf(uid, askedBusiness);
     const view = p ? partnerView(p.id, p.data) : null;
     // Эга 2026-12-03 «жиддий хато»: янги фойдаланувчида туман йўқ эди → ҳамма учун «очилмаган» чиқарди. Энди: формада танланган
     // туман (districtId) ёки профиль тумани; туман номаълум — null (клиент ёзув кўрсатмайди).
     const asked = typeof (data && data.districtId) === 'string' && DISTRICT_RE.test(data.districtId) ? data.districtId : '';
     const districtId = asked || (view && view.districtId) || (w && String(w.data.districtId || '')) || '';
-    let supermarketOpen = null;
-    if (districtId) {
-      const g = await supermarketGate(db, { uid, districtId, requireDistrict: true, nowMs: now(), role: 'user' });
-      supermarketOpen = g.allowed === true;
-    }
+    // Бизнес профили ва туман текшируви бир-бирига боғлиқ эмас — параллел (эга 2026-12-04 «секин очилади»).
+    const [biz, supermarketOpen] = await Promise.all([
+      p ? null : businessPrefillOf(uid, askedBusiness),
+      districtId
+        ? supermarketGate(db, { uid, districtId, requireDistrict: true, nowMs: now(), role: 'user' }).then((g) => g.allowed === true)
+        : null,
+    ]);
     return {
       ok: true,
       offerVersion: smPartners.PARTNER_OFFER_VERSION,

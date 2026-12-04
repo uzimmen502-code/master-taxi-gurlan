@@ -557,6 +557,22 @@ async function main() {
     assert.notStrictEqual((other.prefill || {}).businessId, 'biz_min_1', 'бегона бизнес — олинмайди');
   });
 
+  await check('R27 эга 2026-12-04 «секин очилади»: 12/9 хонали id битта сўровда — 9 хонали эски Улгуржи ва ҳамкор ҳужжати топилади; бизнес профили ва туман жавоби бирга', async () => {
+    const OLD = '998913000012';
+    await db.doc(`users/${OLD}`).set({ role: 'user' });
+    await db.doc(`wholesale_sellers/${OLD.slice(3)}`).set({ approvalStatus: 'approved', companyName: 'Эски Ферма', ownerName: 'Ҳасан Акаев', districtId: 'gurlan', regionId: 'xorazm', address: 'Эски 9', lat: 41.8, lng: 60.3, sellerType: 'yatt' });
+    await db.doc('businesses/biz_old_1').set({ ownerId: OLD, category: 'retail', name: 'Эски Дўкон', address: 'Бозор 3', lat: 41.86, lng: 60.41, regionId: 'xorazm', districtId: 'gurlan', status: 'active' });
+    const r = await call('partnerGetSmRegistration', {}, OLD);
+    assert.deepStrictEqual(
+      [r.state, r.supermarketOpen, r.prefill.companyName, r.prefill.ownerName, r.prefill.businessId],
+      ['none', true, 'Эски Дўкон', 'Ҳасан Акаев', 'biz_old_1'],
+    );
+    await register(OLD, REG({ businessId: 'biz_old_1' }));
+    assert.ok((await get(`sm_partners/${OLD.slice(3)}`)), 'ҳамкор калити — мавжуд 9 хонали Улгуржи id');
+    const p = await call('partnerGetSmRegistration', {}, OLD);
+    assert.deepStrictEqual([p.state, p.partner.partnerId, p.prefill, p.supermarketOpen], ['active', OLD.slice(3), null, true]);
+  });
+
   const failed = results.filter((x) => !x).length;
   console.log(`\n${results.length - failed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

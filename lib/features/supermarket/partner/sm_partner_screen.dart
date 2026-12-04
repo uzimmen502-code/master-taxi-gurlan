@@ -205,7 +205,9 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
     final cached = _catalogVarieties;
     if (cached != null) return cached;
     try {
-      final offers = await (widget.loadCatalog ?? (SmTaxonomy tx) => FirebaseSupermarketApi().loadOffers(tx))(_tx);
+      // Умумий каталог кеши (эга 2026-12-04 «тезроқ очилсин»): супермаркетда юкланган бўлса — 2000 таклиф қайта ўқилмайди.
+      final offers = await (widget.loadCatalog ??
+          (SmTaxonomy tx) async => (await SmCatalogCache.get(FirebaseSupermarketApi.shared)).data.offers)(_tx);
       return _catalogVarieties = smUsedVarieties(offers).toList();
     } catch (e) {
       debugPrint('[SmPartner] catalog varieties: $e');

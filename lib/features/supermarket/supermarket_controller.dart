@@ -36,7 +36,7 @@ bool smOfferInBuyerRegion(SmOffer o, String buyerRegionId) =>
 
 class SupermarketController extends ChangeNotifier {
   SupermarketController({SupermarketApi? api, SmCartStore? cartStore})
-      : api = api ?? FirebaseSupermarketApi(),
+      : api = api ?? FirebaseSupermarketApi.shared,
         _store = cartStore ?? SmCartStore();
 
   final SupermarketApi api;
@@ -68,26 +68,56 @@ class SupermarketController extends ChangeNotifier {
   Future<void> load({bool forceAccess = false}) async {
     loading = true;
     loadErrorKey = null;
-    notifyListeners();
+    _notify();
+    // Бошқа экран юклаган каталог (эга 2026-12-04 «экранлар тезроқ очилсин») — тармоқсиз, дарҳол; эскирган бўлса —
+    // кўрсатилгач орқа фонда янгиланади. Пастга тортиб янгилаш ([forceAccess]) — кешсиз.
+    final hit = forceAccess ? null : SmCatalogCache.peek(api);
+    var refreshAfter = false;
     try {
-      // Параллел (эга 2026-12-03 «кечикиш»): сават, каталог ва рухсат бир вақтда; таклифлар — каталогдан кейин.
+      // Параллел (эга 2026-12-03 «кечикиш»): сават, каталог ва рухсат бир вақтда; таксономия ва таклифлар ҳам параллел.
       final cartF = _store.load();
-      final txF = api.loadTaxonomy();
       final accessF = SupermarketAccessCache.get(api, force: forceAccess);
-      final tx = await txF;
-      _warmCatalogImages(tx);
-      final list = await api.loadOffers(tx);
+      final c = hit ?? await SmCatalogCache.get(api, force: forceAccess);
+      if (hit == null) _warmCatalogImages(c.data.taxonomy);
       cart = await cartF;
       access = await accessF;
-      _setCatalog(tx, list);
-      loadedAt = DateTime.now();
+      _setCatalog(c.data.taxonomy, c.data.offers);
+      loadedAt = c.at;
+      refreshAfter = hit != null && !SmCatalogCache.isFresh(hit.at);
     } catch (e) {
       debugPrint('[Supermarket] SUPERMARKET_LOAD_FAILED: $e');
       loadErrorKey = e is SmCallError ? e.key : 'sm_err_load';
     } finally {
       loading = false;
-      notifyListeners();
+      _notify();
     }
+    // Кутилмайди: `load()`ни кутаётган экран (масалан, кейинги экранга ўтиш) орқа фондаги янгиланишни кутиб қолмасин.
+    if (refreshAfter) unawaited(_refreshCatalogQuietly());
+  }
+
+  /// Эскирган кешдан очилгандан кейин: каталог жимгина қайта ўқилади (скелетсиз). Хато — кўрсатилгани қолади.
+  Future<void> _refreshCatalogQuietly() async {
+    try {
+      final c = await SmCatalogCache.get(api, force: true);
+      if (_disposed) return;
+      _setCatalog(c.data.taxonomy, c.data.offers);
+      loadedAt = c.at;
+      _notify();
+    } catch (e) {
+      debugPrint('[Supermarket] SM_CATALOG_REFRESH_FAILED: $e');
+    }
+  }
+
+  bool _disposed = false;
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
   }
 
   /// Пастга тортиб янгилаш (эга 2026-12-03): каталог + рухсат қайта ўқилади. Хато — эски маълумот қолади.
@@ -151,14 +181,17 @@ class SupermarketController extends ChangeNotifier {
   /// чизилганда тайёр бўлади (CachedNetworkImage ўша DefaultCacheManager'дан ўқийди). Web — йўқ.
   void _warmCatalogImages(SmTaxonomy tx) {
     if (kIsWeb || !warmImages) return;
+    // Сессияда бир марта; `getSingleFile` — дискда бор бўлса тармоққа чиқмайди (эга 2026-12-04: аввал `downloadFile`
+    // ҳар очилишда ҳар расм учун HTTP юборарди ва кўринадиган расмлар навбатини банд қиларди).
     final urls = <String>{
       for (final d in tx.departments) if (d.imageUrl.isNotEmpty) d.imageUrl,
       for (final c in tx.categories) if (c.imageUrl.isNotEmpty) c.imageUrl,
-    };
+    }..removeAll(_warmedImages);
+    _warmedImages.addAll(urls);
     try {
       final cm = DefaultCacheManager();
       for (final u in urls) {
-        unawaited(cm.downloadFile(u).then((_) {}, onError: (Object e) {
+        unawaited(cm.getSingleFile(u).then((_) {}, onError: (Object e) {
           debugPrint('[Supermarket] image warm: $e');
         }));
       }
@@ -170,6 +203,8 @@ class SupermarketController extends ChangeNotifier {
   /// Тестларда (плагинсиз муҳит) ўчирилади.
   @visibleForTesting
   static bool warmImages = true;
+
+  static final Set<String> _warmedImages = {};
 
   @visibleForTesting
   void setCatalogForTest(SmTaxonomy tx, List<SmOffer> list, {SmAccess? access, SmCart? cart}) {

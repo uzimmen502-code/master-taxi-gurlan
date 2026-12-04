@@ -100,8 +100,6 @@ class _SmBasketScreenState extends State<SmBasketScreen> {
   }
 
   Future<void> _init() async {
-    if (widget.controller == null) await _c.load();
-    if (!mounted) return;
     final b = SmBasketController(
       supermarket: _c,
       store: _store,
@@ -111,7 +109,9 @@ class _SmBasketScreenState extends State<SmBasketScreen> {
       defaultName: context.tr('smb_title'),
     );
     setState(() => _b = b);
-    await b.load();
+    // Каталог ва рўйхатлар параллел (эга 2026-12-04 «тезроқ очилсин»): рўйхат юклаш каталогга боғлиқ эмас (аввал кетма-кет).
+    await Future.wait([if (widget.controller == null) _c.load(), b.load()]);
+    if (!mounted) return;
     _loadBirthdays();
     _loadPast();
     final target = widget.openListId ?? '';

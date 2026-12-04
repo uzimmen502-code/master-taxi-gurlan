@@ -955,8 +955,13 @@ function attachDeviceSecurity(exports, deps) {
       return { items };
     });
 
-  /** Admin: «Қурилма тасдиқлари» режими — `manual` | `auto` (эга 2026-12-04). */
-  exports.adminGetDeviceApprovalMode = authFunctions
+  /**
+   * Admin: «Қурилма тасдиқлари» режими — `manual` | `auto` (эга 2026-12-04).
+   * Ўз builder'и: умумий `authFunctions` checkDeviceBinding'дан `minInstances: 1` ни мерос қилдиради
+   * (firebase-functions v1 runWith мутацияси; 26cfc145 QR тузатиши каби) — бу кам ишлатиладиган админ
+   * функциялари доим уйғоқ нусха билан ортиқча тўлов олмасин.
+   */
+  exports.adminGetDeviceApprovalMode = functions.region('europe-west1')
     .runWith({ timeoutSeconds: 30, memory: '256MB' })
     .https.onCall(async (data, context) => {
       await requireCallerRoles(context, DEVICE_SEC.DECIDER_ROLES, 'Admin only');
@@ -968,7 +973,7 @@ function attachDeviceSecurity(exports, deps) {
    * боғланиши» ҳолати ўзи тасдиқланади ([sameModelLegacyRebind]); бошқаси қўлда қолади. Ҳар алмаштириш —
    * `admin_audit` (§41). Ўзгармаса ҳам ёзилмайди (такрорий босиш — идемпотент).
    */
-  exports.adminSetDeviceApprovalMode = authFunctions
+  exports.adminSetDeviceApprovalMode = functions.region('europe-west1')
     .runWith({ timeoutSeconds: 30, memory: '256MB' })
     .https.onCall(async (data, context) => {
       const callerUid = await requireCallerRoles(context, DEVICE_SEC.DECIDER_ROLES, 'Admin only');

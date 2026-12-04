@@ -163,6 +163,37 @@ check('P-R2b TESHIK YOPILDI: bir xil model + proshivka (Build.ID teng), ssaid yo
   assert.strictEqual(ds.sameDeviceReinstall(ANDROID, { ...other, ssaid: '0000aaaa1111bbbb' }), false, 'boshqa telefon');
 });
 
+// Эга 2026-12-04: «Қурилма тасдиқлари» → «Авто» — «Фақат ўша модель» (эски APK боғланиши).
+check('P-L1 sameModelLegacyRebind: eski binding (ssaid yo\'q) + yangi APK (ssaid bor), brand/model/device/product teng → true', () => {
+  const legacy = { ...ANDROID }; delete legacy.ssaid;
+  const cur = { ...ANDROID, firebaseInstallationId: 'fid_new_install_01', ssaid: 'aa11bb22cc33dd44', androidId: 'BP1A.250305.019' };
+  assert.strictEqual(ds.sameModelLegacyRebind(legacy, cur), true);
+  assert.strictEqual(ds.sameModelLegacyRebind({ ...legacy, ssaid: '' }, { ...cur, brand: ' SAMSUNG ', platform: 'Android' }), true, 'trim + kichik harf');
+});
+
+check('P-L2 sameModelLegacyRebind: eski bindingda ssaid BOR / yangida yo\'q yoki qisqa / boshqa model, device, product, brand / iOS / web → false', () => {
+  const legacy = { ...ANDROID }; delete legacy.ssaid;
+  const cur = { ...ANDROID, firebaseInstallationId: 'fid_new_install_02', ssaid: 'aa11bb22cc33dd44' };
+  assert.strictEqual(ds.sameModelLegacyRebind(ANDROID, cur), false, 'bindingda ssaid bor — qat\'iy qoida (sameDeviceReinstall)');
+  assert.strictEqual(ds.sameModelLegacyRebind(legacy, { ...cur, ssaid: '' }), false, 'eski APK — ssaid yo\'q');
+  assert.strictEqual(ds.sameModelLegacyRebind(legacy, { ...cur, ssaid: 'abc1234' }), false, '< 8 belgi (chegara)');
+  assert.strictEqual(ds.sameModelLegacyRebind(legacy, { ...cur, ssaid: 'abcd1234' }), true, '= 8 belgi (chegara)');
+  assert.strictEqual(ds.sameModelLegacyRebind(legacy, { ...cur, ssaid: '9774d56d682e549c' }), false, 'takroriy ANDROID_ID');
+  for (const [k, v] of [['brand', 'xiaomi'], ['model', 'SM-A525F'], ['device', 'a52'], ['product', 'a52xx']]) {
+    assert.strictEqual(ds.sameModelLegacyRebind(legacy, { ...cur, [k]: v }), false, k);
+  }
+  assert.strictEqual(ds.sameModelLegacyRebind({ ...legacy, device: '' }, { ...cur, device: '' }), false, 'bo\'sh maydon');
+  assert.strictEqual(ds.sameModelLegacyRebind({ ...legacy, platform: 'ios' }, { ...cur, platform: 'ios' }), false, 'iOS');
+  assert.strictEqual(ds.sameModelLegacyRebind(legacy, { ...cur, platform: 'web' }), false, 'web');
+  assert.strictEqual(ds.sameModelLegacyRebind(undefined, cur), false, 'saqlanmagan fingerprint');
+});
+
+check('P-L3 rejim konstantalari: faqat manual|auto, hujjat settings/device_approval', () => {
+  assert.deepStrictEqual([...ds.APPROVAL_MODES], ['manual', 'auto']);
+  assert.deepStrictEqual({ ...ds.APPROVAL_MODE_DOC }, { col: 'settings', id: 'device_approval' });
+  assert.strictEqual(ds.RESOLUTION_SAME_MODEL, 'same_model_auto');
+});
+
 check('P-R3 sameDeviceReinstall: bo\'sh/qisqa/ma\'lum takroriy ssaid, bo\'sh model, saqlanmagan fingerprint → false', () => {
   assert.strictEqual(ds.sameDeviceReinstall({ ...ANDROID, ssaid: '' }, { ...ANDROID, ssaid: '' }), false);
   assert.strictEqual(ds.sameDeviceReinstall({ ...ANDROID, ssaid: 'abc1234' }, { ...ANDROID, ssaid: 'abc1234' }), false);

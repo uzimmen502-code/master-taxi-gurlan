@@ -641,6 +641,98 @@ async function main() {
     assert.strictEqual(re.sameDeviceReinstall, true);
   });
 
+  // ── 2026-12-04: «Қурилма тасдиқлари» Авто/Мануал («Фақат ўша модель», …7071 ҳодисаси) ─────────────
+  const LEGACY = (fid) => FP({ androidId: 'AP3A.240905.015', firebaseInstallationId: fid, ssaid: '' });
+  const setMode = (mode) => db.doc('settings/device_approval').set({ mode });
+
+  await check('K24 Мануал (ҳужжат йўқ ёки manual): шу модель, эски боғланишда ssaid йўқ, янгида бор → тасдиқ керак', async () => {
+    await db.doc('settings/device_approval').delete();
+    const M = '998988000041';
+    await seedBound(M, H('a71'), LEGACY('fid_m41_old_0001'));
+    const fp = { ...LEGACY('fid_m41_new_0001'), ssaid: 'ss_real_m41_0001' };
+    const r = await check_({ phone: M, deviceFingerprintHash: H('a72'), fingerprint: fp });
+    assert.strictEqual(r.status, 'phone_bound_other_device');
+    assert.strictEqual(r.customToken, undefined);
+    await setMode('manual');
+    const r2 = await check_({ phone: M, deviceFingerprintHash: H('a72'), fingerprint: fp });
+    assert.strictEqual(r2.status, 'phone_bound_other_device');
+    assert.strictEqual((await get(`device_aliases/${M}`)).deviceFingerprintHash, H('a71'));
+  });
+
+  await check('K25 Авто: шу модель + эски боғланиш (ssaid йўқ) + янгида ssaid → token, same_model_auto, сўров ёпилади, хабар', async () => {
+    await setMode('auto');
+    const A = '998988000042';
+    await seedBound(A, H('a73'), LEGACY('fid_a42_old_0001'));
+    const fp = { ...LEGACY('fid_a42_new_0001'), ssaid: 'ss_real_a42_0001' };
+    const req = await db.collection('device_transfer_requests').add({
+      phone: A, toHash: H('a74'), toFingerprint: fp, status: 'pending', channel: 'admin_review',
+    });
+    const r = await check_({ phone: A, deviceFingerprintHash: H('a74'), fingerprint: fp });
+    assert.strictEqual(r.status, 'trusted_device', JSON.stringify(r));
+    assert.ok(r.customToken);
+    assert.strictEqual((await get(`device_aliases/${A}`)).deviceFingerprintHash, H('a74'));
+    const b = await get(`device_bindings/${H('a74')}`);
+    assert.strictEqual(b.verifiedMethod, 'same_model_auto');
+    assert.strictEqual(b.fingerprint.ssaid, 'ss_real_a42_0001', 'кейинги қайта ўрнатиш қатъий қоида билан');
+    assert.ok((await events(A)).some((e) => e.action === 'same_model_auto' && e.prevHashPrefix === H('a73').slice(0, 12)));
+    const rq = await get(`device_transfer_requests/${req.id}`);
+    assert.strictEqual(rq.status, 'approved');
+    assert.strictEqual(rq.resolution, 'same_model_auto');
+    const news = await db.collection('admin_news').where('targetUserId', '==', A).get();
+    assert.ok(news.docs.some((d) => d.data().source === 'device_security'), 'ҳисоб эгасига хабар');
+  });
+
+  await check('K26 Авто ҳам ўтказмайди: бошқа модель / янгида ssaid йўқ / эски боғланишда ssaid бор (бошқа) / админ рақами / «Йўқ» блоки', async () => {
+    await setMode('auto');
+    const cases = [
+      ['998988000043', LEGACY('fid_b43_old_0001'), { ...LEGACY('fid_b43_new_0001'), ssaid: 'ss_real_b43_0001', model: 'SM-A556E' }],
+      ['998988000044', LEGACY('fid_b44_old_0001'), { ...LEGACY('fid_b44_new_0001') }],
+      ['998988000045', { ...LEGACY('fid_b45_old_0001'), ssaid: 'ss_real_b45_0001' }, { ...LEGACY('fid_b45_new_0001'), ssaid: 'ss_other_b45_001' }],
+    ];
+    let i = 0;
+    for (const [p, stored, cur] of cases) {
+      i += 1;
+      await seedBound(p, H(`b${i}1`), stored);
+      const r = await check_({ phone: p, deviceFingerprintHash: H(`b${i}2`), fingerprint: cur });
+      assert.strictEqual(r.status, 'phone_bound_other_device', p);
+      assert.strictEqual((await get(`device_aliases/${p}`)).deviceFingerprintHash, H(`b${i}1`), p);
+    }
+    const P = '998988000046';
+    await seedBound(P, H('b41'), LEGACY('fid_b46_old_0001'), 'admin');
+    const rp = await check_({ phone: P, deviceFingerprintHash: H('b42'), fingerprint: { ...LEGACY('fid_b46_new_0001'), ssaid: 'ss_real_b46_0001' } });
+    assert.notStrictEqual(rp.status, 'trusted_device', 'админ рақами ҳеч қачон автомат эмас');
+    assert.strictEqual(rp.customToken, undefined);
+    const D = '998988000047';
+    await seedBound(D, H('b51'), LEGACY('fid_b47_old_0001'));
+    await db.collection('device_binding_denials').add({
+      phone: D, requestId: 'rq_b47', blockedUntil: admin.firestore.Timestamp.fromMillis(Date.now() + 3600 * 1000),
+    });
+    const rd = await check_({ phone: D, deviceFingerprintHash: H('b52'), fingerprint: { ...LEGACY('fid_b47_new_0001'), ssaid: 'ss_real_b47_0001' } });
+    assert.strictEqual(rd.status, 'phone_bound_other_device', 'эгаси «Йўқ» деган — қўлда');
+    assert.strictEqual((await get(`device_aliases/${D}`)).deviceFingerprintHash, H('b51'));
+    await setMode('manual');
+  });
+
+  await check('K27 adminGet/SetDeviceApprovalMode: рол, нотўғри қиймат, аудит, такрорий босиш', async () => {
+    await db.doc('settings/device_approval').delete();
+    await assert.rejects(fns.adminGetDeviceApprovalMode.run({}, ctxOf(FIN)), (e) => e.code === 'permission-denied');
+    await assert.rejects(fns.adminSetDeviceApprovalMode.run({ mode: 'auto' }, ctxOf(FIN)), (e) => e.code === 'permission-denied');
+    assert.strictEqual((await fns.adminGetDeviceApprovalMode.run({}, ctxOf(ADMIN))).mode, 'manual', 'сукут');
+    await assert.rejects(fns.adminSetDeviceApprovalMode.run({ mode: 'all' }, ctxOf(ADMIN)), (e) => e.code === 'invalid-argument');
+    const on = await fns.adminSetDeviceApprovalMode.run({ mode: 'auto' }, ctxOf(ADMIN));
+    assert.deepStrictEqual(on, { mode: 'auto', changed: true });
+    assert.strictEqual((await fns.adminGetDeviceApprovalMode.run({}, ctxOf(SUPER))).mode, 'auto');
+    const again = await fns.adminSetDeviceApprovalMode.run({ mode: 'auto' }, ctxOf(ADMIN));
+    assert.strictEqual(again.changed, false);
+    const audit = (await db.collection('admin_audit').where('kind', '==', 'device_approval_mode').get()).docs.map((d) => d.data());
+    assert.strictEqual(audit.length, 1, 'ўзгармаган босиш аудитга ёзилмайди');
+    assert.strictEqual(audit[0].from, 'manual');
+    assert.strictEqual(audit[0].to, 'auto');
+    assert.strictEqual(audit[0].actor, ADMIN, 'requireCallerRoles — канон рақам');
+    await fns.adminSetDeviceApprovalMode.run({ mode: 'manual' }, ctxOf(ADMIN));
+    assert.strictEqual((await get('settings/device_approval')).mode, 'manual');
+  });
+
   // ── Brauzer = faqat QR (ega 2026-12-01) ─────────────────────────────────────
   const WEB = (over = {}) => ({
     platform: 'web', model: 'Mozilla/5.0 (Windows NT 10.0) Chrome/158', device: 'chrome', product: 'Win32', ...over,

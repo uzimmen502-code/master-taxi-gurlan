@@ -6849,6 +6849,32 @@ exports.checkDeviceBinding = authFunctions
       return trustedDevicePayload(phone, { sameDeviceReinstall: true });
     }
 
+    // Эга 2026-12-04 («Қурилма тасдиқлари» → «Авто», «Фақат ўша модель»): эски APK билан боғланган
+    // (сақланганда `ssaid` йўқ) рақам шу моделдаги янги ўрнатмадан — режим `auto` бўлса ўзи тасдиқланади.
+    // Имтиёзли рақам — ҳеч қачон; эгаси «Йўқ» деган фаол блок бўлса — қўлда. Режим фақат шу ҳолатда ўқилади.
+    if (!privileged && aliasBinding
+        && deviceSecurity.sameModelLegacyRebind(aliasBinding.fingerprint, fingerprint)
+        && (await deviceSec.approvalMode()) === 'auto'
+        && !(await deviceSec.hasActiveDenial(phone))) {
+      const method = deviceSecurity.RESOLUTION_SAME_MODEL;
+      await forceDeviceBindingLink({
+        hash, phone, verifiedMethod: method, fingerprint,
+        event: { ...evBase, action: method, result: 'linked', prevHash: aliasHash },
+      });
+      let resolved = [];
+      try {
+        resolved = await deviceSec.resolveRequestsOnReinstall({ phone, hash, fingerprint, resolution: method });
+      } catch (e) {
+        console.error(JSON.stringify({ action: 'same_model_resolve_requests_failed', err: String(e && e.message) }));
+      }
+      await deviceSec.notifyAccount(phone, 'reinstalled', { label },
+        { dataType: 'device_reinstalled' });
+      console.log(JSON.stringify({
+        action: method, result: 'linked', phoneTail: phone.slice(-4), resolvedRequests: resolved.length,
+      }));
+      return trustedDevicePayload(phone, { sameDeviceReinstall: true });
+    }
+
     if (autoHonored) {
       await forceDeviceBindingLink({
         hash, phone, verifiedMethod: 'admin_auto', fingerprint,

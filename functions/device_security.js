@@ -53,6 +53,15 @@ const CHANNEL_PEER = 'old_device_push';
 const CHANNEL_ADMIN = 'admin_review';
 /** `device_transfer_requests.resolution` / audit `action` / binding `verifiedMethod`. */
 const RESOLUTION_REINSTALL = 'same_device_reinstall';
+/** Эга 2026-12-04: «Авто» режимда шу моделдаги эски боғланиш ([sameModelLegacyRebind]) — ўша майдонлар учун. */
+const RESOLUTION_SAME_MODEL = 'same_model_auto';
+
+/**
+ * «Қурилма тасдиқлари» режими (эга 2026-12-04): `manual` — ҳозиргидек (сукут, ҳужжат йўқ бўлса ҳам);
+ * `auto` — фақат [sameModelLegacyRebind] ҳолати ўзи тасдиқланади. Ёзиш — фақат `adminSetDeviceApprovalMode`.
+ */
+const APPROVAL_MODES = Object.freeze(['manual', 'auto']);
+const APPROVAL_MODE_DOC = Object.freeze({ col: 'settings', id: 'device_approval' });
 
 /** Foydalanuvchiga ko'rinadigan matnlar — 3 til (§25: ichki kod alohida). */
 const MESSAGES = Object.freeze({
@@ -202,6 +211,28 @@ function sameDeviceReinstall(stored, current) {
   if (low(current, 'platform') !== 'android' || low(stored, 'platform') !== 'android') return false;
   const aid = low(stored, 'ssaid');
   if (aid.length < 8 || NON_UNIQUE_ANDROID_IDS.has(aid) || aid !== low(current, 'ssaid')) return false;
+  for (const k of ['brand', 'model', 'device', 'product']) {
+    const v = low(stored, k);
+    if (!v || v !== low(current, k)) return false;
+  }
+  return true;
+}
+
+/**
+ * Эга 2026-12-04 («Қурилма тасдиқлари» → «Авто», «Фақат ўша модель»; …7071 ҳодисаси): рақам эски APK
+ * (1.0.38+135 гача) билан боғланган — сақланган fingerprint'да ҳақиқий ANDROID_ID (`ssaid`) ЙЎҚ, шунинг учун
+ * [sameDeviceReinstall] «ўша телефон»ни исботлай олмайди. Шарт: иккала томон `android`; сақланганда `ssaid`
+ * йўқ; жорийда `ssaid` бор (≥ 8, APK 135+ — боғлангач кейинги қайта ўрнатиш қатъий қоида билан ўтади, бу
+ * юмшоқ қоида шу рақам учун бир марталик); brand/model/device/product тенг ва бўш эмас (trim + кичик ҳарф).
+ * Фақат режим `auto` ва имтиёзсиз рақамда ишлатилади (чақирувчида).
+ * Хавф (эгага айтилган): худди шу моделдаги бегона телефон ҳам ўтиши мумкин.
+ */
+function sameModelLegacyRebind(stored, current) {
+  const low = (m, k) => fpStr(m, k).toLowerCase();
+  if (low(current, 'platform') !== 'android' || low(stored, 'platform') !== 'android') return false;
+  if (low(stored, 'ssaid')) return false;
+  const sid = low(current, 'ssaid');
+  if (sid.length < 8 || NON_UNIQUE_ANDROID_IDS.has(sid)) return false;
   for (const k of ['brand', 'model', 'device', 'product']) {
     const v = low(stored, k);
     if (!v || v !== low(current, k)) return false;
@@ -453,7 +484,7 @@ function makeDeviceSecurity({ db, admin, functions, canonicalUid, notifyUserInAp
    * oldingi o'rnatmalari → `cancelled`. Ikkalasida `resolution: same_device_reinstall`
    * (adminDecidable → false). `approving` (bog'langan qurilma hozir javob bermoqda) — tegilmaydi.
    */
-  async function resolveRequestsOnReinstall({ phone, hash, fingerprint }) {
+  async function resolveRequestsOnReinstall({ phone, hash, fingerprint, resolution = RESOLUTION_REINSTALL }) {
     const snap = await db.collection(COL.REQUESTS)
       .where('phone', '==', phone)
       .where('status', '==', 'pending')
@@ -474,7 +505,7 @@ function makeDeviceSecurity({ db, admin, functions, canonicalUid, notifyUserInAp
         const status = String(x.toHash || '').toLowerCase() === hash ? 'approved' : 'cancelled';
         tx.set(s.ref, {
           status,
-          resolution: RESOLUTION_REINSTALL,
+          resolution,
           resolvedAt: ts(),
           updatedAt: ts(),
         }, { merge: true });
@@ -636,7 +667,24 @@ function makeDeviceSecurity({ db, admin, functions, canonicalUid, notifyUserInAp
     return { privileged: true };
   }
 
+  /** «Қурилма тасдиқлари» режими; ҳужжат йўқ/бузуқ — `manual` (хавфсиз сукут). */
+  async function approvalMode() {
+    const snap = await db.collection(APPROVAL_MODE_DOC.col).doc(APPROVAL_MODE_DOC.id).get();
+    return snap.exists && (snap.data() || {}).mode === 'auto' ? 'auto' : 'manual';
+  }
+
+  /** Шу рақамда эгаси «Йўқ» деган фаол 24 с блок борми (қайси қурилмадан бўлмасин). */
+  async function hasActiveDenial(phone, nowMs = Date.now()) {
+    const snap = await db.collection(COL.DENIALS).where('phone', '==', phone).limit(20).get();
+    return snap.docs.some((d) => {
+      const u = (d.data() || {}).blockedUntil;
+      return !!u && typeof u.toMillis === 'function' && u.toMillis() > nowMs;
+    });
+  }
+
   return {
+    approvalMode,
+    hasActiveDenial,
     eventDoc,
     logEvent,
     logEventInTx,
@@ -907,6 +955,44 @@ function attachDeviceSecurity(exports, deps) {
       return { items };
     });
 
+  /** Admin: «Қурилма тасдиқлари» режими — `manual` | `auto` (эга 2026-12-04). */
+  exports.adminGetDeviceApprovalMode = authFunctions
+    .runWith({ timeoutSeconds: 30, memory: '256MB' })
+    .https.onCall(async (data, context) => {
+      await requireCallerRoles(context, DEVICE_SEC.DECIDER_ROLES, 'Admin only');
+      return { mode: await sec.approvalMode() };
+    });
+
+  /**
+   * Admin: режимни алмаштириш (эга 2026-12-04: «Авто/мануал тугмаси»). `auto` — фақат «шу модель + эски APK
+   * боғланиши» ҳолати ўзи тасдиқланади ([sameModelLegacyRebind]); бошқаси қўлда қолади. Ҳар алмаштириш —
+   * `admin_audit` (§41). Ўзгармаса ҳам ёзилмайди (такрорий босиш — идемпотент).
+   */
+  exports.adminSetDeviceApprovalMode = authFunctions
+    .runWith({ timeoutSeconds: 30, memory: '256MB' })
+    .https.onCall(async (data, context) => {
+      const callerUid = await requireCallerRoles(context, DEVICE_SEC.DECIDER_ROLES, 'Admin only');
+      const mode = String((data && data.mode) || '');
+      if (!APPROVAL_MODES.includes(mode)) {
+        throw new functions.https.HttpsError('invalid-argument', 'DEVICE_APPROVAL_MODE_INVALID');
+      }
+      const ref = db.collection(APPROVAL_MODE_DOC.col).doc(APPROVAL_MODE_DOC.id);
+      const prev = await db.runTransaction(async (tx) => {
+        const s = await tx.get(ref);
+        const before = s.exists && (s.data() || {}).mode === 'auto' ? 'auto' : 'manual';
+        if (before === mode) return before;
+        tx.set(ref, { mode, updatedBy: callerUid, updatedAt: ts() }, { merge: true });
+        tx.set(db.collection('admin_audit').doc(), {
+          kind: 'device_approval_mode', actor: callerUid, from: before, to: mode, at: ts(),
+        });
+        return before;
+      });
+      console.log(JSON.stringify({
+        action: 'device_approval_mode_set', result: prev === mode ? 'unchanged' : 'changed', from: prev, to: mode,
+      }));
+      return { mode, changed: prev !== mode };
+    });
+
   /** Admin: tasdiqlash / rad etish (audit bilan). Imtiyozli raqam — faqat superadmin. */
   exports.adminDecideDeviceApproval = authFunctions
     .runWith({ timeoutSeconds: 60, memory: '256MB' })
@@ -1003,6 +1089,9 @@ module.exports = {
   CHANNEL_PEER,
   CHANNEL_ADMIN,
   RESOLUTION_REINSTALL,
+  RESOLUTION_SAME_MODEL,
+  APPROVAL_MODES,
+  APPROVAL_MODE_DOC,
   MESSAGES,
   messagesFor,
   secError,
@@ -1011,6 +1100,7 @@ module.exports = {
   cleanFingerprint,
   sameInstall,
   sameDeviceReinstall,
+  sameModelLegacyRebind,
   hashPrefix,
   platformOf,
   isWebFingerprint,

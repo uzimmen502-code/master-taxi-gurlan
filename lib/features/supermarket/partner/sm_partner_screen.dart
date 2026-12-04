@@ -1127,12 +1127,25 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
         _tf('packs', context.tr('smp_f_packs'), _packs, hint: '1, 2, 3, 5, 10'),
       ],
     ];
-    return AlertDialog(
-      title: Text(context.tr(_o == null ? 'smp_add' : 'smp_edit')),
-      content: SizedBox(
-        width: 460,
-        child: SingleChildScrollView(
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    // Эга 2026-12-04: шакл телефонда бутун экранни эгаллайди (кичик ойна эмас); кенг экранда — 600 px устун.
+    return Dialog.fullscreen(
+      child: Scaffold(
+        appBar: AppBar(
+          leading: IconButton(
+            key: const ValueKey('smp_f_close'),
+            icon: const Icon(Icons.close),
+            tooltip: context.tr('smp_cancel'),
+            onPressed: () => Navigator.of(context).pop(false),
+          ),
+          title: Text(context.tr(_o == null ? 'smp_add' : 'smp_edit')),
+        ),
+        body: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 600),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             if (_error != null)
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
@@ -1218,13 +1231,25 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
                   label: Text(context.tr('smp_preview')),
                 ),
               ),
-          ]),
+              ]),
+            ),
+          ),
+        ),
+        bottomNavigationBar: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+            child: Row(children: [
+              Expanded(
+                child: OutlinedButton(onPressed: () => Navigator.of(context).pop(false), child: Text(context.tr('smp_cancel'))),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: FilledButton(key: const ValueKey('smp_f_save'), onPressed: _busy ? null : _save, child: Text(context.tr('smp_save'))),
+              ),
+            ]),
+          ),
         ),
       ),
-      actions: [
-        TextButton(onPressed: () => Navigator.of(context).pop(false), child: Text(context.tr('smp_cancel'))),
-        FilledButton(key: const ValueKey('smp_f_save'), onPressed: _busy ? null : _save, child: Text(context.tr('smp_save'))),
-      ],
     );
   }
 }

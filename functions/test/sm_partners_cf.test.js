@@ -573,6 +573,18 @@ async function main() {
     assert.deepStrictEqual([p.state, p.partner.partnerId, p.prefill, p.supermarketOpen], ['active', OLD.slice(3), null, true]);
   });
 
+  await check('R28 эга 2026-12-04 «супермаркет экранлари секин»: requirePartner ва userDocRef 12/9 хонали id битта сўровда — 9 хонали ҳамкор рўйхат ва буюртмаларини кўради; 9 хонали users — туман ва вилоят', async () => {
+    const OLD = '998913000012'; // R27: 9 хонали id билан ҳамкор
+    assert.strictEqual((await call('partnerListSupermarketOffers', {}, OLD)).partnerKey.length > 0, true);
+    assert.strictEqual((await call('partnerListSupermarketOrders', {}, OLD)).ok, true);
+    const U9 = '998913000013';
+    await db.doc(`users/${U9.slice(3)}`).set({ role: 'user', districtId: 'gurlan' });
+    const a = await call('getSupermarketAccess', {}, U9);
+    assert.deepStrictEqual([a.districtId, a.regionId, a.allowed, a.partnerState], ['gurlan', 'xorazm', true, 'none']);
+    await expectCode(call('partnerListSupermarketOffers', {}, U9), 'PARTNER_NOT_APPROVED');
+    await expectCode(call('partnerListSupermarketOrders', {}, U9), 'PARTNER_NOT_APPROVED');
+  });
+
   const failed = results.filter((x) => !x).length;
   console.log(`\n${results.length - failed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

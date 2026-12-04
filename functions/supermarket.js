@@ -1253,13 +1253,11 @@ function attachSupermarket(exportsObj, deps) {
   };
   async function userDocRef(uid12) {
     const uid9 = uid12.length === 12 && uid12.startsWith('998') ? uid12.slice(3) : uid12;
-    let ref = db.collection('users').doc(uid12);
-    let snap = await ref.get();
-    if (!snap.exists && uid9 !== uid12) {
-      ref = db.collection('users').doc(uid9);
-      snap = await ref.get();
-    }
-    return snap.exists ? { ref, data: snap.data() || {} } : null;
+    // 12 ва 9 хонали вариант БИТТА сўровда (эга 2026-12-04 «супермаркет экранлари секин очилади»); 12 хоналиси устун.
+    const refs = [db.collection('users').doc(uid12), ...(uid9 !== uid12 ? [db.collection('users').doc(uid9)] : [])];
+    const snaps = await db.getAll(...refs);
+    const i = snaps.findIndex((s) => s.exists);
+    return i < 0 ? null : { ref: refs[i], data: snaps[i].data() || {} };
   }
 
   // ── 1. Таксономия ──
@@ -1437,8 +1435,11 @@ function attachSupermarket(exportsObj, deps) {
     const reqDistrict = typeof (data && data.districtId) === 'string' ? data.districtId.trim() : '';
     const districtId = reqDistrict || String((user && user.data.districtId) || '').trim();
     // Вилоят бўйича каталог (эга 2026-12-03): харидор хизмат вилояти — туман ҳужжати + админ бириктириши.
-    const regionId = await serviceRegionOfDistrict(districtId);
-    const g = await supermarketGate(db, { uid, districtId, requireDistrict: true, nowMs: now(), role: String((user && user.data.role) || 'user') });
+    // Вилоят ва туман текшируви бир-бирига боғлиқ эмас — параллел (эга 2026-12-04 «секин очилади»).
+    const [regionId, g] = await Promise.all([
+      serviceRegionOfDistrict(districtId),
+      supermarketGate(db, { uid, districtId, requireDistrict: true, nowMs: now(), role: String((user && user.data.role) || 'user') }),
+    ]);
     // Эга 2026-11-28: оддий буюртма — имкон қадар тез (вақт оралиғи йўқ). Эски клиент учун settings.slots бўлса — берилади.
     const slots = g.allowed ? availableSlots(settings, now()) : { today: [], tomorrow: [] };
     return {
@@ -3171,10 +3172,11 @@ function attachSupermarket(exportsObj, deps) {
    */
   async function requirePartner(context, { forOrders = false } = {}) {
     const uid = callerUidOrThrow(context);
-    for (const id of [uid, uid.slice(3)]) {
-      const snap = await db.collection(PARTNERS).doc(id).get();
-      if (!snap.exists) continue;
-      const x = snap.data() || {};
+    // Ҳужжат (12/9 хонали — битта сўровда) ва хизмат ҳудудлари параллел (эга 2026-12-04 «супермаркет экранлари секин»);
+    // аввал: 12 хонали → 9 хонали → хизмат ҳудудлари — учта кетма-кет сўров.
+    const [p, sr] = await Promise.all([docByPhoneIds(PARTNERS, uid), forOrders ? null : loadServiceRegions()]);
+    if (p) {
+      const { id, data: x } = p;
       // Бажарилаётган буюртмалар (эга 2026-12-03, оферта 9-банд): тўхтатилган / чиқиб кетган / янги офертани кутаётган
       // ҳамкор ҳам ўз буюртмаларини кўради ва тайёрлаб топширади — янги маҳсулот қўша олмайди.
       if (forOrders) {
@@ -3185,14 +3187,14 @@ function attachSupermarket(exportsObj, deps) {
       }
       if (x.status === 'suspended') throw fail('permission-denied', 'PARTNER_SUSPENDED');
       if (x.status === 'left') throw fail('permission-denied', 'PARTNER_LEFT');
-      if (!smPartners.partnerActive(x)) break;
-      // Таклиф вилояти — хизмат вилояти (эга 2026-12-03: туман бошқа вилоят марказига бириктирилган бўлиши мумкин).
-      const sr = await loadServiceRegions();
-      return {
-        id, key: partnerKeyOf(id), companyName: String(x.companyName || '').trim().slice(0, 120),
-        directions: Array.isArray(x.directions) ? x.directions : [],
-        regionId: smPartners.serviceRegionOf(String(x.districtId || ''), String(x.regionId || ''), sr),
-      };
+      if (smPartners.partnerActive(x)) {
+        // Таклиф вилояти — хизмат вилояти (эга 2026-12-03: туман бошқа вилоят марказига бириктирилган бўлиши мумкин).
+        return {
+          id, key: partnerKeyOf(id), companyName: String(x.companyName || '').trim().slice(0, 120),
+          directions: Array.isArray(x.directions) ? x.directions : [],
+          regionId: smPartners.serviceRegionOf(String(x.districtId || ''), String(x.regionId || ''), sr),
+        };
+      }
     }
     throw fail('permission-denied', 'PARTNER_NOT_APPROVED');
   }

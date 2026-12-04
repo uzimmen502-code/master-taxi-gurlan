@@ -30,7 +30,18 @@ const db = admin.firestore();
 const messaging = admin.messaging();
 
 const REGION = 'europe-west1';
-const fn = functions.region(REGION);
+// Эга 2026-12-04: ҳар чақирувда ЯНГИ builder. firebase-functions v1 да `runWith` builder'ни ўзгартиради (mutate) —
+// умумий `functions.region(...)` нусхаси adminMigrateTaxiDrivers'нинг 540 с тайм-аутини ва таҳлил функцияларининг
+// 512 MB хотирасини кейин эълон қилинган ҳамма demand функцияга юқтирарди. Энди ҳар функция фақат ўз созламасини олади.
+const fnRegion = () => functions.region(REGION);
+const fn = Object.freeze({
+  runWith: (opts) => fnRegion().runWith(opts),
+  get https() { return fnRegion().https; },
+  get pubsub() { return fnRegion().pubsub; },
+  get firestore() { return fnRegion().firestore; },
+});
+// Жадвал бўйича тозаловчилар — 540 с аниқ (аввал мерос эди; 30 кунда энг узуни 22.6 с, маълумот ўсса 60 с етмаслиги мумкин).
+const SWEEPER_OPTS = Object.freeze({ timeoutSeconds: 540 });
 
 // ── Yadro modullari ──────────────────────────────────────────────────
 const keywords = require('./core/keywords');
@@ -375,7 +386,7 @@ exports.adminSetWholesaleOrdersStage = fn.https.onCall(wrapCallable(
  * Qaror muddati (`acceptDeadlineAt`) o'tgan `pending` buyurtmalar → cancelled (system, `seller_timeout`).
  * Kompozit indeks: wholesale_orders (status, sellerDecision, acceptDeadlineAt).
  */
-exports.wholesaleSellerDecisionSweeper = fn.pubsub
+exports.wholesaleSellerDecisionSweeper = fn.runWith(SWEEPER_OPTS).pubsub
   .schedule('every 15 minutes')
   .timeZone('Asia/Tashkent')
   .onRun(async () => {
@@ -404,7 +415,7 @@ exports.confirmWholesaleBankPayment = fn.https.onCall(wrapCallable(
   wholesaleBankApi.makeConfirmWholesaleBankPayment({ db }),
 ));
 /** Kompozit indeks: wholesale_orders (bankPayment.status ASC, bankPayDeadlineAt ASC). */
-exports.wholesaleBankPaymentSweeper = fn.pubsub
+exports.wholesaleBankPaymentSweeper = fn.runWith(SWEEPER_OPTS).pubsub
   .schedule('every 15 minutes')
   .timeZone('Asia/Tashkent')
   .onRun(async () => {
@@ -491,7 +502,7 @@ exports.getWholesaleDeliveryFailedState = fn.https.onCall(wrapCallable(
   wholesaleFailedApi.makeGetWholesaleDeliveryFailedState({ db }),
 ));
 /** Харидор `failedTimeoutMin` (стандарт 15) ичида жавоб бермаса — қарор сотувчи/админга (ҳар дақиқа). */
-exports.wholesaleDeliveryFailedSweeper = fn.pubsub
+exports.wholesaleDeliveryFailedSweeper = fn.runWith(SWEEPER_OPTS).pubsub
   .schedule('every 1 minutes')
   .timeZone('Asia/Tashkent')
   .onRun(async () => {
@@ -505,7 +516,7 @@ exports.getWholesaleReturnHandoverCode = fn.https.onCall(wrapCallable(
   wholesaleCardApi.makeGetWholesaleReturnHandoverCode({ db }),
 ));
 /** Chek RECEIPT_TIMEOUT_MS (30 daq) tasdiqlanmasa → payment_dispute (aynan bir marta). */
-exports.wholesaleCardDisputeSweeper = fn.pubsub
+exports.wholesaleCardDisputeSweeper = fn.runWith(SWEEPER_OPTS).pubsub
   .schedule('every 5 minutes')
   .timeZone('Asia/Tashkent')
   .onRun(async () => {
@@ -536,7 +547,7 @@ exports.onWholesaleOrderUpdated = fn.firestore
   });
 
 /** Yiqilgan/o'tkazib yuborilgan jo'natma yaratish — qayta urinish (eng ko'pi 5, keyin admin). */
-exports.wholesaleShipmentReconcile = fn.pubsub
+exports.wholesaleShipmentReconcile = fn.runWith(SWEEPER_OPTS).pubsub
   .schedule('every 10 minutes')
   .timeZone('Asia/Tashkent')
   .onRun(async () => {
@@ -570,7 +581,7 @@ exports.onShipmentFunded = fn.firestore
  * Har 5 daqiqada. Repoda ayni shu naqsh ishlab turibdi
  * (`expirePendingTrips`, `releaseStaleReservations`).
  */
-exports.expireDemandsSweeper = fn.pubsub
+exports.expireDemandsSweeper = fn.runWith(SWEEPER_OPTS).pubsub
   .schedule('every 5 minutes')
   .timeZone('Asia/Tashkent')
   .onRun(async () => {
@@ -585,7 +596,7 @@ exports.expireDemandsSweeper = fn.pubsub
  * 2026-11-07: `assemble_all` yig'ish muddati o'tgan zanjirni bekor qiladi
  * (refund_pending) — kompozit indeks `shipments(chain.state, chain.deadlineAt)`.
  */
-exports.legChainSweeper = fn.pubsub
+exports.legChainSweeper = fn.runWith(SWEEPER_OPTS).pubsub
   .schedule('every 10 minutes')
   .timeZone('Asia/Tashkent')
   .onRun(async () => {
@@ -594,7 +605,7 @@ exports.legChainSweeper = fn.pubsub
   });
 
 /** Т-19.1 — qabul qilindi, lekin ish boshlanmadi. */
-exports.reopenStaleAssignments = fn.pubsub
+exports.reopenStaleAssignments = fn.runWith(SWEEPER_OPTS).pubsub
   .schedule('every 10 minutes')
   .timeZone('Asia/Tashkent')
   .onRun(async () => {
@@ -610,7 +621,7 @@ exports.reopenStaleAssignments = fn.pubsub
  * kattaroq bo'ladi. Eski `cleanupStaleDrivers` ham aynan shu qadamda
  * ishlaydi (`functions/index.js:9564`) — bir xil naqsh.
  */
-exports.presenceSweeper = fn.pubsub
+exports.presenceSweeper = fn.runWith(SWEEPER_OPTS).pubsub
   .schedule('every 2 minutes')
   .timeZone('Asia/Tashkent')
   .onRun(async () => {
@@ -629,7 +640,7 @@ exports.presenceSweeper = fn.pubsub
  * muddat tugagach 1 soat ko'proq ishlaydi — bu ataylab: chegara
  * «yumshoq» bo'lishi ega qarori (D-15.1).
  */
-exports.capabilitySweeper = fn.pubsub
+exports.capabilitySweeper = fn.runWith(SWEEPER_OPTS).pubsub
   .schedule('every 60 minutes')
   .timeZone('Asia/Tashkent')
   .onRun(async () => {

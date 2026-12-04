@@ -155,6 +155,42 @@ void main() {
       expect(label.style?.color, AvaLight.brandText);
     });
 
+    // Эга 2026-12-04: «Бозорлар» одамчалари гаплари «Барча хизматлар ›» устидан ўтади — мазмун ҳаволадан
+    // кейин чизилади, лекин ҳавола майдонидаги (48 px, мазмунга 24 px кириб турган) босиш ҳаволада қолади.
+    testWidgets('bodyAboveLink: мазмун ҳаволадан кейин чизилади, ҳавола майдони ҳаволага, қолгани мазмунга',
+        (tester) async {
+      var linkTaps = 0, bodyTaps = 0;
+      Widget frame({required bool above}) => HomeSectionFrame(
+            title: const Text('Бозорлар'),
+            linkLabel: 'Барча хизматлар',
+            bodyAboveLink: above,
+            link: HomeSectionLink(label: 'Барча хизматлар', onTap: () => linkTaps++, arrowKey: kSeeAllArrowKey),
+            body: GestureDetector(
+              key: const ValueKey('body'),
+              behavior: HitTestBehavior.opaque,
+              onTap: () => bodyTaps++,
+              child: const SizedBox(height: 100),
+            ),
+          );
+      for (final above in [false, true]) {
+        linkTaps = 0;
+        bodyTaps = 0;
+        await _pump(tester, frame(above: above));
+        final stack = tester.widget<Stack>(find.descendant(of: find.byType(HomeSectionFrame), matching: find.byType(Stack)).first);
+        expect(stack.children.first is Positioned, above, reason: 'above=$above: ҳавола биринчи (остда) чизилади');
+        final link = tester.getRect(find.ancestor(of: find.byKey(kSeeAllArrowKey), matching: find.byType(InkWell)).first);
+        final body = tester.getRect(find.byKey(const ValueKey('body')));
+        expect(link.bottom, greaterThan(body.top), reason: 'майдон мазмунга кириб туради');
+        await tester.tapAt(Offset(link.center.dx, link.bottom - 3)); // мазмун устидаги қисм
+        await tester.tapAt(Offset(link.center.dx, link.top + 3));
+        expect(linkTaps, 2, reason: 'above=$above');
+        expect(bodyTaps, 0, reason: 'above=$above');
+        await tester.tapAt(Offset(body.left + 20, body.top + 10)); // ҳаволадан ташқарида
+        await tester.tapAt(Offset(link.center.dx, link.bottom + 10)); // ҳавола остида
+        expect(bodyTaps, 2, reason: 'above=$above');
+      }
+    });
+
     testWidgets('стрелка чизилган — статик иконка эмас', (tester) async {
       // `MaterialIcons` статик шрифт, `Icon(weight: …)` унга таъсир
       // қилмайди. Стрелка қалин бўлиши учун у CustomPaint билан

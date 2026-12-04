@@ -119,6 +119,8 @@ class HomeLiteSection extends StatelessWidget {
         ),
         link: titleTrailing,
         linkLabel: titleTrailingLabel,
+        // Ўрам (анимация) бўлса — унинг гаплари сарлавҳа қаторидаги ҳавола устидан ўтади (эга 2026-12-04).
+        bodyAboveLink: wrap != null,
         body: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

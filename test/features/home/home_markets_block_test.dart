@@ -335,7 +335,8 @@ void main() {
       }
       expect(src.contains('HomeServicesOlxRow('), isFalse, reason: 'доира плиткалар бош саҳифада йўқ');
       expect(src.contains('onTap: _openAllServices'), isTrue);
-      expect(RegExp(r'^\s*HomeGlobalSearchBar\(', multiLine: true).allMatches(src).length, 1);
+      // `child:` — эга 2026-12-04: майдонча гаплар чегараси калити учун KeyedSubtree ичида (битталиги ўзгармайди).
+      expect(RegExp(r'^\s*(child: )?HomeGlobalSearchBar\(', multiLine: true).allMatches(src).length, 1);
       expect(searchRe.allMatches(src).length, 1);
       expect(src.contains('items: homeRowServices(buildHomeServices('), isTrue);
     });

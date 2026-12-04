@@ -63,6 +63,22 @@ class _FakeApi implements DeviceApprovalsApi {
       'identityCheck': identityCheck,
     });
   }
+
+  String mode = 'manual';
+  bool failGetMode = false;
+  final setModes = <String>[];
+
+  @override
+  Future<String> getMode() async {
+    if (failGetMode) throw Exception('network');
+    return mode;
+  }
+
+  @override
+  Future<String> setMode(String m) async {
+    setModes.add(m);
+    return mode = m;
+  }
 }
 
 void main() {
@@ -338,6 +354,65 @@ void main() {
       await tester.tap(find.byKey(const Key('devApprovalConfirm')));
       await tester.pumpAndSettle();
       expect(api.decisions.single['approve'], false);
+    });
+
+    // Эга 2026-12-04: «Авто/Мануал» тугмаси («Фақат ўша модель»).
+    group('Авто/Мануал режими', () {
+      Future<_FakeApi> pump(WidgetTester tester, {String mode = 'manual', bool fail = false}) async {
+        _tallSurface(tester);
+        final api = _FakeApi([normal])
+          ..mode = mode
+          ..failGetMode = fail;
+        await tester.pumpWidget(MaterialApp(home: Scaffold(body: DeviceApprovalsScreen(api: api))));
+        await tester.pumpAndSettle();
+        return api;
+      }
+
+      String hint(WidgetTester tester) => tester.widget<Text>(find.byKey(const Key('devApprovalModeHint'))).data!;
+
+      testWidgets('Мануал → Авто: огоҳлантириш ойнаси, «Ёқиш» → setMode(auto), изоҳ алмашади', (tester) async {
+        final api = await pump(tester);
+        expect(hint(tester), startsWith('Мануал'));
+        await tester.tap(find.text('Авто'));
+        await tester.pumpAndSettle();
+        expect(find.text('Авто режимни ёқасизми?'), findsOneWidget);
+        expect(find.textContaining('бегона телефон'), findsOneWidget, reason: 'хавф айтилади');
+        await tester.tap(find.byKey(const Key('devApprovalModeConfirm')));
+        await tester.pumpAndSettle();
+        expect(api.setModes, ['auto']);
+        expect(hint(tester), startsWith('Авто'));
+      });
+
+      testWidgets('Авто ойнасида «Бекор қилиш» → режим ўзгармайди', (tester) async {
+        final api = await pump(tester);
+        await tester.tap(find.text('Авто'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Бекор қилиш'));
+        await tester.pumpAndSettle();
+        expect(api.setModes, isEmpty);
+        expect(hint(tester), startsWith('Мануал'));
+      });
+
+      testWidgets('Авто → Мануал: ойнасиз, дарҳол', (tester) async {
+        final api = await pump(tester, mode: 'auto');
+        expect(hint(tester), startsWith('Авто'));
+        await tester.tap(find.text('Мануал'));
+        await tester.pumpAndSettle();
+        expect(find.text('Авто режимни ёқасизми?'), findsNothing);
+        expect(api.setModes, ['manual']);
+        expect(hint(tester), startsWith('Мануал'));
+      });
+
+      testWidgets('режимни юклаб бўлмади → тугма йўқ, «қайта» билан тикланади', (tester) async {
+        final api = await pump(tester, fail: true);
+        expect(find.text('юклаб бўлмади'), findsOneWidget);
+        expect(find.byKey(const Key('devApprovalModeToggle')), findsNothing);
+        api.failGetMode = false;
+        await tester.tap(find.byKey(const Key('devApprovalModeRetry')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('devApprovalModeToggle')), findsOneWidget);
+        expect(find.byKey(const Key('devApproval_q1')), findsOneWidget, reason: 'рўйхат ишлайверади');
+      });
     });
   });
 }

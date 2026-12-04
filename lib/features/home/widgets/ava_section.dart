@@ -1,6 +1,7 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show BoxHitTestResult, RenderProxyBox;
 
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
@@ -588,10 +589,15 @@ class HomeSectionFrame extends StatelessWidget {
     this.link,
     this.linkLabel = '',
     this.maxLinkFraction = 0.45,
+    this.bodyAboveLink = false,
   });
 
   final Widget title;
   final Widget body;
+
+  /// Эга 2026-12-04: мазмун ҳаволадан КЕЙИН чизилади — «Бозорлар» одамчалари гаплари «Барча хизматлар ›»
+  /// устидан ўтади. Босиш тартиби ўзгармайди: ҳавола майдонидаги ([kHomeSectionLinkTap]) босиш ҳаволага.
+  final bool bodyAboveLink;
 
   /// Одатда [HomeSectionLink]; ўзи босиш майдонини тўлдиради ([kHomeSectionLinkTap] баланд).
   final Widget? link;
@@ -628,19 +634,48 @@ class HomeSectionFrame extends StatelessWidget {
         ],
       );
       if (l == null) return column;
-      return Stack(
-        children: [
-          column,
-          Positioned(
-            top: 0,
-            right: 0,
-            width: linkW,
-            height: kHomeSectionLinkTap,
-            child: l,
-          ),
-        ],
+      final linkSlot = Positioned(
+        top: 0,
+        right: 0,
+        width: linkW,
+        height: kHomeSectionLinkTap,
+        child: l,
       );
+      if (bodyAboveLink) {
+        return Stack(children: [linkSlot, _LinkHitHole(width: linkW, height: kHomeSectionLinkTap, child: column)]);
+      }
+      return Stack(children: [column, linkSlot]);
     });
+  }
+}
+
+/// Юқори-ўнг [width]×[height] тўртбурчакда болага босиш бермайди — у остидаги ҳаволага ўтади
+/// ([HomeSectionFrame.bodyAboveLink]: чизиш тартиби алмашса ҳам ҳавола майдони аввалгидек).
+class _LinkHitHole extends SingleChildRenderObjectWidget {
+  const _LinkHitHole({required this.width, required this.height, required Widget super.child});
+
+  final double width;
+  final double height;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderLinkHitHole(width, height);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderLinkHitHole renderObject) => renderObject
+    ..width = width
+    ..height = height;
+}
+
+class _RenderLinkHitHole extends RenderProxyBox {
+  _RenderLinkHitHole(this.width, this.height);
+
+  double width;
+  double height;
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    if (position.dx >= size.width - width && position.dy < height) return false;
+    return super.hitTest(result, position: position);
   }
 }
 

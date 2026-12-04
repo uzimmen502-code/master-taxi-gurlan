@@ -89,6 +89,12 @@ abstract class DeviceApprovalsApi {
     String note,
     String identityCheck,
   });
+
+  /// «Авто/Мануал» режими (эга 2026-12-04): `manual` | `auto` (`adminGetDeviceApprovalMode`).
+  Future<String> getMode();
+
+  /// Режимни алмаштиради, серверда сақланганини қайтаради (`adminSetDeviceApprovalMode`, `admin_audit`).
+  Future<String> setMode(String mode);
 }
 
 class CallableDeviceApprovalsApi implements DeviceApprovalsApi {
@@ -126,6 +132,16 @@ class CallableDeviceApprovalsApi implements DeviceApprovalsApi {
       if (identityCheck.trim().isNotEmpty) 'identityCheck': identityCheck.trim(),
     });
   }
+
+  static String _modeOf(Object? data) => data is Map && data['mode'] == 'auto' ? 'auto' : 'manual';
+
+  @override
+  Future<String> getMode() async =>
+      _modeOf((await _fn.httpsCallable('adminGetDeviceApprovalMode').call<Object?>({})).data);
+
+  @override
+  Future<String> setMode(String mode) async =>
+      _modeOf((await _fn.httpsCallable('adminSetDeviceApprovalMode').call<Object?>({'mode': mode})).data);
 }
 
 class DeviceApprovalsScreen extends StatefulWidget {
@@ -150,10 +166,128 @@ class _DeviceApprovalsScreenState extends State<DeviceApprovalsScreen> {
     'rejected': 'Рад этилган',
   };
 
+  /// `null` — юкланмоқда.
+  String? _mode;
+  bool _modeError = false;
+  bool _modeSaving = false;
+
+  static const _manualHint = 'Мануал: ҳар бир янги қурилмани админ тасдиқлайди.';
+  static const _autoHint = 'Авто: рақам эски илова билан боғланган бўлса ва худди шу моделдаги телефондан '
+      'кирилса, сервер ўзи тасдиқлайди — фойдаланувчи «Рақам бошқа қурилмада» ойнасини кўрмайди. '
+      'Бошқа модель ва админ рақамлари — қўлда.';
+
   @override
   void initState() {
     super.initState();
     _future = _api.list(_status);
+    _loadMode();
+  }
+
+  Future<void> _loadMode() async {
+    if (_modeError) setState(() => _modeError = false);
+    try {
+      final m = await _api.getMode();
+      if (mounted) setState(() => _mode = m);
+    } catch (e) {
+      debugPrint('[DeviceApprovals] DEVICE_APPROVAL_MODE_LOAD_FAILED: $e');
+      if (mounted) setState(() => _modeError = true);
+    }
+  }
+
+  Future<void> _setMode(String mode) async {
+    if (mode == _mode || _modeSaving) return;
+    if (mode == 'auto') {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Авто режимни ёқасизми?'),
+          content: const SizedBox(
+            width: 420,
+            child: Text(
+              'Рақам эски илова билан боғланган бўлса ва худди шу моделдаги телефондан кирилса, '
+              'сервер ўзи тасдиқлайди.\n\n'
+              'Хавф: шу моделдаги бегона телефон ҳам кириб олиши мумкин. Бошқа моделлар ва админ '
+              'рақамлари барибир қўлда.',
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Бекор қилиш')),
+            FilledButton(
+              key: const Key('devApprovalModeConfirm'),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Ёқиш'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
+    }
+    setState(() => _modeSaving = true);
+    try {
+      final m = await _api.setMode(mode);
+      if (mounted) setState(() => _mode = m);
+    } catch (e) {
+      debugPrint('[DeviceApprovals] DEVICE_APPROVAL_MODE_SET_FAILED: $e');
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(content: Text('Режимни ўзгартириб бўлмади. Қайта уриниб кўринг.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _modeSaving = false);
+    }
+  }
+
+  Widget _modeCard() {
+    final mode = _mode;
+    return Card(
+      key: const Key('devApprovalModeCard'),
+      margin: const EdgeInsets.only(top: 10),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Wrap(
+              spacing: 12,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                const Text('Тасдиқлаш режими:', style: TextStyle(fontWeight: FontWeight.w700)),
+                if (_modeError) ...[
+                  Text('юклаб бўлмади', style: TextStyle(color: Colors.red.shade700)),
+                  IconButton(
+                    key: const Key('devApprovalModeRetry'),
+                    onPressed: _loadMode,
+                    icon: const Icon(Icons.refresh),
+                  ),
+                ] else if (mode == null)
+                  const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                else
+                  SegmentedButton<String>(
+                    key: const Key('devApprovalModeToggle'),
+                    segments: const [
+                      ButtonSegment(value: 'manual', label: Text('Мануал'), icon: Icon(Icons.pan_tool_alt_outlined)),
+                      ButtonSegment(value: 'auto', label: Text('Авто'), icon: Icon(Icons.bolt)),
+                    ],
+                    selected: {mode},
+                    showSelectedIcon: false,
+                    onSelectionChanged: _modeSaving ? null : (s) => _setMode(s.first),
+                  ),
+              ],
+            ),
+            if (mode != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                mode == 'auto' ? _autoHint : _manualHint,
+                key: const Key('devApprovalModeHint'),
+                style: const TextStyle(fontSize: 12, color: Colors.black54),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -372,6 +506,7 @@ class _DeviceApprovalsScreenState extends State<DeviceApprovalsScreen> {
             '«Эски телефоним йўқ» сўровлари. Тасдиқдан олдин шахсни текширинг.',
             style: TextStyle(color: Colors.black54),
           ),
+          _modeCard(),
           const SizedBox(height: 10),
           Wrap(
             spacing: 8,

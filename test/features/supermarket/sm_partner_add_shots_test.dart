@@ -165,6 +165,9 @@ void main() {
     smDiskImageCache = false;
     await _loadFonts();
   });
+  // Кеш тозаланмаса иккинчи тест бўш расм беради (эга 2026-12-04): `rootBundle` тил JSON'и Future'ини кешлайди, у
+  // олдинги тестнинг FakeAsync зонасида яратилган — давоми ўша (ўлик) зонага навбатга қўйилади, локализация юкланмайди.
+  setUp(() => rootBundle.clear());
 
   testWidgets('smp_add_cabinet', (t) async {
     await _shootSteps(t, SmPartnerScreen(service: FakeSmPartnerService(state: 'active'), loadTaxonomy: () async => _tx), [

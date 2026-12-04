@@ -42,6 +42,9 @@ abstract class SupermarketApi {
   Future<SmTaxonomy> loadTaxonomy();
   Future<List<SmOffer>> loadOffers(SmTaxonomy taxonomy);
 
+  /// Таксономия ва таклифлар БИРГА — иккала сўров параллел (эга 2026-12-04 «экранлар тезроқ очилсин»; аввал кетма-кет).
+  Future<SmCatalogData> loadCatalog();
+
   /// Фақат шу таклифлар (саватни расмийлаштиришдан олдин жорий нарх/қолдиқ, эга 2026-12-03) — бутун каталог эмас.
   Future<List<SmOffer>> loadOffersByIds(List<String> ids, SmTaxonomy taxonomy);
   /// [districtId] берилса — шу туман учун (расмийлаштириш); йўқ — профиль тумани (бош саҳифа).
@@ -58,28 +61,39 @@ class FirebaseSupermarketApi implements SupermarketApi {
       : _db = db ?? FirebaseFirestore.instance,
         _fns = functions ?? FirebaseFunctions.instance;
 
+  /// Иловадаги ягона нусха: [SmCatalogCache] API нусхаси бўйича ажратилади — экранлар шу нусха орқали кешни бўлишади.
+  static final shared = FirebaseSupermarketApi();
+
   final FirebaseFirestore _db;
   final FirebaseFunctions _fns;
 
-  @override
-  Future<SmTaxonomy> loadTaxonomy() async {
-    final doc = await _db.collection('taxonomy').doc('supermarket').get();
-    return SmTaxonomy.fromMap(doc.data());
-  }
+  DocumentReference<Map<String, dynamic>> get _taxonomyDoc => _db.collection('taxonomy').doc('supermarket');
 
   /// Фақат супермаркет таклифлари (`smGroupId` бор): битта майдон сўрови — автоматик индекс,
   /// бутун каталог ўқилмайди (36/37-банд).
+  Query<Map<String, dynamic>> get _offersQuery =>
+      _db.collection('platform_products').where('smGroupId', isGreaterThan: '').limit(2000);
+
+  static List<SmOffer> _offersOf(QuerySnapshot<Map<String, dynamic>> snap, SmTaxonomy taxonomy) {
+    final out = <SmOffer>[];
+    for (final d in snap.docs) {
+      final m = d.data();
+      out.add(SmOffer.fromMap(d.id, m, group: taxonomy.group((m['smGroupId'] as String?) ?? '')));
+    }
+    return out;
+  }
+
   @override
-  Future<List<SmOffer>> loadOffers(SmTaxonomy taxonomy) async {
-    final snap = await _db
-        .collection('platform_products')
-        .where('smGroupId', isGreaterThan: '')
-        .limit(2000)
-        .get();
-    return [
-      for (final d in snap.docs)
-        SmOffer.fromMap(d.id, d.data(), group: taxonomy.group((d.data()['smGroupId'] as String?) ?? '')),
-    ];
+  Future<SmTaxonomy> loadTaxonomy() async => SmTaxonomy.fromMap((await _taxonomyDoc.get()).data());
+
+  @override
+  Future<List<SmOffer>> loadOffers(SmTaxonomy taxonomy) async => _offersOf(await _offersQuery.get(), taxonomy);
+
+  @override
+  Future<SmCatalogData> loadCatalog() async {
+    final r = await Future.wait<Object>([_taxonomyDoc.get(), _offersQuery.get()]);
+    final taxonomy = SmTaxonomy.fromMap((r[0] as DocumentSnapshot<Map<String, dynamic>>).data());
+    return (taxonomy: taxonomy, offers: _offersOf(r[1] as QuerySnapshot<Map<String, dynamic>>, taxonomy));
   }
 
   /// 30 тадан (Firestore `whereIn` чегараси) — сават ≤ 60 қатор → ≤ 2 сўров.
@@ -167,6 +181,75 @@ class SupermarketAccessCache {
     _value = value;
     _at = value == null ? null : DateTime.now();
     _inflight = null;
+  }
+}
+
+/// Таксономия + таклифлар.
+typedef SmCatalogData = ({SmTaxonomy taxonomy, List<SmOffer> offers});
+
+/// Каталог кеши экранлар орасида (эга 2026-12-04 «супермаркет экранлари тезроқ очилсин»): аввал ҳар экран ўз
+/// контроллери билан 2000 тагача таклифни қайта ўқирди. Кеш API нусхаси бўйича (иловада [FirebaseSupermarketApi.shared];
+/// тестда ҳар сохта API — ўз кеши). Нарх/қолдиқ расмийлаштиришдан олдин барибир қайта ўқилади (refreshCartOffers) ва
+/// сервер буюртмада текширади — эскироқ каталог кўрсатилиши пулга таъсир қилмайди.
+class SmCatalogCache {
+  SmCatalogCache._();
+
+  /// Шундан янги — қайта ўқилмайди ([SupermarketController.staleAfter] билан бир хил).
+  static const freshFor = Duration(minutes: 2);
+
+  /// Шундан эски каталог экранни дарҳол очиш учун ҳам ишлатилмайди (скелет + тўлиқ юклаш).
+  static const maxStale = Duration(minutes: 30);
+
+  static SupermarketApi? _owner;
+  static ({SmCatalogData data, DateTime at})? _value;
+  static SupermarketApi? _inflightOwner;
+  static Future<({SmCatalogData data, DateTime at})>? _inflight;
+
+  /// [api] учун [maxStale] дан янги каталог (бўлмаса — null). Тармоққа чиқмайди.
+  static ({SmCatalogData data, DateTime at})? peek(SupermarketApi api, {DateTime? now}) {
+    final v = _value;
+    if (v == null || !identical(_owner, api)) return null;
+    return (now ?? DateTime.now()).difference(v.at) < maxStale ? v : null;
+  }
+
+  static bool isFresh(DateTime at, {DateTime? now}) => (now ?? DateTime.now()).difference(at) < freshFor;
+
+  /// Янги бўлса — кешдан; акс ҳолда (ёки [force]) — серверда (бир вақтдаги чақирувлар битта сўровга бирлашади).
+  /// Хато — ташланади (чақирувчи эски маълумотни сақлайди).
+  static Future<({SmCatalogData data, DateTime at})> get(SupermarketApi api, {bool force = false}) {
+    final v = _value;
+    if (!force && v != null && identical(_owner, api) && isFresh(v.at)) return Future.value(v);
+    if (_inflight != null && identical(_inflightOwner, api)) return _inflight!;
+    _inflightOwner = api;
+    final f = _inflight = () async {
+      try {
+        final data = await api.loadCatalog();
+        final out = (data: data, at: DateTime.now());
+        _owner = api;
+        _value = out;
+        return out;
+      } finally {
+        if (identical(_inflightOwner, api)) {
+          _inflight = null;
+          _inflightOwner = null;
+        }
+      }
+    }();
+    return f;
+  }
+
+  @visibleForTesting
+  static void resetForTest() {
+    _owner = null;
+    _value = null;
+    _inflight = null;
+    _inflightOwner = null;
+  }
+
+  @visibleForTesting
+  static void setAtForTest(DateTime at) {
+    final v = _value;
+    if (v != null) _value = (data: v.data, at: at);
   }
 }
 

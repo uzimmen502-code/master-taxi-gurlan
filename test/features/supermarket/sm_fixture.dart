@@ -110,6 +110,17 @@ class FakeSupermarketApi implements SupermarketApi {
   @override
   Future<List<SmOffer>> loadOffers(SmTaxonomy taxonomy) async => smOffersFixture();
 
+  /// Каталог юклашлари сони (кеш текшируви учун); [catalogOffers] берилса — шу таклифлар.
+  int catalogLoads = 0;
+  List<SmOffer>? catalogOffers;
+
+  @override
+  Future<SmCatalogData> loadCatalog() async {
+    catalogLoads++;
+    final tx = await loadTaxonomy();
+    return (taxonomy: tx, offers: catalogOffers ?? await loadOffers(tx));
+  }
+
   /// Расмийлаштиришдан олдинги қайта ўқиш (эга 2026-12-03): тест бермаса — бўш (ўзгариш йўқ).
   List<SmOffer> freshOffers = const [];
 

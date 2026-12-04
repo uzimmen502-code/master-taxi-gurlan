@@ -91,6 +91,26 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  testWidgets('қаторлар ном бўйича алфавитда (эга 2026-12-04): лотин ва кирилл номлар битта алфавитда', (t) async {
+    await pump(t, width: 1280);
+    const ordered = [
+      'Aralash bozor',
+      'Avto shina',
+      'Бизнес харитаси',
+      'Click',
+      'Деҳқон бозори',
+      'Mahalliy taksi',
+      'Non',
+      'Улгуржи бозор',
+      'Yuk: tuman ichida',
+    ];
+    final ys = [for (final s in ordered) t.getTopLeft(find.text(s).first).dy];
+    for (var i = 1; i < ys.length; i++) {
+      expect(ys[i], greaterThan(ys[i - 1]), reason: '«${ordered[i - 1]}» «${ordered[i]}»дан юқорида бўлиши керак');
+    }
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('тор админ экран (1000) ва кўп туман: ён томонга тортилади, overflow йўқ', (t) async {
     await pump(t, width: 1000, districts: 12);
     expect(t.takeException(), isNull);

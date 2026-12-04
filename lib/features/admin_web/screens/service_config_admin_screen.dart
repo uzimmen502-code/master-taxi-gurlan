@@ -4,6 +4,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/uz_script.dart';
 import '../../../models/geo_area.dart';
 import '../../../models/service_module_config.dart';
 import '../../../repositories/service_config_repository.dart';
@@ -73,6 +74,12 @@ const Map<String, String> _moduleLabels = {
 };
 
 String _labelFor(String id) => _moduleLabels[id] ?? id;
+
+/// Матрица қаторлари — кўринадиган ном бўйича алфавит (эга 2026-12-04). Номлар аралаш (лотин/кирилл) — кирилл
+/// лотинга ўгириб солиштирилади, иккаласи битта алфавитда. Фақат кўрсатиш тартиби: сақлаш ва фарқлар
+/// `kKnownModuleIds` тартибида қолади.
+final List<String> _moduleIdsByLabel = [...kKnownModuleIds]..sort((a, b) => _labelSortKey(a).compareTo(_labelSortKey(b)));
+String _labelSortKey(String id) => UzScript.foldLatin(UzScript.toLatin(_labelFor(id))).toLowerCase();
 
 /// Matritsa ustuni — bitta xizmat zonasi yoki global baseline.
 class _MatrixColumn {
@@ -1014,7 +1021,7 @@ class _ServiceConfigAdminScreenState extends State<ServiceConfigAdminScreen> {
                 controller: _matrixVScroll,
                 child: Column(
                   children: [
-                    for (final moduleId in kKnownModuleIds)
+                    for (final moduleId in _moduleIdsByLabel)
                       _moduleRow(
                         moduleId: moduleId,
                         columns: columns,

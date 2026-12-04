@@ -6622,7 +6622,15 @@ async function findUserDocByPhone(rawPhone) {
 }
 
 /** Auth/binding callables — Europe (UZ + Firestore eur3 ga yaqinroq). */
-const authFunctions = functions.region('europe-west1');
+// Эга 2026-12-04: ҳар чақирувда ЯНГИ builder. firebase-functions v1 да `runWith` builder'ни ўзгартиради (mutate) —
+// умумий `functions.region(...)` нусхаси checkDeviceBinding'нинг `minInstances: 1` ини кейин эълон қилинган ҳамма
+// функцияга юқтирарди (11 та қурилма функцияси доим уйғоқ — ойлик ортиқча тўлов). Энди ҳар функция фақат ўз
+// runWith созламасини олади; доим уйғоқлик фақат ўзида ёзилганда (checkDeviceBinding, createPhoneSession).
+const authRegion = () => functions.region('europe-west1');
+const authFunctions = Object.freeze({
+  runWith: (opts) => authRegion().runWith(opts),
+  get https() { return authRegion().https; },
+});
 
 /** Composite fingerprint: login oldin qurilma ↔ telefon tekshiruvi. */
 exports.checkDeviceBinding = authFunctions
@@ -7416,7 +7424,8 @@ exports.listMyPendingDeviceTransfers = authFunctions
 });
 
 /** SMS yoki admin kodi tasdiqlangandan keyin qurilmani bog'lash. */
-exports.registerDeviceBinding = authFunctions.https.onCall(async (data, context) => {
+// 30 с / 256 MB — жонлидаги қиймат (аввал умумий builder'дан мерос эди; эга 2026-12-04 тузатиши фақат minInstances'ни ўзгартирсин).
+exports.registerDeviceBinding = authFunctions.runWith({ timeoutSeconds: 30, memory: '256MB' }).https.onCall(async (data, context) => {
   const phone = canonicalUid(data.phone || '');
   const hash = String(data.deviceFingerprintHash || '').trim().toLowerCase();
   const verifiedMethod = String(data.verifiedMethod || 'sms');
@@ -7515,7 +7524,8 @@ exports.registerDeviceBinding = authFunctions.https.onCall(async (data, context)
  * hammasi `ENDPOINT_RETIRED` bilan rad etadi; triggerlar hech narsa yozmaydi.
  */
 function retiredAuthEndpoint(name) {
-  return authFunctions.https.onCall(async () => {
+  // 30 с / 256 MB — жонлидаги қиймат (аввал мерос; энди minInstances сукут 0 — ёпилган endpoint уйғоқ турмайди).
+  return authFunctions.runWith({ timeoutSeconds: 30, memory: '256MB' }).https.onCall(async () => {
     console.warn(JSON.stringify({ action: 'retired_endpoint_called', name }));
     throw deviceSecurity.secError(functions, 'unimplemented', 'ENDPOINT_RETIRED');
   });

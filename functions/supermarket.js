@@ -1429,7 +1429,14 @@ function attachSupermarket(exportsObj, deps) {
       : { enabled: false, groupIds: fs ? fs.groupIds : [] };
   }
 
-  exportsObj.getSupermarketAccess = functions.https.onCall(async (data, context) => {
+  /**
+   * Совуқ стартсиз callable (эга 2026-12-04, «1-йўл»): логда кабинет очилишида функциялар орасида 2.6–3.7 с совуқ старт
+   * кўринди. Фақат супермаркет ва ҳамкор кабинетини очадиган 5 та функция доим битта иссиқ нусхада (ойлик доимий нарх).
+   * Қолган созламалар — сукут (60 с, 256 MB, us-central1).
+   */
+  const warmHttps = functions.runWith({ minInstances: 1 }).https;
+
+  exportsObj.getSupermarketAccess = warmHttps.onCall(async (data, context) => {
     const uid = callerUidOrThrow(context);
     const [{ settings, feeConfig, user }, farmerSettings, partnerDoc] = await Promise.all([loadGateContext(uid), loadFarmerSettings(), partnerDocOf(uid)]);
     const reqDistrict = typeof (data && data.districtId) === 'string' ? data.districtId.trim() : '';
@@ -3250,7 +3257,7 @@ function attachSupermarket(exportsObj, deps) {
   });
 
   /** Ҳамкорнинг ўз таклифлари (модерация ҳолати билан). */
-  exportsObj.partnerListSupermarketOffers = functions.https.onCall(async (data, context) => {
+  exportsObj.partnerListSupermarketOffers = warmHttps.onCall(async (data, context) => {
     const partner = await requirePartner(context);
     const snap = await db.collection(PRODUCTS).where('smPartnerKey', '==', partner.key).limit(1000).get();
     const prefix = `${PARTNER_PREFIX}${partner.key}_`;
@@ -3461,7 +3468,7 @@ function attachSupermarket(exportsObj, deps) {
     return { id: doc.id, prefill: smPartners.prefillFromBusiness(doc.data()) };
   }
 
-  exportsObj.partnerGetSmRegistration = functions.https.onCall(async (data, context) => {
+  exportsObj.partnerGetSmRegistration = warmHttps.onCall(async (data, context) => {
     const uid = callerUidOrThrow(context);
     const askedBusiness = typeof (data && data.businessId) === 'string' ? data.businessId.trim() : '';
     const [p, w, rates] = await Promise.all([partnerDocOf(uid), wholesaleDocOf(uid), loadCommissionRates()]);
@@ -3800,7 +3807,7 @@ function attachSupermarket(exportsObj, deps) {
   });
 
   /** Ҳамкорнинг буюртмалари (фақат ўз қаторлари; харидор маълумоти йўқ). Янгилари биринчи. */
-  exportsObj.partnerListSupermarketOrders = functions.https.onCall(async (data, context) => {
+  exportsObj.partnerListSupermarketOrders = warmHttps.onCall(async (data, context) => {
     const partner = await requirePartner(context, { forOrders: true });
     // Энг янгилари (эга 2026-12-03 аудит): аввал тартибсиз 200 та олинарди — кўп буюртмали ҳамкор янгиларини кўрмай қоларди.
     // Композит индекс: orders (smPartnerKeys CONTAINS, createdAt DESC) — firestore.indexes.json.
@@ -4101,7 +4108,7 @@ function attachSupermarket(exportsObj, deps) {
   }
 
   /** Оферта матни (ягона манба — сервер) + профилдан олинадиган маълумот (имзоланадиган) + жорий шартнома. */
-  exportsObj.partnerGetSmFarmerOffer = functions.https.onCall(async (data, context) => {
+  exportsObj.partnerGetSmFarmerOffer = warmHttps.onCall(async (data, context) => {
     const partner = await requirePartner(context);
     const [snap, prof] = await Promise.all([db.collection(farmerDirect.CONTRACTS).doc(partner.id).get(), profileOfferDetails(partner.id)]);
     const c = snap.exists ? (snap.data() || {}) : null;

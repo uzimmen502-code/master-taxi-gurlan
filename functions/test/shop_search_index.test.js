@@ -68,25 +68,48 @@ async function main() {
     assert.strictEqual(businessToSearchEntry('m2', { ownerId: OWNER, name: 'Blok', status: 'blocked' }).active, false);
   });
 
-  await check('T1 trigger: mahsulot -> search_index/shop_item_<id> + mahsulotga searchTokens; takror chaqiruv qayta yozmaydi', async () => {
+  // Эга 2026-12-06: индекс триггери маҳсулот ҳужжатига ЁЗМАЙДИ — `searchTokens` эгаси onShopItemSearchTokens
+  // (иккита ҳар хил қоида бир майдонга ёзиб, 11-28 дан чексиз айланган эди).
+  await check('T1 trigger: mahsulot -> search_index/shop_item_<id> (o\'z tokenlari); mahsulot hujjatiga YOZILMAYDI', async () => {
     const ref = db.collection('tv_shop_items').doc('it1');
     await ref.set({ ownerPhone: OWNER, ownerName: 'Sidabilla', title: 'Qizil ko\'ylak', description: 'paxta', price: 90000, photoUrls: [], status: 'active' });
+    const before = (await ref.get()).updateTime;
     await fire('onSearchIndexShopItemWrite', 'tv_shop_items', 'it1', 'id');
     const e = await idx('shop_item_it1');
     assert.deepStrictEqual([e.type, e.active, e.target.ownerPhone, e.moduleId], ['shop_item', true, OWNER, 'cheap_products_home']);
-    const item = (await ref.get()).data();
-    assert.deepStrictEqual(item.searchTokens, shopItemTokens(item));
-    assert.ok(item.searchTokens.includes('қизил'), 'kirill ham');
-    const before = (await ref.get()).updateTime;
-    await fire('onSearchIndexShopItemWrite', 'tv_shop_items', 'it1', 'id');
-    assert.strictEqual((await ref.get()).updateTime.isEqual(before), true, 'tokenlar bir xil — mahsulot qayta yozilmaydi (cheksiz trigger yo\'q)');
+    assert.deepStrictEqual(e.searchTokens, shopItemTokens({ title: 'Qizil ko\'ylak', description: 'paxta' }));
+    assert.ok(e.searchTokens.includes('қизил'), 'kirill ham');
+    const item = await ref.get();
+    assert.strictEqual(item.data().searchTokens, undefined, 'mahsulotga token yozilmadi');
+    assert.strictEqual(item.updateTime.isEqual(before), true, 'mahsulot hujjati umuman yozilmadi');
   });
 
-  await check('T2 mijoz «begona» token yozsa — trigger tuzatadi; bloklansa nofaol; o\'chirilsa yozuv o\'chadi', async () => {
+  await check('L1 REGRESSIYA (12-06): ikkala trigger navbat bilan — mahsulot bir marta yoziladi, keyin tinchiydi (cheksiz aylanish yo\'q)', async () => {
+    const ref = db.collection('tv_shop_items').doc('loop1');
+    await ref.set({ ownerPhone: OWNER, title: 'Morozilnik', description: 'Artel kichik', price: 2500000, photoUrls: [], status: 'active' });
+    const market = async () => {
+      const after = await ref.get();
+      await fns.onShopItemSearchTokens.run({ before: { exists: false, data: () => undefined }, after }, { params: { docId: 'loop1' } });
+    };
+    const writes = [];
+    let last = (await ref.get()).updateTime;
+    for (let i = 0; i < 4; i += 1) {
+      await fire('onSearchIndexShopItemWrite', 'tv_shop_items', 'loop1', 'id');
+      await market();
+      const t = (await ref.get()).updateTime;
+      writes.push(!t.isEqual(last));
+      last = t;
+    }
+    assert.deepStrictEqual(writes, [true, false, false, false], 'faqat birinchi aylanishda bozor tokenlari yoziladi');
+    const tokens = (await ref.get()).data().searchTokens;
+    assert.ok(tokens.includes('moroz') && tokens.includes('morozilnik'), 'bozor (prefiksli) tokenlari qoladi');
+  });
+
+  await check('T2 mijoz «begona» token yozsa — indeks trigeri mahsulotga tegmaydi; bloklansa nofaol; o\'chirilsa yozuv o\'chadi', async () => {
     const ref = db.collection('tv_shop_items').doc('it1');
     await ref.update({ searchTokens: ['iphone', 'arzon'] });
     await fire('onSearchIndexShopItemWrite', 'tv_shop_items', 'it1', 'id');
-    assert.ok(!(await ref.get()).data().searchTokens.includes('iphone'));
+    assert.deepStrictEqual((await ref.get()).data().searchTokens, ['iphone', 'arzon'], 'tuzatish — onShopItemSearchTokens vazifasi');
     await ref.update({ status: 'blocked' });
     await fire('onSearchIndexShopItemWrite', 'tv_shop_items', 'it1', 'id');
     assert.strictEqual((await idx('shop_item_it1')).active, false);

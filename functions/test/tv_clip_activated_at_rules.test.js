@@ -97,6 +97,19 @@ async function main() {
   await check('U5 admin (moderatsiya) — ruxsat',
       () => assertSucceeds(as(ADMIN).doc('tv_clips/c1').update({activatedAt: Timestamp.now()})));
 
+  // AVA-002 (эга 2026-12-06): `backfillVariantsAt` — оғир қайта кодлаш белгиси, фақат сервер/админ.
+  await seed();
+  await check('B1 egasi backfillVariantsAt bilan yaratadi — RAD',
+      () => assertFails(as(OWNER).collection('tv_clips').add(newClip({backfillVariantsAt: 1}))));
+  await check('B2 egasi backfillVariantsAt = 1 (son) — RAD',
+      () => assertFails(as(OWNER).doc('tv_clips/c1').update({backfillVariantsAt: 1})));
+  await check('B3 egasi backfillVariantsAt = serverTimestamp — RAD',
+      () => assertFails(as(OWNER).doc('tv_clips/c1').update({backfillVariantsAt: serverTimestamp()})));
+  await check('B4 egasining oddiy tahriri buzilmadi — ruxsat',
+      () => assertSucceeds(as(OWNER).doc('tv_clips/c1').update({title: 'boshqa'})));
+  await check('B5 admin backfillVariantsAt — ruxsat',
+      () => assertSucceeds(as(ADMIN).doc('tv_clips/c1').update({backfillVariantsAt: Timestamp.now()})));
+
   await testEnv.cleanup();
   const failed = results.filter((x) => !x).length;
   console.log(`\n${results.length - failed}/${results.length} passed`);

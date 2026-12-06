@@ -14520,7 +14520,7 @@ async function packageTvClipHls(clipId, output, mp4ByQuality, runId) {
 // ёзилиши ва қаердан ўчирилиши — `tv_clip_output.js` да (Firebase
 // Storage ёки Cloudflare R2). Иккаласи ҳам Storage'сиз тестланади.
 const {tvClipRunId} = require('./tv_clip_runs');
-const {tvClipBecameApproved, tvClipContentEdited} = require('./tv_clip_moderation');
+const {tvClipBecameApproved, tvClipContentEdited, tvClipBackfillRequested} = require('./tv_clip_moderation');
 const {
   FirebaseStorageOutput,
   R2Output,
@@ -15145,10 +15145,15 @@ exports.onTvClipBackfillRequested = onDocumentUpdated(
       if (!event.data) return;
       const before = event.data.before.data() || {};
       const after = event.data.after.data() || {};
-      const marker = after.backfillVariantsAt;
-      if (!marker) return;
-      const prev = before.backfillVariantsAt;
-      if (prev && typeof prev.isEqual === 'function' && prev.isEqual(marker)) {
+      // AVA-002 (эга 2026-12-06): фақат Timestamp белги ва фақат у ўзгарганда — сон/матн белги
+      // чексиз оғир қайта кодлашни бошламайди (`tvClipBackfillRequested`).
+      if (!tvClipBackfillRequested(before, after)) {
+        const m = after.backfillVariantsAt;
+        if (m && typeof m.toMillis !== 'function' && m !== before.backfillVariantsAt) {
+          console.warn(JSON.stringify({
+            action: 'tv_clip_backfill_marker_invalid', clipId: event.params.clipId, markerType: typeof m,
+          }));
+        }
         return;
       }
       const videoUrl = after.videoUrl || '';

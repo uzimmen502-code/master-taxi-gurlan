@@ -574,8 +574,9 @@ service cloud.firestore {
 
     // HIGH-3: transcode натижаси — фақат сервер ёзади.
     function tvClipServerMediaKeys() {
+      // `backfillVariantsAt` (AVA-002, эга 2026-12-06): оғир қайта кодлаш белгиси — фақат сервер/админ.
       return ['hlsUrl', 'videoVariants', 'variantLadder', 'variantRun', 'variantBackend',
-              'processedVideoUrl', 'processingStatus'];
+              'processedVideoUrl', 'processingStatus', 'backfillVariantsAt'];
     }
 
     function tvClipLikeCountOnly() {

@@ -42,4 +42,20 @@ function tvClipContentEdited(before, after) {
   return TV_CLIP_CONTENT_KEYS.some((k) => norm(b[k]) !== norm(a[k]));
 }
 
-module.exports = {tvClipBecameApproved, tvClipContentEdited, TV_CLIP_CONTENT_KEYS};
+/**
+ * `onTvClipBackfillRequested` (оғир қайта кодлаш: 4 vCPU / 4 GiB, 540 с) ишга тушиши керакми
+ * (эга 2026-12-06, AVA-002). Белги `backfillVariantsAt` ФАҚАТ Timestamp бўлса (serverTimestamp —
+ * `tools/backfill_tv_clip_variants.js`) ва олдингисидан ФАРҚЛИ бўлса.
+ * Аввалги ҳимоя `prev.isEqual(marker)` фақат Timestamp'да ишларди: сон/матн белгида триггернинг
+ * ўз ёзуви (`processedVideoUrl` ўчириш), transcode ёзувлари ва ҳар кўриш ҳисоблагичи қайта кодлашни
+ * чексиз такрорларди. Солиштириш миллисекунд бўйича.
+ */
+function tvClipBackfillRequested(before, after) {
+  const marker = (after || {}).backfillVariantsAt;
+  if (!marker || typeof marker.toMillis !== 'function') return false;
+  const prev = (before || {}).backfillVariantsAt;
+  if (prev && typeof prev.toMillis === 'function' && prev.toMillis() === marker.toMillis()) return false;
+  return true;
+}
+
+module.exports = {tvClipBecameApproved, tvClipContentEdited, tvClipBackfillRequested, TV_CLIP_CONTENT_KEYS};

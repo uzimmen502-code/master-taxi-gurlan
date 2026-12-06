@@ -42,6 +42,37 @@ check('undefined before/after — йиқилмайди',
 check('before статуссиз (эски ҳужжат) — йўқ',
     tvClipBecameApproved({}, {status: 'active'}) === false);
 
+// ── AVA-002 (эга 2026-12-06): onTvClipBackfillRequested — оғир қайта кодлаш қачон ишга тушади ──
+const {tvClipBackfillRequested} = require('../tv_clip_moderation');
+const ts = (ms) => ({toMillis: () => ms, isEqual: (o) => !!o && typeof o.toMillis === 'function' && o.toMillis() === ms});
+// Аввалги (тузатилмаган) шарт — регрессияни кўрсатиш учун айнан нусха.
+const oldGuardRuns = (before, after) => {
+  const marker = after.backfillVariantsAt;
+  if (!marker) return false;
+  const prev = before.backfillVariantsAt;
+  return !(prev && typeof prev.isEqual === 'function' && prev.isEqual(marker));
+};
+
+check('backfill: янги Timestamp белги — ишга тушади',
+    tvClipBackfillRequested({}, {backfillVariantsAt: ts(1000)}) === true);
+check('backfill: белги янгиланди (бошқа вақт) — ишга тушади',
+    tvClipBackfillRequested({backfillVariantsAt: ts(1000)}, {backfillVariantsAt: ts(2000)}) === true);
+check('backfill: ўз ёзуви / transcode / viewCount (белги ўша-ўша) — ТУШМАЙДИ',
+    tvClipBackfillRequested({backfillVariantsAt: ts(1000), viewCount: 1},
+        {backfillVariantsAt: ts(1000), viewCount: 2, processedVideoUrl: undefined}) === false);
+check('backfill РЕГРЕССИЯ: сон белги, кейинги ҳар ўзгариш — эски шарт қайта ишга туширарди, янгиси — йўқ',
+    oldGuardRuns({backfillVariantsAt: 1, viewCount: 1}, {backfillVariantsAt: 1, viewCount: 2}) === true &&
+    tvClipBackfillRequested({backfillVariantsAt: 1, viewCount: 1}, {backfillVariantsAt: 1, viewCount: 2}) === false);
+check('backfill: сон / матн / true / объект белги — ҳеч қачон',
+    [1, '2026-12-06', true, {seconds: 1}].every((m) =>
+        tvClipBackfillRequested({}, {backfillVariantsAt: m}) === false));
+check('backfill: эски белги сон, янгиси Timestamp — бир марта ишга тушади',
+    tvClipBackfillRequested({backfillVariantsAt: 5}, {backfillVariantsAt: ts(5)}) === true);
+check('backfill: белги йўқ / ўчирилди / undefined — йўқ, йиқилмайди',
+    tvClipBackfillRequested({}, {}) === false &&
+    tvClipBackfillRequested({backfillVariantsAt: ts(1)}, {}) === false &&
+    tvClipBackfillRequested(undefined, undefined) === false);
+
 const failed = results.filter((r) => !r.pass);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
 process.exit(failed.length ? 1 : 0);

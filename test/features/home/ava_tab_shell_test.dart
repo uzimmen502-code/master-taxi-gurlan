@@ -1,3 +1,4 @@
+import 'package:ava_gurlan/core/navigation/tab_visibility.dart';
 import 'package:ava_gurlan/features/home/widgets/ava_bottom_nav.dart';
 import 'package:ava_gurlan/features/home/widgets/ava_tab_shell.dart';
 import 'package:flutter/material.dart';
@@ -25,11 +26,12 @@ class _CounterState extends State<_Counter> {
   }
 }
 
-/// Бошқа таб: яратилиши ва ўчирилиши ёзиб борилади.
+/// Бошқа таб: яратилиши, ўчирилиши ва кўриниши (TickerMode / TabVisibility) ёзиб борилади.
 class _Tab extends StatefulWidget {
-  const _Tab(this.name, this.log);
+  const _Tab(this.name, this.log, {this.fieldFocus});
   final String name;
   final List<String> log;
+  final FocusNode? fieldFocus;
 
   @override
   State<_Tab> createState() => _TabState();
@@ -49,13 +51,23 @@ class _TabState extends State<_Tab> {
   }
 
   @override
-  Widget build(BuildContext context) => Center(child: Text('tab:${widget.name}'));
+  Widget build(BuildContext context) {
+    widget.log.add(
+        'build ${widget.name} ticker=${TickerMode.valuesOf(context).enabled} visible=${TabVisibility.of(context)}');
+    return Center(
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Text('tab:${widget.name}'),
+        if (widget.fieldFocus != null) SizedBox(width: 200, child: TextField(focusNode: widget.fieldFocus)),
+      ]),
+    );
+  }
 }
 
 class _Host extends StatefulWidget {
-  const _Host(this.log, this.backs);
+  const _Host(this.log, this.backs, {this.fieldFocus});
   final List<String> log;
   final List<int> backs;
+  final FocusNode? fieldFocus;
 
   @override
   State<_Host> createState() => _HostState();
@@ -70,7 +82,7 @@ class _HostState extends State<_Host> {
       body: AvaTabShell(
         current: tab,
         home: _Counter(widget.log),
-        tabBuilder: (_, t) => _Tab(t.name, widget.log),
+        tabBuilder: (_, t) => _Tab(t.name, widget.log, fieldFocus: widget.fieldFocus),
         onBackToHome: () {
           widget.backs.add(1);
           setState(() => tab = AvaNavTab.home);
@@ -131,26 +143,65 @@ void main() {
     expect(log.lastWhere((e) => e.startsWith('home ticker')), 'home ticker=true');
   });
 
-  testWidgets('бошқа таб танланганда яратилади, чиқилганда ЎЧИРИЛАДИ', (tester) async {
+  // Аудит H9 (2026-12-07): таблар биринчи ташрифда яратилади ва яширилганда ЎЧИРИЛМАЙДИ (аввал ҳар ташрифда
+  // нолдан қурилиб, маълумот қайта ўқиларди). Яширин таб: Offstage, TickerMode ўчиқ, TabVisibility false.
+  testWidgets('таб биринчи танланганда яратилади, чиқилганда ТИРИК қолади (қайта яратилмайди)', (tester) async {
     final log = <String>[];
     await pump(tester, log, []);
+    expect(log.where((e) => e.startsWith('init')), isEmpty, reason: 'ташрифсиз таб яратилмайди');
 
     await tester.tap(find.text('home_nav_avagram'));
     await tester.pump();
     expect(find.text('tab:avagram'), findsOneWidget);
     expect(log.where((e) => e == 'init avagram'), hasLength(1));
+    expect(log.lastWhere((e) => e.startsWith('build avagram')), 'build avagram ticker=true visible=true');
 
-    // Табдан табга: эскиси ўчади, янгиси яратилади.
+    // Табдан табга: эскиси яширилади (ўчирилмайди), янгиси яратилади.
     await tester.tap(find.text('home_nav_cabinet'));
     await tester.pump();
-    // Flutter янги элементни ҚУРГАНДАН кейин эскисини ўчиради — тартиб муҳим эмас.
-    expect(log, containsAll(['init avagram', 'dispose avagram', 'init cabinet']));
-    expect(find.text('tab:avagram'), findsNothing);
+    expect(log, contains('init cabinet'));
+    expect(log, isNot(contains('dispose avagram')));
+    expect(find.text('tab:avagram'), findsNothing, reason: 'Offstage — кўринмайди');
+    expect(find.text('tab:avagram', skipOffstage: false), findsOneWidget, reason: 'лекин тирик');
+    expect(log.lastWhere((e) => e.startsWith('build avagram')), 'build avagram ticker=false visible=false');
+
+    // Қайтиш: ўша элемент (init такрорланмайди), яна кўринади.
+    await tester.tap(find.text('home_nav_avagram'));
+    await tester.pump();
+    expect(log.where((e) => e == 'init avagram'), hasLength(1), reason: 'қайта яратилмади');
+    expect(log.lastWhere((e) => e.startsWith('build avagram')), 'build avagram ticker=true visible=true');
 
     await tester.tap(find.text('home_nav_home'));
     await tester.pump();
-    expect(log, contains('dispose cabinet'));
+    expect(log, isNot(contains('dispose cabinet')));
     expect(find.text('tab:cabinet'), findsNothing);
+    expect(find.text('home:0'), findsOneWidget);
+  });
+
+  testWidgets('яширин табдаги матн майдони фокусни йўқотади (клавиатура қолиб кетмайди)', (tester) async {
+    final log = <String>[];
+    final focus = FocusNode();
+    addTearDown(focus.dispose);
+    await tester.pumpWidget(MaterialApp(home: _Host(log, [], fieldFocus: focus)));
+    await tester.tap(find.text('home_nav_messages'));
+    await tester.pump();
+    focus.requestFocus();
+    await tester.pump();
+    expect(focus.hasFocus, isTrue);
+    await tester.tap(find.text('home_nav_home'));
+    await tester.pump();
+    expect(focus.hasFocus, isFalse);
+  });
+
+  testWidgets('шелл ёпилганда тирик таблар ҳам ўчирилади', (tester) async {
+    final log = <String>[];
+    await tester.pumpWidget(MaterialApp(home: _Host(log, [])));
+    await tester.tap(find.text('home_nav_avagram'));
+    await tester.pump();
+    await tester.tap(find.text('home_nav_home'));
+    await tester.pump();
+    await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+    expect(log, contains('dispose avagram'));
   });
 
   testWidgets('орқага: «Бош»дан бошқа табда аввал «Бош»га қайтади, route ёпилмайди',

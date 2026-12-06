@@ -96,12 +96,23 @@ class _HomeGlobalSearchBarState extends State<HomeGlobalSearchBar> {
   @override
   void initState() {
     super.initState();
-    // Олдиндан юклаш: хато (офлайн, рухсат) — фақат логда; қидирувнинг ўзи кейин қайта сўрайди
-    // (аввал ушланмаган async хато бўлиб қоларди).
+    // Аудит H1 (2026-12-07): ҳовуз (1500 та `search_index` ҳужжати) бош саҳифа ҳар очилишда ЭМАС — фойдаланувчи
+    // қидирув майдонига тегинганда олдиндан юкланади (ёзиб бўлгунча тайёр), кейин илова бўйича кешда
+    // ([SearchIndexRepository.cacheTtl]).
+    _focus.addListener(_warmOnFocus);
+    _loadIntentRouter();
+  }
+
+  bool _warmed = false;
+
+  void _warmOnFocus() {
+    if (_warmed || !_focus.hasFocus) return;
+    _warmed = true;
+    // Хато (офлайн, рухсат) — фақат логда; қидирувнинг ўзи кейин қайта сўрайди.
     unawaited(_repo.fetchActiveCached().then<void>((_) {}, onError: (Object e) {
+      _warmed = false;
       debugPrint('[HomeSearch] SEARCH_INDEX_PREFETCH_FAILED: $e');
     }));
-    _loadIntentRouter();
   }
 
   @override
@@ -129,6 +140,7 @@ class _HomeGlobalSearchBarState extends State<HomeGlobalSearchBar> {
   void dispose() {
     _debounce?.cancel();
     _ctrl.dispose();
+    _focus.removeListener(_warmOnFocus);
     _focus.dispose();
     super.dispose();
   }
@@ -456,6 +468,8 @@ class _Thumb extends StatelessWidget {
         width: 42,
         height: 42,
         fit: BoxFit.cover,
+        // 42 px эскиз — тўлиқ ўлчамда декодланмасин (аудит H7).
+        memCacheWidth: 240,
         errorWidget: (_, __, ___) => fallback(),
       ),
     );

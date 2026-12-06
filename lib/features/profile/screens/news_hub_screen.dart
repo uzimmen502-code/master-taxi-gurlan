@@ -11,6 +11,7 @@ import '../../../services/push_navigation.dart' show PushNavigation;
 import '../../supermarket/screens/supermarket_home_screen.dart' show openSupermarketWith;
 import '../../supermarket/widgets/sm_delivery_code.dart' show SmGiftCodeScreen;
 import '../../../core/l10n/l10n_extension.dart';
+import '../../../core/navigation/tab_visibility.dart';
 import '../../../core/theme/ava_tokens.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../models/message_thread_group.dart';
@@ -104,6 +105,19 @@ class _NewsHubScreenState extends State<NewsHubScreen> {
     _bootstrap();
   }
 
+  /// Таб тирик сақланади (аудит H9, 2026-12-07): «Хабарлар» қайта танланганда бўлимлар яна «кўрилди» белгиланади
+  /// (аввал ҳар ташрифда экран янгидан яратилиб [_bootstrap] шуни қиларди). Ўзгариш бўлмаса — ёзув йўқ (K3).
+  bool _tabVisible = true;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible = TabVisibility.of(context);
+    if (visible == _tabVisible) return;
+    _tabVisible = visible;
+    if (visible && _started && _uid.length >= 9) unawaited(_markServerSeen());
+  }
+
   @override
   void dispose() {
     for (final s in _subs) {
@@ -151,15 +165,15 @@ class _NewsHubScreenState extends State<NewsHubScreen> {
     await _read.ensureBaseline(InboxFeed.orders, r == null ? now : (r.orders ?? never), fallback: now);
   }
 
+  /// Бир очилишда битта ёзув, фақат ўзгарган бўлса (аудит K3, 2026-12-07; аввал 3 та чақирув = 6–12 та
+  /// `users/{uid}` ёзуви, ҳар бири 2 та триггер ва бош саҳифа қайта қурилиши).
   Future<void> _markServerSeen() async {
     final users = _maybe<UserRepository>();
     if (users == null) return;
     try {
-      await users.markNewsRead(_uid);
-      await users.markMessagesRead(_uid);
-      await users.markOrderNewsRead(_uid);
+      await users.markInboxSeen(_uid);
     } catch (e) {
-      debugPrint('[Inbox] mark seen: $e');
+      debugPrint('[Inbox] INBOX_MARK_SEEN_FAILED: $e');
     }
   }
 

@@ -2,6 +2,8 @@
 // иккинчи экран каталогни қайта ўқимайди; бир вақтдаги юклашлар битта сўров; эскирган кеш — дарҳол кўрсатилади ва
 // орқа фонда янгиланади; жуда эски / пастга тортиб янгилаш — тўлиқ юклаш; бошқа API нусхаси кешни бўлишмайди.
 import 'package:ava_gurlan/features/supermarket/data/supermarket_repository.dart';
+import 'package:ava_gurlan/features/supermarket/domain/sm_offer.dart';
+import 'package:ava_gurlan/features/supermarket/domain/sm_taxonomy.dart';
 import 'package:ava_gurlan/features/supermarket/supermarket_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -16,6 +18,17 @@ class _GatedApi extends FakeSupermarketApi {
   Future<SmCatalogData> loadCatalog() async {
     if (gates.isNotEmpty) await gates.removeAt(0);
     return super.loadCatalog();
+  }
+}
+
+/// Сават таклифларини қайта ўқишлар ([SupermarketApi.loadOffersByIds]) ёзиб борилади.
+class _CountingApi extends FakeSupermarketApi {
+  final byIdsCalls = <List<String>>[];
+
+  @override
+  Future<List<SmOffer>> loadOffersByIds(List<String> ids, SmTaxonomy taxonomy) {
+    byIdsCalls.add(List.of(ids));
+    return super.loadOffersByIds(ids, taxonomy);
   }
 }
 
@@ -59,10 +72,10 @@ void main() {
     expect(api.catalogLoads, 1);
   });
 
-  test('эскирган кеш (2 дақиқадан эски): дарҳол кўрсатилади, кейин орқа фонда янгиланади', () async {
+  test('эскирган кеш (10 дақиқадан эски, аудит H2): дарҳол кўрсатилади, кейин орқа фонда янгиланади', () async {
     final api = FakeSupermarketApi();
     await SupermarketController(api: api).load();
-    SmCatalogCache.setAtForTest(DateTime.now().subtract(const Duration(minutes: 5)));
+    SmCatalogCache.setAtForTest(DateTime.now().subtract(const Duration(minutes: 11)));
     // Сервердаги каталог ўзгарди: энди битта таклиф.
     final fresh = smOffersFixture().first;
     api.catalogOffers = [fresh];
@@ -110,7 +123,7 @@ void main() {
 
     api.fail = false;
     await SupermarketController(api: api).load();
-    SmCatalogCache.setAtForTest(DateTime.now().subtract(const Duration(minutes: 5)));
+    SmCatalogCache.setAtForTest(DateTime.now().subtract(const Duration(minutes: 11)));
     api.fail = true;
     final d = SupermarketController(api: api);
     await d.load();
@@ -119,10 +132,75 @@ void main() {
     expect(d.offers.length, smOffersFixture().length, reason: 'янгилаш муваффақиятсиз — эски каталог қолди');
   });
 
+  group('аудит H2 (2026-12-07): бутун каталог 10 дақиқада бир марта, оралиқда фақат сават', () {
+    test('каталог 2..10 дақиқа: экранга қайтганда бутун каталог ЎҚИЛМАЙДИ, сават таклифлари янгиланади', () async {
+      final api = _CountingApi();
+      final c = SupermarketController(api: api);
+      await c.load();
+      final first = smOffersFixture().first;
+      c.addToCart(first.id, 1000);
+      SmCatalogCache.setAtForTest(DateTime.now().subtract(const Duration(minutes: 5)));
+      c.loadedAt = DateTime.now().subtract(const Duration(minutes: 5));
+      await c.refreshIfStale();
+      expect(api.catalogLoads, 1, reason: 'бутун каталог (2000 тагача) қайта ўқилмади');
+      expect(api.byIdsCalls, [
+        [first.id]
+      ], reason: 'фақат сават қаторлари');
+    });
+
+    test('сават бўш — қайтганда ҳеч нарса ўқилмайди', () async {
+      final api = _CountingApi();
+      final c = SupermarketController(api: api);
+      await c.load();
+      c.loadedAt = DateTime.now().subtract(const Duration(minutes: 5));
+      await c.refreshIfStale();
+      expect([api.catalogLoads, api.byIdsCalls.length], [1, 0]);
+    });
+
+    test('чегара: 2 дақиқадан янги — сават ҳам ўқилмайди; иккинчи қайтишда такрорланмайди', () async {
+      final api = _CountingApi();
+      final c = SupermarketController(api: api);
+      await c.load();
+      c.addToCart(smOffersFixture().first.id, 1000);
+      await c.refreshIfStale();
+      expect(api.byIdsCalls, isEmpty, reason: 'ҳозиргина юкланди');
+      c.loadedAt = DateTime.now().subtract(const Duration(minutes: 3));
+      await c.refreshIfStale();
+      await c.refreshIfStale();
+      expect(api.byIdsCalls, hasLength(1), reason: 'сават янгиланди — кейинги 2 дақиқа такрор йўқ');
+    });
+
+    test('каталог 10 дақиқадан эски — қайтганда тўлиқ юклаш (аввалгидек)', () async {
+      final api = _CountingApi();
+      final c = SupermarketController(api: api);
+      await c.load();
+      SmCatalogCache.setAtForTest(DateTime.now().subtract(const Duration(minutes: 11)));
+      c.loadedAt = DateTime.now().subtract(const Duration(minutes: 11));
+      await c.refreshIfStale();
+      await pumpEventQueue();
+      expect(api.catalogLoads, 2);
+    });
+
+    test('янги экран 2..10 дақиқалик кешдан: каталог қайта ўқилмайди, сават таклифлари янгиланади', () async {
+      final api = _CountingApi();
+      final a = SupermarketController(api: api);
+      await a.load();
+      a.addToCart(smOffersFixture().first.id, 1000);
+      await pumpEventQueue();
+      SmCatalogCache.setAtForTest(DateTime.now().subtract(const Duration(minutes: 5)));
+      final b = SupermarketController(api: api);
+      await b.load();
+      await pumpEventQueue();
+      expect(api.catalogLoads, 1);
+      expect(api.byIdsCalls, hasLength(1));
+      expect(SmCatalogCache.freshFor, const Duration(minutes: 10));
+    });
+  });
+
   test('орқа фондаги янгиланиш экран ёпилгандан кейин тугаса — хато йўқ', () async {
     final api = _GatedApi();
     await SupermarketController(api: api).load();
-    SmCatalogCache.setAtForTest(DateTime.now().subtract(const Duration(minutes: 5)));
+    SmCatalogCache.setAtForTest(DateTime.now().subtract(const Duration(minutes: 11)));
     final gate = Future<void>.delayed(const Duration(milliseconds: 20));
     api.gates.add(gate);
     final c = SupermarketController(api: api);

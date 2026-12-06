@@ -62,8 +62,12 @@ class SupermarketController extends ChangeNotifier {
   /// Охирги муваффақиятли юклаш вақти (эга 2026-12-03 «тузат»: нарх ва қолдиқ эскирмасин).
   DateTime? loadedAt;
 
-  /// Экранга қайтганда шундан эски бўлса — қайта ўқилади (ҳар қайтишда эмас: 37-банд, ўқишлар сони).
+  /// Экранга қайтганда шундан эски бўлса — САВАТ таклифлари (нарх/қолдиқ) қайта ўқилади; бутун каталог эса
+  /// [SmCatalogCache.freshFor] дан эски бўлгандагина (аудит H2, 2026-12-07; 37-банд, ўқишлар сони).
   static const staleAfter = Duration(minutes: 2);
+
+  /// Охирги сават янгиланиши (сават таклифлари [staleAfter] да бир марта).
+  DateTime? _cartRefreshedAt;
 
   Future<void> load({bool forceAccess = false}) async {
     loading = true;
@@ -92,7 +96,25 @@ class SupermarketController extends ChangeNotifier {
       _notify();
     }
     // Кутилмайди: `load()`ни кутаётган экран (масалан, кейинги экранга ўтиш) орқа фондаги янгиланишни кутиб қолмасин.
-    if (refreshAfter) unawaited(_refreshCatalogQuietly());
+    if (refreshAfter) {
+      unawaited(_refreshCatalogQuietly());
+    } else if (hit != null) {
+      // Каталог кешдан ва ҳали янги (аудит H2) — фақат сават нарх/қолдиғи, керак бўлса.
+      unawaited(_refreshCartIfDue());
+    }
+  }
+
+  /// Сават таклифлари охирги янгиланишдан (сават ёки бутун каталог) [staleAfter] ўтган бўлса — фақат улар
+  /// қайта ўқилади ([refreshCartOffers]). Сават бўш — ҳеч нарса.
+  Future<void> _refreshCartIfDue({DateTime? now}) async {
+    if (_disposed || cart.isEmpty) return;
+    final t = now ?? DateTime.now();
+    final a = _cartRefreshedAt;
+    final b = loadedAt;
+    final last = a == null ? b : (b == null || a.isAfter(b) ? a : b);
+    if (last != null && t.difference(last) < staleAfter) return;
+    _cartRefreshedAt = t;
+    await refreshCartOffers();
   }
 
   /// Эскирган кешдан очилгандан кейин: каталог жимгина қайта ўқилади (скелетсиз). Хато — кўрсатилгани қолади.
@@ -123,11 +145,17 @@ class SupermarketController extends ChangeNotifier {
   /// Пастга тортиб янгилаш (эга 2026-12-03): каталог + рухсат қайта ўқилади. Хато — эски маълумот қолади.
   Future<void> refresh() => load(forceAccess: true);
 
-  /// Экранга қайтганда: охирги юклаш [staleAfter] дан эски бўлса — жимгина қайта ўқиш.
+  /// Экранга қайтганда (аудит H2, 2026-12-07): каталог [SmCatalogCache.freshFor] дан эски бўлса — жимгина қайта
+  /// юклаш (аввалгидек); акс ҳолда [staleAfter] дан кейин фақат сават таклифлари (аввал шу ҳолда ҳам бутун каталог).
   Future<void> refreshIfStale() async {
+    if (loading) return;
     final at = loadedAt;
-    if (loading || (at != null && DateTime.now().difference(at) < staleAfter)) return;
-    await load();
+    final now = DateTime.now();
+    if (at == null || !SmCatalogCache.isFresh(at, now: now)) {
+      await load();
+      return;
+    }
+    await _refreshCartIfDue(now: now);
   }
 
   /// Расмийлаштиришдан олдин (эга 2026-12-03): сават таклифларининг ЖОРИЙ нарх/қолдиғи (фақат шу ҳужжатлар).
@@ -146,8 +174,10 @@ class SupermarketController extends ChangeNotifier {
       }
       // Ўчирилган таклиф ҳужжати сақланади (smDeleted → hidden) — «мавжуд эмас» бўлиб келади; ҳужжати йўқ бўлса —
       // эскиси қолади (сервер буюртмада барибир текширади).
+      if (_disposed) return changed;
       _setCatalog(taxonomy, next.values.toList());
-      notifyListeners();
+      _cartRefreshedAt = DateTime.now();
+      _notify();
       return changed;
     } catch (e) {
       debugPrint('[Supermarket] SM_CART_REFRESH_FAILED: $e');

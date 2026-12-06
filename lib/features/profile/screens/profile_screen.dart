@@ -2,6 +2,7 @@ import '../../relatives/widgets/family_prompt.dart' show FamilyLinksEntryTile;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -15,6 +16,7 @@ import '../../../core/utils/formatters.dart';
 import '../../../shared/widgets/driver_status_chip.dart';
 import '../../../shared/widgets/wallet_topup_ui.dart';
 import '../../../core/l10n/l10n_extension.dart';
+import '../../../core/navigation/tab_visibility.dart';
 import '../../../core/service_config_holder.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../repositories/driver_repository.dart';
@@ -39,6 +41,9 @@ import '../../../core/theme/app_theme.dart';
 // «Талаб ва таклифлар» бўлими (эга қарори, 2026-10-03).
 import '../../demand_offer/domain/canonical_id.dart';
 import '../../demand_offer/presentation/activity/demand_activity_entry.dart';
+
+/// Кабинет аватари (92 px доира) декод эни, px — 3x экран учун ҳам етарли (аудит H10).
+const int kProfileAvatarDecodeWidth = 300;
 
 /// Профил — аватар, манзил, фойдаланувчи маълумотлари, роль панеллари.
 /// Сотиш, хабарлар, чат, кошелёк — бош экран пастида (HomeBottomBar).
@@ -159,6 +164,21 @@ class _ProfileViewState extends State<_ProfileView> {
   void initState() {
     super.initState();
     if (!kIsWeb) unawaited(_probeWebSessions());
+  }
+
+  /// Кабинет таби тирик сақланади (аудит H9, 2026-12-07): қайта танланганда маълумот
+  /// [ProfileController.refreshAfter] дан эски бўлсагина қайта ўқилади (аввал ҳар ташрифда).
+  bool _tabVisible = true;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible = TabVisibility.of(context);
+    if (visible == _tabVisible) return;
+    _tabVisible = visible;
+    if (!visible) return;
+    final c = context.read<ProfileController>();
+    if (c.isStale()) unawaited(c.load());
   }
 
   Future<void> _probeWebSessions() async {
@@ -423,11 +443,15 @@ class _ProfileViewState extends State<_ProfileView> {
       }
     }
     if (c.photoUrl.isNotEmpty) {
-      // Тармоқ расми юкланмаса — синиқ белги эмас, бош ҳарф.
-      return Image.network(
-        c.photoUrl,
+      // Аудит H10 (2026-12-07): юкланаётганда бўш доира эмас — бош ҳарф; диск кеши (кейинги очилишда дарҳол);
+      // 92 px доира учун кичрайтириб декодланади. Юкланмаса — синиқ белги эмас, бош ҳарф.
+      return CachedNetworkImage(
+        imageUrl: c.photoUrl,
         fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => initial,
+        memCacheWidth: kProfileAvatarDecodeWidth,
+        fadeInDuration: Duration.zero,
+        placeholder: (_, __) => initial,
+        errorWidget: (_, __, ___) => initial,
       );
     }
     return initial;

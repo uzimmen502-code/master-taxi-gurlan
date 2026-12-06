@@ -430,15 +430,6 @@ class NewsRepository {
     return total;
   }
 
-  Future<int> _currentBroadcastSeq() async {
-    try {
-      final snap = await _db.collection('config').doc('home_news_badge').get();
-      return (snap.data()?['broadcastSeq'] as num?)?.toInt() ?? 0;
-    } catch (_) {
-      return 0;
-    }
-  }
-
   /// Бўлимлар бўйича охирги ўқиш вақти (`users/{id}`) — «Хабарлар» экрани
   /// ўқилди деб белгилашдан ОЛДИН бир марта олади (янги/ўқилганни ажратиш).
   Future<({DateTime? news, DateTime? messages, DateTime? orders})>
@@ -662,33 +653,111 @@ class NewsRepository {
         feed: NewsFeedKind.order,
       );
 
-  Future<void> markGeneralRead(String userId) async {
-    if (userId.isEmpty) return;
-    final seq = await _currentBroadcastSeq();
-    final patch = {
-      'lastNewsReadAt': FieldValue.serverTimestamp(),
-      'lastSeenBroadcastSeq': seq,
-    };
-    await _mergeToUserDocs(userId, patch);
+  /// «Хабарлар» очилди: уч бўлим «кўрилди» ва бош белги (`homeBadgePersonal`) — БИТТА ёзувда (аудит K3, 2026-12-07).
+  ///
+  /// Аввал ҳар очилишда 3 та кетма-кет чақирув (`markGeneralRead`, `markMessagesRead`, `markOrderNewsRead`; охирги
+  /// иккитаси белгини ҳам қайта ҳисоблаб ёзарди) канон + мерос алиас ҳужжатларига 6–10 та ёзув қиларди. `users/{id}`
+  /// га ҳар ёзув 2 та триггерни (`onUserShellRevived`, `onUserProfileReady`) ва бош саҳифанинг `users` оқимини
+  /// (бутун бош саҳифа қайта қурилиши) уйғотарди.
+  ///
+  /// Энди: ўқишлар (ҳужжат, `config/home_news_badge`, ўқилмаганлар сони, ёрдам чати) → [inboxSeenPatch] → фақат
+  /// ҳақиқатан ўзгарадиган майдонлар, фақат КАНОН ҳужжатга (бу майдонларни ўқийдиганлар — [fetchLastReadAt],
+  /// [watchUnreadTotal], [recomputeHomeBadgePersonal] — аввал канонни ўқийди; ёзилгач алиас ҳеч қачон ўқилмайди).
+  /// Ҳеч нарса ўзгармаса — ёзув йўқ. Қайтаради: ёзув бўлдими.
+  Future<bool> markInboxSeen(String userId) async {
+    final uid = canonicalPhoneId(userId);
+    if (uid.length < 9) return false;
+    final ref = _db.collection('users').doc(uid);
+    UserModel? user;
+    try {
+      final snap = await ref.get();
+      if (snap.exists) user = UserModel.fromDoc(snap);
+    } catch (e) {
+      // Ўқилмаса — ҳаммаси ёзилади (аввалги хатти-ҳаракат), хато ёзувда чиқади.
+      debugPrint('[News] INBOX_SEEN_USER_READ_FAILED: $e');
+    }
+    Future<int?> count(Future<int> Function() f) async {
+      try {
+        return await f();
+      } catch (e) {
+        debugPrint('[News] INBOX_SEEN_COUNT_FAILED: $e');
+        return null;
+      }
+    }
+
+    final r = await Future.wait<Object?>([
+      _broadcastSeqOrNull(),
+      count(() => countUnreadDialog(uid, user?.lastMessagesReadAt)),
+      count(() => countUnreadOrders(uid, user?.lastOrderNewsReadAt)),
+      _supportUnread(uid),
+    ]);
+    final patch = inboxSeenPatch(
+      user: user,
+      broadcastSeq: r[0] as int?,
+      unreadDialog: r[1] as int?,
+      unreadOrders: r[2] as int?,
+      supportUnread: r[3] as bool,
+    );
+    if (patch == null) return false;
+    await ref.set(patch, SetOptions(merge: true));
+    return true;
   }
 
-  Future<void> markOrderNewsRead(String userId) async {
-    if (userId.isEmpty) return;
-    final patch = {'lastOrderNewsReadAt': FieldValue.serverTimestamp()};
-    await _mergeToUserDocs(userId, patch);
-    await recomputeHomeBadgePersonal(userId);
+  /// [markInboxSeen] ёзуви (соф, тест учун). `null` — ҳеч нарса ўзгармайди, ёзув керак эмас.
+  ///
+  /// * Умумий янгиликлар: `lastSeenBroadcastSeq` сервер ҳисоблагичидан фарқ қилса (ёки ўқиш вақти йўқ) — вақт ва
+  ///   ҳисоблагич. Ҳисоблагич ўқилмаса ([broadcastSeq] `null`) — фақат вақт (аввал 0 ёзиларди ва бош белги ёлғон
+  ///   «999» бўлиши мумкин эди).
+  /// * Мурожаат / буюртма хабарлари: ўқилмагани бор, сони номаълум ёки ўқиш вақти йўқ — вақт.
+  /// * Бош белги: бўлимлар ўқилгач фақат ёрдам чатидаги жавоб қолади (`recomputeHomeBadgePersonal` билан бир хил
+  ///   ҳисоб) — қиймат фарқ қилса ёзилади.
+  @visibleForTesting
+  static Map<String, dynamic>? inboxSeenPatch({
+    required UserModel? user,
+    required int? broadcastSeq,
+    required int? unreadDialog,
+    required int? unreadOrders,
+    required bool supportUnread,
+  }) {
+    final patch = <String, dynamic>{};
+    final seqChanged = broadcastSeq != null && user?.lastSeenBroadcastSeq != broadcastSeq;
+    if (user?.lastNewsReadAt == null || seqChanged) {
+      patch['lastNewsReadAt'] = FieldValue.serverTimestamp();
+      if (broadcastSeq != null) patch['lastSeenBroadcastSeq'] = broadcastSeq;
+    }
+    if (user?.lastMessagesReadAt == null || unreadDialog != 0) {
+      patch['lastMessagesReadAt'] = FieldValue.serverTimestamp();
+    }
+    if (user?.lastOrderNewsReadAt == null || unreadOrders != 0) {
+      patch['lastOrderNewsReadAt'] = FieldValue.serverTimestamp();
+    }
+    final badge = supportUnread ? 1 : 0;
+    if (user?.homeBadgePersonal != badge) {
+      patch['homeBadgePersonal'] = badge;
+      patch['updatedAt'] = FieldValue.serverTimestamp();
+    }
+    return patch.isEmpty ? null : patch;
   }
 
-  Future<void> markMessagesRead(String userId) async {
-    if (userId.isEmpty) return;
-    final patch = {'lastMessagesReadAt': FieldValue.serverTimestamp()};
-    await _mergeToUserDocs(userId, patch);
-    // Support chat "lastFromAdmin" client markUserRead орқали тўғриланади;
-    // badge қайта ҳисобланади.
-    await recomputeHomeBadgePersonal(userId);
+  Future<int?> _broadcastSeqOrNull() async {
+    try {
+      final snap = await _db.collection('config').doc('home_news_badge').get();
+      return (snap.data()?['broadcastSeq'] as num?)?.toInt() ?? 0;
+    } catch (e) {
+      debugPrint('[News] INBOX_SEEN_SEQ_READ_FAILED: $e');
+      return null;
+    }
   }
 
-  Future<void> markAllRead(String userId) async => markGeneralRead(userId);
+  /// Ёрдам чатида ўқилмаган админ жавоби (`recomputeHomeBadgePersonal` билан бир хил; хато — йўқ).
+  Future<bool> _supportUnread(String uid) async {
+    try {
+      final chat = await _db.collection('support_chats').doc(uid).get();
+      return chat.exists && (chat.data()?['lastFromAdmin'] ?? false) == true;
+    } catch (_) {
+      return false;
+    }
+  }
 
   /// «Хабарлар»дан ўчирилган хабарлар (`users/{id}/dismissed_news`, ҳужжат id = `admin_news` id). Эга ўчирган хабар
   /// унинг БАРЧА қурилмасида кўринмайди; `admin_news` ҳужжатининг ўзи ўзгармайди (умумий хабар бошқаларга, буюртма
@@ -696,10 +765,22 @@ class NewsRepository {
   CollectionReference<Map<String, dynamic>> _dismissedCol(String userId) =>
       _db.collection('users').doc(canonicalPhoneId(userId)).collection('dismissed_news');
 
-  /// Ўчирилган хабар id'лари (жонли). Рухсат/тармоқ хатоси — бўш тўплам (рўйхат ишлайверади).
+  /// [watchDismissedIds] чегараси (аудит K3, 2026-12-07: аввал чексиз — кўп ўчирган фойдаланувчида ҳар очилишда
+  /// барча ҳужжатлар ўқиларди). Лента ойнаси ~150 хабар (умумий 50 + шахсий 100), буюртма гуруҳи ўчирилса унинг
+  /// барча хабарлари ёзилади — шунинг учун захира билан 500. Энг янгилари (`at` бўйича) — «AVA ёрдам» тарихини тозалаш
+  /// белгиси ([InboxHideKeys.supportChatClearedAt] энг охиргисини олади) доим ичида.
+  static const dismissedLimit = 500;
+
+  /// Ўчирилган хабар id'лари (жонли), энг янги [dismissedLimit] таси. Рухсат/тармоқ хатоси — бўш тўплам (рўйхат
+  /// ишлайверади). Ҳамма ҳужжатда `at` бор (rules: яратишда `at == request.time` мажбурий).
   Stream<Set<String>> watchDismissedIds(String userId) {
     if (canonicalPhoneId(userId).length < 9) return Stream.value(const <String>{});
-    return _dismissedCol(userId).snapshots().map((s) => {for (final d in s.docs) d.id}).handleError((Object _) {});
+    return _dismissedCol(userId)
+        .orderBy('at', descending: true)
+        .limit(dismissedLimit)
+        .snapshots()
+        .map((s) => {for (final d in s.docs) d.id})
+        .handleError((Object _) {});
   }
 
   /// Хабарларни ўз рўйхатидан ўчириш (идемпотент: такрор — шу ҳужжат қайта ёзилади). 450 тадан пакетлаб.

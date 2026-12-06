@@ -513,22 +513,11 @@ class UserRepository {
     }, SetOptions(merge: true));
   }
 
-  /// Умумий янгиликлар ўқилди.
-  Future<void> markNewsRead(String uid) async {
-    if (uid.isEmpty) return;
-    await NewsRepository(db: _db).markGeneralRead(uid);
-  }
-
-  /// Буюртма хабарлари ўқилди.
-  Future<void> markOrderNewsRead(String uid) async {
-    if (uid.isEmpty) return;
-    await NewsRepository(db: _db).markOrderNewsRead(uid);
-  }
-
-  /// «Хабарлар» таби (мурожаатлар) ўқилди.
-  Future<void> markMessagesRead(String uid) async {
-    if (uid.isEmpty) return;
-    await NewsRepository(db: _db).markMessagesRead(uid);
+  /// «Хабарлар» очилди — янгиликлар, мурожаатлар ва буюртма хабарлари «кўрилди» БИТТА ёзувда, фақат ўзгарган бўлса
+  /// ([NewsRepository.markInboxSeen], аудит K3 2026-12-07). Қайтаради: ёзув бўлдими.
+  Future<bool> markInboxSeen(String uid) async {
+    if (uid.isEmpty) return false;
+    return NewsRepository(db: _db).markInboxSeen(uid);
   }
 
   Future<void> saveCarInfo({
@@ -602,7 +591,23 @@ class UserRepository {
     try {
       final snap = await _col.doc(canonicalPhoneId(uid)).get();
       if (!snap.exists) return null;
-      final d = snap.data()!;
+      return carInfoFromData(snap.data()!);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// `users/{uid}` ни БИР марта ўқиш: модел ва хом майдонлар ([carInfoFromData] учун). Профил очилишида аввал шу
+  /// ҳужжат 3 марта ўқиларди — рол, машина, манзил (аудит H8, 2026-12-07). Ҳужжат йўқ — `null`; тармоқ хатоси — ташланади.
+  Future<({UserModel user, Map<String, dynamic> data})?> getWithData(String uid) async {
+    final snap = await _col.doc(uid).get();
+    if (!snap.exists) return null;
+    return (user: UserModel.fromDoc(snap), data: snap.data() ?? const <String, dynamic>{});
+  }
+
+  /// Машина маълумоти (`users/{uid}` майдонларидан). Ҳеч нарса йўқ ёки тури бузуқ — `null`.
+  static Map<String, String>? carInfoFromData(Map<String, dynamic> d) {
+    try {
       final model = d['carModel'] as String? ?? '';
       final color = d['carColor'] as String? ?? '';
       final plate = d['carPlate'] as String? ?? '';

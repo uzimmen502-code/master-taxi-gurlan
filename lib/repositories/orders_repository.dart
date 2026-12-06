@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 
 import '../core/service_config_holder.dart';
 import '../models/order_model.dart';
@@ -30,14 +31,46 @@ class OrdersRepository {
 
   /// Foydalanuvchining oxirgi buyurtmalari. Telefon turli formatda yozilishi
   /// mumkin bo'lgani uchun aliaslar bo'yicha qidiramiz.
+  ///
+  /// Bug (аудит H8, 2026-12-07). Symptom: «охирги» буюртмалар ўрнига тасодифий 20 таси. Root cause: `orderBy` йўқ эди —
+  /// Firestore [limit] ни ҳужжат id тартибида оларди, кейин клиент фақат ўша 20 тасини саралар эди. Fix: сервер
+  /// тартиби `createdAt desc` (индекс `orders (userPhone ASC, createdAt DESC)` — `firestore.indexes.json`да бор,
+  /// [recentByPhone] ҳам шуни ишлатади; `whereIn` тенглик каби шу индексни ишлатади). Индекс йўқ/қурилмоқда
+  /// (`failed-precondition`) — аввалги сўров + клиент саралаши (экран бузилмайди).
   Future<List<OrderModel>> recentByUser(
     List<String> phoneAliases, {
     int limit = 20,
   }) async {
     if (phoneAliases.isEmpty) return const [];
-    final snap =
-        await _col.where('userPhone', whereIn: phoneAliases).limit(limit).get();
-    final list = _visible(snap.docs);
+    final byUser = _col.where('userPhone', whereIn: phoneAliases);
+    final snap = await withIndexFallback(
+      () => byUser.orderBy('createdAt', descending: true).limit(limit).get(),
+      () => byUser.limit(limit).get(),
+      tag: 'ORDERS_RECENT_INDEX_MISSING',
+    );
+    return sortOrdersNewestFirst(_visible(snap.docs));
+  }
+
+  /// Тартибли сўров композит индекс талаб қилади; индекс йўқ/қурилмоқда (`failed-precondition`) бўлса — [fallback].
+  /// Бошқа хатолар юқорига чиқади (жим ютилмайди).
+  @visibleForTesting
+  static Future<T> withIndexFallback<T>(
+    Future<T> Function() ordered,
+    Future<T> Function() fallback, {
+    String tag = 'INDEX_MISSING',
+  }) async {
+    try {
+      return await ordered();
+    } on FirebaseException catch (e) {
+      if (e.code != 'failed-precondition') rethrow;
+      debugPrint('[Orders] $tag: fallback without orderBy');
+      return fallback();
+    }
+  }
+
+  /// Энг янгиси олдин; вақти йўқлари охирида (тест учун очиқ).
+  @visibleForTesting
+  static List<OrderModel> sortOrdersNewestFirst(List<OrderModel> list) {
     list.sort((a, b) {
       final at = a.createdAt;
       final bt = b.createdAt;

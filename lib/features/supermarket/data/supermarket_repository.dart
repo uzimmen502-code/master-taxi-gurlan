@@ -194,8 +194,11 @@ typedef SmCatalogData = ({SmTaxonomy taxonomy, List<SmOffer> offers});
 class SmCatalogCache {
   SmCatalogCache._();
 
-  /// Шундан янги — қайта ўқилмайди ([SupermarketController.staleAfter] билан бир хил).
-  static const freshFor = Duration(minutes: 2);
+  /// Шундан янги — БУТУН каталог (2000 тагача ҳужжат) қайта ўқилмайди. Аудит H2 (2026-12-07): аввал 2 дақиқа эди —
+  /// СМ экранига ҳар қайтишда 2 дақиқадан кейин бутун каталог қайта ўқиларди. Энди 10 дақиқа; оралиқда
+  /// ([SupermarketController.staleAfter] дан кейин) фақат САВАТ таклифлари янгиланади
+  /// ([SupermarketController.refreshCartOffers], ≤ 60 ҳужжат), расмийлаштиришдан олдин ҳам — пулга таъсир йўқ.
+  static const freshFor = Duration(minutes: 10);
 
   /// Шундан эски каталог экранни дарҳол очиш учун ҳам ишлатилмайди (скелет + тўлиқ юклаш).
   static const maxStale = Duration(minutes: 30);

@@ -47,6 +47,7 @@
     "test:orders-courier-rules": "node test/orders_courier_rules.test.js",
     "test:carpet-agro-courier-rules": "node test/carpet_agro_courier_rules.test.js",
     "test:notifications-rules": "node test/notifications_rules.test.js",
+    "test:user-notifications-cf": "firebase emulators:exec --only firestore --project demo-user-notif \"node test/user_notifications_cf.test.js\"",
     "test:birthdate-rules": "node test/birthdate_requests_rules.test.js",
     "test:device-bindings-rules": "node test/device_bindings_rules.test.js",
     "test:drivers-read-rules": "node test/drivers_read_rules.test.js",

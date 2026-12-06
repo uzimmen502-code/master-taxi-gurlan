@@ -284,6 +284,12 @@ const { attachDealChats } = require('./deal_chats');
 attachDealChats(exports, {
   functions, db, admin, callerPhone, canonicalUid, resolveFcmToken,
 });
+// «Бошқа фойдаланувчига push» — сервер муносабатни текширади (эга 2026-12-06): sendUserNotification → `notifications`
+// (мавжуд `onNotificationCreate` юборади). Клиентнинг тўғридан-тўғри ёзиши фақат эски APK учун (rules). `intercityPhoneMatch` — hoisted.
+const { attachUserNotifications } = require('./user_notifications');
+attachUserNotifications(exports, {
+  functions, db, admin, callerPhone, canonicalUid, phoneMatch: intercityPhoneMatch,
+});
 // Бизнес харитаси (2026-10-23, ega): объектни эгаси қўшади, админ фақат таҳрирлайди/ўчиради. Дарвоза — мижозда (`business_map` модули).
 const { attachBusinessDirectory } = require('./business_directory');
 attachBusinessDirectory(exports, {

@@ -24,6 +24,7 @@ const {
   assertSucceeds,
   assertFails,
 } = require('@firebase/rules-unit-testing');
+const {serverTimestamp} = require('firebase/firestore');
 
 const RULES_PATH = process.env.RULES_PATH ||
   path.join(__dirname, '..', '..', 'firestore.rules');
@@ -97,9 +98,9 @@ async function main() {
     return db.runTransaction(async (tx) => {
       const snap = await tx.get(viewRef);
       if (snap.exists) {
-        tx.update(viewRef, {viewedAt: new Date()});
+        tx.update(viewRef, {viewedAt: serverTimestamp()});
       } else {
-        tx.set(viewRef, {viewedAt: new Date()});
+        tx.set(viewRef, {viewedAt: serverTimestamp()});
       }
       tx.update(clipRef, {viewCount: 6});
       return true;
@@ -155,7 +156,15 @@ async function main() {
       'regressiya: view hujjatiga ortiqcha maydon yozilmaydi',
       () => assertFails(viewer.collection('tv_clips').doc(CLIP_ID)
           .collection('views').doc(VIEWER_PHONE)
-          .set({viewedAt: new Date(), extra: 1})));
+          .set({viewedAt: serverTimestamp(), extra: 1})));
+
+  // K1 (2026-12-07): `viewedAt` faqat server vaqti — `tv_clip_stats` 24 soat qoidasi shunga tayanadi.
+  await seed();
+  await check(
+      'regressiya: viewedAt mijoz soati bilan (serverTimestamp emas) yozilmaydi',
+      () => assertFails(viewer.collection('tv_clips').doc(CLIP_ID)
+          .collection('views').doc(VIEWER_PHONE)
+          .set({viewedAt: new Date()})));
 
   await seed();
   await check(

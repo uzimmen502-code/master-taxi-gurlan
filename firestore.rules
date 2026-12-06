@@ -711,6 +711,105 @@ service cloud.firestore {
           && tvClipPlaybackStatIncreasing('errors');
     }
 
+    // ── K1 (аудит, эга 2026-12-07): клип ҳисоблагичлари `tv_clip_stats/{clipId}`да ──
+    // `tv_clips/{id}`нинг ҳар ўзгариши 5 триггерни уйғотарди (иккитаси 4 GiB). Янги илова
+    // ҳисоблагични алоҳида ҳужжатга ёзади (триггерсиз); сервер уни кунда бир марта клипга
+    // йиғади (`functions/tv_clip_stats.js`). Юқоридаги `tvClip*CountOnly`/`tvClipPlaybackStatsOnly`
+    // — ЭСКИ иловалар (≤140) учун қолади; улар алмашгач олиб ташланади.
+    // Ҳар ёзув — битта гуруҳ ва ҳақиқий воқеага БОҒЛАНГАН: кўриш — шу ёзувдаги ўз `views` ҳужжати
+    // (24 соатда 1), лайк — ўз `likes` ҳужжатининг яратилиши/ўчирилиши, изоҳ — шу ёзувда
+    // яратилаётган ЯНГИ изоҳ ҳужжати. `create`да `resource == null` — олдинги қиймат 0.
+    function tvStatsPrev(name) {
+      return resource == null ? 0
+          : ((name in resource.data && resource.data[name] is int) ? resource.data[name] : 0);
+    }
+
+    function tvStatsChangedKeys() {
+      return resource == null ? request.resource.data.keys()
+          : request.resource.data.diff(resource.data).affectedKeys();
+    }
+
+    function tvStatsViewOk(clipId) {
+      let me = userDocIdFromPhoneToken();
+      let v = /databases/$(database)/documents/tv_clips/$(clipId)/views/$(me);
+      return tvStatsChangedKeys().hasOnly(['viewCount'])
+          && request.resource.data.viewCount is int
+          && request.resource.data.viewCount == tvStatsPrev('viewCount') + 1
+          && existsAfter(v)
+          && getAfter(v).data.get('viewedAt', null) == request.time
+          && (!exists(v)
+              || !(get(v).data.get('viewedAt', null) is timestamp)
+              || get(v).data.viewedAt <= request.time - duration.value(24, 'h'));
+    }
+
+    function tvStatsLikeOk(clipId) {
+      let me = userDocIdFromPhoneToken();
+      let l = /databases/$(database)/documents/tv_clips/$(clipId)/likes/$(me);
+      return tvStatsChangedKeys().hasOnly(['likeCount'])
+          && request.resource.data.likeCount is int
+          && ((request.resource.data.likeCount == tvStatsPrev('likeCount') + 1
+                  && !exists(l) && existsAfter(l))
+              || (request.resource.data.likeCount == tvStatsPrev('likeCount') - 1
+                  && exists(l) && !existsAfter(l)));
+    }
+
+    function tvStatsCommentOk(clipId) {
+      let d = request.resource.data;
+      return tvStatsChangedKeys().hasOnly(['commentCount', 'lastCommentId'])
+          && d.commentCount is int
+          && d.commentCount == tvStatsPrev('commentCount') + 1
+          && d.get('lastCommentId', '') is string
+          && d.get('lastCommentId', '').size() > 0
+          && d.get('lastCommentId', '').size() <= 64
+          && !exists(/databases/$(database)/documents/tv_clips/$(clipId)/comments/$(d.lastCommentId))
+          && existsAfter(/databases/$(database)/documents/tv_clips/$(clipId)/comments/$(d.lastCommentId));
+    }
+
+    function tvStatsPlaybackPrev(name) {
+      return (resource != null
+              && 'playbackStats' in resource.data
+              && resource.data.playbackStats is map
+              && name in resource.data.playbackStats
+              && resource.data.playbackStats[name] is int)
+          ? resource.data.playbackStats[name] : 0;
+    }
+
+    function tvStatsPlaybackIncreasing(name) {
+      return !(name in request.resource.data.playbackStats)
+          || (request.resource.data.playbackStats[name] is int
+              && request.resource.data.playbackStats[name] >= tvStatsPlaybackPrev(name));
+    }
+
+    // `tvClipPlaybackStatsOnly`нинг айни нусхаси (намуна, фақат ОШАДИ), stats ҳужжатида.
+    function tvStatsPlaybackOk() {
+      let p = request.resource.data.playbackStats;
+      return tvStatsChangedKeys().hasOnly(['playbackStats'])
+          && p is map
+          && p.keys().hasOnly([
+               'views', 'watchedMs', 'bufferMs', 'bufferEvents',
+               'firstFrameMsSum', 'firstFrameSamples', 'completedViews',
+               'skippedViews', 'errors', 'updatedAt'])
+          && p.get('updatedAt', request.time) == request.time
+          && tvStatsPlaybackIncreasing('views')
+          && tvStatsPlaybackIncreasing('watchedMs')
+          && tvStatsPlaybackIncreasing('bufferMs')
+          && tvStatsPlaybackIncreasing('bufferEvents')
+          && tvStatsPlaybackIncreasing('firstFrameMsSum')
+          && tvStatsPlaybackIncreasing('firstFrameSamples')
+          && tvStatsPlaybackIncreasing('completedViews')
+          && tvStatsPlaybackIncreasing('skippedViews')
+          && tvStatsPlaybackIncreasing('errors');
+    }
+
+    function tvStatsWriteOk(clipId) {
+      return isAuth()
+          && userDocIdFromPhoneToken() != ''
+          && (tvStatsViewOk(clipId)
+              || tvStatsLikeOk(clipId)
+              || tvStatsCommentOk(clipId)
+              || tvStatsPlaybackOk());
+    }
+
     function tvPublicProfileTotalViewCountNow() {
       return ('totalViewCount' in resource.data
               && resource.data.totalViewCount is int)
@@ -3885,6 +3984,30 @@ service cloud.firestore {
           || wholesaleProductVideoLinkOk();
       allow delete: if isAdmin() || wholesaleProductOwnerIsCaller();
     }
+    // K2 (аудит, эга 2026-12-07): кўришлар ҳисоблагичи — алоҳида ҳужжат. `wholesale_products`даги
+    // `views++` ҳар маҳсулот очилишида 2 триггерни уйғотарди (`wholesaleProductGeoSync`,
+    // `onWholesaleProductPromoWrite`). Эски иловалар (≤140) `wholesaleProductViewIncrementOk` билан
+    // эски майдонга ёзишда давом этади. Жами кўриш = маҳсулотдаги `views` + шу ҳужжатдаги `views`.
+    // Фақат фаол маҳсулот, фақат +1. Ўқиш — админ ва маҳсулот эгаси (ҳозир ўқувчи йўқ).
+    match /wholesale_product_stats/{productId} {
+      allow get: if isAdmin()
+          || (isAuth()
+              && exists(/databases/$(database)/documents/wholesale_products/$(productId))
+              && isOwner(get(/databases/$(database)/documents/wholesale_products/$(productId))
+                  .data.get('sellerId', '')));
+      allow list: if isAdmin();
+      allow create, update: if isAuth()
+          && (resource == null
+              ? request.resource.data.keys().hasOnly(['views'])
+              : request.resource.data.diff(resource.data).affectedKeys().hasOnly(['views']))
+          && request.resource.data.views is int
+          && request.resource.data.views
+              == (resource == null ? 0 : resource.data.get('views', 0)) + 1
+          && exists(/databases/$(database)/documents/wholesale_products/$(productId))
+          && get(/databases/$(database)/documents/wholesale_products/$(productId))
+              .data.get('status', '') == 'active';
+      allow delete: if isAdmin();
+    }
     // Qoldiq: faqat server (setWholesaleStock, buyurtma).
     match /wholesale_stock/{id} { allow read: if true; }
     match /wholesale_orders/{id} {
@@ -4826,15 +4949,31 @@ service cloud.firestore {
       match /views/{viewerId} {
         allow list: if isAdmin();
         allow get: if isAdmin() || phoneDocIdsMatch(userDocIdFromPhoneToken(), viewerId);
+        // `viewedAt` — фақат сервер вақти (K1, 2026-12-07): `tv_clip_stats` кўриш ҳисоблагичи шу
+        // ҳужжатнинг 24 соат қоидасига таянади — ўтган сана ёзиб чеклашни айланиб бўлмасин.
+        // Барча илова версиялари (2026-08-18 дан) `FieldValue.serverTimestamp()` юборади.
         allow create: if isAuth()
             && phoneDocIdsMatch(userDocIdFromPhoneToken(), viewerId)
-            && request.resource.data.keys().hasOnly(['viewedAt']);
+            && request.resource.data.keys().hasOnly(['viewedAt'])
+            && request.resource.data.viewedAt == request.time;
         allow update: if isAuth()
             && phoneDocIdsMatch(userDocIdFromPhoneToken(), viewerId)
             && request.resource.data.diff(resource.data).affectedKeys()
-                .hasOnly(['viewedAt']);
+                .hasOnly(['viewedAt'])
+            && request.resource.data.viewedAt == request.time;
         allow delete: if false;
       }
+    }
+
+    // K1 (аудит, эга 2026-12-07): клип ҳисоблагичлари (дельта) — триггерсиз коллекция.
+    // Ўқиш — ҳаммага (сонлар клипда ҳам очиқ). Ёзиш — фақат `tvStatsWriteOk` (бир гуруҳ, воқеага
+    // боғланган); янги ҳужжат фақат мавжуд клип учун. Ўчириш — админ (сервер Admin SDK билан).
+    match /tv_clip_stats/{clipId} {
+      allow read: if true;
+      allow create: if tvStatsWriteOk(clipId)
+          && exists(/databases/$(database)/documents/tv_clips/$(clipId));
+      allow update: if tvStatsWriteOk(clipId);
+      allow delete: if isAdmin();
     }
 
     // TV жойлаштирувчи исми — `users` оммавий эмас; роликдаги исм бўш бўлса шу ердан.

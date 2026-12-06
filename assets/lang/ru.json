@@ -660,6 +660,7 @@
   "home_ev_busy": "Занято",
   "home_ev_unknown": "Нет данных",
   "home_ev_nearby_radius": "В радиусе {n} км",
+  "home_ev_none_nearby": "В радиусе {n} км станций нет",
   "ev_mark_free": "Свободно",
   "ev_mark_busy": "Занято",
   "ev_occupancy_question": "Как сейчас?",

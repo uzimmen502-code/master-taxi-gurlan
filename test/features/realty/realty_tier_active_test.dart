@@ -257,18 +257,9 @@ void main() {
       expect(priceColor(), RealtyTabs.colorFor(RealtyTier.urgent));
     });
 
-    test('статик харита ранги: тугаган пуллик эълон рангни кўтармайди', () {
-      String url(List<RealtyListing> l) => realtyStaticMapUrl(
-          lat: 41.85, lng: 60.39, width: 400, height: 140, listings: l);
-      final plainHex = (RealtyTabs.colorFor(RealtyTier.plain).toARGB32() & 0xFFFFFF)
-          .toRadixString(16)
-          .padLeft(6, '0');
-      final urgentHex = (RealtyTabs.colorFor(RealtyTier.urgent).toARGB32() & 0xFFFFFF)
-          .toRadixString(16)
-          .padLeft(6, '0');
-      expect(url([_listing(tier: RealtyTier.urgent, tierUntil: past)]), contains('color=0x$plainHex'));
-      expect(url([_listing(tier: RealtyTier.urgent, tierUntil: future)]), contains('color=0x$urgentHex'));
-    });
+    // «Статик харита ранги: тугаган пуллик эълон рангни кўтармайди» — 2026-12-06 дан расм серверда
+    // тайёрланади (`districtStaticMapsDaily`): қоида ва ранг паритети
+    // functions/test/district_static_maps_pure.test.js да (realtyDisplayTier, REALTY_TIER_COLORS).
 
     testWidgets('муддати ўтган ёки ОДДИЙ — ном йўқ', (tester) async {
       await pump(tester, _listing(tier: RealtyTier.urgent, tierUntil: past));

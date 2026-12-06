@@ -1,33 +1,22 @@
 /**
- * `device_bindings` va `device_bindings_legacy` Firestore rules.
+ * `device_bindings`, `device_aliases`, `device_bindings_legacy` va `users.phoneVerified*` Firestore rules.
  *
- * Muammo: ikkalasida ham `read: if true` — 557 hujjat (2026-10-06 holati)
- * har kimga ochiq. Hujjat qurilma izi ↔ telefon raqami bog'lanishi, ya'ni
- * butun ro'yxatni yuklab olish mumkin edi.
+ * Tarix: avval `device_bindings` — `read: if true` (557 hujjat hammaga ochiq), keyin `get: if true` +
+ * `list: if isAdmin()`. Audit 2026-12-06: ID = XOM qurilma hash'i = «egalik isboti» — ro'yxatni ko'ra oladigan
+ * har bir xodim (dispatcher ham) checkDeviceBinding orqali istalgan raqamga (superadmin ham) token olardi.
  *
- * Nega `get` butunlay yopilmaydi: ilova qurilma bog'langanmi yo'qmi deb
- * O'Z hash'i bo'yicha BITTA hujjatni o'qiydi, va buni AUTH'DAN OLDIN
- * qiladi — `isDeviceBound()` / `getBinding()`
- * (lib/repositories/device_binding_repository.dart:90, :105). Telefon
- * tasdiqlashdan oldingi qadam. `isAuth()` talab qilinsa, onboarding
- * buziladi.
+ * Ega 2026-12-06 («розиман» a/b):
+ *   - `device_bindings`: hujjat ID = sha256 kalit (xom hash saqlanmaydi); `list` — HECH KIMGA (admin ro'yxati
+ *     `adminListDeviceBindings` callable orqali, niqoblangan); `get` — faqat kirgan EGASIGA (boglanishdagi raqam =
+ *     token raqami). «get auth'dan oldin kerak» degan taxmin tekshirildi — noto'g'ri: `isDeviceBound()` hech qachon
+ *     chaqirilmagan (git tarixi), yagona o'qish — profilda raqam almashtirish (kirilgan holat).
+ *   - `device_aliases`: klient umuman o'qimaydi (avval admin o'qirdi).
+ *   - `users.phoneVerified*` (Telegram «контакт улашиш» tasdig'i) — faqat server; egasi ham, admin ham yozolmaydi.
+ *   - `device_bindings_legacy`, `device_transfer_requests` admin o'qishi — o'zgarmagan (admin paneli nishoni).
  *
- * Yechim — Firestore'ning `get` va `list` ajratmasi:
- *   get  — ochiq (hash'ni biladigan qurilma o'zinikini o'qiydi)
- *   list — faqat admin (enumeratsiya yopiladi)
- *
- * Qoladigan xavf: kimdir biror qurilmaning hash'ini bilsa, o'sha bitta
- * bog'lanishni o'qiy oladi. Hash — qurilma xossalaridan olingan uzun
- * qiymat, taxmin qilib topilmaydi, va qurilmaning o'zi uni kalit sifatida
- * ishlatadi. Ro'yxatni yuklab olishdan ko'ra tubdan kichik xavf.
- *
- * `device_bindings_legacy` ni esa klient UMUMAN o'qimaydi — unga faqat bir
- * martalik migratsiya CF tegadi (functions/index.js:6475, :6492). Shuning
- * uchun u butunlay adminga yopiladi.
- *
- * Ishlatish: repo ildizidan
- *   firebase emulators:exec --only firestore --project demo-rules-test \
- *     "node functions/test/device_bindings_rules.test.js"
+ * Ishlatish: repo ildizidan (port > 15000):
+ *   firebase emulators:exec --only firestore --project demo-rules-test "node functions/test/device_bindings_rules.test.js"
+ *   Qurilgan (izohsiz) qoidalar bilan: $env:RULES_FILE='build/firestore_rules/firestore.rules'
  */
 'use strict';
 const path = require('path');
@@ -38,13 +27,15 @@ const {
   assertFails,
 } = require('@firebase/rules-unit-testing');
 
-const RULES_PATH = path.join(__dirname, '..', '..', 'firestore.rules');
+const RULES_PATH = process.env.RULES_FILE || path.join(__dirname, '..', '..', 'firestore.rules');
 const EMULATOR_HOST = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080';
 const [HOST, PORT] = EMULATOR_HOST.split(':');
 
 const ADMIN_PHONE = '998901112233';
+const DISPATCHER = '998901112244';
 const STRANGER = '998904445566';
-const HASH = 'a3f1c9e2b7d04856a3f1c9e2b7d04856a3f1c9e2b7d04856a3f1c9e2b7d04856';
+const OWNER = '998905556677';
+const KEY = 'a3f1c9e2b7d04856a3f1c9e2b7d04856a3f1c9e2b7d04856a3f1c9e2b7d04856';
 const LEGACY_ID = 'legacy_doc_1';
 
 async function main() {
@@ -76,11 +67,17 @@ async function main() {
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
     await db.collection('users').doc(ADMIN_PHONE).set({role: 'admin'});
-    await db.collection('device_bindings').doc(HASH).set({
-      phone: '998905556677', approved: true, updatedAt: new Date(),
+    await db.collection('users').doc(DISPATCHER).set({role: 'dispatcher'});
+    await db.collection('users').doc(OWNER).set({role: 'user', phone: OWNER, name: 'Owner'});
+    await db.collection('device_bindings').doc(KEY).set({
+      phone: OWNER, keyVersion: 2, deviceFingerprintHash: KEY, updatedAt: new Date(),
     });
+    await db.collection('device_aliases').doc(OWNER).set({phone: OWNER, deviceFingerprintHash: KEY, keyVersion: 2});
     await db.collection('device_bindings_legacy').doc(LEGACY_ID).set({
-      phone: '998905556677', updatedAt: new Date(),
+      phone: OWNER, updatedAt: new Date(),
+    });
+    await db.collection('device_transfer_requests').doc('r1').set({
+      phone: OWNER, channel: 'admin_review', status: 'pending', toHash: KEY, keyVersion: 2,
     });
   });
 
@@ -92,17 +89,33 @@ async function main() {
 
   const unauth = testEnv.unauthenticatedContext().firestore();
   const stranger = ctxFor(STRANGER).firestore();
+  const ownerDb = ctxFor(OWNER).firestore();
   const adminDb = ctxFor(ADMIN_PHONE).firestore();
+  const dispDb = ctxFor(DISPATCHER).firestore();
 
   const bindings = (db) => db.collection('device_bindings');
+  const aliases = (db) => db.collection('device_aliases');
   const legacy = (db) => db.collection('device_bindings_legacy');
+  const users = (db) => db.collection('users');
 
-  // ── Ilova oqimi: auth'dan OLDIN o'z hash'ini o'qish ─────────────────
+  // ── device_bindings: get — faqat egasi ───────────────────────────────
   await check(
-      'autentifikatsiyasiz O\'Z hash\'i bo\'yicha bitta hujjatni o\'qiydi (isDeviceBound)',
-      () => assertSucceeds(bindings(unauth).doc(HASH).get()));
+      'autentifikatsiyasiz bitta hujjatni ham o\'qiy OLMAYDI (kalitni bilsa ham)',
+      () => assertFails(bindings(unauth).doc(KEY).get()));
 
-  // ── Teshik: butun ro'yxatni yuklab olish ────────────────────────────
+  await check(
+      'begona (kirgan) foydalanuvchi boshqaning bog\'lanishini o\'qiy olmaydi',
+      () => assertFails(bindings(stranger).doc(KEY).get()));
+
+  await check(
+      'egasi (token raqami = bog\'lanish raqami) o\'z hujjatini o\'qiydi (profil: raqam almashtirish)',
+      () => assertSucceeds(bindings(ownerDb).doc(KEY).get()));
+
+  await check(
+      'mavjud bo\'lmagan ID — egasi ham o\'qiy olmaydi (resource null)',
+      () => assertFails(bindings(ownerDb).doc('f'.repeat(64)).get()));
+
+  // ── device_bindings: list — hech kimga ───────────────────────────────
   await check(
       'autentifikatsiyasiz RO\'YXATNI ola olmaydi',
       () => assertFails(bindings(unauth).limit(100).get()));
@@ -112,8 +125,16 @@ async function main() {
       () => assertFails(bindings(stranger).limit(100).get()));
 
   await check(
-      'admin ro\'yxatni oladi (users_devices_screen:405)',
-      () => assertSucceeds(bindings(adminDb).limit(100).get()));
+      'ADMIN ham ro\'yxatni ola OLMAYDI (adminListDeviceBindings callable orqali)',
+      () => assertFails(bindings(adminDb).limit(100).get()));
+
+  await check(
+      'DISPATCHER ro\'yxatni ola olmaydi',
+      () => assertFails(bindings(dispDb).limit(100).get()));
+
+  await check(
+      'egasi ham o\'z telefoni bo\'yicha ro\'yxat ola olmaydi',
+      () => assertFails(bindings(ownerDb).where('phone', '==', OWNER).get()));
 
   // ── Yozish hamon butunlay yopiq ─────────────────────────────────────
   await check(
@@ -121,14 +142,35 @@ async function main() {
       () => assertFails(bindings(unauth).doc('new_hash').set({phone: '998900000000'})));
 
   await check(
+      'egasi ham o\'z bog\'lanishini o\'zgartira olmaydi (faqat CF)',
+      () => assertFails(bindings(ownerDb).doc(KEY).update({phone: '998900000000'})));
+
+  await check(
       'admin ham bog\'lanishni o\'zgartira olmaydi (faqat CF)',
-      () => assertFails(bindings(adminDb).doc(HASH).update({phone: '998900000000'})));
+      () => assertFails(bindings(adminDb).doc(KEY).update({phone: '998900000000'})));
 
   await check(
       'admin ham o\'chira olmaydi',
-      () => assertFails(bindings(adminDb).doc(HASH).delete()));
+      () => assertFails(bindings(adminDb).doc(KEY).delete()));
 
-  // ── legacy — klient umuman o'qimaydi ────────────────────────────────
+  // ── device_aliases — klient umuman o'qimaydi ─────────────────────────
+  await check(
+      'alias: admin o\'qiy OLMAYDI (avval o\'qirdi — raqam → qurilma hash)',
+      () => assertFails(aliases(adminDb).doc(OWNER).get()));
+
+  await check(
+      'alias: dispatcher o\'qiy olmaydi',
+      () => assertFails(aliases(dispDb).doc(OWNER).get()));
+
+  await check(
+      'alias: egasi ham o\'qiy olmaydi',
+      () => assertFails(aliases(ownerDb).doc(OWNER).get()));
+
+  await check(
+      'alias: admin ro\'yxat ola olmaydi',
+      () => assertFails(aliases(adminDb).limit(10).get()));
+
+  // ── legacy — o'zgarmagan ─────────────────────────────────────────────
   await check(
       'legacy: autentifikatsiyasiz bitta hujjatni o\'qiy olmaydi',
       () => assertFails(legacy(unauth).doc(LEGACY_ID).get()));
@@ -144,6 +186,33 @@ async function main() {
   await check(
       'legacy: yozish yopiq',
       () => assertFails(legacy(adminDb).doc(LEGACY_ID).update({phone: 'x'})));
+
+  // ── device_transfer_requests — admin nishoni (o'zgarmagan) ───────────
+  await check(
+      'transfer so\'rovlari: admin o\'qiydi («Қурилма тасдиқлари» nishoni); hash\'lar endi kalit',
+      () => assertSucceeds(testEnv.authenticatedContext(`uid_${ADMIN_PHONE}`, {phone_number: '+' + ADMIN_PHONE})
+          .firestore().collection('device_transfer_requests').doc('r1').get()));
+
+  // ── users.phoneVerified* — faqat server ──────────────────────────────
+  await check(
+      'egasi o\'ziga phoneVerified: true yoza OLMAYDI',
+      () => assertFails(users(ownerDb).doc(OWNER).update({phoneVerified: true, phoneVerifiedPhone: OWNER})));
+
+  await check(
+      'egasi phoneVerifiedAt / phoneVerifiedMethod ni ham yoza olmaydi',
+      () => assertFails(users(ownerDb).doc(OWNER).update({phoneVerifiedMethod: 'telegram_contact'})));
+
+  await check(
+      'admin ham phoneVerified ni yoza olmaydi',
+      () => assertFails(users(adminDb).doc(OWNER).update({phoneVerified: true})));
+
+  await check(
+      'yangi hisob phoneVerified bilan YARATILMAYDI',
+      () => assertFails(users(stranger).doc(STRANGER).set({phone: STRANGER, phoneVerified: true})));
+
+  await check(
+      'regressiya: egasi oddiy profil maydonini (name) yangilay oladi',
+      () => assertSucceeds(users(ownerDb).doc(OWNER).update({name: 'Owner 2'})));
 
   await testEnv.cleanup();
 

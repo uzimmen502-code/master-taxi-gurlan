@@ -25,6 +25,8 @@
 const sm = require('./supermarket');
 const inc = require('./incentives');
 const { normalizeLang } = require('./notif_i18n');
+// Alias qurilma havolasi kalit (yangi) yoki xom (eski) bo'lishi mumkin — kalitga keltiriladi (2026-12-06).
+const deviceKeys = require('./device_binding_keys');
 
 const MODULE = 'family_links';
 const INVITES = 'family_invites';
@@ -282,7 +284,7 @@ function grantIdFor(programId, personKey, pairKey) {
 // ══════════════════════ CLOUD FUNCTIONS ══════════════════════
 
 function attachFamilyLinks(exportsObj, deps) {
-  const { functions, db, admin, callerPhone, canonicalUid, requireCallerRoles, notifyUserInApp } = deps;
+  const { functions, db, admin, callerPhone, canonicalUid, requireCallerRoles, notifyUserInApp, phoneGate } = deps;
   const HttpsError = functions.https.HttpsError;
   const FV = admin.firestore.FieldValue;
   const TS = admin.firestore.Timestamp;
@@ -341,6 +343,15 @@ function attachFamilyLinks(exportsObj, deps) {
     const user = await userDoc(personKey);
     if (!user) return { result: 'skip', code: 'NOT_ON_AVA' };
     if (!stageAllows(p0, personKey, user.data.districtId)) return { result: 'skip', code: 'NOT_IN_STAGE' };
+    // Ega 2026-12-06: darvoza yoqilgan bo'lsa bonus — faqat Telegram orqali tasdiqlangan raqamga. Bog'lanishning
+    // o'zi (oddiy foydalanish) davom etadi; bonus boshqa «skip» sabablari kabi berilmaydi.
+    if (phoneGate) {
+      const pv = await phoneGate.statusFor(personKey);
+      if (pv.gated && !pv.verified) {
+        log({ action: 'familyBonus', programId, result: 'skip', errorCode: 'PHONE_NOT_VERIFIED', userId: tail(personKey) });
+        return { result: 'skip', code: 'PHONE_NOT_VERIFIED' };
+      }
+    }
     const grantId = grantIdFor(programId, personKey, pairKey);
     const grantRef = db.collection('incentive_grants').doc(grantId);
     const stateRef = db.collection(STATE).doc(personKey);
@@ -357,11 +368,19 @@ function attachFamilyLinks(exportsObj, deps) {
         const cap = Number.isInteger(p.maxBonusLinks) ? p.maxBonusLinks : DEFAULT_MAX_BONUS_LINKS;
         const used = ss.exists && Number.isInteger((ss.data() || {}).relBonusCount) ? ss.data().relBonusCount : 0;
         if (used >= cap) return { result: 'skip', code: 'LIFETIME_CAP' };
-        const hash = as.exists ? String((as.data() || {}).deviceFingerprintHash || '').trim().toLowerCase() : '';
-        if (!FP_RE.test(hash)) return { result: 'skip', code: 'NO_DEVICE' };
-        claimRef = db.collection(DEVICE_CLAIMS).doc(`${RELATIVE_PROGRAM}_${hash}`);
-        const cs = await t.get(claimRef);
-        if (cs.exists && (cs.data() || {}).personKey !== personKey) return { result: 'skip', code: 'DEVICE_TAKEN' };
+        // «Битта қурилма — битта шахс»: қурилма КАЛИТИ бўйича (2026-12-06). Эски alias хом қийматда — калитга
+        // келтирилади; миграциягача эски (хом ID'ли) даъво ҳам текширилади (иккинчи бонус берилмасин).
+        const ad = as.exists ? (as.data() || {}) : {};
+        const devRef = deviceKeys.refFromStored(ad.deviceFingerprintHash, ad.keyVersion);
+        if (!devRef || !FP_RE.test(devRef.key)) return { result: 'skip', code: 'NO_DEVICE' };
+        claimRef = db.collection(DEVICE_CLAIMS).doc(`${RELATIVE_PROGRAM}_${devRef.key}`);
+        const claimSnaps = [await t.get(claimRef)];
+        if (devRef.legacy) {
+          claimSnaps.push(await t.get(db.collection(DEVICE_CLAIMS).doc(`${RELATIVE_PROGRAM}_${String(ad.deviceFingerprintHash).trim().toLowerCase()}`)));
+        }
+        if (claimSnaps.some((cs) => cs.exists && (cs.data() || {}).personKey !== personKey)) {
+          return { result: 'skip', code: 'DEVICE_TAKEN' };
+        }
       }
       const granted = Number.isSafeInteger((p.counters || {}).grantedAmount) ? p.counters.grantedAmount : 0;
       if (granted + p.amount > p.budgetTotal) return { result: 'skip', code: 'BUDGET_EXHAUSTED' };
@@ -369,7 +388,7 @@ function attachFamilyLinks(exportsObj, deps) {
       inc.applyRegionGrantInTx(t, rb, p.amount, FV);
       if (isRel) {
         t.set(stateRef, { relBonusCount: FV.increment(1), updatedAt: ts() }, { merge: true });
-        t.set(claimRef, { programId, personKey, updatedAt: ts() }, { merge: true });
+        t.set(claimRef, { programId, personKey, keyVersion: deviceKeys.KEY_VERSION, updatedAt: ts() }, { merge: true });
       }
       const buckets = { [BUCKET]: p.amount };
       t.create(grantRef, {
@@ -545,12 +564,17 @@ function attachFamilyLinks(exportsObj, deps) {
       bonus = {};
       for (const k of [x.fromKey, me]) {
         // Қариндош бонуси — фақат таклиф пайтида AVA'да йўқ бўлган одам билан жуфтликда (эга 2026-11-30, «розиман»).
-        try { bonus[k === me ? 'me' : 'other'] = (await grantFamilyBonus(programId, k, x.pairKey, { newUser: !x.toUid })).result; } catch (e) { bonus[k === me ? 'me' : 'other'] = 'error'; }
+        try {
+          const g = await grantFamilyBonus(programId, k, x.pairKey, { newUser: !x.toUid });
+          bonus[k === me ? 'me' : 'other'] = g.result;
+          if (k === me && g.code === 'PHONE_NOT_VERIFIED') bonus.meCode = g.code;
+        } catch (e) { bonus[k === me ? 'me' : 'other'] = 'error'; }
       }
       await notify(from, 'accepted', { name: displayName(meDoc) || x.name }, { source: 'family_link', dataType: 'family_link', screen: 'relatives' });
     }
     log({ action: `respond_${x.kind}`, result: out.result, userId: tail(me), bonus, duration: now() - started });
-    return { ok: true, result: out.result, bonus: bonus && bonus.me };
+    // `bonusCode` — qo'shimcha (eski klient e'tiborsiz): bonus raqam tasdiqlanmagani uchun berilmadi.
+    return { ok: true, result: out.result, bonus: bonus && bonus.me, ...(bonus && bonus.meCode ? { bonusCode: bonus.meCode } : {}) };
   }
 
   // ── Ажратиш (ҳар икки томон, исталган вақт; бонус қайтариб олинмайди, қайта берилмайди) ──

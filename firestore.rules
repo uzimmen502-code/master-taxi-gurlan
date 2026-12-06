@@ -49,7 +49,10 @@ service cloud.firestore {
             'incentiveBalance', 'incentiveUpdatedAt',
             // Суғурта муддати (car_insurance.js: insuranceSetMyExpiry / агент полиси, source 'ava') ва
             // Telegram ҳамён боғланиши (telegram_wallet_bot.js, бот тасдиқлайди) — фақат сервер (2026-11-28).
-            'carInsurance', 'telegramId', 'telegramUsername', 'telegramLinkedAt'
+            'carInsurance', 'telegramId', 'telegramUsername', 'telegramLinkedAt',
+            // Телефон эгалиги исботи (Telegram «контакт улашиш», эга 2026-12-06) — фақат сервер
+            // (phone_verification.js). Клиент ўзини «тасдиқланган» деб ёзиб бонус/пул ечиш дарвозасидан ўтмасин.
+            'phoneVerified', 'phoneVerifiedAt', 'phoneVerifiedMethod', 'phoneVerifiedPhone', 'phoneVerifiedTelegramId'
           ]);
     }
 
@@ -921,7 +924,8 @@ service cloud.firestore {
                'payoutKycVerified', 'security', 'treeComponentId',
                'deletion', 'deleted', 'deletedAt', 'revivedAt',
                'incentiveBalance', 'incentiveUpdatedAt',
-               'carInsurance', 'telegramId', 'telegramUsername', 'telegramLinkedAt'
+               'carInsurance', 'telegramId', 'telegramUsername', 'telegramLinkedAt',
+               'phoneVerified', 'phoneVerifiedAt', 'phoneVerifiedMethod', 'phoneVerifiedPhone', 'phoneVerifiedTelegramId'
              ])
           && (!('role' in request.resource.data) || request.resource.data.role == 'user');
 
@@ -1141,24 +1145,20 @@ service cloud.firestore {
     }
 
     match /device_bindings/{hash} {
-      // Аввал `read: if true` эди — яъни 557 та қурилма ↔ телефон
-      // боғланишининг бутун рўйхатини ҳар ким юклаб ола оларди.
+      // Эга 2026-12-06 («розиман» a/b): ҳужжат ID'си энди КАЛИТ = sha256(хом hash) (device_binding_keys.js);
+      // хом hash — қурилма «эгалиги» исботи, у сақланмайди. Аввал `get: if true` + `list: if isAdmin()`
+      // эди: ходим (dispatcher ҳам) рўйхатдан хом ID'ни олиб, checkDeviceBinding орқали ИСТАЛГАН рақамга
+      // (superadmin ҳам) token олар эди.
       //
-      // `get` очиқ қолади: илова қурилма боғланганми йўқми деб ЎЗ hash'и
-      // бўйича битта ҳужжатни ўқийди, ва буни AUTH'ДАН ОЛДИН қилади
-      // (`device_binding_repository.dart:90, :105` — телефон тасдиқлашдан
-      // олдинги қадам). `isAuth()` талаб қилинса onboarding бузилади.
-      //
-      // `list` эса фақат админга — энумерация ёпилади
-      // (`users_devices_screen.dart:405`).
-      //
-      // Қоладиган хавф: кимдир бирор қурилманинг hash'ини билса, ўша
-      // битта боғланишни ўқийди. Hash узун ва таxмин билан топилмайди,
-      // ва қурилманинг ўзи уни калит сифатида ишлатади.
+      // Аудит хулосаси «get auth'дан олдин керак» — текширилди, НОТЎҒРИ: `isDeviceBound()` ҳеч қачон
+      // чақирилмаган (git тарихи), ягона ўқиш `getBinding()` — профилда рақам алмаштириш (кирилган ҳолат).
+      // Шунинг учун `get` — фақат кирган ЭГАСИГА (боғланишдаги рақам = token рақами). Админ рўйхати —
+      // `adminListDeviceBindings` callable (ниқобланган, admin/superadmin, audit). Ёзиш — фақат CF.
       //
       // Тест: functions/test/device_bindings_rules.test.js
-      allow get: if true;
-      allow list: if isAdmin();
+      allow get: if isAuth() && phoneFromToken() != ''
+          && resource != null && resource.data.get('phone', '') == phoneFromToken();
+      allow list: if false;
       allow create, update, delete: if false;
     }
 
@@ -1198,7 +1198,9 @@ service cloud.firestore {
     }
 
     match /device_aliases/{phone} {
-      allow read: if isAdmin();
+      // Эга 2026-12-06: клиент умуман ўқимайди (аввал isAdmin — ходим рақам → қурилма hash'ини оларди).
+      // Ўқувчи фақат CF (Admin SDK). Тест: functions/test/device_bindings_rules.test.js
+      allow read: if false;
       allow create, update, delete: if false;
     }
 

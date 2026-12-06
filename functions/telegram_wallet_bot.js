@@ -12,6 +12,8 @@ const {
   parseDepositPayload, sanitizePendingAmount, makeCardChangeNotifier, cardLast4,
   withdrawBirthDateOk, WITHDRAW_BIRTH_DATE_CODE, WITHDRAW_BIRTH_DATE_MESSAGES,
 } = require('./wallet_topup_support');
+// Telefon tasdig'i bot matnlari (3 til), ega 2026-12-06.
+const { BOT_TEXTS: PHONE_BOT_TEXTS } = require('./phone_verification');
 
 const TOPUP_COL = 'wallet_topup_requests';
 const WITHDRAW_COL = 'wallet_withdraw_requests';
@@ -37,6 +39,8 @@ const REQUEST_TTL_MS = 24 * 60 * 60 * 1000;
 const LINK_ATTEMPTS_COL = 'telegram_link_attempts';
 const LINK_MAX_FAILS = 5;
 const LINK_FAIL_WINDOW_MS = 15 * 60 * 1000;
+/** `createTelegramLinkCode({purpose})` — raqamni tasdiqlash uchun bog'lash (ega 2026-12-06). */
+const PHONE_VERIFY_PURPOSE = 'phone_verify';
 
 /** Sirni vaqtga bog'liq bo'lmagan taqqoslash. */
 function safeEqual(a, b) {
@@ -61,6 +65,8 @@ function attachTelegramWalletBot(exports, deps) {
     notifyUserInApp,
     isIdentifiedUser,
     assertNotDeviceTrustLimited,
+    // Telefon tasdig'i (ega 2026-12-06, phone_verification.js): «контакт улашиш» → phoneVerified.
+    phoneGate,
   } = deps;
 
   // Бот токени ва webhook сири — Secret Manager'дан (`runWith({secrets})`
@@ -496,10 +502,14 @@ function attachTelegramWalletBot(exports, deps) {
     // эътиборсиз, боғлаш йўли бузилмайди.
     const pendingAmount = sanitizePendingAmount(
         data && data.amount, (await loadBotSettings()).maxTopUp);
+    // «Рақамни Telegram орқали тасдиқлаш» (эга 2026-12-06): мавжуд боғлаш йўли ўзи — боғлангач бот
+    // «Рақамни юбориш» (request_contact) тугмасини беради. Бошқа қиймат — эътиборсиз (одатий боғлаш).
+    const purpose = data && data.purpose === PHONE_VERIFY_PURPOSE ? PHONE_VERIFY_PURPOSE : '';
     await db.collection(CODE_COL).doc(code).set({
       uid,
       used: false,
       ...(pendingAmount ? { pendingTopUpAmount: pendingAmount } : {}),
+      ...(purpose ? { purpose } : {}),
       createdAt: admin.firestore.FieldValue.serverTimestamp(),
       expiresAt,
     });
@@ -510,6 +520,7 @@ function attachTelegramWalletBot(exports, deps) {
       expiresInSec: Math.floor(LINK_TTL_MS / 1000),
       botUsername: username || null,
       deepLink: username ? `https://t.me/${username}?start=link_${code}` : null,
+      ...(purpose ? { purpose } : {}),
     };
   });
 
@@ -547,6 +558,11 @@ function attachTelegramWalletBot(exports, deps) {
     }
     if (typeof assertNotDeviceTrustLimited === 'function') {
       await assertNotDeviceTrustLimited(uid);
+    }
+    // Ega 2026-12-06: darvoza yoqilsa pul yechish — faqat Telegram orqali tasdiqlangan raqam bilan
+    // (`PHONE_NOT_VERIFIED`; `message` lotincha «Pul…» — eski APK ham tushunarli ko'rsatadi).
+    if (phoneGate) {
+      await phoneGate.assertVerifiedFor(uid, 'requestWalletWithdraw', { variant: 'withdraw' });
     }
 
     const settings = await loadBotSettings();
@@ -1038,6 +1054,59 @@ function attachTelegramWalletBot(exports, deps) {
     return { ok: true, url, expiresInSec: 900 };
   });
 
+  // ─── Telefon raqamini tasdiqlash (ega 2026-12-06, phone_verification.js) ─
+  /** «Рақамни юбориш» — Telegram `request_contact` tugmasi (faqat O'Z raqamini yuboradi). */
+  async function askPhoneContact(chatId) {
+    const T = PHONE_BOT_TEXTS;
+    await tgSend(chatId, T.ask, {
+      reply_markup: {
+        keyboard: [[{ text: T.button, request_contact: true }]],
+        resize_keyboard: true,
+        one_time_keyboard: true,
+      },
+    });
+  }
+
+  /**
+   * `message.contact` → tasdiq (contact.user_id === from.id, raqam = bog'langan AVA hisob raqami).
+   * Javob 3 tilda; tugma yopiladi. Mantiq va idempotentlik — `phoneGate.markVerifiedByTelegram`.
+   */
+  async function handleContact(chatId, tgUser, contact) {
+    const T = PHONE_BOT_TEXTS;
+    const remove = { reply_markup: { remove_keyboard: true } };
+    if (!phoneGate) {
+      await tgSend(chatId, '⏸', remove);
+      return;
+    }
+    const linkedUid = await resolveUidByTelegram(tgUser.id);
+    const res = await phoneGate.markVerifiedByTelegram({ contact, fromId: tgUser.id, linkedUid: linkedUid || '' });
+    if (res.ok) {
+      await tgSend(chatId, res.duplicate ? T.already : T.ok, remove);
+      if (!res.duplicate) {
+        try {
+          await notifyUserInApp({
+            userId: res.uid,
+            title: '✅ Рақам тасдиқланди',
+            body: 'Рақамингиз Telegram орқали тасдиқланди.',
+            category: 'security',
+            source: 'phone_verification',
+            dataType: 'phone_verified',
+            screen: 'news',
+            extraNews: {
+              i18n: {
+                uz_Cyrl: { title: '✅ Рақам тасдиқланди', body: 'Рақамингиз Telegram орқали тасдиқланди.' },
+                uz_Latn: { title: '✅ Raqam tasdiqlandi', body: 'Raqamingiz Telegram orqali tasdiqlandi.' },
+                ru: { title: '✅ Номер подтверждён', body: 'Ваш номер подтверждён через Telegram.' },
+              },
+            },
+          });
+        } catch (_) { /* xabar asosiy oqimni buzmaydi */ }
+      }
+      return;
+    }
+    await tgSend(chatId, T[res.code] || T.CONTACT_NOT_OWN, remove);
+  }
+
   // ─── Bot command handlers ────────────────────────────────────────
   async function cmdStart(chatId, tgUser, startPayload) {
     const settings = await loadBotSettings();
@@ -1048,6 +1117,15 @@ function attachTelegramWalletBot(exports, deps) {
     if (startPayload && String(startPayload).startsWith('link_')) {
       const code = String(startPayload).slice(5);
       await cmdLink(chatId, tgUser, code);
+      return;
+    }
+    // Аллақачон боғланган фойдаланувчи: `?start=verify` — дарҳол «Рақамни юбориш».
+    if (startPayload && String(startPayload) === 'verify') {
+      if (!(await resolveUidByTelegram(tgUser.id))) {
+        await tgSend(chatId, PHONE_BOT_TEXTS.TELEGRAM_NOT_LINKED);
+        return;
+      }
+      await askPhoneContact(chatId);
       return;
     }
     // Иловадан суммали ҳавола: `deposit_150000` — сумма бот томонидан барибир
@@ -1079,6 +1157,7 @@ function attachTelegramWalletBot(exports, deps) {
         '/balance — баланс\n' +
         '/history — тариx\n' +
         '/status — охирги сўров\n' +
+        '/verify — рақамни тасдиқлаш\n' +
         '/cancel — бекор қилиш\n' +
         '/support — ёрдам');
   }
@@ -1146,7 +1225,7 @@ function attachTelegramWalletBot(exports, deps) {
         usedAt: admin.firestore.FieldValue.serverTimestamp(),
         telegramUserId: tgId,
       }, { merge: true });
-      return { uid, pendingAmount: Number(d.pendingTopUpAmount) || 0 };
+      return { uid, pendingAmount: Number(d.pendingTopUpAmount) || 0, purpose: String(d.purpose || '') };
     });
     if (res.fail) {
       await recordLinkFail(tgId, res.fail);
@@ -1195,6 +1274,12 @@ function attachTelegramWalletBot(exports, deps) {
     }, { merge: true });
     await batch.commit();
 
+    // «Рақамни Telegram орқали тасдиқлаш» (эга 2026-12-06): боғлангач — «Рақамни юбориш» тугмаси.
+    if (res.purpose === PHONE_VERIFY_PURPOSE) {
+      await tgSend(chatId, `✅ Боғланди: <code>+${uid}</code>`);
+      await askPhoneContact(chatId);
+      return;
+    }
     // Иловада сумма танланган бўлса — боғлангач дарҳол шу суммага сўров.
     if (res.pendingAmount > 0) {
       await tgSend(chatId, `✅ Боғланди: <code>+${uid}</code>`);
@@ -1479,6 +1564,15 @@ function attachTelegramWalletBot(exports, deps) {
           '⏳ Янги қурилма тасдиқланганига 24 соат бўлмади — пул ечиш вақтинча ёпиқ.');
       return;
     }
+    // Ilova bilan bir xil darvoza (ega 2026-12-06): tasdiqlanmagan raqam — avval «Рақамни юбориш».
+    if (phoneGate) {
+      const pv = await phoneGate.statusFor(uid);
+      if (pv.gated && !pv.verified) {
+        console.warn(JSON.stringify({ action: 'telegramWithdraw', result: 'refused', errorCode: 'PHONE_NOT_VERIFIED' }));
+        await askPhoneContact(chatId);
+        return;
+      }
+    }
 
     const ref = db.collection(WITHDRAW_COL).doc();
     await ref.set({
@@ -1625,6 +1719,9 @@ function attachTelegramWalletBot(exports, deps) {
         case '/support':
           await cmdSupport(chatId);
           break;
+        case '/verify':
+          await cmdStart(chatId, tgUser, 'verify');
+          break;
         case '/help':
           await cmdStart(chatId, tgUser, '');
           break;
@@ -1643,6 +1740,11 @@ function attachTelegramWalletBot(exports, deps) {
     const chatId = msg.chat.id;
     const tgUser = msg.from;
 
+    // «Рақамни юбориш» (request_contact) — телефон тасдиғи (эга 2026-12-06).
+    if (msg.contact) {
+      await handleContact(chatId, tgUser, msg.contact);
+      return;
+    }
     if (msg.photo && msg.photo.length) {
       await handleDepositReceipt(chatId, tgUser, msg.photo);
       return;

@@ -517,14 +517,24 @@ async function main() {
   await db.collection('users').doc(ATTACKER).set({ phone: ATTACKER, role: 'user' });
   await db.collection('users').doc(VICTIM).set({ phone: VICTIM, role: 'user' });
   const change = (hash, newPhone, ctx) => fns.changeDevicePhone.run({ deviceFingerprintHash: hash, newPhone }, ctx);
-  const aliasOf = async (p) => ((await db.collection('device_aliases').doc(p).get()).data() || {}).deviceFingerprintHash;
+  // 2026-12-06: saqlash ID'si = kalit (sha256(xom hash)); eski hujjat birinchi murojaatda kalitga ko'chadi.
+  const KEY = (raw) => require('../device_binding_keys').bindingKeyOf(raw);
+  const aliasOf = async (p) => {
+    const a = (await db.collection('device_aliases').doc(p).get()).data() || {};
+    if (!a.deviceFingerprintHash) return undefined;
+    return a.keyVersion === 2 ? a.deviceFingerprintHash : KEY(a.deviceFingerprintHash);
+  };
+  const bindingOf = async (raw) => {
+    const k = await db.collection('device_bindings').doc(KEY(raw)).get();
+    return k.exists ? k.data() : (await db.collection('device_bindings').doc(raw).get()).data();
+  };
   await check('P1 anonim sessiya — rad', async () => {
     await rejectsWith(change(H_ATT, VICTIM, ANON), 'permission-denied');
   });
   await check('P2 o\'z qurilmasini boshqa odamning (bog\'langan) raqamiga ko\'chira olmaydi', async () => {
     await rejectsWith(change(H_ATT, VICTIM, ctxOf(ATTACKER)), 'failed-precondition', 'PHONE_BOUND_OTHER_DEVICE');
-    assert.strictEqual(await aliasOf(VICTIM), H_VIC, 'jabrlanuvchi aliasi o\'zgarmadi');
-    assert.strictEqual((await db.collection('device_bindings').doc(H_ATT).get()).data().phone, ATTACKER);
+    assert.strictEqual(await aliasOf(VICTIM), KEY(H_VIC), 'jabrlanuvchi aliasi o\'zgarmadi');
+    assert.strictEqual((await bindingOf(H_ATT)).phone, ATTACKER);
   });
   await check('P3 boshqa odamning qurilmasini (hash) o\'zgartira olmaydi', async () => {
     await rejectsWith(change(H_VIC, FRESH, ctxOf(ATTACKER)), 'permission-denied', 'DEVICE_NOT_YOURS');
@@ -536,8 +546,8 @@ async function main() {
   await check('P5 qonuniy: o\'z qurilmasini bo\'sh raqamga ko\'chiradi', async () => {
     const r = await change(H_ATT, FRESH, ctxOf(ATTACKER));
     assert.strictEqual(r.ok, true);
-    assert.strictEqual((await db.collection('device_bindings').doc(H_ATT).get()).data().phone, FRESH);
-    assert.strictEqual(await aliasOf(FRESH), H_ATT);
+    assert.strictEqual((await bindingOf(H_ATT)).phone, FRESH);
+    assert.strictEqual(await aliasOf(FRESH), KEY(H_ATT));
     assert.strictEqual((await db.collection('device_aliases').doc(ATTACKER).get()).exists, false);
   });
 

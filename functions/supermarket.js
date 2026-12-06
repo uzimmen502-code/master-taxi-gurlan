@@ -3514,6 +3514,9 @@ function attachSupermarket(exportsObj, deps) {
     if (!data || data.accept !== true || data.offerVersion !== smPartners.PARTNER_OFFER_VERSION) {
       throw fail('failed-precondition', 'OFFER_VERSION_CHANGED', { offerVersion: smPartners.PARTNER_OFFER_VERSION });
     }
+    // Ega 2026-12-06: darvoza yoqilsa hamkor ro'yxati — faqat Telegram orqali tasdiqlangan raqam bilan
+    // (`PHONE_NOT_VERIFIED`, phone_verification.js). Darvoza o'chiq — o'zgarishsiz.
+    if (deps.phoneGate) await deps.phoneGate.assertVerifiedFor(uid, 'partnerRegisterSupermarket');
     const reg = trimDeep(data.registration);
     const taxSnap = await db.collection(TAXONOMY_DOC[0]).doc(TAXONOMY_DOC[1]).get();
     const v = smPartners.validateRegistration(reg, { departmentIds: departmentIdsOf(taxSnap.exists ? taxSnap.data() : null) });

@@ -55,6 +55,18 @@ async function clearEmulator() {
 }
 const get = async (p) => (await db.doc(p).get()).data();
 const H = (c) => c.repeat(64).slice(0, 64);
+// 2026-12-06 (ega, «розиман» b): saqlash ID'si = KALIT (sha256), xom hash saqlanmaydi; eski (xom ID'li) hujjat
+// birinchi murojaatda kalitga ko'chadi. Testlar qurilmani XOM hash bilan chaqiradi, saqlanganini kalit bilan tekshiradi.
+const deviceKeys = require('../device_binding_keys');
+const KEY = (raw) => deviceKeys.bindingKeyOf(raw);
+/** Bog'lanish hujjati: kalit ID (yangi/ko'chgan) yoki hali ko'chmagan eski xom ID. */
+const binding = async (raw) => (await get(`device_bindings/${KEY(raw)}`)) || (await get(`device_bindings/${raw}`));
+/** Alias qaysi qurilmani (kalit) ko'rsatadi — eski (xom) yoki yangi (kalit) ko'rinishdan. */
+const aliasKey = async (phone) => {
+  const a = await get(`device_aliases/${phone}`);
+  if (!a) return undefined;
+  return a.keyVersion === 2 ? a.deviceFingerprintHash : KEY(a.deviceFingerprintHash);
+};
 let ipSeq = 0;
 const anon = () => ({ rawRequest: { headers: { 'x-forwarded-for': `10.0.0.${(ipSeq += 1)}` }, ip: '127.0.0.1' } });
 const ctxOf = (p) => ({ auth: { uid: `uid_${p}`, token: { phone_number: `+${p}` } }, rawRequest: { headers: {} } });
@@ -105,10 +117,10 @@ async function main() {
     assert.strictEqual(r.customToken, undefined);
     assert.strictEqual(r.selfServeAvailable, true);
     assert.strictEqual(r.adminReviewAvailable, true);
-    assert.strictEqual((await get(`device_aliases/${A}`)).deviceFingerprintHash, H('a'));
-    assert.strictEqual(await get(`device_bindings/${H('b')}`), undefined);
+    assert.strictEqual(await aliasKey(A), KEY(H('a')));
+    assert.strictEqual(await binding(H('b')), undefined);
     const ev = await events(A);
-    assert.ok(ev.some((e) => e.action === 'attempt_new_device' && e.hashPrefix === H('b').slice(0, 12)));
+    assert.ok(ev.some((e) => e.action === 'attempt_new_device' && e.hashPrefix === KEY(H('b')).slice(0, 12)));
     const news = await db.collection('admin_news').where('targetUserId', '==', A).get();
     assert.ok(news.docs.some((d) => d.data().source === 'device_security' && d.data().i18n.ru), 'urinish haqida xabar (3 til)');
   });
@@ -120,7 +132,7 @@ async function main() {
     const r = await check_({ phone: B, deviceFingerprintHash: H('c'), fingerprint: FP() });
     assert.strictEqual(r.status, 'device_bound_other_phone');
     assert.strictEqual(r.customToken, undefined);
-    assert.strictEqual((await get(`device_bindings/${H('c')}`)).phone, A);
+    assert.strictEqual((await binding(H('c'))).phone, A);
   });
 
   await check('K3 yangi raqam + yangi qurilma → birinchi bog\'lash + token, audit first_bind', async () => {
@@ -128,7 +140,7 @@ async function main() {
     const r = await check_({ phone: N, deviceFingerprintHash: H('d'), fingerprint: FP() });
     assert.strictEqual(r.status, 'trusted_device');
     assert.ok(r.customToken);
-    assert.strictEqual((await get(`device_aliases/${N}`)).deviceFingerprintHash, H('d'));
+    assert.strictEqual(await aliasKey(N), KEY(H('d')));
     assert.ok((await events(N)).some((e) => e.action === 'first_bind' && e.method === 'fingerprint_first_bind'));
   });
 
@@ -158,7 +170,7 @@ async function main() {
     const r = await check_({ phone: A, deviceFingerprintHash: H('2'), fingerprint: FP({ firebaseInstallationId: 'fid_drift_00007', androidId: 'andr_drift_07', fingerprint: 'os-2' }) });
     assert.strictEqual(r.status, 'trusted_device');
     assert.ok(r.customToken);
-    assert.strictEqual((await get(`device_aliases/${A}`)).deviceFingerprintHash, H('2'));
+    assert.strictEqual(await aliasKey(A), KEY(H('2')));
     assert.ok((await events(A)).some((e) => e.action === 'same_install_drift'));
 
     const P = '998911000008';
@@ -235,9 +247,9 @@ async function main() {
     const ok = await fns.respondDeviceTransfer.run({ requestId: reqId, approve: true, deviceFingerprintHash: OLD }, ctxOf(A));
     assert.strictEqual(ok.status, 'approved');
     assert.strictEqual(ok.limitedUntilMs, 0, 'эга 12-02: 24 с чеклов ҳамма учун бекор');
-    assert.strictEqual((await get(`device_aliases/${A}`)).deviceFingerprintHash, NEW);
-    assert.strictEqual((await get(`device_bindings/${NEW}`)).verifiedMethod, 'peer_device_transfer');
-    assert.strictEqual((await get(`device_bindings/${OLD}`)).phone, '');
+    assert.strictEqual(await aliasKey(A), KEY(NEW));
+    assert.strictEqual((await binding(NEW)).verifiedMethod, 'peer_device_transfer');
+    assert.strictEqual((await binding(OLD)).phone, '');
     assert.strictEqual(((await get(`users/${A}`)).security || {}).deviceTrustMode, undefined, 'эга 12-02: чеклов йўқ');
     const st = await fns.getDeviceTransferStatus.run({ phone: A, deviceFingerprintHash: NEW, requestId: reqId }, anon());
     assert.strictEqual(st.status, 'approved');
@@ -245,7 +257,7 @@ async function main() {
     assert.ok(s.customToken);
     const ev = await events(A);
     assert.ok(ev.some((e) => e.action === 'peer_requested'));
-    assert.ok(ev.some((e) => e.action === 'peer_approved' && e.method === 'peer_device_transfer' && e.prevHashPrefix === OLD.slice(0, 12)));
+    assert.ok(ev.some((e) => e.action === 'peer_approved' && e.method === 'peer_device_transfer' && e.prevHashPrefix === KEY(OLD).slice(0, 12)));
   });
 
   await check('K7b qayta Ҳа (retry) — ikkinchi marta bog\'lamaydi (idempotent)', async () => {
@@ -265,7 +277,7 @@ async function main() {
     assert.strictEqual(no.sessionsRevoked, true);
     assert.ok(no.deniedUntilMs > Date.now() + 23 * 3600 * 1000);
     assert.deepStrictEqual(revoked, [`uid_${A}`]);
-    assert.ok(await get(`device_binding_denials/${A}__${BAD}`));
+    assert.ok(await get(`device_binding_denials/${A}__${KEY(BAD)}`));
     const adminNews = await db.collection('admin_news').where('targetUserId', '==', ADMIN).where('source', '==', 'device_security_admin').get();
     assert.ok(adminNews.size >= 1, 'adminlarga xabar');
     assert.ok((await events(A)).some((e) => e.action === 'peer_rejected' && e.revoked === true));
@@ -299,7 +311,7 @@ async function main() {
     const no = await fns.respondDeviceTransfer.run({ requestId: r.requestId, approve: false, deviceFingerprintHash: drifted, fingerprint: { ...P_FP, fingerprint: 'os-9' } }, ctxOf(P));
     assert.strictEqual(no.status, 'rejected');
     // alias joriy (siljigan) hash'ga tuzatildi → jim qayta kirish ishonchli
-    assert.strictEqual((await get(`device_aliases/${P}`)).deviceFingerprintHash, drifted);
+    assert.strictEqual(await aliasKey(P), KEY(drifted));
     const relogin = await check_({ phone: P, deviceFingerprintHash: drifted, fingerprint: P_FP });
     assert.strictEqual(relogin.status, 'trusted_device');
   });
@@ -324,7 +336,7 @@ async function main() {
     assert.strictEqual(it.name, 'Lost Phone');
     const ok = await fns.adminDecideDeviceApproval.run({ requestId: r.requestId, approve: true, identityCheck: 'pasport ko\'rildi' }, ctxOf(ADMIN));
     assert.strictEqual(ok.status, 'approved');
-    assert.strictEqual((await get(`device_aliases/${U}`)).deviceFingerprintHash, dev);
+    assert.strictEqual(await aliasKey(U), KEY(dev));
     assert.strictEqual(((await get(`users/${U}`)).security || {}).deviceTrustMode, undefined, 'эга 12-02: чеклов йўқ');
     const audit = await db.collection('admin_audit').where('requestId', '==', r.requestId).get();
     assert.strictEqual(audit.docs[0].data().kind, 'device_approval_approved');
@@ -500,16 +512,16 @@ async function main() {
     assert.strictEqual(r.status, 'trusted_device');
     assert.strictEqual(r.sameDeviceReinstall, true);
     assert.ok(r.customToken);
-    assert.strictEqual((await get(`device_aliases/${R}`)).deviceFingerprintHash, R_NEW);
-    assert.strictEqual((await get(`device_bindings/${R_NEW}`)).verifiedMethod, 'same_device_reinstall');
-    assert.strictEqual((await get(`device_bindings/${R_OLD}`)).phone, '');
+    assert.strictEqual(await aliasKey(R), KEY(R_NEW));
+    assert.strictEqual((await binding(R_NEW)).verifiedMethod, 'same_device_reinstall');
+    assert.strictEqual((await binding(R_OLD)).phone, '');
     const u = await get(`users/${R}`);
     assert.strictEqual((u.security || {}).deviceTrustMode, undefined, '24 s pul chiqimi bloki yo\'q');
     const ev = (await events(R)).filter((e) => e.action === 'same_device_reinstall');
     assert.strictEqual(ev.length, 1);
     assert.strictEqual(ev[0].method, 'same_device_reinstall');
     assert.strictEqual(ev[0].result, 'linked');
-    assert.strictEqual(ev[0].prevHashPrefix, R_OLD.slice(0, 12));
+    assert.strictEqual(ev[0].prevHashPrefix, KEY(R_OLD).slice(0, 12));
     assert.strictEqual(ev[0].note, undefined);
     const news = await reinstallNews(R);
     assert.strictEqual(news.length, 1);
@@ -548,7 +560,7 @@ async function main() {
       const r = await check_({ phone: p, deviceFingerprintHash: H(h2), fingerprint: { ...fp, firebaseInstallationId: `fid_adm_new_${p.slice(-2)}` } });
       assert.strictEqual(r.status, 'trusted_device', role);
       assert.ok(r.customToken, role);
-      assert.strictEqual((await get(`device_aliases/${p}`)).deviceFingerprintHash, H(h2));
+      assert.strictEqual(await aliasKey(p), KEY(H(h2)));
       assert.strictEqual(((await get(`users/${p}`)).security || {}).deviceTrustMode, undefined);
       const ev = (await events(p)).find((e) => e.action === 'same_device_reinstall');
       assert.ok(ev);
@@ -572,7 +584,7 @@ async function main() {
       // Brauzer (ega 2026-12-01): «tasdiq kerak» o'rniga darhol «faqat QR».
       assert.strictEqual(r.status, cur.platform === 'web' ? 'web_qr_only' : 'phone_bound_other_device', p);
       assert.strictEqual(r.customToken, undefined, p);
-      assert.strictEqual((await get(`device_aliases/${p}`)).deviceFingerprintHash, H(`a3${i}`), p);
+      assert.strictEqual(await aliasKey(p), KEY(H(`a3${i}`)), p);
       assert.ok(!(await events(p)).some((e) => e.action === 'same_device_reinstall'), p);
       assert.strictEqual((await reinstallNews(p)).length, 0, p);
     }
@@ -593,7 +605,7 @@ async function main() {
     assert.strictEqual(b2.status, 'blocked', 'qayta o\'rnatib blokni chetlab bo\'lmaydi');
     assert.strictEqual(b2.code, 'DEVICE_DENIED_24H');
     assert.strictEqual(b2.customToken, undefined);
-    assert.strictEqual((await get(`device_aliases/${D}`)).deviceFingerprintHash, H('a51'));
+    assert.strictEqual(await aliasKey(D), KEY(H('a51')));
     assert.strictEqual((await reinstallNews(D)).length, 0);
   });
 
@@ -605,8 +617,8 @@ async function main() {
     const r = await check_({ phone: O, deviceFingerprintHash: H('a62'), fingerprint: { ...fp, androidId: 'AP3A.240905.015', fingerprint: 'os-2' } });
     assert.strictEqual(r.status, 'trusted_device');
     assert.ok(r.customToken);
-    assert.strictEqual((await get(`device_aliases/${O}`)).deviceFingerprintHash, H('a62'));
-    assert.strictEqual((await get(`device_bindings/${H('a62')}`)).verifiedMethod, 'same_install_drift');
+    assert.strictEqual(await aliasKey(O), KEY(H('a62')));
+    assert.strictEqual((await binding(H('a62'))).verifiedMethod, 'same_install_drift');
   });
 
   await check('K22 teshik yopildi: bir xil model + proshivka (Build.ID teng), boshqa FID, ssaid yo\'q (eski APK/eski binding) → tasdiq kerak, token yo\'q', async () => {
@@ -616,7 +628,7 @@ async function main() {
     const r = await check_({ phone: T, deviceFingerprintHash: H('a64'), fingerprint: { ...victim, firebaseInstallationId: 'fid_attack_00032' } });
     assert.strictEqual(r.status, 'phone_bound_other_device');
     assert.strictEqual(r.customToken, undefined);
-    assert.strictEqual((await get(`device_aliases/${T}`)).deviceFingerprintHash, H('a63'));
+    assert.strictEqual(await aliasKey(T), KEY(H('a63')));
     // yangi APK'dagi begona telefon (o'z ssaid'i bilan) — ham o'tmaydi
     const r2 = await check_({ phone: T, deviceFingerprintHash: H('a65'), fingerprint: { ...victim, firebaseInstallationId: 'fid_attack_00033', ssaid: 'ss_attacker_phone' } });
     assert.strictEqual(r2.status, 'phone_bound_other_device');
@@ -629,12 +641,13 @@ async function main() {
     await seedBound(B, H('a66'), fp);
     const r = await check_({ phone: B, deviceFingerprintHash: H('a66'), fingerprint: { ...fp, ssaid: 'ss_real_b33_0001' } });
     assert.strictEqual(r.status, 'trusted_device');
-    const stored = (await get(`device_bindings/${H('a66')}`)).fingerprint;
-    assert.strictEqual(stored.ssaid, 'ss_real_b33_0001');
-    assert.strictEqual(stored.firebaseInstallationId, 'fid_backfill_033', 'qolgan maydonlar saqlanadi');
+    const stored = (await binding(H('a66'))).fingerprint;
+    // 2026-12-06: sirlar saqlashda himoyalangan (h1:) — xom qiymat yozilmaydi.
+    assert.strictEqual(stored.ssaid, deviceKeys.protectSecret('ssaid', 'ss_real_b33_0001'));
+    assert.strictEqual(stored.firebaseInstallationId, deviceKeys.protectSecret('firebaseInstallationId', 'fid_backfill_033'), 'qolgan maydonlar saqlanadi (himoyalangan)');
     // ikkinchi kirish boshqa ssaid bilan — ustiga yozilmaydi
     await check_({ phone: B, deviceFingerprintHash: H('a66'), fingerprint: { ...fp, ssaid: 'ss_other_xxxxxxx' } });
-    assert.strictEqual((await get(`device_bindings/${H('a66')}`)).fingerprint.ssaid, 'ss_real_b33_0001');
+    assert.strictEqual((await binding(H('a66'))).fingerprint.ssaid, deviceKeys.protectSecret('ssaid', 'ss_real_b33_0001'));
     // qayta o'rnatish (yangi FID, yangi Build.ID) — ssaid bilan taniladi
     const re = await check_({ phone: B, deviceFingerprintHash: H('a67'), fingerprint: { ...fp, androidId: 'BP1A.250305.019', firebaseInstallationId: 'fid_backfill_new', ssaid: 'ss_real_b33_0001' } });
     assert.strictEqual(re.status, 'trusted_device');
@@ -656,7 +669,7 @@ async function main() {
     await setMode('manual');
     const r2 = await check_({ phone: M, deviceFingerprintHash: H('a72'), fingerprint: fp });
     assert.strictEqual(r2.status, 'phone_bound_other_device');
-    assert.strictEqual((await get(`device_aliases/${M}`)).deviceFingerprintHash, H('a71'));
+    assert.strictEqual(await aliasKey(M), KEY(H('a71')));
   });
 
   await check('K25 Авто: шу модель + эски боғланиш (ssaid йўқ) + янгида ssaid → token, same_model_auto, сўров ёпилади, хабар', async () => {
@@ -670,11 +683,11 @@ async function main() {
     const r = await check_({ phone: A, deviceFingerprintHash: H('a74'), fingerprint: fp });
     assert.strictEqual(r.status, 'trusted_device', JSON.stringify(r));
     assert.ok(r.customToken);
-    assert.strictEqual((await get(`device_aliases/${A}`)).deviceFingerprintHash, H('a74'));
-    const b = await get(`device_bindings/${H('a74')}`);
+    assert.strictEqual(await aliasKey(A), KEY(H('a74')));
+    const b = await binding(H('a74'));
     assert.strictEqual(b.verifiedMethod, 'same_model_auto');
-    assert.strictEqual(b.fingerprint.ssaid, 'ss_real_a42_0001', 'кейинги қайта ўрнатиш қатъий қоида билан');
-    assert.ok((await events(A)).some((e) => e.action === 'same_model_auto' && e.prevHashPrefix === H('a73').slice(0, 12)));
+    assert.strictEqual(b.fingerprint.ssaid, deviceKeys.protectSecret('ssaid', 'ss_real_a42_0001'), 'кейинги қайта ўрнатиш қатъий қоида билан (ҳимояланган)');
+    assert.ok((await events(A)).some((e) => e.action === 'same_model_auto' && e.prevHashPrefix === KEY(H('a73')).slice(0, 12)));
     const rq = await get(`device_transfer_requests/${req.id}`);
     assert.strictEqual(rq.status, 'approved');
     assert.strictEqual(rq.resolution, 'same_model_auto');
@@ -695,7 +708,7 @@ async function main() {
       await seedBound(p, H(`b${i}1`), stored);
       const r = await check_({ phone: p, deviceFingerprintHash: H(`b${i}2`), fingerprint: cur });
       assert.strictEqual(r.status, 'phone_bound_other_device', p);
-      assert.strictEqual((await get(`device_aliases/${p}`)).deviceFingerprintHash, H(`b${i}1`), p);
+      assert.strictEqual(await aliasKey(p), KEY(H(`b${i}1`)), p);
     }
     const P = '998988000046';
     await seedBound(P, H('b41'), LEGACY('fid_b46_old_0001'), 'admin');
@@ -709,7 +722,7 @@ async function main() {
     });
     const rd = await check_({ phone: D, deviceFingerprintHash: H('b52'), fingerprint: { ...LEGACY('fid_b47_new_0001'), ssaid: 'ss_real_b47_0001' } });
     assert.strictEqual(rd.status, 'phone_bound_other_device', 'эгаси «Йўқ» деган — қўлда');
-    assert.strictEqual((await get(`device_aliases/${D}`)).deviceFingerprintHash, H('b51'));
+    assert.strictEqual(await aliasKey(D), KEY(H('b51')));
     await setMode('manual');
   });
 
@@ -745,7 +758,7 @@ async function main() {
     assert.strictEqual(r.code, 'WEB_QR_ONLY');
     assert.ok(r.messages && r.messages.uz_Cyrl && r.messages.uz_Latn && r.messages.ru, '3 til');
     assert.strictEqual(r.customToken, undefined);
-    assert.strictEqual(await get(`device_bindings/${H('e91')}`), undefined);
+    assert.strictEqual(await binding(H('e91')), undefined);
     assert.strictEqual(await get(`device_aliases/${N}`), undefined);
   });
 
@@ -754,7 +767,7 @@ async function main() {
     await seedBound(A, H('f2a'));
     const r = await check_({ phone: A, deviceFingerprintHash: H('f2b'), fingerprint: WEB() });
     assert.strictEqual(r.status, 'web_qr_only');
-    assert.strictEqual((await get(`device_aliases/${A}`)).deviceFingerprintHash, H('f2a'));
+    assert.strictEqual(await aliasKey(A), KEY(H('f2a')));
   });
 
   await check('W3 telefon (android) oqimi o\'zgarmagan: bog\'langan qurilma → trusted token', async () => {
@@ -790,8 +803,8 @@ async function main() {
     const adm = await mk('admin_review');
     await assert.rejects(fns.adminDecideDeviceApproval.run({ requestId: adm, approve: true }, ctxOf(ADMIN)),
       expectCode('failed-precondition', 'WEB_QR_ONLY'));
-    assert.strictEqual((await get(`device_aliases/${A}`)).deviceFingerprintHash, H('f5a'));
-    assert.strictEqual(await get(`device_bindings/${H('f5b')}`), undefined);
+    assert.strictEqual(await aliasKey(A), KEY(H('f5a')));
+    assert.strictEqual(await binding(H('f5b')), undefined);
     const no = await fns.adminDecideDeviceApproval.run({ requestId: adm, approve: false }, ctxOf(ADMIN));
     assert.strictEqual(no.status, 'rejected');
   });
@@ -809,9 +822,9 @@ async function main() {
     assert.strictEqual(rq.status, 'pending');
     const ok = await fns.adminDecideDeviceApproval.run({ requestId: rq.requestId, approve: true }, ctxOf(ADMIN));
     assert.strictEqual(ok.status, 'approved');
-    assert.strictEqual((await get(`device_aliases/${A}`)).deviceFingerprintHash, H('f6d'));
-    assert.strictEqual((await get(`device_bindings/${H('f6d')}`)).phone, A);
-    assert.strictEqual((await get(`device_bindings/${H('f6e')}`)).phone, '', 'brauzer bog\'lanishi bo\'shatildi');
+    assert.strictEqual(await aliasKey(A), KEY(H('f6d')));
+    assert.strictEqual((await binding(H('f6d'))).phone, A);
+    assert.strictEqual((await binding(H('f6e'))).phone, '', 'brauzer bog\'lanishi bo\'shatildi');
   });
 
   await check('W7 admin qo\'lda bog\'lash ham brauzer barmoq izli qurilmani bog\'lamaydi', async () => {
@@ -832,8 +845,8 @@ async function main() {
     const r = await fns.requestDeviceAdminReview.run({ phone: A, deviceFingerprintHash: H('f8d'), fingerprint: FP(), note: 'qr_make_main' }, ctxOf(A));
     assert.strictEqual(r.status, 'already_bound');
     assert.strictEqual(r.autoBound, true);
-    assert.strictEqual((await get(`device_aliases/${A}`)).deviceFingerprintHash, H('f8d'));
-    assert.strictEqual((await get(`device_bindings/${H('f8e')}`)).phone, '', 'браузер бўшатилди');
+    assert.strictEqual(await aliasKey(A), KEY(H('f8d')));
+    assert.strictEqual((await binding(H('f8e'))).phone, '', 'браузер бўшатилди');
     assert.strictEqual((await get(`device_transfer_requests/${old.requestId}`)).status, 'cancelled');
     assert.strictEqual(((await get(`users/${A}`)).security || {}).deviceTrustMode, undefined, 'эга 12-02: чеклов йўқ');
     assert.ok((await events(A)).some((e) => e.action === 'make_main_auto'));
@@ -848,10 +861,10 @@ async function main() {
     await seedBound(B, H('f9c'), WEB());
     const r = await fns.requestDeviceAdminReview.run({ phone: A, deviceFingerprintHash: H('f9b'), fingerprint: FP({ firebaseInstallationId: 'fid_w9_000001' }) }, ctxOf(A));
     assert.strictEqual(r.status, 'pending');
-    assert.strictEqual((await get(`device_aliases/${A}`)).deviceFingerprintHash, H('f9a'));
+    assert.strictEqual(await aliasKey(A), KEY(H('f9a')));
     const x = await fns.requestDeviceAdminReview.run({ phone: B, deviceFingerprintHash: H('f9d'), fingerprint: FP({ firebaseInstallationId: 'fid_w9_000002' }) }, ctxOf(A));
     assert.strictEqual(x.status, 'pending', 'бошқа рақам сессияси автомат қила олмайди');
-    assert.strictEqual((await get(`device_aliases/${B}`)).deviceFingerprintHash, H('f9c'));
+    assert.strictEqual(await aliasKey(B), KEY(H('f9c')));
     const C = '998977100011';
     await seedBound(C, H('f9e'));
     const n = await fns.requestDeviceAdminReview.run({ phone: C, deviceFingerprintHash: H('f9f'), fingerprint: FP({ firebaseInstallationId: 'fid_w9_000003' }), autoOnly: true }, ctxOf(C));

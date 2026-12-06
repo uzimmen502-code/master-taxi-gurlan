@@ -18,6 +18,8 @@
 
 const crypto = require('crypto');
 const { PANEL_ROLES } = require('./admin_pin');
+// Kalit/sir himoyasi (ega 2026-12-06): saqlangan FID/ssaid/hardwareId — `h1:` ko'rinishida.
+const deviceKeys = require('./device_binding_keys');
 
 const DEVICE_SEC = Object.freeze({
   // FAVQULODDA QAYTARISH (rollback): true bo'lsa `settings/app.deviceBindingAutoApprove === true`
@@ -173,18 +175,21 @@ function sameInstall(stored, current) {
   if (platform !== 'android' && platform !== 'ios') return false;
   const storedPlatform = fpStr(stored, 'platform').toLowerCase();
   if (storedPlatform && storedPlatform !== platform) return false;
-  const fidA = fpStr(stored, 'firebaseInstallationId');
-  if (fidA.length < 10 || fidA !== fpStr(current, 'firebaseInstallationId')) return false;
+  // Saqlangan sir `h1:` (himoyalangan, 2026-12-06) yoki eski xom bo'lishi mumkin — `secretMatches`.
+  // Uzunlik sharti KLIENT (xom) qiymatida: teng bo'lishi shart, demak saqlangani ham shu uzunlikda.
+  const fidB = fpStr(current, 'firebaseInstallationId');
+  if (fidB.length < 10
+      || !deviceKeys.secretMatches('firebaseInstallationId', fpStr(stored, 'firebaseInstallationId'), fidB)) return false;
   if (platform === 'ios') {
-    const hwA = fpStr(stored, 'hardwareId');
-    if (hwA.length < 6 || hwA !== fpStr(current, 'hardwareId')) return false;
+    const hwB = fpStr(current, 'hardwareId');
+    if (hwB.length < 6 || !deviceKeys.secretMatches('hardwareId', fpStr(stored, 'hardwareId'), hwB)) return false;
   } else {
     // Android: klient `androidId` maydoniga aslida Build.ID (proshivka raqami) yozadi — OS yangilanishida
     // o'zgaradi (2026-12-03 …6333 hodisasi), shuning uchun bu yerda SOLISHTIRILMAYDI. O'rnatma = FID.
     // Ikkala tomonda haqiqiy ANDROID_ID (`ssaid`) bo'lsa — u ham teng bo'lishi shart.
-    const sA = fpStr(stored, 'ssaid').toLowerCase();
-    const sB = fpStr(current, 'ssaid').toLowerCase();
-    if (sA && sB && sA !== sB) return false;
+    const sA = fpStr(stored, 'ssaid');
+    const sB = fpStr(current, 'ssaid');
+    if (sA && sB && !deviceKeys.secretMatches('ssaid', sA, sB)) return false;
   }
   return fpStr(stored, 'model') === fpStr(current, 'model')
     && fpStr(stored, 'brand') === fpStr(current, 'brand');
@@ -209,8 +214,10 @@ const NON_UNIQUE_ANDROID_IDS = new Set(['9774d56d682e549c']);
 function sameDeviceReinstall(stored, current) {
   const low = (m, k) => fpStr(m, k).toLowerCase();
   if (low(current, 'platform') !== 'android' || low(stored, 'platform') !== 'android') return false;
-  const aid = low(stored, 'ssaid');
-  if (aid.length < 8 || NON_UNIQUE_ANDROID_IDS.has(aid) || aid !== low(current, 'ssaid')) return false;
+  // Shartlar KLIENT (xom) ssaid'da; saqlangani `h1:` bo'lishi mumkin — `secretMatches` (2026-12-06).
+  const aid = low(current, 'ssaid');
+  if (aid.length < 8 || NON_UNIQUE_ANDROID_IDS.has(aid)
+      || !deviceKeys.secretMatches('ssaid', fpStr(stored, 'ssaid'), aid)) return false;
   for (const k of ['brand', 'model', 'device', 'product']) {
     const v = low(stored, k);
     if (!v || v !== low(current, k)) return false;
@@ -458,6 +465,20 @@ function makeDeviceSecurity({ db, admin, functions, canonicalUid, notifyUserInAp
   }
 
   /**
+   * Bir nechta ID bo'yicha (2026-12-06 o'tish davri: yangi blok — kalit bilan, migratsiyadan oldingi
+   * blok — eski xom ID bilan). Birinchi faol blok qaytadi.
+   */
+  async function getDenialAny(phone, hashes, nowMs = Date.now()) {
+    let last = { blocked: false, untilMs: 0 };
+    for (const h of [...new Set((hashes || []).filter(Boolean))]) {
+      const d = await getDenial(phone, h, nowMs);
+      if (d.blocked) return d;
+      if (d.untilMs > last.untilMs) last = d;
+    }
+    return last;
+  }
+
+  /**
    * «Йўқ» bloki qayta o'rnatishdan keyin ham ishlasin: denial hash bo'yicha, qayta o'rnatish esa
    * yangi hash beradi. Shu raqamning faol denial'lari → rad etilgan so'rovning `toFingerprint`i
    * shu qurilma bo'lsa (sameDeviceReinstall) — blok. Odatda 0 hujjat (arzon).
@@ -490,9 +511,14 @@ function makeDeviceSecurity({ db, admin, functions, canonicalUid, notifyUserInAp
       .where('status', '==', 'pending')
       .limit(20)
       .get();
+    // `hash` — kalit (2026-12-06); eski so'rovdagi `toHash` xom bo'lishi mumkin — kalitga keltiriladi.
+    const toKeyOf = (x) => {
+      const r = deviceKeys.refFromStored(x.toHash, x.keyVersion);
+      return r ? r.key : '';
+    };
     const mine = snap.docs.filter((d) => {
       const x = d.data() || {};
-      return String(x.toHash || '').toLowerCase() === hash
+      return toKeyOf(x) === hash
         || sameDeviceReinstall(x.toFingerprint, fingerprint);
     });
     if (!mine.length) return [];
@@ -502,7 +528,7 @@ function makeDeviceSecurity({ db, admin, functions, canonicalUid, notifyUserInAp
       for (const s of snaps) {
         const x = s.data() || {};
         if (!s.exists || x.status !== 'pending') continue;
-        const status = String(x.toHash || '').toLowerCase() === hash ? 'approved' : 'cancelled';
+        const status = toKeyOf(x) === hash ? 'approved' : 'cancelled';
         tx.set(s.ref, {
           status,
           resolution,
@@ -519,6 +545,8 @@ function makeDeviceSecurity({ db, admin, functions, canonicalUid, notifyUserInAp
     const untilMs = nowMs + DEVICE_SEC.DENIAL_MS;
     await db.collection(COL.DENIALS).doc(denialDocId(phone, hash)).set({
       phone,
+      // `hash` — kalit (2026-12-06); migratsiya eski (xom ID'li) bloklarni ajratadi.
+      keyVersion: deviceKeys.KEY_VERSION,
       hashPrefix: hashPrefix(hash),
       reason: clip(reason, 40),
       requestId: clip(requestId, 64),
@@ -690,6 +718,7 @@ function makeDeviceSecurity({ db, admin, functions, canonicalUid, notifyUserInAp
     logEventInTx,
     enforceRateLimits,
     getDenial,
+    getDenialAny,
     sameDeviceDenial,
     resolveRequestsOnReinstall,
     setDenial,
@@ -720,36 +749,45 @@ function attachDeviceSecurity(exports, deps) {
     oldDeviceLabelFromBinding,
     callerPhone,
     sec,
+    resolveDevice,
+    readAlias,
+    aliasBindingData,
+    deviceSecCfg,
   } = deps;
   const ts = () => admin.firestore.FieldValue.serverTimestamp();
   const toMs = (v) => (v && typeof v.toMillis === 'function' ? v.toMillis() : 0);
+  /** Saqlangan havola (so'rov `toHash`/`fromHash`) → kalit; eski so'rovda xom bo'lishi mumkin. */
+  const storedKey = (x, field) => {
+    const r = deviceKeys.refFromStored(x && x[field], x && x.keyVersion);
+    return r ? r.key : '';
+  };
 
   /**
    * Рақам браузерга боғланган (ёки боғланиш йўқ) бўлса — шу ҳисобга кирган телефонни асосий қилади.
    * null — шарт бажарилмади (асосий қурилма бошқа телефон): чақирувчи эски йўлдан давом этади.
    * Қайтарилган `already_bound` — эски APK ҳам рўйхатни янгилаб, сканер тугмасини кўрсатади.
    */
-  async function autoMakeMainFromWeb({ phone, toHash, fingerprint, ipKey, city }) {
-    const aliasSnap = await db.collection('device_aliases').doc(phone).get();
-    const fromHash = aliasSnap.exists ? String(aliasSnap.data().deviceFingerprintHash || '').toLowerCase() : '';
+  async function autoMakeMainFromWeb({ phone, toDev, fingerprint, ipKey, city }) {
+    const alias = await readAlias(phone);
+    const fromHash = alias && alias.key ? alias.key : '';
     let fromFp = null;
-    if (isValidFingerprintHash(fromHash)) {
-      const ob = await db.collection('device_bindings').doc(fromHash).get();
-      fromFp = ob.exists ? (ob.data() || {}).fingerprint : null;
+    if (fromHash) {
+      const ob = await aliasBindingData(alias);
+      fromFp = ob ? ob.fingerprint : null;
       // Асосий қурилма — ҳақиқий телефон: автомат эмас.
-      if (ob.exists && canonicalUid(ob.data().phone || '') === phone && !isWebFingerprint(fromFp)) return null;
+      if (ob && canonicalUid(ob.phone || '') === phone && !isWebFingerprint(fromFp)) return null;
     }
-    await sec.enforceRateLimits({ phone, hash: toHash, ipKey });
+    await sec.enforceRateLimits({ phone, hash: toDev.key, ipKey });
     const label = deviceLabelOf(fingerprint);
     const platform = platformOf(fingerprint);
     await forceDeviceBindingLink({
-      hash: toHash,
+      device: toDev,
       phone,
       verifiedMethod: 'make_main_auto',
       fingerprint,
       event: {
         action: 'make_main_auto', result: 'bound', channel: 'make_main', actor: 'phone', label, platform,
-        ipKey, city, note: isValidFingerprintHash(fromHash) ? `from:${deviceLabelOf(fromFp) || 'web'}` : 'from:none',
+        ipKey, city, note: fromHash ? `from:${deviceLabelOf(fromFp) || 'web'}` : 'from:none',
       },
     });
     // Шу рақамнинг кутаётган админ сўровлари энди керак эмас.
@@ -772,26 +810,30 @@ function attachDeviceSecurity(exports, deps) {
     .runWith({ timeoutSeconds: 60, memory: '256MB' })
     .https.onCall(async (data, context) => {
       const phone = canonicalUid((data && data.phone) || '');
-      const toHash = String((data && data.deviceFingerprintHash) || '').trim().toLowerCase();
+      const rawToHash = String((data && data.deviceFingerprintHash) || '').trim().toLowerCase();
       const fingerprint = cleanFingerprint(data && data.fingerprint);
       const note = clip(data && data.note, DEVICE_SEC.NOTE_MAX);
       if (phone.length < 12) {
         throw new functions.https.HttpsError('invalid-argument', 'Telefon raqami noto\'g\'ri');
       }
-      if (!isValidFingerprintHash(toHash)) {
+      if (!isValidFingerprintHash(rawToHash)) {
         throw new functions.https.HttpsError('invalid-argument', 'deviceFingerprintHash noto\'g\'ri');
       }
       if (isWebFingerprint(fingerprint)) {
         throw secError(functions, 'failed-precondition', 'WEB_QR_ONLY');
       }
+      const cfg = await deviceSecCfg.get();
+      await deviceSecCfg.checkAppCheck(context, 'requestDeviceAdminReview', cfg);
       const ipKey = ipKeyOf(context);
       const city = approxCityOf(context);
 
-      const bindingSnap = await db.collection('device_bindings').doc(toHash).get();
-      if (bindingSnap.exists && canonicalUid(bindingSnap.data().phone || '') === phone) {
+      // Xom hash → kalit (2026-12-06): so'rov/blok/audit — kalit bilan, xom hash yozilmaydi.
+      const toDev = await resolveDevice(rawToHash, cfg);
+      const toHash = toDev.key;
+      if (toDev.snap.exists && canonicalUid(toDev.snap.data().phone || '') === phone) {
         return { status: 'already_bound' };
       }
-      const denial = await sec.getDenial(phone, toHash);
+      const denial = await sec.getDenialAny(phone, [toHash, cfg.legacyRawKeysAccepted ? rawToHash : '']);
       if (denial.blocked) {
         throw secError(functions, 'failed-precondition', 'DEVICE_DENIED_24H', { untilMs: denial.untilMs });
       }
@@ -801,7 +843,7 @@ function attachDeviceSecurity(exports, deps) {
       // дарҳол кўчади. Асосий қурилма бошқа телефон бўлса — эски йўл (админ / «Бу сизми?»).
       const authPhone = context && context.auth ? canonicalUid(callerPhone(context) || '') : '';
       if (authPhone && authPhone === phone) {
-        const auto = await autoMakeMainFromWeb({ phone, toHash, fingerprint, ipKey, city });
+        const auto = await autoMakeMainFromWeb({ phone, toDev, fingerprint, ipKey, city });
         if (auto) return auto;
       }
       // Экран очилганда автомат уриниш (`autoOnly`): шарт бажарилмаса — сўров ҳам, админ хабари ҳам йўқ.
@@ -816,7 +858,7 @@ function attachDeviceSecurity(exports, deps) {
       const mine = recent.docs.filter((d) => (d.data() || {}).channel === CHANNEL_ADMIN);
       const existing = mine.find((d) => {
         const x = d.data() || {};
-        return x.status === 'pending' && x.toHash === toHash && toMs(x.expiresAt) > Date.now();
+        return x.status === 'pending' && storedKey(x, 'toHash') === toHash && toMs(x.expiresAt) > Date.now();
       });
       if (existing) {
         const x = existing.data();
@@ -830,15 +872,13 @@ function attachDeviceSecurity(exports, deps) {
       }
       await sec.enforceRateLimits({ phone, hash: toHash, ipKey });
 
-      const aliasSnap = await db.collection('device_aliases').doc(phone).get();
-      const fromHash = aliasSnap.exists
-        ? String(aliasSnap.data().deviceFingerprintHash || '').toLowerCase()
-        : '';
+      const alias = await readAlias(phone, cfg);
+      const fromHash = alias && alias.key ? alias.key : '';
       let oldDeviceLabel = '';
-      if (isValidFingerprintHash(fromHash)) {
+      if (fromHash) {
         try {
-          const ob = await db.collection('device_bindings').doc(fromHash).get();
-          if (ob.exists) oldDeviceLabel = oldDeviceLabelFromBinding(ob.data());
+          const ob = await aliasBindingData(alias);
+          if (ob) oldDeviceLabel = oldDeviceLabelFromBinding(ob);
         } catch (_) { /* ixtiyoriy */ }
       }
       const privileged = await sec.isPrivilegedPhone(phone);
@@ -855,9 +895,11 @@ function attachDeviceSecurity(exports, deps) {
       const ref = db.collection(COL.REQUESTS).doc();
       batch.set(ref, {
         phone,
-        fromHash: isValidFingerprintHash(fromHash) ? fromHash : '',
+        fromHash,
         toHash,
-        toFingerprint: fingerprint,
+        keyVersion: deviceKeys.KEY_VERSION,
+        // Sirlar himoyalangan (FID bilan xom hash'ni tiklab bo'lmaydi), 2026-12-06.
+        toFingerprint: deviceKeys.protectFingerprint(fingerprint),
         newDeviceLabel: label,
         oldDeviceLabel,
         platform,
@@ -877,7 +919,7 @@ function attachDeviceSecurity(exports, deps) {
         phone, action: 'admin_review_requested', result: 'pending', hash: toHash, platform, label,
         ipKey, city, requestId: ref.id, channel: CHANNEL_ADMIN, actor: 'new_device',
       });
-      if (isValidFingerprintHash(fromHash)) {
+      if (fromHash) {
         await sec.notifyAccount(phone, 'admin_review_requested',
           { label, city, at: tashkentTime(Date.now()) },
           {
@@ -1022,7 +1064,9 @@ function attachDeviceSecurity(exports, deps) {
         if (isWebFingerprint(req0.toFingerprint) || String(req0.platform || '') === 'web') {
           throw secError(functions, 'failed-precondition', 'WEB_QR_ONLY');
         }
-        const denial = await sec.getDenial(phone, String(req0.toHash || ''));
+        // Eski so'rovda `toHash` xom bo'lishi mumkin: blok kalit bo'yicha (+ migratsiyadan oldingi xom ID).
+        const legacyTo = req0.keyVersion === deviceKeys.KEY_VERSION ? '' : String(req0.toHash || '').toLowerCase();
+        const denial = await sec.getDenialAny(phone, [storedKey(req0, 'toHash'), legacyTo]);
         if (denial.blocked) {
           throw secError(functions, 'failed-precondition', 'DEVICE_DENIED_24H', { untilMs: denial.untilMs });
         }
@@ -1050,17 +1094,20 @@ function attachDeviceSecurity(exports, deps) {
       };
       if (!approve) {
         await sec.logEvent({
-          phone, action: 'admin_rejected', result: 'rejected', hash: req0.toHash, requestId,
+          phone, action: 'admin_rejected', result: 'rejected', hash: storedKey(req0, 'toHash'), requestId,
           channel, actor: `admin:${callerUid}`, note: [note, identityCheck].filter(Boolean).join(' | '),
         });
         await db.collection('admin_audit').add({ kind: 'device_approval_rejected', ...auditBase });
         return { status: 'rejected', requestId };
       }
 
-      const toHash = String(req0.toHash || '').toLowerCase();
+      const cfg = await deviceSecCfg.get();
+      const toDev = deviceKeys.refFromStored(req0.toHash, req0.keyVersion,
+        { legacyAccepted: cfg.legacyRawKeysAccepted });
       try {
+        if (!toDev) throw new Error('request toHash invalid');
         await forceDeviceBindingLink({
-          hash: toHash,
+          device: toDev,
           phone,
           verifiedMethod: 'admin_review',
           fingerprint: cleanFingerprint(req0.toFingerprint),
@@ -1086,6 +1133,59 @@ function attachDeviceSecurity(exports, deps) {
         { dataType: 'device_approved' });
       return { status: 'approved', requestId, limitedUntilMs };
     });
+
+  /**
+   * Admin «Қурилмалар» ro'yxati (ega 2026-12-06, «розиман» a-band): klient `device_bindings` ro'yxatini
+   * endi o'qiy olmaydi (rules). Bu callable faqat admin/superadmin (`DECIDER_ROLES`; dispetcher — yo'q)
+   * va NIQOBLANGAN ma'lumot qaytaradi: xom hash ham, fingerprint sirlari (FID/ssaid/hardwareId) ham yo'q;
+   * `ref` — bog'lanish KALITI (yangi format, admin amallari uchun; kalitdan xom hash tiklanmaydi),
+   * eski formatdagi qatorda `ref: ''` (migratsiyagacha amal yo'q). Telefon raqamlari (PII) qaytgani
+   * uchun har chaqiruv `admin_audit`ga yoziladi (§41).
+   */
+  exports.adminListDeviceBindings = functions.https.onCall(async (data, context) => {
+    const callerUid = await requireCallerRoles(context, DEVICE_SEC.DECIDER_ROLES, 'Admin only');
+    const limit = Math.min(300, Math.max(1, Math.trunc(Number(data && data.limit) || 300)));
+    const phone = canonicalUid((data && data.phone) || '');
+    let q = db.collection('device_bindings');
+    if (phone.length >= 12) q = q.where('phone', '==', phone);
+    const snap = await q.limit(limit).get();
+    const items = [];
+    let legacyCount = 0;
+    let skipped = 0;
+    for (const d of snap.docs) {
+      const x = d.data() || {};
+      const v2 = deviceKeys.isV2Doc(x);
+      const legacy = !v2 && deviceKeys.isHex64(d.id);
+      if (!v2 && !legacy) { skipped += 1; continue; }
+      if (legacy) legacyCount += 1;
+      const key = v2 ? d.id : deviceKeys.bindingKeyOf(d.id);
+      const fp = x.fingerprint && typeof x.fingerprint === 'object' ? x.fingerprint : {};
+      items.push({
+        ref: v2 ? d.id : '',
+        keyPrefix: key.slice(0, 8),
+        legacy,
+        phone: String(x.phone || ''),
+        verifiedMethod: clip(x.verifiedMethod, 40),
+        platform: platformOf(fp),
+        label: deviceLabelOf(fp),
+        isBlocked: x.isBlocked === true,
+        failedAttempts: Number.isFinite(Number(x.failedAttempts)) ? Math.trunc(Number(x.failedAttempts)) : 0,
+        firstRegisteredAtMs: toMs(x.firstRegisteredAt) || null,
+        lastSeenAtMs: toMs(x.lastSeenAt) || null,
+        updatedAtMs: toMs(x.updatedAt) || null,
+      });
+    }
+    const sortKey = (i) => i.updatedAtMs || i.lastSeenAtMs || i.firstRegisteredAtMs || 0;
+    items.sort((a, b) => sortKey(b) - sortKey(a));
+    await db.collection('admin_audit').add({
+      kind: 'device_bindings_list', actor: callerUid, count: items.length,
+      phoneFilterTail: phone.length >= 12 ? phone.slice(-4) : '', at: ts(),
+    });
+    console.log(JSON.stringify({
+      action: 'adminListDeviceBindings', result: 'ok', userId: callerUid, count: items.length, legacyCount, skipped,
+    }));
+    return { items, total: items.length, legacyCount };
+  });
 }
 
 module.exports = {

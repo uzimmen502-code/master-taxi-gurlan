@@ -479,7 +479,7 @@ function commitIncentiveRefundInTx(t, db, admin, ctx, { actor, nowMs }) {
 }
 
 function attachIncentives(exportsObj, deps) {
-  const { functions, db, admin, callerPhone, canonicalUid, requireCallerRoles } = deps;
+  const { functions, db, admin, callerPhone, canonicalUid, requireCallerRoles, phoneGate } = deps;
   const HttpsError = functions.https.HttpsError;
   const FieldValue = admin.firestore.FieldValue;
   const Timestamp = admin.firestore.Timestamp;
@@ -565,6 +565,11 @@ function attachIncentives(exportsObj, deps) {
     const grantRef = db.collection(GRANTS).doc(grantId);
     const userRef = db.collection('users').doc(uid);
     const profRef = db.collection(PROFILES).doc(uid);
+    // Ega 2026-12-06: darvoza yoqilsa rag'bat faqat Telegram orqali tasdiqlangan raqamga. Allaqachon olingan
+    // (takror chaqiruv) — darvozasiz `duplicate` qaytadi (idempotentlik, §21).
+    if (phoneGate && (await phoneGate.appliesTo(uid)) && !(await grantRef.get()).exists) {
+      await phoneGate.assertVerifiedFor(uid, 'claimIncentive');
+    }
 
     const out = await db.runTransaction(async (t) => {
       const nowMs = Date.now();

@@ -53,6 +53,7 @@ import 'services/location_service.dart';
 import 'services/notification_delivery.dart';
 import 'services/notification_service.dart';
 import 'features/dating/services/dating_youth_promo_service.dart';
+import 'core/app_check_bootstrap.dart';
 import 'core/geo/geo_context.dart';
 import 'core/navigation/app_route_observer.dart';
 import 'core/navigation/home_screen_resolver.dart';
@@ -101,6 +102,8 @@ void main() async {
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
   );
+  // App Check (ega 2026-12-06): faqat Android; xato ishga tushishni to'xtatmaydi.
+  await AppCheckBootstrap.activate();
 
   if (!kIsWeb) {
     FlutterError.onError = FirebaseCrashlytics.instance.recordFlutterFatalError;

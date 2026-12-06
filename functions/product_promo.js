@@ -663,9 +663,9 @@ function attachProductPromo(exportsObj, deps) {
     return stats;
   }
 
-  exportsObj.productPromoExpirySweep = functions
+  exportsObj.productPromoExpirySweep = fnCaps.schedule(functions
     .runWith(fnCaps.scheduler({ timeoutSeconds: 540 }))
-    .pubsub.schedule('every 15 minutes')
+    .pubsub, 'every 15 minutes')
     .onRun(async () => {
       const started = Date.now();
       const stats = await runPromoExpirySweep(started);

@@ -5854,8 +5854,7 @@ async function postCourierFieldCash(orderId) {
 }
 
 /** R1: yiqilgan `courier_field_cash` postlarini qayta uradi (har 5 daqiqa). */
-exports.courierCashPendingSweep = functions.runWith(fnCaps.scheduler()).pubsub
-  .schedule('every 5 minutes')
+exports.courierCashPendingSweep = fnCaps.schedule(functions.runWith(fnCaps.scheduler()).pubsub, 'every 5 minutes')
   .onRun(async () => {
     const cutoff = admin.firestore.Timestamp.fromMillis(Date.now() - 60 * 1000);
     const snap = await db.collection('courier_cash_pending')
@@ -11772,8 +11771,7 @@ exports.adminResetItemSoldToday = functions.https.onCall(async (data, context) =
 });
 
 // ─── P1-2: Heartbeat crash cleanup (drivers + couriers) ───────────────────────
-exports.cleanupStaleDrivers = functions.runWith(fnCaps.scheduler()).pubsub
-  .schedule('every 2 minutes')
+exports.cleanupStaleDrivers = fnCaps.schedule(functions.runWith(fnCaps.scheduler()).pubsub, 'every 2 minutes')
   .onRun(async () => {
     const cutoff = admin.firestore.Timestamp.fromMillis(
       Date.now() - 2 * 60 * 1000,
@@ -13073,8 +13071,7 @@ async function closeMarshrutPendingOffer(tripRef, outcome) {
 
 // ─── Trip + Booking TTL cleanup ───────────────────────────────────────────────
 // Har 1 daqiqada: muddati o'tgan pending/searching trips va intercity bronlarni yopish
-exports.expirePendingTrips = functions.runWith(fnCaps.scheduler()).pubsub
-  .schedule('every 1 minutes')
+exports.expirePendingTrips = fnCaps.schedule(functions.runWith(fnCaps.scheduler()).pubsub, 'every 1 minutes')
   .onRun(async () => {
     const now = admin.firestore.Timestamp.now();
 
@@ -13440,8 +13437,7 @@ exports.getDirections = functions
   });
 
 // Auto-offline: marshrut haydovchi lastSeenAt > 3 daqiqa bo'lsa
-exports.marshrutDriverAutoOffline = functions.runWith(fnCaps.scheduler()).pubsub
-  .schedule('every 2 minutes')
+exports.marshrutDriverAutoOffline = fnCaps.schedule(functions.runWith(fnCaps.scheduler()).pubsub, 'every 2 minutes')
   .onRun(async () => {
     try {
       const cutoff = admin.firestore.Timestamp.fromMillis(
@@ -15547,14 +15543,13 @@ async function deleteTvClipMedia(clipId, data) {
 // фақат ўзгарган ҳовузларни қайта қуриш керак бўлади.
 const TV_FEED_SECRETS = ['R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY'];
 
-exports.buildTvFeedJson = functions
+exports.buildTvFeedJson = fnCaps.schedule(functions
   .runWith(fnCaps.scheduler({
     timeoutSeconds: 300,
     memory: '512MB',
     secrets: TV_FEED_SECRETS,
   }))
-  .pubsub
-  .schedule('every 5 minutes')
+  .pubsub, 'every 5 minutes')
   .onRun(async () => {
     const tvFeed = require('./tv_feed');
     const bucketName = 'master-taxi-gurlan.firebasestorage.app';
@@ -15725,10 +15720,9 @@ exports.reconcileTvProfileViews = functions
     return null;
   });
 
-exports.expireTvContent = functions
+exports.expireTvContent = fnCaps.schedule(functions
   .runWith(fnCaps.scheduler({secrets: TV_CLIP_DELETE_SECRETS}))
-  .pubsub
-  .schedule('every 15 minutes')
+  .pubsub, 'every 15 minutes')
   .onRun(async () => {
     // Эга қарори 2026-11-19: «Кун янгиликлари» 24 соат (аввал 48) ва
     // ФАОЛЛАШУВДАН (`activatedAt`, модерация/авто-тасдиқ) ҳисобланади.
@@ -16216,8 +16210,7 @@ exports.renewTvAd = functions.https.onCall(async (data, context) => {
 // суриш (кунига ≤ 4 марта). Мантиқ — `intercity_auto_shift.js`. Эски версия
 // ҳеч ким ёзмайдиган `intercity_drivers.departureTime` ни ўқирди (ишламасди).
 exports.autoUpdateDepartureTime =
-    functions.runWith(fnCaps.scheduler()).pubsub
-        .schedule('every 1 minutes')
+    fnCaps.schedule(functions.runWith(fnCaps.scheduler()).pubsub, 'every 1 minutes')
         .onRun(async () => {
           const stats = await runAutoShift({ db, admin });
           console.log('autoUpdateDepartureTime', JSON.stringify(stats));
@@ -16232,8 +16225,7 @@ exports.autoUpdateDepartureTime =
 // reservedAt'дан 60+ сония ўтган reserved трипларни "searching"'га
 // қайтаради (бошқа ҳайдовчилар яна кўра олиши учун).
 // ─────────────────────────────────────────────────────────────────────
-exports.releaseStaleReservations = functions.runWith(fnCaps.scheduler()).pubsub
-  .schedule('every 1 minutes')
+exports.releaseStaleReservations = fnCaps.schedule(functions.runWith(fnCaps.scheduler()).pubsub, 'every 1 minutes')
   .timeZone('Asia/Tashkent')
   .onRun(async () => {
     const cutoff = admin.firestore.Timestamp.fromDate(

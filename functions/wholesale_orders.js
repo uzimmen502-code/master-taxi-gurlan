@@ -4088,8 +4088,7 @@ function attachWholesaleOrders(exportsObj, deps) {
   // Yo'qolish, yetkazish haqi qoldig'i (ega, 2026-10-31): kuryer to'lagan summani admin yozadi → xaridor hamyoni.
   exportsObj.adminRecordWholesaleLostFeePayment = functions.https.onCall(recordLostFeePayment);
   // 3b: har 10 daqiqa (ega, 2026-10-31: qaytish qarzi hamyon to'ldirilgach 10 daqiqada yopilsin).
-  exportsObj.wholesaleOrdersReconcile = functions.runWith(fnCaps.scheduler()).pubsub
-    .schedule('every 10 minutes')
+  exportsObj.wholesaleOrdersReconcile = fnCaps.schedule(functions.runWith(fnCaps.scheduler()).pubsub, 'every 10 minutes')
     .onRun(async () => { await reconcile(); return null; });
 
   return {

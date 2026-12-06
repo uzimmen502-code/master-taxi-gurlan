@@ -67,6 +67,7 @@ const SUITES = [
   'wholesale_s46.test.js',
   'wholesale_cash.test.js',
   'function_caps.test.js',
+  'scheduler_guard.test.js',
 ];
 
 let failed = 0;

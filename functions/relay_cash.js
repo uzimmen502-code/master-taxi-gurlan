@@ -546,9 +546,9 @@ function attachRelayCash(exportsObj, deps) {
       return null;
     });
 
-  exportsObj.relayCashReconcile = functions
+  exportsObj.relayCashReconcile = fnCaps.schedule(functions
     .runWith(fnCaps.scheduler({ timeoutSeconds: 300 }))
-    .pubsub.schedule('every 15 minutes')
+    .pubsub, 'every 15 minutes')
     .onRun(async () => { await reconcile(); return null; });
 
   return {

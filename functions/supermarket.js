@@ -3101,8 +3101,7 @@ function attachSupermarket(exportsObj, deps) {
     return { due: snap.size, sent, skipped };
   }
 
-  exportsObj.smWeeklyReminder = functions.runWith(fnCaps.scheduler()).pubsub
-    .schedule('every 15 minutes')
+  exportsObj.smWeeklyReminder = fnCaps.schedule(functions.runWith(fnCaps.scheduler()).pubsub, 'every 15 minutes')
     .timeZone('Asia/Tashkent')
     .onRun(() => runWeeklyReminders());
 
@@ -4265,8 +4264,7 @@ function attachSupermarket(exportsObj, deps) {
     return counts;
   }
 
-  exportsObj.smFarmerPrepWatch = functions.runWith(fnCaps.scheduler()).pubsub
-    .schedule('every 15 minutes')
+  exportsObj.smFarmerPrepWatch = fnCaps.schedule(functions.runWith(fnCaps.scheduler()).pubsub, 'every 15 minutes')
     .timeZone('Asia/Tashkent')
     .onRun(() => runFarmerPrepWatch());
 
@@ -4324,8 +4322,7 @@ function attachSupermarket(exportsObj, deps) {
     return counts;
   }
 
-  exportsObj.smShortageExpireSweep = functions.runWith(fnCaps.scheduler()).pubsub
-    .schedule('every 5 minutes')
+  exportsObj.smShortageExpireSweep = fnCaps.schedule(functions.runWith(fnCaps.scheduler()).pubsub, 'every 5 minutes')
     .timeZone('Asia/Tashkent')
     .onRun(() => runShortageExpireSweep());
 

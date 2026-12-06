@@ -1371,8 +1371,7 @@ function attachBusinessOrders(exportsObj, deps) {
     return { scanned: snap.size, expired };
   }
 
-  exportsObj.expireUnacceptedBusinessOrders = functions.runWith(fnCaps.scheduler()).pubsub
-    .schedule('every 1 minutes')
+  exportsObj.expireUnacceptedBusinessOrders = fnCaps.schedule(functions.runWith(fnCaps.scheduler()).pubsub, 'every 1 minutes')
     .timeZone('Asia/Tashkent')
     .onRun(async () => expireUnaccepted());
 

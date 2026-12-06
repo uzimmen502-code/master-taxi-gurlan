@@ -862,8 +862,7 @@ function attachDeliveryFailed(exportsObj, deps) {
     return out;
   }
 
-  exportsObj.escalateDeliveryFailed = functions.runWith(fnCaps.scheduler()).pubsub
-    .schedule('every 1 minutes')
+  exportsObj.escalateDeliveryFailed = fnCaps.schedule(functions.runWith(fnCaps.scheduler()).pubsub, 'every 1 minutes')
     .timeZone('Asia/Tashkent')
     .onRun(async () => escalateAll());
 

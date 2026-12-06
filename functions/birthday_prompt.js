@@ -412,9 +412,9 @@ function attachBirthdayPrompt(exportsObj, deps) {
 
   // Ҳар куни 08:00 дан 19:50 гача (Тошкент) ҳар 10 дақиқада давом — курсор тугаса `done`, қолганлари бўш ишлайди.
   // Ном: аввал birthdayPromptWeekly (deploy қилинмаган, 2026-11-28) → birthdayPromptDaily.
-  exportsObj.birthdayPromptDaily = functions
+  exportsObj.birthdayPromptDaily = fnCaps.schedule(functions
     .runWith(fnCaps.scheduler({ timeoutSeconds: 540, memory: '512MB' }))
-    .pubsub.schedule(SCHEDULE)
+    .pubsub, SCHEDULE)
     .timeZone('Asia/Tashkent')
     .onRun(() => runBirthdayPrompt());
 

@@ -745,8 +745,7 @@ function attachRestaurantBookings(exportsObj, deps) {
     return { scanned: snap.size, expired };
   }
 
-  exportsObj.expireRestaurantBookings = functions.runWith(fnCaps.scheduler()).pubsub
-    .schedule('every 5 minutes')
+  exportsObj.expireRestaurantBookings = fnCaps.schedule(functions.runWith(fnCaps.scheduler()).pubsub, 'every 5 minutes')
     .timeZone('Asia/Tashkent')
     .onRun(async () => expireRequested());
 

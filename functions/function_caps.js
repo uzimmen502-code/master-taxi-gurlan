@@ -26,7 +26,14 @@
  * Callable'лар бу ерда ЙЎҚ (default codebase'да 479 та, чегарасиз): цикл манбаи эмас, фойдаланувчи
  * трафиги; чегара қўйиш алоҳида қарор (ҳар бир эълон қилиш жойини ўзгартириш керак).
  * Масштаб ўсса (1 млн user) — қийматлар шу ерда, мониторингга қараб оширилади.
+ *
+ * Тез жадваллар (оралиқ ≤ 15 дақ) эса `fnCaps.schedule(pubsub, schedule)` орқали эълон қилинади — эскирган
+ * тик қоровули (эга 2026-12-06; scheduler_guard.js): тўлов/навбат тиқилишидан кейин эски тиклар ишламайди.
+ *   functions.runWith(fnCaps.scheduler()).pubsub.schedule('every 1 minutes')        ← эски
+ *   fnCaps.schedule(functions.runWith(fnCaps.scheduler()).pubsub, 'every 1 minutes') ← янги
  */
+
+const schedulerGuard = require('./scheduler_guard');
 
 const MAX_INSTANCES = Object.freeze({
   SCHEDULER: 1,
@@ -48,4 +55,6 @@ module.exports = {
   triggerV2: withCap(MAX_INSTANCES.TRIGGER_V2),
   heavyV2: withCap(MAX_INSTANCES.HEAVY_V2),
   http: withCap(MAX_INSTANCES.HTTP),
+  /** Жадвал + эскирган тик қоровули: `fnCaps.schedule(builder.pubsub, 'every N minutes').onRun(…)`. */
+  schedule: schedulerGuard.schedule,
 };

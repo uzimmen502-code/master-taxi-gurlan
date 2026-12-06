@@ -1140,8 +1140,7 @@ function attachRelayEscrow(exports, deps) {
     return out;
   }
 
-  exports.relayEscrowReconcile = functions.runWith(fnCaps.scheduler()).pubsub
-    .schedule('every 10 minutes')
+  exports.relayEscrowReconcile = fnCaps.schedule(functions.runWith(fnCaps.scheduler()).pubsub, 'every 10 minutes')
     .onRun(async () => { await reconcile(); return null; });
 
   exports.fundShipmentEscrow = functions.https.onCall(fund);

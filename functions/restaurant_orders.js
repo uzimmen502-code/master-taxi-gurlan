@@ -2192,8 +2192,7 @@ function attachRestaurantOrders(exportsObj, deps) {
     return out;
   }
 
-  exportsObj.restaurantCourierSharePendingSweep = functions.runWith(fnCaps.scheduler()).pubsub
-    .schedule('every 5 minutes')
+  exportsObj.restaurantCourierSharePendingSweep = fnCaps.schedule(functions.runWith(fnCaps.scheduler()).pubsub, 'every 5 minutes')
     .timeZone('Asia/Tashkent')
     .onRun(async () => sweepCashShares());
 
@@ -2499,8 +2498,7 @@ function attachRestaurantOrders(exportsObj, deps) {
     return { scanned: snap.size, escalated, stale };
   }
 
-  exportsObj.escalateRestaurantDeliveryFailed = functions.runWith(fnCaps.scheduler()).pubsub
-    .schedule('every 1 minutes')
+  exportsObj.escalateRestaurantDeliveryFailed = fnCaps.schedule(functions.runWith(fnCaps.scheduler()).pubsub, 'every 1 minutes')
     .timeZone('Asia/Tashkent')
     .onRun(async () => escalateDeliveryFailed());
 
@@ -2916,8 +2914,7 @@ function attachRestaurantOrders(exportsObj, deps) {
     return { scanned: snap.size, cancelled };
   }
 
-  exportsObj.expireReturnedRestaurantOrders = functions.runWith(fnCaps.scheduler()).pubsub
-    .schedule('every 1 minutes')
+  exportsObj.expireReturnedRestaurantOrders = fnCaps.schedule(functions.runWith(fnCaps.scheduler()).pubsub, 'every 1 minutes')
     .timeZone('Asia/Tashkent')
     .onRun(async () => expireReturned());
 
@@ -2995,8 +2992,7 @@ function attachRestaurantOrders(exportsObj, deps) {
       return null;
     });
 
-  exportsObj.expireUnacceptedRestaurantOrders = functions.runWith(fnCaps.scheduler()).pubsub
-    .schedule('every 1 minutes')
+  exportsObj.expireUnacceptedRestaurantOrders = fnCaps.schedule(functions.runWith(fnCaps.scheduler()).pubsub, 'every 1 minutes')
     .timeZone('Asia/Tashkent')
     .onRun(async () => expireUnaccepted());
 

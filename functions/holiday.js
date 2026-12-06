@@ -1085,8 +1085,7 @@ function attachHoliday(exportsObj, deps) {
 
   // Ҳар куни 09:00 дан бошлаб (Тошкент); 15 дақиқалик давомлар — фақат курсор тугамаган бўлса иш қилади
   // (идемпотент: бажарилган кун/байрам — `done`, қариндош — log). 21:00 дан кейин юборилмайди.
-  exportsObj.holidayReminders = functions.runWith(fnCaps.scheduler()).pubsub
-    .schedule('*/15 9-20 * * *')
+  exportsObj.holidayReminders = fnCaps.schedule(functions.runWith(fnCaps.scheduler()).pubsub, '*/15 9-20 * * *')
     .timeZone('Asia/Tashkent')
     .onRun(() => runHolidayRemindersAll());
 

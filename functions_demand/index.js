@@ -35,11 +35,14 @@ const REGION = 'europe-west1';
 // 512 MB хотирасини кейин эълон қилинган ҳамма demand функцияга юқтирарди. Энди ҳар функция фақат ўз созламасини олади.
 // Эга 2026-12-06: maxInstances ҳам шу ерда, тури бўйича (https → CALLABLE, pubsub → SCHEDULER, firestore → TRIGGER;
 // қийматлар core/function_caps.js). Сайтда аниқ `maxInstances` берилса — ўшаниси (тест чегарадан ошишига йўл қўймайди).
+// Эга 2026-12-06 (2): `pubsub.schedule(…)` эскирган тик қоровулидан ўтади (core/scheduler_guard.js) — тез жадвал
+// (≤ 15 дақ) тиги max(3 × оралиқ, 5 дақ) дан эски бўлса иш бажарилмайди (тўлов узилишидан кейинги навбат).
 const { MAX_INSTANCES } = require('./core/function_caps');
+const schedulerGuard = require('./core/scheduler_guard');
 const fnRegion = (opts) => functions.region(REGION).runWith(opts);
 const fnWith = (opts) => Object.freeze({
   get https() { return fnRegion({ maxInstances: MAX_INSTANCES.CALLABLE, ...opts }).https; },
-  get pubsub() { return fnRegion({ maxInstances: MAX_INSTANCES.SCHEDULER, ...opts }).pubsub; },
+  get pubsub() { return schedulerGuard.pubsub(fnRegion({ maxInstances: MAX_INSTANCES.SCHEDULER, ...opts }).pubsub); },
   get firestore() { return fnRegion({ maxInstances: MAX_INSTANCES.TRIGGER, ...opts }).firestore; },
 });
 const fn = Object.freeze({

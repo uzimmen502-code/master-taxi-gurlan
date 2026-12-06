@@ -512,9 +512,9 @@ function attachCourierPayout(exportsObj, deps) {
       return null;
     });
 
-  exportsObj.courierPayoutReconcile = functions
+  exportsObj.courierPayoutReconcile = fnCaps.schedule(functions
     .runWith(fnCaps.scheduler({ timeoutSeconds: 300 }))
-    .pubsub.schedule('every 15 minutes')
+    .pubsub, 'every 15 minutes')
     .onRun(async () => { await reconcile(); return null; });
 
   return { processEarned, reconcile, resolveWalletUid };

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
+import '../../../core/service_config_holder.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../home/home_module_gate.dart';
 import '../../home/widgets/home_lite_cards.dart';
 import '../car_insurance_service.dart';
 import '../screens/car_insurance_screen.dart';
@@ -9,14 +11,21 @@ import '../screens/car_insurance_screen.dart';
 /// Эга расми (2026-11-28, 32.webp дан 400×267 webp; ўзгарса — `_v2`).
 const kCarInsuranceCardImage = 'assets/images/services/card_car_insurance_v1.webp';
 
-/// Бош саҳифа карточкаси id (`home_lite_card_car_insurance`).
+/// Бош саҳифа карточкаси id (`home_lite_card_car_insurance`) ВА «Ҳудудлар ва хизматлар» модул ID'си
+/// (`kKnownModuleIds`, эга 2026-12-06).
 const kCarInsuranceHomeCardId = 'car_insurance';
 
-/// Сессия кеши: телефон → ҳолат (37-банд: ҳар бош саҳифа очилишида callable эмас).
+/// Сессия кеши: «телефон|фаол туман» → ҳолат (37-банд: ҳар бош саҳифа очилишида callable эмас). Туман калитда —
+/// сервер `available` модул ҳолатини фаол туман бўйича беради (эга 2026-12-06), туман алмашса қайта сўралади.
 final Map<String, Future<InsuranceState>> _stateCache = {};
 
 @visibleForTesting
 void resetCarInsuranceStateCache() => _stateCache.clear();
+
+String _cacheKey(String phone) => '$phone|${ServiceConfigHolder.moduleGeoField['geoDistrictId'] ?? ''}';
+
+/// Шу телефоннинг барча туманлар бўйича кеши (ариза/тўловдан кейин ҳолат ўзгаради).
+void _dropPhone(String phone) => _stateCache.removeWhere((k, _) => k.startsWith('$phone|'));
 
 /// Ҳолат (кешли). Хато — «мавжуд эмас» (карточка кўринмайди), кеш тозаланади.
 Future<InsuranceState> carInsuranceStateCached(
@@ -26,20 +35,22 @@ Future<InsuranceState> carInsuranceStateCached(
   bool refresh = false,
 }) {
   if (phone.isEmpty) return Future.value(InsuranceState.unavailable);
-  if (refresh) _stateCache.remove(phone);
-  return _stateCache.putIfAbsent(phone, () async {
+  if (refresh) _dropPhone(phone);
+  final key = _cacheKey(phone);
+  return _stateCache.putIfAbsent(key, () async {
     try {
       return await (loader?.call() ?? (service ?? CarInsuranceService()).myState());
     } catch (e) {
       debugPrint('[CarInsurance] INSURANCE_STATE_FAILED: $e');
-      _stateCache.remove(phone);
+      _stateCache.remove(key);
       return InsuranceState.unavailable;
     }
   });
 }
 
-/// Бош саҳифа ДАРВОЗАСИ: сервер босқичи (`insurance_config/main.stage` off/internal/pilot/public, сукут OFF) —
-/// `insuranceGetMyState.available`. Кешли; хато → `false`.
+/// Бош саҳифа ДАРВОЗАСИ: `insuranceGetMyState.available` — сервер босқичи (`insurance_config/main.stage`
+/// off/internal/pilot/public, сукут OFF) ВА модул `car_insurance` фаол туман учун очиқ (эга 2026-12-06; созлама
+/// йўқ — очиқ). Кешли; хато → `false`.
 Future<bool> carInsuranceHomeVisible(String phone, {Future<InsuranceState> Function()? loader, bool refresh = false}) async =>
     (await carInsuranceStateCached(phone, loader: loader, refresh: refresh)).available;
 
@@ -48,13 +59,19 @@ Future<bool> carInsuranceHomeVisible(String phone, {Future<InsuranceState> Funct
 HomeLiteCardData carInsuranceHomeCard(BuildContext context, {required String phone, VoidCallback? onReturn}) =>
     HomeLiteCardData(
       id: kCarInsuranceHomeCardId,
-      title: context.tr('ins_home_title'),
+      // Сарлавҳа — бош экран ва админ «Ҳудудлар ва хизматлар» учун ягона жадвалдан (эга 2026-12-06).
+      title: context.tr(kHomeAdsServicesCardTitleKeys[kCarInsuranceHomeCardId]!),
       caption: context.tr('ins_home_caption'),
       imagePath: kCarInsuranceCardImage,
       fit: HomeLiteImageFit.cover,
       onTap: () async {
+        // Модул «Тез кунда»/«Ҳамкорлик» (ёки сессия кешидан кейин ёпилган) — бошқа карточкалар каби хабар.
+        if (!HomeModuleGate.canOpen(kCarInsuranceHomeCardId)) {
+          HomeModuleGate.onTapBlocked(context, kCarInsuranceHomeCardId);
+          return;
+        }
         await openCarInsurance(context, phone);
-        _stateCache.remove(phone);
+        _dropPhone(phone);
         onReturn?.call();
       },
     );

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/service_config_holder.dart';
+import '../home_directions.dart' show kHomeAllServicesTitleKey;
 import '../home_module_gate.dart';
 import 'ava_section.dart' show HomeSectionLink, kHomeSectionLinkStyle;
 import 'service_spotlight_item.dart';
@@ -71,7 +72,7 @@ class _HomeAllServicesHeaderState extends State<HomeAllServicesHeader> {
     // жойлаштир» — тугма кўриниши йўқ; эга 2026-11-29: ягона ҳавола услуби ([HomeSectionLink] — «Барчаси ›» билан
     // бир хил: 14/600 brandText + қалин стрелка, босиш ≥ 48). Ўлчамни ота-она беради ([HomeSectionFrame]).
     return HomeSectionLink(
-      label: context.tr('home_services_all_title'),
+      label: context.tr(kHomeAllServicesTitleKey),
       onTap: widget.onTap,
       inkKey: const ValueKey('home_all_services_header'),
       labelKey: const ValueKey('home_all_services_title'),

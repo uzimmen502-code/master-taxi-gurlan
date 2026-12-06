@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
+import '../home_directions.dart' show kHomeAllServicesTitleKey;
 import '../home_module_gate.dart';
 import 'service_circle_tile.dart';
 import 'service_spotlight_item.dart';
@@ -34,7 +35,7 @@ class AllServicesScreen extends StatelessWidget {
         surfaceTintColor: Colors.transparent,
         shape: Border(bottom: BorderSide(color: c.line)),
         title: Text(
-          context.tr('home_services_all_title'),
+          context.tr(kHomeAllServicesTitleKey),
           style: TextStyle(
             fontWeight: FontWeight.w700,
             fontSize: 18,

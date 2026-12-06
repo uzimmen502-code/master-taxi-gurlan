@@ -1,5 +1,7 @@
 import 'package:cloud_functions/cloud_functions.dart';
 
+import '../../core/service_config_holder.dart';
+
 /// «Автомобил суғуртаси» (эга 2026-11-28) — сервер `functions/car_insurance.js` билан алоқа. Нарх, чегирма,
 /// тўлов ва ҳолат — фақат серверда (44-банд); илова кўрсатади ва танловни юборади.
 
@@ -344,7 +346,10 @@ class CarInsuranceService {
     return d is Map ? d : const {};
   }
 
-  Future<InsuranceState> myState() async => InsuranceState.fromMap(await _call('insuranceGetMyState'));
+  /// `geoDistrictId` (фаол туман, [ServiceConfigHolder.moduleGeoField]) — сервер модул `car_insurance` дарвозаси
+  /// учун (эга 2026-12-06), бошқа модуллар каби; эски сервер майдонни эътиборсиз қолдиради.
+  Future<InsuranceState> myState() async =>
+      InsuranceState.fromMap(await _call('insuranceGetMyState', {...ServiceConfigHolder.moduleGeoField}));
 
   Future<({String requestId, int price})> createRequest({
     required String policyType,
@@ -361,6 +366,7 @@ class CarInsuranceService {
       'idempotencyKey': idempotencyKey,
       if (zone.isNotEmpty) 'zone': zone,
       if (driverScope.isNotEmpty) 'driverScope': driverScope,
+      ...ServiceConfigHolder.moduleGeoField,
     });
     return (requestId: _s(d['requestId']), price: _i(d['price']));
   }
@@ -399,7 +405,7 @@ class CarInsuranceService {
   Future<void> cancelMine(String requestId) => _call('insuranceCancelMyRequest', {'requestId': requestId});
 
   Future<void> setExpiry({required String expiresOn, required String policyType}) =>
-      _call('insuranceSetMyExpiry', {'expiresOn': expiresOn, 'policyType': policyType});
+      _call('insuranceSetMyExpiry', {'expiresOn': expiresOn, 'policyType': policyType, ...ServiceConfigHolder.moduleGeoField});
 
   Future<void> chooseCarOffer(String option) => _call('insuranceChooseCarOffer', {'option': option});
 

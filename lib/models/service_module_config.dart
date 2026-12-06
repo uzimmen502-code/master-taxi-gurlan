@@ -69,7 +69,22 @@ const List<String> kKnownModuleIds = [
   // «Ўқув марказлари ва репетиторлар» (эга 2026-11-28): бош саҳифа «Эълон ва хизматлар» карточкаси,
   // «＋» ва Кабинет. Ёқиш/ўчириш — админ «Ҳудудлар ва хизматлар» (эга: дарҳол PUBLIC).
   'tutors',
+  // «Автомобил суғуртаси» (эга 2026-12-06: «Суғурта»ни ҳам шу рўйхатдан бошқариш): бош саҳифа «Эълон ва хизматлар»
+  // карточкаси. Кўриниш = сервер босқичи (`insurance_config/main.stage`, rollout) ВА шу модул ҳудудда очиқ.
+  // Созлама йўқ бўлса — ОЧИҚ ([kModulesOpenWhenUnset]): бугунги ҳолат (фақат босқич) ўзгармайди.
+  // Сервер ID'си: functions/car_insurance.js `MODULE`.
+  'car_insurance',
 ];
+
+/// Модул ID олгунча ЎЗ дарвозаси (сервер босқичи) билан ишлаб келган йўналишлар (эга 2026-12-06: «Суғурта»).
+/// Созлама ҲЕЧ ҚАЙСИ қатламда (Global / туман / МФЙ) бўлмаса — `enabled` (бугунги ҳолат сақланади), бошқа модуллардаги
+/// «янги APK модули default OFF» қоидаси ўрнига. Созлама қўйилгач — оддий модул каби. Сервер нусхаси:
+/// `functions/module_gate.js` `openWhenUnset` (functions/car_insurance.js чақиради).
+const Set<String> kModulesOpenWhenUnset = {'car_insurance'};
+
+/// Модул ҳеч қайси қатламда йўқ бўлгандаги ҳолат: [kModulesOpenWhenUnset] — `enabled`, қолгани — `hidden`.
+ModuleStatus unsetModuleStatus(String moduleId) =>
+    kModulesOpenWhenUnset.contains(moduleId) ? ModuleStatus.enabled : ModuleStatus.hidden;
 
 /// Modul mavjudlik holati — Home ekran dinamik qurishi uchun.
 enum ModuleStatus {

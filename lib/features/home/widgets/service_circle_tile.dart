@@ -360,6 +360,8 @@ const _kServiceImages = <String, String>{
   'china_market': 'assets/images/markets/market_china_v2.webp',
   // «Ўқув марказлари ва репетиторлар» (эга расми 2026-11-28) — бош саҳифа карточкаси билан бир манба.
   'tutors': 'assets/images/home/card_tutors_v1.webp',
+  // «Автомобил суғуртаси» (модул 2026-12-06) — бош саҳифа карточкаси расми (`kCarInsuranceCardImage`) билан бир манба.
+  'car_insurance': 'assets/images/services/card_car_insurance_v1.webp',
 };
 
 const _kServiceSvgs = <String, String>{
@@ -510,6 +512,9 @@ Color olxTintFor(String moduleId) {
     // ичидаги яшил/мандарин/қизил пинлар билан тўқнашмайди.
     case 'realty':
       return const Color(0xFF1F4E79);
+    // «Автомобил суғуртаси» (модул 2026-12-06) — расм доирани қоплайди; ранг — «ҳимоя» кўки (бошқа модулда йўқ).
+    case 'car_insurance':
+      return const Color(0xFF2A7AB0);
     // ── Тўлов провайдерлари ─────────────────────────────────────
     // Бренд логотиплари ўз рангига эга — доира ОЧ нейтрал бўлади,
     // акс ҳолда логотип билан ранг тўқнашади.

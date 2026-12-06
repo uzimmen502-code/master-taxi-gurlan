@@ -137,13 +137,15 @@ class ServiceConfigHolder {
   /// - Firestore qatlamida yo‘q yangi APK moduli hech qachon ON bo‘lmaydi.
   /// - `enforce=false` kill-switch: faqat **allaqachon config’dagi** modullarni
   ///   ochadi; yangi X moduli baribir hidden.
+  /// - Istisno: [kModulesOpenWhenUnset] (эга 2026-12-06, «Суғурта») — созлама ҳеч қайси қатламда йўқ бўлса
+  ///   `enabled` ([unsetModuleStatus]): модул ID олгунча ўз сервер босқичи билан ишлаган, яширилиб қолмасин.
   static ModuleStatus statusOf(String moduleId) {
     if (!kKnownModuleIds.contains(moduleId)) return ModuleStatus.hidden;
     if (!_enforce) {
-      if (!_isConfigured(moduleId)) return ModuleStatus.hidden;
+      if (!_isConfigured(moduleId)) return unsetModuleStatus(moduleId);
       return ModuleStatus.enabled;
     }
-    return effective.statusOf(moduleId, fallback: ModuleStatus.hidden);
+    return effective.statusOf(moduleId, fallback: unsetModuleStatus(moduleId));
   }
 
   static bool _isConfigured(String moduleId) =>
@@ -249,10 +251,11 @@ class ServiceConfigHolder {
       ..write(_regionLabel)
       ..write('|');
     for (final id in kKnownModuleIds) {
+      // «Созлама йўқ» ва «hidden» [kModulesOpenWhenUnset] учун фарқли — фарқ сезилсин (UI янгилансин).
       b
         ..write(id)
         ..write(':')
-        ..write(eff.statusOf(id).wire)
+        ..write(eff.modules.containsKey(id) ? eff.statusOf(id).wire : 'unset')
         ..write(';');
     }
     return b.toString();

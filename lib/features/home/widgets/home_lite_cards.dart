@@ -281,11 +281,43 @@ List<String> visiblePayModules(bool Function(String moduleId) isVisible) => [
         if (isVisible(id)) id,
     ];
 
+/// Бўлим сарлавҳалари — бош экран ва админ «Ҳудудлар ва хизматлар» гуруҳлари (эга 2026-12-06; `home_directions.dart`).
+const kHomeAdsServicesSectionTitleKey = 'home_lite_section_ads_services';
+const kHomeTransportSectionTitleKey = 'home_lite_section_transport';
+
+/// «Эълон ва хизматлар» карточкаси сарлавҳаси калити — бош экран (`home_screen.dart` `_adsServicesCards`,
+/// `car_insurance_home_section.dart`) ва админ «Ҳудудлар ва хизматлар» рўйхати ШУ жадвални ишлатади (эга 2026-12-06).
+/// Модулга боғланмаган карточкалар (туғилган кун изоҳлари) бу ерда йўқ — улар сарлавҳасини ўзи беради.
+const kHomeAdsServicesCardTitleKeys = <String, String>{
+  'dating': 'dating_short_label',
+  'ads': 'home_section_ads',
+  'restaurants': 'home_lite_restaurants_title',
+  'vacancies': 'vac_title',
+  'tutors': 'tutor_section_title',
+  'car_insurance': 'ins_home_title',
+  'logistics': 'home_lite_post_title',
+  'pay': 'home_lite_pay_title',
+};
+
+/// Карточка қайси админ модули(лари) дарвозасида — [homeAdsServicesCardIds] шартлари билан бир хил (тест қулфлайди).
+/// `restaurants` — `resolveRestaurantsAccess` (модул очиқ ёки INTERNAL синовчи). `car_insurance` — сервер босқичи
+/// ([insuranceAvailable]) ВА модул (эга 2026-12-06; созлама йўқ — очиқ, `kModulesOpenWhenUnset`).
+const kHomeAdsServicesCardModules = <String, List<String>>{
+  'dating': ['dating'],
+  'ads': ['jobs'],
+  'restaurants': ['restaurants'],
+  'vacancies': ['jobs'],
+  'tutors': ['tutors'],
+  'car_insurance': ['car_insurance'],
+  'logistics': ['logistics'],
+  'pay': kHomePayModuleIds,
+};
+
 /// «Эълон ва хизматлар» бўлими карточкалари — эга тартиби (2026-11-28), шу ТАРТИБДА:
 /// Танишув (`dating` + ёш 18..50; сана йўқ — `dating_birth` изоҳи) · Янги эълонлар (`jobs`) · Кафе-ресторанлар (ўз дарвозаси, [restaurantsAllowed]) ·
 /// Вакансиялар (`vacancies`, [homeVacanciesCardVisible]; аввал алоҳида бўлим эди) · Ўқув марказлари ва
-/// репетиторлар (`tutors`, эга 2026-11-28) · Суғурта (`car_insurance`,
-/// [insuranceAvailable] — [homeInsuranceVisible] / [homeInsuranceCard] ҳуклари) · Почта жўнатиш (`logistics`) · Пул ўтказмалари (камида битта
+/// репетиторлар (`tutors`, эга 2026-11-28) · Суғурта (`car_insurance`: сервер босқичи [insuranceAvailable] —
+/// [homeInsuranceVisible] / [homeInsuranceCard] ҳуклари — ВА модул `car_insurance`, эга 2026-12-06) · Почта жўнатиш (`logistics`) · Пул ўтказмалари (камида битта
 /// `pay_*`) · «Туғилган кунингизни киритинг» (`birth_date`, [birthDatePromptVisible] — [birthDatePromptVisibleFor]) ·
 /// «Яқинларингиз туғилган кунини қўшинг» (`relatives_bday`, [holidayVisible] ВА [relativesPromptVisible] —
 /// `relativesPromptVisible`: ≥ `kRelativesPromptHideAt` (5) туғилган кун бўлса яширин).
@@ -310,7 +342,7 @@ List<String> homeAdsServicesCardIds({
       if (restaurantsAllowed) 'restaurants',
       if (homeVacanciesCardVisible(isVisible)) 'vacancies',
       if (isVisible('tutors')) 'tutors',
-      if (insuranceAvailable) 'car_insurance',
+      if (insuranceAvailable && isVisible('car_insurance')) 'car_insurance',
       if (isVisible('logistics')) 'logistics',
       if (visiblePayModules(isVisible).isNotEmpty) 'pay',
       if (birthDatePromptVisible) 'birth_date',
@@ -321,7 +353,8 @@ List<String> homeAdsServicesCardIds({
 HomeLiteCardData? homeInsuranceCard(BuildContext context, {required String phone, VoidCallback? onReturn}) =>
     carInsuranceHomeCard(context, phone: phone, onReturn: onReturn);
 
-/// Суғурта карточкаси дарвозаси: сервер босқичи (`insuranceGetMyState.available`, сессия кешли; хато → `false`).
+/// Суғурта карточкаси дарвозаси: сервер `insuranceGetMyState.available` (босқич ВА модул, фаол туман бўйича; сессия
+/// кешли; хато → `false`). Маҳаллий модул ҳолати — [homeAdsServicesCardIds] даги `isVisible('car_insurance')`.
 Future<bool> homeInsuranceVisible(String phone, {bool refresh = false}) =>
     carInsuranceHomeVisible(phone, refresh: refresh);
 
@@ -339,6 +372,16 @@ bool birthDatePromptVisibleFor({
 /// «Транспорт ва логистика» бўлими (эга 2026-11-20), шу тартибда. Халқаро такси — кейинга қолдирилган.
 /// Эга 2026-11-27: «Юк ташиш — шаҳарлараро / халқаро» (мавжуд `yuk_intercity` модули) — `yuk_local`дан кейин.
 const kHomeTransportModuleIds = <String>['intercity', 'local_taxi', 'marshrut', 'yuk_local', 'yuk_intercity'];
+
+/// «Транспорт ва логистика» карточкаси сарлавҳаси калити — бош экран (`_transportCards`) ва админ «Ҳудудлар ва
+/// хизматлар» рўйхати ШУ жадвални ишлатади (эга 2026-12-06).
+const kHomeTransportCardTitleKeys = <String, String>{
+  'intercity': 'home_module_intercity',
+  'local_taxi': 'home_lite_local_taxi_title',
+  'marshrut': 'home_lite_marshrut_title',
+  'yuk_local': 'home_lite_yuk_local_title',
+  'yuk_intercity': 'home_lite_yuk_intercity_title',
+};
 
 /// `yuk_intercity` карточкаси расми (эга расми, 2026-11-27; 400×276 webp). Алмашса — янги ном (`_v2`), hosting кэши туфайли.
 const kHomeYukIntercityCardImage = 'assets/images/home/card_yuk_intercity_v1.webp';

@@ -102,6 +102,7 @@ import 'controllers/home_unread_badge.dart';
 import 'home_services_catalog.dart';
 import 'widgets/home_services_olx_row.dart';
 import 'widgets/active_order_card.dart';
+import 'home_directions.dart' show kHomeAllServicesTitleKey;
 import 'home_module_gate.dart';
 import 'home_modules_catalog.dart';
 import '../../models/search_index_entry.dart';
@@ -256,6 +257,9 @@ class _HomeViewState extends State<_HomeView> {
       // Модул дарвозаси ўзгарса — «Кафе-ресторанлар» картаси қайта ҳал қилинади.
       unawaited(_resolveRestaurantsCard());
       unawaited(_resolveHolidayCards());
+      // Эга 2026-12-06: суғурта модули фаол туман бўйича — туман алмашса сервер ҳолати шу туман учун (кеш калити туманли,
+      // ўзгармаган бўлса callable йўқ).
+      unawaited(_resolveInsuranceCard());
       // Эга 2026-11-29: фаол ҳудуд (тепа қатор) ўзгарса — тепа банер пуллик рекламаси шу ҳудуд учун қайта ўқилади.
       if (_tickerAreaKey != _activeAreaKey()) unawaited(_refreshTickerPaid());
     };
@@ -1586,7 +1590,7 @@ class _HomeViewState extends State<_HomeView> {
           // «Вакансиялар» (эга 2026-11-28): аввалги алоҳида бўлим ўрнига шу бўлимда.
           'vacancies' => HomeLiteCardData(
               id: 'vacancies',
-              title: context.tr('vac_title'),
+              title: context.tr(kHomeAdsServicesCardTitleKeys['vacancies']!),
               caption: context.tr('home_lite_vacancies_caption'),
               imagePath: kHomeVacanciesCardImage,
               onTap: () => _openGated('jobs', const VacanciesScreen()),
@@ -1594,7 +1598,7 @@ class _HomeViewState extends State<_HomeView> {
           // «Ўқув марказлари ва репетиторлар» (эга 2026-11-28): фанлар → ўқитувчилар → Telegram.
           'tutors' => HomeLiteCardData(
               id: 'tutors',
-              title: context.tr('tutor_section_title'),
+              title: context.tr(kHomeAdsServicesCardTitleKeys['tutors']!),
               caption: context.tr('home_lite_tutors_caption'),
               icon: Icons.school_rounded,
               imagePath: kHomeTutorsCardImage,
@@ -1610,7 +1614,7 @@ class _HomeViewState extends State<_HomeView> {
                 );
               },
             ),
-          // «Суғурта» — [homeInsuranceCard] → `carInsuranceHomeCard`; сервер босқичи ёпиқ бўлса [ids]да йўқ.
+          // «Суғурта» — [homeInsuranceCard] → `carInsuranceHomeCard`; сервер босқичи ёки модул ёпиқ бўлса [ids]да йўқ.
           'car_insurance' => insurance!,
           'relatives_bday' => HomeLiteCardData(
               id: 'relatives_bday',
@@ -1638,35 +1642,35 @@ class _HomeViewState extends State<_HomeView> {
             ),
           'dating' => HomeLiteCardData(
               id: 'dating',
-              title: context.tr('dating_short_label'),
+              title: context.tr(kHomeAdsServicesCardTitleKeys['dating']!),
               caption: context.tr('home_lite_dating_caption'),
               imagePath: 'assets/images/home/card_dating_v1.webp',
               onTap: _openDating,
             ),
           'ads' => HomeLiteCardData(
               id: 'ads',
-              title: context.tr('home_section_ads'),
+              title: context.tr(kHomeAdsServicesCardTitleKeys['ads']!),
               caption: context.tr('home_lite_ads_caption'),
               imagePath: 'assets/images/home/card_new_ads_v1.webp',
               onTap: () => _openGated('jobs', const JobsScreen(kind: AdKind.ad)),
             ),
           'logistics' => HomeLiteCardData(
               id: 'logistics',
-              title: context.tr('home_lite_post_title'),
+              title: context.tr(kHomeAdsServicesCardTitleKeys['logistics']!),
               caption: context.tr('home_lite_post_caption'),
               imagePath: 'assets/images/home/card_post_v1.webp',
               onTap: catalog['logistics']!.onTap,
             ),
           'pay' => HomeLiteCardData(
               id: 'pay',
-              title: context.tr('home_lite_pay_title'),
+              title: context.tr(kHomeAdsServicesCardTitleKeys['pay']!),
               caption: context.tr('home_lite_pay_caption'),
               imagePath: 'assets/images/home/card_pay_v1.webp',
               onTap: () => _openPayTransfers(catalog),
             ),
           _ => HomeLiteCardData(
               id: 'restaurants',
-              title: context.tr('home_lite_restaurants_title'),
+              title: context.tr(kHomeAdsServicesCardTitleKeys['restaurants']!),
               caption: context.tr('home_lite_restaurants_caption'),
               imagePath: 'assets/images/home/card_restaurants_v1.webp',
               onTap: () => _openRestaurants(lat: user?.address.lat, lng: user?.address.lng),
@@ -1720,27 +1724,28 @@ class _HomeViewState extends State<_HomeView> {
 
   List<HomeLiteCardData> _transportCards() {
     final catalog = _catalogById();
-    const meta = <String, (String, String, String, HomeLiteImageFit)>{
-      'intercity': ('home_module_intercity', 'home_lite_intercity_caption',
+    // Сарлавҳа — [kHomeTransportCardTitleKeys] (админ «Ҳудудлар ва хизматлар» билан ягона манба, эга 2026-12-06).
+    const meta = <String, (String, String, HomeLiteImageFit)>{
+      'intercity': ('home_lite_intercity_caption',
           'assets/images/home/card_intercity_v1.webp', HomeLiteImageFit.cover),
-      'local_taxi': ('home_lite_local_taxi_title', 'home_lite_local_taxi_caption',
+      'local_taxi': ('home_lite_local_taxi_caption',
           'assets/images/home/card_local_taxi_v1.webp', HomeLiteImageFit.cover),
-      'marshrut': ('home_lite_marshrut_title', 'home_lite_marshrut_caption',
+      'marshrut': ('home_lite_marshrut_caption',
           'assets/images/home/card_marshrut_v1.webp', HomeLiteImageFit.cover),
-      'yuk_local': ('home_lite_yuk_local_title', 'home_lite_yuk_local_caption',
+      'yuk_local': ('home_lite_yuk_local_caption',
           'assets/images/home/card_yuk_local_v1.webp', HomeLiteImageFit.cover),
-      'yuk_intercity': ('home_lite_yuk_intercity_title', 'home_lite_yuk_intercity_caption',
+      'yuk_intercity': ('home_lite_yuk_intercity_caption',
           kHomeYukIntercityCardImage, HomeLiteImageFit.cover),
     };
     return [
       for (final id in homeTransportCardIds(HomeModuleGate.showInGrid))
-        if (catalog[id] != null && meta[id] != null)
+        if (catalog[id] != null && meta[id] != null && kHomeTransportCardTitleKeys[id] != null)
           HomeLiteCardData(
             id: id,
-            title: context.tr(meta[id]!.$1),
-            caption: context.tr(meta[id]!.$2),
-            imagePath: meta[id]!.$3,
-            fit: meta[id]!.$4,
+            title: context.tr(kHomeTransportCardTitleKeys[id]!),
+            caption: context.tr(meta[id]!.$1),
+            imagePath: meta[id]!.$2,
+            fit: meta[id]!.$3,
             onTap: catalog[id]!.onTap,
           ),
     ];
@@ -2143,7 +2148,7 @@ class _HomeViewState extends State<_HomeView> {
                                 )),
                                 onTap: _openAllServices,
                               ),
-                              titleTrailingLabel: context.tr('home_services_all_title'),
+                              titleTrailingLabel: context.tr(kHomeAllServicesTitleKey),
                             ),
                             // Реклама каруселлари (эга 2026-11-28): «Бозорлар» / «Эълон ва хизматлар» / «Транспорт» дан кейин.
                             _adCarousel(HomeAdPlacement.markets),
@@ -2176,14 +2181,14 @@ class _HomeViewState extends State<_HomeView> {
                             // «Эълон ва хизматлар» (эга 2026-11-20).
                             HomeLiteSection(
                               key: const ValueKey('home_section_ads_services'),
-                              title: context.tr('home_lite_section_ads_services'),
+                              title: context.tr(kHomeAdsServicesSectionTitleKey),
                               cards: _adsServicesCards(user),
                             ),
                             _adCarousel(HomeAdPlacement.services),
                             // «Транспорт ва логистика» (эга 2026-11-20). Халқаро такси/юк — кейинга.
                             HomeLiteSection(
                               key: const ValueKey('home_section_transport'),
-                              title: context.tr('home_lite_section_transport'),
+                              title: context.tr(kHomeTransportSectionTitleKey),
                               cards: _transportCards(),
                             ),
                             _adCarousel(HomeAdPlacement.transport),

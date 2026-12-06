@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:ava_gurlan/features/home/widgets/home_markets_block.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Эга қарори 2026-10-08: «Риэлторлик кластери» → «Кўчмас мулк кластери»;
@@ -50,10 +51,13 @@ void main() {
     expect(shell.contains("'Кўчмас мулк кластери'"), isFalse);
     expect(shell.contains("'Кўчмас мулк'"), isFalse);
 
+    // Эга 2026-12-06: «Ҳудудлар ва хизматлар» қатори номи — бош экран «Бозорлар» карточкасидан (калит
+    // `home_module_realty`, юқорида текширилган), админ экранида қотирилган ном йўқ.
     final svc =
         File('lib/features/admin_web/screens/service_config_admin_screen.dart')
             .readAsStringSync();
-    expect(svc.contains("'realty': 'Уй-жой бозори'"), isTrue);
+    expect(svc.contains('Кўчмас мулк'), isFalse);
+    expect(kHomeMarketEntries.firstWhere((e) => e.moduleId == 'realty').titleKey, 'home_module_realty');
     final settings =
         File('lib/features/admin_web/screens/realty_settings_admin_panel.dart')
             .readAsStringSync();

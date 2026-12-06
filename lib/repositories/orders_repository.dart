@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -91,22 +92,57 @@ class OrdersRepository {
     if (phoneAliases.isEmpty) {
       return Stream.value(const <OrderModel>[]);
     }
-    return _col
-        .where('userPhone', whereIn: phoneAliases)
-        .limit(limit)
-        .snapshots()
-        .map((snap) {
-      final list = _visible(snap.docs);
-      list.sort((a, b) {
-        final at = a.createdAt;
-        final bt = b.createdAt;
-        if (at == null && bt == null) return 0;
-        if (at == null) return 1;
-        if (bt == null) return -1;
-        return bt.compareTo(at);
-      });
-      return list;
-    });
+    // Аудит (2026-12-07, очиқ банд 4): [recentByUser] даги хато шу ерда ҳам эди — `orderBy`сиз [limit] ҳужжат id
+    // тартибида олинарди, [limit] дан кўп буюртмаси бор мижоз энг янгиларини кўрмасди. Индекс
+    // `orders (userPhone ASC, createdAt DESC)` бор; йўқ/қурилмоқда бўлса — аввалги сўров + клиент саралаши.
+    final byUser = _col.where('userPhone', whereIn: phoneAliases);
+    return streamWithIndexFallback(
+      () => byUser.orderBy('createdAt', descending: true).limit(limit).snapshots(),
+      () => byUser.limit(limit).snapshots(),
+      tag: 'ORDERS_WATCH_INDEX_MISSING',
+    ).map((snap) => sortOrdersNewestFirst(_visible(snap.docs)));
+  }
+
+  /// [withIndexFallback] нинг жонли оқим шакли: тартибли оқим `failed-precondition` (индекс йўқ) берса — бир марта
+  /// [fallback] оқимига ўтилади (обуначи хатони кўрмайди). Бошқа хатолар обуначига етади.
+  @visibleForTesting
+  static Stream<T> streamWithIndexFallback<T>(
+    Stream<T> Function() ordered,
+    Stream<T> Function() fallback, {
+    String tag = 'INDEX_MISSING',
+  }) {
+    late final StreamController<T> out;
+    StreamSubscription<T>? sub;
+    var switched = false;
+    void listenTo(Stream<T> source) {
+      late final StreamSubscription<T> me;
+      me = sub = source.listen(
+        out.add,
+        onError: (Object e, StackTrace st) {
+          if (!switched && e is FirebaseException && e.code == 'failed-precondition') {
+            switched = true;
+            debugPrint('[Orders] $tag: fallback without orderBy');
+            final old = sub;
+            listenTo(fallback());
+            unawaited(old?.cancel());
+            return;
+          }
+          out.addError(e, st);
+        },
+        // Захирага ўтилгач эски оқимнинг якуни натижани ёпмасин.
+        onDone: () {
+          if (identical(sub, me)) unawaited(out.close());
+        },
+      );
+    }
+
+    out = StreamController<T>(
+      onListen: () => listenTo(ordered()),
+      onPause: () => sub?.pause(),
+      onResume: () => sub?.resume(),
+      onCancel: () => sub?.cancel(),
+    );
+    return out.stream;
   }
 
   /// Bir martalik buyurtma o'qish (kuryer flow yoki detail screen uchun).

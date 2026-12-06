@@ -227,11 +227,81 @@ void main() {
 
     test('профил: users/{uid} га рол ЁЗИЛМАЙДИ (rules рад этарди) ва ҳужжат битта ўқилади', () {
       final src = File('lib/features/profile/controllers/profile_controller.dart').readAsStringSync();
-      final load = src.substring(src.indexOf('Future<void> _load()'), src.indexOf('Future<void> _loadDriverStats()'));
+      final load = src.substring(src.indexOf('Future<void> _load()'), src.indexOf('Future<void> reloadAddressFromPrefs()'));
       expect(load.contains('updateProfile('), isFalse);
       expect(RegExp(r'_userRepo\.getWithData\(').allMatches(load).length, 1);
       expect(load.contains('getCarInfo('), isFalse);
       expect(load.contains('syncToPreferences()'), isTrue, reason: 'фақат канон ҳужжат йўқ бўлганда (мерос алиаслар)');
+    });
+
+    test('очиқ банд 3: профил экранда йўқ буюртма/сафар тарихини ўқимайди', () {
+      final src = File('lib/features/profile/controllers/profile_controller.dart').readAsStringSync();
+      for (final s in ['recentByUser', 'completedByUser', 'completedByDriver', 'getStats(', 'OrdersRepository', 'TripsRepository']) {
+        expect(src.contains(s), isFalse, reason: s);
+      }
+      expect(src.contains('_syncDriverOnlineFromFirestore()'), isTrue, reason: 'ҳайдовчи онлайн белгиси қолди');
+    });
+
+    group('очиқ банд 4: watchByUser — тартибли жонли оқим, индекс йўқ бўлса захира', () {
+      test('индекс бор — тартибли оқим, захира очилмайди', () async {
+        var fallbackOpened = false;
+        final got = await OrdersRepository.streamWithIndexFallback<int>(
+          () => Stream.fromIterable([1, 2]),
+          () {
+            fallbackOpened = true;
+            return Stream.value(9);
+          },
+        ).toList();
+        expect([got, fallbackOpened], [
+          [1, 2],
+          false
+        ]);
+      });
+
+      test('failed-precondition — бир марта захирага ўтади, обуначи хатони кўрмайди; эски оқим ёпилади', () async {
+        final ordered = StreamController<int>();
+        final fallback = StreamController<int>();
+        final got = <int>[];
+        final errors = <Object>[];
+        final sub = OrdersRepository.streamWithIndexFallback<int>(() => ordered.stream, () => fallback.stream)
+            .listen(got.add, onError: errors.add);
+        ordered.addError(_fx('failed-precondition'));
+        await pumpEventQueue();
+        expect(ordered.hasListener, isFalse);
+        expect(fallback.hasListener, isTrue);
+        fallback.add(5);
+        await pumpEventQueue();
+        expect([got, errors], [
+          [5],
+          isEmpty
+        ]);
+        // Чегара: захира оқимидаги навбатдаги failed-precondition энди обуначига етади (чексиз алмашиш йўқ).
+        fallback.addError(_fx('failed-precondition'));
+        await pumpEventQueue();
+        expect(errors, hasLength(1));
+        await sub.cancel();
+        expect(fallback.hasListener, isFalse, reason: 'обуна бекор — манба ҳам ёпилди');
+      });
+
+      test('бошқа хато (permission-denied) захирасиз обуначига етади', () async {
+        final ordered = StreamController<int>();
+        var fallbackOpened = false;
+        final errors = <Object>[];
+        final sub = OrdersRepository.streamWithIndexFallback<int>(() => ordered.stream, () {
+          fallbackOpened = true;
+          return const Stream.empty();
+        }).listen((_) {}, onError: errors.add);
+        ordered.addError(_fx('permission-denied'));
+        await pumpEventQueue();
+        expect([fallbackOpened, errors.length], [false, 1]);
+        await sub.cancel();
+      });
+
+      test('watchByUser сўровида orderBy createdAt desc бор', () {
+        final src = File('lib/repositories/orders_repository.dart').readAsStringSync();
+        final body = src.substring(src.indexOf('Stream<List<OrderModel>> watchByUser('), src.indexOf('static Stream<T> streamWithIndexFallback'));
+        expect(body.contains(".orderBy('createdAt', descending: true)"), isTrue);
+      });
     });
 
     test('H9: кабинет қайта ўқиш чегараси — 2 дақиқа', () {

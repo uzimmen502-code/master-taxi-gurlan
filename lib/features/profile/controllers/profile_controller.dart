@@ -14,13 +14,9 @@ import '../../../core/utils/user_error.dart';
 import '../../intercity_taxi/driver/intercity_driver_resume.dart';
 import '../../qr_login/services/qr_web_auth.dart';
 import '../../../models/user_model.dart';
-import '../../../models/order_model.dart';
-import '../../../models/trip_model.dart';
 import '../../../models/user_address.dart';
 import '../../../repositories/driver_repository.dart';
 import '../../../repositories/marshrut_driver_repository.dart';
-import '../../../repositories/orders_repository.dart';
-import '../../../repositories/trips_repository.dart';
 import '../../../repositories/provider_presence_repository.dart';
 import '../../../repositories/device_binding_repository.dart';
 import '../../../repositories/user_repository.dart';
@@ -38,24 +34,21 @@ import '../../tv_market/services/tv_owner_name.dart';
 /// UI bilan ma'lumot qatlami orasida joylashgan. Screen faqat shu controller'ni
 /// kuzatadi — to'g'ridan-to'g'ri Firestore'ga kirmaydi.
 class ProfileController extends ChangeNotifier {
+  // Аудит (2026-12-07, очиқ банд 3): `tripsRepo` / `ordersRepo` олиб ташланди — профил экранида сафарлар ва
+  // буюртмалар тарихи кўрсатилмайди («Сафарлар/Буюртмалар тарихи» олдин олиб ташланган), лекин ҳар очилишда
+  // 20 тагача буюртма + 20 тагача сафар (ҳайдовчида — сафарлар ва рейтинг) ўқиларди. Майдонларни ҳеч ким ўқимасди.
   ProfileController({
     required DriverRepository driverRepo,
-    required TripsRepository tripsRepo,
-    required OrdersRepository ordersRepo,
     required UserRepository userRepo,
     required LocationService locationService,
     MarshrutDriverRepository? marshrutDriverRepo,
   })  : _driverRepo = driverRepo,
         _marshrutDriverRepo = marshrutDriverRepo ?? MarshrutDriverRepository(),
-        _tripsRepo = tripsRepo,
-        _ordersRepo = ordersRepo,
         _userRepo = userRepo,
         _locationService = locationService;
 
   final DriverRepository _driverRepo;
   final MarshrutDriverRepository _marshrutDriverRepo;
-  final TripsRepository _tripsRepo;
-  final OrdersRepository _ordersRepo;
   final UserRepository _userRepo;
   final LocationService _locationService;
   final _fingerprintService = DeviceFingerprintService();
@@ -98,21 +91,10 @@ class ProfileController extends ChangeNotifier {
       _carPlate.isNotEmpty &&
       _carSeats > 0;
 
-  // Haydovchi statistikasi
-  double driverRating = 0.0;
-  int driverTripCount = 0;
-  int driverEarnings = 0;
-
-  // Ro'yxatlar
-  List<TripModel> trips = const [];
-  List<OrderModel> orders = const [];
-
   // Holat bayroqlari
   bool isEditing = false;
   bool isSaving = false;
   bool isGpsLoading = false;
-  bool ordersLoading = true;
-  bool tripsLoading = true;
 
   String? errorMessage;
   String? successMessage;
@@ -226,17 +208,9 @@ class ProfileController extends ChangeNotifier {
     if (doc != null) await _applyUser(uid, doc.user);
     notifyListeners();
 
-    final tasks = <Future<void>>[];
-    if (role == 'driver' && phone.isNotEmpty) {
-      tasks.addAll([
-        _loadDriverStats(),
-        _loadDriverTrips(),
-        _syncDriverOnlineFromFirestore(),
-      ]);
-    } else {
-      tasks.addAll([_loadOrders(), _loadUserTrips()]);
-    }
-    await Future.wait(tasks);
+    // Буюртма/сафар тарихи ва ҳайдовчи рейтинги ЎҚИЛМАЙДИ — экранда йўқ (конструктор изоҳига қаранг).
+    // Ҳайдовчининг онлайн белгиси (`driver_is_online`) — аввалгидек.
+    if (role == 'driver' && phone.isNotEmpty) await _syncDriverOnlineFromFirestore();
     loadedAt = DateTime.now();
   }
 
@@ -315,58 +289,6 @@ class ProfileController extends ChangeNotifier {
         await prefs.setString(photoUrlPrefKey, url);
       }
     } catch (_) {}
-  }
-
-  Future<void> _loadDriverStats() async {
-    final uid = canonicalPhoneId(phone);
-    final stats = await _driverRepo.getStats(uid);
-    if (stats != null) {
-      driverRating = stats.rating;
-      driverTripCount = stats.ratingCount;
-      notifyListeners();
-    }
-  }
-
-  Future<void> _loadDriverTrips() async {
-    try {
-      final uid = canonicalPhoneId(phone);
-      final list = await _tripsRepo.completedByDriver(uid);
-      trips = list;
-      driverEarnings = list.fold<int>(0, (acc, t) => acc + t.fare);
-    } catch (_) {
-      // log qilinishi mumkin
-    } finally {
-      tripsLoading = false;
-      notifyListeners();
-    }
-  }
-
-  Future<void> _loadUserTrips() async {
-    try {
-      final aliases = phoneAliases(phone);
-      trips = await _tripsRepo.completedByUser(aliases);
-    } catch (_) {
-    } finally {
-      tripsLoading = false;
-      notifyListeners();
-    }
-  }
-
-  Future<void> _loadOrders() async {
-    try {
-      final aliases = phoneAliases(phone);
-      orders = await _ordersRepo.recentByUser(aliases);
-    } catch (_) {
-    } finally {
-      ordersLoading = false;
-      notifyListeners();
-    }
-  }
-
-  Future<void> refreshOrders() async {
-    ordersLoading = true;
-    notifyListeners();
-    await _loadOrders();
   }
 
   /// Address edit экранидан қайтгандан кейин:

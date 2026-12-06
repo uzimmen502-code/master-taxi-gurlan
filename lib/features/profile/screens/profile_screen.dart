@@ -20,8 +20,6 @@ import '../../../core/navigation/tab_visibility.dart';
 import '../../../core/service_config_holder.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../repositories/driver_repository.dart';
-import '../../../repositories/orders_repository.dart';
-import '../../../repositories/trips_repository.dart';
 import '../../../repositories/user_repository.dart';
 import '../../../services/location_service.dart';
 import '../../seller/screens/seller_pos_screen.dart';
@@ -66,8 +64,6 @@ class ProfileScreen extends StatelessWidget {
     return ChangeNotifierProvider<ProfileController>(
       create: (ctx) => ProfileController(
         driverRepo: ctx.read<DriverRepository>(),
-        tripsRepo: ctx.read<TripsRepository>(),
-        ordersRepo: ctx.read<OrdersRepository>(),
         userRepo: ctx.read<UserRepository>(),
         locationService: ctx.read<LocationService>(),
       )..load(),

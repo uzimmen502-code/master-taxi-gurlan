@@ -508,6 +508,49 @@ service cloud.firestore {
           .hasAny(['approved', 'approvalStatus', 'approvedAt', 'approvedBy']);
     }
 
+    // Ҳайдовчи РЕЙТИНГИ — фақат сервер (Admin SDK, қоидадан ўтмайди:
+    // `updateDriverRating` → `drivers`, `updateIntercityDriverRating` →
+    // `intercity_drivers`, functions/index.js) ва админ. Эга қарори
+    // 2026-12-06: «фақат ҳайдовчининг ўз рейтингини ўзи ёзишини чекла,
+    // қолгани ўз ҳолича қолсин». Аввал эга ўз ҳужжатида `avgRating: 5`
+    // ёзиб, йўловчи рўйхатида (рейтинг бўйича саралаш —
+    // `intercity_taxi_controller.dart`) биринчи чиқа оларди.
+    // Калитлар: сервер ёзади `avgRating` `ratingSum` `totalRatings`;
+    // илова ўқийди `rating` `ratingCount` (`driver_model.dart`,
+    // `driver_stats.dart`; `intercity_ride.dart`: `avgRating ?? rating`).
+    // Ягона истисно — `intercity_drivers.rating == 4.5`: илова ҳар рейс
+    // очилганда шу бошланғич қийматни ёзади (`schedules_repository.dart`,
+    // set merge). Ўзгармаса affectedKeys'га тушмайди; эски ҳужжатда йўқ
+    // ёки бошқача бўлса — фақат 4.5 га қайтариш мумкин.
+    // Тест: functions/test/driver_self_rating_rules.test.js
+    function driverRatingKeys() {
+      return ['rating', 'ratingCount', 'avgRating', 'ratingSum', 'totalRatings'];
+    }
+
+    // `drivers` — илова рейтинг калитини умуман ёзмайди.
+    function driverRatingCreateOk() {
+      return !request.resource.data.keys().hasAny(driverRatingKeys());
+    }
+
+    function driverRatingFieldsUntouched() {
+      return !request.resource.data.diff(resource.data).affectedKeys()
+          .hasAny(driverRatingKeys());
+    }
+
+    // `intercity_drivers` — `rating` фақат илова бошланғич қиймати 4.5.
+    function intercityRatingCreateOk() {
+      return !request.resource.data.keys()
+              .hasAny(['ratingCount', 'avgRating', 'ratingSum', 'totalRatings'])
+          && request.resource.data.get('rating', 4.5) == 4.5;
+    }
+
+    function intercityRatingUpdateOk() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return !changed.hasAny(['ratingCount', 'avgRating', 'ratingSum', 'totalRatings'])
+          && (!changed.hasAny(['rating'])
+              || request.resource.data.get('rating', 0) == 4.5);
+    }
+
 
     function marshrutDispatchEventCreateOk() {
       return request.resource.data.keys().hasAll(['type', 'tripId', 'createdAt'])
@@ -1360,13 +1403,15 @@ service cloud.firestore {
       // учун клиентга фақат ЎЗ ҳужжати қолдирилади.
       // `approved` ни ЯРАТИШ пайтида ҳам бериб бўлмайди: аввалги
       // уриниш айнан шу жойда тешик қолдирган эди.
+      // Рейтинг калитлари ҳам (`driverRatingCreateOk`, эга 2026-12-06).
       allow create: if (isOwner(driverId) || isAdmin())
           && request.resource.data.keys().hasAll(['phone', 'name'])
           && (
             isAdmin()
-            || !request.resource.data.keys().hasAny([
+            || (!request.resource.data.keys().hasAny([
                  'approved', 'approvalStatus', 'approvedAt', 'approvedBy'
                ])
+               && driverRatingCreateOk())
           );
 
       // Ўз маълумотларини ёки admin ўзгартира олади.
@@ -1380,7 +1425,8 @@ service cloud.firestore {
       // алмаштирарди. 2-босқичда бегона ёзув умуман йўқ — 428-қатордаги
       // изоҳга қаранг (йўловчи ёзувлари серверда).
       allow update: if isAdmin()
-          || (isOwner(driverId) && driverApprovalFieldsUntouched());
+          || (isOwner(driverId) && driverApprovalFieldsUntouched()
+              && driverRatingFieldsUntouched());
 
       // Ўчириш — йўқ
       allow delete: if false;
@@ -2842,10 +2888,13 @@ service cloud.firestore {
       // ruxsat yoqib/o'chira olardi. Admin web endi Phone Auth'da
       // (`isAdmin()`), yagona chaqiruvchi — Shaharlararo → Haydovchilar →
       // Kino switch (`EntertainmentRepository.setDriverEntertainmentAllowed`).
+      // Рейтинг — фақат сервер/админ (`intercityRating*Ok`, эга 2026-12-06).
       allow create: if isAdmin()
-          || (isOwner(id) && intercityPublishGateOk());
+          || (isOwner(id) && intercityPublishGateOk()
+              && intercityRatingCreateOk());
       allow update: if isAdmin()
-          || (isOwner(id) && intercityPublishGateUpdateOk())
+          || (isOwner(id) && intercityPublishGateUpdateOk()
+              && intercityRatingUpdateOk())
           || intercityDriverEntertainmentPatch();
       allow delete: if false;
 

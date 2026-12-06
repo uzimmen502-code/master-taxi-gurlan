@@ -218,6 +218,14 @@ migration · mass update · experimental function · shadow feature ни
 
 ## 29. ТОПШИРИҚ — DEPLOY'ГАЧА, ХАВФСИЗ ТАРЗДА
 
+> **УСТУН ҚОИДА (эгаси, 2026-12-06):** production'га таъсир қилувчи барча ишларда
+> `docs/ava_system_guard_3_3_uz.md` (AVA SYSTEM GUARD 3.3, 2-бўлим) ушбу банддан ва 30-банддаги
+> «commit/push рухсат талаб қилмайди» қоидасидан устун. Ҳар бир босқич алоҳида рухсат талаб қилади:
+> **A** аудит (read-only) · **B** тайёрлаш (branch, код, тест, commit, push) · **C** production (deploy,
+> rules, IAM/Billing, пуллик ресурс, production маълумотига ёзиш). Бир босқич рухсати кейингисига
+> ўтмайди; тўлов тикланиши ҳам deploy учун рухсат эмас. Фақат эгаси бажарадиган ишлар — ўша ҳужжат 2.1.
+> Сабаб: 2026-11-16…12-05 trigger чексиз цикли ва тўлов блоклари.
+
 > Эгаси, 2026-10-15: аввалги «аниқ сўрамаса deploy қилма» қоидаси бекор.
 > Сабаб: D-REST-15 бир кун «код тайёр, deploy yo'q» ҳолатида қолиб кетди.
 
@@ -240,8 +248,8 @@ security · migration · config · rollback тайёр. Firestore rules ҳар �
 ## 30. GIT'ДА ХАВФСИЗ ИШЛА
 
 Иш бошлашдан олдин `git status`, branch, recent commits текшир.
-User'нинг uncommitted ишини ўчирма. Ўз ишингни commit ва push қилиш
-рухсат талаб қилмайди (29-банд); фақат аниқ йўлларни stage қил
+User'нинг uncommitted ишини ўчирма. Ўз ишингни commit ва push қилиш —
+B босқичи рухсати билан (29-банддаги устун қоида, 2026-12-06); фақат аниқ йўлларни stage қил
 (`git add -A` эмас — параллел сессиялар бир дарахтда ишлайди). Аниқ
 рухсатсиз қилма: `reset --hard` · `clean -fd` · force push · shared
 branch'да `rebase` · branch deletion.

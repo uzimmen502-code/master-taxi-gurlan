@@ -24,6 +24,7 @@ import '../../../repositories/user_repository.dart';
 import '../../../services/location_service.dart';
 import '../../seller/screens/seller_pos_screen.dart';
 import '../../onboarding/screens/onboarding_screen.dart';
+import '../../ops_report/ops_cost_report_entry.dart';
 import '../../qr_login/data/qr_login_api.dart';
 import '../../qr_login/screens/web_sessions_screen.dart';
 import '../../realty/screens/my_realty_listings_screen.dart';
@@ -369,6 +370,8 @@ class _ProfileViewState extends State<_ProfileView> {
                       MaterialPageRoute(builder: (_) => const SellerPosScreen()),
                     ),
                   ),
+                // «Харажатлар ҳисоботи» (эга 2026-12-06): superadmin ёки эга рақами; рухсат — серверда.
+                ...opsCostReportProfileRows(context, role: c.role, phone: c.phone),
               ],
             ),
             CabinetSection(

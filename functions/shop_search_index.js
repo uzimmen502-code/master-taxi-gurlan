@@ -41,13 +41,7 @@ function canonicalPhone(v) {
   return d;
 }
 
-function sameTokens(a, b) {
-  if (!Array.isArray(a) || a.length !== b.length) return false;
-  for (let i = 0; i < b.length; i += 1) if (a[i] !== b[i]) return false;
-  return true;
-}
-
-/** Маҳсулот токенлари (номи + тавсифи) — маҳсулот ҳужжати ва индекс учун бир хил. */
+/** Маҳсулот токенлари (номи + тавсифи) — фақат `search_index` ёзуви учун (маҳсулот ҳужжатига ЁЗИЛМАЙДИ). */
 function shopItemTokens(d) {
   return buildSearchIndexTokens(s(d.title, 200), s(d.description, 2000));
 }
@@ -193,22 +187,22 @@ function restaurantSearchFingerprint(d) {
 
 /**
  * Битта ҳужжатни индекслаш (триггер ва бир марталик тўлдириш учун бир хил). [apply] `false` — фақат ҳисоблаш.
- * Маҳсулотда `searchTokens` фақат фарқ қилса ёзилади (триггер ўзини чексиз чақирмайди).
+ * Эга 2026-12-06: маҳсулот ҳужжатига (`tv_shop_items.searchTokens`) ЁЗИЛМАЙДИ — бу майдоннинг ягона эгаси
+ * onShopItemSearchTokens (market_search_tokens: префиксли бозор токенлари, мижоз бозор қидируви шу бўйича).
+ * Бу ер бошқа қоида (buildSearchIndexTokens) билан қайтариб ёзгани учун иккала триггер бир-бирининг ёзувини
+ * «фарқли» деб чексиз алмаштирарди: 11-28 дан ҳар бир триггер ~12 млн ижро, Firestore'га 24 млн ёзув, ойлик
+ * тўлов чегараси 4,5 кунда тўлди. Индекс ёзуви ўз токенлари билан қолади (умумий қидирув `search_index`дан ўқийди).
  */
 async function indexShopDoc(kind, id, data, deps, { apply = true } = {}) {
-  const { upsertSearchIndexEntry, deleteSearchIndexEntry, db } = deps;
+  const { upsertSearchIndexEntry, deleteSearchIndexEntry } = deps;
   if (kind === 'item') {
     if (!data) {
       if (apply) await deleteSearchIndexEntry('shop_item', id);
       return { entry: null, tokensUpdated: false };
     }
     const entry = shopItemToSearchEntry(id, data);
-    const tokensUpdated = !sameTokens(data.searchTokens, entry.searchTokens);
-    if (apply) {
-      if (tokensUpdated) await db.collection('tv_shop_items').doc(id).update({ searchTokens: entry.searchTokens });
-      await upsertSearchIndexEntry(entry);
-    }
-    return { entry, tokensUpdated };
+    if (apply) await upsertSearchIndexEntry(entry);
+    return { entry, tokensUpdated: false };
   }
   if (kind === 'restaurant') {
     if (!data) {

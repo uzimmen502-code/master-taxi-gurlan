@@ -308,7 +308,9 @@ class _HomeViewState extends State<_HomeView> {
     // Config sync — fade тугагач, фақат керак бўлса; ортиқча rebuild йўқ.
     _scheduleDeferredConfigBootstrap();
     unawaited(_checkLocationSuggestion());
-    unawaited(_refreshDriverRoles());
+    // Аудит H6 (2026-12-07): ҳар «орқага»да эмас — охирги ўқишдан [_createStateTtl] ўтган бўлса. Ролни ўзгартира
+    // оладиган оқимлардан (иш панели, курьер, ҳайдовчи тури) қайтганда ўша оқимлар ўзи дарҳол янгилайди.
+    if (_stale(_rolesAt)) unawaited(_refreshDriverRoles());
     unawaited(_syncUnread());
   }
 
@@ -352,10 +354,7 @@ class _HomeViewState extends State<_HomeView> {
       _adFeed.refresh(),
       _refreshTickerPaid(),
       _resolveInsuranceCard(refresh: true),
-      () async {
-        _holidayCards.invalidate();
-        await _resolveHolidayCards();
-      }(),
+      _resolveHolidayCards(),
       Future<void>.delayed(const Duration(milliseconds: 500)),
     ].map((f) => f.catchError((Object _) {})));
   }
@@ -674,6 +673,33 @@ class _HomeViewState extends State<_HomeView> {
   /// формасининг бошланғич жойлашуви учун). `build`даги оқимдан ёзилади.
   UserModel? _user;
 
+  // Аудит H3 (2026-12-07): `users/{uid}` ва тепа банер матнлари оқими `build`да ЯРАТИЛМАЙДИ. Аввал бош саҳифанинг
+  // ҳар қайта қурилишида (конфиг, роль, белги, ҳудуд…) янги оқим берилар, StreamBuilder эски Firestore
+  // тингловчисини ёпиб янгисини очарди. Энди — фақат телефон (ёки тикер аудиторияси) ўзгарганда.
+  Stream<UserModel?>? _userStream;
+  String _userStreamUid = '';
+
+  Stream<UserModel?> _userStreamFor(UserRepository repo, String uid) {
+    if (_userStream == null || _userStreamUid != uid) {
+      _userStreamUid = uid;
+      _userStream = uid.length >= 9 ? repo.watch(uid) : Stream<UserModel?>.value(null);
+    }
+    return _userStream!;
+  }
+
+  Stream<List<HomeTickerAd>>? _tickerStream;
+  String _tickerStreamKey = '';
+
+  /// Аудитория (`UserAudience`: ҳайдовчи ҳуқуқи) ўзгарса ёки тортиб янгиланса — қайта уланади (аввалгидек).
+  Stream<List<HomeTickerAd>> _tickerStreamFor(HomeTickerRepository repo) {
+    final key = '${_driverRoles.isDriver}|$_refreshEpoch';
+    if (_tickerStream == null || _tickerStreamKey != key) {
+      _tickerStreamKey = key;
+      _tickerStream = repo.watchForModuleCurrentRole('home_search');
+    }
+    return _tickerStream!;
+  }
+
   /// Қидирувдаги intent карточкаси босилганда (аудит №4).
   ///
   /// Фақат `demand_intent` дарвозаси очиқ бўлганда чақирилади (қаранг:
@@ -952,8 +978,8 @@ class _HomeViewState extends State<_HomeView> {
     }
   }
 
-  /// «Бош»дан бошқа таб мазмуни. Ҳар бири танланганда яратилади, чиқилганда
-  /// ўчирилади (аввалги route очиш/ёпиш билан бир хил).
+  /// «Бош»дан бошқа таб мазмуни. Биринчи танланганда яратилади ва яширилганда тирик қолади ([AvaTabShell],
+  /// аудит H9 2026-12-07); видео яширин табда ўйнамайди.
   Widget _buildTab(BuildContext context, AvaNavTab tab) => switch (tab) {
         AvaNavTab.avagram => const TvMarketFeedScreen(),
         AvaNavTab.messages => const NewsHubScreen(),
@@ -2043,9 +2069,7 @@ class _HomeViewState extends State<_HomeView> {
                 if (!home.hasInternet) const NoInternetBanner(),
                 Expanded(
                   child: StreamBuilder<UserModel?>(
-                    stream: uid.length >= 9
-                        ? userRepo.watch(uid)
-                        : Stream<UserModel?>.value(null),
+                    stream: _userStreamFor(userRepo, uid),
                     builder: (context, userSnap) {
                       final user = userSnap.data;
                       _user = user;
@@ -2097,9 +2121,7 @@ class _HomeViewState extends State<_HomeView> {
                               height: kHomeWalletTickerGap,
                             ),
                             StreamBuilder<List<HomeTickerAd>>(
-                              stream: context
-                                  .read<HomeTickerRepository>()
-                                  .watchForModuleCurrentRole('home_search'),
+                              stream: _tickerStreamFor(context.read<HomeTickerRepository>()),
                               builder: (context, snap) => ValueListenableBuilder<List<HomeBannerPaidAd>>(
                                 valueListenable: _tickerPaid,
                                 builder: (context, paid, _) => HomeTopCarousel(

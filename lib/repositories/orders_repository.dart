@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 
 import '../core/service_config_holder.dart';
 import '../models/order_model.dart';
@@ -30,14 +32,46 @@ class OrdersRepository {
 
   /// Foydalanuvchining oxirgi buyurtmalari. Telefon turli formatda yozilishi
   /// mumkin bo'lgani uchun aliaslar bo'yicha qidiramiz.
+  ///
+  /// Bug (аудит H8, 2026-12-07). Symptom: «охирги» буюртмалар ўрнига тасодифий 20 таси. Root cause: `orderBy` йўқ эди —
+  /// Firestore [limit] ни ҳужжат id тартибида оларди, кейин клиент фақат ўша 20 тасини саралар эди. Fix: сервер
+  /// тартиби `createdAt desc` (индекс `orders (userPhone ASC, createdAt DESC)` — `firestore.indexes.json`да бор,
+  /// [recentByPhone] ҳам шуни ишлатади; `whereIn` тенглик каби шу индексни ишлатади). Индекс йўқ/қурилмоқда
+  /// (`failed-precondition`) — аввалги сўров + клиент саралаши (экран бузилмайди).
   Future<List<OrderModel>> recentByUser(
     List<String> phoneAliases, {
     int limit = 20,
   }) async {
     if (phoneAliases.isEmpty) return const [];
-    final snap =
-        await _col.where('userPhone', whereIn: phoneAliases).limit(limit).get();
-    final list = _visible(snap.docs);
+    final byUser = _col.where('userPhone', whereIn: phoneAliases);
+    final snap = await withIndexFallback(
+      () => byUser.orderBy('createdAt', descending: true).limit(limit).get(),
+      () => byUser.limit(limit).get(),
+      tag: 'ORDERS_RECENT_INDEX_MISSING',
+    );
+    return sortOrdersNewestFirst(_visible(snap.docs));
+  }
+
+  /// Тартибли сўров композит индекс талаб қилади; индекс йўқ/қурилмоқда (`failed-precondition`) бўлса — [fallback].
+  /// Бошқа хатолар юқорига чиқади (жим ютилмайди).
+  @visibleForTesting
+  static Future<T> withIndexFallback<T>(
+    Future<T> Function() ordered,
+    Future<T> Function() fallback, {
+    String tag = 'INDEX_MISSING',
+  }) async {
+    try {
+      return await ordered();
+    } on FirebaseException catch (e) {
+      if (e.code != 'failed-precondition') rethrow;
+      debugPrint('[Orders] $tag: fallback without orderBy');
+      return fallback();
+    }
+  }
+
+  /// Энг янгиси олдин; вақти йўқлари охирида (тест учун очиқ).
+  @visibleForTesting
+  static List<OrderModel> sortOrdersNewestFirst(List<OrderModel> list) {
     list.sort((a, b) {
       final at = a.createdAt;
       final bt = b.createdAt;
@@ -58,22 +92,57 @@ class OrdersRepository {
     if (phoneAliases.isEmpty) {
       return Stream.value(const <OrderModel>[]);
     }
-    return _col
-        .where('userPhone', whereIn: phoneAliases)
-        .limit(limit)
-        .snapshots()
-        .map((snap) {
-      final list = _visible(snap.docs);
-      list.sort((a, b) {
-        final at = a.createdAt;
-        final bt = b.createdAt;
-        if (at == null && bt == null) return 0;
-        if (at == null) return 1;
-        if (bt == null) return -1;
-        return bt.compareTo(at);
-      });
-      return list;
-    });
+    // Аудит (2026-12-07, очиқ банд 4): [recentByUser] даги хато шу ерда ҳам эди — `orderBy`сиз [limit] ҳужжат id
+    // тартибида олинарди, [limit] дан кўп буюртмаси бор мижоз энг янгиларини кўрмасди. Индекс
+    // `orders (userPhone ASC, createdAt DESC)` бор; йўқ/қурилмоқда бўлса — аввалги сўров + клиент саралаши.
+    final byUser = _col.where('userPhone', whereIn: phoneAliases);
+    return streamWithIndexFallback(
+      () => byUser.orderBy('createdAt', descending: true).limit(limit).snapshots(),
+      () => byUser.limit(limit).snapshots(),
+      tag: 'ORDERS_WATCH_INDEX_MISSING',
+    ).map((snap) => sortOrdersNewestFirst(_visible(snap.docs)));
+  }
+
+  /// [withIndexFallback] нинг жонли оқим шакли: тартибли оқим `failed-precondition` (индекс йўқ) берса — бир марта
+  /// [fallback] оқимига ўтилади (обуначи хатони кўрмайди). Бошқа хатолар обуначига етади.
+  @visibleForTesting
+  static Stream<T> streamWithIndexFallback<T>(
+    Stream<T> Function() ordered,
+    Stream<T> Function() fallback, {
+    String tag = 'INDEX_MISSING',
+  }) {
+    late final StreamController<T> out;
+    StreamSubscription<T>? sub;
+    var switched = false;
+    void listenTo(Stream<T> source) {
+      late final StreamSubscription<T> me;
+      me = sub = source.listen(
+        out.add,
+        onError: (Object e, StackTrace st) {
+          if (!switched && e is FirebaseException && e.code == 'failed-precondition') {
+            switched = true;
+            debugPrint('[Orders] $tag: fallback without orderBy');
+            final old = sub;
+            listenTo(fallback());
+            unawaited(old?.cancel());
+            return;
+          }
+          out.addError(e, st);
+        },
+        // Захирага ўтилгач эски оқимнинг якуни натижани ёпмасин.
+        onDone: () {
+          if (identical(sub, me)) unawaited(out.close());
+        },
+      );
+    }
+
+    out = StreamController<T>(
+      onListen: () => listenTo(ordered()),
+      onPause: () => sub?.pause(),
+      onResume: () => sub?.resume(),
+      onCancel: () => sub?.cancel(),
+    );
+    return out.stream;
   }
 
   /// Bir martalik buyurtma o'qish (kuryer flow yoki detail screen uchun).

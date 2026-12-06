@@ -80,8 +80,18 @@ class UserRoleSync {
     }
 
     final fsRole = await fetchFirestoreRole(uid);
-    final resolved = reconcile(localRole: local, firestoreRole: fsRole);
-    if (resolved != local) {
+    return applyToPreferences(prefs, localRole: local, firestoreRole: fsRole);
+  }
+
+  /// [syncToPreferences] нинг ўқишсиз қисми: сервер роли аллақачон ўқилган ҳужжатдан олинганда (профил `users/{uid}`
+  /// ни битта ўқишда олади — аудит H8, 2026-12-07). [reconcile] натижаси prefs'га ёзилади.
+  static Future<String> applyToPreferences(
+    SharedPreferences prefs, {
+    required String localRole,
+    required String? firestoreRole,
+  }) async {
+    final resolved = reconcile(localRole: localRole, firestoreRole: firestoreRole);
+    if (resolved != localRole) {
       await prefs.setString('user_role', resolved);
     }
     return resolved;

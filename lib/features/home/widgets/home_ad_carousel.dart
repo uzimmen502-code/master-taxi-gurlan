@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
@@ -9,6 +10,7 @@ import '../../ad_center/home_banner_paid.dart';
 import '../controllers/home_card_hints.dart';
 import '../../ad_center/home_ticker_paid.dart' show homeTickerPaidUnits;
 import 'ava_section.dart' show kHomeSectionGap;
+import 'home_visibility.dart';
 
 /// Бош саҳифа реклама каруселлари (эга 2026-11-28): «Бозорлар», «Эълон ва хизматлар»,
 /// «Транспорт ва логистика» бўлимларидан кейин.
@@ -248,7 +250,7 @@ class HomeAdCarousel extends StatefulWidget {
   State<HomeAdCarousel> createState() => _HomeAdCarouselState();
 }
 
-class _HomeAdCarouselState extends State<HomeAdCarousel> {
+class _HomeAdCarouselState extends State<HomeAdCarousel> with HomeVisibilityMixin {
   static const _virtualCycles = 10000;
 
   PageController? _controller;
@@ -287,8 +289,7 @@ class _HomeAdCarouselState extends State<HomeAdCarousel> {
   }
 
   void _setup() {
-    _timer?.cancel();
-    _startTimer?.cancel();
+    _stopAuto();
     _controller?.dispose();
     _controller = null;
     if (widget.loading || _n < 2) return;
@@ -296,8 +297,14 @@ class _HomeAdCarouselState extends State<HomeAdCarousel> {
     _current.value = start;
     _controller = PageController(
         initialPage: _virtualCycles * _n + start, viewportFraction: _fraction);
-    // Учала карусел бир лаҳзада алмашмасин (кўз чалғимасин): жойлашув бўйича
-    // interval × 0 / ⅓ / ⅔ кечикиш билан бошланади, кейин бир хил интервал.
+    if (homeVisible) _startAuto();
+  }
+
+  /// Автоматик айланиш. Учала карусел бир лаҳзада алмашмасин (кўз чалғимасин): жойлашув бўйича
+  /// interval × 0 / ⅓ / ⅔ кечикиш билан бошланади, кейин бир хил интервал.
+  void _startAuto() {
+    _stopAuto();
+    if (_controller == null) return;
     final offset = widget.interval * homeAdCarouselStagger(widget.placement);
     void periodic() => _timer = Timer.periodic(widget.interval, (_) => _next());
     if (offset == Duration.zero) {
@@ -311,9 +318,26 @@ class _HomeAdCarouselState extends State<HomeAdCarousel> {
     }
   }
 
+  void _stopAuto() {
+    _timer?.cancel();
+    _startTimer?.cancel();
+    _timer = null;
+    _startTimer = null;
+  }
+
+  /// Аудит H7 (2026-12-07): бошқа таб / устида саҳифа / экрандан ташқарида — таймер тўхтайди, кўринганда давом этади.
+  @override
+  void onHomeVisibilityChanged(bool visible) {
+    if (visible) {
+      _startAuto();
+    } else {
+      _stopAuto();
+    }
+  }
+
   void _next() {
     final c = _controller;
-    if (!mounted || _touched || c == null || !c.hasClients) return;
+    if (!mounted || _touched || !homeVisible || c == null || !c.hasClients) return;
     final page = c.page?.round();
     if (page == null) return;
     // Ўнгдан чапга: кейинги слайд ўнгдан киради.
@@ -364,7 +388,7 @@ class _HomeAdCarouselState extends State<HomeAdCarousel> {
           onAdvertise: widget.onAdvertise)
       : HomeBannerAdCard(
           key: ValueKey('home_ad_slide_${widget.slides[idx].id}'),
-          image: widget.slides[idx].imageUrl.isEmpty ? null : NetworkImage(widget.slides[idx].imageUrl),
+          image: widget.slides[idx].imageUrl.isEmpty ? null : homeAdBannerImage(widget.slides[idx].imageUrl),
           hasVideo: widget.slides[idx].hasVideo,
           onTap: () => widget.onOpen(idx),
           onVideo: widget.onVideo == null ? null : () => widget.onVideo!(idx),
@@ -520,6 +544,13 @@ class HomeAdDots extends StatelessWidget {
     );
   }
 }
+
+/// Банер расми декод эни, px — тавсия этилган банер ўлчами (1120×400). Каттароқ юкланган расм хотирага шу энгача
+/// кичрайтириб ёзилади, кичиги катталаштирилмайди; диск кеши — илова қайта очилганда қайта юкланмайди (аудит H7).
+const int kHomeAdBannerDecodeWidth = 1120;
+
+ImageProvider homeAdBannerImage(String url) =>
+    ResizeImage(CachedNetworkImageProvider(url), width: kHomeAdBannerDecodeWidth);
 
 /// Пуллик бош экран банери картаси (эга 2026-11-29): рекламачи расми бутун картада (1120×400, 2,8 : 1); ўнг пастда
 /// «Реклама» белгиси; видео бўлса — чап пастда «▶ Видео» тугмаси (босилса — видео), картанинг қолган қисми босилса —

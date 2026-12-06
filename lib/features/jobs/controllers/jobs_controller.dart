@@ -8,6 +8,7 @@ import '../../../core/geo/geo_context.dart';
 import '../../../core/geo/module_geo_policy.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/catalog_search.dart';
+import '../../../core/utils/lazy_broadcast.dart';
 import '../../../models/job_ad.dart';
 import '../../../repositories/jobs_repository.dart';
 import '../../../services/user_role_sync.dart';
@@ -388,6 +389,7 @@ class JobsController extends ChangeNotifier {
       !_exhausted && _limit < maxLimit && _lastCount >= _limit - 5;
 
   void _onFeedEvent(int count) {
+    if (_disposed) return;
     final wasExhausted = _exhausted;
     if (_countAtLoadMore >= 0 && count <= _countAtLoadMore) _exhausted = true;
     if (count != _lastCount || wasExhausted != _exhausted) {
@@ -403,19 +405,35 @@ class JobsController extends ChangeNotifier {
   @visibleForTesting
   void debugFeedEvent(int count) => _onFeedEvent(count);
 
+  /// Bug (аудит H4, 2026-12-07). Symptom: «Эълонлар» экрани ёпилгандан кейин ҳам Firestore тингловчилари (500
+  /// тагача эълон) ишлаб, ўқиш сарфлайверарди; ҳудуд/саҳифа ўзгарганда эскилари ҳам қоларди. Root cause:
+  /// `asBroadcastStream()` охирги обуначи кетганда манбани ЁПМАЙДИ (`onCancel` берилмаган). Fix: [lazyBroadcastStream]
+  /// — манба биринчи обуначида очилади, охиргиси кетганда ёпилади, қайта обунада яна очилади.
   Stream<List<JobAd>> watchAll() {
     final key = '${_scope.key}|$_limit';
     if (_feed == null || _feedKey != key) {
       _feedKey = key;
-      _feed = _repo
-          .watchScoped(_scope, limit: _limit)
-          .map((list) {
-            _onFeedEvent(list.length);
-            return list;
-          })
-          .asBroadcastStream();
+      final scope = _scope;
+      final limit = _limit;
+      _feed = lazyBroadcastStream<List<JobAd>>((controller) => [
+            _repo.watchScoped(scope, limit: limit).listen(
+              (list) {
+                _onFeedEvent(list.length);
+                controller.add(list);
+              },
+              onError: controller.addError,
+            ),
+          ]);
     }
     return _feed!;
+  }
+
+  bool _disposed = false;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
   }
 
   void _resetPaging() {

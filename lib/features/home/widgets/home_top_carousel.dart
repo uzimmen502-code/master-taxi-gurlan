@@ -9,6 +9,7 @@ import '../../ad_center/home_banner_paid.dart';
 import '../../ad_center/home_ticker_paid.dart' show homeTickerPaidUnits;
 import 'home_ad_carousel.dart';
 import 'home_info_ticker.dart';
+import 'home_visibility.dart';
 
 /// Тепа карусел слайди тури.
 enum HomeTopSlideKind { wallet, paid, sample, text }
@@ -139,8 +140,11 @@ class HomeTopCarousel extends StatefulWidget {
   State<HomeTopCarousel> createState() => _HomeTopCarouselState();
 }
 
-class _HomeTopCarouselState extends State<HomeTopCarousel> {
+class _HomeTopCarouselState extends State<HomeTopCarousel> with HomeVisibilityMixin {
   static const _virtualCycles = 10000;
+
+  /// Яширин пайтда сўралган кечикиш (масалан ҳамённи 12 с кўрсатиш) — кўринганда шу билан бошланади (аудит H7).
+  Duration? _pendingDelay;
 
   late final math.Random _random = widget.random ?? math.Random();
   List<HomeTickerAd> _ordered = const [];
@@ -251,11 +255,33 @@ class _HomeTopCarouselState extends State<HomeTopCarousel> {
 
   void _schedule(Duration d) {
     _timer?.cancel();
+    _timer = null;
+    // Аудит H7: бошқа таб / устида саҳифа / экрандан ташқарида — таймер йўқ; кўринганда давом этади.
+    if (!homeVisible) {
+      _pendingDelay = d;
+      return;
+    }
+    _pendingDelay = null;
     _timer = Timer(d, _tick);
+  }
+
+  @override
+  void onHomeVisibilityChanged(bool visible) {
+    if (visible) {
+      if (!_touched) _schedule(_pendingDelay ?? widget.interval);
+    } else {
+      _timer?.cancel();
+      _timer = null;
+      _pendingDelay ??= widget.interval;
+    }
   }
 
   void _tick() {
     if (!mounted) return;
+    if (!homeVisible) {
+      _pendingDelay ??= widget.interval;
+      return;
+    }
     final c = _controller;
     if (_touched || c == null || !c.hasClients || _n < 2) {
       _schedule(widget.interval);
@@ -327,7 +353,7 @@ class _HomeTopCarouselState extends State<HomeTopCarousel> {
         final ad = s.paid!;
         return HomeBannerAdCard(
           key: ValueKey('home_top_paid_${ad.id}'),
-          image: NetworkImage(ad.imageUrl),
+          image: homeAdBannerImage(ad.imageUrl),
           hasVideo: ad.hasVideo,
           onTap: () => widget.onOpenPaid(ad),
           onVideo: widget.onVideo == null ? null : () => widget.onVideo!(ad),

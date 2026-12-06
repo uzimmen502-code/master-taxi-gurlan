@@ -14,13 +14,9 @@ import '../../../core/utils/user_error.dart';
 import '../../intercity_taxi/driver/intercity_driver_resume.dart';
 import '../../qr_login/services/qr_web_auth.dart';
 import '../../../models/user_model.dart';
-import '../../../models/order_model.dart';
-import '../../../models/trip_model.dart';
 import '../../../models/user_address.dart';
 import '../../../repositories/driver_repository.dart';
 import '../../../repositories/marshrut_driver_repository.dart';
-import '../../../repositories/orders_repository.dart';
-import '../../../repositories/trips_repository.dart';
 import '../../../repositories/provider_presence_repository.dart';
 import '../../../repositories/device_binding_repository.dart';
 import '../../../repositories/user_repository.dart';
@@ -38,24 +34,21 @@ import '../../tv_market/services/tv_owner_name.dart';
 /// UI bilan ma'lumot qatlami orasida joylashgan. Screen faqat shu controller'ni
 /// kuzatadi — to'g'ridan-to'g'ri Firestore'ga kirmaydi.
 class ProfileController extends ChangeNotifier {
+  // Аудит (2026-12-07, очиқ банд 3): `tripsRepo` / `ordersRepo` олиб ташланди — профил экранида сафарлар ва
+  // буюртмалар тарихи кўрсатилмайди («Сафарлар/Буюртмалар тарихи» олдин олиб ташланган), лекин ҳар очилишда
+  // 20 тагача буюртма + 20 тагача сафар (ҳайдовчида — сафарлар ва рейтинг) ўқиларди. Майдонларни ҳеч ким ўқимасди.
   ProfileController({
     required DriverRepository driverRepo,
-    required TripsRepository tripsRepo,
-    required OrdersRepository ordersRepo,
     required UserRepository userRepo,
     required LocationService locationService,
     MarshrutDriverRepository? marshrutDriverRepo,
   })  : _driverRepo = driverRepo,
         _marshrutDriverRepo = marshrutDriverRepo ?? MarshrutDriverRepository(),
-        _tripsRepo = tripsRepo,
-        _ordersRepo = ordersRepo,
         _userRepo = userRepo,
         _locationService = locationService;
 
   final DriverRepository _driverRepo;
   final MarshrutDriverRepository _marshrutDriverRepo;
-  final TripsRepository _tripsRepo;
-  final OrdersRepository _ordersRepo;
   final UserRepository _userRepo;
   final LocationService _locationService;
   final _fingerprintService = DeviceFingerprintService();
@@ -98,21 +91,10 @@ class ProfileController extends ChangeNotifier {
       _carPlate.isNotEmpty &&
       _carSeats > 0;
 
-  // Haydovchi statistikasi
-  double driverRating = 0.0;
-  int driverTripCount = 0;
-  int driverEarnings = 0;
-
-  // Ro'yxatlar
-  List<TripModel> trips = const [];
-  List<OrderModel> orders = const [];
-
   // Holat bayroqlari
   bool isEditing = false;
   bool isSaving = false;
   bool isGpsLoading = false;
-  bool ordersLoading = true;
-  bool tripsLoading = true;
 
   String? errorMessage;
   String? successMessage;
@@ -143,22 +125,72 @@ class ProfileController extends ChangeNotifier {
     return address;
   }
 
+  /// Охирги [load] тугаган вақт. Кабинет таби тирик сақланади (аудит H9) — қайта танланганда шундан эски бўлсагина
+  /// қайта ўқилади ([isStale]).
+  DateTime? loadedAt;
+
+  /// Таб қайта танланганда қайта ўқиш чегараси (аввал ҳар ташрифда ўқиларди).
+  static const refreshAfter = Duration(minutes: 2);
+
+  bool isStale({DateTime? now}) => loadStale(loadedAt, now: now ?? DateTime.now());
+
+  /// [isStale] нинг соф қисми (тест учун).
+  @visibleForTesting
+  static bool loadStale(DateTime? loadedAt, {required DateTime now}) =>
+      loadedAt == null || now.difference(loadedAt) > refreshAfter;
+
+  /// Профил расми URL'и қурилмада (аудит H10, 2026-12-07): кабинет очилганда расм сервер жавобини кутмасдан
+  /// дарҳол (аввал ~1 с бўш доира). Чиқишда бошқа prefs билан бирга тозаланади.
+  static const photoUrlPrefKey = 'user_photo_url';
+
   // ─── Yuklash ────────────────────────────────────────────────────────
-  Future<void> load() async {
+  Future<void>? _loadInFlight;
+
+  /// Бир вақтда битта юклаш (тортиб янгилаш, таб қайтиши, таҳрирдан қайтиш бир пайтда бўлса ҳам).
+  Future<void> load() => _loadInFlight ??= _load().whenComplete(() => _loadInFlight = null);
+
+  Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
     _prefs = prefs;
     _driverOnline = prefs.getBool('driver_is_online') ?? false;
-    role = await UserRoleSync().syncToPreferences();
+    final localRole = prefs.getString('user_role') ?? 'user';
+    // Админ роли қурилмадан ишонч билан олинмайди — сервер тасдиғигача оддий (кейин пастда синхронланади).
+    role = UserRoleSync.isPrivileged(localRole) ? 'user' : localRole;
     name = prefs.getString('user_name') ?? '';
     phone = prefs.getString('user_phone') ?? '';
     gender = prefs.getString('user_gender') ?? 'male';
     birthDate = prefs.getString('user_birth_date') ?? '';
     address = prefs.getString('user_address') ?? '';
     imagePath = prefs.getString('profile_image');
+    photoUrl = prefs.getString(photoUrlPrefKey) ?? photoUrl;
     taxiType = prefs.getString('taxi_type') ?? 'alone';
+    // H10: исм ва расм тармоқни кутмасдан дарҳол (аввал икки кетма-кет сервер ўқишидан кейин).
+    notifyListeners();
 
-    final carFromFirestore =
-        await _userRepo.getCarInfo(phoneDigits(phone));
+    // H8 (аудит 2026-12-07): `users/{uid}` БИР марта ўқилади — аввал рол, машина ва манзил учун 3 марта
+    // (иккитаси кетма-кет, экранни кутдириб).
+    final uid = canonicalPhoneId(phone);
+    ({UserModel user, Map<String, dynamic> data})? doc;
+    var readFailed = false;
+    if (uid.length >= 9) {
+      try {
+        doc = await _userRepo.getWithData(uid);
+      } catch (e) {
+        readFailed = true;
+        debugPrint('[Profile] PROFILE_USER_READ_FAILED: $e');
+      }
+    }
+    if (doc != null) {
+      role = await UserRoleSync.applyToPreferences(prefs, localRole: localRole, firestoreRole: doc.user.role);
+    } else if (readFailed || uid.length < 9) {
+      // Офлайн/рақамсиз — сервер роли номаълум (аввалги `syncToPreferences` хатодаги натижа билан бир хил).
+      role = await UserRoleSync.applyToPreferences(prefs, localRole: localRole, firestoreRole: null);
+    } else {
+      // Канон ҳужжат йўқ — мерос алиаслар бўйича (аввалги йўл).
+      role = await UserRoleSync().syncToPreferences();
+    }
+
+    final carFromFirestore = doc == null ? null : UserRepository.carInfoFromData(doc.data);
     if (carFromFirestore != null) {
       _carModel = carFromFirestore['carModel'] ?? '';
       _carColor = carFromFirestore['carColor'] ?? '';
@@ -173,28 +205,17 @@ class ProfileController extends ChangeNotifier {
       _carPlate = prefs.getString('car_plate') ?? '';
       _carSeats = prefs.getInt('car_seats') ?? 0;
     }
+    if (doc != null) await _applyUser(uid, doc.user);
     notifyListeners();
 
-    // Структуралaнган манзилни Firestore'дан ўқиш (паралел).
-    final tasks = <Future<void>>[_loadStructuredAddress()];
-    if (role == 'driver' && phone.isNotEmpty) {
-      tasks.addAll([
-        _loadDriverStats(),
-        _loadDriverTrips(),
-        _syncDriverOnlineFromFirestore(),
-      ]);
-    } else {
-      tasks.addAll([_loadOrders(), _loadUserTrips()]);
-    }
-    await Future.wait(tasks);
+    // Буюртма/сафар тарихи ва ҳайдовчи рейтинги ЎҚИЛМАЙДИ — экранда йўқ (конструктор изоҳига қаранг).
+    // Ҳайдовчининг онлайн белгиси (`driver_is_online`) — аввалгидек.
+    if (role == 'driver' && phone.isNotEmpty) await _syncDriverOnlineFromFirestore();
+    loadedAt = DateTime.now();
   }
 
   /// Firestore'дан `users/{uid}` ҳужжатини ўқиб, `structuredAddress`, legacy
-  /// `address` ва **`role`** ни синхронлаш.
-  ///
-  /// `role` Firestore'даги ҳаqиqий qиймат — агар локaлдан фарqли бўлса,
-  /// SharedPreferences ҳам янгилaнaди. Бу — Firebase Console'дан админ rolени
-  /// qўлдa ўзгaртиргaн ҳолда, илова рестарт qилмaй туриб ҳам синхронлaнсин.
+  /// `address`, расм, исм ва **`role`** ни синхронлаш (манзил таҳриридан қайтганда — [reloadAddressFromPrefs]).
   ///
   /// Internet йўқ ёки ҳужжат йўқ бўлса — silent fail.
   Future<void> _loadStructuredAddress() async {
@@ -203,125 +224,71 @@ class ProfileController extends ChangeNotifier {
     try {
       final user = await _userRepo.getById(uid);
       if (user == null) return;
-      structuredAddress = user.address;
-      // Legacy address — agar Firestore'da bo'lsa va SharedPreferences bo'sh
-      // bo'lsa — to'ldiramiz (eskи фойдаланувчилар учун).
-      if (address.isEmpty && user.addressLegacy.isNotEmpty) {
-        address = user.addressLegacy;
-      }
-      // Жинс — сервердаги қиймат ҳақиқат манбаи (рўйхатда бир марта, кейин админ тасдиғи билан).
-      if ((user.gender == 'male' || user.gender == 'female') && user.gender != gender) {
-        gender = user.gender;
-        unawaited(_prefs?.setString('user_gender', gender));
-        notifyListeners();
-      }
-      photoUrl = user.photoUrl;
-      _photoPath = user.photoPath;
-      if (photoUrl.isNotEmpty && imagePath == null) {
-        notifyListeners();
-      }
-      unawaited(_migrateLocalPhotoIfNeeded(uid, user));
-      var firestoreRole = user.role;
-      if (role == 'courier' && firestoreRole.trim() != 'courier') {
-        try {
-          await _userRepo.updateProfile(uid: uid, role: 'courier');
-          firestoreRole = 'courier';
-        } catch (_) {}
-      } else if (role == 'user' && firestoreRole.trim() == 'courier') {
-        try {
-          await _userRepo.updateProfile(uid: uid, role: 'user');
-          firestoreRole = 'user';
-        } catch (_) {}
-      }
-
-      final resolved = UserRoleSync.reconcile(
-        localRole: role,
-        firestoreRole: firestoreRole,
-      );
-      if (resolved != role) {
-        role = resolved;
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString('user_role', resolved);
-      }
-      if (user.birthDate.isNotEmpty && user.birthDate != birthDate) {
-        birthDate = user.birthDate;
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString('user_birth_date', user.birthDate);
-      }
-      final fromFs = user.name.trim();
-      final localLower = name.trim().toLowerCase();
-      const fake = {
-        'фойдаланувчи',
-        'foydalanuvchi',
-        'foydalanuvçi', // янги лотин алифбоси (эга 2026-11-19)
-        'пользователь',
-        'user',
-      };
-      if (fromFs.isNotEmpty &&
-          (name.trim().isEmpty ||
-              name.trim().startsWith('@') ||
-              fake.contains(localLower))) {
-        name = fromFs;
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString('user_name', fromFs);
-        unawaited(syncTvPublisherPublicName(fromFs, phone: phone));
-      }
+      final prefs = _prefs ?? await SharedPreferences.getInstance();
+      role = await UserRoleSync.applyToPreferences(prefs, localRole: role, firestoreRole: user.role);
+      await _applyUser(uid, user);
       notifyListeners();
     } catch (_) {
       // Internet yo'q ёки rules denied — bu yerda silent fail.
     }
   }
 
-  Future<void> _loadDriverStats() async {
-    final uid = canonicalPhoneId(phone);
-    final stats = await _driverRepo.getStats(uid);
-    if (stats != null) {
-      driverRating = stats.rating;
-      driverTripCount = stats.ratingCount;
-      notifyListeners();
+  /// Ўқилган `users/{uid}` ни ҳолатга қўллаш: манзил, жинс, расм, туғилган сана, исм.
+  ///
+  /// Аввал шу ерда `role` ҳам Firestore'га ёзиларди (маҳаллий `courier` ↔ сервер `user`) — `firestore.rules`
+  /// `role`ни клиентдан ўзгартиришни рад этади (`notChanged('role')`), шунинг учун ҳар очилишда рад этиладиган
+  /// ёзув бўларди (аудит H8, 2026-12-07). Рол энди фақат маҳаллий [UserRoleSync.reconcile] билан мослашади.
+  Future<void> _applyUser(String uid, UserModel user) async {
+    final prefs = _prefs ?? await SharedPreferences.getInstance();
+    structuredAddress = user.address;
+    // Legacy address — agar Firestore'da bo'lsa va SharedPreferences bo'sh
+    // bo'lsa — to'ldiramiz (eskи фойдаланувчилар учун).
+    if (address.isEmpty && user.addressLegacy.isNotEmpty) {
+      address = user.addressLegacy;
+    }
+    // Жинс — сервердаги қиймат ҳақиқат манбаи (рўйхатда бир марта, кейин админ тасдиғи билан).
+    if ((user.gender == 'male' || user.gender == 'female') && user.gender != gender) {
+      gender = user.gender;
+      unawaited(prefs.setString('user_gender', gender));
+    }
+    photoUrl = user.photoUrl;
+    _photoPath = user.photoPath;
+    unawaited(_savePhotoUrlPref(photoUrl));
+    unawaited(_migrateLocalPhotoIfNeeded(uid, user));
+    if (user.birthDate.isNotEmpty && user.birthDate != birthDate) {
+      birthDate = user.birthDate;
+      await prefs.setString('user_birth_date', user.birthDate);
+    }
+    final fromFs = user.name.trim();
+    final localLower = name.trim().toLowerCase();
+    const fake = {
+      'фойдаланувчи',
+      'foydalanuvchi',
+      'foydalanuvçi', // янги лотин алифбоси (эга 2026-11-19)
+      'пользователь',
+      'user',
+    };
+    if (fromFs.isNotEmpty &&
+        (name.trim().isEmpty ||
+            name.trim().startsWith('@') ||
+            fake.contains(localLower))) {
+      name = fromFs;
+      await prefs.setString('user_name', fromFs);
+      unawaited(syncTvPublisherPublicName(fromFs, phone: phone));
     }
   }
 
-  Future<void> _loadDriverTrips() async {
+  /// Расм URL'и қурилмада ([photoUrlPrefKey]) — фақат ўзгарганда ёзилади.
+  Future<void> _savePhotoUrlPref(String url) async {
     try {
-      final uid = canonicalPhoneId(phone);
-      final list = await _tripsRepo.completedByDriver(uid);
-      trips = list;
-      driverEarnings = list.fold<int>(0, (acc, t) => acc + t.fare);
-    } catch (_) {
-      // log qilinishi mumkin
-    } finally {
-      tripsLoading = false;
-      notifyListeners();
-    }
-  }
-
-  Future<void> _loadUserTrips() async {
-    try {
-      final aliases = phoneAliases(phone);
-      trips = await _tripsRepo.completedByUser(aliases);
-    } catch (_) {
-    } finally {
-      tripsLoading = false;
-      notifyListeners();
-    }
-  }
-
-  Future<void> _loadOrders() async {
-    try {
-      final aliases = phoneAliases(phone);
-      orders = await _ordersRepo.recentByUser(aliases);
-    } catch (_) {
-    } finally {
-      ordersLoading = false;
-      notifyListeners();
-    }
-  }
-
-  Future<void> refreshOrders() async {
-    ordersLoading = true;
-    notifyListeners();
-    await _loadOrders();
+      final prefs = _prefs ?? await SharedPreferences.getInstance();
+      if ((prefs.getString(photoUrlPrefKey) ?? '') == url) return;
+      if (url.isEmpty) {
+        await prefs.remove(photoUrlPrefKey);
+      } else {
+        await prefs.setString(photoUrlPrefKey, url);
+      }
+    } catch (_) {}
   }
 
   /// Address edit экранидан қайтгандан кейин:
@@ -716,6 +683,7 @@ class ProfileController extends ChangeNotifier {
       );
       photoUrl = uploaded.url;
       _photoPath = uploaded.path;
+      unawaited(_savePhotoUrlPref(photoUrl));
       if (oldPath.isNotEmpty && oldPath != uploaded.path) {
         unawaited(_profilePhoto.deleteByPath(oldPath));
       }
@@ -746,6 +714,7 @@ class ProfileController extends ChangeNotifier {
         await _userRepo.updatePhoto(uid: uid, photoUrl: '');
         photoUrl = '';
         _photoPath = '';
+        unawaited(_savePhotoUrlPref(''));
         if (oldPath.isNotEmpty) {
           unawaited(_profilePhoto.deleteByPath(oldPath));
         }
@@ -776,6 +745,7 @@ class ProfileController extends ChangeNotifier {
       );
       photoUrl = uploaded.url;
       _photoPath = uploaded.path;
+      unawaited(_savePhotoUrlPref(photoUrl));
       unawaited(TreeService.ensureMyTree().catchError((_) => <String, dynamic>{}));
       notifyListeners();
     } catch (_) {
@@ -802,7 +772,7 @@ class ProfileController extends ChangeNotifier {
         'deviceFingerprintHash': fingerprintHash,
         'newPhone': phoneDigits(newPhone),
       });
-      await load();
+      await _load();
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('user_phone', canonicalPhoneId(newPhone));
       phone = canonicalPhoneId(newPhone);

@@ -49,25 +49,24 @@ class HomeHolidayState {
       HomeHolidayState(holiday: holiday, birthdays: birthdays, bonusActive: bonusActive, market: m);
 }
 
-/// Ҳолатни йиғади. Тармоқ хатоси — карточка кўрсатилмайди (хавфсиз томон). Бонус ҳолати (`claimRelativesBonus`,
-/// идемпотент) фақат қариндошлар карточкаси керак бўлганда, сессияда бир марта сўралади (37-банд).
+/// Ҳолатни йиғади. Тармоқ хатоси — карточка кўрсатилмайди (хавфсиз томон).
+///
+/// Аудит H5 (2026-12-07): «3 қариндош → бонус» дастури серверда ЁПИЛГАН (эга 2026-11-28, ўрнига family_links) —
+/// `claimRelativesBonus` доим `PROGRAM_REPLACED` қайтаради (`functions/holiday.js`), яъни прогресс ҳеч қачон
+/// чиқмасди. Бош саҳифа уни ҳар сессияда бекорга чақирарди (callable, совуқ ишга тушиш) — чақирув олиб ташланди,
+/// [HomeHolidayState.bonusActive] доим `false` (қурилмадаги эски белгилар билан мослик учун майдон қолди).
 class HomeHolidayCards {
   HomeHolidayCards({
     Future<bool> Function()? holidayCheck,
     Future<int> Function(String userId)? countBirthdays,
-    Future<Object?> Function()? claimBonus,
     Future<HolidayOccasion?> Function()? marketCheck,
   })  : _holidayCheck = holidayCheck,
         _count = countBirthdays,
-        _claim = claimBonus,
         _marketCheck = marketCheck;
 
   final Future<bool> Function()? _holidayCheck;
   final Future<HolidayOccasion?> Function()? _marketCheck;
   final Future<int> Function(String userId)? _count;
-  final Future<Object?> Function()? _claim;
-
-  bool? _bonusActive;
 
   /// Саватча ([_basket], супермаркет рухсати керак) ва бозор мақсадли байрам (рухсатсиз) — алоҳида; бирининг хатоси
   /// иккинчисини яширмайди.
@@ -89,23 +88,11 @@ class HomeHolidayCards {
       final uid = canonicalPhoneId(phone);
       if (uid.length < 12) return const HomeHolidayState(holiday: true);
       final n = await (_count?.call(uid) ?? RelativesRepository().countBirthdays(uid, cap: kRelativesPromptHideAt));
-      // Бонус мақсадига (3) етган — бонус сўралмайди (сервер granted/duplicate қайтаради), карточка 5 гача умумий матн билан.
-      if (n >= kRelativesBirthdayGoal) return HomeHolidayState(holiday: true, birthdays: n);
-      if (_bonusActive == null) {
-        try {
-          _bonusActive = relativesBonusFromClaim(await (_claim?.call() ?? FirebaseHolidayApi().claimRelativesBonus())).active;
-        } catch (e) {
-          debugPrint('[Home] HOLIDAY_BONUS_CHECK_FAILED: $e');
-          _bonusActive = false;
-        }
-      }
-      return HomeHolidayState(holiday: true, birthdays: n, bonusActive: _bonusActive!);
+      // Карточка 5 гача умумий матн билан (бонус прогресси йўқ — дастур ёпилган, юқорига қаранг).
+      return HomeHolidayState(holiday: true, birthdays: n);
     } catch (e) {
       debugPrint('[Home] HOLIDAY_CARDS_FAILED: $e');
       return HomeHolidayState.none;
     }
   }
-
-  /// Тортиб янгилашда бонус ҳам қайта сўралади.
-  void invalidate() => _bonusActive = null;
 }

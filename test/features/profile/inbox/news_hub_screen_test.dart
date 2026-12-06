@@ -3,6 +3,7 @@
 // Матнлар `context.tr` — тестда делегат йўқ, калит кўринади.
 import 'dart:async';
 
+import 'package:ava_gurlan/core/navigation/tab_visibility.dart';
 import 'package:ava_gurlan/features/chat/widgets/message_bubble.dart';
 import 'package:ava_gurlan/features/deal_chat/data/deal_chat_repository.dart';
 import 'package:ava_gurlan/features/deal_chat/screens/deal_chat_screen.dart';
@@ -82,13 +83,13 @@ class _Deals implements DealChatRepository {
 }
 
 class _Users implements UserRepository {
-  final marked = <String>[];
+  final seen = <String>[];
   @override
-  Future<void> markNewsRead(String uid) async => marked.add('news');
-  @override
-  Future<void> markMessagesRead(String uid) async => marked.add('messages');
-  @override
-  Future<void> markOrderNewsRead(String uid) async => marked.add('orders');
+  Future<bool> markInboxSeen(String uid) async {
+    seen.add(uid);
+    return true;
+  }
+
   @override
   dynamic noSuchMethod(Invocation i) => throw UnimplementedError('${i.memberName}');
 }
@@ -175,7 +176,50 @@ void main() {
     expect(find.text('Ун 50 кг'), findsOneWidget);
     expect(find.byKey(const ValueKey('inbox-count-deal:c1')), findsOneWidget);
     expect(find.byKey(const ValueKey('inbox-filter-count-chats')), findsOneWidget);
-    expect(h.users.marked, containsAll(['news', 'messages', 'orders']));
+    // Аудит K3: бир очилишда БИТТА «кўрилди» чақируви (аввал 3 та — 6–12 та users/{uid} ёзуви).
+    expect(h.users.seen, [uid]);
+  });
+
+  group('K3/H9 — «кўрилди» белгиси', () {
+    testWidgets('тирик таб: яширилиб қайта танланганда яна битта чақирув; яширинда — йўқ', (t) async {
+      final h = _Harness();
+      final visible = ValueNotifier<bool>(true);
+      addTearDown(visible.dispose);
+      await t.binding.setSurfaceSize(const Size(400, 800));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      await t.pumpWidget(MultiProvider(
+        providers: [
+          Provider<NewsRepository>.value(value: h.news),
+          Provider<ChatRepository>.value(value: h.chat),
+          Provider<DriverRepository>.value(value: _Driver()),
+          Provider<DealChatRepository>.value(value: h.deals),
+          Provider<UserRepository>.value(value: h.users),
+        ],
+        child: MaterialApp(
+          home: ValueListenableBuilder<bool>(
+            valueListenable: visible,
+            builder: (_, v, child) => TabVisibility(visible: v, child: child!),
+            child: NewsHubScreen(readStore: h.read),
+          ),
+        ),
+      ));
+      await t.pump();
+      await t.pump();
+      expect(h.users.seen, hasLength(1), reason: 'биринчи очилиш');
+
+      visible.value = false;
+      await t.pump();
+      expect(h.users.seen, hasLength(1), reason: 'яширилганда ёзув йўқ');
+
+      visible.value = true;
+      await t.pump();
+      expect(h.users.seen, hasLength(2), reason: 'қайта танланди — яна «кўрилди»');
+
+      // Чегара: ўша қиймат қайта келса (ўзгариш йўқ) — қўшимча чақирув йўқ.
+      visible.value = true;
+      await t.pump();
+      expect(h.users.seen, hasLength(2));
+    });
   });
 
   testWidgets('ўқилмаган жирний; қатор очилгач оддий (экран қайта очилса ҳам жирний қолмайди)', (t) async {

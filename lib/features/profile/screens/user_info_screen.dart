@@ -9,8 +9,6 @@ import '../widgets/language_settings_tile.dart';
 import 'address_edit_screen.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../repositories/driver_repository.dart';
-import '../../../repositories/orders_repository.dart';
-import '../../../repositories/trips_repository.dart';
 import '../../../repositories/user_repository.dart';
 import '../../../services/location_service.dart';
 
@@ -23,8 +21,6 @@ Future<void> openUserInfoScreen(BuildContext context) {
       builder: (_) => ChangeNotifierProvider<ProfileController>(
         create: (ctx) => ProfileController(
           driverRepo: ctx.read<DriverRepository>(),
-          tripsRepo: ctx.read<TripsRepository>(),
-          ordersRepo: ctx.read<OrdersRepository>(),
           userRepo: ctx.read<UserRepository>(),
           locationService: ctx.read<LocationService>(),
         )..load(),

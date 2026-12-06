@@ -33,6 +33,10 @@ import 'home_wholesale_section.dart' show formatShelfPrice;
 import 'ava_list_row.dart';
 import 'ava_section.dart';
 
+/// Тасма карточкаси расми (~132 px квадрат, [AvaTileCard]) декод эни, px: тўлиқ ўлчамли фото (3–4 минг px)
+/// хотирага шундай кичрайтириб ёзилади — 3x экранда ҳам аниқ (аудит H7, 2026-12-07).
+const int kHomeTileImageDecodeWidth = 400;
+
 /// 6-бўлим: «Аҳоли бозори» — ён томонга айланадиган расмли карточкалар.
 ///
 /// 2-бўлим билан ТАКРОРЛАНМАЙДИ: у ерда `type` `ad`/`service`, бу ерда
@@ -333,6 +337,7 @@ class _HomeMarketSectionState extends State<HomeMarketSection> {
                       imageUrl: cover,
                       // contain: расм четлари қирқилмайди (ега 2026-10-19).
                       fit: BoxFit.contain,
+                      memCacheWidth: kHomeTileImageDecodeWidth,
                       // Юкланмаса бўш жой эмас, ўрин эгаси (бозор лентасидаги каби).
                       errorWidget: (_, __, ___) => Icon(
                         Icons.broken_image,
@@ -355,7 +360,7 @@ class _HomeMarketSectionState extends State<HomeMarketSection> {
     if (isHttpImageUrl(cover)) {
       image = ColoredBox(
         color: context.ava.surface2,
-        child: CachedNetworkImage(imageUrl: cover, fit: BoxFit.contain),
+        child: CachedNetworkImage(imageUrl: cover, fit: BoxFit.contain, memCacheWidth: kHomeTileImageDecodeWidth),
       );
     } else if (isDataImageUrl(cover)) {
       final bytes = decodeDataUrlImageBytes(cover);
@@ -384,7 +389,7 @@ class _HomeMarketSectionState extends State<HomeMarketSection> {
     final image = cover.startsWith('http')
         ? ColoredBox(
             color: context.ava.surface2,
-            child: CachedNetworkImage(imageUrl: cover, fit: BoxFit.contain),
+            child: CachedNetworkImage(imageUrl: cover, fit: BoxFit.contain, memCacheWidth: kHomeTileImageDecodeWidth),
           )
         : null;
     return AvaTileCard(
@@ -403,7 +408,7 @@ class _HomeMarketSectionState extends State<HomeMarketSection> {
     final image = cover.startsWith('http')
         ? ColoredBox(
             color: context.ava.surface2,
-            child: CachedNetworkImage(imageUrl: cover, fit: BoxFit.contain),
+            child: CachedNetworkImage(imageUrl: cover, fit: BoxFit.contain, memCacheWidth: kHomeTileImageDecodeWidth),
           )
         : null;
     final user = GeoContext.active;
@@ -430,7 +435,7 @@ class _HomeMarketSectionState extends State<HomeMarketSection> {
     final image = cover.startsWith('http')
         ? ColoredBox(
             color: context.ava.surface2,
-            child: CachedNetworkImage(imageUrl: cover, fit: BoxFit.contain),
+            child: CachedNetworkImage(imageUrl: cover, fit: BoxFit.contain, memCacheWidth: kHomeTileImageDecodeWidth),
           )
         : null;
     final user = GeoContext.active;

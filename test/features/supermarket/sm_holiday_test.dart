@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:ava_gurlan/core/geo/geo_context.dart';
 import 'package:ava_gurlan/core/utils/idempotency_keys.dart';
 import 'package:ava_gurlan/features/home/controllers/home_holiday_cards.dart';
@@ -330,47 +332,41 @@ void main() {
       expect(ids(r: true), ['ads', 'vacancies']);
     });
 
-    test('HomeHolidayCards: 3..4 — карточка бор, бонус сўралмайди; 5 — карточка йўқ', () async {
-      var claims = 0;
-      Future<Object?> claim() async {
-        claims++;
-        return {'result': 'skip', 'code': 'NOT_ENOUGH_RELATIVES', 'count': 2};
-      }
-
+    test('HomeHolidayCards: 3..4 — карточка бор; 5 — карточка йўқ', () async {
       for (final n in [3, 4]) {
-        final s = await HomeHolidayCards(holidayCheck: () async => true, countBirthdays: (_) async => n, claimBonus: claim)
+        final s = await HomeHolidayCards(holidayCheck: () async => true, countBirthdays: (_) async => n)
             .resolve(smOpenable: true, phone: '998901234567');
         expect([s.showRelativesPrompt, s.bonusActive], [true, false], reason: '$n');
       }
-      final s5 = await HomeHolidayCards(holidayCheck: () async => true, countBirthdays: (_) async => 5, claimBonus: claim)
+      final s5 = await HomeHolidayCards(holidayCheck: () async => true, countBirthdays: (_) async => 5)
           .resolve(smOpenable: true, phone: '998901234567');
       expect(s5.showRelativesPrompt, isFalse);
-      expect(claims, 0);
       expect(HomeHolidayState.none.showRelativesPrompt, isFalse);
       expect(const HomeHolidayState(holiday: true).showRelativesPrompt, isFalse, reason: 'номаълум сон — карточка йўқ');
     });
 
-    test('HomeHolidayCards: байрам ёпиқ — ҳеч нарса; ≥5 — карточка йўқ; <3 — бонус бир марта сўралади', () async {
-      var claims = 0;
-      Future<Object?> claim() async {
-        claims++;
-        return {'result': 'skip', 'code': 'NOT_ENOUGH_RELATIVES', 'count': 2};
-      }
-
-      final closed = HomeHolidayCards(holidayCheck: () async => false, countBirthdays: (_) async => 0, claimBonus: claim);
+    // Аудит H5 (2026-12-07): «3 қариндош → бонус» серверда ёпилган (`claimRelativesBonus` → PROGRAM_REPLACED) —
+    // бош саҳифа уни ЧАҚИРМАЙДИ, прогресс йўқ (bonusActive доим false), карточка эса аввалгидек.
+    test('HomeHolidayCards: байрам ёпиқ — ҳеч нарса; ≥5 — карточка йўқ; <3 — карточка бор, бонус сўралмайди', () async {
+      final closed = HomeHolidayCards(holidayCheck: () async => false, countBirthdays: (_) async => 0);
       expect(await closed.resolve(smOpenable: true, phone: '998901234567'), HomeHolidayState.none);
-      final full = HomeHolidayCards(holidayCheck: () async => true, countBirthdays: (_) async => 5, claimBonus: claim);
+      final full = HomeHolidayCards(holidayCheck: () async => true, countBirthdays: (_) async => 5);
       final s3 = await full.resolve(smOpenable: true, phone: '998901234567');
-      expect([s3.holiday, s3.showRelativesPrompt, claims], [true, false, 0]);
-      final two = HomeHolidayCards(holidayCheck: () async => true, countBirthdays: (_) async => 2, claimBonus: claim);
-      final s2 = await two.resolve(smOpenable: true, phone: '+998 90 123 45 67');
-      await two.resolve(smOpenable: true, phone: '998901234567');
-      expect([s2.showRelativesPrompt, s2.bonusActive, claims], [true, true, 1]);
-      two.invalidate();
-      await two.resolve(smOpenable: true, phone: '998901234567');
-      expect(claims, 2);
+      expect([s3.holiday, s3.showRelativesPrompt], [true, false]);
+      for (final n in [0, 2]) {
+        final s = await HomeHolidayCards(holidayCheck: () async => true, countBirthdays: (_) async => n)
+            .resolve(smOpenable: true, phone: '+998 90 123 45 67');
+        expect([s.showRelativesPrompt, s.bonusActive, s.birthdays], [true, false, n], reason: '$n');
+        expect(relativesBonusProgress(bonusActive: s.bonusActive, birthdaysCount: s.birthdays), isNull);
+      }
       final err = HomeHolidayCards(holidayCheck: () async => throw Exception('x'));
       expect(await err.resolve(smOpenable: true, phone: '998901234567'), HomeHolidayState.none);
+    });
+
+    test('H5: home_holiday_cards бонус callable\'ини чақирмайди (сервер дастури ёпилган)', () {
+      final src = File('lib/features/home/controllers/home_holiday_cards.dart').readAsStringSync();
+      expect(src.contains('FirebaseHolidayApi().claimRelativesBonus'), isFalse);
+      expect(src.contains('claimBonus'), isFalse);
     });
 
     // Эга 2026-11-28: бозор мақсадли байрам (Қурбон ҳайит → Мол бозори) супермаркет рухсатига боғлиқ эмас.

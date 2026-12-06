@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 
 import '../core/utils/global_search.dart';
 import '../models/search_index_entry.dart';
@@ -8,43 +9,77 @@ import '../models/search_index_entry.dart';
 /// P0: `active==true` cache (client score).
 /// P2: биринчи токен бўйича `array-contains` + cache merge (индекс ўсса ҳам топилади).
 class SearchIndexRepository {
-  SearchIndexRepository({FirebaseFirestore? db})
-      : _db = db ?? FirebaseFirestore.instance;
+  SearchIndexRepository({
+    FirebaseFirestore? db,
+    @visibleForTesting Future<List<SearchIndexEntry>> Function()? loadActive,
+  })  : _dbOverride = db,
+        _loadActive = loadActive;
 
-  final FirebaseFirestore _db;
+  final FirebaseFirestore? _dbOverride;
+  final Future<List<SearchIndexEntry>> Function()? _loadActive;
+
+  /// Лазй: тестда (сохта [_loadActive] билан) Firebase ишга туширилмаган бўлса ҳам нусха яратилади.
+  FirebaseFirestore get _db => _dbOverride ?? FirebaseFirestore.instance;
 
   static const cacheLimit = 1500;
   static const tokenQueryLimit = 200;
 
+  /// Ҳовуз кеши муддати (аудит H1, 2026-12-07): 5 → 30 дақиқа. Ҳовуздан ташқаридаги янги ёзувларни биринчи токен
+  /// сўрови ([search] P2) барибир топади, шунинг учун узунроқ кеш натижани йўқотмайди.
+  static const cacheTtl = Duration(minutes: 30);
+
   CollectionReference<Map<String, dynamic>> get _col =>
       _db.collection('search_index');
 
-  List<SearchIndexEntry>? _cache;
-  DateTime? _cacheAt;
+  // Кеш ИЛОВА бўйича битта (аудит H1): аввал ҳар нусхада алоҳида эди ва бош саҳифа ҳар очилишда (қидирувга
+  // тегинилмаса ҳам) 1500 та ҳужжат ўқирди. Энди: биринчи қидирувда (майдонга тегинилганда) бир марта, [cacheTtl]
+  // давомида қайта ўқилмайди; бир вақтдаги чақирувлар битта сўровга бирлашади.
+  static Object? _cacheOwner;
+  static List<SearchIndexEntry>? _cache;
+  static DateTime? _cacheAt;
+  static Future<List<SearchIndexEntry>>? _inflight;
 
-  Future<List<SearchIndexEntry>> fetchActiveCached({
-    Duration ttl = const Duration(minutes: 5),
-  }) async {
+  Object get _owner => _loadActive ?? _db;
+
+  Future<List<SearchIndexEntry>> fetchActiveCached({Duration ttl = cacheTtl}) {
     final now = DateTime.now();
-    if (_cache != null &&
-        _cacheAt != null &&
-        now.difference(_cacheAt!) < ttl) {
-      return _cache!;
+    final cache = _cache;
+    final at = _cacheAt;
+    if (cache != null && at != null && identical(_cacheOwner, _owner) && now.difference(at) < ttl) {
+      return Future.value(cache);
     }
+    final pending = _inflight;
+    if (pending != null && identical(_cacheOwner, _owner)) return pending;
+    _cacheOwner = _owner;
+    final f = _inflight = (_loadActive ?? _fetchActive)().then((list) {
+      _cache = list;
+      _cacheAt = DateTime.now();
+      return list;
+    }).whenComplete(() => _inflight = null);
+    return f;
+  }
+
+  Future<List<SearchIndexEntry>> _fetchActive() async {
     final snap = await _col
         .where('active', isEqualTo: true)
         .limit(cacheLimit)
         .get();
-    _cache = snap.docs
+    return snap.docs
         .map(SearchIndexEntry.fromFirestore)
         .toList(growable: false);
-    _cacheAt = now;
-    return _cache!;
   }
 
   void invalidateCache() {
     _cache = null;
     _cacheAt = null;
+  }
+
+  @visibleForTesting
+  static void resetCacheForTest() {
+    _cacheOwner = null;
+    _cache = null;
+    _cacheAt = null;
+    _inflight = null;
   }
 
   Future<List<SearchIndexEntry>> search(String query, {int limit = 40}) async {

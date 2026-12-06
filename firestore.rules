@@ -2172,30 +2172,64 @@ service cloud.firestore {
                        resource.data.driverId)));
     }
 
+    // Клиентнинг `notifications` га ТЎҒРИДАН-ТЎҒРИ ёзиши (эга, 2026-12-06, 1-қадам).
+    // Аввал `isAuth()` эди: илова аноним сессия очади
+    // (anon_session_service.dart `signInAnonymously`), яъни ҳар қандай сессия
+    // ИСТАЛГАН рақамга ихтиёрий матн ёзарди, `onNotificationCreate` эса уни
+    // текширмай ҳақиқий FCM push қилиб юборарди (спам/фишинг).
+    //
+    // Иловада клиент create йўли ЯГОНА (APK 117…138 ва веб 532b85af текширилди):
+    // шаҳарлараро ҳайдовчи бронни қабул қилгач йўловчига хабар —
+    // intercity_bookings_repository.dart `_writePassengerNotification`
+    // (`acceptBooking` дан). Тўлов: {targetPhone, title, body, sent:false,
+    // type:'intercity_pickup_request', bookingId, createdAt:serverTimestamp}.
+    // `NotificationDelivery.write()` ни ҳеч ким чақирмайди. Юборувчи майдони
+    // йўқ — юборувчи брон орқали боғланади: токен телефони = брон ҳайдовчиси,
+    // `targetPhone` = брон йўловчиси (`intercityBookingDriverConfirm` билан бир
+    // хил `phoneDocIdsMatch`).
+    // Узунлик чегараси: иловадаги энг узун матн — сарлавҳа 35, матн 33 белги
+    // (3 тилда, assets/lang `pickup_accepted_title` /
+    // `intercity_pickup_request_body`); чегара 80 / 160 (2 баравардан ортиқ захира).
+    // Янги илова сервер callable'ини ишлатади (`sendUserNotification`, 2-қадам);
+    // бу йўл эски APK'лар учун қолади — тўлиқ ёпиш режаси ўша ерда.
+    // Тест: functions/test/notifications_rules.test.js
+    function notificationClientCreateOk() {
+      let d = request.resource.data;
+      let me = userDocIdFromPhoneToken();
+      return me != ''
+          && d.keys().hasOnly(['targetPhone', 'title', 'body', 'sent', 'type', 'bookingId', 'createdAt'])
+          && d.keys().hasAll(['targetPhone', 'title', 'body', 'sent', 'type', 'bookingId', 'createdAt'])
+          && d.sent == false
+          && d.type == 'intercity_pickup_request'
+          && d.title is string && d.title.size() <= 80
+          && d.body is string && d.body.size() <= 160
+          && d.targetPhone is string
+          && d.bookingId is string && d.bookingId.matches('^[A-Za-z0-9_-]{1,64}$')
+          && d.createdAt == request.time
+          && notificationIntercityDriverToPassenger(d.bookingId, me, d.targetPhone);
+    }
+
+    function notificationIntercityDriverToPassenger(bookingId, me, target) {
+      let p = /databases/$(database)/documents/intercity_bookings/$(bookingId);
+      return exists(p)
+          && phoneDocIdsMatch(me, string(get(p).data.get('driverId', '')))
+          && phoneDocIdsMatch(target, string(get(p).data.get('userPhone', '')));
+    }
+
     match /notifications/{notificationId} {
-      // Аввал `read: if true` ва `create` да auth умуман йўқ эди.
-      // Иккинчиси жиддийроқ: `onNotificationCreate` бу ёзувни кўриб
-      // ҳақиқий push юборади, яъни ташқаридан ҳар ким исталган рақамга
-      // ихтиёрий матнли push жўната оларди (спам/фишинг йўли).
-      //
-      // `create` бутунлай ёпилмайди: клиентнинг БОШҚА фойдаланувчига
-      // хабар ёзиши — маҳсулот оқими (`NotificationDelivery.write()`,
-      // lib/services/notification_delivery.dart:181). Шунинг учун
-      // минимал қаттиқлаштириш: `isAuth()`. Тезлик чегараси қоидада
-      // ифодаланмайди — у CF вазифаси.
+      // Аввал `read: if true` ва `create` да auth умуман йўқ эди;
+      // 2026-12-06 гача `create` — `isAuth()` (аноним ҳам). Қаранг
+      // `notificationClientCreateOk()` изоҳи.
       //
       // Ўқиш/янгилаш эгасига боғланади. Клиент айнан шундай сўрайди:
-      //   fcm_service.dart:92 · driver_force_leave_service.dart:82
+      //   fcm_service.dart startListeners
       //   where targetPhone == alias && sent == false
       // `phoneAliases()` 9 ва 12 хонали шаклни беради, `isOwner()`
       // иккаласини ҳам қабул қилади.
       //
       // Тест: functions/test/notifications_rules.test.js
       allow read: if isAdmin() || isOwner(resource.data.targetPhone);
-      // Яратишда: барча майдонлар бўлсин + sent мажбурий false
-      allow create: if isAuth()
-          && request.resource.data.keys().hasAll(['targetPhone', 'title', 'body', 'sent'])
-          && request.resource.data.sent == false;
+      allow create: if notificationClientCreateOk();
       // Янгилашда: фақат qabul qiluvchi (yoki admin) `sent`ни true qiladi.
       allow update: if (isAdmin() || isOwner(resource.data.targetPhone))
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['sent'])
@@ -2922,11 +2956,13 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
+    // Эски коллекция (2026-05 `5b862ba0` дан қолган қоида): илова, веб ва
+    // Cloud Functions уни ИШЛАТМАЙДИ (lib/, functions/, APK 117…138 текширилди),
+    // лекин ҳар қандай сессия (аноним ҳам) исталган ҳужжатни ўқиб/ёзарди.
+    // Мижоз учун тўлиқ ёпилди (эга, 2026-12-06); маълумот ўчирилмади.
+    // Тест: functions/test/notifications_rules.test.js
     match /ride_requests/{id} {
-      allow read: if request.auth != null;
-      allow create: if request.auth != null;
-      allow update: if request.auth != null;
-      allow delete: if false;
+      allow read, write: if false;
     }
 
     match /marshrut_coordinates/{routeKey} {

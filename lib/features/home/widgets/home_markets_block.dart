@@ -248,11 +248,18 @@ class HomeMarketsBlock extends StatefulWidget {
     this.titleTrailing,
     this.titleTrailingLabel = '',
     this.crowdCeilingKey,
+    this.viewerName = '',
+    this.viewerGender = '',
   });
 
   /// Одамчалар анимацияси ёзувлари шу виджет (бош экранда — қидирув майдончаси) остигача кўтарилади
   /// ([HomeCardsCrowdOverlay.ceilingKey], эга 2026-12-04). `null` — Супермаркет карточкасининг тепа четигача.
   final GlobalKey? crowdCeilingKey;
+
+  /// Эга 2026-12-06: одамчалар фойдаланувчини исми билан чақиради ([HomeCardsCrowdOverlay.viewerName] /
+  /// [HomeCardsCrowdOverlay.viewerGender]). Бўш ёки жинс номаълум — чақириш йўқ.
+  final String viewerName;
+  final String viewerGender;
 
   /// [titleTrailing] ёрлиғи (эни шу бўйича ўлчанади).
   final String titleTrailingLabel;
@@ -363,6 +370,15 @@ class _HomeMarketsBlockState extends State<HomeMarketsBlock> {
                 phrases: [for (var i = 1; i <= 7; i++) context.tr('home_crowd_p$i')],
                 topCardHeight: kHomeLiteCardHeight,
                 ceilingKey: widget.crowdCeilingKey,
+                viewerName: widget.viewerName,
+                viewerGender: widget.viewerGender,
+                callTexts: (
+                  male1: context.tr('home_crowd_call_1m'),
+                  female1: context.tr('home_crowd_call_1f'),
+                  male2: context.tr('home_crowd_call_2m'),
+                  female2: context.tr('home_crowd_call_2f'),
+                  third: context.tr('home_crowd_call_3'),
+                ),
                 child: pair,
               )
           : null,

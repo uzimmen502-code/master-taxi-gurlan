@@ -619,19 +619,27 @@ class _HomeViewState extends State<_HomeView> {
     await _push(screen);
   }
 
+  /// Фойдаланувчи исми: `users/{phone}.name` ([UserModel.name]), ҳужжат йўқ бўлса — SharedPreferences
+  /// `user_name` ([HomeController.name]). Ҳамён карточкаси ва одамчалар чақириши (эга 2026-12-06) учун ягона манба.
+  String _viewerName(UserModel? user, HomeController home) =>
+      (user?.name ?? home.name).trim();
+
+  /// Жинс: `users/{phone}.gender` ([UserModel.gender]), бўш бўлса — `user_gender` ([HomeController.gender]);
+  /// қийматлар 'male' / 'female' (онбординг шуларни талаб қилади).
+  String _viewerGender(UserModel? user, HomeController home) =>
+      (user?.gender.trim().isNotEmpty == true ? user!.gender : home.gender)
+          .trim()
+          .toLowerCase();
+
   String _displayName(
       BuildContext context, UserModel? user, HomeController home) {
-    final name = (user?.name ?? home.name).trim();
+    final name = _viewerName(user, home);
     final phone =
         user?.phone.trim().isNotEmpty == true ? user!.phone : home.phone;
     if (name.isEmpty) {
       return phone.isNotEmpty ? phone : context.tr('user_default_name');
     }
-    final gender = (user?.gender.trim().isNotEmpty == true
-            ? user!.gender
-            : home.gender)
-        .trim()
-        .toLowerCase();
+    final gender = _viewerGender(user, home);
     final key = gender == 'female'
         ? 'home_display_name_opa'
         : 'home_display_name_aka';
@@ -2145,6 +2153,9 @@ class _HomeViewState extends State<_HomeView> {
                             // Эга 2026-11-28: саватча карточкаси Супермаркетдан кейин, «Заводлар» Улгуржидан кейин; «Аралаш бозор» карточкаси йўқ.
                             HomeMarketsBlock(onOpen: _openHomeMarket, basketCard: _basketCard(), supermarketBasketCard: _basketCardData(), holidayMarketCard: _holidayMarketCard(),
                               crowdCeilingKey: _searchCeilingKey,
+                              // Эга 2026-12-06: одамчалар фойдаланувчини исми билан чақиради.
+                              viewerName: _viewerName(user, home),
+                              viewerGender: _viewerGender(user, home),
                               // «Барча хизматлар ›» (эга 2026-11-28: «интерфейс ёзувига айлантир ва Бозорлар сарлавҳаси
                               // қаторига ўнг томонига чеккага жойлаштир»): алоҳида қатор олиб ташланди — «Бозорлар»
                               // сарлавҳаси қаторининг ўнг четида матн-ҳавола (битта). Босилса — барча модуллар эски

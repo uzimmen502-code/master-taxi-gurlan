@@ -5,6 +5,7 @@
 //   $env:AVA_SCREENS='1'; flutter test test/features/home/home_crowd_screens_test.dart
 // Натижа: build/screens/home_crowd_fc_<n>_<ҳолат>.png (pixelRatio 3). Кадр вақтлари — HomeCrowdProbe дан
 // (painter билан ўша модел), шунинг учун ҳар кадрда керакли ҳолат аниқ кўринади.
+// Эга 2026-12-06: исм билан чақириш — build/screens/home_crowd_call_<n>_<m|f>.png (HomeCrowdCallProbe дан).
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -52,10 +53,13 @@ final _el = kHomeMarketEntries.firstWhere((e) => e.id == 'electronics');
 final _images = [_sm.imagePath!, _el.imagePath!, smBasketImage(birthday: false)];
 
 class _Frame extends StatelessWidget {
-  const _Frame({required this.offset, required this.ceiling});
+  const _Frame({required this.offset, required this.ceiling, required this.viewer});
 
   final ValueListenable<double> offset;
   final GlobalKey ceiling;
+
+  /// Эга 2026-12-06: (исм, жинс) — исм билан чақириш намунаси учун; бўш — чақириш йўқ.
+  final ValueListenable<(String, String)> viewer;
 
   @override
   Widget build(BuildContext context) {
@@ -70,9 +74,9 @@ class _Frame extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             KeyedSubtree(key: ceiling, child: HomeGlobalSearchBar(onOpenEntry: (_) async {}, onOpenClip: (_) async {})),
-            ValueListenableBuilder<double>(
-              valueListenable: offset,
-              builder: (context, at, _) => HomeLiteSection(
+            ListenableBuilder(
+              listenable: Listenable.merge([offset, viewer]),
+              builder: (context, _) => HomeLiteSection(
                 title: tr('home_markets_block_title'),
                 titleTrailing: HomeAllServicesHeader(
                   items: [ServiceSpotlightItem(moduleId: 'jobs', label: 'jobs', icon: Icons.circle, onTap: () {})],
@@ -81,11 +85,20 @@ class _Frame extends StatelessWidget {
                 titleTrailingLabel: tr('home_services_all_title'),
                 // home_markets_block.dart dagi leadingPairWrapper bilan bir xil (faqat vaqt — namuna uchun).
                 leadingPairWrapper: (pair) => HomeCardsCrowdOverlay(
-                  key: ValueKey(at),
+                  key: ValueKey((offset.value, viewer.value)),
                   phrases: [for (var i = 1; i <= 7; i++) tr('home_crowd_p$i')],
                   topCardHeight: kHomeLiteCardHeight,
                   ceilingKey: ceiling,
-                  debugTimeOffset: at,
+                  viewerName: viewer.value.$1,
+                  viewerGender: viewer.value.$2,
+                  callTexts: (
+                    male1: tr('home_crowd_call_1m'),
+                    female1: tr('home_crowd_call_1f'),
+                    male2: tr('home_crowd_call_2m'),
+                    female2: tr('home_crowd_call_2f'),
+                    third: tr('home_crowd_call_3'),
+                  ),
+                  debugTimeOffset: offset.value,
                   child: pair,
                 ),
                 cards: [
@@ -145,58 +158,79 @@ void main() {
   testWidgets('Супермаркет → FOOD City: тушиш, пастдан қайтиш, тепага чиқиш (375 dp)', (t) async {
     final frames = _frames();
     expect(frames, hasLength(6), reason: '$frames');
-    final offset = ValueNotifier<double>(0);
-    final ceiling = GlobalKey();
-    final key = GlobalKey();
-    await t.binding.setSurfaceSize(const Size(_width, 380));
-    await t.pumpWidget(RepaintBoundary(
-      key: key,
-      child: MaterialApp(
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.light,
-        locale: const Locale.fromSubtags(languageCode: 'uz', scriptCode: 'Cyrl'),
-        supportedLocales: const [
-          Locale.fromSubtags(languageCode: 'uz', scriptCode: 'Cyrl'),
-          Locale.fromSubtags(languageCode: 'uz', scriptCode: 'Latn'),
-          Locale('ru'),
-        ],
-        localizationsDelegates: const [
-          AppLocalizations.delegate,
-          GlobalMaterialLocalizations.delegate,
-          GlobalWidgetsLocalizations.delegate,
-          GlobalCupertinoLocalizations.delegate,
-        ],
-        home: _Frame(offset: offset, ceiling: ceiling),
-      ),
-    ));
-    // Тил файллари (AppLocalizations) асинхрон юкланади — экран шундан кейин қурилади.
-    for (var i = 0; i < 20 && find.byType(_Frame).evaluate().isEmpty; i++) {
-      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
-      await t.pump();
-    }
-    await t.runAsync(() async {
-      final ctx = t.element(find.byType(_Frame));
-      for (final p in _images) {
-        await precacheImage(AssetImage(p), ctx);
-      }
-      await Future<void>.delayed(const Duration(milliseconds: 300));
-    });
-    await t.pump();
-    Directory('build/screens').createSync(recursive: true);
-    for (final (name, at) in frames) {
-      offset.value = at - 0.5; // painter: t = вақт + 0.5
-      await t.pump(); // янги қатлам ҳолати, тикер ёқилади
-      await t.pump(); // биринчи tick: вақт = offset, шифт ўлчанади
-      await t.pump();
-      final boundary = key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-      await t.runAsync(() async {
-        final img = await boundary.toImage(pixelRatio: 3);
-        final data = await img.toByteData(format: ui.ImageByteFormat.png);
-        File('build/screens/home_crowd_fc_$name.png').writeAsBytesSync(data!.buffer.asUint8List());
-      });
-    }
-    expect(t.takeException(), isNull);
-    await t.pumpWidget(const SizedBox());
-    await t.binding.setSurfaceSize(null);
+    await _shoot(t, [for (final (name, at) in frames) ('home_crowd_fc_$name', at, ('', ''))]);
   }, skip: !_enabled);
+
+  // Эга 2026-12-06: уч киши кетма-кет исм билан чақиради — биринчи чақириш (HomeCrowdCallProbe, painter билан
+  // ўша режа): 1-гап олдиндагида; 2-гап орқасидагида (1-гап хиралашяпти); 3-гап ундан кейингисида; аёл варианти.
+  testWidgets('исм билан чақириш: Алишер (эркак) / Малика (аёл), 375 dp', (t) async {
+    final c = HomeCrowdCallProbe(width: _width - 2 * _pad).calls(400).first;
+    await _shoot(t, [
+      ('home_crowd_call_1_m', c.at + 0.3, ('Алишер Каримов', 'male')),
+      ('home_crowd_call_2_m', c.at + 0.64, ('Алишер Каримов', 'male')),
+      ('home_crowd_call_3_m', c.at + 1.4, ('Алишер Каримов', 'male')),
+      ('home_crowd_call_4_f', c.at + 0.64, ('Малика', 'female')),
+    ]);
+  }, skip: !_enabled);
+}
+
+/// [frames]: (файл номи, умумий вақт, (исм, жинс)) → build/screens/<номи>.png.
+Future<void> _shoot(WidgetTester t, List<(String, double, (String, String))> frames) async {
+  // Олдинги тестда кешланган тил файли фьючерси ўша тестнинг (тугаган) вақт зонасида — қайта юкланади.
+  rootBundle.clear();
+  final offset = ValueNotifier<double>(0);
+  final viewer = ValueNotifier<(String, String)>(('', ''));
+  final ceiling = GlobalKey();
+  final key = GlobalKey();
+  await t.binding.setSurfaceSize(const Size(_width, 380));
+  await t.pumpWidget(RepaintBoundary(
+    key: key,
+    child: MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.light,
+      locale: const Locale.fromSubtags(languageCode: 'uz', scriptCode: 'Cyrl'),
+      supportedLocales: const [
+        Locale.fromSubtags(languageCode: 'uz', scriptCode: 'Cyrl'),
+        Locale.fromSubtags(languageCode: 'uz', scriptCode: 'Latn'),
+        Locale('ru'),
+      ],
+      localizationsDelegates: const [
+        AppLocalizations.delegate,
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
+      home: _Frame(offset: offset, ceiling: ceiling, viewer: viewer),
+    ),
+  ));
+  // Тил файллари (AppLocalizations) асинхрон юкланади — экран шундан кейин қурилади.
+  for (var i = 0; i < 20 && find.byType(_Frame).evaluate().isEmpty; i++) {
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await t.pump();
+  }
+  await t.runAsync(() async {
+    final ctx = t.element(find.byType(_Frame));
+    for (final p in _images) {
+      await precacheImage(AssetImage(p), ctx);
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+  });
+  await t.pump();
+  Directory('build/screens').createSync(recursive: true);
+  for (final (name, at, who) in frames) {
+    viewer.value = who;
+    offset.value = at - 0.5; // painter: t = вақт + 0.5
+    await t.pump(); // янги қатлам ҳолати, тикер ёқилади
+    await t.pump(); // биринчи tick: вақт = offset, шифт ўлчанади
+    await t.pump();
+    final boundary = key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+    await t.runAsync(() async {
+      final img = await boundary.toImage(pixelRatio: 3);
+      final data = await img.toByteData(format: ui.ImageByteFormat.png);
+      File('build/screens/$name.png').writeAsBytesSync(data!.buffer.asUint8List());
+    });
+  }
+  expect(t.takeException(), isNull);
+  await t.pumpWidget(const SizedBox());
+  await t.binding.setSurfaceSize(null);
 }

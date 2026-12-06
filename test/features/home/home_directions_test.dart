@@ -43,28 +43,35 @@ void main() {
   test('kHomeAdsServicesCardModules ↔ homeAdsServicesCardIds дарвозалари бир хил', () {
     for (final MapEntry(key: card, value: modules) in kHomeAdsServicesCardModules.entries) {
       final isRestaurants = card == 'restaurants';
+      // Суғурта сервер босқичи очиқ деб (эга 2026-12-06: карточка = босқич ВА модул) — дарвоза фақат модул.
       final on = homeAdsServicesCardIds(
         isVisible: (id) => modules.contains(id),
         viewerBirthDate: _adult,
         restaurantsAllowed: isRestaurants,
+        insuranceAvailable: true,
       );
       final off = homeAdsServicesCardIds(
         isVisible: (_) => false,
         viewerBirthDate: _adult,
         restaurantsAllowed: false,
+        insuranceAvailable: true,
       );
       expect(on, contains(card), reason: '$card: $modules ёқилса кўринади');
       expect(off, isNot(contains(card)), reason: '$card: дарвоза ёпиқ бўлса йўқ');
       expect(kHomeAdsServicesCardTitleKeys.containsKey(card), isTrue, reason: card);
     }
-    // Модулга боғланмаган карточка — фақат «Суғурта» (сервер босқичи); туғилган кун изоҳлари бу тартибда йўқ.
+    // Эга 2026-12-06: «Суғурта» ҳам модул (`car_insurance`) — модулга боғланмаган карточка қолмади
+    // (туғилган кун изоҳлари бу тартибда йўқ).
     final all = homeAdsServicesCardIds(
       isVisible: (_) => true,
       viewerBirthDate: _adult,
       restaurantsAllowed: true,
       insuranceAvailable: true,
     );
-    expect(all.where((c) => !kHomeAdsServicesCardModules.containsKey(c)).toList(), ['car_insurance']);
+    expect(all, contains('car_insurance'));
+    expect(all.where((c) => !kHomeAdsServicesCardModules.containsKey(c)).toList(), isEmpty);
+    expect(kHomeAdsServicesCardModules['car_insurance'], ['car_insurance']);
+    expect(kHomeAdsServicesCardTitleKeys['car_insurance'], 'ins_home_title');
   });
 
   test('homeDirectionSections: бош экран тартибида; ҳамма калит uz_Cyrl да бор ва бўш эмас', () {
@@ -82,6 +89,7 @@ void main() {
     // «Барча хизматлар» экранида яширилган плитка йўналишлар рўйхатида ҳам йўқ.
     final all = sections.last.faces.map((f) => f.moduleId);
     expect(all, isNot(contains('courier')));
-    expect(sections[1].nonModuleCardIds, ['car_insurance']);
+    expect(sections[1].nonModuleCardIds, isEmpty, reason: 'суғурта 2026-12-06 дан модул');
+    expect(sections[1].faces.map((f) => f.moduleId), contains('car_insurance'));
   });
 }

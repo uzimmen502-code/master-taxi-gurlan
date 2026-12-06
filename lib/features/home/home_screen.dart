@@ -257,6 +257,9 @@ class _HomeViewState extends State<_HomeView> {
       // Модул дарвозаси ўзгарса — «Кафе-ресторанлар» картаси қайта ҳал қилинади.
       unawaited(_resolveRestaurantsCard());
       unawaited(_resolveHolidayCards());
+      // Эга 2026-12-06: суғурта модули фаол туман бўйича — туман алмашса сервер ҳолати шу туман учун (кеш калити туманли,
+      // ўзгармаган бўлса callable йўқ).
+      unawaited(_resolveInsuranceCard());
       // Эга 2026-11-29: фаол ҳудуд (тепа қатор) ўзгарса — тепа банер пуллик рекламаси шу ҳудуд учун қайта ўқилади.
       if (_tickerAreaKey != _activeAreaKey()) unawaited(_refreshTickerPaid());
     };
@@ -1611,7 +1614,7 @@ class _HomeViewState extends State<_HomeView> {
                 );
               },
             ),
-          // «Суғурта» — [homeInsuranceCard] → `carInsuranceHomeCard`; сервер босқичи ёпиқ бўлса [ids]да йўқ.
+          // «Суғурта» — [homeInsuranceCard] → `carInsuranceHomeCard`; сервер босқичи ёки модул ёпиқ бўлса [ids]да йўқ.
           'car_insurance' => insurance!,
           'relatives_bday' => HomeLiteCardData(
               id: 'relatives_bday',

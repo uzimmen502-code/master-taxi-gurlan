@@ -29,9 +29,14 @@ ModuleMatrixRow _row(String moduleId) =>
     _groups.expand((g) => g.rows).firstWhere((r) => r.moduleId == moduleId);
 
 class _Repo implements ServiceConfigRepository {
+  _Repo({this.defaults = ServiceModuleConfig.empty, this.enforce = false});
+
+  final ServiceModuleConfig defaults;
+  final bool enforce;
+
   @override
   Future<({ServiceModuleConfig config, bool enforce})> fetchModuleDefaults() async =>
-      (config: ServiceModuleConfig.empty, enforce: false);
+      (config: defaults, enforce: enforce);
 
   @override
   Future<List<GeoRegion>> fetchRegions({bool activeOnly = true}) async =>
@@ -147,6 +152,7 @@ void main() {
         isVisible: (_) => true,
         viewerBirthDate: '${DateTime.now().year - 30}-01-01',
         restaurantsAllowed: true,
+        insuranceAvailable: true,
       );
       final placedEarlier = _group('markets').rows.map((r) => r.moduleId).toSet();
       final ads = <String, String>{};
@@ -164,6 +170,13 @@ void main() {
       );
       expect(_row('pay_payme').label, 'Пул ўтказмалари — Payme');
       expect(_row('jobs').homeFaces, contains('Эълон ва хизматлар — ${_tr('home_section_ads')}'));
+      // Эга 2026-12-06: «Суғурта» — бош экрандаги ўрнида (Ўқув марказлари → Суғурта → Почта) ва карточка номи билан.
+      final adsIds = _group('ads_services').rows.map((r) => r.moduleId).toList();
+      expect(adsIds.indexOf('car_insurance'), adsIds.indexOf('tutors') + 1);
+      expect(adsIds.indexOf('logistics'), adsIds.indexOf('car_insurance') + 1);
+      expect(_row('car_insurance').label, _tr('ins_home_title'));
+      expect(_row('car_insurance').label, 'Машинангизни суғурталанг');
+      expect(_row('car_insurance').homeFaces, ['Эълон ва хизматлар — Машинангизни суғурталанг']);
 
       expect(
         [for (final r in _group('transport').rows) (r.moduleId, r.label)],
@@ -198,7 +211,7 @@ void main() {
   });
 
   group('ServiceConfigAdminScreen', () {
-    Future<List<Map<String, Object?>>> pump(WidgetTester t) async {
+    Future<List<Map<String, Object?>>> pump(WidgetTester t, {_Repo? repo}) async {
       t.view.physicalSize = const Size(1280 * 2, 2400 * 2);
       t.view.devicePixelRatio = 2;
       addTearDown(t.view.reset);
@@ -206,7 +219,7 @@ void main() {
       await t.pumpWidget(MaterialApp(
         home: Scaffold(
           body: ServiceConfigAdminScreen(
-            repository: _Repo(),
+            repository: repo ?? _Repo(),
             translate: _tr,
             saveModuleConfig: (p) async {
               saved.add(p);
@@ -280,6 +293,67 @@ void main() {
           'targetId': 'd0',
           'changes': [
             {'moduleId': 'jobs', 'from': null, 'to': 'hidden'},
+          ],
+          'source': 'admin_ui',
+        },
+      ]);
+    });
+
+    // Эга 2026-12-06: «Суғурта» ҳам шу рўйхатдан (Global + туман). Созлама йўқ — телефонда очиқ (фақат босқич),
+    // экранда ҳам «Очиқ»; «Ёпиқ» қилинса `from: null` (серверда йўқ) юборилади.
+    String cellText(WidgetTester t, String cellKey) => t
+        .widget<Text>(find.descendant(of: find.byKey(ValueKey(cellKey)), matching: find.byType(Text)).first)
+        .data!;
+
+    testWidgets('Global катак: «Машинангизни суғурталанг» созламасиз — «Очиқ»; → Ёпиқ: car_insurance null → hidden', (t) async {
+      final saved = await pump(t, repo: _Repo(defaults: ServiceModuleConfig({'jobs': ModuleStatus.enabled}), enforce: true));
+      expect(saved.where((p) => p['source'] == 'apk_module_sync').expand((p) => p['changes'] as List)
+          .map((c) => (c as Map)['moduleId']), isNot(contains('car_insurance')),
+          reason: 'авто-синхрон суғуртани hidden қилиб ёзмайди');
+      saved.clear();
+      await t.ensureVisible(find.byKey(const ValueKey('cell-__global__-car_insurance')));
+      expect(cellText(t, 'cell-__global__-car_insurance'), 'Очиқ');
+      expect(cellText(t, 'cell-__d:d0-car_insurance'), 'Очиқ', reason: 'туман мерос — Очиқ');
+      await pick(t, 'cell-__global__-car_insurance', 'Ёпиқ');
+      await t.tap(find.text('Baseline saqlash'));
+      await t.pumpAndSettle();
+      expect(find.text('  Машинангизни суғурталанг: йўқ → Ёпиқ'), findsOneWidget);
+      await t.tap(find.widgetWithText(FilledButton, 'Сақлаш'));
+      await t.pumpAndSettle();
+      expect(saved, [
+        {
+          'scope': 'global',
+          'changes': [
+            {'moduleId': 'car_insurance', 'from': null, 'to': 'hidden'},
+          ],
+          'source': 'admin_ui',
+        },
+      ]);
+    });
+
+    testWidgets('авто-синхрон (enforce=true): етишмаган бошқа модуллар hidden ёзилади, car_insurance — йўқ', (t) async {
+      final saved = await pump(t, repo: _Repo(defaults: ServiceModuleConfig({'jobs': ModuleStatus.enabled}), enforce: true));
+      final sync = saved.where((p) => p['source'] == 'apk_module_sync').toList();
+      expect(sync, hasLength(1));
+      final ids = [for (final c in sync.single['changes'] as List) (c as Map)['moduleId']];
+      expect(ids, containsAll(['local_taxi', 'tutors']));
+      expect(ids, isNot(contains('car_insurance')));
+      expect(ids, isNot(contains('jobs')));
+    });
+
+    testWidgets('Туман катаги: «Машинангизни суғурталанг» → Ёпиқ — туман override (null → hidden)', (t) async {
+      final saved = await pump(t);
+      await pick(t, 'cell-__d:d0-car_insurance', 'Ёпиқ');
+      await t.tap(find.text('Zonalarni saqlash'));
+      await t.pumpAndSettle();
+      await t.tap(find.widgetWithText(FilledButton, 'Сақлаш'));
+      await t.pumpAndSettle();
+      expect(saved, [
+        {
+          'scope': 'district',
+          'targetId': 'd0',
+          'changes': [
+            {'moduleId': 'car_insurance', 'from': null, 'to': 'hidden'},
           ],
           'source': 'admin_ui',
         },

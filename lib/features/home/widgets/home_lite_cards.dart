@@ -285,27 +285,30 @@ List<String> visiblePayModules(bool Function(String moduleId) isVisible) => [
 const kHomeAdsServicesSectionTitleKey = 'home_lite_section_ads_services';
 const kHomeTransportSectionTitleKey = 'home_lite_section_transport';
 
-/// «Эълон ва хизматлар» карточкаси сарлавҳаси калити — бош экран (`home_screen.dart` `_adsServicesCards`) ва админ
-/// «Ҳудудлар ва хизматлар» рўйхати ШУ жадвални ишлатади (эга 2026-12-06). Модулга боғланмаган карточкалар
-/// (суғурта, туғилган кун изоҳлари) бу ерда йўқ — улар сарлавҳасини ўзи беради.
+/// «Эълон ва хизматлар» карточкаси сарлавҳаси калити — бош экран (`home_screen.dart` `_adsServicesCards`,
+/// `car_insurance_home_section.dart`) ва админ «Ҳудудлар ва хизматлар» рўйхати ШУ жадвални ишлатади (эга 2026-12-06).
+/// Модулга боғланмаган карточкалар (туғилган кун изоҳлари) бу ерда йўқ — улар сарлавҳасини ўзи беради.
 const kHomeAdsServicesCardTitleKeys = <String, String>{
   'dating': 'dating_short_label',
   'ads': 'home_section_ads',
   'restaurants': 'home_lite_restaurants_title',
   'vacancies': 'vac_title',
   'tutors': 'tutor_section_title',
+  'car_insurance': 'ins_home_title',
   'logistics': 'home_lite_post_title',
   'pay': 'home_lite_pay_title',
 };
 
 /// Карточка қайси админ модули(лари) дарвозасида — [homeAdsServicesCardIds] шартлари билан бир хил (тест қулфлайди).
-/// `restaurants` — `resolveRestaurantsAccess` (модул очиқ ёки INTERNAL синовчи).
+/// `restaurants` — `resolveRestaurantsAccess` (модул очиқ ёки INTERNAL синовчи). `car_insurance` — сервер босқичи
+/// ([insuranceAvailable]) ВА модул (эга 2026-12-06; созлама йўқ — очиқ, `kModulesOpenWhenUnset`).
 const kHomeAdsServicesCardModules = <String, List<String>>{
   'dating': ['dating'],
   'ads': ['jobs'],
   'restaurants': ['restaurants'],
   'vacancies': ['jobs'],
   'tutors': ['tutors'],
+  'car_insurance': ['car_insurance'],
   'logistics': ['logistics'],
   'pay': kHomePayModuleIds,
 };
@@ -313,8 +316,8 @@ const kHomeAdsServicesCardModules = <String, List<String>>{
 /// «Эълон ва хизматлар» бўлими карточкалари — эга тартиби (2026-11-28), шу ТАРТИБДА:
 /// Танишув (`dating` + ёш 18..50; сана йўқ — `dating_birth` изоҳи) · Янги эълонлар (`jobs`) · Кафе-ресторанлар (ўз дарвозаси, [restaurantsAllowed]) ·
 /// Вакансиялар (`vacancies`, [homeVacanciesCardVisible]; аввал алоҳида бўлим эди) · Ўқув марказлари ва
-/// репетиторлар (`tutors`, эга 2026-11-28) · Суғурта (`car_insurance`,
-/// [insuranceAvailable] — [homeInsuranceVisible] / [homeInsuranceCard] ҳуклари) · Почта жўнатиш (`logistics`) · Пул ўтказмалари (камида битта
+/// репетиторлар (`tutors`, эга 2026-11-28) · Суғурта (`car_insurance`: сервер босқичи [insuranceAvailable] —
+/// [homeInsuranceVisible] / [homeInsuranceCard] ҳуклари — ВА модул `car_insurance`, эга 2026-12-06) · Почта жўнатиш (`logistics`) · Пул ўтказмалари (камида битта
 /// `pay_*`) · «Туғилган кунингизни киритинг» (`birth_date`, [birthDatePromptVisible] — [birthDatePromptVisibleFor]) ·
 /// «Яқинларингиз туғилган кунини қўшинг» (`relatives_bday`, [holidayVisible] ВА [relativesPromptVisible] —
 /// `relativesPromptVisible`: ≥ `kRelativesPromptHideAt` (5) туғилган кун бўлса яширин).
@@ -339,7 +342,7 @@ List<String> homeAdsServicesCardIds({
       if (restaurantsAllowed) 'restaurants',
       if (homeVacanciesCardVisible(isVisible)) 'vacancies',
       if (isVisible('tutors')) 'tutors',
-      if (insuranceAvailable) 'car_insurance',
+      if (insuranceAvailable && isVisible('car_insurance')) 'car_insurance',
       if (isVisible('logistics')) 'logistics',
       if (visiblePayModules(isVisible).isNotEmpty) 'pay',
       if (birthDatePromptVisible) 'birth_date',
@@ -350,7 +353,8 @@ List<String> homeAdsServicesCardIds({
 HomeLiteCardData? homeInsuranceCard(BuildContext context, {required String phone, VoidCallback? onReturn}) =>
     carInsuranceHomeCard(context, phone: phone, onReturn: onReturn);
 
-/// Суғурта карточкаси дарвозаси: сервер босқичи (`insuranceGetMyState.available`, сессия кешли; хато → `false`).
+/// Суғурта карточкаси дарвозаси: сервер `insuranceGetMyState.available` (босқич ВА модул, фаол туман бўйича; сессия
+/// кешли; хато → `false`). Маҳаллий модул ҳолати — [homeAdsServicesCardIds] даги `isVisible('car_insurance')`.
 Future<bool> homeInsuranceVisible(String phone, {bool refresh = false}) =>
     carInsuranceHomeVisible(phone, refresh: refresh);
 

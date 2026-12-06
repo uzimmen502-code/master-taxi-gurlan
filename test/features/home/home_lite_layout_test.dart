@@ -82,6 +82,8 @@ void main() {
       expect(ids(h: true, r: true).contains('holiday'), isFalse, reason: 'саватча «Бозорлар»га кўчди');
       expect(ids().contains('car_insurance'), isFalse);
       expect(ids(ins: true).contains('car_insurance'), isTrue);
+      // Эга 2026-12-06: босқич очиқ, лекин модул `car_insurance` ёпиқ — йўқ.
+      expect(ids(ins: true, v: (id) => id != 'car_insurance').contains('car_insurance'), isFalse);
       expect(ids(v: (id) => id != 'tutors').contains('tutors'), isFalse);
     });
 

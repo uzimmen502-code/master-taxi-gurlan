@@ -94,11 +94,12 @@ class HomeDirectionSection {
   final String titleKey;
   final List<HomeDirectionFace> faces;
 
-  /// Бўлимдаги модулга боғланмаган карточкалар (масалан «Суғурта» — сервер босқичи): админ матрицасида қатори йўқ.
+  /// Бўлимдаги модулга боғланмаган карточкалар: админ матрицасида қатори йўқ. «Суғурта» 2026-12-06 дан модул
+  /// (`car_insurance`) — бу рўйхатда эмас.
   final List<String> nonModuleCardIds;
 }
 
-/// «Эълон ва хизматлар» — катта ёшли (18..50) томошабин кўрадиган тўлиқ тартиб (барча дарвоза очиқ).
+/// «Эълон ва хизматлар» — катта ёшли (18..50) томошабин кўрадиган тўлиқ тартиб (барча дарвоза очиқ, суғурта босқичи ҳам).
 List<String> _adsServicesCardOrder() => homeAdsServicesCardIds(
       isVisible: (_) => true,
       viewerBirthDate: '${DateTime.now().year - 30}-01-01',

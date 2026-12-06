@@ -128,8 +128,8 @@ class _ServiceConfigAdminScreenState extends State<ServiceConfigAdminScreen> {
   /// Oxirgi saqlangan baseline — cascade uchun (eski qiymat bilan solishtirish).
   final Map<String, ModuleStatus> _savedDefaults = {};
 
-  /// Serverdagi `config/module_defaults`da YO'Q modullar (ekranda `hidden`
-  /// ko'rinadi). Saqlashda ularning `from`i — `null`: server shu bilan
+  /// Serverdagi `config/module_defaults`da YO'Q modullar (ekranda `hidden`,
+  /// [kModulesOpenWhenUnset] — `enabled` ko'rinadi). Saqlashda ularning `from`i — `null`: server shu bilan
   /// solishtiradi.
   final Set<String> _absentDefaults = {};
 
@@ -236,11 +236,13 @@ class _ServiceConfigAdminScreenState extends State<ServiceConfigAdminScreen> {
       setState(() {
         _enforce = defaultsRes.enforce;
         _savedEnforce = defaultsRes.enforce;
+        // Serverda yo'q modul — telefondagi haqiqiy holat bilan bir xil ko'rinadi: odatda `hidden`, «Суғурта» kabi
+        // [kModulesOpenWhenUnset] — `enabled` (эга 2026-12-06; созлама йўқ — бугунгидек очиқ). Saqlashda `from` — null.
         _defaults
           ..clear()
           ..addEntries(kKnownModuleIds.map((id) => MapEntry(
                 id,
-                defaultsRes.config.statusOf(id, fallback: ModuleStatus.hidden),
+                defaultsRes.config.statusOf(id, fallback: unsetModuleStatus(id)),
               )));
         _savedDefaults
           ..clear()
@@ -354,8 +356,10 @@ class _ServiceConfigAdminScreenState extends State<ServiceConfigAdminScreen> {
     // ЁҚИБ юборарди (`service_runtime_gate_test`: «enforce=false ham yangi
     // APK modulini avtomatik ON qilmaydi»). Шу ҳолатда тегмаймиз.
     if (!enforce) return;
+    // [kModulesOpenWhenUnset] («Суғурта», эга 2026-12-06) — `hidden` ёзиш уни ҲАММАДАН яшириб қўярди (созлама йўқ =
+    // очиқ). Автоматик ёзилмайди: админ катакни ўзи ўзгартирганда сақланади.
     final missing = kKnownModuleIds
-        .where((id) => !remote.modules.containsKey(id))
+        .where((id) => !remote.modules.containsKey(id) && !kModulesOpenWhenUnset.contains(id))
         .toList(growable: false);
     if (missing.isEmpty) return;
     // Фақат етишмаган модуллар (`null → hidden`) — аввал бутун устун

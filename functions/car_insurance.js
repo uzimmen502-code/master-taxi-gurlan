@@ -40,7 +40,13 @@ const inc = require('./incentives');
 const settlementLedger = require('./settlement_ledger');
 const { personKeyOf, stageAllows, dayKeyOf } = require('./family_links');
 const { normalizeLang } = require('./notif_i18n');
+const moduleGate = require('./module_gate');
 
+/**
+ * Лог модули ВА «Ҳудудлар ва хизматлар» модул ID'си (Dart `kKnownModuleIds` даги `car_insurance`, эга 2026-12-06).
+ * Фойдаланувчига мавжудлик = `insurance_config` босқичи (rollout) ВА модул фойдаланувчи (фаол) тумани учун очиқ.
+ * Модул ҳеч қайси қатламда созланмаган бўлса — очиқ (`openWhenUnset`): созлама йўқ — бугунги ҳолат (фақат босқич).
+ */
 const MODULE = 'car_insurance';
 const CONFIG = 'insurance_config';
 const CONFIG_DOC = 'main';
@@ -132,11 +138,14 @@ const GEO_RE = /^[a-z0-9_-]{2,40}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const PHONE_RE = /^998\d{9}$/;
 
+const NOT_AVAILABLE_TEXT = Object.freeze(['Суғурта хизмати ҳозирча мавжуд эмас.', 'Suğurta xizmati hozirça mavjud emas.', 'Услуга страхования пока недоступна.']);
 const TEXT = Object.freeze({
   INVALID_REQUEST: ['Маълумот нотўғри.', "Ma'lumot notöğri.", 'Неверные данные.'],
   UNAUTHENTICATED: ['Ҳисобга киринг.', 'Hisobga kiring.', 'Войдите в аккаунт.'],
   PERMISSION_DENIED: ['Рухсат йўқ.', 'Ruxsat yöq.', 'Нет доступа.'],
-  NOT_AVAILABLE: ['Суғурта хизмати ҳозирча мавжуд эмас.', 'Suğurta xizmati hozirça mavjud emas.', 'Услуга страхования пока недоступна.'],
+  NOT_AVAILABLE: NOT_AVAILABLE_TEXT,
+  // Модул шу ҳудудда ёпиқ (эга 2026-12-06) — фойдаланувчига NOT_AVAILABLE матни, ички код алоҳида (25-банд).
+  MODULE_CLOSED: NOT_AVAILABLE_TEXT,
   CAR_PROFILE_REQUIRED: ['Аввал машина маълумотини тўлдиринг.', "Avval maşina ma'lumotini töldiring.", 'Сначала заполните данные автомобиля.'],
   POLICY_TYPE_OFF: ['Бу суғурта тури ҳозирча мавжуд эмас.', 'Bu suğurta turi hozirça mavjud emas.', 'Этот вид страхования пока недоступен.'],
   TARIFF_NOT_FOUND: ['Бу танлов учун нарх белгиланмаган.', 'Bu tanlov uçun narx belgilanmagan.', 'Цена для этого выбора не задана.'],
@@ -650,6 +659,20 @@ function attachCarInsurance(exportsObj, deps) {
     const s = await db.collection(CAMPAIGNS).doc(String(year)).get();
     return s.exists ? { year, ...(s.data() || {}) } : null;
   }
+  /**
+   * Модул дарвозаси (эга 2026-12-06) — босқич ўтгандан КЕЙИН чақирилади (ортиқча ўқиш йўқ). Фаол туман — клиент
+   * `geoDistrictId` (бошқа модуллар каби, `ServiceConfigHolder.moduleGeoField`); бўлмаса профил тумани. Созлама йўқ →
+   * очиқ (`openWhenUnset`); конфиг ўқиш хатоси → FAIL-OPEN (module_gate қоидаси). Фақат «мавжудлик» ва ЯНГИ ёзувлар
+   * (ариза, муддат) дарвозаланади — мавжуд ариза (тўлов, бекор, полис) тўсилмайди, бошқа модуллардаги каби.
+   */
+  const moduleGateFor = (key, data) => moduleGate.moduleOpenFor(db, MODULE, key, {
+    activeDistrictId: isObj(data) ? data.geoDistrictId : '',
+    openWhenUnset: true,
+  });
+  function moduleClosed(action, key, gate) {
+    log({ action, userId: tail(key), result: 'error', errorCode: moduleGate.MODULE_CLOSED, moduleStatus: gate.status });
+    return fail('failed-precondition', moduleGate.MODULE_CLOSED, { moduleId: MODULE, status: gate.status });
+  }
 
   // ── Фойдаланувчи ──
 
@@ -658,7 +681,8 @@ function attachCarInsurance(exportsObj, deps) {
     const key = callerKey(context);
     const [cfg, user] = await Promise.all([loadConfig(), userDoc(key)]);
     const u = user ? user.data : {};
-    const available = !!user && stageAllows(cfg, key, u.districtId);
+    // Босқич (rollout) ВА модул (ҳудуд) — эски APK ҳам шу `available` бўйича карточкани кўрсатади/яширади.
+    const available = !!user && stageAllows(cfg, key, u.districtId) && (await moduleGateFor(key, data)).open;
     const ci = isObj(u.carInsurance) ? u.carInsurance : null;
     const out = {
       ok: true, available, kaskoEnabled: cfg.kaskoEnabled, options: [], tariffVersion: 0, tariffSchema: 1,
@@ -726,6 +750,8 @@ function attachCarInsurance(exportsObj, deps) {
     }
     const [cfg, user] = await Promise.all([loadConfig(), userDoc(key)]);
     if (!user || !stageAllows(cfg, key, user.data.districtId)) throw fail('failed-precondition', 'NOT_AVAILABLE');
+    const gate = await moduleGateFor(key, d);
+    if (!gate.open) throw moduleClosed('insuranceCreateRequest', key, gate);
     if (!policyTypesOf(cfg).includes(policyType)) throw fail('failed-precondition', 'POLICY_TYPE_OFF');
     const car = carOf(user.data);
     if (!inc.hasCarProfile(user.data) || !car.plateKey) throw fail('failed-precondition', 'CAR_PROFILE_REQUIRED');
@@ -906,6 +932,8 @@ function attachCarInsurance(exportsObj, deps) {
     const d = isObj(data) ? data : {};
     const [cfg, user] = await Promise.all([loadConfig(), userDoc(key)]);
     if (!user || !stageAllows(cfg, key, user.data.districtId)) throw fail('failed-precondition', 'NOT_AVAILABLE');
+    const gate = await moduleGateFor(key, d);
+    if (!gate.open) throw moduleClosed('insuranceSetMyExpiry', key, gate);
     const expiresOn = String(d.expiresOn || '');
     const idxRef = db.collection(EXPIRY).doc(key);
     if (!expiresOn) {

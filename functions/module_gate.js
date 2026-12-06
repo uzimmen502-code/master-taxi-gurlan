@@ -18,6 +18,9 @@
  *   enforce == true  → effective = (defaults бўш ? {} : defaults) ⊕ district ⊕ area; топилмаса hidden.
  *   enforce != true  → модул бирор қатламда БОР бўлса enabled, бўлмаса hidden (клиент kill-switch'и).
  *   open             ⇔ status == 'enabled' (`ModuleStatus.isOpenable`).
+ *   `openWhenUnset`  → модул ҲЕЧ ҚАЙСИ қатламда йўқ бўлса hidden ЎРНИГА enabled (клиент `kModulesOpenWhenUnset` /
+ *                      `unsetModuleStatus`; эга 2026-12-06: «Суғурта» модул ID олгунча ўз босқичи билан ишлаган —
+ *                      созлама йўқ бўлса бугунги ҳолат сақланади). Чақирувчи ўзи беради; сукут — false.
  *
  * Клиентдан ОНГЛИ фарқлар (сабаби билан):
  *   • FAIL-OPEN: конфиг/фойдаланувчи ҳужжатини ўқиш хатоси → `open: true` (reason
@@ -101,18 +104,20 @@ function overrideFromDoc(data) {
  * СОФ ҳисоб (клиент `ServiceConfigHolder.statusOf` нинг нусхаси).
  * @param {{defaults: object|null, enforce: boolean, district: object, area: object}} layers
  *   `defaults` — `configFromMap` натижаси, `district`/`area` — `overrideFromDoc` натижаси.
+ * @param {{openWhenUnset?: boolean}} [opts] — модул ҳеч қайси қатламда йўқ бўлса 'enabled' (сукут 'hidden').
  */
-function computeModuleStatus(layers, moduleId) {
+function computeModuleStatus(layers, moduleId, opts = {}) {
   const defaults = layers.defaults || {};
   const district = layers.district || {};
   const area = layers.area || {};
   const has = (m) => Object.prototype.hasOwnProperty.call(m, moduleId);
+  const unset = opts && opts.openWhenUnset === true ? 'enabled' : 'hidden';
   if (layers.enforce !== true) {
-    return has(defaults) || has(district) || has(area) ? 'enabled' : 'hidden';
+    return has(defaults) || has(district) || has(area) ? 'enabled' : unset;
   }
   // enforce=true ва defaults бўш → база бўш (fallback allEnabled ИШЛАТИЛМАЙДИ).
   const effective = { ...defaults, ...district, ...area };
-  return has(effective) ? effective[moduleId] : 'hidden';
+  return has(effective) ? effective[moduleId] : unset;
 }
 
 // ── Кэш ───────────────────────────────────────────────────────────────
@@ -173,6 +178,8 @@ function activeDistrictFrom(raw) {
   return /^[a-z0-9_]{1,64}$/.test(id) ? id : '';
 }
 
+// opts: { activeDistrictId?, nowMs?, openWhenUnset? } — `openWhenUnset` [computeModuleStatus] га ўтади.
+
 async function moduleOpenFor(db, moduleId, userId, opts = {}) {
   const nowMs = typeof opts.nowMs === 'number' ? opts.nowMs : Date.now();
   try {
@@ -204,7 +211,7 @@ async function moduleOpenFor(db, moduleId, userId, opts = {}) {
       enforce: defaultsDoc.enforce === true,
       district: overrideFromDoc(districtDoc),
       area: overrideFromDoc(areaModulesDoc),
-    }, moduleId);
+    }, moduleId, { openWhenUnset: opts.openWhenUnset === true });
     const open = status === 'enabled';
     return { open, status, reason: open ? null : MODULE_CLOSED };
   } catch (e) {

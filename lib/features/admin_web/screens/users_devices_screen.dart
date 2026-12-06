@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart' show FirebaseFunctionsException;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -9,7 +10,6 @@ import '../services/admin_role_service.dart';
 import '../services/device_binding_admin_service.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/formatters.dart';
-import '../../../repositories/device_binding_repository.dart';
 
 class UsersDevicesScreen extends StatefulWidget {
   const UsersDevicesScreen({super.key});
@@ -25,10 +25,20 @@ class _UsersDevicesScreenState extends State<UsersDevicesScreen> {
   late final PageController _pageCtrl;
   int _pageIndex = 0;
 
+  /// Қурилмалар ва «Кўп қурилмали» устунлари учун битта сўров (эга 2026-12-06: Firestore stream
+  /// эмас — `adminListDeviceBindings`; очилганда бир марта + «Янгилаш»).
+  final _bindingService = DeviceBindingAdminService();
+  late Future<AdminDeviceBindingsPage> _bindings;
+
   @override
   void initState() {
     super.initState();
     _pageCtrl = PageController();
+    _bindings = _bindingService.listBindings();
+  }
+
+  void _reloadBindings() {
+    setState(() => _bindings = _bindingService.listBindings());
   }
 
   @override
@@ -50,12 +60,18 @@ class _UsersDevicesScreenState extends State<UsersDevicesScreen> {
                   padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: const [
-                      Expanded(child: _UsersColumnPanel()),
-                      SizedBox(width: 10),
-                      Expanded(child: _DevicesColumnPanel()),
-                      SizedBox(width: 10),
-                      Expanded(child: _MultiDeviceUsersColumnPanel()),
+                    children: [
+                      const Expanded(child: _UsersColumnPanel()),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _DevicesColumnPanel(
+                            bindings: _bindings, onRefresh: _reloadBindings),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _MultiDeviceUsersColumnPanel(
+                            bindings: _bindings, onRefresh: _reloadBindings),
+                      ),
                     ],
                   ),
                 );
@@ -77,16 +93,18 @@ class _UsersDevicesScreenState extends State<UsersDevicesScreen> {
                         ),
                         SizedBox(
                           width: constraints.maxWidth,
-                          child: const Padding(
-                            padding: EdgeInsets.fromLTRB(4, 8, 4, 8),
-                            child: _DevicesColumnPanel(),
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
+                            child: _DevicesColumnPanel(
+                                bindings: _bindings, onRefresh: _reloadBindings),
                           ),
                         ),
                         SizedBox(
                           width: constraints.maxWidth,
-                          child: const Padding(
-                            padding: EdgeInsets.fromLTRB(4, 8, 8, 8),
-                            child: _MultiDeviceUsersColumnPanel(),
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(4, 8, 8, 8),
+                            child: _MultiDeviceUsersColumnPanel(
+                                bindings: _bindings, onRefresh: _reloadBindings),
                           ),
                         ),
                       ],
@@ -202,138 +220,183 @@ class _UsersColumnPanel extends StatelessWidget {
   }
 }
 
-class _DevicesColumnPanel extends StatelessWidget {
-  const _DevicesColumnPanel();
+/// Қурилмалар устунлари умумий қобиғи (эга 2026-12-06): маълумот `adminListDeviceBindings` дан
+/// (очилганда бир марта + «Янгилаш»), `device_bindings` Firestore stream эмас (rules клиент
+/// `list` ини ёпади). Тўлиқ hash кўрсатилмайди — фақат `keyPrefix`.
+class _BindingsColumnShell extends StatelessWidget {
+  const _BindingsColumnShell({
+    required this.title,
+    required this.icon,
+    required this.bindings,
+    required this.onRefresh,
+    required this.countLabel,
+    required this.body,
+    this.note,
+  });
+
+  final String title;
+  final IconData icon;
+  final Future<AdminDeviceBindingsPage> bindings;
+  final VoidCallback onRefresh;
+  final String Function(AdminDeviceBindingsPage page) countLabel;
+  final Widget Function(AdminDeviceBindingsPage page) body;
+  final Widget Function(AdminDeviceBindingsPage? page)? note;
 
   static const _accent = AppColors.primaryText;
 
   @override
   Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: _accent.withValues(alpha: 0.35), width: 1.5),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            decoration: BoxDecoration(
-              color: _accent.withValues(alpha: 0.1),
-              borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(14)),
+    return FutureBuilder<AdminDeviceBindingsPage>(
+      future: bindings,
+      builder: (context, snap) {
+        final page = snap.data;
+        final loading = snap.connectionState != ConnectionState.done;
+        final Widget content;
+        if (snap.hasError && !loading) {
+          content = Center(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(_bindingsErrorText(snap.error), textAlign: TextAlign.center),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                  stream: _deviceBindingsStream(),
-                  builder: (_, countSnap) {
-                    final total =
-                        _hashBindingDocs(countSnap.data?.docs).length;
-                    return Row(
+          );
+        } else if (page == null) {
+          content = const Center(child: CircularProgressIndicator());
+        } else {
+          content = body(page);
+        }
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: _accent.withValues(alpha: 0.35), width: 1.5),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.04),
+                blurRadius: 8,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                decoration: BoxDecoration(
+                  color: _accent.withValues(alpha: 0.1),
+                  borderRadius: const BorderRadius.vertical(top: Radius.circular(14)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
                       children: [
-                        const Icon(Icons.phonelink_lock,
-                            color: _accent, size: 22),
+                        Icon(icon, color: _accent, size: 22),
                         const SizedBox(width: 10),
-                        const Expanded(
+                        Expanded(
                           child: Text(
-                            'Қурилмалар',
-                            style: TextStyle(
+                            title,
+                            style: const TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.bold,
                               color: _accent,
                             ),
                           ),
                         ),
-                        Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 4),
+                        if (page != null)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                             decoration: BoxDecoration(
                               color: Colors.white,
                               borderRadius: BorderRadius.circular(20),
                             ),
                             child: Text(
-                              '$total',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                color: _accent,
-                              ),
+                              countLabel(page),
+                              style: const TextStyle(fontWeight: FontWeight.bold, color: _accent),
                             ),
                           ),
+                        IconButton(
+                          tooltip: 'Янгилаш',
+                          onPressed: loading ? null : onRefresh,
+                          icon: const Icon(Icons.refresh, color: _accent),
+                        ),
                       ],
-                    );
-                  },
-                ),
-                const SizedBox(height: 8),
-                // Avvalgi «Avtomatik tasdiqlash» kaliti olib tashlandi: ega 2026-11-28 xavfsizlik qarori —
-                // server `deviceBindingAutoApprove` ni E'TIBORSIZ qoldiradi (yangi qurilma faqat «Бу сизми?»
-                // yoki admin «Қурилма тасдиқлари» orqali). Kalit ko'rinib tursa, admin uni ishlaydi deb o'ylardi.
-                const Text(
-                  'Янги қурилма автоматик тасдиқланмайди: фойдаланувчи эски телефонида «Бу сизми?» '
-                  'саволига жавоб беради ёки админ «Қурилма тасдиқлари» бўлимида кўриб чиқади.',
-                  style: TextStyle(fontSize: 12, color: Colors.black54),
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-              stream: _deviceBindingsStream(),
-              builder: (context, snap) {
-                if (snap.connectionState == ConnectionState.waiting &&
-                    !snap.hasData) {
-                  return const Center(child: CircularProgressIndicator());
-                }
-                if (snap.hasError) {
-                  return Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Text('Хатолик: ${snap.error}'),
                     ),
-                  );
-                }
-                final allDocs = snap.data?.docs ?? const [];
-                final docs = _hashBindingDocs(allDocs);
-                if (docs.isEmpty) {
-                  final legacy = allDocs.length - docs.length;
-                  return _EmptyState(
-                    text: legacy > 0
-                        ? 'Yangi format (64 hex) binding yo\'q\n'
-                            'Eski format: $legacy ta — migrateOldBindings kerak'
-                        : 'Qurilma binding yo\'q\n'
-                            'Foydalanuvchi kod tasdiqlagach shu yerda chiqadi',
-                  );
-                }
-                return ListView.builder(
-                  padding: const EdgeInsets.all(12),
-                  itemCount: docs.length,
-                  itemBuilder: (_, i) =>
-                      _DeviceBindingCard(doc: docs[i]),
-                );
-              },
-            ),
+                    if (note != null) note!(page),
+                    if (loading && page != null)
+                      const Padding(
+                        padding: EdgeInsets.only(top: 6),
+                        child: LinearProgressIndicator(minHeight: 2),
+                      ),
+                  ],
+                ),
+              ),
+              Expanded(child: content),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
 
-Stream<QuerySnapshot<Map<String, dynamic>>> _deviceBindingsStream() {
-  return FirebaseFirestore.instance
-      .collection('device_bindings')
-      .limit(300)
-      .snapshots();
+String _bindingsErrorText(Object? error) {
+  if (error is FirebaseFunctionsException) {
+    return 'Қурилмаларни юклаб бўлмади: ${error.message ?? error.code}';
+  }
+  return 'Қурилмаларни юклаб бўлмади. «Янгилаш» ни босинг.';
+}
+
+class _DevicesColumnPanel extends StatelessWidget {
+  const _DevicesColumnPanel({required this.bindings, required this.onRefresh});
+
+  final Future<AdminDeviceBindingsPage> bindings;
+  final VoidCallback onRefresh;
+
+  @override
+  Widget build(BuildContext context) {
+    return _BindingsColumnShell(
+      title: 'Қурилмалар',
+      icon: Icons.phonelink_lock,
+      bindings: bindings,
+      onRefresh: onRefresh,
+      countLabel: (p) =>
+          p.total > p.items.length ? '${p.items.length}/${p.total}' : '${p.items.length}',
+      note: (p) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: 8),
+          // Avvalgi «Avtomatik tasdiqlash» kaliti olib tashlandi: ega 2026-11-28 xavfsizlik qarori —
+          // server `deviceBindingAutoApprove` ni E'TIBORSIZ qoldiradi (yangi qurilma faqat «Бу сизми?»
+          // yoki admin «Қурилма тасдиқлари» orqali). Kalit ko'rinib tursa, admin uni ishlaydi deb o'ylardi.
+          const Text(
+            'Янги қурилма автоматик тасдиқланмайди: фойдаланувчи эски телефонида «Бу сизми?» '
+            'саволига жавоб беради ёки админ «Қурилма тасдиқлари» бўлимида кўриб чиқади.',
+            style: TextStyle(fontSize: 12, color: Colors.black54),
+          ),
+          if (p != null && p.legacyCount > 0) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Эски форматдаги қаторлар: ${p.legacyCount} та — migration керак (уларда амаллар ўчиқ).',
+              style: TextStyle(fontSize: 12, color: Colors.orange.shade900),
+            ),
+          ],
+        ],
+      ),
+      body: (page) {
+        if (page.items.isEmpty) {
+          return const _EmptyState(
+            text: 'Қурилма боғланмаси йўқ\nФойдаланувчи кодни тасдиқлагач шу ерда чиқади',
+          );
+        }
+        return ListView.builder(
+          padding: const EdgeInsets.all(12),
+          itemCount: page.items.length,
+          itemBuilder: (_, i) => _DeviceBindingCard(item: page.items[i], onChanged: onRefresh),
+        );
+      },
+    );
+  }
 }
 
 /// Admin CF: `users/{docId}` bilan mos telefon.
@@ -346,234 +409,47 @@ String _adminPhoneForCf(BuildContext context) {
   return d.length >= 9 ? d : '';
 }
 
-/// Faqat yangi tizim: SHA-256 hash (64 hex) document ID.
-List<QueryDocumentSnapshot<Map<String, dynamic>>> _hashBindingDocs(
-  List<QueryDocumentSnapshot<Map<String, dynamic>>>? docs,
-) {
-  if (docs == null) return const [];
-  final list = docs
-      .where((d) => DeviceBindingRepository.isValidFingerprintHash(d.id))
-      .toList();
-  list.sort((a, b) {
-    final at = _parseDate(a.data()['updatedAt']) ??
-        _parseDate(a.data()['lastSeenAt']) ??
-        _parseDate(a.data()['firstRegisteredAt']);
-    final bt = _parseDate(b.data()['updatedAt']) ??
-        _parseDate(b.data()['lastSeenAt']) ??
-        _parseDate(b.data()['firstRegisteredAt']);
-    if (at == null && bt == null) return 0;
-    if (at == null) return 1;
-    if (bt == null) return -1;
-    return bt.compareTo(at);
-  });
-  return list;
-}
-
-/// Бир `userId` орқали 2+ `device_bindings` бўлган фойдаланувчилар.
+/// Бир телефон рақамига 2+ қурилма (эга 2026-12-06: аввал `userId`/`signals` бўйича эди — бу майдонлар
+/// энди келмайди, гуруҳ — телефон бўйича).
 class _MultiDeviceUsersColumnPanel extends StatelessWidget {
-  const _MultiDeviceUsersColumnPanel();
+  const _MultiDeviceUsersColumnPanel({required this.bindings, required this.onRefresh});
 
-  static const _accent = AppColors.primaryText;
+  final Future<AdminDeviceBindingsPage> bindings;
+  final VoidCallback onRefresh;
 
   @override
   Widget build(BuildContext context) {
-    final stream = _deviceBindingsStream();
-
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: _accent.withValues(alpha: 0.35), width: 1.5),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            decoration: BoxDecoration(
-              color: _accent.withValues(alpha: 0.1),
-              borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(14)),
-            ),
-            child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-              stream: stream,
-              builder: (_, snap) {
-                final groups =
-                    _groupMultiDeviceUsers(_hashBindingDocs(snap.data?.docs));
-                return Row(
-                  children: [
-                    const Icon(Icons.devices_other, color: _accent, size: 22),
-                    const SizedBox(width: 10),
-                    const Expanded(
-                      child: Text(
-                        'Кўп қурилмали',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.bold,
-                          color: _accent,
-                        ),
-                      ),
-                    ),
-                    if (snap.hasData)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Text(
-                          '${groups.length}',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: _accent,
-                          ),
-                        ),
-                      ),
-                  ],
-                );
-              },
-            ),
-          ),
-          Expanded(
-            child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-              stream: stream,
-              builder: (context, snap) {
-                if (snap.connectionState == ConnectionState.waiting &&
-                    !snap.hasData) {
-                  return const Center(child: CircularProgressIndicator());
-                }
-                if (snap.hasError) {
-                  return Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Text('Хатолик: ${snap.error}'),
-                    ),
-                  );
-                }
-                final groups =
-                    _groupMultiDeviceUsers(_hashBindingDocs(snap.data?.docs));
-                if (groups.isEmpty) {
-                  return const _EmptyState(
-                    text:
-                        'Bir raqam orqali 2+ hash-binding yo\'q\n(so\'nggi 200 ichida)',
-                  );
-                }
-                return ListView.builder(
-                  padding: const EdgeInsets.all(12),
-                  itemCount: groups.length,
-                  itemBuilder: (_, i) => _MultiDeviceUserCard(group: groups[i]),
-                );
-              },
-            ),
-          ),
-        ],
-      ),
+    return _BindingsColumnShell(
+      title: 'Кўп қурилмали',
+      icon: Icons.devices_other,
+      bindings: bindings,
+      onRefresh: onRefresh,
+      countLabel: (p) => '${groupAdminDeviceBindingsByPhone(p.items).length}',
+      body: (page) {
+        final groups = groupAdminDeviceBindingsByPhone(page.items);
+        if (groups.isEmpty) {
+          return _EmptyState(
+            text: 'Бир рақамда 2+ қурилма йўқ\n(охирги ${page.items.length} та ичида)',
+          );
+        }
+        return ListView.builder(
+          padding: const EdgeInsets.all(12),
+          itemCount: groups.length,
+          itemBuilder: (_, i) => _MultiDeviceUserCard(phone: groups[i].phone, devices: groups[i].devices),
+        );
+      },
     );
   }
 }
 
-class _MultiDeviceUserGroup {
-  _MultiDeviceUserGroup({
-    required this.userId,
-    required this.phone,
-    required this.devices,
-  });
-
-  final String userId;
-  final String phone;
-  final List<_BoundDeviceInfo> devices;
-
-  int get deviceCount => devices.length;
-}
-
-class _BoundDeviceInfo {
-  _BoundDeviceInfo({
-    required this.deviceId,
-    required this.phone,
-    required this.status,
-    required this.signalSummary,
-    required this.lastSeenAt,
-    required this.updatedAt,
-  });
-
-  final String deviceId;
-  final String phone;
-  final String status;
-  final String signalSummary;
-  final DateTime? lastSeenAt;
-  final DateTime? updatedAt;
-}
-
-List<_MultiDeviceUserGroup> _groupMultiDeviceUsers(
-  List<QueryDocumentSnapshot<Map<String, dynamic>>>? docs,
-) {
-  if (docs == null || docs.isEmpty) return const [];
-
-  final byUser = <String, List<QueryDocumentSnapshot<Map<String, dynamic>>>>{};
-  for (final doc in docs) {
-    final uid = _readString(doc.data()['userId']);
-    if (uid.isEmpty) continue;
-    byUser.putIfAbsent(uid, () => []).add(doc);
-  }
-
-  final groups = <_MultiDeviceUserGroup>[];
-  for (final entry in byUser.entries) {
-    if (entry.value.length < 2) continue;
-    entry.value.sort((a, b) {
-      final ad = _parseDate(a.data()['updatedAt']) ??
-          DateTime.fromMillisecondsSinceEpoch(0);
-      final bd = _parseDate(b.data()['updatedAt']) ??
-          DateTime.fromMillisecondsSinceEpoch(0);
-      return bd.compareTo(ad);
-    });
-    final devices = entry.value.map((doc) {
-      final d = doc.data();
-      final signals = _readMap(d['signals']);
-      return _BoundDeviceInfo(
-        deviceId: doc.id,
-        phone: _readString(d['phone']),
-        status: _readString(d['status']),
-        signalSummary: _deviceSignalSummary(signals),
-        lastSeenAt: _parseDate(d['lastSeenAt']),
-        updatedAt: _parseDate(d['updatedAt']),
-      );
-    }).toList();
-    final phone = devices
-        .map((e) => e.phone)
-        .firstWhere((p) => p.isNotEmpty, orElse: () => entry.key);
-    groups.add(_MultiDeviceUserGroup(
-      userId: entry.key,
-      phone: phone,
-      devices: devices,
-    ));
-  }
-
-  groups.sort((a, b) {
-    final byCount = b.deviceCount.compareTo(a.deviceCount);
-    if (byCount != 0) return byCount;
-    return a.userId.compareTo(b.userId);
-  });
-  return groups;
-}
-
 class _MultiDeviceUserCard extends StatelessWidget {
-  const _MultiDeviceUserCard({required this.group});
+  const _MultiDeviceUserCard({required this.phone, required this.devices});
 
-  final _MultiDeviceUserGroup group;
+  final String phone;
+  final List<AdminDeviceBindingItem> devices;
 
   @override
   Widget build(BuildContext context) {
-    final title =
-        group.phone.isNotEmpty ? group.phone : group.userId;
-
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       elevation: 0,
@@ -599,8 +475,8 @@ class _MultiDeviceUserCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        title,
+                      SelectableText(
+                        phone,
                         style: const TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.bold,
@@ -615,7 +491,7 @@ class _MultiDeviceUserCard extends StatelessWidget {
                           borderRadius: BorderRadius.circular(999),
                         ),
                         child: Text(
-                          '${group.deviceCount} та қурилма',
+                          '${devices.length} та қурилма',
                           style: TextStyle(
                             color: Colors.orange.shade900,
                             fontSize: 12,
@@ -629,12 +505,6 @@ class _MultiDeviceUserCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 10),
-            _InfoLine(
-              row: _InfoRow('User ID', group.userId),
-            ),
-            if (group.phone.isNotEmpty && group.phone != group.userId)
-              _InfoLine(row: _InfoRow('Телефон', group.phone)),
-            const SizedBox(height: 8),
             Text(
               'Қурилмалар:',
               style: TextStyle(
@@ -644,9 +514,9 @@ class _MultiDeviceUserCard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 6),
-            for (var i = 0; i < group.devices.length; i++) ...[
-              _DeviceBindingLine(device: group.devices[i], index: i + 1),
-              if (i < group.devices.length - 1) const SizedBox(height: 6),
+            for (var i = 0; i < devices.length; i++) ...[
+              _DeviceBindingLine(device: devices[i], index: i + 1),
+              if (i < devices.length - 1) const SizedBox(height: 6),
             ],
           ],
         ),
@@ -658,14 +528,14 @@ class _MultiDeviceUserCard extends StatelessWidget {
 class _DeviceBindingLine extends StatelessWidget {
   const _DeviceBindingLine({required this.device, required this.index});
 
-  final _BoundDeviceInfo device;
+  final AdminDeviceBindingItem device;
   final int index;
 
   @override
   Widget build(BuildContext context) {
-    final shortId = device.deviceId.length > 28
-        ? '${device.deviceId.substring(0, 28)}…'
-        : device.deviceId;
+    final details = [device.platform, device.verifiedMethod, if (device.legacy) 'эски формат']
+        .where((v) => v.isNotEmpty)
+        .join(' • ');
 
     return Container(
       width: double.infinity,
@@ -679,20 +549,21 @@ class _DeviceBindingLine extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            '$index. $shortId',
+            '$index. ${_keyPrefixLabel(device)}'
+            '${device.label.isNotEmpty ? ' · ${device.label}' : ''}',
             style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
           ),
-          if (device.signalSummary.isNotEmpty) ...[
+          if (details.isNotEmpty) ...[
             const SizedBox(height: 4),
             Text(
-              device.signalSummary,
+              details,
               style: TextStyle(fontSize: 11, color: Colors.grey.shade700),
             ),
           ],
           const SizedBox(height: 4),
           Text(
-            'Охирги: ${_formatDateTime(device.lastSeenAt)} • '
-            '${device.status.isEmpty ? 'active' : device.status}',
+            'Охирги: ${_formatMs(device.lastSeenAtMs)} • '
+            '${device.isBlocked ? 'блокланган' : 'active'}',
             style: TextStyle(fontSize: 10, color: Colors.grey.shade600),
           ),
         ],
@@ -1199,9 +1070,12 @@ class _SectionGrantToggleState extends State<_SectionGrantToggle> {
 }
 
 class _DeviceBindingCard extends StatefulWidget {
-  const _DeviceBindingCard({required this.doc});
+  const _DeviceBindingCard({required this.item, required this.onChanged});
 
-  final QueryDocumentSnapshot<Map<String, dynamic>> doc;
+  final AdminDeviceBindingItem item;
+
+  /// Амал муваффақиятли бўлса — рўйхат қайта юкланади (аввал Firestore stream ўзи янгиланарди).
+  final VoidCallback onChanged;
 
   @override
   State<_DeviceBindingCard> createState() => _DeviceBindingCardState();
@@ -1211,10 +1085,10 @@ class _DeviceBindingCardState extends State<_DeviceBindingCard> {
   final _service = DeviceBindingAdminService();
   bool _busy = false;
 
-  QueryDocumentSnapshot<Map<String, dynamic>> get doc => widget.doc;
+  AdminDeviceBindingItem get item => widget.item;
 
   Future<void> _run(Future<String?> Function() action, String okMsg) async {
-    if (_busy) return;
+    if (_busy || !item.actionable) return;
     final adminPhone = _adminPhoneForCf(context);
     if (adminPhone.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1237,16 +1111,16 @@ class _DeviceBindingCardState extends State<_DeviceBindingCard> {
         duration: Duration(seconds: err == null ? 2 : 5),
       ),
     );
+    if (err == null) widget.onChanged();
   }
 
   Future<void> _autoApprove() async {
     final adminPhone = _adminPhoneForCf(context);
-    final phone = _readString(doc.data()['phone']);
     await _run(
       () => _service.autoApprove(
         adminPhone: adminPhone,
-        deviceFingerprintHash: doc.id,
-        phone: phone.isNotEmpty ? phone : null,
+        deviceFingerprintHash: item.ref,
+        phone: item.phone.isNotEmpty ? item.phone : null,
       ),
       'Avtomatik tasdiqlandi',
     );
@@ -1254,7 +1128,7 @@ class _DeviceBindingCardState extends State<_DeviceBindingCard> {
 
   Future<void> _manualApprove() async {
     final adminPhone = _adminPhoneForCf(context);
-    final ctrl = TextEditingController(text: _readString(doc.data()['phone']));
+    final ctrl = TextEditingController(text: item.phone);
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -1283,7 +1157,7 @@ class _DeviceBindingCardState extends State<_DeviceBindingCard> {
     await _run(
       () => _service.manualApprove(
         adminPhone: adminPhone,
-        deviceFingerprintHash: doc.id,
+        deviceFingerprintHash: item.ref,
         phone: ctrl.text.trim(),
       ),
       'Qo\'lda tasdiqlandi',
@@ -1296,7 +1170,7 @@ class _DeviceBindingCardState extends State<_DeviceBindingCard> {
     await _run(
       () => _service.unblock(
         adminPhone: adminPhone,
-        deviceFingerprintHash: doc.id,
+        deviceFingerprintHash: item.ref,
       ),
       'Blok ochildi',
     );
@@ -1328,7 +1202,7 @@ class _DeviceBindingCardState extends State<_DeviceBindingCard> {
     await _run(
       () => _service.reject(
         adminPhone: adminPhone,
-        deviceFingerprintHash: doc.id,
+        deviceFingerprintHash: item.ref,
       ),
       'Binding rad etildi',
     );
@@ -1336,41 +1210,33 @@ class _DeviceBindingCardState extends State<_DeviceBindingCard> {
 
   @override
   Widget build(BuildContext context) {
-    final d = doc.data();
-    final signals = _readMap(d['signals']);
-    final fingerprint = _readMap(d['fingerprint']);
-    final phone = _readString(d['phone']);
-    final verifiedMethod = _readString(d['verifiedMethod']);
-    final isBlocked = d['isBlocked'] == true;
-    final failedAttempts = (d['failedAttempts'] as num?)?.toInt() ?? 0;
-    final updatedAt = _parseDate(d['updatedAt']);
-    final lastSeenAt = _parseDate(d['lastSeenAt']);
-    final createdAt = _parseDate(d['createdAt']);
+    final actionable = item.actionable;
+    final prefix = _keyPrefixLabel(item);
 
     return _InfoCard(
       icon: Icons.phonelink_lock,
-      title: '${doc.id.substring(0, 12)}…',
+      title: item.label.isNotEmpty ? item.label : prefix,
       chips: [
-        if (isBlocked)
+        if (item.isBlocked)
           const _ChipData('BLOKLANGAN', Colors.red)
         else
           const _ChipData('active', AvaLight.ok),
-        if (verifiedMethod.isNotEmpty)
-          _ChipData(verifiedMethod, Colors.deepPurple),
-        if (failedAttempts > 0)
-          _ChipData('Urinish: $failedAttempts', Colors.orange),
+        if (item.legacy || item.ref.isEmpty)
+          _ChipData('ЭСКИ ФОРМАТ', Colors.orange.shade800),
+        if (item.verifiedMethod.isNotEmpty)
+          _ChipData(item.verifiedMethod, Colors.deepPurple),
+        if (item.failedAttempts > 0)
+          _ChipData('Urinish: ${item.failedAttempts}', Colors.orange),
       ],
       rows: [
-        _InfoRow('Hash', doc.id),
-        _InfoRow('Телефон', _dash(phone)),
-        _InfoRow('Usul', _dash(verifiedMethod)),
-        if (fingerprint.isNotEmpty)
-          _InfoRow('Fingerprint', _dash(_fingerprintSummary(fingerprint)))
-        else if (signals.isNotEmpty)
-          _InfoRow('Device signals', _dash(_signalsLong(signals))),
-        _InfoRow('Яaratilgan', _formatDateTime(createdAt)),
-        _InfoRow('Охирги кўрилган', _formatDateTime(lastSeenAt)),
-        _InfoRow('Яangilangan', _formatDateTime(updatedAt)),
+        _InfoRow('Калит', prefix),
+        _InfoRow('Телефон', _dash(item.phone)),
+        _InfoRow('Қурилма', _dash(item.label)),
+        _InfoRow('Платформа', _dash(item.platform)),
+        _InfoRow('Usul', _dash(item.verifiedMethod)),
+        _InfoRow('Рўйхатдан ўтган', _formatMs(item.firstRegisteredAtMs)),
+        _InfoRow('Охирги кўрилган', _formatMs(item.lastSeenAtMs)),
+        _InfoRow('Янгиланган', _formatMs(item.updatedAtMs)),
       ],
       footerActions: _busy
           ? const [
@@ -1380,28 +1246,36 @@ class _DeviceBindingCardState extends State<_DeviceBindingCard> {
               ),
             ]
           : [
+              if (!actionable)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6, bottom: 6),
+                  child: Text(
+                    'Эски форматдаги қатор: амаллар migration\'дан кейин ишлайди.',
+                    style: TextStyle(fontSize: 12, color: Colors.orange.shade900),
+                  ),
+                ),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
                 children: [
                   OutlinedButton.icon(
-                    onPressed: _autoApprove,
+                    onPressed: actionable ? _autoApprove : null,
                     icon: const Icon(Icons.flash_on, size: 16),
                     label: const Text('Avtomatik tasdiqlash'),
                   ),
                   ElevatedButton.icon(
-                    onPressed: _manualApprove,
+                    onPressed: actionable ? _manualApprove : null,
                     icon: const Icon(Icons.check, size: 16),
                     label: const Text('Qo\'lda tasdiqlash'),
                   ),
-                  if (isBlocked || failedAttempts > 0)
+                  if (item.isBlocked || item.failedAttempts > 0)
                     OutlinedButton.icon(
-                      onPressed: _unblock,
+                      onPressed: actionable ? _unblock : null,
                       icon: const Icon(Icons.lock_open, size: 16),
                       label: const Text('Blokni ochish'),
                     ),
                   OutlinedButton.icon(
-                    onPressed: _reject,
+                    onPressed: actionable ? _reject : null,
                     icon: const Icon(Icons.close, size: 16),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: Colors.red,
@@ -1412,13 +1286,6 @@ class _DeviceBindingCardState extends State<_DeviceBindingCard> {
               ),
             ],
     );
-  }
-
-  String _fingerprintSummary(Map<String, dynamic> fp) {
-    final brand = fp['brand']?.toString() ?? '';
-    final model = fp['model']?.toString() ?? '';
-    final platform = fp['platform']?.toString() ?? '';
-    return [platform, brand, model].where((v) => v.isNotEmpty).join(' · ');
   }
 }
 
@@ -1579,12 +1446,6 @@ class _ChipData {
 
 String _readString(dynamic value) => value?.toString().trim() ?? '';
 
-Map<String, dynamic> _readMap(dynamic value) {
-  if (value is Map<String, dynamic>) return value;
-  if (value is Map) return Map<String, dynamic>.from(value);
-  return const <String, dynamic>{};
-}
-
 DateTime? _parseDate(dynamic value) {
   if (value is Timestamp) return value.toDate();
   if (value is String) return DateTime.tryParse(value);
@@ -1639,24 +1500,9 @@ String _addressSummary(dynamic value, String legacy) {
   return legacy;
 }
 
-String _deviceSignalSummary(Map<String, dynamic> signals) {
-  if (signals.isEmpty) return 'Device signal йўқ';
-  final platform = _readString(signals['platform']);
-  final brand = _readString(signals['brand']);
-  final model = _readString(signals['model']);
-  final browser = _readString(signals['browserName']);
-  final os = _readString(signals['osVersion']);
-  return [platform, brand, model, browser, os]
-      .where((v) => v.isNotEmpty)
-      .join(' • ');
-}
+String _formatMs(int? ms) =>
+    _formatDateTime(ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms));
 
-String _signalsLong(Map<String, dynamic> signals) {
-  if (signals.isEmpty) return '';
-  final entries = signals.entries
-      .map((e) => '${e.key}: ${_readString(e.value)}')
-      .where((v) => !v.endsWith(': '))
-      .toList();
-  entries.sort();
-  return entries.join('\n');
-}
+/// To'liq hash ko'rsatilmaydi (ega 2026-12-06): faqat server bergan 8 belgilik prefiks.
+String _keyPrefixLabel(AdminDeviceBindingItem item) =>
+    item.keyPrefix.isEmpty ? _dash('') : '${item.keyPrefix}\u2026';

@@ -18,6 +18,7 @@
  *    танланмайди — админ қайта ёқса, унинг қарори бузилмайди.
  */
 'use strict';
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 
 /** Тозалаш ишлайдиган бозорлар — Хитой атайлаб йўқ (ҳақиқий товарлар). */
 const LEGACY_MARKETS = ['wholesale'];
@@ -205,7 +206,7 @@ async function restoreLegacyArchived(db, admin, { apply = false, ids = null, act
 }
 
 function attachWholesaleGeo(exports, { functions, db, admin }) {
-  exports.wholesaleProductGeoSync = functions.firestore
+  exports.wholesaleProductGeoSync = functions.runWith(fnCaps.trigger()).firestore
     .document('wholesale_products/{id}')
     .onWrite(async (change) => {
       if (!change.after.exists) return;
@@ -220,7 +221,7 @@ function attachWholesaleGeo(exports, { functions, db, admin }) {
       }
     });
 
-  exports.wholesaleSellerGeoSync = functions.firestore
+  exports.wholesaleSellerGeoSync = functions.runWith(fnCaps.trigger()).firestore
     .document('wholesale_sellers/{sellerId}')
     .onWrite(async (change, context) => {
       if (!change.after.exists) return;
@@ -231,7 +232,7 @@ function attachWholesaleGeo(exports, { functions, db, admin }) {
       console.log(JSON.stringify({ action: 'wholesaleSellerGeoSync', sellerTail: String(context.params.sellerId).slice(-4), updated: n }));
     });
 
-  exports.wholesaleLegacyCleanup = functions.pubsub
+  exports.wholesaleLegacyCleanup = functions.runWith(fnCaps.scheduler()).pubsub
     .schedule('every 60 minutes')
     .timeZone('Asia/Tashkent')
     .onRun(async () => {

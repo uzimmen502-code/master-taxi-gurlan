@@ -28,6 +28,7 @@
  * Deploy birligi o'zgarmagan — index.js require qiladi (yuk_local.js pattern).
  */
 const { onDocumentWritten, onDocumentCreated } = require('firebase-functions/v2/firestore');
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 const geoHash = require('./geo_hash');
 
 const EV_STATUS_VALUES = new Set(['working', 'partially_working', 'not_working', 'unknown']);
@@ -48,10 +49,10 @@ function attachEvCharging(exportsObj, deps) {
   } = deps;
 
   exportsObj.onEvConfirmationWrite = onDocumentWritten(
-    {
+    fnCaps.triggerV2({
       document: 'ev_charging_stations/{stationId}/confirmations/{userId}',
       region: 'europe-west1',
-    },
+    }),
     async (event) => {
       const stationId = event.params.stationId;
       const before = event.data && event.data.before;
@@ -73,10 +74,10 @@ function attachEvCharging(exportsObj, deps) {
   );
 
   exportsObj.onEvReportCreate = onDocumentCreated(
-    {
+    fnCaps.triggerV2({
       document: 'ev_charging_stations/{stationId}/reports/{reportId}',
       region: 'europe-west1',
-    },
+    }),
     async (event) => {
       const stationId = event.params.stationId;
       const snap = event.data;

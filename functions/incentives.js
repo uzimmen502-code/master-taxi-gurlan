@@ -29,6 +29,7 @@
  * DAILY_BUDGET_EXHAUSTED, REGION_BUDGET_EXHAUSTED, GRANT_NOT_FOUND, PROGRAM_SPECIAL, PROGRAM_KEY_TAKEN, VALIDATION_<field>.
  */
 'use strict';
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 
 const PROGRAMS = 'incentive_programs';
 const GRANTS = 'incentive_grants';
@@ -862,7 +863,7 @@ function attachIncentives(exportsObj, deps) {
     };
   });
 
-  exportsObj.incentiveExpirySweep = functions.pubsub
+  exportsObj.incentiveExpirySweep = functions.runWith(fnCaps.scheduler()).pubsub
     .schedule('every day 03:10').timeZone('Asia/Tashkent')
     .onRun(async () => {
       const res = await runExpirySweep(Date.now());

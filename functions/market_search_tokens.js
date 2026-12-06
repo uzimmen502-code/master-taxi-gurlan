@@ -18,6 +18,7 @@
  *   Клиентнинг `AdSearchText.queryTokens` (бутун сўз) токенлари шу тўпламнинг ичида — мос келади.
  */
 'use strict';
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 
 const MAX_TOKENS = 60;
 const MIN_TOKEN_LEN = 2; // = AdSearchText.minTokenLen
@@ -133,7 +134,7 @@ function attachMarketSearchTokens(exportsObj, deps) {
   const log = (fields) => console.log(JSON.stringify({ module: 'market_search_tokens', ...fields }));
 
   function trigger(collection, action) {
-    return functions.firestore
+    return functions.runWith(fnCaps.trigger()).firestore
       .document(`${collection}/{docId}`)
       .onWrite(async (change, context) => {
         if (!change.after.exists) return null;

@@ -36,6 +36,7 @@
 'use strict';
 
 const crypto = require('crypto');
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 const inc = require('./incentives');
 const settlementLedger = require('./settlement_ledger');
 const { personKeyOf, stageAllows, dayKeyOf } = require('./family_links');
@@ -1518,7 +1519,7 @@ function attachCarInsurance(exportsObj, deps) {
     return stat;
   }
 
-  exportsObj.insuranceExpiryReminders = functions.pubsub
+  exportsObj.insuranceExpiryReminders = functions.runWith(fnCaps.scheduler()).pubsub
     .schedule('every day 10:00').timeZone('Asia/Tashkent')
     .onRun(async () => {
       const res = await runReminders(Date.now());
@@ -1548,7 +1549,7 @@ function attachCarInsurance(exportsObj, deps) {
     return { purged, scanned: snap.size };
   }
 
-  exportsObj.insuranceTechPassportPurge = functions.pubsub
+  exportsObj.insuranceTechPassportPurge = functions.runWith(fnCaps.scheduler()).pubsub
     .schedule('every day 04:20').timeZone('Asia/Tashkent')
     .onRun(async () => {
       const res = await runTechPassPurge(Date.now());

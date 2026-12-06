@@ -34,6 +34,7 @@
 'use strict';
 
 const crypto = require('crypto');
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 const i18n = require('./notif_i18n');
 
 const BOOKINGS = 'restaurant_bookings';
@@ -744,8 +745,7 @@ function attachRestaurantBookings(exportsObj, deps) {
     return { scanned: snap.size, expired };
   }
 
-  exportsObj.expireRestaurantBookings = functions.pubsub
-    .schedule('every 5 minutes')
+  exportsObj.expireRestaurantBookings = fnCaps.schedule(functions.runWith(fnCaps.scheduler()).pubsub, 'every 5 minutes')
     .timeZone('Asia/Tashkent')
     .onRun(async () => expireRequested());
 

@@ -14,6 +14,7 @@
  * `settings/all_orders_stuck` орқали ўзгаради.
  */
 'use strict';
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 
 const INDEX_COL = 'order_index';
 const SETTINGS_DOC = ['settings', 'all_orders_stuck'];
@@ -595,7 +596,7 @@ function attachOrderIndex(exports, { db, admin }) {
   const { onDocumentWritten } = require('firebase-functions/v2/firestore');
   const make = (col, name) => {
     exports[name] = onDocumentWritten(
-      { document: `${col}/{id}`, region: 'europe-west1' },
+      fnCaps.triggerV2({ document: `${col}/{id}`, region: 'europe-west1' }),
       async (event) => {
         const started = Date.now();
         const after = event.data && event.data.after;

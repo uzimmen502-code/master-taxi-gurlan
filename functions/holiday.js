@@ -20,6 +20,7 @@
 'use strict';
 
 const sm = require('./supermarket');
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 const { normalizeLang } = require('./notif_i18n');
 
 const MODULE = 'holiday';
@@ -853,7 +854,7 @@ function attachHoliday(exportsObj, deps) {
   });
 
   // ── 5. Туғилган кун индекси (исм сақланмайди) + қариндошлар бонуси ──
-  exportsObj.onRelativeBirthdayIndex = functions.firestore
+  exportsObj.onRelativeBirthdayIndex = functions.runWith(fnCaps.trigger()).firestore
     .document('relatives/{ownerId}/people/{personId}')
     .onWrite(async (change, context) => {
       const { ownerId, personId } = context.params;
@@ -1097,8 +1098,7 @@ function attachHoliday(exportsObj, deps) {
 
   // Ҳар куни 09:00 дан бошлаб (Тошкент); 15 дақиқалик давомлар — фақат курсор тугамаган бўлса иш қилади
   // (идемпотент: бажарилган кун/байрам — `done`, қариндош — log). 21:00 дан кейин юборилмайди.
-  exportsObj.holidayReminders = functions.pubsub
-    .schedule('*/15 9-20 * * *')
+  exportsObj.holidayReminders = fnCaps.schedule(functions.runWith(fnCaps.scheduler()).pubsub, '*/15 9-20 * * *')
     .timeZone('Asia/Tashkent')
     .onRun(() => runHolidayRemindersAll());
 
@@ -1131,7 +1131,7 @@ function attachHoliday(exportsObj, deps) {
     return { scanned: snap.size, redacted, rescheduled };
   }
   // Ҳар соатда (эга 2026-11-27: 1 кунлик муддат кун бўйи кечикмасин). Индекс: giftPurgeAfter (бир майдон, автоматик).
-  exportsObj.smGiftPiiSweep = functions.pubsub.schedule('every 60 minutes').timeZone('Asia/Tashkent').onRun(() => runGiftPiiSweep());
+  exportsObj.smGiftPiiSweep = functions.runWith(fnCaps.scheduler()).pubsub.schedule('every 60 minutes').timeZone('Asia/Tashkent').onRun(() => runGiftPiiSweep());
 
   // Совға олувчига хабар — supermarket.js onSupermarketOrderCancelStock (буюртма курьерга ўтганда, бир марта).
   return { runHolidayRemindersAll, runGiftPiiSweep };

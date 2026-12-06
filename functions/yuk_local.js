@@ -1,4 +1,5 @@
 'use strict';
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 
 /**
  * Туман ичида юк (`yuk_local_drivers`) — Cloud Functions қисми.
@@ -367,7 +368,7 @@ function attachYukLocal(exportsObj, deps) {
   const { functions } = deps;
   const yuk = createYukLocal(deps);
 
-  exportsObj.refreshYukDemoPresence = functions.pubsub
+  exportsObj.refreshYukDemoPresence = functions.runWith(fnCaps.scheduler()).pubsub
     .schedule('every 24 hours')
     .timeZone('Asia/Tashkent')
     .onRun(async () => {
@@ -378,7 +379,7 @@ function attachYukLocal(exportsObj, deps) {
 
   if (!functions.firestore || !functions.https) return;
 
-  exportsObj.onYukLocalDriverWrite = functions.firestore
+  exportsObj.onYukLocalDriverWrite = functions.runWith(fnCaps.trigger()).firestore
     .document(`${COL}/{id}`)
     .onWrite(async (change, context) => {
       try {
@@ -409,7 +410,7 @@ function attachYukLocal(exportsObj, deps) {
     throw new functions.https.HttpsError(status, r.code, { code: r.code, expiresAtMs: r.expiresAtMs || 0 });
   });
 
-  exportsObj.yukLocalDailyMaintenance = functions.pubsub
+  exportsObj.yukLocalDailyMaintenance = functions.runWith(fnCaps.scheduler()).pubsub
     .schedule('every day 10:00')
     .timeZone('Asia/Tashkent')
     .onRun(async () => {

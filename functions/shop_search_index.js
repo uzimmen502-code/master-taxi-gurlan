@@ -15,6 +15,7 @@
  */
 
 const { buildSearchIndexTokens } = require('./search_tokens');
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 const { categoryOf } = require('./business_directory');
 /**
  * Фаолият тури номлари (uz_Cyrl / uz_Latn / ru; `full` ва `short`) — СЕРВЕРДАГИ ягона манба (7-банд). Мижоз
@@ -241,19 +242,19 @@ function attachShopSearchIndex(exportsObj, deps) {
     }
   };
   exportsObj.onSearchIndexShopItemWrite = onDocumentWritten(
-    { document: 'tv_shop_items/{id}', region: 'europe-west1' }, handler('item', 'id'),
+    fnCaps.triggerV2({ document: 'tv_shop_items/{id}', region: 'europe-west1' }), handler('item', 'id'),
   );
   exportsObj.onSearchIndexTvShopWrite = onDocumentWritten(
-    { document: 'tv_shops/{phone}', region: 'europe-west1' }, handler('shop', 'phone'),
+    fnCaps.triggerV2({ document: 'tv_shops/{phone}', region: 'europe-west1' }), handler('shop', 'phone'),
   );
   exportsObj.onSearchIndexBusinessWrite = onDocumentWritten(
-    { document: 'businesses/{id}', region: 'europe-west1' }, handler('business', 'id'),
+    fnCaps.triggerV2({ document: 'businesses/{id}', region: 'europe-west1' }), handler('business', 'id'),
   );
   // Ресторан: рейтинг/пауза/таймаут каби тез-тез ўзгарадиган майдонлар индексга таъсир қилмайди — фақат
   // индексга кирадиган қисм ўзгарганда ёзилади (36, 37-банд).
   const restaurantHandler = handler('restaurant', 'rid');
   exportsObj.onSearchIndexRestaurantWrite = onDocumentWritten(
-    { document: 'restaurants/{rid}', region: 'europe-west1' },
+    fnCaps.triggerV2({ document: 'restaurants/{rid}', region: 'europe-west1' }),
     async (event) => {
       const b = event.data && event.data.before;
       const a = event.data && event.data.after;

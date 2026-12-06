@@ -33,12 +33,23 @@ const REGION = 'europe-west1';
 // Эга 2026-12-04: ҳар чақирувда ЯНГИ builder. firebase-functions v1 да `runWith` builder'ни ўзгартиради (mutate) —
 // умумий `functions.region(...)` нусхаси adminMigrateTaxiDrivers'нинг 540 с тайм-аутини ва таҳлил функцияларининг
 // 512 MB хотирасини кейин эълон қилинган ҳамма demand функцияга юқтирарди. Энди ҳар функция фақат ўз созламасини олади.
-const fnRegion = () => functions.region(REGION);
+// Эга 2026-12-06: maxInstances ҳам шу ерда, тури бўйича (https → CALLABLE, pubsub → SCHEDULER, firestore → TRIGGER;
+// қийматлар core/function_caps.js). Сайтда аниқ `maxInstances` берилса — ўшаниси (тест чегарадан ошишига йўл қўймайди).
+// Эга 2026-12-06 (2): `pubsub.schedule(…)` эскирган тик қоровулидан ўтади (core/scheduler_guard.js) — тез жадвал
+// (≤ 15 дақ) тиги max(3 × оралиқ, 5 дақ) дан эски бўлса иш бажарилмайди (тўлов узилишидан кейинги навбат).
+const { MAX_INSTANCES } = require('./core/function_caps');
+const schedulerGuard = require('./core/scheduler_guard');
+const fnRegion = (opts) => functions.region(REGION).runWith(opts);
+const fnWith = (opts) => Object.freeze({
+  get https() { return fnRegion({ maxInstances: MAX_INSTANCES.CALLABLE, ...opts }).https; },
+  get pubsub() { return schedulerGuard.pubsub(fnRegion({ maxInstances: MAX_INSTANCES.SCHEDULER, ...opts }).pubsub); },
+  get firestore() { return fnRegion({ maxInstances: MAX_INSTANCES.TRIGGER, ...opts }).firestore; },
+});
 const fn = Object.freeze({
-  runWith: (opts) => fnRegion().runWith(opts),
-  get https() { return fnRegion().https; },
-  get pubsub() { return fnRegion().pubsub; },
-  get firestore() { return fnRegion().firestore; },
+  runWith: (opts) => fnWith(opts),
+  get https() { return fnWith().https; },
+  get pubsub() { return fnWith().pubsub; },
+  get firestore() { return fnWith().firestore; },
 });
 // Жадвал бўйича тозаловчилар — 540 с аниқ (аввал мерос эди; 30 кунда энг узуни 22.6 с, маълумот ўсса 60 с етмаслиги мумкин).
 const SWEEPER_OPTS = Object.freeze({ timeoutSeconds: 540 });

@@ -37,6 +37,7 @@
 'use strict';
 
 const crypto = require('crypto');
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 const geoHash = require('./geo_hash');
 const tariff = require('./restaurant_delivery_tariff');
 const localTaxi = require('./local_taxi');
@@ -2194,8 +2195,7 @@ function attachRestaurantOrders(exportsObj, deps) {
     return out;
   }
 
-  exportsObj.restaurantCourierSharePendingSweep = functions.pubsub
-    .schedule('every 5 minutes')
+  exportsObj.restaurantCourierSharePendingSweep = fnCaps.schedule(functions.runWith(fnCaps.scheduler()).pubsub, 'every 5 minutes')
     .timeZone('Asia/Tashkent')
     .onRun(async () => sweepCashShares());
 
@@ -2501,8 +2501,7 @@ function attachRestaurantOrders(exportsObj, deps) {
     return { scanned: snap.size, escalated, stale };
   }
 
-  exportsObj.escalateRestaurantDeliveryFailed = functions.pubsub
-    .schedule('every 1 minutes')
+  exportsObj.escalateRestaurantDeliveryFailed = fnCaps.schedule(functions.runWith(fnCaps.scheduler()).pubsub, 'every 1 minutes')
     .timeZone('Asia/Tashkent')
     .onRun(async () => escalateDeliveryFailed());
 
@@ -2918,8 +2917,7 @@ function attachRestaurantOrders(exportsObj, deps) {
     return { scanned: snap.size, cancelled };
   }
 
-  exportsObj.expireReturnedRestaurantOrders = functions.pubsub
-    .schedule('every 1 minutes')
+  exportsObj.expireReturnedRestaurantOrders = fnCaps.schedule(functions.runWith(fnCaps.scheduler()).pubsub, 'every 1 minutes')
     .timeZone('Asia/Tashkent')
     .onRun(async () => expireReturned());
 
@@ -2988,7 +2986,7 @@ function attachRestaurantOrders(exportsObj, deps) {
     return { deleted: snap.size };
   }
 
-  exportsObj.sweepRestaurantCourierLive = functions.pubsub
+  exportsObj.sweepRestaurantCourierLive = functions.runWith(fnCaps.scheduler()).pubsub
     .schedule('every 60 minutes')
     .timeZone('Asia/Tashkent')
     .onRun(async () => {
@@ -2997,8 +2995,7 @@ function attachRestaurantOrders(exportsObj, deps) {
       return null;
     });
 
-  exportsObj.expireUnacceptedRestaurantOrders = functions.pubsub
-    .schedule('every 1 minutes')
+  exportsObj.expireUnacceptedRestaurantOrders = fnCaps.schedule(functions.runWith(fnCaps.scheduler()).pubsub, 'every 1 minutes')
     .timeZone('Asia/Tashkent')
     .onRun(async () => expireUnaccepted());
 

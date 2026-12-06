@@ -24,6 +24,7 @@
 'use strict';
 
 const { storageBucketsFor } = require('./realty_guards');
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 
 const ITEMS = 'tv_shop_items';
 const ADMIN_AUDIT = 'admin_audit';
@@ -156,7 +157,7 @@ async function purgeDeletedShopItem(ctx, itemId) {
 
 function attachShopItemPurge(exportsObj, deps) {
   const { functions, db, admin, canonicalUid } = deps;
-  exportsObj.onShopItemDeletedPurge = functions.firestore
+  exportsObj.onShopItemDeletedPurge = functions.runWith(fnCaps.trigger()).firestore
     .document(`${ITEMS}/{itemId}`)
     .onUpdate(async (change, context) => {
       const after = change.after.data() || {};

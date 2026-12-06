@@ -31,6 +31,7 @@
 
 const { encode: geohashEncode } = require('./geo_hash');
 const moduleGate = require('./module_gate');
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 const restaurantClose = require('./restaurant_close');
 const { employerKeyOf } = require('./job_vacancy');
 
@@ -941,7 +942,7 @@ function attachBusinessDirectory(exportsObj, deps) {
    * Объект ҳужжати ўчирилганда (эга ёки админ) — унинг маҳсулотлари юмшоқ ўчади. Триггер: ўчириш қайси йўл билан
    * бўлмасин бир хил ишлайди ва чақирув ичидаги ярим ишдан ҳимояланган. Хато — `BUSINESS_CASCADE_FAILED` логда.
    */
-  exportsObj.businessProductsCascade = functions.firestore
+  exportsObj.businessProductsCascade = functions.runWith(fnCaps.trigger()).firestore
     .document(`${COLLECTION}/{businessId}`)
     .onDelete(async (snap, context) => {
       const t0 = Date.now();

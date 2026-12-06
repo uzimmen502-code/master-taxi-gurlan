@@ -66,6 +66,8 @@ const SUITES = [
   'core_config_admin_api.test.js',
   'wholesale_s46.test.js',
   'wholesale_cash.test.js',
+  'function_caps.test.js',
+  'scheduler_guard.test.js',
 ];
 
 let failed = 0;

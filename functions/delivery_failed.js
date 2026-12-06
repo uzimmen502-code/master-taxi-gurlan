@@ -46,6 +46,7 @@
 'use strict';
 
 const i18n = require('./notif_i18n');
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 const { MARKER_FIELD, FLAG_FIELD, REJECTED_FIELD } = require('./customer_confirm');
 const { FAIL_REASONS } = require('./restaurant_orders');
 // «Менинг бизнесим» маҳсулот буюртмаси (эга 2026-11-03): ҳолатлар жадвали — ягона манба.
@@ -861,8 +862,7 @@ function attachDeliveryFailed(exportsObj, deps) {
     return out;
   }
 
-  exportsObj.escalateDeliveryFailed = functions.pubsub
-    .schedule('every 1 minutes')
+  exportsObj.escalateDeliveryFailed = fnCaps.schedule(functions.runWith(fnCaps.scheduler()).pubsub, 'every 1 minutes')
     .timeZone('Asia/Tashkent')
     .onRun(async () => escalateAll());
 

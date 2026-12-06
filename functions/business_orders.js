@@ -40,6 +40,7 @@
 'use strict';
 
 const crypto = require('crypto');
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 const tariff = require('./restaurant_delivery_tariff');
 const localTaxi = require('./local_taxi');
 const i18n = require('./notif_i18n');
@@ -1370,8 +1371,7 @@ function attachBusinessOrders(exportsObj, deps) {
     return { scanned: snap.size, expired };
   }
 
-  exportsObj.expireUnacceptedBusinessOrders = functions.pubsub
-    .schedule('every 1 minutes')
+  exportsObj.expireUnacceptedBusinessOrders = fnCaps.schedule(functions.runWith(fnCaps.scheduler()).pubsub, 'every 1 minutes')
     .timeZone('Asia/Tashkent')
     .onRun(async () => expireUnaccepted());
 

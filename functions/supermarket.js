@@ -26,6 +26,7 @@
 'use strict';
 
 const { buildSearchTokens } = require('./market_search_tokens');
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 const { normalizeLang, langOfPhone } = require('./notif_i18n');
 // Мавжуд рағбат тизими (feat/incentives-srv e0985429 — жонли нусха; бу ердан фақат тоза/tx ёрдамчилар ишлатилади).
 const incentivesLib = require('./incentives');
@@ -2967,7 +2968,7 @@ function attachSupermarket(exportsObj, deps) {
    * Қолдиқ ўзгариши (эга 2026-12-03): яна сотувда → навбатдагиларга хабар (бир марта, навбат ёпилади); ҳамкорга —
    * «{pct} % қолди» (бир марта, янги миқдор киритилгунча) ва «тугади» (кутаётганлар сони билан). Best-effort.
    */
-  exportsObj.onSupermarketStockChange = functions.firestore
+  exportsObj.onSupermarketStockChange = functions.runWith(fnCaps.trigger()).firestore
     .document(`${PRODUCTS}/{productId}`)
     .onUpdate(async (change, context) => {
       const productId = context.params.productId;
@@ -3029,7 +3030,7 @@ function attachSupermarket(exportsObj, deps) {
   const TS = admin.firestore.Timestamp;
   const msOf = (v) => (v && typeof v.toMillis === 'function' ? v.toMillis() : null);
 
-  exportsObj.onSmListWrite = functions.firestore
+  exportsObj.onSmListWrite = functions.runWith(fnCaps.trigger()).firestore
     .document('users/{userId}/sm_lists/{listId}')
     .onWrite(async (change, context) => {
       if (!change.after.exists) return null;
@@ -3100,8 +3101,7 @@ function attachSupermarket(exportsObj, deps) {
     return { due: snap.size, sent, skipped };
   }
 
-  exportsObj.smWeeklyReminder = functions.pubsub
-    .schedule('every 15 minutes')
+  exportsObj.smWeeklyReminder = fnCaps.schedule(functions.runWith(fnCaps.scheduler()).pubsub, 'every 15 minutes')
     .timeZone('Asia/Tashkent')
     .onRun(() => runWeeklyReminders());
 
@@ -3124,7 +3124,7 @@ function attachSupermarket(exportsObj, deps) {
   }
 
   // ── Бекор/рад → stock қайтади (бир марта); совға курьерга ўтди → олувчига хабар (бир марта) ──
-  exportsObj.onSupermarketOrderCancelStock = functions.firestore
+  exportsObj.onSupermarketOrderCancelStock = functions.runWith(fnCaps.trigger()).firestore
     .document(`${ORDERS}/{orderId}`)
     .onUpdate(async (change, context) => {
       const after = change.after.data() || {};
@@ -4267,8 +4267,7 @@ function attachSupermarket(exportsObj, deps) {
     return counts;
   }
 
-  exportsObj.smFarmerPrepWatch = functions.pubsub
-    .schedule('every 15 minutes')
+  exportsObj.smFarmerPrepWatch = fnCaps.schedule(functions.runWith(fnCaps.scheduler()).pubsub, 'every 15 minutes')
     .timeZone('Asia/Tashkent')
     .onRun(() => runFarmerPrepWatch());
 
@@ -4326,8 +4325,7 @@ function attachSupermarket(exportsObj, deps) {
     return counts;
   }
 
-  exportsObj.smShortageExpireSweep = functions.pubsub
-    .schedule('every 5 minutes')
+  exportsObj.smShortageExpireSweep = fnCaps.schedule(functions.runWith(fnCaps.scheduler()).pubsub, 'every 5 minutes')
     .timeZone('Asia/Tashkent')
     .onRun(() => runShortageExpireSweep());
 

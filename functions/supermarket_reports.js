@@ -20,6 +20,7 @@
 'use strict';
 
 const { toMilli, fromMilli, isCancelled, tashkentParts, findGroup, ORDER_ORIGINS } = require('./supermarket');
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 
 const MODULE = 'supermarket_reports';
 const ORDERS = 'orders';
@@ -435,7 +436,7 @@ function attachSupermarketReports(exportsObj, deps) {
     return { date, orders: doc.orders };
   }
 
-  exportsObj.smDailyStats = functions.pubsub
+  exportsObj.smDailyStats = functions.runWith(fnCaps.scheduler()).pubsub
     .schedule('30 0 * * *')
     .timeZone('Asia/Tashkent')
     .onRun(() => runDailyStats());

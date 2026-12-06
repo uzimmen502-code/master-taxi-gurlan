@@ -45,6 +45,7 @@
  */
 
 const courierPayout = require('./courier_payout');
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 
 const SHIPMENTS = 'shipments';
 const CAPS = 'provider_capabilities';
@@ -535,7 +536,7 @@ function attachRelayCash(exportsObj, deps) {
   }
 
   // ── Triggerlar (YANGI nomlar — mavjud relay funksiyalariga tegilmaydi; deploy nomi bilan) ──
-  exportsObj.onRelayCashShipmentUpdate = functions.firestore
+  exportsObj.onRelayCashShipmentUpdate = functions.runWith(fnCaps.trigger()).firestore
     .document(`${SHIPMENTS}/{shipmentId}`)
     .onUpdate(async (change, context) => {
       const b = ((change.before.data() || {}).deliveryPayment) || {};
@@ -545,9 +546,9 @@ function attachRelayCash(exportsObj, deps) {
       return null;
     });
 
-  exportsObj.relayCashReconcile = functions
-    .runWith({ timeoutSeconds: 300 })
-    .pubsub.schedule('every 15 minutes')
+  exportsObj.relayCashReconcile = fnCaps.schedule(functions
+    .runWith(fnCaps.scheduler({ timeoutSeconds: 300 }))
+    .pubsub, 'every 15 minutes')
     .onRun(async () => { await reconcile(); return null; });
 
   return {

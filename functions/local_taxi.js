@@ -17,6 +17,7 @@
 
 // Dart `GeoHash` bilan paritet — functions/test/geo_hash_parity.test.js.
 const geoHash = require('./geo_hash');
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 
 const LOCAL_TAXI_TYPES = ['local', 'alone'];
 const SEARCH_TTL_MS = 3 * 60 * 1000;
@@ -509,7 +510,7 @@ function attachLocalTaxi(exportsObj, deps) {
     log('road_factor_calibration', { runId, scanned: snap.size, used: samples.length, regions });
     return payload;
   }
-  exportsObj.calibrateLocalTaxiRoadFactor = functions.pubsub
+  exportsObj.calibrateLocalTaxiRoadFactor = functions.runWith(fnCaps.scheduler()).pubsub
     .schedule('every monday 03:00')
     .timeZone('Asia/Tashkent')
     .onRun(() => runRoadFactorCalibration());

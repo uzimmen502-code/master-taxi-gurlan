@@ -152,6 +152,7 @@
  */
 
 const { planBuyerDebtPayment } = require('./relay_cash');
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 const i18n = require('./notif_i18n');
 // Narx qoidasi — YAGONA manba (demand `quoteWholesaleOrder` nusxasi shunga paritet-testlangan).
 const platformPricing = require('./platform_pricing');
@@ -4058,17 +4059,17 @@ function attachWholesaleOrders(exportsObj, deps) {
 
   exportsObj.payWholesaleBuyerDebt = functions.https.onCall(payBuyerDebt);
   exportsObj.placeWholesaleOrder = functions.https.onCall(place);
-  exportsObj.onWholesaleOrderStatusChange = functions.firestore
+  exportsObj.onWholesaleOrderStatusChange = functions.runWith(fnCaps.trigger()).firestore
     .document(`${ORDERS}/{orderId}`)
     .onUpdate(async (change, context) => {
       await onStatusChange(change.before.data() || {}, change.after.data() || {}, context.params.orderId);
       return null;
     });
-  exportsObj.onWholesaleCustodyEvent = functions.firestore
+  exportsObj.onWholesaleCustodyEvent = functions.runWith(fnCaps.trigger()).firestore
     .document('custody_events/{eventId}')
     .onCreate(async (snap) => { await onCustodyEvent(snap.data() || {}); return null; });
   // Yo'qolgan posilka (ega, 2026-10-31): relay `loss_settled` dan keyin xaridor tomoni.
-  exportsObj.onWholesaleShipmentLoss = functions.firestore
+  exportsObj.onWholesaleShipmentLoss = functions.runWith(fnCaps.trigger()).firestore
     .document(`${SHIPMENTS}/{shipmentId}`)
     .onUpdate(async (change, context) => {
       const b = change.before.data() || {};
@@ -4087,8 +4088,7 @@ function attachWholesaleOrders(exportsObj, deps) {
   // Yo'qolish, yetkazish haqi qoldig'i (ega, 2026-10-31): kuryer to'lagan summani admin yozadi → xaridor hamyoni.
   exportsObj.adminRecordWholesaleLostFeePayment = functions.https.onCall(recordLostFeePayment);
   // 3b: har 10 daqiqa (ega, 2026-10-31: qaytish qarzi hamyon to'ldirilgach 10 daqiqada yopilsin).
-  exportsObj.wholesaleOrdersReconcile = functions.pubsub
-    .schedule('every 10 minutes')
+  exportsObj.wholesaleOrdersReconcile = fnCaps.schedule(functions.runWith(fnCaps.scheduler()).pubsub, 'every 10 minutes')
     .onRun(async () => { await reconcile(); return null; });
 
   return {

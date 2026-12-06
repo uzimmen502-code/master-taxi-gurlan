@@ -16,6 +16,7 @@
  * `action: 'dish_video_cleanup'`, `restaurantId`, `itemId`, `deleted`; klip id/telefon yozilmaydi.
  */
 'use strict';
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 
 const CLIPS = 'tv_clips';
 const ITEM_LINK_KIND = 'restaurant_item';
@@ -46,7 +47,7 @@ function attachRestaurantDishVideoCleanup(exportsObj, deps) {
     return deleted;
   }
 
-  exportsObj.onRestaurantMenuItemDeleted = functions.firestore
+  exportsObj.onRestaurantMenuItemDeleted = functions.runWith(fnCaps.trigger()).firestore
     .document('restaurants/{rid}/menu_items/{iid}')
     .onDelete(async (snap, context) => {
       const { rid, iid } = context.params;

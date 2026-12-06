@@ -14,6 +14,7 @@
  * йўқ — алгоритм спам сифатида белгилаш хавфи туфайли).
  */
 const axios = require('axios');
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 const sellerTg = require('./seller_tg_channel');
 const { stampTvClipActivation } = require('./tv_clip_activation');
 
@@ -222,7 +223,8 @@ function publicSettings(s) {
 function attachTvSocialPublish(exports, deps) {
   const { functions, db, admin, requireCallerRoles } = deps;
   const playUrl = str(deps.playUrl, 300);
-  const heavy = functions.runWith({ timeoutSeconds: 540, memory: '512MB' });
+  const HEAVY_OPTS = Object.freeze({ timeoutSeconds: 540, memory: '512MB' });
+  const heavy = functions.runWith({ ...HEAVY_OPTS }); // callable учун (ЯНГИ объект)
   const sellerPoster = sellerTg.createSellerChannelPoster({ db, admin, publicBase: deps.publicBase });
 
   async function loadSettings() {
@@ -595,7 +597,7 @@ function attachTvSocialPublish(exports, deps) {
     return { clipId, status, results };
   }
 
-  exports.onTvClipSocialPublish = heavy.firestore
+  exports.onTvClipSocialPublish = functions.runWith(fnCaps.trigger(HEAVY_OPTS)).firestore
       .document('tv_clips/{clipId}')
       .onWrite(async (change, context) => {
         if (!change.after.exists) return null;

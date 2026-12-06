@@ -1,4 +1,5 @@
 'use strict';
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 
 /**
  * ИЖАРА / СОТУВ ХАБАРНОМАСИ — «шундай уй чиқса, хабар бер» (эга қарори
@@ -481,7 +482,7 @@ function attachRealtyAlerts(exports, deps) {
     return { matched, pushed };
   }
 
-  exports.onRealtyListingActivated = functions.firestore
+  exports.onRealtyListingActivated = functions.runWith(fnCaps.trigger()).firestore
     .document('realty_listings/{listingId}')
     .onWrite(async (change, context) => {
       const before = change.before.exists ? (change.before.data() || {}) : null;
@@ -497,7 +498,7 @@ function attachRealtyAlerts(exports, deps) {
     });
 
   /** Кунига бир марта: муддати ўтган хабарномалар `expired` (сўровлар енгил бўлсин). */
-  exports.realtyAlertsExpirySweep = functions.pubsub
+  exports.realtyAlertsExpirySweep = functions.runWith(fnCaps.scheduler()).pubsub
     .schedule('40 0 * * *')
     .timeZone('Asia/Tashkent')
     .onRun(async () => {

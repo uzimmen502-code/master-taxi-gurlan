@@ -26,6 +26,7 @@
  * `action: 'realty_video_cleanup'`, `listingId`, `deleted`; klip id/telefon yozilmaydi (40-qoida).
  */
 'use strict';
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 
 const CLIPS = 'tv_clips';
 const REALTY_LINK_KIND = 'realty_listing';
@@ -55,7 +56,7 @@ function attachRealtyVideoCleanup(exportsObj, deps) {
     return deleted;
   }
 
-  exportsObj.onRealtyListingDeleted = functions.firestore
+  exportsObj.onRealtyListingDeleted = functions.runWith(fnCaps.trigger()).firestore
     .document('realty_listings/{listingId}')
     .onDelete(async (snap, context) => {
       const { listingId } = context.params;

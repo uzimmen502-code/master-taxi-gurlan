@@ -136,10 +136,10 @@ String selfTargetKey(HolidayTarget? t) {
   return '';
 }
 
-/// Эга 2026-11-27: D-7, D-6, D-5, D-4, D-3 (сервер сукути — майдон йўқ бўлса). Админ 1..14 (эга; сервер 1..30
-/// қабул қилади), кўпи билан 10 та (сервер).
-const kSelfReminderDefaultDays = [7, 6, 5, 4, 3];
-const int kSelfReminderDaysMin = 1;
+/// Эга 2026-11-27: D-7, D-6, D-5, D-4, D-3; эга 2026-12-06: + D-0 — туғилган куннинг ўзи (сервер сукути — майдон йўқ
+/// бўлса). Админ 0..14 (эга; сервер 0..30 қабул қилади), кўпи билан 10 та (сервер).
+const kSelfReminderDefaultDays = [7, 6, 5, 4, 3, 0];
+const int kSelfReminderDaysMin = 0;
 const int kSelfReminderDaysMax = 14;
 const int kSelfReminderMaxCount = 10;
 const int kSelfReminderTitleMax = 80;

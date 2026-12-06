@@ -234,7 +234,7 @@ void main() {
           isEmpty);
     });
 
-    test('текширув: 1..14 кун, такрорсиз, ≤10, мақсад рўйхатдан, 3 тилда сарлавҳа ≤80 + матн ≤300', () {
+    test('текширув: 0..14 кун, такрорсиз, ≤10, мақсад рўйхатдан, 3 тилда сарлавҳа ≤80 + матн ≤300', () {
       List<HolidaySelfReminder> list(List<(int, String)> v) =>
           [for (final e in v) HolidaySelfReminder(daysBefore: e.$1, texts: rtx('Матн'), target: e.$2)];
       expect(
@@ -247,7 +247,10 @@ void main() {
           ])),
           isEmpty);
       expect(holidaySelfReminderProblems(list([(1, kSelfTargetBasket), (14, kSelfTargetBasket)])), isEmpty, reason: 'чегаралар');
-      expect(holidaySelfReminderProblems(list([(0, kSelfTargetBasket)])), hasLength(1));
+      // Эга 2026-12-06: D-0 — туғилган куннинг ўзи (сервер 0..30); манфий ва такрор D-0 — хато.
+      expect(holidaySelfReminderProblems(list([(0, kSelfTargetBasket)])), isEmpty, reason: 'D-0 рухсат');
+      expect(holidaySelfReminderProblems(list([(-1, kSelfTargetBasket)])), hasLength(1));
+      expect(holidaySelfReminderProblems(list([(0, kSelfTargetBasket), (0, kSelfTargetGuests)])), hasLength(1));
       expect(holidaySelfReminderProblems(list([(15, kSelfTargetBasket)])), hasLength(1));
       expect(holidaySelfReminderProblems(list([(5, kSelfTargetBasket), (5, kSelfTargetGuests)])), hasLength(1));
       expect(holidaySelfReminderProblems(list([(5, '')])), hasLength(1));
@@ -366,9 +369,9 @@ void main() {
       expect(api.saved.single.toAdminMap()['selfReminders'], hasLength(4));
     });
 
-    testWidgets('админ: бўш рўйхатга D-7…D-3 тавсия 5 қатор қўшади (матн тўлдирилмаса сақланмайди)', (t) async {
+    testWidgets('админ: бўш рўйхатга D-7…D-3, D-0 тавсия 6 қатор қўшади (матн тўлдирилмаса сақланмайди)', (t) async {
       final api = _FakeAdminApi([HolidayOccasion(id: 'birthday', names: _n('Туғилган кун'), kind: 'birthday', stage: 'off')]);
-      await t.binding.setSurfaceSize(const Size(1000, 3000));
+      await t.binding.setSurfaceSize(const Size(1000, 3600));
       addTearDown(() => t.binding.setSurfaceSize(null));
       await t.pumpWidget(_app(Scaffold(
         body: HolidayAdminScreen(api: api, loadTaxonomy: () async => smTaxonomyFixture, loadOffers: (_) async => const []),
@@ -378,12 +381,51 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(_k('hb_admin_self_defaults'));
       await t.pumpAndSettle();
-      final days = [for (var i = 0; i < 5; i++) t.widget<TextField>(_k('hb_admin_self_days_$i')).controller!.text];
-      expect(days, ['7', '6', '5', '4', '3']);
+      final days = [for (var i = 0; i < 6; i++) t.widget<TextField>(_k('hb_admin_self_days_$i')).controller!.text];
+      expect(days, ['7', '6', '5', '4', '3', '0']);
+      expect(t.widget<DropdownButtonFormField<String>>(_k('hb_admin_self_target_5')).initialValue, kSelfTargetBasket,
+          reason: 'D-0 — туғилган кун саватчаси');
       await t.ensureVisible(_k('hb_admin_save'));
       await t.tap(_k('hb_admin_save'));
       await t.pumpAndSettle();
       expect(api.saved, isEmpty, reason: 'матнлар бўш');
+    });
+
+    testWidgets('админ: кун майдони бўш — D-0 бўлиб сақланмайди (хато); 0 киритилса — D-0 сақланади', (t) async {
+      final api = _FakeAdminApi([
+        HolidayOccasion(
+          id: 'birthday',
+          names: _n('Туғилган кун'),
+          kind: 'birthday',
+          stage: 'internal',
+          selfReminders: [
+            HolidaySelfReminder(
+              daysBefore: 7,
+              texts: {for (final l in const ['uz_Cyrl', 'uz_Latn', 'ru']) l: (title: 'Табрик', body: 'Матн')},
+              target: kSelfTargetBasket,
+            ),
+          ],
+        ),
+      ]);
+      await t.binding.setSurfaceSize(const Size(1000, 3000));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      await t.pumpWidget(_app(Scaffold(
+        body: HolidayAdminScreen(api: api, loadTaxonomy: () async => smTaxonomyFixture, loadOffers: (_) async => const []),
+      )));
+      await t.pumpAndSettle();
+      await t.tap(_k('hb_admin_occasion_birthday'));
+      await t.pumpAndSettle();
+      await t.enterText(_k('hb_admin_self_days_0'), '');
+      await t.ensureVisible(_k('hb_admin_save'));
+      await t.tap(_k('hb_admin_save'));
+      await t.pumpAndSettle();
+      expect(api.saved, isEmpty, reason: 'бўш кун — хато, жимгина D-0 эмас');
+      await t.enterText(_k('hb_admin_self_days_0'), '0');
+      await t.ensureVisible(_k('hb_admin_save'));
+      await t.tap(_k('hb_admin_save'));
+      await t.pumpAndSettle();
+      expect(api.saved.single.selfReminders!.map((r) => r.daysBefore), [0]);
+      expect((api.saved.single.toAdminMap()['selfReminders'] as List).single['daysBefore'], 0);
     });
 
     testWidgets('админ: эслатмаларга тегилмаса — сукут (майдон юборилмайди)', (t) async {

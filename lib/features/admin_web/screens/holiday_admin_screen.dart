@@ -172,7 +172,7 @@ String holidayOccasionSummary(HolidayOccasion o) => [
       if (o.target != null) 'очади: ${kHolidayTargetLabels[o.target!.type] ?? o.target!.type}${o.target!.isMarket ? ' (${o.target!.market})' : ''}',
       if (o.isBirthday)
         o.selfReminders == null
-            ? 'ўз туғилган куни: сукут (D-7…D-3)'
+            ? 'ўз туғилган куни: сукут (D-7…D-3, D-0)'
             : o.selfReminders!.isEmpty
                 ? 'ўз туғилган куни: ўчиқ'
                 : 'ўз туғилган куни: ${[for (final r in o.selfReminders!) 'D-${r.daysBefore}'].join(', ')}',
@@ -222,7 +222,7 @@ class _OccasionDialogState extends State<_OccasionDialog> {
   late final _market = TextEditingController(text: _o?.target?.market ?? '');
   late final _marketCats = TextEditingController(text: (_o?.target?.categories ?? const []).join(', '));
 
-  // Ўз туғилган куни эслатмалари (фақат туғилган кун). Майдон йўқ — сервер сукути D-7..D-3 ([_selfDefault]).
+  // Ўз туғилган куни эслатмалари (фақат туғилган кун). Майдон йўқ — сервер сукути D-7..D-3 + D-0 ([_selfDefault]).
   late bool _selfDefault = _o?.selfReminders == null;
   late final List<_SelfRow> _self = [for (final r in _o?.selfReminders ?? const <HolidaySelfReminder>[]) _SelfRow.of(r)];
 
@@ -236,12 +236,16 @@ class _OccasionDialogState extends State<_OccasionDialog> {
         _ => null,
       };
 
-  /// Тавсия этилган 5 та (эга 2026-11-27: D-7, D-6, D-5, D-4, D-3) — бўш рўйхатга бир босишда.
+  /// Тавсия этилган 6 та (эга 2026-11-27: D-7, D-6, D-5, D-4, D-3; эга 2026-12-06: + D-0 — туғилган кун табриги,
+  /// саватча) — бўш рўйхатга бир босишда.
   void _addDefaultSelf() => setState(() {
         _selfDefault = false;
         for (final d in kSelfReminderDefaultDays) {
           if (_self.any((r) => int.tryParse(r.days.text.trim()) == d)) continue;
-          _self.add(_SelfRow(days: '$d', target: d == 7 ? kSelfTargetPreorder : (d >= 5 ? kSelfTargetBasket : kSelfTargetGuests)));
+          _self.add(_SelfRow(
+            days: '$d',
+            target: d == 0 ? kSelfTargetBasket : (d == 7 ? kSelfTargetPreorder : (d >= 5 ? kSelfTargetBasket : kSelfTargetGuests)),
+          ));
         }
       });
 
@@ -281,13 +285,14 @@ class _OccasionDialogState extends State<_OccasionDialog> {
         children: [
           const SizedBox(height: 12),
           const Text('Ўз туғилган куни эслатмалари', style: TextStyle(fontWeight: FontWeight.w700)),
-          const Text('Фойдаланувчининг ўз туғилган кунидан неча кун олдин (1–14, 10 тагача) ва босилганда нима очилади.',
+          const Text(
+              'Фойдаланувчининг ўз туғилган кунидан неча кун олдин (0 — туғилган куннинг ўзи, 1–14; 10 тагача) ва босилганда нима очилади.',
               style: TextStyle(color: Colors.black54)),
           if (_selfDefault)
             const Padding(
               key: ValueKey('hb_admin_self_default_note'),
               padding: EdgeInsets.only(top: 6),
-              child: Text('Ҳозир сервер сукути ишлайди: D-7, D-6, D-5, D-4, D-3 (тизим матнлари).'),
+              child: Text('Ҳозир сервер сукути ишлайди: D-7, D-6, D-5, D-4, D-3 ва D-0 — туғилган кун табриги (тизим матнлари).'),
             ),
           for (var i = 0; i < _self.length; i++)
             Card(
@@ -366,7 +371,7 @@ class _OccasionDialogState extends State<_OccasionDialog> {
               TextButton(
                 key: const ValueKey('hb_admin_self_defaults'),
                 onPressed: _addDefaultSelf,
-                child: const Text('D-7…D-3 тавсия'),
+                child: const Text('D-7…D-3, D-0 тавсия'),
               ),
             if (!_selfDefault && _self.isEmpty)
               TextButton(
@@ -551,8 +556,10 @@ class _SelfRow {
   final Map<String, TextEditingController> title;
   final Map<String, TextEditingController> body;
 
+  // Бўш/нотўғри кун — -1 (текширувда хато). 0 эмас: 0 энди туғилган куннинг ўзи (эга 2026-12-06) — бўш майдон
+  // жимгина D-0 бўлиб сақланмасин.
   HolidaySelfReminder toReminder() => HolidaySelfReminder(
-        daysBefore: int.tryParse(days.text.trim()) ?? 0,
+        daysBefore: int.tryParse(days.text.trim()) ?? -1,
         texts: {for (final l in _langs) l: (title: title[l]!.text.trim(), body: body[l]!.text.trim())},
         target: target,
       );

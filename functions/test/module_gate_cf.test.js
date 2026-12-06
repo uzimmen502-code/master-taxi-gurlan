@@ -140,6 +140,20 @@ async function main() {
     assert.strictEqual(cs(L, 'courier'), 'enabled');
     assert.strictEqual(cs(L, 'restaurants'), 'hidden');
   });
+  // Эга 2026-12-06: «Суғурта» (`car_insurance`) — созлама ҳеч қайси қатламда йўқ бўлса очиқ (Dart unsetModuleStatus).
+  await check('P3b openWhenUnset: hech qatlamda yo\'q → enabled; bor bo\'lsa — odatdagidek; sukut (opts yo\'q) o\'zgarmagan', () => {
+    const W = { openWhenUnset: true };
+    const none = { enforce: true, defaults: { jobs: 'enabled' }, district: {}, area: {} };
+    assert.strictEqual(cs(none, 'car_insurance', W), 'enabled');
+    assert.strictEqual(cs(none, 'car_insurance'), 'hidden', 'boshqa modullar: yangi modul OFF');
+    assert.strictEqual(cs({ enforce: true, defaults: {}, district: {}, area: {} }, 'car_insurance', W), 'enabled');
+    assert.strictEqual(cs({ ...none, defaults: { car_insurance: 'hidden' } }, 'car_insurance', W), 'hidden');
+    assert.strictEqual(cs({ ...none, defaults: { car_insurance: 'soon' } }, 'car_insurance', W), 'soon');
+    assert.strictEqual(cs({ ...none, district: { car_insurance: 'hidden' } }, 'car_insurance', W), 'hidden');
+    assert.strictEqual(cs({ ...none, defaults: { car_insurance: 'hidden' }, area: { car_insurance: 'enabled' } }, 'car_insurance', W), 'enabled');
+    assert.strictEqual(cs({ enforce: false, defaults: {}, district: {}, area: {} }, 'car_insurance', W), 'enabled');
+    assert.strictEqual(cs({ enforce: false, defaults: { car_insurance: 'hidden' }, district: {}, area: {} }, 'car_insurance', W), 'enabled');
+  });
   await check('P4 fromMap: `modules` map / sodda satr shakli; override faqat manualModules', () => {
     assert.deepStrictEqual(configFromMap({ modules: { a: { status: 'soon' }, b: 'enabled' } }), { a: 'soon', b: 'enabled' });
     assert.deepStrictEqual(configFromMap({}), {});
@@ -222,6 +236,41 @@ async function main() {
     assert.strictEqual(gateMod.activeDistrictFrom('Gurlan'), '');
     assert.strictEqual(gateMod.activeDistrictFrom('urganch_shahri'), 'urganch_shahri');
     await db.doc('service_area_modules/area_g').delete();
+    gateMod.resetCache();
+  });
+  await check('G12 openWhenUnset (car_insurance, ega 2026-12-06): konfigda yo\'q → {open, enabled}; tuman override va faol tuman odatdagidek', async () => {
+    const W = { openWhenUnset: true };
+    await setDefaults({ jobs: 'hidden' });
+    assert.deepStrictEqual(await gateMod.moduleOpenFor(db, 'car_insurance', U_GURLAN, W), { open: true, status: 'enabled', reason: null });
+    assert.deepStrictEqual(await gateMod.moduleOpenFor(db, 'car_insurance', U_GURLAN), { open: false, status: 'hidden', reason: 'MODULE_CLOSED' }, 'opts yo\'q — o\'zgarmagan');
+    await setDistrict('gurlan', { car_insurance: 'hidden' });
+    assert.deepStrictEqual(await gateMod.moduleOpenFor(db, 'car_insurance', U_GURLAN, W), { open: false, status: 'hidden', reason: 'MODULE_CLOSED' });
+    assert.strictEqual((await gateMod.moduleOpenFor(db, 'car_insurance', U_OTHER, W)).open, true, 'xiva — sozlanmagan');
+    assert.strictEqual((await gateMod.moduleOpenFor(db, 'car_insurance', U_OTHER, { ...W, activeDistrictId: 'gurlan' })).open, false);
+    await db.doc('geo_district_modules/gurlan').delete();
+    gateMod.resetCache();
+  });
+  await check('G13 opts.geo (users o\'qilmaydi) + opts.runCache (bir ishda har hujjat bir marta, TTL yo\'q, instans keshiga tegmaydi)', async () => {
+    await setDefaults({ jobs: 'hidden' });
+    await setDistrict('gurlan', { jobs: 'enabled' });
+    const reads = [];
+    const spy = {
+      collection: (c) => ({ doc: (id) => ({ get: async () => { reads.push(`${c}/${id}`); return db.collection(c).doc(id).get(); } }) }),
+    };
+    const runCache = new Map();
+    const o = { runCache, geo: { districtId: 'gurlan' } };
+    assert.strictEqual((await gateMod.moduleOpenFor(spy, 'jobs', 'ignored', o)).open, true);
+    assert.strictEqual((await gateMod.moduleOpenFor(spy, 'jobs', 'ignored', { ...o, geo: { districtId: 'xiva' } })).open, false);
+    assert.strictEqual((await gateMod.moduleOpenFor(spy, 'jobs', 'ignored', o)).open, true);
+    assert.deepStrictEqual(reads, ['config/module_defaults', 'geo_district_modules/gurlan', 'geo_district_modules/xiva']);
+    assert.ok(!reads.some((r) => r.startsWith('users/')), 'geo berilsa users o\'qilmaydi');
+    // geo: faqat serviceAreaId → service_areas orqali tuman (runCache'da)
+    assert.strictEqual((await gateMod.moduleOpenFor(spy, 'jobs', 'ignored', { runCache, geo: { serviceAreaId: 'area_g' } })).open, true);
+    assert.ok(reads.includes('service_areas/area_g'));
+    // runCache'siz chaqiruv — instans keshi to'ldirilmagan edi → module_defaults qayta o'qiladi.
+    await gateMod.moduleOpenFor(spy, 'jobs', 'ignored', { geo: { districtId: 'gurlan' } });
+    assert.strictEqual(reads.filter((r) => r === 'config/module_defaults').length, 2);
+    await db.doc('geo_district_modules/gurlan').delete();
     gateMod.resetCache();
   });
 

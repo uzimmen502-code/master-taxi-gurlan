@@ -132,6 +132,23 @@ async function main() {
     assert.strictEqual(r.auditId, null);
     assert.strictEqual(await auditCount(), 1);
   });
+  // Эга 2026-12-06: «Суғурта» (`car_insurance`) — Dart kKnownModuleIds га қўшилди; серверда рўйхат йўқ (ID шакли текширилади).
+  await check('G4 yangi modul car_insurance: globalda yo\'q (from null) → hidden; tuman override; audit o\'zgarmagan shaklda', async () => {
+    const r = await save({ scope: 'global', changes: [{ moduleId: 'car_insurance', from: null, to: 'hidden' }] });
+    assert.strictEqual(r.applied, 1);
+    const d = (await defaultsRef.get()).data();
+    assert.strictEqual(d.modules.car_insurance.status, 'hidden');
+    assert.strictEqual(d.modules.local_taxi.status, 'enabled', 'boshqasi tegilmaydi');
+    const r2 = await save({ scope: 'district', targetId: 'gurlan', changes: [{ moduleId: 'car_insurance', from: null, to: 'enabled' }] });
+    assert.strictEqual(r2.applied, 1);
+    const g = (await gurlanRef.get()).data();
+    assert.deepStrictEqual([g.manualModules, g.modules.car_insurance.status], [['car_insurance'], 'enabled']);
+    const a = (await db.collection('admin_audit').doc(r.auditId).get()).data();
+    assert.deepStrictEqual([a.kind, a.scope, a.targetId, a.changes, a.source],
+      ['module_config_changed', 'global', 'module_defaults', [{ moduleId: 'car_insurance', from: null, to: 'hidden' }], 'admin_ui']);
+    assert.strictEqual(await auditCount(), 3);
+    assert.strictEqual(await codeOf(save({ scope: 'global', changes: [{ moduleId: 'Car-Insurance', from: null, to: 'hidden' }] })), 'MODULE_INVALID');
+  });
 
   // ── Konflikt: eski sahifa boshqa adminning o'zgarishini qaytarmaydi ────
   await reset();

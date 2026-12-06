@@ -7501,5 +7501,11 @@
   "opsr_history": "Охирги 14 кун",
   "opsr_short_reads": "ўқ.",
   "opsr_short_writes": "ёз.",
-  "opsr_short_calls": "чақ."
+  "opsr_short_calls": "чақ.",
+  "phone_verify_title": "Рақамингизни тасдиқланг",
+  "phone_verify_body": "Бу амал учун телефон рақамингиз Telegram орқали тасдиқланган бўлиши керак.",
+  "phone_verify_hint": "Telegram ботида телефон рақамингизни юборинг, сўнг иловага қайтиб, амални қайта бажаринг.",
+  "phone_verify_tg_btn": "Рақамни Telegram орқали тасдиқлаш",
+  "phone_verify_later": "Кейинроқ",
+  "phone_verify_not_opened": "Telegram очилмади. Telegram ўрнатилганини текшириб, қайта уриниб кўринг."
 }

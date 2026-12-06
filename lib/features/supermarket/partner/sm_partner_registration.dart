@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/phone_verify_prompt.dart';
 import '../../../repositories/service_config_repository.dart';
 import '../../wholesale/widgets/ship_from_fields.dart';
 import '../data/supermarket_repository.dart';
@@ -246,6 +247,8 @@ class _SmPartnerRegisterScreenState extends State<SmPartnerRegisterScreen> {
         Navigator.pop(context, true);
       }
     } catch (e) {
+      // Ega 2026-12-06: raqam tasdiqlanmagan — Telegram orqali tasdiqlash oynasi.
+      if (mounted && await handlePhoneNotVerified(context, e)) return;
       if (mounted) setState(() => _error = _err(e));
     } finally {
       if (mounted) setState(() => _busy = false);

@@ -25,9 +25,24 @@ void main() {
 
     test('номаълум хато — умумий матн, хом код фойдаланувчига чиқмайди', () {
       expect(key('internal', 'INTERNAL'), 'profile_phone_change_failed');
-      expect(key('not-found', 'Device binding not found'),
-          'profile_phone_change_failed');
       expect(key('unavailable', null), 'profile_phone_change_failed');
+      // Бошқа `not-found` (хабари бошқа) — умумий матн.
+      expect(key('not-found', 'Something else'), 'profile_phone_change_failed');
+    });
+
+    // Эга 2026-12-06: клиент `device_bindings` ни олдиндан ўқимайди (rules ёпади) — боғланма
+    // йўқлигини сервер `changeDevicePhone` айтади: not-found 'Device binding not found'.
+    test('сервер «Device binding not found» → prof_device_not_found', () {
+      expect(key('not-found', 'Device binding not found'), 'prof_device_not_found');
+      // Код бошқа бўлса (кутилмаган) — умумий матн.
+      expect(key('internal', 'Device binding not found'), 'profile_phone_change_failed');
+    });
+
+    test('_changePhone клиентда device_bindings ни ўқимайди', () {
+      final src = File('lib/features/profile/controllers/profile_controller.dart')
+          .readAsStringSync();
+      expect(src.contains('getBinding('), isFalse);
+      expect(src.contains('isDeviceBound('), isFalse);
     });
 
     test('ҳар бир калит уч тилда ҳам бор', () {
@@ -37,6 +52,7 @@ void main() {
         'profile_phone_change_has_account',
         'profile_phone_change_login_required',
         'profile_phone_change_failed',
+        'prof_device_not_found',
       ];
       for (final lang in ['uz_Cyrl', 'uz_Latn', 'ru']) {
         final map = jsonDecode(

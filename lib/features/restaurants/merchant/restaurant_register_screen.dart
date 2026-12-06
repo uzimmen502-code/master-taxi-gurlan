@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
 import '../../../core/utils/idempotency_keys.dart';
+import '../../../core/widgets/phone_verify_prompt.dart';
 import '../data/restaurants_repository.dart';
 import '../widgets/restaurant_checkout_sheet.dart' show restaurantsErrorText;
 import 'opened_celebration.dart';
@@ -155,6 +156,9 @@ class _RestaurantRegisterScreenState extends State<RestaurantRegisterScreen> {
         await TvClipLink.publish(nav, kind: TvClipLink.kindRestaurant, linkId: rid);
       }
     } catch (e) {
+      if (!mounted) return;
+      // Ega 2026-12-06: raqam tasdiqlanmagan — Telegram orqali tasdiqlash oynasi (xato RestaurantsException'ga o'ralgan).
+      if (await handlePhoneNotVerified(context, e, details: e is RestaurantsException ? e.details : null)) return;
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(restaurantsErrorText(context, e)), backgroundColor: Colors.red.shade700),

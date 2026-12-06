@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/phone_verify_prompt.dart';
 import '../../../models/oil_vehicle.dart';
 import '../../../repositories/oil_change_repository.dart';
 import '../../../repositories/oil_catalog_repository.dart';
@@ -189,7 +190,10 @@ class _OilCarSetupScreenState extends State<OilCarSetupScreen> {
           _seats > 0) {
         try {
           await OilChangeService.claimCarProfileBonus(uid: widget.uid);
-        } catch (_) {}
+        } catch (e) {
+          // Ega 2026-12-06: mashina saqlandi; bonus raqam tasdiqlangach — tasdiqlash oynasi.
+          if (mounted) await handlePhoneNotVerified(context, e);
+        }
       }
 
       if (!mounted) return;

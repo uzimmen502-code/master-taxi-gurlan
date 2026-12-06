@@ -7501,5 +7501,11 @@
   "opsr_history": "Последние 14 дней",
   "opsr_short_reads": "чт.",
   "opsr_short_writes": "зап.",
-  "opsr_short_calls": "выз."
+  "opsr_short_calls": "выз.",
+  "phone_verify_title": "Подтвердите номер",
+  "phone_verify_body": "Для этого действия номер телефона должен быть подтверждён через Telegram.",
+  "phone_verify_hint": "Отправьте боту в Telegram свой номер телефона, затем вернитесь в приложение и повторите действие.",
+  "phone_verify_tg_btn": "Подтвердить номер через Telegram",
+  "phone_verify_later": "Позже",
+  "phone_verify_not_opened": "Telegram не открылся. Проверьте, что Telegram установлен, и попробуйте ещё раз."
 }

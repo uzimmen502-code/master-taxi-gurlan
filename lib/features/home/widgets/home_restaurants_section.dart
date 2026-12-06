@@ -54,6 +54,12 @@ class HomeRestaurantsSection extends StatefulWidget {
   static const limit = 20;
   static const visibleRows = 4;
 
+  /// Координата бўлганда яқиндагилар сўрови (эга 2026-12-06): аввал 9 катак × 50 = 450 ҳужжатгача
+  /// ўқиларди. Бўлим 5 қаторли саҳифалар, охиргисидан кейин «Барчаси» — координатасиз йўлдаги [limit]
+  /// (20 = 4 саҳифа) билан бир хил: марказ катак 12 + 8 қўшни × 1 = 20. Тўлиқ экран ўзгармайди (50/катак).
+  static const nearbyCenterCellLimit = 12;
+  static const nearbyNeighborCellLimit = 1;
+
   @override
   State<HomeRestaurantsSection> createState() => _HomeRestaurantsSectionState();
 }
@@ -130,7 +136,12 @@ class _HomeRestaurantsSectionState extends State<HomeRestaurantsSection> {
     // Координата бор — яқиндагилар сервер сўрови (D-GEO-4); йўқ — аввалги
     // умумий рўйхат (ном бўйича).
     final stream = lat != null && lng != null
-        ? _repo.watchNearby(lat: lat, lng: lng)
+        ? _repo.watchNearbyCapped(
+            lat: lat,
+            lng: lng,
+            centerCellLimit: HomeRestaurantsSection.nearbyCenterCellLimit,
+            neighborCellLimit: HomeRestaurantsSection.nearbyNeighborCellLimit,
+          )
         : _repo.watchApproved(limit: HomeRestaurantsSection.limit);
     _sub = stream.listen(
       (list) {

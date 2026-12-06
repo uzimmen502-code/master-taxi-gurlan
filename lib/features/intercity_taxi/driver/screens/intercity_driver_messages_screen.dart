@@ -46,7 +46,7 @@ class _IntercityDriverMessagesScreenState
             final list = _showArchived
                 ? c.bookings.where((b) => b.archivedByDriver).toList()
                 : c.bookings.where((b) => !b.archivedByDriver).toList();
-            if (list.isEmpty) {
+            if (list.isEmpty && !c.hasOlderBookings) {
               return Center(
                 child: Text(_showArchived
                     ? context.tr('archive_empty')
@@ -63,8 +63,23 @@ class _IntercityDriverMessagesScreenState
                 Expanded(
                   child: ListView.builder(
               padding: const EdgeInsets.all(12),
-              itemCount: list.length,
+              // Охирида — эскироқ бронлар (аудит M9): жонли саҳифа чекланган, тарих йўқолмайди.
+              itemCount: list.length + (c.hasOlderBookings ? 1 : 0),
               itemBuilder: (_, i) {
+                if (i >= list.length) {
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Center(
+                      child: c.loadingOlder
+                          ? const CircularProgressIndicator()
+                          : TextButton(
+                              key: const ValueKey('ic_driver_load_older'),
+                              onPressed: c.loadOlderBookings,
+                              child: Text(context.tr('market_load_more')),
+                            ),
+                    ),
+                  );
+                }
                 final b = list[i];
                 return Card(
                   child: ListTile(

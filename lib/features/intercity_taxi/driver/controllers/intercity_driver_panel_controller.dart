@@ -120,6 +120,74 @@ class IntercityDriverPanelController extends ChangeNotifier {
   bool _disposed = false;
   String _pickupRouteSignature = '';
 
+  // ── Эски бронлар (аудит M9, 2026-12-07): жонли оқим охирги [IntercityBookingsRepository.driverBookingsLimit] та;
+  // ундан эскилари йўқолмайди — [loadOlderBookings] курсор билан саҳифалаб ўқийди.
+  bool _includeArchived = false;
+  List<IntercityBooking> _live = const [];
+
+  /// Жонли саҳифадан чиқиб кетган (янгилари келиб сурилган) ва «Яна кўрсатиш» билан ўқилган эски бронлар.
+  final Map<String, IntercityBooking> _older = {};
+  DocumentSnapshot<Map<String, dynamic>>? _olderCursor;
+  bool _olderDone = false;
+  bool loadingOlder = false;
+
+  /// Жонли саҳифа тўла (ва индекс бор) — эскироқ бронлар бўлиши мумкин.
+  bool get hasOlderBookings =>
+      !_olderDone && _live.length == IntercityBookingsRepository.driverBookingsLimit;
+
+  void _onLivePage(List<IntercityBooking> list) {
+    final liveIds = {for (final b in list) b.id};
+    if (list.length == IntercityBookingsRepository.driverBookingsLimit) {
+      // Янги брон келиб сурилган — энг эски жонли брондан ҳам эски бўлса сақланади (ўчирилгани эмас).
+      final oldest = list.last.createdAt;
+      for (final b in _live) {
+        if (!liveIds.contains(b.id) && !b.createdAt.isAfter(oldest)) _older.putIfAbsent(b.id, () => b);
+      }
+    }
+    _older.removeWhere((id, _) => liveIds.contains(id));
+    _live = list;
+    _rebuildBookings();
+  }
+
+  /// Тест учун: жонли саҳифа келгандек (init'сиз — Firebase талаб қилинмайди).
+  @visibleForTesting
+  void applyLivePageForTest(List<IntercityBooking> list, {bool includeArchived = false}) {
+    _includeArchived = includeArchived;
+    _onLivePage(list);
+  }
+
+  void _rebuildBookings() {
+    final all = [..._live, ..._older.values]..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    bookings = _includeArchived ? all : all.where((b) => !b.archivedByDriver).toList(growable: false);
+  }
+
+  /// «Яна кўрсатиш»: навбатдаги эски саҳифа (курсор — энг эски кўрсатилган брон).
+  Future<void> loadOlderBookings() async {
+    if (loadingOlder || !hasOlderBookings || _live.isEmpty) return;
+    loadingOlder = true;
+    _safeNotify();
+    try {
+      final all = [..._live, ..._older.values]..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      final page = await _bookingsRepo.fetchOlderByDriver(
+        driverId,
+        afterBookingId: all.last.id,
+        cursor: _olderCursor,
+      );
+      for (final b in page.items) {
+        _older[b.id] = b;
+      }
+      _olderCursor = page.cursor;
+      _olderDone = !page.hasMore;
+      _rebuildBookings();
+    } catch (e) {
+      debugPrint('[IntercityDriverPanel] INTERCITY_OLDER_BOOKINGS_FAILED: $e');
+      errorMessage = 'ic_ux_action_failed';
+    } finally {
+      loadingOlder = false;
+      _safeNotify();
+    }
+  }
+
   List<IntercityBooking> get confirmedBookings => bookings
       .where((b) => b.status == IntercityBookingStatus.confirmed)
       .toList(growable: false);
@@ -158,10 +226,13 @@ class IntercityDriverPanelController extends ChangeNotifier {
         _safeNotify();
       },
     );
+    _includeArchived = includeArchived;
+    // Жонли биринчи саҳифа ҲАММА бронлар (архив ҳам) — «яна бор»ми шу хом сон бўйича аниқланади; архив филтри
+    // [_rebuildBookings] да (аввал репозиторийда эди).
     _bookingsSub =
-        _bookingsRepo.watchByDriver(driverId, includeArchived: includeArchived)
+        _bookingsRepo.watchByDriver(driverId, includeArchived: true)
             .listen((list) {
-      bookings = list;
+      _onLivePage(list);
       isLoading = false;
       _maybeInvalidatePickupRoute();
       _safeNotify();
@@ -441,6 +512,17 @@ class IntercityDriverPanelController extends ChangeNotifier {
 
   Future<void> archive(String bookingId, {required bool archived}) async {
     await _bookingsRepo.setArchived(bookingId: bookingId, archived: archived);
+    // Эски саҳифадаги брон жонли эмас — ўзгаришни қайта ўқиб кўрсатамиз (жонли саҳифадагисини оқим янгилайди).
+    if (_older.containsKey(bookingId)) {
+      try {
+        final fresh = await _bookingsRepo.fetchBooking(bookingId);
+        if (fresh != null) _older[bookingId] = fresh;
+        _rebuildBookings();
+        _safeNotify();
+      } catch (e) {
+        debugPrint('[IntercityDriverPanel] archive refresh: $e');
+      }
+    }
   }
 
   Future<void> pickUp(String bookingId) async {

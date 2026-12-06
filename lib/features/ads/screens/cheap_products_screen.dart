@@ -52,6 +52,10 @@ import '../../supermarket/screens/supermarket_home_screen.dart' show openSuperma
 /// (эга 2026-11-20), бошқаси — аввалгидек «Улгуржи».
 String aralashPlatformBadgeKey(PlatformProduct p) => p.isSupermarket ? 'sm_badge' : 'wholesale_screen_title';
 
+/// Аралашда (экран ва бош саҳифа тасмаси) кўринадиган AVA маҳсулоти — ЯГОНА қоида (эга 2026-12-03/12-07): нархи бор;
+/// супермаркет маҳсулоти фақат супермаркет модули очиқ бўлса ([smOpen], «Ҳудудлар ва хизматлар»; админ учун ҳам).
+bool aralashPlatformVisible(PlatformProduct p, {required bool smOpen}) => p.price > 0 && (smOpen || !p.isSupermarket);
+
 /// [pinned] ни рўйхат бошига қўяди, айнан шу ID'ли бошқа нусхаларни олиб
 /// ташлайди (такрорланмасин). [pinned] `null` бўлса — рўйхат ўзгармайди.
 @visibleForTesting
@@ -375,7 +379,7 @@ class _CheapProductsScreenState extends State<CheapProductsScreen> {
   List<PlatformProduct> _filteredPlatform() {
     // Эга 2026-12-03: супермаркет модули ёпиқ ҳудудда унинг маҳсулотлари ҳам кўринмайди («Ҳудудлар ва хизматлар»).
     final smOpen = HomeModuleGate.canOpen('supermarket');
-    final priced = _platform.where((p) => p.price > 0 && (smOpen || !p.isSupermarket)).toList();
+    final priced = _platform.where((p) => aralashPlatformVisible(p, smOpen: smOpen)).toList();
     var list =
         priced.where((p) => CatalogSearch.matchesProduct(p, _query)).toList();
     if (CatalogSearch.normalize(_query).isNotEmpty) {

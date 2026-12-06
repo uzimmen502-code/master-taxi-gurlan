@@ -123,8 +123,9 @@ class IntercityBookingsRepository {
     }
   }
 
-  /// Ҳайдовчи панели (бронлар ва хабарлар тарихи) — охирги шунча брон (PROPOSED чегара; тарих шундан эски бўлса
-  /// кўрсатилмайди). Индекс: `intercity_bookings (driverId ASC, createdAt DESC)`.
+  /// Ҳайдовчи панели (бронлар ва хабарлар тарихи) — жонли БИРИНЧИ саҳифа шунча брон; эскилари йўқолмайди —
+  /// [fetchOlderByDriver] (курсор билан «Яна кўрсатиш»). Индекс: `intercity_bookings (driverId ASC, createdAt DESC)`;
+  /// тартиб `createdAt desc`, тенгликда ҳужжат ID desc.
   static const int driverBookingsLimit = 200;
 
   /// Бир неча телефон форматида ёзилган бўлиши мумкин — barchasini qamrab
@@ -373,7 +374,10 @@ class IntercityBookingsRepository {
     if (driverId.isEmpty) return Stream.value(const []);
     final base = _bookings.where('driverId', isEqualTo: driverId);
     return _orderedOrLegacy(
-      base.orderBy('createdAt', descending: true).limit(driverBookingsLimit),
+      base
+          .orderBy('createdAt', descending: true)
+          .orderBy(FieldPath.documentId, descending: true)
+          .limit(driverBookingsLimit),
       base,
       (q) {
         var list = q.docs.map(IntercityBooking.fromDoc).toList();
@@ -385,6 +389,46 @@ class IntercityBookingsRepository {
       },
       'watchByDriver',
     );
+  }
+
+  /// Ҳайдовчининг [afterBookingId] (ёки олдинги саҳифа [cursor]и) дан ЭСКИ бронлари — бир марталик ўқиш, [limit]
+  /// тадан. Биринчи чақирувда курсор ҳужжати ID бўйича олинади (1 ўқиш) — `createdAt` нинг аниқ қиймати сақланади.
+  /// Индекс йўқ бўлса (`failed-precondition`) жонли оқим аллақачон чекланмаган сўровга қайтган — ҳаммаси юкланган,
+  /// шунинг учун бўш саҳифа ва `hasMore: false`.
+  Future<IntercityBookingPage> fetchOlderByDriver(
+    String driverId, {
+    required String afterBookingId,
+    DocumentSnapshot<Map<String, dynamic>>? cursor,
+    int limit = driverBookingsLimit,
+  }) async {
+    if (driverId.isEmpty) return const IntercityBookingPage.empty();
+    final after = cursor ?? await _bookings.doc(afterBookingId).get();
+    if (!after.exists) return const IntercityBookingPage.empty();
+    try {
+      final snap = await _bookings
+          .where('driverId', isEqualTo: driverId)
+          .orderBy('createdAt', descending: true)
+          .orderBy(FieldPath.documentId, descending: true)
+          .startAfterDocument(after)
+          .limit(limit)
+          .get();
+      return IntercityBookingPage(
+        items: snap.docs.map(IntercityBooking.fromDoc).toList(growable: false),
+        cursor: snap.docs.isEmpty ? after : snap.docs.last,
+        hasMore: snap.docs.length >= limit,
+      );
+    } on FirebaseException catch (e) {
+      if (e.code != 'failed-precondition') rethrow;
+      debugPrint('[IntercityBookings] fetchOlderByDriver INTERCITY_BOOKINGS_INDEX_MISSING — жонли оқим тўлиқ');
+      return const IntercityBookingPage.empty();
+    }
+  }
+
+  /// Битта брон (бир марталик ўқиш); йўқ бўлса — `null`.
+  Future<IntercityBooking?> fetchBooking(String bookingId) async {
+    if (bookingId.isEmpty) return null;
+    final s = await _bookings.doc(bookingId).get();
+    return s.exists ? IntercityBooking.fromDoc(s) : null;
   }
 
   Stream<List<IntercityBooking>> watchPendingByDriver(String driverId) {
@@ -618,4 +662,19 @@ class IntercityBookingsRepository {
           IntercityBookingErrorKind.unknown, 'booking_cancel_failed');
     }
   }
+}
+
+/// [IntercityBookingsRepository.fetchOlderByDriver] саҳифаси.
+class IntercityBookingPage {
+  const IntercityBookingPage({required this.items, required this.cursor, required this.hasMore});
+  const IntercityBookingPage.empty()
+      : items = const [],
+        cursor = null,
+        hasMore = false;
+
+  final List<IntercityBooking> items;
+
+  /// Кейинги саҳифа учун (охирги ҳужжат).
+  final DocumentSnapshot<Map<String, dynamic>>? cursor;
+  final bool hasMore;
 }

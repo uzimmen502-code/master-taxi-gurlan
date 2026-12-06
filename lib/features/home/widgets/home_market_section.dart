@@ -21,7 +21,8 @@ import '../../../repositories/platform_products_repository.dart';
 import '../../../repositories/realty_repository.dart';
 import '../../ads/models/ad_model.dart';
 import '../../ads/repositories/ads_repository.dart';
-import '../../ads/screens/cheap_products_screen.dart' show aralashPlatformBadgeKey;
+import '../../ads/screens/cheap_products_screen.dart' show aralashPlatformBadgeKey, aralashPlatformVisible;
+import '../home_module_gate.dart';
 import '../../ads/widgets/market_corner_badge.dart';
 import '../../markets/widgets/market_form_fields.dart' show marketShortBadge;
 import '../../tv_market/models/tv_shop.dart';
@@ -204,7 +205,12 @@ class _HomeMarketSectionState extends State<HomeMarketSection> {
       final list = await _platformRepo.fetchActive(limit: HomeMarketSection.platformLimit);
       if (!mounted) return;
       setState(() {
-        _platform = PlatformProductsRepository.marketEligible(list);
+        // Эга 2026-12-07: супермаркет модули ёпиқ — унинг маҳсулотлари бу тасмада ҳам йўқ (Аралаш экрани қоидаси).
+        final smOpen = HomeModuleGate.canOpen('supermarket');
+        _platform = [
+          for (final p in PlatformProductsRepository.marketEligible(list))
+            if (aralashPlatformVisible(p, smOpen: smOpen)) p,
+        ];
         if (_platform.isNotEmpty && _status == AvaSectionStatus.empty) {
           _status = AvaSectionStatus.ready;
         }

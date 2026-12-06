@@ -3,6 +3,8 @@
 // AVA блоки бутун каталогни ўқимайди, M13 Уй-жой сарлавҳаси кесилмайди.
 import 'dart:io';
 
+import 'package:ava_gurlan/features/ads/screens/cheap_products_screen.dart' show aralashPlatformVisible;
+import 'package:ava_gurlan/models/platform_product.dart';
 import 'package:ava_gurlan/repositories/platform_products_repository.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
@@ -67,6 +69,31 @@ void main() {
       final s = _src('lib/features/markets/widgets/auto_parts_header.dart');
       expect(s.contains('fetchByIncentiveCategories(kAutoPartsAvaCategories)'), isTrue);
       expect(s.contains('.fetchCatalog'), isFalse);
+    });
+  });
+
+  group('M4: супермаркет модули ёпиқ — маҳсулотлари Аралашда ҳам йўқ (эга 2026-12-07, админ ҳам)', () {
+    const sm = PlatformProduct(id: 'a', name: 'A', price: 1, supermarketGroupId: 'onion');
+    const plain = PlatformProduct(id: 'b', name: 'B', price: 1);
+    const free = PlatformProduct(id: 'c', name: 'C', price: 0);
+
+    test('модул очиқ — иккаласи ҳам; ёпиқ — фақат супермаркетга тегишли бўлмагани', () {
+      expect(aralashPlatformVisible(sm, smOpen: true), isTrue);
+      expect(aralashPlatformVisible(plain, smOpen: true), isTrue);
+      expect(aralashPlatformVisible(sm, smOpen: false), isFalse);
+      expect(aralashPlatformVisible(plain, smOpen: false), isTrue);
+    });
+
+    test('чегара: нархсиз (0) — ҳеч қачон', () {
+      expect(aralashPlatformVisible(free, smOpen: true), isFalse);
+    });
+
+    test('Аралаш экрани ва бош саҳифа тасмаси бир хил қоидани ишлатади', () {
+      final home = _src('lib/features/home/widgets/home_market_section.dart');
+      expect(home.contains("aralashPlatformVisible(p, smOpen: smOpen)"), isTrue);
+      expect(home.contains("HomeModuleGate.canOpen('supermarket')"), isTrue);
+      final screen = _src('lib/features/ads/screens/cheap_products_screen.dart');
+      expect(screen.contains('aralashPlatformVisible(p, smOpen: smOpen)'), isTrue);
     });
   });
 

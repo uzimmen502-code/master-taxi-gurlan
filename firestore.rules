@@ -4442,6 +4442,20 @@ service cloud.firestore {
       allow create, update, delete: if false; // CF (Admin SDK) only
     }
 
+    // «Харажатлар ҳисоботи» (AVA SYSTEM GUARD 3.3 «минимал Guard», эга 2026-12-06; functions/ops_cost_report.js).
+    // Ёзиш — фақат CF (onBillingBudgetAlert, opsCostReportDaily — Admin SDK); кўрсатиш — фақат
+    // getOpsCostReport callable (admin/superadmin + эга рақами). Клиент ҳеч кимга ўқиш/ёзиш йўқ.
+    // Меъёр конфиги `server_config/ops_cost_report` — `server_config`да match йўқ = клиентга ёпиқ.
+    match /ops_daily_reports/{date} {
+      allow read, write: if false;
+    }
+    match /ops_budget_state/{stateId} {
+      allow read, write: if false;
+    }
+    match /ops_budget_events/{messageId} {
+      allow read, write: if false;
+    }
+
     // ─── Юк биржаси (умумий эълонлар) ─────────────────────────────────
     function yukListingCreateOk() {
       let d = request.resource.data;

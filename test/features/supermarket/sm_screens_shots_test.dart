@@ -13,6 +13,7 @@ import 'package:ava_gurlan/features/admin_web/services/admin_supermarket_service
 import 'package:ava_gurlan/features/home/widgets/home_markets_block.dart';
 import 'package:ava_gurlan/features/markets/domain/market_taxonomy.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_access.dart';
+import 'package:ava_gurlan/features/supermarket/domain/sm_basket.dart' show kSmBasketImageWeekly;
 import 'package:ava_gurlan/features/supermarket/domain/sm_cart.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_offer.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_taxonomy.dart';
@@ -20,6 +21,7 @@ import 'package:ava_gurlan/features/supermarket/screens/sm_cart_screen.dart';
 import 'package:ava_gurlan/features/supermarket/screens/sm_category_screen.dart';
 import 'package:ava_gurlan/features/supermarket/screens/sm_checkout_screen.dart';
 import 'package:ava_gurlan/features/supermarket/screens/sm_department_screen.dart';
+import 'package:ava_gurlan/features/supermarket/screens/sm_food_city_screen.dart';
 import 'package:ava_gurlan/features/supermarket/screens/sm_group_compare_screen.dart';
 import 'package:ava_gurlan/features/supermarket/screens/sm_group_screen.dart';
 import 'package:ava_gurlan/features/supermarket/screens/sm_mixed_category_screen.dart';
@@ -303,6 +305,42 @@ void main() {
       ),
       images: [for (final e in kHomeMarketEntries) if (e.imagePath != null) e.imagePath!],
     );
+  }, skip: !_enabled);
+
+  // FOODCity (эга 2026-12-06): бош саҳифа карточкаси (оддий + туғилган кун нишони) ва «Озиқ-овқат» экрани.
+  testWidgets('sm_foodcity_card', (t) async {
+    Widget block(bool birthday) => Builder(
+          builder: (context) => HomeMarketsBlock(
+            onOpen: (_) {},
+            isVisible: (id) => id == 'supermarket',
+            supermarketBasketCard: foodCityHomeCard(context, birthday: birthday, onTap: () {}),
+            loadSupermarketAccess: () async => true,
+            loadTaxonomy: () async => MarketTaxonomy.fromMap(const {'version': 1, 'markets': {}}),
+          ),
+        );
+    await _shoot(
+      t,
+      'sm_foodcity_card',
+      Scaffold(
+        backgroundColor: AvaLight.bg,
+        body: SafeArea(
+          child: Builder(
+            builder: (context) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(disableAnimations: true),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                child: Column(children: [block(false), block(true)]),
+              ),
+            ),
+          ),
+        ),
+      ),
+      images: const [kSmBasketImageWeekly, 'assets/images/markets/market_supermarket_v2.webp'],
+    );
+  }, skip: !_enabled);
+
+  testWidgets('sm_foodcity_screen', (t) async {
+    await _shoot(t, 'sm_foodcity_screen', SmFoodCityScreen(controller: _controller(), birthday: true));
   }, skip: !_enabled);
 
   testWidgets('sm_home', (t) async {

@@ -368,6 +368,18 @@ void main() {
       // Хизматлар бозори — мавжуд хизматлар рўйхати (jobs, kind=service).
       expect(src.contains("await _openGated('jobs', const JobsScreen(kind: AdKind.service));"), isTrue);
     });
+    // Эга 2026-12-06: «Менинг ҳафталик харид саватчам» → «FOODCity»; дарвоза — Супермаркет карточкасиники.
+    test('FOODCity карточкаси: ягона фабрика; босилса — Супермаркет дарвозаси, кейин «Озиқ-овқат» экрани', () {
+      expect(src.contains('HomeLiteCardData _basketCardData() => foodCityHomeCard(context, birthday: _birthdayBasket, onTap: _openFoodCity);'), isTrue);
+      final open = src.indexOf('Future<void> _openFoodCity() async {');
+      expect(open, greaterThan(0));
+      final rest = src.substring(open);
+      final body = rest.substring(0, RegExp(r'\r?\n  \}\r?\n').firstMatch(rest)!.start);
+      expect(body.contains("if (!HomeModuleGate.canOpen('supermarket') && !_smAdmin) {"), isTrue);
+      expect(body.contains("HomeModuleGate.onTapBlocked(context, 'supermarket');"), isTrue);
+      expect(body.contains('await openFoodCity(Navigator.of(context), birthday: _birthdayBasket);'), isTrue);
+      expect(src.contains('openHolidayBasket(Navigator.of(context))'), isFalse, reason: 'карточка энди саватчани очмайди');
+    });
   });
 
   test('lang: калитлар 3 тилда, эга матнлари (2026-11-20)', () {

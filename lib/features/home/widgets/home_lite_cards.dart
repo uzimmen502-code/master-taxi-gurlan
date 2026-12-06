@@ -61,6 +61,7 @@ class HomeLiteCardData {
     this.imagePath,
     this.icon,
     this.fit = HomeLiteImageFit.cover,
+    this.badge,
   });
 
   /// Калит учун: `home_lite_card_<id>`.
@@ -73,6 +74,10 @@ class HomeLiteCardData {
   final String? imagePath;
   final IconData? icon;
   final HomeLiteImageFit fit;
+
+  /// Расм устидаги кичик нишон (FOODCity «🎂 Туғилган кун», эга 2026-12-06); `null` — йўқ. Матн устуни
+  /// ўзгармайди (карточка баландлиги қатъий).
+  final String? badge;
 }
 
 /// Бўлим: сарлавҳа (18/600) + карточкалар (оралиқ 10). Карточка бўлмаса — ҳеч нарса.
@@ -171,7 +176,12 @@ class HomeLiteCard extends StatelessWidget {
                       key: ValueKey('home_lite_image_${data.id}'),
                       width: kHomeLiteImageWidth,
                       height: kHomeLiteImageHeight,
-                      child: _CardImage(data: data),
+                      child: data.badge == null
+                          ? _CardImage(data: data)
+                          : Stack(fit: StackFit.expand, children: [
+                              _CardImage(data: data),
+                              Positioned(left: 4, right: 4, top: 4, child: _CardBadge(text: data.badge!, id: data.id)),
+                            ]),
                     ),
                   ),
                 ),
@@ -220,6 +230,31 @@ class HomeLiteCard extends StatelessWidget {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Расм устидаги нишон: тўлиқ кўринади (тор жойда кичраяди, кесилмайди).
+class _CardBadge extends StatelessWidget {
+  const _CardBadge({required this.text, required this.id});
+
+  final String text;
+  final String id;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.ava;
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Container(
+          key: ValueKey('home_lite_badge_$id'),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          decoration: BoxDecoration(color: c.surface.withValues(alpha: 0.92), borderRadius: BorderRadius.circular(8)),
+          child: Text(text, maxLines: 1, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: c.ink)),
         ),
       ),
     );

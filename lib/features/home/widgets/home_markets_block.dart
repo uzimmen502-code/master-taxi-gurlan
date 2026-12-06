@@ -7,6 +7,7 @@ import '../../markets/data/market_taxonomy_repository.dart';
 import '../../markets/domain/market_taxonomy.dart';
 import '../../supermarket/data/supermarket_repository.dart';
 import '../controllers/home_card_hints.dart';
+import '../../supermarket/domain/sm_basket.dart' show kSmBasketImageWeekly;
 import '../../supermarket/domain/sm_holiday.dart';
 import '../home_module_gate.dart';
 import 'ava_section.dart' show homeSectionLinkWidth, kHomeSectionGap, kHomeSectionLinkTap;
@@ -201,6 +202,22 @@ HomeLiteCardData? holidayMarketCardFor(
   );
 }
 
+/// «FOODCity» карточкаси (эга 2026-12-06): Супермаркет карточкаси ёнидаги «Менинг ҳафталик харид саватчам» ўрнида —
+/// босилса Супермаркетнинг «Озиқ-овқат» экрани тўғридан-тўғри ([onTap], чақирувчида дарвоза билан). Сарлавҳа туғилган
+/// кун режимида ҳам FOODCity, фақат расм устида «🎂 Туғилган кун» нишони. Расм — ҳозирча оддий саватча расми (эга янги
+/// расм бергунча). Карточка қачон кўриниши — чақирувчида ([HomeMarketsBlock.basketCard] / [HomeMarketsBlock.supermarketBasketCard]).
+HomeLiteCardData foodCityHomeCard(BuildContext context, {required bool birthday, required VoidCallback onTap}) =>
+    HomeLiteCardData(
+      id: 'foodcity',
+      title: context.tr('foodcity_title'),
+      caption: context.tr('foodcity_caption'),
+      icon: Icons.local_grocery_store_rounded,
+      imagePath: kSmBasketImageWeekly,
+      fit: HomeLiteImageFit.cover,
+      badge: birthday ? context.tr('foodcity_birthday_badge') : null,
+      onTap: onTap,
+    );
+
 /// Дарвоза бўйича кўринадиган карточкалар — [kHomeMarketEntries] тартибида.
 /// Эга 2026-12-03 (12-01 «доимий кўринсин» қарори бекор): супермаркет ҳам бошқа бозорлар каби «Ҳудудлар ва хизматлар»
 /// модул созламаси бўйича — модул ёпиқ ҳудудда КЎРИНМАЙДИ. [adminBypass] — админ текшириш учун кўради.
@@ -250,8 +267,9 @@ class HomeMarketsBlock extends StatefulWidget {
   /// Супермаркет рухсатига БОҒЛИҚ ЭМАС; дарвоза — [holidayMarketCardFor]; `null` — йўқ.
   final HomeLiteCardData? holidayMarketCard;
 
-  /// «Туғилган кун саватчаси / Менинг ҳафталик харид саватчам» (эга 2026-11-28: «Эълон ва хизматлар»дан шу ерга) —
-  /// Супермаркетдан кейин (у бўлмаса — биринчи). Дарвоза ва сарлавҳа/расм — чақирувчида; `null` — карточка йўқ.
+  /// «Туғилган кун саватчаси / Менинг ҳафталик харид саватчам» (эга 2026-11-28: «Эълон ва хизматлар»дан шу ерга;
+  /// эга 2026-12-06 дан — «FOODCity», [foodCityHomeCard]) — Супермаркетдан кейин (у бўлмаса — биринчи). Дарвоза ва
+  /// сарлавҳа/расм — чақирувчида; `null` — карточка йўқ.
   final HomeLiteCardData? basketCard;
 
   /// Эга 2026-12-01 («саватча карточкаси бўлиши шарт»): Супермаркет карточкаси кўринса, [basketCard] `null` бўлса ҳам

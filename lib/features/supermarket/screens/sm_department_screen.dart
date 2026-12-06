@@ -13,10 +13,22 @@ import 'supermarket_home_screen.dart';
 /// (категория расми + ном + «›»). Расм фақат йўналиш ва категорияда — гуруҳларда йўқ (эга). Категория босилса —
 /// шу категориянинг барча таклифлари гуруҳ чиплари билан ([SmMixedCategoryScreen]).
 class SmDepartmentScreen extends StatelessWidget {
-  const SmDepartmentScreen({super.key, required this.controller, required this.department});
+  const SmDepartmentScreen({
+    super.key,
+    required this.controller,
+    required this.department,
+    this.title,
+    this.header = const [],
+  });
 
   final SupermarketController controller;
   final SmDepartment department;
+
+  /// Сарлавҳа ўрнига (FOODCity орқали очилганда, эга 2026-12-06); `null` — йўналиш номи (Супермаркет ичидан).
+  final String? title;
+
+  /// Рўйхат тепасидаги қўшимча қаторлар (FOODCity чиплари); Супермаркет ичидан очилганда — йўқ.
+  final List<Widget> header;
 
   @override
   Widget build(BuildContext context) {
@@ -26,7 +38,7 @@ class SmDepartmentScreen extends StatelessWidget {
     return Scaffold(
       backgroundColor: t.bg,
       appBar: AppBar(
-        title: Text(smDepartmentName(context, department, lang)),
+        title: Text(title ?? smDepartmentName(context, department, lang), key: const ValueKey('sm_dept_screen_title')),
         actions: [SmCartAction(controller: c, onTap: () => smOpenCart(context, c))],
       ),
       bottomNavigationBar: SmBottomBar(controller: c, onCart: () => smOpenCart(context, c)),
@@ -38,6 +50,7 @@ class SmDepartmentScreen extends StatelessWidget {
             key: PageStorageKey('sm_dept_screen_${department.id}'),
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
             children: [
+              ...header,
               if (department.imageUrl.isNotEmpty) ...[
                 ClipRRect(
                   key: const ValueKey('sm_dept_hero'),

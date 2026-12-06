@@ -142,12 +142,13 @@ import 'widgets/service_spotlight_item.dart';
 import '../restaurants/domain/restaurants_access.dart';
 import '../markets/open_market.dart';
 import '../supermarket/screens/supermarket_home_screen.dart' show openSupermarket;
+import '../supermarket/screens/sm_food_city_screen.dart' show openFoodCity;
 import '../relatives/widgets/family_prompt.dart' show maybeShowFamilyPrompt;
 import '../supermarket/data/holiday_repository.dart' show holidayMarketCached;
 import '../supermarket/data/sm_basket_birthdays.dart' show loadSmBasketBirthdays;
-import '../supermarket/domain/sm_basket.dart' show smBasketBirthdayMode, smBasketImage, smBasketTitleKey;
+import '../supermarket/domain/sm_basket.dart' show smBasketBirthdayMode;
 import '../supermarket/domain/sm_holiday.dart' show smTashkentDate;
-import '../supermarket/screens/sm_holiday_screen.dart' show openHolidayBasket, openHolidayMarketTarget;
+import '../supermarket/screens/sm_holiday_screen.dart' show openHolidayMarketTarget;
 import '../supermarket/domain/sm_holiday.dart' show relativesBonusProgress;
 import 'controllers/home_card_hints.dart';
 import 'controllers/home_holiday_cards.dart';
@@ -1484,20 +1485,23 @@ class _HomeViewState extends State<_HomeView> {
         for (final e in buildHomeServices(context, a: _serviceActions)) e.moduleId: e,
       };
 
-  /// «Туғилган кун саватчаси / Менинг ҳафталик харид саватчам» (эга 2026-11-26; 2026-11-28 дан «Бозорлар»да) —
-  /// дарвоза [HomeHolidayState.holiday]; сарлавҳа/расм туғилган кун режимига қараб.
+  /// Саватча карточкаси ўрни (эга 2026-11-26; 2026-11-28 дан «Бозорлар»да; 2026-12-06 дан «FOODCity») —
+  /// дарвоза [HomeHolidayState.holiday]; туғилган кун режимида — нишон.
   HomeLiteCardData? _basketCard() => !_holidayState.holiday ? null : _basketCardData();
 
-  /// Супермаркет карточкаси билан доим бирга чиқадиган саватча (эга 2026-12-01; [HomeMarketsBlock.supermarketBasketCard]).
-  HomeLiteCardData _basketCardData() => HomeLiteCardData(
-          id: 'holiday',
-          title: context.tr(smBasketTitleKey(birthday: _birthdayBasket)),
-          caption: context.tr('hb_home_caption'),
-          icon: Icons.celebration_rounded,
-          imagePath: smBasketImage(birthday: _birthdayBasket),
-          fit: HomeLiteImageFit.cover,
-          onTap: () => openHolidayBasket(Navigator.of(context)),
-        );
+  /// Супермаркет карточкаси билан доим бирга чиқадиган карточка (эга 2026-12-01; [HomeMarketsBlock.supermarketBasketCard]).
+  /// Эга 2026-12-06: «Менинг ҳафталик харид саватчам» → «FOODCity», босилса Супермаркетнинг «Озиқ-овқат» экрани.
+  HomeLiteCardData _basketCardData() => foodCityHomeCard(context, birthday: _birthdayBasket, onTap: _openFoodCity);
+
+  /// FOODCity: Супермаркет карточкасининг ўша дарвозаси ([_openHomeMarket] `supermarket`), кейин «Озиқ-овқат» экрани
+  /// тўғридан-тўғри (Супермаркет бош саҳифасисиз; орқага — шу бош саҳифа).
+  Future<void> _openFoodCity() async {
+    if (!HomeModuleGate.canOpen('supermarket') && !_smAdmin) {
+      HomeModuleGate.onTapBlocked(context, 'supermarket');
+      return;
+    }
+    await openFoodCity(Navigator.of(context), birthday: _birthdayBasket);
+  }
 
   /// Бозор мақсадли фаол байрам (Қурбон ҳайит → Мол бозори) — супермаркет рухсатисиз (эга 2026-11-28).
   HomeLiteCardData? _holidayMarketCard() => holidayMarketCardFor(

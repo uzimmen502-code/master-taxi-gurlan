@@ -1,15 +1,29 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:ava_gurlan/features/home/widgets/home_cards_crowd_overlay.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+// Эга 2026-12-06: ёзув ўлчами гапирувчини танлайди (ёзув экран энидан чиқмаслиги керак) — тестлар иловадаги шрифт
+// (Inter) билан.
+Future<void> _loadInter() async {
+  final inter = FontLoader('Inter');
+  for (final w in ['Regular', 'Medium', 'SemiBold', 'Bold', 'ExtraBold']) {
+    final bytes = File('assets/fonts/Inter-$w.ttf').readAsBytesSync();
+    inter.addFont(Future.value(ByteData.view(bytes.buffer)));
+  }
+  await inter.load();
+}
 
 // Эга 2026-12-01: «AVA Супермаркет» + саватча устидаги одамчалар анимацияси.
 // Эга 2026-12-06: ~30 % пастки (FOOD City) карточка қаторига тушади, ўша қатордан қайтади, қайтаётганларнинг
 // ~15 % и тепага чиқиб олади.
 void main() {
+  setUpAll(_loadInter);
   const phrases = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6 узун гап икки қаторга бўлиниши мумкин', 'p7'];
   final paint = find.byKey(const ValueKey('home_crowd_overlay_paint'));
 
@@ -186,7 +200,7 @@ void main() {
       }
       expect(down / people, inInclusiveRange(0.28, 0.34), reason: '$down / $people');
       expect(climbs / down, inInclusiveRange(0.14, 0.16), reason: '$climbs / $down');
-      expect(maxGap, lessThanOrEqualTo(6), reason: 'чиқиш узоқ кутдирмайди (гуруҳ ҳар 22 с)');
+      expect(maxGap, lessThanOrEqualTo(6), reason: 'чиқиш узоқ кутдирмайди (гуруҳлар бўйлаб)');
       // Бошқа экран энида ҳам улушлар ўзгармайди.
       var d2 = 0, n2 = 0;
       for (var k = 0; k < 500; k++) {
@@ -288,12 +302,13 @@ void main() {
       }
     });
 
-    test('ҳеч ким карточкалардан ташқарига чиқмайди, ҳаракат силлиқ (кадрда сакраш йўқ), 66 с ичида тугайди', () {
+    test('ҳеч ким карточкалардан ташқарига чиқмайди, ҳаракат силлиқ (кадрда сакраш йўқ), чизиладиган гуруҳлар ичида тугайди', () {
       for (final width in [320.0, 375.0, 411.0]) {
         for (var k = 0; k < 40; k++) {
           final pr = HomeCrowdProbe(k, width: width);
           for (var i = 0; i < pr.count; i++) {
-            expect(pr.doneAt(i), lessThan(3 * 22), reason: 'painter 3 гуруҳни чизади — йўлда йўқолмайди');
+            expect(pr.doneAt(i), lessThan((HomeCrowdCallProbe.groupsBack + 1) * HomeCrowdCallProbe.groupPeriod),
+                reason: 'painter шунча гуруҳни чизади — йўлда йўқолмайди');
             HomeCrowdState? prev;
             for (var t = 0.0; t < pr.doneAt(i) + 0.5; t += 1 / 60) {
               final s = pr.at(i, t);
@@ -318,9 +333,61 @@ void main() {
         }
       }
     });
+
+    // Эга 2026-12-07 («одамлар зичроқ юрсин»; етакчи: «устма-уст юрувчилар бугунгидан кўп бўлмасин» — 296 да).
+    // Аввал (гуруҳ ҳар 22 с, тўда бўлиб қайтиш): 21,8 киши/дақ, Супермаркет қаторида бир-бирининг устидаги (8 px дан
+    // яқин) сумкали жуфтлар — кадрига 0,80, кадрларнинг 47 % ида.
+    test('зичлик: дақиқасига кўпроқ одам, Супермаркет қатори бўш қолмайди, устма-уст юрувчилар 296 да аввалгидан кўп эмас',
+        () {
+      const period = HomeCrowdCallProbe.groupPeriod, back = HomeCrowdCallProbe.groupsBack;
+      for (final width in [296.0, 343.0]) {
+        final probes = <int, HomeCrowdProbe>{};
+        HomeCrowdProbe probe(int k) => probes.putIfAbsent(k, () => HomeCrowdProbe(k, width: width));
+        var people = 0;
+        for (var k = 0; k < 400; k++) {
+          people += probe(k).count;
+        }
+        var frames = 0, pairs = 0, withPair = 0, empty = 0, onRow = 0;
+        for (var f = 0; f < 2 * 3600 * 10; f++) {
+          final t = (back + 2) * period + f / 10;
+          final kNow = (t / period).floor();
+          final walk = <double>[];
+          for (var k = kNow - back; k <= kNow; k++) {
+            final pr = probe(k);
+            for (var i = 0; i < pr.count; i++) {
+              final s = pr.at(i, t - pr.start);
+              if (s == null || s.row != 'top' || s.x < 0 || s.x > width) continue;
+              onRow++;
+              if (s.act == 'walk') walk.add(s.x);
+            }
+          }
+          var p = 0;
+          for (var a = 0; a < walk.length; a++) {
+            for (var b = a + 1; b < walk.length; b++) {
+              if ((walk[a] - walk[b]).abs() < 8) p++;
+            }
+          }
+          frames++;
+          pairs += p;
+          if (p > 0) withPair++;
+          if (walk.isEmpty) empty++;
+        }
+        final perMin = people / (400 * period) * 60;
+        // ignore: avoid_print
+        print('crowd density w=$width: ${perMin.toStringAsFixed(1)} people/min (before 21.8), avg on top row '
+            '${(onRow / frames).toStringAsFixed(2)}, no walker on top row ${(100 * empty / frames).toStringAsFixed(1)}% '
+            'of frames, overlapping walker pairs ${(pairs / frames).toStringAsFixed(3)}/frame (before 0.80 at 296) in '
+            '${(100 * withPair / frames).toStringAsFixed(1)}% of frames (before 47%)');
+        expect(perMin, greaterThan(21.8 * 1.5), reason: 'зичроқ');
+        expect(empty / frames, lessThan(0.01), reason: 'Супермаркет қаторида доим сумкали одам бор');
+        if (width == 296) expect(pairs / frames, lessThanOrEqualTo(0.80), reason: 'устма-уст юрувчилар кўпаймайди');
+      }
+    });
   });
 
-  // Эга 2026-12-06: уч киши кетма-кет (0,0 / 0,5 / 1,0 с) фойдаланувчини исми билан чақиради.
+  // Эга 2026-12-06: уч киши кетма-кет (0,0 / 0,5 / 1,0 с) фойдаланувчини исми билан чақиради; гаплар оддий гапдек
+  // (пуфаксиз) ўз одамининг тепасидан чиқиб кўтарилади, катталашади ва у билан бирга юради; гапирувчи ёзуви энг катта
+  // ўлчамида ҳам экран энидан чиқмайдиган пайтда танланади (оддий гапларда ҳам).
   group('исм билан чақириш (эга 2026-12-06)', () {
     Map<String, dynamic> lang(String l) =>
         jsonDecode(File('assets/lang/$l.json').readAsStringSync()) as Map<String, dynamic>;
@@ -334,6 +401,8 @@ void main() {
         third: m['home_crowd_call_3'] as String,
       );
     }
+
+    List<String> phrasesOf(String l) => [for (var i = 1; i <= 7; i++) lang(l)['home_crowd_p$i'] as String];
 
     test('исм — биринчи сўз, 14 белгидан узуни «…» билан', () {
       expect(homeCrowdFirstName('  Алишер  Каримов '), 'Алишер');
@@ -377,28 +446,42 @@ void main() {
       expect(homeCrowdCallLines(name: 'Алишер', gender: 'male', texts: null), isNull);
     });
 
-    // Эга 2026-12-06 («очилгандан 1 сониядан кейин», «алмашиниб чиқсин», «ким кутиб ўтиради»). Иловада карточкалар
-    // эни 343 (375 dp − 2 × 16); бошқа экранлар ҳам. Пастки (FOOD City) карточка бор — иловадагидек.
-    for (final w in [296.0, 343.0, 379.0]) {
-      final pr = HomeCrowdCallProbe(width: w);
-      final o = pr.origin;
-      final talk2 = pr.talk(o + 120); // кўрингандан 2 дақиқа
-      final talkLong = pr.talk(o + 2 * 3600); // 2 соат
-      final calls = pr.calls(o + 2 * 3600);
+    // Иловадагидек: карточкалар эни 343 (375 dp − 2 × 16) ва бошқа экранлар; uz_Cyrl матнлари, Inter шрифти,
+    // «Алишер» (эркак); пастки (FOOD City) карточка бор. Зондлар шрифт юклангандан кейин (биринчи ишлатилганда) қурилади.
+    // Дақиқасига чақиришлар — ўлчангандан (2026-12-07: 2,92 / 3,44 / 3,63) бир оз паст (регрессия чегараси).
+    for (final (w, minCallsPerMin) in [(296.0, 2.6), (343.0, 3.1), (379.0, 3.3)]) {
+      late final real = phrasesOf('uz_Cyrl');
+      late final lines = homeCrowdCallLines(name: 'Алишер', gender: 'male', texts: texts('uz_Cyrl'));
+      late final pr = HomeCrowdCallProbe(width: w, phrases: real, callLines: lines, fontFamily: 'Inter');
+      late final nn = HomeCrowdCallProbe(width: w, phrases: real, fontFamily: 'Inter'); // исм йўқ
+      late final o = pr.origin;
+      late final talk2 = pr.talk(o + 120); // кўрингандан 2 дақиқа
+      late final talkLong = pr.talk(o + 2 * 3600); // 2 соат
+      late final calls = pr.calls(o + 2 * 3600);
       final probes = <int, HomeCrowdProbe>{};
       HomeCrowdProbe probe(int k) => probes.putIfAbsent(k, () => HomeCrowdProbe(k, width: w));
+      HomeCrowdState? stateOf(int k, int i, double t) => probe(k).at(i, t - probe(k).start);
 
-      test('$w: биринчи чақириш кўрингандан 1,0–1,5 с кейин (сумка билан қайтаётганлар); ўшанда саҳна давом этаётган', () {
-        expect(talk2.first.kind, 'call');
-        expect(talk2.first.at - o, inInclusiveRange(1.0, 1.5));
-        expect(talk2.first.dir, -1, reason: 'энг кўп кўриладиган биринчи чақириш — секин юрадиганлардан');
+      test('$w: биринчи навбат кўрингандан 1,0 с да (343 / 379 — чақириш, сумка билан қайтаётганлар); саҳна давом '
+          'этаётган', () {
+        expect(pr.firstCallFrom - o, closeTo(HomeCrowdCallProbe.first, 1e-9));
+        final first = talk2.first;
+        if (w >= 343) expect(first.kind, 'call', reason: 'биринчи чақириш 1 с да');
+        if (first.kind == 'call') {
+          expect(first.at - o, inInclusiveRange(1.0, 1.5));
+          expect(first.dir, -1, reason: 'энг кўп кўриладиган биринчи чақириш — секин юрадиганлардан');
+        } else {
+          // Тор экранда мос уч киши кам: 0,5 с ичида йўқ — шу навбатда оддий гап.
+          for (var j = 0; j * HomeCrowdCallProbe.scan <= HomeCrowdCallProbe.slack + 1e-9; j++) {
+            expect(pr.trioAt(pr.firstCallFrom + j * HomeCrowdCallProbe.scan), isFalse);
+          }
+        }
         // Кўринган пайтда Супермаркет қаторида югураётганлар ҳам, сумка билан қайтаётганлар ҳам бор.
         var run = 0, ret = 0;
         final kNow = (o / HomeCrowdCallProbe.groupPeriod).floor();
-        for (var k = kNow - 2; k <= kNow; k++) {
-          final g = probe(k);
-          for (var i = 0; i < g.count; i++) {
-            final s = g.at(i, o - g.start);
+        for (var k = kNow - HomeCrowdCallProbe.groupsBack; k <= kNow; k++) {
+          for (var i = 0; i < probe(k).count; i++) {
+            final s = stateOf(k, i, o);
             if (s == null || s.row != 'top' || s.x < 0 || s.x > w) continue;
             if (s.act == 'run') run++;
             if (s.act == 'walk') ret++;
@@ -408,202 +491,319 @@ void main() {
         expect(ret, greaterThanOrEqualTo(3), reason: 'сумка билан қайтаётганлар');
       });
 
-      // Ҳар бири олдингиси тугагач 2 с да (чақириш навбатида мос уч киши 2 с ичида пайдо бўлса — ўша пайтда, ≤ 4 с);
-      // чақиришдан кейин доим оддий гап; чақириш навбатида мос уч киши бўлмаса — кутилмайди, шу навбатда оддий гап.
-      ({int calls, int runners, int slots, int fallback, double maxGap, int longGaps}) check(List<HomeCrowdTalk> ev) {
-        var calls = 0, runners = 0, slots = 0, fallback = 0, longGaps = 0;
-        var maxGap = 0.0;
+      // Эга 2026-12-07 (етакчи қарори). Ҳар воқеа қоида бўйича (тестда мустақил текширилади): навбат [s] — олдингиси
+      // тугагач 2 с; воқеа навбатдан кейин. Чақириш — фақат чақириш навбатида (олдинги воқеа оддий гап) ва шу пайтда
+      // мос уч киши бор, ёзувлари 0,6 дан кичраймайди. Оддий гап — қатъий тартиб (p1..p7), ёзув улуши — шу пайтдаги
+      // энг яхши гапирувчиники, 0,6 дан кичик эмас. Навбатдан 1 с дан кейин бошланса — ундан олдин (1 с дан кейин) гапни
+      // айта оладиган одам ҳам, (чақириш навбатида) мос уч киши ҳам йўқ эди.
+      ({
+        int calls,
+        int slots,
+        int fallback,
+        int silent,
+        int phrases,
+        int full,
+        double minF,
+        double maxGap,
+        List<double> gaps,
+        Set<int> said
+      }) check(HomeCrowdCallProbe cp, List<HomeCrowdTalk> ev) {
+        const scan = HomeCrowdCallProbe.scan, gap = HomeCrowdCallProbe.gap, floor = HomeCrowdCallProbe.fitFloor;
+        const look = 20; // 1 с
+        var n = 0, calls = 0, slots = 0, fallback = 0, silent = 0, phrases = 0, full = 0;
+        var maxGap = 0.0, minF = 1.0;
+        final said = <int>{}, gaps = <double>[];
+        bool canPhrase(double t) => (cp.bestFactor(t, n) ?? 0) >= floor;
         for (var i = 0; i < ev.length; i++) {
           final e = ev[i];
-          final slot = i == 0 ? pr.firstCallFrom : ev[i - 1].end + HomeCrowdCallProbe.gap;
-          if (i > 0) {
-            final gap = e.at - ev[i - 1].end;
-            expect(gap, inInclusiveRange(HomeCrowdCallProbe.gap - 1e-9, 2 * HomeCrowdCallProbe.gap + 1e-9), reason: '$i');
-            if (gap > maxGap) maxGap = gap;
-            if (gap > HomeCrowdCallProbe.gap + 1e-6) longGaps++;
-          }
-          if (i > 0 && ev[i - 1].kind == 'call') {
-            expect(e.kind, 'phrase', reason: '$i: чақиришдан кейин — оддий гап');
-            expect(e.at, closeTo(slot, 1e-9), reason: '$i: навбатида');
+          final s = i == 0 ? cp.firstCallFrom : ev[i - 1].end + gap;
+          final callSlot = i == 0 || ev[i - 1].kind != 'call';
+          double at(int j) => s + j * scan;
+          if (callSlot) slots++;
+          if (e.kind == 'silent') {
+            silent++;
             continue;
           }
-          slots++;
-          final scan = [for (var j = 0; j * 0.05 <= HomeCrowdCallProbe.gap + 1e-9; j++) slot + j * 0.05];
-          if (e.kind == 'call') {
-            calls++;
-            if (e.dir > 0) runners++;
-            expect(pr.trioAt(e.at), isTrue);
-            expect(e.at, inInclusiveRange(slot - 1e-9, slot + HomeCrowdCallProbe.gap + 1e-9));
-            for (final t in scan.where((t) => t < e.at - 1e-9)) {
-              expect(pr.trioAt(t), isFalse, reason: '$i: мос уч киши пайдо бўлган биринчи пайт');
-            }
-          } else {
-            fallback++;
-            expect(e.at, closeTo(slot, 1e-9), reason: '$i: кутилмайди');
-            for (final t in scan) {
-              expect(pr.trioAt(t), isFalse, reason: '$i: оддий гап — чунки 2 с ичида мос уч киши йўқ');
-            }
+          final j = ((e.at - s) / scan).round();
+          expect(e.at, closeTo(at(j), 1e-9), reason: '$i');
+          expect(j, greaterThanOrEqualTo(0), reason: '$i');
+          if (i > 0) {
+            final g = e.at - ev[i - 1].end;
+            gaps.add(g);
+            maxGap = math.max(maxGap, g);
           }
+          for (var q = look + 1; q < j; q++) {
+            if (callSlot) expect(cp.trioAt(at(q)), isFalse, reason: '$i/$q: мос уч киши бор эди');
+            expect(canPhrase(at(q)), isFalse, reason: '$i/$q: гапирувчи бор эди');
+          }
+          if (e.kind == 'call') {
+            expect(callSlot, isTrue, reason: '$i: чақиришдан кейин оддий гап');
+            expect(cp.trioAt(e.at), isTrue);
+            for (final f in e.scales) {
+              expect(f, inInclusiveRange(floor - 1e-12, 1.0), reason: '$i');
+              minF = math.min(minF, f);
+            }
+            calls++;
+            continue;
+          }
+          if (callSlot) fallback++;
+          expect(e.phrase, n, reason: '$i: қатъий тартиб');
+          final f = e.scales.single;
+          expect(f, closeTo(cp.bestFactor(e.at, n)!, 1e-9), reason: '$i: энг яхши гапирувчи');
+          expect(f, inInclusiveRange(floor - 1e-12, 1.0), reason: '$i');
+          if (f > 1 - 1e-9) full++;
+          minF = math.min(minF, f);
+          phrases++;
+          said.add(e.phrase);
+          n = (n + 1) % 7;
         }
-        return (calls: calls, runners: runners, slots: slots, fallback: fallback, maxGap: maxGap, longGaps: longGaps);
+        return (
+          calls: calls,
+          slots: slots,
+          fallback: fallback,
+          silent: silent,
+          phrases: phrases,
+          full: full,
+          minF: minF,
+          maxGap: maxGap,
+          gaps: gaps,
+          said: said,
+        );
+      }
+      // Эга 2026-12-07: исм бор режа ва исм йўқ режа (фақат оддий гаплар) — иккаласи ҳам шу қоида билан. Мақсад
+      // (эга): энг узун оралиқ ≤ 3 с, оралиқларнинг ≥ 95 % и ≤ 2,5 с, гапларнинг 100 % и айтилади.
+      for (final named in [true, false]) {
+        final label = named ? 'name' : 'no-name';
+        test('$w $label: 2 дақиқа ва 2 соат — навбатма-навбат, p1..p7 қатъий тартиб, 100 % айтилади, ёзув ≥ 0,6; '
+            'оралиқлар ≥ 95 % ≤ 2,5 с, энг узуни ≤ 3 с', () {
+          final cp = named ? pr : nn;
+          final e2 = named ? talk2 : nn.talk(nn.origin + 120), el = named ? talkLong : nn.talk(nn.origin + 2 * 3600);
+          final r2 = check(cp, e2), rl = check(cp, el);
+          String pct(List<double> g, double lim) =>
+              (100 * g.where((x) => x <= lim + 1e-9).length / g.length).toStringAsFixed(1);
+          for (final (name, r, minutes, items) in [('2 min', r2, 2.0, e2.length), ('2 h', rl, 120.0, el.length)]) {
+            final sorted = [...r.gaps]..sort();
+            // ignore: avoid_print
+            print('crowd talk w=$w $label $name: items=$items calls=${r.calls} '
+                '(${(r.calls / minutes).toStringAsFixed(2)}/min) silent=${r.silent} phrases=${r.phrases} '
+                'full-size=${(100 * r.full / math.max(1, r.phrases)).toStringAsFixed(0)}% '
+                'minScale=${r.minF.toStringAsFixed(2)} gaps<=2.5s=${pct(r.gaps, 2.5)}% <=3s=${pct(r.gaps, 3)}% '
+                'median=${sorted[sorted.length ~/ 2].toStringAsFixed(2)} max=${r.maxGap.toStringAsFixed(2)} s '
+                'said=${(r.said.toList()..sort()).map((p) => p + 1).join(',')}');
+          }
+          for (final r in [r2, rl]) {
+            expect(r.silent, 0, reason: 'жим навбат йўқ — ҳар гап айтилади');
+            expect(r.gaps.every((g) => g >= HomeCrowdCallProbe.gap - 1e-9), isTrue, reason: 'устма-уст эмас');
+            expect(r.maxGap, lessThanOrEqualTo(3.0 + 1e-9), reason: 'энг узун оралиқ ≤ 3 с');
+          }
+          expect(rl.said, hasLength(7), reason: '7 гапнинг ҳаммаси айтилади');
+          expect(rl.gaps.where((g) => g <= 2.5 + 1e-9).length / rl.gaps.length, greaterThanOrEqualTo(0.95),
+              reason: 'оралиқларнинг ≥ 95 % и ≤ 2,5 с');
+          if (named) {
+            expect(rl.calls / 120, greaterThanOrEqualTo(minCallsPerMin), reason: 'дақиқасига чақириш');
+            expect(calls.where((c) => c.dir > 0), isEmpty,
+                reason: 'югурувчи 4,4 с да карточка энидан узоқ югуради — учинчи гап сиғмайди');
+          } else {
+            expect(rl.calls, 0);
+          }
+        });
       }
 
-      test('$w: 2 дақиқа ва 2 соат — оралиқ ≤ 4 с, навбатма-навбат (мос уч киши бўлмаса — оддий гап)', () {
-        for (final (name, ev, minutes) in [('2 min', talk2, 2.0), ('2 h', talkLong, 120.0)]) {
-          final r = check(ev);
-          // ignore: avoid_print
-          print('crowd talk w=$w $name: items=${ev.length} calls=${r.calls} (${(r.calls / minutes).toStringAsFixed(2)}/min, '
-              'runners ${r.runners}) fallback=${r.fallback}/${r.slots} (${(100 * r.fallback / r.slots).toStringAsFixed(0)}%) '
-              'maxGap=${r.maxGap.toStringAsFixed(2)} s gaps>2s=${(100 * r.longGaps / (ev.length - 1)).toStringAsFixed(0)}%');
-          expect(r.maxGap, lessThanOrEqualTo(2 * HomeCrowdCallProbe.gap + 1e-9));
-        }
-        final r2 = check(talk2), rl = check(talkLong);
-        expect(r2.calls, greaterThanOrEqualTo(8), reason: 'биринчи 2 дақиқада');
-        expect(rl.calls / 120, greaterThanOrEqualTo(3.0), reason: 'дақиқасига чақириш');
-        expect(rl.fallback / rl.slots, lessThan(0.5), reason: 'чақириш навбатларининг ярмидан кўпи — чақириш');
-        expect(rl.runners, greaterThan(0), reason: 'югурувчилар ҳам чақиради');
-      });
-
-      test('$w: оддий гаплар тартиб билан (1…7, кейин яна 1-си) — чақириш навбатидагилари ҳам', () {
-        final ns = [for (final e in talkLong) if (e.kind == 'phrase') e.phrase];
-        expect(ns.length, greaterThan(500));
-        for (var i = 0; i < ns.length; i++) {
-          expect(ns[i], i % 7, reason: '$i');
-        }
-      });
-
-      test('$w: 0,0 / 0,5 / 1,0 с; кейингиси чиққанда олдингиси хиралашади; ҳар гап ўз одамининг тепасида '
-          '(қайтаётганлар ва югурувчилар)', () {
-        final runnerCalls = calls.where((c) => c.dir > 0).take(5).toList();
-        expect(runnerCalls, isNotEmpty);
-        for (final c in [...calls.take(25), ...runnerCalls]) {
-          List<HomeCrowdCallLine> at(double u) => pr.lines(c.at + u);
-          double? alpha(double u, int line) {
+      test('$w: чақириш гаплари оддий гапдек — 0,0 / 0,5 / 1,0 с да ўз одамининг тепасидан чиқиб кўтарилади ва '
+          'катталашади, кейингиси чиққанда олдингиси хиралашади; уч киши ёнма-ён', () {
+        expect(calls.length, greaterThan(20));
+        const fade = HomeCrowdCallProbe.fade, life = HomeCrowdCallProbe.phraseLife;
+        for (final c in calls.take(25)) {
+          List<HomeCrowdLine> at(double u) => pr.lines(c.at + u);
+          HomeCrowdLine? line(double u, int j) {
             for (final l in at(u)) {
-              if (l.line == line) return l.alpha;
+              if (l.line == j) return l;
             }
             return null;
           }
 
+          double? alpha(double u, int j) => line(u, j)?.alpha;
+
           expect(alpha(-0.01, 0), isNull, reason: '${c.at}');
           expect(alpha(0.01, 0), greaterThan(0));
-          expect(alpha(0.2, 0), 1.0);
+          expect(alpha(0.36, 0), 1.0, reason: 'оддий гапдек — 0,35 с да тўлиқ');
           expect(alpha(0.49, 1), isNull, reason: '2-гап 0,5 с да');
           expect(alpha(0.51, 1), greaterThan(0));
           expect(alpha(0.55, 0)!, lessThan(1.0), reason: '2-гап чиқди — 1-гап хиралашяпти');
           expect(alpha(0.65, 0)!, lessThan(alpha(0.55, 0)!));
-          expect(alpha(0.5 + HomeCrowdCallProbe.fade + 0.01, 0), isNull, reason: '1-гап йўқолди');
-          expect(alpha(0.7, 1), 1.0);
+          expect(alpha(0.5 + fade + 0.01, 0), isNull, reason: '1-гап йўқолди');
+          expect(alpha(0.87, 1), 1.0);
           expect(alpha(0.99, 2), isNull, reason: '3-гап 1,0 с да');
           expect(alpha(1.01, 2), greaterThan(0));
           expect(alpha(1.05, 1)!, lessThan(1.0), reason: '3-гап чиқди — 2-гап хиралашяпти');
-          expect(alpha(1.0 + HomeCrowdCallProbe.fade + 0.01, 1), isNull);
-          expect(alpha(1.6, 2), 1.0);
+          expect(alpha(1.0 + fade + 0.01, 1), isNull);
+          expect(alpha(1.37, 2), 1.0);
+          expect(alpha(1.0 + 3.55, 2), 1.0, reason: '3-гап шифт остигача тўлиқ');
+          expect(alpha(1.0 + 4.2, 2)!, lessThan(0.5), reason: 'шифт остида эрияпти');
           expect(at(HomeCrowdCallProbe.length + 0.01), isEmpty, reason: 'кетма-кетлик тугади');
 
-          final act = c.dir > 0 ? 'run' : 'walk';
-          HomeCrowdState? state(int j, double t) {
-            final (k, i) = c.speakers[j];
-            return probe(k).at(i, t - probe(k).start);
+          // Оддий гап эгри чизиғи: катталик 0,42 → 1,10 (гап бошидан чизиқли), тинмай кўтарилади — хиралашаётганда ҳам.
+          for (var j = 0; j < 3; j++) {
+            HomeCrowdLine? prev;
+            var seen = 0;
+            for (var u = 0.5 * j + 0.01; u < 0.5 * j + (j < 2 ? 0.5 + fade : life); u += 1 / 30) {
+              final l = line(u, j);
+              if (l == null) continue;
+              seen++;
+              final p = (u - 0.5 * j) / life;
+              expect(l.progress, closeTo(p, 1e-9));
+              expect(l.factor, inInclusiveRange(HomeCrowdCallProbe.fitFloor, 1.0));
+              expect(l.scale, closeTo(l.factor * (0.42 + 0.68 * p), 1e-9), reason: 'оддий гап катталиги');
+              if (prev != null) {
+                expect(l.scale, greaterThan(prev.scale));
+                expect(l.y, lessThan(prev.y), reason: 'кўтарилади');
+              }
+              prev = l;
+            }
+            expect(seen, greaterThan(j < 2 ? 15 : 120), reason: '$j');
           }
 
-          // Олдиндаги — юриш томонида (қайтаётганларда чапда, югурувчиларда ўнгда).
-          final xs = [for (var j = 0; j < 3; j++) state(j, c.at)!.x];
+          // Ҳар кадрда: ўз одами (Супермаркет қаторида, ўша ҳаракатда) устида, у билан юради; энг катта ўлчамида ҳам
+          // экранда; гапираётган фойдаланувчига юзланган (3-гапда — 1,6 с).
+          final act = c.dir > 0 ? 'run' : 'walk';
+          for (var u = 0.0; u < HomeCrowdCallProbe.length; u += 1 / 30) {
+            for (final l in at(u)) {
+              final (k, i) = c.speakers[l.line];
+              final s = stateOf(k, i, c.at + u)!;
+              expect((s.act, s.row), (act, 'top'), reason: 'Супермаркет қаторида, ўша ҳаракатда');
+              expect((l.group, l.person), (k, i));
+              expect(l.speakerX, closeTo(s.x, 1e-6), reason: 'гап ўз одами билан юради');
+              expect(l.x, closeTo(l.speakerX, 1e-9), reason: 'одамнинг тепасида');
+              expect(l.x - l.maxHalf, greaterThanOrEqualTo(-1e-9), reason: 'энг катта ўлчамида ҳам экранда');
+              expect(l.x + l.maxHalf, lessThanOrEqualTo(w + 1e-9));
+              expect(l.front, u - 0.5 * l.line < (l.line < 2 ? 0.625 : 1.725), reason: '${l.line} $u');
+            }
+          }
+
+          // Олдиндаги — юриш томонида (қайтаётганларда чапда); ораларида Супермаркет қаторидаги бошқа ҳеч ким йўқ
+          // (тушаётган / чиқаётганлар ҳам, ҳамма гуруҳлар).
+          final xs = [for (var j = 0; j < 3; j++) stateOf(c.speakers[j].$1, c.speakers[j].$2, c.at)!.x];
           expect(c.dir < 0 ? xs[0] < xs[1] && xs[1] < xs[2] : xs[0] > xs[1] && xs[1] > xs[2], isTrue, reason: '$xs');
-          // Ораларида Супермаркет қаторидаги бошқа ҳеч ким йўқ (тушаётган / чиқаётганлар ҳам, ҳамма гуруҳлар).
-          final lo = xs.reduce((a, b) => a < b ? a : b), hi = xs.reduce((a, b) => a > b ? a : b);
+          final lo = xs.reduce(math.min), hi = xs.reduce(math.max);
           final kNow = (c.at / HomeCrowdCallProbe.groupPeriod).floor();
           final others = [
-            for (var k = kNow - 2; k <= kNow; k++)
+            for (var k = kNow - HomeCrowdCallProbe.groupsBack; k <= kNow; k++)
               for (var i = 0; i < probe(k).count; i++)
                 if (!c.speakers.contains((k, i)))
-                  if (probe(k).at(i, c.at - probe(k).start) case final s?
-                      when s.row == 'top' || s.act == 'descend' || s.act == 'climb')
-                    s.x,
+                  if (stateOf(k, i, c.at) case final s? when s.row == 'top' || s.act == 'descend' || s.act == 'climb') s.x,
           ];
           expect(others.where((x) => x > lo && x < hi), isEmpty, reason: 'уч киши ёнма-ён');
-          // Пуфак кейингисига ўтаётганда оралиқ 10–90 px; тартиб охиригача (қаторда қолганлар орасида) сақланади.
+          // Гап кейингисига ўтаётганда оралиқ 10–90 px; тартиб охиригача сақланади.
           for (final (j, us) in [(0, [0.5, 0.75]), (1, [1.0, 1.25])]) {
             for (final u in us) {
-              final d = (state(j + 1, c.at + u)!.x - state(j, c.at + u)!.x).abs();
-              expect(d, inInclusiveRange(HomeCrowdCallProbe.minGap - 1e-9, HomeCrowdCallProbe.maxGap + 1e-9),
+              final a = stateOf(c.speakers[j].$1, c.speakers[j].$2, c.at + u)!;
+              final b = stateOf(c.speakers[j + 1].$1, c.speakers[j + 1].$2, c.at + u)!;
+              expect((b.x - a.x).abs(),
+                  inInclusiveRange(HomeCrowdCallProbe.minGap - 1e-9, HomeCrowdCallProbe.maxGap + 1e-9),
                   reason: '${c.at} $j/$u');
             }
-            final a = state(j, c.at + HomeCrowdCallProbe.length), b = state(j + 1, c.at + HomeCrowdCallProbe.length);
+            final a = stateOf(c.speakers[j].$1, c.speakers[j].$2, c.at + HomeCrowdCallProbe.length);
+            final b = stateOf(c.speakers[j + 1].$1, c.speakers[j + 1].$2, c.at + HomeCrowdCallProbe.length);
             if (a != null && b != null && a.act == act && b.act == act && a.row == 'top' && b.row == 'top') {
               expect((b.x - a.x) * -c.dir, greaterThan(0), reason: '${c.at}: қувиб ўтмайди');
             }
           }
+        }
+      });
 
-          for (final u in [0.1, 0.3, 0.6, 0.62, 0.9, 1.1, 1.4, 2.0, 2.5]) {
-            for (final l in at(u)) {
-              final (k, i) = c.speakers[l.line];
-              final s = probe(k).at(i, c.at + u - probe(k).start)!;
-              expect((s.act, s.row), (act, 'top'), reason: 'Супермаркет қаторида, ўша ҳаракатда');
-              expect((l.group, l.person), (k, i));
-              expect(l.speakerX, closeTo(s.x, 1e-9), reason: 'пуфак ўз одами билан юради');
-              expect(l.tailX, closeTo(l.speakerX, 0.01), reason: 'пуфак думи — гапираётганнинг устида');
-              expect(l.bubbleBottom, lessThan(s.yTop), reason: 'бошининг тепасида');
-              expect(l.bubbleLeft, greaterThanOrEqualTo(0));
-              expect(l.bubbleRight, lessThanOrEqualTo(w));
-              expect(l.speakerX, inInclusiveRange(HomeCrowdCallProbe.edge, w - HomeCrowdCallProbe.edge),
-                  reason: 'карточка ичида');
-              if (u - 0.5 * l.line < 0.45) expect(l.front, isTrue, reason: 'гапираётган фойдаланувчига юзланган');
+      // Эга 2026-12-07: исм бор ва исм йўқ режа — 2 соат, ҳар кадр (30/с).
+      for (final named in [true, false]) {
+        final label = named ? 'name' : 'no-name';
+        test('$w $label: 2 соат, ҳар кадр (30/с) — ҳар ёзув ўз одами устида (Супермаркет ёки пастки қатор), у билан '
+            'юради ва энг катта ўлчамида ҳам карточка энидан чиқмайди (сиғмаса — кичрайтирилган, ≥ 0,6)', () {
+          final cp = named ? pr : nn;
+          final bad = <String>[];
+          var shown = 0, fullFrames = 0, lowFrames = 0, badCount = 0;
+          var closest = double.infinity, minFactor = 1.0;
+          for (var f = 0; f < 2 * 3600 * 30; f++) {
+            final t = cp.origin + f / 30;
+            for (final l in cp.lines(t)) {
+              shown++;
+              final s = stateOf(l.group, l.person, t);
+              final room = math.min(l.x - l.maxHalf, w - l.x - l.maxHalf);
+              final roomNow = math.min(l.x - l.half, w - l.x - l.half);
+              if (room < closest) closest = room;
+              if (l.factor < minFactor) minFactor = l.factor;
+              if (l.factor > 1 - 1e-9) fullFrames++;
+              if (l.row == 'low') lowFrames++;
+              if (s == null ||
+                  s.row != l.row ||
+                  (s.x - l.speakerX).abs() > 1e-6 ||
+                  (l.x - l.speakerX).abs() > 1e-9 ||
+                  room < -1e-9 ||
+                  roomNow < -1e-9 ||
+                  l.half > l.maxHalf + 1e-9 ||
+                  l.factor < HomeCrowdCallProbe.fitFloor - 1e-12 ||
+                  l.factor > 1) {
+                badCount++;
+                if (bad.length < 5) {
+                  bad.add('t=${t.toStringAsFixed(2)} ${l.kind}${l.line} x=${l.x} speaker=${s?.x} room=$room');
+                }
+              }
             }
           }
-        }
-      });
+          // ignore: avoid_print
+          print('crowd frames w=$w $label: $shown text frames, off-speaker/outside=$badCount, closest to an edge at max '
+              'size ${closest.toStringAsFixed(1)} px, full size ${(100 * fullFrames / shown).toStringAsFixed(0)}% of '
+              'frames, min scale factor ${minFactor.toStringAsFixed(2)}, from the lower row $lowFrames frames');
+          expect(bad, isEmpty);
+          expect(shown, greaterThan(50000));
+          expect(lowFrames, greaterThan(0), reason: 'пастки қатордагилар ҳам гапиради (эга 2026-12-07)');
+        });
+      }
 
-      test('$w: исм кечроқ келса — ўша пайтда кўтарилаётган оддий гап тугаб, 2 с ўтгунча ҳеч нарса бошланмайди', () {
+      test('$w: исм кечроқ келса — ўшангача бошланган оддий гап охиригача, у тугаб 2 с ўтгунча чақириш бошланмайди', () {
         for (final after in [0.3, 3.0, 7.5, 12.0, 20.0, 41.7]) {
-          final late = HomeCrowdCallProbe(width: w, nameAfter: after);
-          final ev = late.talk(o + after + 120);
+          final late =
+              HomeCrowdCallProbe(width: w, phrases: real, callLines: lines, fontFamily: 'Inter', nameAfter: after);
+          final lo = late.origin;
+          final ev = late.talk(lo + after + 600);
           final first = ev.first;
-          expect(first.at, greaterThanOrEqualTo(o + after - 1e-9), reason: '$after: исм келгандан олдин эмас');
-          expect(first.at, greaterThanOrEqualTo(o + HomeCrowdCallProbe.first - 1e-9));
-          for (final r in late.regularPhrases(o + after)) {
-            if (r.at >= o + after) continue;
-            expect(first.at, greaterThanOrEqualTo(r.at + HomeCrowdCallProbe.phraseLife + HomeCrowdCallProbe.gap - 1e-9),
-                reason: '$after: оддий гап ${r.phrase} (${r.at}) билан устма-уст эмас');
+          expect(first.at, greaterThanOrEqualTo(lo + after - 1e-9), reason: '$after: исм келгандан олдин эмас');
+          expect(first.at, greaterThanOrEqualTo(lo + HomeCrowdCallProbe.first - 1e-9));
+          for (final q in late.talk(lo + after, quiet: true)) {
+            if (q.at >= lo + after || q.kind != 'phrase') continue;
+            expect(first.at, greaterThanOrEqualTo(q.end + HomeCrowdCallProbe.gap - 1e-9),
+                reason: '$after: оддий гап ${q.phrase} (${q.at}) билан устма-уст эмас');
           }
           expect(ev.where((e) => e.kind == 'call'), isNotEmpty, reason: '$after: чақириш бўлади');
-        }
-      });
-
-      test('$w: исм йўқ — аввалгидек: ҳар гуруҳда 7 гап тартиб билан, 2,6 с оралиқ; кўрингандан олдингилари йўқ', () {
-        final reg = pr.regularPhrases(o + 600);
-        expect(reg.first.at, greaterThanOrEqualTo(o));
-        final byGroup = <int, List<({int group, int phrase, double at})>>{};
-        for (final r in reg) {
-          (byGroup[r.group] ??= []).add(r);
-        }
-        final groups = byGroup.keys.toList()..sort();
-        for (final k in groups) {
-          final ps = byGroup[k]!;
-          for (var i = 1; i < ps.length; i++) {
-            expect(ps[i].phrase, ps[i - 1].phrase + 1, reason: 'гуруҳ $k');
-            expect(ps[i].at - ps[i - 1].at, closeTo(HomeCrowdCallProbe.phraseGap, 1e-9));
+          // Ҳар кадрда энг кўпи битта гап (ёки бир чақириш) — устма-уст эмас.
+          for (var f = 0; f < (after + 30) * 30; f++) {
+            final ls = late.lines(lo + f / 30);
+            expect(ls.map((l) => l.kind).toSet().length, lessThanOrEqualTo(1), reason: '$after ${f / 30}');
+            expect(ls.where((l) => l.kind == 'phrase').length, lessThanOrEqualTo(1));
           }
-          if (k != groups.first && k != groups.last) expect(ps.length, 7, reason: 'гуруҳ $k: 7 гапнинг ҳаммаси');
         }
       });
     }
 
-    // Пиксел: одамлардан юқори қатор (0..33) — бу ерга фақат пуфак ва кўтарилаётган оддий гап тушади. Қатлам иловадагидек
-    // (саҳна бошланиши — [HomeCrowdCallProbe.origin]), [at] — кўринган вақт (ўсиш тартибида), ҳар бирида сурат.
+    // Пиксел: одамлар боши ~49 px дан пастда — юқори қаторларга (0..40) фақат кўтарилган ёзувлар тушади. Қатлам
+    // иловадагидек (саҳна бошланиши — зонддагидек, шрифт — Inter), [at] — кўринган вақт (ўсиш тартибида).
     const capture = ValueKey('call_capture');
-    Future<int> inkNow(WidgetTester t) async {
+    // `top` — 0..30 қаторлардаги, `ink` — 0..40 қаторлардаги бўялган пиксел; `cx` — уларнинг ўртача x и; `outside` —
+    // [box] дан ташқаридагилари (0..40).
+    Future<({int top, int ink, double cx, int outside})> inkNow(WidgetTester t, [Rect? box]) async {
       final boundary = t.renderObject<RenderRepaintBoundary>(find.byKey(capture));
       final image = (await t.runAsync(() => boundary.toImage()))!;
       final bytes = (await t.runAsync(() => image.toByteData()))!;
-      var n = 0;
-      for (var y = 0; y < 34; y++) {
+      var top = 0, ink = 0, outside = 0;
+      var sx = 0.0;
+      for (var y = 0; y < 41; y++) {
         for (var x = 0; x < image.width; x++) {
-          if (bytes.getUint8((y * image.width + x) * 4 + 3) > 0) n++;
+          if (bytes.getUint8((y * image.width + x) * 4 + 3) == 0) continue;
+          ink++;
+          sx += x + 0.5;
+          if (y < 31) top++;
+          if (box != null && !box.contains(Offset(x + 0.5, y + 0.5))) outside++;
         }
       }
       image.dispose();
-      return n;
+      return (top: top, ink: ink, cx: ink == 0 ? double.nan : sx / ink, outside: outside);
     }
 
     Widget overlay(
@@ -614,15 +814,18 @@ void main() {
             key: capture,
             child: SizedBox(
               width: 360,
-              child: HomeCardsCrowdOverlay(
-                key: UniqueKey(), // ҳар чақирувда — янги қатлам (вақт бошидан)
-                phrases: lines,
-                viewerName: name,
-                viewerGender: gender,
-                callTexts: texts('uz_Cyrl'),
-                child: const Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [SizedBox(height: 76), SizedBox(height: 10), SizedBox(height: 76)],
+              child: DefaultTextStyle(
+                style: const TextStyle(fontFamily: 'Inter'), // иловадагидек (зонд ҳам Inter билан ўлчайди)
+                child: HomeCardsCrowdOverlay(
+                  key: UniqueKey(), // ҳар чақирувда — янги қатлам (вақт бошидан)
+                  phrases: lines,
+                  viewerName: name,
+                  viewerGender: gender,
+                  callTexts: texts('uz_Cyrl'),
+                  child: const Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [SizedBox(height: 76), SizedBox(height: 10), SizedBox(height: 76)],
+                  ),
                 ),
               ),
             ),
@@ -632,80 +835,132 @@ void main() {
     Future<void> advance(WidgetTester t, double seconds) =>
         t.pump(Duration(microseconds: (seconds * 1e6).round()));
 
-    Future<List<int>> inkAbove(WidgetTester t, List<double> at,
-        {String name = 'Алишер', String gender = 'male', List<String> lines = const [], bool reduceMotion = false}) async {
+    Future<List<({int top, int ink, double cx, int outside})>> inkAbove(WidgetTester t, List<double> at,
+        {String name = 'Алишер',
+        String gender = 'male',
+        List<String> lines = const [],
+        bool reduceMotion = false,
+        List<Rect?>? boxes}) async {
       await t.pumpWidget(MaterialApp(
           home: Center(child: overlay(name: name, gender: gender, lines: lines, reduceMotion: reduceMotion))));
       await t.pump(); // биринчи tick — кўринган вақт 0
-      final out = <int>[];
+      final out = <({int top, int ink, double cx, int outside})>[];
       var now = 0.0;
-      for (final a in at) {
-        await advance(t, a - now);
-        now = a;
-        out.add(await inkNow(t));
+      for (var i = 0; i < at.length; i++) {
+        await advance(t, at[i] - now);
+        now = at[i];
+        out.add(await inkNow(t, boxes?[i]));
       }
       expect(t.takeException(), isNull);
       return out;
     }
 
-    final pr360 = HomeCrowdCallProbe(width: 360);
-    final talk360 = pr360.talk(pr360.origin + 60);
-    double since(double at) => at - pr360.origin; // кўринган вақт
+    // Зонд — шу виджет билан бир хил (360 px, Inter, ўша гаплар ва исм).
+    final probes360 = <String, HomeCrowdCallProbe>{};
+    HomeCrowdCallProbe probe360(String name, String gender, List<String> lines) =>
+        probes360.putIfAbsent('$name/$gender/${lines.length}', () {
+          return HomeCrowdCallProbe(
+              width: 360,
+              phrases: lines,
+              callLines: homeCrowdCallLines(name: name, gender: gender, texts: texts('uz_Cyrl')),
+              fontFamily: 'Inter');
+        });
+    Rect boxOf(HomeCrowdLine l) => Rect.fromCenter(center: Offset(l.x, l.y), width: l.width + 6, height: l.height + 6);
 
-    testWidgets('биринчи пуфак кўрингандан 1,0–1,5 с да; исм бўш / жинс номаълум / «ҳаракатни камайтириш» — йўқ',
-        (t) async {
-      final d = since(talk360.first.at);
-      expect(d, inInclusiveRange(1.0, 1.5));
-      final times = [d - 0.1, d + 0.25, d + 0.7, d + 1.5];
+    testWidgets('биринчи чақириш кўрингандан 1,0–1,5 с да — пуфаксиз: гаплар одамлар бошидан чиқиб кўтарилади, ўз одами '
+        'билан юради; исм бўш / жинс номаълум / «ҳаракатни камайтириш» — йўқ', (t) async {
+      late List<double> times;
       for (final (name, gender) in [('Алишер', 'male'), ('Малика', 'female')]) {
-        final ink = await inkAbove(t, times, name: name, gender: gender);
-        expect(ink[0], 0, reason: '$name: чақиригача пуфак йўқ');
+        final pr = probe360(name, gender, const []);
+        final c = pr.talk(pr.origin + 60).first;
+        expect(c.kind, 'call', reason: name);
+        final d = c.at - pr.origin;
+        expect(d, inInclusiveRange(1.0, 1.5));
+        // 3-гап кўтарилган икки пайт — ёзув кутилган жойда, атрофида ҳеч нарса (пуфак, соя, дум) йўқ.
+        final l3a = pr.lines(c.at + 3.0).singleWhere((l) => l.line == 2);
+        final l3b = pr.lines(c.at + 3.9).singleWhere((l) => l.line == 2);
+        times = [d - 0.1, d + 0.25, d + 0.6, d + 1.2, d + 3.0, d + 3.9];
+        final ink = await inkAbove(t, times,
+            name: name, gender: gender, boxes: [null, null, null, null, boxOf(l3a), boxOf(l3b)]);
+        expect(ink[0].ink, 0, reason: '$name: чақиригача ҳеч нарса');
         for (var i = 1; i < 4; i++) {
-          expect(ink[i], greaterThan(150), reason: '$name ${times[i]}');
+          // Аввалги пуфак шу қаторларда (24..46 px) эди; энди гап одамнинг бошидан чиқади.
+          expect(ink[i].top, 0, reason: '$name ${times[i]}: 1–3-гап ҳали бош олдида');
         }
+        for (final (i, l) in [(4, l3a), (5, l3b)]) {
+          expect(ink[i].ink, greaterThan(100), reason: '$name ${times[i]}: 3-гап кўтарилган');
+          expect(ink[i].outside, 0, reason: '$name ${times[i]}: ёзувдан бошқа ҳеч нарса йўқ');
+          expect(ink[i].cx, closeTo(l.x, 6), reason: '$name ${times[i]}: ўз одами устида');
+        }
+        // Одам юрди — ёзув ҳам шунча сурилди.
+        expect(ink[5].cx - ink[4].cx, closeTo(l3b.speakerX - l3a.speakerX, 2.5), reason: '$name: одам билан юради');
+        expect((l3b.speakerX - l3a.speakerX).abs(), greaterThan(8));
       }
-      expect(await inkAbove(t, times, name: ''), [0, 0, 0, 0], reason: 'исм йўқ');
-      expect(await inkAbove(t, times, gender: ''), [0, 0, 0, 0], reason: 'жинс номаълум');
-      expect(await inkAbove(t, times, reduceMotion: true), [0, 0, 0, 0]);
+      expect([for (final r in await inkAbove(t, times, name: '')) r.ink], everyElement(0), reason: 'исм йўқ');
+      expect([for (final r in await inkAbove(t, times, gender: '')) r.ink], everyElement(0), reason: 'жинс номаълум');
+      expect([for (final r in await inkAbove(t, times, reduceMotion: true)) r.ink], everyElement(0));
       expect(find.byKey(const ValueKey('home_crowd_overlay_paint')), findsNothing);
       await t.pumpWidget(const SizedBox());
     });
 
-    testWidgets('исм бор: ҳар бири олдингисидан кейин, оралиқларда ҳеч нарса; мос уч киши бўлмаса — оддий гап; '
-        'югурувчилар ҳам чақиради', (t) async {
-      final long = pr360.talk(pr360.origin + 1800);
+    testWidgets('исм бор: ҳар бири олдингисидан кейин, оралиқларда ҳеч нарса; мос уч киши бўлмаса — оддий гап (у ҳам ўз '
+        'одами устида, у билан юради)', (t) async {
+      final pr = probe360('Алишер', 'male', phrases);
+      double since(double at) => at - pr.origin; // кўринган вақт
+      final long = pr.talk(pr.origin + 1800).where((e) => e.kind != 'silent').toList();
       expect((long[0].kind, long[1].kind), ('call', 'phrase'));
       final fallback = [
         for (var i = 1; i < long.length; i++)
           if (long[i].kind == 'phrase' && long[i - 1].kind == 'phrase') long[i],
       ].first;
-      final runner = long.firstWhere((e) => e.kind == 'call' && e.dir > 0);
-      // (кўринган вақт, кутилган: 0 — ҳеч нарса, 1 — оддий гап, 2 — пуфак)
-      final checks = <(double, int)>{
+      // Оддий гап — икки пайтда: ўз одами устида, одам юрган сари ёзув ҳам сурилади (Супермаркет қаторидаги одам гапи —
+      // 2,2 с да ёзув 0..40 px қаторларда; пастки қатордагиники у ерга 3,4 с дан кейин етади).
+      final ph = long.firstWhere((e) => e.kind == 'phrase' && pr.lines(e.at + 2.2).single.row == 'top');
+      final pa = pr.lines(ph.at + 2.2).single, pb = pr.lines(ph.at + 3.0).single;
+      expect((pa.kind, pa.line), ('phrase', ph.phrase));
+      // (кўринган вақт, кутилган: 0 — ҳеч нарса, 1 — ёзув, 2 — ёзув шу ерда)
+      final checks = <(double, int, HomeCrowdLine?)>{
         for (final e in long.take(4)) ...[
-          (since(e.end + 1.0), 0), // оралиқ — гуруҳ жадвалидаги оддий гаплар ҳам чиқмайди
-          e.kind == 'call' ? (since(e.at + 0.25), 2) : (since(e.at + 2.2), 1),
+          (since(e.end + 1.0), 0, null), // оралиқ — гуруҳ жадвалидаги оддий гаплар ҳам чиқмайди
+          e.kind == 'call' ? (since(e.at + 3.0), 1, null) : (since(e.at + 3.6), 1, null),
         ],
-        (since(fallback.at + 2.2), 1),
-        (since(fallback.end + 1.0), 0),
-        (since(runner.at + 0.25), 2),
-        (since(runner.at + 1.4), 2),
+        (since(fallback.at + 3.6), 1, null),
+        (since(fallback.end + 1.0), 0, null),
+        (since(ph.at + 2.2), 2, pa),
+        (since(ph.at + 3.0), 2, pb),
       }.toList()
         ..sort((a, b) => a.$1.compareTo(b.$1));
-      final ink = await inkAbove(t, [for (final c in checks) c.$1], lines: phrases);
-      for (var i = 0; i < checks.length; i++) {
-        final (at, want) = checks[i];
-        expect(ink[i], switch (want) { 0 => 0, 1 => greaterThan(0), _ => greaterThan(150) }, reason: '$at → $want');
+      final at = <double>[], boxes = <Rect?>[];
+      for (final c in checks) {
+        if (at.isNotEmpty && (c.$1 - at.last).abs() < 1e-9) continue; // бир пайт икки марта бўлса
+        at.add(c.$1);
+        boxes.add(c.$3 == null ? null : boxOf(c.$3!));
       }
-      // Исм йўқ — аввалгидек гуруҳ жадвали бўйича (кўрингандан кейин бошланганлари).
-      final reg = pr360.regularPhrases(pr360.origin + 60).first;
-      final plain = await inkAbove(t, [since(reg.at + 2.2)], name: '', lines: phrases);
-      expect(plain.single, greaterThan(0));
+      final ink = await inkAbove(t, at, lines: phrases, boxes: boxes);
+      double? cxA, cxB;
+      for (final c in checks) {
+        final r = ink[at.indexWhere((a) => (a - c.$1).abs() < 1e-9)];
+        expect(r.ink, c.$2 == 0 ? 0 : greaterThan(0), reason: '${c.$1} → ${c.$2}');
+        if (c.$3 case final l?) {
+          expect(r.outside, 0, reason: '${c.$1}: фақат шу ёзув');
+          expect(r.cx, closeTo(l.x, 4), reason: '${c.$1}: ўз одами устида');
+          if (identical(l, pa)) cxA = r.cx;
+          if (identical(l, pb)) cxB = r.cx;
+        }
+      }
+      expect(cxB! - cxA!, closeTo(pb.speakerX - pa.speakerX, 2.5), reason: 'ёзув одам билан юради');
+      // Исм йўқ — оддий гаплар ўша режа билан (эга 2026-12-07): биринчиси кўрингандан 1 с дан, оралиқда ҳеч нарса.
+      final nn = HomeCrowdCallProbe(width: 360, phrases: phrases, fontFamily: 'Inter');
+      final q = nn.talk(nn.origin + 60).where((e) => e.kind == 'phrase').toList();
+      final plain = await inkAbove(t, [q[0].at - nn.origin + 3.6, q[0].end - nn.origin + 1.0, q[1].at - nn.origin + 3.6],
+          name: '', lines: phrases);
+      expect([for (final r in plain) r.ink > 0], [true, false, true]);
       await t.pumpWidget(const SizedBox());
     });
 
     testWidgets('TickerMode ўчса — тўхтайди, ёқилганда ўша жойидан давом этади; янги қатлам — яна бошидан', (t) async {
-      final d = since(talk360.first.at);
+      final pr = probe360('Алишер', 'male', const []);
+      final d = pr.talk(pr.origin + 60).first.at - pr.origin;
       final enabled = ValueNotifier(true);
       await t.pumpWidget(MaterialApp(
         home: Center(
@@ -718,28 +973,29 @@ void main() {
       ));
       await t.pump();
       await advance(t, d - 0.5);
-      expect(await inkNow(t), 0);
+      expect((await inkNow(t)).ink, 0);
       enabled.value = false; // бошқа таб / устида бошқа саҳифа
       await t.pump();
       await advance(t, 10);
-      expect(await inkNow(t), 0, reason: 'тўхтаган');
+      expect((await inkNow(t)).ink, 0, reason: 'тўхтаган');
       enabled.value = true;
       await t.pump();
       await t.pump(); // тикер қайта ёқилди — кўринган вақт d − 0,5 дан давом этади
       await advance(t, 0.4);
-      expect(await inkNow(t), 0, reason: 'кўринган вақт d − 0,1');
-      await advance(t, 0.35);
-      expect(await inkNow(t), greaterThan(150), reason: 'кўринган вақт d + 0,25 — биринчи чақириш');
+      expect((await inkNow(t)).ink, 0, reason: 'кўринган вақт d − 0,1');
+      await advance(t, 3.1);
+      expect((await inkNow(t)).ink, greaterThan(50), reason: 'кўринган вақт d + 3,0 — биринчи чақиришнинг 3-гапи');
       // Янги қатлам — яна 1 с да.
-      final again = await inkAbove(t, [d - 0.1, d + 0.25]);
-      expect(again[0], 0);
-      expect(again[1], greaterThan(150));
+      final again = await inkAbove(t, [d - 0.1, d + 3.0]);
+      expect(again[0].ink, 0);
+      expect(again[1].ink, greaterThan(50));
       await t.pumpWidget(const SizedBox());
     });
 
     // (Лениво қуриладиган рўйхатда узоқ скролл қилинса қатлам ўчирилади — қайтганда янги қатлам, яна 1 с дан.)
     testWidgets('скролл билан экрандан чиқса — тўхтайди, қайтганда ўша жойидан давом этади', (t) async {
-      final d = since(talk360.first.at);
+      final pr = probe360('Алишер', 'male', const []);
+      final d = pr.talk(pr.origin + 60).first.at - pr.origin;
       final scroll = ScrollController();
       await t.pumpWidget(MaterialApp(
         home: MediaQuery(
@@ -764,9 +1020,9 @@ void main() {
       await t.pump();
       await t.pump(); // тикер қайта ёқилди
       await advance(t, 0.4);
-      expect(await inkNow(t), 0, reason: 'кўринган вақт d − 0,1');
-      await advance(t, 0.35);
-      expect(await inkNow(t), greaterThan(150), reason: 'кўринган вақт d + 0,25 — биринчи чақириш');
+      expect((await inkNow(t)).ink, 0, reason: 'кўринган вақт d − 0,1');
+      await advance(t, 3.1);
+      expect((await inkNow(t)).ink, greaterThan(50), reason: 'кўринган вақт d + 3,0 — биринчи чақириш');
       await t.pumpWidget(const SizedBox());
       scroll.dispose();
     });

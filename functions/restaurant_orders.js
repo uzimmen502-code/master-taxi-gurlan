@@ -37,6 +37,7 @@
 'use strict';
 
 const crypto = require('crypto');
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 const geoHash = require('./geo_hash');
 const tariff = require('./restaurant_delivery_tariff');
 const localTaxi = require('./local_taxi');
@@ -2191,7 +2192,7 @@ function attachRestaurantOrders(exportsObj, deps) {
     return out;
   }
 
-  exportsObj.restaurantCourierSharePendingSweep = functions.pubsub
+  exportsObj.restaurantCourierSharePendingSweep = functions.runWith(fnCaps.scheduler()).pubsub
     .schedule('every 5 minutes')
     .timeZone('Asia/Tashkent')
     .onRun(async () => sweepCashShares());
@@ -2498,7 +2499,7 @@ function attachRestaurantOrders(exportsObj, deps) {
     return { scanned: snap.size, escalated, stale };
   }
 
-  exportsObj.escalateRestaurantDeliveryFailed = functions.pubsub
+  exportsObj.escalateRestaurantDeliveryFailed = functions.runWith(fnCaps.scheduler()).pubsub
     .schedule('every 1 minutes')
     .timeZone('Asia/Tashkent')
     .onRun(async () => escalateDeliveryFailed());
@@ -2915,7 +2916,7 @@ function attachRestaurantOrders(exportsObj, deps) {
     return { scanned: snap.size, cancelled };
   }
 
-  exportsObj.expireReturnedRestaurantOrders = functions.pubsub
+  exportsObj.expireReturnedRestaurantOrders = functions.runWith(fnCaps.scheduler()).pubsub
     .schedule('every 1 minutes')
     .timeZone('Asia/Tashkent')
     .onRun(async () => expireReturned());
@@ -2985,7 +2986,7 @@ function attachRestaurantOrders(exportsObj, deps) {
     return { deleted: snap.size };
   }
 
-  exportsObj.sweepRestaurantCourierLive = functions.pubsub
+  exportsObj.sweepRestaurantCourierLive = functions.runWith(fnCaps.scheduler()).pubsub
     .schedule('every 60 minutes')
     .timeZone('Asia/Tashkent')
     .onRun(async () => {
@@ -2994,7 +2995,7 @@ function attachRestaurantOrders(exportsObj, deps) {
       return null;
     });
 
-  exportsObj.expireUnacceptedRestaurantOrders = functions.pubsub
+  exportsObj.expireUnacceptedRestaurantOrders = functions.runWith(fnCaps.scheduler()).pubsub
     .schedule('every 1 minutes')
     .timeZone('Asia/Tashkent')
     .onRun(async () => expireUnaccepted());

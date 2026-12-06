@@ -35,6 +35,7 @@
 'use strict';
 
 const sm = require('./supermarket');
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 const h = require('./holiday');
 const { normalizeLang } = require('./notif_i18n');
 
@@ -412,7 +413,7 @@ function attachBirthdayPrompt(exportsObj, deps) {
   // Ҳар куни 08:00 дан 19:50 гача (Тошкент) ҳар 10 дақиқада давом — курсор тугаса `done`, қолганлари бўш ишлайди.
   // Ном: аввал birthdayPromptWeekly (deploy қилинмаган, 2026-11-28) → birthdayPromptDaily.
   exportsObj.birthdayPromptDaily = functions
-    .runWith({ timeoutSeconds: 540, memory: '512MB' })
+    .runWith(fnCaps.scheduler({ timeoutSeconds: 540, memory: '512MB' }))
     .pubsub.schedule(SCHEDULE)
     .timeZone('Asia/Tashkent')
     .onRun(() => runBirthdayPrompt());

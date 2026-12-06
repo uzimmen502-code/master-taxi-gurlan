@@ -24,6 +24,7 @@
 'use strict';
 
 const core = require('./account_deletion_core');
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 const settlementLedger = require('./settlement_ledger');
 const { createHider } = require('./account_deletion_hide');
 const { createContentSteps } = require('./account_deletion_content');
@@ -778,7 +779,7 @@ function attachAccountDeletion(exportsObj, deps) {
   exportsObj.adminSetAccountDeletionGate = functions.https.onCall(wrapAdmin(SUPER_ONLY,
     (actor, d) => svc.adminSetGate({ enabled: d.enabled, waitDays: d.waitDays, allow: d.allow, actor, reason: d.reason })));
 
-  exportsObj.onUserShellRevived = functions.firestore
+  exportsObj.onUserShellRevived = functions.runWith(fnCaps.trigger()).firestore
     .document('users/{userId}')
     .onUpdate(async (change) => {
       try {
@@ -793,7 +794,7 @@ function attachAccountDeletion(exportsObj, deps) {
     });
 
   exportsObj.executeAccountDeletions = functions
-    .runWith({ timeoutSeconds: 540, memory: '512MB' })
+    .runWith(fnCaps.scheduler({ timeoutSeconds: 540, memory: '512MB' }))
     .pubsub.schedule('every 60 minutes')
     .timeZone('Asia/Tashkent')
     .onRun(async () => {

@@ -13,6 +13,7 @@
  * Deploy бирлиги ўзгармаган — index.js require қилади.
  */
 const { onDocumentWritten } = require('firebase-functions/v2/firestore');
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 
 const BATCH_LIMIT = 450;
 const WARN_BEFORE_MS = 6 * 60 * 60 * 1000;
@@ -176,10 +177,10 @@ function createYukIntercity(deps) {
   function attachSearchIndex(exportsObj, searchDeps) {
     const { upsertSearchIndexEntry, deleteSearchIndexEntry } = searchDeps;
     exportsObj.onSearchIndexYukListingWrite = onDocumentWritten(
-      {
+      fnCaps.triggerV2({
         document: 'yuk_listings/{id}',
         region: 'europe-west1',
-      },
+      }),
       async (event) => {
         const id = event.params.id;
         const after = event.data && event.data.after;

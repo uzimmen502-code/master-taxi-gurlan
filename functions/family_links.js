@@ -23,6 +23,7 @@
 'use strict';
 
 const sm = require('./supermarket');
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 const inc = require('./incentives');
 const { normalizeLang } = require('./notif_i18n');
 
@@ -720,9 +721,9 @@ function attachFamilyLinks(exportsObj, deps) {
     return stat;
   }
 
-  exportsObj.familyInviteReminderEnroll = functions.firestore.document('users/{userId}').onCreate((snap, ctx) =>
+  exportsObj.familyInviteReminderEnroll = functions.runWith(fnCaps.trigger()).firestore.document('users/{userId}').onCreate((snap, ctx) =>
     enrollInviteReminder(ctx.params.userId, now()).catch((e) => log({ action: 'enrollInviteReminder', result: 'error', errorCode: 'ENROLL_FAILED', msg: String(e && e.message) })));
-  exportsObj.familyInviteRemindersDaily = functions.pubsub.schedule('0 11 * * *').timeZone('Asia/Tashkent').onRun(() => runInviteReminders(now()));
+  exportsObj.familyInviteRemindersDaily = functions.runWith(fnCaps.scheduler()).pubsub.schedule('0 11 * * *').timeZone('Asia/Tashkent').onRun(() => runInviteReminders(now()));
 
   return { grantFamilyBonus, enrollInviteReminder, runInviteReminders };
 }

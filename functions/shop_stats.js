@@ -31,6 +31,7 @@
  */
 
 const crypto = require('crypto');
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 
 const STATS = 'shop_stats';
 const SEEN = 'shop_stats_seen';
@@ -198,7 +199,7 @@ function attachShopStats(exportsObj, deps) {
 
   /** Такрор белгилари 3 кундан кейин ўчирилади (харидор изи сақланмасин). */
   exportsObj.shopStatsSeenCleanup = functions
-    .runWith({ timeoutSeconds: 300, memory: '256MB' })
+    .runWith(fnCaps.scheduler({ timeoutSeconds: 300, memory: '256MB' }))
     .pubsub.schedule('40 3 * * *')
     .timeZone('Asia/Tashkent')
     .onRun(async () => {

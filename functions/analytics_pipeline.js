@@ -10,6 +10,7 @@
  * users.lastActiveAt >= periodStart.
  */
 'use strict';
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 
 const JOB_ID = 'historical_v1';
 const PAGE = 400;
@@ -277,7 +278,7 @@ function attachAnalyticsPipeline(exports, deps) {
     });
 
   exports.analyticsDailyRollup = functions
-    .runWith({ timeoutSeconds: 540, memory: '1GB' })
+    .runWith(fnCaps.scheduler({ timeoutSeconds: 540, memory: '1GB' }))
     .pubsub.schedule('10 0 * * *')
     .timeZone('Asia/Tashkent')
     .onRun(async () => {

@@ -31,6 +31,7 @@
 'use strict';
 
 const crypto = require('crypto');
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 const settlementLedger = require('./settlement_ledger');
 const { personKeyOf, stageAllows } = require('./family_links');
 const { normalizeLang } = require('./notif_i18n');
@@ -1362,7 +1363,7 @@ function attachSplashAds(exportsObj, deps) {
     return { scanned, activated };
   }
 
-  exportsObj.splashAdsAutoRejectStale = functions.pubsub
+  exportsObj.splashAdsAutoRejectStale = functions.runWith(fnCaps.scheduler()).pubsub
     .schedule('every 60 minutes').timeZone('Asia/Tashkent')
     .onRun(async () => {
       const res = await runAutoReject(Date.now());
@@ -1463,7 +1464,7 @@ function attachSplashAds(exportsObj, deps) {
     }
     return { scanned, expired, pages };
   }
-  exportsObj.splashAdsExpireDaily = functions.pubsub
+  exportsObj.splashAdsExpireDaily = functions.runWith(fnCaps.scheduler()).pubsub
     .schedule('every day 00:20').timeZone('Asia/Tashkent')
     .onRun(async () => {
       const res = await runExpire(Date.now());

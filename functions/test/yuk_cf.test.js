@@ -130,6 +130,7 @@ async function testLocalDemoBackfill() {
   await wipe('yuk_local_drivers');
   const exp = {};
   const fakeFunctions = {
+    runWith() { return this; }, // fnCaps.scheduler() — maxInstances (2026-12-06)
     pubsub: {
       schedule() {
         return {

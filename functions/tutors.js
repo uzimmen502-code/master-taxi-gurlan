@@ -27,6 +27,7 @@
 'use strict';
 
 const sellerTg = require('./seller_tg_channel');
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 const { personKeyOf, dayKeyOf } = require('./family_links');
 
 const MODULE = 'tutors';
@@ -708,7 +709,7 @@ function attachTutors(exportsObj, deps) {
     }
     return { due: snap.size, ok, failed };
   }
-  exportsObj.tutorsTgRefresh = functions.pubsub
+  exportsObj.tutorsTgRefresh = functions.runWith(fnCaps.scheduler()).pubsub
     .schedule('every day 04:30').timeZone('Asia/Tashkent')
     .onRun(async () => {
       const started = Date.now();

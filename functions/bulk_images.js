@@ -33,6 +33,7 @@
 'use strict';
 
 const crypto = require('crypto');
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 const B = require('./bulk_images_rules');
 const R = require('./wholesale_import_rules');
 const IMG = require('./wholesale_import_images');
@@ -480,7 +481,7 @@ function attachBulkImages(exportsObj, deps) {
     return { found: paths.length, deleted };
   }
   exportsObj.cleanupImportStaging = functions
-    .runWith({ timeoutSeconds: 300, memory: '256MB' })
+    .runWith(fnCaps.scheduler({ timeoutSeconds: 300, memory: '256MB' }))
     .pubsub.schedule('40 4 * * *')
     .timeZone('Asia/Tashkent')
     .onRun(() => cleanupStaging());

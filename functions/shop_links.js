@@ -26,6 +26,7 @@
  */
 
 const crypto = require('crypto');
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 const page = require('./tv_clip_page');
 
 const SHOPS = 'tv_shops';
@@ -381,7 +382,7 @@ function attachShopLinks(exportsObj, deps) {
 
   /** `/s/<publicId>` (hosting rewrite) — сервер HTML. */
   exportsObj.shopPage = functions
-    .runWith({ memory: '256MB', timeoutSeconds: 30 })
+    .runWith(fnCaps.http({ memory: '256MB', timeoutSeconds: 30 }))
     .https.onRequest(async (req, res) => {
       const started = Date.now();
       const lang = langOf(req.get && req.get('accept-language'));

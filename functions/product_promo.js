@@ -25,6 +25,7 @@
 'use strict';
 
 const { normalizeLang, langOfPhone } = require('./notif_i18n');
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 
 const MODULE = 'product_promo';
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -452,7 +453,7 @@ function attachProductPromo(exportsObj, deps) {
   }
 
   function promoTrigger(collection, name) {
-    return functions.firestore.document(`${collection}/{docId}`).onWrite(async (change, context) => {
+    return functions.runWith(fnCaps.trigger()).firestore.document(`${collection}/{docId}`).onWrite(async (change, context) => {
       if (!change.after.exists) return null;
       const started = Date.now();
       const docId = context.params.docId;
@@ -487,7 +488,7 @@ function attachProductPromo(exportsObj, deps) {
   exportsObj.onWholesaleProductPromoWrite = promoTrigger('wholesale_products', 'onWholesaleProductPromoWrite');
   exportsObj.onPlatformProductPromoWrite = promoTrigger('platform_products', 'onPlatformProductPromoWrite');
 
-  exportsObj.onWholesaleStockBadge = functions.firestore.document('wholesale_stock/{productId}').onWrite(async (change, context) => {
+  exportsObj.onWholesaleStockBadge = functions.runWith(fnCaps.trigger()).firestore.document('wholesale_stock/{productId}').onWrite(async (change, context) => {
     const id = context.params.productId;
     const ref = db.collection('wholesale_products').doc(id);
     const p = await ref.get();
@@ -663,7 +664,7 @@ function attachProductPromo(exportsObj, deps) {
   }
 
   exportsObj.productPromoExpirySweep = functions
-    .runWith({ timeoutSeconds: 540 })
+    .runWith(fnCaps.scheduler({ timeoutSeconds: 540 }))
     .pubsub.schedule('every 15 minutes')
     .onRun(async () => {
       const started = Date.now();

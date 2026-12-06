@@ -24,6 +24,7 @@
  */
 'use strict';
 const ledger = require('./settlement_ledger');
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 
 const REPORT_COLLECTION = 'ledger_reconcile_runs';
 /** I-3 базавий сана: `tools/settlement_opening_balances.js` (opening:{uid}) ишга тушган пайт. */
@@ -397,7 +398,7 @@ function attachWalletInvariants(exportsObj, { functions, db, admin, notifyUserIn
     return res;
   };
   exportsObj.walletInvariantDailyCheck = functions
-    .runWith({ timeoutSeconds: 540, memory: '512MB' })
+    .runWith(fnCaps.scheduler({ timeoutSeconds: 540, memory: '512MB' }))
     .pubsub.schedule('0 4 * * *')
     .timeZone('Asia/Tashkent')
     .onRun(async () => {

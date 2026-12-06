@@ -32,6 +32,7 @@
  *    Xatolar: CHAT_ID_INVALID, ARCHIVED_INVALID, CHAT_NOT_FOUND, ARCHIVE_FAILED.
  */
 'use strict';
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 
 const ADMIN_AUDIT = 'admin_audit';
 const MAX_REASON = 300;
@@ -188,7 +189,7 @@ function attachAdminRetractArchive(exportsObj, deps) {
   }
 
   exportsObj.purgeRetractedAdminNews = functions
-    .runWith({ timeoutSeconds: 300, memory: '256MB' })
+    .runWith(fnCaps.scheduler({ timeoutSeconds: 300, memory: '256MB' }))
     .pubsub.schedule('30 3 * * *')
     .timeZone('Asia/Tashkent')
     .onRun(async () => {

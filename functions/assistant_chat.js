@@ -1,4 +1,5 @@
 'use strict';
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 
 /**
  * «AVA ёрдамчиси» — илова ичидаги AI чат (В-1, OpenAI API орқали).
@@ -656,11 +657,11 @@ function attachAssistant(exportsObj, deps) {
   // хотира (ҳар N-чи фойдаланувчи хабарида). Фойдаланувчи кутмайди.
   // ---------------------------------------------------------------------
   exportsObj.onAssistantMessageCreated = functions
-    .runWith({
+    .runWith(fnCaps.trigger({
       timeoutSeconds: 60,
       memory: '256MB',
       secrets: ['OPENAI_API_KEY'],
-    })
+    }))
     .firestore
     .document('users/{uid}/assistant_conversations/{convId}/assistant_messages/{msgId}')
     .onCreate(async (snap, ctx) => {

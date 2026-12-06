@@ -1,5 +1,6 @@
 const functions = require('firebase-functions');
 const admin = require('firebase-admin');
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 const axios = require('axios');
 const crypto = require('crypto');
 admin.initializeApp();
@@ -1382,7 +1383,7 @@ async function notifyCouriersOrderReady(orderId, order) {
 }
 
 // Буюртма статуси ўзгарганда
-exports.onOrderUpdate = functions.firestore
+exports.onOrderUpdate = functions.runWith(fnCaps.trigger()).firestore
   .document('orders/{orderId}')
   .onUpdate(async (change, context) => {
     const before = change.before.data();
@@ -1558,7 +1559,7 @@ function formatOrderReceiptBody(order) {
 }
 
 // Янги буюртма — админ FCM + мижоз «Буюртма» чеки
-exports.onOrderCreate = functions.firestore
+exports.onOrderCreate = functions.runWith(fnCaps.trigger()).firestore
   .document('orders/{orderId}')
   .onCreate(async (snap) => {
     const order = snap.data() || {};
@@ -1747,7 +1748,7 @@ function tsChanged(a, b) {
 
 // Эълон модерацияси — статус ўзгарса муаллифга хабар
 // Jobs: authorPhone; Onlayn BOZOR (cheap_product): ownerId
-exports.onAdUpdate = functions.firestore
+exports.onAdUpdate = functions.runWith(fnCaps.trigger()).firestore
   .document('ads/{adId}')
   .onUpdate(async (change) => {
     const before = change.before.data() || {};
@@ -1947,7 +1948,7 @@ exports.onAdUpdate = functions.firestore
   });
 
 // Сотиш таклифи — админ кўрилди
-exports.onSellSubmissionUpdate = functions.firestore
+exports.onSellSubmissionUpdate = functions.runWith(fnCaps.trigger()).firestore
   .document('sell_submissions/{submissionId}')
   .onUpdate(async (change) => {
     const before = change.before.data() || {};
@@ -2031,7 +2032,7 @@ exports.onSellSubmissionUpdate = functions.firestore
   });
 
 // Туғилган кун / қурилма сўрови — тасдиқ ёки рад
-exports.onBirthDateRequestUpdate = functions.firestore
+exports.onBirthDateRequestUpdate = functions.runWith(fnCaps.trigger()).firestore
   .document('birthdate_change_requests/{requestId}')
   .onUpdate(async (change) => {
     const before = change.before.data() || {};
@@ -2060,7 +2061,7 @@ exports.onBirthDateRequestUpdate = functions.firestore
     return null;
   });
 
-exports.onDeviceChangeRequestUpdate = functions.firestore
+exports.onDeviceChangeRequestUpdate = functions.runWith(fnCaps.trigger()).firestore
   .document('device_change_requests/{requestId}')
   .onUpdate(async (change) => {
     const before = change.before.data() || {};
@@ -2101,7 +2102,7 @@ function logCourierPushFailed(action, routeId, e) {
 }
 
 // ─── Yangi yetkazib berish reysi → kuryer(ga) push ───────────────────────────
-exports.onDeliveryRouteCreate = functions.firestore
+exports.onDeliveryRouteCreate = functions.runWith(fnCaps.trigger()).firestore
   .document('delivery_routes/{routeId}')
   .onCreate(async (snap) => {
     const route = snap.data() || {};
@@ -2154,7 +2155,7 @@ exports.onDeliveryRouteCreate = functions.firestore
   });
 
 // Kuryer keyinroq tayinlanganda notification (onUpdate trigger)
-exports.onDeliveryRouteAssign = functions.firestore
+exports.onDeliveryRouteAssign = functions.runWith(fnCaps.trigger()).firestore
   .document('delivery_routes/{routeId}')
   .onUpdate(async (change) => {
     const before = change.before.data() || {};
@@ -2187,7 +2188,7 @@ exports.onDeliveryRouteAssign = functions.firestore
   });
 
 // ─── Marshrut pending trip → haydovchiga high-priority FCM ───────────────────
-exports.onMarshrutTripCreate = functions.firestore
+exports.onMarshrutTripCreate = functions.runWith(fnCaps.trigger()).firestore
   .document('trips/{tripId}')
   .onCreate(async (snap) => {
     const trip = snap.data() || {};
@@ -2253,7 +2254,7 @@ exports.onMarshrutTripCreate = functions.firestore
   });
 
 // Такси статуси ўзгарганда
-exports.onTripUpdate = functions.firestore
+exports.onTripUpdate = functions.runWith(fnCaps.trigger()).firestore
   .document('trips/{tripId}')
   .onUpdate(async (change) => {
     const before = change.before.data();
@@ -2504,7 +2505,7 @@ async function markSupportChatAwaiting(chatId, awaiting, msgTime) {
   });
 }
 
-exports.onSupportChatMessageCreate = functions.firestore
+exports.onSupportChatMessageCreate = functions.runWith(fnCaps.trigger()).firestore
   .document('support_chats/{chatId}/messages/{messageId}')
   .onCreate(async (snap, context) => {
     const data = snap.data() || {};
@@ -2564,7 +2565,7 @@ exports.onSupportChatMessageCreate = functions.firestore
   });
 
 // 1-марта рўйхатдан ўтган мижозларга 3 кун давомида кунлик промо-хабар
-exports.sendDailyOnboardingPromo = functions.pubsub
+exports.sendDailyOnboardingPromo = functions.runWith(fnCaps.scheduler()).pubsub
   .schedule('0 10 * * *') // ҳар куни 10:00
   .timeZone('Asia/Tashkent')
   .onRun(async () => {
@@ -5853,7 +5854,7 @@ async function postCourierFieldCash(orderId) {
 }
 
 /** R1: yiqilgan `courier_field_cash` postlarini qayta uradi (har 5 daqiqa). */
-exports.courierCashPendingSweep = functions.pubsub
+exports.courierCashPendingSweep = functions.runWith(fnCaps.scheduler()).pubsub
   .schedule('every 5 minutes')
   .onRun(async () => {
     const cutoff = admin.firestore.Timestamp.fromMillis(Date.now() - 60 * 1000);
@@ -6167,7 +6168,7 @@ async function sendAnomalyTelegramMessage(text) {
 }
 
 /** wallet_ledger яратилганда катта сумма — risk_events + Telegram. */
-exports.detectAnomaly = functions.firestore
+exports.detectAnomaly = functions.runWith(fnCaps.trigger()).firestore
   .document('users/{userId}/wallet_ledger/{ledgerId}')
   .onCreate(async (snap, context) => {
     const data = snap.data() || {};
@@ -7535,14 +7536,14 @@ exports.requestPendingCode = retiredAuthEndpoint('requestPendingCode');
 exports.getPendingCodeStatus = retiredAuthEndpoint('getPendingCodeStatus');
 exports.verifyPendingCodeAndRegister = retiredAuthEndpoint('verifyPendingCodeAndRegister');
 
-exports.autoApprovePendingCode = functions.firestore
+exports.autoApprovePendingCode = functions.runWith(fnCaps.trigger()).firestore
   .document('pending_codes/{phone}')
   .onCreate(async () => {
     console.warn(JSON.stringify({ action: 'retired_trigger', name: 'autoApprovePendingCode' }));
     return null;
   });
 
-exports.autoApprovePendingCodeOnUpdate = functions.firestore
+exports.autoApprovePendingCodeOnUpdate = functions.runWith(fnCaps.trigger()).firestore
   .document('pending_codes/{phone}')
   .onUpdate(async () => {
     console.warn(JSON.stringify({ action: 'retired_trigger', name: 'autoApprovePendingCodeOnUpdate' }));
@@ -11657,7 +11658,7 @@ async function _notifyAdmins(report) {
 }
 
 /// Ҳар куни Asia/Tashkent соат 20:00 да ишга тушади.
-exports.dailyReport20 = functions.pubsub
+exports.dailyReport20 = functions.runWith(fnCaps.scheduler()).pubsub
   .schedule('0 20 * * *')
   .timeZone('Asia/Tashkent')
   .onRun(async () => {
@@ -11705,7 +11706,7 @@ async function _resetCollectionSoldToday(colName) {
 }
 
 /// Ҳар кун ярим тунда soldToday нулга; ochiq unpaid buyurtma rezervini qayta qo‘yadi.
-exports.resetDailySoldStock = functions.pubsub
+exports.resetDailySoldStock = functions.runWith(fnCaps.scheduler()).pubsub
   .schedule('0 0 * * *')
   .timeZone('Asia/Tashkent')
   .onRun(async () => {
@@ -11771,7 +11772,7 @@ exports.adminResetItemSoldToday = functions.https.onCall(async (data, context) =
 });
 
 // ─── P1-2: Heartbeat crash cleanup (drivers + couriers) ───────────────────────
-exports.cleanupStaleDrivers = functions.pubsub
+exports.cleanupStaleDrivers = functions.runWith(fnCaps.scheduler()).pubsub
   .schedule('every 2 minutes')
   .onRun(async () => {
     const cutoff = admin.firestore.Timestamp.fromMillis(
@@ -11949,7 +11950,7 @@ async function notifyIntercityPassengersSeatsChanged(driverId, oldSeats, newSeat
   if (writes > 0) await batch.commit();
 }
 
-exports.onIntercityDriverUpdate = functions.firestore
+exports.onIntercityDriverUpdate = functions.runWith(fnCaps.trigger()).firestore
   .document('intercity_drivers/{driverId}')
   .onUpdate(async (change) => {
     const before = change.before.data() || {};
@@ -11967,7 +11968,7 @@ exports.onIntercityDriverUpdate = functions.firestore
   });
 
 // createBooking — client transaction; gender stats sync on new booking
-exports.onIntercityBookingCreated = functions.firestore
+exports.onIntercityBookingCreated = functions.runWith(fnCaps.trigger()).firestore
   .document('intercity_bookings/{bookingId}')
   .onCreate(async (snap) => {
     const driverId = snap.data()?.driverId;
@@ -11976,7 +11977,7 @@ exports.onIntercityBookingCreated = functions.firestore
   });
 
 // cancelBooking / acceptBooking — status → cancelled or pending → confirmed
-exports.onIntercityBookingUpdated = functions.firestore
+exports.onIntercityBookingUpdated = functions.runWith(fnCaps.trigger()).firestore
   .document('intercity_bookings/{bookingId}')
   .onUpdate(async (change) => {
     const before = change.before.data() || {};
@@ -11997,7 +11998,7 @@ exports.onIntercityBookingUpdated = functions.firestore
     return null;
   });
 
-exports.onIntercityBookingCancelled = functions.firestore
+exports.onIntercityBookingCancelled = functions.runWith(fnCaps.trigger()).firestore
     .document('intercity_bookings/{bookingId}')
     .onUpdate(async (change, context) => {
       const before = change.before.data() || {};
@@ -12606,7 +12607,7 @@ exports.updateIntercityDriverRating = functions.https.onCall(async (data, contex
   return out;
 });
 
-exports.onIntercityPickupUpdated = functions.firestore
+exports.onIntercityPickupUpdated = functions.runWith(fnCaps.trigger()).firestore
   .document('intercity_bookings/{bookingId}')
   .onUpdate(async (change, context) => {
     const before = change.before.data() || {};
@@ -12817,7 +12818,7 @@ async function deliverAdminNewsPush(docRef, d) {
 
 // Админ қўлда ёзган хабар — FCM (notifyUserInApp / буюртма триггерлари алohida).
 exports.onAdminNewsCreate = functions
-  .runWith({ timeoutSeconds: 300, memory: '512MB' })
+  .runWith(fnCaps.trigger({ timeoutSeconds: 300, memory: '512MB' }))
   .firestore
   .document('admin_news/{newsId}')
   .onCreate(async (snap) => {
@@ -12847,7 +12848,7 @@ exports.onAdminNewsCreate = functions
 
 /** Админ «Push qayta yuborish» — pushResendAt ўзгарса қайта FCM. */
 exports.onAdminNewsUpdate = functions
-  .runWith({ timeoutSeconds: 300, memory: '512MB' })
+  .runWith(fnCaps.trigger({ timeoutSeconds: 300, memory: '512MB' }))
   .firestore
   .document('admin_news/{newsId}')
   .onUpdate(async (change) => {
@@ -12864,7 +12865,7 @@ exports.onAdminNewsUpdate = functions
     return null;
   });
 
-exports.onNotificationCreate = functions.firestore
+exports.onNotificationCreate = functions.runWith(fnCaps.trigger()).firestore
   .document('notifications/{notificationId}')
   .onCreate(async (snap) => {
     const data = snap.data() || {};
@@ -13072,7 +13073,7 @@ async function closeMarshrutPendingOffer(tripRef, outcome) {
 
 // ─── Trip + Booking TTL cleanup ───────────────────────────────────────────────
 // Har 1 daqiqada: muddati o'tgan pending/searching trips va intercity bronlarni yopish
-exports.expirePendingTrips = functions.pubsub
+exports.expirePendingTrips = functions.runWith(fnCaps.scheduler()).pubsub
   .schedule('every 1 minutes')
   .onRun(async () => {
     const now = admin.firestore.Timestamp.now();
@@ -13248,7 +13249,7 @@ const AVA_PLAY_URL =
     'https://play.google.com/store/apps/details?id=uz.ava.gurlan';
 
 exports.clipPage = functions
-  .runWith({memory: '256MB', timeoutSeconds: 30})
+  .runWith(fnCaps.http({memory: '256MB', timeoutSeconds: 30}))
   .https.onRequest(async (req, res) => {
     // `/clip/abc123` yoki `/clip/abc123/` → 'abc123'
     const raw = String(req.path || '').replace(/^\/+|\/+$/g, '');
@@ -13329,7 +13330,7 @@ require('./shop_stats').attachShopStats(exports, { functions, db, admin, callerP
 const evStaticMapQuery = require('./ev_static_map');
 
 exports.evStaticMap = functions
-  .runWith({
+  .runWith(fnCaps.http({
     memory: '256MB',
     timeoutSeconds: 20,
     // Secret Manager'дан. Илгари `functions/.env` орқали ОЧИҚ МАТНДА
@@ -13337,7 +13338,7 @@ exports.evStaticMap = functions
     // ўқиш ҳуқуқи бор ҳар ким ва ҳар қандай `gcloud functions describe`
     // чиқиши калитни кўрарди.
     secrets: ['MAPS_STATIC_KEY'],
-  })
+  }))
   .https.onRequest(async (req, res) => {
     // Rasm `<img>` kabi olinadi — CORS ochiq bo'lsin (web admin uchun ham).
     res.set('Access-Control-Allow-Origin', '*');
@@ -13439,7 +13440,7 @@ exports.getDirections = functions
   });
 
 // Auto-offline: marshrut haydovchi lastSeenAt > 3 daqiqa bo'lsa
-exports.marshrutDriverAutoOffline = functions.pubsub
+exports.marshrutDriverAutoOffline = functions.runWith(fnCaps.scheduler()).pubsub
   .schedule('every 2 minutes')
   .onRun(async () => {
     try {
@@ -13931,13 +13932,13 @@ exports.adminSetMarshrutRoutePrice = functions.https.onCall(
 const {onObjectFinalized} = require('firebase-functions/v2/storage');
 
 exports.transcodeEntertainmentVideo = onObjectFinalized(
-    {
+    fnCaps.heavyV2({
       bucket: 'master-taxi-gurlan.firebasestorage.app',
       region: 'us-central1',
       memory: '4GiB',
       timeoutSeconds: 540,
       cpu: 2,
-    },
+    }),
     async (event) => {
       const object = event.data;
       const name = object.name || '';
@@ -15033,7 +15034,7 @@ const {
 // манбада ҳам timeout'га тушиб, клип `processingStatus: 'error'` билан
 // лентадан тушиб қолмаслиги учун. Хотира 4GiB'да қолади — у ҳеч қачон
 // чегара бўлмаган (ffmpeg бу ўлчамларда жуда кам хотира ейди).
-const TV_CLIP_TRANSCODE_V2_OPTS = {
+const TV_CLIP_TRANSCODE_V2_OPTS = fnCaps.heavyV2({
   document: 'tv_clips/{clipId}',
   region: 'us-central1',
   memory: '4GiB',
@@ -15052,7 +15053,7 @@ const TV_CLIP_TRANSCODE_V2_OPTS = {
     'R2_SECRET_ACCESS_KEY',
     'CLOUDFLARE_API_TOKEN',
   ],
-};
+});
 
 // Клип ўчирилганда R2'дан ҳам ўчириш ва Cloudflare edge кэшини тозалаш
 // керак — шунинг учун ўчириш триггерларига ҳам ўша калитлар, устига
@@ -15173,7 +15174,7 @@ exports.onTvClipBackfillRequested = onDocumentUpdated(
 // Модератор «Блоклаш» босганда (сабаб билан) — эгасига сабабини кўрсатиб
 // in-app хабар. Реклама (`category == 'ad'`) бу йўлдан ўтмайди — у ҳеч
 // қачон модерацияга тушмайди (🔴1/3 қарори), шунинг учун бу ерга кирмайди.
-exports.onTvClipRejected = functions.firestore
+exports.onTvClipRejected = functions.runWith(fnCaps.trigger()).firestore
     .document('tv_clips/{clipId}')
     .onUpdate(async (change) => {
       const before = change.before.data() || {};
@@ -15205,7 +15206,7 @@ exports.onTvClipRejected = functions.firestore
 // видео ресторан/эълон саҳифасида тасодифан пайдо бўларди. Қоида соф
 // функцияда (`tv_clip_moderation.js`) — реклама ва авто-тасдиқ (клип
 // дарҳол `active` яратилади, ўтиш йўқ) хабар олмайди.
-exports.onTvClipApproved = functions.firestore
+exports.onTvClipApproved = functions.runWith(fnCaps.trigger()).firestore
     .document('tv_clips/{clipId}')
     .onUpdate(async (change) => {
       const before = change.before.data() || {};
@@ -15244,7 +15245,7 @@ exports.onTvClipApproved = functions.firestore
 // муддати тугади) ўшандан ўтади, шунда улар ҳеч қачон бир-биридан
 // фарқ қилиб кетмайди.
 exports.onTvClipDeleted = functions
-    .runWith({secrets: TV_CLIP_DELETE_SECRETS})
+    .runWith(fnCaps.trigger({secrets: TV_CLIP_DELETE_SECRETS}))
     .firestore
     .document('tv_clips/{clipId}')
     .onDelete(async (snap) => {
@@ -15547,11 +15548,11 @@ async function deleteTvClipMedia(clipId, data) {
 const TV_FEED_SECRETS = ['R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY'];
 
 exports.buildTvFeedJson = functions
-  .runWith({
+  .runWith(fnCaps.scheduler({
     timeoutSeconds: 300,
     memory: '512MB',
     secrets: TV_FEED_SECRETS,
-  })
+  }))
   .pubsub
   .schedule('every 5 minutes')
   .onRun(async () => {
@@ -15644,7 +15645,7 @@ exports.buildTvFeedJson = functions
 // оширади (`firestore.rules` бунга ҳали рухсат беради). Зарари йўқ —
 // кейинги тунги юриш қийматни тўғрисига қайтаради.
 exports.reconcileTvProfileViews = functions
-  .runWith({timeoutSeconds: 540, memory: '512MB'})
+  .runWith(fnCaps.scheduler({timeoutSeconds: 540, memory: '512MB'}))
   .pubsub
   .schedule('every day 03:30')
   .timeZone('Asia/Tashkent')
@@ -15725,7 +15726,7 @@ exports.reconcileTvProfileViews = functions
   });
 
 exports.expireTvContent = functions
-  .runWith({secrets: TV_CLIP_DELETE_SECRETS})
+  .runWith(fnCaps.scheduler({secrets: TV_CLIP_DELETE_SECRETS}))
   .pubsub
   .schedule('every 15 minutes')
   .onRun(async () => {
@@ -16215,7 +16216,7 @@ exports.renewTvAd = functions.https.onCall(async (data, context) => {
 // суриш (кунига ≤ 4 марта). Мантиқ — `intercity_auto_shift.js`. Эски версия
 // ҳеч ким ёзмайдиган `intercity_drivers.departureTime` ни ўқирди (ишламасди).
 exports.autoUpdateDepartureTime =
-    functions.pubsub
+    functions.runWith(fnCaps.scheduler()).pubsub
         .schedule('every 1 minutes')
         .onRun(async () => {
           const stats = await runAutoShift({ db, admin });
@@ -16231,7 +16232,7 @@ exports.autoUpdateDepartureTime =
 // reservedAt'дан 60+ сония ўтган reserved трипларни "searching"'га
 // қайтаради (бошқа ҳайдовчилар яна кўра олиши учун).
 // ─────────────────────────────────────────────────────────────────────
-exports.releaseStaleReservations = functions.pubsub
+exports.releaseStaleReservations = functions.runWith(fnCaps.scheduler()).pubsub
   .schedule('every 1 minutes')
   .timeZone('Asia/Tashkent')
   .onRun(async () => {
@@ -17355,7 +17356,7 @@ exports.submitDeferredSettlement = functions.https.onCall(async (data, context) 
 });
 
 // Muddati o'tgan deferred qarzlarni (manfiy float) belgilaydi — finance ko'rishi uchun.
-exports.settlementDeferredWatch = functions.pubsub
+exports.settlementDeferredWatch = functions.runWith(fnCaps.scheduler()).pubsub
     .schedule('every 6 hours')
     .timeZone('Asia/Tashkent')
     .onRun(async () => {
@@ -17541,7 +17542,7 @@ exports.setDatingAgePreference = functions.https.onCall(async (data, context) =>
  * Yozuv faqat `status == 'approved' && active != false` bo'lganda turadi;
  * pauza, rad etish, blok yoki profil o'chirilganda — o'chiriladi.
  */
-exports.onDatingProfileWriteSyncPublic = functions.firestore
+exports.onDatingProfileWriteSyncPublic = functions.runWith(fnCaps.trigger()).firestore
   .document('dating_profiles/{uid}')
   .onWrite(async (change, context) => {
     const uid = context.params.uid;
@@ -17938,10 +17939,10 @@ function breadProductToSearchEntry(id, d) {
 const {onDocumentWritten} = require('firebase-functions/v2/firestore');
 
 exports.onSearchIndexPlatformProductWrite = onDocumentWritten(
-  {
+  fnCaps.triggerV2({
     document: 'platform_products/{id}',
     region: 'europe-west1',
-  },
+  }),
   async (event) => {
     const id = event.params.id;
     const after = event.data && event.data.after;
@@ -17955,10 +17956,10 @@ exports.onSearchIndexPlatformProductWrite = onDocumentWritten(
 );
 
 exports.onSearchIndexAdWrite = onDocumentWritten(
-  {
+  fnCaps.triggerV2({
     document: 'ads/{adId}',
     region: 'europe-west1',
-  },
+  }),
   async (event) => {
     const id = event.params.adId;
     const after = event.data && event.data.after;
@@ -17980,10 +17981,10 @@ exports.onSearchIndexAdWrite = onDocumentWritten(
 );
 
 exports.onSearchIndexBreadProductWrite = onDocumentWritten(
-  {
+  fnCaps.triggerV2({
     document: 'bread_products/{id}',
     region: 'europe-west1',
-  },
+  }),
   async (event) => {
     const id = event.params.id;
     const after = event.data && event.data.after;
@@ -18936,7 +18937,7 @@ async function deleteRelativePersonDocAdmin(ownerUid, personId) {
 
 /// relatives/people o'zgarsa — global tree_persons'ni sinxron tutadi.
 /// Merge bo'lgan tugunlar uchun redirect orqali omon qolgan tugunga yoziladi.
-exports.onRelativePersonWrite = functions.firestore
+exports.onRelativePersonWrite = functions.runWith(fnCaps.trigger()).firestore
   .document('relatives/{uid}/people/{pid}')
   .onWrite(async (change, context) => {
     const uid = context.params.uid;
@@ -19002,7 +19003,7 @@ exports.onRelativePersonWrite = functions.firestore
   });
 
 /// Yangi foydalanuvchi profilini to'ldirganda — qarindosh kuzatuvchilarga xabar.
-exports.onUserProfileReady = functions.firestore
+exports.onUserProfileReady = functions.runWith(fnCaps.trigger()).firestore
   .document('users/{uid}')
   .onWrite(async (change) => {
     const after = change.after.exists ? change.after.data() : null;

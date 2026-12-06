@@ -43,6 +43,7 @@
 'use strict';
 
 const geoHash = require('./geo_hash');
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 const qtyTiers = require('./restaurant_qty_tiers');
 
 const INDEX = 'restaurant_dish_index';
@@ -319,15 +320,15 @@ function attachRestaurantDishIndex(exportsObj, deps) {
     return null;
   };
 
-  exportsObj.onRestaurantMenuItemWritten = functions.firestore
+  exportsObj.onRestaurantMenuItemWritten = functions.runWith(fnCaps.trigger()).firestore
     .document('restaurants/{rid}/menu_items/{iid}')
     .onWrite(wrap('menu_item', (change, context) => reindexDishSafe(context.params.rid, context.params.iid)));
 
-  exportsObj.onRestaurantDishStatsWritten = functions.firestore
+  exportsObj.onRestaurantDishStatsWritten = functions.runWith(fnCaps.trigger()).firestore
     .document('restaurants/{rid}/menu_item_stats/{iid}')
     .onWrite(wrap('stats', (change, context) => reindexDishSafe(context.params.rid, context.params.iid)));
 
-  exportsObj.onRestaurantIndexSourceWritten = functions.firestore
+  exportsObj.onRestaurantIndexSourceWritten = functions.runWith(fnCaps.trigger()).firestore
     .document('restaurants/{rid}')
     .onWrite(wrap('restaurant', async (change, context) => {
       const before = change.before && change.before.exists ? change.before.data() : null;

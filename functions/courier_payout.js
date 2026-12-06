@@ -45,6 +45,7 @@
  */
 
 const courierPayoutCalc = require('./courier_payout_calc');
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 
 const EARNED_KIND ='logistics_leg_earned';
 const EARNED_PREFIX = 'relayEarned:';
@@ -502,7 +503,7 @@ function attachCourierPayout(exportsObj, deps) {
   // ── Triggerlar ───────────────────────────────────────────────────────
   // Har jurnal yozuvida ishga tushadi; relay EARNED bo'lmasa — darhol chiqadi
   // (o'qish yo'q). Firestore v1 trigger'ida maydon filtri yo'q.
-  exportsObj.onRelayEarnedCourierPayout = functions.firestore
+  exportsObj.onRelayEarnedCourierPayout = functions.runWith(fnCaps.trigger()).firestore
     .document(`${settlementLedger.COL_JOURNAL}/{entryId}`)
     .onCreate(async (snap) => {
       const data = snap.data() || {};
@@ -512,7 +513,7 @@ function attachCourierPayout(exportsObj, deps) {
     });
 
   exportsObj.courierPayoutReconcile = functions
-    .runWith({ timeoutSeconds: 300 })
+    .runWith(fnCaps.scheduler({ timeoutSeconds: 300 }))
     .pubsub.schedule('every 15 minutes')
     .onRun(async () => { await reconcile(); return null; });
 

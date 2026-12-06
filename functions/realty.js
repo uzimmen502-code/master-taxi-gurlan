@@ -1,6 +1,7 @@
 'use strict';
 
 const crypto = require('crypto');
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 
 const { encode: geohashEncode } = require('./geo_hash');
 const moderationModes = require('./moderation_modes');
@@ -1590,7 +1591,7 @@ function attachRealty(exports, deps) {
    * навбатга ҲЕЧ ҚАЧОН етмай қоларди.
    */
   exports.realtyExpirySweep = functions
-    .runWith({ timeoutSeconds: 540 })
+    .runWith(fnCaps.scheduler({ timeoutSeconds: 540 }))
     .pubsub.schedule('20 0 * * *')
     .timeZone('Asia/Tashkent')
     .onRun(async () => {
@@ -1651,7 +1652,7 @@ function attachRealty(exports, deps) {
    * юборилмаслиги учун.
    */
   exports.realtyExpiryWarning = functions
-    .runWith({ timeoutSeconds: 540 })
+    .runWith(fnCaps.scheduler({ timeoutSeconds: 540 }))
     .pubsub.schedule('0 10 * * *')
     .timeZone('Asia/Tashkent')
     .onRun(async () => {

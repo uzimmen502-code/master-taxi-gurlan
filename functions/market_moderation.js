@@ -36,6 +36,7 @@
 'use strict';
 
 const { stableStringify, PRICE_UNITS } = require('./market_taxonomy');
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 const { normalizeLang, langOfPhone } = require('./notif_i18n');
 const marketAdRetired = require('./market_ad_retired');
 const moderationModes = require('./moderation_modes');
@@ -513,7 +514,7 @@ function attachMarketModeration(exportsObj, deps) {
   }
 
   // ── 1. Триггер ──
-  exportsObj.onShopItemModeration = functions.firestore
+  exportsObj.onShopItemModeration = functions.runWith(fnCaps.trigger()).firestore
     .document('tv_shop_items/{itemId}')
     .onWrite(async (change, context) => {
       if (!change.after.exists) return null;
@@ -787,7 +788,7 @@ function attachMarketModeration(exportsObj, deps) {
   }
 
   exportsObj.marketListingsExpirySweep = functions
-    .runWith({ timeoutSeconds: 540 })
+    .runWith(fnCaps.scheduler({ timeoutSeconds: 540 }))
     .pubsub.schedule('10 * * * *')
     .timeZone('Asia/Tashkent')
     .onRun(async () => {
@@ -843,7 +844,7 @@ function attachMarketModeration(exportsObj, deps) {
   }
 
   exportsObj.marketListingsExpiryWarning = functions
-    .runWith({ timeoutSeconds: 540 })
+    .runWith(fnCaps.scheduler({ timeoutSeconds: 540 }))
     .pubsub.schedule('0 10 * * *')
     .timeZone('Asia/Tashkent')
     .onRun(async () => {

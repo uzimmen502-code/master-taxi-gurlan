@@ -7,6 +7,7 @@
 'use strict';
 
 const crypto = require('crypto');
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 const {
   cardIsValid, topUpReadiness, makeFinanceNotifier, sweepExpiredTopUps,
   parseDepositPayload, sanitizePendingAmount, makeCardChangeNotifier, cardLast4,
@@ -1664,7 +1665,7 @@ function attachTelegramWalletBot(exports, deps) {
    * изоҳи: `sweepExpiredTopUps` (wallet_topup_support.js).
    */
   exports.walletTopUpExpirySweep = functions
-      .runWith({ timeoutSeconds: 300 })
+      .runWith(fnCaps.scheduler({ timeoutSeconds: 300 }))
       .pubsub.schedule('17 * * * *')
       .timeZone('Asia/Tashkent')
       .onRun(async () => {
@@ -1687,7 +1688,7 @@ function attachTelegramWalletBot(exports, deps) {
 
   // ─── HTTP webhook ────────────────────────────────────────────────
   exports.telegramWalletBotWebhook = functions
-      .runWith({secrets: TG_WEBHOOK_SECRETS})
+      .runWith(fnCaps.http({secrets: TG_WEBHOOK_SECRETS}))
       .https.onRequest(async (req, res) => {
     if (req.method !== 'POST') {
       res.status(405).send('POST only');

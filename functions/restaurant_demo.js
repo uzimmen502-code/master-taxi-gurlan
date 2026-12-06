@@ -18,6 +18,7 @@
 'use strict';
 
 const geoHash = require('./geo_hash');
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 
 const RESTAURANTS = 'restaurants';
 const INDEX = 'restaurant_dish_index';
@@ -265,7 +266,7 @@ function shouldEvaluate(before, after) {
 
 function attachRestaurantDemoCleanup(exportsObj, deps) {
   const { functions, db, admin } = deps;
-  exportsObj.restaurantDemoCleanup = functions.firestore
+  exportsObj.restaurantDemoCleanup = functions.runWith(fnCaps.trigger()).firestore
     .document('restaurants/{rid}')
     .onWrite(async (change, context) => {
       const before = change.before && change.before.exists ? change.before.data() : null;

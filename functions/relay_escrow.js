@@ -62,6 +62,7 @@
  */
 
 const i18n = require('./notif_i18n');
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 
 const SHIPMENTS = 'shipments';
 const CUSTODY = 'custody_events';
@@ -1139,7 +1140,7 @@ function attachRelayEscrow(exports, deps) {
     return out;
   }
 
-  exports.relayEscrowReconcile = functions.pubsub
+  exports.relayEscrowReconcile = functions.runWith(fnCaps.scheduler()).pubsub
     .schedule('every 10 minutes')
     .onRun(async () => { await reconcile(); return null; });
 
@@ -1148,10 +1149,10 @@ function attachRelayEscrow(exports, deps) {
   exports.adminRecordLostParcelPayment = functions.https.onCall(recordLostPayment);
   /** ADMIN — yo'qolish hodisalari ro'yxati (D1, faqat o'qish). Faqat admin/superadmin. */
   exports.adminListLossIncidents = functions.https.onCall(listLossIncidents);
-  exports.onLogisticsCustodyEvent = functions.firestore
+  exports.onLogisticsCustodyEvent = functions.runWith(fnCaps.trigger()).firestore
     .document(`${CUSTODY}/{eventId}`)
     .onCreate(async (snap) => { await onCustodyEvent(snap.data() || {}); return null; });
-  exports.onLogisticsShipmentUpdate = functions.firestore
+  exports.onLogisticsShipmentUpdate = functions.runWith(fnCaps.trigger()).firestore
     .document(`${SHIPMENTS}/{shipmentId}`)
     .onUpdate(async (change, context) => {
       await onShipmentUpdate(change.before.data() || {}, change.after.data() || {}, context.params.shipmentId);

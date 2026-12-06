@@ -24,6 +24,7 @@
 'use strict';
 
 const { SEASON_KEYS } = require('./restaurant_dish_index');
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 
 const SEASONS_DOC = ['settings', 'restaurant_seasons'];
 const SEASONS_HISTORY = 'restaurant_seasons_history';
@@ -314,7 +315,7 @@ function attachRestaurantSeasons(exportsObj, deps) {
     return { added: added.length, version: out.version };
   }
 
-  exportsObj.ensureRestaurantSeasons = functions.pubsub
+  exportsObj.ensureRestaurantSeasons = functions.runWith(fnCaps.scheduler()).pubsub
     .schedule('every 24 hours')
     .timeZone('Asia/Tashkent')
     .onRun(async () => ensureEstimates());

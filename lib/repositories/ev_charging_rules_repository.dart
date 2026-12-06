@@ -12,8 +12,16 @@ class EvChargingRulesRepository {
 
   static const _cacheDuration = Duration(minutes: 5);
 
-  EvChargingRulesConfig? _cached;
-  DateTime? _cachedAt;
+  /// Кеш СТАТИК (аудит 12-07): [EvChargingRulesHolder.load] ҳар сафар янги репозиторий яратади — инстанс
+  /// кеши ҳеч қачон ишламас, ҳар EV харита очилишида `config/ev_charging` қайта ўқиларди.
+  static EvChargingRulesConfig? _cached;
+  static DateTime? _cachedAt;
+
+  @visibleForTesting
+  static void resetCacheForTest() {
+    _cached = null;
+    _cachedAt = null;
+  }
 
   DocumentReference<Map<String, dynamic>> get _docRef => _db
       .collection(EvChargingRulesConfig.firestoreCollection)

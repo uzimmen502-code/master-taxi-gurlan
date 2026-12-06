@@ -34,16 +34,23 @@ import 'price_search_screen.dart';
 /// янги суҳбатдан бошланади. Юбориш — `assistantChat` callable. Лимит/Plus
 /// ҳолати серверда ([AssistantStatus]).
 class AssistantChatScreen extends StatefulWidget {
-  const AssistantChatScreen({super.key, required this.phone});
+  const AssistantChatScreen({super.key, required this.phone, this.service, this.initialStatus});
 
   final String phone;
+
+  /// Кириш нуқтаси билан бир хил сервис (бўлмаса — янги).
+  final AssistantService? service;
+
+  /// Кириш нуқтаси аллақачон сўраган `assistantGetStatus` (иккинчи марта чақирилмайди, аудит 12-07).
+  /// `null` натижа (хато) — экран ўзи бир марта қайта сўрайди.
+  final Future<AssistantStatus?>? initialStatus;
 
   @override
   State<AssistantChatScreen> createState() => _AssistantChatScreenState();
 }
 
 class _AssistantChatScreenState extends State<AssistantChatScreen> {
-  final _service = AssistantService();
+  late final AssistantService _service = widget.service ?? AssistantService();
   final _inputCtrl = TextEditingController();
   final _scrollCtrl = ScrollController();
   final _focus = FocusNode();
@@ -54,7 +61,20 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
   String _convTitle = '';
   bool _convLoaded = false;
   String? _titleSubId;
-  StreamSubscription<List<AssistantConversation>>? _titleSub;
+  StreamSubscription<AssistantConversation?>? _titleSub;
+
+  /// Хабарлар оқими state'да (аудит 12-07): аввал build() ичида яратиларди — ҳар ҳарф ва typewriter'нинг
+  /// ҳар қадамида (~33/с) Firestore listener қайта очиларди.
+  Stream<List<AssistantMessage>>? _messages;
+  String? _messagesConvId;
+
+  Stream<List<AssistantMessage>> _messagesFor(String convId) {
+    if (_messages == null || _messagesConvId != convId) {
+      _messagesConvId = convId;
+      _messages = _service.watchMessages(_uid, convId);
+    }
+    return _messages!;
+  }
 
   AssistantStatus? _status;
   bool _sending = false;
@@ -79,11 +99,26 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
   @override
   void initState() {
     super.initState();
-    _inputCtrl.addListener(() => setState(() {}));
-    _refreshStatus();
+    // Композитор ўзи [ValueListenableBuilder] билан қайта чизилади — ҳар ҳарфда бутун экран эмас.
+    final initial = widget.initialStatus;
+    if (initial != null) {
+      _useInitialStatus(initial);
+    } else {
+      _refreshStatus();
+    }
     // ChatGPT каби: экран ҳар сафар янги (бўш) суҳбатдан бошланади;
     // эскилари чап панелда.
     _convLoaded = true;
+  }
+
+  Future<void> _useInitialStatus(Future<AssistantStatus?> initial) async {
+    final s = await initial;
+    if (!mounted) return;
+    if (s == null) {
+      await _refreshStatus();
+    } else {
+      setState(() => _status = s);
+    }
   }
 
   void _openConversation(AssistantConversation conv) {
@@ -300,17 +335,20 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
       _convTitle = '';
       _revealId = null;
       _pendingUser = null;
+      _messages = null;
+      _messagesConvId = null;
     });
   }
 
-  /// Сарлавҳа — суҳбат ҳужжатидан (trigger 1–3 с кейин ёзади).
+  /// Сарлавҳа — суҳбат ҳужжатидан (trigger 1–3 с кейин ёзади). Фақат шу ҳужжат тингланади
+  /// (аввал сарлавҳа учун 300 та суҳбат рўйхати ўқиларди).
   void _syncTitle(AsyncSnapshot<List<AssistantMessage>> snap) {
-    if (_convId == null || _titleSubId == _convId) return;
-    _titleSubId = _convId;
+    final id = _convId;
+    if (id == null || _titleSubId == id) return;
+    _titleSubId = id;
     _titleSub?.cancel();
-    _titleSub = _service.watchConversations(_uid).listen((list) {
-      final conv = list.where((c) => c.id == _convId).firstOrNull;
-      if (conv != null && mounted && conv.title != _convTitle) {
+    _titleSub = _service.watchConversation(_uid, id).listen((conv) {
+      if (conv != null && mounted && conv.id == _convId && conv.title != _convTitle) {
         setState(() => _convTitle = conv.title);
       }
     });
@@ -624,7 +662,7 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
                       : _EmptyState(onTap: (q) => _send(q), onPriceSearch: (_status?.priceSearchEnabled ?? false) ? _openPriceSearch : null))
                   : StreamBuilder<List<AssistantMessage>>(
                 key: ValueKey(_convId),
-                stream: _service.watchMessages(_uid, _convId!),
+                stream: _messagesFor(_convId!),
                 builder: (context, snap) {
                   final server = snap.data ?? const <AssistantMessage>[];
                   if (snap.hasData) _lastMessages = server;
@@ -985,7 +1023,6 @@ class _Composer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = GptColors.of(context);
-    final canSend = controller.text.trim().isNotEmpty && !sending;
     return SafeArea(
       top: false,
       child: Padding(
@@ -1020,7 +1057,12 @@ class _Composer extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              AnimatedOpacity(
+              // Фақат юбориш тугмаси ҳар ҳарфда қайта чизилади (аввал бутун чат экрани).
+              ValueListenableBuilder<TextEditingValue>(
+                valueListenable: controller,
+                builder: (context, value, _) {
+                final canSend = value.text.trim().isNotEmpty && !sending;
+                return AnimatedOpacity(
                 duration: const Duration(milliseconds: 150),
                 opacity: canSend ? 1 : 0.35,
                 child: Material(
@@ -1045,6 +1087,8 @@ class _Composer extends StatelessWidget {
                     ),
                   ),
                 ),
+              );
+                },
               ),
             ],
           ),

@@ -25,6 +25,9 @@ class _MilkPickupOrdersScreenState extends State<MilkPickupOrdersScreen> {
   static final _dateFmt = DateFormat('dd.MM.yyyy HH:mm');
   String? _phone;
 
+  /// Оқим state'да (аудит 12-07): аввал build() ичида яратиларди — ҳар қайта чизишда listener қайта очиларди.
+  Stream<List<AgroPickupOrder>>? _orders;
+
   @override
   void initState() {
     super.initState();
@@ -34,7 +37,13 @@ class _MilkPickupOrdersScreenState extends State<MilkPickupOrdersScreen> {
   Future<void> _loadPhone() async {
     final prefs = await SharedPreferences.getInstance();
     final phone = phoneDigits(prefs.getString('user_phone') ?? '');
-    if (mounted) setState(() => _phone = phone);
+    if (!mounted) return;
+    setState(() {
+      _phone = phone;
+      if (phone.length >= 9) {
+        _orders = context.read<AgroPickupOrdersRepository>().watchForCustomer(phone);
+      }
+    });
   }
 
   @override
@@ -50,11 +59,9 @@ class _MilkPickupOrdersScreenState extends State<MilkPickupOrdersScreen> {
       body: phone == null || phone.length < 9
           ? const Center(child: CircularProgressIndicator())
           : StreamBuilder<List<AgroPickupOrder>>(
-              stream: context
-                  .read<AgroPickupOrdersRepository>()
-                  .watchForCustomer(phone),
+              stream: _orders,
               builder: (context, snap) {
-                if (snap.connectionState == ConnectionState.waiting) {
+                if (snap.connectionState == ConnectionState.waiting && !snap.hasData) {
                   return const Center(child: CircularProgressIndicator());
                 }
                 final orders = (snap.data ?? const [])

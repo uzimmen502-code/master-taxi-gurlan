@@ -37,6 +37,15 @@ class _CircleScreenState extends State<CircleScreen> {
   bool _uploading = false;
   bool _chatSending = false;
 
+  /// 6 та оқим state'да (аудит 12-07): аввал build() ичида яратиларди — ҳар setState'да (юбориш, юклаш, исм)
+  /// ва ҳар давра snapshot'ида барча listener'лар қайта очиларди.
+  late final Stream<Circle?> _circle = _repo.watchCircle(widget.circleId);
+  late final Stream<List<CircleMember>> _members = _repo.watchMembers(widget.circleId);
+  late final Stream<List<CirclePost>> _posts = _repo.watchPosts(widget.circleId);
+  late final Stream<List<CircleEvent>> _events = _repo.watchEvents(widget.circleId);
+  late final Stream<List<CirclePhoto>> _photos = _repo.watchPhotos(widget.circleId);
+  late final Stream<List<CircleChatMessage>> _chat = _repo.watchChat(widget.circleId);
+
   @override
   void initState() {
     super.initState();
@@ -282,7 +291,7 @@ class _CircleScreenState extends State<CircleScreen> {
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<Circle?>(
-      stream: _repo.watchCircle(widget.circleId),
+      stream: _circle,
       builder: (context, snap) {
         final circle = snap.data;
         final isOwner = circle?.ownerId == widget.phone;
@@ -335,7 +344,7 @@ class _CircleScreenState extends State<CircleScreen> {
   // ── A'zolar ──
   Widget _membersTab() {
     return StreamBuilder<List<CircleMember>>(
-      stream: _repo.watchMembers(widget.circleId),
+      stream: _members,
       builder: (context, snap) {
         final members = snap.data ?? const <CircleMember>[];
         for (final m in members) {
@@ -410,7 +419,7 @@ class _CircleScreenState extends State<CircleScreen> {
       children: [
         Expanded(
           child: StreamBuilder<List<CirclePost>>(
-            stream: _repo.watchPosts(widget.circleId),
+            stream: _posts,
             builder: (context, snap) {
               final posts = snap.data ?? const <CirclePost>[];
               if (snap.connectionState == ConnectionState.waiting &&
@@ -529,7 +538,7 @@ class _CircleScreenState extends State<CircleScreen> {
         ),
         Expanded(
           child: StreamBuilder<List<CircleEvent>>(
-            stream: _repo.watchEvents(widget.circleId),
+            stream: _events,
             builder: (context, snap) {
               final events = snap.data ?? const <CircleEvent>[];
               if (snap.connectionState == ConnectionState.waiting &&
@@ -641,7 +650,7 @@ class _CircleScreenState extends State<CircleScreen> {
         ),
         Expanded(
           child: StreamBuilder<List<CirclePhoto>>(
-            stream: _repo.watchPhotos(widget.circleId),
+            stream: _photos,
             builder: (context, snap) {
               final photos = snap.data ?? const <CirclePhoto>[];
               if (snap.connectionState == ConnectionState.waiting &&
@@ -740,7 +749,7 @@ class _CircleScreenState extends State<CircleScreen> {
       children: [
         Expanded(
           child: StreamBuilder<List<CircleChatMessage>>(
-            stream: _repo.watchChat(widget.circleId),
+            stream: _chat,
             builder: (context, snap) {
               final msgs = snap.data ?? const <CircleChatMessage>[];
               if (snap.connectionState == ConnectionState.waiting &&

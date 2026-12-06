@@ -25,6 +25,12 @@ class _CirclesListScreenState extends State<CirclesListScreen> {
   final _repo = CirclesRepository();
   String? _phone;
 
+  /// Оқим ва давралар рўйхати state'да (аудит 12-07): аввал build() ичида яратиларди — ҳар snapshot'да ВА ҳар
+  /// қайта чизишда барча давралар қайта ўқиларди (N та get).
+  Stream<List<String>>? _ids;
+  String _circlesKey = '';
+  Future<List<Circle>>? _circles;
+
   @override
   void initState() {
     super.initState();
@@ -34,7 +40,21 @@ class _CirclesListScreenState extends State<CirclesListScreen> {
   Future<void> _loadPhone() async {
     final prefs = await SharedPreferences.getInstance();
     final phone = canonicalPhoneId(prefs.getString('user_phone') ?? '');
-    if (mounted) setState(() => _phone = phone);
+    if (!mounted) return;
+    setState(() {
+      _phone = phone;
+      _ids = _repo.watchMyCircleIds(phone);
+    });
+  }
+
+  /// Ўша ID'лар учун аввалги юклаш қайтади; ID тўплами ўзгарса — қайта.
+  Future<List<Circle>> _circlesFor(List<String> ids) {
+    final key = ([...ids]..sort()).join(',');
+    if (_circles == null || key != _circlesKey) {
+      _circlesKey = key;
+      _circles = _loadCircles(ids);
+    }
+    return _circles!;
   }
 
   Future<void> _openForm() async {
@@ -74,15 +94,15 @@ class _CirclesListScreenState extends State<CirclesListScreen> {
       body: phone == null
           ? const Center(child: CircularProgressIndicator())
           : StreamBuilder<List<String>>(
-              stream: _repo.watchMyCircleIds(phone),
+              stream: _ids,
               builder: (context, snap) {
-                if (snap.connectionState == ConnectionState.waiting) {
+                if (snap.connectionState == ConnectionState.waiting && !snap.hasData) {
                   return const Center(child: CircularProgressIndicator());
                 }
                 final ids = snap.data ?? const <String>[];
                 if (ids.isEmpty) return _empty();
                 return FutureBuilder<List<Circle>>(
-                  future: _loadCircles(ids),
+                  future: _circlesFor(ids),
                   builder: (context, cs) {
                     final circles = (cs.data ?? const <Circle>[])
                         .where((c) => c.type == widget.spec.type)

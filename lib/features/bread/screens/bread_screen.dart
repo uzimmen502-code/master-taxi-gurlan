@@ -211,11 +211,8 @@ class _BreadViewState extends State<_BreadView> {
 
       body: Stack(children: [
 
-        c.isLoading
-
-            ? const Center(child: CircularProgressIndicator(color: AppColors.primaryText))
-
-            : CustomScrollView(slivers: [
+        // Сарлавҳа (орқага тугмаси билан) юкланиш пайтида ҳам кўринади (аудит 12-07: оқ саҳифада AppBar'сиз спиннер).
+        CustomScrollView(slivers: [
 
                 SliverAppBar(
 
@@ -273,6 +270,16 @@ class _BreadViewState extends State<_BreadView> {
 
                 ),
 
+                if (c.isLoading)
+                  const SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: Center(
+                      key: ValueKey('bread_loading'),
+                      child: CircularProgressIndicator(color: AppColors.primaryText),
+                    ),
+                  )
+                else ...[
+
                 _sectionHeader(loc.translate('bread_section_yopish')),
 
                 _productGrid(_withHighlight(c.yopishProducts), c),
@@ -324,6 +331,8 @@ class _BreadViewState extends State<_BreadView> {
                 ),
 
                 const SliverToBoxAdapter(child: SizedBox(height: 100)),
+
+                ],
 
               ]),
 

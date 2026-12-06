@@ -123,7 +123,9 @@ class BreadController extends ChangeNotifier {
 
   // ─── Init ───────────────────────────────────────────────────────────
   Future<void> _init() async {
-    await _loadPrices();
+    // Нархлар ва каталог ПАРАЛЛЕЛ (аудит 12-07: аввал `settings/prices` тугагач listener'лар очиларди — экран
+    // иккала кутишнинг ЙИҒИНДИСИ давомида спиннер эди). [isLoading] барибир учаласини кутади.
+    final prices = _loadPrices();
     _productsSub = _breadRepo.watchProducts().listen((list) {
       firestoreProducts = list;
       firestoreLoading = false;
@@ -135,18 +137,25 @@ class BreadController extends ChangeNotifier {
       _clampTiedExtras();
       notifyListeners();
     });
+    await prices;
+    // Экран нархлар келгунча ёпилган бўлса — connectivity обунаси очилмасин (ёпилган контроллерда қолиб кетарди).
+    if (_disposed) return;
     await _loadPendingOrder();
+    if (_disposed) return;
     await _initConnectivity();
   }
 
   Future<void> _loadPrices() async {
     _prices = await _breadRepo.getPrices();
     pricesLoading = false;
-    notifyListeners();
+    if (!_disposed) notifyListeners();
   }
+
+  bool _disposed = false;
 
   @override
   void dispose() {
+    _disposed = true;
     _productsSub?.cancel();
     _extraSub?.cancel();
     _connSub?.cancel();

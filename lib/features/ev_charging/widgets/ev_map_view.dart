@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
@@ -20,6 +21,7 @@ class EvMapView extends StatefulWidget {
     required this.onStationTap,
     this.initialZoom = 14,
     this.padding = EdgeInsets.zero,
+    this.onViewportChanged,
   });
 
   final double centerLat;
@@ -27,6 +29,10 @@ class EvMapView extends StatefulWidget {
   final List<EvChargingStation> stations;
   final ValueChanged<EvChargingStation> onStationTap;
   final double initialZoom;
+
+  /// Камера тўхтаганда кўринган `geohash4` катакчалари ([ViewportCells.forBounds]; жуда кенг бўлса `null`) —
+  /// контроллер шу катакчалардаги бандликни бир марталик янгилайди.
+  final ValueChanged<List<String>?>? onViewportChanged;
 
   /// Хаританинг ўз тугмалари (жойлашув тугмаси, логотип) устидан сузиб
   /// юрувчи панел тагидан чиқиши учун ички чекиниш.
@@ -109,11 +115,21 @@ class _EvMapViewState extends State<EvMapView> {
     }
   }
 
+  /// Охирги қурилган маркерлар (аудит 12-07: ҳар камера тўхташида ≤400 маркер қайта яратиларди). Станциялар
+  /// рўйхати ёки кўрсатиладиган тўплам ўзгармаса — ўша тўплам қайтади.
+  List<EvChargingStation>? _markerSource;
+  Set<String> _markerIds = const {};
+  Set<Marker> _markers = const {};
+
   /// Кластер ЙЎҚ (эга, 2026-10-23): ҳар станция — алоҳида маркер; бир вақтда ≤400 тасини, камера марказига яқинларини
   /// кўрсатади ([capNearestStations]). Бизнес харитаси билан бир хил қоида.
   Set<Marker> _buildMarkers() {
     final shown = capNearestStations(widget.stations, _center.latitude, _center.longitude);
-    return {
+    final ids = {for (final s in shown) s.id};
+    if (identical(_markerSource, widget.stations) && setEquals(ids, _markerIds)) return _markers;
+    _markerSource = widget.stations;
+    _markerIds = ids;
+    return _markers = {
       for (final s in shown)
         Marker(
           markerId: MarkerId(s.id),
@@ -124,25 +140,34 @@ class _EvMapViewState extends State<EvMapView> {
     };
   }
 
-  /// Камера тўхтагач: кўринган ҳудуд жуда катта эканини аниқлаб, «яқинлаштиринг» хабарини ёқади/ўчиради.
+  /// Камера тўхтагач: кўринган ҳудуд жуда катта эканини аниқлаб, «яқинлаштиринг» хабарини ёқади/ўчиради ва
+  /// кўринган катакчаларни контроллерга беради. Қайта чизиш — фақат керак бўлса (хабар ўзгарди ёки >400 станцияда
+  /// «марказга яқинлари» тўплами алмашиши мумкин).
   Future<void> _onIdle() async {
     final map = _map;
     var wide = _tooWide;
+    List<String>? cells;
+    var known = false;
     if (map != null) {
       try {
         final r = await map.getVisibleRegion();
-        wide = ViewportCells.forBounds(
-              south: r.southwest.latitude,
-              west: r.southwest.longitude,
-              north: r.northeast.latitude,
-              east: r.northeast.longitude,
-            ) ==
-            null;
+        cells = ViewportCells.forBounds(
+          south: r.southwest.latitude,
+          west: r.southwest.longitude,
+          north: r.northeast.latitude,
+          east: r.northeast.longitude,
+        );
+        wide = cells == null;
+        known = true;
       } catch (_) {
         // Харита ҳали тайёр эмас — олдинги ҳолат қолади.
       }
     }
-    if (mounted) setState(() => _tooWide = wide);
+    if (!mounted) return;
+    if (known) widget.onViewportChanged?.call(cells);
+    if (wide != _tooWide || widget.stations.length > kEvMapMaxMarkers) {
+      setState(() => _tooWide = wide);
+    }
   }
 
   @override

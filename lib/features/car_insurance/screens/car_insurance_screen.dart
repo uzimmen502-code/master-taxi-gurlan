@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
@@ -17,7 +18,19 @@ import '../car_insurance_service.dart';
 /// (бонус ёки мой дастури) · ариза ва тўлов (ҳамён/бонус/чегирма — серверда) · менинг аризаларим ва полис.
 /// «Суғурталанган» белгиси ҲЕЧ ҚАЕРДА йўқ (эга).
 class CarInsuranceScreen extends StatefulWidget {
-  const CarInsuranceScreen({super.key, required this.phone, this.service, this.requestsStream, this.pickImage});
+  const CarInsuranceScreen({
+    super.key,
+    required this.phone,
+    this.service,
+    this.requestsStream,
+    this.pickImage,
+    this.initialState,
+  });
+
+  /// Сессиядаги охирги маълум ҳолат (бош саҳифа дарвозаси аллақачон олган — [carInsuranceLastKnown]): экран
+  /// ДАРҲОЛ чизилади, янги ҳолат фонда олинади (аудит 12-07: биринчи очилиш 6.7 с бўш спиннер эди). Янги ҳолат
+  /// келгунча ҳолатга боғлиқ амаллар (ариза, рағбат, муддат) ўчиқ — нарх/рухсатни барибир сервер ҳисоблайди.
+  final InsuranceState? initialState;
 
   /// Тест учун: техпаспорт расмини танлаш (side 'front'|'back'); сукут — галерея (1600 px, сифат 80).
   final Future<Uint8List?> Function(String side)? pickImage;
@@ -39,9 +52,22 @@ String insuranceStatusKey(String status) =>
 
 class _CarInsuranceScreenState extends State<CarInsuranceScreen> {
   late final CarInsuranceService _svc = widget.service ?? CarInsuranceService();
-  late Future<InsuranceState> _state = _svc.myState();
+  late Future<InsuranceState> _state;
   late final Stream<List<InsuranceRequest>> _requests = widget.requestsStream ?? _watchRequests();
   bool _busy = false;
+
+  /// Экрандаги ҳолат: аввал [CarInsuranceScreen.initialState] (бўлса), кейин серверники.
+  InsuranceState? _shown;
+
+  /// Сервердан янги ҳолат кутиляпти — ҳолатга боғлиқ амаллар ўчиқ.
+  bool _refreshing = true;
+  Object? _loadError;
+
+  /// «Менинг аризаларим» — экран очилиши билан ПАРАЛЛЕЛ (аввал фақат ҳолат келгандан кейин тингланарди).
+  StreamSubscription<List<InsuranceRequest>>? _reqSub;
+  List<InsuranceRequest> _requestList = const [];
+
+  bool get _locked => _busy || _refreshing;
   String _policyType = 'osago';
   String? _vehicleType;
   int? _term;
@@ -70,7 +96,51 @@ class _CarInsuranceScreenState extends State<CarInsuranceScreen> {
         return list;
       });
 
-  void _reload() => setState(() => _state = _svc.myState());
+  @override
+  void initState() {
+    super.initState();
+    _shown = widget.initialState;
+    _state = _load();
+    _reqSub = _requests.listen(
+      (list) {
+        if (mounted) setState(() => _requestList = list);
+      },
+      onError: (Object e) => debugPrint('[CarInsurance] INSURANCE_REQUESTS_STREAM_FAILED: $e'),
+    );
+  }
+
+  @override
+  void dispose() {
+    _reqSub?.cancel();
+    super.dispose();
+  }
+
+  /// Янги ҳолат: келгач [_shown] алмашади; хато — кўрсатилгани қолади (бўлмаса — «Қайта уриниш»).
+  Future<InsuranceState> _load() {
+    final f = _svc.myState();
+    f.then((s) {
+      if (!mounted || !identical(f, _state)) return;
+      setState(() {
+        _shown = s;
+        _refreshing = false;
+        _loadError = null;
+      });
+    }, onError: (Object e) {
+      debugPrint('[CarInsurance] INSURANCE_STATE_FAILED: $e');
+      if (!mounted || !identical(f, _state)) return;
+      setState(() {
+        _refreshing = false;
+        _loadError = e;
+      });
+    });
+    return f;
+  }
+
+  void _reload() => setState(() {
+        _refreshing = true;
+        _loadError = null;
+        _state = _load();
+      });
 
   void _toast(String msg) {
     if (!mounted) return;
@@ -108,41 +178,74 @@ class _CarInsuranceScreenState extends State<CarInsuranceScreen> {
         backgroundColor: AppColors.primary,
         foregroundColor: AppColors.onPrimary,
       ),
-      body: FutureBuilder<InsuranceState>(
-        future: _state,
-        builder: (context, snap) {
-          if (snap.hasError) {
-            return Center(
-              child: TextButton(onPressed: _reload, child: Text(context.tr('ins_err_retry'))),
-            );
-          }
-          final s = snap.data;
-          if (s == null) return const Center(child: CircularProgressIndicator());
-          if (!s.available) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Text(context.tr('ins_not_available'), key: const ValueKey('ins_not_available'), textAlign: TextAlign.center),
+      body: _body(context),
+    );
+  }
+
+  Widget _body(BuildContext context) {
+    final s = _shown;
+    if (s == null && _loadError != null) {
+      return Center(
+        child: TextButton(onPressed: _reload, child: Text(context.tr('ins_err_retry'))),
+      );
+    }
+    // Биринчи очилиш, ҳолат ҳали йўқ: бўш оқ саҳифа ўрнига экран шакли + «Менинг аризаларим» (параллел).
+    if (s == null) {
+      return ListView(
+        key: const ValueKey('ins_loading'),
+        padding: const EdgeInsets.only(bottom: 24),
+        children: [
+          const LinearProgressIndicator(minHeight: 2),
+          for (final h in const [64.0, 96.0, 160.0])
+            _section(
+              child: SizedBox(
+                height: h,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(color: Colors.grey.shade200, borderRadius: BorderRadius.circular(10)),
+                ),
               ),
-            );
-          }
-          return RefreshIndicator(
-            onRefresh: () async {
-              _reload();
-              await _state;
-            },
-            child: ListView(
-              padding: const EdgeInsets.only(bottom: 24),
-              children: [
-                _carCard(s),
-                _expiryCard(s),
-                _offerCard(s),
-                _requestCard(s),
-                _myRequests(),
-              ],
             ),
-          );
-        },
+          _myRequests(),
+        ],
+      );
+    }
+    if (!s.available) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(context.tr('ins_not_available'), key: const ValueKey('ins_not_available'), textAlign: TextAlign.center),
+        ),
+      );
+    }
+    return RefreshIndicator(
+      onRefresh: () async {
+        _reload();
+        try {
+          await _state;
+        } catch (_) {
+          // Хато [_load]да қайд қилинган; кўрсатилган ҳолат қолади.
+        }
+      },
+      child: ListView(
+        padding: const EdgeInsets.only(bottom: 24),
+        children: [
+          if (_refreshing) const LinearProgressIndicator(key: ValueKey('ins_refreshing'), minHeight: 2),
+          if (_loadError != null)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                key: const ValueKey('ins_reload'),
+                onPressed: _reload,
+                icon: const Icon(Icons.refresh),
+                label: Text(context.tr('ins_err_retry')),
+              ),
+            ),
+          _carCard(s),
+          _expiryCard(s),
+          _offerCard(s),
+          _requestCard(s),
+          _myRequests(),
+        ],
       ),
     );
   }
@@ -220,7 +323,7 @@ class _CarInsuranceScreenState extends State<CarInsuranceScreen> {
             alignment: Alignment.centerLeft,
             child: TextButton.icon(
               key: const ValueKey('ins_expiry_set'),
-              onPressed: _busy ? null : () => _editExpiry(s),
+              onPressed: _locked ? null : () => _editExpiry(s),
               icon: const Icon(Icons.edit_calendar),
               label: Text(context.tr(s.expiresOn.isEmpty ? 'ins_expiry_add' : 'ins_expiry_change')),
             ),
@@ -344,7 +447,7 @@ class _CarInsuranceScreenState extends State<CarInsuranceScreen> {
             const SizedBox(height: 10),
             OutlinedButton.icon(
               key: const ValueKey('ins_offer_bonus'),
-              onPressed: _busy || !s.carComplete ? null : () => _choose('bonus', context.tr('ins_offer_bonus').replaceAll('{amount}', formatMoney(c.bonusAmount))),
+              onPressed: _locked || !s.carComplete ? null : () => _choose('bonus', context.tr('ins_offer_bonus').replaceAll('{amount}', formatMoney(c.bonusAmount))),
               icon: const Icon(Icons.card_giftcard),
               label: Text(context.tr('ins_offer_bonus').replaceAll('{amount}', formatMoney(c.bonusAmount))),
             ),
@@ -353,7 +456,7 @@ class _CarInsuranceScreenState extends State<CarInsuranceScreen> {
             const SizedBox(height: 8),
             OutlinedButton.icon(
               key: const ValueKey('ins_offer_oil'),
-              onPressed: _busy || !s.carComplete ? null : () => _choose('oil', '${context.tr('ins_offer_oil')}: $oilText'),
+              onPressed: _locked || !s.carComplete ? null : () => _choose('oil', '${context.tr('ins_offer_oil')}: $oilText'),
               icon: const Icon(Icons.oil_barrel),
               label: Text('${context.tr('ins_offer_oil')}: $oilText'),
             ),
@@ -446,7 +549,7 @@ class _CarInsuranceScreenState extends State<CarInsuranceScreen> {
             width: double.infinity,
             child: FilledButton.icon(
               key: const ValueKey('ins_request_submit'),
-              onPressed: _busy || !s.carComplete ? null : () => _submit(opt),
+              onPressed: _locked || !s.carComplete ? null : () => _submit(opt),
               icon: const Icon(Icons.send),
               label: Text(context.tr(s.carComplete ? 'ins_request_submit' : 'ins_car_required')),
             ),
@@ -554,7 +657,7 @@ class _CarInsuranceScreenState extends State<CarInsuranceScreen> {
             width: double.infinity,
             child: FilledButton.icon(
               key: const ValueKey('ins_request_submit'),
-              onPressed: _busy || !s.carComplete || opt == null || _techFront == null || _techBack == null
+              onPressed: _locked || !s.carComplete || opt == null || _techFront == null || _techBack == null
                   ? null
                   : () => _submit(opt, zone: _cis || _zone != null ? zone : ''),
               icon: const Icon(Icons.send),
@@ -601,7 +704,7 @@ class _CarInsuranceScreenState extends State<CarInsuranceScreen> {
   Widget _techPassportPickers() {
     Widget btn(String side, Uint8List? v) => OutlinedButton.icon(
           key: ValueKey('ins_tech_$side'),
-          onPressed: _busy
+          onPressed: _locked
               ? null
               : () async {
                   final b = await _pick(side);
@@ -690,22 +793,17 @@ class _CarInsuranceScreenState extends State<CarInsuranceScreen> {
 
   // ── Менинг аризаларим ──
   Widget _myRequests() {
-    return StreamBuilder<List<InsuranceRequest>>(
-      stream: _requests,
-      builder: (context, snap) {
-        final list = snap.data ?? const <InsuranceRequest>[];
-        if (list.isEmpty) return const SizedBox.shrink();
-        return _section(
-          key: const ValueKey('ins_my_requests'),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _title(context.tr('ins_my_requests'), Icons.receipt_long),
-              for (final r in list) _requestTile(r),
-            ],
-          ),
-        );
-      },
+    final list = _requestList;
+    if (list.isEmpty) return const SizedBox.shrink();
+    return _section(
+      key: const ValueKey('ins_my_requests'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _title(context.tr('ins_my_requests'), Icons.receipt_long),
+          for (final r in list) _requestTile(r),
+        ],
+      ),
     );
   }
 

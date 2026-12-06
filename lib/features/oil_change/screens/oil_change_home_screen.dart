@@ -8,6 +8,7 @@ import '../../../models/oil_vehicle.dart';
 import '../../../repositories/oil_change_repository.dart';
 import '../../../repositories/oil_catalog_repository.dart';
 import '../data/oil_car_data.dart';
+import '../data/oil_car_options.dart';
 import '../data/oil_catalog.dart';
 import '../data/oil_l10n.dart';
 import '../widgets/oil_hub_widgets.dart';
@@ -33,6 +34,11 @@ class _OilChangeHomeScreenState extends State<OilChangeHomeScreen> {
   bool _ready = false;
   OilVehicle? _selected;
   bool _didPromptSetup = false;
+
+  /// Оқимлар state'да (аудит 12-07): аввал build() ичида яратиларди — ҳар қайта чизишда (машина танлаш,
+  /// созлашдан қайтиш, ҳар машина snapshot'и) Firestore listener'лари қайта очиларди.
+  Stream<List<OilVehicle>>? _vehicles;
+  late final Stream<List<OilProduct>> _catalog = _catalogRepo.watchActive();
 
   @override
   void initState() {
@@ -124,7 +130,7 @@ class _OilChangeHomeScreenState extends State<OilChangeHomeScreen> {
           : _uid.length < 9
               ? Center(child: Text(context.tr('oil_fill_phone_first')))
               : StreamBuilder<List<OilVehicle>>(
-                  stream: _repo.watchVehicles(_uid),
+                  stream: _vehicles ??= _repo.watchVehicles(_uid),
                   builder: (context, snap) {
                     final vehicles = snap.data ?? const <OilVehicle>[];
                     if (snap.connectionState == ConnectionState.waiting &&
@@ -138,7 +144,7 @@ class _OilChangeHomeScreenState extends State<OilChangeHomeScreen> {
                     _selected = selected;
                     _maybePromptSetup(vehicles);
                     return StreamBuilder<List<OilProduct>>(
-                      stream: _catalogRepo.watchActive(),
+                      stream: _catalog,
                       builder: (context, catSnap) {
                         final catalog =
                             OilCatalogRepository.resolveCatalog(catSnap.data);
@@ -407,10 +413,7 @@ class _OilChangeHomeScreenState extends State<OilChangeHomeScreen> {
     }
 
     final cap = OilCarData.resolveCapacity(v.model, engine: v.engine);
-    final fuelKey = v.fuelType.trim().toLowerCase();
-    final fuel = fuelKey.isEmpty
-        ? ''
-        : context.tr('oil_fuel_$fuelKey');
+    final fuel = OilCarOptions.fuelLabel(v.fuelType, context.tr);
 
     return Container(
       width: double.infinity,

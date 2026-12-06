@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
 import '../../../l10n/app_localizations.dart';
@@ -198,12 +200,28 @@ class _BreadProductCardState extends State<BreadProductCard> {
     );
   }
 
+  /// base64 (data URL) расм БИР МАРТА декод қилинади (аудит 12-07): аввал ҳар +/- да (ҳар қайта чизишда) янги
+  /// байтлар → янги [MemoryImage] → расм қайта декод қилинарди. Бир хил байтлар — ImageCache'дан.
+  String? _memSource;
+  Uint8List? _mem;
+
+  Uint8List? _memBytes(String dataUrl) {
+    if (_memSource != dataUrl) {
+      _memSource = dataUrl;
+      _mem = decodeDataUrlImageBytes(dataUrl);
+    }
+    return _mem;
+  }
+
   Widget _imageWidget() {
     final trimmed = product.imageUrl.trim();
-    final mem = decodeDataUrlImageBytes(trimmed);
+    final mem = _memBytes(trimmed);
+    // Катак ~ярим экран (+ 1.45 марта катталаштириш): расм шу ўлчамда декод қилинади, тўлиқ ўлчамда эмас.
+    final cacheW = (MediaQuery.sizeOf(context).width * 0.75 * MediaQuery.devicePixelRatioOf(context)).round();
     if (mem != null && mem.isNotEmpty) {
       return Image.memory(
         mem,
+        cacheWidth: cacheW,
         width: double.infinity,
         height: double.infinity,
         fit: BoxFit.cover,
@@ -216,6 +234,7 @@ class _BreadProductCardState extends State<BreadProductCard> {
     if (url != null) {
       return Image.network(
         url,
+        cacheWidth: cacheW,
         width: double.infinity,
         height: double.infinity,
         fit: BoxFit.cover,

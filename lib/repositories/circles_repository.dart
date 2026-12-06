@@ -141,11 +141,16 @@ class CirclesRepository {
         .map((s) => s.docs.map(CircleMember.fromDoc).toList(growable: false));
   }
 
+  /// Лента/альбом/учрашувлар ўқиш чегараси — гуруҳ чати ([watchChat], 200) билан бир хил (аудит 12-07:
+  /// чексиз listener эди). Энг янги 200 таси кўринади.
+  static const feedLimit = 200;
+
   Stream<List<CirclePost>> watchPosts(String circleId) {
     return _circles
         .doc(circleId)
         .collection('posts')
         .orderBy('createdAt', descending: true)
+        .limit(feedLimit)
         .snapshots()
         .map((s) => s.docs.map(CirclePost.fromDoc).toList(growable: false));
   }
@@ -173,6 +178,8 @@ class CirclesRepository {
         .doc(circleId)
         .collection('events')
         .orderBy('dateTime', descending: false)
+        // Сана бўйича ЭНГ КЕЙИНГИ 200 таси (ўсиш тартибида; чат каби limitToLast) — энг эски ўтган учрашувлар тушади.
+        .limitToLast(feedLimit)
         .snapshots()
         .map((s) => s.docs.map(CircleEvent.fromDoc).toList(growable: false));
   }
@@ -211,6 +218,7 @@ class CirclesRepository {
         .doc(circleId)
         .collection('album')
         .orderBy('createdAt', descending: true)
+        .limit(feedLimit)
         .snapshots()
         .map((s) => s.docs.map(CirclePhoto.fromDoc).toList(growable: false));
   }

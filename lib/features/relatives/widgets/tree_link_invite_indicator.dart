@@ -5,24 +5,45 @@ import '../../../models/tree_link_invite.dart';
 import '../../../repositories/tree_repository.dart';
 import '../l10n/relatives_l10n.dart';
 
-/// Kutilayotgan daraxt ulash takliflari soni (real-time).
-class TreeLinkInviteCount extends StatelessWidget {
+/// Kutilayotgan daraxt ulash takliflari soni (real-time). Oqim state'da (audit 12-07): ota ekran har
+/// qayta chizilganda (tab almashganda) Firestore listener qayta ochilmasin.
+class TreeLinkInviteCount extends StatefulWidget {
   const TreeLinkInviteCount({
     super.key,
     required this.userId,
     required this.builder,
+    this.watch,
   });
 
   final String userId;
   final Widget Function(BuildContext context, int count) builder;
 
+  /// Test uchun; bo'lmasa — [TreeRepository.watchIncomingInvites].
+  final Stream<List<TreeLinkInvite>> Function(String userId)? watch;
+
+  @override
+  State<TreeLinkInviteCount> createState() => _TreeLinkInviteCountState();
+}
+
+class _TreeLinkInviteCountState extends State<TreeLinkInviteCount> {
+  late Stream<List<TreeLinkInvite>> _invites = _open();
+
+  Stream<List<TreeLinkInvite>> _open() =>
+      (widget.watch ?? TreeRepository().watchIncomingInvites)(widget.userId);
+
+  @override
+  void didUpdateWidget(TreeLinkInviteCount old) {
+    super.didUpdateWidget(old);
+    if (old.userId != widget.userId) _invites = _open();
+  }
+
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<List<TreeLinkInvite>>(
-      stream: TreeRepository().watchIncomingInvites(userId),
+      stream: _invites,
       builder: (context, snap) {
         final count = snap.data?.length ?? 0;
-        return builder(context, count);
+        return widget.builder(context, count);
       },
     );
   }

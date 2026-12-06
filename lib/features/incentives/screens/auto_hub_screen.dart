@@ -83,7 +83,16 @@ class _AutoHubScreenState extends State<AutoHubScreen> {
   late String _category =
       kAutoHubCategories.contains(widget.initialCategory) ? widget.initialCategory : '';
   late Future<Map<String, String>?> _car;
-  late final Future<List<PlatformProduct>> _products = PlatformProductsRepository().fetchCatalog();
+  /// Фақат рағбат туркумли товарлар (аудит 12-07: аввал бутун каталог — 2000 тагача ҳужжат — ўқиларди).
+  late final Future<List<PlatformProduct>> _products = PlatformProductsRepository().fetchWithIncentiveCategory();
+
+  /// `incentive_grants` оқими state'да — ҳар қайта чизишда (туркум чипи, машина таҳрири) listener қайта
+  /// очилмасин (аудит 12-07).
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _grants = FirebaseFirestore.instance
+      .collection('incentive_grants')
+      .where('uid', isEqualTo: _phone)
+      .where('status', isEqualTo: 'active')
+      .snapshots();
   /// Фаол (тепада кўрсатилган) туманнинг AVA Сервис маркази; йўқ бўлса — диспетчер телефони.
   late final Future<AvaServiceInfo> _avaService = loadAvaServiceInfo();
   late Future<List<IncentiveOffer>> _offers;
@@ -248,12 +257,8 @@ class _AutoHubScreenState extends State<AutoHubScreen> {
   }
 
   Widget _bonusCard(BuildContext context) {
-    final grants = FirebaseFirestore.instance
-        .collection('incentive_grants')
-        .where('uid', isEqualTo: _phone)
-        .where('status', isEqualTo: 'active');
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: grants.snapshots(),
+      stream: _grants,
       builder: (context, gs) {
         final summary = autoHubBonusSummary(
           [for (final d in gs.data?.docs ?? const []) d.data()],

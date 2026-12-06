@@ -20,5 +20,16 @@ class OilCarOptions {
 
   // Kalitlar (label'lar l10n orqali: oil_fuel_${key} / oil_usage_${key}).
   static const fuels = <String>['petrol', 'cng', 'lpg'];
+
+  /// Mashina kartasida ko'rsatiladigan barcha yoqilg'i kalitlari: [fuels] + `ev` (EV safar yordamchisidagi
+  /// «Менинг автомобилларим» elektromobil yozadi, `OilVehicle.isElectric`).
+  static const labeledFuels = <String>['petrol', 'cng', 'lpg', 'ev'];
+
+  /// Yoqilg'i yorlig'i: ma'lum kalit → `oil_fuel_<key>` matni; noma'lum/bo'sh → '' (xom kalit ekranga chiqmaydi —
+  /// audit 12-07: «oil_fuel_ev» ko'rinardi).
+  static String fuelLabel(String fuelType, String Function(String key) tr) {
+    final k = fuelType.trim().toLowerCase();
+    return labeledFuels.contains(k) ? tr('oil_fuel_$k') : '';
+  }
   static const usages = <String>['personal', 'taxi', 'corp', 'dust', 'long'];
 }

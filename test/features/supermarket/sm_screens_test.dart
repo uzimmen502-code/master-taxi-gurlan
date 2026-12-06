@@ -85,6 +85,18 @@ void main() {
       expect(_k('sm_search_none'), findsOneWidget);
     });
 
+    testWidgets('эга 2026-12-07: «Бугунги нархлар» — «Категориялар» қаторидан ЮҚОРИДА', (t) async {
+      await tall(t);
+      final c = _controller();
+      await t.pumpWidget(_app(SupermarketHomeScreen(controller: c)));
+      await t.pumpAndSettle();
+      expect(_k('sm_home_today'), findsOneWidget);
+      expect(_k('sm_home_categories'), findsOneWidget);
+      expect(t.getTopLeft(_k('sm_home_today')).dy, lessThan(t.getTopLeft(_k('sm_home_categories')).dy));
+      expect(t.getTopLeft(_k('sm_departments')).dy, lessThan(t.getTopLeft(_k('sm_home_today')).dy),
+          reason: 'йўналишлар блоки ҳамон биринчи');
+    });
+
     testWidgets('ёпиқ йўналиш — «тез орада» хабари; «Озиқ-овқат» — фақат озиқ-овқат категориялари', (t) async {
       final c = _controller();
       await t.pumpWidget(_app(SupermarketHomeScreen(controller: c)));

@@ -74,6 +74,24 @@ class _FakePartner extends SmPartnerService {
   }
 }
 
+/// Деҳқон офертаси бор ҳамкор (эски кабинет карточкани кўрсатарди).
+class _FarmPartner extends _FakePartner {
+  int farmCalls = 0;
+
+  @override
+  Future<({List<SmPartnerOrder> orders, int pending})> myOrders() async => (orders: const <SmPartnerOrder>[], pending: 0);
+
+  @override
+  Future<SmFarmerOfferInfo> farmerOffer() async {
+    farmCalls++;
+    return SmFarmerOfferInfo.fromMap({
+      'offerVersion': 'rice-offer-v1',
+      'text': {'uz_Cyrl': ['Оферта матни']},
+      'contract': null,
+    });
+  }
+}
+
 void main() {
   test('намуна: харидорга кўринади (visible), лекин сотилмайди (available false), ёрлиқ «Намуна»', () {
     final o = SmOffer.fromMap('pp_1', {'smGroupId': 'potato', 'smStatus': 'active', 'price': 5000, 'stock': 10, 'smSample': true}, group: _tx.group('potato'));
@@ -190,6 +208,20 @@ void main() {
     await t.pumpAndSettle();
     expect(svc.confirms, ['smi_x']);
     expect(find.byKey(const ValueKey('smp_result')), findsOneWidget);
+  });
+
+  testWidgets('эга 2026-12-07: кабинетда «Гуруч — деҳқондан: оммавий оферта» карточкаси йўқ, оферта юкланмайди', (t) async {
+    await t.binding.setSurfaceSize(const Size(800, 2000));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    final d = JsonL10nDelegate();
+    final svc = _FarmPartner();
+    await t.pumpWidget(l10nApp(delegate: d, home: SmPartnerScreen(service: svc, loadTaxonomy: () async => _tx)));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('smp_orders_row')), findsOneWidget, reason: 'кабинет юкланди');
+    expect(find.byKey(const ValueKey('smp_farm_card')), findsNothing);
+    expect(find.text(d.tr('smp_farm_title')), findsNothing);
+    expect(svc.farmCalls, 0, reason: 'partnerGetSmFarmerOffer кабинетда чақирилмайди');
+    expect(find.byKey(const ValueKey('smp_pick')), findsOneWidget, reason: 'Excel бўлими ўз жойида');
   });
 
   testWidgets('Excel: 7 МБ дан катта файл серверга юборилмайди (эга 2026-11-28), 7 МБ аниқ — юборилади', (t) async {

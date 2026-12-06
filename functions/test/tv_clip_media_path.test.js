@@ -23,4 +23,10 @@ assert.strictEqual(tvClipOwnedStoragePath(u('tv_clips/998901234567/a.mp4'), ''),
 // Чегара: қисқа ID фақат АЙНАН тенг бўлса (бошқа қисқа ID — йўқ).
 assert.strictEqual(tvClipOwnedStoragePath(u('tv_clips/55022/a.mp4'), '55021'), null);
 assert.strictEqual(tvClipOwnedStoragePath(u('tv_clips/998901234567/a.mp4'), null), null);
-console.log('tv_clip_media_path: 12/12 OK');
+// 2026-12-07 (аудит): «охирги 9 рақам» солиштируви йўқ — бошқа давлат рақами ўзбек папкасини олмайди ва аксинча.
+assert.strictEqual(tvClipOwnedStoragePath(u('tv_clips/998901234567/a.mp4'), '+79901234567'), null);
+assert.strictEqual(tvClipOwnedStoragePath(u('tv_clips/79901234567/a.mp4'), '998901234567'), null);
+// Чегара: ўзбек бўлмаган рақам ўз папкасини (рақам / + шакли) олади; 9 рақамли эга — 12 рақамли папка.
+assert.strictEqual(tvClipOwnedStoragePath(u('tv_clips/79901234567/a.mp4'), '+79901234567'), 'tv_clips/79901234567/a.mp4');
+assert.strictEqual(tvClipOwnedStoragePath(u('tv_clips/998901234567/a.mp4'), '901234567'), 'tv_clips/998901234567/a.mp4');
+console.log('tv_clip_media_path: 16/16 OK');

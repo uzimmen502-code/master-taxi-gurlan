@@ -88,7 +88,11 @@ async function seedUser() {
   await db.collection('device_bindings').doc('a'.repeat(64)).set({ phone: U, fingerprint: { androidId: 'x' } });
   await db.collection('device_aliases').doc(U).set({ phone: U });
   await db.collection('telegram_links').doc('tg1').set({ uid: U, telegramUsername: 'ali' });
-  await db.collection('dating_profiles').doc(U).set({ displayName: 'Ali', photos: [{ path: `dating/${U}/p1.jpg` }] });
+  // S1 (audit 2026-12-07): eski hujjatda begona yo'llar ham bo'lishi mumkin — ular O'CHIRILMAYDI.
+  await db.collection('dating_profiles').doc(U).set({ displayName: 'Ali', photos: [
+    { path: `dating/${U}/p1.jpg` }, { path: `dating/${OTHER}/victim.jpg` }, { path: `tv_clips/${OTHER}/v.mp4` },
+    { path: `dating/${U}/../x.jpg` }, { path: '' }, { url: 'https://example.com/only-url.jpg' },
+  ] });
   await db.collection('dating_profiles_public').doc(U).set({ displayName: 'Ali' });
   await db.collection('dating_interests').doc('i1').set({ fromId: U, toId: OTHER });
   await db.collection('dating_interests').doc('i2').set({ fromId: OTHER, toId: U });
@@ -241,7 +245,7 @@ async function main() {
     assert.strictEqual((await get('orders/o_other')).data().status, 'new');
   });
 
-  await check(`E3 tanishuv: o'z tomoni o'chadi, MATCH VA CHAT QOLADI; suratlar Storage'dan`, async () => {
+  await check(`E3 tanishuv: o'z tomoni o'chadi, MATCH VA CHAT QOLADI; suratlar Storage'dan (faqat o'z papkasi — S1)`, async () => {
     await seedUser();
     const s = svc();
     await requestAndDue(s);

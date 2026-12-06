@@ -105,6 +105,23 @@ const unlocks = async (phone) => ((await db.doc(`users/${phone}`).get()).data() 
   });
 
   await reset();
+  await check('S8 (аудит 2026-12-07) муддати ўтган эълонлар (status expired, expiresAt олинган) ўрин ЭГАЛЛАМАЙДИ; блокланган ҳам; pending эгаллайди', async () => {
+    await db.doc(`users/${A}`).set({ name: 'Али', bonusBalance: 0, realtyOwnerKey: 'KEY_A' });
+    const prev = admin.firestore.Timestamp.fromMillis(Date.now() - 86400000);
+    await db.doc('realty_listings/ex1').set({ ownerKey: 'KEY_A', status: 'expired', expiresAtPrev: prev });
+    await db.doc('realty_listings/ex2').set({ ownerKey: 'KEY_A', status: 'expired', expiresAtPrev: prev });
+    await db.doc('realty_listings/bl1').set({ ownerKey: 'KEY_A', status: 'blocked' });
+    const r = await call('submitRealtyListing', payload(), A);
+    assert.strictEqual(r.freeLeft, 1, 'expired/blocked ўрин эгаллади');
+    const q = await call('getRealtyQuota', {}, A);
+    assert.strictEqual(q.used, 1);
+    assert.strictEqual(q.limit, 2);
+    // pending (янгиланган) эълон ўрин эгаллайди → чегара: 2-си ўтади, 3-си — лимит
+    await db.doc('realty_listings/ex1').update({ status: 'pending' });
+    await rejects(call('submitRealtyListing', payload(), A), 'free_limit_reached');
+  });
+
+  await reset();
   await check('S3 калит фойдаланувчига боғланган: B ўз эълонини яратади, A нинг натижасини олмайди', async () => {
     const p = payload();
     const ra = await call('submitRealtyListing', p, A);

@@ -356,6 +356,43 @@ async function main() {
   assert.strictEqual(ost.unlimited, true);
   assert.strictEqual(ost.paidUntil, null);
 
+  // 12d) S5 (audit 2026-12-07): suhbat o'chirilganda 8000 dan ko'p xabar ham TO'LIQ o'chadi (eskisi 20×400
+  // dan keyin to'xtab, ota hujjatni baribir o'chirar va xabarlar egasiz qolardi); xato bo'lsa ota qoladi.
+  const S5 = '998900000555';
+  const convPath = (c) => `users/${S5}/assistant_conversations/${c}`;
+  const seedConv = (c, n) => {
+    db._store.set(convPath(c), { title: c });
+    for (let i = 0; i < n; i += 1) db._store.set(`${convPath(c)}/assistant_messages/m${i}`, { text: `x${i}`, createdAt: new FakeTs(i) });
+  };
+  const msgLeft = (c) => [...db._store.keys()].filter((k) => k.startsWith(`${convPath(c)}/assistant_messages/`)).length;
+  seedConv('big', 8401); // > 20×400
+  const bigDel = await handlers.assistantDeleteConversation({ conversationId: 'big' }, ctx(S5));
+  assert.strictEqual(bigDel.deleted, 8401);
+  assert.strictEqual(msgLeft('big'), 0, 'egasiz xabarlar qoldi');
+  assert.strictEqual(db._store.has(convPath('big')), false);
+  seedConv('b400', 400); // chegara: aynan bitta to'la sahifa
+  assert.strictEqual((await handlers.assistantDeleteConversation({ conversationId: 'b400' }, ctx(S5))).deleted, 400);
+  assert.strictEqual(msgLeft('b400') + Number(db._store.has(convPath('b400'))), 0);
+  seedConv('empty', 0); // chegara: xabarsiz
+  assert.strictEqual((await handlers.assistantDeleteConversation({ conversationId: 'empty' }, ctx(S5))).deleted, 0);
+  assert.strictEqual(db._store.has(convPath('empty')), false);
+  // negativ: 2-sahifada yozish xatosi — ota hujjat O'CHMAYDI (qayta urinish davom ettiradi)
+  seedConv('fail', 900);
+  const realBatch = db.batch;
+  let commits = 0;
+  db.batch = () => {
+    const b = realBatch();
+    const commit = b.commit;
+    b.commit = async () => { commits += 1; if (commits === 2) throw new Error('write failed'); return commit(); };
+    return b;
+  };
+  await assert.rejects(handlers.assistantDeleteConversation({ conversationId: 'fail' }, ctx(S5)), /write failed/);
+  db.batch = realBatch;
+  assert.strictEqual(db._store.has(convPath('fail')), true, 'xatoda ota hujjat o\'chib ketdi');
+  assert.strictEqual(msgLeft('fail'), 500);
+  assert.strictEqual((await handlers.assistantDeleteConversation({ conversationId: 'fail' }, ctx(S5))).deleted, 500);
+  assert.strictEqual(msgLeft('fail') + Number(db._store.has(convPath('fail'))), 0);
+
   // 13) yordamchilar
   assert.strictEqual(tashkentDayKey(Date.UTC(2026, 8, 21, 20, 30)), '2026-09-22');
   assert.deepStrictEqual(parseMemoryFacts('text {"facts":["a b c", ""]} tail'), ['a b c']);

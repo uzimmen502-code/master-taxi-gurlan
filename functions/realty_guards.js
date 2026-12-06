@@ -116,17 +116,43 @@ function checkImageUrls(raw, { uid, canon, buckets, allowed = [], max = 5 }) {
   return { urls: urls.slice(0, max) };
 }
 
-/** Банд ўринлар сони: блокланган ва муддати ўтганлар саналмайди. */
+/**
+ * Банд ўринлар сони: блокланган ва муддати ўтганлар саналмайди.
+ *
+ * `status: 'expired'` (S8, аудит 2026-12-07): «Бозорлар» муддат супуриши (`market_moderation.js`
+ * `planExpiry`, 2026-11-15) кўчмас мулк эълонини ўчирмай `expired` қилади ва `expiresAt` ни олиб
+ * ташлайди (`expiresAtPrev`) — саноқ эса фақат `expiresAt` га қарарди, шунинг учун муддати ўтган эълон
+ * ўрнини абадий эгаллаб, янги эълон қўйишга тўсқинлик қиларди.
+ */
 function countActiveFromDocs(docs, now) {
   let count = 0;
   for (const doc of docs) {
     const d = (doc && typeof doc.data === 'function' ? doc.data() : doc) || {};
-    if (d.status === 'blocked') continue;
+    if (d.status === 'blocked' || d.status === 'expired') continue;
     const exp = d.expiresAt && d.expiresAt.toMillis ? d.expiresAt.toMillis() : 0;
     if (exp && exp < now) continue;
     count += 1;
   }
   return count;
+}
+
+/**
+ * Профессионал пакетдаги объект ўрнининг юқори чегараси (эга қарори 2026-10-02; батафсил — realty.js).
+ * Ягона манба: realty.js (эълон яратиш) ва market_moderation.js (эълонни янгилаш) шу қийматни ишлатади.
+ */
+const MAX_PRO_OBJECTS = 200;
+
+/** Амалдаги профессионал пакет (`users/{uid}.realtyPro`) ёки `null` — соф, сўровсиз. */
+function activeProPlanOf(user, nowMs) {
+  const pro = (user || {}).realtyPro;
+  if (!pro || typeof pro !== 'object') return null;
+  const until = pro.expiresAt && pro.expiresAt.toMillis
+    ? pro.expiresAt.toMillis() : 0;
+  if (!until || until < nowMs) return null;
+  // Пакет устига пакет олинганда ўринлар қўшилади — ўқишда ҳам чегараланади (эски ёзувлар учун ҳам).
+  const objects = Math.min(MAX_PRO_OBJECTS, Math.round(Number(pro.objects) || 0));
+  if (objects <= 0) return null;
+  return { objects, expiresAt: until, planId: String(pro.planId || '') };
 }
 
 module.exports = {
@@ -138,4 +164,6 @@ module.exports = {
   ownAdsImageObjectOf,
   checkImageUrls,
   countActiveFromDocs,
+  MAX_PRO_OBJECTS,
+  activeProPlanOf,
 };

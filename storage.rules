@@ -89,9 +89,12 @@ service firebase.storage {
 
     // AVA Logistics — handover dalil rasmlari (relay 7.4, 3-qadam):
     // `ads/` bilan bir xil qoida — faqat o'z telefon papkasi, ≤8MB, rasm.
-    // O'qish auth bilan: custody dalili ommaviy emas, lekin egasi va
-    // ikkala ijrochi URL orqali ko'radi (Storage qoidasi Firestore'ni
-    // tekshira olmaydi).
+    // O'qish (S3, audit 2026-12-07): faqat yuklovchining o'zi va admin. Avval har qanday kirgan
+    // foydalanuvchi (anonim sessiya ham) begona papkani `list` qilib, `getDownloadURL` bilan istalgan
+    // custody dalilini olishi mumkin edi. Buyurtma taraflari rasmni server saqlagan download URL
+    // (token) orqali ko'radi — token URL Storage qoidasini chetlab o'tadi, shuning uchun ko'rish buzilmaydi;
+    // SDK orqali o'qish faqat yuklovchining o'zida (`logistics_photo_storage.dart` yuklagach `getDownloadURL`).
+    // Test: functions/test/storage_logistics_rules.test.js
     match /logistics/{uploaderId}/{fileName} {
       function lgPhone() {
         return request.auth.token.phone_number.replace('\\+', '');
@@ -104,7 +107,7 @@ service firebase.storage {
             || (p.size() == 12 && p.matches('998[0-9]{9}')
                 && uploaderId == p[3:12]);
       }
-      allow read: if request.auth != null;
+      allow read: if request.auth != null && (lgOwnerPathOk() || isCatalogAdmin());
       allow write: if request.auth != null
           && lgOwnerPathOk()
           && request.resource.size < 8 * 1024 * 1024
@@ -193,14 +196,27 @@ service firebase.storage {
     }
 
     // Davra (Mening yaqinlarim) fotoalbomi. O'qish — download URL bilan hammaga;
-    // yozish — authed, faqat .jpg, ≤8MB. A'zolik Firestore qatlamida tekshiriladi.
+    // yozish — davra A'ZOSI, faqat .jpg, ≤8MB.
+    // Audit 2026-12-07: avval yozish va o'chirish har qanday kirgan foydalanuvchiga ochiq edi (begona davra
+    // albomiga yozish/istalgan rasmni o'chirish). Endi a'zolik `circles/{id}/members/{telefon}` (Firestore
+    // `isCircleMember` bilan bir xil, cross-service — restaurant_images kabi); o'chirish — a'zo yoki admin
+    // (yozuvni kim o'chira olishini Firestore qoidasi tekshiradi; ilova yozuvdan keyin faylni o'chiradi).
+    // Test: functions/test/storage_tv_clips_rules.test.js
     match /circles/{circleId}/album/{fileName} {
+      function isCircleAlbumMember() {
+        let p = request.auth != null && request.auth.token.phone_number is string
+            ? request.auth.token.phone_number.replace('\\+', '')
+            : '';
+        return p != ''
+            && firestore.exists(/databases/(default)/documents/circles/$(circleId)/members/$(p));
+      }
       allow read: if true;
       allow write: if request.auth != null
+          && isCircleAlbumMember()
           && fileName.matches('.*\\.jpg')
           && request.resource.size < 8 * 1024 * 1024
           && request.resource.contentType.matches('image/.*');
-      allow delete: if request.auth != null;
+      allow delete: if request.auth != null && (isCircleAlbumMember() || isCatalogAdmin());
     }
 
     // Foydalanuvchi profil fotosi (Qarindoshlar «Мен» bilan sinxron).
@@ -267,25 +283,69 @@ service firebase.storage {
     // урилиб 403 берди (масалан 4 дақиқалик ролик 720p да 121MB).
     // Давомийлик чегараси серверда (`TV_CLIP_MAX_SECONDS`), бу эса
     // фақат сўнгги тўсиқ — `entertainment/` даги 400MB билан бир хил.
+    //
+    // Эгалик ва тур (аудит 2026-12-07): аввал ҳар қандай кирган фойдаланувчи (аноним ҳам) БЕГОНА папкага
+    // ёзиши ва бегона клип файлини ўчириши мумкин эди. Энди ёзиш — фақат ўз телефон папкаси (`ads/` каби
+    // 12/9 рақамли алиас); видео `video/*` < 400MB, постер `image/*` < 8MB (`tv_storage_service.dart`:
+    // `video/$ext` ва `image/jpeg`; папка — `canonicalPhoneId`, 2026-08-16 дан бери 12 рақам).
+    // Ўчириш — эга ёки админ (эга `deleteOwnClip`/нашр хатосида тозалайди; сервер Admin SDK билан).
+    // Тест: functions/test/storage_tv_clips_rules.test.js
     match /tv_clips/{ownerPhone}/{fileName} {
+      function tvOwnerPathOk() {
+        let p = request.auth.token.phone_number.replace('\\+', '');
+        return p == ownerPhone
+            || (ownerPhone.size() == 12 && ownerPhone.matches('998[0-9]{9}')
+                && p == ownerPhone[3:12])
+            || (p.size() == 12 && p.matches('998[0-9]{9}')
+                && ownerPhone == p[3:12]);
+      }
       allow read: if true;
       allow write: if request.auth != null
-          && request.resource.size < 400 * 1024 * 1024;
-      allow delete: if request.auth != null;
+          && tvOwnerPathOk()
+          && ((request.resource.contentType.matches('video/.*')
+                  && request.resource.size < 400 * 1024 * 1024)
+              || (request.resource.contentType.matches('image/.*')
+                  && request.resource.size < 8 * 1024 * 1024));
+      allow delete: if request.auth != null && (tvOwnerPathOk() || isCatalogAdmin());
     }
 
+    // Канал аватари ва витрина расмлари (аудит 2026-12-07): аввал ҳар қандай кирган фойдаланувчи бегона
+    // папкага ёзиб/ўчирарди. Энди ёзиш — фақат ўз телефон папкаси (12/9 рақамли алиас), `image/*` < 8MB
+    // (`tv_storage_service.dart`: `uploadProfilePhoto` / `uploadShopPhoto` — `image/jpeg`, сиқилган);
+    // ўчириш — эга ёки админ (илова бу файлларни ўчирмайди; сервер Admin SDK билан).
+    // Тест: functions/test/storage_tv_clips_rules.test.js
     match /tv_profile/{ownerPhone}/{fileName} {
+      function tvpOwnerPathOk() {
+        let p = request.auth.token.phone_number.replace('\\+', '');
+        return p == ownerPhone
+            || (ownerPhone.size() == 12 && ownerPhone.matches('998[0-9]{9}')
+                && p == ownerPhone[3:12])
+            || (p.size() == 12 && p.matches('998[0-9]{9}')
+                && ownerPhone == p[3:12]);
+      }
       allow read: if true;
       allow write: if request.auth != null
-          && request.resource.size < 8 * 1024 * 1024;
-      allow delete: if request.auth != null;
+          && tvpOwnerPathOk()
+          && request.resource.size < 8 * 1024 * 1024
+          && request.resource.contentType.matches('image/.*');
+      allow delete: if request.auth != null && (tvpOwnerPathOk() || isCatalogAdmin());
     }
 
     match /tv_shop/{ownerPhone}/{fileName} {
+      function tvsOwnerPathOk() {
+        let p = request.auth.token.phone_number.replace('\\+', '');
+        return p == ownerPhone
+            || (ownerPhone.size() == 12 && ownerPhone.matches('998[0-9]{9}')
+                && p == ownerPhone[3:12])
+            || (p.size() == 12 && p.matches('998[0-9]{9}')
+                && ownerPhone == p[3:12]);
+      }
       allow read: if true;
       allow write: if request.auth != null
-          && request.resource.size < 8 * 1024 * 1024;
-      allow delete: if request.auth != null;
+          && tvsOwnerPathOk()
+          && request.resource.size < 8 * 1024 * 1024
+          && request.resource.contentType.matches('image/.*');
+      allow delete: if request.auth != null && (tvsOwnerPathOk() || isCatalogAdmin());
     }
 
     // Туман бўйича жонсиз харита расмлари (эга 2026-12-06) — `districtStaticMapsDaily` Admin SDK

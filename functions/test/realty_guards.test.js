@@ -7,7 +7,7 @@
 'use strict';
 const {
   isValidIdemKey, idemDocId, idemMatches, storageBucketsFor,
-  isOwnAdsImageUrl, checkImageUrls, countActiveFromDocs,
+  isOwnAdsImageUrl, checkImageUrls, countActiveFromDocs, activeProPlanOf, MAX_PRO_OBJECTS,
 } = require('../realty_guards');
 
 const results = [];
@@ -89,6 +89,22 @@ check('countActive: блокланган ва муддати ўтган сана
     ], NOW) === 2);
 check('countActive: data() функцияли ҳужжатлар ва бўш рўйхат',
     countActiveFromDocs([{data: () => ({status: 'active'})}], NOW) === 1 && countActiveFromDocs([], NOW) === 0);
+// S8 (аудит 2026-12-07): «Бозорлар» супуриши `expired` қилиб `expiresAt` ни олиб ташлайди.
+check('countActive S8: status expired (expiresAt йўқ, expiresAtPrev бор) — саналмайди',
+    countActiveFromDocs([
+      {status: 'expired', expiresAtPrev: ts(NOW - 1000)},
+      {data: () => ({status: 'expired'})},
+      {status: 'active', expiresAt: ts(NOW + 1000)},
+    ], NOW) === 1);
+check('countActive S8 чегара: pending (янгиланган, expiresAt йўқ) ва муддат айнан ҳозир — саналади',
+    countActiveFromDocs([{status: 'pending', moderationReason: 'renew'}, {status: 'active', expiresAt: ts(NOW)}], NOW) === 2);
+check('activeProPlanOf: амалдаги пакет; муддати ўтган/йўқ/0 ўрин — null; 200 дан ошмайди',
+    activeProPlanOf({realtyPro: {expiresAt: ts(NOW + 1), objects: 25, planId: 'p25'}}, NOW).objects === 25 &&
+    activeProPlanOf({realtyPro: {expiresAt: ts(NOW - 1), objects: 25}}, NOW) === null &&
+    activeProPlanOf({}, NOW) === null && activeProPlanOf(null, NOW) === null &&
+    activeProPlanOf({realtyPro: {expiresAt: ts(NOW + 1), objects: 0}}, NOW) === null &&
+    activeProPlanOf({realtyPro: {expiresAt: ts(NOW + 1), objects: 999}}, NOW).objects === MAX_PRO_OBJECTS &&
+    MAX_PRO_OBJECTS === 200);
 check('storageBucketsFor: лойиҳадан ва созламадан',
     storageBucketsFor('p', 'custom').join(',') === 'custom,p.firebasestorage.app,p.appspot.com' &&
     storageBucketsFor('', '').length === 0);

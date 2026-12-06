@@ -14618,7 +14618,8 @@ const {tvClipMaxSecondsFor} = require('./tv_clip_limits');
 // `TvMarketFeedScreen._prefetchHealthyAhead`.
 const TV_CLIP_HLS_SEGMENT_SECONDS = 3;
 
-const {tvClipOwnedStoragePath} = require('./tv_clip_media_path');
+const {tvClipOwnedStoragePath, storagePathFromUrl} = require('./tv_clip_media_path');
+const {ownedStoragePath} = require('./owned_storage_path');
 
 // Битта клип икки марта transcode қилинмаслиги учун атомар «банд
 // қилиш». 1→2-авлод миграцияси даврида эски (v1) ва янги (V2)
@@ -15546,8 +15547,11 @@ exports.onTvClipApproved = functions.runWith(fnCaps.trigger()).firestore
 // `deleteTvClipMedia` — ягона жой: иккала ўчириш йўли ҳам (эга ўчирди /
 // муддати тугади) ўшандан ўтади, шунда улар ҳеч қачон бир-биридан
 // фарқ қилиб кетмайди.
+/** `tv_clips/{id}` ости-коллекциялари (firestore.rules: comments, likes, views). */
+const TV_CLIP_SUBCOLLECTIONS = Object.freeze(['comments', 'likes', 'views']);
 exports.onTvClipDeleted = functions
-    .runWith(fnCaps.trigger({secrets: TV_CLIP_DELETE_SECRETS}))
+    // 300 с (аввал стандарт 60 с): оммабоп клипнинг минглаб `views`/`likes` ҳужжати ҳам ўчиб улгурсин (S6).
+    .runWith(fnCaps.trigger({secrets: TV_CLIP_DELETE_SECRETS, timeoutSeconds: 300}))
     .firestore
     .document('tv_clips/{clipId}')
     .onDelete(async (snap) => {
@@ -15557,6 +15561,16 @@ exports.onTvClipDeleted = functions
         await deleteTvClipMedia(clipId, clip);
       } catch (e) {
         console.error('onTvClipDeleted cleanup:', clipId, e.message || e);
+      }
+      // Ости-коллекциялар (S6, аудит 2026-12-07): клип ҳужжати ўчганда `comments` (муаллиф телефони ва
+      // матни), `likes`, `views` (кўрувчи телефонлари) ЎЧМАСДИ — эгасиз қолиб, шахсий маълумот сақланарди.
+      // Ҳисоб ўчиришдаги каби `recursiveDelete` (account_deletion_content.js); ота ҳужжатга тегилмайди.
+      for (const sub of TV_CLIP_SUBCOLLECTIONS) {
+        try {
+          await db.recursiveDelete(snap.ref.collection(sub));
+        } catch (e) {
+          console.error('onTvClipDeleted subcollection:', clipId, sub, e.message || e);
+        }
       }
       // Дўкон маҳсулотидан клип id'сини олиб ташлаш — ҳар қандай ўчириш
       // йўли учун (аввал фақат эгасининг `deleteOwnClip`и қиларди; админ
@@ -17727,7 +17741,13 @@ exports.saveDatingProfile = functions.https.onCall(async (data, context) => {
   const photos = photosIn
     .filter((p) => p && typeof p.url === 'string')
     .slice(0, 6)
-    .map((p) => ({ url: String(p.url), path: String(p.path || '') }));
+    .map((p) => ({ url: String(p.url), path: String(p.path || '').trim() }));
+  // Йўл (S1, аудит 2026-12-07): фақат ўз папкаси `dating/{uid}/…` (илова шу ерга юклайди, storage.rules
+  // ҳам фақат шуни рухсат беради). Аввал ҳар қандай йўл сақланиб, профил/ҳисоб ўчирилганда Admin SDK
+  // ўша файлни ўчирарди — бегона файлни ўчириш мумкин эди. Бўш йўл (эски ёзувлар) — аввалгидек.
+  if (photos.some((p) => p.path && !ownedStoragePath(p.path, 'dating', uid))) {
+    throw new functions.https.HttpsError('invalid-argument', 'DATING_PHOTO_PATH_INVALID');
+  }
   if (photos.length === 0) {
     throw new functions.https.HttpsError('invalid-argument', 'Kamida 1 ta real foto');
   }
@@ -17891,7 +17911,8 @@ async function deleteDatingStorageForUser(uid, photos) {
   const bucket = admin.storage().bucket();
   const paths = new Set();
   for (const p of photos || []) {
-    const path = String((p || {}).path || '').trim();
+    // Ҳимоя қатлами (S1): эски ҳужжатларда бегона йўл бўлиши мумкин — фақат ўз папкаси ўчирилади.
+    const path = ownedStoragePath((p || {}).path, 'dating', uid);
     if (path) paths.add(path);
   }
   for (const path of paths) {
@@ -20019,6 +20040,24 @@ exports.deleteRelativePerson = functions.https.onCall(async (data, context) => {
   }
 
   const photosSnap = await ref.collection('photos').get();
+  // Албом файллари Storage'дан ҳам (S7, аудит 2026-12-07): аввал фақат Firestore ёзувлари ўчарди, файллар
+  // `relatives/{uid}/…` да абадий қоларди. Йўлни клиент ёзади — фақат ЎЗ папкаси (`ownedStoragePath`).
+  // Файл ёзувдан ОЛДИН ўчирилади: ёзув ўчиб файл қолса, уни кейин топиб бўлмайди. Файл йўқ бўлса — зарарсиз.
+  // Қариндошнинг асосий сурати (`photoUrl`) бу ерда ЎЧИРИЛМАЙДИ: уни илова ўзи ўчиради ва у бошқа
+  // фойдаланувчи эгаллаган дарахт тугунида ҳам кўриниши мумкин.
+  const albumPaths = [...new Set(photosSnap.docs.map((d) => {
+    const p = d.data() || {};
+    return ownedStoragePath(p.storagePath || storagePathFromUrl(p.url), 'relatives', uid);
+  }).filter(Boolean))];
+  if (albumPaths.length) {
+    try {
+      const bucket = admin.storage().bucket();
+      await Promise.all(albumPaths.map((p) => bucket.file(p).delete({ignoreNotFound: true})
+        .catch((e) => console.error('deleteRelativePerson storage:', p, e.message || e))));
+    } catch (e) {
+      console.error('deleteRelativePerson storage:', e.message || e);
+    }
+  }
   let batch = db.batch();
   let ops = 0;
   const flush = async () => {

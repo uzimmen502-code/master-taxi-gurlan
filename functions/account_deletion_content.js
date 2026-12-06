@@ -23,6 +23,9 @@ const { MARK } = require('./account_deletion_hide');
 
 const PAGE = 400;
 const uniq = (arr) => [...new Set(arr.filter((x) => typeof x === 'string' && x !== ''))];
+/** `tutor_profiles` даги шахсий майдонлар (tutors.js `normalizeProfile` + Telegram ҳолати). */
+const TUTOR_PII_FIELDS = Object.freeze(['fullName', 'photoUrl', 'centerName', 'telegram', 'phone', 'certificates',
+  'tg', 'tgNextCheckAt']);
 
 function createContentSteps({ db, admin, deleteStoragePrefix }) {
   const FV = admin.firestore.FieldValue;
@@ -193,6 +196,47 @@ function createContentSteps({ db, admin, deleteStoragePrefix }) {
         c.topups = await stripFields('wallet_topup_requests', 'uid', identity.ids, tg);
         c.withdraws = await stripFields('wallet_withdraw_requests', 'uid', identity.ids,
           [...tg, 'payoutCardNumber', 'payoutCardHolder']);
+        return c;
+      },
+    },
+    {
+      name: 'redact_tutor_profile',
+      /**
+       * «Ўқув марказлари ва репетиторлар» (S4, аудит 2026-12-07; tutors.js): оммавий карточка (`tutor_cards`),
+       * телефон ёзуви (`tutor_contacts`) ва статистика (`tutor_stats`) ўчирилади; `tutor_profiles` дан шахсий
+       * майдонлар олинади. Профил ҳужжати ЎЗИ ҚОЛАДИ — бепул давр телефон рақамига БИР МАРТА (эга 2026-11-28,
+       * tutors.js: «ҳужжат ўчирилмайди»), шунинг учун давр майдонлари (freeUntil, paidUntil…) сақланади.
+       * `tutor_events` (ўзгармас, PII'сиз) тегилмайди — фақат битта `account_deleted` ҳодисаси қўшилади.
+       * ID доим 12 хонали (`personKeyOf`). Идемпотент: қайта юритса ўзгариш 0.
+       */
+      async run({ identity }) {
+        const c = { profiles: 0, cards: 0, contacts: 0, stats: 0 };
+        const id = identity.d12;
+        for (const col of ['tutor_cards', 'tutor_contacts', 'tutor_stats']) {
+          const ref = db.collection(col).doc(id);
+          if ((await ref.get()).exists) {
+            await ref.delete();
+            c[col.slice('tutor_'.length)] += 1;
+          }
+        }
+        const ref = db.collection('tutor_profiles').doc(id);
+        const snap = await ref.get();
+        if (snap.exists) {
+          const p = snap.data() || {};
+          const pii = TUTOR_PII_FIELDS.filter((f) => f in p);
+          if (pii.length || p.ownerState !== 'deleted' || p.listed !== false) {
+            const patch = { ownerState: 'deleted', ownerStateAt: FV.serverTimestamp(), listed: false,
+              piiRedactedAt: FV.serverTimestamp(), updatedAt: FV.serverTimestamp() };
+            for (const f of TUTOR_PII_FIELDS) patch[f] = FV.delete();
+            const b = db.batch();
+            b.update(ref, patch);
+            b.create(db.collection('tutor_events').doc(), {
+              tutorId: id, type: 'account_deleted', fields: pii, actor: 'account_deletion', at: FV.serverTimestamp(),
+            });
+            await b.commit();
+            c.profiles += 1;
+          }
+        }
         return c;
       },
     },

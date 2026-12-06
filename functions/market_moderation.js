@@ -40,6 +40,8 @@ const fnCaps = require('./function_caps'); // maxInstances чегаралари 
 const { normalizeLang, langOfPhone } = require('./notif_i18n');
 const marketAdRetired = require('./market_ad_retired');
 const moderationModes = require('./moderation_modes');
+const realtyGuards = require('./realty_guards');
+const { freeLimitFrom } = require('./realty_settings');
 
 const MODULE = 'market_moderation';
 const ADMIN_ROLES = Object.freeze(['admin', 'superadmin']);
@@ -685,6 +687,31 @@ function attachMarketModeration(exportsObj, deps) {
     return samePhone((priv.data() || {}).ownerId, uid);
   }
 
+  /**
+   * Кўчмас мулк: муддати ўтган эълонни янгилаш ўрин эгаллайди (S8, аудит 2026-12-07). `expired` эълон банд
+   * ўринлар саноғидан чиқарилгач (`realty_guards.countActiveFromDocs`), янгилаш ҳам эълон яратиш
+   * (`submitRealtyListing`) каби лимитга бўйсунади — акс ҳолда бепул/пакет лимитидан янгилаш орқали ошиб
+   * ўтиш мумкин бўларди. Лимит манбаи ўша: чақирувчининг пакети ёки `settings/app.realtyFreeLimit`.
+   * Транзакция ичида (ўқишлар ёзувдан олдин): параллел янгилашда фақат лимитгача ўтади.
+   */
+  async function assertRealtySlotFree(t, cur, id, uid) {
+    const key = String(cur.ownerKey || '');
+    if (!key) return;
+    const nowMs = Date.now();
+    const [userSnap, appSnap, own] = await Promise.all([
+      t.get(db.collection('users').doc(uid)),
+      t.get(db.collection('settings').doc('app')),
+      t.get(db.collection('realty_listings').where('ownerKey', '==', key).limit(realtyGuards.MAX_PRO_OBJECTS + 1)),
+    ]);
+    const pro = realtyGuards.activeProPlanOf(userSnap.data() || {}, nowMs);
+    const limit = pro ? pro.objects : freeLimitFrom(appSnap.data() || {});
+    const used = realtyGuards.countActiveFromDocs(own.docs.filter((d) => d.id !== id), nowMs);
+    if (used >= limit) {
+      log({ action: 'renewMarketListing', collection: 'realty_listings', listingId: id, userId: uid, result: 'error', errorCode: 'REALTY_SLOT_LIMIT', used, limit });
+      throw fail('resource-exhausted', 'REALTY_SLOT_LIMIT', { limit, pro: pro !== null });
+    }
+  }
+
   exportsObj.renewMarketListing = functions.https.onCall(async (data, context) => {
     const started = Date.now();
     const uid = callerUid(context);
@@ -711,6 +738,7 @@ function attachMarketModeration(exportsObj, deps) {
         ? (cur.status === 'inactive' && !!cur.autoExpiredAt && cur.adminRejected !== true)
         : cur.status === 'expired';
       if (!renewable) throw fail('failed-precondition', 'LISTING_NOT_EXPIRED', { status: String(cur.status || '') });
+      if (collection === 'realty_listings') await assertRealtySlotFree(t, cur, id, uid);
       const patch = collection === 'ads'
         // ads: `onAdUpdate` (`inactive → pending`) кутиш муддатини ўзи ёзади.
         ? { status: 'pending', updatedAt: fv.ts() }

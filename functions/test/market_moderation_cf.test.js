@@ -397,6 +397,27 @@ async function main() {
     await renew({ collection: 'realty_listings', id: 're1' });
     assert.strictEqual((await get('realty_listings', 're1')).status, 'pending');
   });
+  // S8 (аудит 2026-12-07): expired эълон ўрин эгалламайди — шунинг учун янгилаш ҳам лимитга бўйсунади.
+  await check('R2b realty renew лимити: бўш ўрин бор — ўтади; лимит тўлган — REALTY_SLOT_LIMIT, expired қолади; амалдаги пакет — ўтади', async () => {
+    const O2 = '998901000077';
+    await db.collection('users').doc(O2).set({ role: 'user', realtyOwnerKey: 'key_o2' });
+    const fut = TS.fromMillis(Date.now() + 10 * DAY);
+    await db.collection('realty_listings').doc('x1').set({ ownerKey: 'key_o2', status: 'active', expiresAt: fut });
+    await db.collection('realty_listings').doc('x2').set({ ownerKey: 'key_o2', status: 'expired' });
+    await db.collection('realty_listings').doc('x3').set({ ownerKey: 'key_o2', status: 'expired' });
+    await db.collection('realty_listings').doc('x4').set({ ownerKey: 'key_o2', status: 'blocked' });
+    await renew({ collection: 'realty_listings', id: 'x2' }, O2); // банд: x1 → 1 < 2
+    assert.strictEqual((await get('realty_listings', 'x2')).status, 'pending');
+    await expectCode(renew({ collection: 'realty_listings', id: 'x3' }, O2), 'REALTY_SLOT_LIMIT', 'resource-exhausted'); // x1 + x2(pending) = 2
+    assert.strictEqual((await get('realty_listings', 'x3')).status, 'expired');
+    // муддати ўтган пакет — бепул лимит қолади
+    await db.collection('users').doc(O2).update({ realtyPro: { expiresAt: TS.fromMillis(Date.now() - 1000), objects: 5 } });
+    await expectCode(renew({ collection: 'realty_listings', id: 'x3' }, O2), 'REALTY_SLOT_LIMIT', 'resource-exhausted');
+    // амалдаги пакет (5 ўрин) — ўтади
+    await db.collection('users').doc(O2).update({ realtyPro: { expiresAt: fut, objects: 5 } });
+    await renew({ collection: 'realty_listings', id: 'x3' }, O2);
+    assert.strictEqual((await get('realty_listings', 'x3')).status, 'pending');
+  });
   // F-1 (эга 2026-11-28): эски «Аралаш» эълони (`ads`) қайта жойлаштирилмайди — MARKET_AD_RETIRED, ёзув йўқ.
   await check('R3 ads renew — F-1: муддати ўзи тугаган inactive ҳам MARKET_AD_RETIRED (3 тил), inactive қолади; бегона — NOT_OWNER', async () => {
     await db.collection('ads').doc('ae1').set({ type: 'cheap_product', ownerId: OWNER, status: 'inactive', autoExpiredAt: TS.now() });

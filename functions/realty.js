@@ -8,6 +8,7 @@ const moderationModes = require('./moderation_modes');
 const {
   isValidIdemKey, idemDocId, idemMatches, storageBucketsFor,
   checkImageUrls, countActiveFromDocs, ownAdsImageObjectOf,
+  MAX_PRO_OBJECTS: REALTY_MAX_PRO_OBJECTS, activeProPlanOf,
 } = require('./realty_guards');
 // Ихтиёрий қўшимча майдонлар (эга 2026-11-19): тур, сотих, таъмир, валюта…
 const {
@@ -75,8 +76,10 @@ function attachRealty(exports, deps) {
    * бўлиб, 150 объектли пакет эгаси чексиз эълон жойлай оларди.
    * Энди саноқ чегараси пакетнинг юқори чегарасидан битта катта, яъни
    * «лимит тўлдими?» саволи ҳар доим тўғри жавоб олади.
+   *
+   * Қиймат `realty_guards.js` да (ягона манба: эълонни янгилашда ҳам шу чегара).
    */
-  const MAX_PRO_OBJECTS = 200;
+  const MAX_PRO_OBJECTS = REALTY_MAX_PRO_OBJECTS;
 
   /**
    * Янги эълон яратишда фақат бепул ОДДИЙ бўлади. РЕКЛАМА ва СРОЧНО —
@@ -1196,20 +1199,8 @@ function attachRealty(exports, deps) {
    * ўқир эди, ҳолбуки чақирувчи уни аллақачон ўқиган бўлади.
    */
   function activeProPlan(user) {
-    const pro = (user || {}).realtyPro;
-    if (!pro || typeof pro !== 'object') return null;
-    const until = pro.expiresAt && pro.expiresAt.toMillis
-      ? pro.expiresAt.toMillis() : 0;
-    if (!until || until < Date.now()) return null;
-    // Пакет устига пакет олинганда ўринлар қўшилади, шунинг учун
-    // жамғарма саноқ чегарасидан ошиб кетиши мумкин — ўқишда ҳам
-    // чегараланади (эски ёзувлар учун ҳам).
-    const objects = Math.min(
-      MAX_PRO_OBJECTS,
-      Math.round(Number(pro.objects) || 0),
-    );
-    if (objects <= 0) return null;
-    return { objects, expiresAt: until, planId: String(pro.planId || '') };
+    // Соф мантиқ `realty_guards.activeProPlanOf` да (эълонни янгилашда ҳам ишлатилади).
+    return activeProPlanOf(user, Date.now());
   }
 
   exports.getRealtyProPlans = functions.https.onCall(async () => {

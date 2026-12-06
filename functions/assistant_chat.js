@@ -962,7 +962,12 @@ function attachAssistant(exportsObj, deps) {
     const convId = requireConvId(data);
     const convRef = convsCol(uid).doc(convId);
     let deleted = 0;
-    for (let i = 0; i < 20; i += 1) {
+    // Хабарлар ТЎЛИҚ тугагунча ўчирилади (S5, аудит 2026-12-07): аввал 20 × 400 = 8000 тадан кейин тўхтаб,
+    // ота ҳужжат барибир ўчирилар эди — қолган хабарлар эгасиз (UI'да кўринмайдиган, лекин сақланадиган)
+    // бўлиб қоларди. Ота ҳужжат фақат хабарлар тугагач ўчади: узилиш/тайм-аут бўлса суҳбат рўйхатда
+    // қолади ва қайта ўчириш давом эттиради (эгасиз хабар қолмайди).
+    // eslint-disable-next-line no-constant-condition
+    while (true) {
       const snap = await msgsCol(uid, convId).limit(400).get();
       if (snap.empty) break;
       const batch = db.batch();

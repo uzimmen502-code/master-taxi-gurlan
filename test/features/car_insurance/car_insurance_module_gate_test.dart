@@ -176,14 +176,17 @@ void main() {
       expect(n, 3, reason: 'refresh — шу телефоннинг ҳамма туман кеши тозаланади');
     });
 
-    test('callable тўловлари: ҳолат / ариза / муддат — geoDistrictId (фаол туман); туман йўқ — майдон йўқ', () async {
+    test('callable тўловлари: ҳолат / ариза / муддат / рағбат — geoDistrictId (фаол туман); туман йўқ — майдон йўқ', () async {
       final fns = _FakeFunctions();
       final svc = CarInsuranceService(functions: fns);
       ServiceConfigHolder.setForTest(districtId: 'gurlan', activeDistrictId: 'xiva', enforce: true);
       expect((await svc.myState()).available, isTrue);
       await svc.createRequest(policyType: 'osago', vehicleType: 'car', termMonths: 12, idempotencyKey: 'k-00000001', driverScope: 'limited');
       await svc.setExpiry(expiresOn: '2027-01-10', policyType: 'osago');
-      expect(fns.calls.map((c) => c.$1).toList(), ['insuranceGetMyState', 'insuranceCreateRequest', 'insuranceSetMyExpiry']);
+      await svc.chooseCarOffer('oil');
+      expect(fns.calls.map((c) => c.$1).toList(),
+          ['insuranceGetMyState', 'insuranceCreateRequest', 'insuranceSetMyExpiry', 'insuranceChooseCarOffer']);
+      expect(fns.calls[3].$2, {'option': 'oil', 'geoDistrictId': 'xiva'});
       expect(fns.calls[0].$2, {'geoDistrictId': 'xiva'});
       expect(fns.calls[1].$2, {
         'policyType': 'osago',

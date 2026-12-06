@@ -37,6 +37,10 @@ eq(ownedStoragePath('dating/79901234567/a.jpg', 'dating', U), null);
 eq(ownedStoragePath(`dating/${U}/a.jpg`, 'dating', '79901234567'), null);
 // Чегара: қисқа ID фақат айнан тенг бўлса.
 eq(ownedStoragePath('dating/55022/a.jpg', 'dating', '55021'), null);
+// Чегара: `+` билан ёзилган эски папка ва ўзбек бўлмаган рақамнинг ўз папкаси.
+eq(ownedStoragePath(`tv_clips/+${U}/p.jpg`, 'tv_clips', U), `tv_clips/+${U}/p.jpg`);
+eq(ownedStoragePath('tv_clips/79901234567/a.mp4', 'tv_clips', '+79901234567'), 'tv_clips/79901234567/a.mp4');
+eq(ownedStoragePath('tv_clips/+901234567/a.mp4', 'tv_clips', U), null); // 9 рақамга `+` — шакл эмас
 // Чегара: бўш файл номи.
 eq(ownedStoragePath(`dating/${U}/`, 'dating', U), null);
 

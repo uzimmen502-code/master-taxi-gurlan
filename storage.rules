@@ -270,11 +270,30 @@ service firebase.storage {
     // урилиб 403 берди (масалан 4 дақиқалик ролик 720p да 121MB).
     // Давомийлик чегараси серверда (`TV_CLIP_MAX_SECONDS`), бу эса
     // фақат сўнгги тўсиқ — `entertainment/` даги 400MB билан бир хил.
+    //
+    // Эгалик ва тур (аудит 2026-12-07): аввал ҳар қандай кирган фойдаланувчи (аноним ҳам) БЕГОНА папкага
+    // ёзиши ва бегона клип файлини ўчириши мумкин эди. Энди ёзиш — фақат ўз телефон папкаси (`ads/` каби
+    // 12/9 рақамли алиас); видео `video/*` < 400MB, постер `image/*` < 8MB (`tv_storage_service.dart`:
+    // `video/$ext` ва `image/jpeg`; папка — `canonicalPhoneId`, 2026-08-16 дан бери 12 рақам).
+    // Ўчириш — эга ёки админ (эга `deleteOwnClip`/нашр хатосида тозалайди; сервер Admin SDK билан).
+    // Тест: functions/test/storage_tv_clips_rules.test.js
     match /tv_clips/{ownerPhone}/{fileName} {
+      function tvOwnerPathOk() {
+        let p = request.auth.token.phone_number.replace('\\+', '');
+        return p == ownerPhone
+            || (ownerPhone.size() == 12 && ownerPhone.matches('998[0-9]{9}')
+                && p == ownerPhone[3:12])
+            || (p.size() == 12 && p.matches('998[0-9]{9}')
+                && ownerPhone == p[3:12]);
+      }
       allow read: if true;
       allow write: if request.auth != null
-          && request.resource.size < 400 * 1024 * 1024;
-      allow delete: if request.auth != null;
+          && tvOwnerPathOk()
+          && ((request.resource.contentType.matches('video/.*')
+                  && request.resource.size < 400 * 1024 * 1024)
+              || (request.resource.contentType.matches('image/.*')
+                  && request.resource.size < 8 * 1024 * 1024));
+      allow delete: if request.auth != null && (tvOwnerPathOk() || isCatalogAdmin());
     }
 
     match /tv_profile/{ownerPhone}/{fileName} {

@@ -1,5 +1,7 @@
 'use strict';
 
+const { ownedStoragePath } = require('./owned_storage_path');
+
 /**
  * Клип файлининг Storage йўли — ФАҚАТ шу клип эгасининг папкасидан (`tv_clips/<эга телефони>/<файл>`).
  *
@@ -9,7 +11,9 @@
  * ёпиқ файлни очиқ вариантга чиқариш мумкин эди. Энди эганинг папкасидан ташқаридаги йўл — `null`.
  *
  * Клиент йўли: `tv_storage_service.dart` → `tv_clips/{ownerPhone}/{name}`; эски клиплар 9 рақамли
- * телефон билан ҳам бўлиши мумкин — шунинг учун охирги 9 рақам солиштирилади.
+ * телефон ёки `+` билан ёзилган папкада ҳам бўлиши мумкин — алиаслар `owned_storage_path.js` да.
+ * 2026-12-07 (аудит): аввалги «охирги 9 рақам тенг» солиштируви олиб ташланди — бошқа давлат рақами
+ * (+7 990 123 45 67) ўзбек рақами (+998 90 123 45 67) папкасини «ўзиники» деб ўтарди.
  */
 function storagePathFromUrl(url) {
   const match = /\/o\/([^?]+)/.exec(url || '');
@@ -21,24 +25,8 @@ function storagePathFromUrl(url) {
   }
 }
 
-function last9(v) {
-  const d = String(v || '').replace(/\D/g, '');
-  return d.length >= 9 ? d.slice(-9) : '';
-}
-
 function tvClipOwnedStoragePath(url, ownerPhone) {
-  const p = storagePathFromUrl(url);
-  if (!p) return null;
-  const parts = p.split('/');
-  if (parts.length !== 3 || parts[0] !== 'tv_clips') return null;
-  if (!parts[2] || parts.some((s) => s === '' || s === '.' || s === '..')) return null;
-  const ownerRaw = String(ownerPhone || '').trim();
-  if (!ownerRaw) return null;
-  // Айнан шу эганинг папкаси (прод'да қисқа синов ID'лари ҳам бор), ёки бир хил телефон бошқа шаклда.
-  if (parts[1] === ownerRaw) return p;
-  const owner = last9(ownerRaw);
-  if (!owner || last9(parts[1]) !== owner) return null;
-  return p;
+  return ownedStoragePath(storagePathFromUrl(url), 'tv_clips', ownerPhone);
 }
 
 module.exports = { tvClipOwnedStoragePath, storagePathFromUrl };

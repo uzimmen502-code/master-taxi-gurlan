@@ -59,7 +59,6 @@ class ProfileController extends ChangeNotifier {
   final UserRepository _userRepo;
   final LocationService _locationService;
   final _fingerprintService = DeviceFingerprintService();
-  final _bindingRepo = DeviceBindingRepository();
   final _profilePhoto = ProfilePhotoStorage();
 
   final ImagePicker _picker = ImagePicker();
@@ -794,12 +793,9 @@ class ProfileController extends ChangeNotifier {
         _showError('prof_device_id_invalid');
         return;
       }
-      final currentBinding =
-          await _bindingRepo.getBinding(fingerprintHash);
-      if (currentBinding == null) {
-        _showError('prof_device_not_found');
-        return;
-      }
+      // Klient `device_bindings` ni oldindan o'qimaydi (ega 2026-12-06: rules faqat egasiga `get`,
+      // hujjat ID endi xom hash emas). Binding yo'q bo'lsa server `not-found` qaytaradi →
+      // [phoneChangeErrorKey] → 'prof_device_not_found'.
       await FirebaseFunctions.instance
           .httpsCallable('changeDevicePhone')
           .call({
@@ -836,6 +832,9 @@ class ProfileController extends ChangeNotifier {
         return 'profile_phone_change_has_account';
       case 'Phone login required':
         return 'profile_phone_change_login_required';
+      // Ega 2026-12-06: klient oldindan o'qimaydi — binding yo'qligini server aytadi.
+      case 'Device binding not found':
+        if (code == 'not-found') return 'prof_device_not_found';
     }
     if (code == 'unauthenticated') return 'profile_phone_change_login_required';
     return 'profile_phone_change_failed';

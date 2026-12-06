@@ -7453,5 +7453,11 @@
   "jobs_shown_done": "E'lon yana körinadi.",
   "smpr_stir_missing": "STIR kiritilmagan — Supermarketda hamkorlik uçun majburiy",
   "smpr_stir_add": "STIRni kiritiş",
-  "sm_err_item_min": "«{name}»: eng kam buyurtma miqdoridan kam. Miqdorni oşiring."
+  "sm_err_item_min": "«{name}»: eng kam buyurtma miqdoridan kam. Miqdorni oşiring.",
+  "phone_verify_title": "Raqamingizni tasdiqlang",
+  "phone_verify_body": "Bu amal uçun telefon raqamingiz Telegram orqali tasdiqlangan bölişi kerak.",
+  "phone_verify_hint": "Telegram botida telefon raqamingizni yuboring, söng ilovaga qaytib, amalni qayta bajaring.",
+  "phone_verify_tg_btn": "Raqamni Telegram orqali tasdiqlaş",
+  "phone_verify_later": "Keyinroq",
+  "phone_verify_not_opened": "Telegram oçilmadi. Telegram örnatilganini tekşirib, qayta urinib köring."
 }

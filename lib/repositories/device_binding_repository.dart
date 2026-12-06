@@ -127,6 +127,9 @@ class DeviceBindingRepository {
   static String normalizeFingerprintHash(String value) =>
       value.trim().toLowerCase();
 
+  /// Ega 2026-12-06: rules `device_bindings` ga faqat egasining `get` iga ruxsat beradi va hujjat ID
+  /// endi xom hash emas — bu o'qish ishlamaydi. Yangi chaqiruv qo'shilmasin (server callable'lari).
+  @Deprecated('device_bindings client read removed by rules (2026-12-06); use server callables')
   Future<Map<String, dynamic>?> getBinding(String fingerprintHash) async {
     if (!isValidFingerprintHash(fingerprintHash)) return null;
     final doc = await _db
@@ -137,6 +140,7 @@ class DeviceBindingRepository {
   }
 
   /// `device_bindings/{hash}` — faqat hash-format ID; eski ID lar hisobga olinmaydi.
+  @Deprecated('device_bindings client read removed by rules (2026-12-06); use server callables')
   Future<bool> isDeviceBound(DeviceFingerprintSnapshot snapshot) async {
     final hash = normalizeFingerprintHash(snapshot.hash);
     if (!isValidFingerprintHash(hash)) {

@@ -6,6 +6,7 @@ import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/user_error.dart';
+import '../../../core/widgets/phone_verify_prompt.dart';
 import '../../../repositories/device_binding_repository.dart';
 import 'birth_date_required_prompt.dart';
 
@@ -288,6 +289,9 @@ class WalletWithdrawPanel extends StatelessWidget {
                           );
                         } on FirebaseFunctionsException catch (e) {
                           setLocal(() => busy = false);
+                          if (!ctx.mounted) return;
+                          // Ega 2026-12-06: raqam tasdiqlanmagan — Telegram orqali tasdiqlash oynasi.
+                          if (await handlePhoneNotVerified(ctx, e)) return;
                           if (!ctx.mounted) return;
                           ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(
                             content: Text(ctx.tr(_withdrawErrorKey(e))),

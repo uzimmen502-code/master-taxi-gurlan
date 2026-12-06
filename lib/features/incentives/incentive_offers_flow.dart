@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/l10n/l10n_extension.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/widgets/phone_verify_prompt.dart';
 import '../../shared/car/car_edit_dialog.dart';
 import '../../shared/widgets/celebration_dialog.dart';
 import 'incentive_service.dart';
@@ -111,6 +112,8 @@ class IncentiveOffersFlow {
     try {
       amount = await svc.claim(o.programId);
     } on FirebaseFunctionsException catch (e) {
+      // Ega 2026-12-06: raqam tasdiqlanmagan — Telegram orqali tasdiqlash oynasi.
+      if (context.mounted && await handlePhoneNotVerified(context, e)) return false;
       final code = (e.details is Map ? (e.details as Map)['code'] : null)?.toString() ?? e.message ?? '';
       if (context.mounted) {
         messenger?.showSnackBar(SnackBar(

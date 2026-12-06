@@ -4994,6 +4994,7 @@
   "circ_tab_album": "Albom",
   "circ_no_members": "Hali a'zolar yöq.",
   "circ_unnamed": "Nomsiz",
+  "circ_load_older": "Avvalgilarini körsatiş",
   "circ_no_posts": "Hali e'lon yöq.",
   "circ_post_hint": "E'lon yozing...",
   "circ_member_default": "A'zo",

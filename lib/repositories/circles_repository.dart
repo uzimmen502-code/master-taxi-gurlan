@@ -8,6 +8,12 @@ import '../models/circle_member.dart';
 import '../models/circle_photo.dart';
 import '../models/circle_post.dart';
 
+/// Ёзув + унинг ҳужжати (кейинги «аввалгилари» бети учун курсор).
+typedef CircleDoc<T> = ({T item, DocumentSnapshot<Map<String, dynamic>> snap});
+
+/// Бир бет: ёзувлар (сервер тартибида) ва бет тўлиқми (аввалгилари бўлиши мумкин).
+typedef CirclePageResult<T> = ({List<CircleDoc<T>> docs, bool full});
+
 /// "Mening yaqinlarim" — Circle (Davra) dvigateli. MVP: sinfdoshlar.
 ///
 /// Avto-qo'shilish: foydalanuvchi maktab + yil kiritsa, deterministik davra
@@ -141,19 +147,34 @@ class CirclesRepository {
         .map((s) => s.docs.map(CircleMember.fromDoc).toList(growable: false));
   }
 
-  /// Лента/альбом/учрашувлар ўқиш чегараси — гуруҳ чати ([watchChat], 200) билан бир хил (аудит 12-07:
-  /// чексиз listener эди). Энг янги 200 таси кўринади.
-  static const feedLimit = 200;
+  /// Лента/альбом/учрашувлар — саҳифали (аудит 12-07: чексиз listener эди; эга 2026-12-07: ҳеч бир ёзув
+  /// йўқолмасин). Энг янги [firstPage] таси real-time, қолгани «Аввалгиларини кўрсатиш» билан [olderPage] тадан
+  /// (курсор бўйича бир марталик ўқиш).
+  static const firstPage = 50;
+  static const olderPage = 50;
 
-  Stream<List<CirclePost>> watchPosts(String circleId) {
-    return _circles
-        .doc(circleId)
-        .collection('posts')
-        .orderBy('createdAt', descending: true)
-        .limit(feedLimit)
-        .snapshots()
-        .map((s) => s.docs.map(CirclePost.fromDoc).toList(growable: false));
-  }
+  static CirclePageResult<T> _page<T>(
+    QuerySnapshot<Map<String, dynamic>> s,
+    T Function(DocumentSnapshot<Map<String, dynamic>>) from,
+    int limit,
+  ) =>
+      (docs: [for (final d in s.docs) (item: from(d), snap: d)], full: s.docs.length >= limit);
+
+  Query<Map<String, dynamic>> _postsQ(String circleId) =>
+      _circles.doc(circleId).collection('posts').orderBy('createdAt', descending: true);
+
+  /// Энг янги постлар (real-time).
+  Stream<CirclePageResult<CirclePost>> watchPostsPage(String circleId) => _postsQ(circleId)
+      .limit(firstPage)
+      .snapshots()
+      .map((s) => _page(s, CirclePost.fromDoc, firstPage));
+
+  /// [after] дан эскироқ постлар (бир марта).
+  Future<CirclePageResult<CirclePost>> fetchOlderPosts(
+    String circleId,
+    DocumentSnapshot<Map<String, dynamic>> after,
+  ) async =>
+      _page(await _postsQ(circleId).startAfterDocument(after).limit(olderPage).get(), CirclePost.fromDoc, olderPage);
 
   Future<void> createPost({
     required String circleId,
@@ -173,16 +194,22 @@ class CirclesRepository {
   }
 
   // ── Uchrashuvlar ──
-  Stream<List<CircleEvent>> watchEvents(String circleId) {
-    return _circles
-        .doc(circleId)
-        .collection('events')
-        .orderBy('dateTime', descending: false)
-        // Сана бўйича ЭНГ КЕЙИНГИ 200 таси (ўсиш тартибида; чат каби limitToLast) — энг эски ўтган учрашувлар тушади.
-        .limitToLast(feedLimit)
-        .snapshots()
-        .map((s) => s.docs.map(CircleEvent.fromDoc).toList(growable: false));
-  }
+  Query<Map<String, dynamic>> _eventsQ(String circleId) =>
+      _circles.doc(circleId).collection('events').orderBy('dateTime', descending: false);
+
+  /// Сана бўйича энг кейинги учрашувлар (ўсиш тартибида, real-time; эскилари — [fetchOlderEvents]).
+  Stream<CirclePageResult<CircleEvent>> watchEventsPage(String circleId) => _eventsQ(circleId)
+      .limitToLast(firstPage)
+      .snapshots()
+      .map((s) => _page(s, CircleEvent.fromDoc, firstPage));
+
+  /// [before] дан аввалги (сана бўйича) учрашувлар, ўсиш тартибида (бир марта).
+  Future<CirclePageResult<CircleEvent>> fetchOlderEvents(
+    String circleId,
+    DocumentSnapshot<Map<String, dynamic>> before,
+  ) async =>
+      _page(await _eventsQ(circleId).endBeforeDocument(before).limitToLast(olderPage).get(), CircleEvent.fromDoc,
+          olderPage);
 
   Future<void> createEvent({
     required String circleId,
@@ -213,15 +240,21 @@ class CirclesRepository {
   }
 
   // ── Fotoalbom ──
-  Stream<List<CirclePhoto>> watchPhotos(String circleId) {
-    return _circles
-        .doc(circleId)
-        .collection('album')
-        .orderBy('createdAt', descending: true)
-        .limit(feedLimit)
-        .snapshots()
-        .map((s) => s.docs.map(CirclePhoto.fromDoc).toList(growable: false));
-  }
+  Query<Map<String, dynamic>> _albumQ(String circleId) =>
+      _circles.doc(circleId).collection('album').orderBy('createdAt', descending: true);
+
+  /// Энг янги расмлар (real-time).
+  Stream<CirclePageResult<CirclePhoto>> watchPhotosPage(String circleId) => _albumQ(circleId)
+      .limit(firstPage)
+      .snapshots()
+      .map((s) => _page(s, CirclePhoto.fromDoc, firstPage));
+
+  /// [after] дан эскироқ расмлар (бир марта).
+  Future<CirclePageResult<CirclePhoto>> fetchOlderPhotos(
+    String circleId,
+    DocumentSnapshot<Map<String, dynamic>> after,
+  ) async =>
+      _page(await _albumQ(circleId).startAfterDocument(after).limit(olderPage).get(), CirclePhoto.fromDoc, olderPage);
 
   Future<void> addPhoto({
     required String circleId,

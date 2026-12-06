@@ -239,8 +239,12 @@ class EvTripPlannerBar extends StatelessWidget {
             borderRadius: BorderRadius.circular(14),
             border: Border.all(color: AppColors.primaryText, width: 1.4),
           ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
+          // Катта тизим шрифтида (1.3) ҳақиқий матн («Qayerga boramiz?») сиғмаса — бутун қатор кичраяди,
+          // оддий ҳолатда ўлчами ўзгармайди («Станция қўшиш» панели каби).
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
               const Icon(Icons.route_rounded,
                   color: AppColors.primaryText, size: 20),
@@ -255,6 +259,7 @@ class EvTripPlannerBar extends StatelessWidget {
                 ),
               ),
             ],
+          ),
           ),
         ),
       ),
@@ -301,23 +306,24 @@ class EvPaidAddStationBar extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 14),
           // Тизим шрифти катта (масалан 1.3) бўлса матн «…» билан кесилмасин:
           // бутун қатор бир бутун кичраяди, бўш жойда ўз ўлчамида қолади.
-          child: const FittedBox(
+          child: FittedBox(
             fit: BoxFit.scaleDown,
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(
+                const Icon(
                   Icons.add_rounded,
                   color: AppColors.onPrimary,
                   size: 22,
                   shadows: halo,
                 ),
-                SizedBox(width: 6),
+                const SizedBox(width: 6),
+                // 3 тилда (`ev_add_station`; аввал кирилл матн қаттиқ ёзилган эди).
                 Text(
-                  'Станция қўшиш',
+                  context.tr('ev_add_station'),
                   maxLines: 1,
                   softWrap: false,
-                  style: TextStyle(
+                  style: const TextStyle(
                     color: AppColors.onPrimary,
                     fontSize: 15,
                     fontWeight: FontWeight.w700,
@@ -325,8 +331,8 @@ class EvPaidAddStationBar extends StatelessWidget {
                     shadows: halo,
                   ),
                 ),
-                SizedBox(width: 8),
-                _PaidBadge(),
+                const SizedBox(width: 8),
+                const _PaidBadge(),
               ],
             ),
           ),
@@ -347,9 +353,9 @@ class _PaidBadge extends StatelessWidget {
         color: EvPaidAddStationBar._badgeGold,
         borderRadius: BorderRadius.circular(999),
       ),
-      child: const Text(
-        'пуллик',
-        style: TextStyle(
+      child: Text(
+        context.tr('ev_paid_badge'),
+        style: const TextStyle(
           color: Colors.white,
           fontSize: 11,
           fontWeight: FontWeight.w700,

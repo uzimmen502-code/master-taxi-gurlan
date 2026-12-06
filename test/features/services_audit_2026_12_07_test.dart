@@ -11,7 +11,9 @@ import 'package:ava_gurlan/features/ads/widgets/market_grid.dart';
 import 'package:ava_gurlan/features/car_insurance/car_insurance_service.dart';
 import 'package:ava_gurlan/features/car_insurance/screens/car_insurance_screen.dart';
 import 'package:ava_gurlan/features/car_insurance/widgets/car_insurance_home_section.dart';
+import 'package:ava_gurlan/features/circles/utils/circle_paged_feed.dart';
 import 'package:ava_gurlan/features/oil_change/data/oil_car_options.dart';
+import 'package:ava_gurlan/repositories/circles_repository.dart';
 import 'package:ava_gurlan/features/relatives/screens/relatives_screen.dart';
 import 'package:ava_gurlan/features/relatives/widgets/tree_link_invite_indicator.dart';
 import 'package:ava_gurlan/features/supermarket/screens/sm_group_entry_screen.dart';
@@ -271,6 +273,63 @@ void main() {
     });
   });
 
+  group('V8 давра: «Аввалгиларини кўрсатиш» — ҳеч бир ёзув йўқолмайди', () {
+    // Ёзув: (id, вақт). Лента — янгиси биринчи.
+    CirclePagedFeed<(String, int)> feed({bool olderFirst = false}) =>
+        CirclePagedFeed<(String, int)>(idOf: (e) => e.$1, keyOf: (e) => e.$2, olderFirst: olderFirst);
+    List<String> ids(CirclePagedFeed<(String, int)> f) => [for (final e in f.items) e.$1];
+
+    test('лента: live бет + эски бетлар; охирги бет тўла келмаса — тугма йўқ', () {
+      final f = feed();
+      expect(f.canLoadOlder, isFalse, reason: 'бўш');
+      f.onLive([('p5', 5), ('p4', 4)], full: true);
+      expect(f.canLoadOlder, isTrue);
+      expect(f.oldest!.$1, 'p4', reason: 'курсор — энг эски кўрсатилгани');
+      f.addOlder([('p3', 3), ('p2', 2)], full: true);
+      expect(ids(f), ['p5', 'p4', 'p3', 'p2']);
+      expect(f.canLoadOlder, isTrue);
+      f.addOlder([('p1', 1)], full: false);
+      expect(ids(f), ['p5', 'p4', 'p3', 'p2', 'p1']);
+      expect(f.canLoadOlder, isFalse);
+    });
+
+    test('live бет тўла эмас — аввалгилари йўқ (чегара)', () {
+      final f = feed()..onLive([('p1', 1)], full: false);
+      expect(f.canLoadOlder, isFalse);
+    });
+
+    test('янги пост келиб ойнадан эскиси чиқса — у йўқолмайди (бўшлиқ йўқ); ўчирилгани чиқади', () {
+      final f = feed()..onLive([('p5', 5), ('p4', 4)], full: true);
+      f.addOlder([('p2', 2)], full: true);
+      // p6 келди, live ойна (2 та) p4 ни чиқарди — у p5 ва p2 орасида қолиши керак.
+      f.onLive([('p6', 6), ('p5', 5)], full: true);
+      expect(ids(f), ['p6', 'p5', 'p4', 'p2']);
+      // p5 ўчирилди (ойна ичида) — кўринмайди; ойна p4 ни яна олиб келди — такрорланмайди.
+      f.onLive([('p6', 6), ('p4', 4)], full: true);
+      expect(ids(f), ['p6', 'p4', 'p2']);
+      // Эски бетдаги p2 иловада ўчирилди.
+      f.remove('p2');
+      expect(ids(f), ['p6', 'p4']);
+    });
+
+    test('учрашувлар (сана ўсиш тартибида): эскилари рўйхат бошида, курсор — энг биринчиси', () {
+      final f = feed(olderFirst: true)..onLive([('e3', 3), ('e4', 4)], full: true);
+      expect(f.oldest!.$1, 'e3');
+      f.addOlder([('e1', 1), ('e2', 2)], full: false);
+      expect(ids(f), ['e1', 'e2', 'e3', 'e4']);
+      expect(f.canLoadOlder, isFalse);
+      // Кейинги санали учрашув қўшилди — e3 ойнадан чиқди, лекин e2 ва e4 орасида қолади.
+      f.onLive([('e4', 4), ('e5', 5)], full: true);
+      expect(ids(f), ['e1', 'e2', 'e3', 'e4', 'e5']);
+    });
+
+    test('эски бет live билан такрорланмайди', () {
+      final f = feed()..onLive([('p3', 3), ('p2', 2)], full: true);
+      f.addOlder([('p2', 2), ('p1', 1)], full: true);
+      expect(ids(f), ['p3', 'p2', 'p1']);
+    });
+  });
+
   group('V13 эски (ҳудудсиз) эълонлар', () {
     AdModel ad(String id, String district) => AdModel.fromMap(id, {
           'title': id,
@@ -317,14 +376,16 @@ void main() {
       expect(src('lib/features/circles/screens/circles_list_screen.dart').contains('future: _loadCircles(ids)'), isFalse);
     });
 
-    test('V8 давра лентаси/альбом/учрашувлар — чегарали (чат каби 200)', () {
+    test('V8 давра лентаси/альбом/учрашувлар — саҳифали: live бет чегарали, эскилари курсор билан', () {
       final r = src('lib/repositories/circles_repository.dart');
-      for (final col in const ["'posts'", "'events'", "'album'"]) {
-        final i = r.indexOf(".collection($col)\n        .orderBy");
-        expect(i, greaterThan(0), reason: col);
-        final end = r.indexOf('.snapshots()', i);
-        expect(r.substring(i, end).contains('feedLimit'), isTrue, reason: col);
-      }
+      expect(RegExp(r'watchPostsPage[\s\S]*?\.limit\(firstPage\)').hasMatch(r), isTrue);
+      expect(RegExp(r'watchPhotosPage[\s\S]*?\.limit\(firstPage\)').hasMatch(r), isTrue);
+      expect(RegExp(r'watchEventsPage[\s\S]*?\.limitToLast\(firstPage\)').hasMatch(r), isTrue);
+      expect(RegExp(r'fetchOlderPosts[\s\S]*?startAfterDocument\(after\)\.limit\(olderPage\)').hasMatch(r), isTrue);
+      expect(RegExp(r'fetchOlderPhotos[\s\S]*?startAfterDocument\(after\)\.limit\(olderPage\)').hasMatch(r), isTrue);
+      expect(RegExp(r'fetchOlderEvents[\s\S]*?endBeforeDocument\(before\)\.limitToLast\(olderPage\)').hasMatch(r), isTrue);
+      expect(CirclesRepository.olderPage, 50);
+      expect(CirclesRepository.firstPage, lessThanOrEqualTo(200));
     });
 
     test('V3 хотира — чегарали', () {

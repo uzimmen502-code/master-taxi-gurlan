@@ -12,6 +12,7 @@ import '../../../models/circle_photo.dart';
 import '../../../models/circle_post.dart';
 import '../../../repositories/circles_repository.dart';
 import '../services/circle_album_storage.dart';
+import '../utils/circle_paged_feed.dart';
 
 /// Davra ekrani: A'zolar + Lenta + Uchrashuvlar + Albom. Leave + shikoyat.
 class CircleScreen extends StatefulWidget {
@@ -41,10 +42,62 @@ class _CircleScreenState extends State<CircleScreen> {
   /// ва ҳар давра snapshot'ида барча listener'лар қайта очиларди.
   late final Stream<Circle?> _circle = _repo.watchCircle(widget.circleId);
   late final Stream<List<CircleMember>> _members = _repo.watchMembers(widget.circleId);
-  late final Stream<List<CirclePost>> _posts = _repo.watchPosts(widget.circleId);
-  late final Stream<List<CircleEvent>> _events = _repo.watchEvents(widget.circleId);
-  late final Stream<List<CirclePhoto>> _photos = _repo.watchPhotos(widget.circleId);
+  late final Stream<CirclePageResult<CirclePost>> _posts = _repo.watchPostsPage(widget.circleId);
+  late final Stream<CirclePageResult<CircleEvent>> _events = _repo.watchEventsPage(widget.circleId);
+  late final Stream<CirclePageResult<CirclePhoto>> _photos = _repo.watchPhotosPage(widget.circleId);
   late final Stream<List<CircleChatMessage>> _chat = _repo.watchChat(widget.circleId);
+
+  /// Лента/альбом/учрашувлар саҳифали (эга 2026-12-07: ҳеч бир ёзув йўқолмасин) — энг янги бет real-time,
+  /// эскилари «Аввалгиларини кўрсатиш» билан.
+  static const _newest = 8640000000000000;
+  final _postsFeed = CirclePagedFeed<CircleDoc<CirclePost>>(
+    idOf: (d) => d.snap.id,
+    keyOf: (d) => d.item.createdAt?.millisecondsSinceEpoch ?? _newest,
+  );
+  final _photosFeed = CirclePagedFeed<CircleDoc<CirclePhoto>>(
+    idOf: (d) => d.snap.id,
+    keyOf: (d) => d.item.createdAt?.millisecondsSinceEpoch ?? _newest,
+  );
+  // Санасиз учрашув Firestore тартибида энг бошида (энг эски).
+  final _eventsFeed = CirclePagedFeed<CircleDoc<CircleEvent>>(
+    idOf: (d) => d.snap.id,
+    keyOf: (d) => d.item.dateTime?.millisecondsSinceEpoch ?? -_newest,
+    olderFirst: true,
+  );
+  final Set<String> _loadingOlder = {};
+
+  Future<void> _loadOlder<T>(
+    String name,
+    CirclePagedFeed<CircleDoc<T>> feed,
+    Future<CirclePageResult<T>> Function(DocumentSnapshot<Map<String, dynamic>> cursor) fetch,
+  ) async {
+    final cursor = feed.oldest;
+    if (cursor == null || _loadingOlder.contains(name)) return;
+    setState(() => _loadingOlder.add(name));
+    try {
+      final page = await fetch(cursor.snap);
+      if (mounted) setState(() => feed.addOlder(page.docs, full: page.full));
+    } catch (e) {
+      debugPrint('[Circle] CIRCLE_LOAD_OLDER_FAILED $name: $e');
+      if (mounted) _snack(userErrorMessage(context, e));
+    } finally {
+      if (mounted) setState(() => _loadingOlder.remove(name));
+    }
+  }
+
+  Widget _olderButton(String name, VoidCallback onTap) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Center(
+          child: _loadingOlder.contains(name)
+              ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2))
+              : TextButton.icon(
+                  key: ValueKey('circ_older_$name'),
+                  onPressed: onTap,
+                  icon: const Icon(Icons.history),
+                  label: Text(context.tr('circ_load_older')),
+                ),
+        ),
+      );
 
   @override
   void initState() {
@@ -418,10 +471,12 @@ class _CircleScreenState extends State<CircleScreen> {
     return Column(
       children: [
         Expanded(
-          child: StreamBuilder<List<CirclePost>>(
+          child: StreamBuilder<CirclePageResult<CirclePost>>(
             stream: _posts,
             builder: (context, snap) {
-              final posts = snap.data ?? const <CirclePost>[];
+              final page = snap.data;
+              if (page != null) _postsFeed.onLive(page.docs, full: page.full);
+              final posts = [for (final d in _postsFeed.items) d.item];
               if (snap.connectionState == ConnectionState.waiting &&
                   posts.isEmpty) {
                 return const Center(child: CircularProgressIndicator());
@@ -429,10 +484,14 @@ class _CircleScreenState extends State<CircleScreen> {
               if (posts.isEmpty) {
                 return Center(child: Text(context.tr('circ_no_posts')));
               }
+              final more = _postsFeed.canLoadOlder;
               return ListView.builder(
                 padding: const EdgeInsets.all(12),
-                itemCount: posts.length,
-                itemBuilder: (_, i) => _postTile(posts[i], isOwner),
+                itemCount: posts.length + (more ? 1 : 0),
+                itemBuilder: (_, i) => i < posts.length
+                    ? _postTile(posts[i], isOwner)
+                    : _olderButton('posts', () => _loadOlder('posts', _postsFeed,
+                        (c) => _repo.fetchOlderPosts(widget.circleId, c))),
               );
             },
           ),
@@ -497,6 +556,7 @@ class _CircleScreenState extends State<CircleScreen> {
                   onSelected: (v) {
                     if (v == 'delete') {
                       _repo.deletePost(circleId: widget.circleId, postId: p.id);
+                      setState(() => _postsFeed.remove(p.id));
                     } else if (v == 'report') {
                       _report(targetType: 'post', targetId: p.id);
                     }
@@ -537,10 +597,12 @@ class _CircleScreenState extends State<CircleScreen> {
           ),
         ),
         Expanded(
-          child: StreamBuilder<List<CircleEvent>>(
+          child: StreamBuilder<CirclePageResult<CircleEvent>>(
             stream: _events,
             builder: (context, snap) {
-              final events = snap.data ?? const <CircleEvent>[];
+              final page = snap.data;
+              if (page != null) _eventsFeed.onLive(page.docs, full: page.full);
+              final events = [for (final d in _eventsFeed.items) d.item];
               if (snap.connectionState == ConnectionState.waiting &&
                   events.isEmpty) {
                 return const Center(child: CircularProgressIndicator());
@@ -548,10 +610,15 @@ class _CircleScreenState extends State<CircleScreen> {
               if (events.isEmpty) {
                 return Center(child: Text(context.tr('circ_no_events')));
               }
+              // Сана ўсиш тартибида — аввалги учрашувлар тугмаси рўйхат бошида.
+              final head = _eventsFeed.canLoadOlder ? 1 : 0;
               return ListView.builder(
                 padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                itemCount: events.length,
-                itemBuilder: (_, i) => _eventTile(events[i], isOwner),
+                itemCount: events.length + head,
+                itemBuilder: (_, i) => i < head
+                    ? _olderButton('events', () => _loadOlder('events', _eventsFeed,
+                        (c) => _repo.fetchOlderEvents(widget.circleId, c)))
+                    : _eventTile(events[i - head], isOwner),
               );
             },
           ),
@@ -580,8 +647,10 @@ class _CircleScreenState extends State<CircleScreen> {
                 if (canDelete)
                   IconButton(
                     icon: const Icon(Icons.delete_outline, size: 20),
-                    onPressed: () => _repo.deleteEvent(
-                        circleId: widget.circleId, eventId: e.id),
+                    onPressed: () {
+                      _repo.deleteEvent(circleId: widget.circleId, eventId: e.id);
+                      setState(() => _eventsFeed.remove(e.id));
+                    },
                   ),
               ],
             ),
@@ -649,10 +718,12 @@ class _CircleScreenState extends State<CircleScreen> {
           ),
         ),
         Expanded(
-          child: StreamBuilder<List<CirclePhoto>>(
+          child: StreamBuilder<CirclePageResult<CirclePhoto>>(
             stream: _photos,
             builder: (context, snap) {
-              final photos = snap.data ?? const <CirclePhoto>[];
+              final page = snap.data;
+              if (page != null) _photosFeed.onLive(page.docs, full: page.full);
+              final photos = [for (final d in _photosFeed.items) d.item];
               if (snap.connectionState == ConnectionState.waiting &&
                   photos.isEmpty) {
                 return const Center(child: CircularProgressIndicator());
@@ -660,15 +731,28 @@ class _CircleScreenState extends State<CircleScreen> {
               if (photos.isEmpty) {
                 return Center(child: Text(context.tr('circ_no_photos')));
               }
-              return GridView.builder(
-                padding: const EdgeInsets.all(12),
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 3,
-                  crossAxisSpacing: 8,
-                  mainAxisSpacing: 8,
-                ),
-                itemCount: photos.length,
-                itemBuilder: (_, i) => _photoTile(photos[i], isOwner),
+              return CustomScrollView(
+                slivers: [
+                  SliverPadding(
+                    padding: const EdgeInsets.all(12),
+                    sliver: SliverGrid(
+                      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 3,
+                        crossAxisSpacing: 8,
+                        mainAxisSpacing: 8,
+                      ),
+                      delegate: SliverChildBuilderDelegate(
+                        (_, i) => _photoTile(photos[i], isOwner),
+                        childCount: photos.length,
+                      ),
+                    ),
+                  ),
+                  if (_photosFeed.canLoadOlder)
+                    SliverToBoxAdapter(
+                      child: _olderButton('album', () => _loadOlder('album', _photosFeed,
+                          (c) => _repo.fetchOlderPhotos(widget.circleId, c))),
+                    ),
+                ],
               );
             },
           ),
@@ -731,6 +815,7 @@ class _CircleScreenState extends State<CircleScreen> {
                         Navigator.pop(ctx);
                         await _repo.deletePhoto(
                             circleId: widget.circleId, photoId: photo.id);
+                        if (mounted) setState(() => _photosFeed.remove(photo.id));
                         await _album.deleteByUrl(photo.url);
                       },
                     ),

@@ -4994,6 +4994,7 @@
   "circ_tab_album": "Альбом",
   "circ_no_members": "Участников пока нет.",
   "circ_unnamed": "Без имени",
+  "circ_load_older": "Показать предыдущие",
   "circ_no_posts": "Объявлений пока нет.",
   "circ_post_hint": "Напишите объявление...",
   "circ_member_default": "Участник",

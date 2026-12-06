@@ -4994,6 +4994,7 @@
   "circ_tab_album": "Альбом",
   "circ_no_members": "Ҳали аъзолар йўқ.",
   "circ_unnamed": "Номсиз",
+  "circ_load_older": "Аввалгиларини кўрсатиш",
   "circ_no_posts": "Ҳали эълон йўқ.",
   "circ_post_hint": "Эълон ёзинг...",
   "circ_member_default": "Аъзо",

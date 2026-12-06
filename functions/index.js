@@ -13465,6 +13465,11 @@ exports.evStaticMap = functions
     }
   });
 
+// Туман бўйича жонсиз харита расмлари — кунига бир марта, ўша `MAPS_STATIC_KEY` билан (эга 2026-12-06):
+// districtStaticMapsDaily (05:00 Тошкент). Босқич `server_config/district_static_maps` (сукут OFF);
+// ҳозир фақат `realty` (EV'да туман майдони йўқ — UNKNOWN). functions/district_static_maps.js.
+require('./district_static_maps').attachDistrictStaticMaps(exports, { functions, db, admin, axios });
+
 /**
  * Directions API proxy — brauzerdan to'g'ri chaqirib bo'lmaydi (CORS).
  * Flutter web bu funksiyani ishlatadi.

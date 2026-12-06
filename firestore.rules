@@ -5092,6 +5092,15 @@ service cloud.firestore {
       }
     }
 
+    // Туман бўйича жонсиз харита расми метаданоти (эга 2026-12-06): `{kind}_{districtId}` —
+    // imageUrl, itemCount, markerCount, signature… Фақат `districtStaticMapsDaily` ёзади (Admin SDK).
+    // Ўқиш — кирган фойдаланувчи (`realty_listings` ва аввалги `evStaticMap` токен талаби билан бир хил).
+    // Тест: functions/test/district_static_maps_rules.test.js
+    match /district_static_maps/{docId} {
+      allow read: if isAuth();
+      allow write: if false;
+    }
+
     // Очилган объектлар рўйхати — эга ўзиникини кўради, ёзув фақат CF.
     match /users/{userId}/realty_unlocked/{listingId} {
       allow read: if isOwner(userId) || isAdmin();

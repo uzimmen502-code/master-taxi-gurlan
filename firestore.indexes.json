@@ -866,6 +866,20 @@
       "queryScope": "COLLECTION",
       "fields": [
         {
+          "fieldPath": "driverId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "intercity_bookings",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
           "fieldPath": "userPhone",
           "order": "ASCENDING"
         },

@@ -364,4 +364,36 @@ void main() {
       expect(find.text(tr('restaurants_sort_distance')), findsOneWidget);
     });
   });
+
+  // Аудит M6 (2026-12-07): 200 тагача карточка бирданига қуриларди — энди фақат экранга яқинлари.
+  group('SectionDishesView: ленивий рўйхат', () {
+    testWidgets('200 таом — биринчи кадрда барчаси эмас, айлантирганда охиргиси ҳам чиқади', (t) async {
+      final repo = _Repo(dishes: [for (var i = 0; i < 200; i++) _d('n${i.toString().padLeft(3, '0')}', name: 'Taom $i')]);
+      await pumpView(t, repo, RestaurantSection.home);
+      expect(t.takeException(), isNull);
+      final built = find.byType(SectionDishCard).evaluate().length;
+      expect(built, greaterThan(0));
+      expect(built, lessThan(60), reason: 'фақат кўринадиган қаторлар (+ кеш) қурилади');
+      final lastKey = find.byKey(const ValueKey('dish-r1_n199'), skipOffstage: false);
+      expect(lastKey, findsNothing, reason: 'охирги карточка ҳали қурилмаган');
+      await t.scrollUntilVisible(find.byKey(const ValueKey('dish-r1_n199')), 600,
+          scrollable: find.descendant(of: find.byKey(const ValueKey('section-list-home')), matching: find.byType(Scrollable)).first);
+      expect(find.byKey(const ValueKey('dish-r1_n199')), findsOneWidget);
+    });
+
+    testWidgets('чегара: тоқ сондаги таом — охирги қаторда битта карточка, иккинчи катак бўш', (t) async {
+      final repo = _Repo(dishes: [for (var i = 0; i < 3; i++) _d('o$i')]);
+      await pumpView(t, repo, RestaurantSection.home);
+      expect(find.byType(SectionDishCard), findsNWidgets(3));
+    });
+
+    testWidgets('тор экран (< 300) — бир устун (манфий: икки устун эмас)', (t) async {
+      final repo = _Repo(dishes: [_d('a'), _d('b')]);
+      await pumpView(t, repo, RestaurantSection.home, width: 280);
+      final a = t.getTopLeft(find.byKey(const ValueKey('dish-r1_a')));
+      final b = t.getTopLeft(find.byKey(const ValueKey('dish-r1_b')));
+      expect(a.dx, b.dx, reason: 'бир устун');
+      expect(b.dy, greaterThan(a.dy));
+    });
+  });
 }

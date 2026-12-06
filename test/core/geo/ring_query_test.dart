@@ -210,6 +210,139 @@ void main() {
     });
   });
 
+  // Аудит M2/M3 (2026-12-07): сийрак ҳалқаларда кейинги бўлаклар параллел сўралади — натижа ўзгармайди.
+  group('RingPager: сийрак ҳалқаларда олдиндан сўров', () {
+    // 6 вилоят: кўпи бўш (Хитой/Мол каби), биттаси зич.
+    final regions = {
+      'r0': ['d0', 'd1'],
+      'r1': ['d2'],
+      'r2': ['d3'],
+      'r3': ['d4'],
+      'r4': ['d5'],
+      'r5': ['d6', 'd7'],
+    };
+    final data = <String, List<String>>{
+      'd0': ['a1'],
+      'd1': <String>[],
+      'd2': <String>[],
+      'd3': ['c1', 'c2'],
+      'd4': <String>[],
+      'd5': [for (var i = 0; i < 25; i++) 'e$i'],
+      'd6': ['f1'],
+      'd7': <String>[],
+    };
+    final plan = [
+      const RingStepSpec(ring: 0, regionId: 'r0', onlyDistrictId: 'd0'),
+      const RingStepSpec(ring: 1, regionId: 'r0', excludeDistrictId: 'd0'),
+      for (var i = 1; i < 6; i++) RingStepSpec(ring: i + 1, regionId: 'r$i', excludeDistrictId: 'd0'),
+    ];
+
+    RingPager<String> make({
+      int lookahead = 5,
+      List<List<String>>? calls,
+      List<int>? limits,
+      Duration delay = Duration.zero,
+      bool Function(List<String> ids)? failWhen,
+      void Function(int inFlight)? onInFlight,
+    }) {
+      var inFlight = 0;
+      return RingPager<String>(
+        plan: plan,
+        lookahead: lookahead,
+        districtsOf: (r) async => regions[r] ?? const [],
+        fetch: (ids, after, limit) async {
+          calls?.add(ids);
+          limits?.add(limit);
+          inFlight++;
+          onInFlight?.call(inFlight);
+          try {
+            if (delay > Duration.zero) await Future<void>.delayed(delay);
+            if (failWhen?.call(ids) ?? false) throw StateError('offline');
+            final all = [for (final d in ids) ...data[d] ?? const <String>[]];
+            final start = after == null ? 0 : (after as int) + 1;
+            final page = all.skip(start).take(limit).toList();
+            return RingFetchResult(page, page.isEmpty ? after : start + page.length - 1);
+          } finally {
+            inFlight--;
+          }
+        },
+      );
+    }
+
+    Future<List<String>> drain(RingPager<String> p, List<int> sizes, {bool firstNonEmpty = false}) async {
+      final out = <String>[];
+      for (final s in sizes) {
+        out.addAll((await p.next(s, firstNonEmpty: firstNonEmpty && out.isEmpty)).map((e) => '${e.item}@${e.ring}'));
+      }
+      while (p.hasMore) {
+        out.addAll((await p.next(7)).map((e) => '${e.item}@${e.ring}'));
+      }
+      return out;
+    }
+
+    test('натижа ва тартиб олдиндан сўровсиз пейжер билан бир хил (турли саҳифа ўлчамлари)', () async {
+      for (final sizes in [
+        [8],
+        [1, 1, 1],
+        [3, 20],
+        [30],
+        [2, 5, 9],
+      ]) {
+        for (final fne in [false, true]) {
+          final base = await drain(make(lookahead: 0), sizes, firstNonEmpty: fne);
+          final fast = await drain(make(), sizes, firstNonEmpty: fne);
+          expect(fast, base, reason: 'sizes=$sizes firstNonEmpty=$fne');
+          expect(fast.toSet().length, fast.length, reason: 'такрорсиз');
+        }
+      }
+    });
+
+    test('сийрак ҳалқалар — кейинги бўлаклар параллел сўралади (кетма-кет эмас)', () async {
+      var maxInFlight = 0;
+      final p = make(delay: const Duration(milliseconds: 5), onInFlight: (n) => maxInFlight = n > maxInFlight ? n : maxInFlight);
+      final first = await p.next(30);
+      expect(first.map((e) => e.item).take(4), ['a1', 'c1', 'c2', 'e0']);
+      expect(maxInFlight, greaterThan(1), reason: 'бўш ҳалқалар бир вақтда сўралди');
+    });
+
+    test('зич биринчи бўлак — олдиндан сўров йўқ (ортиқча ўқиш йўқ)', () async {
+      final calls = <List<String>>[];
+      final p = RingPager<String>(
+        plan: plan,
+        districtsOf: (r) async => regions[r] ?? const [],
+        fetch: (ids, after, limit) async {
+          calls.add(ids);
+          return RingFetchResult([for (var i = 0; i < limit; i++) 'x$i'], limit - 1);
+        },
+      );
+      final page = await p.next(10);
+      expect(page.length, 10);
+      expect(calls.length, 1);
+    });
+
+    test('чегара: олдиндан олинган жавоб саҳифадан катта бўлса — ташланади, одатий сўров юборилади', () async {
+      final calls = <List<String>>[];
+      final limits = <int>[];
+      final p = make(calls: calls, limits: limits);
+      // a1 (ring0) → бўш ring1 → олдиндан сўровлар limit=9; c1,c2 дан кейин want 7, e* бўлагининг limit 9 даги
+      // жавоби 9 та (тўлиқ эмас) — ташланиб, limit 7 билан қайта сўралади (саҳифа 10 тадан ошмайди).
+      final page = await p.next(10);
+      expect(page.map((e) => e.item), ['a1', 'c1', 'c2', 'e0', 'e1', 'e2', 'e3', 'e4', 'e5', 'e6']);
+      final d5 = [for (var i = 0; i < calls.length; i++) if (calls[i].contains('d5')) limits[i]];
+      expect(d5, [9, 7], reason: 'олдиндан (9) ташланди, одатий сўров ҳақиқий want (7) билан');
+      final rest = await p.next(50);
+      expect(rest.first.item, 'e7', reason: 'курсор одатий сўровдан — такрор/тушиб қолиш йўқ');
+    });
+
+    test('олдиндан сўров хатоси — одатий сўровга қайтади, натижа тўғри', () async {
+      var d3Calls = 0;
+      final p = make(failWhen: (ids) => ids.contains('d3') && ++d3Calls == 1);
+      final page = await p.next(4);
+      expect(page.map((e) => e.item), ['a1', 'c1', 'c2', 'e0']);
+      expect(d3Calls, 2, reason: 'олдиндан сўров хато → одатий сўров');
+    });
+  });
+
   group('ringOfItem / mergeRingSeed (кешдан дарҳол чизиш)', () {
     final plan = buildRingPlan(userDistrictId: 'gurlan', userRegionId: 'xorazm');
 

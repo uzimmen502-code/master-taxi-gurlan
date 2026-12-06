@@ -43,6 +43,11 @@ class LogisticsOrderScreen extends StatefulWidget {
 
 class _LogisticsOrderScreenState extends State<LogisticsOrderScreen> {
   late final LogisticsRepository _repo = widget.repository ?? LogisticsRepository();
+
+  /// Оқимлар бир марта яратилади (аудит M10, 2026-12-07): uild() ичида яратилса ҳар қайта қурилишда (тўлов, хато,
+  /// тугма ҳолати) тинглагичлар ёпилиб қайта очиларди.
+  late final Stream<LogisticsOrder?> _order = _repo.watchOrder(widget.orderId);
+  late final Stream<List<Shipment>> _shipments = _repo.watchShipmentsOfOrder(widget.orderId, ownerId: widget.ownerId);
   String? _busyShipmentId;
   bool _cancelling = false;
   bool _pinBusy = false;
@@ -146,11 +151,11 @@ class _LogisticsOrderScreenState extends State<LogisticsOrderScreen> {
         ),
       ),
       body: StreamBuilder<LogisticsOrder?>(
-        stream: _repo.watchOrder(widget.orderId),
+        stream: _order,
         builder: (context, orderSnap) {
           final order = orderSnap.data;
           return StreamBuilder<List<Shipment>>(
-            stream: _repo.watchShipmentsOfOrder(widget.orderId, ownerId: widget.ownerId),
+            stream: _shipments,
             builder: (context, shipSnap) {
               if (order == null || shipSnap.connectionState == ConnectionState.waiting) {
                 return const Center(child: CircularProgressIndicator());
@@ -529,8 +534,10 @@ class _ShipmentCard extends StatelessWidget {
                 style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.ink2),
               ),
               children: [
-                StreamBuilder<List<CustodyEvent>>(
-                  stream: repository.watchCustody(s.id, ownerId: ownerId),
+                _CustodyTimeline(
+                  repository: repository,
+                  shipmentId: s.id,
+                  ownerId: ownerId,
                   builder: (context, snap) {
                     final events = snap.data ?? const <CustodyEvent>[];
                     if (events.isEmpty) {
@@ -554,6 +561,34 @@ class _ShipmentCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Жўнатма тарихи (custody) — оқим state'да бир марта (аудит M10): ота карточка ҳар қайта қурилганда қайта очилмайди.
+class _CustodyTimeline extends StatefulWidget {
+  const _CustodyTimeline({required this.repository, required this.shipmentId, required this.ownerId, required this.builder});
+
+  final LogisticsRepository repository;
+  final String shipmentId;
+  final String ownerId;
+  final AsyncWidgetBuilder<List<CustodyEvent>> builder;
+
+  @override
+  State<_CustodyTimeline> createState() => _CustodyTimelineState();
+}
+
+class _CustodyTimelineState extends State<_CustodyTimeline> {
+  late Stream<List<CustodyEvent>> _stream = widget.repository.watchCustody(widget.shipmentId, ownerId: widget.ownerId);
+
+  @override
+  void didUpdateWidget(covariant _CustodyTimeline old) {
+    super.didUpdateWidget(old);
+    if (old.shipmentId != widget.shipmentId || old.ownerId != widget.ownerId || old.repository != widget.repository) {
+      _stream = widget.repository.watchCustody(widget.shipmentId, ownerId: widget.ownerId);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<List<CustodyEvent>>(stream: _stream, builder: widget.builder);
 }
 
 class _TimelineRow extends StatelessWidget {

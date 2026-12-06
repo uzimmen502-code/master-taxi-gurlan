@@ -53,6 +53,10 @@ class RealtyScreen extends StatefulWidget {
 class _RealtyScreenState extends State<RealtyScreen>
     with SingleTickerProviderStateMixin {
   final _repo = RealtyRepository();
+
+  /// Оқим бир марта яратилади (аудит M10, 2026-12-07): `build()` ичида яратилса ҳар қайта қурилишда тинглагич қайта очиларди.
+  late final Stream<int> _unlocksLeft = _repo.watchUnlocksLeft();
+  late final Stream<List<RealtyMatch>> _matches = _repo.watchMyMatches(limit: 20);
   late final RealtyListingSource _source =
       widget.source ?? FirestoreRealtyListingSource();
   late final TabController _tabs =
@@ -118,13 +122,19 @@ class _RealtyScreenState extends State<RealtyScreen>
       backgroundColor: c.bg,
       appBar: AppBar(
         toolbarHeight: kMarketAppBarHeight,
-        title: Text(context.tr('realty_title')),
+        // Аудит M13 (2026-12-07): 4 та тугма ёнида тор экранда сарлавҳа «Уй-…» бўлиб кесиларди — шрифт кичраяди
+        // (vacancies/jobs экранлари билан бир хил усул).
+        title: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: AlignmentDirectional.centerStart,
+          child: Text(context.tr('realty_title'), key: const ValueKey('realty_appbar_title')),
+        ),
         actions: [
           // Пакетни олдиндан ҳам олиш мумкин — объект очишда кутиб
           // қолмасин. Қолган ўринлар шу ерда кўринади.
           if (!_isGuest)
             StreamBuilder<int>(
-              stream: _repo.watchUnlocksLeft(),
+              stream: _unlocksLeft,
               builder: (context, snap) => TextButton.icon(
                 onPressed: () => showRealtyPackageSheet(context),
                 icon: const Icon(Icons.confirmation_number_outlined, size: 18),
@@ -135,7 +145,7 @@ class _RealtyScreenState extends State<RealtyScreen>
           // Нишон — ҳали очилмаган мос эълонлар сони.
           if (!_isGuest)
             StreamBuilder<List<RealtyMatch>>(
-              stream: _repo.watchMyMatches(limit: 20),
+              stream: _matches,
               builder: (context, snap) {
                 final unseen =
                     (snap.data ?? const <RealtyMatch>[]).where((m) => !m.seen).length;

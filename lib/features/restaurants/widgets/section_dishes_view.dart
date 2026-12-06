@@ -185,13 +185,7 @@ class _SectionDishesViewState extends State<SectionDishesView> {
                 (cuisine: _cuisines[e.id]!, count: e.count),
           ]
         : const <({Cuisine cuisine, int count})>[];
-    return RefreshIndicator(
-      onRefresh: _load,
-      child: ListView(
-        key: ValueKey('section-list-${widget.section.key}'),
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
-        children: [
+    final headers = <Widget>[
           if (widget.section.hasSeasonFilter) ..._seasonHeader(context, base),
           if (cuisineChips.length > 1)
             SizedBox(
@@ -227,7 +221,18 @@ class _SectionDishesViewState extends State<SectionDishesView> {
                   icon: Icons.info_outline_rounded,
                   color: c.ink2),
             ),
-          if (ranked.isEmpty)
+    ];
+    const padding = EdgeInsets.fromLTRB(12, 4, 12, 16);
+    final listKey = ValueKey('section-list-${widget.section.key}');
+    if (ranked.isEmpty) {
+      return RefreshIndicator(
+        onRefresh: _load,
+        child: ListView(
+          key: listKey,
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: padding,
+          children: [
+            ...headers,
             Padding(
               padding: const EdgeInsets.only(top: 12),
               child: Column(
@@ -248,43 +253,54 @@ class _SectionDishesViewState extends State<SectionDishesView> {
                     ),
                 ],
               ),
-            )
-          else
-            // Катта расмли карточкалар: 2 устун, жуда тор экранда (< 300) битта (D-REST-40, эга: «2-чисини қил»).
-            LayoutBuilder(
-              builder: (context, box) {
-                // 360 dp кенгликдаги телефонда (ён бўшлиқлардан кейин 336) ҳам 2 устун; фақат жуда тор экранда (< 300) битта.
-                final cols = box.maxWidth >= 300 ? 2 : 1;
-                Widget card(RankedDish r) => SectionDishCard(
-                      key: ValueKey('dish-${r.dish.key}'),
-                      ranked: r,
-                      section: widget.section,
-                      config: widget.config,
-                      distanceKm: r.dish.distanceKmFrom(widget.lat, widget.lng),
-                      onTap: () => widget.onOpenDish(r.dish),
-                    );
-                return Column(
-                  children: [
-                    for (var i = 0; i < ranked.length; i += cols)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: IntrinsicHeight(
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              for (var j = 0; j < cols; j++) ...[
-                                if (j > 0) const SizedBox(width: 8),
-                                Expanded(child: i + j < ranked.length ? card(ranked[i + j]) : const SizedBox.shrink()),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ),
-                  ],
-                );
-              },
             ),
-        ],
+          ],
+        ),
+      );
+    }
+    // Катта расмли карточкалар: 2 устун, жуда тор экранда (< 300) битта (D-REST-40, эга: «2-чисини қил»).
+    // Аудит M6 (2026-12-07): аввал 200 тагача карточка (ва уларнинг расмлари) БИРДАНИГА қуриларди — энди қаторлар
+    // экранга яқинлашганда қурилади (ListView.builder).
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: LayoutBuilder(
+        builder: (context, box) {
+          // 360 dp кенгликдаги телефонда (ён бўшлиқлардан кейин 336) ҳам 2 устун; фақат жуда тор экранда (< 300) битта.
+          final cols = box.maxWidth - padding.horizontal >= 300 ? 2 : 1;
+          final rows = (ranked.length + cols - 1) ~/ cols;
+          Widget card(RankedDish r) => SectionDishCard(
+                key: ValueKey('dish-${r.dish.key}'),
+                ranked: r,
+                section: widget.section,
+                config: widget.config,
+                distanceKm: r.dish.distanceKmFrom(widget.lat, widget.lng),
+                onTap: () => widget.onOpenDish(r.dish),
+              );
+          return ListView.builder(
+            key: listKey,
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: padding,
+            itemCount: headers.length + rows,
+            itemBuilder: (context, index) {
+              if (index < headers.length) return headers[index];
+              final i = (index - headers.length) * cols;
+              return Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var j = 0; j < cols; j++) ...[
+                        if (j > 0) const SizedBox(width: 8),
+                        Expanded(child: i + j < ranked.length ? card(ranked[i + j]) : const SizedBox.shrink()),
+                      ],
+                    ],
+                  ),
+                ),
+              );
+            },
+          );
+        },
       ),
     );
   }

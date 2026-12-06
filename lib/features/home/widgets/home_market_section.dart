@@ -21,6 +21,8 @@ import '../../../repositories/platform_products_repository.dart';
 import '../../../repositories/realty_repository.dart';
 import '../../ads/models/ad_model.dart';
 import '../../ads/repositories/ads_repository.dart';
+import '../../ads/screens/cheap_products_screen.dart' show aralashPlatformBadgeKey, aralashPlatformVisible;
+import '../home_module_gate.dart';
 import '../../ads/widgets/market_corner_badge.dart';
 import '../../markets/widgets/market_form_fields.dart' show marketShortBadge;
 import '../../tv_market/models/tv_shop.dart';
@@ -207,7 +209,12 @@ class _HomeMarketSectionState extends State<HomeMarketSection> {
       final list = await _platformRepo.fetchActive(limit: HomeMarketSection.platformLimit);
       if (!mounted) return;
       setState(() {
-        _platform = PlatformProductsRepository.marketEligible(list);
+        // Эга 2026-12-07: супермаркет модули ёпиқ — унинг маҳсулотлари бу тасмада ҳам йўқ (Аралаш экрани қоидаси).
+        final smOpen = HomeModuleGate.canOpen('supermarket');
+        _platform = [
+          for (final p in PlatformProductsRepository.marketEligible(list))
+            if (aralashPlatformVisible(p, smOpen: smOpen)) p,
+        ];
         if (_platform.isNotEmpty && _status == AvaSectionStatus.empty) {
           _status = AvaSectionStatus.ready;
         }
@@ -377,8 +384,10 @@ class _HomeMarketSectionState extends State<HomeMarketSection> {
       price: price.price,
       footnote: BrandLabels.brand,
       onTap: () => widget.onOpenPlatform?.call(p),
-      // Аралаш бозор экранидаги каби тепа ўнгда «Улгуржи» (эга, 2026-11-13).
-      image: _withBadge(image, context.tr('wholesale_screen_title')),
+      // Аралаш бозор экранидаги ЯГОНА қоида ([aralashPlatformBadgeKey], §7): супермаркет маҳсулоти — «AVA Супермаркет»,
+      // қолгани — «Улгуржи». Аудит M4 (2026-12-07): аввал бу ерда ҳаммасига «Улгуржи» ёзиларди — MAKFA/TESS (супермаркет
+      // намуналари) «Улгуржи» белгиси билан чиқар, Улгуржи бозорида эса (фаол улгуржи маҳсулот 0 та) «топилмади» эди.
+      image: _withBadge(image, context.tr(aralashPlatformBadgeKey(p))),
     );
   }
 

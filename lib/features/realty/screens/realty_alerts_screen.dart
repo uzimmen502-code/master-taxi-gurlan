@@ -28,6 +28,10 @@ class RealtyAlertsScreen extends StatefulWidget {
 class _RealtyAlertsScreenState extends State<RealtyAlertsScreen>
     with SingleTickerProviderStateMixin {
   late final RealtyRepository _repo = widget.repository ?? RealtyRepository();
+
+  /// Оқим бир марта яратилади (аудит M10, 2026-12-07): `build()` ичида яратилса ҳар қайта қурилишда тинглагич қайта очиларди.
+  late final Stream<List<RealtyMatch>> _matches = _repo.watchMyMatches();
+  late final Stream<List<RealtyAlert>> _alerts = _repo.watchMyAlerts();
   late final TabController _tabs = TabController(length: 2, vsync: this);
 
   @override
@@ -119,7 +123,7 @@ class _RealtyAlertsScreenState extends State<RealtyAlertsScreen>
         controller: _tabs,
         children: [
           StreamBuilder<List<RealtyMatch>>(
-            stream: _repo.watchMyMatches(),
+            stream: _matches,
             builder: (context, snap) {
               final items = snap.data ?? const <RealtyMatch>[];
               if (snap.connectionState == ConnectionState.waiting && items.isEmpty) {
@@ -137,7 +141,7 @@ class _RealtyAlertsScreenState extends State<RealtyAlertsScreen>
             },
           ),
           StreamBuilder<List<RealtyAlert>>(
-            stream: _repo.watchMyAlerts(),
+            stream: _alerts,
             builder: (context, snap) {
               final items = snap.data ?? const <RealtyAlert>[];
               if (snap.connectionState == ConnectionState.waiting && items.isEmpty) {
@@ -265,10 +269,18 @@ class _AlertTile extends StatelessWidget {
 }
 
 /// Хабарнома сақланган пайтда ҲОЗИР мос келадиган эълонлар.
-class _CurrentMatchesScreen extends StatelessWidget {
+class _CurrentMatchesScreen extends StatefulWidget {
   const _CurrentMatchesScreen({required this.repo, required this.ids});
   final RealtyRepository repo;
   final List<String> ids;
+
+  @override
+  State<_CurrentMatchesScreen> createState() => _CurrentMatchesScreenState();
+}
+
+class _CurrentMatchesScreenState extends State<_CurrentMatchesScreen> {
+  /// Бир марта ўқилади (аудит M10): uild() ичидаги future ҳар қайта қурилишда қайта ўқирди.
+  late final Future<List<RealtyListing>> _listings = widget.repo.fetchListings(widget.ids);
 
   @override
   Widget build(BuildContext context) {
@@ -276,7 +288,7 @@ class _CurrentMatchesScreen extends StatelessWidget {
       backgroundColor: context.ava.bg,
       appBar: AppBar(title: Text(context.tr('realty_alerts_tab_matches'))),
       body: FutureBuilder<List<RealtyListing>>(
-        future: repo.fetchListings(ids),
+        future: _listings,
         builder: (context, snap) {
           if (!snap.hasData) return const Center(child: CircularProgressIndicator());
           final items = snap.data!;

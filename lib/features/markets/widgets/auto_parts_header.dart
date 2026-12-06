@@ -39,7 +39,7 @@ class AutoPartsAvaHeader extends StatefulWidget {
 class _AutoPartsAvaHeaderState extends State<AutoPartsAvaHeader> {
   late final Future<AvaServiceInfo> _service = (widget.loadService ?? loadAvaServiceInfo)();
   late final Future<List<PlatformProduct>> _products =
-      (widget.loadProducts ?? PlatformProductsRepository().fetchCatalog)();
+      (widget.loadProducts ?? () => PlatformProductsRepository().fetchByIncentiveCategories(kAutoPartsAvaCategories))();
 
   static const double _cardWidth = 150;
 

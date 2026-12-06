@@ -200,6 +200,16 @@ class PlatformProductsRepository {
           .where((p) => p.active && p.price > 0)
           .toList(growable: false);
 
+  /// Рағбат туркумлари бўйича (масалан, Мошина бозори «Эҳтиёт қисмлар»: шина/мой/аккумулятор) — бутун каталог
+  /// ЭМАС (аудит M11, 2026-12-07: аввал 2000 тагача ҳужжат ўқиларди). Битта майдон `in` сўрови — автоматик индекс.
+  /// Туркум ёзуви нормалланган ([PlatformProduct.normalizeIncentiveCategory], админ шу кўринишда ёзади).
+  Future<List<PlatformProduct>> fetchByIncentiveCategories(List<String> categories, {int limit = 200}) async {
+    final cats = {for (final c in categories) PlatformProduct.normalizeIncentiveCategory(c)}..remove('');
+    if (cats.isEmpty) return const [];
+    final snap = await _col.where('incentiveCategory', whereIn: cats.take(30).toList()).limit(limit).get();
+    return _sorted(snap.docs.map(PlatformProduct.fromFirestore));
+  }
+
   Future<PlatformProduct?> getById(String id) async {
     final doc = await _col.doc(id).get();
     if (!doc.exists) return null;

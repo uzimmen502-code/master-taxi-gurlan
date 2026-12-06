@@ -39,6 +39,9 @@ class MyRealtyListingsScreen extends StatefulWidget {
 class _MyRealtyListingsScreenState extends State<MyRealtyListingsScreen> {
   final _repo = RealtyRepository();
 
+  /// Оқим бир марта яратилади (аудит M10, 2026-12-07): `build()` ичида яратилса ҳар қайта қурилишда тинглагич қайта очиларди.
+  late final Stream<List<RealtyListing>> _mine = _repo.watchMine();
+
   RealtyQuota _quota = RealtyQuota.empty;
 
   /// Гуруҳли амаллар учун белгиланганлар (концепция, 5-бўлим).
@@ -200,7 +203,7 @@ class _MyRealtyListingsScreenState extends State<MyRealtyListingsScreen> {
         ],
       ),
       body: StreamBuilder<List<RealtyListing>>(
-        stream: repo.watchMine(),
+        stream: _mine,
         builder: (context, snap) {
           if (snap.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());

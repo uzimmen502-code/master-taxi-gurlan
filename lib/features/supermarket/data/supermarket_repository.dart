@@ -150,11 +150,27 @@ class SupermarketAccessCache {
   SupermarketAccessCache._();
 
   static const ttl = Duration(minutes: 5);
+
+  /// Экранни дарҳол чизиш учун муддати ўтган қиймат ҳам ишлатилади (аудит M1, 2026-12-07) — шундан эскиси эмас.
+  static const maxStale = Duration(minutes: 30);
   static SmAccess? _value;
   static DateTime? _at;
   static Future<SmAccess>? _inflight;
 
   static SmAccess? get cached => _value;
+
+  /// Охирги МУВАФФАҚИЯТЛИ қиймат [ttl] ичидами (бўлса [get] тармоққа чиқмайди).
+  static bool get isFresh {
+    final at = _at;
+    return _value != null && at != null && DateTime.now().difference(at) < ttl;
+  }
+
+  /// [maxStale] дан янги охирги қиймат (муддати ўтган бўлса ҳам) ёки `null`. Тармоққа чиқмайди.
+  static SmAccess? peekStale({DateTime? now}) {
+    final at = _at;
+    if (_value == null || at == null) return null;
+    return (now ?? DateTime.now()).difference(at) < maxStale ? _value : null;
+  }
 
   static Future<SmAccess> get(SupermarketApi api, {bool force = false}) {
     final at = _at;
@@ -181,6 +197,11 @@ class SupermarketAccessCache {
     _value = value;
     _at = value == null ? null : DateTime.now();
     _inflight = null;
+  }
+
+  @visibleForTesting
+  static void setAtForTest(DateTime at) {
+    if (_value != null) _at = at;
   }
 }
 

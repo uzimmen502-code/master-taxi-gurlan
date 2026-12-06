@@ -246,19 +246,38 @@ class RestaurantsRepository {
     required double lng,
     double radiusKm = nearbyRadiusKm,
     int perCellLimit = 50,
+  }) =>
+      watchNearbyCapped(
+        lat: lat,
+        lng: lng,
+        radiusKm: radiusKm,
+        centerCellLimit: perCellLimit,
+        neighborCellLimit: perCellLimit,
+      );
+
+  /// [watchNearby] нинг ўқиш чегараланган шакли (бош экран бўлими, эга 2026-12-06): фойдаланувчи
+  /// турган катак [centerCellLimit] та, 8 қўшни катак [neighborCellLimit] тадан — жами ўқиш
+  /// ≤ center + 8 × neighbor (+ намуналар, улар фақат ҳақиқий ресторан 3 тадан кам бўлганда бор).
+  /// Катак ичида тартиб — geohash (масофа эмас), шунинг учун марказ катакка кўпроқ жой.
+  Stream<List<Restaurant>> watchNearbyCapped({
+    required double lat,
+    required double lng,
+    double radiusKm = nearbyRadiusKm,
+    required int centerCellLimit,
+    required int neighborCellLimit,
   }) {
     final cells = GeoHash.neighborsForRadius(lat, lng, precision: 4);
-    Stream<List<Restaurant>> cell(String h) => _restaurants
+    Stream<List<Restaurant>> cell(String h, int limit) => _restaurants
         .where('status', isEqualTo: 'approved')
         .orderBy('geohash')
         .startAt([h])
         .endAt(['$h~'])
-        .limit(perCellLimit)
+        .limit(limit)
         .snapshots()
         .map((s) => s.docs.map(Restaurant.fromDoc).toList(growable: false));
-    var merged = cell(cells.first);
+    var merged = cell(cells.first, centerCellLimit);
     for (final h in cells.skip(1)) {
-      merged = mergeListStreams(merged, cell(h), idOf: (r) => r.id);
+      merged = mergeListStreams(merged, cell(h, neighborCellLimit), idOf: (r) => r.id);
     }
     // Намуна ресторанлар (эга қарори, 2026-10-23): фойдаланувчи қайси туманда бўлса ҳам кўринсин — ҳақиқийлардан кейин.
     merged = mergeListStreams(merged, watchDemos(), idOf: (r) => r.id);

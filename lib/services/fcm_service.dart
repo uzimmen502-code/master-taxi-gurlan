@@ -157,7 +157,9 @@ class FCMService {
     }
   }
 
-  Future<void> _saveToken([String? token]) async {
+  /// [force] — кириш/профил сақлаш йўли (`refreshToken`): серверда ҳужжат ўзгарган бўлиши мумкин
+  /// (масалан ҳисоб ўчирилиб қайта рўйхатдан ўтилганда `fcmToken`/`phone` олиб ташланган) — доим ёзилади.
+  Future<void> _saveToken({String? token, bool force = false}) async {
     final t = token ?? await _messaging.getToken();
     if (t == null) return;
     final prefs = await SharedPreferences.getInstance();
@@ -166,19 +168,33 @@ class FCMService {
     final uid = canonicalPhoneId(phone);
     try {
       await prefs.setString('fcm_token', t);
+      // Сервер хабар матнини шу тилда ёзади (functions/notif_i18n.js).
+      final lang = UserLangSync.code(await LocaleUtils.effectiveLocale());
+      final signature =
+          fcmUserDocSignature(uid: uid, phone: phone, token: t, lang: lang);
+      // Эга 2026-12-06: ҳар ишга тушишда ёзилмасин — `updatedAt` доим ўзгаргани учун ҳар очилишда
+      // onUserProfileReady + onUserShellRevived trigger'лари ишларди. Фақат майдонлар ўзгарса.
+      if (!shouldWriteFcmUserDoc(
+        lastSyncedSignature: prefs.getString(kFcmUserDocSyncKey),
+        signature: signature,
+        force: force,
+      )) {
+        return;
+      }
       await _db.collection('users').doc(uid).set({
         'phone': phone,
         'phoneDigits': uid,
         // role intentionally omitted — only admin CF / rules change role
         'fcmToken': t,
-        // Сервер хабар матнини шу тилда ёзади (functions/notif_i18n.js).
-        'appLang': UserLangSync.code(await LocaleUtils.effectiveLocale()),
+        'appLang': lang,
         'updatedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
+      // Фақат сервер қабул қилгандан кейин — хато бўлса кейинги ишга тушишда қайта ёзилади.
+      await prefs.setString(kFcmUserDocSyncKey, signature);
     } catch (_) {}
   }
 
-  Future<void> _onTokenRefresh(String token) => _saveToken(token);
+  Future<void> _onTokenRefresh(String token) => _saveToken(token: token);
 
   Future<void> _onForegroundMessage(RemoteMessage message) async {
     final n = message.notification;
@@ -223,7 +239,8 @@ class FCMService {
     );
   }
 
-  Future<void> refreshToken() => _saveToken();
+  /// Кириш ва профил сақлашдан кейин — доим ёзади (force).
+  Future<void> refreshToken() => _saveToken(force: true);
 
   void stopListeners() {
     for (final s in _notifSubs) {
@@ -232,3 +249,25 @@ class FCMService {
     _notifSubs.clear();
   }
 }
+
+/// Охирги МУВАФФАҚИЯТЛИ `users/{uid}` FCM ёзувининг имзоси (SharedPreferences).
+const String kFcmUserDocSyncKey = 'fcm_user_doc_sync';
+
+/// Ёзув ташийдиган майдонлар имзоси: uid + phone + fcmToken + appLang (`updatedAt` — ҳисобга олинмайди).
+String fcmUserDocSignature({
+  required String uid,
+  required String phone,
+  required String token,
+  required String lang,
+}) =>
+    '$uid|$phone|$token|$lang';
+
+/// Соф мантиқ (Firebase'сиз, тестланади): ёзиш керакми.
+/// Биринчи ўрнатиш (имзо йўқ), токен янгиланиши, тил ёки рақам ўзгариши → ҳа; ҳаммаси бир хил → йўқ;
+/// [force] (кириш/профил сақлаш) → доим ҳа.
+bool shouldWriteFcmUserDoc({
+  required String? lastSyncedSignature,
+  required String signature,
+  bool force = false,
+}) =>
+    force || lastSyncedSignature != signature;

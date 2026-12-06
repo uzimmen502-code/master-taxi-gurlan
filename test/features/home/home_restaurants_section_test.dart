@@ -34,6 +34,23 @@ class _FakeRepo implements RestaurantsRepository {
 
   int nearbyCalls = 0;
 
+  /// Бош экран чегараланган сўровни ишлатади (эга 2026-12-06) — берилган катак лимитлари ёзиб қолинади.
+  @override
+  Stream<List<Restaurant>> watchNearbyCapped({
+    required double lat,
+    required double lng,
+    double radiusKm = RestaurantsRepository.nearbyRadiusKm,
+    required int centerCellLimit,
+    required int neighborCellLimit,
+  }) {
+    lastCenterCellLimit = centerCellLimit;
+    lastNeighborCellLimit = neighborCellLimit;
+    return watchNearby(lat: lat, lng: lng, radiusKm: radiusKm);
+  }
+
+  int? lastCenterCellLimit;
+  int? lastNeighborCellLimit;
+
   @override
   dynamic noSuchMethod(Invocation invocation) => throw UnimplementedError('${invocation.memberName}');
 }
@@ -171,6 +188,28 @@ void main() {
     expect(repo.nearbyCalls, greaterThan(0));
     expect(find.text('gpsYaqin'), findsOneWidget);
     expect(find.text('profilYaqin'), findsNothing);
+  });
+
+  testWidgets('яқиндагилар сўрови чегараланган: марказ 12 + 8 × 1 ≤ 20 (450 эмас; эга 2026-12-06)', (tester) async {
+    final repo = _FakeRepo([_r('yaqin', lat: 41.85, lng: 60.39)]);
+    await tester.pumpWidget(_host(HomeRestaurantsSection(
+      repository: repo,
+      userLat: 41.84,
+      userLng: 60.39,
+      locate: () async => null,
+      onOpenAll: () {},
+      onOpenRestaurant: (_) {},
+    )));
+    await tester.pumpAndSettle();
+    expect(repo.lastCenterCellLimit, HomeRestaurantsSection.nearbyCenterCellLimit);
+    expect(repo.lastNeighborCellLimit, HomeRestaurantsSection.nearbyNeighborCellLimit);
+    // 9 катак: марказ + 8 қўшни — жами ўқиш бўлим кўрсатадиган [limit] дан ошмайди.
+    expect(
+      repo.lastCenterCellLimit! + 8 * repo.lastNeighborCellLimit!,
+      lessThanOrEqualTo(HomeRestaurantsSection.limit),
+    );
+    expect(repo.lastNeighborCellLimit, greaterThanOrEqualTo(1), reason: 'қўшни катаклар ҳам қамраб олинади');
+    expect(find.text('yaqin'), findsOneWidget);
   });
 
   testWidgets('координата йўқ — аввалги умумий рўйхат (ном бўйича)', (tester) async {

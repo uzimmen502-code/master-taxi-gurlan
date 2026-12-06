@@ -1,10 +1,13 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/foundation.dart';
 
-import '../core/l10n/offline_l10n.dart';
+import '../core/utils/crash_report.dart';
 import '../core/utils/formatters.dart';
 import '../models/intercity_booking.dart';
+import '../services/notification_delivery.dart';
 
 /// Қайтариладиган специфик хатолар — UI улар орқали аниқ snackbar кўрсатади.
 class IntercityBookingException implements Exception {
@@ -383,15 +386,37 @@ class IntercityBookingsRepository {
 
     final b = accepted;
     if (b == null || b.userPhone.isEmpty) return;
-    final pickupTitle = await OfflineL10n.tr('pickup_accepted_title');
-    final pickupBody = await OfflineL10n.tr('intercity_pickup_request_body');
-    await _writePassengerNotification(
-      userPhone: b.userPhone,
-      title: pickupTitle,
-      body: pickupBody,
-      type: 'intercity_pickup_request',
-      bookingId: bookingId,
-    );
+    await notifyPassengerAccepted(bookingId);
+  }
+
+  /// Йўловчига «ҳайдовчи қабул қилди» push'и — сервер callable орқали
+  /// ([NotificationDelivery.write], эга 2026-12-06). Сервер брон ҳайдовчиси
+  /// эканини текширади, матнни йўловчи тилида ўзи ёзади, такрорда иккинчи
+  /// хабар ёзмайди. Аввал клиент `notifications` га ўзи ёзарди
+  /// (`_writePassengerNotification`) — эски APK'лар учун rules'да торайтирилган
+  /// ҳолда қолди.
+  ///
+  /// Брон аллақачон тасдиқланган: push хатоси қабулни бекор қилмайди ва
+  /// ҳайдовчига хато кўрсатилмайди — фақат лог (23/24-банд).
+  @visibleForTesting
+  Future<void> notifyPassengerAccepted(String bookingId) async {
+    try {
+      await NotificationDelivery.write(
+        functions: _functions,
+        type: 'intercity_pickup_request',
+        bookingId: bookingId,
+      );
+    } catch (e, st) {
+      unawaited(CrashReport.nonFatal(
+        e,
+        st,
+        reason: 'USER_NOTIFICATION_SEND_FAILED',
+        keys: {
+          'code': NotificationDelivery.errorCodeOf(e),
+          'type': 'intercity_pickup_request',
+        },
+      ));
+    }
   }
 
   Future<void> rejectBooking({
@@ -554,24 +579,5 @@ class IntercityBookingsRepository {
       throw const IntercityBookingException(
           IntercityBookingErrorKind.unknown, 'booking_cancel_failed');
     }
-  }
-
-  Future<void> _writePassengerNotification({
-    required String userPhone,
-    required String title,
-    required String body,
-    required String type,
-    String? bookingId,
-  }) async {
-    if (userPhone.trim().isEmpty) return;
-    await _db.collection('notifications').add({
-      'targetPhone': notificationTargetPhone(userPhone),
-      'title': title,
-      'body': body,
-      'sent': false,
-      'type': type,
-      if (bookingId != null) 'bookingId': bookingId,
-      'createdAt': FieldValue.serverTimestamp(),
-    });
   }
 }

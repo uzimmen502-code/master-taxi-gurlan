@@ -1,10 +1,9 @@
 import 'dart:typed_data';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
-import '../core/utils/formatters.dart';
 import 'push_navigation.dart';
 
 /// Firestore `notifications` ва FCM учун умумий local push кўрсатish.
@@ -198,24 +197,42 @@ class NotificationDelivery {
     } catch (_) {}
   }
 
-  /// Firestore `notifications` ёзуви (targetPhone — каноник рақамлар).
-  static Future<DocumentReference<Map<String, dynamic>>> write({
-    required FirebaseFirestore db,
-    required String targetPhoneRaw,
-    required String title,
-    required String body,
+  /// Бошқа фойдаланувчига push юбориш callable'и
+  /// (functions/user_notifications.js, эга 2026-12-06).
+  static const sendCallable = 'sendUserNotification';
+
+  /// Бошқа фойдаланувчига push — фақат сервер орқали ([sendCallable]).
+  ///
+  /// Аввал бу ерда `notifications` га тўғридан-тўғри ёзиларди: исталган
+  /// сессия (аноним ҳам) исталган рақамга ихтиёрий матн ёза оларди, сервер
+  /// триггери эса уни push қилиб юборарди (спам/фишинг йўли). Энди клиент
+  /// матн ҳам, қабул қилувчи рақами ҳам юбормайди — фақат [type] ва объект
+  /// ID ([bookingId]). Сервер муносабатни текширади (масалан, брон
+  /// ҳайдовчиси → шу брон йўловчиси), матнни ҚАБУЛ ҚИЛУВЧИ тилида ўзи ёзади,
+  /// такрор чақирувда иккинчи хабар ёзмайди (идемпотент) ва `notifications`
+  /// га ёзади — мавжуд `onNotificationCreate` push қилади.
+  ///
+  /// Хатода [FirebaseFunctionsException] ташланади; ички код —
+  /// [errorCodeOf] (PHONE_REQUIRED, TYPE_UNKNOWN, REF_INVALID, NOT_ALLOWED,
+  /// STATE_INVALID, TARGET_INVALID, RATE_LIMITED, NOTIFY_FAILED), уч тилли
+  /// матн — `details['messages']`.
+  static Future<void> write({
     required String type,
-    Map<String, dynamic> extra = const {},
+    required String bookingId,
+    FirebaseFunctions? functions,
   }) async {
-    return db.collection('notifications').add({
-      'targetPhone': notificationTargetPhone(targetPhoneRaw),
-      'title': title,
-      'body': body,
-      'sent': false,
-      'type': type,
-      if (type == 'intercity_booking_pending') 'priority': 'high',
-      'createdAt': FieldValue.serverTimestamp(),
-      ...extra,
-    });
+    await (functions ?? FirebaseFunctions.instance)
+        .httpsCallable(sendCallable)
+        .call<Map<String, dynamic>>({'type': type, 'bookingId': bookingId});
+  }
+
+  /// Сервер хатосининг ички коди (лог учун; фойдаланувчига кўрсатилмайди).
+  static String errorCodeOf(Object error) {
+    if (error is FirebaseFunctionsException) {
+      final d = error.details;
+      if (d is Map && d['code'] is String) return d['code'] as String;
+      return error.code;
+    }
+    return error.runtimeType.toString();
   }
 }

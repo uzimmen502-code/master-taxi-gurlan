@@ -143,12 +143,13 @@ import 'widgets/service_spotlight_item.dart';
 import '../restaurants/domain/restaurants_access.dart';
 import '../markets/open_market.dart';
 import '../supermarket/screens/supermarket_home_screen.dart' show openSupermarket;
+import '../supermarket/screens/sm_food_city_screen.dart' show openFoodCity;
 import '../relatives/widgets/family_prompt.dart' show maybeShowFamilyPrompt;
 import '../supermarket/data/holiday_repository.dart' show holidayMarketCached;
 import '../supermarket/data/sm_basket_birthdays.dart' show loadSmBasketBirthdays;
-import '../supermarket/domain/sm_basket.dart' show smBasketBirthdayMode, smBasketImage, smBasketTitleKey;
+import '../supermarket/domain/sm_basket.dart' show smBasketBirthdayMode;
 import '../supermarket/domain/sm_holiday.dart' show smTashkentDate;
-import '../supermarket/screens/sm_holiday_screen.dart' show openHolidayBasket, openHolidayMarketTarget;
+import '../supermarket/screens/sm_holiday_screen.dart' show openHolidayMarketTarget;
 import '../supermarket/domain/sm_holiday.dart' show relativesBonusProgress;
 import 'controllers/home_card_hints.dart';
 import 'controllers/home_holiday_cards.dart';
@@ -1437,20 +1438,21 @@ class _HomeViewState extends State<_HomeView> {
     }
   }
 
-  /// Эга 2026-11-28 «Админ устун бўлсин»: админ/суперадмин супермаркетни модул ёпиқ бўлса ҳам кўради (сервер ҳам).
-  bool get _smAdmin => Provider.of<HomeController>(context, listen: false).isAdminOrSuperadmin;
+  // Эга 2026-12-06 «модул ёпиқ бўлса кўринмасин»: 2026-11-28 «Админ устун бўлсин» клиент истисноси бекор —
+  // Супермаркет ва FOOD City карточкалари модул ёпиқ ҳудудда ҲАММА учун (админ/суперадмин ҳам) кўринмайди ва очилмайди.
 
   Future<void> _resolveHolidayCards() async {
     if (_holidayResolving || !mounted) return;
     _holidayResolving = true;
     try {
       final s = await _holidayCards.resolve(
-        smOpenable: ServiceConfigHolder.isOpenable('supermarket') || _smAdmin,
+        smOpenable: ServiceConfigHolder.isOpenable('supermarket'),
         phone: context.read<HomeController>().phone,
       );
       unawaited(HomeCardHints.saveBasket(s));
       if (mounted && s != _holidayState) setState(() => _holidayState = s);
-      // Эга 2026-11-28: карточка сарлавҳаси/расми — ўзи ёки турмуш ўртоғи туғилган кунига ≤15 кун (сессияда 1 марта).
+      // Эга 2026-11-28: карточка сарлавҳаси/расми — ўзи ёки турмуш ўртоғи туғилган кунига 0..kSmBirthdayTitleDays кун
+      // (эга 2026-12-06: 7 кун; сессияда 1 марта).
       if (s.holiday) {
         final bd = await loadSmBasketBirthdays();
         final on = smBasketBirthdayMode(today: smTashkentDate(), own: bd.own, spouse: bd.spouse);
@@ -1488,20 +1490,26 @@ class _HomeViewState extends State<_HomeView> {
         for (final e in buildHomeServices(context, a: _serviceActions)) e.moduleId: e,
       };
 
-  /// «Туғилган кун саватчаси / Менинг ҳафталик харид саватчам» (эга 2026-11-26; 2026-11-28 дан «Бозорлар»да) —
-  /// дарвоза [HomeHolidayState.holiday]; сарлавҳа/расм туғилган кун режимига қараб.
-  HomeLiteCardData? _basketCard() => !_holidayState.holiday ? null : _basketCardData();
+  /// Саватча карточкаси ўрни (эга 2026-11-26; 2026-11-28 дан «Бозорлар»да; 2026-12-06 дан «FOOD City») —
+  /// дарвоза [HomeHolidayState.holiday]; туғилган кун режимида — «Туғилган кун саватчаси» ([foodCityHomeCard]).
+  /// Эга 2026-12-06 «модул ёпиқ бўлса кўринмасин»: телефондаги охирги ҳолат ([HomeCardHints.basket]) ҳам модул ёпиқ
+  /// бўлса карточкани чиқармайди (сервер жавоби келгунча ҳам) — ҳолат ҳисобидаги ўша `isOpenable('supermarket')`.
+  HomeLiteCardData? _basketCard() =>
+      !_holidayState.holiday || !ServiceConfigHolder.isOpenable('supermarket') ? null : _basketCardData();
 
-  /// Супермаркет карточкаси билан доим бирга чиқадиган саватча (эга 2026-12-01; [HomeMarketsBlock.supermarketBasketCard]).
-  HomeLiteCardData _basketCardData() => HomeLiteCardData(
-          id: 'holiday',
-          title: context.tr(smBasketTitleKey(birthday: _birthdayBasket)),
-          caption: context.tr('hb_home_caption'),
-          icon: Icons.celebration_rounded,
-          imagePath: smBasketImage(birthday: _birthdayBasket),
-          fit: HomeLiteImageFit.cover,
-          onTap: () => openHolidayBasket(Navigator.of(context)),
-        );
+  /// Супермаркет карточкаси билан доим бирга чиқадиган карточка (эга 2026-12-01; [HomeMarketsBlock.supermarketBasketCard]).
+  /// Эга 2026-12-06: «Менинг ҳафталик харид саватчам» → «FOOD City», босилса Супермаркетнинг «Озиқ-овқат» экрани.
+  HomeLiteCardData _basketCardData() => foodCityHomeCard(context, birthday: _birthdayBasket, onTap: _openFoodCity);
+
+  /// FOOD City: Супермаркет карточкасининг ўша дарвозаси ([_openHomeMarket] `supermarket`), кейин «Озиқ-овқат» экрани
+  /// тўғридан-тўғри (Супермаркет бош саҳифасисиз; орқага — шу бош саҳифа).
+  Future<void> _openFoodCity() async {
+    if (!HomeModuleGate.canOpen('supermarket')) {
+      HomeModuleGate.onTapBlocked(context, 'supermarket');
+      return;
+    }
+    await openFoodCity(Navigator.of(context), birthday: _birthdayBasket);
+  }
 
   /// Бозор мақсадли фаол байрам (Қурбон ҳайит → Мол бозори) — супермаркет рухсатисиз (эга 2026-11-28).
   HomeLiteCardData? _holidayMarketCard() => holidayMarketCardFor(
@@ -1825,9 +1833,9 @@ class _HomeViewState extends State<_HomeView> {
       case 'business_map':
         await _openGated('business_map', const FactoriesScreen());
       // «AVA Супермаркет» (эга 2026-12-03, 12-01 қарори бекор): модул ёпиқ ҳудудда кўринмайди ва очилмайди —
-      // бошқа бозорлар каби «Ҳудудлар ва хизматлар» дарвозаси; админга текширув учун очиқ.
+      // бошқа бозорлар каби «Ҳудудлар ва хизматлар» дарвозаси; эга 2026-12-06: админга ҳам истисно йўқ.
       case 'supermarket':
-        if (!HomeModuleGate.canOpen('supermarket') && !_smAdmin) {
+        if (!HomeModuleGate.canOpen('supermarket')) {
           HomeModuleGate.onTapBlocked(context, 'supermarket');
           return;
         }
@@ -2135,7 +2143,7 @@ class _HomeViewState extends State<_HomeView> {
                             ),
                             // «Бозорлар» (эга 2026-11-20): 11 карточка эга тартибида, ҳар бири ўз дарвозаси билан.
                             // Эга 2026-11-28: саватча карточкаси Супермаркетдан кейин, «Заводлар» Улгуржидан кейин; «Аралаш бозор» карточкаси йўқ.
-                            HomeMarketsBlock(onOpen: _openHomeMarket, basketCard: _basketCard(), supermarketBasketCard: _basketCardData(), holidayMarketCard: _holidayMarketCard(), adminBypass: _smAdmin,
+                            HomeMarketsBlock(onOpen: _openHomeMarket, basketCard: _basketCard(), supermarketBasketCard: _basketCardData(), holidayMarketCard: _holidayMarketCard(),
                               crowdCeilingKey: _searchCeilingKey,
                               // «Барча хизматлар ›» (эга 2026-11-28: «интерфейс ёзувига айлантир ва Бозорлар сарлавҳаси
                               // қаторига ўнг томонига чеккага жойлаштир»): алоҳида қатор олиб ташланди — «Бозорлар»

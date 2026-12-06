@@ -186,18 +186,29 @@ void main() {
   });
 
   // ─── Сарлавҳа ──────────────────────────────────────────────────────────────
-  group('сарлавҳа: ўзи ёки турмуш ўртоғи туғилган кунига ≤15 кун', () {
+  // Эга 2026-12-06: ойна 15 → 7 кун («туғилган кунига 7 кун қолгандан то туғилган кун ўтгунча»).
+  group('сарлавҳа: ўзи ёки турмуш ўртоғи туғилган кунига ≤7 кун', () {
     final today = DateTime(2026, 11, 28);
-    test('чегаралар 16 / 15 / 0 / ўтгандан кейин', () {
-      expect(smDaysToBirthday(today, DateTime(1990, 12, 14)), 16);
-      expect(smBasketBirthdayMode(today: today, own: DateTime(1990, 12, 14)), isFalse, reason: '16 кун');
-      expect(smBasketBirthdayMode(today: today, own: DateTime(1990, 12, 13)), isTrue, reason: '15 кун');
+    test('ойна — 7 кун', () => expect(kSmBirthdayTitleDays, 7));
+    test('чегаралар 8 / 7 / 1 / 0 / ўтгандан кейин', () {
+      expect(smDaysToBirthday(today, DateTime(1990, 12, 6)), 8);
+      expect(smBasketBirthdayMode(today: today, own: DateTime(1990, 12, 6)), isFalse, reason: '8 кун — ҳали оддий');
+      expect(smDaysToBirthday(today, DateTime(1990, 12, 5)), 7);
+      expect(smBasketBirthdayMode(today: today, own: DateTime(1990, 12, 5)), isTrue, reason: '7 кун — туғилган кун');
+      expect(smBasketBirthdayMode(today: today, own: DateTime(1990, 11, 29)), isTrue, reason: '1 кун');
       expect(smBasketBirthdayMode(today: today, own: DateTime(1990, 11, 28)), isTrue, reason: 'ўша куни');
       expect(smDaysToBirthday(today, DateTime(1990, 11, 27)), 364, reason: 'кеча эди');
       expect(smBasketBirthdayMode(today: today, own: DateTime(1990, 11, 27)), isFalse, reason: 'ўтгандан кейин — оддий');
+      // Аввалги 15 кунлик ойна энди йўқ.
+      expect(smBasketBirthdayMode(today: today, own: DateTime(1990, 12, 13)), isFalse, reason: '15 кун — оддий');
     });
-    test('турмуш ўртоғи (spouseId орқали) ҳам; турмуш ўртоғи йўқ — фақат ўзи', () {
-      expect(smBasketBirthdayMode(today: today, own: DateTime(1990, 6, 1), spouse: DateTime(1992, 12, 5)), isTrue);
+    test('йил оралиғи: 25 декабрь → 1 январь 7 кун', () {
+      expect(smBasketBirthdayMode(today: DateTime(2026, 12, 25), own: DateTime(1990, 1, 1)), isTrue);
+      expect(smBasketBirthdayMode(today: DateTime(2026, 12, 24), own: DateTime(1990, 1, 1)), isFalse, reason: '8 кун');
+    });
+    test('турмуш ўртоғи (spouseId орқали) ҳам — ўша 7 кун; турмуш ўртоғи йўқ — фақат ўзи', () {
+      expect(smBasketBirthdayMode(today: today, own: DateTime(1990, 6, 1), spouse: DateTime(1992, 12, 5)), isTrue, reason: '7 кун');
+      expect(smBasketBirthdayMode(today: today, own: DateTime(1990, 6, 1), spouse: DateTime(1992, 12, 6)), isFalse, reason: '8 кун');
       expect(smBasketBirthdayMode(today: today, own: DateTime(1990, 6, 1)), isFalse);
       expect(smBasketBirthdayMode(today: today), isFalse);
     });
@@ -206,9 +217,25 @@ void main() {
       expect(smDaysToBirthday(DateTime(2027, 2, 20), DateTime(2000, 2, 29)), 8, reason: 'кабиса эмас — 28 феврал');
       expect(smDaysToBirthday(DateTime(2028, 2, 20), DateTime(2000, 2, 29)), 9);
     });
+    test('29 феврал ва 7 кунлик ойна: кабиса эмас — 28 феврал ҳисобланади; кабиса — 29 феврал', () {
+      final b = DateTime(2000, 2, 29);
+      // 2027 (кабиса эмас): туғилган кун 28 февралда.
+      expect(smBasketBirthdayMode(today: DateTime(2027, 2, 20), own: b), isFalse, reason: '8 кун');
+      expect(smBasketBirthdayMode(today: DateTime(2027, 2, 21), own: b), isTrue, reason: '7 кун');
+      expect(smBasketBirthdayMode(today: DateTime(2027, 2, 28), own: b), isTrue, reason: 'ўша куни (28 феврал)');
+      expect(smBasketBirthdayMode(today: DateTime(2027, 3, 1), own: b), isFalse, reason: 'ўтгандан кейин');
+      // 2028 (кабиса): туғилган кун 29 февралда.
+      expect(smBasketBirthdayMode(today: DateTime(2028, 2, 21), own: b), isFalse, reason: '8 кун');
+      expect(smBasketBirthdayMode(today: DateTime(2028, 2, 22), own: b), isTrue, reason: '7 кун');
+      expect(smBasketBirthdayMode(today: DateTime(2028, 2, 29), own: b), isTrue, reason: 'ўша куни');
+      expect(smBasketBirthdayMode(today: DateTime(2028, 3, 1), own: b), isFalse, reason: 'ўтгандан кейин');
+    });
     test('калитлар', () {
       expect(smBasketTitleKey(birthday: false), 'smb_title');
       expect(smBasketTitleKey(birthday: true), 'smb_title_birthday');
+      // FOOD City номи (эга 2026-12-06): оддий — foodcity_title, туғилган кун — «Туғилган кун саватчаси».
+      expect(smFoodCityTitleKey(birthday: false), 'foodcity_title');
+      expect(smFoodCityTitleKey(birthday: true), 'smb_title_birthday');
       expect(smBasketImage(birthday: true), 'assets/images/home/card_birthday_basket_v1.webp');
       expect(smBasketImage(birthday: false), 'assets/images/home/card_weekly_basket_v1.webp');
       for (final f in [kSmBasketImageBirthday, kSmBasketImageWeekly]) {
@@ -448,14 +475,14 @@ void main() {
       expect(c.cart.lines.single.productId, 'o_red_cheap');
     });
 
-    testWidgets('сарлавҳа: туғилган кунга 15 кун — «Туғилган кун саватчаси»; 16 — оддий', (t) async {
+    testWidgets('сарлавҳа: туғилган кунга 7 кун — «Туғилган кун саватчаси»; 8 — оддий (эга 2026-12-06)', (t) async {
       await tall(t);
-      await t.pumpWidget(_app(screen(_controller(), _Store(), birthdays: () async => (own: DateTime(1990, 12, 13), spouse: null))));
+      await t.pumpWidget(_app(screen(_controller(), _Store(), birthdays: () async => (own: DateTime(1990, 12, 5), spouse: null))));
       await t.pumpAndSettle();
       expect(find.text('smb_title_birthday'), findsOneWidget);
       expect(_k('smb_header_birthday'), findsOneWidget);
       await t.pumpWidget(const SizedBox());
-      await t.pumpWidget(_app(screen(_controller(), _Store(), birthdays: () async => (own: DateTime(1990, 12, 14), spouse: null))));
+      await t.pumpWidget(_app(screen(_controller(), _Store(), birthdays: () async => (own: DateTime(1990, 12, 6), spouse: null))));
       await t.pumpAndSettle();
       expect(find.text('smb_title'), findsOneWidget);
       expect(_k('smb_header_weekly'), findsOneWidget);

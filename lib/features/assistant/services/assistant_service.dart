@@ -34,6 +34,15 @@ class AssistantService {
         .map((s) => s.docs.map(AssistantConversation.fromDoc).toList());
   }
 
+  /// Битта суҳбат ҳужжати (сарлавҳа учун) — бутун рўйхат (300 та) эмас, фақат шу ҳужжат.
+  Stream<AssistantConversation?> watchConversation(String uid, String conversationId) {
+    return _user(uid)
+        .collection('assistant_conversations')
+        .doc(conversationId)
+        .snapshots()
+        .map((d) => d.exists ? AssistantConversation.fromDoc(d) : null);
+  }
+
   /// Битта суҳбат хабарлари — фақат сервер ёзади (`firestore.rules`).
   Stream<List<AssistantMessage>> watchMessages(
     String uid,
@@ -50,11 +59,15 @@ class AssistantService {
         .map((s) => s.docs.map(AssistantMessage.fromDoc).toList().reversed.toList());
   }
 
-  /// Хотира — аввалги суҳбатлардан сақланган фактлар.
+  /// Хотира — аввалги суҳбатлардан сақланган фактлар. Сервер хотирани `maxMemoryFacts` (сукут 60) гача
+  /// қисқартиради; [memoryLimit] — фақат ўқиш чегараси (чексиз listener бўлмасин).
+  static const memoryLimit = 200;
+
   Stream<List<AssistantMemoryItem>> watchMemory(String uid) {
     return _user(uid)
         .collection('assistant_memory')
         .orderBy('createdAt', descending: true)
+        .limit(memoryLimit)
         .snapshots()
         .map((s) => s.docs.map(AssistantMemoryItem.fromDoc).toList());
   }

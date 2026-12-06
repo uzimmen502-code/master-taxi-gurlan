@@ -34,11 +34,15 @@ Future<void> openAssistantEntry(
   required Future<void> Function(Widget screen) push,
 }) async {
   final registered = phoneDigits(phone).length >= 9;
+  // `assistantGetStatus` — БИР МАРТА (аудит 12-07: варақа ва чат алоҳида чақирарди, 6.8 с): варақа ва чат шу
+  // натижани бўлишади. Хато → null (ҳеч қаерда «ушланмаган» хато қолмасин); чат ўзи қайта сўрайди.
+  final service = AssistantService();
+  final status = registered ? assistantStatusOrNull(service) : null;
   final chatGptInstalled = await isChatGptAppInstalled();
   if (!context.mounted) return;
 
   if (registered && !chatGptInstalled) {
-    await push(AssistantChatScreen(phone: phone));
+    await push(AssistantChatScreen(phone: phone, service: service, initialStatus: status));
     return;
   }
 
@@ -46,15 +50,20 @@ Future<void> openAssistantEntry(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
-    builder: (_) => _EntrySheet(
+    builder: (_) => AssistantEntrySheet(
       registered: registered,
       chatGptInstalled: chatGptInstalled,
+      status: status,
+      service: service,
     ),
   );
   if (!context.mounted || choice == null) return;
   switch (choice) {
     case _EntryChoice.ava:
-      await push(AssistantChatScreen(phone: phone));
+      await push(AssistantChatScreen(phone: phone, service: service, initialStatus: status));
+    case _EntryChoice.paid:
+      // Тўловдан кейин ҳолат ўзгарди — чат янгисини сўрайди (эски натижа узатилмайди).
+      await push(AssistantChatScreen(phone: phone, service: service));
     case _EntryChoice.register:
       await Navigator.push(
         context,
@@ -75,28 +84,52 @@ Future<void> openAssistantEntry(
   }
 }
 
-enum _EntryChoice { ava, register, chatGpt, topUp }
+enum _EntryChoice { ava, paid, register, chatGpt, topUp }
+
+/// `assistantGetStatus` натижаси; хато бўлса `null` (кутувчи хатони ушлаши шарт эмас).
+Future<AssistantStatus?> assistantStatusOrNull(AssistantService service) async {
+  try {
+    return await service.getStatus();
+  } catch (e) {
+    debugPrint('[Assistant] ASSISTANT_STATUS_FAILED: $e');
+    return null;
+  }
+}
 
 /// Муддатли Plus нархи — сервер default'и билан бир хил (ҳақиқий нарх
-/// статусдан келади; бу фақат статус юкланмагунча кўрсатиш учун).
+/// статусдан келади; бу фақат рўйхатдан ўтмаганларга кўрсатиш учун).
 const _kPassPriceFallback = 25000;
 
-/// Пасс муддати (кун) — статус юкланмагунча; ҳақиқий қиймат сервер пакетидан (эга 2026-11-17: 10 кун).
+/// Пасс муддати (кун) — рўйхатдан ўтмаганлар учун; ҳақиқий қиймат сервер пакетидан (эга 2026-11-17: 10 кун).
 const _kPassDaysFallback = 10;
 
-class _EntrySheet extends StatefulWidget {
-  const _EntrySheet({required this.registered, required this.chatGptInstalled});
+/// Кириш варақаси. Рўйхатдан ўтган фойдаланувчига Plus таклифи («… сўм · Тўлаш») ФАҚАТ ҳолат маълум бўлгач
+/// кўрсатилади (аудит 12-07: ҳолат 6.8 с юкланар, шу орада ТЎЛАГАН фойдаланувчи ҳам «Тўлаш»ни кўрарди): юкланаётганда
+/// — «Юкланмоқда…»; ҳолат олинмаса — тариф қатори йўқ (чат ўзи қайта сўрайди).
+class AssistantEntrySheet extends StatefulWidget {
+  const AssistantEntrySheet({
+    super.key,
+    required this.registered,
+    required this.chatGptInstalled,
+    this.status,
+    this.service,
+  });
 
   final bool registered;
   final bool chatGptInstalled;
 
+  /// Кириш нуқтаси сўраган ҳолат (чат ҳам шуни олади). `null` ва рўйхатдан ўтган — варақа ўзи сўрайди.
+  final Future<AssistantStatus?>? status;
+  final AssistantService? service;
+
   @override
-  State<_EntrySheet> createState() => _EntrySheetState();
+  State<AssistantEntrySheet> createState() => _AssistantEntrySheetState();
 }
 
-class _EntrySheetState extends State<_EntrySheet> {
-  final _service = AssistantService();
+class _AssistantEntrySheetState extends State<AssistantEntrySheet> {
+  late final AssistantService _service = widget.service ?? AssistantService();
   AssistantStatus? _status;
+  bool _statusLoading = false;
   bool _paying = false;
 
   bool get registered => widget.registered;
@@ -109,10 +142,13 @@ class _EntrySheetState extends State<_EntrySheet> {
   }
 
   Future<void> _loadStatus() async {
-    try {
-      final s = await _service.getStatus();
-      if (mounted) setState(() => _status = s);
-    } catch (_) {}
+    _statusLoading = true;
+    final s = await (widget.status ?? assistantStatusOrNull(_service));
+    if (!mounted) return;
+    setState(() {
+      _status = s;
+      _statusLoading = false;
+    });
   }
 
   AssistantPackage? get _passPkg => _status?.passPackage;
@@ -155,7 +191,7 @@ class _EntrySheetState extends State<_EntrySheet> {
     try {
       await _service.buyPackage(pkg.id);
       if (!mounted) return;
-      Navigator.pop(context, _EntryChoice.ava);
+      Navigator.pop(context, _EntryChoice.paid);
     } on AssistantException catch (err) {
       if (!mounted) return;
       setState(() => _paying = false);
@@ -288,6 +324,26 @@ class _EntrySheetState extends State<_EntrySheet> {
                       ],
                     ],
                   ),
+                  if (registered && _statusLoading) ...[
+                    const SizedBox(height: 8),
+                    Divider(height: 1, color: c.border),
+                    const SizedBox(height: 10),
+                    Row(
+                      key: const ValueKey('assistant_entry_status_loading'),
+                      children: [
+                        SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: c.subtle),
+                        ),
+                        const SizedBox(width: 10),
+                        Text(
+                          context.tr('loading'),
+                          style: GoogleFonts.inter(fontSize: 13, color: c.subtle, height: 1.35),
+                        ),
+                      ],
+                    ),
+                  ] else if (!registered || _status != null) ...[
                   const SizedBox(height: 8),
                   Divider(height: 1, color: c.border),
                   const SizedBox(height: 10),
@@ -336,10 +392,11 @@ class _EntrySheetState extends State<_EntrySheet> {
                             ],
                           ),
                         )
-                      else if (registered)
+                      else if (registered && _status != null)
                         SizedBox(
                           height: 32,
                           child: FilledButton(
+                            key: const ValueKey('assistant_entry_pay'),
                             onPressed: _paying ? null : _pay,
                             style: FilledButton.styleFrom(
                               backgroundColor: c.sendBg,
@@ -366,6 +423,7 @@ class _EntrySheetState extends State<_EntrySheet> {
                         ),
                     ],
                   ),
+                  ],
                   if (!registered) ...[
                     const SizedBox(height: 10),
                     Text(

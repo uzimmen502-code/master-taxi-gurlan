@@ -3,6 +3,8 @@ import 'package:ava_gurlan/features/ev_charging/widgets/ev_map_top_overlay.dart'
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../restaurants/restaurants_l10n_harness.dart';
+
 // `AppLocalizations` делегати уланмаганда `context.tr(key)` калитнинг ўзини
 // қайтаради — «Қаерга борамиз?» матни `ev_trip_entry` калити бўйича
 // текширилади. `GoogleMap` платформа кўриниши керак эмас: композиция
@@ -76,9 +78,9 @@ void main() {
         findsNothing);
 
     // Матн, белги ва «пуллик» сақланган.
-    expect(find.descendant(of: bar, matching: find.text('Станция қўшиш')),
+    expect(find.descendant(of: bar, matching: find.text('ev_add_station')),
         findsOneWidget);
-    expect(find.descendant(of: bar, matching: find.text('пуллик')),
+    expect(find.descendant(of: bar, matching: find.text('ev_paid_badge')),
         findsOneWidget);
     expect(find.descendant(of: bar, matching: find.byIcon(Icons.add_rounded)),
         findsOneWidget);
@@ -87,7 +89,7 @@ void main() {
   testWidgets('матн тўқ ранг ва оқ ҳошия билан (ўқилувчанлик)', (tester) async {
     await _pumpLayout(tester, _layout());
 
-    final text = tester.widget<Text>(find.text('Станция қўшиш'));
+    final text = tester.widget<Text>(find.text('ev_add_station'));
     expect(text.style!.color, AppColors.onPrimary);
     expect(text.style!.shadows, isNotEmpty);
     expect(text.style!.shadows!.every((s) => s.color == Colors.white), isTrue);
@@ -140,38 +142,40 @@ void main() {
     // Матн/белгидан ташқари, панелнинг чап четига яқин нуқта.
     await tester.tapAt(Offset(rect.left + 4, rect.center.dy));
     expect(adds, 1);
-    await tester.tap(find.text('Станция қўшиш'));
+    await tester.tap(find.text('ev_add_station'));
     expect(adds, 2);
   });
 
-  testWidgets(
-      'тор экран + шрифт 1.3 (реал телефон): «Станция қўшиш» кесилмайди, '
-      'белги ва «пуллик» панель ичида қолади', (tester) async {
-    tester.view.devicePixelRatio = 3;
-    tester.view.physicalSize = const Size(1080, 2460); // 360 dp кенглик
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+  // Аудит 12-07: матнлар 3 тилда (`ev_add_station`, `ev_paid_badge`) — аввал кирилл матн қаттиқ ёзилган эди.
+  for (final lang in const ['uz_Cyrl', 'uz_Latn', 'ru']) {
+    testWidgets(
+        '$lang, тор экран + шрифт 1.3 (реал телефон): «Станция қўшиш» ҳақиқий матни кесилмайди, '
+        'белги ва «пуллик» панель ичида қолади', (tester) async {
+      tester.view.devicePixelRatio = 3;
+      tester.view.physicalSize = const Size(1080, 2460); // 360 dp кенглик
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(MaterialApp(
-      builder: (context, child) => MediaQuery(
-        data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.3)),
-        child: child!,
-      ),
-      home: _layout(),
-    ));
-    await tester.pump();
+      final d = JsonL10nDelegate(lang);
+      final addText = d.tr('ev_add_station');
+      final paidText = d.tr('ev_paid_badge');
+      expect(addText, isNot('ev_add_station'));
+      expect(paidText, isNot('ev_paid_badge'));
+      await tester.pumpWidget(l10nApp(delegate: d, textScale: 1.3, home: _layout()));
+      await tester.pump();
 
-    expect(tester.takeException(), isNull);
-    final bar = tester.getRect(find.byType(EvPaidAddStationBar));
-    final text = tester.getRect(find.text('Станция қўшиш'));
-    final badge = tester.getRect(find.text('пуллик'));
-    expect(text.left, greaterThanOrEqualTo(bar.left));
-    expect(badge.right, lessThanOrEqualTo(bar.right + 0.5));
-    // Матн «…» га кесилмаган: бутун матн кичик ҳам бўлса ўлчанади (render бор).
-    final t = tester.widget<Text>(find.text('Станция қўшиш'));
-    expect(t.softWrap, isFalse);
-    expect(t.overflow, isNot(TextOverflow.ellipsis));
-  });
+      expect(tester.takeException(), isNull);
+      final bar = tester.getRect(find.byType(EvPaidAddStationBar));
+      final text = tester.getRect(find.text(addText));
+      final badge = tester.getRect(find.text(paidText));
+      expect(text.left, greaterThanOrEqualTo(bar.left));
+      expect(badge.right, lessThanOrEqualTo(bar.right + 0.5));
+      // Матн «…» га кесилмаган: бутун матн кичик ҳам бўлса ўлчанади (render бор).
+      final t = tester.widget<Text>(find.text(addText));
+      expect(t.softWrap, isFalse);
+      expect(t.overflow, isNot(TextOverflow.ellipsis));
+    });
+  }
 
   testWidgets('орқага стрелка экрандан чиқади (pop)', (tester) async {
     await tester.pumpWidget(MaterialApp(

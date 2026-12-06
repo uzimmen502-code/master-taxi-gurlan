@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:geolocator/geolocator.dart';
 import 'package:uuid/uuid.dart';
 
@@ -73,10 +74,57 @@ class EvStationRepository {
         .toList();
   }
 
+  /// [fetchAllActive] сессия кеши муддати: харита қайта очилса (10 дақиқа ичида) станциялар қайта ўқилмайди.
+  static const allActiveTtl = Duration(minutes: 10);
+  static ({DateTime at, List<EvChargingStation> list})? _allActiveCache;
+  static Future<List<EvChargingStation>>? _allActiveInFlight;
+
+  /// Янги станция қўшилгач / ўчирилгач — кейинги очилишда тўлиқ рўйхат қайта ўқилсин.
+  static void invalidateAllActiveCache() => _allActiveCache = null;
+
+  @visibleForTesting
+  static void resetCacheForTest() {
+    _allActiveCache = null;
+    _allActiveInFlight = null;
+  }
+
+  /// Барча актив станциялар — БИР МАРТАЛИК ўқиш + сессия кеши ([allActiveTtl]). Аввал харита [watchAllActive]
+  /// listener'ини очарди: ҳар очилишда ≈456 ҳужжат ва ҳар бандлик/тасдиқ ўзгаришида қайта ўқиш (аудит 12-07).
+  /// Бутун мамлакат кўриниши (эга 2026-09-22) ва сафар режаси ([EvTripScreen]) тўлиқ рўйхатни талаб қилади;
+  /// бандлик янгилиги — кўринган катакчалар бўйича [fetchActiveInCells].
+  Future<List<EvChargingStation>> fetchAllActive({bool force = false}) {
+    final cached = _allActiveCache;
+    if (!force && cached != null && DateTime.now().difference(cached.at) < allActiveTtl) {
+      return Future.value(cached.list);
+    }
+    return _allActiveInFlight ??= _stations
+        .where('isActive', isEqualTo: true)
+        .get()
+        .then((snap) {
+      final list = snap.docs.map(EvChargingStation.fromDoc).toList(growable: false);
+      _allActiveCache = (at: DateTime.now(), list: list);
+      return list;
+    }).whenComplete(() => _allActiveInFlight = null);
+  }
+
+  /// Харитада кўринган `geohash4` катакчалари (≤30, [ViewportCells]) бўйича БИР МАРТАЛИК ўқиш. Сўров шакли
+  /// [findDuplicatesNear] / [watchNearby] билан бир хил (`isActive` + `geohash4 in`) — янги индекс керак эмас.
+  Future<List<EvChargingStation>> fetchActiveInCells(List<String> cells) async {
+    final ids = cells.where((c) => c.isNotEmpty).toSet().take(30).toList(growable: false);
+    if (ids.isEmpty) return const [];
+    final snap = await _stations.where('isActive', isEqualTo: true).where('geohash4', whereIn: ids).get();
+    return snap.docs.map(EvChargingStation.fromDoc).toList(growable: false);
+  }
+
+  /// Битта станция (бандлик белгиланганидан кейин янгилаш учун). Йўқ бўлса — `null`.
+  Future<EvChargingStation?> fetchStation(String stationId) async {
+    final doc = await _stations.doc(stationId).get();
+    return doc.exists ? EvChargingStation.fromDoc(doc) : null;
+  }
+
   /// Барча аktiv nuqtalar — masofaga qaramasdan (ega qarori, 2026-09-22:
   /// harita 20 km radius bilan cheklanmasin, 456 ta import qilingan nuqta
-  /// ham ko'rinsin). `EvMapView` klasterlash orqali zich hududlarni
-  /// birlashtiradi, shuning uchun bu so'rov hajmi muammo emas.
+  /// ham ko'rinsin). Харита энди [fetchAllActive] ишлатади (listener эмас).
   Stream<List<EvChargingStation>> watchAllActive() {
     return _stations
         .where('isActive', isEqualTo: true)

@@ -45,6 +45,20 @@ class RelativesScreen extends StatefulWidget {
     this.openAddForm = false,
   });
 
+  /// `ensureMyTree` (idempotent, server sinxroni) — ilova sessiyasida telefon uchun BIR MARTA (audit 12-07:
+  /// har ochilishda callable chaqirilardi). Xato bo'lsa — keyingi ochilishda qayta.
+  static final Set<String> _treeEnsured = <String>{};
+
+  @visibleForTesting
+  static void resetTreeEnsuredForTest() => _treeEnsured.clear();
+
+  /// Sessiyada birinchi marta bo'lsa `true` (chaqirish kerak).
+  @visibleForTesting
+  static bool claimTreeEnsure(String phone) => _treeEnsured.add(phone);
+
+  @visibleForTesting
+  static void releaseTreeEnsure(String phone) => _treeEnsured.remove(phone);
+
   /// Бош саҳифа «Яқинларингиз туғилган кунини қўшинг» карточкасидан: телефон юклангач қўшиш формаси очилади
   /// (эга 2026-11-26).
   final bool openAddForm;
@@ -70,6 +84,11 @@ class _RelativesScreenState extends State<RelativesScreen>
   final _exportHandle = TreeExportHandle();
   String? _phone;
   List<RelativePerson> _people = const [];
+
+  /// Oqimlar state'da (audit 12-07): avval build() ichida yaratilardi — har tab almashishida (setState) listener
+  /// qayta ochilib, spinner chiqar va butun TabBarView (nasab daraxti bilan) qayta yaratilardi.
+  Stream<List<RelativePerson>>? _peopleStream;
+  Stream<List<RelativeEvent>>? _eventsStream;
   String? _reminderSig;
   bool _deleting = false;
   bool _invitesPrompted = false;
@@ -120,8 +139,15 @@ class _RelativesScreenState extends State<RelativesScreen>
   Future<void> _loadPhone() async {
     final prefs = await SharedPreferences.getInstance();
     final phone = canonicalPhoneId(prefs.getString('user_phone') ?? '');
-    if (mounted) setState(() => _phone = phone);
+    if (mounted) {
+      setState(() {
+        _phone = phone;
+        if (phone.isNotEmpty) _peopleStream = _repo.watchPeople(phone);
+      });
+    }
     unawaited(_checkHoliday());
+    // Bosh sahifadagi «Яқинларингиз туғилган кунини қўшинг» kartochkasidan kelganda (openAddForm, ega 2026-11-26)
+    // forma ataylab ochiladi — xizmatlar ro'yxatidagi «Менинг яқинларим» (openAddForm=false) uni ochmaydi.
     if (widget.openAddForm && !_addFormOpened && phone.length >= 12) {
       _addFormOpened = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -129,10 +155,15 @@ class _RelativesScreenState extends State<RelativesScreen>
       });
     }
     // Faza 1: global nasab grafiga komponent + migratsiya (idempotent,
-    // fonda — UI'ga ta'sir qilmaydi).
+    // fonda — UI'ga ta'sir qilmaydi). Sessiyada bir marta.
     if (phone.length >= 12) {
-      unawaited(TreeService.ensureMyTree().catchError(
-          (_) => <String, dynamic>{}));
+      if (RelativesScreen.claimTreeEnsure(phone)) {
+        unawaited(TreeService.ensureMyTree().catchError((Object e) {
+          debugPrint('[Relatives] ENSURE_MY_TREE_FAILED: $e');
+          RelativesScreen.releaseTreeEnsure(phone);
+          return <String, dynamic>{};
+        }));
+      }
       _maybePromptTreeInvites(phone);
     }
   }
@@ -481,9 +512,9 @@ class _RelativesScreenState extends State<RelativesScreen>
           : phone.isEmpty
           ? _empty(context.tr('rel_phone_verify'))
           : StreamBuilder<List<RelativePerson>>(
-              stream: _repo.watchPeople(phone),
+              stream: _peopleStream,
               builder: (context, snap) {
-                if (snap.connectionState == ConnectionState.waiting) {
+                if (snap.connectionState == ConnectionState.waiting && !snap.hasData) {
                   return const Center(child: CircularProgressIndicator());
                 }
                 final people = snap.data ?? const <RelativePerson>[];
@@ -579,7 +610,7 @@ class _RelativesScreenState extends State<RelativesScreen>
       return const Center(child: CircularProgressIndicator());
     }
     return StreamBuilder<List<RelativeEvent>>(
-      stream: _repo.watchEvents(phone),
+      stream: _eventsStream ??= _repo.watchEvents(phone),
       builder: (context, snap) {
         final events = _repo.upcomingEvents(snap.data ?? const []);
         _syncReminders(people, events);

@@ -131,9 +131,31 @@ class PlatformProductsRepository {
   /// Аввал фақат `price > 0` текширилар эди — шунинг учун ўчирилган ва
   /// «бозор»дан олиб ташланган товарлар ҳам лентага тушиб қолар,
   /// админнинг белгиси умуман ишламас эди (қурилмада сезилди).
+  ///
+  /// Бутун каталог (2000 тагача) ЭМАС (аудит 12-07): бош саҳифа бўлими каби индексли `active + sortOrder`
+  /// сўрови, саҳифалаб — [limit] та мос товар тўпланмагунча ёки каталог тугамагунча (одатда 1 саҳифа).
   Future<List<PlatformProduct>> fetchForMarket({int limit = 40}) async {
-    final all = await fetchCatalog(limit: catalogLimit);
-    return marketEligible(all).take(limit).toList(growable: false);
+    if (limit <= 0) return const [];
+    final out = <PlatformProduct>[];
+    DocumentSnapshot<Map<String, dynamic>>? cursor;
+    var scanned = 0;
+    while (out.length < limit && scanned < catalogLimit) {
+      var q = _col.where('active', isEqualTo: true).orderBy('sortOrder').limit(limit);
+      if (cursor != null) q = q.startAfterDocument(cursor);
+      final snap = await q.get();
+      scanned += snap.docs.length;
+      out.addAll(marketEligible(snap.docs.map(PlatformProduct.fromFirestore)));
+      if (snap.docs.length < limit) break;
+      cursor = snap.docs.last;
+    }
+    return out.take(limit).toList(growable: false);
+  }
+
+  /// «Менинг машинам»: рағбат туркуми белгиланган товарлар (бутун каталог эмас, аудит 12-07). `!= ''` — бир майдонли
+  /// автоматик индекс (янги композит индекс керак эмас); фаол/нарх филтри — клиентда ([autoHubProducts]).
+  Future<List<PlatformProduct>> fetchWithIncentiveCategory({int limit = catalogLimit}) async {
+    final snap = await _col.where('incentiveCategory', isNotEqualTo: '').limit(limit).get();
+    return _sorted(snap.docs.map(PlatformProduct.fromFirestore));
   }
 
   /// Аралаш бозорга чиқадиган AVA товари (экран ва бош саҳифа бўлими учун

@@ -46,7 +46,7 @@ import '../repositories/ads_repository.dart';
 import '../utils/market_shop_items.dart';
 import '../widgets/ad_card.dart';
 import '../widgets/platform_market_card.dart';
-import '../../supermarket/screens/supermarket_home_screen.dart' show openSupermarket;
+import '../../supermarket/screens/sm_group_entry_screen.dart' show openSmGroupDirect;
 
 /// Аралашдаги AVA маҳсулоти белгиси (lang калити): супермаркетга бириктирилган — «AVA Супермаркет»
 /// (эга 2026-11-20), бошқаси — аввалгидек «Улгуржи».
@@ -698,6 +698,16 @@ class _CheapProductsScreenState extends State<CheapProductsScreen> {
                       _ShopHitsStrip(hits: _shopHits),
                     Expanded(
                       child: MarketProductGrid(
+                        // Ҳудудда эълон кам — кенгроқ ҳудуд таклифи (автоматик ўтиб кетмайди, 2-такомиллаштириш).
+                        // Тўр охирида, у билан бирга айланади (аудит 12-07: тагида қотиб, катакларни ёпарди).
+                        footer: ads.length < 5
+                            ? GeoWiderHint(
+                                key: const ValueKey('cheap_wider_hint'),
+                                moduleId: _moduleId,
+                                scope: _scope,
+                                onChanged: _setScope,
+                              )
+                            : null,
                         itemCount: entries.length,
                         itemBuilder: (_, i) {
                           final e = entries[i];
@@ -710,8 +720,10 @@ class _CheapProductsScreenState extends State<CheapProductsScreen> {
                               product: p,
                               catalog: platform,
                               cornerBadge: context.tr(aralashPlatformBadgeKey(p)),
+                              // Супермаркет гуруҳи тўғридан-тўғри (аудит 12-07): «Орқага» — Аралашга
+                              // (аввал Супермаркет бош саҳифасига қайтарарди).
                               onTap: () => p.isSupermarket
-                                  ? openSupermarket(context, initialGroupId: p.supermarketGroupId)
+                                  ? openSmGroupDirect(Navigator.of(context), groupId: p.supermarketGroupId)
                                   : _openWholesaleAva(p, platform),
                             );
                           }
@@ -770,14 +782,6 @@ class _CheapProductsScreenState extends State<CheapProductsScreen> {
                         },
                       ),
                     ),
-                    // Ҳудудда эълон кам — кенгроқ ҳудуд таклифи (автоматик
-                    // ўтиб кетмайди, 2-такомиллаштириш).
-                    if (ads.length < 5)
-                      GeoWiderHint(
-                        moduleId: _moduleId,
-                        scope: _scope,
-                        onChanged: _setScope,
-                      ),
                   ],
                 );
               },

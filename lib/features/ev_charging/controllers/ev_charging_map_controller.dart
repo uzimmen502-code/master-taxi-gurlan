@@ -5,23 +5,46 @@ import 'package:flutter/foundation.dart';
 import '../../../models/ev_charging_station.dart';
 import '../../../repositories/ev_station_repository.dart';
 import '../../../services/location_service.dart';
+import '../../../utils/geo_hash.dart';
 
 /// ⚡ Xarita ekrani holati — atrofdagi stansiyalar, GPS, ixtiyoriy filtr.
+///
+/// O'qish rejasi (audit 12-07; avval barcha ~456 faol stansiyaga real-vaqt listener):
+/// - ochilishda — barcha faol stansiyalar BIR MARTA ([EvStationRepository.fetchAllActive], 10 daqiqalik sessiya
+///   keshi): butun mamlakat ko'rinishi (ega 2026-09-22) va safar rejasi to'liq ro'yxatni talab qiladi;
+/// - bandlik («Бўш/Банд», 30 daqiqa amal qiladi) yangiligi — kamera to'xtaganda ko'ringan `geohash4` katakchalari
+///   [cellRefreshAfter] dan eski bo'lsa bir martalik qayta o'qiladi, ekran ko'rinib turganda har [pollEvery] da ham;
+///   xarita juda keng (>30 katakcha, «яқинлаштиринг») bo'lsa — o'qilmaydi.
 class EvChargingMapController extends ChangeNotifier {
   EvChargingMapController({
     required EvStationRepository repository,
     required LocationService locationService,
+    this.cellRefreshAfter = const Duration(minutes: 2),
+    this.pollEvery = const Duration(minutes: 2),
+    DateTime Function()? now,
   })  : _repository = repository,
-        _locationService = locationService;
+        _locationService = locationService,
+        _now = now ?? DateTime.now;
 
   final EvStationRepository _repository;
   final LocationService _locationService;
+  final DateTime Function() _now;
 
-  StreamSubscription<List<EvChargingStation>>? _stationsSub;
+  /// Ko'ringan katakcha shu muddatdan eski bo'lsa qayta o'qiladi.
+  final Duration cellRefreshAfter;
+
+  /// Ekran ko'rinib turganda ko'ringan katakchalarni tekshirish oralig'i.
+  final Duration pollEvery;
 
   double? _lat;
   double? _lng;
   List<EvChargingStation> _stations = const [];
+
+  /// Katakcha (geohash4) → oxirgi o'qilgan vaqt.
+  final Map<String, DateTime> _cellFetchedAt = {};
+  List<String> _visibleCells = const [];
+  Timer? _poll;
+  bool _active = true;
 
   /// Ixtiyoriy filtr — `AC`/`DC`/`AC+DC` (bo'sh — hammasi).
   String? chargingTypeFilter;
@@ -54,10 +77,16 @@ class EvChargingMapController extends ChangeNotifier {
   double get centerLat => _lat ?? fallbackLat;
   double get centerLng => _lng ?? fallbackLng;
 
+  /// Stansiya katakchasi — `geohash4` maydoni bilan bir xil (to'liq `geohash` boshi; bo'lmasa koordinatadan).
+  static String cellOf(EvChargingStation s) => s.geohash.length >= 4
+      ? s.geohash.substring(0, 4)
+      : GeoHash.encode(s.latitude, s.longitude, precision: 4);
+
   Future<void> init() async {
-    // Станциялар GPS'га боғлиқ эмас: аввал GPS хатосида `_watchStations`
-    // чақирилмас ва экранда фақат хато матни қоларди (geo аудит, 0-босқич).
-    _watchStations();
+    // Станциялар GPS'га боғлиқ эмас: аввал GPS хатосида станциялар юкланмас
+    // ва экранда фақат хато матни қоларди (geo аудит, 0-босқич).
+    unawaited(_loadAll());
+    _syncPoll();
     try {
       final coords = await _locationService.getCurrentCoords();
       _lat = coords.lat;
@@ -68,19 +97,106 @@ class EvChargingMapController extends ChangeNotifier {
       );
     } finally {
       loading = false;
-      notifyListeners();
+      if (!_disposed) notifyListeners();
     }
   }
 
-  void _watchStations() {
-    // Барча актив нуқталар — 20 км радиус билан чекланмайди (эга қарори,
-    // 2026-09-22), фойдаланувчи харитани суриб/кичиклаштириб 456 та импорт
-    // қилинган нуқтани ҳам кўра олади. Клубер [EvMapView]да.
-    _stationsSub?.cancel();
-    _stationsSub = _repository.watchAllActive().listen((list) {
+  Future<void> _loadAll() async {
+    try {
+      final list = await _repository.fetchAllActive();
+      if (_disposed) return;
       _stations = list;
       notifyListeners();
-    });
+    } catch (e) {
+      debugPrint('[EvMap] EV_STATIONS_LOAD_FAILED: $e');
+    }
+  }
+
+  /// Kamera to'xtaganda: ko'ringan katakchalar ([ViewportCells.forBounds]; juda keng bo'lsa `null`).
+  Future<void> onViewport(List<String>? cells) {
+    _visibleCells = cells ?? const [];
+    return refreshVisible();
+  }
+
+  /// Ko'ringan (va [extraCells]) katakchalardan eskirganlari bir martalik qayta o'qiladi va ro'yxatda
+  /// almashtiriladi (shu katakchadagi o'chirilgan/nofaol stansiya ro'yxatdan chiqadi). [force] — muddatga qaramasdan.
+  Future<void> refreshVisible({bool force = false, Iterable<String> extraCells = const []}) async {
+    if (_disposed) return;
+    final cells = {..._visibleCells, ...extraCells};
+    if (cells.isEmpty) return;
+    final now = _now();
+    final stale = <String>[
+      for (final c in cells)
+        if (force || _cellFetchedAt[c] == null || now.difference(_cellFetchedAt[c]!) >= cellRefreshAfter) c,
+    ];
+    if (stale.isEmpty) return;
+    // Darhol belgilanadi — parallel chaqiruv (kamera + taymer) bir katakchani ikki marta o'qimasin.
+    for (final c in stale) {
+      _cellFetchedAt[c] = now;
+    }
+    try {
+      final fresh = <EvChargingStation>[];
+      for (var i = 0; i < stale.length; i += 30) {
+        final end = i + 30 < stale.length ? i + 30 : stale.length;
+        fresh.addAll(await _repository.fetchActiveInCells(stale.sublist(i, end)));
+      }
+      if (_disposed) return;
+      final staleSet = stale.toSet();
+      final freshIds = {for (final s in fresh) s.id};
+      _stations = [
+        for (final s in _stations)
+          if (!staleSet.contains(cellOf(s)) && !freshIds.contains(s.id)) s,
+        ...fresh,
+      ];
+      notifyListeners();
+    } catch (e) {
+      for (final c in stale) {
+        _cellFetchedAt.remove(c);
+      }
+      debugPrint('[EvMap] EV_CELLS_REFRESH_FAILED: $e');
+    }
+  }
+
+  /// Joriy GPS atrofidagi katakchalar (yangi stansiya qo'shilgandan keyin — u odatda shu yerda).
+  Iterable<String> get cellsAroundLocation =>
+      hasLocation ? GeoHash.neighborsForRadius(_lat!, _lng!, precision: 4) : const <String>[];
+
+  /// Bitta stansiyani qayta o'qish (bandlik belgilangandan keyin — keyingi ochilgan kartada yangi holat).
+  Future<void> refreshStation(String stationId) async {
+    try {
+      final s = await _repository.fetchStation(stationId);
+      if (_disposed) return;
+      final next = [for (final x in _stations) if (x.id != stationId) x];
+      if (s != null && s.isActive) next.add(s);
+      _stations = next;
+      notifyListeners();
+    } catch (e) {
+      debugPrint('[EvMap] EV_STATION_REFRESH_FAILED: $e');
+    }
+  }
+
+  /// Ega o'z stansiyasini o'chirgandan keyin — xaritadan darhol.
+  void removeStation(String stationId) {
+    if (!_stations.any((s) => s.id == stationId)) return;
+    _stations = [for (final s in _stations) if (s.id != stationId) s];
+    EvStationRepository.invalidateAllActiveCache();
+    notifyListeners();
+  }
+
+  /// Ekran ko'rinmay qolganda (ilova fonda, ustida boshqa ekran) — taymer to'xtaydi; qaytganda tekshiradi.
+  void setActive(bool active) {
+    if (_active == active) return;
+    _active = active;
+    _syncPoll();
+    if (active) unawaited(refreshVisible());
+  }
+
+  void _syncPoll() {
+    _poll?.cancel();
+    _poll = null;
+    if (_active && !_disposed) {
+      _poll = Timer.periodic(pollEvery, (_) => refreshVisible());
+    }
   }
 
   void setChargingTypeFilter(String? type) {
@@ -94,10 +210,9 @@ class EvChargingMapController extends ChangeNotifier {
       address,
       regionBias: 'uzbekistan',
     );
-    if (coords == null) return;
+    if (coords == null || _disposed) return;
     _lat = coords.lat;
     _lng = coords.lng;
-    _watchStations();
     notifyListeners();
   }
 
@@ -106,7 +221,6 @@ class EvChargingMapController extends ChangeNotifier {
     _lng = lng;
     // GPS нуқтаси бор — «GPS ўчиқ» хабари эскирган (аввал ҳеч қачон ўчмасди).
     error = null;
-    _watchStations();
     notifyListeners();
   }
 
@@ -129,7 +243,8 @@ class EvChargingMapController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    _stationsSub?.cancel();
+    _poll?.cancel();
+    _poll = null;
     super.dispose();
   }
 }

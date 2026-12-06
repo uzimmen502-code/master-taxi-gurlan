@@ -38,9 +38,19 @@ class FamilyTreeScreen extends StatefulWidget {
   State<FamilyTreeScreen> createState() => _FamilyTreeScreenState();
 }
 
-class _FamilyTreeScreenState extends State<FamilyTreeScreen> {
+class _FamilyTreeScreenState extends State<FamilyTreeScreen>
+    with AutomaticKeepAliveClientMixin {
   static const _accent = Color(0xFF6A4C93);
   final _repo = TreeRepository();
+
+  /// «Қариндошларим» табларида алмашганда дарахт қайта ўқилмасин (аудит 12-07): TabBarView кўринмай қолган
+  /// бетни ўчирарди — қайтганда бутун компонент қайта юкланарди.
+  @override
+  bool get wantKeepAlive => true;
+
+  /// Ота экран қайта чизилганда (таб алмашиши) listener қайта очилмасин.
+  late final Stream<List<TreeLinkInvite>> _invites =
+      _repo.watchIncomingInvites(widget.userId);
 
   List<TreePerson> _comp = const [];
   Map<String, RelativePerson> _personalById = const {};
@@ -52,6 +62,7 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     return Column(
       children: [
         _invitesBanner(),
@@ -72,7 +83,7 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen> {
 
   Widget _invitesBanner() {
     return StreamBuilder<List<TreeLinkInvite>>(
-      stream: _repo.watchIncomingInvites(widget.userId),
+      stream: _invites,
       builder: (context, snap) {
         final invites = snap.data ?? const <TreeLinkInvite>[];
         if (invites.isEmpty) return const SizedBox.shrink();

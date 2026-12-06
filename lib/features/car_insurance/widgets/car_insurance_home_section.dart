@@ -19,8 +19,18 @@ const kCarInsuranceHomeCardId = 'car_insurance';
 /// сервер `available` модул ҳолатини фаол туман бўйича беради (эга 2026-12-06), туман алмашса қайта сўралади.
 final Map<String, Future<InsuranceState>> _stateCache = {};
 
+/// Охирги МУВАФФАҚИЯТЛИ олинган ҳолат (кеш тозаланса ҳам қолади) — экран дарҳол чизилиши учун
+/// ([CarInsuranceScreen.initialState], аудит 12-07). Экран барибир янгисини сўрайди.
+final Map<String, InsuranceState> _lastKnown = {};
+
 @visibleForTesting
-void resetCarInsuranceStateCache() => _stateCache.clear();
+void resetCarInsuranceStateCache() {
+  _stateCache.clear();
+  _lastKnown.clear();
+}
+
+/// Шу телефон ва фаол туман учун охирги маълум ҳолат (бўлмаса `null`).
+InsuranceState? carInsuranceLastKnown(String phone) => phone.isEmpty ? null : _lastKnown[_cacheKey(phone)];
 
 String _cacheKey(String phone) => '$phone|${ServiceConfigHolder.moduleGeoField['geoDistrictId'] ?? ''}';
 
@@ -39,7 +49,9 @@ Future<InsuranceState> carInsuranceStateCached(
   final key = _cacheKey(phone);
   return _stateCache.putIfAbsent(key, () async {
     try {
-      return await (loader?.call() ?? (service ?? CarInsuranceService()).myState());
+      final s = await (loader?.call() ?? (service ?? CarInsuranceService()).myState());
+      _lastKnown[key] = s;
+      return s;
     } catch (e) {
       debugPrint('[CarInsurance] INSURANCE_STATE_FAILED: $e');
       _stateCache.remove(key);
@@ -79,9 +91,11 @@ HomeLiteCardData carInsuranceHomeCard(BuildContext context, {required String pho
 Future<void> openCarInsurance(BuildContext context, String phone, {CarInsuranceService? service}) =>
     openCarInsuranceWith(Navigator.of(context), phone, service: service);
 
-/// Push ва бошқа контекстсиз жойлар учун.
+/// Push ва бошқа контекстсиз жойлар учун. Сессияда ҳолат аввал олинган бўлса — экран у билан дарҳол чизилади.
 Future<void> openCarInsuranceWith(NavigatorState nav, String phone, {CarInsuranceService? service}) =>
-    nav.push(MaterialPageRoute<void>(builder: (_) => CarInsuranceScreen(phone: phone, service: service)));
+    nav.push(MaterialPageRoute<void>(
+      builder: (_) => CarInsuranceScreen(phone: phone, service: service, initialState: carInsuranceLastKnown(phone)),
+    ));
 
 /// «Менинг машинам» экранидаги қатор: суғурта муддати + «Автомобил суғуртаси» га ўтиш (мавжуд бўлса).
 class CarInsuranceAutoHubTile extends StatefulWidget {

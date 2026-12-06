@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 
 import '../../../core/geo/geo_context.dart';
 import '../../../core/geo/geo_districts_cache.dart';
@@ -160,12 +161,50 @@ class AdsRepository {
           .limit(limit)
           .snapshots()
           .map((s) => s.docs.map(AdModel.fromFirestore).toList()),
-      legacy: () => getActiveAds(limit: 60)
-          .map((l) => l.where((a) => a.districtId.trim().isEmpty).toList()),
+      legacy: () => Stream.fromFuture(_legacyUnstamped()),
       idOf: (a) => a.id,
       compare: _newestFirst,
       limit: limit,
     );
+  }
+
+  /// Ҳудудсиз эски эълонлар (backfill'гача, `backfill_ads_district.js`; янгиларига ҳудуд `ownerGeoStamp` билан
+  /// ёзилади) — энг янги 60 та фаол эълон ичидан. Аввал бу ҲАР очилишда (ва бош саҳифа бўлимининг ҳар «яна»
+  /// юкланишида) алоҳида real-time listener эди: 60 ўқиш + мамлакатдаги ҳар янги эълонда қайта ўқиш (аудит 12-07).
+  /// Энди — бир марталик ўқиш, сессияда [_legacyTtl] давомида кеш; хато → бўш (асосий рўйхат тўсилмайди).
+  static const _legacyTtl = Duration(minutes: 10);
+  static ({DateTime at, List<AdModel> list})? _legacyCache;
+  static Future<List<AdModel>>? _legacyInFlight;
+
+  @visibleForTesting
+  static void resetLegacyCacheForTest() {
+    _legacyCache = null;
+    _legacyInFlight = null;
+  }
+
+  /// Соф: энг янги фаол эълонлардан ҳудудсизлари.
+  @visibleForTesting
+  static List<AdModel> unstampedOnly(List<AdModel> ads) =>
+      ads.where((a) => a.districtId.trim().isEmpty).toList(growable: false);
+
+  Future<List<AdModel>> _legacyUnstamped() {
+    final c = _legacyCache;
+    if (c != null && DateTime.now().difference(c.at) < _legacyTtl) return Future.value(c.list);
+    return _legacyInFlight ??= _cheapQuery()
+        .where('status', isEqualTo: 'active')
+        .orderBy('publishedAt', descending: true)
+        .limit(60)
+        .get()
+        .then((snap) {
+          final list = unstampedOnly(snap.docs.map(AdModel.fromFirestore).toList());
+          _legacyCache = (at: DateTime.now(), list: list);
+          return list;
+        })
+        .catchError((Object e) {
+          debugPrint('[Ads] ADS_LEGACY_LOAD_FAILED: $e');
+          return const <AdModel>[];
+        })
+        .whenComplete(() => _legacyInFlight = null);
   }
 
   /// Қидирув ҳудуд ичида: қидирилмаса — [watchScoped]; қидирилса —

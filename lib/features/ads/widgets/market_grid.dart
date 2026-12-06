@@ -138,6 +138,7 @@ class MarketProductGrid extends StatelessWidget {
     required this.itemBuilder,
     this.padding = const EdgeInsets.all(12),
     this.spacing = 10,
+    this.footer,
   });
 
   final int itemCount;
@@ -145,11 +146,35 @@ class MarketProductGrid extends StatelessWidget {
   final EdgeInsets padding;
   final double spacing;
 
+  /// Тўр охиридаги (у билан бирга айланадиган) блок — масалан «Натижа кам — кенгроқ ҳудуд» таклифи. Аввал у
+  /// тўрнинг тагида ҚОТИБ турар ва экраннинг пастки қисмини эгаллаб, катакларни ёпарди (Аралаш, аудит 12-07).
+  final Widget? footer;
+
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, box) {
         final cellWidth = (box.maxWidth - padding.horizontal - spacing) / 2;
+        final footer = this.footer;
+        if (footer != null) {
+          return CustomScrollView(
+            slivers: [
+              SliverPadding(
+                padding: padding,
+                sliver: SliverGrid(
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 2,
+                    mainAxisSpacing: spacing,
+                    crossAxisSpacing: spacing,
+                    mainAxisExtent: MarketGridMetrics.cellExtent(context, cellWidth),
+                  ),
+                  delegate: SliverChildBuilderDelegate(itemBuilder, childCount: itemCount),
+                ),
+              ),
+              SliverToBoxAdapter(child: footer),
+            ],
+          );
+        }
         return GridView.builder(
           padding: padding,
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(

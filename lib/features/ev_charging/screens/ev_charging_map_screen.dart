@@ -119,8 +119,16 @@ class _EvChargingMapViewState extends State<_EvChargingMapView>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!mounted) return;
+    final controller = context.read<EvChargingMapController>();
     // Созламалардан (GPS/рухсат) қайтганда.
-    if (state == AppLifecycleState.resumed) _retryLocationIfNeeded();
+    if (state == AppLifecycleState.resumed) {
+      controller.setActive(true);
+      _retryLocationIfNeeded();
+    } else if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
+      // Фонда — бандликни даврий текшириш тўхтайди (Firestore ўқиш йўқ).
+      controller.setActive(false);
+    }
   }
 
   @override
@@ -170,11 +178,15 @@ class _EvChargingMapViewState extends State<_EvChargingMapView>
   Future<void> _withNormalChrome(Future<Object?> Function() push) async {
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual,
         overlays: SystemUiOverlay.values);
+    // Устида бошқа экран — харита кўринмайди, бандлик текширилмайди.
+    final controller = context.read<EvChargingMapController>();
+    controller.setActive(false);
     try {
       await push();
     } finally {
       if (mounted) {
         SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+        controller.setActive(true);
       }
     }
   }
@@ -198,15 +210,21 @@ class _EvChargingMapViewState extends State<_EvChargingMapView>
       builder: (_) => EvStationCard(
         station: station,
         distanceKm: distanceKm,
-        // «Бўш / Банд» — жамоа хабари; 30 дақиқа амал қилади.
-        onSetOccupancy: ({required bool busy}) =>
-            context.read<EvStationRepository>().setOccupancy(
-                  station.id,
-                  busy: busy,
-                ),
+        // «Бўш / Банд» — жамоа хабари; 30 дақиқа амал қилади. Listener йўқ — ёзилгач шу станция қайта ўқилади
+        // (кейинги очилган картада янги ҳолат).
+        onSetOccupancy: ({required bool busy}) async {
+          await context.read<EvStationRepository>().setOccupancy(
+                station.id,
+                busy: busy,
+              );
+          unawaited(controller.refreshStation(station.id));
+        },
         // Эга ўз станциясини ўчиради (эга 2026-12-03); бошқаларда тугма йўқ.
         onOwnerDelete: context.read<EvStationRepository>().isOwnStation(station)
-            ? () => context.read<EvStationRepository>().ownerDeleteStation(station.id)
+            ? () async {
+                await context.read<EvStationRepository>().ownerDeleteStation(station.id);
+                controller.removeStation(station.id);
+              }
             : null,
         onNavigate: () {
           Navigator.pop(context);
@@ -229,7 +247,8 @@ class _EvChargingMapViewState extends State<_EvChargingMapView>
     // харита доим барча станцияларни кўрсатади.
     return EvChargingMapLayout(
       loading: controller.loading,
-      errorText: controller.error,
+      // [EvChargingMapController.error] — l10n КАЛИТИ (`loc_err_*`); аввал калит ўзи экранда кўринарди (аудит 12-07).
+      errorText: evMapErrorText(context.tr, controller.error),
       onAddStation: () => _openPaidAddFlow(context, controller),
       onTripPlanner: () => _openTripPlanner(controller),
       map: EvMapView(
@@ -240,6 +259,7 @@ class _EvChargingMapViewState extends State<_EvChargingMapView>
             : EvChargingMapController.fallbackZoom,
         stations: controller.stations,
         onStationTap: _onStationTap,
+        onViewportChanged: controller.onViewport,
         // Пастда: тизим навигация тугмалари устида Google логотипи қолмасин.
         padding: EdgeInsets.only(
           top: topInset,
@@ -305,5 +325,15 @@ class _EvChargingMapViewState extends State<_EvChargingMapView>
         ),
       ),
     ));
+    // Listener йўқ: қўшилган станция кўриниши учун GPS атрофи ва кўринган катакчалар қайта ўқилади,
+    // кейинги очилишда эса тўлиқ рўйхат (кеш бекор).
+    EvStationRepository.invalidateAllActiveCache();
+    if (context.mounted) {
+      unawaited(controller.refreshVisible(force: true, extraCells: controller.cellsAroundLocation));
+    }
   }
 }
+
+/// GPS хабари: контроллер калити → матн (бўлмаса `null`).
+String? evMapErrorText(String Function(String key) tr, String? errorKey) =>
+    errorKey == null || errorKey.isEmpty ? null : tr(errorKey);

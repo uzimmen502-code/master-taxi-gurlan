@@ -39,6 +39,7 @@
  */
 
 const crypto = require('crypto');
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 const { UZ_BOUNDS, MAX_STATIC_MAP_MARKERS } = require('./ev_static_map');
 const { downloadUrl, pool } = require('./wholesale_import');
 const { tashkentDay } = require('./realty_alerts');
@@ -471,7 +472,7 @@ function defaultLog(o) {
  */
 function attachDistrictStaticMaps(exportsObj, { functions, db, admin, axios }) {
   exportsObj.districtStaticMapsDaily = functions
-    .runWith({ timeoutSeconds: 540, memory: '256MB', secrets: ['MAPS_STATIC_KEY'] })
+    .runWith(fnCaps.scheduler({ timeoutSeconds: 540, memory: '256MB', secrets: ['MAPS_STATIC_KEY'] }))
     .pubsub.schedule(SCHEDULE)
     .timeZone(TIME_ZONE)
     .onRun(() => createRunner({

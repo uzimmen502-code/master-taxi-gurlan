@@ -37,6 +37,8 @@
  */
 'use strict';
 
+const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
+
 const MODULE = 'ops_cost_report';
 const BUDGET_TOPIC = 'billing-budget-alerts';
 const COL_EVENTS = 'ops_budget_events';
@@ -755,7 +757,9 @@ function attachOpsCostReport(exportsObj, deps) {
     });
 
   // 2. Кунлик ҳисобот — 09:00 Тошкент, «кеча» (Тошкент куни).
-  exportsObj.opsCostReportDaily = fresh({ timeoutSeconds: 120, memory: '256MB', maxInstances: 1 })
+  // Жадвал чегараси ягона манбадан (function_caps.js SCHEDULER = 1). Мавзу trigger'и (юқорида) 2 — ўз
+  // қарори, TRIGGER чегарасидан паст.
+  exportsObj.opsCostReportDaily = fresh(fnCaps.scheduler({ timeoutSeconds: 120, memory: '256MB' }))
     .pubsub.schedule(SCHEDULE)
     .timeZone(TIME_ZONE)
     .onRun(async () => {

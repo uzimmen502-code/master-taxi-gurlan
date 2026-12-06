@@ -6533,6 +6533,8 @@ async function assertOilCatalogEditor(operatorPhone, context) {
   return found.docId;
 }
 
+const carProfileBonus = require('./car_profile_bonus');
+
 /** Foydalanuvchi: profil avtomobilini birinchi marta to'liq kiritganda bonus. */
 exports.claimCarProfileBonus = functions.https.onCall(async (data, context) => {
   if (!context.auth) {
@@ -6545,16 +6547,21 @@ exports.claimCarProfileBonus = functions.https.onCall(async (data, context) => {
     throw new functions.https.HttpsError('permission-denied', 'Phone required');
   }
 
-  const amountDefault = 5000;
-  let amount = amountDefault;
+  // Эга 2026-12-06: бонус вақтинча тўхтатилган (car_profile_bonus.js). Созлама ўқилмаса ҳам — ўчиқ.
+  let bonusCfg = carProfileBonus.carProfileBonusSettings(null);
   try {
     const settingsSnap = await db.collection('settings').doc('oil_change').get();
-    const raw = settingsSnap.exists ? settingsSnap.data().carProfileBonusAmount : null;
-    const parsed = parseInt(String(raw ?? amountDefault), 10);
-    if (Number.isFinite(parsed) && parsed > 0 && parsed <= 100000) {
-      amount = parsed;
-    }
-  } catch (_) {}
+    bonusCfg = carProfileBonus.carProfileBonusSettings(settingsSnap.exists ? settingsSnap.data() : null);
+  } catch (e) {
+    console.error(JSON.stringify({
+      action: 'claimCarProfileBonus', result: 'failed', errorCode: 'CAR_BONUS_SETTINGS_READ_FAILED',
+    }));
+  }
+  if (!bonusCfg.enabled) {
+    console.log(JSON.stringify({ action: 'claimCarProfileBonus', result: 'rejected', errorCode: 'CAR_BONUS_PAUSED' }));
+    throw new functions.https.HttpsError('failed-precondition', 'car_bonus_paused', { code: 'CAR_BONUS_PAUSED' });
+  }
+  const amount = bonusCfg.amount;
 
   const userRef = db.collection('users').doc(uid);
   const claimRef = userRef.collection('car_profile_bonus_claims').doc('v1');

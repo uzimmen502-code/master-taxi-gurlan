@@ -109,8 +109,9 @@ const GIFT_TEXT = Object.freeze({
   uz_Latn: { title: "Sizga sovğa!", body: "Sizga AVA orqali sovğa yuborildi. Kuryer uni olib yölga çiqdi va oldindan qöngiroq qiladi." },
   ru: { title: 'Вам подарок!', body: 'Вам отправили подарок через AVA. Курьер уже везёт его и заранее позвонит.' },
 });
-// Фойдаланувчининг ЎЗ туғилган куни (эга 2026-11-27): D-7..D-3, ҳар куни бошқа таклиф. Матн/мақсад — PROPOSED сукут,
-// админ `holiday_occasions/birthday.selfReminders` орқали ўзгартиради ([] — ўчирилган).
+// Фойдаланувчининг ЎЗ туғилган куни (эга 2026-11-27): D-7..D-3, ҳар куни бошқа таклиф; эга 2026-12-06: + D0 — туғилган
+// куннинг ўзида табрик. Матн/мақсад — PROPOSED сукут, админ `holiday_occasions/birthday.selfReminders` орқали ўзгартиради
+// ([] — ўчирилган).
 const T = (c, l, r) => ({ uz_Cyrl: c, uz_Latn: l, ru: r });
 const SELF_TITLE = T('Туғилган кунингиз яқин', 'Tuğilgan kuningiz yaqin', 'Скоро ваш день рождения');
 const selfText = (c, l, r) => ({
@@ -137,6 +138,16 @@ const DEFAULT_SELF_REMINDERS = Object.freeze([
     'Сўнгги имконият: саватча ва тортни ҳозир буюртма қилинг — етказишга улгурамиз.',
     "Sönggi imkoniyat: savatça va tortni hozir buyurtma qiling — yetkazişga ulguramiz.",
     'Последний шанс: закажите корзину и торт сейчас — успеем доставить.') },
+  // D0 — туғилган куннинг ўзи (эга 2026-12-06: «туғилган кундаги хабарлар юборилиши таъминлансин»): табрик + юмшоқ CTA.
+  // Матн — PROPOSED (эга админда ўзгартиради); сарлавҳа SELF_TITLE эмас — бу табрик.
+  { daysBefore: 0, target: { type: 'holiday_basket', occasionId: 'birthday' }, texts: {
+    uz_Cyrl: { title: 'Туғилган кунингиз муборак!',
+      body: 'AVA жамоаси сизни табриклайди! Байрам дастурхони учун саватчани бугун ҳам тайёрлаб берамиз.' },
+    uz_Latn: { title: 'Tuğilgan kuningiz muborak!',
+      body: 'AVA jamoasi sizni tabriklaydi! Bayram dasturxoni uçun savatçani bugun ham tayyorlab beramiz.' },
+    ru: { title: 'С днём рождения!',
+      body: 'Команда AVA поздравляет вас! Корзину для праздничного стола соберём и сегодня.' },
+  } },
 ]);
 // Байрам эслатмаси CTA мақсадлари (эга 2026-11-27). Қурбон ҳайит — Мол бозори (сават эмас).
 const TARGET_TYPES = Object.freeze(['holiday_basket', 'restaurants_preorder', 'supermarket', 'market']);
@@ -272,7 +283,8 @@ function checkSelfReminders(list, errors) {
     const p = `selfReminders[${i}]`;
     if (!isObj(r)) { errors.push(`SELF_REMINDER_INVALID ${p}`); return; }
     for (const k of Object.keys(r)) if (!['daysBefore', 'texts', 'target'].includes(k)) errors.push(`UNKNOWN_KEY ${p}.${k}`);
-    if (!isInt(r.daysBefore, 1, LIMITS.remindMax)) errors.push(`DAYS_INVALID ${p}.daysBefore`);
+    // 0 — туғилган куннинг ўзи (эга 2026-12-06); 1..remindMax — олдин.
+    if (!isInt(r.daysBefore, 0, LIMITS.remindMax)) errors.push(`DAYS_INVALID ${p}.daysBefore`);
     else if (seen.has(r.daysBefore)) errors.push(`DAYS_DUPLICATE ${p}.daysBefore`);
     seen.add(r.daysBefore);
     checkTexts(r.texts, `${p}.texts`, errors);
@@ -1009,10 +1021,11 @@ function attachHoliday(exportsObj, deps) {
   }
 
   /**
-   * (в) фойдаланувчининг ЎЗ туғилган куни (эга 2026-11-27): D-7…D-3 (сукут) — ҳар куни бошқа таклиф.
+   * (в) фойдаланувчининг ЎЗ туғилган куни (эга 2026-11-27): D-7…D-3 (сукут) — ҳар куни бошқа таклиф; D0 (эга 2026-12-06) —
+   * туғилган куннинг ўзида табрик (Тошкент санаси; 29-февраль — birthdayMdTargets қоидаси).
    * Манба — users/{uid}.birthDate (индекс — «Мен» ёзувидан; юборишдан олдин профилдаги сана қайта текширилади).
    * holidayRemindersOptIn === false — юборилмайди. Идемпотент: бир шахсга (охирги 9 рақам) бир йилда ҳар кун сонига
-   * бир марта (holiday_reminder_log/self_{personKey}_{йил}_d{N}); кун курсори holiday_reminder_runs/self_{сана}.
+   * бир марта (holiday_reminder_log/self_{personKey}_{йил}_d{N}, D0 — …_d0); кун курсори holiday_reminder_runs/self_{сана}.
    */
   async function runSelfBirthdayReminders(nowMs, settings, occasions, budget) {
     const occ = occasions.find((o) => o.kind === 'birthday');

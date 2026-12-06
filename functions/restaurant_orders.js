@@ -729,6 +729,9 @@ function attachRestaurantOrders(exportsObj, deps) {
         return duplicateOf(existing);
       }
     }
+    // Ega 2026-12-06: darvoza yoqilsa obyekt (hamkor) ro'yxati — faqat Telegram orqali tasdiqlangan raqam bilan
+    // (takror `requestId` — yuqorida idempotent javob, darvozaga yetmaydi).
+    if (deps.phoneGate) await deps.phoneGate.assertVerifiedFor(uid, 'restaurantRegister');
     // MEDIUM-4: admin «Ҳудудлар ва хизматлар» — `restaurants` moduli shu foydalanuvchi hududida ochiq bo'lishi
     // shart (yuqoridagi `requireModule` bosqich darvozasiga QO'SHIMCHA). Konfig o'qilmasa — fail-open.
     const gate = await moduleGate.moduleOpenFor(db, MODULE_ID, uid, { activeDistrictId: data && data.geoDistrictId });

@@ -203,7 +203,8 @@ async function main() {
     const pair = [C, H].sort().join('_');
     assert.strictEqual((await get(`incentive_grants/relative_link_${C}_${pair}`)).amount, 5000, 'таклиф қилганга ҳам — дарров (б вариант)');
     assert.strictEqual((await get(`family_link_state/${H}`)).relBonusCount, 1);
-    assert.strictEqual((await get(`incentive_device_claims/relative_link_${fp(H)}`)).personKey, H);
+    // 2026-12-06: da'vo qurilma KALITI bo'yicha (alias xom bo'lsa ham kalitga keltiriladi).
+    assert.strictEqual((await get(`incentive_device_claims/relative_link_${require('../device_binding_keys').bindingKeyOf(fp(H))}`)).personKey, H);
   });
 
   await check('K10 getMyFamilyLinks: боғланишлар (менга нисбатан ким), чиқувчи таклифлар; дастур OFF — бонус йўқ', async () => {

@@ -28,6 +28,18 @@ class BusinessRepository {
     return _parse(snap.docs);
   }
 
+  /// [fetchInCells] билан бир хил катаклардаги объектлар СОНИ — ҳужжатлар юкланмайди: Firestore `count()`
+  /// агрегацияси (ҳар 1000 тагача мосликка 1 ўқиш), тингловчи йўқ. Блокланган ва фақат онлайн объектда
+  /// `geohash4` йўқ (сервер `business_directory.js` олиб ташлайди) — улар саналмайди, харита ҳам уларни чизмайди.
+  /// Офлайн ёки хато — хато ташланади (чақирувчи сонсиз кўрсатади; сохта сон йўқ).
+  Future<int> countInCells(List<String> cells) async {
+    if (cells.isEmpty) return 0;
+    final snap = await _col.where('geohash4', whereIn: cells).count().get();
+    final n = snap.count;
+    if (n == null) throw StateError('BUSINESS_COUNT_MISSING');
+    return n;
+  }
+
   /// Менинг объектларим. Индекс керак эмас (битта тенглик); тартиб — мижозда.
   Stream<List<Business>> watchMine(String ownerId) {
     return _col.where('ownerId', isEqualTo: ownerId).snapshots().map((s) {

@@ -4140,6 +4140,7 @@
   "bizmap_title": "Biznes xaritasi",
   "bizmap_home_title": "Yaqindagi bizneslar",
   "bizmap_home_sub": "Dökonlar, kafe, xizmatlar — bitta xaritada",
+  "bizmap_home_count": "Yaqiningizda {n} ta biznes",
   "bizmap_open_map": "Xaritada köriş",
   "bizmap_search_hint": "Nom böyiça qidiriş",
   "bizmap_all": "Hammasi",

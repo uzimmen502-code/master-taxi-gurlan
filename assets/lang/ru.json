@@ -4140,6 +4140,7 @@
   "bizmap_title": "Карта бизнеса",
   "bizmap_home_title": "Бизнесы рядом",
   "bizmap_home_sub": "Магазины, кафе, услуги — на одной карте",
+  "bizmap_home_count": "Бизнесов рядом с вами: {n}",
   "bizmap_open_map": "Открыть карту",
   "bizmap_search_hint": "Поиск по названию",
   "bizmap_all": "Все",

@@ -366,6 +366,20 @@ async function main() {
         }
       });
 
+  // ── user_notification_usage (sendUserNotification chegara hisobi): faqat server ──
+  await check(
+      'NEG user_notification_usage: mijoz o\'qiy/yoza olmaydi (o\'z hujjatini ham)',
+      async () => {
+        await assertFails(driver.collection('user_notification_usage').doc(DRIVER).get());
+        await assertFails(driver.collection('user_notification_usage').doc(DRIVER).set({hourKey: 1, hourCount: 0}));
+        await assertFails(anon.collection('user_notification_usage').doc(DRIVER).get());
+      });
+
+  await check(
+      'NEG mijoz callable hujjati shaklini (source maydoni bilan) o\'zi yoza olmaydi',
+      () => assertFails(col(driver).doc(`un_intercity_pickup_request_${BOOKING}`)
+          .set(appPayload({source: 'sendUserNotification'}))));
+
   await testEnv.cleanup();
 
   const failed = results.filter((r) => !r.pass);

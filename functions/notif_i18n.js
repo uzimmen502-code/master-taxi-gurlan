@@ -522,6 +522,18 @@ Object.assign(MESSAGES, {
   },
 });
 
+// «Бошқа фойдаланувчига push» callable (`sendUserNotification`, user_notifications.js; эга 2026-12-06).
+// Матн — иловадаги мавжуд таржималар (assets/lang `pickup_accepted_title` /
+// `intercity_pickup_request_body`), аввал клиент юборувчи тилида ўзи ёзарди; энди сервер
+// ҚАБУЛ ҚИЛУВЧИ тилида ёзади.
+Object.assign(MESSAGES, {
+  intercity_pickup_request: {
+    uz_Cyrl: { title: 'Ҳайдовчи сўровингизни қабул қилди 🚖', body: 'Олиб кетиш манзилингизни киритинг' },
+    uz_Latn: { title: 'Haydovçi sörovingizni qabul qildi 🚖', body: 'Olib ketiş manzilingizni kiriting' },
+    ru: { title: 'Водитель принял ваш запрос 🚖', body: 'Укажите адрес посадки' },
+  },
+});
+
 /**
  * Хабар бўлаклари (сарлавҳасиз): курьер таклифи қўшимчалари, рад/бекор сабаблари, ресторан номи
  * бўлмаганда. Сабаб КОДЛАРИ клиентда ҳам шу маънода таржима қилинади (`restaurants_reject_code_*`).

@@ -662,8 +662,9 @@ function attachCarInsurance(exportsObj, deps) {
   /**
    * Модул дарвозаси (эга 2026-12-06) — босқич ўтгандан КЕЙИН чақирилади (ортиқча ўқиш йўқ). Фаол туман — клиент
    * `geoDistrictId` (бошқа модуллар каби, `ServiceConfigHolder.moduleGeoField`); бўлмаса профил тумани. Созлама йўқ →
-   * очиқ (`openWhenUnset`); конфиг ўқиш хатоси → FAIL-OPEN (module_gate қоидаси). Фақат «мавжудлик» ва ЯНГИ ёзувлар
-   * (ариза, муддат) дарвозаланади — мавжуд ариза (тўлов, бекор, полис) тўсилмайди, бошқа модуллардаги каби.
+   * очиқ (`openWhenUnset`); конфиг ўқиш хатоси → FAIL-OPEN (module_gate қоидаси). «Мавжудлик», ЯНГИ ёзувлар (ариза,
+   * муддат, машина рағбати) ва эслатмалар (сақланган ҳудуд, [runReminders]) дарвозаланади — мавжуд ариза (тўлов,
+   * бекор, полис) тўсилмайди, бошқа модуллардаги каби.
    */
   const moduleGateFor = (key, data) => moduleGate.moduleOpenFor(db, MODULE, key, {
     activeDistrictId: isObj(data) ? data.geoDistrictId : '',
@@ -963,6 +964,9 @@ function attachCarInsurance(exportsObj, deps) {
     const nowMs = now();
     const [camp, user] = await Promise.all([campaignFor(nowMs), userDoc(key)]);
     if (!camp || !user || !stageAllows(camp, key, user.data.districtId)) throw fail('failed-precondition', 'CAMPAIGN_OFF');
+    // Эга 2026-12-06: кампания ўз босқичи ҲАМ, модул (фаол туман) ҲАМ — ёпиқ бўлса ёзувсиз рад.
+    const gate = await moduleGateFor(key, data);
+    if (!gate.open) throw moduleClosed('insuranceChooseCarOffer', key, gate);
     if ((option === 'bonus' && camp.bonusEnabled !== true) || (option === 'oil' && camp.oilEnabled !== true)) throw fail('failed-precondition', 'OPTION_OFF');
     const car = carOf(user.data);
     if (!inc.hasCarProfile(user.data) || !car.plateKey) throw fail('failed-precondition', 'CAR_PROFILE_REQUIRED');
@@ -1468,10 +1472,18 @@ function attachCarInsurance(exportsObj, deps) {
   // ── Эслатмалар ──
 
   /** Бугун + 4 ва + 3 кунда тугайдиганларга бир мартадан (insurance_reminder_log). */
+  /**
+   * Эслатмалар (эга 2026-12-06: модул ҳудуди ҳам ҳисобга олинади). Scheduler'да фаол туман йўқ (у фақат клиент
+   * чақирувида келади) — фойдаланувчининг САҚЛАНГАН ҳудуди (`users.districtId` / `serviceAreaId`): эслатма унинг
+   * ўз полиси ҳақида, ўз ҳудудига боғлиқ. Ўқишлар чекланган: `users` ҳужжати аввалгидек бир марта (geo шу ердан),
+   * модул созламаси шу иш учун `runCache` да — module_defaults БИР марта, ҳар туман/МФЙ ҳужжати бир марта.
+   * Созлама йўқ — очиқ (`openWhenUnset`); ўқиш хатоси — FAIL-OPEN (module_gate қоидаси).
+   */
   async function runReminders(nowMs, budget = 2000) {
     const cfg = await loadConfig();
-    const stat = { sent: 0, skipped: 0, scanned: 0 };
+    const stat = { sent: 0, skipped: 0, scanned: 0, moduleClosed: 0 };
     if (cfg.stage === 'off' || !cfg.remindersEnabled) return { ...stat, reason: 'OFF' };
+    const runCache = new Map();
     for (const { n, date } of reminderTargets(nowMs)) {
       let cursor = null;
       while (budget > 0) {
@@ -1485,6 +1497,10 @@ function attachCarInsurance(exportsObj, deps) {
           const x = d.data() || {};
           const user = await userDoc(d.id);
           if (!user || user.data.insuranceRemindersOptIn === false || !stageAllows(cfg, d.id, user.data.districtId)) { stat.skipped += 1; continue; }
+          const gate = await moduleGate.moduleOpenFor(db, MODULE, d.id, {
+            geo: { districtId: user.data.districtId, serviceAreaId: user.data.serviceAreaId }, runCache, openWhenUnset: true,
+          });
+          if (!gate.open) { stat.skipped += 1; stat.moduleClosed += 1; continue; }
           const logRef = db.collection(REMIND_LOG).doc(`${d.id}_${date}_d${n}`);
           const claimed = await db.runTransaction(async (t) => {
             const s = await t.get(logRef);

@@ -473,6 +473,98 @@ async function main() {
     moduleGate.resetCache();
   });
 
+  // Эга 2026-12-06 («ҳа»): машина рағбати ва эслатмалар ҳам модул ҳудудига боғланади (openWhenUnset сақланади).
+  await check('C15 модул: рағбат танлови (ёпиқ — MODULE_CLOSED, ёзувсиз; фаол туман; кампания босқичи қолади; очиқ/созламасиз — ўтади); эслатмалар (ёпиқ туман — йўқ, очиқ/созламасиз — бор; module_defaults бир марта, users қўшимча ўқилмайди)', async () => {
+    const Z = '998912000004'; // C14 да яратилган, Гурлан
+    const Y = '998912000005'; // Хива
+    await db.doc(`users/${Y}`).set({ role: 'user', districtId: 'xiva', appLang: 'ru', ...car('40 Y 555 YY') });
+    const FV = admin.firestore.FieldValue;
+    await db.doc('insurance_config/main').update({ internalPhones: FV.arrayUnion(Y) });
+    await db.doc('insurance_campaigns/2026').update({ internalPhones: FV.arrayUnion(Z, Y) });
+    const setDefaults = async (modules, enforce = true) => {
+      const m = {};
+      for (const [k, v] of Object.entries(modules)) m[k] = { status: v };
+      await db.doc('config/module_defaults').set({ enforce, modules: m });
+      moduleGate.resetCache();
+    };
+    const setDistrict = async (id, modules) => {
+      const m = {};
+      for (const [k, v] of Object.entries(modules)) m[k] = { status: v };
+      await db.doc(`geo_district_modules/${id}`).set({ districtId: id, modules: m, manualModules: Object.keys(modules) });
+      moduleGate.resetCache();
+    };
+    const offer = (who, extra = {}) => call('insuranceChooseCarOffer', { option: 'oil', ...extra }, who);
+    const year = 2026;
+
+    // ── Рағбат ──
+    await setDefaults({ car_insurance: 'hidden' });
+    const err = await expectCode(offer(Z), 'MODULE_CLOSED');
+    assert.deepStrictEqual([err.details.moduleId, err.details.status], ['car_insurance', 'hidden']);
+    assert.strictEqual(await get(`insurance_enrollments/${year}_30Z444ZZ`), undefined, 'ёзув йўқ');
+    assert.strictEqual(await get(`insurance_enroll_persons/${year}_${Z}`), undefined);
+    await setDistrict('gurlan', { car_insurance: 'enabled' });
+    await expectCode(offer(OUT), 'CAMPAIGN_OFF'); // модул очиқ, лекин кампания босқичида йўқ
+    await expectCode(offer(Z, { geoDistrictId: 'xiva' }), 'MODULE_CLOSED'); // фаол туман Хива (Global ёпиқ)
+    const ok = await offer(Z);
+    assert.deepStrictEqual([ok.option, ok.duplicate], ['oil', false]);
+    assert.strictEqual((await get(`insurance_enrollments/${year}_30Z444ZZ`)).uid, Z);
+    // Созлама йўқ (enforce=true, car_insurance ҳеч қатламда йўқ) — бугунгидек ўтади.
+    await db.doc('geo_district_modules/gurlan').delete();
+    await setDefaults({ jobs: 'enabled' });
+    assert.deepStrictEqual([(await offer(Y)).option], ['oil']);
+
+    // ── Эслатмалар ──
+    const savedNow = fakeNow;
+    fakeNow = Date.UTC(2027, 2, 10, 6); // 2027-03-10 → D-4 = 2027-03-14
+    for (const p of [Z, Y]) {
+      await db.doc(`insurance_expiry_index/${p}`).set({ uid: p, userDocId: p, expiresOn: '2027-03-14', policyType: 'osago', plate: '', source: 'manual', requestId: null });
+    }
+    // Ўқишларни санаш (фақат шу иш учун): module_defaults бир марта, users — ҳар фойдаланувчига бир марта (қўшимча йўқ).
+    const reads = {};
+    const origCollection = db.collection.bind(db);
+    db.collection = (name) => {
+      const c = origCollection(name);
+      if (!['config', 'geo_district_modules', 'users'].includes(name)) return c;
+      const origDoc = c.doc.bind(c);
+      c.doc = (id) => {
+        const r = origDoc(id);
+        const g = r.get.bind(r);
+        r.get = (...a) => { reads[`${name}/${id}`] = (reads[`${name}/${id}`] || 0) + 1; return g(...a); };
+        return r;
+      };
+      return c;
+    };
+    let s1;
+    let s2;
+    try {
+      await setDefaults({ car_insurance: 'enabled' });
+      await setDistrict('xiva', { car_insurance: 'hidden' });
+      for (const k of Object.keys(reads)) delete reads[k];
+      sent.length = 0;
+      s1 = await api.runReminders(fakeNow);
+      assert.deepStrictEqual([s1.sent, s1.moduleClosed, s1.scanned], [1, 1, 2]);
+      assert.deepStrictEqual(sent.map((m) => m.userId), [Z], 'Гурлан (очиқ) — бор, Хива (ёпиқ) — йўқ');
+      assert.strictEqual(await get(`insurance_reminder_log/${Y}_2027-03-14_d4`), undefined, 'ёпиқ туманга лог ҳам йўқ');
+      assert.strictEqual(reads['config/module_defaults'], 1, 'module_defaults бир марта');
+      assert.deepStrictEqual([reads['users/' + Z], reads['users/' + Y]], [1, 1], 'модул дарвозаси users ни қайта ўқимайди');
+      assert.deepStrictEqual([reads['geo_district_modules/gurlan'], reads['geo_district_modules/xiva']], [1, 1]);
+      // Эртаси (D-3): созлама йўқ — иккаласига ҳам (бугунги ҳолат).
+      fakeNow += 86400000;
+      await setDefaults({ jobs: 'enabled' });
+      await db.doc('geo_district_modules/xiva').delete();
+      moduleGate.resetCache();
+      sent.length = 0;
+      s2 = await api.runReminders(fakeNow);
+    } finally {
+      delete db.collection; // прототип методи қайтади
+    }
+    assert.deepStrictEqual([s2.sent, s2.moduleClosed], [2, 0]);
+    assert.deepStrictEqual(sent.map((m) => m.userId).sort(), [Z, Y].sort());
+    fakeNow = savedNow;
+    await db.doc('config/module_defaults').delete();
+    moduleGate.resetCache();
+  });
+
   const passed = results.filter(Boolean).length;
   console.log(`\n${passed}/${results.length} passed`);
   process.exit(passed === results.length ? 0 : 1);

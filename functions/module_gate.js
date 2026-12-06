@@ -127,8 +127,19 @@ function resetCache() {
   cache.clear();
 }
 
-async function cachedDoc(db, collection, id, nowMs) {
+/**
+ * [runCache] (ихтиёрий Map) — бир ишга тушириш (scheduler) доирасидаги кэш: ҳар ҳужжат шу ишда БИР марта ўқилади,
+ * TTL йўқ (иш тугагач Map ташланади). Берилмаса — инстанс кэши (60 с TTL).
+ */
+async function cachedDoc(db, collection, id, nowMs, runCache) {
   const key = `${collection}/${id}`;
+  if (runCache) {
+    if (runCache.has(key)) return runCache.get(key);
+    const snap = await db.collection(collection).doc(id).get();
+    const value = snap.exists ? (snap.data() || {}) : null;
+    runCache.set(key, value);
+    return value;
+  }
   const hit = cache.get(key);
   if (hit && hit.expires > nowMs) return hit.value;
   const snap = await db.collection(collection).doc(id).get();
@@ -178,20 +189,30 @@ function activeDistrictFrom(raw) {
   return /^[a-z0-9_]{1,64}$/.test(id) ? id : '';
 }
 
-// opts: { activeDistrictId?, nowMs?, openWhenUnset? } — `openWhenUnset` [computeModuleStatus] га ўтади.
+// opts: { activeDistrictId?, nowMs?, openWhenUnset?, geo?, runCache? }
+//   openWhenUnset — [computeModuleStatus] га ўтади;
+//   geo — {districtId, serviceAreaId}: фойдаланувчи ҳужжати чақирувчида аллақачон ўқилган (scheduler) — `users`
+//         қайта ўқилмайди;
+//   runCache — Map: бир иш доирасидаги кэш ([cachedDoc]); масалан эслатмалар ишида module_defaults бир марта ўқилади.
 
 async function moduleOpenFor(db, moduleId, userId, opts = {}) {
   const nowMs = typeof opts.nowMs === 'number' ? opts.nowMs : Date.now();
+  const runCache = opts.runCache instanceof Map ? opts.runCache : null;
   try {
-    const defaultsDoc = await cachedDoc(db, 'config', 'module_defaults', nowMs);
+    const defaultsDoc = await cachedDoc(db, 'config', 'module_defaults', nowMs, runCache);
     if (defaultsDoc == null) {
       return { open: true, status: 'unknown', reason: 'CONFIG_MISSING' };
     }
-    const geo = await userGeo(db, userId);
+    const geo = isPlainMap(opts.geo)
+      ? {
+        districtId: String(opts.geo.districtId || '').trim(),
+        serviceAreaId: String(opts.geo.serviceAreaId || '').trim(),
+      }
+      : await userGeo(db, userId);
     let districtId = geo.districtId;
     let areaId = geo.serviceAreaId;
     if (!districtId && areaId && ID_RE.test(areaId)) {
-      const areaDoc = await cachedDoc(db, 'service_areas', areaId, nowMs);
+      const areaDoc = await cachedDoc(db, 'service_areas', areaId, nowMs, runCache);
       districtId = String((areaDoc && areaDoc.districtId) || '').trim();
     }
     // Фаол туман яшаш жойидан бошқа — ўша туман override'и; МФЙ override'и яшаш жойиники, қўлланмайди.
@@ -202,9 +223,9 @@ async function moduleOpenFor(db, moduleId, userId, opts = {}) {
     }
     const [districtDoc, areaModulesDoc] = await Promise.all([
       districtId && ID_RE.test(districtId)
-        ? cachedDoc(db, 'geo_district_modules', districtId, nowMs) : null,
+        ? cachedDoc(db, 'geo_district_modules', districtId, nowMs, runCache) : null,
       areaId && ID_RE.test(areaId)
-        ? cachedDoc(db, 'service_area_modules', areaId, nowMs) : null,
+        ? cachedDoc(db, 'service_area_modules', areaId, nowMs, runCache) : null,
     ]);
     const status = computeModuleStatus({
       defaults: configFromMap(defaultsDoc),

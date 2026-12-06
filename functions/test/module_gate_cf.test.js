@@ -250,6 +250,29 @@ async function main() {
     await db.doc('geo_district_modules/gurlan').delete();
     gateMod.resetCache();
   });
+  await check('G13 opts.geo (users o\'qilmaydi) + opts.runCache (bir ishda har hujjat bir marta, TTL yo\'q, instans keshiga tegmaydi)', async () => {
+    await setDefaults({ jobs: 'hidden' });
+    await setDistrict('gurlan', { jobs: 'enabled' });
+    const reads = [];
+    const spy = {
+      collection: (c) => ({ doc: (id) => ({ get: async () => { reads.push(`${c}/${id}`); return db.collection(c).doc(id).get(); } }) }),
+    };
+    const runCache = new Map();
+    const o = { runCache, geo: { districtId: 'gurlan' } };
+    assert.strictEqual((await gateMod.moduleOpenFor(spy, 'jobs', 'ignored', o)).open, true);
+    assert.strictEqual((await gateMod.moduleOpenFor(spy, 'jobs', 'ignored', { ...o, geo: { districtId: 'xiva' } })).open, false);
+    assert.strictEqual((await gateMod.moduleOpenFor(spy, 'jobs', 'ignored', o)).open, true);
+    assert.deepStrictEqual(reads, ['config/module_defaults', 'geo_district_modules/gurlan', 'geo_district_modules/xiva']);
+    assert.ok(!reads.some((r) => r.startsWith('users/')), 'geo berilsa users o\'qilmaydi');
+    // geo: faqat serviceAreaId → service_areas orqali tuman (runCache'da)
+    assert.strictEqual((await gateMod.moduleOpenFor(spy, 'jobs', 'ignored', { runCache, geo: { serviceAreaId: 'area_g' } })).open, true);
+    assert.ok(reads.includes('service_areas/area_g'));
+    // runCache'siz chaqiruv — instans keshi to'ldirilmagan edi → module_defaults qayta o'qiladi.
+    await gateMod.moduleOpenFor(spy, 'jobs', 'ignored', { geo: { districtId: 'gurlan' } });
+    assert.strictEqual(reads.filter((r) => r === 'config/module_defaults').length, 2);
+    await db.doc('geo_district_modules/gurlan').delete();
+    gateMod.resetCache();
+  });
 
   // ── B: upsertMyBusiness ──────────────────────────────────────────────
   await reset();

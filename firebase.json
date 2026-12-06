@@ -141,7 +141,9 @@
         ".git",
         "firebase-debug.log",
         "firebase-debug.*.log",
-        "*.local"
+        "*.local",
+        "service-account*.json",
+        ".env.backup*"
       ],
       "source": "functions"
     },
@@ -154,7 +156,9 @@
         ".git",
         "firebase-debug.log",
         "firebase-debug.*.log",
-        "*.local"
+        "*.local",
+        "service-account*.json",
+        ".env.backup*"
       ]
     },
     {
@@ -168,7 +172,9 @@
         "tools",
         "firebase-debug.log",
         "firebase-debug.*.log",
-        "*.local"
+        "*.local",
+        "service-account*.json",
+        ".env.backup*"
       ]
     }
   ]

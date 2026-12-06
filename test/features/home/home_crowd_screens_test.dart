@@ -5,7 +5,8 @@
 //   $env:AVA_SCREENS='1'; flutter test test/features/home/home_crowd_screens_test.dart
 // Натижа: build/screens/home_crowd_fc_<n>_<ҳолат>.png (pixelRatio 3). Кадр вақтлари — HomeCrowdProbe дан
 // (painter билан ўша модел), шунинг учун ҳар кадрда керакли ҳолат аниқ кўринади.
-// Эга 2026-12-06: исм билан чақириш — build/screens/home_crowd_call_<n>_<m|f>.png (HomeCrowdCallProbe дан).
+// Эга 2026-12-06: исм билан чақириш — build/screens/home_crowd_live_<m|f>_<n>_<вақт>.png: қатлам иловадагидек
+// очилади ва вақт ҳақиқатан юради (кўрингандан 1,2 / 1,7 / 3,0 с ва чақиришлар орасидаги оддий гап).
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -55,7 +56,8 @@ final _images = [_sm.imagePath!, _el.imagePath!, smBasketImage(birthday: false)]
 class _Frame extends StatelessWidget {
   const _Frame({required this.offset, required this.ceiling, required this.viewer});
 
-  final ValueListenable<double> offset;
+  /// `null` — иловадагидек (саҳна бошланиши — [HomeCrowdCallProbe.origin]).
+  final ValueListenable<double?> offset;
   final GlobalKey ceiling;
 
   /// Эга 2026-12-06: (исм, жинс) — исм билан чақириш намунаси учун; бўш — чақириш йўқ.
@@ -158,27 +160,42 @@ void main() {
   testWidgets('Супермаркет → FOOD City: тушиш, пастдан қайтиш, тепага чиқиш (375 dp)', (t) async {
     final frames = _frames();
     expect(frames, hasLength(6), reason: '$frames');
-    await _shoot(t, [for (final (name, at) in frames) ('home_crowd_fc_$name', at, ('', ''))]);
+    await _shoot(t, [for (final (name, at) in frames) ('home_crowd_fc_$name', at, ('', ''), false)]);
   }, skip: !_enabled);
 
-  // Эга 2026-12-06: уч киши кетма-кет исм билан чақиради — биринчи чақириш (HomeCrowdCallProbe, painter билан
-  // ўша режа): 1-гап олдиндагида; 2-гап орқасидагида (1-гап хиралашяпти); 3-гап ундан кейингисида; аёл варианти.
-  testWidgets('исм билан чақириш: Алишер (эркак) / Малика (аёл), 375 dp', (t) async {
-    final c = HomeCrowdCallProbe(width: _width - 2 * _pad).calls(400).first;
+  // Эга 2026-12-06 («очилгандан 1 сониядан кейин», «алмашиниб чиқсин»): қатлам очилади, вақт юради — 1,2 с: 1-гап
+  // олдиндагида; 1,7 с: 2-гап орқасидагида (1-гап хиралашяпти); 3,0 с: 3-гап ундан кейингисида; кейин чақиришдан
+  // 2 с ўтиб — битта оддий гап (кейинги чақиригача). Эркак ва аёл варианти — ҳар бири янги очилган қатлам.
+  // Эга 2026-12-06 («ким кутиб ўтиради»): мос уч киши югурувчилардан ҳам — эркак вариантида биринчи шундай
+  // чақиришнинг 2-гапи (5-кадр).
+  testWidgets('исм билан чақириш: Алишер (эркак) / Малика (аёл), очилгандан кейин, 375 dp', (t) async {
+    final pr = HomeCrowdCallProbe(width: _width - 2 * _pad);
+    final talk = pr.talk(pr.origin + 3600);
+    expect(talk.first.kind, 'call');
+    expect(talk[1].kind, 'phrase');
+    final phraseAt = talk[1].at - pr.origin + 2.0; // оддий гап кўтарилмоқда
+    final runnersAt =
+        talk.firstWhere((e) => e.kind == 'call' && e.dir > 0 && e.at - pr.origin > phraseAt).at - pr.origin + 0.7;
+    String s(double v) => v.toStringAsFixed(1);
     await _shoot(t, [
-      ('home_crowd_call_1_m', c.at + 0.3, ('Алишер Каримов', 'male')),
-      ('home_crowd_call_2_m', c.at + 0.64, ('Алишер Каримов', 'male')),
-      ('home_crowd_call_3_m', c.at + 1.4, ('Алишер Каримов', 'male')),
-      ('home_crowd_call_4_f', c.at + 0.64, ('Малика', 'female')),
+      for (final (g, who) in [('m', ('Алишер Каримов', 'male')), ('f', ('Малика', 'female'))]) ...[
+        ('home_crowd_live_${g}_1_1.2s', 1.2, who, true),
+        ('home_crowd_live_${g}_2_1.7s', 1.7, who, true),
+        ('home_crowd_live_${g}_3_3.0s', 3.0, who, true),
+        ('home_crowd_live_${g}_4_gap_phrase_${s(phraseAt)}s', phraseAt, who, true),
+        if (g == 'm') ('home_crowd_live_m_5_runners_${s(runnersAt)}s', runnersAt, who, true),
+      ],
     ]);
   }, skip: !_enabled);
 }
 
-/// [frames]: (файл номи, умумий вақт, (исм, жинс)) → build/screens/<номи>.png.
-Future<void> _shoot(WidgetTester t, List<(String, double, (String, String))> frames) async {
+/// [frames]: (файл номи, вақт, (исм, жинс), live) → build/screens/<номи>.png. `live` — қатлам иловадагидек очилади
+/// ва вақт (кўринган вақт, с) ҳақиқатан юради (исм/жинс ўзгарса — янги қатлам); акс ҳолда вақт — умумий painter вақти
+/// (ҳар кадр — шу пайтдан бошланган янги қатлам).
+Future<void> _shoot(WidgetTester t, List<(String, double, (String, String), bool)> frames) async {
   // Олдинги тестда кешланган тил файли фьючерси ўша тестнинг (тугаган) вақт зонасида — қайта юкланади.
   rootBundle.clear();
-  final offset = ValueNotifier<double>(0);
+  final offset = ValueNotifier<double?>(0);
   final viewer = ValueNotifier<(String, String)>(('', ''));
   final ceiling = GlobalKey();
   final key = GlobalKey();
@@ -217,12 +234,25 @@ Future<void> _shoot(WidgetTester t, List<(String, double, (String, String))> fra
   });
   await t.pump();
   Directory('build/screens').createSync(recursive: true);
-  for (final (name, at, who) in frames) {
-    viewer.value = who;
-    offset.value = at - 0.5; // painter: t = вақт + 0.5
-    await t.pump(); // янги қатлам ҳолати, тикер ёқилади
-    await t.pump(); // биринчи tick: вақт = offset, шифт ўлчанади
-    await t.pump();
+  var now = 0.0;
+  for (final (name, at, who, live) in frames) {
+    if (!live) {
+      viewer.value = who;
+      offset.value = at - 0.5; // painter: t = вақт + 0.5
+      await t.pump(); // янги қатлам ҳолати, тикер ёқилади
+      await t.pump(); // биринчи tick: вақт = offset, шифт ўлчанади
+      await t.pump();
+    } else {
+      if (offset.value != null || viewer.value != who) {
+        viewer.value = who;
+        offset.value = null;
+        await t.pump(); // янги қатлам, тикер ёқилади
+        await t.pump(); // биринчи tick: кўринган вақт 0
+        now = 0;
+      }
+      await t.pump(Duration(microseconds: ((at - now) * 1e6).round()));
+      now = at;
+    }
     final boundary = key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
     await t.runAsync(() async {
       final img = await boundary.toImage(pixelRatio: 3);

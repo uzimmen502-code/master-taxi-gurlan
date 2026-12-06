@@ -21,6 +21,7 @@ import '../../../repositories/platform_products_repository.dart';
 import '../../../repositories/realty_repository.dart';
 import '../../ads/models/ad_model.dart';
 import '../../ads/repositories/ads_repository.dart';
+import '../../ads/screens/cheap_products_screen.dart' show aralashPlatformBadgeKey;
 import '../../ads/widgets/market_corner_badge.dart';
 import '../../markets/widgets/market_form_fields.dart' show marketShortBadge;
 import '../../tv_market/models/tv_shop.dart';
@@ -372,8 +373,10 @@ class _HomeMarketSectionState extends State<HomeMarketSection> {
       price: price.price,
       footnote: BrandLabels.brand,
       onTap: () => widget.onOpenPlatform?.call(p),
-      // Аралаш бозор экранидаги каби тепа ўнгда «Улгуржи» (эга, 2026-11-13).
-      image: _withBadge(image, context.tr('wholesale_screen_title')),
+      // Аралаш бозор экранидаги ЯГОНА қоида ([aralashPlatformBadgeKey], §7): супермаркет маҳсулоти — «AVA Супермаркет»,
+      // қолгани — «Улгуржи». Аудит M4 (2026-12-07): аввал бу ерда ҳаммасига «Улгуржи» ёзиларди — MAKFA/TESS (супермаркет
+      // намуналари) «Улгуржи» белгиси билан чиқар, Улгуржи бозорида эса (фаол улгуржи маҳсулот 0 та) «топилмади» эди.
+      image: _withBadge(image, context.tr(aralashPlatformBadgeKey(p))),
     );
   }
 

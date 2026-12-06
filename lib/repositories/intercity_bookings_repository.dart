@@ -101,23 +101,52 @@ class IntercityBookingsRepository {
 
   // ─── Мижознинг бронлари ─────────────────────────────────────────────
 
+  /// Аудит M9 (2026-12-07): мижоз/ҳайдовчи бронлари сўрови чекланмаган эди — бош экран тинглагичи ([watchByUser])
+  /// ҳар очилишда фойдаланувчининг БУТУН брон тарихини юкларди, клиентда эса 10 таси олинарди. Энди сервер тартиби
+  /// (`createdAt desc`) ва `limit`. Индекс ҳали йўқ бўлса (`failed-precondition`) — аввалги чекланмаган сўровга
+  /// қайтилади (экран бузилмайди; индекс deploy қилингач ўзи тежамли ишлайди).
+  static Stream<List<IntercityBooking>> _orderedOrLegacy(
+    Query<Map<String, dynamic>> ordered,
+    Query<Map<String, dynamic>> legacy,
+    List<IntercityBooking> Function(QuerySnapshot<Map<String, dynamic>> q) map,
+    String tag,
+  ) async* {
+    try {
+      // `await for` (yield* эмас): `yield*` оқим хатосини ушламасдан узатиб юборади.
+      await for (final q in ordered.snapshots()) {
+        yield map(q);
+      }
+    } on FirebaseException catch (e) {
+      if (e.code != 'failed-precondition') rethrow;
+      debugPrint('[IntercityBookings] $tag INTERCITY_BOOKINGS_INDEX_MISSING — чекланмаган сўровга қайтилди');
+      yield* legacy.snapshots().map(map);
+    }
+  }
+
+  /// Ҳайдовчи панели (бронлар ва хабарлар тарихи) — охирги шунча брон (PROPOSED чегара; тарих шундан эски бўлса
+  /// кўрсатилмайди). Индекс: `intercity_bookings (driverId ASC, createdAt DESC)`.
+  static const int driverBookingsLimit = 200;
+
   /// Бир неча телефон форматида ёзилган бўлиши мумкин — barchasini qamrab
-  /// olamiz. `whereIn`'da 10 элементгача рухсат.
+  /// olamiz. `whereIn`'da 10 элементгача рухсат. Индекс: (userPhone ASC, createdAt DESC) — мавжуд.
   Stream<List<IntercityBooking>> watchByUser(
     String userPhone, {
     int limit = 10,
   }) {
     final aliases = phoneAliases(userPhone);
     if (aliases.isEmpty) return Stream.value(const []);
-    return _bookings
-        .where('userPhone', whereIn: aliases)
-        .snapshots()
-        .map((q) {
-      final list = q.docs.map(IntercityBooking.fromDoc).toList();
-      list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
-      if (list.length > limit) return list.sublist(0, limit);
-      return list;
-    });
+    final base = _bookings.where('userPhone', whereIn: aliases);
+    return _orderedOrLegacy(
+      base.orderBy('createdAt', descending: true).limit(limit),
+      base,
+      (q) {
+        final list = q.docs.map(IntercityBooking.fromDoc).toList();
+        list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+        if (list.length > limit) return list.sublist(0, limit);
+        return list;
+      },
+      'watchByUser',
+    );
   }
 
   /// Yo'lovchining O'Z broni (bitta hujjat), real vaqt. Boshqa yo'lovchilar
@@ -164,9 +193,15 @@ class IntercityBookingsRepository {
     final aliases = phoneAliases(userPhone);
     if (aliases.isEmpty) return const [];
     try {
-      final snap = await _bookings
-          .where('userPhone', whereIn: aliases)
-          .get();
+      final base = _bookings.where('userPhone', whereIn: aliases);
+      QuerySnapshot<Map<String, dynamic>> snap;
+      try {
+        snap = await base.orderBy('createdAt', descending: true).limit(limit).get();
+      } on FirebaseException catch (e) {
+        if (e.code != 'failed-precondition') rethrow;
+        debugPrint('[IntercityBookings] recentByUser INTERCITY_BOOKINGS_INDEX_MISSING — чекланмаган сўровга қайтилди');
+        snap = await base.get();
+      }
       final list = snap.docs.map(IntercityBooking.fromDoc).toList();
       list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
       if (list.length > limit) return list.sublist(0, limit);
@@ -336,17 +371,20 @@ class IntercityBookingsRepository {
     bool includeArchived = false,
   }) {
     if (driverId.isEmpty) return Stream.value(const []);
-    return _bookings
-        .where('driverId', isEqualTo: driverId)
-        .snapshots()
-        .map((q) {
-      var list = q.docs.map(IntercityBooking.fromDoc).toList();
-      if (!includeArchived) {
-        list = list.where((b) => !b.archivedByDriver).toList();
-      }
-      list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
-      return list;
-    });
+    final base = _bookings.where('driverId', isEqualTo: driverId);
+    return _orderedOrLegacy(
+      base.orderBy('createdAt', descending: true).limit(driverBookingsLimit),
+      base,
+      (q) {
+        var list = q.docs.map(IntercityBooking.fromDoc).toList();
+        if (!includeArchived) {
+          list = list.where((b) => !b.archivedByDriver).toList();
+        }
+        list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+        return list;
+      },
+      'watchByDriver',
+    );
   }
 
   Stream<List<IntercityBooking>> watchPendingByDriver(String driverId) {

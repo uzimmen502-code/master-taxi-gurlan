@@ -1,7 +1,10 @@
 // Каталог кеши экранлар орасида (эга 2026-12-04 «супермаркет йўналиши бўйича ҳар бир экран тезроқ очилсин»):
 // иккинчи экран каталогни қайта ўқимайди; бир вақтдаги юклашлар битта сўров; эскирган кеш — дарҳол кўрсатилади ва
 // орқа фонда янгиланади; жуда эски / пастга тортиб янгилаш — тўлиқ юклаш; бошқа API нусхаси кешни бўлишмайди.
+import 'dart:async';
+
 import 'package:ava_gurlan/features/supermarket/data/supermarket_repository.dart';
+import 'package:ava_gurlan/features/supermarket/domain/sm_access.dart';
 import 'package:ava_gurlan/features/supermarket/supermarket_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -16,6 +19,20 @@ class _GatedApi extends FakeSupermarketApi {
   Future<SmCatalogData> loadCatalog() async {
     if (gates.isNotEmpty) await gates.removeAt(0);
     return super.loadCatalog();
+  }
+}
+
+/// Рухсат жавобини тест бошқарадиган сохта API: [gate] бўлса — шу Completer кутилади.
+class _GatedAccessApi extends FakeSupermarketApi {
+  Completer<SmAccess>? gate;
+
+  @override
+  Future<SmAccess> getAccess({String? districtId, bool withDates = false}) async {
+    final g = gate;
+    if (g == null) return super.getAccess(districtId: districtId, withDates: withDates);
+    accessDistricts.add(districtId);
+    accessWithDates.add(withDates);
+    return g.future;
   }
 }
 
@@ -117,6 +134,88 @@ void main() {
     await pumpEventQueue();
     expect(d.loadErrorKey, isNull);
     expect(d.offers.length, smOffersFixture().length, reason: 'янгилаш муваффақиятсиз — эски каталог қолди');
+  });
+
+  // Аудит M1 (2026-12-07): рухсат callable'и совуқ бўлса экран 4–5 с скелетда турарди.
+  group('рухсат: эски қиймат билан дарҳол чизиш', () {
+    const fresh = SmAccess(allowed: true, feePercent: 7);
+
+    test('муддати ўтган (6 дақ) рухсат — load() callable жавобини кутмайди; янгиси келгач қўлланади', () async {
+      final api = _GatedAccessApi();
+      await SupermarketController(api: api).load(); // рухсат кешга тушди (fixture, 11 %)
+      SupermarketAccessCache.setAtForTest(DateTime.now().subtract(const Duration(minutes: 6)));
+      api.gate = Completer<SmAccess>();
+      final c = SupermarketController(api: api);
+      await c.load().timeout(const Duration(seconds: 2));
+      expect(c.loading, isFalse);
+      expect(c.offers, isNotEmpty, reason: 'каталог дарҳол');
+      expect(c.access.feePercent, 11, reason: 'эски рухсат билан чизилди');
+      api.gate!.complete(fresh);
+      await pumpEventQueue();
+      expect(c.access.feePercent, 7, reason: 'янги рухсат орқа фонда қўлланди');
+    });
+
+    test('рухсат кешда умуман йўқ — аввалгидек кутилади (манфий)', () async {
+      final api = _GatedAccessApi()..gate = Completer<SmAccess>();
+      final c = SupermarketController(api: api);
+      var done = false;
+      final f = c.load().then((_) => done = true);
+      await pumpEventQueue();
+      expect(done, isFalse, reason: 'эски қиймат йўқ — рухсатсиз чизилмайди');
+      api.gate!.complete(fresh);
+      await f;
+      expect(c.access.feePercent, 7);
+    });
+
+    test('янги (5 дақ ичида) рухсат — callable чақирилмайди', () async {
+      final api = _GatedAccessApi();
+      await SupermarketController(api: api).load();
+      final calls = api.accessDistricts.length;
+      await SupermarketController(api: api).load();
+      expect(api.accessDistricts.length, calls);
+    });
+
+    test('чегара: 30 дақиқадан эски рухсат ишлатилмайди — кутилади', () async {
+      final api = _GatedAccessApi();
+      await SupermarketController(api: api).load();
+      SupermarketAccessCache.setAtForTest(DateTime.now().subtract(const Duration(minutes: 31)));
+      api.gate = Completer<SmAccess>();
+      var done = false;
+      final f = SupermarketController(api: api).load().then((_) => done = true);
+      await pumpEventQueue();
+      expect(done, isFalse);
+      api.gate!.complete(fresh);
+      await f;
+    });
+
+    test('орқа фондаги рухсат хато берса — кўрсатилгани қолади', () async {
+      final api = _GatedAccessApi();
+      await SupermarketController(api: api).load();
+      SupermarketAccessCache.setAtForTest(DateTime.now().subtract(const Duration(minutes: 6)));
+      api.gate = Completer<SmAccess>();
+      final c = SupermarketController(api: api);
+      await c.load();
+      api.gate!.completeError(Exception('offline'));
+      await pumpEventQueue();
+      expect(c.access.allowed, isTrue);
+      expect(c.access.feePercent, 11);
+    });
+
+    test('орада расмийлаштириш рухсати олинган бўлса — орқа фондаги жавоб уни ёзиб юбормайди', () async {
+      final api = _GatedAccessApi();
+      await SupermarketController(api: api).load();
+      SupermarketAccessCache.setAtForTest(DateTime.now().subtract(const Duration(minutes: 6)));
+      final bg = api.gate = Completer<SmAccess>();
+      final c = SupermarketController(api: api);
+      await c.load();
+      api.gate = null;
+      api.access = const SmAccess(allowed: true, feePercent: 3);
+      await c.refreshAccessFor('urganch');
+      expect(c.access.feePercent, 3);
+      bg.complete(fresh);
+      await pumpEventQueue();
+      expect(c.access.feePercent, 3, reason: 'туман рухсати сақланди');
+    });
   });
 
   test('орқа фондаги янгиланиш экран ёпилгандан кейин тугаса — хато йўқ', () async {

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:firebase_core/firebase_core.dart' show FirebaseException;
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -97,8 +98,16 @@ class SearchingController extends ChangeNotifier {
   String? errorMessage;
 
   Timer? _timer;
-  Timer? _driversRefreshTimer;
   StreamSubscription<ActiveTrip>? _tripSub;
+
+  /// `drivers` рўйхати қоидада ФАҚАТ админга очиқ (`firestore.rules`: `allow list: if isAdmin()`, 2026-10-06 —
+  /// ҳайдовчилар телефони ва жонли GPS'и рўйхат бўлиб юкланмасин). Оддий йўловчида сўров рад этилади; рад
+  /// этилгач шу қидирувда қайта сўралмайди (аудит M7, 2026-12-07: ҳар қидирувда ~6 та бефойда сўров эди).
+  bool _driversListDenied = false;
+
+  /// Тест учун: шу қидирувда ҳайдовчилар рўйхати неча марта сўралди.
+  @visibleForTesting
+  int driversLoads = 0;
 
   // ── Boshlash ──────────────────────────────────────────────────────
   Future<void> start() async {
@@ -245,13 +254,10 @@ class SearchingController extends ChangeNotifier {
   }
 
   void _startCycle() {
+    // Ҳайдовчилар рўйхати ҳар ҳалқа (30 с) бошида янгиланади ([_nextCycle]). Аввалги алоҳида 30 с'лик таймер шу
+    // ҳалқа ўтишлари билан бир пайтда ишлаб, ҳар сўровни иккилантирарди (аудит M7).
     _loadDriversInRadius(currentRadiusKm);
     _timer?.cancel();
-    _driversRefreshTimer?.cancel();
-    _driversRefreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (_isDisposed || !isSearching) return;
-      _loadDriversInRadius(currentRadiusKm);
-    });
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (_isDisposed) return;
       seconds--;
@@ -288,6 +294,8 @@ class SearchingController extends ChangeNotifier {
       }
       return;
     }
+    if (_driversListDenied || _isDisposed) return;
+    driversLoads++;
     try {
       final all = await _driverRepo.getAvailable();
       final nearby = <NearbyDriver>[];
@@ -303,7 +311,12 @@ class SearchingController extends ChangeNotifier {
         drivers = nearby;
         notifyListeners();
       }
-    } catch (_) {}
+    } on FirebaseException catch (e) {
+      if (e.code == 'permission-denied') _driversListDenied = true;
+      debugPrint('[LocalTaxiSearch] DRIVERS_LIST_FAILED code=${e.code}');
+    } catch (e) {
+      debugPrint('[LocalTaxiSearch] DRIVERS_LIST_FAILED: $e');
+    }
   }
 
   // ── Trip kuzatuvchisidan kelgan yangiliklar ─────────────────────────
@@ -312,7 +325,6 @@ class SearchingController extends ChangeNotifier {
 
     if (trip.isCancelled || trip.status == 'expired') {
       _timer?.cancel();
-      _driversRefreshTimer?.cancel();
       isSearching = false;
       errorMessage = 'local_search_ended_cancelled';
       notifyListeners();
@@ -324,7 +336,6 @@ class SearchingController extends ChangeNotifier {
       _handedOffToActiveTrip = true;
       _isCancelled = true;
       _timer?.cancel();
-      _driversRefreshTimer?.cancel();
       _tripSub?.cancel();
       notifyListeners();
     }
@@ -332,7 +343,6 @@ class SearchingController extends ChangeNotifier {
 
   void _noDriversFound() {
     _timer?.cancel();
-    _driversRefreshTimer?.cancel();
     isSearching = false;
     notifyListeners();
     // Trip "expired" sifatida bekor qilish.
@@ -360,7 +370,6 @@ class SearchingController extends ChangeNotifier {
     if (_isCancelled) return true;
     _isCancelled = true;
     _timer?.cancel();
-    _driversRefreshTimer?.cancel();
     _tripSub?.cancel();
     final id = tripId;
     if (id == null) return true;
@@ -397,7 +406,6 @@ class SearchingController extends ChangeNotifier {
   void dispose() {
     _isDisposed = true;
     _timer?.cancel();
-    _driversRefreshTimer?.cancel();
     _tripSub?.cancel();
     if (!_handedOffToActiveTrip) {
       _cancelTripSilently();

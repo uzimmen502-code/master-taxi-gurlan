@@ -72,7 +72,13 @@ class SupermarketController extends ChangeNotifier {
     // Бошқа экран юклаган каталог (эга 2026-12-04 «экранлар тезроқ очилсин») — тармоқсиз, дарҳол; эскирган бўлса —
     // кўрсатилгач орқа фонда янгиланади. Пастга тортиб янгилаш ([forceAccess]) — кешсиз.
     final hit = forceAccess ? null : SmCatalogCache.peek(api);
+    // Аудит M1 (2026-12-07): рухсат — callable (`getSupermarketAccess`, совуқ ишга тушишда 3–5 с). Аввал каталог
+    // тайёр бўлса ҳам экран шу жавобни кутарди (кеш 5 дақ). Энди шу сессиядаги охирги қиймат (≤ 30 дақ) бўлса — экран
+    // у билан дарҳол чизилади, янги рухсат орқа фонда келгач қўлланади. Рухсат фақат кўриниш учун: расмийлаштиришда
+    // `refreshAccessFor` қайта сўрайди, сервер буюртмада барибир текширади.
+    final staleAccess = forceAccess || SupermarketAccessCache.isFresh ? null : SupermarketAccessCache.peekStale();
     var refreshAfter = false;
+    Future<SmAccess>? accessLater;
     try {
       // Параллел (эга 2026-12-03 «кечикиш»): сават, каталог ва рухсат бир вақтда; таксономия ва таклифлар ҳам параллел.
       final cartF = _store.load();
@@ -80,7 +86,12 @@ class SupermarketController extends ChangeNotifier {
       final c = hit ?? await SmCatalogCache.get(api, force: forceAccess);
       if (hit == null) _warmCatalogImages(c.data.taxonomy);
       cart = await cartF;
-      access = await accessF;
+      if (staleAccess != null) {
+        access = staleAccess;
+        accessLater = accessF;
+      } else {
+        access = await accessF;
+      }
       _setCatalog(c.data.taxonomy, c.data.offers);
       loadedAt = c.at;
       refreshAfter = hit != null && !SmCatalogCache.isFresh(hit.at);
@@ -93,6 +104,18 @@ class SupermarketController extends ChangeNotifier {
     }
     // Кутилмайди: `load()`ни кутаётган экран (масалан, кейинги экранга ўтиш) орқа фондаги янгиланишни кутиб қолмасин.
     if (refreshAfter) unawaited(_refreshCatalogQuietly());
+    if (accessLater != null && staleAccess != null) unawaited(_applyAccessLater(accessLater, painted: staleAccess));
+  }
+
+  /// Эски рухсат билан чизилгач — янгиси келганда каталог сузгичлари (деҳқон гуруҳи, вилоят) қайта қўлланади.
+  /// Тармоқ хатоси ([SupermarketAccessCache] `SmAccess.denied` қайтаради) — кўрсатилгани қолади (сервер қарори эмас).
+  /// Орада рухсат бошқа йўл билан алмашган бўлса (расмийлаштиришдаги туман рухсати — [refreshAccessFor]) — тегилмайди.
+  Future<void> _applyAccessLater(Future<SmAccess> next, {required SmAccess painted}) async {
+    final fresh = await next;
+    if (_disposed || identical(fresh, SmAccess.denied) || !identical(access, painted)) return;
+    access = fresh;
+    _setCatalog(taxonomy, offers.values.toList());
+    _notify();
   }
 
   /// Эскирган кешдан очилгандан кейин: каталог жимгина қайта ўқилади (скелетсиз). Хато — кўрсатилгани қолади.

@@ -18,6 +18,7 @@
 library;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 
 import '../../models/geo_area.dart' show GeoDistrict;
 import 'geo_context.dart';
@@ -219,16 +220,33 @@ typedef RingFetcher<T> = Future<RingFetchResult<T>> Function(
   int limit,
 );
 
+/// Олдиндан юборилган сўров ([RingPager] сийрак ҳалқаларда): [limit] — сўралган чегара, [result] — хатода `null`.
+class _RingPrefetch<T> {
+  const _RingPrefetch(this.limit, this.result);
+  final int limit;
+  final Future<RingFetchResult<T>?> result;
+}
+
 /// Ҳалқама-ҳалқа саҳифалаш: ҳалқа тугаса (сўров [limit]дан кам қайтарса)
 /// кейингисига ўтади. Ҳолат фақат муваффақиятли сўровдан кейин ўзгаради —
 /// хатода қайта чақириш ўша жойдан давом этади. Параллел [next] чақириқлари
 /// навбатга қўйилади.
+///
+/// Сийрак ҳалқалар (аудит M2/M3, 2026-12-07): аввал ҳар ҳалқа сўрови КЕТМА-КЕТ эди — эълони кам бозорда (Хитой,
+/// Мол) 15 қадамли режа 15 та кетма-кет сўров (≈3,6 с спиннер). Энди бирор бўлак [limit]дан кам қайтарса (ҳалқа
+/// сийрак) ва саҳифа ҳали тўлмаган бўлса, кейинги [lookahead] та бўлакнинг БИРИНЧИ саҳифаси параллел сўралади
+/// ([prefetchLimit] тагача) ва навбат билан ишлатилади. Натижа ва тартиб ўзгармайди: олдиндан олинган жавоб фақат
+/// оддий сўров берадиган жавобга тенг бўлсагина ишлатилади, акс ҳолда ташланади ва одатий сўров юборилади.
+/// Зич ҳалқада (биринчи бўлак саҳифани тўлдирса) олдиндан сўров умуман бўлмайди; ортиқча ўқиш — энг кўпи
+/// `lookahead × prefetchLimit` ҳужжат (фақат фойдаланувчи кейинги саҳифани очмаса).
 class RingPager<T> {
   RingPager({
     required this.plan,
     required this.fetch,
     Future<List<String>> Function(String regionId)? districtsOf,
     this.chunkSize = 30,
+    this.lookahead = 5,
+    this.prefetchLimit = 10,
   }) : districtsOf = districtsOf ?? GeoDistrictsCache.districtIdsOf;
 
   final List<RingStepSpec> plan;
@@ -236,11 +254,76 @@ class RingPager<T> {
   final Future<List<String>> Function(String regionId) districtsOf;
   final int chunkSize;
 
+  /// Сийрак ҳалқадан кейин олдиндан сўраладиган бўлаклар сони (0 — ўчиқ).
+  final int lookahead;
+
+  /// Олдиндан сўровнинг энг катта [RingFetcher] `limit`и.
+  final int prefetchLimit;
+
   int _step = 0;
   List<List<String>>? _chunks;
   int _chunk = 0;
   Object? _cursor;
   Future<void> _queue = Future.value();
+
+  /// Қадам бўлаклари (вилоят туманлари бир марта аниқланади — асосий оқим ва олдиндан сўров учун умумий).
+  final Map<int, Future<List<List<String>>>> _stepChunks = {};
+
+  /// Олдиндан юборилган биринчи саҳифалар: калит — (қадам, бўлак).
+  final Map<(int, int), _RingPrefetch<T>> _prefetched = {};
+
+  /// Олдиндан сўровларни рўйхатга олиш (асосий оқим навбатдаги бўлакни текширишдан олдин кутади).
+  Future<void>? _planning;
+
+  Future<List<List<String>>> _chunksFor(int step) {
+    final memo = _stepChunks[step];
+    if (memo != null) return memo;
+    final spec = plan[step];
+    Future<List<List<String>>> resolve() async => chunksOf(
+          spec.resolve(spec.needsRegionDistricts ? await districtsOf(spec.regionId) : const []),
+          chunkSize,
+        );
+    final fut = resolve();
+    _stepChunks[step] = fut;
+    // Хато — эслаб қолинмайди (кейинги чақириқ қайта уринади); хато шу ерда «ушланади», кутганга эса етиб боради.
+    fut.then((_) {}, onError: (Object _) {
+      if (identical(_stepChunks[step], fut)) _stepChunks.remove(step);
+    });
+    return fut;
+  }
+
+  /// Жорий жойдан бошлаб [lookahead] та бўлакнинг биринчи саҳифасини (ҳали юборилмаганларини) параллел сўрайди.
+  Future<void> _prefetchAhead(int limit) async {
+    try {
+      var s = _step;
+      var c = _chunk;
+      var n = 0;
+      while (n < lookahead && s < plan.length) {
+        final chunks = await _chunksFor(s);
+        if (c >= chunks.length) {
+          s++;
+          c = 0;
+          continue;
+        }
+        final key = (s, c);
+        if (!_prefetched.containsKey(key)) {
+          final ids = chunks[c];
+          _prefetched[key] = _RingPrefetch<T>(
+            limit,
+            Future.sync(() => fetch(ids, null, limit)).then<RingFetchResult<T>?>((r) => r, onError: (Object e) {
+              debugPrint('[RingPager] RING_PREFETCH_FAILED step=$s: $e');
+              return null;
+            }),
+          );
+        }
+        n++;
+        c++;
+      }
+    } catch (e) {
+      // Олдиндан сўров — фақат тезлик учун: хато асосий оқимни тўхтатмайди (у одатий сўров юборади).
+      debugPrint('[RingPager] RING_PREFETCH_PLAN_FAILED: $e');
+    }
+  }
 
   bool get hasMore => _step < plan.length;
 
@@ -258,12 +341,10 @@ class RingPager<T> {
 
   Future<List<RingItem<T>>> _next(int pageSize, bool firstNonEmpty) async {
     final out = <RingItem<T>>[];
-    while (out.length < pageSize && hasMore && !(firstNonEmpty && out.isNotEmpty)) {
+    bool keepGoing() => out.length < pageSize && hasMore && !(firstNonEmpty && out.isNotEmpty);
+    while (keepGoing()) {
       final spec = plan[_step];
-      final chunks = _chunks ??= chunksOf(
-        spec.resolve(spec.needsRegionDistricts ? await districtsOf(spec.regionId) : const []),
-        chunkSize,
-      );
+      final chunks = _chunks ??= await _chunksFor(_step);
       if (_chunk >= chunks.length) {
         _step++;
         _chunks = null;
@@ -272,9 +353,28 @@ class RingPager<T> {
         continue;
       }
       final want = pageSize - out.length;
-      final res = await fetch(chunks[_chunk], _cursor, want);
+      RingFetchResult<T>? res;
+      // Жавоб қайси чегара билан олинган бўлса, бўлак тугаганини шу чегара бўйича аниқлаймиз.
+      var asked = want;
+      if (_cursor == null) {
+        final planning = _planning;
+        if (planning != null) await planning;
+        final pre = _prefetched.remove((_step, _chunk));
+        final r = pre == null ? null : await pre.result;
+        if (pre != null && r != null) {
+          if (pre.limit <= want) {
+            // `fetch(.., pre.limit)` билан бир хил: тўлиқ бўлмаса — курсордан давом этилади.
+            res = r;
+            asked = pre.limit;
+          } else if (r.rawCount < want) {
+            // Бўлак бутунлай маълум ва саҳифага сиғади — `fetch(.., want)` ҳам айнан шуни қайтарарди.
+            res = r;
+          }
+        }
+      }
+      res ??= await fetch(chunks[_chunk], _cursor, want);
       out.addAll(res.items.map((i) => RingItem<T>(i, spec.ring)));
-      if (res.rawCount < want) {
+      if (res.rawCount < asked) {
         _chunk++;
         _cursor = null;
         // Охирги бўлак тугади — ҳалқани дарҳол ёпамиз ([currentRing]/[hasMore] аниқ бўлсин; ҳалқа ичидаги
@@ -283,6 +383,11 @@ class RingPager<T> {
           _step++;
           _chunks = null;
           _chunk = 0;
+        }
+        // Сийрак: шу чақириқда яна бўлак керак — кейингиларини параллел сўраймиз.
+        if (lookahead > 0 && keepGoing()) {
+          final left = pageSize - out.length;
+          _planning = _prefetchAhead(left < prefetchLimit ? left : prefetchLimit);
         }
       } else {
         _cursor = res.cursor;

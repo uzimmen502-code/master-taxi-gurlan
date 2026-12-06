@@ -544,11 +544,13 @@ class _AddRealtyListingScreenState extends State<AddRealtyListingScreen> {
 
   /// «Сақланган уйлар» — рўйхатдан танлаш, пин қайта қўйилмайди.
   Future<void> _pickSavedPlace() async {
+    // Оқим варақ очилишида бир марта (аудит M10): варақ builder'и қайта қурилганда тинглагич қайта очилмасин.
+    final saved = _repo.watchSavedPlaces();
     final place = await showModalBottomSheet<RealtySavedPlace>(
       context: context,
       builder: (sheetCtx) => SafeArea(
         child: StreamBuilder<List<RealtySavedPlace>>(
-          stream: _repo.watchSavedPlaces(),
+          stream: saved,
           builder: (context, snap) {
             final places = snap.data ?? const <RealtySavedPlace>[];
             if (places.isEmpty) {

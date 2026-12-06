@@ -43,6 +43,10 @@ class RealtyMapScreen extends StatefulWidget {
 
 class _RealtyMapScreenState extends State<RealtyMapScreen> {
   final _repo = RealtyRepository();
+
+  /// Оқим бир марта яратилади (аудит M10, 2026-12-07): `build()` ичида яратилса ҳар қайта қурилишда тинглагич қайта очиларди.
+  late final Stream<int> _unlocksLeft = _repo.watchUnlocksLeft();
+  late final Stream<Set<String>> _unlockedIds = _repo.watchUnlockedIds();
   late final RealtyListingSource _source = widget.source ?? FirestoreRealtyListingSource();
   final _mapKey = GlobalKey<RealtyMapViewState>();
   final _searchCtrl = TextEditingController();
@@ -187,7 +191,7 @@ class _RealtyMapScreenState extends State<RealtyMapScreen> {
       appBar: AppBar(
         title: Text(context.tr('realty_map_title')),
         actions: [
-          _UnlocksLeftChip(stream: _repo.watchUnlocksLeft()),
+          _UnlocksLeftChip(stream: _unlocksLeft),
           RealtyAddButton(onTap: _openAdd),
         ],
       ),
@@ -206,7 +210,7 @@ class _RealtyMapScreenState extends State<RealtyMapScreen> {
           const RealtyMapLegend(),
           Expanded(
             child: StreamBuilder<Set<String>>(
-              stream: _repo.watchUnlockedIds(),
+              stream: _unlockedIds,
               builder: (context, unlockedSnap) {
                 final unlocked = unlockedSnap.data ?? const <String>{};
                 return StreamBuilder<List<RealtyListing>>(

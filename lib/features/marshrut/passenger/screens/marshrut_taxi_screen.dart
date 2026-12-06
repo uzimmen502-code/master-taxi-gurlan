@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../../core/geo/geo_context.dart';
 import '../../../../core/l10n/l10n_extension.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../core/utils/user_error.dart';
@@ -1012,7 +1013,8 @@ class _SearchPanel extends StatelessWidget {
             const SizedBox(height: 8),
             MarshrutDirectionChips(
               recentRoutes: recentRoutes,
-              popularRoutes: MarshrutPopularRoutes.routes,
+              // Тезкор йўналишлар фаол ҳудудга қараб (аудит M5): Гурландан бошқа ҳудудда — фақат ўз тарихи.
+              popularRoutes: MarshrutPopularRoutes.forDistrict(GeoContext.active.districtId),
               activeFrom: fromMfy.isEmpty ? null : fromMfy,
               activeTo: toMfy.isEmpty ? null : toMfy,
               onRouteSelected: onRouteSelected,

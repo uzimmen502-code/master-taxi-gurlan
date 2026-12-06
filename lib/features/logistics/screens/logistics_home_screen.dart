@@ -27,6 +27,10 @@ class LogisticsHomeScreen extends StatefulWidget {
 class _LogisticsHomeScreenState extends State<LogisticsHomeScreen> {
   late final LogisticsRepository _repo = widget.repository ?? LogisticsRepository();
 
+  /// Оқим бир марта яратилади (аудит M10, 2026-12-07): `build()` ичида яратилса ҳар қайта қурилишда эски тинглагич
+  /// ёпилиб янгиси очиларди (қайта ўқиш).
+  late final Stream<List<LogisticsOrder>> _orders = _repo.myOrders(widget.ownerId);
+
   @override
   Widget build(BuildContext context) {
     final c = context.ava;
@@ -67,7 +71,7 @@ class _LogisticsHomeScreenState extends State<LogisticsHomeScreen> {
             ),
             Expanded(
               child: StreamBuilder<List<LogisticsOrder>>(
-                stream: _repo.myOrders(widget.ownerId),
+                stream: _orders,
                 builder: (context, snap) {
                   if (snap.connectionState == ConnectionState.waiting) {
                     return const Center(child: CircularProgressIndicator());

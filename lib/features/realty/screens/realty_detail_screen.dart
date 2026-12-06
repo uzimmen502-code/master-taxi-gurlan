@@ -43,6 +43,9 @@ class RealtyDetailScreen extends StatefulWidget {
 class _RealtyDetailScreenState extends State<RealtyDetailScreen> {
   late final RealtyRepository _repo = widget.repository ?? RealtyRepository();
 
+  /// Оқим бир марта яратилади (аудит M10, 2026-12-07): `build()` ичида яратилса ҳар қайта қурилишда тинглагич қайта очиларди.
+  late final Stream<int> _unlocksLeft = _repo.watchUnlocksLeft();
+
   RealtyDetail? _detail;
   bool _loading = true;
   bool _unlocking = false;
@@ -288,7 +291,7 @@ class _RealtyDetailScreenState extends State<RealtyDetailScreen> {
               label: Text(context.tr('realty_open_on_map')),
             )
           else
-            _LockedPanel(unlocksLeft: _repo.watchUnlocksLeft()),
+            _LockedPanel(unlocksLeft: _unlocksLeft),
           ContentComplaintButton.realty(listing: r, ownerKeyLoader: _repo.myOwnerKey),
         ],
       ),

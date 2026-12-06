@@ -83,6 +83,7 @@ import 'service_config_admin_screen.dart';
 import 'splash_taglines_screen.dart';
 import 'users_devices_screen.dart';
 import 'device_approvals_screen.dart';
+import '../../ops_report/ops_cost_report_admin_section.dart';
 
 /// Admin Web Panel — асосий навигaция (sidebar + контент).
 ///
@@ -574,6 +575,15 @@ class _AdminShellState extends State<AdminShell> {
       description: 'Чеги ва чиқим лимитлари',
       access: _SectionAccess.superOnly,
     ),
+    // AVA SYSTEM GUARD 3.3 «минимал Guard» (эга 2026-12-06): кунлик ресурс сарфи ва ойлик харажат.
+    // Сервер `getOpsCostReport` — admin/superadmin (dispatcher ЭМАС), шунинг учун `users`.
+    _AdminSection(
+      group: 'Фойдаланувчилар ва созламалар',
+      label: 'Харажатлар ҳисоботи',
+      icon: Icons.query_stats,
+      description: 'Кунлик ресурс сарфи (меъёр билан), ойлик харажат ва бюджет',
+      access: _SectionAccess.users,
+    ),
 
     // ── Молия ───────────────────────────────────────────────────────
     _AdminSection(
@@ -845,6 +855,9 @@ class _AdminShellState extends State<AdminShell> {
     }
     if (section.label == 'Аномалия созламалари') {
       return const AnomalySettingsScreen();
+    }
+    if (section.label == 'Харажатлар ҳисоботи') {
+      return const OpsCostReportAdminSection();
     }
     if (section.label == 'Маҳсулoтлaр') {
       return const ProductsManagerScreen();

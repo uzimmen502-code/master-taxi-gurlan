@@ -2,6 +2,8 @@
  * storage.rules — `tv_clips/{ownerPhone}/{fileName}` (аудит 2026-12-07): ёзиш фақат ўз телефон папкасига
  * (12/9 рақамли алиас), видео `video/*` < 400MB, постер `image/*` < 8MB; ўчириш — эга ёки админ;
  * ўқиш — ҳаммага (лента). Аввал ҳар қандай кирган фойдаланувчи бегона папкага ёзиб/ўчирарди.
+ * Шу файлда яна (ўша тешик): `tv_profile/`, `tv_shop/` (эга папкаси, image/* < 8MB) ва
+ * `circles/{id}/album/` (давра аъзоси; ўчириш — аъзо ёки админ).
  *
  *   firebase emulators:exec --config <cfg> --only firestore,storage \
  *     --project demo-storage-tv-clips "node functions/test/storage_tv_clips_rules.test.js"
@@ -76,6 +78,53 @@ async function main() {
     await assertFails(unauth().ref(CLIP).delete());
     await assertSucceeds(as(OWNER).ref(CLIP).delete());
     await assertSucceeds(as(ADMIN).ref(POSTER).delete());
+  });
+
+  // ── tv_profile / tv_shop (аудит 2026-12-07): эга папкаси, image/* < 8MB; ўчириш — эга ёки админ ──
+  for (const root of ['tv_profile', 'tv_shop']) {
+    await check(`${root}: эга ўз папкасига расм ёзади (9 рақамли алиас ҳам); бегона/аноним/кирмаган — рад; видео/катта — рад`, async () => {
+      await assertSucceeds(put(as(OWNER), `${root}/${OWNER}/a.jpg`, 'image/jpeg'));
+      await assertSucceeds(put(as(OWNER), `${root}/${OWNER.slice(3)}/b.jpg`, 'image/jpeg'));
+      await assertFails(put(as(OTHER), `${root}/${OWNER}/evil.jpg`, 'image/jpeg'));
+      await assertFails(put(anonSession(), `${root}/${OWNER}/evil.jpg`, 'image/jpeg'));
+      await assertFails(put(unauth(), `${root}/${OWNER}/evil.jpg`, 'image/jpeg'));
+      await assertFails(put(as(OWNER), `${root}/${OWNER}/v.mp4`, 'video/mp4'));
+      await assertFails(put(as(OWNER), `${root}/${OWNER}/big.jpg`, 'image/jpeg', 8 * 1024 * 1024));
+    });
+    await check(`${root}: ўчириш — бегона/аноним рад; эга ва админ ўтади; ўқиш ҳаммага`, async () => {
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        await ctx.storage().ref(`${root}/${OWNER}/d1.jpg`).put(new Uint8Array(8), { contentType: 'image/jpeg' });
+        await ctx.storage().ref(`${root}/${OWNER}/d2.jpg`).put(new Uint8Array(8), { contentType: 'image/jpeg' });
+      });
+      await assertSucceeds(unauth().ref(`${root}/${OWNER}/d1.jpg`).getDownloadURL());
+      await assertFails(as(OTHER).ref(`${root}/${OWNER}/d1.jpg`).delete());
+      await assertFails(anonSession().ref(`${root}/${OWNER}/d1.jpg`).delete());
+      await assertSucceeds(as(OWNER).ref(`${root}/${OWNER}/d1.jpg`).delete());
+      await assertSucceeds(as(ADMIN).ref(`${root}/${OWNER}/d2.jpg`).delete());
+    });
+  }
+
+  // ── circles/{id}/album (аудит 2026-12-07): ёзиш/ўчириш — давра аъзоси; ўчириш — админ ҳам ──
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().doc(`circles/c1/members/${OWNER}`).set({ userId: OWNER });
+    await ctx.storage().ref('circles/c1/album/x1.jpg').put(new Uint8Array(8), { contentType: 'image/jpeg' });
+    await ctx.storage().ref('circles/c1/album/x2.jpg').put(new Uint8Array(8), { contentType: 'image/jpeg' });
+  });
+  await check('circles album: аъзо .jpg ёзади; аъзо бўлмаган, аноним, кирмаган — рад; .jpg эмас ёки катта — рад', async () => {
+    await assertSucceeds(put(as(OWNER), 'circles/c1/album/1_a.jpg', 'image/jpeg'));
+    await assertFails(put(as(OTHER), 'circles/c1/album/evil.jpg', 'image/jpeg'));
+    await assertFails(put(anonSession(), 'circles/c1/album/evil.jpg', 'image/jpeg'));
+    await assertFails(put(unauth(), 'circles/c1/album/evil.jpg', 'image/jpeg'));
+    await assertFails(put(as(OWNER), 'circles/c1/album/a.png', 'image/png'));
+    await assertFails(put(as(OWNER), 'circles/c1/album/big.jpg', 'image/jpeg', 8 * 1024 * 1024));
+    await assertFails(put(as(OWNER), 'circles/c2/album/other.jpg', 'image/jpeg')); // бошқа давра
+  });
+  await check('circles album: ўчириш — аъзо бўлмаган ва аноним рад; аъзо ва админ ўтади; ўқиш ҳаммага', async () => {
+    await assertSucceeds(unauth().ref('circles/c1/album/x1.jpg').getDownloadURL());
+    await assertFails(as(OTHER).ref('circles/c1/album/x1.jpg').delete());
+    await assertFails(anonSession().ref('circles/c1/album/x1.jpg').delete());
+    await assertSucceeds(as(OWNER).ref('circles/c1/album/x1.jpg').delete());
+    await assertSucceeds(as(ADMIN).ref('circles/c1/album/x2.jpg').delete());
   });
 
   await env.cleanup();

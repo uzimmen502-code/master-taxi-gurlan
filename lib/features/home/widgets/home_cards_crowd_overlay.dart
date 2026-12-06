@@ -20,16 +20,16 @@ import 'package:flutter/scheduler.dart';
 /// қатордан сумка билан қайтади (гапирмайди — гаплар фақат Супермаркет қаторидагилардан); пастдан
 /// қайтаётганларнинг ~15 % и йўлда тепага чиқиб олиб, қайтишни Супермаркет қаторида тугатади. Пастки карточка
 /// бўлмаса (фақат Супермаркет) — ҳеч ким тушмайди. Қолган 70 % аввалгидек (ўша уруғ, ўша ҳаракат).
-/// Эга 2026-12-06 («исм билан чақириш»): Супермаркет қаторида сумка билан кетма-кет қайтаётган уч киши
-/// фойдаланувчини исми билан чақиради — 0,0 с олдиндаги, 0,5 с орқасидаги, 1,0 с ундан кейингиси
-/// ([callTexts]); ҳар гап ўша одамнинг тепасида пуфакда, у билан бирга юради; кейинги гап чиққанда олдингиси
-/// хиралашиб йўқолади; гапираётган одам фойдаланувчига юзланади (олддан кўриниш).
-/// Эга 2026-12-06 («очилгандан 1 сониядан кейин», «алмашиниб чиқсин»): исм бўлса — биринчи чақириш қатлам
-/// кўрингандан 1 с кейин ([_talkFirst]); кейин навбатма-навбат: чақириш тугагач 2 с ([_talkGap]) → битта оддий гап
-/// (7 тасидан навбатдагиси, тартиб билан) → у тугагач 2 с → чақириш … ([_TalkPlan]). Мос уч киши / гапирувчи шу
-/// пайтда бўлмаса — биринчи мос пайтда. Шунинг учун саҳна «давом этаётган» ҳолатдан бошланади ([_sceneOrigin]:
-/// Супермаркет қаторида югураётганлар ҳам, сумка билан қайтаётганлар ҳам бор). Исм бўш ёки жинс номаълум —
-/// чақириш йўқ, оддий гаплар аввалгидек (ҳар гуруҳда 7 та).
+/// Эга 2026-12-06 («исм билан чақириш»): Супермаркет қаторида бир томонга кетма-кет юраётган уч киши (сумка билан
+/// қайтаётганлар ёки югурувчилар) фойдаланувчини исми билан чақиради — 0,0 с олдиндаги, 0,5 с орқасидаги, 1,0 с
+/// ундан кейингиси ([callTexts]); ҳар гап ўша одамнинг тепасида пуфакда, у билан бирга юради; кейинги гап чиққанда
+/// олдингиси хиралашиб йўқолади; гапираётган одам фойдаланувчига юзланади (олддан кўриниш).
+/// Эга 2026-12-06 («очилгандан 1 сониядан кейин», «алмашиниб чиқсин», «ким кутиб ўтиради»): исм бўлса — биринчи
+/// чақириш қатлам кўрингандан 1 с кейин ([_talkFirst]); кейин навбатма-навбат: чақириш тугагач 2 с ([_talkGap]) →
+/// битта оддий гап (7 тасидан навбатдагиси, тартиб билан) → у тугагач 2 с → чақириш … ([_TalkPlan]). Чақириш
+/// навбатида мос уч киши бўлмаса — кутилмайди, шу навбатда кейинги оддий гап. Саҳна «давом этаётган» ҳолатдан
+/// бошланади ([_sceneOrigin]: Супермаркет қаторида югураётганлар ҳам, сумка билан қайтаётганлар ҳам бор). Исм бўш
+/// ёки жинс номаълум — чақириш йўқ, оддий гаплар аввалгидек (ҳар гуруҳда 7 та).
 /// Карточкалар ўзгармайди (дизайн, расм, матн, босиш): қатлам [IgnorePointer]. «Ҳаракатни камайтириш» ёқилган —
 /// анимация йўқ; экрандан скролл билан чиққанда ёки [TickerMode] ўчганда (бошқа таб) — тўхтайди, қайтганда шу
 /// жойидан давом этади; янги қатлам — яна бошидан (чақириш 1 с да).
@@ -280,16 +280,20 @@ const _callLen = 2 * _callStep + _callLast + _callFade; // бутун кетма
 
 // Эга 2026-12-06 — навбатма-навбат режа ([_TalkPlan]).
 const _talkFirst = 1.0; // биринчи чақириш — қатлам кўрингандан 1 с кейин
-const _talkGap = 2.0; // чақириш тугагач оддий гапгача ва оддий гап тугагач чақиришгача
-const _talkScan = 0.05; // мос уч киши / гапирувчи шу пайтда бўлмаса — шу қадам билан кейинги пайтлар текширилади
-// Техник чегара: 120 с ичида топилмаса (жуда тор экран) — чақириш ўрнига оддий гап, гапирувчи йўқ бўлса — ўртада.
-const _talkTries = 2400;
+const _talkGap = 2.0; // ҳар бири (чақириш ёки оддий гап) олдингиси тугагач шунча вақтдан кейин — кутилмайди
+// Чақириш навбатида мос уч киши шу вақт ичида пайдо бўлса — чақириш шу пайтда (оралиқ ≤ 2 × [_talkGap] = 4 с), акс
+// ҳолда навбат пайтида оддий гап (режа олдиндан ҳисобланади — ҳеч қачон кутиб турилмайди).
+const _callPatience = _talkGap;
+const _talkScan = 0.05; // шу қадам билан текширилади
 const _sceneFrom = 2 * _groupPeriod + 1; // саҳна бошланиши шу пайтдан қидирилади (2-гуруҳ югуради, олдингилари қайтади)
 const _sceneSpan = 8 * _groupPeriod; // номзодлар оралиғи (176 с)
-const _sceneWindow = 120.0; // номзод шу биринчи 2 дақиқадаги энг узун кутиш бўйича баҳоланади
-const _sceneRes = 0.1; // номзод баҳолаш жадвали қадами (с)
+const _sceneWindow = 120.0; // номзод шу биринчи 2 дақиқадаги чақиришлар сони бўйича баҳоланади
+const _sceneRes = 0.1; // номзодлар қадами (с)
 
-const _callMinGap = 18.0, _callMaxGap = 90.0; // уч киши орасидаги масофа (px) — ким гапиргани аниқ кўринсин
+// Уч киши орасидаги масофа (px) пуфак кейингисига ўтаётганда: гаплар навбат билан чиқади (олдингиси 0,25 с да
+// эрийди, янгиси устида), пуфак думи ҳар доим ўз одамининг боши устида ва у юзланган — бошлар 10 px оралиқда ҳам
+// ажралади; 90 px дан узоқлари — бир гуруҳ эмас.
+const _callMinGap = 10.0, _callMaxGap = 90.0;
 const _callEdge = 14.0; // гапираётган одам карточка четидан шунча ичкарида
 const _callInk = Color(0xFF15803D); // оддий гаплар ранги
 const _nameMax = 14;
@@ -439,6 +443,9 @@ class _Group {
       : p.xClimb - math.max(0.0, t - p.tClimb - _climbDur) * p.vRet;
   bool isReturning(_Person p, double t, double w) => t >= p.tRet && retX(p, t, w) > -30;
 
+  /// Супермаркет қаторидаги x: [dir] −1 — сумка билан қайтиш, +1 — югуриш (тушгунча).
+  double rowX(_Person p, double t, double w, int dir) => dir < 0 ? retX(p, t, w) : -25 + (t - p.delay) * p.vRun;
+
   /// [p] нинг [t] (гуруҳ бошидан) вақтдаги ҳолати [s] га; `false` — кўринмайди. Бир вақтда фақат битта ҳолат
   /// (қайтиш доим чиқиб кетгандан кейин).
   bool locate(_Person p, double t, double w, _Spot s) {
@@ -486,28 +493,39 @@ class _Group {
 
 // ─── Исм билан чақириш режаси (эга 2026-12-06) ───────────────────────────────
 
-/// Навбатма-навбат режадаги воқеа (вақтлар — умумий painter вақти, с): чақириш — [group] гуруҳининг [speakers] и
-/// (олдиндаги, орқасидаги, ундан кейинги; `people` индекси) ёки оддий гап — [n]-гап (0..6), [x] — гапирувчи.
+/// Навбатма-навбат режадаги воқеа (вақтлар — умумий painter вақти, с): чақириш — [speakers] (олдиндаги, орқасидаги,
+/// ундан кейинги; (гуруҳ, `people` индекси)), [dir] — улар юраётган томон (+1 — югурувчилар чапдан ўнгга, −1 — сумка
+/// билан қайтаётганлар ўнгдан чапга) ёки оддий гап — [n]-гап (0..6), [x] — гапирувчи.
 class _Talk {
-  _Talk.call(this.at, this.group, this.speakers)
+  _Talk.call(this.at, this.dir, this.speakers)
       : n = -1,
         x = 0;
   _Talk.phrase(this.at, this.n, this.x)
-      : group = -1,
+      : dir = 0,
         speakers = const [];
 
   final double at, x;
-  final int group, n;
-  final List<int> speakers;
+  final int dir, n;
+  final List<(int, int)> speakers;
 
   bool get isCall => n < 0;
   double get end => at + (isCall ? _callLen : _phraseLife);
+
+  /// [k]-гуруҳнинг [i]-одами нечанчи гапни айтади (−1 — гапирмайди).
+  int lineOf(int k, int i) {
+    for (var j = 0; j < speakers.length; j++) {
+      if (speakers[j].$1 == k && speakers[j].$2 == i) return j;
+    }
+    return -1;
+  }
 }
 
-/// Эга 2026-12-06 («алмашиниб чиқсин»): чақириш → [_talkGap] → битта оддий гап (тартиб билан, 7 тадан кейин яна
-/// 1-си) → [_talkGap] → чақириш … Биринчи чақириш [first] да. Мос уч киши ([trioAt]) / гапирувчи ([speakerAt]) шу
-/// пайтда бўлмаса — [_talkScan] қадам билан биринчи мос пайтда. Натижа фақат вақтга боғлиқ (детерминистик):
-/// қатлам тўхтаб қайта ёқилса — ўша жойидан давом этади; янги қатлам (вақт бошидан) — ўша режа қайта ҳисобланади.
+/// Эга 2026-12-06 («алмашиниб чиқсин», «ким кутиб ўтиради»): ҳар бири олдингиси тугагач [_talkGap] да бошланади —
+/// чақириш → оддий гап (тартиб билан, 7 тадан кейин яна 1-си) → чақириш … Чақириш навбатида мос уч киши ([trioAt])
+/// навбатдан кейин [_callPatience] ичида пайдо бўлса — чақириш ўша пайтда (оралиқ ≤ 4 с), бўлмаса — навбат пайтида
+/// кейинги оддий гап, чақириш кейинги навбатда яна синаб кўрилади. Биринчи навбат [first] да. Натижа фақат вақтга
+/// боғлиқ (детерминистик, олдиндан ҳисобланади): қатлам тўхтаб қайта ёқилса — ўша жойидан давом этади; янги қатлам
+/// (вақт бошидан) — ўша режа қайта ҳисобланади.
 class _TalkPlan {
   _TalkPlan(this.w, this.lower, this.first);
 
@@ -517,6 +535,7 @@ class _TalkPlan {
   final _ev = <_Talk>[];
   final _groups = <int, _Group>{};
   final _spot = _Spot();
+  final _pose = _Pose();
   int _n = 0; // кейинги оддий гап
   bool _cut = false; // эски воқеалар унутилган
 
@@ -562,49 +581,86 @@ class _TalkPlan {
 
   _Talk _next() {
     final prev = _ev.isEmpty ? null : _ev.last;
-    final from = prev == null ? first : prev.end + _talkGap;
+    final s = prev == null ? first : prev.end + _talkGap;
     if (prev == null || !prev.isCall) {
-      for (var i = 0; i < _talkTries; i++) {
-        final s = from + i * _talkScan;
-        final c = trioAt(s);
-        if (c != null) return _Talk.call(s, c.$1, c.$2);
+      for (var i = 0; i * _talkScan <= _callPatience + 1e-9; i++) {
+        final c = trioAt(s + i * _talkScan);
+        if (c != null) return _Talk.call(s + i * _talkScan, c.$1, c.$2);
       }
+      // Мос уч киши йўқ — кутилмайди: шу навбатда оддий гап.
     }
     final n = _n;
     _n = (_n + 1) % _phraseSlots;
-    for (var i = 0; i < _talkTries; i++) {
-      final s = from + i * _talkScan;
-      final x = speakerAt(s, n);
-      if (x != null) return _Talk.phrase(s, n, x);
-    }
-    return _Talk.phrase(from, n, w / 2);
+    return _Talk.phrase(s, n, speakerAt(s, n) ?? w / 2);
   }
 
-  /// [s] пайтида Супермаркет қаторида сумка билан қайтаётган, ёнма-ён (ораларида бошқа одам йўқ — painter чизадиган
-  /// ҳамма гуруҳлар ҳисобга олинади) бир гуруҳдаги уч киши: (гуруҳ, индекслар); [_trioHolds] қоидалари.
-  /// Биринчиси — юриш томонида (чапда) олдиндагиси.
-  (int, List<int>)? trioAt(double s) {
+  /// [s] пайтида Супермаркет қаторида бир томонга юраётган (югурувчилар ёки сумка билан қайтаётганлар), ёнма-ён
+  /// (ораларида шу қатордаги бошқа ҳеч ким йўқ — тушаётган / чиқаётганлар ҳам, painter чизадиган ҳамма гуруҳлар) уч
+  /// киши: (томон, [олдиндаги, орқасидаги, ундан кейинги]); [_trioHolds] қоидалари. Иккала хили бўлса —
+  /// қайтаётганлар (секин юради, пуфак осон ўқилади).
+  (int, List<(int, int)>)? trioAt(double s) {
     final kNow = (s / _groupPeriod).floor();
-    final row = <(double, int, int)>[]; // (x, гуруҳ, индекс; −1 — пастдан чиққан: гапирмайди)
+    final row = <(double, int, int, int)>[]; // (x, гуруҳ, индекс, томон: +1, −1; 0 — тушяпти / чиқяпти)
     for (var k = math.max(0, kNow - 2); k <= kNow; k++) {
       final g = _g(k), lt = s - g.start;
       for (var i = 0; i < g.people.length; i++) {
         final p = g.people[i];
         if (!g.locate(p, lt, w, _spot)) continue;
-        if ((_spot.act == _Act.walk && !_spot.low) || _spot.act == _Act.climb) {
-          row.add((_spot.x, k, p.descent == null ? i : -1));
+        if (_spot.act == _Act.descend) {
+          _descendPose(p, _spot.u, 0, 1, _pose); // x қаторлар баландлигига боғлиқ эмас
+          row.add((_pose.x, k, i, 0));
+        } else if (_spot.act == _Act.climb) {
+          row.add((_spot.x, k, i, 0));
+        } else if (!_spot.low) {
+          row.add((_spot.x, k, i, _spot.act == _Act.run ? 1 : -1));
         }
       }
     }
     row.sort((a, b) => a.$1.compareTo(b.$1));
+    (int, List<(int, int)>)? runners;
     for (var i = 0; i + 2 < row.length; i++) {
-      final k = row[i].$2;
-      if (row[i + 1].$2 != k || row[i + 2].$2 != k) continue;
-      final sp = [row[i].$3, row[i + 1].$3, row[i + 2].$3];
-      final g = _g(k);
-      if (sp.every((j) => j >= 0) && _trioHolds(g, sp, s - g.start, w)) return (k, sp);
+      final dir = row[i].$4;
+      if (dir == 0 || row[i + 1].$4 != dir || row[i + 2].$4 != dir) continue;
+      if (dir > 0 && runners != null) continue;
+      // Олдиндаги — юриш томонида: қайтаётганларда чапда, югурувчиларда ўнгда.
+      final sp = [for (var j = 0; j < 3; j++) (row[i + j].$2, row[i + j].$3)];
+      final trio = dir < 0 ? sp : sp.reversed.toList();
+      if (!_trioHolds(dir, trio, s)) continue;
+      if (dir < 0) return (dir, trio);
+      runners = (dir, trio);
     }
-    return null;
+    return runners;
+  }
+
+  /// Уч киши гаплари давомида: ҳар бири ўз гапи бошидан хиралашиб йўқолгунча Супермаркет қаторида, ўша ҳаракатда ва
+  /// карточка ичида ([_callEdge] — пуфак думи ўз одамининг устида қолади); пуфак кейингисига ўтаётганда (0,5–0,75 с
+  /// да 1–2-одам, 1,0–1,25 с да 2–3-одам) оралиқ [_callMinGap]…[_callMaxGap]; кетма-кетлик охиригача тартиби
+  /// сақланади (бири бошқасини қувиб ўтмайди).
+  bool _trioHolds(int dir, List<(int, int)> sp, double s) {
+    double x(int j, double t) {
+      final g = _g(sp[j].$1);
+      return g.rowX(g.people[sp[j].$2], t - g.start, w, dir);
+    }
+
+    double behind(int j, double t) => (x(j + 1, t) - x(j, t)) * -dir; // орқадагигача (юриш томонига тескари)
+    // Пуфак кейингисига ўтаётганда (иккаласи кўринадиган [_callFade]) — ким гапиргани ажралсин.
+    for (var j = 0; j < 2; j++) {
+      for (final t in [s + _lineStart(j + 1), s + _lineStart(j + 1) + _callFade]) {
+        final d = behind(j, t);
+        if (d < _callMinGap || d > _callMaxGap) return false;
+      }
+    }
+    final e = s + _callLen;
+    if (behind(0, e) <= 0 || behind(1, e) <= 0) return false;
+    final act = dir > 0 ? _Act.run : _Act.walk;
+    for (var j = 0; j < 3; j++) {
+      final g = _g(sp[j].$1), p = g.people[sp[j].$2];
+      for (final t in [s + _lineStart(j), s + _lineFade(j) + _callFade]) {
+        if (!g.locate(p, t - g.start, w, _spot) || _spot.act != act || _spot.low) return false;
+        if (_spot.x < _callEdge || _spot.x > w - _callEdge) return false;
+      }
+    }
+    return true;
   }
 
   /// [s] пайтида [n]-оддий гапни айтадиган, Супермаркет қаторида сумка билан қайтаётган одамнинг x и (карточка
@@ -642,46 +698,43 @@ class _TalkPlan {
 final _origins = <(double, bool), double>{};
 
 /// Эга 2026-12-06: қатлам кўринганда (иловада) саҳна шу пайтдан (умумий painter вақти) бошланади — «давом этаётган»:
-/// Супермаркет қаторида югураётганлар бор ва [_talkFirst] … +0,5 с ичида сумка билан қайтаётган мос уч киши бор
-/// (биринчи чақириш 1,0–1,5 с да). Мос уч киши ҳар доим ҳам бўлмайди (қайтаётганлар зич юради), шунинг учун
-/// [_sceneFrom] дан [_sceneSpan] ичидаги шундай номзодлардан биринчи [_sceneWindow] даги навбатларда (чақириш → 2 с →
-/// гап → 2 с → …) энг узун кутиш энг қисқа бўлгани олинади. Эни ва пастки карточка бўйича бир марта ҳисобланади
-/// (мос уч киши / гапирувчи бор пайтлар [_sceneRes] қадам билан бир марта текширилади, номзодлар шу жадвалдан
-/// баҳоланади); номзод йўқ бўлса (жуда тор экран) — [_sceneFrom].
+/// Супермаркет қаторида югураётганлар бор ва роппа-роса [_talkFirst] да мос уч киши бор (биринчи чақириш 1 с да).
+/// Шундай номзодлардан ([_sceneFrom] дан [_sceneSpan] ичида, [_sceneRes] қадам) биринчи чақириши сумка билан
+/// қайтаётганлардан бўлгани, улардан биринчи [_sceneWindow] да энг кўп чақириш бўладигани олинади (навбатлар
+/// [_TalkPlan._next] даги каби ҳисобланади; мос уч киши текшируви бир пайт учун бир марта). Эни ва пастки карточка
+/// бўйича бир марта; номзод йўқ бўлса (жуда тор экран) — [_sceneFrom].
 double _sceneOrigin(double w, bool lower) {
   if (_origins.length > 16) _origins.clear(); // ойна эни тез-тез ўзгарса (веб) — кеш ўсмайди
   return _origins.putIfAbsent((w, lower), () {
     final plan = _TalkPlan(w, lower, 0);
-    final n = ((_sceneSpan + _sceneWindow + 2 * _phraseLife) / _sceneRes).ceil();
-    // Ҳар пайтдан бошлаб мос уч киши / гапирувчи бор энг яқин пайт (индекс; `n` — йўқ).
-    final nextTrio = List<int>.filled(n + 1, n), nextTalk = List<int>.filled(n + 1, n);
-    for (var i = n - 1; i >= 0; i--) {
-      final s = _sceneFrom + i * _sceneRes;
-      nextTrio[i] = plan.trioAt(s) != null ? i : nextTrio[i + 1];
-      nextTalk[i] = plan.speakerAt(s, 0) != null ? i : nextTalk[i + 1];
-    }
-    int at(double s) => math.min(n, ((s - _sceneFrom) / _sceneRes - 1e-9).ceil());
+    final memo = <int, bool>{};
+    bool trio(double s) => memo.putIfAbsent((s * 1000).round(), () => plan.trioAt(s) != null);
     double? best;
-    var bestWait = double.infinity;
+    var bestScore = -1;
     for (var oi = 0; oi * _sceneRes < _sceneSpan; oi++) {
       final o = _sceneFrom + oi * _sceneRes;
-      final first = nextTrio[at(o + _talkFirst)];
-      if (first >= n || _sceneFrom + first * _sceneRes - o - _talkFirst > 0.5 || plan.runnersAt(o) == 0) continue;
-      var wait = 0.0, call = true, from = o + _talkFirst;
-      while (from < o + _sceneWindow) {
-        final j = (call ? nextTrio : nextTalk)[at(from)];
-        if (j >= n) {
-          wait = double.infinity;
-          break;
+      final opening = plan.trioAt(o + _talkFirst);
+      if (opening == null || plan.runnersAt(o) == 0) continue;
+      var calls = 0, call = true, s = o + _talkFirst;
+      while (s < o + _sceneWindow) {
+        double? at;
+        for (var i = 0; call && at == null && i * _talkScan <= _callPatience + 1e-9; i++) {
+          if (trio(s + i * _talkScan)) at = s + i * _talkScan;
         }
-        final s = _sceneFrom + j * _sceneRes;
-        wait = math.max(wait, s - from);
-        from = s + (call ? _callLen : _phraseLife) + _talkGap;
-        call = !call;
+        if (at != null) {
+          calls++;
+          s = at + _callLen + _talkGap;
+          call = false;
+        } else {
+          s = s + _phraseLife + _talkGap;
+          call = true;
+        }
       }
-      if (best == null || wait < bestWait) {
+      // Биринчи чақириш — иложи бўлса сумка билан қайтаётганлардан (секин юради — энг кўп кўриладиган пайт).
+      final score = calls + (opening.$1 < 0 ? 1000 : 0);
+      if (score > bestScore) {
         best = o;
-        bestWait = wait;
+        bestScore = score;
       }
     }
     return best ?? _sceneFrom;
@@ -722,25 +775,6 @@ bool _callFacing(int j, double u) => u >= _lineStart(j) && u < _lineFade(j) + _c
 
 /// Оддий [i]-гапнинг бошланиши (гуруҳ бошидан) — исм йўқ ҳолатдаги жадвал (ҳар гуруҳда 7 та).
 double _phraseStart(_Group g, int i) => g.retStart + 1.2 + i * _phraseGap;
-
-/// [s] (гуруҳ бошидан) пайтдан уч кишининг гаплари давомида: карточка ичида, тартиби ва оралиғи сақланади.
-bool _trioHolds(_Group g, List<int> sp, double s, double w) {
-  double x(int j, double t) => g.retX(g.people[sp[j]], t, w);
-  for (final t in [s, s + _lineStart(2)]) {
-    final a = x(1, t) - x(0, t), b = x(2, t) - x(1, t);
-    if (a < _callMinGap || a > _callMaxGap || b < _callMinGap || b > _callMaxGap) return false;
-  }
-  final e = s + _callLen;
-  if (!(x(0, e) < x(1, e) && x(1, e) < x(2, e))) return false;
-  for (var j = 0; j < 3; j++) {
-    final p = g.people[sp[j]];
-    for (final t in [s + _lineStart(j), s + _lineFade(j) + _callFade]) {
-      final xx = g.retX(p, t, w);
-      if (!g.isReturning(p, t, w) || xx < _callEdge || xx > w - _callEdge) return false;
-    }
-  }
-  return true;
-}
 
 /// Пуфак: гапираётганнинг боши тепасида ([sx] — унинг x, [headTop] — бошининг тепаси); экран четидан чиқмайди.
 Rect _bubbleRect(double sx, double headTop, double bw, double bh, double w) {
@@ -1093,7 +1127,7 @@ class _CrowdPainter extends CustomPainter {
     for (var k = math.max(0, kNow - 2); k <= kNow; k++) {
       final g = _group(k, w, lower);
       final lt = t - g.start;
-      final calling = talk != null && talk.isCall && talk.group == k;
+      final calling = talk != null && talk.isCall;
       final cu = calling ? t - talk.at : -1.0; // чақириш бошидан
       for (var i = 0; i < g.people.length; i++) {
         final p = g.people[i];
@@ -1101,10 +1135,16 @@ class _CrowdPainter extends CustomPainter {
         if (!g.locate(p, lt, w, s)) continue;
         switch (s.act) {
           case _Act.run:
-            // Чапдан ўнгга югуриш (Супермаркетга; тушганлар — пастки қаторда давом этади).
-            _drawPerson(canvas, p, x: s.x, base: s.low ? low : base, dir: 1, dist: s.dist, running: true);
+            final line = calling && talk.dir > 0 && !s.low ? talk.lineOf(k, i) : -1;
+            if (line >= 0 && _callFacing(line, cu)) {
+              // Эга 2026-12-06: чақираётган одам фойдаланувчига юзланган (югурувчи ҳам).
+              _drawFront(canvas, p, x: s.x, base: base, dist: s.dist, u: cu - _lineStart(line), running: true);
+            } else {
+              // Чапдан ўнгга югуриш (Супермаркетга; тушганлар — пастки қаторда давом этади).
+              _drawPerson(canvas, p, x: s.x, base: s.low ? low : base, dir: 1, dist: s.dist, running: true);
+            }
           case _Act.walk:
-            final line = calling && !s.low ? talk.speakers.indexOf(i) : -1;
+            final line = calling && talk.dir < 0 && !s.low ? talk.lineOf(k, i) : -1;
             if (line >= 0 && _callFacing(line, cu)) {
               // Эга 2026-12-06: чақираётган одам фойдаланувчига юзланган.
               _drawFront(canvas, p, x: s.x, base: base, dist: s.dist, u: cu - _lineStart(line));
@@ -1125,7 +1165,7 @@ class _CrowdPainter extends CustomPainter {
     }
     if (talk == null) return;
     if (talk.isCall) {
-      _drawCall(canvas, _group(talk.group, w, lower), talk, t, w);
+      _drawCall(canvas, talk, t, w, lower);
     } else if (talk.n < phrases.length) {
       _drawPhrase(canvas, phrases[talk.n], talk.x, (t - talk.at) / _phraseLife, w);
     }
@@ -1150,13 +1190,14 @@ class _CrowdPainter extends CustomPainter {
       });
 
   /// Эга 2026-12-06: уч гап пуфакда — ҳар бири ўз одамининг тепасида, у билан бирга юради; янгиси устида.
-  void _drawCall(Canvas canvas, _Group g, _Talk c, double t, double w) {
-    final u = t - c.at, lt = t - g.start;
+  void _drawCall(Canvas canvas, _Talk c, double t, double w, bool lower) {
+    final u = t - c.at;
     for (var j = 0; j < 3; j++) {
       final alpha = _callAlpha(j, u);
       if (alpha <= 0) continue;
-      final p = g.people[c.speakers[j]];
-      final sx = g.retX(p, lt, w);
+      final g = _group(c.speakers[j].$1, w, lower);
+      final p = g.people[c.speakers[j].$2];
+      final sx = g.rowX(p, t - g.start, w, c.dir);
       final tp = calls![j];
       final r = _bubbleRect(sx, _callHeadTop(p, base), tp.width + 2 * _bubblePadH, tp.height + 2 * _bubblePadV, w);
       final tx = _bubbleTailX(sx, r);
@@ -1357,13 +1398,13 @@ class _CrowdPainter extends CustomPainter {
   }
 
   /// Эга 2026-12-06: чақираётган одам — олддан кўриниш (фойдаланувчига юзланган): оёқлар ёнма-ён (жойида қадам),
-  /// чап қўл кўтарилиб силкинади, бошда соч, кўз ва очиқ оғиз; сумка — ўнг қўлида / ёнида. Ўлчам ва ранглар —
-  /// `_drawPerson` дагидек. [u] — гапи бошланганидан (с).
+  /// чап қўл кўтарилиб силкинади, бошда соч, кўз ва очиқ оғиз; сумка — ўнг қўлида / ёнида ([running] — югурувчи:
+  /// сумкасиз, ўнг қўли бўш). Ўлчам ва ранглар — `_drawPerson` дагидек. [u] — гапи бошланганидан (с).
   void _drawFront(Canvas canvas, _Person p,
-      {required double x, required double base, required double dist, required double u}) {
+      {required double x, required double base, required double dist, required double u, bool running = false}) {
     final h = p.h;
     final legLen = 0.40 * h, torso = 0.30 * h, headR = 0.14 * h, armLen = 0.30 * h * 1.1;
-    final ph = dist / p.strideWalk * math.pi;
+    final ph = dist / (running ? p.strideRun : p.strideWalk) * math.pi;
     final hip = Offset(x, base - legLen - math.sin(ph).abs() * 0.5 * p.sc);
     final sh = hip - Offset(0, torso);
     final legPaint = Paint()
@@ -1386,7 +1427,9 @@ class _CrowdPainter extends CustomPainter {
     // Ўнг қўл ва сумка (гавдадан олдин — қўл гавда ортидан чиқади).
     final shR = sh + Offset(0.10 * h, 0.02 * h);
     final Offset handR;
-    if (p.bag == 0) {
+    if (running) {
+      handR = shR + Offset(0.14 * h, armLen * 0.9);
+    } else if (p.bag == 0) {
       handR = shR + Offset(0.10 * h, armLen * 0.95);
       final bw = 0.30 * h;
       canvas
@@ -1657,9 +1700,17 @@ typedef HomeCrowdCallLine = ({
   bool front,
 });
 
-/// [HomeCrowdCallProbe.talk] натижаси: `kind` — `call` / `phrase`; `at` / `end` — умумий вақт; чақириш — `group`,
-/// `speakers`; оддий гап — `phrase` (0..6), `x` (гапирувчи).
-typedef HomeCrowdTalk = ({String kind, double at, double end, int group, List<int> speakers, int phrase, double x});
+/// [HomeCrowdCallProbe.talk] натижаси: `kind` — `call` / `phrase`; `at` / `end` — умумий вақт; чақириш — `dir`
+/// (+1 югурувчилар, −1 сумка билан қайтаётганлар), `speakers` — (гуруҳ, индекс); оддий гап — `phrase` (0..6), `x`.
+typedef HomeCrowdTalk = ({
+  String kind,
+  double at,
+  double end,
+  int dir,
+  List<(int, int)> speakers,
+  int phrase,
+  double x,
+});
 
 /// Тест учун (эга 2026-12-06): исм билан чақириш ва оддий гаплар режаси — painter билан ЎША ҳисоб. Вақтлар — умумий
 /// painter вақти (с); [origin] — қатлам кўринган пайт ([debugTimeOffset] `null` — иловадагидек, [_sceneOrigin]).
@@ -1682,12 +1733,16 @@ class HomeCrowdCallProbe {
   final _groups = <int, _Group>{};
 
   static const step = _callStep, fade = _callFade, length = _callLen, first = _talkFirst, gap = _talkGap;
-  static const scan = _talkScan, phraseLife = _phraseLife, phraseGap = _phraseGap, groupPeriod = _groupPeriod;
+  static const phraseLife = _phraseLife, phraseGap = _phraseGap, groupPeriod = _groupPeriod;
+  static const minGap = _callMinGap, maxGap = _callMaxGap, edge = _callEdge;
 
   _Group _g(int k) => _groups.putIfAbsent(k, () => _Group(k, width, lowerCard));
 
-  /// Биринчи чақириш режалаштирилган энг эрта пайт.
+  /// Биринчи навбат пайти.
   double get firstCallFrom => _plan.first;
+
+  /// [t] пайтида мос уч киши борми (чақириш навбати шу пайтда бўлса — чақириш бўлади).
+  bool trioAt(double t) => _plan.trioAt(t) != null;
 
   /// Исм бўлганда: [until] гача бошланган чақириш ва оддий гаплар (вақт тартибида).
   List<HomeCrowdTalk> talk(double until) => [
@@ -1696,7 +1751,7 @@ class HomeCrowdCallProbe {
             kind: e.isCall ? 'call' : 'phrase',
             at: e.at,
             end: e.end,
-            group: e.group,
+            dir: e.dir,
             speakers: e.speakers,
             phrase: e.n,
             x: e.x,
@@ -1704,9 +1759,9 @@ class HomeCrowdCallProbe {
       ];
 
   /// [until] гача бошланган чақиришлар.
-  List<({int group, double at, List<int> speakers})> calls(double until) => [
+  List<({double at, int dir, List<(int, int)> speakers})> calls(double until) => [
         for (final e in talk(until))
-          if (e.kind == 'call') (group: e.group, at: e.at, speakers: e.speakers),
+          if (e.kind == 'call') (at: e.at, dir: e.dir, speakers: e.speakers),
       ];
 
   /// [t] пайтида кўринадиган чақириш гаплари (пуфак ўлчами — [bubbleWidth] × [bubbleHeight]).
@@ -1714,17 +1769,18 @@ class HomeCrowdCallProbe {
     final c = _plan.at(t);
     if (c == null || !c.isCall) return const [];
     final out = <HomeCrowdCallLine>[];
-    final g = _g(c.group), lt = t - g.start, u = t - c.at;
+    final u = t - c.at;
     for (var j = 0; j < 3; j++) {
       final alpha = _callAlpha(j, u);
       if (alpha <= 0) continue;
-      final p = g.people[c.speakers[j]];
-      final sx = g.retX(p, lt, width), headTop = _callHeadTop(p, top);
+      final (k, i) = c.speakers[j];
+      final g = _g(k), p = g.people[i];
+      final sx = g.rowX(p, t - g.start, width, c.dir), headTop = _callHeadTop(p, top);
       final r = _bubbleRect(sx, headTop, bubbleWidth, bubbleHeight, width);
       out.add((
-        group: c.group,
+        group: k,
         line: j,
-        person: c.speakers[j],
+        person: i,
         alpha: alpha,
         speakerX: sx,
         headTop: headTop,

@@ -166,19 +166,24 @@ void main() {
   // Эга 2026-12-06 («очилгандан 1 сониядан кейин», «алмашиниб чиқсин»): қатлам очилади, вақт юради — 1,2 с: 1-гап
   // олдиндагида; 1,7 с: 2-гап орқасидагида (1-гап хиралашяпти); 3,0 с: 3-гап ундан кейингисида; кейин чақиришдан
   // 2 с ўтиб — битта оддий гап (кейинги чақиригача). Эркак ва аёл варианти — ҳар бири янги очилган қатлам.
+  // Эга 2026-12-06 («ким кутиб ўтиради»): мос уч киши югурувчилардан ҳам — эркак вариантида биринчи шундай
+  // чақиришнинг 2-гапи (5-кадр).
   testWidgets('исм билан чақириш: Алишер (эркак) / Малика (аёл), очилгандан кейин, 375 dp', (t) async {
     final pr = HomeCrowdCallProbe(width: _width - 2 * _pad);
-    final talk = pr.talk(pr.origin + 30);
+    final talk = pr.talk(pr.origin + 3600);
     expect(talk.first.kind, 'call');
     expect(talk[1].kind, 'phrase');
     final phraseAt = talk[1].at - pr.origin + 2.0; // оддий гап кўтарилмоқда
-    final p = phraseAt.toStringAsFixed(1);
+    final runnersAt =
+        talk.firstWhere((e) => e.kind == 'call' && e.dir > 0 && e.at - pr.origin > phraseAt).at - pr.origin + 0.7;
+    String s(double v) => v.toStringAsFixed(1);
     await _shoot(t, [
       for (final (g, who) in [('m', ('Алишер Каримов', 'male')), ('f', ('Малика', 'female'))]) ...[
         ('home_crowd_live_${g}_1_1.2s', 1.2, who, true),
         ('home_crowd_live_${g}_2_1.7s', 1.7, who, true),
         ('home_crowd_live_${g}_3_3.0s', 3.0, who, true),
-        ('home_crowd_live_${g}_4_gap_phrase_${p}s', phraseAt, who, true),
+        ('home_crowd_live_${g}_4_gap_phrase_${s(phraseAt)}s', phraseAt, who, true),
+        if (g == 'm') ('home_crowd_live_m_5_runners_${s(runnersAt)}s', runnersAt, who, true),
       ],
     ]);
   }, skip: !_enabled);

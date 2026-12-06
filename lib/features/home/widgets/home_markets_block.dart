@@ -7,7 +7,7 @@ import '../../markets/data/market_taxonomy_repository.dart';
 import '../../markets/domain/market_taxonomy.dart';
 import '../../supermarket/data/supermarket_repository.dart';
 import '../controllers/home_card_hints.dart';
-import '../../supermarket/domain/sm_basket.dart' show kSmBasketImageWeekly;
+import '../../supermarket/domain/sm_basket.dart' show smBasketImage, smFoodCityTitleKey;
 import '../../supermarket/domain/sm_holiday.dart';
 import '../home_module_gate.dart';
 import 'ava_section.dart' show homeSectionLinkWidth, kHomeSectionGap, kHomeSectionLinkTap;
@@ -202,19 +202,19 @@ HomeLiteCardData? holidayMarketCardFor(
   );
 }
 
-/// «FOODCity» карточкаси (эга 2026-12-06): Супермаркет карточкаси ёнидаги «Менинг ҳафталик харид саватчам» ўрнида —
-/// босилса Супермаркетнинг «Озиқ-овқат» экрани тўғридан-тўғри ([onTap], чақирувчида дарвоза билан). Сарлавҳа туғилган
-/// кун режимида ҳам FOODCity, фақат расм устида «🎂 Туғилган кун» нишони. Расм — ҳозирча оддий саватча расми (эга янги
-/// расм бергунча). Карточка қачон кўриниши — чақирувчида ([HomeMarketsBlock.basketCard] / [HomeMarketsBlock.supermarketBasketCard]).
+/// «FOOD City» карточкаси (эга 2026-12-06): Супермаркет карточкаси ёнидаги «Менинг ҳафталик харид саватчам» ўрнида —
+/// босилса Супермаркетнинг «Озиқ-овқат» экрани тўғридан-тўғри ([onTap], чақирувчида дарвоза билан). Ном таржимасиз
+/// «FOOD City»; туғилган кун режимида (`smBasketBirthdayMode`, 0..7 кун) — «Туғилган кун саватчаси» ва туғилган кун
+/// расми ([smFoodCityTitleKey] / [smBasketImage]). Карточка қачон кўриниши — чақирувчида ([HomeMarketsBlock.basketCard] /
+/// [HomeMarketsBlock.supermarketBasketCard]).
 HomeLiteCardData foodCityHomeCard(BuildContext context, {required bool birthday, required VoidCallback onTap}) =>
     HomeLiteCardData(
       id: 'foodcity',
-      title: context.tr('foodcity_title'),
+      title: context.tr(smFoodCityTitleKey(birthday: birthday)),
       caption: context.tr('foodcity_caption'),
       icon: Icons.local_grocery_store_rounded,
-      imagePath: kSmBasketImageWeekly,
+      imagePath: smBasketImage(birthday: birthday),
       fit: HomeLiteImageFit.cover,
-      badge: birthday ? context.tr('foodcity_birthday_badge') : null,
       onTap: onTap,
     );
 
@@ -268,7 +268,7 @@ class HomeMarketsBlock extends StatefulWidget {
   final HomeLiteCardData? holidayMarketCard;
 
   /// «Туғилган кун саватчаси / Менинг ҳафталик харид саватчам» (эга 2026-11-28: «Эълон ва хизматлар»дан шу ерга;
-  /// эга 2026-12-06 дан — «FOODCity», [foodCityHomeCard]) — Супермаркетдан кейин (у бўлмаса — биринчи). Дарвоза ва
+  /// эга 2026-12-06 дан — «FOOD City», [foodCityHomeCard]) — Супермаркетдан кейин (у бўлмаса — биринчи). Дарвоза ва
   /// сарлавҳа/расм — чақирувчида; `null` — карточка йўқ.
   final HomeLiteCardData? basketCard;
 

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
 import '../data/sm_lists_repository.dart';
+import '../domain/sm_basket.dart' show smFoodCityTitleKey;
 import '../domain/sm_taxonomy.dart';
 import '../supermarket_controller.dart';
 import '../widgets/sm_widgets.dart';
@@ -14,12 +15,12 @@ import 'sm_holiday_screen.dart' show holidayBasketCheckout;
 import 'sm_order_history_screen.dart';
 import 'supermarket_home_screen.dart' show smOpenCart;
 
-/// «FOODCity» (эга 2026-12-06): бош саҳифадаги карточкадан Супермаркетнинг «Озиқ-овқат» йўналиши ТЎҒРИДАН-ТЎҒРИ —
+/// «FOOD City» (эга 2026-12-06): бош саҳифадаги карточкадан Супермаркетнинг «Озиқ-овқат» йўналиши ТЎҒРИДАН-ТЎҒРИ —
 /// Супермаркет бош саҳифаси ўтказиб юборилади. Юклаш (рухсат + каталог) — Супермаркетники ([SupermarketController.load]).
 ///
 /// Илдиз маршрут [kSmHomeRouteName] ([openSmBasket] каби): пастки «Асосий» таби ва расмийлаштиришдан кейинги «Давом
 /// этиш» шу экранга қайтади, орқага — илова бош саҳифаси. Сават ва расмийлаштириш — Супермаркетнинг ўзиники.
-/// [birthday] — бош саҳифа ҳисоблаган туғилган кун режими (карточка нишони билан бир манба).
+/// [birthday] — бош саҳифа ҳисоблаган туғилган кун режими (карточка сарлавҳаси/расми билан бир манба).
 Future<void> openFoodCity(
   NavigatorState nav, {
   bool birthday = false,
@@ -37,8 +38,9 @@ Future<void> openFoodCity(
       ),
     ));
 
-/// FOODCity экрани: юкланаётганда/хатода — ўз қобиғи; юклангач — мавжуд [SmDepartmentScreen] (Озиқ-овқат) сарлавҳаси
-/// «FOODCity» ва тепасида «Ҳафталик саватчам» / «Қайта харид» чиплари (туғилган кун режимида — саватча банери).
+/// FOOD City экрани: юкланаётганда/хатода — ўз қобиғи; юклангач — мавжуд [SmDepartmentScreen] (Озиқ-овқат) сарлавҳаси
+/// «FOOD City» (туғилган кун режимида — «Туғилган кун саватчаси», [smFoodCityTitleKey]) ва тепасида «Ҳафталик
+/// саватчам» / «Қайта харид» чиплари (туғилган кун режимида — саватча банери ҳам).
 class SmFoodCityScreen extends StatefulWidget {
   const SmFoodCityScreen({
     super.key,
@@ -145,7 +147,7 @@ class _SmFoodCityScreenState extends State<SmFoodCityScreen> {
           return SmDepartmentScreen(
             controller: _c,
             department: food,
-            title: context.tr('foodcity_title'),
+            title: context.tr(smFoodCityTitleKey(birthday: widget.birthday)),
             header: _header(context),
           );
         }
@@ -188,7 +190,7 @@ class _SmFoodCityScreenState extends State<SmFoodCityScreen> {
     return Scaffold(
       backgroundColor: t.bg,
       appBar: AppBar(
-        title: Text(context.tr('foodcity_title'), key: const ValueKey('sm_dept_screen_title')),
+        title: Text(context.tr(smFoodCityTitleKey(birthday: widget.birthday)), key: const ValueKey('sm_dept_screen_title')),
         actions: [SmCartAction(controller: _c, onTap: () => smOpenCart(context, _c))],
       ),
       bottomNavigationBar: SmBottomBar(controller: _c, onCart: () => smOpenCart(context, _c)),

@@ -1447,7 +1447,8 @@ class _HomeViewState extends State<_HomeView> {
       );
       unawaited(HomeCardHints.saveBasket(s));
       if (mounted && s != _holidayState) setState(() => _holidayState = s);
-      // Эга 2026-11-28: карточка сарлавҳаси/расми — ўзи ёки турмуш ўртоғи туғилган кунига ≤15 кун (сессияда 1 марта).
+      // Эга 2026-11-28: карточка сарлавҳаси/расми — ўзи ёки турмуш ўртоғи туғилган кунига 0..kSmBirthdayTitleDays кун
+      // (эга 2026-12-06: 7 кун; сессияда 1 марта).
       if (s.holiday) {
         final bd = await loadSmBasketBirthdays();
         final on = smBasketBirthdayMode(today: smTashkentDate(), own: bd.own, spouse: bd.spouse);
@@ -1485,15 +1486,15 @@ class _HomeViewState extends State<_HomeView> {
         for (final e in buildHomeServices(context, a: _serviceActions)) e.moduleId: e,
       };
 
-  /// Саватча карточкаси ўрни (эга 2026-11-26; 2026-11-28 дан «Бозорлар»да; 2026-12-06 дан «FOODCity») —
-  /// дарвоза [HomeHolidayState.holiday]; туғилган кун режимида — нишон.
+  /// Саватча карточкаси ўрни (эга 2026-11-26; 2026-11-28 дан «Бозорлар»да; 2026-12-06 дан «FOOD City») —
+  /// дарвоза [HomeHolidayState.holiday]; туғилган кун режимида — «Туғилган кун саватчаси» ([foodCityHomeCard]).
   HomeLiteCardData? _basketCard() => !_holidayState.holiday ? null : _basketCardData();
 
   /// Супермаркет карточкаси билан доим бирга чиқадиган карточка (эга 2026-12-01; [HomeMarketsBlock.supermarketBasketCard]).
-  /// Эга 2026-12-06: «Менинг ҳафталик харид саватчам» → «FOODCity», босилса Супермаркетнинг «Озиқ-овқат» экрани.
+  /// Эга 2026-12-06: «Менинг ҳафталик харид саватчам» → «FOOD City», босилса Супермаркетнинг «Озиқ-овқат» экрани.
   HomeLiteCardData _basketCardData() => foodCityHomeCard(context, birthday: _birthdayBasket, onTap: _openFoodCity);
 
-  /// FOODCity: Супермаркет карточкасининг ўша дарвозаси ([_openHomeMarket] `supermarket`), кейин «Озиқ-овқат» экрани
+  /// FOOD City: Супермаркет карточкасининг ўша дарвозаси ([_openHomeMarket] `supermarket`), кейин «Озиқ-овқат» экрани
   /// тўғридан-тўғри (Супермаркет бош саҳифасисиз; орқага — шу бош саҳифа).
   Future<void> _openFoodCity() async {
     if (!HomeModuleGate.canOpen('supermarket') && !_smAdmin) {

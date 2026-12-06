@@ -368,8 +368,9 @@ void main() {
       // Хизматлар бозори — мавжуд хизматлар рўйхати (jobs, kind=service).
       expect(src.contains("await _openGated('jobs', const JobsScreen(kind: AdKind.service));"), isTrue);
     });
-    // Эга 2026-12-06: «Менинг ҳафталик харид саватчам» → «FOODCity»; дарвоза — Супермаркет карточкасиники.
-    test('FOODCity карточкаси: ягона фабрика; босилса — Супермаркет дарвозаси, кейин «Озиқ-овқат» экрани', () {
+    // Эга 2026-12-06: «Менинг ҳафталик харид саватчам» → «FOOD City»; дарвоза — Супермаркет карточкасиники.
+    // Туғилган кун режими карточка ва экранга бир манбадан (_birthdayBasket) кетади.
+    test('FOOD City карточкаси: ягона фабрика; босилса — Супермаркет дарвозаси, кейин «Озиқ-овқат» экрани', () {
       expect(src.contains('HomeLiteCardData _basketCardData() => foodCityHomeCard(context, birthday: _birthdayBasket, onTap: _openFoodCity);'), isTrue);
       final open = src.indexOf('Future<void> _openFoodCity() async {');
       expect(open, greaterThan(0));

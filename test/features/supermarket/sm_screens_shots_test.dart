@@ -13,7 +13,7 @@ import 'package:ava_gurlan/features/admin_web/services/admin_supermarket_service
 import 'package:ava_gurlan/features/home/widgets/home_markets_block.dart';
 import 'package:ava_gurlan/features/markets/domain/market_taxonomy.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_access.dart';
-import 'package:ava_gurlan/features/supermarket/domain/sm_basket.dart' show kSmBasketImageWeekly;
+import 'package:ava_gurlan/features/supermarket/domain/sm_basket.dart' show kSmBasketImageBirthday, kSmBasketImageWeekly;
 import 'package:ava_gurlan/features/supermarket/domain/sm_cart.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_offer.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_taxonomy.dart';
@@ -307,7 +307,7 @@ void main() {
     );
   }, skip: !_enabled);
 
-  // FOODCity (эга 2026-12-06): бош саҳифа карточкаси (оддий + туғилган кун нишони) ва «Озиқ-овқат» экрани.
+  // FOOD City (эга 2026-12-06): бош саҳифа карточкаси (оддий + туғилган кун: «Туғилган кун саватчаси») ва «Озиқ-овқат» экрани.
   testWidgets('sm_foodcity_card', (t) async {
     Widget block(bool birthday) => Builder(
           builder: (context) => HomeMarketsBlock(
@@ -335,7 +335,7 @@ void main() {
           ),
         ),
       ),
-      images: const [kSmBasketImageWeekly, 'assets/images/markets/market_supermarket_v2.webp'],
+      images: const [kSmBasketImageWeekly, kSmBasketImageBirthday, 'assets/images/markets/market_supermarket_v2.webp'],
     );
   }, skip: !_enabled);
 

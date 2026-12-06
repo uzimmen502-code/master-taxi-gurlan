@@ -4,82 +4,53 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_theme.dart';
-import '../../../core/utils/uz_script.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../../models/geo_area.dart';
 import '../../../models/service_module_config.dart';
 import '../../../repositories/service_config_repository.dart';
+import '../../home/home_directions.dart' show kHomeAllServicesTitleKey;
 import '../../home/home_module_gate.dart';
 import '../utils/module_config_changes.dart';
+import '../utils/module_matrix_rows.dart';
 
 /// Admin — "Ҳудудлар ва хизматлар".
 ///
 /// Matritsa ko'rinishi:
-///   - Qatorlar: 17 ta xizmat moduli
+///   - Qatorlar: telefon bosh ekranidagi yo'nalishlar — o'sha TARTIB va o'sha NOM (uz_Cyrl), bosh ekran bo'limlari
+///     bo'yicha guruhlangan; bosh ekranda yo'q modullar — oxirida yig'iq «Бошқа модуллар» (эга 2026-12-06,
+///     2026-12-04 даги алфавит ўрнига). Manba — `home_directions.dart` ([buildModuleMatrixGroups]).
 ///   - Ustunlar: tuman markazlari (default); tuman bosilsa MFY ustunlari ochiladi
 ///   - Yuqorida: global baseline + enforce kill-switch
 ///
 ///   1. Baseline GLOBAL
 ///   2. Tuman (Region Override) — `geo_district_modules`
 ///   3. MFY (ixtiyoriy) — `service_area_modules`
-/// Runtime (APK): yangi modul hech qachon avtomatik ON.
+/// Runtime (APK): yangi modul hech qachon avtomatik ON. Saqlash va farqlar `kKnownModuleIds` bo'yicha (o'zgarmagan).
 class ServiceConfigAdminScreen extends StatefulWidget {
-  const ServiceConfigAdminScreen({super.key, this.repository});
+  const ServiceConfigAdminScreen({super.key, this.repository, this.translate, this.saveModuleConfig});
 
   /// Тест учун алмаштирилади; бўш бўлса ҳақиқий репозиторий.
   final ServiceConfigRepository? repository;
+
+  /// Тест учун: uz_Cyrl таржима. Бўш бўлса — иловадаги `assets/lang/uz_Cyrl.json` ([AppLocalizations], админ
+  /// иловасининг локалига тегмасдан).
+  final String Function(String key)? translate;
+
+  /// Тест учун: `adminSaveModuleConfig` callable ўрнига. Бўш бўлса — ҳақиқий callable.
+  final Future<int> Function(Map<String, Object?> payload)? saveModuleConfig;
 
   @override
   State<ServiceConfigAdminScreen> createState() =>
       _ServiceConfigAdminScreenState();
 }
 
-const Map<String, String> _moduleLabels = {
-  'local_taxi': 'Mahalliy taksi',
-  'intercity': 'Shaharlararo',
-  'marshrut': 'Marshrutka',
-  'yuk_local': 'Yuk: tuman ichida',
-  'yuk_intercity': 'Yuk: shaharlararo',
-  'courier': 'Kuryer',
-  'jobs': 'Эълонлар ва хизматлар',
-  'cheap_products_home': 'Aralash bozor',
-  'bread': 'Non',
-  'carpet_wash': 'Gilam yuvish',
-  'circles': 'Qarindoshlar',
-  'dating': 'Tanishuv',
-  'milk': 'Sut qabul',
-  'tire': 'Avto shina',
-  'car_wash': 'Avto yuvish',
-  'oil_change': 'Moy almashtirish',
-  'tv_market': 'AVAGram',
-  'chatgpt': 'AVA ёрдамчиси',
-  'ev_charging': 'EV zaryadlash',
-  'pay_click': 'Click',
-  'pay_payme': 'Payme',
-  'pay_paynet': 'Paynet',
-  'wholesale_market': 'Улгуржи бозор',
-  'china_market': 'Хитой бозори',
-  'realty': 'Уй-жой бозори',
-  'logistics': 'AVA Logistics (жўнатма)',
-  'demand_intent': 'Уста чақириш (қидирувдан сўров)',
-  'business_map': 'Бизнес харитаси',
-  // «Бозорлар» (эга, 2026-11-15) — `home_module_*_market` калитлари билан бир хил.
-  'livestock_market': 'Мол бозори',
-  'auto_market': 'Мошина бозори',
-  'meat_market': 'Гўшт бозори',
-  'farm_market': 'Деҳқон бозори',
-  'electronics_market': 'Электроника бозори',
-  'appliances_market': 'Маиший техника бозори',
-  'supermarket': 'AVA Супермаркет',
-  'tutors': 'Ўқув марказлари ва репетиторлар',
-};
-
-String _labelFor(String id) => _moduleLabels[id] ?? id;
-
-/// Матрица қаторлари — кўринадиган ном бўйича алфавит (эга 2026-12-04). Номлар аралаш (лотин/кирилл) — кирилл
-/// лотинга ўгириб солиштирилади, иккаласи битта алфавитда. Фақат кўрсатиш тартиби: сақлаш ва фарқлар
-/// `kKnownModuleIds` тартибида қолади.
-final List<String> _moduleIdsByLabel = [...kKnownModuleIds]..sort((a, b) => _labelSortKey(a).compareTo(_labelSortKey(b)));
-String _labelSortKey(String id) => UzScript.foldLatin(UzScript.toLatin(_labelFor(id))).toLowerCase();
+/// Иловадаги uz_Cyrl матнлари (бош экран ёрлиқлари шу файлдан). Админ иловаси `MaterialApp`ининг локали
+/// ўзгартирилмайди — фақат шу экран учун контекстсиз юкланади.
+Future<String Function(String key)> _loadUzCyrl() async {
+  final l = AppLocalizations(const Locale.fromSubtags(languageCode: 'uz', scriptCode: 'Cyrl'));
+  await l.load();
+  return l.translate;
+}
 
 /// Matritsa ustuni — bitta xizmat zonasi yoki global baseline.
 class _MatrixColumn {
@@ -123,6 +94,33 @@ class _ServiceConfigAdminScreenState extends State<ServiceConfigAdminScreen> {
   bool _loading = true;
   bool _savingGlobal = false;
   bool _savingMatrix = false;
+
+  /// Матрица қаторлари — бош экран йўналишлари гуруҳлари + «Бошқа модуллар» (эга 2026-12-06).
+  List<ModuleMatrixGroup> _groups = const [];
+  Map<String, String> _labels = const {};
+
+  /// «Бошқа модуллар (бош экранда йўқ)» — сукут йиғиқ.
+  bool _otherExpanded = false;
+
+  String _labelFor(String id) => _labels[id] ?? id;
+
+  int get _homeModuleCount => _groups.where((g) => !g.isOther).fold(0, (n, g) => n + g.rows.length);
+
+  /// Қаторлар бир марта қурилади (номлар uz_Cyrl файлидан).
+  Future<void> _ensureGroups() async {
+    if (_groups.isNotEmpty) return;
+    final tr = widget.translate ?? await _loadUzCyrl();
+    // Файл юкланмаса таржима калитнинг ўзини қайтаради — қаторлар калит номи билан чиқади (сақлашга таъсир йўқ).
+    if (tr(kHomeAllServicesTitleKey) == kHomeAllServicesTitleKey) {
+      debugPrint('[ServiceConfigAdmin] MODULE_LABELS_LOAD_FAILED: uz_Cyrl');
+    }
+    final groups = buildModuleMatrixGroups(tr: tr);
+    _groups = groups;
+    _labels = {
+      for (final g in groups)
+        for (final r in g.rows) r.moduleId: r.label,
+    };
+  }
 
   bool _enforce = false;
   bool _savedEnforce = false;
@@ -171,6 +169,7 @@ class _ServiceConfigAdminScreenState extends State<ServiceConfigAdminScreen> {
     try {
       final defaultsFuture = _repo.fetchModuleDefaults();
       final regionsFuture = _repo.fetchRegions();
+      await _ensureGroups();
 
       final defaultsRes = await defaultsFuture;
       final regions = await regionsFuture;
@@ -493,6 +492,8 @@ class _ServiceConfigAdminScreenState extends State<ServiceConfigAdminScreen> {
   /// 2026-10-08). Аввал бу ерда бутун Global устун тўғридан-тўғри Firestore'га
   /// қайта ёзиларди.
   Future<int> _saveModuleConfig(Map<String, Object?> payload) async {
+    final injected = widget.saveModuleConfig;
+    if (injected != null) return injected(payload);
     final res = await FirebaseFunctions.instance
         .httpsCallable('adminSaveModuleConfig')
         .call<Object?>(payload)
@@ -860,7 +861,9 @@ class _ServiceConfigAdminScreenState extends State<ServiceConfigAdminScreen> {
                         ),
                         if (columns.isNotEmpty)
                           Text(
-                            '${kKnownModuleIds.length} xizmat · Baseline GLOBAL → tuman override → APK gate',
+                            '$_homeModuleCount та йўналиш бош экран тартибида · '
+                            '${kKnownModuleIds.length - _homeModuleCount} та бошқа модул · '
+                            'Baseline GLOBAL → tuman override → APK gate',
                             style: TextStyle(
                                 fontSize: 11, color: Colors.grey.shade700),
                           ),
@@ -1021,16 +1024,22 @@ class _ServiceConfigAdminScreenState extends State<ServiceConfigAdminScreen> {
                 controller: _matrixVScroll,
                 child: Column(
                   children: [
-                    for (final moduleId in _moduleIdsByLabel)
-                      _moduleRow(
-                        moduleId: moduleId,
-                        columns: columns,
-                        labelW: labelW,
-                        cellW: cellW,
-                        cellH: cellH,
-                        fontSize: rowFont,
-                        fillWidth: fillWidth,
-                      ),
+                    // Бош экран бўлимлари тартибида (эга 2026-12-06); «Бошқа модуллар» — охирида, сукут йиғиқ.
+                    for (final group in _groups) ...[
+                      _groupHeaderRow(group, fontSize: rowFont),
+                      if (!group.isOther || _otherExpanded)
+                        for (final row in group.rows)
+                          _moduleRow(
+                            moduleId: row.moduleId,
+                            homeFaces: row.homeFaces,
+                            columns: columns,
+                            labelW: labelW,
+                            cellW: cellW,
+                            cellH: cellH,
+                            fontSize: rowFont,
+                            fillWidth: fillWidth,
+                          ),
+                    ],
                   ],
                 ),
               ),
@@ -1124,7 +1133,7 @@ class _ServiceConfigAdminScreenState extends State<ServiceConfigAdminScreen> {
             child: Padding(
               padding: const EdgeInsets.only(left: 6),
               child: _fitText(
-                'Xizmat / hudud',
+                'Хизмат / ҳудуд',
                 fontSize: fontSize,
                 fontWeight: FontWeight.bold,
                 color: Colors.grey.shade700,
@@ -1555,6 +1564,48 @@ class _ServiceConfigAdminScreenState extends State<ServiceConfigAdminScreen> {
     return SizedBox(width: cellW, child: child);
   }
 
+  /// Гуруҳ сарлавҳаси — бош экран бўлими номи (uz_Cyrl). «Бошқа модуллар» — босилса очилади/йиғилади.
+  Widget _groupHeaderRow(ModuleMatrixGroup group, {required double fontSize}) {
+    final other = group.isOther;
+    final header = Container(
+      key: ValueKey('module-group-${group.id}'),
+      width: double.infinity,
+      height: 36,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      alignment: Alignment.centerLeft,
+      decoration: BoxDecoration(
+        color: other ? Colors.grey.shade200 : Colors.grey.shade100,
+        border: Border(bottom: BorderSide(color: Colors.grey.shade300)),
+      ),
+      child: Row(
+        children: [
+          if (other) ...[
+            Icon(_otherExpanded ? Icons.expand_less : Icons.expand_more,
+                size: 20, color: Colors.grey.shade800),
+            const SizedBox(width: 4),
+          ],
+          Flexible(
+            child: Text(
+              other ? '${group.title} · ${group.rows.length}' : group.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: fontSize,
+                fontWeight: FontWeight.w700,
+                color: other ? Colors.grey.shade800 : AppColors.primaryText,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (!other) return header;
+    return InkWell(
+      onTap: () => setState(() => _otherExpanded = !_otherExpanded),
+      child: header,
+    );
+  }
+
   Widget _moduleRow({
     required String moduleId,
     required List<_MatrixColumn> columns,
@@ -1563,6 +1614,7 @@ class _ServiceConfigAdminScreenState extends State<ServiceConfigAdminScreen> {
     required double fontSize,
     required bool fillWidth,
     double? cellH,
+    List<String> homeFaces = const [],
   }) {
     Widget dataCells;
     if (fillWidth) {
@@ -1597,6 +1649,22 @@ class _ServiceConfigAdminScreenState extends State<ServiceConfigAdminScreen> {
       );
     }
 
+    // Узун бош экран номлари («Заводлар, фабрикалар, цехлар») кичраймасин — 2 қаторга ўралади (14 px сақланади).
+    final label = Padding(
+      padding: const EdgeInsets.only(left: 12, right: 6),
+      child: Text(
+        _labelFor(moduleId),
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        softWrap: true,
+        style: TextStyle(
+          fontSize: fontSize,
+          fontWeight: FontWeight.w500,
+          color: Colors.black87,
+          height: 1.1,
+        ),
+      ),
+    );
     final row = Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1604,16 +1672,13 @@ class _ServiceConfigAdminScreenState extends State<ServiceConfigAdminScreen> {
           width: labelW,
           child: Align(
             alignment: Alignment.centerLeft,
-            child: Padding(
-              padding: const EdgeInsets.only(left: 12, right: 6),
-              child: _fitText(
-                _labelFor(moduleId),
-                fontSize: fontSize,
-                fontWeight: FontWeight.w500,
-                maxLines: 2,
-                align: TextAlign.left,
-              ),
-            ),
+            // Бир модул бош экранда бир нечта жойда бўлса (масалан `jobs`) — ҳаммаси изоҳда: бу қатор ҳаммасини бошқаради.
+            child: homeFaces.length > 1
+                ? Tooltip(
+                    message: 'Бош экранда:\n${homeFaces.join('\n')}',
+                    child: label,
+                  )
+                : label,
           ),
         ),
         dataCells,
@@ -1637,6 +1702,7 @@ class _ServiceConfigAdminScreenState extends State<ServiceConfigAdminScreen> {
     final color = _statusColor(status);
 
     final child = InkWell(
+      key: ValueKey('cell-$areaId-$moduleId'),
       onTap: () => _showCellMenu(areaId, moduleId, isGlobal: isGlobal),
       child: Container(
         width: expand ? null : cellW,

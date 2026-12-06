@@ -48,6 +48,9 @@ class HomeMarketEntry {
   final String sloganKey;
 }
 
+/// «Бозорлар» блоки сарлавҳаси — бош экран ва админ «Ҳудудлар ва хизматлар» гуруҳи (эга 2026-12-06).
+const kHomeMarketsBlockTitleKey = 'home_markets_block_title';
+
 /// Эга тартиби (2026-11-28): AVA Супермаркет · [саватча — [HomeMarketsBlock.basketCard]] · Электроника ·
 /// Маиший техника · Деҳқон · Гўшт · Мол · Хизматлар бозори · Мошина · Уй-жой · Улгуржи · Заводлар · Хитой товарлари.
 /// «Аралаш бозор» карточкаси олиб ташланди (Аралаш маҳсулот тасмаси бош саҳифада қолади).
@@ -337,7 +340,7 @@ class _HomeMarketsBlockState extends State<HomeMarketsBlock> {
     final basketAt = smFirst ? 1 : 0;
     return HomeLiteSection(
       key: const ValueKey('home_markets_block'),
-      title: context.tr('home_markets_block_title'),
+      title: context.tr(kHomeMarketsBlockTitleKey),
       titleTrailing: widget.titleTrailing,
       titleTrailingLabel: widget.titleTrailingLabel,
       // Супермаркет + саватча ёнма-ён бўлса — одамчалар анимацияси (эга 2026-12-01); 2026-12-04 дан фақат

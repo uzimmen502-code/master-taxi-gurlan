@@ -347,17 +347,33 @@ async function main() {
   await reset();
   await db.collection('settings').doc('app').set({ datingAutoApprove: true });
   await db.collection('dating_profiles').doc(OTHER).set({ userId: OTHER, status: 'blocked' });
-  const datingPayload = {
+  // Foto yo'li — egasining o'z papkasi `dating/{uid}/…` (S1, audit 2026-12-07).
+  const datingPayloadFor = (uid, paths = [`dating/${uid}/p.jpg`]) => ({
     gender: 'male', displayName: 'Aziz', birthYear: new Date().getFullYear() - 30,
-    photos: [{ url: 'https://example.com/p.jpg', path: 'dating/x/p.jpg' }],
-  };
+    photos: paths.map((path, i) => ({ url: `https://example.com/p${i}.jpg`, path })),
+  });
   await check('F1 bloklangan profil egasi qayta saqlab ochib yubora olmaydi', async () => {
-    await rejectsWith(fns.saveDatingProfile.run(datingPayload, ctxOf(OTHER)), 'permission-denied', 'DATING_PROFILE_BLOCKED');
+    await rejectsWith(fns.saveDatingProfile.run(datingPayloadFor(OTHER), ctxOf(OTHER)), 'permission-denied', 'DATING_PROFILE_BLOCKED');
     assert.strictEqual((await db.collection('dating_profiles').doc(OTHER).get()).data().status, 'blocked');
   });
   await check('F2 oddiy profil saqlanadi (regressiya yo\'q)', async () => {
-    const r = await fns.saveDatingProfile.run(datingPayload, ctxOf(CUSTOMER));
+    const r = await fns.saveDatingProfile.run(datingPayloadFor(CUSTOMER), ctxOf(CUSTOMER));
     assert.strictEqual(r.ok, true);
+    assert.strictEqual((await db.collection('dating_profiles').doc(CUSTOMER).get()).data().photos[0].path, `dating/${CUSTOMER}/p.jpg`);
+  });
+  await check('F3 S1: begona / boshqa ildiz / ichki papka / ".." yo\'l — DATING_PHOTO_PATH_INVALID, profil o\'zgarmaydi', async () => {
+    for (const bad of [`dating/${OTHER}/p.jpg`, `tv_clips/${CUSTOMER}/v.mp4`, `dating/${CUSTOMER}/a/p.jpg`,
+      `dating/${CUSTOMER}/..`, `dating/../${OTHER}/p.jpg`, 'wholesale_receipts/x/y/z.jpg', `dating/${CUSTOMER}/`]) {
+      await rejectsWith(fns.saveDatingProfile.run(datingPayloadFor(CUSTOMER, [`dating/${CUSTOMER}/ok.jpg`, bad]), ctxOf(CUSTOMER)),
+        'invalid-argument', 'DATING_PHOTO_PATH_INVALID');
+    }
+    assert.strictEqual((await db.collection('dating_profiles').doc(CUSTOMER).get()).data().photos.length, 1);
+  });
+  await check('F4 S1 chegara: bo\'sh yo\'l (eski yozuv) va 9 xonali alias papka qabul qilinadi', async () => {
+    const r = await fns.saveDatingProfile.run(datingPayloadFor(CUSTOMER, ['', `dating/${CUSTOMER.slice(3)}/p9.jpg`]), ctxOf(CUSTOMER));
+    assert.strictEqual(r.ok, true);
+    const ph = (await db.collection('dating_profiles').doc(CUSTOMER).get()).data().photos;
+    assert.deepStrictEqual(ph.map((p) => p.path), ['', `dating/${CUSTOMER.slice(3)}/p9.jpg`]);
   });
 
   // ── G. adminUpdateJobAdStatus ───────────────────────────────────────
@@ -843,6 +859,31 @@ async function main() {
     await db.collection('tv_clips').doc('c_orphan').delete();
     await fns.onTvClipDeleted.run(snap, { params: { clipId: 'c_orphan' } });
     assert.strictEqual((await db.collection('tv_shop_items').doc('gone').get()).exists, false);
+  });
+  await check('V2b S6 onTvClipDeleted: comments/likes/views ost-kolleksiyalari o\'chadi (450 ta like — sahifadan ko\'p), begona klipniki qoladi', async () => {
+    await clipDoc('c_sub', { ownerPhone: CUSTOMER, status: 'active' });
+    await clipDoc('c_other', { ownerPhone: OTHER, status: 'active' });
+    const sub = (id, col) => db.collection('tv_clips').doc(id).collection(col);
+    for (let i = 0; i < 450; i += 150) {
+      const b = db.batch();
+      for (let j = i; j < i + 150; j += 1) b.set(sub('c_sub', 'likes').doc(`99890${String(j).padStart(7, '0')}`), { at: j });
+      await b.commit();
+    }
+    await sub('c_sub', 'views').doc(OTHER).set({ viewedAt: 1 });
+    await sub('c_sub', 'comments').doc('k1').set({ authorPhone: OTHER, text: 'zo\'r' });
+    await sub('c_other', 'likes').doc(CUSTOMER).set({ at: 1 });
+    await sub('c_other', 'comments').doc('k2').set({ authorPhone: CUSTOMER, text: 'ok' });
+    const snap = await db.collection('tv_clips').doc('c_sub').get();
+    await db.collection('tv_clips').doc('c_sub').delete();
+    await fns.onTvClipDeleted.run(snap, { params: { clipId: 'c_sub' } });
+    for (const col of ['likes', 'views', 'comments']) {
+      assert.strictEqual((await sub('c_sub', col).get()).size, 0, `${col} qoldi`);
+    }
+    assert.strictEqual((await sub('c_other', 'likes').get()).size, 1);
+    assert.strictEqual((await sub('c_other', 'comments').get()).size, 1);
+    assert.strictEqual((await db.collection('tv_clips').doc('c_other').get()).exists, true);
+    // takror trigger (retry) — xato yo'q
+    await fns.onTvClipDeleted.run(snap, { params: { clipId: 'c_sub' } });
   });
   // `transcodeTvClipVideo` Storage manzili bo'lmagan URL'da darhol qaytadi —
   // test tarmoqqa chiqmaydi.

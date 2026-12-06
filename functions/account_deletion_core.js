@@ -106,7 +106,13 @@ async function resolveIdentity(db, uid) {
     const u = snap.data() || {};
     if (u.role) roles.push(String(u.role).trim().toLowerCase());
     if (u.accountId) accountIds.push(String(u.accountId));
-    if (u.realtyOwnerKey) realtyOwnerKeys.push(String(u.realtyOwnerKey));
+    // Кўчмас мулк жамоа аъзоси (S2, аудит 2026-12-07): `addRealtyTeamMember` ходимга КОМПАНИЯ калитини
+    // ёзади (`realtyTeamOwner` = компания эгаси). Ходим ҳисобини ўчирса компаниянинг барча эълонлари
+    // ўчиб/яширилиб кетарди — шунинг учун бегона эганинг калити шахсни аниқлашга қўшилмайди.
+    // Ходим жамоадан `user_shell` қадамида чиқади (ҳужжат қобиқ билан алмашади, иккала майдон ҳам кетади).
+    const teamOwner = phoneForms(u.realtyTeamOwner).d12;
+    const foreignTeamKey = String(u.realtyTeamOwner || '').trim() !== '' && teamOwner !== base.d12;
+    if (u.realtyOwnerKey && !foreignTeamKey) realtyOwnerKeys.push(String(u.realtyOwnerKey));
     const own = phoneForms(u.phone);
     phones.push(...own.all);
   }

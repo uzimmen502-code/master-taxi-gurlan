@@ -213,6 +213,95 @@ async function main() {
     assert.strictEqual(left.length, 0);
     assert.strictEqual((await db.collection('ads').doc('aX').get()).exists, true);
   });
+
+  // S2 (audit 2026-12-07): jamoa a'zosi kompaniya kalitini ulashadi (`addRealtyTeamMember`) — uning hisobi
+  // o'chirilsa kompaniya e'lonlari o'chmasligi va so'rov paytida yashirilmasligi kerak.
+  await check('K8 S2 jamoa a\'zosi o\'chirilsa kompaniya e\'lonlari QOLADI (yashirilmaydi ham); a\'zo jamoadan chiqadi', async () => {
+    await seed();
+    await db.collection('users').doc(U).set({ role: 'user', phone: `+${U}`, realtyOwnerKey: 'rk_company', realtyTeamOwner: OTHER, bonusBalance: 0 });
+    await db.collection('users').doc(OTHER).set({ role: 'user', phone: `+${OTHER}`, realtyOwnerKey: 'rk_company', bonusBalance: 0 });
+    await db.collection('realty_listings').doc('rC1').set({ ownerKey: 'rk_company', status: 'active' });
+    await db.collection('realty_listings').doc('rC2').set({ ownerKey: 'rk_company', status: 'active' });
+    assert.deepStrictEqual((await core.resolveIdentity(db, U)).realtyOwnerKeys, []);
+    const s = svc();
+    await s.request(U);
+    for (const id of ['rC1', 'rC2']) {
+      const d = await data(`realty_listings/${id}`);
+      assert.strictEqual(d.status, 'active', `${id} so'rovda yashirildi`);
+      assert.ok(!('hiddenByAccountDeletion' in d));
+    }
+    T = T0 + 11 * DAY;
+    assert.strictEqual((await s.execute(U)).status, 'DONE');
+    for (const id of ['rC1', 'rC2']) assert.strictEqual((await data(`realty_listings/${id}`)).status, 'active', `${id} o'chdi`);
+    const shell = await data(`users/${U}`);
+    assert.ok(!('realtyOwnerKey' in shell) && !('realtyTeamOwner' in shell), 'a\'zo jamoada qoldi');
+    assert.strictEqual((await data(`users/${OTHER}`)).realtyOwnerKey, 'rk_company'); // kompaniya egasi tegilmadi
+  });
+
+  await check('K9 S2 chegara: realtyTeamOwner = o\'zi (9 xonali shakl) yoki yo\'q — o\'z kaliti hisoblanadi; buzuq qiymat — kalit olinmaydi', async () => {
+    await seed();
+    await db.collection('users').doc(U).set({ role: 'user', phone: `+${U}`, realtyOwnerKey: 'rk1', realtyTeamOwner: U9 });
+    assert.deepStrictEqual((await core.resolveIdentity(db, U)).realtyOwnerKeys, ['rk1']);
+    await db.collection('users').doc(U).set({ role: 'user', phone: `+${U}`, realtyOwnerKey: 'rk1', realtyTeamOwner: '' });
+    assert.deepStrictEqual((await core.resolveIdentity(db, U)).realtyOwnerKeys, ['rk1']);
+    await db.collection('users').doc(U).set({ role: 'user', phone: `+${U}`, realtyOwnerKey: 'rk1', realtyTeamOwner: 'xyz' });
+    assert.deepStrictEqual((await core.resolveIdentity(db, U)).realtyOwnerKeys, []);
+  });
+
+  // S4 (audit 2026-12-07): o'qituvchi profili (tutors.js) hisob o'chirilganda.
+  const TS = admin.firestore.Timestamp;
+  const tutorProfile = (id) => ({
+    tutorId: id, fullName: 'Ali Valiyev', photoUrl: `https://x/profiles/${id}/t.jpg`, centerKind: 'center', centerName: 'Bilim',
+    telegram: { kind: 'public', username: 'ali_math', url: 'https://t.me/ali_math' }, phone: id, certificates: [{ subject: 'math', score: 'C1' }],
+    tg: { status: 'ok', subscribers: 120 }, tgNextCheckAt: TS.fromMillis(T0), subjects: ['math'], scope: 'district', districtId: 'd1',
+    adminState: 'active', ownerState: 'active', listed: true, freeMonths: 3, freeUntil: TS.fromMillis(T0 + 90 * DAY), freeEndsOn: '2027-03-15', paidUntil: null,
+  });
+  await check('K10 S4 o\'qituvchi: karta/telefon/statistika o\'chadi, profildan PII olinadi, bepul davr qoladi; begonaniki tegilmaydi; takror — 0', async () => {
+    await seed();
+    for (const id of [U, OTHER]) {
+      await db.collection('tutor_profiles').doc(id).set(tutorProfile(id));
+      await db.collection('tutor_cards').doc(id).set({ tutorId: id, fullName: 'X', listKeys: ['math|all'] });
+      await db.collection('tutor_contacts').doc(id).set({ phone: id });
+      await db.collection('tutor_stats').doc(id).set({ views: 5 });
+    }
+    const s = svc();
+    await s.request(U);
+    T = T0 + 11 * DAY;
+    assert.strictEqual((await s.execute(U)).status, 'DONE');
+    for (const p of [`tutor_cards/${U}`, `tutor_contacts/${U}`, `tutor_stats/${U}`]) assert.strictEqual(await exists(p), false, `${p} qoldi`);
+    const p = await data(`tutor_profiles/${U}`);
+    for (const f of ['fullName', 'photoUrl', 'centerName', 'telegram', 'phone', 'certificates', 'tg', 'tgNextCheckAt']) {
+      assert.ok(!(f in p), `tutor_profiles.${f} qoldi`);
+    }
+    assert.strictEqual(p.ownerState, 'deleted');
+    assert.strictEqual(p.listed, false);
+    assert.strictEqual(p.freeUntil.toMillis(), T0 + 90 * DAY, 'bepul davr (telefonga bir marta) yo\'qoldi');
+    assert.strictEqual(p.freeEndsOn, '2027-03-15');
+    assert.ok(p.piiRedactedAt);
+    const ev = (await db.collection('tutor_events').where('tutorId', '==', U).get()).docs.map((d) => d.data());
+    assert.strictEqual(ev.length, 1);
+    assert.strictEqual(ev[0].type, 'account_deleted');
+    assert.ok(ev[0].fields.includes('fullName') && !JSON.stringify(ev[0]).includes('Ali Valiyev'), 'hodisada PII qiymati');
+    // begona
+    assert.strictEqual((await data(`tutor_profiles/${OTHER}`)).fullName, 'Ali Valiyev');
+    for (const p2 of [`tutor_cards/${OTHER}`, `tutor_contacts/${OTHER}`, `tutor_stats/${OTHER}`]) assert.strictEqual(await exists(p2), true);
+    // takror
+    const identity = await core.resolveIdentity(db, U);
+    const again = await step(s, 'redact_tutor_profile').run({ identity, uid: U });
+    assert.deepStrictEqual(again, { profiles: 0, cards: 0, contacts: 0, stats: 0 });
+    assert.strictEqual((await db.collection('tutor_events').where('tutorId', '==', U).get()).size, 1);
+  });
+
+  await check('K11 S4 chegara: o\'qituvchi profili yo\'q — xato yo\'q, 0; o\'zi o\'chirgan (ownerState deleted) lekin PII bor — tozalanadi', async () => {
+    await seed();
+    const s = svc();
+    const identity = await core.resolveIdentity(db, U);
+    assert.deepStrictEqual(await step(s, 'redact_tutor_profile').run({ identity, uid: U }), { profiles: 0, cards: 0, contacts: 0, stats: 0 });
+    await db.collection('tutor_profiles').doc(U).set({ ...tutorProfile(U), ownerState: 'deleted', listed: false });
+    const r = await step(s, 'redact_tutor_profile').run({ identity, uid: U });
+    assert.strictEqual(r.profiles, 1);
+    assert.ok(!('fullName' in (await data(`tutor_profiles/${U}`))));
+  });
 }
 
 main().then(() => {

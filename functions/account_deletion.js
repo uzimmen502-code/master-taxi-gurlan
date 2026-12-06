@@ -28,6 +28,7 @@ const fnCaps = require('./function_caps'); // maxInstances чегаралари 
 const settlementLedger = require('./settlement_ledger');
 const { createHider } = require('./account_deletion_hide');
 const { createContentSteps } = require('./account_deletion_content');
+const { ownedStoragePath } = require('./owned_storage_path');
 
 const COL = 'account_deletions';
 const HISTORY = 'account_deletion_history';
@@ -350,8 +351,9 @@ function createAccountDeletion(deps) {
         for (const id of [identity.d12, identity.d9]) {
           const prof = await db.collection('dating_profiles').doc(id).get();
           if (prof.exists) {
+            // Фақат ўз папкаси `dating/{id}/…` (S1, аудит 2026-12-07): йўлни клиент ёзган — бегона файл ўчмасин.
             const paths = new Set(((prof.data() || {}).photos || [])
-              .map((p) => String((p || {}).path || '').trim()).filter(Boolean));
+              .map((p) => ownedStoragePath((p || {}).path, 'dating', id)).filter(Boolean));
             if (deps.deleteStoragePath) for (const p of paths) await deps.deleteStoragePath(p);
             if (deps.deleteStoragePrefix) await deps.deleteStoragePrefix(`dating/${id}/`);
           }

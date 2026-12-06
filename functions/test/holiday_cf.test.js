@@ -406,6 +406,69 @@ async function main() {
     fakeNow = Date.now();
   });
 
+  await check('C14b ўз туғилган куни КУНИ (D0, эга 2026-12-06): табрик + саватча, Тошкент санаси, йилига бир марта, 29-февраль, бюджет', async () => {
+    const d0 = h.DEFAULT_SELF_REMINDERS.find((r) => r.daysBefore === 0);
+    assert.ok(d0, 'сукутда D0');
+    const runAt = async (ms, opts) => {
+      fakeNow = ms; sent.length = 0;
+      await api.runHolidayRemindersAll(opts);
+      return sent.filter((m) => m.source === 'holiday_self_birthday');
+    };
+    const logOf = (pk, y) => get(`holiday_reminder_log/self_${pk}_${y}_d0`);
+    // Байрам сукутда (C14 охири): USER/LEGC — 07-10. Тошкент 2027-07-10 00:30 = UTC 2027-07-09 19:30 (UTC санаси — 07-09).
+    let s = await runAt(h.startOfKeyMs('2027-07-10') + 30 * 60000);
+    assert.deepStrictEqual(s.map((m) => m.userId).sort(), [LEGC, USER].sort(), JSON.stringify(s.map((m) => m.userId)));
+    const u = s.find((m) => m.userId === USER);
+    assert.deepStrictEqual([u.title, u.body], [d0.texts.uz_Latn.title, d0.texts.uz_Latn.body]);
+    assert.deepStrictEqual([s.find((m) => m.userId === LEGC).title, s.find((m) => m.userId === LEGC).body], [d0.texts.ru.title, d0.texts.ru.body]);
+    assert.deepStrictEqual([u.screen, u.dataType, u.extraData], ['supermarket', 'holiday_self_birthday', { daysBefore: '0', targetType: 'holiday_basket', occasionId: 'birthday' }]);
+    assert.deepStrictEqual(u.extraNews.daysBefore, 0);
+    const lg = await logOf(USER, 2027);
+    assert.deepStrictEqual([lg.kind, lg.personKey, lg.daysBefore, lg.year], ['self_birthday', USER, 0, 2027]);
+    assert.ok(await logOf(LEGC, 2027));
+    // Такрор йўқ: шу онда, кечқурун, кун курсори ўчирилса ҳам (шахс+йил логи), эртасига
+    assert.strictEqual((await runAt(h.startOfKeyMs('2027-07-10') + 30 * 60000)).length, 0);
+    assert.strictEqual((await runAt(h.startOfKeyMs('2027-07-10') + 20 * 3600000 + 45 * 60000)).length, 0);
+    await db.doc('holiday_reminder_runs/self_2027-07-10').delete();
+    assert.strictEqual((await runAt(h.startOfKeyMs('2027-07-10') + 10 * 3600000)).length, 0);
+    assert.strictEqual((await runAt(h.startOfKeyMs('2027-07-11') + 9 * 3600000)).length, 0);
+    // Кейинги йил — яна бир марта
+    s = await runAt(h.startOfKeyMs('2028-07-10') + 9 * 3600000);
+    assert.deepStrictEqual(s.map((m) => m.userId).sort(), [LEGC, USER].sort());
+    assert.ok(s.every((m) => m.extraData.daysBefore === '0'));
+    assert.strictEqual((await logOf(USER, 2028)).year, 2028);
+    assert.strictEqual((await runAt(h.startOfKeyMs('2028-07-10') + 12 * 3600000)).length, 0);
+
+    // 29-февралда туғилган: кабиса бўлмаган йилда 28-февралда, кабисада 29-февралда; бюджет тугаса — юборилмайди
+    const FEB = '998912000013';
+    await db.doc(`users/${FEB}`).set({ role: 'user', districtId: 'gurlan', appLang: 'uz_Cyrl', birthDate: '29.02.2000' });
+    const st = await get('settings/supermarket');
+    await db.doc('settings/supermarket').update({ testerIds: [...st.testerIds, FEB] });
+    await relTrigger(FEB, 'me', { firstName: 'F', isSelf: true, birthDate: bdTs(2000, 2, 29) });
+    assert.strictEqual((await get(`holiday_self_birthday_index/${FEB}`)).md, '02-29');
+    const febOnly = (arr) => arr.filter((m) => m.userId === FEB);
+    assert.strictEqual(febOnly(await runAt(h.startOfKeyMs('2027-02-28') + 9 * 3600000, { maxPerRun: 0 })).length, 0);
+    assert.strictEqual(await logOf(FEB, 2027), undefined, 'бюджет 0 — лог ҳам йўқ');
+    s = febOnly(await runAt(h.startOfKeyMs('2027-02-28') + 9 * 3600000));
+    assert.deepStrictEqual(s.map((m) => [m.title, m.body]), [[d0.texts.uz_Cyrl.title, d0.texts.uz_Cyrl.body]]);
+    assert.strictEqual((await logOf(FEB, 2027)).year, 2027);
+    assert.strictEqual(febOnly(await runAt(h.startOfKeyMs('2027-03-01') + 9 * 3600000)).length, 0);
+    assert.strictEqual(febOnly(await runAt(h.startOfKeyMs('2028-02-28') + 9 * 3600000)).length, 0, 'кабиса: 28-февралда эмас');
+    s = febOnly(await runAt(h.startOfKeyMs('2028-02-29') + 9 * 3600000));
+    assert.deepStrictEqual(s.map((m) => m.extraData.daysBefore), ['0']);
+    assert.strictEqual((await logOf(FEB, 2028)).year, 2028);
+    // Админ (adminUpsertHolidayOccasion): ўз D0 матни қабул қилинади, манфий — рад; ўз матни юборилади
+    const occ = { id: 'birthday', kind: 'birthday', names: N('Туғилган кун', 'Tuğilgan kun', 'День рождения'), stage: 'internal', order: 1 };
+    const TX = { uz_Cyrl: { title: 'Т0', body: 'Табрик' }, uz_Latn: { title: 'T0', body: 'Tabrik' }, ru: { title: 'Т0', body: 'Поздравляем' } };
+    await expectCode(call('adminUpsertHolidayOccasion', { occasion: { ...occ, selfReminders: [{ daysBefore: -1, texts: TX, target: { type: 'supermarket' } }] } }, ADMIN), 'OCCASION_INVALID');
+    await call('adminUpsertHolidayOccasion', { occasion: { ...occ, selfReminders: [{ daysBefore: 0, texts: TX, target: { type: 'supermarket' } }] } }, ADMIN);
+    s = await runAt(h.startOfKeyMs('2029-07-10') + 9 * 3600000);
+    assert.deepStrictEqual(s.map((m) => m.body).sort(), ['Tabrik', 'Поздравляем'].sort());
+    assert.deepStrictEqual(s.map((m) => m.extraData.targetType), ['supermarket', 'supermarket']);
+    await call('adminUpsertHolidayOccasion', { occasion: occ }, ADMIN); // сукутга қайтди
+    fakeNow = Date.now();
+  });
+
   await check('C15 Қурбон ҳайит: Мол бозори мақсади, 10 кун олдин, супермаркет дарвозасисиз; каталогда target', async () => {
     const seed = require('../tools/data/holiday_seed_v1.json').occasions.find((o) => o.id === 'qurbon_hayit');
     await call('adminUpsertHolidayOccasion', { occasion: { ...seed, stage: 'public', dateRule: { type: 'list', dates: ['2027-05-16'] } } }, ADMIN);

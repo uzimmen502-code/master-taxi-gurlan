@@ -194,18 +194,18 @@ check('P13d users.birthDate (сатр) → MM-DD: ISO, D.M.YYYY, Timestamp; ха
   for (const bad of ['', '1990-02-30', '31.04.1990', '1990/03/08', '08-03-1990', null, 5]) assert.strictEqual(h.mdOfUserBirth(bad), null, String(bad));
 });
 
-check('P13e ўз туғилган кун: сукут D-7..D-3 (5 та, ҳар бири бошқа таклиф), кун харитаси, кабиса, бузуқ ёзув ташланади', () => {
+check('P13e ўз туғилган кун: сукут D-7..D-3 + D0 (6 та, ҳар бири бошқа таклиф), кун харитаси, кабиса, бузуқ ёзув ташланади', () => {
   const d = h.selfRemindersOf({ kind: 'birthday' });
-  assert.deepStrictEqual(d.map((r) => r.daysBefore), [7, 6, 5, 4, 3]);
-  assert.deepStrictEqual(d.map((r) => r.target.type), ['holiday_basket', 'restaurants_preorder', 'holiday_basket', 'holiday_basket', 'holiday_basket']);
-  assert.strictEqual(new Set(d.map((r) => r.texts.uz_Cyrl.body)).size, 5);
+  assert.deepStrictEqual(d.map((r) => r.daysBefore), [7, 6, 5, 4, 3, 0]); // D0 — эга 2026-12-06
+  assert.deepStrictEqual(d.map((r) => r.target.type), ['holiday_basket', 'restaurants_preorder', 'holiday_basket', 'holiday_basket', 'holiday_basket', 'holiday_basket']);
+  assert.strictEqual(new Set(d.map((r) => r.texts.uz_Cyrl.body)).size, 6);
   for (const r of d) for (const l of ['uz_Cyrl', 'uz_Latn', 'ru']) assert.ok(r.texts[l].title && r.texts[l].body, `${r.daysBefore} ${l}`);
   assert.ok(d.every((r) => !/[ʻʼ‘’]|o'|g'/i.test(r.texts.uz_Latn.body)));
   assert.deepStrictEqual(h.selfRemindersOf({ kind: 'birthday', selfReminders: [] }), []); // админ ўчирди
   const one = { daysBefore: 2, texts: d[0].texts, target: { type: 'supermarket' } };
-  assert.deepStrictEqual(h.selfRemindersOf({ selfReminders: [one, { daysBefore: 0, texts: d[0].texts, target: { type: 'supermarket' } }] }), [one]);
+  assert.deepStrictEqual(h.selfRemindersOf({ selfReminders: [one, { daysBefore: -1, texts: d[0].texts, target: { type: 'supermarket' } }] }), [one]);
   const m = h.selfDueMap('2026-11-26', d);
-  assert.deepStrictEqual(Object.keys(m).sort(), ['11-29', '11-30', '12-01', '12-02', '12-03']);
+  assert.deepStrictEqual(Object.keys(m).sort(), ['11-26', '11-29', '11-30', '12-01', '12-02', '12-03']);
   assert.deepStrictEqual([m['12-03'].reminder.daysBefore, m['12-03'].date, m['11-29'].reminder.daysBefore], [7, '2026-12-03', 3]);
   const leap = h.selfDueMap('2027-02-21', d); // D-7 → 2027-02-28: 29-февралликлар ҳам
   assert.strictEqual(leap['02-29'].reminder.daysBefore, 7);
@@ -246,6 +246,60 @@ check('P13g пуш мақсади: экран + сатр data (FCM)', () => {
     { screen: 'supermarket', data: { targetType: 'holiday_basket', occasionId: 'birthday', mode: 'gift' } });
   assert.deepStrictEqual(h.targetPush({ type: 'restaurants_preorder' }), { screen: 'restaurants', data: { targetType: 'restaurants_preorder' } });
   assert.deepStrictEqual(h.targetPush(null).screen, 'supermarket');
+});
+
+check('P13h ўз туғилган куни КУНИ (D0, эга 2026-12-06): сукутда табрик + саватча, 0 қабул, манфий/такрор — йўқ, кабиса, йилига бир кун', () => {
+  const d0 = h.DEFAULT_SELF_REMINDERS.find((r) => r.daysBefore === 0);
+  assert.ok(d0, 'сукутда D0 бор');
+  assert.deepStrictEqual(d0.target, { type: 'holiday_basket', occasionId: 'birthday' });
+  assert.deepStrictEqual(d0.texts.uz_Cyrl, {
+    title: 'Туғилган кунингиз муборак!',
+    body: 'AVA жамоаси сизни табриклайди! Байрам дастурхони учун саватчани бугун ҳам тайёрлаб берамиз.',
+  });
+  for (const l of ['uz_Cyrl', 'uz_Latn', 'ru']) {
+    const x = d0.texts[l];
+    assert.ok(x.title && x.body && x.title.length <= h.LIMITS.textTitle && x.body.length <= h.LIMITS.textBody, l);
+    assert.ok(!/\{days\}/.test(x.title + x.body), `${l}: D0 матнида кун сони йўқ`);
+  }
+  assert.ok(!/[ʻʼ‘’]|o'|g'/i.test(d0.texts.uz_Latn.title + d0.texts.uz_Latn.body), 'лотин: ö/ğ/ç/ş алифбоси');
+  // D-7..D-3 ўзгармаган (тартиб, мақсад, матн сони)
+  const before = h.DEFAULT_SELF_REMINDERS.filter((r) => r.daysBefore > 0);
+  assert.deepStrictEqual(before.map((r) => r.daysBefore), [7, 6, 5, 4, 3]);
+  assert.deepStrictEqual(before.map((r) => r.texts.uz_Cyrl.title), Array(5).fill('Туғилган кунингиз яқин'));
+  // Валидация (сервер — adminUpsertHolidayOccasion): 0 — бор; манфий, каср, сатр, такрор — йўқ
+  const bd = { id: 'birthday', kind: 'birthday', names: N, stage: 'off', order: 1 };
+  const z = { daysBefore: 0, texts: d0.texts, target: { type: 'supermarket' } };
+  const err = (o) => h.validateOccasion(o).errors.join('|');
+  assert.ok(h.validateOccasion({ ...bd, selfReminders: [z] }).ok, err({ ...bd, selfReminders: [z] }));
+  assert.ok(h.validateOccasion({ ...bd, selfReminders: h.DEFAULT_SELF_REMINDERS.map((r) => ({ ...r })) }).ok);
+  for (const bad of [-1, 0.5, '0', null]) assert.match(err({ ...bd, selfReminders: [{ ...z, daysBefore: bad }] }), /DAYS_INVALID/, String(bad));
+  assert.match(err({ ...bd, selfReminders: [z, { ...z }] }), /DAYS_DUPLICATE/);
+  assert.match(err({ ...bd, selfReminders: Array.from({ length: 11 }, (_, i) => ({ ...z, daysBefore: i })) }), /SELF_REMINDERS_INVALID/);
+  assert.deepStrictEqual(h.selfRemindersOf({ selfReminders: [z, { ...z, daysBefore: -1 }] }), [z]); // админ D0 сақланади, бузуғи ташланади
+  // Кун харитаси: туғилган куннинг ўзи (Тошкент санаси) — D0; D-7..D-3 аввалгидек
+  const def = h.selfRemindersOf({ kind: 'birthday' });
+  const m = h.selfDueMap('2026-11-26', def);
+  assert.deepStrictEqual(Object.keys(m).sort(), ['11-26', '11-29', '11-30', '12-01', '12-02', '12-03']);
+  assert.deepStrictEqual([m['11-26'].reminder.daysBefore, m['11-26'].date], [0, '2026-11-26']);
+  assert.deepStrictEqual([m['12-03'].reminder.daysBefore, m['12-03'].date, m['11-29'].reminder.daysBefore], [7, '2026-12-03', 3]);
+  const ny = h.selfDueMap('2026-12-31', def); // йил чегараси: D0 — шу йил, D-7 (01-07) — кейинги йил
+  assert.deepStrictEqual([ny['12-31'].reminder.daysBefore, ny['12-31'].date, ny['01-07'].date], [0, '2026-12-31', '2027-01-07']);
+  // 29-февраль (birthdayMdTargets қоидаси): кабиса бўлмаган йилда 28-февралда, кабисада — 29-февралда
+  const f27 = h.selfDueMap('2027-02-28', def);
+  assert.deepStrictEqual([f27['02-28'].reminder.daysBefore, f27['02-29'].reminder.daysBefore, f27['02-29'].date], [0, 0, '2027-02-28']);
+  assert.strictEqual(h.selfDueMap('2027-03-01', def)['02-29'], undefined);
+  const f28 = h.selfDueMap('2028-02-28', def);
+  assert.deepStrictEqual([f28['02-28'].reminder.daysBefore, f28['02-29']], [0, undefined]);
+  assert.strictEqual(h.selfDueMap('2028-02-29', def)['02-29'].reminder.daysBefore, 0);
+  // Ҳар бир MM-DD (02-29 ҳам) йилида D0 ни айнан бир кун олади — кабиса ва оддий йил
+  for (const y of [2027, 2028]) {
+    const hits = {};
+    for (let k = `${y}-01-01`; k <= `${y}-12-31`; k = h.addDays(k, 1)) {
+      for (const [md, e] of Object.entries(h.selfDueMap(k, def))) if (e.reminder.daysBefore === 0) hits[md] = (hits[md] || 0) + 1;
+    }
+    assert.strictEqual(Object.keys(hits).length, 366, `${y}: барча кунлар`);
+    assert.ok(Object.values(hits).every((n) => n === 1), `${y}: ${JSON.stringify(Object.entries(hits).filter(([, n]) => n !== 1))}`);
+  }
 });
 
 check('P14 қариндошлар бонуси: яроқли қариндош, дастур текшируви, босқич, супермаркет грантлари', () => {

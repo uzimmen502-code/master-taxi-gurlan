@@ -53,6 +53,9 @@ class _TvCommentSheet extends StatefulWidget {
 class _TvCommentSheetState extends State<_TvCommentSheet> {
   final _repo = TvClipsRepository();
   final _textCtrl = TextEditingController();
+
+  /// ЯНГИСИ БИРИНЧИ (T6, эга 2026-12-07); рўйхат `reverse: true` — экранда янгиси пастда (чат).
+  /// Ёзилган/ўчирилган изоҳ рўйхатни қайта ўқимасдан шу ерда қўшилади/олинади.
   List<TvComment> _comments = const [];
   bool _loading = true;
   bool _sending = false;
@@ -91,15 +94,15 @@ class _TvCommentSheetState extends State<_TvCommentSheet> {
       _error = '';
     });
     try {
-      await _repo.addQuickComment(
+      final added = await _repo.addQuickComment(
         clipId: widget.clip.id,
         authorPhone: widget.viewerPhone,
         authorName: widget.viewerDisplayName,
         key: key,
       );
-      if (!mounted) return;
+      if (!mounted || added == null) return;
       widget.onCommentAdded();
-      await _load();
+      setState(() => _comments = tvCommentsWithNew(_comments, added));
     } catch (e) {
       if (mounted) setState(() => _error = userErrorMessage(context, e));
     } finally {
@@ -115,16 +118,16 @@ class _TvCommentSheetState extends State<_TvCommentSheet> {
       _error = '';
     });
     try {
-      await _repo.addTextComment(
+      final added = await _repo.addTextComment(
         clipId: widget.clip.id,
         authorPhone: widget.viewerPhone,
         authorName: widget.viewerDisplayName,
         text: text,
       );
-      if (!mounted) return;
+      if (!mounted || added == null) return;
       _textCtrl.clear();
       widget.onCommentAdded();
-      await _load();
+      setState(() => _comments = tvCommentsWithNew(_comments, added));
     } catch (e) {
       if (mounted) setState(() => _error = userErrorMessage(context, e));
     } finally {
@@ -143,7 +146,7 @@ class _TvCommentSheetState extends State<_TvCommentSheet> {
     return me.isNotEmpty && tail(c.authorPhone) == me;
   }
 
-  /// Ўз изоҳини ўчириш: тасдиқ → `comments/{id}` delete; рўйхат қайта юкланади.
+  /// Ўз изоҳини ўчириш: тасдиқ → `comments/{id}` delete; рўйхатдан шу ерда олинади (қайта ўқилмайди).
   Future<void> _deleteComment(TvComment c) async {
     if (_sending) return;
     final ok = await showDialog<bool>(
@@ -168,7 +171,7 @@ class _TvCommentSheetState extends State<_TvCommentSheet> {
     try {
       await _repo.deleteComment(clipId: widget.clip.id, commentId: c.id);
       if (!mounted) return;
-      await _load();
+      setState(() => _comments = [for (final x in _comments) if (x.id != c.id) x]);
     } catch (e) {
       if (mounted) setState(() => _error = userErrorMessage(context, e));
     } finally {
@@ -232,6 +235,9 @@ class _TvCommentSheetState extends State<_TvCommentSheet> {
                             ),
                           )
                         : ListView.builder(
+                            // Янгиси биринчи рўйхат + reverse → экранда янгиси пастда, очилганда
+                            // ўша ерга турилган (чат тарзи сақланади).
+                            reverse: true,
                             padding: const EdgeInsets.symmetric(
                               horizontal: 14,
                               vertical: 10,

@@ -44,14 +44,25 @@ class TvPublisherHydrate {
 }
 
 /// Барча жойлаштирувчилар учун `tv_public_profiles` / дўкон номи.
+///
+/// T2 (эга 2026-12-07): ҳар эга учун БИТТА профиль ўқиши (исм + расм бирга; аввал икки марта) ва
+/// сеанс кеши — лента «яна юклаш»да фақат ЯНГИ эгалар ўқилади (аввал барча клиплар учун қайтадан).
+/// Эга тумани ҳам кешланади ([TvClipGeo.resolveForOwners]).
 Future<TvPublisherHydrate> hydrateTvPublisherNames(List<TvClip> clips) async {
   if (clips.isEmpty) {
     return const TvPublisherHydrate(clips: [], publicNames: {});
   }
-  final profilesRepo = TvPublicProfilesRepository();
-  final names = await profilesRepo.fetchMany(clips.map((c) => c.ownerPhone));
-  final photos = await profilesRepo.fetchPhotos(clips.map((c) => c.ownerPhone));
-  final geos = await TvClipGeo.resolveForOwners(clips.map((c) => c.ownerPhone));
+  final phones = clips.map((c) => c.ownerPhone);
+  final results = await Future.wait([
+    TvPublicProfilesRepository().fetchCards(phones),
+    TvClipGeo.resolveForOwners(phones),
+  ]);
+  final cards = results[0] as Map<String, TvPublicCard>;
+  final geos = results[1] as Map<String, ({String id, String label})>;
+  final names = <String, String>{
+    for (final e in cards.entries)
+      if (e.value.name.isNotEmpty) e.key: e.value.name,
+  };
   return TvPublisherHydrate(
     publicNames: names,
     clips: [
@@ -60,7 +71,9 @@ Future<TvPublisherHydrate> hydrateTvPublisherNames(List<TvClip> clips) async {
           ownerName: tvOwnerDisplayName(c.ownerName).isNotEmpty
               ? c.ownerName
               : (names[canonicalPhoneId(c.ownerPhone)] ?? c.ownerName),
-          ownerPhotoUrl: photos[canonicalPhoneId(c.ownerPhone)] ?? c.ownerPhotoUrl,
+          ownerPhotoUrl: (cards[canonicalPhoneId(c.ownerPhone)]?.photoUrl ?? '').isNotEmpty
+              ? cards[canonicalPhoneId(c.ownerPhone)]!.photoUrl
+              : c.ownerPhotoUrl,
           districtId: geos[canonicalPhoneId(c.ownerPhone)]?.id,
           districtLabel: geos[canonicalPhoneId(c.ownerPhone)]?.label,
         ),
@@ -100,13 +113,44 @@ Future<String> resolveLocalTvOwnerGivenName({String phone = ''}) async {
   return fromAuth;
 }
 
+/// Охирги ёзилган оммавий исм (қурилмада): `uid|исм` ва вақт (мс).
+const kTvPublicNameSyncedKey = 'tv_public_name_synced';
+const kTvPublicNameSyncedAtKey = 'tv_public_name_synced_at';
+
+/// Шу исм шу фойдаланувчи учун яқинда ёзилганми — у ҳолда қайта ёзилмайди (T3, эга 2026-12-07:
+/// аввал `tv_public_profiles/{me}` ҲАР лента очилишида ёзиларди). [maxAge] дан эски бўлса барибир
+/// ёзилади — ҳужжат серверда ўчирилган/тикланмаган бўлса ҳам исм ўз-ўзидан қайтади.
+bool tvPublicNameSyncNeeded({
+  required String uid,
+  required String display,
+  required String? syncedMarker,
+  required int? syncedAtMs,
+  required DateTime now,
+  Duration maxAge = const Duration(days: 7),
+}) {
+  if (syncedMarker != '$uid|$display' || syncedAtMs == null) return true;
+  return now.difference(DateTime.fromMillisecondsSinceEpoch(syncedAtMs)) >= maxAge;
+}
+
 Future<void> syncTvPublisherPublicName(String name, {String phone = ''}) async {
   final display = tvOwnerDisplayName(name);
   if (display.isEmpty) return;
   final prefs = await SharedPreferences.getInstance();
   final uid = canonicalPhoneId(prefs.getString('user_phone') ?? phone);
   if (uid.isEmpty) return;
+  final now = DateTime.now();
+  if (!tvPublicNameSyncNeeded(
+    uid: uid,
+    display: display,
+    syncedMarker: prefs.getString(kTvPublicNameSyncedKey),
+    syncedAtMs: prefs.getInt(kTvPublicNameSyncedAtKey),
+    now: now,
+  )) {
+    return;
+  }
   try {
     await TvPublicProfilesRepository().upsert(uid: uid, name: display);
+    await prefs.setString(kTvPublicNameSyncedKey, '$uid|$display');
+    await prefs.setInt(kTvPublicNameSyncedAtKey, now.millisecondsSinceEpoch);
   } catch (_) {}
 }

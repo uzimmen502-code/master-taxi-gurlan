@@ -117,8 +117,16 @@ class LiveAdCenterMyAdsSource implements AdCenterMyAdsSource {
   @override
   Future<List<SplashAdOrderView>> splashOrders() => SplashAdPurchaseService().myOrders();
 
+  /// Кўришлар сони — клип + `tv_clip_stats` дельтаси (K1, эга 2026-12-07); дельта фақат реклама
+  /// клиплари учун ўқилади (экранда фақат улар кўрсатилади).
   @override
-  Future<List<TvClip>> ownClips(String phone) => TvClipsRepository().fetchByOwner(phone);
+  Future<List<TvClip>> ownClips(String phone) async {
+    final repo = TvClipsRepository();
+    final all = await repo.fetchByOwner(phone);
+    final ads = await repo.withStats([for (final c in all) if (c.isAd) c]);
+    final byId = {for (final c in ads) c.id: c};
+    return [for (final c in all) byId[c.id] ?? c];
+  }
 }
 
 /// «Менинг рекламаларим» — барча жойлар бирга (эга 2026-11-29), ҳар қаторда жой номи.

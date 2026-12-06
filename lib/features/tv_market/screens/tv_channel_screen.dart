@@ -74,26 +74,27 @@ class _TvChannelScreenState extends State<TvChannelScreen> {
 
   Future<void> _load() async {
     try {
+      // T7 (эга 2026-12-07): профиль ҳужжати БИР марта ўқилади (аввал исм, жами кўриш, расм ва
+      // обуначилар учун 3–4 марта) ва клиплар билан ПАРАЛЛЕЛ.
+      final profileF = _profilesRepo.fetchProfile(
+        widget.ownerPhone,
+        shopNameFallback: _displayName.isEmpty,
+      );
       final list = await _clipsRepo.fetchByOwner(widget.ownerPhone);
-      final active = list.where((c) => c.isActive).toList();
+      // K1: кўришлар сони — клип + `tv_clip_stats` дельтаси.
+      final active = await _clipsRepo.withStats(list.where((c) => c.isActive).toList());
       final sorted = tvOrderHighlightFirst(
         active,
         (c) => c.id == widget.highlightClipId,
       );
+      final profile = await profileF;
       if (_displayName.isEmpty) {
-        final names = await _profilesRepo.fetchMany([widget.ownerPhone]);
-        final id = canonicalPhoneId(widget.ownerPhone);
-        _displayName = tvOwnerDisplayName(names[id] ?? '');
+        _displayName = tvOwnerDisplayName(profile.name);
       }
       if (_district.isEmpty && sorted.isNotEmpty) {
         _district = sorted.first.districtLabel.trim();
         _districtId = sorted.first.districtId.trim();
       }
-      final totalViews =
-          await _profilesRepo.fetchTotalViewCount(widget.ownerPhone);
-      final photos = await _profilesRepo.fetchPhotos([widget.ownerPhone]);
-      final followerCount =
-          await _profilesRepo.fetchFollowerCount(widget.ownerPhone);
       var viewerPhone = '';
       var isFollowing = false;
       if (!widget.isOwner) {
@@ -109,9 +110,9 @@ class _TvChannelScreenState extends State<TvChannelScreen> {
       if (!mounted) return;
       setState(() {
         _clips = sorted;
-        _totalViewCount = totalViews;
-        _photoUrl = photos[canonicalPhoneId(widget.ownerPhone)] ?? '';
-        _followerCount = followerCount;
+        _totalViewCount = profile.totalViewCount;
+        _photoUrl = profile.photoUrl;
+        _followerCount = profile.followerCount;
         _viewerPhone = viewerPhone;
         _isFollowing = isFollowing;
         _loading = false;

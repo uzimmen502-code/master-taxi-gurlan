@@ -74,21 +74,45 @@ class TvClipCacheService {
     return _inflight.putIfAbsent(url, () => _download(url)).then((_) {});
   }
 
+  /// Битта файлнинг энг катта ҳажми — бундан катта клип кешланмайди (бутун кеш [maxCacheBytes]нинг
+  /// ярми; акс ҳолда битта файл бошқаларни ҳаммасини суриб чиқарарди).
+  static const int maxFileBytes = maxCacheBytes ~/ 2;
+
+  /// Файл ДИСКка оқим билан ёзилади (T5, эга 2026-12-07): аввал бутун видео (20–80 MB)
+  /// `http.get` билан ХОТИРАГА олиниб, кейин ёзиларди — плеер шу пайтда ўзи ҳам оқимда ўқиётган
+  /// бўлгани учун телефонда хотира сакраши ва OOM хавфи. Энди хотирада фақат кичик бўлаклар.
   Future<File?> _download(String url) async {
+    File? tmp;
+    IOSink? sink;
+    final client = http.Client();
     try {
       final existing = await localFile(url);
       if (existing != null) return existing;
 
-      final res = await http.get(Uri.parse(url));
-      if (res.statusCode != 200 || res.bodyBytes.isEmpty) return null;
+      final res = await client.send(http.Request('GET', Uri.parse(url)));
+      final declared = res.contentLength ?? 0;
+      if (res.statusCode != 200 || declared > maxFileBytes) {
+        await res.stream.drain<void>().catchError((_) {});
+        return null;
+      }
 
       final dir = await _cacheDir();
       final key = _keyFor(url);
       final dest = File(p.join(dir.path, key));
-      final tmp = File(p.join(dir.path, '$key.part'));
-      await tmp.writeAsBytes(res.bodyBytes);
-      if (!tmp.existsSync()) return null;
+      tmp = File(p.join(dir.path, '$key.part'));
+      sink = tmp.openWrite();
+      var written = 0;
+      await for (final chunk in res.stream) {
+        written += chunk.length;
+        if (written > maxFileBytes) throw const FileSystemException('tv clip too large for cache');
+        sink.add(chunk);
+      }
+      await sink.flush();
+      await sink.close();
+      sink = null;
+      if (written == 0 || !tmp.existsSync()) return null;
       await tmp.rename(dest.path);
+      tmp = null;
 
       await _prune();
       return dest;
@@ -96,6 +120,13 @@ class TvClipCacheService {
       debugPrint('[TvClipCache] download $e');
       return null;
     } finally {
+      try {
+        await sink?.close();
+      } catch (_) {}
+      try {
+        if (tmp != null && tmp.existsSync()) tmp.deleteSync();
+      } catch (_) {}
+      client.close();
       _inflight.remove(url);
     }
   }

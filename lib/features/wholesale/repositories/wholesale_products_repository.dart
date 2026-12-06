@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 
 import '../../../core/geo/geo_context.dart';
 import '../../../core/geo/geo_query.dart';
@@ -81,9 +82,20 @@ class WholesaleProductsRepository {
     await _col.doc(productId).delete();
   }
 
+  /// Кўришлар +1 — `wholesale_product_stats/{id}.views`да (K2, эга 2026-12-07): маҳсулот
+  /// ҳужжатидаги `views++` ҳар очилишда 2 серверий триггерни уйғотарди. Эски иловалар (≤140)
+  /// маҳсулотдаги `views`га ёзишда давом этади — жами кўриш = иккаласининг йиғиндиси (ҳозир уни
+  /// ўқийдиган экран йўқ). Best-effort: хато ташланмайди (чақирувчи кутмайди).
   Future<void> incrementViews(String productId) async {
     if (productId.isEmpty) return;
-    await _col.doc(productId).update({'views': FieldValue.increment(1)});
+    try {
+      await _db
+          .collection('wholesale_product_stats')
+          .doc(productId)
+          .set({'views': FieldValue.increment(1)}, SetOptions(merge: true));
+    } catch (e) {
+      debugPrint('[WholesaleProducts] views $productId: $e');
+    }
   }
 
   /// Видеообзор/пуллик реклама клипини маҳсулотга боғлаш —

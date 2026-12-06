@@ -1,7 +1,30 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../../../core/utils/formatters.dart';
 import '../models/tv_clip.dart';
+
+/// Жойлаштирувчи «визиткаси» — лента устидаги исм ва расм.
+class TvPublicCard {
+  const TvPublicCard({this.name = '', this.photoUrl = ''});
+  final String name;
+  final String photoUrl;
+}
+
+/// Канал сарлавҳаси учун БИТТА ўқишда ҳамма маълумот (T7, эга 2026-12-07): аввал шу ҳужжат
+/// исм, расм, жами кўриш ва обуначилар учун 3–4 марта алоҳида ўқиларди.
+class TvPublicProfile {
+  const TvPublicProfile({
+    this.name = '',
+    this.photoUrl = '',
+    this.totalViewCount = 0,
+    this.followerCount = 0,
+  });
+  final String name;
+  final String photoUrl;
+  final int totalViewCount;
+  final int followerCount;
+}
 
 /// Оммавий жойлаштирувчи исми — `tv_public_profiles/{phone}`.
 /// `users` ўқилмайди; роликдаги исм бўш бўлса шу ердан олинади.
@@ -14,6 +37,71 @@ class TvPublicProfilesRepository {
   CollectionReference<Map<String, dynamic>> get _col =>
       _db.collection('tv_public_profiles');
 
+  /// Визиткалар сеанс кеши (T2, эга 2026-12-07): лента «яна юклаш»да аввалги ҲАММА эгаларнинг
+  /// профилини қайта ўқирди. [cardsTtl] — исм/расм ўзгарса шунча вақтда янгиланади.
+  static final Map<String, ({TvPublicCard card, DateTime at})> _cards = {};
+  static const cardsTtl = Duration(minutes: 10);
+
+  @visibleForTesting
+  static void clearCardsCache() => _cards.clear();
+
+  /// Исм ва расм — ҳар эга учун БИТТА ўқиш (аввал [fetchMany] ва [fetchPhotos] ўша ҳужжатни
+  /// икки марта ўқирди), исм йўқ бўлса — дўкон номи (`tv_shops`). Кешдагилар қайта ўқилмайди.
+  Future<Map<String, TvPublicCard>> fetchCards(Iterable<String> phones, {DateTime? now}) async {
+    final t = now ?? DateTime.now();
+    final ids = phones.map(canonicalPhoneId).where((id) => id.isNotEmpty).toSet();
+    final out = <String, TvPublicCard>{};
+    final missing = <String>[];
+    for (final id in ids) {
+      final hit = _cards[id];
+      if (hit != null && t.difference(hit.at) < cardsTtl) {
+        out[id] = hit.card;
+      } else {
+        missing.add(id);
+      }
+    }
+    await Future.wait(missing.map((id) async {
+      try {
+        final snap = await _col.doc(id).get();
+        var name = tvOwnerDisplayName((snap.data()?['name'] ?? '') as String);
+        final photo = ((snap.data()?['photoUrl'] ?? '') as String).trim();
+        if (name.isEmpty) {
+          final shop = await _db.collection('tv_shops').doc(id).get();
+          name = tvOwnerDisplayName((shop.data()?['name'] ?? '') as String);
+        }
+        final card = TvPublicCard(name: name, photoUrl: photo);
+        _cards[id] = (card: card, at: t);
+        out[id] = card;
+      } catch (_) {
+        // Ўқилмади — кешланмайди, кейинги сафар қайта уринилади.
+      }
+    }));
+    return out;
+  }
+
+  /// Канал/дўкон сарлавҳаси: исм, расм, жами кўриш, обуначилар — битта ўқиш (+ исм бўлмаса
+  /// дўкон номи). Ўқилмаса — бўш профиль (сарлавҳа аввалгидек 0 кўрсатади).
+  Future<TvPublicProfile> fetchProfile(String phone, {bool shopNameFallback = true}) async {
+    final id = canonicalPhoneId(phone);
+    if (id.isEmpty) return const TvPublicProfile();
+    try {
+      final d = (await _col.doc(id).get()).data() ?? const <String, dynamic>{};
+      var name = tvOwnerDisplayName((d['name'] ?? '') as String);
+      if (name.isEmpty && shopNameFallback) {
+        final shop = await _db.collection('tv_shops').doc(id).get();
+        name = tvOwnerDisplayName((shop.data()?['name'] ?? '') as String);
+      }
+      return TvPublicProfile(
+        name: name,
+        photoUrl: ((d['photoUrl'] ?? '') as String).trim(),
+        totalViewCount: (d['totalViewCount'] as num?)?.toInt() ?? 0,
+        followerCount: (d['followerCount'] as num?)?.toInt() ?? 0,
+      );
+    } catch (_) {
+      return const TvPublicProfile();
+    }
+  }
+
   Future<void> upsert({required String uid, required String name}) async {
     final id = canonicalPhoneId(uid);
     final display = tvOwnerDisplayName(name);
@@ -22,6 +110,8 @@ class TvPublicProfilesRepository {
       'name': display,
       'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
+    final hit = _cards[id];
+    if (hit != null) _cards[id] = (card: TvPublicCard(name: display, photoUrl: hit.card.photoUrl), at: hit.at);
   }
 
   Future<void> upsertPhoto({required String uid, required String photoUrl}) async {
@@ -31,6 +121,8 @@ class TvPublicProfilesRepository {
       'photoUrl': photoUrl.trim(),
       'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
+    final hit = _cards[id];
+    if (hit != null) _cards[id] = (card: TvPublicCard(name: hit.card.name, photoUrl: photoUrl.trim()), at: hit.at);
   }
 
   /// Оммaviy профиль расмлари — топилмаган телефонлар натижада йўқ.

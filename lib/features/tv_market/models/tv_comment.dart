@@ -6,6 +6,14 @@ const tvCommentQuickKeys = ['price', 'location', 'delivery'];
 /// Эркин матнли изоҳ учун лимит (spam/жой чегараси).
 const tvCommentTextMaxLen = 140;
 
+/// Янги ёзилган изоҳни ЯНГИСИ БИРИНЧИ рўйхат бошига қўшади (рўйхат қайта ўқилмайди, T6 эга
+/// 2026-12-07). Шу id аллақачон бўлса — такрорланмайди.
+List<TvComment> tvCommentsWithNew(List<TvComment> newestFirst, TvComment added) => [
+      added,
+      for (final c in newestFirst)
+        if (c.id != added.id) c,
+    ];
+
 class TvComment {
   const TvComment({
     required this.id,

@@ -222,8 +222,9 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
                   maxScaleFactor: 1.15,
                   child: _DepartmentsBlock(controller: _c, lang: lang, onOpen: _openDepartment),
                 ),
-                ..._foodCategoriesRow(context, lang),
+                // Эга 2026-12-07: «Бугунги нархлар» ва «Категориялар» ўрни алмаштирилди — аввал нархлар, кейин категориялар.
                 ..._todayPrices(context, lang),
+                ..._foodCategoriesRow(context, lang),
                 SmBecomePartnerBanner(state: _c.access.partnerState),
                 const SizedBox(height: 12),
                 // Эга 2026-12-01: «Гуруч — деҳқондан тўғридан-тўғри» карусели (деҳқон гуруҳлари — админ «Деҳқонлар» табида;

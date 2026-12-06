@@ -16,7 +16,6 @@ import '../../admin_web/services/admin_supermarket_service.dart' show SmImportPr
 import '../../bulk_images/bulk_images_screen.dart';
 import '../../bulk_images/bulk_images_service.dart' show BulkImagesScope;
 import '../../wholesale/services/wholesale_storage_service.dart';
-import 'sm_farmer_offer_dialog.dart';
 import 'sm_partner_orders_screen.dart';
 import 'sm_partner_registration.dart';
 import '../data/supermarket_repository.dart';
@@ -78,8 +77,8 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
   SmImportPreview? _preview;
   SmImportResult? _result;
 
-  /// «Гуруч — деҳқондан» оферта ҳолати (эски сервер / хато — null, карточка кўрсатилмайди).
-  SmFarmerOfferInfo? _farm;
+  // «Гуруч — деҳқондан тўғридан-тўғри: оммавий оферта» карточкаси кабинетдан олиб ташланди (эга 2026-12-07);
+  // офертани юклаш ҳам йўқ. Деҳқон шартномаси — админ «Деҳқонлар (гуруч)» табида (adminUpsertSmFarmerContract).
 
   /// «AVA ҳамкори» ҳолати (эга 2026-12-03); фаол бўлмаса — рўйхатдан ўтиш карточкаси (таклифлар юкланмайди).
   SmPartnerRegInfo? _reg;
@@ -126,24 +125,18 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
         return;
       }
       final offersF = _svc.myOffers();
-      final farmF = _svc.farmerOffer().then<SmFarmerOfferInfo?>((v) => v, onError: (Object e) {
-        debugPrint('[SmPartner] farmer offer: $e');
-        return null;
-      });
       // «Тайёр» кутаётган буюртмалар сони (эга 2026-12-03, 2-босқич); хато — 0 (кабинет ишлайверади).
       final ordersF = _svc.myOrders().then<int>((r) => r.pending, onError: (Object e) {
         debugPrint('[SmPartner] orders: $e');
         return 0;
       });
       final offers = await offersF;
-      final farm = await farmF;
       final pendingOrders = await ordersF;
       if (!mounted) return;
       setState(() {
         _tx = tx;
         _reg = reg;
         _offers = offers;
-        _farm = farm;
         _pendingOrders = pendingOrders;
       });
     } catch (e) {
@@ -186,16 +179,6 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
       MaterialPageRoute(builder: (_) => SmPartnerRegisterScreen(service: _svc, loadTaxonomy: widget.loadTaxonomy, openCabinet: false)),
     );
     if (saved == true) await _load();
-  }
-
-  /// Оммавий оферта (эга 2026-11-29): ўқиш → маълумот → тасдиқ (имзо).
-  Future<void> _openFarmOffer() async {
-    final info = _farm;
-    if (info == null) return;
-    final no = await showDialog<String>(context: context, builder: (_) => SmFarmerOfferDialog(service: _svc, info: info));
-    if (no == null || !mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.tr('smp_farm_done').replaceAll('{no}', no))));
-    await _load();
   }
 
   /// Бошқа сотувчилар ёзган навлар (эга 2026-12-02) — каталогдан, бир марта; хато бўлса — бўш (форма ишлайверади).
@@ -346,11 +329,6 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
                   if (_reg != null) _PartnerHeader(info: _reg!, taxonomy: _tx, onEdit: _editProfile),
                   // Буюртмалар (эга 2026-12-03, 2-босқич): тайёрлаш ва «Тайёр» — ҳаммаси тайёр бўлса курьерга авто чиқади.
                   if (_reg != null) _ordersRow(context),
-                  if (_farm != null)
-                    SmFarmerContractCard(
-                      info: _farm!,
-                      onOpen: _openFarmOffer,
-                    ),
                   Card(
                     child: Padding(
                       padding: const EdgeInsets.all(12),

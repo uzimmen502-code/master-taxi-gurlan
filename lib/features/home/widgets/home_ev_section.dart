@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -113,6 +111,11 @@ class EvHomeView {
   }
 }
 
+/// Расм марказини ДАҒАЛЛАШТИРИШ (эга 2026-12-06): серверга фойдаланувчининг аниқ GPS'и эмас,
+/// 0.01° (≈1 км) тўрга туширилган нуқта кетади. Зум 12 да силжиш сезилмайди; бир ҳудуддаги
+/// ҳавола бир хил бўлгани учун қурилма кеши (CachedNetworkImage) ҳам кўпроқ ишлайди.
+double coarseMapCoord(double v) => (v * 100).roundToDouble() / 100;
+
 /// `evStaticMap` Cloud Function (us-central1).
 const kEvStaticMapEndpoint =
     'https://us-central1-master-taxi-gurlan.cloudfunctions.net/evStaticMap';
@@ -130,6 +133,14 @@ Future<Map<String, String>> evStaticMapHeaders() async {
 }
 
 /// 10-бўлим: EV зарядлаш станциялари.
+///
+/// Эга 2026-12-06 (харажат): бутун мамлакат станцияларининг РЕАЛ ВАҚТ listener'и
+/// (`watchAllActive`) олиб ташланди — у ҳар очилишда ≈456 ҳужжат ўқир ва ҳар бандлик ўзгаришини
+/// барча очиқ бош саҳифаларга тарқатарди. Энди фойдаланувчи атрофидаги станциялар БИР МАРТА
+/// ўқилади ([EvStationRepository.fetchNearby], geohash4 катаклар, [EvHomeView.radiusKm]).
+/// Координата йўқ ёки атрофда станция йўқ — плейсхолдер (хато эмас), босилса жонли харита.
+/// Туман бўйича серверда тайёрланадиган EV расми ҲОЗИРЧА ЙЎҚ: станцияларда туман майдони йўқ
+/// (UNKNOWN, functions/district_static_maps.js). Жонли харита экрани ўзгармади (эга 2026-09-22).
 class HomeEvSection extends StatefulWidget {
   const HomeEvSection({
     super.key,
@@ -137,6 +148,8 @@ class HomeEvSection extends StatefulWidget {
     this.userLat,
     this.userLng,
     this.locate,
+    this.repository,
+    this.mapHeaders,
   });
 
   /// Босилганда ЖОНЛИ харита экрани очилади.
@@ -149,13 +162,19 @@ class HomeEvSection extends StatefulWidget {
   /// Стандарт — рухсат сўрамайдиган [LocationService.getCoordsIfAllowed].
   final Future<LocationCoords?> Function()? locate;
 
+  /// Тест учун; берилмаса — [EvStationRepository].
+  final EvStationRepository? repository;
+
+  /// Тест учун; берилмаса — [evStaticMapHeaders] (Firebase ID токени).
+  final Future<Map<String, String>> Function()? mapHeaders;
+
   @override
   State<HomeEvSection> createState() => _HomeEvSectionState();
 }
 
 class _HomeEvSectionState extends State<HomeEvSection> {
-  final _repo = EvStationRepository();
-  StreamSubscription<List<EvChargingStation>>? _sub;
+  late final EvStationRepository _repo =
+      widget.repository ?? EvStationRepository();
 
   AvaSectionStatus _status = AvaSectionStatus.loading;
   List<EvChargingStation> _items = const [];
@@ -163,56 +182,57 @@ class _HomeEvSectionState extends State<HomeEvSection> {
   /// `null` — токен ҳали олинмаган; расм фақат шундан кейин сўралади.
   Map<String, String>? _mapHeaders;
 
-  /// GPS'дан олинган нуқта (бўлса) — профилдан устун.
-  LocationCoords? _gps;
-
-  double? get _lat => _gps?.lat ?? widget.userLat;
-  double? get _lng => _gps?.lng ?? widget.userLng;
+  /// Ўқиш қилинган нуқта (GPS ёки профил); `null` — координата йўқ.
+  ({double lat, double lng})? _coords;
 
   @override
   void initState() {
     super.initState();
-    _listen();
+    _load();
     _loadMapHeaders();
-    _loadGps();
-  }
-
-  Future<void> _loadGps() async {
-    final locate = widget.locate ?? const LocationService().getCoordsIfAllowed;
-    final c = await locate();
-    if (mounted && c != null) setState(() => _gps = c);
   }
 
   Future<void> _loadMapHeaders() async {
-    final h = await evStaticMapHeaders();
+    final h = await (widget.mapHeaders ?? evStaticMapHeaders)();
     if (mounted) setState(() => _mapHeaders = h);
   }
 
-  void _listen() {
-    _sub?.cancel();
+  /// GPS (рухсат сўралмайди) ёки профил манзили → атрофдаги станциялар БИР МАРТА.
+  Future<void> _load() async {
     if (mounted) setState(() => _status = AvaSectionStatus.loading);
-    _sub = _repo.watchAllActive().listen(
-      (list) {
-        if (!mounted) return;
-        setState(() {
-          _items = list;
-          _status =
-              list.isEmpty ? AvaSectionStatus.empty : AvaSectionStatus.ready;
-        });
-      },
-      onError: (Object e) {
-        // Меҳмон (анонимный) фойдаланувчида `permission-denied` —
-        // станциялар фақат телефон тасдиқлангандан кейин кўринади.
-        debugPrint('[HomeEv] $e');
-        if (mounted) setState(() => _status = AvaSectionStatus.error);
-      },
-    );
-  }
-
-  @override
-  void dispose() {
-    _sub?.cancel();
-    super.dispose();
+    final locate = widget.locate ?? const LocationService().getCoordsIfAllowed;
+    LocationCoords? gps;
+    try {
+      gps = await locate();
+    } catch (_) {
+      gps = null;
+    }
+    if (!mounted) return;
+    final lat = gps?.lat ?? widget.userLat;
+    final lng = gps?.lng ?? widget.userLng;
+    if (lat == null || lng == null) {
+      setState(() {
+        _coords = null;
+        _items = const [];
+        _status = AvaSectionStatus.ready;
+      });
+      return;
+    }
+    try {
+      final list = await _repo.fetchNearby(
+          lat: lat, lng: lng, radiusKm: EvHomeView.radiusKm);
+      if (!mounted) return;
+      setState(() {
+        _coords = (lat: lat, lng: lng);
+        _items = list;
+        _status = AvaSectionStatus.ready;
+      });
+    } catch (e) {
+      // Меҳмон (анонимный) фойдаланувчида `permission-denied` —
+      // станциялар фақат телефон тасдиқлангандан кейин кўринади.
+      debugPrint('[HomeEv] $e');
+      if (mounted) setState(() => _status = AvaSectionStatus.error);
+    }
   }
 
   ({int free, int busy, int unknown}) _countsOf(List<EvChargingStation> list) {
@@ -235,7 +255,7 @@ class _HomeEvSectionState extends State<HomeEvSection> {
   @override
   Widget build(BuildContext context) {
     final c = context.ava;
-    final view = EvHomeView.of(_items, lat: _lat, lng: _lng);
+    final view = EvHomeView.of(_items, lat: _coords?.lat, lng: _coords?.lng);
     final counts = _countsOf(view?.counted ?? const []);
 
     return AvaSection(
@@ -243,7 +263,7 @@ class _HomeEvSectionState extends State<HomeEvSection> {
       title: context.tr('home_module_ev_charging'),
       status: _status,
       onSeeAll: widget.onOpenMap,
-      onRetry: _listen,
+      onRetry: _load,
       skeletonRows: 1,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -259,11 +279,18 @@ class _HomeEvSectionState extends State<HomeEvSection> {
                   fit: StackFit.expand,
                   children: [
                     ColoredBox(color: c.surface2),
+                    if (view == null)
+                      Center(
+                        key: const ValueKey('home_ev_map_placeholder'),
+                        child: Icon(Icons.map_outlined,
+                            color: c.ink3, size: 28),
+                      ),
                     if (view != null && _mapHeaders != null)
                       CachedNetworkImage(
                         imageUrl: staticMapUrl(
-                          lat: view.centerLat,
-                          lng: view.centerLng,
+                          // Аниқ GPS эмас — дағаллаштирилган марказ.
+                          lat: coarseMapCoord(view.centerLat),
+                          lng: coarseMapCoord(view.centerLng),
                           width: 400,
                           height: 140,
                           markers: view.markers,
@@ -321,6 +348,14 @@ class _HomeEvSectionState extends State<HomeEvSection> {
                 AvaChip(
                   key: const ValueKey('home_ev_nearby'),
                   label: context.tr('home_ev_nearby_radius').replaceAll(
+                      '{n}', EvHomeView.radiusKm.round().toString()),
+                ),
+              // Координата бор, лекин атрофда станция йўқ — бутун мамлакат
+              // ўқилмайди; жонли харитада ҳаммаси кўринади.
+              if (view == null && _coords != null)
+                AvaChip(
+                  key: const ValueKey('home_ev_none_nearby'),
+                  label: context.tr('home_ev_none_nearby').replaceAll(
                       '{n}', EvHomeView.radiusKm.round().toString()),
                 ),
               if (counts.free > 0)

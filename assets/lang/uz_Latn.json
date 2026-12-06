@@ -660,6 +660,7 @@
   "home_ev_busy": "Band",
   "home_ev_unknown": "Ma’lumot yöq",
   "home_ev_nearby_radius": "{n} km içida",
+  "home_ev_none_nearby": "{n} km içida stansiya yöq",
   "ev_mark_free": "Böş",
   "ev_mark_busy": "Band",
   "ev_occupancy_question": "Hozir qanday?",

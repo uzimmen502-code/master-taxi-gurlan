@@ -7,59 +7,12 @@ import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/geo/geo_context.dart';
 import '../../../core/geo/module_geo_policy.dart' show GeoLevel;
 import '../../../core/theme/ava_tokens.dart';
+import '../../../models/district_static_map.dart';
 import '../../../models/realty_listing.dart';
+import '../../../repositories/district_static_map_repository.dart';
 import '../../../repositories/realty_repository.dart';
 import '../../realty/realty_tabs.dart';
 import 'ava_section.dart';
-import 'home_ev_section.dart' show kEvStaticMapEndpoint, evStaticMapHeaders;
-
-/// Бош саҳифадаги ЖОНСИЗ харита расмининг манзили.
-///
-/// EV бўлимидаги ечим қайта ишлатилади (`home_ev_section.dart:17`):
-/// жонли `GoogleMap` бош саҳифада доим турса, хотира ва батареяни
-/// беҳуда ейди. Расм `evStaticMap` Cloud Function орқали келади —
-/// функция EV'га боғлиқ эмас, оддий Static Maps сўровини йиғади
-/// (калит фақат серверда).
-///
-/// Юбориладиган нуқталар ТАХМИНИЙ (серверда силкитилган, ≈1.2 км) —
-/// иловада объектнинг аниқ координатаси умуман йўқ, шунинг учун бу
-/// расм пулли ахборотни очиб қўймайди.
-String realtyStaticMapUrl({
-  required double lat,
-  required double lng,
-  required int width,
-  required int height,
-  required List<RealtyListing> listings,
-  int zoom = 11,
-}) {
-  final params = <String>[
-    'lat=$lat',
-    'lng=$lng',
-    'zoom=$zoom',
-    'w=$width',
-    'h=$height',
-    // Даража ранги: рўйхатдаги энг «баланд»и бўйича.
-    'color=${_markerColorParam(listings)}',
-  ];
-  // Сервер 60 тагача қабул қилади — расм жонсиз, пин сони
-  // ишлашга таъсир қилмайди (эга қарори, 2026-09-28).
-  final pts = listings.take(60).map((r) => '${r.areaLat},${r.areaLng}');
-  if (pts.isNotEmpty) {
-    params.add('markers=${Uri.encodeQueryComponent(pts.join('|'))}');
-  }
-  return '$kEvStaticMapEndpoint?${params.join('&')}';
-}
-
-String _markerColorParam(List<RealtyListing> listings) {
-  // `displayTier` — пуллик муддати тугаган эълон рангни кўтармасин.
-  final tier = listings.any((r) => r.displayTier == RealtyTier.urgent)
-      ? RealtyTier.urgent
-      : listings.any((r) => r.displayTier == RealtyTier.promo)
-          ? RealtyTier.promo
-          : RealtyTier.plain;
-  final v = RealtyTabs.colorFor(tier).toARGB32() & 0xFFFFFF;
-  return '0x${v.toRadixString(16).padLeft(6, '0')}';
-}
 
 /// 🏠 Бош саҳифадаги «Кўчмас мулк» бўлими.
 ///
@@ -70,13 +23,24 @@ String _markerColorParam(List<RealtyListing> listings) {
 /// бўлади.
 ///
 /// Туман бўйича филтрланади — бош саҳифа бўлимларининг умумий қоидаси.
+///
+/// Харита тасмаси (эга 2026-12-06): расм серверда туман учун кунига бир марта тайёрланади
+/// (`district_static_maps/realty_{districtId}`) — бўлим ҳужжатни БИР МАРТА ўқийди ва кешланган
+/// расмни кўрсатади. Аввалги `evStaticMap` сўрови (ҳар фойдаланувчига алоҳида Google сўрови)
+/// олиб ташланди. Ҳужжат/расм ҳали йўқ — плейсхолдер, босилса барибир жонли харита.
 class HomeRealtySection extends StatefulWidget {
   const HomeRealtySection({
     super.key,
     required this.onOpenAll,
     required this.onOpenMap,
     required this.onOpenListing,
+    this.repository,
+    this.mapRepository,
   });
+
+  /// Тест учун; берилмаса — стандарт репозиторийлар.
+  final RealtyRepository? repository;
+  final DistrictStaticMapRepository? mapRepository;
 
   /// «Барчаси →» — лента экрани.
   final VoidCallback onOpenAll;
@@ -94,38 +58,31 @@ class HomeRealtySection extends StatefulWidget {
 }
 
 class _HomeRealtySectionState extends State<HomeRealtySection> {
-  final _repo = RealtyRepository();
+  late final RealtyRepository _repo = widget.repository ?? RealtyRepository();
+  late final DistrictStaticMapRepository _maps =
+      widget.mapRepository ?? DistrictStaticMapRepository();
   StreamSubscription<List<RealtyListing>>? _sub;
 
   AvaSectionStatus _status = AvaSectionStatus.loading;
   List<RealtyListing> _items = const [];
 
-  /// `null` — токен ҳали олинмаган; расм фақат шундан кейин сўралади
-  /// (`evStaticMap` Firebase ID токенини талаб қилади).
-  Map<String, String>? _mapHeaders;
+  /// Фаол туман харита расми метаданоти; `null` — ҳали йўқ ёки ўқилмади.
+  DistrictStaticMap? _map;
 
   @override
   void initState() {
     super.initState();
     _listen();
-    _loadMapHeaders();
+    _loadMap();
   }
 
-  Future<void> _loadMapHeaders() async {
-    final h = await evStaticMapHeaders();
-    if (mounted) setState(() => _mapHeaders = h);
-  }
-
-  /// Расм маркази — объектларнинг ўртача нуқтаси.
-  ({double lat, double lng})? get _center {
-    if (_items.isEmpty) return null;
-    var lat = 0.0;
-    var lng = 0.0;
-    for (final r in _items) {
-      lat += r.areaLat;
-      lng += r.areaLng;
-    }
-    return (lat: lat / _items.length, lng: lng / _items.length);
+  /// Бир марта (listener йўқ): фаол туман — рўйхат билан бир хил ҳудуд.
+  Future<void> _loadMap() async {
+    final m = await _maps.fetch(
+      kind: DistrictStaticMap.kindRealty,
+      districtId: GeoContext.active.districtId,
+    );
+    if (mounted) setState(() => _map = m);
   }
 
   void _listen() {
@@ -186,9 +143,7 @@ class _HomeRealtySectionState extends State<HomeRealtySection> {
           if (_items.isNotEmpty) ...[
             const SizedBox(height: 8),
             _StaticMapStrip(
-              items: _items,
-              center: _center,
-              headers: _mapHeaders,
+              map: _map,
               onTap: widget.onOpenMap,
             ),
           ],
@@ -199,27 +154,29 @@ class _HomeRealtySectionState extends State<HomeRealtySection> {
 }
 
 /// Бўлим тагидаги жонсиз харита тасмаси — босилса жонли харита
-/// («Кўчмас мулк» экрани) очилади.
+/// («Кўчмас мулк» экрани) очилади. Расм — сервер тайёрлаган туман расми
+/// ([DistrictStaticMap]); йўқ бўлса плейсхолдер.
 class _StaticMapStrip extends StatelessWidget {
   const _StaticMapStrip({
-    required this.items,
-    required this.center,
-    required this.headers,
+    required this.map,
     required this.onTap,
   });
 
   static const double _height = 140;
 
-  final List<RealtyListing> items;
-  final ({double lat, double lng})? center;
-  final Map<String, String>? headers;
+  final DistrictStaticMap? map;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final c = context.ava;
-    final ctr = center;
+    final m = map;
+    final placeholder = Center(
+      key: const ValueKey('home_realty_map_placeholder'),
+      child: Icon(Icons.map_outlined, color: c.ink3, size: 28),
+    );
     return GestureDetector(
+      key: const ValueKey('home_realty_map'),
       onTap: onTap,
       child: ClipRRect(
         borderRadius: BorderRadius.circular(AvaRadius.card),
@@ -229,31 +186,25 @@ class _StaticMapStrip extends StatelessWidget {
             fit: StackFit.expand,
             children: [
               ColoredBox(color: c.surface2),
-              if (ctr != null && headers != null)
+              if (m != null && m.hasImage) ...[
                 CachedNetworkImage(
-                  imageUrl: realtyStaticMapUrl(
-                    lat: ctr.lat,
-                    lng: ctr.lng,
-                    width: 400,
-                    height: 140,
-                    listings: items,
-                  ),
-                  httpHeaders: headers,
+                  imageUrl: m.imageUrl,
+                  cacheKey: m.cacheKey,
                   fit: BoxFit.cover,
-                  errorWidget: (_, __, ___) => Center(
-                    child: Icon(Icons.map_outlined, color: c.ink3, size: 28),
+                  errorWidget: (_, __, ___) => placeholder,
+                ),
+                // «Нуқталар тахминий» — харидор аниқ жой сотиб олинишини
+                // шу ердаёқ билсин. Сон — расмдаги пинлар.
+                Positioned(
+                  left: 8,
+                  bottom: 8,
+                  child: _Badge(
+                    text: '${m.markerCount} ${context.tr('realty_package_objects')}'
+                        ' · ${context.tr('realty_map_approx_short')}',
                   ),
                 ),
-              // «Нуқталар тахминий» — харидор аниқ жой сотиб олинишини
-              // шу ердаёқ билсин.
-              Positioned(
-                left: 8,
-                bottom: 8,
-                child: _Badge(
-                  text: '${items.length} ${context.tr('realty_package_objects')}'
-                      ' · ${context.tr('realty_map_approx_short')}',
-                ),
-              ),
+              ] else
+                placeholder,
             ],
           ),
         ),

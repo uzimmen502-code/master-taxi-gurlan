@@ -37,20 +37,40 @@ class EvStationRepository {
     required double lng,
     double radiusKm = 20,
   }) {
-    final cells = GeoHash.neighborsForRadius(lat, lng, precision: 4);
-    return _stations
-        .where('isActive', isEqualTo: true)
-        .where('geohash4', whereIn: cells)
+    return _nearbyQuery(lat, lng)
         .snapshots()
-        .map((snap) {
-      final radiusMeters = radiusKm * 1000;
-      return snap.docs
-          .map(EvChargingStation.fromDoc)
-          .where((s) =>
-              Geolocator.distanceBetween(lat, lng, s.latitude, s.longitude) <=
-              radiusMeters)
-          .toList();
-    });
+        .map((snap) => _withinRadius(snap.docs, lat, lng, radiusKm));
+  }
+
+  /// [watchNearby] нинг БИР МАРТАЛИК варианти (listener йўқ) — бош саҳифа EV бўлими
+  /// (эга 2026-12-06): аввал бутун мамлакат станциялари реал вақтда тингланарди.
+  Future<List<EvChargingStation>> fetchNearby({
+    required double lat,
+    required double lng,
+    double radiusKm = 20,
+  }) async {
+    final snap = await _nearbyQuery(lat, lng).get();
+    return _withinRadius(snap.docs, lat, lng, radiusKm);
+  }
+
+  Query<Map<String, dynamic>> _nearbyQuery(double lat, double lng) => _stations
+      .where('isActive', isEqualTo: true)
+      .where('geohash4',
+          whereIn: GeoHash.neighborsForRadius(lat, lng, precision: 4));
+
+  static List<EvChargingStation> _withinRadius(
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
+    double lat,
+    double lng,
+    double radiusKm,
+  ) {
+    final radiusMeters = radiusKm * 1000;
+    return docs
+        .map(EvChargingStation.fromDoc)
+        .where((s) =>
+            Geolocator.distanceBetween(lat, lng, s.latitude, s.longitude) <=
+            radiusMeters)
+        .toList();
   }
 
   /// Барча аktiv nuqtalar — masofaga qaramasdan (ega qarori, 2026-09-22:

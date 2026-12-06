@@ -3,11 +3,15 @@
 // leadingPairWrapper каби), 375 dp эни.
 // Фақат `AVA_SCREENS=1` билан ишлайди (оддий тест прогонида ўтказиб юборилади):
 //   $env:AVA_SCREENS='1'; flutter test test/features/home/home_crowd_screens_test.dart
-// Натижа: build/screens/home_crowd_fc_<n>_<ҳолат>.png (pixelRatio 3). Кадр вақтлари — HomeCrowdProbe дан
-// (painter билан ўша модел), шунинг учун ҳар кадрда керакли ҳолат аниқ кўринади.
-// Эга 2026-12-06: исм билан чақириш — build/screens/home_crowd_live_<m|f>_<n>_<вақт>.png: қатлам иловадагидек
-// очилади ва вақт ҳақиқатан юради (кўрингандан 1,2 / 1,7 / 3,0 с ва чақиришлар орасидаги оддий гап).
+// Натижа: build/screens/home_crowd_fc_<n>_<ҳолат>.png (pixelRatio 3; бошқа папка — `AVA_SCREENS_DIR`). Кадр
+// вақтлари — HomeCrowdProbe дан (painter билан ўша модел), шунинг учун ҳар кадрда керакли ҳолат аниқ кўринади.
+// Эга 2026-12-06: исм билан чақириш — home_crowd_live_<m|f>_<n>_<ҳолат>_<вақт>.png: қатлам иловадагидек
+// очилади ва вақт ҳақиқатан юради (1/2/3-гап — оддий гапдек кўтарилиб катталашади, ўз одами устида; 3-гап ва
+// чақиришдан кейинги оддий гап — бир неча пайтда (кўтарилиш/катталашиш кетма-кетлиги); ёзуви экран четига энг яқин
+// келган пайт — у ҳам экран ичида).
+import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:ava_gurlan/core/theme/app_theme.dart';
@@ -30,6 +34,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 final _enabled = Platform.environment['AVA_SCREENS'] == '1';
+final _outDir = Platform.environment['AVA_SCREENS_DIR'] ?? 'build/screens';
 
 const _width = 375.0;
 const _pad = 16.0; // бош саҳифа ён чети — карточкалар эни 343
@@ -163,33 +168,88 @@ void main() {
     await _shoot(t, [for (final (name, at) in frames) ('home_crowd_fc_$name', at, ('', ''), false)]);
   }, skip: !_enabled);
 
-  // Эга 2026-12-06 («очилгандан 1 сониядан кейин», «алмашиниб чиқсин»): қатлам очилади, вақт юради — 1,2 с: 1-гап
-  // олдиндагида; 1,7 с: 2-гап орқасидагида (1-гап хиралашяпти); 3,0 с: 3-гап ундан кейингисида; кейин чақиришдан
-  // 2 с ўтиб — битта оддий гап (кейинги чақиригача). Эркак ва аёл варианти — ҳар бири янги очилган қатлам.
-  // Эга 2026-12-06 («ким кутиб ўтиради»): мос уч киши югурувчилардан ҳам — эркак вариантида биринчи шундай
-  // чақиришнинг 2-гапи (5-кадр).
+  // Эга 2026-12-06 («очилгандан 1 сониядан кейин», «алмашиниб чиқсин»; «олдинги матнлар чиқиши каби плавний,
+  // катталашадиган бўлсин», «айтилган гап айтган одам билан бирга юради»): қатлам очилади, вақт юради — 1-гап
+  // олдиндагининг тепасидан чиқди; 2-гап орқасидагида (1-гап хиралашяпти); 3-гап ундан кейингисининг устида
+  // кўтарилиб катталашган; чақиришдан кейинги оддий гап; ёзуви (катталашган, тўлиқ кўринган) экран четига энг яқин
+  // келган пайт — у ҳам экран ичида. Эркак ва аёл варианти — ҳар бири янги очилган қатлам.
   testWidgets('исм билан чақириш: Алишер (эркак) / Малика (аёл), очилгандан кейин, 375 dp', (t) async {
-    final pr = HomeCrowdCallProbe(width: _width - 2 * _pad);
-    final talk = pr.talk(pr.origin + 3600);
-    expect(talk.first.kind, 'call');
-    expect(talk[1].kind, 'phrase');
-    final phraseAt = talk[1].at - pr.origin + 2.0; // оддий гап кўтарилмоқда
-    final runnersAt =
-        talk.firstWhere((e) => e.kind == 'call' && e.dir > 0 && e.at - pr.origin > phraseAt).at - pr.origin + 0.7;
+    const w = _width - 2 * _pad;
+    final m = jsonDecode(File('assets/lang/uz_Cyrl.json').readAsStringSync()) as Map<String, dynamic>;
+    final phrases = [for (var i = 1; i <= 7; i++) m['home_crowd_p$i'] as String];
+    final texts = (
+      male1: m['home_crowd_call_1m'] as String,
+      female1: m['home_crowd_call_1f'] as String,
+      male2: m['home_crowd_call_2m'] as String,
+      female2: m['home_crowd_call_2f'] as String,
+      third: m['home_crowd_call_3'] as String,
+    );
     String s(double v) => v.toStringAsFixed(1);
-    await _shoot(t, [
-      for (final (g, who) in [('m', ('Алишер Каримов', 'male')), ('f', ('Малика', 'female'))]) ...[
-        ('home_crowd_live_${g}_1_1.2s', 1.2, who, true),
-        ('home_crowd_live_${g}_2_1.7s', 1.7, who, true),
-        ('home_crowd_live_${g}_3_3.0s', 3.0, who, true),
-        ('home_crowd_live_${g}_4_gap_phrase_${s(phraseAt)}s', phraseAt, who, true),
-        if (g == 'm') ('home_crowd_live_m_5_runners_${s(runnersAt)}s', runnersAt, who, true),
-      ],
-    ]);
+    final frames = <(String, double, (String, String), bool)>[];
+    for (final (g, who) in [('m', ('Алишер Каримов', 'male')), ('f', ('Малика', 'female'))]) {
+      // Painter билан ўша режа (иловадаги шрифт ва матнлар).
+      final pr = HomeCrowdCallProbe(
+          width: w,
+          phrases: phrases,
+          callLines: homeCrowdCallLines(name: who.$1, gender: who.$2, texts: texts),
+          fontFamily: 'Inter');
+      final talk = pr.talk(pr.origin + 900);
+      expect(talk.first.kind, 'call');
+      final c = talk.first.at - pr.origin;
+      final mine = <(String, double, (String, String), bool)>[
+        ('home_crowd_live_${g}_1_line1_${s(c + 0.35)}s', c + 0.35, who, true),
+        ('home_crowd_live_${g}_2_line2_${s(c + 0.85)}s', c + 0.85, who, true),
+        if (g == 'f') ('home_crowd_live_f_3_line3_${s(c + 2.8)}s', c + 2.8, who, true),
+      ];
+      if (g == 'm') {
+        // 3-гап ва чақиришдан кейинги оддий гап — бир неча пайтда: ўз одами устида кўтарилиб катталашади, у билан юради.
+        const abc = 'abcd';
+        for (final (n, u) in [1.4, 2.2, 3.0, 3.8].indexed) {
+          mine.add(('home_crowd_live_m_3${abc[n]}_line3_${s(c + u)}s', c + u, who, true));
+        }
+        final p0 = talk.firstWhere((e) => e.kind == 'phrase').at - pr.origin;
+        for (final (n, u) in [0.6, 1.6, 2.6, 3.5].indexed) {
+          mine.add(('home_crowd_live_m_4${abc[n]}_phrase_${s(p0 + u)}s', p0 + u, who, true));
+        }
+        // Тўлиқ кўринган (alpha ≥ 0,9), катталашган (≥ 0,75) ёзув экран четига энг яқин келган кадр (15 дақиқада).
+        var edge = 0.0, room = double.infinity;
+        var what = '';
+        for (var f = 0; f < 900 * 30; f++) {
+          final at = pr.origin + f / 30;
+          for (final l in pr.lines(at)) {
+            if (l.alpha < 0.9 || l.scale < 0.75) continue;
+            final r = math.min(l.x - l.width / 2, w - l.x - l.width / 2);
+            if (r < room) {
+              room = r;
+              edge = at - pr.origin;
+              what = '${l.kind}${l.line} x=${l.x.toStringAsFixed(1)} scale=${l.scale.toStringAsFixed(2)} '
+                  'maxHalf=${l.maxHalf.toStringAsFixed(1)}';
+            }
+          }
+        }
+        // ignore: avoid_print
+        print('edge frame: +${s(edge)} s, text ${room.toStringAsFixed(1)} px from the edge ($what)');
+        expect(room, greaterThanOrEqualTo(0));
+        mine.add(('home_crowd_live_m_5_edge_${s(edge)}s', edge, who, true));
+      }
+      mine.sort((a, b) => a.$2.compareTo(b.$2));
+      // Ҳар кадрдаги ёзувлар (зонд — painter билан ўша ҳисоб): айтган одам x и, ёзув маркази, катталик, шаффофлик ва
+      // энг катта ўлчамида экран четигача қолган жой (≥ 0 — сиғади).
+      for (final (name, at, _, _) in mine) {
+        for (final l in pr.lines(pr.origin + at)) {
+          // ignore: avoid_print
+          print('$name: ${l.kind}${l.line} speakerX=${l.speakerX.toStringAsFixed(1)} x=${l.x.toStringAsFixed(1)} '
+              'y=${l.y.toStringAsFixed(1)} scale=${l.scale.toStringAsFixed(2)} alpha=${l.alpha.toStringAsFixed(2)} '
+              'roomAtMax=${math.min(l.x - l.maxHalf, w - l.x - l.maxHalf).toStringAsFixed(1)}');
+        }
+      }
+      frames.addAll(mine);
+    }
+    await _shoot(t, frames);
   }, skip: !_enabled);
 }
 
-/// [frames]: (файл номи, вақт, (исм, жинс), live) → build/screens/<номи>.png. `live` — қатлам иловадагидек очилади
+/// [frames]: (файл номи, вақт, (исм, жинс), live) → [_outDir]/<номи>.png. `live` — қатлам иловадагидек очилади
 /// ва вақт (кўринган вақт, с) ҳақиқатан юради (исм/жинс ўзгарса — янги қатлам); акс ҳолда вақт — умумий painter вақти
 /// (ҳар кадр — шу пайтдан бошланган янги қатлам).
 Future<void> _shoot(WidgetTester t, List<(String, double, (String, String), bool)> frames) async {
@@ -233,7 +293,7 @@ Future<void> _shoot(WidgetTester t, List<(String, double, (String, String), bool
     await Future<void>.delayed(const Duration(milliseconds: 300));
   });
   await t.pump();
-  Directory('build/screens').createSync(recursive: true);
+  Directory(_outDir).createSync(recursive: true);
   var now = 0.0;
   for (final (name, at, who, live) in frames) {
     if (!live) {
@@ -257,7 +317,7 @@ Future<void> _shoot(WidgetTester t, List<(String, double, (String, String), bool
     await t.runAsync(() async {
       final img = await boundary.toImage(pixelRatio: 3);
       final data = await img.toByteData(format: ui.ImageByteFormat.png);
-      File('build/screens/$name.png').writeAsBytesSync(data!.buffer.asUint8List());
+      File('$_outDir/$name.png').writeAsBytesSync(data!.buffer.asUint8List());
     });
   }
   expect(t.takeException(), isNull);

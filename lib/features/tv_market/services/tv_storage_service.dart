@@ -1,10 +1,12 @@
 import 'dart:io';
 
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../../core/utils/formatters.dart';
 import '../models/tv_shop.dart';
 
 /// Storage'нинг стандарти `private, max-age=0` — ҳеч бир CDN/оралиқ кэш
@@ -14,13 +16,30 @@ import '../models/tv_shop.dart';
 /// `TV_CLIP_CACHE_CONTROL` (functions/index.js).
 const _tvMediaCacheControl = 'public, max-age=31536000, immutable';
 
+/// Юклаш папкаси (аудит 2026-12-07): storage.rules `tv_clips/`, `tv_profile/`, `tv_shop/` га фақат
+/// ТОКЕНДАГИ телефон папкасига ёзишга рухсат беради. Чақирувчилар папкани қурилмада сақланган
+/// `user_phone` дан ҳам оларди — рақам алмашгандан кейин у эски бўлиб, юклаш рад этиларди.
+/// Шунинг учун токендаги рақам (canonical) устун; у йўқ бўлса — аввалгидек [ownerPhone].
+@visibleForTesting
+String tvStorageFolder({required String ownerPhone, String? authPhone}) {
+  final fromToken = canonicalPhoneId(authPhone ?? '');
+  return fromToken.isNotEmpty ? fromToken : ownerPhone;
+}
+
 /// TV Market видеолари учун Storage upload.
 class TvStorageService {
-  TvStorageService({FirebaseStorage? storage})
-      : _storage = storage ?? FirebaseStorage.instance;
+  TvStorageService({FirebaseStorage? storage, String? Function()? authPhone})
+      : _storage = storage ?? FirebaseStorage.instance,
+        _authPhone = authPhone ?? _currentAuthPhone;
 
   final FirebaseStorage _storage;
+  final String? Function() _authPhone;
   final _uuid = const Uuid();
+
+  static String? _currentAuthPhone() => FirebaseAuth.instance.currentUser?.phoneNumber;
+
+  String _folder(String ownerPhone) =>
+      tvStorageFolder(ownerPhone: ownerPhone, authPhone: _authPhone());
 
   /// Видео юклаш → download URL.
   /// [onProgress] 0.0..1.0 жараён.
@@ -33,7 +52,7 @@ class TvStorageService {
     final name =
         '${DateTime.now().millisecondsSinceEpoch}_${_uuid.v4().substring(0, 8)}.$ext';
     final ref =
-        _storage.ref().child('tv_clips').child(ownerPhone).child(name);
+        _storage.ref().child('tv_clips').child(_folder(ownerPhone)).child(name);
 
     final task = ref.putFile(
       File(filePath),
@@ -63,7 +82,7 @@ class TvStorageService {
     final name =
         'poster_${DateTime.now().millisecondsSinceEpoch}_${_uuid.v4().substring(0, 8)}.jpg';
     final ref =
-        _storage.ref().child('tv_clips').child(ownerPhone).child(name);
+        _storage.ref().child('tv_clips').child(_folder(ownerPhone)).child(name);
     await ref.putData(
       bytes,
       SettableMetadata(
@@ -100,7 +119,7 @@ class TvStorageService {
     final name =
         'item_${DateTime.now().millisecondsSinceEpoch}_${_uuid.v4().substring(0, 8)}.jpg';
     final ref =
-        _storage.ref().child('tv_shop').child(ownerPhone).child(name);
+        _storage.ref().child('tv_shop').child(_folder(ownerPhone)).child(name);
     await ref.putData(bytes, SettableMetadata(contentType: 'image/jpeg'));
     return ref.getDownloadURL();
   }
@@ -128,7 +147,7 @@ class TvStorageService {
     final name =
         'avatar_${DateTime.now().millisecondsSinceEpoch}_${_uuid.v4().substring(0, 8)}.jpg';
     final ref =
-        _storage.ref().child('tv_profile').child(ownerPhone).child(name);
+        _storage.ref().child('tv_profile').child(_folder(ownerPhone)).child(name);
     await ref.putData(bytes, SettableMetadata(contentType: 'image/jpeg'));
     return ref.getDownloadURL();
   }

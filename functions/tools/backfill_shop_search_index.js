@@ -2,13 +2,23 @@
  * Онлайн дўкон қидируви — МАВЖУД ҳужжатларни индексга тушириш (2026-10-25, 4-босқич; `functions/shop_search_index.js`).
  *
  * Мантиқ ТРИГГЕРДА (бир манба): скрипт ҳужжатга фақат шундай ёзув қиладики, deploy қилинган триггер уни индекслайди:
- *   • `tv_shop_items` — `searchTokens` (айнан триггер ҳисоблайдиган қиймат, `shopItemTokens`); фарқ қилмаса — тегмайди;
  *   • `tv_shops`, `businesses` — `searchIndexedAt` (бир майдон; бошқа майдонга тегилмайди).
+ *
+ * `tv_shop_items` — ТЕГИЛМАЙДИ (AVA-004, аудит 2026-12-06, эга «тузат»). Аввал скрипт маҳсулотга `searchTokens`ни
+ *   `shop_search_index.shopItemTokens` (индекс қоидаси) билан ёзарди. Бу майдоннинг ягона эгаси —
+ *   onShopItemSearchTokens (`market_search_tokens`: префиксли бозор токенлари; 90bd0605 дан кейин индекс триггери
+ *   ҳам унга ёзмайди). Бегона қоида билан ёзув ҳар маҳсулотда эга триггерини уйғотиб қайта ёздирарди (камида 2×
+ *   ёзув, орада мижоз бозор қидируви бузилади), dry-run эса ҳар доим ҳамма маҳсулотни «фарқли» кўрсатарди; эски
+ *   индекс триггери live бўлса — 11-16..12-05 даги чексиз айланишни қайта ёқарди.
+ *   Маҳсулот `searchTokens` тўлдириш — фақат `tools/backfill_search_tokens.js` (эга триггери билан БИР ХИЛ функция,
+ *   фақат йўқ/фарқли ҳужжатлар). Унинг ҳар ёзуви onSearchIndexShopItemWrite'ни уйғотади — маҳсулот индекси шу йўл
+ *   билан янгиланади (индекс триггери маҳсулот ҳужжатига ёзмайди).
+ *   Эски заҳирадаги `tv_shop_items` қадамлари `--rollback`да ҳам ўтказиб юборилади (саноғи чиқади).
  *
  * Хавфсизлик (27, 28-банд):
  *   - DRY RUN — стандарт: ҳужжатлар рўйхати ва нима ёзилиши, ҳеч нарса ёзилмайди.
  *   - `--apply`: ёзишдан ОЛДИН заҳира (`tools/backup/shop_search_backfill_<vaqt>.json`: ҳар ҳужжатнинг аввалги
- *     `searchTokens` / `searchIndexedAt` қиймати), 400 тадан батч, якунда саноқ.
+ *     `searchIndexedAt` қиймати), 400 тадан батч, якунда саноқ.
  *   - Қайтариш: `--rollback <backup.json> --apply` — аввалги қийматлар тикланади (йўқ бўлгани ўчирилади); индекс
  *     ёзувлари триггер орқали шунга мос янгиланади.
  *
@@ -21,31 +31,21 @@
 
 const fs = require('fs');
 const path = require('path');
-const { shopItemTokens } = require('../shop_search_index');
 
 const BATCH = 400;
 
-function sameTokens(a, b) {
-  return Array.isArray(a) && a.length === b.length && a.every((x, i) => x === b[i]);
-}
-
-const COLS = Object.freeze(['tv_shop_items', 'tv_shops', 'businesses']);
+/** Скрипт ёзадиган тўпламлар. `tv_shop_items` — йўқ (юқоридаги AVA-004 изоҳи). */
+const COLS = Object.freeze(['tv_shops', 'businesses']);
+const ITEMS_TOOL_HINT = "tv_shop_items.searchTokens: node functions/tools/backfill_search_tokens.js --project <id> --collection tv_shop_items";
 
 /**
  * Режа (тест ишлатади): қайси ҳужжатга нима ёзилади. [only] — фақат шу тўпламлар (масалан S6 2026-11-03:
  * `--only businesses` — бизнес объектлари индекси янги тур матни билан қайта ёзилади, бошқасига тегилмайди).
+ * `COLS`дан ташқари тўплам (жумладан `tv_shop_items`) ўқилмайди ҳам, режага ҳам кирмайди.
  */
 async function plan(db, { only = COLS } = {}) {
   const out = [];
-  const items = only.includes('tv_shop_items') ? await db.collection('tv_shop_items').get() : { docs: [] };
-  items.docs.forEach((d) => {
-    const x = d.data() || {};
-    const tokens = shopItemTokens(x);
-    if (!sameTokens(x.searchTokens, tokens)) {
-      out.push({ col: 'tv_shop_items', id: d.id, field: 'searchTokens', before: x.searchTokens === undefined ? null : x.searchTokens, value: tokens });
-    }
-  });
-  for (const col of ['tv_shops', 'businesses'].filter((c) => only.includes(c))) {
+  for (const col of COLS.filter((c) => only.includes(c))) {
     const snap = await db.collection(col).get();
     snap.docs.forEach((d) => {
       const x = d.data() || {};
@@ -57,6 +57,9 @@ async function plan(db, { only = COLS } = {}) {
 
 async function applyPlan(db, admin, steps) {
   const { FieldValue } = admin.firestore;
+  // Қўлда тузилган режа ҳам `COLS`дан ташқарига ёзмасин (бирорта ҳам ёзув юборилмайди).
+  const foreign = steps.find((s) => !COLS.includes(s.col));
+  if (foreign) throw new Error(`${foreign.col} bu vosita yozmaydi. ${ITEMS_TOOL_HINT}`);
   let written = 0;
   for (let i = 0; i < steps.length; i += BATCH) {
     const batch = db.batch();
@@ -70,8 +73,19 @@ async function applyPlan(db, admin, steps) {
   return written;
 }
 
-async function rollback(db, admin, steps) {
+/**
+ * Қайтариш режаси: фақат `COLS` қадамлари. Эски заҳирадаги `tv_shop_items` (`searchTokens`) қадамлари ташланади —
+ * бу майдон эга триггерники, уни «аввалги қиймат»га қайтариш бегона ёзув бўларди.
+ * @returns {{steps: object[], skipped: number}}
+ */
+function rollbackPlan(steps) {
+  const kept = steps.filter((s) => COLS.includes(s.col));
+  return { steps: kept, skipped: steps.length - kept.length };
+}
+
+async function rollback(db, admin, allSteps) {
   const { FieldValue } = admin.firestore;
+  const { steps } = rollbackPlan(allSteps);
   let written = 0;
   for (let i = 0; i < steps.length; i += BATCH) {
     const batch = db.batch();
@@ -98,12 +112,16 @@ async function main() {
   const rbIdx = process.argv.indexOf('--rollback');
   if (rbIdx > 0) {
     const steps = JSON.parse(fs.readFileSync(process.argv[rbIdx + 1], 'utf8'));
-    console.log(`${apply ? 'APPLY' : 'DRY RUN'} rollback: ${steps.length} ta hujjat`);
+    const rb = rollbackPlan(steps);
+    console.log(`${apply ? 'APPLY' : 'DRY RUN'} rollback: ${rb.steps.length} ta hujjat`
+      + (rb.skipped ? ` (tv_shop_items: ${rb.skipped} ta o'tkazib yuborildi - searchTokens egasi trigger)` : ''));
     if (apply) console.log(`tiklandi: ${await rollback(db, admin, steps)}`);
     return;
   }
   const onlyIdx = process.argv.indexOf('--only');
-  const only = onlyIdx > 0 ? String(process.argv[onlyIdx + 1] || '').split(',').filter((c) => COLS.includes(c)) : COLS;
+  const onlyRaw = onlyIdx > 0 ? String(process.argv[onlyIdx + 1] || '').split(',') : [];
+  if (onlyRaw.includes('tv_shop_items')) throw new Error(`--only tv_shop_items endi yo'q. ${ITEMS_TOOL_HINT}`);
+  const only = onlyIdx > 0 ? onlyRaw.filter((c) => COLS.includes(c)) : COLS;
   if (!only.length) throw new Error(`--only: ${COLS.join('|')} (vergul bilan)`);
   const steps = await plan(db, { only });
   const by = steps.reduce((m, s) => ({ ...m, [s.col]: (m[s.col] || 0) + 1 }), {});
@@ -118,7 +136,7 @@ async function main() {
   console.log(`yozildi: ${await applyPlan(db, admin, steps)}`);
 }
 
-module.exports = { plan, applyPlan, rollback };
+module.exports = { plan, applyPlan, rollback, rollbackPlan, COLS };
 
 if (require.main === module) {
   main().catch((e) => { console.error(e); process.exit(1); });

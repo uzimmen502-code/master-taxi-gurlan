@@ -150,21 +150,22 @@ async function main() {
     await fire('onSearchIndexBusinessWrite', 'businesses', 'h1', 'id');
   });
 
-  await check('B1 backfill vositasi: reja -> yozish (keyingi reja bo\'sh) -> qaytarish (avvalgi holat)', async () => {
+  // AVA-004 (эга 2026-12-06): восита `tv_shop_items`га ТЕГМАЙДИ — `searchTokens` эгаси onShopItemSearchTokens,
+  // маҳсулот токенлари `tools/backfill_search_tokens.js` билан (аввал бегона индекс қоидаси билан ёзарди).
+  await check('B1 backfill vositasi: tv_shop_items ga tegmaydi; tv_shops reja -> yozish -> qaytarish (avvalgi holat)', async () => {
     const tool = require('../tools/backfill_shop_search_index');
     await db.collection('tv_shop_items').doc('old1').set({ ownerPhone: OWNER, title: 'Eski non', status: 'active' });
-    await db.collection('tv_shop_items').doc('ok1').set({ ownerPhone: OWNER, title: 'Tayyor', status: 'active', searchTokens: shopItemTokens({ title: 'Tayyor' }) });
+    const itemTime = (await db.collection('tv_shop_items').doc('old1').get()).updateTime;
     const steps = await tool.plan(db);
     const ids = steps.map((s) => `${s.col}/${s.id}`);
-    assert.ok(ids.includes('tv_shop_items/old1'));
-    assert.ok(!ids.includes('tv_shop_items/ok1'), 'tokeni to\'g\'ri — tegilmaydi');
+    assert.ok(!steps.some((s) => s.col === 'tv_shop_items'), `mahsulot rejaga kirmaydi: ${ids.join(',')}`);
     assert.ok(ids.includes(`tv_shops/${OWNER}`));
     await tool.applyPlan(db, admin, steps);
-    assert.deepStrictEqual((await db.collection('tv_shop_items').doc('old1').get()).data().searchTokens, shopItemTokens({ title: 'Eski non' }));
+    const old1 = await db.collection('tv_shop_items').doc('old1').get();
+    assert.strictEqual(old1.data().searchTokens, undefined, 'mahsulotga token yozilmadi');
+    assert.ok(old1.updateTime.isEqual(itemTime), 'mahsulot hujjati umuman yozilmadi');
     assert.ok((await db.collection('tv_shops').doc(OWNER).get()).data().searchIndexedAt);
-    assert.strictEqual((await tool.plan(db)).filter((s) => s.col === 'tv_shop_items').length, 0);
     await tool.rollback(db, admin, JSON.parse(JSON.stringify(steps)));
-    assert.strictEqual((await db.collection('tv_shop_items').doc('old1').get()).data().searchTokens, undefined);
     assert.strictEqual((await db.collection('tv_shops').doc(OWNER).get()).data().searchIndexedAt, undefined);
     assert.strictEqual((await db.collection('tv_shops').doc(OWNER).get()).data().name, 'Sidabilla Market', 'boshqa maydon tegilmagan');
   });

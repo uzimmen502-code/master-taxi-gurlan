@@ -220,17 +220,16 @@ HomeLiteCardData foodCityHomeCard(BuildContext context, {required bool birthday,
 
 /// Дарвоза бўйича кўринадиган карточкалар — [kHomeMarketEntries] тартибида.
 /// Эга 2026-12-03 (12-01 «доимий кўринсин» қарори бекор): супермаркет ҳам бошқа бозорлар каби «Ҳудудлар ва хизматлар»
-/// модул созламаси бўйича — модул ёпиқ ҳудудда КЎРИНМАЙДИ. [adminBypass] — админ текшириш учун кўради.
-/// [supermarketAllowed] (сервер рухсати) кўринишга таъсир қилмайди — дарвоза ягона манба.
+/// модул созламаси бўйича — модул ёпиқ ҳудудда КЎРИНМАЙДИ. Эга 2026-12-06 «модул ёпиқ бўлса кўринмасин»: админ
+/// истисноси (2026-11-28) бекор — ҳамма учун бир хил. [supermarketAllowed] (сервер рухсати) кўринишга таъсир
+/// қилмайди — дарвоза ягона манба.
 List<HomeMarketEntry> visibleHomeMarkets(
   bool Function(String moduleId) isVisible, {
   bool supermarketAllowed = false,
-  bool adminBypass = false,
 }) =>
     [
       for (final e in kHomeMarketEntries)
-        if (isVisible(e.moduleId) || (adminBypass && e.moduleId == 'supermarket'))
-          e,
+        if (isVisible(e.moduleId)) e,
     ];
 
 class HomeMarketsBlock extends StatefulWidget {
@@ -243,7 +242,6 @@ class HomeMarketsBlock extends StatefulWidget {
     this.basketCard,
     this.supermarketBasketCard,
     this.holidayMarketCard,
-    this.adminBypass = false,
     this.titleTrailing,
     this.titleTrailingLabel = '',
     this.crowdCeilingKey,
@@ -259,9 +257,6 @@ class HomeMarketsBlock extends StatefulWidget {
   /// «Бозорлар» сарлавҳаси қаторининг ўнг четидаги виджет (эга 2026-11-28: «Барча хизматлар ›» ҳаволаси).
   /// Бозор карточкаси бўлмаса ҳам кўринади (ҳавола йўқолиб қолмасин).
   final Widget? titleTrailing;
-
-  /// Админ/суперадмин: супермаркет карточкаси модул ёпиқ туманда ҳам (сервер `getSupermarketAccess` ҳам ўтказади).
-  final bool adminBypass;
 
   /// Бозор мақсадли фаол байрам карточкаси (Қурбон ҳайит → Мол бозори; эга 2026-11-28) — саватчадан кейин.
   /// Супермаркет рухсатига БОҒЛИҚ ЭМАС; дарвоза — [holidayMarketCardFor]; `null` — йўқ.
@@ -329,11 +324,11 @@ class _HomeMarketsBlockState extends State<HomeMarketsBlock> {
   Widget build(BuildContext context) {
     final isVisible = widget.isVisible ?? HomeModuleGate.showInGrid;
     // Сервер рухсати фақат модул дарвозадан ўтса сўралади (дарвоза кейинроқ юкланса ҳам — шу build'да).
-    if (!_smRequested && (isVisible('supermarket') || widget.adminBypass)) {
+    if (!_smRequested && isVisible('supermarket')) {
       _smRequested = true;
       _loadSmAccess();
     }
-    final items = visibleHomeMarkets(isVisible, supermarketAllowed: _smAllowed, adminBypass: widget.adminBypass);
+    final items = visibleHomeMarkets(isVisible, supermarketAllowed: _smAllowed);
     final smFirst = items.isNotEmpty && items.first.id == 'supermarket';
     final basket = widget.basketCard ?? (smFirst ? widget.supermarketBasketCard : null);
     final occasion = widget.holidayMarketCard;

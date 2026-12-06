@@ -302,7 +302,7 @@ void main() {
       final order = src.indexOf('_ActiveOrderSlot(onOpen:');
       // Эга 2026-11-30: ҳамён ↔ баннер жойи — тепа карусел (ҳамён — битта слайд).
       final ticker = src.indexOf('HomeTopCarousel(');
-      final block = src.indexOf('HomeMarketsBlock(onOpen: _openHomeMarket, basketCard: _basketCard(), supermarketBasketCard: _basketCardData(), holidayMarketCard: _holidayMarketCard(), adminBypass: _smAdmin,');
+      final block = src.indexOf('HomeMarketsBlock(onOpen: _openHomeMarket, basketCard: _basketCard(), supermarketBasketCard: _basketCardData(), holidayMarketCard: _holidayMarketCard(),');
       final adMarkets = src.indexOf('_adCarousel(HomeAdPlacement.markets)');
       final adServices = src.indexOf('_adCarousel(HomeAdPlacement.services)');
       final adTransport = src.indexOf('_adCarousel(HomeAdPlacement.transport)');
@@ -376,10 +376,30 @@ void main() {
       expect(open, greaterThan(0));
       final rest = src.substring(open);
       final body = rest.substring(0, RegExp(r'\r?\n  \}\r?\n').firstMatch(rest)!.start);
-      expect(body.contains("if (!HomeModuleGate.canOpen('supermarket') && !_smAdmin) {"), isTrue);
+      expect(body.contains("if (!HomeModuleGate.canOpen('supermarket')) {"), isTrue);
       expect(body.contains("HomeModuleGate.onTapBlocked(context, 'supermarket');"), isTrue);
       expect(body.contains('await openFoodCity(Navigator.of(context), birthday: _birthdayBasket);'), isTrue);
       expect(src.contains('openHolidayBasket(Navigator.of(context))'), isFalse, reason: 'карточка энди саватчани очмайди');
+    });
+    // Эга 2026-12-06 «модул ёпиқ бўлса кўринмасин»: 2026-11-28 «Админ устун бўлсин» клиент истисноси бекор —
+    // Супермаркет ва FOOD City модул ёпиқ ҳудудда ҳамма учун (админ ҳам) кўринмайди ва очилмайди.
+    test('Супермаркет / FOOD City: админ истисноси йўқ — фақат модул дарвозаси', () {
+      expect(src.contains('_smAdmin'), isFalse);
+      expect(src.contains('isAdminOrSuperadmin'), isFalse, reason: 'бош саҳифа супермаркет учун ролга қарамайди');
+      expect(src.contains('adminBypass'), isFalse);
+      // Байрам/саватча ҳолати — фақат модул очиқлиги (админ ҳам эмас).
+      expect(src.contains("smOpenable: ServiceConfigHolder.isOpenable('supermarket'),"), isTrue);
+      // «Бозорлар» карточкаси босилганда — фақат модул дарвозаси.
+      final sm = src.indexOf("case 'supermarket':");
+      expect(sm, greaterThan(0));
+      final smCase = src.substring(sm, src.indexOf('await openSupermarket(context);', sm));
+      expect(smCase.contains("if (!HomeModuleGate.canOpen('supermarket')) {"), isTrue);
+      expect(smCase.contains('&&'), isFalse);
+      // Телефондаги охирги саватча ҳолати модул ёпиқ бўлса FOOD City карточкасини чиқармайди.
+      expect(
+          src.contains(
+              "!_holidayState.holiday || !ServiceConfigHolder.isOpenable('supermarket') ? null : _basketCardData();"),
+          isTrue);
     });
   });
 
@@ -432,28 +452,52 @@ void main() {
     }
   });
 
-  // Эга 2026-12-03 (12-01 «доимий кўринсин» бекор): модул ёпиқ — Супермаркет йўқ; админга — текшириш учун бор.
-  test('visibleHomeMarkets: Супермаркет — дарвоза бўйича; очиқ бўлса биринчи; админга ёпиқда ҳам', () {
+  // Эга 2026-12-03 (12-01 «доимий кўринсин» бекор): модул ёпиқ — Супермаркет йўқ. Эга 2026-12-06: админга ҳам йўқ.
+  test('visibleHomeMarkets: Супермаркет — фақат дарвоза бўйича; очиқ бўлса биринчи', () {
     bool smClosed(String id) => id != 'supermarket';
     expect(visibleHomeMarkets(smClosed).any((e) => e.id == 'supermarket'), isFalse);
     expect(visibleHomeMarkets(smClosed, supermarketAllowed: true).any((e) => e.id == 'supermarket'), isFalse, reason: 'сервер рухсати кўринишга таъсир қилмайди');
     expect(visibleHomeMarkets((_) => true).first.id, 'supermarket');
     expect(visibleHomeMarkets((_) => false), isEmpty);
-    expect(visibleHomeMarkets(smClosed, adminBypass: true).first.id, 'supermarket');
-    expect(visibleHomeMarkets(smClosed, adminBypass: true).length, visibleHomeMarkets(smClosed).length + 1, reason: 'бошқа бозорларга таъсир йўқ');
+    expect(visibleHomeMarkets(smClosed).length, kHomeMarketEntries.length - 1, reason: 'бошқа бозорларга таъсир йўқ');
   });
 
-  testWidgets('админ: супермаркет модули ёпиқ — карточка бор (сервер рухсати сўралади)', (t) async {
+  // Эга 2026-12-06 «модул ёпиқ бўлса кўринмасин»: админ ҳам (сервер `getSupermarketAccess` админга рухсат берса ҳам)
+  // Супермаркет ва FOOD City карточкаларини кўрмайди; блокда ролга боғлиқ параметр йўқ.
+  testWidgets('модул ёпиқ, сервер рухсати бор (админ) — Супермаркет ҳам, FOOD City ҳам йўқ; рухсат сўралмайди', (t) async {
     var asked = 0;
-    await t.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(child: HomeMarketsBlock(
-      onOpen: (_) {},
-      isVisible: (id) => id != 'supermarket',
-      adminBypass: true,
-      loadSupermarketAccess: () async { asked++; return true; },
-      loadTaxonomy: () async => _taxonomy,
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(child: Builder(
+      builder: (context) => HomeMarketsBlock(
+        onOpen: (_) {},
+        isVisible: (id) => id != 'supermarket',
+        supermarketBasketCard: foodCityHomeCard(context, birthday: false, onTap: () {}),
+        loadSupermarketAccess: () async { asked++; return true; },
+        loadTaxonomy: () async => _taxonomy,
+      ),
     )))));
     await t.pumpAndSettle();
-    expect(asked, 1);
+    expect(asked, 0);
+    expect(find.byKey(const ValueKey('home_lite_card_market_supermarket')), findsNothing);
+    expect(find.byKey(const ValueKey('home_lite_card_foodcity')), findsNothing);
+    // Бошқа бозорлар жойида.
+    expect(find.byKey(const ValueKey('home_markets_block')), findsOneWidget);
+
+    // Модул очиқ — иккаласи ҳам бор (FOOD City Супермаркетдан кейин).
+    await t.pumpWidget(const SizedBox());
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(child: Builder(
+      builder: (context) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(disableAnimations: true),
+        child: HomeMarketsBlock(
+          onOpen: (_) {},
+          isVisible: (_) => true,
+          supermarketBasketCard: foodCityHomeCard(context, birthday: false, onTap: () {}),
+          loadSupermarketAccess: () async => true,
+          loadTaxonomy: () async => _taxonomy,
+        ),
+      ),
+    )))));
+    await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('home_lite_card_market_supermarket')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home_lite_card_foodcity')), findsOneWidget);
   });
 }

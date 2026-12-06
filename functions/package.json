@@ -156,7 +156,10 @@
     "test:taxi-audit": "firebase emulators:exec --only firestore --project demo-taxi-audit \"node test/taxi_intercity_audit_cf.test.js\"",
     "test:intercity-audit": "firebase emulators:exec --only firestore --project demo-intercity-audit \"node test/intercity_audit_cf.test.js\"",
     "test:intercity-auto-shift": "firebase emulators:exec --only firestore --project demo-auto-shift \"node test/intercity_auto_shift.test.js\"",
-    "test:intercity-gate-rules": "firebase emulators:exec --only firestore --project demo-ic-gate \"node test/intercity_billing_gate_rules.test.js\""
+    "test:intercity-gate-rules": "firebase emulators:exec --only firestore --project demo-ic-gate \"node test/intercity_billing_gate_rules.test.js\"",
+    "test:ops-cost-report": "node test/ops_cost_report_pure.test.js",
+    "test:ops-cost-report-cf": "firebase emulators:exec --only firestore --project demo-ops-cost \"node test/ops_cost_report_cf.test.js\"",
+    "test:ops-cost-report-rules": "firebase emulators:exec --only firestore --project demo-ops-cost-rules \"node test/ops_cost_report_rules.test.js\""
   },
   "engines": {
     "node": "22"

@@ -1,0 +1,252 @@
+/**
+ * «Харажатлар ҳисоботи» (functions/ops_cost_report.js, эга 2026-12-06) — Firestore Emulator:
+ * Budget хабари идемпотентлиги (Pub/Sub messageId), эски хабар ҳолатни эзмаслиги, бузуқ хабар далили,
+ * кунлик ҳисобот ёзилиши/қайта ёзилиши (UNKNOWN = null), конфиг, callable рухсати ва жавоби.
+ *
+ *   firebase emulators:exec --only firestore --project demo-ops-cost \
+ *     "node functions/test/ops_cost_report_cf.test.js"
+ */
+'use strict';
+const assert = require('assert');
+const admin = require('firebase-admin');
+const functions = require('firebase-functions');
+
+process.env.FIRESTORE_EMULATOR_HOST = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:18080';
+process.env.GCLOUD_PROJECT = process.env.GCLOUD_PROJECT || 'demo-ops-cost';
+admin.initializeApp({ projectId: process.env.GCLOUD_PROJECT });
+const db = admin.firestore();
+const R = require('../ops_cost_report');
+
+const SUPER = '998901110001';
+const ADMIN = '998901110002';
+const DISPATCHER = '998901110003';
+const FINANCE = '998901110004';
+const USER = '998901110005';
+const OWNER = '998912778777';
+
+let nowMs = Date.parse('2026-12-06T04:00:00Z'); // 09:00 Тошкент
+let monitoring = null;
+const api = {};
+R.attachOpsCostReport(api, {
+  functions, db, admin,
+  callerPhone: (ctx) => String((ctx.auth && ctx.auth.token && ctx.auth.token.phone_number) || '').replace(/\D/g, ''),
+  canonicalUid: (v) => { const d = String(v || '').replace(/\D/g, ''); return d.length === 9 ? `998${d}` : d; },
+  nowMs: () => nowMs,
+  monitoringFactory: () => monitoring,
+});
+const ctxOf = (phone) => ({ auth: { uid: `u_${phone}`, token: phone ? { phone_number: `+${phone}` } : {} } });
+const call = (ctx, data = {}) => api.getOpsCostReport.run(data, ctx);
+const codeOf = async (p) => { try { await p; return 'OK'; } catch (e) { return (e.details && e.details.code) || e.message; } };
+
+const results = [];
+const check = async (name, fn) => {
+  try { await fn(); results.push(true); console.log(`PASS - ${name}`); } catch (e) {
+    results.push(false); console.log(`FAIL - ${name} :: ${e.message}`);
+  }
+};
+async function wipe(col) {
+  const s = await db.collection(col).get();
+  await Promise.all(s.docs.map((d) => d.ref.delete()));
+}
+const b64 = (o) => Buffer.from(typeof o === 'string' ? o : JSON.stringify(o), 'utf8').toString('base64');
+const budgetMsg = (extra = {}) => ({
+  data: b64({
+    budgetDisplayName: 'AVA ойлик', costAmount: 12.345, costIntervalStart: '2026-12-01T08:00:00Z',
+    budgetAmount: 35, budgetAmountType: 'SPECIFIED_AMOUNT', currencyCode: 'USD', ...extra,
+  }),
+  attributes: { billingAccountId: '01D4EE-079462-DFD6EC', budgetId: 'budget-1', schemaVersion: '1.0' },
+});
+const publish = (msg, eventId, iso) => api.onBillingBudgetAlert.run(msg, { eventId, timestamp: iso });
+const STATE_ID = '2026-12_budget-1';
+
+function fakeMonitoring(values, top) {
+  const byType = Object.fromEntries(R.METRICS.map((m) => [m.type, m.key]));
+  const seen = [];
+  return {
+    seen,
+    async sum(type, w) {
+      seen.push(w.dateKey);
+      const v = values[byType[type]];
+      return v == null ? { value: null, reason: 'NO_DATA' } : (typeof v === 'string' ? { value: null, reason: v } : { value: v, reason: null });
+    },
+    async topFunctions() { return top; },
+  };
+}
+const NORMAL = { firestoreReads: 90000, firestoreWrites: 300, firestoreDeletes: 4, gen1Executions: 20000, cloudRunRequests: 5, logBytes: 60000000 };
+
+async function main() {
+  await Promise.all(['users', R.COL_EVENTS, R.COL_STATE, R.COL_REPORTS, 'server_config'].map(wipe));
+  await Promise.all([
+    db.collection('users').doc(SUPER).set({ role: 'superadmin' }),
+    db.collection('users').doc(ADMIN).set({ role: 'admin' }),
+    db.collection('users').doc(DISPATCHER).set({ role: 'dispatcher' }),
+    db.collection('users').doc(FINANCE).set({ role: 'finance' }),
+    db.collection('users').doc(USER).set({ role: 'user' }),
+    db.collection('users').doc(OWNER).set({ role: 'user' }),
+  ]);
+
+  // ── Budget → Pub/Sub ──
+  await check('C1 яроқли хабар: тарих + ойлик ҳолат, пул бутун цент', async () => {
+    await publish(budgetMsg(), 'msg-1', '2026-12-05T10:00:00Z');
+    const ev = (await db.collection(R.COL_EVENTS).doc('msg-1').get()).data();
+    assert.strictEqual(ev.valid, true);
+    assert.strictEqual(ev.applied, true);
+    assert.strictEqual(ev.costMinor, 1235, '12.345 → 1235 (ROUND_HALF_UP)');
+    const st = (await db.collection(R.COL_STATE).doc(STATE_ID).get()).data();
+    assert.strictEqual(st.costMinor, 1235);
+    assert.strictEqual(st.budgetMinor, 3500);
+    assert.strictEqual(st.usedBp, 3528);
+    assert.strictEqual(st.periodMonth, '2026-12');
+    assert.strictEqual(st.lastMessageId, 'msg-1');
+    assert.strictEqual(st.messagesApplied, 1);
+    assert.strictEqual(st.alertThresholdBp, null);
+    assert.strictEqual(st.billingAccountTail, 'D6EC');
+  });
+  await check('C2 шу messageId қайта келса (Pub/Sub қайта етказиш) — ҳеч нарса ёзилмайди', async () => {
+    await publish(budgetMsg({ costAmount: 99 }), 'msg-1', '2026-12-05T10:00:00Z');
+    const r = await R.ingestBudgetMessage({ db, admin, message: budgetMsg({ costAmount: 99 }), messageId: 'msg-1', publishTimeMs: Date.parse('2026-12-05T11:00:00Z') });
+    assert.strictEqual(r.result, 'duplicate');
+    assert.strictEqual((await db.collection(R.COL_EVENTS).get()).size, 1);
+    const st = (await db.collection(R.COL_STATE).doc(STATE_ID).get()).data();
+    assert.strictEqual(st.costMinor, 1235);
+    assert.strictEqual(st.messagesApplied, 1);
+  });
+  await check('C3 янгироқ хабар ҳолатни янгилайди; поғона ошди', async () => {
+    await publish(budgetMsg({ costAmount: 21, alertThresholdExceeded: 0.5 }), 'msg-2', '2026-12-05T16:00:00Z');
+    const st = (await db.collection(R.COL_STATE).doc(STATE_ID).get()).data();
+    assert.strictEqual(st.costMinor, 2100);
+    assert.strictEqual(st.alertThresholdBp, 5000);
+    assert.strictEqual(st.lastMessageId, 'msg-2');
+    assert.strictEqual(st.messagesApplied, 2);
+  });
+  await check('C4 кечикиб келган эски хабар ҳолатни ЭЗМАЙДИ (тарихда applied:false)', async () => {
+    const r = await R.ingestBudgetMessage({ db, admin, message: budgetMsg({ costAmount: 30 }), messageId: 'msg-old', publishTimeMs: Date.parse('2026-12-05T12:00:00Z') });
+    assert.strictEqual(r.result, 'stale');
+    const ev = (await db.collection(R.COL_EVENTS).doc('msg-old').get()).data();
+    assert.strictEqual(ev.applied, false);
+    assert.strictEqual(ev.skipReason, 'STALE');
+    const st = (await db.collection(R.COL_STATE).doc(STATE_ID).get()).data();
+    assert.strictEqual(st.costMinor, 2100);
+    assert.strictEqual(st.lastMessageId, 'msg-2');
+  });
+  await check('C5 бузуқ хабар: далил тарихда (valid:false), ҳолат ўзгармайди; ID йўқ — ҳеч нарса', async () => {
+    await publish({ data: b64('{oops'), attributes: {} }, 'msg-bad', '2026-12-05T17:00:00Z');
+    const ev = (await db.collection(R.COL_EVENTS).doc('msg-bad').get()).data();
+    assert.strictEqual(ev.valid, false);
+    assert.strictEqual(ev.errorCode, 'BUDGET_DATA_NOT_JSON');
+    assert.ok(typeof ev.rawDataBase64 === 'string' && ev.rawDataBase64.length > 0);
+    assert.strictEqual((await db.collection(R.COL_STATE).doc(STATE_ID).get()).data().costMinor, 2100);
+    const before = (await db.collection(R.COL_EVENTS).get()).size;
+    const r = await R.ingestBudgetMessage({ db, admin, message: budgetMsg(), messageId: '', publishTimeMs: 1 });
+    assert.strictEqual(r.errorCode, 'BUDGET_MESSAGE_ID_INVALID');
+    await publish(budgetMsg(), undefined, '2026-12-05T17:00:00Z');
+    assert.strictEqual((await db.collection(R.COL_EVENTS).get()).size, before);
+  });
+
+  // ── Кунлик ҳисобот ──
+  await check('C6 09:00 Тошкент — «кеча» (2026-12-05) ҳисоботи ёзилади, budget ҳолати билан', async () => {
+    monitoring = fakeMonitoring(NORMAL, { items: [{ name: 'getMarketFeed', executions: 5000 }], reason: null });
+    await api.opsCostReportDaily.run({}, {});
+    assert.deepStrictEqual([...new Set(monitoring.seen)], ['2026-12-05']);
+    const rep = (await db.collection(R.COL_REPORTS).doc('2026-12-05').get()).data();
+    assert.strictEqual(rep.date, '2026-12-05');
+    assert.strictEqual(rep.dayBasis, 'Asia/Tashkent');
+    assert.strictEqual(rep.windowStartIso, '2026-12-04T19:00:00.000Z');
+    assert.strictEqual(rep.metrics.firestoreReads.value, 90000);
+    assert.strictEqual(rep.metrics.firestoreReads.norm, 85850);
+    assert.strictEqual(rep.metrics.firestoreReads.status, 'OK');
+    assert.strictEqual(rep.overallStatus, 'OK');
+    assert.strictEqual(rep.budget.status, 'OK');
+    assert.strictEqual(rep.budget.items[0].costMinor, 2100);
+    assert.strictEqual(rep.topFunctions.items[0].name, 'getMarketFeed');
+    assert.ok(rep.generatedAt && typeof rep.generatedAt.toMillis === 'function');
+    assert.strictEqual(rep.ownerActionRequired, false);
+  });
+  await check('C7 қайта ишга тушса — ўша ҳужжат тўлиқ алмашади; маълумот йўқ → null (0 эмас)', async () => {
+    monitoring = fakeMonitoring({ ...NORMAL, firestoreWrites: 4900000, logBytes: null, firestoreReads: 'PERMISSION_DENIED' }, { items: null, reason: 'PERMISSION_DENIED' });
+    await api.opsCostReportDaily.run({}, {});
+    assert.strictEqual((await db.collection(R.COL_REPORTS).get()).size, 1);
+    const rep = (await db.collection(R.COL_REPORTS).doc('2026-12-05').get()).data();
+    assert.strictEqual(rep.metrics.firestoreWrites.status, 'ANOMALY');
+    assert.strictEqual(rep.metrics.logBytes.value, null);
+    assert.strictEqual(rep.metrics.logBytes.status, 'UNKNOWN');
+    assert.strictEqual(rep.metrics.firestoreReads.value, null);
+    assert.strictEqual(rep.metrics.firestoreReads.reason, 'PERMISSION_DENIED');
+    assert.deepStrictEqual(rep.topFunctions.items, [], 'эски топ рўйхати қолиб кетмади');
+    assert.strictEqual(rep.monitoringStatus, 'ERROR');
+    assert.deepStrictEqual(rep.anomalies, ['firestoreWrites']);
+    assert.strictEqual(rep.ownerActionRequired, true);
+  });
+  await check('C8 меъёр `server_config/ops_cost_report` дан; нотўғри майдон — сукут + огоҳлантириш', async () => {
+    await db.collection('server_config').doc('ops_cost_report').set({ norms: { firestoreWrites: 1000000, firestoreReads: 'many' }, anomalyFactor: 10 });
+    monitoring = fakeMonitoring({ ...NORMAL, firestoreWrites: 4900000 }, { items: [], reason: null });
+    const rep = await R.runDailyReport({ db, admin, monitoring, dateKey: '2026-12-04' });
+    assert.strictEqual(rep.metrics.firestoreWrites.norm, 1000000);
+    assert.strictEqual(rep.metrics.firestoreWrites.status, 'HIGH', '4.9× < 10×');
+    assert.strictEqual(rep.metrics.firestoreReads.norm, 85850);
+    assert.strictEqual(rep.configSource, 'server_config');
+    assert.deepStrictEqual(rep.configWarnings, ['NORM_INVALID:firestoreReads']);
+    assert.strictEqual(rep.thresholds.anomalyFactor, 10);
+    await db.collection('server_config').doc('ops_cost_report').delete();
+  });
+
+  // ── Callable рухсати ──
+  await check('C9 рухсат: аноним/телефонсиз, user, dispatcher, finance — рад; клиент юборган рақамга ишонилмайди', async () => {
+    assert.strictEqual(await codeOf(api.getOpsCostReport.run({}, {})), 'AUTH_REQUIRED');
+    assert.strictEqual(await codeOf(call({ auth: { uid: 'anon', token: {} } })), 'PHONE_TOKEN_REQUIRED');
+    assert.strictEqual(await codeOf(call(ctxOf(USER))), 'OPS_REPORT_FORBIDDEN');
+    assert.strictEqual(await codeOf(call(ctxOf(DISPATCHER))), 'OPS_REPORT_FORBIDDEN');
+    assert.strictEqual(await codeOf(call(ctxOf(FINANCE))), 'OPS_REPORT_FORBIDDEN');
+    assert.strictEqual(await codeOf(call(ctxOf(USER), { phone: OWNER, ownerPhone: OWNER })), 'OPS_REPORT_FORBIDDEN');
+    assert.strictEqual(await codeOf(call(ctxOf('998909999999'))), 'OPS_REPORT_FORBIDDEN', 'users ҳужжати йўқ');
+    try { await call(ctxOf(USER)); } catch (e) {
+      assert.strictEqual(e.code, 'permission-denied');
+      assert.ok(e.details.messages.uz_Cyrl && e.details.messages.uz_Latn && e.details.messages.ru, '3 тилли матн');
+      assert.ok(!/stack|Error:/i.test(e.message), 'фойдаланувчига ички матн чиқмайди');
+    }
+  });
+  await check('C10 рухсат: superadmin, admin, эга рақами (роли user ҳам, 9 хонали токен ҳам) — OK', async () => {
+    assert.strictEqual(await codeOf(call(ctxOf(SUPER))), 'OK');
+    assert.strictEqual(await codeOf(call(ctxOf(ADMIN))), 'OK');
+    assert.strictEqual(await codeOf(call(ctxOf(OWNER))), 'OK', 'эга рақами, роли user');
+    assert.strictEqual(await codeOf(call(ctxOf('912778777'))), 'OK', 'канон 998… га келтирилади');
+    await db.collection('users').doc(OWNER).delete();
+    assert.strictEqual(await codeOf(call(ctxOf(OWNER))), 'OK', 'users ҳужжати бўлмаса ҳам');
+    await db.collection('users').doc(OWNER).set({ role: 'user' });
+  });
+  await check('C11 жавоб: охирги 14 кун (янгиси биринчи), энг янги ой budget\'и, Timestamp → сон, eskirgan белгиси', async () => {
+    const batch = db.batch();
+    for (let d = 1; d <= 16; d += 1) {
+      const key = `2026-11-${String(d).padStart(2, '0')}`;
+      batch.set(db.collection(R.COL_REPORTS).doc(key), { date: key, overallStatus: 'OK', generatedAt: admin.firestore.Timestamp.fromMillis(1000 + d) });
+    }
+    batch.set(db.collection(R.COL_STATE).doc('2026-11_budget-1'), {
+      periodMonth: '2026-11', budgetId: 'budget-1', costMinor: 9000, budgetMinor: 3500, currencyCode: 'USD', currencyExponent: 2, lastPublishTimeMs: 5,
+    });
+    await batch.commit();
+    const res = await call(ctxOf(SUPER));
+    assert.strictEqual(res.ok, true);
+    assert.strictEqual(res.canView, true);
+    assert.strictEqual(res.reports.length, 14);
+    assert.strictEqual(res.reports[0].date, '2026-12-05');
+    assert.strictEqual(res.reports[1].date, '2026-12-04', 'C8 да ёзилган');
+    assert.strictEqual(res.reports[2].date, '2026-11-16');
+    assert.strictEqual(typeof res.reports[0].generatedAt, 'number');
+    assert.strictEqual(res.budgetPeriodMonth, '2026-12');
+    assert.strictEqual(res.budgets.length, 1);
+    assert.strictEqual(res.budgets[0].costMinor, 2100);
+    assert.strictEqual(res.expectedLatestDate, '2026-12-04');
+    assert.strictEqual(res.reportStale, false);
+    assert.doesNotThrow(() => JSON.stringify(res));
+    nowMs = Date.parse('2026-12-07T06:00:00Z'); // 11:00 Тошкент, 12-06 ҳисоботи йўқ
+    const later = await call(ctxOf(ADMIN));
+    assert.strictEqual(later.expectedLatestDate, '2026-12-06');
+    assert.strictEqual(later.reportStale, true);
+  });
+
+  const failed = results.filter((x) => !x).length;
+  console.log(`\n${results.length - failed}/${results.length} passed`);
+  process.exit(failed ? 1 : 0);
+}
+
+main().catch((e) => { console.error(e); process.exit(1); });

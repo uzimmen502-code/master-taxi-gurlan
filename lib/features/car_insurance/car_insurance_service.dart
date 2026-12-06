@@ -407,7 +407,9 @@ class CarInsuranceService {
   Future<void> setExpiry({required String expiresOn, required String policyType}) =>
       _call('insuranceSetMyExpiry', {'expiresOn': expiresOn, 'policyType': policyType, ...ServiceConfigHolder.moduleGeoField});
 
-  Future<void> chooseCarOffer(String option) => _call('insuranceChooseCarOffer', {'option': option});
+  /// Эга 2026-12-06: рағбат ҳам модул (фаол туман) бўйича — таклиф кўрсатилган туман сервер текширувида ҳам шу.
+  Future<void> chooseCarOffer(String option) =>
+      _call('insuranceChooseCarOffer', {'option': option, ...ServiceConfigHolder.moduleGeoField});
 
   Future<String> policyLink(String requestId) async =>
       _s((await _call('insuranceGetPolicyLink', {'requestId': requestId}))['url']);

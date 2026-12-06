@@ -1246,6 +1246,51 @@ async function getOrderFlowMode(field, defaultValue = 'manual') {
   }
 }
 
+/**
+ * Буюртма авто-ўтишлари (settings/app `orderAcceptMode` / `orderReadyMode` = auto) — админ доскасидаги «Қабул» /
+ * «Тайёр» тугмасини тизим босгандек. Калит — мақсад ҳолат, қиймат — кутилган ЖОРИЙ (манба) ҳолат.
+ * AVA-003 (аудит 2026-12-06, эга «тузат»).
+ */
+const AUTO_ORDER_STATUS_SOURCE = Object.freeze({ accepted: 'new', ready: 'accepted' });
+
+/**
+ * Авто-ўтишни рад этиш сабаби (diagnostic code) ёки null. `od` — транзакцияда ҚАЙТА ўқилган жорий буюртма.
+ * Ўтиш `ADMIN_ORDER_TRANSITIONS` (orders учун ягона сервер ўтиш жадвали) рухсат берганидан ташқари бўлмайди.
+ * `status` йўқ — аввалги қоидадек `new` ҳисобланади.
+ */
+function autoOrderStatusSkipReason(od, to) {
+  const from = AUTO_ORDER_STATUS_SOURCE[to];
+  if (!from || !(ADMIN_ORDER_TRANSITIONS[from] || []).includes(to)) return 'ORDER_TRANSITION_NOT_ALLOWED';
+  if (String((od && od.status) || 'new') !== from) return 'ORDER_STATUS_CHANGED';
+  return null;
+}
+
+/**
+ * Авто-ўтишни транзакцияда қўллайди: ҳужжат қайта ўқилади ва жорий ҳолат ҳали кутилган манба бўлсагина
+ * `buildOrderStatusPatch(to)` ёзилади. Аввал триггер snapshot'ига (create / change.after) қараб ёзиларди: мижоз
+ * триггердан олдин бекор қилса ёки триггер қайта етказилса, бекор қилинган буюртма `accepted` → `ready` бўлиб
+ * курьерга чиқарди. Такрорий чақирув ёзувсиз ўтади (идемпотент); ўтказилмаса — structured skip log.
+ * @returns {Promise<{moved: boolean, reason?: string, current?: string}>}
+ */
+async function applyAutoOrderStatus(ref, to, action) {
+  const startedAt = Date.now();
+  const out = await db.runTransaction(async (t) => {
+    const snap = await t.get(ref);
+    if (!snap.exists) return { moved: false, reason: 'ORDER_NOT_FOUND' };
+    const od = snap.data() || {};
+    const reason = autoOrderStatusSkipReason(od, to);
+    if (reason) return { moved: false, reason, current: String(od.status || '') };
+    t.update(ref, buildOrderStatusPatch(to));
+    return { moved: true };
+  });
+  console.log(JSON.stringify({
+    action, orderId: ref.id, to, result: out.moved ? 'moved' : 'skipped',
+    ...(out.moved ? {} : { reason: out.reason, current: out.current }),
+    duration: Date.now() - startedAt,
+  }));
+  return out;
+}
+
 const notifI18n = require('./notif_i18n');
 const { tokenOk } = require('./courier_push');
 
@@ -1401,7 +1446,10 @@ exports.onOrderUpdate = functions.firestore
     ) {
       const readyMode = await getOrderFlowMode('orderReadyMode');
       if (readyMode === 'auto') {
-        await change.after.ref.update(buildOrderStatusPatch('ready'));
+        // AVA-003: `change.after` эскирган бўлиши мумкин — жорий ҳолат транзакцияда текширилади. Ўтказилмаса
+        // ҳам «қабул қилинди» хабари йўқ (авто режимда аввал ҳам йўқ эди): буюртма энди бошқа ҳолатда,
+        // ўша ўзгаришнинг ўз триггери ўз хабарини юборади.
+        await applyAutoOrderStatus(change.after.ref, 'ready', 'orderAutoReady');
         return;
       }
     }
@@ -1718,11 +1766,15 @@ exports.onOrderCreate = functions.firestore
 
     try {
       const acceptMode = await getOrderFlowMode('orderAcceptMode');
+      // AVA-003: create snapshot фақат дастлабки филтр; ёзишдан олдин жорий ҳолат транзакцияда қайта текширилади.
       if (acceptMode === 'auto' && String(order.status || 'new') === 'new') {
-        await snap.ref.update(buildOrderStatusPatch('accepted'));
+        await applyAutoOrderStatus(snap.ref, 'accepted', 'orderAutoAccept');
       }
     } catch (e) {
-      console.error('onOrderCreate auto-accept xato:', e);
+      console.error(JSON.stringify({
+        action: 'orderAutoAccept', orderId: snap.id, result: 'failed', errorCode: 'ORDER_AUTO_ACCEPT_FAILED',
+        message: String((e && e.message) || e).slice(0, 160),
+      }));
     }
 
     return null;

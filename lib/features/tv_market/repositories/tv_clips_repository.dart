@@ -1,10 +1,11 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 
+import '../../../core/geo/geo_districts_cache.dart';
 import '../../../core/utils/formatters.dart' show phonesMatch;
-import '../../../repositories/service_config_repository.dart';
 import '../../ads/utils/ad_search_text.dart';
 import '../models/tv_clip.dart';
+import '../models/tv_clip_stats.dart';
 import '../models/tv_comment.dart';
 import '../services/tv_storage_service.dart';
 import '../utils/tv_clip_search.dart';
@@ -27,6 +28,32 @@ class TvClipBatch {
   final List<TvClip> clips;
   final DocumentSnapshot<Map<String, dynamic>>? cursor;
   final bool hasMore;
+}
+
+/// `playbackStats` намуна ёзувининг калитлари (rules `tvStatsPlaybackOk` рўйхати билан бир хил):
+/// ҳамма қиймат — `FieldValue.increment(>=0)`, `updatedAt` — сервер вақти.
+Map<String, Object> tvPlaybackStatsIncrements({
+  required Duration watched,
+  required Duration buffered,
+  required int bufferEvents,
+  Duration? firstFrame,
+  required bool completed,
+  required bool skipped,
+  bool hadError = false,
+}) {
+  int nn(int v) => v < 0 ? 0 : v;
+  return {
+    'views': FieldValue.increment(1),
+    'watchedMs': FieldValue.increment(nn(watched.inMilliseconds)),
+    'bufferMs': FieldValue.increment(nn(buffered.inMilliseconds)),
+    'bufferEvents': FieldValue.increment(nn(bufferEvents)),
+    if (firstFrame != null) 'firstFrameMsSum': FieldValue.increment(nn(firstFrame.inMilliseconds)),
+    if (firstFrame != null) 'firstFrameSamples': FieldValue.increment(1),
+    if (completed) 'completedViews': FieldValue.increment(1),
+    if (skipped) 'skippedViews': FieldValue.increment(1),
+    if (hadError) 'errors': FieldValue.increment(1),
+    'updatedAt': FieldValue.serverTimestamp(),
+  };
 }
 
 /// Home / TV Market клип саҳифаси — курсор билан давом эттириш учун.
@@ -54,6 +81,39 @@ class TvClipsRepository {
 
   CollectionReference<Map<String, dynamic>> get _col =>
       _db.collection('tv_clips');
+
+  /// Ҳисоблагичлар дельтаси (K1, эга 2026-12-07) — қаранг: [TvClipStats].
+  CollectionReference<Map<String, dynamic>> get _stats =>
+      _db.collection(TvClipStats.collection);
+
+  /// Бир нечта клипнинг ҳали йиғилмаган ҳисоблагичлари — 30 тадан `documentId in` сўровлари
+  /// (параллел). Фақат МАВЖУД ҳужжатлар ўқилади (ҳужжат кунда бир йиғилиб ўчирилади — кўпинча
+  /// кам). Хато — бўш натижа: сонлар клип ҳужжатидагича кўрсатилади (best-effort).
+  Future<Map<String, TvClipStats>> fetchStatsMap(Iterable<String> clipIds) async {
+    final ids = clipIds.where((id) => id.isNotEmpty).toSet().toList();
+    if (ids.isEmpty) return const {};
+    final out = <String, TvClipStats>{};
+    await Future.wait(chunksOf(ids, 30).map((part) async {
+      try {
+        final snap = await _stats.where(FieldPath.documentId, whereIn: part).get();
+        for (final d in snap.docs) {
+          out[d.id] = TvClipStats.fromMap(d.data());
+        }
+      } catch (e) {
+        debugPrint('[TvClips] stats: $e');
+      }
+    }));
+    return out;
+  }
+
+  /// [clips] сонларига `tv_clip_stats` дельтасини қўшади ([TvClip.statsMerged] бўлганлари
+  /// ўқилмайди ва ўзгармайди). Тартиб сақланади.
+  Future<List<TvClip>> withStats(List<TvClip> clips) async {
+    final need = [for (final c in clips) if (!c.statsMerged) c.id];
+    if (need.isEmpty) return clips;
+    final stats = await fetchStatsMap(need);
+    return [for (final c in clips) c.statsMerged ? c : c.withStats(stats[c.id])];
+  }
 
   List<TvClip>? _searchPool;
   String? _searchPoolKey;
@@ -167,14 +227,15 @@ class TvClipsRepository {
     int? perDistrictLimit,
   }) async {
     final effectiveLimit = perDistrictLimit ?? limit;
-    final districts = await ServiceConfigRepository().fetchDistricts(regionId);
+    // Туман ID'лари — сеанс кеши (T4, эга 2026-12-07): аввал ҲАР саҳифада `geo_districts` қайта ўқиларди.
+    final districts = await GeoDistrictsCache.districtIdsOf(regionId);
     if (districts.isEmpty) return const TvClipBatch(clips: []);
     // Firestore бир сўровда иккита `whereIn` (categories + districtId)ни
     // қўллаб-қувватламагани учун ҳар туман учун алоҳида (параллел) сўров.
-    final perDistrict = await Future.wait(districts.map((d) async {
+    final perDistrict = await Future.wait(districts.map((districtId) async {
       var q = _col
           .where('status', isEqualTo: 'active')
-          .where('districtId', isEqualTo: d.id);
+          .where('districtId', isEqualTo: districtId);
       q = _withCategory(q, categories);
       final snap = await q
           .orderBy('createdAt', descending: true)
@@ -223,9 +284,9 @@ class TvClipsRepository {
       return top(active.where('districtId', isEqualTo: districtId), perQuery);
     }
     if (regionId.isNotEmpty) {
-      final districts = await ServiceConfigRepository().fetchDistricts(regionId);
+      final districts = await GeoDistrictsCache.districtIdsOf(regionId);
       final lists = await Future.wait([
-        for (final d in districts) top(active.where('districtId', isEqualTo: d.id), 1),
+        for (final d in districts) top(active.where('districtId', isEqualTo: d), 1),
       ]);
       return [for (final l in lists) ...l];
     }
@@ -261,9 +322,9 @@ class TvClipsRepository {
         return await run(active.where('districtId', isEqualTo: districtId), perQuery);
       }
       if (regionId.isNotEmpty) {
-        final districts = await ServiceConfigRepository().fetchDistricts(regionId);
+        final districts = await GeoDistrictsCache.districtIdsOf(regionId);
         final lists = await Future.wait([
-          for (final d in districts) run(active.where('districtId', isEqualTo: d.id), perQuery),
+          for (final d in districts) run(active.where('districtId', isEqualTo: d), perQuery),
         ]);
         return [for (final l in lists) ...l];
       }
@@ -708,46 +769,54 @@ class TvClipsRepository {
     return snap.exists;
   }
 
+  /// Лайк ҳолати — ҲАР клип учун битта ҳужжат (`likes/{me}`), лекин ПАРАЛЛЕЛ (T1, эга 2026-12-07):
+  /// аввал 40 тагача ўқиш КЕТМА-КЕТ эди (40 × тармоқ кечикиши). Бир сўровга йиғиб бўлмайди —
+  /// `likes` ҳар клипнинг ичида (collection group учун умумий `likes` қоидаси очилиши керак эди).
+  /// Ўқиб бўлмаганлари «лайк йўқ» ҳисобланади.
   Future<Set<String>> likedClipIds({
     required String likerId,
     required Iterable<String> clipIds,
   }) async {
     final out = <String>{};
     if (likerId.isEmpty) return out;
-    for (final id in clipIds) {
-      if (id.isEmpty) continue;
-      final snap = await _col.doc(id).collection('likes').doc(likerId).get();
-      if (snap.exists) out.add(id);
-    }
+    final ids = clipIds.where((id) => id.isNotEmpty).toSet();
+    await Future.wait(ids.map((id) async {
+      try {
+        final snap = await _col.doc(id).collection('likes').doc(likerId).get();
+        if (snap.exists) out.add(id);
+      } catch (e) {
+        debugPrint('[TvClips] liked $id: $e');
+      }
+    }));
     return out;
   }
 
-  /// Бир фойдаланувчи — бир лайк. [likeCount] ±1.
+  /// Бир фойдаланувчи — бир лайк. Ҳисоблагич ±1 — `tv_clip_stats/{clipId}`да (K1, эга 2026-12-07):
+  /// клип ҳужжатига ёзув 5 серверий триггерни уйғотарди. Rules ±1 ни ўз `likes` ҳужжатининг
+  /// яратилиши/ўчирилишига боғлайди. Дельта манфий бўлиши мумкин (эски иловада босилган лайк).
   Future<bool> toggleLike({
     required String clipId,
     required String likerId,
   }) async {
     if (clipId.isEmpty || likerId.isEmpty) return false;
-    final clipRef = _col.doc(clipId);
-    final likeRef = clipRef.collection('likes').doc(likerId);
+    final likeRef = _col.doc(clipId).collection('likes').doc(likerId);
+    final statsRef = _stats.doc(clipId);
     return _db.runTransaction((tx) async {
       final likeSnap = await tx.get(likeRef);
-      final clipSnap = await tx.get(clipRef);
-      final count = (clipSnap.data()?['likeCount'] as num?)?.toInt() ?? 0;
       if (likeSnap.exists) {
         tx.delete(likeRef);
-        if (count > 0) {
-          tx.update(clipRef, {'likeCount': FieldValue.increment(-1)});
-        }
+        tx.set(statsRef, {'likeCount': FieldValue.increment(-1)}, SetOptions(merge: true));
         return false;
       }
       tx.set(likeRef, {'createdAt': FieldValue.serverTimestamp()});
-      tx.update(clipRef, {'likeCount': FieldValue.increment(1)});
+      tx.set(statsRef, {'likeCount': FieldValue.increment(1)}, SetOptions(merge: true));
       return true;
     });
   }
 
-  /// Haqiqiy ko‘rish: viewer 24 soatda 1 marta; clip + kanal jami +1.
+  /// Haqiqiy ko‘rish: viewer 24 soatda 1 marta; `tv_clip_stats.viewCount` +1 (K1, эга 2026-12-07 —
+  /// аввал клип ҳужжатига ёзиларди). Rules +1 ни шу ёзувдаги `views/{me}` (сервер вақти, 24 соат)
+  /// га боғлайди. Тармоқ/rules хатоси — `false` (кўриш кейинги сафар ёзилади), хато ташланмайди.
   Future<bool> recordView({
     required String clipId,
     required String viewerId,
@@ -756,6 +825,7 @@ class TvClipsRepository {
     if (clipId.isEmpty || viewerId.isEmpty) return false;
     final clipRef = _col.doc(clipId);
     final viewRef = clipRef.collection('views').doc(viewerId);
+    final statsRef = _stats.doc(clipId);
 
     // `tv_public_profiles.totalViewCount` БУ ЕРДА ЁЗИЛМАЙДИ.
     //
@@ -768,28 +838,39 @@ class TvClipsRepository {
     // счётчиги эса фақат канал сарлавҳасида кўрсатилади — реал вақтда
     // аниқ бўлиши шарт эмас. Ўлчов: 10k DAU'да 3 ёзув → 2 ёзув
     // (`docs/video-architecture/cost_model.py`, E варианти).
-    return _db.runTransaction((tx) async {
-      final viewSnap = await tx.get(viewRef);
-      final now = DateTime.now();
-      if (viewSnap.exists) {
-        final ts = viewSnap.data()?['viewedAt'];
-        if (ts is Timestamp) {
-          if (now.difference(ts.toDate()) < const Duration(hours: 24)) {
-            return false;
+    try {
+      return await _db.runTransaction((tx) async {
+        final viewSnap = await tx.get(viewRef);
+        final now = DateTime.now();
+        if (viewSnap.exists) {
+          final ts = viewSnap.data()?['viewedAt'];
+          if (ts is Timestamp) {
+            if (now.difference(ts.toDate()) < const Duration(hours: 24)) {
+              return false;
+            }
           }
+          tx.update(viewRef, {'viewedAt': FieldValue.serverTimestamp()});
+        } else {
+          tx.set(viewRef, {'viewedAt': FieldValue.serverTimestamp()});
         }
-        tx.update(viewRef, {'viewedAt': FieldValue.serverTimestamp()});
-      } else {
-        tx.set(viewRef, {'viewedAt': FieldValue.serverTimestamp()});
-      }
-      tx.update(clipRef, {'viewCount': FieldValue.increment(1)});
-      return true;
-    });
+        tx.set(statsRef, {'viewCount': FieldValue.increment(1)}, SetOptions(merge: true));
+        return true;
+      });
+    } catch (e) {
+      // Масалан, қурилма соати олдинда: илова «24 соат ўтди» деди, сервер вақти бўйича ўтмаган —
+      // rules рад этади. Кўриш шунчаки ҳисобланмайди (илгари бу ушланмаган async хато эди).
+      debugPrint('[TvClips] recordView $clipId: $e');
+      return false;
+    }
   }
 
   /// Playback sifat метрикалари — denormalized counter (`viewCount` билан
   /// бир хил нақш). Monitoring Center шу майдонлардан rebuffer ratio,
   /// completion rate, first-frame time ҳисоблайди.
+  ///
+  /// K1 (эга 2026-12-07): `tv_clip_stats/{clipId}.playbackStats`га ёзилади (клип ҳужжати эмас —
+  /// у 5 триггерни уйғотарди); сервер кунда бир марта `tv_clips.playbackStats`га йиғади, шунинг
+  /// учун Monitoring Center (`analytics_repository`) ўша майдонни ўқийверади (≤1 кун кечикиш).
   ///
   /// ЁЗУВ НАМУНА БЎЙИЧА: ҳар playback эмас, уларнинг
   /// [kTvPlaybackStatsSampleRate] улуши. Сабаби ва нима учун ўртачалар
@@ -811,49 +892,52 @@ class TvClipsRepository {
     if (clipId.isEmpty) return;
     if (!(sampled ?? tvRollPlaybackSample())) return;
     final data = <String, dynamic>{
-      'playbackStats.views': FieldValue.increment(1),
-      'playbackStats.watchedMs': FieldValue.increment(watched.inMilliseconds),
-      'playbackStats.bufferMs': FieldValue.increment(buffered.inMilliseconds),
-      'playbackStats.bufferEvents': FieldValue.increment(bufferEvents),
-      if (firstFrame != null)
-        'playbackStats.firstFrameMsSum':
-            FieldValue.increment(firstFrame.inMilliseconds),
-      if (firstFrame != null)
-        'playbackStats.firstFrameSamples': FieldValue.increment(1),
-      if (completed) 'playbackStats.completedViews': FieldValue.increment(1),
-      if (skipped) 'playbackStats.skippedViews': FieldValue.increment(1),
-      if (hadError) 'playbackStats.errors': FieldValue.increment(1),
-      'playbackStats.updatedAt': FieldValue.serverTimestamp(),
+      'playbackStats': tvPlaybackStatsIncrements(
+        watched: watched,
+        buffered: buffered,
+        bufferEvents: bufferEvents,
+        firstFrame: firstFrame,
+        completed: completed,
+        skipped: skipped,
+        hadError: hadError,
+      ),
     };
     try {
-      await _col.doc(clipId).update(data);
+      // `set(merge)` ичма-ич map'ни ҳам бирлаштиради; ҳужжат йўқ бўлса яратилади.
+      await _stats.doc(clipId).set(data, SetOptions(merge: true));
     } catch (_) {
       // Klip o'chirilgan yoki write muvaffaqiyatsiz — analitika uchun
       // retry qilinmaydi (viewCount'dagi kabi best-effort).
     }
   }
 
-  /// Изоҳлар — эскидан янгига (чат тарзида ўқилсин).
-  Future<List<TvComment>> fetchComments(String clipId) async {
+  /// Бир очилишда кўрсатиладиган изоҳлар (T6, эга 2026-12-07): аввал энг ЭСКИ 200 таси ўқиларди —
+  /// кўп изоҳли клипда янгилари умуман кўринмасди ва ҳар очилиш 200 ўқиш эди.
+  static const commentsPageSize = 30;
+
+  /// Изоҳлар — ЯНГИСИ БИРИНЧИ, энг сўнгги [limit] таси. Шифт уларни чат тарзида пастдан юқорига
+  /// кўрсатади (`ListView(reverse: true)`): янгиси пастда, эскилари юқорида.
+  Future<List<TvComment>> fetchComments(String clipId, {int limit = commentsPageSize}) async {
     if (clipId.isEmpty) return const [];
     final snap = await _col
         .doc(clipId)
         .collection('comments')
-        .orderBy('createdAt', descending: false)
-        .limit(200)
+        .orderBy('createdAt', descending: true)
+        .limit(limit)
         .get();
     return snap.docs.map(TvComment.fromFirestore).toList();
   }
 
-  /// Тайёр савол қўшади (тезкор, spam хавфи паст) — `commentCount` +1.
-  Future<void> addQuickComment({
+  /// Тайёр савол қўшади (тезкор, spam хавфи паст) — `commentCount` +1. Ёзилган изоҳни қайтаради
+  /// (шифт уни рўйхатни қайта ўқимасдан қўшади); ёзилмаса `null`.
+  Future<TvComment?> addQuickComment({
     required String clipId,
     required String authorPhone,
     required String authorName,
     required String key,
   }) async {
-    if (!tvCommentQuickKeys.contains(key)) return;
-    await _addComment(
+    if (!tvCommentQuickKeys.contains(key)) return null;
+    return _addComment(
       clipId: clipId,
       authorPhone: authorPhone,
       authorName: authorName,
@@ -862,16 +946,17 @@ class TvClipsRepository {
     );
   }
 
-  /// Эркин матнли изоҳ (≤ [tvCommentTextMaxLen] белги) — `commentCount` +1.
-  Future<void> addTextComment({
+  /// Эркин матнли изоҳ (≤ [tvCommentTextMaxLen] белги) — `commentCount` +1. Ёзилган изоҳни
+  /// қайтаради; ёзилмаса `null`.
+  Future<TvComment?> addTextComment({
     required String clipId,
     required String authorPhone,
     required String authorName,
     required String text,
   }) async {
     final trimmed = text.trim();
-    if (trimmed.isEmpty || trimmed.length > tvCommentTextMaxLen) return;
-    await _addComment(
+    if (trimmed.isEmpty || trimmed.length > tvCommentTextMaxLen) return null;
+    return _addComment(
       clipId: clipId,
       authorPhone: authorPhone,
       authorName: authorName,
@@ -880,7 +965,9 @@ class TvClipsRepository {
     );
   }
 
-  Future<void> _addComment({
+  /// Изоҳ + `tv_clip_stats.commentCount` +1 (K1, эга 2026-12-07 — аввал клип ҳужжатига ёзиларди).
+  /// `lastCommentId` — rules ҳисоблагични шу ёзувдаги ЯНГИ изоҳ ҳужжатига боғлайди.
+  Future<TvComment?> _addComment({
     required String clipId,
     required String authorPhone,
     required String authorName,
@@ -888,9 +975,8 @@ class TvClipsRepository {
     String key = '',
     String text = '',
   }) async {
-    if (clipId.isEmpty || authorPhone.isEmpty) return;
-    final clipRef = _col.doc(clipId);
-    final commentRef = clipRef.collection('comments').doc();
+    if (clipId.isEmpty || authorPhone.isEmpty) return null;
+    final commentRef = _col.doc(clipId).collection('comments').doc();
     await _db.runTransaction((tx) async {
       tx.set(commentRef, {
         'authorPhone': authorPhone,
@@ -900,8 +986,21 @@ class TvClipsRepository {
         if (text.isNotEmpty) 'text': text,
         'createdAt': FieldValue.serverTimestamp(),
       });
-      tx.update(clipRef, {'commentCount': FieldValue.increment(1)});
+      tx.set(
+        _stats.doc(clipId),
+        {'commentCount': FieldValue.increment(1), 'lastCommentId': commentRef.id},
+        SetOptions(merge: true),
+      );
     });
+    return TvComment(
+      id: commentRef.id,
+      authorPhone: authorPhone,
+      authorName: authorName,
+      type: type,
+      key: key,
+      text: text,
+      createdAt: DateTime.now(),
+    );
   }
 
   /// Муаллиф ўз изоҳини ўчиради (эга 2026-12-03; rules: `comments` delete — муаллиф ёки админ).

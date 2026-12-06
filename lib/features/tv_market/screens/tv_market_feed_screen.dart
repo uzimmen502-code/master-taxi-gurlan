@@ -37,6 +37,7 @@ import '../services/tv_player_pool.dart';
 import '../services/tv_playback_analytics_recorder.dart';
 import '../services/tv_screen_playback.dart';
 import '../services/tv_segment_prefetcher.dart';
+import '../utils/tv_clip_extras_window.dart';
 import '../utils/tv_news_unread.dart';
 import '../utils/tv_news_window.dart';
 import '../utils/tv_swipe_physics.dart';
@@ -280,6 +281,9 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
     setState(() {
       _mePhone = phoneDigits(prefs.getString('user_phone') ?? '');
     });
+    // Лайк/сақланган ҳолати — телефон маълум бўлиши билан (T4: аввал бу ерда ва `_loadClips`да
+    // ИККИ марта тўлиқ ўқиларди; энди ҳар клип бир марта, фақат кўриладиганлари).
+    unawaited(_ensureClipExtras(_currentIndex));
     unawaited(_refreshNewsBadge());
     try {
       final hasShop = await _shopRepo.hasShop(_mePhone);
@@ -293,8 +297,12 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
     if (mounted && resolved.isNotEmpty) {
       setState(() => _meDisplayName = resolved);
     }
-    await _refreshSocialState();
   }
+
+  /// Вилоят/туман рўйхатлари — сеанс кеши (T4, эга 2026-12-07): аввал лента ҲАР очилганда ва ҳар
+  /// вилоят алмашганда `geo_regions`/`geo_districts` қайта ўқиларди. Бўш (хато) натижа кешланмайди.
+  static Future<List<GeoRegion>>? _regionsMemo;
+  static final _districtsMemo = <String, Future<List<GeoDistrict>>>{};
 
   /// Туманлар рўйхати танланган вилоятга эргашади; вилоят танланмаган
   /// бўлса — фойдаланувчининг ўз вилояти.
@@ -306,44 +314,95 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
       return;
     }
     try {
-      final list = await ServiceConfigRepository().fetchDistricts(regionId);
+      final list = await (_districtsMemo[regionId] ??=
+          ServiceConfigRepository().fetchDistricts(regionId));
+      if (list.isEmpty) _districtsMemo.remove(regionId);
       if (!mounted) return;
       setState(() => _districts = list);
     } catch (e) {
+      _districtsMemo.remove(regionId);
       debugPrint('[TvMarketFeed] districts $e');
     }
   }
 
   Future<void> _loadRegions() async {
     try {
-      final list = await ServiceConfigRepository().fetchRegions();
+      final list = await (_regionsMemo ??= ServiceConfigRepository().fetchRegions());
+      if (list.isEmpty) _regionsMemo = null;
       if (!mounted) return;
       setState(() => _regions = list);
     } catch (e) {
+      _regionsMemo = null;
       debugPrint('[TvMarketFeed] regions $e');
     }
   }
 
-  Future<void> _refreshSocialState() async {
+  /// Кўриладиган клиплар ойнаси (жорий + олдиндагилари) — лайк ҳолати ва ҳисоблагич дельтаси
+  /// фақат шулар учун ўқилади (T1/T4, K1; эга 2026-12-07). Аввал ҳар юклаш ва «яна юклаш»да
+  /// ДОИМ биринчи 40 клипнинг лайки кетма-кет қайта ўқиларди (41-клипдан кейингиларники эса
+  /// ҳеч қачон), сақланганлар рўйхати ҳар сафар тўлиқ.
+  static const _extrasAhead = 8;
+
+  /// Ойнада текширилмаган клип топилса — бир йўла шунча клип олдинга олинади (ҳар свайпда
+  /// биттадан кичик сўров кетмасин).
+  static const _extrasBlock = 16;
+  final _likeChecked = <String>{};
+  final _statsInflight = <String>{};
+  bool _savedLoaded = false;
+
+  Future<void> _ensureClipExtras(int index) async {
+    if (_clips.isEmpty || index < 0 || index >= _clips.length) return;
     final uid = canonicalPhoneId(_mePhone);
-    if (uid.isEmpty || _clips.isEmpty) return;
+    final ids = tvClipExtrasToFetch(
+      clips: _clips,
+      index: index,
+      ahead: _extrasAhead,
+      block: _extrasBlock,
+      likeChecked: uid.isEmpty ? null : _likeChecked,
+      statsInflight: _statsInflight,
+    );
+    final tasks = <Future<void>>[];
+    if (ids.stats.isNotEmpty) {
+      _statsInflight.addAll(ids.stats);
+      tasks.add(_applyStats(ids.stats));
+    }
+    if (ids.likes.isNotEmpty) {
+      _likeChecked.addAll(ids.likes);
+      tasks.add(() async {
+        final liked = await _repo.likedClipIds(likerId: uid, clipIds: ids.likes);
+        if (mounted && liked.isNotEmpty) setState(() => _likedIds.addAll(liked));
+      }());
+    }
+    if (uid.isNotEmpty && !_savedLoaded) {
+      _savedLoaded = true;
+      tasks.add(() async {
+        try {
+          final saved = await _repo.savedClipIds(uid);
+          if (mounted) setState(() => _savedIds.addAll(saved));
+        } catch (e) {
+          _savedLoaded = false;
+          debugPrint('[TvMarketFeed] saved $e');
+        }
+      }());
+    }
+    if (tasks.isNotEmpty) await Future.wait(tasks);
+  }
+
+  /// Firestore'дан келган клиплар сонига `tv_clip_stats` дельтасини қўшади (CDN лентасида сервер
+  /// аллақачон қўшган — `statsMerged`). Жорий рўйхатдаги клиплар id бўйича янгиланади.
+  Future<void> _applyStats(List<String> ids) async {
     try {
-      final liked = await _repo.likedClipIds(
-        likerId: uid,
-        clipIds: _clips.map((c) => c.id).take(40).toList(),
-      );
-      final saved = await _repo.savedClipIds(uid);
+      final stats = await _repo.fetchStatsMap(ids);
       if (!mounted) return;
+      final want = ids.toSet();
       setState(() {
-        _likedIds
-          ..clear()
-          ..addAll(liked);
-        _savedIds
-          ..clear()
-          ..addAll(saved);
+        for (var i = 0; i < _clips.length; i++) {
+          final c = _clips[i];
+          if (want.contains(c.id) && !c.statsMerged) _clips[i] = c.withStats(stats[c.id]);
+        }
       });
-    } catch (e) {
-      debugPrint('[TvMarketFeed] social $e');
+    } finally {
+      _statsInflight.removeAll(ids);
     }
   }
 
@@ -556,8 +615,8 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
         _hasMore = batch.hasMore;
       });
       if (_clips.isNotEmpty) unawaited(_activate(0));
-      unawaited(_refreshSocialState());
-      unawaited(_hydratePublisherNames());
+      unawaited(_ensureClipExtras(0));
+      unawaited(_hydratePublisherNames(list));
     } catch (e) {
       debugPrint('[TvMarketFeed] load error: $e');
       if (!mounted || gen != _loadGen) return;
@@ -615,8 +674,9 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
             .toList();
         if (fresh.isEmpty) continue;
         setState(() => _clips.addAll(fresh));
-        unawaited(_hydratePublisherNames());
-        unawaited(_refreshSocialState());
+        // T2: фақат ЯНГИ клиплар эгалари (аввал барча клиплар қайта ўқиларди).
+        unawaited(_hydratePublisherNames(fresh));
+        unawaited(_ensureClipExtras(_currentIndex));
         break;
       }
     } catch (e) {
@@ -725,6 +785,8 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
     // (қаранг: `TvPlaybackAnalyticsRecorder.attach`).
     final startedAt = DateTime.now();
     final gen = ++_activateGen;
+    // Лайк ҳолати + ҳисоблагич дельтаси шу клип атрофида (сўровсиз, агар аллақачон бор бўлса).
+    unawaited(_ensureClipExtras(index));
     final clip = _clips[index];
     final url = _urlFor(clip);
     // Yangi generatsiya boshlanishi bilanoq, prepare()dan OLDIN: tez
@@ -911,16 +973,26 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
 
   bool _showShopBtn(TvClip clip) => true;
 
-  Future<void> _hydratePublisherNames() async {
-    final hydrated = await hydrateTvPublisherNames(_clips);
+  /// [subset] эгаларининг исм/расм/тумани. Натижа ЖОРИЙ рўйхатга id бўйича қўлланади (аввал
+  /// бутун рўйхат кутиш олдидаги нусха билан алмаштириларди — шу пайтда қўшилган клиплар ва
+  /// лайк/кўриш бампи йўқолиши мумкин эди).
+  Future<void> _hydratePublisherNames(List<TvClip> subset) async {
+    if (subset.isEmpty) return;
+    final hydrated = await hydrateTvPublisherNames(List<TvClip>.of(subset));
     if (!mounted) return;
+    final byId = {for (final c in hydrated.clips) c.id: c};
     setState(() {
-      _publicNames
-        ..clear()
-        ..addAll(hydrated.publicNames);
-      _clips
-        ..clear()
-        ..addAll(hydrated.clips);
+      _publicNames.addAll(hydrated.publicNames);
+      for (var i = 0; i < _clips.length; i++) {
+        final h = byId[_clips[i].id];
+        if (h == null) continue;
+        _clips[i] = _clips[i].copyWith(
+          ownerName: h.ownerName,
+          ownerPhotoUrl: h.ownerPhotoUrl,
+          districtId: h.districtId,
+          districtLabel: h.districtLabel,
+        );
+      }
     });
   }
 

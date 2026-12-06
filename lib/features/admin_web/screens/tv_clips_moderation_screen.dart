@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/formatters.dart';
 import '../../tv_market/models/tv_clip.dart';
+import '../../tv_market/repositories/tv_clips_repository.dart';
 import '../../tv_market/services/tv_social.dart';
 import '../widgets/tv_social_settings_bar.dart';
 import '../services/admin_moderation_modes_service.dart';
@@ -51,9 +52,13 @@ class _TvClipsModerationScreenState extends State<TvClipsModerationScreen> {
           .orderBy('createdAt', descending: true)
           .limit(500)
           .get();
+      // K1 (эга 2026-12-07): кўриш/лайк/изоҳ — клип + `tv_clip_stats` дельтаси (ҳали йиғилмагани).
+      final clips = await TvClipsRepository().withStats(
+        snap.docs.map(TvClip.fromFirestore).toList(),
+      );
       if (!mounted) return;
       setState(() {
-        _clips = snap.docs.map(TvClip.fromFirestore).toList();
+        _clips = clips;
         _loading = false;
       });
     } catch (e) {

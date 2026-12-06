@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
@@ -24,15 +25,21 @@ class TvClipPoster extends StatelessWidget {
     final dpr = MediaQuery.devicePixelRatioOf(context);
     final w = (MediaQuery.sizeOf(context).width * dpr).round().clamp(360, 720);
     // Тагида тим қора — `contain`да четдаги бўш жой қора бўлиб қолади.
+    // Диск кеши (T5, эга 2026-12-07): аввал `Image.network` — постер ҳар сафар (лента қайта
+    // очилганда, каналда, уйда) тармоқдан қайта юкланарди. Ўтиш анимациялари ўчиқ — видео
+    // устидан алмашганда милтилламасин (`gaplessPlayback` ўрнига `useOldImageOnUrlChange`).
     return ColoredBox(
       color: Colors.black,
-      child: Image.network(
-        url,
+      child: CachedNetworkImage(
+        imageUrl: url,
         fit: fit,
-        gaplessPlayback: true,
         filterQuality: FilterQuality.low,
-        cacheWidth: w,
-        errorBuilder: (_, __, ___) => const ColoredBox(color: Colors.black),
+        memCacheWidth: w,
+        useOldImageOnUrlChange: true,
+        fadeInDuration: Duration.zero,
+        fadeOutDuration: Duration.zero,
+        placeholderFadeInDuration: Duration.zero,
+        errorWidget: (_, __, ___) => const ColoredBox(color: Colors.black),
       ),
     );
   }

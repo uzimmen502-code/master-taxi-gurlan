@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 
 import '../../../core/utils/formatters.dart' show phonesMatch;
 import '../services/tv_social.dart';
+import 'tv_clip_stats.dart';
 
 /// Юкланадиган клипнинг максимал давомийлиги. Бу — клиент томондаги
 /// нусха: ҳақиқий, авторитетли кесиш серверда (`TV_CLIP_MAX_SECONDS`,
@@ -118,6 +119,7 @@ class TvClip {
     this.regionId = '',
     this.showPhone = true,
     this.rejectReason = '',
+    this.statsMerged = false,
   });
 
   final String id;
@@ -226,6 +228,27 @@ class TvClip {
   /// ва category `ad` бўлмаган клипларда маъноли (реклама модерациядан
   /// умуман ўтмайди — 🔴1/3 қарори).
   final String rejectReason;
+
+  /// Ҳисоблагичлар `tv_clip_stats` дельтаси билан АЛЛАҚАЧОН жамланганми (K1, эга 2026-12-07).
+  /// CDN лентасида сервер жамлайди (`statsMerged: true`), бошқа ўқувчилар [withStats] орқали.
+  /// `true` бўлса дельта иккинчи марта қўшилмайди. Firestore'га ёзилмайди ([toMap]да йўқ).
+  final bool statsMerged;
+
+  /// Сонларга `tv_clip_stats` дельтасини қўшади ([statsMerged] бўлса — ўзгаришсиз).
+  TvClip withStats(TvClipStats? stats) {
+    if (statsMerged) return this;
+    final m = (stats ?? const TvClipStats()).mergeInto(
+      viewCount: viewCount,
+      likeCount: likeCount,
+      commentCount: commentCount,
+    );
+    return copyWith(
+      viewCount: m.viewCount,
+      likeCount: m.likeCount,
+      commentCount: m.commentCount,
+      statsMerged: true,
+    );
+  }
 
   bool get isActive => status == 'active';
   bool get isExpired => status == 'expired';
@@ -378,6 +401,7 @@ class TvClip {
     String? regionId,
     bool? showPhone,
     String? rejectReason,
+    bool? statsMerged,
   }) {
     return TvClip(
       id: id,
@@ -422,6 +446,7 @@ class TvClip {
       regionId: regionId ?? this.regionId,
       showPhone: showPhone ?? this.showPhone,
       rejectReason: rejectReason ?? this.rejectReason,
+      statsMerged: statsMerged ?? this.statsMerged,
     );
   }
 
@@ -494,6 +519,8 @@ class TvClip {
       regionId: (d['regionId'] ?? '') as String,
       showPhone: (d['showPhone'] as bool?) ?? true,
       rejectReason: (d['rejectReason'] ?? '') as String,
+      // Фақат CDN лентаси JSON'ида (сервер жамлаган сонлар); Firestore ҳужжатида йўқ.
+      statsMerged: d['statsMerged'] == true,
     );
   }
 

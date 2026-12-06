@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import '../../../core/brand_labels.dart';
 import '../../../core/geo/geo_names.dart';
 import '../../../core/service_config_holder.dart';
@@ -63,10 +65,20 @@ class TvClipGeo {
     }
   }
 
-  /// Эга телефони → жорий туман ( treyder профили).
+  /// Эга → туман, сеанс кеши (T2, эга 2026-12-07): лента «яна юклаш»да аввалги ҲАММА
+  /// эгаларнинг `users` ҳужжати қайта ўқиларди. Туман топилмагани ҳам кешланади (`null`).
+  static final Map<String, ({({String id, String label})? geo, DateTime at})> _ownerCache = {};
+  static const ownerCacheTtl = Duration(minutes: 10);
+
+  @visibleForTesting
+  static void clearOwnerCache() => _ownerCache.clear();
+
+  /// Эга телефони → жорий туман ( treyder профили). Кешдагилар қайта ўқилмайди.
   static Future<Map<String, ({String id, String label})>> resolveForOwners(
-    Iterable<String> phones,
-  ) async {
+    Iterable<String> phones, {
+    DateTime? now,
+  }) async {
+    final t = now ?? DateTime.now();
     final ids = phones
         .map(canonicalPhoneId)
         .where((id) => id.isNotEmpty)
@@ -74,15 +86,30 @@ class TvClipGeo {
         .toList();
     if (ids.isEmpty) return {};
     final out = <String, ({String id, String label})>{};
-    await Future.wait(ids.map((id) async {
+    final missing = <String>[];
+    for (final id in ids) {
+      final hit = _ownerCache[id];
+      if (hit != null && t.difference(hit.at) < ownerCacheTtl) {
+        final g = hit.geo;
+        if (g != null) out[id] = g;
+      } else {
+        missing.add(id);
+      }
+    }
+    await Future.wait(missing.map((id) async {
       try {
         final user = await UserRepository().getById(id);
         final districtId = (user?.districtId ?? '').trim();
-        if (districtId.isEmpty) return;
-        final label = await labelFor(districtId);
-        if (label.isEmpty) return;
-        out[id] = (id: districtId, label: label);
-      } catch (_) {}
+        final label = districtId.isEmpty ? '' : await labelFor(districtId);
+        final geo = label.isEmpty ? null : (id: districtId, label: label);
+        _ownerCache[id] = (geo: geo, at: t);
+        if (geo != null) out[id] = geo;
+      } catch (_) {
+        // Бегона `users` ҳужжатини rules фақат эга/админга беради — оддий томошабинда бу ўқиш
+        // доим рад этилади. Натижа «туман йўқ» деб кешланади (клипдаги туман кўрсатилади),
+        // акс ҳолда ҳар юклашда яна шу рад этиладиган сўровлар кетарди.
+        _ownerCache[id] = (geo: null, at: t);
+      }
     }));
     return out;
   }

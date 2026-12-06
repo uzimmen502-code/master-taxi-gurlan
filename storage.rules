@@ -288,6 +288,14 @@ service firebase.storage {
       allow delete: if request.auth != null;
     }
 
+    // Туман бўйича жонсиз харита расмлари (эга 2026-12-06) — `districtStaticMapsDaily` Admin SDK
+    // билан ёзади. Ўқиш — фақат кирган фойдаланувчи (аввалги `evStaticMap` ID токен талаби каби).
+    // Тест: functions/test/storage_district_static_maps_rules.test.js
+    match /district_static_maps/{kind}/{fileName} {
+      allow read: if request.auth != null;
+      allow write: if false;
+    }
+
     // Telegram wallet top-up receipts — write CF Admin SDK only; finance read via signed URL CF.
     match /topup_receipts/{uid}/{fileName} {
       allow read, write: if false;

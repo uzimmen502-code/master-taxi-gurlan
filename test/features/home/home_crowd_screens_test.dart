@@ -8,7 +8,7 @@
 // Эга 2026-12-06: исм билан чақириш — home_crowd_live_<m|f>_<n>_<ҳолат>_<вақт>.png: қатлам иловадагидек
 // очилади ва вақт ҳақиқатан юради (1/2/3-гап — оддий гапдек кўтарилиб катталашади, ўз одами устида; 3-гап ва
 // чақиришдан кейинги оддий гап — бир неча пайтда (кўтарилиш/катталашиш кетма-кетлиги); ёзуви экран четига энг яқин
-// келган пайт — у ҳам экран ичида).
+// келган пайт — у ҳам экран ичида; эга 2026-12-07: 296 энли карточкаларда энг узун гап кичрайтирилган, охирги ўлчамида).
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -246,20 +246,46 @@ void main() {
       frames.addAll(mine);
     }
     await _shoot(t, frames);
+
+    // Эга 2026-12-07: тор экран (карточкалар эни 296) — энг узун оддий гап энг кўп кичрайтирилган пайти, охирги тўлиқ
+    // кўринган ўлчамида (гап бошидан 0,82 × 4,4 с; кейин шифт остида эрийди).
+    const narrow = 296.0;
+    final who = ('Алишер Каримов', 'male');
+    final np = HomeCrowdCallProbe(
+        width: narrow,
+        phrases: phrases,
+        callLines: homeCrowdCallLines(name: who.$1, gender: who.$2, texts: texts),
+        fontFamily: 'Inter');
+    var longest = 0;
+    for (var n = 1; n < phrases.length; n++) {
+      if (np.phraseHalf(n) > np.phraseHalf(longest)) longest = n;
+    }
+    final said = np.talk(np.origin + 900).where((e) => e.kind == 'phrase' && e.phrase == longest).toList()
+      ..sort((a, b) => a.scales.single.compareTo(b.scales.single));
+    final end = said.first.at - np.origin + 0.82 * HomeCrowdCallProbe.phraseLife;
+    final name = 'home_crowd_live_w296_longest_p${longest + 1}_end_${s(end)}s';
+    for (final l in np.lines(np.origin + end)) {
+      // ignore: avoid_print
+      print('$name: "${phrases[longest]}" ${l.kind}${l.line} row=${l.row} factor=${l.factor.toStringAsFixed(2)} '
+          'scale=${l.scale.toStringAsFixed(2)} speakerX=${l.speakerX.toStringAsFixed(1)} x=${l.x.toStringAsFixed(1)} '
+          'textWidth=${l.width.toStringAsFixed(1)} roomAtMax=${math.min(l.x - l.maxHalf, narrow - l.x - l.maxHalf).toStringAsFixed(1)}');
+    }
+    await _shoot(t, [(name, end, who, true)], width: narrow + 2 * _pad);
   }, skip: !_enabled);
 }
 
 /// [frames]: (файл номи, вақт, (исм, жинс), live) → [_outDir]/<номи>.png. `live` — қатлам иловадагидек очилади
 /// ва вақт (кўринган вақт, с) ҳақиқатан юради (исм/жинс ўзгарса — янги қатлам); акс ҳолда вақт — умумий painter вақти
 /// (ҳар кадр — шу пайтдан бошланган янги қатлам).
-Future<void> _shoot(WidgetTester t, List<(String, double, (String, String), bool)> frames) async {
+Future<void> _shoot(WidgetTester t, List<(String, double, (String, String), bool)> frames,
+    {double width = _width}) async {
   // Олдинги тестда кешланган тил файли фьючерси ўша тестнинг (тугаган) вақт зонасида — қайта юкланади.
   rootBundle.clear();
   final offset = ValueNotifier<double?>(0);
   final viewer = ValueNotifier<(String, String)>(('', ''));
   final ceiling = GlobalKey();
   final key = GlobalKey();
-  await t.binding.setSurfaceSize(const Size(_width, 380));
+  await t.binding.setSurfaceSize(Size(width, 380));
   await t.pumpWidget(RepaintBoundary(
     key: key,
     child: MaterialApp(

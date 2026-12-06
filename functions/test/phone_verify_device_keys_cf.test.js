@@ -337,6 +337,9 @@ async function main() {
     carModel: 'Cobalt', carColor: 'oq', carPlate: '01A001AA', carSeats: 4 });
   await db.doc(`users/${U}`).set({ carModel: 'Nexia', carColor: 'qora', carPlate: '01B002BB', carSeats: 4 }, { merge: true });
   const withdraw = (who) => fns.requestWalletWithdraw.run({ amount: 1000, payoutCardNumber: '8600123412341234', payoutCardHolder: 'TEST USER' }, ctxOf(who));
+  // f0f77d49 (ega 2026-12-06): car bonus sukut bo'yicha TO'XTATILGAN (carProfileBonusEnabled === true bo'lmasa
+  // CAR_BONUS_PAUSED). Bu yerda telefon darvozasi sinaladi — bonus ataylab yoqiladi (rel/1207-srv birlashtirish).
+  await db.doc('settings/oil_change').set({ carProfileBonusEnabled: true }, { merge: true });
 
   await check('C16 darvoza OFF (hujjat yo\'q): tasdiqlanmagan foydalanuvchi — avvalgidek (car bonus beriladi, yechish arizasi)', async () => {
     const r = await fns.claimCarProfileBonus.run({}, ctxOf(NV));
@@ -390,6 +393,7 @@ async function main() {
     assert.strictEqual(r.ok, true, 'tester emas — darvoza qo\'llanmaydi');
   });
   await db.doc('settings/phone_verification').delete();
+  await db.doc('settings/oil_change').delete();
 
   const failed = results.filter((r) => !r).length;
   console.log(`\n${results.length - failed}/${results.length} phone-verify/device-keys CF checks passed.`);

@@ -211,6 +211,33 @@ void main() {
         for (final (n, u) in [0.6, 1.6, 2.6, 3.5].indexed) {
           mine.add(('home_crowd_live_m_4${abc[n]}_phrase_${s(p0 + u)}s', p0 + u, who, true));
         }
+        // Эга 2026-12-07 («ҳа, улар ҳам айтсин»): пастки (FOOD City) қатордан қайтаётган одам гапи — ўша қатор устидан.
+        final lowTalk = talk.firstWhere((e) => e.kind == 'phrase' && pr.lines(e.at + 1.0).single.row == 'low');
+        final lowAt = lowTalk.at - pr.origin + 1.6;
+        mine.add(('home_crowd_live_m_6_lower_row_speaker_${s(lowAt)}s', lowAt, who, true));
+        // Эга 2026-12-07 («одамлар зичроқ юрсин»): Супермаркет қаторида сумкали одам энг кўп бўлган пайт (биринчи 3 дақиқа,
+        // ёзув кўринадиган кадрлар).
+        var dense = 0.0, most = -1;
+        for (var f = 0; f < 180 * 10; f++) {
+          final at = pr.origin + f / 10;
+          if (pr.lines(at).isEmpty) continue;
+          final kNow = (at / HomeCrowdCallProbe.groupPeriod).floor();
+          var c = 0;
+          for (var k = kNow - HomeCrowdCallProbe.groupsBack; k <= kNow; k++) {
+            final g = HomeCrowdProbe(k, width: w);
+            for (var i = 0; i < g.count; i++) {
+              final st = g.at(i, at - g.start);
+              if (st != null && st.row == 'top' && st.act == 'walk' && st.x > 0 && st.x < w) c++;
+            }
+          }
+          if (c > most) {
+            most = c;
+            dense = at - pr.origin;
+          }
+        }
+        // ignore: avoid_print
+        print('dense frame: +${s(dense)} s, $most walkers on the Supermarket row');
+        mine.add(('home_crowd_live_m_7_dense_top_row_${s(dense)}s', dense, who, true));
         // Тўлиқ кўринган (alpha ≥ 0,9), катталашган (≥ 0,75) ёзув экран четига энг яқин келган кадр (15 дақиқада).
         var edge = 0.0, room = double.infinity;
         var what = '';

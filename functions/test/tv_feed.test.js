@@ -86,6 +86,19 @@ function testLean() {
           undefined);
   check('Date ham qabul qilinadi',
       clipToFeedJson('x', {createdAt: new Date(5)}).createdAtMs === 5);
+  // K1 (ega 2026-12-07): sonlar tv_clip_stats bilan jamlangan — belgi lentaga chiqadi.
+  const {withMergedCounts} = require('../tv_clip_stats');
+  const merged = clipToFeedJson('m', withMergedCounts(
+      {title: 't', viewCount: 5, likeCount: 2, commentCount: 1, playbackStats: {views: 1}},
+      {viewCount: 3, likeCount: -1, commentCount: 2, playbackStats: {views: 9}}));
+  check('K1: jamlangan sonlar + statsMerged lentada',
+      merged.viewCount === 8 && merged.likeCount === 1 && merged.commentCount === 3 &&
+      merged.statsMerged === true && merged.playbackStats === undefined);
+  check('K1: stats yo\'q bo\'lsa ham statsMerged (sonlar o\'zgarmaydi)',
+      clipToFeedJson('n', withMergedCounts({viewCount: 4}, undefined)).viewCount === 4 &&
+      clipToFeedJson('n', withMergedCounts({viewCount: 4}, undefined)).statsMerged === true);
+  check('K1: oddiy (jamlanmagan) klipda statsMerged YO\'Q',
+      clipToFeedJson('o', {viewCount: 4}).statsMerged === undefined);
 }
 
 function testPages() {

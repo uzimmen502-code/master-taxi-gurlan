@@ -54,6 +54,9 @@ const FEED_FIELDS = [
   'ownerPhone', 'ownerName', 'showPhone',
   'districtId', 'districtLabel', 'regionId', 'adScope', 'adTier',
   'viewCount', 'likeCount', 'commentCount',
+  // K1 (эга 2026-12-07): сонлар `tv_clip_stats` дельтаси билан жамланган — янги илова яна
+  // қўшмаслиги учун белги (`tv_clip_stats.js` → `withMergedCounts`).
+  'statsMerged',
 ];
 
 /**

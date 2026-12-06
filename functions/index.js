@@ -15597,9 +15597,19 @@ exports.onTvClipDeleted = functions
       // (`reconcileTvProfileViews`). Усиз эга клипини ўчирса, профиль
       // жамиси ортга сакрарди. Ўчириш камдан-кам бўлгани учун бу
       // қўшимча ёзув сезиларли эмас.
+      // K1 (эга 2026-12-07): ҳали йиғилмаган кўришлар `tv_clip_stats/{clipId}`да — улар ҳам
+      // жамғармага қўшилади, stats ҳужжати эса клип билан бирга кетади.
+      const statsRef = db.collection('tv_clip_stats').doc(clipId);
+      let pending = {};
+      try {
+        const s = await statsRef.get();
+        pending = s.exists ? (s.data() || {}) : {};
+      } catch (e) {
+        console.error('onTvClipDeleted stats read:', clipId, e.message || e);
+      }
       try {
         const ownerId = canonicalUid(clip.ownerPhone);
-        const views = Math.trunc(Number(clip.viewCount) || 0);
+        const views = require('./tv_clip_stats').mergeTvClipCounts(clip, pending).viewCount;
         if (ownerId && views > 0) {
           await db.collection('tv_public_profiles').doc(ownerId).set({
             deletedViewCount: admin.firestore.FieldValue.increment(views),
@@ -15608,6 +15618,11 @@ exports.onTvClipDeleted = functions
       } catch (e) {
         console.error('onTvClipDeleted deletedViewCount:', clipId,
             e.message || e);
+      }
+      try {
+        await statsRef.delete();
+      } catch (e) {
+        console.error('onTvClipDeleted stats delete:', clipId, e.message || e);
       }
     });
 
@@ -15885,14 +15900,20 @@ exports.buildTvFeedJson = fnCaps.schedule(functions
 
     const snap = await db.collection('tv_clips')
         .where('status', '==', 'active').get();
+    // K1 (эга 2026-12-07): кўриш/лайк/изоҳ энди `tv_clip_stats`да (клип ҳужжати ҳар кўришда
+    // 5 триггерни уйғотмасин). Лентадаги сон = клип + ҳали йиғилмаган дельта. Коллекция кичик
+    // (`reconcileTvProfileViews` ҳар кун йиғади) — бир сўров, фақат мавжуд ҳужжатлар ўқилади.
+    const tvClipStats = require('./tv_clip_stats');
+    const statsById = await tvClipStats.readTvClipStatsMap(db);
 
     // Туман бўйича гуруҳлаш. Клиплар кам (юзлаб), шунинг учун хотирада.
     const byDistrict = new Map();
     snap.forEach((doc) => {
-      const d = doc.data() || {};
-      if (!tvFeed.isFeedPlayable(d)) return;
-      const district = String(d.districtId || '').trim();
+      const raw = doc.data() || {};
+      if (!tvFeed.isFeedPlayable(raw)) return;
+      const district = String(raw.districtId || '').trim();
       if (!district) return;
+      const d = tvClipStats.withMergedCounts(raw, statsById.get(doc.id));
       if (!byDistrict.has(district)) byDistrict.set(district, []);
       byDistrict.get(district).push({id: doc.id, data: d});
     });
@@ -15954,7 +15975,8 @@ exports.buildTvFeedJson = fnCaps.schedule(functions
 //
 // ФОРМУЛА: тирик клипларнинг `viewCount` йиғиндиси + ўчирилганлари
 // (`deletedViewCount`, `onTvClipDeleted` тўплайди). Шунда эга клипини
-// ўчирса ҳам жами ортга сакрамайди.
+// ўчирса ҳам жами ортга сакрамайди. K1 (2026-12-07): аввал `tv_clip_stats`
+// дельталари клипларга йиғилади (улгурмаганлари жамига алоҳида қўшилади).
 //
 // ЎТИШ ДАВРИ: эски илова версиялари ҳамон `totalViewCount`ни ўзи
 // оширади (`firestore.rules` бунга ҳали рухсат беради). Зарари йўқ —
@@ -15970,6 +15992,13 @@ exports.reconcileTvProfileViews = functions
     let cursor = null;
     let clips = 0;
 
+    // K1 (эга 2026-12-07): аввал `tv_clip_stats` дельталари клип ҳужжатларига йиғилади
+    // (`tv_clip_stats.js`). Вақт чегараси — функциянинг 540 с'идан ҳисоб учун жой қолсин;
+    // улгурмаганлари пастда жамига алоҳида қўшилади ва эртага йиғилади.
+    const tvClipStats = require('./tv_clip_stats');
+    const fold = await tvClipStats.foldTvClipStats(db, admin, {deadlineMs: Date.now() + 240000});
+    const ownerByClip = fold.done ? null : new Map();
+
     for (;;) {
       let q = db.collection('tv_clips')
           .orderBy(admin.firestore.FieldPath.documentId())
@@ -15981,12 +16010,20 @@ exports.reconcileTvProfileViews = functions
         const d = doc.data() || {};
         const owner = canonicalUid(d.ownerPhone);
         if (!owner) continue;
+        if (ownerByClip) ownerByClip.set(doc.id, owner);
         const v = Math.trunc(Number(d.viewCount) || 0);
         if (v > 0) live.set(owner, (live.get(owner) || 0) + v);
       }
       clips += snap.size;
       cursor = snap.docs[snap.docs.length - 1];
       if (snap.size < PAGE) break;
+    }
+    if (ownerByClip) {
+      for (const [clipId, s] of await tvClipStats.readTvClipStatsMap(db)) {
+        const owner = ownerByClip.get(clipId);
+        const v = Math.max(0, Math.trunc(Number(s.viewCount) || 0));
+        if (owner && v > 0) live.set(owner, (live.get(owner) || 0) + v);
+      }
     }
 
     const profiles = await db.collection('tv_public_profiles').get();
@@ -16037,6 +16074,10 @@ exports.reconcileTvProfileViews = functions
     console.log(
         `reconcileTvProfileViews: ${clips} klip, ${profiles.size} profil, ` +
         `${changed} ta yangilandi, ${seeded} ta deletedViewCount urug'landi`);
+    console.log(JSON.stringify({
+      action: 'tv_clip_stats_fold', result: fold.done ? 'done' : 'partial',
+      folded: fold.folded, noop: fold.noop, orphan: fold.orphan, failed: fold.failed,
+    }));
     return null;
   });
 

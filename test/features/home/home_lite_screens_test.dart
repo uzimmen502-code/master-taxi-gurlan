@@ -121,47 +121,6 @@ class _FakeRestaurants extends RestaurantsRepository {
   Stream<List<Restaurant>> watchApproved({int limit = 50}) => Stream.value(_list);
 }
 
-/// Скриншот учун сохта «харита»: кўча чизиқлари ва белгилар.
-class _FakeMap extends StatelessWidget {
-  const _FakeMap();
-
-  @override
-  Widget build(BuildContext context) {
-    const pins = [Offset(0.2, 0.3), Offset(0.45, 0.55), Offset(0.7, 0.25), Offset(0.82, 0.7), Offset(0.3, 0.75), Offset(0.6, 0.45)];
-    return LayoutBuilder(
-      builder: (context, box) => Stack(
-        children: [
-          Positioned.fill(child: CustomPaint(painter: _StreetsPainter())),
-          for (final o in pins)
-            Positioned(
-              left: o.dx * box.maxWidth - 14,
-              top: o.dy * box.maxHeight - 28,
-              child: const Icon(Icons.location_on, size: 28, color: Color(0xFFE53935)),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _StreetsPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.drawRect(Offset.zero & size, Paint()..color = const Color(0xFFEAF0E4));
-    final road = Paint()
-      ..color = Colors.white
-      ..strokeWidth = 8;
-    for (var i = 1; i < 5; i++) {
-      canvas.drawLine(Offset(0, size.height * i / 5), Offset(size.width, size.height * i / 5 + 20), road);
-      canvas.drawLine(Offset(size.width * i / 5, 0), Offset(size.width * i / 5 - 30, size.height), road);
-    }
-    canvas.drawCircle(Offset(size.width * 0.15, size.height * 0.85), 30, Paint()..color = const Color(0xFFBFDCF5));
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
 class _Preview extends StatelessWidget {
   const _Preview({required this.scroll});
 
@@ -267,15 +226,13 @@ class _Preview extends StatelessWidget {
               watchJobs: () => Stream.value(const <JobAd>[]),
             ),
             // EV бўлими (харита) — бу ерда йўқ; ўрни: «Янги эълонлар»дан кейин, Бизнес харитасидан олдин.
-            // Бизнес харитаси: телефон кўриниши (харита ўрнида СОХТА расм — GoogleMap тестда чизилмайди).
+            // Бизнес харитаси: бош саҳифада харитасиз карта + яқиндаги сон (эга 2026-12-06; сохта сон).
             const SizedBox(height: AvaSpace.sectionMin),
             HomeBusinessSection(
               onOpenMap: () {},
               onAddMine: () {},
-              showMap: true,
               locate: () async => const LocationCoords(lat: 41.84, lng: 60.39),
-              loadPins: (_, {required gps}) async => const [],
-              mapBuilder: (_, __, ___) => const _FakeMap(),
+              countInCells: (_) async => 12,
             ),
             // AVAGram бўлими Firestore ўқийди — бу ерда йўқ (ўрни: шу ердан кейин).
           ],

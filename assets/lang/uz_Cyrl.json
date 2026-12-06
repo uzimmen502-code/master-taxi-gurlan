@@ -4140,6 +4140,7 @@
   "bizmap_title": "Бизнес харитаси",
   "bizmap_home_title": "Яқиндаги бизнеслар",
   "bizmap_home_sub": "Дўконлар, кафе, хизматлар — битта харитада",
+  "bizmap_home_count": "Яқинингизда {n} та бизнес",
   "bizmap_open_map": "Харитада кўриш",
   "bizmap_search_hint": "Ном бўйича қидириш",
   "bizmap_all": "Ҳаммаси",

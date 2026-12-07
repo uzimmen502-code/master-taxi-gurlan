@@ -5,8 +5,8 @@
  *   firebase emulators:exec --only firestore --project demo-wallet-audit \
  *     "node functions/test/wallet_bot_review_cf.test.js"
  *
- * - finance o'z to'ldirish/yechish so'rovini o'zi tasdiqlay olmaydi;
- *   superadmin (ega) mumkin, admin_audit'ga yoziladi;
+ * - xodim (finance VA superadmin — ega 2026-12-07) o'z to'ldirish/yechish so'rovini o'zi ko'rib
+ *   chiqa olmaydi (9/12 alias); qo'lda tasdiq/rad/to'landi — admin_audit AYNI tranzaksiyada;
  * - parallel tasdiq + rad etish: «rad etildi, lekin pul yozildi» bo'lmaydi;
  * - webhook siri bo'sh bo'lsa so'rov qabul qilinmaydi (avval fail-open);
  * - bog'lash kodini taxmin qilish: 5 xatodan keyin qulf; bitta kod ikki
@@ -49,7 +49,7 @@ async function wipe(col) {
 async function reset() {
   await Promise.all(['users', 'settings', 'admin_audit', 'wallet_withdraw_requests',
     'wallet_topup_requests', 'telegram_links', 'telegram_link_codes', 'telegram_link_attempts',
-    'telegram_bot_sessions', ledger.COL_JOURNAL, ledger.COL_ACCOUNTS].map(wipe));
+    'telegram_bot_sessions', 'finance_approvals', ledger.COL_JOURNAL, ledger.COL_ACCOUNTS].map(wipe));
   for (const [uid, role, bal] of [[USER, 'user', 100000], [FIN, 'finance', 50000], [SUPER, 'superadmin', 0]]) {
     await db.collection('users').doc(uid).set({ role, phone: uid, name: 'T', bonusBalance: bal });
     if (bal) {
@@ -98,21 +98,108 @@ const linkMsg = (tgId, code) => ({ message: { chat: { id: tgId }, from: { id: tg
   });
 
   await reset();
-  await check('V2 superadmin (ega) o\'z so\'rovini tasdiqlaydi — admin_audit\'ga yoziladi', async () => {
+  // Ega 2026-12-07: avvalgi PROPOSED superadmin istisnosi olib tashlandi — superadmin ham o'zinikini tasdiqlamaydi.
+  await check('V2 superadmin ham O\'Z so\'rovini tasdiqlay/rad eta olmaydi (9 xonali alias ham); pul/audit yo\'q', async () => {
     await topup('T2', SUPER, 30000);
-    const r = await reviewTopUp(SUPER, { requestId: 'T2', accept: true });
-    assert.strictEqual(r.status, 'credited');
-    assert.strictEqual(await bal(SUPER), 30000);
-    const a = await db.collection('admin_audit').where('kind', '==', 'wallet_self_review').get();
-    assert.strictEqual(a.size, 1);
+    await rejects(reviewTopUp(SUPER, { requestId: 'T2', accept: true }), 'permission-denied', 'SELF_REVIEW_FORBIDDEN');
+    await topup('T2b', SUPER.slice(3), 30000);
+    await rejects(reviewTopUp(SUPER, { requestId: 'T2b', accept: false }), 'permission-denied', 'SELF_REVIEW_FORBIDDEN');
+    const e = await reviewTopUp(SUPER, { requestId: 'T2', accept: true }).catch((x) => x);
+    assert.ok(e.details.messages.uz_Cyrl && e.details.messages.uz_Latn && e.details.messages.ru);
+    assert.strictEqual(await bal(SUPER), 0);
+    assert.strictEqual((await db.collection(ledger.COL_JOURNAL).get()).size, 0);
+    assert.strictEqual((await db.collection('admin_audit').get()).size, 0);
+    assert.strictEqual((await db.collection('wallet_topup_requests').doc('T2b').get()).data().status, 'awaiting_review');
   });
 
   await reset();
-  await check('V3 finance BOSHQA foydalanuvchi so\'rovini tasdiqlaydi — ishlaydi', async () => {
+  await check('V3 finance BOSHQA foydalanuvchi so\'rovini tasdiqlaydi — ishlaydi; admin_audit AYNI tx, qayta → 1 audit', async () => {
     await topup('T3', USER, 30000);
     const r = await reviewTopUp(FIN, { requestId: 'T3', accept: true });
     assert.strictEqual(r.status, 'credited');
     assert.strictEqual(await bal(USER), 130000);
+    await reviewTopUp(FIN, { requestId: 'T3', accept: true });
+    const a = (await db.collection('admin_audit').where('opId', '==', 'topup_T3').get()).docs.map((d) => d.data());
+    assert.strictEqual(a.length, 1);
+    assert.strictEqual(a[0].action, 'wallet_topup_approve');
+    assert.strictEqual(a[0].actor, FIN);
+    assert.strictEqual(a[0].actorRole, 'finance');
+    assert.strictEqual(a[0].target, USER);
+    assert.strictEqual(a[0].amount, 30000);
+  });
+
+  await reset();
+  await check('V3b rad etish → admin_audit (sabab bilan) AYNI tx; yechish rad/tasdiq/to\'landi → har biri 1 audit', async () => {
+    await topup('T3r', USER, 30000);
+    await reviewTopUp(SUPER, { requestId: 'T3r', accept: false, rejectReason: 'chek yo\'q' });
+    const ar = (await db.collection('admin_audit').where('opId', '==', 'topup_T3r').get()).docs.map((d) => d.data());
+    assert.strictEqual(ar.length, 1);
+    assert.strictEqual(ar[0].action, 'wallet_topup_reject');
+    assert.strictEqual(ar[0].actorRole, 'superadmin');
+    assert.strictEqual(ar[0].reason, 'chek yo\'q');
+    assert.strictEqual(ar[0].amount, 30000);
+    await withdraw('W9', USER, 10000);
+    await reviewWithdraw(FIN, { requestId: 'W9', accept: true });
+    await reviewWithdraw(FIN, { requestId: 'W9', markPaid: true });
+    await reviewWithdraw(FIN, { requestId: 'W9', markPaid: true });
+    const aw = (await db.collection('admin_audit').where('opId', '==', 'withdraw_W9').get()).docs.map((d) => d.data().action).sort();
+    assert.deepStrictEqual(aw, ['wallet_withdraw_approve', 'wallet_withdraw_mark_paid']);
+    assert.strictEqual((await db.collection('wallet_withdraw_requests').doc('W9').get()).data().status, 'paid');
+    await withdraw('W10', USER, 10000);
+    await reviewWithdraw(SUPER, { requestId: 'W10', accept: false, rejectReason: 'karta' });
+    const aj = (await db.collection('admin_audit').where('opId', '==', 'withdraw_W10').get()).docs.map((d) => d.data().action);
+    assert.deepStrictEqual(aj, ['wallet_withdraw_reject']);
+  });
+
+  // ─── Ikkinchi tasdiq (ega 2026-12-07; chegara faqat testda — prod'ga yozilmaydi) ─────────
+  await reset();
+  await check('V2T to\'ldirish/yechish/«тўланди» > chegara → pending; boshlagan tasdiqlay olmaydi; boshqa xodim bajaradi', async () => {
+    await db.doc('settings/anomaly_settings').set({ financeSecondApprovalThreshold: 200000 });
+    const decide = (who, approvalId, approve) => fns.adminDecideFinanceApproval.run({ approvalId, approve }, ctxOf(who));
+    // to'ldirish
+    await topup('T20', USER, 250000);
+    const r = await reviewTopUp(FIN, { requestId: 'T20', accept: true });
+    assert.strictEqual(r.status, 'pending_approval');
+    assert.ok(r.messages && r.messages.uz_Cyrl && r.messages.uz_Latn && r.messages.ru);
+    assert.strictEqual(await bal(USER), 100000);
+    const t20 = (await db.collection('wallet_topup_requests').doc('T20').get()).data();
+    assert.strictEqual(t20.status, 'awaiting_review');
+    assert.strictEqual(t20.processingAt, undefined, 'ijara bo\'shatilgan');
+    const r2 = await reviewTopUp(FIN, { requestId: 'T20', accept: true });
+    assert.strictEqual(r2.status, 'pending_approval');
+    assert.strictEqual(r2.idempotent, true);
+    await rejects(decide(FIN, r.approvalId, true), 'permission-denied', 'FINANCE_APPROVER_SAME_AS_INITIATOR');
+    const ok = await decide(SUPER, r.approvalId, true);
+    assert.strictEqual(ok.status, 'approved');
+    assert.strictEqual(await bal(USER), 350000);
+    assert.strictEqual((await db.collection('wallet_topup_requests').doc('T20').get()).data().status, 'credited');
+    const at = (await db.collection('admin_audit').where('opId', '==', 'topup_T20').get()).docs.map((d) => d.data());
+    const ex = at.find((x) => x.action === 'wallet_topup_approve');
+    assert.strictEqual(ex.actor, SUPER);
+    assert.strictEqual(ex.initiator, FIN);
+    assert.strictEqual(at.length, 2);
+    // yechish (markPaid=false) → pending → tasdiq
+    await withdraw('W20', USER, 210000);
+    const w = await reviewWithdraw(FIN, { requestId: 'W20', accept: true });
+    assert.strictEqual(w.status, 'pending_approval');
+    assert.strictEqual(await bal(USER), 350000);
+    const wok = await decide(SUPER, w.approvalId, true);
+    assert.strictEqual(wok.status, 'approved');
+    assert.strictEqual(await bal(USER), 140000);
+    assert.strictEqual((await db.collection('wallet_withdraw_requests').doc('W20').get()).data().status, 'approved');
+    // «тўланди» → pending → tasdiq
+    const p = await reviewWithdraw(FIN, { requestId: 'W20', markPaid: true });
+    assert.strictEqual(p.status, 'pending_approval');
+    assert.strictEqual((await db.collection('wallet_withdraw_requests').doc('W20').get()).data().status, 'approved');
+    const pok = await decide(SUPER, p.approvalId, true);
+    assert.strictEqual(pok.status, 'approved');
+    assert.strictEqual((await db.collection('wallet_withdraw_requests').doc('W20').get()).data().status, 'paid');
+    const aw = (await db.collection('admin_audit').where('opId', '==', 'withdraw_W20').get()).docs.map((d) => d.data().action).sort();
+    assert.deepStrictEqual(aw, ['wallet_withdraw_approve', 'wallet_withdraw_approve_approval_requested', 'wallet_withdraw_mark_paid']);
+    // rad etish — chegaradan katta bo'lsa ham ikkinchi tasdiqsiz
+    await topup('T21', USER, 900000);
+    const rj = await reviewTopUp(FIN, { requestId: 'T21', accept: false, rejectReason: 'x' });
+    assert.strictEqual(rj.status, 'rejected');
   });
 
   // ─── Parallel tasdiq / rad etish ───────────────────────────────────

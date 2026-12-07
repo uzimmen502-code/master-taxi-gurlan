@@ -68,7 +68,15 @@ function attachTelegramWalletBot(exports, deps) {
     assertNotDeviceTrustLimited,
     // Telefon tasdig'i (ega 2026-12-06, phone_verification.js): «контакт улашиш» → phoneVerified.
     phoneGate,
+    // Moliya himoyasi (ega 2026-12-07): { uid, role } — audit uchun haqiqiy rol.
+    requireCallerRole,
+    // Ikkinchi tasdiq (ega 2026-12-07): index.js umumiy mexanizmi (finance_approvals).
+    maybeRequestFinanceApproval,
+    registerFinanceApprovalKind,
   } = deps;
+  // O'z hisobi bo'yicha amal taqiq + admin_audit tranzaksiyada (ega 2026-12-07, functions/finance_guards.js).
+  const financeGuardsLib = require('./finance_guards');
+  const financeGuards = financeGuardsLib.makeFinanceGuards({ functions, db, admin });
 
   // Бот токени ва webhook сири — Secret Manager'дан (`runWith({secrets})`
   // орқали боғланади, `process.env` дан ўқилади). Илгари иккови ҳам
@@ -119,7 +127,7 @@ function attachTelegramWalletBot(exports, deps) {
   }
 
   async function creditTopUpRequest({
-    requestId, req, callerUid, auto = false,
+    requestId, req, callerUid, callerRole = '', auto = false, approval = null, approverNote = '',
   }) {
     const amount = Math.trunc(Number(req.amount || 0));
     const uid = canonicalUid(req.uid);
@@ -133,6 +141,13 @@ function attachTelegramWalletBot(exports, deps) {
       userUid12: uid,
       amount,
       opId,
+      // Qo'lda tasdiq — admin_audit ledger posti bilan AYNI tx (ega 2026-12-07, 41-band).
+      audit: auto ? null : {
+        action: 'wallet_topup_approve', actor: callerUid, actorRole: callerRole,
+        target: uid, amount, opId, extra: { requestId, ...approvalAuditExtra(approval, approverNote) },
+      },
+      approval,
+      approverRole: callerRole,
       meta: {
         topupRequestId: requestId,
         channel: 'telegram_card_manual',
@@ -268,9 +283,14 @@ function attachTelegramWalletBot(exports, deps) {
   }
 
   async function runCashExchangeInternal({
-    callerUid, userUid12, amount, opId, meta = {},
+    callerUid, userUid12, amount, opId, meta = {}, audit = null, approval = null, approverRole = '',
   }) {
     const pcAcc = settlementLedger.passengerCreditAccount(userUid12);
+    // Ikkinchi tasdiq yo'li: har ikki postda so'rov shu tasdiqlovchi egallagan `pending` ekani tekshiriladi;
+    // `approved` — foydalanuvchi hamyoniga yozuvchi (2-) post bilan AYNI tx.
+    const precheck = approval
+      ? (tx) => financeGuards.assertApprovalClaimedInTx(tx, approval.id, callerUid)
+      : null;
     await settlementLedger.postEntry(db, {
       idempotencyKey: `cashExchange_in:${opId}`,
       kind: 'cash_in',
@@ -285,6 +305,7 @@ function attachTelegramWalletBot(exports, deps) {
     }, {
       mirrorBonus: false,
       meta: { userUid: userUid12, amount, step: 'cash_in', ...meta },
+      precheck,
     });
 
     await settlementLedger.postEntry(db, {
@@ -308,11 +329,16 @@ function attachTelegramWalletBot(exports, deps) {
         source: 'telegram',
         ...meta,
       },
+      precheck,
+      onCommit: (audit || approval) ? (tx) => {
+        if (audit) financeGuards.writeAuditInTx(tx, audit);
+        if (approval) financeGuards.markApprovedInTx(tx, approval.id, callerUid, approverRole);
+      } : null,
     });
   }
 
   async function runWalletToCashInternal({
-    callerUid, userUid12, amount, opId, meta = {},
+    callerUid, userUid12, amount, opId, meta = {}, audit = null, approval = null, approverRole = '',
   }) {
     const pcAcc = settlementLedger.passengerCreditAccount(userUid12);
     await settlementLedger.postEntry(db, {
@@ -338,6 +364,32 @@ function attachTelegramWalletBot(exports, deps) {
               'Hamyon yetarli emas (manfiy taqiqlangan)');
         }
       },
+      precheck: approval
+        ? (tx) => financeGuards.assertApprovalClaimedInTx(tx, approval.id, callerUid)
+        : null,
+      onCommit: (audit || approval) ? (tx) => {
+        if (audit) financeGuards.writeAuditInTx(tx, audit);
+        if (approval) financeGuards.markApprovedInTx(tx, approval.id, callerUid, approverRole);
+      } : null,
+    });
+  }
+
+  /** Ikkinchi tasdiq yo'li audit qo'shimchasi (index.js financeApprovalAuditExtra bilan bir xil shakl). */
+  function approvalAuditExtra(approval, approverNote) {
+    if (!approval) return {};
+    return {
+      approvalId: approval.id,
+      initiator: String(approval.initiator || ''),
+      initiatorRole: String(approval.initiatorRole || ''),
+      ...(approverNote ? { approverNote: String(approverNote).trim().slice(0, 300) } : {}),
+    };
+  }
+
+  /** Ikkinchi tasdiq: so'rov allaqachon bajarilgan (credited/paid) — tasdiqni `approved` qilib yopish. */
+  async function closeApprovalAsDone(approval, approverUid, approverRole) {
+    await db.runTransaction(async (tx) => {
+      await financeGuards.assertApprovalClaimedInTx(tx, approval.id, approverUid);
+      financeGuards.markApprovedInTx(tx, approval.id, approverUid, approverRole);
     });
   }
 
@@ -349,7 +401,8 @@ function attachTelegramWalletBot(exports, deps) {
 
   /** pending → approved/paid + walletToCash (manual yoki auto). */
   async function approveWithdrawInternal({
-    requestId, req, callerUid, markPaid = false, auto = false,
+    requestId, req, callerUid, callerRole = '', markPaid = false, auto = false,
+    approval = null, approverNote = '',
   }) {
     const amount = Math.trunc(Number(req.amount || 0));
     const uid = canonicalUid(req.uid);
@@ -365,6 +418,14 @@ function attachTelegramWalletBot(exports, deps) {
       userUid12: uid,
       amount,
       opId,
+      // Qo'lda tasdiq — admin_audit ledger posti bilan AYNI tx (ega 2026-12-07, 41-band).
+      audit: auto ? null : {
+        action: 'wallet_withdraw_approve', actor: callerUid, actorRole: callerRole,
+        target: uid, amount, opId,
+        extra: { requestId, markPaid: !!markPaid, ...approvalAuditExtra(approval, approverNote) },
+      },
+      approval,
+      approverRole: callerRole,
       meta: {
         withdrawRequestId: requestId,
         channel: req.source || 'telegram',
@@ -800,7 +861,7 @@ function attachTelegramWalletBot(exports, deps) {
   exports.adminReviewWalletTopUp = functions
       .runWith({secrets: TG_BOT_SECRETS})
       .https.onCall(async (data, context) => {
-    const callerUid = await requireCallerRoles(
+    const { uid: callerUid, role: callerRole } = await requireCallerRole(
         context, ['superadmin', 'finance'], 'Finance role required');
     const requestId = String((data && data.requestId) || '').trim();
     const accept = !!(data && (data.accept === true || data.approve === true));
@@ -814,12 +875,16 @@ function attachTelegramWalletBot(exports, deps) {
     if (!snap.exists) {
       throw new functions.https.HttpsError('not-found', 'So\'rov topilmadi');
     }
-    await assertNotSelfReview(callerUid, snap.data() || {}, 'topup', requestId);
+    assertNotSelfReview(context, callerUid, snap.data() || {}, 'topup');
     const claim = await claimRequest(ref, {
       openStatus: 'awaiting_review',
       doneStatuses: ['credited'],
       accept,
       callerUid,
+      rejectAudit: {
+        action: 'wallet_topup_reject', actor: callerUid, actorRole: callerRole,
+        opId: `topup_${requestId}`, reason: rejectReason, extra: { requestId },
+      },
       rejectPatch: {
         status: 'rejected',
         rejectReason: rejectReason || 'Rad etildi',
@@ -857,10 +922,20 @@ function attachTelegramWalletBot(exports, deps) {
     }
 
     try {
+      // Ikkinchi tasdiq (ega 2026-12-07): summa chegaradan katta — finance_approvals pending, pul yo'q.
+      const pending = await maybeRequestFinanceApproval({
+        kind: 'walletTopUp', action: 'wallet_topup_approve', opId: `topup_${requestId}`,
+        userUid12: uid, amount, callerUid, callerRole, reason: '', params: { requestId },
+      });
+      if (pending) {
+        await releaseClaim(ref);
+        return pending;
+      }
       return await creditTopUpRequest({
         requestId,
         req,
         callerUid,
+        callerRole,
         auto: false,
       });
     } catch (e) {
@@ -870,27 +945,123 @@ function attachTelegramWalletBot(exports, deps) {
     }
   });
 
-  /**
-   * Maker–checker (hamyon auditi Y-9): `finance` o'z so'rovini o'zi ko'rib
-   * chiqa olmaydi (o'z hamyoniga pulsiz kredit / o'z kartasiga yechish).
-   * `superadmin` (ega) — mumkin, lekin `admin_audit`ga yoziladi. PROPOSED.
-   */
-  async function assertNotSelfReview(callerUid, req, kind, requestId) {
-    if (canonicalUid(req.uid) !== canonicalUid(callerUid)) return;
-    const role = String(((await db.collection('users').doc(callerUid).get()).data() || {}).role || '');
-    if (role !== 'superadmin') {
-      throw new functions.https.HttpsError(
-          'permission-denied', 'O\'z so\'rovingizni o\'zingiz ko\'rib chiqa olmaysiz',
-          { errorCode: 'SELF_REVIEW_FORBIDDEN' });
+  // ─── Ikkinchi tasdiq bajaruvchilari (adminDecideFinanceApproval chaqiradi; ega 2026-12-07) ───
+  // Tasdiqlovchi so'rov ijarasini oladi (parallel rad etish bilan poyga yo'q), so'rov ma'lumoti tasdiq
+  // bilan mos ekanini tekshiradi, keyin pul yozuvi + audit + `approved` bitta tx da.
+  function assertApprovalMatchesRequest(approval, req) {
+    if (canonicalUid(req.uid) !== approval.target || Math.trunc(Number(req.amount || 0)) !== approval.amount) {
+      throw financeGuards.fail('FINANCE_OPID_CONFLICT', 'failed-precondition');
     }
-    await db.collection('admin_audit').add({
-      kind: 'wallet_self_review',
-      actor: callerUid,
-      requestKind: kind,
-      requestId,
-      amount: Math.trunc(Number(req.amount || 0)),
-      at: admin.firestore.FieldValue.serverTimestamp(),
-    });
+  }
+
+  registerFinanceApprovalKind('walletTopUp', {
+    journalKeys: (opId) => [`cashExchange_in:${opId}`, `cashExchange_wallet:${opId}`],
+    run: async ({ actorUid, actorRole, approval, approverNote }) => {
+      const requestId = String((approval.params || {}).requestId || '');
+      const ref = db.collection(TOPUP_COL).doc(requestId);
+      const claim = await claimRequest(ref, {
+        openStatus: 'awaiting_review', doneStatuses: ['credited'], accept: true, callerUid: actorUid,
+      });
+      if (claim.done) {
+        await closeApprovalAsDone(approval, actorUid, actorRole);
+        return { idempotent: true };
+      }
+      try {
+        assertApprovalMatchesRequest(approval, claim.req);
+        await creditTopUpRequest({
+          requestId, req: claim.req, callerUid: actorUid, callerRole: actorRole, auto: false,
+          approval, approverNote,
+        });
+      } catch (e) {
+        await releaseClaim(ref);
+        throw e;
+      }
+      return { idempotent: false };
+    },
+  });
+
+  registerFinanceApprovalKind('walletWithdraw', {
+    journalKeys: (opId) => [`walletToCash:${opId}`],
+    run: async ({ actorUid, actorRole, approval, approverNote }) => {
+      const params = approval.params || {};
+      const requestId = String(params.requestId || '');
+      const ref = db.collection(WITHDRAW_COL).doc(requestId);
+      const claim = await claimRequest(ref, {
+        openStatus: 'pending', doneStatuses: ['approved', 'paid'], accept: true, callerUid: actorUid,
+      });
+      if (claim.done) {
+        await closeApprovalAsDone(approval, actorUid, actorRole);
+        return { idempotent: true };
+      }
+      try {
+        assertApprovalMatchesRequest(approval, claim.req);
+        await approveWithdrawInternal({
+          requestId, req: claim.req, callerUid: actorUid, callerRole: actorRole,
+          markPaid: params.markPaid === true, auto: false, approval, approverNote,
+        });
+      } catch (e) {
+        await releaseClaim(ref);
+        throw e;
+      }
+      return { idempotent: false };
+    },
+  });
+
+  registerFinanceApprovalKind('walletWithdrawPaid', {
+    // Jurnal yozuvi yo'q (pul ledger'dan approve paytida chiqqan) — holat approved → paid.
+    journalKeys: () => [],
+    run: async ({ actorUid, actorRole, approval, approverNote }) => {
+      const requestId = String((approval.params || {}).requestId || '');
+      const ref = db.collection(WITHDRAW_COL).doc(requestId);
+      const out = await db.runTransaction(async (tx) => {
+        await financeGuards.assertApprovalClaimedInTx(tx, approval.id, actorUid);
+        const s = await tx.get(ref);
+        const cur = s.exists ? (s.data() || {}) : {};
+        if (cur.status === 'paid') {
+          financeGuards.markApprovedInTx(tx, approval.id, actorUid, actorRole);
+          return { idempotent: true };
+        }
+        if (cur.status !== 'approved') {
+          throw new functions.https.HttpsError('failed-precondition', `Holat: ${cur.status || 'yo\'q'}`);
+        }
+        assertApprovalMatchesRequest(approval, cur);
+        tx.set(ref, {
+          status: 'paid',
+          paidAt: admin.firestore.FieldValue.serverTimestamp(),
+          paidBy: actorUid,
+        }, { merge: true });
+        financeGuards.writeAuditInTx(tx, {
+          action: 'wallet_withdraw_mark_paid', actor: actorUid, actorRole,
+          target: canonicalUid(cur.uid), amount: Math.trunc(Number(cur.amount || 0)),
+          opId: `withdraw_${requestId}`, extra: { requestId, ...approvalAuditExtra(approval, approverNote) },
+        });
+        financeGuards.markApprovedInTx(tx, approval.id, actorUid, actorRole);
+        return { idempotent: false, tgChat: cur.telegramChatId || cur.telegramUserId, amount: cur.amount };
+      });
+      if (!out.idempotent && out.tgChat) {
+        try {
+          await tgSend(out.tgChat, `💸 Ечиш тўланди: <b>${Math.trunc(Number(out.amount || 0))}</b> сўм.`);
+        } catch (_) { /* ignore */ }
+      }
+      return { idempotent: out.idempotent };
+    },
+  });
+
+  /**
+   * Maker–checker (hamyon auditi Y-9): xodim o'z so'rovini o'zi ko'rib chiqa olmaydi (o'z hamyoniga
+   * pulsiz kredit / o'z kartasiga yechish). Ega 2026-12-07 («admin o'z hisobi bo'yicha moliya amalini
+   * bajarolmaydi»): avvalgi PROPOSED `superadmin` istisnosi OLIB TASHLANDI — superadmin ham rad etiladi.
+   * Taqqoslash token telefoni + uid bo'yicha, 9/12 xonali alias bilan (finance_guards.isSelfOperation).
+   * errorCode `SELF_REVIEW_FORBIDDEN` (admin panel bilan moslik) + 3 tilli `messages`.
+   */
+  function assertNotSelfReview(context, callerUid, req, kind) {
+    if (!financeGuardsLib.isSelfOperation(context, req.uid, [callerUid])) return;
+    const messages = financeGuardsLib.MESSAGES.FINANCE_SELF_OPERATION_FORBIDDEN;
+    console.warn(JSON.stringify({
+      action: `walletReview_${kind}`, result: 'rejected', errorCode: 'SELF_REVIEW_FORBIDDEN',
+    }));
+    throw new functions.https.HttpsError(
+        'permission-denied', messages.uz_Cyrl, { errorCode: 'SELF_REVIEW_FORBIDDEN', messages });
   }
 
   /** Tasdiq jarayoni «ijarasi»: shu vaqt ichida so'rovni rad etib bo'lmaydi. */
@@ -905,7 +1076,9 @@ function attachTelegramWalletBot(exports, deps) {
    * davomida rad etish mumkin emas. Funksiya yarim yo'lda to'xtasa ijara
    * o'zi tugaydi; qayta tasdiq — ledger kalitlari idempotent.
    */
-  async function claimRequest(ref, { openStatus, doneStatuses, accept, callerUid, rejectPatch }) {
+  async function claimRequest(ref, {
+    openStatus, doneStatuses, accept, callerUid, rejectPatch, rejectAudit = null,
+  }) {
     return db.runTransaction(async (tx) => {
       const s = await tx.get(ref);
       if (!s.exists) throw new functions.https.HttpsError('not-found', 'So\'rov topilmadi');
@@ -922,6 +1095,14 @@ function attachTelegramWalletBot(exports, deps) {
               { errorCode: 'REQUEST_IN_PROGRESS' });
         }
         tx.set(ref, rejectPatch, { merge: true });
+        // admin_audit — holat o'zgarishi bilan AYNI tx (ega 2026-12-07, 41-band); summa/egasi tx ichidagi o'qishdan.
+        if (rejectAudit) {
+          financeGuards.writeAuditInTx(tx, {
+            ...rejectAudit,
+            target: canonicalUid(r.uid),
+            amount: Math.trunc(Number(r.amount || 0)),
+          });
+        }
         return { rejected: true, req: r };
       }
       tx.set(ref, {
@@ -944,7 +1125,7 @@ function attachTelegramWalletBot(exports, deps) {
   exports.adminReviewWalletWithdraw = functions
       .runWith({secrets: TG_BOT_SECRETS})
       .https.onCall(async (data, context) => {
-    const callerUid = await requireCallerRoles(
+    const { uid: callerUid, role: callerRole } = await requireCallerRole(
         context, ['superadmin', 'finance'], 'Finance role required');
     const requestId = String((data && data.requestId) || '').trim();
     const accept = !!(data && (data.accept === true || data.approve === true));
@@ -963,15 +1144,34 @@ function attachTelegramWalletBot(exports, deps) {
     const amount = Math.trunc(Number(req.amount || 0));
     const uid = canonicalUid(req.uid);
     const tgChat = req.telegramChatId || req.telegramUserId;
-    await assertNotSelfReview(callerUid, req, 'withdraw', requestId);
+    assertNotSelfReview(context, callerUid, req, 'withdraw');
 
     if (req.status === 'paid' || req.status === 'approved') {
       if (markPaid && req.status === 'approved') {
-        await ref.set({
-          status: 'paid',
-          paidAt: admin.firestore.FieldValue.serverTimestamp(),
-          paidBy: callerUid,
-        }, { merge: true });
+        // Ikkinchi tasdiq (ega 2026-12-07): «тўланди» (pul kartaga chiqadi) — summa chegaradan katta bo'lsa pending.
+        const pendingPaid = await maybeRequestFinanceApproval({
+          kind: 'walletWithdrawPaid', action: 'wallet_withdraw_mark_paid', opId: `withdraw_paid_${requestId}`,
+          userUid12: uid, amount, callerUid, callerRole, reason: '', params: { requestId },
+        });
+        if (pendingPaid) return pendingPaid;
+        // approved → paid + admin_audit AYNI tx (ega 2026-12-07, 41-band); qayta chaqiruv — ikkinchi audit yo'q.
+        const marked = await db.runTransaction(async (tx) => {
+          const s = await tx.get(ref);
+          const cur = s.exists ? (s.data() || {}) : {};
+          if (cur.status !== 'approved') return false;
+          tx.set(ref, {
+            status: 'paid',
+            paidAt: admin.firestore.FieldValue.serverTimestamp(),
+            paidBy: callerUid,
+          }, { merge: true });
+          financeGuards.writeAuditInTx(tx, {
+            action: 'wallet_withdraw_mark_paid', actor: callerUid, actorRole: callerRole,
+            target: canonicalUid(cur.uid), amount: Math.trunc(Number(cur.amount || 0)),
+            opId: `withdraw_${requestId}`, extra: { requestId },
+          });
+          return true;
+        });
+        if (!marked) return { ok: true, status: 'paid', idempotent: true };
         if (tgChat) {
           await tgSend(tgChat, `💸 Ечиш тўланди: <b>${amount}</b> сўм.`);
         }
@@ -985,6 +1185,10 @@ function attachTelegramWalletBot(exports, deps) {
       doneStatuses: ['approved', 'paid'],
       accept,
       callerUid,
+      rejectAudit: {
+        action: 'wallet_withdraw_reject', actor: callerUid, actorRole: callerRole,
+        opId: `withdraw_${requestId}`, reason: rejectReason, extra: { requestId },
+      },
       rejectPatch: {
         status: 'rejected',
         rejectReason: rejectReason || 'Rad etildi',
@@ -1017,10 +1221,20 @@ function attachTelegramWalletBot(exports, deps) {
     }
 
     try {
+      // Ikkinchi tasdiq (ega 2026-12-07): summa chegaradan katta — finance_approvals pending, pul yo'q.
+      const pending = await maybeRequestFinanceApproval({
+        kind: 'walletWithdraw', action: 'wallet_withdraw_approve', opId: `withdraw_${requestId}`,
+        userUid12: uid, amount, callerUid, callerRole, reason: '', params: { requestId, markPaid },
+      });
+      if (pending) {
+        await releaseClaim(ref);
+        return pending;
+      }
       return await approveWithdrawInternal({
         requestId,
         req: claim.req,
         callerUid,
+        callerRole,
         markPaid,
         auto: false,
       });

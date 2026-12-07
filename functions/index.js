@@ -11,6 +11,9 @@ const incentivesCore = require('./incentives');
 const { attachIncentives } = incentivesCore;
 
 const settlementLedger = require('./settlement_ledger');
+// Moliya himoyasi (ega 2026-12-07): o'z hisobiga amal taqiq, admin_audit tranzaksiyada, ikkinchi tasdiq.
+const financeGuardsLib = require('./finance_guards');
+const financeGuards = financeGuardsLib.makeFinanceGuards({ functions, db, admin });
 const adminPin = require('./admin_pin');
 // «Хабарлар»да фақат охирги эслатма (детерминистик admin_news ID, тўлиқ алмаштириш; эга 2026-11-28).
 const adminNewsLatest = require('./admin_news_latest');
@@ -1164,7 +1167,15 @@ function callerPhone(context) {
 
 /** Callable auth: token phone + Firestore role. Returns canonical uid (998…). */
 async function requireCallerRoles(context, roles, deniedMessage) {
-  if (!context.auth) {
+  return (await requireCallerRole(context, roles, deniedMessage)).uid;
+}
+
+/**
+ * requireCallerRoles bilan bir xil tekshiruv, lekin haqiqiy rolni ham qaytaradi: { uid, role }
+ * (moliya jurnalida `postedRole` qattiq yozilgan 'finance' o'rniga — ega 2026-12-07).
+ */
+async function requireCallerRole(context, roles, deniedMessage) {
+  if (!context || !context.auth) {
     throw new functions.https.HttpsError('unauthenticated', 'Authentication required');
   }
   const phone = callerPhone(context);
@@ -1180,7 +1191,7 @@ async function requireCallerRoles(context, roles, deniedMessage) {
       deniedMessage || 'Insufficient role',
     );
   }
-  return uid;
+  return { uid, role };
 }
 
 /** Бир xil `users` / `targetUserId` формати (998 + 9 рақам). */
@@ -2987,7 +2998,7 @@ exports.creditChange = functions.https.onCall(async (data, context) => {
   // (rules `usersWebLooseDriverPromotion`), сумма эса клиентдан — бу ҳар
   // кимга чексиз кредит берарди (ҳамён аудити 2026-10-07, K-6). Ҳайдовчи
   // қайтими 2026-07-09 дан бери Settlement Ledger орқали (йўловчи тасдиғи).
-  const operatorUid = await requireCallerRoles(
+  const { uid: operatorUid, role: operatorRole } = await requireCallerRole(
     context,
     ['admin', 'superadmin', 'dispatcher'],
     'Operator role required',
@@ -3012,6 +3023,8 @@ exports.creditChange = functions.https.onCall(async (data, context) => {
   }
 
   const uid = userUid(userPhone);
+  // Ega 2026-12-07: operator o'z hamyoniga qaytim yozolmaydi (9/12 alias bilan).
+  financeGuards.assertNotSelfOperation(context, uid, { action: 'creditChange', extraCallerIds: [operatorUid] });
   const delta = cashPaid - orderTotal;
   if (delta > CREDIT_CHANGE_MAX_UZS) {
     throw new functions.https.HttpsError(
@@ -3076,7 +3089,14 @@ exports.creditChange = functions.https.onCall(async (data, context) => {
       refId,
       meta: { module, orderTotal, cashPaid },
       postedBy: operatorUid,
-      postedRole: 'operator',
+      postedRole: operatorRole,
+    });
+
+    // admin_audit — ledger yozuvi bilan AYNI tranzaksiyada (ega 2026-12-07, 41-band).
+    financeGuards.writeAuditInTx(t, {
+      action: 'credit_change', actor: operatorUid, actorRole: operatorRole, target: uid,
+      amount: delta, opId: idempotencyKey, reason: `${refType}:${refId}`.slice(0, 300),
+      extra: { module },
     });
 
     t.set(idemRef, {
@@ -3103,7 +3123,7 @@ exports.creditChange = functions.https.onCall(async (data, context) => {
 // (autoPayoutEnabled=false bo'lganda moliya shu bilan to'laydi; courier_payout_cf testlari). Faqat admin/superadmin.
 /** Сут, тухум, гуруч, гўшт, қатиқ … таъминотчи кредити (админ) — сумма аниқ. */
 exports.creditSupplier = functions.https.onCall(async (data, context) => {
-  const adminUid = await requireCallerRoles(
+  const { uid: adminUid, role: adminRole } = await requireCallerRole(
     context,
     ['admin', 'superadmin'],
     'Admin role required',
@@ -3123,20 +3143,50 @@ exports.creditSupplier = functions.https.onCall(async (data, context) => {
   }
 
   const uid = userUid(userPhone);
+  // Ega 2026-12-07: admin o'z hamyoniga ta'minotchi krediti yozolmaydi (9/12 alias bilan).
+  financeGuards.assertNotSelfOperation(context, uid, { action: 'creditSupplier', extraCallerIds: [adminUid] });
   const safeMod = module.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 40) || 'milk';
   const idempotencyKey = `supplier_${uid}_${dateKey}_${safeMod}`;
-  const idemRef = db.collection('wallet_idempotency').doc(idempotencyKey);
 
-  const existing = await idemRef.get();
+  const existing = await db.collection('wallet_idempotency').doc(idempotencyKey).get();
   if (existing.exists) {
     return existing.data().result || { ok: true, duplicate: true };
   }
 
+  // Ikkinchi tasdiq (ega 2026-12-07): summa chegaradan katta bo'lsa — finance_approvals pending.
+  const pending = await maybeRequestFinanceApproval({
+    kind: 'creditSupplier', action: 'supplier_credit', opId: idempotencyKey, userUid12: uid, amount,
+    callerUid: adminUid, callerRole: adminRole, reason: note,
+    params: { dateKey, module: safeMod, productKind: module.slice(0, 40), note: String(note).slice(0, 300) },
+  });
+  if (pending) return pending;
+
+  return runCreditSupplierOp({ adminUid, adminRole, uid, amount, dateKey, safeMod, note, productKind: module });
+});
+
+/**
+ * Ta'minotchi krediti yadrosi (creditSupplier). `approval` berilsa — ikkinchi tasdiq yo'li
+ * (precheck + `approved` AYNI tx da).
+ */
+async function runCreditSupplierOp({
+  adminUid, adminRole, uid, amount, dateKey, safeMod, note, productKind = '', approval = null, approverNote = '',
+}) {
+  if (!dateKey || !safeMod || !Number.isSafeInteger(amount) || amount <= 0) {
+    throw new functions.https.HttpsError('failed-precondition', 'So\'rov buzilgan',
+        { errorCode: 'FINANCE_APPROVAL_INVALID' });
+  }
+  financeGuards.assertNotSelfOperation(null, uid, { action: 'creditSupplier', extraCallerIds: [adminUid] });
+  const idempotencyKey = `supplier_${uid}_${dateKey}_${safeMod}`;
+  const idemRef = db.collection('wallet_idempotency').doc(idempotencyKey);
   const ledgerId = db.collection('users').doc(uid).collection('wallet_ledger').doc().id;
 
   await db.runTransaction(async (t) => {
     const idemSnap = await t.get(idemRef);
-    if (idemSnap.exists) return;
+    if (approval) await financeGuards.assertApprovalClaimedInTx(t, approval.id, adminUid);
+    if (idemSnap.exists) {
+      if (approval) financeGuards.markApprovedInTx(t, approval.id, adminUid, adminRole);
+      return;
+    }
 
     const userRef = db.collection('users').doc(uid);
     const userSnap = await t.get(userRef);
@@ -3160,7 +3210,7 @@ exports.creditSupplier = functions.https.onCall(async (data, context) => {
       module: safeMod,
       refType: 'supplier_day',
       refId: dateKey,
-      meta: { note, productKind: module },
+      meta: { note, productKind },
       createdAt: admin.firestore.FieldValue.serverTimestamp(),
       createdBy: adminUid,
     });
@@ -3173,8 +3223,16 @@ exports.creditSupplier = functions.https.onCall(async (data, context) => {
       refId: dateKey,
       meta: { module: safeMod, note },
       postedBy: adminUid,
-      postedRole: 'admin',
+      postedRole: adminRole,
     });
+
+    // admin_audit — ledger yozuvi bilan AYNI tranzaksiyada (ega 2026-12-07, 41-band).
+    financeGuards.writeAuditInTx(t, {
+      action: 'supplier_credit', actor: adminUid, actorRole: adminRole, target: uid,
+      amount, opId: idempotencyKey, reason: note,
+      extra: { module: safeMod, dateKey, ...financeApprovalAuditExtra(approval, approverNote) },
+    });
+    if (approval) financeGuards.markApprovedInTx(t, approval.id, adminUid, adminRole);
 
     t.set(idemRef, {
       type: 'creditSupplier',
@@ -3184,7 +3242,7 @@ exports.creditSupplier = functions.https.onCall(async (data, context) => {
   });
 
   return { ok: true, credited: amount };
-});
+}
 
 /** Кошелёк (аниқ сумма) + омбор + order + ledger + нақд қайтим — битта транзакция. */
 function maxWalletDebit(balance, orderTotal) {
@@ -6253,7 +6311,7 @@ exports.courierSubmitPayment = functions.https.onCall(async (data, context) => {
 const PAYOUT_DECIDER_ROLES = ['finance', 'superadmin'];
 
 exports.confirmPayout = functions.https.onCall(async (data, context) => {
-  const adminUid = await requireCallerRoles(
+  const { uid: adminUid, role: adminRole } = await requireCallerRole(
     context,
     PAYOUT_DECIDER_ROLES,
     'Finance role required',
@@ -6264,18 +6322,47 @@ exports.confirmPayout = functions.https.onCall(async (data, context) => {
     throw new functions.https.HttpsError('invalid-argument', 'requestId required');
   }
 
-  const reqRef = db.collection('payout_requests').doc(requestId);
   const idempotencyKey = `payout_confirm_${requestId}`;
-  const idemRef = db.collection('wallet_idempotency').doc(idempotencyKey);
-
-  const existing = await idemRef.get();
+  const existing = await db.collection('wallet_idempotency').doc(idempotencyKey).get();
   if (existing.exists) {
     return existing.data().result || { ok: true, duplicate: true };
   }
 
+  // Ikkinchi tasdiq (ega 2026-12-07): summa chegaradan katta bo'lsa — finance_approvals pending.
+  const pre = await db.collection('payout_requests').doc(requestId).get();
+  if (pre.exists && (pre.data() || {}).status === 'pending') {
+    const p = pre.data() || {};
+    const target = String(p.userPhone || '');
+    financeGuards.assertNotSelfOperation(context, target, { action: 'confirmPayout', extraCallerIds: [adminUid] });
+    const pending = await maybeRequestFinanceApproval({
+      kind: 'confirmPayout', action: 'payout_confirm', opId: idempotencyKey, userUid12: target,
+      amount: parseInt(String(p.amount || 0), 10) || 0, callerUid: adminUid, callerRole: adminRole,
+      reason: '', params: { requestId },
+    });
+    if (pending) return pending;
+  }
+
+  return runConfirmPayoutOp({ adminUid, adminRole, requestId, context });
+});
+
+/**
+ * To'lov arizasini bajarish (confirmPayout yadrosi). `approval` berilsa — ikkinchi tasdiq yo'li:
+ * so'rov shu tasdiqlovchi egallagan `pending` ekani AYNI tx da tekshiriladi va `approved` qilinadi.
+ */
+async function runConfirmPayoutOp({
+  adminUid, adminRole, requestId, context = null, approval = null, approverNote = '',
+}) {
+  const reqRef = db.collection('payout_requests').doc(requestId);
+  const idempotencyKey = `payout_confirm_${requestId}`;
+  const idemRef = db.collection('wallet_idempotency').doc(idempotencyKey);
+
   await db.runTransaction(async (t) => {
     const idemSnap = await t.get(idemRef);
-    if (idemSnap.exists) return;
+    if (approval) await financeGuards.assertApprovalClaimedInTx(t, approval.id, adminUid);
+    if (idemSnap.exists) {
+      if (approval) financeGuards.markApprovedInTx(t, approval.id, adminUid, adminRole);
+      return;
+    }
 
     const reqSnap = await t.get(reqRef);
     if (!reqSnap.exists) {
@@ -6287,7 +6374,12 @@ exports.confirmPayout = functions.https.onCall(async (data, context) => {
     }
 
     const uid = String(req.userPhone || '');
+    // Ega 2026-12-07: finance o'z to'lov arizasini o'zi tasdiqlamaydi (9/12 alias bilan).
+    financeGuards.assertNotSelfOperation(context, uid, { action: 'confirmPayout', extraCallerIds: [adminUid] });
     const amount = parseInt(String(req.amount || 0), 10);
+    if (approval && (approval.target !== uid || approval.amount !== amount)) {
+      throw financeGuards.fail('FINANCE_OPID_CONFLICT', 'failed-precondition');
+    }
     const userRef = db.collection('users').doc(uid);
     const userSnap = await t.get(userRef);
     const userData = userSnap.exists ? (userSnap.data() || {}) : {};
@@ -6349,7 +6441,7 @@ exports.confirmPayout = functions.https.onCall(async (data, context) => {
       refId: requestId,
       meta: { module: 'admin' },
       postedBy: adminUid,
-      postedRole: 'admin',
+      postedRole: adminRole,
     });
 
     t.update(reqRef, {
@@ -6357,6 +6449,13 @@ exports.confirmPayout = functions.https.onCall(async (data, context) => {
       processedAt: admin.firestore.FieldValue.serverTimestamp(),
       processedBy: adminUid,
     });
+
+    // admin_audit — ledger yozuvi bilan AYNI tranzaksiyada (ega 2026-12-07, 41-band).
+    financeGuards.writeAuditInTx(t, {
+      action: 'payout_confirm', actor: adminUid, actorRole: adminRole, target: uid,
+      amount, opId: idempotencyKey, extra: { requestId, ...financeApprovalAuditExtra(approval, approverNote) },
+    });
+    if (approval) financeGuards.markApprovedInTx(t, approval.id, adminUid, adminRole);
 
     t.set(idemRef, {
       type: 'confirmPayout',
@@ -6366,7 +6465,7 @@ exports.confirmPayout = functions.https.onCall(async (data, context) => {
   });
 
   return { ok: true };
-});
+}
 
 // ════════════════════════════════════════════════════════════════
 // АНОМАЛИЯ ДЕТЕКТОРИ — settings/anomaly_settings
@@ -6470,13 +6569,15 @@ exports.detectAnomaly = functions.runWith(fnCaps.trigger()).firestore
 
 /** Админ: birthday bonus (client Firestore patch ўрнига). */
 exports.grantBirthdayBonus = functions.https.onCall(async (data, context) => {
-  const adminUid = await requireCallerRoles(
+  const { uid: adminUid, role: adminRole } = await requireCallerRole(
     context,
     ['admin', 'superadmin', 'dispatcher'],
     'Admin role required',
   );
 
   const uid = userUid(String(data.uid || data.userPhone || ''));
+  // Ega 2026-12-07: operator o'z hamyoniga tug'ilgan kun bonusini yozolmaydi (9/12 alias bilan).
+  financeGuards.assertNotSelfOperation(context, uid, { action: 'grantBirthdayBonus', extraCallerIds: [adminUid] });
   const year = parseInt(String(data.year ?? 0), 10);
   const clientAmount = parseInt(String(data.amount ?? 0), 10);
   const operatorPhone = String(data.operatorPhone || adminUid);
@@ -6580,7 +6681,13 @@ exports.grantBirthdayBonus = functions.https.onCall(async (data, context) => {
       refId: String(year),
       meta: { module: 'loyalty', year },
       postedBy: adminUid,
-      postedRole: 'admin',
+      postedRole: adminRole,
+    });
+
+    // admin_audit — ledger yozuvi bilan AYNI tranzaksiyada (ega 2026-12-07, 41-band).
+    financeGuards.writeAuditInTx(t, {
+      action: 'birthday_bonus', actor: adminUid, actorRole: adminRole, target: uid,
+      amount, opId: idemKey, extra: { year },
     });
 
     const result = { ok: true, credited: amount, year, uid };
@@ -10477,7 +10584,7 @@ exports.courierFinalizeCollection = functions.https.onCall(async (data, context)
 
 /** Админ: чиқариш талабини рад этиш */
 exports.rejectPayout = functions.https.onCall(async (data, context) => {
-  const callerUid = await requireCallerRoles(
+  const { uid: callerUid, role: callerRole } = await requireCallerRole(
     context,
     PAYOUT_DECIDER_ROLES,
     'Finance role required',
@@ -10498,9 +10605,14 @@ exports.rejectPayout = functions.https.onCall(async (data, context) => {
     if (!reqSnap.exists) {
       throw new functions.https.HttpsError('not-found', 'request not found');
     }
-    if (reqSnap.data().status !== 'pending') {
+    const req = reqSnap.data() || {};
+    if (req.status !== 'pending') {
       throw new functions.https.HttpsError('failed-precondition', 'not pending');
     }
+    // Ega 2026-12-07: o'z arizasi bo'yicha qaror taqiq (9/12 alias bilan) — boshqa xodim hal qiladi.
+    financeGuards.assertNotSelfOperation(context, req.userPhone, {
+      action: 'rejectPayout', extraCallerIds: [callerUid],
+    });
     t.update(reqRef, {
       status: 'rejected',
       rejectedAt: admin.firestore.FieldValue.serverTimestamp(),
@@ -10508,6 +10620,12 @@ exports.rejectPayout = functions.https.onCall(async (data, context) => {
       // Панель шу майдонни кўрсатади (`payout_management_screen.dart`) —
       // аввал CF сабабни ташлаб юборарди.
       ...(reason ? { rejectedReason: reason } : {}),
+    });
+    // admin_audit — holat o'zgarishi bilan AYNI tranzaksiyada (ega 2026-12-07, 41-band).
+    financeGuards.writeAuditInTx(t, {
+      action: 'payout_reject', actor: callerUid, actorRole: callerRole,
+      target: String(req.userPhone || ''), amount: parseInt(String(req.amount || 0), 10) || 0,
+      opId: `payout_reject_${requestId}`, reason, extra: { requestId },
     });
   });
 
@@ -11635,36 +11753,10 @@ exports.adminResetTaxiDriversRegistry = functions.https.onCall(async (data, cont
   return { ok: true, dryRun: false, stats };
 });
 
-/**
- * Qo'llab-quvvatlash: telefonga admin rol (faqat ADMIN_BOOTSTRAP_SECRET bilan).
- * Firebase: `firebase functions:secrets:set ADMIN_BOOTSTRAP_SECRET`
- */
-exports.bootstrapAdminUser = functions
-  .runWith({ secrets: ['ADMIN_BOOTSTRAP_SECRET'] })
-  .https.onCall(async (data) => {
-    const expected = process.env.ADMIN_BOOTSTRAP_SECRET;
-    if (!expected || String(data.secret || '') !== expected) {
-      throw new functions.https.HttpsError('permission-denied', 'Maxfiy kalit xato');
-    }
-    const uid = canonicalUid(data.phone || data.rawPhone || '');
-    if (uid.length < 9) {
-      throw new functions.https.HttpsError('invalid-argument', 'Telefon noto\'g\'ri');
-    }
-    const ref = db.collection('users').doc(uid);
-    const snap = await ref.get();
-    const phoneRaw = String(data.phone || `+${uid}`).trim();
-    await ref.set(
-      {
-        role: 'admin',
-        phone: snap.exists ? String((snap.data() || {}).phone || phoneRaw) : phoneRaw,
-        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-        roleUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
-        roleUpdatedBy: 'bootstrap',
-      },
-      { merge: true },
-    );
-    return { ok: true, uid, role: 'admin' };
-  });
+// Admin audit P1 (ega 2026-12-07): `bootstrapAdminUser` (autentifikatsiyasiz, statik sir bilan istalgan
+// raqamga `role: admin` yozardi — orqa eshik) manbadan OLIB TASHLANDI; jonli nusxa 2026-12-07 o'chirilgan.
+// Qayta qo'shmang: admin/imtiyozli rol faqat `setUserRoleByAdmin` orqali (imtiyozli rolni faqat superadmin beradi).
+// Regressiya: test/legacy_money_retired_cf.test.js (REMOVED ro'yxati).
 
 /** Operator chat javobi — admin role + Admin SDK (client Firestore rules bypass). */
 exports.sendSupportChatReply = functions.https.onCall(async (data, context) => {
@@ -16688,7 +16780,7 @@ exports.getMoneyControlSnapshot = functions.https.onCall(async (data, context) =
 // Курьер нақдини кассага қабул қилиш (инкассация).
 // Dr admin_cash / Cr courier_cash:{phone}
 exports.receiveCourierCash = functions.https.onCall(async (data, context) => {
-  const callerUid = await requireCallerRoles(
+  const { uid: callerUid, role: callerRole } = await requireCallerRole(
       context, ['superadmin', 'finance'], 'Finance role required');
   const courierPhone = canonicalUid(data && (data.courierPhone || data.courierUid));
   const amount = Math.trunc(Number((data && data.amount) || 0));
@@ -16702,6 +16794,10 @@ exports.receiveCourierCash = functions.https.onCall(async (data, context) => {
   if (!opId || opId.length < 6) {
     throw new functions.https.HttpsError('invalid-argument', 'opId (idempotency key) kerak');
   }
+  // Ega 2026-12-07: moliya xodimi O'Z kuryer naqd qarzini yopolmaydi (9/12 alias bilan).
+  financeGuards.assertNotSelfOperation(context, courierPhone, {
+    action: 'receiveCourierCash', extraCallerIds: [callerUid],
+  });
   const cashAcc = settlementLedger.courierCashAccount(courierPhone);
   const res = await settlementLedger.postEntry(db, {
     idempotencyKey: `courierInkassa:${opId}`,
@@ -16709,7 +16805,7 @@ exports.receiveCourierCash = functions.https.onCall(async (data, context) => {
     refType: 'courier_inkassa',
     refId: opId,
     postedBy: callerUid,
-    postedRole: 'finance',
+    postedRole: callerRole,
     legs: [
       { account: 'admin_cash', dr: amount },
       { account: cashAcc, cr: amount },
@@ -16725,6 +16821,11 @@ exports.receiveCourierCash = functions.https.onCall(async (data, context) => {
             `Курьерда етарли нақд йўқ (бор: ${ca ? ca.prev : 0})`);
       }
     },
+    // admin_audit — ledger posti bilan AYNI tranzaksiyada (ega 2026-12-07, 41-band).
+    onCommit: (tx) => financeGuards.writeAuditInTx(tx, {
+      action: 'courier_inkassa', actor: callerUid, actorRole: callerRole,
+      target: courierPhone, amount, opId,
+    }),
   });
   const balSnap = await db.collection(settlementLedger.COL_ACCOUNTS).doc(cashAcc).get();
   const remaining = balSnap.exists ? ((balSnap.data() || {}).balance || 0) : 0;
@@ -16826,42 +16927,77 @@ exports.closePeriod = functions.https.onCall(async (data, context) => {
  *   2) cash_to_wallet: Dr admin_clearing / Cr passenger_credit:{uid}
  * Net: admin_cash +, passenger_credit +, clearing 0. Manfiy wallet yo'q.
  */
-exports.cashExchange = functions.https.onCall(async (data, context) => {
-  const callerUid = await requireCallerRoles(
-      context, ['superadmin', 'finance'], 'Finance role required');
-  const userUid12 = canonicalUid(data && (data.phone || data.userPhone || data.uid));
-  const amount = Math.trunc(Number((data && data.amount) || 0));
-  const opId = String((data && data.opId) || '').trim();
-  if (!userUid12 || userUid12.length < 12) {
-    throw new functions.https.HttpsError('invalid-argument', 'phone noto\'g\'ri');
-  }
-  if (!Number.isInteger(amount) || amount <= 0) {
-    throw new functions.https.HttpsError('invalid-argument', 'amount musbat butun bo\'lsin');
-  }
-  if (!opId || opId.length < 6) {
-    throw new functions.https.HttpsError('invalid-argument', 'opId kerak');
-  }
-  if (!(await isIdentifiedUser(userUid12))) {
-    throw new functions.https.HttpsError(
-        'failed-precondition',
-        'Foydalanuvchi Firestore\'da yo\'q — avval ilovada ro\'yxatdan o\'ting');
-  }
+//
+// Moliya himoyasi (ega 2026-12-07, admin audit P1) — cashExchange / walletToCash:
+//   - kim chaqira oladi O'ZGARMADI (finance/superadmin);
+//   - o'z hamyoni bo'yicha amal taqiq (token telefoni, 9/12 alias) — FINANCE_SELF_OPERATION_FORBIDDEN;
+//   - admin_audit (actor, actorRole, action, target, amount, opId, reason) — ledger posti bilan AYNI tx;
+//   - postedRole — chaqiruvchining HAQIQIY roli (avval qattiq 'finance');
+//   - ikkinchi tasdiq: settings/anomaly_settings.financeSecondApprovalThreshold (yo'q = avvalgidek);
+//     amount > chegara → finance_approvals/{kind}_{opId} pending, adminDecideFinanceApproval bajaradi.
+//   - idempotent (opId kalitlari o'zgarmadi) va tranzaksiyali.
+// Batafsil: functions/finance_guards.js.
 
+/**
+ * Ikkinchi tasdiq turlari reyestri (ega 2026-12-07): kind → { journalKeys(opId), run(args) }.
+ *   journalKeys — shu amalning jurnal kalitlari (idempotentlik / qisman bajarilganlik tekshiruvi);
+ *   run — tasdiqlovchi nomidan bajaradi: precheck (assertApprovalClaimedInTx) + pul yozuvi + audit +
+ *         markApprovedInTx BITTA tranzaksiyada.
+ * Boshqa modullar (telegram_wallet_bot.js) registerFinanceApprovalKind orqali qo'shadi.
+ */
+const FINANCE_APPROVAL_JOURNAL_KEYS = {
+  cashExchange: (opId) => [`cashExchange_in:${opId}`, `cashExchange_wallet:${opId}`],
+  walletToCash: (opId) => [`walletToCash:${opId}`],
+  creditSupplier: (opId) => [`bonus:${opId}`],
+  confirmPayout: (opId) => [`bonus:${opId}`],
+};
+
+function registerFinanceApprovalKind(kind, { journalKeys, run }) {
+  if (typeof run !== 'function' || typeof journalKeys !== 'function') {
+    throw new Error(`registerFinanceApprovalKind(${kind}): run/journalKeys kerak`);
+  }
+  FINANCE_APPROVAL_JOURNAL_KEYS[kind] = journalKeys;
+  // eslint-disable-next-line no-use-before-define
+  FINANCE_APPROVAL_RUNNERS[kind] = run;
+}
+
+function financeApprovalAuditExtra(approval, approverNote) {
+  if (!approval) return {};
+  return {
+    approvalId: approval.id,
+    initiator: String(approval.initiator || ''),
+    initiatorRole: String(approval.initiatorRole || ''),
+    ...(approverNote ? { approverNote: String(approverNote).trim().slice(0, 300) } : {}),
+  };
+}
+
+/**
+ * Cash Exchange ledger posti (2 journal, kalitlar avvalgidek). Audit va (tasdiq yo'li bo'lsa) so'rov
+ * holati — 2-postning (foydalanuvchi hamyoniga yozuvchi) tranzaksiyasida, atomar.
+ */
+async function postCashExchangeOp({
+  actorUid, actorRole, userUid12, amount, opId, reason = '', approval = null, approverNote = '',
+}) {
   const pcAcc = settlementLedger.passengerCreditAccount(userUid12);
+  const precheck = approval
+    ? (tx) => financeGuards.assertApprovalClaimedInTx(tx, approval.id, actorUid)
+    : null;
+  const metaExtra = approval ? { approvalId: approval.id } : {};
   const inRes = await settlementLedger.postEntry(db, {
     idempotencyKey: `cashExchange_in:${opId}`,
     kind: 'cash_in',
     refType: 'cash_exchange',
     refId: opId,
-    postedBy: callerUid,
-    postedRole: 'finance',
+    postedBy: actorUid,
+    postedRole: actorRole,
     legs: [
       { account: 'admin_cash', dr: amount },
       { account: 'admin_clearing', cr: amount },
     ],
   }, {
     mirrorBonus: false,
-    meta: { userUid: userUid12, amount, step: 'cash_in' },
+    meta: { userUid: userUid12, amount, step: 'cash_in', ...metaExtra },
+    precheck,
   });
 
   const wRes = await settlementLedger.postEntry(db, {
@@ -16869,8 +17005,8 @@ exports.cashExchange = functions.https.onCall(async (data, context) => {
     kind: 'cash_to_wallet',
     refType: 'cash_exchange',
     refId: opId,
-    postedBy: callerUid,
-    postedRole: 'finance',
+    postedBy: actorUid,
+    postedRole: actorRole,
     legs: [
       { account: 'admin_clearing', dr: amount },
       { account: pcAcc, cr: amount },
@@ -16878,53 +17014,31 @@ exports.cashExchange = functions.https.onCall(async (data, context) => {
   }, {
     mirrorBonus: true,
     walletLedgerType: 'cash_to_wallet',
-    meta: { userUid: userUid12, amount, step: 'cash_to_wallet' },
+    meta: { userUid: userUid12, amount, step: 'cash_to_wallet', ...metaExtra },
+    precheck,
+    onCommit: (tx) => {
+      financeGuards.writeAuditInTx(tx, {
+        action: 'cash_exchange', actor: actorUid, actorRole, target: userUid12, amount, opId, reason,
+        extra: financeApprovalAuditExtra(approval, approverNote),
+      });
+      if (approval) financeGuards.markApprovedInTx(tx, approval.id, actorUid, actorRole);
+    },
   });
+  return { idempotent: !!(inRes.idempotent && wRes.idempotent) };
+}
 
-  const userSnap = await db.collection('users').doc(userUid12).get();
-  const bonusBalance = userSnap.exists
-      ? (parseInt(String((userSnap.data() || {}).bonusBalance ?? 0), 10) || 0)
-      : 0;
-  return {
-    ok: true,
-    uid: userUid12,
-    amount,
-    bonusBalance,
-    idempotent: !!(inRes.idempotent && wRes.idempotent),
-  };
-});
-
-/** Wallet → Cash: Dr passenger_credit / Cr admin_cash. Manfiy taqiqlangan. */
-exports.walletToCash = functions.https.onCall(async (data, context) => {
-  const callerUid = await requireCallerRoles(
-      context, ['superadmin', 'finance'], 'Finance role required');
-  const userUid12 = canonicalUid(data && (data.phone || data.userPhone || data.uid));
-  const amount = Math.trunc(Number((data && data.amount) || 0));
-  const opId = String((data && data.opId) || '').trim();
-  if (!userUid12 || userUid12.length < 12) {
-    throw new functions.https.HttpsError('invalid-argument', 'phone noto\'g\'ri');
-  }
-  if (!Number.isInteger(amount) || amount <= 0) {
-    throw new functions.https.HttpsError('invalid-argument', 'amount musbat butun bo\'lsin');
-  }
-  if (!opId || opId.length < 6) {
-    throw new functions.https.HttpsError('invalid-argument', 'opId kerak');
-  }
-  if (!(await isIdentifiedUser(userUid12))) {
-    throw new functions.https.HttpsError(
-        'failed-precondition', 'Foydalanuvchi topilmadi');
-  }
-  // Yangi qurilma tasdiqlanganidan 24 s — naqd chiqim yopiq (ega 2026-11-28).
-  await assertNotDeviceTrustLimited(userUid12);
-
+/** Wallet → Cash ledger posti: Dr passenger_credit / Cr admin_cash; manfiy taqiq; audit AYNI tx. */
+async function postWalletToCashOp({
+  actorUid, actorRole, userUid12, amount, opId, reason = '', approval = null, approverNote = '',
+}) {
   const pcAcc = settlementLedger.passengerCreditAccount(userUid12);
   const res = await settlementLedger.postEntry(db, {
     idempotencyKey: `walletToCash:${opId}`,
     kind: 'wallet_to_cash',
     refType: 'wallet_to_cash',
     refId: opId,
-    postedBy: callerUid,
-    postedRole: 'finance',
+    postedBy: actorUid,
+    postedRole: actorRole,
     legs: [
       { account: pcAcc, dr: amount },
       { account: 'admin_cash', cr: amount },
@@ -16932,7 +17046,10 @@ exports.walletToCash = functions.https.onCall(async (data, context) => {
   }, {
     mirrorBonus: true,
     walletLedgerType: 'wallet_to_cash',
-    meta: { userUid: userUid12, amount },
+    meta: { userUid: userUid12, amount, ...(approval ? { approvalId: approval.id } : {}) },
+    precheck: approval
+      ? (tx) => financeGuards.assertApprovalClaimedInTx(tx, approval.id, actorUid)
+      : null,
     assert: ({ accounts }) => {
       const pc = accounts.get(pcAcc);
       if (pc && pc.next < 0) {
@@ -16941,19 +17058,261 @@ exports.walletToCash = functions.https.onCall(async (data, context) => {
             'Hamyon yetarli emas (manfiy taqiqlangan)');
       }
     },
+    onCommit: (tx) => {
+      financeGuards.writeAuditInTx(tx, {
+        action: 'wallet_to_cash', actor: actorUid, actorRole, target: userUid12, amount, opId, reason,
+        extra: financeApprovalAuditExtra(approval, approverNote),
+      });
+      if (approval) financeGuards.markApprovedInTx(tx, approval.id, actorUid, actorRole);
+    },
   });
+  return { idempotent: !!res.idempotent };
+}
 
-  const userSnap = await db.collection('users').doc(userUid12).get();
-  const bonusBalance = userSnap.exists
+const FINANCE_APPROVAL_RUNNERS = {
+  cashExchange: postCashExchangeOp,
+  walletToCash: postWalletToCashOp,
+  // Runner'lar umumiy args oladi: { actorUid, actorRole, userUid12, amount, opId, reason, approval, approverNote }.
+  creditSupplier: (args) => runCreditSupplierOp({
+    adminUid: args.actorUid,
+    adminRole: args.actorRole,
+    uid: args.userUid12,
+    amount: args.amount,
+    dateKey: String((args.approval.params || {}).dateKey || ''),
+    safeMod: String((args.approval.params || {}).module || ''),
+    note: String((args.approval.params || {}).note || ''),
+    productKind: String((args.approval.params || {}).productKind || ''),
+    approval: args.approval,
+    approverNote: args.approverNote,
+  }),
+  confirmPayout: (args) => runConfirmPayoutOp({
+    adminUid: args.actorUid,
+    adminRole: args.actorRole,
+    requestId: String((args.approval.params || {}).requestId || ''),
+    approval: args.approval,
+    approverNote: args.approverNote,
+  }),
+};
+
+async function userBonusBalance(uid) {
+  const userSnap = await db.collection('users').doc(uid).get();
+  return userSnap.exists
       ? (parseInt(String((userSnap.data() || {}).bonusBalance ?? 0), 10) || 0)
       : 0;
+}
+
+/**
+ * Ikkinchi tasdiq kerakmi? Kerak bo'lsa so'rov yaratiladi (idempotent) va callable natijasi qaytadi;
+ * kerak bo'lmasa — null (oddiy yo'l). Chegara qo'yilmagan va shu opId uchun so'rov yo'q — null
+ * (avvalgi xatti-harakat, +1 o'qish). Chegara olib tashlangan bo'lsa ham kutilayotgan so'rov
+ * chetlab o'tilmaydi.
+ */
+async function maybeRequestFinanceApproval({
+  kind, action, opId, userUid12, amount, callerUid, callerRole, reason, params = null,
+}) {
+  const approvalId = financeGuardsLib.approvalIdOf(kind, opId);
+  const existing = await db.collection(financeGuardsLib.APPROVALS_COL).doc(approvalId).get();
+  if (existing.exists && (existing.data() || {}).status === 'approved') return null;
+  const threshold = await financeGuards.loadThreshold();
+  if (!existing.exists && !financeGuardsLib.requiresSecondApproval(threshold, amount)) return null;
+  const r = await financeGuards.requestApproval({
+    kind,
+    action,
+    opId,
+    target: userUid12,
+    amount,
+    initiator: callerUid,
+    initiatorRole: callerRole,
+    reason,
+    threshold,
+    params,
+    journalKeys: FINANCE_APPROVAL_JOURNAL_KEYS[kind](opId),
+  });
+  if (r.alreadyPosted || r.status === 'approved') return null;
+  console.log(JSON.stringify({
+    action: kind, result: 'pending_approval', userId: callerUid, approvalId: r.approvalId,
+    amount, idempotent: !!r.idempotent,
+  }));
+  return {
+    ok: true,
+    pendingApproval: true,
+    status: 'pending_approval',
+    approvalId: r.approvalId,
+    uid: userUid12,
+    amount,
+    threshold: r.threshold,
+    idempotent: !!r.idempotent,
+    messages: financeGuardsLib.MESSAGES.FINANCE_APPROVAL_PENDING,
+  };
+}
+
+exports.cashExchange = functions.https.onCall(async (data, context) => {
+  const { uid: callerUid, role: callerRole } = await requireCallerRole(
+      context, ['superadmin', 'finance'], 'Finance role required');
+  const userUid12 = canonicalUid(data && (data.phone || data.userPhone || data.uid));
+  const amount = Math.trunc(Number((data && data.amount) || 0));
+  const opId = String((data && data.opId) || '').trim();
+  const reason = String((data && data.reason) || '').trim().slice(0, 300);
+  if (!userUid12 || userUid12.length < 12) {
+    throw new functions.https.HttpsError('invalid-argument', 'phone noto\'g\'ri');
+  }
+  if (!Number.isSafeInteger(amount) || amount <= 0) {
+    throw new functions.https.HttpsError('invalid-argument', 'amount musbat butun bo\'lsin');
+  }
+  if (!opId || opId.length < 6) {
+    throw new functions.https.HttpsError('invalid-argument', 'opId kerak');
+  }
+  financeGuards.assertNotSelfOperation(context, userUid12, { action: 'cashExchange', extraCallerIds: [callerUid] });
+  if (!(await isIdentifiedUser(userUid12))) {
+    throw new functions.https.HttpsError(
+        'failed-precondition',
+        'Foydalanuvchi Firestore\'da yo\'q — avval ilovada ro\'yxatdan o\'ting');
+  }
+
+  const pending = await maybeRequestFinanceApproval({
+    kind: 'cashExchange', action: 'cash_exchange', opId, userUid12, amount, callerUid, callerRole, reason,
+  });
+  if (pending) return pending;
+
+  const res = await postCashExchangeOp({
+    actorUid: callerUid, actorRole: callerRole, userUid12, amount, opId, reason,
+  });
   return {
     ok: true,
     uid: userUid12,
     amount,
-    bonusBalance,
+    bonusBalance: await userBonusBalance(userUid12),
+    idempotent: res.idempotent,
+  };
+});
+
+/** Wallet → Cash: Dr passenger_credit / Cr admin_cash. Manfiy taqiqlangan. */
+exports.walletToCash = functions.https.onCall(async (data, context) => {
+  const { uid: callerUid, role: callerRole } = await requireCallerRole(
+      context, ['superadmin', 'finance'], 'Finance role required');
+  const userUid12 = canonicalUid(data && (data.phone || data.userPhone || data.uid));
+  const amount = Math.trunc(Number((data && data.amount) || 0));
+  const opId = String((data && data.opId) || '').trim();
+  const reason = String((data && data.reason) || '').trim().slice(0, 300);
+  if (!userUid12 || userUid12.length < 12) {
+    throw new functions.https.HttpsError('invalid-argument', 'phone noto\'g\'ri');
+  }
+  if (!Number.isSafeInteger(amount) || amount <= 0) {
+    throw new functions.https.HttpsError('invalid-argument', 'amount musbat butun bo\'lsin');
+  }
+  if (!opId || opId.length < 6) {
+    throw new functions.https.HttpsError('invalid-argument', 'opId kerak');
+  }
+  financeGuards.assertNotSelfOperation(context, userUid12, { action: 'walletToCash', extraCallerIds: [callerUid] });
+  if (!(await isIdentifiedUser(userUid12))) {
+    throw new functions.https.HttpsError(
+        'failed-precondition', 'Foydalanuvchi topilmadi');
+  }
+  // Yangi qurilma tasdiqlanganidan 24 s — naqd chiqim yopiq (ega 2026-11-28).
+  await assertNotDeviceTrustLimited(userUid12);
+
+  const pending = await maybeRequestFinanceApproval({
+    kind: 'walletToCash', action: 'wallet_to_cash', opId, userUid12, amount, callerUid, callerRole, reason,
+  });
+  if (pending) return pending;
+
+  const res = await postWalletToCashOp({
+    actorUid: callerUid, actorRole: callerRole, userUid12, amount, opId, reason,
+  });
+  return {
+    ok: true,
+    uid: userUid12,
+    amount,
+    bonusBalance: await userBonusBalance(userUid12),
+    idempotent: res.idempotent,
+  };
+});
+
+/**
+ * Ikkinchi tasdiq (ega 2026-12-07): finance/superadmin kutilayotgan cashExchange/walletToCash so'rovini
+ * tasdiqlaydi (bajaradi) yoki rad etadi. Tasdiqlovchi — boshlagan xodimdan BOSHQA va maqsad hisob
+ * egasi emas. Tasdiq: ijara → ledger posti (opId kalitlari) + audit + `approved` AYNI tx; xato bo'lsa
+ * ijara qaytariladi. Rad etish: faqat hech bir jurnal yozilmagan bo'lsa, audit AYNI tx.
+ * data: { approvalId, approve: bool, reason? }
+ */
+exports.adminDecideFinanceApproval = functions.https.onCall(async (data, context) => {
+  const { uid: approverUid, role: approverRole } = await requireCallerRole(
+      context, ['superadmin', 'finance'], 'Finance role required');
+  const approvalId = String((data && data.approvalId) || '').trim();
+  if (!approvalId) {
+    throw new functions.https.HttpsError('invalid-argument', 'approvalId kerak');
+  }
+  const approve = !!(data && (data.approve === true || data.accept === true));
+  const note = String((data && data.reason) || '').trim().slice(0, 300);
+
+  if (!approve) {
+    const r = await financeGuards.rejectApproval({
+      approvalId,
+      approverUid,
+      approverRole,
+      context,
+      reason: note,
+      journalKeysOf: (a) => (FINANCE_APPROVAL_JOURNAL_KEYS[a.kind]
+        ? FINANCE_APPROVAL_JOURNAL_KEYS[a.kind](a.opId) : []),
+    });
+    console.log(JSON.stringify({
+      action: 'adminDecideFinanceApproval', result: 'rejected', userId: approverUid, approvalId,
+      idempotent: !!r.idempotent,
+    }));
+    return { ok: true, status: 'rejected', approvalId, idempotent: !!r.idempotent };
+  }
+
+  const claim = await financeGuards.claimApproval({ approvalId, approverUid, context });
+  if (claim.done) {
+    return { ok: true, status: 'approved', approvalId, idempotent: true };
+  }
+  const a = claim.approval;
+  const runner = FINANCE_APPROVAL_RUNNERS[a.kind];
+  if (!runner || !Number.isSafeInteger(a.amount) || a.amount <= 0 || !a.target || !a.opId) {
+    await financeGuards.releaseApproval(approvalId);
+    throw new functions.https.HttpsError('failed-precondition', 'So\'rov buzilgan',
+        { errorCode: 'FINANCE_APPROVAL_INVALID' });
+  }
+  let res;
+  try {
+    if (a.kind === 'walletToCash') await assertNotDeviceTrustLimited(a.target);
+    res = await runner({
+      actorUid: approverUid,
+      actorRole: approverRole,
+      userUid12: a.target,
+      amount: a.amount,
+      opId: a.opId,
+      reason: a.reason || '',
+      approval: a,
+      approverNote: note,
+    });
+  } catch (e) {
+    await financeGuards.releaseApproval(approvalId);
+    throw e;
+  }
+  console.log(JSON.stringify({
+    action: 'adminDecideFinanceApproval', result: 'approved', userId: approverUid, approvalId,
+    kind: a.kind, amount: a.amount, idempotent: !!res.idempotent,
+  }));
+  return {
+    ok: true,
+    status: 'approved',
+    approvalId,
+    uid: a.target,
+    amount: a.amount,
+    bonusBalance: await userBonusBalance(a.target),
     idempotent: !!res.idempotent,
   };
+});
+
+/** Ikkinchi tasdiq navbati (admin panel «Молия»): finance/superadmin/auditor (auditor — faqat ko'radi). */
+exports.adminListFinanceApprovals = functions.https.onCall(async (data, context) => {
+  await requireCallerRoles(context, ['superadmin', 'finance', 'auditor'], 'Finance role required');
+  const items = await financeGuards.listApprovals({
+    status: String((data && data.status) || 'pending'),
+    limit: data && data.limit,
+  });
+  return { ok: true, items };
 });
 
 /**
@@ -16961,19 +17320,25 @@ exports.walletToCash = functions.https.onCall(async (data, context) => {
  * Manfiy float → ledger_exceptions, migratsiya qilinmaydi.
  */
 exports.migrateFloatToWallet = functions.https.onCall(async (data, context) => {
-  const callerUid = await requireCallerRoles(
+  const { uid: callerUid, role: callerRole } = await requireCallerRole(
       context, ['superadmin', 'finance'], 'Finance role required');
   const dryRun = !!(data && data.dryRun);
   const snap = await db.collection(settlementLedger.COL_ACCOUNTS).get();
   const migrated = [];
   const skippedNegative = [];
   const skippedZero = [];
+  // Ega 2026-12-07: operator O'Z hisobini ko'chirmaydi — boshqa moliya xodimi ishga tushirganda ko'chadi.
+  const skippedSelf = [];
 
   for (const d of snap.docs) {
     if (!d.id.startsWith('driver_float:')) continue;
     const bal = parseInt(String((d.data() || {}).balance ?? 0), 10) || 0;
     const uid = settlementLedger.ownerUidOf(d.id);
     if (!uid) continue;
+    if (financeGuardsLib.isSelfOperation(context, uid, [callerUid])) {
+      skippedSelf.push({ uid, balance: bal });
+      continue;
+    }
     if (bal < 0) {
       skippedNegative.push({ uid, balance: bal });
       if (!dryRun) {
@@ -17003,7 +17368,7 @@ exports.migrateFloatToWallet = functions.https.onCall(async (data, context) => {
       refType: 'migration',
       refId: uid,
       postedBy: callerUid,
-      postedRole: 'finance',
+      postedRole: callerRole,
       legs: [
         { account: floatAcc, dr: bal },
         { account: pcAcc, cr: bal },
@@ -17012,6 +17377,10 @@ exports.migrateFloatToWallet = functions.https.onCall(async (data, context) => {
       mirrorBonus: true,
       walletLedgerType: 'float_to_wallet_migration',
       meta: { uid, amount: bal },
+      onCommit: (tx) => financeGuards.writeAuditInTx(tx, {
+        action: 'float_to_wallet_migration', actor: callerUid, actorRole: callerRole,
+        target: uid, amount: bal, opId: `floatToWallet:${uid}`,
+      }),
     });
     migrated.push({ uid, balance: bal });
   }
@@ -17023,6 +17392,7 @@ exports.migrateFloatToWallet = functions.https.onCall(async (data, context) => {
     migrated,
     skippedNegative,
     skippedZeroCount: skippedZero.length,
+    skippedSelf,
   };
 });
 
@@ -21544,6 +21914,10 @@ attachTelegramWalletBot(exports, {
   assertNotDeviceTrustLimited,
   // Telefon tasdig'i (ega 2026-12-06): «контакт улашиш» → phoneVerified; pul yechish darvozasi.
   phoneGate,
+  // Moliya himoyasi (ega 2026-12-07): ko'rib chiqish auditida haqiqiy rol; ikkinchi tasdiq.
+  requireCallerRole,
+  maybeRequestFinanceApproval,
+  registerFinanceApprovalKind,
 });
 
 // --- Analytics daily pipeline (Monitoring Center Dashboard) ---

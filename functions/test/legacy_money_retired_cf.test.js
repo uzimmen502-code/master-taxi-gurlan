@@ -30,6 +30,8 @@ const REMOVED = [
   'debitForOrder', 'requestPayout', 'checkWithdrawalLimit', 'placeOrderWithWallet', 'floatTopUp', 'floatReturn',
   'driverFloatStatus', 'adminWebSignInWithCode', 'promoteToAdminWithPin', 'appendAdminSystemChat',
   'migrateCheapProductTitleLower', 'migratePhoneFormats',
+  // admin audit P1 (ega 2026-12-07): autentifikatsiyasiz, statik sir → istalgan raqamga admin rol.
+  'bootstrapAdminUser',
 ];
 // O'rnini bosuvchi (jonli) yo'llar — tasodifan o'chib ketmasin.
 const REPLACEMENTS = [
@@ -57,6 +59,15 @@ async function main() {
   await check(`R1 ${REMOVED.length} ta eski endpoint export qilinmaydi (deploy ularni qayta yaratmaydi)`, async () => {
     const still = REMOVED.filter((n) => Object.prototype.hasOwnProperty.call(fns, n));
     assert.deepStrictEqual(still, []);
+  });
+
+  await check('R1b bootstrapAdminUser va uning siri (ADMIN_BOOTSTRAP_SECRET) manbada yo\'q — deploy qayta yaratmaydi', async () => {
+    const fs = require('fs');
+    const path = require('path');
+    const src = fs.readdirSync(path.join(__dirname, '..')).filter((f) => f.endsWith('.js'))
+        .map((f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8')).join('\n');
+    assert.ok(!/exports\.bootstrapAdminUser\b/.test(src), 'export qoldi');
+    assert.ok(!/ADMIN_BOOTSTRAP_SECRET/.test(src), 'secret binding qoldi');
   });
 
   await check('R2 o\'rnini bosuvchi jonli yo\'llar joyida (chegara: ortiqcha o\'chirilmadi)', async () => {

@@ -309,6 +309,22 @@ async function main() {
   await check('anomaly_settings: superadmin yozadi',
       () => assertSucceeds(settings(as(SUPER), 'anomaly_settings').set(
           {maxDailyWithdraw: 2000000, updatedAt: new Date()}, {merge: true})));
+  // Ega 2026-12-07: moliya ikkinchi tasdiq chegarasi — faqat server (superadmin ham klientdan yozmaydi).
+  await check('anomaly_settings: superadmin financeSecondApprovalThreshold ni yoza olmaydi (faqat server)',
+      () => assertFails(settings(as(SUPER), 'anomaly_settings').set(
+          {financeSecondApprovalThreshold: 1}, {merge: true})));
+  await check('anomaly_settings: superadmin chegarani null qilib o\'chira olmaydi (null = o\'chiq)',
+      async () => {
+        await testEnv.withSecurityRulesDisabled(async (ctx) => {
+          await ctx.firestore().collection('settings').doc('anomaly_settings')
+              .set({financeSecondApprovalThreshold: 5000000}, {merge: true});
+        });
+        await assertFails(settings(as(SUPER), 'anomaly_settings').update(
+            {financeSecondApprovalThreshold: null}));
+      });
+  await check('anomaly_settings: chegara bor bo\'lsa ham superadmin boshqa maydonlarni merge bilan yozadi (ekran)',
+      () => assertSucceeds(settings(as(SUPER), 'anomaly_settings').set(
+          {maxWithdrawalPerUser: 3000000, updatedAt: new Date()}, {merge: true})));
   await check('anomaly_settings: o\'qish ochiq (ekran o\'qiydi)',
       () => assertSucceeds(settings(as(ADMIN), 'anomaly_settings').get()));
   await check('settings/app: admin hamon yozadi (regressiya yo\'q)',

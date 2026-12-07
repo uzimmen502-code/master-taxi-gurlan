@@ -31,7 +31,7 @@ adminSetMarketTaxonomy (админ UI йўқ, rules/тоол «ягона ёзи
 (админ экрани «ягона ёзиш йўли» дейди, лекин чақирув 11-27 да олиб ташланган — текшириш керак),
 mergeAnonymousSession, backfillEngagementIndex (anon-session 1-босқич, клиент уланиши кейин),
 migrateOldBindings (админ экрани «керак» деб ёзади), adminSeedSearchIndex (тоол нусхаси эскирган бўлиши мумкин),
-resetSoldStockNow (тиклаш воситаси), bootstrapAdminUser (секрет билан авария кириши), adminMigrateTaxiDrivers,
+resetSoldStockNow (тиклаш воситаси), bootstrapAdminUser (секрет билан авария кириши; 2026-12-07 ЎЧИРИЛДИ — admin audit P1, орқа эшик), adminMigrateTaxiDrivers,
 runDemandAnalytics, demandCoreStatus (demand диагностика).
 
 SAFE мезони: ҳозирги клиентда йўқ; 92 клиент линиясининг бирортасида йўқ; охирги клиент чақируви ≤ 2026-06-14

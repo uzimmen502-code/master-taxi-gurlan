@@ -66,12 +66,9 @@ class _FeedState extends State<_Feed> with WidgetsBindingObserver, RouteAware, T
   @override
   void tvOnPlaybackBlocked() {
     widget.log.add('blocked');
-    final keep = tvOverlayOpen || !tvScreenActive;
-    if (keep) {
-      final c = pool[_a];
-      held.remember(_a, c, userPaused: c != null && c.value.isInitialized && !c.value.isPlaying);
-    }
-    held.released(keepPosition: keep);
+    final c = pool[_a];
+    held.remember(_a, c, userPaused: c != null && c.value.isInitialized && !c.value.isPlaying);
+    held.released(keepPosition: true);
     unawaited(pool.releaseAll());
   }
 
@@ -261,6 +258,34 @@ void main() {
     await finish(tester);
   });
 
+  testWidgets('ўзи тўхтатган + фонга кетди / таб яширилди — қайтганда ўша жойда ва ТЎХТАГАНИЧА', (tester) async {
+    final log = <String>[];
+    final visible = ValueNotifier<bool>(true);
+    addTearDown(visible.dispose);
+    await start(tester, log, visible: visible);
+    await tester.runAsync(pool[_a]!.pause);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await settle(tester);
+    expect(fake.alive, 0, reason: 'фонда плеер ушлаб турилмайди (хотира)');
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await settle(tester);
+    expect(pool[_a]!.value.position, _pos);
+    expect(pool[_a]!.value.isPlaying, isFalse);
+
+    visible.value = false;
+    await settle(tester);
+    expect(fake.alive, 0);
+    visible.value = true;
+    await settle(tester);
+    expect(pool[_a]!.value.position, _pos);
+    expect(pool[_a]!.value.isPlaying, isFalse, reason: 'пауза таб алмашгандан кейин ҳам сақланади');
+    await finish(tester);
+  });
+
   testWidgets('тўлиқ экрандан қайтгач позиция бир марта қўлланади — кейинги ишга тушириш бошидан', (tester) async {
     final log = <String>[];
     await start(tester, log);
@@ -298,7 +323,7 @@ void main() {
     await finish(tester);
   });
 
-  testWidgets('таб яширилди — бўшатилади (ўзгармади), позиция эсланмайди', (tester) async {
+  testWidgets('таб яширилди — бўшатилади, позиция эслаб қолинади', (tester) async {
     final log = <String>[];
     final visible = ValueNotifier<bool>(true);
     addTearDown(visible.dispose);
@@ -312,7 +337,7 @@ void main() {
     visible.value = true;
     await settle(tester);
     expect(log, ['blocked', 'activate']);
-    expect(pool[_a]!.value.position, Duration.zero);
+    expect(pool[_a]!.value.position, _pos, reason: 'таб қайтгач — ўша жойидан (эга 2026-12-07)');
     await finish(tester);
   });
 
@@ -403,7 +428,7 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await settle(tester);
     expect(log.last, 'activate');
-    expect(pool[_a]!.value.position, Duration.zero, reason: 'фондан кейин — аввалгидек бошидан');
+    expect(pool[_a]!.value.position, _pos, reason: 'фондан кейин — ўша жойидан, плеер барибир бўшатилган');
     await finish(tester);
   });
 

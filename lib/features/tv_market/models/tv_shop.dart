@@ -141,11 +141,19 @@ class TvShopItem {
     this.taxonomyVersion = 0,
     this.unitWeightG,
     this.video,
+    this.photosPurgedAt,
   });
 
   /// Маҳсулот видеоси белгиси (эга 2026-12-07): сервер ёзади `{clipId, posterUrl, seconds}`; клиент [toMap]да ЁЗМАЙДИ.
   /// Эски ҳужжатда йўқ — `null` (карточка [clipIds] бўйича «▶» кўрсатади).
   final ProductVideoRef? video;
+
+  /// Аралаш эълони муддати ўтиб 3 ой қайта очилмагани учун расмлари ўчирилган пайт (эга 2026-12-07;
+  /// сервер `functions/expired_photo_purge.js`, rules `tvShopModerationKeys`). Клиент фақат ўқийди, [toMap]да ЁЗМАЙДИ.
+  final DateTime? photosPurgedAt;
+
+  /// Расмлари ўчирилган ва ҳали янги расм қўшилмаган — янгилаш учун аввал расм қўшилади (сервер `PHOTOS_REQUIRED`).
+  bool get needsPhotosToRenew => photosPurgedAt != null && displayPhotos.isEmpty;
 
   /// AVA AI нарх қидируви (эга 2026-11-17, А вариант): ихтиёрий «тахминий вазн» — бир бирлик, грамм
   /// (1..10 000 000, rules `tvShopItemShapeOk`). Йўқ — `null` (етказиш «≈ … дан»). Эски ҳужжатда йўқ.
@@ -315,6 +323,7 @@ class TvShopItem {
           ? d['unitWeightG'] as int
           : null,
       video: ProductVideoRef.fromMap(d['video']),
+      photosPurgedAt: _tsOrNull(d['photosPurgedAt']),
     );
   }
 

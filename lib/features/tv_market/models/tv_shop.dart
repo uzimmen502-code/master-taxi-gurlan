@@ -139,7 +139,15 @@ class TvShopItem {
     this.regionId = '',
     this.taxonomyVersion = 0,
     this.unitWeightG,
+    this.photosPurgedAt,
   });
+
+  /// Аралаш эълони муддати ўтиб 3 ой қайта очилмагани учун расмлари ўчирилган пайт (эга 2026-12-07;
+  /// сервер `functions/expired_photo_purge.js`, rules `tvShopModerationKeys`). Клиент фақат ўқийди, [toMap]да ЁЗМАЙДИ.
+  final DateTime? photosPurgedAt;
+
+  /// Расмлари ўчирилган ва ҳали янги расм қўшилмаган — янгилаш учун аввал расм қўшилади (сервер `PHOTOS_REQUIRED`).
+  bool get needsPhotosToRenew => photosPurgedAt != null && displayPhotos.isEmpty;
 
   /// AVA AI нарх қидируви (эга 2026-11-17, А вариант): ихтиёрий «тахминий вазн» — бир бирлик, грамм
   /// (1..10 000 000, rules `tvShopItemShapeOk`). Йўқ — `null` (етказиш «≈ … дан»). Эски ҳужжатда йўқ.
@@ -308,6 +316,7 @@ class TvShopItem {
       unitWeightG: d['unitWeightG'] is int && (d['unitWeightG'] as int) >= 1 && (d['unitWeightG'] as int) <= maxUnitWeightG
           ? d['unitWeightG'] as int
           : null,
+      photosPurgedAt: _tsOrNull(d['photosPurgedAt']),
     );
   }
 

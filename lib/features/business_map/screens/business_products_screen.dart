@@ -279,7 +279,29 @@ class _BusinessProductsScreenState extends State<BusinessProductsScreen> {
               style: TextStyle(fontSize: 12, color: Colors.red.shade800),
             ),
           ),
-        if (v.canRenew)
+        // Аралаш эълони 3 ой қайта очилмагани учун расмлари ўчирилган (эга 2026-12-07): янгилаш = расм қўшиш (форма).
+        if (v.canRenew && it.needsPhotosToRenew) ...[
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(
+              context.tr('listing_photos_purged_hint'),
+              key: ValueKey('bizprod_photos_purged_${it.id}'),
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12, color: Colors.grey.shade800),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: OutlinedButton.icon(
+              key: ValueKey('bizprod_renew_add_photos_${it.id}'),
+              onPressed: () => _openForm(it),
+              icon: const Icon(Icons.add_a_photo_outlined, size: 18),
+              label: Text(context.tr('listing_renew_add_photos')),
+              style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
+            ),
+          ),
+        ] else if (v.canRenew)
           Padding(
             padding: const EdgeInsets.only(top: 4),
             child: OutlinedButton.icon(

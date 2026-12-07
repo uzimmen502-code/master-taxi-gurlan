@@ -67,6 +67,9 @@ String renewErrorKey(Object e) {
   switch (code) {
     case 'LISTING_NOT_EXPIRED':
       return 'listing_mod_renew_not_expired';
+    // Расмлари 3 ойдан кейин ўчирилган эълон (эга 2026-12-07): аввал расм қўшилади.
+    case 'PHOTOS_REQUIRED':
+      return 'listing_renew_photos_required';
     case 'unavailable':
     case 'deadline-exceeded':
     case 'TIMEOUT':

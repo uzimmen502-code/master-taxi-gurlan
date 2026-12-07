@@ -7,6 +7,7 @@ import '../../relatives/widgets/tree_link_invite_indicator.dart';
 import '../../relatives/screens/relatives_screen.dart';
 import '../utils/circle_type_spec.dart';
 import 'circles_list_screen.dart';
+import 'my_circle_photos_screen.dart';
 
 /// "Mening yaqinlarim" hubi. Faol: Sinfdosh/Kursdosh/Hamkasb + Qarindoshlar.
 class CirclesHubScreen extends StatefulWidget {
@@ -111,6 +112,18 @@ class _CirclesHubScreenState extends State<CirclesHubScreen> {
             ),
             const SizedBox(height: 12),
           ],
+          // Ўз албом суратларим (эга 2026-12-07): даврадан чиққандан кейин ҳам кўриш ва ўчириш.
+          _CircleCard(
+            key: const ValueKey('circles_hub_my_photos'),
+            emoji: '🖼️',
+            title: context.tr('circ_my_photos_title'),
+            subtitle: context.tr('circ_my_photos_subtitle'),
+            color: CirclesHubScreen._accent,
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const MyCirclePhotosScreen()),
+            ),
+          ),
         ],
       ),
     );
@@ -119,6 +132,7 @@ class _CirclesHubScreenState extends State<CirclesHubScreen> {
 
 class _CircleCard extends StatelessWidget {
   const _CircleCard({
+    super.key,
     required this.emoji,
     required this.title,
     required this.subtitle,

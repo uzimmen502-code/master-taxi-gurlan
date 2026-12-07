@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../models/active_trip.dart';
-import '../../../../repositories/driver_repository.dart';
 import '../../../../repositories/rides_repository.dart';
 import '../../../../services/location_service.dart';
 import '../controllers/searching_controller.dart';
@@ -39,7 +38,6 @@ class SearchingScreen extends StatelessWidget {
     return ChangeNotifierProvider<SearchingController>(
       create: (ctx) => SearchingController(
         ridesRepo: ctx.read<RidesRepository>(),
-        driverRepo: ctx.read<DriverRepository>(),
         locationService: ctx.read<LocationService>(),
         from: from,
         to: to,
@@ -62,10 +60,31 @@ class _SearchingView extends StatefulWidget {
   State<_SearchingView> createState() => _SearchingViewState();
 }
 
-class _SearchingViewState extends State<_SearchingView> {
+class _SearchingViewState extends State<_SearchingView>
+    with WidgetsBindingObserver {
   static const _blue = LocalTaxiColors.primary;
 
   bool _acceptedDialogShown = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// Харита маркерлари фақат экран кўринаётганда сўралади (илова орқа фонда — тўхтайди).
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    context
+        .read<SearchingController>()
+        .setNearbyPollingActive(state == AppLifecycleState.resumed);
+  }
 
   @override
   Widget build(BuildContext context) {

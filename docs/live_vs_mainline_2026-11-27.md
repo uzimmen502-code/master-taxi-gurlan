@@ -251,7 +251,7 @@ merge ularni o'zgartirmadi (fingerprint bir xil). index.js eksportlari: default 
 | autoApprovePendingCodeOnUpdate | default | us-c1 | 1 | nodejs20 | v23 | 2026-10-06 06:39 | VYoI7UqE | 1c461cce | feat/tv-clip-deep-link | SAME | **SAME** |  |
 | autoUpdateDepartureTime | default | us-c1 | 1 | nodejs20 | v24 | 2026-10-16 12:28 | sp5QqC+w | aea0d8d8 |  | DIVERGED | **MAINLINE_NEWER** |  |
 | backfillEngagementIndex | default | us-c1 | 1 | nodejs20 | v6 | 2026-10-06 06:39 | VYoI7UqE | 1c461cce | feat/tv-clip-deep-link | SAME | **SAME** |  |
-| bootstrapAdminUser | default | us-c1 | 1 | nodejs20 | v34 | 2026-10-06 06:39 | VYoI7UqE | 1c461cce | feat/tv-clip-deep-link | SAME | **SAME** |  |
+| bootstrapAdminUser | default | us-c1 | 1 | nodejs20 | v34 | 2026-10-06 06:39 | VYoI7UqE | 1c461cce | feat/tv-clip-deep-link | SAME | **SAME** | 2026-12-07: jonlidan o'chirildi + manbadan olib tashlandi (admin audit P1, orqa eshik) |
 | buildHolidayBasket | default | us-c1 | 1 | nodejs22 | v1 | 2026-11-26 19:50 | Bng9rMJr | 56eec578 | feat/holiday-basket-srv | SAME | **SAME** |  |
 | buildTvFeedJson | default | us-c1 | 1 | nodejs22 | v2 | 2026-11-19 20:49 | 20/wuQ+g | 9771c4e6 | feat/avagram-news-srv | SAME | **SAME** |  |
 | businessAcceptOrder | default | us-c1 | 1 | nodejs22 | v2 | 2026-11-16 09:56 | m7aluLVc | e0f1d57d |  | LIVE_ONLY | **MAINLINE_NEWER** |  |

@@ -114,6 +114,7 @@
     "test:wallet-realty-tier": "firebase emulators:exec --only firestore --project demo-realty-tier \"node test/wallet_realty_tier_cf.test.js\"",
     "test:wallet-char": "node test/helpers/wallet_write_recorder.js --check",
     "test:wallet-lint": "node test/wallet_single_path_lint.test.js",
+    "test:finance-guards": "firebase emulators:exec --only firestore --project demo-finance-guards \"node test/finance_guards_cf.test.js\"",
     "test:wallet-post": "firebase emulators:exec --only firestore --project demo-wallet-post \"node test/wallet_post_cf.test.js\"",
     "test:wallet-history-corrections": "firebase emulators:exec --only firestore --project demo-wallet-history \"node test/wallet_history_corrections.test.js\"",
     "test:wallet-invariants-rules": "firebase emulators:exec --only firestore --project demo-wic-rules \"node test/wallet_invariants_rules.test.js\"",

@@ -88,7 +88,7 @@ Geo report denormalizatsiya: helper `geoReportStamp(userData)` → {regionId,dis
 ## Admin / Roles / Driver apps
 - adminWebSignIn / adminWebSignInWithCode — admin web login (custom token). adminWebSignIn: any Firestore panel role phone (admin/superadmin/dispatcher/finance/auditor), passwordless. adminWebSignInWithCode: PIN → trusted operator `998912778777`.
 - setUserRoleByAdmin — assign role (allowed: user/admin/finance/auditor).
-- promoteToAdminWithPin / bootstrapAdminUser — bootstrap admin.
+- (removed) promoteToAdminWithPin (2026-11-28), bootstrapAdminUser (2026-12-07, admin audit P1 backdoor) — no bootstrap admin path; roles only via setUserRoleByAdmin.
 - autoApproveDriverApplication / approveDriverRequest / rejectDriverRequest / revokeDriverApproval — driver application lifecycle (`driver_requests`,`drivers`).
 - leaveDriverRole / adminResetTaxiDriversRegistry — driver role exit / registry reset.
 

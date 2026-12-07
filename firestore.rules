@@ -2486,6 +2486,12 @@ service cloud.firestore {
           && docId != 'sm_commission'
           && docId != 'sm_partner_flow'
           && (docId != 'anomaly_settings' || isSuperAdmin())
+          // `financeSecondApprovalThreshold` (moliya ikkinchi tasdiq chegarasi, butun so'm; ega 2026-12-07) —
+          // mijozdan HECH KIM (superadmin ham) yozmaydi: faqat server/Admin SDK. Aks holda chegarani audit'siz
+          // olib tashlab, ikkinchi tasdiqni chetlab o'tish mumkin edi. Test: admin_panel_audit_rules.test.js
+          && (docId != 'anomaly_settings' || !request.resource.data.diff(
+                resource == null ? {} : resource.data).affectedKeys()
+                .hasAny(['financeSecondApprovalThreshold']))
           // Moderatsiya rejimlari (AVTO/QO'LDA, `*AutoApprove`) — faqat CF `adminSetModerationMode` (+ eski
           // `adminSet*AutoApprove`) audit bilan yozadi (ega 2026-11-28, audit C-1, 41-band). Ro'yxat =
           // functions/moderation_modes.js ALL_MODE_FIELDS (+ UpdatedAt/UpdatedBy). Tekshiruv:

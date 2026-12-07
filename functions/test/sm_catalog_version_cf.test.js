@@ -151,7 +151,7 @@ async function main() {
 
   let pidA;
   let ordA;
-  await check('W1 админ таклифи яратилди → +1; W2 нарх → +1; W3 фақат қолдиқ → +1; W4 яширилди → +1', async () => {
+  await check('W1 админ таклифи яратилди → +1; W2 нарх → +1; W3 фақат қолдиқ → +0 (эга 2026-12-07); W4 яширилди → +1', async () => {
     const c = await viaPath(() => call('adminUpsertSupermarketOffer', { productId: 'sm_potato_1', offer: OFFER('potato', 5000) }, ADMIN));
     pidA = 'sm_potato_1';
     assert.deepStrictEqual([c.fired >= 1, c.delta], [true, 1], 'яратиш');
@@ -159,25 +159,36 @@ async function main() {
     const p = await viaPath(() => call('adminUpsertSupermarketOffer', { productId: pidA, offer: OFFER('potato', 5200) }, ADMIN));
     assert.strictEqual(p.delta, 1, 'нарх');
     const s = await viaPath(() => call('adminUpsertSupermarketOffer', { productId: pidA, offer: OFFER('potato', 5200, { stock: 40 }) }, ADMIN));
-    assert.strictEqual(s.delta, 1, 'қолдиқ');
+    assert.strictEqual(s.delta, 0, 'фақат қолдиқ — ошмайди');
     const h = await viaPath(() => call('adminUpsertSupermarketOffer', { productId: pidA, offer: OFFER('potato', 5200, { stock: 40, smStatus: 'hidden' }) }, ADMIN));
     assert.strictEqual(h.delta, 1, 'ҳолат/кўриниш');
     await call('adminUpsertSupermarketOffer', { productId: pidA, offer: OFFER('potato', 5200, { stock: 40 }) }, ADMIN);
   });
 
-  await check('W5 буюртма (placeSupermarketOrder) қолдиқни камайтирди → +1', async () => {
+  await check('W5 манфий: буюртма (placeSupermarketOrder) қолдиқни камайтирди, ҳолат ўзгармади → +0 (эга 2026-12-07)', async () => {
     const st0 = (await get(`platform_products/${pidA}`)).stock;
     const r = await viaPath(() => call('placeSupermarketOrder', { clientRequestId: 'req-smver-000001', items: [{ productId: pidA, qty: 2 }], address: ADDR }, BUYER));
     assert.ok((await get(`platform_products/${pidA}`)).stock < st0, 'қолдиқ камайди');
-    assert.deepStrictEqual([r.fired, r.delta], [1, 1]);
+    assert.strictEqual((await get(`platform_products/${pidA}`)).smStatus, 'active');
+    assert.deepStrictEqual([r.fired, r.delta], [1, 0]);
     ordA = r.out.orderId;
   });
 
-  await check('W6 етишмовчилик (adminReportSupermarketShortage) → таклиф қолдиғи 0 / «тугади» (авто-яшириш) → +1', async () => {
+  await check('W6 чегара: етишмовчилик (adminReportSupermarketShortage) → қолдиқ 0 + smStatus out_of_stock (мавжудлик) → +1', async () => {
     const r = await viaPath(() => call('adminReportSupermarketShortage', { orderId: ordA, productId: pidA, availableQty: 1 }, ADMIN));
     const d = await get(`platform_products/${pidA}`);
     assert.deepStrictEqual([d.stock, d.smStatus], [0, 'out_of_stock']);
     assert.deepStrictEqual([r.fired, r.delta], [1, 1]);
+  });
+
+  await check('S1 мавжудлик: out_of_stock → active (қолдиқ қайтди) → +1; кейин фақат қолдиқ (10 → 9, smStockBase) → +0', async () => {
+    const ref = db.doc(`platform_products/${pidA}`);
+    const up = await viaPath(() => ref.update({ stock: 10, smStatus: 'active', smAutoOutOfStock: false }));
+    assert.strictEqual(up.delta, 1, 'тугади → сотувда');
+    const only = await viaPath(() => ref.update({ stock: 9, smStockBase: 9 }));
+    assert.deepStrictEqual([only.fired, only.delta], [1, 0], 'фақат қолдиқ');
+    const down = await viaPath(() => ref.update({ stock: 0, smStatus: 'out_of_stock', smAutoOutOfStock: true }));
+    assert.strictEqual(down.delta, 1, 'чегара: 0 — ҳолат ўзгарди');
   });
 
   await check('N1 манфий: «келганда хабар беринг» (фақат smWaitCount) — белги ОШМАЙДИ (trigger ҳатто белгини ўқимайди)', async () => {
@@ -258,7 +269,7 @@ async function main() {
   await check('C1 бир вақтда 5 trigger (битта буюртмадаги 5 қатор) — фақат битта ёзади (+1)', async () => {
     const before = await snapAll();
     const batch = db.batch();
-    for (const id of ['imp_onion_1', 'imp_potato_1', pidA]) batch.update(db.doc(`platform_products/${id}`), { stock: admin.firestore.FieldValue.increment(-1) });
+    for (const id of ['imp_onion_1', 'imp_potato_1', pidA]) batch.update(db.doc(`platform_products/${id}`), { price: admin.firestore.FieldValue.increment(1) });
     await batch.commit();
     const after = await snapAll();
     const v0 = await version();

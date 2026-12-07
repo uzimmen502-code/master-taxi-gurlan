@@ -24,15 +24,25 @@ const base = () => ({
 
 check('P1 мусбат: нарх, қолдиқ, ҳолат, кўриниш (smDeleted/модерация), расм, ичма-ич майдон — ўзгарди', () => {
   for (const patch of [
-    { price: 5100 }, { stock: 99 }, { smStatus: 'hidden' }, { smDeleted: true }, { smModeration: 'pending' },
+    { price: 5100 }, { smStatus: 'hidden' }, { smStatus: 'out_of_stock' }, { smAutoOutOfStock: true }, { smDeleted: true }, { smModeration: 'pending' },
     { imageUrls: ['b.jpg'] }, { smVariety: { id: 'v1', names: { uz_Cyrl: 'Бошқа' } } }, { priceUpdatedAt: Timestamp.fromMillis(2000) },
     { smSpecial: { untilMs: 5 } }, { sortOrder: 3 },
   ]) {
     assert.strictEqual(V.catalogChanged(base(), { ...base(), ...patch }), true, JSON.stringify(Object.keys(patch)));
   }
-  const noStock = base();
-  delete noStock.stock;
-  assert.strictEqual(V.catalogChanged(base(), noStock), true, 'майдон ўчирилди');
+  const noPrice = base();
+  delete noPrice.price;
+  assert.strictEqual(V.catalogChanged(base(), noPrice), true, 'майдон ўчирилди');
+});
+
+check('P1b қолдиқ (эга 2026-12-07): фақат stock/smStockBase — ўзгармади; 0 га тушиб ҳолат out_of_stock бўлса / қайтса — ўзгарди', () => {
+  assert.strictEqual(V.catalogChanged(base(), { ...base(), stock: 99 }), false, 'stock 100 → 99');
+  assert.strictEqual(V.catalogChanged(base(), { ...base(), stock: 0 }), false, 'чегара: 0, лекин ҳолат ўзгармади');
+  assert.strictEqual(V.catalogChanged(base(), { ...base(), stock: 40, smStockBase: 40, smLowStockAlerted: false }), false, 'ҳамкор қолдиғи');
+  const out = { ...base(), stock: 0, smStatus: 'out_of_stock', smAutoOutOfStock: true };
+  assert.strictEqual(V.catalogChanged(base(), out), true, 'чегара: 0 + out_of_stock');
+  assert.strictEqual(V.catalogChanged(out, { ...base(), stock: 10, smAutoOutOfStock: false }), true, 'out_of_stock → active');
+  assert.strictEqual(V.catalogChanged(base(), { ...base(), stock: 99, price: 1 }), true, 'қолдиқ + нарх');
 });
 
 check('P2 каталогга кириш/чиқиш: яратиш, ўчириш, smGroupId қўйилди/олинди — ўзгарди', () => {

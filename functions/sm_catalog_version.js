@@ -48,6 +48,12 @@ const NOISE_FIELDS = Object.freeze([
   'firstActiveAt',
   'stockLeft',
   'updatedAt',
+  // Эга 2026-12-07 (тасдиқ): фақат қолдиқ миқдори ўзгарса — белги ОШМАЙДИ (ҳар буюртма бутун каталогни қайта
+  // ўқитмасин). `stock` — иловадаги қолдиқ (SmOffer.stockMilli), `smStockBase` — ҳамкор қолдиғи базаси (илова
+  // ўқимайди). Мавжудлик ўзгариши (smStatus active ↔ out_of_stock, smAutoOutOfStock) — шовқин ЭМАС, оширади.
+  // Нарх/қолдиқ расмийлаштиришдан олдин қайта ўқилади ва сервер буюртмада текширади — пулга таъсир йўқ.
+  'stock',
+  'smStockBase',
 ]);
 const NOISE = new Set(NOISE_FIELDS);
 

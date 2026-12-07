@@ -948,7 +948,9 @@ service cloud.firestore {
       return ['moderatedAt', 'moderatedBy', 'rejectReason', 'rejectedAt', 'moderationReason', 'expiresAt',
               'expiryWarnedAt', 'expiryWarnedFor', 'expiredAt', 'expiresAtPrev', 'submittedAt', 'renewedAt', 'updatedBy',
               // Сервер қидируви (2026-11-16): фақат onShopItemSearchTokens (functions/market_search_tokens.js).
-              'searchTokens'];
+              'searchTokens',
+              // Аралаш эълони расмлари 3 ойдан кейин (эга 2026-12-07): фақат functions/expired_photo_purge.js.
+              'photoPurgeDueAt', 'photosPurgedAt', 'photoPurgePaths', 'photoPurgeCount'];
     }
 
     // Карточка белгиси (эга 2026-11-19): нарх тарихи / тасдиқланган белги / қолдиқ — фақат сервер (functions/product_promo.js).

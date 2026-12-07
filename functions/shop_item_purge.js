@@ -58,8 +58,9 @@ function photoUrlsOf(d) {
  * Соф: ўчириладиган Storage объекти ёки `null`. Шарт: `https://firebasestorage.googleapis.com/v0/b/<bucket>/o/…`,
  * bucket [buckets] ичида (рўйхат бўш — ҳеч нарса ўчирилмайди), йўл АЙНАН `tv_shop/<эга>/<файл>` (storage.rules
  * шакли), `<эга>` каноник кўринишда маҳсулот эгаси [ownerUid] га тенг; `..`/бўш бўлак — рад.
+ * [folder] — илдиз папка (сукут `tv_shop`; эски Аралаш эълони расмлари учун `ads`, 2026-12-07).
  */
-function ownShopPhotoObjectOf(url, ownerUid, canon, buckets) {
+function ownShopPhotoObjectOf(url, ownerUid, canon, buckets, folder = PHOTO_FOLDER) {
   let u;
   try {
     u = new URL(String(url));
@@ -76,17 +77,22 @@ function ownShopPhotoObjectOf(url, ownerUid, canon, buckets) {
     return null;
   }
   const parts = path.split('/');
-  if (parts.length !== 3 || parts[0] !== PHOTO_FOLDER) return null;
+  if (parts.length !== 3 || parts[0] !== folder) return null;
   if (parts.some((s) => s === '' || s === '.' || s === '..')) return null;
   if (!ownerUid || canon(parts[1]) !== ownerUid) return null;
   return { bucket: m[1], path };
 }
 
-/** Расм бошқа ҳужжатда ҳали ишлатилаяптими (шу маҳсулот ва бошқа ЎЧИРИЛГАН маҳсулотлар ҳисобланмайди). */
-async function photoInUseElsewhere(db, url, selfId) {
-  for (const [col, field, op] of PHOTO_REFS) {
+/**
+ * Расм бошқа ҳужжатда ҳали ишлатилаяптими (шу ҳужжат ва бошқа ЎЧИРИЛГАН маҳсулотлар ҳисобланмайди).
+ * `opts` (2026-12-07, муддати ўтган Аралаш расмлари — expired_photo_purge.js): ўз коллекцияси (`selfCollection`)
+ * ва сўровлар рўйхати (`refs`) — сукут бўйича аввалгидек (tv_shop_items, PHOTO_REFS).
+ */
+async function photoInUseElsewhere(db, url, selfId, { selfCollection = ITEMS, refs = PHOTO_REFS } = {}) {
+  for (const [col, field, op] of refs) {
     const snap = await db.collection(col).where(field, op, url).limit(10).get();
-    const used = snap.docs.some((d) => !(col === ITEMS && (d.id === selfId || (d.data() || {}).status === DELETED)));
+    const used = snap.docs.some((d) => !((col === selfCollection && d.id === selfId)
+      || (col === ITEMS && (d.data() || {}).status === DELETED)));
     if (used) return true;
   }
   return false;

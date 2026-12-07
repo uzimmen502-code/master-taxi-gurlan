@@ -165,7 +165,9 @@
     "test:intercity-gate-rules": "firebase emulators:exec --only firestore --project demo-ic-gate \"node test/intercity_billing_gate_rules.test.js\"",
     "test:ops-cost-report": "node test/ops_cost_report_pure.test.js",
     "test:ops-cost-report-cf": "firebase emulators:exec --only firestore --project demo-ops-cost \"node test/ops_cost_report_cf.test.js\"",
-    "test:ops-cost-report-rules": "firebase emulators:exec --only firestore --project demo-ops-cost-rules \"node test/ops_cost_report_rules.test.js\""
+    "test:ops-cost-report-rules": "firebase emulators:exec --only firestore --project demo-ops-cost-rules \"node test/ops_cost_report_rules.test.js\"",
+    "test:photo-purge": "node test/expired_photo_purge_pure.test.js",
+    "test:photo-purge-cf": "firebase emulators:exec --only firestore --project demo-photo-purge \"node test/expired_photo_purge_cf.test.js\""
   },
   "engines": {
     "node": "22"

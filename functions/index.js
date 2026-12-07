@@ -55,6 +55,8 @@ const platformDeliveryFee = require('./platform_delivery_fee');
 const marketImages = require('./market_images');
 // F-1 (ega 2026-11-28): eski «Аралаш» e'lonlari yopiq — yagona manba.
 const marketAdRetired = require('./market_ad_retired');
+// Муддати ўтган Аралаш эълони расмлари 3 ойдан кейин (эга 2026-12-07) — муддат белгиси шу модулдан.
+const expiredPhotoPurge = require('./expired_photo_purge');
 // MEDIUM-4 (аудит 2026-10-31): модул дарвозаси серверда ҳам (клиент `ServiceConfigHolder` нусхаси).
 const moduleGate = require('./module_gate');
 // Admin «Аҳоли бозори» рўйхати — саҳифалар ва «Яна юклаш» (2026-10-08).
@@ -189,6 +191,8 @@ attachMarketSearchTokens(exports, { functions, db });
 // Ўчирилган маҳсулот абадий қолмасин (эга 2026-12-03): `status: deleted` → эганинг ўз расмлари Storage'дан, ҳужжат —
 // тўлиқ ўчирилади (`onShopItemDeletedPurge`; қолдиқ — tools/purge_deleted_shop_items.js).
 require('./shop_item_purge').attachShopItemPurge(exports, { functions, db, admin, canonicalUid });
+// Давра албоми (эга 2026-12-07): юкловчи ўз суратини даврадан чиққандан кейин ҳам ўчира олади (сервер, эгалик — ёзувдан).
+require('./circle_album').attachCircleAlbum(exports, { functions, db, admin, callerPhone, canonicalUid });
 // Карточка белгиси (эга 2026-11-19): «−N%» (модерация) · «Акция» · «Сўнгги доналар» · «Янги» — нарх тарихи сервери.
 const { attachProductPromo } = require('./product_promo');
 attachProductPromo(exports, { functions, db, admin, requireCallerRoles, notifyUserInApp });
@@ -13472,6 +13476,8 @@ exports.expirePendingTrips = fnCaps.schedule(functions.runWith(fnCaps.scheduler(
           status: 'inactive',
           autoExpiredAt: admin.firestore.FieldValue.serverTimestamp(),
           updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+          // Аралаш эълони 3 ой қайта очилмаса расмлари ўчади (эга 2026-12-07; expired_photo_purge.js).
+          [expiredPhotoPurge.DUE]: admin.firestore.Timestamp.fromMillis(expiredPhotoPurge.dueAtMs(now.toMillis())),
         });
       } else {
         batch.update(doc.ref, {

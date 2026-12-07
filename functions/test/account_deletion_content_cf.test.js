@@ -26,6 +26,7 @@ const DAY = 24 * 60 * 60 * 1000;
 const T0 = 1_800_000_000_000;
 let T = T0;
 const storage = [];
+const storagePaths = [];
 
 const results = [];
 const check = async (name, fn) => {
@@ -45,13 +46,14 @@ const svc = () => createAccountDeletion({
   auth: { getUserByPhoneNumber: async () => { const e = new Error('nf'); e.code = 'auth/user-not-found'; throw e; }, deleteUser: async () => {} },
   hiders: [createHider({ db, admin })],
   deleteStoragePrefix: async (p) => { storage.push(p); },
-  deleteStoragePath: async () => {},
+  deleteStoragePath: async (p) => { storagePaths.push(p); },
 });
 const step = (s, name) => s.STEPS.find((x) => x.name === name);
 
 async function seed() {
   T = T0;
   storage.length = 0;
+  storagePaths.length = 0;
   await clearEmulator();
   await db.collection('settings').doc('account_deletion').set({ enabled: true });
   await db.collection('users').doc(U).set({ role: 'user', phone: `+${U}`, realtyOwnerKey: 'rk1', bonusBalance: 0 });
@@ -301,6 +303,95 @@ async function main() {
     const r = await step(s, 'redact_tutor_profile').run({ identity, uid: U });
     assert.strictEqual(r.profiles, 1);
     assert.ok(!('fullName' in (await data(`tutor_profiles/${U}`))));
+  });
+
+  // Эга 2026-12-07: гилам/сут/мой буюртмаларидан шахсий майдонлар (телефон ҳам) олинади, ёзув ва пул қолади.
+  const carpet = (phone, extra = {}) => ({
+    customerId: phone, customerPhone: phone, customerName: 'Ali', pickupAddress: 'Gurlan, Navoiy 5', note: 'eshik oldida',
+    pickupLat: 41.84, pickupLng: 60.39, carpetCount: 3, finalPrice: 45000, status: 'completed', pickupCourierId: OTHER,
+    returnCourierId: OTHER, courierPayout: 4500, regionId: 'xorazm', districtId: 'gurlan', priceMode: 'admin', ...extra,
+  });
+  const agro = (phone, extra = {}) => ({
+    customerId: phone, customerPhone: phone, customerName: 'Ali', pickupAddress: 'Gurlan 7', note: 'n', productType: 'milk',
+    literCount: 20, finalPrice: 60000, status: 'completed', pickupCourierId: OTHER, ...extra,
+  });
+  const oil = (phone, extra = {}) => ({
+    uid: phone, phone, name: 'Ali', vehicleId: 'v1', vehicleLabel: 'Cobalt · oq · 90A123BC', packageId: 'p1',
+    servicePointId: 's1', serviceName: 'Moy markazi', slotAt: TS.fromMillis(T0), status: 'done', priceFrom: 250000, ...extra,
+  });
+  await check('K12 хизмат буюртмалари: телефон/исм/манзил/нуқта/изоҳ/машина рақами олинади; пул, ҳолат, курьер, ҳудуд қолади; бегона ва фаол — тегилмайди', async () => {
+    await seed();
+    await db.collection('carpet_wash_orders').doc('cw1').set(carpet(U));
+    await db.collection('carpet_wash_orders').doc('cw9').set(carpet(U9, { customerId: U9, customerPhone: '' })); // eski 9 xonali ID
+    await db.collection('carpet_wash_orders').doc('cwX').set(carpet(OTHER));
+    await db.collection('agro_pickup_orders').doc('ag1').set(agro(U));
+    await db.collection('agro_pickup_orders').doc('agActive').set(agro(U, { status: 'accepted' }));
+    await db.collection('oil_change_bookings').doc('ob1').set(oil(U));
+    await db.collection('oil_change_bookings').doc('obX').set(oil(OTHER));
+    const s = svc();
+    const identity = await core.resolveIdentity(db, U);
+    const r = await step(s, 'redact_service_orders').run({ identity, uid: U });
+    assert.deepStrictEqual(r, { carpet: 2, agro: 1, oil: 1, skippedActive: 1 });
+    for (const id of ['cw1', 'cw9']) {
+      const c = await data(`carpet_wash_orders/${id}`);
+      for (const f of ['customerPhone', 'customerId', 'customerName', 'pickupAddress', 'note', 'pickupLat', 'pickupLng']) {
+        assert.ok(!(f in c), `carpet ${id}.${f} qoldi`);
+      }
+      assert.strictEqual(c.finalPrice, 45000);
+      assert.strictEqual(c.courierPayout, 4500);
+      assert.strictEqual(c.status, 'completed');
+      assert.strictEqual(c.pickupCourierId, OTHER);
+      assert.strictEqual(c.districtId, 'gurlan');
+      assert.strictEqual(c.carpetCount, 3);
+      assert.ok(c.piiRedactedAt);
+    }
+    const a = await data('agro_pickup_orders/ag1');
+    assert.ok(!('customerPhone' in a) && !('pickupAddress' in a) && !('customerName' in a));
+    assert.strictEqual(a.finalPrice, 60000);
+    assert.strictEqual(a.literCount, 20);
+    assert.strictEqual((await data('agro_pickup_orders/agActive')).customerPhone, U, 'faol buyurtma tegildi');
+    const o = await data('oil_change_bookings/ob1');
+    for (const f of ['uid', 'phone', 'name', 'vehicleLabel']) assert.ok(!(f in o), `oil.${f} qoldi`);
+    assert.strictEqual(o.priceFrom, 250000);
+    assert.strictEqual(o.status, 'done');
+    assert.strictEqual(o.servicePointId, 's1');
+    // begona
+    assert.strictEqual((await data('carpet_wash_orders/cwX')).customerName, 'Ali');
+    assert.strictEqual((await data('oil_change_bookings/obX')).phone, OTHER);
+    // takror — 0 (faol buyurtma hamon o'tkaziladi)
+    const again = await step(s, 'redact_service_orders').run({ identity, uid: U });
+    assert.deepStrictEqual(again, { carpet: 0, agro: 0, oil: 0, skippedActive: 1 });
+  });
+
+  // Эга 2026-12-07 «ҳа»: давра албоми — ўзи юклаган суратлар (файл + ёзув), чиққан давраларда ҳам.
+  await check('K13 давра албоми: ўз суратлари (аъзо ва чиққан давра) ўчади + файллари; бегона суратлар, давра ва бегонага ишора қилувчи файл — қолади', async () => {
+    await seed();
+    await db.collection('circles').doc('c1').set({ title: 'Sinf', ownerId: OTHER, memberCount: 2 });
+    await db.collection('circles').doc('c1').collection('members').doc(U).set({ userId: U });
+    await db.collection('circles').doc('c2').set({ title: 'Kurs', ownerId: OTHER, memberCount: 1 }); // U chiqqan
+    const al = (c) => db.collection('circles').doc(c).collection('album');
+    const fileUrl = (p) => `https://firebasestorage.googleapis.com/v0/b/demo.appspot.com/o/${encodeURIComponent(p)}?alt=media`;
+    await al('c1').doc('mine1').set({ uploaderId: U, url: fileUrl('circles/c1/album/m1.jpg'), storagePath: 'circles/c1/album/m1.jpg' });
+    await al('c2').doc('mine2').set({ uploaderId: U, url: fileUrl('circles/c2/album/m2.jpg'), storagePath: '' }); // eski: faqat URL
+    await al('c1').doc('theirs').set({ uploaderId: OTHER, url: fileUrl('circles/c1/album/t.jpg'), storagePath: 'circles/c1/album/t.jpg' });
+    // U yozgan, lekin begona faylga ishora qiladi (boshqa davra / bir davradagi begona fayl)
+    await al('c1').doc('evil1').set({ uploaderId: U, storagePath: 'circles/c2/album/zz.jpg' });
+    await al('c1').doc('evil2').set({ uploaderId: U, storagePath: 'circles/c1/album/t.jpg' });
+    const s = svc();
+    const identity = await core.resolveIdentity(db, U);
+    const r = await step(s, 'delete_circle_album_photos').run({ identity, uid: U });
+    assert.strictEqual(r.photos, 4, JSON.stringify(r));
+    assert.strictEqual(r.files, 2, JSON.stringify(r));
+    assert.strictEqual(r.filesKept, 1, JSON.stringify(r));
+    assert.deepStrictEqual([...storagePaths].sort(), ['circles/c1/album/m1.jpg', 'circles/c2/album/m2.jpg']);
+    for (const p of ['circles/c1/album/mine1', 'circles/c2/album/mine2', 'circles/c1/album/evil1', 'circles/c1/album/evil2']) {
+      assert.strictEqual(await exists(p), false, `${p} qoldi`);
+    }
+    assert.strictEqual(await exists('circles/c1/album/theirs'), true, 'begona surat o\'chdi');
+    assert.strictEqual(await exists('circles/c1'), true);
+    assert.strictEqual(await exists('circles/c2'), true);
+    const again = await step(s, 'delete_circle_album_photos').run({ identity, uid: U });
+    assert.deepStrictEqual(again, { photos: 0, files: 0, filesKept: 0, skipped: 0 });
   });
 }
 

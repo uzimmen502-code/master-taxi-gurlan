@@ -31,6 +31,7 @@ import '../services/tv_clip_delete.dart';
 import '../services/tv_clip_share.dart';
 import '../services/tv_clip_view_recorder.dart';
 import '../services/tv_feed_cdn.dart';
+import '../services/tv_held_playback.dart';
 import '../services/tv_network_quality_service.dart';
 import '../services/tv_owner_name.dart';
 import '../services/tv_player_pool.dart';
@@ -412,9 +413,24 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
     tvSubscribeRoute();
   }
 
+  /// Устида варақ/диалог (ёки илова `inactive`) — жорий клип паузада ушлаб турилади (эга 2026-12-07).
+  final _held = TvHeldPlayback();
+
   @override
   void tvOnPlaybackBlocked() {
+    // Варақ ҳали очиқ бўлса (хотира, варақ ичидан тўлиқ экран) — қайтганда ўша жойидан давом этади.
+    _held.released(keepPosition: tvOverlayOpen);
     unawaited(_releasePlayers());
+  }
+
+  @override
+  void tvOnPlaybackPaused() {
+    // Ярим йўлдаги `_activate`/prefetch тўхтасин (улар `gen` ва `tvCanPlay`ни текширади).
+    _activateGen++;
+    if (_clips.isEmpty || _currentIndex >= _clips.length) return;
+    final ctrl = _activeCtrl;
+    final userPaused = _showPlayPause && ctrl != null && ctrl.value.isInitialized && !ctrl.value.isPlaying;
+    unawaited(_held.hold(_pool, _urlFor(_clips[_currentIndex]), userPaused: userPaused));
   }
 
   Future<void> _releasePlayers() async {
@@ -427,6 +443,14 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
   @override
   void tvOnPlaybackAllowed() {
     if (!tvCanPlay || _clips.isEmpty) return;
+    if (_held.resume(_pool, _urlFor(_clips[_currentIndex]))) {
+      // Ўша плеер ўша жойидан давом этди; NEXT prefetch (паузада бўшатилган) қайта тайёрланади.
+      unawaited(_prefetchAfterHealthy(_activeCtrl, _currentIndex, ++_activateGen));
+      return;
+    }
+    final ctrl = _activeCtrl;
+    // Аллақачон ўйнаяпти (масалан, диалог ёпилгач иккинчи чақирув) — қайта ишга туширилмайди.
+    if (ctrl != null && ctrl.value.isInitialized && ctrl.value.isPlaying) return;
     unawaited(_activate(_currentIndex));
   }
 
@@ -789,6 +813,9 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
     unawaited(_ensureClipExtras(index));
     final clip = _clips[index];
     final url = _urlFor(clip);
+    // Варақ очиқ пайтда плеер бўшатилган бўлса — ўша жойидан (бир марта; бошқа клип бўлса `null`).
+    final resumeAt = _held.takeResumePoint(url);
+    final keepPaused = resumeAt != null && !resumeAt.play;
     // Yangi generatsiya boshlanishi bilanoq, prepare()dan OLDIN: tez
     // svayp paytida eskirib qolgan oldingi so'rovlarni pool'ga "endi
     // kerak emas" deb bildiradi — ular initialize() tugagan zahoti
@@ -806,19 +833,23 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
     }
     if (ctrl != null && ctrl.value.isInitialized) {
       if (!mounted || gen != _activateGen) return;
-      setState(() => _showPlayPause = false);
+      // Фойдаланувчи ўзи тўхтатган клип (варақ очиқ пайтда плеер бўшатилган) — паузада қолади, белги кўринади.
+      setState(() => _showPlayPause = keepPaused);
       // `play()` await'i davomida app background'ga ketsa,
       // `tvOnPlaybackBlocked` → `releaseAll()` shu controller'ni allaqachon
       // dispose qilgan bo'lishi mumkin — `pause()`/`setVolume()` disposed
       // controller'da exception tashlaydi. Race'ni yutamiz: controller yo'q
       // bo'lsa, to'xtatadigan narsa ham yo'q.
       try {
-        await _pool.applyOutputVolume(ctrl, muted: false);
-        await ctrl.play();
-        if (!tvCanPlay) {
-          await ctrl.pause();
-          await ctrl.setVolume(0);
-          return;
+        if (resumeAt != null && resumeAt.position < ctrl.value.duration) await ctrl.seekTo(resumeAt.position);
+        if (!keepPaused) {
+          await _pool.applyOutputVolume(ctrl, muted: false);
+          await ctrl.play();
+          if (!tvCanPlay) {
+            await ctrl.pause();
+            await ctrl.setVolume(0);
+            return;
+          }
         }
       } catch (e) {
         debugPrint('[TvFeed] activate race (disposed?): $e');
@@ -1024,13 +1055,11 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
   }
 
   Future<void> _onDelete(TvClip clip) async {
-    tvOnPlaybackBlocked();
+    // Тасдиқ диалоги очилганда видео паузада, «Бекор»да ўша жойидан давом этади (`didPushNext`/`didPopNext`,
+    // эга 2026-12-07) — бу ерда алоҳида тўхтатиш/ишга тушириш йўқ.
     try {
       final deleted = await confirmDeleteTvClip(context, clip);
-      if (!deleted || !mounted) {
-        if (mounted && tvCanPlay) tvOnPlaybackAllowed();
-        return;
-      }
+      if (!deleted || !mounted) return;
       final i = _clips.indexWhere((c) => c.id == clip.id);
       if (i >= 0) _clips.removeAt(i);
       if (_clips.isEmpty) {

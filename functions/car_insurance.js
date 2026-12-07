@@ -125,7 +125,8 @@ const OPEN_STATUSES = Object.freeze(['requested', 'paid', 'in_progress']);
 const OPTIONS = Object.freeze(['bonus', 'oil']);
 const ADMIN_ROLES = Object.freeze(['admin', 'superadmin']);
 /** Агент/ҳисобот топширувчи: админ, ёки панел ходими + рухсат рўйхатида (agentPhones/reporterPhones). */
-const STAFF_ROLES = Object.freeze(['admin', 'superadmin', 'dispatcher', 'staff', 'finance']);
+// dispatcher ЭМАС (эга 2026-12-07, вариант A: диспетчер фақат буюртма ва курьер).
+const STAFF_ROLES = Object.freeze(['admin', 'superadmin', 'staff', 'finance']);
 const REMIND_DAYS = Object.freeze([4, 3]);
 const DAY_MS = 86400000;
 const TZ_OFFSET_MS = 5 * 3600000;

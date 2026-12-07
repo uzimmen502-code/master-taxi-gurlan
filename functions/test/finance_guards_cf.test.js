@@ -414,21 +414,28 @@ async function main() {
     assert.strictEqual(a[0].target, FIN1);
     assert.strictEqual(a[0].amount, 8000);
   });
-  await check('S10 grantBirthdayBonus: operator o\'ziga (9 xonali alias) → rad; boshqaga → ok, postedRole haqiqiy, audit 1 marta', async () => {
-    const year = parseInt(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent', year: 'numeric' }).format(new Date()), 10);
-    await rejectsCode(fns.grantBirthdayBonus.run({ uid: '901110005', year }, ctxOf(DISP)),
+  // rel/1209 (2026-12-07): grantBirthdayBonus — birthday_bonus.js (dispatcher-scope: faqat admin/superadmin,
+  // server «bugun tug'ilgan kun» oynasi). Shu sababli operator ADMIN, foydalanuvchi sanasi — bugun (Toshkent).
+  await check('S10 grantBirthdayBonus: operator o\'ziga (9 xonali alias) → rad; dispatcher → rad; boshqaga → ok, postedRole haqiqiy, audit 1 marta', async () => {
+    const tk = require('../birthday_bonus').tashkentYmd(Date.now());
+    const year = tk.y;
+    const todayBirth = `1990-${String(tk.m).padStart(2, '0')}-${String(tk.d).padStart(2, '0')}`;
+    await db.doc(`users/${ADMIN}`).set({ birthDate: todayBirth }, { merge: true });
+    await db.doc(`users/${U2}`).set({ birthDate: todayBirth }, { merge: true });
+    await rejectsCode(fns.grantBirthdayBonus.run({ uid: '901110004', year }, ctxOf(ADMIN)),
         'permission-denied', 'FINANCE_SELF_OPERATION_FORBIDDEN');
-    assert.strictEqual((await db.doc(`wallet_idempotency/birthday_${DISP}_${year}`).get()).exists, false);
+    assert.strictEqual((await db.doc(`wallet_idempotency/birthday_${ADMIN}_${year}`).get()).exists, false);
+    await assert.rejects(fns.grantBirthdayBonus.run({ uid: U2, year }, ctxOf(DISP)), (e) => e.code === 'permission-denied');
     const before = await bal(U2);
-    await fns.grantBirthdayBonus.run({ uid: U2, year }, ctxOf(DISP));
-    await fns.grantBirthdayBonus.run({ uid: U2, year }, ctxOf(DISP));
+    await fns.grantBirthdayBonus.run({ uid: U2, year }, ctxOf(ADMIN));
+    await fns.grantBirthdayBonus.run({ uid: U2, year }, ctxOf(ADMIN));
     assert.strictEqual(await bal(U2), before + 10000);
     const key = `birthday_${U2}_${year}`;
     const a = await auditsFor(key);
     assert.strictEqual(a.length, 1);
     assert.strictEqual(a[0].action, 'birthday_bonus');
-    assert.strictEqual(a[0].actorRole, 'dispatcher');
-    assert.strictEqual((await db.doc(`journal_entries/bonus:${key}`).get()).data().postedRole, 'dispatcher');
+    assert.strictEqual(a[0].actorRole, 'admin');
+    assert.strictEqual((await db.doc(`journal_entries/bonus:${key}`).get()).data().postedRole, 'admin');
   });
 
   // ── T/D (ega 2026-12-07): ikkinchi tasdiq creditSupplier va confirmPayout ga ham ───────────

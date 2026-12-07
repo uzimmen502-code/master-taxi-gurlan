@@ -13,7 +13,7 @@
  * `enabled !== true` = yopiq; bosqich qoidasi relay bilan bitta (`core/logistics.js`
  * `stageOf` / `isStageAllowed`; noma'lum bosqich = `internal`).
  *
- * NEGA CALLABLE: `module_config` rules'da `isAdmin()` (dispatcher ham) to'g'ridan-to'g'ri
+ * NEGA CALLABLE: `module_config` rules'da `isAdmin()` (2026-12-07 gacha dispatcher ham) to'g'ridan-to'g'ri
  * yoza oladi va audit yo'q. Bu yerda: faqat admin/superadmin (`assertStrictAdmin` —
  * `setWholesaleOrderSettings` / `adminSetLogisticsStage` bilan bir xil, 19-band),
  * kanonik telefon ID, tranzaksiya (22), idempotent (21: o'zgarish yo'q — yozuv ham,

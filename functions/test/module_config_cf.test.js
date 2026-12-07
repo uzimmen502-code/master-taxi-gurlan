@@ -219,11 +219,10 @@ async function main() {
       { moduleId: 'local_taxi', from: 'enabled', to: 'hidden' },
     ] })), 'MODULE_CONFIG_CONFLICT');
   });
-  await check('D4 dispatcher ham saqlay oladi (rules isAdmin() bilan bir xil)', async () => {
-    const r = await save({ scope: 'district', targetId: 'gurlan', changes: [
+  await check('D4 dispatcher saqlay olmaydi (ega 2026-12-07, variant A; rules isAdmin() bilan bir xil)', async () => {
+    await assert.rejects(save({ scope: 'district', targetId: 'gurlan', changes: [
       { moduleId: 'food', from: null, to: 'hidden' },
-    ] }, DISPATCHER);
-    assert.strictEqual(r.applied, 1);
+    ] }, DISPATCHER), (e) => /ADMIN_REQUIRED|permission/i.test(`${e.code} ${e.message}`));
   });
 
   // ── MFY ───────────────────────────────────────────────────────────────

@@ -692,7 +692,7 @@ function attachIncentives(exportsObj, deps) {
    * янги қийматга алмаштириш («Админ тасдиқлари» экрани чақиради). Аудит: admin_audit.
    */
   exportsObj.adminResyncIncentiveProfile = functions.https.onCall(async (data, context) => {
-    const actor = await requireCallerRoles(context, [...ADMIN_ROLES, 'dispatcher'], 'Admin only');
+    const actor = await requireCallerRoles(context, ADMIN_ROLES, 'Admin only'); // dispatcher ЭМАС (эга 2026-12-07)
     const uid = String((data && data.uid) || '').replace(/\D/g, '');
     if (!UID_RE.test(uid)) throw fail('invalid-argument', 'PHONE_REQUIRED');
     const userRef = db.collection('users').doc(uid);

@@ -11,7 +11,16 @@
 
 const caps = require('../core/capabilities');
 const { candidateIdsFor, toCanonicalId } = require('../core/ids');
-const { assertAnalyticsAdmin } = require('../analytics/access');
+const { assertAnalyticsAdmin, assertOpsAdmin } = require('../analytics/access');
+
+/**
+ * Эга 2026-12-07 (диспетчер доираси «A»): dispatcher фақат КУРЬЕР capability'сини бошқаради
+ * (қўшиш, ҳолат). Бошқа хизматлар (такси, сотувчи, …) ва T-6 миграцияси — фақат admin/superadmin.
+ */
+async function assertCapabilityActor(db, context, service) {
+  if (service === 'courier') return assertOpsAdmin(db, context);
+  return assertAnalyticsAdmin(db, context);
+}
 const { readAccountId, commitAccountId, AUDIT } = require('./capabilities');
 
 const COLLECTION = 'provider_capabilities';
@@ -42,8 +51,8 @@ function makeAdminSetCapabilityStatus(deps) {
   const { db, now: nowFn } = deps;
 
   return async function adminSetCapabilityStatus(data, context) {
-    const adminId = await assertAnalyticsAdmin(db, context);
     const service = String((data && data.service) || '');
+    const adminId = await assertCapabilityActor(db, context, service);
     if (!caps.isService(service)) throw httpError('invalid-argument', `noma'lum xizmat: «${service}»`);
     const to = String((data && data.status) || '');
     const reason = String((data && data.reason) || '').slice(0, 500);
@@ -109,8 +118,8 @@ function makeAdminGrantCapability(deps) {
   const { db, now: nowFn } = deps;
 
   return async function adminGrantCapability(data, context) {
-    const adminId = await assertAnalyticsAdmin(db, context);
     const service = String((data && data.service) || '');
+    const adminId = await assertCapabilityActor(db, context, service);
     const path = caps.ADMIN_GRANT_PATH[service];
     if (!path) throw httpError('invalid-argument', `«${service}» xizmatini admin qo'sha olmaydi`);
     const phone = toCanonicalId(data && data.phone);
@@ -186,7 +195,7 @@ function makeAdminSetCourierApprovalMode(deps) {
   const { db, now: nowFn } = deps;
 
   return async function adminSetCourierApprovalMode(data, context) {
-    const adminId = await assertAnalyticsAdmin(db, context);
+    const adminId = await assertOpsAdmin(db, context); // курьер — dispatcher ҳам (эга 2026-12-07, вариант A)
     const mode = String((data && data.mode) || '');
     if (!Object.values(caps.COURIER_APPROVAL_MODES).includes(mode)) {
       throw httpError('invalid-argument', `noma'lum rejim: «${mode}»`);

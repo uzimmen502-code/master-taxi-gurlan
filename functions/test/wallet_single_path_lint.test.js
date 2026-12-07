@@ -30,11 +30,11 @@ const ALLOW = {
   'account_deletion.js': 4,
   'assistant_chat.js': 2,
   'ev_charging.js': 2,
-  'index.js': 49,
+  'index.js': 47, // 2026-12-07: grantBirthdayBonus -> birthday_bonus.js (walletPost)
   'wholesale_orders.js': 3,
 };
 // Бошланғич 94 (2026-11-28). Ҳар кўчиришда шу сон ҳам камайтирилади.
-const BASELINE_TOTAL = 60;
+const BASELINE_TOTAL = 58;
 
 // Ёзиш нақшлари (ўқиш — масалан жавоб объектидаги `bonusBalance` ёки `where('bonusBalance', ...)` — санаалмайди).
 //   W1 `.set/.update/.create(…, { … bonusBalance: …` (объект литерали ичида)

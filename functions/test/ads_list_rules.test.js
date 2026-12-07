@@ -176,7 +176,8 @@ async function main() {
   });
   const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const feedReaders = [['kirmagan', unauth], ['anonim', anon], ['telefonli', () => as(STRANGER)]];
-  const admins = [['admin', ADMIN], ['dispatcher', DISPATCHER], ['superadmin', SUPER]];
+  // dispatcher — admin EMAS (ega 2026-12-07, variant A: faqat buyurtma va kuryer) — pastda «D» bo'limida rad.
+  const admins = [['admin', ADMIN], ['superadmin', SUPER]];
 
   // ════ A. Ilova so'rovlari — o'tishi SHART ═════════════════════════════
   // ── JobsRepository (lib/repositories/jobs_repository.dart) ──────────
@@ -289,6 +290,15 @@ async function main() {
       () => ads(as(OWNER)).where('authorPhone', 'in', ownerAliases)
           .where('type', '==', 'service').get(),
       'job_pending');
+
+  // ════ D. dispatcher (ega 2026-12-07, variant A) — e'lonlar moderatsiyasi uniki emas ═══
+  await no('D1 dispatcher: filtrsiz orderBy createdAt (admin ro\'yxati) — rad',
+      () => ads(as(DISPATCHER)).orderBy('createdAt', 'desc').limit(500).get());
+  await no('D2 dispatcher: status == pending nishoni — rad',
+      () => ads(as(DISPATCHER)).where('status', '==', 'pending').get());
+  await check('D3 dispatcher: filtrsiz count() — rad', () => assertFails(count(as(DISPATCHER))));
+  await ok('D4 dispatcher: oddiy lenta (type == work && active) — hammaga ochiq, o\'zgarmadi',
+      () => ads(as(DISPATCHER)).where('type', '==', 'work').where('status', '==', 'active').get());
 
   // ════ B. Teshik — rad etilishi SHART ══════════════════════════════════
   await no('B1 kirmagan: filtrsiz ads.get()', () => ads(unauth()).get());

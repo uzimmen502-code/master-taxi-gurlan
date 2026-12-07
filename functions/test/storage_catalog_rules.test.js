@@ -29,6 +29,10 @@ const [ST_HOST, ST_PORT] = (process.env.FIREBASE_STORAGE_EMULATOR_HOST || '127.0
 const ADMIN = '998901112233';
 const FINANCE = '998901112244';
 const LEGACY_ADMIN = '998901112255'; // users ҳужжати 9 хонали id'да
+// Эга 2026-12-07 (диспетчер доираси «A» + «эски ҳужжат роли» тешиги):
+const DISPATCHER = '998901112266'; // канон ҳужжатда dispatcher — каталог йўқ
+const LEGACY_DISP = '998901112277'; // фақат 9 хонали ҳужжат, dispatcher — йўқ
+const BYPASS = '998901112288'; // канон ҳужжатда user, эски 9 хонали ҳужжатда admin — йўқ
 const USER = '998905556677';
 
 const results = [];
@@ -56,7 +60,11 @@ async function main() {
     const db = ctx.firestore();
     await db.collection('users').doc(ADMIN).set({ role: 'admin' });
     await db.collection('users').doc(FINANCE).set({ role: 'finance' });
-    await db.collection('users').doc(LEGACY_ADMIN.slice(3)).set({ role: 'dispatcher' });
+    await db.collection('users').doc(LEGACY_ADMIN.slice(3)).set({ role: 'admin' });
+    await db.collection('users').doc(DISPATCHER).set({ role: 'dispatcher' });
+    await db.collection('users').doc(LEGACY_DISP.slice(3)).set({ role: 'dispatcher' });
+    await db.collection('users').doc(BYPASS).set({ role: 'user' });
+    await db.collection('users').doc(BYPASS.slice(3)).set({ role: 'admin' });
     await db.collection('users').doc(USER).set({ role: 'user' });
     await ctx.storage().ref('bread_images/seed.png').put(new Uint8Array([1, 2, 3]), { contentType: 'image/png' });
   });
@@ -82,8 +90,14 @@ async function main() {
     assertSucceeds(as(ADMIN).ref('food_images/old.png').delete()));
   await check('bread_images: finance ham yuklaydi (narx/katalog roli)', () =>
     assertSucceeds(put(as(FINANCE), 'bread_images/f.png')));
-  await check('bread_images: eski 9 xonali users hujjatidagi dispatcher', () =>
+  await check('bread_images: eski 9 xonali users hujjatidagi admin (kanon hujjat yo\'q) — orqaga moslik', () =>
     assertSucceeds(put(as(LEGACY_ADMIN), 'bread_images/l.png')));
+  await check('bread_images: dispatcher — rad (ega 2026-12-07, variant A)', () =>
+    assertFails(put(as(DISPATCHER), 'bread_images/d.png')));
+  await check('bread_images: eski 9 xonali hujjatdagi dispatcher — rad', () =>
+    assertFails(put(as(LEGACY_DISP), 'bread_images/d9.png')));
+  await check('bread_images: kanon hujjatda user + eski hujjatda admin — rad (eski hujjat roli teshigi yopildi)', () =>
+    assertFails(put(as(BYPASS), 'bread_images/b.png')));
   await check('bread_images: oddiy foydalanuvchi — rad', () =>
     assertFails(put(as(USER), 'bread_images/u.png')));
   await check('bread_images: kirmagan — rad', () =>

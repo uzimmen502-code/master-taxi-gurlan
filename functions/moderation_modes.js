@@ -30,13 +30,14 @@ const SETTINGS_DOC_ID = 'app';
 const ADMIN_AUDIT = 'admin_audit';
 const AUDIT_KIND = 'moderation_mode_set';
 
-const PANEL_ROLES = Object.freeze(['admin', 'superadmin', 'dispatcher']);
+// Ega 2026-12-07 (variant A): dispatcher moderatsiya rejimiga tegmaydi — PANEL_ROLES = admin/superadmin.
+const PANEL_ROLES = Object.freeze(['admin', 'superadmin']);
 const ADMIN_ROLES = Object.freeze(['admin', 'superadmin']);
 
 /**
- * Rejim → maydon. `roles` — HOZIRGI kim yoqib/o'chira olishi (o'zgartirilmadi):
- *  - dating/market/jobs — eski `assertAdmin` (admin, superadmin, dispatcher);
- *  - tv, shopItem, wholesaleProduct, wholesaleSeller, realty — eski rules `isAdmin()` (admin, superadmin, dispatcher);
+ * Rejim → maydon. `roles` — HOZIRGI kim yoqib/o'chira olishi:
+ *  - dating/market/jobs — `assertAdmin` (admin, superadmin; 2026-12-07 dan dispatcher EMAS);
+ *  - tv, shopItem, wholesaleProduct, wholesaleSeller, realty — rules `isAdmin()` (admin, superadmin);
  *  - producerVerify — `factories.js` ADMIN_ROLES; supermarketPartner — `supermarket.js` ADMIN_ROLES.
  */
 const MODERATION_MODES = Object.freeze({

@@ -18,8 +18,14 @@
 
 const { callerIdFrom, candidateIdsFor } = require('../core/ids');
 
-/** Админ ҳисобланадиган роллар — `assertAdmin` билан бир хил. */
-const ADMIN_ROLES = new Set(['admin', 'superadmin', 'dispatcher']);
+/**
+ * Админ ҳисобланадиган роллар — `functions/index.js` `assertAdmin` билан бир хил.
+ * dispatcher ЭМАС (эга 2026-12-07, диспетчер доираси «A»: фақат буюртма ва курьер).
+ */
+const ADMIN_ROLES = new Set(['admin', 'superadmin']);
+
+/** Курьер амаллари (курьер capability, курьер тасдиқлаш режими) — + dispatcher (эга 2026-12-07, вариант A). */
+const OPS_ROLES = new Set(['admin', 'superadmin', 'dispatcher']);
 
 function fail(code, message) {
   const e = new Error(message);
@@ -47,29 +53,40 @@ async function assertRole(db, context, roles) {
     throw fail('unauthenticated', 'Telefon bilan kirish talab qilinadi');
   }
 
-  // 9 ва 12 хонали иккита шакл — эски ҳужжатлар учун (strangler).
+  // 9 ва 12 хонали иккита шакл — эски ҳужжатлар учун (strangler). Рол — БИРИНЧИ мавжуд ҳужжатдан
+  // (канон 998… олдин; `functions/index.js` `findUserDocByPhone` билан бир хил). Аввал иккала ҳужжат ҳам
+  // қаралиб, исталганидаги рол қабул қилинарди: канон ҳужжатда `user` бўлса ҳам эски 9 хонали ҳужжатда
+  // қолиб кетган `admin` ҳуқуқ берарди (эга 2026-12-07, «эски ҳужжат роли» тешиги).
   for (const id of candidateIdsFor(callerId)) {
+    let snap;
     try {
-      const snap = await db.collection('users').doc(id).get();
-      if (!snap.exists) continue;
-      const role = (snap.data() || {}).role || 'user';
-      if (roles.has(role)) return callerId;
+      snap = await db.collection('users').doc(id).get();
     } catch (e) {
       console.error(`rol o'qilmadi (${id}): ${e.message}`);
+      break; // o'qilmadi — keyingi (eski) hujjatga o'tib rol izlamaymiz
     }
+    if (!snap.exists) continue;
+    const role = (snap.data() || {}).role || 'user';
+    if (roles.has(role)) return callerId;
+    break;
   }
 
   throw fail('permission-denied', 'Ruxsat yo\'q');
 }
 
-/** Чақирувчи админми (admin / superadmin / dispatcher). */
+/** Чақирувчи админми (admin / superadmin; dispatcher ЭМАС — 2026-12-07). */
 function assertAnalyticsAdmin(db, context) {
   return assertRole(db, context, ADMIN_ROLES);
 }
 
+/** Курьер амали: admin / superadmin / dispatcher (эга 2026-12-07, вариант A). */
+function assertOpsAdmin(db, context) {
+  return assertRole(db, context, OPS_ROLES);
+}
+
 /**
  * ЯДРО КАЛИТИНИ ЎЗГАРТИРУВЧИ рол: фақат admin / superadmin.
- * `dispatcher` ўқиши мумкин, лекин ҳудудни ёқиш/ўчириш — муҳим амал (41-банд).
+ * Ҳудудни ёқиш/ўчириш — муҳим амал (41-банд). (2026-12-07 дан dispatcher ўқий ҳам олмайди — вариант A.)
  */
 const CORE_CONFIG_WRITE_ROLES = new Set(['admin', 'superadmin']);
 function assertCoreConfigAdmin(db, context) {
@@ -82,5 +99,6 @@ function assertStrictAdmin(db, context) {
 }
 
 module.exports = {
-  ADMIN_ROLES, CORE_CONFIG_WRITE_ROLES, STRICT_ADMIN_ROLES, assertAnalyticsAdmin, assertCoreConfigAdmin, assertStrictAdmin,
+  ADMIN_ROLES, OPS_ROLES, CORE_CONFIG_WRITE_ROLES, STRICT_ADMIN_ROLES,
+  assertAnalyticsAdmin, assertOpsAdmin, assertCoreConfigAdmin, assertStrictAdmin,
 };

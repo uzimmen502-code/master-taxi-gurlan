@@ -7,7 +7,7 @@
  *   M2  realty: maydon yo'q = AVTO; AVTO bosilsa — noop; QO'LDA → false yoziladi
  *   M3  iste'fodagi (deviceBinding, restaurant) — MODE_RETIRED, hech narsa yozilmaydi
  *   M4  noma'lum rejim / enabled bool emas — diagnostik kod
- *   M5  rol: oddiy user — rad; dispatcher — panel rejimlari OK, producerVerify/supermarketPartner — rad
+ *   M5  rol: oddiy user — rad; dispatcher — rad (ega 2026-12-07, variant A); admin — panel rejimlari OK
  *   M6  eski callable'lar (dating/market/jobs/producer/supermarketPartner) — o'sha maydon + audit kind moderation_mode_set
  *   M7  adminGetModerationModes — samarali qiymatlar
  *   M8  o'quvchilar: submitJobAd (jobs) va realty yaratish yagona qoida bilan ishlaydi (eski xatti-harakat)
@@ -104,10 +104,11 @@ async function main() {
   });
 
   await seed({});
-  await check('M5 rol: user — rad; dispatcher — tv OK, producerVerify/supermarketPartner — rad', async () => {
+  await check('M5 rol: user — rad; dispatcher — rad (ega 2026-12-07, variant A); admin — tv OK', async () => {
     await expectCode(call('adminSetModerationMode', { mode: 'tv', enabled: true }, USER), 'PERMISSION_DENIED');
     await expectCode(fns.adminSetModerationMode.run({ mode: 'tv', enabled: true }, {}), 'UNAUTHENTICATED');
-    assert.strictEqual((await call('adminSetModerationMode', { mode: 'tv', enabled: true }, DISP)).changed, true);
+    await expectCode(call('adminSetModerationMode', { mode: 'tv', enabled: true }, DISP), 'PERMISSION_DENIED');
+    assert.strictEqual((await call('adminSetModerationMode', { mode: 'tv', enabled: true }, ADMIN)).changed, true);
     await expectCode(call('adminSetModerationMode', { mode: 'producerVerify', enabled: true }, DISP), 'PERMISSION_DENIED');
     await expectCode(call('adminSetModerationMode', { mode: 'supermarketPartner', enabled: true }, DISP), 'PERMISSION_DENIED');
     const a = await app();
@@ -140,8 +141,9 @@ async function main() {
   });
 
   await seed({ tvAutoApprove: true, realtyAutoApprove: false });
-  await check('M7 adminGetModerationModes — samarali qiymatlar; user — rad', async () => {
-    const r = await call('adminGetModerationModes', {}, DISP);
+  await check('M7 adminGetModerationModes — samarali qiymatlar; user va dispatcher — rad', async () => {
+    await expectCode(call('adminGetModerationModes', {}, DISP), 'PERMISSION_DENIED');
+    const r = await call('adminGetModerationModes', {}, ADMIN);
     const by = Object.fromEntries(r.modes.map((m) => [m.mode, m]));
     assert.deepStrictEqual([by.tv.enabled, by.realty.enabled, by.jobs.enabled, by.realty.defaultOn],
       [true, false, false, true]);

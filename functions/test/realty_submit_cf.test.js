@@ -322,7 +322,7 @@ const unlocks = async (phone) => ((await db.doc(`users/${phone}`).get()).data() 
   await resetAdmin();
   await check('C3 оддий фойдаланувчи ва диспетчер сақлай олмайди; ҳеч нарса ёзилмайди', async () => {
     await rejects(call('adminSetRealtyCounts', countsInput({ adminPhone: A }), A), 'Admin only');
-    await rejects(call('adminSetRealtyCounts', countsInput({ adminPhone: DISPATCHER }), DISPATCHER), 'admin_only');
+    await rejects(call('adminSetRealtyCounts', countsInput({ adminPhone: DISPATCHER }), DISPATCHER), 'Admin only'); // 2026-12-07: assertAdmin o'zi rad etadi (variant A)
     assert.strictEqual((await auditsOf()).length, 0);
     assert.ok(!(await db.doc('settings/app').get()).exists || !('realtyFreeLimit' in (await db.doc('settings/app').get()).data()));
   });

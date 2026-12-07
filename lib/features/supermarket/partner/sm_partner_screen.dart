@@ -1,25 +1,20 @@
-import 'dart:math';
-
 import 'package:cloud_functions/cloud_functions.dart' show FirebaseFunctionsException;
-import 'package:file_picker/file_picker.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:flutter/foundation.dart' show Uint8List;
 import 'package:flutter/material.dart';
-import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../chat/screens/chat_screen.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
-import '../../../core/utils/formatters.dart';
-import '../../admin_web/services/admin_supermarket_service.dart' show SmImportPreview, SmImportResult, kSmImportMaxBytes;
-import '../../bulk_images/bulk_images_screen.dart';
-import '../../bulk_images/bulk_images_service.dart' show BulkImagesScope;
+import '../../../core/theme/ava_tokens.dart';
+import '../../../core/utils/formatters.dart' show phoneDigits;
 import '../../wholesale/services/wholesale_storage_service.dart';
+import 'sm_partner_cabinet.dart';
+import 'sm_partner_import_screen.dart';
 import 'sm_partner_orders_screen.dart';
 import 'sm_partner_registration.dart';
 import '../data/supermarket_repository.dart';
-import '../domain/sm_import_errors.dart';
 import '../domain/sm_offer.dart';
 import '../domain/sm_taxonomy.dart';
 import '../domain/sm_variety.dart';
@@ -74,8 +69,9 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
   bool _loading = true;
   bool _busy = false;
   String? _error;
-  SmImportPreview? _preview;
-  SmImportResult? _result;
+
+  /// Рўйхат фильтри (эга 2026-12-07 кабинет дизайни); `null` — барчаси.
+  SmpOfferState? _filter;
 
   // «Гуруч — деҳқондан тўғридан-тўғри: оммавий оферта» карточкаси кабинетдан олиб ташланди (эга 2026-12-07);
   // офертани юклаш ҳам йўқ. Деҳқон шартномаси — админ «Деҳқонлар (гуруч)» табида (adminUpsertSmFarmerContract).
@@ -146,16 +142,7 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
     }
   }
 
-  String _err(Object e) {
-    final lang = context.contentLang;
-    if (e is FirebaseFunctionsException && e.details is Map) {
-      final d = e.details as Map;
-      final m = d['messages'];
-      if (m is Map && m[lang] != null) return '${m[lang]}';
-      if ('${d['code']}' == 'PARTNER_NOT_APPROVED') return context.tr('smp_not_approved');
-    }
-    return context.tr('smp_err_generic');
-  }
+  String _err(Object e) => smpErrorText(context, e);
 
   Future<void> _run(Future<void> Function() job) async {
     if (_busy) return;
@@ -237,244 +224,149 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
     if (saved == true) await _load();
   }
 
-  Future<void> _template() => _run(() async {
-        final t = await _svc.importTemplate();
-        await Share.shareXFiles([
-          XFile.fromData(t.bytes, name: t.fileName, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
-        ], fileNameOverrides: [t.fileName]);
-      });
+  /// «Кўп маҳсулот қўшиш» (эга 2026-12-07): Excel шаблон → файл + текширув → расмлар — алоҳида 3 қадамли экран.
+  /// Маҳсулотлар ўзгарса — кабинет рўйхати шу заҳоти янгиланади.
+  Future<void> _openImport() => Navigator.push<void>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => SmPartnerImportScreen(
+            service: _svc,
+            pickFile: widget.pickFile,
+            bulkImagesScreen: widget.bulkImagesScreen,
+            onChanged: _load,
+          ),
+        ),
+      );
 
-  Future<void> _pickAndPreview() async {
-    final f = await (widget.pickFile ?? _systemPick)();
-    if (f == null || !mounted) return;
-    // Катта файл юборилмайди (callable 10 МБ чегарасидан ошса умумий хато чиқарди) — эга 2026-11-28: 7 МБ.
-    if (f.bytes.length > kSmImportMaxBytes) {
-      setState(() => _error = context.tr('wsimp_err_file_too_large'));
-      return;
-    }
-    final rid = 'smp${DateTime.now().microsecondsSinceEpoch}${Random().nextInt(1 << 20)}';
-    await _run(() async {
-      final p = await _svc.importPreview(fileName: f.name, bytes: f.bytes, clientRequestId: rid);
-      if (mounted) {
-        setState(() {
-          _preview = p;
-          _result = null;
-        });
-      }
-    });
-  }
-
-  Future<void> _confirm() => _run(() async {
-        final r = await _svc.importConfirm(_preview!.batchId);
-        if (!mounted) return;
-        setState(() {
-          _result = r;
-          if (!r.isPartial) _preview = null;
-        });
-        await _load();
-      });
-
-  Future<void> _openBulkImages() async {
-    final changed = await Navigator.push<bool>(
-      context,
-      MaterialPageRoute(builder: (_) => widget.bulkImagesScreen?.call() ?? const BulkImagesScreen(scope: BulkImagesScope.smPartner)),
-    );
-    if (changed == true) await _load();
-  }
-
-  static Future<({String name, Uint8List bytes})?> _systemPick() async {
-    final picked = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: const ['xlsx'], withData: true);
-    final f = picked?.files.single;
-    final bytes = f?.bytes;
-    if (f == null || bytes == null) return null;
-    return (name: f.name, bytes: bytes);
-  }
-
-  String _modLabel(String m) => context.tr(switch (m) {
-        'approved' => 'smp_mod_approved',
-        'rejected' => 'smp_mod_rejected',
-        _ => 'smp_mod_pending',
-      });
+  Widget _offerMenu(SmPartnerOffer o) => PopupMenuButton<String>(
+        key: ValueKey('smp_offer_menu_${o.sku}'),
+        enabled: !_busy,
+        onSelected: (v) => switch (v) {
+          'delete' => _delete(o),
+          'hide' => _setHidden(o, true),
+          'show' => _setHidden(o, false),
+          _ => _edit(o),
+        },
+        itemBuilder: (ctx) => [
+          PopupMenuItem(value: 'edit', child: Text(ctx.tr('smp_edit'))),
+          // Эга 2026-12-03: «Ҳолат» майдони ўрнига — яшириш/қайтариш шу менюда.
+          PopupMenuItem(
+            key: ValueKey('smp_offer_hide_${o.sku}'),
+            value: o.partnerStatus == 'hidden' ? 'show' : 'hide',
+            child: Text(ctx.tr(o.partnerStatus == 'hidden' ? 'smp_show' : 'smp_hide')),
+          ),
+          PopupMenuItem(
+            key: ValueKey('smp_offer_delete_${o.sku}'),
+            value: 'delete',
+            child: Text(ctx.tr('smp_delete'), style: TextStyle(color: ctx.ava.danger)),
+          ),
+        ],
+      );
 
   @override
   Widget build(BuildContext context) {
-    final lang = context.contentLang;
+    final active = _reg == null || _reg!.isActive;
+    final shown = _filter == null ? _offers : [for (final o in _offers) if (smpOfferState(o) == _filter) o];
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('smp_title'))),
-      floatingActionButton: _reg != null && !_reg!.isActive
+      backgroundColor: context.ava.bg,
+      appBar: AppBar(title: Text(context.tr(_reg != null && _reg!.isActive ? 'smpr_cabinet' : 'smp_title'))),
+      floatingActionButton: !active
           ? null
           : FloatingActionButton.extended(
-        key: const ValueKey('smp_add'),
-        onPressed: _busy || _loading ? null : () => _edit(),
-        icon: const Icon(Icons.add),
-        label: Text(context.tr('smp_add')),
-      ),
+              key: const ValueKey('smp_add'),
+              onPressed: _busy || _loading ? null : () => _edit(),
+              icon: const Icon(Icons.add),
+              label: Text(context.tr('smp_add'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+            ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : _reg != null && !_reg!.isActive
+          : !active
               ? (_ordersTotal > 0
                   ? ListView(padding: const EdgeInsets.all(12), children: [_ordersRow(context), _JoinCard(info: _reg!, onDone: _load)])
                   : _JoinCard(info: _reg!, onDone: _load))
               : RefreshIndicator(
-              onRefresh: _load,
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
-                children: [
-                  // Эга 2026-12-03: кириш матни олиб ташланди (тўлов «кейинроқ» деган эски ва нотўғри гап эди).
-                  if (_error != null)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Text(_error!, key: const ValueKey('smp_error'), style: const TextStyle(color: Colors.red)),
-                    ),
-                  if (_reg != null) _PartnerHeader(info: _reg!, taxonomy: _tx, onEdit: _editProfile),
-                  // Буюртмалар (эга 2026-12-03, 2-босқич): тайёрлаш ва «Тайёр» — ҳаммаси тайёр бўлса курьерга авто чиқади.
-                  if (_reg != null) _ordersRow(context),
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(context.tr('smp_import_title'), style: const TextStyle(fontWeight: FontWeight.w700)),
-                        Wrap(spacing: 8, children: [
-                          TextButton.icon(
-                            key: const ValueKey('smp_template'),
-                            onPressed: _busy ? null : _template,
-                            icon: const Icon(Icons.download),
-                            label: Text(context.tr('smp_import_template')),
-                          ),
-                          TextButton.icon(
-                            key: const ValueKey('smp_pick'),
-                            onPressed: _busy ? null : _pickAndPreview,
-                            icon: const Icon(Icons.upload_file),
-                            label: Text(context.tr('smp_import_pick')),
-                          ),
-                          // «Расмларни оммавий юклаш» (эга 2026-11-29): ўз таклифларига, SKU файл номи бўйича.
-                          TextButton.icon(
-                            key: const ValueKey('smp_bulk_images'),
-                            onPressed: _busy ? null : _openBulkImages,
-                            icon: const Icon(Icons.photo_library_outlined),
-                            label: Text(context.tr('bimg_entry')),
-                          ),
-                        ]),
-                        if (_preview != null) ...[
-                          Text(
-                            context
-                                .tr('smp_import_preview')
-                                .replaceAll('{create}', '${_preview!.create}')
-                                .replaceAll('{update}', '${_preview!.update}')
-                                .replaceAll('{errors}', '${_preview!.errors}'),
-                            key: const ValueKey('smp_preview'),
-                          ),
-                          for (final r in _preview!.errorRows.take(20))
-                            Text('#${r.row} ${r.key}: ${smImportErrorsText(r.errors, context.tr)}', style: const TextStyle(color: Colors.red, fontSize: 12)),
-                          if (_preview!.canConfirm)
-                            FilledButton(
-                              key: const ValueKey('smp_confirm'),
-                              onPressed: _busy ? null : _confirm,
-                              child: Text(context.tr('smp_import_confirm')),
-                            ),
-                        ],
-                        if (_result != null)
-                          Text(
-                            context
-                                .tr('smp_import_done')
-                                .replaceAll('{created}', '${_result!.created}')
-                                .replaceAll('{updated}', '${_result!.updated}')
-                                .replaceAll('{errors}', '${_result!.failed}'),
-                            key: const ValueKey('smp_result'),
-                          ),
-                      ]),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  if (_offers.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Text(context.tr('smp_empty'), key: const ValueKey('smp_empty'), textAlign: TextAlign.center),
-                    ),
-                  for (final o in _offers)
-                    Card(
-                      key: ValueKey('smp_offer_${o.sku}'),
-                      child: ListTile(
-                        title: Text(o.name),
-                        subtitle: Text([
-                          '${_tx.group(o.groupId)?.name(lang) ?? o.groupId} · ${formatMoney(o.price)} · ${o.stock ?? 0}',
-                          [_modLabel(o.moderation), if (o.partnerStatus == 'hidden') context.tr('smp_status_hidden')].join(' · '),
-                          if (o.moderation == 'rejected' && o.moderationReason.isNotEmpty) o.moderationReason,
-                          // Эга 2026-12-03: тугаган маҳсулотни кутаётган харидорлар — миқдорни киритса, уларга хабар боради.
-                          if (o.waitCount > 0) context.tr('smp_wait_count').replaceAll('{n}', '${o.waitCount}'),
-                        ].join('\n')),
-                        isThreeLine: true,
-                        // Эга 2026-12-03 «ўчириш қўш»: таҳрирлаш + ўчириш.
-                        trailing: PopupMenuButton<String>(
-                          key: ValueKey('smp_offer_menu_${o.sku}'),
-                          enabled: !_busy,
-                          onSelected: (v) => switch (v) {
-                            'delete' => _delete(o),
-                            'hide' => _setHidden(o, true),
-                            'show' => _setHidden(o, false),
-                            _ => _edit(o),
-                          },
-                          itemBuilder: (ctx) => [
-                            PopupMenuItem(value: 'edit', child: Text(ctx.tr('smp_edit'))),
-                            // Эга 2026-12-03: «Ҳолат» майдони ўрнига — яшириш/қайтариш шу менюда.
-                            PopupMenuItem(
-                              key: ValueKey('smp_offer_hide_${o.sku}'),
-                              value: o.partnerStatus == 'hidden' ? 'show' : 'hide',
-                              child: Text(ctx.tr(o.partnerStatus == 'hidden' ? 'smp_show' : 'smp_hide')),
-                            ),
-                            PopupMenuItem(
-                              key: ValueKey('smp_offer_delete_${o.sku}'),
-                              value: 'delete',
-                              child: Text(ctx.tr('smp_delete'), style: const TextStyle(color: Colors.red)),
-                            ),
-                          ],
+                  onRefresh: _load,
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 104),
+                    children: [
+                      // Эга 2026-12-03: кириш матни олиб ташланди (тўлов «кейинроқ» деган эски ва нотўғри гап эди).
+                      if (_error != null)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Text(_error!, key: const ValueKey('smp_error'), style: TextStyle(color: context.ava.danger)),
                         ),
-                        onTap: _busy ? null : () => _edit(o),
-                      ),
-                    ),
-                  // Ҳамкорликни тугатиш (эга 2026-12-03, оферта 9-банд): бажарилмаган буюртма бўлса — сервер рад этади.
-                  if (_reg != null) ...[
-                    const SizedBox(height: 24),
-                    Center(
-                      child: TextButton.icon(
-                        key: const ValueKey('smp_leave'),
-                        onPressed: _busy ? null : _leave,
-                        icon: const Icon(Icons.logout, color: Colors.red),
-                        label: Text(context.tr('smpr_leave'), style: const TextStyle(color: Colors.red)),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
+                      if (_reg != null) _PartnerHeader(info: _reg!, taxonomy: _tx, onEdit: _editProfile),
+                      // Эга 2026-12-07 (кабинет дизайни): Сотувда / Текширувда / Тугаган — босилса фильтр.
+                      SmpStatsRow(offers: _offers, filter: _filter, onFilter: (f) => setState(() => _filter = f)),
+                      // Буюртмалар (эга 2026-12-03, 2-босқич): тайёрлаш ва «Тайёр» — ҳаммаси тайёр бўлса курьерга авто чиқади.
+                      if (_reg != null) _ordersRow(context),
+                      SmpListHeader(total: _offers.length, filter: _filter, onFilter: (f) => setState(() => _filter = f)),
+                      if (_offers.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Text(context.tr('smp_empty'), key: const ValueKey('smp_empty'), textAlign: TextAlign.center),
+                        )
+                      else if (shown.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.all(20),
+                          child: Text(context.tr('smp_filter_empty'), key: const ValueKey('smp_filter_empty'), textAlign: TextAlign.center),
+                        ),
+                      // Эга 2026-12-03 «ўчириш қўш»: таҳрирлаш + ўчириш (менюда).
+                      for (final o in shown)
+                        SmpOfferTile(offer: o, taxonomy: _tx, menu: _offerMenu(o), onTap: _busy ? null : () => _edit(o)),
+                      const SizedBox(height: 6),
+                      // Excel — пастда битта ихчам қатор (эга 2026-12-07: асосий амал — «+ Маҳсулот қўшиш»).
+                      SmpBulkRow(onTap: _busy ? null : _openImport),
+                      // Ҳамкорликни тугатиш (эга 2026-12-03, оферта 9-банд): бажарилмаган буюртма бўлса — сервер рад этади.
+                      if (_reg != null) ...[
+                        const SizedBox(height: 24),
+                        Center(
+                          child: TextButton.icon(
+                            key: const ValueKey('smp_leave'),
+                            onPressed: _busy ? null : _leave,
+                            icon: Icon(Icons.logout, color: context.ava.danger),
+                            label: Text(context.tr('smpr_leave'), style: TextStyle(color: context.ava.danger)),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
     );
   }
 
   // Эга 2026-12-03 аудит «тузат»: фаол бўлмаган ҳамкор кабинетида ҳам шу қатор.
-  Widget _ordersRow(BuildContext context) => Card(
-                      child: ListTile(
-                        key: const ValueKey('smp_orders_row'),
-                        dense: true,
-                        leading: const Icon(Icons.receipt_long_outlined),
-                        title: Text(context.tr('smpo_title'), style: const TextStyle(fontWeight: FontWeight.w700)),
-                        subtitle: Text(context.tr(_pendingOrders > 0 ? 'smpo_row_pending' : 'smpo_row_none')
-                            .replaceAll('{n}', '$_pendingOrders')),
-                        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                          if (_pendingOrders > 0)
-                            Container(
-                              key: const ValueKey('smp_orders_badge'),
-                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                              decoration: BoxDecoration(color: Colors.orange.shade700, borderRadius: BorderRadius.circular(10)),
-                              child: Text('$_pendingOrders', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
-                            ),
-                          const Icon(Icons.chevron_right),
-                        ]),
-                        onTap: () async {
-                          await Navigator.push(context, MaterialPageRoute(builder: (_) => SmPartnerOrdersScreen(service: _svc)));
-                          if (mounted) await _load();
-                        },
-                      ),
-                    );
+  // Эга 2026-12-07 (кабинет дизайни): алоҳида карточка — белги, сарлавҳа, ҳолат, нишон.
+  Widget _ordersRow(BuildContext context) {
+    final c = context.ava;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: c.line)),
+      child: ListTile(
+        key: const ValueKey('smp_orders_row'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        contentPadding: const EdgeInsets.fromLTRB(14, 4, 8, 4),
+        leading: Icon(Icons.receipt_long_outlined, color: c.ink2, size: 28),
+        title: Text(context.tr('smpo_title'), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: c.ink)),
+        subtitle: Text(context.tr(_pendingOrders > 0 ? 'smpo_row_pending' : 'smpo_row_none').replaceAll('{n}', '$_pendingOrders'),
+            style: TextStyle(fontSize: 14, color: c.ink2)),
+        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+          if (_pendingOrders > 0)
+            Container(
+              key: const ValueKey('smp_orders_badge'),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(color: Colors.orange.shade700, borderRadius: BorderRadius.circular(12)),
+              child: Text('$_pendingOrders', style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700)),
+            ),
+          Icon(Icons.chevron_right, color: c.ink3),
+        ]),
+        onTap: () async {
+          await Navigator.push(context, MaterialPageRoute(builder: (_) => SmPartnerOrdersScreen(service: _svc)));
+          if (mounted) await _load();
+        },
+      ),
+    );
+  }
 
   Future<bool> _confirm2(String titleKey, String bodyKey, String okKey) async =>
       await showDialog<bool>(
@@ -1338,34 +1230,34 @@ class _PartnerHeader extends StatelessWidget {
                 for (final x in ranges)
                   '${localizedName(taxonomy.departments.firstWhere((d) => d.id == x.$1).names, lang, fallback: context.tr('sm_dept_${x.$1}'))} ${pctRange(x)}',
               ].join(', ');
-    return Card(
+    final c = context.ava;
+    // Эга 2026-12-07 (кабинет дизайни): белги, ном, мақом · йўналишлар, «Таҳрир»; ставка/СТИР/ёпиқ ҳудуд — аввалгидек.
+    return Container(
       key: const ValueKey('smp_partner_header'),
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: c.line)),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
+        padding: const EdgeInsets.fromLTRB(14, 12, 4, 12),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            Expanded(child: Text('${p['companyName'] ?? ''}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15))),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              decoration: BoxDecoration(color: Colors.green.shade50, borderRadius: BorderRadius.circular(10)),
-              child: Text(context.tr('smpr_state_active'), style: TextStyle(color: Colors.green.shade800, fontSize: 11.5, fontWeight: FontWeight.w700)),
+            CircleAvatar(radius: 24, backgroundColor: c.brandSoft, child: Icon(Icons.storefront_rounded, color: c.brandText, size: 26)),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('${p['companyName'] ?? ''}', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: c.ink)),
+                const SizedBox(height: 2),
+                Text(
+                  [context.tr('smpr_legal_${p['legalStatus'] ?? ''}'), ...dirNames].join(' · '),
+                  style: TextStyle(color: c.ink2, fontSize: 14),
+                ),
+              ]),
             ),
-            // Таҳрир — ихчам белги (эга 2026-12-03 «ихчамлаштирилсин»).
-            IconButton(
+            TextButton(
               key: const ValueKey('smp_edit_profile'),
-              tooltip: context.tr('smpr_edit'),
-              visualDensity: VisualDensity.compact,
               onPressed: onEdit,
-              icon: const Icon(Icons.edit_outlined, size: 18),
+              child: Text(context.tr('smp_edit_short'), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
             ),
           ]),
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: Text(
-              [context.tr('smpr_legal_${p['legalStatus'] ?? ''}'), ...dirNames].join(' · '),
-              style: TextStyle(color: Colors.grey.shade700, fontSize: 12.5),
-            ),
-          ),
           if (rate.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 2),

@@ -291,6 +291,9 @@ void main() {
       )));
       await tester.pumpAndSettle();
       expect(svc.loads, 1);
+      // Эга 2026-12-07: «Кўп маҳсулот қўшиш» экрани (3-қадам — расмлар).
+      await tester.tap(find.byKey(const ValueKey('smp_bulk_row')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('smp_bulk_images')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('fake-bulk-done')));

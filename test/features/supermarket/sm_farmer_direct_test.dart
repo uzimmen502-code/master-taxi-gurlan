@@ -12,12 +12,14 @@ import 'package:ava_gurlan/features/supermarket/screens/sm_group_screen.dart';
 import 'package:ava_gurlan/features/supermarket/screens/supermarket_home_screen.dart';
 import 'package:ava_gurlan/features/supermarket/supermarket_controller.dart';
 import 'package:ava_gurlan/features/supermarket/widgets/sm_farmer_offer_card.dart';
+import 'package:ava_gurlan/features/supermarket/widgets/sm_showcase_widgets.dart' show SmShowcaseOfferCard;
 import 'package:ava_gurlan/models/order_model.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../restaurants/restaurants_l10n_harness.dart';
 import 'sm_fixture.dart';
 
 /// «Гуруч — деҳқондан тўғридан-тўғри» (эга 2026-11-29) — клиент: модел, тартиб, дарвоза, аралаш сават, 10 %, экран.
@@ -79,6 +81,19 @@ SmOffer _rice(String id,
       if (special != null) 'smSpecial': special,
     });
 
+/// Шартномасиз ҳамкор гуручи (эга 2026-12-07: оддий маҳсулот) — smSeller йўқ, деҳқон қўшимчаларисиз.
+SmOffer _plainRice(String id) => SmOffer.fromMap(id, {
+      'name': 'Гуруч $id',
+      'smGroupId': 'rice',
+      'smVariety': {'id': 'lazer', 'names': n('Лазер')},
+      'unit': 'kg',
+      'qtyStep': 1,
+      'smStatus': 'active',
+      'price': 15000,
+      'stock': 100,
+      'smPartnerKey': 'k7',
+    });
+
 final _flour = SmOffer.fromMap('flour1', {
   'name': 'Ун',
   'smGroupId': 'flour',
@@ -112,6 +127,9 @@ SupermarketController _ctl({SmAccess access = _accessOn, SmCart? cart}) {
 }
 
 Finder _k(String k) => find.byKey(ValueKey(k));
+
+List<String> _showcaseIds(WidgetTester t) =>
+    t.widgetList<SmShowcaseOfferCard>(find.byType(SmShowcaseOfferCard)).map((w) => w.offer.id).toList();
 
 void main() {
   setUp(() {
@@ -150,10 +168,40 @@ void main() {
   });
 
   group('контроллер', () {
-    test('дарвоза ёпиқ — деҳқон гуруҳидаги ҳамкор таклифлари каталогда йўқ; очиқ — бор', () {
-      expect(_ctl(access: _accessOff).offersByGroup['rice'], isNull);
+    test('дарвоза ёпиқ — шартномали деҳқон таклифлари каталогда йўқ, шартномасиз гуруч (эга 2026-12-07) — бор; очиқ — ҳаммаси', () {
+      expect(_ctl(access: _accessOff).offersByGroup['rice']!.map((o) => o.id).toList(), ['r_nocontract']);
       expect(_ctl().offersByGroup['rice']!.length, 6);
       expect(_ctl(access: _accessOff).offersByGroup['flour']!.length, 1, reason: 'оддий гуруҳ ўзгармайди');
+    });
+
+    test('эга 2026-12-07 «гуруч ҳам оддий маҳсулот»: шартномасиз / муддати ўтган гуруч — деҳқон таклифи ЭМАС', () {
+      final c = _ctl();
+      expect(c.isFarmerOffer(c.offers['r_cheap']), true);
+      expect(c.isFarmerOffer(c.offers['r_nocontract']), false);
+      expect(c.isFarmerOffer(c.offers['flour1']), false);
+      // Чегара: шартнома муддати кеча тугаган — оддий.
+      final yesterday = smTashkentDateKey(DateTime.now().subtract(const Duration(days: 1)));
+      final exp = SupermarketController(api: FakeSupermarketApi(access: _accessOn))
+        ..setCatalogForTest(_tx, [_rice('r_old', until: yesterday)], access: _accessOn);
+      expect(exp.isFarmerOffer(exp.offers['r_old']), false);
+      expect(exp.hasFarmerOffers('rice'), false);
+      expect(c.hasFarmerOffers('rice'), true);
+    });
+
+    test('эга 2026-12-07: шартномасиз гуруч — ОДДИЙ бўлак (мавжуд 2 %), нарх кафолати йўқ', () {
+      final c = _ctl(cart: SmCart.empty.add('r_nocontract', 2000).add('r_cheap', 2000));
+      final parts = c.cartParts;
+      expect(parts.map((p) => p.key).toList(), ['', 'farmer']);
+      expect(parts[0].cart.lines.map((l) => l.productId).toList(), ['r_nocontract']);
+      expect([parts[0].feePercent, parts[1].feePercent], [2, 10]);
+      // r_nocontract 2 × 14 000 = 28 000 → 2 % = 560; r_cheap 2 × 17 000 = 34 000 → 10 % = 3 400.
+      expect(c.totals.feeEstimate, 3960);
+      final now = DateTime.now();
+      final h = c.honoredFarmerPrices({
+        'r_nocontract': (was: 14000, now: 15000),
+        'r_cheap': (was: 17000, now: 18000),
+      }, now: now);
+      expect(h.containsKey('r_nocontract'), false, reason: 'оддий қатор — сервер эски нархни қабул қилмайди');
     });
 
     test('ҳақ бўлаклари (эга: сават бўлинмайди): оддий қаторлар + БАРЧА деҳқон қаторлари бирга (сервер computeCharge кўзгуси)', () {
@@ -257,12 +305,31 @@ void main() {
       ]);
       expect(c.cart.isEmpty, true);
     });
-    testWidgets('дарвоза ёпиқ — оддий гуруҳ экрани (деҳқон карточкаси йўқ)', (t) async {
-      final c = _ctl(access: _accessOff);
-      await t.pumpWidget(MaterialApp(home: SmGroupScreen(controller: c, group: _tx.group('rice')!)));
+    testWidgets('дарвоза ёпиқ — оддий гуруҳ экрани (деҳқон карточкаси йўқ); шартномасиз гуруч сотувда (эга 2026-12-07)', (t) async {
+      await tall(t);
+      // Витрина карточкаси тест шрифтида (Ahem) деҳқон қўшимчалари билан сиғмайди — оддий шаклдаги гуруч.
+      final c = SupermarketController(api: FakeSupermarketApi(access: _accessOff))
+        ..setCatalogForTest(_tx, [_rice('r_cheap'), _plainRice('r_nocontract')], access: _accessOff);
+      await t.pumpWidget(l10nApp(home: SmGroupScreen(controller: c, group: _tx.group('rice')!)));
       await t.pumpAndSettle();
       expect(find.byType(SmFarmerOfferCard), findsNothing);
-      expect(_k('sm_group_soon'), findsOneWidget);
+      expect(_k('sm_group_soon'), findsNothing);
+      expect(_showcaseIds(t), ['r_nocontract'], reason: 'шартномали деҳқонлар — бўлим ёпиқ');
+    });
+
+    testWidgets('эга 2026-12-07: бўлим очиқ, лекин шартномали деҳқон йўқ — оддий гуруҳ экрани, «деҳқондан» сарлавҳа/изоҳ/ёзуви йўқ', (t) async {
+      await tall(t);
+      final c = SupermarketController(api: FakeSupermarketApi(access: _accessOn))
+        ..setCatalogForTest(_tx, [_plainRice('r_plain'), _flour], access: _accessOn);
+      final d = JsonL10nDelegate();
+      await t.pumpWidget(l10nApp(delegate: d, home: SmGroupScreen(controller: c, group: _tx.group('rice')!)));
+      await t.pumpAndSettle();
+      expect(find.textContaining(d.tr('sm_farmer_row_caption')), findsNothing);
+      expect(_k('sm_farmer_group_note'), findsNothing);
+      expect(find.byType(SmFarmerOfferCard), findsNothing);
+      expect(_showcaseIds(t), ['r_plain']);
+      await t.pumpWidget(l10nApp(home: Scaffold(body: SmGroupRow(controller: c, group: _tx.group('rice')!, lang: 'uz_Cyrl'))));
+      expect(_k('sm_farmer_row_rice'), findsNothing);
     });
 
     testWidgets('категория қатори: «Деҳқондан тўғридан-тўғри» изоҳи фақат очиқ бўлганда', (t) async {

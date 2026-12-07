@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:ava_gurlan/features/admin_web/services/admin_supermarket_service.dart' show SmImportPreview, SmImportResult, kSmImportMaxBytes;
 import 'package:ava_gurlan/features/supermarket/domain/sm_offer.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_taxonomy.dart';
+import 'package:ava_gurlan/features/supermarket/partner/sm_partner_cabinet.dart';
 import 'package:ava_gurlan/features/supermarket/partner/sm_partner_registration.dart' show SmPartnerRegInfo;
 import 'package:ava_gurlan/features/supermarket/partner/sm_partner_screen.dart';
 import 'package:ava_gurlan/features/supermarket/partner/sm_partner_service.dart';
@@ -90,6 +91,21 @@ class _FarmPartner extends _FakePartner {
       'contract': null,
     });
   }
+}
+
+/// Кабинет `_load` сонини санайди (myOffers ҳар юклашда бир марта).
+class _CountingPartner extends _FakePartner {
+  _CountingPartner(this.onLoad);
+  final void Function() onLoad;
+
+  @override
+  Future<List<SmPartnerOffer>> myOffers() async {
+    onLoad();
+    return offers;
+  }
+
+  @override
+  Future<({List<SmPartnerOrder> orders, int pending})> myOrders() async => (orders: const <SmPartnerOrder>[], pending: 0);
 }
 
 void main() {
@@ -197,7 +213,11 @@ void main() {
     expect(svc.upserts.single.$2['price'], 6000);
     expect(svc.upserts.single.$2['smVariety'], {'id': 'qizil', 'names': {'uz_Cyrl': 'Қизил', 'uz_Latn': 'Qizil', 'ru': 'Қизил'}});
     expect(find.byKey(ValueKey('smp_offer_$sku')), findsOneWidget);
-    expect(find.textContaining(d.tr('smp_mod_pending')), findsOneWidget);
+    expect(find.byKey(ValueKey('smp_offer_state_${sku}_review')), findsOneWidget, reason: '«Текширувда» белгиси');
+    // Эга 2026-12-07: Excel — кабинет пастидаги ихчам қатор → алоҳида 3 қадамли экран.
+    expect(find.byKey(const ValueKey('smp_pick')), findsNothing);
+    await t.tap(find.byKey(const ValueKey('smp_bulk_row')));
+    await t.pumpAndSettle();
     await t.tap(find.byKey(const ValueKey('smp_pick')));
     await t.pumpAndSettle();
     expect(svc.previews, ['p.xlsx']);
@@ -221,7 +241,7 @@ void main() {
     expect(find.byKey(const ValueKey('smp_farm_card')), findsNothing);
     expect(find.text(d.tr('smp_farm_title')), findsNothing);
     expect(svc.farmCalls, 0, reason: 'partnerGetSmFarmerOffer кабинетда чақирилмайди');
-    expect(find.byKey(const ValueKey('smp_pick')), findsOneWidget, reason: 'Excel бўлими ўз жойида');
+    expect(find.byKey(const ValueKey('smp_bulk_row')), findsOneWidget, reason: 'Excel қатори ўз жойида (эга 2026-12-07: пастда)');
   });
 
   testWidgets('Excel: 7 МБ дан катта файл серверга юборилмайди (эга 2026-11-28), 7 МБ аниқ — юборилади', (t) async {
@@ -240,6 +260,8 @@ void main() {
     ));
     await t.pumpAndSettle();
     expect(kSmImportMaxBytes, 7 * 1024 * 1024);
+    await t.tap(find.byKey(const ValueKey('smp_bulk_row')));
+    await t.pumpAndSettle();
     await t.tap(find.byKey(const ValueKey('smp_pick')));
     await t.pumpAndSettle();
     expect(svc.previews, isEmpty);
@@ -248,6 +270,100 @@ void main() {
     await t.tap(find.byKey(const ValueKey('smp_pick')));
     await t.pumpAndSettle();
     expect(svc.previews, ['big.xlsx']);
+  });
+
+  // ── Кабинет қайта дизайни (эга 2026-12-07 «маъқул») ──
+  SmPartnerOffer po(String sku, {String mod = 'approved', String ps = 'active', String st = 'active', num? stock = 10, String unit = 'kg', String kind = ''}) =>
+      SmPartnerOffer.fromMap({
+        'productId': 'ps_k_$sku', 'sku': sku, 'name': 'Маҳсулот $sku', 'price': 18000, 'smGroupId': 'potato', 'stock': stock,
+        'smModeration': mod, 'smPartnerStatus': ps, 'smStatus': st, 'unit': unit, if (kind.isNotEmpty) 'packKind': kind,
+      });
+
+  test('ҳолат белгиси: сотувда / текширувда / тугаган / яширин / рад — тартиб ва чегаралар', () {
+    expect(smpOfferState(po('a')), SmpOfferState.onSale);
+    expect(smpOfferState(po('b', stock: 0)), SmpOfferState.out, reason: 'чегара: 0 — тугаган');
+    expect(smpOfferState(po('b2', stock: 0.5)), SmpOfferState.onSale, reason: 'чегара: 0,5 кг қолди — сотувда');
+    expect(smpOfferState(po('c', stock: null)), SmpOfferState.out, reason: 'миқдорсиз — сервер 0 деб ҳисоблайди');
+    expect(smpOfferState(po('d', st: 'out_of_stock')), SmpOfferState.out, reason: 'сервер автоматик «тугади»');
+    expect(smpOfferState(po('e', mod: 'pending', st: 'hidden')), SmpOfferState.review);
+    expect(smpOfferState(po('f', mod: 'pending', ps: 'hidden', st: 'hidden')), SmpOfferState.hidden, reason: 'ҳамкор яширгани устун');
+    expect(smpOfferState(po('g', mod: 'rejected', ps: 'hidden')), SmpOfferState.rejected, reason: 'рад — энг муҳими');
+    expect(smpOfferState(po('h', st: 'hidden')), SmpOfferState.hidden);
+    expect(SmPartnerOffer.fromMap(const {'sku': 'x'}).status, '', reason: 'эски жавоб — smStatus йўқ');
+  });
+
+  testWidgets('кабинет: ҳолатлар қатори санайди, босилса фильтр; «Барчаси»; расм + белги; Excel фақат пастдаги қатор', (t) async {
+    await t.binding.setSurfaceSize(const Size(800, 2400));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    final d = JsonL10nDelegate();
+    final svc = _FakePartner()
+      ..offers = [
+        po('s1'), po('s2', unit: 'pack', kind: 'bag'), po('r1', mod: 'pending', st: 'hidden'), po('o1', stock: 0), po('h1', ps: 'hidden', st: 'hidden'),
+      ];
+    await t.pumpWidget(l10nApp(delegate: d, home: SmPartnerScreen(service: svc, loadTaxonomy: () async => _tx)));
+    await t.pumpAndSettle();
+    Text txt(String k) => t.widget<Text>(find.byKey(ValueKey(k)));
+    expect([txt('smp_stat_on_sale_n').data, txt('smp_stat_review_n').data, txt('smp_stat_out_n').data], ['2', '1', '1']);
+    expect(txt('smp_products_title').data, d.tr('smp_products_title').replaceAll('{n}', '5'));
+    expect(find.byKey(const ValueKey('smp_offer_state_s1_onSale')), findsOneWidget);
+    expect(find.byKey(const ValueKey('smp_offer_state_h1_hidden')), findsOneWidget);
+    expect(find.byKey(const ValueKey('smp_offer_img_s1')), findsOneWidget, reason: 'расм ўрни (расмсиз — белги)');
+    expect(find.textContaining('/${d.tr('sm_pack_kind_bag')}'), findsOneWidget, reason: '«сўм/қоп»');
+    expect(find.textContaining(d.tr('smp_left').replaceAll('{n}', '10')), findsWidgets);
+    // Excel тугмалари кабинетда йўқ — фақат ихчам қатор.
+    for (final k in ['smp_template', 'smp_pick', 'smp_bulk_images']) {
+      expect(find.byKey(ValueKey(k)), findsNothing, reason: k);
+    }
+    expect(find.byKey(const ValueKey('smp_bulk_row')), findsOneWidget);
+    expect(find.byKey(const ValueKey('smp_add')), findsOneWidget);
+    // Фильтр: «Тугаган» плиткаси → фақат o1; қайта босилса — барчаси.
+    await t.tap(find.byKey(const ValueKey('smp_stat_out')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('smp_offer_o1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('smp_offer_s1')), findsNothing);
+    await t.tap(find.byKey(const ValueKey('smp_stat_out')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('smp_offer_s1')), findsOneWidget);
+    // Меню: «Рад этилди» — бўш → изоҳ; «Барчаси» — ҳаммаси.
+    await t.tap(find.byKey(const ValueKey('smp_filter')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('smp_filter_rejected')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('smp_filter_empty')), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('smp_filter')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('smp_filter_all')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('smp_offer_h1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('smp_filter_empty')), findsNothing);
+  });
+
+  testWidgets('Excel экрани: 3 қадам; тасдиқ — «N тасини юклаш», натижадан кейин кабинет янгиланади', (t) async {
+    await t.binding.setSurfaceSize(const Size(800, 2000));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    final d = JsonL10nDelegate();
+    var loads = 0;
+    final svc = _CountingPartner(() => loads++);
+    await t.pumpWidget(l10nApp(
+      delegate: d,
+      home: SmPartnerScreen(service: svc, loadTaxonomy: () async => _tx, pickFile: () async => (name: 'p.xlsx', bytes: Uint8List.fromList([1]))),
+    ));
+    await t.pumpAndSettle();
+    expect(loads, 1);
+    await t.tap(find.byKey(const ValueKey('smp_bulk_row')));
+    await t.pumpAndSettle();
+    for (final n in [1, 2, 3]) {
+      expect(find.byKey(ValueKey('smp_step_$n')), findsOneWidget);
+      expect(find.byKey(ValueKey('smp_step_${n}_todo')), findsOneWidget);
+    }
+    await t.tap(find.byKey(const ValueKey('smp_pick')));
+    await t.pumpAndSettle();
+    expect(find.text(d.tr('smp_import_confirm_n').replaceAll('{n}', '1')), findsOneWidget, reason: 'create 1 + update 0');
+    await t.tap(find.byKey(const ValueKey('smp_confirm')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('smp_result')), findsOneWidget);
+    expect(loads, 2, reason: 'импортдан кейин кабинет рўйхати янгиланди');
+    expect(find.byKey(const ValueKey('smp_step_2_todo')), findsOneWidget, reason: '1 та хато — қадам тугамаган');
   });
 
   test('smp_* ва sm_sample_badge калитлари 3 тилда; uz_Latn янги алифбода', () {

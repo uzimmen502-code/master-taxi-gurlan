@@ -50,7 +50,9 @@ class _SmGroupScreenState extends State<SmGroupScreen> {
     final lang = context.contentLang;
     final fd = c.access.farmerDirect;
     // «Гуруч — деҳқондан тўғридан-тўғри» (эга 2026-11-29): алоҳида бўлим эмас — шу гуруҳ ичида деҳқон таклифлари.
-    final farmerMode = fd.enabled && fd.isFarmerGroup(widget.group.id) && widget.replaceProductId == null;
+    // Эга 2026-12-07 («гуруч ҳам оддий маҳсулот»): шартномали деҳқон таклифи бўлмаса — оддий гуруҳ экрани.
+    final farmerMode =
+        fd.enabled && fd.isFarmerGroup(widget.group.id) && widget.replaceProductId == null && c.hasFarmerOffers(widget.group.id);
     if (farmerMode) return _farmerScaffold(context, lang);
     if (widget.replaceProductId == null) return _showcaseScaffold(context, lang);
     return Scaffold(
@@ -323,9 +325,8 @@ class _SmGroupScreenState extends State<SmGroupScreen> {
       body: ListenableBuilder(
         listenable: c,
         builder: (context, _) {
-          final today = smTashkentDateKey(DateTime.now());
           final all = c.offersByGroup[widget.group.id] ?? const <SmOffer>[];
-          final farm = all.where((o) => o.partnerKey.isNotEmpty && o.isContracted(today)).toList();
+          final farm = all.where((o) => c.isFarmerOffer(o)).toList();
           final others = all.where((o) => !farm.contains(o)).toList();
           final varieties = smVarieties(farm);
           final selected = varieties.any((v) => v.id == _variety) ? _variety : (varieties.isEmpty ? null : varieties.first.id);

@@ -25,6 +25,7 @@ const ADMIN = '998904000001';
 const DISP = '998904000002';
 const CUSTOMER = '998904000003';
 const BYPASS = '998904000004'; // канон: user, эски 9 хонали: admin
+const AUDITOR = '998904000006';
 const LEGACY_ONLY = '998904000005'; // фақат эски 9 хонали ҳужжат (admin)
 const ctxOf = (p) => ({ auth: { uid: `uid_${p}`, token: { phone_number: `+${p}` } } });
 
@@ -93,6 +94,11 @@ async function main() {
   });
   await check('X5 dispatcher: moy katalogi (narx) — rad', async () => {
     await denied(fns.adminUpsertOilCatalogItem.run({ item: { name: 'X', price: 1000 } }, ctxOf(DISP)), 'adminUpsertOilCatalogItem');
+  });
+  await check('X5b auditor: moy katalogiga yoza olmaydi (faqat ko\'radi, ega 2026-12-07) — rad', async () => {
+    await db.doc(`users/${AUDITOR}`).set({ role: 'auditor' });
+    await denied(fns.adminUpsertOilCatalogItem.run({ name: 'X', price: 1000 }, ctxOf(AUDITOR)), 'adminUpsertOilCatalogItem');
+    await denied(fns.adminDeleteOilCatalogItem.run({ id: 'x' }, ctxOf(AUDITOR)), 'adminDeleteOilCatalogItem');
   });
   await check('X6 admin — o\'zgarmadi: adminSetDatingAutoApprove ishlaydi', async () => {
     await fns.adminSetDatingAutoApprove.run({ enabled: false }, ctxOf(ADMIN));

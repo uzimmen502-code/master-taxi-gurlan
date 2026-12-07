@@ -6722,9 +6722,8 @@ async function assertOilCatalogEditor(operatorPhone, context) {
     throw new functions.https.HttpsError('permission-denied', 'User not found');
   }
   const role = (found.snap.data() || {}).role || 'user';
-  // Эга 2026-12-07 (диспетчер доираси «A»): dispatcher ЭМАС. finance/auditor — аввалгидек (бу вазифа доирасида
-  // ўзгартирилмади; auditor ёзиши SoD нуқтаи назаридан очиқ савол).
-  if (!['admin', 'superadmin', 'finance', 'auditor'].includes(role)) {
+  // Эга 2026-12-07: dispatcher ЭМАС (доира «A»); auditor ҳам ЭМАС — аудитор фақат кўради, ёзмайди (SoD, эга «ҳа»).
+  if (!['admin', 'superadmin', 'finance'].includes(role)) {
     throw new functions.https.HttpsError('permission-denied', 'Not allowed');
   }
   return found.docId;

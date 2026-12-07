@@ -34,6 +34,8 @@ const moduleGate = require('./module_gate');
 const moderationModes = require('./moderation_modes');
 // «AVA ҳамкори» (эга 2026-12-03): рўйхатдан ўтиш, оферта, воситачилик ҳақи ставкалари — соф қоидалар.
 const smPartners = require('./sm_partners');
+// «AVA устамаси» (эга 2026-12-07): харидор нархи = ҳамкор нархи + устама (сервер ҳисоблайди).
+const smMarkup = require('./sm_markup');
 // Топшириш коди (эга 2026-12-03) — соф ёрдамчилар.
 const smDeliveryCode = require('./sm_delivery_code');
 // Байрам саватчаси (эга 2026-11-26) — holiday.js бу модулни талаб қилади, шунинг учун кеч юкланади (айланма require йўқ).
@@ -934,6 +936,7 @@ function priceSupermarketOrder({ items, products, feeBp, weighHoldPercent, hold,
   const holdArg = hold !== undefined ? hold : weighHoldPercent;
   const lines = [];
   const partnerLines = [];
+  const markupLines = [];
   const stockOps = [];
   for (let i = 0; i < items.length; i += 1) {
     const { productId, qMilli } = items[i];
@@ -956,6 +959,9 @@ function priceSupermarketOrder({ items, products, feeBp, weighHoldPercent, hold,
     const weighed = d.weighed === true;
     const total = lineTotalOf(price, qMilli);
     if (total <= 0) return { ok: false, code: 'QTY_STEP_INVALID', details: { productId } };
+    // «AVA устамаси» (эга 2026-12-07): `price` — харидор нархи (applyMarkupToOffer'дан кейин); ҳамкор нархи — `_partnerPrice`.
+    // Устамасиз (эски чақирувлар/тестлар) — иккиси бир хил, натижа айнан эски.
+    const partnerPrice = Number.isInteger(d._partnerPrice) ? d._partnerPrice : price;
     const line = {
       productId,
       inventoryId: productId,
@@ -977,11 +983,15 @@ function priceSupermarketOrder({ items, products, feeBp, weighHoldPercent, hold,
     lines.push(line);
     stockOps.push({ productId, newStockMilli: available - qMilli });
     // Ҳамкор қатори (ички, мижозга кўрсатилмайди): калит + ҳамкор нархи — кейинги ҳисоб-китоб учун.
-    if (typeof d.smPartnerKey === 'string' && d.smPartnerKey) partnerLines.push({ productId, partnerKey: d.smPartnerKey, partnerPrice: price, qty: line.qty, total });
+    // Ҳамкор суммаси — ҲАМКОР нархидан (воситачилик ҳақи ва тўлов шундан; устама — AVA даромади, private/sm_markup).
+    if (typeof d.smPartnerKey === 'string' && d.smPartnerKey) {
+      partnerLines.push({ productId, partnerKey: d.smPartnerKey, partnerPrice, qty: line.qty, total: partnerPrice === price ? total : lineTotalOf(partnerPrice, qMilli) });
+    }
+    markupLines.push(smMarkup.markupLineOf(productId, d, price));
   }
   const c = computeCharge(lines, feeBp);
   return {
-    ok: true, lines, goods: c.goods, extras: c.extras, fee: c.fee, hold: c.target, stockOps, partnerLines,
+    ok: true, lines, goods: c.goods, extras: c.extras, fee: c.fee, hold: c.target, stockOps, partnerLines, markupLines,
     ...(c.feeFarmer != null ? { feeRegular: c.feeRegular, feeFarmer: c.feeFarmer, farmerGoods: c.farmerGoods } : {}),
   };
 }
@@ -1039,6 +1049,16 @@ const stepMilliOf = (l) => (stepOk(l && l.qtyStep) ? toMilli(l.qtyStep) : 1000);
 const bad = (code, details) => ({ ok: false, code, details: details || {} });
 
 /** Каталог таклифи алмаштиришга яроқлими (сотувда, нархи бор, stock > 0). */
+/**
+ * Харидорга КЎРСАТИЛАДИГАН нарх (эга 2026-12-07 «AVA устамаси»): таклифдаги `smBuyerPrice` (сервер ёзади), йўқ — `price`
+ * (эски таклиф / устамасиз). Фақат кўрсатиш/тахмин учун — буюртма нархи транзакцияда созламадан қайта ҳисобланади.
+ */
+const SM_MARKUP_PRIVATE_DOC = 'sm_markup'; // orders/{id}/private/sm_markup — устама нусхаси (фақат админ)
+function buyerPriceOf(d) {
+  const x = d || {};
+  return Number.isInteger(x.smBuyerPrice) && x.smBuyerPrice > 0 ? x.smBuyerPrice : x.price;
+}
+
 function offerSellable(d) {
   if (!d || !d.smGroupId || d.smStatus !== 'active') return false;
   if (!Number.isInteger(d.price) || d.price <= 0) return false;
@@ -1050,7 +1070,7 @@ function offerSellable(d) {
 function substituteView(offerId, d) {
   const unit = UNITS.includes(d.unit) ? d.unit : 'piece';
   const v = {
-    offerId, name: String(d.name || offerId).slice(0, LIMITS.offerName), price: d.price, smUnit: unit,
+    offerId, name: String(d.name || offerId).slice(0, LIMITS.offerName), price: buyerPriceOf(d), smUnit: unit,
     unit: UNIT_LABELS[unit].uz_Cyrl, qtyStep: stepOk(d.qtyStep) ? d.qtyStep : 1, weighed: d.weighed === true,
   };
   if (typeof d.packLabel === 'string' && d.packLabel) v.packLabel = d.packLabel;
@@ -1126,7 +1146,8 @@ function applyShortageChoice(lines, { productId, choice, offerId, qty, offerData
     };
     // «В» (эга 2026-12-03): эски маҳсулот омборга қайтмайди — ҳамкор «етишмайди» деган.
     const back = shortageNoReturn(l) ? {} : { [l.productId]: oldQ };
-    return { ok: true, changed: true, lines: replace(nl), stockDeltas: { ...back, [offerId]: -qMilli }, pricing: 'delta' };
+    // Устама нусхаси (эга 2026-12-07): алмаштирилган қатор ҳам private/sm_markup'га қўшилади (adjustOrder).
+    return { ok: true, changed: true, lines: replace(nl), stockDeltas: { ...back, [offerId]: -qMilli }, pricing: 'delta', markupAdded: priced.markupLines };
   }
   if (choice === 'reduce') {
     const aMilli = toMilli(l.shortage.availableQty);
@@ -1537,8 +1558,9 @@ function attachSupermarket(exportsObj, deps) {
     const partnerRef = ref.collection('private').doc('partner');
     const taxRef = db.collection(TAXONOMY_DOC[0]).doc(TAXONOMY_DOC[1]);
     const contractRef = partner ? db.collection(farmerDirect.CONTRACTS).doc(partner.id) : null;
-    const [taxSnap, snap, costSnap, contractSnap] = await Promise.all([
-      t.get(taxRef), t.get(ref), t.get(costRef), contractRef ? t.get(contractRef) : Promise.resolve(null),
+    const markupRef = db.collection(smMarkup.MARKUP_DOC[0]).doc(smMarkup.MARKUP_DOC[1]);
+    const [taxSnap, snap, costSnap, contractSnap, markupSnap] = await Promise.all([
+      t.get(taxRef), t.get(ref), t.get(costRef), contractRef ? t.get(contractRef) : Promise.resolve(null), t.get(markupRef),
     ]);
     // Ҳамкор (эга 2026-11-28): фақат ЎЗ таклифи (калит + ID префикси); намунага ва бошқанинг таклифига — рад.
     if (partner) {
@@ -1590,6 +1612,10 @@ function attachSupermarket(exportsObj, deps) {
       }),
       updatedAt: ts(),
     };
+    // «AVA устамаси» (эга 2026-12-07): харидор нархи шу транзакцияда (созлама шу ерда ўқилган) — ҳамкор нархи ўзгарса
+    // дарҳол қайта ҳисобланади. Устама фоизи/суммаси таклифга ЁЗИЛМАЙДИ (ҳамкор кўрмасин) — фақат якуний нарх.
+    patch.smBuyerPrice = smMarkup.buyerPriceFor(smMarkup.markupOf(markupSnap.exists ? markupSnap.data() : null), productId,
+      { price: offer.price, smGroupId: group.id, smCategoryId: category.id }).finalPrice;
     if (offer.description != null) patch.description = offer.description;
     // Қадоқ тури: қадоқсиз — йўқ; юборилмаса (админ/импорт) — жорийси қолади.
     if (offer.packQty == null) patch.packKind = null;
@@ -1840,6 +1866,12 @@ function attachSupermarket(exportsObj, deps) {
         const snaps = await Promise.all(refs.map((r) => t.get(r)));
         const products = {};
         snaps.forEach((s, i) => { products[parsed.items[i].productId] = s.exists ? (s.data() || {}) : null; });
+        // «AVA устамаси» (эга 2026-12-07): устама созламаси ШУ транзакцияда ўқилади; таклиф нархи ХАРИДОР нархига ўгирилади
+        // (ҳужжатга ёзилмайди) — seenPrice текшируви, деҳқон кафолати, қатор суммаси ва ечим шу нархдан. Ҳамкор нархи
+        // `_partnerPrice`да (partner_lines, воситачилик ҳақи — ўзгармаган). Клиент нархига ишонилмайди (18-банд).
+        const markupSnap = await t.get(db.collection(smMarkup.MARKUP_DOC[0]).doc(smMarkup.MARKUP_DOC[1]));
+        const markupCfg = smMarkup.markupOf(markupSnap.exists ? markupSnap.data() : null);
+        for (const pid of Object.keys(products)) products[pid] = smMarkup.applyMarkupToOffer(markupCfg, pid, products[pid]);
         // Ҳамкор таклифлари: ички сотувчи ID (private/partner) — фақат ёзув учун (ўқиш ёзишдан олдин).
         const partnerSellers = {};
         const pRefs = parsed.items.filter((it) => products[it.productId] && products[it.productId].smPartnerKey)
@@ -1909,7 +1941,10 @@ function attachSupermarket(exportsObj, deps) {
               current: pd.price, prev: pd.smPrevPrice, changedAtMs, seen: it.seenPrice, nowMs: now(), graceMin: farmerSettings.priceGraceMin,
             });
             if (!r.ok) throw fail('failed-precondition', 'PRICE_CHANGED', { productId: it.productId, price: r.price });
-            if (r.price !== pd.price) pricedProducts[it.productId] = { ...pd, price: r.price };
+            // Эски нарх кафолати: харидор эски ХАРИДОР нархини, ҳамкор эски ҲАМКОР нархини олади (устама — эга 2026-12-07).
+            if (r.price !== pd.price) {
+              pricedProducts[it.productId] = { ...pd, price: r.price, ...(r.honoredOld && Number.isInteger(pd._partnerPrevPrice) ? { _partnerPrice: pd._partnerPrevPrice } : {}) };
+            }
             if (r.honoredOld) honored.push({ productId: it.productId, price: r.price, current: pd.price });
           }
           farmer = { contracts, honored };
@@ -2106,6 +2141,11 @@ function attachSupermarket(exportsObj, deps) {
             payoutStatus: 'postponed', createdAt: ts(),
           });
         }
+        // «AVA устамаси» нусхаси (эга 2026-12-07, 9/14-банд): ҳар қатор — ҳамкор нархи, устама (bps, даража, сумма), якуний
+        // нарх + созлама версияси. ЎЗГАРМАС (кейинги устама ўзгариши эски буюртмага таъсир қилмайди). Фақат админ ўқийди.
+        t.set(orderRef.collection('private').doc(SM_MARKUP_PRIVATE_DOC), {
+          orderId: orderRef.id, markupVersion: markupCfg.version, lines: priced.markupLines, createdAt: ts(),
+        });
         t.set(orderRef.collection('private').doc('courier_payout'), {
           ...courierPayoutSnapshot((settings || {}).courierPayout, priced.fee, (settings || {}).version), orderId: orderRef.id, createdAt: ts(),
         });
@@ -2544,7 +2584,9 @@ function attachSupermarket(exportsObj, deps) {
           const dep = smPartners.directionAllowed(taxSnap.exists ? taxSnap.data() : null, categoryId, []);
           const c = smPartners.resolveCommission(rates, { partnerId: sellerId, groupId: String(pd.smGroupId || ''), categoryId, departmentId: dep.departmentId });
           added.push({
-            productId: l.productId, partnerKey: pd.smPartnerKey, partnerPrice: l.price, qty: l.qty, total: l.total, sellerId,
+            // Ҳамкор нархи — таклифдан (шу транзакцияда), харидор қаторидаги нарх эмас (устама, эга 2026-12-07).
+            productId: l.productId, partnerKey: pd.smPartnerKey, partnerPrice: Number.isInteger(pd.price) ? pd.price : l.price, qty: l.qty,
+            total: Number.isInteger(pd.price) && pd.price !== l.price ? lineTotalOf(pd.price, toMilli(l.qty)) : l.total, sellerId,
             commissionBps: c.bps, commissionLevel: c.level, commissionVersion: rates.version, addedBy: action,
           });
           let profile = {};
@@ -2574,6 +2616,14 @@ function attachSupermarket(exportsObj, deps) {
       if (plNext) {
         if (plSnap.exists) t.update(plRef, { lines: plNext, syncedSeq: seq, updatedAt: ts() });
         else t.set(plRef, { lines: plNext, orderId, syncedSeq: seq, createdAt: ts(), updatedAt: ts() });
+      }
+      // Устама нусхаси (эга 2026-12-07): алмаштирилган қатор қўшилади (мавжуд қаторлар ЎЗГАРМАЙДИ).
+      if (Array.isArray(m.markupAdded) && m.markupAdded.length) {
+        const mv = extra && Number.isInteger(extra._markupVersion) ? extra._markupVersion : null;
+        t.set(orderRef.collection('private').doc(SM_MARKUP_PRIVATE_DOC), {
+          orderId, lines: admin.firestore.FieldValue.arrayUnion(...m.markupAdded.map((x) => ({ ...x, markupVersion: mv, addedBy: action, seq }))),
+          updatedAt: ts(),
+        }, { merge: true });
       }
       if (partsPlan && partsPlan.pickups.length) {
         if (pkSnap && pkSnap.exists) t.update(pkRef, { pickups: partsPlan.pickups, updatedAt: ts() });
@@ -2880,8 +2930,12 @@ function attachSupermarket(exportsObj, deps) {
         authorize,
         preRead: async (t) => {
           if (choice !== 'substitute') return null;
-          const s = await t.get(db.collection(PRODUCTS).doc(offerId));
-          return s.exists ? (s.data() || {}) : null;
+          // Устама (эга 2026-12-07): алмаштириш ҳам ХАРИДОР нархида (созлама шу транзакцияда).
+          const [s, ms] = await Promise.all([
+            t.get(db.collection(PRODUCTS).doc(offerId)), t.get(db.collection(smMarkup.MARKUP_DOC[0]).doc(smMarkup.MARKUP_DOC[1])),
+          ]);
+          const cfg = smMarkup.markupOf(ms.exists ? ms.data() : null);
+          return s.exists ? { ...smMarkup.applyMarkupToOffer(cfg, offerId, s.data() || {}), _markupVersion: cfg.version } : null;
         },
         mutate: (lines, od, offerData) => applyShortageChoice(lines, {
           productId, choice, offerId, qty, offerData, feeBp: feeSpecOfOrder(od),
@@ -3713,6 +3767,156 @@ function attachSupermarket(exportsObj, deps) {
     return { ok: true, ...out };
   });
 
+  // ── «AVA устамаси» (эга 2026-12-07): admin/superadmin (воситачилик ҳақи экрани каби); диспетчер/молия — йўқ ──
+
+  const markupRefOf = () => db.collection(smMarkup.MARKUP_DOC[0]).doc(smMarkup.MARKUP_DOC[1]);
+  const SM_MARKUP_LIST_MAX = 5000; // PROPOSED: экран рўйхати чегараси (truncated белгиси билан)
+  const MARKUP_ROW_FIELDS = ['name', 'price', 'smBuyerPrice', 'unit', 'weighed', 'smGroupId', 'smCategoryId', 'smStatus', 'smSample', 'smDeleted', 'smPartnerKey'];
+
+  /**
+   * Таклифлар харидор нархини қайта ҳисоблаш (идемпотент; фақат фарқ қилганини ёзади). scope: {all} | {productIds, groupIds,
+   * categoryIds}. Ҳар ёзиш — ўқилган нусха устига (lastUpdateTime шарти): орада ҳамкор нархни ўзгартирса, upsertOfferTx
+   * ўзи (янги созлама билан) ҳисоблаган — бу ёзиш ташланади (conflicts). Каталог белгиси smBuyerPrice'да ошади.
+   */
+  async function recomputeBuyerPrices(scope) {
+    const cfgSnap = await markupRefOf().get();
+    const cfg = smMarkup.markupOf(cfgSnap.exists ? cfgSnap.data() : null);
+    const snaps = new Map();
+    const add = (list) => { for (const s of list) if (s.exists) snaps.set(s.id, s); };
+    if (scope.all) {
+      add((await db.collection(PRODUCTS).where('smGroupId', '>', '').get()).docs);
+    } else {
+      const ids = [...new Set(scope.productIds || [])];
+      for (let i = 0; i < ids.length; i += 100) add(await db.getAll(...ids.slice(i, i + 100).map((id) => db.collection(PRODUCTS).doc(id))));
+      for (const [field, list] of [['smGroupId', scope.groupIds || []], ['smCategoryId', scope.categoryIds || []]]) {
+        const u = [...new Set(list)];
+        for (let i = 0; i < u.length; i += 30) add((await db.collection(PRODUCTS).where(field, 'in', u.slice(i, i + 30)).get()).docs);
+      }
+    }
+    const jobs = [];
+    for (const s of snaps.values()) {
+      const d = s.data() || {};
+      if (!d.smGroupId || !Number.isInteger(d.price) || d.price <= 0) continue;
+      const final = smMarkup.buyerPriceFor(cfg, s.id, d).finalPrice;
+      if (d.smBuyerPrice !== final) jobs.push({ ref: s.ref, final, updateTime: s.updateTime });
+    }
+    let updated = 0;
+    let conflicts = 0;
+    for (let i = 0; i < jobs.length; i += 100) {
+      const res = await Promise.allSettled(jobs.slice(i, i + 100).map((j) => j.ref.update({ smBuyerPrice: j.final }, { lastUpdateTime: j.updateTime })));
+      for (const r of res) { if (r.status === 'fulfilled') updated += 1; else conflicts += 1; }
+    }
+    return { scanned: snaps.size, updated, conflicts, version: cfg.version };
+  }
+
+  /** Админ: созлама + барча СМ маҳсулотлари (ҳамкор нархи, устама, якуний нарх) + таксономия номлари. */
+  exportsObj.adminGetSmMarkup = functions.https.onCall(async (data, context) => {
+    await requireAdmin(context);
+    const [mSnap, taxSnap, pSnap] = await Promise.all([
+      markupRefOf().get(), db.collection(TAXONOMY_DOC[0]).doc(TAXONOMY_DOC[1]).get(),
+      db.collection(PRODUCTS).where('smGroupId', '>', '').select(...MARKUP_ROW_FIELDS).limit(SM_MARKUP_LIST_MAX + 1).get(),
+    ]);
+    const cfg = smMarkup.markupOf(mSnap.exists ? mSnap.data() : null);
+    const tax = taxSnap.exists ? (taxSnap.data() || {}) : {};
+    const cats = Array.isArray(tax.categories) ? tax.categories : [];
+    const rows = [];
+    for (const d of pSnap.docs.slice(0, SM_MARKUP_LIST_MAX)) {
+      const x = d.data() || {};
+      if (x.smSample === true || x.smDeleted === true || !Number.isInteger(x.price)) continue;
+      const m = smMarkup.buyerPriceFor(cfg, d.id, x);
+      rows.push({
+        productId: d.id, name: String(x.name || d.id), groupId: String(x.smGroupId || ''), categoryId: String(x.smCategoryId || ''),
+        unit: UNITS.includes(x.unit) ? x.unit : 'piece', weighed: x.weighed === true, smStatus: String(x.smStatus || ''), partner: !!x.smPartnerKey,
+        partnerPrice: x.price, markupBps: m.bps, markupLevel: m.level, markupAmount: m.finalPrice - x.price, finalPrice: m.finalPrice,
+        // Сақланган кўрсатиш нархи ҳисобланганидан фарқ қилса — «қайта ҳисоблаш» керак (фан-аут ярим қолган).
+        stale: (Number.isInteger(x.smBuyerPrice) ? x.smBuyerPrice : x.price) !== m.finalPrice,
+      });
+    }
+    return {
+      ok: true, markup: cfg, maxBps: smMarkup.MARKUP_MAX_BPS, roundTo: smMarkup.ROUND_TO, truncated: pSnap.size > SM_MARKUP_LIST_MAX,
+      categories: cats.map((c) => ({ id: c.id, names: c.names || {}, groups: (Array.isArray(c.groups) ? c.groups : []).map((g) => ({ id: g.id, names: g.names || {} })) })),
+      products: rows,
+    };
+  });
+
+  /**
+   * Админ: { expectedVersion, changes:[{level:'products'|'groups'|'categories', id, bps|null}] } — версия қулфи; тарих
+   * коллекцияси ЙЎҚ (эга 2026-12-07); ҳар ўзгарган ёзув — admin_audit'да битта қатор (эски → янги). Кейин — харидор нархлари.
+   */
+  exportsObj.adminSetSmMarkup = functions.https.onCall(async (data, context) => {
+    const started = Date.now();
+    const actor = await requireAdmin(context);
+    const expectedVersion = data ? data.expectedVersion : undefined;
+    if (!Number.isInteger(expectedVersion) || expectedVersion < 0) throw fail('invalid-argument', 'EXPECTED_VERSION_INVALID');
+    const changes = data && data.changes;
+    const taxSnap = await db.collection(TAXONOMY_DOC[0]).doc(TAXONOMY_DOC[1]).get();
+    const tax = taxSnap.exists ? (taxSnap.data() || {}) : {};
+    const cats = Array.isArray(tax.categories) ? tax.categories : [];
+    const productIds = Array.isArray(changes) ? changes.filter((c) => c && c.level === 'products' && typeof c.id === 'string' && PRODUCT_ID_RE.test(c.id)).map((c) => c.id) : [];
+    const knownProducts = new Set();
+    for (let i = 0; i < productIds.length; i += 100) {
+      for (const s of await db.getAll(...productIds.slice(i, i + 100).map((id) => db.collection(PRODUCTS).doc(id)))) {
+        if (s.exists && (s.data() || {}).smGroupId) knownProducts.add(s.id);
+      }
+    }
+    const v = smMarkup.validateChanges(changes, {
+      products: knownProducts,
+      categories: cats.map((c) => String(c.id)),
+      groups: cats.flatMap((c) => (Array.isArray(c.groups) ? c.groups : []).map((g) => String(g.id))),
+    });
+    if (!v.ok) throw fail('invalid-argument', 'MARKUP_INVALID', { errors: v.errors });
+    let out;
+    try {
+      out = await db.runTransaction(async (t) => {
+        const ref = markupRefOf();
+        const snap = await t.get(ref);
+        const cur = smMarkup.markupOf(snap.exists ? snap.data() : null);
+        if (expectedVersion !== cur.version) throw fail('failed-precondition', 'SETTINGS_VERSION_CONFLICT', { currentVersion: cur.version });
+        const { next, diffs, tooMany } = smMarkup.applyChanges(cur, changes);
+        if (tooMany) throw fail('invalid-argument', 'MARKUP_INVALID', { errors: [`LEVEL_TOO_MANY ${tooMany}`] });
+        // Ҳеч нарса ўзгармади (қайта юбориш) — версия ошмайди, аудит йўқ (идемпотент).
+        if (!diffs.length) return { version: cur.version, changed: 0, diffs };
+        const version = cur.version + 1;
+        t.set(ref, { ...next, version, updatedAt: ts(), updatedBy: actor });
+        for (const df of diffs) {
+          t.set(db.collection(ADMIN_AUDIT).doc(), {
+            kind: 'sm_markup_set', actor, target: smMarkup.MARKUP_DOC.join('/'), level: smMarkup.LEVEL_NAME[df.level], id: df.id,
+            beforeBps: df.before, afterBps: df.after, version, at: ts(),
+          });
+        }
+        return { version, changed: diffs.length, diffs };
+      });
+    } catch (e) {
+      rethrow(e, 'adminSetSmMarkup', { userId: actor });
+    }
+    // Харидор нархлари (фақат таъсирланганлари). Хато бўлса — созлама сақланган; экрандаги «Қайта ҳисоблаш» тузатади.
+    let recompute = null;
+    if (out.changed) {
+      const pick = (lvl) => out.diffs.filter((d) => d.level === lvl).map((d) => d.id);
+      try {
+        recompute = await recomputeBuyerPrices({ productIds: pick('products'), groupIds: pick('groups'), categoryIds: pick('categories') });
+      } catch (e) {
+        log({ action: 'adminSetSmMarkup', result: 'partial', errorCode: 'BUYER_PRICE_RECOMPUTE_FAILED', userId: actor, version: out.version });
+      }
+    }
+    log({ action: 'adminSetSmMarkup', result: 'ok', userId: actor, version: out.version, changed: out.changed, recompute, duration: Date.now() - started });
+    return { ok: true, version: out.version, changed: out.changed, recompute, recomputeFailed: !!out.changed && !recompute };
+  });
+
+  /** Админ: барча СМ таклифлари харидор нархини жорий созламадан қайта ҳисоблаш (идемпотент). */
+  exportsObj.adminRecomputeSmBuyerPrices = functions.https.onCall(async (data, context) => {
+    const started = Date.now();
+    const actor = await requireAdmin(context);
+    let r;
+    try {
+      r = await recomputeBuyerPrices({ all: true });
+    } catch (e) {
+      rethrow(e, 'adminRecomputeSmBuyerPrices', { userId: actor });
+    }
+    log({ action: 'adminRecomputeSmBuyerPrices', result: 'ok', userId: actor, ...r, duration: Date.now() - started });
+    return { ok: true, ...r };
+  });
+
   // ── Хизмат ҳудудлари (эга 2026-12-03): ҳудуд — бутун вилоят; қўшни вилоят тумани яқинроқ вилоят марказига бириктирилади ──
 
   /** Админ: бириктиришлар + танлов учун вилоят/туман рўйхати (номлар билан). */
@@ -4383,7 +4587,7 @@ module.exports = {
   feeSpecOfOrder, validateOffer, validateCost, offerHasPhoto, checkOfferAttrs, validateGroupAttrs, ATTR_TYPES, validateSupermarketDepartments, keepDepartments, DEPARTMENT_FIELDS, findGroup, offerSearchTokens, priceSupermarketOrder, applyWeights, adjustment,
   buildTaxonomyVersionDocs, isCancelled, trimDeep, messagesOf,
   // 2-босқич
-  offerSellable, applyShortageReport, applyShortageChoice, chargeAfter, remindOk, listShapeProblem, nextRemindAtMs, advanceRemindMs,
+  offerSellable, buyerPriceOf, applyShortageReport, applyShortageChoice, chargeAfter, remindOk, listShapeProblem, nextRemindAtMs, advanceRemindMs,
   stableStringify, isPlainObject, stepOk,
   DEBIT_NOTES, REMIND_TEXT, SHORTAGE_TEXT, SHORTAGE_ANSWER_MS, PAIRS_MAX, LIST_ID_RE, ID_RE, PRODUCT_ID_RE, LIMITS,
   MSG, UNITS, PACK_UNITS, PACK_KINDS, OPERATOR_ROLES, REFUND_NOTES, STAGES, SM_STATUSES, LANGS, TAXONOMY_DOC, SETTINGS_DOC, HISTORY_COLLECTION, HISTORY_PREFIX,

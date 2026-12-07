@@ -438,7 +438,7 @@ function buildBasketPure({ basket, groups, offers, guests, budget, feeBp }) {
       const q = ceilTo(want, step);
       const stock = sm.toMilli(Number(o.stock));
       if (stock == null || q > stock) continue;
-      opts.push({ o, q, total: sm.lineTotalOf(o.price, q) });
+      opts.push({ o, q, total: sm.lineTotalOf(sm.buyerPriceOf(o), q) }); // харидор нархи (AVA устамаси, эга 2026-12-07)
     }
     if (!opts.length) { changes.push({ type: 'unavailable', groupId: item.groupId }); return; }
     const cheapest = (arr) => arr.slice().sort((a, b) => (a.total - b.total) || String(a.o.id).localeCompare(String(b.o.id)))[0];
@@ -455,7 +455,7 @@ function buildBasketPure({ basket, groups, offers, guests, budget, feeBp }) {
   const view = (l) => {
     const o = l.pick.o;
     const v = {
-      productId: o.id, groupId: l.item.groupId, name: String(o.name || o.id).slice(0, 80), price: o.price,
+      productId: o.id, groupId: l.item.groupId, name: String(o.name || o.id).slice(0, 80), price: sm.buyerPriceOf(o),
       qty: sm.fromMilli(l.pick.q), qtyStep: sm.stepOk(o.qtyStep) ? o.qtyStep : 1, unit: o.unit || (groups[l.item.groupId] || {}).unit,
       total: l.pick.total, weighed: o.weighed === true, priority: l.item.priority || 5,
     };

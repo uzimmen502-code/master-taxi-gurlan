@@ -532,7 +532,12 @@ function syncPartnerLines(plLines, orderLines) {
     }
     if (l.removed) return { ...pl, finalQty: 0, finalTotal: 0, removed: true };
     const finalQty = typeof l.actualQty === 'number' ? l.actualQty : (typeof l.qty === 'number' ? l.qty : pl.qty);
-    const finalTotal = Number.isInteger(l.finalTotal) ? l.finalTotal : (Number.isInteger(l.total) ? l.total : pl.total);
+    let finalTotal = Number.isInteger(l.finalTotal) ? l.finalTotal : (Number.isInteger(l.total) ? l.total : pl.total);
+    // «AVA устамаси» (эга 2026-12-07): харидор қатори нархи ≠ ҳамкор нархи — ҳамкор суммаси ҲАМКОР нархидан
+    // (supermarket.lineTotalOf билан бир хил: round_half_up(price × qMilli / 1000)). Устамасиз — айнан эски.
+    if (Number.isInteger(pl.partnerPrice) && Number.isInteger(l.price) && pl.partnerPrice !== l.price && typeof finalQty === 'number') {
+      finalTotal = Math.floor((pl.partnerPrice * Math.round(finalQty * 1000) + 500) / 1000);
+    }
     const out = { ...pl, finalQty, finalTotal };
     delete out.removed;
     return out;

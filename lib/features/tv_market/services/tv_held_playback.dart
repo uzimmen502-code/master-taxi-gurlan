@@ -82,15 +82,40 @@ class TvHeldPlayback {
     _resumePlay = false;
   }
 
-  /// Клип қайта ишга туширилаётганда (бир марта): шу [url] учун эслаб қолинган позиция ва ўйнатиш керакми
-  /// (`play == false` — фойдаланувчи паузаси сақланади), ёки `null`.
+  /// Тўлиқ экран очилиш олдидан (эга 2026-12-07): ўйнаётган/тўхтатилган [ctrl] позицияси эслаб қолинади —
+  /// қайтганда янги плеер шу жойдан, фойдаланувчи ўзи тўхтатган бўлса ([userPaused]) — паузада.
+  /// Паузада ушлаб турилган плеер бўлса, унинг ҳолати ([released] каби) устун.
+  void remember(String url, VideoPlayerController? ctrl, {required bool userPaused}) {
+    final held = _ctrl;
+    if (held != null && identical(held, ctrl)) {
+      released(keepPosition: true);
+      return;
+    }
+    if (url.isEmpty || ctrl == null || !ctrl.value.isInitialized || ctrl.value.position <= Duration.zero) return;
+    _seekUrl = url;
+    _seekTo = ctrl.value.position;
+    _seekPlay = !userPaused;
+  }
+
+  /// Клип қайта ишга туширилаётганда: шу [url] учун эслаб қолинган позиция ва ўйнатиш керакми
+  /// (`play == false` — фойдаланувчи паузаси сақланади), ёки `null`. Бошқа клип — эслаб қолингани ташланади.
+  /// Ўчирмайди: қўлланганидан кейин [clearResumePoint] (иккинчи `_activate` биринчисини бекор қилса ҳам йўқолмасин).
+  ({Duration position, bool play})? peekResumePoint(String url) {
+    if (_seekUrl.isEmpty) return null;
+    if (_seekUrl != url || _seekTo <= Duration.zero) {
+      _clearSeek();
+      return null;
+    }
+    return (position: _seekTo, play: _seekPlay);
+  }
+
+  void clearResumePoint() => _clearSeek();
+
+  /// [peekResumePoint] + [clearResumePoint].
   ({Duration position, bool play})? takeResumePoint(String url) {
-    final seekUrl = _seekUrl;
-    final seekTo = _seekTo;
-    final play = _seekPlay;
+    final r = peekResumePoint(url);
     _clearSeek();
-    if (seekUrl.isEmpty || seekUrl != url || seekTo <= Duration.zero) return null;
-    return (position: seekTo, play: play);
+    return r;
   }
 
   void _clearSeek() {

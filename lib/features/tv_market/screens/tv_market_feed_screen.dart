@@ -418,9 +418,27 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
 
   @override
   void tvOnPlaybackBlocked() {
-    // Варақ ҳали очиқ бўлса (хотира, варақ ичидан тўлиқ экран) — қайтганда ўша жойидан давом этади.
-    _held.released(keepPosition: tvOverlayOpen);
+    // Варақ ҳали очиқ ёки тўлиқ экран очиляпти — қайтганда ўша жойидан (фойдаланувчи паузаси сақланиб) давом этади.
+    // Таб алмашиш / яшириш / фонга кетиш — аввалгидек бошидан.
+    final keep = tvOverlayOpen || !tvScreenActive || _leavingForPage;
+    if (keep && _clips.isNotEmpty && _currentIndex < _clips.length) {
+      final ctrl = _activeCtrl;
+      final userPaused = _showPlayPause && ctrl != null && ctrl.value.isInitialized && !ctrl.value.isPlaying;
+      _held.remember(_urlFor(_clips[_currentIndex]), ctrl, userPaused: userPaused);
+    }
+    _held.released(keepPosition: keep);
     unawaited(_releasePlayers());
+  }
+
+  /// Тўлиқ экран (`Navigator.push`) олдидан — позиция ва фойдаланувчи паузаси эслаб қолинади (эга 2026-12-07).
+  bool _leavingForPage = false;
+  void _blockForPage() {
+    _leavingForPage = true;
+    try {
+      tvOnPlaybackBlocked();
+    } finally {
+      _leavingForPage = false;
+    }
   }
 
   @override
@@ -449,8 +467,9 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
       return;
     }
     final ctrl = _activeCtrl;
-    // Аллақачон ўйнаяпти (масалан, диалог ёпилгач иккинчи чақирув) — қайта ишга туширилмайди.
-    if (ctrl != null && ctrl.value.isInitialized && ctrl.value.isPlaying) return;
+    // Аллақачон ўйнаяпти ёки фойдаланувчи паузасида тайёр турибди (масалан, экран ёпилгач иккинчи чақирув) —
+    // қайта ишга туширилмайди (паузадаги видео ўзича ўйнаб кетмасин).
+    if (ctrl != null && ctrl.value.isInitialized && (ctrl.value.isPlaying || _showPlayPause)) return;
     unawaited(_activate(_currentIndex));
   }
 
@@ -814,7 +833,7 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
     final clip = _clips[index];
     final url = _urlFor(clip);
     // Варақ очиқ пайтда плеер бўшатилган бўлса — ўша жойидан (бир марта; бошқа клип бўлса `null`).
-    final resumeAt = _held.takeResumePoint(url);
+    final resumeAt = _held.peekResumePoint(url);
     final keepPaused = resumeAt != null && !resumeAt.play;
     // Yangi generatsiya boshlanishi bilanoq, prepare()dan OLDIN: tez
     // svayp paytida eskirib qolgan oldingi so'rovlarni pool'ga "endi
@@ -841,7 +860,10 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
       // controller'da exception tashlaydi. Race'ni yutamiz: controller yo'q
       // bo'lsa, to'xtatadigan narsa ham yo'q.
       try {
-        if (resumeAt != null && resumeAt.position < ctrl.value.duration) await ctrl.seekTo(resumeAt.position);
+        if (resumeAt != null) {
+          if (resumeAt.position < ctrl.value.duration) await ctrl.seekTo(resumeAt.position);
+          _held.clearResumePoint();
+        }
         if (!keepPaused) {
           await _pool.applyOutputVolume(ctrl, muted: false);
           await ctrl.play();
@@ -990,7 +1012,7 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
   }
 
   Future<void> _onContact(TvClip clip) async {
-    tvOnPlaybackBlocked();
+    _blockForPage();
     final ok = await callPhone(clip.ownerPhone);
     if (mounted && tvCanPlay) tvOnPlaybackAllowed();
     if (!ok && mounted) {
@@ -1091,7 +1113,7 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
   }
 
   Future<void> _onEdit(TvClip clip) async {
-    tvOnPlaybackBlocked();
+    _blockForPage();
     final updated = await Navigator.push<TvClip>(
       context,
       MaterialPageRoute(
@@ -1109,7 +1131,7 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
   }
 
   Future<void> _openSearch() async {
-    tvOnPlaybackBlocked();
+    _blockForPage();
     final clip = await Navigator.push<TvClip>(
       context,
       MaterialPageRoute(
@@ -1144,7 +1166,7 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
   }
 
   Future<void> _openPublish() async {
-    tvOnPlaybackBlocked();
+    _blockForPage();
     // Эга 2026-11-29: «Реклама ва Эълонлар» табида жойлаш — «Реклама бериш» маркази, «AVAGram видео» танланган
     // (оддий видео бошқа табларда аввалгидек).
     if (_tabController.index == kTvAdsTabIndex) {
@@ -1316,7 +1338,7 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
   }
 
   Future<void> _onOpenShop(TvClip clip) async {
-    tvOnPlaybackBlocked();
+    _blockForPage();
     final owner = _isOwner(clip);
 
     if (owner) {
@@ -1397,7 +1419,7 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
   /// клип эгасиники бўлиши шарт (видео бегона маҳсулотга адашиб боғланмасин), фаол бўлмаса — «вақтинча мавжуд эмас».
   /// Маҳсулот экранидаги дўкон тугмаси шу маҳсулотнинг ЎЗ йўналишини очади.
   Future<void> _onOpenProduct(TvClip clip) async {
-    tvOnPlaybackBlocked();
+    _blockForPage();
     TvShopItem? item;
     try {
       item = await _shopRepo.fetchItem(clip.shopItemId);
@@ -1423,7 +1445,7 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
   /// Клип улгуржи маҳсулотга боғланган — тафсилотга ўтиш (фаол бўлмаса
   /// ёки ўчирилган бўлса — огоҳлантириш).
   Future<void> _onOpenWholesale(TvClip clip) async {
-    tvOnPlaybackBlocked();
+    _blockForPage();
     final product =
         await WholesaleProductsRepository().fetchById(clip.wholesaleProductId);
     if (!mounted) return;
@@ -1448,7 +1470,7 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
   /// тасдиқланмаган/ёпилган бўлса ёки ўқиб бўлмаса — огоҳлантириш (қоида: тасдиқланмаган ресторанни
   /// фақат а'золари ўқийди, шунинг учун рухсат хатоси ҳам «мавжуд эмас» деб қаралади).
   Future<void> _onOpenRestaurant(TvClip clip) async {
-    tvOnPlaybackBlocked();
+    _blockForPage();
     Restaurant? restaurant;
     try {
       restaurant = await RestaurantsRepository().getRestaurant(clip.linkId);

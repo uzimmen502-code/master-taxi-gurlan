@@ -66,7 +66,12 @@ class _FeedState extends State<_Feed> with WidgetsBindingObserver, RouteAware, T
   @override
   void tvOnPlaybackBlocked() {
     widget.log.add('blocked');
-    held.released(keepPosition: tvOverlayOpen);
+    final keep = tvOverlayOpen || !tvScreenActive;
+    if (keep) {
+      final c = pool[_a];
+      held.remember(_a, c, userPaused: c != null && c.value.isInitialized && !c.value.isPlaying);
+    }
+    held.released(keepPosition: keep);
     unawaited(pool.releaseAll());
   }
 
@@ -234,7 +239,37 @@ void main() {
     await settle(tester);
     expect(log, ['blocked', 'activate']);
     expect(pool[_a]!.value.isPlaying, isTrue);
-    expect(pool[_a]!.value.position, Duration.zero, reason: 'тўлиқ экрандан кейин — аввалгидек бошидан');
+    expect(pool[_a]!.value.position, _pos, reason: 'тўлиқ экрандан кейин — бошидан эмас, ўша жойидан (эга 2026-12-07)');
+    await finish(tester);
+  });
+
+  testWidgets('ўзи тўхтатган + тўлиқ экран — қайтганда ўша жойда ва ТЎХТАГАНИЧА (бошидан эмас, ўзи ўйнамайди)',
+      (tester) async {
+    final log = <String>[];
+    await start(tester, log);
+    await tester.runAsync(pool[_a]!.pause);
+    unawaited(Navigator.of(ctx(tester)).push(MaterialPageRoute<void>(builder: (_) => const Scaffold())));
+    await settle(tester);
+    expect(log, ['blocked']);
+    expect(pool[_a], isNull);
+
+    Navigator.of(tester.element(find.byType(Scaffold))).pop();
+    await settle(tester);
+    expect(log, ['blocked', 'activate']);
+    expect(pool[_a]!.value.position, _pos);
+    expect(pool[_a]!.value.isPlaying, isFalse, reason: 'фойдаланувчи паузаси сақланади');
+    await finish(tester);
+  });
+
+  testWidgets('тўлиқ экрандан қайтгач позиция бир марта қўлланади — кейинги ишга тушириш бошидан', (tester) async {
+    final log = <String>[];
+    await start(tester, log);
+    unawaited(Navigator.of(ctx(tester)).push(MaterialPageRoute<void>(builder: (_) => const Scaffold())));
+    await settle(tester);
+    Navigator.of(tester.element(find.byType(Scaffold))).pop();
+    await settle(tester);
+    expect(pool[_a]!.value.position, _pos);
+    expect(tester.state<_FeedState>(find.byType(_Feed)).held.peekResumePoint(_a), isNull, reason: 'эскирган позиция қолмайди');
     await finish(tester);
   });
 

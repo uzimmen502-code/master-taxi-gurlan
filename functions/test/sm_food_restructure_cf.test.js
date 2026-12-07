@@ -98,7 +98,7 @@ async function main() {
     assert.strictEqual(t.version, 10);
     assert.strictEqual(t.updatedBy, 'tool:sm_food_restructure');
     assert.strictEqual(t.categories.length, 34);
-    assert.strictEqual(t.categories.reduce((n, c) => n + c.groups.length, 0), 298);
+    assert.strictEqual(t.categories.reduce((n, c) => n + c.groups.length, 0), 322);
     const food = t.departments.find((d) => d.id === 'food');
     assert.strictEqual(food.categoryIds.length, 24);
     assert.strictEqual(t.categories.find((c) => c.id === 'baby_care').groups.length, 7);
@@ -109,8 +109,9 @@ async function main() {
     assert.strictEqual(h.categories.length, 34);
     assert.strictEqual((await audits('supermarket_taxonomy_set')).length, 1);
     const a = (await audits('sm_food_restructure'))[0];
-    assert.strictEqual(a.movedGroups.length, 29);
-    assert.strictEqual(a.addedGroupIds.length, 129);
+    assert.strictEqual(a.movedGroups.length, 28);
+    assert.strictEqual(a.addedGroupIds.length, 153);
+    assert.strictEqual(t.categories.find((c) => c.id === 'eggs').groups.map((g) => g.id).join(','), 'chicken_eggs,quail_eggs,eggs_other');
     assert.strictEqual(a.productMoves.length, 7);
     assert.strictEqual((await audits('supermarket_departments_set')).length, 1);
     const tea1 = await prod('tea1');

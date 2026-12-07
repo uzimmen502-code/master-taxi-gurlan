@@ -2453,7 +2453,10 @@ service cloud.firestore {
           // `sm_commission` (ҳамкор ставкалари — калитлар ҳамкор телефонлари) ва `sm_partner_flow` (эга 2026-12-03 аудит):
           // илова ўқимайди, админ ҳам CF орқали (adminGetSmCommission / adminListSmPartners). Тест: sm_flow_rules.test.js
           && docId != 'sm_commission'
-          && docId != 'sm_partner_flow';
+          && docId != 'sm_partner_flow'
+          // `sm_catalog_version` (эга 2026-12-07, СМ каталоги «ўзгариш белгиси»): фақат тизимга кирган фойдаланувчи ўқийди;
+          // ёзиш фақат сервер (trigger onSmCatalogOfferWrite/onSmCatalogTaxonomyWrite). Тест: sm_catalog_version_rules.test.js
+          && (docId != 'sm_catalog_version' || isAuth());
       // `sm_farmer_direct` («Гуруч — деҳқондан», эга 2026-11-29) — testerIds (телефонлар) + AVA хизмат ҳақи (тариф, 9-банд):
       // мижоз ўқимайди (`getSupermarketAccess.farmerDirect`), ёзиш фақат CF `adminSetSmFarmerDirectSettings` (версия + admin_audit).
       // `supermarket` — testerIds (телефонлар): мижоз ўқимайди (`getSupermarketAccess`), админ ўқийди; ёзиш фақат CF.
@@ -2485,6 +2488,8 @@ service cloud.firestore {
           // Ёзиш фақат CF (версия қулфи + тарих + admin_audit): adminSetSmCommissionRates / adminSetSmPartnerFlow.
           && docId != 'sm_commission'
           && docId != 'sm_partner_flow'
+          // Каталог белгиси — фақат сервер (админ ҳам тўғридан-тўғри ёзмайди: рақам орқага кетса илова эски каталогда қолади).
+          && docId != 'sm_catalog_version'
           && (docId != 'anomaly_settings' || isSuperAdmin())
           // Moderatsiya rejimlari (AVTO/QO'LDA, `*AutoApprove`) — faqat CF `adminSetModerationMode` (+ eski
           // `adminSet*AutoApprove`) audit bilan yozadi (ega 2026-11-28, audit C-1, 41-band). Ro'yxat =

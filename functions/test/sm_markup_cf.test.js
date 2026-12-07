@@ -86,6 +86,9 @@ async function main() {
     const g = await call('adminGetSmMarkup', {}, ADMIN);
     const row = g.products.find((r) => r.productId === pa);
     assert.deepStrictEqual([g.markup.version, g.maxBps, row.partnerPrice, row.markupBps, row.markupLevel, row.finalPrice, row.stale], [0, 10000, 10050, 0, 'none', 10050, false]);
+    // Ном майдонлари (эга 2026-12-07: ҳар қатор номли): ном — таклиф номи (id эмас), нав номлари ва қадоқ белгиси қайтади.
+    assert.ok(row.name && row.name !== pa, 'row.name');
+    assert.ok(row.varietyNames && typeof row.varietyNames === 'object' && typeof row.packLabel === 'string');
   });
 
   await check('X2 ҳуқуқ: харидор, ҳамкор, диспетчер — рад (get/set/recompute)', async () => {

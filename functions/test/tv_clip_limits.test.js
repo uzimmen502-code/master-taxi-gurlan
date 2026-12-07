@@ -67,5 +67,54 @@ check('ko\'chmas mulk turi nomi aniq mos: katta-kichik harf/kengaytma 60 s berma
   }
   assert.strictEqual(tvClipMaxSecondsFor({ linkKind: 'restaurant_item' }, DEFAULT), 60);
 });
+// ── Mahsulot videosi (ega 2026-12-07, B-variant) ──
+const {
+  TV_CLIP_PRODUCT_MAX_SECONDS, TV_CLIP_PRODUCT_TOLERANCE_MS, PRODUCT_LINK_KIND_SM,
+  isProductVideoClip, productVideoSecondsOk,
+} = require('../tv_clip_limits');
+
+check('mahsulot videosi (productVideo: true) — 10 soniya, qaysi bozor bo\'lishidan qat\'i nazar', () => {
+  assert.strictEqual(TV_CLIP_PRODUCT_MAX_SECONDS, 10);
+  assert.strictEqual(TV_CLIP_PRODUCT_TOLERANCE_MS, 250);
+  for (const clip of [
+    { productVideo: true, shopItemId: 'i1' },
+    { productVideo: true, linkKind: 'wholesale_product', linkId: 'w1' },
+    { productVideo: true, linkKind: 'restaurant_item', linkId: 'r1', linkItemId: 'osh' },
+    { productVideo: true, linkKind: 'sm_offer', linkId: 'ps_x_1' },
+  ]) {
+    assert.strictEqual(tvClipMaxSecondsFor(clip, DEFAULT), 10, JSON.stringify(clip));
+    assert.strictEqual(isProductVideoClip(clip), true);
+  }
+});
+
+check('sm_offer turi belgisiz ham 10 s (qoida baribir productVideo talab qiladi)', () => {
+  assert.strictEqual(PRODUCT_LINK_KIND_SM, 'sm_offer');
+  assert.strictEqual(tvClipMaxSecondsFor({ linkKind: 'sm_offer', linkId: 'ps_x_1' }, DEFAULT), 10);
+});
+
+check('eski chegaralar o\'zgarmagan: belgisiz taom 60, realty 60, e\'lon/AVAGram 600; productVideo faqat true', () => {
+  assert.strictEqual(tvClipMaxSecondsFor({ linkKind: 'restaurant_item' }, DEFAULT), 60);
+  assert.strictEqual(tvClipMaxSecondsFor({ linkKind: 'realty_listing' }, DEFAULT), 60);
+  assert.strictEqual(tvClipMaxSecondsFor({ linkKind: 'ad' }, DEFAULT), DEFAULT);
+  assert.strictEqual(tvClipMaxSecondsFor({ shopItemId: 'i1' }, DEFAULT), DEFAULT);
+  assert.strictEqual(tvClipMaxSecondsFor({ linkKind: 'wholesale_product' }, DEFAULT), DEFAULT);
+  for (const v of ['true', 1, 'yes', {}, null]) {
+    assert.strictEqual(tvClipMaxSecondsFor({ productVideo: v, linkKind: 'ad' }, DEFAULT), DEFAULT, String(v));
+  }
+});
+
+check('productVideoSecondsOk chegarasi: 10.0 ok, 10.25 ok, 10.5 rad, 0/manfiy/NaN rad', () => {
+  assert.strictEqual(productVideoSecondsOk(10.0), true);
+  assert.strictEqual(productVideoSecondsOk(9.96), true);
+  assert.strictEqual(productVideoSecondsOk(1), true);
+  assert.strictEqual(productVideoSecondsOk(10.25), true);
+  assert.strictEqual(productVideoSecondsOk(10.26), false);
+  assert.strictEqual(productVideoSecondsOk(10.5), false);
+  assert.strictEqual(productVideoSecondsOk(60), false);
+  for (const v of [0, -1, NaN, Infinity, '10', null, undefined]) {
+    assert.strictEqual(productVideoSecondsOk(v), false, String(v));
+  }
+});
+
 console.log(failed ? `\n${failed} ta yiqildi` : '\nhammasi o\'tdi');
 process.exit(failed ? 1 : 0);

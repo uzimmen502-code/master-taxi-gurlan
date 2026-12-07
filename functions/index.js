@@ -343,6 +343,10 @@ attachRealty(exports, {
 // Эълон ўчирилса унинг АВАГрам видеоси ҳам ўчади (эга қарори 2026-10-19); медиани `onTvClipDeleted` тозалайди.
 const { attachRealtyVideoCleanup } = require('./realty_video');
 attachRealtyVideoCleanup(exports, { functions, db });
+// Маҳсулот видеоси ≤10 с (эга 2026-12-07, B-вариант): getProductVideoAccess, adminGet/SetProductVideoConfig,
+// onWholesaleProductDeleted; маҳсулотдаги `video` белгисини transcode/onTvClipApproved/onTvClipDeleted ёзади.
+const { attachProductVideo } = require('./product_video');
+const productVideoSvc = attachProductVideo(exports, { functions, db, admin, callerPhone, canonicalUid, requireCallerRoles });
 // «Шундай уй чиқса, хабар бер» (эга қарори 2026-10-08) — `realty_alerts.js`.
 const { attachRealtyAlerts } = require('./realty_alerts');
 attachRealtyAlerts(exports, {
@@ -14608,7 +14612,8 @@ const TV_CLIP_MAX_SECONDS = 600;
 
 // Таом видеоси (`restaurant_item`) учун қисқароқ чегара — 60с (эга, 2026-10-19). Чегара клипнинг
 // ўз `linkKind`идан олинади (`tv_clip_limits.js`); клиент жуфти: `tvClipItemMaxUploadSeconds`.
-const {tvClipMaxSecondsFor} = require('./tv_clip_limits');
+const {tvClipMaxSecondsFor, isProductVideoClip} = require('./tv_clip_limits');
+const {parseFfmpegDurationSeconds} = require('./product_video');
 
 // HLS сегментининг узунлиги. Лентада энг муҳими биринчи кадр тезлиги,
 // шунинг учун қисқа сегмент афзал — плеер камроқ маълумот юклаб
@@ -15268,6 +15273,24 @@ async function transcodeTvClipVideo(clipId, videoUrl) {
     console.log(
         `tv clip ${clipId} timing: JAMI ${secsSince(t0)}s / 540s budjet`);
 
+    // Маҳсулот видеоси (эга 2026-12-07): ЧИҚИШ давомийлиги серверда ўлчанади (клиентга ишонилмайди) —
+    // маҳсулот карточкасидаги «▶ 0:10» шу сондан; 10 с + толерансдан узун бўлса белги ёзилмайди
+    // (`product_video.js`). Фақат маҳсулот видеосида — бошқа клипларга қўшимча иш йўқ.
+    let productVideoSeconds = null;
+    if (isProductVideoClip(cur)) {
+      const probeSrc = readyMp4['360p'] || readyMp4['480p'] || readyMp4['720p'] || '';
+      if (probeSrc) {
+        try {
+          const probe = spawnSync(ffmpegPath, ['-hide_banner', '-i', probeSrc],
+              {encoding: 'utf8', maxBuffer: 8 * 1024 * 1024});
+          const sec = parseFfmpegDurationSeconds(String(probe.stderr || ''));
+          if (sec != null) productVideoSeconds = Math.round(sec * 10) / 10;
+        } catch (e) {
+          console.error('product video probe:', clipId, e.message || e);
+        }
+      }
+    }
+
     if (Object.keys(variants).length > 0) {
       await clipRef.update({
         videoVariants: variants,
@@ -15281,8 +15304,10 @@ async function transcodeTvClipVideo(clipId, videoUrl) {
         // ҳолатига боғлиқ эмас (қаранг: [resolveClipBackend]).
         variantBackend: output.backend,
         processingStatus: 'ready',
+        ...(productVideoSeconds != null ? {productVideoSeconds} : {}),
         updatedAt: admin.firestore.FieldValue.serverTimestamp(),
       });
+      if (isProductVideoClip(cur)) await productVideoSvc.syncForClip(clipId);
     } else {
       await clipRef.update({processingStatus: 'error'});
     }
@@ -15518,6 +15543,11 @@ exports.onTvClipApproved = functions.runWith(fnCaps.trigger()).firestore
     .onUpdate(async (change) => {
       const before = change.before.data() || {};
       const after = change.after.data() || {};
+      // Маҳсулот видеоси (эга 2026-12-07): ҲАР ҚАНДАЙ ҳолат ўзгаришида (тасдиқ, рад, блок, муддат) маҳсулотдаги
+      // `video` белгиси янгиланади — алоҳида tv_clips триггери очилмайди (ҳар лайк/кўришда уйғонмасин).
+      if (before.status !== after.status && isProductVideoClip(after)) {
+        await productVideoSvc.syncForClip(change.after.id, after);
+      }
       if (!tvClipBecameApproved(before, after)) return null;
       try {
         await notifyUserInApp({
@@ -15581,6 +15611,8 @@ exports.onTvClipDeleted = functions
       // ўчирганда `clipIds`да ўлик id қолиб, витрина «видео бор» дерди).
       // `arrayRemove` идемпотент — эгаси аллақачон олиб ташлаган бўлса ҳам
       // зарарсиз.
+      // Маҳсулот видеоси (эга 2026-12-07): шу клип маҳсулотдаги `video` белгиси бўлса — олиб ташланади.
+      if (isProductVideoClip(clip)) await productVideoSvc.clearForClip(clipId, clip);
       const shopItemId = String(clip.shopItemId || '').trim();
       if (shopItemId) {
         try {

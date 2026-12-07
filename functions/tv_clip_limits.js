@@ -30,11 +30,48 @@ const TV_CLIP_REALTY_MAX_SECONDS = 60;
 const REALTY_LINK_KIND = 'realty_listing';
 
 /**
- * Klip uchun transcode chegarasi (soniya): taom va ko'chmas mulk videosi — 60, qolganlari —
- * [defaultSeconds]. [clip] — `tv_clips` hujjati (yo'q/bo'sh bo'lsa umumiy chegara: eski klip
- * buzilmaydi).
+ * MAHSULOT VIDEOSI (ega qarori 2026-12-07, B-variant: «маҳсулот расмини жойлаштирадиган барча
+ * бозорларда» ixtiyoriy qisqa video): mahsulot shaklidan YANGI qo'shilgan klip — 10 soniya.
+ * Belgi — klipning o'zida `productVideo: true` (faqat YARATISHDA, firestore.rules o'zgartirishni
+ * taqiqlaydi) yoki Supermarket hamkor taklifi turi `sm_offer`. Eski kliplar, AVAGram postlari,
+ * taom (60 s, belgisiz), ko'chmas mulk (60 s) va e'lon/xizmat (600 s) chegaralari O'ZGARMAYDI.
+ * Klient jufti: `tvClipProductMaxUploadSeconds` / `tvClipProductToleranceMs`
+ * (lib/features/tv_market/models/tv_clip.dart) — moslikni klient testi tekshiradi.
+ */
+const TV_CLIP_PRODUCT_MAX_SECONDS = 10;
+
+/**
+ * O'lchangan davomiylikdagi ruxsat etilgan ortiqcha (ms): konteyner/AAC to'ldirishi va kadr
+ * yaxlitlashi uchun (ffmpeg `-t 10` natijasi 10.02 s bo'lishi mumkin). 10.0 — ok, 10.25 — ok,
+ * 10.5 — rad.
+ */
+const TV_CLIP_PRODUCT_TOLERANCE_MS = 250;
+
+/** Supermarket hamkor taklifiga bog'langan klip turi (firestore.rules `tvClipSmOfferLinkOk`). */
+const PRODUCT_LINK_KIND_SM = 'sm_offer';
+
+/** Klip mahsulot videosimi (10 s chegara): `productVideo === true` yoki `sm_offer` turi. */
+function isProductVideoClip(clip) {
+  if (!clip) return false;
+  return clip.productVideo === true || clip.linkKind === PRODUCT_LINK_KIND_SM;
+}
+
+/**
+ * Mahsulot videosi davomiyligi (soniya, o'lchangan) chegaradami: 0 < s ≤ 10 + tolerans.
+ * Noma'lum/son emas — false (chaqiruvchi «noma'lum»ni alohida hal qiladi).
+ */
+function productVideoSecondsOk(seconds) {
+  if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds <= 0) return false;
+  return Math.round(seconds * 1000) <= TV_CLIP_PRODUCT_MAX_SECONDS * 1000 + TV_CLIP_PRODUCT_TOLERANCE_MS;
+}
+
+/**
+ * Klip uchun transcode chegarasi (soniya): mahsulot videosi — 10, taom va ko'chmas mulk
+ * videosi — 60, qolganlari — [defaultSeconds]. [clip] — `tv_clips` hujjati (yo'q/bo'sh bo'lsa
+ * umumiy chegara: eski klip buzilmaydi).
  */
 function tvClipMaxSecondsFor(clip, defaultSeconds) {
+  if (isProductVideoClip(clip)) return TV_CLIP_PRODUCT_MAX_SECONDS;
   const kind = clip ? clip.linkKind : undefined;
   if (kind === ITEM_LINK_KIND) return TV_CLIP_ITEM_MAX_SECONDS;
   if (kind === REALTY_LINK_KIND) return TV_CLIP_REALTY_MAX_SECONDS;
@@ -44,5 +81,7 @@ function tvClipMaxSecondsFor(clip, defaultSeconds) {
 module.exports = {
   TV_CLIP_ITEM_MAX_SECONDS, ITEM_LINK_KIND,
   TV_CLIP_REALTY_MAX_SECONDS, REALTY_LINK_KIND,
+  TV_CLIP_PRODUCT_MAX_SECONDS, TV_CLIP_PRODUCT_TOLERANCE_MS, PRODUCT_LINK_KIND_SM,
+  isProductVideoClip, productVideoSecondsOk,
   tvClipMaxSecondsFor,
 };

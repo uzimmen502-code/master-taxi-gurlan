@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/formatters.dart';
 import '../services/admin_auth_service.dart';
+import '../utils/finance_approval_result.dart';
 
 /// Finance Center — «Назорат» (телефон-first пул назорати).
 class MoneyControlTab extends StatefulWidget {
@@ -439,14 +440,21 @@ class _MoneyControlTabState extends State<MoneyControlTab> {
     );
     if (ok != true || !mounted) return;
     try {
-      await FirebaseFunctions.instance.httpsCallable('confirmPayout').call({
+      final res = await FirebaseFunctions.instance.httpsCallable('confirmPayout').call({
         'adminPhone': auth.phone,
         'requestId': requestId,
       });
-      _snack('Payout тасдиқланди');
+      if (!mounted) return;
+      // Эга 2026-12-07: сумма чегарадан катта — ариза БАЖАРИЛМАДИ, иккинчи тасдиқ кутилмоқда.
+      if (isFinancePendingApproval(res.data)) {
+        showFinancePendingSnack(ScaffoldMessenger.of(context), context, res.data);
+      } else {
+        _snack('Payout тасдиқланди');
+      }
       await _refresh();
     } on FirebaseFunctionsException catch (e) {
-      _snack(e.message ?? e.code, isError: true);
+      if (!mounted) return;
+      _snack(financeErrorText(context, e), isError: true);
     }
   }
 
@@ -485,7 +493,8 @@ class _MoneyControlTabState extends State<MoneyControlTab> {
       _snack('Payout рад этилди');
       await _refresh();
     } on FirebaseFunctionsException catch (e) {
-      _snack(e.message ?? e.code, isError: true);
+      if (!mounted) return;
+      _snack(financeErrorText(context, e), isError: true);
     }
   }
 
@@ -617,7 +626,7 @@ class _MoneyControlTabState extends State<MoneyControlTab> {
                             if (!ctx.mounted) return;
                             setLocal(() => busy = false);
                             ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(
-                              content: Text(e.message ?? e.code),
+                              content: Text(financeErrorText(ctx, e)),
                               backgroundColor: Colors.red,
                             ));
                           } catch (e) {

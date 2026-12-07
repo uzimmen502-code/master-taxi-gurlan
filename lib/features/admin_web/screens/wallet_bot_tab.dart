@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/formatters.dart';
+import '../utils/finance_approval_result.dart';
 import '../utils/wallet_bot_card_state.dart';
 
 /// Finance Center — Telegram ҳамён (топ-up / ечиш навбати + карта созламаси).
@@ -135,7 +136,7 @@ class _WalletBotTabState extends State<WalletBotTab>
 
   Future<void> _reviewTopUp(String id, bool accept, {String? reason}) async {
     try {
-      await FirebaseFunctions.instance
+      final res = await FirebaseFunctions.instance
           .httpsCallable('adminReviewWalletTopUp')
           .call({
         'requestId': id,
@@ -143,6 +144,11 @@ class _WalletBotTabState extends State<WalletBotTab>
         if (reason != null) 'rejectReason': reason,
       });
       if (!mounted) return;
+      // Эга 2026-12-07: сумма чегарадан катта — пул ЁЗИЛМАДИ, иккинчи тасдиқ кутилмоқда.
+      if (isFinancePendingApproval(res.data)) {
+        showFinancePendingSnack(ScaffoldMessenger.of(context), context, res.data);
+        return;
+      }
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(accept ? 'Тасдиқланди → ҳамён' : 'Рад этилди'),
         backgroundColor: accept ? AvaLight.ok : Colors.orange,
@@ -150,7 +156,7 @@ class _WalletBotTabState extends State<WalletBotTab>
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$e'), backgroundColor: Colors.red),
+        SnackBar(content: Text(financeErrorText(context, e)), backgroundColor: Colors.red),
       );
     }
   }
@@ -158,7 +164,7 @@ class _WalletBotTabState extends State<WalletBotTab>
   Future<void> _reviewWithdraw(String id, bool accept,
       {bool markPaid = false, String? reason}) async {
     try {
-      await FirebaseFunctions.instance
+      final res = await FirebaseFunctions.instance
           .httpsCallable('adminReviewWalletWithdraw')
           .call({
         'requestId': id,
@@ -167,6 +173,11 @@ class _WalletBotTabState extends State<WalletBotTab>
         if (reason != null) 'rejectReason': reason,
       });
       if (!mounted) return;
+      // Эга 2026-12-07: сумма чегарадан катта — ечиш/«тўланди» БАЖАРИЛМАДИ, иккинчи тасдиқ кутилмоқда.
+      if (isFinancePendingApproval(res.data)) {
+        showFinancePendingSnack(ScaffoldMessenger.of(context), context, res.data);
+        return;
+      }
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(accept ? 'Тасдиқланди' : 'Рад этилди'),
         backgroundColor: accept ? AvaLight.ok : Colors.orange,
@@ -174,7 +185,7 @@ class _WalletBotTabState extends State<WalletBotTab>
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$e'), backgroundColor: Colors.red),
+        SnackBar(content: Text(financeErrorText(context, e)), backgroundColor: Colors.red),
       );
     }
   }

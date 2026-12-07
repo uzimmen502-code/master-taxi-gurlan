@@ -299,20 +299,96 @@ void main() {
     }
     await _shoot(t, [(name, end, who, true)], width: narrow + 2 * _pad);
   }, skip: !_enabled);
+
+  // Эга 2026-12-07 («барча гаплар ўқиладиган даражада катта бўлсин»; чақириш гаплари 1,5 с оралиқда): 1080 × 2460 px
+  // телефон (412 dp эни, pixelRatio 1080/412) — оддий гап ва «Сидабилла» чақиришининг 1/2/3-гапи (ҳар бири
+  // кейингиси чиққунча тўлиқ кўринадиган пайтда). Ёзув сиғиши ҳисоботи: 360 dp экран (карточкалар эни 328) — 3 тил,
+  // 7 гап ва 14 белгили исм билан чақириш гаплари.
+  testWidgets('ўқиладиган ёзув: оддий гап ва Сидабилла чақириши, 412 dp (1080 × 2460)', (t) async {
+    const phoneW = 412.0, phoneH = 2460 * phoneW / 1080, w = phoneW - 2 * _pad;
+    Map<String, dynamic> lang(String l) =>
+        jsonDecode(File('assets/lang/$l.json').readAsStringSync()) as Map<String, dynamic>;
+    HomeCrowdCallTexts textsOf(Map<String, dynamic> m) => (
+          male1: m['home_crowd_call_1m'] as String,
+          female1: m['home_crowd_call_1f'] as String,
+          male2: m['home_crowd_call_2m'] as String,
+          female2: m['home_crowd_call_2f'] as String,
+          third: m['home_crowd_call_3'] as String,
+        );
+    String s(double v) => v.toStringAsFixed(1);
+    // Сиғиш: 0,85 улушда энг катта ўлчамдаги ярим эни (оқ ҳошия + 4 px) ва 328 эни карточкада 2 соатлик режа.
+    for (final l in ['uz_Cyrl', 'uz_Latn', 'ru']) {
+      final m = lang(l);
+      final phrases = [for (var i = 1; i <= 7; i++) m['home_crowd_p$i'] as String];
+      for (final (g, name) in [('male', 'Шамшодбекжонов'), ('female', 'Шамшодбекжонов')]) {
+        final pr = HomeCrowdCallProbe(
+            width: 328,
+            phrases: phrases,
+            callLines: homeCrowdCallLines(name: name, gender: g, texts: textsOf(m)),
+            fontFamily: 'Inter');
+        final halves = [for (var n = 0; n < 7; n++) pr.phraseHalf(n).toStringAsFixed(0)].join('/');
+        final calls = [for (var j = 0; j < 3; j++) pr.callHalf(j).toStringAsFixed(0)].join('/');
+        final ev = pr.talk(pr.origin + 2 * 3600);
+        var maxGap = 0.0, minF = 1.0, silent = 0;
+        final said = <int>{};
+        for (var i = 0; i < ev.length; i++) {
+          if (ev[i].kind == 'silent') silent++;
+          if (ev[i].kind == 'phrase') said.add(ev[i].phrase);
+          for (final f in ev[i].scales) {
+            minF = math.min(minF, f);
+          }
+          if (i > 0) maxGap = math.max(maxGap, ev[i].at - ev[i - 1].end);
+        }
+        // ignore: avoid_print
+        print('fit 360dp $l $g: phrase half at full size $halves (card half 164), call $calls; 2 h: '
+            '${ev.where((e) => e.kind == 'call').length} calls, said p${(said.toList()..sort()).map((p) => p + 1).join(',')}, '
+            'silent $silent, min factor ${minF.toStringAsFixed(2)}, max gap ${s(maxGap)} s');
+        expect(silent, 0);
+        expect(said, hasLength(7));
+        expect(minF, greaterThanOrEqualTo(HomeCrowdCallProbe.fitFloor - 1e-9));
+      }
+    }
+
+    final m = lang('uz_Cyrl');
+    final phrases = [for (var i = 1; i <= 7; i++) m['home_crowd_p$i'] as String];
+    const who = ('Сидабилла', 'male');
+    final pr = HomeCrowdCallProbe(
+        width: w,
+        phrases: phrases,
+        callLines: homeCrowdCallLines(name: who.$1, gender: who.$2, texts: textsOf(m)),
+        fontFamily: 'Inter');
+    final talk = pr.talk(pr.origin + 900);
+    final c = talk.firstWhere((e) => e.kind == 'call').at - pr.origin;
+    final p0 = talk.firstWhere((e) => e.kind == 'phrase').at - pr.origin;
+    const step = HomeCrowdCallProbe.step;
+    final frames = <(String, double, (String, String), bool)>[
+      for (var j = 0; j < 3; j++) ('crowd_read_call_line${j + 1}_${s(c + j * step + 1.2)}s', c + j * step + 1.2, who, true),
+      ('crowd_read_phrase_${s(p0 + 2.0)}s', p0 + 2.0, who, true),
+    ]..sort((a, b) => a.$2.compareTo(b.$2));
+    for (final (name, at, _, _) in frames) {
+      for (final l in pr.lines(pr.origin + at)) {
+        // ignore: avoid_print
+        print('$name: ${l.kind}${l.line} x=${l.x.toStringAsFixed(1)} scale=${l.scale.toStringAsFixed(2)} '
+            'alpha=${l.alpha.toStringAsFixed(2)} textWidth=${l.width.toStringAsFixed(1)} '
+            'room=${math.min(l.x - l.half, w - l.x - l.half).toStringAsFixed(1)}');
+      }
+    }
+    await _shoot(t, frames, width: phoneW, height: phoneH, pixelRatio: 1080 / phoneW);
+  }, skip: !_enabled);
 }
 
 /// [frames]: (файл номи, вақт, (исм, жинс), live) → [_outDir]/<номи>.png. `live` — қатлам иловадагидек очилади
 /// ва вақт (кўринган вақт, с) ҳақиқатан юради (исм/жинс ўзгарса — янги қатлам); акс ҳолда вақт — умумий painter вақти
 /// (ҳар кадр — шу пайтдан бошланган янги қатлам).
 Future<void> _shoot(WidgetTester t, List<(String, double, (String, String), bool)> frames,
-    {double width = _width}) async {
+    {double width = _width, double height = 380, double pixelRatio = 3}) async {
   // Олдинги тестда кешланган тил файли фьючерси ўша тестнинг (тугаган) вақт зонасида — қайта юкланади.
   rootBundle.clear();
   final offset = ValueNotifier<double?>(0);
   final viewer = ValueNotifier<(String, String)>(('', ''));
   final ceiling = GlobalKey();
   final key = GlobalKey();
-  await t.binding.setSurfaceSize(Size(width, 380));
+  await t.binding.setSurfaceSize(Size(width, height));
   await t.pumpWidget(RepaintBoundary(
     key: key,
     child: MaterialApp(
@@ -368,7 +444,7 @@ Future<void> _shoot(WidgetTester t, List<(String, double, (String, String), bool
     }
     final boundary = key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
     await t.runAsync(() async {
-      final img = await boundary.toImage(pixelRatio: 3);
+      final img = await boundary.toImage(pixelRatio: pixelRatio);
       final data = await img.toByteData(format: ui.ImageByteFormat.png);
       File('$_outDir/$name.png').writeAsBytesSync(data!.buffer.asUint8List());
     });

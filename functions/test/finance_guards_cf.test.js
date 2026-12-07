@@ -431,6 +431,59 @@ async function main() {
     assert.strictEqual((await db.doc(`journal_entries/bonus:${key}`).get()).data().postedRole, 'dispatcher');
   });
 
+  // ── T/D (ega 2026-12-07): ikkinchi tasdiq creditSupplier va confirmPayout ga ham ───────────
+  await setThreshold(200000);
+  await check('T7 creditSupplier > chegara → pending (pul yo\'q); boshlagan rad; boshqa xodim tasdiqlaydi → bir marta', async () => {
+    const before = await bal(U3);
+    const r = await fns.creditSupplier.run({ userPhone: U3, amount: 200001, dateKey: '2026-12-08', note: 'gurunch' }, ctxOf(ADMIN));
+    assert.strictEqual(r.status, 'pending_approval');
+    assert.strictEqual(await bal(U3), before);
+    const eq = await fns.creditSupplier.run({ userPhone: U3, amount: 200000, dateKey: '2026-12-09' }, ctxOf(ADMIN));
+    assert.strictEqual(eq.pendingApproval, undefined, 'amount == chegara → darhol');
+    assert.strictEqual(await bal(U3), before + 200000);
+    await rejectsCode(decide(ADMIN, r.approvalId, true), 'permission-denied'); // admin — tasdiqlovchi roli emas
+    await rejectsCode(decide(U3, r.approvalId, true), 'permission-denied');
+    const ok = await decide(FIN1, r.approvalId, true, 'ok');
+    assert.strictEqual(ok.status, 'approved');
+    assert.strictEqual(await bal(U3), before + 400001);
+    const again = await fns.creditSupplier.run({ userPhone: U3, amount: 200001, dateKey: '2026-12-08', note: 'gurunch' }, ctxOf(ADMIN));
+    assert.strictEqual(again.ok, true);
+    assert.strictEqual(await bal(U3), before + 400001);
+    const key = `supplier_${U3}_2026-12-08_milk`;
+    const a = (await auditsFor(key)).map((x) => x.action).sort();
+    assert.deepStrictEqual(a, ['supplier_credit', 'supplier_credit_approval_requested']);
+    const ex = (await auditsFor(key)).find((x) => x.action === 'supplier_credit');
+    assert.strictEqual(ex.actor, FIN1);
+    assert.strictEqual(ex.initiator, ADMIN);
+    assert.strictEqual(ex.reason, 'gurunch');
+    assert.strictEqual((await db.doc(`journal_entries/bonus:${key}`).get()).data().postedBy, FIN1);
+  });
+  await check('T8 confirmPayout > chegara → pending (ariza pending, pul yo\'q); boshlagan tasdiqlay olmaydi; superadmin tasdiqlaydi', async () => {
+    await db.doc(`users/${U1}`).set({ bonusBalance: 600000 }, { merge: true });
+    await db.doc('payout_requests/pr_big').set({ userPhone: U1, amount: 250000, status: 'pending' });
+    const r = await fns.confirmPayout.run({ requestId: 'pr_big' }, ctxOf(FIN1));
+    assert.strictEqual(r.status, 'pending_approval');
+    assert.strictEqual((await db.doc('payout_requests/pr_big').get()).data().status, 'pending');
+    assert.strictEqual(await bal(U1), 600000);
+    await rejectsCode(decide(FIN1, r.approvalId, true), 'permission-denied', 'FINANCE_APPROVER_SAME_AS_INITIATOR');
+    const ok = await decide(SUPER, r.approvalId, true);
+    assert.strictEqual(ok.status, 'approved');
+    assert.strictEqual(await bal(U1), 350000);
+    assert.strictEqual((await db.doc('payout_requests/pr_big').get()).data().status, 'completed');
+    const a = (await auditsFor('payout_confirm_pr_big')).find((x) => x.action === 'payout_confirm');
+    assert.strictEqual(a.actor, SUPER);
+    assert.strictEqual(a.approvalId, r.approvalId);
+    const again = await decide(SUPER, r.approvalId, true);
+    assert.strictEqual(again.idempotent, true);
+    assert.strictEqual(await bal(U1), 350000);
+  });
+  await check('T9 rejectPayout (rad etish) chegaradan katta bo\'lsa ham ikkinchi tasdiqsiz', async () => {
+    await db.doc('payout_requests/pr_big_rej').set({ userPhone: U2, amount: 900000, status: 'pending' });
+    await fns.rejectPayout.run({ requestId: 'pr_big_rej', reason: 'x' }, ctxOf(FIN1));
+    assert.strictEqual((await db.doc('payout_requests/pr_big_rej').get()).data().status, 'rejected');
+  });
+  await clearThreshold();
+
   const passed = results.filter(Boolean).length;
   console.log(`\n${passed}/${results.length} passed`);
   process.exit(passed === results.length ? 0 : 1);

@@ -213,6 +213,7 @@ function makeFinanceGuards({ functions, db, admin }) {
    */
   async function requestApproval({
     kind, action, opId, target, amount, initiator, initiatorRole, reason, threshold, journalKeys,
+    params = null,
   }) {
     const approvalId = approvalIdOf(kind, opId);
     const ref = db.collection(APPROVALS_COL).doc(approvalId);
@@ -240,6 +241,8 @@ function makeFinanceGuards({ functions, db, admin }) {
         reason: cleanReason(reason),
         threshold: threshold.value,
         thresholdInvalid: !!threshold.invalid,
+        // Bajarish uchun qo'shimcha parametrlar (masalan requestId, dateKey) — faqat server yozadi.
+        params: params && typeof params === 'object' ? params : {},
         status: 'pending',
         createdAt: ts(),
         updatedAt: ts(),
@@ -383,6 +386,7 @@ function makeFinanceGuards({ functions, db, admin }) {
           initiatorRole: a.initiatorRole,
           reason: a.reason || '',
           threshold: a.threshold,
+          params: a.params || {},
           status: a.status,
           createdAtMs: ms(a.createdAt),
           approvedBy: a.approvedBy || '',

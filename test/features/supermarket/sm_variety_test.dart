@@ -98,7 +98,8 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.byKey(const ValueKey('smp_f_group')));
       await t.pumpAndSettle();
-      await t.tap(find.text('Гуруч').last);
+      // Эга 2026-12-07: категория танланмаган текис рўйхат — «Категория → Гуруҳ».
+      await t.tap(find.text('Don va un → Гуруч').last);
       await t.pumpAndSettle();
       await t.enterText(find.byKey(const ValueKey('smp_f_price')), '24000');
       await t.enterText(find.byKey(const ValueKey('smp_f_stock')), '10');
@@ -152,7 +153,7 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.byKey(const ValueKey('smp_f_group')));
       await t.pumpAndSettle();
-      await t.tap(find.text('Кир ювиш геллари').last);
+      await t.tap(find.text('Kir yuviş → Кир ювиш геллари').last);
       await t.pumpAndSettle();
       expect(find.text(d.tr('smp_variety_title_type')), findsOneWidget);
       expect(find.text(d.tr('smp_variety_other_type')), findsOneWidget);

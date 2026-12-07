@@ -1052,7 +1052,17 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
                   isDense: true,
                   errorText: _errText('group'),
                 ),
-                items: [for (final g in groups) DropdownMenuItem(value: g.id, child: Text(g.name(lang)))],
+                // Эга 2026-12-07: категория танланмаган текис рўйхатда «Категория → Гуруҳ» (ҳар категорияда «Бошқалар» бор).
+                items: [
+                  for (final c in cats)
+                    if (_cat.isEmpty || c.id == _cat)
+                      for (final g in c.groups)
+                        DropdownMenuItem(
+                          value: g.id,
+                          child: Text(_cat.isEmpty ? '${c.name(lang)} → ${g.name(lang)}' : g.name(lang),
+                              overflow: TextOverflow.ellipsis),
+                        ),
+                ],
                 onChanged: (v) => setState(() {
                   _group = v ?? '';
                   _cat = tx.group(_group)?.categoryId ?? _cat;

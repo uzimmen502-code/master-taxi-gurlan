@@ -669,7 +669,13 @@ class _BasketDialogState extends State<_BasketDialog> {
             initialValue: _groups.any((g) => g.id == r.groupId) ? r.groupId : null,
             isExpanded: true,
             decoration: const InputDecoration(labelText: 'Гуруҳ'),
-            items: [for (final g in _groups) DropdownMenuItem(value: g.id, child: Text(g.name('uz_Cyrl'), overflow: TextOverflow.ellipsis))],
+            // Эга 2026-12-07: «Категория → Гуруҳ» (ҳар категорияда «Бошқалар» бор; supermarket_admin_screen шакли).
+            items: [
+              for (final c in widget.tx.categories)
+                for (final g in c.groups)
+                  DropdownMenuItem(
+                      value: g.id, child: Text('${c.name('uz_Cyrl')} → ${g.name('uz_Cyrl')}', overflow: TextOverflow.ellipsis)),
+            ],
             onChanged: (v) => setState(() {
               r.groupId = v ?? '';
               r.offerId = '';

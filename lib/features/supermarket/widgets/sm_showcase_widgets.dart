@@ -360,7 +360,7 @@ class SmInCartButton extends StatelessWidget {
 }
 
 /// Ихчам танлаш чиплари (эга 2026-12-02: «матн ўлчамига яқин»): бир неча қаторга ўралади; [collapsedCount] дан
-/// кўп бўлса — охирида «Бошқалар ▾» (босилса ҳаммаси очилади).
+/// кўп бўлса — охирида «Яна ▾» (эга 2026-12-07: «Бошқалар» — энди ҳақиқий гуруҳ номи) (босилса ҳаммаси очилади).
 class SmCompactChips extends StatefulWidget {
   const SmCompactChips({
     super.key,

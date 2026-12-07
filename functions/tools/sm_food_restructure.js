@@ -1,7 +1,8 @@
 /**
- * «AVA Супермаркет» — «Озиқ-овқат» йўналиши: 9 категория / 89 гуруҳ → 18 категория / 173 гуруҳ (эга 2026-12-07
- * «маъқул», docs/sm_food_taxonomy_proposal_2026-12-07_uz.md; маълумот: tools/data/supermarket_food_v2.json).
- * Мавжуд 89 гуруҳ id ва 9 категория id сақланади (ҳеч нарса ўчирилмайди); 18 гуруҳ янги категорияга кўчади.
+ * «AVA Супермаркет» — «Озиқ-овқат» йўналиши: 9 категория / 89 гуруҳ → 24 категория / 219 гуруҳ (эга 2026-12-07:
+ * таклиф «маъқул» + эганинг 24 категорияли рўйхати; docs/sm_food_taxonomy_v10_final_2026-12-07_uz.md; маълумот:
+ * tools/data/supermarket_food_v2.json). Мавжуд 89 гуруҳ id ва 9 категория id сақланади (ҳеч нарса ўчирилмайди);
+ * 29 гуруҳ бошқа категорияга кўчади, шу жумладан baby_food (baby_care → kids_food, oreignMoves).
  * Намуна «Қуриқ қаймоқ» → milk_powder, «горох» → dried_peas (эга 2026-12-07 «ҳа», 5-савол) — СУКУТ бўйича;
  * `--keep-misfiled` — уларни ўз гуруҳида қолдиради.
  *
@@ -102,6 +103,9 @@ function planFoodRestructure(cur, defs, opts = {}) {
   const defCats = Array.isArray(defs.categories) ? defs.categories : [];
   const defCatIds = new Set(defCats.map((c) => c.id));
   const scopeCatIds = new Set([...defCatIds, ...(defs.oldCategoryIds || [])]);
+  // Бошқа йўналишдан аниқ кўрсатилган кўчиш (масалан baby_food: baby_care → kids_food), id сақланади.
+  const foreign = defs.foreignMoves && typeof defs.foreignMoves === 'object' ? defs.foreignMoves : {};
+  const inScope = (id, catId) => scopeCatIds.has(catId) || foreign[id] === catId;
 
   // 0) Маълумот файли: id'лар ягона.
   const defGroupIds = [];
@@ -116,7 +120,7 @@ function planFoodRestructure(cur, defs, opts = {}) {
     if (scopeCatIds.has(c.id)) {
       for (const g of c.groups || []) if (!defGroupSet.has(g.id)) problems.push(`GROUP_NOT_IN_DEFS ${g.id} (${c.id})`);
     } else {
-      for (const g of c.groups || []) if (defGroupSet.has(g.id)) problems.push(`GROUP_ID_COLLISION ${g.id} (${c.id})`);
+      for (const g of c.groups || []) if (defGroupSet.has(g.id) && foreign[g.id] !== c.id) problems.push(`GROUP_ID_COLLISION ${g.id} (${c.id})`);
     }
   }
   for (const id of defs.oldCategoryIds || []) {
@@ -167,7 +171,12 @@ function planFoodRestructure(cur, defs, opts = {}) {
   });
 
   // 3) Бошқа йўналишлар ўзгармайди; тартиб — order бўйича (барқарор).
-  const kept = oldCats.filter((c) => !scopeCatIds.has(c.id));
+  const kept = oldCats.filter((c) => !scopeCatIds.has(c.id)).map((c) => {
+    if (!(c.groups || []).some((g) => foreign[g.id] === c.id)) return c;
+    const groups = c.groups.filter((g) => foreign[g.id] !== c.id);
+    if (!groups.length) problems.push(`CATEGORY_BECOMES_EMPTY ${c.id}`);
+    return { ...c, groups };
+  });
   const categories = [...kept, ...foodCats].map((c, i) => ({ c, i })).sort((a, b) => (a.c.order - b.c.order) || (a.i - b.i)).map((x) => x.c);
   const groupCat = new Map();
   const groupObj = new Map();
@@ -191,7 +200,7 @@ function planFoodRestructure(cur, defs, opts = {}) {
   const movedGroups = [];
   const unchangedGroupIds = [];
   for (const [id, { catId }] of oldGroup) {
-    if (!scopeCatIds.has(catId) || !groupCat.has(id)) continue;
+    if (!inScope(id, catId) || !groupCat.has(id)) continue;
     if (groupCat.get(id) !== catId) movedGroups.push({ id, from: catId, to: groupCat.get(id) });
     else unchangedGroupIds.push(id);
   }
@@ -300,7 +309,7 @@ function planFoodRestructure(cur, defs, opts = {}) {
     }
   }
   for (const [id, { catId }] of oldGroup) {
-    if (!scopeCatIds.has(catId) || !groupCat.has(id)) continue;
+    if (!inScope(id, catId) || !groupCat.has(id)) continue;
     const a = smPartners.resolveCommission(r, { groupId: id, categoryId: catId, departmentId: depOf(oldDeps, catId) });
     const b = smPartners.resolveCommission(r, { groupId: id, categoryId: groupCat.get(id), departmentId: depOf(departments, groupCat.get(id)) });
     if (a.bps !== b.bps) rateChanges.push({ id, from: a, to: b });

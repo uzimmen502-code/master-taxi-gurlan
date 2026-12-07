@@ -49,6 +49,7 @@ const SEED_PRODUCTS = {
   '21xt8VUf7yFrFVXOJLuB': { smGroupId: 'preserves_pickles', smCategoryId: 'oil_spices', name: 'Қуриқ қаймоқ', smSample: true },
   y5Csc75UxCAnn9zDRhAz: { smGroupId: 'chickpea', smCategoryId: 'grain_flour', name: 'горох Натурелла', smSample: true },
   oil1: { smGroupId: 'sunflower_oil', smCategoryId: 'oil_spices', name: 'Семичка мойи', smSample: true, updatedAt: 'ORIG' },
+  baby1: { smGroupId: 'baby_food', smCategoryId: 'baby_care', name: 'Нутрилон', smSample: true },
   flour1: { smGroupId: 'flour', smCategoryId: 'grain_flour', name: 'Ун', smSample: true, updatedAt: 'ORIG' },
 };
 async function seed() {
@@ -68,7 +69,7 @@ async function main() {
     const r = run('--out', OUT);
     assert.strictEqual(r.code, 0, r.out);
     assert.ok(r.out.includes('DRY RUN — hech narsa yozilmadi'), r.out);
-    assert.ok(r.out.includes('Mahsulotlar (oziq-ovqat guruhlarida) körildi: 7; etim: 0; özgaradi: 5'), r.out);
+    assert.ok(r.out.includes('Mahsulotlar (oziq-ovqat guruhlarida) körildi: 8; etim: 0; özgaradi: 7'), r.out);
     const t = await tax();
     assert.strictEqual(t.version, 9);
     assert.strictEqual(t.categories.length, 19);
@@ -96,38 +97,40 @@ async function main() {
     const t = await tax();
     assert.strictEqual(t.version, 10);
     assert.strictEqual(t.updatedBy, 'tool:sm_food_restructure');
-    assert.strictEqual(t.categories.length, 28);
-    assert.strictEqual(t.categories.reduce((n, c) => n + c.groups.length, 0), 253);
+    assert.strictEqual(t.categories.length, 34);
+    assert.strictEqual(t.categories.reduce((n, c) => n + c.groups.length, 0), 298);
     const food = t.departments.find((d) => d.id === 'food');
-    assert.strictEqual(food.categoryIds.length, 18);
+    assert.strictEqual(food.categoryIds.length, 24);
+    assert.strictEqual(t.categories.find((c) => c.id === 'baby_care').groups.length, 7);
     assert.strictEqual(t.departmentsVersion, 3);
     assert.strictEqual(t.departmentsUpdatedBy, 'tool:sm_food_restructure');
     const h = (await db.doc('taxonomy_history/supermarket_v10').get()).data();
     assert.strictEqual(h.previousVersion, 9);
-    assert.strictEqual(h.categories.length, 28);
+    assert.strictEqual(h.categories.length, 34);
     assert.strictEqual((await audits('supermarket_taxonomy_set')).length, 1);
     const a = (await audits('sm_food_restructure'))[0];
-    assert.strictEqual(a.movedGroups.length, 18);
-    assert.strictEqual(a.addedGroupIds.length, 84);
-    assert.strictEqual(a.productMoves.length, 5);
+    assert.strictEqual(a.movedGroups.length, 29);
+    assert.strictEqual(a.addedGroupIds.length, 129);
+    assert.strictEqual(a.productMoves.length, 7);
     assert.strictEqual((await audits('supermarket_departments_set')).length, 1);
     const tea1 = await prod('tea1');
     assert.deepStrictEqual([tea1.smGroupId, tea1.smCategoryId], ['green_tea', 'tea_coffee']);
     assert.deepStrictEqual(tea1.smMigratedFrom, { smGroupId: 'green_tea', smCategoryId: 'oil_spices', by: 'tool:sm_food_restructure', taxonomyVersion: 10 });
     assert.ok(tea1.searchTokens.includes('кофе'), 'янги категория номи токенларда');
     assert.strictEqual((await prod('tea2')).searchTokens, undefined, 'searchTokens йўқ ҳужжатга қўшилмайди');
-    assert.strictEqual((await prod('pasta1')).smCategoryId, 'pasta_noodles');
+    assert.strictEqual((await prod('pasta1')).smCategoryId, 'flour_pasta');
     const q = await prod('21xt8VUf7yFrFVXOJLuB');
     assert.deepStrictEqual([q.smGroupId, q.smCategoryId], ['milk_powder', 'dairy']);
     const g = await prod('y5Csc75UxCAnn9zDRhAz');
-    assert.deepStrictEqual([g.smGroupId, g.smCategoryId], ['dried_peas', 'grain_flour']);
+    assert.deepStrictEqual([g.smGroupId, g.smCategoryId], ['dried_peas', 'legumes']);
     assert.strictEqual((await prod('oil1')).updatedAt, 'ORIG');
-    assert.strictEqual((await prod('flour1')).updatedAt, 'ORIG');
+    assert.strictEqual((await prod('flour1')).smCategoryId, 'flour_pasta');
+    assert.deepStrictEqual([(await prod('baby1')).smGroupId, (await prod('baby1')).smCategoryId], ['baby_food', 'kids_food']);
     assert.strictEqual(backups().length, 1);
     backupFile = path.join(BACKUP_DIR, backups()[0]);
     const b = JSON.parse(fs.readFileSync(backupFile, 'utf8'));
     assert.strictEqual(b.taxonomy.version, 9);
-    assert.strictEqual(b.products.length, 5);
+    assert.strictEqual(b.products.length, 7);
     assert.strictEqual(b.taxonomy.departmentsVersion, 2);
   });
 
@@ -179,14 +182,14 @@ async function main() {
     assert.strictEqual((await audits('supermarket_departments_set')).length, 2);
   });
 
-  await check('E8 --keep-misfiled: «Қуриқ қаймоқ» preserves_pickles/canned, «горох» тегилмайди', async () => {
+  await check('E8 --keep-misfiled: «Қуриқ қаймоқ» preserves_pickles/canned, «горох» ўз гуруҳида (chickpea/legumes)', async () => {
     await seed();
     const r = run('--apply', '--expected-version', '9', '--keep-misfiled');
     assert.strictEqual(r.code, 0, r.out);
     const q = await prod('21xt8VUf7yFrFVXOJLuB');
     assert.deepStrictEqual([q.smGroupId, q.smCategoryId], ['preserves_pickles', 'canned']);
     const g = await prod('y5Csc75UxCAnn9zDRhAz');
-    assert.deepStrictEqual([g.smGroupId, g.smCategoryId, g.smMigratedFrom], ['chickpea', 'grain_flour', undefined]);
+    assert.deepStrictEqual([g.smGroupId, g.smCategoryId], ['chickpea', 'legumes']);
     assert.strictEqual((await tax()).version, 10);
   });
 

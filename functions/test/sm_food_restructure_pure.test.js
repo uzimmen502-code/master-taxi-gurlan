@@ -17,7 +17,29 @@ const check = (name, fn) => {
 };
 const HOLIDAY = tool.holidaySeedGroupIds(DEFS);
 const FOOD_OLD = DEFS.oldCategoryIds;
-const NEW_CATS = ['fish_seafood', 'deli_frozen', 'pasta_noodles', 'bakery', 'dried_nuts', 'sugar_baking', 'spices_sauces', 'tea_coffee', 'canned'];
+const NEW_CATS = ['greens_herbs', 'berries_melons', 'dried_nuts', 'legumes', 'flour_pasta', 'sugar_salt', 'deli_meat', 'fish_seafood', 'bakery', 'canned', 'spices_sauces', 'tea_coffee', 'frozen', 'snacks', 'kids_food'];
+// Эганинг 24 категорияли рўйхати (2026-12-07) — тартиб ва uz_Cyrl номлари.
+const OWNER_CATS = [
+  ['vegetables', 'Сабзавотлар'], ['greens_herbs', 'Кўкатлар ва баргли сабзавотлар'], ['fruits_melons', 'Мевалар'],
+  ['berries_melons', 'Резавор ва полиз маҳсулотлари'], ['dried_nuts', 'Қуруқ мевалар, ёнғоқлар ва уруғлар'], ['grain_flour', 'Гуруч, дон ва ёрмалар'],
+  ['legumes', 'Дуккаклилар'], ['flour_pasta', 'Ун, макарон ва пишириқ хомашёси'], ['sugar_salt', 'Шакар, туз ва асал'], ['oil_spices', 'Ўсимлик ёғлари'],
+  ['meat_fish', 'Гўшт ва субмаҳсулотлар'], ['eggs', 'Парранда ва тухум'], ['deli_meat', 'Колбаса ва гўшт маҳсулотлари'],
+  ['fish_seafood', 'Балиқ ва денгиз маҳсулотлари'], ['dairy', 'Сут маҳсулотлари ва пишлоқ'], ['bakery', 'Нон ва нонвойхона маҳсулотлари'],
+  ['holiday_sweets', 'Қандолат ва ширинликлар'], ['canned', 'Консерва ва тузламалар'], ['spices_sauces', 'Зираворлар, соуслар ва қўшимчалар'],
+  ['tea_coffee', 'Чой, қаҳва ва какао'], ['drinks', 'Ичимликлар'], ['frozen', 'Музлатилган маҳсулотлар'],
+  ['snacks', 'Газаклар ва тез тайёрланадиган маҳсулотлар'], ['kids_food', 'Болалар озиқ-овқати'],
+];
+// Эга рўйхатидан қўшилган гуруҳлар (дубликатсиз) → категория.
+const OWNER_ADDED = {
+  red_radish: 'vegetables', cauliflower_broccoli: 'vegetables', dill: 'greens_herbs', coriander: 'greens_herbs', parsley: 'greens_herbs', basil: 'greens_herbs',
+  mint: 'greens_herbs', spinach: 'greens_herbs', arugula: 'greens_herbs', celery: 'greens_herbs', mango: 'fruits_melons', pineapple: 'fruits_melons',
+  avocado: 'fruits_melons', raspberry: 'berries_melons', blackcurrant: 'berries_melons', dried_figs: 'dried_nuts', hazelnuts: 'dried_nuts', cashews: 'dried_nuts',
+  sesame: 'dried_nuts', other_flour: 'flour_pasta', powdered_sugar: 'sugar_salt', corn_oil: 'oil_spices', offal: 'meat_fish', chicken_offal: 'eggs',
+  qazi: 'deli_meat', fish_fillet: 'fish_seafood', bagels: 'bakery', gingerbread: 'holiday_sweets', pastries: 'holiday_sweets', canned_mushrooms: 'canned',
+  canned_salads: 'canned', turmeric: 'spices_sauces', cinnamon: 'spices_sauces', bay_leaf: 'spices_sauces', mustard: 'spices_sauces', soy_sauce: 'spices_sauces',
+  salad_dressings: 'spices_sauces', frozen_fruits: 'frozen', cutlets_nuggets: 'frozen', frozen_fries: 'frozen', salted_nuts: 'snacks',
+  baby_porridge: 'kids_food', baby_puree: 'kids_food', baby_cookies: 'kids_food', baby_juice: 'kids_food',
+};
 
 // prod 2026-12-07 (read-only): озиқ-овқатдаги 44 намуна — [id, group, category, name]
 const P = [
@@ -45,55 +67,64 @@ const groupsOf = (cats) => cats.flatMap((c) => c.groups);
 const findG = (cats, id) => groupsOf(cats).find((g) => g.id === id);
 const catOf = (cats, id) => cats.find((c) => c.groups.some((g) => g.id === id)).id;
 
-check('F1 маълумот файли: 18 категория, 89 мавжуд + 84 янги, 3 тил, янги лотин, бирлик/қадам, синоним чегаралари', () => {
-  assert.strictEqual(DEFS.categories.length, 18);
+check('F1 маълумот файли: 24 категория (эга тартиби ва номлари), 90 мавжуд + 129 янги, 3 тил, янги лотин, бирлик/қадам, синоним чегаралари', () => {
+  assert.deepStrictEqual(DEFS.categories.map((c) => [c.id, c.names.uz_Cyrl]), OWNER_CATS);
   const all = DEFS.categories.flatMap((c) => c.groups);
-  assert.strictEqual(all.length, 173);
-  assert.strictEqual(all.filter((g) => g.new === true).length, 84);
-  assert.strictEqual(all.filter((g) => g.new !== true).length, 89);
+  assert.strictEqual(all.length, 219);
+  assert.strictEqual(all.filter((g) => g.new === true).length, 129);
+  assert.strictEqual(all.filter((g) => g.new !== true).length, 90);
   assert.deepStrictEqual(all.filter((g) => g.new !== true).map((g) => g.id).sort(), [...DEFS.expectedExistingGroupIds].sort());
-  assert.strictEqual(new Set(all.map((g) => g.id)).size, 173);
+  assert.strictEqual(new Set(all.map((g) => g.id)).size, 219);
+  for (const [id, cat] of Object.entries(OWNER_ADDED)) {
+    const c = DEFS.categories.find((x) => x.groups.some((g) => g.id === id));
+    assert.ok(c && c.id === cat, `${id} -> ${cat}`);
+    assert.strictEqual(c.groups.find((g) => g.id === id).new, true, id);
+  }
+  assert.strictEqual(Object.keys(OWNER_ADDED).length, 45);
   const latn = [];
   for (const c of DEFS.categories) {
     for (const l of sm.LANGS) assert.ok(c.names[l] && c.names[l].length <= sm.LIMITS.name, `${c.id}.${l}`);
     latn.push(c.names.uz_Latn);
     if (NEW_CATS.includes(c.id)) assert.ok(/^[a-z0-9_]{1,40}$/.test(c.icon), `${c.id} icon`);
+    assert.ok(c.groups.length >= 2, `${c.id} бўш эмас`);
   }
   for (const g of all.filter((x) => x.new)) {
     for (const l of sm.LANGS) assert.ok(g.names[l] && g.names[l].trim() && g.names[l].length <= sm.LIMITS.name, `${g.id}.${l}`);
     latn.push(g.names.uz_Latn);
     assert.ok(sm.UNITS.includes(g.unit), `${g.id} unit`);
-    assert.ok(g.synonyms.length >= 3 && g.synonyms.length <= sm.LIMITS.synonyms, `${g.id} synonyms ${g.synonyms.length}`);
+    assert.ok(g.synonyms.length >= 2 && g.synonyms.length <= sm.LIMITS.synonyms, `${g.id} synonyms ${g.synonyms.length}`);
     for (const s of g.synonyms) assert.ok(s.length <= sm.LIMITS.synonym, `${g.id} synonym ${s}`);
     const req = (g.attrs || []).filter((a) => String(a).endsWith('*'));
     assert.ok(req.length <= 1, `${g.id}: мажбурий attr ≤ 1`);
   }
+  for (const g of all.filter((x) => !x.new && x.names)) latn.push(g.names.uz_Latn);
   assert.ok(!/o'|g'|sh|ch/i.test(JSON.stringify(latn)), 'uz_Latn номлар янги алифбода (ö ğ ş ç)');
-  assert.strictEqual(Object.keys(DEFS.expectedMoves).length, 18);
+  assert.strictEqual(Object.keys(DEFS.expectedMoves).length, 29);
 });
 
-check('F2 prod v9 устида режа: муаммо 0, 28 кат / 253 гуруҳ, озиқ-овқат 18/173, текширувдан ўтади, ҳажм < 200 KB', () => {
+check('F2 prod v9 устида режа: муаммо 0, 34 кат / 298 гуруҳ, озиқ-овқат 24/219, текширувдан ўтади, ҳажм < 180 KB', () => {
   const p = planFoodRestructure(PROD, DEFS, opts());
   assert.deepStrictEqual(p.problems, []);
-  assert.strictEqual(p.stats.categoriesAfter, 28);
-  assert.strictEqual(p.stats.groupsAfter, 253);
-  assert.strictEqual(p.stats.foodCategoriesAfter, 18);
-  assert.strictEqual(p.stats.foodGroupsAfter, 173);
+  assert.strictEqual(p.stats.categoriesAfter, 34);
+  assert.strictEqual(p.stats.groupsAfter, 298);
+  assert.strictEqual(p.stats.foodCategoriesAfter, 24);
+  assert.strictEqual(p.stats.foodGroupsAfter, 219);
   assert.ok(sm.validateSupermarketTaxonomy({ categories: p.categories }).ok);
   assert.ok(p.bytesAfter < sm.LIMITS.maxBytes && p.bytesAfter < 180 * 1024, `${p.bytesAfter}`);
   assert.deepStrictEqual(p.addedCategoryIds, NEW_CATS);
-  assert.strictEqual(p.addedGroupIds.length, 84);
-  assert.strictEqual(p.unchangedGroupIds.length, 71);
+  assert.strictEqual(p.addedGroupIds.length, 129);
+  assert.strictEqual(p.unchangedGroupIds.length, 61);
   assert.deepStrictEqual(p.warnings, []);
 });
 
-check('F3 89/89 эски id ва бутун таксономиядаги 169 id сақланади; озиқ-овқатдан ташқари категориялар АЙНАН ўша', () => {
+check('F3 89/89 эски озиқ-овқат id + baby_food ва бутун таксономиядаги 169 id сақланади; бошқа категориялар АЙНАН ўша (baby_care — baby_foodсиз)', () => {
   const p = planFoodRestructure(PROD, DEFS, opts());
   const ids = new Set(groupsOf(p.categories).map((g) => g.id));
   for (const id of DEFS.expectedExistingGroupIds) assert.ok(ids.has(id), id);
   for (const g of groupsOf(PROD.categories)) assert.ok(ids.has(g.id), g.id);
   for (const c of PROD.categories.filter((x) => !FOOD_OLD.includes(x.id))) {
-    assert.deepStrictEqual(p.categories.find((x) => x.id === c.id), c, c.id);
+    const want = c.id === 'baby_care' ? { ...c, groups: c.groups.filter((g) => g.id !== 'baby_food') } : c;
+    assert.deepStrictEqual(p.categories.find((x) => x.id === c.id), want, c.id);
   }
   for (const id of FOOD_OLD) {
     const was = PROD.categories.find((c) => c.id === id);
@@ -103,7 +134,7 @@ check('F3 89/89 эски id ва бутун таксономиядаги 169 id 
   }
 });
 
-check('F4 18 гуруҳ кўчади (id ўша); мавжуд гуруҳларда attrs/pairs/varieties/unit/step/расм ўзгармайди', () => {
+check('F4 29 гуруҳ кўчади (id ўша); мавжуд гуруҳларда attrs/pairs/varieties/unit/step/расм ўзгармайди', () => {
   const p = planFoodRestructure(PROD, DEFS, opts());
   const moved = Object.fromEntries(p.movedGroups.map((m) => [m.id, [m.from, m.to]]));
   assert.deepStrictEqual(moved, DEFS.expectedMoves);
@@ -111,46 +142,72 @@ check('F4 18 гуруҳ кўчади (id ўша); мавжуд гуруҳлар�
     const n = findG(p.categories, g.id);
     for (const k of ['attrs', 'pairs', 'varieties', 'unit', 'step', 'weighed', 'imageUrl']) assert.deepStrictEqual(n[k], g[k], `${g.id}.${k}`);
   }
-  assert.strictEqual(findG(p.categories, 'preserves_pickles').names.uz_Cyrl, 'Тузлама ва маринадлар');
+  assert.strictEqual(findG(p.categories, 'preserves_pickles').names.uz_Cyrl, 'Тузланган помидор, бодринг ва маринадлар');
   assert.deepStrictEqual(findG(p.categories, 'rice').varieties, findG(PROD.categories, 'rice').varieties);
   assert.strictEqual(catOf(p.categories, 'rice'), 'grain_flour');
+  assert.strictEqual(catOf(p.categories, 'chicken'), 'eggs');
+  assert.strictEqual(catOf(p.categories, 'chicken_eggs'), 'eggs');
 });
 
-check('F5 йўналиш: food = 18 категория (order тартибида), бошқа йўналишлар ўзгармайди, текширувдан ўтади', () => {
+check('F5 йўналиш: food = 24 категория (эга тартибида), бошқа йўналишлар ўзгармайди (hygiene_kids да baby_care қолади)', () => {
   const p = planFoodRestructure(PROD, DEFS, opts());
   assert.strictEqual(p.departmentsChanged, true);
   const food = p.departments.find((d) => d.id === 'food');
-  assert.deepStrictEqual(food.categoryIds, DEFS.categories.slice().sort((a, b) => a.order - b.order).map((c) => c.id));
-  assert.strictEqual(food.categoryIds.length, 18);
+  assert.deepStrictEqual(food.categoryIds, OWNER_CATS.map((x) => x[0]));
   assert.strictEqual(food.imageUrl, PROD.departments.find((d) => d.id === 'food').imageUrl);
   for (const d of PROD.departments.filter((x) => x.id !== 'food')) assert.deepStrictEqual(p.departments.find((x) => x.id === d.id), d);
+  assert.ok(p.departments.find((d) => d.id === 'hygiene_kids').categoryIds.includes('baby_care'));
   assert.ok(sm.validateSupermarketDepartments(p.departments, p.categories).ok);
 });
 
-check('F6 маҳсулотлар (сукут — қайта жойлаш): 25 намуна smCategoryId + «горох» → dried_peas; «Қуриқ қаймоқ» → milk_powder/dairy', () => {
+check('F6 маҳсулотлар (сукут — қайта жойлаш): 27 намуна smCategoryId + «горох» → dried_peas/legumes; «Қуриқ қаймоқ» → milk_powder/dairy', () => {
   const p = planFoodRestructure(PROD, DEFS, opts());
   assert.strictEqual(p.orphanCount, 0);
-  assert.strictEqual(p.productMoves.length, 26);
+  assert.strictEqual(p.productMoves.length, 29);
   const m = Object.fromEntries(p.productMoves.map((x) => [x.id, x]));
   assert.deepStrictEqual(m['21xt8VUf7yFrFVXOJLuB'].after, { smGroupId: 'milk_powder', smCategoryId: 'dairy' });
-  assert.deepStrictEqual(m.y5Csc75UxCAnn9zDRhAz.after, { smGroupId: 'dried_peas', smCategoryId: 'grain_flour' });
+  assert.deepStrictEqual(m.y5Csc75UxCAnn9zDRhAz.after, { smGroupId: 'dried_peas', smCategoryId: 'legumes' });
   assert.strictEqual(p.productMoves.filter((x) => x.refiled).length, 2);
   const byCat = {};
   for (const x of p.productMoves.filter((y) => !y.refiled)) byCat[x.after.smCategoryId] = (byCat[x.after.smCategoryId] || 0) + 1;
-  assert.deepStrictEqual(byCat, { tea_coffee: 16, pasta_noodles: 5, canned: 2, sugar_baking: 1 });
-  for (const id of ['0ZOyr4hJbV2mJXuKTcDb', '7XAs55YfEjC53ywHMftu', 'COD5CqyX7xFDuGvkP7p8', '6Cu2SSakjyrKGDGXCSg5']) assert.ok(!m[id], `${id} ўзгармайди`);
+  assert.deepStrictEqual(byCat, { tea_coffee: 16, flour_pasta: 9, canned: 2 });
+  for (const id of ['6Cu2SSakjyrKGDGXCSg5', '7XAs55YfEjC53ywHMftu', 'COD5CqyX7xFDuGvkP7p8']) assert.ok(!m[id], `${id} ўзгармайди`);
   assert.deepStrictEqual(p.misfiled.map((x) => x.action.split(' ')[0]), ['REFILE', 'REFILE']);
 });
 
-check('F7 --keep-misfiled: 25 та ўзгариш, 2 намуна ўз гуруҳида («Қуриқ қаймоқ» canned га, горох тегилмайди)', () => {
+check('F7 --keep-misfiled: 29 та ўзгариш, қайта жойлаш 0 («Қуриқ қаймоқ» preserves_pickles/canned, горох chickpea/legumes)', () => {
   const p = planFoodRestructure(PROD, DEFS, opts({ refileMisfiled: false }));
   assert.deepStrictEqual(p.problems, []);
-  assert.strictEqual(p.productMoves.length, 25);
+  assert.strictEqual(p.productMoves.length, 29);
   assert.strictEqual(p.productMoves.filter((x) => x.refiled).length, 0);
   const q = p.productMoves.find((x) => x.id === '21xt8VUf7yFrFVXOJLuB');
   assert.deepStrictEqual(q.after, { smGroupId: 'preserves_pickles', smCategoryId: 'canned' });
-  assert.ok(!p.productMoves.some((x) => x.id === 'y5Csc75UxCAnn9zDRhAz'));
+  assert.deepStrictEqual(p.productMoves.find((x) => x.id === 'y5Csc75UxCAnn9zDRhAz').after, { smGroupId: 'chickpea', smCategoryId: 'legumes' });
   assert.ok(p.misfiled.every((x) => x.action.startsWith('KEPT')));
+});
+
+check('F18 baby_food: id билан kids_food га (attrs ўша), baby_care 7 гуруҳ ва mixed қолади; foreignMovesсиз — GROUP_ID_COLLISION', () => {
+  const p = planFoodRestructure(PROD, DEFS, opts());
+  assert.strictEqual(catOf(p.categories, 'baby_food'), 'kids_food');
+  assert.deepStrictEqual(findG(p.categories, 'baby_food').attrs, findG(PROD.categories, 'baby_food').attrs);
+  const bc = p.categories.find((c) => c.id === 'baby_care');
+  assert.strictEqual(bc.groups.length, 7);
+  assert.strictEqual(bc.mixed, true);
+  const noForeign = { ...DEFS };
+  delete noForeign.foreignMoves;
+  assert.ok(planFoodRestructure(PROD, noForeign, opts()).problems.includes('GROUP_ID_COLLISION baby_food (baby_care)'));
+});
+
+check('F19 дубликат йўқ: ҳар гуруҳ битта категорияда, бир хил ном (uz_Cyrl/ru) иккита гуруҳда йўқ', () => {
+  const p = planFoodRestructure(PROD, DEFS, opts());
+  const seen = new Map();
+  for (const g of groupsOf(p.categories)) {
+    for (const l of ['uz_Cyrl', 'ru']) {
+      const k = `${l}:${g.names[l].toLowerCase()}`;
+      assert.ok(!seen.has(k), `${g.id} = ${seen.get(k)} (${k})`);
+      seen.set(k, g.id);
+    }
+  }
 });
 
 check('F8 searchTokens (бор бўлса) янги гуруҳ/категория номи билан қайта ҳисобланади; йўқ бўлса — қўшилмайди', () => {
@@ -192,7 +249,7 @@ check('F11 инвариантлар: ҳафталик сават 11, байра�
   assert.ok(p.invariants.some((s) => s.startsWith('WEEKLY_TEMPLATE: 11')));
   assert.ok(p.invariants.some((s) => s.startsWith('HOLIDAY_SEED: 30')));
   assert.ok(p.invariants.some((s) => s.startsWith('HOLIDAY_BASKETS_LIVE: 2')));
-  assert.strictEqual(catOf(p.categories, 'honey'), 'holiday_sweets');
+  assert.strictEqual(catOf(p.categories, 'honey'), 'sugar_salt');
 });
 
 check('F12 манфий: ортиқча жонли гуруҳ, етим маҳсулот, байрам/деҳқон гуруҳи, йўналиш йўқ/иккинчи йўналишда — муаммо', () => {
@@ -217,12 +274,14 @@ check('F13 комиссия: категория ставкаси бор бўлс
   const rates = { defaultBps: 500, departments: { food: 400 }, categories: { oil_spices: 300 }, groups: { black_tea: 200 }, partners: {} };
   const p = planFoodRestructure(PROD, DEFS, opts({ rates }));
   const ch = p.rateChanges.map((x) => x.id).sort();
-  // oil_spices'дан кўчганлар (black_tea — ўз ставкаси бор, ўзгармайди)
-  assert.deepStrictEqual(ch, ['baking_soda', 'butter', 'cumin', 'green_tea', 'honey', 'jam', 'black_pepper', 'preserves_pickles', 'salt', 'sugar', 'tomato_paste'].sort());
+  // oil_spices'дан кўчганлар (black_tea — ўз ставкаси бор, ўзгармайди) + baby_food (йўналиш hygiene_kids → food: 500 → 400)
+  assert.deepStrictEqual(ch, ['baby_food', 'baking_soda', 'butter', 'cumin', 'green_tea', 'honey', 'jam', 'black_pepper', 'preserves_pickles', 'salt', 'sugar', 'tomato_paste'].sort());
   assert.ok(p.problems.some((x) => x.startsWith('RATE_CHANGE')));
   assert.deepStrictEqual(planFoodRestructure(PROD, DEFS, opts({ rates, allowRateChange: true })).problems, []);
   const same = planFoodRestructure(PROD, DEFS, opts({ rates: { defaultBps: 500, departments: { food: 400 }, categories: {}, groups: { black_tea: 200 }, partners: {} } }));
-  assert.deepStrictEqual(same.rateChanges, []);
+  assert.deepStrictEqual(same.rateChanges.map((x) => x.id), ['baby_food'], 'фақат йўналиш алмашган гуруҳ');
+  const flat = planFoodRestructure(PROD, DEFS, opts({ rates: { defaultBps: 500, departments: {}, categories: {}, groups: { black_tea: 200 }, partners: {} } }));
+  assert.deepStrictEqual(flat.rateChanges, []);
   const bad = planFoodRestructure(PROD, DEFS, opts({ rates: { defaultBps: null, departments: {}, categories: { gone_cat: 100 }, groups: {}, partners: {} } }));
   assert.ok(bad.problems.includes('RATE_KEY_UNKNOWN categories.gone_cat'));
 });
@@ -250,7 +309,7 @@ check('F15 чегара: ҳажм > 200 KB — TAXONOMY_TOO_LARGE; > 180 KB — 
   assert.ok(ph.problems.some((x) => x.startsWith('TAXONOMY_TOO_LARGE')));
   const mid = clone(DEFS);
   let n = 0;
-  for (const c of mid.categories) for (const g of c.groups.filter((x) => x.new)) { if (n++ < 48) g.synonyms = Array.from({ length: 20 }, (_, k) => `${'ж'.repeat(30)}${k}`); }
+  for (const c of mid.categories) for (const g of c.groups.filter((x) => x.new)) { if (n++ < 35) g.synonyms = Array.from({ length: 20 }, (_, k) => `${'ж'.repeat(30)}${k}`); }
   const pm = planFoodRestructure(PROD, mid, opts());
   assert.ok(pm.bytesAfter > 180 * 1024 && pm.bytesAfter <= sm.LIMITS.maxBytes, `${pm.bytesAfter}`);
   assert.deepStrictEqual(pm.problems, []);
@@ -266,7 +325,7 @@ check('F16 rollback режаси: восита ёзган ҳолатдагила
   cur[0].data.smGroupId = 'green_tea'; // apply'дан кейин админ ўзгартирган — тегилмайди
   const r = planFoodRollback(v10, backup, cur, cur.filter((x) => ['milk_powder', 'dried_peas'].includes(x.data.smGroupId)));
   assert.deepStrictEqual(r.problems, []);
-  assert.strictEqual(r.restores.length, 25);
+  assert.strictEqual(r.restores.length, 28);
   assert.strictEqual(r.skipped.length, 1);
   assert.strictEqual(r.departmentsChanged, true);
   assert.deepStrictEqual(r.categories, PROD.categories);

@@ -219,6 +219,8 @@ const MSG = Object.freeze({
   ATTR_REQUIRED: ['Маҳсулот ҳақидаги мажбурий маълумотларни тўлдиринг.', "Mahsulot haqidagi majburiy ma'lumotlarni töldiring.", 'Заполните обязательные характеристики товара.'],
   ATTRS_INVALID: ['Маҳсулот хусусиятлари нотўғри.', "Mahsulot xususiyatlari notöğri.", 'Неверные характеристики товара.'],
   PHOTO_REQUIRED: ['Маҳсулотнинг камида 1 та расмини юкланг.', "Mahsulotning kamida 1 ta rasmini yuklang.", 'Загрузите хотя бы 1 фото товара.'],
+  // FARMER_CONTRACT_REQUIRED / FARMER_CONTRACT_INACTIVE — эга 2026-12-07 дан сервер ташламайди (гуруч — оддий маҳсулот);
+  // матн эски клиент ва тарихий натижалар учун қолди.
   FARMER_CONTRACT_REQUIRED: ['Бу гуруҳга фақат AVA билан шартнома тузган деҳқон маҳсулот жойлай олади.', "Bu guruhga faqat AVA bilan şartnoma tuzgan dehqon mahsulot joylay oladi.", 'В эту группу могут выставлять товар только фермеры с договором AVA.'],
   FARMER_DIRECT_CLOSED: ['Деҳқонлардан буюртма ҳозирча очилмаган.', "Dehqonlardan buyurtma hozirça oçilmagan.", 'Заказы у фермеров пока недоступны.'],
   FARMER_CONTRACT_INACTIVE: ['Бу деҳқоннинг AVA билан шартномаси ҳозир кучда эмас.', "Bu dehqonning AVA bilan şartnomasi hozir kuçda emas.", 'Договор этого фермера с AVA сейчас не действует.'],
@@ -1534,10 +1536,9 @@ function attachSupermarket(exportsObj, deps) {
     const costRef = ref.collection('private').doc('cost');
     const partnerRef = ref.collection('private').doc('partner');
     const taxRef = db.collection(TAXONOMY_DOC[0]).doc(TAXONOMY_DOC[1]);
-    const fsRef = db.collection(farmerDirect.SETTINGS_DOC[0]).doc(farmerDirect.SETTINGS_DOC[1]);
     const contractRef = partner ? db.collection(farmerDirect.CONTRACTS).doc(partner.id) : null;
-    const [taxSnap, snap, costSnap, fsSnap, contractSnap] = await Promise.all([
-      t.get(taxRef), t.get(ref), t.get(costRef), t.get(fsRef), contractRef ? t.get(contractRef) : Promise.resolve(null),
+    const [taxSnap, snap, costSnap, contractSnap] = await Promise.all([
+      t.get(taxRef), t.get(ref), t.get(costRef), contractRef ? t.get(contractRef) : Promise.resolve(null),
     ]);
     // Ҳамкор (эга 2026-11-28): фақат ЎЗ таклифи (калит + ID префикси); намунага ва бошқанинг таклифига — рад.
     if (partner) {
@@ -1556,13 +1557,10 @@ function attachSupermarket(exportsObj, deps) {
       const dir = smPartners.directionAllowed(taxSnap.data() || {}, category.id, partner.directions);
       if (!dir.ok) throw fail('failed-precondition', 'DIRECTION_NOT_SELECTED', { departmentId: dir.departmentId, groupId: group.id });
     }
-    // Деҳқон гуруҳи (эга 2026-11-29): ҳамкор фақат кучдаги AVA шартномаси билан жойлай олади (админ — тўлиқ назорат).
-    const fSettings = farmerDirect.farmerSettingsOf(fsSnap.exists ? fsSnap.data() : null);
+    // Деҳқон гуруҳи: эга 2026-12-07 «гуруч ҳам оддий маҳсулот» — шартнома ТАЛАБ ЭМАС (аввал FARMER_CONTRACT_REQUIRED
+    // эди); исталган ҳамкор жойлайди. Шартнома бўлса — smSeller нусхаси (қуйида) ва буюртмада деҳқон шартлари.
     const contract = contractSnap && contractSnap.exists ? (contractSnap.data() || {}) : null;
     const todayKey = tashkentParts(now()).dateKey;
-    if (partner && farmerDirect.isFarmerGroup(fSettings, group.id) && !farmerDirect.contractActive(contract, todayKey)) {
-      throw fail('failed-precondition', 'FARMER_CONTRACT_REQUIRED', { groupId: group.id });
-    }
     const cur = snap.exists ? (snap.data() || {}) : null;
     if (imp && cur && !cur.smGroupId) throw fail('failed-precondition', 'SKU_NOT_SUPERMARKET', { productId });
     // «Янги маҳсулот» (эга 2026-12-03 аудит): мавжуд артикул жимгина устидан ёзилмасин. Ўчирилган (smDeleted) — қайта яратиш мумкин.
@@ -1874,17 +1872,25 @@ function attachSupermarket(exportsObj, deps) {
         // ── «Гуруч — деҳқондан тўғридан-тўғри» (эга 2026-11-29) ──
         // Эга 2026-11-29: сават БЎЛИНМАЙДИ — битта буюртма, битта тўлов; ҳар деҳқон қатори алоҳида текширилади,
         // сотувчилар бўйича тақсимлаш — кейин (private/partner_lines ҳар қаторда сотувчини сақлайди).
-        const fPlan = farmerDirect.planFarmerOrder(parsed.items, products, farmerSettings);
+        // Эга 2026-12-07 «гуруч ҳам оддий маҳсулот»: деҳқон гуруҳидаги ҳамкор қатори — деҳқон шартлари билан ФАҚАТ
+        // кучдаги шартнома бўлса (транзакцияда ўқилади); шартномасиз / тўхтатилган / муддати ўтган — оддий қатор
+        // (мавжуд %, оддий қоидалар). Аввал бундай қатор FARMER_CONTRACT_INACTIVE билан рад этиларди.
+        const candidates = farmerDirect.planFarmerOrder(parsed.items, products, farmerSettings);
+        const contractOf = {};
+        for (const key of candidates.partnerKeys) {
+          const sellerId = partnerSellers[key];
+          const cSnap = sellerId ? await t.get(db.collection(farmerDirect.CONTRACTS).doc(sellerId)) : null;
+          const contract = cSnap && cSnap.exists ? (cSnap.data() || {}) : null;
+          if (farmerDirect.contractActive(contract, todayKey)) contractOf[key] = { sellerId, contract };
+        }
+        const fPlan = farmerDirect.planFarmerOrder(parsed.items, products, farmerSettings, new Set(Object.keys(contractOf)));
         let farmer = null;
         let pricedProducts = products;
         if (fPlan.farmer) {
           if (!farmerDirect.farmerDirectOpen(farmerSettings, { uid, role })) throw fail('failed-precondition', 'FARMER_DIRECT_CLOSED');
           const contracts = {};
           for (const key of fPlan.partnerKeys) {
-            const sellerId = partnerSellers[key];
-            const cSnap = sellerId ? await t.get(db.collection(farmerDirect.CONTRACTS).doc(sellerId)) : null;
-            const contract = cSnap && cSnap.exists ? (cSnap.data() || {}) : null;
-            if (!farmerDirect.contractActive(contract, todayKey)) throw fail('failed-precondition', 'FARMER_CONTRACT_INACTIVE', { partnerKey: key });
+            const { sellerId, contract } = contractOf[key];
             // Вилоят ичида етказиш — AVA курьери (эга 2026-11-29).
             const pk = contract.pickup || {};
             const farmRegion = smPartners.serviceRegionOf(String(pk.districtId || ''), String(pk.regionId || ''), serviceRegions);

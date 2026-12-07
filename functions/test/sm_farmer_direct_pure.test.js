@@ -114,6 +114,17 @@ check('режа (эга: сават бўлинмайди): гуруч + бошқ
   assert.deepStrictEqual(plan(['r1', 'a', 'r3', 'r2', 'oil']), { farmer: true, keys: ['k1', 'k2'], ids: ['r1', 'r3', 'r2'] });
 });
 check('режа: созлама OFF (null) — деҳқон буюртмаси эмас (эски йўл)', () => assert.deepStrictEqual(plan(['r1'], null), { farmer: false, keys: [], ids: [] }));
+// Эга 2026-12-07 «гуруч ҳам оддий маҳсулот»: шартнома ихтиёрий — фақат кучдаги шартномали ҳамкор қатори деҳқон қатори.
+const planC = (ids, keys) => { const r = fd.planFarmerOrder(it(...ids), P, SETTINGS, new Set(keys)); return { farmer: r.farmer, keys: r.partnerKeys, ids: [...r.farmerIds] }; };
+check('режа (12-07): шартномали k1 — деҳқон қатори; шартномасиз k2 гуручи — ОДДИЙ қатор', () => {
+  assert.deepStrictEqual(planC(['r1', 'r3', 'a'], ['k1']), { farmer: true, keys: ['k1'], ids: ['r1'] });
+});
+check('режа (12-07, чегара): ҳеч кимда шартнома йўқ — гуруч ҳам оддий буюртма', () => {
+  assert.deepStrictEqual(planC(['r1', 'r3'], []), { farmer: false, keys: [], ids: [] });
+});
+check('режа (12-07): шартнома бошқа гуруҳ қаторини деҳқон қилмайди (ёғ — оддий)', () => {
+  assert.deepStrictEqual(planC(['oil', 'r2'], ['k1']), { farmer: true, keys: ['k1'], ids: ['r2'] });
+});
 
 // ── хизмат ҳақи бўлаклари (битта буюртма) ──
 check('computeCharge: деҳқон қатори йўқ — эски сон шакли айнан (регрессия)', () => {

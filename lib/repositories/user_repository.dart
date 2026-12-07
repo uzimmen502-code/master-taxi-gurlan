@@ -23,8 +23,6 @@ class UserRepository {
       _db.collection('birthdate_change_requests');
   CollectionReference<Map<String, dynamic>> get _riskEvents =>
       _db.collection('risk_events');
-  DocumentReference<Map<String, dynamic>> get _appSettings =>
-      _db.collection('settings').doc('app');
 
   /// Real-time foydalanuvchi hujjati.
   Stream<UserModel> watch(String uid) =>
@@ -106,18 +104,8 @@ class UserRepository {
         .map((q) => q.docs.map(WalletLedgerEntry.fromDoc).toList());
   }
 
-  Stream<int> watchBirthdayBonusAmount() {
-    return _appSettings.snapshots().map((snap) {
-      return (snap.data()?['birthdayBonusAmount'] as num?)?.toInt() ?? 10000;
-    });
-  }
-
-  Future<void> setBirthdayBonusAmount(int amount) async {
-    await _appSettings.set({
-      'birthdayBonusAmount': amount < 0 ? 0 : amount,
-      'updatedAt': FieldValue.serverTimestamp(),
-    }, SetOptions(merge: true));
-  }
+  // Birthday bonus суммаси — фақат сервер (эга 2026-12-07): `BalanceService.getBirthdayBonusSettings` /
+  // `setBirthdayBonusAmount` (версия + admin_audit). `settings/app.birthdayBonusAmount` га клиент ёзуви rules'да ёпиқ.
 
   Stream<List<UserModel>> watchUsersWithBirthDate({int limit = 500}) {
     return _col
@@ -246,13 +234,13 @@ class UserRepository {
     // билан мавжуд манзилни ўчириб юбормаймиз. Қайта рўйхатдан ўтиш /
     // қурилма кўчириш ҳолатида олдин киритилган манзил сақланиб қолади.
     final hasAnyAddress = address.hasManualAddress || address.hasGps;
+    // Туғилган сана бу ерда ЁЗИЛМАЙДИ (эга 2026-12-07): rules уни эгасига фақат бўш бўлса ёзишга рухсат беради
+    // (`ownerBirthDateLockOk`). Қайта онбордингда бошқа сана юборилса, бутун профил ёзуви (исм, жинс) рад
+    // этиларди — шунинг учун сана алоҳида `setBirthDateIfEmpty` билан (қулфланган бўлса — жим ўтказилади).
     await _col.doc(id).set({
       'phone': phone.trim(),
       'name': name.trim(),
       'gender': gender,
-      if (birthDate.trim().isNotEmpty) 'birthDate': birthDate.trim(),
-      if (birthDate.trim().isNotEmpty)
-        'birthDateSetAt': FieldValue.serverTimestamp(),
       if (hasAnyAddress) ...{
         'address': address.toMap(),
         'legacyAddress': legacyAddressLine.trim(),
@@ -260,6 +248,14 @@ class UserRepository {
       },
       'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
+    if (birthDate.trim().isNotEmpty) {
+      try {
+        await setBirthDateIfEmpty(uid: id, birthDate: birthDate);
+      } catch (_) {
+        // birth_date_locked (ёки эски Timestamp сана) — аввалги сана сақланади; ўзгартириш — админ тасдиғи
+        // (requestBirthDateChange). Профил ёзуви (исм, жинс) аллақачон сақланган.
+      }
+    }
   }
 
   /// Birth date бир марта эркин сақланади. Кейинги ўзгартиришлар admin

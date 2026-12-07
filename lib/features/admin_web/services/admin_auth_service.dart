@@ -99,7 +99,8 @@ class AdminAuthService extends ChangeNotifier {
     return r == 'finance' || r == 'superadmin';
   }
 
-  /// Operatsion admin (kundalik boshqaruv).
+  /// Buyurtma va kuryer operatori (buyurtma doskasi). Ega 2026-12-07 (variant A): dispatcher faqat
+  /// shu doirada — boshqa bo'limlar admin/superadmin (`admin_shell.dart` `_SectionAccess.dispatch`).
   bool get isOpsAdmin {
     final r = (_role ?? '').trim().toLowerCase();
     return r == 'admin' || r == 'superadmin' || r == 'dispatcher';

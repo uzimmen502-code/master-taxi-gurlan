@@ -19,8 +19,36 @@ class BirthdayBonusScreen extends StatefulWidget {
 class _BirthdayBonusScreenState extends State<BirthdayBonusScreen> {
   static const _blue = AppColors.primary;
   final _amountCtrl = TextEditingController();
-  bool _amountPrimed = false;
   bool _savingAmount = false;
+
+  /// Сумма — СЕРВЕРДАН (эга 2026-12-07): `adminGetBirthdayBonusSettings`. Аввал `settings/app` дан
+  /// клиент ўқиб, клиент ёзарди (audit'сиз); энди ёзиш фақат `adminSetBirthdayBonusAmount`.
+  BirthdayBonusSettings? _settings;
+  String? _settingsError;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSettings();
+  }
+
+  Future<void> _loadSettings() async {
+    try {
+      final s = await BalanceService.getBirthdayBonusSettings();
+      if (!mounted) return;
+      setState(() {
+        _settings = s;
+        _settingsError = null;
+        _amountCtrl.text = s.amount.toString();
+      });
+    } on FirebaseFunctionsException catch (e) {
+      if (!mounted) return;
+      setState(() => _settingsError = e.message ?? e.code);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _settingsError = '$e');
+    }
+  }
 
   @override
   void dispose() {
@@ -53,7 +81,11 @@ class _BirthdayBonusScreenState extends State<BirthdayBonusScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   for (final column in columns) ...[
-                    _BirthdayColumnView(column: column),
+                    _BirthdayColumnView(
+                      column: column,
+                      settings: _settings,
+                      onAmountChanged: _loadSettings,
+                    ),
                     const SizedBox(width: 12),
                   ],
                 ],
@@ -101,88 +133,119 @@ class _BirthdayBonusScreenState extends State<BirthdayBonusScreen> {
   }
 
   Widget _settingsCard() {
-    final repo = context.read<UserRepository>();
-    return StreamBuilder<int>(
-      stream: repo.watchBirthdayBonusAmount(),
-      builder: (context, snap) {
-        final amount = snap.data ?? 10000;
-        if (!_amountPrimed) {
-          _amountCtrl.text = amount.toString();
-          _amountPrimed = true;
-        }
-        return Container(
-          margin: const EdgeInsets.fromLTRB(18, 14, 18, 8),
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: Colors.grey.shade200),
+    final s = _settings;
+    final blocked = s?.blockedReason;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(18, 14, 18, 8),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.grey.shade200),
+      ),
+      child: Row(children: [
+        const Icon(Icons.savings_outlined, color: AppColors.primaryText),
+        const SizedBox(width: 10),
+        const Text('Бонус суммаси:',
+            style: TextStyle(fontWeight: FontWeight.w700)),
+        const SizedBox(width: 12),
+        SizedBox(
+          width: 130,
+          child: TextField(
+            controller: _amountCtrl,
+            enabled: s != null,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(
+              isDense: true,
+              suffixText: 'сўм',
+              border: OutlineInputBorder(),
+            ),
           ),
-          child: Row(children: [
-            const Icon(Icons.savings_outlined, color: AppColors.primaryText),
-            const SizedBox(width: 10),
-            const Text('Бонус суммаси:',
-                style: TextStyle(fontWeight: FontWeight.w700)),
-            const SizedBox(width: 12),
-            SizedBox(
-              width: 130,
-              child: TextField(
-                controller: _amountCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  isDense: true,
-                  suffixText: 'сўм',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ),
-            const SizedBox(width: 10),
-            ElevatedButton.icon(
-              onPressed: _savingAmount
-                  ? null
-                  : () async {
-                      final messenger = ScaffoldMessenger.of(context);
-                      setState(() => _savingAmount = true);
-                      try {
-                        await repo.setBirthdayBonusAmount(
-                            int.tryParse(_amountCtrl.text.trim()) ?? amount);
-                        if (!mounted) return;
-                        messenger.showSnackBar(
-                          const SnackBar(
-                            content: Text('Бонус суммаси сақланди',
-                                style: TextStyle(color: AppColors.onPrimary)),
-                            backgroundColor: AppColors.button,
-                          ),
-                        );
-                      } finally {
-                        if (mounted) setState(() => _savingAmount = false);
-                      }
-                    },
-              icon: _savingAmount
-                  ? const SizedBox(
-                      width: 14,
-                      height: 14,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.save, size: 16),
-              label: const Text('Сақлаш'),
-            ),
-            const Spacer(),
-            Text(
-              'Қоида: 1 user = 1 йилда 1 марта',
-              style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
-            ),
-          ]),
-        );
-      },
+        ),
+        const SizedBox(width: 10),
+        ElevatedButton.icon(
+          onPressed: _savingAmount || s == null ? null : () => _saveAmount(s),
+          icon: _savingAmount
+              ? const SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.save, size: 16),
+          label: const Text('Сақлаш'),
+        ),
+        const SizedBox(width: 12),
+        if (s != null)
+          Text('Чек: ${s.cap} сўм · v${s.version}',
+              style: TextStyle(color: Colors.grey.shade600, fontSize: 12)),
+        if (blocked != null) ...[
+          const SizedBox(width: 12),
+          Text(
+            blocked == 'BIRTHDAY_BONUS_OVER_CAP'
+                ? 'Сумма чекдан катта — бериш ёпиқ'
+                : 'Бонус ўчирилган (сумма 0)',
+            style: const TextStyle(color: Colors.red, fontSize: 12),
+          ),
+        ],
+        if (_settingsError != null) ...[
+          const SizedBox(width: 12),
+          Flexible(
+            child: Text('Хатолик: $_settingsError',
+                style: const TextStyle(color: Colors.red, fontSize: 12)),
+          ),
+        ],
+        const Spacer(),
+        Text(
+          'Қоида: 1 user = 1 йилда 1 марта',
+          style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
+        ),
+      ]),
     );
+  }
+
+  Future<void> _saveAmount(BirthdayBonusSettings s) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final amount = int.tryParse(_amountCtrl.text.trim());
+    if (amount == null || amount < 0 || amount > s.cap) {
+      messenger.showSnackBar(SnackBar(
+        content: Text('Сумма 0 дан ${s.cap} гача бутун сўм бўлсин'),
+        backgroundColor: Colors.orange,
+      ));
+      return;
+    }
+    setState(() => _savingAmount = true);
+    try {
+      await BalanceService.setBirthdayBonusAmount(
+          amount: amount, expectedVersion: s.version);
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Бонус суммаси сақланди',
+              style: TextStyle(color: AppColors.onPrimary)),
+          backgroundColor: AppColors.button,
+        ),
+      );
+    } on FirebaseFunctionsException catch (e) {
+      messenger.showSnackBar(SnackBar(
+        content: Text('Сақланмади: ${e.message ?? e.code}'),
+        backgroundColor: Colors.orange,
+      ));
+    } finally {
+      if (mounted) setState(() => _savingAmount = false);
+      await _loadSettings();
+    }
   }
 }
 
 class _BirthdayColumnView extends StatelessWidget {
-  const _BirthdayColumnView({required this.column});
+  const _BirthdayColumnView({
+    required this.column,
+    required this.settings,
+    required this.onAmountChanged,
+  });
 
   final _BirthdayColumn column;
+  final BirthdayBonusSettings? settings;
+  final Future<void> Function() onAmountChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -259,6 +322,8 @@ class _BirthdayColumnView extends StatelessWidget {
                   _BirthdayUserCard(
                     user: user,
                     canGrant: column.canGrant,
+                    settings: settings,
+                    onAmountChanged: onAmountChanged,
                   ),
             ],
           ),
@@ -272,10 +337,14 @@ class _BirthdayUserCard extends StatefulWidget {
   const _BirthdayUserCard({
     required this.user,
     required this.canGrant,
+    required this.settings,
+    required this.onAmountChanged,
   });
 
   final UserModel user;
   final bool canGrant;
+  final BirthdayBonusSettings? settings;
+  final Future<void> Function() onAmountChanged;
 
   @override
   State<_BirthdayUserCard> createState() => _BirthdayUserCardState();
@@ -318,16 +387,22 @@ class _BirthdayUserCardState extends State<_BirthdayUserCard> {
               ],
             ),
           ),
-          StreamBuilder<int>(
-            stream: repo.watchBirthdayBonusAmount(),
-            builder: (context, amountSnap) {
-              final amount = amountSnap.data ?? 10000;
+          Builder(
+            builder: (context) {
               if (!widget.canGrant) {
                 return const Chip(
                   avatar: Icon(Icons.schedule, size: 16),
                   label: Text('Кутилаяпти'),
                 );
               }
+              final s = widget.settings;
+              if (s == null || s.blockedReason != null) {
+                return const Chip(
+                  avatar: Icon(Icons.block, size: 16),
+                  label: Text('Бериш ёпиқ'),
+                );
+              }
+              final amount = s.amount;
               return FutureBuilder<bool>(
                 future:
                     repo.hasBirthdayBonusClaim(uid: widget.user.id, year: year),
@@ -382,12 +457,24 @@ class _BirthdayUserCardState extends State<_BirthdayUserCard> {
         backgroundColor: AppColors.button,
       ));
     } on FirebaseFunctionsException catch (e) {
+      final msg = e.message ?? e.code;
       final already = e.code == 'already-exists' ||
-          (e.message ?? '').contains('birthday_bonus_already_claimed');
+          msg.contains('birthday_bonus_already_claimed');
+      final String text;
+      if (already) {
+        text = 'Бу user бу йил birthday bonus олган';
+      } else if (msg.contains('BIRTHDAY_BONUS_AMOUNT_CHANGED')) {
+        text = 'Сумма ўзгарган — янгиланди, қайта босинг';
+        await widget.onAmountChanged();
+      } else if (msg.contains('BIRTHDAY_BONUS_NOT_BIRTHDAY')) {
+        text = 'Бугун бу user\'нинг туғилган куни эмас (сервер текшируви)';
+      } else if (msg.contains('BIRTHDAY_BONUS_NO_BIRTHDATE')) {
+        text = 'User\'да туғилган сана йўқ';
+      } else {
+        text = 'Хатолик: $msg';
+      }
       messenger.showSnackBar(SnackBar(
-        content: Text(already
-            ? 'Бу user бу йил birthday bonus олган'
-            : 'Хатолик: ${e.message ?? e.code}'),
+        content: Text(text),
         backgroundColor: Colors.orange,
       ));
     } catch (e) {

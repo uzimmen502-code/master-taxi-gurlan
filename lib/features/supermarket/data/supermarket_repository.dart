@@ -82,7 +82,7 @@ class FirebaseSupermarketApi implements SupermarketApi {
     final out = <SmOffer>[];
     for (final d in snap.docs) {
       final m = d.data();
-      out.add(SmOffer.fromMap(d.id, m, group: taxonomy.group((m['smGroupId'] as String?) ?? '')));
+      out.add(SmOffer.fromMap(d.id, m, group: taxonomy.group((m['smGroupId'] as String?) ?? ''), buyer: true)); // харидор нархи (AVA устамаси)
     }
     return out;
   }
@@ -113,7 +113,7 @@ class FirebaseSupermarketApi implements SupermarketApi {
       final chunk = uniq.sublist(i, i + 30 > uniq.length ? uniq.length : i + 30);
       final snap = await _db.collection('platform_products').where(FieldPath.documentId, whereIn: chunk).get();
       for (final d in snap.docs) {
-        out.add(SmOffer.fromMap(d.id, d.data(), group: taxonomy.group((d.data()['smGroupId'] as String?) ?? '')));
+        out.add(SmOffer.fromMap(d.id, d.data(), group: taxonomy.group((d.data()['smGroupId'] as String?) ?? ''), buyer: true));
       }
     }
     return out;

@@ -676,6 +676,18 @@ class AdminSupermarketService {
   Future<void> setSmCommission(int expectedVersion, Map<String, dynamic> rates) =>
       _call('adminSetSmCommissionRates', {'expectedVersion': expectedVersion, 'rates': rates});
 
+  /// «AVA устамаси» (эга 2026-12-07): {markup{version, products{}, groups{}, categories{}}, maxBps, roundTo, truncated,
+  /// categories[{id,names,groups[]}], products[{productId,name,groupId,categoryId,unit,weighed,partnerPrice,markupBps,markupLevel,
+  /// markupAmount,finalPrice,stale}]}. Ҳисоб — серверда; экран фақат кўрсатади.
+  Future<Map<String, dynamic>> getSmMarkup() => _callData('adminGetSmMarkup', const {});
+
+  /// changes: [{level: 'products'|'groups'|'categories', id, bps|null}] — null = олиб ташлаш. → {version, changed, recompute, recomputeFailed}.
+  Future<Map<String, dynamic>> setSmMarkup(int expectedVersion, List<Map<String, dynamic>> changes) =>
+      _callData('adminSetSmMarkup', {'expectedVersion': expectedVersion, 'changes': changes});
+
+  /// Барча таклифлар харидор нархини жорий устамадан қайта ҳисоблаш (идемпотент).
+  Future<Map<String, dynamic>> recomputeSmBuyerPrices() => _callData('adminRecomputeSmBuyerPrices', const {});
+
   /// Хизмат ҳудудлари (эга 2026-12-03): {overrides{districtId: regionId}, version, regions[{id,name}], districts[{id,name,regionId}]}.
   Future<Map<String, dynamic>> getSmServiceRegions() => _callData('adminGetSmServiceRegions', const {});
 

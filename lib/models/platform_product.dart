@@ -31,12 +31,20 @@ class PlatformProduct {
     this.createdAt,
     this.promoData = ProductBadgeData.empty,
     this.supermarketGroupId = '',
+    this.smBuyerPrice = 0,
   });
 
   /// «AVA Супермаркет» гуруҳи (smGroupId, эга 2026-11-20; фақат сервер/админ ёзади). Бўш — супермаркетда эмас.
   /// 	oFirestore*га ЁЗИЛМАЙДИ — админ формаси уни ўчириб юбормасин (update — merge).
   final String supermarketGroupId;
   bool get isSupermarket => supermarketGroupId.isNotEmpty;
+
+  /// «AVA устамаси» (эга 2026-12-07): СМ таклифи учун харидор нархи (сервер ёзади; ҳамкор нархи + устама). Бўш/0 — йўқ.
+  /// Firestore'га ЁЗИЛМАЙДИ (фақат сервер). [price] — ҳамкор/админ нархи, таҳрир шу билан.
+  final int smBuyerPrice;
+
+  /// Харидорга кўрсатиладиган нарх: СМ таклифида smBuyerPrice (бўлса), акс ҳолда [price].
+  int get buyerPrice => isSupermarket && smBuyerPrice > 0 ? smBuyerPrice : price;
 
   static const maxImages = 7;
   static const kindFood = 'food';
@@ -197,6 +205,7 @@ class PlatformProduct {
           : null,
       promoData: ProductBadgeData.fromMap(d),
       supermarketGroupId: (d['smGroupId'] as String?)?.trim() ?? '',
+      smBuyerPrice: d['smBuyerPrice'] is int ? d['smBuyerPrice'] as int : 0,
     );
   }
 
@@ -243,6 +252,7 @@ class PlatformProduct {
       createdAt: createdAt ?? this.createdAt,
       promoData: promoData,
       supermarketGroupId: supermarketGroupId,
+      smBuyerPrice: smBuyerPrice,
     );
   }
 

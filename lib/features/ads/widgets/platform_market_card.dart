@@ -102,7 +102,7 @@ class PlatformMarketCard extends StatelessWidget {
               title: product.name,
               price: wholesale
                   ? _wholesalePriceLine(context, product)
-                  : formatMoney(product.displayPrice),
+                  : formatMoney(product.isSupermarket ? product.buyerPrice : product.displayPrice), // СМ — харидор нархи (AVA устамаси)
               oldPrice: ProductBadgeData.forPlatform(product).strikePrice(DateTime.now()),
               caption: wholesale
                   ? _wholesaleSubLine(context, product)

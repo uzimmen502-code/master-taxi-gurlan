@@ -15,6 +15,7 @@ import '../../../core/widgets/edge_swipe_pager.dart';
 import '../../../shared/widgets/seller_other_products_row.dart';
 import '../../ads/widgets/ad_image_slider.dart';
 import '../../deal_chat/open_deal_chat.dart';
+import '../../tv_market/screens/product_clip_player_screen.dart' show openProductClip;
 import '../widgets/wholesale_detail_actions.dart';
 import '../models/wholesale_product.dart';
 import '../repositories/wholesale_orders_repository.dart';
@@ -251,10 +252,18 @@ class _WholesaleProductDetailViewState
   }
 
   Future<void> _openVideo() async {
+    final p = widget.product;
+    // Маҳсулот видеоси (эга 2026-12-07): сервер белгиси бўлса — шу клип, битта клип режимида.
+    if (p.video != null) {
+      await openProductClip(context, clipId: p.video!.clipId, title: p.title, priceText: p.priceLine);
+      return;
+    }
     final ok = await WholesaleVideoLink.openLinkedClip(
       context,
-      sellerPhone: widget.product.sellerId,
-      clipIds: widget.product.videoClipIds,
+      sellerPhone: p.sellerId,
+      clipIds: p.videoClipIds,
+      title: p.title,
+      priceText: p.priceLine,
     );
     if (!ok && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -327,7 +336,7 @@ class _WholesaleProductDetailViewState
                   height: (h * 0.28).clamp(150.0, 240.0),
                   backgroundColor: PdDark.surface,
                 ),
-                if (p.videoClipIds.isNotEmpty)
+                if (p.video != null || p.videoClipIds.isNotEmpty)
                   Positioned(
                     left: 2,
                     bottom: 0,
@@ -476,7 +485,7 @@ class _WholesaleProductDetailViewState
                   height: imageHeight,
                   backgroundColor: PdDark.surface2,
                 ),
-                if (p.videoClipIds.isNotEmpty)
+                if (p.video != null || p.videoClipIds.isNotEmpty)
                   Positioned(
                     left: 2,
                     bottom: 0,

@@ -255,7 +255,8 @@ void main() {
 
     test('экран ва транскодер чегарани клипнинг linkKind\'идан олади (клиентда `maxDuration` ҳам шундан)', () {
       final screen = File('lib/features/tv_market/screens/tv_publish_screen.dart').readAsStringSync();
-      expect(screen, contains('tvClipMaxSecondsFor(widget.linkKind)'));
+      // Маҳсулот видеоси байроғи ҳам узатилади (эга 2026-12-07) — тур бўйича чегара сақланган.
+      expect(screen, contains('tvClipMaxSecondsFor(widget.linkKind'));
     });
   });
 

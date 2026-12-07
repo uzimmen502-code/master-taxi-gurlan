@@ -23,6 +23,7 @@ import '../../../core/theme/ava_tokens.dart';
 import '../../../core/utils/formatters.dart' show canonicalPhoneId, phonesMatch;
 import '../../tv_market/models/tv_clip.dart';
 import '../../tv_market/repositories/tv_clips_repository.dart';
+import '../../tv_market/screens/product_clip_player_screen.dart' show openProductClip;
 import '../../tv_market/services/tv_clip_link.dart';
 
 class RestaurantVideoCard extends StatefulWidget {
@@ -37,7 +38,12 @@ class RestaurantVideoCard extends StatefulWidget {
     this.publisher,
     this.deleter,
     this.opener,
+    this.productVideo = false,
   });
+
+  /// Таом видеоси маҳсулот видеоси сифатида (≤10 с, эга 2026-12-07; байроқ ёқилганда DishVideoTile беради).
+  /// Ресторан видеосига (`linkItemId` бўш) таъсир қилмайди.
+  final bool productVideo;
 
   final String restaurantId;
   final String ownerPhone;
@@ -70,6 +76,7 @@ class _RestaurantVideoCardState extends State<RestaurantVideoCard> {
   late final String _me = _resolveMe();
 
   bool get _forDish => widget.linkItemId.isNotEmpty;
+  bool get _productVideo => _forDish && widget.productVideo;
   String get _kind => _forDish ? TvClipLink.kindRestaurantItem : TvClipLink.kindRestaurant;
 
   String _resolveMe() {
@@ -162,6 +169,7 @@ class _RestaurantVideoCardState extends State<RestaurantVideoCard> {
             kind: _kind,
             linkId: widget.restaurantId,
             linkItemId: widget.linkItemId,
+            productVideo: _productVideo,
           ));
       if (ok && mounted) await _load();
     } finally {
@@ -201,6 +209,8 @@ class _RestaurantVideoCardState extends State<RestaurantVideoCard> {
   void _open(TvClip clip) {
     if (widget.opener != null) {
       widget.opener!(clip);
+    } else if (_productVideo) {
+      openProductClip(context, clip: clip);
     } else {
       TvClipLink.open(context, clip);
     }
@@ -219,7 +229,12 @@ class _RestaurantVideoCardState extends State<RestaurantVideoCard> {
           Text(context.tr(_forDish ? 'restaurants_m_dish_video_title' : 'restaurants_m_video_title'),
               style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: c.ink)),
           const SizedBox(height: 2),
-          Text(context.tr(_forDish ? 'restaurants_m_dish_video_hint' : 'restaurants_m_video_hint'),
+          Text(
+              context.tr(_productVideo
+                  ? 'product_video_dish_hint'
+                  : _forDish
+                      ? 'restaurants_m_dish_video_hint'
+                      : 'restaurants_m_video_hint'),
               style: TextStyle(fontSize: 12, color: c.ink3)),
           if (!widget.restaurantApproved) ...[
             const SizedBox(height: 4),

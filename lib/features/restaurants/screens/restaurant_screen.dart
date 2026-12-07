@@ -36,6 +36,7 @@ import '../domain/dish_stats.dart';
 import 'my_bookings_screen.dart';
 import '../../tv_market/models/tv_clip.dart';
 import '../../tv_market/repositories/tv_clips_repository.dart';
+import '../../tv_market/screens/product_clip_player_screen.dart' show openProductClip;
 import '../../tv_market/services/shop_stats_recorder.dart';
 import '../../tv_market/services/tv_clip_link.dart';
 import '../../tv_market/widgets/tv_clip_link_widgets.dart';
@@ -266,7 +267,8 @@ class _RestaurantScreenState extends State<RestaurantScreen> {
     if (opener != null) {
       opener(context, clip);
     } else {
-      TvClipLink.open(context, clip);
+      // Эга 2026-12-07: ФАҚАТ шу таом видеоси (битта клип режими; AVAGram лентасига сурилмайди).
+      openProductClip(context, clip: clip);
     }
   }
 

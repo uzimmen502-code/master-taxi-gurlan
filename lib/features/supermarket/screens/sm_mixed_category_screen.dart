@@ -227,6 +227,7 @@ class _SmMixedCategoryScreenState extends State<SmMixedCategoryScreen> {
                               ? null
                               : () => Navigator.of(context).push(MaterialPageRoute<void>(
                                   builder: (_) => SmGroupCompareScreen(controller: c, group: groupOf[o.id]!))),
+                          onVideo: () => smOpenOfferVideo(context, c, o, groupName: gName, lang: lang),
                         );
                       },
                       childCount: offers.length,

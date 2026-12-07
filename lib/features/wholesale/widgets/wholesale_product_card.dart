@@ -6,7 +6,9 @@ import '../../ads/widgets/market_grid.dart';
 import '../../favorites/domain/favorite_ref.dart';
 import '../../favorites/widgets/favorite_heart.dart';
 import '../../product_badges/product_badge.dart';
+import '../../tv_market/widgets/product_video_badge.dart';
 import '../models/wholesale_product.dart';
+import '../services/wholesale_video_link.dart';
 import '../utils/wholesale_labels.dart';
 
 class WholesaleProductCard extends StatelessWidget {
@@ -107,19 +109,16 @@ class WholesaleProductCard extends StatelessWidget {
                             ),
                           ),
                         ),
-                  if (product.videoClipIds.isNotEmpty)
+                  // Маҳсулот видеоси (эга 2026-12-07): ягона белги «▶ 0:10»; босилса — ФАҚАТ шу маҳсулот видеоси.
+                  if (product.video != null || product.videoClipIds.isNotEmpty)
                     Positioned(
                       top: 6,
                       right: 6,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 6, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: Colors.black54,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: const Icon(Icons.play_circle_fill,
-                            color: Colors.white, size: 16),
+                      child: ProductVideoBadge(
+                        key: ValueKey('wholesale-card-video-${product.id}'),
+                        seconds: product.video?.seconds ?? 0,
+                        alignment: Alignment.topRight,
+                        onTap: () => WholesaleVideoLink.openProductVideo(context, product, onDetails: onTap),
                       ),
                     ),
                   if (cornerBadge != null && cornerBadge!.trim().isNotEmpty)

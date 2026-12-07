@@ -8,6 +8,7 @@ import '../../admin_web/services/admin_supermarket_service.dart' show SmImportPr
 import '../domain/sm_offer.dart' show kSmPackKinds, kSmPackUnits;
 import '../domain/sm_taxonomy.dart' show SmGroupAttr, SmTaxonomy;
 import '../domain/sm_units.dart' show kSmUnits;
+import '../../tv_market/models/product_video.dart';
 import 'sm_partner_registration.dart' show SmPartnerRegInfo;
 
 /// «AVA Супермаркет» ҳамкори (эга 2026-11-28, а-вариант): тасдиқланган Улгуржи сотувчиси ўз таклифларини супермаркетга
@@ -49,11 +50,16 @@ class SmPartnerOffer {
     this.packUnit = '',
     this.packKind = '',
     this.status = '',
+    this.video,
   });
 
   /// Сервер ҳолати (`smStatus`: active | out_of_stock | hidden) — модерация ва автоматик «тугади»ни ҳисобга олади
   /// (кабинет ҳолат белгиси учун, эга 2026-12-07). Ҳамкор танлови — [partnerStatus].
   final String status;
+
+  /// Маҳсулот видеоси белгиси (эга 2026-12-07): `partnerListSupermarketOffers` ҳар таклифга `video` ни қайтаради ёки
+  /// `null`. Фақат ўқилади — [smPartnerOfferFromForm]/[smPartnerOfferWithStatus] уни ЮБОРМАЙДИ (сервер ёзади).
+  final ProductVideoRef? video;
 
   /// «1 қоп / пачка / …» нархи (эга 2026-12-03): ичидаги миқдор + бирлиги (kg | l | piece) + тури ([kSmPackKinds]).
   final num? packQty;
@@ -134,6 +140,7 @@ class SmPartnerOffer {
       packUnit: _s(m['packUnit']),
       packKind: kSmPackKinds.contains(m['packKind']) ? m['packKind'] as String : '',
       status: _s(m['smStatus']),
+      video: ProductVideoRef.fromMap(m['video']),
     );
   }
 }

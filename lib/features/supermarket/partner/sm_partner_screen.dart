@@ -12,6 +12,7 @@ import '../../../core/utils/formatters.dart' show phoneDigits;
 import '../../wholesale/services/wholesale_storage_service.dart';
 import 'sm_partner_cabinet.dart';
 import 'sm_partner_import_screen.dart';
+import 'sm_partner_offer_video_tile.dart';
 import 'sm_partner_orders_screen.dart';
 import 'sm_partner_registration.dart';
 import '../data/supermarket_repository.dart';
@@ -1067,6 +1068,8 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
             ),
             if (_group.isNotEmpty) _varietyPicker(context, lang),
             _photos(context),
+            // Маҳсулот видеоси ≤10 с (эга 2026-12-07); байроқ ўчиқ бўлса кўринмайди.
+            SmPartnerOfferVideoTile(productId: _o?.productId ?? ''),
             if (_group.isNotEmpty && _packAllowed) _priceFor(context),
             if (pack)
               _tf('pack_qty', context.tr('smp_pack_qty').replaceAll('{kind}', _kindLabel).replaceAll('{unit}', _unitLabel(_groupUnit)), _packQty,

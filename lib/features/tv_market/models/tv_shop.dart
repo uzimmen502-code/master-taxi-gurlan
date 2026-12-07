@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../domain/price_unit.dart';
+import 'product_video.dart';
 import '../../product_badges/product_badge.dart';
 
 /// Сотувчи мини-дўкони — `tv_shops/{ownerPhone}`.
@@ -139,7 +140,12 @@ class TvShopItem {
     this.regionId = '',
     this.taxonomyVersion = 0,
     this.unitWeightG,
+    this.video,
   });
+
+  /// Маҳсулот видеоси белгиси (эга 2026-12-07): сервер ёзади `{clipId, posterUrl, seconds}`; клиент [toMap]да ЁЗМАЙДИ.
+  /// Эски ҳужжатда йўқ — `null` (карточка [clipIds] бўйича «▶» кўрсатади).
+  final ProductVideoRef? video;
 
   /// AVA AI нарх қидируви (эга 2026-11-17, А вариант): ихтиёрий «тахминий вазн» — бир бирлик, грамм
   /// (1..10 000 000, rules `tvShopItemShapeOk`). Йўқ — `null` (етказиш «≈ … дан»). Эски ҳужжатда йўқ.
@@ -308,8 +314,12 @@ class TvShopItem {
       unitWeightG: d['unitWeightG'] is int && (d['unitWeightG'] as int) >= 1 && (d['unitWeightG'] as int) <= maxUnitWeightG
           ? d['unitWeightG'] as int
           : null,
+      video: ProductVideoRef.fromMap(d['video']),
     );
   }
+
+  /// Карточка/белги учун очиладиган клип id: сервер белгиси, бўлмаса охирги қўшилган клип.
+  String get videoClipId => video?.clipId ?? (clipIds.isEmpty ? '' : clipIds.last);
 
   /// `Timestamp` → `DateTime`; бошқа тур (эски/бузилган ҳужжат) — `null` (crash эмас).
   static DateTime? _tsOrNull(Object? v) => v is Timestamp ? v.toDate() : null;

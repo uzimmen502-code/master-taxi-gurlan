@@ -19,7 +19,7 @@ import '../../tv_market/models/tv_clip.dart';
 import '../../tv_market/models/tv_shop.dart';
 import '../../tv_market/repositories/tv_clips_repository.dart';
 import '../../tv_market/repositories/tv_shop_repository.dart';
-import '../../tv_market/screens/tv_market_feed_screen.dart';
+import '../../tv_market/screens/product_clip_player_screen.dart' show openProductClip;
 import '../../tv_market/screens/tv_shop_item_detail_screen.dart';
 import '../../vacancies/domain/job_vacancy.dart';
 import '../../vacancies/screens/vacancies_screen.dart';
@@ -423,8 +423,8 @@ class _FactoryPageScreenState extends State<FactoryPageScreen> {
                 leading: const Icon(Icons.play_circle_outline_rounded),
                 title: Text(clip.title.isNotEmpty ? clip.title : context.tr('factory_video'),
                     maxLines: 1, overflow: TextOverflow.ellipsis),
-                onTap: () => Navigator.of(context)
-                    .push<void>(MaterialPageRoute(builder: (_) => TvMarketFeedScreen(initialClip: clip))),
+                // Эга 2026-12-07: ФАҚАТ шу маҳсулот видеоси (битта клип режими, лента эмас).
+                onTap: () => openProductClip(context, clip: clip),
               ),
           ],
           // ── Вакансиялар (завод ёқса) ──

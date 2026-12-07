@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
 import '../../../core/utils/formatters.dart';
+import '../../tv_market/screens/product_clip_player_screen.dart' show openProductClip;
+import '../../tv_market/widgets/product_video_badge.dart';
 import '../domain/sm_offer.dart';
 import '../domain/sm_qty.dart';
 import '../domain/sm_showcase.dart';
@@ -113,6 +115,7 @@ class _SmGroupScreenState extends State<SmGroupScreen> {
                       ? c.cart.qtyOf(o.id)
                       : null,
                   onAdd: (qty) => _onAdd(o, qty, lang),
+                  onVideo: () => smOpenOfferVideo(context, c, o, groupName: widget.group.name(lang), lang: lang),
                 ),
                 const SizedBox(height: 10),
               ],
@@ -216,6 +219,7 @@ class _SmGroupScreenState extends State<SmGroupScreen> {
                             groupName: widget.group.name(lang),
                             lang: lang,
                             onAdd: (qty) => _onAdd(o, qty, lang),
+                            onVideo: () => smOpenOfferVideo(context, c, o, groupName: widget.group.name(lang), lang: lang),
                           );
                         },
                       )
@@ -240,6 +244,7 @@ class _SmGroupScreenState extends State<SmGroupScreen> {
                               onInCartTap: () => smChangeCartQty(context, c, o, groupName: widget.group.name(lang), lang: lang),
                               onCompare: () => Navigator.of(context).push(MaterialPageRoute<void>(
                                   builder: (_) => SmGroupCompareScreen(controller: c, group: widget.group))),
+                              onVideo: () => smOpenOfferVideo(context, c, o, groupName: widget.group.name(lang), lang: lang),
                             );
                           },
                           childCount: offers.length,
@@ -437,6 +442,31 @@ void smAddToCartWithSnack(
     ));
 }
 
+/// Маҳсулот видеоси (эга 2026-12-07): ФАҚАТ шу таклиф клипи, пастда ном/нарх ва «＋ Саватга» ([qtyMilli] ёки энг кичик
+/// миқдор, мавжуд [smAddToCartWithSnack] орқали). Клип битта `get` билан ўқилади (белги каталогда — N+1 йўқ).
+Future<void> smOpenOfferVideo(
+  BuildContext context,
+  SupermarketController c,
+  SmOffer o, {
+  required String groupName,
+  required String lang,
+  int? qtyMilli,
+}) async {
+  final v = o.video;
+  if (v == null) return;
+  final qty = qtyMilli ?? smQuickAddQty(o) ?? 0;
+  final canBuy = o.available && qty > 0 && smIsValidQty(qty, o.stepMilli);
+  final title = o.varietyNames.isNotEmpty ? o.varietyName(lang) : (o.name.isNotEmpty ? o.name : groupName);
+  await openProductClip(
+    context,
+    clipId: v.clipId,
+    title: title,
+    priceText: smOfferPrice(context, o),
+    actionLabel: canBuy ? context.tr('sm_quick_add') : '',
+    onAction: canBuy ? (ctx) => smAddToCartWithSnack(ctx, c, o, qty, groupName: groupName, lang: lang) : null,
+  );
+}
+
 /// Карточка босилса — батафсил карточка (миқдор танлаш билан) пастдан. Тўлиқ маълумот экрани — 3-қадам.
 /// [initialQtyMilli] ва [buttonLabelKey] — саватдаги миқдорни ўзгартиришда («✓ Саватда», эга 2026-12-02).
 Future<void> smShowOfferSheet(
@@ -497,12 +527,16 @@ class SmOfferCard extends StatefulWidget {
     this.replaceMode = false,
     this.initialQtyMilli,
     this.buttonLabelKey,
+    this.onVideo,
   });
 
   final SmOffer offer;
   final String groupName;
   final String lang;
   final ValueChanged<int> onAdd;
+
+  /// Маҳсулот видеоси (эга 2026-12-07): `offer.video` бўлса расм устида «▶ 0:10»; босилса — шу.
+  final VoidCallback? onVideo;
   final bool replaceMode;
   final int? initialQtyMilli;
 
@@ -544,7 +578,18 @@ class _SmOfferCardState extends State<SmOfferCard> {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                SmThumb(url: o.imageUrl),
+                if (o.video == null)
+                  SmThumb(url: o.imageUrl)
+                else
+                  Stack(clipBehavior: Clip.none, children: [
+                    SmThumb(url: o.imageUrl),
+                    Positioned(
+                      left: 0,
+                      bottom: 0,
+                      child: ProductVideoBadge(
+                          key: ValueKey('sm_offer_video_${o.id}'), seconds: o.video!.seconds, onTap: widget.onVideo),
+                    ),
+                  ]),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(

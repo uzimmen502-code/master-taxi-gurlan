@@ -1,10 +1,12 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
+import '../../../core/l10n/l10n_extension.dart';
 import '../../tv_market/models/tv_clip.dart';
 import '../../tv_market/repositories/tv_clips_repository.dart';
-import '../../tv_market/screens/tv_market_feed_screen.dart';
+import '../../tv_market/screens/product_clip_player_screen.dart';
 import '../../tv_market/services/tv_clip_link.dart';
+import '../models/wholesale_product.dart';
 import '../repositories/wholesale_products_repository.dart';
 
 /// Улгуржи маҳсулот ↔ AVAGram клипи боғланиши.
@@ -27,14 +29,17 @@ class WholesaleVideoLink {
     BuildContext context, {
     required String sellerPhone,
     required String productId,
+    bool productVideo = false,
   }) async {
     String? clipId;
     // Жойлаш — ЯГОНА қатлам ([TvClipLink.publish]); Улгуржида пуллик «Реклама» ҳам бор (`organicOnly: false`).
+    // Маҳсулот видеоси (≤10 с, эга 2026-12-07) — фақат оддий видео: пуллик реклама `publishTvAd` орқали байроқсиз кетарди.
     final published = await TvClipLink.publish(
       Navigator.of(context),
       kind: TvClipLink.kindWholesale,
       linkId: productId,
-      organicOnly: false,
+      organicOnly: productVideo,
+      productVideo: productVideo,
       onClipCreated: (id) => clipId = id,
     );
     final id = clipId;
@@ -70,19 +75,43 @@ class WholesaleVideoLink {
     return null;
   }
 
-  /// Боғланган видеони AVAGram лентасида очади.
+  /// Карточка белгиси (эга 2026-12-07): сервер белгиси (`video`) бўлса шу клип, бўлмаса биринчи боғланган клип —
+  /// битта клип режимида; «Батафсил» — карточканинг ўз очилиши ([onDetails]).
+  static Future<void> openProductVideo(BuildContext context, WholesaleProduct p, {VoidCallback? onDetails}) async {
+    final label = onDetails == null ? '' : context.tr('product_video_details');
+    void Function(BuildContext)? action;
+    if (onDetails != null) {
+      action = (ctx) {
+        Navigator.of(ctx).pop();
+        onDetails();
+      };
+    }
+    if (p.video != null) {
+      await openProductClip(context,
+          clipId: p.video!.clipId, title: p.title, priceText: p.priceLine, actionLabel: label, onAction: action);
+      return;
+    }
+    final clip = await findLinkedClip(sellerPhone: p.sellerId, clipIds: p.videoClipIds);
+    if (!context.mounted) return;
+    if (clip == null) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(context.tr('wholesale_video_not_found'))));
+      return;
+    }
+    await openProductClip(context, clip: clip, title: p.title, priceText: p.priceLine, actionLabel: label, onAction: action);
+  }
+
+  /// Боғланган видеони ФАҚАТ шу клип режимида очади (эга 2026-12-07: «айнан шу маҳсулот видеоси», лента эмас).
   static Future<bool> openLinkedClip(
     BuildContext context, {
     required String sellerPhone,
     required List<String> clipIds,
+    String title = '',
+    String priceText = '',
   }) async {
     final clip =
         await findLinkedClip(sellerPhone: sellerPhone, clipIds: clipIds);
     if (clip == null || !context.mounted) return false;
-    await Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => TvMarketFeedScreen(initialClip: clip)),
-    );
+    await openProductClip(context, clip: clip, title: title, priceText: priceText);
     return true;
   }
 }

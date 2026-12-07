@@ -624,6 +624,8 @@ module.exports = {
   computeFare,
   isNightAt,
   haversineMeters,
+  // Yaqin haydovchilar xaritasi ham shu tekshiruvni ishlatadi (`local_taxi_nearby.js`).
+  validLatLng,
   // Kafe-restoran yetkazish masofasi ham shu Directions chaqiruvidan
   // (`restaurant_orders.js`, 4-qoida: ikkinchi nusxa yo'q).
   fetchRouteViaGoogle,

@@ -78,6 +78,10 @@ const localTaxiGeo = require('./local_taxi');
 attachLocalTaxi(exports, {
   functions, db, admin, callerPhone, canonicalUid, axios,
 });
+// Yo'lovchi xaritasidagi yaqin haydovchilar — `drivers` ro'yxati klientga yopiq qoladi,
+// server qo'pol joy + shaffof bo'lmagan id qaytaradi (ega 2026-12-07).
+const { attachLocalTaxiNearby } = require('./local_taxi_nearby');
+attachLocalTaxiNearby(exports, { functions, db, callerPhone, canonicalUid });
 // «Ҳудудлар ва хизматлар»: модул ҳолати фақат шу callable орқали — ўзгарган
 // катаклар, конфликт текшируви ва `admin_audit` битта транзакцияда (эга,
 // 2026-10-08).

@@ -102,11 +102,19 @@ check('E12 needsPhotosToReopen + PHOTOS_REQUIRED 3 тилда', () => {
   assert.strictEqual(m.needsPhotosToReopen('ads', { photosPurgedAt: ts(1), imageUrls: [] }), true);
   assert.deepStrictEqual(Object.keys(m.PHOTOS_REQUIRED_MESSAGES).sort(), ['ru', 'uz_Cyrl', 'uz_Latn']);
 });
-check('E13 backfill: маълум тугаш → +90 кун (ўтган бўлса ҳам); номаълум → ишга тушириш + 90; DUE/PURGED бор, қайта очилган, бошқа бозор — null', () => {
+check('E13 backfill (эга 2026-12-07): ҲАММАСИ ишга тушириш + 90 кун (90 кундан олдин тугаганлари ҳам — дарҳол ўчмайди); DUE/PURGED бор, қайта очилган, бошқа бозор — null', () => {
   const RUN = NOW;
-  assert.strictEqual(backfillDueMs('tv_shop_items', { status: 'expired', expiredAt: ts(RUN - 200 * DAY) }, RUN), RUN - 110 * DAY);
+  const old = { status: 'expired', expiredAt: ts(RUN - 200 * DAY), photoUrls: ['a'] };
+  assert.strictEqual(backfillDueMs('tv_shop_items', old, RUN), RUN + 90 * DAY);
+  assert.strictEqual(backfillDueMs('tv_shop_items', { status: 'expired', expiredAt: ts(RUN - 90 * DAY) }, RUN), RUN + 90 * DAY);
   assert.strictEqual(backfillDueMs('tv_shop_items', { status: 'expired' }, RUN), RUN + 90 * DAY);
-  assert.strictEqual(backfillDueMs('ads', { type: 'cheap_product', status: 'inactive', autoExpiredAt: ts(RUN - DAY) }, RUN), RUN + 89 * DAY);
+  assert.strictEqual(backfillDueMs('ads', { type: 'cheap_product', status: 'inactive', autoExpiredAt: ts(RUN - DAY) }, RUN), RUN + 90 * DAY);
+  assert.strictEqual(backfillDueMs('ads', { type: 'cheap_product', status: 'inactive', autoExpiredAt: ts(RUN - 300 * DAY) }, RUN), RUN + 90 * DAY);
+  // Белгиланган эски эълон: ишга туширишда ва 89 кундан кейин — кутади; 90 кундан кейин — ўчади.
+  const marked = { ...old, [p.DUE]: ts(backfillDueMs('tv_shop_items', old, RUN)) };
+  assert.strictEqual(p.planPhotoPurge('tv_shop_items', marked, RUN).action, 'wait');
+  assert.strictEqual(p.planPhotoPurge('tv_shop_items', marked, RUN + 89 * DAY).action, 'wait');
+  assert.strictEqual(p.planPhotoPurge('tv_shop_items', marked, RUN + 90 * DAY).action, 'purge');
   assert.strictEqual(backfillDueMs('tv_shop_items', { status: 'expired', [p.DUE]: ts(1) }, RUN), null);
   assert.strictEqual(backfillDueMs('tv_shop_items', { status: 'expired', [p.PURGED]: ts(1) }, RUN), null);
   assert.strictEqual(backfillDueMs('tv_shop_items', { status: 'pending', expiredAt: ts(1) }, RUN), null);

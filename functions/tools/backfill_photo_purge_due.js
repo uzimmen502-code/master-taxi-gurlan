@@ -3,8 +3,8 @@
  *
  * Янги муддат тугашларида муддатни сервер ўзи ёзади (planExpiry / expirePendingTrips). Бу восита — deploy'дан ОЛДИН
  * муддати тугаган эълонлар учун (қоида ва қамров: functions/expired_photo_purge.js):
- *   - тугаш вақти маълум (`expiredAt` / ads `autoExpiredAt`) → тугаш + 90 кун (ўтган бўлса — кейинги супуришда ўчади);
- *   - тугаш вақти НОМАЪЛУМ → ишга туширилган вақт + 90 кун (эга: номаълумларни deploy'дан 3 ой ўтмагунча ўчирма).
+ *   - ҲАММАСИГА (тугаш вақти маълум/номаълум, 90 кундан олдин тугаганлари ҳам) → ишга туширилган вақт + 90 кун
+ *     (эга 2026-12-07: эски эълонлар расми дарҳол ўчмасин — backfill'дан 3 ой ўтгач).
  * Фақат: қамровда (Аралаш), ҳали муддати ўтган ҳолатда, `photoPurgeDueAt` ҳам `photosPurgedAt` ҳам ЙЎҚ ҳужжатлар.
  * Ҳеч нарса ўчирмайди — фақат муддат белгисини ёзади.
  *
@@ -42,8 +42,8 @@ function backfillDueMs(collection, d, runMs) {
   const x = d || {};
   if (!purge.photoPurgeEligible(collection, x) || !purge.isStillExpired(collection, x)) return null;
   if (x[purge.DUE] != null || x[purge.PURGED] != null) return null;
-  const exp = purge.expiryMsOf(collection, x);
-  return purge.dueAtMs(exp != null ? exp : runMs);
+  // Эга 2026-12-07: ҲАММАСИГА ишга тушириш + 90 кун (тугаш вақтидан қатъи назар) — эски эълонлар дарҳол ўчмайди.
+  return purge.dueAtMs(runMs);
 }
 
 function initDb(project) {
@@ -106,23 +106,24 @@ async function readDue(db, collection, ids) {
 
 async function backfill(db, admin, args) {
   const runMs = Date.now();
-  console.log(`${args.apply ? 'APPLY' : 'DRY RUN'} — loyiha ${args.project}; noma'lum muddat → ${new Date(purge.dueAtMs(runMs)).toISOString()}`);
+  console.log(`${args.apply ? 'APPLY' : 'DRY RUN'} — loyiha ${args.project}; hammasiga muddat → ${new Date(purge.dueAtMs(runMs)).toISOString()}`);
   const plan = [];
   for (const collection of purge.COLLECTIONS) {
     let scanned = 0;
     let known = 0;
     let unknown = 0;
-    let pastDue = 0;
+    let over90 = 0;
     for await (const doc of scan(db, admin, collection)) {
       scanned += 1;
       const d = doc.data() || {};
       const dueMs = backfillDueMs(collection, d, runMs);
       if (dueMs == null) continue;
-      if (purge.expiryMsOf(collection, d) == null) unknown += 1; else known += 1;
-      if (dueMs <= runMs) pastDue += 1;
+      const exp = purge.expiryMsOf(collection, d);
+      if (exp == null) unknown += 1; else known += 1;
+      if (exp != null && purge.dueAtMs(exp) <= runMs) over90 += 1;
       plan.push({ collection, id: doc.id, updateTime: doc.updateTime, dueMs });
     }
-    console.log(`  ${collection}: ko'rildi=${scanned}, yoziladi=${known + unknown} (muddat ma'lum=${known}, noma'lum=${unknown}; keyingi supurishda rasmi o'chadigan=${pastDue})`);
+    console.log(`  ${collection}: ko'rildi=${scanned}, yoziladi=${known + unknown} (tugash ma'lum=${known}, noma'lum=${unknown}; 90 kundan oldin tugagan=${over90} — ular ham faqat +90 kundan keyin)`);
   }
   if (!args.apply) { console.log(`DRY RUN — jami ${plan.length} ta. Yozish: --apply`); return { planned: plan.length }; }
   if (!plan.length) { console.log('Yoziladigan hujjat yo\'q.'); return { planned: 0, done: 0 }; }

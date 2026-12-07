@@ -167,7 +167,8 @@ class _AdminShellState extends State<AdminShell> {
       // superadmin/dispatcher/staff), статус CF'лари `assertAdmin` —
       // уларда доска бўш, нишон 0 эди. «Барча буюртмалар» таби эса админ
       // берган бўлим рухсати билан ҳар қандай панел ходимига (D-ALL-5/6).
-      access: _SectionAccess.ops,
+      // Эга 2026-12-07 (вариант A): dispatcher — фақат буюртма ва курьер бўлимлари (`dispatch`).
+      access: _SectionAccess.dispatch,
       grantSection: 'all_orders',
     ),
     _AdminSection(
@@ -187,12 +188,14 @@ class _AdminShellState extends State<AdminShell> {
       label: 'Курьер',
       icon: Icons.delivery_dining,
       description: 'Reyslar va kuryer boshqaruvi',
+      access: _SectionAccess.dispatch,
     ),
     _AdminSection(
       group: 'Буюртма ва етказиш',
       label: 'Курьерлар',
       icon: Icons.people_alt_outlined,
       description: 'Курьерларни бошқариш',
+      access: _SectionAccess.dispatch,
     ),
     // Сервер: `adminListStaleTasks` / `adminSetCourierTaskPayoutPct` — фақат
     // admin/superadmin (dispatcher ЭМАС), шунинг учун `users` рухсати.
@@ -265,12 +268,14 @@ class _AdminShellState extends State<AdminShell> {
       label: 'Gilam yuvish',
       icon: Icons.local_laundry_service_outlined,
       description: 'Gilam yuvish buyurtmalari',
+      access: _SectionAccess.dispatch,
     ),
     _AdminSection(
       group: 'Маиший хизмат ва йиғиш',
       label: 'Sut qabul',
       icon: Icons.water_drop_outlined,
       description: 'Sut qabul buyurtmalari',
+      access: _SectionAccess.dispatch,
     ),
     _AdminSection(
       group: 'Маиший хизмат ва йиғиш',
@@ -284,8 +289,8 @@ class _AdminShellState extends State<AdminShell> {
       label: 'Омбор',
       icon: Icons.warehouse_outlined,
       description: 'Йиғилган маҳсулот қолдиқлари',
-      // `adminGetWarehouseStock` — `assertAdmin` (admin/superadmin/
-      // dispatcher), rules `warehouse_stock` — `isAdmin()`: finance/auditor
+      // `adminGetWarehouseStock` — `assertAdmin` (admin/superadmin; 2026-12-07
+      // дан dispatcher ЭМАС), rules `warehouse_stock` — `isAdmin()`: finance/auditor
       // учун бўлим доим хато берарди.
       access: _SectionAccess.ops,
     ),
@@ -969,14 +974,18 @@ class _AdminSection {
   bool _roleAllows(String role) {
     final r = role.trim().toLowerCase();
     switch (access) {
-      case _SectionAccess.ops:
+      // Эга 2026-12-07 (диспетчер доираси «A»): dispatcher — ФАҚАТ `dispatch` (буюртма ва курьер)
+      // бўлимларида. Сервер ҳам шундай: `assertAdmin` / rules `isAdmin()` — admin/superadmin;
+      // буюртма/курьер — `assertOpsAdmin` / `isOpsAdmin()`.
+      case _SectionAccess.dispatch:
         return r == 'admin' || r == 'superadmin' || r == 'dispatcher';
+      case _SectionAccess.ops:
+        return r == 'admin' || r == 'superadmin';
       case _SectionAccess.finance:
         return r == 'finance' || r == 'auditor' || r == 'superadmin';
       case _SectionAccess.opsAndFinance:
         return r == 'admin' ||
             r == 'superadmin' ||
-            r == 'dispatcher' ||
             r == 'finance' ||
             r == 'auditor';
       case _SectionAccess.users:
@@ -987,7 +996,8 @@ class _AdminSection {
   }
 }
 
-enum _SectionAccess { ops, finance, opsAndFinance, users, superOnly }
+/// `dispatch` — буюртма ва курьер (admin/superadmin/dispatcher); `ops` — admin/superadmin.
+enum _SectionAccess { dispatch, ops, finance, opsAndFinance, users, superOnly }
 
 /// «Буюртмалар» бўлими (D-ALL-1): биринчи таб — «Барча буюртмалар»
 /// (superadmin ёки бўлим рухсати), иккинчи — мавжуд доска (ops роли).

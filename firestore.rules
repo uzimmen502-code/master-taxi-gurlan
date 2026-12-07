@@ -56,6 +56,16 @@ service cloud.firestore {
           ]);
     }
 
+    // Туғилган сана — эгаси фақат БИР МАРТА ёзади (бўш/йўқ бўлса) ёки ўша қийматни қайта юборади
+    // (эга 2026-12-07, birthday bonus). Кейинги ўзгариш — `birthdate_change_requests` → админ тасдиғи
+    // (`UserRepository.setBirthDateIfEmpty` / `requestBirthDateChange` ҳужжатланган оқими). Аввал эгаси санани
+    // чексиз алмаштириб, «бугун туғилган кун» ойнасига ўзини киритарди. Тест: dispatcher_scope_rules.test.js
+    function ownerBirthDateLockOk() {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['birthDate'])
+          || resource.data.get('birthDate', null) == null
+          || resource.data.get('birthDate', null) == '';
+    }
+
     // Токен телефони → `users` ҳужжати → `accountId`. 9/12 хонали икки
     // калит шакли ҳам қаралади (`isAdmin` билан бир хил наqш).
     function callerAccountId() {
@@ -117,48 +127,51 @@ service cloud.firestore {
           : '';
     }
 
-    function userHasAdminRole(userId) {
-      return userId != ''
-          && exists(/databases/$(database)/documents/users/$(userId))
-          && get(/databases/$(database)/documents/users/$(userId)).data.role
-              in ['admin', 'superadmin', 'dispatcher'];
+    // Чақирувчининг панел роли — ЯГОНА ҳужжатдан (эга 2026-12-07, «эски ҳужжат роли» тешиги ёпилди).
+    // Аввал `isAdmin()` канон (998…) ҳужжат ВА эски 9 хонали ҳужжатнинг ИСТАЛГАНИДАГИ ролни қабул қиларди:
+    // канон ҳужжатда `user` бўлса ҳам, қолиб кетган эски ҳужжатдаги `admin` панел ҳуқуқини берарди.
+    // Энди сервер `findUserDocByPhone` (index.js) билан бир хил: канон ҳужжат бор бўлса — фақат унинг роли,
+    // йўқ бўлса — эски 9 хонали ҳужжат. Тест: functions/test/dispatcher_scope_rules.test.js
+    function callerPanelRole() {
+      let uid = userDocIdFromPhoneToken();
+      let canon = uid.size() == 9 ? '998' + uid : uid;
+      let legacy = (canon.size() == 12 && canon[0:3] == '998') ? canon[3:12] : '';
+      return uid == '' ? ''
+          : exists(/databases/$(database)/documents/users/$(canon))
+            ? string(get(/databases/$(database)/documents/users/$(canon)).data.get('role', ''))
+          : (legacy != '' && exists(/databases/$(database)/documents/users/$(legacy)))
+            ? string(get(/databases/$(database)/documents/users/$(legacy)).data.get('role', ''))
+          : '';
     }
 
+    // Админ — фақат admin/superadmin (эга 2026-12-07, диспетчер доираси «A»: dispatcher ЭМАС).
     function isAdmin() {
-      let uid = userDocIdFromPhoneToken();
-      return uid != ''
-          && (
-            userHasAdminRole(uid)
-            || (uid.size() == 12
-                && uid[0:3] == '998'
-                && userHasAdminRole(uid[3:uid.size()]))
-            || (uid.size() == 9 && userHasAdminRole('998' + uid))
-          );
+      return callerPanelRole() in ['admin', 'superadmin'];
+    }
+
+    // Буюртма ва курьер амаллари — admin/superadmin + dispatcher (эга 2026-12-07, вариант A:
+    // «диспетчер фақат буюртмалар ва курьерлар билан ишлайди»). Фақат буюртма/курьер коллекцияларида.
+    function isOpsAdmin() {
+      return callerPanelRole() in ['admin', 'superadmin', 'dispatcher'];
     }
 
     // D-SERVICE-4 / D-CLEAN-1: `courier` ва `seller` бу ерда ЙЎҚ — улар
     // хизмат capability'лари (`provider_capabilities`), platform-level
     // роль эмас. Аввал рўйхатда эди ва ўзига ўзи бериладиган `role`
     // орқали staff ҳуқуқи олинарди.
+    // Фақат буюртма коллекцияларида (orders, carpet_wash_orders, agro_pickup_orders) — dispatcher шу ерда.
     function isStaff() {
-      let uid = userDocIdFromPhoneToken();
-      return uid != ''
-          && exists(/databases/$(database)/documents/users/$(uid))
-          && get(/databases/$(database)/documents/users/$(uid)).data.role
-              in ['admin', 'superadmin', 'dispatcher', 'staff'];
+      return callerPanelRole() in ['admin', 'superadmin', 'dispatcher', 'staff'];
     }
 
-    // Faqat superadmin (admin panel `_SectionAccess.superOnly` bo'limlari).
+    // Такси сафарлари (trips, intercity_trips) — dispatcher ЭМАС (эга 2026-12-07, вариант A).
+    function isTaxiStaff() {
+      return callerPanelRole() in ['admin', 'superadmin', 'staff'];
+    }
+
+    // Faqat superadmin (admin panel `_SectionAccess.superOnly` bo'limlari). Ягона ҳужжат роли (2026-12-07).
     function isSuperAdmin() {
-      let uid = userDocIdFromPhoneToken();
-      return uid != ''
-          && (
-            (exists(/databases/$(database)/documents/users/$(uid))
-              && get(/databases/$(database)/documents/users/$(uid)).data.role == 'superadmin')
-            || (uid.size() == 12 && uid[0:3] == '998'
-              && exists(/databases/$(database)/documents/users/$(uid[3:uid.size()]))
-              && get(/databases/$(database)/documents/users/$(uid[3:uid.size()])).data.role == 'superadmin')
-          );
+      return callerPanelRole() == 'superadmin';
     }
 
     // Settlement Ledger / Finance Center o'qish huquqi (SoD).
@@ -1046,8 +1059,11 @@ service cloud.firestore {
     // USERS — фойдаланувчилар
     // ══════════════════════════════════════
     match /users/{userId} {
-      // Баланс ва профил — фақат эга ёки админ
-      allow read: if isOwner(userId) || isAdmin();
+      // Баланс ва профил — фақат эга ёки админ.
+      // dispatcher — фақат битта ҳужжат (`get`): буюртма доскаси / курьер панели курьер ва мижоз ҳужжатини очади
+      // (эга 2026-12-07, вариант A). Рўйхат (`list`) — фақат админ.
+      allow get: if isOwner(userId) || isOpsAdmin();
+      allow list: if isOwner(userId) || isAdmin();
 
       // create — FAQAT egasi va FAQAT kanonik id (token telefoni, `998…`).
       // Avval istalgan sessiya (anonim ham) istalgan id'li hujjat yarata
@@ -1089,7 +1105,7 @@ service cloud.firestore {
             // (`AdminRoleService`). Тест: functions/test/admin_panel_audit_rules.test.js
             || (
               notChanged('role')
-              && (isOwner(userId) || isAdmin())
+              && ((isOwner(userId) && ownerBirthDateLockOk()) || isAdmin())
             )
           )
         );
@@ -1415,19 +1431,10 @@ service cloud.firestore {
     // Superadmin доим кўради; бошқа панел ходими — фақат админ берган
     // `all_orders` бўлим рухсати билан. Рол олиб ташланса рухсат ҳам
     // ишламайди (иккаласи текширилади). Ёзувчи — фақат CF.
-    function userRoleIn(userId, roles) {
-      return userId != ''
-          && exists(/databases/$(database)/documents/users/$(userId))
-          && get(/databases/$(database)/documents/users/$(userId)).data.role in roles;
-    }
-
+    // Ягона ҳужжат роли (`callerPanelRole`, эга 2026-12-07 — канон ҳужжат бор бўлса эски ҳужжат роли ҳисобга олинмайди).
+    // dispatcher — «Барча буюртмалар» буюртма доирасида (вариант A), шунинг учун рўйхатда қолди.
     function callerHasPanelRole() {
-      let uid = userDocIdFromPhoneToken();
-      let roles = ['admin', 'superadmin', 'dispatcher', 'finance', 'auditor'];
-      return uid != ''
-          && (userRoleIn(uid, roles)
-              || (uid.size() == 12 && uid[0:3] == '998'
-                  && userRoleIn(uid[3:uid.size()], roles)));
+      return callerPanelRole() in ['admin', 'superadmin', 'dispatcher', 'finance', 'auditor'];
     }
 
     function callerHasSectionGrant(section) {
@@ -1780,7 +1787,7 @@ service cloud.firestore {
     }
 
     match /trips/{tripId} {
-      allow read: if isStaff()
+      allow read: if isTaxiStaff()
           || tripParticipantRead()
           || tripDriverRead()
           || tripMarshrutDriverRead()
@@ -1927,7 +1934,7 @@ service cloud.firestore {
       // Буюртма фаол эмас бўлса (етказилди/бекор) мижоз ва ресторан ўқий олмайди — курьер нуқтаси қолиб кетмасин
       // (40-қоида); админ ҳар доим ўқийди.
       allow get: if isAuth() && exists(/databases/$(database)/documents/orders/$(oid)) && (
-          isAdmin()
+          isOpsAdmin()
           || (liveOrderActive(liveOrderData(oid)) && (
               phoneDocIdsMatch(phoneFromToken(), phoneDigits(liveOrderData(oid).get('userPhone', '')))
               || isRestaurantMember(liveOrderData(oid).get('restaurantId', '_'))
@@ -1937,7 +1944,7 @@ service cloud.firestore {
       allow list: if false;
       allow create, update: if isAuth() && liveWriteOk(oid);
       allow delete: if isAuth() && (
-          isAdmin()
+          isOpsAdmin()
           || (exists(/databases/$(database)/documents/orders/$(oid)) && liveIsCourierOf(liveOrderData(oid)))
       );
     }
@@ -1966,7 +1973,7 @@ service cloud.firestore {
       // Статус/курьер майдонлари — фақат staff (courier|seller|…) ёки админ.
       // Олдин authсиз update бўлган — чужой заказ «delivered» қилиш мумкин эди.
       // smCourierPayout / smCourierPaid (супермаркет курьер тўлови нусхаси ва «тўланди» белгиси) — фақат CF, админ ҳам ёзмайди.
-      allow update: if (isAdmin()
+      allow update: if (isOpsAdmin()
             && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['smCourierPayout', 'smCourierPaid']))
           || (
             isStaff()
@@ -2482,6 +2489,12 @@ service cloud.firestore {
           && docId != 'supermarket'
           && docId != 'sm_farmer_direct'
           && docId != 'birthday_prompt'
+          // Туғилган кун бонуси суммаси (пул, эга 2026-12-07) — фақат CF `adminSetBirthdayBonusAmount`
+          // (версия + admin_audit). Эски `settings/app.birthdayBonusAmount` ҳам клиентдан ёзилмайди (пастда).
+          && docId != 'birthday_bonus'
+          && (docId != 'app' || !request.resource.data.diff(
+                resource == null ? {} : resource.data).affectedKeys()
+                .hasAny(['birthdayBonusAmount']))
           // Ёзиш фақат CF (версия қулфи + тарих + admin_audit): adminSetSmCommissionRates / adminSetSmPartnerFlow.
           && docId != 'sm_commission'
           && docId != 'sm_partner_flow'
@@ -3101,9 +3114,9 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-  // Legacy — faqat tarixiy o'qish (admin/staff). App `intercity_drivers` ishlatadi.
+  // Legacy — faqat tarixiy o'qish (admin/staff; dispatcher EMAS, ega 2026-12-07). App `intercity_drivers` ishlatadi.
     match /intercity_trips/{id} {
-      allow read: if isStaff();
+      allow read: if isTaxiStaff();
       allow create, update, delete: if false;
     }
 
@@ -4376,7 +4389,7 @@ service cloud.firestore {
     }
 
     match /collection_tasks/{id} {
-      allow read: if isAdmin()
+      allow read: if isOpsAdmin()
           || isCollectionTaskCourier()
           || isCollectionTaskCustomer();
       allow create, update, delete: if false;
@@ -4415,7 +4428,7 @@ service cloud.firestore {
     // ══════════════════════════════════════
     // Legacy `courier_orders` — faqat tarixiy o'qish (CF va client yozuvi o'chirildi).
     match /courier_orders/{id} {
-      allow read: if isAdmin();
+      allow read: if isOpsAdmin();
       allow create, update, delete: if false;
     }
 
@@ -4435,10 +4448,10 @@ service cloud.firestore {
       // аллақачон тайинланган бўлади.
       //
       // Тест: functions/test/delivery_routes_rules.test.js
-      allow read: if isAdmin() || isOwner(resource.data.get('courierId', ''));
-      // Reys yaratish — admin / dispatcher
-      allow create: if isAdmin();
-      allow update: if isAdmin()
+      allow read: if isOpsAdmin() || isOwner(resource.data.get('courierId', ''));
+      // Reys yaratish — admin / dispatcher (isOpsAdmin, ega 2026-12-07 variant A)
+      allow create: if isOpsAdmin();
+      allow update: if isOpsAdmin()
           || (
                isOwner(resource.data.get('courierId', ''))
                && request.resource.data.diff(resource.data).affectedKeys()
@@ -4509,10 +4522,10 @@ service cloud.firestore {
       //
       // Тест: functions/test/couriers_rules.test.js
       //       functions/test/self_approval_rules.test.js
-      allow read: if isAdmin() || isOwner(id);
-      allow create: if isAdmin()
+      allow read: if isOpsAdmin() || isOwner(id);
+      allow create: if isOpsAdmin()
           && request.resource.data.keys().hasAll(['isOnline', 'name', 'phone']);
-      allow update: if (isAdmin() || isOwner(id))
+      allow update: if (isOpsAdmin() || isOwner(id))
           && request.resource.data.diff(resource.data).affectedKeys()
           .hasOnly([
             'isOnline', 'lat', 'lng', 'name', 'phone', 'fcmToken',
@@ -4546,7 +4559,7 @@ service cloud.firestore {
 
     // Telegram wallet bot — top-up / withdraw (CF-only write).
     match /wallet_topup_requests/{id} {
-      // Хабарлар → Wallet таб суммалари учун admin/dispatcher ҳам ўқийди.
+      // Хабарлар → Wallet таб суммалари учун admin ҳам ўқийди (dispatcher ЭМАС, эга 2026-12-07).
       allow read: if isFinanceReader() || isAdmin()
           || (isAuth() && phoneDocIdsMatch(
                 userDocIdFromPhoneToken(), resource.data.uid));
@@ -5406,7 +5419,8 @@ service cloud.firestore {
     // `status` билан бирга туғилади, клиент ярата олмайди. Клиент фақат
     // МАВЖУД ҳужжатда ўз хизмат map'ини янгилайди.
     match /provider_capabilities/{accountId} {
-      allow read: if isCapabilityOwner(accountId) || isAdmin();
+      // dispatcher — фақат ўқиш (курьерлар панели, эга 2026-12-07 вариант A); ёзиш — админ ва сервер.
+      allow read: if isCapabilityOwner(accountId) || isOpsAdmin();
 
       allow create: if isAdmin();
 
@@ -5526,7 +5540,7 @@ service cloud.firestore {
     // Trust, public rating, бугунги буюртма ва даромад.
     // Эгаси ўқийди, ҲЕЧ КИМ ёзмайди (фақат `recomputeTrust`).
     match /provider_stats/{uid} {
-      allow read: if isOwner(uid) || isAdmin();
+      allow read: if isOwner(uid) || isOpsAdmin();
       allow write: if false;
     }
 
@@ -5569,7 +5583,7 @@ service cloud.firestore {
     }
 
     match /provider_presence/{uid} {
-      allow read: if isOwner(uid) || isAdmin();
+      allow read: if isOwner(uid) || isOpsAdmin(); // курьер жойи — dispatcher ҳам (эга 2026-12-07)
 
       allow create: if isOwner(uid) && presenceClientFieldsOk(uid);
 
@@ -5668,7 +5682,7 @@ service cloud.firestore {
     // Фақат эгаси юклайди, фақат модератор кўради. Файлларнинг ўзи
     // ёпиқ Storage папкасида (`storage.rules`).
     match /courier_documents/{uid} {
-      allow read: if isOwner(uid) || isAdmin();
+      allow read: if isOwner(uid) || isOpsAdmin(); // курьер аризаси — dispatcher ҳам (эга 2026-12-07)
       allow create, update: if isOwner(uid)
                     && !request.resource.data.keys().hasAny([
                          'verified', 'verifiedAt', 'verifiedBy', 'rejectReason'

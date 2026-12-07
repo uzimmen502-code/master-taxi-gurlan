@@ -336,7 +336,7 @@ exports.adminSetCoreConfig = fn.https.onCall(wrapCallable(
   coreConfigAdminApi.makeAdminSetCoreConfig({ db }),
 ));
 
-/** ADMIN (o'qish: admin/superadmin/dispatcher) — hududlar holati, taklifchilar, audit. */
+/** ADMIN (o'qish: admin/superadmin; dispatcher EMAS — ega 2026-12-07) — hududlar holati, taklifchilar, audit. */
 exports.adminGetCoreOverview = fn.https.onCall(wrapCallable(
   coreConfigAdminApi.makeAdminGetCoreOverview({ db }),
 ));

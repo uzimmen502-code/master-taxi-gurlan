@@ -3057,7 +3057,7 @@ function toIsoOrNull(v) {
  * `getRecipientLocation({ shipmentId })` → `{ set:false }` | `{ set:true, lat, lng, source, accuracyM, updatedAt }`.
  * Ruxsat (40-band, «kerakli tomonlar»): jo'natuvchi; bog'langan qabul qiluvchi;
  * OXIRGI LEG ijrochisi — faqat posilkani olgach (LEG `in_progress`, telefon bilan bir xil
- * pog'ona); admin (admin/superadmin/dispatcher). Boshqalar — `permission-denied`.
+ * pog'ona); admin (admin/superadmin; dispatcher EMAS — ega 2026-12-07). Boshqalar — `permission-denied`.
  */
 function makeGetRecipientLocation(deps) {
   const { db } = deps;

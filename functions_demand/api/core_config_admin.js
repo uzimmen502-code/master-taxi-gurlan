@@ -7,7 +7,7 @@
  * `module_config/{module}_{region}` калити ва `push.minScore`ни админ панелдан
  * бошқариш. Қоидалар СЕРВЕРДА текширилади (18, 44-банд); экран фақат сабабни
  * кўрсатади:
- *   - ёзиш фақат admin / superadmin (dispatcher — фақат ўқийди);
+ *   - ёзиш фақат admin / superadmin (2026-12-07 дан dispatcher ўқий ҳам олмайди — вариант A);
  *   - ҳолат фақат аниқ ҳудуд учун (вариант А), `all` рад этилади;
  *   - shadow/push: ҳудудда ишлай оладиган таклифчи >= N (стандарт 5);
  *   - push: чегара (push.minScore) ўлчаб қўйилган бўлиши шарт (вариант 3);
@@ -226,7 +226,7 @@ function makeAdminSetCoreConfig(deps) {
 
 /**
  * `adminGetCoreOverview({module?})` — ҳудудлар бўйича ҳолат, таклифчилар, аудит.
- * ўқиш: admin / superadmin / dispatcher.
+ * ўқиш: admin / superadmin (dispatcher ЭМАС, эга 2026-12-07).
  */
 function makeAdminGetCoreOverview(deps) {
   const { db } = deps;

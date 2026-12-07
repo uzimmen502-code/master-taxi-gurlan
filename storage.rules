@@ -21,17 +21,23 @@ service firebase.storage {
           ? request.auth.token.phone_number.replace('\\+', '')
           : '';
     }
+    // dispatcher ЙЎҚ (эга 2026-12-07, диспетчер доираси «A»: фақат буюртма ва курьер; каталог расмлари,
+    // кино, жўнатма далили, улгуржи чеки, бегона клип/албомни ўчириш — унинг иши эмас).
     function hasCatalogRole(docId) {
-      return firestore.exists(/databases/(default)/documents/users/$(docId))
-          && firestore.get(/databases/(default)/documents/users/$(docId)).data.role
-              in ['admin', 'superadmin', 'dispatcher', 'finance'];
+      return firestore.get(/databases/(default)/documents/users/$(docId)).data.role
+              in ['admin', 'superadmin', 'finance'];
     }
+    // Ягона ҳужжат (эга 2026-12-07, «эски ҳужжат роли» тешиги): канон (998…) ҳужжат бор бўлса — фақат унинг
+    // роли; эски 9 хонали ҳужжат фақат канон ҳужжат ЙЎҚ бўлса қаралади (Firestore `callerPanelRole` билан бир хил).
     function isCatalogAdmin() {
       let p = panelPhone();
       return p != ''
-          && (hasCatalogRole(p)
-              || (p.size() == 12 && p.matches('998[0-9]{9}')
-                  && hasCatalogRole(p[3:12])));
+          && ((firestore.exists(/databases/(default)/documents/users/$(p))
+                && hasCatalogRole(p))
+              || (!firestore.exists(/databases/(default)/documents/users/$(p))
+                && p.size() == 12 && p.matches('998[0-9]{9}')
+                && firestore.exists(/databases/(default)/documents/users/$(p[3:12]))
+                && hasCatalogRole(p[3:12])));
     }
     // 20MB — аввал чегара умуман йўқ эди; сиқилмаган телефон фотоси ҳам
     // ўтсин (ёзувчи фақат админ).

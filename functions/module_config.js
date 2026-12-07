@@ -22,8 +22,8 @@
 const STATUSES = ['enabled', 'coming_soon', 'soon', 'hidden'];
 const SCOPES = ['global', 'district', 'area'];
 const SOURCES = ['admin_ui', 'apk_module_sync'];
-// `firestore.rules` `isAdmin()` (userHasAdminRole) bilan bir xil.
-const ROLES = ['admin', 'superadmin', 'dispatcher'];
+// `firestore.rules` `isAdmin()` bilan bir xil. dispatcher EMAS (ega 2026-12-07, variant A: modul yoqish/o'chirish — admin).
+const ROLES = ['admin', 'superadmin'];
 const MODULE_ID_RE = /^[a-z][a-z0-9_]{1,39}$/;
 const TARGET_ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
 const MAX_CHANGES = 60;

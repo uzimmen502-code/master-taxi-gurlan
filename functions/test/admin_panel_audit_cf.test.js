@@ -302,24 +302,33 @@ async function main() {
   // ── D. grantBirthdayBonus ───────────────────────────────────────────
   await reset();
   const year = Number(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent', year: 'numeric' }).format(new Date()));
-  await db.collection('settings').doc('app').set({ birthdayBonusAmount: 15000 });
+  // 2026-12-07: summa cheki 10 000 (birthday_bonus.js AMOUNT_CAP_UZS) va server «bugun tug'ilgan kun» tekshiruvi —
+  // mijozning sanasi bugun (Toshkent). To'liq qulf: test/birthday_bonus_cf.test.js.
+  await db.collection('settings').doc('app').set({ birthdayBonusAmount: 9000 });
+  const tkToday = require('../birthday_bonus').tashkentYmd(Date.now());
+  await db.collection('users').doc(CUSTOMER).set(
+    { birthDate: `1990-${String(tkToday.m).padStart(2, '0')}-${String(tkToday.d).padStart(2, '0')}` }, { merge: true });
   await check('D1 o\'tgan/kelajak yil → rad', async () => {
-    await rejectsWith(fns.grantBirthdayBonus.run({ uid: CUSTOMER, year: year + 1, amount: 15000 }, ctxOf(ADMIN)),
+    await rejectsWith(fns.grantBirthdayBonus.run({ uid: CUSTOMER, year: year + 1, amount: 9000 }, ctxOf(ADMIN)),
       'invalid-argument', 'BIRTHDAY_BONUS_YEAR_NOT_CURRENT');
+  });
+  await check('D0 dispatcher bera olmaydi (ega 2026-12-07, variant A)', async () => {
+    await rejectsWith(fns.grantBirthdayBonus.run({ uid: CUSTOMER, year, amount: 9000 }, ctxOf(DISPATCHER)), 'permission-denied');
+    assert.strictEqual(await userBal(CUSTOMER), 0);
   });
   await check('D2 klient boshqa summa yuborsa → rad (summa serverdan)', async () => {
     await rejectsWith(fns.grantBirthdayBonus.run({ uid: CUSTOMER, year, amount: 999999 }, ctxOf(ADMIN)),
       'failed-precondition', 'BIRTHDAY_BONUS_AMOUNT_CHANGED');
     assert.strictEqual(await userBal(CUSTOMER), 0);
   });
-  await check('D3 to\'g\'ri — server summasi (15000) qo\'shiladi', async () => {
-    await fns.grantBirthdayBonus.run({ uid: CUSTOMER, year, amount: 15000 }, ctxOf(ADMIN));
-    assert.strictEqual(await userBal(CUSTOMER), 15000);
+  await check('D3 to\'g\'ri — server summasi (9000) qo\'shiladi', async () => {
+    await fns.grantBirthdayBonus.run({ uid: CUSTOMER, year, amount: 9000 }, ctxOf(ADMIN));
+    assert.strictEqual(await userBal(CUSTOMER), 9000);
     await journalBalanced();
   });
   await check('D4 shu yil ikkinchi marta — yo\'q', async () => {
-    await fns.grantBirthdayBonus.run({ uid: CUSTOMER, year, amount: 15000 }, ctxOf(ADMIN)).catch(() => {});
-    assert.strictEqual(await userBal(CUSTOMER), 15000);
+    await fns.grantBirthdayBonus.run({ uid: CUSTOMER, year, amount: 9000 }, ctxOf(ADMIN)).catch(() => {});
+    assert.strictEqual(await userBal(CUSTOMER), 9000);
   });
   await check('D5 mavjud bo\'lmagan foydalanuvchi → not-found (balans yaratilmaydi)', async () => {
     await rejectsWith(fns.grantBirthdayBonus.run({ uid: '998909999999', year }, ctxOf(ADMIN)), 'not-found');

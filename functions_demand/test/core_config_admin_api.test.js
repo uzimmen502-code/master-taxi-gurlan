@@ -337,9 +337,10 @@ ok('overview: audit 20 tagacha', async () => {
   assert.strictEqual(r.audit.length, 20);
   assert.strictEqual(r.audit[0].id, 'n29');
 });
-ok('overview: dispatcher O`QIY oladi, oddiy foydalanuvchi — yo`q', async () => {
+ok('overview: admin o`qiydi; dispatcher (ega 2026-12-07, variant A) va oddiy foydalanuvchi — yo`q', async () => {
   const db = makeDb({});
-  assert.strictEqual((await get(db, {}, DISP)).ok, true);
+  assert.strictEqual((await get(db, {})).ok, true);
+  await rejects(get(db, {}, DISP), 'permission-denied');
   await rejects(get(db, {}, USER), 'permission-denied');
 });
 ok('overview: noma`lum modul RAD', async () => {

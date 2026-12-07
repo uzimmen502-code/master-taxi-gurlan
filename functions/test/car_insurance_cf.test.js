@@ -20,7 +20,8 @@ const db = admin.firestore();
 const HttpsError = functions.https.HttpsError;
 
 const ADMIN = '998915000001';
-const AGENT = '998915000002'; // dispatcher + agentPhones
+const AGENT = '998915000002'; // staff + agentPhones (2026-12-07 гача dispatcher эди — вариант A: энди рад)
+const DISP_AGENT = '998915000004'; // dispatcher + agentPhones — рад (эга 2026-12-07, вариант A)
 const REP = '998915000003'; // staff + reporterPhones
 const U = '998912000001';
 const V = '998912000002';
@@ -72,7 +73,7 @@ const car = (plate) => ({ carModel: 'Cobalt', carColor: 'oq', carPlate: plate, c
 const PDF = Buffer.from('%PDF-1.7\n1 0 obj\n<<>>\nendobj\n').toString('base64');
 const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(64, 1)]).toString('base64');
 const tp = async (requestId, who) => { for (const side of ['front', 'back']) await call('insuranceUploadTechPassport', { requestId, side, fileBase64: JPG }, who); };
-const CONFIG = { stage: 'internal', internalPhones: [U, V, W], pilotDistrictIds: [], agentPhones: [AGENT], reporterPhones: [REP], kaskoEnabled: false, remindersEnabled: true };
+const CONFIG = { stage: 'internal', internalPhones: [U, V, W], pilotDistrictIds: [], agentPhones: [AGENT, DISP_AGENT], reporterPhones: [REP], kaskoEnabled: false, remindersEnabled: true };
 const CAMPAIGN = { stage: 'internal', internalPhones: [U, V, W], pilotDistrictIds: [], bonusEnabled: true, bonusAmount: 100000, bonusValidityDays: 60, bonusMaxOrderSharePct: 100, bonusBudgetTotal: 150000, oilEnabled: true, oilSteps: [{ count: 1, pct: 50 }, { count: 2, pct: 100 }] };
 // Эга ОСАГО жадвали (schema 2, 20 қатор); тест учун «бошқа ҳудуд / енгил / чекланган» = 200 000. КАСКО — 20 қатор 900 000.
 const OSAGO_ROWS = ci.ownerDraftRows().map((r) => (r.zone === 'other' && r.vehicleType === 'car' && r.driverScope === 'limited' ? { ...r, price: 200000 } : r));
@@ -82,7 +83,8 @@ let reqU1;
 async function main() {
   await clearEmulator();
   await db.doc(`users/${ADMIN}`).set({ role: 'admin' });
-  await db.doc(`users/${AGENT}`).set({ role: 'dispatcher' });
+  await db.doc(`users/${AGENT}`).set({ role: 'staff' });
+  await db.doc(`users/${DISP_AGENT}`).set({ role: 'dispatcher' });
   await db.doc(`users/${REP}`).set({ role: 'staff' });
   await db.doc(`users/${U}`).set({ role: 'user', districtId: 'gurlan', appLang: 'uz_Cyrl', bonusBalance: 0, ...car('01 A 123 BC') });
   await db.doc(`users/${V}`).set({ role: 'user', districtId: 'gurlan', appLang: 'uz_Latn', bonusBalance: 100000, incentiveBalance: 0, ...car('90 777 ZZZ') });
@@ -163,6 +165,8 @@ async function main() {
   await check('C5 агент: оддий фойдаланувчи рад; рўйхат → бошлаш → нотўғри файл рад → PDF полис; профил муддати, индекс, хабар; ҳавола эгасига', async () => {
     await expectCode(call('insuranceAgentListRequests', { status: 'paid' }, U), 'PERMISSION_DENIED');
     await expectCode(call('insuranceAgentListRequests', { status: 'paid' }, REP), 'PERMISSION_DENIED');
+    // Эга 2026-12-07 (вариант A): dispatcher рўйхатда (agentPhones) бўлса ҳам суғурта агенти эмас.
+    await expectCode(call('insuranceAgentListRequests', { status: 'paid' }, DISP_AGENT), 'PERMISSION_DENIED');
     const l = await call('insuranceAgentListRequests', { status: 'paid' }, AGENT);
     assert.deepStrictEqual(l.requests.map((x) => x.requestId), [reqU1]);
     await call('insuranceAgentStart', { requestId: reqU1 }, AGENT);

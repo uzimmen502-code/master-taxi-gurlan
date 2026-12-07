@@ -1496,7 +1496,7 @@ function shortOrderNo(orderId) {
 
 /**
  * Сотувчи томони — AVA дўкони ходимлари (admin/superadmin/dispatcher, `onOrderCreate` билан бир хил).
- * Кузатиш ҳаволаси фақат админларга: `order_courier_live` ни rules бўйича фақат `isAdmin()` ўқийди.
+ * Кузатиш ҳаволаси фақат панел ходимларига: `order_courier_live` ни rules бўйича `isOpsAdmin()` (admin/superadmin/dispatcher) ўқийди.
  * Хабар ҳар бирига ўз тилида; best-effort (хато буюртма оқимини тўхтатмайди).
  */
 async function notifyPlatformStaff(orderId, order, status) {
@@ -2863,7 +2863,25 @@ exports.sendDailyOnboardingPromo = functions.runWith(fnCaps.scheduler()).pubsub
 // BALANCE (ҳисоб-китоб / кошелёк) — callable
 // ══════════════════════════════════════
 
+/**
+ * Панел роллари (эга 2026-12-07, диспетчер доираси «A»: «фақат буюртмалар ва курьерлар»).
+ *  - `ADMIN_PANEL_ROLES` — admin/superadmin: тариф, модул, модерация, пул, қурилма/рол, созламалар ва ҳ.к.
+ *  - `OPS_PANEL_ROLES` — + dispatcher: ФАҚАТ буюртма ҳолати ва курьер амаллари (`assertOpsAdmin`).
+ */
+const ADMIN_PANEL_ROLES = Object.freeze(['admin', 'superadmin']);
+const OPS_PANEL_ROLES = Object.freeze(['admin', 'superadmin', 'dispatcher']);
+
+/** Админ амали — фақат admin/superadmin (dispatcher ЭМАС, эга 2026-12-07). */
 async function assertAdmin(operatorPhone, context) {
+  return assertPanelRole(operatorPhone, context, ADMIN_PANEL_ROLES);
+}
+
+/** Буюртма/курьер амали — admin/superadmin/dispatcher (эга 2026-12-07, вариант A). */
+async function assertOpsAdmin(operatorPhone, context) {
+  return assertPanelRole(operatorPhone, context, OPS_PANEL_ROLES);
+}
+
+async function assertPanelRole(operatorPhone, context, roles) {
   if (!context || !context.auth) {
     throw new functions.https.HttpsError(
       'unauthenticated', 'Login required');
@@ -2898,9 +2916,9 @@ async function assertAdmin(operatorPhone, context) {
     throw new functions.https.HttpsError(
       'permission-denied', 'User not found');
   }
+  // `findUserDocByPhone` — канон (998…) ҳужжат биринчи; у бор бўлса эски 9 хонали ҳужжатдаги рол ҳисобга олинмайди.
   const role = (found.snap.data() || {}).role || 'user';
-  if (role !== 'admin' && role !== 'superadmin'
-      && role !== 'dispatcher') {
+  if (!roles.includes(role)) {
     throw new functions.https.HttpsError(
       'permission-denied', 'Admin only');
   }
@@ -2971,9 +2989,10 @@ exports.creditChange = functions.https.onCall(async (data, context) => {
   // (rules `usersWebLooseDriverPromotion`), сумма эса клиентдан — бу ҳар
   // кимга чексиз кредит берарди (ҳамён аудити 2026-10-07, K-6). Ҳайдовчи
   // қайтими 2026-07-09 дан бери Settlement Ledger орқали (йўловчи тасдиғи).
+  // dispatcher ЙЎҚ (эга 2026-12-07, вариант A: пул амаллари — фақат admin/superadmin).
   const operatorUid = await requireCallerRoles(
     context,
-    ['admin', 'superadmin', 'dispatcher'],
+    ADMIN_PANEL_ROLES,
     'Operator role required',
   );
 
@@ -6452,132 +6471,10 @@ exports.detectAnomaly = functions.runWith(fnCaps.trigger()).firestore
     return null;
   });
 
-/** Админ: birthday bonus (client Firestore patch ўрнига). */
-exports.grantBirthdayBonus = functions.https.onCall(async (data, context) => {
-  const adminUid = await requireCallerRoles(
-    context,
-    ['admin', 'superadmin', 'dispatcher'],
-    'Admin role required',
-  );
-
-  const uid = userUid(String(data.uid || data.userPhone || ''));
-  const year = parseInt(String(data.year ?? 0), 10);
-  const clientAmount = parseInt(String(data.amount ?? 0), 10);
-  const operatorPhone = String(data.operatorPhone || adminUid);
-
-  // Йил — фақат жорий йил (Тошкент вақти). Аввал 2000…2100 оралиғидаги
-  // ҳар қандай йил қабул қилинарди: битта фойдаланувчига 101 марта бонус
-  // бериш мумкин эди.
-  const currentYear = parseInt(new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Tashkent', year: 'numeric',
-  }).format(new Date()), 10);
-  if (!Number.isFinite(year) || year !== currentYear) {
-    throw new functions.https.HttpsError(
-        'invalid-argument', 'BIRTHDAY_BONUS_YEAR_NOT_CURRENT', { currentYear });
-  }
-
-  // Сумма — сервер конфигидан (`settings/app.birthdayBonusAmount`, админ
-  // экрани кўрсатадиган ва ўзгартирадиган ўша майдон; стандарт 10 000 —
-  // `UserRepository.watchBirthdayBonusAmount` билан бир хил). Клиент
-  // юборган `amount` фақат текширув учун: экран эски суммани кўрсатиб
-  // турган бўлса — рад (CLAUDE.md 18: пулни клиентдан олмаймиз).
-  const appSettingsSnap = await db.collection('settings').doc('app').get();
-  const rawAmount = (appSettingsSnap.data() || {}).birthdayBonusAmount;
-  const amount = Number.isInteger(rawAmount) ? rawAmount
-    : (rawAmount == null ? 10000 : Math.trunc(Number(rawAmount)));
-  if (!Number.isFinite(amount) || amount <= 0) {
-    throw new functions.https.HttpsError(
-        'failed-precondition', 'BIRTHDAY_BONUS_DISABLED');
-  }
-  if (Number.isFinite(clientAmount) && clientAmount > 0 && clientAmount !== amount) {
-    throw new functions.https.HttpsError(
-        'failed-precondition', 'BIRTHDAY_BONUS_AMOUNT_CHANGED', { amount });
-  }
-
-  const userRef = db.collection('users').doc(uid);
-  const claimRef = userRef.collection('birthday_bonus_claims').doc(String(year));
-  const ledgerRef = userRef.collection('wallet_ledger').doc(`birthday_${year}`);
-  const idemKey = `birthday_${uid}_${year}`;
-  const idemRef = db.collection('wallet_idempotency').doc(idemKey);
-
-  const existing = await idemRef.get();
-  if (existing.exists) {
-    return existing.data().result || { ok: true, duplicate: true };
-  }
-
-  let txDup = null;
-  const out = await db.runTransaction(async (t) => {
-    const idemSnap = await t.get(idemRef);
-    if (idemSnap.exists) {
-      txDup = idemSnap.data().result;
-      return null;
-    }
-    const claimSnap = await t.get(claimRef);
-    if (claimSnap.exists) {
-      throw new functions.https.HttpsError(
-        'already-exists',
-        'birthday_bonus_already_claimed',
-      );
-    }
-    const userSnap = await t.get(userRef);
-    if (!userSnap.exists) {
-      // Аввал йўқ фойдаланувчига ҳам `merge` билан баланс ёзиб юбориларди.
-      throw new functions.https.HttpsError('not-found', 'USER_NOT_FOUND');
-    }
-    const prev = (userSnap.data() && userSnap.data().bonusBalance) || 0;
-    const next = prev + amount;
-
-    // Ledger ko'zgusi (READ fazasi) — claim/ledger yozuvlaridan OLDIN.
-    const bonusCtx = await settlementLedger.prepareBonusInTx(t, db, uid, {
-      idempotencyKey: idemKey,
-    });
-
-    t.set(claimRef, {
-      year,
-      amount,
-      status: 'granted',
-      operatorPhone: digits(operatorPhone),
-      createdAt: admin.firestore.FieldValue.serverTimestamp(),
-    });
-    t.set(ledgerRef, {
-      type: 'birthday_bonus',
-      amount,
-      module: 'loyalty',
-      refType: 'birthday_bonus',
-      refId: String(year),
-      meta: { year, operatorPhone: digits(operatorPhone), note: 'Birthday bonus' },
-      createdAt: admin.firestore.FieldValue.serverTimestamp(),
-      createdBy: adminUid,
-    });
-    t.set(userRef, {
-      bonusBalance: next,
-      birthdayBonusLastYear: year,
-      balanceUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
-      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-    }, { merge: true });
-
-    // Ledger ko'zgusi (WRITE fazasi) — Dr admin_clearing / Cr passenger_credit.
-    settlementLedger.commitBonusInTx(t, bonusCtx, {
-      delta: amount,
-      kind: 'birthday_bonus',
-      refType: 'birthday_bonus',
-      refId: String(year),
-      meta: { module: 'loyalty', year },
-      postedBy: adminUid,
-      postedRole: 'admin',
-    });
-
-    const result = { ok: true, credited: amount, year, uid };
-    t.set(idemRef, {
-      type: 'grantBirthdayBonus',
-      result,
-      createdAt: admin.firestore.FieldValue.serverTimestamp(),
-    });
-    return result;
-  });
-
-  if (txDup) return txDup;
-  return out;
+// Birthday bonus (эга 2026-12-07, P0): фақат admin/superadmin, сервер «бугун туғилган кун» ойнаси (D0), сумма —
+// settings/birthday_bonus (версияли, ёзиш фақат adminSetBirthdayBonusAmount + admin_audit), чек 10 000. birthday_bonus.js
+require('./birthday_bonus').attachBirthdayBonus(exports, {
+  functions, db, admin, requireCallerRoles, settlementLedger, digits, userUid,
 });
 
 /** Админ: мой/фильтр каталоги upsert (client isAdmin() ишончсиз). */
@@ -6710,7 +6607,9 @@ async function assertOilCatalogEditor(operatorPhone, context) {
     throw new functions.https.HttpsError('permission-denied', 'User not found');
   }
   const role = (found.snap.data() || {}).role || 'user';
-  if (!['admin', 'superadmin', 'dispatcher', 'finance', 'auditor'].includes(role)) {
+  // Эга 2026-12-07 (диспетчер доираси «A»): dispatcher ЭМАС. finance/auditor — аввалгидек (бу вазифа доирасида
+  // ўзгартирилмади; auditor ёзиши SoD нуқтаи назаридан очиқ савол).
+  if (!['admin', 'superadmin', 'finance', 'auditor'].includes(role)) {
     throw new functions.https.HttpsError('permission-denied', 'Not allowed');
   }
   return found.docId;
@@ -9680,7 +9579,7 @@ async function applyAdminOrderStatus(orderId, status, adminUid) {
 
 /** Admin web: буюртма status (Firestore rules `isAdmin()` custom token bilan ишламайди). */
 exports.adminSetOrderStatus = functions.https.onCall(async (data, context) => {
-  const adminUid = await assertAdmin(String(data.adminPhone || ''), context);
+  const adminUid = await assertOpsAdmin(String(data.adminPhone || ''), context);
   const orderId = String(data.orderId || '').trim();
   const status = String(data.status || '').trim();
   if (!orderId) {
@@ -9709,7 +9608,7 @@ exports.adminSetOrderStatus = functions.https.onCall(async (data, context) => {
 
 /** Admin web: бир нечта буюртма status (Kanban ustun tugmasi). */
 exports.adminSetOrderStatusBatch = functions.https.onCall(async (data, context) => {
-  const adminUid = await assertAdmin(String(data.adminPhone || ''), context);
+  const adminUid = await assertOpsAdmin(String(data.adminPhone || ''), context);
   const status = String(data.status || '').trim();
   const orderIds = Array.isArray(data.orderIds)
     ? [...new Set(data.orderIds.map((id) => String(id || '').trim()).filter(Boolean))]
@@ -12370,7 +12269,7 @@ async function intercityCallerIsAdmin(caller) {
   try {
     const snap = await db.collection('users').doc(uid).get();
     const role = (snap.data() || {}).role || 'user';
-    return ['admin', 'superadmin', 'dispatcher'].includes(role);
+    return ADMIN_PANEL_ROLES.includes(role); // такси — dispatcher ЭМАС (эга 2026-12-07)
   } catch (_) {
     return false;
   }
@@ -18013,7 +17912,7 @@ exports.deleteDatingProfile = functions.https.onCall(async (data, context) => {
 exports.adminModerateDatingProfile =
   functions.https.onCall(async (data, context) => {
     const adminUid = await requireCallerRoles(
-      context, ['admin', 'superadmin', 'dispatcher'], 'Admin role required');
+      context, ADMIN_PANEL_ROLES, 'Admin role required'); // dispatcher ЭМАС (эга 2026-12-07)
     const userId = canonicalUid(String(data.userId || ''));
     const action = String(data.action || '');
     if (!['approve', 'reject', 'block'].includes(action)) {
@@ -20468,7 +20367,7 @@ const CARPET_RELEASE_EDGES = {
 /** Admin: gilam yuvish statusini o'zgartirish. */
 exports.adminSetCarpetWashStatus = functions.https.onCall(async (data, context) => {
   try {
-    const adminUid = await assertAdmin(String(data.adminPhone || ''), context);
+    const adminUid = await assertOpsAdmin(String(data.adminPhone || ''), context);
     const orderId = String(data.orderId || '').trim();
     const status = String(data.status || '').trim();
     const finalPriceRaw = data.finalPrice;
@@ -21132,7 +21031,7 @@ const AGRO_ADMIN_TRANSITIONS = {
 
 exports.adminSetAgroPickupStatus = functions.https.onCall(async (data, context) => {
   try {
-    const adminUid = await assertAdmin(String(data.adminPhone || ''), context);
+    const adminUid = await assertOpsAdmin(String(data.adminPhone || ''), context);
     const orderId = String(data.orderId || '').trim();
     const status = String(data.status || '').trim();
     const finalPriceRaw = data.finalPrice;

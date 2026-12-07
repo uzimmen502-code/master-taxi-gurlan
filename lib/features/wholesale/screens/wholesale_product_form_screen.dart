@@ -9,6 +9,10 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/service_config_holder.dart';
 import '../../supermarket/partner/sm_partner_registration.dart' show SmPartnerOfferTile;
 import '../../supermarket/partner/sm_partner_service.dart' show SmOfferPrefill;
+import '../../tv_market/models/tv_clip.dart' show tvClipsNewestFirst;
+import '../../tv_market/repositories/tv_clips_repository.dart';
+import '../../tv_market/services/product_video_access.dart';
+import '../../tv_market/widgets/product_video_tile.dart';
 import '../models/wholesale_product.dart';
 import '../models/wholesale_seller.dart';
 import '../repositories/wholesale_products_repository.dart';
@@ -105,9 +109,17 @@ class _WholesaleProductFormScreenState
     return t.isEmpty ? context.tr('piece') : t;
   }
 
+  /// Маҳсулот видеоси ≤10 с (эга 2026-12-07, `getProductVideoAccess`). `false` — видео оқими аввалгидек.
+  bool _pv = ProductVideoAccessService.cached?.enabled ?? false;
+
   @override
   void initState() {
     super.initState();
+    if (ProductVideoAccessService.cached == null) {
+      ProductVideoAccessService.get().then((v) {
+        if (mounted && v.enabled != _pv) setState(() => _pv = v.enabled);
+      });
+    }
     final e = widget.existing;
     _titleCtrl = TextEditingController(text: e?.title ?? '');
     _descCtrl = TextEditingController(text: e?.description ?? '');
@@ -432,6 +444,7 @@ class _WholesaleProductFormScreenState
         context,
         sellerPhone: widget.seller.phone,
         productId: productId,
+        productVideo: _pv,
       );
       if (!mounted || !linked) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -670,11 +683,32 @@ class _WholesaleProductFormScreenState
                 ),
               ),
             ),
+          // Маҳсулот видеоси ≤10 с (эга 2026-12-07): сақланган маҳсулотда, расмлар ёнида; байроқ ўчиқ — йўқ.
+          if (_pv && _isEdit) _productVideoTile(widget.existing!),
         ]),
         if (_imagesErr) const WholesaleFieldError(textKey: 'wholesale_err_image_required'),
       ],
     );
   }
+
+  Widget _productVideoTile(WholesaleProduct p) => ProductVideoTile(
+        key: const ValueKey('wholesale_product_video_tile'),
+        gated: false,
+        linkReady: true,
+        myPhone: widget.seller.phone,
+        size: 84,
+        loader: () async {
+          final fresh = await _repo.fetchById(p.id);
+          final ids = (fresh ?? p).videoClipIds;
+          return tvClipsNewestFirst(await TvClipsRepository().fetchByIds(ids, ownerPhone: widget.seller.phone));
+        },
+        publisher: () => WholesaleVideoLink.publishAndLink(
+          context,
+          sellerPhone: widget.seller.phone,
+          productId: p.id,
+          productVideo: true,
+        ),
+      );
 
   Widget _imageThumb({
     required Widget child,

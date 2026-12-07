@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/l10n/l10n_extension.dart';
 import '../models/tv_clip.dart';
 import '../repositories/tv_clips_repository.dart';
+import '../screens/product_clip_player_screen.dart' show openProductClip;
 import '../services/tv_clip_link.dart';
 
 /// Яратиш формасидаги ихтиёрий «Видеоролик қўшиш» қатори (`TvClipLink`).
@@ -48,10 +49,15 @@ class LinkedVideoButton extends StatefulWidget {
     required this.ownerPhone,
     this.trustLinkKind = '',
     this.loader,
+    this.singleClip = false,
   });
 
   final String linkId;
   final String ownerPhone;
+
+  /// `true` — ФАҚАТ шу клип режими ([ProductClipPlayerScreen], эга 2026-12-07: Аралаш эълони маҳсулоти);
+  /// `false` (сукут) — аввалгидек AVAGram лентаси (иш/хизмат эълонлари ўзгармайди).
+  final bool singleClip;
 
   /// Боғлашнинг ўзи ишончли тур (масалан `restaurant`): шу турда эгалик
   /// солиштирилмайди (ходим юклаган видео ҳам кўринади), тур мос бўлиши
@@ -106,7 +112,7 @@ class _LinkedVideoButtonState extends State<LinkedVideoButton> {
         return Padding(
           padding: const EdgeInsets.only(top: 8),
           child: OutlinedButton.icon(
-            onPressed: () => TvClipLink.open(context, clip),
+            onPressed: () => widget.singleClip ? openProductClip(context, clip: clip) : TvClipLink.open(context, clip),
             icon: const Icon(Icons.play_circle_outline_rounded),
             label: Text(context.tr('link_video_open')),
           ),

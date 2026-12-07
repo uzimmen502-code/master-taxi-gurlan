@@ -7,6 +7,8 @@ import '../../favorites/widgets/favorite_heart.dart';
 import '../../ads/widgets/market_grid.dart' show DiscountPriceLine;
 import '../../product_badges/product_badge.dart';
 import '../../tv_market/models/tv_shop.dart';
+import '../../tv_market/widgets/product_video_badge.dart';
+import '../../tv_market/widgets/tv_shop_item_grid_card.dart' show openShopItemClip;
 import '../../tv_market/widgets/tv_shop_photo_gallery.dart';
 import '../../supermarket/domain/sm_holiday.dart' show kQurbonReadyAttr, qurbonReady;
 import '../domain/market_taxonomy.dart';
@@ -82,6 +84,18 @@ class MarketListingCard extends StatelessWidget {
                         decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(6)),
                         child: Text(context.tr('market_imported'),
                             style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
+                      ),
+                    ),
+                  // Маҳсулот видеоси (эга 2026-12-07): пастки ўнгда «▶ 0:10»; босилса — ФАҚАТ шу эълон видеоси.
+                  if (item.video != null || item.hasVideo)
+                    Positioned(
+                      right: 4,
+                      bottom: 4,
+                      child: ProductVideoBadge(
+                        key: ValueKey('market_card_video_${item.id}'),
+                        seconds: item.video?.seconds ?? 0,
+                        alignment: Alignment.bottomRight,
+                        onTap: () => openShopItemClip(context, item, onDetails: onTap),
                       ),
                     ),
                 ],

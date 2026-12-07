@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
 import '../../../core/utils/formatters.dart';
+import '../../tv_market/widgets/product_video_badge.dart';
 import '../domain/sm_offer.dart';
 import '../domain/sm_qty.dart';
 import '../domain/sm_showcase.dart';
@@ -130,7 +131,11 @@ class SmShowcaseOfferCard extends StatelessWidget {
     this.onCompare,
     this.inCartMilli = 0,
     this.onInCartTap,
+    this.onVideo,
   });
+
+  /// Маҳсулот видеоси (эга 2026-12-07): `offer.video` бўлса расм пастки чап бурчагида «▶ 0:10»; босилса — шу.
+  final VoidCallback? onVideo;
 
   /// ⇄ (эга 2026-12-02): шу гуруҳнинг солиштириш экранини очади; `null` — белги кўрсатилмайди.
   final VoidCallback? onCompare;
@@ -211,6 +216,12 @@ class SmShowcaseOfferCard extends StatelessWidget {
                       left: 6,
                       top: 6,
                       child: _Pill(key: ValueKey('sm_card_na_${o.id}'), text: context.tr(smUnavailableKey(o))),
+                    ),
+                  if (o.video != null)
+                    Positioned(
+                      left: 6,
+                      bottom: 6,
+                      child: ProductVideoBadge(key: ValueKey('sm_card_video_${o.id}'), seconds: o.video!.seconds, onTap: onVideo),
                     ),
                 ],
               ),

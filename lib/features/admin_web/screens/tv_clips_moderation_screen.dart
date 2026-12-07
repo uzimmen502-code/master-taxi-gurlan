@@ -8,6 +8,7 @@ import '../../../core/utils/formatters.dart';
 import '../../tv_market/models/tv_clip.dart';
 import '../../tv_market/repositories/tv_clips_repository.dart';
 import '../../tv_market/services/tv_social.dart';
+import '../widgets/product_video_stage_bar.dart';
 import '../widgets/tv_social_settings_bar.dart';
 import '../services/admin_moderation_modes_service.dart';
 import '../widgets/moderation_mode_bar.dart';
@@ -243,6 +244,7 @@ class _TvClipsModerationScreenState extends State<TvClipsModerationScreen> {
           offLabel: 'ҚЎЛДА — тасдиқдан кейин фийдда чиқади; танланган Instagram / Facebook’га ҳам тизим жойлайди',
         ),
         const TvSocialSettingsBar(),
+        const ProductVideoStageBar(),
         Expanded(
           child: _loading
               ? const Center(child: CircularProgressIndicator())

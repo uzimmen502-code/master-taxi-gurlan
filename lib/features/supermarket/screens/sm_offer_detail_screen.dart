@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
 import '../../../core/utils/formatters.dart';
+import '../../tv_market/widgets/product_video_badge.dart';
 import '../domain/sm_offer.dart';
 import '../domain/sm_qty.dart';
 import '../domain/sm_showcase.dart';
@@ -11,7 +12,7 @@ import '../supermarket_controller.dart';
 import '../widgets/sm_showcase_widgets.dart';
 import '../widgets/sm_waitlist.dart';
 import '../widgets/sm_widgets.dart';
-import 'sm_group_screen.dart' show smAddToCartWithSnack;
+import 'sm_group_screen.dart' show smAddToCartWithSnack, smOpenOfferVideo;
 import 'supermarket_home_screen.dart';
 
 /// Харидорга кўрсатиладиган «Маҳсулот ҳақида» қаторлари (соф): мавжуд таклиф майдонлари + гуруҳ хусусиятлари
@@ -194,6 +195,17 @@ class _SmOfferDetailScreenState extends State<SmOfferDetailScreen> {
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                     decoration: BoxDecoration(color: t.surface.withValues(alpha: 0.92), borderRadius: BorderRadius.circular(8)),
                     child: Text('${_page + 1} / ${urls.length}', style: TextStyle(fontSize: 12, color: t.ink2)),
+                  ),
+                ),
+              // Маҳсулот видеоси (эга 2026-12-07): шу клип, «＋ Саватга» — саҳифадаги миқдор билан.
+              if (o.video != null)
+                Positioned(
+                  left: 8,
+                  bottom: 8,
+                  child: ProductVideoBadge(
+                    key: const ValueKey('sm_detail_video'),
+                    seconds: o.video!.seconds,
+                    onTap: () => smOpenOfferVideo(context, c, o, groupName: groupName, lang: lang, qtyMilli: _qty),
                   ),
                 ),
             ]),

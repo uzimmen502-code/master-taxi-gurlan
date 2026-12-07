@@ -431,7 +431,8 @@ class _AdDetailsScreenState extends State<AdDetailsScreen> {
                     ),
                   ],
                   // Сотувчи ўзи қўшган видеоролик (бор бўлсагина кўринади).
-                  LinkedVideoButton(linkId: ad.id, ownerPhone: ad.ownerId),
+                  // Эга 2026-12-07: ФАҚАТ шу маҳсулот видеоси (битта клип режими, лента эмас).
+                  LinkedVideoButton(linkId: ad.id, ownerPhone: ad.ownerId, singleClip: true),
                   // «<Сотувчи> · Сотувчининг бошқа маҳсулотлари →» — ягона қатор, фақат 1 тадан кўп фаол эълон бўлса
                   // (эга, 2026-11-16; аввалги «барча маҳсулотлари» карточкаси ўрнига).
                   if (phoneDigits(ad.ownerId).length >= 9)

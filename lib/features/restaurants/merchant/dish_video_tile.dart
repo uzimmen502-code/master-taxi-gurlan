@@ -16,6 +16,7 @@ import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
 import '../../tv_market/models/tv_clip.dart';
 import '../../tv_market/repositories/tv_clips_repository.dart';
+import '../../tv_market/services/product_video_access.dart';
 import '../../tv_market/services/tv_clip_link.dart';
 import 'restaurant_video_card.dart';
 
@@ -62,10 +63,18 @@ class _DishVideoTileState extends State<DishVideoTile> {
   List<TvClip> _clips = const [];
   bool _busy = false;
 
+  /// Маҳсулот видеоси ≤10 с (эга 2026-12-07, `getProductVideoAccess`); `false` — аввалгидек (60 с).
+  bool _pv = ProductVideoAccessService.cached?.enabled ?? false;
+
   @override
   void initState() {
     super.initState();
     _load();
+    if (ProductVideoAccessService.cached == null) {
+      ProductVideoAccessService.get().then((v) {
+        if (mounted && v.enabled != _pv) setState(() => _pv = v.enabled);
+      });
+    }
   }
 
   @override
@@ -123,6 +132,7 @@ class _DishVideoTileState extends State<DishVideoTile> {
             publisher: widget.publisher == null ? null : () => widget.publisher!(itemId),
             deleter: widget.deleter,
             opener: widget.opener,
+            productVideo: _pv,
           ),
         ),
       ),

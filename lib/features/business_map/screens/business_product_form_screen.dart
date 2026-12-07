@@ -24,9 +24,13 @@ import '../../tv_market/domain/listing_status_view.dart';
 import '../../tv_market/domain/price_unit.dart';
 import '../../tv_market/models/tv_shop.dart';
 import '../../tv_market/repositories/tv_shop_repository.dart';
+import '../../tv_market/models/tv_clip.dart' show tvClipsNewestFirst;
+import '../../tv_market/repositories/tv_clips_repository.dart';
 import '../../tv_market/screens/tv_publish_screen.dart';
 import '../../tv_market/screens/tv_shop_item_photos_screen.dart';
+import '../../tv_market/services/product_video_access.dart';
 import '../../tv_market/services/tv_storage_service.dart';
+import '../../tv_market/widgets/product_video_tile.dart';
 import '../../wholesale/models/shipping_dims.dart' show parseWeightKgToGrams, weightKgFieldText;
 import '../domain/business.dart';
 import '../domain/business_market_map.dart';
@@ -197,10 +201,18 @@ class _BusinessProductFormScreenState extends State<BusinessProductFormScreen> {
   /// Ташқаридан (профилдан) тўлдирилганда майдонлар муҳаррири контроллерларини қайта қурсин.
   int _fieldsGen = 0;
 
+  /// Маҳсулот видеоси ≤10 с (эга 2026-12-07, `getProductVideoAccess`). `false` — видео плиткаси аввалгидек.
+  bool _pv = ProductVideoAccessService.cached?.enabled ?? false;
+
   @override
   void initState() {
     super.initState();
     if (_needsTaxonomy) _loadTaxonomy();
+    if (ProductVideoAccessService.cached == null) {
+      ProductVideoAccessService.get().then((v) {
+        if (mounted && v.enabled != _pv) setState(() => _pv = v.enabled);
+      });
+    }
   }
 
   Future<void> _loadTaxonomy() async {
@@ -362,8 +374,36 @@ class _BusinessProductFormScreenState extends State<BusinessProductFormScreen> {
   Future<List<String>> _defaultUpload(String phone, List<String> paths) =>
       TvStorageService().uploadShopPhotos(ownerPhone: phone, filePaths: paths);
 
-  Future<void> _defaultAddVideo(BuildContext context, String itemId) =>
-      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => TvPublishScreen(attachItemId: itemId)));
+  Future<void> _defaultAddVideo(BuildContext context, String itemId) => Navigator.of(context).push(MaterialPageRoute<void>(
+      // Маҳсулот видеоси ёқилган бўлса — 10 с ва фақат оддий видео (пуллик реклама `publishTvAd` орқали бу байроқсиз кетарди).
+      builder: (_) => TvPublishScreen(attachItemId: itemId, productVideo: _pv, organicOnly: _pv)));
+
+  /// Таҳрирда маҳсулот видеоси плиткаси (байроқ ёқилган): шу товарнинг клиплари (`clipIds`, янгилангани), янгиси биринчи.
+  Widget _productVideoTile() {
+    final item = widget.existing!;
+    return ProductVideoTile(
+      key: const ValueKey('bizprod_product_video_tile'),
+      gated: false,
+      linkReady: true,
+      myPhone: _phone,
+      size: _tile,
+      loader: () async {
+        final fresh = await _repo.fetchItem(item.id);
+        final ids = (fresh ?? item).clipIds;
+        final last = ids.length > 10 ? ids.sublist(ids.length - 10) : ids;
+        return tvClipsNewestFirst(await TvClipsRepository().fetchByIds(last, ownerPhone: _phone));
+      },
+      publisher: () async {
+        if (widget.addVideo != null) {
+          await widget.addVideo!(context, item.id);
+          return true;
+        }
+        final ok = await Navigator.of(context).push<bool>(MaterialPageRoute<bool>(
+            builder: (_) => TvPublishScreen(attachItemId: item.id, productVideo: true, organicOnly: true)));
+        return ok == true;
+      },
+    );
+  }
 
   /// Супермаркет ҳамкорлик таклифи шу маҳсулотга мосми (эга 2026-12-03): бозорда — мос бозорлар; бизнес каталогида —
   /// савдо, ишлаб чиқариш, қишлоқ хўжалиги (кафе ва хизматларда эмас).
@@ -546,7 +586,8 @@ class _BusinessProductFormScreenState extends State<BusinessProductFormScreen> {
   Widget _videoTile() {
     final selected = !_isEdit && _wantVideo;
     final c = AppColors.primaryDark;
-    if (widget.existing?.hasVideo ?? false) {
+    if (_pv && _isEdit) return _productVideoTile();
+    if (!_pv && (widget.existing?.hasVideo ?? false)) {
       return SizedBox(
         height: _tile,
         child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -576,7 +617,8 @@ class _BusinessProductFormScreenState extends State<BusinessProductFormScreen> {
           children: [
             Icon(selected ? Icons.check_circle_rounded : Icons.videocam_outlined, size: 20, color: selected ? c : null),
             const SizedBox(height: 2),
-            Text(context.tr('bizprod_video_add'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 10)),
+            Text(context.tr(_pv ? 'product_video_add_short' : 'bizprod_video_add'),
+                textAlign: TextAlign.center, style: const TextStyle(fontSize: 10)),
           ],
         ),
       ),

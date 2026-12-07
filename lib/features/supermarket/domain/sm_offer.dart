@@ -9,6 +9,7 @@ library;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../../tv_market/models/product_video.dart';
 import 'sm_qty.dart';
 import 'sm_taxonomy.dart';
 
@@ -72,7 +73,12 @@ class SmOffer {
     this.partnerKey = '',
     this.attrs = const {},
     this.regionId = '',
+    this.video,
   });
+
+  /// Маҳсулот видеоси белгиси (сервер `video`, эга 2026-12-07): `{clipId, posterUrl, seconds}` ёки `null`. Каталог
+  /// карточкаси клипни алоҳида ўқимайди — белги шундан (N+1 йўқ). Клиент ёзмайди.
+  final ProductVideoRef? video;
 
   /// Ҳамкор вилояти (сервер `smRegionId`, эга 2026-12-03): харидорга фақат ўз вилоятидагилари кўринади. Бўш — чекланмаган.
   final String regionId;
@@ -209,6 +215,7 @@ class SmOffer {
             }
           : const {},
       imageUrls: urls is List ? [for (final u in urls) if (u is String && u.trim().isNotEmpty) u.trim()] : (img.isEmpty ? const [] : [img]),
+      video: ProductVideoRef.fromMap(d['video']),
     );
   }
 }

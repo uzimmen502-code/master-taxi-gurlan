@@ -21,9 +21,28 @@ const tvClipItemMaxUploadSeconds = 60;
 /// (functions/tv_clip_limits.js) — иккиси мос туриши шарт.
 const tvClipRealtyMaxUploadSeconds = 60;
 
-/// Шу боғлаш турига (`linkKind`) тегишли клипнинг максимал давомийлиги, сония. Таом ва кўчмас мулк
-/// видеоси — 60, қолгани — умумий [tvClipMaxUploadSeconds] (ресторан видеоси ҳам).
-int tvClipMaxSecondsFor(String linkKind) {
+/// МАҲСУЛОТ видеосининг (`productVideo == true` ёки `linkKind == 'sm_offer'`) максимал давомийлиги —
+/// 10 сония (эга 2026-12-07, Б варианти: барча маҳсулот бозорлари). Серверда жуфти:
+/// `TV_CLIP_PRODUCT_MAX_SECONDS` (functions/tv_clip_limits.js) — иккиси мос туриши шарт (паритет тести).
+const tvClipProductMaxUploadSeconds = 10;
+
+/// Маҳсулот видеоси давомийлигига йўл қўйиладиган ортиқча, мс (контейнер/кодек яхлитлаши: 10.2 с
+/// ҳам ўтсин). Серверда жуфти: `TV_CLIP_PRODUCT_TOLERANCE_MS`.
+const tvClipProductToleranceMs = 250;
+
+/// Супермаркет ҳамкор таклифига боғланган клип тури (`linkId` = `platform_products` id).
+const tvClipLinkKindSmOffer = 'sm_offer';
+
+/// Маҳсулот видеоси давомийлиги чегарада: 0 дан катта ва ≤ 10 с + [tvClipProductToleranceMs].
+bool productVideoDurationOk(Duration d) =>
+    d > Duration.zero &&
+    d.inMilliseconds <= tvClipProductMaxUploadSeconds * 1000 + tvClipProductToleranceMs;
+
+/// Шу боғлаш турига (`linkKind`) тегишли клипнинг максимал давомийлиги, сония. Маҳсулот видеоси
+/// ([productVideo] ёки `sm_offer`) — 10, таом ва кўчмас мулк видеоси — 60, қолгани — умумий
+/// [tvClipMaxUploadSeconds] (ресторан видеоси ҳам).
+int tvClipMaxSecondsFor(String linkKind, {bool productVideo = false}) {
+  if (productVideo || linkKind == tvClipLinkKindSmOffer) return tvClipProductMaxUploadSeconds;
   switch (linkKind) {
     case 'restaurant_item':
       return tvClipItemMaxUploadSeconds;
@@ -120,6 +139,8 @@ class TvClip {
     this.showPhone = true,
     this.rejectReason = '',
     this.statsMerged = false,
+    this.productVideo = false,
+    this.productVideoSeconds = 0,
   });
 
   final String id;
@@ -233,6 +254,14 @@ class TvClip {
   /// CDN лентасида сервер жамлайди (`statsMerged: true`), бошқа ўқувчилар [withStats] орқали.
   /// `true` бўлса дельта иккинчи марта қўшилмайди. Firestore'га ёзилмайди ([toMap]да йўқ).
   final bool statsMerged;
+
+  /// Маҳсулот видеоси (≤10 с, эга 2026-12-07) — фақат ЯРАТИШда маҳсулот шакллари ёзади, кейин
+  /// ўзгармайди (rules). Сервер шу байроқ бўйича 10 с да кесади.
+  final bool productVideo;
+
+  /// Сервер ўлчаган чиқиш давомийлиги, сония (1 хона аниқликда). Фақат сервер ёзади — [toMap]да йўқ.
+  /// 0 = номаълум (эски клип ёки ҳали ишланмоқда).
+  final double productVideoSeconds;
 
   /// Сонларга `tv_clip_stats` дельтасини қўшади ([statsMerged] бўлса — ўзгаришсиз).
   TvClip withStats(TvClipStats? stats) {
@@ -402,6 +431,7 @@ class TvClip {
     bool? showPhone,
     String? rejectReason,
     bool? statsMerged,
+    bool? productVideo,
   }) {
     return TvClip(
       id: id,
@@ -447,6 +477,8 @@ class TvClip {
       showPhone: showPhone ?? this.showPhone,
       rejectReason: rejectReason ?? this.rejectReason,
       statsMerged: statsMerged ?? this.statsMerged,
+      productVideo: productVideo ?? this.productVideo,
+      productVideoSeconds: productVideoSeconds,
     );
   }
 
@@ -521,6 +553,8 @@ class TvClip {
       rejectReason: (d['rejectReason'] ?? '') as String,
       // Фақат CDN лентаси JSON'ида (сервер жамлаган сонлар); Firestore ҳужжатида йўқ.
       statsMerged: d['statsMerged'] == true,
+      productVideo: d['productVideo'] == true,
+      productVideoSeconds: (d['productVideoSeconds'] is num) ? (d['productVideoSeconds'] as num).toDouble() : 0,
     );
   }
 
@@ -586,6 +620,7 @@ class TvClip {
         if (regionId.isNotEmpty) 'regionId': regionId,
         'showPhone': showPhone,
         if (rejectReason.isNotEmpty) 'rejectReason': rejectReason,
+        if (productVideo) 'productVideo': true,
       };
 }
 

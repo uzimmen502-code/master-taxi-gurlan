@@ -34,6 +34,10 @@ abstract final class TvClipLink {
   /// «энг сўнгги клип»ни тахмин қилиб боғланарди, энди клип ID'си билан.
   static const kindWholesale = 'wholesale_product';
 
+  /// Супермаркет ҳамкор таклифи (`platform_products`, эга 2026-12-07): linkId — таклиф id
+  /// (`ps_{key}_{sku}`). Доим маҳсулот видеоси (≤10 с, `productVideo: true`); ваколат — rules.
+  static const kindSmOffer = tvClipLinkKindSmOffer;
+
   /// Видео боғланганда кўтарилади — рўйхатлар (`JobsScreen`) харитани қайта
   /// юклайди.
   static final ValueNotifier<int> changes = ValueNotifier<int>(0);
@@ -50,6 +54,7 @@ abstract final class TvClipLink {
     String linkItemId = '',
     bool organicOnly = true,
     ValueChanged<String>? onClipCreated,
+    bool productVideo = false,
   }) async {
     if (linkId.isEmpty) return false;
     // Таом видеосида таом id шарт: у йўқ бўлса клип ресторан видеосига ўхшаб қолмасин.
@@ -63,6 +68,7 @@ abstract final class TvClipLink {
           linkId: linkId,
           linkItemId: linkItemId,
           onClipCreated: onClipCreated,
+          productVideo: productVideo || kind == kindSmOffer,
         ),
       ),
     );

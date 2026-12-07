@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
 import '../models/tv_shop.dart';
+import '../screens/product_clip_player_screen.dart';
+import 'product_video_badge.dart';
 import 'tv_shop_photo_gallery.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../ads/widgets/market_corner_badge.dart';
@@ -100,13 +102,15 @@ class TvShopItemGridCard extends StatelessWidget {
                           fg: Colors.white,
                         ),
                       ),
-                    if (item.hasVideo)
-                      const Align(
+                    // Маҳсулот видеоси (эга 2026-12-07): ягона белги «▶ 0:10»; босилса — ФАҚАТ шу товар видеоси.
+                    if (item.video != null || item.hasVideo)
+                      Align(
                         alignment: Alignment.center,
-                        child: Icon(
-                          Icons.play_circle_fill_rounded,
-                          color: Colors.white,
-                          size: 36,
+                        child: ProductVideoBadge(
+                          key: ValueKey('shop_item_video_${item.id}'),
+                          seconds: item.video?.seconds ?? 0,
+                          alignment: Alignment.center,
+                          onTap: () => openShopItemClip(context, item, onDetails: onTap),
                         ),
                       ),
                   ],
@@ -124,6 +128,24 @@ class TvShopItemGridCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Дўкон/бозор товари видеоси — битта клип режимида; «Батафсил» — карточканинг ўз очилиши ([onDetails]).
+Future<void> openShopItemClip(BuildContext context, TvShopItem item, {VoidCallback? onDetails}) {
+  final price = item.priceLabel(context.tr);
+  return openProductClip(
+    context,
+    clipId: item.videoClipId,
+    title: item.title,
+    priceText: price,
+    actionLabel: onDetails == null ? '' : context.tr('product_video_details'),
+    onAction: onDetails == null
+        ? null
+        : (ctx) {
+            Navigator.of(ctx).pop();
+            onDetails();
+          },
+  );
 }
 
 class _Pill extends StatelessWidget {

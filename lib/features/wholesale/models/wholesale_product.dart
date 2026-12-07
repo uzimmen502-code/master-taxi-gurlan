@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../models/price_tier.dart';
 import '../../ads/utils/ad_search_text.dart';
+import '../../tv_market/models/product_video.dart';
 import 'shipping_dims.dart';
 import 'wholesale_pack.dart';
 import '../../product_badges/product_badge.dart';
@@ -60,7 +61,12 @@ class WholesaleProduct implements AdSearchable {
     this.minOrderQty,
     this.sku = '',
     this.importBatchId = '',
+    this.video,
   });
+
+  /// Маҳсулот видеоси белгиси (эга 2026-12-07): ФАҚАТ сервер ёзади `{clipId, posterUrl, seconds}`; клиент ёзмайди.
+  /// Эски ҳужжатда йўқ — `null` (карточка [videoClipIds] бўйича «▶» кўрсатади).
+  final ProductVideoRef? video;
 
   /// Excel юклашда (эга, 2026-11-19) сотувчи артикули ва юклаш ID'си — ФАҚАТ сервер ёзади
   /// (`functions/wholesale_import.js`); қўлда қўшилган товарда бўш. Клиент ёзмайди.
@@ -296,6 +302,7 @@ class WholesaleProduct implements AdSearchable {
       minOrderQty: validMinOrderQty(d['minOrderQty']),
       sku: d['sku'] is String ? (d['sku'] as String).trim() : '',
       importBatchId: d['importBatchId'] is String ? d['importBatchId'] as String : '',
+      video: ProductVideoRef.fromMap(d['video']),
     );
   }
 

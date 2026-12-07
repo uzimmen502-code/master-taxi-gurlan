@@ -25,7 +25,7 @@ import '../widgets/shop_complaint_sheet.dart';
 import '../widgets/shop_unavailable_view.dart';
 import '../widgets/tv_channel_contact_bar.dart';
 import '../widgets/tv_shop_item_card.dart';
-import 'tv_market_feed_screen.dart';
+import 'product_clip_player_screen.dart';
 import 'tv_shop_public_screen.dart';
 
 /// Тафсилот фони — свайп қобиғи ([TvShopItemSwipeScreen]) ҳам шу рангда.
@@ -149,6 +149,11 @@ class _TvShopItemDetailScreenState extends State<TvShopItemDetailScreen> {
 
   Future<void> _openClip(BuildContext context) async {
     final item = _item;
+    // Маҳсулот видеоси (эга 2026-12-07): ФАҚАТ шу товар клипи (лента эмас). Сервер белгиси бўлса — шу клип.
+    if (item.video != null) {
+      await openProductClip(context, clipId: item.video!.clipId, title: item.title, priceText: item.priceLabel(context.tr));
+      return;
+    }
     if (item.clipIds.isEmpty) return;
     final clips = await TvClipsRepository().fetchByOwner(item.ownerPhone);
     TvClip? clip;
@@ -160,12 +165,7 @@ class _TvShopItemDetailScreenState extends State<TvShopItemDetailScreen> {
       }
     }
     if (clip == null || !context.mounted) return;
-    await Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => TvMarketFeedScreen(initialClip: clip),
-      ),
-    );
+    await openProductClip(context, clip: clip, title: item.title, priceText: item.priceLabel(context.tr));
   }
 
   VoidCallback? get _openShop {

@@ -89,7 +89,12 @@ class TvPublishScreen extends StatefulWidget {
     this.onClipCreated,
     this.adPrefill,
     this.adPlacement = '',
+    this.productVideo = false,
   });
+
+  /// Маҳсулот видеоси (≤10 с, эга 2026-12-07): клип `productVideo: true` билан яратилади ва чегара
+  /// [tvClipProductMaxUploadSeconds]. `linkKind == 'sm_offer'` ҳам доим маҳсулот видеоси.
+  final bool productVideo;
 
   /// «Реклама бериш» марказидан (эга 2026-11-29): `home_banner` — пуллик «Эълон» режими, тариф Home
   /// олдиндан танланган ва «Бош экран банери» изоҳи; `avagram` — пуллик режим, изоҳ билан. Бўш — аввалгидек.
@@ -375,7 +380,10 @@ class _TvPublishScreenState extends State<TvPublishScreen>
   /// Шу жойлаш турининг максимал давомийлиги: таом видеоси 60 сония, қолгани — умумий чегара.
   /// Авторитетли кесиш серверда (`tv_clip_limits.js`); бу ерда — фойдаланувчи олдиндан билиши ва
   /// узун видеони бекорга юкламаслиги учун.
-  int get _maxSeconds => tvClipMaxSecondsFor(widget.linkKind);
+  int get _maxSeconds => tvClipMaxSecondsFor(widget.linkKind, productVideo: _productVideo);
+
+  /// Маҳсулот видеоси режими (≤10 с): параметр ёки `sm_offer` боғланиши.
+  bool get _productVideo => widget.productVideo || widget.linkKind == tvClipLinkKindSmOffer;
 
   Future<void> _pickVideo(ImageSource source) async {
     final file = await _picker.pickVideo(
@@ -404,14 +412,19 @@ class _TvPublishScreenState extends State<TvPublishScreen>
     // ерга етиб келиши мумкин. Ҳақиқий кесиш серверда бўлади;
     // фойдаланувчи буни юклашдан ОЛДИН билиши керак, акс ҳолда узун
     // видеони мобил интернетда бекорга юклайди.
-    if (ctrl.value.duration.inSeconds > _maxSeconds) {
+    final tooLong = _productVideo
+        ? !productVideoDurationOk(ctrl.value.duration)
+        : ctrl.value.duration.inSeconds > _maxSeconds;
+    if (tooLong && ctrl.value.duration > Duration.zero) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            context.tr('tv_publish_will_trim').replaceAll(
-                  '{minutes}',
-                  '${_maxSeconds ~/ 60}',
-                ),
+            _maxSeconds < 60
+                ? context.tr('tv_publish_will_trim_seconds').replaceAll('{seconds}', '$_maxSeconds')
+                : context.tr('tv_publish_will_trim').replaceAll(
+                      '{minutes}',
+                      '${_maxSeconds ~/ 60}',
+                    ),
           ),
           duration: const Duration(seconds: 5),
         ),
@@ -1021,6 +1034,7 @@ class _TvPublishScreenState extends State<TvPublishScreen>
         linkKind: widget.linkKind,
         linkId: widget.linkId,
         linkItemId: widget.linkItemId,
+        productVideo: _productVideo,
         socialConsent: socialNets.isNotEmpty,
         socialNetworks: socialNets.toList(),
         searchTokens: TvClipSearch.buildTokens(
@@ -1124,7 +1138,11 @@ class _TvPublishScreenState extends State<TvPublishScreen>
       appBar: AppBar(
         leading: const BackButton(color: Colors.black87),
         title: Text(
-          context.tr(_isEdit ? 'tv_publish_edit_title' : 'tv_publish_title'),
+          context.tr(_isEdit
+              ? 'tv_publish_edit_title'
+              : _productVideo
+                  ? 'product_video_publish_title'
+                  : 'tv_publish_title'),
         ),
         backgroundColor: Colors.white,
         foregroundColor: Colors.black87,
@@ -1143,6 +1161,7 @@ class _TvPublishScreenState extends State<TvPublishScreen>
                 controller: _previewCtrl,
                 editPosterUrl: _isEdit ? widget.editClip!.posterUrl : null,
                 onPick: _publishing ? null : _showPickerSheet,
+                hint: _productVideo && !_isEdit ? context.tr('product_video_limit_hint') : '',
               ),
               const SizedBox(height: 20),
               ..._fields(context),
@@ -1450,11 +1469,15 @@ class _VideoPreviewCard extends StatelessWidget {
     required this.controller,
     required this.editPosterUrl,
     required this.onPick,
+    this.hint = '',
   });
 
   final VideoPlayerController? controller;
   final String? editPosterUrl;
   final VoidCallback? onPick;
+
+  /// Бўш эмас бўлса — танлаш матни остида кичик изоҳ (маҳсулот видеоси: «10 сониягача»).
+  final String hint;
 
   @override
   Widget build(BuildContext context) {
@@ -1529,6 +1552,10 @@ class _VideoPreviewCard extends StatelessWidget {
                           fontWeight: FontWeight.w500,
                         ),
                       ),
+                      if (hint.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(hint, style: TextStyle(color: Colors.grey.shade600, fontSize: 13)),
+                      ],
                     ],
                   ),
       ),

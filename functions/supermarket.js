@@ -3771,7 +3771,8 @@ function attachSupermarket(exportsObj, deps) {
 
   const markupRefOf = () => db.collection(smMarkup.MARKUP_DOC[0]).doc(smMarkup.MARKUP_DOC[1]);
   const SM_MARKUP_LIST_MAX = 5000; // PROPOSED: экран рўйхати чегараси (truncated белгиси билан)
-  const MARKUP_ROW_FIELDS = ['name', 'price', 'smBuyerPrice', 'unit', 'weighed', 'smGroupId', 'smCategoryId', 'smStatus', 'smSample', 'smDeleted', 'smPartnerKey'];
+  const MARKUP_ROW_FIELDS = ['name', 'price', 'smBuyerPrice', 'unit', 'weighed', 'smGroupId', 'smCategoryId', 'smStatus', 'smSample', 'smDeleted', 'smPartnerKey',
+    'smVariety', 'packLabel'];
 
   /**
    * Таклифлар харидор нархини қайта ҳисоблаш (идемпотент; фақат фарқ қилганини ёзади). scope: {all} | {productIds, groupIds,
@@ -3825,7 +3826,9 @@ function attachSupermarket(exportsObj, deps) {
       if (x.smSample === true || x.smDeleted === true || !Number.isInteger(x.price)) continue;
       const m = smMarkup.buyerPriceFor(cfg, d.id, x);
       rows.push({
-        productId: d.id, name: String(x.name || d.id), groupId: String(x.smGroupId || ''), categoryId: String(x.smCategoryId || ''),
+        // Эга 2026-12-07: экранда ҳар қатор номли — ном бўш бўлса илова гуруҳ + нав/қадоқдан тузади (id эмас).
+        productId: d.id, name: String(x.name || '').trim(), varietyNames: x.smVariety && typeof x.smVariety.names === 'object' ? x.smVariety.names : {},
+        packLabel: String(x.packLabel || '').trim(), groupId: String(x.smGroupId || ''), categoryId: String(x.smCategoryId || ''),
         unit: UNITS.includes(x.unit) ? x.unit : 'piece', weighed: x.weighed === true, smStatus: String(x.smStatus || ''), partner: !!x.smPartnerKey,
         partnerPrice: x.price, markupBps: m.bps, markupLevel: m.level, markupAmount: m.finalPrice - x.price, finalPrice: m.finalPrice,
         // Сақланган кўрсатиш нархи ҳисобланганидан фарқ қилса — «қайта ҳисоблаш» керак (фан-аут ярим қолган).

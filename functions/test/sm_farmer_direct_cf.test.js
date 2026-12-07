@@ -27,6 +27,7 @@ const PLAIN = '998912000002'; // харидор, тестер ЭМАС
 const FAR = '998912000003'; // харидор, Тошкент
 const FARMER = '998913000001';
 const FARMER2 = '998913000002'; // шартномасиз ҳамкор
+const FARMER3 = '998913000003'; // ҳеч қачон шартнома тузмаган ҳамкор (эга 2026-12-07: гуруч — оддий маҳсулот)
 const ctxOf = (p) => ({ auth: { uid: `uid_${p}`, token: { phone_number: `+${p}` } } });
 const call = (name, data, who) => fns[name].run(data, who ? ctxOf(who) : {});
 
@@ -77,6 +78,7 @@ async function main() {
   // Эга 2026-12-03: сотиш ҳуқуқи ва профиль — «AVA ҳамкори» (sm_partners); манзилсиз (профиль тўлиқ эмас ҳолатини текшириш учун).
   await seedSmPartner(db, FARMER, { companyName: 'Олтин Шоли', legalStatus: 'farm' });
   await seedSmPartner(db, FARMER2, { companyName: 'Савдо ММ', legalStatus: 'legal_entity' });
+  await seedSmPartner(db, FARMER3, { companyName: 'Бозор савдо', legalStatus: 'yatt' });
   await db.doc('geo_districts/gurlan').set({ regionId: 'xorazm' });
   await db.doc('geo_districts/chilonzor').set({ regionId: 'toshkent_sh' });
   await db.doc('settings/app').set({ platformDeliveryFeePercent: 2, platformDeliveryFeeVersion: 3 });
@@ -103,8 +105,14 @@ async function main() {
   });
 
   let ricePid;
-  await check('F2 шартномасиз ҳамкор гуручга жойлай олмайди (FARMER_CONTRACT_REQUIRED); бошқа гуруҳга — мумкин', async () => {
-    await expectCode(call('partnerUpsertSupermarketOffer', { sku: 'rice-1', offer: RICE }, FARMER), 'FARMER_CONTRACT_REQUIRED');
+  let plainRicePid;
+  await check('F2 (эга 2026-12-07) шартномасиз ҳамкор гуручни ОДДИЙ маҳсулот сифатида жойлайди (smSeller null); бошқа гуруҳга — ҳам', async () => {
+    const plain = await call('partnerUpsertSupermarketOffer', { sku: 'rice-plain', offer: { ...RICE, price: 15000, smVariety: variety('kenja', 'Кенжа', 'Kenja', 'Кенжа') } }, FARMER3);
+    plainRicePid = plain.productId;
+    const pd = await get(`platform_products/${plainRicePid}`);
+    assert.deepStrictEqual([pd.smGroupId, pd.smSeller, pd.price], ['rice', null, 15000]);
+    await call('adminModerateSupermarketOffer', { productId: plainRicePid, decision: 'approve' }, ADMIN);
+    assert.strictEqual((await get(`platform_products/${plainRicePid}`)).smStatus, 'active');
     const potato = await call('partnerUpsertSupermarketOffer', { sku: 'kart-1', offer: { imageUrl: TEST_IMG, smGroupId: 'potato', smVariety: variety('red', 'Қизил', 'Qizil', 'Красный'), stock: 50, smStatus: 'active', price: 6000 } }, FARMER);
     assert.ok(potato.productId.startsWith('ps_'));
     assert.strictEqual((await get(`platform_products/${potato.productId}`)).smSeller, null);
@@ -122,7 +130,7 @@ async function main() {
     assert.ok((await db.doc(`sm_farmer_contracts/${FARMER}/history/v1`).get()).exists);
     assert.strictEqual((await audits('sm_farmer_contract_set')).length, 1);
     const list = await call('adminListSmFarmerContracts', {}, ADMIN);
-    assert.deepStrictEqual([list.contracts.length, list.contracts[0].active, list.sellers.length], [1, true, 2]);
+    assert.deepStrictEqual([list.contracts.length, list.contracts[0].active, list.sellers.length], [1, true, 3]);
   });
 
   await check('F4 шартномали деҳқон гуруч жойлайди; smSeller, қадоқлар, минимум, ҳосил йили; модерациядан сўнг сотувда', async () => {
@@ -179,11 +187,14 @@ async function main() {
     assert.strictEqual(cur.itemsTotal, 40000);
   });
 
-  await check('F8 шартнома тўхтатилди — буюртма FARMER_CONTRACT_INACTIVE, smSeller.contract=false, тарих v2; қайта фаол — ишлайди', async () => {
+  await check('F8 шартнома тўхтатилди — эга 2026-12-07: буюртма ОДДИЙ қатор (2 %, деҳқон шартларисиз), smSeller.contract=false, тарих v2; қайта фаол — деҳқон шартлари', async () => {
     const r = await call('adminUpsertSmFarmerContract', { sellerId: FARMER, contract: { ...CONTRACT(), status: 'suspended' } }, ADMIN);
     assert.strictEqual(r.version, 2);
     assert.strictEqual((await get(`platform_products/${ricePid}`)).smSeller.contract, false);
-    await expectCode(call('placeSupermarketOrder', order('req-fd-susp001', [{ productId: ricePid, qty: 2 }]), TESTER), 'FARMER_CONTRACT_INACTIVE');
+    const s = await call('placeSupermarketOrder', order('req-fd-susp001', [{ productId: ricePid, qty: 2 }]), TESTER);
+    assert.deepStrictEqual([s.itemsTotal, s.deliveryFee, s.deliveryFeePercent, s.tariffVersion, s.farmer], [40000, 800, 2, 'sm-v1', undefined]);
+    const so = await get(`orders/${s.orderId}`);
+    assert.deepStrictEqual([so.smFarmers, so.smPrepState, so.farmerFeePercent, so.items[0].farmer], [undefined, undefined, undefined, undefined]);
     assert.ok((await db.doc(`sm_farmer_contracts/${FARMER}/history/v1`).get()).exists, 'эски ёзув тарихда қолди');
     await call('adminUpsertSmFarmerContract', { sellerId: FARMER, contract: CONTRACT() }, ADMIN);
     assert.strictEqual((await get(`platform_products/${ricePid}`)).smSeller.contract, true);
@@ -282,6 +293,28 @@ async function main() {
     await call('adminRemoveSupermarketLine', { orderId: r.orderId, productId: 'flour_1kg_01', reason: 'Тугаган' }, ADMIN);
     // Қолди: гуруч 40 000 + 10 % = 44 000 → қайтим 9 180.
     assert.strictEqual((await get(`users/${TESTER}`)).bonusBalance, before - 44000);
+  });
+
+  await check('F15 (эга 2026-12-07) шартномасиз гуруч — оддий маҳсулот: тестер бўлмаган харидор ҳам олади (FARMER_DIRECT_CLOSED эмас), 2 %, sm-v1, деҳқон майдонларисиз', async () => {
+    const before = (await get(`users/${PLAIN}`)).bonusBalance;
+    const r = await call('placeSupermarketOrder', order('req-fd-plainrice1', [{ productId: plainRicePid, qty: 2, seenPrice: 15000 }]), PLAIN);
+    // 2 × 15 000 = 30 000 → 2 % = 600.
+    assert.deepStrictEqual([r.itemsTotal, r.deliveryFee, r.total, r.deliveryFeePercent, r.tariffVersion, r.farmer], [30000, 600, 30600, 2, 'sm-v1', undefined]);
+    assert.strictEqual((await get(`users/${PLAIN}`)).bonusBalance, before - 30600);
+    const o = await get(`orders/${r.orderId}`);
+    assert.deepStrictEqual([o.smFarmers, o.smPrepState, o.farmerFeePercent, o.feeBreakdown, o.items[0].farmer], [undefined, undefined, undefined, undefined, undefined]);
+    const pl = await get(`orders/${r.orderId}/private/partner_lines`);
+    assert.strictEqual(pl.lines[0].sellerId, FARMER3, 'ҳамкор бўлаги — оддий ҳамкор йўли');
+    // Энг кам миқдор ҳамма ҳамкорга (эга 2026-12-03) — оддий гуручда ҳам.
+    await expectCode(call('placeSupermarketOrder', order('req-fd-plainrice2', [{ productId: plainRicePid, qty: 1 }]), PLAIN), 'MIN_QTY');
+  });
+
+  await check('F16 (эга 2026-12-07) битта сават: шартномали деҳқон гуручи (10 %) + шартномасиз гуруч (2 %) — деҳқон шартлари фақат шартномалига', async () => {
+    const r = await call('placeSupermarketOrder', order('req-fd-mixrice01', [{ productId: ricePid, qty: 2, seenPrice: 20000 }, { productId: plainRicePid, qty: 2, seenPrice: 15000 }]), TESTER);
+    // деҳқон 40 000 → 10 % = 4 000; оддий гуруч 30 000 → 2 % = 600.
+    assert.deepStrictEqual([r.itemsTotal, r.deliveryFee, r.feeBreakdown, r.tariffVersion], [70000, 4600, { regular: 600, farmer: 4000, farmerGoods: 40000 }, 'sm-farmer-v1']);
+    const o = await get(`orders/${r.orderId}`);
+    assert.deepStrictEqual([o.items.map((l) => l.farmer === true), o.smFarmers.length, o.smFarmers[0].farmName, o.smFarmers[0].productIds], [[true, false], 1, 'Олтин Шоли ф/х', [ricePid]]);
   });
 
   const failed = results.filter((x) => !x).length;

@@ -5,6 +5,8 @@
  * CONFIRMED (эга 2026-11-29):
  *   - Алоҳида бўлим/баннер эмас: таксономиядаги гуруҳ (`rice`) ичида ҳар деҳқон таклифи алоҳида карточка.
  *   - Рўйхатда фақат AVA билан ҳамкорлик истаган ВА ШАРТНОМА тузган деҳқонлар (қайта сотувчи — алоҳида белги).
+ *   - Эга 2026-12-07: гуруч ҳам ОДДИЙ маҳсулот — исталган ҳамкор шартномасиз жойлайди ва сотади (оддий қоидалар);
+ *     шартнома ихтиёрий: кучдаги шартномали ҳамкор таклифигина деҳқон шартлари билан (planFarmerOrder contractedKeys).
  *   - Нархни ҳар деҳқон ўзи белгилайди. Тартиб: харидор вилоятига етказиладиган + мавжуд → нав → 1 кг нархи ўсиши.
  *   - Вилоят ичида етказиш — AVA курьери. AVA хизмат ҳақи 10 % (етказиш билан бирга), ХАРИДОРГА қўшилади
  *     (деҳқон ўз нархини тўлиқ олади) — мавжуд «etkazish haqi %» механизми (computeCharge) буюртма даражасида.
@@ -307,10 +309,14 @@ function resolveSeenPrice({ current, prev, changedAtMs, seen, nowMs, graceMin })
 /**
  * products: {[id]: data}. Эга 2026-11-29: сават БЎЛИНМАЙДИ — битта буюртмада оддий қаторлар ва бир нечта деҳқон
  * қаторлари бўлиши мумкин. Деҳқон қатори = деҳқон гуруҳидаги ҳамкор таклифи.
+ * Эга 2026-12-07 («гуруч ҳам оддий маҳсулот»): шартнома ИХТИЁРИЙ — [contractedKeys] берилса, фақат кучдаги шартномали
+ * ҳамкорлар қатори деҳқон қатори (10 %, топшириш муддати, нарх кафолати); қолганлари — оддий қатор (мавжуд қоидалар).
+ * `contractedKeys` йўқ (null) — гуруҳ бўйича номзодлар (шартномаларни ўқиш учун).
  * @returns {{farmer:boolean, partnerKeys:string[], farmerIds:Set<string>}}
  */
-function planFarmerOrder(items, products, settings) {
-  const isF = (d) => !!d && !!d.smPartnerKey && isFarmerGroup(settings, d.smGroupId);
+function planFarmerOrder(items, products, settings, contractedKeys = null) {
+  const isF = (d) => !!d && !!d.smPartnerKey && isFarmerGroup(settings, d.smGroupId)
+    && (contractedKeys == null || contractedKeys.has(d.smPartnerKey));
   const farmerIds = new Set(items.filter((it) => isF(products[it.productId])).map((it) => it.productId));
   const partnerKeys = [...new Set(items.filter((it) => farmerIds.has(it.productId)).map((it) => products[it.productId].smPartnerKey))];
   return { farmer: farmerIds.size > 0, partnerKeys, farmerIds };

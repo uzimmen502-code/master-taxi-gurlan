@@ -3283,6 +3283,10 @@ function attachSupermarket(exportsObj, deps) {
           smSeller: x.smSeller || null,
           // Эга 2026-12-03: «келганда хабар беринг» навбатидагилар сони.
           smWaitCount: Number.isInteger(x.smWaitCount) ? x.smWaitCount : 0,
+          // Маҳсулот видеоси (эга 2026-12-07): сервер ёзган белги — шаклдаги «Видео» плиткаси ҳолати учун.
+          video: x.video && typeof x.video === 'object' && typeof x.video.clipId === 'string'
+            ? { clipId: x.video.clipId, posterUrl: x.video.posterUrl || '', seconds: Number.isInteger(x.video.seconds) ? x.video.seconds : 0 }
+            : null,
         };
       }),
     };
@@ -3303,10 +3307,16 @@ function attachSupermarket(exportsObj, deps) {
       const x = s.exists ? (s.data() || {}) : null;
       if (!x || x.smPartnerKey !== partner.key) throw fail('permission-denied', 'OFFER_NOT_OWNED', { productId });
       if (x.smDeleted === true) return { already: true };
-      t.update(ref, { smDeleted: true, smDeletedAt: ts(), smStatus: 'hidden', smPartnerStatus: 'hidden', updatedAt: ts() });
+      // `video` (эга 2026-12-07) — маҳсулот видеоси белгиси ҳам олиб ташланади; клипнинг ўзи пастда ўчади.
+      t.update(ref, { smDeleted: true, smDeletedAt: ts(), smStatus: 'hidden', smPartnerStatus: 'hidden', video: FV.delete(), updatedAt: ts() });
       t.set(db.collection(ADMIN_AUDIT).doc(), { kind: 'sm_partner_offer_deleted', actor: partner.id, target: `${PRODUCTS}/${productId}`, partnerKey: partner.key, name: String(x.name || ''), at: ts() });
       return { already: false };
     });
+    // Таклиф ўчди — унинг маҳсулот видеоси (`sm_offer`) ҳам (идемпотент: қайта чақирилса топадигани қолмайди;
+    // медиа/CDN — `onTvClipDeleted`). Хато ўчиришни бекор қилмайди (лог).
+    const videoDeleted = await require('./product_video').createProductVideoService({ db, admin })
+      .deleteProductClips(PRODUCTS, productId, 'sm_offer_deleted');
+    out.videoDeleted = videoDeleted;
     log({ action: 'partnerDeleteSupermarketOffer', result: 'ok', partnerKey: partner.key, productId, ...out });
     return { ok: true, productId, ...out };
   });

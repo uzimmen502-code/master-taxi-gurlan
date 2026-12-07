@@ -445,6 +445,8 @@ function attachMarketModeration(exportsObj, deps) {
   };
   const fail = (status, code, extra = {}) => new HttpsError(status, code, { code, ...extra });
   const log = (fields) => console.log(JSON.stringify({ module: MODULE, ...fields }));
+  let pvSvc = null;
+  const productVideo = () => (pvSvc || (pvSvc = require('./product_video').createProductVideoService({ db, admin })));
 
   function callerUid(context) {
     if (!context || !context.auth) throw fail('unauthenticated', 'AUTH_REQUIRED');
@@ -519,6 +521,13 @@ function attachMarketModeration(exportsObj, deps) {
   exportsObj.onShopItemModeration = functions.runWith(fnCaps.trigger()).firestore
     .document('tv_shop_items/{itemId}')
     .onWrite(async (change, context) => {
+      // Маҳсулот видеоси (эга 2026-12-07): маҳсулот ўчирилса (юмшоқ `deleted` ёки қаттиқ) — унинг МАҲСУЛОТ
+      // ВИДЕОЛАРИ (`productVideo == true`) ҳам ўчади. Эски (белгисиз) AVAGram клипларига тегилмайди. Фақат ўтишда.
+      const wasDeleted = change.before.exists && (change.before.data() || {}).status === 'deleted';
+      const nowDeleted = !change.after.exists || (change.after.data() || {}).status === 'deleted';
+      if (change.before.exists && nowDeleted && !wasDeleted) {
+        await productVideo().deleteProductClips('tv_shop_items', context.params.itemId, 'shop_item_deleted');
+      }
       if (!change.after.exists) return null;
       const before = change.before.exists ? (change.before.data() || {}) : null;
       const after = change.after.data() || {};

@@ -621,8 +621,9 @@ service cloud.firestore {
     // HIGH-3: transcode натижаси — фақат сервер ёзади.
     function tvClipServerMediaKeys() {
       // `backfillVariantsAt` (AVA-002, эга 2026-12-06): оғир қайта кодлаш белгиси — фақат сервер/админ.
+      // `productVideoSeconds` (эга 2026-12-07): маҳсулот видеосининг серверда ўлчанган давомийлиги.
       return ['hlsUrl', 'videoVariants', 'variantLadder', 'variantRun', 'variantBackend',
-              'processedVideoUrl', 'processingStatus', 'backfillVariantsAt'];
+              'processedVideoUrl', 'processingStatus', 'backfillVariantsAt', 'productVideoSeconds'];
     }
 
     function tvClipLikeCountOnly() {
@@ -862,7 +863,9 @@ service cloud.firestore {
           && notChanged('socialPostedAt')
           && notChanged('ownerPhone')
           && notChanged('viewCount')
-          && tvShopSame('blockedByParent');
+          && tvShopSame('blockedByParent')
+          // Маҳсулот видеоси белгиси (эга 2026-12-07) — фақат сервер (`product_video.js`).
+          && tvShopSame('video');
     }
 
     // Admin bloklagan onlayn do'kon (tv_shops/{phone}.status == 'blocked') egasi yangi mahsulot qo'sha olmaydi.
@@ -978,6 +981,7 @@ service cloud.firestore {
     function tvShopItemCreateOk() {
       let d = request.resource.data;
       return !('boostUntil' in d)
+          && !('video' in d)
           && !d.keys().hasAny(tvShopModerationKeys())
           && !d.keys().hasAny(productPromoServerKeys())
           && productPromoRequestOk(d)
@@ -2130,7 +2134,9 @@ service cloud.firestore {
               // Эга 2026-11-28: ҳамкор модели ва намуна — фақат CF.
               'smSample', 'smPartnerKey', 'smPartnerStatus', 'smModeration', 'smModerationReason', 'smModeratedAt', 'smModeratedBy',
               // Эга 2026-11-29: «Гуруч — деҳқондан» — сотувчи нусхаси, махсус таклиф, олдинги нарх (кафолат), қадоқлар — фақат CF.
-              'smSeller', 'smSpecial', 'smPrevPrice', 'smPacks', 'smMinQty', 'smHarvestYear'];
+              'smSeller', 'smSpecial', 'smPrevPrice', 'smPacks', 'smMinQty', 'smHarvestYear',
+              // Эга 2026-12-07: маҳсулот видеоси белгиси — фақат CF (`product_video.js`).
+              'video'];
     }
     match /platform_products/{id} {
       allow read: if true;
@@ -4848,6 +4854,38 @@ service cloud.firestore {
               && b.get('linkId', '') == a.get('linkId', ''));
     }
 
+    // Маҳсулот видеоси (эга 2026-12-07, B-вариант: барча маҳсулот бозорларида ихтиёрий ≤10 с видео).
+    // `productVideo` — фақат ЯРАТИШДА ва фақат `true` (10 с чегара транскодда шундан олинади, `tv_clip_limits.js`);
+    // кейин қўшиб/олиб ташлаб бўлмайди (update рўйхатида қулф) — узун клипни маҳсулот белгисига айлантириб ёки
+    // қисқа чегарадан қочиб бўлмасин.
+    function tvClipProductVideoCreateOk(d) {
+      return !('productVideo' in d) || d.productVideo == true;
+    }
+
+    // Супермаркет ҳамкор таклифи видеоси (`linkKind == 'sm_offer'`, `linkId` = `platform_products` id `ps_…`):
+    // фақат маҳсулот видеоси сифатида ва фақат ШУ таклифнинг ҳамкори (`private/partner.sellerId` = токен телефони);
+    // ўчирилган таклифга эмас. Бегона таклифга ёки ўйлаб топилган id'га боғлаб бўлмайди.
+    function tvClipSmOfferLinkOk(d) {
+      let id = d.get('linkId', '');
+      return d.get('linkKind', '') != 'sm_offer'
+          || (d.get('productVideo', false) == true
+              && id is string
+              && id.matches('ps_[A-Za-z0-9_-]{1,100}')
+              && exists(/databases/$(database)/documents/platform_products/$(id)/private/partner)
+              && phoneDocIdsMatch(userDocIdFromPhoneToken(),
+                     get(/databases/$(database)/documents/platform_products/$(id)/private/partner).data.get('sellerId', ''))
+              && get(/databases/$(database)/documents/platform_products/$(id)).data.get('smDeleted', false) != true);
+    }
+
+    // Ўзгартириш: мавжуд клипни `sm_offer`га КЎЧИРИБ БЎЛМАЙДИ ва бошқа таклифга ҳам (кўчмас мулк намунаси).
+    function tvClipSmOfferLinkUpdateOk() {
+      let a = request.resource.data;
+      let b = resource.data;
+      return a.get('linkKind', '') != 'sm_offer'
+          || (b.get('linkKind', '') == 'sm_offer'
+              && b.get('linkId', '') == a.get('linkId', ''));
+    }
+
     // TV Market клиплари — ўқиш ҳаммага; ёзиш authed.
     match /tv_clips/{clipId} {
       allow read: if true;
@@ -4885,7 +4923,9 @@ service cloud.firestore {
                   && !request.resource.data.keys().hasAny(tvClipServerMediaKeys())
                   && tvClipSellerChannelCreateOk(request.resource.data)
                   && tvClipRestaurantLinkOk(request.resource.data)
-                  && tvClipRealtyLinkOk(request.resource.data)));
+                  && tvClipRealtyLinkOk(request.resource.data)
+                  && tvClipProductVideoCreateOk(request.resource.data)
+                  && tvClipSmOfferLinkOk(request.resource.data)));
       // Egasi `socialRetryAt`ni o'zgartirsa trigger `force` bilan qayta
       // joylardi — AVA sahifalariga takroriy post. Endi faqat admin/CF.
       allow update: if isAdmin()
@@ -4894,12 +4934,13 @@ service cloud.firestore {
               && !(request.resource.data.category == 'ad' && resource.data.category != 'ad')
               && tvClipRestaurantLinkUpdateOk()
               && tvClipRealtyLinkUpdateOk()
+              && tvClipSmOfferLinkUpdateOk()
               && tvClipSellerChannelUpdateOk()
               // `ownerPhone` (2026-10-26, review H1): egasi klipni boshqa sotuvchi nomiga o'tkaza olmaydi.
               // `createdAt` (2026-11-02): жойланган сана таҳрирда ўзгармайди.
               && !request.resource.data.diff(resource.data).affectedKeys()
                   .hasAny(['ownerPhone', 'createdAt', 'expiresAt', 'adDurationDays', 'adTier', 'adScope',
-                           'regionId', 'status', 'rejectReason',
+                           'regionId', 'status', 'rejectReason', 'productVideo',
                            'socialPost', 'socialPostedAt', 'socialRetryAt',
                            'socialVideoUrl', 'socialConsentAt',
                            'socialConsentVersion', 'socialNoticeVersion', 'activatedAt'])

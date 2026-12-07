@@ -41,7 +41,7 @@ const OWNER_ADDED = {
   baby_porridge: 'kids_food', baby_puree: 'kids_food', baby_cookies: 'kids_food', baby_juice: 'kids_food',
 };
 // Эганинг якуний рўйхати (2026-12-07): ҳар категория охирида «Бошқалар» = <categoryId>_other;
-// unit/step/weighed — категориядаги энг кўп учрайдигани (тенг бўлса — piece/1/false).
+// unit/step/weighed — категориядаги энг кўп учрайдигани (тенг бўлса — piece/1/false); эга 2026-12-07 тасдиқлади.
 const OTHER_NAMES = { uz_Cyrl: 'Бошқалар', uz_Latn: 'Boşqalar', ru: 'Другое' };
 const OTHER_UNIT = {
   vegetables: ['kg', 0.5, true], greens_herbs: ['bunch', 1, false], fruits_melons: ['kg', 0.5, true], berries_melons: ['pack', 1, false],
@@ -157,7 +157,7 @@ check('F4 28 гуруҳ кўчади (id ўша); мавжуд гуруҳлар�
     const n = findG(p.categories, g.id);
     for (const k of ['attrs', 'pairs', 'varieties', 'unit', 'step', 'weighed', 'imageUrl']) assert.deepStrictEqual(n[k], g[k], `${g.id}.${k}`);
   }
-  // Эганинг тўлиқ номи (95 белги) сервер чегарасидан (LIMITS.name = 60) узун — қисқа шакл (PROPOSED, эга тасдиғи керак).
+  // Эганинг тўлиқ номи (95 белги) сервер чегарасидан (LIMITS.name = 60) узун — қисқа шакл (эга 2026-12-07 тасдиқлади, «а»).
   assert.deepStrictEqual(findG(p.categories, 'preserves_pickles').names, {
     uz_Cyrl: 'Тузланган помидор, бодринг, аччиқ қалампир ва маринадлар', uz_Latn: 'Tuzlangan pomidor, bodring, aççiq qalampir va marinadlar', ru: 'Солёные помидоры, огурцы, острый перец и маринады',
   });

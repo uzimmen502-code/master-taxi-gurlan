@@ -9,6 +9,8 @@ import 'package:provider/provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/formatters.dart';
 import '../services/admin_auth_service.dart';
+import '../utils/finance_approval_result.dart';
+import 'finance_approvals_tab.dart';
 import 'money_control_tab.dart';
 import 'wallet_bot_tab.dart';
 
@@ -70,7 +72,7 @@ class _FinanceCenterScreenState extends State<FinanceCenterScreen>
   @override
   void initState() {
     super.initState();
-    _tabCtrl = TabController(length: 7, vsync: this);
+    _tabCtrl = TabController(length: 8, vsync: this);
   }
 
   @override
@@ -107,6 +109,8 @@ class _FinanceCenterScreenState extends State<FinanceCenterScreen>
               Tab(text: 'Аудит журнали'),
               Tab(text: 'Давр қулфи'),
               Tab(text: 'Истиснолар'),
+              // Охирида — MoneyControlTab'нинг onOpenTab индекслари ўзгармасин.
+              Tab(text: 'Иккинчи тасдиқ'),
             ],
           ),
         ),
@@ -132,6 +136,9 @@ class _FinanceCenterScreenState extends State<FinanceCenterScreen>
               const _JournalTab(),
               const _ClosingTab(),
               const _ExceptionsTab(),
+              FinanceApprovalsTab(
+                canDecide: context.watch<AdminAuthService>().canWriteFinance,
+              ),
             ],
           ),
         ),
@@ -431,6 +438,8 @@ Future<void> _cashExchangeDialog(
 }) async {
   final phoneCtrl = TextEditingController(text: presetPhone ?? '');
   final amountCtrl = TextEditingController();
+  // Сабаб (ихтиёрий) — admin_audit ва иккинчи тасдиқ навбатида кўринади (эга 2026-12-07).
+  final reasonCtrl = TextEditingController();
   final opId =
       '${toWallet ? 'cex' : 'w2c'}_${DateTime.now().microsecondsSinceEpoch}';
   await showDialog<void>(
@@ -466,6 +475,13 @@ Future<void> _cashExchangeDialog(
                 decoration: const InputDecoration(
                     labelText: 'Сумма (сўм)', border: OutlineInputBorder()),
               ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: reasonCtrl,
+                maxLength: 300,
+                decoration: const InputDecoration(
+                    labelText: 'Сабаб (ихтиёрий)', border: OutlineInputBorder()),
+              ),
             ],
           ),
           actions: [
@@ -497,11 +513,19 @@ Future<void> _cashExchangeDialog(
                           'phone': phone,
                           'amount': amount,
                           'opId': opId,
+                          if (reasonCtrl.text.trim().isNotEmpty)
+                            'reason': reasonCtrl.text.trim(),
                         });
                         final m = Map<String, dynamic>.from(res.data as Map);
                         if (!ctx.mounted) return;
+                        final messenger = ScaffoldMessenger.of(ctx);
                         Navigator.pop(ctx);
-                        ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(
+                        // Эга 2026-12-07: сумма чегарадан катта — амал БАЖАРИЛМАДИ, иккинчи тасдиқ кутилмоқда.
+                        if (isFinancePendingApproval(m)) {
+                          showFinancePendingSnack(messenger, context, m);
+                          return;
+                        }
+                        messenger.showSnackBar(SnackBar(
                           content: Text(
                               'Ҳамён: ${formatPrice((m['bonusBalance'] as num?) ?? 0)} сўм'),
                           backgroundColor: AvaLight.ok,
@@ -509,7 +533,7 @@ Future<void> _cashExchangeDialog(
                       } on FirebaseFunctionsException catch (e) {
                         setLocal(() => busy = false);
                         ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(
-                          content: Text('Хатолик: ${e.message ?? e.code}'),
+                          content: Text('Хатолик: ${financeErrorText(ctx, e)}'),
                           backgroundColor: Colors.red,
                         ));
                       } catch (e) {
@@ -562,8 +586,11 @@ Future<void> _migrateFloatDialog(BuildContext context) async {
     if (!context.mounted) return;
     final n = (m['migratedCount'] as num?)?.toInt() ?? 0;
     final neg = (m['skippedNegative'] as List?)?.length ?? 0;
+    // Эга 2026-12-07: ўз ҳисобингиз кўчирилмайди — уни бошқа молия ходими ишга туширади.
+    final self = (m['skippedSelf'] as List?)?.length ?? 0;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text('Миграция: $n та · манфий қолди: $neg'),
+      content: Text('Миграция: $n та · манфий қолди: $neg'
+          '${self > 0 ? ' · ўз ҳисобингиз ($self) — бошқа ходим кўчиради' : ''}'),
       backgroundColor: AvaLight.ok,
     ));
   } on FirebaseFunctionsException catch (e) {

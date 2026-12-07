@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../services/admin_auth_service.dart';
+import '../utils/finance_approval_result.dart';
 import '../../../core/theme/app_theme.dart';
 
 /// Админ web — `payout_requests` коллекциясини бошқaриш.
@@ -246,11 +247,16 @@ class _PayoutRowState extends State<_PayoutRow> {
     setState(() => _busy = true);
     try {
       final callable = FirebaseFunctions.instance.httpsCallable('confirmPayout');
-      await callable.call({
+      final res = await callable.call({
         'adminPhone': auth.phone,
         'requestId': widget.doc.id,
       });
       if (!mounted) return;
+      // Эга 2026-12-07: сумма чегарадан катта — ариза БАЖАРИЛМАДИ, иккинчи тасдиқ кутилмоқда.
+      if (isFinancePendingApproval(res.data)) {
+        showFinancePendingSnack(ScaffoldMessenger.of(context), context, res.data);
+        return;
+      }
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: AppColors.button,
@@ -263,7 +269,7 @@ class _PayoutRowState extends State<_PayoutRow> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: Colors.red,
-          content: Text('Хатoлик: ${e.message ?? e.code}'),
+          content: Text('Хатoлик: ${financeErrorText(context, e)}'),
         ),
       );
     } catch (e) {
@@ -332,7 +338,7 @@ class _PayoutRowState extends State<_PayoutRow> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: Colors.red,
-          content: Text('Хатoлик: ${e.message ?? e.code}'),
+          content: Text('Хатoлик: ${financeErrorText(context, e)}'),
         ),
       );
     } catch (e) {

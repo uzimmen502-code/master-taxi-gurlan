@@ -340,20 +340,23 @@ async function main() {
   });
 
   // ── boshqa moliya callable'lari ──────────────────────────────────────
-  await check('S4 creditChange: operator o\'ziga (9 xonali alias) → rad; boshqaga → ok, postedRole=dispatcher, audit; qayta → 1 audit', async () => {
-    await rejectsCode(fns.creditChange.run({ userPhone: '901110005', orderTotal: 1000, cashPaid: 5000, idempotencyKey: 'cc_self_1' }, ctxOf(DISP)),
+  // rel/1209 (2026-12-07): creditChange — dispatcher-scope A: faqat admin/superadmin (dispatcher rad), operator ADMIN.
+  await check('S4 creditChange: operator o\'ziga (9 xonali alias) → rad; dispatcher → rad; boshqaga → ok, postedRole=admin, audit; qayta → 1 audit', async () => {
+    await rejectsCode(fns.creditChange.run({ userPhone: '901110004', orderTotal: 1000, cashPaid: 5000, idempotencyKey: 'cc_self_1' }, ctxOf(ADMIN)),
         'permission-denied', 'FINANCE_SELF_OPERATION_FORBIDDEN');
     assert.strictEqual(await count('wallet_idempotency'), 0);
     const data = { userPhone: U2, orderTotal: 1000, cashPaid: 5000, idempotencyKey: 'cc_ok_1', refType: 'order', refId: 'o1' };
-    const r = await fns.creditChange.run(data, ctxOf(DISP));
+    await assert.rejects(fns.creditChange.run(data, ctxOf(DISP)), (e) => e.code === 'permission-denied');
+    assert.strictEqual(await count('wallet_idempotency'), 0);
+    const r = await fns.creditChange.run(data, ctxOf(ADMIN));
     assert.strictEqual(r.credited, 4000);
-    await fns.creditChange.run(data, ctxOf(DISP));
+    await fns.creditChange.run(data, ctxOf(ADMIN));
     assert.strictEqual(await bal(U2), 209001);
     const a = await auditsFor('cc_ok_1');
     assert.strictEqual(a.length, 1);
     assert.strictEqual(a[0].action, 'credit_change');
-    assert.strictEqual(a[0].actorRole, 'dispatcher');
-    assert.strictEqual((await db.doc('journal_entries/bonus:cc_ok_1').get()).data().postedRole, 'dispatcher');
+    assert.strictEqual(a[0].actorRole, 'admin');
+    assert.strictEqual((await db.doc('journal_entries/bonus:cc_ok_1').get()).data().postedRole, 'admin');
   });
   await check('S5 creditSupplier: admin o\'ziga → rad; boshqaga → ok, postedRole=admin, audit', async () => {
     await rejectsCode(fns.creditSupplier.run({ userPhone: ADMIN, amount: 5000, dateKey: '2026-12-07' }, ctxOf(ADMIN)),

@@ -33,14 +33,22 @@ class _Fake extends AdminSupermarketService {
           {'id': 'vegetables', 'names': n('Сабзавотлар', 'Sabzavotlar', 'Овощи'), 'groups': [
             {'id': 'potato', 'names': n('Картошка', 'Kartoshka', 'Картофель')},
             {'id': 'carrot', 'names': n('Сабзи', 'Sabzi', 'Морковь')},
+            {'id': 'onion', 'names': n('Пиёз', 'Piyoz', 'Лук')}, // маҳсулотсиз гуруҳ
           ]},
           {'id': 'groats', 'names': n('Ёрма ва гуруч', 'Yorma va guruch', 'Крупы и рис'), 'groups': [
             {'id': 'rice', 'names': n('Гуруч', 'Guruch', 'Рис')},
+          ]},
+          {'id': 'dairy', 'names': n('Сут маҳсулотлари', 'Sut mahsulotlari', 'Молочные'), 'groups': [ // маҳсулотсиз категория
+            {'id': 'milk', 'names': n('Сут', 'Sut', 'Молоко')},
           ]},
         ],
         'products': [
           _row('ps_k_pot1', 'Картошка Гурлан, 1-нав', 'potato', 'vegetables', 10050, 1500, 'group', 11600, weighed: true),
           _row('ps_k_pot2', 'Картошка ширин, ювилган', 'potato', 'vegetables', 10000, 1500, 'group', 11500, weighed: true),
+          // Номсиз таклиф (сервер name: '') — гуруҳ + нав + қадоқдан; номи id бўлган эски ҳужжат — гуруҳ номидан.
+          {..._row('ps_k_pot3', '', 'potato', 'vegetables', 8000, 1500, 'group', 9200, weighed: true),
+            'varietyNames': n('Қизил', 'Qizil', 'Красный'), 'packLabel': '5 кг тўр'},
+          _row('ps_k_rice3', 'ps_k_rice3', 'rice', 'groats', 30000, 1000, 'category', 33000),
           _row('ps_k_car1', 'Сабзи сариқ', 'carrot', 'vegetables', 6000, 0, 'none', 6000, weighed: true),
           _row('ps_k_rice1', 'Гуруч Лазер, 5 кг қоп', 'rice', 'groats', 95000, 500, 'product', 99800),
           _row('ps_k_rice2', 'Гуруч Аланга', 'rice', 'groats', 21000, 1000, 'category', 23100, weighed: true),
@@ -152,8 +160,88 @@ void main() {
     expect(find.textContaining('12 100'), findsOneWidget, reason: '10 050 × 1.2 = 12 060 → 12 100 (превью)');
     await t.tap(find.byKey(const ValueKey('smmk_save')));
     await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('smmk_confirm_ok')));
+    await t.pumpAndSettle();
     expect(f.sets.single.$1, 3);
     expect(f.sets.single.$2, [{'level': 'groups', 'id': 'potato', 'bps': 2000}]);
+    await t.binding.setSurfaceSize(null);
+  });
+
+  testWidgets('ҳар қатор номли: номсиз — гуруҳ + нав + қадоқ, номи id — гуруҳ номи; id ҳеч қачон кўринмайди', (t) async {
+    await _pump(t, SmMarkupAdminTab(service: _Fake()));
+    expect(find.text('Картошка · Қизил · 5 кг тўр'), findsOneWidget);
+    expect(find.text('Гуруч'), findsOneWidget);
+    expect(find.text('ps_k_pot3'), findsNothing);
+    expect(find.text('ps_k_rice3'), findsNothing);
+    // Қидирув ҳам кўринган ном бўйича.
+    await t.enterText(find.byKey(const ValueKey('smmk_search')), 'қизил');
+    await t.pump();
+    expect(find.byKey(const ValueKey('smmk_row_ps_k_pot3')), findsOneWidget);
+    expect(find.byKey(const ValueKey('smmk_row_ps_k_pot1')), findsNothing);
+    await t.binding.setSurfaceSize(null);
+  });
+
+  testWidgets('маҳсулотсиз гуруҳ/категория — «Маҳсулот йўқ» (3 тил), киритиш майдони йўқ', (t) async {
+    await _pump(t, SmMarkupAdminTab(service: _Fake()));
+    await t.binding.setSurfaceSize(const Size(1280, 1600)); // бутун рўйхат экранда (ListView ялқов)
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('smmk_empty_group_onion')), findsOneWidget);
+    expect(find.byKey(const ValueKey('smmk_groups_onion')), findsNothing);
+    expect(find.byKey(const ValueKey('smmk_empty_cat_dairy')), findsOneWidget);
+    expect(find.byKey(const ValueKey('smmk_categories_dairy')), findsNothing);
+    expect(find.byKey(const ValueKey('smmk_empty_group_milk')), findsOneWidget);
+    expect(find.text('Маҳсулот йўқ'), findsNWidgets(3));
+    expect(find.byKey(const ValueKey('smmk_groups_potato')), findsOneWidget, reason: 'маҳсулотли гуруҳда майдон бор');
+    await t.tap(find.text('Lot'));
+    await t.pumpAndSettle();
+    expect(find.text("Mahsulot yo'q"), findsNWidgets(3));
+    await t.tap(find.text('Рус'));
+    await t.pumpAndSettle();
+    expect(find.text('Нет товаров'), findsNWidgets(3));
+    await t.binding.setSurfaceSize(null);
+  });
+
+  testWidgets('гуруҳ устамаси: сақлашдан олдин тасдиқ — номлар, ҳамкор нархи → янги нарх; ўз устамаси борлар рўйхатда йўқ; бекор — юборилмайди', (t) async {
+    final f = _Fake();
+    await _pump(t, SmMarkupAdminTab(service: f));
+    await t.enterText(find.byKey(const ValueKey('smmk_products_ps_k_pot2')), '5');
+    await t.enterText(find.byKey(const ValueKey('smmk_groups_potato')), '20');
+    await t.pump();
+    await t.tap(find.byKey(const ValueKey('smmk_save')));
+    await t.pumpAndSettle();
+    final dlg = find.byKey(const ValueKey('smmk_confirm'));
+    expect(dlg, findsOneWidget);
+    Finder inDlg(Finder f) => find.descendant(of: dlg, matching: f);
+    expect(inDlg(find.byKey(const ValueKey('smmk_confirm_row_ps_k_pot1'))), findsOneWidget);
+    expect(inDlg(find.byKey(const ValueKey('smmk_confirm_row_ps_k_pot3'))), findsOneWidget);
+    expect(inDlg(find.byKey(const ValueKey('smmk_confirm_row_ps_k_pot2'))), findsNothing, reason: 'маҳсулот даражасида ўз устамаси');
+    expect(inDlg(find.byKey(const ValueKey('smmk_confirm_row_ps_k_car1'))), findsNothing);
+    expect(inDlg(find.text('Картошка Гурлан, 1-нав')), findsOneWidget);
+    expect(inDlg(find.text('Картошка · Қизил · 5 кг тўр')), findsOneWidget);
+    expect(inDlg(find.text('10 050 сўм/кг → ')), findsOneWidget);
+    expect(inDlg(find.text('12 100 сўм/кг')), findsOneWidget, reason: '10 050 × 1,2 = 12 060 → 12 100');
+    expect(inDlg(find.text('9 600 сўм/кг')), findsOneWidget, reason: '8 000 × 1,2 = 9 600');
+    expect(inDlg(find.textContaining('Картошка — 20 %')), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('smmk_confirm_cancel')));
+    await t.pumpAndSettle();
+    expect(f.sets, isEmpty, reason: 'бекор — сақланмайди');
+    await t.tap(find.byKey(const ValueKey('smmk_save')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('smmk_confirm_ok')));
+    await t.pumpAndSettle();
+    expect(f.sets.single.$2.length, 2);
+    await t.binding.setSurfaceSize(null);
+  });
+
+  testWidgets('фақат маҳсулот устамаси — тасдиқ ойнаси чиқмайди', (t) async {
+    final f = _Fake();
+    await _pump(t, SmMarkupAdminTab(service: f));
+    await t.enterText(find.byKey(const ValueKey('smmk_products_ps_k_car1')), '10');
+    await t.pump();
+    await t.tap(find.byKey(const ValueKey('smmk_save')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('smmk_confirm')), findsNothing);
+    expect(f.sets.single.$2, [{'level': 'products', 'id': 'ps_k_car1', 'bps': 1000}]);
     await t.binding.setSurfaceSize(null);
   });
 
@@ -180,6 +268,11 @@ void main() {
         await t.enterText(find.byKey(const ValueKey('smmk_products_ps_k_car1')), '12,5');
         await t.pump();
         await _shot(t, key, 'markup_uz_cyrl_editing');
+        await t.tap(find.byKey(const ValueKey('smmk_save')));
+        await t.pumpAndSettle();
+        await _shot(t, key, 'markup_uz_cyrl_confirm');
+        await t.tap(find.byKey(const ValueKey('smmk_confirm_cancel')));
+        await t.pumpAndSettle();
       }
       await t.pumpWidget(const SizedBox());
     }

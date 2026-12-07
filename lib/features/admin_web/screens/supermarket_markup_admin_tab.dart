@@ -85,6 +85,16 @@ const _t = <String, List<String>>{
   'sum': ['сўм', "so'm", 'сум'],
   'kg': ['/кг', '/kg', '/кг'],
   'changes': ['ўзгариш', "o'zgarish", 'изменений'],
+  'noProducts': ['Маҳсулот йўқ', "Mahsulot yo'q", 'Нет товаров'],
+  'confirmTitle': ['Устамани тасдиқланг', 'Ustamani tasdiqlang', 'Подтвердите наценку'],
+  'confirmIntro': ['Қуйидаги маҳсулотлар янги нархни олади:', "Quyidagi mahsulotlar yangi narxni oladi:", 'Новую цену получат товары:'],
+  'confirmNone': [
+    'Бу даражадан фойдаланадиган маҳсулот йўқ (ҳаммасида ўз устамаси бор ёки маҳсулот йўқ).',
+    "Bu darajadan foydalanadigan mahsulot yo'q (hammasida o'z ustamasi bor yoki mahsulot yo'q).",
+    'Нет товаров, которые используют этот уровень (у всех своя наценка или товаров нет).',
+  ],
+  'confirmOk': ['Тасдиқлаш ва сақлаш', 'Tasdiqlash va saqlash', 'Подтвердить и сохранить'],
+  'removed': ['олиб ташланади', 'olib tashlanadi', 'удаляется'],
 };
 
 class SmMarkupAdminTab extends StatefulWidget {
@@ -149,6 +159,26 @@ class _SmMarkupAdminTabState extends State<SmMarkupAdminTab> {
 
   List<Map<String, dynamic>> _list(Object? v) => [for (final x in (v is List ? v : const [])) if (x is Map) Map<String, dynamic>.from(x)];
 
+  /// Гуруҳ/категория номлари (id → names) ва гуруҳдаги маҳсулотлар сони (фильтрсиз).
+  Map<String, Object?> _groupNames = const {};
+  Map<String, Object?> _catNames = const {};
+  Map<String, int> _groupCount = const {};
+  Map<String, int> _catCount = const {};
+
+  /// Эга 2026-12-07: ҲАР қатор номли. Таклиф номи; бўш (ёки id) бўлса — гуруҳ номи + нав + қадоқ; ҳеч қачон бўш/id эмас.
+  String _productName(Map<String, dynamic> r) {
+    final pid = '${r['productId'] ?? ''}';
+    final n = '${r['name'] ?? ''}'.trim();
+    if (n.isNotEmpty && n != pid) return n;
+    final gid = '${r['groupId'] ?? ''}';
+    final parts = [
+      _nm(_groupNames[gid], gid),
+      _nm(r['varietyNames'], ''),
+      '${r['packLabel'] ?? ''}'.trim(),
+    ].where((s) => s.isNotEmpty).toList();
+    return parts.isEmpty ? (n.isNotEmpty ? n : pid) : parts.join(' · ');
+  }
+
   Future<void> _load() async {
     try {
       final r = await widget.service.getSmMarkup();
@@ -160,6 +190,16 @@ class _SmMarkupAdminTabState extends State<SmMarkupAdminTab> {
         _truncated = r['truncated'] == true;
         _cats = _list(r['categories']);
         _rows = _list(r['products']);
+        _catNames = {for (final c in _cats) '${c['id']}': c['names']};
+        _groupNames = {for (final c in _cats) for (final g in _list(c['groups'])) '${g['id']}': g['names']};
+        final gc = <String, int>{};
+        final cc = <String, int>{};
+        for (final row in _rows) {
+          gc['${row['groupId']}'] = (gc['${row['groupId']}'] ?? 0) + 1;
+          cc['${row['categoryId']}'] = (cc['${row['categoryId']}'] ?? 0) + 1;
+        }
+        _groupCount = gc;
+        _catCount = cc;
         for (final lvl in _saved.keys) {
           _saved[lvl] = {
             if (m[lvl] is Map)
@@ -218,6 +258,10 @@ class _SmMarkupAdminTabState extends State<SmMarkupAdminTab> {
     if (_hasInvalid) return _say(tr('invalid', {'max': '${_maxBps ~/ 100}'}), true);
     final ch = _changes();
     if (ch.isEmpty) return;
+    // Эга 2026-12-07: гуруҳ/категория устамаси — сақлашдан олдин қайси маҳсулотлар олиши (ҳамкор нархи → янги нарх).
+    final wide = [for (final c in ch) if (c['level'] != 'products') c];
+    if (wide.isNotEmpty && await _confirmWide(wide) != true) return;
+    if (!mounted) return;
     setState(() { _busy = true; _msg = null; });
     try {
       final r = await widget.service.setSmMarkup(_version, ch);
@@ -230,6 +274,74 @@ class _SmMarkupAdminTabState extends State<SmMarkupAdminTab> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// Гуруҳ/категория ўзгариши олдидан: ўша даражадан нарх оладиган маҳсулотлар (пастроқ даражада ўз устамаси борлари эмас).
+  List<Map<String, dynamic>> _affected(Map<String, dynamic> change) {
+    final id = change['id'];
+    final isGroup = change['level'] == 'groups';
+    return [
+      for (final r in _rows)
+        if ((isGroup ? r['groupId'] : r['categoryId']) == id &&
+            _cur('products', '${r['productId']}') == null &&
+            (isGroup || _cur('groups', '${r['groupId']}') == null))
+          r,
+    ];
+  }
+
+  Future<bool?> _confirmWide(List<Map<String, dynamic>> wide) {
+    final sections = <Widget>[];
+    for (final c in wide) {
+      final isGroup = c['level'] == 'groups';
+      final id = '${c['id']}';
+      final bps = c['bps'] as int?;
+      final label = '${tr(isGroup ? 'groupLevel' : 'catLevel')}:${_nm(isGroup ? _groupNames[id] : _catNames[id], id)} — '
+          '${bps == null ? tr('removed') : '${smMarkupBpsText(bps)} %'}';
+      final rows = _affected(c);
+      sections.add(Padding(
+        padding: const EdgeInsets.only(top: 10, bottom: 4),
+        child: Text(label, style: const TextStyle(fontWeight: FontWeight.w800)),
+      ));
+      if (rows.isEmpty) {
+        sections.add(Text(tr('confirmNone'), style: const TextStyle(color: Colors.black54, fontSize: 12)));
+      }
+      for (final r in rows) {
+        final partner = (r['partnerPrice'] as num?)?.toInt() ?? 0;
+        final perKg = r['weighed'] == true || r['unit'] == 'kg' ? tr('kg') : '';
+        sections.add(Padding(
+          key: ValueKey('smmk_confirm_row_${r['productId']}'),
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Row(children: [
+            Expanded(child: Text(_productName(r))),
+            Text('${_money(partner)}$perKg → ', style: const TextStyle(color: Colors.black54)),
+            Text('${_money(smMarkupPreviewPrice(partner, _resolve(r).bps))}$perKg', style: const TextStyle(fontWeight: FontWeight.w700)),
+          ]),
+        ));
+      }
+    }
+    return showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const ValueKey('smmk_confirm'),
+        title: Text(tr('confirmTitle')),
+        content: SizedBox(
+          width: 560,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 440),
+            child: SingleChildScrollView(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+                Text(tr('confirmIntro'), style: const TextStyle(color: Colors.black54)),
+                ...sections,
+              ]),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(key: const ValueKey('smmk_confirm_cancel'), onPressed: () => Navigator.of(ctx).pop(false), child: Text(tr('reset'))),
+          FilledButton(key: const ValueKey('smmk_confirm_ok'), onPressed: () => Navigator.of(ctx).pop(true), child: Text(tr('confirmOk'))),
+        ],
+      ),
+    );
   }
 
   Future<void> _recompute() async {
@@ -285,7 +397,7 @@ class _SmMarkupAdminTabState extends State<SmMarkupAdminTab> {
         Expanded(
           flex: 4,
           child: Text.rich(TextSpan(children: [
-            TextSpan(text: '${r['name']}'),
+            TextSpan(text: _productName(r)),
             if (r['stale'] == true) TextSpan(text: '  · ${tr('stale')}', style: const TextStyle(color: Colors.orange, fontSize: 12)),
           ])),
         ),
@@ -322,7 +434,7 @@ class _SmMarkupAdminTabState extends State<SmMarkupAdminTab> {
       for (final r in _rows)
         if ((_catFilter.isEmpty || r['categoryId'] == _catFilter) &&
             (_groupFilter.isEmpty || r['groupId'] == _groupFilter) &&
-            (q.isEmpty || '${r['name']}'.toLowerCase().contains(q)) &&
+            (q.isEmpty || _productName(r).toLowerCase().contains(q)) &&
             (!_onlyMarked || _resolve(r).bps > 0))
           r,
     ];
@@ -333,34 +445,50 @@ class _SmMarkupAdminTabState extends State<SmMarkupAdminTab> {
     final groupsOfFilter = [for (final c in _cats) if (c['id'] == _catFilter) ..._list(c['groups'])];
     final pending = _changes().length;
     final children = <Widget>[];
+    // Эга 2026-12-07: қидирув/«фақат устамалилар» йўқда барча гуруҳлар кўринади; маҳсулотсиз гуруҳ/категория — «Маҳсулот йўқ»
+    // (бўш киритиш майдони эмас).
+    final showEmpty = q.isEmpty && !_onlyMarked;
+    Widget noProducts(String key) =>
+        Text(tr('noProducts'), key: ValueKey(key), style: const TextStyle(fontSize: 12, color: Colors.black45, fontStyle: FontStyle.italic));
     for (final c in _cats) {
       final cid = '${c['id']}';
+      if (_catFilter.isNotEmpty && cid != _catFilter) continue;
       final groups = byCat[cid];
-      if (groups == null) continue;
+      if (groups == null && !showEmpty) continue;
       children.add(Container(
         color: const Color(0xFFFFF3E0),
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
         margin: const EdgeInsets.only(top: 10),
         child: Row(children: [
           Expanded(child: Text(_nm(c['names'], cid), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15))),
-          Text('${tr('catLevel')}  ', style: const TextStyle(fontSize: 12)),
-          _pct('categories', cid),
+          if ((_catCount[cid] ?? 0) == 0)
+            noProducts('smmk_empty_cat_$cid')
+          else ...[
+            Text('${tr('catLevel')}  ', style: const TextStyle(fontSize: 12)),
+            _pct('categories', cid),
+          ],
         ]),
       ));
       for (final g in _list(c['groups'])) {
         final gid = '${g['id']}';
-        final rows = groups[gid];
-        if (rows == null) continue;
+        if (_groupFilter.isNotEmpty && gid != _groupFilter) continue;
+        final rows = groups?[gid];
+        final empty = (_groupCount[gid] ?? 0) == 0;
+        if (rows == null && !(showEmpty && empty)) continue;
         children.add(Container(
           color: const Color(0xFFF7F7F7),
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           child: Row(children: [
-            Expanded(child: Text('   ${_nm(g['names'], gid)} (${rows.length})', style: const TextStyle(fontWeight: FontWeight.w700))),
-            Text('${tr('groupLevel')}  ', style: const TextStyle(fontSize: 12)),
-            _pct('groups', gid),
+            Expanded(child: Text('   ${_nm(g['names'], gid)} (${rows?.length ?? 0})', style: const TextStyle(fontWeight: FontWeight.w700))),
+            if (empty)
+              noProducts('smmk_empty_group_$gid')
+            else ...[
+              Text('${tr('groupLevel')}  ', style: const TextStyle(fontSize: 12)),
+              _pct('groups', gid),
+            ],
           ]),
         ));
-        children.addAll(rows.map(_row));
+        if (rows != null) children.addAll(rows.map(_row));
       }
     }
     return Padding(

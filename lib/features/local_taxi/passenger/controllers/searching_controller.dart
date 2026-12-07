@@ -9,11 +9,11 @@ import '../../../../core/service_config_holder.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../models/active_trip.dart';
 import '../../../../models/nearby_driver.dart';
-import '../../../../repositories/driver_repository.dart';
 import '../../../../repositories/local_taxi_block_repository.dart';
 import '../../../../repositories/rides_repository.dart';
 import '../../../../services/location_service.dart';
 import '../../services/local_trip_fare_lock_service.dart';
+import '../../services/nearby_drivers_service.dart';
 
 /// Yo'lovchining "haydovchi qidirish" oqimini boshqaradi (BROADCAST modeli).
 ///
@@ -26,7 +26,6 @@ import '../../services/local_trip_fare_lock_service.dart';
 class SearchingController extends ChangeNotifier {
   SearchingController({
     required RidesRepository ridesRepo,
-    required DriverRepository driverRepo,
     required LocationService locationService,
     required this.from,
     required this.to,
@@ -38,11 +37,12 @@ class SearchingController extends ChangeNotifier {
     this.dropoffLng,
     LocalTaxiBlockRepository? blockRepo,
     LocalTripFareLockService? fareLock,
+    NearbyDriversService? nearbyService,
   })  : _ridesRepo = ridesRepo,
-        _driverRepo = driverRepo,
         _locationService = locationService,
         _blockRepo = blockRepo ?? LocalTaxiBlockRepository(),
-        _fareLock = fareLock ?? LocalTripFareLockService();
+        _fareLock = fareLock ?? LocalTripFareLockService(),
+        _nearby = nearbyService ?? NearbyDriversService();
 
   /// Mavjud qidiruv tripini tiklash (yangi trip yaratilmaydi).
   final String? existingTripId;
@@ -56,10 +56,10 @@ class SearchingController extends ChangeNotifier {
   final double? dropoffLng;
 
   final RidesRepository _ridesRepo;
-  final DriverRepository _driverRepo;
   final LocationService _locationService;
   final LocalTaxiBlockRepository _blockRepo;
   final LocalTripFareLockService _fareLock;
+  final NearbyDriversService _nearby;
 
   final String from;
   final String to;
@@ -100,10 +100,20 @@ class SearchingController extends ChangeNotifier {
   Timer? _timer;
   StreamSubscription<ActiveTrip>? _tripSub;
 
-  /// `drivers` рўйхати қоидада ФАҚАТ админга очиқ (`firestore.rules`: `allow list: if isAdmin()`, 2026-10-06 —
-  /// ҳайдовчилар телефони ва жонли GPS'и рўйхат бўлиб юкланмасин). Оддий йўловчида сўров рад этилади; рад
-  /// этилгач шу қидирувда қайта сўралмайди (аудит M7, 2026-12-07: ҳар қидирувда ~6 та бефойда сўров эди).
-  bool _driversListDenied = false;
+  // ── Атрофдаги ҳайдовчилар (харита) ─────────────────────────────────
+  // `drivers` рўйхати қоидада ФАҚАТ админга очиқ (2026-10-06 — телефон ва жонли GPS). Эга 2026-12-07: харита
+  // сервер callable орқали қайтади ([NearbyDriversService]) — қўпол жой, шаффоф бўлмаган id. Экран кўринаётганда
+  // ҳар ~12 с (сервер `pollAfterSec`) сўралади; илова орқа фонда — тўхтайди. Функция ҳали deploy қилинмаган /
+  // модул ёпиқ — шу қидирувда қайта сўралмайди (эски ҳолат: бўш харита). Вақтинчалик хато кетма-кет
+  // [_maxNearbyFailures] марта бўлса ҳам тўхтайди. Хато фойдаланувчига кўрсатилмайди.
+  static const _maxNearbyFailures = 3;
+  Timer? _nearbyTimer;
+  bool _nearbyForeground = true;
+  bool _nearbyStopped = false;
+  bool _nearbyInFlight = false;
+  bool _nearbyRefreshPending = false;
+  int _nearbyFailures = 0;
+  Duration _nearbyInterval = NearbyDriversService.defaultPollInterval;
 
   /// Тест учун: шу қидирувда ҳайдовчилар рўйхати неча марта сўралди.
   @visibleForTesting
@@ -254,9 +264,8 @@ class SearchingController extends ChangeNotifier {
   }
 
   void _startCycle() {
-    // Ҳайдовчилар рўйхати ҳар ҳалқа (30 с) бошида янгиланади ([_nextCycle]). Аввалги алоҳида 30 с'лик таймер шу
-    // ҳалқа ўтишлари билан бир пайтда ишлаб, ҳар сўровни иккилантирарди (аудит M7).
-    _loadDriversInRadius(currentRadiusKm);
+    // Харита маркерлари: дарҳол, кейин ҳар [_nearbyInterval]; радиус кенгайганда дарҳол ([_nextCycle]).
+    _scheduleNearby(Duration.zero);
     _timer?.cancel();
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (_isDisposed) return;
@@ -283,40 +292,71 @@ class SearchingController extends ChangeNotifier {
         await _ridesRepo.updateSearchRadius(tripId!, currentRadiusKm);
       } catch (_) {}
     }
-    await _loadDriversInRadius(currentRadiusKm);
+    _scheduleNearby(Duration.zero);
   }
 
-  Future<void> _loadDriversInRadius(double radiusKm) async {
-    if (_fromLat == 0 && _fromLng == 0) {
-      if (!_isDisposed) {
-        drivers = const [];
-        notifyListeners();
-      }
+  /// Экран кўринмай қолса (илова орқа фонда) — `false`; қайтса — `true` (дарҳол янгиланади).
+  void setNearbyPollingActive(bool active) {
+    if (_nearbyForeground == active) return;
+    _nearbyForeground = active;
+    if (active) {
+      _scheduleNearby(Duration.zero);
+    } else {
+      _nearbyTimer?.cancel();
+    }
+  }
+
+  void _scheduleNearby(Duration delay) {
+    _nearbyTimer?.cancel();
+    if (_isDisposed ||
+        _isCancelled ||
+        _nearbyStopped ||
+        !_nearbyForeground ||
+        !isSearching) {
       return;
     }
-    if (_driversListDenied || _isDisposed) return;
+    _nearbyTimer = Timer(delay, _loadNearby);
+  }
+
+  Future<void> _loadNearby() async {
+    if (_isDisposed) return;
+    if (_nearbyInFlight) {
+      // Радиус шу пайт кенгайди — жорий сўров тугагач дарҳол янгидан.
+      _nearbyRefreshPending = true;
+      return;
+    }
+    _nearbyRefreshPending = false;
+    if (_fromLat == 0 && _fromLng == 0) {
+      drivers = const [];
+      notifyListeners();
+      return;
+    }
+    _nearbyInFlight = true;
     driversLoads++;
     try {
-      final all = await _driverRepo.getAvailable();
-      final nearby = <NearbyDriver>[];
-      for (final d in all) {
-        final dist = LocationService.distanceKm(
-            _fromLat, _fromLng, d.lat, d.lng);
-        if (dist <= radiusKm) {
-          nearby.add(NearbyDriver(driver: d, distanceKm: dist));
-        }
-      }
-      nearby.sort((a, b) => a.distanceKm.compareTo(b.distanceKm));
-      if (!_isDisposed) {
-        drivers = nearby;
+      final r = await _nearby.fetch(
+        lat: _fromLat,
+        lng: _fromLng,
+        radiusKm: currentRadiusKm,
+      );
+      _nearbyFailures = 0;
+      _nearbyInterval = r.pollAfter;
+      if (!_isDisposed && isSearching) {
+        drivers = r.drivers;
         notifyListeners();
       }
-    } on FirebaseException catch (e) {
-      if (e.code == 'permission-denied') _driversListDenied = true;
-      debugPrint('[LocalTaxiSearch] DRIVERS_LIST_FAILED code=${e.code}');
     } catch (e) {
-      debugPrint('[LocalTaxiSearch] DRIVERS_LIST_FAILED: $e');
+      final code = e is FirebaseException ? e.code : e.runtimeType.toString();
+      if (NearbyDriversService.isPermanentError(e) ||
+          ++_nearbyFailures >= _maxNearbyFailures) {
+        _nearbyStopped = true;
+      }
+      debugPrint('[LocalTaxiSearch] NEARBY_DRIVERS_FAILED code=$code '
+          'stopped=$_nearbyStopped');
+    } finally {
+      _nearbyInFlight = false;
     }
+    _scheduleNearby(_nearbyRefreshPending ? Duration.zero : _nearbyInterval);
   }
 
   // ── Trip kuzatuvchisidan kelgan yangiliklar ─────────────────────────
@@ -325,6 +365,7 @@ class SearchingController extends ChangeNotifier {
 
     if (trip.isCancelled || trip.status == 'expired') {
       _timer?.cancel();
+      _nearbyTimer?.cancel();
       isSearching = false;
       errorMessage = 'local_search_ended_cancelled';
       notifyListeners();
@@ -336,6 +377,7 @@ class SearchingController extends ChangeNotifier {
       _handedOffToActiveTrip = true;
       _isCancelled = true;
       _timer?.cancel();
+      _nearbyTimer?.cancel();
       _tripSub?.cancel();
       notifyListeners();
     }
@@ -343,6 +385,7 @@ class SearchingController extends ChangeNotifier {
 
   void _noDriversFound() {
     _timer?.cancel();
+    _nearbyTimer?.cancel();
     isSearching = false;
     notifyListeners();
     // Trip "expired" sifatida bekor qilish.
@@ -370,6 +413,7 @@ class SearchingController extends ChangeNotifier {
     if (_isCancelled) return true;
     _isCancelled = true;
     _timer?.cancel();
+    _nearbyTimer?.cancel();
     _tripSub?.cancel();
     final id = tripId;
     if (id == null) return true;
@@ -406,6 +450,7 @@ class SearchingController extends ChangeNotifier {
   void dispose() {
     _isDisposed = true;
     _timer?.cancel();
+    _nearbyTimer?.cancel();
     _tripSub?.cancel();
     if (!_handedOffToActiveTrip) {
       _cancelTripSilently();

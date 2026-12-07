@@ -121,6 +121,21 @@ class FakeSupermarketApi implements SupermarketApi {
     return (taxonomy: tx, offers: catalogOffers ?? await loadOffers(tx));
   }
 
+  /// Каталог «ўзгариш белгиси» (эга 2026-12-07): сукут `null` — ҳужжат йўқ (вақт қоидаси, эски тестлар ўзгармайди).
+  int? catalogVersion;
+
+  /// Белгини ўқишлар сони; [catalogVersionError] — ўқиш хатоси (масалан, тармоқ йўқ).
+  int versionReads = 0;
+  Object? catalogVersionError;
+
+  @override
+  Future<int?> loadCatalogVersion() async {
+    versionReads++;
+    final e = catalogVersionError;
+    if (e != null) throw e;
+    return catalogVersion;
+  }
+
   /// Расмийлаштиришдан олдинги қайта ўқиш (эга 2026-12-03): тест бермаса — бўш (ўзгариш йўқ).
   List<SmOffer> freshOffers = const [];
 

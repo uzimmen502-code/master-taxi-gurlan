@@ -62,9 +62,13 @@ class SupermarketController extends ChangeNotifier {
   /// Охирги муваффақиятли юклаш вақти (эга 2026-12-03 «тузат»: нарх ва қолдиқ эскирмасин).
   DateTime? loadedAt;
 
-  /// Экранга қайтганда шундан эски бўлса — САВАТ таклифлари (нарх/қолдиқ) қайта ўқилади; бутун каталог эса
-  /// [SmCatalogCache.freshFor] дан эски бўлгандагина (аудит H2, 2026-12-07; 37-банд, ўқишлар сони).
+  /// Белгисиз (захира) режимда: экранга қайтганда шундан эски бўлса — САВАТ таклифлари (нарх/қолдиқ) қайта ўқилади;
+  /// бутун каталог эса [SmCatalogCache.freshFor] дан эски бўлгандагина (аудит H2, 2026-12-07; 37-банд, ўқишлар сони).
+  /// Белги бор бўлса (эга 2026-12-07, вариант A) — каталог (сават таклифлари ҳам) белги ўзгарганда қайта юкланади.
   static const staleAfter = Duration(minutes: 2);
+
+  /// Экрандаги каталог нусхаси (кешдаги билан бир хил бўлса — қайта чизилмайди).
+  SmCatalogData? _shown;
 
   /// Охирги сават янгиланиши (сават таклифлари [staleAfter] да бир марта).
   DateTime? _cartRefreshedAt;
@@ -97,8 +101,10 @@ class SupermarketController extends ChangeNotifier {
         access = await accessF;
       }
       _setCatalog(c.data.taxonomy, c.data.offers);
+      _shown = c.data;
       loadedAt = c.at;
-      refreshAfter = hit != null && !SmCatalogCache.isFresh(hit.at);
+      // Кешдан чизилди — белги (1 ўқиш) орқа фонда текширилади (эга 2026-12-07, вариант A).
+      refreshAfter = hit != null;
     } catch (e) {
       debugPrint('[Supermarket] SUPERMARKET_LOAD_FAILED: $e');
       loadErrorKey = e is SmCallError ? e.key : 'sm_err_load';
@@ -107,12 +113,7 @@ class SupermarketController extends ChangeNotifier {
       _notify();
     }
     // Кутилмайди: `load()`ни кутаётган экран (масалан, кейинги экранга ўтиш) орқа фондаги янгиланишни кутиб қолмасин.
-    if (refreshAfter) {
-      unawaited(_refreshCatalogQuietly());
-    } else if (hit != null) {
-      // Каталог кешдан ва ҳали янги (аудит H2) — фақат сават нарх/қолдиғи, керак бўлса.
-      unawaited(_refreshCartIfDue());
-    }
+    if (refreshAfter) unawaited(_revalidateQuietly());
     if (accessLater != null && staleAccess != null) unawaited(_applyAccessLater(accessLater, painted: staleAccess));
   }
 
@@ -140,14 +141,23 @@ class SupermarketController extends ChangeNotifier {
     _notify();
   }
 
-  /// Эскирган кешдан очилгандан кейин: каталог жимгина қайта ўқилади (скелетсиз). Хато — кўрсатилгани қолади.
-  Future<void> _refreshCatalogQuietly() async {
+  /// Кешдан чизилгандан / экранга қайтгандан кейин (эга 2026-12-07, вариант A): [SmCatalogCache.get] белгини ўқийди —
+  /// ўзгарган бўлса (ёки белгисиз ва [SmCatalogCache.freshFor] ўтган) каталог жимгина қайта ўқилади (скелетсиз);
+  /// ўзгармаган бўлса — ҳеч нарса (белгисиз режимда — аввалгидек фақат сават таклифлари, керак бўлса).
+  /// Хато — кўрсатилгани қолади.
+  Future<void> _revalidateQuietly() async {
     try {
-      final c = await SmCatalogCache.get(api, force: true);
+      final c = await SmCatalogCache.get(api);
       if (_disposed) return;
-      _setCatalog(c.data.taxonomy, c.data.offers);
-      loadedAt = c.at;
-      _notify();
+      if (!identical(c.data, _shown)) {
+        _setCatalog(c.data.taxonomy, c.data.offers);
+        _shown = c.data;
+        loadedAt = c.at;
+        _notify();
+        return;
+      }
+      if (c.version != null) loadedAt = c.at;
+      await _refreshCartIfDue();
     } catch (e) {
       debugPrint('[Supermarket] SM_CATALOG_REFRESH_FAILED: $e');
     }
@@ -168,17 +178,16 @@ class SupermarketController extends ChangeNotifier {
   /// Пастга тортиб янгилаш (эга 2026-12-03): каталог + рухсат қайта ўқилади. Хато — эски маълумот қолади.
   Future<void> refresh() => load(forceAccess: true);
 
-  /// Экранга қайтганда (аудит H2, 2026-12-07): каталог [SmCatalogCache.freshFor] дан эски бўлса — жимгина қайта
-  /// юклаш (аввалгидек); акс ҳолда [staleAfter] дан кейин фақат сават таклифлари (аввал шу ҳолда ҳам бутун каталог).
+  /// Экранга қайтганда (эга 2026-12-07, вариант A): белги текширилади (1 ўқиш) — ўзгарган бўлса каталог жимгина қайта
+  /// юкланади, ўзгармаган бўлса ҳеч нарса. Белги йўқ/ўқилмади — аввалги қоида (аудит H2): [SmCatalogCache.freshFor] дан
+  /// эски — қайта юклаш, акс ҳолда [staleAfter] дан кейин фақат сават таклифлари.
   Future<void> refreshIfStale() async {
     if (loading) return;
-    final at = loadedAt;
-    final now = DateTime.now();
-    if (at == null || !SmCatalogCache.isFresh(at, now: now)) {
+    if (loadedAt == null) {
       await load();
       return;
     }
-    await _refreshCartIfDue(now: now);
+    await _revalidateQuietly();
   }
 
   /// Расмийлаштиришдан олдин (эга 2026-12-03): сават таклифларининг ЖОРИЙ нарх/қолдиғи (фақат шу ҳужжатлар).

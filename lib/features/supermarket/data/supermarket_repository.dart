@@ -45,6 +45,10 @@ abstract class SupermarketApi {
   /// Таксономия ва таклифлар БИРГА — иккала сўров параллел (эга 2026-12-04 «экранлар тезроқ очилсин»; аввал кетма-кет).
   Future<SmCatalogData> loadCatalog();
 
+  /// Каталог «ўзгариш белгиси» (эга 2026-12-07, вариант A): `settings/sm_catalog_version.version` — битта ҳужжат.
+  /// Ҳужжат йўқ ёки рақам нотўғри — `null` (чақирувчи вақт қоидасига қайтади). Тармоқ хатоси — ташланади.
+  Future<int?> loadCatalogVersion();
+
   /// Фақат шу таклифлар (саватни расмийлаштиришдан олдин жорий нарх/қолдиқ, эга 2026-12-03) — бутун каталог эмас.
   Future<List<SmOffer>> loadOffersByIds(List<String> ids, SmTaxonomy taxonomy);
   /// [districtId] берилса — шу туман учун (расмийлаштириш); йўқ — профиль тумани (бош саҳифа).
@@ -88,6 +92,10 @@ class FirebaseSupermarketApi implements SupermarketApi {
 
   @override
   Future<List<SmOffer>> loadOffers(SmTaxonomy taxonomy) async => _offersOf(await _offersQuery.get(), taxonomy);
+
+  @override
+  Future<int?> loadCatalogVersion() async =>
+      smCatalogVersionOf((await _db.collection('settings').doc('sm_catalog_version').get()).data());
 
   @override
   Future<SmCatalogData> loadCatalog() async {
@@ -208,29 +216,55 @@ class SupermarketAccessCache {
 /// Таксономия + таклифлар.
 typedef SmCatalogData = ({SmTaxonomy taxonomy, List<SmOffer> offers});
 
+/// Кешдаги каталог: [at] — охирги марта сервер билан тасдиқланган вақт (юклаш ёки белги мос келди);
+/// [fetched] — каталог серверда ҲАҚИҚАТАН ўқилган вақт ([SmCatalogCache.maxAge] захираси учун);
+/// [version] — шу каталог юкланишидан ОЛДИН ўқилган белги (`null` — белгисиз, вақт қоидаси).
+typedef SmCatalogEntry = ({SmCatalogData data, DateTime at, DateTime fetched, int? version});
+
+/// `settings/sm_catalog_version` маълумотидан белги: мусбат бутун сон, акс ҳолда `null` (эга 2026-12-07).
+int? smCatalogVersionOf(Map<String, dynamic>? m) {
+  final v = m?['version'];
+  if (v is num && v > 0 && v == v.truncateToDouble()) return v.toInt();
+  return null;
+}
+
 /// Каталог кеши экранлар орасида (эга 2026-12-04 «супермаркет экранлари тезроқ очилсин»): аввал ҳар экран ўз
 /// контроллери билан 2000 тагача таклифни қайта ўқирди. Кеш API нусхаси бўйича (иловада [FirebaseSupermarketApi.shared];
 /// тестда ҳар сохта API — ўз кеши). Нарх/қолдиқ расмийлаштиришдан олдин барибир қайта ўқилади (refreshCartOffers) ва
 /// сервер буюртмада текширади — эскироқ каталог кўрсатилиши пулга таъсир қилмайди.
+///
+/// «Ўзгариш белгиси» (эга 2026-12-07, вариант A): ҳар [get] аввал битта ҳужжатни ўқийди
+/// (`settings/sm_catalog_version`, сервер trigger'и ҳамкор/админ ўзгаришида оширади). Белги кешдагиси билан бир хил —
+/// каталог қайта ЎҚИЛМАЙДИ (очилишда 1 ўқиш); фарқ қилса — қайта юкланади. Белги АВВАЛ, каталог КЕЙИН ўқилади: орада
+/// ўзгариш бўлса, кейинги текширувда рақам албатта фарқ қилади (сервер шарти, functions/sm_catalog_version.js).
+/// Белги йўқ / ўқилмади — аввалги вақт қоидаси ([freshFor]). Эски APK бу ҳужжатни ўқимайди — улар учун ўзгариш йўқ.
 class SmCatalogCache {
   SmCatalogCache._();
 
-  /// Шундан янги — БУТУН каталог (2000 тагача ҳужжат) қайта ўқилмайди. Аудит H2 (2026-12-07): аввал 2 дақиқа эди —
-  /// СМ экранига ҳар қайтишда 2 дақиқадан кейин бутун каталог қайта ўқиларди. Энди 10 дақиқа; оралиқда
-  /// ([SupermarketController.staleAfter] дан кейин) фақат САВАТ таклифлари янгиланади
-  /// ([SupermarketController.refreshCartOffers], ≤ 60 ҳужжат), расмийлаштиришдан олдин ҳам — пулга таъсир йўқ.
+  /// ЗАХИРА (белги йўқ ёки ўқилмаганда): шундан янги — БУТУН каталог (2000 тагача ҳужжат) қайта ўқилмайди.
+  /// Аудит H2 (2026-12-07): аввал 2 дақиқа эди. Оралиқда ([SupermarketController.staleAfter] дан кейин) фақат САВАТ
+  /// таклифлари янгиланади ([SupermarketController.refreshCartOffers], ≤ 60 ҳужжат), расмийлаштиришдан олдин ҳам.
   static const freshFor = Duration(minutes: 10);
 
-  /// Шундан эски каталог экранни дарҳол очиш учун ҳам ишлатилмайди (скелет + тўлиқ юклаш).
+  /// Шундан эски (охирги тасдиқдан) каталог экранни дарҳол очиш учун ҳам ишлатилмайди (скелет + тўлиқ юклаш).
   static const maxStale = Duration(minutes: 30);
 
+  /// Охирги захира (PROPOSED, 2026-12-07): белги бир хил бўлса ҳам каталог шундан эски бўлса (сервердан ўқилганидан
+  /// бери) — қайта юкланади. Сабаб: белгини ошириш хато билан тугаса (trigger log'и SM_CATALOG_VERSION_BUMP_FAILED),
+  /// узоқ очиқ турган сессия (веб вкладка) эски каталогда абадий қолмасин. Аввалги 10 дақиқа қоидасидан 6 баравар кам.
+  static const maxAge = Duration(minutes: 60);
+
+  /// Белги жавоби шундан кечикса — «ўқилмади» (вақт қоидаси), экран кутиб қолмасин.
+  static const markTimeout = Duration(seconds: 5);
+
   static SupermarketApi? _owner;
-  static ({SmCatalogData data, DateTime at})? _value;
+  static SmCatalogEntry? _value;
   static SupermarketApi? _inflightOwner;
-  static Future<({SmCatalogData data, DateTime at})>? _inflight;
+  static Future<SmCatalogEntry>? _inflight;
+  static bool _inflightForce = false;
 
   /// [api] учун [maxStale] дан янги каталог (бўлмаса — null). Тармоққа чиқмайди.
-  static ({SmCatalogData data, DateTime at})? peek(SupermarketApi api, {DateTime? now}) {
+  static SmCatalogEntry? peek(SupermarketApi api, {DateTime? now}) {
     final v = _value;
     if (v == null || !identical(_owner, api)) return null;
     return (now ?? DateTime.now()).difference(v.at) < maxStale ? v : null;
@@ -238,17 +272,49 @@ class SmCatalogCache {
 
   static bool isFresh(DateTime at, {DateTime? now}) => (now ?? DateTime.now()).difference(at) < freshFor;
 
-  /// Янги бўлса — кешдан; акс ҳолда (ёки [force]) — серверда (бир вақтдаги чақирувлар битта сўровга бирлашади).
-  /// Хато — ташланади (чақирувчи эски маълумотни сақлайди).
-  static Future<({SmCatalogData data, DateTime at})> get(SupermarketApi api, {bool force = false}) {
-    final v = _value;
-    if (!force && v != null && identical(_owner, api) && isFresh(v.at)) return Future.value(v);
-    if (_inflight != null && identical(_inflightOwner, api)) return _inflight!;
+  /// Белги (1 ҳужжат). Йўқ / хато / [markTimeout] — `null`.
+  static Future<int?> _readMark(SupermarketApi api) async {
+    try {
+      return await api.loadCatalogVersion().timeout(markTimeout);
+    } catch (e) {
+      debugPrint('[Supermarket] SM_CATALOG_VERSION_READ_FAILED: $e');
+      return null;
+    }
+  }
+
+  /// Аввал белги; кеш бор ва белги кешдагиси билан бир хил (ёки белгисиз, лекин [freshFor] ичида) — кешдан;
+  /// акс ҳолда (ёки [force] — пастга тортиб янгилаш) — каталог серверда. Бир вақтдаги чақирувлар битта сўровга
+  /// бирлашади. Каталог хатоси — ташланади (чақирувчи эски маълумотни сақлайди).
+  static Future<SmCatalogEntry> get(SupermarketApi api, {bool force = false}) {
+    final running = _inflight;
+    if (running != null && identical(_inflightOwner, api)) {
+      // Пастга тортиб янгилаш кешдан жавоб берадиган текширувга қўшилиб кетмасин — у тугагач, тўлиқ юклаш.
+      if (!force || _inflightForce) return running;
+      return running.then((_) => get(api, force: true), onError: (Object _) => get(api, force: true));
+    }
     _inflightOwner = api;
+    _inflightForce = force;
     final f = _inflight = () async {
       try {
+        final v = _value;
+        final cached = v != null && identical(_owner, api) ? v : null;
+        final mark = await _readMark(api);
+        final now = DateTime.now();
+        if (!force && cached != null && now.difference(cached.fetched) < maxAge) {
+          final known = cached.version;
+          if (mark != null && known != null) {
+            if (mark == known) {
+              final out = (data: cached.data, at: now, fetched: cached.fetched, version: known);
+              _value = out;
+              return out;
+            }
+          } else if (mark == null && isFresh(cached.at, now: now)) {
+            return cached;
+          }
+        }
         final data = await api.loadCatalog();
-        final out = (data: data, at: DateTime.now());
+        final at = DateTime.now();
+        final out = (data: data, at: at, fetched: at, version: mark);
         _owner = api;
         _value = out;
         return out;
@@ -271,9 +337,9 @@ class SmCatalogCache {
   }
 
   @visibleForTesting
-  static void setAtForTest(DateTime at) {
+  static void setAtForTest(DateTime at, {DateTime? fetched}) {
     final v = _value;
-    if (v != null) _value = (data: v.data, at: at);
+    if (v != null) _value = (data: v.data, at: at, fetched: fetched ?? v.fetched, version: v.version);
   }
 }
 

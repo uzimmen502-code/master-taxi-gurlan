@@ -20,7 +20,7 @@ const CFG_TTL_MS = 30 * 1000;
 const MESSAGES = Object.freeze({
   APP_CHECK_REQUIRED: {
     uz_Cyrl: 'Илова текширувдан ўтмади. AVA иловасини Google Play\'дан ўрнатинг ёки янгиланг.',
-    uz_Latn: 'Ilova tekshiruvdan ötmadi. AVA ilovasini Google Play\'dan örnating yoki yangilang.',
+    uz_Latn: 'Ilova tekşiruvdan ötmadi. AVA ilovasini Google Play\'dan örnating yoki yangilang.',
     ru: 'Приложение не прошло проверку. Установите или обновите AVA из Google Play.',
   },
 });

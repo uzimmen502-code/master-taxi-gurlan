@@ -245,4 +245,4 @@ function createContentSteps({ db, admin, deleteStoragePrefix }) {
   return { STEPS };
 }
 
-module.exports = { createContentSteps };
+module.exports = { createContentSteps, TUTOR_PII_FIELDS };

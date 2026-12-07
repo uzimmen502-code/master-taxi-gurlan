@@ -20,7 +20,8 @@
  *     Таҳрир + тасдиқ бир ёзувда (статус ўзгаради, moderatedAt янгиланади) — триггер уни эга таҳрири деб олмайди.
  *     Аудитда `edits: [{field, before, after}]` (сатрлар 300 белгигача).
  *   - `renewMarketListing` — эга: `expired → pending` (ads: муддати ўзи тугаган `inactive` → `pending`).
- *   - `marketListingsExpirySweep` (ҳар соат :10) — `active` + `expiresAt <= now` → `expired`.
+ *   - `marketListingsExpirySweep` (ҳар соат :10) — `active` + `expiresAt <= now` → `expired`; кейин Аралаш эълони
+ *     3 ой қайта очилмаса — расмлари ўчади (эга 2026-12-07, expired_photo_purge.js; янгилаш — `PHOTOS_REQUIRED`).
  *   - `marketListingsExpiryWarning` (ҳар куни 10:00) — 24 соат ичида тугайдиганларга огоҳлантириш.
  *
  * МУҲИМ — эски (жонли) функциялар билан мослик (INFERRED/CONFIRMED коддан, 2026-11-15):
@@ -42,6 +43,22 @@ const marketAdRetired = require('./market_ad_retired');
 const moderationModes = require('./moderation_modes');
 const realtyGuards = require('./realty_guards');
 const { freeLimitFrom } = require('./realty_settings');
+const photoPurge = require('./expired_photo_purge');
+const shopPurge = require('./shop_item_purge');
+
+/**
+ * Расмлари 3 ойдан кейин ўчирилган эълон (эга 2026-12-07) расмсиз янгиланмайди — `PHOTOS_REQUIRED` (3 тил).
+ * Соф: расмлари тозаланган ва ҳали янги расм қўшилмаган (`photoUrls`/`photoUrl`; ads — `imageUrls`).
+ */
+const PHOTOS_REQUIRED_MESSAGES = Object.freeze({
+  uz_Cyrl: 'Эълон суратлари 3 ой ўтгани учун ўчирилган. Янгилаш учун суратларни қайта қўшинг.',
+  uz_Latn: "E'lon suratlari 3 oy ötgani uçun öçirilgan. Yangilaş uçun suratlarni qayta qöşing.",
+  ru: 'Фото объявления удалены, так как прошло 3 месяца. Чтобы продлить, добавьте фото заново.',
+});
+function needsPhotosToReopen(collection, d) {
+  const x = d || {};
+  return x[photoPurge.PURGED] != null && photoPurge.photoUrlsOf(collection, x).length === 0;
+}
 
 const MODULE = 'market_moderation';
 const ADMIN_ROLES = Object.freeze(['admin', 'superadmin']);
@@ -161,6 +178,9 @@ function planShopItemWrite(before, after, nowMs) {
     if (!digitsOf(after.ownerPhone)) return null;
     return nextStatusOnCreate(after) ? { kind: 'create_pending' } : null;
   }
+  // Расмлари 3 ойдан кейин ўчирилган эълон (эга 2026-12-07): расмсиз таҳрир уни қайта очмайди (expired қолади);
+  // сервернинг ўз тозалаш ёзуви ҳам шу ерда тўхтайди. Расм қўшилгач — одатдаги қайта юбориш.
+  if (after.status === 'expired' && needsPhotosToReopen('tv_shop_items', after)) return null;
   if (before.status === after.status
       && EDIT_RESUBMIT_STATUSES.includes(after.status)
       && contentChanged(before, after)
@@ -275,12 +295,14 @@ function buildModerationPatch(collection, decision, { cur, actor, reason, nowMs,
  * Муддат супуриш режаси (тоза): `{ patch, notify }`. `expiresAt <= cutoff` бўлган ҲАР ҳужжат учун патч
  * қайтарилади (aks holda sahifalash to'xtab qolardi): `active` → `expired`; бошқалари — фақат `expiresAt` олинади.
  */
-function planExpiry(collection, data, fv) {
+function planExpiry(collection, data, fv, nowMs = Date.now()) {
   const d = data || {};
   const keep = { expiresAt: fv.del(), expiresAtPrev: d.expiresAt == null ? null : d.expiresAt };
   if (d.status === 'active') {
     const patch = { ...keep, status: 'expired', expiredAt: fv.ts() };
     if (collection === 'realty_listings') patch.updatedAt = fv.ts();
+    // Аралаш эълони (эга 2026-12-07): 3 ой ичида қайта очилмаса расмлари ўчади — муддат шу ерда (expired_photo_purge.js).
+    if (photoPurge.photoPurgeEligible(collection, d)) patch[photoPurge.DUE] = fv.at(photoPurge.dueAtMs(nowMs));
     return { patch, notify: true };
   }
   return { patch: keep, notify: false };
@@ -747,6 +769,10 @@ function attachMarketModeration(exportsObj, deps) {
         ? (cur.status === 'inactive' && !!cur.autoExpiredAt && cur.adminRejected !== true)
         : cur.status === 'expired';
       if (!renewable) throw fail('failed-precondition', 'LISTING_NOT_EXPIRED', { status: String(cur.status || '') });
+      // 3 ойдан кейин расмлари ўчирилган эълон (эга 2026-12-07) — аввал расм қўшилади (эга таҳрири орқали).
+      if (needsPhotosToReopen(collection, cur)) {
+        throw fail('failed-precondition', 'PHOTOS_REQUIRED', { messages: { ...PHOTOS_REQUIRED_MESSAGES } });
+      }
       if (collection === 'realty_listings') await assertRealtySlotFree(t, cur, id, uid);
       const patch = collection === 'ads'
         // ads: `onAdUpdate` (`inactive → pending`) кутиш муддатини ўзи ёзади.
@@ -816,11 +842,23 @@ function attachMarketModeration(exportsObj, deps) {
     return stats;
   }
 
+  // Аралаш эълони расмлари 3 ойдан кейин (эга 2026-12-07; expired_photo_purge.js). Тестда `deps.deleteStorageObject`.
+  const expiredPhotos = photoPurge.createExpiredPhotoPurge({
+    db, admin, canon: deps.canonicalUid, buckets: shopPurge.projectBuckets(admin),
+    deleteObject: deps.deleteStorageObject || shopPurge.realDeleteObject(admin),
+  });
+
   async function runExpirySweep(nowMs = Date.now()) {
     const out = {};
     out.tv_shop_items = await sweepCollection('tv_shop_items', nowMs);
     // realty: эски `realtyExpirySweep` (00:20) ўчирмасин — 15 дақиқа олдиндан.
     out.realty_listings = await sweepCollection('realty_listings', nowMs + REALTY_DELETE_GUARD_MS);
+    // Расм тозалаш — муддат супуришидан КЕЙИН ва алоҳида: хатоси муддат ўтказишни тўхтатмайди.
+    try {
+      out.photoPurge = await expiredPhotos.runPhotoPurgeSweep();
+    } catch (e) {
+      log({ action: 'marketListingsExpirySweep', result: 'error', errorCode: 'PHOTO_PURGE_SWEEP_FAILED', error: String(e.message || e) });
+    }
     return out;
   }
 
@@ -915,6 +953,8 @@ module.exports = {
   EDIT_COLLECTIONS,
   APPROVE_FROM,
   planExpiry,
+  needsPhotosToReopen,
+  PHOTOS_REQUIRED_MESSAGES,
   needsExpiryWarning,
   renderMessage,
   samePhone,

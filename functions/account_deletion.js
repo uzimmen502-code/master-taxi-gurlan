@@ -266,7 +266,9 @@ function createAccountDeletion(deps) {
     return n;
   }
 
-  const contentSteps = createContentSteps({ db, admin, deleteStoragePrefix: deps.deleteStoragePrefix }).STEPS;
+  const contentSteps = createContentSteps({
+    db, admin, deleteStoragePrefix: deps.deleteStoragePrefix, deleteStoragePath: deps.deleteStoragePath,
+  }).STEPS;
 
   const STEPS = [
     {

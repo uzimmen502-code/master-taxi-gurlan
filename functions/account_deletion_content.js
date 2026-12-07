@@ -12,14 +12,19 @@
  * trips.acceptedDriver{Name,Phone,Car,Plate} (ҳайдовчи); restaurant_bookings.userName;
  * wallet_topup/withdraw_requests.telegram*; wallet_withdraw_requests.payoutCard*.
  * Молиявий калитлар (userPhone/uid) ЎЗГАРМАЙДИ — 3 йил сақланади (web/delete-account.html).
+ * Истисно — хизмат буюртмалари (эга 2026-12-07, `redact_service_orders`): гилам/сут/мой ёзувларидан телефон ҳам
+ * олинади (web/delete-account.html: «телефон боғлиқлиги олиб ташланган ҳолда»); summa/ҳолат/сана/курьер — қолади.
  *
  * ЎЧИРИЛМАЙДИ (UNKNOWN/кейинга): comments/likes/ratings (муаллиф бўйича индекс йўқ), relative_phone_watchers,
- * notifications, admin_news (шахсий хабарлар), давралар ва шажара (эга: кейинга), topup_receipts (молиявий далил),
- * logistics/* (escrow далили), restaurants/* (эга блокланади).
+ * notifications, admin_news (шахсий хабарлар), давра постлари/чати ва шажара (эга: кейинга; давра АЛБОМИДАГИ ўз
+ * суратлари — ўчади, эга 2026-12-07), topup_receipts (молиявий далил), logistics/* (escrow далили),
+ * restaurants/* (эга блокланади).
  */
 'use strict';
 
 const { MARK } = require('./account_deletion_hide');
+const { ACTIVE } = require('./account_deletion_core');
+const { circleAlbumLocation, deleteOwnAlbumPhoto } = require('./circle_album');
 
 const PAGE = 400;
 const uniq = (arr) => [...new Set(arr.filter((x) => typeof x === 'string' && x !== ''))];
@@ -27,9 +32,37 @@ const uniq = (arr) => [...new Set(arr.filter((x) => typeof x === 'string' && x !
 const TUTOR_PII_FIELDS = Object.freeze(['fullName', 'photoUrl', 'centerName', 'telegram', 'phone', 'certificates',
   'tg', 'tgNextCheckAt']);
 
-function createContentSteps({ db, admin, deleteStoragePrefix }) {
+/**
+ * Хизмат буюртмалари — шахсий майдонлар (эга 2026-12-07: «фойдаланувчи умуман аккаунтини ўчирса майли ўчирилсин»).
+ * Майдонлар коддан: `placeCarpetWashOrder`/`placeAgroPickupOrder` (index.js: customerPhone = телефон, customerId = users
+ * ҳужжат ID = телефон, customerName, pickupAddress, note, pickupLat/Lng) ва `oil_change_repository.dart createBooking`
+ * (uid = телефон, phone, name, vehicleLabel — давлат рақами билан). Қолади: summa (finalPrice/priceFrom), ҳолат, саналар,
+ * курьер (pickup/returnCourierId, тўлов майдонлари — courier_task_payout), ҳудуд (regionId/districtId), миқдорлар.
+ * `keys` — қидириш майдони ва identity тўплами (`forms` — телефон шакллари, `ids` — рақамли ID'лар).
+ * `active` — фаол ҳолатлар (account_deletion_core ACTIVE, ягона манба): ўчириш блоклайди; бу ерда яна текширилади.
+ */
+const SERVICE_ORDER_PII = Object.freeze([
+  {
+    col: 'carpet_wash_orders', active: ACTIVE.carpet,
+    keys: [['customerPhone', 'forms'], ['customerId', 'ids']],
+    fields: ['customerPhone', 'customerId', 'customerName', 'pickupAddress', 'note', 'pickupLat', 'pickupLng'],
+  },
+  {
+    col: 'agro_pickup_orders', active: ACTIVE.agro,
+    keys: [['customerPhone', 'forms'], ['customerId', 'ids']],
+    fields: ['customerPhone', 'customerId', 'customerName', 'pickupAddress', 'note', 'pickupLat', 'pickupLng'],
+  },
+  {
+    col: 'oil_change_bookings', active: ACTIVE.oilBooking,
+    keys: [['uid', 'ids']],
+    fields: ['uid', 'phone', 'name', 'vehicleLabel'],
+  },
+]);
+
+function createContentSteps({ db, admin, deleteStoragePrefix, deleteStoragePath }) {
   const FV = admin.firestore.FieldValue;
   const storagePrefix = deleteStoragePrefix || (async () => {});
+  const storagePath = deleteStoragePath || (async () => {});
 
   /** `field == value` бўйича саҳифалаб (ҳужжат ID тартибида, startAfter курсор) `fn(docSnap)` чақиради. */
   async function eachDoc(col, field, value, fn) {
@@ -240,9 +273,75 @@ function createContentSteps({ db, admin, deleteStoragePrefix }) {
         return c;
       },
     },
+    {
+      name: 'redact_service_orders',
+      /**
+       * Гилам / сут / мой буюртмалари (эга 2026-12-07): буюртма ЁЗУВИ қолади (ҳисоб-китоб, курьер тўлови), шахсий
+       * майдонлар — телефон (калит ҳам), исм, манзил, харитадаги нуқта, изоҳ, машина рақами — олинади, `piiRedactedAt`.
+       * Фаол буюртма тегилмайди (`skippedActive`; блокловчи текширувдан кейин янги буюртма тушган бўлса).
+       * Идемпотент: калит майдони олингач ёзув қайта топилмайди — иккинчи юриш 0.
+       */
+      async run({ identity }) {
+        const c = { carpet: 0, agro: 0, oil: 0, skippedActive: 0 };
+        const label = { carpet_wash_orders: 'carpet', agro_pickup_orders: 'agro', oil_change_bookings: 'oil' };
+        const skipped = new Set(); // бир ёзув икки калит бўйича топилиши мумкин — бир марта санаймиз
+        for (const spec of SERVICE_ORDER_PII) {
+          const patch = { piiRedactedAt: FV.serverTimestamp() };
+          for (const f of spec.fields) patch[f] = FV.delete();
+          for (const [field, set] of spec.keys) {
+            for (const v of uniq(identity[set] || [])) {
+              await eachDoc(spec.col, field, v, async (d) => {
+                const x = d.data() || {};
+                if (spec.active.includes(String(x.status == null ? '' : x.status))) {
+                  skipped.add(d.ref.path);
+                  return;
+                }
+                if (!spec.fields.some((f) => f in x)) return;
+                await d.ref.update(patch);
+                c[label[spec.col]] += 1;
+              });
+            }
+          }
+        }
+        c.skippedActive = skipped.size;
+        return c;
+      },
+    },
+    {
+      name: 'delete_circle_album_photos',
+      /**
+       * Давра албоми (эга 2026-12-07 «ҳа»): ўчираётган фойдаланувчининг ЎЗИ юклаган суратлари (Storage файли + ёзув)
+       * барча давраларда (чиққанларида ҳам). Бошқа аъзолар суратлари ва давранинг ўзи тегилмайди. Файл йўли фақат шу
+       * давра албоми ва бошқа ёзув ишлатмаётган бўлса ўчади (circle_album.js). Идемпотент: ёзув ўчгач қайта топилмайди.
+       */
+      async run({ identity }) {
+        const c = { photos: 0, files: 0, filesKept: 0, skipped: 0 };
+        for (const v of uniq(identity.ids)) {
+          let last = null;
+          // eslint-disable-next-line no-constant-condition
+          while (true) {
+            let q = db.collectionGroup('album').where('uploaderId', '==', v).limit(PAGE);
+            if (last) q = q.startAfter(last);
+            const snap = await q.get();
+            if (snap.empty) break;
+            for (const d of snap.docs) {
+              const loc = circleAlbumLocation(d.ref);
+              if (!loc) { c.skipped += 1; continue; }
+              const r = await deleteOwnAlbumPhoto({ db, deleteObject: storagePath }, d.ref, d.data() || {}, loc.circleId);
+              c.photos += 1;
+              if (r.file === 'deleted') c.files += 1;
+              if (r.file === 'kept_shared') c.filesKept += 1;
+            }
+            last = snap.docs[snap.docs.length - 1];
+            if (snap.size < PAGE) break;
+          }
+        }
+        return c;
+      },
+    },
   ];
 
   return { STEPS };
 }
 
-module.exports = { createContentSteps, TUTOR_PII_FIELDS };
+module.exports = { createContentSteps, TUTOR_PII_FIELDS, SERVICE_ORDER_PII };

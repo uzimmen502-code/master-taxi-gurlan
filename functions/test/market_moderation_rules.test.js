@@ -92,6 +92,28 @@ async function main() {
     await assertSucceeds(as(ADMIN).collection('tv_shop_items').doc('s_adm').update({ status: 'active', expiresAt: Timestamp.fromMillis(Date.now() + 1e9) }));
   });
 
+  // ── Аралаш эълони расмлари 3 ойдан кейин (эга 2026-12-07): тозалаш майдонлари фақат сервер ──
+  const PURGE_KEYS = ['photoPurgeDueAt', 'photosPurgedAt', 'photoPurgePaths', 'photoPurgeCount'];
+  const purgeValue = (k) => (/At$/.test(k) ? Timestamp.fromMillis(Date.now() + 86400000) : k === 'photoPurgePaths' ? [] : 1);
+  await check('P1 тозалаш майдонлари билан яратиш — рад (ҳар бири)', async () => {
+    for (const k of PURGE_KEYS) await assertFails(items().doc(`c_pg_${k}`).set(item({ [k]: purgeValue(k) })));
+  });
+  await check('P2 эга тозалаш майдонларини ёза/ўчира олмайди (муддатни олиб ташлаб тозалашдан қочиш ҳам) — рад', async () => {
+    const { deleteField } = require('firebase/firestore');
+    await seed((db) => db.collection('tv_shop_items').doc('s_pg').set(item({
+      status: 'expired', photoPurgeDueAt: Timestamp.fromMillis(Date.now() + 1e9),
+    })));
+    for (const k of PURGE_KEYS) await assertFails(items().doc('s_pg').update({ [k]: purgeValue(k) }));
+    await assertFails(items().doc('s_pg').update({ photoPurgeDueAt: deleteField() }));
+  });
+  await check('P3 расмлари тозаланган expired эълонга эга расм қўша олади (қайта очиш йўли); бегона — рад', async () => {
+    await seed((db) => db.collection('tv_shop_items').doc('s_purged').set(item({
+      status: 'expired', photoUrls: [], photosPurgedAt: Timestamp.fromMillis(1),
+    })));
+    await assertFails(as(OTHER).collection('tv_shop_items').doc('s_purged').update({ photoUrls: ['https://e.test/n.jpg'] }));
+    await assertSucceeds(items().doc('s_purged').update({ photoUrls: ['https://e.test/n.jpg'], photoUrl: 'https://e.test/n.jpg' }));
+  });
+
   // ── wholesale_products owner update ──
   const wp = (extra = {}) => ({
     sellerId: OWNER, sellerCompanyName: 'G', title: 'Un 50 kg', titleLower: 'un 50 kg', description: 'Oliy nav un',

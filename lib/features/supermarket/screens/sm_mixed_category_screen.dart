@@ -135,7 +135,7 @@ class _SmMixedCategoryScreenState extends State<SmMixedCategoryScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // Эга 2026-12-02: ихчам чиплар, бир неча қаторга ўралади, кўп бўлса «Бошқалар ▾».
+                      // Эга 2026-12-02: ихчам чиплар, бир неча қаторга ўралади, кўп бўлса «Яна ▾» (эга 2026-12-07: «Бошқалар» — энди ҳақиқий гуруҳ номи).
                       if (groups.length > 1)
                         SmCompactChips(
                           key: const ValueKey('sm_mixed_groups'),

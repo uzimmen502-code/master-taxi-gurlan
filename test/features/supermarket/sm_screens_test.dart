@@ -10,6 +10,7 @@ import 'package:ava_gurlan/features/home/widgets/home_markets_block.dart';
 import 'package:ava_gurlan/features/supermarket/data/supermarket_repository.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_access.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_cart.dart';
+import 'package:ava_gurlan/features/supermarket/domain/sm_offer.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_order_progress.dart';
 import 'package:ava_gurlan/features/supermarket/screens/sm_cart_screen.dart';
 import 'package:ava_gurlan/features/supermarket/screens/sm_category_screen.dart';
@@ -121,8 +122,22 @@ void main() {
       await t.pumpWidget(_app(SupermarketHomeScreen(controller: off)));
       await t.pumpAndSettle();
       expect(_k('sm_farmer_carousel'), findsNothing);
-      final on = _controller(
-          access: const SmAccess(allowed: true, farmerDirect: SmFarmerDirect(enabled: true, groupIds: {'onion', 'ghost'})));
+      const fdOn = SmAccess(allowed: true, farmerDirect: SmFarmerDirect(enabled: true, groupIds: {'onion', 'ghost'}));
+      // Эга 2026-12-07 («гуруч ҳам оддий маҳсулот»): бўлим очиқ, лекин шартномали деҳқон таклифи йўқ — карусел йўқ.
+      final noFarm = _controller(access: fdOn);
+      await t.pumpWidget(_app(SupermarketHomeScreen(key: const ValueKey('nofarm'), controller: noFarm)));
+      await t.pumpAndSettle();
+      expect(_k('sm_farmer_carousel'), findsNothing);
+      final on = SupermarketController(api: FakeSupermarketApi())
+        ..setCatalogForTest(smTaxonomyFixture, [
+          ...smOffersFixture(),
+          SmOffer.fromMap('onion_farm', {
+            'name': 'Пиёз деҳқондан', 'smGroupId': 'onion', 'unit': 'kg', 'qtyStep': 1, 'smStatus': 'active', 'price': 4000,
+            'stock': 100, 'smPartnerKey': 'k9',
+            'smSeller': {'type': 'farmer', 'farmName': 'Ф/х', 'regionId': 'xorazm', 'contract': true},
+          }),
+        ], access: fdOn)
+        ..deliveryArea = const GeoArea(regionId: 'xorazm', districtId: 'gurlan', districtLabel: 'Гурлан');
       await t.pumpWidget(_app(SupermarketHomeScreen(key: const ValueKey('on'), controller: on)));
       await t.pumpAndSettle();
       expect(_k('sm_farmer_carousel'), findsOneWidget);

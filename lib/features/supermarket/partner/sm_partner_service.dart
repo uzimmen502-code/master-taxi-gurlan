@@ -48,7 +48,12 @@ class SmPartnerOffer {
     this.packQty,
     this.packUnit = '',
     this.packKind = '',
+    this.status = '',
   });
+
+  /// Сервер ҳолати (`smStatus`: active | out_of_stock | hidden) — модерация ва автоматик «тугади»ни ҳисобга олади
+  /// (кабинет ҳолат белгиси учун, эга 2026-12-07). Ҳамкор танлови — [partnerStatus].
+  final String status;
 
   /// «1 қоп / пачка / …» нархи (эга 2026-12-03): ичидаги миқдор + бирлиги (kg | l | piece) + тури ([kSmPackKinds]).
   final num? packQty;
@@ -128,6 +133,7 @@ class SmPartnerOffer {
       packQty: m['packQty'] is num ? m['packQty'] as num : null,
       packUnit: _s(m['packUnit']),
       packKind: kSmPackKinds.contains(m['packKind']) ? m['packKind'] as String : '',
+      status: _s(m['smStatus']),
     );
   }
 }

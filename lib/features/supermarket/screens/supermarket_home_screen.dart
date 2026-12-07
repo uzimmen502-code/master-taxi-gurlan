@@ -228,12 +228,13 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
                 SmBecomePartnerBanner(state: _c.access.partnerState),
                 const SizedBox(height: 12),
                 // Эга 2026-12-01: «Гуруч — деҳқондан тўғридан-тўғри» карусели (деҳқон гуруҳлари — админ «Деҳқонлар» табида;
-                // бўлим ёпиқ бўлса кўринмайди).
+                // бўлим ёпиқ бўлса кўринмайди). Эга 2026-12-07: гуруч оддий маҳсулот ҳам — карусел фақат шартномали
+                // деҳқон таклифи бор гуруҳга («Шартнома тузган деҳқонлардан» ёзуви ёлғон бўлмасин).
                 _FarmerCarousel(
                   groups: [
                     if (_c.access.farmerDirect.enabled)
                       for (final id in _c.access.farmerDirect.groupIds)
-                        if (_c.taxonomy.group(id) != null) _c.taxonomy.group(id)!,
+                        if (_c.taxonomy.group(id) != null && _c.hasFarmerOffers(id)) _c.taxonomy.group(id)!,
                   ],
                   lang: lang,
                   onOpen: (g) => _push(SmGroupScreen(controller: _c, group: g)),
@@ -423,7 +424,9 @@ class SmGroupRow extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: c.ink)),
                     // «Гуруч — деҳқондан тўғридан-тўғри» (эга 2026-11-29): сотув манбаи, энг арзон нарх ваъдаси эмас.
-                    if (controller.access.farmerDirect.enabled && controller.access.farmerDirect.isFarmerGroup(group.id))
+                    if (controller.access.farmerDirect.enabled &&
+                        controller.access.farmerDirect.isFarmerGroup(group.id) &&
+                        controller.hasFarmerOffers(group.id))
                       Text(context.tr('sm_farmer_row_caption'),
                           key: ValueKey('sm_farmer_row_${group.id}'),
                           style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: c.ok)),

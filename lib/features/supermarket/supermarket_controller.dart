@@ -218,7 +218,8 @@ class SupermarketController extends ChangeNotifier {
     final t = now ?? DateTime.now();
     for (final e in changed.entries) {
       final o = offers[e.key];
-      if (o == null || o.partnerKey.isEmpty || !fd.isFarmerGroup(o.groupId) || e.value.now <= e.value.was) continue;
+      // Эга 2026-12-07: фақат шартномали деҳқон қатори (шартномасиз гуруч — оддий қатор, эски нарх кафолати йўқ).
+      if (o == null || !isFarmerOffer(o, now: t) || e.value.now <= e.value.was) continue;
       final at = o.priceUpdatedAt;
       if (at == null || t.isBefore(at) || t.difference(at).inSeconds > fd.priceGraceMin * 60) continue;
       out[e.key] = e.value.was;
@@ -272,9 +273,10 @@ class SupermarketController extends ChangeNotifier {
     offers = {for (final o in list) o.id: o};
     final by = <String, List<SmOffer>>{};
     for (final o in list) {
-      // «Гуруч — деҳқондан» (эга 2026-11-29): деҳқон гуруҳидаги ҳамкор таклифи — фақат сервер очган бўлса
-      // (stage internal → админ/тестер; public → ҳамма). Ёпиқ бўлса каталогда кўринмайди.
-      if (o.partnerKey.isNotEmpty && access.farmerDirect.isFarmerGroup(o.groupId) && !access.farmerDirect.enabled) continue;
+      // «Гуруч — деҳқондан» (эга 2026-11-29): шартномали деҳқон таклифи — фақат сервер очган бўлса
+      // (stage internal → админ/тестер; public → ҳамма). Ёпиқ бўлса каталогда кўринмайди. Эга 2026-12-07: шартномасиз
+      // гуруч — оддий маҳсулот, ҳар доим кўринади (сервер оддий қатор деб сотади).
+      if (!access.farmerDirect.enabled && isFarmerOffer(o)) continue;
       // Вилоят бўйича (эга 2026-12-03): бошқа вилоят ҳамкорининг таклифи кўринмайди (сервер буюртмада ҳам рад этади).
       if (!smOfferInBuyerRegion(o, buyerRegionId)) continue;
       if (o.visible) (by[o.groupId] ??= []).add(o);
@@ -282,9 +284,18 @@ class SupermarketController extends ChangeNotifier {
     offersByGroup = by;
   }
 
-  /// Деҳқон буюртмасига тушадиган таклифми (сервер planFarmerOrder билан бир хил белги).
-  bool isFarmerOffer(SmOffer? o) =>
-      o != null && o.partnerKey.isNotEmpty && access.farmerDirect.isFarmerGroup(o.groupId);
+  /// Деҳқон буюртмасига тушадиган таклифми (сервер planFarmerOrder + contractedKeys билан бир хил белги). Эга 2026-12-07
+  /// («гуруч ҳам оддий маҳсулот»): деҳқон гуруҳидаги ҳамкор таклифи ФАҚАТ кучдаги шартнома билан (smSeller нусхаси);
+  /// шартномасиз — оддий таклиф (мавжуд %). Якуний қарор — серверда (шартнома ҳужжати транзакцияда ўқилади).
+  bool isFarmerOffer(SmOffer? o, {DateTime? now}) =>
+      o != null &&
+      o.partnerKey.isNotEmpty &&
+      access.farmerDirect.isFarmerGroup(o.groupId) &&
+      o.isContracted(smTashkentDateKey(now ?? DateTime.now()));
+
+  /// Гуруҳда кўринадиган шартномали деҳқон таклифи борми (деҳқон карусели, «Деҳқондан тўғридан-тўғри» ёзуви, гуруҳ
+  /// экранининг деҳқон режими). Йўқ бўлса — гуруҳ оддий гуруҳ каби кўрсатилади (эга 2026-12-07).
+  bool hasFarmerOffers(String groupId) => (offersByGroup[groupId] ?? const <SmOffer>[]).any((o) => isFarmerOffer(o));
 
   /// Ҳақ БЎЛАКЛАРИ (эга 2026-11-29: сават бўлинмайди — битта буюртма, битта тўлов). Фақат ҳисоб учун — сервер
   /// computeCharge кўзгуси: оддий қаторлар (мавжуд %) ва БАРЧА деҳқон қаторлари бирга (AVA хизмат ҳақи %), ҳар бўлак

@@ -1,0 +1,7760 @@
+{
+ "_source": "prod taxonomy/supermarket v9 (2026-12-02 21:13Z, tool:sm_apply_attrs), read-only 2026-12-07; imageUrl download tokens stripped",
+ "version": 9,
+ "categories": [
+  {
+   "id": "meat_fish",
+   "order": 10,
+   "icon": "meat",
+   "names": {
+    "uz_Cyrl": "Гўшт ва балиқ",
+    "uz_Latn": "Göşt va baliq",
+    "ru": "Мясо и рыба"
+   },
+   "groups": [
+    {
+     "id": "beef",
+     "order": 10,
+     "names": {
+      "uz_Cyrl": "Мол гўшти",
+      "uz_Latn": "Mol göşti",
+      "ru": "Говядина"
+     },
+     "unit": "kg",
+     "step": 0.5,
+     "weighed": true,
+     "synonyms": [
+      "мол",
+      "гўшт",
+      "говядина",
+      "мясо"
+     ],
+     "pairs": [
+      "onion",
+      "carrot",
+      "rice",
+      "cottonseed_oil"
+     ],
+     "attrs": [
+      {
+       "key": "cut",
+       "names": {
+        "uz_Cyrl": "Қисми",
+        "uz_Latn": "Qismi",
+        "ru": "Часть туши"
+       },
+       "type": "select",
+       "required": true,
+       "options": [
+        {
+         "id": "leg",
+         "names": {
+          "uz_Cyrl": "Сон",
+          "uz_Latn": "Son",
+          "ru": "Окорок"
+         }
+        },
+        {
+         "id": "brisket",
+         "names": {
+          "uz_Cyrl": "Тўш",
+          "uz_Latn": "Töş",
+          "ru": "Грудинка"
+         }
+        },
+        {
+         "id": "ribs",
+         "names": {
+          "uz_Cyrl": "Қовурға",
+          "uz_Latn": "Qovurğa",
+          "ru": "Рёбра"
+         }
+        },
+        {
+         "id": "fillet",
+         "names": {
+          "uz_Cyrl": "Лаҳм (филе)",
+          "uz_Latn": "Lahm (file)",
+          "ru": "Мякоть (филе)"
+         }
+        },
+        {
+         "id": "shoulder",
+         "names": {
+          "uz_Cyrl": "Курак",
+          "uz_Latn": "Kurak",
+          "ru": "Лопатка"
+         }
+        },
+        {
+         "id": "mixed",
+         "names": {
+          "uz_Cyrl": "Аралаш",
+          "uz_Latn": "Aralaş",
+          "ru": "Ассорти"
+         }
+        }
+       ]
+      },
+      {
+       "key": "bone",
+       "names": {
+        "uz_Cyrl": "Суяги",
+        "uz_Latn": "Suyagi",
+        "ru": "Кость"
+       },
+       "type": "select",
+       "required": true,
+       "options": [
+        {
+         "id": "bone_in",
+         "names": {
+          "uz_Cyrl": "Суякли",
+          "uz_Latn": "Suyakli",
+          "ru": "С костью"
+         }
+        },
+        {
+         "id": "boneless",
+         "names": {
+          "uz_Cyrl": "Суяксиз",
+          "uz_Latn": "Suyaksiz",
+          "ru": "Без кости"
+         }
+        }
+       ]
+      },
+      {
+       "key": "state",
+       "names": {
+        "uz_Cyrl": "Ҳолати",
+        "uz_Latn": "Holati",
+        "ru": "Состояние"
+       },
+       "type": "select",
+       "required": true,
+       "options": [
+        {
+         "id": "fresh",
+         "names": {
+          "uz_Cyrl": "Янги",
+          "uz_Latn": "Yangi",
+          "ru": "Свежее"
+         }
+        },
+        {
+         "id": "frozen",
+         "names": {
+          "uz_Cyrl": "Музлатилган",
+          "uz_Latn": "Muzlatilgan",
+          "ru": "Замороженное"
+         }
+        }
+       ]
+      },
+      {
+       "key": "slaughter_date",
+       "names": {
+        "uz_Cyrl": "Сўйилган санаси",
+        "uz_Latn": "Söyilgan sanasi",
+        "ru": "Дата забоя"
+       },
+       "type": "date"
+      },
+      {
+       "key": "origin",
+       "names": {
+        "uz_Cyrl": "Келиб чиқиши",
+        "uz_Latn": "Kelib çiqişi",
+        "ru": "Происхождение"
+       },
+       "type": "text"
+      }
+     ]
+    },
+    {
+     "id": "mutton",
+     "order": 20,
+     "names": {
+      "uz_Cyrl": "Қўй гўшти",
+      "uz_Latn": "Qöy göşti",
+      "ru": "Баранина"
+     },
+     "unit": "kg",
+     "step": 0.5,
+     "weighed": true,
+     "synonyms": [
+      "қўй",
+      "гўшт",
+      "баранина",
+      "мясо"
+     ],
+     "pairs": [
+      "onion",
+      "carrot",
+      "rice",
+      "cottonseed_oil"
+     ],
+     "attrs": [
+      {
+       "key": "cut",
+       "names": {
+        "uz_Cyrl": "Қисми",
+        "uz_Latn": "Qismi",
+        "ru": "Часть туши"
+       },
+       "type": "select",
+       "required": true,
+       "options": [
+        {
+         "id": "leg",
+         "names": {
+          "uz_Cyrl": "Сон",
+          "uz_Latn": "Son",
+          "ru": "Окорок"
+         }
+        },
+        {
+         "id": "brisket",
+         "names": {
+          "uz_Cyrl": "Тўш",
+          "uz_Latn": "Töş",
+          "ru": "Грудинка"
+         }
+        },
+        {
+         "id": "ribs",
+         "names": {
+          "uz_Cyrl": "Қовурға",
+          "uz_Latn": "Qovurğa",
+          "ru": "Рёбра"
+         }
+        },
+        {
+         "id": "fillet",
+         "names": {
+          "uz_Cyrl": "Лаҳм (филе)",
+          "uz_Latn": "Lahm (file)",
+          "ru": "Мякоть (филе)"
+         }
+        },
+        {
+         "id": "shoulder",
+         "names": {
+          "uz_Cyrl": "Курак",
+          "uz_Latn": "Kurak",
+          "ru": "Лопатка"
+         }
+        },
+        {
+         "id": "mixed",
+         "names": {
+          "uz_Cyrl": "Аралаш",
+          "uz_Latn": "Aralaş",
+          "ru": "Ассорти"
+         }
+        }
+       ]
+      },
+      {
+       "key": "bone",
+       "names": {
+        "uz_Cyrl": "Суяги",
+        "uz_Latn": "Suyagi",
+        "ru": "Кость"
+       },
+       "type": "select",
+       "required": true,
+       "options": [
+        {
+         "id": "bone_in",
+         "names": {
+          "uz_Cyrl": "Суякли",
+          "uz_Latn": "Suyakli",
+          "ru": "С костью"
+         }
+        },
+        {
+         "id": "boneless",
+         "names": {
+          "uz_Cyrl": "Суяксиз",
+          "uz_Latn": "Suyaksiz",
+          "ru": "Без кости"
+         }
+        }
+       ]
+      },
+      {
+       "key": "state",
+       "names": {
+        "uz_Cyrl": "Ҳолати",
+        "uz_Latn": "Holati",
+        "ru": "Состояние"
+       },
+       "type": "select",
+       "required": true,
+       "options": [
+        {
+         "id": "fresh",
+         "names": {
+          "uz_Cyrl": "Янги",
+          "uz_Latn": "Yangi",
+          "ru": "Свежее"
+         }
+        },
+        {
+         "id": "frozen",
+         "names": {
+          "uz_Cyrl": "Музлатилган",
+          "uz_Latn": "Muzlatilgan",
+          "ru": "Замороженное"
+         }
+        }
+       ]
+      },
+      {
+       "key": "slaughter_date",
+       "names": {
+        "uz_Cyrl": "Сўйилган санаси",
+        "uz_Latn": "Söyilgan sanasi",
+        "ru": "Дата забоя"
+       },
+       "type": "date"
+      },
+      {
+       "key": "origin",
+       "names": {
+        "uz_Cyrl": "Келиб чиқиши",
+        "uz_Latn": "Kelib çiqişi",
+        "ru": "Происхождение"
+       },
+       "type": "text"
+      }
+     ]
+    },
+    {
+     "id": "chicken",
+     "order": 30,
+     "names": {
+      "uz_Cyrl": "Товуқ гўшти",
+      "uz_Latn": "Tovuq göşti",
+      "ru": "Курица"
+     },
+     "unit": "kg",
+     "step": 0.5,
+     "weighed": true,
+     "synonyms": [
+      "товуқ",
+      "курица",
+      "куриное",
+      "бройлер"
+     ],
+     "pairs": [
+      "onion",
+      "potato",
+      "sunflower_oil"
+     ],
+     "attrs": [
+      {
+       "key": "chicken_part",
+       "names": {
+        "uz_Cyrl": "Қисми",
+        "uz_Latn": "Qismi",
+        "ru": "Часть"
+       },
+       "type": "select",
+       "required": true,
+       "options": [
+        {
+         "id": "whole",
+         "names": {
+          "uz_Cyrl": "Бутун",
+          "uz_Latn": "Butun",
+          "ru": "Целая тушка"
+         }
+        },
+        {
+         "id": "thigh",
+         "names": {
+          "uz_Cyrl": "Сон",
+          "uz_Latn": "Son",
+          "ru": "Бедро"
+         }
+        },
+        {
+         "id": "breast",
+         "names": {
+          "uz_Cyrl": "Тўш",
+          "uz_Latn": "Töş",
+          "ru": "Грудка"
+         }
+        },
+        {
+         "id": "wings",
+         "names": {
+          "uz_Cyrl": "Қанот",
+          "uz_Latn": "Qanot",
+          "ru": "Крылья"
+         }
+        },
+        {
+         "id": "fillet",
+         "names": {
+          "uz_Cyrl": "Филе",
+          "uz_Latn": "File",
+          "ru": "Филе"
+         }
+        }
+       ]
+      },
+      {
+       "key": "state",
+       "names": {
+        "uz_Cyrl": "Ҳолати",
+        "uz_Latn": "Holati",
+        "ru": "Состояние"
+       },
+       "type": "select",
+       "required": true,
+       "options": [
+        {
+         "id": "fresh",
+         "names": {
+          "uz_Cyrl": "Янги",
+          "uz_Latn": "Yangi",
+          "ru": "Свежее"
+         }
+        },
+        {
+         "id": "frozen",
+         "names": {
+          "uz_Cyrl": "Музлатилган",
+          "uz_Latn": "Muzlatilgan",
+          "ru": "Замороженное"
+         }
+        }
+       ]
+      },
+      {
+       "key": "slaughter_date",
+       "names": {
+        "uz_Cyrl": "Сўйилган санаси",
+        "uz_Latn": "Söyilgan sanasi",
+        "ru": "Дата забоя"
+       },
+       "type": "date"
+      },
+      {
+       "key": "producer",
+       "names": {
+        "uz_Cyrl": "Ишлаб чиқарувчи",
+        "uz_Latn": "Işlab çiqaruvçi",
+        "ru": "Производитель"
+       },
+       "type": "text"
+      }
+     ]
+    },
+    {
+     "id": "fish",
+     "order": 40,
+     "names": {
+      "uz_Cyrl": "Балиқ",
+      "uz_Latn": "Baliq",
+      "ru": "Рыба"
+     },
+     "unit": "kg",
+     "step": 0.5,
+     "weighed": true,
+     "synonyms": [
+      "балиқ",
+      "рыба",
+      "сазан",
+      "лаққа"
+     ],
+     "pairs": [
+      "lemon",
+      "sunflower_oil"
+     ]
+    },
+    {
+     "id": "liver",
+     "order": 50,
+     "names": {
+      "uz_Cyrl": "Жигар",
+      "uz_Latn": "Jigar",
+      "ru": "Печень"
+     },
+     "unit": "kg",
+     "step": 0.5,
+     "weighed": true,
+     "synonyms": [
+      "жигар",
+      "печень",
+      "субпродукт"
+     ],
+     "pairs": [
+      "onion"
+     ]
+    },
+    {
+     "id": "mince",
+     "order": 60,
+     "names": {
+      "uz_Cyrl": "Қийма",
+      "uz_Latn": "Qiyma",
+      "ru": "Фарш"
+     },
+     "unit": "kg",
+     "step": 0.5,
+     "weighed": true,
+     "synonyms": [
+      "қийма",
+      "фарш"
+     ],
+     "pairs": [
+      "onion",
+      "pasta",
+      "tomato_paste"
+     ]
+    },
+    {
+     "id": "sausage",
+     "order": 70,
+     "names": {
+      "uz_Cyrl": "Колбаса маҳсулотлари",
+      "uz_Latn": "Kolbasa mahsulotlari",
+      "ru": "Колбасные изделия"
+     },
+     "unit": "kg",
+     "step": 0.5,
+     "weighed": true,
+     "synonyms": [
+      "колбаса",
+      "сосиска",
+      "сарделька",
+      "ветчина"
+     ]
+    },
+    {
+     "id": "frozen_semi",
+     "order": 80,
+     "names": {
+      "uz_Cyrl": "Музлатилган ярим тайёр маҳсулотлар",
+      "uz_Latn": "Muzlatilgan yarim tayyor mahsulotlar",
+      "ru": "Замороженные полуфабрикаты"
+     },
+     "unit": "pack",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "чучвара",
+      "пельмени",
+      "манти",
+      "котлета",
+      "полуфабрикат"
+     ]
+    }
+   ],
+   "imageUrl": "https://firebasestorage.googleapis.com/v0/b/master-taxi-gurlan.firebasestorage.app/o/platform_images%2Fsm_cat%2Fcat_meat_fish.webp?alt=media"
+  },
+  {
+   "id": "personal_hygiene",
+   "order": 11,
+   "icon": "hygiene",
+   "mixed": true,
+   "names": {
+    "uz_Cyrl": "Шахсий гигиена",
+    "uz_Latn": "Şaxsiy gigiyena",
+    "ru": "Личная гигиена"
+   },
+   "groups": [
+    {
+     "id": "soap",
+     "order": 1,
+     "names": {
+      "uz_Cyrl": "Совунлар",
+      "uz_Latn": "Sovunlar",
+      "ru": "Мыло"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "sovun",
+      "мыло",
+      "soap",
+      "совун"
+     ],
+     "attrs": [
+      {
+       "key": "weight_g",
+       "names": {
+        "uz_Cyrl": "Оғирлиги",
+        "uz_Latn": "Oğirligi",
+        "ru": "Вес"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "г"
+      },
+      {
+       "key": "skin_type",
+       "names": {
+        "uz_Cyrl": "Тери тури",
+        "uz_Latn": "Teri turi",
+        "ru": "Тип кожи"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "normal",
+         "names": {
+          "uz_Cyrl": "Оддий",
+          "uz_Latn": "Oddiy",
+          "ru": "Нормальная"
+         }
+        },
+        {
+         "id": "dry",
+         "names": {
+          "uz_Cyrl": "Қуруқ",
+          "uz_Latn": "Quruq",
+          "ru": "Сухая"
+         }
+        },
+        {
+         "id": "oily",
+         "names": {
+          "uz_Cyrl": "Ёғли",
+          "uz_Latn": "Yoğli",
+          "ru": "Жирная"
+         }
+        },
+        {
+         "id": "all",
+         "names": {
+          "uz_Cyrl": "Ҳамма учун",
+          "uz_Latn": "Hamma uçun",
+          "ru": "Для всех типов"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "shampoo",
+     "order": 2,
+     "names": {
+      "uz_Cyrl": "Шампунь ва кондиционерлар",
+      "uz_Latn": "Şampun va konditsionerlar",
+      "ru": "Шампуни и кондиционеры"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "şampun",
+      "шампунь",
+      "кондиционер",
+      "шампун"
+     ],
+     "attrs": [
+      {
+       "key": "volume_ml",
+       "names": {
+        "uz_Cyrl": "Ҳажми",
+        "uz_Latn": "Hajmi",
+        "ru": "Объём"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "мл"
+      },
+      {
+       "key": "hair_skin_type",
+       "names": {
+        "uz_Cyrl": "Соч ёки тери тури",
+        "uz_Latn": "Soç yoki teri turi",
+        "ru": "Тип волос или кожи"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "normal",
+         "names": {
+          "uz_Cyrl": "Оддий",
+          "uz_Latn": "Oddiy",
+          "ru": "Нормальная"
+         }
+        },
+        {
+         "id": "dry",
+         "names": {
+          "uz_Cyrl": "Қуруқ",
+          "uz_Latn": "Quruq",
+          "ru": "Сухая"
+         }
+        },
+        {
+         "id": "oily",
+         "names": {
+          "uz_Cyrl": "Ёғли",
+          "uz_Latn": "Yoğli",
+          "ru": "Жирная"
+         }
+        },
+        {
+         "id": "all",
+         "names": {
+          "uz_Cyrl": "Ҳамма учун",
+          "uz_Latn": "Hamma uçun",
+          "ru": "Для всех типов"
+         }
+        }
+       ]
+      },
+      {
+       "key": "for_whom",
+       "names": {
+        "uz_Cyrl": "Кимга",
+        "uz_Latn": "Kimga",
+        "ru": "Для кого"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "men",
+         "names": {
+          "uz_Cyrl": "Эркаклар",
+          "uz_Latn": "Erkaklar",
+          "ru": "Мужчины"
+         }
+        },
+        {
+         "id": "women",
+         "names": {
+          "uz_Cyrl": "Аёллар",
+          "uz_Latn": "Ayollar",
+          "ru": "Женщины"
+         }
+        },
+        {
+         "id": "all",
+         "names": {
+          "uz_Cyrl": "Ҳамма",
+          "uz_Latn": "Hamma",
+          "ru": "Унисекс"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "shower_gel",
+     "order": 3,
+     "names": {
+      "uz_Cyrl": "Душ учун геллар",
+      "uz_Latn": "Duş uçun gellar",
+      "ru": "Гели для душа"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "gel",
+      "гель для душа"
+     ],
+     "attrs": [
+      {
+       "key": "volume_ml",
+       "names": {
+        "uz_Cyrl": "Ҳажми",
+        "uz_Latn": "Hajmi",
+        "ru": "Объём"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "мл"
+      },
+      {
+       "key": "hair_skin_type",
+       "names": {
+        "uz_Cyrl": "Соч ёки тери тури",
+        "uz_Latn": "Soç yoki teri turi",
+        "ru": "Тип волос или кожи"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "normal",
+         "names": {
+          "uz_Cyrl": "Оддий",
+          "uz_Latn": "Oddiy",
+          "ru": "Нормальная"
+         }
+        },
+        {
+         "id": "dry",
+         "names": {
+          "uz_Cyrl": "Қуруқ",
+          "uz_Latn": "Quruq",
+          "ru": "Сухая"
+         }
+        },
+        {
+         "id": "oily",
+         "names": {
+          "uz_Cyrl": "Ёғли",
+          "uz_Latn": "Yoğli",
+          "ru": "Жирная"
+         }
+        },
+        {
+         "id": "all",
+         "names": {
+          "uz_Cyrl": "Ҳамма учун",
+          "uz_Latn": "Hamma uçun",
+          "ru": "Для всех типов"
+         }
+        }
+       ]
+      },
+      {
+       "key": "for_whom",
+       "names": {
+        "uz_Cyrl": "Кимга",
+        "uz_Latn": "Kimga",
+        "ru": "Для кого"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "men",
+         "names": {
+          "uz_Cyrl": "Эркаклар",
+          "uz_Latn": "Erkaklar",
+          "ru": "Мужчины"
+         }
+        },
+        {
+         "id": "women",
+         "names": {
+          "uz_Cyrl": "Аёллар",
+          "uz_Latn": "Ayollar",
+          "ru": "Женщины"
+         }
+        },
+        {
+         "id": "all",
+         "names": {
+          "uz_Cyrl": "Ҳамма",
+          "uz_Latn": "Hamma",
+          "ru": "Унисекс"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "toothpaste",
+     "order": 4,
+     "names": {
+      "uz_Cyrl": "Тиш пасталари",
+      "uz_Latn": "Tiş pastalari",
+      "ru": "Зубные пасты"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "tiş pastasi",
+      "зубная паста",
+      "тиш",
+      "паста",
+      "зубная"
+     ],
+     "attrs": [
+      {
+       "key": "volume_ml",
+       "names": {
+        "uz_Cyrl": "Ҳажми",
+        "uz_Latn": "Hajmi",
+        "ru": "Объём"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "мл"
+      },
+      {
+       "key": "age_group",
+       "names": {
+        "uz_Cyrl": "Ёши",
+        "uz_Latn": "Yoşi",
+        "ru": "Возраст"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "adult",
+         "names": {
+          "uz_Cyrl": "Катталар",
+          "uz_Latn": "Kattalar",
+          "ru": "Взрослые"
+         }
+        },
+        {
+         "id": "kids",
+         "names": {
+          "uz_Cyrl": "Болалар",
+          "uz_Latn": "Bolalar",
+          "ru": "Дети"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "toothbrush",
+     "order": 5,
+     "names": {
+      "uz_Cyrl": "Тиш чўткалари",
+      "uz_Latn": "Tiş çötkalari",
+      "ru": "Зубные щётки"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "щётка",
+      "çötka"
+     ],
+     "attrs": [
+      {
+       "key": "hardness",
+       "names": {
+        "uz_Cyrl": "Қаттиқлиги",
+        "uz_Latn": "Qattiqligi",
+        "ru": "Жёсткость"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "soft",
+         "names": {
+          "uz_Cyrl": "Юмшоқ",
+          "uz_Latn": "Yumşoq",
+          "ru": "Мягкая"
+         }
+        },
+        {
+         "id": "medium",
+         "names": {
+          "uz_Cyrl": "Ўртача",
+          "uz_Latn": "Örtaça",
+          "ru": "Средняя"
+         }
+        },
+        {
+         "id": "hard",
+         "names": {
+          "uz_Cyrl": "Қаттиқ",
+          "uz_Latn": "Qattiq",
+          "ru": "Жёсткая"
+         }
+        }
+       ]
+      },
+      {
+       "key": "count_pcs",
+       "names": {
+        "uz_Cyrl": "Сони",
+        "uz_Latn": "Soni",
+        "ru": "Количество"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "дона"
+      }
+     ]
+    },
+    {
+     "id": "deodorant",
+     "order": 7,
+     "names": {
+      "uz_Cyrl": "Дезодорантлар",
+      "uz_Latn": "Dezodorantlar",
+      "ru": "Дезодоранты"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "дезодорант",
+      "антиперспирант"
+     ],
+     "attrs": [
+      {
+       "key": "volume_ml",
+       "names": {
+        "uz_Cyrl": "Ҳажми",
+        "uz_Latn": "Hajmi",
+        "ru": "Объём"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "мл"
+      },
+      {
+       "key": "deo_form",
+       "names": {
+        "uz_Cyrl": "Шакли",
+        "uz_Latn": "Şakli",
+        "ru": "Форма"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "spray",
+         "names": {
+          "uz_Cyrl": "Спрей",
+          "uz_Latn": "Sprey",
+          "ru": "Спрей"
+         }
+        },
+        {
+         "id": "roll",
+         "names": {
+          "uz_Cyrl": "Роликли",
+          "uz_Latn": "Rolikli",
+          "ru": "Роликовый"
+         }
+        },
+        {
+         "id": "stick",
+         "names": {
+          "uz_Cyrl": "Қаттиқ",
+          "uz_Latn": "Qattiq",
+          "ru": "Твёрдый"
+         }
+        }
+       ]
+      },
+      {
+       "key": "for_whom",
+       "names": {
+        "uz_Cyrl": "Кимга",
+        "uz_Latn": "Kimga",
+        "ru": "Для кого"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "men",
+         "names": {
+          "uz_Cyrl": "Эркаклар",
+          "uz_Latn": "Erkaklar",
+          "ru": "Мужчины"
+         }
+        },
+        {
+         "id": "women",
+         "names": {
+          "uz_Cyrl": "Аёллар",
+          "uz_Latn": "Ayollar",
+          "ru": "Женщины"
+         }
+        },
+        {
+         "id": "all",
+         "names": {
+          "uz_Cyrl": "Ҳамма",
+          "uz_Latn": "Hamma",
+          "ru": "Унисекс"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "shaving",
+     "order": 8,
+     "names": {
+      "uz_Cyrl": "Соқол олиш воситалари",
+      "uz_Latn": "Soqol oliş vositalari",
+      "ru": "Средства для бритья"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "бритва",
+      "пена для бритья",
+      "britva"
+     ],
+     "attrs": [
+      {
+       "key": "shaving_kind",
+       "names": {
+        "uz_Cyrl": "Тури",
+        "uz_Latn": "Turi",
+        "ru": "Вид"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "razor",
+         "names": {
+          "uz_Cyrl": "Устара",
+          "uz_Latn": "Ustara",
+          "ru": "Бритва"
+         }
+        },
+        {
+         "id": "foam",
+         "names": {
+          "uz_Cyrl": "Кўпик",
+          "uz_Latn": "Köpik",
+          "ru": "Пена"
+         }
+        },
+        {
+         "id": "gel",
+         "names": {
+          "uz_Cyrl": "Гель",
+          "uz_Latn": "Gel",
+          "ru": "Гель"
+         }
+        }
+       ]
+      },
+      {
+       "key": "amount_text",
+       "names": {
+        "uz_Cyrl": "Сони ёки ҳажми",
+        "uz_Latn": "Soni yoki hajmi",
+        "ru": "Количество или объём"
+       },
+       "type": "text",
+       "required": true
+      }
+     ]
+    },
+    {
+     "id": "feminine_care",
+     "order": 9,
+     "names": {
+      "uz_Cyrl": "Аёллар гигиенаси воситалари",
+      "uz_Latn": "Ayollar gigiyenasi vositalari",
+      "ru": "Средства женской гигиены"
+     },
+     "unit": "pack",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "прокладки",
+      "тампоны"
+     ],
+     "attrs": [
+      {
+       "key": "count_pcs",
+       "names": {
+        "uz_Cyrl": "Сони",
+        "uz_Latn": "Soni",
+        "ru": "Количество"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "дона"
+      },
+      {
+       "key": "drops",
+       "names": {
+        "uz_Cyrl": "Томчи даражаси",
+        "uz_Latn": "Tomçi darajasi",
+        "ru": "Количество капель"
+       },
+       "type": "number"
+      }
+     ]
+    },
+    {
+     "id": "wet_wipes",
+     "order": 10,
+     "names": {
+      "uz_Cyrl": "Нам салфеткалар",
+      "uz_Latn": "Nam salfetkalar",
+      "ru": "Влажные салфетки"
+     },
+     "unit": "pack",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "салфетка",
+      "salfetka"
+     ],
+     "attrs": [
+      {
+       "key": "count_pcs",
+       "names": {
+        "uz_Cyrl": "Сони",
+        "uz_Latn": "Soni",
+        "ru": "Количество"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "дона"
+      }
+     ]
+    },
+    {
+     "id": "cotton_pads",
+     "order": 11,
+     "names": {
+      "uz_Cyrl": "Пахта дисклари ва таёқчалари",
+      "uz_Latn": "Paxta disklari va tayoqçalari",
+      "ru": "Ватные диски и палочки"
+     },
+     "unit": "pack",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "ватные диски",
+      "ватные палочки"
+     ],
+     "attrs": [
+      {
+       "key": "count_pcs",
+       "names": {
+        "uz_Cyrl": "Сони",
+        "uz_Latn": "Soni",
+        "ru": "Количество"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "дона"
+      }
+     ]
+    },
+    {
+     "id": "body_face_care",
+     "order": 12,
+     "names": {
+      "uz_Cyrl": "Тана ва юз парвариши воситалари",
+      "uz_Latn": "Tana va yuz parvarişi vositalari",
+      "ru": "Уход за телом и лицом"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "крем",
+      "лосьон",
+      "krem"
+     ],
+     "attrs": [
+      {
+       "key": "volume_ml",
+       "names": {
+        "uz_Cyrl": "Ҳажми",
+        "uz_Latn": "Hajmi",
+        "ru": "Объём"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "мл"
+      },
+      {
+       "key": "hair_skin_type",
+       "names": {
+        "uz_Cyrl": "Соч ёки тери тури",
+        "uz_Latn": "Soç yoki teri turi",
+        "ru": "Тип волос или кожи"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "normal",
+         "names": {
+          "uz_Cyrl": "Оддий",
+          "uz_Latn": "Oddiy",
+          "ru": "Нормальная"
+         }
+        },
+        {
+         "id": "dry",
+         "names": {
+          "uz_Cyrl": "Қуруқ",
+          "uz_Latn": "Quruq",
+          "ru": "Сухая"
+         }
+        },
+        {
+         "id": "oily",
+         "names": {
+          "uz_Cyrl": "Ёғли",
+          "uz_Latn": "Yoğli",
+          "ru": "Жирная"
+         }
+        },
+        {
+         "id": "all",
+         "names": {
+          "uz_Cyrl": "Ҳамма учун",
+          "uz_Latn": "Hamma uçun",
+          "ru": "Для всех типов"
+         }
+        }
+       ]
+      },
+      {
+       "key": "for_whom",
+       "names": {
+        "uz_Cyrl": "Кимга",
+        "uz_Latn": "Kimga",
+        "ru": "Для кого"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "men",
+         "names": {
+          "uz_Cyrl": "Эркаклар",
+          "uz_Latn": "Erkaklar",
+          "ru": "Мужчины"
+         }
+        },
+        {
+         "id": "women",
+         "names": {
+          "uz_Cyrl": "Аёллар",
+          "uz_Latn": "Ayollar",
+          "ru": "Женщины"
+         }
+        },
+        {
+         "id": "all",
+         "names": {
+          "uz_Cyrl": "Ҳамма",
+          "uz_Latn": "Hamma",
+          "ru": "Унисекс"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "baby_care",
+   "order": 12,
+   "icon": "baby",
+   "mixed": true,
+   "names": {
+    "uz_Cyrl": "Болалар парвариши",
+    "uz_Latn": "Bolalar parvarişi",
+    "ru": "Уход за детьми"
+   },
+   "groups": [
+    {
+     "id": "diapers",
+     "order": 1,
+     "names": {
+      "uz_Cyrl": "Болалар тагликлари",
+      "uz_Latn": "Bolalar tagliklari",
+      "ru": "Детские подгузники"
+     },
+     "unit": "pack",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "taglik",
+      "подгузники",
+      "памперс",
+      "таглик",
+      "подгузник"
+     ],
+     "attrs": [
+      {
+       "key": "diaper_size",
+       "names": {
+        "uz_Cyrl": "Ўлчами",
+        "uz_Latn": "Ölçami",
+        "ru": "Размер"
+       },
+       "type": "select",
+       "required": true,
+       "options": [
+        {
+         "id": "nb",
+         "names": {
+          "uz_Cyrl": "NB (янги туғилган)",
+          "uz_Latn": "NB (yangi tuğilgan)",
+          "ru": "NB (новорождённые)"
+         }
+        },
+        {
+         "id": "size1",
+         "names": {
+          "uz_Cyrl": "1",
+          "uz_Latn": "1",
+          "ru": "1"
+         }
+        },
+        {
+         "id": "size2",
+         "names": {
+          "uz_Cyrl": "2",
+          "uz_Latn": "2",
+          "ru": "2"
+         }
+        },
+        {
+         "id": "size3",
+         "names": {
+          "uz_Cyrl": "3",
+          "uz_Latn": "3",
+          "ru": "3"
+         }
+        },
+        {
+         "id": "size4",
+         "names": {
+          "uz_Cyrl": "4",
+          "uz_Latn": "4",
+          "ru": "4"
+         }
+        },
+        {
+         "id": "size5",
+         "names": {
+          "uz_Cyrl": "5",
+          "uz_Latn": "5",
+          "ru": "5"
+         }
+        },
+        {
+         "id": "size6",
+         "names": {
+          "uz_Cyrl": "6",
+          "uz_Latn": "6",
+          "ru": "6"
+         }
+        }
+       ]
+      },
+      {
+       "key": "baby_weight",
+       "names": {
+        "uz_Cyrl": "Бола вазни (масалан, 4–9 кг)",
+        "uz_Latn": "Bola vazni (masalan, 4–9 kg)",
+        "ru": "Вес ребёнка (например, 4–9 кг)"
+       },
+       "type": "text"
+      },
+      {
+       "key": "count_pcs",
+       "names": {
+        "uz_Cyrl": "Сони",
+        "uz_Latn": "Soni",
+        "ru": "Количество"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "дона"
+      }
+     ]
+    },
+    {
+     "id": "baby_wipes",
+     "order": 2,
+     "names": {
+      "uz_Cyrl": "Болалар нам салфеткалари",
+      "uz_Latn": "Bolalar nam salfetkalari",
+      "ru": "Детские влажные салфетки"
+     },
+     "unit": "pack",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "детские салфетки"
+     ],
+     "attrs": [
+      {
+       "key": "count_pcs",
+       "names": {
+        "uz_Cyrl": "Сони",
+        "uz_Latn": "Soni",
+        "ru": "Количество"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "дона"
+      }
+     ]
+    },
+    {
+     "id": "baby_soap",
+     "order": 3,
+     "names": {
+      "uz_Cyrl": "Болалар совунлари",
+      "uz_Latn": "Bolalar sovunlari",
+      "ru": "Детское мыло"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "детское мыло"
+     ],
+     "attrs": [
+      {
+       "key": "amount_mlg",
+       "names": {
+        "uz_Cyrl": "Ҳажми / оғирлиги (мл ёки г)",
+        "uz_Latn": "Hajmi / oğirligi (ml yoki g)",
+        "ru": "Объём / вес (мл или г)"
+       },
+       "type": "text",
+       "required": true
+      },
+      {
+       "key": "baby_age_opt",
+       "names": {
+        "uz_Cyrl": "Ёши (масалан, 3+)",
+        "uz_Latn": "Yoşi (masalan, 3+)",
+        "ru": "Возраст (например, 3+)"
+       },
+       "type": "text"
+      }
+     ]
+    },
+    {
+     "id": "baby_shampoo",
+     "order": 4,
+     "names": {
+      "uz_Cyrl": "Болалар шампунлари",
+      "uz_Latn": "Bolalar şampunlari",
+      "ru": "Детские шампуни"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "детский шампунь"
+     ],
+     "attrs": [
+      {
+       "key": "amount_mlg",
+       "names": {
+        "uz_Cyrl": "Ҳажми / оғирлиги (мл ёки г)",
+        "uz_Latn": "Hajmi / oğirligi (ml yoki g)",
+        "ru": "Объём / вес (мл или г)"
+       },
+       "type": "text",
+       "required": true
+      },
+      {
+       "key": "baby_age_opt",
+       "names": {
+        "uz_Cyrl": "Ёши (масалан, 3+)",
+        "uz_Latn": "Yoşi (masalan, 3+)",
+        "ru": "Возраст (например, 3+)"
+       },
+       "type": "text"
+      }
+     ]
+    },
+    {
+     "id": "baby_cream",
+     "order": 5,
+     "names": {
+      "uz_Cyrl": "Болалар кремлари ва упалари",
+      "uz_Latn": "Bolalar kremlari va upalari",
+      "ru": "Детские кремы и присыпки"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "присыпка",
+      "детский крем"
+     ],
+     "attrs": [
+      {
+       "key": "amount_mlg",
+       "names": {
+        "uz_Cyrl": "Ҳажми / оғирлиги (мл ёки г)",
+        "uz_Latn": "Hajmi / oğirligi (ml yoki g)",
+        "ru": "Объём / вес (мл или г)"
+       },
+       "type": "text",
+       "required": true
+      },
+      {
+       "key": "baby_age_opt",
+       "names": {
+        "uz_Cyrl": "Ёши (масалан, 3+)",
+        "uz_Latn": "Yoşi (masalan, 3+)",
+        "ru": "Возраст (например, 3+)"
+       },
+       "type": "text"
+      }
+     ]
+    },
+    {
+     "id": "pacifiers",
+     "order": 6,
+     "names": {
+      "uz_Cyrl": "Эмизик ва сўрғичлар",
+      "uz_Latn": "Emizik va sörğiçlar",
+      "ru": "Пустышки и соски"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "соска",
+      "пустышка",
+      "emizik"
+     ],
+     "attrs": [
+      {
+       "key": "baby_age",
+       "names": {
+        "uz_Cyrl": "Ёши (масалан, 0+ ёки 0–6 ой)",
+        "uz_Latn": "Yoşi (masalan, 0+ yoki 0–6 oy)",
+        "ru": "Возраст (например, 0+ или 0–6 мес.)"
+       },
+       "type": "text",
+       "required": true
+      },
+      {
+       "key": "pacifier_material",
+       "names": {
+        "uz_Cyrl": "Материали",
+        "uz_Latn": "Materiali",
+        "ru": "Материал"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "silicone",
+         "names": {
+          "uz_Cyrl": "Силикон",
+          "uz_Latn": "Silikon",
+          "ru": "Силикон"
+         }
+        },
+        {
+         "id": "latex",
+         "names": {
+          "uz_Cyrl": "Латекс",
+          "uz_Latn": "Lateks",
+          "ru": "Латекс"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "baby_feeding",
+     "order": 7,
+     "names": {
+      "uz_Cyrl": "Овқатлантириш идишлари",
+      "uz_Latn": "Ovqatlantiriş idişlari",
+      "ru": "Посуда для кормления"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "бутылочка",
+      "поильник"
+     ],
+     "attrs": [
+      {
+       "key": "volume_ml_opt",
+       "names": {
+        "uz_Cyrl": "Ҳажми",
+        "uz_Latn": "Hajmi",
+        "ru": "Объём"
+       },
+       "type": "number",
+       "unit": "мл"
+      },
+      {
+       "key": "material",
+       "names": {
+        "uz_Cyrl": "Материали",
+        "uz_Latn": "Materiali",
+        "ru": "Материал"
+       },
+       "type": "text"
+      }
+     ]
+    },
+    {
+     "id": "baby_food",
+     "order": 8,
+     "names": {
+      "uz_Cyrl": "Болалар озуқалари",
+      "uz_Latn": "Bolalar ozuqalari",
+      "ru": "Детское питание"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "детское питание",
+      "смесь",
+      "pyure"
+     ],
+     "attrs": [
+      {
+       "key": "weight_g",
+       "names": {
+        "uz_Cyrl": "Оғирлиги",
+        "uz_Latn": "Oğirligi",
+        "ru": "Вес"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "г"
+      },
+      {
+       "key": "age_months",
+       "names": {
+        "uz_Cyrl": "Ёши (неча ойдан)",
+        "uz_Latn": "Yoşi (neça oydan)",
+        "ru": "Возраст (с какого месяца)"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "ой"
+      },
+      {
+       "key": "best_before",
+       "names": {
+        "uz_Cyrl": "Яроқлилик муддати",
+        "uz_Latn": "Yaroqlilik muddati",
+        "ru": "Срок годности"
+       },
+       "type": "date",
+       "required": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "laundry_care",
+   "order": 13,
+   "icon": "laundry",
+   "mixed": true,
+   "names": {
+    "uz_Cyrl": "Кир ювиш воситалари",
+    "uz_Latn": "Kir yuviş vositalari",
+    "ru": "Средства для стирки"
+   },
+   "groups": [
+    {
+     "id": "laundry",
+     "order": 1,
+     "names": {
+      "uz_Cyrl": "Кир ювиш кукунлари",
+      "uz_Latn": "Kir yuviş kukunlari",
+      "ru": "Стиральные порошки"
+     },
+     "unit": "pack",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "poroşok",
+      "порошок",
+      "kir kukuni",
+      "кир",
+      "стиральный",
+      "гель"
+     ],
+     "attrs": [
+      {
+       "key": "net_amount",
+       "names": {
+        "uz_Cyrl": "Миқдори (кг, л ёки дона)",
+        "uz_Latn": "Miqdori (kg, l yoki dona)",
+        "ru": "Количество (кг, л или шт.)"
+       },
+       "type": "text",
+       "required": true
+      },
+      {
+       "key": "wash_method",
+       "names": {
+        "uz_Cyrl": "Ювиш усули",
+        "uz_Latn": "Yuviş usuli",
+        "ru": "Способ стирки"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "hand",
+         "names": {
+          "uz_Cyrl": "Қўлда",
+          "uz_Latn": "Qölda",
+          "ru": "Ручная стирка"
+         }
+        },
+        {
+         "id": "auto",
+         "names": {
+          "uz_Cyrl": "Автомат",
+          "uz_Latn": "Avtomat",
+          "ru": "Автомат"
+         }
+        },
+        {
+         "id": "universal",
+         "names": {
+          "uz_Cyrl": "Универсал",
+          "uz_Latn": "Universal",
+          "ru": "Универсальное"
+         }
+        }
+       ]
+      },
+      {
+       "key": "laundry_kind",
+       "names": {
+        "uz_Cyrl": "Кир тури",
+        "uz_Latn": "Kir turi",
+        "ru": "Тип белья"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "white",
+         "names": {
+          "uz_Cyrl": "Оқ кир",
+          "uz_Latn": "Oq kir",
+          "ru": "Белое бельё"
+         }
+        },
+        {
+         "id": "color",
+         "names": {
+          "uz_Cyrl": "Рангли кир",
+          "uz_Latn": "Rangli kir",
+          "ru": "Цветное бельё"
+         }
+        },
+        {
+         "id": "universal",
+         "names": {
+          "uz_Cyrl": "Универсал",
+          "uz_Latn": "Universal",
+          "ru": "Универсальное"
+         }
+        },
+        {
+         "id": "baby",
+         "names": {
+          "uz_Cyrl": "Болалар кийими",
+          "uz_Latn": "Bolalar kiyimi",
+          "ru": "Детское бельё"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "laundry_gel",
+     "order": 2,
+     "names": {
+      "uz_Cyrl": "Кир ювиш геллари",
+      "uz_Latn": "Kir yuviş gellari",
+      "ru": "Гели для стирки"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "гель для стирки",
+      "жидкий порошок",
+      "suyuq poroşok"
+     ],
+     "attrs": [
+      {
+       "key": "net_amount",
+       "names": {
+        "uz_Cyrl": "Миқдори (кг, л ёки дона)",
+        "uz_Latn": "Miqdori (kg, l yoki dona)",
+        "ru": "Количество (кг, л или шт.)"
+       },
+       "type": "text",
+       "required": true
+      },
+      {
+       "key": "wash_method",
+       "names": {
+        "uz_Cyrl": "Ювиш усули",
+        "uz_Latn": "Yuviş usuli",
+        "ru": "Способ стирки"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "hand",
+         "names": {
+          "uz_Cyrl": "Қўлда",
+          "uz_Latn": "Qölda",
+          "ru": "Ручная стирка"
+         }
+        },
+        {
+         "id": "auto",
+         "names": {
+          "uz_Cyrl": "Автомат",
+          "uz_Latn": "Avtomat",
+          "ru": "Автомат"
+         }
+        },
+        {
+         "id": "universal",
+         "names": {
+          "uz_Cyrl": "Универсал",
+          "uz_Latn": "Universal",
+          "ru": "Универсальное"
+         }
+        }
+       ]
+      },
+      {
+       "key": "laundry_kind",
+       "names": {
+        "uz_Cyrl": "Кир тури",
+        "uz_Latn": "Kir turi",
+        "ru": "Тип белья"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "white",
+         "names": {
+          "uz_Cyrl": "Оқ кир",
+          "uz_Latn": "Oq kir",
+          "ru": "Белое бельё"
+         }
+        },
+        {
+         "id": "color",
+         "names": {
+          "uz_Cyrl": "Рангли кир",
+          "uz_Latn": "Rangli kir",
+          "ru": "Цветное бельё"
+         }
+        },
+        {
+         "id": "universal",
+         "names": {
+          "uz_Cyrl": "Универсал",
+          "uz_Latn": "Universal",
+          "ru": "Универсальное"
+         }
+        },
+        {
+         "id": "baby",
+         "names": {
+          "uz_Cyrl": "Болалар кийими",
+          "uz_Latn": "Bolalar kiyimi",
+          "ru": "Детское бельё"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "laundry_caps",
+     "order": 3,
+     "names": {
+      "uz_Cyrl": "Кир ювиш капсулалари",
+      "uz_Latn": "Kir yuviş kapsulalari",
+      "ru": "Капсулы для стирки"
+     },
+     "unit": "pack",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "капсулы"
+     ],
+     "attrs": [
+      {
+       "key": "net_amount",
+       "names": {
+        "uz_Cyrl": "Миқдори (кг, л ёки дона)",
+        "uz_Latn": "Miqdori (kg, l yoki dona)",
+        "ru": "Количество (кг, л или шт.)"
+       },
+       "type": "text",
+       "required": true
+      },
+      {
+       "key": "wash_method",
+       "names": {
+        "uz_Cyrl": "Ювиш усули",
+        "uz_Latn": "Yuviş usuli",
+        "ru": "Способ стирки"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "hand",
+         "names": {
+          "uz_Cyrl": "Қўлда",
+          "uz_Latn": "Qölda",
+          "ru": "Ручная стирка"
+         }
+        },
+        {
+         "id": "auto",
+         "names": {
+          "uz_Cyrl": "Автомат",
+          "uz_Latn": "Avtomat",
+          "ru": "Автомат"
+         }
+        },
+        {
+         "id": "universal",
+         "names": {
+          "uz_Cyrl": "Универсал",
+          "uz_Latn": "Universal",
+          "ru": "Универсальное"
+         }
+        }
+       ]
+      },
+      {
+       "key": "laundry_kind",
+       "names": {
+        "uz_Cyrl": "Кир тури",
+        "uz_Latn": "Kir turi",
+        "ru": "Тип белья"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "white",
+         "names": {
+          "uz_Cyrl": "Оқ кир",
+          "uz_Latn": "Oq kir",
+          "ru": "Белое бельё"
+         }
+        },
+        {
+         "id": "color",
+         "names": {
+          "uz_Cyrl": "Рангли кир",
+          "uz_Latn": "Rangli kir",
+          "ru": "Цветное бельё"
+         }
+        },
+        {
+         "id": "universal",
+         "names": {
+          "uz_Cyrl": "Универсал",
+          "uz_Latn": "Universal",
+          "ru": "Универсальное"
+         }
+        },
+        {
+         "id": "baby",
+         "names": {
+          "uz_Cyrl": "Болалар кийими",
+          "uz_Latn": "Bolalar kiyimi",
+          "ru": "Детское бельё"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "laundry_soap",
+     "order": 4,
+     "names": {
+      "uz_Cyrl": "Кир совунлари",
+      "uz_Latn": "Kir sovunlari",
+      "ru": "Хозяйственное мыло"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "xöjalik sovuni",
+      "хозяйственное мыло"
+     ],
+     "attrs": [
+      {
+       "key": "weight_g",
+       "names": {
+        "uz_Cyrl": "Оғирлиги",
+        "uz_Latn": "Oğirligi",
+        "ru": "Вес"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "г"
+      },
+      {
+       "key": "laundry_kind",
+       "names": {
+        "uz_Cyrl": "Кир тури",
+        "uz_Latn": "Kir turi",
+        "ru": "Тип белья"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "white",
+         "names": {
+          "uz_Cyrl": "Оқ кир",
+          "uz_Latn": "Oq kir",
+          "ru": "Белое бельё"
+         }
+        },
+        {
+         "id": "color",
+         "names": {
+          "uz_Cyrl": "Рангли кир",
+          "uz_Latn": "Rangli kir",
+          "ru": "Цветное бельё"
+         }
+        },
+        {
+         "id": "universal",
+         "names": {
+          "uz_Cyrl": "Универсал",
+          "uz_Latn": "Universal",
+          "ru": "Универсальное"
+         }
+        },
+        {
+         "id": "baby",
+         "names": {
+          "uz_Cyrl": "Болалар кийими",
+          "uz_Latn": "Bolalar kiyimi",
+          "ru": "Детское бельё"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "fabric_softener",
+     "order": 5,
+     "names": {
+      "uz_Cyrl": "Кийим юмшатгичлар",
+      "uz_Latn": "Kiyim yumşatgiçlar",
+      "ru": "Кондиционеры для белья"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "ополаскиватель для белья"
+     ],
+     "attrs": [
+      {
+       "key": "volume_ml",
+       "names": {
+        "uz_Cyrl": "Ҳажми",
+        "uz_Latn": "Hajmi",
+        "ru": "Объём"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "мл"
+      },
+      {
+       "key": "scent",
+       "names": {
+        "uz_Cyrl": "Ҳиди",
+        "uz_Latn": "Hidi",
+        "ru": "Аромат"
+       },
+       "type": "text"
+      }
+     ]
+    },
+    {
+     "id": "stain_remover",
+     "order": 6,
+     "names": {
+      "uz_Cyrl": "Доғ кетказувчилар",
+      "uz_Latn": "Doğ ketkazuvçilar",
+      "ru": "Пятновыводители"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "пятновыводитель"
+     ],
+     "attrs": [
+      {
+       "key": "volume_ml",
+       "names": {
+        "uz_Cyrl": "Ҳажми",
+        "uz_Latn": "Hajmi",
+        "ru": "Объём"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "мл"
+      },
+      {
+       "key": "scent",
+       "names": {
+        "uz_Cyrl": "Ҳиди",
+        "uz_Latn": "Hidi",
+        "ru": "Аромат"
+       },
+       "type": "text"
+      }
+     ]
+    },
+    {
+     "id": "bleach",
+     "order": 7,
+     "names": {
+      "uz_Cyrl": "Оқартирувчи воситалар",
+      "uz_Latn": "Oqartiruvçi vositalar",
+      "ru": "Отбеливатели"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "отбеливатель",
+      "белизна"
+     ],
+     "attrs": [
+      {
+       "key": "volume_ml",
+       "names": {
+        "uz_Cyrl": "Ҳажми",
+        "uz_Latn": "Hajmi",
+        "ru": "Объём"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "мл"
+      },
+      {
+       "key": "scent",
+       "names": {
+        "uz_Cyrl": "Ҳиди",
+        "uz_Latn": "Hidi",
+        "ru": "Аромат"
+       },
+       "type": "text"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "home_cleaning",
+   "order": 14,
+   "icon": "cleaning",
+   "mixed": true,
+   "names": {
+    "uz_Cyrl": "Уйни тозалаш воситалари",
+    "uz_Latn": "Uyni tozalaş vositalari",
+    "ru": "Средства для уборки"
+   },
+   "groups": [
+    {
+     "id": "dish_wash",
+     "order": 1,
+     "names": {
+      "uz_Cyrl": "Идиш ювиш воситалари",
+      "uz_Latn": "Idiş yuviş vositalari",
+      "ru": "Средства для мытья посуды"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "fairy",
+      "посуда",
+      "idiş yuviş",
+      "идиш",
+      "фейри"
+     ],
+     "attrs": [
+      {
+       "key": "volume_ml",
+       "names": {
+        "uz_Cyrl": "Ҳажми",
+        "uz_Latn": "Hajmi",
+        "ru": "Объём"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "мл"
+      },
+      {
+       "key": "cleaner_form",
+       "names": {
+        "uz_Cyrl": "Шакли",
+        "uz_Latn": "Şakli",
+        "ru": "Форма"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "gel",
+         "names": {
+          "uz_Cyrl": "Гель",
+          "uz_Latn": "Gel",
+          "ru": "Гель"
+         }
+        },
+        {
+         "id": "liquid",
+         "names": {
+          "uz_Cyrl": "Суюқ",
+          "uz_Latn": "Suyuq",
+          "ru": "Жидкость"
+         }
+        },
+        {
+         "id": "spray",
+         "names": {
+          "uz_Cyrl": "Спрей",
+          "uz_Latn": "Sprey",
+          "ru": "Спрей"
+         }
+        },
+        {
+         "id": "powder",
+         "names": {
+          "uz_Cyrl": "Кукун",
+          "uz_Latn": "Kukun",
+          "ru": "Порошок"
+         }
+        }
+       ]
+      },
+      {
+       "key": "scent",
+       "names": {
+        "uz_Cyrl": "Ҳиди",
+        "uz_Latn": "Hidi",
+        "ru": "Аромат"
+       },
+       "type": "text"
+      }
+     ]
+    },
+    {
+     "id": "floor_cleaner",
+     "order": 2,
+     "names": {
+      "uz_Cyrl": "Пол тозалаш воситалари",
+      "uz_Latn": "Pol tozalaş vositalari",
+      "ru": "Средства для мытья пола"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "для пола"
+     ],
+     "attrs": [
+      {
+       "key": "volume_ml",
+       "names": {
+        "uz_Cyrl": "Ҳажми",
+        "uz_Latn": "Hajmi",
+        "ru": "Объём"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "мл"
+      },
+      {
+       "key": "cleaner_form",
+       "names": {
+        "uz_Cyrl": "Шакли",
+        "uz_Latn": "Şakli",
+        "ru": "Форма"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "gel",
+         "names": {
+          "uz_Cyrl": "Гель",
+          "uz_Latn": "Gel",
+          "ru": "Гель"
+         }
+        },
+        {
+         "id": "liquid",
+         "names": {
+          "uz_Cyrl": "Суюқ",
+          "uz_Latn": "Suyuq",
+          "ru": "Жидкость"
+         }
+        },
+        {
+         "id": "spray",
+         "names": {
+          "uz_Cyrl": "Спрей",
+          "uz_Latn": "Sprey",
+          "ru": "Спрей"
+         }
+        },
+        {
+         "id": "powder",
+         "names": {
+          "uz_Cyrl": "Кукун",
+          "uz_Latn": "Kukun",
+          "ru": "Порошок"
+         }
+        }
+       ]
+      },
+      {
+       "key": "scent",
+       "names": {
+        "uz_Cyrl": "Ҳиди",
+        "uz_Latn": "Hidi",
+        "ru": "Аромат"
+       },
+       "type": "text"
+      }
+     ]
+    },
+    {
+     "id": "glass_cleaner",
+     "order": 3,
+     "names": {
+      "uz_Cyrl": "Ойна тозалаш воситалари",
+      "uz_Latn": "Oyna tozalaş vositalari",
+      "ru": "Средства для стёкол"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "для стёкол",
+      "для окон"
+     ],
+     "attrs": [
+      {
+       "key": "volume_ml",
+       "names": {
+        "uz_Cyrl": "Ҳажми",
+        "uz_Latn": "Hajmi",
+        "ru": "Объём"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "мл"
+      },
+      {
+       "key": "cleaner_form",
+       "names": {
+        "uz_Cyrl": "Шакли",
+        "uz_Latn": "Şakli",
+        "ru": "Форма"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "gel",
+         "names": {
+          "uz_Cyrl": "Гель",
+          "uz_Latn": "Gel",
+          "ru": "Гель"
+         }
+        },
+        {
+         "id": "liquid",
+         "names": {
+          "uz_Cyrl": "Суюқ",
+          "uz_Latn": "Suyuq",
+          "ru": "Жидкость"
+         }
+        },
+        {
+         "id": "spray",
+         "names": {
+          "uz_Cyrl": "Спрей",
+          "uz_Latn": "Sprey",
+          "ru": "Спрей"
+         }
+        },
+        {
+         "id": "powder",
+         "names": {
+          "uz_Cyrl": "Кукун",
+          "uz_Latn": "Kukun",
+          "ru": "Порошок"
+         }
+        }
+       ]
+      },
+      {
+       "key": "scent",
+       "names": {
+        "uz_Cyrl": "Ҳиди",
+        "uz_Latn": "Hidi",
+        "ru": "Аромат"
+       },
+       "type": "text"
+      }
+     ]
+    },
+    {
+     "id": "disinfectant",
+     "order": 7,
+     "names": {
+      "uz_Cyrl": "Дезинфекция воситалари",
+      "uz_Latn": "Dezinfeksiya vositalari",
+      "ru": "Дезинфицирующие средства"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "антисептик",
+      "хлорка"
+     ],
+     "attrs": [
+      {
+       "key": "volume_ml",
+       "names": {
+        "uz_Cyrl": "Ҳажми",
+        "uz_Latn": "Hajmi",
+        "ru": "Объём"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "мл"
+      },
+      {
+       "key": "cleaner_form",
+       "names": {
+        "uz_Cyrl": "Шакли",
+        "uz_Latn": "Şakli",
+        "ru": "Форма"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "gel",
+         "names": {
+          "uz_Cyrl": "Гель",
+          "uz_Latn": "Gel",
+          "ru": "Гель"
+         }
+        },
+        {
+         "id": "liquid",
+         "names": {
+          "uz_Cyrl": "Суюқ",
+          "uz_Latn": "Suyuq",
+          "ru": "Жидкость"
+         }
+        },
+        {
+         "id": "spray",
+         "names": {
+          "uz_Cyrl": "Спрей",
+          "uz_Latn": "Sprey",
+          "ru": "Спрей"
+         }
+        },
+        {
+         "id": "powder",
+         "names": {
+          "uz_Cyrl": "Кукун",
+          "uz_Latn": "Kukun",
+          "ru": "Порошок"
+         }
+        }
+       ]
+      },
+      {
+       "key": "scent",
+       "names": {
+        "uz_Cyrl": "Ҳиди",
+        "uz_Latn": "Hidi",
+        "ru": "Аромат"
+       },
+       "type": "text"
+      }
+     ]
+    },
+    {
+     "id": "air_freshener",
+     "order": 8,
+     "names": {
+      "uz_Cyrl": "Ҳаво хушбўйлантиргичлар",
+      "uz_Latn": "Havo xuşböylantirgiçlar",
+      "ru": "Освежители воздуха"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "освежитель"
+     ],
+     "attrs": [
+      {
+       "key": "volume_ml",
+       "names": {
+        "uz_Cyrl": "Ҳажми",
+        "uz_Latn": "Hajmi",
+        "ru": "Объём"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "мл"
+      },
+      {
+       "key": "freshener_form",
+       "names": {
+        "uz_Cyrl": "Шакли",
+        "uz_Latn": "Şakli",
+        "ru": "Форма"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "spray",
+         "names": {
+          "uz_Cyrl": "Спрей",
+          "uz_Latn": "Sprey",
+          "ru": "Спрей"
+         }
+        },
+        {
+         "id": "auto",
+         "names": {
+          "uz_Cyrl": "Автомат",
+          "uz_Latn": "Avtomat",
+          "ru": "Автоматический"
+         }
+        },
+        {
+         "id": "gel",
+         "names": {
+          "uz_Cyrl": "Гель",
+          "uz_Latn": "Gel",
+          "ru": "Гель"
+         }
+        }
+       ]
+      },
+      {
+       "key": "scent",
+       "names": {
+        "uz_Cyrl": "Ҳиди",
+        "uz_Latn": "Hidi",
+        "ru": "Аромат"
+       },
+       "type": "text"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "paper_disposable",
+   "order": 15,
+   "icon": "paper",
+   "mixed": true,
+   "names": {
+    "uz_Cyrl": "Қоғоз ва бир марталик маҳсулотлар",
+    "uz_Latn": "Qoğoz va bir martalik mahsulotlar",
+    "ru": "Бумажные и одноразовые товары"
+   },
+   "groups": [
+    {
+     "id": "toilet_paper",
+     "order": 1,
+     "names": {
+      "uz_Cyrl": "Ҳожатхона қоғозлари",
+      "uz_Latn": "Hojatxona qoğozlari",
+      "ru": "Туалетная бумага"
+     },
+     "unit": "pack",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "туалетная бумага",
+      "hojatxona qoğozi",
+      "ҳожатхона",
+      "туалетная",
+      "бумага",
+      "қоғоз"
+     ],
+     "attrs": [
+      {
+       "key": "rolls",
+       "names": {
+        "uz_Cyrl": "Рулон сони",
+        "uz_Latn": "Rulon soni",
+        "ru": "Количество рулонов"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "дона"
+      },
+      {
+       "key": "ply",
+       "names": {
+        "uz_Cyrl": "Қатлам",
+        "uz_Latn": "Qatlam",
+        "ru": "Слойность"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "ply1",
+         "names": {
+          "uz_Cyrl": "1 қатлам",
+          "uz_Latn": "1 qatlam",
+          "ru": "1 слой"
+         }
+        },
+        {
+         "id": "ply2",
+         "names": {
+          "uz_Cyrl": "2 қатлам",
+          "uz_Latn": "2 qatlam",
+          "ru": "2 слоя"
+         }
+        },
+        {
+         "id": "ply3",
+         "names": {
+          "uz_Cyrl": "3 қатлам",
+          "uz_Latn": "3 qatlam",
+          "ru": "3 слоя"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "napkins",
+     "order": 2,
+     "names": {
+      "uz_Cyrl": "Қоғоз салфеткалар",
+      "uz_Latn": "Qoğoz salfetkalar",
+      "ru": "Бумажные салфетки"
+     },
+     "unit": "pack",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "салфетки",
+      "салфетка"
+     ],
+     "attrs": [
+      {
+       "key": "count_pcs",
+       "names": {
+        "uz_Cyrl": "Сони",
+        "uz_Latn": "Soni",
+        "ru": "Количество"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "дона"
+      },
+      {
+       "key": "ply",
+       "names": {
+        "uz_Cyrl": "Қатлам",
+        "uz_Latn": "Qatlam",
+        "ru": "Слойность"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "ply1",
+         "names": {
+          "uz_Cyrl": "1 қатлам",
+          "uz_Latn": "1 qatlam",
+          "ru": "1 слой"
+         }
+        },
+        {
+         "id": "ply2",
+         "names": {
+          "uz_Cyrl": "2 қатлам",
+          "uz_Latn": "2 qatlam",
+          "ru": "2 слоя"
+         }
+        },
+        {
+         "id": "ply3",
+         "names": {
+          "uz_Cyrl": "3 қатлам",
+          "uz_Latn": "3 qatlam",
+          "ru": "3 слоя"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "paper_towels",
+     "order": 3,
+     "names": {
+      "uz_Cyrl": "Қоғоз сочиқлар",
+      "uz_Latn": "Qoğoz soçiqlar",
+      "ru": "Бумажные полотенца"
+     },
+     "unit": "pack",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "бумажные полотенца"
+     ],
+     "attrs": [
+      {
+       "key": "rolls",
+       "names": {
+        "uz_Cyrl": "Рулон сони",
+        "uz_Latn": "Rulon soni",
+        "ru": "Количество рулонов"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "дона"
+      },
+      {
+       "key": "ply",
+       "names": {
+        "uz_Cyrl": "Қатлам",
+        "uz_Latn": "Qatlam",
+        "ru": "Слойность"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "ply1",
+         "names": {
+          "uz_Cyrl": "1 қатлам",
+          "uz_Latn": "1 qatlam",
+          "ru": "1 слой"
+         }
+        },
+        {
+         "id": "ply2",
+         "names": {
+          "uz_Cyrl": "2 қатлам",
+          "uz_Latn": "2 qatlam",
+          "ru": "2 слоя"
+         }
+        },
+        {
+         "id": "ply3",
+         "names": {
+          "uz_Cyrl": "3 қатлам",
+          "uz_Latn": "3 qatlam",
+          "ru": "3 слоя"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "trash_bags",
+     "order": 4,
+     "names": {
+      "uz_Cyrl": "Ахлат пакетлари",
+      "uz_Latn": "Axlat paketlari",
+      "ru": "Мешки для мусора"
+     },
+     "unit": "pack",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "мусорные пакеты",
+      "axlat paketi",
+      "ахлат",
+      "пакет",
+      "мусор",
+      "мешки"
+     ],
+     "attrs": [
+      {
+       "key": "volume_l",
+       "names": {
+        "uz_Cyrl": "Ҳажми",
+        "uz_Latn": "Hajmi",
+        "ru": "Объём"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "л"
+      },
+      {
+       "key": "count_pcs",
+       "names": {
+        "uz_Cyrl": "Сони",
+        "uz_Latn": "Soni",
+        "ru": "Количество"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "дона"
+      }
+     ]
+    },
+    {
+     "id": "food_bags",
+     "order": 5,
+     "names": {
+      "uz_Cyrl": "Озиқ-овқат пакетлари",
+      "uz_Latn": "Oziq-ovqat paketlari",
+      "ru": "Пакеты для продуктов"
+     },
+     "unit": "pack",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "пакеты",
+      "zip"
+     ],
+     "attrs": [
+      {
+       "key": "count_pcs",
+       "names": {
+        "uz_Cyrl": "Сони",
+        "uz_Latn": "Soni",
+        "ru": "Количество"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "дона"
+      },
+      {
+       "key": "size_cm_opt",
+       "names": {
+        "uz_Cyrl": "Ўлчами (см)",
+        "uz_Latn": "Ölçami (sm)",
+        "ru": "Размер (см)"
+       },
+       "type": "text"
+      }
+     ]
+    },
+    {
+     "id": "cling_film",
+     "order": 6,
+     "names": {
+      "uz_Cyrl": "Озиқ-овқат плёнкалари",
+      "uz_Latn": "Oziq-ovqat plyonkalari",
+      "ru": "Пищевая плёнка"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "стрейч",
+      "плёнка"
+     ],
+     "attrs": [
+      {
+       "key": "length_m",
+       "names": {
+        "uz_Cyrl": "Узунлиги",
+        "uz_Latn": "Uzunligi",
+        "ru": "Длина"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "м"
+      },
+      {
+       "key": "width_cm",
+       "names": {
+        "uz_Cyrl": "Эни",
+        "uz_Latn": "Eni",
+        "ru": "Ширина"
+       },
+       "type": "number",
+       "unit": "см"
+      }
+     ]
+    },
+    {
+     "id": "foil",
+     "order": 7,
+     "names": {
+      "uz_Cyrl": "Алюминий фольгалар",
+      "uz_Latn": "Alyuminiy folgalar",
+      "ru": "Алюминиевая фольга"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "фольга",
+      "folga"
+     ],
+     "attrs": [
+      {
+       "key": "length_m",
+       "names": {
+        "uz_Cyrl": "Узунлиги",
+        "uz_Latn": "Uzunligi",
+        "ru": "Длина"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "м"
+      },
+      {
+       "key": "width_cm",
+       "names": {
+        "uz_Cyrl": "Эни",
+        "uz_Latn": "Eni",
+        "ru": "Ширина"
+       },
+       "type": "number",
+       "unit": "см"
+      }
+     ]
+    },
+    {
+     "id": "disposable_tableware",
+     "order": 8,
+     "names": {
+      "uz_Cyrl": "Бир марталик идишлар",
+      "uz_Latn": "Bir martalik idişlar",
+      "ru": "Одноразовая посуда"
+     },
+     "unit": "pack",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "одноразовая посуда",
+      "stakan",
+      "tarelka",
+      "тарелка",
+      "стакан",
+      "идиш",
+      "idiş",
+      "одноразовая",
+      "посуда",
+      "бир марталик"
+     ],
+     "pairs": [
+      "napkins",
+      "cake",
+      "fruit_juice",
+      "soda"
+     ],
+     "attrs": [
+      {
+       "key": "count_pcs",
+       "names": {
+        "uz_Cyrl": "Сони",
+        "uz_Latn": "Soni",
+        "ru": "Количество"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "дона"
+      },
+      {
+       "key": "tableware_kind",
+       "names": {
+        "uz_Cyrl": "Тури",
+        "uz_Latn": "Turi",
+        "ru": "Вид"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "plates",
+         "names": {
+          "uz_Cyrl": "Ликопча",
+          "uz_Latn": "Likopça",
+          "ru": "Тарелки"
+         }
+        },
+        {
+         "id": "cups",
+         "names": {
+          "uz_Cyrl": "Стакан",
+          "uz_Latn": "Stakan",
+          "ru": "Стаканы"
+         }
+        },
+        {
+         "id": "cutlery",
+         "names": {
+          "uz_Cyrl": "Қошиқ-санчқи",
+          "uz_Latn": "Qoşiq-sançqi",
+          "ru": "Приборы"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "cookware",
+   "order": 16,
+   "icon": "cookware",
+   "mixed": true,
+   "names": {
+    "uz_Cyrl": "Идиш-товоқлар",
+    "uz_Latn": "Idiş-tovoqlar",
+    "ru": "Посуда"
+   },
+   "groups": [
+    {
+     "id": "kazan",
+     "order": 1,
+     "names": {
+      "uz_Cyrl": "Қозонлар",
+      "uz_Latn": "Qozonlar",
+      "ru": "Казаны"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "казан",
+      "qozon"
+     ],
+     "attrs": [
+      {
+       "key": "volume_l",
+       "names": {
+        "uz_Cyrl": "Ҳажми",
+        "uz_Latn": "Hajmi",
+        "ru": "Объём"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "л"
+      },
+      {
+       "key": "cookware_material",
+       "names": {
+        "uz_Cyrl": "Материали",
+        "uz_Latn": "Materiali",
+        "ru": "Материал"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "cast_iron",
+         "names": {
+          "uz_Cyrl": "Чўян",
+          "uz_Latn": "Çöyan",
+          "ru": "Чугун"
+         }
+        },
+        {
+         "id": "aluminium",
+         "names": {
+          "uz_Cyrl": "Алюмин",
+          "uz_Latn": "Alyumin",
+          "ru": "Алюминий"
+         }
+        },
+        {
+         "id": "stainless",
+         "names": {
+          "uz_Cyrl": "Зангламас пўлат",
+          "uz_Latn": "Zanglamas pölat",
+          "ru": "Нержавеющая сталь"
+         }
+        },
+        {
+         "id": "ceramic",
+         "names": {
+          "uz_Cyrl": "Сопол",
+          "uz_Latn": "Sopol",
+          "ru": "Керамика"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "saucepan",
+     "order": 2,
+     "names": {
+      "uz_Cyrl": "Кастрюлкалар",
+      "uz_Latn": "Kastryulkalar",
+      "ru": "Кастрюли"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "кастрюля"
+     ],
+     "attrs": [
+      {
+       "key": "volume_l",
+       "names": {
+        "uz_Cyrl": "Ҳажми",
+        "uz_Latn": "Hajmi",
+        "ru": "Объём"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "л"
+      },
+      {
+       "key": "cookware_material",
+       "names": {
+        "uz_Cyrl": "Материали",
+        "uz_Latn": "Materiali",
+        "ru": "Материал"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "cast_iron",
+         "names": {
+          "uz_Cyrl": "Чўян",
+          "uz_Latn": "Çöyan",
+          "ru": "Чугун"
+         }
+        },
+        {
+         "id": "aluminium",
+         "names": {
+          "uz_Cyrl": "Алюмин",
+          "uz_Latn": "Alyumin",
+          "ru": "Алюминий"
+         }
+        },
+        {
+         "id": "stainless",
+         "names": {
+          "uz_Cyrl": "Зангламас пўлат",
+          "uz_Latn": "Zanglamas pölat",
+          "ru": "Нержавеющая сталь"
+         }
+        },
+        {
+         "id": "ceramic",
+         "names": {
+          "uz_Cyrl": "Сопол",
+          "uz_Latn": "Sopol",
+          "ru": "Керамика"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "frying_pan",
+     "order": 3,
+     "names": {
+      "uz_Cyrl": "Товалар",
+      "uz_Latn": "Tovalar",
+      "ru": "Сковороды"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "сковорода",
+      "tova"
+     ],
+     "attrs": [
+      {
+       "key": "diameter_cm",
+       "names": {
+        "uz_Cyrl": "Диаметри",
+        "uz_Latn": "Diametri",
+        "ru": "Диаметр"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "см"
+      },
+      {
+       "key": "pan_coating",
+       "names": {
+        "uz_Cyrl": "Қопламаси",
+        "uz_Latn": "Qoplamasi",
+        "ru": "Покрытие"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "teflon",
+         "names": {
+          "uz_Cyrl": "Тефлон",
+          "uz_Latn": "Teflon",
+          "ru": "Тефлон"
+         }
+        },
+        {
+         "id": "granite",
+         "names": {
+          "uz_Cyrl": "Гранит",
+          "uz_Latn": "Granit",
+          "ru": "Гранит"
+         }
+        },
+        {
+         "id": "cast_iron",
+         "names": {
+          "uz_Cyrl": "Чўян",
+          "uz_Latn": "Çöyan",
+          "ru": "Чугун"
+         }
+        },
+        {
+         "id": "steel",
+         "names": {
+          "uz_Cyrl": "Пўлат",
+          "uz_Latn": "Pölat",
+          "ru": "Сталь"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "serving_platter",
+     "order": 4,
+     "names": {
+      "uz_Cyrl": "Лаганлар",
+      "uz_Latn": "Laganlar",
+      "ru": "Блюда (лаганы)"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "лаган",
+      "блюдо"
+     ],
+     "attrs": [
+      {
+       "key": "dish_material",
+       "names": {
+        "uz_Cyrl": "Материали",
+        "uz_Latn": "Materiali",
+        "ru": "Материал"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "porcelain",
+         "names": {
+          "uz_Cyrl": "Чинни",
+          "uz_Latn": "Çinni",
+          "ru": "Фарфор"
+         }
+        },
+        {
+         "id": "glass",
+         "names": {
+          "uz_Cyrl": "Шиша",
+          "uz_Latn": "Şişa",
+          "ru": "Стекло"
+         }
+        },
+        {
+         "id": "ceramic",
+         "names": {
+          "uz_Cyrl": "Керамика",
+          "uz_Latn": "Keramika",
+          "ru": "Керамика"
+         }
+        },
+        {
+         "id": "plastic",
+         "names": {
+          "uz_Cyrl": "Пластик",
+          "uz_Latn": "Plastik",
+          "ru": "Пластик"
+         }
+        }
+       ]
+      },
+      {
+       "key": "set_count",
+       "names": {
+        "uz_Cyrl": "Сони (тўпламда)",
+        "uz_Latn": "Soni (töplamda)",
+        "ru": "Количество в наборе"
+       },
+       "type": "number",
+       "unit": "дона"
+      },
+      {
+       "key": "diameter_or_volume",
+       "names": {
+        "uz_Cyrl": "Диаметри ёки ҳажми",
+        "uz_Latn": "Diametri yoki hajmi",
+        "ru": "Диаметр или объём"
+       },
+       "type": "text"
+      }
+     ]
+    },
+    {
+     "id": "plates",
+     "order": 5,
+     "names": {
+      "uz_Cyrl": "Ликопчалар",
+      "uz_Latn": "Likopçalar",
+      "ru": "Тарелки"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "тарелка",
+      "likopça"
+     ],
+     "attrs": [
+      {
+       "key": "dish_material",
+       "names": {
+        "uz_Cyrl": "Материали",
+        "uz_Latn": "Materiali",
+        "ru": "Материал"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "porcelain",
+         "names": {
+          "uz_Cyrl": "Чинни",
+          "uz_Latn": "Çinni",
+          "ru": "Фарфор"
+         }
+        },
+        {
+         "id": "glass",
+         "names": {
+          "uz_Cyrl": "Шиша",
+          "uz_Latn": "Şişa",
+          "ru": "Стекло"
+         }
+        },
+        {
+         "id": "ceramic",
+         "names": {
+          "uz_Cyrl": "Керамика",
+          "uz_Latn": "Keramika",
+          "ru": "Керамика"
+         }
+        },
+        {
+         "id": "plastic",
+         "names": {
+          "uz_Cyrl": "Пластик",
+          "uz_Latn": "Plastik",
+          "ru": "Пластик"
+         }
+        }
+       ]
+      },
+      {
+       "key": "set_count",
+       "names": {
+        "uz_Cyrl": "Сони (тўпламда)",
+        "uz_Latn": "Soni (töplamda)",
+        "ru": "Количество в наборе"
+       },
+       "type": "number",
+       "unit": "дона"
+      },
+      {
+       "key": "diameter_or_volume",
+       "names": {
+        "uz_Cyrl": "Диаметри ёки ҳажми",
+        "uz_Latn": "Diametri yoki hajmi",
+        "ru": "Диаметр или объём"
+       },
+       "type": "text"
+      }
+     ]
+    },
+    {
+     "id": "bowls",
+     "order": 6,
+     "names": {
+      "uz_Cyrl": "Пиёла ва косалар",
+      "uz_Latn": "Piyola va kosalar",
+      "ru": "Пиалы и косы"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "пиала",
+      "piyola",
+      "kosa"
+     ],
+     "attrs": [
+      {
+       "key": "dish_material",
+       "names": {
+        "uz_Cyrl": "Материали",
+        "uz_Latn": "Materiali",
+        "ru": "Материал"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "porcelain",
+         "names": {
+          "uz_Cyrl": "Чинни",
+          "uz_Latn": "Çinni",
+          "ru": "Фарфор"
+         }
+        },
+        {
+         "id": "glass",
+         "names": {
+          "uz_Cyrl": "Шиша",
+          "uz_Latn": "Şişa",
+          "ru": "Стекло"
+         }
+        },
+        {
+         "id": "ceramic",
+         "names": {
+          "uz_Cyrl": "Керамика",
+          "uz_Latn": "Keramika",
+          "ru": "Керамика"
+         }
+        },
+        {
+         "id": "plastic",
+         "names": {
+          "uz_Cyrl": "Пластик",
+          "uz_Latn": "Plastik",
+          "ru": "Пластик"
+         }
+        }
+       ]
+      },
+      {
+       "key": "set_count",
+       "names": {
+        "uz_Cyrl": "Сони (тўпламда)",
+        "uz_Latn": "Soni (töplamda)",
+        "ru": "Количество в наборе"
+       },
+       "type": "number",
+       "unit": "дона"
+      },
+      {
+       "key": "diameter_or_volume",
+       "names": {
+        "uz_Cyrl": "Диаметри ёки ҳажми",
+        "uz_Latn": "Diametri yoki hajmi",
+        "ru": "Диаметр или объём"
+       },
+       "type": "text"
+      }
+     ]
+    },
+    {
+     "id": "cups",
+     "order": 7,
+     "names": {
+      "uz_Cyrl": "Стакан ва кружкалар",
+      "uz_Latn": "Stakan va krujkalar",
+      "ru": "Стаканы и кружки"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "кружка",
+      "стакан"
+     ],
+     "attrs": [
+      {
+       "key": "dish_material",
+       "names": {
+        "uz_Cyrl": "Материали",
+        "uz_Latn": "Materiali",
+        "ru": "Материал"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "porcelain",
+         "names": {
+          "uz_Cyrl": "Чинни",
+          "uz_Latn": "Çinni",
+          "ru": "Фарфор"
+         }
+        },
+        {
+         "id": "glass",
+         "names": {
+          "uz_Cyrl": "Шиша",
+          "uz_Latn": "Şişa",
+          "ru": "Стекло"
+         }
+        },
+        {
+         "id": "ceramic",
+         "names": {
+          "uz_Cyrl": "Керамика",
+          "uz_Latn": "Keramika",
+          "ru": "Керамика"
+         }
+        },
+        {
+         "id": "plastic",
+         "names": {
+          "uz_Cyrl": "Пластик",
+          "uz_Latn": "Plastik",
+          "ru": "Пластик"
+         }
+        }
+       ]
+      },
+      {
+       "key": "set_count",
+       "names": {
+        "uz_Cyrl": "Сони (тўпламда)",
+        "uz_Latn": "Soni (töplamda)",
+        "ru": "Количество в наборе"
+       },
+       "type": "number",
+       "unit": "дона"
+      },
+      {
+       "key": "diameter_or_volume",
+       "names": {
+        "uz_Cyrl": "Диаметри ёки ҳажми",
+        "uz_Latn": "Diametri yoki hajmi",
+        "ru": "Диаметр или объём"
+       },
+       "type": "text"
+      }
+     ]
+    },
+    {
+     "id": "teapots",
+     "order": 8,
+     "names": {
+      "uz_Cyrl": "Чойнаклар",
+      "uz_Latn": "Çoynaklar",
+      "ru": "Заварочные чайники"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "чайник",
+      "çoynak"
+     ],
+     "attrs": [
+      {
+       "key": "volume_l",
+       "names": {
+        "uz_Cyrl": "Ҳажми",
+        "uz_Latn": "Hajmi",
+        "ru": "Объём"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "л"
+      },
+      {
+       "key": "cookware_material",
+       "names": {
+        "uz_Cyrl": "Материали",
+        "uz_Latn": "Materiali",
+        "ru": "Материал"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "cast_iron",
+         "names": {
+          "uz_Cyrl": "Чўян",
+          "uz_Latn": "Çöyan",
+          "ru": "Чугун"
+         }
+        },
+        {
+         "id": "aluminium",
+         "names": {
+          "uz_Cyrl": "Алюмин",
+          "uz_Latn": "Alyumin",
+          "ru": "Алюминий"
+         }
+        },
+        {
+         "id": "stainless",
+         "names": {
+          "uz_Cyrl": "Зангламас пўлат",
+          "uz_Latn": "Zanglamas pölat",
+          "ru": "Нержавеющая сталь"
+         }
+        },
+        {
+         "id": "ceramic",
+         "names": {
+          "uz_Cyrl": "Сопол",
+          "uz_Latn": "Sopol",
+          "ru": "Керамика"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "cutlery",
+     "order": 9,
+     "names": {
+      "uz_Cyrl": "Қошиқ ва санчқилар",
+      "uz_Latn": "Qoşiq va sançqilar",
+      "ru": "Ложки и вилки"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "ложка",
+      "вилка",
+      "qoşiq"
+     ],
+     "attrs": [
+      {
+       "key": "material",
+       "names": {
+        "uz_Cyrl": "Материали",
+        "uz_Latn": "Materiali",
+        "ru": "Материал"
+       },
+       "type": "text"
+      },
+      {
+       "key": "set_count",
+       "names": {
+        "uz_Cyrl": "Сони (тўпламда)",
+        "uz_Latn": "Soni (töplamda)",
+        "ru": "Количество в наборе"
+       },
+       "type": "number",
+       "unit": "дона"
+      }
+     ]
+    },
+    {
+     "id": "kitchen_knives",
+     "order": 10,
+     "names": {
+      "uz_Cyrl": "Ошхона пичоқлари",
+      "uz_Latn": "Oşxona piçoqlari",
+      "ru": "Кухонные ножи"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "нож",
+      "piçoq"
+     ],
+     "attrs": [
+      {
+       "key": "material",
+       "names": {
+        "uz_Cyrl": "Материали",
+        "uz_Latn": "Materiali",
+        "ru": "Материал"
+       },
+       "type": "text"
+      },
+      {
+       "key": "set_count",
+       "names": {
+        "uz_Cyrl": "Сони (тўпламда)",
+        "uz_Latn": "Soni (töplamda)",
+        "ru": "Количество в наборе"
+       },
+       "type": "number",
+       "unit": "дона"
+      },
+      {
+       "key": "blade_cm",
+       "names": {
+        "uz_Cyrl": "Тиғ узунлиги",
+        "uz_Latn": "Tiğ uzunligi",
+        "ru": "Длина лезвия"
+       },
+       "type": "number",
+       "unit": "см"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "kitchen_tools",
+   "order": 17,
+   "icon": "kitchen",
+   "mixed": true,
+   "names": {
+    "uz_Cyrl": "Ошхона анжомлари",
+    "uz_Latn": "Oşxona anjomlari",
+    "ru": "Кухонные принадлежности"
+   },
+   "groups": [
+    {
+     "id": "food_storage",
+     "order": 1,
+     "names": {
+      "uz_Cyrl": "Маҳсулот сақлаш идишлари",
+      "uz_Latn": "Mahsulot saqlaş idişlari",
+      "ru": "Контейнеры для хранения"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "контейнер",
+      "банка",
+      "qopqoq"
+     ],
+     "attrs": [
+      {
+       "key": "volume_l_opt",
+       "names": {
+        "uz_Cyrl": "Ҳажми",
+        "uz_Latn": "Hajmi",
+        "ru": "Объём"
+       },
+       "type": "number",
+       "unit": "л"
+      },
+      {
+       "key": "material",
+       "names": {
+        "uz_Cyrl": "Материали",
+        "uz_Latn": "Materiali",
+        "ru": "Материал"
+       },
+       "type": "text"
+      },
+      {
+       "key": "set_count",
+       "names": {
+        "uz_Cyrl": "Сони (тўпламда)",
+        "uz_Latn": "Soni (töplamda)",
+        "ru": "Количество в наборе"
+       },
+       "type": "number",
+       "unit": "дона"
+      }
+     ]
+    },
+    {
+     "id": "cutting_boards",
+     "order": 2,
+     "names": {
+      "uz_Cyrl": "Тахтакачлар",
+      "uz_Latn": "Taxtakaçlar",
+      "ru": "Разделочные доски"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "разделочная доска"
+     ],
+     "attrs": [
+      {
+       "key": "board_material",
+       "names": {
+        "uz_Cyrl": "Материали",
+        "uz_Latn": "Materiali",
+        "ru": "Материал"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "wood",
+         "names": {
+          "uz_Cyrl": "Ёғоч",
+          "uz_Latn": "Yoğoç",
+          "ru": "Дерево"
+         }
+        },
+        {
+         "id": "plastic",
+         "names": {
+          "uz_Cyrl": "Пластик",
+          "uz_Latn": "Plastik",
+          "ru": "Пластик"
+         }
+        },
+        {
+         "id": "glass",
+         "names": {
+          "uz_Cyrl": "Шиша",
+          "uz_Latn": "Şişa",
+          "ru": "Стекло"
+         }
+        }
+       ]
+      },
+      {
+       "key": "size_cm_opt",
+       "names": {
+        "uz_Cyrl": "Ўлчами (см)",
+        "uz_Latn": "Ölçami (sm)",
+        "ru": "Размер (см)"
+       },
+       "type": "text"
+      }
+     ]
+    },
+    {
+     "id": "graters",
+     "order": 3,
+     "names": {
+      "uz_Cyrl": "Қирғичлар",
+      "uz_Latn": "Qirğiçlar",
+      "ru": "Тёрки"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "тёрка"
+     ],
+     "attrs": [
+      {
+       "key": "material",
+       "names": {
+        "uz_Cyrl": "Материали",
+        "uz_Latn": "Materiali",
+        "ru": "Материал"
+       },
+       "type": "text"
+      }
+     ]
+    },
+    {
+     "id": "sieves",
+     "order": 4,
+     "names": {
+      "uz_Cyrl": "Элаклар",
+      "uz_Latn": "Elaklar",
+      "ru": "Сита"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "сито",
+      "дуршлаг"
+     ],
+     "attrs": [
+      {
+       "key": "material",
+       "names": {
+        "uz_Cyrl": "Материали",
+        "uz_Latn": "Materiali",
+        "ru": "Материал"
+       },
+       "type": "text"
+      }
+     ]
+    },
+    {
+     "id": "ladles",
+     "order": 5,
+     "names": {
+      "uz_Cyrl": "Чўмичлар",
+      "uz_Latn": "Çömiçlar",
+      "ru": "Половники"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "половник",
+      "çömiç"
+     ],
+     "attrs": [
+      {
+       "key": "material",
+       "names": {
+        "uz_Cyrl": "Материали",
+        "uz_Latn": "Materiali",
+        "ru": "Материал"
+       },
+       "type": "text"
+      }
+     ]
+    },
+    {
+     "id": "skimmers",
+     "order": 6,
+     "names": {
+      "uz_Cyrl": "Капгирлар",
+      "uz_Latn": "Kapgirlar",
+      "ru": "Шумовки"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "шумовка",
+      "kapgir"
+     ],
+     "attrs": [
+      {
+       "key": "material",
+       "names": {
+        "uz_Cyrl": "Материали",
+        "uz_Latn": "Materiali",
+        "ru": "Материал"
+       },
+       "type": "text"
+      }
+     ]
+    },
+    {
+     "id": "kitchen_scales",
+     "order": 7,
+     "names": {
+      "uz_Cyrl": "Ошхона тарозилари",
+      "uz_Latn": "Oşxona tarozilari",
+      "ru": "Кухонные весы"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "весы",
+      "tarozi"
+     ],
+     "attrs": [
+      {
+       "key": "scale_kind",
+       "names": {
+        "uz_Cyrl": "Тури",
+        "uz_Latn": "Turi",
+        "ru": "Тип"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "electronic",
+         "names": {
+          "uz_Cyrl": "Электрон",
+          "uz_Latn": "Elektron",
+          "ru": "Электронные"
+         }
+        },
+        {
+         "id": "mechanical",
+         "names": {
+          "uz_Cyrl": "Механик",
+          "uz_Latn": "Mexanik",
+          "ru": "Механические"
+         }
+        }
+       ]
+      },
+      {
+       "key": "max_weight_kg",
+       "names": {
+        "uz_Cyrl": "Энг кўп тортиши",
+        "uz_Latn": "Eng köp tortişi",
+        "ru": "Максимальный вес"
+       },
+       "type": "number",
+       "unit": "кг"
+      }
+     ]
+    },
+    {
+     "id": "kitchen_towels",
+     "order": 8,
+     "names": {
+      "uz_Cyrl": "Ошхона сочиқлари",
+      "uz_Latn": "Oşxona soçiqlari",
+      "ru": "Кухонные полотенца"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "кухонное полотенце"
+     ],
+     "attrs": [
+      {
+       "key": "textile_material",
+       "names": {
+        "uz_Cyrl": "Материали",
+        "uz_Latn": "Materiali",
+        "ru": "Материал"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "cotton",
+         "names": {
+          "uz_Cyrl": "Пахта",
+          "uz_Latn": "Paxta",
+          "ru": "Хлопок"
+         }
+        },
+        {
+         "id": "bamboo",
+         "names": {
+          "uz_Cyrl": "Бамбук",
+          "uz_Latn": "Bambuk",
+          "ru": "Бамбук"
+         }
+        },
+        {
+         "id": "microfiber",
+         "names": {
+          "uz_Cyrl": "Микрофибра",
+          "uz_Latn": "Mikrofibra",
+          "ru": "Микрофибра"
+         }
+        }
+       ]
+      },
+      {
+       "key": "set_count",
+       "names": {
+        "uz_Cyrl": "Сони (тўпламда)",
+        "uz_Latn": "Soni (töplamda)",
+        "ru": "Количество в наборе"
+       },
+       "type": "number",
+       "unit": "дона"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "household_goods",
+   "order": 18,
+   "icon": "household",
+   "mixed": true,
+   "names": {
+    "uz_Cyrl": "Хўжалик буюмлари",
+    "uz_Latn": "Xöjalik buyumlari",
+    "ru": "Хозяйственные товары"
+   },
+   "groups": [
+    {
+     "id": "brooms",
+     "order": 1,
+     "names": {
+      "uz_Cyrl": "Супургилар",
+      "uz_Latn": "Supurgilar",
+      "ru": "Веники"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "веник",
+      "supurgi"
+     ],
+     "attrs": [
+      {
+       "key": "material",
+       "names": {
+        "uz_Cyrl": "Материали",
+        "uz_Latn": "Materiali",
+        "ru": "Материал"
+       },
+       "type": "text"
+      }
+     ]
+    },
+    {
+     "id": "mops",
+     "order": 2,
+     "names": {
+      "uz_Cyrl": "Швабралар",
+      "uz_Latn": "Şvabralar",
+      "ru": "Швабры"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "швабра"
+     ],
+     "attrs": [
+      {
+       "key": "material",
+       "names": {
+        "uz_Cyrl": "Материали",
+        "uz_Latn": "Materiali",
+        "ru": "Материал"
+       },
+       "type": "text"
+      }
+     ]
+    },
+    {
+     "id": "buckets",
+     "order": 3,
+     "names": {
+      "uz_Cyrl": "Челаклар",
+      "uz_Latn": "Çelaklar",
+      "ru": "Вёдра"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "ведро",
+      "çelak"
+     ],
+     "attrs": [
+      {
+       "key": "volume_l",
+       "names": {
+        "uz_Cyrl": "Ҳажми",
+        "uz_Latn": "Hajmi",
+        "ru": "Объём"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "л"
+      },
+      {
+       "key": "material",
+       "names": {
+        "uz_Cyrl": "Материали",
+        "uz_Latn": "Materiali",
+        "ru": "Материал"
+       },
+       "type": "text"
+      }
+     ]
+    },
+    {
+     "id": "basins",
+     "order": 4,
+     "names": {
+      "uz_Cyrl": "Тоғоралар",
+      "uz_Latn": "Toğoralar",
+      "ru": "Тазы"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "таз",
+      "toğora"
+     ],
+     "attrs": [
+      {
+       "key": "volume_l",
+       "names": {
+        "uz_Cyrl": "Ҳажми",
+        "uz_Latn": "Hajmi",
+        "ru": "Объём"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "л"
+      },
+      {
+       "key": "material",
+       "names": {
+        "uz_Cyrl": "Материали",
+        "uz_Latn": "Materiali",
+        "ru": "Материал"
+       },
+       "type": "text"
+      }
+     ]
+    },
+    {
+     "id": "cleaning_brushes",
+     "order": 5,
+     "names": {
+      "uz_Cyrl": "Тозалаш чўткалари",
+      "uz_Latn": "Tozalaş çötkalari",
+      "ru": "Щётки для уборки"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "щётка"
+     ],
+     "attrs": [
+      {
+       "key": "material",
+       "names": {
+        "uz_Cyrl": "Материали",
+        "uz_Latn": "Materiali",
+        "ru": "Материал"
+       },
+       "type": "text"
+      }
+     ]
+    },
+    {
+     "id": "sponges",
+     "order": 6,
+     "names": {
+      "uz_Cyrl": "Губкалар",
+      "uz_Latn": "Gubkalar",
+      "ru": "Губки"
+     },
+     "unit": "pack",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "губка",
+      "gubka"
+     ],
+     "attrs": [
+      {
+       "key": "count_pcs",
+       "names": {
+        "uz_Cyrl": "Сони",
+        "uz_Latn": "Soni",
+        "ru": "Количество"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "дона"
+      }
+     ]
+    },
+    {
+     "id": "household_gloves",
+     "order": 7,
+     "names": {
+      "uz_Cyrl": "Хўжалик қўлқоплари",
+      "uz_Latn": "Xöjalik qölqoplari",
+      "ru": "Хозяйственные перчатки"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "перчатки",
+      "rezina qölqop"
+     ],
+     "attrs": [
+      {
+       "key": "glove_size",
+       "names": {
+        "uz_Cyrl": "Ўлчами",
+        "uz_Latn": "Ölçami",
+        "ru": "Размер"
+       },
+       "type": "select",
+       "required": true,
+       "options": [
+        {
+         "id": "size_s",
+         "names": {
+          "uz_Cyrl": "S",
+          "uz_Latn": "S",
+          "ru": "S"
+         }
+        },
+        {
+         "id": "size_m",
+         "names": {
+          "uz_Cyrl": "M",
+          "uz_Latn": "M",
+          "ru": "M"
+         }
+        },
+        {
+         "id": "size_l",
+         "names": {
+          "uz_Cyrl": "L",
+          "uz_Latn": "L",
+          "ru": "L"
+         }
+        },
+        {
+         "id": "size_xl",
+         "names": {
+          "uz_Cyrl": "XL",
+          "uz_Latn": "XL",
+          "ru": "XL"
+         }
+        }
+       ]
+      },
+      {
+       "key": "material",
+       "names": {
+        "uz_Cyrl": "Материали",
+        "uz_Latn": "Materiali",
+        "ru": "Материал"
+       },
+       "type": "text"
+      }
+     ]
+    },
+    {
+     "id": "clothespins",
+     "order": 8,
+     "names": {
+      "uz_Cyrl": "Кир илгичлар",
+      "uz_Latn": "Kir ilgiçlar",
+      "ru": "Прищепки"
+     },
+     "unit": "pack",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "прищепки"
+     ],
+     "attrs": [
+      {
+       "key": "count_pcs",
+       "names": {
+        "uz_Cyrl": "Сони",
+        "uz_Latn": "Soni",
+        "ru": "Количество"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "дона"
+      }
+     ]
+    },
+    {
+     "id": "hangers",
+     "order": 9,
+     "names": {
+      "uz_Cyrl": "Кийим илгичлар",
+      "uz_Latn": "Kiyim ilgiçlar",
+      "ru": "Вешалки"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "вешалка",
+      "pleçiki"
+     ],
+     "attrs": [
+      {
+       "key": "count_pcs",
+       "names": {
+        "uz_Cyrl": "Сони",
+        "uz_Latn": "Soni",
+        "ru": "Количество"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "дона"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "home_textile",
+   "order": 19,
+   "icon": "textile",
+   "mixed": true,
+   "names": {
+    "uz_Cyrl": "Уй учун тўқимачилик маҳсулотлари",
+    "uz_Latn": "Uy uçun töqimaçilik mahsulotlari",
+    "ru": "Домашний текстиль"
+   },
+   "groups": [
+    {
+     "id": "towels",
+     "order": 1,
+     "names": {
+      "uz_Cyrl": "Сочиқлар",
+      "uz_Latn": "Soçiqlar",
+      "ru": "Полотенца"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "полотенце",
+      "soçiq"
+     ],
+     "attrs": [
+      {
+       "key": "size_cm",
+       "names": {
+        "uz_Cyrl": "Ўлчами (см)",
+        "uz_Latn": "Ölçami (sm)",
+        "ru": "Размер (см)"
+       },
+       "type": "text",
+       "required": true
+      },
+      {
+       "key": "textile_material",
+       "names": {
+        "uz_Cyrl": "Материали",
+        "uz_Latn": "Materiali",
+        "ru": "Материал"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "cotton",
+         "names": {
+          "uz_Cyrl": "Пахта",
+          "uz_Latn": "Paxta",
+          "ru": "Хлопок"
+         }
+        },
+        {
+         "id": "bamboo",
+         "names": {
+          "uz_Cyrl": "Бамбук",
+          "uz_Latn": "Bambuk",
+          "ru": "Бамбук"
+         }
+        },
+        {
+         "id": "microfiber",
+         "names": {
+          "uz_Cyrl": "Микрофибра",
+          "uz_Latn": "Mikrofibra",
+          "ru": "Микрофибра"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "bed_sheets",
+     "order": 2,
+     "names": {
+      "uz_Cyrl": "Чойшаблар",
+      "uz_Latn": "Çoyşablar",
+      "ru": "Простыни"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "простыня",
+      "постельное бельё"
+     ],
+     "attrs": [
+      {
+       "key": "bed_size",
+       "names": {
+        "uz_Cyrl": "Ўлчами",
+        "uz_Latn": "Ölçami",
+        "ru": "Размер"
+       },
+       "type": "select",
+       "required": true,
+       "options": [
+        {
+         "id": "single",
+         "names": {
+          "uz_Cyrl": "1,5 кишилик",
+          "uz_Latn": "1,5 kişilik",
+          "ru": "1,5-спальное"
+         }
+        },
+        {
+         "id": "double",
+         "names": {
+          "uz_Cyrl": "2 кишилик",
+          "uz_Latn": "2 kişilik",
+          "ru": "2-спальное"
+         }
+        },
+        {
+         "id": "euro",
+         "names": {
+          "uz_Cyrl": "Евро",
+          "uz_Latn": "Yevro",
+          "ru": "Евро"
+         }
+        }
+       ]
+      },
+      {
+       "key": "textile_material",
+       "names": {
+        "uz_Cyrl": "Материали",
+        "uz_Latn": "Materiali",
+        "ru": "Материал"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "cotton",
+         "names": {
+          "uz_Cyrl": "Пахта",
+          "uz_Latn": "Paxta",
+          "ru": "Хлопок"
+         }
+        },
+        {
+         "id": "bamboo",
+         "names": {
+          "uz_Cyrl": "Бамбук",
+          "uz_Latn": "Bambuk",
+          "ru": "Бамбук"
+         }
+        },
+        {
+         "id": "microfiber",
+         "names": {
+          "uz_Cyrl": "Микрофибра",
+          "uz_Latn": "Mikrofibra",
+          "ru": "Микрофибра"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "pillowcases",
+     "order": 3,
+     "names": {
+      "uz_Cyrl": "Ёстиқ жилдлари",
+      "uz_Latn": "Yostiq jildlari",
+      "ru": "Наволочки"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "наволочка"
+     ],
+     "attrs": [
+      {
+       "key": "size_cm",
+       "names": {
+        "uz_Cyrl": "Ўлчами (см)",
+        "uz_Latn": "Ölçami (sm)",
+        "ru": "Размер (см)"
+       },
+       "type": "text",
+       "required": true
+      },
+      {
+       "key": "textile_material",
+       "names": {
+        "uz_Cyrl": "Материали",
+        "uz_Latn": "Materiali",
+        "ru": "Материал"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "cotton",
+         "names": {
+          "uz_Cyrl": "Пахта",
+          "uz_Latn": "Paxta",
+          "ru": "Хлопок"
+         }
+        },
+        {
+         "id": "bamboo",
+         "names": {
+          "uz_Cyrl": "Бамбук",
+          "uz_Latn": "Bambuk",
+          "ru": "Бамбук"
+         }
+        },
+        {
+         "id": "microfiber",
+         "names": {
+          "uz_Cyrl": "Микрофибра",
+          "uz_Latn": "Mikrofibra",
+          "ru": "Микрофибра"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "tablecloths",
+     "order": 4,
+     "names": {
+      "uz_Cyrl": "Дастурхонлар",
+      "uz_Latn": "Dasturxonlar",
+      "ru": "Скатерти"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "скатерть",
+      "dasturxon"
+     ],
+     "attrs": [
+      {
+       "key": "size_cm",
+       "names": {
+        "uz_Cyrl": "Ўлчами (см)",
+        "uz_Latn": "Ölçami (sm)",
+        "ru": "Размер (см)"
+       },
+       "type": "text",
+       "required": true
+      },
+      {
+       "key": "textile_material",
+       "names": {
+        "uz_Cyrl": "Материали",
+        "uz_Latn": "Materiali",
+        "ru": "Материал"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "cotton",
+         "names": {
+          "uz_Cyrl": "Пахта",
+          "uz_Latn": "Paxta",
+          "ru": "Хлопок"
+         }
+        },
+        {
+         "id": "bamboo",
+         "names": {
+          "uz_Cyrl": "Бамбук",
+          "uz_Latn": "Bambuk",
+          "ru": "Бамбук"
+         }
+        },
+        {
+         "id": "microfiber",
+         "names": {
+          "uz_Cyrl": "Микрофибра",
+          "uz_Latn": "Mikrofibra",
+          "ru": "Микрофибра"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "blankets",
+     "order": 5,
+     "names": {
+      "uz_Cyrl": "Кўрпа ва ёпинчиқлар",
+      "uz_Latn": "Körpa va yopinçiqlar",
+      "ru": "Одеяла и покрывала"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "одеяло",
+      "плед",
+      "körpa"
+     ],
+     "attrs": [
+      {
+       "key": "bed_size_any",
+       "names": {
+        "uz_Cyrl": "Ўлчами",
+        "uz_Latn": "Ölçami",
+        "ru": "Размер"
+       },
+       "type": "text",
+       "required": true
+      },
+      {
+       "key": "filler",
+       "names": {
+        "uz_Cyrl": "Тўлдиргичи",
+        "uz_Latn": "Töldirgiçi",
+        "ru": "Наполнитель"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "cotton",
+         "names": {
+          "uz_Cyrl": "Пахта",
+          "uz_Latn": "Paxta",
+          "ru": "Хлопок"
+         }
+        },
+        {
+         "id": "wool",
+         "names": {
+          "uz_Cyrl": "Жун",
+          "uz_Latn": "Jun",
+          "ru": "Шерсть"
+         }
+        },
+        {
+         "id": "synthetic",
+         "names": {
+          "uz_Cyrl": "Синтепон",
+          "uz_Latn": "Sintepon",
+          "ru": "Синтепон"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "aprons",
+     "order": 6,
+     "names": {
+      "uz_Cyrl": "Ошхона фартуклари",
+      "uz_Latn": "Oşxona fartuklari",
+      "ru": "Кухонные фартуки"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "фартук"
+     ],
+     "attrs": [
+      {
+       "key": "material",
+       "names": {
+        "uz_Cyrl": "Материали",
+        "uz_Latn": "Materiali",
+        "ru": "Материал"
+       },
+       "type": "text"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "grain_flour",
+   "order": 20,
+   "icon": "grain",
+   "names": {
+    "uz_Cyrl": "Дон ва ун",
+    "uz_Latn": "Don va un",
+    "ru": "Крупы и мука"
+   },
+   "groups": [
+    {
+     "id": "rice",
+     "order": 10,
+     "names": {
+      "uz_Cyrl": "Гуруч",
+      "uz_Latn": "Guruç",
+      "ru": "Рис"
+     },
+     "unit": "kg",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "гуруч",
+      "рис",
+      "девзира",
+      "лазер"
+     ],
+     "pairs": [
+      "carrot",
+      "onion",
+      "cottonseed_oil",
+      "beef"
+     ],
+     "attrs": [
+      {
+       "key": "grain_size",
+       "names": {
+        "uz_Cyrl": "Дон катталиги",
+        "uz_Latn": "Don kattaligi",
+        "ru": "Размер зерна"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "small",
+         "names": {
+          "uz_Cyrl": "Майда",
+          "uz_Latn": "Mayda",
+          "ru": "Мелкий"
+         }
+        },
+        {
+         "id": "medium",
+         "names": {
+          "uz_Cyrl": "Ўртача",
+          "uz_Latn": "Örtaça",
+          "ru": "Средний"
+         }
+        },
+        {
+         "id": "large",
+         "names": {
+          "uz_Cyrl": "Йирик",
+          "uz_Latn": "Yirik",
+          "ru": "Крупный"
+         }
+        }
+       ]
+      },
+      {
+       "key": "broken_pct",
+       "names": {
+        "uz_Cyrl": "Синиқ дон улуши",
+        "uz_Latn": "Siniq don ulushi",
+        "ru": "Доля дроблёного зерна"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "%"
+      },
+      {
+       "key": "region",
+       "names": {
+        "uz_Cyrl": "Етиштирилган жойи",
+        "uz_Latn": "Yetiştirilgan joyi",
+        "ru": "Место выращивания"
+       },
+       "type": "text"
+      }
+     ],
+     "varieties": [
+      {
+       "id": "kenja",
+       "names": {
+        "uz_Cyrl": "Кенжа",
+        "uz_Latn": "Kenja",
+        "ru": "Кенжа"
+       }
+      },
+      {
+       "id": "nukus",
+       "names": {
+        "uz_Cyrl": "Нукус",
+        "uz_Latn": "Nukus",
+        "ru": "Нукус"
+       }
+      }
+     ]
+    },
+    {
+     "id": "flour",
+     "order": 20,
+     "names": {
+      "uz_Cyrl": "Ун",
+      "uz_Latn": "Un",
+      "ru": "Мука"
+     },
+     "unit": "kg",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "ун",
+      "мука"
+     ],
+     "pairs": [
+      "sunflower_oil",
+      "chicken_eggs"
+     ]
+    },
+    {
+     "id": "bread",
+     "order": 30,
+     "names": {
+      "uz_Cyrl": "Нон",
+      "uz_Latn": "Non",
+      "ru": "Хлеб"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "нон",
+      "хлеб",
+      "лепёшка",
+      "буханка"
+     ],
+     "pairs": [
+      "butter",
+      "cheese"
+     ]
+    },
+    {
+     "id": "pasta",
+     "order": 40,
+     "names": {
+      "uz_Cyrl": "Макарон",
+      "uz_Latn": "Makaron",
+      "ru": "Макароны"
+     },
+     "unit": "pack",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "макарон",
+      "макароны",
+      "вермишель",
+      "спагетти"
+     ],
+     "pairs": [
+      "cheese",
+      "tomato_paste"
+     ]
+    },
+    {
+     "id": "mung_bean",
+     "order": 50,
+     "names": {
+      "uz_Cyrl": "Мош",
+      "uz_Latn": "Moş",
+      "ru": "Маш"
+     },
+     "unit": "kg",
+     "step": 0.5,
+     "weighed": false,
+     "synonyms": [
+      "мош",
+      "маш"
+     ]
+    },
+    {
+     "id": "beans",
+     "order": 60,
+     "names": {
+      "uz_Cyrl": "Ловия",
+      "uz_Latn": "Loviya",
+      "ru": "Фасоль"
+     },
+     "unit": "kg",
+     "step": 0.5,
+     "weighed": false,
+     "synonyms": [
+      "ловия",
+      "фасоль"
+     ]
+    },
+    {
+     "id": "chickpea",
+     "order": 70,
+     "names": {
+      "uz_Cyrl": "Нўхат",
+      "uz_Latn": "Nöxat",
+      "ru": "Нут"
+     },
+     "unit": "kg",
+     "step": 0.5,
+     "weighed": false,
+     "synonyms": [
+      "нўхат",
+      "нут",
+      "горох"
+     ]
+    },
+    {
+     "id": "buckwheat",
+     "order": 80,
+     "names": {
+      "uz_Cyrl": "Гречка",
+      "uz_Latn": "Greçka",
+      "ru": "Гречка"
+     },
+     "unit": "kg",
+     "step": 0.5,
+     "weighed": false,
+     "synonyms": [
+      "гречка",
+      "гречиха"
+     ]
+    },
+    {
+     "id": "semolina",
+     "order": 90,
+     "names": {
+      "uz_Cyrl": "Манний ёрма",
+      "uz_Latn": "Manniy yorma",
+      "ru": "Манная крупа"
+     },
+     "unit": "kg",
+     "step": 0.5,
+     "weighed": false,
+     "synonyms": [
+      "манний",
+      "манка",
+      "манная"
+     ]
+    },
+    {
+     "id": "corn_grits",
+     "order": 100,
+     "names": {
+      "uz_Cyrl": "Жўхори ёрмаси",
+      "uz_Latn": "Jöxori yormasi",
+      "ru": "Кукурузная крупа"
+     },
+     "unit": "kg",
+     "step": 0.5,
+     "weighed": false,
+     "synonyms": [
+      "жўхори",
+      "кукуруза",
+      "кукурузная"
+     ]
+    },
+    {
+     "id": "oat_flakes",
+     "order": 110,
+     "names": {
+      "uz_Cyrl": "Сули ёрмаси",
+      "uz_Latn": "Suli yormasi",
+      "ru": "Овсяные хлопья"
+     },
+     "unit": "pack",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "сули",
+      "геркулес",
+      "овсянка",
+      "овсяные"
+     ]
+    },
+    {
+     "id": "wheat_grits",
+     "order": 120,
+     "names": {
+      "uz_Cyrl": "Бўғдой ёрмаси",
+      "uz_Latn": "Buğdoy yormasi",
+      "ru": "Пшеничная крупа"
+     },
+     "unit": "kg",
+     "step": 0.5,
+     "weighed": false,
+     "synonyms": [
+      "бўғдой",
+      "пшеница",
+      "пшеничная",
+      "булгур"
+     ]
+    },
+    {
+     "id": "pearl_barley",
+     "order": 130,
+     "names": {
+      "uz_Cyrl": "Перловка",
+      "uz_Latn": "Perlovka",
+      "ru": "Перловка"
+     },
+     "unit": "kg",
+     "step": 0.5,
+     "weighed": false,
+     "synonyms": [
+      "перловка",
+      "perlovka",
+      "перловая",
+      "арпа",
+      "arpa",
+      "арпа ёрмаси",
+      "ячмень",
+      "ячневая"
+     ]
+    },
+    {
+     "id": "funchoza",
+     "order": 140,
+     "names": {
+      "uz_Cyrl": "Фунчоза ва лапша",
+      "uz_Latn": "Funçoza va lapşa",
+      "ru": "Фунчоза и лапша"
+     },
+     "unit": "pack",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "фунчоза",
+      "funchoza",
+      "funçoza",
+      "фунчеза",
+      "лапша",
+      "lapsha",
+      "lapşa",
+      "рисовая лапша",
+      "крахмальная лапша"
+     ]
+    }
+   ],
+   "imageUrl": "https://firebasestorage.googleapis.com/v0/b/master-taxi-gurlan.firebasestorage.app/o/platform_images%2Fsm_cat%2Fcat_grain_flour.webp?alt=media"
+  },
+  {
+   "id": "small_appliances",
+   "order": 20,
+   "icon": "appliance",
+   "mixed": true,
+   "names": {
+    "uz_Cyrl": "Майда маиший техника",
+    "uz_Latn": "Mayda maişiy texnika",
+    "ru": "Мелкая бытовая техника"
+   },
+   "groups": [
+    {
+     "id": "electric_kettle",
+     "order": 1,
+     "names": {
+      "uz_Cyrl": "Электр чойнаклар",
+      "uz_Latn": "Elektr çoynaklar",
+      "ru": "Электрочайники"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "электрочайник"
+     ],
+     "attrs": [
+      {
+       "key": "power_w",
+       "names": {
+        "uz_Cyrl": "Қуввати",
+        "uz_Latn": "Quvvati",
+        "ru": "Мощность"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "Вт"
+      },
+      {
+       "key": "warranty_months",
+       "names": {
+        "uz_Cyrl": "Кафолат",
+        "uz_Latn": "Kafolat",
+        "ru": "Гарантия"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "ой"
+      },
+      {
+       "key": "volume_l",
+       "names": {
+        "uz_Cyrl": "Ҳажми",
+        "uz_Latn": "Hajmi",
+        "ru": "Объём"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "л"
+      },
+      {
+       "key": "made_in",
+       "names": {
+        "uz_Cyrl": "Ишлаб чиқарилган мамлакат",
+        "uz_Latn": "Işlab çiqarilgan mamlakat",
+        "ru": "Страна производства"
+       },
+       "type": "text"
+      }
+     ]
+    },
+    {
+     "id": "irons",
+     "order": 2,
+     "names": {
+      "uz_Cyrl": "Дазмоллар",
+      "uz_Latn": "Dazmollar",
+      "ru": "Утюги"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "утюг",
+      "dazmol"
+     ],
+     "attrs": [
+      {
+       "key": "power_w",
+       "names": {
+        "uz_Cyrl": "Қуввати",
+        "uz_Latn": "Quvvati",
+        "ru": "Мощность"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "Вт"
+      },
+      {
+       "key": "warranty_months",
+       "names": {
+        "uz_Cyrl": "Кафолат",
+        "uz_Latn": "Kafolat",
+        "ru": "Гарантия"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "ой"
+      },
+      {
+       "key": "steam",
+       "names": {
+        "uz_Cyrl": "Буғ",
+        "uz_Latn": "Buğ",
+        "ru": "Пар"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "yes",
+         "names": {
+          "uz_Cyrl": "Бор",
+          "uz_Latn": "Bor",
+          "ru": "Есть"
+         }
+        },
+        {
+         "id": "no",
+         "names": {
+          "uz_Cyrl": "Йўқ",
+          "uz_Latn": "Yöq",
+          "ru": "Нет"
+         }
+        }
+       ]
+      },
+      {
+       "key": "made_in",
+       "names": {
+        "uz_Cyrl": "Ишлаб чиқарилган мамлакат",
+        "uz_Latn": "Işlab çiqarilgan mamlakat",
+        "ru": "Страна производства"
+       },
+       "type": "text"
+      }
+     ]
+    },
+    {
+     "id": "blenders",
+     "order": 3,
+     "names": {
+      "uz_Cyrl": "Блендерлар",
+      "uz_Latn": "Blenderlar",
+      "ru": "Блендеры"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "блендер"
+     ],
+     "attrs": [
+      {
+       "key": "power_w",
+       "names": {
+        "uz_Cyrl": "Қуввати",
+        "uz_Latn": "Quvvati",
+        "ru": "Мощность"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "Вт"
+      },
+      {
+       "key": "warranty_months",
+       "names": {
+        "uz_Cyrl": "Кафолат",
+        "uz_Latn": "Kafolat",
+        "ru": "Гарантия"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "ой"
+      },
+      {
+       "key": "speeds",
+       "names": {
+        "uz_Cyrl": "Тезликлар сони",
+        "uz_Latn": "Tezliklar soni",
+        "ru": "Количество скоростей"
+       },
+       "type": "number"
+      },
+      {
+       "key": "made_in",
+       "names": {
+        "uz_Cyrl": "Ишлаб чиқарилган мамлакат",
+        "uz_Latn": "Işlab çiqarilgan mamlakat",
+        "ru": "Страна производства"
+       },
+       "type": "text"
+      }
+     ]
+    },
+    {
+     "id": "mixers",
+     "order": 4,
+     "names": {
+      "uz_Cyrl": "Миксерлар",
+      "uz_Latn": "Mikserlar",
+      "ru": "Миксеры"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "миксер"
+     ],
+     "attrs": [
+      {
+       "key": "power_w",
+       "names": {
+        "uz_Cyrl": "Қуввати",
+        "uz_Latn": "Quvvati",
+        "ru": "Мощность"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "Вт"
+      },
+      {
+       "key": "warranty_months",
+       "names": {
+        "uz_Cyrl": "Кафолат",
+        "uz_Latn": "Kafolat",
+        "ru": "Гарантия"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "ой"
+      },
+      {
+       "key": "speeds",
+       "names": {
+        "uz_Cyrl": "Тезликлар сони",
+        "uz_Latn": "Tezliklar soni",
+        "ru": "Количество скоростей"
+       },
+       "type": "number"
+      },
+      {
+       "key": "made_in",
+       "names": {
+        "uz_Cyrl": "Ишлаб чиқарилган мамлакат",
+        "uz_Latn": "Işlab çiqarilgan mamlakat",
+        "ru": "Страна производства"
+       },
+       "type": "text"
+      }
+     ]
+    },
+    {
+     "id": "meat_grinders",
+     "order": 5,
+     "names": {
+      "uz_Cyrl": "Гўшт қиймалагичлар",
+      "uz_Latn": "Göşt qiymalagiçlar",
+      "ru": "Мясорубки"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "мясорубка",
+      "myasorubka"
+     ],
+     "attrs": [
+      {
+       "key": "power_w",
+       "names": {
+        "uz_Cyrl": "Қуввати",
+        "uz_Latn": "Quvvati",
+        "ru": "Мощность"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "Вт"
+      },
+      {
+       "key": "warranty_months",
+       "names": {
+        "uz_Cyrl": "Кафолат",
+        "uz_Latn": "Kafolat",
+        "ru": "Гарантия"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "ой"
+      },
+      {
+       "key": "grind_rate",
+       "names": {
+        "uz_Cyrl": "Унумдорлиги",
+        "uz_Latn": "Unumdorligi",
+        "ru": "Производительность"
+       },
+       "type": "number",
+       "unit": "кг/дақ"
+      },
+      {
+       "key": "made_in",
+       "names": {
+        "uz_Cyrl": "Ишлаб чиқарилган мамлакат",
+        "uz_Latn": "Işlab çiqarilgan mamlakat",
+        "ru": "Страна производства"
+       },
+       "type": "text"
+      }
+     ]
+    },
+    {
+     "id": "juicers",
+     "order": 6,
+     "names": {
+      "uz_Cyrl": "Шарбат чиқаргичлар",
+      "uz_Latn": "Şarbat çiqargiçlar",
+      "ru": "Соковыжималки"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "соковыжималка"
+     ],
+     "attrs": [
+      {
+       "key": "power_w",
+       "names": {
+        "uz_Cyrl": "Қуввати",
+        "uz_Latn": "Quvvati",
+        "ru": "Мощность"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "Вт"
+      },
+      {
+       "key": "warranty_months",
+       "names": {
+        "uz_Cyrl": "Кафолат",
+        "uz_Latn": "Kafolat",
+        "ru": "Гарантия"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "ой"
+      },
+      {
+       "key": "made_in",
+       "names": {
+        "uz_Cyrl": "Ишлаб чиқарилган мамлакат",
+        "uz_Latn": "Işlab çiqarilgan mamlakat",
+        "ru": "Страна производства"
+       },
+       "type": "text"
+      }
+     ]
+    },
+    {
+     "id": "hair_dryers",
+     "order": 7,
+     "names": {
+      "uz_Cyrl": "Фенлар",
+      "uz_Latn": "Fenlar",
+      "ru": "Фены"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "фен"
+     ],
+     "attrs": [
+      {
+       "key": "power_w",
+       "names": {
+        "uz_Cyrl": "Қуввати",
+        "uz_Latn": "Quvvati",
+        "ru": "Мощность"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "Вт"
+      },
+      {
+       "key": "warranty_months",
+       "names": {
+        "uz_Cyrl": "Кафолат",
+        "uz_Latn": "Kafolat",
+        "ru": "Гарантия"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "ой"
+      },
+      {
+       "key": "cordless",
+       "names": {
+        "uz_Cyrl": "Аккумуляторли",
+        "uz_Latn": "Akkumulyatorli",
+        "ru": "Аккумуляторный"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "yes",
+         "names": {
+          "uz_Cyrl": "Бор",
+          "uz_Latn": "Bor",
+          "ru": "Есть"
+         }
+        },
+        {
+         "id": "no",
+         "names": {
+          "uz_Cyrl": "Йўқ",
+          "uz_Latn": "Yöq",
+          "ru": "Нет"
+         }
+        }
+       ]
+      },
+      {
+       "key": "made_in",
+       "names": {
+        "uz_Cyrl": "Ишлаб чиқарилган мамлакат",
+        "uz_Latn": "Işlab çiqarilgan mamlakat",
+        "ru": "Страна производства"
+       },
+       "type": "text"
+      }
+     ]
+    },
+    {
+     "id": "trimmers",
+     "order": 8,
+     "names": {
+      "uz_Cyrl": "Электр соч-соқол олиш машинкалари",
+      "uz_Latn": "Elektr soç-soqol oliş maşinkalari",
+      "ru": "Машинки для стрижки и бритья"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "машинка для стрижки",
+      "триммер"
+     ],
+     "attrs": [
+      {
+       "key": "power_w",
+       "names": {
+        "uz_Cyrl": "Қуввати",
+        "uz_Latn": "Quvvati",
+        "ru": "Мощность"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "Вт"
+      },
+      {
+       "key": "warranty_months",
+       "names": {
+        "uz_Cyrl": "Кафолат",
+        "uz_Latn": "Kafolat",
+        "ru": "Гарантия"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "ой"
+      },
+      {
+       "key": "cordless",
+       "names": {
+        "uz_Cyrl": "Аккумуляторли",
+        "uz_Latn": "Akkumulyatorli",
+        "ru": "Аккумуляторный"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "yes",
+         "names": {
+          "uz_Cyrl": "Бор",
+          "uz_Latn": "Bor",
+          "ru": "Есть"
+         }
+        },
+        {
+         "id": "no",
+         "names": {
+          "uz_Cyrl": "Йўқ",
+          "uz_Latn": "Yöq",
+          "ru": "Нет"
+         }
+        }
+       ]
+      },
+      {
+       "key": "made_in",
+       "names": {
+        "uz_Cyrl": "Ишлаб чиқарилган мамлакат",
+        "uz_Latn": "Işlab çiqarilgan mamlakat",
+        "ru": "Страна производства"
+       },
+       "type": "text"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "vegetables",
+   "order": 30,
+   "icon": "vegetable",
+   "names": {
+    "uz_Cyrl": "Сабзавотлар",
+    "uz_Latn": "Sabzavotlar",
+    "ru": "Овощи"
+   },
+   "groups": [
+    {
+     "id": "potato",
+     "order": 10,
+     "names": {
+      "uz_Cyrl": "Картошка",
+      "uz_Latn": "Kartoşka",
+      "ru": "Картофель"
+     },
+     "unit": "kg",
+     "step": 1,
+     "weighed": true,
+     "synonyms": [
+      "картошка",
+      "картофель",
+      "kartoshka"
+     ],
+     "pairs": [
+      "onion",
+      "sunflower_oil",
+      "cottonseed_oil"
+     ],
+     "attrs": [
+      {
+       "key": "size",
+       "names": {
+        "uz_Cyrl": "Катталиги",
+        "uz_Latn": "Kattaligi",
+        "ru": "Размер"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "small",
+         "names": {
+          "uz_Cyrl": "Майда",
+          "uz_Latn": "Mayda",
+          "ru": "Мелкий"
+         }
+        },
+        {
+         "id": "medium",
+         "names": {
+          "uz_Cyrl": "Ўртача",
+          "uz_Latn": "Örtaça",
+          "ru": "Средний"
+         }
+        },
+        {
+         "id": "large",
+         "names": {
+          "uz_Cyrl": "Йирик",
+          "uz_Latn": "Yirik",
+          "ru": "Крупный"
+         }
+        }
+       ]
+      },
+      {
+       "key": "region",
+       "names": {
+        "uz_Cyrl": "Етиштирилган жойи",
+        "uz_Latn": "Yetiştirilgan joyi",
+        "ru": "Место выращивания"
+       },
+       "type": "text"
+      }
+     ]
+    },
+    {
+     "id": "onion",
+     "order": 20,
+     "names": {
+      "uz_Cyrl": "Пиёз",
+      "uz_Latn": "Piyoz",
+      "ru": "Лук репчатый"
+     },
+     "unit": "kg",
+     "step": 1,
+     "weighed": true,
+     "synonyms": [
+      "пиёз",
+      "лук"
+     ],
+     "pairs": [
+      "potato",
+      "carrot"
+     ],
+     "attrs": [
+      {
+       "key": "size",
+       "names": {
+        "uz_Cyrl": "Катталиги",
+        "uz_Latn": "Kattaligi",
+        "ru": "Размер"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "small",
+         "names": {
+          "uz_Cyrl": "Майда",
+          "uz_Latn": "Mayda",
+          "ru": "Мелкий"
+         }
+        },
+        {
+         "id": "medium",
+         "names": {
+          "uz_Cyrl": "Ўртача",
+          "uz_Latn": "Örtaça",
+          "ru": "Средний"
+         }
+        },
+        {
+         "id": "large",
+         "names": {
+          "uz_Cyrl": "Йирик",
+          "uz_Latn": "Yirik",
+          "ru": "Крупный"
+         }
+        }
+       ]
+      },
+      {
+       "key": "region",
+       "names": {
+        "uz_Cyrl": "Етиштирилган жойи",
+        "uz_Latn": "Yetiştirilgan joyi",
+        "ru": "Место выращивания"
+       },
+       "type": "text"
+      }
+     ]
+    },
+    {
+     "id": "carrot",
+     "order": 30,
+     "names": {
+      "uz_Cyrl": "Сабзи",
+      "uz_Latn": "Sabzi",
+      "ru": "Морковь"
+     },
+     "unit": "kg",
+     "step": 1,
+     "weighed": true,
+     "synonyms": [
+      "сабзи",
+      "морковь",
+      "сариқ сабзи"
+     ],
+     "pairs": [
+      "onion",
+      "rice"
+     ],
+     "attrs": [
+      {
+       "key": "size",
+       "names": {
+        "uz_Cyrl": "Катталиги",
+        "uz_Latn": "Kattaligi",
+        "ru": "Размер"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "small",
+         "names": {
+          "uz_Cyrl": "Майда",
+          "uz_Latn": "Mayda",
+          "ru": "Мелкий"
+         }
+        },
+        {
+         "id": "medium",
+         "names": {
+          "uz_Cyrl": "Ўртача",
+          "uz_Latn": "Örtaça",
+          "ru": "Средний"
+         }
+        },
+        {
+         "id": "large",
+         "names": {
+          "uz_Cyrl": "Йирик",
+          "uz_Latn": "Yirik",
+          "ru": "Крупный"
+         }
+        }
+       ]
+      },
+      {
+       "key": "region",
+       "names": {
+        "uz_Cyrl": "Етиштирилган жойи",
+        "uz_Latn": "Yetiştirilgan joyi",
+        "ru": "Место выращивания"
+       },
+       "type": "text"
+      }
+     ]
+    },
+    {
+     "id": "tomato",
+     "order": 40,
+     "names": {
+      "uz_Cyrl": "Помидор",
+      "uz_Latn": "Pomidor",
+      "ru": "Помидоры"
+     },
+     "unit": "kg",
+     "step": 0.5,
+     "weighed": true,
+     "synonyms": [
+      "помидор",
+      "томат",
+      "помидоры"
+     ],
+     "pairs": [
+      "cucumber",
+      "greens"
+     ],
+     "attrs": [
+      {
+       "key": "size",
+       "names": {
+        "uz_Cyrl": "Катталиги",
+        "uz_Latn": "Kattaligi",
+        "ru": "Размер"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "small",
+         "names": {
+          "uz_Cyrl": "Майда",
+          "uz_Latn": "Mayda",
+          "ru": "Мелкий"
+         }
+        },
+        {
+         "id": "medium",
+         "names": {
+          "uz_Cyrl": "Ўртача",
+          "uz_Latn": "Örtaça",
+          "ru": "Средний"
+         }
+        },
+        {
+         "id": "large",
+         "names": {
+          "uz_Cyrl": "Йирик",
+          "uz_Latn": "Yirik",
+          "ru": "Крупный"
+         }
+        }
+       ]
+      },
+      {
+       "key": "region",
+       "names": {
+        "uz_Cyrl": "Етиштирилган жойи",
+        "uz_Latn": "Yetiştirilgan joyi",
+        "ru": "Место выращивания"
+       },
+       "type": "text"
+      }
+     ]
+    },
+    {
+     "id": "cucumber",
+     "order": 50,
+     "names": {
+      "uz_Cyrl": "Бодринг",
+      "uz_Latn": "Bodring",
+      "ru": "Огурцы"
+     },
+     "unit": "kg",
+     "step": 0.5,
+     "weighed": true,
+     "synonyms": [
+      "бодринг",
+      "огурец",
+      "огурцы"
+     ],
+     "pairs": [
+      "tomato",
+      "greens"
+     ]
+    },
+    {
+     "id": "cabbage",
+     "order": 60,
+     "names": {
+      "uz_Cyrl": "Карам",
+      "uz_Latn": "Karam",
+      "ru": "Капуста"
+     },
+     "unit": "kg",
+     "step": 1,
+     "weighed": true,
+     "synonyms": [
+      "карам",
+      "капуста"
+     ]
+    },
+    {
+     "id": "bell_pepper",
+     "order": 70,
+     "names": {
+      "uz_Cyrl": "Булғор қалампири",
+      "uz_Latn": "Bulğor qalampiri",
+      "ru": "Болгарский перец"
+     },
+     "unit": "kg",
+     "step": 0.5,
+     "weighed": true,
+     "synonyms": [
+      "булғор",
+      "қалампир",
+      "перец",
+      "болгарский"
+     ]
+    },
+    {
+     "id": "eggplant",
+     "order": 80,
+     "names": {
+      "uz_Cyrl": "Бақлажон",
+      "uz_Latn": "Baqlajon",
+      "ru": "Баклажаны"
+     },
+     "unit": "kg",
+     "step": 0.5,
+     "weighed": true,
+     "synonyms": [
+      "бақлажон",
+      "баклажан",
+      "синий"
+     ]
+    },
+    {
+     "id": "pumpkin",
+     "order": 90,
+     "names": {
+      "uz_Cyrl": "Қовоқ",
+      "uz_Latn": "Qovoq",
+      "ru": "Тыква"
+     },
+     "unit": "kg",
+     "step": 1,
+     "weighed": true,
+     "synonyms": [
+      "қовоқ",
+      "тыква"
+     ]
+    },
+    {
+     "id": "beet",
+     "order": 100,
+     "names": {
+      "uz_Cyrl": "Лавлаги",
+      "uz_Latn": "Lavlagi",
+      "ru": "Свёкла"
+     },
+     "unit": "kg",
+     "step": 0.5,
+     "weighed": true,
+     "synonyms": [
+      "лавлаги",
+      "свёкла",
+      "свекла"
+     ]
+    },
+    {
+     "id": "garlic",
+     "order": 110,
+     "names": {
+      "uz_Cyrl": "Саримсоқ",
+      "uz_Latn": "Sarimsoq",
+      "ru": "Чеснок"
+     },
+     "unit": "kg",
+     "step": 0.1,
+     "weighed": true,
+     "synonyms": [
+      "саримсоқ",
+      "чеснок"
+     ]
+    },
+    {
+     "id": "radish",
+     "order": 120,
+     "names": {
+      "uz_Cyrl": "Турп",
+      "uz_Latn": "Turp",
+      "ru": "Редька"
+     },
+     "unit": "kg",
+     "step": 0.5,
+     "weighed": true,
+     "synonyms": [
+      "турп",
+      "редька",
+      "редис"
+     ]
+    },
+    {
+     "id": "greens",
+     "order": 130,
+     "names": {
+      "uz_Cyrl": "Кўкатлар",
+      "uz_Latn": "Kökatlar",
+      "ru": "Зелень"
+     },
+     "unit": "bunch",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "кўкат",
+      "укроп",
+      "петрушка",
+      "кинза",
+      "райҳон",
+      "зелень"
+     ]
+    },
+    {
+     "id": "green_onion",
+     "order": 140,
+     "names": {
+      "uz_Cyrl": "Кўк пиёз",
+      "uz_Latn": "Kök piyoz",
+      "ru": "Зелёный лук"
+     },
+     "unit": "bunch",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "кўк пиёз",
+      "зелёный лук",
+      "перо"
+     ]
+    }
+   ],
+   "imageUrl": "https://firebasestorage.googleapis.com/v0/b/master-taxi-gurlan.firebasestorage.app/o/platform_images%2Fsm_cat%2Fcat_vegetables.webp?alt=media"
+  },
+  {
+   "id": "fruits_melons",
+   "order": 40,
+   "icon": "fruit",
+   "names": {
+    "uz_Cyrl": "Мева ва полиз",
+    "uz_Latn": "Meva va poliz",
+    "ru": "Фрукты и бахчевые"
+   },
+   "groups": [
+    {
+     "id": "apple",
+     "order": 10,
+     "names": {
+      "uz_Cyrl": "Олма",
+      "uz_Latn": "Olma",
+      "ru": "Яблоки"
+     },
+     "unit": "kg",
+     "step": 0.5,
+     "weighed": true,
+     "synonyms": [
+      "олма",
+      "яблоко",
+      "яблоки"
+     ],
+     "attrs": [
+      {
+       "key": "size",
+       "names": {
+        "uz_Cyrl": "Катталиги",
+        "uz_Latn": "Kattaligi",
+        "ru": "Размер"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "small",
+         "names": {
+          "uz_Cyrl": "Майда",
+          "uz_Latn": "Mayda",
+          "ru": "Мелкий"
+         }
+        },
+        {
+         "id": "medium",
+         "names": {
+          "uz_Cyrl": "Ўртача",
+          "uz_Latn": "Örtaça",
+          "ru": "Средний"
+         }
+        },
+        {
+         "id": "large",
+         "names": {
+          "uz_Cyrl": "Йирик",
+          "uz_Latn": "Yirik",
+          "ru": "Крупный"
+         }
+        }
+       ]
+      },
+      {
+       "key": "taste",
+       "names": {
+        "uz_Cyrl": "Таъми",
+        "uz_Latn": "Ta'mi",
+        "ru": "Вкус"
+       },
+       "type": "select",
+       "options": [
+        {
+         "id": "sweet",
+         "names": {
+          "uz_Cyrl": "Ширин",
+          "uz_Latn": "Şirin",
+          "ru": "Сладкий"
+         }
+        },
+        {
+         "id": "sour",
+         "names": {
+          "uz_Cyrl": "Нордон",
+          "uz_Latn": "Nordon",
+          "ru": "Кислый"
+         }
+        },
+        {
+         "id": "sweet_sour",
+         "names": {
+          "uz_Cyrl": "Ширин-нордон",
+          "uz_Latn": "Şirin-nordon",
+          "ru": "Кисло-сладкий"
+         }
+        }
+       ]
+      },
+      {
+       "key": "region",
+       "names": {
+        "uz_Cyrl": "Етиштирилган жойи",
+        "uz_Latn": "Yetiştirilgan joyi",
+        "ru": "Место выращивания"
+       },
+       "type": "text"
+      }
+     ]
+    },
+    {
+     "id": "banana",
+     "order": 20,
+     "names": {
+      "uz_Cyrl": "Банан",
+      "uz_Latn": "Banan",
+      "ru": "Бананы"
+     },
+     "unit": "kg",
+     "step": 0.5,
+     "weighed": true,
+     "synonyms": [
+      "банан",
+      "бананы"
+     ]
+    },
+    {
+     "id": "grape",
+     "order": 30,
+     "names": {
+      "uz_Cyrl": "Узум",
+      "uz_Latn": "Uzum",
+      "ru": "Виноград"
+     },
+     "unit": "kg",
+     "step": 0.5,
+     "weighed": true,
+     "synonyms": [
+      "узум",
+      "виноград"
+     ]
+    },
+    {
+     "id": "pear",
+     "order": 40,
+     "names": {
+      "uz_Cyrl": "Нок",
+      "uz_Latn": "Nok",
+      "ru": "Груши"
+     },
+     "unit": "kg",
+     "step": 0.5,
+     "weighed": true,
+     "synonyms": [
+      "нок",
+      "груша",
+      "груши"
+     ]
+    },
+    {
+     "id": "pomegranate",
+     "order": 50,
+     "names": {
+      "uz_Cyrl": "Анор",
+      "uz_Latn": "Anor",
+      "ru": "Гранат"
+     },
+     "unit": "kg",
+     "step": 0.5,
+     "weighed": true,
+     "synonyms": [
+      "анор",
+      "гранат"
+     ]
+    },
+    {
+     "id": "lemon",
+     "order": 60,
+     "names": {
+      "uz_Cyrl": "Лимон",
+      "uz_Latn": "Limon",
+      "ru": "Лимоны"
+     },
+     "unit": "kg",
+     "step": 0.5,
+     "weighed": true,
+     "synonyms": [
+      "лимон",
+      "лимоны"
+     ]
+    },
+    {
+     "id": "orange",
+     "order": 70,
+     "names": {
+      "uz_Cyrl": "Апельсин",
+      "uz_Latn": "Apelsin",
+      "ru": "Апельсины"
+     },
+     "unit": "kg",
+     "step": 0.5,
+     "weighed": true,
+     "synonyms": [
+      "апельсин",
+      "апельсины"
+     ]
+    },
+    {
+     "id": "mandarin",
+     "order": 80,
+     "names": {
+      "uz_Cyrl": "Мандарин",
+      "uz_Latn": "Mandarin",
+      "ru": "Мандарины"
+     },
+     "unit": "kg",
+     "step": 0.5,
+     "weighed": true,
+     "synonyms": [
+      "мандарин",
+      "мандарины"
+     ]
+    },
+    {
+     "id": "persimmon",
+     "order": 90,
+     "names": {
+      "uz_Cyrl": "Хурмо",
+      "uz_Latn": "Xurmo",
+      "ru": "Хурма"
+     },
+     "unit": "kg",
+     "step": 0.5,
+     "weighed": true,
+     "synonyms": [
+      "хурмо",
+      "хурма"
+     ]
+    },
+    {
+     "id": "quince",
+     "order": 100,
+     "names": {
+      "uz_Cyrl": "Беҳи",
+      "uz_Latn": "Behi",
+      "ru": "Айва"
+     },
+     "unit": "kg",
+     "step": 0.5,
+     "weighed": true,
+     "synonyms": [
+      "беҳи",
+      "айва"
+     ]
+    },
+    {
+     "id": "melon",
+     "order": 110,
+     "names": {
+      "uz_Cyrl": "Қовун",
+      "uz_Latn": "Qovun",
+      "ru": "Дыня"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "қовун",
+      "дыня"
+     ]
+    },
+    {
+     "id": "watermelon",
+     "order": 120,
+     "names": {
+      "uz_Cyrl": "Тарвуз",
+      "uz_Latn": "Tarvuz",
+      "ru": "Арбуз"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "тарвуз",
+      "арбуз"
+     ]
+    },
+    {
+     "id": "peach",
+     "order": 130,
+     "names": {
+      "uz_Cyrl": "Шафтоли",
+      "uz_Latn": "Şaftoli",
+      "ru": "Персики"
+     },
+     "unit": "kg",
+     "step": 0.5,
+     "weighed": true,
+     "synonyms": [
+      "шафтоли",
+      "персик",
+      "персики"
+     ]
+    },
+    {
+     "id": "apricot",
+     "order": 140,
+     "names": {
+      "uz_Cyrl": "Ўрик",
+      "uz_Latn": "Örik",
+      "ru": "Абрикосы"
+     },
+     "unit": "kg",
+     "step": 0.5,
+     "weighed": true,
+     "synonyms": [
+      "ўрик",
+      "абрикос",
+      "курага"
+     ]
+    }
+   ],
+   "imageUrl": "https://firebasestorage.googleapis.com/v0/b/master-taxi-gurlan.firebasestorage.app/o/platform_images%2Fsm_cat%2Fcat_fruits_melons.webp?alt=media"
+  },
+  {
+   "id": "oil_spices",
+   "order": 50,
+   "icon": "oil",
+   "names": {
+    "uz_Cyrl": "Ёғ ва зиравор",
+    "uz_Latn": "Yoğ va ziravor",
+    "ru": "Масло и специи"
+   },
+   "groups": [
+    {
+     "id": "cottonseed_oil",
+     "order": 10,
+     "names": {
+      "uz_Cyrl": "Пахта ёғи",
+      "uz_Latn": "Paxta yoği",
+      "ru": "Хлопковое масло"
+     },
+     "unit": "l",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "пахта ёғи",
+      "хлопковое",
+      "масло",
+      "ёғ"
+     ],
+     "attrs": [
+      {
+       "key": "brand",
+       "names": {
+        "uz_Cyrl": "Бренди",
+        "uz_Latn": "Brendi",
+        "ru": "Бренд"
+       },
+       "type": "text",
+       "required": true
+      },
+      {
+       "key": "refined",
+       "names": {
+        "uz_Cyrl": "Тозаланганми",
+        "uz_Latn": "Tozalanganmi",
+        "ru": "Рафинация"
+       },
+       "type": "select",
+       "required": true,
+       "options": [
+        {
+         "id": "refined",
+         "names": {
+          "uz_Cyrl": "Тозаланган",
+          "uz_Latn": "Tozalangan",
+          "ru": "Рафинированное"
+         }
+        },
+        {
+         "id": "unrefined",
+         "names": {
+          "uz_Cyrl": "Тозаланмаган",
+          "uz_Latn": "Tozalanmagan",
+          "ru": "Нерафинированное"
+         }
+        }
+       ]
+      },
+      {
+       "key": "producer",
+       "names": {
+        "uz_Cyrl": "Ишлаб чиқарувчи",
+        "uz_Latn": "Işlab çiqaruvçi",
+        "ru": "Производитель"
+       },
+       "type": "text"
+      },
+      {
+       "key": "produced_date",
+       "names": {
+        "uz_Cyrl": "Ишлаб чиқарилган санаси",
+        "uz_Latn": "Işlab çiqarilgan sanasi",
+        "ru": "Дата производства"
+       },
+       "type": "date"
+      }
+     ]
+    },
+    {
+     "id": "sunflower_oil",
+     "order": 20,
+     "names": {
+      "uz_Cyrl": "Кунгабоқар ёғи",
+      "uz_Latn": "Kungaboqar yoği",
+      "ru": "Подсолнечное масло"
+     },
+     "unit": "l",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "кунгабоқар",
+      "подсолнечное",
+      "масло",
+      "ёғ"
+     ],
+     "attrs": [
+      {
+       "key": "brand",
+       "names": {
+        "uz_Cyrl": "Бренди",
+        "uz_Latn": "Brendi",
+        "ru": "Бренд"
+       },
+       "type": "text",
+       "required": true
+      },
+      {
+       "key": "refined",
+       "names": {
+        "uz_Cyrl": "Тозаланганми",
+        "uz_Latn": "Tozalanganmi",
+        "ru": "Рафинация"
+       },
+       "type": "select",
+       "required": true,
+       "options": [
+        {
+         "id": "refined",
+         "names": {
+          "uz_Cyrl": "Тозаланган",
+          "uz_Latn": "Tozalangan",
+          "ru": "Рафинированное"
+         }
+        },
+        {
+         "id": "unrefined",
+         "names": {
+          "uz_Cyrl": "Тозаланмаган",
+          "uz_Latn": "Tozalanmagan",
+          "ru": "Нерафинированное"
+         }
+        }
+       ]
+      },
+      {
+       "key": "producer",
+       "names": {
+        "uz_Cyrl": "Ишлаб чиқарувчи",
+        "uz_Latn": "Işlab çiqaruvçi",
+        "ru": "Производитель"
+       },
+       "type": "text"
+      },
+      {
+       "key": "produced_date",
+       "names": {
+        "uz_Cyrl": "Ишлаб чиқарилган санаси",
+        "uz_Latn": "Işlab çiqarilgan sanasi",
+        "ru": "Дата производства"
+       },
+       "type": "date"
+      }
+     ]
+    },
+    {
+     "id": "butter",
+     "order": 30,
+     "names": {
+      "uz_Cyrl": "Сариёғ",
+      "uz_Latn": "Sariyoğ",
+      "ru": "Сливочное масло"
+     },
+     "unit": "pack",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "сариёғ",
+      "сливочное",
+      "масло"
+     ]
+    },
+    {
+     "id": "sugar",
+     "order": 40,
+     "names": {
+      "uz_Cyrl": "Шакар",
+      "uz_Latn": "Şakar",
+      "ru": "Сахар"
+     },
+     "unit": "kg",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "шакар",
+      "сахар",
+      "новвот"
+     ]
+    },
+    {
+     "id": "salt",
+     "order": 50,
+     "names": {
+      "uz_Cyrl": "Туз",
+      "uz_Latn": "Tuz",
+      "ru": "Соль"
+     },
+     "unit": "pack",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "туз",
+      "соль"
+     ]
+    },
+    {
+     "id": "green_tea",
+     "order": 60,
+     "names": {
+      "uz_Cyrl": "Кўк чой",
+      "uz_Latn": "Kök çoy",
+      "ru": "Зелёный чай"
+     },
+     "unit": "pack",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "кўк чой",
+      "чой",
+      "зелёный чай",
+      "чай"
+     ],
+     "pairs": [
+      "sugar"
+     ]
+    },
+    {
+     "id": "black_tea",
+     "order": 70,
+     "names": {
+      "uz_Cyrl": "Қора чой",
+      "uz_Latn": "Qora çoy",
+      "ru": "Чёрный чай"
+     },
+     "unit": "pack",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "қора чой",
+      "чой",
+      "чёрный чай",
+      "чай"
+     ],
+     "pairs": [
+      "sugar",
+      "lemon"
+     ]
+    },
+    {
+     "id": "cumin",
+     "order": 80,
+     "names": {
+      "uz_Cyrl": "Зира",
+      "uz_Latn": "Zira",
+      "ru": "Зира"
+     },
+     "unit": "kg",
+     "step": 0.1,
+     "weighed": true,
+     "synonyms": [
+      "зира",
+      "кумин",
+      "зиравор"
+     ]
+    },
+    {
+     "id": "black_pepper",
+     "order": 90,
+     "names": {
+      "uz_Cyrl": "Қора мурч",
+      "uz_Latn": "Qora murç",
+      "ru": "Чёрный перец"
+     },
+     "unit": "pack",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "мурч",
+      "перец",
+      "зиравор"
+     ]
+    },
+    {
+     "id": "tomato_paste",
+     "order": 100,
+     "names": {
+      "uz_Cyrl": "Томат пастаси",
+      "uz_Latn": "Tomat pastasi",
+      "ru": "Томатная паста"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "томат",
+      "паста",
+      "томатная"
+     ]
+    },
+    {
+     "id": "honey",
+     "order": 110,
+     "names": {
+      "uz_Cyrl": "Асал",
+      "uz_Latn": "Asal",
+      "ru": "Мёд"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "асал",
+      "мёд",
+      "мед"
+     ]
+    },
+    {
+     "id": "jam",
+     "order": 120,
+     "names": {
+      "uz_Cyrl": "Мураббо",
+      "uz_Latn": "Murabbo",
+      "ru": "Варенье"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "мураббо",
+      "варенье",
+      "джем",
+      "повидло"
+     ]
+    },
+    {
+     "id": "baking_soda",
+     "order": 130,
+     "names": {
+      "uz_Cyrl": "Сода ва қабартгич",
+      "uz_Latn": "Soda va qabartgiç",
+      "ru": "Сода и разрыхлитель"
+     },
+     "unit": "pack",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "сода",
+      "soda",
+      "ош содаси",
+      "oş sodasi",
+      "пищевая сода",
+      "пишевая сода",
+      "разрыхлитель",
+      "қабартгич",
+      "qabartgiç",
+      "qabartgich",
+      "ванилин",
+      "vanilin"
+     ]
+    },
+    {
+     "id": "preserves_pickles",
+     "order": 140,
+     "names": {
+      "uz_Cyrl": "Консерва ва тузламалар",
+      "uz_Latn": "Konserva va tuzlamalar",
+      "ru": "Консервы и соления"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "консерва",
+      "konserva",
+      "консервы",
+      "тузлама",
+      "tuzlama",
+      "тузланган",
+      "tuzlangan",
+      "соления",
+      "солёные",
+      "маринад",
+      "marinad",
+      "маринадланган",
+      "маринованные",
+      "қуриқ",
+      "quriq",
+      "қуриқ қаймоқ",
+      "quriq qaymoq",
+      "қуритилган",
+      "quritilgan"
+     ]
+    }
+   ],
+   "imageUrl": "https://firebasestorage.googleapis.com/v0/b/master-taxi-gurlan.firebasestorage.app/o/platform_images%2Fsm_cat%2Fcat_oil_spices.webp?alt=media"
+  },
+  {
+   "id": "dairy",
+   "order": 60,
+   "icon": "dairy",
+   "names": {
+    "uz_Cyrl": "Сут маҳсулотлари",
+    "uz_Latn": "Sut mahsulotlari",
+    "ru": "Молочные продукты"
+   },
+   "groups": [
+    {
+     "id": "milk",
+     "order": 10,
+     "names": {
+      "uz_Cyrl": "Сут",
+      "uz_Latn": "Sut",
+      "ru": "Молоко"
+     },
+     "unit": "l",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "сут",
+      "молоко"
+     ],
+     "pairs": [
+      "bread"
+     ],
+     "attrs": [
+      {
+       "key": "milk_kind",
+       "names": {
+        "uz_Cyrl": "Тури",
+        "uz_Latn": "Turi",
+        "ru": "Вид"
+       },
+       "type": "select",
+       "required": true,
+       "options": [
+        {
+         "id": "natural",
+         "names": {
+          "uz_Cyrl": "Табиий (уй сути)",
+          "uz_Latn": "Tabiiy (uy suti)",
+          "ru": "Натуральное (домашнее)"
+         }
+        },
+        {
+         "id": "pasteurized",
+         "names": {
+          "uz_Cyrl": "Пастеризацияланган",
+          "uz_Latn": "Pasterizatsiyalangan",
+          "ru": "Пастеризованное"
+         }
+        },
+        {
+         "id": "uht",
+         "names": {
+          "uz_Cyrl": "Ультрапастеризацияланган",
+          "uz_Latn": "Ultrapasterizatsiyalangan",
+          "ru": "Ультрапастеризованное"
+         }
+        }
+       ]
+      },
+      {
+       "key": "fat_pct",
+       "names": {
+        "uz_Cyrl": "Ёғлилиги",
+        "uz_Latn": "Yoğliligi",
+        "ru": "Жирность"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "%"
+      },
+      {
+       "key": "producer",
+       "names": {
+        "uz_Cyrl": "Ишлаб чиқарувчи",
+        "uz_Latn": "Işlab çiqaruvçi",
+        "ru": "Производитель"
+       },
+       "type": "text"
+      },
+      {
+       "key": "best_before",
+       "names": {
+        "uz_Cyrl": "Яроқлилик муддати",
+        "uz_Latn": "Yaroqlilik muddati",
+        "ru": "Годен до"
+       },
+       "type": "date",
+       "required": true
+      },
+      {
+       "key": "storage",
+       "names": {
+        "uz_Cyrl": "Сақлаш шароити",
+        "uz_Latn": "Saqlaş şaroiti",
+        "ru": "Условия хранения"
+       },
+       "type": "text"
+      }
+     ]
+    },
+    {
+     "id": "katyk",
+     "order": 20,
+     "names": {
+      "uz_Cyrl": "Қатиқ",
+      "uz_Latn": "Qatiq",
+      "ru": "Катык"
+     },
+     "unit": "l",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "қатиқ",
+      "катык"
+     ],
+     "pairs": [
+      "bread"
+     ]
+    },
+    {
+     "id": "kefir",
+     "order": 30,
+     "names": {
+      "uz_Cyrl": "Кефир",
+      "uz_Latn": "Kefir",
+      "ru": "Кефир"
+     },
+     "unit": "l",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "кефир"
+     ]
+    },
+    {
+     "id": "cream",
+     "order": 40,
+     "names": {
+      "uz_Cyrl": "Қаймоқ",
+      "uz_Latn": "Qaymoq",
+      "ru": "Каймак"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "қаймоқ",
+      "каймак",
+      "сливки"
+     ]
+    },
+    {
+     "id": "sour_cream",
+     "order": 50,
+     "names": {
+      "uz_Cyrl": "Сметана",
+      "uz_Latn": "Smetana",
+      "ru": "Сметана"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "сметана"
+     ]
+    },
+    {
+     "id": "suzma",
+     "order": 60,
+     "names": {
+      "uz_Cyrl": "Сузма",
+      "uz_Latn": "Suzma",
+      "ru": "Сузьма"
+     },
+     "unit": "kg",
+     "step": 0.5,
+     "weighed": true,
+     "synonyms": [
+      "сузма",
+      "сузьма"
+     ]
+    },
+    {
+     "id": "cottage_cheese",
+     "order": 70,
+     "names": {
+      "uz_Cyrl": "Творог",
+      "uz_Latn": "Tvorog",
+      "ru": "Творог"
+     },
+     "unit": "kg",
+     "step": 0.5,
+     "weighed": true,
+     "synonyms": [
+      "творог",
+      "сузма"
+     ],
+     "pairs": [
+      "sour_cream"
+     ]
+    },
+    {
+     "id": "cheese",
+     "order": 80,
+     "names": {
+      "uz_Cyrl": "Пишлоқ",
+      "uz_Latn": "Pişloq",
+      "ru": "Сыр"
+     },
+     "unit": "kg",
+     "step": 0.25,
+     "weighed": true,
+     "synonyms": [
+      "пишлоқ",
+      "сыр",
+      "брынза"
+     ]
+    },
+    {
+     "id": "yogurt",
+     "order": 90,
+     "names": {
+      "uz_Cyrl": "Йогурт",
+      "uz_Latn": "Yogurt",
+      "ru": "Йогурт"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "йогурт"
+     ]
+    },
+    {
+     "id": "ice_cream",
+     "order": 100,
+     "names": {
+      "uz_Cyrl": "Музқаймоқ",
+      "uz_Latn": "Muzqaymoq",
+      "ru": "Мороженое"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "музқаймоқ",
+      "мороженое",
+      "пломбир"
+     ]
+    }
+   ],
+   "imageUrl": "https://firebasestorage.googleapis.com/v0/b/master-taxi-gurlan.firebasestorage.app/o/platform_images%2Fsm_cat%2Fcat_dairy.webp?alt=media"
+  },
+  {
+   "id": "eggs",
+   "order": 70,
+   "icon": "egg",
+   "names": {
+    "uz_Cyrl": "Тухум",
+    "uz_Latn": "Tuxum",
+    "ru": "Яйца"
+   },
+   "groups": [
+    {
+     "id": "chicken_eggs",
+     "order": 10,
+     "names": {
+      "uz_Cyrl": "Товуқ тухуми",
+      "uz_Latn": "Tovuq tuxumi",
+      "ru": "Куриные яйца"
+     },
+     "unit": "pack",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "тухум",
+      "яйцо",
+      "яйца"
+     ],
+     "pairs": [
+      "bread",
+      "butter"
+     ],
+     "attrs": [
+      {
+       "key": "egg_category",
+       "names": {
+        "uz_Cyrl": "Тоифаси",
+        "uz_Latn": "Toifasi",
+        "ru": "Категория"
+       },
+       "type": "select",
+       "required": true,
+       "options": [
+        {
+         "id": "c0",
+         "names": {
+          "uz_Cyrl": "С0 (энг йирик)",
+          "uz_Latn": "S0 (eng yirik)",
+          "ru": "С0 (отборное)"
+         }
+        },
+        {
+         "id": "c1",
+         "names": {
+          "uz_Cyrl": "С1",
+          "uz_Latn": "S1",
+          "ru": "С1"
+         }
+        },
+        {
+         "id": "c2",
+         "names": {
+          "uz_Cyrl": "С2",
+          "uz_Latn": "S2",
+          "ru": "С2"
+         }
+        },
+        {
+         "id": "c3",
+         "names": {
+          "uz_Cyrl": "С3 (майда)",
+          "uz_Latn": "S3 (mayda)",
+          "ru": "С3 (мелкое)"
+         }
+        }
+       ]
+      },
+      {
+       "key": "count",
+       "names": {
+        "uz_Cyrl": "Қадоқдаги сони",
+        "uz_Latn": "Qadoqdagi soni",
+        "ru": "Количество в упаковке"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "дона"
+      },
+      {
+       "key": "producer",
+       "names": {
+        "uz_Cyrl": "Ишлаб чиқарувчи",
+        "uz_Latn": "Işlab çiqaruvçi",
+        "ru": "Производитель"
+       },
+       "type": "text"
+      },
+      {
+       "key": "produced_date",
+       "names": {
+        "uz_Cyrl": "Ишлаб чиқарилган санаси",
+        "uz_Latn": "Işlab çiqarilgan sanasi",
+        "ru": "Дата производства"
+       },
+       "type": "date"
+      },
+      {
+       "key": "best_before",
+       "names": {
+        "uz_Cyrl": "Яроқлилик муддати",
+        "uz_Latn": "Yaroqlilik muddati",
+        "ru": "Годен до"
+       },
+       "type": "date",
+       "required": true
+      }
+     ]
+    },
+    {
+     "id": "quail_eggs",
+     "order": 20,
+     "names": {
+      "uz_Cyrl": "Бедана тухуми",
+      "uz_Latn": "Bedana tuxumi",
+      "ru": "Перепелиные яйца"
+     },
+     "unit": "pack",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "бедана",
+      "перепелиные",
+      "яйца"
+     ],
+     "attrs": [
+      {
+       "key": "count",
+       "names": {
+        "uz_Cyrl": "Қадоқдаги сони",
+        "uz_Latn": "Qadoqdagi soni",
+        "ru": "Количество в упаковке"
+       },
+       "type": "number",
+       "required": true,
+       "unit": "дона"
+      },
+      {
+       "key": "producer",
+       "names": {
+        "uz_Cyrl": "Ишлаб чиқарувчи",
+        "uz_Latn": "Işlab çiqaruvçi",
+        "ru": "Производитель"
+       },
+       "type": "text"
+      },
+      {
+       "key": "produced_date",
+       "names": {
+        "uz_Cyrl": "Ишлаб чиқарилган санаси",
+        "uz_Latn": "Işlab çiqarilgan sanasi",
+        "ru": "Дата производства"
+       },
+       "type": "date"
+      },
+      {
+       "key": "best_before",
+       "names": {
+        "uz_Cyrl": "Яроқлилик муддати",
+        "uz_Latn": "Yaroqlilik muddati",
+        "ru": "Годен до"
+       },
+       "type": "date",
+       "required": true
+      }
+     ]
+    }
+   ],
+   "imageUrl": "https://firebasestorage.googleapis.com/v0/b/master-taxi-gurlan.firebasestorage.app/o/platform_images%2Fsm_cat%2Fcat_eggs.webp?alt=media"
+  },
+  {
+   "id": "drinks",
+   "order": 80,
+   "icon": "drink",
+   "names": {
+    "uz_Cyrl": "Ичимликлар",
+    "uz_Latn": "Içimliklar",
+    "ru": "Напитки"
+   },
+   "groups": [
+    {
+     "id": "drinking_water",
+     "order": 10,
+     "names": {
+      "uz_Cyrl": "Ичимлик суви",
+      "uz_Latn": "Içimlik suvi",
+      "ru": "Питьевая вода"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "сув",
+      "вода",
+      "питьевая"
+     ]
+    },
+    {
+     "id": "mineral_water",
+     "order": 20,
+     "names": {
+      "uz_Cyrl": "Минерал сув",
+      "uz_Latn": "Mineral suv",
+      "ru": "Минеральная вода"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "минерал",
+      "минералка",
+      "газли сув"
+     ]
+    },
+    {
+     "id": "soda",
+     "order": 30,
+     "names": {
+      "uz_Cyrl": "Газли ичимликлар",
+      "uz_Latn": "Gazli içimliklar",
+      "ru": "Газированные напитки"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "газли",
+      "газировка",
+      "лимонад",
+      "кола"
+     ]
+    },
+    {
+     "id": "fruit_juice",
+     "order": 40,
+     "names": {
+      "uz_Cyrl": "Мева шарбатлари",
+      "uz_Latn": "Meva şarbatlari",
+      "ru": "Фруктовые соки"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "шарбат",
+      "сок",
+      "соки"
+     ]
+    },
+    {
+     "id": "nectar",
+     "order": 50,
+     "names": {
+      "uz_Cyrl": "Нектарлар",
+      "uz_Latn": "Nektarlar",
+      "ru": "Нектары"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "нектар",
+      "сок"
+     ]
+    },
+    {
+     "id": "compote",
+     "order": 60,
+     "names": {
+      "uz_Cyrl": "Компот ва морс",
+      "uz_Latn": "Kompot va mors",
+      "ru": "Компот и морс"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "компот",
+      "морс"
+     ]
+    },
+    {
+     "id": "iced_tea",
+     "order": 70,
+     "names": {
+      "uz_Cyrl": "Совуқ чой",
+      "uz_Latn": "Sovuq çoy",
+      "ru": "Холодный чай"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "совуқ чой",
+      "холодный чай",
+      "айс ти"
+     ]
+    },
+    {
+     "id": "coffee_drink",
+     "order": 80,
+     "names": {
+      "uz_Cyrl": "Тайёр кофели ичимликлар",
+      "uz_Latn": "Tayyor kofeli içimliklar",
+      "ru": "Готовые кофейные напитки"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "кофе",
+      "капучино",
+      "латте"
+     ]
+    }
+   ],
+   "imageUrl": "https://firebasestorage.googleapis.com/v0/b/master-taxi-gurlan.firebasestorage.app/o/platform_images%2Fsm_cat%2Fcat_drinks.webp?alt=media"
+  },
+  {
+   "id": "holiday_sweets",
+   "order": 100,
+   "icon": "holiday",
+   "names": {
+    "uz_Cyrl": "Байрам ва ширинликлар",
+    "uz_Latn": "Bayram va şirinliklar",
+    "ru": "Праздник и сладости"
+   },
+   "groups": [
+    {
+     "id": "cake",
+     "order": 10,
+     "names": {
+      "uz_Cyrl": "Торт",
+      "uz_Latn": "Tort",
+      "ru": "Торты"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "торт",
+      "tort",
+      "торты",
+      "пирожное",
+      "туғилган кун"
+     ],
+     "pairs": [
+      "balloons_decor",
+      "disposable_tableware",
+      "fruit_juice",
+      "napkins",
+      "candies"
+     ]
+    },
+    {
+     "id": "candies",
+     "order": 20,
+     "names": {
+      "uz_Cyrl": "Конфетлар",
+      "uz_Latn": "Konfetlar",
+      "ru": "Конфеты"
+     },
+     "unit": "kg",
+     "step": 0.5,
+     "weighed": true,
+     "synonyms": [
+      "конфет",
+      "konfet",
+      "конфеты",
+      "ширинлик",
+      "şirinlik"
+     ],
+     "pairs": [
+      "black_tea",
+      "green_tea",
+      "cookies",
+      "chocolate"
+     ]
+    },
+    {
+     "id": "cookies",
+     "order": 30,
+     "names": {
+      "uz_Cyrl": "Печенье",
+      "uz_Latn": "Peçenye",
+      "ru": "Печенье"
+     },
+     "unit": "pack",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "печенье",
+      "печене",
+      "pecenye",
+      "peçenye",
+      "вафли",
+      "крекер"
+     ],
+     "pairs": [
+      "black_tea",
+      "green_tea",
+      "milk",
+      "candies"
+     ]
+    },
+    {
+     "id": "chocolate",
+     "order": 40,
+     "names": {
+      "uz_Cyrl": "Шоколад",
+      "uz_Latn": "Şokolad",
+      "ru": "Шоколад"
+     },
+     "unit": "piece",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "шоколад",
+      "şokolad",
+      "shokolad",
+      "плитка"
+     ],
+     "pairs": [
+      "candies",
+      "cookies",
+      "black_tea"
+     ]
+    },
+    {
+     "id": "balloons_decor",
+     "order": 60,
+     "names": {
+      "uz_Cyrl": "Шарлар ва безаклар",
+      "uz_Latn": "Şarlar va bezaklar",
+      "ru": "Шары и украшения"
+     },
+     "unit": "pack",
+     "step": 1,
+     "weighed": false,
+     "synonyms": [
+      "шар",
+      "şar",
+      "шарлар",
+      "шары",
+      "безак",
+      "bezak",
+      "украшение",
+      "гирлянда",
+      "свечи",
+      "шам"
+     ],
+     "pairs": [
+      "cake",
+      "disposable_tableware",
+      "napkins"
+     ]
+    }
+   ],
+   "imageUrl": "https://firebasestorage.googleapis.com/v0/b/master-taxi-gurlan.firebasestorage.app/o/platform_images%2Fsm_cat%2Fcat_holiday_sweets.webp?alt=media"
+  }
+ ],
+ "departments": [
+  {
+   "id": "food",
+   "order": 0,
+   "names": {
+    "uz_Cyrl": "Озиқ-овқат",
+    "uz_Latn": "Oziq-ovqat",
+    "ru": "Продукты питания"
+   },
+   "icon": "food",
+   "imageUrl": "https://firebasestorage.googleapis.com/v0/b/master-taxi-gurlan.firebasestorage.app/o/platform_images%2Fsm_dept%2Fdept_food.jpg?alt=media",
+   "categoryIds": [
+    "meat_fish",
+    "grain_flour",
+    "vegetables",
+    "fruits_melons",
+    "oil_spices",
+    "dairy",
+    "eggs",
+    "drinks",
+    "holiday_sweets"
+   ]
+  },
+  {
+   "id": "household_chem",
+   "order": 1,
+   "names": {
+    "uz_Cyrl": "Тозалаш ва ювиш воситалари",
+    "uz_Latn": "Tozalaş va yuviş vositalari",
+    "ru": "Чистящие и моющие средства"
+   },
+   "icon": "household_chem",
+   "imageUrl": "https://firebasestorage.googleapis.com/v0/b/master-taxi-gurlan.firebasestorage.app/o/platform_images%2Fsm_dept%2Fdept_household_chem.jpg?alt=media",
+   "categoryIds": [
+    "laundry_care",
+    "home_cleaning"
+   ]
+  },
+  {
+   "id": "hygiene_kids",
+   "order": 2,
+   "names": {
+    "uz_Cyrl": "Шахсий гигиена",
+    "uz_Latn": "Şaxsiy gigiyena",
+    "ru": "Личная гигиена"
+   },
+   "icon": "hygiene_kids",
+   "imageUrl": "https://firebasestorage.googleapis.com/v0/b/master-taxi-gurlan.firebasestorage.app/o/platform_images%2Fsm_dept%2Fdept_hygiene_kids.jpg?alt=media",
+   "categoryIds": [
+    "personal_hygiene",
+    "baby_care"
+   ]
+  },
+  {
+   "id": "home_goods",
+   "order": 3,
+   "names": {
+    "uz_Cyrl": "Уй-рўзғор буюмлари",
+    "uz_Latn": "Uy-rözğor buyumlari",
+    "ru": "Товары для дома"
+   },
+   "icon": "home_goods",
+   "imageUrl": "https://firebasestorage.googleapis.com/v0/b/master-taxi-gurlan.firebasestorage.app/o/platform_images%2Fsm_dept%2Fdept_home_goods.jpg?alt=media",
+   "categoryIds": [
+    "paper_disposable",
+    "cookware",
+    "kitchen_tools",
+    "household_goods",
+    "home_textile",
+    "small_appliances"
+   ]
+  },
+  {
+   "id": "perfume",
+   "order": 4,
+   "names": {
+    "uz_Cyrl": "Парфюмерия",
+    "uz_Latn": "Parfyumeriya",
+    "ru": "Парфюмерия"
+   },
+   "icon": "perfume",
+   "imageUrl": "https://firebasestorage.googleapis.com/v0/b/master-taxi-gurlan.firebasestorage.app/o/platform_images%2Fsm_dept%2Fdept_perfume.jpg?alt=media",
+   "categoryIds": []
+  }
+ ],
+ "departmentsVersion": 2
+}

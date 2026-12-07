@@ -1,0 +1,343 @@
+{
+  "_note": "AVA Супермаркет «Озиқ-овқат» v2 (эга 2026-12-07: таклиф «маъқул» + эганинг 24 категорияли рўйхати «солиштириб етишмаётганларини қўш, дубликат бўлмасин»; эганинг ЯКУНИЙ рўйхати 2026-12-07: ҳар категория охирида «Бошқалар» (<categoryId>_other), «Тухум» алоҳида — парранда 4 гуруҳи meat_fish га, preserves_pickles номи): 24 категория / 243 гуруҳ. Жонли 9 категория id ва 89 озиқ-овқат гуруҳи id сақланади, baby_food (baby_care дан) id билан кўчади. Мавжуд гуруҳ = {id} (+ ихтиёрий names / synonymsAdd / synonymsRemove) — жонли объект (attrs, varieties, pairs, unit, step, расм) ўзгармайди. Янги гуруҳ = new:true + тўлиқ таъриф. attrs: шаблон калити, '*' = мажбурий. Восита: tools/sm_food_restructure.js.",
+  "dataVersion": 4,
+  "baseTaxonomyVersion": 9,
+  "departmentId": "food",
+  "oldCategoryIds": ["meat_fish", "grain_flour", "vegetables", "fruits_melons", "oil_spices", "dairy", "eggs", "drinks", "holiday_sweets"],
+  "foreignMoves": { "baby_food": "baby_care" },
+  "expectedExistingGroupIds": [
+    "beef", "mutton", "chicken", "fish", "liver", "mince", "sausage", "frozen_semi",
+    "rice", "flour", "bread", "pasta", "mung_bean", "beans", "chickpea", "buckwheat", "semolina", "corn_grits", "oat_flakes", "wheat_grits", "pearl_barley", "funchoza",
+    "potato", "onion", "carrot", "tomato", "cucumber", "cabbage", "bell_pepper", "eggplant", "pumpkin", "beet", "garlic", "radish", "greens", "green_onion",
+    "apple", "banana", "grape", "pear", "pomegranate", "lemon", "orange", "mandarin", "persimmon", "quince", "melon", "watermelon", "peach", "apricot",
+    "cottonseed_oil", "sunflower_oil", "butter", "sugar", "salt", "green_tea", "black_tea", "cumin", "black_pepper", "tomato_paste", "honey", "jam", "baking_soda", "preserves_pickles",
+    "milk", "katyk", "kefir", "cream", "sour_cream", "suzma", "cottage_cheese", "cheese", "yogurt", "ice_cream",
+    "chicken_eggs", "quail_eggs",
+    "drinking_water", "mineral_water", "soda", "fruit_juice", "nectar", "compote", "iced_tea", "coffee_drink",
+    "cake", "candies", "cookies", "chocolate", "balloons_decor",
+    "baby_food"
+  ],
+  "expectedMoves": {
+    "greens": ["vegetables", "greens_herbs"],
+    "green_onion": ["vegetables", "greens_herbs"],
+    "melon": ["fruits_melons", "berries_melons"],
+    "watermelon": ["fruits_melons", "berries_melons"],
+    "flour": ["grain_flour", "flour_pasta"],
+    "pasta": ["grain_flour", "flour_pasta"],
+    "funchoza": ["grain_flour", "flour_pasta"],
+    "mung_bean": ["grain_flour", "legumes"],
+    "beans": ["grain_flour", "legumes"],
+    "chickpea": ["grain_flour", "legumes"],
+    "bread": ["grain_flour", "bakery"],
+    "sugar": ["oil_spices", "sugar_salt"],
+    "salt": ["oil_spices", "sugar_salt"],
+    "honey": ["oil_spices", "sugar_salt"],
+    "baking_soda": ["oil_spices", "flour_pasta"],
+    "butter": ["oil_spices", "dairy"],
+    "green_tea": ["oil_spices", "tea_coffee"],
+    "black_tea": ["oil_spices", "tea_coffee"],
+    "cumin": ["oil_spices", "spices_sauces"],
+    "black_pepper": ["oil_spices", "spices_sauces"],
+    "tomato_paste": ["oil_spices", "spices_sauces"],
+    "jam": ["oil_spices", "canned"],
+    "preserves_pickles": ["oil_spices", "canned"],
+    "fish": ["meat_fish", "fish_seafood"],
+    "sausage": ["meat_fish", "deli_meat"],
+    "frozen_semi": ["meat_fish", "frozen"],
+    "ice_cream": ["dairy", "frozen"],
+    "baby_food": ["baby_care", "kids_food"]
+  },
+  "misfiled": [
+    { "productId": "21xt8VUf7yFrFVXOJLuB", "name": "Қуриқ қаймоқ", "fromGroup": "preserves_pickles", "toGroup": "milk_powder" },
+    { "productId": "y5Csc75UxCAnn9zDRhAz", "name": "горох Натурелла", "fromGroup": "chickpea", "toGroup": "dried_peas" }
+  ],
+  "invariants": {
+    "_src": "kSmTemplateItems — lib/features/supermarket/domain/sm_list.dart:184 (rel/1208-app); kSmBasketHolidayCategory — sm_basket.dart:24; деҳқон гуруҳи — settings/sm_farmer_direct.groupIds (йўқ бўлса rice)",
+    "weeklyTemplateGroupIds": ["beef", "potato", "onion", "carrot", "rice", "bread", "cottonseed_oil", "chicken_eggs", "milk", "apple", "drinking_water"],
+    "holidayCategoryId": "holiday_sweets",
+    "holidaySeedFile": "holiday_seed_v2.json",
+    "farmerGroupIdsDefault": ["rice"],
+    "farmerCategoryId": "grain_flour"
+  },
+  "attrTemplates": {
+    "brand": { "names": { "uz_Cyrl": "Бренди", "uz_Latn": "Brendi", "ru": "Бренд" }, "type": "text" },
+    "producer": { "names": { "uz_Cyrl": "Ишлаб чиқарувчи", "uz_Latn": "Işlab çiqaruvçi", "ru": "Производитель" }, "type": "text" },
+    "best_before": { "names": { "uz_Cyrl": "Яроқлилик муддати", "uz_Latn": "Yaroqlilik muddati", "ru": "Годен до" }, "type": "date" },
+    "origin": { "names": { "uz_Cyrl": "Келиб чиқиши", "uz_Latn": "Kelib çiqişi", "ru": "Происхождение" }, "type": "text" },
+    "age_months": { "names": { "uz_Cyrl": "Ёши (неча ойдан)", "uz_Latn": "Yoşi (neça oydan)", "ru": "Возраст (с какого месяца)" }, "type": "number", "unit": "ой" },
+    "refined": { "names": { "uz_Cyrl": "Тозаланганми", "uz_Latn": "Tozalanganmi", "ru": "Рафинация" }, "type": "select", "options": [
+      { "id": "refined", "names": { "uz_Cyrl": "Тозаланган", "uz_Latn": "Tozalangan", "ru": "Рафинированное" } },
+      { "id": "unrefined", "names": { "uz_Cyrl": "Тозаланмаган", "uz_Latn": "Tozalanmagan", "ru": "Нерафинированное" } }
+    ] },
+    "tea_kind": { "names": { "uz_Cyrl": "Тури", "uz_Latn": "Turi", "ru": "Вид" }, "type": "select", "options": [
+      { "id": "leaf", "names": { "uz_Cyrl": "Барг", "uz_Latn": "Barg", "ru": "Листовой" } },
+      { "id": "bagged", "names": { "uz_Cyrl": "Пакетли", "uz_Latn": "Paketli", "ru": "Пакетированный" } },
+      { "id": "granulated", "names": { "uz_Cyrl": "Гранулали", "uz_Latn": "Granulali", "ru": "Гранулированный" } }
+    ] },
+    "coffee_form": { "names": { "uz_Cyrl": "Тури", "uz_Latn": "Turi", "ru": "Вид" }, "type": "select", "options": [
+      { "id": "beans", "names": { "uz_Cyrl": "Дон", "uz_Latn": "Don", "ru": "В зёрнах" } },
+      { "id": "ground", "names": { "uz_Cyrl": "Майдаланган", "uz_Latn": "Maydalangan", "ru": "Молотый" } }
+    ] },
+    "instant_kind": { "names": { "uz_Cyrl": "Тури", "uz_Latn": "Turi", "ru": "Вид" }, "type": "select", "options": [
+      { "id": "instant", "names": { "uz_Cyrl": "Эрийдиган", "uz_Latn": "Eriydigan", "ru": "Растворимый" } },
+      { "id": "mix_3in1", "names": { "uz_Cyrl": "«3 в 1»", "uz_Latn": "«3 v 1»", "ru": "«3 в 1»" } }
+    ] }
+  },
+  "categories": [
+    { "id": "vegetables", "order": 10, "names": { "uz_Cyrl": "Сабзавотлар", "uz_Latn": "Sabzavotlar", "ru": "Овощи" }, "groups": [
+      { "id": "potato" }, { "id": "onion" }, { "id": "garlic" }, { "id": "carrot" }, { "id": "beet" },
+      { "id": "turnip", "new": true, "names": { "uz_Cyrl": "Шолғом", "uz_Latn": "Şolğom", "ru": "Репа" }, "unit": "kg", "step": 0.5, "weighed": true, "synonyms": ["шолғом", "sholg'om", "şolğom", "репа"] },
+      { "id": "radish", "synonymsRemove": ["редис"] },
+      { "id": "cabbage" },
+      { "id": "cauliflower_broccoli", "new": true, "names": { "uz_Cyrl": "Гулкарам ва брокколи", "uz_Latn": "Gulkaram va brokkoli", "ru": "Цветная капуста и брокколи" }, "unit": "kg", "step": 0.5, "weighed": true, "synonyms": ["гулкарам", "gulkaram", "брокколи", "brokkoli", "цветная капуста"] },
+      { "id": "tomato" }, { "id": "cucumber" }, { "id": "eggplant" }, { "id": "bell_pepper" },
+      { "id": "hot_pepper", "new": true, "names": { "uz_Cyrl": "Аччиқ қалампир", "uz_Latn": "Aççiq qalampir", "ru": "Острый перец" }, "unit": "kg", "step": 0.1, "weighed": true, "synonyms": ["аччиқ қалампир", "achchiq qalampir", "қалампир", "чили", "острый перец", "горький перец"] },
+      { "id": "zucchini", "new": true, "names": { "uz_Cyrl": "Қовоқча (кабачок)", "uz_Latn": "Qovoqça (kabaçok)", "ru": "Кабачки" }, "unit": "kg", "step": 0.5, "weighed": true, "synonyms": ["кабачок", "kabachok", "қовоқча", "кабачки", "цукини"] },
+      { "id": "pumpkin" },
+      { "id": "red_radish", "new": true, "names": { "uz_Cyrl": "Редиска", "uz_Latn": "Rediska", "ru": "Редис" }, "unit": "bunch", "step": 1, "weighed": false, "synonyms": ["редиска", "rediska", "редис", "кизил турп"] },
+      { "id": "corn_cob", "new": true, "names": { "uz_Cyrl": "Маккажўхори сўтаси", "uz_Latn": "Makkajöxori sötasi", "ru": "Кукуруза в початках" }, "unit": "piece", "step": 1, "weighed": false, "synonyms": ["маккажўхори", "makkajo'xori", "кукуруза", "початок", "сўта"] },
+      { "id": "mushrooms", "new": true, "names": { "uz_Cyrl": "Қўзиқорин", "uz_Latn": "Qöziqorin", "ru": "Грибы" }, "unit": "kg", "step": 0.25, "weighed": true, "synonyms": ["қўзиқорин", "qo'ziqorin", "qöziqorin", "грибы", "шампиньоны", "вешенки"] },
+      { "id": "vegetables_other", "new": true, "names": { "uz_Cyrl": "Бошқалар", "uz_Latn": "Boşqalar", "ru": "Другое" }, "unit": "kg", "step": 0.5, "weighed": true, "synonyms": [] }
+    ] },
+    { "id": "greens_herbs", "order": 20, "icon": "herb", "names": { "uz_Cyrl": "Кўкатлар ва баргли сабзавотлар", "uz_Latn": "Kökatlar va bargli sabzavotlar", "ru": "Зелень и листовые овощи" }, "groups": [
+      { "id": "dill", "new": true, "names": { "uz_Cyrl": "Укроп (шивит)", "uz_Latn": "Ukrop (şivit)", "ru": "Укроп" }, "unit": "bunch", "step": 1, "weighed": false, "synonyms": ["укроп", "ukrop", "шивит", "shivit"] },
+      { "id": "coriander", "new": true, "names": { "uz_Cyrl": "Кашнич", "uz_Latn": "Kaşniç", "ru": "Кинза" }, "unit": "bunch", "step": 1, "weighed": false, "synonyms": ["кашнич", "kashnich", "kaşniç", "кинза", "кориандр зелень"] },
+      { "id": "parsley", "new": true, "names": { "uz_Cyrl": "Петрушка", "uz_Latn": "Petruşka", "ru": "Петрушка" }, "unit": "bunch", "step": 1, "weighed": false, "synonyms": ["петрушка", "petrushka", "petruşka"] },
+      { "id": "basil", "new": true, "names": { "uz_Cyrl": "Райҳон", "uz_Latn": "Rayhon", "ru": "Базилик" }, "unit": "bunch", "step": 1, "weighed": false, "synonyms": ["райҳон", "rayhon", "базилик", "reyhan"] },
+      { "id": "mint", "new": true, "names": { "uz_Cyrl": "Ялпиз", "uz_Latn": "Yalpiz", "ru": "Мята" }, "unit": "bunch", "step": 1, "weighed": false, "synonyms": ["ялпиз", "yalpiz", "мята", "жалпиз"] },
+      { "id": "green_onion" },
+      { "id": "spinach", "new": true, "names": { "uz_Cyrl": "Исмалоқ", "uz_Latn": "Ismaloq", "ru": "Шпинат" }, "unit": "bunch", "step": 1, "weighed": false, "synonyms": ["исмалоқ", "ismaloq", "шпинат"] },
+      { "id": "salad_leaves", "new": true, "names": { "uz_Cyrl": "Салат барглари", "uz_Latn": "Salat barglari", "ru": "Салатные листья" }, "unit": "bunch", "step": 1, "weighed": false, "synonyms": ["салат", "salat", "айсберг", "листовой салат", "латук"] },
+      { "id": "arugula", "new": true, "names": { "uz_Cyrl": "Рукола", "uz_Latn": "Rukola", "ru": "Руккола" }, "unit": "bunch", "step": 1, "weighed": false, "synonyms": ["рукола", "rukola", "руккола", "рокет"] },
+      { "id": "celery", "new": true, "names": { "uz_Cyrl": "Сельдерей", "uz_Latn": "Selderey", "ru": "Сельдерей" }, "unit": "bunch", "step": 1, "weighed": false, "synonyms": ["сельдерей", "selderey", "селдерей"] },
+      { "id": "greens", "names": { "uz_Cyrl": "Аралаш кўкатлар", "uz_Latn": "Aralaş kökatlar", "ru": "Зелень ассорти" }, "synonymsRemove": ["укроп", "петрушка", "кинза", "райҳон"] },
+      { "id": "greens_herbs_other", "new": true, "names": { "uz_Cyrl": "Бошқалар", "uz_Latn": "Boşqalar", "ru": "Другое" }, "unit": "bunch", "step": 1, "weighed": false, "synonyms": [] }
+    ] },
+    { "id": "fruits_melons", "order": 30, "names": { "uz_Cyrl": "Мевалар", "uz_Latn": "Mevalar", "ru": "Фрукты" }, "groups": [
+      { "id": "apple" }, { "id": "pear" }, { "id": "quince" }, { "id": "apricot" },
+      { "id": "peach", "names": { "uz_Cyrl": "Шафтоли ва нектарин", "uz_Latn": "Şaftoli va nektarin", "ru": "Персики и нектарины" }, "synonymsAdd": ["нектарин", "nektarin"] },
+      { "id": "plum", "new": true, "names": { "uz_Cyrl": "Олхўри", "uz_Latn": "Olxöri", "ru": "Слива" }, "unit": "kg", "step": 0.5, "weighed": true, "synonyms": ["олхўри", "olxo'ri", "olxöri", "слива", "алыча"] },
+      { "id": "cherry", "new": true, "names": { "uz_Cyrl": "Гилос", "uz_Latn": "Gilos", "ru": "Черешня" }, "unit": "kg", "step": 0.5, "weighed": true, "synonyms": ["гилос", "gilos", "черешня"] },
+      { "id": "sour_cherry", "new": true, "names": { "uz_Cyrl": "Олча", "uz_Latn": "Olça", "ru": "Вишня" }, "unit": "kg", "step": 0.5, "weighed": true, "synonyms": ["олча", "olcha", "olça", "вишня"] },
+      { "id": "grape" }, { "id": "pomegranate" }, { "id": "persimmon" },
+      { "id": "fig", "new": true, "names": { "uz_Cyrl": "Анжир", "uz_Latn": "Anjir", "ru": "Инжир" }, "unit": "kg", "step": 0.5, "weighed": true, "synonyms": ["анжир", "anjir", "инжир"] },
+      { "id": "banana" }, { "id": "orange" }, { "id": "mandarin" },
+      { "id": "lemon", "names": { "uz_Cyrl": "Лимон ва лайм", "uz_Latn": "Limon va laym", "ru": "Лимоны и лаймы" }, "synonymsAdd": ["лайм", "laym"] },
+      { "id": "kiwi", "new": true, "names": { "uz_Cyrl": "Киви", "uz_Latn": "Kivi", "ru": "Киви" }, "unit": "kg", "step": 0.5, "weighed": true, "synonyms": ["киви", "kivi", "kiwi"] },
+      { "id": "mango", "new": true, "names": { "uz_Cyrl": "Манго", "uz_Latn": "Mango", "ru": "Манго" }, "unit": "piece", "step": 1, "weighed": false, "synonyms": ["манго", "mango"] },
+      { "id": "pineapple", "new": true, "names": { "uz_Cyrl": "Ананас", "uz_Latn": "Ananas", "ru": "Ананас" }, "unit": "piece", "step": 1, "weighed": false, "synonyms": ["ананас", "ananas"] },
+      { "id": "avocado", "new": true, "names": { "uz_Cyrl": "Авокадо", "uz_Latn": "Avokado", "ru": "Авокадо" }, "unit": "piece", "step": 1, "weighed": false, "synonyms": ["авокадо", "avokado", "avocado"] },
+      { "id": "fruits_melons_other", "new": true, "names": { "uz_Cyrl": "Бошқалар", "uz_Latn": "Boşqalar", "ru": "Другое" }, "unit": "kg", "step": 0.5, "weighed": true, "synonyms": [] }
+    ] },
+    { "id": "berries_melons", "order": 40, "icon": "berry", "names": { "uz_Cyrl": "Резавор ва полиз маҳсулотлари", "uz_Latn": "Rezavor va poliz mahsulotlari", "ru": "Ягоды и бахчевые" }, "groups": [
+      { "id": "strawberry", "new": true, "names": { "uz_Cyrl": "Қулупнай", "uz_Latn": "Qulupnay", "ru": "Клубника" }, "unit": "kg", "step": 0.5, "weighed": true, "synonyms": ["қулупнай", "qulupnay", "клубника", "земляника"] },
+      { "id": "raspberry", "new": true, "names": { "uz_Cyrl": "Малина", "uz_Latn": "Malina", "ru": "Малина" }, "unit": "pack", "step": 1, "weighed": false, "synonyms": ["малина", "malina"] },
+      { "id": "blackcurrant", "new": true, "names": { "uz_Cyrl": "Қорағат", "uz_Latn": "Qorağat", "ru": "Смородина" }, "unit": "pack", "step": 1, "weighed": false, "synonyms": ["қорағат", "qorag'at", "смородина", "чёрная смородина"] },
+      { "id": "other_berries", "new": true, "names": { "uz_Cyrl": "Голубика ва бошқа резаворлар", "uz_Latn": "Golubika va boşqa rezavorlar", "ru": "Голубика и другие ягоды" }, "unit": "pack", "step": 1, "weighed": false, "synonyms": ["голубика", "golubika", "ежевика", "черника", "тут", "tut", "резавор"] },
+      { "id": "watermelon" }, { "id": "melon" },
+      { "id": "berries_melons_other", "new": true, "names": { "uz_Cyrl": "Бошқалар", "uz_Latn": "Boşqalar", "ru": "Другое" }, "unit": "pack", "step": 1, "weighed": false, "synonyms": [] }
+    ] },
+    { "id": "dried_nuts", "order": 50, "icon": "nut", "names": { "uz_Cyrl": "Қуруқ мевалар, ёнғоқлар ва уруғлар", "uz_Latn": "Quruq mevalar, yonğoqlar va uruğlar", "ru": "Сухофрукты, орехи и семена" }, "groups": [
+      { "id": "raisins", "new": true, "names": { "uz_Cyrl": "Майиз", "uz_Latn": "Mayiz", "ru": "Изюм" }, "unit": "kg", "step": 0.25, "weighed": true, "synonyms": ["майиз", "mayiz", "изюм", "кишмиш"] },
+      { "id": "dried_apricot", "new": true, "names": { "uz_Cyrl": "Туршак ва курага", "uz_Latn": "Turşak va kuraga", "ru": "Курага и урюк" }, "unit": "kg", "step": 0.25, "weighed": true, "synonyms": ["туршак", "turshak", "turşak", "курага", "kuraga", "урюк", "бодомча"] },
+      { "id": "prunes", "new": true, "names": { "uz_Cyrl": "Олхўри қоқи", "uz_Latn": "Olxöri qoqi", "ru": "Чернослив" }, "unit": "kg", "step": 0.25, "weighed": true, "synonyms": ["олхўри қоқи", "olxo'ri qoqi", "қоқи", "чернослив"] },
+      { "id": "dried_figs", "new": true, "names": { "uz_Cyrl": "Қуруқ анжир", "uz_Latn": "Quruq anjir", "ru": "Сушёный инжир" }, "unit": "kg", "step": 0.25, "weighed": true, "synonyms": ["қуруқ анжир", "quruq anjir", "сушёный инжир", "сухой инжир"] },
+      { "id": "dates", "new": true, "names": { "uz_Cyrl": "Финик", "uz_Latn": "Finik", "ru": "Финики" }, "unit": "kg", "step": 0.25, "weighed": true, "synonyms": ["финик", "finik", "хурмо (финик)", "финики"] },
+      { "id": "other_dried_fruit", "new": true, "names": { "uz_Cyrl": "Бошқа қуруқ мевалар", "uz_Latn": "Boşqa quruq mevalar", "ru": "Другие сухофрукты" }, "unit": "kg", "step": 0.25, "weighed": true, "synonyms": ["қуруқ мева", "quruq meva", "қуритилган", "quritilgan", "сухофрукты", "сушёные яблоки", "цукаты"] },
+      { "id": "walnuts", "new": true, "names": { "uz_Cyrl": "Ёнғоқ", "uz_Latn": "Yonğoq", "ru": "Грецкие орехи" }, "unit": "kg", "step": 0.25, "weighed": true, "synonyms": ["ёнғоқ", "yong'oq", "yonğoq", "грецкий орех", "орехи"] },
+      { "id": "almonds", "new": true, "names": { "uz_Cyrl": "Бодом", "uz_Latn": "Bodom", "ru": "Миндаль" }, "unit": "kg", "step": 0.25, "weighed": true, "synonyms": ["бодом", "bodom", "миндаль"] },
+      { "id": "pistachio_nuts", "new": true, "names": { "uz_Cyrl": "Писта (ёнғоқ)", "uz_Latn": "Pista (yonğoq)", "ru": "Фисташки" }, "unit": "kg", "step": 0.1, "weighed": true, "synonyms": ["фисташка", "фисташки", "pista", "писта ёнғоқ"] },
+      { "id": "hazelnuts", "new": true, "names": { "uz_Cyrl": "Фундук", "uz_Latn": "Funduk", "ru": "Фундук" }, "unit": "kg", "step": 0.25, "weighed": true, "synonyms": ["фундук", "funduk", "лесной орех"] },
+      { "id": "cashews", "new": true, "names": { "uz_Cyrl": "Кешью", "uz_Latn": "Keşyu", "ru": "Кешью" }, "unit": "kg", "step": 0.25, "weighed": true, "synonyms": ["кешью", "keshyu", "cashew"] },
+      { "id": "peanuts", "new": true, "names": { "uz_Cyrl": "Ерёнғоқ", "uz_Latn": "Yeryonğoq", "ru": "Арахис" }, "unit": "kg", "step": 0.25, "weighed": true, "synonyms": ["ерёнғоқ", "yeryong'oq", "арахис", "земляной орех"] },
+      { "id": "seeds", "new": true, "names": { "uz_Cyrl": "Кунгабоқар ва қовоқ уруғи (семечка)", "uz_Latn": "Kungaboqar va qovoq uruği (semeçka)", "ru": "Семечки" }, "unit": "pack", "step": 1, "weighed": false, "synonyms": ["семечка", "semechka", "семечки", "писта", "кунгабоқар уруғи", "қовоқ уруғи", "тыквенные семечки"] },
+      { "id": "sesame", "new": true, "names": { "uz_Cyrl": "Кунжут", "uz_Latn": "Kunjut", "ru": "Кунжут" }, "unit": "pack", "step": 1, "weighed": false, "synonyms": ["кунжут", "kunjut", "кунжутное семя"] },
+      { "id": "nut_mix", "new": true, "names": { "uz_Cyrl": "Ёнғоқ ва қуруқ мева аралашмаси", "uz_Latn": "Yonğoq va quruq meva aralaşmasi", "ru": "Ореховые смеси" }, "unit": "pack", "step": 1, "weighed": false, "synonyms": ["аралашма", "aralashma", "ореховая смесь", "микс орехов", "студенческая смесь"] },
+      { "id": "dried_nuts_other", "new": true, "names": { "uz_Cyrl": "Бошқалар", "uz_Latn": "Boşqalar", "ru": "Другое" }, "unit": "kg", "step": 0.25, "weighed": true, "synonyms": [] }
+    ] },
+    { "id": "grain_flour", "order": 60, "names": { "uz_Cyrl": "Гуруч, дон ва ёрмалар", "uz_Latn": "Guruç, don va yormalar", "ru": "Рис, зерно и крупы" }, "groups": [
+      { "id": "rice" }, { "id": "buckwheat" }, { "id": "oat_flakes" }, { "id": "semolina" }, { "id": "pearl_barley" },
+      { "id": "wheat_grits", "synonymsRemove": ["булгур"] },
+      { "id": "millet", "new": true, "names": { "uz_Cyrl": "Тариқ", "uz_Latn": "Tariq", "ru": "Пшено" }, "unit": "kg", "step": 0.5, "weighed": false, "synonyms": ["тариқ", "tariq", "пшено", "просо"] },
+      { "id": "corn_grits" },
+      { "id": "bulgur", "new": true, "names": { "uz_Cyrl": "Булғур", "uz_Latn": "Bulğur", "ru": "Булгур" }, "unit": "kg", "step": 0.5, "weighed": false, "synonyms": ["булғур", "bulgur", "bulğur", "булгур", "кускус"] },
+      { "id": "breakfast_cereals", "new": true, "names": { "uz_Cyrl": "Нонушта хлопьялари (мюсли, корнфлекс)", "uz_Latn": "Nonuşta xlopyalari (myusli, kornfleks)", "ru": "Готовые завтраки и хлопья" }, "unit": "pack", "step": 1, "weighed": false, "synonyms": ["мюсли", "myusli", "корнфлекс", "хлопья", "кукурузные хлопья", "сухой завтрак", "гранола"] },
+      { "id": "grain_flour_other", "new": true, "names": { "uz_Cyrl": "Бошқалар", "uz_Latn": "Boşqalar", "ru": "Другое" }, "unit": "kg", "step": 0.5, "weighed": false, "synonyms": [] }
+    ] },
+    { "id": "legumes", "order": 70, "icon": "legume", "names": { "uz_Cyrl": "Дуккаклилар", "uz_Latn": "Dukkaklilar", "ru": "Бобовые" }, "groups": [
+      { "id": "mung_bean" },
+      { "id": "chickpea", "synonymsRemove": ["горох"] },
+      { "id": "beans" },
+      { "id": "lentils", "new": true, "names": { "uz_Cyrl": "Ясмиқ", "uz_Latn": "Yasmiq", "ru": "Чечевица" }, "unit": "kg", "step": 0.5, "weighed": false, "synonyms": ["ясмиқ", "yasmiq", "чечевица", "красная чечевица"] },
+      { "id": "dried_peas", "new": true, "names": { "uz_Cyrl": "Қуруқ горох", "uz_Latn": "Quruq gorox", "ru": "Горох" }, "unit": "kg", "step": 0.5, "weighed": false, "synonyms": ["горох", "gorox", "goroh", "қуруқ кўк нўхат", "колотый горох", "горох колотый"] },
+      { "id": "legumes_other", "new": true, "names": { "uz_Cyrl": "Бошқалар", "uz_Latn": "Boşqalar", "ru": "Другое" }, "unit": "kg", "step": 0.5, "weighed": false, "synonyms": [] }
+    ] },
+    { "id": "flour_pasta", "order": 80, "icon": "flour", "names": { "uz_Cyrl": "Ун, макарон ва пишириқ хомашёси", "uz_Latn": "Un, makaron va pişiriq xomaşyosi", "ru": "Мука, макароны и всё для выпечки" }, "groups": [
+      { "id": "flour", "names": { "uz_Cyrl": "Буғдой уни", "uz_Latn": "Buğdoy uni", "ru": "Пшеничная мука" } },
+      { "id": "other_flour", "new": true, "names": { "uz_Cyrl": "Бошқа турдаги унлар", "uz_Latn": "Boşqa turdagi unlar", "ru": "Другие виды муки" }, "unit": "kg", "step": 1, "weighed": false, "synonyms": ["жўхори уни", "гуруч уни", "кукурузная мука", "рисовая мука", "ржаная мука", "цельнозерновая мука"] },
+      { "id": "starch_gelatin", "new": true, "names": { "uz_Cyrl": "Крахмал, желатин, ванилин", "uz_Latn": "Kraxmal, jelatin, vanilin", "ru": "Крахмал, желатин, ванилин" }, "unit": "pack", "step": 1, "weighed": false, "synonyms": ["крахмал", "kraxmal", "желатин", "jelatin", "ванилин", "ванильный сахар"] },
+      { "id": "pasta" },
+      { "id": "vermicelli", "new": true, "names": { "uz_Cyrl": "Вермишель", "uz_Latn": "Vermişel", "ru": "Вермишель" }, "unit": "pack", "step": 1, "weighed": false, "synonyms": ["вермишель", "vermishel", "vermişel", "паутинка", "тонкая лапша"] },
+      { "id": "lagman_noodles", "new": true, "names": { "uz_Cyrl": "Угра ва лағмон лапшаси", "uz_Latn": "Ugra va lağmon lapşasi", "ru": "Угра и лапша для лагмана" }, "unit": "pack", "step": 1, "weighed": false, "synonyms": ["угра", "ugra", "лағмон", "lag'mon", "lagmon", "лагман", "домашняя лапша"] },
+      { "id": "funchoza" },
+      { "id": "yeast", "new": true, "names": { "uz_Cyrl": "Хамиртуруш", "uz_Latn": "Xamirturuş", "ru": "Дрожжи" }, "unit": "pack", "step": 1, "weighed": false, "synonyms": ["хамиртуруш", "xamirturush", "xamirturuş", "дрожжи", "ачитқи"] },
+      { "id": "baking_soda" },
+      { "id": "flour_pasta_other", "new": true, "names": { "uz_Cyrl": "Бошқалар", "uz_Latn": "Boşqalar", "ru": "Другое" }, "unit": "pack", "step": 1, "weighed": false, "synonyms": [] }
+    ] },
+    { "id": "sugar_salt", "order": 90, "icon": "sugar", "names": { "uz_Cyrl": "Шакар, туз ва асал", "uz_Latn": "Şakar, tuz va asal", "ru": "Сахар, соль и мёд" }, "groups": [
+      { "id": "sugar" },
+      { "id": "navat", "new": true, "names": { "uz_Cyrl": "Новвот ва қанд", "uz_Latn": "Novvot va qand", "ru": "Нават и кусковой сахар" }, "unit": "kg", "step": 0.25, "weighed": false, "synonyms": ["новвот", "novvot", "нават", "қанд", "qand", "кусковой сахар", "рафинад"] },
+      { "id": "powdered_sugar", "new": true, "names": { "uz_Cyrl": "Шакар кукуни", "uz_Latn": "Şakar kukuni", "ru": "Сахарная пудра" }, "unit": "pack", "step": 1, "weighed": false, "synonyms": ["шакар кукуни", "shakar kukuni", "сахарная пудра", "пудра"] },
+      { "id": "salt" },
+      { "id": "honey" },
+      { "id": "syrups", "new": true, "names": { "uz_Cyrl": "Сироплар", "uz_Latn": "Siroplar", "ru": "Сиропы" }, "unit": "piece", "step": 1, "weighed": false, "synonyms": ["сироп", "sirop", "топпинг", "шарбат концентрати", "концентрат", "зуко"] },
+      { "id": "sugar_salt_other", "new": true, "names": { "uz_Cyrl": "Бошқалар", "uz_Latn": "Boşqalar", "ru": "Другое" }, "unit": "piece", "step": 1, "weighed": false, "synonyms": [] }
+    ] },
+    { "id": "oil_spices", "order": 100, "names": { "uz_Cyrl": "Ўсимлик ёғлари", "uz_Latn": "Ösimlik yoğlari", "ru": "Растительные масла" }, "groups": [
+      { "id": "sunflower_oil", "synonymsAdd": ["мой", "moy", "семичка мойи", "semichka moyi", "кунгабоқар мойи", "yog'"] },
+      { "id": "cottonseed_oil", "synonymsAdd": ["мой", "moy", "пахта мойи", "paxta moyi", "yog'"] },
+      { "id": "olive_oil", "new": true, "names": { "uz_Cyrl": "Зайтун ёғи", "uz_Latn": "Zaytun yoği", "ru": "Оливковое масло" }, "unit": "piece", "step": 1, "weighed": false, "synonyms": ["зайтун ёғи", "zaytun yog'i", "зайтун мойи", "оливковое масло", "olive oil", "мой", "moy"], "attrs": ["brand*", "refined"] },
+      { "id": "corn_oil", "new": true, "names": { "uz_Cyrl": "Маккажўхори ёғи", "uz_Latn": "Makkajöxori yoği", "ru": "Кукурузное масло" }, "unit": "piece", "step": 1, "weighed": false, "synonyms": ["маккажўхори ёғи", "makkajo'xori yog'i", "кукурузное масло", "мой", "moy"], "attrs": ["brand*", "refined"] },
+      { "id": "other_oils", "new": true, "names": { "uz_Cyrl": "Бошқа ўсимлик ёғлари (кунжут, зиғир)", "uz_Latn": "Boşqa ösimlik yoğlari (kunjut, ziğir)", "ru": "Другие растительные масла" }, "unit": "piece", "step": 1, "weighed": false, "synonyms": ["кунжут ёғи", "зиғир ёғи", "кунжутное масло", "льняное масло", "мой", "moy"], "attrs": ["brand*", "refined"] },
+      { "id": "oil_spices_other", "new": true, "names": { "uz_Cyrl": "Бошқалар", "uz_Latn": "Boşqalar", "ru": "Другое" }, "unit": "piece", "step": 1, "weighed": false, "synonyms": [] }
+    ] },
+    { "id": "meat_fish", "order": 110, "names": { "uz_Cyrl": "Гўшт ва субмаҳсулотлар", "uz_Latn": "Göşt va submahsulotlar", "ru": "Мясо и субпродукты" }, "groups": [
+      { "id": "beef" }, { "id": "mutton" },
+      { "id": "horse_meat", "new": true, "names": { "uz_Cyrl": "От гўшти", "uz_Latn": "Ot göşti", "ru": "Конина" }, "unit": "kg", "step": 0.5, "weighed": true, "synonyms": ["от гўшти", "ot go'shti", "конина", "жилқи"], "attrsFrom": "beef", "attrsOptional": true },
+      { "id": "mince" },
+      { "id": "liver", "synonymsRemove": ["субпродукт"] },
+      { "id": "offal", "new": true, "names": { "uz_Cyrl": "Юрак, тил ва бошқа субмаҳсулотлар", "uz_Latn": "Yurak, til va boşqa submahsulotlar", "ru": "Сердце, язык и другие субпродукты" }, "unit": "kg", "step": 0.5, "weighed": true, "synonyms": ["юрак", "yurak", "тил", "til", "субпродукт", "сердце", "язык", "почки", "ўпка", "шохона"] },
+      { "id": "animal_fat", "new": true, "names": { "uz_Cyrl": "Ҳайвон ёғи (думба, ички ёғ)", "uz_Latn": "Hayvon yoği (dumba, içki yoğ)", "ru": "Животный жир (курдюк)" }, "unit": "kg", "step": 0.5, "weighed": true, "synonyms": ["думба", "dumba", "ички ёғ", "курдюк", "сало", "жир"] },
+      { "id": "chicken", "names": { "uz_Cyrl": "Товуқ гўшти (бутун, филе, сон, қанот)", "uz_Latn": "Tovuq göşti (butun, file, son, qanot)", "ru": "Курица (целая, филе, бедро, крылья)" }, "synonymsAdd": ["товуқ филеси", "товуқ сони", "товуқ қаноти", "куриное филе", "крылья", "бедро"] },
+      { "id": "chicken_offal", "new": true, "names": { "uz_Cyrl": "Товуқ субмаҳсулотлари", "uz_Latn": "Tovuq submahsulotlari", "ru": "Куриные субпродукты" }, "unit": "kg", "step": 0.5, "weighed": true, "synonyms": ["товуқ жигари", "товуқ юраги", "ошқозон", "куриная печень", "куриные сердечки", "желудки"] },
+      { "id": "turkey", "new": true, "names": { "uz_Cyrl": "Курка гўшти", "uz_Latn": "Kurka göşti", "ru": "Индейка" }, "unit": "kg", "step": 0.5, "weighed": true, "synonyms": ["курка", "kurka", "индейка", "индюк", "индюшатина"], "attrsFrom": "chicken", "attrsOptional": true },
+      { "id": "other_poultry", "new": true, "names": { "uz_Cyrl": "Бедана ва бошқа парранда (ўрдак, ғоз)", "uz_Latn": "Bedana va boşqa parranda (ördak, ğoz)", "ru": "Перепёлка и другая птица" }, "unit": "kg", "step": 0.5, "weighed": true, "synonyms": ["бедана", "bedana", "ўрдак", "o'rdak", "ғоз", "g'oz", "перепёлка", "утка", "гусь"] },
+      { "id": "meat_fish_other", "new": true, "names": { "uz_Cyrl": "Бошқалар", "uz_Latn": "Boşqalar", "ru": "Другое" }, "unit": "kg", "step": 0.5, "weighed": true, "synonyms": [] }
+    ] },
+    { "id": "eggs", "order": 120, "names": { "uz_Cyrl": "Тухум", "uz_Latn": "Tuxum", "ru": "Яйца" }, "groups": [
+      { "id": "chicken_eggs" }, { "id": "quail_eggs" },
+      { "id": "eggs_other", "new": true, "names": { "uz_Cyrl": "Бошқалар", "uz_Latn": "Boşqalar", "ru": "Другое" }, "unit": "pack", "step": 1, "weighed": false, "synonyms": [] }
+    ] },
+    { "id": "deli_meat", "order": 130, "icon": "deli", "names": { "uz_Cyrl": "Колбаса ва гўшт маҳсулотлари", "uz_Latn": "Kolbasa va göşt mahsulotlari", "ru": "Колбасы и мясные изделия" }, "groups": [
+      { "id": "sausage", "names": { "uz_Cyrl": "Қайнатилган ва дудланган колбаса", "uz_Latn": "Qaynatilgan va dudlangan kolbasa", "ru": "Варёные и копчёные колбасы" }, "synonymsRemove": ["сосиска", "сарделька"] },
+      { "id": "frankfurters", "new": true, "names": { "uz_Cyrl": "Сосиска ва сарделька", "uz_Latn": "Sosiska va sardelka", "ru": "Сосиски и сардельки" }, "unit": "pack", "step": 1, "weighed": false, "synonyms": ["сосиска", "sosiska", "сарделька", "sardelka", "сосиски", "сардельки", "хот-дог"] },
+      { "id": "qazi", "new": true, "names": { "uz_Cyrl": "Қази ва карта", "uz_Latn": "Qazi va qarta", "ru": "Казы и карта" }, "unit": "kg", "step": 0.25, "weighed": true, "synonyms": ["қази", "qazi", "казы", "карта", "qarta", "от колбасаси"] },
+      { "id": "deli_meats", "new": true, "names": { "uz_Cyrl": "Дудланган гўшт ва деликатеслар", "uz_Latn": "Dudlangan göşt va delikateslar", "ru": "Копчёное мясо и деликатесы" }, "unit": "kg", "step": 0.25, "weighed": true, "synonyms": ["дудланган гўшт", "dudlangan go'sht", "ветчина", "буженина", "бастурма", "балык", "копчёности", "деликатес"] },
+      { "id": "deli_meat_other", "new": true, "names": { "uz_Cyrl": "Бошқалар", "uz_Latn": "Boşqalar", "ru": "Другое" }, "unit": "kg", "step": 0.25, "weighed": true, "synonyms": [] }
+    ] },
+    { "id": "fish_seafood", "order": 140, "icon": "fish", "names": { "uz_Cyrl": "Балиқ ва денгиз маҳсулотлари", "uz_Latn": "Baliq va dengiz mahsulotlari", "ru": "Рыба и морепродукты" }, "groups": [
+      { "id": "fish", "names": { "uz_Cyrl": "Тирик ва совутилган балиқ", "uz_Latn": "Tirik va sovutilgan baliq", "ru": "Живая и охлаждённая рыба" } },
+      { "id": "fish_fillet", "new": true, "names": { "uz_Cyrl": "Балиқ филеси", "uz_Latn": "Baliq filesi", "ru": "Рыбное филе" }, "unit": "kg", "step": 0.5, "weighed": true, "synonyms": ["балиқ филеси", "baliq filesi", "филе рыбы", "рыбное филе"] },
+      { "id": "frozen_fish", "new": true, "names": { "uz_Cyrl": "Музлатилган балиқ", "uz_Latn": "Muzlatilgan baliq", "ru": "Замороженная рыба" }, "unit": "kg", "step": 0.5, "weighed": true, "synonyms": ["музлатилган балиқ", "muzlatilgan baliq", "мороженая рыба", "минтай", "скумбрия", "хек"] },
+      { "id": "smoked_salted_fish", "new": true, "names": { "uz_Cyrl": "Тузланган ва дудланган балиқ", "uz_Latn": "Tuzlangan va dudlangan baliq", "ru": "Солёная и копчёная рыба" }, "unit": "kg", "step": 0.25, "weighed": true, "synonyms": ["дудланган балиқ", "tuzlangan baliq", "копчёная рыба", "солёная рыба", "селёдка", "сельдь", "вобла"] },
+      { "id": "seafood", "new": true, "names": { "uz_Cyrl": "Креветка, кальмар ва бошқа денгиз маҳсулотлари", "uz_Latn": "Krevetka, kalmar va boşqa dengiz mahsulotlari", "ru": "Креветки, кальмары и морепродукты" }, "unit": "pack", "step": 1, "weighed": false, "synonyms": ["креветка", "krevetka", "кальмар", "kalmar", "мидии", "морепродукты", "крабовые палочки"] },
+      { "id": "fish_seafood_other", "new": true, "names": { "uz_Cyrl": "Бошқалар", "uz_Latn": "Boşqalar", "ru": "Другое" }, "unit": "kg", "step": 0.5, "weighed": true, "synonyms": [] }
+    ] },
+    { "id": "dairy", "order": 150, "names": { "uz_Cyrl": "Сут маҳсулотлари ва пишлоқ", "uz_Latn": "Sut mahsulotlari va pişloq", "ru": "Молочные продукты и сыр" }, "groups": [
+      { "id": "milk" }, { "id": "cream" }, { "id": "katyk" }, { "id": "kefir" },
+      { "id": "ayran", "new": true, "names": { "uz_Cyrl": "Айрон", "uz_Latn": "Ayron", "ru": "Айран" }, "unit": "l", "step": 1, "weighed": false, "synonyms": ["айрон", "ayron", "айран", "тан", "чалоп", "chalop"], "attrs": ["producer", "best_before*"] },
+      { "id": "yogurt" }, { "id": "sour_cream" }, { "id": "cottage_cheese" }, { "id": "butter" },
+      { "id": "margarine", "new": true, "names": { "uz_Cyrl": "Маргарин ва спред", "uz_Latn": "Margarin va spred", "ru": "Маргарин и спреды" }, "unit": "pack", "step": 1, "weighed": false, "synonyms": ["маргарин", "margarin", "спред", "кулинарный жир"], "attrs": ["brand*", "best_before"] },
+      { "id": "cheese" }, { "id": "suzma" },
+      { "id": "condensed_milk", "new": true, "names": { "uz_Cyrl": "Қуюлтирилган сут", "uz_Latn": "Quyultirilgan sut", "ru": "Сгущённое молоко" }, "unit": "piece", "step": 1, "weighed": false, "synonyms": ["сгущёнка", "sgushyonka", "сгущенка", "қуюлтирилган сут", "варёная сгущёнка"], "attrs": ["brand", "best_before*"] },
+      { "id": "kurt", "new": true, "names": { "uz_Cyrl": "Қурт", "uz_Latn": "Qurt", "ru": "Курт" }, "unit": "kg", "step": 0.1, "weighed": true, "synonyms": ["қурт", "qurt", "курт", "қурут"], "attrs": ["producer"] },
+      { "id": "milk_powder", "new": true, "names": { "uz_Cyrl": "Қуруқ сут ва қаймоқ", "uz_Latn": "Quruq sut va qaymoq", "ru": "Сухое молоко и сливки" }, "unit": "pack", "step": 1, "weighed": false, "synonyms": ["қуруқ сут", "quruq sut", "сухое молоко", "сухие сливки", "қуриқ", "quriq", "қуриқ қаймоқ", "quriq qaymoq"], "attrs": ["brand", "best_before*"] },
+      { "id": "dairy_other", "new": true, "names": { "uz_Cyrl": "Бошқалар", "uz_Latn": "Boşqalar", "ru": "Другое" }, "unit": "piece", "step": 1, "weighed": false, "synonyms": [] }
+    ] },
+    { "id": "bakery", "order": 160, "icon": "bread", "names": { "uz_Cyrl": "Нон ва нонвойхона маҳсулотлари", "uz_Latn": "Non va nonvoyxona mahsulotlari", "ru": "Хлеб и хлебобулочные изделия" }, "groups": [
+      { "id": "bread", "names": { "uz_Cyrl": "Тандир нон", "uz_Latn": "Tandir non", "ru": "Тандырная лепёшка" }, "synonymsAdd": ["тандир", "оби нон", "патир"] },
+      { "id": "loaf_bread", "new": true, "names": { "uz_Cyrl": "Қолип нон ва батон", "uz_Latn": "Qolip non va baton", "ru": "Формовой хлеб и батон" }, "unit": "piece", "step": 1, "weighed": false, "synonyms": ["қолип нон", "qolip non", "батон", "baton", "буханка", "формовой хлеб", "тостовый хлеб"] },
+      { "id": "lavash", "new": true, "names": { "uz_Cyrl": "Лаваш ва юпқа", "uz_Latn": "Lavaş va yupqa", "ru": "Лаваш" }, "unit": "pack", "step": 1, "weighed": false, "synonyms": ["лаваш", "lavash", "lavaş", "юпқа", "yupqa", "тортилья"] },
+      { "id": "buns_pastry", "new": true, "names": { "uz_Cyrl": "Булочка ва пишириқлар", "uz_Latn": "Buloçka va pişiriqlar", "ru": "Булочки и выпечка" }, "unit": "piece", "step": 1, "weighed": false, "synonyms": ["булочка", "bulochka", "сомса", "somsa", "пирожок", "круассан", "кулча"] },
+      { "id": "bagels", "new": true, "names": { "uz_Cyrl": "Бублик ва сушка", "uz_Latn": "Bublik va suşka", "ru": "Бублики и сушки" }, "unit": "pack", "step": 1, "weighed": false, "synonyms": ["бублик", "bublik", "сушка", "сушки", "баранки"] },
+      { "id": "rusks", "new": true, "names": { "uz_Cyrl": "Сухари ва қотирилган нон", "uz_Latn": "Suxari va qotirilgan non", "ru": "Сухари" }, "unit": "pack", "step": 1, "weighed": false, "synonyms": ["сухари", "suxari", "suhari", "қотирма", "qotirma", "қотирилган нон"] },
+      { "id": "bakery_other", "new": true, "names": { "uz_Cyrl": "Бошқалар", "uz_Latn": "Boşqalar", "ru": "Другое" }, "unit": "piece", "step": 1, "weighed": false, "synonyms": [] }
+    ] },
+    { "id": "holiday_sweets", "order": 170, "names": { "uz_Cyrl": "Қандолат ва ширинликлар", "uz_Latn": "Qandolat va şirinliklar", "ru": "Кондитерские изделия и сладости" }, "groups": [
+      { "id": "candies" }, { "id": "chocolate" }, { "id": "cookies" },
+      { "id": "wafers", "new": true, "names": { "uz_Cyrl": "Вафли ва рулетлар", "uz_Latn": "Vafli va ruletlar", "ru": "Вафли и рулеты" }, "unit": "pack", "step": 1, "weighed": false, "synonyms": ["вафли", "vafli", "рулет", "rulet", "бисквит", "кекс"] },
+      { "id": "gingerbread", "new": true, "names": { "uz_Cyrl": "Пряник", "uz_Latn": "Pryanik", "ru": "Пряники" }, "unit": "pack", "step": 1, "weighed": false, "synonyms": ["пряник", "pryanik", "пряники", "коврижка"] },
+      { "id": "cake" },
+      { "id": "pastries", "new": true, "names": { "uz_Cyrl": "Пирожний", "uz_Latn": "Pirojniy", "ru": "Пирожные" }, "unit": "piece", "step": 1, "weighed": false, "synonyms": ["пирожний", "pirojniy", "пирожное", "пирожные", "эклер", "наполеон", "трубочка"] },
+      { "id": "halva", "new": true, "names": { "uz_Cyrl": "Ҳолва ва шарқ ширинликлари", "uz_Latn": "Holva va şarq şirinliklari", "ru": "Халва и восточные сладости" }, "unit": "kg", "step": 0.25, "weighed": true, "synonyms": ["ҳолва", "holva", "ҳалва", "халва", "парварда", "parvarda", "нишолда", "пашмак", "чак-чак"] },
+      { "id": "marshmallow", "new": true, "names": { "uz_Cyrl": "Зефир, пастила, мармелад", "uz_Latn": "Zefir, pastila, marmelad", "ru": "Зефир, пастила, мармелад" }, "unit": "pack", "step": 1, "weighed": false, "synonyms": ["зефир", "zefir", "пастила", "мармелад", "marmelad", "маршмеллоу"] },
+      { "id": "chocolate_paste", "new": true, "names": { "uz_Cyrl": "Шоколадли ва ёнғоқли пасталар", "uz_Latn": "Şokoladli va yonğoqli pastalar", "ru": "Шоколадные и ореховые пасты" }, "unit": "piece", "step": 1, "weighed": false, "synonyms": ["шоколадли паста", "shokoladli pasta", "нутелла", "nutella", "шоколадная паста", "ореховая паста", "арахисовая паста"] },
+      { "id": "chewing_gum", "new": true, "names": { "uz_Cyrl": "Сақич ва драже", "uz_Latn": "Saqiç va draje", "ru": "Жвачка и драже" }, "unit": "piece", "step": 1, "weighed": false, "synonyms": ["сақич", "saqich", "жвачка", "жевательная резинка", "драже", "леденцы"] },
+      { "id": "balloons_decor" },
+      { "id": "holiday_sweets_other", "new": true, "names": { "uz_Cyrl": "Бошқалар", "uz_Latn": "Boşqalar", "ru": "Другое" }, "unit": "piece", "step": 1, "weighed": false, "synonyms": [] }
+    ] },
+    { "id": "canned", "order": 180, "icon": "canned", "names": { "uz_Cyrl": "Консерва ва тузламалар", "uz_Latn": "Konserva va tuzlamalar", "ru": "Консервы и соления" }, "groups": [
+      { "id": "canned_vegetables", "new": true, "names": { "uz_Cyrl": "Консерваланган маккажўхори, горох ва ловия", "uz_Latn": "Konservalangan makkajöxori, gorox va loviya", "ru": "Консервированная кукуруза, горошек и фасоль" }, "unit": "piece", "step": 1, "weighed": false, "synonyms": ["кўк нўхат", "зелёный горошек", "консервированная кукуруза", "фасоль в банке", "сабзавот консерваси", "консерва"], "attrs": ["brand", "best_before*"] },
+      { "id": "preserves_pickles", "names": { "uz_Cyrl": "Тузланган помидор, бодринг, аччиқ қалампир ва маринадлар", "uz_Latn": "Tuzlangan pomidor, bodring, aççiq qalampir va marinadlar", "ru": "Солёные помидоры, огурцы, острый перец и маринады" }, "synonymsRemove": ["қуриқ", "quriq", "қуриқ қаймоқ", "quriq qaymoq", "қуритилган", "quritilgan"] },
+      { "id": "olives", "new": true, "names": { "uz_Cyrl": "Зайтун (олив, маслина)", "uz_Latn": "Zaytun (oliv, maslina)", "ru": "Оливки и маслины" }, "unit": "piece", "step": 1, "weighed": false, "synonyms": ["зайтун", "zaytun", "оливки", "маслины", "olive"], "attrs": ["brand", "best_before*"] },
+      { "id": "canned_mushrooms", "new": true, "names": { "uz_Cyrl": "Консерваланган қўзиқорин", "uz_Latn": "Konservalangan qöziqorin", "ru": "Консервированные грибы" }, "unit": "piece", "step": 1, "weighed": false, "synonyms": ["қўзиқорин консерваси", "маринованные грибы", "шампиньоны в банке", "опята", "консерва"], "attrs": ["brand", "best_before*"] },
+      { "id": "canned_salads", "new": true, "names": { "uz_Cyrl": "Салат ва закускалар", "uz_Latn": "Salat va zakuskalar", "ru": "Салаты и закуски" }, "unit": "piece", "step": 1, "weighed": false, "synonyms": ["лечо", "икра кабачковая", "баклажанная икра", "закуска", "zakuska", "консерва салат"], "attrs": ["brand", "best_before*"] },
+      { "id": "canned_fish", "new": true, "names": { "uz_Cyrl": "Балиқ консерваси", "uz_Latn": "Baliq konservasi", "ru": "Рыбные консервы" }, "unit": "piece", "step": 1, "weighed": false, "synonyms": ["балиқ консерваси", "baliq konservasi", "шпроты", "сайра", "тунец", "килька", "консерва"], "attrs": ["brand", "best_before*"] },
+      { "id": "canned_meat", "new": true, "names": { "uz_Cyrl": "Гўшт консерваси (тушёнка)", "uz_Latn": "Göşt konservasi (tuşyonka)", "ru": "Мясные консервы" }, "unit": "piece", "step": 1, "weighed": false, "synonyms": ["тушёнка", "tushyonka", "тушонка", "гўшт консерваси", "мясные консервы", "консерва"], "attrs": ["brand", "best_before*"] },
+      { "id": "canned_fruit", "new": true, "names": { "uz_Cyrl": "Мева консерваси", "uz_Latn": "Meva konservasi", "ru": "Фруктовые консервы" }, "unit": "piece", "step": 1, "weighed": false, "synonyms": ["мева консерваси", "meva konservasi", "ананас в банке", "персики в сиропе", "фруктовые консервы", "консерва"], "attrs": ["brand", "best_before*"] },
+      { "id": "jam", "names": { "uz_Cyrl": "Мураббо ва жем", "uz_Latn": "Murabbo va jem", "ru": "Варенье и джем" }, "synonymsAdd": ["жем", "jem"] },
+      { "id": "canned_other", "new": true, "names": { "uz_Cyrl": "Бошқалар", "uz_Latn": "Boşqalar", "ru": "Другое" }, "unit": "piece", "step": 1, "weighed": false, "synonyms": [] }
+    ] },
+    { "id": "spices_sauces", "order": 190, "icon": "spice", "names": { "uz_Cyrl": "Зираворлар, соуслар ва қўшимчалар", "uz_Latn": "Ziravorlar, souslar va qöşimçalar", "ru": "Специи, соусы и приправы" }, "groups": [
+      { "id": "cumin" }, { "id": "black_pepper" },
+      { "id": "red_pepper", "new": true, "names": { "uz_Cyrl": "Паприка ва қизил қалампир", "uz_Latn": "Paprika va qizil qalampir", "ru": "Паприка и красный перец" }, "unit": "pack", "step": 1, "weighed": false, "synonyms": ["паприка", "paprika", "қизил қалампир", "qizil qalampir", "красный перец", "зиравор"] },
+      { "id": "turmeric", "new": true, "names": { "uz_Cyrl": "Куркума", "uz_Latn": "Kurkuma", "ru": "Куркума" }, "unit": "pack", "step": 1, "weighed": false, "synonyms": ["куркума", "kurkuma", "зарчава", "зиравор"] },
+      { "id": "cinnamon", "new": true, "names": { "uz_Cyrl": "Корица (долчин)", "uz_Latn": "Koritsa (dolçin)", "ru": "Корица" }, "unit": "pack", "step": 1, "weighed": false, "synonyms": ["корица", "koritsa", "долчин", "dolchin", "зиравор"] },
+      { "id": "bay_leaf", "new": true, "names": { "uz_Cyrl": "Лавр барги", "uz_Latn": "Lavr bargi", "ru": "Лавровый лист" }, "unit": "pack", "step": 1, "weighed": false, "synonyms": ["лавр барги", "lavr bargi", "дафна барги", "лавровый лист", "лаврушка"] },
+      { "id": "other_spices", "new": true, "names": { "uz_Cyrl": "Бошқа зираворлар", "uz_Latn": "Boşqa ziravorlar", "ru": "Другие специи" }, "unit": "pack", "step": 1, "weighed": false, "synonyms": ["зиравор", "ziravor", "кориандр", "барбарис", "зирк", "гвоздика", "мускатный орех", "специи"] },
+      { "id": "spice_mixes", "new": true, "names": { "uz_Cyrl": "Тайёр зиравор аралашмалари", "uz_Latn": "Tayyor ziravor aralaşmalari", "ru": "Готовые смеси специй" }, "unit": "pack", "step": 1, "weighed": false, "synonyms": ["палов зиравори", "palov ziravori", "шашлик зиравори", "приправа", "смесь специй", "зиравор"] },
+      { "id": "ketchup", "new": true, "names": { "uz_Cyrl": "Кетчуп", "uz_Latn": "Ketçup", "ru": "Кетчуп" }, "unit": "piece", "step": 1, "weighed": false, "synonyms": ["кетчуп", "ketchup", "ketçup", "томатный соус"] },
+      { "id": "mayonnaise", "new": true, "names": { "uz_Cyrl": "Майонез", "uz_Latn": "Mayonez", "ru": "Майонез" }, "unit": "piece", "step": 1, "weighed": false, "synonyms": ["майонез", "mayonez", "mayonnaise"] },
+      { "id": "tomato_paste" },
+      { "id": "mustard", "new": true, "names": { "uz_Cyrl": "Горчица", "uz_Latn": "Gorçitsa", "ru": "Горчица" }, "unit": "piece", "step": 1, "weighed": false, "synonyms": ["горчица", "gorchitsa", "gorçitsa", "хардал"] },
+      { "id": "soy_sauce", "new": true, "names": { "uz_Cyrl": "Соя соуси", "uz_Latn": "Soya sousi", "ru": "Соевый соус" }, "unit": "piece", "step": 1, "weighed": false, "synonyms": ["соя соуси", "soya sousi", "соевый соус", "соя"] },
+      { "id": "sauces", "new": true, "names": { "uz_Cyrl": "Бошқа соуслар (аджика, аччиқ соус)", "uz_Latn": "Boşqa souslar (adjika, aççiq sous)", "ru": "Другие соусы" }, "unit": "piece", "step": 1, "weighed": false, "synonyms": ["соус", "sous", "аджика", "острый соус", "барбекю", "терияки"] },
+      { "id": "vinegar", "new": true, "names": { "uz_Cyrl": "Сирка", "uz_Latn": "Sirka", "ru": "Уксус" }, "unit": "piece", "step": 1, "weighed": false, "synonyms": ["сирка", "sirka", "уксус", "уксусная эссенция"] },
+      { "id": "salad_dressings", "new": true, "names": { "uz_Cyrl": "Салат қўшимчалари", "uz_Latn": "Salat qöşimçalari", "ru": "Заправки и добавки для салатов" }, "unit": "piece", "step": 1, "weighed": false, "synonyms": ["салат заправкаси", "заправка для салата", "гренки для салата", "салат қўшимчаси", "соус цезарь"] },
+      { "id": "bouillon", "new": true, "names": { "uz_Cyrl": "Бульон кубиклари", "uz_Latn": "Bulyon kubiklari", "ru": "Бульонные кубики" }, "unit": "pack", "step": 1, "weighed": false, "synonyms": ["бульон", "bulyon", "кубик", "магги"] },
+      { "id": "spices_sauces_other", "new": true, "names": { "uz_Cyrl": "Бошқалар", "uz_Latn": "Boşqalar", "ru": "Другое" }, "unit": "piece", "step": 1, "weighed": false, "synonyms": [] }
+    ] },
+    { "id": "tea_coffee", "order": 200, "icon": "tea", "names": { "uz_Cyrl": "Чой, қаҳва ва какао", "uz_Latn": "Çoy, qahva va kakao", "ru": "Чай, кофе и какао" }, "groups": [
+      { "id": "black_tea" }, { "id": "green_tea" },
+      { "id": "herbal_tea", "new": true, "names": { "uz_Cyrl": "Ўсимликли ва мевали чой", "uz_Latn": "Ösimlikli va mevali çoy", "ru": "Травяной и фруктовый чай" }, "unit": "pack", "step": 1, "weighed": false, "synonyms": ["ўсимликли чой", "giyohli choy", "мевали чой", "травяной чай", "фруктовый чай", "каркаде", "чай"], "attrs": ["brand*", "tea_kind", "origin"] },
+      { "id": "coffee", "new": true, "names": { "uz_Cyrl": "Донали ва майдаланган қаҳва", "uz_Latn": "Donali va maydalangan qahva", "ru": "Кофе в зёрнах и молотый" }, "unit": "pack", "step": 1, "weighed": false, "synonyms": ["қаҳва", "qahva", "кофе", "kofe", "coffee", "кофе в зёрнах", "молотый кофе"], "attrs": ["brand*", "coffee_form", "origin"] },
+      { "id": "instant_coffee", "new": true, "names": { "uz_Cyrl": "Эрувчан қаҳва ва «3 в 1»", "uz_Latn": "Eruvçan qahva va «3 v 1»", "ru": "Растворимый кофе и 3в1" }, "unit": "pack", "step": 1, "weighed": false, "synonyms": ["эрувчан қаҳва", "эрийдиган кофе", "растворимый кофе", "3в1", "3 в 1", "nescafe"], "attrs": ["brand*", "instant_kind"] },
+      { "id": "cocoa", "new": true, "names": { "uz_Cyrl": "Какао ва иссиқ шоколад", "uz_Latn": "Kakao va issiq şokolad", "ru": "Какао и горячий шоколад" }, "unit": "pack", "step": 1, "weighed": false, "synonyms": ["какао", "kakao", "несквик", "горячий шоколад"], "attrs": ["brand*"] },
+      { "id": "tea_coffee_other", "new": true, "names": { "uz_Cyrl": "Бошқалар", "uz_Latn": "Boşqalar", "ru": "Другое" }, "unit": "pack", "step": 1, "weighed": false, "synonyms": [] }
+    ] },
+    { "id": "drinks", "order": 210, "names": { "uz_Cyrl": "Ичимликлар", "uz_Latn": "Içimliklar", "ru": "Напитки" }, "groups": [
+      { "id": "drinking_water" }, { "id": "mineral_water" }, { "id": "fruit_juice" }, { "id": "nectar" }, { "id": "compote" },
+      { "id": "soda", "names": { "uz_Cyrl": "Газли ичимликлар ва лимонад", "uz_Latn": "Gazli içimliklar va limonad", "ru": "Газированные напитки и лимонад" } },
+      { "id": "iced_tea" },
+      { "id": "energy_drinks", "new": true, "names": { "uz_Cyrl": "Энергетик ичимликлар", "uz_Latn": "Energetik içimliklar", "ru": "Энергетические напитки" }, "unit": "piece", "step": 1, "weighed": false, "synonyms": ["энергетик", "energetik", "энергетический напиток", "red bull", "flash", "adrenaline"] },
+      { "id": "coffee_drink" },
+      { "id": "drinks_other", "new": true, "names": { "uz_Cyrl": "Бошқалар", "uz_Latn": "Boşqalar", "ru": "Другое" }, "unit": "piece", "step": 1, "weighed": false, "synonyms": [] }
+    ] },
+    { "id": "frozen", "order": 220, "icon": "frozen", "names": { "uz_Cyrl": "Музлатилган маҳсулотлар", "uz_Latn": "Muzlatilgan mahsulotlar", "ru": "Замороженные продукты" }, "groups": [
+      { "id": "frozen_vegetables", "new": true, "names": { "uz_Cyrl": "Музлатилган сабзавот аралашмалари", "uz_Latn": "Muzlatilgan sabzavot aralaşmalari", "ru": "Замороженные овощные смеси" }, "unit": "pack", "step": 1, "weighed": false, "synonyms": ["музлатилган сабзавот", "muzlatilgan sabzavot", "замороженные овощи", "овощная смесь", "мексиканская смесь"] },
+      { "id": "frozen_fruits", "new": true, "names": { "uz_Cyrl": "Музлатилган мевалар ва резаворлар", "uz_Latn": "Muzlatilgan mevalar va rezavorlar", "ru": "Замороженные фрукты и ягоды" }, "unit": "pack", "step": 1, "weighed": false, "synonyms": ["музлатилган мева", "muzlatilgan meva", "замороженные ягоды", "замороженные фрукты"] },
+      { "id": "frozen_semi", "names": { "uz_Cyrl": "Чучвара ва манти", "uz_Latn": "Çuçvara va manti", "ru": "Пельмени и манты" }, "synonymsRemove": ["котлета"] },
+      { "id": "cutlets_nuggets", "new": true, "names": { "uz_Cyrl": "Котлет ва наггетс", "uz_Latn": "Kotlet va naggets", "ru": "Котлеты и наггетсы" }, "unit": "pack", "step": 1, "weighed": false, "synonyms": ["котлет", "kotlet", "котлета", "наггетс", "naggets", "наггетсы", "фрикадельки"] },
+      { "id": "frozen_fries", "new": true, "names": { "uz_Cyrl": "Фри картошка", "uz_Latn": "Fri kartoşka", "ru": "Картофель фри" }, "unit": "pack", "step": 1, "weighed": false, "synonyms": ["фри", "fri", "картошка фри", "картофель фри", "айдахо"] },
+      { "id": "ready_dough", "new": true, "names": { "uz_Cyrl": "Музлатилган хамир", "uz_Latn": "Muzlatilgan xamir", "ru": "Замороженное тесто" }, "unit": "pack", "step": 1, "weighed": false, "synonyms": ["хамир", "xamir", "тесто", "слоёное тесто", "тесто для пельменей"] },
+      { "id": "ice_cream" },
+      { "id": "frozen_other", "new": true, "names": { "uz_Cyrl": "Бошқалар", "uz_Latn": "Boşqalar", "ru": "Другое" }, "unit": "pack", "step": 1, "weighed": false, "synonyms": [] }
+    ] },
+    { "id": "snacks", "order": 230, "icon": "snack", "names": { "uz_Cyrl": "Газаклар ва тез тайёрланадиган маҳсулотлар", "uz_Latn": "Gazaklar va tez tayyorlanadigan mahsulotlar", "ru": "Снеки и продукты быстрого приготовления" }, "groups": [
+      { "id": "chips", "new": true, "names": { "uz_Cyrl": "Чипслар", "uz_Latn": "Çipslar", "ru": "Чипсы" }, "unit": "piece", "step": 1, "weighed": false, "synonyms": ["чипс", "chips", "çips", "чипсы", "лейс", "pringles"] },
+      { "id": "salty_crackers", "new": true, "names": { "uz_Cyrl": "Сухарик ва крекерлар", "uz_Latn": "Suxarik va krekerlar", "ru": "Сухарики и крекеры" }, "unit": "piece", "step": 1, "weighed": false, "synonyms": ["сухарик", "сухарики", "suxarik", "кириешки", "крекер", "kreker", "соломка"] },
+      { "id": "popcorn", "new": true, "names": { "uz_Cyrl": "Попкорн", "uz_Latn": "Popkorn", "ru": "Попкорн" }, "unit": "piece", "step": 1, "weighed": false, "synonyms": ["попкорн", "popkorn", "popcorn", "воздушная кукуруза"] },
+      { "id": "salted_nuts", "new": true, "names": { "uz_Cyrl": "Тузланган ёнғоқ (газак)", "uz_Latn": "Tuzlangan yonğoq (gazak)", "ru": "Солёные орешки" }, "unit": "piece", "step": 1, "weighed": false, "synonyms": ["тузланган ёнғоқ", "tuzlangan yong'oq", "солёный арахис", "солёные орешки", "орешки к пиву"] },
+      { "id": "instant_noodles", "new": true, "names": { "uz_Cyrl": "Тез тайёрланадиган угра ва шўрва", "uz_Latn": "Tez tayyorlanadigan ugra va şörva", "ru": "Лапша и супы быстрого приготовления" }, "unit": "piece", "step": 1, "weighed": false, "synonyms": ["роллтон", "rolton", "доширак", "doshirak", "биг ланч", "лапша быстрого", "суп быстрого", "тез шўрва"] },
+      { "id": "snacks_other", "new": true, "names": { "uz_Cyrl": "Бошқалар", "uz_Latn": "Boşqalar", "ru": "Другое" }, "unit": "piece", "step": 1, "weighed": false, "synonyms": [] }
+    ] },
+    { "id": "kids_food", "order": 240, "icon": "baby", "names": { "uz_Cyrl": "Болалар озиқ-овқати", "uz_Latn": "Bolalar oziq-ovqati", "ru": "Детское питание" }, "groups": [
+      { "id": "baby_food", "names": { "uz_Cyrl": "Болалар сут аралашмалари", "uz_Latn": "Bolalar sut aralaşmalari", "ru": "Детские молочные смеси" }, "synonymsRemove": ["pyure"], "synonymsAdd": ["сут аралашмаси", "молочная смесь", "нан", "нутрилон"] },
+      { "id": "baby_porridge", "new": true, "names": { "uz_Cyrl": "Болалар бўтқалари", "uz_Latn": "Bolalar bötqalari", "ru": "Детские каши" }, "unit": "pack", "step": 1, "weighed": false, "synonyms": ["бўтқа", "bo'tqa", "детская каша", "каша для детей", "болалар бўтқаси"], "attrs": ["age_months", "best_before*"] },
+      { "id": "baby_puree", "new": true, "names": { "uz_Cyrl": "Мева ва сабзавот пюреси", "uz_Latn": "Meva va sabzavot pyuresi", "ru": "Фруктовые и овощные пюре" }, "unit": "piece", "step": 1, "weighed": false, "synonyms": ["пюре", "pyure", "детское пюре", "фруктовое пюре", "овощное пюре"], "attrs": ["age_months", "best_before*"] },
+      { "id": "baby_cookies", "new": true, "names": { "uz_Cyrl": "Болалар печеньеси", "uz_Latn": "Bolalar peçenyesi", "ru": "Детское печенье" }, "unit": "pack", "step": 1, "weighed": false, "synonyms": ["болалар печеньеси", "детское печенье", "печенье для детей"], "attrs": ["age_months", "best_before*"] },
+      { "id": "baby_juice", "new": true, "names": { "uz_Cyrl": "Болалар шарбати", "uz_Latn": "Bolalar şarbati", "ru": "Детский сок" }, "unit": "piece", "step": 1, "weighed": false, "synonyms": ["болалар шарбати", "детский сок", "сок для детей"], "attrs": ["age_months", "best_before*"] },
+      { "id": "kids_food_other", "new": true, "names": { "uz_Cyrl": "Бошқалар", "uz_Latn": "Boşqalar", "ru": "Другое" }, "unit": "piece", "step": 1, "weighed": false, "synonyms": [] }
+    ] }
+  ]
+}

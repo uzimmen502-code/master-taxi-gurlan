@@ -34,6 +34,15 @@ SmStatus smParseStatus(Object? raw, {required bool legacyActive}) {
   return legacyActive ? SmStatus.active : SmStatus.hidden;
 }
 
+/// Кўрсатиладиган нарх (эга 2026-12-07 «AVA устамаси»): харидорга — smBuyerPrice (бутун, > 0) бўлса у, акс ҳолда price;
+/// бошқаларга (админ/ҳамкор таҳрири) — price. Ягона қоида — сервер supermarket.buyerPriceOf билан бир хил.
+int smDisplayPrice(Map<String, dynamic> d, {bool buyer = false}) {
+  final base = (d['price'] as num?)?.toInt() ?? 0;
+  if (!buyer) return base;
+  final bp = d['smBuyerPrice'];
+  return bp is int && bp > 0 ? bp : base;
+}
+
 String smStatusWire(SmStatus s) => switch (s) {
       SmStatus.active => 'active',
       SmStatus.outOfStock => 'out_of_stock',
@@ -162,7 +171,9 @@ class SmOffer {
   /// Энг кўп миқдор (қолдиқ бўйича); чекланмаган — `null`.
   int? get maxQtyMilli => stockMilli != null && stockMilli! > 0 ? stockMilli : null;
 
-  static SmOffer fromMap(String id, Map<String, dynamic> d, {SmGroup? group}) {
+  /// [buyer] = true — харидор кўриниши (эга 2026-12-07 «AVA устамаси»): нарх = сервер ёзган smBuyerPrice (ҳамкор нархи +
+  /// устама, 100 сўмгача юқорига); йўқ бўлса — price (эски таклиф / устамасиз). Админ/ҳамкор таҳрири — price (ҳамкор нархи).
+  static SmOffer fromMap(String id, Map<String, dynamic> d, {SmGroup? group, bool buyer = false}) {
     final variety = d['smVariety'];
     final sample = d['smSample'] == true;
     // Эга 2026-11-28: намуна нархи ёнида бирлик КЕРАК ЭМАС (гуруҳдан «/кг» олинмайди; эски «AVA» ҳужжатларида unit =
@@ -190,7 +201,7 @@ class SmOffer {
       weighed: d['weighed'] is bool ? d['weighed'] as bool : (group?.weighed ?? false),
       stockMilli: d['stock'] is num ? smToMilli(d['stock'] as num) : null,
       status: smParseStatus(d['smStatus'], legacyActive: d['active'] as bool? ?? true),
-      price: (d['price'] as num?)?.toInt() ?? 0,
+      price: smDisplayPrice(d, buyer: buyer),
       imageUrl: img,
       priceUpdatedAt: ts is Timestamp ? ts.toDate() : null,
       priceUpdatedBy: (d['priceUpdatedBy'] as String?)?.trim() ?? '',

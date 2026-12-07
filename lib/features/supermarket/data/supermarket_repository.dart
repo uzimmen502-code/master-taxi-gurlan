@@ -343,6 +343,15 @@ class SmCatalogCache {
   }
 }
 
+/// Таксономия — аввал умумий каталог кешидан (эга 2026-12-07 «ҳамкор экрани жуда кеч очилади»): супермаркетда
+/// юкланган бўлса ([SmCatalogCache.peek], ≤ 30 дақиқа) `taxonomy/supermarket` (~158 KB) ҳар очилишда қайта ўқилмайди;
+/// кеш йўқ — сервердан. Таксономия бу ерда фақат номлар/йўналишлар учун; текширув барибир серверда.
+Future<SmTaxonomy> smTaxonomyCachedOrLoad([SupermarketApi? api]) {
+  final a = api ?? FirebaseSupermarketApi.shared;
+  final hit = SmCatalogCache.peek(a);
+  return hit != null ? Future.value(hit.data.taxonomy) : a.loadTaxonomy();
+}
+
 /// Саватни қурилмада сақлаш (илова қайта очилганда ҳам), фойдаланувчи телефони бўйича ажратилган
 /// (мавжуд `PlatformCartStore` қолипи).
 class SmCartStore {

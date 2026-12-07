@@ -89,9 +89,21 @@ Map<String, String> smPartnerRegProblems({
 
 class SmPartnerRegisterScreen extends StatefulWidget {
   const SmPartnerRegisterScreen(
-      {super.key, this.service, this.loadTaxonomy, this.openCabinet = true, this.geoRepository, this.businessId, this.offerPrefill});
+      {super.key,
+      this.service,
+      this.loadTaxonomy,
+      this.openCabinet = true,
+      this.geoRepository,
+      this.businessId,
+      this.offerPrefill,
+      this.initialInfo});
 
   final SmPartnerService? service;
+
+  /// Кабинет ҳозиргина олган `partnerGetSmRegistration` жавоби (эга 2026-12-07 «кеч очилади»): берилса — шакл шу
+  /// маълумот билан ДАРҲОЛ очилади, сервер қайта сўралмайди. [businessId] билан ишлатилмайди (у бошқа олдиндан
+  /// тўлдириш беради). Юбориш барибир серверда текширилади (оферта версияси эскирган бўлса — OFFER_VERSION_CHANGED).
+  final SmPartnerRegInfo? initialInfo;
 
   /// Қайси бизнес объектидан (завод/дўкон) келди (эга 2026-12-03): ном, манзил, жой шу профилдан олдиндан тўлдирилади.
   final String? businessId;
@@ -149,11 +161,14 @@ class _SmPartnerRegisterScreenState extends State<SmPartnerRegisterScreen> {
       _error = null;
     });
     try {
-      // Параллел (эга 2026-12-03: «юкланиши чўзилиб турипти»).
-      final infoF = _svc.registration(businessId: widget.businessId);
-      final txF = (widget.loadTaxonomy ?? () => FirebaseSupermarketApi().loadTaxonomy())();
-      final info = await infoF;
-      final tx = await txF;
+      // Параллел (эга 2026-12-03: «юкланиши чўзилиб турипти»). Эга 2026-12-07 «жуда кеч очилади»: кабинетдан келса —
+      // унинг жавоби (сервер қайта сўралмайди); таксономия — супермаркет каталоги кешидан (158 KB қайта ўқилмайди).
+      final given = (widget.businessId ?? '').isEmpty ? widget.initialInfo : null;
+      final infoF = given != null ? Future.value(given) : _svc.registration(businessId: widget.businessId);
+      final txF = (widget.loadTaxonomy ?? smTaxonomyCachedOrLoad)();
+      final both = await Future.wait<Object>([infoF, txF]);
+      final info = both[0] as SmPartnerRegInfo;
+      final tx = both[1] as SmTaxonomy;
       if (!mounted) return;
       final m = info.initial;
       double? d(Object? v) => v is num ? v.toDouble() : null;
@@ -520,7 +535,7 @@ class SmBecomePartnerBanner extends StatelessWidget {
         context,
         MaterialPageRoute(
           builder: (_) => _hasCabinet
-              ? SmPartnerScreen(offerPrefill: state == 'active' ? prefill : null)
+              ? SmPartnerScreen(offerPrefill: state == 'active' ? prefill : null, partnerStateHint: state)
               : SmPartnerRegisterScreen(businessId: businessId, offerPrefill: prefill),
         ),
       );

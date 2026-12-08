@@ -378,7 +378,8 @@ void main() {
             '${(onRow / frames).toStringAsFixed(2)}, no walker on top row ${(100 * empty / frames).toStringAsFixed(1)}% '
             'of frames, overlapping walker pairs ${(pairs / frames).toStringAsFixed(3)}/frame (before 0.80 at 296) in '
             '${(100 * withPair / frames).toStringAsFixed(1)}% of frames (before 47%)');
-        expect(perMin, greaterThan(21.8 * 1.5), reason: 'зичроқ');
+        // Эга 2026-12-08: 82 с ли гаплар айланишида 40 киши (аввал 60).
+        expect(perMin * 82 / 60, closeTo(40, 1.5), reason: '82 с да 40 киши');
         expect(empty / frames, lessThan(0.01), reason: 'Супермаркет қаторида доим сумкали одам бор');
         if (width == 296) expect(pairs / frames, lessThanOrEqualTo(0.80), reason: 'устма-уст юрувчилар кўпаймайди');
       }
@@ -454,11 +455,14 @@ void main() {
     // ёмон (регрессия чегараси; 296 — 328 dp экран, 328 — 360 dp экран).
     // Эга 2026-12-08: чақириш гаплари 2,75 с оралиқда (2,5–3 с) — кетма-кетлик узайди, дақиқасига чақириш табиий
     // камаяди. Қайта ўлчанган: 1,35 / 1,98 / 2,15 / 2,45 мин⁻¹; 8,95 / 3,70 / 2,55 / 2,55 с; 90,3 / 98,7 / 99,8 / 99,9 % (исм йўқ режа ўзгармаган — чегаралар иккаласига умумий).
+    // Эга 2026-12-08 («одамлар сони 40 та бўлсин», гуруҳ ҳар 16,5 с): одам камайди — гапирувчи ва мос уч киши камроқ,
+    // тор экранда оралиқлар узаяди. Қайта ўлчанган (исм бор / йўқ): 0,63 / 1,15 / 1,40 / 1,68 мин⁻¹;
+    // 10,85 / 6,10 / 5,50 / 2,60 с; 75,8 / 94,5 / 97,6 / 99,8 %.
     for (final (w, minCallsPerMin, maxGapLimit, share25) in [
-      (296.0, 1.2, 9.5, 0.83),
-      (328.0, 1.8, 7.0, 0.97),
-      (343.0, 2.0, 3.0, 0.97),
-      (379.0, 2.3, 3.0, 0.97),
+      (296.0, 0.6, 11.0, 0.75),
+      (328.0, 1.1, 6.5, 0.94),
+      (343.0, 1.35, 6.0, 0.97),
+      (379.0, 1.6, 3.0, 0.97),
     ]) {
       late final real = phrasesOf('uz_Cyrl');
       late final lines = homeCrowdCallLines(name: 'Алишер', gender: 'male', texts: texts('uz_Cyrl'));

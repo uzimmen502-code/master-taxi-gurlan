@@ -91,8 +91,10 @@ class CourierOrderTile extends StatelessWidget {
     ).whenComplete(() => onFinalizeRoute());
   }
 
+  // Супермаркет «Олиб келганда тўлаш» (эга 2026-12-08): курьер cashDue'ни нақд/карта олади (courierSubmitPayment
+  // буюртмани якунлайди) — «Топшириш» ўрнига «Пулни олдим».
   bool get _canSubmitPayment =>
-      !order.isSupermarket &&
+      (!order.isSupermarket || order.payOnDelivery) &&
       order.effectiveFulfillment == 'arrived' &&
       order.effectivePayment != 'paid';
 
@@ -101,7 +103,7 @@ class CourierOrderTile extends StatelessWidget {
   bool get _canHandover =>
       onHandover != null &&
       order.effectiveFulfillment == 'arrived' &&
-      (order.isSupermarket || CourierController.isPrepaidOpen(order));
+      ((order.isSupermarket && !order.payOnDelivery) || CourierController.isPrepaidOpen(order));
 
   bool get _isFinalized => order.effectiveFulfillment == 'completed' || order.status == 'delivered';
 

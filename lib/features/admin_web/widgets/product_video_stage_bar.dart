@@ -27,6 +27,33 @@ class AdminProductVideoService {
       'pilotDistrictIds': pilotDistrictIds,
     });
   }
+
+  /// «AVAGram'га (Супермаркет видеолари)» (эга 2026-12-08): { state?: pending|approved|rejected, cursor? } →
+  /// {clips:[{clipId,title,ownerName,productId,posterUrl,videoUrl,hlsUrl,districtId,createdAtMs,feedApproval,
+  /// feedApprovalReason}], nextCursor}.
+  Future<({List<Map<String, dynamic>> clips, String? nextCursor})> listSmFeedClips({String state = 'pending', String? cursor}) async {
+    final r = await _fns.httpsCallable('adminListSmFeedClips').call<Object?>({
+      'state': state,
+      if (cursor != null && cursor.isNotEmpty) 'cursor': cursor,
+    });
+    final d = r.data is Map ? r.data as Map : const {};
+    final next = '${d['nextCursor'] ?? ''}';
+    return (
+      clips: [for (final c in (d['clips'] is List ? d['clips'] as List : const [])) if (c is Map) Map<String, dynamic>.from(c)],
+      nextCursor: next.isEmpty ? null : next,
+    );
+  }
+
+  /// Лентага рухсат: decision approve | reject (сабаб ихтиёрий) → янги feedApproval. Идемпотент (сервер).
+  Future<String> setFeedApproval({required String clipId, required String decision, String reason = ''}) async {
+    final r = await _fns.httpsCallable('adminSetTvClipFeedApproval').call<Object?>({
+      'clipId': clipId,
+      'decision': decision,
+      if (reason.trim().isNotEmpty) 'reason': reason.trim(),
+    });
+    final d = r.data is Map ? r.data as Map : const {};
+    return '${d['feedApproval'] ?? ''}';
+  }
 }
 
 class ProductVideoStageBar extends StatefulWidget {

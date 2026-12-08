@@ -50,6 +50,10 @@ class OrderModel {
   final int cashDue;
   final int cashPaid;
 
+  /// «Олиб келганда тўлаш» (эга 2026-12-08, AVA Супермаркет / FOOD City): сервер `payOnDelivery: true` ёзади —
+  /// ҳамёндан ечилмаган, курьер [cashDue]ни фақат нақд/карта олади. Эски ҳужжатда йўқ — false.
+  final bool payOnDelivery;
+
   final List<Map<String, dynamic>> extras;
 
   /// Нон: туз/хамирта (мижоз савати билан бир хил чек).
@@ -249,6 +253,7 @@ class OrderModel {
     this.balanceApplied = 0,
     this.incentiveApplied = 0,
     this.cashDue = 0,
+    this.payOnDelivery = false,
     this.cashPaid = 0,
     this.extras = const [],
     this.saltYeastCost = 0,
@@ -484,6 +489,7 @@ class OrderModel {
       balanceApplied: (d['balanceApplied'] as num?)?.toInt() ?? 0,
       incentiveApplied: (d['incentiveApplied'] as num?)?.toInt() ?? 0,
       cashDue: (d['cashDue'] as num?)?.toInt() ?? 0,
+      payOnDelivery: d['payOnDelivery'] == true,
       cashPaid: (d['cashPaid'] as num?)?.toInt() ?? 0,
       extras: (d['extras'] as List?)
               ?.whereType<Map>()

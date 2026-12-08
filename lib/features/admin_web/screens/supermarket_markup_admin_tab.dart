@@ -9,14 +9,18 @@ import '../services/admin_supermarket_service.dart';
 import 'supermarket_markup_sellers_view.dart';
 
 /// Фоиз матни → бутун bps (float йўқ — 8-банд): '15' → 1500, '2,5' → 250, '' → null, нотўғри/чегарадан ташқари → -1.
-int? smMarkupPercentToBps(String raw, {int maxBps = 10000}) {
+/// Чегара — сервер `maxBps` (эга 2026-12-08: 1000 % = 100000 bps).
+int? smMarkupPercentToBps(String raw, {int maxBps = kSmMarkupMaxBps}) {
   final s = raw.trim().replaceAll(',', '.').replaceAll('%', '').trim();
   if (s.isEmpty) return null;
-  final m = RegExp(r'^(\d{1,3})(?:\.(\d{1,2}))?$').firstMatch(s);
+  final m = RegExp(r'^(\d{1,4})(?:\.(\d{1,2}))?$').firstMatch(s);
   if (m == null) return -1;
   final bps = int.parse(m.group(1)!) * 100 + int.parse((m.group(2) ?? '').padRight(2, '0'));
   return bps > maxBps ? -1 : bps;
 }
+
+/// Устама юқори чегараси (сервер `sm_markup.MARKUP_MAX_BPS`; жавобдаги `maxBps` устун).
+const kSmMarkupMaxBps = 100000;
 
 /// bps → фоиз матни: 1500 → '15', 250 → '2,5', null → ''.
 String smMarkupBpsText(int? bps) {
@@ -134,7 +138,7 @@ class SmMarkupAdminTab extends StatefulWidget {
 class _SmMarkupAdminTabState extends State<SmMarkupAdminTab> {
   late String _lang = _langs.contains(widget.initialLang) ? widget.initialLang : 'uz_Cyrl';
   int _version = 0;
-  int _maxBps = 10000;
+  int _maxBps = kSmMarkupMaxBps;
   bool _truncated = false;
   final Map<String, Map<String, int>> _saved = {'products': {}, 'groups': {}, 'categories': {}};
   final Map<String, Map<String, TextEditingController>> _edit = {'products': {}, 'groups': {}, 'categories': {}};
@@ -212,7 +216,7 @@ class _SmMarkupAdminTabState extends State<SmMarkupAdminTab> {
       final m = r['markup'] is Map ? Map<String, dynamic>.from(r['markup'] as Map) : <String, dynamic>{};
       setState(() {
         _version = (m['version'] as num?)?.toInt() ?? 0;
-        _maxBps = (r['maxBps'] as num?)?.toInt() ?? 10000;
+        _maxBps = (r['maxBps'] as num?)?.toInt() ?? kSmMarkupMaxBps;
         _truncated = r['truncated'] == true;
         _cats = _list(r['categories']);
         _rows = _list(r['products']);

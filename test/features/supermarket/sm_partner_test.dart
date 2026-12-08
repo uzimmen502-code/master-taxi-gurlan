@@ -187,6 +187,9 @@ void main() {
     expect(find.byKey(const ValueKey('smp_empty')), findsOneWidget);
     await t.tap(find.byKey(const ValueKey('smp_add')));
     await t.pumpAndSettle();
+    // Эга 2026-12-08: «Бу нима?» қидируви; рўйхат/«Бошқа нав» — «Рўйхатдан танлаш» орқали.
+    await t.tap(find.byKey(const ValueKey('smp_what_manual')));
+    await t.pumpAndSettle();
     // Битта категория — ўзи танланади (эга 2026-12-03: фақат ҳамкор йўналишлари).
     await t.tap(find.byKey(const ValueKey('smp_f_group_vegetables')));
     await t.pumpAndSettle();
@@ -324,18 +327,20 @@ void main() {
     await t.tap(find.byKey(const ValueKey('smp_stat_out')));
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('smp_offer_s1')), findsOneWidget);
-    // Меню: «Рад этилди» — бўш → изоҳ; «Барчаси» — ҳаммаси.
+    // Эга 2026-12-08: фақат 3 ҳолат (+ яширин) — «Рад этилди» фильтри йўқ (рад — «Текширилмоқда» ичида).
     await t.tap(find.byKey(const ValueKey('smp_filter')));
     await t.pumpAndSettle();
-    await t.tap(find.byKey(const ValueKey('smp_filter_rejected')));
+    expect(find.byKey(const ValueKey('smp_filter_rejected')), findsNothing);
+    await t.tap(find.byKey(const ValueKey('smp_filter_review')));
     await t.pumpAndSettle();
-    expect(find.byKey(const ValueKey('smp_filter_empty')), findsOneWidget);
+    expect(find.byKey(const ValueKey('smp_offer_r1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('smp_offer_s1')), findsNothing);
     await t.tap(find.byKey(const ValueKey('smp_filter')));
     await t.pumpAndSettle();
     await t.tap(find.byKey(const ValueKey('smp_filter_all')));
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('smp_offer_h1')), findsOneWidget);
-    expect(find.byKey(const ValueKey('smp_filter_empty')), findsNothing);
+    expect(find.byKey(const ValueKey('smp_offer_s1')), findsOneWidget);
   });
 
   testWidgets('Excel экрани: 3 қадам; тасдиқ — «N тасини юклаш», натижадан кейин кабинет янгиланади', (t) async {
@@ -397,6 +402,9 @@ void main() {
       home: Scaffold(body: SmPartnerOfferDialog(service: _FakePartner(), taxonomy: tx)),
     ));
     await t.pumpAndSettle();
+    // Эга 2026-12-08: категория/гуруҳ рўйхати — «Рўйхатдан танлаш» ичида.
+    await t.tap(find.byKey(const ValueKey('smp_what_manual')));
+    await t.pumpAndSettle();
     await t.tap(find.byKey(const ValueKey('smp_f_category')));
     await t.pumpAndSettle();
     await t.tap(find.text('Шахсий гигиена').last);
@@ -432,9 +440,16 @@ void main() {
     ));
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('smp_attr_cut')), findsNothing, reason: 'гуруҳ танланмаган');
+    await t.tap(find.byKey(const ValueKey('smp_what_manual')));
+    await t.pumpAndSettle();
     await t.tap(find.byKey(const ValueKey('smp_f_group_meat_fish')));
     await t.pumpAndSettle();
     await t.tap(find.text('Мол гўшти').last);
+    await t.pumpAndSettle();
+    // Эга 2026-12-08: гуруҳ хусусиятлари — «Қўшимча (ихтиёрий)» ичида (ёпиқ).
+    expect(find.byKey(const ValueKey('smp_attr_cut')), findsNothing);
+    await t.ensureVisible(find.byKey(const ValueKey('smp_more')));
+    await t.tap(find.byKey(const ValueKey('smp_more')));
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('smp_attr_cut')), findsOneWidget);
     expect(find.byKey(const ValueKey('smp_attr_origin')), findsOneWidget);

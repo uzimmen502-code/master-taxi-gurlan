@@ -156,6 +156,10 @@ class _CourierPaymentSheetState extends State<CourierPaymentSheet> {
 
   int get _orderDue => widget.order.collectibleDue;
 
+  /// Супермаркет «Олиб келганда тўлаш» (эга 2026-12-08): фақат нақд/карта, сумма = cashDue (сервер
+  /// ON_DELIVERY_CASH_CARD_ONLY; ҳамён ва маҳсулот қаторлари йўқ).
+  bool get _cashCardOnly => widget.order.payOnDelivery;
+
   int get _remainingDue {
     final due = _orderDue - _productLinesSum();
     return due > 0 ? due : 0;
@@ -212,6 +216,7 @@ class _CourierPaymentSheetState extends State<CourierPaymentSheet> {
   /// Нақд/карта/маҳсулot режимида киритилган сумма буюртмадан кам бўлса,
   /// қолган қисм автоматик кошелёкдан ечилади (баланс етганча).
   int get _autoWalletTopUp {
+    if (_cashCardOnly) return 0;
     if (_mode != 'cash' && _mode != 'card' && _mode != 'product') return 0;
     final deficit = _remainingDue - _enteredCashOrCard();
     if (deficit <= 0) return 0;
@@ -1047,13 +1052,16 @@ class _CourierPaymentSheetState extends State<CourierPaymentSheet> {
               '${formatPrice((p['amount'] as num?)?.toInt() ?? 0)} $_cur',
             ),
         ],
-        const SizedBox(height: 16),
-        _buildWalletBreakdownBox(
-          oldBalance: _walletBalance ?? (newBalance + walletSum - changeCredit),
-          changeCredit: changeCredit,
-          walletSum: walletSum,
-          newBalance: newBalance,
-        ),
+        // «Олиб келганда тўлаш»да ҳамён ҳаракати йўқ — ҳамён блоки кўрсатилмайди.
+        if (!_cashCardOnly) ...[
+          const SizedBox(height: 16),
+          _buildWalletBreakdownBox(
+            oldBalance: _walletBalance ?? (newBalance + walletSum - changeCredit),
+            changeCredit: changeCredit,
+            walletSum: walletSum,
+            newBalance: newBalance,
+          ),
+        ],
         const SizedBox(height: 20),
         FilledButton(
           onPressed: _busy ? null : _finishConfirmation,
@@ -1093,7 +1101,7 @@ class _CourierPaymentSheetState extends State<CourierPaymentSheet> {
       );
     }
 
-    final walletBanner = _buildWalletBalanceBanner();
+    final walletBanner = _cashCardOnly ? null : _buildWalletBalanceBanner();
     return Padding(
       padding: EdgeInsets.only(
         bottom: MediaQuery.of(context).viewInsets.bottom,
@@ -1113,6 +1121,22 @@ class _CourierPaymentSheetState extends State<CourierPaymentSheet> {
               }),
               style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
             ),
+            if (_cashCardOnly) ...[
+              const SizedBox(height: 8),
+              Container(
+                key: const ValueKey('courier_pod_due'),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.orange.shade50,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.orange.shade300),
+                ),
+                child: Text(
+                  '${_l('sm_pay_on_delivery_due', {'amount': '${formatPrice(_orderDue)} $_cur'})}\n${_l('courier_pod_cash_card_only')}',
+                  style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: Colors.orange.shade900),
+                ),
+              ),
+            ],
             if (walletBanner != null) ...[
               const SizedBox(height: 8),
               walletBanner,
@@ -1132,14 +1156,16 @@ class _CourierPaymentSheetState extends State<CourierPaymentSheet> {
                   value: 'card',
                   label: Text(_l('courier_pay_mode_card')),
                 ),
-                ButtonSegment(
-                  value: 'wallet',
-                  label: Text(_l('courier_pay_mode_wallet')),
-                ),
-                ButtonSegment(
-                  value: 'product',
-                  label: Text(_l('courier_pay_mode_product')),
-                ),
+                if (!_cashCardOnly) ...[
+                  ButtonSegment(
+                    value: 'wallet',
+                    label: Text(_l('courier_pay_mode_wallet')),
+                  ),
+                  ButtonSegment(
+                    value: 'product',
+                    label: Text(_l('courier_pay_mode_product')),
+                  ),
+                ],
               ],
               selected: {_mode},
               onSelectionChanged: (s) => _onModeChanged(s.first),

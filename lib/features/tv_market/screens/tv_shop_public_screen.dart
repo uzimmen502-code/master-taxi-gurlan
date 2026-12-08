@@ -264,7 +264,9 @@ class _TvShopPublicScreenState extends State<TvShopPublicScreen> {
       }
       final photos = await profiles.fetchPhotos([widget.ownerPhone]);
       final totalViews = await profiles.fetchTotalViewCount(widget.ownerPhone);
-      final List<TvClip> ownerClips = await clipsRepo.fetchByOwner(widget.ownerPhone);
+      // Эга 2026-12-08: СМ таклифи видеоси админ рухсатисиз очиқ дўкон саҳифасида кўринмайди ([TvClip.feedHeld]).
+      final List<TvClip> ownerClips =
+          (await clipsRepo.fetchByOwner(widget.ownerPhone)).where((c) => !c.feedHeld).toList();
       final followerCount = await profiles.fetchFollowerCount(widget.ownerPhone);
       final prefs = await SharedPreferences.getInstance();
       final viewerPhone = phoneDigits(prefs.getString('user_phone') ?? '');

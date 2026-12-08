@@ -12,6 +12,7 @@ import '../widgets/product_video_stage_bar.dart';
 import '../widgets/tv_social_settings_bar.dart';
 import '../services/admin_moderation_modes_service.dart';
 import '../widgets/moderation_mode_bar.dart';
+import '../widgets/sm_feed_clips_panel.dart';
 
 /// Админ панел — TV Market клиплар модерацияси.
 class TvClipsModerationScreen extends StatefulWidget {
@@ -24,6 +25,7 @@ class TvClipsModerationScreen extends StatefulWidget {
 
 class _TvClipsModerationScreenState extends State<TvClipsModerationScreen> {
   String _statusFilter = 'all';
+  String _view = 'all';
   String _query = '';
   final _searchCtrl = TextEditingController();
   List<TvClip> _clips = const [];
@@ -238,6 +240,23 @@ class _TvClipsModerationScreenState extends State<TvClipsModerationScreen> {
     return Column(
       children: [
         _header(),
+        // Эга 2026-12-08: «AVAGram'га (Супермаркет видеолари)» — алоҳида рухсат рўйхати.
+        Container(
+          color: Colors.white,
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 10),
+          alignment: Alignment.centerLeft,
+          child: SegmentedButton<String>(
+            key: const ValueKey('tvmod_view'),
+            showSelectedIcon: false,
+            segments: const [
+              ButtonSegment(value: 'all', label: Text('Барча видеолар')),
+              ButtonSegment(value: 'sm', label: Text("AVAGram'га (Супермаркет видеолари)", key: ValueKey('tvmod_view_sm'))),
+            ],
+            selected: {_view},
+            onSelectionChanged: (s) => setState(() => _view = s.first),
+          ),
+        ),
+        if (_view == 'sm') const Expanded(child: SmFeedClipsPanel()) else ...[
         const ModerationModeBar(
           mode: ModerationMode.tv,
           onLabel: 'АВТО — янги видеолар дарҳол фийдда; соцсет чипи бўлса AVA расмий саҳифасига тизим ўзи жойлайди',
@@ -289,6 +308,7 @@ class _TvClipsModerationScreenState extends State<TvClipsModerationScreen> {
                       ),
                     ),
         ),
+        ],
       ],
     );
   }

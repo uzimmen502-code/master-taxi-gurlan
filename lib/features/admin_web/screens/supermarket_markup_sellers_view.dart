@@ -17,15 +17,19 @@ int? smSellerPctToBps(Object? pct) => pct is num && pct >= 0 ? (pct * 100).round
 /// bps → сервер `pct` (бутун бўлса — int, акс ҳолда 2 хонали каср): 1500 → 15, 250 → 2.5, null → null.
 num? smSellerBpsToPct(int? bps) => bps == null ? null : (bps % 100 == 0 ? bps ~/ 100 : bps / 100);
 
-/// Сотувчи устамаси ўзгарса таъсир қиладиган маҳсулотлар: шу сотувчиники ва ўз (маҳсулот) устамаси йўқлари.
-/// `adminGetSmMarkup.products[]`да `sellerUid` бўлмаса — `null` (сон рўйхатдаги `productsCount`дан олинади).
-List<Map<String, dynamic>>? smSellerAffectedRows(List<Map<String, dynamic>> rows, String uid) {
-  if (!rows.any((r) => r.containsKey('sellerUid'))) return null;
+/// Сотувчи устамаси ўзгарса таъсир қиладиган маҳсулотлар: шу сотувчиники (`products[].sellerKey` = ҳамкор калити,
+/// телефон эмас) ва ўз (маҳсулот) устамаси йўқлари. Қаторларда `sellerKey` бўлмаса (эски сервер) — `null` (сон
+/// рўйхатдаги `productsCount`дан олинади).
+List<Map<String, dynamic>>? smSellerAffectedRows(List<Map<String, dynamic>> rows, String sellerKey) {
+  if (sellerKey.isEmpty || !rows.any((r) => r.containsKey('sellerKey'))) return null;
   return [
     for (final r in rows)
-      if ('${r['sellerUid'] ?? ''}' == uid && r['markupLevel'] != 'product') r,
+      if ('${r['sellerKey'] ?? ''}' == sellerKey && r['markupLevel'] != 'product') r,
   ];
 }
+
+/// Экрандаги қатор калити: ҳамкор калити (телефон — `uid` — ҳеч қаерда кўрсатилмайди, фақат сақлашда юборилади).
+String _rowKey(Map<String, dynamic> s) => '${s['sellerKey'] ?? ''}';
 
 class SmMarkupSellersView extends StatefulWidget {
   const SmMarkupSellersView({
@@ -45,7 +49,7 @@ class SmMarkupSellersView extends StatefulWidget {
   final int version;
   final int maxBps;
 
-  /// `adminGetSmMarkup.products[]` — превью учун (ҳамкор нархи, даража, `sellerUid` бўлса).
+  /// `adminGetSmMarkup.products[]` — превью учун (ҳамкор нархи, даража, `sellerKey`).
   final List<Map<String, dynamic>> rows;
 
   /// Сақлангандан ёки версия тўқнашувидан кейин ота таб қайта юклайди.
@@ -128,11 +132,11 @@ class _SmMarkupSellersViewState extends State<SmMarkupSellersView> {
   int? _savedBps(Map<String, dynamic> s) => smSellerPctToBps(s['markupPct']);
 
   TextEditingController _ctl(Map<String, dynamic> s) => _edit.putIfAbsent(
-      '${s['uid']}', () => TextEditingController(text: smMarkupBpsText(_savedBps(s)))..addListener(() => setState(() {})));
+      _rowKey(s), () => TextEditingController(text: smMarkupBpsText(_savedBps(s)))..addListener(() => setState(() {})));
 
   /// Таҳрирдаги қиймат: null — бўш (гуруҳ/категорияга қайтади), -1 — нотўғри.
   int? _cur(Map<String, dynamic> s) {
-    final c = _edit['${s['uid']}'];
+    final c = _edit[_rowKey(s)];
     return c == null ? _savedBps(s) : smMarkupPercentToBps(c.text, maxBps: widget.maxBps);
   }
 
@@ -145,7 +149,7 @@ class _SmMarkupSellersViewState extends State<SmMarkupSellersView> {
 
   /// Превью матни: «N маҳсулотга таъсир қилади · масалан 18 000 → 18 900» (ёки олиб ташланганда — гуруҳ/категорияга қайтади).
   String smPreviewText(Map<String, dynamic> s, int? bps) {
-    final rows = smSellerAffectedRows(widget.rows, '${s['uid']}');
+    final rows = smSellerAffectedRows(widget.rows, _rowKey(s));
     final n = rows?.length ?? ((s['productsCount'] as num?)?.toInt() ?? 0);
     if (bps == null) return tr('sellerRemoveAffects', {'n': '$n'});
     final head = tr('sellerAffects', {'n': '$n'});
@@ -229,7 +233,7 @@ class _SmMarkupSellersViewState extends State<SmMarkupSellersView> {
   }
 
   Widget _row(Map<String, dynamic> s) {
-    final uid = '${s['uid']}';
+    final uid = _rowKey(s);
     final c = _ctl(s);
     final bad = _cur(s) == -1;
     final legal = kSmLegalLabels['${s['legalForm'] ?? ''}'] ?? '${s['legalForm'] ?? ''}';

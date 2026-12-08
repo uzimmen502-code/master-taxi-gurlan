@@ -5,7 +5,12 @@
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:ava_gurlan/core/geo/geo_context.dart';
 import 'package:ava_gurlan/core/theme/app_theme.dart';
+import 'package:ava_gurlan/features/admin_web/widgets/product_video_stage_bar.dart' show AdminProductVideoService;
+import 'package:ava_gurlan/features/admin_web/widgets/sm_feed_clips_panel.dart';
+import 'package:ava_gurlan/features/supermarket/screens/sm_checkout_screen.dart';
+import 'package:ava_gurlan/features/supermarket/supermarket_controller.dart';
 import 'package:ava_gurlan/features/admin_web/screens/supermarket_markup_admin_tab.dart';
 import 'package:ava_gurlan/features/admin_web/services/admin_supermarket_service.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_taxonomy.dart';
@@ -22,6 +27,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../features/supermarket/sm_fixture.dart';
 import '../features/supermarket/sm_partner_fakes.dart';
 import '../features/wholesale/wholesale_orders_fakes.dart' show FakeGeo;
 
@@ -220,7 +226,7 @@ class _AdminFake extends AdminSupermarketService {
   static Map<String, dynamic> _row(String id, String name, String g, String c, int p, int bps, String lvl, String seller) => {
         'productId': id, 'name': name, 'groupId': g, 'categoryId': c, 'unit': 'kg', 'weighed': false, 'partnerPrice': p,
         'markupBps': bps, 'markupLevel': lvl, 'markupAmount': 0, 'finalPrice': smMarkupPreviewPrice(p, bps), 'stale': false,
-        'sellerUid': seller,
+        'sellerKey': seller,
       };
 
   @override
@@ -242,11 +248,11 @@ class _AdminFake extends AdminSupermarketService {
   @override
   Future<Map<String, dynamic>> listSmSellers({String? cursor, String? query}) async => {
         'sellers': [
-          {'uid': 'u1', 'name': 'Олтин Шоли ф/х', 'legalForm': 'farm', 'districtId': 'gurlan', 'districtName': 'Гурлан', 'phoneLast4': '4567',
+          {'uid': '998901234567', 'sellerKey': 'u1', 'name': 'Олтин Шоли ф/х', 'legalForm': 'farm', 'districtId': 'gurlan', 'districtName': 'Гурлан', 'phoneLast4': '4567',
             'productsCount': 2, 'ordersCount': 14, 'status': 'active', 'markupPct': null},
-          {'uid': 'u2', 'name': 'Хоразм савдо МЧЖ', 'legalForm': 'legal_entity', 'districtId': 'urganch', 'districtName': 'Урганч',
+          {'uid': '998909990012', 'sellerKey': 'u2', 'name': 'Хоразм савдо МЧЖ', 'legalForm': 'legal_entity', 'districtId': 'urganch', 'districtName': 'Урганч',
             'phoneLast4': '0012', 'productsCount': 1, 'ordersCount': 3, 'status': 'active', 'markupPct': 7.5},
-          {'uid': 'u3', 'name': 'Собиров Ботир', 'legalForm': 'dehqon', 'districtId': 'gurlan', 'districtName': 'Гурлан', 'phoneLast4': '9981',
+          {'uid': '998905559981', 'sellerKey': 'u3', 'name': 'Собиров Ботир', 'legalForm': 'dehqon', 'districtId': 'gurlan', 'districtName': 'Гурлан', 'phoneLast4': '9981',
             'productsCount': 0, 'ordersCount': 0, 'status': 'suspended', 'markupPct': null},
         ],
         'nextCursor': null,
@@ -256,6 +262,19 @@ class _AdminFake extends AdminSupermarketService {
   Future<Map<String, dynamic>> getSmSeller(String uid) async => {
         'uid': uid, 'phone': '+998 90 123 45 67', 'stir': '305 123 456',
       };
+}
+
+class _FeedFake extends AdminProductVideoService {
+  @override
+  Future<({List<Map<String, dynamic>> clips, String? nextCursor})> listSmFeedClips({String state = 'pending', String? cursor}) async => (
+        clips: [
+          {'clipId': 'c1', 'title': 'Гуруч Лазер — 10 с', 'ownerName': 'Олтин Шоли ф/х', 'productId': 'ps_k_rice1', 'districtId': 'gurlan',
+            'createdAtMs': DateTime(2026, 12, 8, 10, 5).millisecondsSinceEpoch, 'videoUrl': 'https://x/v.mp4', 'feedApproval': 'pending'},
+          {'clipId': 'c2', 'title': 'Девзира гуруч', 'ownerName': 'Хоразм савдо МЧЖ', 'productId': 'ps_k_rice2', 'districtId': 'urganch',
+            'createdAtMs': DateTime(2026, 12, 8, 9, 40).millisecondsSinceEpoch, 'videoUrl': 'https://x/v2.mp4', 'feedApproval': 'pending'},
+        ],
+        nextCursor: null,
+      );
 }
 
 void main() {
@@ -330,6 +349,37 @@ void main() {
     );
   }, skip: !_enabled);
 
+  testWidgets('F: расмийлаштириш — тўлов усули (ҳамён / олиб келганда)', (t) async {
+    final c = SupermarketController(api: FakeSupermarketApi());
+    c.setCatalogForTest(smTaxonomyFixture, smOffersFixture(), access: smAccessFixture);
+    c.deliveryArea = const GeoArea(regionId: 'xorazm', districtId: 'gurlan', districtLabel: 'Гурлан');
+    c.addToCart('p1', 2000);
+    await _shoot(
+      t,
+      SmCheckoutScreen(initialPin: kSmTestPin, controller: c, balance: Stream.value(30000), incentive: Stream.value(0), pickArea: (_) async => null),
+      [
+        ('f1_checkout_pay_wallet', null, 100000),
+        ('f2_checkout_pay_on_delivery', (t) async {
+          await t.ensureVisible(find.byKey(const ValueKey('sm_pay_on_delivery')));
+          await t.pumpAndSettle();
+          await t.tap(find.byKey(const ValueKey('sm_pay_on_delivery')));
+          await t.pumpAndSettle();
+        }, 100000),
+      ],
+      size: const Size(375, 900),
+    );
+  }, skip: !_enabled);
+
+  testWidgets('G: админ AVAGram модерацияси — «AVAGram\'га (Супермаркет видеолари)»', (t) async {
+    await _shoot(
+      t,
+      Scaffold(body: SmFeedClipsPanel(service: _FeedFake())),
+      [('g1_admin_sm_feed_clips', null, null)],
+      size: const Size(1100, 600),
+      ratio: 1,
+    );
+  }, skip: !_enabled);
+
   testWidgets('E: админ «AVA устамаси» → «Сотувчилар»', (t) async {
     await _shoot(
       t,
@@ -342,7 +392,7 @@ void main() {
           await t.pumpAndSettle();
         }, null),
         ('e2_admin_seller_detail', (t) async {
-          await t.tap(find.byKey(const ValueKey('smmk_seller_u1')));
+          await t.tap(find.byKey(const ValueKey('smmk_seller_u1'))); // калит — sellerKey
           await t.pumpAndSettle();
           await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
           await t.pumpAndSettle();

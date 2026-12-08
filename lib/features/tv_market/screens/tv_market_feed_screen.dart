@@ -537,7 +537,8 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
       final mine = await _repo.fetchByOwner(_mePhone, limit: 5);
       final now = DateTime.now();
       return mine.where((c) {
-        if (!c.isActive || !c.isPlayable) return false;
+        // Эга 2026-12-08: СМ таклифи видеоси лентага фақат админ рухсати билан (муаллифга ҳам лентада йўқ).
+        if (!c.isActive || !c.isPlayable || c.feedHeld) return false;
         if (_filterDistrictId.isNotEmpty &&
             c.districtId != _filterDistrictId) {
           return false;

@@ -115,7 +115,10 @@ void main() {
     expect(smMarkupPercentToBps('0'), 0);
     expect(smMarkupPercentToBps(''), isNull);
     expect(smMarkupPercentToBps('100'), 10000);
-    expect(smMarkupPercentToBps('100,01'), -1);
+    // Эга 2026-12-08: чегара 1000 % (сервер maxBps 100000); [maxBps] берилса — шу.
+    expect(smMarkupPercentToBps('1000'), 100000);
+    expect(smMarkupPercentToBps('1000,01'), -1);
+    expect(smMarkupPercentToBps('100,01', maxBps: 10000), -1);
     expect(smMarkupPercentToBps('-5'), -1);
     expect(smMarkupPercentToBps('abc'), -1);
     expect(smMarkupBpsText(1550), '15,5');

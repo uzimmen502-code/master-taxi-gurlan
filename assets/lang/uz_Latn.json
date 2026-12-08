@@ -7605,5 +7605,19 @@
   "smp_src_wholesale": "Ulgurji",
   "smpr_contract": "Şartnoma",
   "smpr_contract_accepted": "Ommaviy oferta qabul qilingan — köriş",
-  "smpr_newer_offer": "Ofertaning yangi tahriri bor — köriş"
+  "smpr_newer_offer": "Ofertaning yangi tahriri bor — köriş",
+  "sm_payment_title": "Tölov",
+  "sm_pay_wallet": "Hozir tölaş (hamyondan)",
+  "sm_pay_wallet_sub": "Buyurtma hamyondan tölanadi",
+  "sm_pay_on_delivery": "Olib kelganda tölaş (naqd/karta)",
+  "sm_pay_on_delivery_sub": "Kuryerga naqd yoki karta orqali tölaysiz",
+  "sm_pay_on_delivery_gift": "Sovğa buyurtmasida faqat hamyondan tölanadi",
+  "sm_pay_on_delivery_total": "Olib kelganda tölanadi (taxminan)",
+  "sm_pay_on_delivery_note": "Hamyondan heç narsa yeçilmaydi. Tortiladigan mahsulotlar yakuniy vazni böyiça hisoblanadi — aniq summani kuryer aytadi.",
+  "sm_pay_on_delivery_due": "Olib kelganda tölanadi: {amount}",
+  "sm_placed_sub_pod": "№ {no} · {sum} olib kelganda tölanadi",
+  "sm_err_payment_method": "Tölov usulini tanlab bölmadi. Qayta urinib köring.",
+  "sm_err_on_delivery_gift": "Sovğa buyurtmasini faqat hamyondan tölaş mumkin.",
+  "sm_err_on_delivery_cash_card": "Bu buyurtma faqat naqd yoki karta orqali tölanadi.",
+  "courier_pod_cash_card_only": "Faqat naqd yoki karta — aniq şu summa."
 }

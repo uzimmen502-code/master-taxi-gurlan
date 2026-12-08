@@ -82,7 +82,8 @@ class _TvChannelScreenState extends State<TvChannelScreen> {
       );
       final list = await _clipsRepo.fetchByOwner(widget.ownerPhone);
       // K1: кўришлар сони — клип + `tv_clip_stats` дельтаси.
-      final active = await _clipsRepo.withStats(list.where((c) => c.isActive).toList());
+      // Эга 2026-12-08: СМ таклифи видеоси админ рухсатисиз очиқ каналда ҳам кўринмайди ([TvClip.feedHeld]).
+      final active = await _clipsRepo.withStats(list.where((c) => c.isActive && !c.feedHeld).toList());
       final sorted = tvOrderHighlightFirst(
         active,
         (c) => c.id == widget.highlightClipId,

@@ -178,6 +178,10 @@ class _OrderTile extends StatelessWidget {
               Text(formatMoney(order.total),
                   key: ValueKey('sm_history_total_${order.id}'),
                   style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: c.ink)),
+              // Эга 2026-12-08: «Олиб келганда тўланади: N сўм» (тўланмаган бўлса).
+              if (order.payOnDelivery && order.cashDue > 0 && order.paymentStatus != 'paid')
+                Text(context.tr('sm_pay_on_delivery_due').replaceAll('{amount}', formatMoney(order.cashDue)),
+                    key: ValueKey('sm_history_pod_${order.id}'), style: TextStyle(fontSize: 14, color: c.warn)),
               Text(context.tr('sm_weekly_items_count').replaceAll('{n}', '${order.items.length}'),
                   style: TextStyle(fontSize: 14, color: c.ink2)),
               Align(

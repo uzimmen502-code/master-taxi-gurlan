@@ -29,7 +29,11 @@ class SmPartnerRegInfo {
     this.supermarketOpen,
     this.rates,
     this.newerOfferAvailable = false,
+    this.offerAcceptedVersion = '',
   });
+
+  /// Ҳамкор қабул қилган оферта версияси (сервер; эски жавобда йўқ — бўш).
+  final String offerAcceptedVersion;
 
   /// Офертанинг янги таҳрири бор (эга 2026-12-08, сервер майдони): кичик, тўсмайдиган эслатма. Эски жавобда йўқ — false.
   final bool newerOfferAvailable;
@@ -67,6 +71,7 @@ class SmPartnerRegInfo {
       supermarketOpen: m['supermarketOpen'] is bool ? m['supermarketOpen'] as bool : null,
       rates: m['rates'] is Map ? Map<String, dynamic>.from(m['rates'] as Map) : null,
       newerOfferAvailable: m['newerOfferAvailable'] == true,
+      offerAcceptedVersion: '${m['offerAcceptedVersion'] ?? ''}',
     );
   }
 }

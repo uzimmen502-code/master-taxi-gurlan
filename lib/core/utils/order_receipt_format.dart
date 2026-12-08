@@ -197,7 +197,10 @@ class OrderReceiptFormat {
     if (order.balanceApplied > 0) {
       yield '${tr('crr_pay_from_wallet')}: ${formatMoney(order.balanceApplied)}';
     }
-    if (order.cashDue > 0) {
+    // «Олиб келганда тўлаш» (эга 2026-12-08): «Олиб келганда тўланади: N сўм».
+    if (order.payOnDelivery && order.cashDue > 0) {
+      yield tr('sm_pay_on_delivery_due', params: {'amount': formatMoney(order.cashDue)});
+    } else if (order.cashDue > 0) {
       yield '${tr('rcpt_cash_due')}: ${formatMoney(order.cashDue)}';
     }
     if (order.cashPaid > 0 && order.cashPaid != order.cashDue) {

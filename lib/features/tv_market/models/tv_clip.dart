@@ -33,6 +33,11 @@ const tvClipProductToleranceMs = 250;
 /// Супермаркет ҳамкор таклифига боғланган клип тури (`linkId` = `platform_products` id).
 const tvClipLinkKindSmOffer = 'sm_offer';
 
+/// Янги клип ҳолати (соф): СМ таклифи маҳсулот видеоси — доим `active` (эга 2026-12-08, rules `tvClipSmOfferVideo`);
+/// қолганлари — `settings/app.tvAutoApprove` бўйича.
+String tvClipCreateStatus({required String linkKind, required bool productVideo, required bool autoApprove}) =>
+    (linkKind == tvClipLinkKindSmOffer && productVideo) || autoApprove ? 'active' : 'pending';
+
 /// Маҳсулот видеоси давомийлиги чегарада: 0 дан катта ва ≤ 10 с + [tvClipProductToleranceMs].
 bool productVideoDurationOk(Duration d) =>
     d > Duration.zero &&
@@ -141,6 +146,7 @@ class TvClip {
     this.statsMerged = false,
     this.productVideo = false,
     this.productVideoSeconds = 0,
+    this.feedApproval = '',
   });
 
   final String id;
@@ -278,6 +284,14 @@ class TvClip {
       statsMerged: true,
     );
   }
+
+  /// AVAGram лентасига рухсат (эга 2026-12-08): фақат сервер ёзади (`adminSetTvClipFeedApproval`), [toMap]да ЙЎҚ.
+  /// pending | approved | rejected; эски/бошқа клипда — бўш.
+  final String feedApproval;
+
+  /// СМ таклифи видеоси админ рухсатисиз лентага (ва эганинг очиқ рўйхатларига) чиқмайди; маҳсулот саҳифасида
+  /// ижро — бунга боғлиқ эмас.
+  bool get feedHeld => linkKind == tvClipLinkKindSmOffer && feedApproval != 'approved';
 
   bool get isActive => status == 'active';
   bool get isExpired => status == 'expired';
@@ -479,6 +493,7 @@ class TvClip {
       statsMerged: statsMerged ?? this.statsMerged,
       productVideo: productVideo ?? this.productVideo,
       productVideoSeconds: productVideoSeconds,
+      feedApproval: feedApproval,
     );
   }
 
@@ -555,6 +570,7 @@ class TvClip {
       statsMerged: d['statsMerged'] == true,
       productVideo: d['productVideo'] == true,
       productVideoSeconds: (d['productVideoSeconds'] is num) ? (d['productVideoSeconds'] as num).toDouble() : 0,
+      feedApproval: d['feedApproval'] is String ? d['feedApproval'] as String : '',
     );
   }
 

@@ -204,7 +204,21 @@ class SmPlaceResult {
     this.duplicate = false,
     this.incentiveApplied = 0,
     this.slotDate = '',
+    this.paymentMethod = 'wallet',
+    this.cashDue = 0,
+    this.paymentStatus = '',
   });
+
+  /// Тўлов усули (эга 2026-12-08): wallet | on_delivery (эски сервер — йўқ → wallet).
+  final String paymentMethod;
+
+  /// «Олиб келганда тўлаш»да курьерга тўланадиган сумма (тортилгач сервер қайта ҳисоблайди); ҳамёнда — 0.
+  final int cashDue;
+
+  /// paid | unpaid (on_delivery).
+  final String paymentStatus;
+
+  bool get payOnDelivery => paymentMethod == 'on_delivery';
 
   /// Бонусдан ишлатилган (сервер, `useIncentive`); 0 — ишлатилмади.
   final int incentiveApplied;
@@ -233,6 +247,9 @@ class SmPlaceResult {
       duplicate: m['duplicate'] == true,
       incentiveApplied: i('incentiveApplied'),
       slotDate: m['slotDate']?.toString() ?? '',
+      paymentMethod: m['paymentMethod'] == 'on_delivery' ? 'on_delivery' : 'wallet',
+      cashDue: i('cashDue'),
+      paymentStatus: m['paymentStatus']?.toString() ?? '',
     );
   }
 }
@@ -240,6 +257,10 @@ class SmPlaceResult {
 /// Сервер хато коди (`details.code`) → lang калити (25-банд). Сервер `details.messages` берса — экран
 /// аввал ўшани кўрсатади ([SmCallError.messages]); калит — захира.
 const kSmErrorKeys = <String, String>{
+  // «Олиб келганда тўлаш» (эга 2026-12-08).
+  'PAYMENT_METHOD_INVALID': 'sm_err_payment_method',
+  'ON_DELIVERY_NOT_FOR_GIFT': 'sm_err_on_delivery_gift',
+  'ON_DELIVERY_CASH_CARD_ONLY': 'sm_err_on_delivery_cash_card',
   'INSUFFICIENT_BALANCE': 'sm_err_insufficient_funds',
   // 2-босқич шартномаси (respondSupermarketShortage): ҳамён етмаса — тўлдириш кўрсатилади.
   'INSUFFICIENT_FUNDS': 'sm_err_insufficient_funds',

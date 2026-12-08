@@ -96,6 +96,9 @@ void main() {
             body: SmPartnerOfferDialog(service: svc, taxonomy: _tx, addPhotos: () async => ['https://x/p.jpg'], usedVarieties: used)),
       ));
       await t.pumpAndSettle();
+      // Эга 2026-12-08: рўйхат ва нав тугмалари — «Рўйхатдан танлаш / Бошқа нав» ичида.
+      await t.tap(find.byKey(const ValueKey('smp_what_manual')));
+      await t.pumpAndSettle();
       await t.tap(find.byKey(const ValueKey('smp_f_group')));
       await t.pumpAndSettle();
       // Эга 2026-12-07: категория танланмаган текис рўйхат — «Категория → Гуруҳ».
@@ -150,6 +153,8 @@ void main() {
       addTearDown(() => t.binding.setSurfaceSize(null));
       final d = JsonL10nDelegate();
       await t.pumpWidget(l10nApp(delegate: d, home: Scaffold(body: SmPartnerOfferDialog(service: _Svc(), taxonomy: _tx))));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('smp_what_manual')));
       await t.pumpAndSettle();
       await t.tap(find.byKey(const ValueKey('smp_f_group')));
       await t.pumpAndSettle();

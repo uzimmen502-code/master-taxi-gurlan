@@ -126,7 +126,15 @@ class TvClipsRepository {
   /// `processingStatus` майдони умуман йўқ, `isNotEqualTo` эса майдони
   /// йўқ ҳужжатларни ҳам натижадан ташлаб юборади — яъни бутун эски
   /// архив лентадан йўқолган бўларди.
+  ///
+  /// Эга 2026-12-08: СМ таклифи видеоси админ рухсатисиз ([TvClip.feedHeld]) лентага чиқмайди.
   List<TvClip> _playable(
+    Iterable<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
+  ) =>
+      docs.map(TvClip.fromFirestore).where((c) => c.isPlayable && !c.feedHeld).toList();
+
+  /// Маҳсулот/эълон саҳифасидаги боғланган видео — лента рухсатига боғлиқ эмас (фақат transcode).
+  List<TvClip> _playableLinked(
     Iterable<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
   ) =>
       docs.map(TvClip.fromFirestore).where((c) => c.isPlayable).toList();
@@ -403,7 +411,7 @@ class TvClipsRepository {
         final c = TvClip.fromFirestore(d);
         // `seen` барибир белгиланади (тарихда бўлса), тариф жадвали
         // «Реклама жойлашуви»: basic/visibility Home'да кўринмайди.
-        if (seen.add(c.id) && c.showsOnHome && c.isPlayable) out.add(c);
+        if (seen.add(c.id) && c.showsOnHome && c.isPlayable && !c.feedHeld) out.add(c);
       }
       nExh = snap.docs.length < limit;
     }
@@ -418,7 +426,7 @@ class TvClipsRepository {
       for (final d in snap.docs) {
         aCur = d;
         final c = TvClip.fromFirestore(d);
-        if (seen.add(c.id) && c.showsOnHome && c.isPlayable) {
+        if (seen.add(c.id) && c.showsOnHome && c.isPlayable && !c.feedHeld) {
           out.add(c);
           if (out.length >= limit) break;
         }
@@ -606,7 +614,7 @@ class TvClipsRepository {
     if (linkKind.isNotEmpty) q = q.where('linkKind', isEqualTo: linkKind);
     final snap = await q.where('status', isEqualTo: 'active').limit(10).get();
     return pickLinkedClip(
-      _playable(snap.docs),
+      _playableLinked(snap.docs),
       ownerPhone: ownerPhone,
       trustLink: trustLink,
       linkKind: linkKind,
@@ -677,7 +685,7 @@ class TvClipsRepository {
         .where('status', isEqualTo: 'active')
         .limit(limit)
         .get();
-    return pickRestaurantItemClips(_playable(snap.docs));
+    return pickRestaurantItemClips(_playableLinked(snap.docs));
   }
 
   /// Рўйхат учун: шу тур (`linkKind`) бўйича фаол боғланган клиплар,
@@ -694,7 +702,7 @@ class TvClipsRepository {
         .get();
     // Бир `linkId`да бир нечта клип бўлса — ЯНГИСИ (аввал охиргиси тасодифий).
     final out = <String, TvClip>{};
-    for (final c in tvClipsNewestFirst(_playable(snap.docs))) {
+    for (final c in tvClipsNewestFirst(_playableLinked(snap.docs))) {
       out.putIfAbsent(c.linkId, () => c);
     }
     return out;

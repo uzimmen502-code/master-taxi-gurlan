@@ -82,9 +82,9 @@ class SmOrderPlacedScreen extends StatelessWidget {
                   textAlign: TextAlign.center, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: c.ink)),
               const SizedBox(height: 4),
               Text(
-                context.tr('sm_placed_sub')
+                context.tr(result.payOnDelivery ? 'sm_placed_sub_pod' : 'sm_placed_sub')
                     .replaceAll('{no}', orderNo(result.orderId))
-                    .replaceAll('{sum}', formatMoney(result.hold)),
+                    .replaceAll('{sum}', formatMoney(result.payOnDelivery ? result.cashDue : result.hold)),
                 key: const ValueKey('sm_placed_sub'),
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 15, color: c.ink2),
@@ -116,7 +116,14 @@ class SmOrderPlacedScreen extends StatelessWidget {
                 SmSumRow(label: context.tr('delivery'), amount: result.fee),
                 if (result.incentiveApplied > 0)
                   SmSumRow(label: context.tr('sm_incentive_applied'), amount: result.incentiveApplied),
-                SmSumRow(label: context.tr('sm_hold_total'), amount: result.hold, bold: true, valueKey: const ValueKey('sm_placed_hold')),
+                if (result.payOnDelivery)
+                  SmSumRow(
+                      label: context.tr('sm_pay_on_delivery_total'),
+                      amount: result.cashDue,
+                      bold: true,
+                      valueKey: const ValueKey('sm_placed_cash_due'))
+                else
+                  SmSumRow(label: context.tr('sm_hold_total'), amount: result.hold, bold: true, valueKey: const ValueKey('sm_placed_hold')),
               ]),
               const SizedBox(height: 12),
               _Card(children: [

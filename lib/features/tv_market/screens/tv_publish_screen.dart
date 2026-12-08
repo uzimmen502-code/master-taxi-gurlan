@@ -1028,7 +1028,9 @@ class _TvPublishScreenState extends State<TvPublishScreen>
         expiresAt:
             isNews ? DateTime.now().add(const Duration(hours: 24)) : null,
         description: description,
-        status: autoApprove ? 'active' : 'pending',
+        // Эга 2026-12-08: СМ таклифи видеоси алоҳида модерациясиз — `tvAutoApprove`дан қатъи назар дарҳол `active`
+        // (rules `tvClipSmOfferVideo`); AVAGram лентасига — фақат админ рухсати (feedApproval — сервер ёзади).
+        status: tvClipCreateStatus(linkKind: widget.linkKind, productVideo: _productVideo, autoApprove: autoApprove),
         showPhone: _showPhone,
         shopItemId: shopItemId,
         linkKind: widget.linkKind,
@@ -1067,7 +1069,7 @@ class _TvPublishScreenState extends State<TvPublishScreen>
 
       if (!mounted) return;
       final lines = <String>[
-        context.tr(autoApprove ? 'tv_publish_success' : 'tv_publish_pending'),
+        context.tr(clip.status == 'active' ? 'tv_publish_success' : 'tv_publish_pending'),
         if (newShopItem) context.tr('listing_mod_submitted'),
       ];
       if (isNews) {
@@ -1085,7 +1087,7 @@ class _TvPublishScreenState extends State<TvPublishScreen>
         context,
         ownerPhone: phone,
         clipId: clipRef.id,
-        active: autoApprove,
+        active: clip.status == 'active',
         ownerClipIds: () async => [
           for (final c in await TvClipsRepository().fetchByOwner(phone, limit: 2)) c.id,
         ],

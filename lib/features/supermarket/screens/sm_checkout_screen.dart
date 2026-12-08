@@ -130,6 +130,12 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
   final _giftMsg = TextEditingController();
   bool _showGiftErrors = false;
 
+  // ── Тўлов усули (эга 2026-12-08) ──
+  String _payMethod = smPayWallet;
+
+  /// «Олиб келганда тўлаш» танланган ва рухсат этилган (совғада — йўқ, сервер ON_DELIVERY_NOT_FOR_GIFT).
+  bool get _onDelivery => _payMethod == smPayOnDelivery && !(_holiday && _asGift);
+
   SmGift get _gift => SmGift(recipientName: _giftName.text, recipientPhone: _giftPhone.text, message: _giftMsg.text);
 
   int get _maxDays => _c.access.maxAheadDays > 0 ? _c.access.maxAheadDays : kSmDeliveryMaxDays;
@@ -407,6 +413,7 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
             basketId: h.basketId,
             origin: h.origin,
             seenPrices: seenPrices,
+            paymentMethod: _onDelivery ? smPayOnDelivery : smPayWallet,
           )
         : smOrderPayload(
             clientRequestId: _keys.keyFor(_scope),
@@ -414,6 +421,7 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
             address: _address(),
             origin: _c.cartOrigin,
             seenPrices: seenPrices,
+            paymentMethod: _onDelivery ? smPayOnDelivery : smPayWallet,
           );
     try {
       final res = await _c.api.placeOrder(payload);
@@ -608,13 +616,23 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
               final hold = t.holdEstimate;
               final bonus = _bonusEstimate;
               // Сервер аниқ етишмовчилик айтган бўлса — ўша (бонус кутилгандан кам қўлланган).
-              final short = _shortfall > 0 ? _shortfall : _serverShort;
-              return _Section(title: context.tr('sm_payment_wallet'), children: [
-                if (balance != null)
-                  SmSumRow(label: context.tr('sm_wallet_balance'), amount: balance, valueKey: const ValueKey('sm_balance')),
+              final short = _onDelivery ? 0 : (_shortfall > 0 ? _shortfall : _serverShort);
+              final giftOnly = _holiday && _asGift;
+              return _Section(title: context.tr('sm_payment_title'), children: [
+                // Эга 2026-12-08: «Ҳозир тўлаш (ҳамёндан)» (сукут) ёки «Олиб келганда тўлаш (нақд/карта)».
+                SmPaymentMethodPicker(
+                  value: _onDelivery ? smPayOnDelivery : smPayWallet,
+                  onDeliveryAllowed: !giftOnly,
+                  onChanged: (v) => setState(() {
+                    _payMethod = v;
+                    _serverShort = 0;
+                  }),
+                ),
                 const Divider(),
+                if (balance != null && !_onDelivery)
+                  SmSumRow(label: context.tr('sm_wallet_balance'), amount: balance, valueKey: const ValueKey('sm_balance')),
                 SmSumRow(label: context.tr('sm_goods_total'), amount: t.goodsTotal),
-                if (hasWeighed)
+                if (hasWeighed && !_onDelivery)
                   SmSumRow(
                       label: context.tr('sm_weighed_hold').replaceAll('{p}', smPercentText(access.weighHoldPercent)),
                       amount: t.weighedHold,
@@ -639,8 +657,19 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
                     label: context.tr('sm_fee_estimate').replaceAll('{p}', '${access.feePercent}'),
                     amount: t.feeEstimate,
                   ),
+                if (_onDelivery) ...[
+                  // Ҳамёндан ҳеч нарса ечилмайди; тортиладиган маҳсулот ушлаб туриши йўқ — курьерга товар + етказиш.
+                  SmSumRow(
+                      label: context.tr('sm_pay_on_delivery_total'),
+                      amount: hold - t.weighedHold,
+                      bold: true,
+                      valueKey: const ValueKey('sm_cash_due')),
+                  const SizedBox(height: 4),
+                  Text(context.tr('sm_pay_on_delivery_note'),
+                      key: const ValueKey('sm_pay_on_delivery_note'), style: TextStyle(fontSize: 13, color: c.ink2)),
+                ] else
                 SmSumRow(label: context.tr('sm_hold_total'), amount: hold, bold: bonus <= 0, valueKey: const ValueKey('sm_hold')),
-                if (bonus > 0) ...[
+                if (bonus > 0 && !_onDelivery) ...[
                   SmSumRow(
                       label: context.tr('sm_incentive_estimate'),
                       amount: bonus,
@@ -651,7 +680,7 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
                       bold: true,
                       valueKey: const ValueKey('sm_after_bonus')),
                 ],
-                if (hasWeighed) ...[const SizedBox(height: 8), SmWeighedNote(percent: access.weighHoldPercent)],
+                if (hasWeighed && !_onDelivery) ...[const SizedBox(height: 8), SmWeighedNote(percent: access.weighHoldPercent)],
                 const SizedBox(height: 4),
                 Text(context.tr('sm_fee_final_note'), style: TextStyle(fontSize: 13, color: c.ink2)),
                 if (short > 0) ...[
@@ -683,7 +712,7 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
           FilledButton(
             key: const ValueKey('sm_confirm'),
             style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-            onPressed: _submitting || !_baseOk || _shortfall > 0 ? null : _submit,
+            onPressed: _submitting || !_baseOk || (_shortfall > 0 && !_onDelivery) ? null : _submit,
             child: _submitting
                 ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5))
                 : Text(context.tr('sm_confirm'), style: const TextStyle(fontSize: 16)),
@@ -691,6 +720,63 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
         ],
       ),
     );
+  }
+}
+
+/// Тўлов усули танлови (эга 2026-12-08): «Ҳозир тўлаш (ҳамёндан)» / «Олиб келганда тўлаш (нақд/карта)».
+/// [onDeliveryAllowed] `false` (совға) — иккинчиси ўчиқ, изоҳ билан.
+class SmPaymentMethodPicker extends StatelessWidget {
+  const SmPaymentMethodPicker({super.key, required this.value, required this.onChanged, this.onDeliveryAllowed = true});
+
+  final String value;
+  final ValueChanged<String> onChanged;
+  final bool onDeliveryAllowed;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.ava;
+    Widget option(String v, String titleKey, String subKey, IconData icon, {bool enabled = true}) {
+      final selected = value == v;
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Material(
+          color: selected ? c.brandSoft : c.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide(color: selected ? c.brandText : c.line, width: selected ? 1.5 : 1),
+          ),
+          child: InkWell(
+            key: ValueKey('sm_pay_$v'),
+            borderRadius: BorderRadius.circular(12),
+            onTap: enabled ? () => onChanged(v) : null,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+              child: Row(children: [
+                Icon(selected ? Icons.radio_button_checked : Icons.radio_button_off,
+                    color: enabled ? (selected ? c.brandText : c.ink3) : c.line),
+                const SizedBox(width: 10),
+                Icon(icon, color: enabled ? c.ink2 : c.ink3),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(context.tr(titleKey),
+                        style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: enabled ? c.ink : c.ink3)),
+                    Text(context.tr(subKey), style: TextStyle(fontSize: 13, color: c.ink2)),
+                  ]),
+                ),
+              ]),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      option(smPayWallet, 'sm_pay_wallet', 'sm_pay_wallet_sub', Icons.account_balance_wallet_outlined),
+      option(smPayOnDelivery, 'sm_pay_on_delivery', onDeliveryAllowed ? 'sm_pay_on_delivery_sub' : 'sm_pay_on_delivery_gift',
+          Icons.payments_outlined,
+          enabled: onDeliveryAllowed),
+    ]);
   }
 }
 

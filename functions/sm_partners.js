@@ -40,7 +40,8 @@ const isPlainObject = (v) => v != null && typeof v === 'object' && !Array.isArra
 const str = (v) => (typeof v === 'string' ? v.trim() : '');
 
 // ══════════════════════ ОФЕРТА ══════════════════════
-// Матн — ШУ ЕРДА ягона манба (клиент сервердан олади, 7-банд); версия ўзгарса — ҳамкор қайта қабул қилади.
+// Матн — ШУ ЕРДА ягона манба (клиент сервердан олади, 7-банд); версия ўзгарса — қабул қилган ҳамкор ТЎСИЛМАЙДИ,
+// фақат `newerOfferAvailable` хабари (эга 2026-12-08: оферта бир марта қабул қилинади).
 // Юридик матнни юрист кўриб чиқади (эга 2026-12-03: юридик модель кейин, тўлов билан) — бу умумий шартлар.
 const PARTNER_OFFER_VERSION = 'partner-offer-v1';
 const PARTNER_OFFER_TEXT = Object.freeze({
@@ -151,12 +152,25 @@ function prefillFromBusiness(b) {
   };
 }
 
-/** Ҳамкор ҳозир сота оладими (фаол + жорий оферта версиясини қабул қилган). */
-function partnerActive(p) {
-  return !!p && p.status === 'active' && !!p.acceptance && p.acceptance.offerVersion === PARTNER_OFFER_VERSION;
+/**
+ * Оферта бир марта қабул қилинадими (эга 2026-12-08, CONFIRMED): сотувчи ИСТАЛГАН версияни қабул қилган бўлса — етарли;
+ * янги версия уни тўсмайди (қайта қабул мажбурий эмас), қабул қилинган версия сақланади. Илгари: жорий версия шарт эди.
+ */
+function offerAccepted(p) {
+  return !!p && !!p.acceptance && typeof p.acceptance.offerVersion === 'string' && p.acceptance.offerVersion !== '';
 }
 
-/** Ҳамкор ҳолати клиентга (getSupermarketAccess): 'none' | 'active' | 'suspended' | 'offer_update' (янги версия). */
+/** Янги оферта версияси бор, лекин сотувчи эскисини қабул қилган — клиент фақат ХАБАР кўрсатади (тўсмайди). */
+function newerOfferAvailable(p) {
+  return offerAccepted(p) && p.acceptance.offerVersion !== PARTNER_OFFER_VERSION;
+}
+
+/** Ҳамкор ҳозир сота оладими (фаол + офертани бир марта қабул қилган; эга 2026-12-08). */
+function partnerActive(p) {
+  return !!p && p.status === 'active' && offerAccepted(p);
+}
+
+/** Ҳамкор ҳолати клиентга (getSupermarketAccess): 'none' | 'active' | 'suspended' | 'offer_update' (оферта қабул қилинмаган). */
 function partnerAccessState(p) {
   if (!p || p.status === 'deleted') return 'none';
   if (p.status === 'suspended') return 'suspended';
@@ -552,7 +566,7 @@ module.exports = {
   LOW_STOCK_PCT_DEFAULT, stockTransition,
   PARTNERS, COMMISSION_DOC, COMMISSION_HISTORY, LEGAL_STATUSES, PARTNER_STATUSES, RATE_LEVELS, RATE_MAX_BPS,
   PARTNER_OFFER_VERSION, PARTNER_OFFER_TEXT,
-  validateRegistration, partnerActive, partnerAccessState, prefillFromWholesale, prefillFromBusiness, farmerProfileView, directionAllowed,
+  validateRegistration, partnerActive, offerAccepted, newerOfferAvailable, partnerAccessState, prefillFromWholesale, prefillFromBusiness, farmerProfileView, directionAllowed,
   STIR_RE,
   validateCommissionRates, commissionRatesOf, resolveCommission, partnerRatesView,
 };

@@ -1481,6 +1481,8 @@ function attachSupermarket(exportsObj, deps) {
       regionId,
       // «AVA ҳамкори» (эга 2026-12-03): 'none' | 'active' | 'suspended' | 'offer_update' — бош экран тугмаси учун.
       partnerState: smPartners.partnerAccessState(partnerDoc && partnerDoc.data),
+      // Эга 2026-12-08: янги оферта версияси — фақат хабар (ҳамкор сотишда давом этади).
+      newerOfferAvailable: smPartners.newerOfferAvailable(partnerDoc && partnerDoc.data),
       slots,
       feePercent: feeConfig ? feeConfig.percent : null,
       ...(g.allowed && !feeConfig ? { allowed: false, reason: 'TARIFF_NOT_CONFIGURED', messages: messagesOf('TARIFF_NOT_CONFIGURED') } : {}),
@@ -3510,6 +3512,8 @@ function attachSupermarket(exportsObj, deps) {
       lat: typeof x.lat === 'number' ? x.lat : null, lng: typeof x.lng === 'number' ? x.lng : null,
       directions: Array.isArray(x.directions) ? x.directions : [], status: x.status || 'active', statusReason: x.statusReason || '',
       state: smPartners.partnerAccessState(x), offerVersion: (x.acceptance && x.acceptance.offerVersion) || '',
+      // Эга 2026-12-08: оферта бир марта — қабул қилинган версия ва янги версия хабари (тўсмайди).
+      offerAcceptedVersion: (x.acceptance && x.acceptance.offerVersion) || '', newerOfferAvailable: smPartners.newerOfferAvailable(x),
       acceptedAtMs: (x.acceptance && x.acceptance.acceptedAtMs) || null, registeredAtMs: msOf(x.registeredAt), version: x.version || 0,
       stir: x.stir || '', businessId: x.businessId || '',
     };
@@ -3560,6 +3564,8 @@ function attachSupermarket(exportsObj, deps) {
       text: smPartners.PARTNER_OFFER_TEXT,
       legalStatuses: smPartners.LEGAL_STATUSES,
       state: smPartners.partnerAccessState(p && p.data),
+      offerAcceptedVersion: view ? view.offerAcceptedVersion : '',
+      newerOfferAvailable: smPartners.newerOfferAvailable(p && p.data),
       partner: view,
       // Бизнес объекти (завод/дўкон) маълумоти устун; бўш майдонлар — Улгуржи профилидан.
       prefill: view ? null : (() => {
@@ -3581,8 +3587,14 @@ function attachSupermarket(exportsObj, deps) {
   exportsObj.partnerRegisterSupermarket = functions.https.onCall(async (data, context) => {
     const started = Date.now();
     const uid = callerUidOrThrow(context);
-    if (!data || data.accept !== true || data.offerVersion !== smPartners.PARTNER_OFFER_VERSION) {
-      throw fail('failed-precondition', 'OFFER_VERSION_CHANGED', { offerVersion: smPartners.PARTNER_OFFER_VERSION });
+    // Оферта бир марта (эга 2026-12-08): янги сотувчи — жорий версияни қабул қилади (аввалгидек); аввал исталган версияни
+    // қабул қилган сотувчи маълумотини янгилаганда қайта қабул ШАРТ ЭМАС (қабул қилинган версия сақланади).
+    const acceptsCurrent = !!data && data.accept === true && data.offerVersion === smPartners.PARTNER_OFFER_VERSION;
+    if (!acceptsCurrent) {
+      const known = data ? await partnerDocOf(uid) : null;
+      if (!smPartners.offerAccepted(known && known.data)) {
+        throw fail('failed-precondition', 'OFFER_VERSION_CHANGED', { offerVersion: smPartners.PARTNER_OFFER_VERSION });
+      }
     }
     // Ega 2026-12-06: darvoza yoqilsa hamkor ro'yxati — faqat Telegram orqali tasdiqlangan raqam bilan
     // (`PHONE_NOT_VERIFIED`, phone_verification.js). Darvoza o'chiq — o'zgarishsiz.
@@ -3610,6 +3622,8 @@ function attachSupermarket(exportsObj, deps) {
         const prev = cur.exists ? (cur.data() || {}) : null;
         if (prev && prev.status === 'suspended') throw fail('permission-denied', 'PARTNER_SUSPENDED');
         const version = (prev && Number.isInteger(prev.version) ? prev.version : 0) + 1;
+        const keepAcceptance = !acceptsCurrent && smPartners.offerAccepted(prev);
+        if (!acceptsCurrent && !keepAcceptance) throw fail('failed-precondition', 'OFFER_VERSION_CHANGED', { offerVersion: smPartners.PARTNER_OFFER_VERSION });
         const doc = {
           ...value,
           sellerId,
@@ -3617,7 +3631,8 @@ function attachSupermarket(exportsObj, deps) {
           phone: uid,
           status: 'active',
           statusReason: '',
-          acceptance: { method: 'in_app_offer', offerVersion: smPartners.PARTNER_OFFER_VERSION, acceptedBy: uid, acceptedAtMs: now() },
+          acceptance: keepAcceptance ? prev.acceptance
+            : { method: 'in_app_offer', offerVersion: smPartners.PARTNER_OFFER_VERSION, acceptedBy: uid, acceptedAtMs: now() },
           version,
           updatedAt: ts(),
           updatedBy: uid,
@@ -3627,9 +3642,9 @@ function attachSupermarket(exportsObj, deps) {
         t.create(ref.collection('history').doc(`v${version}`), { ...doc, at: ts() });
         t.set(db.collection(ADMIN_AUDIT).doc(), {
           kind: prev ? 'sm_partner_updated' : 'sm_partner_registered', actor: uid, target: `${PARTNERS}/${sellerId}`, version,
-          legalStatus: value.legalStatus, regionId, directions: value.directions, offerVersion: smPartners.PARTNER_OFFER_VERSION, at: ts(),
+          legalStatus: value.legalStatus, regionId, directions: value.directions, offerVersion: doc.acceptance.offerVersion, at: ts(),
         });
-        return { version, prevRegion: prev ? String(prev.regionId || '') : '' };
+        return { version, prevRegion: prev ? String(prev.regionId || '') : '', acceptance: doc.acceptance };
       });
     } catch (e) {
       rethrow(e, 'partnerRegisterSupermarket', { userId: uid });
@@ -3647,7 +3662,10 @@ function attachSupermarket(exportsObj, deps) {
       return Object.keys(p).length ? p : null;
     });
     log({ action: 'partnerRegisterSupermarket', result: 'ok', userId: uid, version: out.version, regionId, offersUpdated, duration: Date.now() - started });
-    return { ok: true, partnerId: sellerId, state: 'active', version: out.version, offersUpdated };
+    return {
+      ok: true, partnerId: sellerId, state: 'active', version: out.version, offersUpdated,
+      offerAcceptedVersion: out.acceptance.offerVersion, newerOfferAvailable: smPartners.newerOfferAvailable({ acceptance: out.acceptance }),
+    };
   });
 
   /** Админ: ҳамкорлар рўйхати + сонлар (жами / фаол / тўхтатилган / янги оферта кутилмоқда). */

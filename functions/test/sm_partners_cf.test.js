@@ -129,6 +129,34 @@ async function main() {
     assert.deepStrictEqual([d.smRegionId, d.smModeration, d.smStatus], ['xorazm', 'pending', 'hidden']);
   });
 
+  await check('R4b оферта бир марта (эга 2026-12-08): эски версияни қабул қилган ҳамкор тўсилмайди — сотади, хабар белгиси; маълумот янгиласа версия сақланади; жорийни ихтиёрий қабул қилса — янгиланади', async () => {
+    const accOld = { method: 'in_app_offer', offerVersion: 'partner-offer-v0', acceptedBy: P1, acceptedAtMs: 1 };
+    await db.doc(`sm_partners/${P1}`).update({ acceptance: accOld });
+    const acc = await call('getSupermarketAccess', {}, P1);
+    assert.deepStrictEqual([acc.partnerState, acc.newerOfferAvailable], ['active', true]);
+    const g = await call('partnerGetSmRegistration', {}, P1);
+    assert.deepStrictEqual([g.state, g.offerAcceptedVersion, g.newerOfferAvailable, g.partner.offerAcceptedVersion, g.partner.newerOfferAvailable], ['active', 'partner-offer-v0', true, 'partner-offer-v0', true]);
+    const o = await call('partnerUpsertSupermarketOffer', { sku: 'once-1', offer: OFFER('potato') }, P1);
+    assert.ok(o.ok && o.productId, 'эски версия билан ҳам сотади');
+    // Маълумотни янгилаш — қайта қабулсиз (accept/offerVersion юборилмаган ёки эски) — версия v0 сақланади.
+    const r1 = await call('partnerRegisterSupermarket', { registration: REG({ legalStatus: 'yatt', companyName: 'Ферма ММ 2' }) }, P1);
+    assert.deepStrictEqual([r1.state, r1.offerAcceptedVersion, r1.newerOfferAvailable], ['active', 'partner-offer-v0', true]);
+    const r2 = await register(P1, REG({ legalStatus: 'yatt', companyName: 'Ферма ММ 2' }), 'partner-offer-v0');
+    assert.strictEqual(r2.offerAcceptedVersion, 'partner-offer-v0');
+    assert.deepStrictEqual((await get(`sm_partners/${P1}`)).acceptance, accOld, 'қабул ёзуви ўзгармади');
+    // Жорий версияни ўзи қабул қилса — янгиланади, хабар йўқолади.
+    const r3 = await register(P1, REG({ legalStatus: 'yatt', companyName: 'Ферма ММ' }));
+    assert.deepStrictEqual([r3.offerAcceptedVersion, r3.newerOfferAvailable], [PARTNER_OFFER_VERSION, false]);
+    assert.strictEqual((await call('getSupermarketAccess', {}, P1)).newerOfferAvailable, false);
+    // Қабул ёзуви умуман йўқ ҳамкор — тўсилади (янги сотувчи каби).
+    await db.doc(`sm_partners/${P1}`).update({ acceptance: admin.firestore.FieldValue.delete() });
+    assert.strictEqual((await call('getSupermarketAccess', {}, P1)).partnerState, 'offer_update');
+    await expectCode(call('partnerUpsertSupermarketOffer', { sku: 'once-2', offer: OFFER('potato') }, P1), 'PARTNER_NOT_APPROVED');
+    await expectCode(call('partnerRegisterSupermarket', { registration: REG({ legalStatus: 'yatt', companyName: 'Ферма ММ' }) }, P1), 'OFFER_VERSION_CHANGED');
+    await register(P1, REG({ legalStatus: 'yatt', companyName: 'Ферма ММ', directions: ['food'] }));
+    await call('partnerDeleteSupermarketOffer', { sku: 'once-1' }, P1);
+  });
+
   await check('R5 «Намуна»: ҳақиқий маҳсулот сотувга чиққанда — битта намуна кетади (аввал шу гуруҳдан), бир таклиф учун бир марта; тугагач — хато йўқ', async () => {
     await call('adminModerateSupermarketOffer', { productId: pidP2, decision: 'approve' }, ADMIN);
     let d = await get(`platform_products/${pidP2}`);
@@ -482,6 +510,15 @@ async function main() {
     await call('adminSetSupermarketPartnerAutoApprove', { enabled: false }, ADMIN);
     await call('partnerUpsertSupermarketOffer', { sku: 'un-mod', offer: OFFER('flour', 9300) }, P1);
     assert.deepStrictEqual([(await get(`platform_products/${a.productId}`)).smModeration, (await get(`platform_products/${a.productId}`)).smStatus], ['approved', 'active']);
+    // Эга 2026-12-08: фақат миқдор, ҳамда нарх + миқдор бирга — ҳам қайта текширувсиз, дарҳол сотувда.
+    await call('partnerUpsertSupermarketOffer', { sku: 'un-mod', offer: { ...OFFER('flour', 9300), stock: 40 }, stockSeen: 50 }, P1);
+    await call('partnerUpsertSupermarketOffer', { sku: 'un-mod', offer: { ...OFFER('flour', 9400), stock: 30 }, stockSeen: 40 }, P1);
+    const pq = await get(`platform_products/${a.productId}`);
+    assert.deepStrictEqual([pq.smModeration, pq.smStatus, pq.price, pq.stock], ['approved', 'active', 9400, 30]);
+    // Расм ўзгарса — қайта текширув (чегара: бошқа ҳар қандай мазмун майдони).
+    await call('partnerUpsertSupermarketOffer', { sku: 'un-mod', offer: { ...OFFER('flour', 9400), stock: 30, imageUrl: TEST_IMG.replace('offer.jpg', 'offer2.jpg') } }, P1);
+    assert.deepStrictEqual([(await get(`platform_products/${a.productId}`)).smModeration, (await get(`platform_products/${a.productId}`)).smStatus], ['pending', 'hidden']);
+    await call('adminModerateSupermarketOffer', { productId: a.productId, decision: 'approve' }, ADMIN);
     await call('partnerUpsertSupermarketOffer', { sku: 'un-mod', offer: { ...OFFER('flour', 9300), name: 'Бошқа ном ун' } }, P1);
     assert.deepStrictEqual([(await get(`platform_products/${a.productId}`)).smModeration, (await get(`platform_products/${a.productId}`)).smStatus], ['pending', 'hidden']);
     await call('adminSetSupermarketPartnerAutoApprove', { enabled: true }, ADMIN);

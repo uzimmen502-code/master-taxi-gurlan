@@ -57,13 +57,25 @@ check('P5 ном, Ф.И.Ш., манзил мажбурий; номаълум к�
   assert.ok(e({ phone: '998901112233' }).some((x) => x.startsWith('UNKNOWN_KEY phone')), 'телефон клиентдан олинмайди');
 });
 
-check('P6 ҳолат: йўқ → none; фаол+жорий оферта → active; эски оферта → offer_update; тўхтатилган → suspended', () => {
+check('P6 ҳолат: йўқ → none; фаол+жорий оферта → active; эски оферта → ҳам active (эга 2026-12-08); тўхтатилган → suspended', () => {
   const acc = { offerVersion: P.PARTNER_OFFER_VERSION };
   assert.strictEqual(P.partnerAccessState(null), 'none');
   assert.strictEqual(P.partnerAccessState({ status: 'active', acceptance: acc }), 'active');
-  assert.strictEqual(P.partnerAccessState({ status: 'active', acceptance: { offerVersion: 'partner-offer-v0' } }), 'offer_update');
+  assert.strictEqual(P.partnerAccessState({ status: 'active', acceptance: { offerVersion: 'partner-offer-v0' } }), 'active');
   assert.strictEqual(P.partnerAccessState({ status: 'suspended', acceptance: acc }), 'suspended');
   assert.strictEqual(P.partnerActive({ status: 'suspended', acceptance: acc }), false);
+});
+
+check('P6b оферта бир марта (эга 2026-12-08): исталган версия етарли, янги версия — фақат хабар; қабул йўқ/бўш — тўсилади', () => {
+  const old = { status: 'active', acceptance: { offerVersion: 'partner-offer-v0' } };
+  const cur = { status: 'active', acceptance: { offerVersion: P.PARTNER_OFFER_VERSION } };
+  assert.deepStrictEqual([P.partnerActive(old), P.newerOfferAvailable(old)], [true, true]);
+  assert.deepStrictEqual([P.partnerActive(cur), P.newerOfferAvailable(cur)], [true, false]);
+  for (const bad of [{ status: 'active' }, { status: 'active', acceptance: {} }, { status: 'active', acceptance: { offerVersion: '' } }, { status: 'active', acceptance: { offerVersion: 1 } }]) {
+    assert.deepStrictEqual([P.partnerActive(bad), P.partnerAccessState(bad), P.newerOfferAvailable(bad)], [false, 'offer_update', false], JSON.stringify(bad));
+  }
+  assert.strictEqual(P.newerOfferAvailable(null), false);
+  assert.strictEqual(P.partnerActive({ status: 'left', acceptance: { offerVersion: 'partner-offer-v0' } }), false, 'тугатган — сотмайди');
 });
 
 check('P7 оферта матни 3 тилда, бандлар сони бир хил; ADANA номи бор', () => {

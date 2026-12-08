@@ -28,7 +28,11 @@ class SmPartnerRegInfo {
     this.prefill = const {},
     this.supermarketOpen,
     this.rates,
+    this.newerOfferAvailable = false,
   });
+
+  /// Офертанинг янги таҳрири бор (эга 2026-12-08, сервер майдони): кичик, тўсмайдиган эслатма. Эски жавобда йўқ — false.
+  final bool newerOfferAvailable;
 
   final String offerVersion;
   final Map<String, List<String>> text;
@@ -62,6 +66,7 @@ class SmPartnerRegInfo {
       prefill: m['prefill'] is Map ? Map<String, dynamic>.from(m['prefill'] as Map) : const {},
       supermarketOpen: m['supermarketOpen'] is bool ? m['supermarketOpen'] as bool : null,
       rates: m['rates'] is Map ? Map<String, dynamic>.from(m['rates'] as Map) : null,
+      newerOfferAvailable: m['newerOfferAvailable'] == true,
     );
   }
 }
@@ -213,7 +218,7 @@ class _SmPartnerRegisterScreenState extends State<SmPartnerRegisterScreen> {
       ownerName: _owner.text,
       place: _place,
       directions: _dirs.toList(),
-      accepted: _accepted,
+      accepted: _accepted || _offerAccepted,
       stir: _stir.text,
     );
     setState(() {
@@ -254,6 +259,10 @@ class _SmPartnerRegisterScreenState extends State<SmPartnerRegisterScreen> {
       if (mounted) setState(() => _busy = false);
     }
   }
+
+  /// Фаол ҳамкор жорий офертани аллақачон қабул қилган (сервер `active` — жорий версия қабул қилинган; янги версия
+  /// мажбурий бўлса ҳолат `offer_update` бўлади ва белги яна сўралади).
+  bool get _offerAccepted => _info?.state == 'active' && _info?.partner != null;
 
   Widget _fieldError(String key) {
     final p = _problems[key];
@@ -384,6 +393,13 @@ class _SmPartnerRegisterScreenState extends State<SmPartnerRegisterScreen> {
                           style: TextStyle(color: AppColors.sectionMuted, fontSize: 12)),
                     ),
                     _fieldError('directions'),
+                    // Эга 2026-12-08: оферта бир марта — қабул қилган фаол ҳамкорга матн ва белги қайта кўрсатилмайди;
+                    // «Шартнома» қатори орқали кўради. Янги таҳрир бўлса — тўсмайдиган эслатма.
+                    if (_offerAccepted) ...[
+                      const SizedBox(height: 12),
+                      SmContractRow(info: info),
+                      if (info.newerOfferAvailable) SmNewerOfferNotice(info: info),
+                    ] else ...[
                     _title('smpr_step_offer'),
                     Container(
                       key: const ValueKey('smpr_offer_text'),
@@ -417,6 +433,7 @@ class _SmPartnerRegisterScreenState extends State<SmPartnerRegisterScreen> {
                       title: Text(context.tr('smpr_accept'), style: const TextStyle(fontSize: 13.5)),
                     ),
                     _fieldError('offer'),
+                    ],
                     // Эга 2026-12-03 («жиддий хато» тузатилди): фақат ТАНЛАНГАН туманда ҳақиқатан ёпиқ бўлса; номаълум — йўқ.
                     if ((_openForDistrict ?? info.supermarketOpen) == false && info.state != 'active')
                       _Note(key: const ValueKey('smpr_closed'), text: context.tr('smpr_region_closed'), color: Colors.blueGrey.shade700),
@@ -438,6 +455,76 @@ class _SmPartnerRegisterScreenState extends State<SmPartnerRegisterScreen> {
                 ),
     );
   }
+}
+
+/// Оферта матни (сервер — ягона манба, `partnerGetSmRegistration.text`) — фақат кўриш учун.
+Future<void> showSmPartnerOfferText(BuildContext context, SmPartnerRegInfo info) => showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const ValueKey('smpr_offer_dialog'),
+        title: Text(ctx.tr('smpr_contract')),
+        content: SizedBox(
+          width: 520,
+          child: SingleChildScrollView(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              for (final p in info.textFor(ctx.contentLang))
+                Padding(padding: const EdgeInsets.only(bottom: 6), child: Text(p, style: const TextStyle(fontSize: 13.5, height: 1.35))),
+            ]),
+          ),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: Text(ctx.tr('ok')))],
+      ),
+    );
+
+/// «Шартнома» қатори (эга 2026-12-08): қабул қилинган офертани кўриш (кабинетда матн қайта кўрсатилмайди).
+class SmContractRow extends StatelessWidget {
+  const SmContractRow({super.key, required this.info});
+
+  final SmPartnerRegInfo info;
+
+  @override
+  Widget build(BuildContext context) => Material(
+        color: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10), side: BorderSide(color: Colors.grey.shade300)),
+        child: ListTile(
+          key: const ValueKey('smpr_contract_row'),
+          dense: true,
+          leading: const Icon(Icons.description_outlined),
+          title: Text(context.tr('smpr_contract'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5)),
+          subtitle: Text(context.tr('smpr_contract_accepted')),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => showSmPartnerOfferText(context, info),
+        ),
+      );
+}
+
+/// «Офертанинг янги таҳрири бор — кўриш» (эга 2026-12-08): кичик, тўсмайдиган эслатма; сервер `newerOfferAvailable`.
+class SmNewerOfferNotice extends StatelessWidget {
+  const SmNewerOfferNotice({super.key, required this.info});
+
+  final SmPartnerRegInfo info;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: InkWell(
+          key: const ValueKey('smpr_newer_offer'),
+          borderRadius: BorderRadius.circular(8),
+          onTap: () => showSmPartnerOfferText(context, info),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(color: Colors.blue.shade50, borderRadius: BorderRadius.circular(8)),
+            child: Row(children: [
+              Icon(Icons.info_outline, size: 18, color: Colors.blue.shade800),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(context.tr('smpr_newer_offer'),
+                    style: TextStyle(color: Colors.blue.shade900, fontSize: 13, fontWeight: FontWeight.w600)),
+              ),
+            ]),
+          ),
+        ),
+      );
 }
 
 class _Note extends StatelessWidget {

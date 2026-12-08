@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/utils/formatters.dart';
 import '../services/admin_supermarket_service.dart';
+import 'supermarket_markup_sellers_view.dart';
 
 /// Фоиз матни → бутун bps (float йўқ — 8-банд): '15' → 1500, '2,5' → 250, '' → null, нотўғри/чегарадан ташқари → -1.
 int? smMarkupPercentToBps(String raw, {int maxBps = 10000}) {
@@ -39,11 +40,11 @@ const _t = <String, List<String>>{
   // uz_Cyrl, uz_Latn, ru
   'title': ['AVA устамаси', 'AVA ustamasi', 'Наценка AVA'],
   'hint': [
-    'Харидор нархи = ҳамкор нархи + устама, фақат юқорига 100 сўмгача. Маҳсулот → гуруҳ → категория; бўш — юқори даражадагиси (йўқ бўлса 0 %). '
+    'Харидор нархи = ҳамкор нархи + устама, фақат юқорига 100 сўмгача. Маҳсулот → сотувчи → гуруҳ → категория; бўш — кейинги даража (йўқ бўлса 0 %). '
         'Ҳамкор устамани кўрмайди. Воситачилик ҳақи ўзгармайди (ҳамкор нархидан). Ўзгариш фақат янги буюртмаларга.',
-    "Xaridor narxi = hamkor narxi + ustama, faqat yuqoriga 100 so'mgacha. Mahsulot → guruh → kategoriya; bo'sh — yuqori darajadagisi (yo'q bo'lsa 0 %). "
+    "Xaridor narxi = hamkor narxi + ustama, faqat yuqoriga 100 so'mgacha. Mahsulot → sotuvchi → guruh → kategoriya; bo'sh — keyingi daraja (yo'q bo'lsa 0 %). "
         "Hamkor ustamani ko'rmaydi. Vositachilik haqi o'zgarmaydi (hamkor narxidan). O'zgarish faqat yangi buyurtmalarga.",
-    'Цена для покупателя = цена партнёра + наценка, округление только вверх до 100 сум. Товар → группа → категория; пусто — уровень выше (нет — 0 %). '
+    'Цена для покупателя = цена партнёра + наценка, округление только вверх до 100 сум. Товар → продавец → группа → категория; пусто — следующий уровень (нет — 0 %). '
         'Партнёр наценку не видит. Комиссия не меняется (от цены партнёра). Изменения — только для новых заказов.',
   ],
   'version': ['версия', 'versiya', 'версия'],
@@ -95,6 +96,30 @@ const _t = <String, List<String>>{
   ],
   'confirmOk': ['Тасдиқлаш ва сақлаш', 'Tasdiqlash va saqlash', 'Подтвердить и сохранить'],
   'removed': ['олиб ташланади', 'olib tashlanadi', 'удаляется'],
+  // «Сотувчилар» (эга 2026-12-08).
+  'tabProducts': ['Маҳсулотлар', 'Mahsulotlar', 'Товары'],
+  'tabSellers': ['Сотувчилар', 'Sotuvchilar', 'Продавцы'],
+  'lvl_seller': ['сотувчи', 'sotuvchi', 'продавец'],
+  'seller': ['Сотувчи', 'Sotuvchi', 'Продавец'],
+  'sellerSearch': ['Қидириш (ном ёки телефон охири)', "Qidirish (nom yoki telefon oxiri)", 'Поиск (название или конец номера)'],
+  'sellerOrder': ['Тартиб: маҳсулот → сотувчи → гуруҳ → категория', 'Tartib: mahsulot → sotuvchi → guruh → kategoriya',
+    'Порядок: товар → продавец → группа → категория'],
+  'sellerDistrict': ['Туман', 'Tuman', 'Район'],
+  'sellerPhone': ['Телефон', 'Telefon', 'Телефон'],
+  'sellerCounts': ['Маҳсулот / буюртма', 'Mahsulot / buyurtma', 'Товары / заказы'],
+  'sellerStatus': ['Ҳолат', 'Holat', 'Статус'],
+  'sellerActive': ['Фаол', 'Faol', 'Активен'],
+  'sellerSuspended': ['Тўхтатилган', "To'xtatilgan", 'Приостановлен'],
+  'sellerFallback': ['гуруҳдан', 'guruhdan', 'от группы'],
+  'sellerLegal': ['Мақоми', 'Maqomi', 'Правовая форма'],
+  'sellerStir': ['СТИР', 'STIR', 'ИНН'],
+  'sellerClose': ['Ёпиш', 'Yopish', 'Закрыть'],
+  'sellerMore': ['Яна юклаш', 'Yana yuklash', 'Загрузить ещё'],
+  'sellerEmpty': ['Сотувчи топилмади', 'Sotuvchi topilmadi', 'Продавцы не найдены'],
+  'sellerAffects': ['{n} маҳсулотга таъсир қилади', "{n} mahsulotga ta'sir qiladi", 'Затронет товаров: {n}'],
+  'sellerExample': ['масалан {a} → {b}', 'masalan {a} → {b}', 'например {a} → {b}'],
+  'sellerRemoveAffects': ['{n} маҳсулот гуруҳ/категория устамасига қайтади', "{n} mahsulot guruh/kategoriya ustamasiga qaytadi",
+    'Товаров вернётся к наценке группы/категории: {n}'],
 };
 
 class SmMarkupAdminTab extends StatefulWidget {
@@ -119,6 +144,7 @@ class _SmMarkupAdminTabState extends State<SmMarkupAdminTab> {
   String _catFilter = '';
   String _groupFilter = '';
   bool _onlyMarked = false;
+  String _view = 'products';
   bool _loaded = false;
   bool _busy = false;
   String? _msg;
@@ -229,8 +255,11 @@ class _SmMarkupAdminTabState extends State<SmMarkupAdminTab> {
   }
 
   ({int bps, String level}) _resolve(Map<String, dynamic> row) {
+    final own = _cur('products', '${row['productId']}');
+    if (own != null && own >= 0) return (bps: own, level: 'product');
+    // Сотувчи даражаси (эга 2026-12-08): сервер ҳисоблаган `markupLevel == 'seller'` — маҳсулотдан кейин, гуруҳдан олдин.
+    if (row['markupLevel'] == 'seller' && row['markupBps'] is num) return (bps: (row['markupBps'] as num).toInt(), level: 'seller');
     for (final (lvl, id, name) in [
-      ('products', '${row['productId']}', 'product'),
       ('groups', '${row['groupId']}', 'group'),
       ('categories', '${row['categoryId']}', 'category'),
     ]) {
@@ -284,6 +313,7 @@ class _SmMarkupAdminTabState extends State<SmMarkupAdminTab> {
       for (final r in _rows)
         if ((isGroup ? r['groupId'] : r['categoryId']) == id &&
             _cur('products', '${r['productId']}') == null &&
+            r['markupLevel'] != 'seller' &&
             (isGroup || _cur('groups', '${r['groupId']}') == null))
           r,
     ];
@@ -519,7 +549,34 @@ class _SmMarkupAdminTabState extends State<SmMarkupAdminTab> {
         ]),
         const SizedBox(height: 4),
         Text(tr('hint'), style: const TextStyle(color: Colors.black54, fontSize: 12)),
+        const SizedBox(height: 8),
+        // Эга 2026-12-08: «Маҳсулотлар» ёнида «Сотувчилар».
+        Align(
+          alignment: Alignment.centerLeft,
+          child: SegmentedButton<String>(
+            key: const ValueKey('smmk_view'),
+            showSelectedIcon: false,
+            segments: [
+              ButtonSegment(value: 'products', label: Text(tr('tabProducts'), key: const ValueKey('smmk_view_products'))),
+              ButtonSegment(value: 'sellers', label: Text(tr('tabSellers'), key: const ValueKey('smmk_view_sellers'))),
+            ],
+            selected: {_view},
+            onSelectionChanged: (s) => setState(() => _view = s.first),
+          ),
+        ),
         const SizedBox(height: 10),
+        if (_view == 'sellers')
+          Expanded(
+            child: SmMarkupSellersView(
+              service: widget.service,
+              tr: tr,
+              version: _version,
+              maxBps: _maxBps,
+              rows: _rows,
+              onSaved: _load,
+            ),
+          )
+        else ...[
         Row(children: [
           SizedBox(
             width: 260,
@@ -590,6 +647,7 @@ class _SmMarkupAdminTabState extends State<SmMarkupAdminTab> {
               ? Center(child: Text(tr('empty')))
               : ListView(key: const ValueKey('smmk_list'), children: children),
         ),
+        ],
       ]),
     );
   }

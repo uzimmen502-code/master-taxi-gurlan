@@ -685,6 +685,20 @@ class AdminSupermarketService {
   Future<Map<String, dynamic>> setSmMarkup(int expectedVersion, List<Map<String, dynamic>> changes) =>
       _callData('adminSetSmMarkup', {'expectedVersion': expectedVersion, 'changes': changes});
 
+  /// «Сотувчилар» (эга 2026-12-08): {sellers[{uid, name, legalForm, districtId, phoneLast4, productsCount, ordersCount,
+  /// status, markupPct|null}], nextCursor}. Тўлиқ телефон ва СТИР рўйхатда йўқ — фақат [getSmSeller]да.
+  Future<Map<String, dynamic>> listSmSellers({String? cursor, String? query}) => _callData('adminListSmSellers', {
+        if (cursor != null && cursor.isNotEmpty) 'cursor': cursor,
+        if (query != null && query.trim().isNotEmpty) 'query': query.trim(),
+      });
+
+  /// Битта сотувчи: рўйхат майдонлари + phone, stir.
+  Future<Map<String, dynamic>> getSmSeller(String uid) => _callData('adminGetSmSeller', {'uid': uid});
+
+  /// Сотувчи устамаси: [pct] — фоиз (null — олиб ташлаш, гуруҳ/категорияга қайтади). → {version, ...}.
+  Future<Map<String, dynamic>> setSmSellerMarkup({required String sellerUid, required num? pct, required int expectedVersion}) =>
+      _callData('adminSetSmMarkup', {'level': 'seller', 'sellerUid': sellerUid, 'pct': pct, 'expectedVersion': expectedVersion});
+
   /// Барча таклифлар харидор нархини жорий устамадан қайта ҳисоблаш (идемпотент).
   Future<Map<String, dynamic>> recomputeSmBuyerPrices() => _callData('adminRecomputeSmBuyerPrices', const {});
 

@@ -9,6 +9,9 @@ import '../../chat/screens/chat_screen.dart';
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
 import '../../../core/utils/formatters.dart' show phoneDigits;
+import '../../tv_market/repositories/tv_shop_repository.dart';
+import '../../wholesale/models/wholesale_product.dart';
+import '../../wholesale/repositories/wholesale_products_repository.dart';
 import '../../wholesale/services/wholesale_storage_service.dart';
 import 'sm_partner_cabinet.dart';
 import 'sm_partner_import_screen.dart';
@@ -35,7 +38,12 @@ class SmPartnerScreen extends StatefulWidget {
       this.addPhotos,
       this.loadCatalog,
       this.loadFarmerGroups,
-      this.offerPrefill});
+      this.offerPrefill,
+      this.loadMarketProducts});
+
+  /// Тест учун: «Бозордаги маҳсулотларимдан олиш» рўйхати; сукут — `tv_shop_items` (ownerPhone) + `wholesale_products`
+  /// (sellerId), мавжуд репозиторийлар орқали.
+  final Future<List<SmMarketPick>> Function()? loadMarketProducts;
 
   /// Бозор/Улгуржи маҳсулотидан «ҳамкорлик орқали кўчириш» (эга 2026-12-03): кабинет юклангач — шу маҳсулот шакли
   /// (ном, расм, нарх, тавсиф тўлдирилган) ўзи очилади; ҳамкор фаол бўлмаса — очилмайди.
@@ -198,11 +206,12 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
     }
   }
 
-  Future<void> _edit([SmPartnerOffer? o, SmOfferPrefill? prefill]) async {
+  /// Шакл ёпилганда: сақландими. [reload] `false` — навбатли кўчиришда рўйхат охирида бир марта янгиланади.
+  Future<bool> _edit([SmPartnerOffer? o, SmOfferPrefill? prefill, bool reload = true]) async {
     final farmerF = _loadFarmerGroups();
     final catalog = await _loadCatalogVarieties();
     final farmerGroups = await farmerF;
-    if (!mounted) return;
+    if (!mounted) return false;
     final p = _reg?.partner;
     final dirs = p != null && p['directions'] is List ? [for (final x in p['directions'] as List) '$x'] : null;
     final used = [
@@ -222,7 +231,46 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
           farmerGroupIds: farmerGroups,
           prefill: prefill),
     );
-    if (saved == true) await _load();
+    if (saved == true && reload) await _load();
+    return saved == true;
+  }
+
+  /// Сотувчининг Бозор (`tv_shop_items`, Супермаркетга мос бозорлар — [kSmPartnerOfferMarkets]) ва Улгуржи (Хитойсиз)
+  /// маҳсулотлари; ўчирилган/нофаоллар чиқарилмайди. Мавжуд сўровлар (индекслари бор), фильтр клиентда.
+  Future<List<SmMarketPick>> _defaultMarketProducts() async {
+    var phone = FirebaseAuth.instance.currentUser?.phoneNumber ?? '';
+    if (phone.isEmpty) phone = (await SharedPreferences.getInstance()).getString('user_phone') ?? '';
+    if (phoneDigits(phone).length < 9) return const [];
+    final shopF = TvShopRepository().fetchByOwner(phone, limit: 200);
+    final wsF = WholesaleProductsRepository().watchBySeller(phone).first;
+    final shop = await shopF;
+    final ws = await wsF;
+    return [
+      for (final i in shop)
+        if (i.status == 'active' && kSmPartnerOfferMarkets.contains(i.market) && i.price > 0)
+          SmMarketPick(id: i.id, source: 'market', title: i.title, price: i.price, description: i.description, imageUrls: i.displayPhotos),
+      for (final p in ws)
+        if (!p.isChina && p.status == WholesaleProduct.statusActive && p.basePrice > 0)
+          SmMarketPick(id: p.id, source: 'wholesale', title: p.title, price: p.basePrice, description: p.description, imageUrls: p.imageUrls),
+    ];
+  }
+
+  /// «Бозордаги маҳсулотларимдан олиш» (эга 2026-12-08): белгиланганлар учун мавжуд кўчириш шакли навбат билан очилади;
+  /// шакл бекор қилинса — навбат тўхтайди. Бирданига кўп яратиш — сервер API йўқ (ҳисоботда).
+  Future<void> _fromMarket() async {
+    final picked = await Navigator.push<List<SmMarketPick>>(
+      context,
+      MaterialPageRoute(builder: (_) => SmpFromMarketScreen(load: widget.loadMarketProducts ?? _defaultMarketProducts)),
+    );
+    if (picked == null || picked.isEmpty || !mounted) return;
+    var savedAny = false;
+    for (final p in picked) {
+      if (!mounted) return;
+      final ok = await _edit(null, p.prefill, false);
+      savedAny = savedAny || ok;
+      if (!ok) break;
+    }
+    if (savedAny && mounted) await _load();
   }
 
   /// «Кўп маҳсулот қўшиш» (эга 2026-12-07): Excel шаблон → файл + текширув → расмлар — алоҳида 3 қадамли экран.
@@ -267,7 +315,7 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
   @override
   Widget build(BuildContext context) {
     final active = _reg == null || _reg!.isActive;
-    final shown = _filter == null ? _offers : [for (final o in _offers) if (smpOfferState(o) == _filter) o];
+    final shown = _filter == null ? _offers : [for (final o in _offers) if (smpSellerState(o) == _filter) o];
     return Scaffold(
       backgroundColor: context.ava.bg,
       appBar: AppBar(title: Text(context.tr(_reg != null && _reg!.isActive ? 'smpr_cabinet' : 'smp_title'))),
@@ -316,8 +364,8 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
                       for (final o in shown)
                         SmpOfferTile(offer: o, taxonomy: _tx, menu: _offerMenu(o), onTap: _busy ? null : () => _edit(o)),
                       const SizedBox(height: 6),
-                      // Excel — пастда битта ихчам қатор (эга 2026-12-07: асосий амал — «+ Маҳсулот қўшиш»).
-                      SmpBulkRow(onTap: _busy ? null : _openImport),
+                      // «Кўп маҳсулот (20+)» (эга 2026-12-08): Excel + «Бозордаги маҳсулотларимдан олиш» — рўйхат остида.
+                      SmpBulkSection(onExcel: _busy ? null : _openImport, onFromMarket: _busy ? null : _fromMarket),
                       // Ҳамкорликни тугатиш (эга 2026-12-03, оферта 9-банд): бажарилмаган буюртма бўлса — сервер рад этади.
                       if (_reg != null) ...[
                         const SizedBox(height: 24),
@@ -493,7 +541,14 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
   late final Map<String, String> _attrs = {...?_o?.attrs};
   final Map<String, TextEditingController> _attrCtl = {};
   late final List<String> _images = [...?(_o?.imageUrls ?? widget.prefill?.imageUrls)];
-  late bool _moreOpen = _o != null && (_o.qualityNames.isNotEmpty || _o.description.isNotEmpty || _hasFarmerData);
+  late bool _moreOpen = _o != null &&
+      (_o.qualityNames.isNotEmpty || _o.description.isNotEmpty || _hasFarmerData || _o.unit == 'pack' || _o.attrs.isNotEmpty);
+
+  // «Бу нима?» (эга 2026-12-08): битта қидирув майдони; танланса — категория+гуруҳ+нав+бирлик ўзи. Бозор маҳсулотидан
+  // кўчиришда — маҳсулот номи билан тўлдирилади (тайёр таклифлар кўринади). [_manual] — «Рўйхатдан танлаш / Бошқа нав»:
+  // аввалги категория → гуруҳ → нав танлови (эркин ном шу ерда).
+  late final _what = TextEditingController(text: widget.prefill?.name ?? '');
+  bool _manual = false;
   bool _uploading = false;
   String? _error;
   bool _busy = false;
@@ -503,9 +558,9 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
   final Map<String, GlobalKey> _keys = {};
   GlobalKey _k(String field) => _keys.putIfAbsent(field, GlobalKey.new);
   static const _order = [
-    'group', 'variety', 'photos', 'pack_kind', 'pack_qty', 'price', 'stock', 'attrs', 'quality', 'description', 'harvest', 'packs', 'min_qty',
+    'photos', 'group', 'variety', 'pack_kind', 'pack_qty', 'price', 'stock', 'attrs', 'quality', 'description', 'harvest', 'packs', 'min_qty',
   ];
-  static const _moreFields = {'quality', 'description', 'harvest', 'packs', 'min_qty'};
+  static const _moreFields = {'pack_kind', 'pack_qty', 'attrs', 'quality', 'description', 'harvest', 'packs', 'min_qty'};
   static const _problemField = {
     'smp_err_group': 'group',
     'smp_err_variety_id': 'variety',
@@ -549,7 +604,7 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
 
   @override
   void dispose() {
-    for (final c in [_sku, _varOther, _quality, _packQty, _price, _stock, _desc, _harvest, _packs, _minQty, ..._attrCtl.values]) {
+    for (final c in [_sku, _what, _varOther, _quality, _packQty, _price, _stock, _desc, _harvest, _packs, _minQty, ..._attrCtl.values]) {
       c.dispose();
     }
     super.dispose();
@@ -887,7 +942,36 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
     }
     final phone = (FirebaseAuth.instance.currentUser?.phoneNumber ?? '').replaceAll('+', '');
     if (phone.isEmpty) return;
-    final picked = await ImagePicker().pickMultiImage(imageQuality: 85);
+    // Эга 2026-12-08: камера ёки галерея.
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(
+            key: const ValueKey('smp_photo_camera'),
+            leading: const Icon(Icons.photo_camera_outlined),
+            title: Text(ctx.tr('tv_publish_camera')),
+            onTap: () => Navigator.pop(ctx, ImageSource.camera),
+          ),
+          ListTile(
+            key: const ValueKey('smp_photo_gallery'),
+            leading: const Icon(Icons.photo_library_outlined),
+            title: Text(ctx.tr('tv_publish_gallery')),
+            onTap: () => Navigator.pop(ctx, ImageSource.gallery),
+          ),
+        ]),
+      ),
+    );
+    if (source == null || !mounted) return;
+    final picker = ImagePicker();
+    final List<XFile> picked;
+    if (source == ImageSource.camera) {
+      final shot = await picker.pickImage(source: ImageSource.camera, imageQuality: 85);
+      picked = shot == null ? const [] : [shot];
+    } else {
+      picked = await picker.pickMultiImage(imageQuality: 85);
+    }
     if (picked.isEmpty || !mounted) return;
     setState(() => _uploading = true);
     try {
@@ -977,6 +1061,139 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
 
   String get _kindLabel => _packKind.isEmpty ? _unitLabel('pack') : context.tr('sm_pack_kind_$_packKind');
 
+  /// Қадам сарлавҳаси: рақамли доира + ном (эга 2026-12-08: 3 қадам).
+  Widget _stepTitle(BuildContext context, int n, String key) {
+    final c = context.ava;
+    return Padding(
+      padding: EdgeInsets.only(top: n == 1 ? 0 : 12, bottom: 8),
+      child: Row(children: [
+        CircleAvatar(
+          radius: 12,
+          backgroundColor: c.brandSoft,
+          child: Text('$n', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: c.brandText)),
+        ),
+        const SizedBox(width: 8),
+        Text(context.tr(key), key: ValueKey('smp_step_$n'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: c.ink)),
+      ]),
+    );
+  }
+
+  /// «Гуруч › Лазер · кг» (нав йўқ — «Гуруч · кг»).
+  String _hitLabel(SmGroup g, SmVarietyRef? v, String lang) {
+    final unit = _unitLabel(g.unit);
+    final name = v == null ? g.name(lang) : '${g.name(lang)} › ${localizedName(v.names, lang, fallback: v.id)}';
+    return unit.isEmpty ? name : '$name · $unit';
+  }
+
+  /// Таклиф танланди: гуруҳ (→ категория, бирлик) ва нав ўзи; навсиз гуруҳ — рўйхат режими (нав тугмалари / «Бошқа нав»).
+  void _pickHit(SmWhatHit h) => setState(() {
+        final changed = h.group.id != _group;
+        _group = h.group.id;
+        _cat = h.group.categoryId;
+        if (changed) _legacyUnit = '';
+        final v = h.variety;
+        _varOtherMode = false;
+        _varId = v?.id ?? '';
+        _varNames = v == null ? {} : {...v.names};
+        _manual = v == null;
+        _fieldErr = {..._fieldErr}
+          ..remove('group')
+          ..remove('variety');
+        FocusManager.instance.primaryFocus?.unfocus();
+      });
+
+  /// Танловни бекор қилиш — қайта қидириш.
+  void _clearPick() => setState(() {
+        _group = '';
+        _cat = '';
+        _varId = '';
+        _varNames = {};
+        _varOtherMode = false;
+        _what.clear();
+      });
+
+  Widget _whatSection(BuildContext context, List<SmGroup> groups, String lang) {
+    final c = context.ava;
+    final err = _errText('group') ?? _errText('variety');
+    if (_group.isNotEmpty && _varId.isNotEmpty) {
+      final g = widget.taxonomy.group(_group);
+      final label = g == null ? _group : _hitLabel(g, (id: _varId, names: _varNames), lang);
+      return Container(
+        key: _k('group'),
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
+        decoration: BoxDecoration(color: c.okSoft, borderRadius: BorderRadius.circular(12), border: Border.all(color: c.ok)),
+        child: Row(children: [
+          Icon(Icons.check_circle_rounded, color: c.ok, size: 22),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(label, key: const ValueKey('smp_what_picked'), style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: c.ink)),
+          ),
+          TextButton(key: const ValueKey('smp_what_change'), onPressed: _clearPick, child: Text(context.tr('smp_what_change'))),
+        ]),
+      );
+    }
+    final q = _what.text.trim();
+    final hits = q.isEmpty ? const <SmWhatHit>[] : smWhatSuggestions(q, groups, widget.usedVarieties);
+    return Column(key: _k('group'), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      TextField(
+        key: const ValueKey('smp_f_what'),
+        controller: _what,
+        onChanged: (_) => setState(() {}),
+        textInputAction: TextInputAction.search,
+        decoration: InputDecoration(
+          hintText: context.tr('smp_what_hint'),
+          prefixIcon: const Icon(Icons.search),
+          border: const OutlineInputBorder(),
+          isDense: true,
+          errorText: err,
+        ),
+      ),
+      if (hits.isNotEmpty)
+        Container(
+          key: const ValueKey('smp_what_hits'),
+          margin: const EdgeInsets.only(top: 6),
+          decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: c.line)),
+          child: Column(children: [
+            for (var i = 0; i < hits.length; i++) ...[
+              if (i > 0) Divider(height: 1, color: c.line),
+              ListTile(
+                key: ValueKey('smp_what_hit_${hits[i].group.id}_${hits[i].variety?.id ?? ''}'),
+                dense: true,
+                leading: Icon(Icons.north_west_rounded, size: 18, color: c.ink3),
+                title: Text(_hitLabel(hits[i].group, hits[i].variety, lang), style: TextStyle(fontSize: 15, color: c.ink)),
+                onTap: () => _pickHit(hits[i]),
+              ),
+            ],
+          ]),
+        )
+      else if (q.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(context.tr('smp_what_none'), key: const ValueKey('smp_what_none'), style: TextStyle(fontSize: 13.5, color: c.ink2)),
+        ),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          key: const ValueKey('smp_what_manual'),
+          onPressed: () => setState(() {
+            _manual = true;
+            // Топилмади — ёзилган ном «Бошқа нав»га ўтади (гуруҳни рўйхатдан танлайди).
+            if (q.isNotEmpty && hits.isEmpty) {
+              final v = smVarietyFromText(q);
+              _varOtherMode = true;
+              _varOther.text = q;
+              _varId = v?.id ?? '';
+              _varNames = v == null ? {} : {...v.names};
+            }
+          }),
+          icon: const Icon(Icons.list_alt_rounded, size: 18),
+          label: Text(context.tr('smp_what_manual')),
+        ),
+      ),
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) {
     final lang = context.contentLang;
@@ -990,7 +1207,14 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
     final groups = [for (final c in cats) if (_cat.isEmpty || c.id == _cat) ...c.groups];
     final pack = _packMode;
     final qtyUnit = pack ? _kindLabel :_unitLabel(_legacyUnit.isNotEmpty ? _legacyUnit : _groupUnit);
+    // Эга 2026-12-08: асосий экранда фақат 3 қадам; «1 бирлик / 1 қадоқ», гуруҳ хусусиятлари, сифат, тавсиф, деҳқон
+    // майдонлари — «Қўшимча (ихтиёрий)» ичида (хато бўлса ўзи очилади).
     final more = [
+      if (_group.isNotEmpty && _packAllowed) _priceFor(context),
+      if (pack)
+        _tf('pack_qty', context.tr('smp_pack_qty').replaceAll('{kind}', _kindLabel).replaceAll('{unit}', _unitLabel(_groupUnit)), _packQty,
+            kb: const TextInputType.numberWithOptions(decimal: true)),
+      ..._attrFields(context, lang),
       _tf('quality', context.tr('smp_f_quality_one'), _quality, maxLength: 30),
       _tf('description', context.tr('smp_f_description'), _desc, maxLines: 3, hint: context.tr('smp_f_description_hint')),
       // Энг кам буюртма — барча ҳамкорларга (эга 2026-12-03 «тузат»: заводлар учун ҳам); ҳосил йили, қадоқлар — деҳқонга.
@@ -1024,6 +1248,15 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Text(_error!, key: const ValueKey('smp_f_error'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
               ),
+            // 1) Расм (камера/галерея) + ихтиёрий видео ≤10 с (эга 2026-12-08: тепада).
+            _stepTitle(context, 1, 'smp_step_photos'),
+            _photos(context),
+            // Маҳсулот видеоси ≤10 с (эга 2026-12-07); байроқ ўчиқ бўлса кўринмайди.
+            SmPartnerOfferVideoTile(productId: _o?.productId ?? ''),
+            // 2) «Бу нима?» — битта қидирув (эга 2026-12-08).
+            _stepTitle(context, 2, 'smp_what_title'),
+            if (!_manual) _whatSection(context, [for (final c in cats) ...c.groups], lang),
+            if (_manual) ...[
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: DropdownButtonFormField<String>(
@@ -1077,13 +1310,18 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
               ),
             ),
             if (_group.isNotEmpty) _varietyPicker(context, lang),
-            _photos(context),
-            // Маҳсулот видеоси ≤10 с (эга 2026-12-07); байроқ ўчиқ бўлса кўринмайди.
-            SmPartnerOfferVideoTile(productId: _o?.productId ?? ''),
-            if (_group.isNotEmpty && _packAllowed) _priceFor(context),
-            if (pack)
-              _tf('pack_qty', context.tr('smp_pack_qty').replaceAll('{kind}', _kindLabel).replaceAll('{unit}', _unitLabel(_groupUnit)), _packQty,
-                  kb: const TextInputType.numberWithOptions(decimal: true)),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                key: const ValueKey('smp_what_back'),
+                onPressed: () => setState(() => _manual = false),
+                icon: const Icon(Icons.search, size: 18),
+                label: Text(context.tr('smp_what_back')),
+              ),
+            ),
+            ],
+            // 3) Нарх + миқдор (бирлик — гуруҳдан).
+            _stepTitle(context, 3, 'smp_step_price'),
             _tf(
                 'price',
                 qtyUnit.isEmpty ? context.tr('smp_f_price') : context.tr('smp_f_price_per').replaceAll('{unit}', qtyUnit),
@@ -1093,7 +1331,17 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
             _tf('stock', qtyUnit.isEmpty ? context.tr('smp_f_stock') : context.tr('smp_f_stock_in').replaceAll('{unit}', qtyUnit),
                 _stock,
                 kb: const TextInputType.numberWithOptions(decimal: true), hint: context.tr('smp_f_stock_hint')),
-            ..._attrFields(context, lang),
+            if (_group.isNotEmpty)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  key: const ValueKey('smp_preview_btn'),
+                  onPressed: _preview,
+                  icon: const Icon(Icons.visibility_outlined),
+                  label: Text(context.tr('smp_preview')),
+                ),
+              ),
+            const Divider(height: 16),
             InkWell(
               key: const ValueKey('smp_more'),
               onTap: () => setState(() => _moreOpen = !_moreOpen),
@@ -1106,16 +1354,6 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
               ),
             ),
             if (_moreOpen) ...more,
-            if (_group.isNotEmpty)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  key: const ValueKey('smp_preview_btn'),
-                  onPressed: _preview,
-                  icon: const Icon(Icons.visibility_outlined),
-                  label: Text(context.tr('smp_preview')),
-                ),
-              ),
               ]),
             ),
           ),
@@ -1123,15 +1361,14 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
         bottomNavigationBar: SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-            child: Row(children: [
-              Expanded(
-                child: OutlinedButton(onPressed: () => Navigator.of(context).pop(false), child: Text(context.tr('smp_cancel'))),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: FilledButton(key: const ValueKey('smp_f_save'), onPressed: _busy ? null : _save, child: Text(context.tr('smp_save'))),
-              ),
-            ]),
+            // Эга 2026-12-08: битта тугма «Жойлаштириш» (бекор — тепадаги ✕).
+            child: FilledButton(
+              key: const ValueKey('smp_f_save'),
+              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+              onPressed: _busy ? null : _save,
+              child: Text(context.tr(_o == null ? 'smp_publish' : 'smp_save'),
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+            ),
           ),
         ),
       ),
@@ -1296,6 +1533,9 @@ class _PartnerHeader extends StatelessWidget {
                 ),
               ]),
             ),
+          // Эга 2026-12-08: оферта кабинетда қайта кўрсатилмайди; янги таҳрир бўлса — кичик, тўсмайдиган эслатма.
+          if (info.newerOfferAvailable)
+            Padding(padding: const EdgeInsets.only(right: 10), child: SmNewerOfferNotice(info: info)),
           if (info.supermarketOpen == false)
             Container(
               margin: const EdgeInsets.only(top: 6, right: 8),

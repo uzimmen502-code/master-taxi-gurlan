@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
 import '../../../core/utils/formatters.dart';
+import '../../tv_market/models/tv_clip.dart' show TvClip;
 import '../../tv_market/screens/product_clip_player_screen.dart' show openProductClip;
 import '../../tv_market/widgets/product_video_badge.dart';
 import '../domain/sm_offer.dart';
@@ -451,6 +452,8 @@ Future<void> smOpenOfferVideo(
   required String groupName,
   required String lang,
   int? qtyMilli,
+  // Аввал ўқилган клип (галереядаги ички плеердан, эга 2026-12-08) — қайта ўқилмайди.
+  TvClip? clip,
 }) async {
   final v = o.video;
   if (v == null) return;
@@ -460,6 +463,7 @@ Future<void> smOpenOfferVideo(
   await openProductClip(
     context,
     clipId: v.clipId,
+    clip: clip,
     title: title,
     priceText: smOfferPrice(context, o),
     actionLabel: canBuy ? context.tr('sm_quick_add') : '',

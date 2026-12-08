@@ -54,7 +54,7 @@ class _ProductClipPlayerScreenState extends State<ProductClipPlayerScreen> with 
   bool _muted = true;
   bool _failed = false;
   bool _paused = false;
-  late final String _url = kIsWeb ? widget.clip.mp4Url : widget.clip.urlForQuality('480p');
+  late final String _url = productClipUrl(widget.clip);
 
   TvPlayerPool get _pool => TvPlayerPool.shared;
 
@@ -67,35 +67,13 @@ class _ProductClipPlayerScreenState extends State<ProductClipPlayerScreen> with 
 
   Future<void> _start() async {
     if (!widget.clip.canStartPlayback || !widget.clip.isPlayable || _url.isEmpty) return;
-    VideoPlayerController? ctrl;
-    try {
-      final override = widget.prepareOverride;
-      if (override != null) {
-        ctrl = await override(_url);
-      } else {
-        _pool.markWanted([_url]);
-        _pool.pauseAllExcept(_url);
-        ctrl = await _pool.prepare(_url, isReady: widget.clip.canStartPlayback);
-      }
-    } catch (e) {
-      debugPrint('[ProductClip] prepare $e');
-      ctrl = null;
-    }
+    // Эга 2026-12-08: галереядаги ички плеер билан битта йўл ([productClipStart]).
+    final ctrl = await productClipStart(widget.clip, muted: _muted, prepareOverride: widget.prepareOverride);
     if (!mounted) return;
-    if (ctrl == null || !ctrl.value.isInitialized) {
+    if (ctrl == null) {
       setState(() => _failed = true);
       return;
     }
-    try {
-      await ctrl.setLooping(true);
-      await _pool.applyOutputVolume(ctrl, muted: _muted);
-      await ctrl.play();
-    } catch (e) {
-      debugPrint('[ProductClip] play $e');
-      if (mounted) setState(() => _failed = true);
-      return;
-    }
-    if (!mounted) return;
     ctrl.addListener(_tick);
     setState(() => _ctrl = ctrl);
   }
@@ -121,18 +99,9 @@ class _ProductClipPlayerScreenState extends State<ProductClipPlayerScreen> with 
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     final c = _ctrl;
-    if (c != null) {
-      c.removeListener(_tick);
-      try {
-        c.pause();
-        c.setVolume(0);
-      } catch (_) {}
-    }
-    if (widget.prepareOverride == null) {
-      // Декодерни шу заҳоти бўшатамиз (хотира: бутун иловада ≤2 плеер).
-      _pool.markWanted(const []);
-      unawaited(_pool.evictUnwanted());
-    }
+    c?.removeListener(_tick);
+    // Декодерни шу заҳоти бўшатамиз (хотира: бутун иловада ≤2 плеер).
+    productClipRelease(c, pooled: widget.prepareOverride == null);
     super.dispose();
   }
 
@@ -284,6 +253,58 @@ class _ProductClipPlayerScreenState extends State<ProductClipPlayerScreen> with 
         ],
       ),
     );
+  }
+}
+
+/// Маҳсулот видеоси URL'и (ягона манба: тўлиқ экран ва галереядаги ички плеер) — вебда MP4, иловада 480p/HLS.
+String productClipUrl(TvClip clip) => kIsWeb ? clip.mp4Url : clip.urlForQuality('480p');
+
+/// Маҳсулот видеосини тайёрлаб ўйнатади (тўлиқ экран ва галерея учун битта йўл): умумий [TvPlayerPool.shared],
+/// айланма, [muted] (сукут — овоз ўчиқ). Ўйнатиб бўлмаса — `null`. [prepareOverride] — тест учун (пулсиз).
+Future<VideoPlayerController?> productClipStart(
+  TvClip clip, {
+  bool muted = true,
+  Future<VideoPlayerController?> Function(String url)? prepareOverride,
+}) async {
+  final url = productClipUrl(clip);
+  if (!clip.canStartPlayback || !clip.isPlayable || url.isEmpty) return null;
+  final pool = TvPlayerPool.shared;
+  VideoPlayerController? ctrl;
+  try {
+    if (prepareOverride != null) {
+      ctrl = await prepareOverride(url);
+    } else {
+      pool.markWanted([url]);
+      pool.pauseAllExcept(url);
+      ctrl = await pool.prepare(url, isReady: clip.canStartPlayback);
+    }
+  } catch (e) {
+    debugPrint('[ProductClip] prepare $e');
+    return null;
+  }
+  if (ctrl == null || !ctrl.value.isInitialized) return null;
+  try {
+    await ctrl.setLooping(true);
+    await pool.applyOutputVolume(ctrl, muted: muted);
+    await ctrl.play();
+  } catch (e) {
+    debugPrint('[ProductClip] play $e');
+    return null;
+  }
+  return ctrl;
+}
+
+/// Плеерни тўхтатиб, декодерни бўшатади (бутун иловада ≤2 плеер). [pooled] `false` — тест плеери (пулга тегмайди).
+void productClipRelease(VideoPlayerController? c, {bool pooled = true}) {
+  if (c != null) {
+    try {
+      c.pause();
+      c.setVolume(0);
+    } catch (_) {}
+  }
+  if (pooled) {
+    TvPlayerPool.shared.markWanted(const []);
+    unawaited(TvPlayerPool.shared.evictUnwanted());
   }
 }
 

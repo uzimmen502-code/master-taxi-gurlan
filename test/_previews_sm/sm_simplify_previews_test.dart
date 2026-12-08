@@ -383,7 +383,7 @@ void main() {
     c.setCatalogForTest(_tx, [o], access: const SmAccess(allowed: true));
     await _shoot(
       t,
-      SmOfferDetailScreen(controller: c, offer: o, openVideo: (_) {}),
+      SmOfferDetailScreen(controller: c, offer: o, openVideo: (_) async {}, videoFetcher: (_) async => null),
       [
         ('h1_detail_photo_then_video', (t) async {
           await t.drag(find.byKey(const ValueKey('sm_detail_photos')), const Offset(-400, 0));

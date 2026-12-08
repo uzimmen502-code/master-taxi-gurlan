@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:video_player/video_player.dart' show VideoPlayerController;
 
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
 import '../../../core/utils/formatters.dart';
 import '../../tv_market/models/product_video.dart' show ProductVideoRef;
+import '../../tv_market/models/tv_clip.dart' show TvClip;
+import '../../tv_market/widgets/product_clip_inline_player.dart';
 import '../domain/sm_offer.dart';
 import '../domain/sm_qty.dart';
 import '../domain/sm_showcase.dart';
@@ -71,11 +74,22 @@ List<SmGalleryItem> smDetailGallery(List<String> photos, ProductVideoRef? video)
 /// 3-қадам (эга 2026-12-01): таклифнинг тўлиқ саҳифаси — расмлар (катталаштириш), нарх, мавжудлик, нарх вақти,
 /// «Маҳсулот ҳақида», тавсиф, тортиш изоҳи, миқдор + «Саватга · сумма».
 class SmOfferDetailScreen extends StatefulWidget {
-  const SmOfferDetailScreen(
-      {super.key, required this.controller, required this.offer, this.closeOnAdd = false, @visibleForTesting this.openVideo});
+  const SmOfferDetailScreen({
+    super.key,
+    required this.controller,
+    required this.offer,
+    this.closeOnAdd = false,
+    @visibleForTesting this.openVideo,
+    @visibleForTesting this.videoFetcher,
+    @visibleForTesting this.videoPrepare,
+  });
 
   /// Тест учун: видео элементи босилганда (сукут — [smOpenOfferVideo], саҳифадаги миқдор билан).
-  final void Function(int qtyMilli)? openVideo;
+  final Future<void> Function(int qtyMilli)? openVideo;
+
+  /// Тест учун: галереядаги ички плеер клипни ўқиши / плеерни тайёрлаши (сукут — `tv_clips` + умумий пул).
+  final Future<TvClip?> Function(String clipId)? videoFetcher;
+  final Future<VideoPlayerController?> Function(String url)? videoPrepare;
 
   final SupermarketController controller;
   final SmOffer offer;
@@ -91,6 +105,12 @@ class SmOfferDetailScreen extends StatefulWidget {
 class _SmOfferDetailScreenState extends State<SmOfferDetailScreen> {
   final _pages = PageController();
   int _page = 0;
+
+  /// Галереядаги видео клипи (ички плеер ўқиганда кешланади — тўлиқ плеер қайта ўқимайди).
+  TvClip? _clip;
+
+  /// Тўлиқ плеер очиқ — ички плеер бўшатилган.
+  bool _videoSuspended = false;
   late int _qty = smQuickAddQty(widget.offer) ?? widget.offer.minOrderMilli;
 
   @override
@@ -139,9 +159,17 @@ class _SmOfferDetailScreenState extends State<SmOfferDetailScreen> {
     final urls = o.imageUrls.isNotEmpty ? o.imageUrls : [if (o.imageUrl.isNotEmpty) o.imageUrl];
     // Эга 2026-12-08: видео — галереянинг 2-элементи (фақат постер; ортиқча юклаш йўқ).
     final items = smDetailGallery(urls, o.video);
-    void openVideo() => widget.openVideo != null
-        ? widget.openVideo!(_qty)
-        : smOpenOfferVideo(context, c, o, groupName: groupName, lang: lang, qtyMilli: _qty);
+    // Тўлиқ плеер очилишидан олдин ички плеер бўшатилади (умумий пул ≤2 плеер), қайтгач — яна ўйнайди.
+    Future<void> openVideo() async {
+      setState(() => _videoSuspended = true);
+      try {
+        await (widget.openVideo != null
+            ? widget.openVideo!(_qty)
+            : smOpenOfferVideo(context, c, o, groupName: groupName, lang: lang, qtyMilli: _qty, clip: _clip));
+      } finally {
+        if (mounted) setState(() => _videoSuspended = false);
+      }
+    }
     // Расм кўргичда — фақат расмлар; галерея индексидан расм индекси.
     int photoIndex(int i) => items.take(i).where((x) => !x.video).length;
     final unit = smOfferUnitLabel(context, o);
@@ -207,8 +235,22 @@ class _SmOfferDetailScreenState extends State<SmOfferDetailScreen> {
                 itemBuilder: (context, i) {
                   if (items.isEmpty) return const SmCoverImage(url: '', cacheWidth: 900);
                   final it = items[i];
-                  // Видео элементи (эга 2026-12-08): фақат постер + ▶ 0:10; варақланганда ҳеч нарса юкланмайди —
-                  // ижро фақат босилганда (шу клип, «＋ Саватга» — саҳифадаги миқдор билан).
+                  // Видео элементи (эга 2026-12-08): саҳифа ЖОРИЙ бўлгандагина ички плеер яратилади ва ўзи ўйнайди
+                  // (олдиндан юклаш йўқ); бошқа саҳифага ўтилса/экран ёпилса — тўхтайди ва бўшайди. Босилса — тўлиқ
+                  // плеер («＋ Саватга» — саҳифадаги миқдор билан).
+                  if (it.video && i == _page && !_videoSuspended) {
+                    return ProductClipInlinePlayer(
+                      key: const ValueKey('sm_detail_video_inline'),
+                      clipId: o.video!.clipId,
+                      posterUrl: it.url,
+                      clip: _clip,
+                      onClip: (clip) => _clip = clip,
+                      onTap: openVideo,
+                      overlay: _PlayMark(label: o.video!.label, big: true),
+                      fetcher: widget.videoFetcher,
+                      prepareOverride: widget.videoPrepare,
+                    );
+                  }
                   if (it.video) {
                     return GestureDetector(
                       key: const ValueKey('sm_detail_video_item'),

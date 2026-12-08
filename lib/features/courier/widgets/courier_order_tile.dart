@@ -27,7 +27,11 @@ class CourierOrderTile extends StatelessWidget {
     required this.onFinalizeRoute,
     this.onReportFailed,
     this.onHandover,
+    this.onVerifyCode,
   });
+
+  /// «Олиб келганда тўлаш» (эга 2026-12-08): ихтиёрий топшириш коди (`courierVerifySmDeliveryCode`).
+  final Future<Map<String, dynamic>> Function(String code)? onVerifyCode;
 
   /// AVA Супермаркет (эга 2026-12-03): олдиндан тўланган буюртмани топшириш — харидор айтган 6 рақамли код билан
   /// (`courierSubmitPayment` + `deliveryCode`). `null` — эски чақирувчи (тўлов варағи).
@@ -87,6 +91,7 @@ class CourierOrderTile extends StatelessWidget {
       builder: (ctx) => CourierPaymentSheet(
         order: order,
         onSubmit: onPayment,
+        onVerifyCode: onVerifyCode,
       ),
     ).whenComplete(() => onFinalizeRoute());
   }

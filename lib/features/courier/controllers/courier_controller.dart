@@ -442,6 +442,18 @@ class CourierController extends ChangeNotifier {
     }
   }
 
+  /// «Олиб келганда тўлаш» (эга 2026-12-08): топшириш кодини ихтиёрий тасдиқлаш. Хато чақирувчига қайтади (варақ
+  /// матнини кўрсатади); муваффақиятда буюртма қайта ўқилади (`smDeliveryCodeVerifiedAt`).
+  Future<Map<String, dynamic>> verifySmDeliveryCode(String orderId, String code) async {
+    final r = await OrderPaymentService.courierVerifySmDeliveryCode(
+      orderId: orderId,
+      courierPhone: _courierPhone,
+      deliveryCode: code,
+    );
+    await _refreshOrder(orderId);
+    return r;
+  }
+
   /// Тўловдан кейин reys индексини олдинга сурish (якунлаш тугмаси ёки тиклаш).
   Future<void> confirmAndAdvance({String? orderId}) async {
     if (_advancingRoute) return;

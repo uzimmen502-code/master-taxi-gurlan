@@ -1,3 +1,4 @@
+import 'package:cloud_functions/cloud_functions.dart' show FirebaseFunctionsException;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -13,13 +14,34 @@ import '../../../services/procurement_prices_service.dart';
 import '../controllers/courier_controller.dart';
 import '../../../core/utils/user_error.dart';
 
+/// `courierVerifySmDeliveryCode` хатоси → lang калити (сервер коди: `details.code` ёки хабар).
+String courierCodeErrorKey(Object e) {
+  var code = '';
+  if (e is FirebaseFunctionsException) {
+    final d = e.details;
+    code = d is Map && d['code'] != null ? '${d['code']}' : (e.message ?? '');
+  } else {
+    code = '$e';
+  }
+  if (code.contains('DELIVERY_CODE_INVALID')) return 'courier_code_err_invalid';
+  if (code.contains('DELIVERY_CODE_LOCKED')) return 'courier_code_err_locked';
+  if (code.contains('DELIVERY_CODE_REQUIRED')) return 'courier_code_err_required';
+  if (code.contains('ARRIVE_FIRST')) return 'courier_code_err_arrive_first';
+  if (code.contains('NOT_ON_DELIVERY_ORDER')) return 'courier_code_err_not_pod';
+  return 'courier_code_err_generic';
+}
+
 /// Курьер «Тўлов» — нақд / карта / кошелёк / маҳсулот(лар).
 class CourierPaymentSheet extends StatefulWidget {
   const CourierPaymentSheet({
     super.key,
     required this.order,
     required this.onSubmit,
+    this.onVerifyCode,
   });
+
+  /// «Олиб келганда тўлаш» (эга 2026-12-08): ихтиёрий топшириш коди тасдиғи; `null` — код қатори йўқ.
+  final Future<Map<String, dynamic>> Function(String code)? onVerifyCode;
 
   final OrderModel order;
   final Future<Map<String, dynamic>> Function(List<Map<String, dynamic>> lines)
@@ -141,6 +163,7 @@ class _CourierPaymentSheetState extends State<CourierPaymentSheet> {
     _cardCtrl.removeListener(_onAmountChanged);
     _cashCtrl.dispose();
     _cardCtrl.dispose();
+    _codeCtrl.dispose();
     _qtyCtrl.dispose();
     _priceCtrl.dispose();
     super.dispose();
@@ -159,6 +182,86 @@ class _CourierPaymentSheetState extends State<CourierPaymentSheet> {
   /// Супермаркет «Олиб келганда тўлаш» (эга 2026-12-08): фақат нақд/карта, сумма = cashDue (сервер
   /// ON_DELIVERY_CASH_CARD_ONLY; ҳамён ва маҳсулот қаторлари йўқ).
   bool get _cashCardOnly => widget.order.payOnDelivery;
+
+  // ── Ихтиёрий топшириш коди (эга 2026-12-08): «Пулни олдим» кодсиз ҳам ишлайди ──
+  final _codeCtrl = TextEditingController();
+  late bool _codeOk = widget.order.smDeliveryCodeVerified;
+  String? _codeErrKey;
+  bool _codeBusy = false;
+
+  bool get _showCode => _cashCardOnly && widget.order.smDeliveryCodeRequired && widget.onVerifyCode != null;
+
+  Future<void> _verifyCode() async {
+    final code = _codeCtrl.text.trim();
+    if (code.isEmpty) {
+      setState(() => _codeErrKey = 'courier_code_err_required');
+      return;
+    }
+    setState(() {
+      _codeBusy = true;
+      _codeErrKey = null;
+    });
+    try {
+      final r = await widget.onVerifyCode!(code);
+      if (!mounted) return;
+      setState(() => _codeOk = r['verified'] == true);
+    } catch (e) {
+      if (mounted) setState(() => _codeErrKey = courierCodeErrorKey(e));
+    } finally {
+      if (mounted) setState(() => _codeBusy = false);
+    }
+  }
+
+  Widget _buildCodeSection() {
+    return Container(
+      key: const ValueKey('courier_pod_code_section'),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.grey.shade50,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.grey.shade300),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(_l('courier_pod_code_title'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+        const SizedBox(height: 4),
+        Text(_l('courier_pod_code_hint'), style: TextStyle(fontSize: 13, color: Colors.grey.shade700)),
+        const SizedBox(height: 8),
+        if (_codeOk)
+          Row(key: const ValueKey('courier_pod_code_ok'), children: [
+            const Icon(Icons.check_circle, color: AppColors.primaryDark),
+            const SizedBox(width: 6),
+            Text(_l('courier_pod_code_ok'), style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.primaryDark)),
+          ])
+        else
+          Row(children: [
+            Expanded(
+              child: TextField(
+                key: const ValueKey('courier_pod_code'),
+                controller: _codeCtrl,
+                keyboardType: TextInputType.number,
+                maxLength: 6,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                decoration: InputDecoration(
+                  labelText: _l('courier_pod_code_label'),
+                  counterText: '',
+                  isDense: true,
+                  border: const OutlineInputBorder(),
+                  errorText: _codeErrKey == null ? null : _l(_codeErrKey!),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            OutlinedButton(
+              key: const ValueKey('courier_pod_verify'),
+              onPressed: _codeBusy ? null : _verifyCode,
+              child: _codeBusy
+                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                  : Text(_l('courier_pod_verify')),
+            ),
+          ]),
+      ]),
+    );
+  }
 
   int get _remainingDue {
     final due = _orderDue - _productLinesSum();
@@ -1136,6 +1239,11 @@ class _CourierPaymentSheetState extends State<CourierPaymentSheet> {
                   style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: Colors.orange.shade900),
                 ),
               ),
+            ],
+            // 1-қадам: ихтиёрий код; 2-қадам: «Пулни олдим» — код бўлса ҳам, бўлмаса ҳам.
+            if (_showCode) ...[
+              const SizedBox(height: 8),
+              _buildCodeSection(),
             ],
             if (walletBanner != null) ...[
               const SizedBox(height: 8),

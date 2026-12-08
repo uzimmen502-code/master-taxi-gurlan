@@ -97,4 +97,19 @@ class OrderPaymentService {
     });
     return Map<String, dynamic>.from(result.data as Map);
   }
+
+  /// AVA Супермаркет «олиб келганда тўлаш» (эга 2026-12-08): топшириш кодини ОЛДИН тасдиқлаш — ИХТИЁРИЙ (харидор
+  /// уйда бўлмаса кодсиз ҳам «Пулни олдим»). → {ok, verified, already?}. Буюртма ёпилмайди, пул ҳаракати йўқ.
+  static Future<Map<String, dynamic>> courierVerifySmDeliveryCode({
+    required String orderId,
+    required String courierPhone,
+    required String deliveryCode,
+  }) async {
+    final result = await _fn.httpsCallable('courierVerifySmDeliveryCode').call({
+      'orderId': orderId,
+      'courierPhone': courierPhone,
+      'deliveryCode': deliveryCode,
+    });
+    return Map<String, dynamic>.from(result.data as Map);
+  }
 }

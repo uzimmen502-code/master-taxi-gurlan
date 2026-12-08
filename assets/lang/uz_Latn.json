@@ -7619,5 +7619,16 @@
   "sm_err_payment_method": "Tölov usulini tanlab bölmadi. Qayta urinib köring.",
   "sm_err_on_delivery_gift": "Sovğa buyurtmasini faqat hamyondan tölaş mumkin.",
   "sm_err_on_delivery_cash_card": "Bu buyurtma faqat naqd yoki karta orqali tölanadi.",
-  "courier_pod_cash_card_only": "Faqat naqd yoki karta — aniq şu summa."
+  "courier_pod_cash_card_only": "Faqat naqd yoki karta — aniq şu summa.",
+  "courier_pod_code_title": "Topşiriş kodi (ixtiyoriy)",
+  "courier_pod_code_hint": "Xaridor uyda bölmasa, kodsiz ham topşirişingiz mumkin.",
+  "courier_pod_code_label": "Xaridor aytgan kod",
+  "courier_pod_verify": "Tekşiriş",
+  "courier_pod_code_ok": "Kod tasdiqlandi",
+  "courier_code_err_invalid": "Kod notöğri. Xaridordan qayta sörang.",
+  "courier_code_err_locked": "Köp marta xato kiritildi. 15 daqiqadan keyin urinib köring yoki kodsiz topşiring.",
+  "courier_code_err_required": "Kodni kiriting.",
+  "courier_code_err_arrive_first": "Avval «Yetib keldim»ni bosing.",
+  "courier_code_err_not_pod": "Bu buyurtmada kod şu yerda tekşirilmaydi.",
+  "courier_code_err_generic": "Kodni tekşirib bölmadi. Qayta urinib köring."
 }

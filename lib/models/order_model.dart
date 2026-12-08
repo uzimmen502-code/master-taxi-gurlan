@@ -215,6 +215,9 @@ class OrderModel {
   /// Топшириш коди талаб қилинади (эга 2026-12-03, сервер `smDeliveryCodeRequired`); эски буюртмада — йўқ.
   final bool smDeliveryCodeRequired;
 
+  /// «Олиб келганда тўлаш»да курьер ихтиёрий кодни тасдиқлаган (сервер `smDeliveryCodeVerifiedAt`, эга 2026-12-08).
+  final bool smDeliveryCodeVerified;
+
   /// Ҳамкор олиш нуқталари сони (эга 2026-12-03: нуқталар `private/sm_pickups`да — харидор кўрмайди).
   final int smPickupCount;
 
@@ -230,6 +233,7 @@ class OrderModel {
     required this.type,
     this.subtype = '',
     this.smDeliveryCodeRequired = false,
+    this.smDeliveryCodeVerified = false,
     this.smPickupCount = 0,
     this.smParts = const [],
     this.smRefundedTotal = 0,
@@ -457,6 +461,7 @@ class OrderModel {
       type: d['type'] ?? 'bread',
       subtype: d['subtype'] is String ? d['subtype'] as String : '',
       smDeliveryCodeRequired: d['smDeliveryCodeRequired'] == true,
+      smDeliveryCodeVerified: d['smDeliveryCodeVerifiedAt'] != null,
       smPickupCount: (d['smPickupCount'] as num?)?.toInt() ?? 0,
       smParts: d['smParts'] is List ? [for (final p in d['smParts'] as List) if (p is Map) Map<String, dynamic>.from(p)] : const [],
       smRefundedTotal: (d['smRefundedTotal'] as num?)?.toInt() ?? 0,

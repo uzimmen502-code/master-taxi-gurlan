@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
 import '../../../core/utils/formatters.dart';
-import '../../tv_market/widgets/product_video_badge.dart';
+import '../../tv_market/models/product_video.dart' show ProductVideoRef;
 import '../domain/sm_offer.dart';
 import '../domain/sm_qty.dart';
 import '../domain/sm_showcase.dart';
@@ -56,10 +56,26 @@ List<({String key, String label, String value})> smOfferAboutRows(
   return rows;
 }
 
+/// Батафсил саҳифа галереяси элементи: расм ёки видео (видеода [url] — постер).
+typedef SmGalleryItem = ({String url, bool video});
+
+/// Галерея тартиби (эга 2026-12-08, соф): биринчи расм, кейин видео, кейин қолган расмлар; расм йўқ — фақат видео
+/// постери; видео йўқ — фақат расмлар (аввалгидек). Видео элементи фақат постер — ижро босилгандагина.
+List<SmGalleryItem> smDetailGallery(List<String> photos, ProductVideoRef? video) {
+  if (video == null) return [for (final u in photos) (url: u, video: false)];
+  final v = (url: video.posterUrl, video: true);
+  if (photos.isEmpty) return [v];
+  return [(url: photos.first, video: false), v, for (final u in photos.skip(1)) (url: u, video: false)];
+}
+
 /// 3-қадам (эга 2026-12-01): таклифнинг тўлиқ саҳифаси — расмлар (катталаштириш), нарх, мавжудлик, нарх вақти,
 /// «Маҳсулот ҳақида», тавсиф, тортиш изоҳи, миқдор + «Саватга · сумма».
 class SmOfferDetailScreen extends StatefulWidget {
-  const SmOfferDetailScreen({super.key, required this.controller, required this.offer, this.closeOnAdd = false});
+  const SmOfferDetailScreen(
+      {super.key, required this.controller, required this.offer, this.closeOnAdd = false, @visibleForTesting this.openVideo});
+
+  /// Тест учун: видео элементи босилганда (сукут — [smOpenOfferVideo], саҳифадаги миқдор билан).
+  final void Function(int qtyMilli)? openVideo;
 
   final SupermarketController controller;
   final SmOffer offer;
@@ -121,6 +137,13 @@ class _SmOfferDetailScreenState extends State<SmOfferDetailScreen> {
     final groupName = group?.name(lang) ?? '';
     final title = o.varietyNames.isNotEmpty ? o.varietyName(lang) : (o.name.isNotEmpty ? o.name : groupName);
     final urls = o.imageUrls.isNotEmpty ? o.imageUrls : [if (o.imageUrl.isNotEmpty) o.imageUrl];
+    // Эга 2026-12-08: видео — галереянинг 2-элементи (фақат постер; ортиқча юклаш йўқ).
+    final items = smDetailGallery(urls, o.video);
+    void openVideo() => widget.openVideo != null
+        ? widget.openVideo!(_qty)
+        : smOpenOfferVideo(context, c, o, groupName: groupName, lang: lang, qtyMilli: _qty);
+    // Расм кўргичда — фақат расмлар; галерея индексидан расм индекси.
+    int photoIndex(int i) => items.take(i).where((x) => !x.video).length;
     final unit = smOfferUnitLabel(context, o);
     final age = smPriceAge(o.priceUpdatedAt, DateTime.now());
     final rows = smOfferAboutRows(context, offer: o, group: group, lang: lang);
@@ -179,14 +202,30 @@ class _SmOfferDetailScreenState extends State<SmOfferDetailScreen> {
               PageView.builder(
                 key: const ValueKey('sm_detail_photos'),
                 controller: _pages,
-                itemCount: urls.isEmpty ? 1 : urls.length,
+                itemCount: items.isEmpty ? 1 : items.length,
                 onPageChanged: (i) => setState(() => _page = i),
-                itemBuilder: (context, i) => GestureDetector(
-                  onTap: urls.isEmpty ? null : () => _openPhoto(urls, i),
-                  child: SmCoverImage(url: urls.isEmpty ? '' : urls[i], cacheWidth: 900),
-                ),
+                itemBuilder: (context, i) {
+                  if (items.isEmpty) return const SmCoverImage(url: '', cacheWidth: 900);
+                  final it = items[i];
+                  // Видео элементи (эга 2026-12-08): фақат постер + ▶ 0:10; варақланганда ҳеч нарса юкланмайди —
+                  // ижро фақат босилганда (шу клип, «＋ Саватга» — саҳифадаги миқдор билан).
+                  if (it.video) {
+                    return GestureDetector(
+                      key: const ValueKey('sm_detail_video_item'),
+                      onTap: openVideo,
+                      child: Stack(fit: StackFit.expand, children: [
+                        SmCoverImage(url: it.url, cacheWidth: 900),
+                        Center(child: _PlayMark(label: o.video!.label, big: true)),
+                      ]),
+                    );
+                  }
+                  return GestureDetector(
+                    onTap: () => _openPhoto(urls, photoIndex(i)),
+                    child: SmCoverImage(url: it.url, cacheWidth: 900),
+                  );
+                },
               ),
-              if (urls.length > 1)
+              if (items.length > 1)
                 Positioned(
                   right: 10,
                   bottom: 10,
@@ -194,30 +233,19 @@ class _SmOfferDetailScreenState extends State<SmOfferDetailScreen> {
                     key: const ValueKey('sm_detail_photo_counter'),
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                     decoration: BoxDecoration(color: t.surface.withValues(alpha: 0.92), borderRadius: BorderRadius.circular(8)),
-                    child: Text('${_page + 1} / ${urls.length}', style: TextStyle(fontSize: 12, color: t.ink2)),
-                  ),
-                ),
-              // Маҳсулот видеоси (эга 2026-12-07): шу клип, «＋ Саватга» — саҳифадаги миқдор билан.
-              if (o.video != null)
-                Positioned(
-                  left: 8,
-                  bottom: 8,
-                  child: ProductVideoBadge(
-                    key: const ValueKey('sm_detail_video'),
-                    seconds: o.video!.seconds,
-                    onTap: () => smOpenOfferVideo(context, c, o, groupName: groupName, lang: lang, qtyMilli: _qty),
+                    child: Text('${_page + 1} / ${items.length}', style: TextStyle(fontSize: 12, color: t.ink2)),
                   ),
                 ),
             ]),
           ),
-          if (urls.length > 1)
+          if (items.length > 1)
             SizedBox(
               height: 60,
               child: ListView(
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
                 children: [
-                  for (var i = 0; i < urls.length; i++)
+                  for (var i = 0; i < items.length; i++)
                     GestureDetector(
                       key: ValueKey('sm_detail_thumb_$i'),
                       onTap: () => _pages.animateToPage(i, duration: const Duration(milliseconds: 250), curve: Curves.easeOut),
@@ -229,7 +257,12 @@ class _SmOfferDetailScreenState extends State<SmOfferDetailScreen> {
                           border: Border.all(color: i == _page ? t.brand : t.line, width: i == _page ? 2 : 1),
                         ),
                         clipBehavior: Clip.antiAlias,
-                        child: SmCoverImage(url: urls[i], cacheWidth: 120),
+                        child: items[i].video
+                            ? Stack(fit: StackFit.expand, children: [
+                                SmCoverImage(url: items[i].url, cacheWidth: 120),
+                                const Center(child: _PlayMark(key: ValueKey('sm_detail_thumb_video'))),
+                              ])
+                            : SmCoverImage(url: items[i].url, cacheWidth: 120),
                       ),
                     ),
                 ],
@@ -314,6 +347,27 @@ class _SmOfferDetailScreenState extends State<SmOfferDetailScreen> {
       ),
     );
   }
+}
+
+/// ▶ белгиси (галереядаги видео элементи): катта — «▶ 0:10», кичик (миниатюра) — фақат ▶.
+class _PlayMark extends StatelessWidget {
+  const _PlayMark({super.key, this.label = '', this.big = false});
+
+  final String label;
+  final bool big;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: EdgeInsets.symmetric(horizontal: big ? 12 : 3, vertical: big ? 7 : 3),
+        decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.55), borderRadius: BorderRadius.circular(big ? 22 : 12)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(Icons.play_arrow_rounded, color: Colors.white, size: big ? 30 : 18),
+          if (big && label.isNotEmpty) ...[
+            const SizedBox(width: 2),
+            Text(label, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700)),
+          ],
+        ]),
+      );
 }
 
 class _Tag extends StatelessWidget {

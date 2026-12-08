@@ -9,7 +9,10 @@ import 'package:ava_gurlan/core/geo/geo_context.dart';
 import 'package:ava_gurlan/core/theme/app_theme.dart';
 import 'package:ava_gurlan/features/admin_web/widgets/product_video_stage_bar.dart' show AdminProductVideoService;
 import 'package:ava_gurlan/features/admin_web/widgets/sm_feed_clips_panel.dart';
+import 'package:ava_gurlan/features/supermarket/domain/sm_access.dart' show SmAccess;
+import 'package:ava_gurlan/features/supermarket/domain/sm_offer.dart' show SmOffer;
 import 'package:ava_gurlan/features/supermarket/screens/sm_checkout_screen.dart';
+import 'package:ava_gurlan/features/supermarket/screens/sm_offer_detail_screen.dart';
 import 'package:ava_gurlan/features/supermarket/supermarket_controller.dart';
 import 'package:ava_gurlan/features/admin_web/screens/supermarket_markup_admin_tab.dart';
 import 'package:ava_gurlan/features/admin_web/services/admin_supermarket_service.dart';
@@ -367,6 +370,26 @@ void main() {
         }, 100000),
       ],
       size: const Size(375, 900),
+    );
+  }, skip: !_enabled);
+
+  testWidgets('H: таклиф саҳифаси — расм, кейин видео (постер ▶ 0:10)', (t) async {
+    final o = SmOffer.fromMap('r1', {
+      'name': 'Гуруч Лазер', 'smGroupId': 'rice', 'smVariety': {'id': 'lazer', 'names': _n('Лазер')}, 'unit': 'kg',
+      'smStatus': 'active', 'stock': 40, 'price': 18000, 'imageUrls': ['https://x/1.jpg', 'https://x/2.jpg', 'https://x/3.jpg'],
+      'video': {'clipId': 'clip1', 'posterUrl': 'https://x/poster.jpg', 'seconds': 10},
+    }, group: _tx.group('rice'));
+    final c = SupermarketController(api: FakeSupermarketApi());
+    c.setCatalogForTest(_tx, [o], access: const SmAccess(allowed: true));
+    await _shoot(
+      t,
+      SmOfferDetailScreen(controller: c, offer: o, openVideo: (_) {}),
+      [
+        ('h1_detail_photo_then_video', (t) async {
+          await t.drag(find.byKey(const ValueKey('sm_detail_photos')), const Offset(-400, 0));
+          await t.pumpAndSettle();
+        }, null),
+      ],
     );
   }, skip: !_enabled);
 

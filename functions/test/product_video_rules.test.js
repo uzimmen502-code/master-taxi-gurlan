@@ -123,6 +123,14 @@ async function main() {
     await assertFails(as(PARTNER).doc('tv_clips/s1').update({ status: 'active' }));
   });
 
+  await check('S11 feedApproval* — эга яратишда ҳам, таҳрирда ҳам ёза олмайди (лентага ўзи чиқмасин)', async () => {
+    for (const [k, v] of [['feedApproval', 'approved'], ['feedApprovalBy', PARTNER], ['feedApprovalReason', ''], ['feedApprovalAt', serverTimestamp()]]) {
+      await assertFails(as(PARTNER).collection('tv_clips').doc(`s11_${k}`).set(clip(PARTNER, { status: 'active', productVideo: true, linkKind: 'sm_offer', linkId: OFFER, [k]: v })));
+      await assertFails(as(PARTNER).doc('tv_clips/smv').update({ [k]: v }));
+      await assertFails(as(PARTNER).doc('tv_clips/old').update({ [k]: v }));
+    }
+  });
+
   // ─── H: оғир ижобий шакл (таом + ҳамкор + ижтимоий розилик + productVideo) — 1000 ифода чегарасидан ошмасин ───
   await check('H1 таом видеоси (restaurant_item) productVideo + socialConsent билан — яратилади', async () => {
     await testEnv.withSecurityRulesDisabled(async (ctx) => {

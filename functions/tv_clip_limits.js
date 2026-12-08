@@ -78,10 +78,26 @@ function tvClipMaxSecondsFor(clip, defaultSeconds) {
   return defaultSeconds;
 }
 
+/**
+ * AVAGram lentasiga ruxsat (ega 2026-12-08): SM hamkor taklifi videosi Supermarketda darhol ko'rinadi, lekin AVAGram
+ * lentasiga (va AVA ijtimoiy sahifalariga) FAQAT admin `feedApproval: 'approved'` qilgach chiqadi. Maydon yo'q — kutilmoqda.
+ * `feedApproval` — faqat server (firestore.rules: klient yoza olmaydi). Boshqa kliplar — o'zgarmaydi (false).
+ */
+const FEED_APPROVALS = Object.freeze(['pending', 'approved', 'rejected']);
+function feedHeld(clip) {
+  return !!clip && clip.linkKind === PRODUCT_LINK_KIND_SM && clip.feedApproval !== 'approved';
+}
+/** Klipning lenta holati (SM taklifi uchun): 'pending' | 'approved' | 'rejected'; boshqalar — null. */
+function feedApprovalOf(clip) {
+  if (!clip || clip.linkKind !== PRODUCT_LINK_KIND_SM) return null;
+  return FEED_APPROVALS.includes(clip.feedApproval) ? clip.feedApproval : 'pending';
+}
+
 module.exports = {
   TV_CLIP_ITEM_MAX_SECONDS, ITEM_LINK_KIND,
   TV_CLIP_REALTY_MAX_SECONDS, REALTY_LINK_KIND,
   TV_CLIP_PRODUCT_MAX_SECONDS, TV_CLIP_PRODUCT_TOLERANCE_MS, PRODUCT_LINK_KIND_SM,
+  FEED_APPROVALS, feedHeld, feedApprovalOf,
   isProductVideoClip, productVideoSecondsOk,
   tvClipMaxSecondsFor,
 };

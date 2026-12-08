@@ -362,6 +362,75 @@ function attachProductVideo(exportsObj, deps) {
     return { ok: true };
   });
 
+  // ── AVAGram lentasiga ruxsat (ega 2026-12-08): SM taklifi videosi Supermarketda darhol, lentaga — admin ruxsati bilan ──
+  const FEED_SCAN_PAGE = 100;
+  const FEED_SCAN_MAX = 300;
+  const tsMs = (v) => (v && typeof v.toMillis === 'function' ? v.toMillis() : null);
+
+  /**
+   * { state?: 'pending'|'approved'|'rejected' (default pending), cursor? } → { clips:[…], nextCursor }.
+   * `linkKind == 'sm_offer'` bo'yicha id tartibida (bitta tenglik filtri — yangi indeks yo'q), bir chaqiruvda ≤ 300 hujjat.
+   */
+  exportsObj.adminListSmFeedClips = functions.https.onCall(async (data, context) => {
+    await requireAdmin(context);
+    const state = limits.FEED_APPROVALS.includes(data && data.state) ? data.state : 'pending';
+    let last = typeof (data && data.cursor) === 'string' && DOC_ID_RE.test(data.cursor) ? data.cursor : null;
+    const clips = [];
+    let scanned = 0;
+    let more = true;
+    while (more && scanned < FEED_SCAN_MAX && clips.length < 50) {
+      let q = db.collection(CLIPS).where('linkKind', '==', limits.PRODUCT_LINK_KIND_SM)
+        .orderBy(admin.firestore.FieldPath.documentId()).limit(FEED_SCAN_PAGE);
+      if (last) q = q.startAfter(last);
+      const snap = await q.get();
+      more = snap.size === FEED_SCAN_PAGE;
+      for (const d of snap.docs) {
+        scanned += 1;
+        last = d.id;
+        const c = d.data() || {};
+        if (c.status !== 'active' || limits.feedApprovalOf(c) !== state) continue;
+        clips.push({
+          clipId: d.id, title: String(c.title || ''), ownerName: String(c.ownerName || ''), productId: String(c.linkId || ''),
+          posterUrl: String(c.posterUrl || ''), videoUrl: String(c.videoUrl || ''), hlsUrl: String(c.hlsUrl || ''),
+          districtId: String(c.districtId || ''), createdAtMs: tsMs(c.createdAt), feedApproval: limits.feedApprovalOf(c),
+          feedApprovalReason: String(c.feedApprovalReason || ''),
+        });
+      }
+    }
+    return { ok: true, clips, nextCursor: more && last ? last : null };
+  });
+
+  /**
+   * { clipId, decision: 'approve'|'reject', reason? } — faqat SM taklifi videosi; idempotent (bir xil holat — changed:false,
+   * audit yo'q); har o'zgarish — admin_audit. Mahsulot belgisi / Supermarketda ko'rinish bunga bog'liq EMAS.
+   */
+  exportsObj.adminSetTvClipFeedApproval = functions.https.onCall(async (data, context) => {
+    const actor = String(await requireAdmin(context));
+    const clipId = String((data && data.clipId) || '').trim();
+    const decision = data && data.decision;
+    const reason = String((data && data.reason) || '').trim().slice(0, 300);
+    if (!DOC_ID_RE.test(clipId) || !['approve', 'reject'].includes(decision)) throw fail('invalid-argument', 'INVALID_REQUEST');
+    const next = decision === 'approve' ? 'approved' : 'rejected';
+    const ref = db.collection(CLIPS).doc(clipId);
+    const out = await db.runTransaction(async (t) => {
+      const s = await t.get(ref);
+      if (!s.exists) throw fail('not-found', 'CLIP_NOT_FOUND');
+      const c = s.data() || {};
+      if (c.linkKind !== limits.PRODUCT_LINK_KIND_SM) throw fail('failed-precondition', 'CLIP_NOT_SM_OFFER');
+      const prev = limits.feedApprovalOf(c);
+      if (c.feedApproval === next) return { changed: false, prev };
+      t.update(ref, {
+        feedApproval: next, feedApprovalReason: next === 'rejected' ? reason : '', feedApprovalBy: actor, feedApprovalAt: FV.serverTimestamp(),
+      });
+      t.create(db.collection(ADMIN_AUDIT).doc(), {
+        kind: 'tv_clip_feed_approval', actor, target: `${CLIPS}/${clipId}`, before: prev, after: next, reason, at: FV.serverTimestamp(),
+      });
+      return { changed: true, prev };
+    });
+    console.log(JSON.stringify({ module: MODULE, action: 'adminSetTvClipFeedApproval', clipId, result: 'ok', feedApproval: next, changed: out.changed }));
+    return { ok: true, changed: out.changed, feedApproval: next };
+  });
+
   // Ulgurji/Xitoy mahsuloti o'chirilsa (egasi — klientdan qattiq o'chirish, yoki admin) — mahsulot videolari ham.
   exportsObj.onWholesaleProductDeleted = functions.runWith(fnCaps.trigger()).firestore
     .document('wholesale_products/{id}')

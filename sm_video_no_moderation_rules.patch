@@ -1,8 +1,8 @@
 diff --git a/firestore.rules b/firestore.rules
-index 2b727ae1..9bf36026 100644
+index 2b727ae1..188c9056 100644
 --- a/firestore.rules
 +++ b/firestore.rules
-@@ -4894,6 +4894,13 @@ service cloud.firestore {
+@@ -4894,6 +4894,19 @@ service cloud.firestore {
        return !('productVideo' in d) || d.productVideo == true;
      }
  
@@ -13,10 +13,16 @@ index 2b727ae1..9bf36026 100644
 +      return d.get('linkKind', '') == 'sm_offer' && d.get('productVideo', false) == true;
 +    }
 +
++    // AVAGram лентасига рухсат (эга 2026-12-08): фақат сервер (`adminSetTvClipFeedApproval`) ёзади — эга/клиент
++    // яратишда ҳам, таҳрирда ҳам ёза олмайди (ўзи «approved» қилиб лентага чиқмасин).
++    function tvClipFeedApprovalKeys() {
++      return ['feedApproval', 'feedApprovalReason', 'feedApprovalBy', 'feedApprovalAt'];
++    }
++
      // Супермаркет ҳамкор таклифи видеоси (`linkKind == 'sm_offer'`, `linkId` = `platform_products` id `ps_…`):
      // фақат маҳсулот видеоси сифатида ва фақат ШУ таклифнинг ҳамкори (`private/partner.sellerId` = токен телефони);
      // ўчирилган таклифга эмас. Бегона таклифга ёки ўйлаб топилган id'га боғлаб бўлмайди.
-@@ -4941,7 +4948,7 @@ service cloud.firestore {
+@@ -4941,7 +4954,7 @@ service cloud.firestore {
                        request.resource.data.ownerPhone)
                    && (request.resource.data.status == 'pending'
                        || (request.resource.data.status == 'active'
@@ -25,3 +31,20 @@ index 2b727ae1..9bf36026 100644
                    // Видео устидаги «жойланган сана» (эга, 2026-11-02) — фақат
                    // сервер вақти. Ilova 2026-08-15'dan beri serverTimestamp() yozadi.
                    && request.resource.data.createdAt == request.time
+@@ -4953,6 +4966,7 @@ service cloud.firestore {
+                   && tvClipSocialConsentOk(request.resource.data)
+                   && tvClipOwnMediaOk(request.resource.data)
+                   && !request.resource.data.keys().hasAny(tvClipServerMediaKeys())
++                  && !request.resource.data.keys().hasAny(tvClipFeedApprovalKeys())
+                   && tvClipSellerChannelCreateOk(request.resource.data)
+                   && tvClipRestaurantLinkOk(request.resource.data)
+                   && tvClipRealtyLinkOk(request.resource.data)
+@@ -4978,7 +4992,7 @@ service cloud.firestore {
+                            'socialConsentVersion', 'socialNoticeVersion', 'activatedAt'])
+               && !request.resource.data.diff(resource.data).affectedKeys()
+                   .hasAny(tvClipServerMediaKeys().concat(['likeCount', 'viewCount',
+-                           'commentCount', 'playbackStats']))
++                           'commentCount', 'playbackStats']).concat(tvClipFeedApprovalKeys()))
+               && (!request.resource.data.diff(resource.data).affectedKeys()
+                       .hasAny(['videoUrl', 'posterUrl'])
+                   || tvClipOwnMediaOk(request.resource.data)))

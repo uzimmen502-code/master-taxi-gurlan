@@ -15938,7 +15938,8 @@ exports.buildTvFeedJson = fnCaps.schedule(functions
     const byDistrict = new Map();
     snap.forEach((doc) => {
       const raw = doc.data() || {};
-      if (!tvFeed.isFeedPlayable(raw)) return;
+      // SM taklifi videosi — admin lentaga ruxsat bermaguncha yo'q (ega 2026-12-08, tv_feed.isFeedEligible).
+      if (!tvFeed.isFeedEligible(raw)) return;
       const district = String(raw.districtId || '').trim();
       if (!district) return;
       const d = tvClipStats.withMergedCounts(raw, statsById.get(doc.id));

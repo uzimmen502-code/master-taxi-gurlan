@@ -257,6 +257,46 @@ async function main() {
     await assert.rejects(call('adminGetProductVideoConfig', {}, SELLER));
   });
 
+  // ─── F. AVAGram лентасига рухсат (эга 2026-12-08) ───
+  await seed('public');
+  const tvFeed = require('../tv_feed');
+  await check('F1 SM видео active: маҳсулотда белги (Супермаркет), лентада ЙЎҚ; рўйхатда pending', async () => {
+    await db.doc('tv_clips/sf1').set(readyClip({ linkKind: 'sm_offer', linkId: OFFER, title: 'Гуруч' }));
+    assert.strictEqual(await quiet(() => svc.syncForClip('sf1')), 'set');
+    assert.strictEqual((await get(`platform_products/${OFFER}`)).video.clipId, 'sf1');
+    assert.strictEqual(tvFeed.isFeedEligible(await get('tv_clips/sf1')), false);
+    const l = await call('adminListSmFeedClips', {}, ADMIN);
+    assert.deepStrictEqual([l.clips.map((c) => c.clipId), l.clips[0].feedApproval, l.clips[0].productId, l.nextCursor], [['sf1'], 'pending', OFFER, null]);
+  });
+  await check('F2 ҳуқуқ/текширув: сотувчи — рад; нотўғри қарор — INVALID_REQUEST; SM эмас клип — CLIP_NOT_SM_OFFER; йўқ — CLIP_NOT_FOUND', async () => {
+    await assert.rejects(call('adminSetTvClipFeedApproval', { clipId: 'sf1', decision: 'approve' }, SELLER), (e) => e.code === 'permission-denied');
+    await assert.rejects(call('adminListSmFeedClips', {}, SELLER), (e) => e.code === 'permission-denied');
+    await expectCode(call('adminSetTvClipFeedApproval', { clipId: 'sf1', decision: 'ok' }, ADMIN), 'INVALID_REQUEST');
+    await db.doc('tv_clips/plain').set(readyClip({ shopItemId: 'I1' }));
+    await expectCode(call('adminSetTvClipFeedApproval', { clipId: 'plain', decision: 'approve' }, ADMIN), 'CLIP_NOT_SM_OFFER');
+    await expectCode(call('adminSetTvClipFeedApproval', { clipId: 'nope', decision: 'approve' }, ADMIN), 'CLIP_NOT_FOUND');
+    assert.strictEqual(tvFeed.isFeedEligible(await get('tv_clips/plain')), true, 'бошқа клип — аввалгидек лентада');
+  });
+  await check('F3 админ тасдиқлайди → лентада; қайта — changed:false, аудит 1 та; маҳсулот белгиси ўзгармайди', async () => {
+    const r = await quiet(() => call('adminSetTvClipFeedApproval', { clipId: 'sf1', decision: 'approve' }, ADMIN));
+    assert.deepStrictEqual([r.changed, r.feedApproval], [true, 'approved']);
+    assert.strictEqual(tvFeed.isFeedEligible(await get('tv_clips/sf1')), true);
+    const again = await quiet(() => call('adminSetTvClipFeedApproval', { clipId: 'sf1', decision: 'approve' }, ADMIN));
+    assert.strictEqual(again.changed, false);
+    const au = (await db.collection('admin_audit').where('kind', '==', 'tv_clip_feed_approval').get()).docs.map((d) => d.data());
+    assert.deepStrictEqual(au.map((x) => [x.actor, x.before, x.after]), [[ADMIN, 'pending', 'approved']]);
+    assert.strictEqual((await get(`platform_products/${OFFER}`)).video.clipId, 'sf1');
+    assert.deepStrictEqual((await call('adminListSmFeedClips', { state: 'approved' }, ADMIN)).clips.map((c) => c.clipId), ['sf1']);
+  });
+  await check('F4 рад этилса — лентада йўқ, маҳсулотда видео қолади; сабаб сақланади', async () => {
+    await quiet(() => call('adminSetTvClipFeedApproval', { clipId: 'sf1', decision: 'reject', reason: 'Сифат паст' }, ADMIN));
+    const c = await get('tv_clips/sf1');
+    assert.deepStrictEqual([c.feedApproval, c.feedApprovalReason, tvFeed.isFeedEligible(c)], ['rejected', 'Сифат паст', false]);
+    assert.strictEqual(await quiet(() => svc.syncForClip('sf1')), 'same', 'белги ўзгармайди');
+    assert.strictEqual((await get(`platform_products/${OFFER}`)).video.clipId, 'sf1');
+    assert.strictEqual((await call('adminListSmFeedClips', {}, ADMIN)).clips.length, 0);
+  });
+
   const failed = results.filter((r) => !r).length;
   console.log(`\n${results.length - failed}/${results.length} passed`);
   process.exit(failed ? 1 : 0);

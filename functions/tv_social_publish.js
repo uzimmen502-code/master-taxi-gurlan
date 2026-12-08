@@ -469,6 +469,8 @@ function attachTvSocialPublish(exports, deps) {
       if (!snap.exists) return { skip: 'missing' };
       const d = snap.data() || {};
       if (d.status !== 'active') return { skip: 'not_active' };
+      // Эга 2026-12-08: СМ таклиф видеоси AVA саҳифаларига ҳам фақат админ лентага рухсат бергач.
+      if (require('./tv_clip_limits').feedHeld(d)) return { skip: 'feed_pending' };
       const nets = requestedNetworks(d);
       if (!nets.length) return { skip: 'no_networks' };
       const pending = force
@@ -614,7 +616,9 @@ function attachTvSocialPublish(exports, deps) {
         const retryAfter = Number(after.socialRetryAt || 0);
         const retryBefore = Number(before.socialRetryAt || 0);
         const retryBump = retryAfter !== retryBefore && retryAfter > 0;
-        if (!becameActive && !retryBump) return null;
+        // Эга 2026-12-08: СМ таклиф видеоси админ лентага рухсат берганда (фаол бўлса) — ижтимоий жойлаш шу ерда.
+        const feedApproved = after.feedApproval === 'approved' && before.feedApproval !== 'approved';
+        if (!becameActive && !retryBump && !feedApproved) return null;
         try {
           return await publishClipSocial(context.params.clipId, { force: retryBump });
         } catch (e) {

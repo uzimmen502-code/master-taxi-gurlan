@@ -154,6 +154,16 @@ function isFeedPlayable(clip) {
 }
 
 /**
+ * Лентага тушадими (эга 2026-12-08): ўйналадиган ВА СМ таклиф видеоси бўлса — админ лентага рухсат берган
+ * (`feedApproval == 'approved'`, `tv_clip_limits.feedHeld`). Бошқа клиплар — аввалгидек.
+ * @param {object} clip клип маълумоти.
+ * @return {boolean}
+ */
+function isFeedEligible(clip) {
+  return isFeedPlayable(clip) && !require('./tv_clip_limits').feedHeld(clip);
+}
+
+/**
  * Клипларни саҳифаларга бўлади.
  * @param {Array} clips тартибланган клиплар (JSON шаклида).
  * @param {object} meta `{districtId, tab, builtAtMs}`.
@@ -190,6 +200,7 @@ module.exports = {
   clipToFeedJson,
   clipMatchesTab,
   isFeedPlayable,
+  isFeedEligible,
   buildFeedPages,
   clipsForFeedTab,
 };

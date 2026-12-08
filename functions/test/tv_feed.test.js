@@ -15,6 +15,7 @@ const {
   clipToFeedJson,
   clipMatchesTab,
   isFeedPlayable,
+  isFeedEligible,
   buildFeedPages,
   clipsForFeedTab,
 } = require('../tv_feed');
@@ -59,6 +60,16 @@ function testPlayable() {
   check('processing — chiqadi (muqova ko‘rinadi)',
       isFeedPlayable({processingStatus: 'processing'}));
   check('maydon yo‘q (eski klip) — chiqadi', isFeedPlayable({}));
+  // Ega 2026-12-08: SM taklifi videosi lentaga faqat admin ruxsati bilan.
+  const sm = (extra) => ({processingStatus: 'ready', linkKind: 'sm_offer', productVideo: true, ...extra});
+  check('SM video feedApproval yo‘q — lentada yo‘q', !isFeedEligible(sm({})));
+  check('SM video pending/rejected — lentada yo‘q',
+      !isFeedEligible(sm({feedApproval: 'pending'})) && !isFeedEligible(sm({feedApproval: 'rejected'})));
+  check('SM video approved — lentada', isFeedEligible(sm({feedApproval: 'approved'})));
+  check('SM video approved, lekin error — yo‘q', !isFeedEligible(sm({feedApproval: 'approved', processingStatus: 'error'})));
+  check('boshqa kliplar (oddiy, do‘kon mahsulot videosi) — o‘zgarmadi',
+      isFeedEligible({processingStatus: 'ready'}) && isFeedEligible({productVideo: true, shopItemId: 'I1'}) &&
+      isFeedEligible({linkKind: 'restaurant', feedApproval: 'rejected'}));
 }
 
 function testLean() {

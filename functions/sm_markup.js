@@ -17,8 +17,8 @@ const MARKUP_DOC = Object.freeze(['settings', 'sm_markup']);
 // калити (smPartnerKey, sha256 бўлаги; таклифда бор — буюртмада қўшимча ўқиш йўқ), телефон эмас.
 const LEVELS = Object.freeze(['products', 'sellers', 'groups', 'categories']);
 const LEVEL_NAME = Object.freeze({ products: 'product', sellers: 'seller', groups: 'group', categories: 'category' });
-// PROPOSED (эга тасдиқлаши керак): юқори чегара 100 % — хато киритишдан ҳимоя (воситачилик ҳақида 50 %).
-const MARKUP_MAX_BPS = 10000;
+// Юқори чегара 1000 % (эга 2026-12-08, CONFIRMED; аввал PROPOSED 100 %) — хато киритишдан ҳимоя.
+const MARKUP_MAX_BPS = 100000;
 // PROPOSED: ҳужжат ҳажми (1 MB) учун чегаралар.
 const ENTRIES_MAX = Object.freeze({ products: 10000, sellers: 5000, groups: 2000, categories: 500 });
 const CHANGES_MAX = 200; // битта чақирувда (ҳар бирига битта admin_audit ёзуви, транзакция ≤ 500 ёзиш)
@@ -50,7 +50,7 @@ function resolveMarkup(cfg, { productId, sellerKey, groupId, categoryId }) {
 
 /**
  * Якуний харидор нархи (бутун): bps ≤ 0 — ҳамкор нархи; акс ҳолда ceil(p × (10000 + bps) / 10000 / 100) × 100.
- * Бутун арифметика: p ≤ 999 999 999, bps ≤ 10000 → кўпайтма < 2^53.
+ * Бутун арифметика: p ≤ 999 999 999, bps ≤ 100000 → кўпайтма ≤ 1.1e14 < 2^53.
  */
 function finalPriceOf(partnerPrice, bps) {
   if (!Number.isInteger(partnerPrice) || partnerPrice <= 0) return partnerPrice;

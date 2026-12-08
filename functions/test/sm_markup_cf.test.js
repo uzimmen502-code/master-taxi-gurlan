@@ -85,7 +85,7 @@ async function main() {
     assert.strictEqual((await get(`platform_products/${pa}`)).smBuyerPrice, 10050);
     const g = await call('adminGetSmMarkup', {}, ADMIN);
     const row = g.products.find((r) => r.productId === pa);
-    assert.deepStrictEqual([g.markup.version, g.maxBps, row.partnerPrice, row.markupBps, row.markupLevel, row.finalPrice, row.stale], [0, 10000, 10050, 0, 'none', 10050, false]);
+    assert.deepStrictEqual([g.markup.version, g.maxBps, row.partnerPrice, row.markupBps, row.markupLevel, row.finalPrice, row.stale], [0, 100000, 10050, 0, 'none', 10050, false]);
     // Ном майдонлари (эга 2026-12-07: ҳар қатор номли): ном — таклиф номи (id эмас), нав номлари ва қадоқ белгиси қайтади.
     assert.ok(row.name && row.name !== pa, 'row.name');
     assert.ok(row.varietyNames && typeof row.varietyNames === 'object' && typeof row.packLabel === 'string');
@@ -103,7 +103,7 @@ async function main() {
   await check('X3 текширув: номаълум гуруҳ/маҳсулот, 100 % дан ортиқ, каср, версия йўқ — рад', async () => {
     await expectCode(call('adminSetSmMarkup', { expectedVersion: 0, changes: [{ level: 'groups', id: 'nope_group', bps: 100 }] }, ADMIN), 'MARKUP_INVALID');
     await expectCode(call('adminSetSmMarkup', { expectedVersion: 0, changes: [{ level: 'products', id: 'ps_unknown_123', bps: 100 }] }, ADMIN), 'MARKUP_INVALID');
-    await expectCode(call('adminSetSmMarkup', { expectedVersion: 0, changes: [{ level: 'groups', id: 'potato', bps: 10001 }] }, ADMIN), 'MARKUP_INVALID');
+    await expectCode(call('adminSetSmMarkup', { expectedVersion: 0, changes: [{ level: 'groups', id: 'potato', bps: 100001 }] }, ADMIN), 'MARKUP_INVALID'); // > 1000 % (эга 2026-12-08)
     await expectCode(call('adminSetSmMarkup', { expectedVersion: 0, changes: [{ level: 'groups', id: 'potato', bps: 15.5 }] }, ADMIN), 'MARKUP_INVALID');
     await expectCode(call('adminSetSmMarkup', { changes: [{ level: 'groups', id: 'potato', bps: 100 }] }, ADMIN), 'EXPECTED_VERSION_INVALID');
   });
@@ -221,11 +221,16 @@ async function main() {
     assert.deepStrictEqual(snap.lines.map((l) => [l.markupLevel, l.markupBps, l.partnerPrice, l.finalPrice]).sort(), [['product', 300, 10050, 10400], ['seller', 800, 10000, 10800]].sort());
     const pl = await get(`orders/${o.orderId}/private/partner_lines`);
     assert.deepStrictEqual(pl.lines.map((l) => l.partnerPrice).sort(), [10000, 10050], 'ҳамкорга ҳамкор нархи');
+    // Экран қатори: sellerKey (ҳамкор калити) + markupLevel/markupBps.
+    const rows = (await call('adminGetSmMarkup', {}, ADMIN)).products;
+    const rb = rows.find((r) => r.productId === pb);
+    assert.deepStrictEqual([rb.sellerKey, rb.markupLevel, rb.markupBps], [(await get(`platform_products/${pb}`)).smPartnerKey, 'seller', 800]);
+    assert.strictEqual(rb.sellerKey.length, 16);
   });
 
   await check('X14 сотувчи устамасини олиб ташлаш (null) → гуруҳ/категорияга қайтади; текширув: номаълум сотувчи, нотўғри фоиз/uid — рад; ҳуқуқ', async () => {
     await expectCode(call('adminSetSmMarkup', { level: 'seller', sellerUid: '998999999999', pct: 5, expectedVersion: 7 }, ADMIN), 'PARTNER_NOT_FOUND');
-    for (const bad of [{ pct: 100.01 }, { pct: -1 }, { pct: '5' }, { pct: 0.001 }, {}]) {
+    for (const bad of [{ pct: 1000.01 }, { pct: 1001 }, { pct: -1 }, { pct: '5' }, { pct: 0.001 }, {}]) {
       await expectCode(call('adminSetSmMarkup', { level: 'seller', sellerUid: P2, expectedVersion: 7, ...bad }, ADMIN), 'MARKUP_INVALID');
     }
     await expectCode(call('adminSetSmMarkup', { level: 'seller', sellerUid: 'abc', pct: 5, expectedVersion: 7 }, ADMIN), 'MARKUP_INVALID');
@@ -235,6 +240,10 @@ async function main() {
     assert.deepStrictEqual([s.version, s.changed], [8, 1]);
     assert.deepStrictEqual([(await get(`platform_products/${pa}`)).smBuyerPrice, (await get(`platform_products/${pb}`)).smBuyerPrice], [10400, 13000], 'маҳсулот 3 % қолди; сабзи — категория 30 %');
     await call('adminSetSmMarkup', { level: 'seller', sellerUid: P2, pct: 12.5, expectedVersion: 8 }, ADMIN);
+    // Чегара 1000 % (эга 2026-12-08): рухсат; сабзи 10 000 × 11 = 110 000.
+    const big = await call('adminSetSmMarkup', { level: 'seller', sellerUid: P2, pct: 1000, expectedVersion: 9 }, ADMIN);
+    assert.deepStrictEqual([big.version, (await get(`platform_products/${pb}`)).smBuyerPrice], [10, 110000]);
+    await call('adminSetSmMarkup', { level: 'seller', sellerUid: P2, pct: 12.5, expectedVersion: 10 }, ADMIN);
   });
 
   await check('X15 «Сотувчилар»: рўйхат (телефон охирги 4, СТИР/тўлиқ телефон ЙЎҚ, сонлар, устама %), детал — тўлиқ + аудит; ҳуқуқ', async () => {
@@ -243,6 +252,7 @@ async function main() {
     const r = l.sellers[0];
     assert.deepStrictEqual([r.uid, r.name, r.legalForm, r.districtId, r.phoneLast4, r.productsCount, r.ordersCount, r.status, r.markupPct],
       [P2, 'Олтин Шоли ф/х', 'farm', 'gurlan', P2.slice(-4), 2, 2, 'active', 12.5]);
+    assert.strictEqual(r.sellerKey, (await get(`platform_products/${pa}`)).smPartnerKey, 'sellerKey = маҳсулот қатори sellerKey');
     const s = JSON.stringify(l);
     assert.strictEqual(s.split(P2).length - 1, 1, 'тўлиқ телефон фақат uid сифатида');
     assert.ok(!s.includes('305123456'), 'СТИР рўйхатда йўқ');

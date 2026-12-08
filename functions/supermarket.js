@@ -3848,6 +3848,8 @@ function attachSupermarket(exportsObj, deps) {
         productId: d.id, name: String(x.name || '').trim(), varietyNames: x.smVariety && typeof x.smVariety.names === 'object' ? x.smVariety.names : {},
         packLabel: String(x.packLabel || '').trim(), groupId: String(x.smGroupId || ''), categoryId: String(x.smCategoryId || ''),
         unit: UNITS.includes(x.unit) ? x.unit : 'piece', weighed: x.weighed === true, smStatus: String(x.smStatus || ''), partner: !!x.smPartnerKey,
+        // Эга 2026-12-08: «Сотувчилар» таби билан боғлаш — ҳамкор калити (телефон эмас; adminListSmSellers.sellerKey).
+        sellerKey: String(x.smPartnerKey || ''),
         partnerPrice: x.price, markupBps: m.bps, markupLevel: m.level, markupAmount: m.finalPrice - x.price, finalPrice: m.finalPrice,
         // Сақланган кўрсатиш нархи ҳисобланганидан фарқ қилса — «қайта ҳисоблаш» керак (фан-аут ярим қолган).
         stale: (Number.isInteger(x.smBuyerPrice) ? x.smBuyerPrice : x.price) !== m.finalPrice,
@@ -3971,7 +3973,7 @@ function attachSupermarket(exportsObj, deps) {
   function smSellerRow(id, x, cfg, counts) {
     const bps = cfg.sellers[partnerKeyOf(id)];
     return {
-      uid: id, name: String(x.companyName || x.ownerName || '').trim(), legalForm: String(x.legalStatus || ''), districtId: String(x.districtId || ''),
+      uid: id, sellerKey: partnerKeyOf(id), name: String(x.companyName || x.ownerName || '').trim(), legalForm: String(x.legalStatus || ''), districtId: String(x.districtId || ''),
       phoneLast4: phoneLast4Of(id, x), productsCount: counts.productsCount, ordersCount: counts.ordersCount,
       status: String(x.status || 'active'), markupPct: Number.isInteger(bps) ? bps / 100 : null,
     };

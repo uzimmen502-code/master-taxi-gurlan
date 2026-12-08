@@ -28,12 +28,14 @@ check('M2 0 % / йўқ — ҳамкор нархи ЎЗГАРМАЙДИ (яхл�
   assert.strictEqual(mk.finalPriceOf(12.5, 1500), 12.5);
 });
 
-check('M3 чегара: 100 % (MARKUP_MAX_BPS = 10000) — рухсат, 10001 — рад; манфий/каср — рад', () => {
-  assert.strictEqual(mk.MARKUP_MAX_BPS, 10000);
-  assert.strictEqual(mk.finalPriceOf(999999999, 10000), 2000000000, 'энг катта нарх × 2 — бутун, хавфсиз');
+check('M3 чегара: 1000 % (MARKUP_MAX_BPS = 100000, эга 2026-12-08) — рухсат, 100001 — рад; манфий/каср — рад', () => {
+  assert.strictEqual(mk.MARKUP_MAX_BPS, 100000);
+  assert.strictEqual(mk.finalPriceOf(999999999, 100000), 10999999989 + 11, 'энг катта нарх × 11 — бутун, хавфсиз (100 гача юқорига)');
+  assert.strictEqual(mk.finalPriceOf(10050, 100000), 110600, '10 050 × 11 = 110 550 → 110 600');
   const known = { products: new Set(['p1']), groups: ['g1'], categories: ['c1'] };
-  assert.ok(mk.validateChanges([{ level: 'groups', id: 'g1', bps: 10000 }], known).ok);
-  for (const bps of [10001, -1, 12.5, '100']) assert.ok(!mk.validateChanges([{ level: 'groups', id: 'g1', bps }], known).ok, String(bps));
+  assert.ok(mk.validateChanges([{ level: 'groups', id: 'g1', bps: 100000 }], known).ok);
+  assert.ok(mk.validateChanges([{ level: 'groups', id: 'g1', bps: 10001 }], known).ok, '100.01 % — энди рухсат');
+  for (const bps of [100001, -1, 12.5, '100']) assert.ok(!mk.validateChanges([{ level: 'groups', id: 'g1', bps }], known).ok, String(bps));
 });
 
 check('M4 текширув: номаълум id / даража / калит, такрор, бўш, 200 дан кўп — рад; null — олиб ташлаш', () => {
@@ -67,9 +69,10 @@ check('M5b сотувчи даражаси (эга 2026-12-08): маҳсулот
   assert.deepStrictEqual(mk.validateChanges([{ level: 'sellers', id: 'k2', bps: 800 }], known).errors, ['KEY_UNKNOWN sellers.k2']);
 });
 
-check('M5c фоиз → bps: 12.5 → 1250, 0 → 0, 100 → 10000, null → null; 100.01 / манфий / 0.001 / сатр → undefined', () => {
-  assert.deepStrictEqual([mk.pctToBps(12.5), mk.pctToBps(0), mk.pctToBps(100), mk.pctToBps(0.01), mk.pctToBps(null), mk.pctToBps(8.07)], [1250, 0, 10000, 1, null, 807]);
-  for (const bad of [100.01, -1, 0.001, '10', undefined, NaN, Infinity]) assert.strictEqual(mk.pctToBps(bad), undefined, String(bad));
+check('M5c фоиз → bps: 12.5 → 1250, 0 → 0, 1000 → 100000, null → null; 1000.01 / 1001 / манфий / 0.001 / сатр → undefined', () => {
+  assert.deepStrictEqual([mk.pctToBps(12.5), mk.pctToBps(0), mk.pctToBps(1000), mk.pctToBps(100.01), mk.pctToBps(0.01), mk.pctToBps(null), mk.pctToBps(8.07)],
+    [1250, 0, 100000, 10001, 1, null, 807]);
+  for (const bad of [1000.01, 1001, -1, -0.01, 0.001, '10', undefined, NaN, Infinity]) assert.strictEqual(mk.pctToBps(bad), undefined, String(bad));
 });
 
 check('M5 устуворлик: маҳсулот > гуруҳ > категория > йўқ (0)', () => {
@@ -81,7 +84,7 @@ check('M5 устуворлик: маҳсулот > гуруҳ > категори
   assert.deepStrictEqual(mk.resolveMarkup(mk.markupOf({ products: { p1: 0 }, groups: { g1: 1000 } }), { productId: 'p1', groupId: 'g1' }),
     { bps: 0, level: 'product' }, 'маҳсулотга аниқ 0 % — гуруҳникини бекор қилади');
   assert.strictEqual(mk.markupOf(null).version, 0);
-  assert.deepStrictEqual(mk.markupOf({ groups: { g1: 99999, g2: -5, g3: 200 } }).groups, { g3: 200 }, 'бузуқ қийматлар ташланади');
+  assert.deepStrictEqual(mk.markupOf({ groups: { g1: 100001, g2: -5, g3: 200 } }).groups, { g3: 200 }, 'бузуқ қийматлар ташланади');
 });
 
 check('M6 applyChanges: фақат ўзгарганлар diff, бир хил қайта юбориш — diff йўқ (идемпотент), чегара', () => {

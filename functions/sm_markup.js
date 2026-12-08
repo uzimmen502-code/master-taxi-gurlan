@@ -13,12 +13,14 @@
  */
 
 const MARKUP_DOC = Object.freeze(['settings', 'sm_markup']);
-const LEVELS = Object.freeze(['products', 'groups', 'categories']);
-const LEVEL_NAME = Object.freeze({ products: 'product', groups: 'group', categories: 'category' });
+// Сотувчи даражаси (эга 2026-12-08, CONFIRMED): маҳсулот > СОТУВЧИ > гуруҳ > категория. `sellers` калити — ҳамкор
+// калити (smPartnerKey, sha256 бўлаги; таклифда бор — буюртмада қўшимча ўқиш йўқ), телефон эмас.
+const LEVELS = Object.freeze(['products', 'sellers', 'groups', 'categories']);
+const LEVEL_NAME = Object.freeze({ products: 'product', sellers: 'seller', groups: 'group', categories: 'category' });
 // PROPOSED (эга тасдиқлаши керак): юқори чегара 100 % — хато киритишдан ҳимоя (воситачилик ҳақида 50 %).
 const MARKUP_MAX_BPS = 10000;
 // PROPOSED: ҳужжат ҳажми (1 MB) учун чегаралар.
-const ENTRIES_MAX = Object.freeze({ products: 10000, groups: 2000, categories: 500 });
+const ENTRIES_MAX = Object.freeze({ products: 10000, sellers: 5000, groups: 2000, categories: 500 });
 const CHANGES_MAX = 200; // битта чақирувда (ҳар бирига битта admin_audit ёзуви, транзакция ≤ 500 ёзиш)
 const KEY_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const ROUND_TO = 100; // сўм — фақат юқорига (эга)
@@ -37,10 +39,10 @@ function markupOf(doc) {
   return out;
 }
 
-/** Маҳсулот учун устама: маҳсулот > гуруҳ > категория; йўқ → {bps:0, level:'none'}. */
-function resolveMarkup(cfg, { productId, groupId, categoryId }) {
+/** Маҳсулот учун устама: маҳсулот > сотувчи > гуруҳ > категория; йўқ → {bps:0, level:'none'}. */
+function resolveMarkup(cfg, { productId, sellerKey, groupId, categoryId }) {
   const c = cfg || {};
-  for (const [lvl, id] of [['products', productId], ['groups', groupId], ['categories', categoryId]]) {
+  for (const [lvl, id] of [['products', productId], ['sellers', sellerKey], ['groups', groupId], ['categories', categoryId]]) {
     if (id && c[lvl] && bpsOk(c[lvl][id])) return { bps: c[lvl][id], level: LEVEL_NAME[lvl] };
   }
   return { bps: 0, level: 'none' };
@@ -60,7 +62,7 @@ function finalPriceOf(partnerPrice, bps) {
 /** Таклиф учун якуний нарх (созлама + ҳужжат). */
 function buyerPriceFor(cfg, productId, d) {
   const x = d || {};
-  const m = resolveMarkup(cfg, { productId, groupId: x.smGroupId, categoryId: x.smCategoryId });
+  const m = resolveMarkup(cfg, { productId, sellerKey: x.smPartnerKey, groupId: x.smGroupId, categoryId: x.smCategoryId });
   return { ...m, finalPrice: finalPriceOf(x.price, m.bps) };
 }
 
@@ -71,8 +73,8 @@ function buyerPriceFor(cfg, productId, d) {
  */
 function applyMarkupToOffer(cfg, productId, d) {
   if (!d || !Number.isInteger(d.price) || d.price <= 0) return d;
-  const m = resolveMarkup(cfg, { productId, groupId: d.smGroupId, categoryId: d.smCategoryId });
-  const out = { ...d, price: finalPriceOf(d.price, m.bps), _partnerPrice: d.price, _markup: m };
+  const m = resolveMarkup(cfg, { productId, sellerKey: d.smPartnerKey, groupId: d.smGroupId, categoryId: d.smCategoryId });
+  const out ={ ...d, price: finalPriceOf(d.price, m.bps), _partnerPrice: d.price, _markup: m };
   if (Number.isInteger(d.smPrevPrice) && d.smPrevPrice > 0) {
     out._partnerPrevPrice = d.smPrevPrice;
     out.smPrevPrice = finalPriceOf(d.smPrevPrice, m.bps);
@@ -113,6 +115,18 @@ function validateChanges(changes, known = {}) {
   return { ok: errors.length === 0, errors };
 }
 
+/**
+ * Админ экранидаги фоиз (сон, ≤ 2 каср, масалан 12.5) → bps (бутун); null → null (олиб ташлаш); нотўғри → undefined.
+ * Пул эмас — фоиз; сақлаш доим бутун bps.
+ */
+function pctToBps(pct) {
+  if (pct === null) return null;
+  if (typeof pct !== 'number' || !Number.isFinite(pct)) return undefined;
+  const bps = Math.round(pct * 100);
+  if (Math.abs(pct * 100 - bps) > 1e-6 || !bpsOk(bps)) return undefined;
+  return bps;
+}
+
 /** Ўзгаришларни қўллаш (соф). → { next (тоза созлама, версиясиз), diffs: [{level,id,before,after}] (фақат ўзгарганлари) }. */
 function applyChanges(cur, changes) {
   const next = {};
@@ -132,5 +146,5 @@ function applyChanges(cur, changes) {
 
 module.exports = {
   MARKUP_DOC, LEVELS, LEVEL_NAME, MARKUP_MAX_BPS, ENTRIES_MAX, CHANGES_MAX, ROUND_TO,
-  bpsOk, markupOf, resolveMarkup, finalPriceOf, buyerPriceFor, applyMarkupToOffer, markupLineOf, validateChanges, applyChanges,
+  bpsOk, pctToBps, markupOf, resolveMarkup, finalPriceOf, buyerPriceFor, applyMarkupToOffer, markupLineOf, validateChanges, applyChanges,
 };

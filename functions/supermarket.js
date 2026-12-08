@@ -1617,7 +1617,7 @@ function attachSupermarket(exportsObj, deps) {
     // «AVA устамаси» (эга 2026-12-07): харидор нархи шу транзакцияда (созлама шу ерда ўқилган) — ҳамкор нархи ўзгарса
     // дарҳол қайта ҳисобланади. Устама фоизи/суммаси таклифга ЁЗИЛМАЙДИ (ҳамкор кўрмасин) — фақат якуний нарх.
     patch.smBuyerPrice = smMarkup.buyerPriceFor(smMarkup.markupOf(markupSnap.exists ? markupSnap.data() : null), productId,
-      { price: offer.price, smGroupId: group.id, smCategoryId: category.id }).finalPrice;
+      { price: offer.price, smGroupId: group.id, smCategoryId: category.id, smPartnerKey: partner ? partner.key : (cur && cur.smPartnerKey) || null }).finalPrice;
     if (offer.description != null) patch.description = offer.description;
     // Қадоқ тури: қадоқсиз — йўқ; юборилмаса (админ/импорт) — жорийси қолади.
     if (offer.packQty == null) patch.packKind = null;
@@ -3807,7 +3807,7 @@ function attachSupermarket(exportsObj, deps) {
     } else {
       const ids = [...new Set(scope.productIds || [])];
       for (let i = 0; i < ids.length; i += 100) add(await db.getAll(...ids.slice(i, i + 100).map((id) => db.collection(PRODUCTS).doc(id))));
-      for (const [field, list] of [['smGroupId', scope.groupIds || []], ['smCategoryId', scope.categoryIds || []]]) {
+      for (const [field, list] of [['smGroupId', scope.groupIds || []], ['smCategoryId', scope.categoryIds || []], ['smPartnerKey', scope.sellerKeys || []]]) {
         const u = [...new Set(list)];
         for (let i = 0; i < u.length; i += 30) add((await db.collection(PRODUCTS).where(field, 'in', u.slice(i, i + 30)).get()).docs);
       }
@@ -3869,7 +3869,19 @@ function attachSupermarket(exportsObj, deps) {
     const actor = await requireAdmin(context);
     const expectedVersion = data ? data.expectedVersion : undefined;
     if (!Number.isInteger(expectedVersion) || expectedVersion < 0) throw fail('invalid-argument', 'EXPECTED_VERSION_INVALID');
-    const changes = data && data.changes;
+    let changes = data && data.changes;
+    // Сотувчи устамаси (эга 2026-12-08): { level:'seller', sellerUid, pct|null, expectedVersion } — битта ўзгаришга
+    // айлантирилади (калит — ҳамкор калити, сервер ҳисоблайди). Ҳамкор мавжуд бўлиши шарт.
+    let sellerUid = null;
+    const knownSellers = new Set();
+    if (data && data.level === 'seller') {
+      sellerUid = String(data.sellerUid || '').trim();
+      const bps = smMarkup.pctToBps(data.pct);
+      if (!/^\d{9,12}$/.test(sellerUid) || bps === undefined) throw fail('invalid-argument', 'MARKUP_INVALID', { errors: [!/^\d{9,12}$/.test(sellerUid) ? 'SELLER_INVALID' : 'MARKUP_INVALID seller'] });
+      if (!(await db.collection(PARTNERS).doc(sellerUid).get()).exists) throw fail('not-found', 'PARTNER_NOT_FOUND');
+      knownSellers.add(partnerKeyOf(sellerUid));
+      changes = [{ level: 'sellers', id: partnerKeyOf(sellerUid), bps }];
+    }
     const taxSnap = await db.collection(TAXONOMY_DOC[0]).doc(TAXONOMY_DOC[1]).get();
     const tax = taxSnap.exists ? (taxSnap.data() || {}) : {};
     const cats = Array.isArray(tax.categories) ? tax.categories : [];
@@ -3882,6 +3894,7 @@ function attachSupermarket(exportsObj, deps) {
     }
     const v = smMarkup.validateChanges(changes, {
       products: knownProducts,
+      sellers: knownSellers,
       categories: cats.map((c) => String(c.id)),
       groups: cats.flatMap((c) => (Array.isArray(c.groups) ? c.groups : []).map((g) => String(g.id))),
     });
@@ -3902,7 +3915,7 @@ function attachSupermarket(exportsObj, deps) {
         for (const df of diffs) {
           t.set(db.collection(ADMIN_AUDIT).doc(), {
             kind: 'sm_markup_set', actor, target: smMarkup.MARKUP_DOC.join('/'), level: smMarkup.LEVEL_NAME[df.level], id: df.id,
-            beforeBps: df.before, afterBps: df.after, version, at: ts(),
+            beforeBps: df.before, afterBps: df.after, version, at: ts(), ...(df.level === 'sellers' && sellerUid ? { sellerUid } : {}),
           });
         }
         return { version, changed: diffs.length, diffs };
@@ -3915,7 +3928,7 @@ function attachSupermarket(exportsObj, deps) {
     if (out.changed) {
       const pick = (lvl) => out.diffs.filter((d) => d.level === lvl).map((d) => d.id);
       try {
-        recompute = await recomputeBuyerPrices({ productIds: pick('products'), groupIds: pick('groups'), categoryIds: pick('categories') });
+        recompute = await recomputeBuyerPrices({ productIds: pick('products'), groupIds: pick('groups'), categoryIds: pick('categories'), sellerKeys: pick('sellers') });
       } catch (e) {
         log({ action: 'adminSetSmMarkup', result: 'partial', errorCode: 'BUYER_PRICE_RECOMPUTE_FAILED', userId: actor, version: out.version });
       }
@@ -3936,6 +3949,84 @@ function attachSupermarket(exportsObj, deps) {
     }
     log({ action: 'adminRecomputeSmBuyerPrices', result: 'ok', userId: actor, ...r, duration: Date.now() - started });
     return { ok: true, ...r };
+  });
+
+  // ── «Сотувчилар» таби (эга 2026-12-08): сотувчи устамаси учун рўйхат; телефон — фақат охирги 4 рақам ──
+  // Нархи: саҳифа 50 ҳамкор (+ қидирувда ≤ 500 ҳужжат кўрилади) + ҳар ҳамкорга 3 та count() агрегация (маҳсулот, ўчирилган
+  // маҳсулот, буюртма; ҳар бири ≥ 1 ўқиш, 1000 индекс ёзувига 1) — ҳужжатлар ўқилмайди, янги индекс керак эмас.
+  const SM_SELLERS_PAGE = 50;
+  const SM_SELLERS_SCAN_MAX = 500;
+  const SELLER_UID_RE = /^\d{9,12}$/;
+  const phoneLast4Of = (id, x) => String((x && x.phone) || id || '').replace(/\D/g, '').slice(-4);
+  /** Маҳсулотлар (ўчирилганлари чиқарилган) ва буюртмалар сони — фақат агрегация (тенглик филтрлари бир майдонли индексларда). */
+  async function smSellerCounts(id) {
+    const key = partnerKeyOf(id);
+    const [all, deleted, orders] = await Promise.all([
+      db.collection(PRODUCTS).where('smPartnerKey', '==', key).count().get(),
+      db.collection(PRODUCTS).where('smPartnerKey', '==', key).where('smDeleted', '==', true).count().get(),
+      db.collection(ORDERS).where('smPartnerKeys', 'array-contains', key).count().get(),
+    ]);
+    return { productsCount: Math.max(0, all.data().count - deleted.data().count), ordersCount: orders.data().count };
+  }
+  function smSellerRow(id, x, cfg, counts) {
+    const bps = cfg.sellers[partnerKeyOf(id)];
+    return {
+      uid: id, name: String(x.companyName || x.ownerName || '').trim(), legalForm: String(x.legalStatus || ''), districtId: String(x.districtId || ''),
+      phoneLast4: phoneLast4Of(id, x), productsCount: counts.productsCount, ordersCount: counts.ordersCount,
+      status: String(x.status || 'active'), markupPct: Number.isInteger(bps) ? bps / 100 : null,
+    };
+  }
+
+  /** Админ: { cursor?, query? } → { sellers:[…], nextCursor } — ҳамкор id тартибида, саҳифа 50. */
+  exportsObj.adminListSmSellers = functions.https.onCall(async (data, context) => {
+    const started = Date.now();
+    const actor = await requireAdmin(context);
+    const cursor = typeof (data && data.cursor) === 'string' && SELLER_UID_RE.test(data.cursor) ? data.cursor : null;
+    const query = typeof (data && data.query) === 'string' ? data.query.trim().toLowerCase().slice(0, 60) : '';
+    const matches = (id, x) => !query || [x.companyName, x.ownerName, x.districtId, phoneLast4Of(id, x)]
+      .some((v) => String(v || '').toLowerCase().includes(query));
+    const picked = [];
+    let last = cursor;
+    let scanned = 0;
+    let more = true;
+    while (picked.length < SM_SELLERS_PAGE && more && scanned < SM_SELLERS_SCAN_MAX) {
+      let q = db.collection(PARTNERS).orderBy(admin.firestore.FieldPath.documentId()).limit(query ? 100 : SM_SELLERS_PAGE - picked.length);
+      if (last) q = q.startAfter(last);
+      const snap = await q.get();
+      more = snap.size === (query ? 100 : SM_SELLERS_PAGE - picked.length);
+      for (const d of snap.docs) {
+        scanned += 1;
+        last = d.id;
+        if (matches(d.id, d.data() || {})) picked.push(d);
+        if (picked.length >= SM_SELLERS_PAGE) { more = true; break; }
+      }
+    }
+    const mSnap = await markupRefOf().get();
+    const cfg = smMarkup.markupOf(mSnap.exists ? mSnap.data() : null);
+    const counts = await Promise.all(picked.map((d) => smSellerCounts(d.id)));
+    const sellers = picked.map((d, i) => smSellerRow(d.id, d.data() || {}, cfg, counts[i]));
+    log({ action: 'adminListSmSellers', result: 'ok', userId: actor, count: sellers.length, scanned, duration: Date.now() - started });
+    return { ok: true, sellers, nextCursor: more && last ? last : null, markupVersion: cfg.version };
+  });
+
+  /** Админ: { uid } → битта сотувчи + тўлиқ телефон ва СТИР (40-банд: фақат шу ерда; ҳар кўриш — admin_audit). */
+  exportsObj.adminGetSmSeller = functions.https.onCall(async (data, context) => {
+    const actor = await requireAdmin(context);
+    const uid = String((data && data.uid) || '').trim();
+    if (!SELLER_UID_RE.test(uid)) throw fail('invalid-argument', 'INVALID_REQUEST');
+    const [pSnap, mSnap] = await Promise.all([db.collection(PARTNERS).doc(uid).get(), markupRefOf().get()]);
+    if (!pSnap.exists) throw fail('not-found', 'PARTNER_NOT_FOUND');
+    const x = pSnap.data() || {};
+    const cfg = smMarkup.markupOf(mSnap.exists ? mSnap.data() : null);
+    const row = smSellerRow(uid, x, cfg, await smSellerCounts(uid));
+    await db.collection(ADMIN_AUDIT).add({ kind: 'sm_seller_pii_viewed', actor, target: `${PARTNERS}/${uid}`, at: ts() });
+    log({ action: 'adminGetSmSeller', result: 'ok', userId: actor });
+    return {
+      ok: true, ...row, phone: String(x.phone || uid), stir: String(x.stir || ''), ownerName: String(x.ownerName || ''),
+      regionId: String(x.regionId || ''), address: String(x.address || ''), statusReason: String(x.statusReason || ''),
+      newerOfferAvailable: smPartners.newerOfferAvailable(x), offerAcceptedVersion: (x.acceptance && x.acceptance.offerVersion) || '',
+      markupVersion: cfg.version,
+    };
   });
 
   // ── Хизмат ҳудудлари (эга 2026-12-03): ҳудуд — бутун вилоят; қўшни вилоят тумани яқинроқ вилоят марказига бириктирилади ──

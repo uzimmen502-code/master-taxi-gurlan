@@ -197,6 +197,71 @@ async function main() {
     assert.ok(au.some((x) => x.id === pa && x.beforeBps === 500 && x.afterBps === null));
   });
 
+  // ── Сотувчи устамаси (эга 2026-12-08): маҳсулот > сотувчи > гуруҳ > категория ──
+  await check('X12 сотувчига 8 % (pct): версия 5, иккала таклиф қайта (10 050 → 10 900, 10 000 → 10 800); аудит 1 қатор + sellerUid; ҳамкор жавобида йўқ', async () => {
+    const s = await call('adminSetSmMarkup', { level: 'seller', sellerUid: P2, pct: 8, expectedVersion: 4 }, ADMIN);
+    assert.deepStrictEqual([s.version, s.changed, s.recompute.updated, s.recomputeFailed], [5, 1, 2, false]);
+    assert.deepStrictEqual([(await get(`platform_products/${pa}`)).smBuyerPrice, (await get(`platform_products/${pb}`)).smBuyerPrice], [10900, 10800]);
+    const au = (await audits('sm_markup_set')).filter((x) => x.version === 5);
+    assert.deepStrictEqual(au.map((x) => [x.level, x.beforeBps, x.afterBps, x.sellerUid, x.id.length]), [['seller', null, 800, P2, 16]]);
+    const s2 = JSON.stringify(await call('partnerListSupermarketOffers', {}, P2)) + JSON.stringify(await call('partnerGetSmRegistration', {}, P2));
+    for (const bad of ['markup', 'smBuyerPrice', '10900', '"800"']) assert.ok(!s2.includes(bad), `partner: ${bad}`);
+    // Идемпотент: бир хил қайта юбориш — changed 0, аудит қўшилмайди.
+    const again = await call('adminSetSmMarkup', { level: 'seller', sellerUid: P2, pct: 8, expectedVersion: 5 }, ADMIN);
+    assert.deepStrictEqual([again.version, again.changed], [5, 0]);
+  });
+
+  await check('X13 устуворлик матрицаси: гуруҳ 15 % < сотувчи 8 %; маҳсулот 3 % > сотувчи; буюртма нусхасида level seller/product', async () => {
+    await call('adminSetSmMarkup', { expectedVersion: 5, changes: [{ level: 'groups', id: 'potato', bps: 1500 }, { level: 'categories', id: potatoCat, bps: 3000 }] }, ADMIN);
+    assert.deepStrictEqual([(await get(`platform_products/${pa}`)).smBuyerPrice, (await get(`platform_products/${pb}`)).smBuyerPrice], [10900, 10800], 'сотувчи гуруҳ/категориядан устун');
+    await call('adminSetSmMarkup', { expectedVersion: 6, changes: [{ level: 'products', id: pa, bps: 300 }] }, ADMIN);
+    assert.strictEqual((await get(`platform_products/${pa}`)).smBuyerPrice, 10400, 'маҳсулот 3 %: 10 351.5 → 10 400');
+    const o = await call('placeSupermarketOrder', order('req-mk-sel001', [{ productId: pa, qty: 1, seenPrice: 10400 }, { productId: pb, qty: 1, seenPrice: 10800 }]), BUYER);
+    const snap = await get(`orders/${o.orderId}/private/sm_markup`);
+    assert.deepStrictEqual(snap.lines.map((l) => [l.markupLevel, l.markupBps, l.partnerPrice, l.finalPrice]).sort(), [['product', 300, 10050, 10400], ['seller', 800, 10000, 10800]].sort());
+    const pl = await get(`orders/${o.orderId}/private/partner_lines`);
+    assert.deepStrictEqual(pl.lines.map((l) => l.partnerPrice).sort(), [10000, 10050], 'ҳамкорга ҳамкор нархи');
+  });
+
+  await check('X14 сотувчи устамасини олиб ташлаш (null) → гуруҳ/категорияга қайтади; текширув: номаълум сотувчи, нотўғри фоиз/uid — рад; ҳуқуқ', async () => {
+    await expectCode(call('adminSetSmMarkup', { level: 'seller', sellerUid: '998999999999', pct: 5, expectedVersion: 7 }, ADMIN), 'PARTNER_NOT_FOUND');
+    for (const bad of [{ pct: 100.01 }, { pct: -1 }, { pct: '5' }, { pct: 0.001 }, {}]) {
+      await expectCode(call('adminSetSmMarkup', { level: 'seller', sellerUid: P2, expectedVersion: 7, ...bad }, ADMIN), 'MARKUP_INVALID');
+    }
+    await expectCode(call('adminSetSmMarkup', { level: 'seller', sellerUid: 'abc', pct: 5, expectedVersion: 7 }, ADMIN), 'MARKUP_INVALID');
+    await expectCode(call('adminSetSmMarkup', { level: 'seller', sellerUid: P2, pct: 5, expectedVersion: 6 }, ADMIN), 'SETTINGS_VERSION_CONFLICT');
+    for (const who of [P2, DISP, BUYER]) await denied(call('adminSetSmMarkup', { level: 'seller', sellerUid: P2, pct: 50, expectedVersion: 7 }, who));
+    const s = await call('adminSetSmMarkup', { level: 'seller', sellerUid: P2, pct: null, expectedVersion: 7 }, ADMIN);
+    assert.deepStrictEqual([s.version, s.changed], [8, 1]);
+    assert.deepStrictEqual([(await get(`platform_products/${pa}`)).smBuyerPrice, (await get(`platform_products/${pb}`)).smBuyerPrice], [10400, 13000], 'маҳсулот 3 % қолди; сабзи — категория 30 %');
+    await call('adminSetSmMarkup', { level: 'seller', sellerUid: P2, pct: 12.5, expectedVersion: 8 }, ADMIN);
+  });
+
+  await check('X15 «Сотувчилар»: рўйхат (телефон охирги 4, СТИР/тўлиқ телефон ЙЎҚ, сонлар, устама %), детал — тўлиқ + аудит; ҳуқуқ', async () => {
+    const l = await call('adminListSmSellers', {}, ADMIN);
+    assert.deepStrictEqual([l.sellers.length, l.nextCursor], [1, null]);
+    const r = l.sellers[0];
+    assert.deepStrictEqual([r.uid, r.name, r.legalForm, r.districtId, r.phoneLast4, r.productsCount, r.ordersCount, r.status, r.markupPct],
+      [P2, 'Олтин Шоли ф/х', 'farm', 'gurlan', P2.slice(-4), 2, 2, 'active', 12.5]);
+    const s = JSON.stringify(l);
+    assert.strictEqual(s.split(P2).length - 1, 1, 'тўлиқ телефон фақат uid сифатида');
+    assert.ok(!s.includes('305123456'), 'СТИР рўйхатда йўқ');
+    assert.strictEqual((await call('adminListSmSellers', { query: 'олтин' }, ADMIN)).sellers.length, 1);
+    assert.strictEqual((await call('adminListSmSellers', { query: 'йўқ-ном' }, ADMIN)).sellers.length, 0);
+    assert.strictEqual((await call('adminListSmSellers', { cursor: P2 }, ADMIN)).sellers.length, 0, 'курсордан кейин — бўш');
+    // Ўчирилган маҳсулот сонга кирмайди.
+    await db.doc(`platform_products/${pb}`).update({ smDeleted: true });
+    const d = await call('adminGetSmSeller', { uid: P2 }, ADMIN);
+    assert.deepStrictEqual([d.phone, d.stir, d.productsCount, d.markupPct, d.newerOfferAvailable], [P2, '305123456', 1, 12.5, false]);
+    await db.doc(`platform_products/${pb}`).update({ smDeleted: false });
+    assert.strictEqual((await audits('sm_seller_pii_viewed')).length, 1);
+    await expectCode(call('adminGetSmSeller', { uid: '998999999999' }, ADMIN), 'PARTNER_NOT_FOUND');
+    for (const who of [P2, DISP, BUYER]) {
+      await denied(call('adminListSmSellers', {}, who));
+      await denied(call('adminGetSmSeller', { uid: P2 }, who));
+    }
+  });
+
   const failed = results.filter((x) => !x).length;
   console.log(`\n${results.length - failed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

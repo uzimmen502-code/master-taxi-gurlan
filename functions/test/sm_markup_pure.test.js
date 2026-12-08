@@ -47,6 +47,31 @@ check('M4 текширув: номаълум id / даража / калит, т�
   assert.ok(mk.validateChanges([{ level: 'categories', id: 'c1', bps: null }], known).ok);
 });
 
+check('M5b сотувчи даражаси (эга 2026-12-08): маҳсулот > сотувчи > гуруҳ > категория; калит — smPartnerKey', () => {
+  const cfg = mk.markupOf({ products: { p1: 500 }, sellers: { k1: 800 }, groups: { g1: 1000 }, categories: { c1: 1500 } });
+  const r = (productId, sellerKey, groupId, categoryId) => mk.resolveMarkup(cfg, { productId, sellerKey, groupId, categoryId });
+  assert.deepStrictEqual(r('p1', 'k1', 'g1', 'c1'), { bps: 500, level: 'product' }, 'маҳсулот сотувчидан устун');
+  assert.deepStrictEqual(r('p2', 'k1', 'g1', 'c1'), { bps: 800, level: 'seller' }, 'сотувчи гуруҳдан устун');
+  assert.deepStrictEqual(r('p2', 'k1', 'g2', 'c2'), { bps: 800, level: 'seller' }, 'сотувчи категориядан устун');
+  assert.deepStrictEqual(r('p2', 'k2', 'g1', 'c1'), { bps: 1000, level: 'group' }, 'бошқа сотувчи — гуруҳ');
+  assert.deepStrictEqual(r('p2', null, 'g2', 'c1'), { bps: 1500, level: 'category' }, 'AVA (ҳамкорсиз) таклифи — сотувчи даражаси йўқ');
+  assert.deepStrictEqual(mk.resolveMarkup(mk.markupOf({ sellers: { k1: 0 }, groups: { g1: 1000 } }), { productId: 'p9', sellerKey: 'k1', groupId: 'g1' }),
+    { bps: 0, level: 'seller' }, 'сотувчига аниқ 0 % — гуруҳникини бекор қилади');
+  assert.deepStrictEqual(mk.buyerPriceFor(cfg, 'p2', { price: 10050, smPartnerKey: 'k1', smGroupId: 'g1', smCategoryId: 'c1' }),
+    { bps: 800, level: 'seller', finalPrice: 10900 }, '10 050 × 1.08 = 10 854 → 10 900 (юқорига)');
+  const o = mk.applyMarkupToOffer(cfg, 'p2', { price: 10000, smPartnerKey: 'k1', smGroupId: 'g1' });
+  assert.deepStrictEqual([o.price, o._partnerPrice, o._markup.level], [10800, 10000, 'seller']);
+  assert.strictEqual(mk.ENTRIES_MAX.sellers, 5000);
+  const known = { sellers: new Set(['k1']) };
+  assert.ok(mk.validateChanges([{ level: 'sellers', id: 'k1', bps: 800 }], known).ok);
+  assert.deepStrictEqual(mk.validateChanges([{ level: 'sellers', id: 'k2', bps: 800 }], known).errors, ['KEY_UNKNOWN sellers.k2']);
+});
+
+check('M5c фоиз → bps: 12.5 → 1250, 0 → 0, 100 → 10000, null → null; 100.01 / манфий / 0.001 / сатр → undefined', () => {
+  assert.deepStrictEqual([mk.pctToBps(12.5), mk.pctToBps(0), mk.pctToBps(100), mk.pctToBps(0.01), mk.pctToBps(null), mk.pctToBps(8.07)], [1250, 0, 10000, 1, null, 807]);
+  for (const bad of [100.01, -1, 0.001, '10', undefined, NaN, Infinity]) assert.strictEqual(mk.pctToBps(bad), undefined, String(bad));
+});
+
 check('M5 устуворлик: маҳсулот > гуруҳ > категория > йўқ (0)', () => {
   const cfg = mk.markupOf({ version: 3, products: { p1: 500 }, groups: { g1: 1000 }, categories: { c1: 1500 } });
   assert.deepStrictEqual(mk.resolveMarkup(cfg, { productId: 'p1', groupId: 'g1', categoryId: 'c1' }), { bps: 500, level: 'product' });

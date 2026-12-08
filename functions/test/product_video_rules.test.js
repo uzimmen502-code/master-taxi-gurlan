@@ -109,6 +109,20 @@ async function main() {
     await assertSucceeds(as(PARTNER).doc('tv_clips/smv').update({ title: 'Гуруч 5 кг' }));
   });
 
+  // ─── S8–S10 (эга 2026-12-08): СМ маҳсулот видеоси алоҳида модерациясиз — tvAutoApprove ўчиқ бўлса ҳам `active` ───
+  await check('S8 tvAutoApprove ўчиқ: ҳамкор ўз таклифига sm_offer видеони дарҳол active яратади', () =>
+    assertSucceeds(as(PARTNER).collection('tv_clips').doc('s8').set(clip(PARTNER, { status: 'active', productVideo: true, linkKind: 'sm_offer', linkId: OFFER }))));
+  await check('S9 tvAutoApprove ўчиқ: бошқа маҳсулот видеоси / оддий клип active — рад (аввалгидек модерацияда)', async () => {
+    await assertFails(as(PARTNER).collection('tv_clips').doc('s9a').set(clip(PARTNER, { status: 'active', productVideo: true, shopItemId: 'I1' })));
+    await assertFails(as(PARTNER).collection('tv_clips').doc('s9b').set(clip(PARTNER, { status: 'active' })));
+    await assertFails(as(PARTNER).collection('tv_clips').doc('s9c').set(clip(PARTNER, { status: 'active', linkKind: 'sm_offer', linkId: OFFER })));
+  });
+  await check('S10 active sm_offer — бегона/ўчирилган таклифга рад; мавжуд pending клипни ўзи active қила олмайди', async () => {
+    await assertFails(as(STRANGER).collection('tv_clips').doc('s10a').set(clip(STRANGER, { status: 'active', productVideo: true, linkKind: 'sm_offer', linkId: OFFER })));
+    await assertFails(as(PARTNER).collection('tv_clips').doc('s10b').set(clip(PARTNER, { status: 'active', productVideo: true, linkKind: 'sm_offer', linkId: OFFER_DEL })));
+    await assertFails(as(PARTNER).doc('tv_clips/s1').update({ status: 'active' }));
+  });
+
   // ─── H: оғир ижобий шакл (таом + ҳамкор + ижтимоий розилик + productVideo) — 1000 ифода чегарасидан ошмасин ───
   await check('H1 таом видеоси (restaurant_item) productVideo + socialConsent билан — яратилади', async () => {
     await testEnv.withSecurityRulesDisabled(async (ctx) => {

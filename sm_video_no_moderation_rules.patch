@@ -1,0 +1,27 @@
+diff --git a/firestore.rules b/firestore.rules
+index 2b727ae1..9bf36026 100644
+--- a/firestore.rules
++++ b/firestore.rules
+@@ -4894,6 +4894,13 @@ service cloud.firestore {
+       return !('productVideo' in d) || d.productVideo == true;
+     }
+ 
++    // СМ ҳамкор таклифи видеоси (эга 2026-12-08, CONFIRMED): АЛОҲИДА МОДЕРАЦИЯСИЗ — `tvAutoApprove`дан қатъи назар
++    // дарҳол `active` яратилиши мумкин; харидорга таклиф тасдиқлангандагина кўринади (таклиф модерацияси етарли).
++    // Эгалик/ўчирилмаганлик — tvClipSmOfferLinkOk (create'да ҳар доим текширилади).
++    function tvClipSmOfferVideo(d) {
++      return d.get('linkKind', '') == 'sm_offer' && d.get('productVideo', false) == true;
++    }
++
+     // Супермаркет ҳамкор таклифи видеоси (`linkKind == 'sm_offer'`, `linkId` = `platform_products` id `ps_…`):
+     // фақат маҳсулот видеоси сифатида ва фақат ШУ таклифнинг ҳамкори (`private/partner.sellerId` = токен телефони);
+     // ўчирилган таклифга эмас. Бегона таклифга ёки ўйлаб топилган id'га боғлаб бўлмайди.
+@@ -4941,7 +4948,7 @@ service cloud.firestore {
+                       request.resource.data.ownerPhone)
+                   && (request.resource.data.status == 'pending'
+                       || (request.resource.data.status == 'active'
+-                          && tvAutoApproveOn()))
++                          && (tvClipSmOfferVideo(request.resource.data) || tvAutoApproveOn())))
+                   // Видео устидаги «жойланган сана» (эга, 2026-11-02) — фақат
+                   // сервер вақти. Ilova 2026-08-15'dan beri serverTimestamp() yozadi.
+                   && request.resource.data.createdAt == request.time

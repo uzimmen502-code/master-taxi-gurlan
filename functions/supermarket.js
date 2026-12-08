@@ -117,6 +117,8 @@ const SM_STATUSES = Object.freeze(['active', 'out_of_stock', 'hidden']);
 const DAYS = Object.freeze(['today', 'tomorrow']);
 // 3-босқич (эга 2026-11-21); 'holiday' — туғилган кун/байрам саватчаси (эга 2026-11-26).
 const ORDER_ORIGINS = Object.freeze(['catalog', 'quick', 'weekly', 'reorder', 'holiday']);
+/** Тўлов усули (эга 2026-12-08): ҳамёндан (аввалгидек) ёки олиб келганда (нақд/карта курьерга). */
+const SM_PAYMENT_METHODS = Object.freeze(['wallet', 'on_delivery']);
 const TARIFF_VERSION = 'sm-v1'; // формула: каталог нархи × миқдор + settings/app % + тортиш ушлаб туриши
 const TZ_OFFSET_MS = 5 * 3600000; // Asia/Tashkent
 const DAY_MS = 86400000;
@@ -1809,7 +1811,15 @@ function attachSupermarket(exportsObj, deps) {
     const giftParsed = hol().parseGift(d.gift, canonicalUid);
     if (giftParsed.code) throw fail('invalid-argument', 'INVALID_REQUEST', { field: 'gift' });
     const gift = giftParsed.gift;
-    const useIncentive = d.useIncentive === true;
+    // Тўлов усули (эга 2026-12-08): 'wallet' — аввалгидек (сукут, эски клиент); 'on_delivery' — буюртмада ҲЕЧ НАРСА
+    // ечилмайди, курьер якуний суммани (тортишдан кейин) нақд/карта олади (мавжуд courierSubmitPayment, cashDue).
+    const paymentMethod = d.paymentMethod == null ? 'wallet' : d.paymentMethod;
+    if (!SM_PAYMENT_METHODS.includes(paymentMethod)) throw fail('invalid-argument', 'PAYMENT_METHOD_INVALID', { allowed: SM_PAYMENT_METHODS });
+    const onDelivery = paymentMethod === 'on_delivery';
+    // Совғада олувчи нархни кўрмайди (hidePrice) — у тўлай олмайди: совға фақат ҳамёндан (эга қарори кутилмоқда).
+    if (onDelivery && gift) throw fail('failed-precondition', 'ON_DELIVERY_NOT_FOR_GIFT');
+    // Рағбат (бонус) — фақат ҳамён йўлида (бугунгидек); «олиб келганда тўлаш»да қўлланмайди (эга қарори кутилмоқда).
+    const useIncentive = d.useIncentive === true && !onDelivery;
 
     const { settings, feeConfig, user } = await loadGateContext(uid);
     if (!user) throw fail('not-found', 'USER_NOT_FOUND');
@@ -1984,10 +1994,13 @@ function attachSupermarket(exportsObj, deps) {
           plan = incentivesLib.computeIncentivePlan(incentiveGrants, [{ category: hol().BONUS_BUCKET, total: priced.goods }], now());
         }
         const incentiveApplied = plan.total;
-        const walletDebit = priced.hold - incentiveApplied;
+        // «Олиб келганда тўлаш» (эга 2026-12-08): ечим ва ушлаб туриш ЙЎҚ — курьерга тўланадиган сумма = маҳсулот + етказиш
+        // (тортиш ушлаб туриши кирмайди; тортилгач cashDue қайта ҳисобланади — adjustOrder).
+        const cashDue = onDelivery ? priced.goods + priced.fee : 0;
+        const walletDebit = onDelivery ? 0 : priced.hold - incentiveApplied;
         const balance = parseInt(String((userSnap.data() || {}).bonusBalance ?? 0), 10) || 0;
         if (balance < walletDebit) throw fail('failed-precondition', 'INSUFFICIENT_BALANCE', { required: walletDebit, balance });
-        const bonusCtx = await settlementLedger.prepareBonusInTx(t, db, userRef.id, { idempotencyKey: `sm_order_${orderRef.id}` });
+        const bonusCtx = onDelivery ? null : await settlementLedger.prepareBonusInTx(t, db, userRef.id, { idempotencyKey: `sm_order_${orderRef.id}` });
 
         // ── ёзишлар ──
         priced.stockOps.forEach((op, i) => {
@@ -2035,20 +2048,22 @@ function attachSupermarket(exportsObj, deps) {
           weighHoldPercent: hold.bps / 100,
           weighHoldBps: hold.bps,
           holdRounding: hold.rounding,
-          weighHold: priced.extras,
-          smHold: priced.hold,
+          weighHold: onDelivery ? 0 : priced.extras,
+          smHold: onDelivery ? 0 : priced.hold,
           tariffVersion: farmer ? farmerDirect.TARIFF_VERSION : TARIFF_VERSION,
-          total: walletDebit,
+          total: onDelivery ? cashDue : walletDebit,
           balanceApplied: walletDebit,
           walletUserDocId: userRef.id,
-          cashDue: 0,
+          cashDue,
           cashPaid: 0,
           status: 'new',
           fulfillmentStatus: 'pending',
-          paymentStatus: 'paid',
-          paymentMethod: 'wallet',
+          // «Олиб келганда тўлаш»: 'unpaid' — курьер мавжуд «Пулни олдим» (courierSubmitPayment) билан 'paid' қилади.
+          paymentStatus: onDelivery ? 'unpaid' : 'paid',
+          paymentMethod,
+          ...(onDelivery ? { payOnDelivery: true } : {}),
           paidAmount: walletDebit,
-          paidAt: ts(),
+          ...(onDelivery ? {} : { paidAt: ts() }),
           fulfillmentMode: 'delivery',
           slot: slot.startMin != null
             ? { id: slot.id, day: slotDay, date: slot.date, startMin: slot.startMin, endMin: slot.endMin, names: slot.names }
@@ -2157,9 +2172,9 @@ function attachSupermarket(exportsObj, deps) {
           secret: smDeliveryCode.newDeliverySecret(), fails: 0, lockedUntil: null, createdAt: ts(),
         });
         const result = {
-          ok: true, orderId: orderRef.id, itemsTotal: priced.goods, weighHold: priced.extras,
-          deliveryFee: priced.fee, deliveryFeePercent: order.deliveryFeePercent, deliveryFeeVersion: order.deliveryFeeVersion, total: walletDebit, walletDebit,
-          paymentStatus: 'paid', tariffVersion: order.tariffVersion, slotDate: slot.date, asap: slot.asap === true,
+          ok: true, orderId: orderRef.id, itemsTotal: priced.goods, weighHold: order.weighHold,
+          deliveryFee: priced.fee, deliveryFeePercent: order.deliveryFeePercent, deliveryFeeVersion: order.deliveryFeeVersion, total: order.total, walletDebit,
+          paymentMethod, cashDue, paymentStatus: order.paymentStatus, tariffVersion: order.tariffVersion, slotDate: slot.date, asap: slot.asap === true,
           ...(farmer ? { farmer: true, feeIncludesDelivery: true, farmerFeePercent: order.farmerFeePercent, feeBreakdown: order.feeBreakdown } : {}),
           ...(incentiveApplied > 0 ? { grossTotal: priced.hold, incentiveApplied } : {}),
           ...(gift ? { gift: true } : {}),
@@ -2176,7 +2191,7 @@ function attachSupermarket(exportsObj, deps) {
     // Совға олувчига хабар бу ерда ЮБОРИЛМАЙДИ (эга 2026-11-27) — курьер олганда (onSupermarketOrderCancelStock).
     log({
       action: 'placeSupermarketOrder', result: 'ok', orderId: out.orderId, userTail: uid.slice(-4),
-      items: parsed.items.length, total: out.total, incentive: out.incentiveApplied || 0, gift: !!gift, duration: Date.now() - started,
+      items: parsed.items.length, total: out.total, paymentMethod, incentive: out.incentiveApplied || 0, gift: !!gift, duration: Date.now() - started,
     });
     return out;
   });
@@ -2528,7 +2543,7 @@ function attachSupermarket(exportsObj, deps) {
       const extra = preRead ? await preRead(t, od) : undefined;
       const m = mutate(lines, od, extra);
       if (!m.ok) throw fail('failed-precondition', m.code, m.details || {});
-      if (!m.changed) return { changed: false, refund: 0, debit: 0, total: od.balanceApplied, userId: String(od.userPhone || '') };
+      if (!m.changed) return { changed: false, refund: 0, debit: 0, total: od.payOnDelivery === true ? od.cashDue : od.balanceApplied, userId: String(od.userPhone || '') };
 
       const pids = Object.keys(m.stockDeltas || {}).filter((p) => m.stockDeltas[p] !== 0);
       const pRefs = pids.map((p) => db.collection(PRODUCTS).doc(p));
@@ -2539,12 +2554,19 @@ function attachSupermarket(exportsObj, deps) {
       // Рағбат (эга 2026-11-26): ҳисоб брутто бўйича (ҳамён + рағбат), рағбат суммаси ўзгармайди; ҳамёндан фақат нетто.
       // Брутто мақсад рағбатдан кам бўлса — ҳамён 0, рағбат ортиғи нақдга АЙЛАНМАЙДИ (ҳамёнга қайтмайди).
       const incApplied = Number.isSafeInteger(od.incentiveApplied) && od.incentiveApplied > 0 ? od.incentiveApplied : 0;
-      const adjGross = chargeAfter(charged + incApplied, lines, m.lines, bp, m.pricing || 'cap');
-      const netNext = Math.max(0, adjGross.next - incApplied);
-      const adj = {
-        next: netNext, refund: Math.max(0, charged - netNext), debit: Math.max(0, netNext - charged),
-        capDiscount: adjGross.capDiscount, gross: adjGross.next,
-      };
+      // «Олиб келганда тўлаш» (эга 2026-12-08): ҳамён ҲАРАКАТИ ЙЎҚ — фақат курьерга тўланадиган cashDue қайта ҳисобланади
+      // (якуний маҳсулот + етказиш ҳақи, бутун; ушлаб туриш чегараси йўқ — ҳеч нарса ушланмаган, тортиш чегараси қаторда).
+      const payOnDelivery = od.payOnDelivery === true;
+      const dueBefore = Math.max(0, Math.trunc(Number(od.cashDue || 0)));
+      const dueNext = payOnDelivery ? c.goods + c.fee : 0;
+      const adjGross = payOnDelivery ? null : chargeAfter(charged + incApplied, lines, m.lines, bp, m.pricing || 'cap');
+      const netNext = payOnDelivery ? 0 : Math.max(0, adjGross.next - incApplied);
+      const adj = payOnDelivery
+        ? { next: 0, refund: 0, debit: 0, capDiscount: 0, gross: dueNext }
+        : {
+          next: netNext, refund: Math.max(0, charged - netNext), debit: Math.max(0, netNext - charged),
+          capDiscount: adjGross.capDiscount, gross: adjGross.next,
+        };
       const seq = (Number.isInteger(od.smAdjustSeq) ? od.smAdjustSeq : 0) + 1;
       const walletDocId = String(od.walletUserDocId || '').trim();
       const moves = adj.refund > 0 || adj.debit > 0;
@@ -2662,8 +2684,8 @@ function attachSupermarket(exportsObj, deps) {
           },
         });
       }
-      const extrasLeft = c.extras;
-      const feeShown = Math.max(0, adj.gross - c.goods - extrasLeft);
+      const extrasLeft = payOnDelivery ? 0 : c.extras;
+      const feeShown = payOnDelivery ? c.fee : Math.max(0, adj.gross - c.goods - extrasLeft);
       const partsPatch = partsPlan ? {
         smPartnerKeys: partsPlan.smPartnerKeys, smParts: partsPlan.smParts, smPartsReady: partsPlan.smPartsReady, smAllPartsReady: partsPlan.allReady,
         // Эски буюртма (олиш нуқталари буюртманинг ўзида) — ўша ерда янгиланади.
@@ -2678,9 +2700,10 @@ function attachSupermarket(exportsObj, deps) {
         itemsTotal: c.goods,
         weighHold: extrasLeft,
         deliveryFee: feeShown,
-        total: adj.next,
+        total: payOnDelivery ? dueNext : adj.next,
         balanceApplied: adj.next,
         paidAmount: adj.next,
+        ...(payOnDelivery ? { cashDue: dueNext } : {}),
         smAdjustSeq: seq,
         smWeighPending: weighPending,
         smShortagePending: shortagePending,
@@ -2693,10 +2716,12 @@ function attachSupermarket(exportsObj, deps) {
       });
       t.set(db.collection(ADMIN_AUDIT).doc(), {
         kind: ADJUST_META[action].audit, actor, actorRole, target: `${ORDERS}/${orderId}`,
-        seq, chargedBefore: charged, chargedAfter: adj.next, refund: adj.refund, debit: adj.debit, ...auditExtra, at: ts(),
+        seq, chargedBefore: charged, chargedAfter: adj.next, refund: adj.refund, debit: adj.debit,
+        ...(payOnDelivery ? { paymentMethod: 'on_delivery', cashDueBefore: dueBefore, cashDueAfter: dueNext } : {}), ...auditExtra, at: ts(),
       });
       const result = {
-        changed: true, refund: adj.refund, debit: adj.debit, total: adj.next, userId: String(od.userPhone || ''), weighPending,
+        changed: true, refund: adj.refund, debit: adj.debit, total: payOnDelivery ? dueNext : adj.next, userId: String(od.userPhone || ''), weighPending,
+        ...(payOnDelivery ? { cashDue: dueNext, paymentMethod: 'on_delivery' } : {}),
         ...(m.info ? { info: m.info } : {}),
         ...(partsPlan && partsPlan.newKeys.length ? { newPartnerKeys: partsPlan.newKeys } : {}),
         ...(partsPlan && partsPlan.needsDispatcher ? { needsDispatcher: true } : {}),
@@ -2745,6 +2770,12 @@ function attachSupermarket(exportsObj, deps) {
       uz_Latn: { title: 'Mahsulotlar tortildi', body: "Yakuniy summa: {total} söm. Uşlangan summa töliq işlatildi — qaytim yöq." },
       ru: { title: 'Товары взвешены', body: 'Итоговая сумма: {total} сум. Удержанная сумма использована полностью — возврата нет.' },
     },
+    // «Олиб келганда тўлаш» (эга 2026-12-08): ҳеч нарса ечилмаган — якуний сумма курьерга тўланади.
+    on_delivery: {
+      uz_Cyrl: { title: 'Маҳсулотлар тортилди', body: 'Якуний сумма: {total} сўм. Буюртма олиб келинганда курьерга тўлайсиз (нақд ёки карта).' },
+      uz_Latn: { title: 'Mahsulotlar tortildi', body: "Yakuniy summa: {total} söm. Buyurtma olib kelinganda kuryerga tölaysiz (naqd yoki karta)." },
+      ru: { title: 'Товары взвешены', body: 'Итоговая сумма: {total} сум. Оплата курьеру при получении (наличные или карта).' },
+    },
   });
   const fmtSum = (n) => String(Math.max(0, Math.trunc(Number(n) || 0))).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
   /** Барча тортиладиган қатор тортилгач — БИР МАРТА (smWeighNotified) харидорга хабар. Best-effort. */
@@ -2761,7 +2792,7 @@ function attachSupermarket(exportsObj, deps) {
       });
       if (!od) return;
       const refund = Number((od.smRefundByAction || {}).weigh) || 0;
-      const kind = refund > 0 ? 'refund' : (Number(od.smCapDiscount) > 0 ? 'covered' : 'exact');
+      const kind = od.payOnDelivery === true ? 'on_delivery' : (refund > 0 ? 'refund' : (Number(od.smCapDiscount) > 0 ? 'covered' : 'exact'));
       await notifyCustomer(String(od.userPhone || ''), WEIGH_DONE_TEXT[kind], { total: fmtSum(od.total), refund: fmtSum(refund) }, {
         source: 'supermarket_weighed', dataType: 'supermarket_weighed', extraNews: { orderId }, extraData: { orderId },
       });
@@ -4705,7 +4736,7 @@ module.exports = {
   stableStringify, isPlainObject, stepOk,
   DEBIT_NOTES, REMIND_TEXT, SHORTAGE_TEXT, SHORTAGE_ANSWER_MS, PAIRS_MAX, LIST_ID_RE, ID_RE, PRODUCT_ID_RE, LIMITS,
   MSG, UNITS, PACK_UNITS, PACK_KINDS, OPERATOR_ROLES, REFUND_NOTES, STAGES, SM_STATUSES, LANGS, TAXONOMY_DOC, SETTINGS_DOC, HISTORY_COLLECTION, HISTORY_PREFIX,
-  TARIFF_VERSION, UNIT_LABELS, UNIT_DEFS, unitFromInput, ORDER_ORIGINS,
+  TARIFF_VERSION, UNIT_LABELS, UNIT_DEFS, unitFromInput, ORDER_ORIGINS, SM_PAYMENT_METHODS,
   // 3-босқич: курьер тўлови
   courierPayoutProblems, courierPayoutSnapshot, normalizeCourierPayout, COURIER_PAYOUT_MODES,
 };

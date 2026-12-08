@@ -5743,6 +5743,12 @@ async function courierSubmitPaymentTx(t, {
   if (linesIn.length < 1 || linesIn.length > 20) {
     throw new functions.https.HttpsError('invalid-argument', 'lines required');
   }
+  // AVA Супермаркет «олиб келганда тўлаш» (эга 2026-12-08): фақат нақд/карта — ҳамён ва маҳсулот қатори аралашмайди.
+  if (od.payOnDelivery === true
+      && linesIn.some((r) => !['cash', 'card'].includes(String((r || {}).kind || '').toLowerCase()))) {
+    throw new functions.https.HttpsError('failed-precondition', 'ON_DELIVERY_CASH_CARD_ONLY',
+        { reason: 'ON_DELIVERY_CASH_CARD_ONLY', code: 'ON_DELIVERY_CASH_CARD_ONLY' });
+  }
 
   // K-5: «mahsulot» qatori — mahsulot KATALOGDA (faol) bo'lishi va narx
   // katalog narxidan YUQORI bo'lmasligi shart: oshirilgan narx qaytim

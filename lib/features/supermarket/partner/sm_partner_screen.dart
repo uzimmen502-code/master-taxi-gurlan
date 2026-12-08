@@ -39,11 +39,17 @@ class SmPartnerScreen extends StatefulWidget {
       this.loadCatalog,
       this.loadFarmerGroups,
       this.offerPrefill,
-      this.loadMarketProducts});
+      this.loadMarketProducts,
+      this.partnerStateHint});
 
   /// Тест учун: «Бозордаги маҳсулотларимдан олиш» рўйхати; сукут — `tv_shop_items` (ownerPhone) + `wholesale_products`
   /// (sellerId), мавжуд репозиторийлар орқали.
   final Future<List<SmMarketPick>> Function()? loadMarketProducts;
+
+  /// Олдиндан маълум ҳамкор ҳолати (`getSupermarketAccess.partnerState`; эга 2026-12-07 «кеч очилади»): `active` бўлса
+  /// маҳсулотлар рўйхати ҳолат жавобини КУТМАЙ параллел сўралади. Фақат тезлик учун — кабинет барибир сервер ҳолатига
+  /// қараб чизилади. Сукут — [SupermarketAccessCache] даги охирги қиймат.
+  final String? partnerStateHint;
 
   /// Бозор/Улгуржи маҳсулотидан «ҳамкорлик орқали кўчириш» (эга 2026-12-03): кабинет юклангач — шу маҳсулот шакли
   /// (ном, расм, нарх, тавсиф тўлдирилган) ўзи очилади; ҳамкор фаол бўлмаса — очилмайди.
@@ -88,6 +94,10 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
   /// «AVA ҳамкори» ҳолати (эга 2026-12-03); фаол бўлмаса — рўйхатдан ўтиш карточкаси (таклифлар юкланмайди).
   SmPartnerRegInfo? _reg;
 
+  /// Шу экранда охирги марта сервердан келган ҳолат — қайта юклашда (таҳрир, ўчириш, пастга тортиш) маҳсулотлар
+  /// ҳолатни кутмай параллел сўралиши учун.
+  String? _lastState;
+
   /// «Тайёр» кутаётган буюртмалар (эга 2026-12-03).
   int _pendingOrders = 0;
 
@@ -109,40 +119,58 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
       _error = null;
     });
     try {
-      // Параллел (эга 2026-12-03: «юкланиши чўзилиб турипти») — кетма-кет совуқ старт вақтлари қўшилмасин.
-      final txF = (widget.loadTaxonomy ?? () => FirebaseSupermarketApi().loadTaxonomy())();
+      // ЯГОНА параллел босқич (эга 2026-12-07 «ҳамкор экрани жуда кеч очилади»): аввал ҳолат, КЕЙИН маҳсулотлар+буюртмалар
+      // кетма-кет сўраларди — 2 та callable вақти қўшиларди (лог 12-07 16:46: 6.1 с + 7.4 с). Энди ҳаммаси бирданига;
+      // таксономия — супермаркет каталоги кешидан (158 KB қайта ўқилмайди).
+      final txF = (widget.loadTaxonomy ?? smTaxonomyCachedOrLoad)();
       final regF = _svc.registration();
-      final tx = await txF;
-      final reg = await regF;
+      // Буюртмалар ҳар икки ҳолатда керак: фаол — «Тайёр» кутаётганлар, фаол эмас — бажарилаётганлари (аудит «тузат»);
+      // рўйхатдан ўтмаган — хато → 0 (кабинет ишлайверади).
+      final ordersF = _svc.myOrders().then<({int pending, int total})>((r) => (pending: r.pending, total: r.orders.length),
+          onError: (Object e) {
+        debugPrint('[SmPartner] orders: $e');
+        return (pending: 0, total: 0);
+      });
+      // Маҳсулотлар — ҳолат олдиндан «active» маълум бўлса шу заҳоти (ҳолат жавоби кутилмайди); хато бўлса ва сервер
+      // ҳолати ҳам фаол бўлса — пастда хато кўрсатилади. Ҳолат маълум эмас — аввалгидек ҳолатдан кейин.
+      final hint = _lastState ?? widget.partnerStateHint ?? SupermarketAccessCache.peekStale()?.partnerState;
+      final Future<({List<SmPartnerOffer>? offers, Object? error})>? earlyOffersF = hint == 'active'
+          ? _svc.myOffers().then((o) => (offers: o, error: null), onError: (Object e) => (offers: null, error: e))
+          : null;
+      // Future.wait — бири хато бўлса ҳам иккинчисининг хатоси «ушланмаган» бўлиб қолмасин (асл хато қайтади).
+      final first = await Future.wait<Object>([txF, regF]);
+      final tx = first[0] as SmTaxonomy;
+      final reg = first[1] as SmPartnerRegInfo;
+      _lastState = reg.state;
       if (!reg.isActive) {
-        // Эга 2026-12-03 аудит «тузат»: тўхтатилган / чиққан / янги офертани кутаётган ҳамкор ҳам бажарилаётган
-        // буюртмаларини кўради ва топширади (сервер forOrders рухсат беради); рўйхатдан ўтмаган — хато → 0.
-        final orders = await _svc.myOrders().then<({int pending, int total})>((r) => (pending: r.pending, total: r.orders.length),
-            onError: (Object e) => (pending: 0, total: 0));
+        final orders = await ordersF;
         if (mounted) {
           setState(() {
             _tx = tx;
             _reg = reg;
+            _offers = const [];
             _pendingOrders = orders.pending;
             _ordersTotal = orders.total;
           });
         }
         return;
       }
-      final offersF = _svc.myOffers();
-      // «Тайёр» кутаётган буюртмалар сони (эга 2026-12-03, 2-босқич); хато — 0 (кабинет ишлайверади).
-      final ordersF = _svc.myOrders().then<int>((r) => r.pending, onError: (Object e) {
-        debugPrint('[SmPartner] orders: $e');
-        return 0;
-      });
-      final offers = await offersF;
-      final pendingOrders = await ordersF;
+      final List<SmPartnerOffer> offers;
+      if (earlyOffersF != null) {
+        final r = await earlyOffersF;
+        if (r.error != null) throw r.error!;
+        offers = r.offers!;
+      } else {
+        offers = await _svc.myOffers();
+      }
+      final orders = await ordersF;
       if (!mounted) return;
       setState(() {
         _tx = tx;
         _reg = reg;
         _offers = offers;
-        _pendingOrders = pendingOrders;
+        _pendingOrders = orders.pending;
+        _ordersTotal = orders.total;
       });
     } catch (e) {
       if (mounted) setState(() => _error = _err(e));
@@ -172,7 +200,13 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
   Future<void> _editProfile() async {
     final saved = await Navigator.push<bool>(
       context,
-      MaterialPageRoute(builder: (_) => SmPartnerRegisterScreen(service: _svc, loadTaxonomy: widget.loadTaxonomy, openCabinet: false)),
+      // Кабинет ҳозиргина юклаган ҳолат ва таксономия берилади (эга 2026-12-07 «кеч очилади»): шакл дарҳол очилади.
+      MaterialPageRoute(
+          builder: (_) => SmPartnerRegisterScreen(
+              service: _svc,
+              loadTaxonomy: widget.loadTaxonomy ?? (_tx.departments.isEmpty ? null : () async => _tx),
+              initialInfo: _reg,
+              openCabinet: false)),
     );
     if (saved == true) await _load();
   }
@@ -331,8 +365,8 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
           ? const Center(child: CircularProgressIndicator())
           : !active
               ? (_ordersTotal > 0
-                  ? ListView(padding: const EdgeInsets.all(12), children: [_ordersRow(context), _JoinCard(info: _reg!, onDone: _load)])
-                  : _JoinCard(info: _reg!, onDone: _load))
+                  ? ListView(padding: const EdgeInsets.all(12), children: [_ordersRow(context), _JoinCard(info: _reg!, onDone: _load, service: _svc, taxonomy: _tx)])
+                  : _JoinCard(info: _reg!, onDone: _load, service: _svc, taxonomy: _tx))
               : RefreshIndicator(
                   onRefresh: _load,
                   child: ListView(
@@ -1387,10 +1421,14 @@ Future<void> _openSupport(BuildContext context) async {
 
 /// Ҳамкор эмас / тўхтатилган / янги оферта (эга 2026-12-03): таклифлар ўрнига — рўйхатдан ўтишга чақирув.
 class _JoinCard extends StatelessWidget {
-  const _JoinCard({required this.info, required this.onDone});
+  const _JoinCard({required this.info, required this.onDone, this.service, this.taxonomy});
 
   final SmPartnerRegInfo info;
   final Future<void> Function() onDone;
+
+  /// Кабинет сервиси ва юкланган таксономия (эга 2026-12-07 «кеч очилади»): рўйхатдан ўтиш шакли қайта сўрамай очилади.
+  final SmPartnerService? service;
+  final SmTaxonomy? taxonomy;
 
   @override
   Widget build(BuildContext context) {
@@ -1435,7 +1473,12 @@ class _JoinCard extends StatelessWidget {
               onPressed: () async {
                 final ok = await Navigator.push<bool>(
                   context,
-                  MaterialPageRoute(builder: (_) => const SmPartnerRegisterScreen(openCabinet: false)),
+                  MaterialPageRoute(
+                      builder: (_) => SmPartnerRegisterScreen(
+                          service: service,
+                          initialInfo: info,
+                          loadTaxonomy: taxonomy == null || taxonomy!.departments.isEmpty ? null : () async => taxonomy!,
+                          openCabinet: false)),
                 );
                 if (ok == true) await onDone();
               },

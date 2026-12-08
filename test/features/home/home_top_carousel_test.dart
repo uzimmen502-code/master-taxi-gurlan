@@ -170,12 +170,15 @@ void main() {
     expect(find.textContaining('Такси керакми?'), findsWidgets);
     expect(_belowY(t), y0);
 
+    // Эга 2026-12-08: ҳамён фақат очилганда — давр тугагач яна расм, реклама орасида ҳамён йўқ.
     await t.pump(const Duration(seconds: 4));
     await t.pump();
-    expect(_centered(t, find.byKey(const ValueKey('wallet'))), isTrue, reason: 'давр тугади — яна ҳамён (4 с)');
-    await t.pump(const Duration(seconds: 4));
-    await t.pump();
-    expect(_centered(t, find.byKey(const ValueKey('home_top_paid_a'))), isTrue, reason: 'кейинги даврда ҳамён ҳам 4 с');
+    expect(_centered(t, find.byKey(const ValueKey('home_top_paid_a'))), isTrue, reason: 'давр тугади — яна расм');
+    for (var k = 0; k < 6; k++) {
+      await t.pump(const Duration(seconds: 4));
+      await t.pump();
+      expect(_centered(t, find.byKey(const ValueKey('wallet'))), isFalse, reason: 'кейинги даврларда ҳамён йўқ ($k)');
+    }
     expect(_belowY(t), y0);
     await t.pumpWidget(const SizedBox());
   });

@@ -96,6 +96,7 @@ List<HomeTopSlide> homeTopSlides({
 /// баландликда битта слайд («ҳамён ҳам 113 px га баландлашсин, алмашганда пастдагилар сурилмаслиги учун»).
 ///
 /// Вақт (эга 2026-11-30 «маъқул»): очилганда ҳамён [walletHold] (12 с), кейин ҳар слайд [interval] (4 с).
+/// Эга 2026-12-08: ҳамён фақат очилганда — биринчи рекламага ўтилгач айланишдан чиқади (кейин фақат расм/матн).
 /// [walletReveal] ошса (ҳамёндан қайтганда) — ҳамёнга қайтиб яна [walletHold]. Тегинилса айланиш тўхтайди.
 class HomeTopCarousel extends StatefulWidget {
   const HomeTopCarousel({
@@ -151,8 +152,12 @@ class _HomeTopCarouselState extends State<HomeTopCarousel> with HomeVisibilityMi
   String _textSig = '';
   List<HomeTopSlide> _slides = const [HomeTopSlide.wallet];
 
-  /// Янги маълумот (матн/реклама) — ҳамён слайдига қайтганда қўлланади (айланиш ўртасида сакрамаслик учун).
+  /// Янги маълумот (матн/реклама) — давр бошига (0-слайдга) қайтганда қўлланади (айланиш ўртасида сакрамаслик учун).
   bool _dirty = false;
+
+  /// Эга 2026-12-08: ҳамён ФАҚАТ очилганда (ва ҳамёндан қайтганда — [HomeTopCarousel.walletReveal]) кўринади;
+  /// биринчи рекламага ўтилгач рўйхатдан олинади — кейин реклама орасида ҳамён йўқ.
+  bool _withWallet = true;
 
   PageController? _controller;
   double _fraction = 1;
@@ -182,7 +187,8 @@ class _HomeTopCarouselState extends State<HomeTopCarousel> with HomeVisibilityMi
       final byId = {for (final a in widget.texts) a.id: a};
       _ordered = [for (final a in _ordered) byId[a.id] ?? a];
     }
-    return homeTopSlides(paid: _livePaid(), orderedTexts: _ordered);
+    final all = homeTopSlides(paid: _livePaid(), orderedTexts: _ordered);
+    return _withWallet ? all : all.sublist(1);
   }
 
   static String _sigSlides(List<HomeTopSlide> s) => s.map((x) => x.id).join('|');
@@ -203,7 +209,8 @@ class _HomeTopCarouselState extends State<HomeTopCarousel> with HomeVisibilityMi
       return;
     }
     if (!identical(old.texts, widget.texts) || !identical(old.paid, widget.paid)) {
-      if (_current.value == 0) {
+      // Ҳамён кўриниб турганда — дарров (ҳамён ўзгармайди); реклама кўриниб турганда — давр бошида.
+      if (_withWallet && _current.value == 0) {
         _rebuildAtWallet(keepTimer: true);
       } else {
         _dirty = true;
@@ -228,6 +235,7 @@ class _HomeTopCarouselState extends State<HomeTopCarousel> with HomeVisibilityMi
 
   void _applyAndShowWallet() {
     _dirty = false;
+    _withWallet = true;
     _slides = _compute();
     _goToWallet();
     _schedule(widget.walletHold);
@@ -301,9 +309,36 @@ class _HomeTopCarouselState extends State<HomeTopCarousel> with HomeVisibilityMi
     _schedule(widget.interval);
   }
 
+  /// Ҳамёндан биринчи рекламага ўтилди — ҳамён рўйхатдан олинади, кўриниб турган слайд ўзгармайди (ўша слайд янги
+  /// рўйхатдаги ўрнига анимациясиз сакраб ўтилади).
+  void _dropWallet(int idx) {
+    if (!_withWallet || idx == 0) return;
+    final shownId = _slides[idx].id;
+    _withWallet = false;
+    _slides = _compute();
+    var pos = _slides.indexWhere((s) => s.id == shownId);
+    if (pos < 0) pos = 0;
+    _current.value = pos;
+    final c = _controller;
+    final page = _virtualCycles * _n + pos;
+    if (c != null && c.hasClients) {
+      c.jumpToPage(page);
+    } else {
+      _replaceController(page);
+    }
+    if (mounted) setState(() {});
+  }
+
   void _onPageChanged(int i) {
     _current.value = i % _n;
-    // Давр тугаб ҳамёнга қайтди — янги маълумот ва вақт ойнаси (бошланган/тугаган реклама) шу ерда қўлланади.
+    if (_withWallet && _current.value != 0) {
+      final idx = _current.value;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _dropWallet(idx);
+      });
+      return;
+    }
+    // Давр бошига қайтди — янги маълумот ва вақт ойнаси (бошланган/тугаган реклама) шу ерда қўлланади.
     if (_current.value == 0 && (_dirty || widget.paidEligible != null)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _current.value == 0) _rebuildAtWallet(keepTimer: true);
@@ -406,7 +441,7 @@ class _HomeTopCarouselState extends State<HomeTopCarousel> with HomeVisibilityMi
                   // Индикатор — ҳамён слайдида йўқ (ҳамён ўз маълумоти билан тўла); расм/матн слайдида ўнг тепада.
                   ValueListenableBuilder<int>(
                     valueListenable: _current,
-                    builder: (context, cur, _) => cur == 0
+                    builder: (context, cur, _) => _withWallet && cur == 0
                         ? const SizedBox.shrink()
                         : Positioned(
                             right: cardLeft + 10,

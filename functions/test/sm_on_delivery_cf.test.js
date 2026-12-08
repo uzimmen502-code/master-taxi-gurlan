@@ -80,8 +80,11 @@ async function main() {
     await db.doc(`orders/${oid}`).update({ status: 'in_delivery', fulfillmentStatus: fs, courierId: COURIER, deliveryRouteId: `r_${oid}` });
     await db.doc(`delivery_routes/r_${oid}`).set({ courierId: COURIER, status: 'active', orders: [oid], currentIndex: 0 });
   };
-  const submit = async (oid, lines) => call('courierSubmitPayment', {
-    orderId: oid, courierPhone: COURIER, lines, deliveryCode: (await call('smGetDeliveryCode', { orderId: oid }, BUYER)).code,
+  const codeOf = async (oid) => (await call('smGetDeliveryCode', { orderId: oid }, BUYER)).code;
+  const verify = (oid, deliveryCode) => call('courierVerifySmDeliveryCode', { orderId: oid, courierPhone: COURIER, deliveryCode }, COURIER);
+  // on_delivery: коди алоҳида тасдиқланади (эга 2026-12-08); инлайн код юборилса ҳам — тасдиқсиз рад.
+  const submit = async (oid, lines, inlineCode) => call('courierSubmitPayment', {
+    orderId: oid, courierPhone: COURIER, lines, ...(inlineCode ? { deliveryCode: inlineCode } : {}),
   }, COURIER);
 
   await check('D1 тўлов усули: номаълум — PAYMENT_METHOD_INVALID; сатр эмас — рад; буюртма/ечим йўқ', async () => {
@@ -131,8 +134,27 @@ async function main() {
     assert.deepStrictEqual([await balance(), await ledgerCount()], [1000000, 0]);
   });
 
-  await check('D5 курьер: ҳамён/маҳсулот қатори — ON_DELIVERY_CASH_CARD_ONLY; кам — рад; нақд = cashDue → paid, delivered, cashDue 0; баланс ўзгармайди', async () => {
+  await check('D5a код (ихтиёрий): етиб келмасдан — ARRIVE_FIRST; нотўғри код — санайди; тўғри код ёлғиз буюртмани ЁПМАЙДИ', async () => {
+    await toArrived(od1, 'courier_picked');
+    await expectCode(verify(od1, await codeOf(od1)), 'ARRIVE_FIRST');
     await toArrived(od1);
+    const due = (await get(`orders/${od1}`)).cashDue;
+    const code = await codeOf(od1);
+    await expectCode(verify(od1, String((Number(code) + 1) % 1000000).padStart(6, '0')), 'DELIVERY_CODE_INVALID');
+    await expectCode(verify(od1, ''), 'DELIVERY_CODE_REQUIRED');
+    assert.strictEqual((await get(`orders/${od1}/private/sm_delivery`)).fails, 1);
+    const v = await verify(od1, code);
+    assert.deepStrictEqual([v.ok, v.verified, v.already], [true, true, undefined]);
+    const o = await get(`orders/${od1}`);
+    assert.deepStrictEqual([o.status, o.fulfillmentStatus, o.paymentStatus, o.cashDue, !!o.smDeliveryCodeVerifiedAt, o.smDeliveryCodeVerifiedBy], ['in_delivery', 'arrived', 'unpaid', due, true, COURIER]);
+    assert.strictEqual((await verify(od1, 'xxxxxx')).already, true, 'қайта тасдиқ — идемпотент, уриниш санамайди');
+    assert.strictEqual((await get(`orders/${od1}/private/sm_delivery`)).fails, 0);
+    const ev = (await db.collection(`orders/${od1}/payment_events`).get()).docs.map((d) => d.data().action);
+    assert.deepStrictEqual(ev, ['sm_delivery_code_verified']);
+    assert.strictEqual(await balance(), 1000000);
+  });
+
+  await check('D5 курьер: ҳамён/маҳсулот қатори — ON_DELIVERY_CASH_CARD_ONLY; кам — рад; нақд = cashDue → paid, delivered, cashDue 0; баланс ўзгармайди', async () => {
     const due = (await get(`orders/${od1}`)).cashDue;
     await expectCode(submit(od1, [{ kind: 'wallet', amount: due }]), 'ON_DELIVERY_CASH_CARD_ONLY');
     await expectCode(submit(od1, [{ kind: 'cash', amount: due - 500 }, { kind: 'wallet', amount: 500 }]), 'ON_DELIVERY_CASH_CARD_ONLY');
@@ -140,11 +162,26 @@ async function main() {
     const r = await submit(od1, [{ kind: 'cash', amount: due - 10000 }, { kind: 'card', amount: 10000 }]);
     assert.strictEqual(r.ok, true);
     const o = await get(`orders/${od1}`);
-    assert.deepStrictEqual([o.paymentStatus, o.status, o.fulfillmentStatus, o.cashDue, o.paidAmount, o.balanceApplied, o.payOnDelivery], ['paid', 'delivered', 'completed', 0, due, 0, true]);
+    assert.deepStrictEqual([o.paymentStatus, o.status, o.fulfillmentStatus, o.cashDue, o.paidAmount, o.balanceApplied, o.payOnDelivery, o.deliveryCodeVerified],
+      ['paid', 'delivered', 'completed', 0, due, 0, true, true]);
+    const pe = (await db.collection(`orders/${od1}/payment_events`).where('action', '==', 'courier_submit_payment').get()).docs[0].data();
+    assert.strictEqual(pe.payload.deliveryCodeVerified, true);
     assert.strictEqual(await balance(), 1000000);
     // Мавжуд оқим: нақд/карта — фақат маълумот ёзуви (order_payment_*, баланс ўзгармайди), ҳамён ечими/қайтими йўқ.
     const led = (await db.collection(`users/${BUYER}/wallet_ledger`).get()).docs.map((d) => d.data().type).sort();
     assert.deepStrictEqual(led, ['order_payment_card', 'order_payment_cash']);
+  });
+
+  await check('D5b кодсиз (харидор уйда йўқ): «Пулни олдим» — ёпилади, deliveryCodeVerified false; ҳамён ҳаракати йўқ', async () => {
+    const r = await call('placeSupermarketOrder', order('req-pod-nocode1', [{ productId: flo, qty: 1 }], { paymentMethod: 'on_delivery' }), BUYER);
+    await toArrived(r.orderId);
+    const done = await submit(r.orderId, [{ kind: 'cash', amount: r.cashDue }]);
+    assert.strictEqual(done.ok, true);
+    const o = await get(`orders/${r.orderId}`);
+    assert.deepStrictEqual([o.paymentStatus, o.status, o.cashDue, o.deliveryCodeVerified, 'smDeliveryCodeVerifiedAt' in o], ['paid', 'delivered', 0, false, false]);
+    const pe = (await db.collection(`orders/${r.orderId}/payment_events`).where('action', '==', 'courier_submit_payment').get()).docs[0].data();
+    assert.strictEqual(pe.payload.deliveryCodeVerified, false);
+    assert.strictEqual(await balance(), 1000000);
   });
 
   await check('D6 эшикда рад этди: «етказилмади» → мижоз тасдиқлайди → cancelled/delivery_failed, пул ҳаракати 0, stock қайтади', async () => {
@@ -175,6 +212,13 @@ async function main() {
     assert.strictEqual(await balance(), 1000000 - r.walletDebit);
     const w2 = await call('placeSupermarketOrder', order('req-wal-00002', [{ productId: flo, qty: 1 }], { paymentMethod: 'wallet' }), BUYER);
     assert.strictEqual(w2.paymentStatus, 'paid');
+    // Ҳамён буюртмаси: алоҳида тасдиқ йўқ (NOT_ON_DELIVERY_ORDER); код аввалгидек «Пулни олдим» чақирувида.
+    await toArrived(r.orderId);
+    await expectCode(verify(r.orderId, await codeOf(r.orderId)), 'NOT_ON_DELIVERY_ORDER');
+    await expectCode(submit(r.orderId, []), 'DELIVERY_CODE_REQUIRED');
+    const done = await submit(r.orderId, [], await codeOf(r.orderId));
+    assert.deepStrictEqual([done.ok, done.prepaid, (await get(`orders/${r.orderId}`)).status], [true, true, 'delivered']);
+    assert.strictEqual('smDeliveryCodeVerifiedAt' in (await get(`orders/${r.orderId}`)), false);
   });
 
   const failed = results.filter((x) => !x).length;

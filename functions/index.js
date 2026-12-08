@@ -5690,6 +5690,9 @@ async function courierSubmitPaymentTx(t, {
   if (od.paymentStatus === 'payment_pending_confirm') {
     throw new functions.https.HttpsError('failed-precondition', 'already_paid');
   }
+  // AVA Супермаркет «олиб келганда тўлаш» (эга 2026-12-08, тузатиш): код СЎРАЛАДИ, лекин МАЖБУРИЙ ЭМАС («харидор уйда
+  // бўлмаслиги мумкин») — «Пулни олдим» кодсиз ҳам ёпади; аудит учун код тасдиқланганми — қайд қилинади (deliveryCodeVerified).
+  const podCode = od.payOnDelivery === true ? { deliveryCodeVerified: !!od.smDeliveryCodeVerifiedAt } : null;
 
   const orderTotal = parseInt(String(od.total ?? od.grandTotal ?? 0), 10);
   if (!Number.isFinite(orderTotal) || orderTotal <= 0) {
@@ -5926,12 +5929,13 @@ async function courierSubmitPaymentTx(t, {
   }
   orderPatch.balanceApplied = preApplied + walletSum;
   orderPatch.cashDue = 0;
+  if (podCode) Object.assign(orderPatch, podCode);
   t.update(ref, orderPatch);
   t.set(ref.collection('payment_events').doc(), {
     action: 'courier_submit_payment',
     actorType: 'courier',
     actorId: courierId,
-    payload: { lines: normalized, paidSum, changeCredit, preApplied, remainingDue },
+    payload: { lines: normalized, paidSum, changeCredit, preApplied, remainingDue, ...(podCode || {}) },
     lat: Number.isFinite(lat) ? lat : null,
     lng: Number.isFinite(lng) ? lng : null,
     at: admin.firestore.FieldValue.serverTimestamp(),
@@ -6202,6 +6206,39 @@ exports.courierCashPendingSweep = fnCaps.schedule(functions.runWith(fnCaps.sched
     return null;
   });
 
+/**
+ * AVA Супермаркет «олиб келганда тўлаш» (эга 2026-12-08): курьер харидор айтган топшириш кодини ОЛДИН тасдиқлайди
+ * (ИХТИЁРИЙ — харидор уйда бўлмаса кодсиз «Пулни олдим» ҳам ёпади; натижа deliveryCodeVerified'да)
+ * { orderId, courierPhone, deliveryCode } → { ok, verified:true, already? }. Буюртма ЁПИЛМАЙДИ, пул ҳаракати йўқ;
+ * кейин товар топширилади ва «Пулни олдим» (`courierSubmitPayment`, нақд/карта = cashDue). Хато уринишлар — мавжуд
+ * қулф (5 → 15 дақиқа). Фақат шу буюртманинг (маршрутдаги, «етиб келдим») курьери.
+ */
+exports.courierVerifySmDeliveryCode = functions.https.onCall(async (data, context) => {
+  if (!context.auth) {
+    throw new functions.https.HttpsError('unauthenticated', 'Login required');
+  }
+  const orderId = String((data && data.orderId) || '');
+  const courierId = canonicalUid(assertCourierPhone(data && data.courierPhone));
+  if (canonicalUid(callerPhone(context)) !== courierId) {
+    throw new functions.https.HttpsError('permission-denied', 'Phone mismatch');
+  }
+  await resolveAuthorizedCourierUid(data.courierPhone, COURIER_AUTH_MODES.finish);
+  const ref = orderRefOrThrow(orderId);
+  await courierAuth.assertOrderOnActiveRoute(courierId, orderId);
+  const snap = await ref.get();
+  const od = snap.exists ? (snap.data() || {}) : null;
+  if (!od) throw new functions.https.HttpsError('not-found', 'ORDER_NOT_FOUND', { code: 'ORDER_NOT_FOUND' });
+  courierAuth.assertOrderActionable(od, courierId, 'courierVerifySmDeliveryCode', orderId);
+  if (String(od.subtype || '') !== 'supermarket' || od.payOnDelivery !== true || od.smDeliveryCodeRequired !== true) {
+    throw new functions.https.HttpsError('failed-precondition', 'NOT_ON_DELIVERY_ORDER', { code: 'NOT_ON_DELIVERY_ORDER' });
+  }
+  if (String(od.fulfillmentStatus || '') !== 'arrived' || String(od.status || '') !== 'in_delivery') {
+    throw new functions.https.HttpsError('failed-precondition', 'ARRIVE_FIRST', { code: 'ARRIVE_FIRST' });
+  }
+  const r = await supermarketApi.verifySmDeliveryCode({ orderId, code: data.deliveryCode, courierId });
+  return { ok: true, verified: true, ...(r.already ? { already: true } : {}) };
+});
+
 exports.courierSubmitPayment = functions.https.onCall(async (data, context) => {
   if (!context.auth) {
     throw new functions.https.HttpsError('unauthenticated', 'Login required');
@@ -6236,7 +6273,9 @@ exports.courierSubmitPayment = functions.https.onCall(async (data, context) => {
     // AVA Супермаркет (эга 2026-12-03): харидор айтган 6 рақамли код — тўғри бўлмаса якунлаб бўлмайди
     // (5 хато → 15 дақиқа қулф). Код талаб қилинмаган эски буюртма — аввалгидек.
     const gd = guard.exists ? (guard.data() || {}) : {};
-    if (String(gd.subtype || '') === 'supermarket' && gd.smDeliveryCodeRequired === true) {
+    // «Олиб келганда тўлаш» (эга 2026-12-08): код ихтиёрий ва ОЛДИН алоҳида (`courierVerifySmDeliveryCode`) — бу ерда
+    // текширилмайди (кодсиз ҳам ёпилади, deliveryCodeVerified қайд қилинади). Ҳамён буюртмаси — аввалгидек (код шу чақирувда).
+    if (String(gd.subtype || '') === 'supermarket' && gd.smDeliveryCodeRequired === true && gd.payOnDelivery !== true) {
       await supermarketApi.verifySmDeliveryCode({ orderId, code: data.deliveryCode, courierId });
     }
   }

@@ -2226,12 +2226,22 @@ function attachSupermarket(exportsObj, deps) {
       const [oSnap, sSnap] = await Promise.all([t.get(ref), t.get(sRef)]);
       const od = oSnap.exists ? (oSnap.data() || {}) : {};
       if (od.subtype !== 'supermarket' || !sSnap.exists) return { ok: true, skipped: true };
+      // «Олиб келганда тўлаш» (эга 2026-12-08): код аввал АЛОҲИДА тасдиқланади — қайта тасдиқ идемпотент (уриниш санамайди).
+      const pod = od.payOnDelivery === true;
+      if (pod && od.smDeliveryCodeVerifiedAt) return { ok: true, already: true };
       const s = sSnap.data() || {};
       const nowMs = now();
       if (smDeliveryCode.codeLockRemainingMs(s, nowMs) > 0) return { ok: false, code: 'DELIVERY_CODE_LOCKED' };
       if (code == null || String(code).trim() === '') return { ok: false, code: 'DELIVERY_CODE_REQUIRED' };
       if (smDeliveryCode.verifyDeliveryCode(orderId, s.secret, code)) {
         t.update(sRef, { verifiedAt: ts(), verifiedBy: courierId, fails: 0, lockedUntil: null });
+        // Буюртмада белги (курьер/харидор иловаси кўради; сир эмас) + ҳодиса. Буюртма ЁПИЛМАЙДИ, тўлов — «Пулни олдим»да.
+        if (pod) {
+          t.update(ref, { smDeliveryCodeVerifiedAt: ts(), smDeliveryCodeVerifiedBy: String(courierId || '') });
+          t.set(ref.collection('payment_events').doc(), {
+            action: 'sm_delivery_code_verified', actorType: 'courier', actorId: String(courierId || ''), at: ts(),
+          });
+        }
         return { ok: true };
       }
       const next = smDeliveryCode.registerFailedCodeAttempt(s, nowMs);

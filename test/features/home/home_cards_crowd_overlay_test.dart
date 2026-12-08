@@ -642,15 +642,18 @@ void main() {
           expect(alpha(step - 0.01, 0), 1.0, reason: '1-гап 2-гап чиққунча тўлиқ');
           expect(alpha(step - 0.01, 1), isNull, reason: '2-гап 1,5 с да');
           expect(alpha(step + 0.01, 1), greaterThan(0));
-          expect(alpha(step + 0.05, 0)!, lessThan(1.0), reason: '2-гап чиқди — 1-гап хиралашяпти');
-          expect(alpha(step + 0.15, 0)!, lessThan(alpha(step + 0.05, 0)!));
-          expect(alpha(step + fade + 0.01, 0), isNull, reason: '1-гап йўқолди');
+          // Эга 2026-12-08: 1–2-гап ҳам эрта хиралашмайди — 3-гапдек охиригача катталашиб шифт остида эрийди.
+          expect(alpha(step + 0.05, 0), 1.0, reason: '2-гап чиқди — 1-гап тўлиқ кўтарилишда давом этади');
+          expect(alpha(3.55, 0), 1.0, reason: '1-гап шифт остигача тўлиқ');
+          expect(alpha(4.2, 0)!, lessThan(0.5), reason: '1-гап шифт остида эрияпти');
+          expect(alpha(life + 0.01, 0), isNull, reason: '1-гап тугади');
           expect(alpha(step + 0.37, 1), 1.0);
           expect(alpha(2 * step - 0.01, 1), 1.0, reason: '2-гап 3-гап чиққунча тўлиқ');
-          expect(alpha(2 * step - 0.01, 2), isNull, reason: '3-гап 3,0 с да');
+          expect(alpha(2 * step - 0.01, 2), isNull, reason: '3-гап 5,5 с да');
           expect(alpha(2 * step + 0.01, 2), greaterThan(0));
-          expect(alpha(2 * step + 0.05, 1)!, lessThan(1.0), reason: '3-гап чиқди — 2-гап хиралашяпти');
-          expect(alpha(2 * step + fade + 0.01, 1), isNull);
+          expect(alpha(2 * step + 0.05, 1), 1.0, reason: '3-гап чиқди — 2-гап тўлиқ кўтарилишда давом этади');
+          expect(alpha(step + 4.2, 1)!, lessThan(0.5), reason: '2-гап шифт остида эрияпти');
+          expect(alpha(step + life + 0.01, 1), isNull);
           expect(alpha(2 * step + 0.37, 2), 1.0);
           expect(alpha(2 * step + 3.55, 2), 1.0, reason: '3-гап шифт остигача тўлиқ');
           expect(alpha(2 * step + 4.2, 2)!, lessThan(0.5), reason: 'шифт остида эрияпти');
@@ -660,7 +663,7 @@ void main() {
           for (var j = 0; j < 3; j++) {
             HomeCrowdLine? prev;
             var seen = 0;
-            for (var u = step * j + 0.01; u < step * j + (j < 2 ? step + fade : life); u += 1 / 30) {
+            for (var u = step * j + 0.01; u < step * j + life; u += 1 / 30) {
               final l = line(u, j);
               if (l == null) continue;
               seen++;
@@ -674,7 +677,7 @@ void main() {
               }
               prev = l;
             }
-            expect(seen, greaterThan(j < 2 ? 45 : 120), reason: '$j');
+            expect(seen, greaterThan(120), reason: '$j');
           }
 
           // Ҳар кадрда: ўз одами (Супермаркет қаторида, ўша ҳаракатда) устида, у билан юради; ёзув
@@ -899,9 +902,11 @@ void main() {
         final ink = await inkAbove(t, times,
             name: name, gender: gender, boxes: [null, null, null, null, boxOf(l3a), boxOf(l3b)]);
         expect(ink[0].ink, 0, reason: '$name: чақиригача ҳеч нарса');
-        for (var i = 1; i < 4; i++) {
+        // Эга 2026-12-08: 1–2-гап эрта хиралашмайди — 3-гап чиққанда (times[3]) 2-гап ҳали юқорида кўтарилмоқда,
+        // шунинг учун «тепа бўш» текшируви фақат 1-гап бошланган пайтда (кейин олдинги гап юқорида бўлади).
+        for (var i = 1; i < 2; i++) {
           // Аввалги пуфак шу қаторларда (24..46 px) эди; энди гап одамнинг бошидан чиқади.
-          expect(ink[i].top, 0, reason: '$name ${times[i]}: 1–3-гап ҳали бош олдида');
+          expect(ink[i].top, 0, reason: '$name ${times[i]}: 1-гап ҳали бош олдида');
         }
         for (final (i, l) in [(4, l3a), (5, l3b)]) {
           expect(ink[i].ink, greaterThan(100), reason: '$name ${times[i]}: 3-гап кўтарилган');

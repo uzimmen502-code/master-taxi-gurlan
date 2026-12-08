@@ -168,7 +168,8 @@ class _HomeCardsCrowdOverlayState extends State<HomeCardsCrowdOverlay> with Sing
     final target = widget.ceilingKey?.currentContext?.findRenderObject();
     var y = 0.0;
     if (self is RenderBox && self.attached && self.hasSize && target is RenderBox && target.attached && target.hasSize) {
-      y = math.min(0.0, self.globalToLocal(target.localToGlobal(Offset(0, target.size.height))).dy);
+      // Эга 2026-12-08: гаплар қидирув майдончасининг ЮҚОРИ чегарасигача кўтарилади (аввал — пастки чегараси).
+      y = math.min(0.0, self.globalToLocal(target.localToGlobal(Offset.zero)).dy);
     }
     if (y != _ceiling.value) _ceiling.value = y;
   }
@@ -274,6 +275,8 @@ const _phraseSlots = 7; // эга матнидаги гаплар сони (home
 // ёзув билан экран чети орасидаги энг кам жой.
 const _phraseFont = 20.0, _phraseWrap = 280.0, _phraseStroke = 4.0, _textMargin = 4.0;
 const _phraseInk = Color(0xFF15803D);
+// Эга 2026-12-08: исм билан чақириш гаплари (уч гап) — тўқроқ яшил, оддий гаплардан ажралиб турсин.
+const _callInk = Color(0xFF14532D);
 
 // Эга 2026-12-06 — исм билан чақириш. Вақтлар (с) — кетма-кетлик бошидан.
 const _callStep = 2.75; // гаплар оралиғи (эга 2026-12-08: 2,5–3 с → 0,0 / 2,75 / 5,5 с; аввал 1,5, ундан олдин 0,5)
@@ -908,14 +911,15 @@ double _lineStart(int j) => j * _callStep;
 double _lineFade(int j) => (j + 1) * _callStep;
 
 /// [j]-гап тугайдиган пайт (кетма-кетлик бошидан): 1–2-гап — хиралашиб бўлгач, 3-гап — шифтгача кўтарилгач.
-double _lineEnd(int j) => j < 2 ? _lineFade(j) + _callFade : _lineStart(j) + _phraseLife;
+/// Эга 2026-12-08: 1–2-гап ҳам хиралашиб йўқолмайди — 3-гапдек охиригача катталашиб шифт остида эрийди.
+double _lineEnd(int j) => _lineStart(j) + _phraseLife;
 
 /// [j]-гап ёзувининг энг катта ўлчами — гапи давомида оддий гап эгри чизиғи бўйича етадигани.
 double _lineMaxScale(int j) => _phraseScale(math.min(1.0, (_lineEnd(j) - _lineStart(j)) / _phraseLife));
 
 /// [j]-гап кейингиси чиққанда хиралашиши (1 — тўлиқ): янгиси устида тўлиқ, олдингиси [_callFade] да йўқолади.
-double _callFadeOut(int j, double u) =>
-    j < 2 && u > _lineFade(j) ? math.max(0.0, 1 - (u - _lineFade(j)) / _callFade) : 1.0;
+/// Эга 2026-12-08: эрта хиралашиш олиб ташланди («охиригача кўтарилсин») — ҳар гап ўз умрини тўлиқ яшайди.
+double _callFadeOut(int j, double u) => 1.0;
 
 /// Гапираётган одам фойдаланувчига юзланган: 1–2-гап ярим хиралашгунча, 3-гап — [_callFace] давомида.
 bool _callFacing(int j, double u) =>
@@ -1415,7 +1419,7 @@ class _CrowdPainter extends CustomPainter {
       if (p < 0 || p > 1 || fade <= 0) continue;
       final g = _group(c.speakers[j].$1, w, lower);
       final x = g.rowX(g.people[c.speakers[j].$2], t - g.start, w, c.dir);
-      _drawPhrase(canvas, texts.calls![j], x, p, w, alpha: fade, factor: c.scales[j]);
+      _drawPhrase(canvas, texts.calls![j], x, p, w, alpha: fade, factor: c.scales[j], ink: _callInk);
     }
   }
 
@@ -1423,7 +1427,7 @@ class _CrowdPainter extends CustomPainter {
   /// ва шифт остида эрийди ([p] — 0..1, гап бошидан; [alpha] — қўшимча шаффофлик, чақиришда кейинги гап чиққанда;
   /// [factor] — шу гап катталиги улуши, эга 2026-12-07: сиғмаса < 1).
   void _drawPhrase(Canvas canvas, String text, double x, double p, double w,
-      {double alpha = 1, double factor = 1, double? y0}) {
+      {double alpha = 1, double factor = 1, double? y0, Color ink = _phraseInk}) {
     final scale = factor * _phraseScale(p);
     final a = _phraseAlpha(p) * alpha;
     final blur = p < 0.82 ? 0.0 : (p - 0.82) / 0.18 * 2.2;
@@ -1440,7 +1444,7 @@ class _CrowdPainter extends CustomPainter {
     }
 
     final outline = _phrasePainter(text, fontFamily, mk(Colors.white, stroke: _phraseStroke));
-    final fill = _phrasePainter(text, fontFamily, mk(_phraseInk));
+    final fill = _phrasePainter(text, fontFamily, mk(ink));
     final th = fill.height * scale;
     final yEnd = ceiling.value + th / 2; // ёзув тепаси қидирув майдончаси остига етганда эрийди
     final cy = ui.lerpDouble(y0 ?? base - 24, yEnd, p)!; // одамча бошидан

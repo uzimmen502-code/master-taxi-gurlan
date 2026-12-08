@@ -196,15 +196,18 @@ void main() {
       final talk = pr.talk(pr.origin + 900);
       expect(talk.first.kind, 'call');
       final c = talk.first.at - pr.origin;
+      // Эга 2026-12-08: вақтлар гаплар оралиғидан ([HomeCrowdCallProbe.step]) — 1-гап, 2-гап (1-гап ҳали кўтарилмоқда),
+      // 3-гап бир неча пайтда (олдинги гаплар ҳам охиригача кўтарилади, қидирув юқори чегарасигача).
+      const st = HomeCrowdCallProbe.step;
       final mine = <(String, double, (String, String), bool)>[
-        ('home_crowd_live_${g}_1_line1_${s(c + 0.35)}s', c + 0.35, who, true),
-        ('home_crowd_live_${g}_2_line2_${s(c + 0.85)}s', c + 0.85, who, true),
-        if (g == 'f') ('home_crowd_live_f_3_line3_${s(c + 2.8)}s', c + 2.8, who, true),
+        ('home_crowd_live_${g}_1_line1_${s(c + 1.0)}s', c + 1.0, who, true),
+        ('home_crowd_live_${g}_2_line2_${s(c + st + 1.0)}s', c + st + 1.0, who, true),
+        if (g == 'f') ('home_crowd_live_f_3_line3_${s(c + 2 * st + 1.5)}s', c + 2 * st + 1.5, who, true),
       ];
       if (g == 'm') {
         // 3-гап ва чақиришдан кейинги оддий гап — бир неча пайтда: ўз одами устида кўтарилиб катталашади, у билан юради.
         const abc = 'abcd';
-        for (final (n, u) in [1.4, 2.2, 3.0, 3.8].indexed) {
+        for (final (n, u) in [2 * st + 0.5, 2 * st + 1.5, 2 * st + 2.5, 2 * st + 3.6].indexed) {
           mine.add(('home_crowd_live_m_3${abc[n]}_line3_${s(c + u)}s', c + u, who, true));
         }
         final p0 = talk.firstWhere((e) => e.kind == 'phrase').at - pr.origin;

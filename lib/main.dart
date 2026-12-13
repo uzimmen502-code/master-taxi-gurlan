@@ -316,6 +316,9 @@ class MyApp extends StatefulWidget {
 class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   bool _deferredBootstrapped = false;
 
+  /// Илова уйи биринчи марта чизилди — пуллик реклама бўлмаса splash шу пайт ёпилади (эга 2026-12-13, «а»).
+  final _splashReady = ValueNotifier<bool>(false);
+
   /// Splash тили (build'да аниқланади) — кейинги очилиш креативи шу тилда тайёрланади (тил бўйича расм).
   String _splashLang = 'uz_Cyrl';
 
@@ -341,6 +344,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _splashReady.dispose();
     super.dispose();
   }
 
@@ -429,6 +433,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
               }
             },
             onOpenAd: (ad) => unawaited(openSplashAdLink(ad)),
+            ready: _splashReady,
             child: MaterialApp(
             localizationsDelegates: const [
               AppLocalizations.delegate,
@@ -447,13 +452,16 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
             // Darvoza MaterialApp ICHIDA — `context.tr` uchun
             // AppLocalizations kerak. Odatda ko'rinmaydi: faqat
             // `minSupportedBuild` shu APK'dan yuqori bo'lsa ishlaydi.
-            home: AppVersionGateView(
-              child: _homeFor(resolveHomeScreenKind(
-                languageSelected: widget.languageSelected,
-                isReturningUser: widget.isReturningUser,
-                hasFirebaseAuth: widget.hasFirebaseAuth,
-                isAnonymousAuth: widget.isAnonymousAuth,
-              )),
+            home: SplashReadySignal(
+              ready: _splashReady,
+              child: AppVersionGateView(
+                child: _homeFor(resolveHomeScreenKind(
+                  languageSelected: widget.languageSelected,
+                  isReturningUser: widget.isReturningUser,
+                  hasFirebaseAuth: widget.hasFirebaseAuth,
+                  isAnonymousAuth: widget.isAnonymousAuth,
+                )),
+              ),
             ),
             ),
           );

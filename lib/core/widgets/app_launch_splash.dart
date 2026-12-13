@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../features/splash_ad/splash_ad.dart';
@@ -9,7 +10,11 @@ import '../theme/ava_tokens.dart';
 
 /// Илова очилишидаги РЕКЛАМА ЎРНИ (эга 2026-11-28; аввалги ~1.8 с лого анимацияси ўрнига).
 ///
-///  * Аниқ [displayDuration] (4 с; эга: 2 с → 3 с → 5 с (11-28) → 4 с (12-01)) кўринади, «Ўтказиб юбориш» тугмаси ЙЎҚ.
+///  * ПУЛЛИК реклама ([SplashAd.paid]) — аниқ [displayDuration] (4 с; эга: 2 с → 3 с → 5 с (11-28) → 4 с (12-01)),
+///    «Ўтказиб юбориш» тугмаси ЙЎҚ.
+///  * Пуллик реклама ЙЎҚ (намуна, админ рекламаси, сукут матни) — эга 2026-12-13 («а» варианти): илова тайёр бўлиши
+///    билан ёпилади ([ready] — `MaterialApp` уйи биринчи марта чизилди, таржималар юкланган), лекин
+///    [quickMinDuration] дан эрта эмас (лип этиб кўринмасин). [ready] берилмаса ёки келмаса — [displayDuration] (захира).
 ///  * Пастки «Реклама бериш» тугмаси ЙЎҚ (эга 2026-11-28). [onAdvertise] — намуна реклама, сукут матни (креатив
 ///    йўқ) ёки ҲАВОЛАСИЗ пуллик креатив майдонининг исталган жойи босилганда (splash дарров ёпилади, кейин пуллик
 ///    харид оқими). Ҳаволали (`https://`) пуллик креатив — рекламачи ҳаволаси ([onOpenAd]; PROPOSED, эга ҳал қилади).
@@ -31,6 +36,7 @@ class AppLaunchSplash extends StatefulWidget {
     this.onAdvertise,
     this.onOpenAd,
     this.onShown,
+    this.ready,
   });
 
   final Widget child;
@@ -53,9 +59,15 @@ class AppLaunchSplash extends StatefulWidget {
   /// Рекламачи креативи экранга чиқди (кўрсатишлар йиғмаси учун) — бир марта.
   final ValueChanged<SplashAd>? onShown;
 
+  /// Илова тайёр (`true` бўлгач) — пуллик реклама бўлмаса splash шу пайт ёпилади ([SplashReadySignal]).
+  final ValueListenable<bool>? ready;
+
   /// Эга 2026-11-28: аниқ 5 сония (2 с → 3 с → 5 с). ЯГОНА манба — харид экрани ва админ матнлари шуни ўқийди.
   // Эга 2026-12-01: «Илова юкланишида кўрсатиладиган Банер вақтини 5 секунддан 4 секундга ўзгартир».
   static const Duration displayDuration = Duration(seconds: 4);
+
+  /// Пуллик реклама бўлмаганда энг кам кўриниш (эга 2026-12-13, «а»): илова бундан тезроқ тайёр бўлса ҳам — шу пайтгача.
+  static const Duration quickMinDuration = Duration(milliseconds: 800);
 
   static const Key overlayKey = ValueKey('splash-ad-overlay');
   /// Креатив майдони босиладиган бўлса — шу калит (намуна/сукут: «Реклама бериш»; ҳаволали креатив: ҳавола).
@@ -72,28 +84,49 @@ class AppLaunchSplash extends StatefulWidget {
 class _AppLaunchSplashState extends State<AppLaunchSplash> {
   bool _overlayVisible = true;
   Timer? _timer;
+  Timer? _minTimer;
+  bool _minPassed = false;
+
+  /// Пуллик реклама — тўлиқ [AppLaunchSplash.displayDuration]; акс ҳолда илова тайёр бўлиши билан.
+  bool get _quick => widget.ready != null && widget.launch?.ad.paid != true;
 
   @override
   void initState() {
     super.initState();
-    // Таймер биринчи кадр чизилгач — реклама экранда ТЎЛИҚ [AppLaunchSplash.displayDuration] туради.
+    // Таймер биринчи кадр чизилгач — пуллик реклама экранда ТЎЛИҚ [AppLaunchSplash.displayDuration] туради
+    // (пуллик бўлмаса — шу вақт захира чеки).
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_overlayVisible) return;
       _timer = Timer(AppLaunchSplash.displayDuration, _finish);
       final ad = widget.launch?.ad;
       if (ad != null) widget.onShown?.call(ad);
+      if (_quick) {
+        widget.ready!.addListener(_onReady);
+        _minTimer = Timer(AppLaunchSplash.quickMinDuration, () {
+          _minPassed = true;
+          _onReady();
+        });
+      }
     });
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    _minTimer?.cancel();
+    if (_quick) widget.ready!.removeListener(_onReady);
     super.dispose();
+  }
+
+  /// Илова тайёр ВА [AppLaunchSplash.quickMinDuration] ўтган — ёпилади.
+  void _onReady() {
+    if (_minPassed && widget.ready?.value == true) _finish();
   }
 
   void _finish() {
     if (!mounted || !_overlayVisible) return;
     _timer?.cancel();
+    _minTimer?.cancel();
     setState(() => _overlayVisible = false);
     widget.onFinished?.call();
   }
@@ -291,4 +324,28 @@ class _Message extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Илова «тайёр» белгиси (эга 2026-12-13, «а»): [child] биринчи марта чизилгач [ready] `true` бўлади.
+/// `MaterialApp` уйини ўраш учун — `Localizations` таржималар юклангунча уйни қурмайди, демак белги келганда
+/// экран тўғри тилда тайёр. Пуллик реклама бўлмаса [AppLaunchSplash] шу пайт ёпилади.
+class SplashReadySignal extends StatefulWidget {
+  const SplashReadySignal({super.key, required this.ready, required this.child});
+
+  final ValueNotifier<bool> ready;
+  final Widget child;
+
+  @override
+  State<SplashReadySignal> createState() => _SplashReadySignalState();
+}
+
+class _SplashReadySignalState extends State<SplashReadySignal> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => widget.ready.value = true);
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

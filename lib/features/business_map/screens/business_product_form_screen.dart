@@ -17,9 +17,13 @@ import '../../markets/data/market_listings_source.dart' show resolveRegionIdForD
 import '../../markets/data/market_taxonomy_repository.dart';
 import '../../markets/domain/market_taxonomy.dart';
 import '../../markets/widgets/market_form_fields.dart';
+import '../../supermarket/data/supermarket_repository.dart'
+    show FirebaseSupermarketApi, SupermarketAccessCache, smTaxonomyCachedOrLoad;
+import '../../supermarket/domain/sm_taxonomy.dart' show SmTaxonomy, kSmMarketDirections;
 import '../../supermarket/partner/sm_partner_registration.dart'
-    show SmPartnerOfferTile, kSmPartnerOfferMarkets, kSmPartnerOfferBusinessCategories;
-import '../../supermarket/partner/sm_partner_service.dart' show SmOfferPrefill;
+    show SmPartnerOfferTile, SmPartnerRegInfo, kSmPartnerOfferMarkets, kSmPartnerOfferBusinessCategories;
+import '../../supermarket/partner/sm_partner_screen.dart' show SmPartnerQuickAddScreen, kSmOfferMaxPhotos, smAskMarketCopy;
+import '../../supermarket/partner/sm_partner_service.dart' show SmOfferPrefill, SmPartnerService;
 import '../../tv_market/domain/listing_status_view.dart';
 import '../../tv_market/domain/price_unit.dart';
 import '../../tv_market/models/tv_shop.dart';
@@ -32,10 +36,22 @@ import '../../tv_market/services/product_video_access.dart';
 import '../../tv_market/services/tv_storage_service.dart';
 import '../../tv_market/widgets/product_video_tile.dart';
 import '../../wholesale/models/shipping_dims.dart' show parseWeightKgToGrams, weightKgFieldText;
+import '../../wholesale/services/wholesale_storage_service.dart';
 import '../domain/business.dart';
 import '../domain/business_market_map.dart';
 import '../domain/business_type_profile.dart';
 import '../domain/product_kind.dart';
+
+/// Супермаркет нархи бирлиги → бозор бирлиги (эга 2026-12-13, 2c «Бозорга ҳам эълон бериш»): фақат нарх маъноси айнан
+/// сақланадиган ҳолатлар — `kg` → kg; `piece` → piece (бўлмаса — белгиланган нарх, Маиший техника). Қадоқ (`pack`), литр,
+/// грамм ва ҳ.к. — `null`: нарх ўтмайди, сотувчи ўзи ёзади (5 кг қоп нархи «1 кг» нархи бўлиб қолмасин).
+PriceUnit? smPriceUnitInMarket(String smUnit, List<PriceUnit> marketUnits) => switch (smUnit) {
+      'kg' => marketUnits.contains(PriceUnit.kg) ? PriceUnit.kg : null,
+      'piece' => marketUnits.contains(PriceUnit.piece)
+          ? PriceUnit.piece
+          : (marketUnits.contains(PriceUnit.fixed) ? PriceUnit.fixed : null),
+      _ => null,
+    };
 
 /// Объектнинг маҳсулот/хизмати: ном, нарх, тавсиф, 7 тагача расм, ихтиёрий 1 видео (эга қарори, 2026-10-24).
 ///
@@ -60,7 +76,26 @@ class BusinessProductFormScreen extends StatefulWidget {
     this.isModuleOpenable,
     this.resolveRegionId,
     this.loadCarInfo,
+    this.loadSmPartner,
+    this.uploadSmPhotos,
+    this.openSmForm,
+    this.copyFrom,
   }) : _repo = repository;
+
+  /// Супермаркетдан «Бозорга ҳам эълон бериш» (эга 2026-12-13, 2c): ном, тавсиф, расм URL'лари (тайёр, қайта
+  /// юкланмайди) ва нарх — бирлиги шу бозорда бўлса ([smPriceUnitInMarket]). Сақлангач «Супермаркетга ҳам қўшиш»
+  /// таклиф қилинмайди (маҳсулот у ерда бор). Таҳрирда ишлатилмайди.
+  final SmOfferPrefill? copyFrom;
+
+  /// Тест учун: Супермаркет ҳамкори ҳолати (сукут — кеш «фаол» деса, сервер `registration()` + таксономия; акс ҳолда
+  /// `null`). «Супермаркет шаклида қўшиш» картаси учун (эга 2026-12-13, 2b).
+  final Future<({SmPartnerRegInfo reg, SmTaxonomy tx})?> Function()? loadSmPartner;
+
+  /// Тест учун: расмларни Супермаркет (Улгуржи) Storage йўлига юклаш (сукут — [WholesaleStorageService]).
+  final Future<List<String>> Function(List<String> paths)? uploadSmPhotos;
+
+  /// Тест учун: Супермаркет шакли (сукут — [SmPartnerQuickAddScreen]); `true` — сақланди.
+  final Future<bool?> Function(BuildContext context, SmOfferPrefill prefill)? openSmForm;
 
   /// Тест учун: профилдаги автомобиль («Ўз автомобилим», эга 2026-11-19; бўлмаса [UserRepository.getCarInfo]).
   final Future<Map<String, String>?> Function(String phone)? loadCarInfo;
@@ -112,10 +147,11 @@ class _BusinessProductFormScreenState extends State<BusinessProductFormScreen> {
       widget.ownerPhone ?? canonicalPhoneId(FirebaseAuth.instance.currentUser?.phoneNumber ?? '');
 
   late final TextEditingController _name =
-      TextEditingController(text: widget.existing?.title ?? widget.initialOffer?.title ?? '');
+      TextEditingController(text: widget.existing?.title ?? widget.initialOffer?.title ?? widget.copyFrom?.name ?? '');
   late final TextEditingController _price = TextEditingController(
       text: (widget.existing?.price ?? 0) > 0 ? '${widget.existing!.price}' : '');
-  late final TextEditingController _desc = TextEditingController(text: widget.existing?.description ?? '');
+  late final TextEditingController _desc =
+      TextEditingController(text: widget.existing?.description ?? widget.copyFrom?.description ?? '');
 
   /// AVA AI нарх қидируви (эга 2026-11-17, А вариант): ихтиёрий «тахминий вазн», кг → unitWeightG (грамм).
   late final TextEditingController _weight = TextEditingController(
@@ -128,7 +164,12 @@ class _BusinessProductFormScreenState extends State<BusinessProductFormScreen> {
   /// Дўконда «Хизмат» танлови йўқ ([sellsOnlyProducts]). Аввал хизмат деб сақланган эски дўкон ёзуви — танлов
   /// кўринади, эга уни маҳсулотга ўтказа олсин.
   late final bool _showKindChoice = !sellsOnlyProducts(widget.business) || widget.existing?.kind == 'service';
-  final List<String> _photos = [];
+  /// Маҳаллий йўллар (галерея) ва тайёр URL'лар (Супермаркетдан, 2c) — [_isRemote].
+  late final List<String> _photos = [
+    if (widget.existing == null) ...?widget.copyFrom?.imageUrls.where(_isRemote).take(TvShopItem.maxPhotos),
+  ];
+
+  static bool _isRemote(String p) => p.startsWith('https://');
 
   /// Нарх бирлиги танлови (S2): объект тури профилидаги рўйхат; таҳрирда сақланган бирлик рўйхатда бўлмаса ҳам
   /// кўрсатилади (тур кейин ўзгарган бўлиши мумкин — эга қийматини йўқотмасин).
@@ -195,8 +236,150 @@ class _BusinessProductFormScreenState extends State<BusinessProductFormScreen> {
   bool get _showWeight => _kind == 'product' && !_weightHiddenByMarket;
 
   bool? _ownCar; // null — танланмаган
+
   bool _carLoading = false;
   bool _carMissing = false;
+
+  // ── «Супермаркет шаклида қўшиш» (эга 2026-12-13, 2b: «розиман») ──
+  // Аралаш шаклида (ўз дўкони, янги маҳсулот) фаол ҳамкор Деҳқон/Гўшт/Маиший техникани танласа — тепада карта; ном,
+  // нарх, тавсиф ва расм битта босишда Супермаркет шаклига ўтади. Ҳолат бир марта, фақат шундай бозор танланганда.
+  Future<void>? _smLoad;
+  ({SmPartnerRegInfo reg, SmTaxonomy tx})? _smInfo;
+  bool _smMoving = false;
+
+  /// Маҳсулот Супермаркетга қўшилди (шу шаклдан): карта яширилади, сақлангач «Супермаркетга ҳам» таклиф қилинмайди.
+  bool _smDone = false;
+
+  /// Картанинг ўз хатоси (расм юкланмади) — карта ичида: шакл пастидаги хато тепада турган фойдаланувчига кўринмайди.
+  String? _smError;
+
+  /// Расм йўли → Супермаркетга юкланган URL (қайта босилса қайта юкланмайди).
+  final Map<String, String> _smUrls = {};
+
+  bool get _smCardContext =>
+      widget.existing == null && _showMarketChoice && widget.business.isOwnShop && ServiceConfigHolder.isVisible('supermarket');
+
+  bool get _showSmFormCard {
+    final info = _smInfo;
+    return info != null && !_smDone && _smCardContext && info.reg.usesSmFormFor(_market, info.tx);
+  }
+
+  void _maybeLoadSm() {
+    if (_smLoad != null || !_smCardContext || !kSmMarketDirections.containsKey(_market)) return;
+    _smLoad = () async {
+      try {
+        final info = await (widget.loadSmPartner ?? _defaultLoadSm)();
+        if (mounted && info != null) setState(() => _smInfo = info);
+      } catch (e) {
+        // Карта — қўшимча йўл: ҳолат ўқилмаса бозор шакли аввалгидек ишлайверади.
+        debugPrint('[BusinessProductForm] BIZPROD_SM_STATE_FAILED: $e');
+      }
+    }();
+  }
+
+  /// Супермаркетга ўтадиган нарх: Супермаркетда нарх — 1 бирлик (кг, дона) ёки қадоқ учун. Бозор нархи тонна (ёки
+  /// бошқа бирлик) учун бўлса — ўтмайди (2 000 000 сўм/т «1 кг» нархи бўлиб қолмасин), сотувчи ўзи ёзади.
+  int _smCopyPrice(int price) => const {PriceUnit.fixed, PriceUnit.kg, PriceUnit.piece}.contains(_unit) ? price : 0;
+
+  static Future<({SmPartnerRegInfo reg, SmTaxonomy tx})?> _defaultLoadSm() async {
+    final hint = SupermarketAccessCache.peekStale()?.partnerState ??
+        (await SupermarketAccessCache.get(FirebaseSupermarketApi())).partnerState;
+    if (hint != 'active') return null;
+    final r = await Future.wait<Object>([SmPartnerService().registration(), smTaxonomyCachedOrLoad()]);
+    return (reg: r[0] as SmPartnerRegInfo, tx: r[1] as SmTaxonomy);
+  }
+
+  static Future<List<String>> _defaultSmUpload(List<String> paths) {
+    final seller = (FirebaseAuth.instance.currentUser?.phoneNumber ?? '').replaceAll('+', '');
+    // Рақамсиз `wholesale_products//…` йўлига ёзилмасин (rules рад этади) — карта ичида хато кўрсатилади.
+    if (seller.isEmpty) throw StateError('BIZPROD_SM_NO_PHONE');
+    return WholesaleStorageService().uploadImages(sellerId: seller, images: [for (final p in paths) XFile(p)]);
+  }
+
+  static Future<bool?> _defaultOpenSm(BuildContext context, SmOfferPrefill prefill) => Navigator.of(context)
+      .push<bool>(MaterialPageRoute<bool>(builder: (_) => SmPartnerQuickAddScreen(prefill: prefill)));
+
+  /// Ном, нарх, тавсиф ва расм (≤ [kSmOfferMaxPhotos]) Супермаркет шаклига. Сақланса — «Бозорга ҳам эълон бериш»
+  /// (2c): рози бўлса шу шакл қолади, акс ҳолда ёпилади.
+  Future<void> _moveToSm() async {
+    if (_smMoving || _busy) return;
+    setState(() {
+      _smMoving = true;
+      _smError = null;
+    });
+    try {
+      final paths = _photos.take(kSmOfferMaxPhotos).toList();
+      final todo = [for (final p in paths) if (!_smUrls.containsKey(p)) p];
+      if (todo.isNotEmpty) {
+        final urls = await (widget.uploadSmPhotos ?? _defaultSmUpload)(todo);
+        if (urls.length != todo.length) throw StateError('uploaded ${urls.length}/${todo.length}');
+        for (var i = 0; i < todo.length; i++) {
+          _smUrls[todo[i]] = urls[i];
+        }
+      }
+      if (!mounted) return;
+      final prefill = SmOfferPrefill(
+        name: _name.text.trim(),
+        description: _desc.text.trim(),
+        price: _smCopyPrice(parseProductPrice(_price.text) ?? 0),
+        imageUrls: [for (final p in paths) _smUrls[p]!],
+      );
+      setState(() => _smMoving = false);
+      final saved = await (widget.openSmForm ?? _defaultOpenSm)(context, prefill);
+      debugPrint('[BusinessProductForm] sm form market=$_market saved=$saved photos=${paths.length}');
+      if (saved != true || !mounted) return;
+      // 2c (эга 2026-12-13): «Бозорга ҳам эълон бериш» — рози бўлса шу шакл (маълумотлари билан) қолади, сақлаш —
+      // одатдагидек; акс ҳолда ёпилади.
+      setState(() => _smDone = true);
+      if (await smAskMarketCopy(context)) return;
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (e) {
+      debugPrint('[BusinessProductForm] BIZPROD_SM_PHOTO_UPLOAD_FAILED: $e');
+      if (mounted) setState(() => _smError = context.tr('smp_err_photo'));
+    } finally {
+      if (mounted && _smMoving) setState(() => _smMoving = false);
+    }
+  }
+
+  Widget _smFormCard() => Container(
+        key: const ValueKey('bizprod_sm_form_card'),
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        decoration: BoxDecoration(
+          color: AppColors.primary.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: AppColors.primary.withValues(alpha: 0.35)),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            const Icon(Icons.storefront_outlined, color: AppColors.primary, size: 22),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(context.tr('bizprod_sm_form_title'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+            ),
+          ]),
+          const SizedBox(height: 4),
+          Text(context.tr('bizprod_sm_form_body'), style: const TextStyle(fontSize: 12.5, height: 1.3)),
+          const SizedBox(height: 10),
+          FilledButton(
+            key: const ValueKey('bizprod_sm_form_btn'),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(0, 38),
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              visualDensity: VisualDensity.compact,
+            ),
+            onPressed: _smMoving || _busy ? null : _moveToSm,
+            child: _smMoving
+                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                : Text(context.tr('bizprod_sm_form_cta'), style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+          ),
+          if (_smError != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(_smError!, key: const ValueKey('bizprod_sm_form_error'), style: TextStyle(color: Colors.red.shade700)),
+            ),
+        ]),
+      );
 
   /// Ташқаридан (профилдан) тўлдирилганда майдонлар муҳаррири контроллерларини қайта қурсин.
   int _fieldsGen = 0;
@@ -234,6 +417,7 @@ class _BusinessProductFormScreenState extends State<BusinessProductFormScreen> {
         } else {
           _preselectFromBusiness(t);
         }
+        if (!_isEdit) _applyCopyPrice();
       });
     } catch (e) {
       debugPrint('[BusinessProductForm] taxonomy: $e');
@@ -251,6 +435,17 @@ class _BusinessProductFormScreenState extends State<BusinessProductFormScreen> {
     if (!open.any((m) => m.id == match.marketId)) return;
     _category = match.categoryId ?? '';
     _applyMarket(match.marketId, keepCategory: true);
+  }
+
+  /// 2c: Супермаркет нархи — бирлиги шу бозорда бўлса ўша бирлик билан; акс ҳолда нарх бўш (сотувчи ўзи ёзади).
+  /// Бозор бирликлари таксономиядан келгач, бир марта. setState ичида.
+  void _applyCopyPrice() {
+    final c = widget.copyFrom;
+    if (c == null || c.price <= 0 || _price.text.trim().isNotEmpty) return;
+    final u = smPriceUnitInMarket(c.unit, _units);
+    if (u == null) return;
+    _unit = u;
+    _price.text = '${c.price}';
   }
 
   /// Бозор танланди ([id] бўш — Аралаш): бўлим ва нарх бирлиги бозорга мосланади. setState ичида чақирилади.
@@ -369,6 +564,18 @@ class _BusinessProductFormScreenState extends State<BusinessProductFormScreen> {
     final paths = await (widget.pickPhotos ?? _defaultPick)(room);
     if (paths.isEmpty || !mounted) return;
     setState(() => _photos.addAll(paths.take(room)));
+  }
+
+  /// Расмлар URL'лари. Тайёр URL йўқ — аввалгидек ҳаммаси юкланади; бор бўлса (2c) — фақат маҳаллийлари юкланади,
+  /// тартиб сақланади (биринчиси — муқова).
+  Future<List<String>> _photoUrls() async {
+    final upload = widget.uploadPhotos ?? _defaultUpload;
+    if (!_photos.any(_isRemote)) return upload(_phone, List.of(_photos));
+    final local = [for (final p in _photos) if (!_isRemote(p)) p];
+    final up = local.isEmpty ? const <String>[] : await upload(_phone, local);
+    if (up.length != local.length) throw StateError('uploaded ${up.length}/${local.length}');
+    var i = 0;
+    return [for (final p in _photos) _isRemote(p) ? p : up[i++]];
   }
 
   Future<List<String>> _defaultUpload(String phone, List<String> paths) =>
@@ -519,9 +726,9 @@ class _BusinessProductFormScreenState extends State<BusinessProductFormScreen> {
             'priceUnit': FieldValue.delete(),
         });
       } else {
-        final urls = await (widget.uploadPhotos ?? _defaultUpload)(_phone, List.of(_photos));
+        final urls = await _photoUrls();
         if (urls.isEmpty) throw StateError('no photos uploaded');
-        copyPrefill = SmOfferPrefill(name: name, description: _desc.text.trim(), price: price, imageUrls: urls);
+        copyPrefill = SmOfferPrefill(name: name, description: _desc.text.trim(), price: _smCopyPrice(price), imageUrls: urls);
         await _repo.ensureShop(ownerPhone: _phone, name: widget.business.name);
         // Ҳалқалар ва нисбий жой учун эълон туманининг вилояти (фақат бозор эълонида).
         final regionId = market == null
@@ -565,7 +772,8 @@ class _BusinessProductFormScreenState extends State<BusinessProductFormScreen> {
       if (!_isEdit && _wantVideo) await (widget.addVideo ?? _defaultAddVideo)(context, itemId);
       if (!mounted) return;
       final prefill = copyPrefill;
-      if (prefill != null) await _offerSupermarketCopy(prefill);
+      // Супермаркетдан келган ёки ҳозиргина Супермаркетга қўшилган маҳсулот — қайта таклиф қилинмайди (такрор бўлмасин).
+      if (prefill != null && widget.copyFrom == null && !_smDone) await _offerSupermarketCopy(prefill);
       if (!mounted) return;
       Navigator.of(context).pop(true);
     } catch (e) {
@@ -794,7 +1002,10 @@ class _BusinessProductFormScreenState extends State<BusinessProductFormScreen> {
             markets: markets,
             selected: _market,
             enabled: !_busy,
-            onChanged: (id) => setState(() => _applyMarket(id)),
+            onChanged: (id) {
+              setState(() => _applyMarket(id));
+              _maybeLoadSm();
+            },
           ))
           ..add(const SizedBox(height: 8));
       }
@@ -804,6 +1015,9 @@ class _BusinessProductFormScreenState extends State<BusinessProductFormScreen> {
     if (widget.existing == null && kSmPartnerOfferMarkets.contains(_market) && ServiceConfigHolder.isVisible('supermarket')) {
       out.insert(0, SmPartnerOfferTile(businessId: widget.business.id));
     }
+    // Фаол ҳамкорга (сервер ҳолати, шу йўналиш) — «Супермаркет шаклида қўшиш» энг тепада (юқоридаги таклиф уларга
+    // кўрсатилмайди — иккаласи бирга чиқмайди).
+    if (_showSmFormCard) out.insert(0, _smFormCard());
     final m = _marketDef;
     if (m != null && m.hasCategoryChoice) {
       out
@@ -894,7 +1108,7 @@ class _BusinessProductFormScreenState extends State<BusinessProductFormScreen> {
 
   Widget _thumb(String path) {
     Widget broken(BuildContext _, Object __, StackTrace? ___) => const ColoredBox(color: Color(0x11000000), child: Icon(Icons.broken_image_outlined));
-    final img = kIsWeb
+    final img = kIsWeb || _isRemote(path)
         ? Image.network(path, fit: BoxFit.cover, errorBuilder: broken)
         : Image.file(File(path), fit: BoxFit.cover, errorBuilder: broken);
     return ClipRRect(borderRadius: BorderRadius.circular(8), child: img);

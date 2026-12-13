@@ -397,12 +397,16 @@ class SmFarmerOfferInfo {
 /// Бозор/Улгуржи маҳсулотидан «ҳамкорлик орқали кўчириш» (эга 2026-12-03): Супермаркет маҳсулот шаклига ўтадиганлар.
 /// Супермаркет гуруҳи, миқдор, қадоқ — сотувчи ўзи танлайди (бозор категорияси Супермаркет гуруҳига мос эмас).
 class SmOfferPrefill {
-  const SmOfferPrefill({this.name = '', this.description = '', this.price = 0, this.imageUrls = const []});
+  const SmOfferPrefill({this.name = '', this.description = '', this.price = 0, this.imageUrls = const [], this.unit = ''});
 
   final String name;
   final String description;
   final int price;
   final List<String> imageUrls;
+
+  /// Нарх бирлиги (Супермаркетдан бозорга, эга 2026-12-13 2c): таклиф `unit` ёки гуруҳ бирлиги (`kg`, `piece`, `pack`…).
+  /// Бозор шакли нархни фақат шу бирлик бозорда бўлса олади — 5 кг қоп нархи «1 кг» бўлиб қолмасин. Бўш — номаълум.
+  final String unit;
 }
 
 /// Кабинетдаги воситачилик ҳақи (эга 2026-12-03 аудит «тузат»): сервер `resolveCommission` тартиби — ҳамкор > гуруҳ >

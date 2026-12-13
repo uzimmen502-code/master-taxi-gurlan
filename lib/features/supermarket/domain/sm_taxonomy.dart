@@ -297,6 +297,16 @@ const kSmDefaultNonFoodCategories = <String, List<String>>{
   ],
 };
 
+/// Эга 2026-12-13 (2b): бозор → Супермаркет йўналиши — ЯГОНА манба. Деҳқон ва Гўшт — «Озиқ-овқат» (эга: «тўғри»).
+/// Маиший техника — «Майда маиший техника» категорияси турган йўналиш (эга: «текшир аниқла» → prod таксономия v9,
+/// 2026-12-07: `home_goods` «Уй-рўзғор буюмлари»); id эмас, категория орқали — админ кўчирса ҳам тўғри қолади.
+/// Бозордаги катта техника (музлаткич, кир ювиш машинаси…) Супермаркетда йўқ — шаклда «Бозор шаклида қўшиш» йўли бор.
+const kSmMarketDirections = <String, ({String? departmentId, String? categoryId})>{
+  'farm': (departmentId: kSmFoodDepartmentId, categoryId: null),
+  'meat': (departmentId: kSmFoodDepartmentId, categoryId: null),
+  'appliances': (departmentId: null, categoryId: 'small_appliances'),
+};
+
 class SmTaxonomy {
   SmTaxonomy({required this.version, required List<SmCategory> categories, List<SmDepartment> departments = const []})
       : categories = List.unmodifiable(categories),
@@ -388,6 +398,17 @@ class SmTaxonomy {
       if (d.categoryIds.contains(categoryId)) return directions.contains(d.id);
     }
     return true;
+  }
+
+  /// Бозорнинг Супермаркет йўналиши ([kSmMarketDirections]) ёки `null` (бозор рўйхатда йўқ, йўналиш/категория
+  /// таксономияда йўқ). Категория орқали берилганда — шу категория турган йўналиш (админ кўчирса — янгиси).
+  String? departmentForMarket(String market) {
+    final m = kSmMarketDirections[market];
+    if (m == null) return null;
+    for (final d in departments) {
+      if (m.departmentId != null ? d.id == m.departmentId : d.categoryIds.contains(m.categoryId)) return d.id;
+    }
+    return null;
   }
 
   SmGroup? group(String id) => _groups[id];

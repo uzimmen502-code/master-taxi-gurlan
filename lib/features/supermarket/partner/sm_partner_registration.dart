@@ -57,6 +57,22 @@ class SmPartnerRegInfo {
   bool get isActive => state == 'active';
   List<String> textFor(String lang) => text[lang] ?? text['uz_Cyrl'] ?? const [];
 
+  /// Ҳамкор танлаган йўналишлар (сервер `partner.directions`); йўқ — `null`.
+  List<String>? get directions {
+    final d = partner?['directions'];
+    return d is List ? [for (final x in d) '$x'] : null;
+  }
+
+  /// Эга 2026-12-13 (2b): бозорда маҳсулот Супермаркет шакли билан қўшиладими — СЕРВЕР ҳолати бўйича фаол ҳамкор
+  /// (тўхтатилган, янги офертани кутаётган, чиққан — йўқ), шу бозор йўналишини танлаган ([SmTaxonomy.departmentForMarket];
+  /// сервер `directionAllowed` ҳам шуни талаб қилади). Туманида Супермаркет ёпиқ бўлса — йўқ: маҳсулот ҳеч кимга
+  /// кўринмай қолмасин (бозор шакли аввалгидек).
+  bool usesSmFormFor(String market, SmTaxonomy tx) {
+    if (!isActive || supermarketOpen == false) return false;
+    final dep = tx.departmentForMarket(market);
+    return dep != null && (directions?.contains(dep) ?? false);
+  }
+
   /// Формага бошланғич қиймат: ҳамкор маълумоти ёки (янги бўлса) Улгуржи профилидан олдиндан тўлдириш.
   Map<String, dynamic> get initial => partner ?? prefill;
 

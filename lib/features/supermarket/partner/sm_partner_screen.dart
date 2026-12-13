@@ -512,6 +512,7 @@ class SmPartnerOfferDialog extends StatefulWidget {
       this.initial,
       this.addPhotos,
       this.usedVarieties = const [],
+      this.usedVarietiesLater,
       this.directions,
       this.farmerGroupIds = const {},
       this.prefill,
@@ -522,6 +523,10 @@ class SmPartnerOfferDialog extends StatefulWidget {
 
   /// Сотувчилар аллақачон ёзган навлар (гуруҳ id, нав) — тайёр тугмалар учун ([smVarietySuggestions]).
   final List<(String, SmVarietyRef)> usedVarieties;
+
+  /// Шакл очилгандан КЕЙИН келадиган навлар (каталог; эга 2026-12-13 «узоқ жараён бўлмасин» — шакл каталогни
+  /// кутмайди). Хато бўлса — эътиборсиз ([usedVarieties] билан ишлайверади).
+  final Future<List<(String, SmVarietyRef)>>? usedVarietiesLater;
 
   /// Ҳамкор танлаган йўналишлар (эга 2026-12-03): фақат шуларнинг категориялари; `null` — чекланмайди.
   final List<String>? directions;
@@ -635,6 +640,17 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
     if (_fieldErr.containsKey(field)) setState(() => _fieldErr = {..._fieldErr}..remove(field));
   }
 
+  List<(String, SmVarietyRef)> _lateUsed = const [];
+  List<(String, SmVarietyRef)> get _used => _lateUsed.isEmpty ? widget.usedVarieties : [...widget.usedVarieties, ..._lateUsed];
+
+  @override
+  void initState() {
+    super.initState();
+    widget.usedVarietiesLater?.then((v) {
+      if (mounted && v.isNotEmpty) setState(() => _lateUsed = v);
+    }, onError: (Object e) => debugPrint('[SmPartnerOffer] SMP_VARIETIES_LATE_FAILED: $e'));
+  }
+
   bool get _hasFarmerData => _o != null && (_o.harvestYear != null || _o.packs.isNotEmpty || _o.minQty != null);
   bool get _showFarmer => widget.farmerGroupIds.contains(_group) || _hasFarmerData;
   String get _groupUnit => widget.taxonomy.group(_group)?.unit ?? '';
@@ -660,7 +676,7 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
   }
 
   List<SmVarietyRef> get _varSuggestions {
-    final list = smVarietySuggestions(widget.taxonomy.group(_group), widget.usedVarieties);
+    final list = smVarietySuggestions(widget.taxonomy.group(_group), _used);
     // Таҳрирланаётган таклифнинг (сақланган) нави рўйхатда бўлмаса ҳам тугма бўлиб турсин. Фақат сақлангани — ҳозир
     // ёзилаётган ном рўйхатга тушмайди (2026-12-13 тузатиш: аввал ўзи билан солиштирилиб, янги номга «мавжуд нав
     // танланади» деб чиқарди, тайёр нави йўқ гуруҳда ёзиш майдони тугмага алмашарди).
@@ -1287,7 +1303,9 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [card, _varietyPicker(context, lang)]);
     }
     final q = _what.text.trim();
-    final hits = q.isEmpty ? const <SmWhatHit>[] : smWhatSuggestions(q, groups, widget.usedVarieties);
+    final hits = q.isEmpty ? const <SmWhatHit>[] : smWhatSuggestions(q, groups, _used);
+    // Бошқа маҳсулотдан кўчиришда (эга 2026-12-13): номдан топилган биринчи мос таклиф ажратиб кўрсатилади — битта босиш.
+    final best = hits.isNotEmpty && q == (widget.prefill?.name ?? '').trim();
     return Column(key: _k('group'), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       TextField(
         key: const ValueKey('smp_f_what'),
@@ -1318,7 +1336,12 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
                 ListTile(
                   key: ValueKey('smp_what_hit_${hits[i].group.id}_${hits[i].variety?.id ?? ''}'),
                   dense: true,
-                  leading: Icon(Icons.north_west_rounded, size: 18, color: c.ink3),
+                  selected: best && i == 0,
+                  selectedTileColor: c.okSoft,
+                  selectedColor: c.ink,
+                  leading: best && i == 0
+                      ? Icon(Icons.check_circle_outline_rounded, size: 20, color: c.ok)
+                      : Icon(Icons.north_west_rounded, size: 18, color: c.ink3),
                   title: Text(_hitLabel(hits[i].group, hits[i].variety, lang), style: TextStyle(fontSize: 15, color: c.ink)),
                   onTap: () => _pickHit(hits[i]),
                 ),
@@ -1532,6 +1555,131 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// «Супермаркетга ҳам қўшиш» — тез йўл (эга 2026-12-13: «маҳсулот қўшиш мураккаб ва узоқ жараён бўлмасин»): бозор,
+/// Улгуржи ёки завод маҳсулотидан фаол ҳамкор босганда кабинет (маҳсулотлар рўйхати, буюртмалар) ЮКЛАНМАЙДИ — фақат
+/// ҳамкор ҳолати (сервердан, кешдан эмас), категориялар ва деҳқон гуруҳлари, параллел; кейин шакл шу саҳифанинг ўзида.
+/// Каталог навлари шакл очилгандан КЕЙИН келади ([SmPartnerOfferDialog.usedVarietiesLater]). Сервер ҳолати фаол
+/// бўлмаса (тўхтатилган, янги оферта) — кабинет (сабабни ўша ерда кўради). Сақланса — `true` билан ёпилади.
+class SmPartnerQuickAddScreen extends StatefulWidget {
+  const SmPartnerQuickAddScreen(
+      {super.key, required this.prefill, this.service, this.loadTaxonomy, this.loadFarmerGroups, this.loadCatalog, this.addPhotos});
+
+  final SmOfferPrefill prefill;
+
+  /// Тест учун (сукутлари — кабинетдагидек).
+  final SmPartnerService? service;
+  final Future<SmTaxonomy> Function()? loadTaxonomy;
+  final Future<Set<String>> Function()? loadFarmerGroups;
+  final Future<List<SmOffer>> Function()? loadCatalog;
+  final Future<List<String>> Function()? addPhotos;
+
+  @override
+  State<SmPartnerQuickAddScreen> createState() => _SmPartnerQuickAddScreenState();
+}
+
+class _SmPartnerQuickAddScreenState extends State<SmPartnerQuickAddScreen> {
+  late final SmPartnerService _svc = widget.service ?? SmPartnerService();
+  ({SmTaxonomy tx, List<String>? dirs, Set<String> farmer})? _ready;
+  String? _error;
+  // Каталог (навлар) шакл билан параллел бошланади, лекин шакл уни кутмайди.
+  late final Future<List<(String, SmVarietyRef)>> _usedF = _loadUsed();
+
+  @override
+  void initState() {
+    super.initState();
+    _usedF;
+    _load();
+  }
+
+  Future<List<(String, SmVarietyRef)>> _loadUsed() async {
+    try {
+      final offers = await (widget.loadCatalog ?? () async => (await SmCatalogCache.get(FirebaseSupermarketApi.shared)).data.offers)();
+      return smUsedVarieties(offers).toList();
+    } catch (e) {
+      debugPrint('[SmPartnerQuickAdd] catalog varieties: $e');
+      return const [];
+    }
+  }
+
+  Future<Set<String>> _farmer() async {
+    try {
+      return await (widget.loadFarmerGroups ??
+          () async => (await SupermarketAccessCache.get(FirebaseSupermarketApi())).farmerDirect.groupIds)();
+    } catch (e) {
+      debugPrint('[SmPartnerQuickAdd] farmer groups: $e');
+      return const {};
+    }
+  }
+
+  Future<void> _load() async {
+    if (_error != null) setState(() => _error = null);
+    final sw = Stopwatch()..start();
+    try {
+      final r = await Future.wait<Object>([(widget.loadTaxonomy ?? smTaxonomyCachedOrLoad)(), _svc.registration(), _farmer()]);
+      if (!mounted) return;
+      final reg = r[1] as SmPartnerRegInfo;
+      debugPrint('[SmPartnerQuickAdd] ready state=${reg.state} ms=${sw.elapsedMilliseconds}');
+      final tx = r[0] as SmTaxonomy;
+      if (!reg.isActive) {
+        // Кеш «фаол» деган, сервер эмас — кабинет (ҳолат ва сабаб ўша ерда); таксономия қайта юкланмайди.
+        await Navigator.pushReplacement(
+            context,
+            MaterialPageRoute<void>(
+                builder: (_) => SmPartnerScreen(service: _svc, loadTaxonomy: () async => tx, partnerStateHint: reg.state)));
+        return;
+      }
+      final p = reg.partner;
+      setState(() => _ready = (
+            tx: tx,
+            dirs: p != null && p['directions'] is List ? [for (final x in p['directions'] as List) '$x'] : null,
+            farmer: r[2] as Set<String>,
+          ));
+    } catch (e) {
+      debugPrint('[SmPartnerQuickAdd] SMP_QUICK_ADD_LOAD_FAILED ms=${sw.elapsedMilliseconds}: $e');
+      if (mounted) setState(() => _error = smpErrorText(context, e));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ready = _ready;
+    if (ready != null) {
+      return SmPartnerOfferDialog(
+        service: _svc,
+        taxonomy: ready.tx,
+        addPhotos: widget.addPhotos,
+        usedVarietiesLater: _usedF,
+        directions: ready.dirs,
+        farmerGroupIds: ready.farmer,
+        prefill: widget.prefill,
+      );
+    }
+    return Scaffold(
+      appBar: AppBar(
+        leading: IconButton(
+          key: const ValueKey('smp_quick_close'),
+          icon: const Icon(Icons.close),
+          tooltip: context.tr('smp_cancel'),
+          onPressed: () => Navigator.of(context).pop(false),
+        ),
+        title: Text(context.tr('smp_add')),
+      ),
+      body: Center(
+        child: _error == null
+            ? const CircularProgressIndicator(key: ValueKey('smp_quick_loading'))
+            : Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  Text(_error!, key: const ValueKey('smp_quick_error'), textAlign: TextAlign.center),
+                  const SizedBox(height: 12),
+                  FilledButton(key: const ValueKey('smp_quick_retry'), onPressed: _load, child: Text(context.tr('wholesale_retry'))),
+                ]),
+              ),
       ),
     );
   }

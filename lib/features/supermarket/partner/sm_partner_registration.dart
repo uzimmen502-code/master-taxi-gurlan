@@ -623,14 +623,17 @@ class SmBecomePartnerBanner extends StatelessWidget {
   /// эга 2026-12-03 аудит: тўхтатилганга «Ҳамкор бўлинг» дейилмасин.
   bool get _hasCabinet => state == 'active' || state == 'suspended' || state == 'offer_update';
 
-  void _open(BuildContext context) => Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => _hasCabinet
-              ? SmPartnerScreen(offerPrefill: state == 'active' ? prefill : null, partnerStateHint: state)
-              : SmPartnerRegisterScreen(businessId: businessId, offerPrefill: prefill),
-        ),
-      );
+  /// Тугма очадиган саҳифа. Эга 2026-12-13 («узоқ жараён бўлмасин»): фаол ҳамкор + кўчириш — кабинет эмас, шаклнинг
+  /// ўзи (тез йўл); кабинети бор бошқа ҳолатлар — кабинет; қолганлар — рўйхатдан ўтиш.
+  @visibleForTesting
+  Widget target() {
+    final p = prefill;
+    if (p != null && state == 'active') return SmPartnerQuickAddScreen(prefill: p);
+    if (_hasCabinet) return SmPartnerScreen(partnerStateHint: state);
+    return SmPartnerRegisterScreen(businessId: businessId, offerPrefill: prefill);
+  }
+
+  void _open(BuildContext context) => Navigator.push(context, MaterialPageRoute(builder: (_) => target()));
 
   @override
   Widget build(BuildContext context) {

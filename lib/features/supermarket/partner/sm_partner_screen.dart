@@ -425,28 +425,32 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: c.line)),
-      child: ListTile(
-        key: const ValueKey('smp_orders_row'),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        contentPadding: const EdgeInsets.fromLTRB(14, 4, 8, 4),
-        leading: Icon(Icons.receipt_long_outlined, color: c.ink2, size: 28),
-        title: Text(context.tr('smpo_title'), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: c.ink)),
-        subtitle: Text(context.tr(_pendingOrders > 0 ? 'smpo_row_pending' : 'smpo_row_none').replaceAll('{n}', '$_pendingOrders'),
-            style: TextStyle(fontSize: 14, color: c.ink2)),
-        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-          if (_pendingOrders > 0)
-            Container(
-              key: const ValueKey('smp_orders_badge'),
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(color: Colors.orange.shade700, borderRadius: BorderRadius.circular(12)),
-              child: Text('$_pendingOrders', style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700)),
-            ),
-          Icon(Icons.chevron_right, color: c.ink3),
-        ]),
-        onTap: () async {
-          await Navigator.push(context, MaterialPageRoute(builder: (_) => SmPartnerOrdersScreen(service: _svc)));
-          if (mounted) await _load();
-        },
+      // Босилганда белги кўринсин: рангли қути устида ўз шаффоф Material'и (Flutter: ListTile ink).
+      child: Material(
+        type: MaterialType.transparency,
+        child: ListTile(
+          key: const ValueKey('smp_orders_row'),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          contentPadding: const EdgeInsets.fromLTRB(14, 4, 8, 4),
+          leading: Icon(Icons.receipt_long_outlined, color: c.ink2, size: 28),
+          title: Text(context.tr('smpo_title'), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: c.ink)),
+          subtitle: Text(context.tr(_pendingOrders > 0 ? 'smpo_row_pending' : 'smpo_row_none').replaceAll('{n}', '$_pendingOrders'),
+              style: TextStyle(fontSize: 14, color: c.ink2)),
+          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+            if (_pendingOrders > 0)
+              Container(
+                key: const ValueKey('smp_orders_badge'),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(color: Colors.orange.shade700, borderRadius: BorderRadius.circular(12)),
+                child: Text('$_pendingOrders', style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700)),
+              ),
+            Icon(Icons.chevron_right, color: c.ink3),
+          ]),
+          onTap: () async {
+            await Navigator.push(context, MaterialPageRoute(builder: (_) => SmPartnerOrdersScreen(service: _svc)));
+            if (mounted) await _load();
+          },
+        ),
       ),
     );
   }
@@ -1188,18 +1192,24 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
           key: const ValueKey('smp_what_hits'),
           margin: const EdgeInsets.only(top: 6),
           decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: c.line)),
-          child: Column(children: [
-            for (var i = 0; i < hits.length; i++) ...[
-              if (i > 0) Divider(height: 1, color: c.line),
-              ListTile(
-                key: ValueKey('smp_what_hit_${hits[i].group.id}_${hits[i].variety?.id ?? ''}'),
-                dense: true,
-                leading: Icon(Icons.north_west_rounded, size: 18, color: c.ink3),
-                title: Text(_hitLabel(hits[i].group, hits[i].variety, lang), style: TextStyle(fontSize: 15, color: c.ink)),
-                onTap: () => _pickHit(hits[i]),
-              ),
-            ],
-          ]),
+          // Босилганда белги кўринсин: рангли қути устида ўз шаффоф Material'и (Flutter: ListTile ink).
+          child: Material(
+            type: MaterialType.transparency,
+            borderRadius: BorderRadius.circular(12),
+            clipBehavior: Clip.antiAlias,
+            child: Column(children: [
+              for (var i = 0; i < hits.length; i++) ...[
+                if (i > 0) Divider(height: 1, color: c.line),
+                ListTile(
+                  key: ValueKey('smp_what_hit_${hits[i].group.id}_${hits[i].variety?.id ?? ''}'),
+                  dense: true,
+                  leading: Icon(Icons.north_west_rounded, size: 18, color: c.ink3),
+                  title: Text(_hitLabel(hits[i].group, hits[i].variety, lang), style: TextStyle(fontSize: 15, color: c.ink)),
+                  onTap: () => _pickHit(hits[i]),
+                ),
+              ],
+            ]),
+          ),
         )
       else if (q.isNotEmpty)
         Padding(

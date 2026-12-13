@@ -16,13 +16,17 @@ import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-Future<void> _loadInter() async {
+Future<void> _loadInter(WidgetTester t) async {
   final loader = FontLoader('Inter');
   for (final w in ['Regular', 'Medium', 'SemiBold', 'Bold', 'ExtraBold']) {
     final bytes = File('assets/fonts/Inter-$w.ttf').readAsBytesSync();
     loader.addFont(Future.value(ByteData.view(bytes.buffer)));
   }
   await loader.load();
+  // Flutter 3.50: шрифт юклангач «шрифт ўзгарди» (flutter/system fontsChange) хабари тестнинг сохта вақтидан ташқарида
+  // келади ва тест охирида келиб қолса, ёпилмаган кадр қолдиради («An animation is still running…»). Ҳақиқий вақтда бир
+  // лаҳза кутилади — хабар экран қурилмасдан ишланади.
+  await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 1)));
 }
 
 const _wallet = WalletCard(
@@ -138,7 +142,7 @@ void main() {
   });
 
   testWidgets('баландлик = пастдаги банер (360 px экранда ≈113 px); ҳамён шу баландликда, Inter шрифтида сиғади', (t) async {
-    await _loadInter();
+    await _loadInter(t);
     for (final w in [320.0, 360.0, 412.0]) {
       await _pump(t, _screen(width: w), width: w);
       final h = t.getSize(find.byKey(const ValueKey('home_top_carousel'))).height;
@@ -290,7 +294,7 @@ void main() {
   });
 
   testWidgets('прод матнлари (38…123 белги) Inter шрифтида 360 px да тўлиқ; узунида карнай кичик', (t) async {
-    await _loadInter();
+    await _loadInter(t);
     final cw = homeAdCardWidth(360);
     Future<({bool cut, double art})> render(String text) async {
       await t.pumpWidget(MaterialApp(

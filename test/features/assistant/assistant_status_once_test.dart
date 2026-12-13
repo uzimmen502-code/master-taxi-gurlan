@@ -70,7 +70,16 @@ Future<void> _pumpSheet(WidgetTester tester, Widget sheet) async {
 }
 
 void main() {
-  setUpAll(() => GoogleFonts.config.allowRuntimeFetching = false);
+  setUpAll(() async {
+    GoogleFonts.config.allowRuntimeFetching = false;
+    // Flutter 3.50: GoogleFonts шрифтни биринчи ишлатилганда асинхрон юклайди; «шрифт ўзгарди» хабари тест охирида
+    // келиб, ёпилмаган кадр қолдирарди («An animation is still running…»). Иловага бириктирилган Inter вазнлари
+    // тестлардан олдин бир марта юкланади (экранлар шу вазнларни ишлатади).
+    for (final w in const [FontWeight.w400, FontWeight.w500, FontWeight.w600, FontWeight.w700, FontWeight.w800]) {
+      GoogleFonts.inter(fontWeight: w);
+    }
+    await GoogleFonts.pendingFonts();
+  });
 
   group('AssistantEntrySheet — ҳолат юкланаётганда тўлов таклифи йўқ', () {
     testWidgets('юкланяпти: «Юкланмоқда…», «Тўлаш» ва тариф матни ЙЎҚ; тўлаган — «фаол», тугмасиз', (tester) async {

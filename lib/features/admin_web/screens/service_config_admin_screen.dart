@@ -1292,29 +1292,33 @@ class _ServiceConfigAdminScreenState extends State<ServiceConfigAdminScreen> {
       child: Row(
         children: [
           Expanded(
-            child: SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              dense: true,
-              // Иккови ҳам БИР ҚАТОР — панел баландлиги матн ўралишига
-              // қараб ўзгармасин.
-              title: const Text(
-                'Config-driven rejim (enforce)',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+            // Босилганда белги кўринсин: рангли қути устида ўз шаффоф Material'и (Flutter: ListTile ink).
+            child: Material(
+              type: MaterialType.transparency,
+              child: SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                // Иккови ҳам БИР ҚАТОР — панел баландлиги матн ўралишига
+                // қараб ўзгармасин.
+                title: const Text(
+                  'Config-driven rejim (enforce)',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                ),
+                subtitle: Text(
+                  _enforce
+                      ? 'YOQILGAN — faqat yoqilgan modullar ochiladi'
+                      : 'OʻCHIQ — barcha modul ochiladi',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 11),
+                ),
+                value: _enforce,
+                activeThumbColor: AppColors.primary,
+                onChanged:
+                    _savingGlobal ? null : (v) => setState(() => _enforce = v),
               ),
-              subtitle: Text(
-                _enforce
-                    ? 'YOQILGAN — faqat yoqilgan modullar ochiladi'
-                    : 'OʻCHIQ — barcha modul ochiladi',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 11),
-              ),
-              value: _enforce,
-              activeThumbColor: AppColors.primary,
-              onChanged:
-                  _savingGlobal ? null : (v) => setState(() => _enforce = v),
             ),
           ),
           FilledButton.icon(

@@ -443,24 +443,28 @@ class _SmpFromMarketScreenState extends State<SmpFromMarketScreen> {
                         Container(
                           margin: const EdgeInsets.only(bottom: 8),
                           decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(14), border: Border.all(color: c.line)),
-                          child: CheckboxListTile(
-                            key: ValueKey('smp_pick_${_k(p)}'),
-                            value: _sel.contains(_k(p)),
-                            onChanged: (v) => setState(() => v == true ? _sel.add(_k(p)) : _sel.remove(_k(p))),
-                            controlAffinity: ListTileControlAffinity.leading,
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                            secondary: ClipRRect(
-                              borderRadius: BorderRadius.circular(10),
-                              child: SizedBox(
-                                  width: 52,
-                                  height: 52,
-                                  child: SmCoverImage(url: p.imageUrls.isEmpty ? '' : p.imageUrls.first, cacheWidth: 140)),
+                          // Босилганда белги кўринсин: рангли қути устида ўз шаффоф Material'и (Flutter: ListTile ink).
+                          child: Material(
+                            type: MaterialType.transparency,
+                            child: CheckboxListTile(
+                              key: ValueKey('smp_pick_${_k(p)}'),
+                              value: _sel.contains(_k(p)),
+                              onChanged: (v) => setState(() => v == true ? _sel.add(_k(p)) : _sel.remove(_k(p))),
+                              controlAffinity: ListTileControlAffinity.leading,
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                              secondary: ClipRRect(
+                                borderRadius: BorderRadius.circular(10),
+                                child: SizedBox(
+                                    width: 52,
+                                    height: 52,
+                                    child: SmCoverImage(url: p.imageUrls.isEmpty ? '' : p.imageUrls.first, cacheWidth: 140)),
+                              ),
+                              title: Text(p.title, maxLines: 2, overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: c.ink)),
+                              subtitle: Text(
+                                  '${formatMoney(p.price)} · ${context.tr(p.source == 'wholesale' ? 'smp_src_wholesale' : 'smp_src_market')}',
+                                  style: TextStyle(fontSize: 13.5, color: c.ink2)),
                             ),
-                            title: Text(p.title, maxLines: 2, overflow: TextOverflow.ellipsis,
-                                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: c.ink)),
-                            subtitle: Text(
-                                '${formatMoney(p.price)} · ${context.tr(p.source == 'wholesale' ? 'smp_src_wholesale' : 'smp_src_market')}',
-                                style: TextStyle(fontSize: 13.5, color: c.ink2)),
                           ),
                         ),
                     ]),

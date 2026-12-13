@@ -17,13 +17,17 @@ String _birthDateForAge(int age) => '${DateTime.now().year - age}-01-01';
 
 bool _all(String _) => true;
 
-Future<void> _loadInter() async {
+Future<void> _loadInter(WidgetTester t) async {
   final loader = FontLoader('Inter');
   for (final w in ['Regular', 'Medium', 'SemiBold', 'Bold', 'ExtraBold']) {
     final bytes = File('assets/fonts/Inter-$w.ttf').readAsBytesSync();
     loader.addFont(Future.value(ByteData.view(bytes.buffer)));
   }
   await loader.load();
+  // Flutter 3.50: шрифт юклангач «шрифт ўзгарди» (flutter/system fontsChange) хабари тестнинг сохта вақтидан ташқарида
+  // келади ва тест охирида келиб қолса, ёпилмаган кадр қолдиради («An animation is still running…»). Ҳақиқий вақтда бир
+  // лаҳза кутилади — хабар экран қурилмасдан ишланади.
+  await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 1)));
 }
 
 Map<String, dynamic> _lang(String l) =>
@@ -226,7 +230,7 @@ void main() {
     for (final scale in [1.0, 1.3, 1.5]) {
       for (final width in [360.0, 320.0]) {
         testWidgets('scale $scale, эни $width', (t) async {
-          await _loadInter();
+          await _loadInter(t);
           await t.binding.setSurfaceSize(Size(width, 2400));
           addTearDown(() => t.binding.setSurfaceSize(null));
           await t.pumpWidget(MaterialApp(

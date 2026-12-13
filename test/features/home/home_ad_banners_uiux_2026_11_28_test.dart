@@ -16,13 +16,17 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-Future<void> _loadInter() async {
+Future<void> _loadInter(WidgetTester t) async {
   final loader = FontLoader('Inter');
   for (final w in ['Regular', 'Medium', 'SemiBold', 'Bold', 'ExtraBold']) {
     final bytes = File('assets/fonts/Inter-$w.ttf').readAsBytesSync();
     loader.addFont(Future.value(ByteData.view(bytes.buffer)));
   }
   await loader.load();
+  // Flutter 3.50: шрифт юклангач «шрифт ўзгарди» (flutter/system fontsChange) хабари тестнинг сохта вақтидан ташқарида
+  // келади ва тест охирида келиб қолса, ёпилмаган кадр қолдиради («An animation is still running…»). Ҳақиқий вақтда бир
+  // лаҳза кутилади — хабар экран қурилмасдан ишланади.
+  await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 1)));
 }
 
 Map<String, dynamic> _lang(String l) =>
@@ -160,7 +164,7 @@ void main() {
 
     for (final width in [360.0, 412.0]) {
       testWidgets('намуна баннер матни 3 тилда 2 қаторда КЕСИЛМАЙДИ ($width px, Inter)', (t) async {
-        await _loadInter();
+        await _loadInter(t);
         for (final l in ['uz_Cyrl', 'uz_Latn', 'ru']) {
           final title = _lang(l)['home_ad_slot_title'] as String;
           // Карусел калитни чизади — ўлчаш учун ҳақиқий матнни шу стилда, шу энда ўлчаймиз.
@@ -243,7 +247,7 @@ void main() {
     });
 
     testWidgets('360 px, 1.3: ҳамма карточка бир хил 76, тошиш йўқ, расм 100×64', (t) async {
-      await _loadInter();
+      await _loadInter(t);
       HomeLiteCardData d(String id, String title, String cap) =>
           HomeLiteCardData(id: id, title: title, caption: cap, icon: Icons.add, onTap: () {});
       await _pump(t, 
@@ -282,7 +286,7 @@ void main() {
       expect(HomeInfoTicker.captionFontSize, 13);
     });
     testWidgets('«Мижозлар сизни AVAдан топсин» 360 px да 2 қаторда ТЎЛИҚ (Inter)', (t) async {
-      await _loadInter();
+      await _loadInter(t);
       await _pump(t, SizedBox(height: HomeInfoTicker.height, child: HomeInfoTicker(ads: const [], onCta: () {})));
       // Тестда таржима йўқ (калит чизилади) — ҳақиқий матн шу эн ва шрифтда ўлчанади.
       final w = t.getSize(find.byKey(const ValueKey('home_banner_title'))).width;
@@ -304,7 +308,7 @@ void main() {
   for (final width in [360.0, 412.0]) {
     testWidgets('«Вакансиялар: Бўш иш ўринлари» (узун, 3 тил, $width px): 2 қатор сарлавҳа → изоҳ 1 қатор, ҳеч қатор кесилмайди',
         (t) async {
-      await _loadInter();
+      await _loadInter(t);
       const titles = ['Вакансиялар: Бўш иш ўринлари', 'Vakansiyalar: Böş iş örinlari', 'Вакансии: свободные рабочие места'];
       const caps = ['Иш берувчилардан янги иш ўринлари', 'Iş beruvçilardan yangi iş örinlari', 'Новые места от работодателей'];
       for (var i = 0; i < 3; i++) {

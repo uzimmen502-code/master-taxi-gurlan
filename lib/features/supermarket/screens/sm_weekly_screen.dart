@@ -461,12 +461,16 @@ class _SmListEditorScreenState extends State<SmListEditorScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                SwitchListTile(
-                  key: const ValueKey('sm_remind_toggle'),
-                  contentPadding: EdgeInsets.zero,
-                  value: r.enabled,
-                  title: Text(context.tr('sm_remind_title'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: c.ink)),
-                  onChanged: (v) => setState(() => _list = _list.copyWith(remind: SmRemind(enabled: v, weekday: r.weekday, minute: r.minute))),
+                // Босилганда белги кўринсин: рангли қути устида ўз шаффоф Material'и (Flutter: ListTile ink).
+                Material(
+                  type: MaterialType.transparency,
+                  child: SwitchListTile(
+                    key: const ValueKey('sm_remind_toggle'),
+                    contentPadding: EdgeInsets.zero,
+                    value: r.enabled,
+                    title: Text(context.tr('sm_remind_title'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: c.ink)),
+                    onChanged: (v) => setState(() => _list = _list.copyWith(remind: SmRemind(enabled: v, weekday: r.weekday, minute: r.minute))),
+                  ),
                 ),
                 Text(context.tr('sm_remind_note'), key: const ValueKey('sm_remind_note'), style: TextStyle(fontSize: 14, color: c.ink2)),
                 if (r.enabled) ...[

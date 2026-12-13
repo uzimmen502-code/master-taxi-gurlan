@@ -241,6 +241,10 @@ void main() {
       loader.addFont(Future.value(ByteData.view(bytes.buffer)));
     }
     await loader.load();
+    // Flutter 3.50: шрифт юклангач «шрифт ўзгарди» (flutter/system fontsChange) хабари тестнинг сохта вақтидан ташқарида
+    // келади ва тест охирида келиб қолса, ёпилмаган кадр қолдиради («An animation is still running…»). Ҳақиқий вақтда бир
+    // лаҳза кутилади — хабар экран қурилмасдан ишланади.
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 1)));
     await t.binding.setSurfaceSize(const Size(360, 800));
     addTearDown(() => t.binding.setSurfaceSize(null));
     await t.pumpWidget(MaterialApp(

@@ -1197,94 +1197,100 @@ class _AddRealtyListingScreenState extends State<AddRealtyListingScreen> {
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: c.line),
       ),
-      child: Theme(
-        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-        child: ExpansionTile(
-          key: const ValueKey('realty_more_info'),
-          tilePadding: const EdgeInsets.symmetric(horizontal: 12),
-          childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-          expandedCrossAxisAlignment: CrossAxisAlignment.start,
-          title: Text(
-            context.tr('realty_more_info'),
-            style: TextStyle(
-              fontSize: AppText.labelLarge,
-              fontWeight: FontWeight.w700,
-              color: c.ink2,
+      // Босилганда белги кўринсин: рангли қути устида ўз шаффоф Material'и (Flutter: ListTile ink).
+      child: Material(
+        type: MaterialType.transparency,
+        borderRadius: BorderRadius.circular(12),
+        clipBehavior: Clip.antiAlias,
+        child: Theme(
+          data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+          child: ExpansionTile(
+            key: const ValueKey('realty_more_info'),
+            tilePadding: const EdgeInsets.symmetric(horizontal: 12),
+            childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+            expandedCrossAxisAlignment: CrossAxisAlignment.start,
+            title: Text(
+              context.tr('realty_more_info'),
+              style: TextStyle(
+                fontSize: AppText.labelLarge,
+                fontWeight: FontWeight.w700,
+                color: c.ink2,
+              ),
             ),
-          ),
-          subtitle: Text(
-            context.tr('realty_more_info_hint'),
-            style: TextStyle(fontSize: AppText.labelTiny, color: c.ink3),
-          ),
-          children: [
-            if (!land) ...[
-              _label(context, 'realty_field_renovation'),
-              _choiceWrap(RealtyFieldOptions.renovations, 'renovation',
-                  _renovation, (v) => _renovation = v),
-              gap(),
-              _label(context, 'realty_field_building_type'),
-              _choiceWrap(RealtyFieldOptions.buildingTypes, 'building',
-                  _buildingType, (v) => _buildingType = v),
-              gap(),
-              _field(
-                _yearCtrl,
-                'realty_field_year_built',
-                numeric: true,
-                maxLength: 4,
-                showError: _yearBad,
-                errorKey: 'realty_error_year',
-                fieldKey: const ValueKey('realty_field_year_built'),
+            subtitle: Text(
+              context.tr('realty_more_info_hint'),
+              style: TextStyle(fontSize: AppText.labelTiny, color: c.ink3),
+            ),
+            children: [
+              if (!land) ...[
+                _label(context, 'realty_field_renovation'),
+                _choiceWrap(RealtyFieldOptions.renovations, 'renovation',
+                    _renovation, (v) => _renovation = v),
+                gap(),
+                _label(context, 'realty_field_building_type'),
+                _choiceWrap(RealtyFieldOptions.buildingTypes, 'building',
+                    _buildingType, (v) => _buildingType = v),
+                gap(),
+                _field(
+                  _yearCtrl,
+                  'realty_field_year_built',
+                  numeric: true,
+                  maxLength: 4,
+                  showError: _yearBad,
+                  errorKey: 'realty_error_year',
+                  fieldKey: const ValueKey('realty_field_year_built'),
+                ),
+                gap(),
+                _label(context, 'realty_field_bathroom'),
+                _choiceWrap(RealtyFieldOptions.bathrooms, 'bathroom', _bathroom,
+                    (v) => _bathroom = v),
+                gap(),
+              ],
+              _label(context, 'realty_field_utilities'),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final u in RealtyFieldOptions.utilities)
+                    _flagChip(
+                      'realty_utility_$u',
+                      _utilities.contains(u),
+                      (on) => on ? _utilities.add(u) : _utilities.remove(u),
+                    ),
+                ],
               ),
               gap(),
-              _label(context, 'realty_field_bathroom'),
-              _choiceWrap(RealtyFieldOptions.bathrooms, 'bathroom', _bathroom,
-                  (v) => _bathroom = v),
+              _label(context, 'realty_field_documents'),
+              _choiceWrap(RealtyFieldOptions.documents, 'documents', _documents,
+                  (v) => _documents = v),
               gap(),
+              _label(context, 'realty_field_features'),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  if (!land)
+                    _flagChip('realty_flag_furnished', _furnished,
+                        (v) => _furnished = v),
+                  if (!land)
+                    _flagChip('realty_flag_balcony', _balcony, (v) => _balcony = v),
+                  _flagChip('realty_flag_parking', _parking, (v) => _parking = v),
+                ],
+              ),
+              gap(),
+              _label(context, 'realty_field_terms'),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  _flagChip('realty_flag_negotiable', _negotiable,
+                      (v) => _negotiable = v),
+                  _flagChip('realty_flag_mortgage', _mortgage, (v) => _mortgage = v),
+                  _flagChip('realty_flag_barter', _barter, (v) => _barter = v),
+                ],
+              ),
             ],
-            _label(context, 'realty_field_utilities'),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final u in RealtyFieldOptions.utilities)
-                  _flagChip(
-                    'realty_utility_$u',
-                    _utilities.contains(u),
-                    (on) => on ? _utilities.add(u) : _utilities.remove(u),
-                  ),
-              ],
-            ),
-            gap(),
-            _label(context, 'realty_field_documents'),
-            _choiceWrap(RealtyFieldOptions.documents, 'documents', _documents,
-                (v) => _documents = v),
-            gap(),
-            _label(context, 'realty_field_features'),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                if (!land)
-                  _flagChip('realty_flag_furnished', _furnished,
-                      (v) => _furnished = v),
-                if (!land)
-                  _flagChip('realty_flag_balcony', _balcony, (v) => _balcony = v),
-                _flagChip('realty_flag_parking', _parking, (v) => _parking = v),
-              ],
-            ),
-            gap(),
-            _label(context, 'realty_field_terms'),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                _flagChip('realty_flag_negotiable', _negotiable,
-                    (v) => _negotiable = v),
-                _flagChip('realty_flag_mortgage', _mortgage, (v) => _mortgage = v),
-                _flagChip('realty_flag_barter', _barter, (v) => _barter = v),
-              ],
-            ),
-          ],
+          ),
         ),
       ),
     );

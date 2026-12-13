@@ -38,13 +38,17 @@ class SmGiftSection extends StatelessWidget {
       key: const ValueKey('sm_gift_section'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SwitchListTile(
-          key: const ValueKey('sm_gift_toggle'),
-          contentPadding: EdgeInsets.zero,
-          value: asGift,
-          onChanged: onToggle,
-          title: Text(context.tr('sm_gift_toggle'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: c.ink)),
-          subtitle: Text(context.tr('sm_gift_toggle_hint'), style: TextStyle(fontSize: 14, color: c.ink2)),
+        // Босилганда белги кўринсин: рангли қути устида ўз шаффоф Material'и (Flutter: ListTile ink).
+        Material(
+          type: MaterialType.transparency,
+          child: SwitchListTile(
+            key: const ValueKey('sm_gift_toggle'),
+            contentPadding: EdgeInsets.zero,
+            value: asGift,
+            onChanged: onToggle,
+            title: Text(context.tr('sm_gift_toggle'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: c.ink)),
+            subtitle: Text(context.tr('sm_gift_toggle_hint'), style: TextStyle(fontSize: 14, color: c.ink2)),
+          ),
         ),
         if (asGift) ...[
           const SizedBox(height: 4),

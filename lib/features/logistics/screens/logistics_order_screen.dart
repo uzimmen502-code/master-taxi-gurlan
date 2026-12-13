@@ -524,37 +524,41 @@ class _ShipmentCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 6),
-          Theme(
-            data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-            child: ExpansionTile(
-              tilePadding: EdgeInsets.zero,
-              childrenPadding: const EdgeInsets.only(bottom: 4),
-              title: Text(
-                context.tr('logistics_timeline'),
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.ink2),
-              ),
-              children: [
-                _CustodyTimeline(
-                  repository: repository,
-                  shipmentId: s.id,
-                  ownerId: ownerId,
-                  builder: (context, snap) {
-                    final events = snap.data ?? const <CustodyEvent>[];
-                    if (events.isEmpty) {
-                      return Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          context.tr('logistics_timeline_empty'),
-                          style: TextStyle(fontSize: 11, color: c.ink3),
-                        ),
-                      );
-                    }
-                    return Column(
-                      children: [for (final e in events) _TimelineRow(event: e)],
-                    );
-                  },
+          // Босилганда белги кўринсин: рангли қути устида ўз шаффоф Material'и (Flutter: ListTile ink).
+          Material(
+            type: MaterialType.transparency,
+            child: Theme(
+              data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+              child: ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                childrenPadding: const EdgeInsets.only(bottom: 4),
+                title: Text(
+                  context.tr('logistics_timeline'),
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.ink2),
                 ),
-              ],
+                children: [
+                  _CustodyTimeline(
+                    repository: repository,
+                    shipmentId: s.id,
+                    ownerId: ownerId,
+                    builder: (context, snap) {
+                      final events = snap.data ?? const <CustodyEvent>[];
+                      if (events.isEmpty) {
+                        return Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            context.tr('logistics_timeline_empty'),
+                            style: TextStyle(fontSize: 11, color: c.ink3),
+                          ),
+                        );
+                      }
+                      return Column(
+                        children: [for (final e in events) _TimelineRow(event: e)],
+                      );
+                    },
+                  ),
+                ],
+              ),
             ),
           ),
         ],

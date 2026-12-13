@@ -25,24 +25,28 @@ Future<String?> showComplaintSheet(BuildContext context) {
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       padding: const EdgeInsets.all(20),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            sheetCtx.tr('ad_report_title'),
-            style: const TextStyle(
-                fontSize: AppText.titleMedium, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 12),
-          ..._reasons.map((r) => ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(
-                    '${r.payload.split(' ').first} ${sheetCtx.tr(r.labelKey)}',
-                    style: const TextStyle(fontSize: AppText.bodyLarge)),
-                onTap: () => Navigator.of(sheetCtx).pop(r.payload),
-              )),
-        ],
+      // Босилганда белги кўринсин: рангли қути устида ўз шаффоф Material'и (Flutter: ListTile ink).
+      child: Material(
+        type: MaterialType.transparency,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              sheetCtx.tr('ad_report_title'),
+              style: const TextStyle(
+                  fontSize: AppText.titleMedium, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 12),
+            ..._reasons.map((r) => ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                      '${r.payload.split(' ').first} ${sheetCtx.tr(r.labelKey)}',
+                      style: const TextStyle(fontSize: AppText.bodyLarge)),
+                  onTap: () => Navigator.of(sheetCtx).pop(r.payload),
+                )),
+          ],
+        ),
       ),
     ),
   );

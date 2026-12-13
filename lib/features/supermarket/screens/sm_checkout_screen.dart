@@ -553,17 +553,21 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
               ]),
               const SizedBox(height: 4),
             ],
-            ListTile(
-              key: const ValueKey('sm_checkout_district'),
-              contentPadding: EdgeInsets.zero,
-              minVerticalPadding: 12,
-              leading: Icon(Icons.place_outlined, color: c.brandText),
-              title: Text(
-                _c.deliveryArea.label.trim().isEmpty ? context.tr('sm_address_choose') : _c.deliveryArea.label,
-                style: const TextStyle(fontSize: 16),
+            // Босилганда белги кўринсин: рангли қути устида ўз шаффоф Material'и (Flutter: ListTile ink).
+            Material(
+              type: MaterialType.transparency,
+              child: ListTile(
+                key: const ValueKey('sm_checkout_district'),
+                contentPadding: EdgeInsets.zero,
+                minVerticalPadding: 12,
+                leading: Icon(Icons.place_outlined, color: c.brandText),
+                title: Text(
+                  _c.deliveryArea.label.trim().isEmpty ? context.tr('sm_address_choose') : _c.deliveryArea.label,
+                  style: const TextStyle(fontSize: 16),
+                ),
+                trailing: const Icon(Icons.edit_outlined),
+                onTap: _editArea,
               ),
-              trailing: const Icon(Icons.edit_outlined),
-              onTap: _editArea,
             ),
             // Харитадаги нуқта — иловада МАЖБУРИЙ (эга 2026-12-03): курьер шу нуқтага боради. Вебда — йўқ (эга: «веб
             // версияда керакмас»); сақланган манзилда нуқта бўлса, барибир юборилади.

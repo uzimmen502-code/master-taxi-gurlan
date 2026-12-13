@@ -322,14 +322,17 @@ class _SmShortageCardState extends State<SmShortageCard> {
             ),
             // Умуман қолмаган (эга 2026-12-03): пул қайтади; келганда хабар — харидор истаса буюртма беради, ҳозир тўлов йўқ.
             if (s.availableQtyMilli == 0 && _choice == SmShortageChoice.remove)
-              CheckboxListTile(
-                key: ValueKey('sm_shortage_notify_${s.productId}'),
-                contentPadding: EdgeInsets.zero,
-                dense: true,
-                controlAffinity: ListTileControlAffinity.leading,
-                value: _notifyBack,
-                onChanged: _busy ? null : (v) => setState(() => _notifyBack = v == true),
-                title: Text(context.tr('sm_shortage_notify_back'), style: TextStyle(fontSize: 14, color: c.ink)),
+              Material(
+                type: MaterialType.transparency,
+                child: CheckboxListTile(
+                  key: ValueKey('sm_shortage_notify_${s.productId}'),
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  value: _notifyBack,
+                  onChanged: _busy ? null : (v) => setState(() => _notifyBack = v == true),
+                  title: Text(context.tr('sm_shortage_notify_back'), style: TextStyle(fontSize: 14, color: c.ink)),
+                ),
               ),
             const SizedBox(height: 4),
             Text(context.tr('sm_shortage_estimate_note'), style: TextStyle(fontSize: 13, color: c.ink2)),

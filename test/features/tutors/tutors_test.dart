@@ -235,6 +235,10 @@ void main() {
       expect(find.byKey(const ValueKey('tutor_tg_tg1')), findsOneWidget);
       expect(find.byKey(const ValueKey('tutor_tg_np1')), findsNothing);
       expect(find.text('tutor_subs_unknown'), findsOneWidget); // faqat havolasi borida
+      // Тартиб кунлик айланади (tutorDailyRank): баъзи кунлари бу карточка иккинчи бўлиб, тугма 800×600 тест
+      // ойнасидан пастда қолади — фойдаланувчи каби аввал кўринадиган жойга айлантирилади.
+      await t.ensureVisible(find.byKey(const ValueKey('tutor_tg_tg1')));
+      await t.pumpAndSettle();
       await t.tap(find.byKey(const ValueKey('tutor_tg_tg1')));
       await t.pump();
       expect(opened.single.toString(), 'https://t.me/kanal_ustoz');

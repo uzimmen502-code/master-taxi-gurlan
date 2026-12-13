@@ -170,21 +170,40 @@ void main() {
   group('SmPartnerOfferVideoTile', () {
     testWidgets('байроқ ўчиқ — ҳамкор шаклида ҳеч нарса қўшилмайди', (t) async {
       ProductVideoAccessService.debugSet(ProductVideoAccess.disabled);
-      await t.pumpWidget(_host(const SmPartnerOfferVideoTile(productId: 'ps_k_s1')));
+      await t.pumpWidget(_host(Row(mainAxisSize: MainAxisSize.min, children: [
+        const SmPartnerOfferVideoTile(key: ValueKey('saved'), productId: 'ps_k_s1'),
+        SmPartnerOfferVideoTile(productId: '', onWantVideo: () {}),
+      ])));
       await t.pump();
-      expect(find.byKey(const ValueKey('smp_video')), findsNothing);
+      expect(find.byKey(ProductVideoTile.tileKey), findsNothing);
+      expect(find.byKey(SmPartnerOfferVideoTile.wantKey), findsNothing);
     });
 
-    testWidgets('байроқ ёқилган: янги таклиф — «аввал сақланг»; сақланган — шакл изоҳи', (t) async {
+    // Эга 2026-12-13: видео — расмлар қаторида 72 px катак (алоҳида изоҳли қатор эмас).
+    testWidgets('байроқ ёқилган: янги таклиф — белгилаш катаги; сақланган — видео катаги', (t) async {
       ProductVideoAccessService.debugSet(const ProductVideoAccess(enabled: true));
-      await t.pumpWidget(_host(SmPartnerOfferVideoTile(productId: '', loader: () async => const [])));
+      var taps = 0;
+      await t.pumpWidget(_host(SmPartnerOfferVideoTile(productId: '', onWantVideo: () => taps++)));
       await t.pump();
-      expect(find.text(tr('product_video_save_first')), findsOneWidget);
+      expect(find.byKey(SmPartnerOfferVideoTile.wantKey), findsOneWidget);
+      expect(t.getSize(find.byKey(SmPartnerOfferVideoTile.wantKey)), const Size(72, 72));
+      expect(find.text(tr('product_video_add_short')), findsOneWidget);
+      await t.tap(find.byKey(SmPartnerOfferVideoTile.wantKey));
+      expect(taps, 1);
+      // Белгиланган ҳолат — белги.
+      await t.pumpWidget(_host(SmPartnerOfferVideoTile(productId: '', wantVideo: true, onWantVideo: () {})));
+      await t.pump();
+      expect(find.byIcon(Icons.check_circle_rounded), findsOneWidget);
+      // Чақирувчисиз (белгилаб бўлмайди) — ҳеч нарса.
+      await t.pumpWidget(_host(const SmPartnerOfferVideoTile(productId: '')));
+      await t.pump();
+      expect(find.byKey(SmPartnerOfferVideoTile.wantKey), findsNothing);
       await t.pumpWidget(_host(SmPartnerOfferVideoTile(
           key: const ValueKey('saved'), productId: 'ps_k_s1', loader: () async => const [], publisher: () async => false)));
       await t.pump();
-      expect(find.text(tr('product_video_form_hint')), findsOneWidget);
       expect(find.byKey(ProductVideoTile.tileKey), findsOneWidget);
+      expect(find.byKey(SmPartnerOfferVideoTile.wantKey), findsNothing);
+      expect(find.text(tr('product_video_form_hint')), findsNothing, reason: 'изоҳли қатор йўқ');
     });
   });
 

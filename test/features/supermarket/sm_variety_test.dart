@@ -161,13 +161,19 @@ void main() {
       await t.tap(find.text('Kir yuviş → Кир ювиш геллари').last);
       await t.pumpAndSettle();
       expect(find.text(d.tr('smp_variety_title_type')), findsOneWidget);
-      expect(find.text(d.tr('smp_variety_other_type')), findsOneWidget);
-      expect(find.text(d.tr('smp_variety_other')), findsNothing);
+      // Эга 2026-12-13: тайёр тур йўқ — «Бошқа тур» тугмаси эмас, ёзиш майдони дарров (изоҳи ҳам «тур» ҳақида).
+      expect(find.byKey(const ValueKey('smp_variety_other')), findsNothing);
+      expect(find.text(d.tr('smp_variety_other_hint_type')), findsOneWidget);
+      expect(find.text(d.tr('smp_variety_other_hint')), findsNothing);
+      expect(find.text(d.tr('smp_variety_title')), findsNothing);
     });
 
     testWidgets('«Бошқа нав»: янги ном — янги id, лотин ёзуви автомат', (t) async {
       final svc = await open(t);
       await other(t, 'Девзира');
+      // Регрессия (2026-12-13): ёзилган янги ном ўзига «мавжуд нав танланади» деб кўрсатилмасин.
+      final matchTail = JsonL10nDelegate().tr('smp_variety_match').split('{name}').last;
+      expect(find.textContaining(matchTail), findsNothing);
       await save(t);
       expect(svc.upserts.single['smVariety'], {'id': 'devzira', 'names': _n('Девзира', 'Devzira')});
     });

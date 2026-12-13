@@ -195,9 +195,9 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('Картошка').last);
     await t.pumpAndSettle();
-    // Эга 2026-12-02: битта «Нави» — «Бошқа нав»га эркин ном; id ва лотин ёзуви автомат.
-    await t.tap(find.byKey(const ValueKey('smp_variety_other')));
-    await t.pumpAndSettle();
+    // Эга 2026-12-02: битта «Нави» — эркин ном; id ва лотин ёзуви автомат. Эга 2026-12-13: гуруҳда тайёр нав йўқ —
+    // «Бошқа нав» тугмасиз, ёзиш майдони дарров.
+    expect(find.byKey(const ValueKey('smp_variety_other')), findsNothing);
     await t.enterText(find.byKey(const ValueKey('smp_f_variety_other')), 'Қизил');
     await t.enterText(find.byKey(const ValueKey('smp_f_price')), '6000');
     await t.enterText(find.byKey(const ValueKey('smp_f_stock')), '10');
@@ -453,8 +453,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('smp_attr_cut')), findsOneWidget);
     expect(find.byKey(const ValueKey('smp_attr_origin')), findsOneWidget);
-    await t.tap(find.byKey(const ValueKey('smp_variety_other')));
-    await t.pumpAndSettle();
+    // Эга 2026-12-13: тайёр нав йўқ — ёзиш майдони дарров.
     await t.enterText(find.byKey(const ValueKey('smp_f_variety_other')), 'Лаҳм');
     await t.enterText(find.byKey(const ValueKey('smp_f_price')), '90000');
     await t.enterText(find.byKey(const ValueKey('smp_f_stock')), '5');

@@ -7,6 +7,7 @@ import 'dart:io';
 
 import 'package:ava_gurlan/core/geo/geo_context.dart';
 import 'package:ava_gurlan/core/theme/app_theme.dart';
+import 'package:ava_gurlan/core/utils/formatters.dart' show formatMoney;
 import 'package:ava_gurlan/core/utils/order_receipt_format.dart';
 import 'package:ava_gurlan/features/supermarket/data/supermarket_repository.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_access.dart';
@@ -20,6 +21,8 @@ import 'package:ava_gurlan/features/supermarket/partner/sm_partner_service.dart'
 import 'package:ava_gurlan/features/supermarket/screens/sm_checkout_screen.dart';
 import 'package:ava_gurlan/features/supermarket/screens/sm_order_placed_screen.dart';
 import 'package:ava_gurlan/features/supermarket/supermarket_controller.dart';
+import 'package:ava_gurlan/features/tv_market/services/product_video_access.dart';
+import 'package:ava_gurlan/features/tv_market/widgets/product_video_tile.dart';
 import 'package:ava_gurlan/models/order_model.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -70,6 +73,7 @@ class _Svc extends FakeSmPartnerService {
   final bool newer;
   final List<SmPartnerOffer> _offers;
   final upserts = <Map<String, dynamic>>[];
+  final skus = <String>[];
 
   @override
   Future<SmPartnerRegInfo> registration({String? districtId, String? businessId}) async {
@@ -86,17 +90,25 @@ class _Svc extends FakeSmPartnerService {
   @override
   Future<String> upsert(String sku, Map<String, dynamic> offer, {bool createOnly = false, num? stockSeen}) async {
     upserts.add(offer);
+    skus.add(sku);
     return 'ps_$sku';
   }
 }
 
-Future<void> _openForm(WidgetTester t, _Svc svc, {SmOfferPrefill? prefill}) async {
+Future<void> _openForm(WidgetTester t, _Svc svc,
+    {SmOfferPrefill? prefill, SmPartnerOffer? initial, Future<void> Function(BuildContext, String)? addVideo}) async {
   await t.binding.setSurfaceSize(const Size(800, 2400));
   addTearDown(() => t.binding.setSurfaceSize(null));
   await t.pumpWidget(l10nApp(
     delegate: JsonL10nDelegate(),
     home: Scaffold(
-        body: SmPartnerOfferDialog(service: svc, taxonomy: _tx, addPhotos: () async => ['https://x/p.jpg'], prefill: prefill)),
+        body: SmPartnerOfferDialog(
+            service: svc,
+            taxonomy: _tx,
+            addPhotos: () async => ['https://x/p.jpg'],
+            prefill: prefill,
+            initial: initial,
+            addVideo: addVideo)),
   ));
   await t.pumpAndSettle();
 }
@@ -172,21 +184,56 @@ void main() {
       expect(svc.upserts.single['price'], 18000);
     });
 
+    // Эга 2026-12-13 («Таклиф» намунаси): навсиз таклиф — яшил карточка, нав танлови остида (рўйхат режимига ўтмайди).
+    testWidgets('навсиз таклиф (Ун): яшил карточка; тайёр нав йўқ — ёзиш майдони дарров, «Бошқа нав» тугмасиз', (t) async {
+      final svc = _Svc();
+      await _openForm(t, svc);
+      final d = JsonL10nDelegate();
+      await t.enterText(_k('smp_f_what'), 'Ун');
+      await t.pumpAndSettle();
+      await _tap(t, 'smp_what_hit_flour_');
+      final picked = t.widget<Text>(_k('smp_what_picked')).data!;
+      expect(picked, startsWith('Un'));
+      expect(picked, isNot(contains('›')), reason: 'карточкада фақат гуруҳ');
+      expect(_k('smp_f_group_grains'), findsNothing, reason: 'рўйхат режимига ўтмайди');
+      expect(_k('smp_f_category'), findsNothing);
+      expect(_k('smp_variety_other'), findsNothing, reason: 'тайёр нав йўқ — тугма эмас, майдон');
+      expect(_k('smp_f_variety_other'), findsOneWidget);
+      // Сарлавҳа («Нави») устида — майдон ичида такрорланмайди.
+      expect(t.widget<TextField>(_k('smp_f_variety_other')).decoration!.labelText, isNull);
+      expect(find.text(d.tr('smp_variety_other_hint')), findsOneWidget);
+      await t.enterText(_k('smp_f_variety_other'), 'Кунжут');
+      await t.pumpAndSettle();
+      expect(_k('smp_f_variety_other'), findsOneWidget, reason: 'ёзиш пайтида майдон тугмага алмашиб кетмайди');
+      expect(_k('smp_variety_other'), findsNothing);
+      expect(find.textContaining(d.tr('smp_variety_match').split('{name}').last), findsNothing,
+          reason: 'янги ном — «мавжуд нав танланади» эмас');
+      await _tap(t, 'smp_f_photos');
+      await t.enterText(_k('smp_f_price'), '9000');
+      await t.enterText(_k('smp_f_stock'), '3');
+      await _tap(t, 'smp_f_save');
+      expect(svc.upserts.single['smGroupId'], 'flour');
+      expect(svc.upserts.single['smVariety'], {'id': 'kunjut', 'names': {'uz_Cyrl': 'Кунжут', 'uz_Latn': 'Kunjut', 'ru': 'Кунжут'}});
+    });
+
     testWidgets('«Ўзгартириш» — қайта қидирув; топилмади → «Рўйхатдан танлаш»: ёзилган ном «Бошқа нав» бўлади', (t) async {
       final svc = _Svc();
       await _openForm(t, svc);
       await t.enterText(_k('smp_f_what'), 'Ун');
       await t.pumpAndSettle();
       await _tap(t, 'smp_what_hit_flour_');
-      expect(_k('smp_f_group_grains'), findsOneWidget, reason: 'навсиз гуруҳ — нав танлови (рўйхат режими)');
-      await _tap(t, 'smp_what_back');
+      await _tap(t, 'smp_what_change');
+      expect(_k('smp_what_picked'), findsNothing);
+      expect(_k('smp_f_variety_other'), findsNothing, reason: 'танлов бекор — нав майдони ҳам йўқ');
       expect(_k('smp_f_what'), findsOneWidget);
       await t.enterText(_k('smp_f_what'), 'Кунжут');
       await t.pumpAndSettle();
       expect(_k('smp_what_none'), findsOneWidget);
       await _tap(t, 'smp_what_manual');
-      // Гуруҳ (Ун) аввалги танловдан қолган — ёзилган ном «Бошқа нав» майдонида.
-      expect(_k('smp_f_group_grains'), findsOneWidget);
+      // Танлов бекор қилинган — гуруҳ рўйхатдан танланади; ёзилган ном «Бошқа нав» майдонида.
+      await _tap(t, 'smp_f_group');
+      await t.tap(find.text('Ёрма → Un').last);
+      await t.pumpAndSettle();
       expect(t.widget<TextField>(_k('smp_f_variety_other')).controller!.text, 'Кунжут');
       await _tap(t, 'smp_f_photos');
       await t.enterText(_k('smp_f_price'), '9000');
@@ -194,6 +241,154 @@ void main() {
       await _tap(t, 'smp_f_save');
       expect(svc.upserts.single['smGroupId'], 'flour');
       expect(svc.upserts.single['smVariety'], {'id': 'kunjut', 'names': {'uz_Cyrl': 'Кунжут', 'uz_Latn': 'Kunjut', 'ru': 'Кунжут'}});
+    });
+
+    // Навсиз таклиф қидирувда фақат тайёр нави йўқ гуруҳга чиқади (smWhatSuggestions); тайёр нав тугмалари карточка
+    // остида — эски таклифда (гуруҳ бор, нав йўқ).
+    testWidgets('эски таклиф: гуруҳ бор, нав йўқ — карточка ва нав тугмалари; навсиз сақланмайди, хато нав ёнида', (t) async {
+      final svc = _Svc();
+      await _openForm(t, svc, initial: _po('s1'));
+      final picked = t.widget<Text>(_k('smp_what_picked')).data!;
+      expect(picked, startsWith('Guruç'));
+      expect(picked, isNot(contains('›')));
+      expect(_k('smp_f_what'), findsNothing);
+      for (final v in ['lazer', 'lazer_oq', 'kenja']) {
+        expect(_k('smp_variety_$v'), findsOneWidget);
+      }
+      expect(_k('smp_variety_other'), findsOneWidget);
+      expect(_k('smp_f_variety_other'), findsNothing, reason: 'тайёр навлар бор — майдон «Бошқа нав»да');
+      await _tap(t, 'smp_f_photos');
+      await _tap(t, 'smp_f_save');
+      expect(svc.upserts, isEmpty);
+      expect(_k('smp_err_at_variety'), findsOneWidget);
+      await _tap(t, 'smp_variety_kenja');
+      expect(_k('smp_err_at_variety'), findsNothing);
+      expect(t.widget<Text>(_k('smp_what_picked')).data!, isNot(contains('›')), reason: 'нав — тугмада, карточкада эмас');
+      await _tap(t, 'smp_f_save');
+      expect(svc.upserts.single['smGroupId'], 'rice');
+      expect(svc.upserts.single['smVariety'], {'id': 'kenja', 'names': _n('Кенжа', 'Kenja')});
+    });
+
+    testWidgets('таҳрир: ўз нави (тайёр рўйхатда йўқ) — сақланади; рўйхат режимида тугма бўлиб туради', (t) async {
+      final svc = _Svc();
+      final offer = SmPartnerOffer.fromMap({
+        'productId': 'p_s2', 'sku': 's2', 'price': 9000, 'smGroupId': 'flour', 'stock': 3, 'unit': 'kg',
+        'smVariety': {'id': 'oliy', 'names': _n('Олий', 'Oliy')}, 'imageUrls': ['https://x/p.jpg'],
+        'smModeration': 'approved', 'smStatus': 'active',
+      });
+      await _openForm(t, svc, initial: offer);
+      expect(t.widget<Text>(_k('smp_what_picked')).data!, contains('Un › Oliy'));
+      await _tap(t, 'smp_what_change');
+      await _tap(t, 'smp_what_manual');
+      await _tap(t, 'smp_f_group');
+      await t.tap(find.text('Ёрма → Un').last);
+      await t.pumpAndSettle();
+      expect(_k('smp_variety_oliy'), findsOneWidget, reason: 'таклифнинг ўз нави — тугма');
+      expect(_k('smp_f_variety_other'), findsNothing);
+      await _tap(t, 'smp_variety_oliy');
+      await _tap(t, 'smp_f_save');
+      expect(svc.upserts.single['smVariety'], {'id': 'oliy', 'names': _n('Олий', 'Oliy')});
+    });
+
+    testWidgets('2-қадам сарлавҳаси — «Маҳсулот номини ёзинг»', (t) async {
+      await _openForm(t, _Svc());
+      final d = JsonL10nDelegate();
+      expect(t.widget<Text>(_k('smp_step_2')).data, d.tr('smp_what_title'));
+      expect(d.tr('smp_what_title'), 'Mahsulot nomini yozing');
+    });
+
+    testWidgets('нарх остида «50 000 сўм — 1 кг учун»; «Нарх нимага» 3-қадамда (Қўшимча ёпиқ); қоп — «1 қоп учун»', (t) async {
+      final svc = _Svc();
+      await _openForm(t, svc);
+      final d = JsonL10nDelegate();
+      await t.enterText(_k('smp_f_what'), 'лаз');
+      await t.pumpAndSettle();
+      await _tap(t, 'smp_what_hit_rice_lazer');
+      expect(_k('smp_price_preview'), findsNothing, reason: 'нарх ёзилмаган');
+      await t.enterText(_k('smp_f_price'), '50000');
+      await t.pumpAndSettle();
+      String preview(String unit) =>
+          d.tr('smp_price_preview').replaceAll('{price}', formatMoney(50000)).replaceAll('{unit}', unit);
+      expect(t.widget<Text>(_k('smp_price_preview')).data, preview(d.tr('sm_unit_kg')));
+      // «Қўшимча» очилмаган — «Нарх нимага» тугмалари шу ерда.
+      expect(_k('smp_attr_cut'), findsNothing);
+      expect(_k('smp_price_unit'), findsOneWidget);
+      expect(_k('smp_f_pack_qty'), findsNothing);
+      await _tap(t, 'smp_price_bag');
+      expect(t.widget<Text>(_k('smp_price_preview')).data, preview(d.tr('sm_pack_kind_bag')));
+      expect(_k('smp_f_pack_qty'), findsOneWidget);
+      // Тартиб: нарх → кўриниш → «Нарх нимага» → қопдаги миқдор → миқдор.
+      final ys = [for (final k in ['smp_f_price', 'smp_price_preview', 'smp_price_unit', 'smp_f_pack_qty', 'smp_f_stock']) t.getTopLeft(_k(k)).dy];
+      expect([...ys]..sort(), ys);
+      await t.enterText(_k('smp_f_price'), '');
+      await t.pumpAndSettle();
+      expect(_k('smp_price_preview'), findsNothing);
+    });
+
+    // Эга 2026-12-13: видео — расмлар қаторида; янги таклифда белгиланади, «Жойлаштириш»дан кейин видео экрани ўзи очилади.
+    testWidgets('янги таклиф: «Видео» катаги белгиланади → сақлангач видео экрани шу маҳсулот id билан', (t) async {
+      addTearDown(ProductVideoAccessService.debugReset);
+      ProductVideoAccessService.debugSet(const ProductVideoAccess(enabled: true));
+      final svc = _Svc();
+      final opened = <(String, int)>[];
+      await _openForm(t, svc, addVideo: (_, id) async => opened.add((id, svc.upserts.length)));
+      final d = JsonL10nDelegate();
+      expect(_k('smp_video_want'), findsOneWidget);
+      expect(_k('smp_video_after_save'), findsNothing);
+      // Расм ва видео катаклари бир қаторда.
+      expect(t.getTopLeft(_k('smp_video_want')).dy, t.getTopLeft(_k('smp_f_photos')).dy);
+      await _tap(t, 'smp_video_want');
+      expect(find.text(d.tr('bizprod_video_after_save')), findsOneWidget);
+      await t.enterText(_k('smp_f_what'), 'лаз');
+      await t.pumpAndSettle();
+      await _tap(t, 'smp_what_hit_rice_lazer');
+      await _tap(t, 'smp_f_photos');
+      await t.enterText(_k('smp_f_price'), '18000');
+      await t.enterText(_k('smp_f_stock'), '10');
+      await _tap(t, 'smp_f_save');
+      expect(svc.upserts, hasLength(1));
+      expect(opened, hasLength(1));
+      expect(opened.single.$1, 'ps_${svc.skus.single}', reason: 'upsert қайтарган productId');
+      expect(opened.single.$2, 1, reason: 'видео экрани — таклиф сақлангандан КЕЙИН');
+      expect(svc.upserts.single.containsKey('video'), isFalse, reason: 'видео белгисини сервер ёзади');
+    });
+
+    testWidgets('белгиланмаса — видео экрани очилмайди; қайта босилса белги олинади', (t) async {
+      addTearDown(ProductVideoAccessService.debugReset);
+      ProductVideoAccessService.debugSet(const ProductVideoAccess(enabled: true));
+      final svc = _Svc();
+      final opened = <String>[];
+      await _openForm(t, svc, addVideo: (_, id) async => opened.add(id));
+      await _tap(t, 'smp_video_want');
+      await _tap(t, 'smp_video_want');
+      expect(_k('smp_video_after_save'), findsNothing);
+      await t.enterText(_k('smp_f_what'), 'лаз');
+      await t.pumpAndSettle();
+      await _tap(t, 'smp_what_hit_rice_lazer');
+      await _tap(t, 'smp_f_photos');
+      await t.enterText(_k('smp_f_price'), '18000');
+      await t.enterText(_k('smp_f_stock'), '10');
+      await _tap(t, 'smp_f_save');
+      expect(svc.upserts, hasLength(1));
+      expect(opened, isEmpty);
+    });
+
+    testWidgets('байроқ ўчиқ — видео катаги йўқ', (t) async {
+      addTearDown(ProductVideoAccessService.debugReset);
+      ProductVideoAccessService.debugSet(ProductVideoAccess.disabled);
+      await _openForm(t, _Svc());
+      expect(_k('smp_video_want'), findsNothing);
+      expect(find.byKey(ProductVideoTile.tileKey), findsNothing);
+      expect(_k('smp_f_photos'), findsOneWidget);
+    });
+
+    testWidgets('сақланган таклиф — расмлар қаторида видео катаги (белгилаш эмас)', (t) async {
+      addTearDown(ProductVideoAccessService.debugReset);
+      ProductVideoAccessService.debugSet(const ProductVideoAccess(enabled: true));
+      await _openForm(t, _Svc(), initial: _po('s1'));
+      expect(_k('smp_video_want'), findsNothing);
+      expect(_k('smp_video_tile_p_s1'), findsOneWidget);
+      expect(t.getTopLeft(_k('smp_video_tile_p_s1')).dy, t.getTopLeft(_k('smp_f_photos')).dy);
     });
 
     testWidgets('мажбурий хусусият бўш — сақланмайди, «Қўшимча» ўзи очилади ва майдон кўринади', (t) async {

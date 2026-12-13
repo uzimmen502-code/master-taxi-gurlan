@@ -45,7 +45,7 @@ class _MyAdsScreenState extends State<MyAdsScreen>
       child: Scaffold(
         appBar: AppBar(
           title: Text(context.tr('jobs_my_ads')),
-          backgroundColor: AppColors.primary,
+          backgroundColor: AppColors.appBar,
           foregroundColor: AppColors.onPrimary,
           bottom: TabBar(
             labelColor: AppColors.onPrimary,

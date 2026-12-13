@@ -459,7 +459,7 @@ class _NearbyOrderCard extends StatelessWidget {
             child: FilledButton(
               onPressed: disabled ? null : onClaim,
               style: FilledButton.styleFrom(
-                backgroundColor: c.brand,
+                backgroundColor: c.button,
                 foregroundColor: c.brandInk,
                 padding: const EdgeInsets.symmetric(vertical: 12),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),

@@ -189,7 +189,7 @@ class _WalletTelegramLinkPanelState extends State<WalletTelegramLinkPanel> {
           onPressed: canTap ? _topUp : null,
           icon: const Icon(Icons.telegram),
           label: Text(context.tr('wlt_topup_btn')),
-          style: FilledButton.styleFrom(backgroundColor: AppColors.primary),
+          style: FilledButton.styleFrom(backgroundColor: AppColors.buttonFill),
         ),
         TextButton(
           onPressed: canTap ? () => _linkAndOpen() : null,
@@ -228,7 +228,7 @@ class _WalletTelegramLinkPanelState extends State<WalletTelegramLinkPanel> {
                 )
               : const Icon(Icons.telegram),
           label: Text(context.tr('wlt_topup_btn')),
-          style: FilledButton.styleFrom(backgroundColor: AppColors.primary),
+          style: FilledButton.styleFrom(backgroundColor: AppColors.buttonFill),
         ),
         if (_notOpened || _code != null) ...[
           const SizedBox(height: 12),

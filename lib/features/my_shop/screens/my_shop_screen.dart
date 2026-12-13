@@ -393,7 +393,7 @@ class _MyShopScreenState extends State<MyShopScreen> {
       floatingActionButton: widget.canCreateShop
           ? FloatingActionButton.extended(
               onPressed: _openForm,
-              backgroundColor: AppColors.primaryDark,
+              backgroundColor: AppColors.buttonFill,
               foregroundColor: AppColors.onPrimary,
               icon: const Icon(Icons.add_rounded),
               label: Text(context.tr('my_shop_new_shop')),

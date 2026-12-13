@@ -95,7 +95,6 @@ class _DriverScheduleView extends StatefulWidget {
 }
 
 class _DriverScheduleViewState extends State<_DriverScheduleView> {
-  static const _green = AppColors.button;
   static const _blue = AppColors.primary;
 
   final _fromSearchCtrl = TextEditingController();
@@ -251,7 +250,7 @@ class _DriverScheduleViewState extends State<_DriverScheduleView> {
       backgroundColor: AppColors.scaffold,
       appBar: AppBar(
         title: Text(context.tr('hub_action_go_work')),
-        backgroundColor: AppColors.primary,
+        backgroundColor: AppColors.appBar,
         foregroundColor: AppColors.onPrimary,
         elevation: 0,
       ),
@@ -373,7 +372,7 @@ class _DriverScheduleViewState extends State<_DriverScheduleView> {
                         fontSize: 14, fontWeight: FontWeight.bold),
                   ),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: _green,
+                    backgroundColor: AppColors.buttonFill,
                     foregroundColor: AppColors.onPrimary,
                     shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(14)),

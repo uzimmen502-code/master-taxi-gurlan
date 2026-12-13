@@ -177,12 +177,60 @@ void main() {
       expect(t.colorScheme.onError, isNot(c.brandInk));
     });
 
-    test('тугма босилганда Primary dark', () {
+    // Эга 2026-12-13: тўқ сариқ тепа ва тугма «одамни чарчатади» — тепа пастел `#FFF3DF`, тугма енгил `#FFD98F`.
+    test('асосий тугма енгил (#FFD98F), босилганда бир поғона тўқроқ, ўчиқда Material стандарти', () {
+      expect(AvaLight.button, const Color(0xFFFFD98F));
+      expect(AvaLight.buttonPressed, const Color(0xFFFFC75A));
       final s = AppTheme.light.elevatedButtonTheme.style!;
-      expect(s.backgroundColor?.resolve({}), AvaLight.brand);
-      expect(s.backgroundColor?.resolve({WidgetState.pressed}), AvaLight.brandPressed);
+      expect(s.backgroundColor?.resolve({}), AvaLight.button);
+      expect(s.backgroundColor?.resolve({WidgetState.pressed}), AvaLight.buttonPressed);
+      expect(s.backgroundColor?.resolve({WidgetState.disabled}), isNull);
       final f = AppTheme.light.filledButtonTheme.style!;
-      expect(f.backgroundColor?.resolve({WidgetState.hovered}), AvaLight.brandPressed);
+      expect(f.backgroundColor?.resolve({}), AvaLight.button);
+      expect(f.backgroundColor?.resolve({WidgetState.hovered}), AvaLight.buttonPressed);
+      expect(AppTheme.light.floatingActionButtonTheme.backgroundColor, AvaLight.button);
+      expect(AppColors.buttonFill, AvaLight.button);
+    });
+
+    test('тепа қатор пастел (#FFF3DF), матн тўқ', () {
+      expect(AvaLight.appBar, const Color(0xFFFFF3DF));
+      expect(AppTheme.light.appBarTheme.backgroundColor, AvaLight.appBar);
+      expect(AppColors.appBar, AvaLight.appBar);
+    });
+
+    test('янги фонларда тўқ матн ўқилади (≥ 7:1), тугма фондан ажралади', () {
+      expect(_contrast(AvaLight.brandInk, AvaLight.appBar), greaterThanOrEqualTo(7));
+      expect(_contrast(AvaLight.brandInk, AvaLight.button), greaterThanOrEqualTo(7));
+      expect(_contrast(AvaLight.brandInk, AvaLight.buttonPressed), greaterThanOrEqualTo(7));
+      // Тугма тепа қатор ва саҳифа фонидан фарқ қилсин (бир хил ранг бўлиб қолмасин).
+      expect(AvaLight.button, isNot(AvaLight.appBar));
+      expect(AvaLight.button, isNot(AvaLight.bg));
+    });
+
+    // Бренд ранги ўзи ўзгармаган — у кичик урғу, белги ва фаол ҳолатда қолади.
+    test('бренд #FFA500 ўзгармаган', () {
+      expect(AvaLight.brand, const Color(0xFFFFA500));
+      expect(AvaColors.light.brand, AvaLight.brand);
+    });
+
+    // Админ (эга 2026-11-29 «Б»): тепа оқ, тугма тўқ сариқ урғу — фойдаланувчи иловасидаги ўзгариш админга ўтмайди.
+    test('админ мавзуси ўзгармаган: тепа оқ, тугма бренд', () {
+      final a = AppTheme.adminWeb;
+      expect(a.appBarTheme.backgroundColor, AvaLight.surface);
+      expect(a.elevatedButtonTheme.style!.backgroundColor?.resolve({}), AvaLight.brand);
+      expect(a.elevatedButtonTheme.style!.backgroundColor?.resolve({WidgetState.pressed}), AvaLight.brandPressed);
+      expect(a.filledButtonTheme.style!.backgroundColor?.resolve({}), AvaLight.brand);
+      expect(a.floatingActionButtonTheme.backgroundColor, AvaLight.brand);
+      // Шакли/бурчаги фойдаланувчи мавзусидан олинган (фақат ранг алмашган).
+      expect(a.filledButtonTheme.style!.minimumSize?.resolve({}), AppTheme.light.filledButtonTheme.style!.minimumSize?.resolve({}));
+    });
+
+    test('lerp/copyWith янги токенларни йўқотмайди', () {
+      final m = AvaColors.light.lerp(AvaColors.dark, 0);
+      expect(m.appBar, AvaLight.appBar);
+      expect(m.button, AvaLight.button);
+      expect(m.buttonPressed, AvaLight.buttonPressed);
+      expect(AvaColors.light.copyWith(button: const Color(0xFF000000)).appBar, AvaLight.appBar);
     });
   });
 

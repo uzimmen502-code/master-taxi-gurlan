@@ -134,7 +134,7 @@ class _EvSocUpdateSheetState extends State<EvSocUpdateSheet> {
                 key: const ValueKey('ev_soc_update_apply'),
                 onPressed: () => Navigator.of(context).pop(_value.round()),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primaryDark,
+                  backgroundColor: AppColors.buttonFill,
                   foregroundColor: AppColors.onPrimary,
                   padding:
                       const EdgeInsets.symmetric(horizontal: 16, vertical: 12),

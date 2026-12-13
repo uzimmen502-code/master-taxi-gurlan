@@ -177,7 +177,7 @@ class _DeviceTransferApproveScreenState
     return Scaffold(
       appBar: AppBar(
         title: Text(context.tr('ob_dev_isyou_title')),
-        backgroundColor: AppColors.primary,
+        backgroundColor: AppColors.appBar,
         foregroundColor: AppColors.onPrimary,
       ),
       body: SafeArea(
@@ -248,7 +248,7 @@ class _DeviceTransferApproveScreenState
               key: const Key('devApproveYes'),
               onPressed: _busy ? null : () => _respond(true),
               style: FilledButton.styleFrom(
-                backgroundColor: AppColors.primary,
+                backgroundColor: AppColors.buttonFill,
                 padding: const EdgeInsets.symmetric(vertical: 14),
               ),
               child: _busy

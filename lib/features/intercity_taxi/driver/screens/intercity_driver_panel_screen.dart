@@ -217,7 +217,7 @@ class _IntercityDriverPanelViewState extends State<_IntercityDriverPanelView>
       backgroundColor: AppColors.scaffold,
       appBar: AppBar(
         title: Text(context.tr('intercity_taxi')),
-        backgroundColor: AppColors.primary,
+        backgroundColor: AppColors.appBar,
         foregroundColor: AppColors.onPrimary,
         actions: [
           IconButton(
@@ -480,7 +480,7 @@ class _IntercityDriverPanelViewState extends State<_IntercityDriverPanelView>
                 icon: const Icon(Icons.phone_in_talk_outlined, size: 18),
                 label: Text(context.tr('intercity_open_panel_btn')),
                 style: FilledButton.styleFrom(
-                  backgroundColor: IntercityDriverPanelScreen._primary,
+                  backgroundColor: AppColors.buttonFill,
                   foregroundColor: AppColors.onPrimary,
                 ),
               ),

@@ -158,7 +158,7 @@ class _EvStationTariffSheetState extends State<EvStationTariffSheet> {
                   ? null
                   : () => Navigator.pop(context, selected),
               style: FilledButton.styleFrom(
-                backgroundColor: AppColors.primaryDark,
+                backgroundColor: AppColors.buttonFill,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
               ),
               child: Text(

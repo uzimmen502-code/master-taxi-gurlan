@@ -175,7 +175,7 @@ class _CarInsuranceScreenState extends State<CarInsuranceScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(context.tr('ins_title')),
-        backgroundColor: AppColors.primary,
+        backgroundColor: AppColors.appBar,
         foregroundColor: AppColors.onPrimary,
       ),
       body: _body(context),

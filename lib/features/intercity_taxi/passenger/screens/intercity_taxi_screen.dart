@@ -539,7 +539,7 @@ class _IntercityTaxiViewState extends State<_IntercityTaxiView> {
         appBar: c.hasSearched
             ? null
             : AppBar(
-                backgroundColor: IntercityColors.primary,
+                backgroundColor: AppColors.appBar,
                 foregroundColor: IntercityColors.onPrimary,
                 elevation: 0,
                 leading: IconButton(

@@ -115,7 +115,7 @@ class _DriverHomeViewState extends State<_DriverHomeView> {
           ElevatedButton(
             onPressed: () => Navigator.of(context).pop(),
             style: ElevatedButton.styleFrom(
-                backgroundColor: _green,
+                backgroundColor: AppColors.buttonFill,
                 foregroundColor: AppColors.onPrimary,
                 shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(10))),

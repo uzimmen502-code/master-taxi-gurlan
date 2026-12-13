@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/l10n/l10n_extension.dart';
+import '../../../../core/theme/ava_tokens.dart';
 import '../intercity_colors.dart';
 
 /// Natijalar sahifasidagi YAGONA bo'sh holat (avval bo'sh sahifa + takror
@@ -76,7 +77,7 @@ class IntercityNoRidesView extends StatelessWidget {
                       ? 'intercity_search_tomorrow'
                       : 'intercity_search_next_day')),
                   style: FilledButton.styleFrom(
-                    backgroundColor: IntercityColors.primary,
+                    backgroundColor: AvaLight.button,
                     foregroundColor: IntercityColors.onPrimary,
                     minimumSize: const Size.fromHeight(46),
                   ),

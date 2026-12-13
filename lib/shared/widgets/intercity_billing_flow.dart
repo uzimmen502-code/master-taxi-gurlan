@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 
 import '../../core/l10n/l10n_extension.dart';
+import '../../core/theme/ava_tokens.dart';
 import '../../core/utils/taxi_billing_reason.dart';
 import '../../repositories/taxi_billing_repository.dart';
 import '../../utils/intercity_departure.dart';
@@ -271,7 +272,7 @@ class IntercityBillingFlow {
               onPressed: () => Navigator.of(ctx).pop(false),
               child: Text(ctx.tr('cancel'))),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: primaryColor),
+            style: FilledButton.styleFrom(backgroundColor: AvaLight.button),
             onPressed: () => Navigator.of(ctx).pop(true),
             child: Text(fee > 0
                 ? ctx.tr('taxi_fee_pay_publish').replaceAll('{fee}', _fmtSum(fee))

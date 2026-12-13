@@ -231,7 +231,7 @@ class _QuoteCard extends StatelessWidget {
               key: ValueKey('dq_send_${q.id}'),
               onPressed: disabled ? null : onSend,
               style: FilledButton.styleFrom(
-                backgroundColor: c.brand,
+                backgroundColor: c.button,
                 foregroundColor: c.brandInk,
                 minimumSize: const Size(96, 48),
               ),

@@ -38,7 +38,7 @@ class _IntercityDriverMessagesScreenState
       child: Scaffold(
         appBar: AppBar(
           title: Text(context.tr('messages_title')),
-          backgroundColor: AppColors.primary,
+          backgroundColor: AppColors.appBar,
           foregroundColor: AppColors.onPrimary,
         ),
         body: Consumer<IntercityDriverPanelController>(

@@ -19,8 +19,10 @@ void main() {
     expect(t.colorScheme.primary, AvaColors.light.brand);
   });
 
-  test('фойдаланувчи иловаси мавзуси ўзгармади (тепа қатор тўқ сариқ)', () {
-    expect(AppTheme.light.appBarTheme.backgroundColor, AvaColors.light.brand);
+  // Эга 2026-12-13: фойдаланувчи иловасининг тепа қатори — оч крем #FFF3DF (аввал тўқ сариқ); админ оқлигича қолади.
+  test('фойдаланувчи иловаси мавзуси админдан алоҳида (тепа қатор #FFF3DF)', () {
+    expect(AppTheme.light.appBarTheme.backgroundColor, AvaColors.light.appBar);
+    expect(AppTheme.light.appBarTheme.backgroundColor, isNot(AppTheme.adminWeb.appBarTheme.backgroundColor));
   });
 
   testWidgets('админ экранидаги оддий AppBar — оқ', (t) async {

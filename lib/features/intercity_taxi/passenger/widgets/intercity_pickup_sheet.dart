@@ -445,7 +445,7 @@ class _IntercityPickupSheetState extends State<IntercityPickupSheet> {
                 FilledButton(
                   onPressed: _saving ? null : _save,
                   style: FilledButton.styleFrom(
-                    backgroundColor: IntercityColors.primary,
+                    backgroundColor: AppColors.buttonFill,
                     foregroundColor: IntercityColors.onPrimary,
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     shape: RoundedRectangleBorder(

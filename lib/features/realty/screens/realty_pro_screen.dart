@@ -432,7 +432,7 @@ class _PlanTile extends StatelessWidget {
             key: ValueKey('pro-buy-${plan.id}'),
             onPressed: onBuy,
             style: ElevatedButton.styleFrom(
-              backgroundColor: c.brand,
+              backgroundColor: c.button,
               foregroundColor: c.brandInk,
             ),
             child: busy

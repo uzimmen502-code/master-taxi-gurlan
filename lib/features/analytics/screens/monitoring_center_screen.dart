@@ -236,7 +236,7 @@ class _MonitoringViewState extends State<_MonitoringView>
     return Scaffold(
       backgroundColor: AppColors.scaffold,
       appBar: AppBar(
-        backgroundColor: AppColors.primary,
+        backgroundColor: AppColors.appBar,
         foregroundColor: AppColors.onPrimary,
         elevation: 0,
         title: const Text('📊 Monitoring Center',

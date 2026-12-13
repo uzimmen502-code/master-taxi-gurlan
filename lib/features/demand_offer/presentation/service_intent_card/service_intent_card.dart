@@ -113,7 +113,7 @@ class ServiceIntentCard extends StatelessWidget {
             child: FilledButton(
               onPressed: () => onContinue(intent),
               style: FilledButton.styleFrom(
-                backgroundColor: compact ? c.surface : c.brand,
+                backgroundColor: compact ? c.surface : c.button,
                 foregroundColor: compact ? c.brand : c.brandInk,
                 padding: EdgeInsets.symmetric(vertical: compact ? 9 : 11),
                 shape: RoundedRectangleBorder(

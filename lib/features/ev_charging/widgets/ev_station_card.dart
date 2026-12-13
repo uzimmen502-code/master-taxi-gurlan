@@ -155,7 +155,7 @@ class EvStationCard extends StatelessWidget {
                 icon: const Icon(Icons.navigation_rounded),
                 label: Text(context.tr('ev_card_navigate')),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primaryDark,
+                  backgroundColor: AppColors.buttonFill,
                   foregroundColor: AppColors.onPrimary,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14),

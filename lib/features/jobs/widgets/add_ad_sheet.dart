@@ -402,7 +402,7 @@ class _AddAdViewState extends State<_AddAdView> {
                               fontWeight: FontWeight.bold),
                         ),
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: _color,
+                          backgroundColor: AppColors.buttonFill,
                           foregroundColor: JobsColors.onBar,
                           padding: const EdgeInsets.symmetric(vertical: 14),
                           shape: RoundedRectangleBorder(

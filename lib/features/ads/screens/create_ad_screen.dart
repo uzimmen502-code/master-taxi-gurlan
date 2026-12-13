@@ -60,7 +60,6 @@ class _CreateAdScreenState extends State<CreateAdScreen> {
   static const _ink = AvaLight.ink;
   static const _muted = AvaLight.ink2;
   static const _fieldFill = AvaLight.surface;
-  static const _chipBg = AvaLight.brand;
   static const _chipFg = AvaLight.brandInk;
   static const _pageBg = AvaLight.bg;
 
@@ -379,7 +378,7 @@ class _CreateAdScreenState extends State<CreateAdScreen> {
       backgroundColor: _pageBg,
       appBar: AppBar(
         elevation: 0,
-        backgroundColor: _chipBg,
+        backgroundColor: AppColors.appBar,
         foregroundColor: AppColors.onPrimary,
         titleSpacing: 0,
         title: Column(

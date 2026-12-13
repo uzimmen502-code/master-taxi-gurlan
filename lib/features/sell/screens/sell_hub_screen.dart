@@ -60,7 +60,7 @@ class _SellHubScreenState extends State<SellHubScreen>
           'Сотув маркази',
           style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
         ),
-        backgroundColor: AppColors.primary,
+        backgroundColor: AppColors.appBar,
         foregroundColor: AppColors.onPrimary,
         bottom: TabBar(
           controller: _tabs,

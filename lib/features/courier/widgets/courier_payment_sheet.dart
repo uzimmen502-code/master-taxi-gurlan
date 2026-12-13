@@ -1169,7 +1169,7 @@ class _CourierPaymentSheetState extends State<CourierPaymentSheet> {
         FilledButton(
           onPressed: _busy ? null : _finishConfirmation,
           style: FilledButton.styleFrom(
-            backgroundColor: AppColors.primaryDark,
+            backgroundColor: AppColors.buttonFill,
             padding: const EdgeInsets.symmetric(vertical: 14),
           ),
           child: _busy
@@ -1333,7 +1333,7 @@ class _CourierPaymentSheetState extends State<CourierPaymentSheet> {
                       ? null
                       : _submit,
               style: FilledButton.styleFrom(
-                backgroundColor: AppColors.primaryDark,
+                backgroundColor: AppColors.buttonFill,
                 padding: const EdgeInsets.symmetric(vertical: 21),
               ),
               child: _busy

@@ -116,7 +116,7 @@ Future<void> showIntercityBookingRequestDialog({
             await onAccept();
           },
           style: FilledButton.styleFrom(
-            backgroundColor: AppColors.button,
+            backgroundColor: AppColors.buttonFill,
             foregroundColor: AppColors.onPrimary,
             minimumSize: const Size(0, 48),
           ),

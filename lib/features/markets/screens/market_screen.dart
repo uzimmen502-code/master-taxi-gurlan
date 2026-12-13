@@ -734,7 +734,7 @@ class _MarketScreenState extends State<MarketScreen> {
         // Ихчам тепа (эга, 2026-11-16).
         toolbarHeight: kMarketAppBarHeight,
         title: Text(title),
-        backgroundColor: AppColors.primary,
+        backgroundColor: AppColors.appBar,
         foregroundColor: AppColors.onPrimary,
         // «Сават» (STAGE 11) — саватда нарса бўлса кўринади.
         actions: [const BusinessCartButton(color: AppColors.onPrimary), if (m != null) _addButton()],

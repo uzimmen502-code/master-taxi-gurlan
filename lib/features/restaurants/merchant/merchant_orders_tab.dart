@@ -370,7 +370,7 @@ class MerchantDeliveryFailedPanel extends StatelessWidget {
               children: [
                 FilledButton(
                   onPressed: busy ? null : () => onDecision(false),
-                  style: FilledButton.styleFrom(backgroundColor: c.brand, foregroundColor: c.brandInk),
+                  style: FilledButton.styleFrom(backgroundColor: c.button, foregroundColor: c.brandInk),
                   child: Text(context.tr('restaurants_m_failed_continue_btn')),
                 ),
                 OutlinedButton(
@@ -606,7 +606,7 @@ class _MerchantOrderCard extends StatelessWidget {
                   if (i == 0 && actions[i] != MerchantAction.reject)
                     FilledButton(
                       onPressed: busy ? null : () => onAction(actions[i]),
-                      style: FilledButton.styleFrom(backgroundColor: c.brand, foregroundColor: c.brandInk),
+                      style: FilledButton.styleFrom(backgroundColor: c.button, foregroundColor: c.brandInk),
                       child: Text(_label(context, actions[i])),
                     )
                   else

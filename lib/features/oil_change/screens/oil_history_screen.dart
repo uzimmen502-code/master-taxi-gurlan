@@ -24,7 +24,7 @@ class OilHistoryScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         title: Text(context.tr('oil_my_history_title')),
-        backgroundColor: AppColors.primary,
+        backgroundColor: AppColors.appBar,
         foregroundColor: AppColors.onPrimary,
       ),
       body: StreamBuilder<List<OilHistoryEntry>>(

@@ -189,7 +189,7 @@ class _CartSheet extends StatelessWidget {
                           onCheckout();
                         },
                   style: FilledButton.styleFrom(
-                    backgroundColor: c.brand,
+                    backgroundColor: c.button,
                     foregroundColor: c.brandInk,
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),

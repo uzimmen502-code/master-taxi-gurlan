@@ -163,7 +163,7 @@ class _WebSessionsScreenState extends State<WebSessionsScreen> {
                     icon: const Icon(Icons.qr_code_scanner_rounded),
                     label: Text(context.tr('qrl_scan_btn'), style: const TextStyle(fontWeight: FontWeight.w800)),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primaryDark,
+                      backgroundColor: AppColors.buttonFill,
                       foregroundColor: AppColors.onPrimary,
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                     ),

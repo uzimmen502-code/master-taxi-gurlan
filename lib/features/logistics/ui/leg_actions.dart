@@ -621,7 +621,7 @@ class _LogisticsLegActionsState extends State<LogisticsLegActions> {
       key: key,
       onPressed: _busy ? null : onTap,
       style: FilledButton.styleFrom(
-        backgroundColor: c.brand,
+        backgroundColor: c.button,
         foregroundColor: c.brandInk,
         padding: const EdgeInsets.symmetric(vertical: 14),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -1007,7 +1007,7 @@ class _ProofSheetState extends State<ProofSheet> {
               key: const ValueKey('proof-submit'),
               onPressed: _canSubmit ? _submit : null,
               style: FilledButton.styleFrom(
-                backgroundColor: c.brand,
+                backgroundColor: c.button,
                 foregroundColor: c.brandInk,
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),

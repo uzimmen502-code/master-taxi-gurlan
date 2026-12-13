@@ -322,7 +322,7 @@ class IntercityRideCard extends StatelessWidget {
           ),
           child: ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: IntercityColors.primary,
+              backgroundColor: AppColors.buttonFill,
               foregroundColor: IntercityColors.onPrimary,
               disabledBackgroundColor: IntercityColors.border,
               disabledForegroundColor: IntercityColors.textMuted,

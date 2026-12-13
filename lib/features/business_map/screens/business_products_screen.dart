@@ -387,7 +387,7 @@ class _BusinessProductsScreenState extends State<BusinessProductsScreen> {
           : FloatingActionButton.extended(
               key: const ValueKey('bizprod_fab'),
               onPressed: () => _openForm(),
-              backgroundColor: AppColors.primaryDark,
+              backgroundColor: AppColors.buttonFill,
               foregroundColor: AppColors.onPrimary,
               icon: const Icon(Icons.add_rounded),
               label: Text(context.tr('bizprod_add')),

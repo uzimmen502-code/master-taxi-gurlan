@@ -263,7 +263,7 @@ class _PackageSheetState extends State<_PackageSheet> {
               ElevatedButton(
                 onPressed: (_busy || _loading || price == null) ? null : _buy,
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: c.brand,
+                  backgroundColor: c.button,
                   foregroundColor: c.brandInk,
                   padding: const EdgeInsets.symmetric(vertical: 14),
                   shape: RoundedRectangleBorder(

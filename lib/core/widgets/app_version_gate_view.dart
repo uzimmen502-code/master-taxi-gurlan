@@ -112,7 +112,7 @@ class ForceUpdateScreen extends StatelessWidget {
                     onPressed: () =>
                         openStore(AppVersionGate.packageName),
                     style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.primary,
+                      backgroundColor: AppColors.buttonFill,
                       minimumSize: const Size.fromHeight(50),
                     ),
                     child: Text(context.tr('update_required_button')),

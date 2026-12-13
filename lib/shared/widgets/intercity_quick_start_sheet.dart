@@ -508,7 +508,7 @@ class _IntercityQuickStartSheetState extends State<IntercityQuickStartSheet> {
                                 ? context.tr('ic_saving')
                                 : context.tr('ic_confirm')),
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: color,
+                          backgroundColor: AppColors.buttonFill,
                           foregroundColor: AppColors.onPrimary,
                           disabledBackgroundColor: Colors.grey.shade300,
                           shape: RoundedRectangleBorder(

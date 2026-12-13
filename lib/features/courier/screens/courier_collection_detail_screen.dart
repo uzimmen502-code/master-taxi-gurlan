@@ -283,7 +283,7 @@ class _CourierCollectionDetailScreenState
       backgroundColor: AppColors.scaffold,
       appBar: AppBar(
         title: Text(context.tr('crr_task_title')),
-        backgroundColor: AppColors.primary,
+        backgroundColor: AppColors.appBar,
         foregroundColor: AppColors.onPrimary,
         elevation: 0,
       ),
@@ -531,7 +531,7 @@ class _CourierCollectionDetailScreenState
               FilledButton(
                 onPressed: _markingArrived ? null : _markArrived,
                 style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.primary,
+                  backgroundColor: AppColors.buttonFill,
                   padding: const EdgeInsets.symmetric(vertical: 14),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
@@ -558,7 +558,7 @@ class _CourierCollectionDetailScreenState
               FilledButton(
                 onPressed: _onFinalizePressed,
                 style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.primaryDark,
+                  backgroundColor: AppColors.buttonFill,
                   padding: const EdgeInsets.symmetric(vertical: 14),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
@@ -935,7 +935,7 @@ class _SettlementSheetState extends State<_SettlementSheet> {
               child: FilledButton(
                 onPressed: (_busy || _cashTooBig) ? null : _submit,
                 style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.primaryDark,
+                  backgroundColor: AppColors.buttonFill,
                   padding: const EdgeInsets.symmetric(vertical: 14),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
@@ -985,7 +985,7 @@ class _SettlementSheetState extends State<_SettlementSheet> {
         FilledButton(
           onPressed: () => Navigator.pop(context, false),
           style: FilledButton.styleFrom(
-            backgroundColor: AppColors.primaryDark,
+            backgroundColor: AppColors.buttonFill,
             padding: const EdgeInsets.symmetric(vertical: 14),
           ),
           child: Text(
@@ -1081,7 +1081,7 @@ class _SettlementSheetState extends State<_SettlementSheet> {
         FilledButton(
           onPressed: () => Navigator.pop(context, true),
           style: FilledButton.styleFrom(
-            backgroundColor: AppColors.primaryDark,
+            backgroundColor: AppColors.buttonFill,
             padding: const EdgeInsets.symmetric(vertical: 14),
           ),
           child: Text(

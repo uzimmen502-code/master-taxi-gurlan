@@ -197,7 +197,7 @@ class EvTripStationSheet extends StatelessWidget {
                     selected ? Icons.remove_circle_outline : Icons.add_circle_outline,
                     size: 24),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primaryDark,
+                  backgroundColor: AppColors.buttonFill,
                   foregroundColor: AppColors.onPrimary,
                   disabledBackgroundColor: const Color(0xFFBDBDBD),
                   disabledForegroundColor: const Color(0xFF616161),

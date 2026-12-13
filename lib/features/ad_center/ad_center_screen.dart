@@ -303,7 +303,7 @@ class _AdCenterScreenState extends State<AdCenterScreen> {
                   key: AdCenterScreen.continueKey,
                   onPressed: sel == null ? null : _continue,
                   style: FilledButton.styleFrom(
-                    backgroundColor: c.brand,
+                    backgroundColor: c.button,
                     foregroundColor: c.brandInk,
                     padding: const EdgeInsets.symmetric(vertical: 14),
                   ),

@@ -966,7 +966,7 @@ class _DriverUnifiedMapViewState extends State<DriverUnifiedMapView>
               child: FilledButton(
                 onPressed: c.isBusy ? null : () => _acceptOffer(ride),
                 style: FilledButton.styleFrom(
-                  backgroundColor: _green,
+                  backgroundColor: AppColors.buttonFill,
                   padding: const EdgeInsets.symmetric(vertical: 14),
                 ),
                 child: Text(context.tr('driver_map_accept'),
@@ -1008,7 +1008,7 @@ class _DriverUnifiedMapViewState extends State<DriverUnifiedMapView>
                     ? null
                     : () => callPhone(ride.userPhone),
                 style: FilledButton.styleFrom(
-                  backgroundColor: _green,
+                  backgroundColor: AppColors.buttonFill,
                   visualDensity: VisualDensity.compact,
                 ),
                 icon: const Icon(Icons.call, size: 18),
@@ -1162,7 +1162,7 @@ class _DriverUnifiedMapViewState extends State<DriverUnifiedMapView>
               child: FilledButton.icon(
                 onPressed: _startNavigation,
                 style: FilledButton.styleFrom(
-                  backgroundColor: _green,
+                  backgroundColor: AppColors.buttonFill,
                   padding: const EdgeInsets.symmetric(vertical: 16),
                 ),
                 icon: const Icon(Icons.navigation),
@@ -1242,7 +1242,7 @@ class _DriverUnifiedMapViewState extends State<DriverUnifiedMapView>
               FilledButton(
                 onPressed: _finishing ? null : _finishTrip,
                 style: FilledButton.styleFrom(
-                  backgroundColor: _green,
+                  backgroundColor: AppColors.buttonFill,
                   padding:
                       const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
                 ),

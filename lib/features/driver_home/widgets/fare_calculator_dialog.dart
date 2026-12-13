@@ -277,7 +277,7 @@ class _FareCalculatorDialogState extends State<_FareCalculatorDialog> {
           icon: const Icon(Icons.check_circle, size: 18),
           label: Text(context.tr('fare_finish_btn')),
           style: ElevatedButton.styleFrom(
-              backgroundColor: _green,
+              backgroundColor: AppColors.buttonFill,
               foregroundColor: AppColors.onPrimary,
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(10))),

@@ -297,7 +297,7 @@ class _AddressEditScreenState extends State<AddressEditScreen> {
             ),
           ],
         ),
-        backgroundColor: AppColors.primary,
+        backgroundColor: AppColors.appBar,
         foregroundColor: AppColors.onPrimary,
       ),
       body: SingleChildScrollView(
@@ -408,7 +408,7 @@ class _AddressEditScreenState extends State<AddressEditScreen> {
                       ? 'addr_gps_refresh'
                       : 'addr_gps_get')),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primaryDark,
+                    backgroundColor: AppColors.buttonFill,
                     foregroundColor: AppColors.onPrimary,
                     shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(10)),
@@ -591,7 +591,7 @@ class _AddressEditScreenState extends State<AddressEditScreen> {
                   style: const TextStyle(
                       fontSize: 15, fontWeight: FontWeight.bold)),
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primaryDark,
+                backgroundColor: AppColors.buttonFill,
                 foregroundColor: AppColors.onPrimary,
                 shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12)),

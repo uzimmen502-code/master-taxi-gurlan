@@ -169,7 +169,7 @@ class _MarshrutWaitingViewState extends State<_MarshrutWaitingView> {
               Navigator.pop(ctx);
               Navigator.pop(context);
             },
-            style: FilledButton.styleFrom(backgroundColor: _color),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.buttonFill),
             child: Text(ctx.tr('marshrut_search_again')),
           ),
         ],

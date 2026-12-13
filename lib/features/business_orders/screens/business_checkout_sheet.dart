@@ -376,7 +376,7 @@ class _BusinessCheckoutSheetState extends State<BusinessCheckoutSheet> {
               key: const ValueKey('biz_checkout_place'),
               onPressed: canSend ? _place : null,
               style: FilledButton.styleFrom(
-                backgroundColor: c.brand,
+                backgroundColor: c.button,
                 foregroundColor: c.brandInk,
                 minimumSize: const Size.fromHeight(48),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AvaRadius.card)),

@@ -47,7 +47,7 @@ class _SellerAdsScreenState extends State<SellerAdsScreen> {
     return Scaffold(
       backgroundColor: AppColors.scaffold,
       appBar: AppBar(
-        backgroundColor: AppColors.primary,
+        backgroundColor: AppColors.appBar,
         foregroundColor: AppColors.onPrimary,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,

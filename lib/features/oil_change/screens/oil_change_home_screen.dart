@@ -105,7 +105,7 @@ class _OilChangeHomeScreenState extends State<OilChangeHomeScreen> {
       backgroundColor: oilHubBg,
       appBar: AppBar(
         title: Text(context.tr('oil_title')),
-        backgroundColor: AppColors.primary,
+        backgroundColor: AppColors.appBar,
         foregroundColor: AppColors.onPrimary,
         actions: [
           IconButton(
@@ -184,7 +184,7 @@ class _OilChangeHomeScreenState extends State<OilChangeHomeScreen> {
           FilledButton(
             onPressed: () => _openSetup(),
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.primary,
+              backgroundColor: AppColors.buttonFill,
               minimumSize: const Size.fromHeight(48),
             ),
             child: Text(context.tr('oil_my_car_setup_cta')),
@@ -404,7 +404,7 @@ class _OilChangeHomeScreenState extends State<OilChangeHomeScreen> {
             ),
             FilledButton(
               onPressed: () => _openSetup(vehicle: v),
-              style: FilledButton.styleFrom(backgroundColor: AppColors.primary),
+              style: FilledButton.styleFrom(backgroundColor: AppColors.buttonFill),
               child: Text(context.tr('oil_setup')),
             ),
           ],
@@ -844,7 +844,7 @@ class _OilChangeHomeScreenState extends State<OilChangeHomeScreen> {
             const SizedBox(height: 12),
             FilledButton(
               onPressed: () => _openSetup(vehicle: v),
-              style: FilledButton.styleFrom(backgroundColor: AppColors.primary),
+              style: FilledButton.styleFrom(backgroundColor: AppColors.buttonFill),
               child: Text(context.tr('oil_my_car_setup_cta')),
             ),
           ],

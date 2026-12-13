@@ -269,7 +269,7 @@ class _OfferCreateSheetState extends State<OfferCreateSheet> {
             FilledButton(
               onPressed: (_sending || _limitReached) ? null : _submit,
               style: FilledButton.styleFrom(
-                backgroundColor: c.brand,
+                backgroundColor: c.button,
                 foregroundColor: c.brandInk,
                 padding: const EdgeInsets.symmetric(vertical: 13),
                 shape: RoundedRectangleBorder(

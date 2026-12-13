@@ -164,7 +164,7 @@ class _TaxiAgreementSheetState extends State<_TaxiAgreementSheet> {
               SizedBox(
                 height: 48,
                 child: FilledButton(
-                  style: FilledButton.styleFrom(backgroundColor: widget.primaryColor),
+                  style: FilledButton.styleFrom(backgroundColor: AppColors.buttonFill),
                   onPressed: _checked && !_saving ? _accept : null,
                   child: _saving
                       ? const SizedBox(

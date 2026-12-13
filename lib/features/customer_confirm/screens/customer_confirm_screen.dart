@@ -123,7 +123,7 @@ class _CustomerConfirmScreenState extends State<CustomerConfirmScreen> {
       backgroundColor: AppColors.scaffold,
       appBar: AppBar(
         title: Text(context.tr('customer_confirm_title')),
-        backgroundColor: AppColors.primary,
+        backgroundColor: AppColors.appBar,
         foregroundColor: AppColors.onPrimary,
       ),
       body: RefreshIndicator(

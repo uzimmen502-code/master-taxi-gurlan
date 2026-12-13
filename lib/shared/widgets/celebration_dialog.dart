@@ -171,7 +171,7 @@ class _CelebrationState extends State<_Celebration> with SingleTickerProviderSta
                       child: FilledButton(
                         key: const ValueKey('celebration_ok'),
                         style: FilledButton.styleFrom(
-                          backgroundColor: c.brand,
+                          backgroundColor: c.button,
                           foregroundColor: c.brandInk,
                           minimumSize: const Size.fromHeight(48),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),

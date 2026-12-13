@@ -194,7 +194,7 @@ class _DriverRegisterMarshrutViewState
         title: Text(c.isRegistered
             ? context.tr('marshrut_route_profile')
             : context.tr('marshrut_route_driver_title')),
-        backgroundColor: AppColors.primary,
+        backgroundColor: AppColors.appBar,
         foregroundColor: AppColors.onPrimary,
         elevation: 0,
       ),
@@ -596,7 +596,7 @@ class _DriverRegisterMarshrutViewState
           style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
         ),
         style: ElevatedButton.styleFrom(
-          backgroundColor: _color,
+          backgroundColor: AppColors.buttonFill,
           foregroundColor: AppColors.onPrimary,
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),

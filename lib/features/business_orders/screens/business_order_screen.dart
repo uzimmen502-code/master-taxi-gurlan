@@ -133,7 +133,7 @@ class _BusinessOrderScreenState extends State<BusinessOrderScreen> {
                   icon: const Icon(Icons.task_alt_rounded),
                   label: Text(context.tr(o.deliveryFailedPending ? 'biz_order_confirm_failed_cta' : 'biz_order_confirm_received_cta')),
                   style: FilledButton.styleFrom(
-                    backgroundColor: c.brand,
+                    backgroundColor: c.button,
                     foregroundColor: c.brandInk,
                     minimumSize: const Size.fromHeight(48),
                   ),

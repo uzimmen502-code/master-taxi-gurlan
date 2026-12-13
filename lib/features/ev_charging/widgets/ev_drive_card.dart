@@ -221,7 +221,7 @@ class _BigButton extends StatelessWidget {
           ? ElevatedButton(
               onPressed: onPressed,
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primaryDark,
+                backgroundColor: AppColors.buttonFill,
                 foregroundColor: AppColors.onPrimary,
                 disabledBackgroundColor: const Color(0xFFBDBDBD),
                 disabledForegroundColor: const Color(0xFF616161),

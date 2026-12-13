@@ -302,7 +302,7 @@ class _SearchingViewState extends State<_SearchingView>
               const SizedBox(height: 10),
               FilledButton(
                 onPressed: () => Navigator.pop(context),
-                style: FilledButton.styleFrom(backgroundColor: _blue),
+                style: FilledButton.styleFrom(backgroundColor: AppColors.buttonFill),
                 child: Text(context.tr('back_short')),
               ),
             ],

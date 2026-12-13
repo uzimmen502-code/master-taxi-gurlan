@@ -232,7 +232,7 @@ class _ZoneSelectScreenState extends State<ZoneSelectScreen> {
                     child: ElevatedButton(
                       onPressed: _valid && !_saving ? _save : null,
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.primaryDark,
+                        backgroundColor: AppColors.buttonFill,
                         foregroundColor: AppColors.onPrimary,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),

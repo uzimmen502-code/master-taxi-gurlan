@@ -496,7 +496,7 @@ class _ShipmentCard extends StatelessWidget {
                   child: FilledButton(
                     onPressed: busy ? null : onPay,
                     style: FilledButton.styleFrom(
-                      backgroundColor: c.brand,
+                      backgroundColor: c.button,
                       foregroundColor: c.brandInk,
                       padding: const EdgeInsets.symmetric(vertical: 10),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),

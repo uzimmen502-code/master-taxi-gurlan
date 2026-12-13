@@ -20,7 +20,7 @@ class DialogNewsDetailScreen extends StatelessWidget {
       backgroundColor: AppColors.scaffold,
       appBar: AppBar(
         title: Text(context.tr(group.title)),
-        backgroundColor: AppColors.primary,
+        backgroundColor: AppColors.appBar,
         foregroundColor: AppColors.onPrimary,
       ),
       body: ListView(

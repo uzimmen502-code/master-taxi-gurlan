@@ -427,7 +427,7 @@ class _BusinessFormScreenState extends State<BusinessFormScreen> {
           FilledButton(
             onPressed: _busy ? null : _save,
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.primaryDark,
+              backgroundColor: AppColors.buttonFill,
               foregroundColor: AppColors.onPrimary,
               minimumSize: const Size.fromHeight(50),
             ),

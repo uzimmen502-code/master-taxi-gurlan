@@ -257,7 +257,7 @@ class _WholesaleOrderDetailViewState extends State<WholesaleOrderDetailView> {
             style: const TextStyle(fontWeight: FontWeight.w700),
           ),
           style: FilledButton.styleFrom(
-            backgroundColor: c.brand,
+            backgroundColor: c.button,
             foregroundColor: c.brandInk,
             minimumSize: const Size.fromHeight(48),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -1172,7 +1172,7 @@ class _WholesaleOrderDetailViewState extends State<WholesaleOrderDetailView> {
       key: key,
       onPressed: _busy ? null : onTap,
       style: FilledButton.styleFrom(
-        backgroundColor: c.brand,
+        backgroundColor: c.button,
         foregroundColor: c.brandInk,
         minimumSize: const Size.fromHeight(48),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),

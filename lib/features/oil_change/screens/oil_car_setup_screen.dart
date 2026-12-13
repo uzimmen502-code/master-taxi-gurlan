@@ -218,7 +218,7 @@ class _OilCarSetupScreenState extends State<OilCarSetupScreen> {
       backgroundColor: oilHubBg,
       appBar: AppBar(
         title: Text(context.tr('oil_setup_title')),
-        backgroundColor: AppColors.primary,
+        backgroundColor: AppColors.appBar,
         foregroundColor: AppColors.onPrimary,
       ),
       body: ListView(
@@ -314,7 +314,7 @@ class _OilCarSetupScreenState extends State<OilCarSetupScreen> {
           setState(() => _step = 1);
         },
         style: FilledButton.styleFrom(
-          backgroundColor: AppColors.primary,
+          backgroundColor: AppColors.buttonFill,
           minimumSize: const Size.fromHeight(50),
         ),
         child: Text(context.tr('oil_continue_conditions')),
@@ -401,7 +401,7 @@ class _OilCarSetupScreenState extends State<OilCarSetupScreen> {
       FilledButton(
         onPressed: _saving ? null : _save,
         style: FilledButton.styleFrom(
-          backgroundColor: AppColors.primary,
+          backgroundColor: AppColors.buttonFill,
           minimumSize: const Size.fromHeight(50),
         ),
         child: _saving
@@ -512,7 +512,7 @@ class _OilGalleryScreenState extends State<OilGalleryScreen>
       backgroundColor: oilHubBg,
       appBar: AppBar(
         title: Text(context.tr('oil_gallery_title')),
-        backgroundColor: AppColors.primary,
+        backgroundColor: AppColors.appBar,
         foregroundColor: AppColors.onPrimary,
         bottom: TabBar(
           controller: _tabs,
@@ -594,7 +594,7 @@ class OilTypesScreen extends StatelessWidget {
       backgroundColor: oilHubBg,
       appBar: AppBar(
         title: Text(context.tr('oil_types_title')),
-        backgroundColor: AppColors.primary,
+        backgroundColor: AppColors.appBar,
         foregroundColor: AppColors.onPrimary,
       ),
       body: ListView(

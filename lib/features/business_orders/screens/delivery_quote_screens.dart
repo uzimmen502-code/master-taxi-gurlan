@@ -282,7 +282,7 @@ class _DeliveryQuoteRequestSheetState extends State<DeliveryQuoteRequestSheet> {
               key: const ValueKey('dq_send'),
               onPressed: _sending ? null : _send,
               style: FilledButton.styleFrom(
-                backgroundColor: c.brand,
+                backgroundColor: c.button,
                 foregroundColor: c.brandInk,
                 minimumSize: const Size.fromHeight(48),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AvaRadius.card)),
@@ -471,7 +471,7 @@ class _DeliveryQuoteStatusScreenState extends State<DeliveryQuoteStatusScreen> {
             key: const ValueKey('dq_accept'),
             onPressed: _accepting ? null : _accept,
             style: FilledButton.styleFrom(
-              backgroundColor: c.brand,
+              backgroundColor: c.button,
               foregroundColor: c.brandInk,
               minimumSize: const Size.fromHeight(48),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AvaRadius.card)),
@@ -496,7 +496,7 @@ class _DeliveryQuoteStatusScreenState extends State<DeliveryQuoteStatusScreen> {
               key: const ValueKey('dq_open_order'),
               onPressed: () => _openOrder(q.orderId),
               style: FilledButton.styleFrom(
-                backgroundColor: c.brand,
+                backgroundColor: c.button,
                 foregroundColor: c.brandInk,
                 minimumSize: const Size.fromHeight(48),
               ),

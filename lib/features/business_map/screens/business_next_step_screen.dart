@@ -535,7 +535,7 @@ class _BusinessNextStepScreenState extends State<BusinessNextStepScreen> {
                   key: const ValueKey('biz_next_primary'),
                   onPressed: action,
                   style: FilledButton.styleFrom(
-                    backgroundColor: ava.brand,
+                    backgroundColor: ava.button,
                     foregroundColor: ava.brandInk,
                     minimumSize: const Size(0, 48),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AvaRadius.card)),
@@ -790,7 +790,7 @@ class _StepCard extends StatelessWidget {
                         key: ctaKey,
                         onPressed: onCta,
                         style: FilledButton.styleFrom(
-                          backgroundColor: ava.brand,
+                          backgroundColor: ava.button,
                           foregroundColor: ava.brandInk,
                           minimumSize: const Size(0, 40),
                           padding: const EdgeInsets.symmetric(horizontal: 12),

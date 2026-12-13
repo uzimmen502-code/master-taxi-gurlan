@@ -49,7 +49,6 @@ class _OnboardingViewState extends State<_OnboardingView> {
   static const _ink = AvaLight.ink;
   static const _muted = AvaLight.ink2;
   static const _green = AppColors.primaryText;
-  static const _greenDark = AppColors.primaryDark;
 
   final _nameCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
@@ -211,7 +210,7 @@ class _OnboardingViewState extends State<_OnboardingView> {
               ? null
               : _next,
           style: ElevatedButton.styleFrom(
-            backgroundColor: _greenDark,
+            backgroundColor: AppColors.buttonFill,
             foregroundColor: AppColors.onPrimary,
             elevation: 0,
             shape: RoundedRectangleBorder(

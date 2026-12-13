@@ -143,7 +143,7 @@ class _OilRefScreenState extends State<OilRefScreen>
       return Scaffold(
         appBar: AppBar(
           title: Text(context.tr('oil_ref_guide')),
-          backgroundColor: AppColors.primary,
+          backgroundColor: AppColors.appBar,
           foregroundColor: AppColors.onPrimary,
         ),
         body: Center(child: Text(context.tr('oil_fill_phone_first'))),
@@ -158,7 +158,7 @@ class _OilRefScreenState extends State<OilRefScreen>
           return Scaffold(
             appBar: AppBar(
               title: Text(context.tr('oil_ref_guide')),
-              backgroundColor: AppColors.primary,
+              backgroundColor: AppColors.appBar,
               foregroundColor: AppColors.onPrimary,
             ),
             body: const Center(child: CircularProgressIndicator()),
@@ -172,7 +172,7 @@ class _OilRefScreenState extends State<OilRefScreen>
           return Scaffold(
             appBar: AppBar(
               title: Text(context.tr('oil_ref_guide')),
-              backgroundColor: AppColors.primary,
+              backgroundColor: AppColors.appBar,
               foregroundColor: AppColors.onPrimary,
             ),
             body: const Center(child: CircularProgressIndicator()),
@@ -187,7 +187,7 @@ class _OilRefScreenState extends State<OilRefScreen>
           backgroundColor: oilHubBg,
           appBar: AppBar(
             title: Text(context.tr('oil_ref_guide')),
-            backgroundColor: AppColors.primary,
+            backgroundColor: AppColors.appBar,
             foregroundColor: AppColors.onPrimary,
             bottom: TabBar(
               controller: _tabs,
@@ -361,7 +361,7 @@ class _RecoTab extends StatelessWidget {
                 FilledButton(
                   onPressed: () => onSetup(selected),
                   style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.primary,
+                    backgroundColor: AppColors.buttonFill,
                   ),
                   child: Text(context.tr('oil_setup')),
                 ),

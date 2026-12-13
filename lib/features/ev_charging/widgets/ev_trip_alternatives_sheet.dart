@@ -201,7 +201,7 @@ class _AltTile extends StatelessWidget {
                 key: ValueKey('ev_alt_choose_${s.id}'),
                 onPressed: () => Navigator.of(context).pop(alt),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primaryDark,
+                  backgroundColor: AppColors.buttonFill,
                   foregroundColor: AppColors.onPrimary,
                   padding:
                       const EdgeInsets.symmetric(horizontal: 16, vertical: 10),

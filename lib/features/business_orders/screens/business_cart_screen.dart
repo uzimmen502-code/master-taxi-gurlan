@@ -140,7 +140,7 @@ class _SellerGroup extends StatelessWidget {
             key: ValueKey('biz_cart_checkout_${cart.key}'),
             onPressed: onCheckout,
             style: FilledButton.styleFrom(
-              backgroundColor: c.brand,
+              backgroundColor: c.button,
               foregroundColor: c.brandInk,
               minimumSize: const Size.fromHeight(48),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AvaRadius.card)),

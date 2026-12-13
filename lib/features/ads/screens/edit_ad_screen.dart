@@ -172,7 +172,7 @@ class _EditAdScreenState extends State<EditAdScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(context.tr('edit')),
-        backgroundColor: AppColors.primary,
+        backgroundColor: AppColors.appBar,
         foregroundColor: AppColors.onPrimary,
       ),
       body: Form(
@@ -337,7 +337,7 @@ class _EditAdScreenState extends State<EditAdScreen> {
               child: FilledButton(
                 onPressed: _loading ? null : _save,
                 style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.primary,
+                  backgroundColor: AppColors.buttonFill,
                   minimumSize: const Size.fromHeight(48),
                 ),
                 child: _loading

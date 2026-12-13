@@ -235,7 +235,7 @@ class _UserInfoScreenState extends State<UserInfoScreen> {
           overflow: TextOverflow.ellipsis,
         ),
         titleSpacing: 0,
-        backgroundColor: AppColors.primary,
+        backgroundColor: AppColors.appBar,
         foregroundColor: AppColors.onPrimary,
         actions: [
           if (!_editing)

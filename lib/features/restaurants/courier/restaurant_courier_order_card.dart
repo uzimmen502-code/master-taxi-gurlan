@@ -398,7 +398,7 @@ class _RestaurantCourierOrderCardState extends State<RestaurantCourierOrderCard>
                   icon: const Icon(Icons.check_circle_outline, size: 18),
                   label: Text(context.tr('courier_next_order'), style: const TextStyle(fontWeight: FontWeight.bold)),
                   style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.primaryDark,
+                    backgroundColor: AppColors.buttonFill,
                     foregroundColor: AppColors.onPrimary,
                     padding: const EdgeInsets.symmetric(vertical: 12),
                   ),

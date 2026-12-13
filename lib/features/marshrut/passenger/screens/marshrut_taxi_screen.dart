@@ -658,7 +658,7 @@ class _MarshrutTaxiViewState extends State<_MarshrutTaxiView> {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
-        backgroundColor: AppColors.primary,
+        backgroundColor: AppColors.appBar,
         foregroundColor: AppColors.onPrimary,
         elevation: 0,
       ),

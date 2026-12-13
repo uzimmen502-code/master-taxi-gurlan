@@ -182,7 +182,7 @@ class _MarshrutAcceptedScreenState extends State<MarshrutAcceptedScreen> {
       backgroundColor: AppColors.scaffold,
       appBar: AppBar(
         title: Text(context.tr('marshrut_driver_accepted')),
-        backgroundColor: AppColors.primary,
+        backgroundColor: AppColors.appBar,
         foregroundColor: AppColors.onPrimary,
         automaticallyImplyLeading: false,
       ),
@@ -440,7 +440,7 @@ class _MarshrutAcceptedScreenState extends State<MarshrutAcceptedScreen> {
           ElevatedButton(
             onPressed: () => Navigator.pop(ctx, true),
             style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.button,
+              backgroundColor: AppColors.buttonFill,
               foregroundColor: AppColors.onPrimary,
             ),
             child: Text(context.tr('continue')),

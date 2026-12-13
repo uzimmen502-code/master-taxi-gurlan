@@ -180,7 +180,7 @@ class _JobsViewState extends State<_JobsView> {
             style: const TextStyle(fontWeight: FontWeight.bold),
           ),
         ),
-        backgroundColor: color,
+        backgroundColor: AppColors.appBar,
         foregroundColor: JobsColors.onBar,
         elevation: 0,
         actions: [

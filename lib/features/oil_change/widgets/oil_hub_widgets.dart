@@ -676,7 +676,7 @@ void showOilProductSheet(BuildContext context, OilProduct p) {
             FilledButton(
               onPressed: () => Navigator.pop(ctx),
               style: FilledButton.styleFrom(
-                backgroundColor: AppColors.primary,
+                backgroundColor: AppColors.buttonFill,
                 minimumSize: const Size.fromHeight(48),
               ),
               child: Text(ctx.tr('close')),
@@ -746,7 +746,7 @@ void showOilTypeDetail(BuildContext context, OilTypeInfo t) {
                 FilledButton(
                   onPressed: () => Navigator.pop(ctx),
                   style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.primary,
+                    backgroundColor: AppColors.buttonFill,
                     minimumSize: const Size.fromHeight(48),
                   ),
                   child: Text(ctx.tr('close')),

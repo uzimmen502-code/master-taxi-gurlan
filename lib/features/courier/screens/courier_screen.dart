@@ -152,7 +152,7 @@ class _CourierViewState extends State<_CourierView> {
       backgroundColor: AppColors.scaffold,
       appBar: AppBar(
         title: Text(context.tr('courier_panel_title')),
-        backgroundColor: AppColors.primary,
+        backgroundColor: AppColors.appBar,
         foregroundColor: AppColors.onPrimary,
         elevation: 0,
         actions: [
@@ -585,7 +585,6 @@ class _NoRouteView extends StatelessWidget {
   final VoidCallback onStart;
   final VoidCallback onRefresh;
 
-  static const Color _btn = AppColors.primaryDark;
 
   @override
   Widget build(BuildContext context) {
@@ -610,7 +609,7 @@ class _NoRouteView extends StatelessWidget {
               icon: const Icon(Icons.play_arrow),
               label: Text(context.tr('courier_start_work')),
               style: ElevatedButton.styleFrom(
-                  backgroundColor: _btn,
+                  backgroundColor: AppColors.buttonFill,
                   foregroundColor: AppColors.onPrimary,
                   padding: const EdgeInsets.symmetric(
                       horizontal: 24, vertical: 12),
@@ -632,7 +631,7 @@ class _NoRouteView extends StatelessWidget {
                   icon: const Icon(Icons.map_outlined),
                   label: Text(context.tr('courier_mfy_route')),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: _btn,
+                    backgroundColor: AppColors.buttonFill,
                     foregroundColor: AppColors.onPrimary,
                     padding: const EdgeInsets.symmetric(
                       horizontal: 24,

@@ -65,6 +65,18 @@ abstract final class AvaLight {
   /// Оқ `surface` да 5.63, `bg` да ≥ 5.
   static const brandText = Color(0xFFA84D08);
 
+  /// Тепа қатор (AppBar) фони — пастел (эга 2026-12-13: тўқ сариқ тепа «одамни чарчатади»).
+  /// Қиймати [brandSoft] билан бир хил, лекин алоҳида токен: тепа қаторни бир жойдан ўзгартириш учун.
+  /// Устидаги матн/иконка — [brandInk] (контраст ≈ 16).
+  static const appBar = Color(0xFFFFF3DF);
+
+  /// Асосий тугма фони — енгил (эга 2026-12-13 «маъқул»: `#FFD98F`). Бренд [brand] ўзгармайди —
+  /// у кичик урғу, белги ва фаол ҳолатда қолади. Устидаги матн — [brandInk] (контраст ≈ 13).
+  static const button = Color(0xFFFFD98F);
+
+  /// Асосий тугма босилган/hover ҳолати — бир поғона тўқроқ.
+  static const buttonPressed = Color(0xFFFFC75A);
+
   static const ok = Color(0xFF177A4C);
   static const okSoft = Color(0xFFE4F5EC);
   static const warn = Color(0xFFB4590E);
@@ -100,6 +112,13 @@ abstract final class AvaDark {
   static const brandSoft = Color(0xFF2B2214);
   static const brandPressed = Color(0xFFFFA500);
   static const brandText = Color(0xFFFFB547);
+
+  /// Қоронғи режимда тепа қатор — карточка усти (PROPOSED; қоронғи режим ҳали уланмаган).
+  static const appBar = surface;
+
+  /// Қоронғи режимда асосий тугма — бренд (PROPOSED).
+  static const button = brand;
+  static const buttonPressed = brandPressed;
   static const ok = Color(0xFF6FD3A3);
   static const okSoft = Color(0xFF173327);
   static const warn = Color(0xFFF0A868);
@@ -136,6 +155,9 @@ class AvaColors extends ThemeExtension<AvaColors> {
     required this.brandSoft,
     required this.brandPressed,
     required this.brandText,
+    required this.appBar,
+    required this.button,
+    required this.buttonPressed,
     required this.ok,
     required this.okSoft,
     required this.warn,
@@ -203,6 +225,15 @@ class AvaColors extends ThemeExtension<AvaColors> {
   /// [brand] ни матн ранги қилиб ишлатманг — шуни ишлатинг.
   final Color brandText;
 
+  /// Тепа қатор (AppBar) фони — қаранг: [AvaLight.appBar].
+  final Color appBar;
+
+  /// Асосий тугма фони — қаранг: [AvaLight.button].
+  final Color button;
+
+  /// Асосий тугма босилган/hover ҳолатда.
+  final Color buttonPressed;
+
   /// Муваффақият.
   final Color ok;
   final Color okSoft;
@@ -235,6 +266,9 @@ class AvaColors extends ThemeExtension<AvaColors> {
     brandSoft: AvaLight.brandSoft,
     brandPressed: AvaLight.brandPressed,
     brandText: AvaLight.brandText,
+    appBar: AvaLight.appBar,
+    button: AvaLight.button,
+    buttonPressed: AvaLight.buttonPressed,
     ok: AvaLight.ok,
     okSoft: AvaLight.okSoft,
     warn: AvaLight.warn,
@@ -261,6 +295,9 @@ class AvaColors extends ThemeExtension<AvaColors> {
     brandSoft: AvaDark.brandSoft,
     brandPressed: AvaDark.brandPressed,
     brandText: AvaDark.brandText,
+    appBar: AvaDark.appBar,
+    button: AvaDark.button,
+    buttonPressed: AvaDark.buttonPressed,
     ok: AvaDark.ok,
     okSoft: AvaDark.okSoft,
     warn: AvaDark.warn,
@@ -288,6 +325,9 @@ class AvaColors extends ThemeExtension<AvaColors> {
     Color? brandSoft,
     Color? brandPressed,
     Color? brandText,
+    Color? appBar,
+    Color? button,
+    Color? buttonPressed,
     Color? ok,
     Color? okSoft,
     Color? warn,
@@ -313,6 +353,9 @@ class AvaColors extends ThemeExtension<AvaColors> {
       brandSoft: brandSoft ?? this.brandSoft,
       brandPressed: brandPressed ?? this.brandPressed,
       brandText: brandText ?? this.brandText,
+      appBar: appBar ?? this.appBar,
+      button: button ?? this.button,
+      buttonPressed: buttonPressed ?? this.buttonPressed,
       ok: ok ?? this.ok,
       okSoft: okSoft ?? this.okSoft,
       warn: warn ?? this.warn,
@@ -344,6 +387,9 @@ class AvaColors extends ThemeExtension<AvaColors> {
       brandSoft: c(brandSoft, other.brandSoft),
       brandPressed: c(brandPressed, other.brandPressed),
       brandText: c(brandText, other.brandText),
+      appBar: c(appBar, other.appBar),
+      button: c(button, other.button),
+      buttonPressed: c(buttonPressed, other.buttonPressed),
       ok: c(ok, other.ok),
       okSoft: c(okSoft, other.okSoft),
       warn: c(warn, other.warn),

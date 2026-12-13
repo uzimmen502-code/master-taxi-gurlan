@@ -25,7 +25,6 @@ class _TripRequestDialog extends StatelessWidget {
   final TripRequest ride;
 
   static const _blue = AppColors.primaryText;
-  static const _green = AppColors.primaryDark;
   // Taymer o'rta bosqichi (60–30 s) — asosiy rangdan farq qilishi shart.
   static const _orange = AppColors.warning;
   static const _red = Color(0xFFB71C1C);
@@ -107,7 +106,7 @@ class _TripRequestDialog extends StatelessWidget {
         ElevatedButton(
           onPressed: () => Navigator.of(context).pop('accept'),
           style: ElevatedButton.styleFrom(
-              backgroundColor: _green,
+              backgroundColor: AppColors.buttonFill,
               foregroundColor: AppColors.onPrimary,
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(10))),

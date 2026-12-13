@@ -141,7 +141,7 @@ class _EntertainmentListScreenState extends State<EntertainmentListScreen> {
       backgroundColor: AppColors.moduleBg,
       appBar: AppBar(
         title: Text(context.tr('ent_list_title')),
-        backgroundColor: AppColors.primary,
+        backgroundColor: AppColors.appBar,
         foregroundColor: AppColors.onPrimary,
       ),
       body: _loading

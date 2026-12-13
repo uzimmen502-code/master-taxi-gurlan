@@ -187,7 +187,7 @@ class _AdminNewsComposeScreenState extends State<AdminNewsComposeScreen> {
       backgroundColor: AppColors.scaffold,
       appBar: AppBar(
         title: const Text('Янги хабар'),
-        backgroundColor: _blue,
+        backgroundColor: AppColors.appBar,
         foregroundColor: AppColors.onPrimary,
       ),
       body: SingleChildScrollView(

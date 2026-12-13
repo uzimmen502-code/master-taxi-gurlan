@@ -342,7 +342,7 @@ class _LanguageSelectScreenState extends State<LanguageSelectScreen> {
                     // Тугма доим босилади; тумансиз — баннер, ўтиш йўқ.
                     onPressed: _saving ? null : _onContinuePressed,
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primaryDark,
+                      backgroundColor: AppColors.buttonFill,
                       foregroundColor: AppColors.onPrimary,
                       disabledBackgroundColor:
                           AppColors.primaryDark.withValues(alpha: 0.35),

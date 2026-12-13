@@ -36,7 +36,6 @@ class AdminOrdersScreen extends StatefulWidget {
 }
 
 class _AdminOrdersScreenState extends State<AdminOrdersScreen> {
-  static const _blue = AppColors.primary;
   static final _date = DateFormat('dd.MM HH:mm');
   /// Legacy param for board cards (display uses [fmt.formatMoney]).
   static final _money = NumberFormat.decimalPattern('en');
@@ -657,7 +656,7 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen> {
     return Scaffold(
       backgroundColor: AppColors.scaffold,
       appBar: AppBar(
-        backgroundColor: _blue,
+        backgroundColor: AppColors.appBar,
         foregroundColor: AppColors.onPrimary,
         title: const Text(
           '📦 Буюртмалар',

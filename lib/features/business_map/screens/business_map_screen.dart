@@ -323,7 +323,7 @@ class _BusinessMapScreenState extends State<BusinessMapScreen> with WidgetsBindi
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => Navigator.of(context)
             .push(MaterialPageRoute<void>(builder: (_) => const MyBusinessesScreen())),
-        backgroundColor: AppColors.primaryDark,
+        backgroundColor: AppColors.buttonFill,
         foregroundColor: AppColors.onPrimary,
         icon: const Icon(Icons.add_business_rounded),
         label: Text(context.tr('bizmap_add_mine')),

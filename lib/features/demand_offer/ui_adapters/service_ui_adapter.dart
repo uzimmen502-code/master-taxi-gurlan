@@ -617,7 +617,7 @@ class ServiceOfferCard extends StatelessWidget {
               child: FilledButton(
                 onPressed: onChoose,
                 style: FilledButton.styleFrom(
-                  backgroundColor: c.brand,
+                  backgroundColor: c.button,
                   foregroundColor: c.brandInk,
                   padding: const EdgeInsets.symmetric(vertical: 10),
                   shape: RoundedRectangleBorder(

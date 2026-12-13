@@ -220,7 +220,7 @@ class _BreadViewState extends State<_BreadView> {
 
                   expandedHeight: 56,
 
-                  backgroundColor: AppColors.primary,
+                  backgroundColor: AppColors.appBar,
 
                   foregroundColor: AppColors.onPrimary,
 
@@ -238,33 +238,12 @@ class _BreadViewState extends State<_BreadView> {
 
                         color: AppColors.onPrimary,
 
-                        shadows: [
-
-                          Shadow(color: Colors.black54, blurRadius: 4),
-
-                        ],
-
                       ),
 
                     ),
 
-                    background: Container(
-
-                      decoration: const BoxDecoration(
-
-                        gradient: LinearGradient(
-
-                          colors: [AppColors.primaryMid, AppColors.primary],
-
-                          begin: Alignment.topLeft,
-
-                          end: Alignment.bottomRight,
-
-                        ),
-
-                      ),
-
-                    ),
+                    // Тепа қатор — пастел (эга 2026-12-13); аввал тўқ сариқ градиент ва матн сояси.
+                    background: const ColoredBox(color: AppColors.appBar),
 
                   ),
 

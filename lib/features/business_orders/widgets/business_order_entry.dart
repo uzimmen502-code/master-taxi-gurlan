@@ -257,7 +257,7 @@ class _BusinessOrderEntryState extends State<BusinessOrderEntry> {
               style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
             ),
             style: FilledButton.styleFrom(
-              backgroundColor: c.brand,
+              backgroundColor: c.button,
               foregroundColor: c.brandInk,
               minimumSize: const Size.fromHeight(48),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AvaRadius.card)),
@@ -376,7 +376,7 @@ class _AddToCartSheetState extends State<_AddToCartSheet> {
                     key: const ValueKey('biz_add_checkout'),
                     onPressed: () => Navigator.pop(context, _AddAction(_qty, checkout: true)),
                     style: FilledButton.styleFrom(
-                      backgroundColor: c.brand,
+                      backgroundColor: c.button,
                       foregroundColor: c.brandInk,
                       minimumSize: const Size.fromHeight(48),
                     ),

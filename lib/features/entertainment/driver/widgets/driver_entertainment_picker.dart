@@ -181,7 +181,7 @@ class _DriverEntertainmentPickerState extends State<DriverEntertainmentPicker> {
           child: FilledButton(
             onPressed: _saving ? null : _save,
             style: FilledButton.styleFrom(
-              backgroundColor: widget.primaryColor,
+              backgroundColor: AppColors.buttonFill,
               foregroundColor: AppColors.onPrimary,
             ),
             child: _saving

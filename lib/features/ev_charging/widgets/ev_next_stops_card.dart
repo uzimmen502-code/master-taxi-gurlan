@@ -128,7 +128,7 @@ class EvNextStopsCard extends StatelessWidget {
                   onPressed: busy ? null : onContinue,
                   icon: const Icon(Icons.navigation_rounded, size: 24),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primaryDark,
+                    backgroundColor: AppColors.buttonFill,
                     foregroundColor: AppColors.onPrimary,
                     disabledBackgroundColor: const Color(0xFFBDBDBD),
                     disabledForegroundColor: const Color(0xFF616161),

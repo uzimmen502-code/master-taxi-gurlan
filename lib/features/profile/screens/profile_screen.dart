@@ -110,7 +110,7 @@ class _AnonymousProfileView extends StatelessWidget {
                     );
                   },
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primaryDark,
+                    backgroundColor: AppColors.buttonFill,
                     foregroundColor: AppColors.onPrimary,
                     elevation: 0,
                     shape: RoundedRectangleBorder(
@@ -231,7 +231,7 @@ class _ProfileViewState extends State<_ProfileView> {
             );
           },
         ),
-        backgroundColor: AppColors.primary,
+        backgroundColor: AppColors.appBar,
         foregroundColor: AppColors.onPrimary,
         elevation: 0,
         scrolledUnderElevation: 0,

@@ -28,7 +28,7 @@ class SellOfferScreen extends StatelessWidget {
           'Сотиш таклифи',
           style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
         ),
-        backgroundColor: AppColors.primary,
+        backgroundColor: AppColors.appBar,
         foregroundColor: AppColors.onPrimary,
         elevation: 0,
       ),

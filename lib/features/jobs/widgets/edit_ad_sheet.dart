@@ -339,7 +339,7 @@ class _EditAdViewState extends State<_EditAdView> {
                             style:
                                 const TextStyle(fontWeight: FontWeight.bold)),
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: _blue,
+                          backgroundColor: AppColors.buttonFill,
                           foregroundColor: AppColors.onPrimary,
                           padding: const EdgeInsets.symmetric(vertical: 12),
                         ),

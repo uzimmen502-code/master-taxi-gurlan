@@ -201,7 +201,7 @@ class _DemandComposerScreenState extends State<DemandComposerScreen> {
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(),
             style: FilledButton.styleFrom(
-              backgroundColor: c.brand,
+              backgroundColor: c.button,
               foregroundColor: c.brandInk,
             ),
             child: Text(ctx.tr('confirm_ok')),
@@ -281,7 +281,7 @@ class _DemandComposerScreenState extends State<DemandComposerScreen> {
             FilledButton(
               onPressed: _sending ? null : _submit,
               style: FilledButton.styleFrom(
-                backgroundColor: c.brand,
+                backgroundColor: c.button,
                 foregroundColor: c.brandInk,
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 shape: RoundedRectangleBorder(

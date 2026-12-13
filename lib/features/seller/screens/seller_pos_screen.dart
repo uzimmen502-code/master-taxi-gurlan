@@ -36,7 +36,7 @@ class _SellerPosView extends StatelessWidget {
     return Scaffold(
       backgroundColor: AppColors.scaffold,
       appBar: AppBar(
-        backgroundColor: AppColors.primaryDark,
+        backgroundColor: AppColors.appBar,
         foregroundColor: AppColors.onPrimary,
         title: Text(context.tr('pos_title')),
         actions: [
@@ -50,7 +50,8 @@ class _SellerPosView extends StatelessWidget {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                   decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.15),
+                    // Пастел тепада 15% оқ кўринмасди (эга 2026-12-13 ранглари) — тўлиқ оқ «таблетка».
+                    color: Colors.white,
                     borderRadius: BorderRadius.circular(20),
                   ),
                   child: Text(
@@ -649,7 +650,7 @@ class _OrderCard extends StatelessWidget {
                   FilledButton(
                     onPressed: c.busy ? null : () => c.startPayingOrder(order),
                     style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.primary,
+                      backgroundColor: AppColors.buttonFill,
                     ),
                     child: Text(context.tr('pos_pay')),
                   ),
@@ -981,7 +982,7 @@ class _PhoneCartBar extends StatelessWidget {
           ],
           FilledButton(
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.primary,
+              backgroundColor: AppColors.buttonFill,
               minimumSize: const Size.fromHeight(48),
             ),
             onPressed: empty || c.busy
@@ -1256,7 +1257,7 @@ class _PayExpandSheetState extends State<_PayExpandSheet> {
                 const SizedBox(height: 14),
                 FilledButton(
                   style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.primary,
+                    backgroundColor: AppColors.buttonFill,
                     minimumSize: const Size.fromHeight(48),
                   ),
                   onPressed: c.busy || c.cart.isEmpty
@@ -1586,7 +1587,7 @@ class _CartPanelState extends State<_CartPanel> {
                 const SizedBox(height: 10),
                 FilledButton(
                   style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.primary,
+                    backgroundColor: AppColors.buttonFill,
                     minimumSize: const Size.fromHeight(48),
                   ),
                   onPressed: c.busy || (!pickup && c.cart.isEmpty)

@@ -52,9 +52,6 @@ class _DriverRouteDialog extends StatefulWidget {
 }
 
 class _DriverRouteDialogState extends State<_DriverRouteDialog> {
-  static const _green = AppColors.primaryDark;
-  static const _blue = AppColors.primary;
-
   final _fromCtrl = TextEditingController();
   final _toCtrl = TextEditingController();
 
@@ -123,7 +120,6 @@ class _DriverRouteDialogState extends State<_DriverRouteDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final color = widget.isMarshrut ? _green : _blue;
     final title = widget.isMarshrut
         ? context.tr('drvapp_route_title_marshrut')
         : context.tr('drvapp_route_title_intercity');
@@ -229,7 +225,7 @@ class _DriverRouteDialogState extends State<_DriverRouteDialog> {
                 icon: const Icon(Icons.check, size: 18),
                 label: Text(context.tr('ob_pre_continue')),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: color,
+                  backgroundColor: AppColors.buttonFill,
                   foregroundColor: AppColors.onPrimary,
                   disabledBackgroundColor: Colors.grey.shade300,
                   shape: RoundedRectangleBorder(

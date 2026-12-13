@@ -464,7 +464,7 @@ class _RestaurantCheckoutSheetState extends State<RestaurantCheckoutSheet> {
             FilledButton(
               onPressed: canSend ? _place : null,
               style: FilledButton.styleFrom(
-                backgroundColor: c.brand,
+                backgroundColor: c.button,
                 foregroundColor: c.brandInk,
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),

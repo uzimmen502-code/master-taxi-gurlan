@@ -511,7 +511,7 @@ class _CheapProductsScreenState extends State<CheapProductsScreen> {
       appBar: AppBar(
         toolbarHeight: kMarketAppBarHeight,
         title: Text(context.tr('cheap_products_title')),
-        backgroundColor: AppColors.primary,
+        backgroundColor: AppColors.appBar,
         foregroundColor: AppColors.onPrimary,
         actions: [
           IconButton(

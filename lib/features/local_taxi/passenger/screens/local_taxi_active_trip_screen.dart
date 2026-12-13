@@ -224,7 +224,7 @@ class _LocalTaxiActiveTripScreenState extends State<LocalTaxiActiveTripScreen> {
         ),
         actions: [
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: LocalTaxiColors.primary),
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.buttonFill),
             onPressed: () => Navigator.pop(context),
             child: Text(okLabel),
           ),
@@ -299,7 +299,7 @@ class _LocalTaxiActiveTripScreenState extends State<LocalTaxiActiveTripScreen> {
                 FilledButton(
                   onPressed: _retryTripStream,
                   style: FilledButton.styleFrom(
-                    backgroundColor: LocalTaxiColors.primary,
+                    backgroundColor: AppColors.buttonFill,
                     foregroundColor: LocalTaxiColors.onPrimary,
                     minimumSize: const Size(160, 48),
                   ),
@@ -395,7 +395,7 @@ class _LocalTaxiActiveTripScreenState extends State<LocalTaxiActiveTripScreen> {
                 ? null
                 : () => _callDriver(trip.driverPhone),
             style: FilledButton.styleFrom(
-              backgroundColor: LocalTaxiColors.primary,
+              backgroundColor: AppColors.buttonFill,
               foregroundColor: LocalTaxiColors.onPrimary,
               minimumSize: const Size(0, 48),
             ),

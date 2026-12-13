@@ -306,7 +306,7 @@ class _MerchantMenuTabState extends State<MerchantMenuTab> {
                     width: double.infinity,
                     child: FilledButton.icon(
                       onPressed: () => _openItemForm(cats),
-                      style: FilledButton.styleFrom(backgroundColor: c.brand, foregroundColor: c.brandInk),
+                      style: FilledButton.styleFrom(backgroundColor: c.button, foregroundColor: c.brandInk),
                       icon: const Icon(Icons.add_rounded),
                       label: Text(context.tr('restaurants_m_add_item')),
                     ),

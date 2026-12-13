@@ -142,7 +142,7 @@ class _AutoHubScreenState extends State<AutoHubScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(context.tr('auto_hub_title')),
-        backgroundColor: AppColors.primary,
+        backgroundColor: AppColors.appBar,
         foregroundColor: AppColors.onPrimary,
       ),
       body: FutureBuilder<List<PlatformProduct>>(

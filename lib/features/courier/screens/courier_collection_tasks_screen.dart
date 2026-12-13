@@ -40,7 +40,7 @@ class _CourierCollectionTasksScreenState
       backgroundColor: AppColors.scaffold,
       appBar: AppBar(
         title: Text(context.tr('crr_task_list_title')),
-        backgroundColor: AppColors.primary,
+        backgroundColor: AppColors.appBar,
         foregroundColor: AppColors.onPrimary,
         elevation: 0,
       ),

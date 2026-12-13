@@ -850,7 +850,7 @@ class _YukSearchCard extends StatelessWidget {
         FilledButton.icon(
           key: const ValueKey('yuk_search_btn'),
           style: FilledButton.styleFrom(
-            backgroundColor: c.brand,
+            backgroundColor: c.button,
             foregroundColor: c.brandInk,
             minimumSize: const Size.fromHeight(52),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
@@ -1194,7 +1194,7 @@ class _ListingCard extends StatelessWidget {
                 key: ValueKey('yuk_call_${item.id}'),
                 onPressed: onCall,
                 style: FilledButton.styleFrom(
-                  backgroundColor: c.brand,
+                  backgroundColor: c.button,
                   foregroundColor: c.brandInk,
                   minimumSize: const Size.fromHeight(48),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
@@ -1696,7 +1696,7 @@ class _CreateListingSheetState extends State<_CreateListingSheet> {
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
                     child: FilledButton(
                       style: FilledButton.styleFrom(
-                        backgroundColor: context.ava.brand,
+                        backgroundColor: context.ava.button,
                         foregroundColor: context.ava.brandInk,
                         minimumSize: const Size.fromHeight(52),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),

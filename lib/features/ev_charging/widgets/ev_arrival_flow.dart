@@ -107,7 +107,7 @@ class EvArrivalFlow {
           ElevatedButton(
             onPressed: () => Navigator.pop(ctx, true),
             style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primaryDark,
+              backgroundColor: AppColors.buttonFill,
               foregroundColor: AppColors.onPrimary,
             ),
             child: Text(yes),

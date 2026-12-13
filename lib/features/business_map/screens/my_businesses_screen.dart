@@ -241,7 +241,7 @@ class _MyBusinessesScreenState extends State<MyBusinessesScreen> {
                       key: const ValueKey('my_biz_empty_add'),
                       onPressed: () => _openForm(),
                       style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.primaryDark,
+                        backgroundColor: AppColors.buttonFill,
                         foregroundColor: AppColors.onPrimary,
                       ),
                       icon: const Icon(Icons.add_rounded),
@@ -304,7 +304,7 @@ class _MyBusinessesScreenState extends State<MyBusinessesScreen> {
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _openForm(),
-        backgroundColor: AppColors.primaryDark,
+        backgroundColor: AppColors.buttonFill,
         foregroundColor: AppColors.onPrimary,
         icon: const Icon(Icons.add_rounded),
         label: Text(context.tr('bizmap_add_mine')),

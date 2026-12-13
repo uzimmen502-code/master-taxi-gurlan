@@ -980,7 +980,7 @@ class _BusinessProductFormScreenState extends State<BusinessProductFormScreen> {
             key: const ValueKey('bizprod_save'),
             onPressed: _busy ? null : _save,
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.primaryDark,
+              backgroundColor: AppColors.buttonFill,
               foregroundColor: AppColors.onPrimary,
               minimumSize: const Size.fromHeight(50),
             ),

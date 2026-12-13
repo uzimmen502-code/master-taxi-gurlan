@@ -132,7 +132,7 @@ class _GuestIntroScreenState extends State<GuestIntroScreen> {
                     child: ElevatedButton(
                       onPressed: _start,
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.primaryDark,
+                        backgroundColor: AppColors.buttonFill,
                         foregroundColor: AppColors.onPrimary,
                         elevation: 0,
                         shape: RoundedRectangleBorder(

@@ -47,7 +47,6 @@ class CourierMfySelectionScreen extends StatefulWidget {
 }
 
 class _CourierMfySelectionScreenState extends State<CourierMfySelectionScreen> {
-  static const Color _btn = AppColors.primaryDark;
 
   final CourierDeliveryRouteOptimizer _optimizer =
       CourierDeliveryRouteOptimizer();
@@ -328,7 +327,7 @@ class _CourierMfySelectionScreenState extends State<CourierMfySelectionScreen> {
       backgroundColor: AppColors.scaffold,
       appBar: AppBar(
         title: Text(context.tr('crr_mfy_title')),
-        backgroundColor: AppColors.primary,
+        backgroundColor: AppColors.appBar,
         foregroundColor: AppColors.onPrimary,
         elevation: 0,
       ),
@@ -458,7 +457,7 @@ class _CourierMfySelectionScreenState extends State<CourierMfySelectionScreen> {
                               ? null
                               : () => _onBuildRoute(groups),
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: _btn,
+                            backgroundColor: AppColors.buttonFill,
                             foregroundColor: AppColors.onPrimary,
                             disabledBackgroundColor: Colors.grey.shade300,
                             disabledForegroundColor: Colors.grey.shade600,

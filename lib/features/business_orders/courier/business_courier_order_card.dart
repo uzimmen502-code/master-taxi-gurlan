@@ -261,7 +261,7 @@ class _BusinessCourierOrderCardState extends State<BusinessCourierOrderCard> {
                 onPressed: _busy ? null : () async => widget.onFinalizeRoute(),
                 icon: const Icon(Icons.check_circle_outline, size: 18),
                 label: Text(context.tr('courier_next_order'), style: const TextStyle(fontWeight: FontWeight.bold)),
-                style: FilledButton.styleFrom(backgroundColor: c.brand, foregroundColor: c.brandInk, minimumSize: const Size.fromHeight(48)),
+                style: FilledButton.styleFrom(backgroundColor: c.button, foregroundColor: c.brandInk, minimumSize: const Size.fromHeight(48)),
               ),
             ),
           ] else if (widget.isCurrent)

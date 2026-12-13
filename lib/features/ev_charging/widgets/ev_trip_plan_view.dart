@@ -94,7 +94,7 @@ class EvTripPlanView extends StatelessWidget {
               onPressed: onOpenNavigator,
               icon: const Icon(Icons.navigation_rounded, size: 20),
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primaryDark,
+                backgroundColor: AppColors.buttonFill,
                 foregroundColor: AppColors.onPrimary,
                 shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14)),

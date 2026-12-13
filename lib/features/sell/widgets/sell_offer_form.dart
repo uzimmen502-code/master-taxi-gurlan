@@ -235,7 +235,7 @@ class _SellOfferFormState extends State<SellOfferForm> {
                 : const Icon(Icons.send_outlined),
             label: Text(_submitting ? 'Юборилмоқда…' : 'Таклифни юбориш'),
             style: FilledButton.styleFrom(
-              backgroundColor: _green,
+              backgroundColor: AppColors.buttonFill,
               padding: const EdgeInsets.symmetric(vertical: 14),
             ),
           ),

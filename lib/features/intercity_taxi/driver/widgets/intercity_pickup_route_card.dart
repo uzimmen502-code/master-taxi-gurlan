@@ -75,7 +75,7 @@ class IntercityPickupRouteCard extends StatelessWidget {
                       : const Icon(Icons.route, size: 18),
                   label: Text(context.tr('pickup_passengers_btn')),
                   style: FilledButton.styleFrom(
-                    backgroundColor: primaryColor,
+                    backgroundColor: AppColors.buttonFill,
                     foregroundColor: AppColors.onPrimary,
                   ),
                 ),

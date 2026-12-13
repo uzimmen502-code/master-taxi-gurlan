@@ -33,7 +33,7 @@ class _DailyReportScreenState extends State<DailyReportScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('📊 Кундалик ҳисобот'),
-        backgroundColor: AppColors.primary,
+        backgroundColor: AppColors.appBar,
         foregroundColor: AppColors.onPrimary,
         actions: [
           IconButton(

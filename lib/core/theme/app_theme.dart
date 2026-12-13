@@ -57,6 +57,13 @@ abstract final class AppColors {
   static const primarySoft = AvaLight.brandSoft;
   static const button = AvaLight.brand;
 
+  /// Тепа қатор (AppBar) фони — пастел (эга 2026-12-13). Экран ўз AppBar рангини берса, бренд ўрнига шуни берсин.
+  static const appBar = AvaLight.appBar;
+
+  /// Асосий тугма фони — енгил (эга 2026-12-13). Тугмага рангни қўлда берадиган экранлар шуни берсин.
+  /// Эслатма: тарихий [button] — бренд ранги (иконка, snackbar ва ҳ.к.да ҳам ишлатилади), ўзгармайди.
+  static const buttonFill = AvaLight.button;
+
   /// Бренд фони устидаги матн/иконка (`Colors.white` ўрнига).
   static const onPrimary = AvaLight.brandInk;
 
@@ -96,7 +103,8 @@ abstract final class AppTheme {
 
   /// Веб админ панел (эга 2026-11-29 «Б»: «бренд ранг ўқиш жуда ёмон, кўзни толиқтиради») — ёруғ мавзу, лекин
   /// тепа қаторлар ОҚ, матн тўқ, пастида ингичка чизиқ; тўқ сариқ фақат урғу (тугма, танланган варақ чизиғи).
-  /// Фойдаланувчи иловаси ([light]) ўзгармайди.
+  /// Фойдаланувчи иловаси ([light]) бу қарор билан ўзгармаган эди; 2026-12-13 дан унинг тепа қатори пастел
+  /// ([AvaColors.appBar]) ва тугмаси енгил ([AvaColors.button]) — админ эса шу ердагидек қолади.
   static ThemeData get adminWeb {
     const c = AvaColors.light;
     final base = light;
@@ -116,6 +124,14 @@ abstract final class AppTheme {
         indicatorColor: c.brand,
         dividerColor: c.line,
       ),
+      // Фойдаланувчи иловасида тугма енгиллашди (эга 2026-12-13); админда эса тўқ сариқ урғу қолади.
+      elevatedButtonTheme: ElevatedButtonThemeData(
+        style: base.elevatedButtonTheme.style?.copyWith(backgroundColor: _brandFill(c)),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: base.filledButtonTheme.style?.copyWith(backgroundColor: _brandFill(c)),
+      ),
+      floatingActionButtonTheme: base.floatingActionButtonTheme.copyWith(backgroundColor: c.brand),
     );
   }
 
@@ -124,8 +140,19 @@ abstract final class AppTheme {
   static const adminSidebarSelectedBg = Color(0xFFFFF4E0);
   static const adminSidebarSelectedInk = Color(0xFF8A4B00);
 
-  /// Тўлдирилган бренд тугмаси фони: босилган/hover — Primary dark,
-  /// ўчирилган — Material стандарти (null), қолган ҳолат — Primary.
+  /// Тўлдирилган асосий тугма фони (эга 2026-12-13: енгил `#FFD98F`): босилган/hover — бир поғона тўқроқ,
+  /// ўчирилган — Material стандарти (null), қолган ҳолат — [AvaColors.button].
+  static WidgetStateProperty<Color?> _buttonFill(AvaColors c) =>
+      WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.disabled)) return null;
+        if (states.contains(WidgetState.pressed) ||
+            states.contains(WidgetState.hovered)) {
+          return c.buttonPressed;
+        }
+        return c.button;
+      });
+
+  /// Админ панел тугмаси (эга 2026-11-29 «Б»: тўқ сариқ — урғу) — аввалгидек бренд.
   static WidgetStateProperty<Color?> _brandFill(AvaColors c) =>
       WidgetStateProperty.resolveWith((states) {
         if (states.contains(WidgetState.disabled)) return null;
@@ -169,8 +196,9 @@ abstract final class AppTheme {
 
     return base.copyWith(
       extensions: <ThemeExtension<dynamic>>[c],
+      // Тепа қатор — пастел (эга 2026-12-13); аввал бренд `#FFA500`.
       appBarTheme: AppBarTheme(
-        backgroundColor: c.brand,
+        backgroundColor: c.appBar,
         foregroundColor: c.brandInk,
         elevation: 0,
         centerTitle: true,
@@ -205,24 +233,24 @@ abstract final class AppTheme {
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
-          backgroundColor: c.brand,
+          backgroundColor: c.button,
           foregroundColor: c.brandInk,
           elevation: 0,
           minimumSize: const Size(0, AvaTap.minSize),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AvaRadius.card),
           ),
-        ).copyWith(backgroundColor: _brandFill(c)),
+        ).copyWith(backgroundColor: _buttonFill(c)),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          backgroundColor: c.brand,
+          backgroundColor: c.button,
           foregroundColor: c.brandInk,
           minimumSize: const Size(0, AvaTap.minSize),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AvaRadius.card),
           ),
-        ).copyWith(backgroundColor: _brandFill(c)),
+        ).copyWith(backgroundColor: _buttonFill(c)),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
@@ -238,7 +266,7 @@ abstract final class AppTheme {
         style: TextButton.styleFrom(foregroundColor: c.brandText),
       ),
       floatingActionButtonTheme: FloatingActionButtonThemeData(
-        backgroundColor: c.brand,
+        backgroundColor: c.button,
         foregroundColor: c.brandInk,
       ),
       chipTheme: ChipThemeData(

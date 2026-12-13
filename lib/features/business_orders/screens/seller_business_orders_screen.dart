@@ -351,7 +351,7 @@ class _SellerBusinessOrderDetailScreenState extends State<SellerBusinessOrderDet
           key: ValueKey(key),
           onPressed: _busy ? null : () => _run(fn, okKey),
           style: FilledButton.styleFrom(
-            backgroundColor: c.brand,
+            backgroundColor: c.button,
             foregroundColor: c.brandInk,
             minimumSize: const Size.fromHeight(48),
           ),

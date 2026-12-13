@@ -632,7 +632,7 @@ class _ApproxPinSheet extends StatelessWidget {
               onPressed: () => Navigator.of(context).pop('package'),
               icon: const Icon(Icons.lock_open_outlined, size: 18),
               style: FilledButton.styleFrom(
-                backgroundColor: c.brand,
+                backgroundColor: c.button,
                 padding: const EdgeInsets.symmetric(vertical: 13),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),

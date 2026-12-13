@@ -143,7 +143,7 @@ class _DeviceTransferPendingScreenState
       appBar: AppBar(
         title: Text(context.tr(
             widget.adminReview ? 'ob_dev_review_title' : 'ob_dev_pending_title')),
-        backgroundColor: AppColors.primary,
+        backgroundColor: AppColors.appBar,
         foregroundColor: AppColors.onPrimary,
       ),
       // SafeArea: «Ҳолатни янгилаш» тизим навигация панели остида қолмасин (2026-12-03 скриншот).

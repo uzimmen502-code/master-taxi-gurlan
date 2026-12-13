@@ -1305,7 +1305,7 @@ class _CartBar extends StatelessWidget {
                 child: FilledButton(
                   onPressed: canCheckout ? onCheckout : null,
                   style: FilledButton.styleFrom(
-                    backgroundColor: c.brand,
+                    backgroundColor: c.button,
                     foregroundColor: c.brandInk,
                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),

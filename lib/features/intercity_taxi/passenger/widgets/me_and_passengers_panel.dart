@@ -535,7 +535,7 @@ class _MeAndPassengersPanelState extends State<MeAndPassengersPanel> {
                 flex: 2,
                 child: ElevatedButton(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: IntercityColors.primary,
+                    backgroundColor: AppColors.buttonFill,
                     foregroundColor: IntercityColors.onPrimary,
                     minimumSize: const Size(0, IntercityTapTarget.minSize),
                   ),
@@ -686,7 +686,7 @@ class _MeAndPassengersPanelState extends State<MeAndPassengersPanel> {
                 flex: 2,
                 child: ElevatedButton(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: IntercityColors.primary,
+                    backgroundColor: AppColors.buttonFill,
                     foregroundColor: IntercityColors.onPrimary,
                     minimumSize: const Size(0, IntercityTapTarget.minSize),
                   ),
@@ -1058,7 +1058,7 @@ class _RatingWidget extends StatelessWidget {
             width: double.infinity,
             child: ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: IntercityColors.primary,
+                backgroundColor: AppColors.buttonFill,
                 foregroundColor: IntercityColors.onPrimary,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(10),

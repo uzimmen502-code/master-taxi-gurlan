@@ -411,7 +411,7 @@ class _EvTripScreenState extends State<EvTripScreen> {
       child: ElevatedButton(
         onPressed: ready && !_controller.loading ? _calculate : null,
         style: ElevatedButton.styleFrom(
-          backgroundColor: AppColors.primaryDark,
+          backgroundColor: AppColors.buttonFill,
           foregroundColor: AppColors.onPrimary,
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),

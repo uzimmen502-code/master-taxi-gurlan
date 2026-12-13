@@ -408,7 +408,7 @@ class _BreadCartSheetState extends State<BreadCartSheet> {
                             fontSize: AppText.titleSmall,
                             fontWeight: FontWeight.bold)),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: _green,
+                      backgroundColor: AppColors.buttonFill,
                       foregroundColor: AppColors.onPrimary,
                       shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(14)),

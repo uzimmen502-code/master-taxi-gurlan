@@ -275,7 +275,7 @@ class _NearbyCard extends StatelessWidget {
               key: ValueKey('biz_nearby_claim_${o.id}'),
               onPressed: disabled ? null : onClaim,
               style: FilledButton.styleFrom(
-                backgroundColor: c.brand,
+                backgroundColor: c.button,
                 foregroundColor: c.brandInk,
                 minimumSize: const Size.fromHeight(48),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AvaRadius.card)),

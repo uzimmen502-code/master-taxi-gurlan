@@ -238,7 +238,7 @@ class _ProductClipPlayerScreenState extends State<ProductClipPlayerScreen> with 
                           child: FilledButton(
                             key: ProductClipPlayerScreen.actionKey,
                             onPressed: () => widget.onAction!(context),
-                            style: FilledButton.styleFrom(backgroundColor: AvaLight.brand, foregroundColor: AvaLight.brandInk),
+                            style: FilledButton.styleFrom(backgroundColor: AvaLight.button, foregroundColor: AvaLight.brandInk),
                             child: Text(widget.actionLabel,
                                 style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
                           ),

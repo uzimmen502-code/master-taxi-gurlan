@@ -185,7 +185,7 @@ class _DriverPanelMarshrutViewState extends State<_DriverPanelMarshrutView>
             child: Text(context.tr('no')),
           ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.button),
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.buttonFill),
             onPressed: () => Navigator.pop(context, true),
             child: Text(context.tr('yes')),
           ),
@@ -351,7 +351,7 @@ class _DriverPanelMarshrutViewState extends State<_DriverPanelMarshrutView>
                 }
               },
               style: ElevatedButton.styleFrom(
-                  backgroundColor: _color,
+                  backgroundColor: AppColors.buttonFill,
                   foregroundColor: AppColors.onPrimary,
                   shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(10))),
@@ -395,7 +395,7 @@ class _DriverPanelMarshrutViewState extends State<_DriverPanelMarshrutView>
       backgroundColor: AppColors.moduleBg,
       appBar: AppBar(
         title: Text(context.tr('marshrut_panel_title')),
-        backgroundColor: AppColors.primary,
+        backgroundColor: AppColors.appBar,
         foregroundColor: AppColors.onPrimary,
         elevation: 0,
         actions: [
@@ -762,7 +762,7 @@ class _MarshrutCashDialogState extends State<_MarshrutCashDialog> {
         ElevatedButton(
           onPressed: _cash < _fare ? null : () => Navigator.pop(context, _cash),
           style: ElevatedButton.styleFrom(
-            backgroundColor: widget.color,
+            backgroundColor: AppColors.buttonFill,
             foregroundColor: AppColors.onPrimary,
           ),
           child: Text(context.tr('complete_trip_confirm_btn')),
@@ -854,7 +854,7 @@ class _AcceptedTripCard extends StatelessWidget {
               icon: const Icon(Icons.done_all, size: 16),
               label: Text(context.tr('complete_short')),
               style: ElevatedButton.styleFrom(
-                backgroundColor: _color,
+                backgroundColor: AppColors.buttonFill,
                 foregroundColor: AppColors.onPrimary,
               ),
             ),

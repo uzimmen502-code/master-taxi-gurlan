@@ -59,7 +59,6 @@ class _LocalTaxiView extends StatefulWidget {
 class _LocalTaxiViewState extends State<_LocalTaxiView> {
   static const _heroStart = LocalTaxiColors.accent;
   static const _heroEnd = LocalTaxiColors.primary;
-  static const _green = LocalTaxiColors.primary;
 
   final TextEditingController _fromCtrl = TextEditingController();
   final TextEditingController _toCtrl = TextEditingController();
@@ -422,7 +421,7 @@ class _LocalTaxiViewState extends State<_LocalTaxiView> {
               Navigator.pop(context, t);
             },
             style: ElevatedButton.styleFrom(
-                backgroundColor: _green,
+                backgroundColor: AppColors.buttonFill,
                 foregroundColor: LocalTaxiColors.onPrimary),
             child: Text(context.tr('save')),
           ),
@@ -643,7 +642,7 @@ class _LocalTaxiViewState extends State<_LocalTaxiView> {
       backgroundColor: LocalTaxiColors.bg,
       appBar: AppBar(
         title: Text(loc.translate('local_taxi')),
-        backgroundColor: LocalTaxiColors.primary,
+        backgroundColor: AppColors.appBar,
         foregroundColor: LocalTaxiColors.onPrimary,
         elevation: 0,
         leading: IconButton(

@@ -145,7 +145,7 @@ class DemandConfirmSheet extends StatelessWidget {
                         ? null
                         : () => Navigator.of(context).pop(true),
                     style: FilledButton.styleFrom(
-                      backgroundColor: c.brand,
+                      backgroundColor: c.button,
                       foregroundColor: c.brandInk,
                       padding: const EdgeInsets.symmetric(vertical: 12),
                       shape: RoundedRectangleBorder(

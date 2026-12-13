@@ -144,7 +144,7 @@ class _CrossSellSheet extends StatelessWidget {
                   child: FilledButton(
                     onPressed: () => Navigator.pop(context, true),
                     style: FilledButton.styleFrom(
-                      backgroundColor: AvaStoreColors.brand,
+                      backgroundColor: AppColors.buttonFill,
                       foregroundColor: AvaStoreColors.onBrand,
                       minimumSize: const Size(0, 48),
                       shape: RoundedRectangleBorder(
@@ -233,7 +233,7 @@ class _SuggestTile extends StatelessWidget {
                 c.addToCart(product);
               },
               style: FilledButton.styleFrom(
-                backgroundColor: AvaStoreColors.brand,
+                backgroundColor: AppColors.buttonFill,
                 foregroundColor: AvaStoreColors.onBrand,
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 minimumSize: const Size(0, 36),

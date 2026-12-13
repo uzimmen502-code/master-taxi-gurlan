@@ -243,7 +243,7 @@ class _MerchantShopTabState extends State<MerchantShopTab> {
         FilledButton(
           onPressed: _saving || !_dirty ? null : _saveProfile,
           style: FilledButton.styleFrom(
-            backgroundColor: c.brand,
+            backgroundColor: c.button,
             foregroundColor: c.brandInk,
             padding: const EdgeInsets.symmetric(vertical: 14),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),

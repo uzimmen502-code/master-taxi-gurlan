@@ -139,7 +139,7 @@ class _OrderNewsDetailBody extends StatelessWidget {
       backgroundColor: AppColors.scaffold,
       appBar: AppBar(
         title: Text(context.tr(group.moduleLabelKey)),
-        backgroundColor: AppColors.primary,
+        backgroundColor: AppColors.appBar,
         foregroundColor: AppColors.onPrimary,
       ),
       body: FutureBuilder<OrderModel?>(
@@ -322,7 +322,7 @@ class RestaurantOrderEntryButton extends StatelessWidget {
             icon: const Icon(Icons.restaurant_menu_rounded),
             label: Text(context.tr('restaurants_order_open')),
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.primary,
+              backgroundColor: AppColors.buttonFill,
               foregroundColor: AppColors.onPrimary,
               padding: const EdgeInsets.symmetric(vertical: 12),
             ),

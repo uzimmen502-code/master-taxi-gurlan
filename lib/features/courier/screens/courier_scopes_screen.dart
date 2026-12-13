@@ -200,7 +200,7 @@ class _CourierScopesScreenState extends State<CourierScopesScreen> {
       backgroundColor: AppColors.scaffold,
       appBar: AppBar(
         title: Text(context.tr('courier_scope_title')),
-        backgroundColor: AppColors.primary,
+        backgroundColor: AppColors.appBar,
         foregroundColor: AppColors.onPrimary,
         elevation: 0,
       ),
@@ -280,7 +280,7 @@ class _CourierScopesScreenState extends State<CourierScopesScreen> {
                         height: 48,
                         child: FilledButton(
                           onPressed: _saving ? null : _save,
-                          style: FilledButton.styleFrom(backgroundColor: AppColors.primaryDark),
+                          style: FilledButton.styleFrom(backgroundColor: AppColors.buttonFill),
                           child: _saving
                               ? const SizedBox(
                                   width: 20,

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
+import '../../../core/theme/ava_tokens.dart';
 import '../../../core/theme/product_detail_dark.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../models/price_tier.dart';
@@ -317,9 +318,6 @@ class WholesaleCompactBottomBar extends StatelessWidget {
   /// Қўнғироқ тугмаси эни (аввал [_h] — квадрат эди).
   static const double callWidth = 56;
 
-  /// Брэнд тўқ сариқ (#FFA500) — асосий амал; сутли тугмалардан ажралиб турсин.
-  static const Color _orderColor = Color(0xFFFFA500);
-
   @override
   Widget build(BuildContext context) {
     final row = _row(context);
@@ -336,7 +334,8 @@ class WholesaleCompactBottomBar extends StatelessWidget {
             key: const ValueKey('wholesale-place-order'),
             onPressed: place,
             style: FilledButton.styleFrom(
-              backgroundColor: _orderColor,
+              // Асосий амал — енгил тугма (эга 2026-12-13, аввал #FFA500); сутли тугмалардан ажралиб туради.
+              backgroundColor: AvaLight.button,
               foregroundColor: kWholesaleMilkInk,
               shape: shape,
             ),

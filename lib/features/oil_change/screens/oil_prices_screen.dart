@@ -27,7 +27,7 @@ class _OilPricesScreenState extends State<OilPricesScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(context.tr('oil_prices')),
-        backgroundColor: AppColors.primary,
+        backgroundColor: AppColors.appBar,
         foregroundColor: AppColors.onPrimary,
       ),
       body: FutureBuilder<List<OilPricePackage>>(

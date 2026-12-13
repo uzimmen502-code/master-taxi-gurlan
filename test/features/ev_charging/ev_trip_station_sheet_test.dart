@@ -386,11 +386,13 @@ void main() {
   });
 
   group('varaq ko\'rinishi (alohida)', () {
-    testWidgets('tugma brend rangida (primaryDark / onPrimary), katta',
+    testWidgets(
+        'asosiy tugma rangida (buttonFill #FFD98F / onPrimary), katta',
         (tester) async {
       await _pumpSheet(tester, _cand(EvTripMarkerKind.other));
       final btn = tester.widget<ElevatedButton>(find.byKey(_toggle));
-      expect(btn.style!.backgroundColor!.resolve({}), AppColors.primaryDark);
+      // Эга 2026-12-13: асосий тугмалар бутун иловада #FFD98F.
+      expect(btn.style!.backgroundColor!.resolve({}), AppColors.buttonFill);
       expect(btn.style!.foregroundColor!.resolve({}), AppColors.onPrimary);
       expect(tester.getSize(find.byKey(_toggle)).height,
           greaterThanOrEqualTo(56));

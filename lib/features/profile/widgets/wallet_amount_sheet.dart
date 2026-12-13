@@ -167,7 +167,7 @@ class _WalletAmountSheetState extends State<WalletAmountSheet> {
               key: const ValueKey('wallet-amount-continue'),
               onPressed: value == null ? null : () => Navigator.pop(context, value),
               style: FilledButton.styleFrom(
-                backgroundColor: AppColors.primary,
+                backgroundColor: AppColors.buttonFill,
                 padding: const EdgeInsets.symmetric(vertical: 14),
               ),
               child: Text(

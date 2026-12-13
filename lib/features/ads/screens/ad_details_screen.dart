@@ -296,7 +296,7 @@ class _AdDetailsScreenState extends State<AdDetailsScreen> {
                       icon: const Icon(Icons.call),
                       label: Text(context.tr('wholesale_call'), maxLines: 1, overflow: TextOverflow.ellipsis),
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.primary,
+                        backgroundColor: AppColors.buttonFill,
                         foregroundColor: AppColors.onPrimary,
                         minimumSize: const Size.fromHeight(48),
                         shape: RoundedRectangleBorder(
@@ -341,7 +341,7 @@ class _AdDetailsScreenState extends State<AdDetailsScreen> {
           SliverAppBar(
             expandedHeight: 300,
             pinned: true,
-            backgroundColor: AppColors.primary,
+            backgroundColor: AppColors.appBar,
             foregroundColor: AppColors.onPrimary,
             actions: [
               FavoriteHeart(favorite: FavoriteRef.fromAd(ad), overlay: false),

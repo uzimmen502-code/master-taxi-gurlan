@@ -228,7 +228,7 @@ class _OilVehicleEditScreenState extends State<OilVehicleEditScreen> {
         title: Text(widget.vehicle == null
             ? context.tr('oil_edit_add_title')
             : context.tr('oil_edit_title')),
-        backgroundColor: AppColors.primary,
+        backgroundColor: AppColors.appBar,
         foregroundColor: AppColors.onPrimary,
       ),
       body: ListView(
@@ -349,7 +349,7 @@ class _OilVehicleEditScreenState extends State<OilVehicleEditScreen> {
           FilledButton(
             onPressed: _saving ? null : _save,
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.primary,
+              backgroundColor: AppColors.buttonFill,
               minimumSize: const Size.fromHeight(50),
             ),
             child: _saving

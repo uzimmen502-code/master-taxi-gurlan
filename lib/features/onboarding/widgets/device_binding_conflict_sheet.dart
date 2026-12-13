@@ -249,7 +249,7 @@ class DeviceBindingConflictSheetBody extends StatelessWidget {
                 onPressed: () =>
                     Navigator.pop(context, ConflictAction.requestTransfer),
                 style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.primary,
+                  backgroundColor: AppColors.buttonFill,
                   padding: const EdgeInsets.symmetric(vertical: 14),
                 ),
                 icon: const Icon(Icons.phonelink_setup),

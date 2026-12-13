@@ -28,7 +28,6 @@ class PlatformCartSheet extends StatefulWidget {
 
 class _PlatformCartSheetState extends State<PlatformCartSheet> {
   static const _deep = AvaStoreColors.deep;
-  static const _brand = AvaStoreColors.brand;
 
   bool _isSending = false;
 
@@ -134,7 +133,7 @@ class _PlatformCartSheetState extends State<PlatformCartSheet> {
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
             style: FilledButton.styleFrom(
-              backgroundColor: _brand,
+              backgroundColor: AppColors.buttonFill,
               foregroundColor: AvaStoreColors.onBrand,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),
@@ -407,7 +406,7 @@ class _PlatformCartSheetState extends State<PlatformCartSheet> {
                     onPressed:
                         (_isSending || c.isSubmitting) ? null : _sendOrder,
                     style: FilledButton.styleFrom(
-                      backgroundColor: _brand,
+                      backgroundColor: AppColors.buttonFill,
                       foregroundColor: AvaStoreColors.onBrand,
                       disabledBackgroundColor: AvaStoreColors.softFill,
                       shape: RoundedRectangleBorder(

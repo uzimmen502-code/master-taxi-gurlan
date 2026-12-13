@@ -40,7 +40,7 @@ class CourierServicesHubScreen extends StatelessWidget {
       backgroundColor: _bg,
       appBar: AppBar(
         title: Text(context.tr('courier_hub_title')),
-        backgroundColor: _brandGreen,
+        backgroundColor: AppColors.appBar,
         foregroundColor: AppColors.onPrimary,
         elevation: 0,
       ),

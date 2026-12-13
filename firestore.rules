@@ -2166,6 +2166,26 @@ service cloud.firestore {
       }
     }
 
+    // «Нарх воситалари» 1-босқич (эга 2026-12-13): кунлик энг арзон нарх индекси — functions/sm_price_index.js
+    // (smPriceIndexNightly). Ичида сотувчи телефони/манзили йўқ (гуруҳ, нав, нарх, сон, таклиф id). Ўқиш — тизимга кирган
+    // фойдаланувчи (sm_catalog_version каби); ёзиш — фақат сервер. Кунлик нусха (`days`) — фақат сервер (тарих).
+    // Шубҳали арзон таклифлар (`sm_price_flags`, модерация) — фақат админ ўқийди. Тест: sm_price_index_rules.test.js
+    match /sm_price_index/{regionId} {
+      allow read: if isAuth();
+      allow write: if false;
+      match /days/{day} {
+        allow read, write: if false;
+      }
+    }
+    match /sm_price_index_groups/{groupId} {
+      allow read: if isAuth();
+      allow write: if false;
+    }
+    match /sm_price_flags/{productId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
     // Глобал қидирув индекси — read:true; write фақат CF (Admin SDK).
     match /search_index/{id} {
       allow read: if true;
@@ -2517,6 +2537,9 @@ service cloud.firestore {
           && docId != 'sm_markup'
           // Каталог белгиси — фақат сервер (админ ҳам тўғридан-тўғри ёзмайди: рақам орқага кетса илова эски каталогда қолади).
           && docId != 'sm_catalog_version'
+          // Нарх индекси созламаси (шубҳали нарх чегараси 50 %, эга 2026-12-13) — фақат сервер/консол: audit'сиз
+          // ўзгармасин (41-банд). Тест: sm_price_index_rules.test.js
+          && docId != 'sm_price_index'
           && (docId != 'anomaly_settings' || isSuperAdmin())
           // `financeSecondApprovalThreshold` (moliya ikkinchi tasdiq chegarasi, butun so'm; ega 2026-12-07) —
           // mijozdan HECH KIM (superadmin ham) yozmaydi: faqat server/Admin SDK. Aks holda chegarani audit'siz

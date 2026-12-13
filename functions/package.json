@@ -162,6 +162,7 @@
     "test:courier-payout-pure": "node test/courier_task_payout_pure.test.js",
     "test:money-math": "node test/money_math_pure.test.js && node test/money_math_parity.test.js && node test/money_rounding_characterization.test.js",
     "test:courier-payout-rules": "firebase emulators:exec --only firestore --project demo-courier-payout-rules \"node test/courier_task_payout_rules.test.js\"",
+    "test:assistant-settings-rules": "firebase emulators:exec --only firestore --project demo-assistant-settings-rules \"node test/assistant_settings_rules.test.js\"",
     "test:courier-payout": "firebase emulators:exec --only firestore --project demo-courier-payout \"node test/courier_task_payout_cf.test.js\"",
     "test:customer-confirm-pure": "node test/customer_confirm_pure.test.js",
     "test:customer-confirm-rules": "firebase emulators:exec --only firestore --project demo-customer-confirm-rules \"node test/customer_confirm_rules.test.js\"",

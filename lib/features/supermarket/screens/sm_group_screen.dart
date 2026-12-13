@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
 import '../../../core/utils/formatters.dart';
+import '../../assistant/floating/ava_bubble_controller.dart';
 import '../../tv_market/models/tv_clip.dart' show TvClip;
 import '../../tv_market/screens/product_clip_player_screen.dart' show openProductClip;
 import '../../tv_market/widgets/product_video_badge.dart';
@@ -47,8 +48,15 @@ class _SmGroupScreenState extends State<SmGroupScreen> {
     if (rp != null) _variety = widget.controller.offers[rp]?.varietyId;
   }
 
+  // AI пуфакча: Супермаркет саволлари + шу гуруҳ учун «Вилоятларда нарх» (эга 2026-12-13).
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => AvaBubbleScope(
+        module: AvaBubbleModules.supermarket,
+        subject: widget.group.id,
+        child: Builder(builder: _screen),
+      );
+
+  Widget _screen(BuildContext context) {
     final c = widget.controller;
     final lang = context.contentLang;
     final fd = c.access.farmerDirect;

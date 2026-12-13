@@ -6,6 +6,7 @@ import 'package:ava_gurlan/core/geo/geo_context.dart';
 import 'package:ava_gurlan/core/utils/formatters.dart';
 import 'package:ava_gurlan/core/utils/idempotency_keys.dart';
 import 'package:ava_gurlan/features/ads/screens/cheap_products_screen.dart' show aralashPlatformBadgeKey;
+import 'package:ava_gurlan/features/assistant/floating/ava_bubble_controller.dart';
 import 'package:ava_gurlan/features/home/widgets/home_markets_block.dart';
 import 'package:ava_gurlan/features/supermarket/data/supermarket_repository.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_access.dart';
@@ -58,6 +59,25 @@ void main() {
     await t.binding.setSurfaceSize(const Size(420, 2600));
     addTearDown(() => t.binding.setSurfaceSize(null));
   }
+
+  group('AI пуфакча (эга 2026-12-13)', () {
+    testWidgets('гуруҳ экрани — Супермаркет саволлари ва шу гуруҳ мавзуси («Вилоятларда нарх»); алмаштириш ҳолатида ҳам',
+        (t) async {
+      await tall(t);
+      Finder scopeFor(String group) => find.byWidgetPredicate(
+          (w) => w is AvaBubbleScope && w.module == AvaBubbleModules.supermarket && w.subject == group && !w.hidden);
+      await t.pumpWidget(_app(SmGroupScreen(controller: _controller(), group: smTaxonomyFixture.group('onion')!)));
+      await t.pumpAndSettle();
+      expect(scopeFor('onion'), findsOneWidget);
+      await t.pumpWidget(_app(SmGroupScreen(
+        controller: _controller(),
+        group: smTaxonomyFixture.group('potato')!,
+        replaceProductId: 'o_red_cheap',
+      )));
+      await t.pumpAndSettle();
+      expect(scopeFor('potato'), findsOneWidget);
+    });
+  });
 
   group('1. бош саҳифа (эга 2026-12-01: 5 йўналиш)', () {
     testWidgets('йўналишлар: «Озиқ-овқат» очиқ, категорияси йўқлари «Тез орада»; «Қайта харид»; чип/манзил йўқ', (t) async {

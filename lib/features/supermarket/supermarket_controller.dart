@@ -34,6 +34,13 @@ class SmCartPart {
 bool smOfferInBuyerRegion(SmOffer o, String buyerRegionId) =>
     o.regionId.isEmpty || buyerRegionId.isEmpty || o.regionId == buyerRegionId;
 
+/// Харидор вилояти (ягона қоида, эга 2026-12-03 аудит): сервер рухсатидаги вилоят; рухсат келмаган/эски сервер —
+/// илова ҳудуди вилояти. Супермаркет ва AI пуфакчанинг нарх воситалари шуни ишлатади.
+String smBuyerRegionOf(SmAccess? access) {
+  final r = access?.regionId ?? '';
+  return r.isNotEmpty ? r : ServiceConfigHolder.regionId;
+}
+
 class SupermarketController extends ChangeNotifier {
   SupermarketController({SupermarketApi? api, SmCartStore? cartStore})
       : api = api ?? FirebaseSupermarketApi.shared,
@@ -238,7 +245,7 @@ class SupermarketController extends ChangeNotifier {
 
   /// Харидор вилояти (эга 2026-12-03 аудит): сервер рухсати келмаса (тармоқ хатоси) — илова ҳудуди вилояти;
   /// аввал бўш қоларди ва БОШҚА вилоятлар таклифлари ҳам кўринарди.
-  String get buyerRegionId => access.regionId.isNotEmpty ? access.regionId : ServiceConfigHolder.regionId;
+  String get buyerRegionId => smBuyerRegionOf(access);
 
   /// Йўналиш ва категория расмлари таклифлар юкланаётганда диск кешига олдиндан тушади — экран
   /// чизилганда тайёр бўлади (CachedNetworkImage ўша DefaultCacheManager'дан ўқийди). Web — йўқ.

@@ -2,12 +2,20 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
+import '../../../core/service_config_holder.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../repositories/service_config_repository.dart';
+import '../../supermarket/data/sm_price_index_repository.dart';
+import '../../supermarket/data/supermarket_repository.dart' show SupermarketAccessCache, smTaxonomyCachedOrLoad;
+import '../../supermarket/domain/sm_taxonomy.dart';
+import '../../supermarket/screens/supermarket_home_screen.dart' show openSupermarketWith;
+import '../../supermarket/supermarket_controller.dart' show smBuyerRegionOf;
 import '../assistant_entry.dart';
 import '../models/assistant_status.dart';
 import '../screens/assistant_chat_screen.dart';
 import '../services/assistant_service.dart';
 import 'ava_bubble_controller.dart';
+import 'ava_price_tools.dart';
 import 'ava_robot.dart';
 
 /// Экранга мос тайёр саволлар (канвас BubbleQuestions, эга 2026-12-13 «саволларини мантиқан ўзгартир»):
@@ -25,9 +33,12 @@ List<String> avaQuickQuestionsFor(String module) =>
     kAvaQuickQuestions[module] ?? kAvaQuickQuestions[AvaBubbleModules.home]!;
 
 /// Мини-варақа натижаси: [prompt] — юбориладиган савол; `null` — «Тўлиқ чат» (бўш суҳбат).
+/// [groupId] — нарх воситасидан қатор танланди: Супермаркетда шу гуруҳ очилади (чат эмас).
 class AvaQuickResult {
-  const AvaQuickResult(this.prompt);
+  const AvaQuickResult(this.prompt) : groupId = null;
+  const AvaQuickResult.openGroup(String this.groupId) : prompt = null;
   final String? prompt;
+  final String? groupId;
 }
 
 /// «Бугун N та савол қолди» — фақат 3 та ва ундан кам қолганда (канвас: «7» белгиси олиб ташланди).
@@ -39,13 +50,23 @@ int? avaQuickRemaining(AssistantStatus? s) {
 
 /// Пуфакча босилди: рўйхатдан ўтмаган — ҳозирги кириш варақаси (тарифлар, рўйхатдан ўтиш); ўтган — мини-варақа,
 /// савол танланса/ёзилса AVA чат шу савол билан очилади. `assistantGetStatus` фақат шу ерда, БИР марта (чат ҳам шуни
-/// ишлатади). [phone], [service], [openChat] — тест учун.
+/// ишлатади). Бош саҳифа / Супермаркет / Бозорларда — нарх воситалари ([AvaPriceTools], [subject] — жорий гуруҳ).
+/// Нарх воситалари фақат Супермаркет очиладиган бўлса (қатор Супермаркетни очади; ўчиқ модулга йўл йўқ).
+/// [phone], [service], [push], [regionId], [supermarketOpen], [priceApi], [loadTaxonomy], [loadRegionNames],
+/// [openGroup] — тест учун.
 Future<void> openAvaBubbleAssistant(
   NavigatorState nav, {
   required String module,
+  String? subject,
   Future<String> Function()? phone,
   AssistantService? service,
   Future<void> Function(Widget screen)? push,
+  String? regionId,
+  bool Function()? supermarketOpen,
+  SmPriceIndexApi? priceApi,
+  Future<SmTaxonomy?> Function()? loadTaxonomy,
+  Future<Map<String, String>> Function(String lang)? loadRegionNames,
+  Future<void> Function(String groupId)? openGroup,
 }) async {
   final ctx = nav.overlay?.context ?? nav.context;
   final pushScreen = push ?? (Widget s) => nav.push<void>(MaterialPageRoute<void>(builder: (_) => s));
@@ -58,25 +79,59 @@ Future<void> openAvaBubbleAssistant(
   }
   final svc = service ?? AssistantService();
   final status = assistantStatusOrNull(svc);
+  // Супермаркет билан бир хил вилоят (тармоқсиз: сервер рухсати кешда бўлса — ўша, йўқ — илова ҳудуди).
+  final region = regionId ?? smBuyerRegionOf(SupermarketAccessCache.peekStale());
+  final group = module == AvaBubbleModules.supermarket ? subject : null;
+  final priceTools = kAvaPriceModules.contains(module) &&
+      region.isNotEmpty &&
+      (supermarketOpen ?? () => ServiceConfigHolder.isOpenable('supermarket'))();
   final r = await showModalBottomSheet<AvaQuickResult>(
     context: ctx,
     isScrollControlled: true,
     showDragHandle: true,
-    builder: (_) => AvaQuickSheet(module: module, status: status),
+    builder: (sheetCtx) => AvaQuickSheet(
+      module: module,
+      status: status,
+      tools: priceTools
+          ? AvaPriceTools(
+              regionId: region,
+              groupId: group,
+              api: priceApi ?? FirebaseSmPriceIndexApi.shared,
+              loadTaxonomy: loadTaxonomy ?? smTaxonomyCachedOrLoad,
+              loadRegionNames: loadRegionNames ?? _regionNames,
+              onOpenGroup: (id) => Navigator.pop(sheetCtx, AvaQuickResult.openGroup(id)),
+            )
+          : null,
+    ),
   );
-  debugPrint('[AvaBubble] open module=$module result=${r == null ? 'closed' : (r.prompt == null ? 'full' : 'ask')}');
+  final kind = r == null ? 'closed' : (r.groupId != null ? 'group' : (r.prompt == null ? 'full' : 'ask'));
+  debugPrint('[AvaBubble] open module=$module result=$kind');
   if (r == null) return;
+  final groupId = r.groupId;
+  if (groupId != null) {
+    // Шу гуруҳ экранида турибди — варақа ёпилгани етарли (устига яна Супермаркет очилмасин).
+    if (groupId == group) return;
+    await (openGroup ?? (id) => openSupermarketWith(nav, initialGroupId: id))(groupId);
+    return;
+  }
   await pushScreen(AssistantChatScreen(phone: p, service: svc, initialStatus: status, initialPrompt: r.prompt));
 }
 
 Future<String> _savedPhone() async => (await SharedPreferences.getInstance()).getString('user_phone') ?? '';
 
+/// Вилоят номлари (`geo_regions`, фаоллари) — фойдаланувчи тилида.
+Future<Map<String, String>> _regionNames(String lang) async =>
+    {for (final r in await ServiceConfigRepository().fetchRegions()) r.id: r.nameFor(lang)};
+
 class AvaQuickSheet extends StatefulWidget {
-  const AvaQuickSheet({super.key, required this.module, this.status, this.animateRobot = true});
+  const AvaQuickSheet({super.key, required this.module, this.status, this.animateRobot = true, this.tools});
 
   final String module;
   final Future<AssistantStatus?>? status;
   final bool animateRobot;
+
+  /// Саволлар остидаги воситалар (нарх воситалари); `null` — йўқ.
+  final Widget? tools;
 
   @override
   State<AvaQuickSheet> createState() => _AvaQuickSheetState();
@@ -122,7 +177,9 @@ class _AvaQuickSheetState extends State<AvaQuickSheet> {
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SafeArea(
-        child: Padding(
+        // Нарх воситаси очилса (14 вилоятгача қатор) ёки клавиатура чиқса — варақа экрандан ошмасин, айлансин.
+        child: SingleChildScrollView(
+          child: Padding(
           key: const ValueKey('ava_quick_sheet'),
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -150,6 +207,7 @@ class _AvaQuickSheetState extends State<AvaQuickSheet> {
                   onPressed: () => _ask(context.tr(k)),
                 ),
             ]),
+            if (widget.tools != null) widget.tools!,
             if (left != null)
               Padding(
                 padding: const EdgeInsets.only(top: 10),
@@ -187,6 +245,7 @@ class _AvaQuickSheetState extends State<AvaQuickSheet> {
               ),
             ),
           ]),
+          ),
         ),
       ),
     );

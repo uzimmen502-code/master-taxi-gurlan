@@ -136,7 +136,8 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> {
     final nav = widget.navigator();
     if (nav == null) return;
     _dockTimer?.cancel();
-    await (widget.onOpen ?? (n, m) => openAvaBubbleAssistant(n, module: m))(nav, _c.module);
+    final subject = _c.subject;
+    await (widget.onOpen ?? (n, m) => openAvaBubbleAssistant(n, module: m, subject: subject))(nav, _c.module);
   }
 
   Future<void> _menu() async {

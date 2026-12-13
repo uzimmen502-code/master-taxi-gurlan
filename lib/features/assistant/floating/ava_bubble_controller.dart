@@ -62,10 +62,11 @@ class AvaBubbleRouteTracker extends NavigatorObserver {
 
 /// Экраннинг пуфакчага белгиси ([AvaBubbleScope]): шу route'да яшириш ва/ёки экран тури.
 class _ScopeEntry {
-  _ScopeEntry({required this.route, required this.module, required this.hidden, required this.root});
+  _ScopeEntry({required this.route, required this.module, required this.hidden, required this.root, this.subject});
 
   final Route<dynamic> route;
   final String? module;
+  final String? subject;
   final bool hidden;
   final bool root;
 
@@ -147,6 +148,16 @@ class AvaBubbleController extends ChangeNotifier {
     return AvaBubbleModules.home;
   }
 
+  /// Экран мавзуси (масалан, Супермаркет гуруҳи id) — энг охирги фаол белгидан; йўқ — `null`.
+  String? get subject {
+    final top = _top;
+    if (top == null) return null;
+    for (final e in _scopes.reversed) {
+      if (identical(e.route, top) && e.active && e.subject != null) return e.subject;
+    }
+    return null;
+  }
+
   Route<dynamic>? get _top => tracker.stack.isEmpty ? null : tracker.stack.last;
 
   /// Клавиатура ҳолати пуфакча виджетида ([MediaQuery]) текширилади — бу ерда қолган ҳамма шарт.
@@ -161,8 +172,8 @@ class AvaBubbleController extends ChangeNotifier {
     return !_scopes.any((e) => identical(e.route, top) && e.active && e.hidden);
   }
 
-  Object register(Route<dynamic> route, {String? module, bool hidden = false, bool root = false}) {
-    final e = _ScopeEntry(route: route, module: module, hidden: hidden, root: root);
+  Object register(Route<dynamic> route, {String? module, bool hidden = false, bool root = false, String? subject}) {
+    final e = _ScopeEntry(route: route, module: module, hidden: hidden, root: root, subject: subject);
     _scopes.add(e);
     _changed();
     return e;
@@ -220,7 +231,8 @@ class AvaBubbleController extends ChangeNotifier {
 /// Экраннинг пуфакча белгиси. Экран дарахтининг исталган жойида туради (route'ини ўзи топади):
 /// * [hidden] — шу экранда пуфакча кўринмайди (AI чат, тўлиқ экран видео, тўлов, сафар харитаси, онбординг);
 /// * [module] — шу экранга мос саволлар ([AvaBubbleModules]);
-/// * [root] — бош саҳифа: пуфакча фақат шу илдизда бўлганда ишлайди.
+/// * [root] — бош саҳифа: пуфакча фақат шу илдизда бўлганда ишлайди;
+/// * [subject] — экран мавзуси (Супермаркет гуруҳи id — «Вилоятларда нарх» воситаси учун). Экран умри давомида ўзгармайди.
 /// Бош саҳифанинг яширин табида (тикер ўчиқ, масалан AVAGram танланмаган) белги таъсир қилмайди.
 class AvaBubbleScope extends StatefulWidget {
   const AvaBubbleScope({
@@ -228,6 +240,7 @@ class AvaBubbleScope extends StatefulWidget {
     this.module,
     this.hidden = false,
     this.root = false,
+    this.subject,
     this.controller,
     required this.child,
   });
@@ -235,6 +248,7 @@ class AvaBubbleScope extends StatefulWidget {
   final String? module;
   final bool hidden;
   final bool root;
+  final String? subject;
 
   /// Тест учун (сукут — [AvaBubbleController.instance]).
   final AvaBubbleController? controller;
@@ -264,7 +278,9 @@ class _AvaBubbleScopeState extends State<AvaBubbleScope> {
       if (old != null) _c.unregister(old);
       _route = route;
       _token =
-          route == null ? null : _c.register(route, module: widget.module, hidden: widget.hidden, root: widget.root);
+          route == null
+              ? null
+              : _c.register(route, module: widget.module, hidden: widget.hidden, root: widget.root, subject: widget.subject);
     }
     final ticker = TickerMode.getNotifier(context);
     if (!identical(ticker, _ticker)) {

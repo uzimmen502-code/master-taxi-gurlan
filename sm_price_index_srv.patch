@@ -1,0 +1,1119 @@
+From 569eaf04e8975fd5e0d93b976356dd7e318f9552 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 13 Dec 2026 23:14:21 +0000
+Subject: [PATCH 1/2] =?UTF-8?q?feat(sm):=20=C2=AB=D0=9D=D0=B0=D1=80=D1=85?=
+ =?UTF-8?q?=20=D0=B2=D0=BE=D1=81=D0=B8=D1=82=D0=B0=D0=BB=D0=B0=D1=80=D0=B8?=
+ =?UTF-8?q?=C2=BB=201-=D0=B1=D0=BE=D1=81=D2=9B=D0=B8=D1=87=20=D1=81=D0=B5?=
+ =?UTF-8?q?=D1=80=D0=B2=D0=B5=D1=80=20=E2=80=94=20=D0=BA=D1=83=D0=BD=D0=BB?=
+ =?UTF-8?q?=D0=B8=D0=BA=20=D1=8D=D0=BD=D0=B3=20=D0=B0=D1=80=D0=B7=D0=BE?=
+ =?UTF-8?q?=D0=BD=20=D0=BD=D0=B0=D1=80=D1=85=20=D0=B8=D0=BD=D0=B4=D0=B5?=
+ =?UTF-8?q?=D0=BA=D1=81=D0=B8=20(=D1=8D=D0=B3=D0=B0=202026-12-13)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- functions/sm_price_index.js: smPriceIndexNightly (02:50 Asia/Tashkent, maxInstances 1) — platform_products
+  (smGroupId > '') сотувдаги таклифлари (offerSellable, намунасиз), харидор нархи (buyerPriceOf), smRegionId
+  бўйича гуруҳ × нав × вилоят × бирлик: ЭНГ АРЗОН нарх + таклифлар сони + энг арзон таклиф id.
+  Қадоқ — 1 кг/л/дона нархи (иловадаги unitPriceOfPack формуласи); ҳар хил бирлик аралашмайди;
+  вилоятсиз таклиф кирмайди (санаб логга).
+- Шубҳали арзон: гуруҳ × вилоят × бирлик медианасидан 50 %дан ортиқ арзон — индексга кирмайди,
+  sm_price_flags/{productId} (open; админ қарори сақланади; тузатилса active:false). Таклиф ҳужжатига
+  тегилмайди (каталог белгиси ошмайди, сотув ўзгармайди).
+- Ёзади: sm_price_index/{regionId} (p1 — кечаги, p7 — 7 кун олдинги), …/days/{day} (30 кун тарих),
+  sm_price_index_groups/{groupId}. Детерминистик, қайта ишга тушса ўша натижа.
+- Созлама settings/sm_price_index (enabled, outlierPct 50, lowDataBelow 2, historyDays 30); нотўғри —
+  DEFAULT + SM_PRICE_INDEX_CONFIG_INVALID лог.
+- firestore.rules: индекс — тизимга кирган ўқийди; days — фақат сервер; flags — фақат админ ўқийди;
+  ёзиш — фақат сервер; settings/sm_price_index — клиентдан ёзилмайди (41-банд).
+
+Тест: sm_price_index_pure 22/22, sm_price_index_rules 6/6, sm_price_index_cf 9/9 (emulator);
+регрессия: sm_catalog_version pure 9 / rules 4 / cf 16, supermarket_pure 27, supermarket_rules 14,
+sm_flow_rules 4, sm_markup pure 13 / rules 4 / cf 15, admin_panel_audit_rules 84, moderation_modes_rules 19,
+function_caps 14, build_firestore_rules 9 (rules 166 KB / 256 KB).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01V2URzZiS8axF3zWvHrNqZR
+---
+ firestore.rules                             |  23 ++
+ functions/index.js                          |   3 +
+ functions/sm_price_index.js                 | 344 ++++++++++++++++++++
+ functions/test/sm_price_index_cf.test.js    | 202 ++++++++++++
+ functions/test/sm_price_index_pure.test.js  | 258 +++++++++++++++
+ functions/test/sm_price_index_rules.test.js | 114 +++++++
+ 6 files changed, 944 insertions(+)
+ create mode 100644 functions/sm_price_index.js
+ create mode 100644 functions/test/sm_price_index_cf.test.js
+ create mode 100644 functions/test/sm_price_index_pure.test.js
+ create mode 100644 functions/test/sm_price_index_rules.test.js
+
+diff --git a/firestore.rules b/firestore.rules
+index 188c9056..891601d2 100644
+--- a/firestore.rules
++++ b/firestore.rules
+@@ -2166,6 +2166,26 @@ service cloud.firestore {
+       }
+     }
+ 
++    // «Нарх воситалари» 1-босқич (эга 2026-12-13): кунлик энг арзон нарх индекси — functions/sm_price_index.js
++    // (smPriceIndexNightly). Ичида сотувчи телефони/манзили йўқ (гуруҳ, нав, нарх, сон, таклиф id). Ўқиш — тизимга кирган
++    // фойдаланувчи (sm_catalog_version каби); ёзиш — фақат сервер. Кунлик нусха (`days`) — фақат сервер (тарих).
++    // Шубҳали арзон таклифлар (`sm_price_flags`, модерация) — фақат админ ўқийди. Тест: sm_price_index_rules.test.js
++    match /sm_price_index/{regionId} {
++      allow read: if isAuth();
++      allow write: if false;
++      match /days/{day} {
++        allow read, write: if false;
++      }
++    }
++    match /sm_price_index_groups/{groupId} {
++      allow read: if isAuth();
++      allow write: if false;
++    }
++    match /sm_price_flags/{productId} {
++      allow read: if isAdmin();
++      allow write: if false;
++    }
++
+     // Глобал қидирув индекси — read:true; write фақат CF (Admin SDK).
+     match /search_index/{id} {
+       allow read: if true;
+@@ -2517,6 +2537,9 @@ service cloud.firestore {
+           && docId != 'sm_markup'
+           // Каталог белгиси — фақат сервер (админ ҳам тўғридан-тўғри ёзмайди: рақам орқага кетса илова эски каталогда қолади).
+           && docId != 'sm_catalog_version'
++          // Нарх индекси созламаси (шубҳали нарх чегараси 50 %, эга 2026-12-13) — фақат сервер/консол: audit'сиз
++          // ўзгармасин (41-банд). Тест: sm_price_index_rules.test.js
++          && docId != 'sm_price_index'
+           && (docId != 'anomaly_settings' || isSuperAdmin())
+           // `financeSecondApprovalThreshold` (moliya ikkinchi tasdiq chegarasi, butun so'm; ega 2026-12-07) —
+           // mijozdan HECH KIM (superadmin ham) yozmaydi: faqat server/Admin SDK. Aks holda chegarani audit'siz
+diff --git a/functions/index.js b/functions/index.js
+index 78cc959b..46fbb38c 100644
+--- a/functions/index.js
++++ b/functions/index.js
+@@ -222,6 +222,9 @@ attachSupermarketImport(exports, { functions, db, admin, smApi: supermarketApi }
+ // settings/sm_catalog_version ошади (бирлаштирилган, ≤ 1 ёзиш / 2 с); илова фақат шу ҳужжатни ўқиб, каталогни керак бўлсагина
+ // қайта юклайди. onSmCatalogOfferWrite, onSmCatalogTaxonomyWrite — янги.
+ require('./sm_catalog_version').attachSmCatalogVersion(exports, { functions, db, admin });
++// «Нарх воситалари» 1-босқич (эга 2026-12-13): кунлик энг арзон нарх индекси (гуруҳ × нав × вилоят) — smPriceIndexNightly;
++// шубҳали арзон таклиф (медианадан 50 %дан ортиқ арзон) индексга кирмайди, sm_price_flags'га тушади.
++require('./sm_price_index').attachSmPriceIndex(exports, { functions, db, admin });
+ // «AVA Супермаркет» 3-босқич (эга 2026-11-21): фақат ҳисоботлар — харид режаси + кунлик статистика (тизим ҳеч нарса сотиб олмайди).
+ const { attachSupermarketReports } = require('./supermarket_reports');
+ attachSupermarketReports(exports, { functions, db, admin, requireCallerRoles });
+diff --git a/functions/sm_price_index.js b/functions/sm_price_index.js
+new file mode 100644
+index 00000000..441f5e75
+--- /dev/null
++++ b/functions/sm_price_index.js
+@@ -0,0 +1,344 @@
++'use strict';
++/**
++ * «Нарх воситалари» 1-босқич (эга 2026-12-13): кунлик «энг арзон нарх» индекси — гуруҳ × нав × вилоят × бирлик.
++ *
++ * Эга қарорлари (docs/proposals/2026-12-12-ava-ai-bubble-va-sm-tezlik.md, «Эга қарорлари — 2026-12-13»):
++ *  - вилоятлар бўйича ЭНГ АРЗОН нарх (ўртача эмас) — CONFIRMED;
++ *  - ҳар рақам ёнида таклифлар сони; кам бўлса «маълумот кам» — CONFIRMED (чегара `lowDataBelow` — PROPOSED);
++ *  - гуруҳ × вилоят медианасидан 50 %дан ортиқ арзон таклиф индексга КИРМАЙДИ ва модерацияга тушади — CONFIRMED;
++ *    чегара кодда эмас, созламада (`settings/sm_price_index.outlierPct`, йўқ бўлса 50) — PROPOSED.
++ *
++ * Манба (CONFIRMED, коддан): `platform_products`, `smGroupId > ''` (илова каталоги сўрови билан бир хил). Сотувдаги
++ * таклиф — supermarket.offerSellable (active, нарх > 0, қолдиқ > 0) ва намуна эмас (`smSample`). Нарх — ХАРИДОР нархи
++ * (supermarket.buyerPriceOf: smBuyerPrice → price; «AVA ҳақи билан»). Вилоят — таклифнинг `smRegionId` (харидорга фақат
++ * ўз вилоятидагилари кўринади, supermarket.js OFFER_REGION_MISMATCH); вилояти йўқ таклиф индексга КИРМАЙДИ (санаб,
++ * логга ёзилади — қаерга тегишлилигини тахмин қилмаймиз, 1-банд).
++ *
++ * Солиштириш асоси (`u`): қадоқ (unit 'pack' + packQty > 0 + packUnit kg|l|piece) — 1 packUnit нархи, иловадаги
++ * `SmOffer.unitPriceOfPack` билан БИР ХИЛ формула: round_half_up(price × 1000 / packQtyMilli). Бошқалар — ўз бирлиги
++ * (unit йўқ — гуруҳ бирлиги, holiday.js каби). Ўлчамсиз қадоқ ва номаълум бирлик солиштирилмайди. Ҳар хил бирлик
++ * бир-бирига солиштирилмайди (кг нархи дона нархи билан аралашмайди).
++ *
++ * Шубҳали арзон (outlier): гуруҳ × вилоят × бирлик ичидаги БАРЧА навлар медианаси M; нарх p < M × (100 − pct) / 100
++ * бўлса (айнан чегарада — шубҳали ЭМАС, «50 %дан ортиқ» талқини) — индексга кирмайди ва `sm_price_flags`'га ёзилади.
++ * Бутун арифметика: p × 200 < M2 × (100 − pct), бу ерда M2 = 2 × медиана (жуфт сонда икки ўртанинг йиғиндиси).
++ *
++ * Ёзади (ҳар кеча; детерминистик — бир кунда қайта ишга тушса ўша натижа, 21-банд):
++ *   sm_price_index/{regionId}            — вилоят: бугунги қаторлар [{g, v, u, p, n, id, p1?, p7?}]
++ *                                          (v '' — гуруҳнинг барча навлари; p1 — кечаги, p7 — 7 кун олдинги энг арзон).
++ *   sm_price_index/{regionId}/days/{day} — кунлик нусха [{g, v, u, p, n}] — тарих (historyDays кун сақланади).
++ *   sm_price_index_groups/{groupId}      — гуруҳ: вилоятлар бўйича қаторлар [{r, v, u, p, n, id}] — «қаерда арзон» учун
++ *                                          битта ўқиш.
++ *   sm_price_flags/{productId}           — шубҳали арзон таклиф (фақат админ ўқийди). Таклиф ҳужжатига ТЕГИЛМАЙДИ:
++ *                                          platform_products'га ёзиш каталог белгисини оширади (sm_catalog_version) ва
++ *                                          барча илова каталогни қайта ўқийди; таклифни сотувдан олиш — эга қарори (UNKNOWN).
++ * Rules: индекс — тизимга кирган фойдаланувчи ўқийди; flags — фақат админ; ёзиш — фақат сервер (Admin SDK).
++ * Сотувчи телефони/манзили ЙЎҚ (40-банд): фақат гуруҳ, нав, нарх, сон ва таклиф id.
++ */
++
++const sm = require('./supermarket');
++
++const MODULE = 'sm_price_index';
++const PRODUCTS = 'platform_products';
++const INDEX = 'sm_price_index';
++const DAYS = 'days';
++const GROUPS = 'sm_price_index_groups';
++const FLAGS = 'sm_price_flags';
++const CONFIG_DOC = Object.freeze(['settings', 'sm_price_index']);
++const TAXONOMY_DOC = Object.freeze(['taxonomy', 'supermarket']);
++const SCHEMA = 1;
++/** Кунлик жадвал (Тошкент): 02:50 — бошқа тунги ишлар (00:10, 03:30, 04:20, 04:40) билан устма-уст тушмайди. PROPOSED. */
++const SCHEDULE = '50 2 * * *';
++const DAY_MS = 86400000;
++/** Битта ҳужжатдаги қаторлар чегараси (1 MiB дан узоқ; каталог ≤ 2000 таклиф). Ошса — тартиб бўйича кесилади + лог. */
++const MAX_ROWS = 6000;
++const WRITE_CHUNK = 400;
++
++const DEFAULTS = Object.freeze({ enabled: true, outlierPct: 50, lowDataBelow: 2, historyDays: 30 });
++const PACK_UNITS = Object.freeze(['kg', 'l', 'piece']);
++const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
++/** Таклифдан фақат шу майдонлар ўқилади (`select`) — тармоқ ва хотира тежами. */
++const PRODUCT_FIELDS = Object.freeze(['smGroupId', 'smVariety', 'price', 'smBuyerPrice', 'unit', 'packQty', 'packUnit', 'smStatus',
++  'stock', 'smSample', 'smRegionId', 'smDeleted']);
++
++const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
++const intIn = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
++
++/** Созлама (соф): нотўғри/йўқ қиймат — DEFAULTS (сабаблари `problems` да, логга). */
++function configOf(raw) {
++  const d = isPlainObject(raw) ? raw : {};
++  const problems = [];
++  const pick = (key, ok) => {
++    if (d[key] === undefined) return DEFAULTS[key];
++    if (ok(d[key])) return d[key];
++    problems.push(key);
++    return DEFAULTS[key];
++  };
++  return {
++    enabled: pick('enabled', (v) => typeof v === 'boolean'),
++    outlierPct: pick('outlierPct', (v) => intIn(v, 1, 90)),
++    lowDataBelow: pick('lowDataBelow', (v) => intIn(v, 1, 20)),
++    historyDays: pick('historyDays', (v) => intIn(v, 8, 90)),
++    problems,
++  };
++}
++
++/** Тошкент санаси (YYYY-MM-DD). */
++function dayKeyOf(nowMs) {
++  return sm.tashkentParts(nowMs).dateKey;
++}
++
++/** YYYY-MM-DD ± n кун (календар, UTC асосида — вақт минтақасига боғлиқ эмас). */
++function addDays(dayKey, n) {
++  const [y, m, d] = dayKey.split('-').map(Number);
++  const t = new Date(Date.UTC(y, m - 1, d) + n * DAY_MS);
++  const pad = (x) => String(x).padStart(2, '0');
++  return `${t.getUTCFullYear()}-${pad(t.getUTCMonth() + 1)}-${pad(t.getUTCDate())}`;
++}
++
++/** Таксономия → {groupId: unit}. */
++function groupUnitsOf(taxonomy) {
++  const out = {};
++  const cats = taxonomy && Array.isArray(taxonomy.categories) ? taxonomy.categories : [];
++  for (const c of cats) {
++    for (const g of (c && Array.isArray(c.groups) ? c.groups : [])) {
++      if (g && typeof g.id === 'string' && g.id) out[g.id] = typeof g.unit === 'string' ? g.unit : '';
++    }
++  }
++  return out;
++}
++
++/**
++ * Солиштириш асоси ва нархи (соф). `price` — харидор нархи (бутун). Қайтаради {u, p} ёки {skip: сабаб}.
++ * Қадоқ формуласи иловадаги SmOffer.unitPriceOfPack билан бир хил (паритет — sm_price_index_pure.test.js P-вектори
++ * ва test/features/supermarket/sm_price_index_test.dart).
++ */
++function basisOf(d, groupUnit, price) {
++  const raw = typeof d.unit === 'string' ? d.unit.trim() : '';
++  const unit = raw || (typeof groupUnit === 'string' ? groupUnit : '');
++  if (!unit) return { skip: 'NO_UNIT' };
++  if (!sm.UNITS.includes(unit)) return { skip: 'UNKNOWN_UNIT' };
++  if (unit !== 'pack') return { u: unit, p: price };
++  const q = sm.toMilli(Number(d.packQty));
++  const pu = typeof d.packUnit === 'string' ? d.packUnit.trim() : '';
++  if (q == null || q <= 0 || !PACK_UNITS.includes(pu)) return { skip: 'PACK_WITHOUT_SIZE' };
++  return { u: pu, p: Math.floor((price * 1000 + Math.floor(q / 2)) / q) };
++}
++
++/** 2 × медиана (бутун; рўйхат ўсувчи тартибда, бўш эмас). */
++function medianX2(sorted) {
++  const n = sorted.length;
++  const mid = Math.floor(n / 2);
++  return n % 2 === 1 ? 2 * sorted[mid] : sorted[mid - 1] + sorted[mid];
++}
++
++/** Шубҳали арзонми: p < M × (100 − pct)/100, яъни p × 200 < M2 × (100 − pct). Айнан чегарада — йўқ. */
++function isOutlier(p, mX2, pct) {
++  return p * 200 < mX2 * (100 - pct);
++}
++
++/** Таклифнинг нав id'си (бўш — навсиз). */
++function varietyIdOf(d) {
++  const v = d && d.smVariety;
++  const id = isPlainObject(v) && typeof v.id === 'string' ? v.id.trim() : '';
++  return ID_RE.test(id) ? id : '';
++}
++
++const cmpStr = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
++/** Энг арзон танлови: нарх, тенгда таклиф id (барқарор). */
++const better = (a, b) => a.p < b.p || (a.p === b.p && a.id < b.id);
++
++/**
++ * Индексни ҳисоблаш (соф). offers — [{id, data}], groupUnits — {groupId: unit}, cfg — configOf().
++ * Қайтаради: { regions: {r: rows}, groups: {g: rows}, flags: [...], stats }.
++ * Region rows: {g, v, u, p, n, id} (v '' — барча навлар); group rows: {r, v, u, p, n, id}. Тартиб — детерминистик.
++ */
++function buildIndex({ offers, groupUnits, cfg }) {
++  const stats = { offers: 0, sellable: 0, noRegion: 0, notComparable: 0, outliers: 0, rows: 0, truncated: 0 };
++  /** cell `${r}\u0000${g}\u0000${u}` → [{id, v, p, price}] */
++  const cells = new Map();
++  for (const o of offers) {
++    stats.offers += 1;
++    const d = o && o.data;
++    const id = o && typeof o.id === 'string' ? o.id : '';
++    if (!id || !isPlainObject(d) || d.smSample === true || d.smDeleted === true || !sm.offerSellable(d)) continue;
++    const price = sm.buyerPriceOf(d);
++    if (!Number.isInteger(price) || price <= 0) continue;
++    stats.sellable += 1;
++    const r = typeof d.smRegionId === 'string' ? d.smRegionId.trim() : '';
++    if (!ID_RE.test(r)) { stats.noRegion += 1; continue; }
++    const g = d.smGroupId;
++    if (!ID_RE.test(g)) { stats.notComparable += 1; continue; }
++    const b = basisOf(d, groupUnits[g], price);
++    if (b.skip) { stats.notComparable += 1; continue; }
++    const key = `${r}\u0000${g}\u0000${b.u}`;
++    if (!cells.has(key)) cells.set(key, []);
++    cells.get(key).push({ id, v: varietyIdOf(d), p: b.p, price });
++  }
++
++  const regions = {};
++  const groups = {};
++  const flags = [];
++  const keys = [...cells.keys()].sort(cmpStr);
++  for (const key of keys) {
++    const [r, g, u] = key.split('\u0000');
++    const list = cells.get(key);
++    const mX2 = medianX2(list.map((x) => x.p).sort((a, b) => a - b));
++    const kept = [];
++    for (const x of list) {
++      if (isOutlier(x.p, mX2, cfg.outlierPct)) {
++        stats.outliers += 1;
++        flags.push({ productId: x.id, groupId: g, regionId: r, unit: u, varietyId: x.v, price: x.p, offerPrice: x.price,
++          medianX2: mX2, offers: list.length, outlierPct: cfg.outlierPct });
++      } else {
++        kept.push(x);
++      }
++    }
++    if (!kept.length) continue;
++    // v '' — барча навлар; кейин ҳар нав алоҳида (навсиз таклиф фақат умумий қаторда).
++    const byV = new Map([['', kept]]);
++    for (const x of kept) {
++      if (!x.v) continue;
++      if (!byV.has(x.v)) byV.set(x.v, []);
++      byV.get(x.v).push(x);
++    }
++    for (const v of [...byV.keys()].sort(cmpStr)) {
++      const arr = byV.get(v);
++      let best = arr[0];
++      for (const x of arr) if (better(x, best)) best = x;
++      (regions[r] = regions[r] || []).push({ g, v, u, p: best.p, n: arr.length, id: best.id });
++      (groups[g] = groups[g] || []).push({ r, v, u, p: best.p, n: arr.length, id: best.id });
++    }
++  }
++  const order = (a, b, first) => cmpStr(a[first], b[first]) || cmpStr(a.v, b.v) || cmpStr(a.u, b.u);
++  for (const r of Object.keys(regions)) {
++    regions[r].sort((a, b) => order(a, b, 'g'));
++    if (regions[r].length > MAX_ROWS) { stats.truncated += regions[r].length - MAX_ROWS; regions[r] = regions[r].slice(0, MAX_ROWS); }
++    stats.rows += regions[r].length;
++  }
++  for (const g of Object.keys(groups)) {
++    groups[g].sort((a, b) => order(a, b, 'r'));
++    if (groups[g].length > MAX_ROWS) groups[g] = groups[g].slice(0, MAX_ROWS);
++  }
++  flags.sort((a, b) => cmpStr(a.productId, b.productId));
++  return { regions, groups, flags, stats };
++}
++
++/** Кечаги ва 7 кун олдинги энг арзон нархни қаторларга қўшиш (соф). prevRows/prev7Rows — кунлик нусха қаторлари. */
++function withHistory(rows, prevRows, prev7Rows) {
++  const mapOf = (list) => {
++    const m = new Map();
++    for (const x of Array.isArray(list) ? list : []) {
++      if (x && typeof x.g === 'string' && typeof x.u === 'string' && Number.isInteger(x.p)) m.set(`${x.g}\u0000${x.v || ''}\u0000${x.u}`, x.p);
++    }
++    return m;
++  };
++  const p1 = mapOf(prevRows);
++  const p7 = mapOf(prev7Rows);
++  return rows.map((x) => {
++    const k = `${x.g}\u0000${x.v}\u0000${x.u}`;
++    const out = { ...x };
++    if (p1.has(k)) out.p1 = p1.get(k);
++    if (p7.has(k)) out.p7 = p7.get(k);
++    return out;
++  });
++}
++
++/** Кунлик нусха қатори (тарих учун: id ва p1/p7 йўқ). */
++const dayRowOf = (x) => ({ g: x.g, v: x.v, u: x.u, p: x.p, n: x.n });
++
++/**
++ * Битта ҳисоб (жадвал ва CF тести шуни чақиради). Қайтаради статистика. Ёзишлар ≤ WRITE_CHUNK пачкаларда.
++ */
++async function runPriceIndex(db, admin, { nowMs = Date.now(), log = () => {} } = {}) {
++  const t0 = Date.now();
++  const FV = admin.firestore.FieldValue;
++  const cfgSnap = await db.collection(CONFIG_DOC[0]).doc(CONFIG_DOC[1]).get();
++  const cfg = configOf(cfgSnap.exists ? cfgSnap.data() : null);
++  if (cfg.problems.length) log({ action: 'config', result: 'invalid_fields_defaulted', errorCode: 'SM_PRICE_INDEX_CONFIG_INVALID', fields: cfg.problems });
++  const day = dayKeyOf(nowMs);
++  if (!cfg.enabled) return { day, skipped: 'disabled' };
++
++  const taxSnap = await db.collection(TAXONOMY_DOC[0]).doc(TAXONOMY_DOC[1]).get();
++  const groupUnits = groupUnitsOf(taxSnap.exists ? taxSnap.data() : null);
++  const prodSnap = await db.collection(PRODUCTS).where('smGroupId', '>', '').select(...PRODUCT_FIELDS).get();
++  const built = buildIndex({ offers: prodSnap.docs.map((s) => ({ id: s.id, data: s.data() })), groupUnits, cfg });
++
++  const writes = [];
++  const indexCol = db.collection(INDEX);
++  const yesterday = addDays(day, -1);
++  const weekAgo = addDays(day, -7);
++  const cutoff = addDays(day, -cfg.historyDays);
++
++  // Вилоятлар: бугунги + аввал индексда бўлган (бугун таклифи қолмагани — бўш қатор, «маълумот йўқ»).
++  const existingRegions = (await indexCol.select().get()).docs.map((s) => s.id);
++  const regionIds = [...new Set([...Object.keys(built.regions), ...existingRegions])].filter((r) => ID_RE.test(r)).sort(cmpStr);
++  for (const r of regionIds) {
++    const ref = indexCol.doc(r);
++    const [p1Snap, p7Snap] = await Promise.all([ref.collection(DAYS).doc(yesterday).get(), ref.collection(DAYS).doc(weekAgo).get()]);
++    const today = built.regions[r] || [];
++    const rows = withHistory(today, p1Snap.exists ? p1Snap.data().rows : [], p7Snap.exists ? p7Snap.data().rows : []);
++    writes.push({ ref, data: { regionId: r, day, schema: SCHEMA, rows, lowDataBelow: cfg.lowDataBelow, computedAt: FV.serverTimestamp() } });
++    writes.push({ ref: ref.collection(DAYS).doc(day), data: { regionId: r, day, schema: SCHEMA, rows: today.map(dayRowOf), computedAt: FV.serverTimestamp() } });
++    const old = await ref.collection(DAYS).where('day', '<', cutoff).limit(50).get();
++    for (const s of old.docs) writes.push({ ref: s.ref, del: true });
++  }
++
++  // Гуруҳлар: бугунгилари ёзилади; бугун таклифи қолмаган эски гуруҳ ҳужжати — ўчирилади (эскирган нарх кўринмасин).
++  const groupCol = db.collection(GROUPS);
++  for (const g of Object.keys(built.groups).sort(cmpStr)) {
++    writes.push({ ref: groupCol.doc(g), data: { groupId: g, day, schema: SCHEMA, rows: built.groups[g], lowDataBelow: cfg.lowDataBelow, computedAt: FV.serverTimestamp() } });
++  }
++  for (const s of (await groupCol.select().get()).docs) if (!built.groups[s.id]) writes.push({ ref: s.ref, del: true });
++
++  // Шубҳали нархлар: янгиси — status 'open'; мавжудида админ қарори (status, reviewedBy…) сақланади, фақат кузатув
++  // майдонлари янгиланади. Бугун шубҳали бўлмаган очиқ белги — active: false (тарих ўчмайди, 16-банд).
++  const flagCol = db.collection(FLAGS);
++  const flagRefs = built.flags.map((f) => flagCol.doc(f.productId));
++  const flagSnaps = flagRefs.length ? await db.getAll(...flagRefs) : [];
++  built.flags.forEach((f, i) => {
++    const exists = flagSnaps[i] && flagSnaps[i].exists;
++    const data = { ...f, active: true, lastDay: day, updatedAt: FV.serverTimestamp() };
++    if (!exists) Object.assign(data, { status: 'open', firstDay: day, createdAt: FV.serverTimestamp() });
++    writes.push({ ref: flagRefs[i], data, merge: true });
++  });
++  const flagged = new Set(built.flags.map((f) => f.productId));
++  for (const s of (await flagCol.where('active', '==', true).get()).docs) {
++    if (!flagged.has(s.id)) writes.push({ ref: s.ref, data: { active: false, clearedDay: day, updatedAt: FV.serverTimestamp() }, merge: true });
++  }
++
++  for (let i = 0; i < writes.length; i += WRITE_CHUNK) {
++    const batch = db.batch();
++    for (const w of writes.slice(i, i + WRITE_CHUNK)) {
++      if (w.del) batch.delete(w.ref);
++      else if (w.merge) batch.set(w.ref, w.data, { merge: true });
++      else batch.set(w.ref, w.data);
++    }
++    await batch.commit();
++  }
++  return { day, ...built.stats, regions: regionIds.length, groups: Object.keys(built.groups).length, flags: built.flags.length,
++    writes: writes.length, durationMs: Date.now() - t0 };
++}
++
++function attachSmPriceIndex(exportsObj, { functions, db, admin }) {
++  const fnCaps = require('./function_caps');
++  const log = (fields) => console.log(JSON.stringify({ module: MODULE, ...fields }));
++  exportsObj.smPriceIndexNightly = functions.runWith(fnCaps.scheduler({ timeoutSeconds: 300 }))
++    .pubsub.schedule(SCHEDULE).timeZone('Asia/Tashkent')
++    .onRun(async () => {
++      try {
++        const out = await runPriceIndex(db, admin, { log });
++        log({ action: 'smPriceIndexNightly', result: out.skipped ? 'skipped' : 'ok', ...out });
++      } catch (e) {
++        log({ action: 'smPriceIndexNightly', result: 'error', errorCode: 'SM_PRICE_INDEX_FAILED', message: String(e && e.message || e).slice(0, 300) });
++        throw e;
++      }
++      return null;
++    });
++}
++
++module.exports = {
++  MODULE, INDEX, DAYS, GROUPS, FLAGS, CONFIG_DOC, SCHEDULE, SCHEMA, DEFAULTS, MAX_ROWS,
++  configOf, dayKeyOf, addDays, groupUnitsOf, basisOf, medianX2, isOutlier, varietyIdOf, buildIndex, withHistory,
++  runPriceIndex, attachSmPriceIndex,
++};
+diff --git a/functions/test/sm_price_index_cf.test.js b/functions/test/sm_price_index_cf.test.js
+new file mode 100644
+index 00000000..9a3e4876
+--- /dev/null
++++ b/functions/test/sm_price_index_cf.test.js
+@@ -0,0 +1,202 @@
++/**
++ * «Нарх воситалари» 1-босқич (эга 2026-12-13) — sm_price_index.runPriceIndex, Firestore Emulator (ҳақиқий Admin SDK).
++ * Вилоят/гуруҳ ҳужжатлари, кунлик нусха, кечаги/7 кунлик нарх, шубҳали нарх белгиси (админ қарори сақланади), қайта
++ * ишга тушиш (идемпотент), эскирган гуруҳ ва тарих тозалаш, ўчирилган созлама, ҳақиқий index.js жадвал экспорти.
++ *
++ *   firebase emulators:exec --only firestore --project demo-sm-price-index "node test/sm_price_index_cf.test.js"
++ */
++'use strict';
++const assert = require('assert');
++
++process.env.FIRESTORE_EMULATOR_HOST = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:18080';
++require('../../functions_demand/test/helpers/emulator_hooks').installEmulatorClosedTxRetry();
++process.env.GCLOUD_PROJECT = process.env.GCLOUD_PROJECT || 'demo-sm-price-index';
++process.env.FUNCTIONS_EMULATOR = 'true';
++if (!/^demo-/.test(process.env.GCLOUD_PROJECT)) throw new Error('demo-* loyiha kerak');
++
++const fns = require('../index');
++const admin = require('firebase-admin');
++const X = require('../sm_price_index');
++
++const db = admin.firestore();
++const results = [];
++const check = async (name, fn) => {
++  try { await fn(); results.push(true); console.log(`PASS - ${name}`); } catch (e) {
++    results.push(false); console.log(`FAIL - ${name} :: ${e.stack || e.message}`);
++  }
++};
++async function clearEmulator() {
++  const res = await fetch(`http://${process.env.FIRESTORE_EMULATOR_HOST}/emulator/v1/projects/${process.env.GCLOUD_PROJECT}/databases/(default)/documents`, { method: 'DELETE' });
++  if (!res.ok) throw new Error(`emulator clear: HTTP ${res.status}`);
++}
++const get = async (path) => {
++  const s = await db.doc(path).get();
++  return s.exists ? s.data() : null;
++};
++const strip = (d) => {
++  if (!d) return d;
++  const { computedAt, updatedAt, createdAt, ...rest } = d;
++  return rest;
++};
++// 02:50 Тошкент (21:50 UTC олдинги кун) — тунги ишга тушиш вақти.
++const at = (day) => Date.parse(`${day}T02:50:00+05:00`);
++const D1 = '2026-12-14';
++const D2 = '2026-12-15';
++const TAX = { categories: [{ id: 'food', groups: [{ id: 'rice', unit: 'kg' }, { id: 'egg', unit: 'piece' }, { id: 'oil', unit: 'l' }] }] };
++const OFFER = (x) => ({ smGroupId: 'rice', smStatus: 'active', price: 16000, stock: 50, smRegionId: 'xorazm', unit: 'kg', name: 'Гуруч',
++  smPartnerKey: 'k1', ...x });
++const logs = [];
++const log = (f) => logs.push(f);
++
++async function seed() {
++  await clearEmulator();
++  await db.doc('taxonomy/supermarket').set(TAX);
++  const put = (id, x) => db.doc(`platform_products/${id}`).set(OFFER(x));
++  await Promise.all([
++    put('x_lazer1', { price: 16500, smVariety: { id: 'lazer' } }),
++    put('x_lazer2', { price: 17000, smVariety: { id: 'lazer' } }),
++    put('x_devz', { price: 18000, smVariety: { id: 'devzira' } }),
++    put('x_bag', { price: 80000, unit: 'pack', packQty: 5, packUnit: 'kg' }), // 16000 / кг — энг арзон
++    put('x_typo', { price: 1600 }), // медианадан 50 %дан ортиқ арзон → шубҳали
++    put('x_sample', { price: 100, smSample: true }),
++    put('x_oos', { price: 100, stock: 0 }),
++    put('x_noregion', { price: 100, smRegionId: '' }),
++    put('f_rice', { price: 15900, smRegionId: 'fargona' }),
++    put('x_oil', { smGroupId: 'oil', unit: 'l', price: 9800, smBuyerPrice: 10300 }), // харидор нархи
++  ]);
++  // unit майдони ЙЎҚ таклиф — гуруҳ бирлиги (дона) олинади.
++  const { unit, ...egg } = OFFER({ smGroupId: 'egg', price: 1350 });
++  await db.doc('platform_products/x_egg').set(egg);
++}
++
++async function main() {
++  await check('F1 1-кун: вилоят қаторлари — энг арзон (қоп 1 кг нархида), сон, нав қаторлари; намуна/қолдиқсиз/вилоятсиз — йўқ', async () => {
++    await seed();
++    const out = await X.runPriceIndex(db, admin, { nowMs: at(D1), log });
++    assert.strictEqual(out.day, D1);
++    assert.strictEqual(out.outliers, 1);
++    assert.strictEqual(out.noRegion, 1);
++    assert.strictEqual(out.regions, 2);
++    const x = await get('sm_price_index/xorazm');
++    assert.strictEqual(x.day, D1);
++    assert.strictEqual(x.schema, 1);
++    assert.strictEqual(x.lowDataBelow, 2);
++    assert.ok(x.computedAt && typeof x.computedAt.toMillis === 'function');
++    assert.deepStrictEqual(x.rows, [
++      { g: 'egg', v: '', u: 'piece', p: 1350, n: 1, id: 'x_egg' },
++      { g: 'oil', v: '', u: 'l', p: 10300, n: 1, id: 'x_oil' },
++      { g: 'rice', v: '', u: 'kg', p: 16000, n: 4, id: 'x_bag' },
++      { g: 'rice', v: 'devzira', u: 'kg', p: 18000, n: 1, id: 'x_devz' },
++      { g: 'rice', v: 'lazer', u: 'kg', p: 16500, n: 2, id: 'x_lazer1' },
++    ]);
++    assert.deepStrictEqual((await get('sm_price_index/fargona')).rows, [{ g: 'rice', v: '', u: 'kg', p: 15900, n: 1, id: 'f_rice' }]);
++  });
++
++  await check('F2 гуруҳ ҳужжати — вилоятлар бўйича (битта ўқиш); кунлик нусха — id ва p1/p7 сиз', async () => {
++    const g = await get('sm_price_index_groups/rice');
++    assert.deepStrictEqual(g.rows, [
++      { r: 'fargona', v: '', u: 'kg', p: 15900, n: 1, id: 'f_rice' },
++      { r: 'xorazm', v: '', u: 'kg', p: 16000, n: 4, id: 'x_bag' },
++      { r: 'xorazm', v: 'devzira', u: 'kg', p: 18000, n: 1, id: 'x_devz' },
++      { r: 'xorazm', v: 'lazer', u: 'kg', p: 16500, n: 2, id: 'x_lazer1' },
++    ]);
++    const d = await get(`sm_price_index/xorazm/days/${D1}`);
++    assert.strictEqual(d.day, D1);
++    assert.deepStrictEqual(d.rows[2], { g: 'rice', v: '', u: 'kg', p: 16000, n: 4 });
++  });
++
++  await check('F3 шубҳали нарх: sm_price_flags — open, firstDay, медиана; таклиф ҳужжатига ТЕГИЛМАЙДИ (каталог белгиси ошмайди)', async () => {
++    const f = await get('sm_price_flags/x_typo');
++    assert.deepStrictEqual(strip(f), { productId: 'x_typo', groupId: 'rice', regionId: 'xorazm', unit: 'kg', varietyId: '', price: 1600,
++      offerPrice: 1600, medianX2: 33000, offers: 5, outlierPct: 50, active: true, lastDay: D1, status: 'open', firstDay: D1 });
++    // Медиана (1600, 16000, 16500, 17000, 18000) = 16500 → 2× = 33000; чегара 8250 > 1600.
++    const p = await get('platform_products/x_typo');
++    assert.deepStrictEqual(Object.keys(p).sort(), Object.keys(OFFER({ price: 1600 })).sort());
++  });
++
++  await check('F4 идемпотент: шу кун қайта ишга тушса — натижа айнан бир хил, белги қайта яратилмайди (firstDay ўзгармайди)', async () => {
++    const before = await Promise.all(['sm_price_index/xorazm', 'sm_price_index_groups/rice', `sm_price_index/xorazm/days/${D1}`].map(get));
++    await X.runPriceIndex(db, admin, { nowMs: at(D1) + 3600000, log });
++    const after = await Promise.all(['sm_price_index/xorazm', 'sm_price_index_groups/rice', `sm_price_index/xorazm/days/${D1}`].map(get));
++    assert.deepStrictEqual(after.map(strip), before.map(strip));
++    const f = await get('sm_price_flags/x_typo');
++    assert.strictEqual(f.firstDay, D1);
++    assert.strictEqual((await db.collection('sm_price_flags').get()).size, 1);
++  });
++
++  await check('F5 2-кун: кечаги нарх (p1); админ қарори (status) сақланади; тузатилган нарх — белги active:false (тарих ўчмайди)', async () => {
++    await db.doc('sm_price_flags/x_typo').update({ status: 'ok', reviewedBy: '998909990001' });
++    await db.doc('platform_products/x_lazer1').update({ price: 15500 }); // арзонлашди
++    await X.runPriceIndex(db, admin, { nowMs: at(D2), log });
++    let f = await get('sm_price_flags/x_typo');
++    assert.strictEqual(f.status, 'ok');
++    assert.strictEqual(f.reviewedBy, '998909990001');
++    assert.strictEqual(f.lastDay, D2);
++    assert.strictEqual(f.active, true);
++    const x = await get('sm_price_index/xorazm');
++    assert.deepStrictEqual(x.rows.find((r) => r.g === 'rice' && r.v === ''), { g: 'rice', v: '', u: 'kg', p: 15500, n: 4, id: 'x_lazer1', p1: 16000 });
++    assert.deepStrictEqual(x.rows.find((r) => r.v === 'lazer'), { g: 'rice', v: 'lazer', u: 'kg', p: 15500, n: 2, id: 'x_lazer1', p1: 16500 });
++    // Хато нарх тузатилди → эртасига белги active:false, clearedDay; ҳужжат ўчмайди.
++    await db.doc('platform_products/x_typo').update({ price: 16200 });
++    await X.runPriceIndex(db, admin, { nowMs: at('2026-12-16'), log });
++    f = await get('sm_price_flags/x_typo');
++    assert.strictEqual(f.active, false);
++    assert.strictEqual(f.clearedDay, '2026-12-16');
++    assert.strictEqual(f.status, 'ok');
++  });
++
++  await check('F6 7 кун олдинги нарх (p7) — тарихдан; эски кунлик нусха (historyDays) ўчирилади', async () => {
++    await seed();
++    const ref = db.collection('sm_price_index').doc('xorazm').collection('days');
++    await ref.doc('2026-12-07').set({ day: '2026-12-07', rows: [{ g: 'rice', v: '', u: 'kg', p: 17500, n: 3 }] });
++    await ref.doc('2026-11-13').set({ day: '2026-11-13', rows: [] }); // 31 кун олдин → ўчади
++    await ref.doc('2026-11-14').set({ day: '2026-11-14', rows: [] }); // айнан 30 кун → қолади
++    await X.runPriceIndex(db, admin, { nowMs: at(D1), log });
++    const x = await get('sm_price_index/xorazm');
++    assert.strictEqual(x.rows.find((r) => r.g === 'rice' && r.v === '').p7, 17500);
++    assert.strictEqual((await ref.doc('2026-11-13').get()).exists, false);
++    assert.strictEqual((await ref.doc('2026-11-14').get()).exists, true);
++  });
++
++  await check('F7 таклифи қолмаган гуруҳ ҳужжати ўчирилади; таклифи қолмаган вилоят — бўш қатор (эскирган нарх кўринмайди)', async () => {
++    await db.doc('platform_products/f_rice').update({ smStatus: 'hidden' });
++    await db.doc('platform_products/x_oil').delete();
++    await X.runPriceIndex(db, admin, { nowMs: at(D2), log });
++    assert.strictEqual(await get('sm_price_index_groups/oil'), null);
++    const f = await get('sm_price_index/fargona');
++    assert.deepStrictEqual(f.rows, []);
++    assert.strictEqual(f.day, D2);
++    assert.deepStrictEqual((await get('sm_price_index_groups/rice')).rows.map((r) => r.r), ['xorazm', 'xorazm', 'xorazm']);
++  });
++
++  await check('F8 созлама: enabled:false — ҳеч нарса ёзилмайди; нотўғри чегара — 50 % + лог SM_PRICE_INDEX_CONFIG_INVALID', async () => {
++    await seed();
++    await db.doc('settings/sm_price_index').set({ enabled: false });
++    const off = await X.runPriceIndex(db, admin, { nowMs: at(D1), log });
++    assert.deepStrictEqual(off, { day: D1, skipped: 'disabled' });
++    assert.strictEqual((await db.collection('sm_price_index').get()).size, 0);
++    logs.length = 0;
++    await db.doc('settings/sm_price_index').set({ outlierPct: 'fifty', lowDataBelow: 3 });
++    const on = await X.runPriceIndex(db, admin, { nowMs: at(D1), log });
++    assert.strictEqual(on.flags, 1);
++    assert.strictEqual((await get('sm_price_index/xorazm')).lowDataBelow, 3);
++    assert.deepStrictEqual(logs.map((l) => l.errorCode), ['SM_PRICE_INDEX_CONFIG_INVALID']);
++    assert.deepStrictEqual(logs[0].fields, ['outlierPct']);
++  });
++
++  await check('F9 ҳақиқий index.js экспорти: smPriceIndexNightly — 02:50 Asia/Tashkent, maxInstances 1; ишга туширилса ёзади', async () => {
++    const t = fns.smPriceIndexNightly.__trigger;
++    assert.deepStrictEqual(t.schedule, { schedule: '50 2 * * *', timeZone: 'Asia/Tashkent' });
++    assert.strictEqual(t.maxInstances, 1);
++    await seed();
++    await fns.smPriceIndexNightly.run({}, {});
++    const x = await get('sm_price_index/xorazm');
++    assert.ok(Array.isArray(x.rows) && x.rows.length === 5);
++  });
++
++  const ok = results.filter(Boolean).length;
++  console.log(`\n${ok} passed, ${results.length - ok} failed`);
++  process.exit(ok === results.length ? 0 : 1);
++}
++
++main().catch((e) => { console.error(e); process.exit(1); });
+diff --git a/functions/test/sm_price_index_pure.test.js b/functions/test/sm_price_index_pure.test.js
+new file mode 100644
+index 00000000..f3100c3d
+--- /dev/null
++++ b/functions/test/sm_price_index_pure.test.js
+@@ -0,0 +1,258 @@
++/**
++ * sm_price_index.js — соф қисм (эга 2026-12-13, «Нарх воситалари» 1-босқич): созлама, сана, солиштириш асоси (қадоқ
++ * паритети илова билан), медиана, «50 %дан ортиқ арзон» чегараси, энг арзон танлови, навлар, тарих (p1/p7).
++ *
++ *   node functions/test/sm_price_index_pure.test.js
++ */
++'use strict';
++const assert = require('assert');
++const X = require('../sm_price_index');
++
++let passed = 0;
++let failed = 0;
++function check(name, fn) {
++  try { fn(); passed += 1; console.log(`PASS - ${name}`); } catch (e) { failed += 1; console.error(`FAIL - ${name}\n  ${e.stack}`); }
++}
++
++const CFG = X.configOf(null);
++const UNITS = { rice: 'kg', egg: 'piece', oil: 'l', onion: 'kg' };
++const offer = (id, x = {}) => ({
++  id,
++  data: { smGroupId: 'rice', smStatus: 'active', price: 16000, stock: 50, smRegionId: 'xorazm', unit: 'kg', ...x },
++});
++const build = (offers, cfg = CFG) => X.buildIndex({ offers, groupUnits: UNITS, cfg });
++const row = (rows, x) => rows.find((r) => Object.entries(x).every(([k, v]) => r[k] === v));
++
++check('C1 configOf: йўқ — DEFAULTS (50 %, маълумот кам < 2, 30 кун, ёқилган)', () => {
++  assert.deepStrictEqual(X.configOf(undefined), { enabled: true, outlierPct: 50, lowDataBelow: 2, historyDays: 30, problems: [] });
++  assert.deepStrictEqual(X.configOf({ enabled: false, outlierPct: 40, lowDataBelow: 3, historyDays: 14 }),
++    { enabled: false, outlierPct: 40, lowDataBelow: 3, historyDays: 14, problems: [] });
++});
++
++check('C2 configOf: нотўғри қиймат — DEFAULT + problems (сатр, каср, чегарадан ташқари)', () => {
++  const c = X.configOf({ enabled: 'yes', outlierPct: '50', lowDataBelow: 0, historyDays: 7.5 });
++  assert.strictEqual(c.enabled, true);
++  assert.strictEqual(c.outlierPct, 50);
++  assert.strictEqual(c.lowDataBelow, 2);
++  assert.strictEqual(c.historyDays, 30);
++  assert.deepStrictEqual(c.problems, ['enabled', 'outlierPct', 'lowDataBelow', 'historyDays']);
++  assert.deepStrictEqual(X.configOf({ outlierPct: 0 }).problems, ['outlierPct']);
++  assert.deepStrictEqual(X.configOf({ outlierPct: 91 }).problems, ['outlierPct']);
++  assert.strictEqual(X.configOf({ outlierPct: 90 }).outlierPct, 90);
++  assert.strictEqual(X.configOf({ outlierPct: 1 }).outlierPct, 1);
++});
++
++check('D1 addDays / dayKeyOf: ой, йил, кабиса чегаралари; Тошкент санаси (UTC+5)', () => {
++  assert.strictEqual(X.addDays('2026-03-01', -1), '2026-02-28');
++  assert.strictEqual(X.addDays('2028-02-28', 1), '2028-02-29');
++  assert.strictEqual(X.addDays('2026-12-31', 1), '2027-01-01');
++  assert.strictEqual(X.addDays('2026-12-14', -30), '2026-11-14');
++  // 02:50 Тошкент = 21:50 UTC олдинги кун → Тошкент санаси.
++  assert.strictEqual(X.dayKeyOf(Date.UTC(2026, 11, 13, 21, 50)), '2026-12-14');
++  assert.strictEqual(X.dayKeyOf(Date.UTC(2026, 11, 13, 18, 59)), '2026-12-13');
++});
++
++check('B1 basisOf: оддий бирлик — ўз нархи; unit йўқ — гуруҳ бирлиги; номаълум/йўқ — солиштирилмайди', () => {
++  assert.deepStrictEqual(X.basisOf({ unit: 'kg' }, 'piece', 16000), { u: 'kg', p: 16000 });
++  assert.deepStrictEqual(X.basisOf({}, 'kg', 16000), { u: 'kg', p: 16000 });
++  assert.deepStrictEqual(X.basisOf({ unit: '' }, 'piece', 1500), { u: 'piece', p: 1500 });
++  assert.deepStrictEqual(X.basisOf({ unit: 'sack' }, 'kg', 1), { skip: 'UNKNOWN_UNIT' });
++  assert.deepStrictEqual(X.basisOf({}, '', 1), { skip: 'NO_UNIT' });
++  assert.deepStrictEqual(X.basisOf({}, undefined, 1), { skip: 'NO_UNIT' });
++});
++
++// Паритет вектори — test/features/supermarket/sm_price_index_test.dart (SmOffer.unitPriceOfPack) билан БИР ХИЛ.
++const PACK_VECTORS = [
++  // [price, packQty, packUnit, expected per-unit]
++  [47999, 5, 'kg', 9600], // 9599.8 → 9600 (ярмидан юқорига)
++  [10000, 0.75, 'l', 13333], // 13333.33 → 13333
++  [9000, 0.5, 'kg', 18000],
++  [12500, 10, 'piece', 1250],
++  [1, 3, 'kg', 0], // 0.33 → 0 (Dart: (1×1000 + 1500) ~/ 3000 = 0)
++  [5000, 2.5, 'kg', 2000],
++  [7, 0.002, 'kg', 3500],
++];
++check('B2 basisOf: қадоқ — 1 packUnit нархи, иловадаги unitPriceOfPack формуласи (паритет вектори)', () => {
++  for (const [price, packQty, packUnit, want] of PACK_VECTORS) {
++    assert.deepStrictEqual(X.basisOf({ unit: 'pack', packQty, packUnit }, 'kg', price), { u: packUnit, p: want }, `${price}/${packQty}${packUnit}`);
++  }
++});
++
++check('B3 basisOf: ўлчамсиз/нотўғри қадоқ — солиштирилмайди (кг нархи билан аралашмайди)', () => {
++  for (const d of [{ unit: 'pack' }, { unit: 'pack', packQty: 0, packUnit: 'kg' }, { unit: 'pack', packQty: 2, packUnit: 'g' },
++    { unit: 'pack', packQty: -1, packUnit: 'kg' }, { unit: 'pack', packQty: 0.0001, packUnit: 'kg' }, { unit: 'pack', packQty: '2', packUnit: 'kg' }]) {
++    const b = X.basisOf(d, 'kg', 10000);
++    if (d.packQty === '2') assert.deepStrictEqual(b, { u: 'kg', p: 5000 }); // Number('2') — илова ҳам num сифатида ўқийди
++    else assert.deepStrictEqual(b, { skip: 'PACK_WITHOUT_SIZE' }, JSON.stringify(d));
++  }
++});
++
++check('M1 medianX2 / isOutlier: тоқ, жуфт, битта; айнан 50 % — шубҳали ЭМАС, ундан арзон — шубҳали', () => {
++  assert.strictEqual(X.medianX2([5]), 10);
++  assert.strictEqual(X.medianX2([1, 2, 9]), 4);
++  assert.strictEqual(X.medianX2([1, 2, 9, 10]), 11);
++  // M = 16000 → чегара 8000.
++  assert.strictEqual(X.isOutlier(8000, 32000, 50), false);
++  assert.strictEqual(X.isOutlier(7999, 32000, 50), true);
++  assert.strictEqual(X.isOutlier(16000, 32000, 50), false);
++  // pct 30 → чегара 11200.
++  assert.strictEqual(X.isOutlier(11200, 32000, 30), false);
++  assert.strictEqual(X.isOutlier(11199, 32000, 30), true);
++});
++
++check('I1 энг арзон (ўртача эмас), таклифлар сони, тенг нархда кичик id; гуруҳ ҳужжати — ўша қатор', () => {
++  const out = build([offer('o3', { price: 17000 }), offer('o2', { price: 16500 }), offer('o1', { price: 16500 }), offer('o4', { price: 18000 })]);
++  assert.deepStrictEqual(out.regions.xorazm, [{ g: 'rice', v: '', u: 'kg', p: 16500, n: 4, id: 'o1' }]);
++  assert.deepStrictEqual(out.groups.rice, [{ r: 'xorazm', v: '', u: 'kg', p: 16500, n: 4, id: 'o1' }]);
++  assert.strictEqual(out.stats.sellable, 4);
++  assert.deepStrictEqual(out.flags, []);
++});
++
++check('I2 сотувда бўлмаганлар кирмайди: намуна, ўчирилган, қолдиқ 0/йўқ, hidden/out_of_stock, нарх 0, гуруҳсиз', () => {
++  const out = build([
++    offer('ok', { price: 20000 }),
++    offer('sample', { price: 100, smSample: true }),
++    offer('deleted', { price: 100, smDeleted: true }),
++    offer('nostock', { price: 100, stock: 0 }),
++    offer('nostock2', { price: 100, stock: undefined }),
++    offer('hidden', { price: 100, smStatus: 'hidden' }),
++    offer('oos', { price: 100, smStatus: 'out_of_stock' }),
++    offer('free', { price: 0 }),
++    offer('nogroup', { price: 100, smGroupId: '' }),
++  ]);
++  assert.deepStrictEqual(out.regions.xorazm, [{ g: 'rice', v: '', u: 'kg', p: 20000, n: 1, id: 'ok' }]);
++  assert.strictEqual(out.stats.offers, 9);
++  assert.strictEqual(out.stats.sellable, 1);
++});
++
++check('I3 харидор нархи (smBuyerPrice — «AVA ҳақи билан»); нотўғри smBuyerPrice — price', () => {
++  const out = build([offer('a', { price: 15000, smBuyerPrice: 15800 }), offer('b', { price: 15500, smBuyerPrice: 0 }),
++    offer('c', { price: 15700, smBuyerPrice: 15600.5 })]);
++  assert.deepStrictEqual(out.regions.xorazm, [{ g: 'rice', v: '', u: 'kg', p: 15500, n: 3, id: 'b' }]);
++});
++
++check('I4 вилоятсиз таклиф кирмайди (тахмин йўқ) — noRegion санади; вилоятлар алоҳида', () => {
++  const out = build([offer('x1', { price: 16000 }), offer('f1', { price: 15000, smRegionId: 'fargona' }),
++    offer('n1', { price: 1000, smRegionId: '' }), offer('n2', { price: 1000, smRegionId: undefined }), offer('n3', { price: 1000, smRegionId: 'bad id!' })]);
++  assert.deepStrictEqual(Object.keys(out.regions).sort(), ['fargona', 'xorazm']);
++  assert.strictEqual(out.regions.fargona[0].p, 15000);
++  assert.strictEqual(out.stats.noRegion, 3);
++  assert.deepStrictEqual(out.groups.rice.map((r) => r.r), ['fargona', 'xorazm']);
++});
++
++check('I5 ҳар хил бирлик аралашмайди: кг ва 5 кг қоп (кг нархи) бирга, дона — алоҳида қатор; ўлчамсиз қадоқ — йўқ', () => {
++  const out = build([
++    offer('kg1', { price: 16000 }),
++    offer('bag5', { price: 75000, unit: 'pack', packQty: 5, packUnit: 'kg' }), // 15000 / кг
++    offer('pc1', { price: 900, unit: 'piece' }),
++    offer('pack?', { price: 10, unit: 'pack' }),
++  ]);
++  assert.deepStrictEqual(out.regions.xorazm, [
++    { g: 'rice', v: '', u: 'kg', p: 15000, n: 2, id: 'bag5' },
++    { g: 'rice', v: '', u: 'piece', p: 900, n: 1, id: 'pc1' },
++  ]);
++  assert.strictEqual(out.stats.notComparable, 1);
++});
++
++check('O1 «50 %дан ортиқ арзон» — индексга кирмайди, flags га тушади (медиана, сон, чегара сақланади)', () => {
++  const out = build([offer('a', { price: 16000 }), offer('b', { price: 16500 }), offer('c', { price: 17000 }), offer('typo', { price: 1600 })]);
++  // Медиана (1600, 16000, 16500, 17000) = (16000 + 16500) / 2 = 16250 → чегара 8125.
++  assert.deepStrictEqual(out.regions.xorazm, [{ g: 'rice', v: '', u: 'kg', p: 16000, n: 3, id: 'a' }]);
++  assert.deepStrictEqual(out.flags, [{ productId: 'typo', groupId: 'rice', regionId: 'xorazm', unit: 'kg', varietyId: '', price: 1600,
++    offerPrice: 1600, medianX2: 32500, offers: 4, outlierPct: 50 }]);
++  assert.strictEqual(out.stats.outliers, 1);
++});
++
++check('O2 чегара: айнан ярми — қолади; бир сўм арзон — шубҳали; чегара созламадан (30 %)', () => {
++  const base = [offer('a', { price: 16000 }), offer('b', { price: 16000 }), offer('c', { price: 16000 })];
++  assert.strictEqual(build([...base, offer('half', { price: 8000 })]).flags.length, 0); // M = 16000, 8000 = 50 %
++  const f = build([...base, offer('low', { price: 7999 })]).flags;
++  assert.deepStrictEqual(f.map((x) => x.productId), ['low']);
++  const c30 = X.configOf({ outlierPct: 30 });
++  assert.deepStrictEqual(build([...base, offer('d', { price: 11199 })], c30).flags.map((x) => x.productId), ['d']);
++  assert.strictEqual(build([...base, offer('e', { price: 11200 })], c30).flags.length, 0);
++});
++
++check('O3 битта таклиф — ҳеч қачон шубҳали эмас; қиммат таклиф шубҳали эмас (фақат арзон томон)', () => {
++  assert.strictEqual(build([offer('only', { price: 10 })]).flags.length, 0);
++  const out = build([offer('a', { price: 16000 }), offer('b', { price: 16000 }), offer('huge', { price: 160000 })]);
++  assert.strictEqual(out.flags.length, 0);
++  assert.strictEqual(out.regions.xorazm[0].n, 3);
++});
++
++check('O4 медиана гуруҳ × вилоят × бирлик бўйича — барча навлар ва қадоқлар (1 кг нархида) бирга', () => {
++  const out = build([
++    offer('v1a', { price: 16000, smVariety: { id: 'lazer' } }),
++    offer('v1b', { price: 16400, smVariety: { id: 'lazer' } }),
++    offer('v2a', { price: 7000, smVariety: { id: 'arzon' } }),
++    offer('bag', { price: 40000, unit: 'pack', packQty: 5, packUnit: 'kg' }), // 8000 / кг
++  ]);
++  // Медиана (7000, 8000, 16000, 16400) = (8000 + 16000) / 2 = 12000 → чегара 6000 → ҳеч бири шубҳали эмас.
++  assert.deepStrictEqual(out.flags, []);
++  assert.deepStrictEqual(out.regions.xorazm[0], { g: 'rice', v: '', u: 'kg', p: 7000, n: 4, id: 'v2a' });
++});
++
++check('O4b қадоқсиз: медиана (7000, 16000, 16400) = 16000 → 7000 < 8000 — арзон нав ҳам шубҳали (эга қоидаси — гуруҳ медианаси)', () => {
++  const out = build([
++    offer('v1a', { price: 16000, smVariety: { id: 'lazer' } }),
++    offer('v1b', { price: 16400, smVariety: { id: 'lazer' } }),
++    offer('v2a', { price: 7000, smVariety: { id: 'arzon' } }),
++  ]);
++  assert.deepStrictEqual(out.flags.map((f) => f.productId), ['v2a']);
++  assert.deepStrictEqual(out.flags[0].varietyId, 'arzon');
++  assert.deepStrictEqual(out.regions.xorazm.map((r) => [r.v, r.p, r.n]), [['', 16000, 2], ['lazer', 16000, 2]]);
++});
++
++check('V1 навлар: умумий қатор (v \'\') + ҳар нав; навсиз таклиф фақат умумийда; нотўғри нав id — навсиз', () => {
++  const out = build([
++    offer('l1', { price: 16500, smVariety: { id: 'lazer', names: { uz_Cyrl: 'Лазер' } } }),
++    offer('l2', { price: 17000, smVariety: { id: 'lazer' } }),
++    offer('d1', { price: 18000, smVariety: { id: 'devzira' } }),
++    offer('none', { price: 15900 }),
++    offer('bad', { price: 19000, smVariety: { id: 'bad id' } }),
++  ]);
++  assert.deepStrictEqual(out.regions.xorazm, [
++    { g: 'rice', v: '', u: 'kg', p: 15900, n: 5, id: 'none' },
++    { g: 'rice', v: 'devzira', u: 'kg', p: 18000, n: 1, id: 'd1' },
++    { g: 'rice', v: 'lazer', u: 'kg', p: 16500, n: 2, id: 'l1' },
++  ]);
++});
++
++check('R1 детерминизм: кириш тартиби бошқа — натижа айнан бир хил (қайта ишга тушиш хавфсиз)', () => {
++  const list = [offer('a', { price: 16000, smVariety: { id: 'lazer' } }), offer('b', { price: 16000, smRegionId: 'fargona' }),
++    offer('c', { price: 900, unit: 'piece', smGroupId: 'egg' }), offer('d', { price: 1000, unit: 'piece', smGroupId: 'egg' }),
++    offer('e', { price: 100, smGroupId: 'egg', unit: 'piece' }), offer('f', { price: 9800, unit: 'l', smGroupId: 'oil' })];
++  const a = build(list);
++  const b = build(list.slice().reverse());
++  assert.deepStrictEqual(a, b);
++  assert.deepStrictEqual(Object.keys(a.groups).sort(), ['egg', 'oil', 'rice']);
++});
++
++check('H1 withHistory: кечаги (p1) ва 7 кун олдинги (p7) — фақат айнан шу гуруҳ/нав/бирлик учун', () => {
++  const today = [{ g: 'rice', v: '', u: 'kg', p: 16000, n: 3, id: 'a' }, { g: 'rice', v: 'lazer', u: 'kg', p: 16500, n: 2, id: 'b' },
++    { g: 'egg', v: '', u: 'piece', p: 900, n: 1, id: 'c' }];
++  const prev = [{ g: 'rice', v: '', u: 'kg', p: 17000, n: 2 }, { g: 'egg', v: '', u: 'kg', p: 1, n: 1 }];
++  const prev7 = [{ g: 'rice', v: 'lazer', u: 'kg', p: 18000, n: 1 }, { g: 'rice', u: 'kg', p: 16800, n: 1 }];
++  assert.deepStrictEqual(X.withHistory(today, prev, prev7), [
++    { g: 'rice', v: '', u: 'kg', p: 16000, n: 3, id: 'a', p1: 17000, p7: 16800 },
++    { g: 'rice', v: 'lazer', u: 'kg', p: 16500, n: 2, id: 'b', p7: 18000 },
++    { g: 'egg', v: '', u: 'piece', p: 900, n: 1, id: 'c' },
++  ]);
++  assert.deepStrictEqual(X.withHistory(today, undefined, null).map((r) => Object.keys(r).length), [6, 6, 6]);
++});
++
++check('G1 groupUnitsOf: таксономия → {гуруҳ: бирлик}; бузуқ шакл — бўш', () => {
++  const tax = { categories: [{ id: 'c1', groups: [{ id: 'rice', unit: 'kg' }, { id: 'egg', unit: 'piece' }, { id: 'x' }] }, { id: 'c2' }] };
++  assert.deepStrictEqual(X.groupUnitsOf(tax), { rice: 'kg', egg: 'piece', x: '' });
++  assert.deepStrictEqual(X.groupUnitsOf(null), {});
++  assert.deepStrictEqual(X.groupUnitsOf({ categories: 'x' }), {});
++});
++
++check('S1 тунги жадвал 02:50 (Тошкент) ва схема 1; коллекция номлари', () => {
++  assert.strictEqual(X.SCHEDULE, '50 2 * * *');
++  assert.strictEqual(X.SCHEMA, 1);
++  assert.deepStrictEqual([X.INDEX, X.GROUPS, X.FLAGS, X.CONFIG_DOC.join('/')], ['sm_price_index', 'sm_price_index_groups', 'sm_price_flags', 'settings/sm_price_index']);
++});
++
++console.log(`\n${passed} passed, ${failed} failed`);
++if (failed) process.exit(1);
+diff --git a/functions/test/sm_price_index_rules.test.js b/functions/test/sm_price_index_rules.test.js
+new file mode 100644
+index 00000000..6cd7afbc
+--- /dev/null
++++ b/functions/test/sm_price_index_rules.test.js
+@@ -0,0 +1,114 @@
++/**
++ * «Нарх воситалари» 1-босқич (эга 2026-12-13) — firestore.rules: sm_price_index / sm_price_index_groups — тизимга кирган
++ * фойдаланувчи ўқийди, ҳеч ким ёзмайди; кунлик нусха (days) — фақат сервер; sm_price_flags — фақат админ ўқийди;
++ * settings/sm_price_index (шубҳали нарх чегараси) — клиентдан ҳеч ким ёзмайди (админ ҳам — audit'сиз ўзгармасин).
++ *
++ *   firebase emulators:exec --only firestore --project demo-sm-price-index-rules "node test/sm_price_index_rules.test.js"
++ */
++'use strict';
++const path = require('path');
++const fs = require('fs');
++const { initializeTestEnvironment, assertSucceeds, assertFails } = require('@firebase/rules-unit-testing');
++
++const RULES_PATH = process.env.RULES_PATH || path.join(__dirname, '..', '..', 'firestore.rules');
++const [HOST, PORT] = (process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080').split(':');
++const USER = '998901000001';
++const ADMIN = '998909990001';
++const SUPER = '998909990002';
++const REGION = 'sm_price_index/xorazm';
++const DAY = 'sm_price_index/xorazm/days/2026-12-14';
++const GROUP = 'sm_price_index_groups/rice';
++const FLAG = 'sm_price_flags/p_typo';
++const CFG = 'settings/sm_price_index';
++
++async function main() {
++  const testEnv = await initializeTestEnvironment({
++    projectId: 'demo-sm-price-index-rules',
++    firestore: { rules: fs.readFileSync(RULES_PATH, 'utf8'), host: HOST, port: Number(PORT) },
++  });
++  console.log(`rules: ${RULES_PATH}`);
++  const results = [];
++  const check = async (n, fn) => {
++    try { await fn(); results.push(true); console.log(`PASS - ${n}`); } catch (e) { results.push(false); console.log(`FAIL - ${n} :: ${e.message}`); }
++  };
++  const ctx = (phone) => testEnv.authenticatedContext(`uid_${phone}`, { phone_number: `+${phone}` }).firestore();
++  const anon = () => testEnv.unauthenticatedContext().firestore();
++  const row = { g: 'rice', v: '', u: 'kg', p: 16000, n: 3, id: 'p1' };
++
++  await testEnv.clearFirestore();
++  await testEnv.withSecurityRulesDisabled(async (c) => {
++    const db = c.firestore();
++    await db.doc(`users/${USER}`).set({ role: 'user' });
++    await db.doc(`users/${ADMIN}`).set({ role: 'admin' });
++    await db.doc(`users/${SUPER}`).set({ role: 'superadmin' });
++    await db.doc(REGION).set({ regionId: 'xorazm', day: '2026-12-14', schema: 1, rows: [row], lowDataBelow: 2 });
++    await db.doc(DAY).set({ regionId: 'xorazm', day: '2026-12-14', schema: 1, rows: [row] });
++    await db.doc(GROUP).set({ groupId: 'rice', day: '2026-12-14', schema: 1, rows: [{ ...row, r: 'xorazm' }], lowDataBelow: 2 });
++    await db.doc(FLAG).set({ productId: 'p_typo', status: 'open', active: true, price: 1600, medianX2: 32500 });
++    await db.doc(CFG).set({ outlierPct: 50 });
++    await db.doc('settings/app').set({ platformDeliveryFeePercent: 2 });
++    await db.doc('platform_products/p1').set({ smGroupId: 'rice', price: 16000 });
++  });
++
++  await check('RP1 мусбат: тизимга кирган фойдаланувчи ва админ вилоят ва гуруҳ индексини ўқийди', async () => {
++    for (const p of [USER, ADMIN]) {
++      await assertSucceeds(ctx(p).doc(REGION).get());
++      await assertSucceeds(ctx(p).doc(GROUP).get());
++    }
++    await assertSucceeds(ctx(USER).collection('sm_price_index').get());
++  });
++
++  await check('RP2 манфий: кирмаган (аноним) — индексни ўқий олмайди; каталог (platform_products) аввалгидек очиқ', async () => {
++    await assertFails(anon().doc(REGION).get());
++    await assertFails(anon().doc(GROUP).get());
++    await assertSucceeds(anon().doc('platform_products/p1').get());
++  });
++
++  await check('RP3 манфий: фойдаланувчи, админ, superadmin индексни ёза/ўчира олмайди — фақат сервер', async () => {
++    for (const p of [USER, ADMIN, SUPER]) {
++      const db = ctx(p);
++      await assertFails(db.doc(REGION).update({ rows: [] }));
++      await assertFails(db.doc(REGION).set({ rows: [{ ...row, p: 1 }] }));
++      await assertFails(db.doc(REGION).delete());
++      await assertFails(db.doc('sm_price_index/fargona').set({ rows: [] }));
++      await assertFails(db.doc(GROUP).update({ rows: [] }));
++      await assertFails(db.doc(GROUP).delete());
++    }
++  });
++
++  await check('RP4 кунлик нусха (days) — фақат сервер: ўқиш ҳам, ёзиш ҳам йўқ (админ ҳам)', async () => {
++    for (const p of [USER, ADMIN]) {
++      await assertFails(ctx(p).doc(DAY).get());
++      await assertFails(ctx(p).doc(DAY).set({ rows: [] }));
++      await assertFails(ctx(p).doc(DAY).delete());
++    }
++  });
++
++  await check('RP5 шубҳали нархлар (sm_price_flags): фойдаланувчи ва аноним ўқимайди; админ/superadmin ўқийди; ҳеч ким ёзмайди', async () => {
++    await assertFails(ctx(USER).doc(FLAG).get());
++    await assertFails(anon().doc(FLAG).get());
++    await assertSucceeds(ctx(ADMIN).doc(FLAG).get());
++    await assertSucceeds(ctx(SUPER).doc(FLAG).get());
++    for (const p of [USER, ADMIN, SUPER]) {
++      await assertFails(ctx(p).doc(FLAG).update({ status: 'ok' }));
++      await assertFails(ctx(p).doc('sm_price_flags/new').set({ status: 'open' }));
++      await assertFails(ctx(p).doc(FLAG).delete());
++    }
++  });
++
++  await check('RP6 settings/sm_price_index: админ ва superadmin ҳам ёзмайди (аудитсиз чегара ўзгармасин); бошқа созлама — аввалгидек', async () => {
++    for (const p of [ADMIN, SUPER]) {
++      await assertFails(ctx(p).doc(CFG).update({ outlierPct: 10 }));
++      await assertFails(ctx(p).doc(CFG).set({ outlierPct: 90 }));
++    }
++    await assertFails(ctx(USER).doc(CFG).set({ enabled: false }));
++    await assertSucceeds(ctx(ADMIN).doc('settings/app').update({ someAdminFlag: true }), 'бошқа созламалар — аввалгидек');
++  });
++
++  await testEnv.cleanup();
++  const ok = results.filter(Boolean).length;
++  console.log(`\n${ok} passed, ${results.length - ok} failed`);
++  process.exit(ok === results.length ? 0 : 1);
++}
++
++main().catch((e) => { console.error(e); process.exit(1); });
+-- 
+2.43.0
+
+
+From 3781cf30da4dc810196c7ab4983cf1454c162c9a Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 13 Dec 2026 23:24:40 +0000
+Subject: [PATCH 2/2] =?UTF-8?q?fix(sm-price-index):=20packQty=20=D1=84?=
+ =?UTF-8?q?=D0=B0=D2=9B=D0=B0=D1=82=20=D1=81=D0=BE=D0=BD=20=E2=80=94=20?=
+ =?UTF-8?q?=D0=B8=D0=BB=D0=BE=D0=B2=D0=B0=20=D0=B2=D0=B0=20=D1=81=D0=B5?=
+ =?UTF-8?q?=D1=80=D0=B2=D0=B5=D1=80=20=D1=82=D0=B5=D0=BA=D1=88=D0=B8=D1=80?=
+ =?UTF-8?q?=D1=83=D0=B2=D0=B8=20=D0=B1=D0=B8=D0=BB=D0=B0=D0=BD=20=D0=BF?=
+ =?UTF-8?q?=D0=B0=D1=80=D0=B8=D1=82=D0=B5=D1=82?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Symptom: basisOf Number(packQty) билан '2' → 2, true → 1 қабул қиларди.
+Root cause: мажбурий тур ўзгартириш; сервер ёзуви (supermarket.js toMilli,
+PACK_QTY_INVALID) ва илова (packQty is num) бундай таклифга бирлик нархи
+ҳисобламайди — индекс илова кўрсатмайдиган нархни «энг арзон» қилиши мумкин эди.
+Fix: sm.toMilli(d.packQty) — сон бўлмаса PACK_WITHOUT_SIZE.
+Regression test: B3b (сатр/boolean/null/NaN/Infinity).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01V2URzZiS8axF3zWvHrNqZR
+---
+ functions/sm_price_index.js                |  3 ++-
+ functions/test/sm_price_index_pure.test.js | 14 ++++++++++----
+ 2 files changed, 12 insertions(+), 5 deletions(-)
+
+diff --git a/functions/sm_price_index.js b/functions/sm_price_index.js
+index 441f5e75..ef77b2df 100644
+--- a/functions/sm_price_index.js
++++ b/functions/sm_price_index.js
+@@ -119,7 +119,8 @@ function basisOf(d, groupUnit, price) {
+   if (!unit) return { skip: 'NO_UNIT' };
+   if (!sm.UNITS.includes(unit)) return { skip: 'UNKNOWN_UNIT' };
+   if (unit !== 'pack') return { u: unit, p: price };
+-  const q = sm.toMilli(Number(d.packQty));
++  // Фақат сон (сатр/boolean эмас): сервер текшируви (supermarket.js PACK_QTY_INVALID) ва илова (`packQty is num`) билан бир хил.
++  const q = sm.toMilli(d.packQty);
+   const pu = typeof d.packUnit === 'string' ? d.packUnit.trim() : '';
+   if (q == null || q <= 0 || !PACK_UNITS.includes(pu)) return { skip: 'PACK_WITHOUT_SIZE' };
+   return { u: pu, p: Math.floor((price * 1000 + Math.floor(q / 2)) / q) };
+diff --git a/functions/test/sm_price_index_pure.test.js b/functions/test/sm_price_index_pure.test.js
+index f3100c3d..80f7af83 100644
+--- a/functions/test/sm_price_index_pure.test.js
++++ b/functions/test/sm_price_index_pure.test.js
+@@ -80,10 +80,16 @@ check('B2 basisOf: қадоқ — 1 packUnit нархи, иловадаги unit
+ 
+ check('B3 basisOf: ўлчамсиз/нотўғри қадоқ — солиштирилмайди (кг нархи билан аралашмайди)', () => {
+   for (const d of [{ unit: 'pack' }, { unit: 'pack', packQty: 0, packUnit: 'kg' }, { unit: 'pack', packQty: 2, packUnit: 'g' },
+-    { unit: 'pack', packQty: -1, packUnit: 'kg' }, { unit: 'pack', packQty: 0.0001, packUnit: 'kg' }, { unit: 'pack', packQty: '2', packUnit: 'kg' }]) {
+-    const b = X.basisOf(d, 'kg', 10000);
+-    if (d.packQty === '2') assert.deepStrictEqual(b, { u: 'kg', p: 5000 }); // Number('2') — илова ҳам num сифатида ўқийди
+-    else assert.deepStrictEqual(b, { skip: 'PACK_WITHOUT_SIZE' }, JSON.stringify(d));
++    { unit: 'pack', packQty: -1, packUnit: 'kg' }, { unit: 'pack', packQty: 0.0001, packUnit: 'kg' }]) {
++    assert.deepStrictEqual(X.basisOf(d, 'kg', 10000), { skip: 'PACK_WITHOUT_SIZE' }, JSON.stringify(d));
++  }
++});
++
++check('B3b basisOf: packQty сон эмас (сатр/boolean/null) — солиштирилмайди (илова `is num`, сервер текшируви билан бир хил)', () => {
++  // Регрессия (2026-12-13): аввал Number(packQty) — '2' → 2, true → 1 қабул қилинарди; илова бу таклифга бирлик нархи
++  // ҳисобламайди ва сервер ёзувида PACK_QTY_INVALID. Индекс илова кўрсатмайдиган нархни «энг арзон» қилмасин.
++  for (const packQty of ['2', '0.5', true, null, [], {}, NaN, Infinity]) {
++    assert.deepStrictEqual(X.basisOf({ unit: 'pack', packQty, packUnit: 'kg' }, 'kg', 10000), { skip: 'PACK_WITHOUT_SIZE' }, String(packQty));
+   }
+ });
+ 
+-- 
+2.43.0
+

@@ -80,10 +80,16 @@ check('B2 basisOf: қадоқ — 1 packUnit нархи, иловадаги unit
 
 check('B3 basisOf: ўлчамсиз/нотўғри қадоқ — солиштирилмайди (кг нархи билан аралашмайди)', () => {
   for (const d of [{ unit: 'pack' }, { unit: 'pack', packQty: 0, packUnit: 'kg' }, { unit: 'pack', packQty: 2, packUnit: 'g' },
-    { unit: 'pack', packQty: -1, packUnit: 'kg' }, { unit: 'pack', packQty: 0.0001, packUnit: 'kg' }, { unit: 'pack', packQty: '2', packUnit: 'kg' }]) {
-    const b = X.basisOf(d, 'kg', 10000);
-    if (d.packQty === '2') assert.deepStrictEqual(b, { u: 'kg', p: 5000 }); // Number('2') — илова ҳам num сифатида ўқийди
-    else assert.deepStrictEqual(b, { skip: 'PACK_WITHOUT_SIZE' }, JSON.stringify(d));
+    { unit: 'pack', packQty: -1, packUnit: 'kg' }, { unit: 'pack', packQty: 0.0001, packUnit: 'kg' }]) {
+    assert.deepStrictEqual(X.basisOf(d, 'kg', 10000), { skip: 'PACK_WITHOUT_SIZE' }, JSON.stringify(d));
+  }
+});
+
+check('B3b basisOf: packQty сон эмас (сатр/boolean/null) — солиштирилмайди (илова `is num`, сервер текшируви билан бир хил)', () => {
+  // Регрессия (2026-12-13): аввал Number(packQty) — '2' → 2, true → 1 қабул қилинарди; илова бу таклифга бирлик нархи
+  // ҳисобламайди ва сервер ёзувида PACK_QTY_INVALID. Индекс илова кўрсатмайдиган нархни «энг арзон» қилмасин.
+  for (const packQty of ['2', '0.5', true, null, [], {}, NaN, Infinity]) {
+    assert.deepStrictEqual(X.basisOf({ unit: 'pack', packQty, packUnit: 'kg' }, 'kg', 10000), { skip: 'PACK_WITHOUT_SIZE' }, String(packQty));
   }
 });
 

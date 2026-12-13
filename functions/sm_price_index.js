@@ -119,7 +119,8 @@ function basisOf(d, groupUnit, price) {
   if (!unit) return { skip: 'NO_UNIT' };
   if (!sm.UNITS.includes(unit)) return { skip: 'UNKNOWN_UNIT' };
   if (unit !== 'pack') return { u: unit, p: price };
-  const q = sm.toMilli(Number(d.packQty));
+  // Фақат сон (сатр/boolean эмас): сервер текшируви (supermarket.js PACK_QTY_INVALID) ва илова (`packQty is num`) билан бир хил.
+  const q = sm.toMilli(d.packQty);
   const pu = typeof d.packUnit === 'string' ? d.packUnit.trim() : '';
   if (q == null || q <= 0 || !PACK_UNITS.includes(pu)) return { skip: 'PACK_WITHOUT_SIZE' };
   return { u: pu, p: Math.floor((price * 1000 + Math.floor(q / 2)) / q) };

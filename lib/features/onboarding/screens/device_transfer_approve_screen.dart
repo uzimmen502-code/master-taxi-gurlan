@@ -11,6 +11,7 @@ import '../../../core/utils/firebase_functions_errors.dart';
 import '../../../core/utils/user_error.dart';
 import '../../../repositories/device_binding_repository.dart';
 import '../../../services/device_fingerprint_service.dart';
+import '../../assistant/floating/ava_bubble_controller.dart' show AvaBubbleScope;
 
 /// «Ҳа» / «Йўқ» javobini serverga yuboradi (testda almashtiriladi).
 typedef DeviceTransferResponder = Future<DeviceTransferRespondResult> Function(
@@ -174,7 +175,7 @@ class _DeviceTransferApproveScreenState
     final pKey = _platformKey(widget.platform);
     final city = widget.approxCity.trim();
     final adminReview = widget.channel == 'admin_review';
-    return Scaffold(
+    return AvaBubbleScope(hidden: true, child: Scaffold(
       appBar: AppBar(
         title: Text(context.tr('ob_dev_isyou_title')),
         backgroundColor: AppColors.appBar,
@@ -276,6 +277,6 @@ class _DeviceTransferApproveScreenState
           ],
         ),
       ),
-    );
+    ));
   }
 }

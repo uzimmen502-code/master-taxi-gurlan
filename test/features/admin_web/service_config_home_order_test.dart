@@ -185,7 +185,7 @@ void main() {
       expect(_row('local_taxi').label, 'Маҳаллий такси');
     });
 
-    test('ҳар бир kKnownModuleIds модули бир марта; бош экранда йўқлари — «Бошқа модуллар»да (courier, demand_intent)',
+    test('ҳар бир kKnownModuleIds модули бир марта; бош экранда йўқлари — «Бошқа модуллар»да (courier, demand_intent, ai_bubble)',
         () {
       final ids = [for (final g in _groups) ...g.rows.map((r) => r.moduleId)];
       expect(ids.toSet().length, ids.length, reason: 'такрор йўқ');
@@ -196,8 +196,10 @@ void main() {
       };
       final other = _group(kOtherModulesGroupId).rows;
       expect(other.map((r) => r.moduleId).toList(), [for (final id in kKnownModuleIds) if (!onHome.contains(id)) id]);
-      expect(other.map((r) => r.moduleId).toList(), ['courier', 'demand_intent']);
-      expect(other.map((r) => r.label).toList(), ['Курьер хизмати', 'Уста чақириш (қидирувдан сўров)']);
+      // «AI пуфакча» (эга 2026-12-13): плиткаси йўқ — админ уни шу ерда туман бўйича ёқади.
+      expect(other.map((r) => r.moduleId).toList(), ['courier', 'demand_intent', 'ai_bubble']);
+      expect(other.map((r) => r.label).toList(),
+          ['Курьер хизмати', 'Уста чақириш (қидирувдан сўров)', 'AI пуфакча (робот ёрдамчи)']);
     });
 
     test('номлар таржима қилинган (калит эмас) ва эски лотин номлар йўқ', () {

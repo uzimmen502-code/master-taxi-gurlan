@@ -85,6 +85,9 @@ import 'services/deferred_settlement_queue.dart';
 import 'utils/locale_utils.dart';
 import 'features/my_shop/install_referrer_link.dart';
 import 'features/my_shop/pending_shop_link.dart';
+import 'features/assistant/floating/ava_bubble_controller.dart'
+    show AvaBubbleController, AvaBubbleModules, AvaBubbleScope;
+import 'features/assistant/floating/ava_bubble_overlay.dart' show AvaBubbleOverlay;
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -270,7 +273,8 @@ Widget _homeFor(HomeScreenKind kind) {
     case HomeScreenKind.authRestore:
       return const AuthRestoreScreen();
     case HomeScreenKind.home:
-      return const ZoneGate(child: HomeScreen());
+      // AI пуфакча фақат бош саҳифа илдизда бўлганда (онбординг, кириш — йўқ; эга 2026-12-13).
+      return const ZoneGate(child: AvaBubbleScope(root: true, module: AvaBubbleModules.home, child: HomeScreen()));
   }
 }
 
@@ -445,7 +449,12 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
             supportedLocales: LocaleUtils.supportedAppLocales,
             localeResolutionCallback: LocaleUtils.localeResolutionCallback,
             navigatorKey: MyApp.navigatorKey,
-            navigatorObservers: [appRouteObserver],
+            navigatorObservers: [appRouteObserver, AvaBubbleController.instance.tracker],
+            // AI пуфакча (эга 2026-12-13) — бутун илова устида, бир марта; кўриниши админ модули `ai_bubble`.
+            builder: (context, child) => AvaBubbleOverlay(
+              navigator: () => MyApp.navigatorKey.currentState,
+              child: child ?? const SizedBox.shrink(),
+            ),
             debugShowCheckedModeBanner: false,
             title: 'AVA',
             theme: AppTheme.light,

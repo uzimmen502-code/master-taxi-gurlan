@@ -14,6 +14,7 @@ import '../../../services/device_fingerprint_service.dart';
 import '../controllers/onboarding_controller.dart';
 import '../widgets/device_binding_conflict_sheet.dart';
 import 'onboarding_bootstrap_screen.dart';
+import '../../assistant/floating/ava_bubble_controller.dart' show AvaBubbleScope;
 
 /// Yangi qurilma: eski qurilmadan tasdiq kutish.
 class DeviceTransferPendingScreen extends StatefulWidget {
@@ -139,7 +140,7 @@ class _DeviceTransferPendingScreenState
         widget.expiresAtMs! > 0 &&
         widget.expiresAtMs! <= DateTime.now().millisecondsSinceEpoch;
 
-    return Scaffold(
+    return AvaBubbleScope(hidden: true, child: Scaffold(
       appBar: AppBar(
         title: Text(context.tr(
             widget.adminReview ? 'ob_dev_review_title' : 'ob_dev_pending_title')),
@@ -209,7 +210,7 @@ class _DeviceTransferPendingScreenState
         ),
       ),
       ),
-    );
+    ));
   }
 
   Future<void> _noOldPhone() async {

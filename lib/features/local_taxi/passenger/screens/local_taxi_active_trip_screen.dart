@@ -25,6 +25,7 @@ import '../../../map_picker/screens/map_picker_screen.dart';
 import '../../services/local_trip_fare_lock_service.dart';
 import '../widgets/local_taxi_wallet_panel.dart';
 import 'searching_screen.dart';
+import '../../../assistant/floating/ava_bubble_controller.dart' show AvaBubbleScope;
 
 /// Mahalliy taksi — haydovchi qabul qilgandan keyin safar ekrani.
 class LocalTaxiActiveTripScreen extends StatefulWidget {
@@ -823,7 +824,7 @@ class _LocalTaxiActiveTripScreenState extends State<LocalTaxiActiveTripScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return AvaBubbleScope(hidden: true, child: Scaffold(
       backgroundColor: LocalTaxiColors.bg,
       body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
         key: ValueKey<int>(_tripStreamGen),
@@ -1050,6 +1051,6 @@ class _LocalTaxiActiveTripScreenState extends State<LocalTaxiActiveTripScreen> {
           );
         },
       ),
-    );
+    ));
   }
 }

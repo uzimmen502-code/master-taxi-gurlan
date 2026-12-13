@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/utils/formatters.dart';
 import '../../profile/screens/wallet_screen.dart';
+import '../floating/ava_bubble_controller.dart' show AvaBubbleScope;
 import '../models/assistant_conversation.dart';
 import '../models/assistant_message.dart';
 import '../models/assistant_status.dart';
@@ -34,7 +35,7 @@ import 'price_search_screen.dart';
 /// янги суҳбатдан бошланади. Юбориш — `assistantChat` callable. Лимит/Plus
 /// ҳолати серверда ([AssistantStatus]).
 class AssistantChatScreen extends StatefulWidget {
-  const AssistantChatScreen({super.key, required this.phone, this.service, this.initialStatus});
+  const AssistantChatScreen({super.key, required this.phone, this.service, this.initialStatus, this.initialPrompt});
 
   final String phone;
 
@@ -44,6 +45,10 @@ class AssistantChatScreen extends StatefulWidget {
   /// Кириш нуқтаси аллақачон сўраган `assistantGetStatus` (иккинчи марта чақирилмайди, аудит 12-07).
   /// `null` натижа (хато) — экран ўзи бир марта қайта сўрайди.
   final Future<AssistantStatus?>? initialStatus;
+
+  /// AI пуфакчадан (эга 2026-12-13): танланган/ёзилган савол — ҳолат маълум бўлгач БИР марта ўзи юборилади
+  /// (лимит тугаган бўлса — одатдагидек Pro варақаси). `null` — бўш суҳбат.
+  final String? initialPrompt;
 
   @override
   State<AssistantChatScreen> createState() => _AssistantChatScreenState();
@@ -101,10 +106,12 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
     super.initState();
     // Композитор ўзи [ValueListenableBuilder] билан қайта чизилади — ҳар ҳарфда бутун экран эмас.
     final initial = widget.initialStatus;
-    if (initial != null) {
-      _useInitialStatus(initial);
-    } else {
-      _refreshStatus();
+    final statusReady = initial != null ? _useInitialStatus(initial) : _refreshStatus();
+    final prompt = widget.initialPrompt?.trim() ?? '';
+    if (prompt.isNotEmpty) {
+      unawaited(statusReady.then((_) {
+        if (mounted) _send(prompt);
+      }));
     }
     // ChatGPT каби: экран ҳар сафар янги (бўш) суҳбатдан бошланади;
     // эскилари чап панелда.
@@ -501,7 +508,8 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
           params: {'count': '${s.remainingToday}'});
     }
 
-    return Theme(
+    // AI чатнинг ўзида пуфакча кўринмайди (эга 2026-12-13).
+    return AvaBubbleScope(hidden: true, child: Theme(
       data: Theme.of(context).copyWith(
         textTheme: GoogleFonts.interTextTheme(Theme.of(context).textTheme),
       ),
@@ -715,7 +723,7 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
           ],
         ),
       ),
-    );
+    ));
   }
 }
 

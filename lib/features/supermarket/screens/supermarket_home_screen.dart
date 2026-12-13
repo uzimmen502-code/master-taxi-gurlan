@@ -23,6 +23,7 @@ import 'sm_mixed_category_screen.dart';
 import 'sm_offer_detail_screen.dart';
 import 'sm_order_history_screen.dart';
 import 'sm_basket_screen.dart';
+import '../../assistant/floating/ava_bubble_controller.dart' show AvaBubbleScope, AvaBubbleModules;
 
 /// Категория иконкаси: сервер `icon` калити (seed `supermarket_taxonomy_v1.json`: meat, grain, vegetable,
 /// fruit, oil, dairy, egg, drink, household; v3 — holiday) → Material иконка; номаълум — умумий.
@@ -156,7 +157,7 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.ava;
-    return Scaffold(
+    return AvaBubbleScope(module: AvaBubbleModules.supermarket, child: Scaffold(
       backgroundColor: c.bg,
       appBar: AppBar(
         title: Text(context.tr('sm_title')),
@@ -264,7 +265,7 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
           );
         },
       ),
-    );
+    ));
   }
 
   /// 2) «Озиқ-овқат» категориялари: юмалоқ расм + ном, ёнга сурилади; «Барчаси ›» — йўналиш экрани.

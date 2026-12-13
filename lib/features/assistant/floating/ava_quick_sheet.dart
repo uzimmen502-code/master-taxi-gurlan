@@ -1,0 +1,194 @@
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../../core/l10n/l10n_extension.dart';
+import '../../../core/utils/formatters.dart';
+import '../assistant_entry.dart';
+import '../models/assistant_status.dart';
+import '../screens/assistant_chat_screen.dart';
+import '../services/assistant_service.dart';
+import 'ava_bubble_controller.dart';
+import 'ava_robot.dart';
+
+/// Экранга мос тайёр саволлар (канвас BubbleQuestions, эга 2026-12-13 «саволларини мантиқан ўзгартир»):
+/// фақат AI ҲОЗИР жавоб бера оладиганлари («ишлайди»). Янги восита керак бўлганлари (буюртмам қаерда, такси нархи,
+/// пулим нимага ечилди) восита қурилгунча кўрсатилмайди — AI нарх ёки ҳолатни ўйлаб топмасин.
+const kAvaQuickQuestions = <String, List<String>>{
+  AvaBubbleModules.home: ['ava_q_what_can', 'ava_q_letter'],
+  AvaBubbleModules.supermarket: ['ava_q_plov_list', 'ava_q_what_can'],
+  AvaBubbleModules.markets: ['ava_q_post_ad', 'ava_q_what_can'],
+  AvaBubbleModules.taxi: ['ava_q_intercity', 'ava_q_what_can'],
+  AvaBubbleModules.wallet: ['ava_q_topup', 'ava_q_what_can'],
+};
+
+List<String> avaQuickQuestionsFor(String module) =>
+    kAvaQuickQuestions[module] ?? kAvaQuickQuestions[AvaBubbleModules.home]!;
+
+/// Мини-варақа натижаси: [prompt] — юбориладиган савол; `null` — «Тўлиқ чат» (бўш суҳбат).
+class AvaQuickResult {
+  const AvaQuickResult(this.prompt);
+  final String? prompt;
+}
+
+/// «Бугун N та савол қолди» — фақат 3 та ва ундан кам қолганда (канвас: «7» белгиси олиб ташланди).
+int? avaQuickRemaining(AssistantStatus? s) {
+  if (s == null || s.pro || s.unlimited) return null;
+  final n = s.remainingToday;
+  return n <= 3 ? n : null;
+}
+
+/// Пуфакча босилди: рўйхатдан ўтмаган — ҳозирги кириш варақаси (тарифлар, рўйхатдан ўтиш); ўтган — мини-варақа,
+/// савол танланса/ёзилса AVA чат шу савол билан очилади. `assistantGetStatus` фақат шу ерда, БИР марта (чат ҳам шуни
+/// ишлатади). [phone], [service], [openChat] — тест учун.
+Future<void> openAvaBubbleAssistant(
+  NavigatorState nav, {
+  required String module,
+  Future<String> Function()? phone,
+  AssistantService? service,
+  Future<void> Function(Widget screen)? push,
+}) async {
+  final ctx = nav.overlay?.context ?? nav.context;
+  final pushScreen = push ?? (Widget s) => nav.push<void>(MaterialPageRoute<void>(builder: (_) => s));
+  final p = phoneDigits(await (phone ?? _savedPhone)());
+  if (!ctx.mounted) return;
+  if (p.length < 9) {
+    debugPrint('[AvaBubble] open module=$module registered=false → entry');
+    await openAssistantEntry(ctx, phone: p, push: pushScreen);
+    return;
+  }
+  final svc = service ?? AssistantService();
+  final status = assistantStatusOrNull(svc);
+  final r = await showModalBottomSheet<AvaQuickResult>(
+    context: ctx,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (_) => AvaQuickSheet(module: module, status: status),
+  );
+  debugPrint('[AvaBubble] open module=$module result=${r == null ? 'closed' : (r.prompt == null ? 'full' : 'ask')}');
+  if (r == null) return;
+  await pushScreen(AssistantChatScreen(phone: p, service: svc, initialStatus: status, initialPrompt: r.prompt));
+}
+
+Future<String> _savedPhone() async => (await SharedPreferences.getInstance()).getString('user_phone') ?? '';
+
+class AvaQuickSheet extends StatefulWidget {
+  const AvaQuickSheet({super.key, required this.module, this.status, this.animateRobot = true});
+
+  final String module;
+  final Future<AssistantStatus?>? status;
+  final bool animateRobot;
+
+  @override
+  State<AvaQuickSheet> createState() => _AvaQuickSheetState();
+}
+
+class _AvaQuickSheetState extends State<AvaQuickSheet> {
+  final _input = TextEditingController();
+  AssistantStatus? _status;
+  bool _statusDone = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final f = widget.status;
+    if (f == null) {
+      _statusDone = true;
+    } else {
+      f.then((s) {
+        if (!mounted) return;
+        setState(() {
+          _status = s;
+          _statusDone = true;
+        });
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _input.dispose();
+    super.dispose();
+  }
+
+  void _ask(String text) {
+    final t = text.trim();
+    if (t.isEmpty) return;
+    Navigator.pop(context, AvaQuickResult(t));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final left = avaQuickRemaining(_status);
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: SafeArea(
+        child: Padding(
+          key: const ValueKey('ava_quick_sheet'),
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Row(children: [
+              AvaRobot(
+                size: 44,
+                mood: _statusDone ? AvaRobotMood.listening : AvaRobotMood.thinking,
+                animate: widget.animateRobot,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(context.tr('ava_bubble_title'),
+                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                  Text(context.tr('ava_bubble_sub'), style: TextStyle(fontSize: 12.5, color: Colors.grey.shade700)),
+                ]),
+              ),
+            ]),
+            const SizedBox(height: 12),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final (i, k) in avaQuickQuestionsFor(widget.module).indexed)
+                ActionChip(
+                  key: ValueKey('ava_quick_q$i'),
+                  label: Text(context.tr(k)),
+                  onPressed: () => _ask(context.tr(k)),
+                ),
+            ]),
+            if (left != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Text(
+                  context.trMsg('ava_bubble_left', params: {'count': '$left'}),
+                  key: const ValueKey('ava_quick_left'),
+                  style: TextStyle(fontSize: 12.5, color: Colors.grey.shade700),
+                ),
+              ),
+            const SizedBox(height: 12),
+            TextField(
+              key: const ValueKey('ava_quick_input'),
+              controller: _input,
+              minLines: 1,
+              maxLines: 4,
+              textInputAction: TextInputAction.send,
+              onSubmitted: _ask,
+              decoration: InputDecoration(
+                hintText: context.tr('ava_bubble_hint'),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+                isDense: true,
+                suffixIcon: IconButton(
+                  key: const ValueKey('ava_quick_send'),
+                  icon: const Icon(Icons.arrow_upward_rounded),
+                  onPressed: () => _ask(_input.text),
+                ),
+              ),
+            ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                key: const ValueKey('ava_quick_full'),
+                onPressed: () => Navigator.pop(context, const AvaQuickResult(null)),
+                child: Text(context.tr('ava_bubble_full_chat')),
+              ),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+}

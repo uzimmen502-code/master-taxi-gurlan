@@ -30,6 +30,7 @@ import '../data/market_taxonomy_repository.dart';
 import '../domain/market_taxonomy.dart';
 import '../widgets/auto_parts_header.dart';
 import '../widgets/market_listing_card.dart';
+import '../../assistant/floating/ava_bubble_controller.dart' show AvaBubbleScope, AvaBubbleModules;
 
 /// «Бозорлар» умумий экрани (6-босқич, эга 2026-11-15) — битта экран, таксономия бошқаради (Мол / Мошина /
 /// Гўшт / Деҳқон).
@@ -756,12 +757,12 @@ class _MarketScreenState extends State<MarketScreen> {
       ),
       body: body,
     );
-    if (!tabs) return scaffold;
-    return DefaultTabController(
+    if (!tabs) return AvaBubbleScope(module: AvaBubbleModules.markets, child: scaffold);
+    return AvaBubbleScope(module: AvaBubbleModules.markets, child: DefaultTabController(
       length: m.categories.length,
       initialIndex: m.categories.indexWhere((c) => c.id == _category).clamp(0, m.categories.length - 1),
       child: scaffold,
-    );
+    ));
   }
 }
 

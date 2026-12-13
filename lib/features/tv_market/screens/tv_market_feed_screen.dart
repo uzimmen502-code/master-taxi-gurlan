@@ -56,6 +56,7 @@ import '../../ad_center/ad_center_screen.dart' show AdCenterScreen, AdPlacementK
 import 'tv_shop_item_detail_screen.dart';
 import 'tv_shop_public_screen.dart';
 import '../../../core/theme/ava_tokens.dart';
+import '../../assistant/floating/ava_bubble_controller.dart' show AvaBubbleScope;
 
 /// TV Market — тўлиқ экран вертикал видео лента.
 class TvMarketFeedScreen extends StatefulWidget {
@@ -1652,7 +1653,7 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return AvaBubbleScope(hidden: true, child: Scaffold(
       backgroundColor: Colors.black,
       extendBodyBehindAppBar: true,
       appBar: AppBar(
@@ -1847,7 +1848,7 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
                     );
                   },
                 ),
-    );
+    ));
   }
 }
 

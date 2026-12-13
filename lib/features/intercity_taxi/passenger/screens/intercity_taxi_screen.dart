@@ -26,6 +26,7 @@ import '../widgets/intercity_ride_card.dart';
 import '../widgets/intercity_pickup_sheet.dart';
 import '../widgets/intercity_settlement_watcher.dart';
 import '../widgets/me_and_passengers_panel.dart';
+import '../../../assistant/floating/ava_bubble_controller.dart' show AvaBubbleScope, AvaBubbleModules;
 
 class IntercityTaxiScreen extends StatelessWidget {
   final String? autoFrom;
@@ -41,7 +42,7 @@ class IntercityTaxiScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MultiProvider(
+    return AvaBubbleScope(module: AvaBubbleModules.taxi, child: MultiProvider(
       providers: [
         ChangeNotifierProvider(
           create: (ctx) => IntercityTaxiController(
@@ -61,7 +62,7 @@ class IntercityTaxiScreen extends StatelessWidget {
         autoTo: autoTo,
         openPickupForBookingId: openPickupForBookingId,
       ),
-    );
+    ));
   }
 }
 

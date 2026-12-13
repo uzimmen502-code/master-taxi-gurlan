@@ -8,6 +8,7 @@ import 'package:video_player/video_player.dart';
 import '../../../../models/entertainment_video.dart';
 import '../../services/entertainment_cache_service.dart';
 import '../../services/entertainment_storage.dart';
+import '../../../assistant/floating/ava_bubble_controller.dart' show AvaBubbleScope;
 
 /// Offline/online video player (Android: ExoPlayer orqali).
 class EntertainmentPlayerScreen extends StatefulWidget {
@@ -101,7 +102,7 @@ class _EntertainmentPlayerScreenState extends State<EntertainmentPlayerScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return AvaBubbleScope(hidden: true, child: Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
         title: Text(widget.video.title, style: const TextStyle(fontSize: 16)),
@@ -134,6 +135,6 @@ class _EntertainmentPlayerScreenState extends State<EntertainmentPlayerScreen> {
               : _chewieController != null
                   ? Center(child: Chewie(controller: _chewieController!))
                   : const SizedBox.shrink(),
-    );
+    ));
   }
 }

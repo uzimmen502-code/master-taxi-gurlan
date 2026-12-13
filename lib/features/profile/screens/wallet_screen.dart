@@ -11,6 +11,7 @@ import '../widgets/wallet_telegram_link_panel.dart';
 import '../widgets/wallet_topup_notice.dart';
 import '../widgets/wallet_topup_requests.dart';
 import '../widgets/wallet_withdraw_panel.dart';
+import '../../assistant/floating/ava_bubble_controller.dart' show AvaBubbleScope, AvaBubbleModules;
 
 /// Ҳамён — баланс + Telegram тўлдириш (+ сўровлар ҳолати) + ечиш.
 ///
@@ -66,7 +67,7 @@ class _WalletScreenState extends State<WalletScreen> {
   Widget build(BuildContext context) {
     // `null` (номаълум) — блокланмайди.
     final enabled = _status?.ready ?? true;
-    return Scaffold(
+    return AvaBubbleScope(module: AvaBubbleModules.wallet, child: Scaffold(
       appBar: AppBar(
         title: Text(context.tr('wlt_title')),
         backgroundColor: AppColors.appBar,
@@ -113,6 +114,6 @@ class _WalletScreenState extends State<WalletScreen> {
           );
         },
       ),
-    );
+    ));
   }
 }

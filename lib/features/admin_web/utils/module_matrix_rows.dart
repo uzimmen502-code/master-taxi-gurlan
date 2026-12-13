@@ -37,6 +37,7 @@ const kOtherModulesGroupTitle = 'Бошқа модуллар (бош экран�
 /// Бош экранда ёрлиғи йўқ модуллар номи (фақат админ). `courier` — `buildHomeServices` плиткаси ёрлиғидан.
 const Map<String, String> kAdminOnlyModuleLabels = {
   'demand_intent': 'Уста чақириш (қидирувдан сўров)',
+  'ai_bubble': 'AI пуфакча (робот ёрдамчи)',
 };
 
 /// Бош экранда йўқ модул номи: хизмат плиткаси ёрлиғи (яширин плитка, масалан `courier`) → админ номи → ID.

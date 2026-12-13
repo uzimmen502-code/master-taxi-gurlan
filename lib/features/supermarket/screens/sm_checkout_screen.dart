@@ -23,6 +23,7 @@ import '../supermarket_controller.dart';
 import '../widgets/sm_gift_form.dart';
 import '../widgets/sm_widgets.dart';
 import 'sm_order_placed_screen.dart';
+import '../../assistant/floating/ava_bubble_controller.dart' show AvaBubbleScope;
 
 /// Харитадаги нуқта мажбурийми: иловада — ҳа, вебда — йўқ (эга 2026-12-03 «веб версияда керакмас»).
 const bool kSmPinRequired = !kIsWeb;
@@ -506,7 +507,7 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
     final access = _c.access;
     final t = _c.totals;
     final hasWeighed = t.weighedTotal > 0;
-    return Scaffold(
+    return AvaBubbleScope(hidden: true, child: Scaffold(
       backgroundColor: c.bg,
       appBar: AppBar(title: Text(context.tr('sm_checkout_title'))),
       body: ListView(
@@ -723,7 +724,7 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
           ),
         ],
       ),
-    );
+    ));
   }
 }
 

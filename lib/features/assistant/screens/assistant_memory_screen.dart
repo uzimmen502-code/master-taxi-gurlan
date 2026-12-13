@@ -5,6 +5,7 @@ import '../../../core/l10n/l10n_extension.dart';
 import '../models/assistant_conversation.dart';
 import '../services/assistant_service.dart';
 import '../widgets/assistant_gpt_colors.dart';
+import '../floating/ava_bubble_controller.dart' show AvaBubbleScope;
 
 /// «Хотира» — ChatGPT'нинг Manage memory экрани: ёрдамчи аввалги
 /// суҳбатлардан эслаб қолган фактлар; ҳар бирини ёки ҳаммасини ўчириш.
@@ -21,7 +22,7 @@ class AssistantMemoryScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = GptColors.of(context);
-    return Scaffold(
+    return AvaBubbleScope(hidden: true, child: Scaffold(
       backgroundColor: c.bg,
       appBar: AppBar(
         backgroundColor: c.bg,
@@ -92,7 +93,7 @@ class AssistantMemoryScreen extends StatelessWidget {
           );
         },
       ),
-    );
+    ));
   }
 
   Future<void> _delete(BuildContext context, String id) async {

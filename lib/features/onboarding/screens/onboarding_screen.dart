@@ -15,6 +15,7 @@ import '../../../repositories/device_binding_repository.dart';
 import '../../qr_login/screens/qr_web_login_screen.dart';
 import '../../qr_login/widgets/qr_web_login_entry.dart';
 import 'onboarding_bootstrap_screen.dart';
+import '../../assistant/floating/ava_bubble_controller.dart' show AvaBubbleScope;
 
 /// Ихчам онбординг: исм + телефон → fingerprint bind → Home.
 class OnboardingScreen extends StatelessWidget {
@@ -23,8 +24,8 @@ class OnboardingScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // Веб: рақам билан кириш ва рўйхатдан ўтиш йўқ — фақат телефондаги QR (эга 2026-12-01).
-    if (kIsWeb) return const QrWebLoginScreen();
-    return ChangeNotifierProvider<OnboardingController>(
+    if (kIsWeb) return AvaBubbleScope(hidden: true, child: const QrWebLoginScreen());
+    return AvaBubbleScope(hidden: true, child: ChangeNotifierProvider<OnboardingController>(
       create: (ctx) {
         final c = OnboardingController(
           userRepo: ctx.read<UserRepository>(),
@@ -34,7 +35,7 @@ class OnboardingScreen extends StatelessWidget {
         return c;
       },
       child: const _OnboardingView(),
-    );
+    ));
   }
 }
 

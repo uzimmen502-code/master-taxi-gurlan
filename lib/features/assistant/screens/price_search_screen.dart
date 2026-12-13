@@ -16,6 +16,7 @@ import '../../wholesale/models/wholesale_product.dart';
 import '../../wholesale/screens/wholesale_product_detail_screen.dart';
 import '../models/price_offer.dart';
 import '../services/assistant_service.dart';
+import '../floating/ava_bubble_controller.dart' show AvaBubbleScope;
 
 /// Сервердан келган хато коди → фойдаланувчи матни калити (ички кодлар кўрсатилмайди, 25-қоида).
 String priceSearchErrorKey(String code) => switch (code) {
@@ -144,7 +145,7 @@ class _PriceSearchScreenState extends State<PriceSearchScreen> {
   Widget build(BuildContext context) {
     final r = _result;
     final me = canonicalPhoneId(widget.phone);
-    return Scaffold(
+    return AvaBubbleScope(hidden: true, child: Scaffold(
       appBar: AppBar(title: Text(context.tr('ps_title'))),
       body: Column(
         children: [
@@ -218,7 +219,7 @@ class _PriceSearchScreenState extends State<PriceSearchScreen> {
           ),
         ],
       ),
-    );
+    ));
   }
 }
 

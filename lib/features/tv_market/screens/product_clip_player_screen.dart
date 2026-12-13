@@ -10,6 +10,7 @@ import '../models/tv_clip.dart';
 import '../repositories/tv_clips_repository.dart';
 import '../services/tv_player_pool.dart';
 import '../widgets/tv_clip_poster.dart';
+import '../../assistant/floating/ava_bubble_controller.dart' show AvaBubbleScope;
 
 /// «Айнан шу маҳсулот видеоси» (эга 2026-12-07): ФАҚАТ шу битта клип — айланма, овоз ўчиқ бошланади,
 /// × ёпиш, овоз тугмаси, ингичка прогресс, пастда ном/нарх ва битта асосий тугма (масалан «＋ Саватга»
@@ -136,7 +137,7 @@ class _ProductClipPlayerScreenState extends State<ProductClipPlayerScreen> with 
       if (total > 0) progress = (c.value.position.inMilliseconds / total).clamp(0.0, 1.0);
     }
     final showAction = widget.actionLabel.isNotEmpty && widget.onAction != null;
-    return Scaffold(
+    return AvaBubbleScope(hidden: true, child: Scaffold(
       backgroundColor: Colors.black,
       body: Stack(
         fit: StackFit.expand,
@@ -252,7 +253,7 @@ class _ProductClipPlayerScreenState extends State<ProductClipPlayerScreen> with 
           ),
         ],
       ),
-    );
+    ));
   }
 }
 

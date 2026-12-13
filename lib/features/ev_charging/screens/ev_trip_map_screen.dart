@@ -29,6 +29,7 @@ import '../widgets/ev_trip_dot_icon.dart';
 import '../widgets/ev_trip_plan_view.dart';
 import '../widgets/ev_trip_station_sheet.dart';
 import '../widgets/ev_trip_undo_chip.dart';
+import '../../assistant/floating/ava_bubble_controller.dart' show AvaBubbleScope;
 
 /// Харитага узатиладиган ҳолат — `GoogleMap` платформа кўринишисиз
 /// тестлаш учун харита ташқаридан қурилади ([EvTripMapBuilder]).
@@ -820,7 +821,7 @@ class _EvTripMapScreenState extends State<EvTripMapScreen>
         driveAvailable && (_drive.driving || (driveTarget?.arrived ?? false));
     final showDriveCard = driveMode && driveTarget != null;
 
-    return AnnotatedRegion<SystemUiOverlayStyle>(
+    return AvaBubbleScope(hidden: true, child: AnnotatedRegion<SystemUiOverlayStyle>(
       value: const SystemUiOverlayStyle(
         statusBarColor: Colors.transparent,
         statusBarIconBrightness: Brightness.dark,
@@ -1060,7 +1061,7 @@ class _EvTripMapScreenState extends State<EvTripMapScreen>
           },
         ),
       ),
-    );
+    ));
   }
 }
 

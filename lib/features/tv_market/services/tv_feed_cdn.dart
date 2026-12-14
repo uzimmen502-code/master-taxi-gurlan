@@ -93,7 +93,11 @@ class TvFeedCdn {
         final id = '${m['id'] ?? ''}';
         if (id.isEmpty) continue;
         try {
-          clips.add(TvClip.fromMap(id, m));
+          final clip = TvClip.fromMap(id, m);
+          // Эга 2026-12-15: сервер қўйган эга визиткаси — шу эга профили иловада ўқилмайди
+          // (`hydrateTvPublisherNames`). Йўқ бўлса — аввалгидек ўқилади.
+          final owner = TvFeedOwner.fromFeedJson(m);
+          clips.add(owner == null ? clip : clip.copyWith(feedOwner: owner));
         } catch (_) {
           // Битта бузуқ ёзув бутун лентани йиқитмасин.
         }

@@ -43,18 +43,33 @@ class TvPublisherHydrate {
   final Map<String, String> publicNames;
 }
 
+/// CDN лентасидаги сервер визиткалари (эга 2026-12-15): каноник эга id → визитка. Тўлиқ бўлмаган
+/// визитка ([TvFeedOwner.displayName] `null`) киритилмайди — у эга аввалгидек ўқилади.
+Map<String, TvPublicCard> tvFeedOwnerCards(Iterable<TvClip> clips) {
+  final out = <String, TvPublicCard>{};
+  for (final c in clips) {
+    final owner = c.feedOwner;
+    final name = owner?.displayName;
+    final id = canonicalPhoneId(c.ownerPhone);
+    if (owner == null || name == null || id.isEmpty) continue;
+    out[id] = TvPublicCard(name: name, photoUrl: owner.photoUrl);
+  }
+  return out;
+}
+
 /// Барча жойлаштирувчилар учун `tv_public_profiles` / дўкон номи.
 ///
 /// T2 (эга 2026-12-07): ҳар эга учун БИТТА профиль ўқиши (исм + расм бирга; аввал икки марта) ва
 /// сеанс кеши — лента «яна юклаш»да фақат ЯНГИ эгалар ўқилади (аввал барча клиплар учун қайтадан).
 /// Эга тумани ҳам кешланади ([TvClipGeo.resolveForOwners]).
+/// Эга 2026-12-15: CDN клипида сервер визиткаси бўлса ([TvClip.feedOwner]) — шу эга профили ЎҚИЛМАЙДИ.
 Future<TvPublisherHydrate> hydrateTvPublisherNames(List<TvClip> clips) async {
   if (clips.isEmpty) {
     return const TvPublisherHydrate(clips: [], publicNames: {});
   }
   final phones = clips.map((c) => c.ownerPhone);
   final results = await Future.wait([
-    TvPublicProfilesRepository().fetchCards(phones),
+    TvPublicProfilesRepository().fetchCards(phones, known: tvFeedOwnerCards(clips)),
     TvClipGeo.resolveForOwners(phones),
   ]);
   final cards = results[0] as Map<String, TvPublicCard>;

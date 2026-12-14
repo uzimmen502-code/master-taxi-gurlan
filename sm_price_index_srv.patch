@@ -1,7 +1,7 @@
 From 569eaf04e8975fd5e0d93b976356dd7e318f9552 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Sun, 13 Dec 2026 23:14:21 +0000
-Subject: [PATCH 1/8] =?UTF-8?q?feat(sm):=20=C2=AB=D0=9D=D0=B0=D1=80=D1=85?=
+Subject: [PATCH 1/9] =?UTF-8?q?feat(sm):=20=C2=AB=D0=9D=D0=B0=D1=80=D1=85?=
  =?UTF-8?q?=20=D0=B2=D0=BE=D1=81=D0=B8=D1=82=D0=B0=D0=BB=D0=B0=D1=80=D0=B8?=
  =?UTF-8?q?=C2=BB=201-=D0=B1=D0=BE=D1=81=D2=9B=D0=B8=D1=87=20=D1=81=D0=B5?=
  =?UTF-8?q?=D1=80=D0=B2=D0=B5=D1=80=20=E2=80=94=20=D0=BA=D1=83=D0=BD=D0=BB?=
@@ -1051,7 +1051,7 @@ index 00000000..6cd7afbc
 From 3781cf30da4dc810196c7ab4983cf1454c162c9a Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Sun, 13 Dec 2026 23:24:40 +0000
-Subject: [PATCH 2/8] =?UTF-8?q?fix(sm-price-index):=20packQty=20=D1=84?=
+Subject: [PATCH 2/9] =?UTF-8?q?fix(sm-price-index):=20packQty=20=D1=84?=
  =?UTF-8?q?=D0=B0=D2=9B=D0=B0=D1=82=20=D1=81=D0=BE=D0=BD=20=E2=80=94=20?=
  =?UTF-8?q?=D0=B8=D0=BB=D0=BE=D0=B2=D0=B0=20=D0=B2=D0=B0=20=D1=81=D0=B5?=
  =?UTF-8?q?=D1=80=D0=B2=D0=B5=D1=80=20=D1=82=D0=B5=D0=BA=D1=88=D0=B8=D1=80?=
@@ -1121,7 +1121,7 @@ index f3100c3d..80f7af83 100644
 From f2297120c79282c32b8d80b2f411860465664c44 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 14 Dec 2026 01:03:33 +0000
-Subject: [PATCH 3/8] =?UTF-8?q?fix(sm-price-index):=20=D1=82=D0=B5=D0=BA?=
+Subject: [PATCH 3/9] =?UTF-8?q?fix(sm-price-index):=20=D1=82=D0=B5=D0=BA?=
  =?UTF-8?q?=D1=88=D0=B8=D1=80=D1=83=D0=B2=20=D1=82=D1=83=D0=B7=D0=B0=D1=82?=
  =?UTF-8?q?=D0=B8=D1=88=D0=BB=D0=B0=D1=80=D0=B8=20=E2=80=94=20=D0=B1=D1=83?=
  =?UTF-8?q?=D1=8E=D1=80=D1=82=D0=BC=D0=B0=20=D2=9B=D0=B8=D0=BB=D0=B8=D0=B1?=
@@ -1754,7 +1754,7 @@ index 80f7af83..6917c5f9 100644
 From f7dbb5e9c8d10fcede9c0dd53266d048ccd0fc3b Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 14 Dec 2026 02:21:45 +0000
-Subject: [PATCH 4/8] =?UTF-8?q?fix(sm-price-index):=20=D0=B8=D0=BA=D0=BA?=
+Subject: [PATCH 4/9] =?UTF-8?q?fix(sm-price-index):=20=D0=B8=D0=BA=D0=BA?=
  =?UTF-8?q?=D0=B8=D0=BD=D1=87=D0=B8=20=D1=82=D0=B5=D0=BA=D1=88=D0=B8=D1=80?=
  =?UTF-8?q?=D1=83=D0=B2=20=E2=80=94=20=D1=91=D0=BB=D2=93=D0=B8=D0=B7=20?=
  =?UTF-8?q?=D0=B1=D0=B5=D0=BB=D0=B3=D0=B8=D0=BB=D0=B8=20=D1=82=D0=B0=D0=BA?=
@@ -2254,7 +2254,7 @@ index 6917c5f9..5a9e4fba 100644
 From b37f5307c84a46a1b6c927a60b095b633379ca3e Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 14 Dec 2026 03:19:11 +0000
-Subject: [PATCH 5/8] =?UTF-8?q?fix(sm-price-index):=20=D1=83=D1=87=D0=B8?=
+Subject: [PATCH 5/9] =?UTF-8?q?fix(sm-price-index):=20=D1=83=D1=87=D0=B8?=
  =?UTF-8?q?=D0=BD=D1=87=D0=B8=20=D1=82=D0=B5=D0=BA=D1=88=D0=B8=D1=80=D1=83?=
  =?UTF-8?q?=D0=B2=20=E2=80=94=20=D0=B1=D0=B5=D0=BB=D0=B3=D0=B8=D0=BB=D0=B8?=
  =?UTF-8?q?=D0=BB=D0=B0=D1=80=20=D1=8F=D1=87=D0=B5=D0=B9=D0=BA=D0=B0=D1=81?=
@@ -2558,7 +2558,7 @@ index 5a9e4fba..b4e25ba2 100644
 From c18e66bba1423b8ed778d2445357ac3d643035b9 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 14 Dec 2026 04:16:38 +0000
-Subject: [PATCH 6/8] =?UTF-8?q?fix(sm-price-index):=20=D1=82=D1=9E=D1=80?=
+Subject: [PATCH 6/9] =?UTF-8?q?fix(sm-price-index):=20=D1=82=D1=9E=D1=80?=
  =?UTF-8?q?=D1=82=D0=B8=D0=BD=D1=87=D0=B8=20=D1=82=D0=B5=D0=BA=D1=88=D0=B8?=
  =?UTF-8?q?=D1=80=D1=83=D0=B2=20=E2=80=94=20=D0=B1=D0=B5=D0=BB=D0=B3=D0=B8?=
  =?UTF-8?q?=20=D1=91=D0=BF=D0=B8=D1=88=D0=BB=D0=B0=D1=80=20=D2=9B=D0=B0?=
@@ -2712,7 +2712,7 @@ index 18ce788b..d22ed06d 100644
 From 89975e9c1584dbe670d318194977391237479026 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 14 Dec 2026 04:47:14 +0000
-Subject: [PATCH 7/8] =?UTF-8?q?fix(sm-price-index):=20=D0=B1=D0=B5=D1=88?=
+Subject: [PATCH 7/9] =?UTF-8?q?fix(sm-price-index):=20=D0=B1=D0=B5=D1=88?=
  =?UTF-8?q?=D0=B8=D0=BD=D1=87=D0=B8=20=D1=82=D0=B5=D0=BA=D1=88=D0=B8=D1=80?=
  =?UTF-8?q?=D1=83=D0=B2=20=E2=80=94=20=D0=B1=D0=B5=D0=BB=D0=B3=D0=B8=D0=BB?=
  =?UTF-8?q?=D0=B0=D1=80=20=D0=B1=D1=9E=D0=BB=D0=B8=D0=BC=D0=B8=20=D1=8F?=
@@ -2920,7 +2920,7 @@ index d22ed06d..15451224 100644
 From 6d069cfd4105ae70547808f6b28e99bb9c03e84b Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 14 Dec 2026 05:18:41 +0000
-Subject: [PATCH 8/8] =?UTF-8?q?fix(sm-price-index):=20=D0=BE=D0=BB=D1=82?=
+Subject: [PATCH 8/9] =?UTF-8?q?fix(sm-price-index):=20=D0=BE=D0=BB=D1=82?=
  =?UTF-8?q?=D0=B8=D0=BD=D1=87=D0=B8=20=D1=82=D0=B5=D0=BA=D1=88=D0=B8=D1=80?=
  =?UTF-8?q?=D1=83=D0=B2=20=E2=80=94=20=D0=B1=D0=B5=D0=BB=D0=B3=D0=B8=D0=BB?=
  =?UTF-8?q?=D0=B0=D1=80=20=D0=B1=D1=9E=D0=BB=D0=B8=D0=BC=D0=B8=20=D0=B8?=
@@ -3095,6 +3095,97 @@ index 15451224..86d1c924 100644
      logs.length = 0;
      await fresh({ t1: { price: 100 }, t2: { price: 10000 }, t3: { price: 10000 } });
      await X.runPriceIndex(db, admin, { nowMs: at(D1), log });
+-- 
+2.43.0
+
+
+From 58564ba2678a0dc2a041d9fec575f38bf1bfce6b Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 14 Dec 2026 06:03:01 +0000
+Subject: [PATCH 9/9] =?UTF-8?q?test(sm-price-index):=20=D0=B5=D1=82=D1=82?=
+ =?UTF-8?q?=D0=B8=D0=BD=D1=87=D0=B8=20=D1=82=D0=B5=D0=BA=D1=88=D0=B8=D1=80?=
+ =?UTF-8?q?=D1=83=D0=B2=20=E2=80=94=20F22=20=D2=B3=D0=B0=D1=80=20=D0=B1?=
+ =?UTF-8?q?=D0=B8=D1=80=20=D0=BF=D0=B0=D1=87=D0=BA=D0=B0=D0=BD=D0=B8=20?=
+ =?UTF-8?q?=D1=82=D0=B5=D0=BA=D1=88=D0=B8=D1=80=D0=B0=D0=B4=D0=B8,=20?=
+ =?UTF-8?q?=D0=B8=D0=B7=D0=BE=D2=B3=D0=B4=D0=B0=D0=B3=D0=B8=20=D1=87=D0=B5?=
+ =?UTF-8?q?=D0=B3=D0=B0=D1=80=D0=B0=20=D0=B0=D0=BD=D0=B8=D2=9B=D0=BB=D0=B0?=
+ =?UTF-8?q?=D0=BD=D0=B4=D0=B8=20(R7-SRV-1/2)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+R7-SRV-2 (тестдаги бўшлиқ): F22 иш рад этилмаса текширувни тўхтатарди —
+белгилар сақлаш хатосини ютиб индексни ёзадиган регрессия ўтиб кетарди.
+Энди пачкалар сони тўлиқ ишдан олинади, ҳар бир узилишда иш рад этилиши
+шарт ва эртанги текширув доим бажарилади (S17 мутанти ушланди).
+
+R7-SRV-1 (паст, очиқ): «сақланган ҳар бир кунлик нусха сақланган белги
+қарорларига таянади» даъвоси шу кундаги иккинчи ишда нотўғри — аввалги
+ишнинг кунлик нусхаси қолади. Изоҳ аниқланди; амалий чора — узилишдан кейин
+шу куннинг ўзида яна тўлиқ иш. Мантиқ ўзгармади.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01V2URzZiS8axF3zWvHrNqZR
+---
+ functions/sm_price_index.js              | 13 ++++++++-----
+ functions/test/sm_price_index_cf.test.js | 17 ++++++++++++-----
+ 2 files changed, 20 insertions(+), 10 deletions(-)
+
+diff --git a/functions/sm_price_index.js b/functions/sm_price_index.js
+index 6169adf2..888fd226 100644
+--- a/functions/sm_price_index.js
++++ b/functions/sm_price_index.js
+@@ -432,11 +432,14 @@ async function runPriceIndex(db, admin, { nowMs = Date.now(), log = () => {} } =
+   // тартибда янги асос ёзилиб, ёпишлар қолиб кетса, белгилилар ячейкаси абадий ушланарди.
+   // Белгилар бўлими алоҳида пачкада (SRV-HELD-4): ≤ WRITE_CHUNK бўлса белги ҳолати бир пачкада, атомар ўзгаради —
+   // «янги белги + эски асос» аралаш ҳолати қолмайди. Ундан кўп бўлса (жуда кўп шубҳали нарх) — огоҳлантириш: атомарлик
+-  // йўқ, фақат ёпишлар олдинлиги. Белгилар индексдан ОЛДИН сақланади (SRV-HELD-5): сақланган ҳар бир индекс/кунлик
+-  // нусха ҳужжати сақланган белги қарорларига таянади. Иш белгилардан кейин узилса — белгилар бугунги (шу кун қайта
+-  // ишласа ўша натижа, SRV-HELD-2), индекснинг сақланмаган қисми кечаги; кунлик нусхаси сақланмаган вилоятда эртасига
+-  // p1 йўқ — «арзонлашди» белгиси чиқмайди (нотўғри p1 эмас). Аксинча тартибда белгилар узилса, кунлик нусха сақланиб,
+-  // белгиланиши керак бўлган хато нарх белгисиз қоларди — эртасига сохта «▼» ва модерацияда белги йўқ.
++  // йўқ, фақат ёпишлар олдинлиги. Белгилар индексдан ОЛДИН сақланади (SRV-HELD-5): шу иш сақлаган индекс/кунлик
++  // нусха ҳужжатлари шу ишнинг сақланган белги қарорларига таянади. Иш белгилардан кейин узилса — белгилар бугунги
++  // (шу кун қайта ишласа ўша натижа, SRV-HELD-2), индекснинг сақланмаган қисми аввалги ҳолатда; бугун кунлик нусхаси
++  // ёзилмаган вилоятда эртасига p1 йўқ — «арзонлашди» белгиси чиқмайди. Аксинча тартибда белгилар узилса, кунлик нусха
++  // сақланиб, белгиланиши керак бўлган хато нарх белгисиз қоларди — эртасига сохта «▼» ва модерацияда белги йўқ.
++  // Чегара (R7-SRV-1, очиқ, паст): шу куни аввалроқ иш бўлган бўлса, унинг кунлик нусхаси (ўша иш қарорлари билан)
++  // қолади; кейинги иш белгилардан кейин узилиб, орада нархлар ўзгарган бўлса, эртанги p1 эскирган бўлиши мумкин.
++  // Шундай узилишдан кейин (лог SM_PRICE_INDEX_FAILED) иш шу куннинг ўзида яна тўлиқ ишга туширилсин.
+   const flagStart = writes.length;
+   const flagged = new Set(built.flags.map((f) => f.productId));
+   const present = new Set(prodSnap.docs.filter((s) => s.get('smDeleted') !== true).map((s) => s.id));
+diff --git a/functions/test/sm_price_index_cf.test.js b/functions/test/sm_price_index_cf.test.js
+index 86d1c924..bc424f00 100644
+--- a/functions/test/sm_price_index_cf.test.js
++++ b/functions/test/sm_price_index_cf.test.js
+@@ -525,14 +525,21 @@ async function main() {
+     // Регрессия (SRV-HELD-5, 2026-12-14): 89975e9c да индекс пачкаси (бугунги кунлик нусха — эртанги p1 манбаи) белгилар
+     // пачкасидан ОЛДИН эди. Белгилар пачкаси узилса: кунлик нусха [b 16000] сақланган, хато нарх x=1000 эса белгисиз.
+     // Эртасига b, c сотувдан чиқса x ёлғиз, белгисиз — қатор {x 1000, p1 16000}: «▼93 %», модерацияда эса белги йўқ.
+-    // Тузатиш усулига боғлиқ эмас: ҳар бир пачка навбати билан узилади (пачка қолмагунча).
+-    for (let n = 1; ; n += 1) {
++    // Тузатиш усулига боғлиқ эмас: пачкалар сони тўлиқ ишдан олинади ва ҳар бир пачка навбати билан узилади. Иш рад
++    // этилиши шарт — сақлаш хатоси ютилмасин (review R7-SRV-2: аввал иш рад этилмаса текширув тўхтарди, белгилар
++    // хатосини ютиб индексни ёзадиган регрессия ўтиб кетарди).
++    const scenario = async () => {
+       await fresh({ b: { price: 16000 }, c: { price: 16500 } });
+       await X.runPriceIndex(db, admin, { nowMs: at(D1), log });
+       await db.doc('platform_products/x').set(OFFER({ price: 1000 }));
+-      const cut = await X.runPriceIndex(failCommit(n), admin, { nowMs: at(D2), log }).then(() => null, (e) => e);
+-      if (!cut) break;
+-      assert.match(String(cut.message), /INJECTED_BATCH_FAIL/);
++    };
++    await scenario();
++    const all = [];
++    await X.runPriceIndex(failCommit(-1, all), admin, { nowMs: at(D2), log });
++    assert.ok(all.length >= 1, JSON.stringify(all));
++    for (let n = 1; n <= all.length; n += 1) {
++      await scenario();
++      await assert.rejects(X.runPriceIndex(failCommit(n), admin, { nowMs: at(D2), log }), /INJECTED_BATCH_FAIL/, `${n}-пачка`);
+       await Promise.all(['b', 'c'].map((id) => db.doc(`platform_products/${id}`).update({ smStatus: 'out_of_stock' })));
+       await X.runPriceIndex(db, admin, { nowMs: at(D3), log });
+       const rows = (await get('sm_price_index/xorazm')).rows;
 -- 
 2.43.0
 

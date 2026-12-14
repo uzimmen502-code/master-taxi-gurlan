@@ -136,7 +136,7 @@ class _SmFarmerOfferCardState extends State<SmFarmerOfferCard> {
                   ? context.tr('sm_out_of_stock')
                   : context.tr('sm_farmer_stock').replaceAll('{qty}', '${smFormatQty(o.stockMilli!)} $unit'.trim()),
             ),
-            if (o.minQtyMilli != null)
+            if (o.enforcedMinQtyMilli != null)
               _Line(
                 icon: Icons.scale_outlined,
                 text: context.tr('sm_farmer_min').replaceAll('{qty}', '${smFormatQty(o.minOrderMilli)} $unit'.trim()),

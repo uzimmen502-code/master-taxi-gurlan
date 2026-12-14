@@ -48,7 +48,7 @@ List<({String key, String label, String value})> smOfferAboutRows(
   add('harvest', context.tr('sm_detail_harvest'), o.harvestYear == null ? '' : '${o.harvestYear}');
   add('area', context.tr('sm_detail_area'), smOfferArea(o, group, lang));
   if (unit.isNotEmpty) add('unit', context.tr('sm_detail_unit'), o.weighed ? '$unit (${context.tr('sm_detail_weighed')})' : unit);
-  if (o.minOrderMilli > o.stepMilli || o.minQtyMilli != null) {
+  if (o.enforcedMinQtyMilli != null) {
     add('min', context.tr('sm_detail_min'), '${smFormatQty(o.minOrderMilli)} $unit'.trim());
   }
   add('pack', context.tr('sm_detail_pack'), o.packLabel);
@@ -215,8 +215,8 @@ class _SmOfferDetailScreenState extends State<SmOfferDetailScreen> {
                       key: const ValueKey('sm_detail_unavailable'),
                       textAlign: TextAlign.center,
                       style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: t.danger)),
-                  // Эга 2026-12-03: тугаган (намуна эмас) — «Келганда хабар беринг», тўловсиз.
-                  if (!o.sample) SmNotifyWhenBackButton(productId: o.id),
+                  // Эга 2026-12-03: тугаган (намуна эмас) — «Келганда хабар беринг», тўловсиз; сервер ёзадигани — waitlistOpen.
+                  if (o.waitlistOpen) SmNotifyWhenBackButton(productId: o.id),
                 ]),
         ),
       ),

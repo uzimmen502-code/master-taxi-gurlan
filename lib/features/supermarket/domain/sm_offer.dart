@@ -113,10 +113,22 @@ class SmOffer {
   /// Шу кун (Тошкент YYYY-MM-DD) учун шартномали деҳқон/сотувчи таклифими (сервер ҳам текширади).
   bool isContracted(String todayKey) => seller != null && seller!.contractActiveOn(todayKey);
 
-  /// Энг кичик рухсат этилган миқдор: max(қадам, минимум).
-  int get minOrderMilli {
+  /// Сервер текширадиган энг кам миқдор (supermarket.js MIN_QTY → farmerDirect.minQtyProblem, `m > 0`): ФАҚАТ ҳамкор
+  /// таклифида (smPartnerKey бор; деҳқон қатори ҳам ҳамкор таклифи — planFarmerOrder). Ҳамкорсиз таклифдаги smMinQty
+  /// серверда текширилмайди — илова ҳам ҳисобга олмайди (7, 18-банд). `null` — минимум йўқ.
+  int? get enforcedMinQtyMilli {
     final m = minQtyMilli;
-    return m != null && m > stepMilli ? m : stepMilli;
+    return partnerKey.isNotEmpty && m != null && m > 0 ? m : null;
+  }
+
+  /// Энг кичик буюртма миқдори = сервер қабул қиладиган энг кичик миқдор (буюртма йўли; тунги нарх индекси
+  /// sm_price_index.minOrderMilliOf ҳам шу): бир қадам; [enforcedMinQtyMilli] қадамдан катта бўлса — ундан кичик
+  /// бўлмаган энг яқин қадам карраси (1,2 кг, қадам 0,5 → 1,5 кг: 1 кг — MIN_QTY, 1,2 кг — QTY_STEP_INVALID).
+  int get minOrderMilli {
+    final m = enforcedMinQtyMilli;
+    if (m == null || m <= stepMilli) return stepMilli;
+    if (stepMilli <= 0) return m; // fromMap қадамни доим > 0 қилади — нолга бўлинмасин.
+    return ((m + stepMilli - 1) ~/ stepMilli) * stepMilli;
   }
 
   /// Эга 2026-11-28 (ҳамкор модели): эски «AVA» таклифи — харидорга «Намуна» бўлиб кўринади, СОТИЛМАЙДИ (сервер ҳам рад этади).
@@ -153,9 +165,15 @@ class SmOffer {
 
   bool get isSupermarket => groupId.isNotEmpty;
   bool get visible => isSupermarket && status != SmStatus.hidden && price > 0;
-  /// Сотувда: ҳолат active ВА қолдиқ бор. Сервер (supermarket.js) stock йўқ/0 ни «0 мавжуд» деб
-  /// ҳисоблайди — клиент ҳам шундай (буюртмада OUT_OF_STOCK бўлмасин).
-  bool get available => visible && !sample && status == SmStatus.active && (stockMilli ?? 0) >= stepMilli;
+  /// Сотувда = сервер ҳозир буюртмани қабул қилади: active, намуна эмас ВА қолдиқ ≥ [minOrderMilli] (қадам ва ҳамкор
+  /// минимуми). Сервер (supermarket.js) stock йўқ/0 ни «0 мавжуд» деб ҳисоблайди — клиент ҳам шундай. Қолдиқ ундан кам
+  /// бўлса ҳар қандай миқдор рад этилади (MIN_QTY, QTY_STEP_INVALID ёки OUT_OF_STOCK).
+  bool get available => visible && !sample && status == SmStatus.active && (stockMilli ?? 0) >= minOrderMilli;
+
+  /// «Келганда хабар беринг» — сервер smWaitlistSubscribe шарти билан бир хил: намуна эмас ВА «active + stock > 0» ЭМАС
+  /// (акс ҳолда ALREADY_AVAILABLE). Қолдиғи бор, лекин [minOrderMilli] дан кам таклиф сотувда эмас, навбатга ҳам
+  /// ёзилмайди: сервер «қайтди» хабарини stock 0 / out_of_stock ҳолатидан чиққанда юборади.
+  bool get waitlistOpen => isSupermarket && !sample && !(status == SmStatus.active && (stockMilli ?? 0) > 0);
 
   String varietyName(String lang) => localizedName(varietyNames, lang, fallback: name);
   String qualityName(String lang) => localizedName(qualityNames, lang);

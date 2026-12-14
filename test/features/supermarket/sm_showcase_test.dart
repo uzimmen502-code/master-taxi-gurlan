@@ -80,17 +80,19 @@ void main() {
     });
   });
 
+  // Минимум (smMinQty) сервер MIN_QTY'да фақат ҳамкор таклифида текширилади — шу ҳолатлар ҳамкор таклифи (smPartnerKey).
+  // Ҳамкорсиз таклиф ва каррали бўлмаган минимум — sm_min_order_test.dart.
   group('smQuickAddQty', () {
     test('энг кичик миқдор = max(қадам, минимум)', () {
       expect(smQuickAddQty(_raw('a', {})), 500);
-      expect(smQuickAddQty(_raw('b', {'smMinQty': 2})), 2000);
+      expect(smQuickAddQty(_raw('b', {'smMinQty': 2, 'smPartnerKey': 'k1'})), 2000);
     });
 
     test('сотилмайдиган / намуна / қолдиқ минимумдан кам — null', () {
       expect(smQuickAddQty(_raw('a', {'smStatus': 'out_of_stock'})), isNull);
       expect(smQuickAddQty(_raw('b', {'smSample': true})), isNull);
-      expect(smQuickAddQty(_raw('c', {'smMinQty': 5, 'stock': 3})), isNull);
-      expect(smQuickAddQty(_raw('d', {'smMinQty': 3, 'stock': 3})), 3000, reason: 'чегара: тенг — мумкин');
+      expect(smQuickAddQty(_raw('c', {'smMinQty': 5, 'stock': 3, 'smPartnerKey': 'k1'})), isNull);
+      expect(smQuickAddQty(_raw('d', {'smMinQty': 3, 'stock': 3, 'smPartnerKey': 'k1'})), 3000, reason: 'чегара: тенг — мумкин');
     });
   });
 

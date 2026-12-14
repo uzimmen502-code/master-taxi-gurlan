@@ -15,6 +15,8 @@ import 'package:video_player/video_player.dart';
 import '../../../core/geo/geo_names.dart';
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/utils/idempotent_create.dart';
+import '../../../core/utils/photo_upload_queue.dart';
 import '../../../core/utils/user_error.dart';
 import '../../../shared/widgets/celebration_dialog.dart';
 import '../../../shared/widgets/wallet_topup_ui.dart';
@@ -205,6 +207,60 @@ class _TvPublishScreenState extends State<TvPublishScreen>
   final _productPhotos = <XFile>[];
   List<TvShopItem> _myItems = const [];
   final _shopRepo = TvShopRepository();
+
+  /// Янги товар ва клип ID'лари — экран очилганда БИР марта (тезлик аудити 2026-12-15, C): тармоқ узилиб
+  /// «Жойлаш» қайта босилса ҳам ўша ID — иккинчи товар/клип яратилмайди.
+  late final String _newShopItemId = newFirestoreAutoId();
+  late final String _newClipId = newFirestoreAutoId();
+  final _clipCreator = IdempotentCreator();
+
+  /// Товар расмлари танлангач орқа фонда юкланади (B); ёзилмаганлари экран ёпилганда ўчирилади.
+  late final PhotoUploadQueue _photoUploads = PhotoUploadQueue(
+    upload: (path) => _storageService.uploadShopPhotoFromPath(ownerPhone: _publisherPhone(), path: path),
+    delete: _storageService.deleteShopPhoto,
+    onChanged: () {
+      if (mounted) setState(() {});
+    },
+  );
+
+  List<String> get _productPhotoPaths => [for (final f in _productPhotos) f.path];
+
+  static String _publisherPhone() {
+    final user = FirebaseAuth.instance.currentUser;
+    return canonicalPhoneId(user?.phoneNumber ?? user?.uid ?? '');
+  }
+
+  /// Юкланган видео ва постер (қайта уринишда қайта сиқилмайди ва юкланмайди). [source] — танланган файл йўли.
+  ({String source, String videoUrl, String posterUrl, String localPath})? _uploadedVideo;
+
+  /// Видео ёзувга (клип `set` ёки `publishTvAd`) юборилиб натижа НОМАЪЛУМ қолди (таймаут/тармоқ) — клип
+  /// яратилган бўлиши мумкин, видео Storage'дан ўчирилмайди.
+  bool _videoMaybeUsed = false;
+
+  /// Шу видео билан юборилган ёзувлардан бирининг натижаси номаълум қолган (таймаут/тармоқ) — доимий белги.
+  bool _videoUncertain = false;
+
+  /// Ёзув йиқилди. Сервер АНИҚ рад этган ва бу видео билан аввал номаълум натижа бўлмаган — клип яратилмагани
+  /// аниқ, видео ёзувга тушмаган ҳисобланади. Акс ҳолда ўчирилмайди: аввалги ёзув кечикиб етиб келган ва
+  /// кейингиси UPDATE сифатида рад этилган бўлиши мумкин.
+  void _afterWriteFailed(Object e) {
+    if (isDefiniteWriteRejection(e) && !_videoUncertain) {
+      _videoMaybeUsed = false;
+    } else {
+      _videoUncertain = true;
+    }
+  }
+
+  /// Ҳеч бир ёзувга тушмаган юкланган видеони ўчириш (янги видео танланди ёки экран ташлаб кетилди).
+  void _dropUploadedVideo() {
+    final v = _uploadedVideo;
+    _uploadedVideo = null;
+    if (v != null && !_videoMaybeUsed) {
+      unawaited(TvStorageService().deleteClipFiles(videoUrl: v.videoUrl, posterUrl: v.posterUrl));
+    }
+    _videoMaybeUsed = false;
+    _videoUncertain = false;
+  }
   String _districtPreview = '';
   String _districtPreviewId = '';
 
@@ -369,6 +425,9 @@ class _TvPublishScreenState extends State<TvPublishScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    // Ташлаб кетилди: ёзувга тушмаган товар расмлари ва видео Storage'да эгасиз қолмасин.
+    unawaited(_photoUploads.close());
+    _dropUploadedVideo();
     unawaited(_balanceSub?.cancel());
     _titleCtrl.dispose();
     _priceCtrl.dispose();
@@ -469,14 +528,13 @@ class _TvPublishScreenState extends State<TvPublishScreen>
       );
       return;
     }
-    final picked = await _picker.pickMultiImage(
-      imageQuality: 88,
-      limit: room,
-    );
-    if (picked.isEmpty) return;
+    final picked = await pickGalleryPhotos(room: room, imageQuality: 88);
+    if (picked.isEmpty || !mounted) return;
     setState(() {
-      _productPhotos.addAll(picked.take(room));
+      _productPhotos.addAll(picked);
     });
+    // Танлангач дарров юклаш бошланади (тезлик аудити 2026-12-15, B).
+    _photoUploads.start([for (final f in picked) f.path]);
   }
 
   bool get _isEdit => widget.editClip != null;
@@ -877,11 +935,11 @@ class _TvPublishScreenState extends State<TvPublishScreen>
       _publishStage = context.tr('tv_publish_compressing');
     });
 
-    // Хатолик юз берса Storage'да «етим» файл қолмаслиги учун — юкланган
-    // URL'лар шу ерда сақланади ва `catch`да ўчирилади.
-    var uploadedVideoUrl = '';
-    var uploadedPosterUrl = '';
+    // Юкланган видео [_uploadedVideo]да сақланади: хато бўлса қайта уриниш уни қайта сиқмайди ва юкламайди
+    // (тезлик аудити 2026-12-15). Ёзувга тушмагани экран ёпилганда ўчирилади ([_dropUploadedVideo]); ёзувга
+    // юборилиб натижаси номаълум қолгани ([_videoMaybeUsed]) — ўчирилмайди.
     var completed = false;
+    var writeSent = false;
     try {
       final phoneRaw = user.phoneNumber ?? user.uid;
       final phone = canonicalPhoneId(phoneRaw);
@@ -892,18 +950,26 @@ class _TvPublishScreenState extends State<TvPublishScreen>
       final ownerName = await resolveLocalTvOwnerGivenName(phone: phone);
       final ownerDisplay = tvOwnerDisplayName(ownerName);
 
-      final uploaded = await _uploadPickedVideo(phone);
+      final source = _videoFile!.path;
+      if (_uploadedVideo != null && _uploadedVideo!.source != source) _dropUploadedVideo();
+      var uploaded = _uploadedVideo;
+      if (uploaded == null) {
+        final up = await _uploadPickedVideo(phone);
+        uploaded = (source: source, videoUrl: up.videoUrl, posterUrl: up.posterUrl, localPath: up.localPath);
+        _uploadedVideo = uploaded;
+      }
       if (!mounted) return;
       final videoUrl = uploaded.videoUrl;
       final posterUrl = uploaded.posterUrl;
-      uploadedVideoUrl = videoUrl;
-      uploadedPosterUrl = posterUrl;
 
       if (isAd) {
         setState(() {
           _publishStage = context.tr('tv_ad_publishing');
           _progressDeterminate = false;
         });
+        // Видео ёзувга юборилмоқда: жавоб келмаса (таймаут) клип серверда яратилган бўлиши мумкин.
+        writeSent = true;
+        _videoMaybeUsed = true;
         // Реклама модерациядан ўтмайди — CF тўлов заҳоти `active` қилиб
         // яратади (🔴1/3 қарори). `scope`/`regionId` — CF'да нархни қайта
         // текшириш ва feed'да «вилоят»/«республика» бирлаштириш учун.
@@ -933,6 +999,7 @@ class _TvPublishScreenState extends State<TvPublishScreen>
           ),
         );
         completed = true;
+        _uploadedVideo = null; // клипга тегишли — энди ўчирилмайди
         final adClipId = (result['clipId'] ?? '').toString().trim();
         if (adClipId.isNotEmpty) widget.onClipCreated?.call(adClipId);
         if (!mounted) return;
@@ -978,13 +1045,13 @@ class _TvPublishScreenState extends State<TvPublishScreen>
           name: ownerDisplay,
         );
         if (_attachItemId.isEmpty) {
-          final photoUrls = await _storageService.uploadShopPhotos(
-            ownerPhone: phone,
-            filePaths: _productPhotos.map((f) => f.path).toList(),
-          );
+          // Танлангач юклаш бошланган — фақат тугамаганлари кутилади, йиқилгани қайта юкланади (B).
+          final photoUrls = await _photoUploads.urlsFor(_productPhotoPaths);
+          _photoUploads.commit(photoUrls);
           shopItemId = await _shopRepo.createItem(
             TvShopItem(
-              id: '',
+              // Экран очилгандаги ID — қайта уриниш иккинчи товар яратмайди (C).
+              id: _newShopItemId,
               ownerPhone: phone,
               ownerName: ownerDisplay,
               title: title,
@@ -1048,17 +1115,26 @@ class _TvPublishScreenState extends State<TvPublishScreen>
         ),
       );
 
-      final clipRef = await FirebaseFirestore.instance
-          .collection('tv_clips')
-          .add({
+      // Экран очилгандаги ID + `set` + таймаут (C): қайта уринишда клип серверда бор ва ўзиники бўлса иккинчи
+      // ёзув юборилмайди (rules: эга янгилашида `createdAt`/`status` ўзгармайди — тўлиқ `set` рад этиларди).
+      final clipRef = FirebaseFirestore.instance.collection('tv_clips').doc(_newClipId);
+      final clipData = {
         ...clip.toMap(),
         ...TvPublishRules.socialConsentFields(
           networks: socialNets,
           version: TvPublishRules.socialConsentVersion(socialNets),
           serverTime: FieldValue.serverTimestamp(),
         ),
-      });
+      };
+      writeSent = true;
+      _videoMaybeUsed = true;
+      await _clipCreator.create(
+        id: clipRef.id,
+        write: () => clipRef.set(clipData),
+        check: () => checkOwnDoc(clipRef, isMine: (d) => canonicalPhoneId('${d['ownerPhone'] ?? ''}') == phone),
+      );
       completed = true;
+      _uploadedVideo = null; // клипга тегишли — энди ўчирилмайди
       widget.onClipCreated?.call(clipRef.id);
       if (shopItemId.isNotEmpty) {
         await _shopRepo.addClipToItem(
@@ -1099,6 +1175,7 @@ class _TvPublishScreenState extends State<TvPublishScreen>
       if (!mounted) return;
       Navigator.pop(context, true);
     } on FirebaseFunctionsException catch (e) {
+      if (writeSent && !completed) _afterWriteFailed(e);
       final msg = e.message == 'SHOP_ITEM_INVALID'
           ? (mounted ? context.tr('tv_ad_shop_item_invalid') : '')
           : e.code == 'failed-precondition' && e.message == 'insufficient_balance'
@@ -1107,20 +1184,16 @@ class _TvPublishScreenState extends State<TvPublishScreen>
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
     } catch (e) {
+      if (writeSent && !completed) _afterWriteFailed(e);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(userErrorMessage(context, e))),
       );
     } finally {
-      // Клип яратилмаган бўлса — юкланган видео/постер Storage'да
-      // «етим» қолмасин (айниқса пуллик эълонда: баланс етмаслиги
-      // айнан юклашдан кейин маълум бўлади).
-      if (!completed && uploadedVideoUrl.isNotEmpty) {
-        unawaited(TvStorageService().deleteClipFiles(
-          videoUrl: uploadedVideoUrl,
-          posterUrl: uploadedPosterUrl,
-        ));
-      }
+      // Клип яратилмаган бўлса юкланган видео/постер аввал дарров ўчириларди; энди қайта уриниш учун сақланади
+      // (баланс тўлдирилгач ёки тармоқ қайтгач қайта юкланмайди). Экран ёпилган бўлса — ёзувга тушмагани шу ерда
+      // ўчади (dispose юклаш тугашидан олдин ўтиб кетган бўлиши мумкин).
+      if (!mounted) _dropUploadedVideo();
       if (mounted) {
         setState(() {
           _publishing = false;
@@ -1444,6 +1517,7 @@ class _TvPublishScreenState extends State<TvPublishScreen>
             onAdd: _pickProductPhotos,
             onRemove: (i) => setState(() => _productPhotos.removeAt(i)),
           ),
+          PhotoUploadProgressLine(queue: _photoUploads, paths: _productPhotoPaths),
         ],
       ],
       const SizedBox(height: 8),
@@ -1599,6 +1673,8 @@ class _ProductPhotoStrip extends StatelessWidget {
                       width: 108,
                       height: 108,
                       fit: BoxFit.cover,
+                      // 108 px катак — шу ўлчамда декод (тезлик аудити 2026-12-15).
+                      cacheWidth: thumbCacheWidth(context, 108),
                     ),
                   ),
                   if (i == 0)

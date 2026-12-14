@@ -7,6 +7,7 @@ import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/utils/formatters.dart';
+import '../../../core/utils/photo_upload_queue.dart' show kImmutableMediaCacheControl;
 import '../models/tv_shop.dart';
 
 /// Storage'нинг стандарти `private, max-age=0` — ҳеч бир CDN/оралиқ кэш
@@ -14,7 +15,7 @@ import '../models/tv_shop.dart';
 /// ўзгармайди: ҳар юклашда янги ном (timestamp + uuid) берилади, шунинг
 /// учун `immutable` хавфсиз. Сервер томондаги жуфти:
 /// `TV_CLIP_CACHE_CONTROL` (functions/index.js).
-const _tvMediaCacheControl = 'public, max-age=31536000, immutable';
+const _tvMediaCacheControl = kImmutableMediaCacheControl;
 
 /// Юклаш папкаси (аудит 2026-12-07): storage.rules `tv_clips/`, `tv_profile/`, `tv_shop/` га фақат
 /// ТОКЕНДАГИ телефон папкасига ёзишга рухсат беради. Чақирувчилар папкани қурилмада сақланган
@@ -120,8 +121,18 @@ class TvStorageService {
         'item_${DateTime.now().millisecondsSinceEpoch}_${_uuid.v4().substring(0, 8)}.jpg';
     final ref =
         _storage.ref().child('tv_shop').child(_folder(ownerPhone)).child(name);
-    await ref.putData(bytes, SettableMetadata(contentType: 'image/jpeg'));
+    // Товар расми ҳам ўзгармайди (янги ном) — видео каби узоқ кэшланади (тезлик аудити 2026-12-15).
+    await ref.putData(
+      bytes,
+      SettableMetadata(contentType: 'image/jpeg', cacheControl: _tvMediaCacheControl),
+    );
     return ref.getDownloadURL();
+  }
+
+  /// Формадан ташлаб кетилган (ҳеч бир ҳужжатга ёзилмаган) товар расмини ўчириш — [PhotoUploadQueue.close].
+  Future<void> deleteShopPhoto(String url) async {
+    if (url.isEmpty) return;
+    await _storage.refFromURL(url).delete();
   }
 
   Future<Uint8List> compressShopPhoto(Uint8List photoBytes) async {
@@ -164,10 +175,18 @@ class TvStorageService {
   }) async {
     final urls = <String>[];
     for (final path in filePaths.take(TvShopItem.maxPhotos)) {
-      var bytes = await readPickedPhotoBytes(path);
-      bytes = await compressShopPhoto(bytes);
-      urls.add(await uploadShopPhoto(ownerPhone: ownerPhone, bytes: bytes));
+      urls.add(await uploadShopPhotoFromPath(ownerPhone: ownerPhone, path: path));
     }
     return urls;
+  }
+
+  /// Битта танланган расм: ўқиш → сиқиш → юклаш ([PhotoUploadQueue] шуни параллел чақиради).
+  Future<String> uploadShopPhotoFromPath({
+    required String ownerPhone,
+    required String path,
+  }) async {
+    var bytes = await readPickedPhotoBytes(path);
+    bytes = await compressShopPhoto(bytes);
+    return uploadShopPhoto(ownerPhone: ownerPhone, bytes: bytes);
   }
 }

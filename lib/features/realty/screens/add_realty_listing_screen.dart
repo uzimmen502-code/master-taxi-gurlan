@@ -18,6 +18,7 @@ import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/idempotency_keys.dart';
+import '../../../core/utils/photo_upload_queue.dart';
 import '../../../models/map_picker_result.dart';
 import '../../../models/realty_listing.dart';
 import '../../../repositories/realty_repository.dart';
@@ -358,19 +359,22 @@ class _AddRealtyListingScreenState extends State<AddRealtyListingScreen> {
   final IdempotencyKeys _keys = IdempotencyKeys();
   static const _submitScope = 'submit';
 
-  /// Юкланган расмлар: локал файл йўли → URL. Узилган уринишдан кейин
-  /// расмлар қайта юкланмайди ва «яратилган бўлиши мумкин» эълон учун
-  /// ўчирилмайди.
-  final Map<String, String> _uploadedByPath = {};
+  /// Юкланган расмлар: локал файл йўли → URL. Расм танлангач орқа фонда юкланади (тезлик аудити 2026-12-15,
+  /// B: бир вақтда 3 та, юбориш фақат тугамаганларини кутади). Узилган уринишдан кейин расмлар қайта
+  /// юкланмайди — аввал битта расм йиқилса юкланганлари ҳам ўчириб юбориларди. Эълонга юборилганлари
+  /// («яратилган бўлиши мумкин») ўчирилмайди ([PhotoUploadQueue.commit]); ташлаб кетилганда юборилмаганлари
+  /// ўчади.
+  late final PhotoUploadQueue _uploads = PhotoUploadQueue(
+    upload: (path) => _storage.uploadImage(ownerId: _myOwnerId(), image: XFile(path)),
+    delete: (url) => _storage.deleteAdImages(ownerId: _myOwnerId(), imageUrls: [url]),
+    onChanged: () {
+      if (mounted) setState(() {});
+    },
+  );
 
-  /// Сервер эълонни АНИҚ рад этди — юкланган расмларни ўчиради.
-  Future<void> _discardUploads(String ownerId) async {
-    final urls = _uploadedByPath.values.toList();
-    _uploadedByPath.clear();
-    if (urls.isNotEmpty) {
-      await _storage.deleteAdImages(ownerId: ownerId, imageUrls: urls);
-    }
-  }
+  static String _myOwnerId() => canonicalPhoneId(FirebaseAuth.instance.currentUser?.phoneNumber ?? '');
+
+  List<String> get _localPhotoPaths => [for (final p in _photos) if (p.file != null) p.file!.path];
 
   /// Бепул ўрин тугаганда пакет таклифи — ФАҚАТ юборишда сервер лимитни
   /// рад этганда (ўрин ҳолати эскирган бўлса). Йўлакчадаги «Пакетни кўриш»
@@ -511,6 +515,8 @@ class _AddRealtyListingScreenState extends State<AddRealtyListingScreen> {
     // Экран ёпилганда ёзилгани сақланиб қолади — фойдаланувчи кейин
     // давом эттиради.
     _saveDraft();
+    // Эълонга юборилмаган юкланган расмлар Storage'да эгасиз қолмасин.
+    unawaited(_uploads.close());
     _titleCtrl.dispose();
     _textCtrl.dispose();
     _priceCtrl.dispose();
@@ -612,14 +618,13 @@ class _AddRealtyListingScreenState extends State<AddRealtyListingScreen> {
   Future<void> _pickImages() async {
     final room = _maxImages - _imageCount;
     if (room <= 0) return;
-    final picked = await ImagePicker().pickMultiImage(
-      imageQuality: 85,
-      limit: room,
-    );
+    // 1600 px ва `limit` (1 та жой қолса — чекловсиз, `limit: 1` плагинда хато берарди).
+    final picked = await pickGalleryPhotos(room: room, imageQuality: 85);
     if (picked.isEmpty || !mounted) return;
     setState(() {
-      _photos.addAll(picked.take(room).map(_PhotoItem.file));
+      _photos.addAll(picked.map(_PhotoItem.file));
     });
+    _uploads.start([for (final f in picked) f.path]);
   }
 
   Future<void> _submit() async {
@@ -638,25 +643,19 @@ class _AddRealtyListingScreenState extends State<AddRealtyListingScreen> {
     try {
       // Аввалги (узилиб қолган) уриниш юклаб улгурган расмлар ҚАЙТА
       // юкланмайди: тармоқ узилишидан кейинги «қайта уриниш» айнан шу
-      // URL'лар ва ШУ калит билан кетади.
-      final toUpload = _photos
-          .where((p) => p.file != null && !_uploadedByPath.containsKey(p.file!.path))
-          .toList();
-      if (toUpload.isNotEmpty) {
-        final urls = await _storage.uploadImages(
-          ownerId: ownerId,
-          images: toUpload.map((p) => p.file!).toList(),
-        );
-        for (var i = 0; i < toUpload.length; i++) {
-          _uploadedByPath[toUpload[i].file!.path] = urls[i];
-        }
-      }
+      // URL'лар ва ШУ калит билан кетади. Танлангач юклаш бошланган —
+      // фақат тугамаганлари кутилади, йиқилгани ёлғиз ўзи қайта юкланади.
+      final localPaths = _localPhotoPaths;
+      final uploaded = localPaths.isEmpty ? const <String>[] : await _uploads.urlsFor(localPaths);
+      final byPath = {for (var i = 0; i < localPaths.length; i++) localPaths[i]: uploaded[i]};
       // Экрандаги ТАРТИБ сақланади: янги юкланган URL'лар ўз ўрнига
       // қўйилади, шунда фойдаланувчи сурган тартиб базага ҳам тушади.
       final images = [
         for (final p in _photos)
-          if (p.url != null) p.url! else _uploadedByPath[p.file!.path]!,
+          if (p.url != null) p.url! else byPath[p.file!.path]!,
       ];
+      // Эълонга юборилмоқда: жавоб йўқолса ҳам (эълон яратилган бўлиши мумкин) бу расмлар ўчирилмайди.
+      _uploads.commit(uploaded);
       final keptUrls = _photos
           .where((p) => p.url != null)
           .map((p) => p.url!)
@@ -715,14 +714,9 @@ class _AddRealtyListingScreenState extends State<AddRealtyListingScreen> {
       if (removed.isNotEmpty) {
         await _storage.deleteAdImages(ownerId: ownerId, imageUrls: removed);
       }
-      // Эълон яратилди: калит тугади. Қайта уринишдан кейин фойдаланувчи
-      // олиб ташлаган (эълонга КИРМАГАН) юкланган расмлар тозаланади.
+      // Эълон яратилди: калит тугади. Фойдаланувчи олиб ташлаган (эълонга КИРМАГАН) юкланган расмлар
+      // экран ёпилганда тозаланади ([PhotoUploadQueue.close]: ёзувга юборилмаганлари).
       _keys.settled(_submitScope);
-      final unused = _uploadedByPath.values.where((u) => !images.contains(u)).toList();
-      _uploadedByPath.clear();
-      if (unused.isNotEmpty) {
-        await _storage.deleteAdImages(ownerId: ownerId, imageUrls: unused);
-      }
       if (!mounted) return;
       // Матн қораламани тозалашдан ОЛДИН олинади: `await` дан кейин
       // `context` ишлатиш хавфли (экран ёпилган бўлиши мумкин).
@@ -746,7 +740,7 @@ class _AddRealtyListingScreenState extends State<AddRealtyListingScreen> {
     } on RealtyException catch (e) {
       // Сервер АНИҚ рад этди — эълон яратилмаган: юкланган расмлар
       // Storage'да эгасиз қолмасин ва калит янгиланади.
-      await _discardUploads(ownerId);
+      await _uploads.discardAll();
       _keys.settled(_submitScope);
       if (!mounted) return;
       setState(() => _submitting = false);
@@ -1019,6 +1013,7 @@ class _AddRealtyListingScreenState extends State<AddRealtyListingScreen> {
               }),
               addLabel: context.tr('realty_add_photo'),
             ),
+            PhotoUploadProgressLine(queue: _uploads, paths: _localPhotoPaths),
             if (_photos.length > 1)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
@@ -1585,10 +1580,12 @@ class _PhotoStrip extends StatelessWidget {
         ),
       );
     }
-    // Web'да `XFile.path` — blob URL, мобилда реал файл йўли.
+    // Web'да `XFile.path` — blob URL, мобилда реал файл йўли. 96 px катак — шу ўлчамда декод (тезлик аудити
+    // 2026-12-15: тўлиқ ўлчамли расм ҳар превьюда хотира ерди).
+    final w = thumbCacheWidth(context, 96);
     return kIsWeb
-        ? Image.network(item.file!.path, fit: BoxFit.cover)
-        : Image.file(File(item.file!.path), fit: BoxFit.cover);
+        ? Image.network(item.file!.path, fit: BoxFit.cover, cacheWidth: w)
+        : Image.file(File(item.file!.path), fit: BoxFit.cover, cacheWidth: w);
   }
 }
 

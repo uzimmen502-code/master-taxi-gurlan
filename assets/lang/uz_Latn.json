@@ -5260,6 +5260,7 @@
   "zone_save_failed": "Saqlab bölmadi. Internet ulanişini tekşirib, qayta urinib köring.",
   "zone_continue": "Davom etiş",
   "err_photo_upload": "Rasmni yuklab bölmadi. Qayta urinib köring.",
+  "photos_upload_progress": "Rasmlar yuklanmoqda: {done}/{total}",
   "my_shop_title": "Mening dökonim",
   "my_shop_row_sub": "Dökonlaringiz va yangi mahsulot qöşiş",
   "my_shop_main_sub": "Aralaş, Ulgurji va Xitoy bozor mahsulotlari",

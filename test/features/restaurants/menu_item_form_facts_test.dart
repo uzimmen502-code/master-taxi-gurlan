@@ -39,6 +39,7 @@ class _FakeRepo implements RestaurantsRepository {
   Future<String> upsertMenuItem(
     String restaurantId, {
     String? id,
+    String? newId,
     required String name,
     required int price,
     String description = '',

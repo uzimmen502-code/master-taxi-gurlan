@@ -1,8 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
+import '../../../core/utils/idempotent_create.dart';
+import '../../../core/utils/photo_upload_queue.dart';
+import '../../../core/utils/user_error.dart';
 import '../../product_badges/product_promo_sheet.dart';
 import '../utils/wholesale_price_only.dart';
 import '../../../core/theme/app_theme.dart';
@@ -23,6 +28,7 @@ import '../utils/wholesale_labels.dart' show kWholesaleDefaultUnit;
 import '../widgets/wholesale_field_error.dart';
 import '../widgets/wholesale_pack_editor.dart';
 import '../widgets/wholesale_tier_picker.dart' show kWholesaleTapSize;
+import '../widgets/wholesale_xfile_image.dart';
 
 /// Хитой бозори учун валюта танлови. Бўш қиймат — сўм (модел `currency`
 /// бўш бўлса сўм деб қарайди), шунинг учун "сўм" чипи бўш сақланади.
@@ -91,6 +97,22 @@ class _WholesaleProductFormScreenState
   final List<String> _existingImageUrls = [];
   final List<XFile> _newImages = [];
   bool _saving = false;
+
+  /// Янги маҳсулот ID'си — форма очилганда БИР марта (тезлик аудити 2026-12-15, C): тармоқ узилиб «Юбориш» қайта
+  /// босилса ҳам ўша ID — иккинчи маҳсулот яратилмайди ([WholesaleProductsRepository.create]).
+  late final String _newProductId = newFirestoreAutoId();
+
+  /// Маҳсулот ва қадоқ расмлари танлангач орқа фонда юкланади (B): бир вақтда 3 та, сақлаш фақат тугамаганларини
+  /// кутади, йиқилгани қайта уринишда ёлғиз ўзи юкланади; ёзувга юборилмаганлари форма ёпилганда ўчирилади.
+  late final PhotoUploadQueue _uploads = PhotoUploadQueue(
+    upload: (path) => _storage.uploadImage(sellerId: widget.seller.phone, image: XFile(path)),
+    delete: (url) => _storage.deleteImages([url]),
+    onChanged: () {
+      if (mounted) setState(() {});
+    },
+  );
+
+  List<String> get _newImagePaths => [for (final f in _newImages) f.path];
 
   bool get _isEdit => widget.existing != null;
 
@@ -176,16 +198,23 @@ class _WholesaleProductFormScreenState
   }
 
   Future<void> _pickPackPhoto(WholesalePackDraft d) async {
-    final x = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 85);
+    final x = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 85,
+      maxWidth: kPhotoPickMaxSide,
+      maxHeight: kPhotoPickMaxSide,
+    );
     if (x == null || !mounted) return;
     setState(() {
       d.newPhoto = x;
       d.removePhoto = false;
     });
+    _uploads.start([x.path]);
   }
 
   @override
   void dispose() {
+    unawaited(_uploads.close());
     _titleCtrl.dispose();
     _descCtrl.dispose();
     _unitCtrl.dispose();
@@ -207,12 +236,13 @@ class _WholesaleProductFormScreenState
   Future<void> _pickImages() async {
     final remaining = _maxImages - _totalImageCount;
     if (remaining <= 0) return;
-    final picked = await ImagePicker().pickMultiImage(imageQuality: 85);
-    if (picked.isEmpty) return;
+    final picked = await pickGalleryPhotos(room: remaining, imageQuality: 85);
+    if (picked.isEmpty || !mounted) return;
     setState(() {
-      _newImages.addAll(picked.take(remaining));
+      _newImages.addAll(picked);
       _imagesErr = false;
     });
+    _uploads.start([for (final f in picked) f.path]);
   }
 
   void _removeExisting(int index) {
@@ -251,8 +281,8 @@ class _WholesaleProductFormScreenState
     for (final d in _packs) {
       var photo = d.removePhoto ? '' : d.existingPhotoUrl;
       if (d.newPhoto != null) {
-        final up = await _storage.uploadImages(sellerId: widget.seller.phone, images: [d.newPhoto!]);
-        if (up.isNotEmpty) photo = up.first;
+        // Танлангач юклаш бошланган; қайта уринишда қайта юкланмайди.
+        photo = (await _uploads.urlsFor([d.newPhoto!.path])).first;
       }
       if (d.existingPhotoUrl.isNotEmpty && photo != d.existingPhotoUrl) orphans.add(d.existingPhotoUrl);
       final s = d.collectShipping();
@@ -300,18 +330,17 @@ class _WholesaleProductFormScreenState
     final simple = _isSimple;
     setState(() => _saving = true);
     try {
-      final uploaded = _newImages.isEmpty
-          ? <String>[]
-          : await _storage.uploadImages(
-              sellerId: widget.seller.phone,
-              images: _newImages,
-            );
+      // Танлангач юклаш бошланган — фақат тугамаганлари кутилади, йиқилгани ёлғиз ўзи қайта юкланади (B).
+      final uploaded = _newImages.isEmpty ? <String>[] : await _uploads.urlsFor(_newImagePaths);
       final imageUrls = [..._existingImageUrls, ...uploaded];
       final built = await _buildPacks();
       final first = built.packs.first;
+      // Ёзувга юборилмоқда: натижа номаълум бўлса ҳам (таймаут) бу расмлар энди ўчирилмайди.
+      _uploads.commit([...uploaded, for (final p in built.packs) p.photoUrl]);
       final days = int.tryParse(_deliveryCtrl.text.trim());
       final product = WholesaleProduct(
-        id: widget.existing?.id ?? '',
+        // Янгисида — форма очилгандаги ID (C): қайта уриниш иккинчи маҳсулот яратмайди.
+        id: widget.existing?.id ?? _newProductId,
         sellerId: widget.seller.phone,
         sellerCompanyName: widget.seller.companyName,
         title: _titleCtrl.text.trim(),
@@ -408,7 +437,8 @@ class _WholesaleProductFormScreenState
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
             backgroundColor: AppColors.error,
-            content: Text(context.tr('wholesale_action_failed'))),
+            // Таймаут/тармоқ — тушунарли матн (`err_timeout`/`err_network`); қолгани — аввалгидек.
+            content: Text(userErrorMessage(context, e, fallbackKey: 'wholesale_action_failed'))),
       );
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -662,7 +692,7 @@ class _WholesaleProductFormScreenState
             ),
           for (var i = 0; i < _newImages.length; i++)
             _imageThumb(
-              child: _XFileImage(_newImages[i]),
+              child: WholesaleXFileImage(_newImages[i], size: 84),
               onRemove: () => _removeNew(i),
             ),
           if (_totalImageCount < _maxImages)
@@ -686,6 +716,7 @@ class _WholesaleProductFormScreenState
           // Маҳсулот видеоси ≤10 с (эга 2026-12-07): сақланган маҳсулотда, расмлар ёнида; байроқ ўчиқ — йўқ.
           if (_pv && _isEdit) _productVideoTile(widget.existing!),
         ]),
+        PhotoUploadProgressLine(queue: _uploads, paths: _newImagePaths),
         if (_imagesErr) const WholesaleFieldError(textKey: 'wholesale_err_image_required'),
       ],
     );
@@ -757,24 +788,6 @@ class _WholesaleProductFormScreenState
           ),
         ),
       ],
-    );
-  }
-}
-
-class _XFileImage extends StatelessWidget {
-  const _XFileImage(this.file);
-  final XFile file;
-
-  @override
-  Widget build(BuildContext context) {
-    return FutureBuilder<Uint8List>(
-      future: file.readAsBytes(),
-      builder: (context, snap) {
-        if (!snap.hasData) {
-          return Container(color: Colors.grey.shade200);
-        }
-        return Image.memory(snap.data!, fit: BoxFit.contain);
-      },
     );
   }
 }

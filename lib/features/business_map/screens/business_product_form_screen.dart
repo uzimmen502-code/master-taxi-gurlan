@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart' show FieldValue;
@@ -12,6 +13,9 @@ import '../../product_badges/product_promo_sheet.dart';
 import '../../../core/service_config_holder.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/utils/idempotent_create.dart';
+import '../../../core/utils/photo_upload_queue.dart';
+import '../../../core/utils/user_error.dart';
 import '../../../repositories/user_repository.dart';
 import '../../markets/data/market_listings_source.dart' show resolveRegionIdForDistrict;
 import '../../markets/data/market_taxonomy_repository.dart';
@@ -132,6 +136,8 @@ class BusinessProductFormScreen extends StatefulWidget {
 
   /// Тест учун алмаштирилади (платформа плагинлари). `room` — яна неча расм сиғади.
   final Future<List<String>> Function(int room)? pickPhotos;
+
+  /// Тест учун: расм юклаш. Ҳар расм алоҳида чақирилади (`paths` — битта йўл; [PhotoUploadQueue] параллел).
   final Future<List<String>> Function(String ownerPhone, List<String> paths)? uploadPhotos;
 
   /// Расм сақлангандан кейин видео қўшиш (бўлмаса — АВАГрам нашр экрани очилади).
@@ -541,8 +547,36 @@ class _BusinessProductFormScreenState extends State<BusinessProductFormScreen> {
 
   bool get _isEdit => widget.existing != null;
 
+  /// Янги маҳсулот ID'си — форма очилганда БИР марта (тезлик аудити 2026-12-15, C): тармоқ узилиб «Сақлаш» қайта
+  /// босилса ҳам ўша ID — иккинчи маҳсулот яратилмайди ([TvShopRepository.createItem]).
+  late final String _newItemId = newFirestoreAutoId();
+
+  late final TvStorageService _tvStorage = TvStorageService();
+
+  /// Расмлар танлангач орқа фонда юкланади (тезлик аудити 2026-12-15, B): бир вақтда 3 та, сақлаш фақат
+  /// тугамаганларини кутади, йиқилгани қайта уринишда ёлғиз ўзи юкланади. Ёзилмаган расмлар форма ёпилганда
+  /// ўчирилади (тестдаги [BusinessProductFormScreen.uploadPhotos] билан — ўчириш йўқ).
+  late final PhotoUploadQueue _uploads = PhotoUploadQueue(
+    upload: _uploadOne,
+    delete: widget.uploadPhotos == null ? (url) => _tvStorage.deleteShopPhoto(url) : null,
+    onChanged: () {
+      if (mounted) setState(() {});
+    },
+  );
+
+  Future<String> _uploadOne(String path) async {
+    final seam = widget.uploadPhotos;
+    if (seam == null) return _tvStorage.uploadShopPhotoFromPath(ownerPhone: _phone, path: path);
+    final urls = await seam(_phone, [path]);
+    if (urls.isEmpty) throw StateError('uploaded 0/1');
+    return urls.first;
+  }
+
+  List<String> get _localPhotos => [for (final p in _photos) if (!_isRemote(p)) p];
+
   @override
   void dispose() {
+    unawaited(_uploads.close());
     _name.dispose();
     _price.dispose();
     _desc.dispose();
@@ -551,7 +585,7 @@ class _BusinessProductFormScreenState extends State<BusinessProductFormScreen> {
   }
 
   Future<List<String>> _defaultPick(int room) async {
-    final picked = await ImagePicker().pickMultiImage(imageQuality: 88, limit: room >= 2 ? room : null);
+    final picked = await pickGalleryPhotos(room: room, imageQuality: 88);
     return [for (final f in picked) f.path];
   }
 
@@ -563,23 +597,20 @@ class _BusinessProductFormScreenState extends State<BusinessProductFormScreen> {
     }
     final paths = await (widget.pickPhotos ?? _defaultPick)(room);
     if (paths.isEmpty || !mounted) return;
-    setState(() => _photos.addAll(paths.take(room)));
+    final added = paths.take(room).toList();
+    setState(() => _photos.addAll(added));
+    // Танлангач дарров юклаш бошланади — «Сақлаш» босилгунча кўпи тайёр бўлади.
+    if (!_isEdit) _uploads.start([for (final p in added) if (!_isRemote(p)) p]);
   }
 
-  /// Расмлар URL'лари. Тайёр URL йўқ — аввалгидек ҳаммаси юкланади; бор бўлса (2c) — фақат маҳаллийлари юкланади,
-  /// тартиб сақланади (биринчиси — муқова).
+  /// Расмлар URL'лари, тартиб сақланади (биринчиси — муқова): тайёр URL'лар (2c) ўзгаришсиз, маҳаллийлари —
+  /// навбатдан (юкланганлари дарров, қолгани кутилади/қайта юкланади).
   Future<List<String>> _photoUrls() async {
-    final upload = widget.uploadPhotos ?? _defaultUpload;
-    if (!_photos.any(_isRemote)) return upload(_phone, List.of(_photos));
-    final local = [for (final p in _photos) if (!_isRemote(p)) p];
-    final up = local.isEmpty ? const <String>[] : await upload(_phone, local);
-    if (up.length != local.length) throw StateError('uploaded ${up.length}/${local.length}');
+    final local = _localPhotos;
+    final up = local.isEmpty ? const <String>[] : await _uploads.urlsFor(local);
     var i = 0;
     return [for (final p in _photos) _isRemote(p) ? p : up[i++]];
   }
-
-  Future<List<String>> _defaultUpload(String phone, List<String> paths) =>
-      TvStorageService().uploadShopPhotos(ownerPhone: phone, filePaths: paths);
 
   Future<void> _defaultAddVideo(BuildContext context, String itemId) => Navigator.of(context).push(MaterialPageRoute<void>(
       // Маҳсулот видеоси ёқилган бўлса — 10 с ва фақат оддий видео (пуллик реклама `publishTvAd` орқали бу байроқсиз кетарди).
@@ -734,8 +765,11 @@ class _BusinessProductFormScreenState extends State<BusinessProductFormScreen> {
         final regionId = market == null
             ? ''
             : await (widget.resolveRegionId ?? resolveRegionIdForDistrict)(widget.business.districtId);
+        // Расмлар ёзувга юборилди: ёзув натижаси номаълум бўлса ҳам (таймаут) улар энди ўчирилмайди.
+        _uploads.commit(urls);
         itemId = await _repo.createItem(TvShopItem(
-          id: '',
+          // Форма очилгандаги ID — қайта уриниш иккинчи маҳсулот яратмайди.
+          id: _newItemId,
           ownerPhone: _phone,
           ownerName: widget.business.name,
           title: name,
@@ -781,7 +815,8 @@ class _BusinessProductFormScreenState extends State<BusinessProductFormScreen> {
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _error = context.tr('bizprod_err_generic');
+        // Таймаут/тармоқ — тушунарли матн (`err_timeout`/`err_network`); қолгани — аввалгидек умумий.
+        _error = userErrorMessage(context, e, fallbackKey: 'bizprod_err_generic');
       });
     }
   }
@@ -919,6 +954,7 @@ class _BusinessProductFormScreenState extends State<BusinessProductFormScreen> {
               _videoTile(),
             ],
           ),
+          PhotoUploadProgressLine(queue: _uploads, paths: _localPhotos),
         ],
         if (selected)
           Padding(
@@ -1108,9 +1144,11 @@ class _BusinessProductFormScreenState extends State<BusinessProductFormScreen> {
 
   Widget _thumb(String path) {
     Widget broken(BuildContext _, Object __, StackTrace? ___) => const ColoredBox(color: Color(0x11000000), child: Icon(Icons.broken_image_outlined));
+    // 72 px катак — расм шу ўлчамда декод қилинади (тўлиқ ўлчамли расм ҳар кадрда хотира ерди).
+    final w = thumbCacheWidth(context, _tile);
     final img = kIsWeb || _isRemote(path)
-        ? Image.network(path, fit: BoxFit.cover, errorBuilder: broken)
-        : Image.file(File(path), fit: BoxFit.cover, errorBuilder: broken);
+        ? Image.network(path, fit: BoxFit.cover, errorBuilder: broken, cacheWidth: w)
+        : Image.file(File(path), fit: BoxFit.cover, errorBuilder: broken, cacheWidth: w);
     return ClipRRect(borderRadius: BorderRadius.circular(8), child: img);
   }
 

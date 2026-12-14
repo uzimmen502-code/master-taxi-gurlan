@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:ava_gurlan/core/theme/app_theme.dart';
 import 'package:ava_gurlan/features/business_map/domain/business.dart';
 import 'package:ava_gurlan/features/business_map/domain/business_category.dart';
@@ -39,8 +41,14 @@ class _FakeShop implements TvShopRepository {
   Future<void> ensureShop({required String ownerPhone, required String name}) async =>
       calls.add('ensureShop:$ownerPhone:$name');
 
+  /// Тезлик аудити 2026-12-15 (C): ҳар `createItem` чақирувидаги ID; [createErrors] — навбатдаги чақирувлар хатоси.
+  final createdIds = <String>[];
+  final createErrors = <Object>[];
+
   @override
   Future<String> createItem(TvShopItem item) async {
+    createdIds.add(item.id);
+    if (createErrors.isNotEmpty) throw createErrors.removeAt(0);
     created = item;
     calls.add('create');
     return 'item1';
@@ -190,9 +198,10 @@ void main() {
           repository: shop,
           ownerPhone: '998901111111',
           pickPhotos: (room) async => [for (var i = 0; i < 10; i++) 'p$i.jpg'],
+          // Тезлик аудити 2026-12-15 (B): ҳар расм алоҳида (параллел) юкланади — йўллар йиғилади.
           uploadPhotos: (phone, paths) async {
             uploadedFor = phone;
-            uploadedPaths = paths;
+            uploadedPaths = [...?uploadedPaths, ...paths];
             return [for (final p in paths) 'https://cdn/$p'];
           },
           addVideo: (ctx, id) async => videoFor = id,
@@ -233,7 +242,8 @@ void main() {
       expect(c.toMap().keys, isNot(contains('submittedAt')), reason: 'rules: модерация майдонлари фақат сервер');
       expect(c.districtId, 'gurlan');
       expect(c.market, '', reason: 'Аралаш — бозор майдонлари ёзилмайди');
-      expect(c.photoUrls.length, 7);
+      expect(c.photoUrls, [for (var i = 0; i < 7; i++) 'https://cdn/p$i.jpg'], reason: 'тартиб сақланади');
+      expect(c.id, matches(RegExp(r'^[A-Za-z0-9]{20}$')), reason: 'C: ID форма очилганда ясалади (бўш эмас)');
       expect(shop.calls, containsAllInOrder(['ensureShop:998901111111:Мой Дўкон', 'create']));
 
       expect(find.byType(AlertDialog), findsNothing, reason: '«Видео қўшасизми?» ойнаси йўқ (видео формада)');
@@ -330,6 +340,71 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('bizprod_err_generic'), findsOneWidget);
       expect(shop.created, isNull);
+    });
+
+    // Тезлик аудити 2026-12-15 (B): расм танлангач орқа фонда юкланади, прогресс кўринади, сақлаш кутади.
+    testWidgets('расм танлангач дарров юкланади («2/5» прогресс); сақлаш тугамаганини кутади, тартиб сақланади', (tester) async {
+      final shop = _FakeShop();
+      final pending = <String, Completer<List<String>>>{};
+      await _pump(
+        tester,
+        BusinessProductFormScreen(
+          business: _biz(),
+          repository: shop,
+          ownerPhone: '998901111111',
+          pickPhotos: (room) async => ['a.jpg', 'b.jpg'],
+          uploadPhotos: (phone, paths) => (pending[paths.single] = Completer<List<String>>()).future,
+        ),
+      );
+      await tester.enterText(find.byKey(const ValueKey('bizprod_name')), 'Нон');
+      await tester.tap(find.byKey(const ValueKey('bizprod_add_photos')));
+      await tester.pump();
+      expect(pending.keys, ['a.jpg', 'b.jpg'], reason: '«Сақлаш»дан ОЛДИН юклаш бошланди');
+      expect(find.byKey(const ValueKey('photo_upload_progress')), findsOneWidget);
+
+      pending['b.jpg']!.complete(['https://cdn/b']);
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('bizprod_save')));
+      await tester.pump();
+      expect(shop.created, isNull, reason: 'a.jpg ҳали юкланмоқда — кутилади');
+      pending['a.jpg']!.complete(['https://cdn/a']);
+      await tester.pumpAndSettle();
+      expect(shop.created!.photoUrls, ['https://cdn/a', 'https://cdn/b']);
+      expect(pending.length, 2, reason: 'ҳеч бир расм қайта юкланмади');
+    });
+
+    // Тезлик аудити 2026-12-15 (C): таймаутдан кейин қайта босиш — ўша ID (такрорий маҳсулот йўқ), тушунарли хато.
+    testWidgets('сақлаш таймаути: «err_timeout» кўрсатилади; қайта босишда ЎША ID, расм қайта юкланмайди', (tester) async {
+      final shop = _FakeShop()..createErrors.add(TimeoutException('create'));
+      var uploads = 0;
+      await _pump(
+        tester,
+        BusinessProductFormScreen(
+          business: _biz(),
+          repository: shop,
+          ownerPhone: '998901111111',
+          pickPhotos: (room) async => ['a.jpg'],
+          uploadPhotos: (phone, paths) async {
+            uploads++;
+            return ['https://cdn/a'];
+          },
+        ),
+      );
+      await tester.enterText(find.byKey(const ValueKey('bizprod_name')), 'Нон');
+      await tester.tap(find.byKey(const ValueKey('bizprod_add_photos')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('bizprod_save')));
+      await tester.pumpAndSettle();
+      expect(find.text('err_timeout'), findsOneWidget);
+      expect(shop.created, isNull);
+
+      await tester.tap(find.byKey(const ValueKey('bizprod_save')));
+      await tester.pumpAndSettle();
+      expect(shop.createdIds.length, 2);
+      expect(shop.createdIds[0], shop.createdIds[1], reason: 'қайта уриниш ўша ID билан');
+      expect(shop.createdIds[0], isNotEmpty);
+      expect(shop.created!.id, shop.createdIds[0]);
+      expect(uploads, 1, reason: 'юкланган расм қайта юкланмайди');
     });
 
     testWidgets('таҳрир: майдонлар тўлдирилган, фақат матн майдонлари updateItem билан ёзилади', (tester) async {

@@ -1,5 +1,6 @@
 import 'package:cloud_functions/cloud_functions.dart';
 
+import '../../core/firebase_functions_client.dart';
 import '../../core/service_config_holder.dart';
 
 /// «Автомобил суғуртаси» (эга 2026-11-28) — сервер `functions/car_insurance.js` билан алоқа. Нарх, чегирма,
@@ -341,7 +342,10 @@ class CarInsuranceService {
   FirebaseFunctions get _fns => _functions ?? FirebaseFunctions.instance;
 
   Future<Map> _call(String name, [Map<String, dynamic> data = const {}]) async {
-    final res = await _fns.httpsCallable(name).call<Object?>(data);
+    // Бош экран callable'и (insuranceGetMyState) — Европа нусхаси + Auth тайёрлиги (эга 2026-12-15).
+    final res = AvaFunctions.isHome(name)
+        ? await AvaFunctions.callHome<Object?>(name, data, _functions)
+        : await _fns.httpsCallable(name).call<Object?>(data);
     final d = res.data;
     return d is Map ? d : const {};
   }

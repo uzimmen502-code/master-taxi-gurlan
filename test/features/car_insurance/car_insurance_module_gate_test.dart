@@ -184,8 +184,9 @@ void main() {
       await svc.createRequest(policyType: 'osago', vehicleType: 'car', termMonths: 12, idempotencyKey: 'k-00000001', driverScope: 'limited');
       await svc.setExpiry(expiresOn: '2027-01-10', policyType: 'osago');
       await svc.chooseCarOffer('oil');
+      // Ҳолат — бош экран callable'и, Европа нусхаси `…Eu` (эга 2026-12-15); қолганлари — аввалгидек.
       expect(fns.calls.map((c) => c.$1).toList(),
-          ['insuranceGetMyState', 'insuranceCreateRequest', 'insuranceSetMyExpiry', 'insuranceChooseCarOffer']);
+          ['insuranceGetMyStateEu', 'insuranceCreateRequest', 'insuranceSetMyExpiry', 'insuranceChooseCarOffer']);
       expect(fns.calls[3].$2, {'option': 'oil', 'geoDistrictId': 'xiva'});
       expect(fns.calls[0].$2, {'geoDistrictId': 'xiva'});
       expect(fns.calls[1].$2, {
@@ -199,7 +200,7 @@ void main() {
       expect(fns.calls[2].$2, {'expiresOn': '2027-01-10', 'policyType': 'osago', 'geoDistrictId': 'xiva'});
       ServiceConfigHolder.resetForTest();
       await svc.myState();
-      expect(fns.calls.last.$1, 'insuranceGetMyState');
+      expect(fns.calls.last.$1, 'insuranceGetMyStateEu');
       expect(fns.calls.last.$2, isEmpty, reason: 'туман маълум эмас — сервер профил туманини олади');
     });
   });

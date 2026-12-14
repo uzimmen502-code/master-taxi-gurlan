@@ -1,11 +1,11 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/firebase_functions_client.dart';
 import 'splash_ad.dart';
 import 'splash_ad_cache.dart';
 
@@ -80,8 +80,9 @@ class SplashAdPrefetcher {
     return r.bodyBytes;
   }
 
+  /// Ишга тушиш callable'и — Европа нусхаси + Auth тайёрлиги (эга 2026-12-15; аввал 30 % жавоб 401: токенсиз).
   static Future<void> _callableStats(Map<String, Map<String, int>> days) async {
-    await FirebaseFunctions.instance.httpsCallable('recordSplashImpressions').call<Object?>({'days': days});
+    await AvaFunctions.callHome<Object?>('recordSplashImpressions', {'days': days});
   }
 
   /// Splash тугагач чақирилади (ҳеч қачон очилишни кутдирмайди). Хато — жим (кейинги сафар қайта).

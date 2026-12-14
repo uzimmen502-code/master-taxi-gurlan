@@ -1,5 +1,6 @@
 import 'package:cloud_functions/cloud_functions.dart';
 
+import '../core/firebase_functions_client.dart';
 import '../models/customer_confirm.dart';
 
 /// Мижоз тасдиғи Cloud Functions wrapper (қаранг: `models/customer_confirm.dart`).
@@ -8,16 +9,20 @@ import '../models/customer_confirm.dart';
 /// серверда текширилади (18/19-қоидалар), клиент фақат кўрсатади ва босади.
 class CustomerConfirmService {
   CustomerConfirmService({FirebaseFunctions? functions})
-      : _functions = functions ?? FirebaseFunctions.instance;
+      : _injected = functions,
+        _functions = functions ?? FirebaseFunctions.instance;
 
   final FirebaseFunctions _functions;
 
+  /// Тестда берилган нусха (`null` — бош экран callable'и [AvaFunctions.callHome] Европа нусхаси).
+  final FirebaseFunctions? _injected;
+
   /// Шу мижознинг тасдиқ кутаётган элементлари (сервер чегараланган рўйхат беради).
+  /// Бош экран баннери — Европа нусхаси + Auth тайёрлиги (эга 2026-12-15).
   Future<List<CustomerConfirmation>> listPending() async {
     try {
-      final result = await _functions
-          .httpsCallable('getCustomerPendingConfirmations')
-          .call(<String, dynamic>{});
+      final result = await AvaFunctions.callHome<Object?>(
+          'getCustomerPendingConfirmations', <String, dynamic>{}, _injected);
       return CustomerConfirmation.listFromResponse(result.data);
     } on FirebaseFunctionsException catch (e) {
       throw _toException(e);

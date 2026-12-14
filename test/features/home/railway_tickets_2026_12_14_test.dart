@@ -18,7 +18,6 @@ import 'package:ava_gurlan/models/service_module_config.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 final _adult = '${DateTime.now().year - 30}-01-01';
@@ -174,26 +173,23 @@ void main() {
       expect(rail.title, 'home_lite_railway_title');
       expect(rail.caption, 'home_lite_railway_caption');
       expect(rail.imagePath, kHomeRailwayTicketsCardImage);
-      expect(rail.imagePath, 'assets/images/services/service_railway_uty.svg');
+      // Эга 2026-12-14 (кечқурун): логотип ўрнига «O'zbekiston temir yo'llari» баннери — бутунлай кўринади (cover).
+      expect(rail.imagePath, 'assets/images/home/card_railway_uty_v1.webp');
       expect(File(rail.imagePath!).existsSync(), isTrue);
-      expect(rail.fit, HomeLiteImageFit.contain);
+      expect(rail.fit, HomeLiteImageFit.cover);
       expect(rail.icon, Icons.train_rounded);
       final restaurants = cards.firstWhere((e) => e.id == 'restaurants');
       expect(restaurants.title, 'home_lite_restaurants_title');
       expect(restaurants.imagePath, 'assets/images/home/card_restaurants_v1.webp');
     });
 
-    testWidgets('логотип SVG flutter_svg билан хатосиз ўқилади ва карточкада чизилади', (t) async {
-      // flutter_svg'нинг ўз ўқувчиси (иловадаги йўл) — 896×1164 расм.
-      final info = await t.runAsync(() => vg.loadPicture(const SvgAssetLoader(kHomeRailwayTicketsCardImage), null));
-      expect(info!.size, const Size(896, 1164));
-      info.picture.dispose();
-
+    testWidgets('баннер расми карточкада хатосиз чизилади (contain устида ўша расм — cover режими)', (t) async {
       await t.pumpWidget(_host((c) => buildHomeAdsServicesCards(c, ids: const ['railway_tickets'], a: _actions([]))));
       await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
       await t.pump();
       expect(t.takeException(), isNull);
-      expect(find.descendant(of: find.byKey(_card), matching: find.byType(SvgPicture)), findsOneWidget);
+      expect(find.byKey(const ValueKey('home_lite_img_contain_railway_tickets')), findsOneWidget);
+      expect(find.descendant(of: find.byKey(_card), matching: find.byType(Image)), findsNWidgets(2));
       expect(find.byKey(const ValueKey('home_lite_title_railway_tickets')), findsOneWidget);
     });
   });

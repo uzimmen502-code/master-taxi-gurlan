@@ -130,7 +130,9 @@ void main() {
     });
   });
 
-  testWidgets('карточка: сарлавҳа/изоҳ калитлари, расм йўқ — иконка (contain)', (t) async {
+  // Эга 2026-12-14: карточкада «AVA Авиачипталар» баннери (бутунлай кўринади — cover режими: contain + четлари ўша
+  // расм); иконка — расм юкланмаса заҳира.
+  testWidgets('карточка: сарлавҳа/изоҳ калитлари, эга баннери (cover), заҳира иконка', (t) async {
     late List<HomeLiteCardData> cards;
     await t.pumpWidget(MaterialApp(home: Builder(builder: (c) {
       cards = buildHomeAdsServicesCards(c, ids: const ['air_tickets'], a: _actions());
@@ -140,9 +142,17 @@ void main() {
     expect(air.id, 'air_tickets');
     expect(air.title, 'home_lite_air_title');
     expect(air.caption, 'home_lite_air_caption');
-    expect(air.imagePath, isNull);
+    expect(air.imagePath, kHomeAirTicketsCardImage);
     expect(air.icon, Icons.flight_takeoff_rounded);
-    expect(air.fit, HomeLiteImageFit.contain);
+    expect(air.fit, HomeLiteImageFit.cover);
+  });
+
+  test('расм файллари мавжуд: карточка баннери ва 6 авиакомпания расми (assets/images/home/ — pubspec\'да)', () {
+    for (final p in [kHomeAirTicketsCardImage, for (final a in kAirlineSites) a.image]) {
+      expect(p, startsWith('assets/images/home/'), reason: p);
+      expect(File(p).existsSync(), isTrue, reason: p);
+    }
+    expect(kAirlineSites.map((a) => a.image).toSet().length, 6, reason: 'ҳар компанияга ўз расми');
   });
 
   group('авиакомпаниялар рўйхати (kAirlineSites)', () {
@@ -159,7 +169,8 @@ void main() {
   });
 
   group('варақ', () {
-    testWidgets('сарлавҳа, 6 қатор тартибда, изоҳлар (Fly Khiva — ташувчини текшириш), пастда эслатма', (t) async {
+    testWidgets('сарлавҳа, 6 карточка тартибда (расм + ном + изоҳ; Fly Khiva — ташувчини текшириш), пастда эслатма',
+        (t) async {
       _enable(ModuleStatus.enabled);
       final sites = _Sites();
       await t.pumpWidget(_home(HomeGatedOpener('air_tickets'), sites));
@@ -167,12 +178,24 @@ void main() {
       await t.pumpAndSettle();
       expect(find.byKey(_sheet), findsOneWidget);
       expect(find.text('air_sheet_title'), findsOneWidget);
-      final tiles = t.widgetList<ListTile>(find.descendant(of: find.byKey(_sheet), matching: find.byType(ListTile))).toList();
-      expect([for (final w in tiles) (w.title! as Text).data], [for (final e in _expected) e.$1]);
-      expect([for (final w in tiles) (w.subtitle! as Text).data], [
-        for (var i = 0; i < 5; i++) 'air_official_site',
-        'air_check_carrier',
-      ]);
+      // Эга 2026-12-14: ҳар компания — ўз расми билан карточка (тартиб — эга жадвали).
+      final ids = [for (final a in kAirlineSites) a.id];
+      for (final (i, a) in kAirlineSites.indexed) {
+        final card = find.byKey(ValueKey('air_option_${a.id}'));
+        expect(card, findsOneWidget, reason: a.id);
+        final img = t.widget<Image>(find.byKey(ValueKey('air_image_${a.id}')));
+        expect((img.image as ResizeImage).imageProvider, isA<AssetImage>().having((p) => p.assetName, 'asset', a.image));
+        expect(find.descendant(of: card, matching: find.text(_expected[i].$1)), findsOneWidget, reason: a.id);
+        expect(find.descendant(of: card, matching: find.text(a.checkCarrier ? 'air_check_carrier' : 'air_official_site')),
+            findsOneWidget, reason: a.id);
+      }
+      expect(ids, ['uzairways', 'qanot_sharq', 'centrum_air', 'silk_avia', 'air_samarkand', 'fly_khiva']);
+      // Тартиб экранда ҳам: ўқиш тартиби (юқоридан пастга, чапдан ўнгга).
+      final pos = [for (final id in ids) t.getTopLeft(find.byKey(ValueKey('air_option_$id')))];
+      for (var i = 1; i < pos.length; i++) {
+        final a = pos[i - 1], b = pos[i];
+        expect(b.dy > a.dy || (b.dy == a.dy && b.dx > a.dx), isTrue, reason: '${ids[i - 1]} → ${ids[i]}');
+      }
       expect(find.byKey(const ValueKey('air_sheet_note')), findsOneWidget);
       expect(find.text('air_sheet_note'), findsOneWidget);
       expect(sites.calls, isEmpty, reason: 'варақ очилганда ҳеч қайси сайт очилмайди');

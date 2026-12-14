@@ -80,10 +80,12 @@ const _today = '2026-12-13';
 SmPriceRow _row(String g, int p, {int? p1, String u = 'kg', int n = 3, String r = ''}) =>
     SmPriceRow(groupId: g, unit: u, price: p, count: n, prevPrice: p1, regionId: r);
 
-/// Хоразм: пиёз 11 %, картошка 2 % арзонлашди (маълумот кам), сут — ўзгармаган.
+/// Хоразм: пиёз 11 %, картошка 2 % арзонлашди (2 та таклиф — айнан чегара, маълумот ЕТАРЛИ); «Бўш» 20 %
+/// арзонлашди, лекин 1 та таклиф — маълумот кам, «Бугун арзонлашди»да йўқ (эга 2026-12-14, Q10); сут — ўзгармаган.
 SmPriceIndex _regionIdx({String day = _today}) => SmPriceIndex(id: 'xorazm', day: day, rows: [
-      _row('potato', 4000, p1: 4100, n: 1),
+      _row('potato', 4000, p1: 4100, n: 2),
       _row('onion', 3200, p1: 3636),
+      _row('empty', 800, p1: 1000, n: 1),
       _row('milk', 9000, p1: 9000, u: 'l'),
     ]);
 
@@ -232,6 +234,14 @@ void main() {
       expect(_k('ava_price_tools'), findsNothing);
     });
 
+    testWidgets('фақат маълумоти кам қатор арзонлашган — «Бугун арзонлашди» чипи йўқ (эга 2026-12-14, Q10)',
+        (tester) async {
+      final low = SmPriceIndex(id: 'xorazm', day: _today, rows: [_row('onion', 3200, p1: 3636, n: 1)]);
+      await _pumpTools(tester, api: _FakeApi(region: low));
+      expect(_k('ava_price_drops_chip'), findsNothing);
+      expect(_k('ava_price_tools'), findsNothing);
+    });
+
     testWidgets('гуруҳ мавзуси йўқ — «Вилоятларда нарх» йўқ, гуруҳ ҳужжати ўқилмайди', (tester) async {
       final api = _FakeApi(region: _regionIdx(), group: _groupIdx());
       await _pumpTools(tester, api: api);
@@ -242,7 +252,7 @@ void main() {
   });
 
   group('«Бугун нима арзонлашди?»', () {
-    testWidgets('чип → карта: энг кўп арзонлашгани биринчи, нарх, ▼ %, таклифлар сони, «маълумот кам»; изоҳ',
+    testWidgets('чип → карта: энг кўп арзонлашгани биринчи, нарх, ▼ %, таклифлар сони; маълумоти кам йўқ; изоҳ',
         (tester) async {
       final p = await _pumpTools(tester, api: _FakeApi(region: _regionIdx()));
       expect(p.taxCalls, 0, reason: 'номлар восита очилгандагина');
@@ -250,12 +260,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(_k('ava_price_drops_card'), findsOneWidget);
       final ctx = tester.element(_k('ava_price_drops_card'));
-      // Эга (CONFIRMED): таклифлар сони ҳар рақам ёнида, кам бўлса «маълумот кам» (review app-logic-3).
+      // Эга (CONFIRMED): таклифлар сони ҳар рақам ёнида (review app-logic-3).
       expect(_texts(tester, 'ava_price_drop_0'),
           ['Пиёз', 'ava_price_offers', smPricePerUnit(ctx, 3200, 'kg'), '▼ 11%']);
+      // 2 та таклиф = чегара (lowDataBelow 2) — маълумот етарли, белгисиз.
       expect(_texts(tester, 'ava_price_drop_1'),
-          ['Картошка', 'ava_price_offers · ava_price_low_data', smPricePerUnit(ctx, 4000, 'kg'), '▼ 2%']);
-      expect(_k('ava_price_drop_2'), findsNothing, reason: 'сут арзонлашмаган');
+          ['Картошка', 'ava_price_offers', smPricePerUnit(ctx, 4000, 'kg'), '▼ 2%']);
+      expect(_k('ava_price_drop_2'), findsNothing, reason: 'сут арзонлашмаган; «Бўш» — маълумот кам (Q10)');
+      expect(find.text('Бўш'), findsNothing, reason: '20 % арзонлашган, лекин 1 та таклиф — «Бугун арзонлашди»да йўқ');
+      expect(find.textContaining('ava_price_low_data'), findsNothing);
       expect(find.text('ava_price_drops_title'), findsOneWidget, reason: 'индекс бугунники');
       expect(find.text('ava_price_drops_note'), findsOneWidget);
       // Ёпиб қайта очиш — номлар қайта ўқилмайди.
@@ -342,7 +355,8 @@ void main() {
       expect(find.text('Сегодня подешевело'), findsNothing);
       expect(find.textContaining('14.12'), findsOneWidget, reason: 'изоҳда ҳисоб санаси');
       expect(_texts(tester, 'ava_price_drop_0').take(2), ['Пиёз-ru', 'Предложений: 3']);
-      expect(_texts(tester, 'ava_price_drop_1').take(2), ['Картошка-ru', 'Предложений: 1 · мало данных']);
+      expect(_texts(tester, 'ava_price_drop_1').take(2), ['Картошка-ru', 'Предложений: 2']);
+      expect(find.textContaining('мало данных'), findsNothing, reason: 'маълумоти кам қатор бу рўйхатда йўқ (Q10)');
     });
 
     testWidgets('бугунги индекс — «Сегодня подешевело» ва бугунги сана (ҳақиқий матн)', (tester) async {

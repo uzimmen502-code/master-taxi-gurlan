@@ -89,6 +89,8 @@ class SmPriceIndex {
   /// Шундан кам таклиф — «маълумот кам» (сервер созламаси).
   final int lowDataBelow;
 
+  /// «Маълумот кам» (таклифлар [lowDataBelow] дан кам; айнан тенги — етарли). Эга 2026-12-14 (Q10): бундай қатор ФАҚАТ
+  /// «Бугун арзонлашди»да йўқ ([smPriceDrops]); бошқа жойда («Вилоятларда нарх», [smPriceByRegion]) белги билан қолади.
   bool isLowData(SmPriceRow r) => r.count < lowDataBelow;
 
   /// Бугунги ёки кечаги ҳисоб (Тошкент санаси; тунги ҳисобгача кечагиси энг янгиси). Эскиси (ҳисоб тўхтаган:
@@ -117,12 +119,14 @@ class SmPriceIndex {
 
 /// «Бугун арзонлашди» (канвас BubblePrice 2): гуруҳнинг умумий қаторлари (барча навлар), кечагидан камида 1 %
 /// арзонлашганлари; энг кўп арзонлашгани биринчи, тенгда гуруҳ id (барқарор). [limit] тагача.
+/// Маълумоти кам қатор ([SmPriceIndex.isLowData]) бу рўйхатда ЙЎҚ (эга 2026-12-14, Q10 «ок»); у фақат шу ердан чиқади —
+/// «Вилоятларда нарх»да ([smPriceByRegion]) «маълумот кам» белгиси билан қолади. Бу сузгич ҳам ЛИМИТДАН ОЛДИН.
 /// [where] — кўрсатиб бўладиганлари (масалан, номи бор гуруҳ); ЛИМИТДАН ОЛДИН қўлланади: кўрсатилмайдиган қатор
 /// кўрсатиладиганини рўйхатдан сиқиб чиқармасин (review app-logic-2).
 List<SmPriceRow> smPriceDrops(SmPriceIndex index, {int limit = 5, bool Function(SmPriceRow r)? where}) {
   final list = [
     for (final r in index.rows)
-      if (r.varietyId.isEmpty && r.dropPercent != null && (where == null || where(r))) r,
+      if (r.varietyId.isEmpty && r.dropPercent != null && !index.isLowData(r) && (where == null || where(r))) r,
   ];
   list.sort((a, b) {
     final byPct = b.dropPercent!.compareTo(a.dropPercent!);
@@ -137,7 +141,8 @@ List<SmPriceRow> smPriceDrops(SmPriceIndex index, {int limit = 5, bool Function(
 /// (берилмаса — энг кўп вилоятда учрайдиган бирлик; тенгда алифбо), арзонидан қимматига; тенгда вилоят id.
 /// [preferRegion] (харидор вилояти) — бирлик шу вилоят қаторлари бирликларидан танланади (улар ичида энг кўп
 /// учрайдигани): озчиликдаги бирликда сотса ҳам ўз қатори («сиз», босилади) йўқолмасин (review app-logic-4).
-/// Бирликлар аралаштирилмайди — кг нархи дона нархи билан солиштирилмайди.
+/// Бирликлар аралаштирилмайди — кг нархи дона нархи билан солиштирилмайди. Маълумоти кам қаторлар ҳам ҚОЛАДИ (UI нарх
+/// ўрнида «маълумот кам» белгисини кўрсатади; эга 2026-12-14, Q10 — улар фақат [smPriceDrops]дан чиқади).
 List<SmPriceRow> smPriceByRegion(SmPriceIndex group, {String? unit, String? preferRegion}) {
   final all = [for (final r in group.rows) if (r.varietyId.isEmpty) r];
   if (all.isEmpty) return const [];

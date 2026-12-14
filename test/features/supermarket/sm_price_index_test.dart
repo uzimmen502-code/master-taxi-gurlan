@@ -139,12 +139,11 @@ void main() {
         _row('onion', 3000, p1: 6000, v: 'red'), // нав қатори — йўқ
         _row('rice', 12000, p1: 12000), // ўзгармаган
         _row('milk', 9000, p1: 8000, u: 'l'), // қимматлашган
-        _row('carrot', 1000, p1: 2000, n: 1), // 50 %, маълумот кам — бор (белги билан)
+        _row('carrot', 1000, p1: 2000, n: 1), // 50 %, маълумот кам — ЙЎҚ (эга 2026-12-14, Q10)
         _row('apple', 2000, p1: 2250), // 11 % — onion билан тенг, «apple» олдин
         _row('apple', 900, p1: 1012, u: 'piece'), // 11 % — бирлик бўйича кейин
       ]);
       expect(smPriceDrops(i).map((r) => '${r.groupId}/${r.unit}/${r.dropPercent}'), [
-        'carrot/kg/50',
         'apple/kg/11',
         'apple/piece/11',
         'onion/kg/11',
@@ -175,6 +174,54 @@ void main() {
           ['onion', 'potato', 'carrot', 'rice', 'apple'],
           reason: 'номсиз қатор 6-ўриндаги номли «apple»ни сиқиб чиқармасин');
       expect(smPriceDrops(i, where: (_) => false), isEmpty);
+    });
+  });
+
+  // Эга 2026-12-14 (Q10 «ок»): маълумоти кам қатор (таклифлар lowDataBelow дан кам) ФАҚАТ «Бугун арзонлашди»дан чиқади;
+  // «Вилоятларда нарх»да «маълумот кам» белгиси билан қолади.
+  group('smPriceDrops — маълумоти кам қатор «Бугун арзонлашди»да йўқ (Q10)', () {
+    test('мусбат: таклифлар чегарадан кўп — бор', () {
+      final i = _idx([_row('onion', 3200, p1: 3636, n: 5)], low: 2);
+      expect(smPriceDrops(i).map((r) => r.groupId), ['onion']);
+    });
+
+    test('манфий: таклифлар чегарадан кам — йўқ, энг кўп арзонлашган бўлса ҳам', () {
+      final i = _idx([
+        _row('carrot', 1000, p1: 2000, n: 1), // 50 %, маълумот кам
+        _row('onion', 3200, p1: 3636, n: 4), // 11 %
+      ], low: 2);
+      expect(smPriceDrops(i).map((r) => r.groupId), ['onion']);
+      expect(smPriceDrops(_idx([_row('carrot', 1000, p1: 2000, n: 1)], low: 2)), isEmpty,
+          reason: 'фақат маълумоти кам арзонлашган — рўйхат бўш (чип чиқмайди)');
+    });
+
+    test('чегара: таклифлар сони айнан lowDataBelow — бор (етарли); бир кам — йўқ', () {
+      final at = _idx([_row('onion', 3200, p1: 3636, n: 2)], low: 2);
+      expect(at.isLowData(at.rows.single), isFalse);
+      expect(smPriceDrops(at).map((r) => r.groupId), ['onion']);
+      final custom = _idx([
+        _row('onion', 3200, p1: 3636, n: 3), // = 3 — бор
+        _row('potato', 4000, p1: 4400, n: 2), // < 3 — йўқ
+      ], low: 3);
+      expect(smPriceDrops(custom).map((r) => r.groupId), ['onion']);
+    });
+
+    test('маълумоти кам қаторлар лимитни эгалламайди (сузгич лимитдан ОЛДИН)', () {
+      final i = _idx([
+        for (var k = 0; k < 3; k++) _row('low$k', 1000, p1: 3000, n: 1), // 66 %, маълумот кам
+        for (var k = 0; k < 5; k++) _row('ok$k', 1000, p1: 1100 + k), // 9 %
+      ]);
+      expect(smPriceDrops(i).map((r) => r.groupId), ['ok0', 'ok1', 'ok2', 'ok3', 'ok4']);
+    });
+
+    test('бошқа жойда қолади: «Вилоятларда нарх» маълумоти кам қаторни ўчирмайди', () {
+      final g = SmPriceIndex(id: 'onion', day: '2026-12-13', rows: [
+        _row('onion', 3000, r: 'tashkent', n: 1),
+        _row('onion', 3200, r: 'samarkand', n: 5),
+      ]);
+      final rows = smPriceByRegion(g);
+      expect(rows.map((r) => r.regionId), ['tashkent', 'samarkand']);
+      expect(g.isLowData(rows.first), isTrue, reason: 'UI нарх ўрнида «маълумот кам» белгисини кўрсатади');
     });
   });
 

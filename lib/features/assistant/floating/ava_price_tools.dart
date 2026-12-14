@@ -126,7 +126,8 @@ class _AvaPriceToolsState extends State<AvaPriceTools> {
     });
   }
 
-  /// Чип учун: арзонлашган қатор борми (номлар восита очилгандагина ўқилади).
+  /// Чип учун: арзонлашган (маълумоти етарли — [smPriceDrops], эга 2026-12-14 Q10) қатор борми (номлар восита
+  /// очилгандагина ўқилади).
   bool get _hasDrops => _region != null && smPriceDrops(_region!, limit: 1).isNotEmpty;
 
   /// Харидор вилояти бирлигида (озчиликдаги бирлик бўлса ҳам ўз қатори қолади; review app-logic-4).
@@ -265,6 +266,8 @@ class _AvaPriceToolsState extends State<AvaPriceTools> {
   Widget _none(BuildContext context) => Text(context.tr('ava_price_none'), key: const ValueKey('ava_price_none'));
 
   /// «3 та таклиф», кам бўлса « · маълумот кам» (эга, CONFIRMED: таклифлар сони ҳар рақам ёнида; review app-logic-3).
+  /// Эга 2026-12-14 (Q10): маълумоти кам қатор «Бугун арзонлашди»га тушмайди ([smPriceDrops] сузади) — белги шу ерда
+  /// фақат ўша сузгич ўзгарса ҳам кам маълумот белгисиз кўрсатилмаслиги учун қолди.
   String _offers(BuildContext context, SmPriceIndex index, SmPriceRow r) => [
         context.trMsg('ava_price_offers', params: {'count': '${r.count}'}),
         if (index.isLowData(r)) context.tr('ava_price_low_data'),

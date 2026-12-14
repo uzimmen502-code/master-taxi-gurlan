@@ -167,6 +167,115 @@ function isFeedEligible(clip) {
   return isFeedPlayable(clip) && !require('./tv_clip_limits').feedHeld(clip);
 }
 
+// ─────────────────────────────────────────────────────────────────────
+// ЭГА ВИЗИТКАСИ ЛЕНТАДА (эга 2026-12-15 «қил»).
+//
+// МУАММО: лента CDN'дан келгач, илова ҲАР томошабинда ҳар клип эгаси учун
+// `tv_public_profiles/{эга}` (исм + расм) ва исм бўлмаса `tv_shops/{эга}` (дўкон
+// номи) ни ўқирди (`tv_owner_name.dart` → `fetchCards`) — бир хил эгалар қайта-қайта.
+// ЕЧИМ: builder ҚАЙТА ҚУРИШДА ҳар эгани бир марта ўқиб, клип объектига фақат
+// ОММАВИЙ, кўрсатиладиган майдонларни қўяди ([FEED_OWNER_FIELDS]):
+//   ownerPublicName — `tv_public_profiles.name` (четдаги бўшлиқсиз; профил йўқ /
+//                     исм бўш — ''). Калит БОР = «сервер шу эгани ўқиди»;
+//   ownerShopName   — ФАҚАТ профил исми бўш бўлса: `tv_shops.name` ('' — дўкон йўқ);
+//   ownerPhotoUrl   — `tv_public_profiles.photoUrl` (бўш бўлса ёзилмайди).
+// Иккала коллекция rules'да `allow read: if true` — янги нарса очилмайди. Профилнинг
+// бошқа майдонлари (followerCount, totalViewCount, deletedViewCount …) ЁЗИЛМАЙДИ.
+// Исм «ёлғонми» (`@nick`, «Фойдаланувчи») — бу қоида ЯГОНА жойда, иловада
+// (`tvOwnerDisplayName`); сервер хом қийматни беради. Шунинг учун профил исми бўш
+// бўлмасаю илова уни рад этса (камдан-кам) — `ownerShopName` йўқ ва илова аввалгидек
+// ўзи ўқийди. Истисно — PII: телефонга ўхшаган исм (7+ рақам) лентага ЁЗИЛМАЙДИ, бўш
+// ҳисобланади ([feedOwnerName]); илова ҳам уни рад этиб дўкон номини оларди — натижа айни.
+// JSON `v1` қолади: майдонлар қўшимча, эски илова уларни эътиборсиз
+// қолдиради (`TvClip.fromMap` фақат `ownerPhotoUrl`ни олади — гидрация натижаси айни).
+// ─────────────────────────────────────────────────────────────────────
+
+/** Эга профилидан (клип ҳужжатидан ЭМАС) лентага қўшиладиган майдонлар. */
+const FEED_OWNER_FIELDS = Object.freeze(['ownerPublicName', 'ownerShopName', 'ownerPhotoUrl']);
+
+/** Эга ҳужжатларини битта `getAll`да шунчадан ўқиш. */
+const FEED_OWNER_READ_CHUNK = 100;
+
+/**
+ * Эга ҳужжати id'си: `index.js` → `canonicalUid` ва иловадаги `canonicalPhoneId` жуфти
+ * (рақамлар; 9 хонали бўлса `998` қўшилади).
+ * @param {*} ownerPhone клипдаги `ownerPhone`.
+ * @return {string} id ёки '' (эга йўқ).
+ */
+function feedOwnerId(ownerPhone) {
+  const d = String(ownerPhone || '').replace(/\D/g, '');
+  return d.length === 9 ? `998${d}` : d;
+}
+
+/**
+ * @param {*} v
+ * @return {string} сатр бўлса — четдаги бўшлиқсиз, акс ҳолда ''.
+ */
+function feedOwnerText(v) {
+  return typeof v === 'string' ? v.trim() : '';
+}
+
+/**
+ * Лентага ёзиладиган исм. PII (эга 2026-12-15): телефонга ўхшагани (`+`, бўшлиқ, `-`, қавссиз 7+ рақам —
+ * иловадаги `tvOwnerDisplayName` билан бир хил белги) — ''; илова уни барибир кўрсатмасди.
+ * @param {*} v профил/дўкон исми.
+ * @return {string}
+ */
+function feedOwnerName(v) {
+  const s = feedOwnerText(v);
+  return /^\d{7,}$/.test(s.replace(/[\s+\-()]/g, '')) ? '' : s;
+}
+
+/**
+ * Профил исми бўшми — у ҳолда дўкон номи ҳам ўқилади (иловадаги `fetchCards` каби).
+ * @param {object|null} profile `tv_public_profiles` маълумоти (`null` — ҳужжат йўқ).
+ * @return {boolean}
+ */
+function feedOwnerNeedsShop(profile) {
+  return feedOwnerName((profile || {}).name) === '';
+}
+
+/**
+ * Эга визиткаси — фақат [FEED_OWNER_FIELDS].
+ * @param {object|null} profile `tv_public_profiles` маълумоти (`null` — ҳужжат йўқ).
+ * @param {object|null} [shop] `tv_shops` маълумоти; фақат [feedOwnerNeedsShop] бўлса ҳисобга олинади.
+ * @return {object}
+ */
+function feedOwnerCard(profile, shop) {
+  const p = profile || {};
+  const card = {ownerPublicName: feedOwnerName(p.name)};
+  if (card.ownerPublicName === '') card.ownerShopName = feedOwnerName((shop || {}).name);
+  const photo = feedOwnerText(p.photoUrl);
+  if (photo) card.ownerPhotoUrl = photo;
+  return card;
+}
+
+/**
+ * Клиплар эгалари — ҳар бири бир марта.
+ * @param {Array<object>} clips лента JSON объектлари.
+ * @return {Set<string>} эга id'лари.
+ */
+function feedOwnerIdsOf(clips) {
+  const out = new Set();
+  for (const c of clips || []) {
+    const id = feedOwnerId((c || {}).ownerPhone);
+    if (id) out.add(id);
+  }
+  return out;
+}
+
+/**
+ * Клипга эга визиткасини қўяди. Визитка йўқ (ўқилмаган) бўлса — клип ўзгаришсиз,
+ * илова эгани ўзи ўқийди.
+ * @param {object} clip лента JSON объекти.
+ * @param {Map<string, object>} cards эга id → [feedOwnerCard].
+ * @return {object} янги объект ёки ўша клип.
+ */
+function withFeedOwner(clip, cards) {
+  const card = cards && cards.get(feedOwnerId((clip || {}).ownerPhone));
+  return card ? {...clip, ...card} : clip;
+}
+
 /**
  * Клипларни саҳифаларга бўлади.
  * @param {Array} clips тартибланган клиплар (JSON шаклида).
@@ -212,6 +321,10 @@ function buildFeedPages(clips, meta, perPage = FEED_PAGE_SIZE) {
 //      ([isFreshNonNews]: `news` → `all` га ўтади). Кейинги чегара
 //      [nextFeedBoundaryMs]. Янгилик/реклама муддати тугаши эса ҳужжат
 //      `status`ини ўзгартиради (`expireTvContent`) → 1-банд.
+//   4. ЭГА ВИЗИТКАСИ (`tv_public_profiles`, `tv_shops`; эга 2026-12-15): триггер ЙЎҚ —
+//      белги оширилмайди. Ҳар қайта қуришда (ҳар қандай сабаб) эгалар ўқилади, ўзгарган
+//      исм/расм саҳифа хешини ўзгартиради; энг кечи — кейинги тўлиқ қуришда
+//      ([feedFullRebuildMs], ≤ 5 соат < иловадаги 6 соат). Skip юришида ўқилмайди.
 //   `builtAtMs` — фақат метадата (клиент 6 соатдан эски саҳифани ташлайди),
 //   хешга КИРМАЙДИ; уни янги тутиш учун ҳар [FEED_FULL_REBUILD_MS] да барча
 //   саҳифалар мажбуран қайта ёзилади.
@@ -456,6 +569,8 @@ module.exports = {
   FEED_MAX_CLIPS,
   FEED_TABS,
   FEED_FIELDS,
+  FEED_OWNER_FIELDS,
+  FEED_OWNER_READ_CHUNK,
   FEED_FULL_REBUILD_MS,
   FEED_FULL_REBUILD_STEP_MS,
   FEED_FULL_REBUILD_STEP_CLIPS,
@@ -468,6 +583,11 @@ module.exports = {
   feedPoolPrefix,
   feedPageKey,
   clipToFeedJson,
+  feedOwnerId,
+  feedOwnerNeedsShop,
+  feedOwnerCard,
+  feedOwnerIdsOf,
+  withFeedOwner,
   clipMatchesTab,
   isFeedPlayable,
   isFeedEligible,

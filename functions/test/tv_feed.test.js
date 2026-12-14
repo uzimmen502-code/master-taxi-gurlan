@@ -13,6 +13,13 @@ const {
   feedPoolPrefix,
   feedPageKey,
   clipToFeedJson,
+  FEED_FIELDS,
+  FEED_OWNER_FIELDS,
+  feedOwnerId,
+  feedOwnerNeedsShop,
+  feedOwnerCard,
+  feedOwnerIdsOf,
+  withFeedOwner,
   clipMatchesTab,
   isFeedPlayable,
   isFeedEligible,
@@ -369,6 +376,96 @@ function testPlan() {
       planFeedWrites(next, null).write.length === 2);
 }
 
+// ── Эга визиткаси лентада (эга 2026-12-15) ──
+function testOwnerCard() {
+  check('ega id: 9 xonali — 998 qo‘shiladi, format tozalanadi, bo‘sh — ""',
+      feedOwnerId('90 123-45-67') === '998901234567' &&
+      feedOwnerId('+998 (90) 123-45-67') === '998901234567' &&
+      feedOwnerId('998901234567') === '998901234567' &&
+      feedOwnerId('') === '' && feedOwnerId(undefined) === '');
+
+  const profile = {
+    name: '  Алишер Каримов ', photoUrl: ' https://p/a.jpg ',
+    // Лентага ЧИҚМАСЛИГИ керак бўлган профил майдонлари:
+    followerCount: 7, totalViewCount: 99, deletedViewCount: 3, updatedAt: {toMillis: () => 1},
+    phone: '998901234567', email: 'a@b.c', address: 'x', lat: 1, lng: 2,
+  };
+  const card = feedOwnerCard(profile, {name: 'Do‘kon'});
+  check('vizitka: ism + rasm (chetdagi bo‘shliqsiz), do‘kon o‘qilmaydi',
+      JSON.stringify(card) === JSON.stringify({ownerPublicName: 'Алишер Каримов',
+        ownerPhotoUrl: 'https://p/a.jpg'}) && !feedOwnerNeedsShop(profile));
+  check('vizitka: faqat FEED_OWNER_FIELDS — boshqa profil maydonlari (telefon, obunachi…) YO‘Q',
+      Object.keys(card).every((k) => FEED_OWNER_FIELDS.includes(k)) &&
+      !JSON.stringify(card).includes('998901234567') && !JSON.stringify(card).includes('a@b.c'));
+  check('vizitka: ism bo‘sh — do‘kon nomi (ownerShopName), rasm yo‘q — kalit yo‘q',
+      feedOwnerNeedsShop({name: '  '}) &&
+      JSON.stringify(feedOwnerCard({name: '  '}, {name: ' Мир Савдо ', phone: '1'})) ===
+        JSON.stringify({ownerPublicName: '', ownerShopName: 'Мир Савдо'}));
+  check('vizitka: profil yo‘q, do‘kon yo‘q — ikkalasi ham "" (ilova o‘qimaydi, bo‘sh ko‘rsatadi)',
+      feedOwnerNeedsShop(null) &&
+      JSON.stringify(feedOwnerCard(null, null)) ===
+        JSON.stringify({ownerPublicName: '', ownerShopName: ''}));
+  check('vizitka: ism bo‘sh emas (ilova uni rad etsa ham) — do‘kon kaliti YO‘Q (ilova o‘zi o‘qiydi)',
+      !feedOwnerNeedsShop({name: '@nick'}) &&
+      !('ownerShopName' in feedOwnerCard({name: '@nick'}, {name: 'X'})));
+  check('PII: telefonga o‘xshagan profil/do‘kon ismi lentaga YOZILMAYDI ("" — ilova ham rad etardi), do‘kon o‘qiladi',
+      feedOwnerNeedsShop({name: '+998 (90) 123-45-67'}) &&
+      JSON.stringify(feedOwnerCard({name: '+998 (90) 123-45-67', photoUrl: 'https://p/x.jpg'},
+          {name: '90 555 44 33'})) ===
+        JSON.stringify({ownerPublicName: '', ownerShopName: '', ownerPhotoUrl: 'https://p/x.jpg'}) &&
+      JSON.stringify(feedOwnerCard({name: ''}, {name: '998901234567'})) ===
+        JSON.stringify({ownerPublicName: '', ownerShopName: ''}));
+  check('PII chegarasi: 6 raqam yoki harf aralash ism — o‘zgarmaydi',
+      feedOwnerCard({name: '123456'}).ownerPublicName === '123456' &&
+      feedOwnerCard({name: 'Ali 1234567'}).ownerPublicName === 'Ali 1234567' &&
+      !feedOwnerNeedsShop({name: 'Ali 1234567'}));
+  check('vizitka: satr bo‘lmagan qiymat — ""',
+      JSON.stringify(feedOwnerCard({name: 5, photoUrl: {a: 1}}, {name: null})) ===
+        JSON.stringify({ownerPublicName: '', ownerShopName: ''}));
+
+  const clips = [{id: 'a', ownerPhone: '901234567'}, {id: 'b', ownerPhone: '+998901234567'},
+    {id: 'c', ownerPhone: '998911111111'}, {id: 'd'}, null];
+  check('egalar: har biri bir marta, bo‘sh egasiz klip tashlanadi',
+      JSON.stringify([...feedOwnerIdsOf(clips)]) === '["998901234567","998911111111"]');
+
+  const cards = new Map([['998901234567', card]]);
+  const base = clipToFeedJson('a', {title: 't', ownerPhone: '901234567', ownerName: 'Ali'});
+  const withOwner = withFeedOwner(base, cards);
+  check('withFeedOwner: vizitka qo‘shiladi, ownerName (klipdagi) o‘zgarmaydi, asl obyekt tegilmaydi',
+      withOwner.ownerPublicName === 'Алишер Каримов' && withOwner.ownerPhotoUrl === 'https://p/a.jpg' &&
+      withOwner.ownerName === 'Ali' && base.ownerPublicName === undefined);
+  const noCard = withFeedOwner(clipToFeedJson('c', {ownerPhone: '998911111111'}), cards);
+  check('withFeedOwner: vizitka yo‘q (o‘qilmagan) — kalit YO‘Q, ilova o‘zi o‘qiydi',
+      !('ownerPublicName' in noCard) && !('ownerPhotoUrl' in noCard));
+
+  // Клип ҳужжатига ёзилган «визитка» майдонлари лентага КЕЛМАЙДИ — фақат профилдан.
+  const forged = clipToFeedJson('f', {title: 't', ownerPublicName: 'Soxta',
+    ownerShopName: 'Soxta', ownerPhotoUrl: 'https://evil/x.jpg'});
+  check('klip hujjatidagi soxta ownerPublicName/ownerShopName/ownerPhotoUrl lentaga chiqmaydi',
+      FEED_OWNER_FIELDS.every((k) => !(k in forged)) &&
+      FEED_OWNER_FIELDS.every((k) => !FEED_FIELDS.includes(k)));
+
+  // PII: лента объектидаги калитлар — фақат рухсат этилганлари.
+  const allowed = new Set([...FEED_FIELDS, ...FEED_OWNER_FIELDS, 'id', 'createdAtMs', 'activatedAtMs']);
+  const fullDoc = {...profile, ownerPhone: '998901234567', ownerName: 'Ali', title: 't',
+    createdAt: {toMillis: () => 5}, description: 'd', searchTokens: ['a'], socialPost: {}, mfy: 'm'};
+  const json = withFeedOwner(clipToFeedJson('z', fullDoc), new Map([['998901234567', card]]));
+  check('PII: lenta obyektida faqat ruxsat etilgan kalitlar; phone/email/address/lat/lng/mfy YO‘Q',
+      Object.keys(json).every((k) => allowed.has(k)) &&
+      ['phone', 'phoneNumber', 'email', 'address', 'lat', 'lng', 'mfy', 'followerCount',
+        'totalViewCount'].every((k) => !(k in json)));
+  // Мавжуд ҳолат (ўзгартирилмади, ҳисоботда): `ownerPhone` FEED_FIELDS'да аввалдан бор.
+  check('mavjud holat: ownerPhone FEED_FIELDS’da avvaldan bor (o‘zgartirilmadi)',
+      FEED_FIELDS.includes('ownerPhone'));
+
+  // Бир марталик: визитка қўшилгач саҳифа хеши ўзгаради → деплойдан кейинги биринчи қайта қуришда
+  // барча саҳифалар бир марта қайта ёзилади.
+  const pg = (c) => buildFeedPages([c], {districtId: 'g', tab: 'all', builtAtMs: 1})[0];
+  check('hash: vizitka qo‘shilsa / rasm o‘zgarsa — boshqa (sahifa qayta yoziladi)',
+      feedPageHash(pg(base)) !== feedPageHash(pg(withOwner)) &&
+      feedPageHash(pg(withOwner)) !== feedPageHash(pg({...withOwner, ownerPhotoUrl: 'https://p/b.jpg'})));
+}
+
 function main() {
   testKeys();
   testTabs();
@@ -382,6 +479,7 @@ function main() {
   testBoundary();
   testDecide();
   testPlan();
+  testOwnerCard();
   const failed = results.filter((r) => !r.pass);
   console.log(`\n${results.length - failed.length}/${results.length} passed`);
   process.exit(failed.length ? 1 : 0);

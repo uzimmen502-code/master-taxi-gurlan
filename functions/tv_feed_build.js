@@ -10,7 +10,9 @@
  *   4. тўлиқ қуриш (хавфсизлик): 1 соат + ҳар 1000 фаол клипга 120 дақиқа, кўпи билан 5 соат
  *      (`feedFullRebuildMs`); фақат статистика ўзгарса — 60 дақиқада бир (эга 2026-12-14).
  * Қарорлар СОФ функцияларда (`tv_feed.js`), бу ерда фақат ўқиш/ёзиш.
- * JSON формати ва CDN йўллари ЎЗГАРМАДИ (клиент: `tv_feed_cdn.dart`).
+ * JSON формати ва CDN йўллари ЎЗГАРМАДИ (клиент: `tv_feed_cdn.dart`); эга 2026-12-15 —
+ * клипга эга визиткаси қўшилди (қўшимча майдонлар, `v1` қолади): қайта қуришда ҳар эга
+ * профили бир марта ўқилади ([readFeedOwnerCards]), skip юришида — йўқ.
  *
  * Ҳужжатлар (`server_config` — firestore.rules'да match йўқ = клиентга ёпиқ):
  *   server_config/tv_feed_dirty — {seq, at}: клип ўзгарганда
@@ -30,6 +32,8 @@ const {mapPool} = require('./birthday_prompt');
 const META_COLLECTION = 'server_config';
 const META_DOC = 'tv_feed_meta';
 const DIRTY_DOC = 'tv_feed_dirty';
+const PROFILES_COLLECTION = 'tv_public_profiles';
+const SHOPS_COLLECTION = 'tv_shops';
 
 /**
  * @param {object} entry структурали лог.
@@ -82,6 +86,68 @@ async function markTvFeedDirty(deps, before, after, clipId) {
     }, true);
     return 'error';
   }
+}
+
+/**
+ * Ҳужжатларни `getAll` билан бўлак-бўлак ўқийди ([tvFeed.FEED_OWNER_READ_CHUNK]).
+ * Бўлак ўқилмаса — унинг id'лари `failed`да (визиткаси ёзилмайди, илова ўзи ўқийди).
+ * @param {object} db Firestore.
+ * @param {string} collection коллекция.
+ * @param {string[]} ids ҳужжат id'лари (такрорсиз).
+ * @param {function} log структурали лог.
+ * @return {Promise<{data: Map<string, object|null>, failed: Set<string>, reads: number}>}
+ */
+async function getAllChunked(db, collection, ids, log) {
+  const data = new Map();
+  const failed = new Set();
+  let reads = 0;
+  for (let i = 0; i < ids.length; i += tvFeed.FEED_OWNER_READ_CHUNK) {
+    const part = ids.slice(i, i + tvFeed.FEED_OWNER_READ_CHUNK);
+    try {
+      const snaps = await db.getAll(...part.map((id) => db.collection(collection).doc(id)));
+      reads += part.length;
+      for (const s of snaps) data.set(s.id, s.exists ? (s.data() || {}) : null);
+    } catch (e) {
+      for (const id of part) failed.add(id);
+      // Эга id'си — телефон: логга ЁЗИЛМАЙДИ (фақат сон).
+      log({action: 'buildTvFeedJson', result: 'error', errorCode: 'TV_FEED_OWNER_READ_FAILED',
+        collection, count: part.length, message: String((e && e.message) || e).slice(0, 200)}, true);
+    }
+  }
+  return {data, failed, reads};
+}
+
+/**
+ * Эга визиткалари (эга 2026-12-15): ҳар эга профили БИР марта, исми бўшларники учун
+ * дўкон ҳам. Фақат қайта қуришда чақирилади (skip юришида — йўқ).
+ * @param {object} db Firestore.
+ * @param {Set<string>} ownerIds эга id'лари ([tvFeed.feedOwnerIdsOf]).
+ * @param {function} log структурали лог.
+ * @return {Promise<{cards: Map<string, object>, profileReads: number, shopReads: number,
+ *   failed: number}>}
+ */
+async function readFeedOwnerCards(db, ownerIds, log) {
+  const cards = new Map();
+  const ids = [...(ownerIds || [])];
+  if (ids.length === 0) return {cards, profileReads: 0, shopReads: 0, failed: 0};
+  const profiles = await getAllChunked(db, PROFILES_COLLECTION, ids, log);
+  const needShop = [...profiles.data]
+      .filter(([, p]) => tvFeed.feedOwnerNeedsShop(p))
+      .map(([id]) => id);
+  const shops = needShop.length > 0 ?
+    await getAllChunked(db, SHOPS_COLLECTION, needShop, log) :
+    {data: new Map(), failed: new Set(), reads: 0};
+  for (const [id, p] of profiles.data) {
+    // Дўкон ўқилмади — визитка тўлиқ эмас: ёзилмайди (илова аввалгидек ўзи ўқийди).
+    if (shops.failed.has(id)) continue;
+    cards.set(id, tvFeed.feedOwnerCard(p, shops.data.get(id)));
+  }
+  return {
+    cards,
+    profileReads: profiles.reads,
+    shopReads: shops.reads,
+    failed: profiles.failed.size + shops.failed.size,
+  };
 }
 
 /**
@@ -138,22 +204,32 @@ async function runTvFeedBuild(deps) {
     pooled.push(item);
   });
 
-  // 3. Саҳифалар + хешлар (`builtAtMs` хешга кирмайди).
-  const pages = new Map();
-  const hashes = new Map();
-  let pools = 0;
+  // 3. Ҳовузлар: аввал клиплар танланади (саҳифага тушадиганлари), кейин уларнинг
+  //    эгалари ўқилади (эга 2026-12-15), сўнг саҳифалар + хешлар (`builtAtMs` хешга кирмайди).
+  const picks = [];
   for (const [districtId, items] of byDistrict) {
     for (const tab of Object.keys(tvFeed.FEED_TABS)) {
       // Эга 2026-11-19: янги (24 соат, `activatedAt`) товар/хизмат —
       // фақат `news` ҳовузида; `all`да йўқ; `market` — фақат пуллик `ad`.
-      const picked = tvFeed.clipsForFeedTab(items, tab, nowMs);
-      for (const page of tvFeed.buildFeedPages(picked, {districtId, tab, builtAtMs: nowMs})) {
-        const key = tvFeed.feedPageKey(districtId, tab, page.page);
-        pages.set(key, page);
-        hashes.set(key, tvFeed.feedPageHash(page));
-      }
-      pools++;
+      const picked = tvFeed.clipsForFeedTab(items, tab, nowMs).slice(0, tvFeed.FEED_MAX_CLIPS);
+      picks.push({districtId, tab, picked});
     }
+  }
+  const owners = await readFeedOwnerCards(
+      db, tvFeed.feedOwnerIdsOf(picks.flatMap((p) => p.picked)), log);
+  reads += owners.profileReads + owners.shopReads;
+
+  const pages = new Map();
+  const hashes = new Map();
+  let pools = 0;
+  for (const {districtId, tab, picked} of picks) {
+    const clips = picked.map((c) => tvFeed.withFeedOwner(c, owners.cards));
+    for (const page of tvFeed.buildFeedPages(clips, {districtId, tab, builtAtMs: nowMs})) {
+      const key = tvFeed.feedPageKey(districtId, tab, page.page);
+      pages.set(key, page);
+      hashes.set(key, tvFeed.feedPageHash(page));
+    }
+    pools++;
   }
 
   // 4. Тўлиқ қуришда R2 префикси рўйхатланади (мета билмаган эски калитлар учун).
@@ -229,6 +305,11 @@ async function runTvFeedBuild(deps) {
     pagesRemoved: removed,
     putFailed,
     cleanupErrors,
+    // Эга визиткалари (эга 2026-12-15): фақат сонлар (id — телефон, логга чиқмайди).
+    owners: owners.cards.size,
+    ownerReads: owners.profileReads,
+    ownerShopReads: owners.shopReads,
+    ownerReadFailed: owners.failed,
     durationMs: Date.now() - started,
   };
   log(res, putFailed > 0);
@@ -241,5 +322,6 @@ module.exports = {
   DIRTY_DOC,
   markerToken,
   markTvFeedDirty,
+  readFeedOwnerCards,
   runTvFeedBuild,
 };

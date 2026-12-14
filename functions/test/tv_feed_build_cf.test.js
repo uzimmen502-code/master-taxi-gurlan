@@ -9,6 +9,9 @@
  * клип таҳрири — фақат тегишли саҳифалар; stats дельтаси; 24 соат чегараси; 60 дақ тўлиқ қуриш;
  * R2 ёзув хатоси — мета янгиланмайди ва кейинги юриш қайта уринади; туман йўқолса — саҳифалари ўчади;
  * мета ҳужжатида калитлар (`/`, `.`) бутун қайтади.
+ * Эга визиткаси (эга 2026-12-15): skip юришида профил/дўкон ўқилмайди; қайта қуришда ҳар эга профили
+ * бир марта; JSON'да фақат оммавий майдонлар; профил ўзгариши тўлиқ қуришда етади; ўқиш хатосида
+ * лента визиткасиз қурилади.
  */
 'use strict';
 const assert = require('assert');
@@ -60,16 +63,27 @@ function fakeR2() {
   };
 }
 
-/** Қайси коллекциялар сўралганини ёзиб борувчи db ўрами. */
-function spyDb() {
+/**
+ * Қайси коллекциялар сўралганини ва `getAll` қайси ҳужжатларни ўқиганини ёзиб борувчи db ўрами.
+ * `failGetAll` — шу коллекция ҳужжати бор `getAll` хато беради (ўқиш хатоси сценарийси).
+ */
+function spyDb({failGetAll = null} = {}) {
   const calls = [];
+  const gets = [];
   return {
     calls,
+    gets,
     collection: (name) => {
       calls.push(name);
       return realDb.collection(name);
     },
-    getAll: (...refs) => realDb.getAll(...refs),
+    getAll: (...refs) => {
+      gets.push(...refs.map((r) => r.path));
+      if (failGetAll && refs.some((r) => r.path.startsWith(`${failGetAll}/`))) {
+        return Promise.reject(new Error('getAll boom'));
+      }
+      return realDb.getAll(...refs);
+    },
   };
 }
 
@@ -110,11 +124,17 @@ async function writeClip(id, patch, {del = false} = {}) {
   return build.markTvFeedDirty(deps, before, afterSnap.exists ? afterSnap.data() : null, id);
 }
 
-async function run(r2, nowMs, extra = {}) {
-  const db = spyDb();
+async function run(r2, nowMs, extra = {}, spyOpts = {}) {
+  const db = spyDb(spyOpts);
   const res = await build.runTvFeedBuild({db, admin, out: r2, nowMs, log: quietLog, ...extra});
-  return {res, calls: db.calls};
+  return {res, calls: db.calls, gets: db.gets};
 }
+
+/** `getAll` йўлларидан шу коллекцияникилари (тартибланган). */
+const getsOf = (gets, col) => gets.filter((p) => p.startsWith(`${col}/`)).sort();
+
+/** R2'даги барча клип объектлари. */
+const allFeedClips = (r2) => [...r2.store.values()].flatMap((p) => p.clips);
 
 const meta = async () => (await realDb.doc('server_config/tv_feed_meta').get()).data();
 
@@ -271,6 +291,115 @@ async function main() {
     const b = await run(r2, m0.lastBuildAtMs + 120000);
     assert.strictEqual(b.res.result, 'skipped_unchanged');
     assert.strictEqual(r2.ops.put.length, 0);
+  });
+
+  // ── Эга визиткаси лентада (эга 2026-12-15) ──
+  const OWNER_A = '998912000001'; // мавжуд клиплар эгаси (g1, g2, g3)
+  const OWNER_B = '998901234567'; // профил исми бўш → дўкон номи; клипда 9 хонали ёзилган
+  const OWNER_C = '998913000003'; // профил ҳам, дўкон ҳам йўқ
+  const profiles = realDb.collection('tv_public_profiles');
+
+  await check('B12 skip yurishi — tv_public_profiles / tv_shops O‘QILMAYDI', async () => {
+    await profiles.doc(OWNER_A).set({name: 'Ali Valiyev', photoUrl: 'https://p/ali.jpg'});
+    const m0 = await meta();
+    r2.reset();
+    const {res, calls, gets} = await run(r2, m0.lastBuildAtMs + 60000);
+    assert.strictEqual(res.result, 'skipped_unchanged');
+    assert.ok(!calls.includes('tv_public_profiles') && !calls.includes('tv_shops'), `calls: ${calls}`);
+    assert.deepStrictEqual([getsOf(gets, 'tv_public_profiles'), getsOf(gets, 'tv_shops')], [[], []]);
+    assert.ok(res.readsEstimate <= 3, `reads ${res.readsEstimate}`);
+  });
+
+  await check('B13 qayta qurish — har ega profili BIR marta (bir nechta hovuz/tuman bo‘lsa ham), do‘kon faqat ismi bo‘shlarga; JSON’da faqat ommaviy maydonlar', async () => {
+    await profiles.doc(OWNER_A).set({name: 'Ali Valiyev', photoUrl: 'https://p/ali.jpg',
+      followerCount: 4, totalViewCount: 10, deletedViewCount: 1});
+    await profiles.doc(OWNER_B).set({name: '  ', followerCount: 2});
+    await realDb.collection('tv_shops').doc(OWNER_B).set({name: ' Bek Savdo ', phone: OWNER_B,
+      pickupAddress: 'x'});
+    // b1 — g/all + g/market (реклама); b2 — k/all (k тумани қайтади); c1 — g/all.
+    await writeClip('b1', clip({ownerPhone: '90 123 45 67', districtId: 'g', category: 'ad',
+      createdAt: ts(T0 - 60 * H)}));
+    await writeClip('b2', clip({ownerPhone: OWNER_B, districtId: 'k', category: 'product'}));
+    assert.strictEqual(await writeClip('c1', clip({ownerPhone: OWNER_C, districtId: 'g',
+      category: 'product', createdAt: ts(T0 - 70 * H)})), 'marked');
+    const m0 = await meta();
+    r2.reset();
+    const {res, gets} = await run(r2, m0.lastBuildAtMs + 60000);
+    assert.deepStrictEqual([res.result, res.reason], ['rebuilt', 'clips_changed']);
+    assert.deepStrictEqual(getsOf(gets, 'tv_public_profiles'),
+        [OWNER_B, OWNER_A, OWNER_C].map((id) => `tv_public_profiles/${id}`), 'ҳар эга бир марта');
+    assert.deepStrictEqual(getsOf(gets, 'tv_shops'),
+        [OWNER_B, OWNER_C].map((id) => `tv_shops/${id}`), 'дўкон — фақат исми бўш/профили йўқ эгалар');
+    assert.deepStrictEqual([res.owners, res.ownerReads, res.ownerShopReads, res.ownerReadFailed], [3, 3, 2, 0]);
+
+    const byId = new Map(allFeedClips(r2).map((c) => [c.id, c]));
+    const pick = (c) => [c.ownerPublicName, c.ownerShopName, c.ownerPhotoUrl];
+    assert.deepStrictEqual(pick(byId.get('g1')), ['Ali Valiyev', undefined, 'https://p/ali.jpg']);
+    assert.deepStrictEqual(pick(byId.get('b1')), ['', 'Bek Savdo', undefined]);
+    assert.deepStrictEqual(pick(byId.get('b2')), ['', 'Bek Savdo', undefined]);
+    assert.deepStrictEqual(pick(byId.get('c1')), ['', '', undefined]);
+    // b1 икки ҳовузда (g/all, g/market) — иккаласида ҳам бир хил визитка (профил барибир бир марта ўқилди).
+    assert.deepStrictEqual(r2.store.get('feed/v1/g/market/p1.json').clips.map((c) => [c.id, c.ownerShopName]),
+        [['g2', undefined], ['b1', 'Bek Savdo']]);
+    assert.strictEqual(r2.store.get('feed/v1/g/all/p1.json').clips.find((c) => c.id === 'b1').ownerShopName,
+        'Bek Savdo');
+    const allowed = new Set([...tvFeed.FEED_FIELDS, ...tvFeed.FEED_OWNER_FIELDS, 'id', 'createdAtMs', 'activatedAtMs']);
+    for (const c of allFeedClips(r2)) {
+      const extra = Object.keys(c).filter((k) => !allowed.has(k));
+      assert.deepStrictEqual(extra, [], `${c.id}: рухсатсиз калит`);
+    }
+    const text = JSON.stringify([...r2.store.values()]);
+    for (const leak of ['followerCount', 'totalViewCount', 'deletedViewCount', 'pickupAddress']) {
+      assert.ok(!text.includes(leak), `лентада ${leak} бор`);
+    }
+  });
+
+  await check('B14 profil o‘zgarishi (trigger yo‘q): belgi oshmaydi → skip; keyingi to‘liq qurishda yangi rasm', async () => {
+    await profiles.doc(OWNER_A).update({photoUrl: 'https://p/ali2.jpg'});
+    const m0 = await meta();
+    r2.reset();
+    const a = await run(r2, m0.lastBuildAtMs + 60000);
+    assert.strictEqual(a.res.result, 'skipped_unchanged');
+    assert.strictEqual(r2.store.get('feed/v1/g/all/p1.json').clips.find((c) => c.id === 'g1').ownerPhotoUrl,
+        'https://p/ali.jpg', 'eski rasm — to‘liq qurishgacha (qabul qilingan eskirish)');
+    r2.reset();
+    const b = await run(r2, m0.lastFullAtMs + tvFeed.FEED_FULL_REBUILD_MS);
+    assert.deepStrictEqual([b.res.result, b.res.reason], ['rebuilt_full', 'safety_interval']);
+    assert.strictEqual(getsOf(b.gets, 'tv_public_profiles').length, 3, 'to‘liq qurishda ham har ega bir marta');
+    assert.strictEqual(r2.store.get('feed/v1/g/all/p1.json').clips.find((c) => c.id === 'g1').ownerPhotoUrl,
+        'https://p/ali2.jpg');
+  });
+
+  await check('B15 profil o‘qish xatosi — lenta baribir quriladi, vizitkasiz (ilova o‘zi o‘qiydi); keyingi qayta qurishda tiklanadi', async () => {
+    await writeClip('c1', {title: 'c1-2'});
+    const m0 = await meta();
+    r2.reset();
+    const a = await run(r2, m0.lastBuildAtMs + 60000, {}, {failGetAll: 'tv_public_profiles'});
+    assert.deepStrictEqual([a.res.result, a.res.ownerReadFailed, a.res.owners, a.res.putFailed],
+        ['rebuilt', 3, 0, 0]);
+    assert.deepStrictEqual(getsOf(a.gets, 'tv_shops'), [], 'профил ўқилмаса дўкон ҳам ўқилмайди');
+    assert.ok(allFeedClips(r2).every((c) => !('ownerPublicName' in c) && !('ownerPhotoUrl' in c)));
+    await writeClip('c1', {title: 'c1-3'});
+    r2.reset();
+    const b = await run(r2, m0.lastBuildAtMs + 120000);
+    assert.deepStrictEqual([b.res.result, b.res.ownerReadFailed], ['rebuilt', 0]);
+    assert.strictEqual(allFeedClips(r2).find((c) => c.id === 'g1').ownerPublicName, 'Ali Valiyev');
+  });
+
+  await check('B16 PII: profil ismi telefon raqami — lentaga YOZILMAYDI, do‘kon nomi o‘qiladi (ilova natijasi avvalgidek)', async () => {
+    await profiles.doc(OWNER_A).set({name: '+998 91 200-00-01', photoUrl: 'https://p/ali2.jpg'});
+    await realDb.collection('tv_shops').doc(OWNER_A).set({name: 'A Savdo'});
+    await writeClip('g1', {title: 'g1-pii'});
+    const m0 = await meta();
+    r2.reset();
+    const {res, gets} = await run(r2, m0.lastBuildAtMs + 60000);
+    assert.deepStrictEqual([res.result, res.reason], ['rebuilt', 'clips_changed']);
+    assert.ok(getsOf(gets, 'tv_shops').includes(`tv_shops/${OWNER_A}`), 'исм «бўш» — дўкон ўқилади');
+    const g1 = allFeedClips(r2).find((c) => c.id === 'g1');
+    assert.deepStrictEqual([g1.ownerPublicName, g1.ownerShopName], ['', 'A Savdo']);
+    const text = JSON.stringify([...r2.store.values()].map((p) => p.clips.map((c) =>
+      [c.ownerPublicName, c.ownerShopName])));
+    assert.ok(!/200-00-01|912000001/.test(text), 'визитка майдонларида телефон йўқ');
   });
 
   const failed = results.filter((r) => !r).length;

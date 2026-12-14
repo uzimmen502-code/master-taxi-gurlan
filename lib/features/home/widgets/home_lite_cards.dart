@@ -296,6 +296,7 @@ const kHomeAdsServicesCardTitleKeys = <String, String>{
   'tutors': 'tutor_section_title',
   'car_insurance': 'ins_home_title',
   'railway_tickets': 'home_lite_railway_title',
+  'air_tickets': 'home_lite_air_title',
   'logistics': 'home_lite_post_title',
   'pay': 'home_lite_pay_title',
 };
@@ -311,6 +312,7 @@ const kHomeAdsServicesCardModules = <String, List<String>>{
   'tutors': ['tutors'],
   'car_insurance': ['car_insurance'],
   'railway_tickets': ['railway_tickets'],
+  'air_tickets': ['air_tickets'],
   'logistics': ['logistics'],
   'pay': kHomePayModuleIds,
 };
@@ -320,7 +322,8 @@ const kHomeAdsServicesCardModules = <String, List<String>>{
 /// Вакансиялар (`vacancies`, [homeVacanciesCardVisible]; аввал алоҳида бўлим эди) · Ўқув марказлари ва
 /// репетиторлар (`tutors`, эга 2026-11-28) · Суғурта (`car_insurance`: сервер босқичи [insuranceAvailable] —
 /// [homeInsuranceVisible] / [homeInsuranceCard] ҳуклари — ВА модул `car_insurance`, эга 2026-12-06) · Поезд чипталари
-/// (`railway_tickets`, эга 2026-12-14: Суғуртадан кейин; созлама йўқ — яширин) · Почта жўнатиш (`logistics`) · Пул ўтказмалари (камида битта
+/// (`railway_tickets`, эга 2026-12-14: Суғуртадан кейин; созлама йўқ — яширин) · Авиа билетлар (`air_tickets`, эга
+/// 2026-12-14: Поезддан кейин; созлама йўқ — яширин) · Почта жўнатиш (`logistics`) · Пул ўтказмалари (камида битта
 /// `pay_*`) · «Туғилган кунингизни киритинг» (`birth_date`, [birthDatePromptVisible] — [birthDatePromptVisibleFor]) ·
 /// «Яқинларингиз туғилган кунини қўшинг» (`relatives_bday`, [holidayVisible] ВА [relativesPromptVisible] —
 /// `relativesPromptVisible`: ≥ `kRelativesPromptHideAt` (5) туғилган кун бўлса яширин).
@@ -347,6 +350,7 @@ List<String> homeAdsServicesCardIds({
       if (isVisible('tutors')) 'tutors',
       if (insuranceAvailable && isVisible('car_insurance')) 'car_insurance',
       if (isVisible('railway_tickets')) 'railway_tickets',
+      if (isVisible('air_tickets')) 'air_tickets',
       if (isVisible('logistics')) 'logistics',
       if (visiblePayModules(isVisible).isNotEmpty) 'pay',
       if (birthDatePromptVisible) 'birth_date',

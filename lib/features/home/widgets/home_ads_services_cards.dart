@@ -18,6 +18,7 @@ class HomeAdsServicesActions {
     required this.openPayTransfers,
     required this.openRestaurants,
     required this.openRailwayTickets,
+    required this.openAirTickets,
     this.insuranceCard,
     this.relativesProgress,
   });
@@ -33,6 +34,9 @@ class HomeAdsServicesActions {
   final VoidCallback openPayTransfers;
   final VoidCallback openRestaurants;
   final VoidCallback openRailwayTickets;
+
+  /// «Авиа билетлар» варағи ([showAirTicketsSheet]).
+  final VoidCallback openAirTickets;
 
   /// «Суғурта» карточкаси ([homeInsuranceCard]); `null` — карточка йўқ.
   final HomeLiteCardData? insuranceCard;
@@ -92,6 +96,15 @@ HomeLiteCardData? _card(BuildContext context, String id, HomeAdsServicesActions 
           icon: Icons.train_rounded,
           fit: HomeLiteImageFit.contain,
           onTap: a.openRailwayTickets,
+        ),
+      // «Авиа билетлар» (эга 2026-12-14): Поезддан кейин; авиакомпаниялар расмий сайтлари варағи. Расм йўқ — иконка.
+      'air_tickets' => HomeLiteCardData(
+          id: 'air_tickets',
+          title: context.tr(kHomeAdsServicesCardTitleKeys['air_tickets']!),
+          caption: context.tr('home_lite_air_caption'),
+          icon: Icons.flight_takeoff_rounded,
+          fit: HomeLiteImageFit.contain,
+          onTap: a.openAirTickets,
         ),
       'relatives_bday' => HomeLiteCardData(
           id: 'relatives_bday',

@@ -37,6 +37,7 @@ HomeAdsServicesActions _actions(
       openPayTransfers: () => calls.add('pay'),
       openRestaurants: () => calls.add('restaurants'),
       openRailwayTickets: railway ?? () => calls.add('railway'),
+      openAirTickets: () => calls.add('air'),
       insuranceCard: insurance,
     );
 
@@ -60,7 +61,7 @@ void main() {
       final ids = homeAdsServicesCardIds(
           isVisible: (_) => true, viewerBirthDate: _adult, restaurantsAllowed: true, insuranceAvailable: true);
       expect(ids.indexOf('railway_tickets'), ids.indexOf('car_insurance') + 1);
-      expect(ids.indexOf('logistics'), ids.indexOf('railway_tickets') + 1);
+      expect(ids.indexOf('railway_tickets'), lessThan(ids.indexOf('logistics')));
       final noInsurance = homeAdsServicesCardIds(isVisible: (_) => true, viewerBirthDate: _adult, restaurantsAllowed: true);
       expect(noInsurance.indexOf('railway_tickets'), noInsurance.indexOf('tutors') + 1);
       // Модул ёпиқ — карточка йўқ (бошқалари ўрнида).
@@ -155,6 +156,7 @@ void main() {
         'tutors': 'tutors',
         'car_insurance': 'insurance',
         'railway_tickets': 'railway',
+        'air_tickets': 'air',
         'logistics': 'logistics',
         'pay': 'pay',
         'birth_date': 'user_info',

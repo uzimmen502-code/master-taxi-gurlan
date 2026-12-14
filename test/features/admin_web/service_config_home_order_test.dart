@@ -173,11 +173,14 @@ void main() {
       // Эга 2026-12-06: «Суғурта» — бош экрандаги ўрнида (Ўқув марказлари → Суғурта → Почта) ва карточка номи билан.
       final adsIds = _group('ads_services').rows.map((r) => r.moduleId).toList();
       expect(adsIds.indexOf('car_insurance'), adsIds.indexOf('tutors') + 1);
-      // Эга 2026-12-14: «Поезд чипталари» — Суғуртадан кейин, Почтадан олдин; номи — карточка номи.
+      // Эга 2026-12-14: «Поезд чипталари», кейин «Авиа билетлар» — Суғуртадан кейин, Почтадан олдин; номи — карточка номи.
       expect(adsIds.indexOf('railway_tickets'), adsIds.indexOf('car_insurance') + 1);
-      expect(adsIds.indexOf('logistics'), adsIds.indexOf('railway_tickets') + 1);
+      expect(adsIds.indexOf('air_tickets'), adsIds.indexOf('railway_tickets') + 1);
+      expect(adsIds.indexOf('logistics'), adsIds.indexOf('air_tickets') + 1);
       expect(_row('railway_tickets').label, 'Поезд чипталари');
       expect(_row('railway_tickets').homeFaces, ['Эълон ва хизматлар — Поезд чипталари']);
+      expect(_row('air_tickets').label, 'Авиа билетлар');
+      expect(_row('air_tickets').homeFaces, ['Эълон ва хизматлар — Авиа билетлар']);
       expect(_row('car_insurance').label, _tr('ins_home_title'));
       expect(_row('car_insurance').label, 'Машинангизни суғурталанг');
       expect(_row('car_insurance').homeFaces, ['Эълон ва хизматлар — Машинангизни суғурталанг']);

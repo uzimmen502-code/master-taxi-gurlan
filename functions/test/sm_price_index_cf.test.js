@@ -483,37 +483,61 @@ async function main() {
     });
   };
 
-  await check('F20 белгилар бўлими янги пачкадан: пачка чегараси белгилар орасига тушмайди — узилса ҳам «янги белги + эски асос» аралаш ҳолати қолмайди (SRV-HELD-4)', async () => {
+  await check('F20 белгилар бўлими алоҳида пачкада: пачка чегараси белгилар орасига тушмайди — қайси пачка узилмасин «янги белги + эски асос» аралаш ҳолати қолмайди (SRV-HELD-4)', async () => {
     // Регрессия (SRV-HELD-4, 2026-12-14): c18e66bb да 400 тадан ортиқ ёзишда 1-пачка индекс ёзишлари + a нинг янги
     // белгиси, 2-пачка b нинг янги асоси эди. 2-пачка узилса: a (асос 6000) ва b (эски асос 20000) — эртасига b нархи
     // кўтарилса ҳам ячейка доимий ушланарди (тўлиқ иш ҳам, иш бўлмаганда ҳам — b@2000 қатори).
-    await fresh({ b: { price: 1000 }, c1: { price: 10000 }, c2: { price: 10000 }, c3: { price: 10000 } });
-    await X.runPriceIndex(db, admin, { nowMs: at(D1), log });
-    assert.deepStrictEqual([(await get('sm_price_flags/b')).medianX2], [20000]);
-    // Бўш вилоят ҳужжатлари: ҳар бири 2 ёзиш (индекс + кун) — 2-кун ёзишлари 400 дан ошади.
-    const pad = db.batch();
-    for (let i = 0; i < 198; i += 1) pad.set(db.doc(`sm_price_index/pad${String(i).padStart(3, '0')}`), { regionId: 'pad', rows: [] });
-    await pad.commit();
-    const upd = (ids, x) => Promise.all(ids.map((id) => db.doc(`platform_products/${id}`).update(x)));
-    await upd(['c1', 'c2', 'c3'], { smStatus: 'out_of_stock' });
-    await Promise.all(['m1', 'm2', 'm3'].map((id) => db.doc(`platform_products/${id}`).set(OFFER({ price: 3000 }))));
-    await db.doc('platform_products/a').set(OFFER({ price: 500 }));
-    const batches = [];
-    await assert.rejects(X.runPriceIndex(failCommit(2, batches), admin, { nowMs: at(D2), log }), /INJECTED_BATCH_FAIL/);
-    const afterCut = [await get('sm_price_flags/a'), (await get('sm_price_flags/b')).medianX2];
-    await upd(['m1', 'm2', 'm3'], { smStatus: 'out_of_stock' });
-    await upd(['b'], { price: 2000 });
-    await X.runPriceIndex(db, admin, { nowMs: at(D3), log });
-    assert.deepStrictEqual((await get('sm_price_index/xorazm')).rows.map((r) => [r.g, r.p, r.n, r.id]), [['rice', 2000, 1, 'b']]);
-    const fb = await get('sm_price_flags/b');
-    assert.deepStrictEqual([fb.active, fb.clearReason], [false, 'normal']);
-    const fa = await get('sm_price_flags/a');
-    assert.deepStrictEqual([fa.active, fa.medianX2], [true, 2500]);
-    // Сабаби: 2-кун белгилари алоҳида пачкада — умуман сақланмаган, ўтказиб юборилган кечадагидек (a белгисиз,
-    // b эски асос); индекс пачкасида белги йўқ.
-    assert.deepStrictEqual(afterCut, [null, 20000]);
-    assert.ok(batches.length === 2 && batches[0].other > 2, JSON.stringify(batches));
-    for (const k of batches) assert.ok(k.flags === 0 || k.other === 0, `пачкада белги ва бошқа ёзишлар аралаш: ${JSON.stringify(batches)}`);
+    const afterCuts = [];
+    for (const n of [1, 2]) {
+      await fresh({ b: { price: 1000 }, c1: { price: 10000 }, c2: { price: 10000 }, c3: { price: 10000 } });
+      await X.runPriceIndex(db, admin, { nowMs: at(D1), log });
+      assert.deepStrictEqual([(await get('sm_price_flags/b')).medianX2], [20000]);
+      // Бўш вилоят ҳужжатлари: ҳар бири 2 ёзиш (индекс + кун) — 2-кун ёзишлари 400 дан ошади: битта кетма-кетликда
+      // бўлинса белгилар қайси тартибда бўлмасин бошқа ёзишлар билан бир пачкага тушарди.
+      const pad = db.batch();
+      for (let i = 0; i < 198; i += 1) pad.set(db.doc(`sm_price_index/pad${String(i).padStart(3, '0')}`), { regionId: 'pad', rows: [] });
+      await pad.commit();
+      const upd = (ids, x) => Promise.all(ids.map((id) => db.doc(`platform_products/${id}`).update(x)));
+      await upd(['c1', 'c2', 'c3'], { smStatus: 'out_of_stock' });
+      await Promise.all(['m1', 'm2', 'm3'].map((id) => db.doc(`platform_products/${id}`).set(OFFER({ price: 3000 }))));
+      await db.doc('platform_products/a').set(OFFER({ price: 500 }));
+      const batches = [];
+      await assert.rejects(X.runPriceIndex(failCommit(n, batches), admin, { nowMs: at(D2), log }), /INJECTED_BATCH_FAIL/);
+      const fa0 = await get('sm_price_flags/a');
+      afterCuts.push([fa0 ? fa0.medianX2 : null, (await get('sm_price_flags/b')).medianX2]);
+      assert.ok(batches.length === n && batches[0].flags === 2 && batches[0].other === 0, `${n}: ${JSON.stringify(batches)}`);
+      for (const k of batches) assert.ok(k.flags === 0 || k.other === 0, `пачкада белги ва бошқа ёзишлар аралаш: ${JSON.stringify(batches)}`);
+      await upd(['m1', 'm2', 'm3'], { smStatus: 'out_of_stock' });
+      await upd(['b'], { price: 2000 });
+      await X.runPriceIndex(db, admin, { nowMs: at(D3), log });
+      assert.deepStrictEqual((await get('sm_price_index/xorazm')).rows.map((r) => [r.g, r.p, r.n, r.id]), [['rice', 2000, 1, 'b']], `${n}-пачка`);
+      const fb = await get('sm_price_flags/b');
+      assert.deepStrictEqual([fb.active, fb.clearReason], [false, 'normal'], `${n}-пачка`);
+      const fa = await get('sm_price_flags/a');
+      assert.deepStrictEqual([fa.active, fa.medianX2], [true, 2500], `${n}-пачка`);
+    }
+    // 1-пачка (белгилар) узилса — ҳеч нарса сақланмаган, ўтказиб юборилган кечадагидек (a белгисиз, b эски асос);
+    // 2-пачка (индекс) узилса — белгилар тўлиқ (a, b янги асос 6000), индекс кечаги.
+    assert.deepStrictEqual(afterCuts, [[null, 20000], [6000, 6000]]);
+  });
+
+  await check('F22 иш қайси пачкада узилмасин — эртасига сохта «▼» йўқ: кунлик нусха сақланмаган белги қарорига таянмайди (SRV-HELD-5)', async () => {
+    // Регрессия (SRV-HELD-5, 2026-12-14): 89975e9c да индекс пачкаси (бугунги кунлик нусха — эртанги p1 манбаи) белгилар
+    // пачкасидан ОЛДИН эди. Белгилар пачкаси узилса: кунлик нусха [b 16000] сақланган, хато нарх x=1000 эса белгисиз.
+    // Эртасига b, c сотувдан чиқса x ёлғиз, белгисиз — қатор {x 1000, p1 16000}: «▼93 %», модерацияда эса белги йўқ.
+    // Тузатиш усулига боғлиқ эмас: ҳар бир пачка навбати билан узилади (пачка қолмагунча).
+    for (let n = 1; ; n += 1) {
+      await fresh({ b: { price: 16000 }, c: { price: 16500 } });
+      await X.runPriceIndex(db, admin, { nowMs: at(D1), log });
+      await db.doc('platform_products/x').set(OFFER({ price: 1000 }));
+      const cut = await X.runPriceIndex(failCommit(n), admin, { nowMs: at(D2), log }).then(() => null, (e) => e);
+      if (!cut) break;
+      assert.match(String(cut.message), /INJECTED_BATCH_FAIL/);
+      await Promise.all(['b', 'c'].map((id) => db.doc(`platform_products/${id}`).update({ smStatus: 'out_of_stock' })));
+      await X.runPriceIndex(db, admin, { nowMs: at(D3), log });
+      const rows = (await get('sm_price_index/xorazm')).rows;
+      assert.deepStrictEqual(rows.filter((r) => r.p1 !== undefined && r.p < r.p1), [], `${n}-пачка узилди: сохта арзонлашув`);
+    }
   });
 
   const clearFlags = async () => {
@@ -554,7 +578,7 @@ async function main() {
     const out400 = await X.runPriceIndex(failCommit(-1, batches), admin, { nowMs: at(D1), log });
     assert.strictEqual(out400.flags, 400);
     assert.deepStrictEqual(logs.filter((l) => l.errorCode === 'SM_PRICE_INDEX_FLAGS_OVER_BATCH'), []);
-    assert.deepStrictEqual(batches, [{ flags: 0, other: 3 }, { flags: 400, other: 0 }]);
+    assert.deepStrictEqual(batches, [{ flags: 400, other: 0 }, { flags: 0, other: 3 }]);
     logs.length = 0;
     await fresh({ t1: { price: 100 }, t2: { price: 10000 }, t3: { price: 10000 } });
     await X.runPriceIndex(db, admin, { nowMs: at(D1), log });

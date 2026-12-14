@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert' show jsonEncode;
 
 import 'package:cloud_functions/cloud_functions.dart' show FirebaseFunctionsException;
 import 'package:firebase_auth/firebase_auth.dart';
@@ -43,7 +44,12 @@ class SmPartnerScreen extends StatefulWidget {
       this.loadFarmerGroups,
       this.offerPrefill,
       this.loadMarketProducts,
-      this.partnerStateHint});
+      this.partnerStateHint,
+      this.initialRegistration});
+
+  /// Ҳозиргина сервердан олинган ҳамкор ҳолати (2-тўлқин, эга 2026-12-15): тез йўлдан ([SmPartnerQuickAddScreen])
+  /// кабинетга ўтилганда биринчи юклашда `partnerGetSmRegistration` қайта чақирилмайди. Кейинги юклашлар — сервердан.
+  final SmPartnerRegInfo? initialRegistration;
 
   /// Тест учун: «Бозордаги маҳсулотларимдан олиш» рўйхати; сукут — `tv_shop_items` (ownerPhone) + `wholesale_products`
   /// (sellerId), мавжуд репозиторийлар орқали.
@@ -107,6 +113,21 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
   /// Фаол бўлмаган ҳамкорнинг буюртмалари сони (аудит «тузат»): бўлса — кабинетда «Буюртмалар» қатори қолади.
   int _ordersTotal = 0;
 
+  /// Буюртмалар ҳали келмаган (2-тўлқин, эга 2026-12-15): карточкада кичик лоадер, рўйхат уни кутмайди.
+  bool _ordersLoading = false;
+
+  /// Ҳолат жавоби ҳали келмаган, лекин «active» белгиси бўйича маҳсулотлар аллақачон чизилган.
+  bool _regPending = false;
+
+  /// Охирги [_load] рақами: кечиккан (эски) юклашнинг натижаси янгисининг устидан ёзилмасин.
+  int _loadGen = 0;
+
+  /// «Маҳсулот қўшиш» шакли очилмоқда/очиқ (2-тўлқин): икки марта босилса — битта шакл.
+  bool _opening = false;
+
+  /// Деҳқон гуруҳлари — биринчи шакл очилганда бир марта (шакл уни кутмайди: [SmPartnerOfferDialog.farmerGroupIdsLater]).
+  late final Future<Set<String>> _farmerF = _loadFarmerGroups();
+
   @override
   void initState() {
     super.initState();
@@ -116,44 +137,81 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
     });
   }
 
+  /// Ҳолат (биринчи юклашда — тез йўлдан берилгани, бир марта).
+  Future<SmPartnerRegInfo> _registration() {
+    final given = _givenReg;
+    if (given != null) {
+      _givenReg = null;
+      return Future.value(given);
+    }
+    return _svc.registration();
+  }
+
+  late SmPartnerRegInfo? _givenReg = widget.initialRegistration;
+
   Future<void> _load() async {
+    final gen = ++_loadGen;
+    bool current() => mounted && gen == _loadGen;
     setState(() {
       _loading = true;
       _error = null;
+      _ordersLoading = true;
     });
     try {
       // ЯГОНА параллел босқич (эга 2026-12-07 «ҳамкор экрани жуда кеч очилади»): аввал ҳолат, КЕЙИН маҳсулотлар+буюртмалар
       // кетма-кет сўраларди — 2 та callable вақти қўшиларди (лог 12-07 16:46: 6.1 с + 7.4 с). Энди ҳаммаси бирданига;
       // таксономия — супермаркет каталоги кешидан (158 KB қайта ўқилмайди).
       final txF = (widget.loadTaxonomy ?? smTaxonomyCachedOrLoad)();
-      final regF = _svc.registration();
+      final regF = _registration();
       // Буюртмалар ҳар икки ҳолатда керак: фаол — «Тайёр» кутаётганлар, фаол эмас — бажарилаётганлари (аудит «тузат»);
-      // рўйхатдан ўтмаган — хато → 0 (кабинет ишлайверади).
-      final ordersF = _svc.myOrders().then<({int pending, int total})>((r) => (pending: r.pending, total: r.orders.length),
+      // рўйхатдан ўтмаган — хато → 0 (кабинет ишлайверади). 2-тўлқин (эга 2026-12-15; аудит 12-14: кабинет 6 с бўш
+      // спиннер): буюртмалар рўйхатни УШЛАБ ТУРМАЙДИ — келганда фақат карточка янгиланади.
+      unawaited(_svc.myOrders().then<({int pending, int total})>((r) => (pending: r.pending, total: r.orders.length),
           onError: (Object e) {
         debugPrint('[SmPartner] orders: $e');
         return (pending: 0, total: 0);
-      });
+      }).then((o) {
+        if (!current()) return;
+        setState(() {
+          _pendingOrders = o.pending;
+          _ordersTotal = o.total;
+          _ordersLoading = false;
+        });
+      }));
       // Маҳсулотлар — ҳолат олдиндан «active» маълум бўлса шу заҳоти (ҳолат жавоби кутилмайди); хато бўлса ва сервер
       // ҳолати ҳам фаол бўлса — пастда хато кўрсатилади. Ҳолат маълум эмас — аввалгидек ҳолатдан кейин.
       final hint = _lastState ?? widget.partnerStateHint ?? SupermarketAccessCache.peekStale()?.partnerState;
       final Future<({List<SmPartnerOffer>? offers, Object? error})>? earlyOffersF = hint == 'active'
           ? _svc.myOffers().then((o) => (offers: o, error: null), onError: (Object e) => (offers: null, error: e))
           : null;
+      if (earlyOffersF != null) {
+        // 2-тўлқин: «active» белгиси бор — маҳсулотлар келиши билан рўйхат чизилади, ҳолат жавоби (partnerGetSmRegistration,
+        // аудитда 1–10 с) кейин келади. Сервер ҳолати фаол бўлмаса — пастда рўйхатдан ўтиш картаси (аввалгидек).
+        regF.ignore();
+        final early = await Future.wait<Object?>([txF, earlyOffersF]);
+        final r = early[1]! as ({List<SmPartnerOffer>? offers, Object? error});
+        final offers = r.offers;
+        if (offers != null && current() && (_reg == null || _reg!.isActive)) {
+          setState(() {
+            _tx = early[0]! as SmTaxonomy;
+            _offers = offers;
+            _loading = false;
+            _regPending = _reg == null;
+          });
+        }
+      }
       // Future.wait — бири хато бўлса ҳам иккинчисининг хатоси «ушланмаган» бўлиб қолмасин (асл хато қайтади).
       final first = await Future.wait<Object>([txF, regF]);
       final tx = first[0] as SmTaxonomy;
       final reg = first[1] as SmPartnerRegInfo;
+      if (gen != _loadGen) return;
       _lastState = reg.state;
       if (!reg.isActive) {
-        final orders = await ordersF;
         if (mounted) {
           setState(() {
             _tx = tx;
             _reg = reg;
             _offers = const [];
-            _pendingOrders = orders.pending;
-            _ordersTotal = orders.total;
           });
         }
         return;
@@ -166,19 +224,21 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
       } else {
         offers = await _svc.myOffers();
       }
-      final orders = await ordersF;
-      if (!mounted) return;
+      if (!current()) return;
       setState(() {
         _tx = tx;
         _reg = reg;
         _offers = offers;
-        _pendingOrders = orders.pending;
-        _ordersTotal = orders.total;
       });
     } catch (e) {
-      if (mounted) setState(() => _error = _err(e));
+      if (current()) setState(() => _error = _err(e));
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (current()) {
+        setState(() {
+          _loading = false;
+          _regPending = false;
+        });
+      }
     }
   }
 
@@ -244,32 +304,38 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
   }
 
   /// Шакл ёпилганда: сақландими. [reload] `false` — навбатли кўчиришда рўйхат охирида бир марта янгиланади.
+  /// 2-тўлқин (эга 2026-12-15; аудит 12.2): шакл ДАРҲОЛ очилади — каталог навлари (≤ 2000 таклиф) ва деҳқон гуруҳлари
+  /// шакл ичида кейин келади (тез йўлдаги каби); икки марта босилса — битта шакл ([_opening]).
   Future<bool> _edit([SmPartnerOffer? o, SmOfferPrefill? prefill, bool reload = true]) async {
-    final farmerF = _loadFarmerGroups();
-    final catalog = await _loadCatalogVarieties();
-    final farmerGroups = await farmerF;
-    if (!mounted) return false;
-    final p = _reg?.partner;
-    final dirs = p != null && p['directions'] is List ? [for (final x in p['directions'] as List) '$x'] : null;
-    final used = [
-      ...catalog,
-      for (final x in _offers)
-        if (x.varietyNames.isNotEmpty) (x.groupId, (id: x.varietyId, names: x.varietyNames)),
-    ];
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (_) => SmPartnerOfferDialog(
-          service: _svc,
-          taxonomy: _tx,
-          initial: o,
-          addPhotos: widget.addPhotos,
-          usedVarieties: used,
-          directions: dirs,
-          farmerGroupIds: farmerGroups,
-          prefill: prefill),
-    );
-    if (saved == true && reload) await _load();
-    return saved == true;
+    if (_opening) return false;
+    _opening = true;
+    try {
+      final p = _reg?.partner;
+      final dirs = p != null && p['directions'] is List ? [for (final x in p['directions'] as List) '$x'] : null;
+      final own = [
+        for (final x in _offers)
+          if (x.varietyNames.isNotEmpty) (x.groupId, (id: x.varietyId, names: x.varietyNames)),
+      ];
+      // Навлар аввал юкланган бўлса — аввалгидек дарҳол (каталог навлари олдин, кейин ўзиники).
+      final catalog = _catalogVarieties;
+      final saved = await showDialog<bool>(
+        context: context,
+        builder: (_) => SmPartnerOfferDialog(
+            service: _svc,
+            taxonomy: _tx,
+            initial: o,
+            addPhotos: widget.addPhotos,
+            usedVarieties: catalog == null ? own : [...catalog, ...own],
+            usedVarietiesLater: catalog == null ? _loadCatalogVarieties() : null,
+            directions: dirs,
+            farmerGroupIdsLater: _farmerF,
+            prefill: prefill),
+      );
+      if (saved == true && reload) await _load();
+      return saved == true;
+    } finally {
+      _opening = false;
+    }
   }
 
   /// Сотувчининг Бозор (`tv_shop_items`, Супермаркетга мос бозорлар — [kSmPartnerOfferMarkets]) ва Улгуржи (Хитойсиз)
@@ -353,14 +419,16 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
   Widget build(BuildContext context) {
     final active = _reg == null || _reg!.isActive;
     final shown = _filter == null ? _offers : [for (final o in _offers) if (smpSellerState(o) == _filter) o];
+    // Шакл ҳамкор йўналишларини билиши керак — ҳолат келгунча «қўшиш»/таҳрир кутади (рўйхат эса аллақачон кўринади).
+    final canEdit = !_busy && !_regPending;
     return Scaffold(
       backgroundColor: context.ava.bg,
-      appBar: AppBar(title: Text(context.tr(_reg != null && _reg!.isActive ? 'smpr_cabinet' : 'smp_title'))),
+      appBar: AppBar(title: Text(context.tr((_reg != null && _reg!.isActive) || _regPending ? 'smpr_cabinet' : 'smp_title'))),
       floatingActionButton: !active
           ? null
           : FloatingActionButton.extended(
               key: const ValueKey('smp_add'),
-              onPressed: _busy || _loading ? null : () => _edit(),
+              onPressed: !canEdit || _loading ? null : () => _edit(),
               icon: const Icon(Icons.add),
               label: Text(context.tr('smp_add'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
             ),
@@ -385,7 +453,7 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
                       // Эга 2026-12-07 (кабинет дизайни): Сотувда / Текширувда / Тугаган — босилса фильтр.
                       SmpStatsRow(offers: _offers, filter: _filter, onFilter: (f) => setState(() => _filter = f)),
                       // Буюртмалар (эга 2026-12-03, 2-босқич): тайёрлаш ва «Тайёр» — ҳаммаси тайёр бўлса курьерга авто чиқади.
-                      if (_reg != null) _ordersRow(context),
+                      if (_reg != null || _regPending) _ordersRow(context),
                       SmpListHeader(total: _offers.length, filter: _filter, onFilter: (f) => setState(() => _filter = f)),
                       if (_offers.isEmpty)
                         Padding(
@@ -399,7 +467,7 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
                         ),
                       // Эга 2026-12-03 «ўчириш қўш»: таҳрирлаш + ўчириш (менюда).
                       for (final o in shown)
-                        SmpOfferTile(offer: o, taxonomy: _tx, menu: _offerMenu(o), onTap: _busy ? null : () => _edit(o)),
+                        SmpOfferTile(offer: o, taxonomy: _tx, menu: _offerMenu(o), onTap: canEdit ? () => _edit(o) : null),
                       const SizedBox(height: 6),
                       // «Кўп маҳсулот (20+)» (эга 2026-12-08): Excel + «Бозордаги маҳсулотларимдан олиш» — рўйхат остида.
                       SmpBulkSection(onExcel: _busy ? null : _openImport, onFromMarket: _busy ? null : _fromMarket),
@@ -437,10 +505,19 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
           contentPadding: const EdgeInsets.fromLTRB(14, 4, 8, 4),
           leading: Icon(Icons.receipt_long_outlined, color: c.ink2, size: 28),
           title: Text(context.tr('smpo_title'), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: c.ink)),
-          subtitle: Text(context.tr(_pendingOrders > 0 ? 'smpo_row_pending' : 'smpo_row_none').replaceAll('{n}', '$_pendingOrders'),
-              style: TextStyle(fontSize: 14, color: c.ink2)),
+          // Буюртмалар ҳали келмаган (2-тўлқин): «буюртма йўқ» деб ёзилмайди — кичик лоадер.
+          subtitle: _ordersLoading
+              ? null
+              : Text(context.tr(_pendingOrders > 0 ? 'smpo_row_pending' : 'smpo_row_none').replaceAll('{n}', '$_pendingOrders'),
+                  style: TextStyle(fontSize: 14, color: c.ink2)),
           trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-            if (_pendingOrders > 0)
+            if (_ordersLoading)
+              const Padding(
+                key: ValueKey('smp_orders_loading'),
+                padding: EdgeInsets.only(right: 6),
+                child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+              )
+            else if (_pendingOrders > 0)
               Container(
                 key: const ValueKey('smp_orders_badge'),
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -506,6 +583,46 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
 /// Шаклда қўшиладиган расмлар чегараси (сервер `LIMITS.images` = 10 дан кам — шакл ихчам).
 const kSmOfferMaxPhotos = 5;
 
+/// Расмларни [concurrency] тадан параллел юклаш (2-тўлқин, эга 2026-12-15; аудит 12.3 «3 тадан параллел»): тартиб
+/// сақланади; бири хато бўлса ҳам қолганлари юкланади. → муваффақиятли URL'лар (танланган тартибда) ва хатолар сони.
+Future<({List<String> urls, int failed})> smUploadPhotos<T>(List<T> files, Future<String> Function(T file) upload,
+    {int concurrency = 3, void Function(int done, int total)? onProgress}) async {
+  final out = List<String?>.filled(files.length, null);
+  var next = 0;
+  var done = 0;
+  var failed = 0;
+  Future<void> worker() async {
+    while (next < files.length) {
+      final i = next++;
+      try {
+        out[i] = await upload(files[i]);
+      } catch (e) {
+        failed++;
+        debugPrint('[SmPartnerOffer] SMP_PHOTO_UPLOAD_FAILED index=$i: $e');
+      }
+      onProgress?.call(++done, files.length);
+    }
+  }
+
+  await Future.wait([for (var w = 0; w < concurrency && w < files.length; w++) worker()]);
+  return (urls: [for (final u in out) if (u != null && u.isNotEmpty) u], failed: failed);
+}
+
+/// Қайта уринилган «янги маҳсулот»га SKU_EXISTS (2-тўлқин, эга 2026-12-15; аудит 12.4 C) — шу шаклнинг ўз аввалги
+/// уриниши серверда сақланганми. Шартлар: (1) сервер коди SKU_EXISTS; (2) жавобдаги `productId` шу артикулники
+/// (`…_<sku>`; артикулни шакл ўзи яратади — вақт + тасодифий, бошқа жойда йўқ); (3) шу шакл аввал юборган ҲАР бир
+/// маълумот ([sentBefore], JSON) ҳозиргиси ([sent]) билан айнан бир хил — сақлангани ҳозиргиси. Шунда — сақланган
+/// `productId`; акс ҳолда `null` (аввалгидек хато кўрсатилади).
+String? smpSkuExistsRetryProductId(Object error,
+    {required String sku, required String sent, required List<String> sentBefore}) {
+  if (sku.isEmpty || sentBefore.isEmpty || sentBefore.any((s) => s != sent)) return null;
+  if (error is! FirebaseFunctionsException) return null;
+  final d = error.details;
+  if (d is! Map || d['code'] != 'SKU_EXISTS') return null;
+  final pid = d['productId'];
+  return pid is String && pid.endsWith('_$sku') ? pid : null;
+}
+
 /// Таклиф шакли (яратиш/таҳрирлаш). Эга 2026-12-03 («сотувчини кўп толиқтирма»): категория → гуруҳ → нав → сурат →
 /// нарх (1 бирлик / 1 қадоқ) → миқдор → гуруҳ маълумотлари; сифат, тавсиф, деҳқон майдонлари — «Қўшимча (ихтиёрий)».
 /// Артикул, бирлик, ҳолат — тизим ўзи (ҳолат: миқдор 0 → «Тугади», яшириш — рўйхат менюсида).
@@ -520,10 +637,27 @@ class SmPartnerOfferDialog extends StatefulWidget {
       this.usedVarietiesLater,
       this.directions,
       this.farmerGroupIds = const {},
+      this.farmerGroupIdsLater,
       this.prefill,
       this.addVideo,
       this.onMarketForm,
-      this.afterSave});
+      this.afterSave,
+      this.pickPhotos,
+      this.uploadPhoto,
+      this.deletePhotos});
+
+  /// Тест учун: галерея/камерадан танлаш (сукут — манба ойнаси + ImagePicker, 1600 px, [max] тагача).
+  final Future<List<XFile>> Function(int max)? pickPhotos;
+
+  /// Тест учун: битта расмни юклаш → URL (сукут — [WholesaleStorageService], `wholesale_products/{сотувчи}/`).
+  final Future<String> Function(XFile file)? uploadPhoto;
+
+  /// Тест учун: шу шаклда юкланиб, сақланмаган расмларни ўчириш (сукут — [WholesaleStorageService.deleteImages]).
+  final Future<void> Function(List<String> urls)? deletePhotos;
+
+  /// Деҳқон гуруҳлари шакл очилгандан КЕЙИН (2-тўлқин, эга 2026-12-15): шакл уларни кутмайди; келгач деҳқон майдонлари
+  /// кўринади. Хато — эътиборсиз ([farmerGroupIds] билан ишлайверади).
+  final Future<Set<String>>? farmerGroupIdsLater;
 
   /// Янги таклиф сақлангач (видеодан кейин, эга 2026-12-13 2c «Бозорга ҳам эълон бериш»): сақланган маълумот (ном,
   /// нарх ва бирлиги, тавсиф, расмлар). `true` — чақирувчи ўзи бошқа саҳифага ўтди, шакл ёпилмайди; `false` — `true`
@@ -620,6 +754,20 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
   // Янги таклифга видео (эга 2026-12-13): белгиланса — «Жойлаштириш»дан кейин видео экрани ўзи очилади.
   bool _wantVideo = false;
   bool _uploading = false;
+  int _uploadDone = 0;
+  int _uploadTotal = 0;
+
+  /// Шу шаклда юкланган расмлар (2-тўлқин): олиб ташланса ёки шакл сақланмай ёпилса — Storage'дан ўчирилади.
+  final Set<String> _sessionUploads = {};
+
+  /// Бирор сақлаш уринишида серверга юборилган расмлар — натижа номаълум бўлса ҳам таклифга тегишли бўлиши мумкин,
+  /// шунинг учун ҳеч қачон ўчирилмайди.
+  final Set<String> _sentUrls = {};
+
+  /// Шу шаклдан юборилган «янги маҳсулот» маълумотлари (JSON): қайта уринишда SKU_EXISTS келса, артикул шу шаклники
+  /// ва маълумот айнан бир хил бўлгандагина — «сақланди» ([smpSkuExistsRetryProductId]).
+  final List<String> _sentCreates = [];
+
   String? _error;
   bool _busy = false;
 
@@ -657,7 +805,10 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
   }
 
   List<(String, SmVarietyRef)> _lateUsed = const [];
-  List<(String, SmVarietyRef)> get _used => _lateUsed.isEmpty ? widget.usedVarieties : [...widget.usedVarieties, ..._lateUsed];
+  // Кейин келган (каталог) навлари олдин — кабинетдаги аввалги тартиб «каталог, кейин ўзиники» сақланади.
+  List<(String, SmVarietyRef)> get _used => _lateUsed.isEmpty ? widget.usedVarieties : [..._lateUsed, ...widget.usedVarieties];
+
+  late Set<String> _farmerGroups = widget.farmerGroupIds;
 
   @override
   void initState() {
@@ -665,10 +816,13 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
     widget.usedVarietiesLater?.then((v) {
       if (mounted && v.isNotEmpty) setState(() => _lateUsed = v);
     }, onError: (Object e) => debugPrint('[SmPartnerOffer] SMP_VARIETIES_LATE_FAILED: $e'));
+    widget.farmerGroupIdsLater?.then((g) {
+      if (mounted && g.isNotEmpty) setState(() => _farmerGroups = {..._farmerGroups, ...g});
+    }, onError: (Object e) => debugPrint('[SmPartnerOffer] SMP_FARMER_GROUPS_LATE_FAILED: $e'));
   }
 
   bool get _hasFarmerData => _o != null && (_o.harvestYear != null || _o.packs.isNotEmpty || _o.minQty != null);
-  bool get _showFarmer => widget.farmerGroupIds.contains(_group) || _hasFarmerData;
+  bool get _showFarmer => _farmerGroups.contains(_group) || _hasFarmerData;
   String get _groupUnit => widget.taxonomy.group(_group)?.unit ?? '';
   bool get _packAllowed => kSmPackUnits.contains(_groupUnit) && _legacyUnit.isEmpty;
   bool get _packMode => _byPack && _packAllowed;
@@ -685,6 +839,8 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
 
   @override
   void dispose() {
+    // Сақланмай ёпилди (✕, орқага) — шу шаклда юкланиб, серверга юборилмаган расмлар етим бўлиб қолмасин.
+    _deleteUnsaved(_sessionUploads);
     for (final c in [_sku, _what, _varOther, _quality, _packQty, _price, _stock, _desc, _harvest, _packs, _minQty, ..._attrCtl.values]) {
       c.dispose();
     }
@@ -940,6 +1096,8 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
   }
 
   Future<void> _save() async {
+    // Бир кадрда икки марта босилса — битта сақлаш (2-тўлқин, аудит 12.4 C).
+    if (_busy || _uploading) return;
     final r = _form();
     final problems = [
       if (_group.isNotEmpty && _varId.isEmpty) _vk('smp_err_variety_pick'),
@@ -954,8 +1112,23 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
     try {
       // Эга 2026-12-03 аудит: янги маҳсулот мавжуд артикулни устидан ёзмайди; таҳрирда кўрилган миқдор (ўзгармаса —
       // орада сотилгани сақланади).
-      final productId = await widget.service.upsert(_sku.text.trim(), r.offer,
-          createOnly: widget.initial == null, stockSeen: widget.initial?.stock);
+      final sku = _sku.text.trim();
+      final createOnly = widget.initial == null;
+      final sent = jsonEncode(r.offer);
+      final sentBefore = List<String>.of(_sentCreates);
+      if (createOnly) _sentCreates.add(sent);
+      _sentUrls.addAll(_images);
+      String productId;
+      try {
+        productId = await widget.service.upsert(sku, r.offer, createOnly: createOnly, stockSeen: widget.initial?.stock);
+      } catch (e) {
+        // Тармоқ узилиб қайта уринилди: аввалги уриниш серверда сақланган бўлса — SKU_EXISTS. Артикул шу шаклда
+        // яратилган ва юборилган маълумот айнан бир хил бўлсагина «сақланди» (бошқа ҳолат — аввалгидек хато).
+        final existing = createOnly ? smpSkuExistsRetryProductId(e, sku: sku, sent: sent, sentBefore: sentBefore) : null;
+        if (existing == null) rethrow;
+        debugPrint('[SmPartnerOffer] SMP_CREATE_RETRY_ALREADY_SAVED productId=$existing');
+        productId = existing;
+      }
       if (!mounted) return;
       if (widget.initial == null && _wantVideo) await _openVideo(productId);
       if (!mounted) return;
@@ -1065,7 +1238,10 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
       );
 
   /// Ҳақиқий суратлар (≤5) — мавжуд `wholesale_products/{sellerId}/` Storage йўли (ҳамкор = Улгуржи сотувчиси).
+  /// 2-тўлқин (эга 2026-12-15; аудит 12.3): танлашда 1600 px ва бўш жой сони чеклови, 3 тадан параллел юклаш
+  /// («2/5» белгиси), бири хато бўлса ҳам қолганлари қолади.
   Future<void> _addPhotos() async {
+    if (_uploading) return;
     _clearErr('photos');
     final hook = widget.addPhotos;
     if (hook != null) {
@@ -1073,8 +1249,64 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
       if (mounted) setState(() => _images.addAll(urls.take(kSmOfferMaxPhotos - _images.length)));
       return;
     }
+    final room = kSmOfferMaxPhotos - _images.length;
+    if (room <= 0) return;
+    final upload = widget.uploadPhoto ?? _defaultUploader();
+    if (upload == null) return;
+    final picked = await (widget.pickPhotos ?? _pickDefault)(room);
+    if (picked.isEmpty || !mounted) return;
+    final files = picked.take(room).toList();
+    setState(() {
+      _uploading = true;
+      _uploadDone = 0;
+      _uploadTotal = files.length;
+    });
+    final r = await smUploadPhotos(files, upload, onProgress: (done, _) {
+      if (mounted) setState(() => _uploadDone = done);
+    });
+    if (!mounted) {
+      // Шакл юклаш пайтида ёпилди — бу расмлар ҳеч қаерга юборилмаган (етим бўлмасин).
+      _deleteUnsaved(r.urls);
+      return;
+    }
+    setState(() {
+      _sessionUploads.addAll(r.urls);
+      _images.addAll(r.urls);
+      _uploading = false;
+      if (r.failed > 0) _error = context.tr('smp_err_photo');
+    });
+  }
+
+  /// Сукут юкловчи: битта расм → URL (мавжуд [WholesaleStorageService]: сиқиш + Storage). Телефонсиз — `null`.
+  Future<String> Function(XFile)? _defaultUploader() {
     final phone = (FirebaseAuth.instance.currentUser?.phoneNumber ?? '').replaceAll('+', '');
-    if (phone.isEmpty) return;
+    if (phone.isEmpty) return null;
+    final storage = WholesaleStorageService();
+    return (f) async => (await storage.uploadImages(sellerId: phone, images: [f])).first;
+  }
+
+  /// Шу шаклда юкланган, лекин ҳеч бир сақлашда серверга юборилмаган расмлар — Storage'дан ўчирилади (кутилмайди).
+  /// Сақланган таклиф, бозор маҳсулоти ёки аввалги таклиф расмлари бу рўйхатга ҳеч қачон тушмайди.
+  void _deleteUnsaved(Iterable<String> urls) {
+    final list = [for (final u in urls) if (!_sentUrls.contains(u)) u];
+    if (list.isEmpty) return;
+    try {
+      unawaited((widget.deletePhotos ?? WholesaleStorageService().deleteImages)(list).catchError(
+          (Object e) => debugPrint('[SmPartnerOffer] SMP_PHOTO_CLEANUP_FAILED n=${list.length}: $e')));
+    } catch (e) {
+      debugPrint('[SmPartnerOffer] SMP_PHOTO_CLEANUP_FAILED n=${list.length}: $e');
+    }
+  }
+
+  void _removePhoto(int i) {
+    if (_busy || _uploading) return;
+    final url = _images[i];
+    setState(() => _images.removeAt(i));
+    if (_sessionUploads.remove(url)) _deleteUnsaved([url]);
+  }
+
+  /// Камера ёки галерея (эга 2026-12-08); [max] — шаклда қолган жой.
+  Future<List<XFile>> _pickDefault(int max) async {
     // Эга 2026-12-08: камера ёки галерея.
     final source = await showModalBottomSheet<ImageSource>(
       context: context,
@@ -1096,25 +1328,14 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
         ]),
       ),
     );
-    if (source == null || !mounted) return;
+    if (source == null || !mounted) return const [];
     final picker = ImagePicker();
-    final List<XFile> picked;
-    if (source == ImageSource.camera) {
-      final shot = await picker.pickImage(source: ImageSource.camera, imageQuality: 85);
-      picked = shot == null ? const [] : [shot];
-    } else {
-      picked = await picker.pickMultiImage(imageQuality: 85);
+    // 12–50 МП расм тўлиқ хотирага ўқилмасин (аудит 12.3): танлашда 1600 px гача; галереяда — бўш жойча.
+    if (source == ImageSource.camera || max < 2) {
+      final one = await picker.pickImage(source: source, imageQuality: 85, maxWidth: 1600, maxHeight: 1600);
+      return one == null ? const [] : [one];
     }
-    if (picked.isEmpty || !mounted) return;
-    setState(() => _uploading = true);
-    try {
-      final urls = await WholesaleStorageService().uploadImages(sellerId: phone, images: picked.take(kSmOfferMaxPhotos - _images.length).toList());
-      if (mounted) setState(() => _images.addAll(urls));
-    } catch (_) {
-      if (mounted) setState(() => _error = context.tr('smp_err_photo'));
-    } finally {
-      if (mounted) setState(() => _uploading = false);
-    }
+    return picker.pickMultiImage(imageQuality: 85, maxWidth: 1600, maxHeight: 1600, limit: max);
   }
 
   Widget _photos(BuildContext context) => Padding(
@@ -1130,14 +1351,17 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
                 Stack(children: [
                   ClipRRect(
                     borderRadius: BorderRadius.circular(8),
+                    // Превью катак ўлчамида декод (аудит 12.3: тўлиқ ўлчамда декод — хотира ва қотиш).
                     child: Image.network(_images[i], width: 72, height: 72, fit: BoxFit.cover,
+                        cacheWidth: (72 * MediaQuery.devicePixelRatioOf(context)).round(),
                         errorBuilder: (_, __, ___) => const SizedBox(width: 72, height: 72)),
                   ),
                   Positioned(
                     right: 0,
                     top: 0,
                     child: InkWell(
-                      onTap: () => setState(() => _images.removeAt(i)),
+                      key: ValueKey('smp_photo_remove_$i'),
+                      onTap: () => _removePhoto(i),
                       child: const CircleAvatar(radius: 11, child: Icon(Icons.close, size: 14)),
                     ),
                   ),
@@ -1191,7 +1415,9 @@ class _SmPartnerOfferDialogState extends State<SmPartnerOfferDialog> {
                   else
                     Icon(Icons.add_a_photo_outlined, size: 22, color: c.ink2),
                   const SizedBox(height: 2),
-                  Text(context.tr('bizprod_add_photos'),
+                  // Юклаш пайтида — «2/5» (фақат рақамлар).
+                  Text(_uploading && _uploadTotal > 0 ? '$_uploadDone/$_uploadTotal' : context.tr('bizprod_add_photos'),
+                      key: const ValueKey('smp_photos_label'),
                       textAlign: TextAlign.center,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
@@ -1626,7 +1852,12 @@ class SmPartnerQuickAddScreen extends StatefulWidget {
       this.loadFarmerGroups,
       this.loadCatalog,
       this.addPhotos,
-      this.addVideo});
+      this.addVideo,
+      this.registration});
+
+  /// Бозор «+»и аллақачон бошлаган ҳолат сўрови (2-тўлқин, эга 2026-12-15): биринчи юклашда шу кутилади —
+  /// `partnerGetSmRegistration` иккинчи марта чақирилмайди. «Қайта уриниш» — сервердан янгиси.
+  final Future<SmPartnerRegInfo>? registration;
 
   final SmOfferPrefill? prefill;
 
@@ -1686,11 +1917,15 @@ class _SmPartnerQuickAddScreenState extends State<SmPartnerQuickAddScreen> {
     }
   }
 
+  late Future<SmPartnerRegInfo>? _givenReg = widget.registration;
+
   Future<void> _load() async {
     if (_error != null) setState(() => _error = null);
     final sw = Stopwatch()..start();
+    final regF = _givenReg ?? _svc.registration();
+    _givenReg = null;
     try {
-      final r = await Future.wait<Object>([(widget.loadTaxonomy ?? smTaxonomyCachedOrLoad)(), _svc.registration(), _farmer()]);
+      final r = await Future.wait<Object>([(widget.loadTaxonomy ?? smTaxonomyCachedOrLoad)(), regF, _farmer()]);
       if (!mounted) return;
       final reg = r[1] as SmPartnerRegInfo;
       debugPrint('[SmPartnerQuickAdd] ready state=${reg.state} ms=${sw.elapsedMilliseconds}');
@@ -1702,11 +1937,12 @@ class _SmPartnerQuickAddScreenState extends State<SmPartnerQuickAddScreen> {
         return;
       }
       if (!reg.isActive) {
-        // Кеш «фаол» деган, сервер эмас — кабинет (ҳолат ва сабаб ўша ерда); таксономия қайта юкланмайди.
+        // Кеш «фаол» деган, сервер эмас — кабинет (ҳолат ва сабаб ўша ерда); таксономия ва ҳолат қайта юкланмайди.
         await Navigator.pushReplacement(
             context,
             MaterialPageRoute<void>(
-                builder: (_) => SmPartnerScreen(service: _svc, loadTaxonomy: () async => tx, partnerStateHint: reg.state)));
+                builder: (_) => SmPartnerScreen(
+                    service: _svc, loadTaxonomy: () async => tx, partnerStateHint: reg.state, initialRegistration: reg)));
         return;
       }
       setState(() => _ready = (tx: tx, dirs: reg.directions, farmer: r[2] as Set<String>));

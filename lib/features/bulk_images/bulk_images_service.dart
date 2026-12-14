@@ -5,6 +5,7 @@ import 'package:archive/archive.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
+import 'package:flutter/foundation.dart' show compute, debugPrint;
 
 /// «Расмларни оммавий юклаш» (эга 2026-11-29): маҳсулот расмлари SKU файл номи бўйича.
 /// Сервер — `functions/bulk_images.js` (*BulkImagesPreview / *BulkImagesConfirm). Мижоз фақат файлларни
@@ -146,6 +147,19 @@ String _ext(String name) {
     }
   }
   return (files: files, skipped: skipped);
+}
+
+/// [prepareBulkImageFiles] UI thread'дан ташқарида (2-тўлқин, эга 2026-12-15; тезлик аудити 12.2): 100 МБ гача ZIP
+/// очилганда экран қотмасин. [compute] (мобилда — алоҳида isolate; веб'да — шу thread'нинг ўзида, `Isolate.run`
+/// вебда ишламайди). ZIP йўқ — оғир иш йўқ (расмлар очилмайди), шу ерда. Isolate ишламаса — шу ерда (натижа бир хил).
+Future<({List<BulkImageFile> files, List<BulkSkipped> skipped})> prepareBulkImageFilesAsync(List<BulkPickedFile> picked) async {
+  if (!picked.any((p) => _ext(p.name) == 'zip')) return prepareBulkImageFiles(picked);
+  try {
+    return await compute(prepareBulkImageFiles, picked, debugLabel: 'bulk_images_zip');
+  } catch (e) {
+    debugPrint('[BulkImages] BULK_PREPARE_ISOLATE_FAILED: $e');
+    return prepareBulkImageFiles(picked);
+  }
 }
 
 int _int(Object? v) => v is num ? v.toInt() : 0;

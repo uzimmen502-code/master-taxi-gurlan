@@ -420,6 +420,9 @@ class SmTaxonomy {
     return null;
   }
 
+  /// [SmTaxonomy.fromMap] ўқийдиган юқори майдонлар (2-тўлқин: диск нусхаси ва isolate'га фақат шулар).
+  static const fields = <String>['version', 'categories', 'departments'];
+
   factory SmTaxonomy.fromMap(Map<String, dynamic>? raw) {
     if (raw == null) return empty;
     final cats = <SmCategory>[

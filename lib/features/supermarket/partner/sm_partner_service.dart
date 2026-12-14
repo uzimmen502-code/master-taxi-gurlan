@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
@@ -9,6 +10,7 @@ import '../domain/sm_offer.dart' show kSmPackKinds, kSmPackUnits;
 import '../domain/sm_taxonomy.dart' show SmGroupAttr, SmTaxonomy;
 import '../domain/sm_units.dart' show kSmUnits;
 import '../../tv_market/models/product_video.dart';
+import '../../wholesale/services/wholesale_import_service.dart' show WholesaleImportService;
 import 'sm_partner_registration.dart' show SmPartnerRegInfo;
 
 /// «AVA Супермаркет» ҳамкори (эга 2026-11-28, а-вариант): тасдиқланган Улгуржи сотувчиси ўз таклифларини супермаркетга
@@ -478,6 +480,66 @@ String smNewPartnerSku({DateTime? now, Random? random}) {
   return 'm$t$r';
 }
 
+/// Бозор «+»и учун ҳамкор ҳолати кеши (2-тўлқин, эга 2026-12-15; аудит 12.2 «рўйхатдан ўтиш натижасини 30 с
+/// кешлаш»): шу фойдаланувчининг ([userKey] — телефон) охирги ПАРАМЕТРСИЗ `partnerGetSmRegistration` жавоби [ttl]
+/// ичида қайта сўралмайди; бир вақтдаги сўровлар битта чақирувга бирлашади; хато кешланмайди. Кабинет (ҳолатни
+/// кўрсатади) бу кешни ишлатмайди — ҳар доим сервердан. [SmPartnerService.register]/[SmPartnerService.leave] тозалайди.
+class SmPartnerRegCache {
+  SmPartnerRegCache._();
+
+  static const ttl = Duration(seconds: 30);
+
+  static String? _key;
+  static SmPartnerRegInfo? _value;
+  static DateTime? _at;
+  static String? _inflightKey;
+  static Future<SmPartnerRegInfo>? _inflight;
+
+  static Future<SmPartnerRegInfo> get(SmPartnerService svc, {required String userKey, DateTime? now}) {
+    final t = now ?? DateTime.now();
+    final at = _at;
+    final v = _value;
+    if (v != null && at != null && _key == userKey && !t.isBefore(at) && t.difference(at) < ttl) return Future.value(v);
+    final running = _inflight;
+    if (running != null && _inflightKey == userKey) return running;
+    final gen = ++_gen;
+    final done = Completer<SmPartnerRegInfo>();
+    _inflightKey = userKey;
+    _inflight = done.future;
+    () async {
+      try {
+        final r = await svc.registration();
+        // Орада ҳолат ўзгартирилди (рўйхатдан ўтиш/чиқиш) ёки янги сўров бошланди — эски жавоб кешга ёзилмайди.
+        if (gen == _gen) {
+          _key = userKey;
+          _value = r;
+          _at = DateTime.now();
+        }
+        done.complete(r);
+      } catch (e, s) {
+        done.completeError(e, s);
+      } finally {
+        if (gen == _gen) {
+          _inflight = null;
+          _inflightKey = null;
+        }
+      }
+    }();
+    return done.future;
+  }
+
+  static int _gen = 0;
+
+  static void invalidate() {
+    _gen++;
+    _key = null;
+    _value = null;
+    _at = null;
+    _inflight = null;
+    _inflightKey = null;
+  }
+}
+
 class SmPartnerService {
   SmPartnerService({FirebaseFunctions? functions}) : _functions = functions;
   final FirebaseFunctions? _functions;
@@ -503,11 +565,24 @@ class SmPartnerService {
   Future<void> deleteOffer(String sku) async => _call('partnerDeleteSupermarketOffer', {'sku': sku});
 
   /// Ҳамкорликни тугатиш (эга 2026-12-03, оферта 9-банд): бажарилмаган буюртма бўлса — сервер рад этади.
-  Future<void> leave() async => _call('partnerLeaveSupermarket', const {});
+  Future<void> leave() async {
+    SmPartnerRegCache.invalidate();
+    try {
+      await _call('partnerLeaveSupermarket', const {});
+    } finally {
+      SmPartnerRegCache.invalidate();
+    }
+  }
 
   /// «Ҳамкор бўлиш» — дарҳол фаол (сервер текширади: мақом, жой, йўналишлар, оферта версияси).
-  Future<void> register({required String offerVersion, required Map<String, dynamic> registration}) async =>
-      _call('partnerRegisterSupermarket', {'offerVersion': offerVersion, 'accept': true, 'registration': registration});
+  Future<void> register({required String offerVersion, required Map<String, dynamic> registration}) async {
+    SmPartnerRegCache.invalidate();
+    try {
+      await _call('partnerRegisterSupermarket', {'offerVersion': offerVersion, 'accept': true, 'registration': registration});
+    } finally {
+      SmPartnerRegCache.invalidate();
+    }
+  }
 
   /// Ҳамкор буюртмалари (эга 2026-12-03, 2-босқич): фақат ўз қаторлари; `pending` — «Тайёр» кутаётганлари.
   Future<({List<SmPartnerOrder> orders, int pending})> myOrders() async {
@@ -566,7 +641,8 @@ class SmPartnerService {
   Future<SmImportPreview> importPreview({required String fileName, required Uint8List bytes, required String clientRequestId}) async =>
       SmImportPreview.fromMap(Map<String, dynamic>.from(await _call(
         'partnerSupermarketImportPreview',
-        {'fileName': fileName, 'fileBase64': base64Encode(bytes), 'clientRequestId': clientRequestId},
+        // 7 МБ гача base64 — UI thread'дан ташқарида (2-тўлқин).
+        {'fileName': fileName, 'fileBase64': await WholesaleImportService.fileBase64(bytes), 'clientRequestId': clientRequestId},
         timeout: const Duration(seconds: 130),
       )));
 

@@ -124,6 +124,27 @@ void main() {
       expect(c.replaceOffer('a', 'x', 2000).lines.map((l) => '${l.productId}:${l.qtyMilli}'), ['x:2000', 'b:500', 'c:1000']);
       expect(c.replaceOffer('a', 'c', 1000).lines.map((l) => '${l.productId}:${l.qtyMilli}'), ['c:2000', 'b:500']);
     });
+    group('minus (буюртма қилингани айирилади; 2026-12-14)', () {
+      String s(SmCart c) => c.lines.map((l) => '${l.productId}:${l.qtyMilli}').join(' ');
+
+      test('ўзгариш бўлмаган — бўш сават (clearCart билан бир хил)', () {
+        final c = SmCart.empty.add('a', 1000).add('b', 500);
+        expect(c.minus(c), same(SmCart.empty));
+        expect(SmCart.empty.minus(c), same(SmCart.empty));
+      });
+      test('буюртмада йўқ қатор қолади; миқдор ошган бўлса — фарқи қолади', () {
+        final ordered = SmCart.empty.add('a', 1000).add('b', 500);
+        final now = ordered.add('x', 2000).add('a', 1500); // жавоб кутилаётганда: x қўшилди, a +1,5
+        expect(s(now.minus(ordered)), 'a:1500 x:2000');
+      });
+      test('чегара: миқдор камайган ёки қатор олиб ташланган — қатор чиқади, манфий бўлмайди; бўш буюртма — ўзи', () {
+        final ordered = SmCart.empty.add('a', 1000).add('b', 500);
+        final now = ordered.setQty('a', 400).remove('b').add('c', 1); // a 1→0,4; b йўқ
+        expect(s(now.minus(ordered)), 'c:1');
+        expect(now.minus(ordered).qtyOf('a'), 0);
+        expect(now.minus(SmCart.empty), same(now), reason: 'айириладиган йўқ — ўзгармайди (ёзилмайди)');
+      });
+    });
     test('JSON: бузилган/такрор/манфий ёзув ташланади', () {
       final c = SmCart.fromJson(jsonDecode('[{"p":"a","q":1500},{"p":"a","q":1},{"p":"b","q":-1},{"x":1},"z"]'));
       expect(c.lines.map((l) => l.productId), ['a']);

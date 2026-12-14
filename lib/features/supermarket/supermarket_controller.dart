@@ -432,6 +432,10 @@ class SupermarketController extends ChangeNotifier {
   void replaceOffer(String oldId, String newId, int qtyMilli) => _setCart((c) => c.replaceOffer(oldId, newId, qtyMilli));
   void clearCart() => _setCart((_) => SmCart.empty);
 
+  /// Буюртма муваффақиятли — саватдан фақат юборилган миқдорлар айирилади ([SmCart.minus]; 2026-12-14). Аввал бутун
+  /// сават тозаланарди: буюртма жавоби кутилаётганда устма-уст очилган бошқа Супермаркетда қўшилгани ҳам ўчарди.
+  void removeOrdered(SmCart ordered) => _setCart((c) => c.minus(ordered));
+
   /// Бир неча қаторни БИТТА ёзувда саватга қўшиш (ҳафталик сават / қайта буюртма). ФАҚАТ сават —
   /// буюртма бермайди, сервер чақирилмайди.
   void addLines(Iterable<SmCartLine> lines, {String origin = smOriginCatalog}) {

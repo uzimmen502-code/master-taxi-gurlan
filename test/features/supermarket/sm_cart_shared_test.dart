@@ -6,6 +6,7 @@ import 'package:ava_gurlan/core/utils/formatters.dart';
 import 'package:ava_gurlan/core/utils/idempotency_keys.dart';
 import 'package:ava_gurlan/features/supermarket/data/sm_address_book.dart';
 import 'package:ava_gurlan/features/supermarket/data/supermarket_repository.dart';
+import 'package:ava_gurlan/features/supermarket/domain/sm_access.dart' show SmPlaceResult;
 import 'package:ava_gurlan/features/supermarket/domain/sm_cart.dart';
 import 'package:ava_gurlan/features/supermarket/screens/sm_checkout_screen.dart';
 import 'package:ava_gurlan/features/supermarket/screens/supermarket_home_screen.dart';
@@ -213,6 +214,50 @@ void main() {
         reason: 'буюртма — экранда кўрсатилган сават',
       );
       expect(_ids(await SmCartStore().load()), isEmpty, reason: 'буюртмадан кейин сават бўш');
+    });
+
+    testWidgets(
+        'буюртма юборилаётганда устига B: X — буюртма тугагач фақат юборилган қаторлар чиқади, X саватда қолади',
+        (t) async {
+      await tall(t);
+      final api = FakeSupermarketApi();
+      final placed = Completer<SmPlaceResult>();
+      api.placeResults.add(placed.future); // сервер жавоби кечикади (секин тармоқ)
+      final a = await _screenController(api);
+      addTearDown(a.dispose);
+      final b = await _screenController(api);
+      addTearDown(b.dispose);
+      final nav = GlobalKey<NavigatorState>();
+      await t.pumpWidget(MaterialApp(
+        navigatorKey: nav,
+        home: SmCheckoutScreen(
+          initialPin: kSmTestPin,
+          controller: a,
+          balance: Stream.value(1000000),
+          incentive: Stream.value(0),
+          addressBook: _NoBook(),
+          keys: IdempotencyKeys(generator: () => 'key-1'),
+          pickArea: (_) async => null,
+        ),
+      ));
+      await t.pumpAndSettle();
+      await t.enterText(_k('sm_addr_phone'), '+998 90 123 45 67');
+      await t.enterText(_k('sm_addr_street'), 'Navoiy 5');
+      await t.pump();
+      await t.ensureVisible(_k('sm_confirm'));
+      await t.tap(_k('sm_confirm')); // A: буюртма юборилди, жавоб кутиляпти
+      await t.pump();
+      await t.pump();
+      expect([for (final i in api.payloads.single['items'] as List) (i as Map)['productId']], ['p1']);
+      unawaited(openSupermarketWith(nav.currentState!, controller: b)); // шу пайт push: устига B
+      await t.pumpAndSettle();
+      await _tapAdd(t, 'm1'); // B'да X
+      expect(_ids(b.cart), ['p1', 'm1'], reason: 'B\'даги «＋» ҳақиқатан босилди');
+      placed.complete(const SmPlaceResult(orderId: 'ord1', goodsTotal: 1, fee: 1, hold: 2)); // A'нинг буюртмаси тугади
+      await t.pumpAndSettle();
+      expect(_ids(await SmCartStore().load()), ['m1'], reason: 'p1 буюртма қилинди — чиқади; X (m1) буюртмада йўқ — қолади');
+      expect(_ids(b.cart), ['m1'], reason: 'B экрани ҳам шуни кўрсатади');
+      expect(api.payloads, hasLength(1));
     });
   });
 }

@@ -77,6 +77,17 @@ class SmCart {
     return SmCart(List.unmodifiable(out));
   }
 
+  /// Буюртма қилинганини айириш (буюртма муваффақиятли бўлгач; 2026-12-14): ҳар қатордан [ordered]даги миқдор
+  /// олинади, қолмаса — қатор чиқади; [ordered]да йўқ қатор (буюртма жавоби кутилаётганда устма-уст очилган бошқа
+  /// Супермаркетда қўшилган) — жойида. Бу орада ўзгариш бўлмаса — бўш сават ([empty]).
+  SmCart minus(SmCart ordered) {
+    var next = this;
+    for (final l in ordered.lines) {
+      next = next.setQty(l.productId, next.qtyOf(l.productId) - l.qtyMilli);
+    }
+    return next.isEmpty ? empty : next;
+  }
+
   List<Map<String, Object>> toJson() => [for (final l in lines) l.toJson()];
 
   factory SmCart.fromJson(Object? raw) {

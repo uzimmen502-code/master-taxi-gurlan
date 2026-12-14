@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../models/relative_person.dart';
 import '../models/tree_history_entry.dart';
@@ -13,6 +14,8 @@ class TreeRepository {
   final FirebaseFirestore _db;
 
   /// Joriy foydalanuvchining komponent id va "Men" tuguni (users hujjati).
+  /// `distinct` — users ҳужжатининг БОШҚА майдонлари ўзгарганда (токен, вақт…) дарахт қайта ўқилмасин
+  /// (эга 2026-12-15, 3-тўлқин): аввал ҳар ёзувда компонент listener'и қайта очилиб, redirect'лар қайта ўқиларди.
   Stream<({String componentId, String personId})> watchMyTreeMeta(String uid) {
     return _db.collection('users').doc(uid).snapshots().map((d) {
       final m = d.data() ?? const {};
@@ -20,7 +23,7 @@ class TreeRepository {
         componentId: (m['treeComponentId'] ?? '') as String,
         personId: (m['treePersonId'] ?? '') as String,
       );
-    });
+    }).distinct();
   }
 
   /// Komponentdagi barcha tugunlar (ulangan oila tarmog'i).
@@ -46,32 +49,63 @@ class TreeRepository {
   }
 
   /// Фақат берилган id лар учун redirect (бутун коллекция эмас).
-  Future<Map<String, String>> fetchRedirectsForIds(Iterable<String> ids) async {
+  /// Битта `whereIn(documentId)` сўрови 30 тагача id (эга 2026-12-15, 3-тўлқин): аввал ҳар id учун алоҳида
+  /// `get()` эди — 50 кишилик дарахт ҳар янгиланишда ~50 ўқиш. Энди ceil(id/30) сўров; топилмаса ҳам
+  /// сўровга 1 ўқиш. Rules: `tree_redirects` — `allow read: if isAuth()` (list ҳам киради).
+  Future<Map<String, String>> fetchRedirectsForIds(Iterable<String> ids) =>
+      resolveRedirectsChunked(ids, _fetchRedirectChunk);
+
+  Future<Map<String, String>> _fetchRedirectChunk(List<String> chunk) async {
+    final snap = await _db
+        .collection('tree_redirects')
+        .where(FieldPath.documentId, whereIn: chunk)
+        .get();
+    return {
+      for (final d in snap.docs)
+        if ((d.data()['to'] ?? '').toString().isNotEmpty)
+          d.id: (d.data()['to'] ?? '').toString(),
+    };
+  }
+
+  /// Firestore `whereIn` чегараси (cloud_firestore 5.x: ≤ 30).
+  static const redirectChunkSize = 30;
+
+  /// Redirect занжирини бўлаклаб ҳал қилиш (тоза функция — тестда сохта [fetchChunk] билан).
+  /// Ҳар id фақат БИР марта сўралади: занжир нишони аввал сўралган бўлса, қайта сўралмайди
+  /// (аввал ҳар топилган `to` кейинги қадамда яна ўқиларди).
+  @visibleForTesting
+  static Future<Map<String, String>> resolveRedirectsChunked(
+    Iterable<String> ids,
+    Future<Map<String, String>> Function(List<String> chunk) fetchChunk, {
+    int maxHops = 8,
+  }) async {
     final result = <String, String>{};
-    var pending = ids.where((id) => id.isNotEmpty).toSet();
-    const maxHops = 8;
-    const batchSize = 100;
+    final queried = <String>{};
+    // Ҳужжат id си бўла олмайдиган қийматлар (`/`) сўровни бузмасин.
+    bool valid(String id) => id.isNotEmpty && !id.contains('/');
+    var pending = ids.where(valid).toSet();
 
     for (var hop = 0; hop < maxHops && pending.isNotEmpty; hop++) {
-      final chunk = pending.toList(growable: false);
+      final list = pending.toList(growable: false);
+      queried.addAll(list);
       pending = <String>{};
-      for (var i = 0; i < chunk.length; i += batchSize) {
-        final end =
-            (i + batchSize < chunk.length) ? i + batchSize : chunk.length;
-        final slice = chunk.sublist(i, end);
-        final snaps = await Future.wait(
-          slice.map(
-            (id) => _db.collection('tree_redirects').doc(id).get(),
+      final chunks = <List<String>>[
+        for (var i = 0; i < list.length; i += redirectChunkSize)
+          list.sublist(
+            i,
+            i + redirectChunkSize < list.length
+                ? i + redirectChunkSize
+                : list.length,
           ),
-        );
-        for (final s in snaps) {
-          if (!s.exists) continue;
-          final data = s.data();
-          if (data == null) continue;
-          final to = (data['to'] ?? '').toString();
-          if (to.isEmpty) continue;
-          result[s.id] = to;
-          if (!result.containsKey(to)) pending.add(to);
+      ];
+      final found = await Future.wait(chunks.map(fetchChunk));
+      for (final m in found) {
+        for (final e in m.entries) {
+          if (e.value.isEmpty) continue;
+          result[e.key] = e.value;
+          if (valid(e.value) && !queried.contains(e.value)) {
+            pending.add(e.value);
+          }
         }
       }
     }

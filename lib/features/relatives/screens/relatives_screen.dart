@@ -209,33 +209,44 @@ class _RelativesScreenState extends State<RelativesScreen>
     }
   }
 
+  /// Форма ДАРҲОЛ очилади (эга 2026-12-15, 3-тўлқин): аввал компонент + redirect'лар тармоқдан келгунча
+  /// кутиларди. Бошида маҳаллий рўйхат, тўлиқ насаб номзодлари форма ичида юкланади.
+  List<RelativePerson> _localLinkCandidates({String? excludeId}) =>
+      buildLinkCandidates(
+        personal: _people,
+        component: const [],
+        redirects: const {},
+        excludeId: excludeId,
+      );
+
   Future<void> _add() async {
     final phone = _phone;
     if (phone == null || phone.length < 12) {
       _snack(context.tr('rel_phone_verify'));
       return;
     }
-    final candidates = await _loadLinkCandidates();
-    if (!mounted) return;
     await Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => RelativeFormScreen(userId: phone, allPeople: candidates),
+        builder: (_) => RelativeFormScreen(
+          userId: phone,
+          allPeople: _localLinkCandidates(),
+          loadLinkCandidates: _loadLinkCandidates,
+        ),
       ),
     );
   }
 
   Future<void> _edit(RelativePerson p) async {
     final phone = _phone!;
-    final candidates = await _loadLinkCandidates(excludeId: p.id);
-    if (!mounted) return;
     await Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => RelativeFormScreen(
           userId: phone,
           existing: p,
-          allPeople: candidates,
+          allPeople: _localLinkCandidates(excludeId: p.id),
+          loadLinkCandidates: () => _loadLinkCandidates(excludeId: p.id),
         ),
       ),
     );

@@ -457,6 +457,8 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
   /// этмоқда (кутиш қайтадан). Бошқа рўйхатларнинг ўзича айланиши (карусель ва ҳ.к.) — эътиборсиз.
   void _onScroll(ScrollNotification n) {
     if (!_shown || _drag != null) return;
+    // Эга 2026-12-14: фақат тепага/пастга айлантириш — ёнга (карусель ва ҳ.к.) ҳисобга олинмайди.
+    if (n.metrics.axis != Axis.vertical) return;
     if (n is ScrollUpdateNotification && n.dragDetails != null) {
       _scrollFrom = n.context;
       _onUserScroll();

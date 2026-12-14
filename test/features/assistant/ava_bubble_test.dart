@@ -479,6 +479,30 @@ void main() {
       expect(rest - tops.reduce(math.min), inInclusiveRange(10, 14), reason: '≈10–14 px сакраш');
     });
 
+    testWidgets('ёнга суриш (карусель) мўралатмайди; тепага/пастга — мўралатади (эга 2026-12-14)', (tester) async {
+      await _pumpApp(
+        tester,
+        home: Scaffold(
+          body: Column(children: [
+            SizedBox(
+              height: 120,
+              child: ListView(key: const ValueKey('h_list'), scrollDirection: Axis.horizontal, children: [
+                for (var i = 0; i < 30; i++) SizedBox(width: 120, child: Text('card $i')),
+              ]),
+            ),
+            Expanded(child: _list('v_list')),
+          ]),
+        ),
+      );
+      await tester.drag(find.byKey(const ValueKey('h_list')), const Offset(-300, 0));
+      await tester.pumpAndSettle();
+      expect(_count('peek'), 0, reason: 'ёнга суриш ҳисобга олинмайди');
+      expect(_peekF, findsNothing);
+      await _scroll(tester, list: 'v_list');
+      expect(_count('peek'), 1);
+      expect(_peekF, findsOneWidget);
+    });
+
     testWidgets(
         'анимация камайтирилган: сакраш/айланиш йўқ, ўзича мўраламайди; айлантирилса — дарҳол мўралайди (анимациясиз); '
         '2 с дан кейин анимациясиз ва кулгисиз жойига (саломсиз)', (tester) async {

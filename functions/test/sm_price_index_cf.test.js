@@ -748,27 +748,37 @@ async function main() {
     assert.strictEqual(await get('sm_price_index_groups/rice'), null);
   });
 
-  await check('F27 чиқарилган гуруҳлар (2-савол, excludeGroupIds): индекс ва медианага кирмайди, гуруҳ ҳужжати ўчади, белги очиқ қолади; бузуқ рўйхат — эътиборсиз + лог', async () => {
+  await check('F27 чиқарилган гуруҳлар (2-савол, excludeGroupIds): индекс ва медианага кирмайди, гуруҳ ҳужжати ўчади, белги «excluded» билан ёпилади (эга 2026-12-14); бузуқ рўйхат — эътиборсиз + лог', async () => {
     const egg = (price) => ({ smGroupId: 'egg', unit: 'piece', price });
-    await fresh({ r1: { price: 16000 }, e1: egg(1300), e2: egg(100), e3: egg(1400) });
+    await fresh({ r1: { price: 16000 }, e1: egg(1300), e2: egg(100), e3: egg(1400), r2: { price: 1000 }, r3: { price: 16500 } });
     let out = await X.runPriceIndex(db, admin, { nowMs: at(D1), log });
-    assert.deepStrictEqual([out.flags, out.excludedGroup], [1, 0]);
+    assert.deepStrictEqual([out.flags, out.excludedGroup], [2, 0]);
     assert.ok(await get('sm_price_index_groups/egg'));
     await db.doc('settings/sm_price_index').set({ excludeGroupIds: ['egg'] });
     out = await X.runPriceIndex(db, admin, { nowMs: at(D2), log });
-    assert.deepStrictEqual([out.flags, out.excludedGroup, out.cleared], [0, 3, 0]);
+    assert.deepStrictEqual([out.flags, out.excludedGroup, out.cleared], [1, 3, 1]);
     assert.strictEqual(await get('sm_price_index_groups/egg'), null);
     // Чиқариш ҳисоб қоидасини ўзгартирмайди — бошқа гуруҳларда p1 сақланади.
-    assert.deepStrictEqual((await get('sm_price_index/xorazm')).rows, [{ g: 'rice', v: '', u: 'kg', p: 16000, n: 1, s: 1, id: 'r1', p1: 16000 }]);
-    // Гуруҳ чиқарилгани — нарх тўғри деган қарор эмас: e2 белгиси очиқ, баҳоланмаган (lastDay ўзгармайди).
+    assert.deepStrictEqual((await get('sm_price_index/xorazm')).rows, [{ g: 'rice', v: '', u: 'kg', p: 16000, n: 2, s: 2, id: 'r1', p1: 16000 }]);
+    // Эга 2026-12-14 («эски белгилари автоматик ёпилсин»): e2 белгиси 'excluded' билан ёпилади, нархсиз; админ қарори
+    // майдонлари тегилмайди. Бошқа гуруҳдаги белги (r2) очиқ қолади.
     const f = await get('sm_price_flags/e2');
-    assert.deepStrictEqual([f.active, f.lastDay], [true, D1]);
-    // Бузуқ рўйхат — бутунлай эътиборсиз (сукут []), лог.
+    assert.deepStrictEqual([f.active, f.clearReason, f.clearedDay, f.status, f.lastDay], [false, 'excluded', D2, 'open', D1]);
+    assert.deepStrictEqual(f.history.at(-1), { day: D2, event: 'cleared', reason: 'excluded' });
+    assert.strictEqual((await get('sm_price_flags/r2')).active, true);
+    // Шу кун қайта ишлаш — ўзгариш йўқ (ёпилган белги activeFlags'да йўқ, 21-банд).
+    out = await X.runPriceIndex(db, admin, { nowMs: at(D2) + 1800000, log });
+    assert.deepStrictEqual([out.flags, out.cleared], [1, 0]);
+    assert.strictEqual((await get('sm_price_flags/e2')).history.length, f.history.length);
+    // Бузуқ рўйхат — бутунлай эътиборсиз (сукут []), лог. Гуруҳ қайтди: e2 оддий қоида билан баҳоланади — ячейкада
+    // 3 турли сотувчи (≥ minSellers), шунинг учун хато нарх яна белгиланади (янги давр, 'reflagged').
     logs.length = 0;
     await db.doc('settings/sm_price_index').set({ excludeGroupIds: ['egg', 'bad id'] });
     out = await X.runPriceIndex(db, admin, { nowMs: at(D2) + 3600000, log });
-    assert.deepStrictEqual([out.excludedGroup, out.flags], [0, 1]);
+    assert.deepStrictEqual([out.excludedGroup, out.flags], [0, 2]);
     assert.ok(await get('sm_price_index_groups/egg'));
+    const back = await get('sm_price_flags/e2');
+    assert.deepStrictEqual([back.active, back.status, back.history.at(-1).event], [true, 'open', 'reflagged']);
     assert.deepStrictEqual(logs.filter((l) => l.errorCode === 'SM_PRICE_INDEX_CONFIG_INVALID').map((l) => l.fields), [['excludeGroupIds']]);
   });
 

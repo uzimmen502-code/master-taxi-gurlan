@@ -7,6 +7,7 @@ import '../../ads/utils/ad_search_text.dart';
 import '../models/tv_clip.dart';
 import '../models/tv_clip_stats.dart';
 import '../models/tv_comment.dart';
+import '../services/tv_liked_mirror.dart';
 import '../services/tv_storage_service.dart';
 import '../utils/tv_clip_search.dart';
 import '../utils/tv_clip_shuffle.dart';
@@ -823,17 +824,37 @@ class TvClipsRepository {
     return snap.exists;
   }
 
-  /// Лайк ҳолати — ҲАР клип учун битта ҳужжат (`likes/{me}`), лекин ПАРАЛЛЕЛ (T1, эга 2026-12-07):
-  /// аввал 40 тагача ўқиш КЕТМА-КЕТ эди (40 × тармоқ кечикиши). Бир сўровга йиғиб бўлмайди —
-  /// `likes` ҳар клипнинг ичида (collection group учун умумий `likes` қоидаси очилиши керак эди).
-  /// Ўқиб бўлмаганлари «лайк йўқ» ҳисобланади.
+  /// Лайк ҳолати. Байроқ `config/tv_feed.likedMirrorRead` ёқиқ бўлса (эга 2026-12-15) — кўзгудан
+  /// (`users/{likerId}/liked_tv_clips`, сақланганлар каби 30 тадан БИТТА `documentId in` сўрови; [tvResolveLikedClipIds]).
+  /// Ўчиқ бўлса ёки кўзгу ўқилмаса — аввалги йўл ([_likedPerClip], ўзгаришсиз).
   Future<Set<String>> likedClipIds({
     required String likerId,
     required Iterable<String> clipIds,
   }) async {
-    final out = <String>{};
-    if (likerId.isEmpty) return out;
+    if (likerId.isEmpty) return <String>{};
     final ids = clipIds.where((id) => id.isNotEmpty).toSet();
+    return tvResolveLikedClipIds(
+      likerId: likerId,
+      ids: ids.toList(),
+      mirrorOn: ids.isNotEmpty && TvLikedMirrorFlag.current(db: _db),
+      queryMirror: (part) async {
+        final snap = await _db
+            .collection('users')
+            .doc(likerId)
+            .collection(kTvLikedMirrorCollection)
+            .where(FieldPath.documentId, whereIn: part)
+            .get();
+        return snap.docs.map((d) => d.id);
+      },
+      perClip: () => _likedPerClip(likerId, ids),
+    );
+  }
+
+  /// Аввалги йўл: ҲАР клип учун битта ҳужжат (`likes/{me}`), лекин ПАРАЛЛЕЛ (T1, эга 2026-12-07):
+  /// аввал 40 тагача ўқиш КЕТМА-КЕТ эди (40 × тармоқ кечикиши). `likes` ҳар клипнинг ичида — бир сўровга
+  /// кўзгу орқали йиғилади ([likedClipIds]). Ўқиб бўлмаганлари «лайк йўқ» ҳисобланади.
+  Future<Set<String>> _likedPerClip(String likerId, Set<String> ids) async {
+    final out = <String>{};
     await Future.wait(ids.map((id) async {
       try {
         final snap = await _col.doc(id).collection('likes').doc(likerId).get();
@@ -848,6 +869,8 @@ class TvClipsRepository {
   /// Бир фойдаланувчи — бир лайк. Ҳисоблагич ±1 — `tv_clip_stats/{clipId}`да (K1, эга 2026-12-07):
   /// клип ҳужжатига ёзув 5 серверий триггерни уйғотарди. Rules ±1 ни ўз `likes` ҳужжатининг
   /// яратилиши/ўчирилишига боғлайди. Дельта манфий бўлиши мумкин (эски иловада босилган лайк).
+  /// Кўзгуни (`users/{likerId}/liked_tv_clips`) сервер триггери ёзади — бу ерда ёзилмайди; натижа
+  /// [TvRecentLikeToggles]га тушади: триггер улгургунча ўқилган эски кўзгу маҳаллий ҳолатни бузмасин (эга 2026-12-15).
   Future<bool> toggleLike({
     required String clipId,
     required String likerId,
@@ -855,7 +878,7 @@ class TvClipsRepository {
     if (clipId.isEmpty || likerId.isEmpty) return false;
     final likeRef = _col.doc(clipId).collection('likes').doc(likerId);
     final statsRef = _stats.doc(clipId);
-    return _db.runTransaction((tx) async {
+    final liked = await _db.runTransaction((tx) async {
       final likeSnap = await tx.get(likeRef);
       if (likeSnap.exists) {
         tx.delete(likeRef);
@@ -866,6 +889,8 @@ class TvClipsRepository {
       tx.set(statsRef, {'likeCount': FieldValue.increment(1)}, SetOptions(merge: true));
       return true;
     });
+    TvRecentLikeToggles.record(likerId: likerId, clipId: clipId, liked: liked);
+    return liked;
   }
 
   /// Haqiqiy ko‘rish: viewer 24 soatda 1 marta; `tv_clip_stats.viewCount` +1 (K1, эга 2026-12-07 —

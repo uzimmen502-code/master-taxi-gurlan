@@ -77,6 +77,7 @@ class SupermarketHomeScreen extends StatefulWidget {
     this.initialWeeklyListId,
     this.listsStore,
     this.ordersLoader,
+    this.loadOnStart = false,
   });
 
   final String? initialGroupId;
@@ -91,6 +92,10 @@ class SupermarketHomeScreen extends StatefulWidget {
   /// Тест учун; бўлмаса — янги контроллер (Firebase).
   final SupermarketController? controller;
 
+  /// Тест учун: берилган [controller] билан ҳам экран каталогни ўзи юклайди ва юклангач бошланғич гуруҳ/рўйхатни
+  /// очади — контроллер берилмагандаги (ишлаб чиқариш) йўл.
+  final bool loadOnStart;
+
   /// Тест учун; бўлмаса — мавжуд [GeoAreaPickScreen].
   final Future<GeoArea?> Function(BuildContext context)? pickArea;
 
@@ -104,28 +109,49 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
   String _query = '';
 
   /// Пуфакчадан гуруҳ сўровларининг тартиб рақами: кутиш пайтида янги сўров келса — эскиси бекор ([_openGroupFromBubble]).
+  /// Нолдан катта бўлса бошланғич гуруҳ/рўйхат ҳам очилмайди ([_openInitialGroup]).
   int _bubbleReq = 0;
+
+  /// Маршрут ҳолати ([ModalRoute.isCurrentOf]/[ModalRoute.isActiveOf]) шу енгил ўрам орқали ўқилади: боғлиқлик бош
+  /// саҳифа элементига эмас, ўрамга ёзилади — у ўша болани қайтаради, устида экран очилиб-ёпилганда бутун бош саҳифа
+  /// қайта қурилмайди (review iscurrentof-dependency-extra-rebuilds; аввал ҳар push/pop'да 2 марта).
+  final _routeProbe = GlobalKey(debugLabel: 'sm_home_route');
+
+  BuildContext get _routeContext => _routeProbe.currentContext ?? context;
 
   @override
   void initState() {
     super.initState();
-    if (widget.controller == null) {
+    if (widget.controller == null || widget.loadOnStart) {
       _c.load().then((_) => _openInitialGroup());
     } else {
       WidgetsBinding.instance.addPostFrameCallback((_) => _openInitialGroup());
     }
   }
 
+  /// Бошланғич гуруҳ/рўйхат (пуфакча ёки ҳафталик эслатмадан очилганда) — каталог юклангач. Бу орада эскирган бўлса
+  /// очилмайди (review initial-group-wins-over-newer-bubble-request; лог SM_INITIAL_OPEN_SKIPPED):
+  /// * пуфакчадан гуруҳ сўралди — у кейинги танлов (аввал бошланғичи очилиб, янгиси «экран юқорида эмас» деб ташланарди);
+  /// * Супермаркет ёпиляпти — ёпилган экран контроллери билан илова бош саҳифаси устига очилмасин.
+  /// Устида бошқа экран (сават, диалог) бўлса — аввалгидек очилади: бу мақсадни фойдаланувчи экранни кўрмасдан олдин
+  /// берган, диалог эса ўзи ҳам чиқиши мумкин (эслатмадан совуқ ишга тушиш).
   void _openInitialGroup() {
-    // Ҳафталик эслатма (эга 2026-11-28): ягона саватча; id бошқа рўйхатники бўлса — саватча ўша рўйхатни очади.
     final listId = widget.initialWeeklyListId;
-    if (mounted && listId != null) {
+    final id = widget.initialGroupId;
+    if (!mounted || (listId == null && id == null)) return;
+    final stale = _bubbleReq != 0
+        ? 'superseded'
+        : (ModalRoute.isActiveOf(_routeContext) == false ? 'closing' : null);
+    if (stale != null) {
+      debugPrint('[Supermarket] SM_INITIAL_OPEN_SKIPPED target=${listId != null ? 'weekly_list' : 'group'} reason=$stale');
+      return;
+    }
+    // Ҳафталик эслатма (эга 2026-11-28): ягона саватча; id бошқа рўйхатники бўлса — саватча ўша рўйхатни очади.
+    if (listId != null) {
       _push(SmBasketScreen(controller: _c, store: widget.listsStore, openListId: listId));
       return;
     }
-    final id = widget.initialGroupId;
-    if (!mounted || id == null) return;
-    final g = _c.taxonomy.group(id);
+    final g = id == null ? null : _c.taxonomy.group(id);
     if (g == null) return;
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SmGroupScreen(controller: _c, group: g)));
   }
@@ -175,7 +201,7 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
     if (g == null) {
       // Кутишдан олдин шу экран юқорида эдими (пуфакча варақаси ёпилган — у энди юқорида эмас). Юқорида бўлмаса (бошқа
       // экран устидан чақирилган) — кутишсиз йўлдаги каби, натижа ҳозирги экран устига.
-      final wasCurrent = ModalRoute.isCurrentOf(context) ?? false;
+      final wasCurrent = ModalRoute.isCurrentOf(_routeContext) ?? false;
       if (_c.loading) {
         await _loadSettled();
       } else if (_c.loadErrorKey != null) {
@@ -184,7 +210,7 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
       if (!mounted) return;
       final stale = req != _bubbleReq
           ? 'superseded'
-          : (wasCurrent && !(ModalRoute.isCurrentOf(context) ?? false) ? 'not_current' : null);
+          : (wasCurrent && !(ModalRoute.isCurrentOf(_routeContext) ?? false) ? 'not_current' : null);
       if (stale != null) {
         debugPrint('[Supermarket] SM_BUBBLE_GROUP_SKIPPED group=$id reason=$stale');
         return;
@@ -218,7 +244,9 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.ava;
-    return AvaBubbleScope(module: AvaBubbleModules.supermarket, openSubject: _openGroupFromBubble, child: Scaffold(
+    return KeyedSubtree(
+      key: _routeProbe,
+      child: AvaBubbleScope(module: AvaBubbleModules.supermarket, openSubject: _openGroupFromBubble, child: Scaffold(
       backgroundColor: c.bg,
       appBar: AppBar(
         title: Text(context.tr('sm_title')),
@@ -326,7 +354,7 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
           );
         },
       ),
-    ));
+    )));
   }
 
   /// 2) «Озиқ-овқат» категориялари: юмалоқ расм + ном, ёнга сурилади; «Барчаси ›» — йўналиш экрани.

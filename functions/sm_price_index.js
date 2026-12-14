@@ -425,15 +425,10 @@ async function runPriceIndex(db, admin, { nowMs = Date.now(), log = () => {} } =
   // clearReason'и ўчади — бу ҳужжат жорий ҳолат, тарих эмас; нарх ўзгаришлари тарихи — admin_audit; firstDay — биринчи
   // марта). Очиқ белги ёпилади фақат: бугун баҳоланиб нормал чиқса ('normal') ёки таклиф ўчирилган бўлса ('gone');
   // баҳоланмаган (ушланган, вақтинча сотувда эмас) — очиқ қолади. Ҳужжат ўчирилмайди.
-  const flagRefs = built.flags.map((f) => flagCol.doc(f.productId));
-  const flagSnaps = flagRefs.length ? await db.getAll(...flagRefs) : [];
-  built.flags.forEach((f, i) => {
-    const snap = flagSnaps[i];
-    const data = { ...f, active: true, lastDay: day, updatedAt: FV.serverTimestamp() };
-    if (!snap || !snap.exists) Object.assign(data, { status: 'open', firstDay: day, episodeDay: day, createdAt: FV.serverTimestamp() });
-    else if (snap.get('active') !== true) Object.assign(data, { episodeDay: day, clearedDay: FV.delete(), clearReason: FV.delete() });
-    writes.push({ ref: flagRefs[i], data, merge: true });
-  });
+  // Ёпишлар қайта ёзишлардан ОЛДИН навбатда (SRV-HELD-3): иш пачкалар орасида узилса (вақт тугаши, тармоқ; жадвал қайта
+  // уринмайди) кейинги иш шу натижага келади. Баҳоланган ячейкада нормал таклиф доим бор (энг қиммати шубҳали бўлмайди):
+  // унинг белгиси ёпилгач, у ячейкани ишончли қилади, ячейка эса жорий медиана билан худди шундай баҳоланади. Аксинча
+  // тартибда янги асос ёзилиб, ёпишлар қолиб кетса, белгилилар ячейкаси абадий ушланарди.
   const flagged = new Set(built.flags.map((f) => f.productId));
   const present = new Set(prodSnap.docs.filter((s) => s.get('smDeleted') !== true).map((s) => s.id));
   let cleared = 0;
@@ -444,6 +439,15 @@ async function runPriceIndex(db, admin, { nowMs = Date.now(), log = () => {} } =
     cleared += 1;
     writes.push({ ref: s.ref, data: { active: false, clearedDay: day, clearReason: reason, updatedAt: FV.serverTimestamp() }, merge: true });
   }
+  const flagRefs = built.flags.map((f) => flagCol.doc(f.productId));
+  const flagSnaps = flagRefs.length ? await db.getAll(...flagRefs) : [];
+  built.flags.forEach((f, i) => {
+    const snap = flagSnaps[i];
+    const data = { ...f, active: true, lastDay: day, updatedAt: FV.serverTimestamp() };
+    if (!snap || !snap.exists) Object.assign(data, { status: 'open', firstDay: day, episodeDay: day, createdAt: FV.serverTimestamp() });
+    else if (snap.get('active') !== true) Object.assign(data, { episodeDay: day, clearedDay: FV.delete(), clearReason: FV.delete() });
+    writes.push({ ref: flagRefs[i], data, merge: true });
+  });
 
   for (let i = 0; i < writes.length; i += WRITE_CHUNK) {
     const batch = db.batch();

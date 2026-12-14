@@ -385,6 +385,75 @@ async function main() {
     assert.deepStrictEqual((await get('sm_price_index/xorazm')).rows, [{ g: 'rice', v: '', u: 'kg', p: 4000, n: 2, id: 'b', p1: 4000 }]);
   });
 
+  await check('F19 иш ёзишлар орасида узилса (ҳар қандай нуқтада) — кейинги иш тўлиқ иш натижасига келади (SRV-HELD-3)', async () => {
+    // Регрессия (SRV-HELD-3, 2026-12-14): b37f5307 да x белгисининг қайта ёзилиши (янги асос 4000) y/z белгиларини
+    // ёпишдан ('normal') олдин навбатда эди. Улар орасида узилса (вақт тугаши, тармоқ; жадвал қайта уринмайди) кейинги
+    // ишда x ҳам, y/z ҳам ўз асосига кўра шубҳали — ячейка доимий ушланади, вилоятда гуруч қатори йўқ. Ҳақиқий пачка
+    // атомар; бу тест ундан ҳам майдароқ — ҳар бир ёзишдан кейин узади.
+    const scenario = async () => {
+      // D1: y, z белгиланади (медиана 5000, асос 10000). D2: y, z сотувда йўқ; x=100 янги — белги (медиана 1000, асос
+      // 2000). D3: бошқалар чиқди, y, z қайтди (2000), x тузатилди (600) — ячейка тўлиқ белгили, x ўз асосига кўра нормал.
+      await fresh({ y: { price: 2000 }, z: { price: 2000 }, u1: { price: 5000 }, u2: { price: 5000 }, u3: { price: 5000 } });
+      await X.runPriceIndex(db, admin, { nowMs: at(D1), log });
+      const upd = (ids, x) => Promise.all(ids.map((id) => db.doc(`platform_products/${id}`).update(x)));
+      await upd(['y', 'z'], { smStatus: 'out_of_stock' });
+      await upd(['u1', 'u2', 'u3'], { price: 1000 });
+      await db.doc('platform_products/x').set(OFFER({ price: 100 }));
+      await X.runPriceIndex(db, admin, { nowMs: at(D2), log });
+      await upd(['u1', 'u2', 'u3'], { smStatus: 'out_of_stock' });
+      await upd(['y', 'z'], { smStatus: 'active' });
+      await upd(['x'], { price: 600 });
+    };
+    const state = async () => {
+      const flags = {};
+      for (const id of ['x', 'y', 'z']) {
+        const f = await get(`sm_price_flags/${id}`);
+        flags[id] = [f.active, f.medianX2, f.clearReason || null];
+      }
+      const g = await get('sm_price_index_groups/rice');
+      return { rows: (await get('sm_price_index/xorazm')).rows, groups: g ? g.rows : null, flags };
+    };
+    // Ҳақиқий db, лекин ёзишлар бирма-бир ва k тасидан кейин узилади.
+    const cutAfter = (k) => {
+      let left = k;
+      return new Proxy(db, {
+        get(target, prop) {
+          if (prop !== 'batch') {
+            const v = Reflect.get(target, prop, target);
+            return typeof v === 'function' ? v.bind(target) : v;
+          }
+          return () => {
+            const ops = [];
+            const b = {
+              set: (ref, data, opts) => { ops.push(() => (opts ? ref.set(data, opts) : ref.set(data))); return b; },
+              delete: (ref) => { ops.push(() => ref.delete()); return b; },
+              commit: async () => {
+                for (const op of ops) {
+                  if (left <= 0) throw new Error('INJECTED_CUT');
+                  left -= 1;
+                  await op();
+                }
+              },
+            };
+            return b;
+          };
+        },
+      });
+    };
+    await scenario();
+    const full = await X.runPriceIndex(db, admin, { nowMs: at(D3), log });
+    const want = await state();
+    assert.deepStrictEqual(want.flags, { x: [true, 4000, null], y: [false, 10000, 'normal'], z: [false, 10000, 'normal'] });
+    assert.deepStrictEqual(want.rows.map((r) => [r.g, r.p, r.n, r.p1]), [['rice', 2000, 2, 1000]]);
+    assert.ok(full.writes >= 5, `ёзишлар: ${full.writes}`);
+    for (let k = 0; k < full.writes; k += 1) {
+      await scenario();
+      await assert.rejects(X.runPriceIndex(cutAfter(k), admin, { nowMs: at(D3), log }), /INJECTED_CUT/);
+      await X.runPriceIndex(db, admin, { nowMs: at(D3) + 3600000, log });
+      assert.deepStrictEqual(await state(), want, `${k} та ёзишдан кейин узилди`);
+    }
+  });
+
   const ok = results.filter(Boolean).length;
   console.log(`\n${ok} passed, ${results.length - ok} failed`);
   process.exit(ok === results.length ? 0 : 1);

@@ -24,6 +24,7 @@ import '../../supermarket/domain/sm_holiday.dart'
 import '../../tv_market/models/tv_shop.dart';
 import '../../tv_market/screens/tv_shop_item_detail_screen.dart';
 import '../../tv_market/widgets/tv_shop_photo_gallery.dart' show precacheCardCovers;
+import '../data/market_list_summary.dart';
 import '../data/market_listings_source.dart';
 import '../data/market_search.dart';
 import '../data/market_taxonomy_repository.dart';
@@ -101,8 +102,10 @@ class MarketScreen extends StatefulWidget {
 class _MarketScreenState extends State<MarketScreen> {
   static const _addRed = Color(0xFFF44336); // Аралаш «+» билан бир хил (cheap_products_screen).
 
-  /// Сукут — ҳалқа сўровлари сеанс кешида ([CachedMarketListingSource], тезлик аудити 12-14).
-  late final MarketListingSource _source = widget.source ?? CachedMarketListingSource(FirestoreMarketListingSource());
+  /// Сукут — ҳалқа сўровлари сеанс кешида ([CachedMarketListingSource], тезлик аудити 12-14); сийрак бозорда сервер
+  /// тайёрлаган рўйхат бўлса — ундан ([SummaryMarketListingSource], эга 2026-12-15 «қўш»).
+  late final MarketListingSource _source =
+      widget.source ?? SummaryMarketListingSource(CachedMarketListingSource(FirestoreMarketListingSource()));
 
   MarketTaxonomy? _taxonomy;
   Object? _taxonomyError;
@@ -431,8 +434,9 @@ class _MarketScreenState extends State<MarketScreen> {
     final custom = widget.openAdd;
     if (custom != null) return custom(context, widget.marketId, _category);
     await openNewProduct(context, market: widget.marketId, category: _category.isEmpty ? null : _category);
-    // Янги эълон кейинги очилишда/чипда кўринсин — кешланган саҳифалар четлаб ўтилади.
+    // Янги эълон кейинги очилишда/чипда кўринсин — кешланган саҳифалар ва сервер рўйхати (5 дақ кечикади) четлаб ўтилади.
     CachedMarketListingSource.invalidateMarket(widget.marketId);
+    SummaryMarketListingSource.bypassMarket(widget.marketId);
   }
 
   void _openItem(TvShopItem item) {

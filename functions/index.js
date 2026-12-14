@@ -43,6 +43,8 @@ attachAssistant(exports, {
 const { createCourierPush } = require('./courier_push');
 // `courierAuth` pastroqda e'lon qilinadi — closure chaqiruv paytida hal bo'ladi.
 const courierPush = createCourierPush({ db, canonicalUid, isWorking: (id) => courierAuth.isWorking(id) });
+// Ўлик FCM токенини тозалаш (эга 2026-12-14 «қўш»): фақат ўлик код + сақланган қиймат айнан ўша токен бўлса.
+const fcmCleanup = require('./fcm_token_cleanup').createFcmTokenCleanup({ db, FieldValue: admin.firestore.FieldValue });
 // Capability lifecycle nusxasi (manba: functions_demand/core/capabilities.js,
 // paritet testi bilan). `resolveAuthorizedCourierUid` shu orqali tekshiradi.
 const capabilitiesModel = require('./capabilities_model');
@@ -320,6 +322,8 @@ attachBulkImages(exports, { functions, db, admin, callerPhone, canonicalUid, smA
 const { attachDealChats } = require('./deal_chats');
 attachDealChats(exports, {
   functions, db, admin, callerPhone, canonicalUid, resolveFcmToken,
+  // Ўлик токенни тозалаш учун — resolveFcmToken ўқийдиган ҳужжатлар (эга 2026-12-14; hoisted).
+  fcmTokenRefs: fcmTokenRefsForPhone,
 });
 // «Бошқа фойдаланувчига push» — сервер муносабатни текширади (эга 2026-12-06): sendUserNotification → `notifications`
 // (мавжуд `onNotificationCreate` юборади). Клиентнинг тўғридан-тўғри ёзиши фақат эски APK учун (rules). `intercityPhoneMatch` — hoisted.
@@ -1388,6 +1392,7 @@ async function notifyUserInApp({
     });
   } catch (e) {
     console.error('notifyUserInApp FCM:', e.message || e);
+    await fcmCleanup.afterSendError(e, { token, refs: [userDoc.ref], source: 'notifyUserInApp' });
   }
 }
 
@@ -1542,10 +1547,12 @@ async function notifyPlatformStaff(orderId, order, status) {
     const amount = new Intl.NumberFormat('uz-UZ').format(Math.round(Number(order.total) || 0));
     const params = { no: shortOrderNo(orderId), amount };
     const messages = [];
+    const targets = []; // messages[i] ↔ targets[i] — ўлик токенни тозалаш учун (эга 2026-12-14)
     for (const d of snap.docs) {
       const u = d.data() || {};
       const token = u.fcmToken;
       if (typeof token !== 'string' || token.length <= 10) continue;
+      targets.push({ token, refs: [d.ref] });
       const isAdminRole = u.role === 'admin' || u.role === 'superadmin';
       const key = !handed ? 'platform_seller_awaiting_courier'
         : (isAdminRole ? 'platform_seller_handed_courier' : 'platform_seller_handed_courier_nolink');
@@ -1561,7 +1568,9 @@ async function notifyPlatformStaff(orderId, order, status) {
         android: { priority: 'high' },
       });
     }
-    if (messages.length) await admin.messaging().sendEach(messages);
+    if (messages.length) {
+      await fcmCleanup.afterSendEach(await admin.messaging().sendEach(messages), targets, { source: 'platformStaffNotify' });
+    }
     console.log(JSON.stringify({ action: 'platformStaffNotify', orderId, status, result: 'ok', recipients: messages.length }));
   } catch (e) {
     console.error(JSON.stringify({ action: 'platformStaffNotify', orderId, status, result: 'failed', errorCode: 'NOTIFY_FAILED', message: String((e && e.message) || e).slice(0, 160) }));
@@ -1614,10 +1623,12 @@ async function notifyCouriersOrderReady(orderId, order) {
     const amount = new Intl.NumberFormat('uz-UZ').format(Math.round(Number(order.total) || 0));
     const seen = new Set();
     const messages = [];
+    const targets = []; // messages[i] ↔ targets[i] (эга 2026-12-14)
     for (const c of candidates) {
       const token = await courierPush.resolveToken(c.id);
       if (!tokenOk(token) || seen.has(token)) continue;
       seen.add(token);
+      targets.push({ token, refs: courierPush.tokenRefs(c.id) });
       const lang = await notifI18n.langOfPhone(db, c.id);
       const labels = isSupermarketOrder(order) ? SUPERMARKET_LABELS : (COURIER_ORDER_LABELS[type] || COURIER_ORDER_LABELS.bread);
       const km = c.distanceM == null ? '' : ` · ${(c.distanceM / 1000).toFixed(1)} ${lang === 'uz_Latn' ? 'km' : 'км'}`;
@@ -1635,7 +1646,9 @@ async function notifyCouriersOrderReady(orderId, order) {
         apns: { payload: { aps: { sound: 'default' } } },
       });
     }
-    if (messages.length) await admin.messaging().sendEach(messages);
+    if (messages.length) {
+      await fcmCleanup.afterSendEach(await admin.messaging().sendEach(messages), targets, { source: 'courierNewOrderPush' });
+    }
     console.log(JSON.stringify({ action: 'courierNewOrderPush', orderId, type, candidates: candidates.length, result: 'ok', notified: messages.length }));
     return { notified: messages.length };
   } catch (e) {
@@ -1774,6 +1787,7 @@ exports.onOrderUpdate = functions.runWith(fnCaps.trigger()).firestore
         // Хабар лентада бор; эскирган token push'ни йиқади — функция хато
         // бермасин.
         console.error('onOrderUpdate FCM:', change.after.id, e.message || e);
+        await fcmCleanup.afterSendError(e, { token, refs: [user.ref], source: 'onOrderUpdate' });
       }
     }
   });
@@ -1844,19 +1858,20 @@ exports.onOrderCreate = functions.runWith(fnCaps.trigger()).firestore
       .where('role', 'in', ['admin', 'superadmin', 'dispatcher'])
       .get();
 
-    const tokens = adminSnap.docs
-      .map((d) => d.data().fcmToken)
-      .filter((t) => typeof t === 'string' && t.length > 10);
+    // { token, refs } — ўлик токенни тозалаш учун (эга 2026-12-14).
+    const adminTargets = adminSnap.docs
+      .map((d) => ({ token: d.data().fcmToken, refs: [d.ref] }))
+      .filter(({ token: t }) => typeof t === 'string' && t.length > 10);
 
-    if (tokens.length > 0) {
-      const messages = tokens.map((token) => ({
+    if (adminTargets.length > 0) {
+      const messages = adminTargets.map(({ token }) => ({
         token,
         notification: { title, body },
         data: { type: 'new_order', orderId: snap.id, orderType: String(orderType) },
         android: { priority: 'high' },
       }));
       try {
-        await admin.messaging().sendEach(messages);
+        await fcmCleanup.afterSendEach(await admin.messaging().sendEach(messages), adminTargets, { source: 'onOrderCreateAdmins' });
       } catch (e) {
         console.error('onOrderCreate admin FCM xato:', e);
       }
@@ -1868,10 +1883,11 @@ exports.onOrderCreate = functions.runWith(fnCaps.trigger()).firestore
         const sellerSnap = await db.collection('users')
           .where('role', '==', 'seller')
           .get();
-        const sellerMsgs = sellerSnap.docs
-          .map((d) => d.data().fcmToken)
-          .filter((t) => typeof t === 'string' && t.length > 10)
-          .map((token) => ({
+        const sellerTargets = sellerSnap.docs
+          .map((d) => ({ token: d.data().fcmToken, refs: [d.ref] }))
+          .filter(({ token: t }) => typeof t === 'string' && t.length > 10);
+        const sellerMsgs = sellerTargets
+          .map(({ token }) => ({
             token,
             notification: {
               title: '🛒 Yangi olib ketish',
@@ -1886,7 +1902,7 @@ exports.onOrderCreate = functions.runWith(fnCaps.trigger()).firestore
             android: { priority: 'high' },
           }));
         if (sellerMsgs.length > 0) {
-          await admin.messaging().sendEach(sellerMsgs);
+          await fcmCleanup.afterSendEach(await admin.messaging().sendEach(sellerMsgs), sellerTargets, { source: 'onOrderCreateSellerPickup' });
         }
       } catch (e) {
         console.error('onOrderCreate seller pickup FCM xato:', e);
@@ -1923,6 +1939,9 @@ exports.onOrderCreate = functions.runWith(fnCaps.trigger()).firestore
             },
             data: { type: 'order', status: 'new', screen: 'news', tab: 'orders' },
             android: { priority: 'high' },
+          }).catch(async (e) => {
+            await fcmCleanup.afterSendError(e, { token, refs: [userDoc.ref], source: 'onOrderCreateUser' });
+            throw e; // аввалгидек пастдаги catch логга ёзади
           });
         }
       } catch (e) {
@@ -2381,10 +2400,11 @@ exports.onDeliveryRouteCreate = functions.runWith(fnCaps.trigger()).firestore
     if (!courierId) {
       // 13.6.4 — ikkita manba: `provider_presence` (yangi yadro) va
       // `couriers` (ilovani yangilamagan kuryerlar). Token `users`dan.
-      const tokens = await courierPush.onlineCourierTokens();
+      // `{ token, refs }` — ўлик токенни тозалаш учун (эга 2026-12-14).
+      const targets = await courierPush.onlineCourierTargets();
 
-      if (tokens.length === 0) return null;
-      const messages = tokens.map((token) => ({
+      if (targets.length === 0) return null;
+      const messages = targets.map(({ token }) => ({
         token,
         notification: {
           title: '📦 Yangi yetkazib berish reysi',
@@ -2394,7 +2414,7 @@ exports.onDeliveryRouteCreate = functions.runWith(fnCaps.trigger()).firestore
         android: { priority: 'high' },
       }));
       try {
-        await admin.messaging().sendEach(messages);
+        await fcmCleanup.afterSendEach(await admin.messaging().sendEach(messages), targets, { source: 'onDeliveryRouteCreate' });
       } catch (e) {
         logCourierPushFailed('onDeliveryRouteCreate', snap.id, e);
       }
@@ -2419,6 +2439,7 @@ exports.onDeliveryRouteCreate = functions.runWith(fnCaps.trigger()).firestore
       });
     } catch (e) {
       logCourierPushFailed('onDeliveryRouteCreate', snap.id, e);
+      await fcmCleanup.afterSendError(e, { token, refs: courierPush.tokenRefs(courierId), source: 'onDeliveryRouteCreate' });
     }
     return null;
   });
@@ -2452,6 +2473,7 @@ exports.onDeliveryRouteAssign = functions.runWith(fnCaps.trigger()).firestore
       });
     } catch (e) {
       logCourierPushFailed('onDeliveryRouteAssign', change.after.id, e);
+      await fcmCleanup.afterSendError(e, { token, refs: courierPush.tokenRefs(newCourier), source: 'onDeliveryRouteAssign' });
     }
     return null;
   });
@@ -2518,6 +2540,7 @@ exports.onMarshrutTripCreate = functions.runWith(fnCaps.trigger()).firestore
       });
     } catch (e) {
       console.error('onMarshrutTripCreate FCM xato:', e);
+      await fcmCleanup.afterSendError(e, { token, refs: [userDoc.ref, driverDoc.ref], source: 'onMarshrutTripCreate' });
     }
     return null;
   });
@@ -2565,6 +2588,7 @@ exports.onTripUpdate = functions.runWith(fnCaps.trigger()).firestore
           });
         } catch (e) {
           console.warn('local_trip_request FCM xato:', newTarget, e);
+          await fcmCleanup.afterSendError(e, { token: fcmToken, refs: [driverSnap.ref, userSnap.ref], source: 'localTripRequest' });
         }
       }
     }
@@ -2747,6 +2771,9 @@ exports.onTripUpdate = functions.runWith(fnCaps.trigger()).firestore
         notification: { title: fcmTitle, body: fcmBody },
         data: dataPayload,
         android: { priority: 'high' },
+      }).catch(async (e) => {
+        await fcmCleanup.afterSendError(e, { token, refs: [user.ref], source: 'onTripUpdate' });
+        throw e; // аввалги хатти-ҳаракат ўзгармайди
       });
     }
 
@@ -2804,9 +2831,11 @@ exports.onSupportChatMessageCreate = functions.runWith(fnCaps.trigger()).firesto
 
     // Ҳозирча админ токени users коллекциясида role=admin бўлса шу ердан олинади.
     let targetToken = '';
+    let targetRef = null; // токен ўқилган ҳужжат — ўлик токенни тозалаш учун (эга 2026-12-14)
     if (fromAdmin) {
       const userDoc = await db.collection('users').doc(userUid).get();
       targetToken = userDoc.data()?.fcmToken || '';
+      targetRef = userDoc.ref;
     } else {
       const adminSnap = await db.collection('users')
         .where('role', '==', 'admin')
@@ -2816,6 +2845,7 @@ exports.onSupportChatMessageCreate = functions.runWith(fnCaps.trigger()).firesto
         // `docs` — JS массив: `.first` йўқ (Dart одати), аввал шу ерда
         // TypeError чиқиб админга push умуман кетмасди.
         targetToken = adminSnap.docs[0].data().fcmToken || '';
+        targetRef = adminSnap.docs[0].ref;
       }
     }
     if (!targetToken) return;
@@ -2830,6 +2860,9 @@ exports.onSupportChatMessageCreate = functions.runWith(fnCaps.trigger()).firesto
         chatId: userUid,
       },
       android: { priority: 'high' },
+    }).catch(async (e) => {
+      await fcmCleanup.afterSendError(e, { token: targetToken, refs: [targetRef], source: 'onSupportChatMessageCreate' });
+      throw e; // аввалги хатти-ҳаракат ўзгармайди
     });
   });
 
@@ -2881,6 +2914,9 @@ exports.sendDailyOnboardingPromo = functions.runWith(fnCaps.scheduler()).pubsub
             day: String(dayDiff + 1),
           },
           android: { priority: 'high' },
+        }).catch(async (e) => {
+          await fcmCleanup.afterSendError(e, { token, refs: [doc.ref], source: 'sendDailyOnboardingPromo' });
+          throw e; // аввалгидек: йиқилган push'да `lastPromoDay` ёзилмайди
         }).then(() => db.collection('users').doc(doc.id).set({
           lastPromoDay: dayKey,
           promoSentCount: admin.firestore.FieldValue.increment(1),
@@ -11977,16 +12013,17 @@ async function _notifyAdmins(report) {
   // Барча админларга FCM юбориш
   const adminsSnap = await db.collection('users')
     .where('role', '==', 'admin').get();
-  const tokens = adminsSnap.docs
-    .map(d => d.data().fcmToken)
-    .filter(t => t && String(t).length > 0);
+  // { token, refs } — ўлик токенни тозалаш учун (эга 2026-12-14).
+  const targets = adminsSnap.docs
+    .map(d => ({ token: d.data().fcmToken, refs: [d.ref] }))
+    .filter(({ token: t }) => t && String(t).length > 0);
 
-  if (tokens.length === 0) return;
+  if (targets.length === 0) return;
 
   const title = '📊 Кундалик ҳисобот тайёр';
   const body = `${report.todayOrdersTotal} буюртма · ${report.todayTripsTotal} сафар · ${report.todayRevenue.toLocaleString()} сўм`;
 
-  const messages = tokens.map(token => ({
+  const messages = targets.map(({ token }) => ({
     token,
     notification: { title, body },
     data: {
@@ -11996,7 +12033,7 @@ async function _notifyAdmins(report) {
   }));
 
   try {
-    await admin.messaging().sendEach(messages);
+    await fcmCleanup.afterSendEach(await admin.messaging().sendEach(messages), targets, { source: 'dailyReportAdmins' });
   } catch (e) {
     console.warn('Daily report notify failed:', e?.message);
   }
@@ -12170,12 +12207,25 @@ exports.cleanupStaleDrivers = fnCaps.schedule(functions.runWith(fnCaps.scheduler
   });
 
 // ─── Intercity / umumiy notifications → server FCM (ilova o'chiq bo'lsa ham) ─
-async function resolveFcmToken(targetPhone) {
+/** [resolveFcmToken] қарайдиган ID шакллари (тартиб муҳим). */
+function fcmTokenLookupIds(targetPhone) {
   const d = digits(targetPhone);
-  if (!d || d.length < 9) return '';
+  if (!d || d.length < 9) return [];
   const tryIds = [d];
   if (d.length === 9) tryIds.push('998' + d);
   if (d.startsWith('998') && d.length === 12) tryIds.push(d.slice(3));
+  return tryIds;
+}
+
+/** [resolveFcmToken] ўқийдиган ҳужжатлар — ўлик токенни тозалаш учун (эга 2026-12-14). */
+function fcmTokenRefsForPhone(targetPhone) {
+  return fcmTokenLookupIds(targetPhone).flatMap((id) => [
+    db.collection('users').doc(id), db.collection('drivers').doc(id),
+  ]);
+}
+
+async function resolveFcmToken(targetPhone) {
+  const tryIds = fcmTokenLookupIds(targetPhone);
   for (const uid of tryIds) {
     const userDoc = await db.collection('users').doc(uid).get();
     const t = userDoc.data()?.fcmToken;
@@ -13062,20 +13112,20 @@ function adminNewsFcmPayload(d) {
 }
 
 /**
- * Аудитория бўйича FCM tokenlar (битта token — битта user). «Ҳайдовчи»
- * ҳуқуқдан аниқланади — `driver_audience.js`.
+ * Аудитория бўйича FCM tokenlar (битта token — битта user) ва улар ўқилган `users` ҳужжатлари
+ * (`{ token, refs }`, эга 2026-12-14). «Ҳайдовчи» ҳуқуқдан аниқланади — `driver_audience.js`.
  */
-function collectFcmTokensForAudience(audience) {
-  return driverAudience.collectFcmTokensForAudience(db, audience);
+function collectFcmTargetsForAudience(audience) {
+  return driverAudience.collectFcmTargetsForAudience(db, audience);
 }
 
-async function sendFcmBroadcast(tokens, payload) {
-  if (!tokens.length || !payload) return 0;
+async function sendFcmBroadcast(targets, payload) {
+  if (!targets.length || !payload) return 0;
   const chunkSize = 500;
   let sent = 0;
-  for (let i = 0; i < tokens.length; i += chunkSize) {
-    const chunk = tokens.slice(i, i + chunkSize);
-    const messages = chunk.map((token) => ({
+  for (let i = 0; i < targets.length; i += chunkSize) {
+    const chunk = targets.slice(i, i + chunkSize);
+    const messages = chunk.map(({ token }) => ({
       token,
       notification: { title: payload.title, body: payload.body },
       data: payload.data,
@@ -13084,6 +13134,7 @@ async function sendFcmBroadcast(tokens, payload) {
     try {
       const resp = await admin.messaging().sendEach(messages);
       sent += resp.successCount || 0;
+      await fcmCleanup.afterSendEach(resp, chunk, { source: 'adminNewsBroadcast' });
     } catch (e) {
       console.error('sendFcmBroadcast batch error:', e.message || e);
     }
@@ -13123,6 +13174,9 @@ async function deliverAdminNewsPush(docRef, d) {
         notification: { title: payload.title, body: payload.body },
         data: payload.data,
         android: { priority: 'high' },
+      }).catch(async (e) => {
+        await fcmCleanup.afterSendError(e, { token, refs: [userDoc.ref], source: 'deliverAdminNewsPush' });
+        throw e; // аввалгидек пастдаги catch
       });
       await docRef.set(
         {
@@ -13139,13 +13193,13 @@ async function deliverAdminNewsPush(docRef, d) {
   }
 
   const audience = String(d.audience || 'all');
-  const tokens = await collectFcmTokensForAudience(audience);
-  if (tokens.length === 0) {
+  const targets = await collectFcmTargetsForAudience(audience);
+  if (targets.length === 0) {
     console.log(`deliverAdminNewsPush broadcast: audience=${audience}, tokens=0`);
     return { skipped: false, sent: 0, tokens: 0 };
   }
-  const sent = await sendFcmBroadcast(tokens, payload);
-  console.log(`deliverAdminNewsPush broadcast: audience=${audience}, tokens=${tokens.length}, sent=${sent}`);
+  const sent = await sendFcmBroadcast(targets, payload);
+  console.log(`deliverAdminNewsPush broadcast: audience=${audience}, tokens=${targets.length}, sent=${sent}`);
   try {
     await docRef.set(
       {
@@ -13157,7 +13211,7 @@ async function deliverAdminNewsPush(docRef, d) {
   } catch (e) {
     console.error('deliverAdminNewsPush pushBroadcastAt patch:', e.message || e);
   }
-  return { skipped: false, sent, tokens: tokens.length };
+  return { skipped: false, sent, tokens: targets.length };
 }
 
 // Админ қўлда ёзган хабар — FCM (notifyUserInApp / буюртма триггерлари алohida).
@@ -13278,6 +13332,7 @@ exports.onNotificationCreate = functions.runWith(fnCaps.trigger()).firestore
         await admin.messaging().send(message);
       } catch (e) {
         console.error('onNotificationCreate FCM xato:', e.message || e);
+        await fcmCleanup.afterSendError(e, { token, refs: fcmTokenRefsForPhone(target), source: 'onNotificationCreate' });
       }
     }
 

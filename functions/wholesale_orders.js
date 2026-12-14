@@ -154,6 +154,7 @@
 const { planBuyerDebtPayment } = require('./relay_cash');
 const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 const i18n = require('./notif_i18n');
+const { createFcmTokenCleanup } = require('./fcm_token_cleanup');
 // Narx qoidasi — YAGONA manba (demand `quoteWholesaleOrder` nusxasi shunga paritet-testlangan).
 const platformPricing = require('./platform_pricing');
 
@@ -477,6 +478,8 @@ function attachWholesaleOrders(exportsObj, deps) {
   function logError(action, fields) {
     console.error(JSON.stringify({ module: 'wholesale_orders', action, result: 'failed', ...fields }));
   }
+  // Ўлик FCM токенини тозалаш (эга 2026-12-14).
+  const fcmCleanup = createFcmTokenCleanup({ db, FieldValue: admin.firestore.FieldValue });
 
   /** `users/{12}` yoki eski `users/{9}` — hamyon egasi hujjati ID'si. */
   async function walletUidOf(uid12) {
@@ -3797,9 +3800,10 @@ function attachWholesaleOrders(exportsObj, deps) {
       throw e;
     }
     let token = '';
+    let tokenRef = null; // токен ўқилган ҳужжат — ўлик токенни тозалаш учун (эга 2026-12-14)
     for (const docId of [id, id.slice(3)]) {
       const u = await db.collection('users').doc(docId).get();
-      if (u.exists) { token = String((u.data() || {}).fcmToken || ''); break; }
+      if (u.exists) { token = String((u.data() || {}).fcmToken || ''); tokenRef = u.ref; break; }
     }
     if (!token) return;
     try {
@@ -3811,6 +3815,7 @@ function attachWholesaleOrders(exportsObj, deps) {
       });
     } catch (e) {
       logError('buyerDebtNotify', { orderId, key, errorCode: 'PUSH_FAILED' });
+      await fcmCleanup.afterSendError(e, { token, refs: [tokenRef], source: 'wholesaleDebtNotify' });
     }
   }
 

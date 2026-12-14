@@ -28,6 +28,7 @@ const fnCaps = require('./function_caps'); // maxInstances чегаралари 
  */
 
 const { encode: geohashEncode, decodeBounds } = require('./geo_hash');
+const { createFcmTokenCleanup } = require('./fcm_token_cleanup');
 
 /** Радиус вариантлари (км) — UI ҳам шу рўйхатни кўрсатади. */
 const RADIUS_OPTIONS_KM = [1, 3, 5, 10];
@@ -188,6 +189,8 @@ function attachRealtyAlerts(exports, deps) {
     functions, db, admin, callerPhone, canonicalUid,
   } = deps;
   const messaging = () => (deps.messaging || admin.messaging());
+  // Ўлик FCM токенини тозалаш (эга 2026-12-14).
+  const fcmCleanup = createFcmTokenCleanup({ db, FieldValue: admin.firestore.FieldValue });
   const nowMs = () => (deps.now ? deps.now() : Date.now());
   const ts = () => admin.firestore.FieldValue.serverTimestamp();
 
@@ -375,7 +378,8 @@ function attachRealtyAlerts(exports, deps) {
   }
 
   async function sendPush(uid, listingId, listing) {
-    const user = (await db.collection('users').doc(uid).get()).data() || {};
+    const userRef = db.collection('users').doc(uid);
+    const user = (await userRef.get()).data() || {};
     const token = user.fcmToken;
     if (!token) return 'no_token';
     const rooms = Number(listing.rooms) > 0 ? `${listing.rooms} хона` : '';
@@ -398,6 +402,7 @@ function attachRealtyAlerts(exports, deps) {
       return 'sent';
     } catch (e) {
       console.error('realtyAlerts.push', e.message || e);
+      await fcmCleanup.afterSendError(e, { token, refs: [userRef], source: 'realtyAlerts' });
       return 'error';
     }
   }

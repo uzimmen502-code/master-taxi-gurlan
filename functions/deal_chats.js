@@ -40,6 +40,7 @@
 'use strict';
 
 const { render, langOfPhone } = require('./notif_i18n');
+const { createFcmTokenCleanup } = require('./fcm_token_cleanup');
 
 const CHATS = 'deal_chats';
 const USAGE = 'deal_chat_usage';
@@ -162,6 +163,9 @@ function attachDealChats(exportsObj, deps) {
   const ts = () => FieldValue.serverTimestamp();
   const fail = (status, code) => new HttpsError(status, code, { code });
   const log = (o) => console.log(JSON.stringify({ module: 'deal_chat', ...o }));
+  // Ўлик FCM токенини тозалаш (эга 2026-12-14); `fcmTokenRefs` — resolveFcmToken ўқийдиган ҳужжатлар.
+  const fcmCleanup = createFcmTokenCleanup({ db, FieldValue });
+  const fcmTokenRefs = typeof deps.fcmTokenRefs === 'function' ? deps.fcmTokenRefs : () => [];
 
   /** Фақат телефон токени (uid = рақамлар). Аноним сессия — рад. */
   function requireUser(context) {
@@ -195,6 +199,9 @@ function attachDealChats(exportsObj, deps) {
       // `tab: messages` — эски илова (deal_chat ни билмайди) «Хабарлар»ни очади.
       data: { type: 'deal_chat', screen: 'deal_chat', tab: 'messages', chatId },
       android: { priority: 'high', collapseKey: chatId, notification: { tag: `deal_${chatId}` } },
+    }).catch(async (e) => {
+      await fcmCleanup.afterSendError(e, { token, refs: fcmTokenRefs(to), source: 'dealChatPush' });
+      throw e; // аввалгидек чақирувчи `PUSH_FAILED` деб ёзади
     });
     return 'sent';
   }

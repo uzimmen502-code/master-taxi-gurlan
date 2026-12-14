@@ -62,8 +62,20 @@ function validToken(t) {
 
 /** Аудитория бўйича FCM tokenlar (битта token — битта user). */
 async function collectFcmTokensForAudience(db, audience) {
+  return (await collectFcmTargetsForAudience(db, audience)).map((x) => x.token);
+}
+
+/**
+ * Худди шу рўйхат ва тартиб, ҳар токен ёнида у ўқилган `users` ҳужжатлари (`{ token, refs }`) —
+ * тарқатмадаги ўлик токенни тозалаш учун (`fcm_token_cleanup.js`, эга 2026-12-14).
+ */
+async function collectFcmTargetsForAudience(db, audience) {
   const aud = String(audience || 'all');
-  const tokens = new Set();
+  const byToken = new Map();
+  const add = (t, ref) => {
+    if (!byToken.has(t)) byToken.set(t, { token: t, refs: [] });
+    byToken.get(t).refs.push(ref);
+  };
   let query = db.collection('users');
   if (aud === 'driver') {
     // Эски `role == 'driver'` ЭНДИ ҳисобга олинмайди (прод'да тозаланган,
@@ -95,7 +107,7 @@ async function collectFcmTokensForAudience(db, audience) {
         if (role !== 'user') continue;
         if (drivers.has(canonicalUid(doc.id))) continue;
       }
-      tokens.add(t);
+      add(t, doc.ref);
     }
     lastDoc = snap.docs[snap.docs.length - 1];
     if (snap.size < pageSize) break;
@@ -109,11 +121,11 @@ async function collectFcmTokensForAudience(db, audience) {
       for (const doc of docs) {
         if (!doc.exists) continue;
         const t = (doc.data() || {}).fcmToken;
-        if (validToken(t)) tokens.add(t);
+        if (validToken(t)) add(t, doc.ref);
       }
     }
   }
-  return [...tokens];
+  return [...byToken.values()];
 }
 
-module.exports = { taxiDriverUids, collectFcmTokensForAudience, canonicalUid };
+module.exports = { taxiDriverUids, collectFcmTokensForAudience, collectFcmTargetsForAudience, canonicalUid };

@@ -121,6 +121,15 @@ function createCourierPush(deps) {
   }
 
   /**
+   * [resolveToken] ўқийдиган ҳужжатлар (`users/{шакл}`) — ўлик токенни тозалаш учун
+   * (`fcm_token_cleanup.js`, эга 2026-12-14). Тозалагич фақат қиймати айнан ўша токен
+   * бўлган ҳужжатдан ўчиради, шунинг учун бир неча шакл берилиши хавфсиз.
+   */
+  function tokenRefs(courierId) {
+    return idForms(courierId).map((id) => db.collection(USERS).doc(id));
+  }
+
+  /**
    * Ҳозир онлайн курьерлар — КАНОН ID ва охирги координата
    * (`[{id, lat, lng}]`, координата бўлмаса `null`). Бир одам икки ID
    * шаклида учраса — битта (биринчиси).
@@ -182,22 +191,34 @@ function createCourierPush(deps) {
    * хабарни икки марта оларди.
    */
   async function onlineCourierTokens() {
+    return (await onlineCourierTargets()).map((x) => x.token);
+  }
+
+  /**
+   * [onlineCourierTokens] билан бир хил рўйхат ва тартиб, ҳар токен ёнида у ўқилган
+   * ҳужжатлар (`{ token, refs }`) — `sendEach` натижасидаги ўлик токенни тозалаш учун (эга 2026-12-14).
+   */
+  async function onlineCourierTargets() {
     const ids = await onlineCourierIds();
-    const tokens = new Set();
+    const byToken = new Map();
     for (const id of ids) {
       const t = await resolveToken(id);
-      if (tokenOk(t)) tokens.add(t);
+      if (!tokenOk(t)) continue;
+      if (!byToken.has(t)) byToken.set(t, { token: t, refs: [] });
+      byToken.get(t).refs.push(...tokenRefs(id));
     }
-    return [...tokens];
+    return [...byToken.values()];
   }
 
   return {
     MAX_LOCATION_AGE_SEC,
     idForms,
     resolveToken,
+    tokenRefs,
     onlineCouriers,
     onlineCourierIds,
     onlineCourierTokens,
+    onlineCourierTargets,
   };
 }
 

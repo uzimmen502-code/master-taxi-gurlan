@@ -92,6 +92,32 @@ void main() {
       expect(r!.hasMore, isFalse);
     });
 
+    test('эга визиткаси (эга 2026-12-15) — feedOwner + ownerPhotoUrl; йўқ бўлса null', () async {
+      stub(
+        200,
+        page(clips: <Object?>[
+          {
+            'id': 'a',
+            'ownerPhone': '998901111111',
+            'ownerName': '',
+            'ownerPublicName': 'Ali Valiyev',
+            'ownerPhotoUrl': 'https://p/a.jpg',
+          },
+          {'id': 'b', 'ownerPhone': '998902222222', 'ownerPublicName': '', 'ownerShopName': 'Bek Savdo'},
+          {'id': 'c', 'ownerPhone': '998903333333', 'ownerName': 'Eski'},
+        ]),
+      );
+      final r = await TvFeedCdn.fetchPage(districtId: 'gurlan', categories: null);
+      final byId = {for (final c in r!.clips) c.id: c};
+      expect(byId['a']!.feedOwner!.displayName, 'Ali Valiyev');
+      expect(byId['a']!.feedOwner!.photoUrl, 'https://p/a.jpg');
+      expect(byId['a']!.ownerPhotoUrl, 'https://p/a.jpg');
+      expect(byId['a']!.ownerName, '', reason: 'клипдаги ownerName тегилмайди');
+      expect(byId['b']!.feedOwner!.shopName, 'Bek Savdo');
+      expect(byId['b']!.feedOwner!.displayName, 'Bek Savdo');
+      expect(byId['c']!.feedOwner, isNull, reason: 'эски сервер — илова аввалгидек ўқийди');
+    });
+
     test('бузуқ ёзув ташланади, қолгани ўқилади', () async {
       stub(
         200,

@@ -84,6 +84,47 @@ String tvOwnerGivenName(String raw) {
   return d.split(' ').first;
 }
 
+/// Сервер CDN лентасига қўйган эга визиткаси (эга 2026-12-15, `functions/tv_feed.js` → `feedOwnerCard`):
+/// builder ҳар эганинг `tv_public_profiles` (ва исм бўш бўлса `tv_shops`) ҳужжатини БИР марта ўқиб,
+/// клипга хом қийматларни қўяди — илова шу эгалар профилини ўқимайди.
+/// Фақат [TvFeedOwner.fromFeedJson] (CDN JSON) ясайди — Firestore ҳужжатидан ОЛИНМАЙДИ (клиент ёзган
+/// қиймат «сервер ўқиди» бўлиб кўринмасин). Кўрсатиш қоидаси — [tvOwnerDisplayName] (ягона жой).
+class TvFeedOwner {
+  const TvFeedOwner({required this.publicName, this.shopName, this.photoUrl = ''});
+
+  /// `tv_public_profiles.name` (хом; профил йўқ ёки исм бўш — '').
+  final String publicName;
+
+  /// `tv_shops.name` — сервер фақат профил исми бўш бўлганда ўқийди; `null` — ўқимаган.
+  final String? shopName;
+
+  /// `tv_public_profiles.photoUrl` ('' — расм йўқ).
+  final String photoUrl;
+
+  /// Кўрсатиладиган исм — `TvPublicProfilesRepository.fetchCards` қоидаси билан бир хил: профил исми,
+  /// у яроқсиз бўлса дўкон номи. `null` — визитка тўлиқ эмас (профил исми бор, лекин яроқсиз, дўкон
+  /// ўқилмаган): илова эгани аввалгидек ўзи ўқийди.
+  String? get displayName {
+    final n = tvOwnerDisplayName(publicName);
+    if (n.isNotEmpty) return n;
+    final shop = shopName;
+    return shop == null ? null : tvOwnerDisplayName(shop);
+  }
+
+  /// CDN лентасидаги клип объектидан; `ownerPublicName` йўқ бўлса (эски сервер ёки эга ўқилмаган) — `null`.
+  static TvFeedOwner? fromFeedJson(Map<String, dynamic> m) {
+    final name = m['ownerPublicName'];
+    if (name is! String) return null;
+    final shop = m['ownerShopName'];
+    final photo = m['ownerPhotoUrl'];
+    return TvFeedOwner(
+      publicName: name,
+      shopName: shop is String ? shop : null,
+      photoUrl: photo is String ? photo.trim() : '',
+    );
+  }
+}
+
 /// Bug fix (social-publish audit, 2026-09): ilgari faqat 3 ta t
 /// (instagram/facebook/tiktok) tan olinardi — YouTube/Telegram tanlovi
 /// Firestore'dan qayta o'qilganda jimgina o'chib qolardi, garchi yozish
@@ -147,6 +188,7 @@ class TvClip {
     this.productVideo = false,
     this.productVideoSeconds = 0,
     this.feedApproval = '',
+    this.feedOwner,
   });
 
   final String id;
@@ -288,6 +330,10 @@ class TvClip {
   /// AVAGram лентасига рухсат (эга 2026-12-08): фақат сервер ёзади (`adminSetTvClipFeedApproval`), [toMap]да ЙЎҚ.
   /// pending | approved | rejected; эски/бошқа клипда — бўш.
   final String feedApproval;
+
+  /// Сервер CDN лентасига қўйган эга визиткаси (эга 2026-12-15) — фақат `TvFeedCdn` ўқиган клипларда;
+  /// Firestore'дан келганда `null`. [toMap]да ЙЎҚ.
+  final TvFeedOwner? feedOwner;
 
   /// СМ таклифи видеоси админ рухсатисиз лентага (ва эганинг очиқ рўйхатларига) чиқмайди; маҳсулот саҳифасида
   /// ижро — бунга боғлиқ эмас.
@@ -446,6 +492,7 @@ class TvClip {
     String? rejectReason,
     bool? statsMerged,
     bool? productVideo,
+    TvFeedOwner? feedOwner,
   }) {
     return TvClip(
       id: id,
@@ -494,6 +541,7 @@ class TvClip {
       productVideo: productVideo ?? this.productVideo,
       productVideoSeconds: productVideoSeconds,
       feedApproval: feedApproval,
+      feedOwner: feedOwner ?? this.feedOwner,
     );
   }
 

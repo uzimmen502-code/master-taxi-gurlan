@@ -29,10 +29,12 @@ class TvPublicProfile {
 /// Оммавий жойлаштирувчи исми — `tv_public_profiles/{phone}`.
 /// `users` ўқилмайди; роликдаги исм бўш бўлса шу ердан олинади.
 class TvPublicProfilesRepository {
-  TvPublicProfilesRepository({FirebaseFirestore? db})
-      : _db = db ?? FirebaseFirestore.instance;
+  TvPublicProfilesRepository({FirebaseFirestore? db}) : _dbOverride = db;
 
-  final FirebaseFirestore _db;
+  /// Эга 2026-12-15: `FirebaseFirestore.instance` биринчи ЎҚИШда олинади (аввал конструкторда) —
+  /// барча визиткалар маълум бўлса ([fetchCards] `known`) Firestore'га умуман тегилмайди.
+  final FirebaseFirestore? _dbOverride;
+  FirebaseFirestore get _db => _dbOverride ?? FirebaseFirestore.instance;
 
   CollectionReference<Map<String, dynamic>> get _col =>
       _db.collection('tv_public_profiles');
@@ -45,31 +47,38 @@ class TvPublicProfilesRepository {
   @visibleForTesting
   static void clearCardsCache() => _cards.clear();
 
+  /// Тест учун: битта эга визиткасини Firestore ўрнига беради (`TvFeedCdn.getOverride` каби).
+  @visibleForTesting
+  static Future<TvPublicCard> Function(String id)? readCardOverride;
+
   /// Исм ва расм — ҳар эга учун БИТТА ўқиш (аввал [fetchMany] ва [fetchPhotos] ўша ҳужжатни
   /// икки марта ўқирди), исм йўқ бўлса — дўкон номи (`tv_shops`). Кешдагилар қайта ўқилмайди.
-  Future<Map<String, TvPublicCard>> fetchCards(Iterable<String> phones, {DateTime? now}) async {
+  ///
+  /// [known] (эга 2026-12-15): каноник id → сервер CDN лентасига қўйган визитка ([TvFeedOwner]). Бу эгалар
+  /// ЎҚИЛМАЙДИ ва кешланмайди (кеш — фақат ўқилганлар); янгироқ кеш (≤ [cardsTtl]) бўлса — кеш устун.
+  Future<Map<String, TvPublicCard>> fetchCards(
+    Iterable<String> phones, {
+    DateTime? now,
+    Map<String, TvPublicCard> known = const {},
+  }) async {
     final t = now ?? DateTime.now();
     final ids = phones.map(canonicalPhoneId).where((id) => id.isNotEmpty).toSet();
     final out = <String, TvPublicCard>{};
     final missing = <String>[];
     for (final id in ids) {
       final hit = _cards[id];
+      final fromFeed = known[id];
       if (hit != null && t.difference(hit.at) < cardsTtl) {
         out[id] = hit.card;
+      } else if (fromFeed != null) {
+        out[id] = fromFeed;
       } else {
         missing.add(id);
       }
     }
     await Future.wait(missing.map((id) async {
       try {
-        final snap = await _col.doc(id).get();
-        var name = tvOwnerDisplayName((snap.data()?['name'] ?? '') as String);
-        final photo = ((snap.data()?['photoUrl'] ?? '') as String).trim();
-        if (name.isEmpty) {
-          final shop = await _db.collection('tv_shops').doc(id).get();
-          name = tvOwnerDisplayName((shop.data()?['name'] ?? '') as String);
-        }
-        final card = TvPublicCard(name: name, photoUrl: photo);
+        final card = await (readCardOverride?.call(id) ?? _readCard(id));
         _cards[id] = (card: card, at: t);
         out[id] = card;
       } catch (_) {
@@ -77,6 +86,17 @@ class TvPublicProfilesRepository {
       }
     }));
     return out;
+  }
+
+  Future<TvPublicCard> _readCard(String id) async {
+    final snap = await _col.doc(id).get();
+    var name = tvOwnerDisplayName((snap.data()?['name'] ?? '') as String);
+    final photo = ((snap.data()?['photoUrl'] ?? '') as String).trim();
+    if (name.isEmpty) {
+      final shop = await _db.collection('tv_shops').doc(id).get();
+      name = tvOwnerDisplayName((shop.data()?['name'] ?? '') as String);
+    }
+    return TvPublicCard(name: name, photoUrl: photo);
   }
 
   /// Канал/дўкон сарлавҳаси: исм, расм, жами кўриш, обуначилар — битта ўқиш (+ исм бўлмаса

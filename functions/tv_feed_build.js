@@ -7,7 +7,8 @@
  *   2. ҳеч нарса ўзгармаган бўлса — чиқилади (`skipped_unchanged`);
  *   3. қайта қурилса — фақат мазмуни (хеши) ўзгарган саҳифалар ёзилади,
  *      параллел (FEED_PUT_CONCURRENCY), йўқолган саҳифалар ўчирилади;
- *   4. ҳар FEED_FULL_REBUILD_MS да тўлиқ қуриш (хавфсизлик).
+ *   4. тўлиқ қуриш (хавфсизлик): 1 соат + ҳар 1000 фаол клипга 120 дақиқа, кўпи билан 5 соат
+ *      (`feedFullRebuildMs`); фақат статистика ўзгарса — 60 дақиқада бир (эга 2026-12-14).
  * Қарорлар СОФ функцияларда (`tv_feed.js`), бу ерда фақат ўқиш/ёзиш.
  * JSON формати ва CDN йўллари ЎЗГАРМАДИ (клиент: `tv_feed_cdn.dart`).
  *
@@ -86,7 +87,7 @@ async function markTvFeedDirty(deps, before, after, clipId) {
 /**
  * Битта юриш.
  * @param {{db: object, admin: object, out: object, nowMs?: number,
- *   fullEveryMs?: number, log?: function}} deps
+ *   fullEveryMs?: number, statsMinMs?: number, log?: function}} deps
  *   `out` — `R2Output` (`putJson`, `listKeys`, `deleteKeys`); тестда сохтаси.
  * @return {Promise<object>} натижа (лог билан бир хил майдонлар).
  */
@@ -108,7 +109,7 @@ async function runTvFeedBuild(deps) {
   let reads = 2 + Math.max(1, statsById.size);
 
   const decision = tvFeed.decideFeedRun({
-    meta, marker, statsSig, nowMs, fullEveryMs: deps.fullEveryMs,
+    meta, marker, statsSig, nowMs, fullEveryMs: deps.fullEveryMs, statsMinMs: deps.statsMinMs,
   });
   if (decision.action === 'skip') {
     const res = {
@@ -207,6 +208,8 @@ async function runTvFeedBuild(deps) {
       lastFullAtMs: full ? nowMs : (Number(meta && meta.lastFullAtMs) || nowMs),
       lastBuildAtMs: nowMs,
       lastReason: decision.reason,
+      // Фаол клиплар сони — тўлиқ қуриш оралиғи шунга қараб (`feedFullRebuildMs`, эга 2026-12-14).
+      clips: snap.size,
       pages: pagesObj,
       updatedAt: admin.firestore.FieldValue.serverTimestamp(),
     });

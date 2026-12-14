@@ -19,6 +19,9 @@ const {
   buildFeedPages,
   clipsForFeedTab,
   FEED_FULL_REBUILD_MS,
+  FEED_FULL_REBUILD_MAX_MS,
+  FEED_STATS_MIN_MS,
+  feedFullRebuildMs,
   FEED_META_VERSION,
   feedClipChangeRelevant,
   feedStatsSignature,
@@ -308,6 +311,36 @@ function testDecide() {
         nowMs: now}).action !== 'full');
   check('qaror: lastFullAtMs kelajakda (buzuq) — full',
       d({meta: {...meta, lastFullAtMs: now + 60000}}).action === 'full');
+
+  // Ega 2026-12-14: faqat statistika — 60 daqiqada bir.
+  const H = 60 * 60 * 1000;
+  const sm = {...meta, lastBuildAtMs: now - 1000};
+  check('qaror: stats o‘zgardi, oxirgi qurishdan 1 s — skip (60 daqiqa kutiladi)',
+      d({meta: sm, statsSig: 'T'}).action === 'skip');
+  check('qaror: stats o‘zgardi, 60 daqiqa o‘tdi — rebuild; 1 ms kam — skip',
+      d({meta: {...sm, lastBuildAtMs: now - FEED_STATS_MIN_MS}, statsSig: 'T'}).reason === 'stats_changed' &&
+      d({meta: {...sm, lastBuildAtMs: now - FEED_STATS_MIN_MS + 1}, statsSig: 'T'}).action === 'skip');
+  check('qaror: stats kutilayotganda klip o‘zgardi — darhol rebuild (clips_changed)',
+      d({meta: sm, statsSig: 'T', marker: '4|200'}).reason === 'clips_changed');
+  check('qaror: stats kutilayotganda vaqt chegarasi — rebuild (time_boundary)',
+      d({meta: sm, statsSig: 'T', nowMs: now + 5000}).reason === 'time_boundary');
+
+  // Ega 2026-12-14: 1 soat + har 1000 klipga 120 daqiqa, ko‘pi bilan 5 soat (ilova 6 soatlik chegarasi).
+  check('oraliq: 0 / 999 klip — 60 daqiqa',
+      feedFullRebuildMs(0) === H && feedFullRebuildMs(999) === H && feedFullRebuildMs(undefined) === H);
+  check('oraliq: 1000 klip — 3 soat, 1999 — 3 soat',
+      feedFullRebuildMs(1000) === 3 * H && feedFullRebuildMs(1999) === 3 * H);
+  check('oraliq: 2000 klip — 5 soat (chegara), 5000 — baribir 5 soat',
+      feedFullRebuildMs(2000) === 5 * H && feedFullRebuildMs(5000) === FEED_FULL_REBUILD_MAX_MS &&
+      FEED_FULL_REBUILD_MAX_MS < 6 * H);
+  check('oraliq: manfiy/buzuq son — 60 daqiqa',
+      feedFullRebuildMs(-5) === H && feedFullRebuildMs('x') === H);
+  const big = {...meta, clips: 1500, lastFullAtMs: now - 2 * H};
+  check('qaror: 1500 klip, 2 soat — full emas; 3 soat — full',
+      d({meta: big}).action !== 'full' &&
+      d({meta: {...big, lastFullAtMs: now - 3 * H}}).reason === 'safety_interval');
+  check('qaror: meta.clips yo‘q (eski meta) — 60 daqiqa',
+      d({meta: {...meta, lastFullAtMs: now - H}}).reason === 'safety_interval');
 }
 
 function testPlan() {

@@ -186,16 +186,24 @@ async function main() {
     assert.strictEqual((await meta()).lastBuildAtMs, before.lastBuildAtMs, 'skip — meta yozilmaydi');
   });
 
-  await check('B6 tv_clip_stats deltasi → stats_changed; lentadagi son jamlangan', async () => {
+  await check('B6 tv_clip_stats deltasi → 60 daqiqa ichida skip, keyin stats_changed; lentadagi son jamlangan', async () => {
     await realDb.doc('tv_clip_stats/g1').set({viewCount: 3});
+    const m0 = await meta();
+    // Хавфсизлик тўлиқ қуриши аралашмасин — катта интервал.
+    const opts = {fullEveryMs: 48 * H};
     r2.reset();
-    const {res} = await run(r2, T0 + 20 * 60000);
+    // Эга 2026-12-14: фақат статистика — охирги қуришдан 60 дақиқа ўтмагунча қайта қурилмайди.
+    const early = await run(r2, m0.lastBuildAtMs + 20 * 60000, opts);
+    assert.deepStrictEqual([early.res.result, r2.ops.put.length], ['skipped_unchanged', 0]);
+    r2.reset();
+    const at = m0.lastBuildAtMs + tvFeed.FEED_STATS_MIN_MS;
+    const {res} = await run(r2, at, opts);
     assert.deepStrictEqual([res.result, res.reason], ['rebuilt', 'stats_changed']);
     assert.deepStrictEqual(r2.ops.put, ['feed/v1/g/all/p1.json']);
     const g1 = r2.store.get('feed/v1/g/all/p1.json').clips.find((c) => c.id === 'g1');
     assert.deepStrictEqual([g1.viewCount, g1.statsMerged], [8, true]);
     r2.reset();
-    assert.strictEqual((await run(r2, T0 + 25 * 60000)).res.result, 'skipped_unchanged');
+    assert.strictEqual((await run(r2, at + 5 * 60000, opts)).res.result, 'skipped_unchanged');
   });
 
   await check('B7 24 soat chegarasi — g3 news’dan all’ga o‘tadi (hujjat o‘zgarmagan)', async () => {

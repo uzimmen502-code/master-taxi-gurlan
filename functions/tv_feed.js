@@ -225,6 +225,37 @@ function buildFeedPages(clips, meta, perPage = FEED_PAGE_SIZE) {
  */
 const FEED_FULL_REBUILD_MS = 60 * 60 * 1000;
 
+/**
+ * Эга 2026-12-14: «ҳозир бир соат қолсин, видеолар ҳар мингтага ошганида вақт ҳам 120 дақиқага ошиб борсин» —
+ * ҳар 1000 фаол клипга +120 дақиқа ([feedFullRebuildMs]).
+ */
+const FEED_FULL_REBUILD_STEP_MS = 120 * 60 * 1000;
+const FEED_FULL_REBUILD_STEP_CLIPS = 1000;
+
+/**
+ * Юқори чегара 5 соат: илова 6 соатдан эски саҳифани ташлайди (`tv_feed_cdn.dart` `maxAge`) ва Firestore'га
+ * қайтади. 2000+ клипда эга қоидаси шу чегарага етади — ундан узоғи учун саҳифаларни Firestore'сиз қайта
+ * штамплаш керак (PROPOSED, эгага айтилган 2026-12-14).
+ */
+const FEED_FULL_REBUILD_MAX_MS = 5 * 60 * 60 * 1000;
+
+/**
+ * Эга 2026-12-14 «60 дақиқа»: фақат статистика (кўриш/лайк/изоҳ сонлари) ўзгарса, лента охирги қуришдан
+ * камида шунча ўтгач қайта қурилади. Тартибга таъсир қилмайди — фақат кўрсатиладиган сонлар кечикади.
+ */
+const FEED_STATS_MIN_MS = 60 * 60 * 1000;
+
+/**
+ * Тўлиқ қайта қуриш оралиғи фаол клиплар сонига қараб.
+ * @param {number} clips охирги қуришдаги фаол клиплар сони.
+ * @return {number} мс.
+ */
+function feedFullRebuildMs(clips) {
+  const n = Math.max(0, Math.trunc(Number(clips)) || 0);
+  const ms = FEED_FULL_REBUILD_MS + Math.floor(n / FEED_FULL_REBUILD_STEP_CLIPS) * FEED_FULL_REBUILD_STEP_MS;
+  return Math.min(ms, FEED_FULL_REBUILD_MAX_MS);
+}
+
 /** `server_config/tv_feed_meta` схемаси версияси (бошқача бўлса — тўлиқ қуриш). */
 const FEED_META_VERSION = 1;
 
@@ -348,21 +379,23 @@ function nextFeedBoundaryMs(items, nowMs) {
  *   full    — мета йўқ/эски версия ёки охирги тўлиқ қуришдан
  *             [fullEveryMs] ўтган: барча клиплар ўқилади, барча саҳифалар
  *             ёзилади, R2 префикси рўйхатланиб эскилари ўчирилади;
- *   rebuild — белги/статистика ўзгарган, вақт чегараси ўтган ёки белги
+ *   rebuild — белги ўзгарган, статистика ўзгарган ва охирги қуришдан
+ *             [statsMinMs] ўтган, вақт чегараси ўтган ёки белги
  *             ҳужжати ҳали йўқ (триггер ҳали ёзмаган — ишонмаймиз):
  *             клиплар ўқилади, фақат хеши ўзгарган саҳифалар ёзилади;
- *   skip    — ҳеч нарса ўзгармаган.
+ *   skip    — ҳеч нарса ўзгармаган (ёки фақат статистика, [statsMinMs] ичида).
+ * [fullEveryMs] берилмаса — [feedFullRebuildMs] (мета `clips`).
  * @param {{meta: object|null, marker: string|null, statsSig: string,
- *   nowMs: number, fullEveryMs?: number}} o
+ *   nowMs: number, fullEveryMs?: number, statsMinMs?: number}} o
  * @return {{action: string, reason: string}}
  */
 function decideFeedRun(o) {
   const meta = o.meta || null;
   const nowMs = o.nowMs;
-  const fullEveryMs = o.fullEveryMs || FEED_FULL_REBUILD_MS;
   if (!meta || meta.v !== FEED_META_VERSION) {
     return {action: 'full', reason: 'no_meta'};
   }
+  const fullEveryMs = o.fullEveryMs || feedFullRebuildMs(meta.clips);
   const age = nowMs - (Number(meta.lastFullAtMs) || 0);
   if (!(age >= 0 && age < fullEveryMs)) {
     return {action: 'full', reason: 'safety_interval'};
@@ -371,7 +404,13 @@ function decideFeedRun(o) {
     return {action: 'rebuild', reason: 'no_marker'};
   }
   if (o.marker !== meta.marker) return {action: 'rebuild', reason: 'clips_changed'};
-  if (o.statsSig !== meta.statsSig) return {action: 'rebuild', reason: 'stats_changed'};
+  if (o.statsSig !== meta.statsSig) {
+    const statsMinMs = Number.isFinite(o.statsMinMs) ? o.statsMinMs : FEED_STATS_MIN_MS;
+    const sinceBuild = nowMs - (Number(meta.lastBuildAtMs) || 0);
+    if (!(sinceBuild >= 0 && sinceBuild < statsMinMs)) {
+      return {action: 'rebuild', reason: 'stats_changed'};
+    }
+  }
   const nb = Number(meta.nextBoundaryMs);
   if (Number.isFinite(nb) && nb > 0 && nowMs >= nb) {
     return {action: 'rebuild', reason: 'time_boundary'};
@@ -418,6 +457,11 @@ module.exports = {
   FEED_TABS,
   FEED_FIELDS,
   FEED_FULL_REBUILD_MS,
+  FEED_FULL_REBUILD_STEP_MS,
+  FEED_FULL_REBUILD_STEP_CLIPS,
+  FEED_FULL_REBUILD_MAX_MS,
+  FEED_STATS_MIN_MS,
+  feedFullRebuildMs,
   FEED_META_VERSION,
   FEED_PUT_CONCURRENCY,
   FEED_IRRELEVANT_KEYS,

@@ -39,7 +39,40 @@ const _stateLabels = {
   'active': ('Фаол', Colors.green),
   'suspended': ('Тўхтатилган', Colors.red),
   'offer_update': ('Янги оферта кутилмоқда', Colors.orange),
+  // Ҳамкорликни ўзи тугатган (сервер partnerAccessState 'left').
+  'left': ('Чиқиб кетган', Colors.blueGrey),
 };
+
+/// Қабул қилинган оферта версияси ёрлиғи: 'partner-offer-v2' → 'v2'; бошқа шакл — ўзи (хом); бўш — ''.
+String smOfferVersionLabel(Object? raw) {
+  final s = raw is String ? raw.trim() : '';
+  final m = RegExp(r'-v(\d+)$').firstMatch(s);
+  return m == null ? s : 'v${m.group(1)}';
+}
+
+/// Ҳамкор/сотувчи оферта белгиси (эга 2026-12-14): янгиси бор — «Оферта vX · янгиси бор» (огоҳлантириш ранги),
+/// акс ҳолда хира «Оферта vX». Қабул қилинган версия йўқ — ҳеч нарса.
+Widget smOfferBadge({required Object? acceptedVersion, required bool newer, Key? key}) {
+  final v = smOfferVersionLabel(acceptedVersion);
+  if (v.isEmpty) return const SizedBox.shrink();
+  return Container(
+    key: key,
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+    decoration: BoxDecoration(
+      color: newer ? Colors.orange.shade50 : Colors.grey.shade100,
+      borderRadius: BorderRadius.circular(10),
+      border: newer ? Border.all(color: Colors.orange.shade300) : null,
+    ),
+    child: Text(
+      newer ? 'Оферта $v · янгиси бор' : 'Оферта $v',
+      style: TextStyle(
+        fontSize: 12,
+        fontWeight: newer ? FontWeight.w700 : FontWeight.w500,
+        color: newer ? Colors.orange.shade900 : Colors.black54,
+      ),
+    ),
+  );
+}
 
 String _nm(Object? names, String fallback) => names is Map && '${names['uz_Cyrl'] ?? ''}'.isNotEmpty ? '${names['uz_Cyrl']}' : fallback;
 
@@ -161,13 +194,14 @@ class _SmPartnerRegistrySectionState extends State<SmPartnerRegistrySection> {
     }
   }
 
-  Widget _count(String label, Object? n) => Expanded(
+  Widget _count(String label, Object? n, {String? id}) => Expanded(
         child: Card(
+          key: id == null ? null : ValueKey('smpa_count_$id'),
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 10),
+            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
             child: Column(children: [
-              Text('${n ?? 0}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
-              Text(label, style: const TextStyle(fontSize: 12, color: Colors.black54)),
+              Text('${n is num ? n.toInt() : 0}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+              Text(label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: Colors.black54)),
             ]),
           ),
         ),
@@ -186,6 +220,9 @@ class _SmPartnerRegistrySectionState extends State<SmPartnerRegistrySection> {
         _count('Фаол', _counts['active']),
         _count('Тўхтатилган', _counts['suspended']),
         _count('Янги оферта', _counts['offer_update']),
+        _count('Чиқиб кетган', _counts['left'], id: 'left'),
+        // Сервер рўйхати саҳифасиз (барча ҳамкорлар, ≤ 1000 — counts.total билан бир манба): сон рўйхатдан ҳисобланади.
+        _count('Янги офертани қабул қилмаган', _partners.where((p) => p['newerOfferAvailable'] == true).length, id: 'newer_offer'),
       ]),
       // Авто/мануал (эга 2026-12-03): ҳамма ҳамкор «Тайёр» босгач буюртма курьерга ўзи чиқадими ёки диспетчер чиқарадими.
       SwitchListTile(
@@ -228,6 +265,11 @@ class _SmPartnerRegistrySectionState extends State<SmPartnerRegistrySection> {
               if ('${p['statusReason'] ?? ''}'.isNotEmpty) 'Сабаб: ${p['statusReason']}',
             ].where((x) => x.isNotEmpty).join(' · ')),
             trailing: Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              smOfferBadge(
+                key: ValueKey('smpa_offer_${p['partnerId']}'),
+                acceptedVersion: p['offerAcceptedVersion'],
+                newer: p['newerOfferAvailable'] == true,
+              ),
               Chip(
                 label: Text(_stateLabels['${p['state']}']?.$1 ?? '${p['state']}'),
                 labelStyle: TextStyle(color: _stateLabels['${p['state']}']?.$2 ?? Colors.black54, fontSize: 12),

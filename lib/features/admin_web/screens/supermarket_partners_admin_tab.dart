@@ -119,7 +119,21 @@ class _SmPartnersAdminTabState extends State<SmPartnersAdminTab> {
             key: ValueKey('sm_partner_q_${o.productId}'),
             child: ListTile(
               title: Text(o.name),
-              subtitle: Text('${o.groupId} · ${formatMoney(o.price)} · қолдиқ ${o.stock ?? 0} · ҳамкор ${o.partnerKey}'),
+              subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('${o.groupId} · ${formatMoney(o.price)} · қолдиқ ${o.stock ?? 0} · ҳамкор ${o.partnerKey}'),
+                // «Нарх назорати»да «Таклифни яшириш» қилинган (эга 2026-12-14; ҳужжатдаги smPriceHold — сервер ёзади).
+                if (o.priceHold)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Container(
+                      key: ValueKey('sm_partner_q_hold_${o.productId}'),
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(color: Colors.orange.shade50, borderRadius: BorderRadius.circular(10)),
+                      child: Text('Нарх сабабли яширилган',
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.orange.shade900)),
+                    ),
+                  ),
+              ]),
               trailing: Wrap(spacing: 4, children: [
                 IconButton(
                   key: ValueKey('sm_partner_approve_${o.productId}'),

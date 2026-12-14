@@ -21,6 +21,7 @@ import 'supermarket_partners_admin_tab.dart';
 import 'supermarket_departments_admin_tab.dart';
 import 'supermarket_farmers_admin_tab.dart';
 import 'supermarket_markup_admin_tab.dart';
+import 'supermarket_price_control_admin_tab.dart';
 
 
 export 'supermarket_import_admin_tab.dart';
@@ -46,7 +47,7 @@ class SupermarketAdminScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = service ?? AdminSupermarketService();
     return DefaultTabController(
-      length: 12,
+      length: 13,
       child: Column(
         children: [
           const TabBar(
@@ -63,6 +64,8 @@ class SupermarketAdminScreen extends StatelessWidget {
               Tab(text: 'Курьерларга тўлов'),
               Tab(text: 'Ҳамкорлар'),
               Tab(text: 'AVA устамаси'),
+              // Эга 2026-12-14 (макет тасдиқланган): шубҳали арзон нархлар + нарх индекси созламалари.
+              Tab(text: 'Нарх назорати'),
               Tab(text: 'Деҳқонлар (гуруч)'),
             ],
           ),
@@ -79,6 +82,7 @@ class SupermarketAdminScreen extends StatelessWidget {
               SmCourierPayoutsAdminTab(service: s),
               SmPartnersAdminTab(service: s),
               SmMarkupAdminTab(service: s),
+              SmPriceControlAdminTab(service: s),
               SmFarmersAdminTab(service: s),
             ]),
           ),

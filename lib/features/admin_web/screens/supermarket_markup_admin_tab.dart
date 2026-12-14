@@ -114,6 +114,10 @@ const _t = <String, List<String>>{
   'sellerStatus': ['Ҳолат', 'Holat', 'Статус'],
   'sellerActive': ['Фаол', 'Faol', 'Активен'],
   'sellerSuspended': ['Тўхтатилган', "To'xtatilgan", 'Приостановлен'],
+  // Ҳамкорликни ўзи тугатган (ҳамкор ҳужжати status 'left'; эга 2026-12-14).
+  'sellerLeft': ['Чиқиб кетган', 'Chiqib ketgan', 'Вышел из партнёрства'],
+  'sellerOffer': ['Оферта', 'Oferta', 'Оферта'],
+  'sellerOfferNewer': ['(янгиси бор)', '(yangisi bor)', '(есть новая)'],
   'sellerFallback': ['гуруҳдан', 'guruhdan', 'от группы'],
   'sellerLegal': ['Мақоми', 'Maqomi', 'Правовая форма'],
   'sellerStir': ['СТИР', 'STIR', 'ИНН'],

@@ -9,7 +9,7 @@ import 'package:flutter/material.dart';
 import '../../../core/utils/formatters.dart';
 import '../services/admin_supermarket_service.dart';
 import 'supermarket_markup_admin_tab.dart' show smMarkupBpsText, smMarkupPercentToBps, smMarkupPreviewPrice;
-import 'supermarket_partner_registry_admin.dart' show kSmLegalLabels;
+import 'supermarket_partner_registry_admin.dart' show kSmLegalLabels, smOfferVersionLabel;
 
 /// Сервер `markupPct` (фоиз, сон ёки null) → бутун bps (1 % = 100); нотўғри — null.
 int? smSellerPctToBps(Object? pct) => pct is num && pct >= 0 ? (pct * 100).round() : null;
@@ -30,6 +30,14 @@ List<Map<String, dynamic>>? smSellerAffectedRows(List<Map<String, dynamic>> rows
 
 /// Экрандаги қатор калити: ҳамкор калити (телефон — `uid` — ҳеч қаерда кўрсатилмайди, фақат сақлашда юборилади).
 String _rowKey(Map<String, dynamic> s) => '${s['sellerKey'] ?? ''}';
+
+/// Сервер `status` (ҳамкор ҳужжатидаги хом қиймат: active | suspended | left) → матн калити. 'left' — «Чиқиб кетган»
+/// (аввал «Тўхтатилган» кўринарди); қолган номаълум қиймат — аввалгидек «Тўхтатилган».
+String smSellerStatusKey(Object? status) => switch ('$status') {
+      'active' => 'sellerActive',
+      'left' => 'sellerLeft',
+      _ => 'sellerSuspended',
+    };
 
 class SmMarkupSellersView extends StatefulWidget {
   const SmMarkupSellersView({
@@ -220,15 +228,19 @@ class _SmMarkupSellersViewState extends State<SmMarkupSellersView> {
   }
 
   Widget _status(Map<String, dynamic> s) {
-    final active = '${s['status']}' == 'active';
+    final key = smSellerStatusKey(s['status']);
+    final (MaterialColor c, Color fg) = switch (key) {
+      'sellerActive' => (Colors.green, Colors.green.shade800),
+      'sellerLeft' => (Colors.blueGrey, Colors.blueGrey.shade700),
+      _ => (Colors.red, Colors.red.shade700),
+    };
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
-        color: (active ? Colors.green : Colors.red).withValues(alpha: 0.1),
+        color: c.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(10),
       ),
-      child: Text(tr(active ? 'sellerActive' : 'sellerSuspended'),
-          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: active ? Colors.green.shade800 : Colors.red.shade700)),
+      child: Text(tr(key), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: fg)),
     );
   }
 
@@ -392,13 +404,21 @@ class _SellerDetailDialogState extends State<_SellerDetailDialog> {
         );
   }
 
-  Widget _kv(String k, String v, {Key? key}) => Padding(
+  Widget _kv(String k, String v, {Key? key, Color? color}) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 3),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           SizedBox(width: 150, child: Text(k, style: const TextStyle(color: Colors.black54))),
-          Expanded(child: Text(v, key: key, style: const TextStyle(fontWeight: FontWeight.w600))),
+          Expanded(child: Text(v, key: key, style: TextStyle(fontWeight: FontWeight.w600, color: color))),
         ]),
       );
+
+  /// «v2» / «v1 (янгиси бор)» — фақат adminGetSmSeller жавобида (рўйхатда йўқ); юкланмоқда — [pending].
+  String _offerText(Map<String, dynamic> s, String pending) {
+    if (_full == null) return pending;
+    final v = smOfferVersionLabel(s['offerAcceptedVersion']);
+    if (v.isEmpty) return '—';
+    return s['newerOfferAvailable'] == true ? '$v ${widget.tr('sellerOfferNewer')}' : v;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -418,7 +438,9 @@ class _SellerDetailDialogState extends State<_SellerDetailDialog> {
           _kv(tr('sellerPhone'), '${s['phone'] ?? ''}'.isEmpty ? pending : '${s['phone']}', key: const ValueKey('smmk_seller_phone')),
           _kv(tr('sellerStir'), '${s['stir'] ?? ''}'.isEmpty ? pending : '${s['stir']}', key: const ValueKey('smmk_seller_stir')),
           _kv(tr('sellerCounts'), '${(s['productsCount'] as num?)?.toInt() ?? 0} / ${(s['ordersCount'] as num?)?.toInt() ?? 0}'),
-          _kv(tr('sellerStatus'), tr('${s['status']}' == 'active' ? 'sellerActive' : 'sellerSuspended')),
+          _kv(tr('sellerStatus'), tr(smSellerStatusKey(s['status'])), key: const ValueKey('smmk_seller_status')),
+          _kv(tr('sellerOffer'), _offerText(s, pending),
+              key: const ValueKey('smmk_seller_offer'), color: s['newerOfferAvailable'] == true ? Colors.orange.shade900 : null),
           if (_failed) Text(tr('loadFail'), style: const TextStyle(color: Colors.red, fontSize: 12)),
           const SizedBox(height: 12),
           Row(children: [

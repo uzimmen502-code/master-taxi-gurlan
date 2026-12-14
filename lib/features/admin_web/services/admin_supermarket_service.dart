@@ -341,8 +341,13 @@ class SmOfferDraft {
 }
 
 class AdminSupermarketException implements Exception {
-  const AdminSupermarketException(this.message);
+  const AdminSupermarketException(this.message, {this.details});
   final String message;
+
+  /// Сервер `HttpsError.details` (`code`, `field`, `unknown`…) — тузилмали хато керак экранлар учун (масалан
+  /// «Нарх назорати» созламаси майдони); йўқ — null. Матн ([message]) ўзгармайди.
+  final Map<String, dynamic>? details;
+
   @override
   String toString() => message;
 }
@@ -656,7 +661,8 @@ class AdminSupermarketService {
 
   // ── «AVA ҳамкори» (эга 2026-12-03): ҳамкорлар реестри, тўхтатиш, воситачилик ҳақи ставкалари ──
 
-  /// `{partners:[…], counts:{total, active, suspended, offer_update}}`.
+  /// `{partners:[…], counts:{total, active, suspended, offer_update, left}}` — сервер барча ҳамкорларни бир сўровда
+  /// қайтаради (саҳифасиз, `limit(1000)`); ҳар ҳамкорда `offerAcceptedVersion`, `newerOfferAvailable`.
   Future<Map<String, dynamic>> listSmPartners() => _callData('adminListSmPartners', const {});
 
   /// status: active | suspended (тўхтатишда сабаб ≥ 3 белги — сервер текширади).
@@ -708,6 +714,38 @@ class AdminSupermarketService {
   Future<Map<String, dynamic>> setSmServiceRegions(int expectedVersion, Map<String, String> overrides) =>
       _callData('adminSetSmServiceRegions', {'expectedVersion': expectedVersion, 'overrides': overrides});
 
+  // ── «Нарх назорати» (эга 2026-12-14; сервер sm_price_index.js — белгилар ҳар кеча 02:50) ──
+
+  /// Шубҳали арзон нархлар: [view] 'open' | 'reviewed' | 'closed' (охирги 30 кун), [limit] 1..100 →
+  /// {view, counts{open, reviewed, closed}, flags[…]}. Ўқиш ва ҳисоб — серверда; экран фақат кўрсатади.
+  Future<Map<String, dynamic>> listSmPriceFlags({required String view, int limit = 100}) =>
+      _callData('adminListSmPriceFlags', {'view': view, 'limit': limit});
+
+  /// Админ қарори: [decision] 'ok' (нарх тўғри) | 'hide' (таклифни яшириш — фақат ҳамкор таклифи) → {changed, status}.
+  /// Хатолар: FLAG_NOT_ACTIVE, NOT_PARTNER_OFFER, INVALID_REQUEST.
+  Future<Map<String, dynamic>> reviewSmPriceFlag(String productId, String decision) =>
+      _callData('adminReviewSmPriceFlag', {'productId': productId, 'decision': decision});
+
+  /// {settings{enabled, outlierPct, lowDataBelow, historyDays, minSellers, varietyMinOffers, excludeGroupIds}, problems,
+  /// defaults, raw}.
+  Future<Map<String, dynamic>> getSmPriceIndexSettings() => _callData('adminGetSmPriceIndexSettings', const {});
+
+  /// Фақат ўзгарган калитлар → {changed, settings}. Хато INVALID_SETTINGS — details {field, unknown?}.
+  Future<Map<String, dynamic>> setSmPriceIndexSettings(Map<String, dynamic> settings) =>
+      _callData('adminSetSmPriceIndexSettings', {'settings': settings});
+
+  /// Вилоят номлари (uz_Cyrl) — [loadDistrictOptions] билан бир манба (`geo_regions`, [ServiceConfigRepository]).
+  /// Хато — бўш (экран вилоят id'сини кўрсатади).
+  Future<Map<String, String>> loadRegionNames() async {
+    try {
+      final regions = await ServiceConfigRepository(db: _db).fetchRegions(activeOnly: false);
+      return {for (final r in regions) r.id: r.nameFor('uz_Cyrl')};
+    } catch (e) {
+      debugPrint('[SmAdmin] SM_REGION_NAMES_FAILED: $e');
+      return const {};
+    }
+  }
+
   Future<void> _call(String name, Map<String, dynamic> data) => _callData(name, data);
 
   Future<Map<String, dynamic>> _callData(String name, Map<String, dynamic> data, {Duration? timeout}) async {
@@ -717,7 +755,8 @@ class AdminSupermarketService {
           .call<Object?>(data);
       return r.data is Map ? Map<String, dynamic>.from(r.data as Map) : const {};
     } on FirebaseFunctionsException catch (e) {
-      throw AdminSupermarketException(smAdminErrorText(name, e.code, e.details));
+      final d = e.details;
+      throw AdminSupermarketException(smAdminErrorText(name, e.code, d), details: d is Map ? Map<String, dynamic>.from(d) : null);
     }
   }
 }
@@ -860,7 +899,16 @@ List<String> smShortageAdminProblems({required num orderedQty, required num? ava
 
 /// Модерация навбатидаги ҳамкор таклифи (эга 2026-11-28). Сотувчи телефони ЙЎҚ (калит; сотувчи — private/partner).
 class SmPartnerQueueItem {
-  const SmPartnerQueueItem({required this.productId, required this.name, required this.price, required this.groupId, required this.partnerKey, this.imageUrl = '', this.stock});
+  const SmPartnerQueueItem({
+    required this.productId,
+    required this.name,
+    required this.price,
+    required this.groupId,
+    required this.partnerKey,
+    this.imageUrl = '',
+    this.stock,
+    this.priceHold = false,
+  });
   final String productId;
   final String name;
   final int price;
@@ -868,6 +916,10 @@ class SmPartnerQueueItem {
   final String partnerKey;
   final String imageUrl;
   final num? stock;
+
+  /// «Нарх назорати»да админ «Таклифни яшириш» қилган (эга 2026-12-14): таклиф ҳужжатидаги `smPriceHold == true`.
+  /// Майдон сервер (adminReviewSmPriceFlag 'hide') ёзади — йўқ/бошқа тур — false.
+  final bool priceHold;
 
   factory SmPartnerQueueItem.fromMap(String id, Map<String, dynamic> d) => SmPartnerQueueItem(
         productId: id,
@@ -877,5 +929,6 @@ class SmPartnerQueueItem {
         partnerKey: '${d['smPartnerKey'] ?? ''}',
         imageUrl: '${d['imageUrl'] ?? ''}',
         stock: d['stock'] is num ? d['stock'] as num : null,
+        priceHold: d['smPriceHold'] == true,
       );
 }

@@ -181,7 +181,7 @@ https://claude.ai/artifact/6VkgehqngDBA2JRFd1Cj5P
 
 ## Нарх воситалари — 1-босқич амалга оширилди (2026-12-13)
 
-**Сервер** (шох `feat/sm-price-index-srv`, асос `feat/sm-simplify-srv`; 2026-12-14 дан origin'да, `58564ba2`;
+**Сервер** (шох `feat/sm-price-index-srv`, асос `feat/sm-simplify-srv`; 2026-12-14 дан origin'да, `2b027fa0`;
 сессия шохида `sm_price_index_srv.patch`, `git am` билан қўлланади). **Production'да ҲАЛИ ЙЎҚ** — пастда «Deploy».
 
 - `smPriceIndexNightly` (`functions/sm_price_index.js`) — ҳар кеча 02:50 (Тошкент), `maxInstances: 1`, 300 с.
@@ -260,8 +260,8 @@ https://claude.ai/artifact/6VkgehqngDBA2JRFd1Cj5P
 - туман даражаси.
 
 **Deploy тартиби** (production'да ҲАЛИ ЙЎҚ; 2026-12-14 да янгиланди — охирги бўлим):
-1. Firestore rules — алоҳида командада. Аввал `claude/compassionate-johnson-4epoq7` шохи билан бирлаштирилади ва
-   фақат янги `functions/tools/deploy-firestore-rules.js` орқали deploy қилинади.
+1. Firestore rules — алоҳида командада. Шох `claude/compassionate-johnson-4epoq7` билан бирлаштирилган
+   (`2b027fa0`); rules фақат янги `functions/tools/deploy-firestore-rules.js` орқали deploy қилинади.
 2. `smPriceIndexNightly` — ном бўйича.
 3. Биринчи ҳисоб — тунда ёки қўлда.
 4. Илова build.
@@ -796,13 +796,30 @@ Production'да ҲАЛИ ЙЎҚ.
 - Rules бир бутун ruleset сифатида алмашади. Иккинчи шох аввал deploy бўлган бўлса, биринчисини унсиз deploy қилиш
   унинг ўзгаришини production'дан олиб ташлайди. Янги скрипт буни насл текшируви билан тўсади (INFERRED — скрипт
   изоҳи ва commit хабаридан).
-- Бизнинг шохдаги эски `deploy-firestore-rules.js` ишлатилмасин (CONFIRMED, коддан). У хом `firestore.rules`ни
-  (320 773 байт, 256 KB'дан катта) build'сиз юборади ва release'ни дарров алмаштиради.
+- Эски `deploy-firestore-rules.js` (бирлаштиришгача бизнинг шохда эди) ишлатилмасин (CONFIRMED, коддан). У хом
+  `firestore.rules`ни (320 773 байт, 256 KB'дан катта) build'сиз юборади ва release'ни дарров алмаштиради.
 - Янгиланган тартиб:
-  1. иккала шох битта шохда бирлаштирилади (юқоридаги ечим билан) ва тўлиқ rules тўплами ўтказилади;
+  1. иккала шох битта шохда бирлаштирилади (юқоридаги ечим билан) ва тўлиқ rules тўплами ўтказилади — **бажарилди**,
+     пастда;
   2. rules — янги скрипт билан, алоҳида командада: аввал dry-run, кейин `--apply --expect-live-sha <жонли sha>`;
   3. `smPriceIndexNightly` — ном бўйича, пинланган worktree'дан;
   4. биринчи ҳисоб;
   5. илова build.
-- Бирлаштириш commit'и қилинмади. Параллел шох бошқа сессияники, уни қайси шохда бирлаштириш эга қарори. Жонли
-  ruleset қайси версия экани — UNKNOWN (production'га ўқиш ҳуқуқи йўқ).
+- Жонли ruleset қайси версия экани — UNKNOWN (production'га ўқиш ҳуқуқи йўқ). Асос (`32b8c6da`) rules'ида
+  `settings/assistant` ни ҳар ким (тизимга кирмаган ҳам) ўқий олади. Production шу наслда бўлса, ҳужжат ҳозир очиқ
+  (INFERRED). Шунинг учун rules деплойини кечиктирмаслик тавсия қилинади.
+
+**Бирлаштирилди (эга рухсати, 2026-12-14).** `claude/compassionate-johnson-4epoq7` (`2ac512ee`)
+`feat/sm-price-index-srv` га merge қилинди: `2b027fa0`, push қилинган. GitHub'даги дарахт (`a03f4627`) маҳаллий
+нусха билан бир хил; параллел шох тўлиқ ичида.
+- Тўқнашув юқоридаги ечим билан ҳал қилинди. Дарахт параллел шохдан фақат нарх индексининг 7 файли билан фарқ
+  қилади.
+- Тестлар (бирлаштирилган дарахт):
+  - build `--check` 166 059 байт, build тестлари 9/9;
+  - `deploy_firestore_rules` 20/20 (сохта API/git, тармоқсиз);
+  - `sm_price_index_pure` 32/32, `function_caps` 14/14, `supermarket_pure` 27/27;
+  - тўлиқ rules тўплами (96 файл) ва `sm_price_index_cf` — 97/97 файл (06:38–06:43 UTC);
+  - `sm_price_index_cf` алоҳида — 22/22.
+- Push GitHub'да job, check ёки deployment бошламади (Settlement CI run `49229405288` — 0 job).
+- `sm_price_index_srv.patch` фақат 9 та асосий commit'ни (бирлаштиришдан олдинги ҳолат) сақлайди. Асосий манба —
+  origin'даги шох.

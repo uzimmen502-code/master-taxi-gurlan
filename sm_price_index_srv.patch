@@ -1,7 +1,7 @@
 From 569eaf04e8975fd5e0d93b976356dd7e318f9552 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Sun, 13 Dec 2026 23:14:21 +0000
-Subject: [PATCH 1/4] =?UTF-8?q?feat(sm):=20=C2=AB=D0=9D=D0=B0=D1=80=D1=85?=
+Subject: [PATCH 1/5] =?UTF-8?q?feat(sm):=20=C2=AB=D0=9D=D0=B0=D1=80=D1=85?=
  =?UTF-8?q?=20=D0=B2=D0=BE=D1=81=D0=B8=D1=82=D0=B0=D0=BB=D0=B0=D1=80=D0=B8?=
  =?UTF-8?q?=C2=BB=201-=D0=B1=D0=BE=D1=81=D2=9B=D0=B8=D1=87=20=D1=81=D0=B5?=
  =?UTF-8?q?=D1=80=D0=B2=D0=B5=D1=80=20=E2=80=94=20=D0=BA=D1=83=D0=BD=D0=BB?=
@@ -1051,7 +1051,7 @@ index 00000000..6cd7afbc
 From 3781cf30da4dc810196c7ab4983cf1454c162c9a Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Sun, 13 Dec 2026 23:24:40 +0000
-Subject: [PATCH 2/4] =?UTF-8?q?fix(sm-price-index):=20packQty=20=D1=84?=
+Subject: [PATCH 2/5] =?UTF-8?q?fix(sm-price-index):=20packQty=20=D1=84?=
  =?UTF-8?q?=D0=B0=D2=9B=D0=B0=D1=82=20=D1=81=D0=BE=D0=BD=20=E2=80=94=20?=
  =?UTF-8?q?=D0=B8=D0=BB=D0=BE=D0=B2=D0=B0=20=D0=B2=D0=B0=20=D1=81=D0=B5?=
  =?UTF-8?q?=D1=80=D0=B2=D0=B5=D1=80=20=D1=82=D0=B5=D0=BA=D1=88=D0=B8=D1=80?=
@@ -1121,7 +1121,7 @@ index f3100c3d..80f7af83 100644
 From f2297120c79282c32b8d80b2f411860465664c44 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 14 Dec 2026 01:03:33 +0000
-Subject: [PATCH 3/4] =?UTF-8?q?fix(sm-price-index):=20=D1=82=D0=B5=D0=BA?=
+Subject: [PATCH 3/5] =?UTF-8?q?fix(sm-price-index):=20=D1=82=D0=B5=D0=BA?=
  =?UTF-8?q?=D1=88=D0=B8=D1=80=D1=83=D0=B2=20=D1=82=D1=83=D0=B7=D0=B0=D1=82?=
  =?UTF-8?q?=D0=B8=D1=88=D0=BB=D0=B0=D1=80=D0=B8=20=E2=80=94=20=D0=B1=D1=83?=
  =?UTF-8?q?=D1=8E=D1=80=D1=82=D0=BC=D0=B0=20=D2=9B=D0=B8=D0=BB=D0=B8=D0=B1?=
@@ -1754,7 +1754,7 @@ index 80f7af83..6917c5f9 100644
 From f7dbb5e9c8d10fcede9c0dd53266d048ccd0fc3b Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 14 Dec 2026 02:21:45 +0000
-Subject: [PATCH 4/4] =?UTF-8?q?fix(sm-price-index):=20=D0=B8=D0=BA=D0=BA?=
+Subject: [PATCH 4/5] =?UTF-8?q?fix(sm-price-index):=20=D0=B8=D0=BA=D0=BA?=
  =?UTF-8?q?=D0=B8=D0=BD=D1=87=D0=B8=20=D1=82=D0=B5=D0=BA=D1=88=D0=B8=D1=80?=
  =?UTF-8?q?=D1=83=D0=B2=20=E2=80=94=20=D1=91=D0=BB=D2=93=D0=B8=D0=B7=20?=
  =?UTF-8?q?=D0=B1=D0=B5=D0=BB=D0=B3=D0=B8=D0=BB=D0=B8=20=D1=82=D0=B0=D0=BA?=
@@ -2244,6 +2244,310 @@ index 6917c5f9..5a9e4fba 100644
    assert.strictEqual(X.ruleKeyOf(X.configOf({ outlierPct: 30 })), `${X.INDEX_RULES}:30`);
 -  assert.ok(Number.isInteger(X.INDEX_RULES) && X.INDEX_RULES >= 2);
 +  assert.ok(Number.isInteger(X.INDEX_RULES) && X.INDEX_RULES >= 3); // 3 — SRV-HELD-1, SRV-FARMER-1 (2026-12-14)
+   assert.strictEqual(X.APP_CATALOG_LIMIT, 2000);
+ });
+ 
+-- 
+2.43.0
+
+
+From b37f5307c84a46a1b6c927a60b095b633379ca3e Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 14 Dec 2026 03:19:11 +0000
+Subject: [PATCH 5/5] =?UTF-8?q?fix(sm-price-index):=20=D1=83=D1=87=D0=B8?=
+ =?UTF-8?q?=D0=BD=D1=87=D0=B8=20=D1=82=D0=B5=D0=BA=D1=88=D0=B8=D1=80=D1=83?=
+ =?UTF-8?q?=D0=B2=20=E2=80=94=20=D0=B1=D0=B5=D0=BB=D0=B3=D0=B8=D0=BB=D0=B8?=
+ =?UTF-8?q?=D0=BB=D0=B0=D1=80=20=D1=8F=D1=87=D0=B5=D0=B9=D0=BA=D0=B0=D1=81?=
+ =?UTF-8?q?=D0=B8=20=D0=BA=D1=9E=D0=B7=D2=93=D0=B0=D0=BB=D0=BC=D0=B0=D1=81?=
+ =?UTF-8?q?=20=D0=BD=D1=83=D2=9B=D1=82=D0=B0=20(SRV-HELD-2),=20=D1=8F?=
+ =?UTF-8?q?=D1=87=D0=B5=D0=B9=D0=BA=D0=B0=20=D0=BC=D0=BE=D1=81=D0=BB=D0=B8?=
+ =?UTF-8?q?=D0=B3=D0=B8=20=D1=82=D0=B5=D1=81=D1=82=D0=BB=D0=B0=D1=80=D0=B8?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+SRV-HELD-2 (CONFIRMED, ўрта): f7dbb5e9 да белгилилар ячейкасида асосига кўра нормал таклиф ёлғиз қайтарилиб, белгиси
+ёпиларди; шу кунги қайта ишда (ёки эртасига) у «белгисиз» бўлиб, нархи ўзгармаган қолганлари жорий медиана билан
+қайта баҳоланарди — қатор ва белгилар нарх ўзгармасдан ўзгарарди (сохта «▼», 21-банд бузилиши). Энди: белгили
+таклифлардан бири ўз асосига кўра нормал бўлса — бутун ячейка жорий медиана билан баҳоланади (одатдаги қоида);
+бирортаси ҳам бўлмаса — ҳаммаси ушланади. Биринчи иш кейингисининг натижасини беради.
+SRV-TEST-2 (CONFIRMED, паст): асос бошқа вилоят ёки гуруҳ ячейкасидан бўлса ушланиши тестда йўқ эди — I9 га қўшилди.
+INDEX_RULES 4 (кирадиган таклифлар тўплами ўзгарди; production'да индекс йўқ).
+
+Тестлар: соф 32/32 (I9 янгиланди, I10 — икки сценарий, I11 — 500 тасодифий ячейка, қатъий seed); эмулятор
+sm_price_index_cf 18/18 (F18 — шу кун қайта иш ва эртанги кун); эски кодда I9, I10, I11, K1 ва F18 йиқилади.
+Мутациялар 8/8 ушланди. sm_price_index_rules 6/6, function_caps 14/14, supermarket_pure 27/27,
+sm_farmer_direct_pure 38/38, sm_farmer_direct_cf 16/16.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01V2URzZiS8axF3zWvHrNqZR
+---
+ functions/sm_price_index.js                |  43 +++++----
+ functions/test/sm_price_index_cf.test.js   |  24 +++++
+ functions/test/sm_price_index_pure.test.js | 106 +++++++++++++++++++--
+ 3 files changed, 149 insertions(+), 24 deletions(-)
+
+diff --git a/functions/sm_price_index.js b/functions/sm_price_index.js
+index 70acd1f5..0c1c385c 100644
+--- a/functions/sm_price_index.js
++++ b/functions/sm_price_index.js
+@@ -29,9 +29,11 @@
+  * Бутун арифметика: p × 200 < M2 × (100 − pct), бу ерда M2 = 2 × медиана (жуфт сонда икки ўртанинг йиғиндиси).
+  * Белгиси очиқ (`active`) таклиф ячейкасида белгисиз таклиф бўлса — жорий медианага солиштирилади. Якка ёки фақат
+  * белгилилар бўлса жорий медиана ўзи (солиштириш йўқ, server-index-1) — ҳар бири белги қўйилган кечадаги медианага
+- * (белги ҳужжатидаги medianX2, шу ячейка: вилоят, гуруҳ, бирлик тенг бўлса) солиштирилади: чегарадан ичида — нарх
+- * тузатилган, индексга киради (SRV-HELD-1); йўқ ёки асоси бошқа ячейка — индексга кирмайди, белги очиқ қолади. Белги
+- * ёпилади: баҳоланиб нормал чиқса (`clearReason: 'normal'`) ёки таклиф ўчирилса (`'gone'`); сотувдан вақтинча чиқса — йўқ.
++ * (белги ҳужжатидаги medianX2, шу ячейка: вилоят, гуруҳ, бирлик тенг бўлса) солиштирилади. Бирортаси чегарадан ичида
++ * бўлса (нарх тузатилган, SRV-HELD-1) — жорий медианага ишонса бўлади: бутун ячейка одатдагидек жорий медиана билан
++ * баҳоланади (SRV-HELD-2: бир қоида — шу кун қайта ишласа ёки эртасига нарх ўзгармаса натижа бир хил). Бирортаси ҳам
++ * бўлмаса ёки асоси бошқа ячейка — индексга кирмайди, белги очиқ қолади. Белги ёпилади: баҳоланиб нормал чиқса
++ * (`clearReason: 'normal'`) ёки таклиф ўчирилса (`'gone'`); сотувдан вақтинча чиқса — йўқ.
+  *
+  * Ҳисоб қоидаси калити (`rule` = INDEX_RULES:outlierPct) кунлик нусхага ёзилади; p1/p7 фақат шу калит тенг кундан
+  * олинади — созлама ёки код қоидаси ўзгарса, нарх ўзгармасдан сохта «арзонлашди» чиқмайди (9-банд ўхшаши).
+@@ -65,9 +67,10 @@ const SCHEMA = 1;
+  * Индексга кириш қоидалари версияси: қайси таклиф киришини ўзгартирадиган ҳар код ўзгаришида ОШИРИЛАДИ (тарих
+  * солиштирмаси шу билан — ruleKeyOf). 1 — дастлабки (2026-12-13); 2 — буюртма қилиб бўладиган қолдиқ, деҳқон
+  * режими, очиқ белгили таклиф (текширув 2026-12-14); 3 — ёлғиз белгили таклиф белги кечасидаги медианага, деҳқон
+- * шартномаси жонли (иккинчи текширув 2026-12-14).
++ * шартномаси жонли (иккинчи текширув 2026-12-14); 4 — белгилилар ячейкаси: бири ўз асосига кўра нормал бўлса бутун
++ * ячейка жорий медиана билан (кўзғалмас нуқта, SRV-HELD-2; учинчи текширув 2026-12-14).
+  */
+-const INDEX_RULES = 3;
++const INDEX_RULES = 4;
+ /** Илова каталоги сўрови чегараси (supermarket_repository.dart `limit(2000)`): ошса илова баъзи гуруҳларни кўрмайди — лог. */
+ const APP_CATALOG_LIMIT = 2000;
+ /** Кунлик жадвал (Тошкент): 02:50 — бошқа тунги ишлар (00:10, 03:30, 04:20, 04:40) билан устма-уст тушмайди. PROPOSED. */
+@@ -211,6 +214,15 @@ function farmerClosedFor(d, fs, contracted) {
+   return !!d.smPartnerKey && farmerDirect.isFarmerGroup(fs, d.smGroupId) && contracted.has(d.smPartnerKey);
+ }
+ 
++/**
++ * Белгили таклиф ўз асосига кўра нормалми (SRV-HELD-1): асос (белги ҳужжатидаги medianX2 — белги қўйилган кечадаги
++ * медиана) ШУ ячейкадан бўлса (вилоят, гуруҳ, бирлик тенг; таклиф кўчирилган бўлса — эски ячейка медианаси асос эмас) ва
++ * нарх жорий outlierPct бўйича шубҳали бўлмаса. Асос йўқ ёки бузуқ — `false` (аввалги қарор, белги очиқ).
++ */
++function heldRefOk(ref, r, g, u, p, pct) {
++  return !!ref && ref.r === r && ref.g === g && ref.u === u && !isOutlier(p, ref.mX2, pct);
++}
++
+ /** Тарих солиштирмаси калити: қоидалар версияси + outlierPct (бошқа қоида билан ҳисобланган кун билан солиштирилмайди). */
+ const ruleKeyOf = (cfg) => `${INDEX_RULES}:${cfg.outlierPct}`;
+ 
+@@ -259,7 +271,13 @@ function buildIndex({ offers, groupUnits, cfg, held = new Set(), heldRefs = new
+     const [r, g, u] = key.split('\u0000');
+     const list = cells.get(key);
+     const kept = [];
+-    if (list.some((x) => !held.has(x.id))) {
++    // Жорий медиана ишончли — ячейкада белгисиз таклиф бор, ёки белгили таклифлардан бири белги қўйилган кечадаги
++    // медианага нисбатан нормал (нархи тузатилган, SRV-HELD-1): БУТУН ячейка жорий медиана билан баҳоланади. Фақат
++    // белгилилар ва бирортаси ҳам ўз асосига кўра нормал эмас — ҳеч ким баҳоланмайди (якка хато нарх ўз медианаси
++    // билан «нормал» чиқмасин, server-index-1). Битта қоида — кўзғалмас нуқта (SRV-HELD-2; 21-банд): баҳоланган
++    // ячейкада медианадан арзон бўлмаган таклиф доим бор (у нормал, белгиси ёпилади), демак кейинги ишда ҳам ячейка
++    // ишончли ва ўша рўйхат ўша медиана билан баҳоланади — шу кун қайта ишласа ёки эртасига нарх ўзгармаса, натижа бир хил.
++    if (list.some((x) => !held.has(x.id) || heldRefOk(heldRefs.get(x.id), r, g, u, x.p, cfg.outlierPct))) {
+       for (const x of list) judged.add(x.id);
+       const mX2 = medianX2(list.map((x) => x.p).sort((a, b) => a - b));
+       for (const x of list) {
+@@ -272,18 +290,7 @@ function buildIndex({ offers, groupUnits, cfg, held = new Set(), heldRefs = new
+         }
+       }
+     } else {
+-      // Ячейкада фақат белгилилар: жорий медиана — ўзи (якка хато нарх «нормал» чиқарди, server-index-1). Ҳар бири белги
+-      // кечасидаги медианага солиштирилади (шу ячейка бўлса; жорий outlierPct): чегарадан ичида — нарх тузатилган,
+-      // индексга киради, judged (белги 'normal' билан ёпилади, SRV-HELD-1); йўқ ёки асоси бошқа ячейка — ушланади.
+-      for (const x of list) {
+-        const ref = heldRefs.get(x.id);
+-        if (ref && ref.r === r && ref.g === g && ref.u === u && !isOutlier(x.p, ref.mX2, cfg.outlierPct)) {
+-          judged.add(x.id);
+-          kept.push(x);
+-        } else {
+-          stats.held += 1;
+-        }
+-      }
++      stats.held += list.length;
+     }
+     if (!kept.length) continue;
+     // v '' — барча навлар; кейин ҳар нав алоҳида (навсиз таклиф фақат умумий қаторда).
+diff --git a/functions/test/sm_price_index_cf.test.js b/functions/test/sm_price_index_cf.test.js
+index ca0cacf9..18ce788b 100644
+--- a/functions/test/sm_price_index_cf.test.js
++++ b/functions/test/sm_price_index_cf.test.js
+@@ -361,6 +361,30 @@ async function main() {
+     assert.deepStrictEqual((await get('sm_price_index/xorazm')).rows, [{ g: 'rice', v: '', u: 'kg', p: 13500, n: 2, id: 'fine' }]);
+   });
+ 
++  await check('F18 белгилилар ячейкаси: шу кун қайта ишга тушса натижа айнан бир хил, эртасига нарх ўзгармаса сохта «▼» йўқ (SRV-HELD-2)', async () => {
++    // Регрессия (SRV-HELD-2, 2026-12-14): f7dbb5e9 да 2-кун 1-ишда қатор {a 6000, n 1} эди, a нинг белгиси ёпиларди;
++    // 2-ишда (ўша кун, нарх ўзгармаган) a «белгисиз» бўлиб, b жорий медиана билан қайта баҳоланар — қатор {b 4000, n 2},
++    // b белгиси ёпиларди; эртасига эса сохта «▼33 %» (p1 6000). Энди биринчи ишдаёқ кейингиси берадиган натижа.
++    await fresh({ a: { price: 4000 }, b: { price: 4000 }, c: { price: 10000 }, d: { price: 10000 }, e: { price: 10000 } });
++    await X.runPriceIndex(db, admin, { nowMs: at(D1), log });
++    for (const id of ['a', 'b']) {
++      const f = await get(`sm_price_flags/${id}`);
++      assert.deepStrictEqual([f.active, f.medianX2], [true, 20000], id);
++    }
++    await Promise.all(['c', 'd', 'e'].map((id) => db.doc(`platform_products/${id}`).update({ smStatus: 'out_of_stock' })));
++    await db.doc('platform_products/a').update({ price: 6000 });
++    const paths = ['sm_price_index/xorazm', 'sm_price_index_groups/rice', `sm_price_index/xorazm/days/${D2}`, 'sm_price_flags/a', 'sm_price_flags/b'];
++    const snapshot = async () => (await Promise.all(paths.map(get))).map(strip);
++    await X.runPriceIndex(db, admin, { nowMs: at(D2), log });
++    const first = await snapshot();
++    assert.deepStrictEqual(first[0].rows, [{ g: 'rice', v: '', u: 'kg', p: 4000, n: 2, id: 'b', p1: 10000 }]);
++    for (const f of first.slice(3)) assert.deepStrictEqual([f.active, f.clearedDay, f.clearReason], [false, D2, 'normal']);
++    await X.runPriceIndex(db, admin, { nowMs: at(D2) + 3600000, log });
++    assert.deepStrictEqual(await snapshot(), first);
++    await X.runPriceIndex(db, admin, { nowMs: at(D3), log });
++    assert.deepStrictEqual((await get('sm_price_index/xorazm')).rows, [{ g: 'rice', v: '', u: 'kg', p: 4000, n: 2, id: 'b', p1: 4000 }]);
++  });
++
+   const ok = results.filter(Boolean).length;
+   console.log(`\n${ok} passed, ${results.length - ok} failed`);
+   process.exit(ok === results.length ? 0 : 1);
+diff --git a/functions/test/sm_price_index_pure.test.js b/functions/test/sm_price_index_pure.test.js
+index 5a9e4fba..b4e25ba2 100644
+--- a/functions/test/sm_price_index_pure.test.js
++++ b/functions/test/sm_price_index_pure.test.js
+@@ -345,9 +345,12 @@ check('I8 белгиси очиқ (held) таклиф — ячейкада бе
+ check('I9 белгили таклиф ёлғиз қолса — белги қўйилган кечадаги медианага солиштирилади: нархи тузатилса индексга қайтади', () => {
+   // Регрессия (SRV-HELD-1, 2026-12-14): аввал ячейкада фақат белгилилар бўлса ҳеч ким баҳоланмасди — нархи тузатилган
+   // таклиф ҳам индексга қайтмас, белгиси ёпилмасди (sm_price_flags'ни бошқа ҳеч ким ёзмайди).
+-  const held = new Set(['typo', 'typo2', 'moved', 'noref']);
++  const held = new Set(['typo', 'typo2', 'moved', 'noref', 'otherRegion', 'otherGroup']);
+   const ref = (x = {}) => ({ r: 'xorazm', g: 'rice', u: 'kg', mX2: 32000, ...x }); // медиана 16000
+-  const heldRefs = new Map([['typo', ref()], ['typo2', ref()], ['moved', ref({ u: 'piece' })]]);
++  const heldRefs = new Map([
++    ['typo', ref()], ['typo2', ref()], ['moved', ref({ u: 'piece' })],
++    ['otherRegion', ref({ r: 'fargona' })], ['otherGroup', ref({ g: 'onion' })],
++  ]);
+   const run = (offers, cfg = CFG) => X.buildIndex({ offers, groupUnits: UNITS, cfg, held, heldRefs });
+   // Тузатилган нарх: 16200 ≥ 8000 — индексга киради, judged (runPriceIndex белгини 'normal' билан ёпади).
+   const fixed = run([offer('typo', { price: 16200 })]);
+@@ -363,16 +366,27 @@ check('I9 белгили таклиф ёлғиз қолса — белги қў
+   assert.deepStrictEqual([...still.judged], []);
+   assert.deepStrictEqual(still.flags, []);
+   assert.strictEqual(still.stats.held, 1);
+-  // Иккита белгили: тузатилгани киради, хатоси ушланади (бир-бирига солиштирилмайди).
++  // Иккита белгили, бири ўз асосига кўра нормал (нархи тузатилган) — жорий медианага ишонса бўлади: БУТУН ячейка одатдаги
++  // қоида билан баҳоланади (SRV-HELD-2, кўзғалмас нуқта — I10): (1100, 16200) → 8650 → 1100 < 4325 — шубҳали (белги
++  // очиқ қолади, асоси бугунги медиана); 16200 — индексда.
+   const two = run([offer('typo', { price: 16200 }), offer('typo2', { price: 1100 })]);
+   assert.deepStrictEqual(two.regions.xorazm, [{ g: 'rice', v: '', u: 'kg', p: 16200, n: 1, id: 'typo' }]);
+-  assert.deepStrictEqual([...two.judged], ['typo']);
+-  assert.strictEqual(two.stats.held, 1);
++  assert.deepStrictEqual([...two.judged].sort(), ['typo', 'typo2']);
++  assert.deepStrictEqual(two.flags.map((f) => [f.productId, f.medianX2]), [['typo2', 17300]]);
++  assert.strictEqual(two.stats.held, 0);
+   // Асос бошқа ячейкадан (бирлик ўзгарган) ёки асос йўқ — солиштириб бўлмайди: аввалги қарор (ушланади).
+   const other = run([offer('moved', { price: 16200 }), offer('noref', { price: 16300 })]);
+   assert.strictEqual(other.regions.xorazm, undefined);
+   assert.deepStrictEqual([...other.judged], []);
+   assert.strictEqual(other.stats.held, 2);
++  // Асос бошқа вилоят ёки бошқа гуруҳ ячейкасидан (таклиф кўчирилган; SRV-TEST-2) — ҳам ушланади: эски ячейка
++  // медианаси бу ячейка учун асос эмас. Ҳар бири алоҳида: вилоят ёки гуруҳ текшируви тушиб қолса — йиқилади.
++  for (const id of ['otherRegion', 'otherGroup']) {
++    const moved = run([offer(id, { price: 16200 })]);
++    assert.strictEqual(moved.regions.xorazm, undefined, id);
++    assert.deepStrictEqual([...moved.judged], [], id);
++    assert.strictEqual(moved.stats.held, 1, id);
++  }
+   // Чегара — жорий созламадан (30 %: 11200 дан арзон — шубҳали).
+   const cfg30 = X.configOf({ outlierPct: 30 });
+   assert.deepStrictEqual([...run([offer('typo', { price: 11200 })], cfg30).judged], ['typo']);
+@@ -382,6 +396,85 @@ check('I9 белгили таклиф ёлғиз қолса — белги қў
+   assert.deepStrictEqual(peer.flags.map((f) => [f.productId, f.medianX2]), [['typo', 17000]]);
+ });
+ 
++check('I10 белгилилар ячейкаси — кўзғалмас нуқта: биринчи ишга тушиш натижаси кейингиларида ўзгармайди (SRV-HELD-2)', () => {
++  // Регрессия (SRV-HELD-2, 2026-12-14): f7dbb5e9 да тузатилган A белги асоси бўйича қайтарилиб, белгиси ёпиларди; шу
++  // кунги қайта ишга тушишда (ёки эртасига) A «белгисиз» бўлиб, нархи ўзгармаган B жорий медиана билан қайта баҳоланар
++  // ва қатор/белги ўзгарарди — нарх ўзгармасдан сохта «▼» (21-банд: қайта ишлаш бир хил натижа). runPriceIndex белги
++  // ҳаёти: flags — очиқ (асос — шу кечанинг медианаси); judged, лекин flags да йўқ — ёпилади; қолганлари — ўзгармайди.
++  const step = (offers, active) => {
++    const built = X.buildIndex({ offers, groupUnits: UNITS, cfg: CFG, held: new Set(active.keys()), heldRefs: active });
++    const next = new Map(active);
++    for (const id of built.judged) next.delete(id);
++    for (const f of built.flags) next.set(f.productId, { r: f.regionId, g: f.groupId, u: f.unit, mX2: f.medianX2 });
++    return { built, next };
++  };
++  const snap = (b) => JSON.stringify({ regions: b.regions, groups: b.groups, flags: b.flags, judged: [...b.judged].sort() });
++  const ref = (mX2) => ({ r: 'xorazm', g: 'rice', u: 'kg', mX2 });
++  const runs = (offers, active, n = 3) => {
++    const out = [];
++    let cur = active;
++    for (let i = 0; i < n; i += 1) {
++      const s = step(offers, cur);
++      out.push(s);
++      cur = s.next;
++    }
++    return out;
++  };
++  // 1) A ва B медиана 10000 да белгиланган (C, D, E — 10000, бугун сотувда йўқ); A тузатилди (6000), B ўзгармади
++  // (4000). A ўз асосига кўра нормал — ячейка жорий медиана билан: (4000, 6000) → 5000 → B ҳам нормал (одатдаги қоида).
++  const main = runs([offer('A', { price: 6000 }), offer('B', { price: 4000 })], new Map([['A', ref(20000)], ['B', ref(20000)]]));
++  assert.deepStrictEqual(main[0].built.regions.xorazm, [{ g: 'rice', v: '', u: 'kg', p: 4000, n: 2, id: 'B' }]);
++  assert.deepStrictEqual(main[0].built.flags, []);
++  assert.deepStrictEqual([...main[0].next.keys()], []);
++  for (const s of main.slice(1)) assert.strictEqual(snap(s.built), snap(main[0].built));
++  // 2) Тескари: иккаласи ҳам ўз асосига кўра нормал, лекин жорий медианага кўра B (3000) шубҳали — биринчи ишдаёқ
++  // белгиланади (асоси 13000), A қолади; кейингиларида ўзгармайди (аввал: биринчиси p 3000, иккинчиси p 10000).
++  const rev = runs([offer('A', { price: 10000 }), offer('B', { price: 3000 })], new Map([['A', ref(20000)], ['B', ref(12000)]]));
++  assert.deepStrictEqual(rev[0].built.regions.xorazm, [{ g: 'rice', v: '', u: 'kg', p: 10000, n: 1, id: 'A' }]);
++  assert.deepStrictEqual(rev[0].built.flags.map((f) => [f.productId, f.medianX2]), [['B', 13000]]);
++  for (const s of rev.slice(1)) assert.strictEqual(snap(s.built), snap(rev[0].built));
++  // 3) Бирортаси ҳам ўз асосига кўра нормал эмас — ҳеч ким баҳоланмайди, белгилар ўзгармайди (I8/I9 қоидаси).
++  const stuck = runs([offer('A', { price: 1000 }), offer('B', { price: 1100 })], new Map([['A', ref(20000)], ['B', ref(20000)]]));
++  assert.strictEqual(stuck[0].built.regions.xorazm, undefined);
++  assert.deepStrictEqual([...stuck[0].built.judged], []);
++  assert.strictEqual(stuck[0].built.stats.held, 2);
++  assert.deepStrictEqual([...stuck[2].next.keys()].sort(), ['A', 'B']);
++  for (const s of stuck.slice(1)) assert.strictEqual(snap(s.built), snap(stuck[0].built));
++});
++
++check('I11 кўзғалмас нуқта — 500 та тасодифий ячейка (қатъий seed): 1-иш натижаси 2- ва 3-ишда ўзгармайди (SRV-HELD-2)', () => {
++  // Ҳар ҳолатда: 1–6 таклиф бир ячейкада, баъзилари белгили (асоси шу ячейка / бошқа бирлик / йўқ), чегара 30/50/70 %.
++  // Белги ҳаёти I10 даги каби (runPriceIndex). Бир кунда қайта ишлаш ёки нарх ўзгармаган эртанги кун — бир хил натижа.
++  let seed = 20261214;
++  // Юқори битлар (LCG паст битлари қисқа даврли — ҳолатлар бир хил такрорланарди).
++  const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n); };
++  const snap = (b) => JSON.stringify({ regions: b.regions, flags: b.flags, judged: [...b.judged].sort(), held: b.stats.held });
++  for (let k = 0; k < 500; k += 1) {
++    const cfg = X.configOf({ outlierPct: [30, 50, 70][rnd(3)] });
++    const n = 1 + rnd(6);
++    const offers = [];
++    let active = new Map();
++    for (let i = 0; i < n; i += 1) {
++      const id = `o${i}`;
++      offers.push(offer(id, { price: 1000 + rnd(19001) }));
++      const kind = rnd(4); // 0 — белгисиз; 1 — асос шу ячейка; 2 — асос бошқа бирлик; 3 — асос йўқ
++      if (kind) active.set(id, kind === 3 ? undefined : { r: 'xorazm', g: 'rice', u: kind === 1 ? 'kg' : 'piece', mX2: 2 * (1000 + rnd(19001)) });
++    }
++    const states = [];
++    for (let i = 0; i < 3; i += 1) {
++      const refs = new Map([...active].filter(([, v]) => v));
++      const built = X.buildIndex({ offers, groupUnits: UNITS, cfg, held: new Set(active.keys()), heldRefs: refs });
++      states.push(snap(built));
++      const next = new Map(active);
++      for (const id of built.judged) next.delete(id);
++      for (const f of built.flags) next.set(f.productId, { r: f.regionId, g: f.groupId, u: f.unit, mX2: f.medianX2 });
++      active = next;
++    }
++    assert.strictEqual(states[1], states[0], `case ${k}`);
++    assert.strictEqual(states[2], states[0], `case ${k}`);
++  }
++});
++
+ check('PF1 PRODUCT_FIELDS: ҳисоб ўқийдиган ҳар майдон select() рўйхатида, ортиқчаси йўқ (SRV-TEST-1)', () => {
+   // runPriceIndex таклифларни `.select(...PRODUCT_FIELDS)` билан ўқийди: рўйхатда йўқ майдон production'да undefined
+   // бўлади (масалан qtyStep/smMinQty — буюртма қилиб бўладиган қолдиқ қоидаси жимгина бузилади), соф тестлар эса тўлиқ
+@@ -442,7 +535,8 @@ check('P1 id прототип калити бўлса ҳам ҳисоб йиқи
+ check('K1 ҳисоб қоидаси калити: версия + outlierPct (тарих фақат шу калит тенг бўлса солиштирилади)', () => {
+   assert.strictEqual(X.ruleKeyOf(CFG), `${X.INDEX_RULES}:50`);
+   assert.strictEqual(X.ruleKeyOf(X.configOf({ outlierPct: 30 })), `${X.INDEX_RULES}:30`);
+-  assert.ok(Number.isInteger(X.INDEX_RULES) && X.INDEX_RULES >= 3); // 3 — SRV-HELD-1, SRV-FARMER-1 (2026-12-14)
++  // 3 — SRV-HELD-1, SRV-FARMER-1; 4 — белгилилар ячейкаси жорий медиана билан (SRV-HELD-2) (2026-12-14).
++  assert.ok(Number.isInteger(X.INDEX_RULES) && X.INDEX_RULES >= 4);
    assert.strictEqual(X.APP_CATALOG_LIMIT, 2000);
  });
  

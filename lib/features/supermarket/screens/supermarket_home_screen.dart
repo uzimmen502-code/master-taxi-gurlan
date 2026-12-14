@@ -103,6 +103,9 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
   final _search = TextEditingController();
   String _query = '';
 
+  /// Пуфакчадан гуруҳ сўровларининг тартиб рақами: кутиш пайтида янги сўров келса — эскиси бекор ([_openGroupFromBubble]).
+  int _bubbleReq = 0;
+
   @override
   void initState() {
     super.initState();
@@ -161,16 +164,31 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
   /// * каталог юкланяпти — тугашини кутади ([_loadSettled]);
   /// * аввалги юклаш хато — бир марта қайта юклайди (фойдаланувчи гуруҳни ўзи сўради);
   /// * барибир йўқ — қисқа хабар: юклаш хатоси матни ёки «ҳозир Супермаркетда йўқ».
+  /// Кутишдан кейин сўров эскирган бўлиши мумкин (review bubble-wait-stale-push / bubble-wait-push-after-close): бу орада
+  /// пуфакчадан янги сўров келди — фақат охиргиси; фойдаланувчи бошқа экранга ўтди (сават, чат) ёки Супермаркетни
+  /// ёпди — ҳеч нарса очилмайди, хабар ҳам йўқ (унинг устига кутилмаган экран чиқмасин; ёпилган экран контроллери билан
+  /// гуруҳ очилмасин).
   Future<void> _openGroupFromBubble(String id) async {
     if (!mounted) return;
+    final req = ++_bubbleReq;
     var g = _c.taxonomy.group(id);
     if (g == null) {
+      // Кутишдан олдин шу экран юқорида эдими (пуфакча варақаси ёпилган — у энди юқорида эмас). Юқорида бўлмаса (бошқа
+      // экран устидан чақирилган) — кутишсиз йўлдаги каби, натижа ҳозирги экран устига.
+      final wasCurrent = ModalRoute.isCurrentOf(context) ?? false;
       if (_c.loading) {
         await _loadSettled();
       } else if (_c.loadErrorKey != null) {
         await _c.load();
       }
       if (!mounted) return;
+      final stale = req != _bubbleReq
+          ? 'superseded'
+          : (wasCurrent && !(ModalRoute.isCurrentOf(context) ?? false) ? 'not_current' : null);
+      if (stale != null) {
+        debugPrint('[Supermarket] SM_BUBBLE_GROUP_SKIPPED group=$id reason=$stale');
+        return;
+      }
       g = _c.taxonomy.group(id);
     }
     if (g == null) {

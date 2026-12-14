@@ -147,6 +147,76 @@ void main() {
       expect(_k('sm_bubble_group_missing'), findsNothing);
     });
 
+    // Review bubble-wait-stale-push / bubble-wait-push-after-close (учинчи текширув): кутишдан кейин сўров эскирган
+    // бўлиши мумкин — фақат охирги сўров, фақат шу экран ҳали юқорида бўлса очилади.
+    Future<(SupermarketController, _GatedApi)> loadingHome(WidgetTester t, {bool pushed = false}) async {
+      await tall(t);
+      SmCatalogCache.resetForTest();
+      addTearDown(SmCatalogCache.resetForTest);
+      final api = _GatedApi();
+      final c = SupermarketController(api: api);
+      addTearDown(c.dispose);
+      unawaited(c.load());
+      if (pushed) {
+        await t.pumpWidget(_app(const Scaffold(body: Text('app_home'))));
+        unawaited(t.state<NavigatorState>(find.byType(Navigator))
+            .push(MaterialPageRoute<void>(builder: (_) => SupermarketHomeScreen(controller: c))));
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 400));
+      } else {
+        await t.pumpWidget(_app(SupermarketHomeScreen(controller: c)));
+        await t.pump();
+      }
+      expect(c.loading, isTrue);
+      return (c, api);
+    }
+
+    AvaBubbleScope smScope(WidgetTester t) => t.widget<AvaBubbleScope>(
+        find.byWidgetPredicate((w) => w is AvaBubbleScope && w.module == AvaBubbleModules.supermarket).last);
+
+    testWidgets('бош саҳифа: кутиш пайтида пуфакчадан яна сўралса — фақат охиргиси, бир марта очилади', (t) async {
+      final (c, api) = await loadingHome(t);
+      final open = smScope(t).openSubject!;
+      unawaited(open('potato'));
+      unawaited(open('potato'));
+      unawaited(open('onion'));
+      await t.pump();
+      api.gate.complete();
+      await t.pumpAndSettle();
+      final screens = t.widgetList<SmGroupScreen>(find.byType(SmGroupScreen, skipOffstage: false)).toList();
+      expect(screens.map((s) => s.group.id), ['onion'], reason: 'устма-уст бир хил ёки эски гуруҳ очилмасин');
+      expect(identical(screens.single.controller, c), isTrue);
+    });
+
+    testWidgets('бош саҳифа: кутиш пайтида бошқа экран очилса — гуруҳ унинг устига очилмайди, хабар ҳам йўқ', (t) async {
+      final (_, api) = await loadingHome(t);
+      unawaited(smScope(t).openSubject!('potato'));
+      await t.pump();
+      unawaited(t.state<NavigatorState>(find.byType(Navigator))
+          .push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('other_screen')))));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 400));
+      api.gate.complete();
+      await t.pumpAndSettle();
+      expect(find.text('other_screen'), findsOneWidget);
+      expect(find.byType(SmGroupScreen, skipOffstage: false), findsNothing);
+      expect(_k('sm_bubble_group_missing'), findsNothing);
+    });
+
+    testWidgets('бош саҳифа: кутиш пайтида Супермаркет ёпилса — гуруҳ илова бош саҳифаси устига очилмайди', (t) async {
+      final (_, api) = await loadingHome(t, pushed: true);
+      unawaited(smScope(t).openSubject!('potato'));
+      await t.pump();
+      t.state<NavigatorState>(find.byType(Navigator)).pop();
+      await t.pump(const Duration(milliseconds: 50)); // ёпилиш анимацияси давом этяпти — экран ҳали mounted
+      api.gate.complete();
+      await t.pumpAndSettle();
+      expect(find.text('app_home'), findsOneWidget);
+      expect(find.byType(SupermarketHomeScreen, skipOffstage: false), findsNothing);
+      expect(find.byType(SmGroupScreen, skipOffstage: false), findsNothing);
+      expect(_k('sm_bubble_group_missing'), findsNothing);
+    });
+
     testWidgets('бош саҳифа: каталог 30 с дан узоқ юкланса — кутиш тугайди: «йўқ» дейилмайди, кейин ўзича очилмайди',
         (t) async {
       await tall(t);

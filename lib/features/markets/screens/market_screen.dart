@@ -101,7 +101,8 @@ class MarketScreen extends StatefulWidget {
 class _MarketScreenState extends State<MarketScreen> {
   static const _addRed = Color(0xFFF44336); // Аралаш «+» билан бир хил (cheap_products_screen).
 
-  late final MarketListingSource _source = widget.source ?? FirestoreMarketListingSource();
+  /// Сукут — ҳалқа сўровлари сеанс кешида ([CachedMarketListingSource], тезлик аудити 12-14).
+  late final MarketListingSource _source = widget.source ?? CachedMarketListingSource(FirestoreMarketListingSource());
 
   MarketTaxonomy? _taxonomy;
   Object? _taxonomyError;
@@ -430,6 +431,8 @@ class _MarketScreenState extends State<MarketScreen> {
     final custom = widget.openAdd;
     if (custom != null) return custom(context, widget.marketId, _category);
     await openNewProduct(context, market: widget.marketId, category: _category.isEmpty ? null : _category);
+    // Янги эълон кейинги очилишда/чипда кўринсин — кешланган саҳифалар четлаб ўтилади.
+    CachedMarketListingSource.invalidateMarket(widget.marketId);
   }
 
   void _openItem(TvShopItem item) {

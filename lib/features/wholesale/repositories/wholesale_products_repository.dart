@@ -122,10 +122,15 @@ class WholesaleProductsRepository {
   /// Эски ёзувларда `market` майдони йўқ — улар улгуржи бозорга
   /// тегишли, шунинг учун улгуржи сўровида клиентда қўшилади
   /// (Firestore'да «майдон йўқ» бўйича сўров қилиб бўлмайди).
+  ///
+  /// [overFetch] — улгуржи сўровида (ҳудудсиз) [limit] нечага кўпайтириб ўқилади: Хитой маҳсулотлари клиентда
+  /// чиқариб ташлангандан кейин ҳам [limit] та қолсин. Аралаш 1 беради (тезлик аудити 12-14, P0-7: 320 → 80
+  /// ўқиш; Хитой у ерда алоҳида сўров билан келади).
   Stream<List<WholesaleProduct>> getActiveProducts({
     int limit = feedLimit,
     String? market,
     GeoScope? geo,
+    int overFetch = 4,
   }) {
     // Улгуржи ҳудуд фильтри (D-GEO-10): вилоят/туман танланса — товар
     // ҳудуди (сотувчи манзилидан, сервер ёзади — `wholesale_geo.js`)
@@ -176,7 +181,7 @@ class WholesaleProductsRepository {
     // Улгуржи: `market == 'wholesale'` ва майдони умуман йўқ эскилар.
     // Иккови ҳам керак, шунинг учун филтр клиентда.
     return base
-        .limit(limit * 4)
+        .limit(limit * (overFetch < 1 ? 1 : overFetch))
         .snapshots()
         .map((s) => filterByMarket(
               s.docs.map(WholesaleProduct.fromFirestore),

@@ -43,6 +43,7 @@ import '../../factories/open_business_page.dart';
 import '../../tv_market/widgets/tv_shop_item_grid_card.dart';
 import '../models/ad_model.dart';
 import '../repositories/ads_repository.dart';
+import '../utils/aralash_feed_cache.dart';
 import '../utils/market_shop_items.dart';
 import '../widgets/ad_card.dart';
 import '../widgets/platform_market_card.dart';
@@ -95,16 +96,19 @@ class _CheapProductsScreenState extends State<CheapProductsScreen> {
   static const _addRed = Color(0xFFF44336);
 
   late final _searchCtrl = TextEditingController(text: widget.initialQuery);
-  final _platformRepo = PlatformProductsRepository();
-  final _shopRepo = TvShopRepository();
+  late final _platformRepo = PlatformProductsRepository();
+  late final _shopRepo = TvShopRepository();
   late String _query = widget.initialQuery;
 
   /// Серверга кетадиган қидирув — ёзиш тўхтагандан кейингина янгиланади
   /// (аввал ҳар ҳарфда янги Firestore сўрови очиларди). Платформа ва дўкон
-  /// рўйхатлари хотирада фильтрланади, улар `_query` билан дарҳол янгиланади.
+  /// рўйхатлари хотирада фильтрланади — `_query` ҳам ҳар ҳарфда эмас, ёзиш [_filterDebounce] га
+  /// тўхтагач янгиланади (тезлик аудити 12-14, P0-7: аввал ҳар ҳарфда бутун рўйхат қайта фильтрланарди).
   late String _streamQuery = widget.initialQuery;
   Timer? _debounce;
   static const _searchDebounce = Duration(milliseconds: 350);
+  Timer? _filterTimer;
+  static const _filterDebounce = Duration(milliseconds: 200);
   List<PlatformProduct> _platform = const [];
   List<TvShopItem> _shopItems = const [];
   bool _platformLoaded = false;
@@ -219,6 +223,23 @@ class _CheapProductsScreenState extends State<CheapProductsScreen> {
     // 80 талик тўлиқ рўйхат келгач алмаштирилади (эга 2026-11-19, тезлик).
     final cachedShop = HomeShopFeed.cachedItems();
     if (cachedShop != null) _shopItems = cachedShop;
+    // Сеанс кешида янги манбалар бўлса — биринчи кадрдаёқ, сўровсиз (тезлик аудити 12-14, P0-7). Қуйидаги
+    // юклашлар ҳам шу кешдан қайтади ([AralashFeedCache.ttl] ичида Firestore'га мурожаат йўқ).
+    final p = AralashFeedCache.peek<List<PlatformProduct>>(AralashFeedCache.platform);
+    if (p != null) {
+      _platform = p;
+      _platformLoaded = true;
+    }
+    final s = AralashFeedCache.peek<List<TvShopItem>>(AralashFeedCache.shop);
+    if (s != null) {
+      _shopItems = s;
+      _shopLoaded = true;
+    }
+    final c = AralashFeedCache.peek<List<WholesaleProduct>>(AralashFeedCache.china);
+    if (c != null) _china = WholesaleProduct.forAralash(c);
+    final u = AralashFeedCache.peek<List<WholesaleProduct>>(AralashFeedCache.ulgurji);
+    if (u != null) _ulgurji = WholesaleProduct.forAralash(u);
+    _realty = AralashFeedCache.peek<List<RealtyListing>>(AralashFeedCache.realty(_scope.key)) ?? const [];
     unawaited(_loadPlatform());
     unawaited(_loadShopItems());
     unawaited(_loadChina());
@@ -231,7 +252,7 @@ class _CheapProductsScreenState extends State<CheapProductsScreen> {
 
   Future<void> _loadShopItems() async {
     try {
-      final list = await _shopRepo.fetchForMarket(limit: 80);
+      final list = await AralashFeedCache.load(AralashFeedCache.shop, () => _shopRepo.fetchForMarket(limit: 80));
       if (!mounted) return;
       setState(() {
         _shopItems = list;
@@ -248,7 +269,8 @@ class _CheapProductsScreenState extends State<CheapProductsScreen> {
 
   Future<void> _loadPlatform() async {
     try {
-      final list = await _platformRepo.fetchForMarket(limit: 80);
+      final list =
+          await AralashFeedCache.load(AralashFeedCache.platform, () => _platformRepo.fetchForMarket(limit: 80));
       if (!mounted) return;
       setState(() {
         _platform = list;
@@ -265,9 +287,10 @@ class _CheapProductsScreenState extends State<CheapProductsScreen> {
 
   Future<void> _loadChina() async {
     try {
-      final list = await WholesaleProductsRepository()
-          .getActiveProducts(limit: 80, market: WholesaleProduct.marketChina)
-          .first;
+      final list = await AralashFeedCache.load(
+        AralashFeedCache.china,
+        () => WholesaleProductsRepository().getActiveProducts(limit: 80, market: WholesaleProduct.marketChina).first,
+      );
       if (mounted) setState(() => _china = WholesaleProduct.forAralash(list));
     } catch (e) {
       // Хитой юкланмаса ҳам Аралаш бозор ишлайверсин.
@@ -277,11 +300,17 @@ class _CheapProductsScreenState extends State<CheapProductsScreen> {
 
   /// Барча Улгуржи сотувчилари маҳсулотлари (эга, 2026-11-13) — AVA нусхалари
   /// (`pp_*`) бундан мустасно, улар `platform_products` орқали аллақачон бор.
+  ///
+  /// `overFetch: 1` (тезлик аудити 12-14, P0-7): энг янги 80 та фаол маҳсулотдан улгуржиникилари (аввал 320 та
+  /// ўқилиб, Хитойникилари ташланарди; Хитой бу экранда [_loadChina] билан алоҳида келади).
   Future<void> _loadUlgurji() async {
     try {
-      final list = await WholesaleProductsRepository()
-          .getActiveProducts(limit: 80, market: WholesaleProduct.marketWholesale)
-          .first;
+      final list = await AralashFeedCache.load(
+        AralashFeedCache.ulgurji,
+        () => WholesaleProductsRepository()
+            .getActiveProducts(limit: 80, market: WholesaleProduct.marketWholesale, overFetch: 1)
+            .first,
+      );
       if (mounted) setState(() => _ulgurji = WholesaleProduct.forAralash(list));
     } catch (e) {
       debugPrint('[CheapProducts] ulgurji $e');
@@ -292,7 +321,10 @@ class _CheapProductsScreenState extends State<CheapProductsScreen> {
   Future<void> _loadRealty() async {
     final scope = _scope;
     try {
-      final list = await RealtyRepository().watchScoped(scope, limit: _realtyLimit).first;
+      final list = await AralashFeedCache.load(
+        AralashFeedCache.realty(scope.key),
+        () => RealtyRepository().watchScoped(scope, limit: _realtyLimit).first,
+      );
       if (mounted && identical(scope, _scope)) setState(() => _realty = list);
     } catch (e) {
       // Юкланмаса ҳам Аралаш бозор ишлайверсин.
@@ -351,22 +383,37 @@ class _CheapProductsScreenState extends State<CheapProductsScreen> {
   @override
   void dispose() {
     _debounce?.cancel();
+    _filterTimer?.cancel();
     _searchCtrl.dispose();
     super.dispose();
   }
 
   void _onQueryChanged(String v) {
-    setState(() => _query = v);
+    // Майдондаги матн контроллердан дарҳол кўринади; рўйхат фильтри — ёзиш тўхтагач.
+    _filterTimer?.cancel();
+    _filterTimer = Timer(_filterDebounce, () {
+      if (mounted && v != _query) setState(() => _query = v);
+    });
     _debounce?.cancel();
     _debounce = Timer(_searchDebounce, () {
       if (!mounted) return;
-      setState(() => _streamQuery = _query);
-      unawaited(_runShopSearch(_query));
+      setState(() {
+        _query = v;
+        _streamQuery = v;
+      });
+      unawaited(_runShopSearch(v));
     });
+  }
+
+  /// «＋» → маҳсулот шакли: сақланган бўлса кейинги очилишда дўкон рўйхати сервердан (сеанс кеши четлаб).
+  Future<void> _openNewProduct() async {
+    await openNewProduct(context);
+    AralashFeedCache.invalidate(AralashFeedCache.shop);
   }
 
   void _clearSearch() {
     _debounce?.cancel();
+    _filterTimer?.cancel();
     _searchCtrl.clear();
     setState(() {
       _query = '';
@@ -527,7 +574,7 @@ class _CheapProductsScreenState extends State<CheapProductsScreen> {
               child: InkWell(
                 key: const ValueKey('cheap-add-ad'),
                 customBorder: const CircleBorder(),
-                onTap: () => openNewProduct(context),
+                onTap: _openNewProduct,
 
                 child: SizedBox(
                   width: 48,

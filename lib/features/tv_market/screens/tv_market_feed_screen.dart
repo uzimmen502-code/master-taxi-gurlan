@@ -39,6 +39,7 @@ import '../services/tv_playback_analytics_recorder.dart';
 import '../services/tv_screen_playback.dart';
 import '../services/tv_segment_prefetcher.dart';
 import '../utils/tv_clip_extras_window.dart';
+import '../utils/tv_feed_first_page.dart';
 import '../utils/tv_news_unread.dart';
 import '../utils/tv_news_window.dart';
 import '../utils/tv_swipe_physics.dart';
@@ -98,7 +99,9 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
   // `_loadClips()` faqat bitta qattiq `limit: 40`li so'rov yuborardi va
   // oxiriga yetganda yangi sahifa yuklovchi hech qanday mexanizm yo'q edi.
   DocumentSnapshot<Map<String, dynamic>>? _cursor;
-  int _regionPerDistrictLimit = _pageSize;
+
+  /// Вилоят лентасининг туман курсорлари ([TvRegionFeedCursor]) — ҳар [_loadClips]да янгидан.
+  TvRegionFeedCursor? _regionCursor;
   bool _hasMore = true;
 
   /// Лента CDN'даги тайёр JSON'дан ўқиляптими (Phase 3).
@@ -126,6 +129,9 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
   Timer? _hideBadgeTimer;
   int _activateGen = 0;
   String _mePhone = '';
+
+  /// [_mePhone] ўқилди (бошланғич клип кўриш ҳисобига тушиши учун уни кутади).
+  final _meReady = Completer<void>();
   String _meDisplayName = '';
 
   /// «Кун янгиликлари» табидаги ўқилмаганлик нуқтаси: ҳудудда энг сўнгги янгилик ва охирги кўрилгани (қурилмада).
@@ -173,7 +179,22 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
     _applyScope(GeoContext.scopeFor(_geoModule));
     unawaited(_loadDistricts());
     unawaited(_loadRegions());
+    // Уйдан/ҳаволадан босилган клип — лента сўровини кутмасдан дарҳол (тезлик аудити 12-14, P0-7: аввал у ҳам
+    // бутун тармоқ занжири тугагунча қора экран ва спиннер остида турарди). Лента келгач — унинг ортидан.
+    final initial = widget.initialClip;
+    if (initial != null) {
+      _clips.add(initial);
+      _loading = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_playInitialClip()));
+    }
     _loadClips();
+  }
+
+  Future<void> _playInitialClip() async {
+    // Телефон (prefs) — кўриш ҳисоби ва «ўз клипи» белгиси учун; одатда бир неча мс.
+    await _meReady.future.timeout(const Duration(seconds: 1), onTimeout: () {});
+    if (!mounted || _firstLoadDone || _clips.isEmpty || _currentIndex != 0 || !tvCanPlay) return;
+    await _activate(0);
   }
 
   static const _geoModule = 'tv_market';
@@ -284,6 +305,7 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
     setState(() {
       _mePhone = phoneDigits(prefs.getString('user_phone') ?? '');
     });
+    if (!_meReady.isCompleted) _meReady.complete();
     // Лайк/сақланган ҳолати — телефон маълум бўлиши билан (T4: аввал бу ерда ва `_loadClips`да
     // ИККИ марта тўлиқ ўқиларди; энди ҳар клип бир марта, фақат кўриладиганлари).
     unawaited(_ensureClipExtras(_currentIndex));
@@ -351,7 +373,6 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
   static const _extrasBlock = 16;
   final _likeChecked = <String>{};
   final _statsInflight = <String>{};
-  bool _savedLoaded = false;
 
   Future<void> _ensureClipExtras(int index) async {
     if (_clips.isEmpty || index < 0 || index >= _clips.length) return;
@@ -375,15 +396,12 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
         final liked = await _repo.likedClipIds(likerId: uid, clipIds: ids.likes);
         if (mounted && liked.isNotEmpty) setState(() => _likedIds.addAll(liked));
       }());
-    }
-    if (uid.isNotEmpty && !_savedLoaded) {
-      _savedLoaded = true;
+      // Сақланганлик ҳам шу ойна клиплари учун (тезлик аудити 12-14, P0-7: аввал ҳар очилишда 200 тагача ҳужжат).
       tasks.add(() async {
         try {
-          final saved = await _repo.savedClipIds(uid);
-          if (mounted) setState(() => _savedIds.addAll(saved));
+          final saved = await _repo.savedClipIds(uid, ids.likes);
+          if (mounted && saved.isNotEmpty) setState(() => _savedIds.addAll(saved));
         } catch (e) {
-          _savedLoaded = false;
           debugPrint('[TvMarketFeed] saved $e');
         }
       }());
@@ -475,15 +493,11 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
       return _fetchDistrictPage(categories: categories, cursor: cursor);
     }
     if (_filterRegionId.isNotEmpty) {
-      // Ҳақиқий cursor emas — [_regionPerDistrictLimit] ошиб боради,
-      // қаранг: `TvClipsRepository.fetchByRegion`.
-      return _repo.fetchByRegion(
-        regionId: _filterRegionId,
-        limit: _pageSize,
-        categories: categories,
-        excludeIds: _clips.map((c) => c.id).toSet(),
-        perDistrictLimit: _regionPerDistrictLimit,
-      );
+      // Туман курсорлари [_regionCursor]да — ҳар ҳужжат бир марта ўқилади (`TvClipsRepository.fetchByRegion`).
+      final state = _regionCursor?.regionId == _filterRegionId
+          ? _regionCursor!
+          : (_regionCursor = TvRegionFeedCursor(regionId: _filterRegionId));
+      return _repo.fetchByRegion(state: state, limit: _pageSize, categories: categories);
     }
     return _repo.fetchAllActive(
       limit: _pageSize,
@@ -496,34 +510,51 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
   ///
   /// CDN ИХТИЁРИЙ манба: сервер builder'и деплой қилинмаган бўлса ҳам
   /// (ёки тармоқ йўқ бўлса) лента аввалгидек ишлайверади.
+  ///
+  /// Биринчи саҳифада CDN ва Firestore параллел ([tvRaceFirstPage], тезлик аудити 12-14, P0-7): CDN асосий
+  /// манба; у [kTvCdnHedgeDelay]дан кечикса ёки бермаса — Firestore, аввал келгани кўрсатилади (аввал CDN'нинг
+  /// 4 с timeout'и тугагунча кутиларди).
   Future<TvClipBatch> _fetchDistrictPage({
     required List<String>? categories,
     required DocumentSnapshot<Map<String, dynamic>>? cursor,
   }) async {
-    final firstPage = cursor == null && _cdnPage == 1;
-    if (firstPage || _feedFromCdn) {
+    Future<TvClipBatch> fromFirestore() => _repo.fetchNearby(
+          districtId: _filterDistrictId,
+          limit: _pageSize,
+          categories: categories,
+          regionId: _filterRegionId.isNotEmpty
+              ? _filterRegionId
+              : GeoContext.active.regionId,
+          cursor: cursor,
+        );
+    TvClipBatch useCdn(TvFeedCdnPage page) {
+      _feedFromCdn = true;
+      _cdnPage = page.page + 1;
+      return TvClipBatch(clips: page.clips, hasMore: page.hasMore);
+    }
+
+    if (cursor == null && _cdnPage == 1) {
+      final r = await tvRaceFirstPage<TvFeedCdnPage, TvClipBatch>(
+        cdn: () => TvFeedCdn.fetchPage(districtId: _filterDistrictId, categories: categories, page: 1),
+        firestore: fromFirestore,
+      );
+      final page = r.cdn;
+      if (page != null) return useCdn(page);
+      // CDN бермади (ёки Firestore аввал келди) — шу циклда бошқа уринмаймиз.
+      _feedFromCdn = false;
+      return r.firestore!;
+    }
+    if (_feedFromCdn) {
       final page = await TvFeedCdn.fetchPage(
         districtId: _filterDistrictId,
         categories: categories,
         page: _cdnPage,
       );
-      if (page != null) {
-        _feedFromCdn = true;
-        _cdnPage = page.page + 1;
-        return TvClipBatch(clips: page.clips, hasMore: page.hasMore);
-      }
+      if (page != null) return useCdn(page);
       // CDN бермади — шу циклда бошқа урин ма.
       _feedFromCdn = false;
     }
-    return _repo.fetchNearby(
-      districtId: _filterDistrictId,
-      limit: _pageSize,
-      categories: categories,
-      regionId: _filterRegionId.isNotEmpty
-          ? _filterRegionId
-          : GeoContext.active.regionId,
-      cursor: cursor,
-    );
+    return fromFirestore();
   }
 
   /// Муаллиф ўз клипини builder'ни КУТМАСДАН кўриши учун.
@@ -533,9 +564,12 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
   /// ўқилганда ўзининг сўнгги клиплари алоҳида, кичик сўров билан
   /// олиниб, рўйхат бошига қўшилади (1 фойдаланувчи × ≤5 ҳужжат).
   Future<List<TvClip>> _myFreshClips(int tab) async {
-    if (_mePhone.isEmpty) return const [];
     try {
-      final mine = await _repo.fetchByOwner(_mePhone, limit: 5);
+      // CDN сўрови билан параллел бошланади ([_loadClips]) — телефон ҳали [_loadMe]да ўқилмаган бўлиши мумкин.
+      final phone =
+          _mePhone.isNotEmpty ? _mePhone : phoneDigits((await SharedPreferences.getInstance()).getString('user_phone') ?? '');
+      if (phone.isEmpty) return const [];
+      final mine = await _repo.fetchByOwner(phone, limit: 5);
       final now = DateTime.now();
       return mine.where((c) {
         // Эга 2026-12-08: СМ таклифи видеоси лентага фақат админ рухсати билан (муаллифга ҳам лентада йўқ).
@@ -588,9 +622,6 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
     var extra = 0;
     while (!_feedFromCdn && hasMore && out.length < 10 && extra < 3 && mounted) {
       extra++;
-      if (_filterDistrictId.isEmpty && _filterRegionId.isNotEmpty) {
-        _regionPerDistrictLimit += _pageSize;
-      }
       final more = await _fetchPage(categories: _categoriesForTab(tab), cursor: cursor);
       cursor = more.cursor;
       hasMore = more.hasMore;
@@ -604,14 +635,19 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
   Future<void> _loadClips() async {
     final gen = ++_loadGen;
     _cursor = null;
-    _regionPerDistrictLimit = _pageSize;
+    _regionCursor = null;
     _hasMore = true;
     _feedFromCdn = false;
     _cdnPage = 1;
     _loadErrorKey = null;
+    // Бошланғич клип (initState'да дарҳол кўрсатилган) — лента унинг ортидан, ўзи биринчи ўриндан қўзғалмайди.
+    final initial = _firstLoadDone ? null : widget.initialClip;
     try {
       final tab = _tabController.index;
       final categories = _categoriesForTab(tab);
+      // Ўз янги клиплари (фақат CDN лентасида керак) — CDN сўрови билан ПАРАЛЛЕЛ (тезлик аудити 12-14, P0-7:
+      // аввал CDN'дан кейин кетма-кет кутиларди). Firestore ютса — ишлатилмайди (≤5 ўқиш).
+      final mineEarly = _filterDistrictId.isNotEmpty ? _myFreshClips(tab) : null;
       var batch = await _fetchPage(categories: categories, cursor: null);
       if (!mounted || gen != _loadGen) return;
       // Эга 2026-11-19: янги (24 соат, `activatedAt`) товар/хизмат — фақат «Кун янгиликлари»да.
@@ -619,9 +655,9 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
       if (!mounted || gen != _loadGen) return;
       batch = shaped;
       final list = <TvClip>[];
-      if (!_firstLoadDone && widget.initialClip != null) {
-        list.add(widget.initialClip!);
-        list.addAll(batch.clips.where((c) => c.id != widget.initialClip!.id));
+      if (initial != null) {
+        list.add(initial);
+        list.addAll(batch.clips.where((c) => c.id != initial.id));
       } else {
         list.addAll(batch.clips);
       }
@@ -629,17 +665,24 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
       // клипинг унда ҳали йўқ. Firestore йўлида бунга ҳожат йўқ:
       // у аллақачон энг сўнгги ҳолатни беради.
       if (_feedFromCdn) {
-        final mine = await _myFreshClips(tab);
+        final mine = await (mineEarly ?? _myFreshClips(tab));
         if (!mounted || gen != _loadGen) return;
         final missing =
             mine.where((m) => list.every((c) => c.id != m.id)).toList();
-        list.insertAll(0, missing);
+        // Бошланғич клип ўйнаб турибди — ўз клиплари унинг ортидан; бўлмаса рўйхат бошида (аввалгидек).
+        list.insertAll(initial != null ? 1 : 0, missing);
       }
       _firstLoadDone = true;
       if (_tabController.index == 1) {
         // CDN бироз эскирган бўлиши мумкин: кўрсатилган энг сўнгги янгиликкача «кўрилди».
         _markNewsSeen(newestVisibleNewsAt(list, mePhone: '', now: DateTime.now()));
       }
+      // Экрандаги бошланғич клип ўйнаяпти — плеер қайта уланмайди (кўриш ва аналитика иккиланмасин).
+      final keepActive = initial != null &&
+          _currentIndex == 0 &&
+          _clips.isNotEmpty &&
+          _clips.first.id == initial.id &&
+          (_activeCtrl?.value.isInitialized ?? false);
       setState(() {
         _clips
           ..clear()
@@ -649,12 +692,29 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
         _cursor = batch.cursor;
         _hasMore = batch.hasMore;
       });
-      if (_clips.isNotEmpty) unawaited(_activate(0));
+      if (_clips.isNotEmpty) {
+        if (keepActive) {
+          _prepareAroundCurrent();
+        } else {
+          unawaited(_activate(0));
+        }
+      }
       unawaited(_ensureClipExtras(0));
       unawaited(_hydratePublisherNames(list));
     } catch (e) {
       debugPrint('[TvMarketFeed] load error: $e');
       if (!mounted || gen != _loadGen) return;
+      if (initial != null && _clips.length == 1 && _clips.first.id == initial.id) {
+        // Бошланғич клип ўйнаб турибди — уни олиб ташламаймиз; лента келмади (умумий хато матни).
+        _firstLoadDone = true;
+        setState(() => _hasMore = false);
+        // [_playInitialClip] энди ўтказиб юборади — плеер ҳали уланмаган бўлса шу ерда.
+        if (!(_activeCtrl?.value.isInitialized ?? false)) unawaited(_activate(0));
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text(context.tr(userErrorKey(e, fallbackKey: 'err_load_failed')))),
+        );
+        return;
+      }
       // Эски ҳудуднинг клиплари янги ҳудуд номи остида қолмасин —
       // ижро тўхтайди, экранда хато ва «Қайта уриниш» чиқади.
       tvOnPlaybackBlocked();
@@ -690,14 +750,11 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
       final tab = _tabController.index;
       final categories = _categoriesForTab(tab);
       var attempts = 0;
-      // Вилоят режимида бир уриниш бўш натижа бериши мумкин (ҳамма янги
-      // номзодлар аллақачон кўрсатилган бўлса) — шунга яна бир-икки марта
-      // катталаштириб кўрилади.
+      // Бир уриниш бўш натижа бериши мумкин (ҳамма номзодлар аллақачон
+      // кўрсатилган ёки таб қоидасига тушмаган бўлса) — шунга яна бир-икки
+      // кейинги саҳифа олинади.
       while (mounted && _hasMore && attempts < 3) {
         attempts++;
-        if (_filterDistrictId.isEmpty && _filterRegionId.isNotEmpty) {
-          _regionPerDistrictLimit += _pageSize;
-        }
         final batch = await _fetchPage(categories: categories, cursor: _cursor);
         if (!mounted) return;
         _cursor = batch.cursor;
@@ -949,6 +1006,16 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
       return;
     }
     await _pool.retain(_urlsAround(index), isReady: _readinessMap());
+  }
+
+  /// Жорий клип ўйнаб турибди, рўйхат эса ҳозир келди (бошланғич клип): фақат кейинги клип тайёрланади — плеер,
+  /// кўриш ҳисоби ва аналитика қайта уланмайди.
+  void _prepareAroundCurrent() {
+    if (!tvCanPlay) return;
+    final i = _currentIndex;
+    _pool.markWanted(_urlsAround(i));
+    _prefetchSegments(i);
+    unawaited(_prefetchAfterHealthy(_activeCtrl, i, _activateGen));
   }
 
   void _attachViewRecorder(VideoPlayerController ctrl, TvClip clip) {

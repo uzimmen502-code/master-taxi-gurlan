@@ -962,7 +962,7 @@ class _SplashAdPurchaseScreenState extends State<SplashAdPurchaseScreen> {
                   ? _t('tickerIntro')
                   : _banner
                       ? _t('bannerIntro')
-                      : _t('intro', n: AppLaunchSplash.displayDuration.inSeconds),
+                      : _t('intro', n: AppLaunchSplash.displaySecondsLabel),
               style: TextStyle(color: Theme.of(context).hintColor)),
         _section(
           _t('duration'),
@@ -1140,7 +1140,8 @@ class _SplashOneIntro extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.ava;
-    final secs = AppLaunchSplash.displayDuration.inSeconds;
+    // Эга 2026-12-14: 3,5 с — каср сония («3,5»), ягона манба.
+    final secs = AppLaunchSplash.displaySecondsLabel;
     Widget step(IconData i, String title, String sub) => Padding(
           padding: const EdgeInsets.symmetric(vertical: 7),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [

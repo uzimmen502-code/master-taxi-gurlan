@@ -103,7 +103,8 @@ void main() {
 
   test('уланишлар: main юклайди, бозорлар блоки ва бош экран белгидан бошлайди ва сақлайди; рухсат+каталог параллел', () {
     final main = File('lib/main.dart').readAsStringSync();
-    expect(main.contains('await HomeCardHints.load();'), isTrue);
+    // Эга 2026-12-14: кешлар `_bootstrap`да параллел (Future.wait), MyApp'дан олдин кутилади.
+    expect(main.contains('HomeCardHints.load(),'), isTrue);
     final block = File('lib/features/home/widgets/home_markets_block.dart').readAsStringSync();
     expect(block.contains('?? HomeCardHints.smAllowed'), isTrue);
     expect(block.contains('HomeCardHints.saveSm(ok)'), isTrue);
@@ -115,7 +116,7 @@ void main() {
     final i2 = home.indexOf('void _onHomeControllerChanged()');
     final b2 = home.substring(i2, home.indexOf('Future<void> _resolveInsuranceCard', i2));
     expect(b2.contains('_refreshDriverRoles()') && b2.contains('_refreshShopPresence()'), isTrue);
-    expect(main.contains('await HolidayCatalogCache.restore();'), isTrue);
+    expect(main.contains('HolidayCatalogCache.restore(),'), isTrue);
     final repo = File('lib/features/supermarket/data/holiday_repository.dart').readAsStringSync();
     final i = repo.indexOf('Future<bool> holidayAvailable');
     final body = repo.substring(i, repo.indexOf(RegExp(r'\r?\n\}\r?\n'), i));

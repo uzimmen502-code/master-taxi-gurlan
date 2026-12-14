@@ -196,12 +196,12 @@ class _FakeAreas implements SplashAreaSource {
 
 void main() {
   group('AppLaunchSplash — 5 с (эга 2026-11-28), ўтказиш йўқ, «Реклама бериш»', () {
-    testWidgets('аниқ 4 сония кўринади (эга 2026-12-01: 5 → 4), кейин бир марта onFinished', (t) async {
+    testWidgets('аниқ 3,5 сония кўринади (эга 2026-12-01: 5 → 4; 2026-12-14: 4 → 3,5), кейин бир марта onFinished', (t) async {
       var finished = 0;
       await t.pumpWidget(_app(onFinished: () => finished++));
-      expect(AppLaunchSplash.displayDuration, const Duration(seconds: 4)); // эга 2026-12-01
+      expect(AppLaunchSplash.displayDuration, const Duration(milliseconds: 3500)); // эга 2026-12-14
       expect(find.byKey(AppLaunchSplash.overlayKey), findsOneWidget);
-      await t.pump(const Duration(milliseconds: 3999));
+      await t.pump(const Duration(milliseconds: 3499));
       expect(find.byKey(AppLaunchSplash.overlayKey), findsOneWidget);
       expect(finished, 0);
       await t.pump(const Duration(milliseconds: 1));
@@ -253,8 +253,11 @@ void main() {
       final shown = <String>[];
       SplashAd? opened;
       final ad = _ad(imageUrl: _img, linkUrl: 'https://ava.uz');
+      // Эга 2026-12-14: кўрсатиш расм ЧИЗИЛГАНДА ёзилади — `main()` каби олдиндан декодлаймиз (ўз нусхаси — кеш калити).
+      final png = Uint8List.fromList(_png);
+      await t.runAsync(() => AppLaunchSplash.warmUpImage(png));
       await t.pumpWidget(_app(
-        launch: SplashAdLaunch(ad: ad, imageBytes: _png),
+        launch: SplashAdLaunch(ad: ad, imageBytes: png),
         onShown: (a) => shown.add(a.id),
         onOpenAd: (a) => opened = a,
       ));
@@ -930,8 +933,8 @@ void main() {
       await t.pump();
       expect(find.text(SplashBuyTexts.of('needContent', 'uz_Cyrl')), findsOneWidget);
       expect(svc.quotes, isEmpty);
-      // Эга 2026-11-28: кириш матнидаги сония — splash вақтидан (5 с), ягона манба.
-      expect(find.text('Илова очилганда 4 сония кўринади. Кўп тўлаганлар кўпроқ кўрсатилади.'), findsOneWidget);
+      // Эга 2026-11-28: кириш матнидаги сония — splash вақтидан, ягона манба (эга 2026-12-14: 3,5 с).
+      expect(find.text('Илова очилганда 3,5 сония кўринади. Кўп тўлаганлар кўпроқ кўрсатилади.'), findsOneWidget);
       expect(SplashBuyTexts.of('intro', 'ru', n: 5), contains('5 сек.'));
       // Эга 2026-11-28: креатив талаби расм танлаш ёнида.
       expect(find.byKey(SplashAdPurchaseScreen.creativeSpecKey), findsOneWidget);
@@ -983,7 +986,9 @@ void main() {
       expect(find.text(tr('oneTitle')), findsOneWidget);
       expect(find.byKey(SplashAdPurchaseScreen.introKey), findsOneWidget);
       expect(find.text(tr('heroTitle')), findsOneWidget);
-      expect(find.text(tr('heroSub', n: 4)), findsOneWidget, reason: 'сония — splash вақтидан (ягона манба)');
+      // Эга 2026-12-14: 3,5 с — харидорга ҳам шу ёзилади («3,5 сония»; кичик белги «3,5 с»).
+      expect(find.text(tr('heroSub', n: '3,5')), findsOneWidget, reason: 'сония — splash вақтидан (ягона манба)');
+      expect(find.text('3,5 с'), findsOneWidget);
       expect(find.text(tr('stepOne')), findsOneWidget);
       expect(find.byKey(SplashAdPurchaseScreen.republicOnlyKey), findsOneWidget);
       expect(find.text(tr('republicOnly')), findsNWidgets(2));

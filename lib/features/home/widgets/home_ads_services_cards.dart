@@ -94,7 +94,7 @@ HomeLiteCardData? _card(BuildContext context, String id, HomeAdsServicesActions 
           caption: context.tr('home_lite_railway_caption'),
           imagePath: kHomeRailwayTicketsCardImage,
           icon: Icons.train_rounded,
-          fit: HomeLiteImageFit.contain,
+          fit: HomeLiteImageFit.cover,
           onTap: a.openRailwayTickets,
         ),
       // «Авиа билетлар» (эга 2026-12-14): Поезддан кейин; авиакомпаниялар расмий сайтлари варағи. Расм — эганинг

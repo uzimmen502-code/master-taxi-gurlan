@@ -7,9 +7,10 @@ import '../../../core/theme/ava_tokens.dart';
 import '../../../core/utils/payment_provider_launcher.dart';
 import '../home_module_gate.dart';
 
-/// «Поезд чипталари» карточкаси расми — «Ўзбекистон темир йўллари» логотипининг вектор нусхаси (эга 2026-12-14;
-/// генератор `tools/make_railway_uty_logo_svg.py`). Карточкада кулранг ўрин ўртасида ([HomeLiteImageFit.contain]).
-const kHomeRailwayTicketsCardImage = 'assets/images/services/service_railway_uty.svg';
+/// «Поезд чипталари» карточкаси расми — «O'zbekiston temir yo'llari» баннери (эга расми 2026-12-14, кечқурун; 720×405
+/// webp; аввал — логотипнинг вектор нусхаси `assets/images/services/service_railway_uty.svg`, генератор
+/// `tools/make_railway_uty_logo_svg.py`). Карточкада бутунлай кўринади ([HomeLiteImageFit.cover]).
+const kHomeRailwayTicketsCardImage = 'assets/images/home/card_railway_uty_v1.webp';
 
 /// «Авиа билетлар» карточкаси расми — «AVA Авиачипталар» баннери (эга расми 2026-12-14; 720×405 webp). Карточкада
 /// бутунлай кўринади ([HomeLiteImageFit.cover] — contain + четлари ўша расм билан).

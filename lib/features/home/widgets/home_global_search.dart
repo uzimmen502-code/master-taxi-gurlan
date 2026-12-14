@@ -15,6 +15,7 @@ import '../../demand_offer/presentation/service_intent_card/service_intent_card.
 import '../../demand_offer/ui_adapters/demand_ui_adapter.dart';
 import '../../tv_market/models/tv_clip.dart';
 import '../../tv_market/repositories/tv_clips_repository.dart';
+import '../controllers/home_search_history.dart';
 import 'ava_chip.dart';
 import 'home_search_kind.dart';
 
@@ -60,10 +61,15 @@ class HomeGlobalSearchBar extends StatefulWidget {
     required this.onOpenEntry,
     required this.onOpenClip,
     this.onIntent,
+    this.history,
   });
 
   final Future<void> Function(SearchIndexEntry entry) onOpenEntry;
   final Future<void> Function(TvClip clip) onOpenClip;
+
+  /// Қурилмадаги қидирув тарихи (AI пуфакча хабари учун; тестда алмаштирилади). Сўров юборилганда ёки натижа
+  /// очилганда ёзилади — ҳар ҳарфда эмас.
+  final HomeSearchHistory? history;
 
   /// P0.3 — INTENT ТАСДИҚЛАНГАНДА.
   ///
@@ -153,6 +159,14 @@ class _HomeGlobalSearchBarState extends State<HomeGlobalSearchBar> {
     });
   }
 
+  /// Клавиатурадаги «Қидириш» — сўров тарихга ёзилади (эга 2026-12-14, пуфакча v2).
+  void _onSubmitted(String v) {
+    _record(v);
+    _onChanged(v);
+  }
+
+  void _record(String q) => unawaited((widget.history ?? HomeSearchHistory()).record(q));
+
   Future<void> _runSearch(String raw) async {
     final q = raw.trim();
     if (q.length < 2) {
@@ -227,11 +241,14 @@ class _HomeGlobalSearchBarState extends State<HomeGlobalSearchBar> {
   Future<void> _openIntent(IntentResult intent) async {
     final cb = widget.onIntent;
     if (cb == null) return;
+    _record(_query);
     await cb(intent);
     if (mounted) _clear();
   }
 
   Future<void> _open(HomeSearchHit hit) async {
+    // Натижа очилди — сўров тарихга (эга 2026-12-14, пуфакча v2).
+    _record(_query);
     if (hit.clip != null) {
       await widget.onOpenClip(hit.clip!);
     } else {
@@ -263,7 +280,7 @@ class _HomeGlobalSearchBarState extends State<HomeGlobalSearchBar> {
             controller: _ctrl,
             focusNode: _focus,
             onChanged: _onChanged,
-            onSubmitted: _onChanged,
+            onSubmitted: _onSubmitted,
             textInputAction: TextInputAction.search,
             style: AvaText.body.copyWith(color: c.ink),
             decoration: InputDecoration(

@@ -29,11 +29,15 @@ abstract final class AvaRobotColors {
 
 /// Робот боши. [animate] `false` ёки тизимда анимация ўчирилган бўлса — қимирламайди (ҳар кадр чизилмайди).
 class AvaRobot extends StatefulWidget {
-  const AvaRobot({super.key, this.size = 48, this.mood = AvaRobotMood.idle, this.animate = true});
+  const AvaRobot({super.key, this.size = 48, this.mood = AvaRobotMood.idle, this.animate = true, this.back = false});
 
   final double size;
   final AvaRobotMood mood;
   final bool animate;
+
+  /// Орқа томони (эга 2026-12-14, пуфакча v2: тик ўқ атрофида айланишда орқаси томошабинга қараганда) — юзсиз
+  /// дубулға орқаси; юз ҳеч қачон кўзгудагидек тескари чизилмайди.
+  final bool back;
 
   @override
   State<AvaRobot> createState() => _AvaRobotState();
@@ -78,7 +82,7 @@ class _AvaRobotState extends State<AvaRobot> with SingleTickerProviderStateMixin
   Widget build(BuildContext context) => RepaintBoundary(
         child: CustomPaint(
           size: Size.square(widget.size),
-          painter: AvaRobotPainter(mood: widget.mood, time: _t),
+          painter: AvaRobotPainter(mood: widget.mood, time: _t, back: widget.back),
         ),
       );
 }
@@ -106,10 +110,13 @@ double _keys(double p, List<(double, double)> stops) {
 }
 
 class AvaRobotPainter extends CustomPainter {
-  AvaRobotPainter({required this.mood, required this.time}) : super(repaint: time);
+  AvaRobotPainter({required this.mood, required this.time, this.back = false}) : super(repaint: time);
 
   final AvaRobotMood mood;
   final ValueListenable<double> time;
+
+  /// Орқа томони: дубулға, қулоқлар ва антенна; юз (экран, кўз, табассум) ЙЎҚ — ўрнида орқа қопқоқ ва шамоллатгич.
+  final bool back;
 
   static final _helmet = Path()
     ..moveTo(100, 40)
@@ -197,6 +204,12 @@ class AvaRobotPainter extends CustomPainter {
         ..strokeCap = StrokeCap.round
         ..color = const Color(0xE6FFFFFF),
     );
+
+    if (back) {
+      _paintBack(canvas);
+      canvas.restore();
+      return;
+    }
 
     // Юз — қора экран, ичида ҳаворанг ёғду.
     canvas.drawRRect(
@@ -292,6 +305,33 @@ class AvaRobotPainter extends CustomPainter {
     canvas.restore();
   }
 
+  /// Дубулға орқаси (эга 2026-12-14): юзсиз — ўртада оч қопқоқ, учта шамоллатгич тирқиши ва пастда винт.
+  /// Чап-ўнг симметрик: тик ўқ атрофида айланишда кўзгудагидек чизилса ҳам бир хил кўринади.
+  static void _paintBack(Canvas canvas) {
+    const panel = Rect.fromLTWH(58, 78, 84, 70);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(panel, const Radius.circular(26)),
+      Paint()..color = const Color(0x33B7791F),
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(panel, const Radius.circular(26)),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2
+        ..color = AvaRobotColors.helmetEdge,
+    );
+    final vent = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 5
+      ..strokeCap = StrokeCap.round
+      ..color = const Color(0x8C8A5A12);
+    for (var i = 0; i < 3; i++) {
+      final y = 98.0 + i * 13;
+      canvas.drawLine(Offset(80, y), Offset(120, y), vent);
+    }
+    canvas.drawCircle(const Offset(100, 138), 4, Paint()..color = AvaRobotColors.antenna);
+  }
+
   /// Кутишда қараш (7 с): марказ → чап → марказ → ўнг → марказ.
   static Offset _look(double t) {
     final p = avaPhase(t, 7);
@@ -339,5 +379,67 @@ class AvaRobotPainter extends CustomPainter {
       ).createShader(r);
 
   @override
-  bool shouldRepaint(AvaRobotPainter old) => old.mood != mood || old.time != time;
+  bool shouldRepaint(AvaRobotPainter old) => old.mood != mood || old.time != time || old.back != back;
+}
+
+/// Мўралаганда экран четини ушлаб турган қўл (эга 2026-12-14, пуфакча v2): кафт экран ташқарисида, учта бармоқ
+/// четдан ичкарига эгилиб чиқади. [fromRight] — ўнг четдаги қўл (бармоқлар чапга қарайди); чапдаги — кўзгудек.
+/// Ранглар — қулоқ ранги ([AvaRobotColors.earTop] → [AvaRobotColors.earBottom]).
+class AvaRobotHand extends StatelessWidget {
+  const AvaRobotHand({super.key, required this.fromRight, this.size = 18});
+
+  final bool fromRight;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+        size: Size(size, size * 0.9),
+        painter: _AvaRobotHandPainter(fromRight: fromRight),
+      );
+}
+
+class _AvaRobotHandPainter extends CustomPainter {
+  const _AvaRobotHandPainter({required this.fromRight});
+
+  final bool fromRight;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    if (!fromRight) {
+      // Чап чет — кўзгудек (бармоқлар ўнгга, экран ичига).
+      canvas.translate(size.width, 0);
+      canvas.scale(-1, 1);
+    }
+    // 20 × 18 бирликда чизилади; бармоқлар чапда (экран ичида), кафт ўнгда (чет ортида).
+    canvas.scale(size.width / 20, size.height / 18);
+    final fill = Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [AvaRobotColors.earTop, AvaRobotColors.earBottom],
+      ).createShader(const Rect.fromLTWH(0, 0, 20, 18));
+    final edge = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.9
+      ..color = const Color(0xFF15181C);
+    // Кафт (чет ортидан кўринган қисми) — юмалоқ.
+    final palm = RRect.fromRectAndRadius(const Rect.fromLTWH(12, 0.5, 8, 17), const Radius.circular(5));
+    canvas.drawRRect(palm, fill);
+    // Учта калта бармоқ — четдан ичкарига эгилган (учлари юмалоқ).
+    for (var i = 0; i < 3; i++) {
+      final f = RRect.fromRectAndRadius(Rect.fromLTWH(4, 1.2 + i * 5.4, 10.5, 4.8), const Radius.circular(2.4));
+      canvas.drawRRect(f, fill);
+      canvas.drawRRect(f, edge);
+    }
+    // Бармоқ учидаги ялтироқ.
+    final gloss = Paint()..color = const Color(0x4DFFFFFF);
+    for (var i = 0; i < 3; i++) {
+      canvas.drawCircle(Offset(6.2, 2.9 + i * 5.4), 1.0, gloss);
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_AvaRobotHandPainter old) => old.fromRight != fromRight;
 }

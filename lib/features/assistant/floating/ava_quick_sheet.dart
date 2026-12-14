@@ -124,7 +124,7 @@ Future<void> openAvaBubbleAssistant(
       (region.isNotEmpty || resolveRegion != null) &&
       (supermarketOpen ?? () => ServiceConfigHolder.isOpenable('supermarket'))();
   final taxonomy = loadTaxonomy ?? smTaxonomyCachedOrLoad;
-  final names = loadRegionNames ?? _regionNames;
+  final names = loadRegionNames ?? avaRegionNamesLoad;
   final r = await showModalBottomSheet<AvaQuickResult>(
     context: ctx,
     isScrollControlled: true,
@@ -162,8 +162,8 @@ Future<void> openAvaBubbleAssistant(
 
 Future<String> _savedPhone() async => (await SharedPreferences.getInstance()).getString('user_phone') ?? '';
 
-/// Вилоят номлари (`geo_regions`, фаоллари) — фойдаланувчи тилида.
-Future<Map<String, String>> _regionNames(String lang) async =>
+/// Вилоят номлари (`geo_regions`, фаоллари) — фойдаланувчи тилида (нарх воситалари ва пуфакча хабарлари).
+Future<Map<String, String>> avaRegionNamesLoad(String lang) async =>
     {for (final r in await ServiceConfigRepository().fetchRegions()) r.id: r.nameFor(lang)};
 
 class AvaQuickSheet extends StatefulWidget {

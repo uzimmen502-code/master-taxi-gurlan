@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:ava_gurlan/core/service_config_holder.dart';
 import 'package:ava_gurlan/features/assistant/assistant_entry.dart';
 import 'package:ava_gurlan/features/assistant/floating/ava_bubble_controller.dart';
+import 'package:ava_gurlan/features/assistant/floating/ava_bubble_messages.dart';
 import 'package:ava_gurlan/features/assistant/floating/ava_bubble_overlay.dart';
 import 'package:ava_gurlan/features/assistant/floating/ava_bubble_toggle.dart';
 import 'package:ava_gurlan/features/assistant/floating/ava_quick_sheet.dart';
@@ -15,13 +17,17 @@ import 'package:ava_gurlan/features/assistant/services/assistant_service.dart';
 import 'package:ava_gurlan/models/service_module_config.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_core_platform_interface/test.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-// Эга 2026-12-13: AI пуфакча — робот (48 px, 4 ҳолат), ҳамма экранда, четга кириб қулоғи кўриниб туради.
+// Эга 2026-12-13: AI пуфакча — робот (4 ҳолат), ҳамма экранда.
+// Эга 2026-12-14 (пуфакча v2): 72 px; ҳар 7 с сакраш + тик ўқ атрофида айланиш; 3 сакрашдан кейин ёки экран
+// айлантирилса — четдан мўралайди (45°, ≈ярми, иккита қўл); мўралаётганга тегилса — сакраб чиқади ва салом;
+// илова очилганда ҳақиқий маълумотдан хабарлар (ҳар сакрашда биттадан, гап 6 с).
 
 class _FakeService implements AssistantService {
   _FakeService([this.status]);
@@ -68,16 +74,34 @@ final _opened = <String>[];
 /// Босилган пайтдаги экран ҳолати (тур, белгиланганми, мавзу, гуруҳ очувчи) — варақага шу узатилади.
 final _targets = <AvaBubbleTarget>[];
 
-/// Илова каби: илдиз — бош саҳифа белгиси; пуфакча [MaterialApp.builder] да.
+/// Пуфакча ҳодисалари ([AvaBubbleOverlay.onEvent]): `cycle`, `hop`, `peek`, `out`, `balloon:<id>`, ...
+final _events = <String>[];
+
+/// Босилган хабарлар ([AvaBubbleOverlay.onMessage]).
+final _acted = <AvaBubbleMessage>[];
+
+/// Ҳодисалар вақти билан (мс, сохта соат) — хато бўлса ҳисоботда кўринади.
+final _timeline = <String>[];
+var _t0 = DateTime(2000);
+
+/// Илова каби: илдиз — бош саҳифа белгиси; пуфакча [MaterialApp.builder] да. Хабарлар сукут бўйича — йўқ
+/// (тармоқсиз); [reduceMotion] — тизимда «анимацияни камайтириш»; [ticker] — пуфакча устидаги TickerMode.
 Future<void> _pumpApp(
   WidgetTester tester, {
   AvaBubbleController? controller,
   bool rootScope = true,
   Widget? home,
+  AvaBubbleMessagesLoader? messages,
+  bool reduceMotion = false,
+  ValueListenable<bool>? ticker,
+  Duration hopEvery = const Duration(seconds: 7),
+  DateTime Function()? now,
 }) async {
   tester.view.physicalSize = const Size(400 * 2, 800 * 2);
   tester.view.devicePixelRatio = 2;
   addTearDown(tester.view.reset);
+  _t0 = tester.binding.clock.now();
+  _timeline.clear();
   final c = controller ?? AvaBubbleController.instance;
   final body = home ??
       Scaffold(
@@ -89,27 +113,90 @@ Future<void> _pumpApp(
   await tester.pumpWidget(MaterialApp(
     navigatorKey: _navKey,
     navigatorObservers: [c.tracker],
-    builder: (context, child) => AvaBubbleOverlay(
-      controller: c,
-      navigator: () => _navKey.currentState,
-      animateRobot: false,
-      // Ишлаб чиқаришдаги йўл: overlay [AvaBubbleTarget] майдонларини ўзи узатади — тест фақат [openAvaBubbleAssistant] ни
-      // алмаштиради (review bubble-nav-2: аввал бутун узатиш қатори тестда алмаштирилиб, текширилмасди).
-      open: (nav, {required module, scoped = false, subject, openGroup}) async {
-        _opened.add(module);
-        _targets.add((module: module, scoped: scoped, subject: subject, openGroup: openGroup));
-      },
-      child: child!,
-    ),
+    builder: (context, child) {
+      Widget w = AvaBubbleOverlay(
+        controller: c,
+        navigator: () => _navKey.currentState,
+        animateRobot: false,
+        messages: messages ?? (_) async => const [],
+        onMessage: (nav, m, openGroup) async => _acted.add(m),
+        onEvent: (e) {
+          _events.add(e);
+          _timeline.add('${tester.binding.clock.now().difference(_t0).inMilliseconds}:$e');
+        },
+        hopEvery: hopEvery,
+        now: now,
+        // Ишлаб чиқаришдаги йўл: overlay [AvaBubbleTarget] майдонларини ўзи узатади — тест фақат [openAvaBubbleAssistant]
+        // ни алмаштиради (review bubble-nav-2: аввал бутун узатиш қатори тестда алмаштирилиб, текширилмасди).
+        open: (nav, {required module, scoped = false, subject, openGroup}) async {
+          _opened.add(module);
+          _targets.add((module: module, scoped: scoped, subject: subject, openGroup: openGroup));
+        },
+        child: child!,
+      );
+      if (ticker != null) {
+        final inner = w;
+        w = ValueListenableBuilder<bool>(
+          valueListenable: ticker,
+          builder: (_, on, __) => TickerMode(enabled: on, child: inner),
+        );
+      }
+      if (reduceMotion) w = MediaQuery(data: MediaQuery.of(context).copyWith(disableAnimations: true), child: w);
+      return w;
+    },
     home: rootScope ? AvaBubbleScope(controller: c, root: true, module: AvaBubbleModules.home, child: body) : body,
   ));
   await tester.pump();
   await tester.pump();
 }
 
+/// Сохта соат бўйича вақт ўтказиш (кадрлар билан — анимациялар ҳам юради).
+Future<void> _advance(WidgetTester t, Duration d, {Duration step = const Duration(milliseconds: 100)}) async {
+  var left = d;
+  while (left > Duration.zero) {
+    final s = left < step ? left : step;
+    await t.pump(s);
+    left -= s;
+  }
+}
+
+/// [ok] бажарилгунча (энг кўпи [max]) вақт ўтказади; ўтган вақтни қайтаради.
+Future<Duration> _until(WidgetTester t, bool Function() ok, {Duration max = const Duration(seconds: 30)}) async {
+  var spent = Duration.zero;
+  while (!ok() && spent < max) {
+    await t.pump(const Duration(milliseconds: 100));
+    spent += const Duration(milliseconds: 100);
+  }
+  expect(ok(), isTrue, reason: 'кутилган ҳолат $max ичида келмади; ${_timeline.join(' ')}');
+  return spent;
+}
+
+int _count(String e) => _events.where((x) => x == e).length;
+
+Duration _s(num seconds) => Duration(milliseconds: (seconds * 1000).round());
+
+/// Хабар (сохта манба учун; матн — оддий).
+AvaBubbleMessage _msg(String id, {AvaBubbleMessageKind kind = AvaBubbleMessageKind.realty}) => AvaBubbleMessage(
+      kind: kind,
+      id: id,
+      target: AvaBubbleMessageTarget.smGroup,
+      targetId: 'onion',
+      text: (_) => 'TXT $id',
+    );
+
 Finder get _bubble => find.byKey(const ValueKey('ava_bubble'));
 Finder get _open => find.byKey(const ValueKey('ava_bubble_open'));
-Finder get _docked => find.byKey(const ValueKey('ava_bubble_docked'));
+Finder get _peekF => find.byKey(const ValueKey('ava_bubble_peek'));
+Finder get _robot => find.byKey(const ValueKey('ava_bubble_robot'));
+Finder get _balloonF => find.byKey(const ValueKey('ava_bubble_balloon'));
+
+/// Мўралаш қиялиги (радиан) — `ava_bubble_tilt` трансформидан.
+double _tilt(WidgetTester t) {
+  final m = t.widget<Transform>(find.byKey(const ValueKey('ava_bubble_tilt'))).transform;
+  return math.atan2(m.entry(1, 0), m.entry(0, 0));
+}
+
+AvaRobot _robotWidget(WidgetTester t) => t.widget<AvaRobot>(find.descendant(of: _bubble, matching: find.byType(AvaRobot)));
 
 /// Ўчиқ — созланмаган (бугунги production: модул ҳеч қайси қатламда йўқ → яширин).
 void _moduleOn([bool on = true]) => on
@@ -141,8 +228,11 @@ void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     AvaBubbleController.instance.debugReset();
+    AvaBubbleSession.resetForTest();
     _opened.clear();
     _targets.clear();
+    _events.clear();
+    _acted.clear();
     _moduleOn();
   });
 
@@ -165,7 +255,7 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(_bubble, findsOneWidget);
-      expect(_open, findsOneWidget, reason: 'кўринганда очиқ, 4 с дан кейин четга');
+      expect(_open, findsOneWidget, reason: 'кўринганда ўз жойида (мўраламайди)');
     });
   });
 
@@ -238,25 +328,153 @@ void main() {
   });
 
   group('ҳаракат', () {
-    testWidgets('4 с тегилмаса — четга (қулоғи); қулоққа тегилса — чиқади', (tester) async {
+    testWidgets('72 px ҳамма экранда; ҳит-майдон роботдан кичик эмас', (tester) async {
       await _pumpApp(tester);
-      expect(_open, findsOneWidget);
-      await tester.pump(const Duration(seconds: 4));
-      await tester.pumpAndSettle();
-      expect(_docked, findsOneWidget);
-      final rect = tester.getRect(_docked);
-      expect(400 - rect.left, inInclusiveRange(20, 30), reason: 'экранда фақат қулоқ ва бош чети (≈ 24 px ҳит-майдон)');
-      await tester.tapAt(Offset(398, rect.center.dy));
-      await tester.pumpAndSettle();
-      expect(_open, findsOneWidget);
-      expect(_opened, isEmpty, reason: 'четдаги қулоққа тегиш — фақат чиқаради, варақа очмайди');
+      expect(tester.getSize(_robot), const Size(72, 72));
+      final hit = tester.getSize(_open);
+      expect(hit.width, greaterThanOrEqualTo(72));
+      expect(hit.height, greaterThanOrEqualTo(72));
+      await _push(tester, const AvaBubbleScope(module: AvaBubbleModules.supermarket, child: Scaffold(body: Text('sm'))));
+      expect(tester.getSize(_robot), const Size(72, 72));
     });
 
-    testWidgets('экран айлантирилса — дарров четга', (tester) async {
+    testWidgets('ҳар 7 с да сакраш (айланиш билан); 3 тасидан кейин (≈21 с) четдан мўралайди', (tester) async {
+      await _pumpApp(tester);
+      await _advance(tester, _s(6.9));
+      expect(_count('hop'), 0);
+      await _advance(tester, _s(0.2));
+      expect(_count('hop'), 1);
+      await _advance(tester, _s(7));
+      expect(_count('hop'), 2);
+      expect(_open, findsOneWidget);
+      await _advance(tester, _s(6.5));
+      expect(_count('peek'), 0, reason: '2 та сакрашда ҳали мўраламайди');
+      await _advance(tester, _s(1.5));
+      expect(_count('hop'), 3);
+      expect(_count('peek'), 1);
+      await tester.pumpAndSettle();
+      expect(_peekF, findsOneWidget);
+      // 45° қия (ўнг четда — бош ичкарига эгилган), ≈ярми кўринади, иккита қўл чети ушлаган.
+      expect(_tilt(tester), closeTo(-math.pi / 4, 1e-6));
+      final r = tester.getRect(_robot);
+      expect((400 - r.left) / r.width, inInclusiveRange(0.45, 0.65));
+      for (final k in const ['ava_bubble_hand_top', 'ava_bubble_hand_bottom']) {
+        final h = tester.getRect(find.byKey(ValueKey(k)));
+        expect(h.left, lessThan(400), reason: '$k экранда');
+        expect(h.right, greaterThanOrEqualTo(400), reason: '$k чет ортидан ушлаган');
+      }
+      // Мўралаётганда сакрамайди.
+      await _advance(tester, _s(15));
+      expect(_count('hop'), 3);
+    });
+
+    testWidgets('айланишда орқаси қараганда — юзсиз дубулға орқаси; бошида ва охирида — юз', (tester) async {
+      await _pumpApp(tester);
+      await _advance(tester, _s(7));
+      expect(_count('hop'), 1);
+      final backs = <bool>[];
+      final tops = <double>[];
+      for (var i = 0; i < 16; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+        if (find.byKey(const ValueKey('ava_bubble_spin')).evaluate().isNotEmpty) {
+          final spin = tester.widget<Transform>(find.byKey(const ValueKey('ava_bubble_spin'))).transform;
+          // rotateY: entry(0,0) = cos(θ) — манфий бўлса орқаси томошабинга қараган.
+          expect(_robotWidget(tester).back, spin.entry(0, 0) < 0);
+        }
+        backs.add(_robotWidget(tester).back);
+        tops.add(tester.getRect(_robot).top);
+      }
+      expect(backs, contains(true), reason: 'ярим айланишда — орқаси');
+      expect(backs.last, isFalse, reason: 'айланиш тугади — юзи');
+      final rest = tops.last;
+      expect(rest - tops.reduce(math.min), inInclusiveRange(10, 14), reason: '≈10–14 px сакраш');
+    });
+
+    testWidgets('анимация камайтирилган: сакраш/айланиш йўқ, лекин 3 даврдан кейин мўралаш (анимациясиз)', (tester) async {
+      await _pumpApp(tester, reduceMotion: true);
+      await _advance(tester, _s(21.2));
+      expect(_count('cycle'), 3);
+      expect(_count('hop'), 0);
+      expect(find.byKey(const ValueKey('ava_bubble_spin')), findsNothing);
+      expect(_count('peek'), 1);
+      await tester.pump();
+      expect(_peekF, findsOneWidget);
+      expect(_tilt(tester), closeTo(-math.pi / 4, 1e-6), reason: 'дарҳол, анимациясиз');
+    });
+
+    testWidgets('экран айлантирилса — дарҳол мўралашга', (tester) async {
       await _pumpApp(tester);
       await tester.drag(find.byKey(const ValueKey('home_list')), const Offset(0, -300));
       await tester.pumpAndSettle();
-      expect(_docked, findsOneWidget);
+      expect(_peekF, findsOneWidget);
+      expect(_events, contains('peek'));
+    });
+
+    testWidgets('мўралаётганга тегилса — хурсанд, сакраб жойига қайтади ва экранга мос салом; варақа очилмайди',
+        (tester) async {
+      await _pumpApp(tester);
+      await tester.drag(find.byKey(const ValueKey('home_list')), const Offset(0, -300));
+      await tester.pumpAndSettle();
+      final r = tester.getRect(_robot);
+      await tester.tapAt(Offset(394, r.center.dy));
+      await tester.pump();
+      expect(_events.last, 'out');
+      expect(_robotWidget(tester).mood, AvaRobotMood.happy);
+      await _advance(tester, _s(0.8));
+      expect(_open, findsOneWidget);
+      expect(tester.getRect(_robot).left, closeTo(400 - 12 - 72, 0.5), reason: 'ўз жойида');
+      expect(_balloonF, findsOneWidget);
+      expect(find.text('ava_greet_home'), findsOneWidget);
+      expect(_opened, isEmpty, reason: 'мўралаётганга тегиш — фақат чиқаради');
+      // Салом 6 с, кейин йўқолади.
+      await _advance(tester, _s(6.5));
+      expect(_balloonF, findsNothing);
+      // Ташқаридаги роботга тегилса — мини-варақа.
+      await tester.tap(_open);
+      await tester.pump();
+      expect(_opened, [AvaBubbleModules.home]);
+    });
+
+    testWidgets('салом экранга мос: Супермаркет; белгисиз экран — «Нима ёрдам керак?»', (tester) async {
+      await _pumpApp(tester);
+      await _push(
+          tester, const AvaBubbleScope(module: AvaBubbleModules.supermarket, child: Scaffold(body: Text('sm'))));
+      await _advance(tester, _s(21.8));
+      expect(_peekF, findsOneWidget);
+      await tester.pumpAndSettle();
+      await tester.tapAt(Offset(394, tester.getRect(_robot).center.dy));
+      await _until(tester, () => _balloonF.evaluate().isNotEmpty, max: _s(1.5));
+      expect(find.text('ava_greet_supermarket'), findsOneWidget);
+      await tester.tap(_balloonF);
+      await tester.pump();
+      expect(_opened, [AvaBubbleModules.supermarket], reason: 'саломга тегилса — мини-варақа');
+      _navKey.currentState!.pop();
+      await tester.pumpAndSettle();
+      await _push(tester, const Scaffold(body: Text('plain')));
+      // Белгисиз экран: 3 сакрашдан кейин мўралайди.
+      await _advance(tester, _s(22.5));
+      expect(_peekF, findsOneWidget);
+      await tester.pumpAndSettle();
+      await tester.tapAt(Offset(394, tester.getRect(_robot).center.dy));
+      await _until(tester, () => _balloonF.evaluate().isNotEmpty, max: _s(1.5));
+      expect(find.text('ava_greet_default'), findsOneWidget);
+    });
+
+    testWidgets('суриш пайтида сакрамайди; қўйиб юборилгач 7 с дан кейин', (tester) async {
+      await _pumpApp(tester);
+      final g = await tester.startGesture(tester.getCenter(_open));
+      await g.moveBy(const Offset(-40, -20));
+      await tester.pump();
+      await g.moveBy(const Offset(-40, -20));
+      await tester.pump();
+      await _advance(tester, _s(16));
+      expect(_count('hop'), 0, reason: 'бармоқ роботда');
+      await g.up();
+      await tester.pump();
+      await _advance(tester, _s(6.8));
+      expect(_count('hop'), 0);
+      await _advance(tester, _s(0.4));
+      expect(_count('hop'), 1);
     });
 
     testWidgets('суриб чапга қўйилса — чап четга ёпишади, жойи сақланади', (tester) async {
@@ -269,15 +487,22 @@ void main() {
       expect(tester.getRect(_open).left, lessThan(20));
     });
 
-    testWidgets('тепа қатор ва пастки менюни ёпмайди (пастга сурилса ҳам)', (tester) async {
+    testWidgets('тепа 120 px (AppBar тугмалари) ва пастки 150 px ни ёпмайди — сакраганда ҳам', (tester) async {
       await _pumpApp(tester);
       await tester.drag(_open, const Offset(0, 700));
       await tester.pumpAndSettle();
-      final r = tester.getRect(_open);
-      expect(r.bottom, lessThanOrEqualTo(800 - 150 + 8), reason: 'пастки 150 px — меню ва «Буюртма бериш»');
+      expect(tester.getRect(_robot).bottom, lessThanOrEqualTo(800 - 150), reason: 'пастки 150 px — меню ва «Буюртма бериш»');
       await tester.drag(_open, const Offset(0, -900));
       await tester.pumpAndSettle();
-      expect(tester.getRect(_open).top, greaterThanOrEqualTo(kToolbarHeight));
+      expect(tester.getRect(_robot).top, greaterThanOrEqualTo(kAvaBubbleTopBand));
+      // Тепада турганда сакраш ҳам 120 px га кирмайди.
+      var minTop = double.infinity;
+      for (var i = 0; i < 80; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+        minTop = math.min(minTop, tester.getRect(_robot).top);
+      }
+      expect(_count('hop'), 1);
+      expect(minTop, greaterThanOrEqualTo(kAvaBubbleTopBand));
     });
 
     testWidgets('босилса — шу экран тури билан очилади (Супермаркетда — Супермаркет саволлари)', (tester) async {
@@ -372,6 +597,179 @@ void main() {
       SharedPreferences.setMockInitialValues({AvaBubbleController.kPrefOff: true});
       await _pumpApp(tester);
       expect(_bubble, findsNothing);
+    });
+  });
+
+  group('хабарлар (ҳақиқий маълумотдан)', () {
+    testWidgets('пуфакча модули ўчиқ — ҳеч нарса ўқилмайди; ёқилгач — бир марта', (tester) async {
+      var loads = 0;
+      _moduleOn(false);
+      await _pumpApp(tester, messages: (_) async {
+        loads++;
+        return const [];
+      });
+      await _advance(tester, _s(10));
+      expect(loads, 0);
+      _moduleOn();
+      ServiceConfigHolder.revision.value++;
+      await tester.pump();
+      await tester.pump();
+      expect(_bubble, findsOneWidget);
+      expect(loads, 1);
+      await _advance(tester, _s(10));
+      expect(loads, 1);
+    });
+
+    testWidgets('бўш манбалар — гап йўқ, одатдаги сакраш/мўралаш', (tester) async {
+      await _pumpApp(tester);
+      await _advance(tester, _s(22));
+      expect(_events.where((e) => e.startsWith('balloon:')), isEmpty);
+      expect(_balloonF, findsNothing);
+      expect(_count('peek'), 1);
+    });
+
+    testWidgets('a → e тартибида, ҳар сакрашда биттадан (6 с); кейин 3 та бўш сакраш — мўралаш', (tester) async {
+      var loads = 0;
+      await _pumpApp(tester, messages: (lang) async {
+        loads++;
+        return [_msg('a'), _msg('c', kind: AvaBubbleMessageKind.priceDrop), _msg('e', kind: AvaBubbleMessageKind.basket)];
+      });
+      expect(loads, 1, reason: 'илова очилганда БИР марта');
+      // Биринчи сакраш (7 с) — биринчи хабар.
+      final first = await _until(tester, () => find.text('TXT a').evaluate().isNotEmpty, max: _s(8));
+      expect(first.inMilliseconds, inInclusiveRange(7000, 8000));
+      expect(_count('hop'), 1);
+      expect(find.text('ava_msg_view'), findsOneWidget, reason: '«Кўриш →» амали');
+      await _advance(tester, _s(5.8));
+      expect(find.text('TXT a'), findsOneWidget, reason: '6 с кўринади');
+      await _until(tester, () => _balloonF.evaluate().isEmpty, max: _s(1));
+      // Кейинги сакрашда — кейингиси (гап тугагач; бир вақтда фақат битта гап).
+      await _until(tester, () => find.text('TXT c').evaluate().isNotEmpty, max: _s(2));
+      expect(_count('hop'), 2);
+      expect(find.text('TXT a'), findsNothing);
+      await _until(tester, () => find.text('TXT e').evaluate().isNotEmpty, max: _s(8));
+      expect(_count('hop'), 3);
+      expect(_events.where((e) => e.startsWith('balloon:')), ['balloon:a', 'balloon:c', 'balloon:e']);
+      expect(_count('peek'), 0);
+      // Хабарлар тугади — 3 та бўш сакраш (охирги хабар сакрашидан ≈21 с) дан кейин мўралайди.
+      await _until(tester, () => _balloonF.evaluate().isEmpty, max: _s(7));
+      await _until(tester, () => _count('peek') == 1, max: _s(25));
+      final afterLast = _events.sublist(_events.lastIndexOf('balloon_end'));
+      expect(afterLast.where((e) => e == 'hop'), hasLength(3));
+      expect(afterLast.last, 'peek');
+      expect(_count('hop'), 6, reason: '3 та хабар + 3 та бўш сакраш');
+      expect(loads, 1, reason: 'қайта ўқилмайди');
+    });
+
+    testWidgets('гап кўринганда сакрамайди (гап тугагач)', (tester) async {
+      await _pumpApp(tester, hopEvery: _s(3), messages: (_) async => [_msg('x')]);
+      await _advance(tester, _s(3.8));
+      expect(_balloonF, findsOneWidget);
+      final shownAt = _events.indexOf('balloon:x');
+      await _advance(tester, _s(6.5));
+      final endAt = _events.indexOf('balloon_end');
+      expect(endAt, greaterThan(shownAt));
+      expect(_events.sublist(shownAt, endAt), isNot(contains('hop')), reason: 'гап пайтида сакраш йўқ');
+      await _advance(tester, _s(0.6));
+      expect(_events.sublist(endAt), contains('hop'), reason: 'гап тугагач — сакраш');
+    });
+
+    testWidgets('гапга тегилса — хабар амали (бир марта); гапдан ташқарига тегиш эътиборсиз', (tester) async {
+      await _pumpApp(tester, messages: (_) async => [_msg('a'), _msg('b')]);
+      await _advance(tester, _s(7.8));
+      expect(find.text('TXT a'), findsOneWidget);
+      await tester.tapAt(const Offset(40, 400));
+      await tester.pump();
+      expect(find.text('TXT a'), findsOneWidget, reason: 'ташқарига тегиш — гап қолади');
+      expect(_acted, isEmpty);
+      await tester.tap(_balloonF);
+      await tester.pump();
+      expect(_acted.map((m) => m.id), ['a']);
+      expect(AvaBubbleSession.acted('a'), isTrue);
+      expect(_balloonF, findsNothing);
+      expect(_opened, isEmpty, reason: 'хабар амали — мини-варақа эмас');
+    });
+
+    testWidgets('босилган хабар шу сессияда қайтарилмайди; фонда ≥ 30 дақ — қайта очилиш (хабарлар яна)', (tester) async {
+      var now = DateTime(2026, 12, 14, 10);
+      var loads = 0;
+      addTearDown(() => tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed));
+      await _pumpApp(tester, now: () => now, messages: (_) async {
+        loads++;
+        return [_msg('a'), _msg('b')];
+      });
+      await _advance(tester, _s(7.8));
+      await tester.tap(_balloonF);
+      await tester.pump();
+      expect(_acted.map((m) => m.id), ['a']);
+      // Фон: 10 дақ — қайта очилиш эмас.
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      now = now.add(const Duration(minutes: 10));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(loads, 1);
+      // Фон: 31 дақ — илова қайта очилди: хабарлар қайта ўқилади, «a» (босилган) — йўқ.
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      now = now.add(const Duration(minutes: 31));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      await tester.pump();
+      expect(loads, 2);
+      _events.clear();
+      await _advance(tester, _s(7.8));
+      expect(_events.where((e) => e.startsWith('balloon:')), ['balloon:b']);
+      expect(find.text('TXT a'), findsNothing);
+    });
+
+    testWidgets('яширин экранда / варақа устида гап йўқ; қайтилганда хабар навбатга қайтган', (tester) async {
+      await _pumpApp(tester, messages: (_) async => [_msg('a')]);
+      await _advance(tester, _s(7.8));
+      expect(find.text('TXT a'), findsOneWidget);
+      await _push(tester, const AvaBubbleScope(hidden: true, child: Scaffold(body: Text('video'))));
+      expect(_bubble, findsNothing);
+      expect(_balloonF, findsNothing);
+      await _pop(tester);
+      expect(_balloonF, findsNothing);
+      await _advance(tester, _s(7.8));
+      expect(find.text('TXT a'), findsOneWidget, reason: 'узилган хабар қайта кўрсатилади');
+    });
+
+    testWidgets('айлантирилса — гап ёпилади, робот мўралайди', (tester) async {
+      await _pumpApp(tester, messages: (_) async => [_msg('a')]);
+      await _advance(tester, _s(7.8));
+      expect(_balloonF, findsOneWidget);
+      await tester.drag(find.byKey(const ValueKey('home_list')), const Offset(0, -300));
+      await tester.pumpAndSettle();
+      expect(_balloonF, findsNothing);
+      expect(_peekF, findsOneWidget);
+    });
+  });
+
+  group('тўхтаб туриш (фон, TickerMode)', () {
+    testWidgets('илова фонда — сакраш ва вақт ҳисоби йўқ; қайтса (< 30 дақ) — давом этади', (tester) async {
+      addTearDown(() => tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed));
+      await _pumpApp(tester);
+      await _advance(tester, _s(3));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await _advance(tester, _s(30));
+      expect(_count('cycle'), 0);
+      expect(_count('peek'), 0);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(_count('app_open'), 1, reason: 'фақат биринчи очилиш');
+      await _advance(tester, _s(7.2));
+      expect(_count('hop'), 1);
+    });
+
+    testWidgets('TickerMode ўчиқ — сакраш йўқ; ёқилса — 7 с дан кейин', (tester) async {
+      final on = ValueNotifier(false);
+      await _pumpApp(tester, ticker: on);
+      await _advance(tester, _s(25));
+      expect(_count('cycle'), 0);
+      on.value = true;
+      await tester.pump();
+      await _advance(tester, _s(7.2));
+      expect(_count('hop'), 1);
     });
   });
 

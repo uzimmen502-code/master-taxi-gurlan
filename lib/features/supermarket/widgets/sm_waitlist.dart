@@ -24,6 +24,16 @@ class SmWaitlistService {
     }
   }
 
+  /// Энг охирги [limit] та ёзилган маҳсулот, энг янгиси биринчи (рўйхат охирига қўшилади — [subscribe]). AI пуфакча
+  /// хабари учун (эга 2026-12-14: «≤10»). Хато — бўш.
+  Future<List<String>> recent({int limit = 10}) async {
+    try {
+      return smWaitlistRecent((await _prefs()).getStringList(_key), limit: limit);
+    } catch (_) {
+      return const [];
+    }
+  }
+
   Future<void> subscribe(String productId) async {
     await (_fns ?? FirebaseFunctions.instance).httpsCallable('smWaitlistSubscribe').call<Object?>({'productId': productId});
     try {
@@ -34,6 +44,17 @@ class SmWaitlistService {
       await p.setStringList(_key, ids.length > 200 ? ids.sublist(ids.length - 200) : ids);
     } catch (_) {}
   }
+}
+
+/// Тоза функция: сақланган рўйхатдан (эскиси олдин) охирги [limit] та, энг янгиси биринчи; бўш/такрор ташланади.
+List<String> smWaitlistRecent(List<String>? stored, {int limit = 10}) {
+  final out = <String>[];
+  for (final id in (stored ?? const <String>[]).reversed) {
+    if (out.length >= limit) break;
+    final t = id.trim();
+    if (t.isNotEmpty && !out.contains(t)) out.add(t);
+  }
+  return out;
 }
 
 /// Тугаган маҳсулот учун тугма: босилса — тушунтириш (ҳозир тўлов йўқ) → тасдиқ → навбат. Ёзилган бўлса — «✓ Хабар берамиз».

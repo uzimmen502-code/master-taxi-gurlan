@@ -64,6 +64,16 @@ class FirestoreSmListsStore implements SmListsStore {
 
   @override
   Future<void> delete(String listId) => _col().doc(listId).delete();
+
+  /// Сервер ёзадиган кейинги эслатма вақти (`remindNextAt` — onSmListWrite / smWeeklyReminder, клиент ёзмайди) —
+  /// AI пуфакча хабари учун (эга 2026-12-14): БИТТА ҳужжат. Ҳужжат/майдон йўқ — `null`. Хато — ташланади.
+  Future<DateTime?> remindNextAt(String listId) async => smRemindNextAtOf((await _col().doc(listId).get()).data());
+}
+
+/// `remindNextAt` (Firestore Timestamp) → вақт; йўқ ёки бошқа тур — `null` (26-банд: ҳимоявий ўқиш).
+DateTime? smRemindNextAtOf(Map<String, dynamic>? d) {
+  final v = d?['remindNextAt'];
+  return v is Timestamp ? v.toDate() : null;
 }
 
 /// Рўйхат сақланган пайтдаги нархлар (`offerId → сўм`) — ФАҚАТ шу қурилмада, «нарх ўзгарди» кўрсатиш учун.

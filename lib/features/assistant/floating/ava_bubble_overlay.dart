@@ -1,33 +1,90 @@
 import 'dart:async';
+import 'dart:math' as math;
+import 'dart:ui' show lerpDouble;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/service_config_holder.dart';
+import 'ava_bubble_balloon.dart';
 import 'ava_bubble_controller.dart';
+import 'ava_bubble_messages.dart';
 import 'ava_quick_sheet.dart';
 import 'ava_robot.dart';
 
-/// Пуфакча ўлчами (эга 2026-12-13: 60 px катта → 48 px; бармоқ учун энг кам ўлчам).
-const kAvaBubbleSize = 48.0;
+/// Пуфакча ўлчами (эга 2026-12-14, пуфакча v2: 48 × 1,5 = 72 px ҲАММА экранда; ҳит-майдон ҳам камида 72).
+const kAvaBubbleSize = 72.0;
 
-/// Четда кўринадиган қисми: қулоқ ва бошнинг чети (канвас BubbleDock «2. Четда — қулоғи кўринади»).
-const kAvaBubbleDockVisible = 18.0;
+/// Сакраш (эга 2026-12-14: ≈10–14 px юқорига ва пастга + тик ўқ атрофида БИТТА тўлиқ айланиш, жами ≈0,6–0,8 с).
+const kAvaHopHeight = 12.0;
+const kAvaHopDuration = Duration(milliseconds: 700);
 
-/// Ҳит-майдон (бармоқ): робот атрофида [_pad] — четда ҳам камида 24 px кенглик қолади.
-const _pad = 6.0;
-const _boxW = kAvaBubbleSize + 2 * _pad;
-const _boxH = kAvaBubbleSize + 8;
+/// Тегилмайдиган оралиқлар: тепа 120 px (AppBar тугмалари — сават, қидирув; эга тасдиқлаган таклиф) ва пастки
+/// 150 px (пастки меню, «Буюртма бериш» тугмаси). Сакраганда ҳам тепа оралиққа кирмайди.
+const kAvaBubbleTopBand = 120.0;
+const kAvaBubbleBottomBand = 150.0;
+
+/// Мўралаш (эга 2026-12-14): экран четида 45° қия, ≈ярми кўринади (иккинчи кўз ҳам чет ёнида кўриниб турсин —
+/// 0,6), иккита қўли чети ушлаб туради.
+const kAvaPeekVisible = 0.6;
+const kAvaPeekTilt = math.pi / 4;
+
+/// Гап кўринадиган вақт (кейин хиралашиб йўқолади).
+const kAvaBalloonShow = Duration(seconds: 6);
+
+/// Илова фонда шундан узоқ турса — «илова қайта очилди»: хабарлар қайта ўқилади ва кўрсатилади.
+const kAvaReopenAfter = Duration(minutes: 30);
+
+/// Робот атрофидаги ҳошия (ҳит-майдон роботдан кичик эмас).
+const _pad = 4.0;
+const _box = kAvaBubbleSize + 2 * _pad;
 const _margin = 12.0;
+const _hand = 18.0;
+
+/// Робот ТЕПА чети (дам олиш ҳолатида) учун рухсат этилган оралиқ: тепа — [kAvaBubbleTopBand] (ёки AppBar пасти,
+/// қайси катта бўлса) + сакраш баландлиги; паст — пастки [kAvaBubbleBottomBand] дан юқорида.
+@visibleForTesting
+({double top, double bottom}) avaBubbleBand(Size size, EdgeInsets pad) {
+  final top = math.max(kAvaBubbleTopBand, pad.top + kToolbarHeight + 8) + kAvaHopHeight;
+  final bottom = size.height - pad.bottom - kAvaBubbleBottomBand - kAvaBubbleSize;
+  return (top: top, bottom: bottom < top ? top : bottom);
+}
+
+/// Экранга мос салом (эга 2026-12-14, 5-банд): мўралаётган робот босилганда. Белгисиз экран — «Нима ёрдам керак?».
+String avaGreetingKey(String? module) => switch (module) {
+      AvaBubbleModules.home => 'ava_greet_home',
+      AvaBubbleModules.supermarket => 'ava_greet_supermarket',
+      AvaBubbleModules.markets => 'ava_greet_markets',
+      AvaBubbleModules.taxi => 'ava_greet_taxi',
+      AvaBubbleModules.wallet => 'ava_greet_wallet',
+      _ => 'ava_greet_default',
+    };
+
+/// Хабар босилганда (тест учун алмаштирилади; сукут — [avaRunBubbleMessage]).
+typedef AvaBubbleMessageRun = Future<void> Function(
+  NavigatorState nav,
+  AvaBubbleMessage message,
+  Future<void> Function(String groupId)? openGroup,
+);
 
 /// Илова устидаги AI пуфакча ([MaterialApp.builder] орқали бир марта уланади; ҳар экранга код ёзилмайди).
-/// Кўриниш шартлари — [AvaBubbleController.visible] ва очиқ клавиатура.
+/// Кўриниш шартлари — [AvaBubbleController.visible] ва ёпиқ клавиатура.
 ///
-/// Ҳаракат (канвас BubbleDock):
-/// * 4 сония тегилмаса ёки экран айлантирилса — четга киради (қулоғи кўриниб туради); қулоққа тегилса — чиқади;
-/// * бармоқ билан сурилади, қўйиб юборилганда яқин четга ёпишади, жойи эсда қолади; тепа қатор ва пастки менюни
-///   (ва «Буюртма бериш» тугмасини) ёпмайди;
-/// * босилса — мини-варақа ([openAvaBubbleAssistant]); узоқ босилса — «Бугунга яшириш» / «Ўчириш».
+/// Ҳаракат (эга 2026-12-14, пуфакча v2 — аввалги «4 с дан кейин четга» қоидаси ўрнига, ҲАММА экранда бир хил):
+/// * робот ўз жойида (чап/ўнг ва баландлик эсда) кўриниб туради; ҳар 7 с да кичик сакраш + тик ўқ атрофида битта
+///   тўлиқ айланиш (орқаси қараганда — юзсиз дубулға орқаси);
+/// * 3 та сакрашдан кейин (≈21 с) пуфакчага тегилмаса — экран четига ўтиб МЎРАЛАЙДИ: 45° қия, ≈ярми кўринади,
+///   иккита қўли четни ушлаган, кўзлари чапга-ўнгга қарайди ва мижжа қоқади;
+/// * фойдаланувчи экранни айлантирса — дарҳол мўралашга (мазмунни ёпмайди);
+/// * мўралаётганига тегилса — хурсанд, битта сакраб жойига қайтади ва экранга мос салом айтади; ташқаридагига
+///   тегилса — мини-варақа ([openAvaBubbleAssistant]);
+/// * илова очилганда (совуқ ёки фонда ≥ 30 дақ дан кейин) — ҳақиқий маълумотдан хабарлар ([AvaBubbleMessageSources]),
+///   ҳар сакрашда биттадан (гап 6 с), кейин одатдаги қоида;
+/// * бармоқ билан сурилади (жойи эсда), узоқ босилса — «Бугунга яшириш» / «Ўчириш»; тепа 120 px ва пастки 150 px
+///   ёпилмайди.
+/// Тизимда «анимацияни камайтириш» ёқиқ — сакраш/айланиш йўқ (мўралаш — анимациясиз). Илова фонда, тикер ўчиқ ёки
+/// пуфакча кўринмаса — ҳамма анимация ва вақт ҳисоби тўхтайди.
 class AvaBubbleOverlay extends StatefulWidget {
   const AvaBubbleOverlay({
     super.key,
@@ -35,8 +92,14 @@ class AvaBubbleOverlay extends StatefulWidget {
     required this.navigator,
     this.controller,
     this.open,
-    this.dockAfter = const Duration(seconds: 4),
+    this.messages,
+    this.onMessage,
+    this.hopEvery = const Duration(seconds: 7),
+    this.peekAfterHops = 3,
+    this.reopenAfter = kAvaReopenAfter,
     this.animateRobot = true,
+    this.now,
+    this.onEvent,
   });
 
   final Widget child;
@@ -48,31 +111,117 @@ class AvaBubbleOverlay extends StatefulWidget {
   /// Тест учун (сукут — [openAvaBubbleAssistant]). Босилган пайтдаги экран ҳолатини ([AvaBubbleTarget]) overlay ўзи
   /// узатади — тест фақат очувчини алмаштиради, узатиш қатори текширувдан четда қолмайди (review bubble-nav-2).
   final AvaBubbleAssistantOpen? open;
-  final Duration dockAfter;
+
+  /// Хабарлар юкловчиси (сукут — [AvaBubbleMessageSources.production]).
+  final AvaBubbleMessagesLoader? messages;
+
+  /// Хабар босилганда (сукут — [avaRunBubbleMessage]).
+  final AvaBubbleMessageRun? onMessage;
+  final Duration hopEvery;
+  final int peekAfterHops;
+  final Duration reopenAfter;
   final bool animateRobot;
+
+  /// Тест учун соат (фонда турган вақт).
+  final DateTime Function()? now;
+
+  /// Тест ва кузатув учун ҳодисалар: `cycle`, `hop`, `peek`, `out`, `balloon:<id>`, `greeting:<key>`, `balloon_end`,
+  /// `action:<id>`, `app_open`, `messages:<n>`, `pause`.
+  final ValueChanged<String>? onEvent;
 
   @override
   State<AvaBubbleOverlay> createState() => _AvaBubbleOverlayState();
 }
 
-class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> {
-  AvaBubbleController get _c => widget.controller ?? AvaBubbleController.instance;
+enum _Pose { out, peek }
 
-  bool _docked = false;
+/// Гап: маълумот хабари ([message]) ёки салом ([greetingKey]).
+class _Balloon {
+  const _Balloon.message(AvaBubbleMessage this.message) : greetingKey = null;
+  const _Balloon.greeting(String this.greetingKey) : message = null;
+
+  final AvaBubbleMessage? message;
+  final String? greetingKey;
+}
+
+class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProviderStateMixin, WidgetsBindingObserver {
+  AvaBubbleController get _c => widget.controller ?? AvaBubbleController.instance;
+  DateTime _now() => (widget.now ?? DateTime.now)();
+
+  _Pose _pose = _Pose.out;
   bool _happy = false;
-  bool _wasVisible = false;
+
+  /// Пуфакча кўринади (контроллер шартлари ва клавиатура ёпиқ).
+  bool _shown = false;
+  bool _keyboard = false;
+  bool _resumed = true;
+  bool _tickerOn = true;
+  bool _reduceMotion = false;
+  bool _wasRunning = false;
+  bool _inDeps = false;
+
+  /// Илова очилди (совуқ ёки фонда ≥ [AvaBubbleOverlay.reopenAfter]) — пуфакча кўринганда хабарлар ўқилади.
+  bool _appOpenPending = true;
+  DateTime? _leftAt;
+  int _loadGen = 0;
+
+  /// Пуфакчага тегилмасдан ўтган сакрашлар (хабарсиз) — [AvaBubbleOverlay.peekAfterHops] да мўралашга.
+  int _idleHops = 0;
+
+  /// Сакраш вақти келди, лекин гап кўриниб турибди / сурилмоқда — гап тугагач сакрайди.
+  bool _cycleDeferred = false;
+
+  /// Сакрашда айланиш бор (жойига қайтиш сакрашида — йўқ).
+  bool _hopSpin = true;
+  bool _snapping = false;
 
   /// Суриш пайтида роботнинг чап-юқори нуқтаси (экранда).
   Offset? _drag;
-  Timer? _dockTimer;
+  Timer? _cycle;
   Timer? _happyTimer;
+  Timer? _balloonTimer;
+  Timer? _snapTimer;
+  final _queue = <AvaBubbleMessage>[];
+  _Balloon? _balloon;
+  ValueListenable<TickerModeData>? _tickerNotifier;
+
+  late final AnimationController _hop;
+  late final AnimationController _peek;
+  late final AnimationController _fade;
+
+  bool get _running => _shown && _resumed && _tickerOn;
 
   @override
   void initState() {
     super.initState();
+    _hop = AnimationController(vsync: this, duration: kAvaHopDuration);
+    _peek = AnimationController(vsync: this, duration: const Duration(milliseconds: 450));
+    _fade = AnimationController(vsync: this, duration: const Duration(milliseconds: 220));
+    WidgetsBinding.instance.addObserver(this);
+    final ls = WidgetsBinding.instance.lifecycleState;
+    _resumed = ls == null || ls == AppLifecycleState.resumed;
     _c.addListener(_onController);
     ServiceConfigHolder.revision.addListener(_c.refresh);
     if (!_c.loaded) unawaited(_c.load());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
+    _reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final ticker = TickerMode.getValuesNotifier(context);
+    if (!identical(ticker, _tickerNotifier)) {
+      _tickerNotifier?.removeListener(_onTickerMode);
+      _tickerNotifier = ticker..addListener(_onTickerMode);
+    }
+    _tickerOn = ticker.value.enabled;
+    _inDeps = true;
+    try {
+      _sync();
+    } finally {
+      _inDeps = false;
+    }
   }
 
   @override
@@ -86,57 +235,303 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> {
 
   @override
   void dispose() {
-    _dockTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    _cycle?.cancel();
     _happyTimer?.cancel();
+    _balloonTimer?.cancel();
+    _snapTimer?.cancel();
+    _tickerNotifier?.removeListener(_onTickerMode);
     _c.removeListener(_onController);
     ServiceConfigHolder.revision.removeListener(_c.refresh);
+    _hop.dispose();
+    _peek.dispose();
+    _fade.dispose();
     super.dispose();
+  }
+
+  void _emit(String e) => widget.onEvent?.call(e);
+
+  /// `setState` — фақат build'дан ташқарида ([didChangeDependencies] дан кейин build барибир келади).
+  void _update(VoidCallback fn) {
+    if (!mounted) return;
+    if (_inDeps) {
+      fn();
+    } else {
+      setState(fn);
+    }
   }
 
   void _onController() {
     if (!mounted) return;
-    final v = _c.visible;
-    if (v && !_wasVisible) {
-      // Кўринди (масалан, чатдан қайтилди) — очиқ ҳолда, 4 с дан кейин яна четга.
-      _docked = false;
-      _restartDockTimer();
-    } else if (!v) {
-      _dockTimer?.cancel();
-      _drag = null;
-    }
-    _wasVisible = v;
-    setState(() {});
+    _sync();
+    _update(() {});
   }
 
-  void _restartDockTimer() {
-    _dockTimer?.cancel();
-    _dockTimer = Timer(widget.dockAfter, () {
-      if (mounted && _drag == null) setState(() => _docked = true);
+  void _onTickerMode() {
+    if (!mounted) return;
+    _tickerOn = _tickerNotifier?.value.enabled ?? true;
+    _syncRunning();
+    _update(() {});
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final resumed = state == AppLifecycleState.resumed;
+    if (resumed == _resumed || !mounted) return;
+    if (!resumed) {
+      _leftAt = _now();
+    } else {
+      final left = _leftAt;
+      if (left != null && _now().difference(left) >= widget.reopenAfter) _appOpenPending = true;
+    }
+    _resumed = resumed;
+    _emit(resumed ? 'resume' : 'background');
+    if (resumed && _appOpenPending && _shown) _appOpen();
+    _syncRunning();
+    _update(() {});
+  }
+
+  void _sync() {
+    final shown = _c.visible && !_keyboard;
+    if (shown != _shown) {
+      _shown = shown;
+      if (shown) {
+        if (_appOpenPending) _appOpen();
+      } else {
+        _hideBalloon(requeue: true, animate: false);
+        _drag = null;
+      }
+    }
+    _syncRunning();
+  }
+
+  void _syncRunning() {
+    final r = _running;
+    if (r == _wasRunning) return;
+    _wasRunning = r;
+    if (r) {
+      _scheduleCycle();
+      return;
+    }
+    // Фон / яширин / тикер ўчиқ: вақт ҳисоби ва ҳаракат тўхтайди; кўрсатилаётган хабар навбатга қайтади.
+    _cycle?.cancel();
+    _cycleDeferred = false;
+    if (_hop.isAnimating) _hop.stop();
+    _hop.value = 0;
+    if (_peek.isAnimating) _peek.value = _pose == _Pose.peek ? 1 : 0;
+    _hideBalloon(requeue: true, animate: false);
+    _emit('pause');
+  }
+
+  /// Илова очилди: робот ташқарида, хабарлар (бир марта) ўқилади. Ҳар манба хатоси — фақат логда.
+  void _appOpen() {
+    _appOpenPending = false;
+    _emit('app_open');
+    _idleHops = 0;
+    if (_pose == _Pose.peek) {
+      _pose = _Pose.out;
+      _peek.value = 0;
+    }
+    _hideBalloon(animate: false);
+    _queue.clear();
+    final gen = ++_loadGen;
+    final load = widget.messages ?? AvaBubbleMessageSources.production.load;
+    final lang = context.contentLang;
+    unawaited(() async {
+      var list = const <AvaBubbleMessage>[];
+      try {
+        list = await load(lang);
+      } catch (e) {
+        debugPrint('[AvaBubble] MSG_LOAD_FAILED: $e');
+      }
+      if (!mounted || gen != _loadGen) return;
+      _queue
+        ..clear()
+        ..addAll(list.where((m) => !AvaBubbleSession.acted(m.id)));
+      _emit('messages:${_queue.length}');
+    }());
+  }
+
+  // ─── Сакраш ва мўралаш ─────────────────────────────────────────────────────
+
+  void _scheduleCycle([Duration? after]) {
+    _cycle?.cancel();
+    if (!_running || _pose != _Pose.out) return;
+    _cycle = Timer(after ?? widget.hopEvery, _onCycle);
+  }
+
+  void _onCycle() {
+    if (!mounted || !_running || _pose != _Pose.out) return;
+    if (_drag != null || _balloon != null || _snapping || _hop.isAnimating) {
+      // Гап кўриниб турганда ёки сурилаётганда сакрамайди — гап тугагач.
+      _cycleDeferred = true;
+      return;
+    }
+    _cycleDeferred = false;
+    _scheduleCycle();
+    _emit('cycle');
+    if (_reduceMotion) {
+      _afterHop();
+      return;
+    }
+    _emit('hop');
+    _hopSpin = true;
+    // TickerFuture фақат охиригача бориб тугаса чақирилади (тўхтатилса — йўқ).
+    _hop.forward(from: 0).then((_) {
+      if (mounted) _hop.value = 0;
+      _afterHop();
     });
   }
 
-  void _dockNow() {
-    if (_docked || _drag != null || !_wasVisible) return;
-    _dockTimer?.cancel();
-    setState(() => _docked = true);
+  void _afterHop() {
+    if (!mounted || !_running || _pose != _Pose.out || _drag != null) return;
+    final m = _nextMessage();
+    if (m != null) {
+      _showBalloon(_Balloon.message(m));
+      return;
+    }
+    _idleHops++;
+    if (_idleHops >= widget.peekAfterHops) _goPeek('idle');
   }
 
-  void _undock() {
+  AvaBubbleMessage? _nextMessage() {
+    while (_queue.isNotEmpty) {
+      final m = _queue.removeAt(0);
+      if (!AvaBubbleSession.acted(m.id)) return m;
+    }
+    return null;
+  }
+
+  /// Пуфакчага тегилди — тегилмаган сакрашлар ҳисоби янгидан, кейинги сакраш 7 с дан кейин.
+  void _interaction() {
+    _idleHops = 0;
+    _cycleDeferred = false;
+    _scheduleCycle();
+  }
+
+  void _goPeek(String reason) {
+    if (_pose == _Pose.peek || !_shown) return;
+    _cycle?.cancel();
+    _cycleDeferred = false;
+    _hideBalloon(requeue: true, animate: false);
+    if (_hop.isAnimating) _hop.stop();
+    _hop.value = 0;
+    _update(() => _pose = _Pose.peek);
+    debugPrint('[AvaBubble] peek reason=$reason');
+    _emit('peek');
+    if (_reduceMotion || !_running) {
+      _peek.value = 1;
+    } else {
+      _peek.animateTo(1, curve: Curves.easeInOut);
+    }
+  }
+
+  /// Мўралаётган робот босилди: хурсанд, битта сакраб жойига қайтади, кейин экранга мос салом.
+  void _comeOut() {
+    _interaction();
     _happyTimer?.cancel();
-    setState(() {
-      _docked = false;
+    _update(() {
+      _pose = _Pose.out;
       _happy = true;
     });
-    _happyTimer = Timer(const Duration(milliseconds: 1200), () {
-      if (mounted) setState(() => _happy = false);
+    _happyTimer = Timer(const Duration(milliseconds: 1200), () => _update(() => _happy = false));
+    _emit('out');
+    void greet() {
+      if (!mounted || !_running || _pose != _Pose.out) return;
+      _showBalloon(_Balloon.greeting(avaGreetingKey(_c.scopedModule)));
+      _scheduleCycle();
+    }
+
+    if (_reduceMotion) {
+      _peek.value = 0;
+      greet();
+      return;
+    }
+    _hopSpin = false;
+    _hop.forward(from: 0).then((_) {
+      if (mounted) _hop.value = 0;
     });
-    _restartDockTimer();
+    _peek.animateBack(0, duration: kAvaHopDuration, curve: Curves.easeOut).then((_) => greet());
+  }
+
+  // ─── Гап ───────────────────────────────────────────────────────────────────
+
+  void _showBalloon(_Balloon b) {
+    _balloonTimer?.cancel();
+    _update(() => _balloon = b);
+    final m = b.message;
+    if (m != null) debugPrint('[AvaBubble] message shown kind=${m.kind.name}');
+    _emit(m != null ? 'balloon:${m.id}' : 'greeting:${b.greetingKey}');
+    if (_reduceMotion) {
+      _fade.value = 1;
+    } else {
+      _fade.forward(from: 0);
+    }
+    _balloonTimer = Timer(kAvaBalloonShow, _hideBalloon);
+  }
+
+  /// [requeue] — кўрсатилиши узилди (яширилди, фон, айлантириш): хабар навбат бошига қайтади.
+  void _hideBalloon({bool requeue = false, bool animate = true}) {
+    _balloonTimer?.cancel();
+    final b = _balloon;
+    if (b == null) return;
+    final m = b.message;
+    if (requeue && m != null && !AvaBubbleSession.acted(m.id)) _queue.insert(0, m);
+    void done() {
+      if (!mounted || !identical(_balloon, b)) return;
+      _update(() => _balloon = null);
+      _emit('balloon_end');
+      if (_cycleDeferred) _scheduleCycle(const Duration(milliseconds: 400));
+    }
+
+    if (!animate || _reduceMotion || !_running) {
+      _fade.value = 0;
+      done();
+    } else {
+      _fade.reverse().then((_) => done());
+    }
+  }
+
+  Future<void> _onBalloonTap() async {
+    final b = _balloon;
+    if (b == null) return;
+    _interaction();
+    _hideBalloon(animate: false);
+    final m = b.message;
+    if (m == null) {
+      // Салом — «Нима ёрдам керак?»: мини-варақа.
+      await _open();
+      return;
+    }
+    AvaBubbleSession.markActed(m.id);
+    _queue.removeWhere((x) => x.id == m.id);
+    final nav = widget.navigator();
+    if (nav == null) return;
+    debugPrint('[AvaBubble] message action kind=${m.kind.name} target=${m.target.name}');
+    _emit('action:${m.id}');
+    final run = widget.onMessage ?? (n, msg, og) => avaRunBubbleMessage(n, msg, openGroup: og);
+    try {
+      await run(nav, m, _c.openerFor(AvaBubbleModules.supermarket));
+    } catch (e) {
+      debugPrint('[AvaBubble] MSG_ACTION_FAILED kind=${m.kind.name}: $e');
+    }
+  }
+
+  // ─── Босиш, суриш, меню ────────────────────────────────────────────────────
+
+  void _onTap() {
+    if (_pose == _Pose.peek) {
+      _comeOut();
+      return;
+    }
+    _interaction();
+    _hideBalloon(animate: false);
+    unawaited(_open());
   }
 
   Future<void> _open() async {
     final nav = widget.navigator();
     if (nav == null) return;
-    _dockTimer?.cancel();
     // Ҳолат ҲОЗИР олинади (варақа очилгач юқори route — варақа).
     final target = _c.target;
     final AvaBubbleAssistantOpen open = widget.open ?? openAvaBubbleAssistant;
@@ -153,7 +548,7 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> {
     final nav = widget.navigator();
     final ctx = nav?.overlay?.context;
     if (ctx == null) return;
-    _dockTimer?.cancel();
+    _interaction();
     final r = await showModalBottomSheet<String>(
       context: ctx,
       showDragHandle: true,
@@ -180,98 +575,179 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> {
       await _c.hideForToday();
     } else if (r == 'off') {
       await _c.setOff(true);
-    } else {
-      _restartDockTimer();
     }
   }
 
-  ({double top, double bottom}) _band(Size size, EdgeInsets pad) {
-    // Тепа қатор (AppBar) ва пастки меню / «Буюртма бериш» тугмаси оралиғи.
-    final top = pad.top + kToolbarHeight + 8;
-    final bottom = size.height - pad.bottom - 150 - kAvaBubbleSize;
-    return (top: top, bottom: bottom < top ? top : bottom);
+  void _panStart(Offset robotTopLeft) {
+    _interaction();
+    _cycle?.cancel();
+    _hideBalloon(requeue: true, animate: false);
+    if (_hop.isAnimating) _hop.stop();
+    _hop.value = 0;
+    _peek.stop();
+    _peek.value = 0;
+    _snapTimer?.cancel();
+    _update(() {
+      _pose = _Pose.out;
+      _snapping = false;
+      _drag = robotTopLeft;
+    });
   }
+
+  void _panEnd(Size size, ({double top, double bottom}) band) {
+    final d = _drag;
+    if (d == null) return;
+    final toRight = d.dx + kAvaBubbleSize / 2 > size.width / 2;
+    final span = band.bottom - band.top;
+    final dy = span <= 0 ? 1.0 : ((d.dy - band.top) / span).clamp(0.0, 1.0);
+    _update(() {
+      _drag = null;
+      _snapping = true;
+    });
+    _snapTimer = Timer(const Duration(milliseconds: 260), () => _update(() => _snapping = false));
+    debugPrint('[AvaBubble] moved side=${toRight ? 'r' : 'l'} dy=${dy.toStringAsFixed(2)}');
+    unawaited(_c.savePosition(right: toRight, dy: dy));
+    _interaction();
+  }
+
+  // ─── Чизиш ─────────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
-    final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
-    final show = _c.visible && !keyboard;
+    // Кўриниш доим контроллердан (хабарсиз ўзгарган ҳолат ҳам — масалан, кун алмашди); ҳолат фарқ қилса, вақт
+    // ҳисоби ва гап кадрдан кейин мослаштирилади.
+    final show = _c.visible && !_keyboard;
+    if (show != _shown) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _onController();
+      });
+    }
     return NotificationListener<ScrollUpdateNotification>(
-      // Экран айлантирилса — пуфакча четга кириб, мазмунни ёпмайди.
+      // Фойдаланувчи экранни айлантирса — дарҳол мўралашга (мазмунни ёпмайди).
       onNotification: (n) {
-        if (show && n.dragDetails != null) _dockNow();
+        if (_shown && n.dragDetails != null && _drag == null) _goPeek('scroll');
         return false;
       },
       child: Stack(children: [
         Positioned.fill(child: widget.child),
-        if (show) _bubble(context),
+        if (show) ..._bubble(context),
       ]),
     );
   }
 
-  Widget _bubble(BuildContext context) {
+  List<Widget> _bubble(BuildContext context) {
     final mq = MediaQuery.of(context);
     final size = mq.size;
-    final band = _band(size, mq.padding);
+    final band = avaBubbleBand(size, mq.padding);
     final right = _c.onRight;
-    final drag = _drag;
-    late final double left, top;
-    if (drag != null) {
-      left = drag.dx - _pad;
-      top = drag.dy - 4;
-    } else {
-      final robotLeft = _docked
-          ? (right ? size.width - kAvaBubbleDockVisible : kAvaBubbleDockVisible - kAvaBubbleSize)
-          : (right ? size.width - _margin - kAvaBubbleSize : _margin);
-      left = robotLeft - _pad;
-      top = band.top + _c.dy * (band.bottom - band.top) - 4;
-    }
-    return AnimatedPositioned(
-      key: const ValueKey('ava_bubble'),
-      duration: drag != null ? Duration.zero : const Duration(milliseconds: 240),
-      curve: Curves.easeOutCubic,
-      left: left,
-      top: top,
-      width: _boxW,
-      height: _boxH,
-      child: Semantics(
-        button: true,
-        label: context.tr('ava_bubble_title'),
-        child: GestureDetector(
-          key: ValueKey(_docked ? 'ava_bubble_docked' : 'ava_bubble_open'),
-          behavior: HitTestBehavior.opaque,
-          onTap: _docked ? _undock : _open,
-          onLongPress: _menu,
-          onPanStart: (d) {
-            _dockTimer?.cancel();
-            setState(() {
-              _docked = false;
-              _drag = Offset(left + _pad, top + 4);
-            });
-          },
-          onPanUpdate: (d) => setState(() => _drag = (_drag ?? Offset.zero) + d.delta),
-          onPanEnd: (_) {
-            final d = _drag;
-            if (d == null) return;
-            final toRight = d.dx + kAvaBubbleSize / 2 > size.width / 2;
-            final span = band.bottom - band.top;
-            final dy = span <= 0 ? 1.0 : ((d.dy - band.top) / span).clamp(0.0, 1.0);
-            setState(() => _drag = null);
-            debugPrint('[AvaBubble] moved side=${toRight ? 'r' : 'l'} dy=${dy.toStringAsFixed(2)}');
-            unawaited(_c.savePosition(right: toRight, dy: dy));
-            _restartDockTimer();
-          },
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(_pad, 4, _pad, 4),
-            child: AvaRobot(
-              size: kAvaBubbleSize,
-              mood: _happy ? AvaRobotMood.happy : AvaRobotMood.idle,
-              // Четда — қимирламайди (ҳар кадр чизилмайди, батарея).
-              animate: widget.animateRobot && !_docked,
+    final outLeft = right ? size.width - _margin - kAvaBubbleSize : _margin;
+    final outTop = band.top + _c.dy * (band.bottom - band.top);
+    final peekLeft =
+        right ? size.width - kAvaPeekVisible * kAvaBubbleSize : -(1 - kAvaPeekVisible) * kAvaBubbleSize;
+    final b = _balloon;
+    return [
+      AnimatedBuilder(
+        animation: Listenable.merge([_hop, _peek]),
+        builder: (context, _) {
+          final p = _peek.value;
+          final drag = _drag;
+          final left = drag?.dx ?? lerpDouble(outLeft, peekLeft, p)!;
+          final top = drag?.dy ?? outTop;
+          final h = _hop.value;
+          final lift = h == 0 ? 0.0 : -kAvaHopHeight * math.sin(math.pi * h);
+          final spin = _hopSpin && h > 0 ? 2 * math.pi * Curves.easeInOut.transform(h) : 0.0;
+          final tilt = (right ? -1 : 1) * kAvaPeekTilt * p;
+          final peeking = _pose == _Pose.peek;
+          final hands = peeking ? ((p - 0.6) / 0.4).clamp(0.0, 1.0) : 0.0;
+          // Экран чети қутича ичида (қўллар шу ерда четни ушлайди).
+          final boxLeft = left - _pad;
+          final edgeX = right ? size.width - boxLeft : -boxLeft;
+          Widget robot = AvaRobot(
+            size: kAvaBubbleSize,
+            mood: _happy ? AvaRobotMood.happy : AvaRobotMood.idle,
+            animate: widget.animateRobot && _running,
+            // Орқаси томошабинга қараганда — юзсиз орқа (юз кўзгудагидек тескари чизилмайди).
+            back: math.cos(spin) < 0,
+          );
+          if (spin != 0) {
+            robot = Transform(
+              key: const ValueKey('ava_bubble_spin'),
+              alignment: Alignment.center,
+              transform: Matrix4.identity()
+                ..setEntry(3, 2, 0.0015)
+                ..rotateY(spin),
+              child: robot,
+            );
+          }
+          return AnimatedPositioned(
+            key: const ValueKey('ava_bubble'),
+            duration: _snapping ? const Duration(milliseconds: 240) : Duration.zero,
+            curve: Curves.easeOutCubic,
+            left: boxLeft,
+            top: top - _pad + lift,
+            width: _box,
+            height: _box,
+            child: Semantics(
+              button: true,
+              label: context.tr('ava_bubble_title'),
+              child: GestureDetector(
+                key: ValueKey(peeking ? 'ava_bubble_peek' : 'ava_bubble_open'),
+                behavior: HitTestBehavior.opaque,
+                onTap: _onTap,
+                onLongPress: () => unawaited(_menu()),
+                onPanStart: (_) => _panStart(Offset(left, top)),
+                onPanUpdate: (d) => _update(() => _drag = (_drag ?? Offset(left, top)) + d.delta),
+                onPanEnd: (_) => _panEnd(size, band),
+                onPanCancel: () => _panEnd(size, band),
+                child: Stack(clipBehavior: Clip.none, children: [
+                  Positioned(
+                    left: _pad,
+                    top: _pad,
+                    child: SizedBox.square(
+                      key: const ValueKey('ava_bubble_robot'),
+                      dimension: kAvaBubbleSize,
+                      child: Transform.rotate(key: const ValueKey('ava_bubble_tilt'), angle: tilt, child: robot),
+                    ),
+                  ),
+                  if (hands > 0) ...[
+                    // Қўллар бошнинг тепаси ва пастида (юзни ёпмайди): чет ёнида бош ≈ ±25 px.
+                    for (final (key, y) in [
+                      ('ava_bubble_hand_top', _pad + kAvaBubbleSize / 2 - 26 - _hand),
+                      ('ava_bubble_hand_bottom', _pad + kAvaBubbleSize / 2 + 24),
+                    ])
+                      Positioned(
+                        key: ValueKey(key),
+                        left: right ? edgeX - _hand + 5 : edgeX - 5,
+                        top: y,
+                        child: Opacity(opacity: hands, child: AvaRobotHand(fromRight: right, size: _hand)),
+                      ),
+                  ],
+                ]),
+              ),
+            ),
+          );
+        },
+      ),
+      if (b != null && _pose == _Pose.out && _drag == null)
+        Positioned(
+          key: const ValueKey('ava_bubble_balloon_slot'),
+          top: outTop + 6,
+          left: right ? null : outLeft + kAvaBubbleSize + 6,
+          right: right ? size.width - outLeft + 6 : null,
+          child: FadeTransition(
+            opacity: _fade,
+            child: AvaBubbleBalloon(
+              text: b.message?.text(context) ?? context.tr(b.greetingKey!),
+              action: b.message == null ? null : context.tr('ava_msg_view'),
+              onTap: () => unawaited(_onBalloonTap()),
+              tailOnRight: right,
+              maxWidth: math.min(
+                kAvaBalloonMaxWidth,
+                (right ? outLeft - 6 : size.width - outLeft - kAvaBubbleSize - 6) - 16 - 7,
+              ),
             ),
           ),
         ),
-      ),
-    );
+    ];
   }
 }

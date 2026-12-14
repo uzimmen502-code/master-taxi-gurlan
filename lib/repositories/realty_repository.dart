@@ -779,6 +779,22 @@ class RealtyRepository {
         .map((s) => s.docs.map(RealtyMatch.fromDoc).toList());
   }
 
+  /// Кўрилмаган мос эълонлар сони (`seen == false`; сервер ҳар мос эълонни `seen: false` билан ёзади,
+  /// functions/realty_alerts.js) — AI пуфакча хабари учун (эга 2026-12-14): битта `count()` агрегати, тинглагич йўқ.
+  /// Кирмаган — 0. Хато — ташланади (чақирувчи логга ёзади).
+  Future<int> countUnseenMatches() async {
+    final uid = _currentUserId;
+    if (uid.isEmpty) return 0;
+    final agg = await _db
+        .collection('users')
+        .doc(uid)
+        .collection('realty_matches')
+        .where('seen', isEqualTo: false)
+        .count()
+        .get();
+    return realtyUnseenCountOf(agg.count);
+  }
+
   /// Қоида фақат `seen`ни ўзгартиришга рухсат беради.
   Future<void> markMatchSeen(String listingId) async {
     final uid = _currentUserId;
@@ -795,6 +811,9 @@ class RealtyRepository {
     }
   }
 }
+
+/// Агрегат жавобидан сон: `null` ёки манфий — 0 (26-банд: ҳимоявий ўқиш).
+int realtyUnseenCountOf(int? raw) => raw == null || raw < 0 ? 0 : raw;
 
 /// `createRealtyAlert` натижаси: ID ва ҲОЗИР мос келадиган эълонлар.
 class RealtyAlertCreateResult {

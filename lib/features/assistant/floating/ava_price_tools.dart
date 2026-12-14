@@ -178,37 +178,10 @@ class _AvaPriceToolsState extends State<AvaPriceTools> {
     }
   }
 
-  Set<String>? _shared;
-  SmTaxonomy? _sharedTx;
-  String? _sharedLang;
-
-  /// Таксономияда бир нечта гуруҳда учрайдиган номлар (шу тилда; таксономия/тил ўзгармагунча бир марта ҳисобланади).
-  Set<String> _sharedNames(SmTaxonomy tx, String lang) {
-    final cached = _shared;
-    if (cached != null && identical(_sharedTx, tx) && _sharedLang == lang) return cached;
-    final seen = <String>{};
-    final dup = <String>{};
-    for (final c in tx.categories) {
-      for (final g in c.groups) {
-        final name = g.name(lang);
-        if (!seen.add(name)) dup.add(name);
-      }
-    }
-    _sharedTx = tx;
-    _sharedLang = lang;
-    return _shared = dup;
-  }
-
-  /// Гуруҳ номи; таксономияда шу номли бошқа гуруҳ ҳам бўлса (озиқ-овқат v10: ҳар категорияда «Бошқалар») —
-  /// «Категория → Гуруҳ» (репо қолипи, эга 2026-12-07, 39f74167). Таксономияда йўқ (ўқилмади, ўчирилган) — `null`.
+  /// Гуруҳ номи — [avaPriceGroupLabel] (пуфакча хабарлари ҳам шуни ишлатади — ягона қоида).
   String? _groupLabel(String id, String lang) {
     final tx = _taxonomy;
-    final g = tx?.group(id);
-    if (tx == null || g == null) return null;
-    final name = g.name(lang);
-    if (!_sharedNames(tx, lang).contains(name)) return name;
-    final c = tx.category(g.categoryId);
-    return c == null ? name : '${c.name(lang)} → $name';
+    return tx == null ? null : avaPriceGroupLabel(tx, id, lang);
   }
 
   @override
@@ -387,6 +360,36 @@ class _AvaPriceToolsState extends State<AvaPriceTools> {
       ),
     );
   }
+}
+
+/// Таксономияда бир нечта гуруҳда учрайдиган номлар (таксономия нусхаси ва тил бўйича бир марта ҳисобланади).
+final _sharedNamesMemo = Expando<Map<String, Set<String>>>('avaPriceSharedNames');
+
+Set<String> _sharedNames(SmTaxonomy tx, String lang) {
+  final byLang = _sharedNamesMemo[tx] ??= <String, Set<String>>{};
+  return byLang[lang] ??= () {
+    final seen = <String>{};
+    final dup = <String>{};
+    for (final c in tx.categories) {
+      for (final g in c.groups) {
+        final name = g.name(lang);
+        if (!seen.add(name)) dup.add(name);
+      }
+    }
+    return dup;
+  }();
+}
+
+/// Нарх воситалари ва пуфакча хабарлари кўрсатадиган гуруҳ номи: таксономияда шу номли бошқа гуруҳ ҳам бўлса
+/// (озиқ-овқат v10: ҳар категорияда «Бошқалар») — «Категория → Гуруҳ» (репо қолипи, эга 2026-12-07, 39f74167).
+/// Таксономияда йўқ (ўчирилган) — `null` (хом id фойдаланувчига чиқмайди).
+String? avaPriceGroupLabel(SmTaxonomy tx, String id, String lang) {
+  final g = tx.group(id);
+  if (g == null) return null;
+  final name = g.name(lang);
+  if (!_sharedNames(tx, lang).contains(name)) return name;
+  final c = tx.category(g.categoryId);
+  return c == null ? name : '${c.name(lang)} → $name';
 }
 
 /// Пуфакча нарх воситаларининг номлар кеши (review app-logic-6; 36/37-банд): гуруҳ номлари учун таксономия

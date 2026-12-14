@@ -30,6 +30,73 @@ class TvClipBatch {
   final bool hasMore;
 }
 
+/// Вилоят лентасида бир туман сўрови: [cursor]дан кейин [limit] тагача. Натижа — ўйналадиган клиплар,
+/// кейинги курсор ва сервер қайтарган ХОМ ҳужжатлар сони (туман тугаганини шу бўйича биламиз).
+typedef TvRegionDistrictFetch = Future<({List<TvClip> clips, Object? cursor, int raw})> Function(
+  String districtId,
+  Object? cursor,
+  int limit,
+);
+
+/// Вилоят лентасининг саҳифалаш ҳолати ([TvClipsRepository.fetchByRegion]; тезлик аудити 12-14, P0-7).
+///
+/// Ҳар туманнинг ўз курсори ва ўқилган, лекин ҳали кўрсатилмаган клиплар захираси бор. Саҳифа: захираси
+/// [limit]дан кам ва тугамаган туманлар кейинги [limit] тасини ПАРАЛЛЕЛ олади, кейин барча захиралар `createdAt`
+/// бўйича бирлаштирилиб энг янги [limit] таси берилади. Тугамаган ҳар туманда [limit] та захира борлиги учун
+/// бу умумий тартибдаги айнан кейинги [limit] та. Ҳар ҳужжат бир марта ўқилади (аввал — квадрат).
+class TvRegionFeedCursor {
+  TvRegionFeedCursor({required this.regionId, Future<List<String>> Function(String regionId)? districtsOf})
+      : _districtsOf = districtsOf ?? GeoDistrictsCache.districtIdsOf;
+
+  final String regionId;
+  final Future<List<String>> Function(String regionId) _districtsOf;
+
+  List<String>? _districts;
+  final _cursors = <String, Object?>{};
+  final _buffers = <String, List<TvClip>>{};
+  final _done = <String>{};
+  final _seen = <String>{};
+  Future<void> _queue = Future.value();
+
+  /// Параллел чақириқлар навбатга қўйилади (бир туман курсори икки марта ишлатилмасин).
+  Future<TvClipBatch> next(int limit, TvRegionDistrictFetch fetch) {
+    final run = _queue.then((_) => _next(limit, fetch));
+    _queue = run.then((_) {}, onError: (Object _) {});
+    return run;
+  }
+
+  Future<TvClipBatch> _next(int limit, TvRegionDistrictFetch fetch) async {
+    // Туман ID'лари — сеанс кеши (T4, эга 2026-12-07). Бўш (хато) натижа эслаб қолинмайди.
+    var districts = _districts;
+    if (districts == null) {
+      districts = await _districtsOf(regionId);
+      if (districts.isNotEmpty) _districts = districts;
+    }
+    if (districts.isEmpty) return const TvClipBatch(clips: []);
+    await Future.wait([
+      for (final d in districts)
+        if (!_done.contains(d) && (_buffers[d]?.length ?? 0) < limit)
+          () async {
+            final res = await fetch(d, _cursors[d], limit);
+            _cursors[d] = res.cursor;
+            if (res.raw < limit) _done.add(d);
+            (_buffers[d] ??= []).addAll(res.clips.where((c) => _seen.add(c.id)));
+          }(),
+    ]);
+    final merged = [for (final d in districts) ...?_buffers[d]]
+      ..sort((a, b) => (b.createdAt ?? DateTime(0)).compareTo(a.createdAt ?? DateTime(0)));
+    final page = merged.length > limit ? merged.sublist(0, limit) : merged;
+    final taken = {for (final c in page) c.id};
+    for (final b in _buffers.values) {
+      b.removeWhere((c) => taken.contains(c.id));
+    }
+    return TvClipBatch(
+      clips: tvApplyAdTierPriority(tvShuffleClips(page)),
+      hasMore: merged.length > page.length || districts.any((d) => !_done.contains(d)),
+    );
+  }
+}
+
 /// `playbackStats` намуна ёзувининг калитлари (rules `tvStatsPlaybackOk` рўйхати билан бир хил):
 /// ҳамма қиймат — `FieldValue.increment(>=0)`, `updatedAt` — сервер вақти.
 Map<String, Object> tvPlaybackStatsIncrements({
@@ -166,18 +233,19 @@ class TvClipsRepository {
     q = _withCategory(q, categories);
     var ordered = q.orderBy('createdAt', descending: true);
     if (cursor != null) ordered = ordered.startAfterDocument(cursor);
-    final snap = await ordered.limit(limit).get();
-    final items = _playable(snap.docs);
     // Таб 'ad'ни ичига олмаса (мас. фақат 'news') — қамровли эълонлар
     // ўша табга умуман тегишли эмас. Фақат биринчи саҳифада қўшилади —
     // бу рўйхат ўзи саҳифаланмайди (кичик, қатъий чегарали), акс ҳолда
-    // ҳар кейинги саҳифада такрор чиқаверарди.
+    // ҳар кейинги саҳифада такрор чиқаверарди. Асосий сўров билан ПАРАЛЛЕЛ (тезлик аудити 12-14: аввал кетма-кет;
+    // [_fetchScopedAds] хатони ўзи ушлайди).
     final adOk = categories == null || categories.isEmpty || categories.contains('ad');
-    if (regionId.isNotEmpty && adOk && cursor == null) {
-      final scoped = await _fetchScopedAds(
-        excludeDistrictId: districtId,
-        regionId: regionId,
-      );
+    final scopedAds = regionId.isNotEmpty && adOk && cursor == null
+        ? _fetchScopedAds(excludeDistrictId: districtId, regionId: regionId)
+        : null;
+    final snap = await ordered.limit(limit).get();
+    final items = _playable(snap.docs);
+    if (scopedAds != null) {
+      final scoped = await scopedAds;
       for (final c in scoped) {
         if (items.every((e) => e.id != c.id)) items.add(c);
       }
@@ -223,54 +291,32 @@ class TvClipsRepository {
   /// ёзилмай қолиши мумкин (`tv_clip.dart` — фақат бўш бўлмаса ёзади) —
   /// бундай клип ҳеч қачон бирор вилоят фильтрида чиқмасди, ҳатто ўз
   /// туманида тўғри кўринаётган бўлса ҳам.
-  /// Ҳақиқий cursor emas — ҳар туман учун параллел сўров бор, шунинг учун
-  /// "кейинги саҳифа" [perDistrictLimit]ни оширио, аллақачон кўрсатилган
-  /// [excludeIds]ни chiqarib tashlab olinadi. Videolar soni bu ekranda
-  /// kichik (yuzlab) bo'lgani uchun bu усул арзон қолади.
+  ///
+  /// Саҳифалаш ҳолати [state]да (ҳар туман курсори + ўқилган, ҳали кўрсатилмаган клиплар) — ҳар ҳужжат БИР
+  /// марта ўқилади (тезлик аудити 12-14, P0-7). Аввал ҳар «яна юклаш»да ҳар туман чегараси 40 тага ошиб,
+  /// олдинги ҳужжатлар қайта ўқиларди (k-саҳифада k×40, жами квадрат). Тартиб ва натижа аввалгидек: туманлар
+  /// бирлашмаси `createdAt` бўйича, саҳифа ичида аралаштириш ва реклама даражаси.
   Future<TvClipBatch> fetchByRegion({
-    required String regionId,
+    required TvRegionFeedCursor state,
     int limit = 40,
     List<String>? categories,
-    Set<String> excludeIds = const {},
-    int? perDistrictLimit,
-  }) async {
-    final effectiveLimit = perDistrictLimit ?? limit;
-    // Туман ID'лари — сеанс кеши (T4, эга 2026-12-07): аввал ҲАР саҳифада `geo_districts` қайта ўқиларди.
-    final districts = await GeoDistrictsCache.districtIdsOf(regionId);
-    if (districts.isEmpty) return const TvClipBatch(clips: []);
+  }) {
     // Firestore бир сўровда иккита `whereIn` (categories + districtId)ни
     // қўллаб-қувватламагани учун ҳар туман учун алоҳида (параллел) сўров.
-    final perDistrict = await Future.wait(districts.map((districtId) async {
+    return state.next(limit, (districtId, cursor, n) async {
       var q = _col
           .where('status', isEqualTo: 'active')
           .where('districtId', isEqualTo: districtId);
       q = _withCategory(q, categories);
-      final snap = await q
-          .orderBy('createdAt', descending: true)
-          .limit(effectiveLimit)
-          .get();
-      return _playable(snap.docs);
-    }));
-    final byId = <String, TvClip>{};
-    for (final list in perDistrict) {
-      for (final c in list) {
-        byId[c.id] = c;
-      }
-    }
-    final merged = byId.values.toList()
-      ..sort((a, b) =>
-          (b.createdAt ?? DateTime(0)).compareTo(a.createdAt ?? DateTime(0)));
-    final fresh = excludeIds.isEmpty
-        ? merged
-        : merged.where((c) => !excludeIds.contains(c.id)).toList();
-    final page = fresh.length > limit ? fresh.sublist(0, limit) : fresh;
-    // Ҳар туман ҳали ҳам сўралган чегарага тенг сон қайтараётган бўлса —
-    // ўша туманда яна ҳужжат бор бўлиши мумкин.
-    final anyDistrictFull = perDistrict.any((l) => l.length >= effectiveLimit);
-    return TvClipBatch(
-      clips: tvApplyAdTierPriority(tvShuffleClips(page)),
-      hasMore: fresh.length > page.length || anyDistrictFull,
-    );
+      var ordered = q.orderBy('createdAt', descending: true);
+      if (cursor is DocumentSnapshot<Map<String, dynamic>>) ordered = ordered.startAfterDocument(cursor);
+      final snap = await ordered.limit(n).get();
+      return (
+        clips: _playable(snap.docs),
+        cursor: snap.docs.isEmpty ? cursor : snap.docs.last,
+        raw: snap.docs.length,
+      );
+    });
   }
 
   /// «Кун янгиликлари» нуқтаси учун: ҳудуддаги энг сўнгги фаол янгиликлар (кичик сўров, саҳифалаш йўқ).
@@ -1018,15 +1064,19 @@ class TvClipsRepository {
     await _col.doc(clipId).collection('comments').doc(commentId).delete();
   }
 
-  Future<Set<String>> savedClipIds(String userId) async {
-    if (userId.isEmpty) return {};
-    final snap = await _db
-        .collection('users')
-        .doc(userId)
-        .collection('saved_tv_clips')
-        .limit(200)
-        .get();
-    return snap.docs.map((d) => d.id).toSet();
+  /// Берилган клиплардан қайсилари сақланган — фақат лента ойнасидагилари (тезлик аудити 12-14, P0-7: аввал
+  /// лента ҲАР очилганда 200 тагача сақланган ҳужжат ўқиларди). `documentId in` (≤30 тадан, параллел): ўқиш —
+  /// топилганлар сони (бўш жавоб — 1). Rules: `users/{uid}/saved_tv_clips` — эгаси ўқийди (аввалги сўров каби).
+  Future<Set<String>> savedClipIds(String userId, Iterable<String> clipIds) async {
+    final ids = clipIds.where((id) => id.isNotEmpty).toSet().toList();
+    if (userId.isEmpty || ids.isEmpty) return {};
+    final col = _db.collection('users').doc(userId).collection('saved_tv_clips');
+    final out = <String>{};
+    await Future.wait(chunksOf(ids, 30).map((part) async {
+      final snap = await col.where(FieldPath.documentId, whereIn: part).get();
+      out.addAll(snap.docs.map((d) => d.id));
+    }));
+    return out;
   }
 
   Future<bool> toggleSave({

@@ -345,9 +345,12 @@ check('I8 белгиси очиқ (held) таклиф — ячейкада бе�
 check('I9 белгили таклиф ёлғиз қолса — белги қўйилган кечадаги медианага солиштирилади: нархи тузатилса индексга қайтади', () => {
   // Регрессия (SRV-HELD-1, 2026-12-14): аввал ячейкада фақат белгилилар бўлса ҳеч ким баҳоланмасди — нархи тузатилган
   // таклиф ҳам индексга қайтмас, белгиси ёпилмасди (sm_price_flags'ни бошқа ҳеч ким ёзмайди).
-  const held = new Set(['typo', 'typo2', 'moved', 'noref']);
+  const held = new Set(['typo', 'typo2', 'moved', 'noref', 'otherRegion', 'otherGroup']);
   const ref = (x = {}) => ({ r: 'xorazm', g: 'rice', u: 'kg', mX2: 32000, ...x }); // медиана 16000
-  const heldRefs = new Map([['typo', ref()], ['typo2', ref()], ['moved', ref({ u: 'piece' })]]);
+  const heldRefs = new Map([
+    ['typo', ref()], ['typo2', ref()], ['moved', ref({ u: 'piece' })],
+    ['otherRegion', ref({ r: 'fargona' })], ['otherGroup', ref({ g: 'onion' })],
+  ]);
   const run = (offers, cfg = CFG) => X.buildIndex({ offers, groupUnits: UNITS, cfg, held, heldRefs });
   // Тузатилган нарх: 16200 ≥ 8000 — индексга киради, judged (runPriceIndex белгини 'normal' билан ёпади).
   const fixed = run([offer('typo', { price: 16200 })]);
@@ -363,16 +366,27 @@ check('I9 белгили таклиф ёлғиз қолса — белги қў�
   assert.deepStrictEqual([...still.judged], []);
   assert.deepStrictEqual(still.flags, []);
   assert.strictEqual(still.stats.held, 1);
-  // Иккита белгили: тузатилгани киради, хатоси ушланади (бир-бирига солиштирилмайди).
+  // Иккита белгили, бири ўз асосига кўра нормал (нархи тузатилган) — жорий медианага ишонса бўлади: БУТУН ячейка одатдаги
+  // қоида билан баҳоланади (SRV-HELD-2, кўзғалмас нуқта — I10): (1100, 16200) → 8650 → 1100 < 4325 — шубҳали (белги
+  // очиқ қолади, асоси бугунги медиана); 16200 — индексда.
   const two = run([offer('typo', { price: 16200 }), offer('typo2', { price: 1100 })]);
   assert.deepStrictEqual(two.regions.xorazm, [{ g: 'rice', v: '', u: 'kg', p: 16200, n: 1, id: 'typo' }]);
-  assert.deepStrictEqual([...two.judged], ['typo']);
-  assert.strictEqual(two.stats.held, 1);
+  assert.deepStrictEqual([...two.judged].sort(), ['typo', 'typo2']);
+  assert.deepStrictEqual(two.flags.map((f) => [f.productId, f.medianX2]), [['typo2', 17300]]);
+  assert.strictEqual(two.stats.held, 0);
   // Асос бошқа ячейкадан (бирлик ўзгарган) ёки асос йўқ — солиштириб бўлмайди: аввалги қарор (ушланади).
   const other = run([offer('moved', { price: 16200 }), offer('noref', { price: 16300 })]);
   assert.strictEqual(other.regions.xorazm, undefined);
   assert.deepStrictEqual([...other.judged], []);
   assert.strictEqual(other.stats.held, 2);
+  // Асос бошқа вилоят ёки бошқа гуруҳ ячейкасидан (таклиф кўчирилган; SRV-TEST-2) — ҳам ушланади: эски ячейка
+  // медианаси бу ячейка учун асос эмас. Ҳар бири алоҳида: вилоят ёки гуруҳ текшируви тушиб қолса — йиқилади.
+  for (const id of ['otherRegion', 'otherGroup']) {
+    const moved = run([offer(id, { price: 16200 })]);
+    assert.strictEqual(moved.regions.xorazm, undefined, id);
+    assert.deepStrictEqual([...moved.judged], [], id);
+    assert.strictEqual(moved.stats.held, 1, id);
+  }
   // Чегара — жорий созламадан (30 %: 11200 дан арзон — шубҳали).
   const cfg30 = X.configOf({ outlierPct: 30 });
   assert.deepStrictEqual([...run([offer('typo', { price: 11200 })], cfg30).judged], ['typo']);
@@ -380,6 +394,85 @@ check('I9 белгили таклиф ёлғиз қолса — белги қў�
   // Белгисиз қўшни бор ячейка — жорий медиана (асос ишлатилмайди): (1000, 16000) → 8500 → 1000 шубҳали.
   const peer = run([offer('typo', { price: 1000 }), offer('b', { price: 16000 })]);
   assert.deepStrictEqual(peer.flags.map((f) => [f.productId, f.medianX2]), [['typo', 17000]]);
+});
+
+check('I10 белгилилар ячейкаси — кўзғалмас нуқта: биринчи ишга тушиш натижаси кейингиларида ўзгармайди (SRV-HELD-2)', () => {
+  // Регрессия (SRV-HELD-2, 2026-12-14): f7dbb5e9 да тузатилган A белги асоси бўйича қайтарилиб, белгиси ёпиларди; шу
+  // кунги қайта ишга тушишда (ёки эртасига) A «белгисиз» бўлиб, нархи ўзгармаган B жорий медиана билан қайта баҳоланар
+  // ва қатор/белги ўзгарарди — нарх ўзгармасдан сохта «▼» (21-банд: қайта ишлаш бир хил натижа). runPriceIndex белги
+  // ҳаёти: flags — очиқ (асос — шу кечанинг медианаси); judged, лекин flags да йўқ — ёпилади; қолганлари — ўзгармайди.
+  const step = (offers, active) => {
+    const built = X.buildIndex({ offers, groupUnits: UNITS, cfg: CFG, held: new Set(active.keys()), heldRefs: active });
+    const next = new Map(active);
+    for (const id of built.judged) next.delete(id);
+    for (const f of built.flags) next.set(f.productId, { r: f.regionId, g: f.groupId, u: f.unit, mX2: f.medianX2 });
+    return { built, next };
+  };
+  const snap = (b) => JSON.stringify({ regions: b.regions, groups: b.groups, flags: b.flags, judged: [...b.judged].sort() });
+  const ref = (mX2) => ({ r: 'xorazm', g: 'rice', u: 'kg', mX2 });
+  const runs = (offers, active, n = 3) => {
+    const out = [];
+    let cur = active;
+    for (let i = 0; i < n; i += 1) {
+      const s = step(offers, cur);
+      out.push(s);
+      cur = s.next;
+    }
+    return out;
+  };
+  // 1) A ва B медиана 10000 да белгиланган (C, D, E — 10000, бугун сотувда йўқ); A тузатилди (6000), B ўзгармади
+  // (4000). A ўз асосига кўра нормал — ячейка жорий медиана билан: (4000, 6000) → 5000 → B ҳам нормал (одатдаги қоида).
+  const main = runs([offer('A', { price: 6000 }), offer('B', { price: 4000 })], new Map([['A', ref(20000)], ['B', ref(20000)]]));
+  assert.deepStrictEqual(main[0].built.regions.xorazm, [{ g: 'rice', v: '', u: 'kg', p: 4000, n: 2, id: 'B' }]);
+  assert.deepStrictEqual(main[0].built.flags, []);
+  assert.deepStrictEqual([...main[0].next.keys()], []);
+  for (const s of main.slice(1)) assert.strictEqual(snap(s.built), snap(main[0].built));
+  // 2) Тескари: иккаласи ҳам ўз асосига кўра нормал, лекин жорий медианага кўра B (3000) шубҳали — биринчи ишдаёқ
+  // белгиланади (асоси 13000), A қолади; кейингиларида ўзгармайди (аввал: биринчиси p 3000, иккинчиси p 10000).
+  const rev = runs([offer('A', { price: 10000 }), offer('B', { price: 3000 })], new Map([['A', ref(20000)], ['B', ref(12000)]]));
+  assert.deepStrictEqual(rev[0].built.regions.xorazm, [{ g: 'rice', v: '', u: 'kg', p: 10000, n: 1, id: 'A' }]);
+  assert.deepStrictEqual(rev[0].built.flags.map((f) => [f.productId, f.medianX2]), [['B', 13000]]);
+  for (const s of rev.slice(1)) assert.strictEqual(snap(s.built), snap(rev[0].built));
+  // 3) Бирортаси ҳам ўз асосига кўра нормал эмас — ҳеч ким баҳоланмайди, белгилар ўзгармайди (I8/I9 қоидаси).
+  const stuck = runs([offer('A', { price: 1000 }), offer('B', { price: 1100 })], new Map([['A', ref(20000)], ['B', ref(20000)]]));
+  assert.strictEqual(stuck[0].built.regions.xorazm, undefined);
+  assert.deepStrictEqual([...stuck[0].built.judged], []);
+  assert.strictEqual(stuck[0].built.stats.held, 2);
+  assert.deepStrictEqual([...stuck[2].next.keys()].sort(), ['A', 'B']);
+  for (const s of stuck.slice(1)) assert.strictEqual(snap(s.built), snap(stuck[0].built));
+});
+
+check('I11 кўзғалмас нуқта — 500 та тасодифий ячейка (қатъий seed): 1-иш натижаси 2- ва 3-ишда ўзгармайди (SRV-HELD-2)', () => {
+  // Ҳар ҳолатда: 1–6 таклиф бир ячейкада, баъзилари белгили (асоси шу ячейка / бошқа бирлик / йўқ), чегара 30/50/70 %.
+  // Белги ҳаёти I10 даги каби (runPriceIndex). Бир кунда қайта ишлаш ёки нарх ўзгармаган эртанги кун — бир хил натижа.
+  let seed = 20261214;
+  // Юқори битлар (LCG паст битлари қисқа даврли — ҳолатлар бир хил такрорланарди).
+  const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n); };
+  const snap = (b) => JSON.stringify({ regions: b.regions, flags: b.flags, judged: [...b.judged].sort(), held: b.stats.held });
+  for (let k = 0; k < 500; k += 1) {
+    const cfg = X.configOf({ outlierPct: [30, 50, 70][rnd(3)] });
+    const n = 1 + rnd(6);
+    const offers = [];
+    let active = new Map();
+    for (let i = 0; i < n; i += 1) {
+      const id = `o${i}`;
+      offers.push(offer(id, { price: 1000 + rnd(19001) }));
+      const kind = rnd(4); // 0 — белгисиз; 1 — асос шу ячейка; 2 — асос бошқа бирлик; 3 — асос йўқ
+      if (kind) active.set(id, kind === 3 ? undefined : { r: 'xorazm', g: 'rice', u: kind === 1 ? 'kg' : 'piece', mX2: 2 * (1000 + rnd(19001)) });
+    }
+    const states = [];
+    for (let i = 0; i < 3; i += 1) {
+      const refs = new Map([...active].filter(([, v]) => v));
+      const built = X.buildIndex({ offers, groupUnits: UNITS, cfg, held: new Set(active.keys()), heldRefs: refs });
+      states.push(snap(built));
+      const next = new Map(active);
+      for (const id of built.judged) next.delete(id);
+      for (const f of built.flags) next.set(f.productId, { r: f.regionId, g: f.groupId, u: f.unit, mX2: f.medianX2 });
+      active = next;
+    }
+    assert.strictEqual(states[1], states[0], `case ${k}`);
+    assert.strictEqual(states[2], states[0], `case ${k}`);
+  }
 });
 
 check('PF1 PRODUCT_FIELDS: ҳисоб ўқийдиган ҳар майдон select() рўйхатида, ортиқчаси йўқ (SRV-TEST-1)', () => {
@@ -442,7 +535,8 @@ check('P1 id прототип калити бўлса ҳам ҳисоб йиқи
 check('K1 ҳисоб қоидаси калити: версия + outlierPct (тарих фақат шу калит тенг бўлса солиштирилади)', () => {
   assert.strictEqual(X.ruleKeyOf(CFG), `${X.INDEX_RULES}:50`);
   assert.strictEqual(X.ruleKeyOf(X.configOf({ outlierPct: 30 })), `${X.INDEX_RULES}:30`);
-  assert.ok(Number.isInteger(X.INDEX_RULES) && X.INDEX_RULES >= 3); // 3 — SRV-HELD-1, SRV-FARMER-1 (2026-12-14)
+  // 3 — SRV-HELD-1, SRV-FARMER-1; 4 — белгилилар ячейкаси жорий медиана билан (SRV-HELD-2) (2026-12-14).
+  assert.ok(Number.isInteger(X.INDEX_RULES) && X.INDEX_RULES >= 4);
   assert.strictEqual(X.APP_CATALOG_LIMIT, 2000);
 });
 

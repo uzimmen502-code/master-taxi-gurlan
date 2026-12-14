@@ -361,6 +361,30 @@ async function main() {
     assert.deepStrictEqual((await get('sm_price_index/xorazm')).rows, [{ g: 'rice', v: '', u: 'kg', p: 13500, n: 2, id: 'fine' }]);
   });
 
+  await check('F18 белгилилар ячейкаси: шу кун қайта ишга тушса натижа айнан бир хил, эртасига нарх ўзгармаса сохта «▼» йўқ (SRV-HELD-2)', async () => {
+    // Регрессия (SRV-HELD-2, 2026-12-14): f7dbb5e9 да 2-кун 1-ишда қатор {a 6000, n 1} эди, a нинг белгиси ёпиларди;
+    // 2-ишда (ўша кун, нарх ўзгармаган) a «белгисиз» бўлиб, b жорий медиана билан қайта баҳоланар — қатор {b 4000, n 2},
+    // b белгиси ёпиларди; эртасига эса сохта «▼33 %» (p1 6000). Энди биринчи ишдаёқ кейингиси берадиган натижа.
+    await fresh({ a: { price: 4000 }, b: { price: 4000 }, c: { price: 10000 }, d: { price: 10000 }, e: { price: 10000 } });
+    await X.runPriceIndex(db, admin, { nowMs: at(D1), log });
+    for (const id of ['a', 'b']) {
+      const f = await get(`sm_price_flags/${id}`);
+      assert.deepStrictEqual([f.active, f.medianX2], [true, 20000], id);
+    }
+    await Promise.all(['c', 'd', 'e'].map((id) => db.doc(`platform_products/${id}`).update({ smStatus: 'out_of_stock' })));
+    await db.doc('platform_products/a').update({ price: 6000 });
+    const paths = ['sm_price_index/xorazm', 'sm_price_index_groups/rice', `sm_price_index/xorazm/days/${D2}`, 'sm_price_flags/a', 'sm_price_flags/b'];
+    const snapshot = async () => (await Promise.all(paths.map(get))).map(strip);
+    await X.runPriceIndex(db, admin, { nowMs: at(D2), log });
+    const first = await snapshot();
+    assert.deepStrictEqual(first[0].rows, [{ g: 'rice', v: '', u: 'kg', p: 4000, n: 2, id: 'b', p1: 10000 }]);
+    for (const f of first.slice(3)) assert.deepStrictEqual([f.active, f.clearedDay, f.clearReason], [false, D2, 'normal']);
+    await X.runPriceIndex(db, admin, { nowMs: at(D2) + 3600000, log });
+    assert.deepStrictEqual(await snapshot(), first);
+    await X.runPriceIndex(db, admin, { nowMs: at(D3), log });
+    assert.deepStrictEqual((await get('sm_price_index/xorazm')).rows, [{ g: 'rice', v: '', u: 'kg', p: 4000, n: 2, id: 'b', p1: 4000 }]);
+  });
+
   const ok = results.filter(Boolean).length;
   console.log(`\n${ok} passed, ${results.length - ok} failed`);
   process.exit(ok === results.length ? 0 : 1);

@@ -56,6 +56,7 @@
 'use strict';
 
 const i18n = require('./notif_i18n');
+const fnCaps = require('./function_caps'); // иссиқ callable хотираси (эга 2026-12-15)
 
 /**
  * business — «Менинг бизнесим» маҳсулот буюртмаси (`orders`, type business; business_orders.js, эга 2026-11-03):
@@ -644,7 +645,8 @@ function createCustomerConfirm(deps) {
   }
 
   function attach(exportsObj) {
-    exportsObj.getCustomerPendingConfirmations = functions.https.onCall(listPending);
+    // Бош экран баннери — иссиқ callable, 512 MB (эга 2026-12-15); Европа нусхаси …Eu (home_callables_eu.js).
+    exportsObj.getCustomerPendingConfirmations = functions.runWith(fnCaps.hotCallable()).https.onCall(listPending);
     exportsObj.customerConfirmHandover = functions.https.onCall(confirmHandover);
     exportsObj.adminSetCustomerConfirmation = functions.https.onCall(adminSet);
     exportsObj.adminGetCustomerConfirmation = functions.https.onCall(adminGet);

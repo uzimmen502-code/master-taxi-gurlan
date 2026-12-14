@@ -1,7 +1,7 @@
 const functions = require('firebase-functions');
 const admin = require('firebase-admin');
 const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
-const axios = require('axios');
+const axios = require('./lazy_axios'); // axios биринчи HTTP чақирувда юкланади (совуқ старт, эга 2026-12-15)
 const crypto = require('crypto');
 admin.initializeApp();
 
@@ -7750,7 +7750,8 @@ exports.respondDeviceTransfer = authFunctions
 
 /** Bog'langan qurilma: o'ziga kelgan pending so'rovlar (peer + admin ko'rigi). */
 exports.listMyPendingDeviceTransfers = authFunctions
-  .runWith({ timeoutSeconds: 30, memory: '256MB' })
+  // 7 кунда энг кўп чақирилган фойдаланувчи callable'и (159) — 512 MB (эга 2026-12-15, 3-тўлқин A3).
+  .runWith(fnCaps.hotCallable({ timeoutSeconds: 30 }))
   .https.onCall(async (data, context) => {
   if (!context.auth) {
     throw new functions.https.HttpsError('unauthenticated', 'Authentication required');
@@ -21895,3 +21896,9 @@ attachTvSocialPublish(exports, {
   // Sotuvchi Telegram kanali posti: do'konning doimiy /s/<publicId> havolasi (seller_tg_channel.js).
   publicBase: AVA_PUBLIC_BASE,
 });
+
+// ═══ Бош экран callable'лари — Европа нусхаси `<ном>Eu` (эга 2026-12-15, 3-тўлқин B) ═══
+// ЭНГ ОХИРИДА қолсин: Америка экспортлари (supermarket, holiday, car_insurance, incentives, customer_confirm,
+// splash_ads) юқорида уланган бўлиши керак. Рўйхат ва сабаб — home_callables_eu.js.
+require('./home_callables_eu').attachHomeCallablesEu(exports, { functions });
+// ═══ /Бош экран callable'лари ═══

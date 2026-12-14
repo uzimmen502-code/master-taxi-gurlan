@@ -7,8 +7,16 @@
  */
 'use strict';
 
-const ExcelJS = require('exceljs');
 const R = require('./wholesale_import_rules');
+
+// exceljs (unzipper/archiver/jszip билан 300+ файл; маҳаллий ўлчов 0.4 с, совуқ дискда 5 с гача) фақат Excel
+// ўқиш/ясашда юкланади — index.js'даги ҳар функциянинг совуқ стартида эмас (эга 2026-12-15, 3-тўлқин A1).
+// Ягона жой: supermarket_import.js ва business_catalog_import.js ҳам шуни ишлатади.
+let excelJsModule = null;
+function loadExcelJs() {
+  if (!excelJsModule) excelJsModule = require('exceljs');
+  return excelJsModule;
+}
 
 const SHEET_PRODUCTS = 'Products';
 const SHEET_HELP = 'Help';
@@ -68,7 +76,7 @@ async function parseXlsx(buf) {
   if (buf.length > R.LIMITS.maxFileBytes) return { ok: false, code: 'FILE_TOO_LARGE' };
   const z = inspectZip(buf);
   if (!z.ok) return z;
-  const wb = new ExcelJS.Workbook();
+  const wb = new (loadExcelJs().Workbook)();
   try {
     await wb.xlsx.load(buf);
   } catch (_) {
@@ -103,7 +111,7 @@ async function parseXlsx(buf) {
 /** Шаблон: «Products» (3 тилли сарлавҳа + намуна қатори «#…») ва «Help» (устунлар изоҳи). */
 async function buildTemplate(market) {
   const cols = R.columnsFor(market);
-  const wb = new ExcelJS.Workbook();
+  const wb = new (loadExcelJs().Workbook)();
   wb.creator = 'AVA';
   const ws = wb.addWorksheet(SHEET_PRODUCTS, { views: [{ state: 'frozen', ySplit: 1 }] });
   ws.columns = cols.map((c) => ({ header: R.headerText(c), key: c.key, width: c.key === 'description' ? 40 : 22 }));
@@ -161,4 +169,4 @@ async function buildTemplate(market) {
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 
-module.exports = { inspectZip, plainValue, parseXlsx, buildTemplate, SHEET_PRODUCTS, SHEET_HELP };
+module.exports = { inspectZip, plainValue, parseXlsx, buildTemplate, loadExcelJs, SHEET_PRODUCTS, SHEET_HELP };

@@ -30,7 +30,7 @@
 'use strict';
 
 const crypto = require('crypto');
-const ExcelJS = require('exceljs');
+// exceljs — X.loadExcelJs() орқали, фақат шаблон ясашда (совуқ старт, эга 2026-12-15).
 const R = require('./wholesale_import_rules');
 const X = require('./wholesale_import_xlsx');
 const IMG = require('./wholesale_import_images');
@@ -164,7 +164,7 @@ function contentChanged(existing, fields, imageSources) {
 }
 
 async function buildTemplate() {
-  const wb = new ExcelJS.Workbook();
+  const wb = new (X.loadExcelJs().Workbook)();
   wb.creator = 'AVA';
   const ws = wb.addWorksheet(X.SHEET_PRODUCTS, { views: [{ state: 'frozen', ySplit: 1 }] });
   ws.columns = COLUMNS.map((c) => ({ header: headerText(c), key: c.key, width: c.key.startsWith('image_') ? 30 : 22 }));

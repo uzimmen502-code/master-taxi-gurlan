@@ -13,7 +13,7 @@
  * назар МАЖБУРИЙ фақат Instagram + Facebook + Telegram'га чиқади (YouTube
  * йўқ — алгоритм спам сифатида белгилаш хавфи туфайли).
  */
-const axios = require('axios');
+const axios = require('./lazy_axios'); // биринчи сўровда юкланади (совуқ старт, эга 2026-12-15)
 const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 const sellerTg = require('./seller_tg_channel');
 const { stampTvClipActivation } = require('./tv_clip_activation');

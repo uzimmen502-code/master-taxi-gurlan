@@ -27,6 +27,12 @@
  * трафиги; чегара қўйиш алоҳида қарор (ҳар бир эълон қилиш жойини ўзгартириш керак).
  * Масштаб ўсса (1 млн user) — қийматлар шу ерда, мониторингга қараб оширилади.
  *
+ * Иссиқ callable'лар (эга 2026-12-15, 3-тўлқин A3): 7 кунлик production логида энг кўп чақирилган бош экран
+ * callable'лари `fnCaps.hotCallable(opts)` → `memory: '512MB'` (1-авлодда хотира билан CPU ҳам 2× — совуқ старт
+ * ва иш тезроқ). maxInstances ҚЎШИЛМАЙДИ (юқоридаги callable қоидаси). minInstances'ли (доим уйғоқ) функцияга
+ * ишлатилмайди — бўш турган instance нархи ҳам 2× бўлади (бу — алоҳида эга қарори).
+ *   functions.runWith(fnCaps.hotCallable({ timeoutSeconds: 30 })).https.onCall(…)
+ *
  * Тез жадваллар (оралиқ ≤ 15 дақ) эса `fnCaps.schedule(pubsub, schedule)` орқали эълон қилинади — эскирган
  * тик қоровули (эга 2026-12-06; scheduler_guard.js): тўлов/навбат тиқилишидан кейин эски тиклар ишламайди.
  *   functions.runWith(fnCaps.scheduler()).pubsub.schedule('every 1 minutes')        ← эски
@@ -43,13 +49,24 @@ const MAX_INSTANCES = Object.freeze({
   HTTP: 20,
 });
 
+/** Иссиқ callable хотираси (эга 2026-12-15): 256 MB (сукут) → 512 MB. */
+const HOT_CALLABLE_MEMORY = '512MB';
+
 /** Янги объект: `opts` (ўзгармайди) + `maxInstances`. Чегара доим шу модулдан — сайтдаги қиймат устидан ёзилади. */
 function withCap(max) {
   return (opts) => ({ ...(opts || {}), maxInstances: max });
 }
 
+/** Янги объект: `opts` (ўзгармайди) + `memory: 512MB`. minInstances берилса — хато (бўш нарх 2×, эга қарори керак). */
+function hotCallable(opts) {
+  if (opts && Number(opts.minInstances) > 0) throw new Error('HOT_CALLABLE_WITH_MIN_INSTANCES');
+  return { ...(opts || {}), memory: HOT_CALLABLE_MEMORY };
+}
+
 module.exports = {
   MAX_INSTANCES,
+  HOT_CALLABLE_MEMORY,
+  hotCallable,
   scheduler: withCap(MAX_INSTANCES.SCHEDULER),
   trigger: withCap(MAX_INSTANCES.TRIGGER),
   triggerV2: withCap(MAX_INSTANCES.TRIGGER_V2),

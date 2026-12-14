@@ -34,7 +34,7 @@
  * (`lastErrorCode: CHANNEL_TRANSFERRED`) — бир транзакцияда. Кодсиз тиклаш (`needs_reconnect`) фақат индекс ҳали
  * ўша сотувчини кўрсатса.
  */
-const axios = require('axios');
+const axios = require('./lazy_axios'); // биринчи сўровда юкланади (совуқ старт, эга 2026-12-15)
 const crypto = require('crypto');
 const shopLinks = require('./shop_links');
 const page = require('./tv_clip_page');

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../../core/geo/geo_context.dart';
 import '../../../core/geo/geo_selector.dart';
 import '../../../core/l10n/l10n_extension.dart';
+import '../../../core/navigation/app_route_observer.dart';
 import '../../../core/theme/ava_tokens.dart';
 import '../../../core/utils/formatters.dart';
 import '../data/sm_lists_repository.dart';
@@ -130,9 +131,17 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
 
   BuildContext get _routeContext => _routeProbe.currentContext ?? context;
 
+  /// Эга 2026-12-14 (F3, «маъқул»): навигатордаги ҳар янги маршрут (чат, сават, диалог…) шу ҳисобни оширади. Пуфакча
+  /// гуруҳи каталог юкланишини кутаётганда ҳисоб ўзгарса — фойдаланувчи бошқа экран очган (кейин ёпган бўлса ҳам):
+  /// гуруҳ ОЧИЛМАЙДИ (reason=pushed_during_wait). Аввал фақат юклаш тугаган пайтдаги ҳолат текширилар эди — чатни
+  /// очиб ёпган фойдаланувчига гуруҳ кутилмаганда очиларди. [appRouteObserver] илова навигаторида рўйхатда (main.dart).
+  int _pushSeq = 0;
+  void _onRoutePushed(Route<dynamic> _) => _pushSeq++;
+
   @override
   void initState() {
     super.initState();
+    appRouteObserver.addPushListener(_onRoutePushed);
     if (widget.controller == null || widget.loadOnStart) {
       _c.load().then((_) => _openInitialGroup());
     } else {
@@ -153,13 +162,16 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
     final listId = widget.initialWeeklyListId;
     final id = widget.initialGroupId;
     if (!mounted || (listId == null && id == null)) return;
+    final fromBubble = widget.initialFromBubble && listId == null;
     final stale = _bubbleReq != 0
         ? 'superseded'
         : ModalRoute.isActiveOf(_routeContext) == false
             ? 'closing'
-            : (widget.initialFromBubble && listId == null && ModalRoute.isCurrentOf(_routeContext) == false
+            : (fromBubble && ModalRoute.isCurrentOf(_routeContext) == false
                 ? 'not_current'
-                : null);
+                // Эга 2026-12-14 (F3): кутиш пайтида устида экран очилиб ЁПИЛГАН — ҳам очилмайди ([_pushSeq]; initState'да
+                // 0 — бош саҳифанинг ўз маршрути ундан олдин қўшилган).
+                : (fromBubble && _pushSeq != 0 ? 'pushed_during_wait' : null));
     if (stale != null) {
       debugPrint('[Supermarket] SM_INITIAL_OPEN_SKIPPED target=${listId != null ? 'weekly_list' : 'group'} reason=$stale');
       return;
@@ -176,6 +188,7 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
 
   @override
   void dispose() {
+    appRouteObserver.removePushListener(_onRoutePushed);
     _search.dispose();
     if (widget.controller == null) _c.dispose();
     super.dispose();
@@ -222,6 +235,7 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
       // фойдаланувчи бошқа экранга ўтди (review bubble-from-above-moved-on-stale-push: аввал фақат бош саҳифа юқорида
       // бўлгандагина текширилар, устидаги экрандан келган сўров кейин очилган чат/сават устига чиқарди).
       final top = _topRoute();
+      final pushes = _pushSeq;
       if (_c.loading) {
         await _loadSettled();
       } else if (_c.loadErrorKey != null) {
@@ -229,12 +243,15 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
       }
       if (!mounted) return;
       // Ёпилиш — сўров қаердан келганидан қатъи назар (устидаги экран қолиб, Супермаркет пастдан олиб ташланса ҳам;
-      // review bubble-path-closing-when-not-current).
+      // review bubble-path-closing-when-not-current). Эга 2026-12-14 (F3): кутиш пайтида бирор экран очилиб ёпилган
+      // бўлса ҳам — очилмайди ([_pushSeq]).
       final stale = req != _bubbleReq
           ? 'superseded'
           : ModalRoute.isActiveOf(_routeContext) == false
               ? 'closing'
-              : (top != null && !top.isCurrent ? 'not_current' : null);
+              : (top != null && !top.isCurrent
+                  ? 'not_current'
+                  : (_pushSeq != pushes ? 'pushed_during_wait' : null));
       if (stale != null) {
         debugPrint('[Supermarket] SM_BUBBLE_GROUP_SKIPPED group=$id reason=$stale');
         return;

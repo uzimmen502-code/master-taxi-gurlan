@@ -1,11 +1,12 @@
 /// «Нарх воситалари» 1-босқич (эга 2026-12-13): сервер ҳар кеча ёзадиган «энг арзон нарх» индекси
 /// (functions/sm_price_index.js, `smPriceIndexNightly`). Илова фақат ЎҚИЙДИ — ҳисоб серверда (44-банд).
 ///
-/// * `sm_price_index/{regionId}` — вилоят: `rows: [{g, v, u, p, n, id, p1?, p7?}]`;
-/// * `sm_price_index_groups/{groupId}` — гуруҳ: `rows: [{r, v, u, p, n, id}]`.
+/// * `sm_price_index/{regionId}` — вилоят: `rows: [{g, v, u, p, n, s?, id, p1?, p7?}]`;
+/// * `sm_price_index_groups/{groupId}` — гуруҳ: `rows: [{r, v, u, p, n, s?, id}]`.
 ///
 /// `g` — гуруҳ, `v` — нав ('' — барча навлар), `u` — солиштириш бирлиги (кг/л/дона…; қадоқ 1 кг/л/дона нархида),
-/// `p` — энг арзон ХАРИДОР нархи (бутун сўм, AVA ҳақи билан), `n` — таклифлар сони, `id` — энг арзон таклиф,
+/// `p` — энг арзон ХАРИДОР нархи (бутун сўм, AVA ҳақи билан), `n` — таклифлар сони, `s` — улардаги турли сотувчилар
+/// (эски ҳужжатда йўқ), `id` — энг арзон таклиф,
 /// `p1`/`p7` — кечаги / 7 кун олдинги энг арзон нарх. Медианадан 50 %дан ортиқ арзон (шубҳали) таклифлар серверда
 /// чиқариб ташланган. Пул — бутун сон (8-банд).
 library;
@@ -22,6 +23,7 @@ class SmPriceRow {
     this.varietyId = '',
     this.regionId = '',
     this.offerId = '',
+    this.sellers,
     this.prevPrice,
     this.weekPrice,
   });
@@ -33,6 +35,9 @@ class SmPriceRow {
   final int price;
   final int count;
   final String offerId;
+
+  /// Турли сотувчилар сони (`s`); эски ҳужжатда йўқ — `null` (сотувчи бўйича «маълумот кам» текширилмайди).
+  final int? sellers;
 
   /// Кечаги энг арзон нарх (`p1`); йўқ — кеча бу қатор бўлмаган.
   final int? prevPrice;
@@ -59,6 +64,7 @@ class SmPriceRow {
       price: p,
       count: n,
       offerId: str(raw['id']),
+      sellers: posInt(raw['s']),
       prevPrice: posInt(raw['p1']),
       weekPrice: posInt(raw['p7']),
     );
@@ -77,7 +83,13 @@ int? smDropPercent(int now, int? before) {
 
 /// Вилоят ёки гуруҳ индекси ҳужжати.
 class SmPriceIndex {
-  const SmPriceIndex({required this.id, required this.day, required this.rows, this.lowDataBelow = 2});
+  const SmPriceIndex({
+    required this.id,
+    required this.day,
+    required this.rows,
+    this.lowDataBelow = 2,
+    this.minSellers = 2,
+  });
 
   /// Вилоят id (вилоят ҳужжати) ёки гуруҳ id (гуруҳ ҳужжати).
   final String id;
@@ -89,9 +101,15 @@ class SmPriceIndex {
   /// Шундан кам таклиф — «маълумот кам» (сервер созламаси).
   final int lowDataBelow;
 
-  /// «Маълумот кам» (таклифлар [lowDataBelow] дан кам; айнан тенги — етарли). Эга 2026-12-14 (Q10): бундай қатор ФАҚАТ
-  /// «Бугун арзонлашди»да йўқ ([smPriceDrops]); бошқа жойда («Вилоятларда нарх», [smPriceByRegion]) белги билан қолади.
-  bool isLowData(SmPriceRow r) => r.count < lowDataBelow;
+  /// Шундан кам турли сотувчи — «маълумот кам» (сервер созламаси `minSellers`; ҳужжатда йўқ — 2).
+  final int minSellers;
+
+  /// «Маълумот кам»: таклифлар [lowDataBelow] дан кам (айнан тенги — етарли) ЁКИ турли сотувчилар [minSellers] дан кам
+  /// (эга 2026-12-14: «битта сотувчидан келган қатор ҳам маълумот кам» — бундай қатор серверда текширилмайди, битта
+  /// сотувчининг 2 та таклифи хато нархни «Бугун арзонлашди»га чиқармасин; `s` йўқ эски ҳужжат — фақат таклифлар
+  /// сони). Эга 2026-12-14 (Q10): бундай қатор ФАҚАТ «Бугун арзонлашди»да йўқ ([smPriceDrops]); бошқа жойда
+  /// («Вилоятларда нарх», [smPriceByRegion]) белги билан қолади.
+  bool isLowData(SmPriceRow r) => r.count < lowDataBelow || (r.sellers != null && r.sellers! < minSellers);
 
   /// Бугунги ёки кечаги ҳисоб (Тошкент санаси; тунги ҳисобгача кечагиси энг янгиси). Эскиси (ҳисоб тўхтаган:
   /// `settings/sm_price_index.enabled=false` ёки хато) кўрсатилмайди — «Бугун арзонлашди» эски маълумот бўлмасин.
@@ -108,11 +126,13 @@ class SmPriceIndex {
           if (SmPriceRow.fromMap(x, groupId: region ? '' : id, regionId: region ? id : '') case final r?) r,
     ];
     final low = d['lowDataBelow'];
+    final minS = d['minSellers'];
     return SmPriceIndex(
       id: id,
       day: d['day'] is String ? d['day'] as String : '',
       rows: List.unmodifiable(rows),
       lowDataBelow: low is int && low >= 1 ? low : 2,
+      minSellers: minS is int && minS >= 2 ? minS : 2,
     );
   }
 }

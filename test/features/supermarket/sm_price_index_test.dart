@@ -115,6 +115,43 @@ void main() {
       expect(i.isLowData(_row('a', 1, n: 1)), isTrue);
       expect(i.isLowData(_row('a', 1, n: 2)), isFalse, reason: 'айнан чегарада — етарли');
     });
+
+    // Эга 2026-12-14: битта сотувчидан келган қатор ҳам «маълумот кам» (сервер `s` ва ҳужжатдаги `minSellers`).
+    test('«маълумот кам» — турли сотувчилар minSellers дан кам (s); s йўқ эски қатор — фақат таклифлар сони', () {
+      final i = SmPriceIndex.fromMap('xorazm', {
+        'day': '2026-12-14',
+        'minSellers': 2,
+        'rows': [
+          {'g': 'rice', 'u': 'kg', 'p': 16000, 'n': 3, 's': 1}, // битта сотувчининг 3 таклифи — кам
+          {'g': 'egg', 'u': 'piece', 'p': 1300, 'n': 3, 's': 2}, // айнан чегарада — етарли
+          {'g': 'milk', 'u': 'l', 'p': 9000, 'n': 3}, // эски ҳужжат (s йўқ) — етарли
+          {'g': 'oil', 'u': 'l', 'p': 20000, 'n': 2, 's': 'x'}, // бузуқ s — йўқ деб олинади
+        ],
+      }, region: true)!;
+      expect(i.rows.map((r) => r.sellers), [1, 2, null, null]);
+      expect(i.rows.map(i.isLowData), [true, false, false, false]);
+      final strict = SmPriceIndex.fromMap('xorazm', {'minSellers': 3, 'rows': [
+        {'g': 'egg', 'u': 'piece', 'p': 1300, 'n': 5, 's': 2},
+      ]}, region: true)!;
+      expect(strict.isLowData(strict.rows.single), isTrue, reason: 'сервер чегараси 3 — 2 сотувчи кам');
+    });
+
+    test('minSellers йўқ/нотўғри — 2', () {
+      for (final m in [null, 1, 0, '3', 2.5]) {
+        expect(SmPriceIndex.fromMap('g', {'minSellers': m, 'rows': []}, region: false)!.minSellers, 2, reason: '$m');
+      }
+    });
+
+    test('«Бугун арзонлашди»: битта сотувчининг арзонлашган қатори йўқ (n етарли бўлса ҳам)', () {
+      final i = SmPriceIndex.fromMap('xorazm', {
+        'day': '2026-12-14',
+        'rows': [
+          {'g': 'carrot', 'u': 'kg', 'p': 1000, 'p1': 2000, 'n': 4, 's': 1}, // 50 %, битта сотувчи — йўқ
+          {'g': 'onion', 'u': 'kg', 'p': 3200, 'p1': 3636, 'n': 4, 's': 3}, // 11 %
+        ],
+      }, region: true)!;
+      expect(smPriceDrops(i).map((r) => r.groupId), ['onion']);
+    });
   });
 
   group('smDropPercent (пастга яхлитланади — камайишни ошириб кўрсатмайди)', () {

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:ava_gurlan/core/geo/geo_context.dart';
+import 'package:ava_gurlan/core/navigation/app_route_observer.dart';
 import 'package:ava_gurlan/core/utils/formatters.dart';
 import 'package:ava_gurlan/core/utils/idempotency_keys.dart';
 import 'package:ava_gurlan/features/ads/screens/cheap_products_screen.dart' show aralashPlatformBadgeKey;
@@ -41,7 +42,9 @@ SupermarketController _controller({FakeSupermarketApi? api, SmCart? cart, SmAcce
   return c;
 }
 
+/// Илова каби ([appRouteObserver] main.dart'да навигаторга уланган — пуфакча кутишидаги F3 текшируви шунга таянади).
 Widget _app(Widget home, {double textScale = 1}) => MaterialApp(
+      navigatorObservers: [appRouteObserver],
       builder: (context, child) => MediaQuery(
         data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
         child: child!,
@@ -467,6 +470,49 @@ void main() {
       await t.pumpAndSettle();
       expect(find.byType(SupermarketHomeScreen), findsOneWidget);
       expect(groupStack(t), isEmpty);
+    });
+
+    // Эга 2026-12-14 (F3, «маъқул»): каталог юкланаётганда чат очилиб, юклаш тугамасдан ЁПИЛСА ҳам — гуруҳ очилмайди
+    // (аввал юклаш тугаган пайтдаги ҳолатгина текширилар — бош саҳифа юқорида бўлгани учун гуруҳ кутилмаганда очиларди).
+    testWidgets('пуфакчадан бошланғич гуруҳ: юклаш пайтида чат очилиб ЁПИЛСА — гуруҳ очилмайди, лог pushed_during_wait',
+        (t) async {
+      final (_, api) = await initialHome(t, groupId: 'potato', fromBubble: true);
+      final nav = t.state<NavigatorState>(find.byType(Navigator));
+      unawaited(nav.push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('ava_chat')))));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 400));
+      nav.pop();
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 400));
+      expect(find.byType(SupermarketHomeScreen), findsOneWidget, reason: 'чат ёпилди — бош саҳифа юқорида');
+      final logs = await skipLogs(() async {
+        api.gate.complete();
+        await t.pumpAndSettle();
+      }, tag: 'SM_INITIAL_OPEN_SKIPPED');
+      expect(groupStack(t), isEmpty);
+      expect(_k('sm_bubble_group_missing'), findsNothing);
+      expect(logs, ['[Supermarket] SM_INITIAL_OPEN_SKIPPED target=group reason=pushed_during_wait']);
+    });
+
+    testWidgets('бош саҳифа: пуфакча гуруҳини кутиш пайтида чат очилиб ЁПИЛСА — гуруҳ очилмайди, лог pushed_during_wait',
+        (t) async {
+      final (_, api) = await loadingHome(t);
+      unawaited(smScope(t).openSubject!('potato'));
+      await t.pump();
+      final nav = t.state<NavigatorState>(find.byType(Navigator));
+      unawaited(nav.push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('ava_chat')))));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 400));
+      nav.pop();
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 400));
+      final logs = await skipLogs(() async {
+        api.gate.complete();
+        await t.pumpAndSettle();
+      });
+      expect(find.byType(SupermarketHomeScreen), findsOneWidget);
+      expect(groupStack(t), isEmpty);
+      expect(logs, ['[Supermarket] SM_BUBBLE_GROUP_SKIPPED group=potato reason=pushed_during_wait']);
     });
 
     testWidgets('пуфакчадан бошланғич гуруҳ: юклаш пайтида устида диалог чиқса — гуруҳ очилмайди', (t) async {

@@ -17,12 +17,18 @@ import 'ava_robot.dart';
 const kAvaBubbleSize = 72.0;
 
 /// Сакраш (эга 2026-12-14: ≈10–14 px юқорига ва пастга + тик ўқ атрофида БИТТА тўлиқ айланиш; «АИнинг ҳаракати
-/// илдамроқ бўлсин» — ≈0,45 с, аввал 0,7 с). Даври (7 с) ва «3 сакрашдан кейин мўралаш» қоидаси ўзгармаган.
+/// илдамроқ бўлсин» — ≈0,45 с, аввал 0,7 с). Даври (7 с) ўзгармаган; «3 сакрашдан кейин мўралаш» — бекор (эга
+/// 2026-12-14, кейинги қарор: мўралаш фақат экран айлантирилганда).
 const kAvaHopHeight = 12.0;
 const kAvaHopDuration = Duration(milliseconds: 450);
 
 /// Четга ўтиб мўралаш ва мўралашдан экранга қайтиш (эга 2026-12-14 «илдамроқ»: ≈0,25 с; аввал 0,45 / 0,7 с).
 const kAvaPeekDuration = Duration(milliseconds: 250);
+
+/// Айлантириш тўхтагач робот шунча кутади (янги айлантиришсиз) ва ўзи экранга, аввалги жойига сакраб чиқади, кулади
+/// ва кўзини қисади — саломсиз (эга 2026-12-14: «экранга сакраб чиқсин»; ≈2 с). Кутиш пайтида яна айлантирилса —
+/// қайтадан.
+const kAvaPeekReturnDelay = Duration(seconds: 2);
 
 /// Гап кўриниши ва йўқолиши — хиралашиш (эга 2026-12-14 «илдамроқ»: ≈0,15 с; аввал 0,22 с).
 const kAvaBalloonFade = Duration(milliseconds: 150);
@@ -83,28 +89,30 @@ typedef AvaBubbleMessageRun = Future<void> Function(
 ///
 /// Ҳаракат (эга 2026-12-14, пуфакча v2 — аввалги «4 с дан кейин четга» қоидаси ўрнига, ҲАММА экранда бир хил):
 /// * робот ўз жойида (чап/ўнг ва баландлик эсда) кўриниб туради; ҳар 7 с да кичик сакраш + тик ўқ атрофида битта
-///   тўлиқ айланиш (орқаси қараганда — юзсиз дубулға орқаси);
-/// * 3 та сакрашдан кейин (≈21 с) пуфакчага тегилмаса — экран четига ўтиб МЎРАЛАЙДИ: 45° қия, ≈ярми кўринади,
-///   иккита қўли четни ушлаган, кўзлари чапга-ўнгга қарайди ва мижжа қоқади;
-/// * фойдаланувчи экранни айлантирса — дарҳол мўралашга (мазмунни ёпмайди);
+///   тўлиқ айланиш (орқаси қараганда — юзсиз дубулға орқаси); ўзича МЎРАЛАМАЙДИ (эга 2026-12-14: «3 сакрашдан кейин
+///   мўралаш» бекор);
+/// * остида ер сояси ([AvaRobotGroundShadow], эга 2026-12-14: «Роботни сузиб юрганга ўхшатсин») — роботдан пастда,
+///   оралиқ билан; робот кўтарилганда (тебраниш, сакраш, кулги) кичраяди ва очаради; мўралаганда — йўқ;
+/// * фақат фойдаланувчи экранни айлантирса — дарҳол экран четига ўтиб МЎРАЛАЙДИ (мазмунни ёпмайди): 45° қия, 75 %
+///   кўринади, иккита қўли четни ушлаган; айлантириш давом этса — мўралаб туради, гап йўқ (кўрсатилаётгани навбатга
+///   қайтади);
+/// * айлантириш тўхтагач [kAvaPeekReturnDelay] (≈2 с) — ўзи аввалги жойига сакраб чиқади, кулади ва кўзини қисади
+///   ([kAvaLaughDuration]), САЛОМСИЗ; кейин сакраш даври ва навбатдаги хабарлар одатдагидек давом этади;
 /// * мўралаётганига тегилса — хурсанд, битта сакраб жойига қайтади (0,25 с), кулади ва кўзини қисади (эга
-///   2026-12-14, #2; [kAvaLaughDuration]), кейин экранга мос салом айтади; ташқаридагига тегилса — мини-варақа
-///   ([openAvaBubbleAssistant]);
+///   2026-12-14, #2), кейин экранга мос салом айтади; ташқаридагига тегилса — мини-варақа ([openAvaBubbleAssistant]);
 /// * ташқарида тинч турганда (сакраш, суриш, мўралаш, кулги пайтида эмас) — енгил тебранади (эга 2026-12-14, #3;
 ///   [avaSway]); гап кўриниб турганда ҳам;
 /// * илова очилганда (совуқ ёки фонда ≥ 30 дақ дан кейин) — ҳақиқий маълумотдан хабарлар ([AvaBubbleMessageSources]),
 ///   ҳар сакрашда биттадан (гап 6 с), кейин одатдаги қоида;
-/// * МЎРАЛАЁТГАНДА ҳам (эга 2026-12-14, #2) кутилаётган хабарлар шу оҳангда (ҳар 7 с) биттадан кўрсатилади — гап
-///   мўралаётган роботнинг ички томонида, ёнида; робот жойидан чиқмайди ва сакрамайди; гапга тегилса — хабар амали
-///   (робот мўралаб қолади); айлантирилаётганда гап йўқ (ёпилади, навбатга қайтади, айлантириш тўхтагач 7 с дан кейин);
 /// * бармоқ билан сурилади (жойи эсда), узоқ босилса — «Бугунга яшириш» / «Ўчириш»; тепа 120 px ва пастки 150 px
 ///   ёпилмайди.
-/// Тизимда «анимацияни камайтириш» ёқиқ — сакраш/айланиш, тебраниш ва кулги йўқ (мўралаш — анимациясиз). Илова
-/// фонда, тикер ўчиқ ёки пуфакча кўринмаса — ҳамма анимация ва вақт ҳисоби тўхтайди.
+/// Тизимда «анимацияни камайтириш» ёқиқ — сакраш/айланиш, тебраниш ва кулги йўқ (мўралаш ва ўзи қайтиш —
+/// анимациясиз, кулгисиз). Илова фонда, тикер ўчиқ ёки пуфакча кўринмаса — ҳамма анимация ва вақт ҳисоби тўхтайди
+/// (мўралаётган бўлса — қайтгач яна [kAvaPeekReturnDelay]).
 ///
 /// Тезкорлик (аудит P1): пуфакча ўз қатламида ([RepaintBoundary]); сакраш — Transform (жой ўзгармайди), шунинг учун
-/// сакраш, айланиш ва қиялик фақат шу қатламни қайта чизади; тебраниш ва кулги — роботнинг ўз қатламида (виджетлар
-/// қайта қурилмайди, overlay ва остидаги экран қайта чизилмайди).
+/// сакраш, айланиш ва қиялик фақат шу қатламни қайта чизади; тебраниш ва кулги — роботнинг ва ер соясининг ўз
+/// қатламларида (виджетлар қайта қурилмайди, пуфакча қатлами, overlay ва остидаги экран қайта чизилмайди).
 class AvaBubbleOverlay extends StatefulWidget {
   const AvaBubbleOverlay({
     super.key,
@@ -115,7 +123,6 @@ class AvaBubbleOverlay extends StatefulWidget {
     this.messages,
     this.onMessage,
     this.hopEvery = const Duration(seconds: 7),
-    this.peekAfterHops = 3,
     this.reopenAfter = kAvaReopenAfter,
     this.animateRobot = true,
     this.now,
@@ -138,15 +145,15 @@ class AvaBubbleOverlay extends StatefulWidget {
   /// Хабар босилганда (сукут — [avaRunBubbleMessage]).
   final AvaBubbleMessageRun? onMessage;
   final Duration hopEvery;
-  final int peekAfterHops;
   final Duration reopenAfter;
   final bool animateRobot;
 
   /// Тест учун соат (фонда турган вақт).
   final DateTime Function()? now;
 
-  /// Тест ва кузатув учун ҳодисалар: `cycle`, `hop`, `peek`, `out`, `balloon:<id>`, `greeting:<key>`, `balloon_end`,
-  /// `action:<id>`, `app_open`, `messages:<n>`, `pause`.
+  /// Тест ва кузатув учун ҳодисалар: `cycle`, `hop`, `peek`, `out` (мўралаётганига тегилди), `return` (айлантириш
+  /// тўхтагач ўзи чиқди), `balloon:<id>`, `greeting:<key>`, `balloon_end`, `action:<id>`, `app_open`, `messages:<n>`,
+  /// `pause`.
   final ValueChanged<String>? onEvent;
 
   @override
@@ -185,9 +192,6 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
   DateTime? _leftAt;
   int _loadGen = 0;
 
-  /// Пуфакчага тегилмасдан ўтган сакрашлар (хабарсиз) — [AvaBubbleOverlay.peekAfterHops] да мўралашга.
-  int _idleHops = 0;
-
   /// Сакраш вақти келди, лекин гап кўриниб турибди / сурилмоқда — гап тугагач сакрайди.
   bool _cycleDeferred = false;
 
@@ -201,6 +205,13 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
   Timer? _happyTimer;
   Timer? _balloonTimer;
   Timer? _snapTimer;
+
+  /// Мўралаётганда: айлантириш тўхтагандан [kAvaPeekReturnDelay] кейин ўзи қайтиш.
+  Timer? _returnTimer;
+
+  /// Фойдаланувчи бармоғи билан айлантирган рўйхат (унинг ўзи айланиши — fling — ҳам айлантириш ҳисобланади; бошқа
+  /// рўйхатларнинг ўзича айланиши, масалан карусель — йўқ). Шу рўйхат тўхтагач ([ScrollEndNotification]) — `null`.
+  BuildContext? _scrollFrom;
   final _queue = <AvaBubbleMessage>[];
   _Balloon? _balloon;
   ValueListenable<TickerModeData>? _tickerNotifier;
@@ -212,6 +223,9 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
   /// Кулги ва кўз қисиш фазаси (0…1, [kAvaLaughDuration]); роботга узатилади — у тинглайди (фақат робот қатлами).
   late final AnimationController _laugh;
   final _robotKey = GlobalKey();
+
+  /// Роботнинг бош ҳаракати — робот ёзади, ер сояси ўқийди (бир кадрда).
+  final _motion = AvaRobotMotion();
 
   bool get _running => _shown && _resumed && _tickerOn;
 
@@ -265,6 +279,7 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
     _happyTimer?.cancel();
     _balloonTimer?.cancel();
     _snapTimer?.cancel();
+    _returnTimer?.cancel();
     _tickerNotifier?.removeListener(_onTickerMode);
     _c.removeListener(_onController);
     ServiceConfigHolder.revision.removeListener(_c.refresh);
@@ -272,6 +287,7 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
     _peek.dispose();
     _fade.dispose();
     _laugh.dispose();
+    _motion.dispose();
     super.dispose();
   }
 
@@ -337,10 +353,13 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
     _wasRunning = r;
     if (r) {
       _scheduleCycle();
+      // Мўралаб турган эди — қайтгач яна [kAvaPeekReturnDelay] дан кейин ўзи чиқади.
+      _scheduleReturn();
       return;
     }
     // Фон / яширин / тикер ўчиқ: вақт ҳисоби ва ҳаракат тўхтайди; кўрсатилаётган хабар навбатга қайтади.
     _cycle?.cancel();
+    _returnTimer?.cancel();
     _cycleDeferred = false;
     if (_hop.isAnimating) _hop.stop();
     _hop.value = 0;
@@ -360,8 +379,8 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
   void _appOpen() {
     _appOpenPending = false;
     _emit('app_open');
-    _idleHops = 0;
     if (_pose == _Pose.peek) {
+      _returnTimer?.cancel();
       _pose = _Pose.out;
       _peek.value = 0;
     }
@@ -382,27 +401,21 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
         ..clear()
         ..addAll(list.where((m) => !AvaBubbleSession.acted(m.id)));
       _emit('messages:${_queue.length}');
-      // Хабарлар келгунча робот мўралашга ўтган бўлса — мўралаётганда кўрсатиш даври (ташқарида сакраш даври юрибди).
-      if (_pose == _Pose.peek && _balloon == null && !(_cycle?.isActive ?? false)) _scheduleCycle();
+      // Хабарлар келгунча робот мўралашга ўтган бўлса — ўзи қайтгач, сакраш даврида кўрсатилади.
     }());
   }
 
   // ─── Сакраш ва мўралаш ─────────────────────────────────────────────────────
 
-  /// Ташқарида — сакраш даври; мўралаётганда — фақат кутилаётган хабар бўлса (навбат бўш — таймер йўқ).
+  /// Ташқарида — сакраш даври; мўралаётганда — йўқ (гап ҳам, сакраш ҳам йўқ; қайтгач [_comeOut] янгидан бошлайди).
   void _scheduleCycle([Duration? after]) {
     _cycle?.cancel();
-    if (!_running) return;
-    if (_pose == _Pose.peek && _queue.isEmpty) return;
+    if (!_running || _pose == _Pose.peek) return;
     _cycle = Timer(after ?? widget.hopEvery, _onCycle);
   }
 
   void _onCycle() {
-    if (!mounted || !_running) return;
-    if (_pose == _Pose.peek) {
-      _onPeekCycle();
-      return;
-    }
+    if (!mounted || !_running || _pose == _Pose.peek) return;
     if (_drag != null || _balloon != null || _snapping || _hop.isAnimating || _laugh.isAnimating) {
       // Гап кўриниб турганда ёки сурилаётганда сакрамайди — гап тугагач.
       _cycleDeferred = true;
@@ -424,15 +437,11 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
     });
   }
 
+  /// Сакрашдан кейин — навбатдаги хабар (бўлса). Ўзича мўраламайди (эга 2026-12-14: фақат айлантирилганда).
   void _afterHop() {
     if (!mounted || !_running || _pose != _Pose.out || _drag != null) return;
     final m = _nextMessage();
-    if (m != null) {
-      _showBalloon(_Balloon.message(m));
-      return;
-    }
-    _idleHops++;
-    if (_idleHops >= widget.peekAfterHops) _goPeek('idle');
+    if (m != null) _showBalloon(_Balloon.message(m));
   }
 
   AvaBubbleMessage? _nextMessage() {
@@ -443,40 +452,42 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
     return null;
   }
 
-  /// Мўралаётганда (эга 2026-12-14, #2): робот жойидан чиқмайди ва сакрамайди — навбатдаги хабар (бўлса) роботнинг
-  /// ёнида кўрсатилади (гап 6 с), кейингиси — [AvaBubbleOverlay.hopEvery] дан кейин. Навбат тугаса — таймер йўқ.
-  void _onPeekCycle() {
-    if (_balloon != null) {
-      // Бир вақтда битта гап — гап тугагач ([_hideBalloon]).
-      _cycleDeferred = true;
+  /// Айлантириш ҳодисаси (пуфакча остидаги ҳар қандай рўйхат). Фақат фойдаланувчи бармоғи билан айлантириш
+  /// мўралатади; шу рўйхатнинг бармоқ қўйиб юборилгандан кейинги ўзи айланиши (fling) ва тўхташи — айлантириш давом
+  /// этмоқда (кутиш қайтадан). Бошқа рўйхатларнинг ўзича айланиши (карусель ва ҳ.к.) — эътиборсиз.
+  void _onScroll(ScrollNotification n) {
+    if (!_shown || _drag != null) return;
+    if (n is ScrollUpdateNotification && n.dragDetails != null) {
+      _scrollFrom = n.context;
+      _onUserScroll();
       return;
     }
-    if (_peek.isAnimating) {
-      _scheduleCycle(const Duration(milliseconds: 400));
-      return;
-    }
-    _cycleDeferred = false;
-    final m = _nextMessage();
-    if (m == null) return;
-    _scheduleCycle();
-    _showBalloon(_Balloon.message(m));
+    final from = _scrollFrom;
+    if (from == null || !identical(n.context, from)) return;
+    if (n is ScrollEndNotification) _scrollFrom = null;
+    if (n is ScrollUpdateNotification || n is ScrollEndNotification) _scheduleReturn();
   }
 
-  /// Фойдаланувчи экранни айлантирмоқда: ташқарида — дарҳол мўралашга; мўралаётган бўлса — гап ёпилади (навбатга
-  /// қайтади) ва кейингиси айлантириш тўхтагандан [AvaBubbleOverlay.hopEvery] кейин (айлантириш пайтида гап йўқ).
+  /// Фойдаланувчи экранни айлантирмоқда: ташқарида — дарҳол мўралашга; мўралаётган бўлса — мўралаб туради (гап
+  /// йўқ). Ҳар икки ҳолда ўзи қайтиш кутиши ([kAvaPeekReturnDelay]) янгидан бошланади.
   void _onUserScroll() {
-    if (_pose != _Pose.peek) {
-      _goPeek('scroll');
-      return;
-    }
-    _hideBalloon(requeue: true, animate: false);
-    _cycleDeferred = false;
-    _scheduleCycle();
+    if (_pose != _Pose.peek) _goPeek('scroll');
+    _scheduleReturn();
   }
 
-  /// Пуфакчага тегилди — тегилмаган сакрашлар ҳисоби янгидан, кейинги сакраш 7 с дан кейин.
+  /// Мўралаётганда — [kAvaPeekReturnDelay] дан кейин ўзи қайтиш (аввалги кутиш бекор).
+  void _scheduleReturn() {
+    _returnTimer?.cancel();
+    if (!_running || _pose != _Pose.peek) return;
+    _returnTimer = Timer(kAvaPeekReturnDelay, () {
+      if (!mounted || !_running || _pose != _Pose.peek || _drag != null) return;
+      debugPrint('[AvaBubble] out reason=scroll_idle');
+      _comeOut(greet: false);
+    });
+  }
+
+  /// Пуфакчага тегилди (ёки робот ўзи қайтди) — кейинги сакраш [AvaBubbleOverlay.hopEvery] дан кейин.
   void _interaction() {
-    _idleHops = 0;
     _cycleDeferred = false;
     _scheduleCycle();
   }
@@ -489,7 +500,12 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
     if (_hop.isAnimating) _hop.stop();
     _hop.value = 0;
     _stopLaugh();
-    _update(() => _pose = _Pose.peek);
+    // Ўзи қайтаётганда (сакраб чиқаётганда) айлантирилса — хурсанд юз ҳам йўқ, тоза мўралашга.
+    _happyTimer?.cancel();
+    _update(() {
+      _pose = _Pose.peek;
+      _happy = false;
+    });
     debugPrint('[AvaBubble] peek reason=$reason');
     _emit('peek');
     if (_reduceMotion || !_running) {
@@ -497,34 +513,38 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
     } else {
       _peek.animateTo(1, curve: Curves.easeInOut);
     }
-    // Кутилаётган хабарлар — мўралаган ҳолда ([_onPeekCycle]).
-    _scheduleCycle();
   }
 
-  /// Мўралаётган робот босилди: хурсанд, битта сакраб жойига қайтади ([kAvaPeekDuration]), кулади ва кўзини қисади
-  /// (эга 2026-12-14, #2: босилгандан [kAvaLaughDuration] — [avaLaughFace]), кейин экранга мос салом. Ёнидаги гап
-  /// (бўлса) навбатга қайтади — салом ўрнини эгалламайди, кейинги сакрашда кўрсатилади. Кулги узилса (суриш,
-  /// айлантириш, фон) — салом йўқ.
-  void _comeOut() {
+  /// Мўралашдан экранга қайтиш: хурсанд, битта сакраб аввалги жойига ([kAvaPeekDuration]), кулади ва кўзини қисади
+  /// ([kAvaLaughDuration] — [avaLaughFace]).
+  /// * [greet] — мўралаётган робот БОСИЛДИ (эга 2026-12-14, #2): кулгидан кейин экранга мос салом;
+  /// * акс ҳолда — айлантириш тўхтагач ўзи қайтди (эга 2026-12-14: «экранга сакраб чиқсин»): САЛОМСИЗ.
+  /// Кулги узилса (суриш, айлантириш, фон) — салом йўқ. Айлантиришда узилган гап навбатда — кейинги сакрашда.
+  void _comeOut({required bool greet}) {
+    _returnTimer?.cancel();
+    _scrollFrom = null;
     _hideBalloon(requeue: true, animate: false);
-    _interaction();
     _happyTimer?.cancel();
     _update(() {
       _pose = _Pose.out;
-      _happy = true;
+      // Анимация камайтирилганда ўзи қайтиш — кулгисиз ва хурсанд юзсиз.
+      _happy = greet || !_reduceMotion;
     });
-    _emit('out');
-    void greet() {
+    // Сакраш даври — ташқарида (мўралаётганда таймер йўқ), шунинг учун ҳолат ўзгаргандан кейин.
+    _interaction();
+    _emit(greet ? 'out' : 'return');
+    void hello() {
       if (!mounted || !_running || _pose != _Pose.out) return;
       _showBalloon(_Balloon.greeting(avaGreetingKey(_c.scopedModule)));
       _scheduleCycle();
     }
 
     if (_reduceMotion) {
-      // Анимациясиз: хурсанд юз (қимирламайди), салом дарҳол — аввалгидек.
-      _happyTimer = Timer(const Duration(milliseconds: 1200), () => _update(() => _happy = false));
+      // Анимациясиз: жойига дарҳол. Босилганда — хурсанд юз (қимирламайди) ва салом дарҳол (аввалгидек).
       _peek.value = 0;
-      greet();
+      if (!greet) return;
+      _happyTimer = Timer(const Duration(milliseconds: 1200), () => _update(() => _happy = false));
+      hello();
       return;
     }
     // Кулги узилса ҳам хурсанд юз узоқ қолмасин.
@@ -540,7 +560,7 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
       if (!mounted) return;
       _laugh.value = 0;
       _update(() => _happy = false);
-      greet();
+      if (greet) hello();
     });
   }
 
@@ -624,7 +644,7 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
 
   void _onTap() {
     if (_pose == _Pose.peek) {
-      _comeOut();
+      _comeOut(greet: true);
       return;
     }
     _interaction();
@@ -684,6 +704,7 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
   void _panStart(Offset robotTopLeft) {
     _interaction();
     _cycle?.cancel();
+    _returnTimer?.cancel();
     _hideBalloon(requeue: true, animate: false);
     if (_hop.isAnimating) _hop.stop();
     _hop.value = 0;
@@ -726,10 +747,10 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
         if (mounted) _onController();
       });
     }
-    return NotificationListener<ScrollUpdateNotification>(
-      // Фойдаланувчи экранни айлантирса — дарҳол мўралашга (мазмунни ёпмайди).
+    return NotificationListener<ScrollNotification>(
+      // Фойдаланувчи экранни айлантирса — дарҳол мўралашга (мазмунни ёпмайди); тўхтагач ўзи қайтади ([_onScroll]).
       onNotification: (n) {
-        if (_shown && n.dragDetails != null && _drag == null) _onUserScroll();
+        _onScroll(n);
         return false;
       },
       child: Stack(children: [
@@ -749,9 +770,7 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
     final peekLeft =
         right ? size.width - kAvaPeekVisible * kAvaBubbleSize : -(1 - kAvaPeekVisible) * kAvaBubbleSize;
     final b = _balloon;
-    // Гап роботнинг ички томонида, ёнида: ташқарида — робот ёнида; мўралаётганда — экранда кўринган қисмининг ёнида
-    // (45° қия бош шу оралиқдан чиқмайди; қўллар экран четида — гап уларга етмайди). Баландлиги — роботникидек.
-    final balloonRobotLeft = _pose == _Pose.peek ? peekLeft : outLeft;
+    // Гап роботнинг ички томонида, ёнида (мўралаётганда гап йўқ — эга 2026-12-14). Баландлиги — роботникидек.
     return [
       AnimatedBuilder(
         animation: Listenable.merge([_hop, _peek]),
@@ -778,17 +797,21 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
           // Экран чети қутича ичида (қўллар шу ерда четни ушлайди).
           final boxLeft = left - _pad;
           final edgeX = right ? size.width - boxLeft : -boxLeft;
+          final mood = _happy ? AvaRobotMood.happy : AvaRobotMood.idle;
           Widget robot = AvaRobot(
             // Айланиш ўрами қўшилиб-олинганда ҳам робот ҳолати (тикер, тебраниш амплитудаси) сақланади — тебраниш
             // сакраш бошида сакраб эмас, силлиқ тўхтайди.
             key: _robotKey,
             size: kAvaBubbleSize,
-            mood: _happy ? AvaRobotMood.happy : AvaRobotMood.idle,
+            mood: mood,
             animate: widget.animateRobot && _running,
             // Орқаси томошабинга қараганда — юзсиз орқа (юз кўзгудагидек тескари чизилмайди).
             back: math.cos(spin) < 0,
             sway: sway,
             laugh: _laugh,
+            motion: _motion,
+            // Дубулға ортидаги соя ўрнига — ер сояси (пастда).
+            dropShadow: false,
           );
           if (spin != 0) {
             robot = Transform(
@@ -838,9 +861,23 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
               ]),
             ),
           );
+          // Ер сояси (эга 2026-12-14: «сузиб юргандек»): сакраш, айланиш ва қияликдан ташқарида — ерда қолади, робот
+          // кўтарилганда кичраяди ва очаради; мўралаганда (ва мўралашга ўтиш/қайтишда) — сўнади. Ўз қатламида.
+          final shadow = Positioned.fromRect(
+            rect: AvaRobotGroundShadow.rectFor(kAvaBubbleSize).shift(const Offset(_pad, _pad)),
+            child: AvaRobotGroundShadow(
+              key: const ValueKey('ava_bubble_shadow'),
+              robotSize: kAvaBubbleSize,
+              motion: _motion,
+              mood: mood,
+              laugh: _laugh,
+              elevation: -lift,
+              fade: 1 - p,
+            ),
+          );
           // Пуфакча ўз қатламида (аудит P1): сакраш — Transform (жой ва ўлчам ўзгармайди → overlay қайта жойланмайди
           // ва қайта чизилмайди). Қатлам тепада сакраш баландлигича катта (сакраганда ҳам ҳамма жойи босилади); бўш
-          // жойи босилмайди — остидаги экранга ўтади.
+          // жойи босилмайди — остидаги экранга ўтади. Ер сояси қатлам остидан бироз чиқади (кесилмайди, босилмайди).
           return AnimatedPositioned(
             key: const ValueKey('ava_bubble'),
             duration: _snapping ? kAvaSnapDuration : Duration.zero,
@@ -855,7 +892,10 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
                 alignment: Alignment.bottomCenter,
                 child: SizedBox.square(
                   dimension: _box,
-                  child: Transform.translate(offset: Offset(0, lift), child: bubble),
+                  child: Stack(clipBehavior: Clip.none, children: [
+                    shadow,
+                    Positioned.fill(child: Transform.translate(offset: Offset(0, lift), child: bubble)),
+                  ]),
                 ),
               ),
             ),
@@ -866,8 +906,8 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
         Positioned(
           key: const ValueKey('ava_bubble_balloon_slot'),
           top: outTop + 6,
-          left: right ? null : balloonRobotLeft + kAvaBubbleSize + 6,
-          right: right ? size.width - balloonRobotLeft + 6 : null,
+          left: right ? null : outLeft + kAvaBubbleSize + 6,
+          right: right ? size.width - outLeft + 6 : null,
           child: FadeTransition(
             opacity: _fade,
             child: AvaBubbleBalloon(
@@ -877,7 +917,7 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
               tailOnRight: right,
               maxWidth: math.min(
                 kAvaBalloonMaxWidth,
-                (right ? balloonRobotLeft - 6 : size.width - balloonRobotLeft - kAvaBubbleSize - 6) - 16 - 7,
+                (right ? outLeft - 6 : size.width - outLeft - kAvaBubbleSize - 6) - 16 - 7,
               ),
             ),
           ),

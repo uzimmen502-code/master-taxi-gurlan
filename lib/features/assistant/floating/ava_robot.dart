@@ -15,7 +15,9 @@ import 'package:flutter/material.dart';
 ///
 /// Пуфакчадаги қўшимча ҳаракатлар (эга 2026-12-14):
 /// * [AvaRobot.sway] — экранда тинч турганда енгил тебраниш ([avaSway]: ±3°, ±2 px, 2,4 с) — «тириклик белгиси»;
-/// * [AvaRobot.laugh] — мўралашдан қайтганда кулги ва кўз қисиш ([avaLaughFace]).
+/// * [AvaRobot.laugh] — мўралашдан қайтганда кулги ва кўз қисиш ([avaLaughFace]);
+/// * ер сояси ([AvaRobotGroundShadow]) — робот ҳавода сузиб юргандек; дубулға ортидаги соя пуфакчада йўқ
+///   ([AvaRobot.dropShadow]).
 ///
 /// Тезкорлик (аудит P1): ҳар кадрда blur ЙЎҚ — соя ва ёғдулар олдиндан тайёрланган юмшоқ градиент/қатламли чизиқ;
 /// бўёқ ва шейдерлар бир марта яратилади; ҳамма ҳаракат роботнинг ўз тикерида ва ўз қатламида ([RepaintBoundary]) —
@@ -48,10 +50,36 @@ const kAvaLaughBounce = 3.0;
 const kAvaLaughShake = 5 * math.pi / 180;
 
 /// Тебраниш [t] (с) пайтида: қиялик (радиан) ва тепа-паст силжиш (px, + — пастга); [amp] — амплитуда 0…1.
-({double angle, double dy}) avaSway(double t, [double amp = 1]) {
-  if (amp <= 0) return (angle: 0.0, dy: 0.0);
+({double angle, double dy}) avaSway(double t, [double amp = 1]) => (angle: _swayAngle(t, amp), dy: _swayDy(t, amp));
+
+double _swayAngle(double t, double amp) {
+  if (amp <= 0) return 0.0;
   final w = 2 * math.pi * t / kAvaSwayPeriod;
-  return (angle: amp * kAvaSwayAngle * math.sin(w), dy: amp * kAvaSwayLift * math.cos(2 * w));
+  return amp * kAvaSwayAngle * math.sin(w);
+}
+
+double _swayDy(double t, double amp) {
+  if (amp <= 0) return 0.0;
+  final w = 2 * math.pi * t / kAvaSwayPeriod;
+  return amp * kAvaSwayLift * math.cos(2 * w);
+}
+
+/// Кулгида бош сакраши (px, манфий — юқорига) фаза [p] да ([avaLaughFace] нинг `bounce`и); кулги йўқ — 0.
+double _laughBounce(double p) {
+  if (p <= 0 || p >= kAvaWinkTo) return 0.0;
+  final x = p / kAvaWinkTo;
+  return -kAvaLaughBounce * math.sin(3 * math.pi * x).abs();
+}
+
+/// Бошнинг тепа-паст силжиши (px, манфий — юқорида) [t] (с) пайтида, робот ўлчами [size]: кутишда «нафас» (3,2 с,
+/// −3 бирлик) ёки хурсандда сакраш (1,6 с), устига тебраниш ([avaSway], амплитуда [sway]) ва кулги сакраши ([laugh] —
+/// кулги фазаси). Робот ([AvaRobotPainter]) ва унинг ер сояси ([AvaRobotGroundShadow]) айнан шуни ишлатади — соя бош
+/// билан бир кадрда (битта манба). Ҳар кадрда объект яратмайди.
+double avaRobotHeadDy(double t, AvaRobotMood mood, double size, {double sway = 0, double laugh = 0}) {
+  final breath = mood == AvaRobotMood.happy
+      ? _keys(avaPhase(t, 1.6), const [(0, 0), (.3, -4), (.6, 1), (1, 0)])
+      : _keys(avaPhase(t, 3.2), const [(0, 0), (.5, -3), (1, 0)]);
+  return breath * size / 200 + _swayDy(t, sway) + _laughBounce(laugh);
 }
 
 /// Кулгидаги юз: кўзлар, оғиз очиқлиги ([mouth] 0 — табассум, 0…1 — очиқ оғиз), бош сакраши ([bounce] px,
@@ -75,7 +103,7 @@ AvaRobotFace? avaLaughFace(double p) {
     left: left,
     right: right,
     mouth: p < kAvaWinkTo ? 0.45 + 0.55 * ha.abs() : 0.0,
-    bounce: -kAvaLaughBounce * ha.abs(),
+    bounce: _laughBounce(p),
     shake: kAvaLaughShake * ha,
   );
 }
@@ -94,6 +122,19 @@ abstract final class AvaRobotColors {
   static const antenna = Color(0xFF4A5058);
 }
 
+/// Робот ҳаракати: тикер вақти (с) ва тебраниш амплитудаси (0…1). Роботнинг ўз тикери ёзади; пуфакча буни ўзи яратиб
+/// узатса ([AvaRobot.motion]), ер сояси ([AvaRobotGroundShadow]) ҳам шундан ўқийди — бош билан бир кадрда, иккинчи
+/// тикерсиз. Эгаси (яратган) [dispose] қилади.
+class AvaRobotMotion {
+  final time = ValueNotifier<double>(0);
+  final sway = ValueNotifier<double>(0);
+
+  void dispose() {
+    time.dispose();
+    sway.dispose();
+  }
+}
+
 /// Робот боши. [animate] `false` ёки тизимда анимация ўчирилган бўлса — қимирламайди (ҳар кадр чизилмайди).
 class AvaRobot extends StatefulWidget {
   const AvaRobot({
@@ -104,6 +145,8 @@ class AvaRobot extends StatefulWidget {
     this.back = false,
     this.sway = false,
     this.laugh,
+    this.motion,
+    this.dropShadow = true,
   });
 
   final double size;
@@ -122,16 +165,25 @@ class AvaRobot extends StatefulWidget {
   /// робот қатлами қайта чизилади (виджетлар қайта қурилмайди).
   final ValueListenable<double>? laugh;
 
+  /// Ҳаракат ҳолати (берилмаса — роботнинг ўзиники). Пуфакча беради — ер сояси шундан ўқийди.
+  final AvaRobotMotion? motion;
+
+  /// Дубулға ортидаги юмшоқ соя (канвас: drop-shadow). Пуфакчада — йўқ (эга 2026-12-14: ўрнига ер сояси —
+  /// [AvaRobotGroundShadow]); мини-варақадаги робот — аввалгидек.
+  final bool dropShadow;
+
   @override
   State<AvaRobot> createState() => AvaRobotState();
 }
 
 class AvaRobotState extends State<AvaRobot> with SingleTickerProviderStateMixin {
-  /// Ўтган вақт (сония). Битта тикер ҳамма ҳаракатни беради: ҳар ҳаракатнинг ўз даври бор (канвасдаги CSS).
-  final _t = ValueNotifier<double>(0);
+  AvaRobotMotion? _own;
 
-  /// Тебраниш амплитудаси 0…1 (тикерда [AvaRobot.sway] томон силлиқ ўзгаради).
-  final _sway = ValueNotifier<double>(0);
+  /// Ўтган вақт (сония) ва тебраниш амплитудаси 0…1 (тикерда [AvaRobot.sway] томон силлиқ ўзгаради). Битта тикер
+  /// ҳамма ҳаракатни беради: ҳар ҳаракатнинг ўз даври бор (канвасдаги CSS).
+  AvaRobotMotion get _m => widget.motion ?? (_own ??= AvaRobotMotion());
+  ValueNotifier<double> get _t => _m.time;
+  ValueNotifier<double> get _sway => _m.sway;
   late final _ticker = createTicker(_tick);
   Duration _last = Duration.zero;
 
@@ -187,8 +239,7 @@ class AvaRobotState extends State<AvaRobot> with SingleTickerProviderStateMixin 
   @override
   void dispose() {
     _ticker.dispose();
-    _t.dispose();
-    _sway.dispose();
+    _own?.dispose();
     super.dispose();
   }
 
@@ -202,6 +253,7 @@ class AvaRobotState extends State<AvaRobot> with SingleTickerProviderStateMixin 
             back: widget.back,
             sway: _sway,
             laugh: widget.laugh,
+            dropShadow: widget.dropShadow,
           ),
         ),
       );
@@ -239,8 +291,14 @@ List<Color> _softEdge(Color c, double peak) => [
     ];
 
 class AvaRobotPainter extends CustomPainter {
-  AvaRobotPainter({required this.mood, required this.time, this.back = false, this.sway, this.laugh})
-      : super(repaint: Listenable.merge([time, laugh]));
+  AvaRobotPainter({
+    required this.mood,
+    required this.time,
+    this.back = false,
+    this.sway,
+    this.laugh,
+    this.dropShadow = true,
+  }) : super(repaint: Listenable.merge([time, laugh]));
 
   final AvaRobotMood mood;
   final ValueListenable<double> time;
@@ -253,6 +311,9 @@ class AvaRobotPainter extends CustomPainter {
 
   /// Кулги фазаси 0…1 ([avaLaughFace]).
   final ValueListenable<double>? laugh;
+
+  /// Дубулға ортидаги соя ([AvaRobot.dropShadow]).
+  final bool dropShadow;
 
   static final _helmet = Path()
     ..moveTo(100, 40)
@@ -393,24 +454,16 @@ class AvaRobotPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final t = time.value;
-    final face = back ? null : avaLaughFace(laugh?.value ?? 0);
+    final swayAmp = sway?.value ?? 0;
+    final laughP = back ? 0.0 : laugh?.value ?? 0;
+    final face = avaLaughFace(laughP);
     canvas.save();
     canvas.scale(size.width / 200, size.height / 200);
-    final unitsPerPx = 200 / size.height;
 
-    // Бош ҳаракати: кутишда «нафас» (3.2 с, −3), хурсандда сакраш (1.6 с); тебраниш ва кулги — устига (бош
-    // маркази атрофида; соя ҳам бош билан бирга).
-    var dy = mood == AvaRobotMood.happy
-        ? _keys(avaPhase(t, 1.6), const [(0, 0), (.3, -4), (.6, 1), (1, 0)])
-        : _keys(avaPhase(t, 3.2), const [(0, 0), (.5, -3), (1, 0)]);
-    var angle = 0.0;
-    final s = avaSway(t, sway?.value ?? 0);
-    angle += s.angle;
-    dy += s.dy * unitsPerPx;
-    if (face != null) {
-      angle += face.shake;
-      dy += face.bounce * unitsPerPx;
-    }
+    // Бош ҳаракати ([avaRobotHeadDy]: кутишда «нафас», хурсандда сакраш, тебраниш ва кулги сакраши — ер сояси ҳам
+    // шундан) ва қиялиги (тебраниш ва кулги чайқалиши) — бош маркази атрофида; дубулға ортидаги соя ҳам бош билан.
+    final dy = avaRobotHeadDy(t, mood, size.height, sway: swayAmp, laugh: laughP) * 200 / size.height;
+    final angle = _swayAngle(t, swayAmp) + (face?.shake ?? 0);
     if (angle != 0) {
       canvas.translate(100, 108 + dy);
       canvas.rotate(angle);
@@ -419,8 +472,8 @@ class AvaRobotPainter extends CustomPainter {
       canvas.translate(0, dy);
     }
 
-    // Соя (канвас: drop-shadow 0 7px 12px rgba(31,35,40,.25)) — тайёр градиент, blur йўқ.
-    canvas.drawOval(_shadowRect, _shadowPaint);
+    // Соя (канвас: drop-shadow 0 7px 12px rgba(31,35,40,.25)) — тайёр градиент, blur йўқ. Пуфакчада — йўқ (ер сояси).
+    if (dropShadow) canvas.drawOval(_shadowRect, _shadowPaint);
 
     // Антенна ва учи (учи 2.4 с да милтиллайди).
     canvas.drawLine(const Offset(100, 44), const Offset(100, 24), _antennaPaint);
@@ -618,7 +671,145 @@ class AvaRobotPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(AvaRobotPainter old) =>
-      old.mood != mood || old.time != time || old.back != back || old.sway != sway || old.laugh != laugh;
+      old.mood != mood ||
+      old.time != time ||
+      old.back != back ||
+      old.sway != sway ||
+      old.laugh != laugh ||
+      old.dropShadow != dropShadow;
+}
+
+/// Ер сояси (эга 2026-12-14: «остидаги соя Роботни сузиб юрганга ўхшатсин, соя шунга мос бўлсин»): роботдан пастда,
+/// кўринадиган оралиқ билан, юмшоқ оч эллипс — робот ҳавода сузиб юргандек. Робот юқорида (тебраниш, сакраш, кулги)
+/// — соя кичикроқ ва очроқ, пастда — каттароқ ва бироз тўқроқ ([avaGroundShadowScale], [avaGroundShadowAlpha]).
+/// Ўлчамлар робот ўлчамига нисбатан; [kAvaShadowAlpha] — тинч турганда энг тўқ жойи (аввалги соя — 0,25).
+const kAvaShadowAlpha = 0.16;
+const kAvaShadowWidth = 0.62;
+const kAvaShadowHeight = 0.12;
+
+/// Соя маркази — робот тепасидан ўлчамнинг 1,03 қисми пастда (дубулға пасти — 0,88: тинч турганда ≈6–8 px оралиқ).
+const kAvaShadowCenterY = 1.03;
+
+/// Бош ҳар 1 px кўтарилганда соя шунча кичраяди ва очаради (12 px сакрашда ≈0,64 ўлчам, ≈0,46 тўқлик).
+const kAvaShadowShrinkPerPx = 0.03;
+const kAvaShadowFadePerPx = 0.045;
+
+const _shadowMinScale = 0.55;
+const _shadowMaxScale = 1.1;
+const _shadowMinFactor = 0.3;
+const _shadowMaxFactor = 1.15;
+
+/// Бош тинч ҳолатидан [rise] px юқорида (манфий — пастда) бўлганда соя ўлчами (1 — тинч).
+double avaGroundShadowScale(double rise) =>
+    (1 - kAvaShadowShrinkPerPx * rise).clamp(_shadowMinScale, _shadowMaxScale).toDouble();
+
+/// Бош тинч ҳолатидан [rise] px юқорида бўлганда соянинг энг тўқ жойи (алфа; тинч — [kAvaShadowAlpha]).
+double avaGroundShadowAlpha(double rise) =>
+    kAvaShadowAlpha * (1 - kAvaShadowFadePerPx * rise).clamp(_shadowMinFactor, _shadowMaxFactor);
+
+/// Пуфакчадаги роботнинг ер сояси. Робот айланиши, қиялиги ва сакраши уни қимирлатмайди (ерда қолади) — пуфакча уни
+/// шу ўзгаришлардан ташқарида жойлайди ([rectFor]). Бош ҳаракати — [motion], [mood], [laugh] дан ([avaRobotHeadDy]);
+/// сакраш баландлиги — [elevation] (px); [fade] 0…1 — мўралаганда 0 (соя йўқ).
+///
+/// Тезкорлик: ўз қатламида ([RepaintBoundary]) — тебранишда фақат шу қатлам қайта чизилади; blur йўқ; бўёқлар
+/// (тўқлик даражаси бўйича) бир марта яратилади — ҳар кадрда объект яратилмайди.
+class AvaRobotGroundShadow extends StatelessWidget {
+  const AvaRobotGroundShadow({
+    super.key,
+    required this.robotSize,
+    required this.motion,
+    this.mood = AvaRobotMood.idle,
+    this.laugh,
+    this.elevation = 0,
+    this.fade = 1,
+  });
+
+  final double robotSize;
+  final AvaRobotMotion motion;
+  final AvaRobotMood mood;
+  final ValueListenable<double>? laugh;
+
+  /// Сакраш баландлиги (px, + — юқорига): соя ерда қолади, фақат кичраяди ва очаради.
+  final double elevation;
+
+  /// 0…1: мўралаганда 0.
+  final double fade;
+
+  /// Соя қутиси (энг катта соя шу ичида) — робот қутисининг чап-юқори бурчагига нисбатан.
+  static Rect rectFor(double robotSize) => Rect.fromCenter(
+        center: Offset(robotSize / 2, robotSize * kAvaShadowCenterY),
+        width: robotSize * kAvaShadowWidth * _shadowMaxScale,
+        height: robotSize * kAvaShadowHeight * _shadowMaxScale,
+      );
+
+  /// Бош тинч ҳолатидан неча px юқорида (сакраш + бош ҳаракати).
+  double get _rise =>
+      elevation -
+      avaRobotHeadDy(motion.time.value, mood, robotSize, sway: motion.sway.value, laugh: laugh?.value ?? 0);
+
+  /// Тест учун: ҳозирги соя — кўтарилиш (px), ўлчам ва энг тўқ жойи (алфа); чизувчи шундан чизади (тўқлик —
+  /// 1/40 қадамли бўёқлардан).
+  @visibleForTesting
+  ({double rise, double scale, double alpha}) get debugShadow {
+    final r = _rise;
+    return (rise: r, scale: avaGroundShadowScale(r), alpha: avaGroundShadowAlpha(r) * fade.clamp(0.0, 1.0));
+  }
+
+  @override
+  Widget build(BuildContext context) => RepaintBoundary(
+        child: CustomPaint(size: rectFor(robotSize).size, painter: _AvaGroundShadowPainter(this)),
+      );
+}
+
+class _AvaGroundShadowPainter extends CustomPainter {
+  _AvaGroundShadowPainter(this.s) : super(repaint: Listenable.merge([s.motion.time, s.motion.sway, s.laugh]));
+
+  final AvaRobotGroundShadow s;
+
+  static const _unit = Rect.fromLTRB(-1, -1, 1, 1);
+  static const _color = Color(0xFF1F2328);
+
+  /// Марказдан четга юмшоқ сўниш (ер сояси профили).
+  static const _stops = [0.0, 0.25, 0.5, 0.7, 0.85, 1.0];
+  static const _weights = [1.0, 0.92, 0.65, 0.35, 0.12, 0.0];
+
+  /// Тўқлик даражалари (0 … энг тўқ) — ҳар бири бир марта яратилади (ҳар кадрда шейдер йўқ).
+  static const _levels = 40;
+  static const _maxAlpha = kAvaShadowAlpha * _shadowMaxFactor;
+  static final _paints = List<Paint?>.filled(_levels + 1, null);
+  static Paint _paint(int level) => _paints[level] ??= Paint()
+    ..shader = ui.Gradient.radial(
+      Offset.zero,
+      1,
+      [for (final w in _weights) _color.withValues(alpha: _maxAlpha * level / _levels * w)],
+      _stops,
+    );
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rise = s._rise;
+    final level = (avaGroundShadowAlpha(rise) * s.fade.clamp(0.0, 1.0) / _maxAlpha * _levels).round();
+    if (level <= 0) return;
+    final k = avaGroundShadowScale(rise) / _shadowMaxScale;
+    canvas.save();
+    canvas.translate(size.width / 2, size.height / 2);
+    canvas.scale(size.width / 2 * k, size.height / 2 * k);
+    canvas.drawOval(_unit, _paint(math.min(level, _levels)));
+    canvas.restore();
+  }
+
+  /// Соя босилмайди (остидаги экранга ўтади).
+  @override
+  bool? hitTest(Offset position) => false;
+
+  @override
+  bool shouldRepaint(_AvaGroundShadowPainter old) =>
+      old.s.elevation != s.elevation ||
+      old.s.fade != s.fade ||
+      old.s.mood != s.mood ||
+      old.s.robotSize != s.robotSize ||
+      !identical(old.s.motion, s.motion) ||
+      !identical(old.s.laugh, s.laugh);
 }
 
 /// Мўралаганда экран четини ушлаб турган қўл (эга 2026-12-14, пуфакча v2): кафт экран ташқарисида, учта бармоқ

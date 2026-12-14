@@ -6,6 +6,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/firebase_functions_client.dart';
 import '../../../core/utils/formatters.dart';
 import '../domain/sm_access.dart';
 import '../domain/sm_cart.dart';
@@ -65,6 +66,7 @@ abstract class SupermarketApi {
 class FirebaseSupermarketApi implements SupermarketApi, SmRawCatalogApi {
   FirebaseSupermarketApi({FirebaseFirestore? db, FirebaseFunctions? functions})
       : _db = db ?? FirebaseFirestore.instance,
+        _injectedFns = functions,
         _fns = functions ?? FirebaseFunctions.instance;
 
   /// Иловадаги ягона нусха: [SmCatalogCache] API нусхаси бўйича ажратилади — экранлар шу нусха орқали кешни бўлишади.
@@ -72,6 +74,9 @@ class FirebaseSupermarketApi implements SupermarketApi, SmRawCatalogApi {
 
   final FirebaseFirestore _db;
   final FirebaseFunctions _fns;
+
+  /// Тестда берилган нусха (бош экран callable'и учун ҳам шу; `null` — [AvaFunctions.callHome] Европа нусхаси).
+  final FirebaseFunctions? _injectedFns;
 
   DocumentReference<Map<String, dynamic>> get _taxonomyDoc => _db.collection('taxonomy').doc('supermarket');
 
@@ -135,7 +140,10 @@ class FirebaseSupermarketApi implements SupermarketApi, SmRawCatalogApi {
 
   Future<Object?> _call(String name, Map<String, dynamic> data) async {
     try {
-      final res = await _fns.httpsCallable(name).call<Object?>(data);
+      // Бош экран callable'и (getSupermarketAccess) — Европа нусхаси + Auth тайёрлиги (эга 2026-12-15).
+      final res = AvaFunctions.isHome(name)
+          ? await AvaFunctions.callHome<Object?>(name, data, _injectedFns)
+          : await _fns.httpsCallable(name).call<Object?>(data);
       return res.data;
     } on FirebaseFunctionsException catch (e) {
       final key = smErrorKey(grpcCode: e.code, details: e.details);

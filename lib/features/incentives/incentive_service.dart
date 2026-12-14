@@ -1,5 +1,7 @@
 import 'package:cloud_functions/cloud_functions.dart';
 
+import '../../core/firebase_functions_client.dart';
+
 /// Рағбат таклифи (`getMyIncentiveOffers`, `functions/incentives.js`, эга қарори 2026-11-02).
 class IncentiveOffer {
   const IncentiveOffer({
@@ -63,7 +65,8 @@ class IncentiveService {
   FirebaseFunctions get _fns => _functions ?? FirebaseFunctions.instance;
 
   Future<List<IncentiveOffer>> myOffers() async {
-    final res = await _fns.httpsCallable('getMyIncentiveOffers').call<Object?>(const {});
+    // Бош экран callable'и — Европа нусхаси + Auth тайёрлиги (эга 2026-12-15).
+    final res = await AvaFunctions.callHome<Object?>('getMyIncentiveOffers', const <String, dynamic>{}, _functions);
     final d = res.data;
     final list = d is Map && d['offers'] is List ? d['offers'] as List : const [];
     return [for (final o in list) if (o is Map) IncentiveOffer.fromMap(o)];

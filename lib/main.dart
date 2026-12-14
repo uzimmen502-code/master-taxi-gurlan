@@ -54,6 +54,7 @@ import 'services/notification_delivery.dart';
 import 'services/notification_service.dart';
 import 'features/dating/services/dating_youth_promo_service.dart';
 import 'core/app_check_bootstrap.dart';
+import 'core/auth_ready.dart';
 import 'core/geo/geo_context.dart';
 import 'core/navigation/app_route_observer.dart';
 import 'core/navigation/home_screen_resolver.dart';
@@ -191,6 +192,9 @@ Future<_AppBoot> _bootstrap(SharedPreferences prefs) async {
     );
     // App Check (ega 2026-12-06): faqat Android; xato ishga tushishni to'xtatmaydi.
     await AppCheckBootstrap.activate();
+    // Бош экран callable'лари Auth сессияси тиклангунча кутади (веб: IndexedDB; эга 2026-12-15) — кутмайди, фақат
+    // биринчи authStateChanges ҳодисасини тинглайди.
+    AuthReady.arm();
 
     if (!kIsWeb) {
       FlutterError.onError = FirebaseCrashlytics.instance.recordFlutterFatalError;

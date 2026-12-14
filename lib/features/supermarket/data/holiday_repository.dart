@@ -5,6 +5,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/firebase_functions_client.dart';
 import '../domain/sm_access.dart';
 import '../domain/sm_holiday.dart';
 import 'supermarket_repository.dart';
@@ -22,13 +23,21 @@ abstract class HolidayApi {
 }
 
 class FirebaseHolidayApi implements HolidayApi {
-  FirebaseHolidayApi({FirebaseFunctions? functions}) : _fns = functions ?? FirebaseFunctions.instance;
+  FirebaseHolidayApi({FirebaseFunctions? functions})
+      : _injectedFns = functions,
+        _fns = functions ?? FirebaseFunctions.instance;
 
   final FirebaseFunctions _fns;
 
+  /// Тестда берилган нусха (`null` — бош экран callable'и [AvaFunctions.callHome] Европа нусхаси).
+  final FirebaseFunctions? _injectedFns;
+
   Future<Object?> _call(String name, Map<String, dynamic> data) async {
     try {
-      final res = await _fns.httpsCallable(name).call<Object?>(data);
+      // Бош экран callable'и (getHolidayCatalog) — Европа нусхаси + Auth тайёрлиги (эга 2026-12-15).
+      final res = AvaFunctions.isHome(name)
+          ? await AvaFunctions.callHome<Object?>(name, data, _injectedFns)
+          : await _fns.httpsCallable(name).call<Object?>(data);
       return res.data;
     } on FirebaseFunctionsException catch (e) {
       final details = e.details is Map ? e.details as Map : const {};

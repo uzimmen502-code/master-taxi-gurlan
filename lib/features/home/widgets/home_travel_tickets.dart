@@ -72,8 +72,7 @@ class AirlineSite {
 }
 
 /// «Авиа билетлар» — ЯГОНА манба, эга жадвали ва тартиби (2026-12-14). Фақат авиакомпанияларнинг РАСМИЙ сайтлари:
-/// EasyBooking ва бошқа воситачи ҳаволалари ЙЎҚ (Air Samarkand ўз брони ишламаганда сотувни EasyBooking'да кўрсатган —
-/// биз барибир фақат расмий сайтга йўналтирамиз). AVA чипта сотмайди.
+/// EasyBooking ва бошқа воситачи ҳаволалари ЙЎҚ (эга қоидаси 2026-12-14). AVA чипта сотмайди.
 const kAirlineSites = <AirlineSite>[
   AirlineSite(id: 'uzairways', name: 'Uzbekistan Airways', url: 'https://www.uzairways.com/en'),
   AirlineSite(id: 'qanot_sharq', name: 'Qanot Sharq', url: 'https://qanotsharq.com/uz'),

@@ -338,7 +338,7 @@ class _PlacementTile extends StatelessWidget {
     final c = context.ava;
     final where = context
         .tr(kind.whereKey)
-        .replaceAll('{n}', '${AppLaunchSplash.displayDuration.inSeconds}');
+        .replaceAll('{n}', AppLaunchSplash.displaySecondsLabel);
     return Material(
       key: AdCenterScreen.tileKey(kind),
       color: selected ? c.brandSoft : c.surface,

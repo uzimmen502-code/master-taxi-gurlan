@@ -182,7 +182,17 @@ class GeoContext {
   /// Фаол ҳудуд яшаш жойидан бошқами (UI «Яшаш жойимга қайтиш»).
   static bool get isAway => _active != null && !_active!.sameAs(home);
 
+  /// Тўлиқ юклаш: маҳаллий ҳолат ([loadLocal]) + модул дарвозаси фаол туман бўйича ([syncActiveModules] — тармоқ
+  /// бўлиши мумкин). `main()` иккаласини алоҳида чақиради: биринчи кадр (splash) тармоқни кутмайди (эга 2026-12-14).
   static Future<void> load() async {
+    if (_loaded) return;
+    await loadLocal();
+    await syncActiveModules();
+  }
+
+  /// Фақат SharedPreferences: фаол ҳудуд, қўлда танлов белгиси, модул танловлари. Тармоқ ва Firebase йўқ —
+  /// splash рекламасини ҳудуд бўйича танлаш учун биринчи кадрдан олдин чақирилади.
+  static Future<void> loadLocal() async {
     if (_loaded) return;
     _loaded = true;
     try {
@@ -218,9 +228,13 @@ class GeoContext {
       debugPrint('GeoContext.load: $e');
     }
     revision.value++;
-    // Модул дарвозаси фаол туман бўйича (кешдагиси билан бир хил бўлса — тармоқ ўқиши ҳам кешни янгилайди).
-    await ServiceConfigHolder.applyActiveDistrict(_active?.districtId ?? '');
   }
+
+  /// Модул дарвозаси фаол туман бўйича ([ServiceConfigHolder.applyActiveDistrict]). Фаол туман яшаш жойидан бошқа
+  /// бўлса — СЕРВЕРДАН ўқийди (`Source.server`, чегарасиз); шу пайтгача кешдаги override ишлайди, ўқилгач
+  /// `ServiceConfigHolder.revision` орқали янгиланади. Firebase ва Firestore созламаси тайёр бўлгач чақирилади.
+  static Future<void> syncActiveModules() =>
+      ServiceConfigHolder.applyActiveDistrict(_active?.districtId ?? '');
 
   /// Фаол ҳудудни белгилаш. Яшаш жойи билан бир хил бўлса — «яшаш жойига
   /// эргашиш» режимига қайтади (профил ўзгарса ҳам тўғри қолади).

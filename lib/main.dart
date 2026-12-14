@@ -89,7 +89,14 @@ import 'features/assistant/floating/ava_bubble_controller.dart'
     show AvaBubbleController, AvaBubbleModules, AvaBubbleScope;
 import 'features/assistant/floating/ava_bubble_overlay.dart' show AvaBubbleOverlay;
 
+/// Фаол туман модулларини сервердан ўқишни [_bootstrap] шунча кутади (аввал биринчи кадр уни ЧЕГАРАСИЗ кутарди —
+/// `Source.server`, секин тармоқда сонияларча). Ошиб кетса — кешдаги ҳолат билан давом этади, жавоб келгач
+/// `ServiceConfigHolder.revision` орқали янгиланади (бош экран `bootstrap()` ҳам янгилайди).
+const _kGeoSyncBudget = Duration(seconds: 1);
+
 void main() async {
+  // `main()` бошидан ўтган вақт (logcat `[boot]` қаторлари — телефонда ўлчаш учун; двигатель ишга тушиши кирмайди).
+  final bootClock = Stopwatch()..start();
   WidgetsFlutterBinding.ensureInitialized();
   // Дўкон ҳаволаси (`/?shop=<id>`) — бош саҳифа очилгач шу дўкон очилади (5-босқич, фақат веб).
   PendingShopLink.captureFromUrl();
@@ -101,38 +108,108 @@ void main() async {
   // Firestore veb SDK "Unexpected state" bug'idan avto-tiklash (faqat web).
   installFirestoreCrashGuard();
 
-  // —— Stage A: birinchi frame uchun majburiy ——
-  await Firebase.initializeApp(
-    options: DefaultFirebaseOptions.currentPlatform,
-  );
-  // App Check (ega 2026-12-06): faqat Android; xato ishga tushishni to'xtatmaydi.
-  await AppCheckBootstrap.activate();
+  // —— Stage 0: БИРИНЧИ КАДР (splash) — фақат маҳаллий маълумот (prefs + битта файл), Firebase ва тармоқ
+  // кутилмайди (эга 2026-12-14: «Илова юкланишидаги Splash экранни ҳам тез очилишини таъминла»). ——
+  final prefs = await SharedPreferences.getInstance();
+  // Til sinxron — splash va MaterialApp birinchi kadrdanoq to'g'ri tilda (null oyna yo'q).
+  final initialLocale = LocaleUtils.effectiveLocaleFrom(prefs);
+  // Module gating — oxirgi kesh (яшаш жойи ҳам шу ерда); Firestore refresh Home post-frame'da.
+  await ServiceConfigHolder.loadCacheOnly();
+  // Фаол ҳудуд ва модул танловлари (D-GEO-1) — фақат SharedPreferences; сервер ўқиши [_bootstrap]да (чегара билан).
+  await GeoContext.loadLocal();
 
-  if (!kIsWeb) {
-    FlutterError.onError = FirebaseCrashlytics.instance.recordFlutterFatalError;
-    PlatformDispatcher.instance.onError = (error, stack) {
-      FirebaseCrashlytics.instance.recordError(error, stack, fatal: true);
-      return true;
-    };
+  // Splash реклама (эга 2026-11-28): ФАҚАТ маҳаллий кеш (prefs + файл) — тармоқ кутилмайди.
+  // Кейинги очилиш учун креатив splash тугагач олдиндан юкланади (`SplashAdPrefetcher`).
+  final splashLaunch = await SplashAdCache.instance
+      .loadForLaunch(now: DateTime.now(), districtId: GeoContext.active.districtId, regionId: GeoContext.active.regionId)
+      .timeout(const Duration(milliseconds: 400), onTimeout: () => null);
+
+  // —— Stage A: Firebase, App Check ва бошқалар — ҲОЗИР бошланади, splash экранда турган пайтда тугайди;
+  // илованинг ўзи ([MyApp]) шундан кейин splash остида қурилади. ——
+  final boot = _bootstrap(prefs);
+
+  // Реклама расми биринчи кадрда чизилсин: декодлаш (фон оқимида, Stage A билан параллел) — кўпи билан
+  // [AppLaunchSplash.warmUpBudget]; шу пайтда экранда native splash (ўша ранг) туради.
+  final splashImage = splashLaunch?.imageBytes;
+  if (splashImage != null) {
+    await AppLaunchSplash.warmUpImage(splashImage)
+        .timeout(AppLaunchSplash.warmUpBudget, onTimeout: () => false);
   }
 
-  FirebaseFirestore.instance.settings = Settings(
-    persistenceEnabled: true,
-    cacheSizeBytes: kIsWeb
-        ? Settings.CACHE_SIZE_UNLIMITED
-        : 48 * 1024 * 1024,
-  );
+  runApp(_AppLaunchRoot(
+    boot: boot,
+    splashLaunch: splashLaunch,
+    initialLocale: initialLocale,
+    clock: bootClock,
+  ));
+}
 
-  final prefs = await SharedPreferences.getInstance();
-  final languageSelected = prefs.containsKey('saved_language');
-  // Til sinxron — MaterialApp birinchi kadrdanoq to'g'ri tilda (null oyna yo'q).
-  final initialLocale = LocaleUtils.effectiveLocaleFrom(prefs);
-  final onboarding = prefs.getBool('onboarding_done') ?? false;
-  final firebaseUser = FirebaseAuth.instance.currentUser;
-  final hasFirebaseAuth = firebaseUser != null;
-  final isAnonymousAuth = firebaseUser?.isAnonymous ?? false;
-  final storedPhone = phoneDigits(prefs.getString('user_phone') ?? '');
-  final isReturningUser = onboarding || storedPhone.length >= 12;
+/// [_bootstrap] натижаси — [MyApp] параметрлари.
+class _AppBoot {
+  const _AppBoot({
+    required this.isReturningUser,
+    required this.languageSelected,
+    required this.hasFirebaseAuth,
+    required this.isAnonymousAuth,
+    required this.userId,
+    required this.analyticsRepo,
+    required this.reportService,
+    required this.deferRoleSync,
+  });
+
+  final bool isReturningUser;
+  final bool languageSelected;
+  final bool hasFirebaseAuth;
+  final bool isAnonymousAuth;
+  final String userId;
+  final AnalyticsRepository analyticsRepo;
+  final DailyReportService reportService;
+  final bool deferRoleSync;
+}
+
+/// Stage A — splash экранда турган пайтда (биринчи кадрни кутдирмайди). Тартиб аввалгидек: App Check — Firebase'дан
+/// кейин, бошқа Firebase чақирувларидан олдин; Firestore созламаси — биринчи Firestore ўқишидан олдин.
+/// Хато бўлса [MyApp] қурилмайди (аввал ҳам `runApp` чақирилмасди) — splash туради, сабаби logcat'да.
+Future<_AppBoot> _bootstrap(SharedPreferences prefs) async {
+  try {
+    // Фақат SharedPreferences/PackageInfo — Firebase'ни кутмайди, у билан параллел.
+    final localCaches = Future.wait<void>([
+      // Бош экран карточкалари (Супермаркет, саватча) — охирги маълум ҳолат, дарҳол кўрсатиш учун (эга 2026-11-30).
+      HomeCardHints.load(),
+      HolidayCatalogCache.restore(),
+      // Minimal versiya darvozasi — kesh'dan (tarmoqsiz, tez). Tarmoq
+      // yangilanishi splash tugagach (`_deferredMobileBootstrap`).
+      AppVersionGate.loadCacheOnly(),
+    ]);
+
+    await Firebase.initializeApp(
+      options: DefaultFirebaseOptions.currentPlatform,
+    );
+    // App Check (ega 2026-12-06): faqat Android; xato ishga tushishni to'xtatmaydi.
+    await AppCheckBootstrap.activate();
+
+    if (!kIsWeb) {
+      FlutterError.onError = FirebaseCrashlytics.instance.recordFlutterFatalError;
+      PlatformDispatcher.instance.onError = (error, stack) {
+        FirebaseCrashlytics.instance.recordError(error, stack, fatal: true);
+        return true;
+      };
+    }
+
+    FirebaseFirestore.instance.settings = Settings(
+      persistenceEnabled: true,
+      cacheSizeBytes: kIsWeb
+          ? Settings.CACHE_SIZE_UNLIMITED
+          : 48 * 1024 * 1024,
+    );
+
+    final languageSelected = prefs.containsKey('saved_language');
+    final onboarding = prefs.getBool('onboarding_done') ?? false;
+    final firebaseUser = FirebaseAuth.instance.currentUser;
+    final hasFirebaseAuth = firebaseUser != null;
+    final isAnonymousAuth = firebaseUser?.isAnonymous ?? false;
+    final storedPhone = phoneDigits(prefs.getString('user_phone') ?? '');
+    final isReturningUser = onboarding || storedPhone.length >= 12;
     if (!kIsWeb) {
       unawaited(FirebaseCrashlytics.instance.setCustomKey('surface', 'mobile'));
       final crashId = (prefs.getString('userId') ?? storedPhone).trim();
@@ -141,58 +218,164 @@ void main() async {
       }
     }
 
-  // Deferred deep link: Play'дан дўкон ҳаволаси билан ўрнатилган бўлса — биринчи очилишда ўша дўкон
-  // (Install Referrer, бир марта, async + timeout — бошланишни кутдирмайди). Фақат Android.
-  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-    unawaited(InstallReferrerLink.checkOnce(
-      prefs: prefs,
-      freshInstall: !languageSelected && !isReturningUser,
-    ));
+    // Deferred deep link: Play'дан дўкон ҳаволаси билан ўрнатилган бўлса — биринчи очилишда ўша дўкон
+    // (Install Referrer, бир марта, async + timeout — бошланишни кутдирмайди). Фақат Android.
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      unawaited(InstallReferrerLink.checkOnce(
+        prefs: prefs,
+        freshInstall: !languageSelected && !isReturningUser,
+      ));
+    }
+
+    // Sessiya yo'qolsa (APK yangilash) — kod bilan qayta tasdiqlash kerak.
+    if (isReturningUser && !hasFirebaseAuth) {
+      await prefs.setBool('phone_reverified', false);
+    }
+
+    // Модул дарвозаси фаол туман бўйича — Firestore созламасидан кейин; сервер ўқиши кўпи билан [_kGeoSyncBudget].
+    await GeoContext.syncActiveModules().timeout(_kGeoSyncBudget, onTimeout: () {});
+    await localCaches;
+
+    // —— Stage B: splash/UI bilan parallel (Firestore network) ——
+    unawaited(PassengerCancelRulesHolder.load());
+
+    final analyticsRepo = AnalyticsRepository();
+    final reportService = DailyReportService(analyticsRepo);
+    unawaited(reportService.ensureToday());
+
+    return _AppBoot(
+      isReturningUser: isReturningUser,
+      languageSelected: languageSelected,
+      hasFirebaseAuth: hasFirebaseAuth,
+      isAnonymousAuth: isAnonymousAuth,
+      userId: prefs.getString('userId') ?? '',
+      analyticsRepo: analyticsRepo,
+      reportService: reportService,
+      deferRoleSync: onboarding,
+    );
+  } catch (e, st) {
+    debugPrint('[boot] BOOT_FAILED: $e\n$st');
+    rethrow;
+  }
+}
+
+/// Илова илдизи (эга 2026-12-14): splash БИРИНЧИ кадрда (фақат маҳаллий кешдан), илованинг ўзи ([MyApp]) —
+/// [boot] тугагач, splash остида қурилади. Splash [MyApp] уйи биринчи марта чизилмагунча ёпилмайди
+/// ([SplashReadySignal]) — ярим қурилган илова кўринмайди.
+class _AppLaunchRoot extends StatefulWidget {
+  const _AppLaunchRoot({
+    required this.boot,
+    required this.splashLaunch,
+    required this.initialLocale,
+    required this.clock,
+  });
+
+  final Future<_AppBoot> boot;
+
+  /// Кешдаги splash реклама креативи (`null` — сукут матни).
+  final SplashAdLaunch? splashLaunch;
+
+  /// `main()` да prefs'дан синхрон ҳисобланган тил.
+  final Locale initialLocale;
+  final Stopwatch clock;
+
+  @override
+  State<_AppLaunchRoot> createState() => _AppLaunchRootState();
+}
+
+class _AppLaunchRootState extends State<_AppLaunchRoot> {
+  bool _deferredBootstrapped = false;
+
+  /// Илова уйи биринчи марта чизилди — splash шундан кейингина ёпилади.
+  final _splashReady = ValueNotifier<bool>(false);
+
+  /// Splash тили — prefs'даги тил (аввалги `LocaleNotifier` бошланғич қиймати билан бир хил); кейинги очилиш
+  /// креативи ҳам шу тилда тайёрланади (тил бўйича расм).
+  late final String _splashLang = LocaleUtils.contentLangCode(widget.initialLocale);
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _mark('splash first frame'));
+    _splashReady.addListener(_onReady);
   }
 
-  // Sessiya yo'qolsa (APK yangilash) — kod bilan qayta tasdiqlash kerak.
-  if (isReturningUser && !hasFirebaseAuth) {
-    await prefs.setBool('phone_reverified', false);
+  @override
+  void dispose() {
+    _splashReady.dispose();
+    super.dispose();
   }
 
-  // Module gating — oxirgi kesh; Firestore refresh Home post-frame'da.
-  await ServiceConfigHolder.loadCacheOnly();
-  // Бош экран карточкалари (Супермаркет, саватча) — охирги маълум ҳолат, дарҳол кўрсатиш учун (эга 2026-11-30).
-  await HomeCardHints.load();
-  await HolidayCatalogCache.restore();
-  // Фаол ҳудуд ва модул танловлари (D-GEO-1) — фақат SharedPreferences.
-  await GeoContext.load();
+  void _mark(String what) => debugPrint('[boot] $what +${widget.clock.elapsedMilliseconds} ms');
 
-  // Minimal versiya darvozasi — kesh'dan (tarmoqsiz, tez). Tarmoq
-  // yangilanishi splash tugagach (`_deferredMobileBootstrap`).
-  await AppVersionGate.loadCacheOnly();
+  void _onReady() {
+    if (_splashReady.value) _mark('app ready');
+  }
 
-  // Splash реклама (эга 2026-11-28): ФАҚАТ маҳаллий кеш (prefs + файл) — тармоқ кутилмайди.
-  // Кейинги очилиш учун креатив splash тугагач олдиндан юкланади (`SplashAdPrefetcher`).
-  final splashLaunch = await SplashAdCache.instance
-      .loadForLaunch(now: DateTime.now(), districtId: GeoContext.active.districtId, regionId: GeoContext.active.regionId)
-      .timeout(const Duration(milliseconds: 400), onTimeout: () => null);
+  void _onSplashFinished() {
+    if (_deferredBootstrapped) return;
+    _deferredBootstrapped = true;
+    _mark('splash closed');
+    // FCM/notification/GPS — splash tugagach (ruxsat dialog splash ustida chiqmasin). Splash [MyApp] тайёр бўлмагунча
+    // ёпилмайди, демак Firebase тайёр; `then` — ҳар эҳтимолга. Boot хатоси [_bootstrap]да ёзилган.
+    unawaited(widget.boot.then<void>((b) {
+      unawaited(_deferredMobileBootstrap(
+        deferRoleSync: b.deferRoleSync,
+        isAnonymousAuth: b.isAnonymousAuth,
+      ));
+      // Сессияда БИР марта: кечаги кўрсатишлар йиғмаси серверга + кейинги очилиш креативи кешга.
+      unawaited(SplashAdPrefetcher()
+          .run(districtId: GeoContext.active.districtId, regionId: GeoContext.active.regionId, lang: _splashLang));
+    }, onError: (Object _) {}));
+  }
 
-  // —— Stage B: splash/UI bilan parallel (Firestore network) ——
-  unawaited(PassengerCancelRulesHolder.load());
-
-  final analyticsRepo = AnalyticsRepository();
-  final reportService = DailyReportService(analyticsRepo);
-  unawaited(reportService.ensureToday());
-
-  final userId = prefs.getString('userId') ?? '';
-  runApp(MyApp(
-    isReturningUser: isReturningUser,
-    languageSelected: languageSelected,
-    hasFirebaseAuth: hasFirebaseAuth,
-    isAnonymousAuth: isAnonymousAuth,
-    userId: userId,
-    analyticsRepo: analyticsRepo,
-    reportService: reportService,
-    deferRoleSync: onboarding,
-    initialLocale: initialLocale,
-    splashLaunch: splashLaunch,
-  ));
+  @override
+  Widget build(BuildContext context) {
+    final splashLang = _splashLang;
+    return AppLaunchSplash(
+      onFinished: _onSplashFinished,
+      launch: widget.splashLaunch,
+      lang: splashLang,
+      onShown: (ad) {
+        _mark('splash ad shown');
+        unawaited(SplashAdCache.instance.recordImpression(ad.id, DateTime.now()));
+      },
+      onAdvertise: () {
+        final nav = MyApp.navigatorKey.currentState;
+        // Эга 2026-12-01: банер босилса — шу жойнинг ўз экрани (тушунтириш + харид); бошқа жойлар —
+        // «Бошқа реклама жойлари ›» орқали «Реклама бериш» марказида.
+        if (nav != null) {
+          unawaited(openSplashAdvertise(
+            nav,
+            lang: splashLang,
+            onOtherPlacements: () => unawaited(openAdCenter(nav, AdPlacementKind.splash)),
+          ));
+        }
+      },
+      onOpenAd: (ad) => unawaited(openSplashAdLink(ad)),
+      ready: _splashReady,
+      // Илова Firebase тайёр бўлгач қурилади; ungacha splash остида бўш (кўринмайди).
+      child: FutureBuilder<_AppBoot>(
+        future: widget.boot,
+        builder: (context, snap) {
+          final b = snap.data;
+          if (b == null) return const SizedBox.shrink();
+          return MyApp(
+            isReturningUser: b.isReturningUser,
+            languageSelected: b.languageSelected,
+            hasFirebaseAuth: b.hasFirebaseAuth,
+            isAnonymousAuth: b.isAnonymousAuth,
+            userId: b.userId,
+            analyticsRepo: b.analyticsRepo,
+            reportService: b.reportService,
+            deferRoleSync: b.deferRoleSync,
+            initialLocale: widget.initialLocale,
+            splashReady: _splashReady,
+          );
+        },
+      ),
+    );
+  }
 }
 
 /// Splash tugagach: FCM / GPS / notification / role sync.
@@ -290,14 +473,14 @@ class MyApp extends StatefulWidget {
     required this.reportService,
     this.deferRoleSync = false,
     this.initialLocale,
-    this.splashLaunch,
+    required this.splashReady,
   });
 
   /// `main()` da prefs'dan sinxron hisoblangan til (LocaleNotifier boshlang'ich qiymati).
   final Locale? initialLocale;
 
-  /// Кешдаги splash реклама креативи (`null` — сукут матни).
-  final SplashAdLaunch? splashLaunch;
+  /// Уй биринчи марта чизилгач `true` ([SplashReadySignal]) — splash ([_AppLaunchRoot]) шундан кейин ёпилади.
+  final ValueNotifier<bool> splashReady;
 
   final bool isReturningUser;
   final bool languageSelected;
@@ -318,37 +501,16 @@ class MyApp extends StatefulWidget {
 }
 
 class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
-  bool _deferredBootstrapped = false;
-
-  /// Илова уйи биринчи марта чизилди — пуллик реклама бўлмаса splash шу пайт ёпилади (эга 2026-12-13, «а»).
-  final _splashReady = ValueNotifier<bool>(false);
-
-  /// Splash тили (build'да аниқланади) — кейинги очилиш креативи шу тилда тайёрланади (тил бўйича расм).
-  String _splashLang = 'uz_Cyrl';
-
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    // FCM/notification/GPS — splash tugagach (ruxsat dialog splash ustida chiqmasin).
-  }
-
-  void _onSplashFinished() {
-    if (_deferredBootstrapped) return;
-    _deferredBootstrapped = true;
-    unawaited(_deferredMobileBootstrap(
-      deferRoleSync: widget.deferRoleSync,
-      isAnonymousAuth: widget.isAnonymousAuth,
-    ));
-    // Сессияда БИР марта: кечаги кўрсатишлар йиғмаси серверга + кейинги очилиш креативи кешга.
-    unawaited(SplashAdPrefetcher()
-        .run(districtId: GeoContext.active.districtId, regionId: GeoContext.active.regionId, lang: _splashLang));
+    // FCM/notification/GPS — splash tugagach ([_AppLaunchRoot]; ruxsat dialog splash ustida chiqmasin).
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _splashReady.dispose();
     super.dispose();
   }
 
@@ -414,31 +576,10 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
         Provider<AdminService>(create: (_) => AdminService()),
         Provider<EvStationRepository>(create: (_) => EvStationRepository()),
       ],
+      // Splash ([AppLaunchSplash]) энди илдизда ([_AppLaunchRoot]) — бу ерда фақат илованинг ўзи.
       child: Consumer<LocaleNotifier>(
         builder: (context, localeNotifier, _) {
-          final splashLang = LocaleUtils.contentLangCode(
-              localeNotifier.locale ?? widget.initialLocale ?? LocaleUtils.resolveFromDevice());
-          _splashLang = splashLang;
-          return AppLaunchSplash(
-            onFinished: _onSplashFinished,
-            launch: widget.splashLaunch,
-            lang: splashLang,
-            onShown: (ad) => unawaited(SplashAdCache.instance.recordImpression(ad.id, DateTime.now())),
-            onAdvertise: () {
-              final nav = MyApp.navigatorKey.currentState;
-              // Эга 2026-12-01: банер босилса — шу жойнинг ўз экрани (тушунтириш + харид); бошқа жойлар —
-              // «Бошқа реклама жойлари ›» орқали «Реклама бериш» марказида.
-              if (nav != null) {
-                unawaited(openSplashAdvertise(
-                  nav,
-                  lang: splashLang,
-                  onOtherPlacements: () => unawaited(openAdCenter(nav, AdPlacementKind.splash)),
-                ));
-              }
-            },
-            onOpenAd: (ad) => unawaited(openSplashAdLink(ad)),
-            ready: _splashReady,
-            child: MaterialApp(
+          return MaterialApp(
             localizationsDelegates: const [
               AppLocalizations.delegate,
               GlobalMaterialLocalizations.delegate,
@@ -462,7 +603,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
             // AppLocalizations kerak. Odatda ko'rinmaydi: faqat
             // `minSupportedBuild` shu APK'dan yuqori bo'lsa ishlaydi.
             home: SplashReadySignal(
-              ready: _splashReady,
+              ready: widget.splashReady,
               child: AppVersionGateView(
                 child: _homeFor(resolveHomeScreenKind(
                   languageSelected: widget.languageSelected,
@@ -471,7 +612,6 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
                   isAnonymousAuth: widget.isAnonymousAuth,
                 )),
               ),
-            ),
             ),
           );
         },

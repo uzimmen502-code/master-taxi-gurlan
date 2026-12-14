@@ -1,5 +1,6 @@
 import 'package:ava_gurlan/core/geo/geo_context.dart';
 import 'package:ava_gurlan/core/geo/module_geo_policy.dart';
+import 'package:ava_gurlan/core/service_config_holder.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -47,6 +48,25 @@ void main() {
       await GeoContext.load();
       expect(GeoContext.active, chilonzor);
       expect(GeoContext.activeSource, GeoAreaSource.manual);
+    });
+
+    // Эга 2026-12-14 (splash тез очилсин): биринчи кадрдан олдин фақат маҳаллий қисм; модул дарвозасининг сервер
+    // ўқиши (фаол туман яшаш жойидан бошқа бўлса — Source.server) алоҳида ва кейин, `main()` уни чегара билан кутади.
+    test('loadLocal — фақат prefs (модул дарвозасига тегмайди); syncActiveModules — алоҳида', () async {
+      await GeoContext.setActive(chilonzor, GeoAreaSource.manual);
+      GeoContext.resetForTest();
+      GeoContext.homeOverride = () => gurlan;
+      ServiceConfigHolder.resetForTest();
+      await GeoContext.loadLocal();
+      expect(GeoContext.active, chilonzor);
+      expect(ServiceConfigHolder.moduleGeoField, isEmpty, reason: 'сервер/дарвоза ҳали чақирилмаган');
+      await GeoContext.syncActiveModules();
+      expect(ServiceConfigHolder.moduleGeoField, {'geoDistrictId': 'chilonzor'});
+      // `load()` = loadLocal + syncActiveModules (аввалгидек); иккинчи чақирув — ҳеч нарса қилмайди.
+      ServiceConfigHolder.resetForTest();
+      await GeoContext.load();
+      expect(ServiceConfigHolder.moduleGeoField, isEmpty);
+      ServiceConfigHolder.resetForTest();
     });
 
     test('revision ҳар ўзгаришда ошади', () async {

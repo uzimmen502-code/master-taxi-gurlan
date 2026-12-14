@@ -279,6 +279,9 @@ void main() {
       await t.pump(const Duration(milliseconds: 10));
       expect(calls, ['openApp:com.axonlogic.uzrailway', 'openApp:com.axonlogic.uzrailway']);
       await t.pump(kHomeGatedOpenerCooldown);
+      // Тест танаси ичида қайтарилади: flutter_test инвариантни addTearDown'дан ОЛДИН текширади («foundation debug
+      // variable was changed by the test»); addTearDown — тест эрта йиқилса ҳам тозалансин.
+      debugDefaultTargetPlatformOverride = null;
     });
 
     testWidgets('очиш хато ташласа ҳам қулф очилади', (t) async {

@@ -116,6 +116,9 @@ void main() {
       expect(calls, ['openApp:com.axonlogic.uzrailway']);
       expect(find.byType(SnackBar), findsNothing);
       await t.pump(kHomeGatedOpenerCooldown);
+      // Тест танаси ичида қайтарилади: flutter_test инвариантни addTearDown'дан ОЛДИН текширади («foundation debug
+      // variable was changed by the test»); addTearDown — тест эрта йиқилса ҳам тозалансин.
+      debugDefaultTargetPlatformOverride = null;
     });
 
     testWidgets('Авиа: ҳақиқий варақ; қатор → url_launcher (ташқи) ўша расмий URL БИР марта', (t) async {

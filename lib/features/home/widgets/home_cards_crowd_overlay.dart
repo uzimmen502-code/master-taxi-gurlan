@@ -461,12 +461,12 @@ class _Group {
 
   /// Эга 2026-12-06/07: [p] [t] дан [lineW] энли оддий гапни айта оладими — сумка билан қайтаётган (Супермаркет ёки
   /// пастки қаторда; тепага чиқиш гап давомида эмас — йўли тўғри чизиқ) ва гап охиригача карточка ичида; натижа —
-  /// ёзув катталиги улуши ва жойи ([_fit]); `null` — айта олмайди.
+  /// ёзув катталиги улуши ва жойи ([_fitFollow]); `null` — айта олмайди.
   ({double f, double room})? sayFit(_Person p, double t, double lineW, double w) {
     if (!isReturning(p, t, w)) return null;
     final t1 = t + _phraseLife;
     if (p.climbs && t1 > p.tClimb && t < p.tClimb + _climbDur) return null;
-    return _fit(retX(p, t, w), retX(p, t1, w), lineW, _phraseMaxScale, w);
+    return _fitFollow(retX(p, t, w), retX(p, t1, w), lineW, _phraseMaxScale, w);
   }
 
   /// Сумка билан қайтаётган [p] [t] да пастки қатордами (гапи шу қатор устидан чиқади).
@@ -970,10 +970,29 @@ double _textHalf(double lineW, double scale) => (lineW + _phraseStroke) * scale 
   return (f: f, room: math.min(e0 - _textHalf(lineW, f * s0), e1 - _textHalf(lineW, f * maxScale)));
 }
 
-/// [x] даги одам устидаги ёзув маркази ([lineW] — энг узун қатор эни). Гапирувчи [_fit] билан танланади — ўшанда x
-/// ўзгармайди (бу ер — эҳтиёт учун).
+/// Эга 2026-12-14 («матнлар кўпроқ бўлсин»; 12-08 дан одам 40 та — [_fit] қоидаси билан гапира оладиган одам кам,
+/// тор экранда оралиқ 11 с гача етарди): оддий гап ёзуви одам устида у билан бирга юради, лекин одам карточка четига
+/// яқинлашса ёзув чет олдида тўхтаб туради ([_textX]) — карточкадан чиқмайди. Шунда гап давомида карточка ичида
+/// ([_sayEdge]) юрган ҳар бир қайтаётган одам гапира олади. `f` — ёзув энг катта ўлчамида карточка энига сиғадиган
+/// улуш (1 — тўлиқ), `room` — ёзув одам устидан энг кўп сурилиши (манфий: кам сурилгани афзал, [_better]).
+/// Чақириш гаплари аввалгидек [_fit] (уч киши ёнма-ён — ҳар ёзув ўз одами устида).
+({double f, double room})? _fitFollow(double x0, double x1, double lineW, double maxScale, double w) {
+  if (math.min(x0, x1) < _sayEdge || math.max(x0, x1) > w - _sayEdge) return null;
+  const s0 = 0.42; // = _phraseScale(0)
+  final f = math.min(1.0, (w - 2 * _textMargin) / ((lineW + _phraseStroke) * maxScale));
+  // Сурилиш одам йўли бўйлаб чизиқли ўзгаради (x ҳам, катталик ҳам) — энг каттаси икки четидан бирида.
+  double shift(double x, double s) => (x - _textX(x, lineW, s, w)).abs();
+  return (f: f, room: -math.max(shift(x0, f * s0), shift(x1, f * maxScale)));
+}
+
+/// Гапирувчи карточка четидан камида шунча ичкарида (гавдаси тўлиқ кўринсин).
+const _sayEdge = 12.0;
+
+/// [x] даги одам устидаги ёзув маркази ([lineW] — энг узун қатор эни): ёзув карточкадан чиқмайди — одам четга яқин
+/// бўлса, ёзув чет олдида тўхтаб туради ([_fitFollow]; чақиришда [_fit] билан танланади — x ўзгармайди).
 double _textX(double x, double lineW, double scale, double w) {
-  final hw = lineW * scale / 2 + _textMargin;
+  final hw = _textHalf(lineW, scale); // оқ ҳошия ва [_textMargin] билан
+
   return x.clamp(hw, math.max(hw, w - hw));
 }
 

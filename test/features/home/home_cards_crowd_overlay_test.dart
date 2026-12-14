@@ -458,11 +458,14 @@ void main() {
     // Эга 2026-12-08 («одамлар сони 40 та бўлсин», гуруҳ ҳар 16,5 с): одам камайди — гапирувчи ва мос уч киши камроқ,
     // тор экранда оралиқлар узаяди. Қайта ўлчанган (исм бор / йўқ): 0,63 / 1,15 / 1,40 / 1,68 мин⁻¹;
     // 10,85 / 6,10 / 5,50 / 2,60 с; 75,8 / 94,5 / 97,6 / 99,8 %.
+    // Эга 2026-12-14 («матнлар кўпроқ бўлсин»): оддий гап ёзуви одам четга яқин бўлса чет олдида тўхтаб туради
+    // ([_fitFollow]) — карточкадаги ҳар қайтаётган гапира олади. Қайта ўлчанган: 0,76 / 1,23 / 1,50 / 1,71 мин⁻¹;
+    // энг узун оралиқ ҳамма энда 2,50 с; ≤ 2,5 с — 100 %.
     for (final (w, minCallsPerMin, maxGapLimit, share25) in [
-      (296.0, 0.6, 11.0, 0.75),
-      (328.0, 1.1, 6.5, 0.94),
-      (343.0, 1.35, 6.0, 0.97),
-      (379.0, 1.6, 3.0, 0.97),
+      (296.0, 0.7, 2.5, 0.99),
+      (328.0, 1.2, 2.5, 0.99),
+      (343.0, 1.45, 2.5, 0.99),
+      (379.0, 1.65, 2.5, 0.99),
     ]) {
       late final real = phrasesOf('uz_Cyrl');
       late final lines = homeCrowdCallLines(name: 'Алишер', gender: 'male', texts: texts('uz_Cyrl'));
@@ -742,6 +745,7 @@ void main() {
           final bad = <String>[];
           var shown = 0, fullFrames = 0, lowFrames = 0, badCount = 0;
           var closest = double.infinity, minFactor = 1.0;
+          var phraseFrames = 0, shiftedFrames = 0, maxShift = 0.0;
           for (var f = 0; f < 2 * 3600 * 30; f++) {
             final t = cp.origin + f / 30;
             for (final l in cp.lines(t)) {
@@ -753,10 +757,19 @@ void main() {
               if (l.factor < minFactor) minFactor = l.factor;
               if (l.factor > 1 - 1e-9) fullFrames++;
               if (l.row == 'low') lowFrames++;
+              // Эга 2026-12-14 («матнлар кўпроқ бўлсин»): оддий гап ёзуви одам устида, одам четга яқин бўлса — чет олдида
+              // тўхтаб туради (карточка ичида, [room] ≥ 0); чақириш гаплари доим айнан ўз одами устида.
+              final shift = (l.x - l.speakerX).abs();
+              if (l.kind != 'call') {
+                phraseFrames++;
+                if (shift > 1e-9) shiftedFrames++;
+                maxShift = math.max(maxShift, shift);
+              }
               if (s == null ||
                   s.row != l.row ||
                   (s.x - l.speakerX).abs() > 1e-6 ||
-                  (l.x - l.speakerX).abs() > 1e-9 ||
+                  (l.kind == 'call' && shift > 1e-9) ||
+                  (l.kind != 'call' && shift > 1e-9 && room > 1e-6) ||
                   room < -1e-9 ||
                   l.half > l.maxHalf + 1e-9 ||
                   l.factor < HomeCrowdCallProbe.fitFloor - 1e-12 ||
@@ -771,7 +784,9 @@ void main() {
           // ignore: avoid_print
           print('crowd frames w=$w $label: $shown text frames, off-speaker/outside=$badCount, closest to an edge '
               'now ${closest.toStringAsFixed(1)} px, full size ${(100 * fullFrames / shown).toStringAsFixed(0)}% of '
-              'frames, min scale factor ${minFactor.toStringAsFixed(2)}, from the lower row $lowFrames frames');
+              'frames, min scale factor ${minFactor.toStringAsFixed(2)}, from the lower row $lowFrames frames, phrase text '
+              'held at the edge ${(100 * shiftedFrames / math.max(1, phraseFrames)).toStringAsFixed(1)}% of frames '
+              '(max ${maxShift.toStringAsFixed(0)} px off the speaker)');
           expect(bad, isEmpty);
           expect(shown, greaterThan(50000));
           expect(lowFrames, greaterThan(0), reason: 'пастки қатордагилар ҳам гапиради (эга 2026-12-07)');

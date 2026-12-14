@@ -1,5 +1,6 @@
 /**
- * settings/assistant (AVA AI конфиги) — firestore.rules: клиентга ўқиш ёпиқ (2026-12-13).
+ * settings/assistant (AVA AI конфиги) — firestore.rules: клиентга ўқиш ёпиқ (2026-12-13),
+ * клиентдан ёзиш ҳеч кимга йўқ — admin/superadmin ҳам (2026-12-14).
  *
  * Ҳужжатда freeProPhones (телефонлар — шахсий маълумот, CLAUDE.md 40-банд), systemPrompt,
  * extraKnowledge, packages ва лимитлар бор. Уни фақат CF `assistant_chat.js` (Admin SDK) ўқийди;
@@ -9,8 +10,10 @@
  * Қулфланади:
  *   A — кирмаган, аноним сессия, оддий фойдаланувчи, dispatcher, admin, superadmin: get РАД;
  *   L — settings коллекциясини сўраб (бутун рўйхат ёки documentId бўйича) assistant'ни олиб бўлмайди;
- *   W — admin/superadmin бўлмаганлар ёза олмайди, ўчириш ҳеч кимга йўқ (аввалги ҳолат, ўзгармаган).
- *       Admin/superadmin ЁЗУВИ бу ерда қулфланмайди — алоҳида қарор.
+ *   W — ҳеч ким (admin/superadmin ҳам) ёза олмайди: set/update/merge, ҳужжат йўқ бўлса create ҳам;
+ *       ўчириш ҳеч кимга йўқ. systemPrompt ҳар фойдаланувчига кетади, freeProPhones — текин Plus (пул) ва
+ *       телефонлар: audit'сиз клиент ёзуви бўлмасин (CLAUDE.md 41-банд). Таҳрир — фақат Admin SDK/консол.
+ *       W0 назорати: admin ва superadmin контексти бошқа settings'га ёза олади (рад этиш — роль бузилганидан эмас).
  * Регрессия (G): бошқа очиқ settings ҳужжатлари ҳамон ўқилади; ёпиқ/чекланган қўшнилар ўзгармаган.
  *
  *   firebase emulators:exec --only firestore --project demo-assistant-settings-rules \
@@ -105,7 +108,6 @@ async function main() {
     'admin': () => as(ADMIN),
     'superadmin': () => as(SUPER),
   };
-  const NON_ADMIN = ['кирмаган', 'аноним', 'фойдаланувчи', 'dispatcher'];
 
   // Назорат: рад этишлар «rules юкланмади» сабабли бўлмасин.
   await check('R0 назорат: rules юкланган — settings/prices кирмаганга ўқилади, settings/assistant эмуляторда бор', async () => {
@@ -139,8 +141,13 @@ async function main() {
     });
   }
 
-  // ── W: ёзиш (аввалги ҳолат) ─────────────────────────────────────────
-  for (const name of NON_ADMIN) {
+  // ── W: ёзиш — ҳеч ким, admin/superadmin ҳам (2026-12-14) ─────────────
+  // Назорат: admin/superadmin контексти ҳақиқатан ёза олади — пастдаги рад этишлар роль ишламаганидан эмас.
+  await check('W0 назорат: admin ва superadmin settings/app\'га ёза олади', async () => {
+    await assertSucceeds(as(ADMIN).doc('settings/app').set({orderAcceptMode: 'manual'}, {merge: true}));
+    await assertSucceeds(as(SUPER).doc('settings/app').set({orderAcceptMode: 'manual'}, {merge: true}));
+  });
+  for (const name of Object.keys(WHO)) {
     await check(`W-${name}: settings/assistant'га ёза олмайди (set/update/merge)`, async () => {
       const db = WHO[name]();
       await assertFails(db.doc('settings/assistant').set({freeProPhones: [CUSTOMER]}));
@@ -158,6 +165,25 @@ async function main() {
       const d = (await ctx.firestore().doc('settings/assistant').get()).data();
       if (JSON.stringify(d) !== JSON.stringify(ASSISTANT_DOC)) throw new Error(JSON.stringify(d));
     });
+  });
+  // Ҳужжат йўқ бўлса set = create: уни ҳам ҳеч ким (admin/superadmin ҳам) ярата олмасин.
+  await check('W-create: settings/assistant йўқ бўлганда ҳеч ким ярата олмайди (set, set+merge)', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => ctx.firestore().doc('settings/assistant').delete());
+    try {
+      for (const [name, db] of Object.entries(WHO)) {
+        try {
+          await assertFails(db().doc('settings/assistant').set({systemPrompt: 'x'}));
+          await assertFails(db().doc('settings/assistant').set({freeProPhones: [CUSTOMER]}, {merge: true}));
+        } catch (e) {
+          throw new Error(`${name}: ${e.message}`);
+        }
+      }
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        if ((await ctx.firestore().doc('settings/assistant').get()).exists) throw new Error('ҳужжат яратилиб қолди');
+      });
+    } finally {
+      await env.withSecurityRulesDisabled(async (ctx) => ctx.firestore().doc('settings/assistant').set(ASSISTANT_DOC));
+    }
   });
 
   // ── G: регрессия ────────────────────────────────────────────────────

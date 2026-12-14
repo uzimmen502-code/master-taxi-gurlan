@@ -2522,6 +2522,10 @@ service cloud.firestore {
           && docId != 'sm_markup'
           // Каталог белгиси — фақат сервер (админ ҳам тўғридан-тўғри ёзмайди: рақам орқага кетса илова эски каталогда қолади).
           && docId != 'sm_catalog_version'
+          // AVA AI конфиги (эга 2026-12-14): systemPrompt (ҳар бир фойдаланувчига кетади), freeProPhones (текин Plus — пул,
+          // телефонлар 40-банд), packages (нархлар) — клиентдан ҲЕЧ КИМ ёзмайди (admin/superadmin ҳам), audit'сиз
+          // ўзгариш бўлмасин (41-банд). Кодда ёзувчи йўқ; таҳрир — фақат Admin SDK/консол. Тест: assistant_settings_rules.test.js
+          && docId != 'assistant'
           && (docId != 'anomaly_settings' || isSuperAdmin())
           // `financeSecondApprovalThreshold` (moliya ikkinchi tasdiq chegarasi, butun so'm; ega 2026-12-07) —
           // mijozdan HECH KIM (superadmin ham) yozmaydi: faqat server/Admin SDK. Aks holda chegarani audit'siz

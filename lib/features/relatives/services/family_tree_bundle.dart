@@ -1,5 +1,8 @@
 import 'dart:async';
 
+import 'package:cloud_firestore/cloud_firestore.dart' show FirebaseException;
+import 'package:flutter/foundation.dart' show debugPrint;
+
 import '../../../models/relative_person.dart';
 import '../../../models/tree_person.dart';
 import '../../../repositories/relatives_repository.dart';
@@ -56,12 +59,44 @@ class FamilyTreeBundleSource {
 
     var componentId = '';
     var personId = '';
+    String? listenedComponentId;
     var personal = const <RelativePerson>[];
     var component = const <TreePerson>[];
     var metaReady = false;
     var personalReady = false;
     var compReady = false;
     var emitSeq = 0;
+
+    // Redirect кэши (эга 2026-12-15, 3-тўлқин): исм/сурат/телефон таҳририда id'лар ўзгармайди —
+    // redirect'лар қайта ўқилмайди. Калит = компонент id'лари + барча id'лар: сервер redirect ёзганда
+    // (merge/link) ёки ўчирганда (undo) ўша амалда компонент тугуни ҳам ўчади/тикланади — калит ўзгаради.
+    // Бир вақтда келган икки ҳодиса (шахсий + компонент) бир хил калит учун битта сўровни бўлишади.
+    String? redirectSig;
+    Future<TreeRedirectMap>? redirectFuture;
+    TreeRedirectMap lastRedirects = const {};
+
+    Future<TreeRedirectMap> redirectsFor(Set<String> ids) {
+      final compIds = component.map((n) => n.id).toList()..sort();
+      final sig = '${compIds.join('|')}#${(ids.toList()..sort()).join('|')}';
+      final cached = redirectFuture;
+      if (sig == redirectSig && cached != null) return cached;
+      redirectSig = sig;
+      final f = _tree.fetchRedirectsForIds(ids).then<TreeRedirectMap>(
+        (r) => lastRedirects = r,
+        onError: (Object e) {
+          // Офлайн/рухсат: охирги маълум redirect'лар билан чизамиз; кэшламаймиз — кейинги ҳодисада қайта.
+          debugPrint('[FamilyTree] TREE_REDIRECTS_FETCH_FAILED: '
+              '${e is FirebaseException ? e.code : e.runtimeType}');
+          if (redirectSig == sig) {
+            redirectSig = null;
+            redirectFuture = null;
+          }
+          return lastRedirects;
+        },
+      );
+      redirectFuture = f;
+      return f;
+    }
 
     Future<void> emit({bool forceLoading = false}) async {
       final seq = ++emitSeq;
@@ -84,7 +119,7 @@ class FamilyTreeBundleSource {
       if (waiting && personal.isEmpty && component.isEmpty) return;
 
       final ids = TreeRepository.collectTreeRelatedIds(personal, component);
-      final redirects = await _tree.fetchRedirectsForIds(ids);
+      final redirects = await redirectsFor(ids);
       if (seq != emitSeq || controller.isClosed) return;
 
       final people = buildTreeRenderPeople(
@@ -108,6 +143,7 @@ class FamilyTreeBundleSource {
 
     void listenComponent(String id) {
       unawaited(compSub?.cancel());
+      listenedComponentId = id;
       compReady = false;
       component = const [];
       compSub = _tree.watchComponent(id).listen(
@@ -127,7 +163,9 @@ class FamilyTreeBundleSource {
             componentId = meta.componentId;
             personId = meta.personId;
             metaReady = true;
-            listenComponent(componentId);
+            // Компонент ўзгармаса listener қайта очилмайди — аввал users ҳужжатининг ҳар ёзувида дарахт
+            // бўшатилиб (липиллаш) бутун компонент қайта ўқиларди (эга 2026-12-15).
+            if (listenedComponentId != componentId) listenComponent(componentId);
             unawaited(emit());
           },
           onError: controller.addError,

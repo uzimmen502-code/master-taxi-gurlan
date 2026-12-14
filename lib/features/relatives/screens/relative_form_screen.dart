@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -19,13 +21,18 @@ class RelativeFormScreen extends StatefulWidget {
     required this.userId,
     this.existing,
     this.allPeople = const [],
+    this.loadLinkCandidates,
   });
 
   final String userId;
   final RelativePerson? existing;
 
-  /// Nasab bog'lanishi (ota/ona/turmush o'rtog'i) dropdownlari uchun.
+  /// Nasab bog'lanishi (ota/ona/turmush o'rtog'i) dropdownlari uchun — бошланғич (маҳаллий) рўйхат.
   final List<RelativePerson> allPeople;
+
+  /// Тўлиқ насаб номзодлари (компонент + redirect) — форма ОЧИЛГАНДАН КЕЙИН шу ерда юкланади, форма тармоқни
+  /// кутмайди (эга 2026-12-15, 3-тўлқин). Келгунча [allPeople] кўрсатилади; хато бўлса [allPeople] қолади.
+  final Future<List<RelativePerson>> Function()? loadLinkCandidates;
 
   static const _accent = Color(0xFF6A4C93);
 
@@ -34,8 +41,9 @@ class RelativeFormScreen extends StatefulWidget {
 }
 
 class _RelativeFormScreenState extends State<RelativeFormScreen> {
-  final _repo = RelativesRepository();
-  final _photo = RelativePhotoStorage();
+  // Сақлаш/сурат танлашда яратилади (форма очилишида Firebase'га тегмайди).
+  late final _repo = RelativesRepository();
+  late final _photo = RelativePhotoStorage();
   final _picker = ImagePicker();
 
   final _firstCtrl = TextEditingController();
@@ -57,9 +65,33 @@ class _RelativeFormScreenState extends State<RelativeFormScreen> {
   String? _birthError;
   List<({RelativePerson person, double score})> _similar = const [];
 
+  /// Насаб номзодлари: бошида [RelativeFormScreen.allPeople], кейин [RelativeFormScreen.loadLinkCandidates].
+  late List<RelativePerson> _people = widget.allPeople;
+  bool _linksLoading = false;
+
+  Future<void> _loadLinks(Future<List<RelativePerson>> Function() load) async {
+    try {
+      final list = await load();
+      if (!mounted) return;
+      setState(() {
+        _people = list;
+        _linksLoading = false;
+      });
+      _refreshSimilar();
+    } catch (e) {
+      debugPrint('[RelativeForm] LINK_CANDIDATES_LOAD_FAILED: ${e.runtimeType}');
+      if (mounted) setState(() => _linksLoading = false);
+    }
+  }
+
   @override
   void initState() {
     super.initState();
+    final load = widget.loadLinkCandidates;
+    if (load != null) {
+      _linksLoading = true;
+      unawaited(_loadLinks(load));
+    }
     final e = widget.existing;
     if (e != null) {
       final parts = RelativeNameSmart.fromPerson(e);
@@ -116,7 +148,7 @@ class _RelativeFormScreenState extends State<RelativeFormScreen> {
     }
     final found = RelativeNameSmart.findSimilarPeople(
       query: q,
-      people: widget.allPeople,
+      people: _people,
       excludeId: widget.existing?.id,
     );
     setState(() => _similar = found.take(3).toList());
@@ -592,13 +624,29 @@ class _RelativeFormScreenState extends State<RelativeFormScreen> {
   List<Widget> _nasabTabChildren() {
     if (_others.isEmpty) {
       return [
-        Text(
-          context.tr('rel_nasab_need_people'),
-          style: const TextStyle(color: Colors.black54, height: 1.4),
-        ),
+        // Номзодлар ҳали юкланяпти — «қариндош қўшинг» деб нотўғри айтмаймиз (эга 2026-12-15).
+        if (_linksLoading)
+          const Center(
+            key: ValueKey('rel_form_links_loading'),
+            child: Padding(
+              padding: EdgeInsets.all(24),
+              child: CircularProgressIndicator(),
+            ),
+          )
+        else
+          Text(
+            context.tr('rel_nasab_need_people'),
+            style: const TextStyle(color: Colors.black54, height: 1.4),
+          ),
       ];
     }
     return [
+      if (_linksLoading)
+        const Padding(
+          key: ValueKey('rel_form_links_loading'),
+          padding: EdgeInsets.only(bottom: 12),
+          child: LinearProgressIndicator(minHeight: 2),
+        ),
       Text(
         context.tr('rel_tree_links_section'),
         style: const TextStyle(
@@ -707,7 +755,7 @@ class _RelativeFormScreenState extends State<RelativeFormScreen> {
 
   List<RelativePerson> get _others {
     final selfId = widget.existing?.id;
-    return widget.allPeople.where((p) => p.id != selfId).toList();
+    return _people.where((p) => p.id != selfId).toList();
   }
 
   String _linkLabel(RelativePerson p) {

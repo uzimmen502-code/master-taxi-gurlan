@@ -28,6 +28,7 @@ const inc = require('./incentives');
 const { normalizeLang } = require('./notif_i18n');
 // Alias qurilma havolasi kalit (yangi) yoki xom (eski) bo'lishi mumkin — kalitga keltiriladi (2026-12-06).
 const deviceKeys = require('./device_binding_keys');
+const { mapPool } = require('./birthday_prompt');
 
 const MODULE = 'family_links';
 const INVITES = 'family_invites';
@@ -140,6 +141,14 @@ const fill = (s, p) => String(s).replace(/\{(\w+)\}/g, (m, k) => (p[k] == null ?
 const INVITE_REMINDERS = 'family_invite_reminders';
 const INVITE_REMINDER_OFFSETS = Object.freeze([1, 3, 5, 7, 10]);
 const REMINDER_DONE_DAY = '9999-12-31';
+/**
+ * Кунлик эслатма юриши (1-тўлқин, эга 2026-12-14): 7 кундан 6 тасида 60 с timeout — эслатмалар кетма-кет
+ * (users + state + транзакция + хабар) ишланарди. Энди параллел (ҳар бири ўз ҳужжати — тўқнашув йўқ), timeout
+ * 300 с, вақт бюджети тугаса янги эслатма бошланмайди (қолгани эртага: `nextDueDay` ўзгармаган).
+ */
+const INVITE_REMINDER_CONCURRENCY = 8;
+const INVITE_REMINDER_TIMEOUT_SEC = 300;
+const INVITE_REMINDER_BUDGET_MS = 240000; // timeout'дан 60 с олдин янги эслатма бошланмайди
 /** 'YYYY-MM-DD' + n кун (соф, UTC бўйича — фақат сана). */
 function addDaysKey(day, n) {
   const [y, m, d] = String(day).split('-').map(Number);
@@ -707,21 +716,30 @@ function attachFamilyLinks(exportsObj, deps) {
     });
   }
 
-  async function runInviteReminders(nowMs, limit = 500) {
-    const stat = { scanned: 0, sent: 0, done: 0, skipped: 0 };
+  /**
+   * [opts.concurrency] (сукут 8) параллел; [opts.budgetMs] (сукут 240 с, ҳақиқий вақт) ўтгач янги эслатма
+   * бошланмайди — `deferred` (эртага). Идемпотентлик аввалгидек: ҲАР эслатмада транзакция (step/nextDueDay/
+   * lastSentDay текшируви) ХАБАРДАН ОЛДИН — такрор/параллел юриш иккинчи хабар юбормайди. Битта эслатма хатоси
+   * бошқаларини тўхтатмайди (`failed`).
+   */
+  async function runInviteReminders(nowMs, limit = 500, opts = {}) {
+    const started = Date.now();
+    const concurrency = Number.isInteger(opts.concurrency) && opts.concurrency > 0 ? opts.concurrency : INVITE_REMINDER_CONCURRENCY;
+    const budgetMs = Number.isFinite(opts.budgetMs) ? opts.budgetMs : INVITE_REMINDER_BUDGET_MS;
+    const stat = { scanned: 0, sent: 0, done: 0, skipped: 0, failed: 0, deferred: 0 };
     const p = await program(RELATIVE_PROGRAM);
     if (!p || (p.stage || 'off') === 'off') return { ...stat, reason: 'PROGRAM_OFF' };
     const today = dayKeyOf(nowMs);
     const cap = Number.isInteger(p.maxBonusLinks) ? p.maxBonusLinks : DEFAULT_MAX_BONUS_LINKS;
+    const amount = Number(p.amount || 0).toLocaleString('ru-RU').replace(/\u00a0/g, ' ');
     const snap = await db.collection(INVITE_REMINDERS).where('nextDueDay', '<=', today).orderBy('nextDueDay').limit(limit).get();
-    for (const doc of snap.docs) {
-      stat.scanned++;
+    async function one(doc) {
       const r = doc.data() || {};
       const key = doc.id;
-      const user = await userDoc(key);
-      const st = (await db.collection(STATE).doc(key).get()).data() || {};
+      const [user, stSnap] = await Promise.all([userDoc(key), db.collection(STATE).doc(key).get()]);
+      const st = stSnap.data() || {};
       const finish = !user || familyLinkedState(st);
-      if (!finish && !stageAllows(p, key, user.data.districtId)) { stat.skipped++; continue; }
+      if (!finish && !stageAllows(p, key, user.data.districtId)) { stat.skipped++; return; }
       const out = await db.runTransaction(async (t) => {
         const cur = await t.get(doc.ref);
         const c = cur.data() || {};
@@ -736,18 +754,31 @@ function attachFamilyLinks(exportsObj, deps) {
       });
       if (out === 'done') stat.done++;
       else if (out === 'send') {
-        await notify(user, 'invite_reminder', { amount: Number(p.amount || 0).toLocaleString('ru-RU').replace(/\u00a0/g, ' '), n: cap },
+        // FCM хатоси (NotRegistered ва ҳ.к.) `notifyUserInApp` ичида логланади; токенни тозалайдиган мавжуд
+        // ёрдамчи йўқ — янги ёзиш йўли қўшилмади (эга 2026-12-14).
+        await notify(user, 'invite_reminder', { amount, n: cap },
           { source: 'family_invite_reminder', dataType: 'family_link', screen: 'relatives' });
         stat.sent++;
       } else stat.skipped++;
     }
-    log({ action: 'familyInviteReminders', result: 'ok', ...stat });
+    await mapPool(snap.docs, concurrency, async (doc) => {
+      if (Date.now() - started >= budgetMs) { stat.deferred++; return; }
+      stat.scanned++;
+      try {
+        await one(doc);
+      } catch (e) {
+        stat.failed++;
+        log({ action: 'familyInviteReminder', result: 'error', errorCode: 'REMINDER_FAILED', userId: tail(doc.id), msg: String((e && e.message) || e).slice(0, 200) });
+      }
+    });
+    log({ action: 'familyInviteReminders', result: stat.failed || stat.deferred ? 'partial' : 'ok', ...stat, concurrency, duration: Date.now() - started });
     return stat;
   }
 
   exportsObj.familyInviteReminderEnroll = functions.runWith(fnCaps.trigger()).firestore.document('users/{userId}').onCreate((snap, ctx) =>
     enrollInviteReminder(ctx.params.userId, now()).catch((e) => log({ action: 'enrollInviteReminder', result: 'error', errorCode: 'ENROLL_FAILED', msg: String(e && e.message) })));
-  exportsObj.familyInviteRemindersDaily = functions.runWith(fnCaps.scheduler()).pubsub.schedule('0 11 * * *').timeZone('Asia/Tashkent').onRun(() => runInviteReminders(now()));
+  exportsObj.familyInviteRemindersDaily = functions.runWith(fnCaps.scheduler({ timeoutSeconds: INVITE_REMINDER_TIMEOUT_SEC }))
+    .pubsub.schedule('0 11 * * *').timeZone('Asia/Tashkent').onRun(() => runInviteReminders(now()));
 
   return { grantFamilyBonus, enrollInviteReminder, runInviteReminders };
 }
@@ -758,5 +789,6 @@ module.exports = {
   capsOf, capAllows, rateCheck, validateFamilyProgram, stageAllows, grantIdFor, messagesOf,
   SPOUSE_PROGRAM, RELATIVE_PROGRAM, PROGRAMS, INVITES, LINKS, STATE, NOTICE, RELATIONS, INVITE_RELATIONS,
   INVITE_REMINDERS, INVITE_REMINDER_OFFSETS, REMINDER_DONE_DAY, addDaysKey, reminderNextDue, familyLinkedState,
+  INVITE_REMINDER_CONCURRENCY, INVITE_REMINDER_TIMEOUT_SEC, INVITE_REMINDER_BUDGET_MS,
   DEFAULT_MAX_PARENTS, DEFAULT_MAX_SIBLINGS, DEFAULT_MAX_BONUS_LINKS, DEVICE_CLAIMS, SPOUSE_INVITES_PER_DAY, RELATIVE_INVITES_PER_DAY,
 };

@@ -17,6 +17,7 @@ const axios = require('axios');
 const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 const sellerTg = require('./seller_tg_channel');
 const { stampTvClipActivation } = require('./tv_clip_activation');
+const { markTvFeedDirty } = require('./tv_feed_build');
 
 const GRAPH = 'https://graph.facebook.com/v21.0';
 const GOOGLE_TOKEN = 'https://oauth2.googleapis.com/token';
@@ -602,6 +603,13 @@ function attachTvSocialPublish(exports, deps) {
   exports.onTvClipSocialPublish = functions.runWith(fnCaps.trigger(HEAVY_OPTS)).firestore
       .document('tv_clips/{clipId}')
       .onWrite(async (change, context) => {
+        // 1-тўлқин (эга 2026-12-14): `buildTvFeedJson` клипларни фақат шу белги ўзгарганда (ёки
+        // соатлик тўлиқ қуришда) ўқийди. ЯГОНА onWrite триггер — яратиш/таҳрир/ўчириш ҳаммаси шу ердан
+        // ўтади (алоҳида триггер очилмади). Best-effort: хатоси ижтимоий жойлашни тўхтатмайди.
+        await markTvFeedDirty({ db, admin },
+            change.before.exists ? (change.before.data() || {}) : null,
+            change.after.exists ? (change.after.data() || {}) : null,
+            context.params.clipId);
         if (!change.after.exists) return null;
         const after = change.after.data() || {};
         const before = change.before.exists ? (change.before.data() || {}) : {};

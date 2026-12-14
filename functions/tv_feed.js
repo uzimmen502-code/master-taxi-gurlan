@@ -17,7 +17,11 @@
  */
 'use strict';
 
-const {timeMillis, clipInFeedTab} = require('./tv_news_window');
+const crypto = require('crypto');
+const {
+  timeMillis, clipInFeedTab, isFreshNonNews, clipActivatedMs, TV_NEWS_WINDOW_MS,
+} = require('./tv_news_window');
+const {stableStringify} = require('./market_taxonomy');
 
 /** JSON схемаси версияси — йўлга киради, бузувчи ўзгаришда ошади. */
 const FEED_VERSION = 'v1';
@@ -189,12 +193,234 @@ function buildFeedPages(clips, meta, perPage = FEED_PAGE_SIZE) {
   return out;
 }
 
+// ─────────────────────────────────────────────────────────────────────
+// ЎЗГАРИШ ИМЗОСИ ВА САҲИФА ХЕШИ (1-тўлқин, эга 2026-12-14).
+//
+// МУАММО (ўлчов 2026-12-14): builder ҳар 5 дақиқада БАРЧА фаол клипларни
+// (~230) ўқиб, 33 саҳифани R2'га қайта ёзарди — ҳеч нарса ўзгармаган бўлса
+// ҳам. Бу кунига ≈66.5k read (барча read'ларнинг 75–80 %).
+//
+// ЛЕНТА JSON'ИГА ТАЪСИР ҚИЛАДИГАН КИРИШЛАР (коддан текширилди):
+//   1. `tv_clips` (`status == 'active'`): FEED_FIELDS + `createdAt`,
+//      `activatedAt` (тартиб/таб), `linkKind`/`feedApproval`
+//      ([isFeedEligible]), `processingStatus`, `districtId`, `category`.
+//      → ҳар ўзгариш `onTvClipSocialPublish` (onWrite) орқали
+//      `server_config/tv_feed_dirty` белгисини оширади ([feedClipChangeRelevant]).
+//   2. `tv_clip_stats` дельталари (кўриш/лайк/изоҳ) — триггерсиз коллекция,
+//      кичик (кунда йиғилади) → ҳар юришда ўқилади, имзоси [feedStatsSignature].
+//   3. ВАҚТ: ягона чегара — янги товар/хизматнинг 24 соатлик ойнаси
+//      ([isFreshNonNews]: `news` → `all` га ўтади). Кейинги чегара
+//      [nextFeedBoundaryMs]. Янгилик/реклама муддати тугаши эса ҳужжат
+//      `status`ини ўзгартиради (`expireTvContent`) → 1-банд.
+//   `builtAtMs` — фақат метадата (клиент 6 соатдан эски саҳифани ташлайди),
+//   хешга КИРМАЙДИ; уни янги тутиш учун ҳар [FEED_FULL_REBUILD_MS] да барча
+//   саҳифалар мажбуран қайта ёзилади.
+// ─────────────────────────────────────────────────────────────────────
+
+/**
+ * Хавфсизлик: шунча вақтда камида бир марта ТЎЛИҚ қайта қуриш — барча
+ * клиплар ўқилади ва барча саҳифалар ёзилади (белги ўтказиб юборилган
+ * бўлса ҳам эски маълумот бундан узоқ турмайди; `builtAtMs` клиентнинг
+ * 6 соатлик чегарасидан анча янги қолади).
+ */
+const FEED_FULL_REBUILD_MS = 60 * 60 * 1000;
+
+/** `server_config/tv_feed_meta` схемаси версияси (бошқача бўлса — тўлиқ қуриш). */
+const FEED_META_VERSION = 1;
+
+/** R2'га параллел ёзишлар сони. */
+const FEED_PUT_CONCURRENCY = 6;
+
+/**
+ * Клип ҳужжатидаги лентага ТАЪСИР ҚИЛМАЙДИГАН майдонлар: фақат булар
+ * ўзгарса белги ёзилмайди. Қолган ҲАР ҚАНДАЙ майдон (номаълум янгиси ҳам)
+ * — ўзгариш деб ҳисобланади (хавфсиз томон).
+ *   playbackStats — эски иловалар намунаси (FEED_FIELDS'да йўқ);
+ *   socialPost / socialPostedAt / socialRetryAt — ижтимоий жойлаш ҳолати.
+ */
+const FEED_IRRELEVANT_KEYS = Object.freeze([
+  'playbackStats', 'socialPost', 'socialPostedAt', 'socialRetryAt',
+]);
+
+/**
+ * @param {string} s матн.
+ * @return {string} қисқа sha256 (20 hex = 80 бит).
+ */
+function shortHash(s) {
+  return crypto.createHash('sha256').update(s).digest('hex').slice(0, 20);
+}
+
+/**
+ * Икки қиймат бир хилми (Timestamp, map, массив ҳам). Сериализация
+ * хатосида — «фарқли» (хавфсиз томон: белги ёзилади).
+ * @param {*} a
+ * @param {*} b
+ * @return {boolean}
+ */
+function sameFeedValue(a, b) {
+  try {
+    return stableStringify(a) === stableStringify(b);
+  } catch (_) {
+    return false;
+  }
+}
+
+/**
+ * Клип ёзуви лентага таъсир қиладими (белги ёзиш керакми).
+ * Олдин ҳам, кейин ҳам `active` эмас → йўқ (builder фақат фаолларни
+ * ўқийди). Лентага кирди/чиқди (яратилди/ўчирилди ҳам) → ҳа. Иккаласи
+ * `active` → [FEED_IRRELEVANT_KEYS] дан бошқа бирор майдон ўзгарган бўлса.
+ * @param {object|null} before олдинги маълумот (`null` — ҳужжат йўқ эди).
+ * @param {object|null} after кейинги маълумот (`null` — ўчирилди).
+ * @return {boolean}
+ */
+function feedClipChangeRelevant(before, after) {
+  const was = !!before && before.status === 'active';
+  const is = !!after && after.status === 'active';
+  if (!was && !is) return false;
+  if (was !== is) return true;
+  const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+  for (const k of keys) {
+    if (FEED_IRRELEVANT_KEYS.includes(k)) continue;
+    if (!sameFeedValue(before[k], after[k])) return true;
+  }
+  return false;
+}
+
+/**
+ * @param {*} v
+ * @return {number} бутун сон; сон бўлмаса 0 (`tv_clip_stats.js` билан бир хил).
+ */
+function intOf(v) {
+  const n = Math.trunc(Number(v));
+  return Number.isFinite(n) ? n : 0;
+}
+
+/**
+ * `tv_clip_stats` харитасининг имзоси (фақат лентага тушадиган сонлар).
+ * @param {Map<string, object>} statsById clipId → stats.
+ * @return {string} хеш.
+ */
+function feedStatsSignature(statsById) {
+  const rows = [];
+  for (const [id, s] of (statsById || new Map())) {
+    const d = s || {};
+    rows.push([String(id), intOf(d.viewCount), intOf(d.likeCount),
+      intOf(d.commentCount)]);
+  }
+  rows.sort((a, b) => (a[0] < b[0] ? -1 : (a[0] > b[0] ? 1 : 0)));
+  return shortHash(JSON.stringify(rows));
+}
+
+/**
+ * Саҳифа мазмунининг хеши — `builtAtMs`СИЗ (у ҳар юришда ўзгаради).
+ * @param {object} page [buildFeedPages] саҳифаси.
+ * @return {string} хеш.
+ */
+function feedPageHash(page) {
+  const rest = {...(page || {})};
+  delete rest.builtAtMs;
+  return shortHash(stableStringify(rest));
+}
+
+/**
+ * Кейинги вақт чегараси: ҳовуздаги янги товар/хизматнинг 24 соати
+ * тугайдиган энг яқин лаҳза (шунда клип `news` дан `all` га ўтади).
+ * @param {Array<{id: string, data: object}>} items ҳовузга тушган клиплар.
+ * @param {number} nowMs қурилиш вақти.
+ * @return {number|null} мс ёки `null` (чегара йўқ).
+ */
+function nextFeedBoundaryMs(items, nowMs) {
+  let next = null;
+  for (const x of items || []) {
+    const d = (x && x.data) || {};
+    if (!isFreshNonNews(d, nowMs)) continue;
+    const at = clipActivatedMs(d);
+    if (at === null) continue;
+    const b = at + TV_NEWS_WINDOW_MS;
+    if (b > nowMs && (next === null || b < next)) next = b;
+  }
+  return next;
+}
+
+/**
+ * Шу юришда нима қилиш керак.
+ *   full    — мета йўқ/эски версия ёки охирги тўлиқ қуришдан
+ *             [fullEveryMs] ўтган: барча клиплар ўқилади, барча саҳифалар
+ *             ёзилади, R2 префикси рўйхатланиб эскилари ўчирилади;
+ *   rebuild — белги/статистика ўзгарган, вақт чегараси ўтган ёки белги
+ *             ҳужжати ҳали йўқ (триггер ҳали ёзмаган — ишонмаймиз):
+ *             клиплар ўқилади, фақат хеши ўзгарган саҳифалар ёзилади;
+ *   skip    — ҳеч нарса ўзгармаган.
+ * @param {{meta: object|null, marker: string|null, statsSig: string,
+ *   nowMs: number, fullEveryMs?: number}} o
+ * @return {{action: string, reason: string}}
+ */
+function decideFeedRun(o) {
+  const meta = o.meta || null;
+  const nowMs = o.nowMs;
+  const fullEveryMs = o.fullEveryMs || FEED_FULL_REBUILD_MS;
+  if (!meta || meta.v !== FEED_META_VERSION) {
+    return {action: 'full', reason: 'no_meta'};
+  }
+  const age = nowMs - (Number(meta.lastFullAtMs) || 0);
+  if (!(age >= 0 && age < fullEveryMs)) {
+    return {action: 'full', reason: 'safety_interval'};
+  }
+  if (o.marker === null || o.marker === undefined) {
+    return {action: 'rebuild', reason: 'no_marker'};
+  }
+  if (o.marker !== meta.marker) return {action: 'rebuild', reason: 'clips_changed'};
+  if (o.statsSig !== meta.statsSig) return {action: 'rebuild', reason: 'stats_changed'};
+  const nb = Number(meta.nextBoundaryMs);
+  if (Number.isFinite(nb) && nb > 0 && nowMs >= nb) {
+    return {action: 'rebuild', reason: 'time_boundary'};
+  }
+  return {action: 'skip', reason: 'unchanged'};
+}
+
+/**
+ * Қайси саҳифалар ёзилади/ўчирилади.
+ * @param {Map<string, string>} next янги калит → хеш.
+ * @param {object|null} prev олдинги ёзилганлари (мета `pages`: калит → хеш).
+ * @param {{force?: boolean, existingKeys?: string[]|null}} [opts]
+ *   `force` — ҳаммаси ёзилади; `existingKeys` — R2'даги мавжуд калитлар.
+ * @return {{write: string[], unchanged: string[], remove: string[]}}
+ */
+function planFeedWrites(next, prev, opts) {
+  const o = opts || {};
+  const p = (prev && typeof prev === 'object') ? prev : {};
+  const write = [];
+  const unchanged = [];
+  for (const [key, hash] of next) {
+    if (o.force || p[key] !== hash) write.push(key);
+    else unchanged.push(key);
+  }
+  // Бутун қуриш бўш бўлса (фаол клип умуман йўқ) — ҳеч нарса ўчирилмайди
+  // (аввалги хулқ: бу ҳолатда R2'га тегилмасди).
+  const remove = [];
+  if (next.size > 0) {
+    const prefix = `feed/${FEED_VERSION}/`;
+    const seen = new Set();
+    for (const key of [...Object.keys(p), ...(o.existingKeys || [])]) {
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (key.startsWith(prefix) && !next.has(key)) remove.push(key);
+    }
+  }
+  return {write, unchanged, remove};
+}
+
 module.exports = {
   FEED_VERSION,
   FEED_PAGE_SIZE,
   FEED_MAX_CLIPS,
   FEED_TABS,
   FEED_FIELDS,
+  FEED_FULL_REBUILD_MS,
+  FEED_META_VERSION,
+  FEED_PUT_CONCURRENCY,
+  FEED_IRRELEVANT_KEYS,
   feedPoolPrefix,
   feedPageKey,
   clipToFeedJson,
@@ -203,4 +429,10 @@ module.exports = {
   isFeedEligible,
   buildFeedPages,
   clipsForFeedTab,
+  feedClipChangeRelevant,
+  feedStatsSignature,
+  feedPageHash,
+  nextFeedBoundaryMs,
+  decideFeedRun,
+  planFeedWrites,
 };

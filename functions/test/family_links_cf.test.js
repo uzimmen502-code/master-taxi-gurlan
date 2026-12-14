@@ -312,6 +312,59 @@ async function main() {
     assert.strictEqual(sentTo(W), 0);
   });
 
+  // 1-тўлқин (эга 2026-12-14): 60 с timeout — эслатмалар энди параллел (≤ 8), вақт бюджети, timeout 300 с.
+  await check('K15 эслатмалар параллел (≤ 8), ҳар бирига 1 хабар; такрор юриш — 0; бюджет тугаса — deferred, эртага юборилади; timeout 300 с', async () => {
+    assert.strictEqual(local.familyInviteRemindersDaily.__endpoint.timeoutSeconds, 300);
+    assert.strictEqual(fl.INVITE_REMINDER_CONCURRENCY, 8);
+    let inflight = 0; let maxInflight = 0; const got = [];
+    const local2 = {};
+    const api2 = fl.attachFamilyLinks(local2, {
+      functions, db, admin, nowMs: () => fakeNow,
+      callerPhone: () => '', canonicalUid: (v) => String(v), requireCallerRoles: async () => ADMIN,
+      notifyUserInApp: async (m) => {
+        inflight++; maxInflight = Math.max(maxInflight, inflight);
+        await new Promise((r) => setTimeout(r, 40));
+        inflight--; got.push(m.userId);
+      },
+    });
+    const D1 = 86400000;
+    const people = Array.from({ length: 20 }, (_, i) => `998916${100000 + i}`);
+    const day0 = Date.UTC(2027, 0, 1, 6);
+    await call('adminUpsertFamilyBonusProgram', { programId: 'relative_link', program: program({ amount: 5000, internalPhones: people }) }, ADMIN);
+    for (const p of people) {
+      await db.doc(`users/${p}`).set({ role: 'user', name: p.slice(-2), districtId: 'gurlan' });
+      await api2.enrollInviteReminder(p, day0);
+    }
+    const r1 = await api2.runInviteReminders(day0 + D1);
+    assert.deepStrictEqual([r1.sent, r1.failed, r1.deferred], [20, 0, 0]);
+    assert.strictEqual(new Set(got).size, 20, 'ҳар бирига битта');
+    assert.ok(maxInflight >= 2 && maxInflight <= 8, `параллеллик ${maxInflight}`);
+    // Ўша куни такрор (retry/иккинчи юриш) — транзакция хабардан ОЛДИН: иккинчи хабар йўқ.
+    const r2 = await api2.runInviteReminders(day0 + D1);
+    assert.strictEqual(r2.sent, 0);
+    assert.strictEqual(got.length, 20);
+    // Бюджет 0 — ҳеч бири бошланмайди, ҳужжатлар ўзгармайди; кейинги юриш (3-кун) юборади.
+    got.length = 0;
+    const r3 = await api2.runInviteReminders(day0 + 3 * D1, 500, { budgetMs: 0 });
+    assert.deepStrictEqual([r3.sent, r3.scanned], [0, 0]);
+    assert.ok(r3.deferred >= 20, `deferred ${r3.deferred}`);
+    assert.strictEqual((await get(`family_invite_reminders/${people[0]}`)).step, 1);
+    maxInflight = 0;
+    const r4 = await api2.runInviteReminders(day0 + 3 * D1, 500, { concurrency: 3 });
+    assert.strictEqual(r4.sent, 20);
+    assert.ok(maxInflight >= 2 && maxInflight <= 3, `параллеллик ${maxInflight}`);
+    // Битта эслатма хатоси (бузуқ ҳужжат id → users сўрови ташлайди) бошқаларини тўхтатмайди.
+    await db.doc('family_invite_reminders/abc').set({ personKey: 'x', step: 0, nextDueDay: '2027-01-01', anchorDay: '2027-01-01' });
+    const r5 = await api2.runInviteReminders(day0 + 5 * D1);
+    assert.deepStrictEqual([r5.sent, r5.failed], [20, 1]);
+    // Иккита юриш БИР ВАҚТДА (retry/устма-уст тик): транзакция хабардан олдин — жами 20, 40 эмас.
+    got.length = 0;
+    const [ra, rb] = await Promise.all([api2.runInviteReminders(day0 + 7 * D1), api2.runInviteReminders(day0 + 7 * D1)]);
+    assert.strictEqual(ra.sent + rb.sent, 20, `${ra.sent}+${rb.sent}`);
+    assert.strictEqual(new Set(got).size, 20);
+    assert.strictEqual(got.length, 20);
+  });
+
   const passed = results.filter(Boolean).length;
   console.log(`\n${passed} passed, ${results.length - passed} failed`);
   process.exit(passed === results.length ? 0 : 1);

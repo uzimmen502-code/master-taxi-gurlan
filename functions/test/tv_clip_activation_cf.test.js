@@ -8,6 +8,7 @@
  * Яратилди active → ёзилади (= createTime); pending → active → ёзилади (= updateTime);
  * retry → иккинчи марта ёзилмайди; эски ҳодиса кейинги фаоллашувни босмайди;
  * ҳозир active эмас → ёзилмайди; active → active (бошқа майдон) → тегилмайди.
+ * 1-тўлқин (2026-12-14): лентага таъсир қилувчи ёзув/ўчириш лента белгисини оширади (T4–T6).
  */
 'use strict';
 const assert = require('assert');
@@ -122,6 +123,40 @@ async function main() {
     const before = await col.doc('t3-none').get();
     await trig(before, after, 't3');
     assert.strictEqual((await ref.get()).data().activatedAt, undefined);
+  });
+
+  // 1-тўлқин (эга 2026-12-14): шу триггер лента builder'и белгисини оширади (`server_config/tv_feed_dirty`).
+  const seq = async () => ((await db.doc('server_config/tv_feed_dirty').get()).data() || {}).seq || 0;
+
+  await check('T4 trigger: faol klip tahriri (sarlavha) -> lenta belgisi +1', async () => {
+    const ref = col.doc('t1');
+    const s0 = await seq();
+    const before = await ref.get();
+    await ref.update({ title: 'yana' });
+    await trig(before, await ref.get(), 't1');
+    assert.strictEqual(await seq(), s0 + 1);
+  });
+
+  await check('T5 trigger: faqat playbackStats / pending klip -> belgi o\'zgarmaydi', async () => {
+    const s0 = await seq();
+    const ref = col.doc('t1');
+    const before = await ref.get();
+    await ref.update({ playbackStats: { views: 3 } });
+    await trig(before, await ref.get(), 't1');
+    const p = col.doc('t3');
+    const pb = await p.get();
+    await p.update({ title: 'pending edit' });
+    await trig(pb, await p.get(), 't3');
+    assert.strictEqual(await seq(), s0);
+  });
+
+  await check('T6 trigger: faol klip o\'chirildi -> belgi +1, ijtimoiy qism ishlamaydi', async () => {
+    const ref = col.doc('t1');
+    const s0 = await seq();
+    const before = await ref.get();
+    await ref.delete();
+    assert.strictEqual(await trig(before, await ref.get(), 't1'), null);
+    assert.strictEqual(await seq(), s0 + 1);
   });
 
   const failed = results.filter((x) => !x).length;

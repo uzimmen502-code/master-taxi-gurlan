@@ -1,0 +1,276 @@
+/**
+ * AVAGram лентаси builder'и (1-тўлқин, эга 2026-12-14) — Firestore Emulator + СОХТА R2.
+ * ҲАҚИҚИЙ `tv_feed_build.js` (`runTvFeedBuild`, `markTvFeedDirty`) ва `tv_feed.js`.
+ *
+ *   firebase emulators:exec --only firestore --project demo-tv-feed-build \
+ *     "node test/tv_feed_build_cf.test.js"
+ *
+ * Текширилади: биринчи юриш — тўлиқ; ўзгаришсиз иккинчи юриш — R2'га 0 ёзув, `tv_clips` ўқилмайди;
+ * клип таҳрири — фақат тегишли саҳифалар; stats дельтаси; 24 соат чегараси; 60 дақ тўлиқ қуриш;
+ * R2 ёзув хатоси — мета янгиланмайди ва кейинги юриш қайта уринади; туман йўқолса — саҳифалари ўчади;
+ * мета ҳужжатида калитлар (`/`, `.`) бутун қайтади.
+ */
+'use strict';
+const assert = require('assert');
+
+process.env.FIRESTORE_EMULATOR_HOST = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:18080';
+process.env.GCLOUD_PROJECT = process.env.GCLOUD_PROJECT || 'demo-tv-feed-build';
+if (!/^demo-/.test(process.env.GCLOUD_PROJECT)) throw new Error('demo-* loyiha kerak');
+
+const admin = require('firebase-admin');
+if (!admin.apps.length) admin.initializeApp({projectId: process.env.GCLOUD_PROJECT});
+const realDb = admin.firestore();
+const build = require('../tv_feed_build');
+const tvFeed = require('../tv_feed');
+
+const H = 3600 * 1000;
+const T0 = Date.UTC(2026, 11, 14, 6);
+const ts = (ms) => admin.firestore.Timestamp.fromMillis(ms);
+
+/** Сохта R2: хотирада объектлар + ҳар амал ёзилади. */
+function fakeR2() {
+  const store = new Map();
+  const ops = {put: [], list: 0, del: []};
+  let failKey = null;
+  return {
+    store, ops,
+    failOn(key) {
+      failKey = key;
+    },
+    async putJson(key, obj) {
+      if (key === failKey) throw new Error('R2 put boom');
+      ops.put.push(key);
+      store.set(key, JSON.parse(JSON.stringify(obj)));
+    },
+    async listKeys(prefix) {
+      ops.list++;
+      return [...store.keys()].filter((k) => k.startsWith(prefix));
+    },
+    async deleteKeys(keys) {
+      for (const k of keys) {
+        ops.del.push(k);
+        store.delete(k);
+      }
+    },
+    reset() {
+      ops.put.length = 0;
+      ops.del.length = 0;
+      ops.list = 0;
+    },
+  };
+}
+
+/** Қайси коллекциялар сўралганини ёзиб борувчи db ўрами. */
+function spyDb() {
+  const calls = [];
+  return {
+    calls,
+    collection: (name) => {
+      calls.push(name);
+      return realDb.collection(name);
+    },
+    getAll: (...refs) => realDb.getAll(...refs),
+  };
+}
+
+const results = [];
+const check = async (name, fn) => {
+  try {
+    await fn();
+    results.push(true);
+    console.log(`PASS - ${name}`);
+  } catch (e) {
+    results.push(false);
+    console.log(`FAIL - ${name} :: ${e.stack || e.message}`);
+  }
+};
+
+async function clearEmulator() {
+  const res = await fetch(`http://${process.env.FIRESTORE_EMULATOR_HOST}/emulator/v1/projects/${process.env.GCLOUD_PROJECT}/databases/(default)/documents`, {method: 'DELETE'});
+  if (!res.ok) throw new Error(`emulator clear: HTTP ${res.status}`);
+}
+
+const clips = realDb.collection('tv_clips');
+const clip = (extra) => ({
+  ownerPhone: '998912000001', status: 'active', category: 'product', title: 't',
+  videoUrl: 'https://v/x.mp4', processingStatus: 'ready', createdAt: ts(T0 - 100 * H), ...extra,
+});
+const deps = {db: realDb, admin};
+const quietLog = () => {};
+
+/** Триггер нима қилса шуни қилади: ёзиш + белги (олдин/кейин маълумот билан). */
+async function writeClip(id, patch, {del = false} = {}) {
+  const ref = clips.doc(id);
+  const beforeSnap = await ref.get();
+  const before = beforeSnap.exists ? beforeSnap.data() : null;
+  if (del) await ref.delete();
+  else if (before) await ref.update(patch);
+  else await ref.set(patch);
+  const afterSnap = await ref.get();
+  return build.markTvFeedDirty(deps, before, afterSnap.exists ? afterSnap.data() : null, id);
+}
+
+async function run(r2, nowMs, extra = {}) {
+  const db = spyDb();
+  const res = await build.runTvFeedBuild({db, admin, out: r2, nowMs, log: quietLog, ...extra});
+  return {res, calls: db.calls};
+}
+
+const meta = async () => (await realDb.doc('server_config/tv_feed_meta').get()).data();
+
+async function main() {
+  await clearEmulator();
+  // Икки туман: g (3 клип: эски товар, реклама, 2 соат олдин фаоллашган хизмат), k (1 клип).
+  await clips.doc('g1').set(clip({districtId: 'g', category: 'product', viewCount: 5}));
+  await clips.doc('g2').set(clip({districtId: 'g', category: 'ad', createdAt: ts(T0 - 50 * H)}));
+  await clips.doc('g3').set(clip({districtId: 'g', category: 'service',
+    createdAt: ts(T0 - 3 * H), activatedAt: ts(T0 - 2 * H)}));
+  await clips.doc('k1').set(clip({districtId: 'k', category: 'news'}));
+  await clips.doc('p1').set(clip({districtId: 'g', status: 'pending'})); // лентада йўқ
+  await clips.doc('sm1').set(clip({districtId: 'g', linkKind: 'sm_offer', productVideo: true})); // админ рухсатисиз — йўқ
+  const r2 = fakeR2();
+  let lastKeys = [];
+
+  await check('B1 birinchi yurish (meta yo‘q) — to‘liq: barcha sahifalar yoziladi, R2 bir marta ro‘yxatlanadi, meta yoziladi', async () => {
+    const {res} = await run(r2, T0);
+    assert.deepStrictEqual([res.result, res.reason], ['rebuilt_full', 'no_meta']);
+    // 2 туман × 3 таб = 6 ҳовуз, ҳар бири 1 саҳифа.
+    assert.deepStrictEqual([res.districts, res.pools, res.pages, res.pagesWritten, r2.ops.list], [2, 6, 6, 6, 1]);
+    const m = await meta();
+    assert.strictEqual(m.v, tvFeed.FEED_META_VERSION);
+    assert.strictEqual(m.marker, null, 'белги ҳали йўқ');
+    lastKeys = Object.keys(m.pages).sort();
+    assert.deepStrictEqual(lastKeys, [...r2.store.keys()].sort(), 'meta калитлари (`/`, `.`) бутун қайтди');
+    assert.ok(lastKeys.includes('feed/v1/g/news/p1.json'));
+    assert.strictEqual(m.nextBoundaryMs, T0 - 2 * H + 24 * H, 'g3 хизматнинг 24 соати');
+    assert.strictEqual(m.lastFullAtMs, T0);
+    const news = r2.store.get('feed/v1/g/news/p1.json');
+    assert.deepStrictEqual(news.clips.map((c) => c.id), ['g3']);
+    // all: янги хизмат (g3) йўқ, SM видео (sm1) ва pending (p1) йўқ; createdAt бўйича.
+    assert.deepStrictEqual(r2.store.get('feed/v1/g/all/p1.json').clips.map((c) => c.id), ['g2', 'g1']);
+    assert.deepStrictEqual(r2.store.get('feed/v1/k/market/p1.json').clips, [], 'бўш ҳовуз — 1 бўш саҳифа (аввалгидек)');
+  });
+
+  await check('B2 belgi hujjati hali yo‘q — klipler o‘qiladi (ishonmaymiz), lekin R2’ga 0 yozuv (xesh bir xil)', async () => {
+    r2.reset();
+    const {res, calls} = await run(r2, T0 + 5 * 60000);
+    assert.deepStrictEqual([res.result, res.reason, res.pagesWritten, res.pagesUnchanged], ['rebuilt', 'no_marker', 0, 6]);
+    assert.ok(calls.includes('tv_clips'));
+    assert.deepStrictEqual([r2.ops.put.length, r2.ops.list, r2.ops.del.length], [0, 0, 0]);
+  });
+
+  await check('B3 tegishli bo‘lmagan yozuv (pending klip, faqat playbackStats) — belgi yozilmaydi', async () => {
+    assert.strictEqual(await writeClip('p1', {title: 'x'}), 'irrelevant');
+    assert.strictEqual(await writeClip('g1', {playbackStats: {views: 9}}), 'irrelevant');
+    assert.strictEqual((await realDb.doc('server_config/tv_feed_dirty').get()).exists, false);
+  });
+
+  await check('B4 sarlavha tahriri → belgi; keyingi yurish faqat o‘sha klip bor sahifalarni yozadi', async () => {
+    assert.strictEqual(await writeClip('g1', {title: 'yangi'}), 'marked');
+    r2.reset();
+    const {res} = await run(r2, T0 + 10 * 60000);
+    assert.deepStrictEqual([res.result, res.reason], ['rebuilt', 'clips_changed']);
+    assert.deepStrictEqual(r2.ops.put, ['feed/v1/g/all/p1.json'], 'g1 фақат g/all да');
+    assert.strictEqual(r2.store.get('feed/v1/g/all/p1.json').clips.find((c) => c.id === 'g1').title, 'yangi');
+    assert.strictEqual((await meta()).lastFullAtMs, T0, 'тўлиқ қуриш вақти ўзгармайди');
+  });
+
+  await check('B5 O‘ZGARISHSIZ ikkinchi yurish — skip: R2’ga 0 yozuv/0 ro‘yxat, tv_clips SO‘RALMAYDI, ~3 read', async () => {
+    r2.reset();
+    const before = await meta();
+    const {res, calls} = await run(r2, T0 + 15 * 60000);
+    assert.deepStrictEqual([res.result, res.reason, res.pagesWritten], ['skipped_unchanged', 'unchanged', 0]);
+    assert.ok(!calls.includes('tv_clips'), `tv_clips o‘qilmasin: ${calls}`);
+    assert.ok(res.readsEstimate <= 3, `reads ${res.readsEstimate}`);
+    assert.deepStrictEqual([r2.ops.put.length, r2.ops.list, r2.ops.del.length], [0, 0, 0]);
+    assert.strictEqual((await meta()).lastBuildAtMs, before.lastBuildAtMs, 'skip — meta yozilmaydi');
+  });
+
+  await check('B6 tv_clip_stats deltasi → stats_changed; lentadagi son jamlangan', async () => {
+    await realDb.doc('tv_clip_stats/g1').set({viewCount: 3});
+    r2.reset();
+    const {res} = await run(r2, T0 + 20 * 60000);
+    assert.deepStrictEqual([res.result, res.reason], ['rebuilt', 'stats_changed']);
+    assert.deepStrictEqual(r2.ops.put, ['feed/v1/g/all/p1.json']);
+    const g1 = r2.store.get('feed/v1/g/all/p1.json').clips.find((c) => c.id === 'g1');
+    assert.deepStrictEqual([g1.viewCount, g1.statsMerged], [8, true]);
+    r2.reset();
+    assert.strictEqual((await run(r2, T0 + 25 * 60000)).res.result, 'skipped_unchanged');
+  });
+
+  await check('B7 24 soat chegarasi — g3 news’dan all’ga o‘tadi (hujjat o‘zgarmagan)', async () => {
+    const b = T0 - 2 * H + 24 * H;
+    // Хавфсизлик тўлиқ қуриши аралашмасин — қисқа интервал эмас, катта интервал.
+    r2.reset();
+    const pre = await run(r2, b - 1, {fullEveryMs: 48 * H});
+    assert.strictEqual(pre.res.result, 'skipped_unchanged');
+    const {res} = await run(r2, b, {fullEveryMs: 48 * H});
+    assert.deepStrictEqual([res.result, res.reason], ['rebuilt', 'time_boundary']);
+    assert.deepStrictEqual(r2.store.get('feed/v1/g/news/p1.json').clips.map((c) => c.id), []);
+    assert.ok(r2.store.get('feed/v1/g/all/p1.json').clips.some((c) => c.id === 'g3'));
+    assert.strictEqual((await meta()).nextBoundaryMs, null);
+  });
+
+  await check('B8 60 daqiqa — xavfsizlik to‘liq qurishi: hamma sahifa qayta yoziladi (builtAtMs yangilanadi)', async () => {
+    const m0 = await meta();
+    r2.reset();
+    // Сукут интервал (60 дақ): охирги тўлиқ қуриш T0 да эди, B7 — 22 соат кейин.
+    assert.ok(m0.lastBuildAtMs - m0.lastFullAtMs >= tvFeed.FEED_FULL_REBUILD_MS);
+    const now = m0.lastBuildAtMs + 1000;
+    const {res} = await run(r2, now);
+    assert.deepStrictEqual([res.result, res.reason, res.pagesWritten, r2.ops.list], ['rebuilt_full', 'safety_interval', 6, 1]);
+    assert.ok([...r2.store.values()].every((p) => p.builtAtMs === now));
+    assert.strictEqual((await meta()).lastFullAtMs, now);
+  });
+
+  await check('B9 R2 yozuv xatosi — meta yangilanmaydi, keyingi yurish qayta urinadi', async () => {
+    const m0 = await meta();
+    await writeClip('k1', {title: 'news2'});
+    r2.failOn('feed/v1/k/all/p1.json');
+    r2.reset();
+    const now = m0.lastFullAtMs + 60000;
+    const a = await run(r2, now);
+    assert.deepStrictEqual([a.res.result, a.res.putFailed], ['partial_failed', 1]);
+    assert.strictEqual((await meta()).lastBuildAtMs, m0.lastBuildAtMs, 'meta тегилмади');
+    r2.failOn(null);
+    r2.reset();
+    const b = await run(r2, now + 60000);
+    assert.deepStrictEqual([b.res.result, b.res.reason], ['rebuilt', 'clips_changed']);
+    assert.ok(r2.ops.put.includes('feed/v1/k/all/p1.json'));
+    r2.reset();
+    assert.strictEqual((await run(r2, now + 120000)).res.result, 'skipped_unchanged');
+  });
+
+  await check('B10 tuman yo‘qoldi (k1 bloklandi) — k sahifalari R2’dan o‘chadi, boshqalar tegilmaydi', async () => {
+    const m0 = await meta();
+    assert.strictEqual(await writeClip('k1', {status: 'blocked'}), 'marked');
+    r2.reset();
+    const {res} = await run(r2, m0.lastBuildAtMs + 60000);
+    assert.deepStrictEqual([res.result, res.pagesRemoved, res.districts], ['rebuilt', 3, 1]);
+    assert.deepStrictEqual(r2.ops.del.sort(), ['feed/v1/k/all/p1.json', 'feed/v1/k/market/p1.json', 'feed/v1/k/news/p1.json']);
+    assert.strictEqual(r2.ops.put.length, 0);
+    assert.ok([...r2.store.keys()].every((k) => k.startsWith('feed/v1/g/')));
+  });
+
+  await check('B11 belgi idempotent emas, lekin zararsiz: ikki marta oshirish — bitta qayta qurish, keyin skip', async () => {
+    const m0 = await meta();
+    await writeClip('g2', {title: 'ad2'});
+    await writeClip('g2', {title: 'ad3'});
+    r2.reset();
+    const a = await run(r2, m0.lastBuildAtMs + 60000);
+    assert.strictEqual(a.res.reason, 'clips_changed');
+    r2.reset();
+    const b = await run(r2, m0.lastBuildAtMs + 120000);
+    assert.strictEqual(b.res.result, 'skipped_unchanged');
+    assert.strictEqual(r2.ops.put.length, 0);
+  });
+
+  const failed = results.filter((r) => !r).length;
+  console.log(`\n${results.length - failed}/${results.length} tv_feed_build CF checks passed.`);
+  process.exit(failed ? 1 : 0);
+}
+
+main().catch((e) => {
+  console.error('FATAL', e);
+  process.exit(1);
+});

@@ -15947,15 +15947,15 @@ async function deleteTvClipMedia(clipId, data) {
 // R2'га қўйиш мантиқлироқ: лента учун Firestore read → 0, кечикиш
 // ~200 мс дан ~50 мс га тушади.
 //
-// Соф қарорлар (ҳовуз, майдонлар, саҳифалаш) `tv_feed.js` да ва
-// алоҳида тестланади (`test/tv_feed.test.js`). Бу ерда фақат I/O.
+// Соф қарорлар (ҳовуз, майдонлар, саҳифалаш, ўзгариш имзоси) `tv_feed.js`
+// да (`test/tv_feed.test.js`), I/O — `tv_feed_build.js`
+// (`test/tv_feed_build_cf.test.js`). Клиент: `tv_feed_cdn.dart` (6 соатдан
+// эски саҳифани ташлайди → Firestore'га қайтади).
 //
-// КЛИЕНТ ҲАЛИ БУНИ ЎҚИМАЙДИ — у кейинги илова релизида уланади. Шу
-// сабабли бу функция ҳозир ҳеч нарсани бузмайди: фақат ёзади.
-//
-// ЧЕГАРА: ҳар юришда барча фаол клиплар бир марта ўқилади (ҳозир 228).
-// Каталог ~2000 дан ошса, бу ўқишлар тежамдан ошиб кетади — ўшанда
-// фақат ўзгарган ҳовузларни қайта қуриш керак бўлади.
+// 1-тўлқин (эга 2026-12-14): аввал ҳар юришда барча фаол клиплар (~230)
+// ўқилиб, 33 саҳифа қайта ёзиларди (кунига ≈66.5k read). Энди арзон имзо
+// (белги + мета + `tv_clip_stats`) ўзгармаган бўлса юриш чиқади; қайта
+// қурилса фақат ўзгарган саҳифалар ёзилади; ҳар 60 дақиқада тўлиқ қуриш.
 const TV_FEED_SECRETS = ['R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY'];
 
 exports.buildTvFeedJson = fnCaps.schedule(functions
@@ -15966,7 +15966,6 @@ exports.buildTvFeedJson = fnCaps.schedule(functions
   }))
   .pubsub, 'every 5 minutes')
   .onRun(async () => {
-    const tvFeed = require('./tv_feed');
     const bucketName = 'master-taxi-gurlan.firebasestorage.app';
 
     let out;
@@ -15978,69 +15977,9 @@ exports.buildTvFeedJson = fnCaps.schedule(functions
       return null;
     }
 
-    const snap = await db.collection('tv_clips')
-        .where('status', '==', 'active').get();
-    // K1 (эга 2026-12-07): кўриш/лайк/изоҳ энди `tv_clip_stats`да (клип ҳужжати ҳар кўришда
-    // 5 триггерни уйғотмасин). Лентадаги сон = клип + ҳали йиғилмаган дельта. Коллекция кичик
-    // (`reconcileTvProfileViews` ҳар кун йиғади) — бир сўров, фақат мавжуд ҳужжатлар ўқилади.
-    const tvClipStats = require('./tv_clip_stats');
-    const statsById = await tvClipStats.readTvClipStatsMap(db);
-
-    // Туман бўйича гуруҳлаш. Клиплар кам (юзлаб), шунинг учун хотирада.
-    const byDistrict = new Map();
-    snap.forEach((doc) => {
-      const raw = doc.data() || {};
-      // SM taklifi videosi — admin lentaga ruxsat bermaguncha yo'q (ega 2026-12-08, tv_feed.isFeedEligible).
-      if (!tvFeed.isFeedEligible(raw)) return;
-      const district = String(raw.districtId || '').trim();
-      if (!district) return;
-      const d = tvClipStats.withMergedCounts(raw, statsById.get(doc.id));
-      if (!byDistrict.has(district)) byDistrict.set(district, []);
-      byDistrict.get(district).push({id: doc.id, data: d});
-    });
-
-    const builtAtMs = Date.now();
-    let pools = 0;
-    let written = 0;
-    let removed = 0;
-
-    for (const [districtId, items] of byDistrict) {
-      for (const tab of Object.keys(tvFeed.FEED_TABS)) {
-        // Эга 2026-11-19: янги (24 соат, `activatedAt`) товар/хизмат —
-        // фақат `news` ҳовузида; `all`да йўқ; `market` — фақат пуллик `ad` (эга 2026-11-19).
-        const picked = tvFeed.clipsForFeedTab(items, tab, builtAtMs);
-
-        const pages = tvFeed.buildFeedPages(picked, {
-          districtId, tab, builtAtMs,
-        });
-        const keys = new Set();
-        for (const page of pages) {
-          const key = tvFeed.feedPageKey(districtId, tab, page.page);
-          keys.add(key);
-          await out.putJson(key, page);
-          written++;
-        }
-        pools++;
-
-        // Ҳовуз қисқарган бўлса эски саҳифалар осилиб қолмасин.
-        try {
-          const existing = await out.listKeys(
-              `${tvFeed.feedPoolPrefix(districtId, tab)}/`);
-          const stale = existing.filter((k) => !keys.has(k));
-          if (stale.length > 0) {
-            await out.deleteKeys(stale);
-            removed += stale.length;
-          }
-        } catch (e) {
-          console.error('buildTvFeedJson tozalash:', districtId, tab,
-              e.message || e);
-        }
-      }
-    }
-
-    console.log(
-        `buildTvFeedJson: ${snap.size} faol klip, ${byDistrict.size} tuman, ` +
-        `${pools} hovuz, ${written} sahifa yozildi, ${removed} eski o'chdi`);
+    // K1 (эга 2026-12-07): кўриш/лайк/изоҳ `tv_clip_stats`да — лентадаги сон = клип + ҳали
+    // йиғилмаган дельта (`tv_feed_build.js` ичида, аввалгидек).
+    await require('./tv_feed_build').runTvFeedBuild({db, admin, out});
     return null;
   });
 

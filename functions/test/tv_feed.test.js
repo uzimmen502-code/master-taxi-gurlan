@@ -18,6 +18,14 @@ const {
   isFeedEligible,
   buildFeedPages,
   clipsForFeedTab,
+  FEED_FULL_REBUILD_MS,
+  FEED_META_VERSION,
+  feedClipChangeRelevant,
+  feedStatsSignature,
+  feedPageHash,
+  nextFeedBoundaryMs,
+  decideFeedRun,
+  planFeedWrites,
 } = require('../tv_feed');
 
 const results = [];
@@ -175,6 +183,159 @@ function testNewsWindowPools() {
       JSON.stringify(ids('market')) === '["ad"]');
 }
 
+// ── 1-тўлқин (эга 2026-12-14): ўзгариш имзоси, саҳифа хеши, вақт чегараси ──
+// Timestamp ўрнига ўхшаш объект (Firestore Timestamp ҳам `_seconds/_nanoseconds`
+// сифатида сериализация бўлади; `toMillis` — tv_news_window учун).
+function fakeTs(ms) {
+  return {_seconds: Math.floor(ms / 1000), _nanoseconds: (ms % 1000) * 1e6,
+    toMillis: () => ms};
+}
+
+function testPageHash() {
+  const page = (clips, builtAtMs) => buildFeedPages(clips,
+      {districtId: 'g', tab: 'all', builtAtMs})[0];
+  const c = [{id: 'a', title: 't', videoVariants: {h720: 'x', h360: 'y'}}];
+  check('hash: builtAtMs hisobga olinmaydi',
+      feedPageHash(page(c, 1)) === feedPageHash(page(c, 999)));
+  check('hash: map kalit tartibi ahamiyatsiz',
+      feedPageHash(page(c, 1)) === feedPageHash(page(
+          [{id: 'a', title: 't', videoVariants: {h360: 'y', h720: 'x'}}], 1)));
+  check('hash: sarlavha o‘zgarsa — boshqa',
+      feedPageHash(page(c, 1)) !== feedPageHash(page(
+          [{...c[0], title: 't2'}], 1)));
+  check('hash: ko‘rish soni o‘zgarsa — boshqa',
+      feedPageHash(page([{id: 'a', viewCount: 1}], 1)) !==
+      feedPageHash(page([{id: 'a', viewCount: 2}], 1)));
+  check('hash: tartib o‘zgarsa — boshqa',
+      feedPageHash(page([{id: 'a'}, {id: 'b'}], 1)) !==
+      feedPageHash(page([{id: 'b'}, {id: 'a'}], 1)));
+}
+
+function testStatsSignature() {
+  const m = (entries) => new Map(entries);
+  const a = feedStatsSignature(m([['x', {viewCount: 1}], ['y', {likeCount: -1}]]));
+  check('stats imzo: tartibga bog‘liq emas',
+      a === feedStatsSignature(m([['y', {likeCount: -1}], ['x', {viewCount: 1}]])));
+  check('stats imzo: son o‘zgarsa — boshqa',
+      a !== feedStatsSignature(m([['x', {viewCount: 2}], ['y', {likeCount: -1}]])));
+  check('stats imzo: yangi hujjat — boshqa',
+      a !== feedStatsSignature(m([['x', {viewCount: 1}], ['y', {likeCount: -1}],
+        ['z', {}]])));
+  check('stats imzo: bo‘sh / null bir xil',
+      feedStatsSignature(new Map()) === feedStatsSignature(null));
+}
+
+function testChangeRelevant() {
+  const base = {status: 'active', title: 't', createdAt: fakeTs(5),
+    playbackStats: {views: 1}, socialPost: {status: 'running'}};
+  check('relevant: ikkalasi ham faol emas — yo‘q',
+      !feedClipChangeRelevant({status: 'pending', title: 'a'},
+          {status: 'pending', title: 'b'}) &&
+      !feedClipChangeRelevant(null, {status: 'pending'}) &&
+      !feedClipChangeRelevant({status: 'blocked'}, null));
+  check('relevant: faol yaratildi / o‘chirildi / chiqdi / kirdi — ha',
+      feedClipChangeRelevant(null, base) &&
+      feedClipChangeRelevant(base, null) &&
+      feedClipChangeRelevant(base, {...base, status: 'pending'}) &&
+      feedClipChangeRelevant({...base, status: 'pending'}, base));
+  check('relevant: faqat playbackStats/socialPost — yo‘q',
+      !feedClipChangeRelevant(base, {...base, playbackStats: {views: 2}}) &&
+      !feedClipChangeRelevant(base, {...base, socialPost: {status: 'posted'},
+        socialPostedAt: fakeTs(9)}));
+  check('relevant: sarlavha / viewCount / hlsUrl / feedApproval — ha',
+      feedClipChangeRelevant(base, {...base, title: 'u'}) &&
+      feedClipChangeRelevant(base, {...base, viewCount: 3}) &&
+      feedClipChangeRelevant(base, {...base, hlsUrl: 'h'}) &&
+      feedClipChangeRelevant(base, {...base, feedApproval: 'approved'}));
+  check('relevant: noma’lum yangi maydon — ha (xavfsiz tomon)',
+      feedClipChangeRelevant(base, {...base, someNewField: 1}));
+  check('relevant: teng Timestamp (boshqa obyekt) — yo‘q',
+      !feedClipChangeRelevant(base, {...base, createdAt: fakeTs(5)}));
+  check('relevant: Timestamp qiymati o‘zgardi (activatedAt) — ha',
+      feedClipChangeRelevant({...base, activatedAt: fakeTs(5)},
+          {...base, activatedAt: fakeTs(6)}));
+}
+
+function testBoundary() {
+  const H = 3600 * 1000;
+  const now = 1800000000000;
+  const it = (id, data) => ({id, data: {status: 'active', ...data}});
+  const items = [
+    it('p', {category: 'product', activatedAt: fakeTs(now - 2 * H)}),
+    it('s', {category: 'service', activatedAt: fakeTs(now - 20 * H)}),
+    it('old', {category: 'product', activatedAt: fakeTs(now - 30 * H)}),
+    it('news', {category: 'news', activatedAt: fakeTs(now - H)}),
+    it('ad', {category: 'ad', activatedAt: fakeTs(now - H)}),
+    it('legacy', {category: 'product'}),
+  ];
+  check('chegara: eng yaqin yangi tovar/xizmat 24 soati (s: +4 soat)',
+      nextFeedBoundaryMs(items, now) === now - 20 * H + 24 * H);
+  check('chegara: yangi tovar yo‘q — null',
+      nextFeedBoundaryMs(items.slice(2), now) === null &&
+      nextFeedBoundaryMs([], now) === null);
+  // Чегарада клип ҳақиқатан табини алмаштиради (ҳовуз ўзгаради).
+  const b = nextFeedBoundaryMs(items, now);
+  const inNews = (t) => clipsForFeedTab([items[1]], 'news', t).length === 1;
+  check('chegara: 1 ms oldin news’da, chegarada — endi yo‘q',
+      inNews(b - 1) && !inNews(b));
+}
+
+function testDecide() {
+  const now = 1800000000000;
+  const meta = {v: FEED_META_VERSION, marker: '3|100', statsSig: 'S',
+    lastFullAtMs: now - 1000, nextBoundaryMs: now + 5000};
+  const d = (o) => decideFeedRun({meta, marker: '3|100', statsSig: 'S',
+    nowMs: now, ...o});
+  check('qaror: meta yo‘q — full', d({meta: null}).action === 'full');
+  check('qaror: eski versiya — full',
+      d({meta: {...meta, v: 0}}).action === 'full');
+  check('qaror: hech narsa o‘zgarmagan — skip',
+      d({}).action === 'skip' && d({}).reason === 'unchanged');
+  check('qaror: belgi o‘zgardi — rebuild (clips_changed)',
+      d({marker: '4|200'}).reason === 'clips_changed');
+  check('qaror: belgi hujjati yo‘q — rebuild (ishonmaymiz)',
+      d({marker: null}).action === 'rebuild' &&
+      d({marker: null}).reason === 'no_marker');
+  check('qaror: stats o‘zgardi — rebuild',
+      d({statsSig: 'T'}).reason === 'stats_changed');
+  check('qaror: vaqt chegarasi — 1 ms oldin skip, chegarada rebuild',
+      d({nowMs: now + 4999}).action === 'skip' &&
+      d({nowMs: now + 5000}).reason === 'time_boundary');
+  const full0 = {...meta, lastFullAtMs: now - FEED_FULL_REBUILD_MS};
+  check('qaror: 60 daqiqa — full (safety), 1 ms kam — full emas',
+      d({meta: full0}).reason === 'safety_interval' &&
+      d({meta: {...full0, lastFullAtMs: full0.lastFullAtMs + 1},
+        nowMs: now}).action !== 'full');
+  check('qaror: lastFullAtMs kelajakda (buzuq) — full',
+      d({meta: {...meta, lastFullAtMs: now + 60000}}).action === 'full');
+}
+
+function testPlan() {
+  const next = new Map([['feed/v1/g/all/p1.json', 'h1'],
+    ['feed/v1/g/all/p2.json', 'h2']]);
+  const prev = {'feed/v1/g/all/p1.json': 'h1', 'feed/v1/g/all/p2.json': 'old',
+    'feed/v1/g/all/p3.json': 'h3', 'feed/v1/x/news/p1.json': 'hx'};
+  const p = planFeedWrites(next, prev);
+  check('reja: o‘zgarmagan yozilmaydi, o‘zgargan yoziladi',
+      JSON.stringify(p.write) === '["feed/v1/g/all/p2.json"]' &&
+      JSON.stringify(p.unchanged) === '["feed/v1/g/all/p1.json"]');
+  check('reja: hovuz qisqardi / tuman yo‘qoldi — o‘chiriladi',
+      JSON.stringify(p.remove.sort()) ===
+      '["feed/v1/g/all/p3.json","feed/v1/x/news/p1.json"]');
+  const f = planFeedWrites(next, prev, {force: true,
+    existingKeys: ['feed/v1/g/all/p1.json', 'feed/v1/z/all/p1.json',
+      'feed/v1/x/news/p1.json', 'other/a.json']});
+  check('reja: force — hammasi yoziladi; R2 ro‘yxatidagi eskisi ham o‘chadi; boshqa prefiks tegilmaydi',
+      f.write.length === 2 && f.unchanged.length === 0 &&
+      JSON.stringify(f.remove.sort()) === '["feed/v1/g/all/p3.json",' +
+        '"feed/v1/x/news/p1.json","feed/v1/z/all/p1.json"]');
+  check('reja: bo‘sh qurish — hech narsa o‘chmaydi',
+      planFeedWrites(new Map(), prev, {existingKeys: ['feed/v1/g/all/p1.json']})
+          .remove.length === 0);
+  check('reja: meta yo‘q — hammasi yoziladi',
+      planFeedWrites(next, null).write.length === 2);
+}
+
 function main() {
   testKeys();
   testTabs();
@@ -182,6 +343,12 @@ function main() {
   testLean();
   testPages();
   testNewsWindowPools();
+  testPageHash();
+  testStatsSignature();
+  testChangeRelevant();
+  testBoundary();
+  testDecide();
+  testPlan();
   const failed = results.filter((r) => !r.pass);
   console.log(`\n${results.length - failed.length}/${results.length} passed`);
   process.exit(failed.length ? 1 : 0);

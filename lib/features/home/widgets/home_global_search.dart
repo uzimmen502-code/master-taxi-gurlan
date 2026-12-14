@@ -123,8 +123,20 @@ class _HomeGlobalSearchBarState extends State<HomeGlobalSearchBar> {
 
   Timer? _debounce;
   bool _loading = false;
+
+  /// Тартиб (эга 2026-12-15 «ҳа»): Супермаркет гуруҳлари ТЕПАДА, кейин индекс ёзувлари ва видео (ўзаро тартиби
+  /// аввалгидек).
   List<HomeSearchHit> _results = const [];
   String _query = '';
+
+  /// Кечикиб келиб тепага киритилган Супермаркет гуруҳлари (гуруҳ ID) — шу қаторлар баландлиги 0 дан очилиб киради
+  /// ([_ExpandIn]): остидаги натижалар сакрамай, силлиқ пастга сурилади.
+  Set<String> _lateSmIds = const {};
+
+  /// Фойдаланувчи рўйхатни пастга сурган пайтда келган Супермаркет гуруҳлари: ўқиётган қатори остидан
+  /// қочиб кетмасин — у рўйхат тепасига қайтганда киритилади ([_onListScroll]).
+  List<HomeSearchHit>? _pendingSm;
+  final _listCtrl = ScrollController();
 
   /// P0.3 — қурилмадаги intent натижаси.
   IntentRouter? _intentRouter;
@@ -139,6 +151,7 @@ class _HomeGlobalSearchBarState extends State<HomeGlobalSearchBar> {
     // қидирув майдонига тегинганда олдиндан юкланади (ёзиб бўлгунча тайёр), кейин илова бўйича кешда
     // ([SearchIndexRepository.cacheTtl]).
     _focus.addListener(_warmOnFocus);
+    _listCtrl.addListener(_onListScroll);
     _loadIntentRouter();
   }
 
@@ -176,6 +189,7 @@ class _HomeGlobalSearchBarState extends State<HomeGlobalSearchBar> {
     _ctrl.dispose();
     _focus.removeListener(_warmOnFocus);
     _focus.dispose();
+    _listCtrl.dispose();
     super.dispose();
   }
 
@@ -208,6 +222,8 @@ class _HomeGlobalSearchBarState extends State<HomeGlobalSearchBar> {
       setState(() {
         _query = q;
         _results = const [];
+        _lateSmIds = const {};
+        _pendingSm = null;
         _intent = null;
         _loading = false;
       });
@@ -230,15 +246,22 @@ class _HomeGlobalSearchBarState extends State<HomeGlobalSearchBar> {
     _syncPanel();
     try {
       // Манбалар мустақил ([HomeSearchEngine.search]) — бири йиқилса бошқалари барибир чиқади. Ҳовузлар кешда
-      // бўлса тармоқ йўқ; тартиб аввалгидек: индекс, видео, охирида Супермаркет гуруҳлари.
+      // бўлса тармоқ йўқ. Тартиб (эга 2026-12-15 «ҳа»): Супермаркет гуруҳлари ТЕПАДА, кейин индекс ва видео.
       final r = await _engine.search(q, districtId: GeoContext.active.districtId, supermarket: _withSupermarket);
       if (!mounted || _ctrl.text.trim() != q) return;
+      final sm = r.supermarket.map(HomeSearchHit.supermarket).toList();
+      if (afterSupermarket) {
+        _onLateSupermarket(sm);
+        return;
+      }
       setState(() {
         _results = [
+          ...sm,
           ...r.entries.map(HomeSearchHit.entry),
           ...r.clips.map(HomeSearchHit.video),
-          ...r.supermarket.map(HomeSearchHit.supermarket),
         ];
+        _lateSmIds = const {};
+        _pendingSm = null;
         _loading = false;
       });
       // Супермаркет каталоги ҳали юкланмоқда — тайёр бўлгач шу сўров бир марта қайта ҳисобланади (тармоқсиз).
@@ -248,7 +271,8 @@ class _HomeGlobalSearchBarState extends State<HomeGlobalSearchBar> {
         }));
       }
     } catch (_) {
-      if (!mounted) return;
+      // Кечиккан Супермаркет қайта ҳисоби йиқилса — кўрсатилган натижалар ўчирилмайди.
+      if (!mounted || afterSupermarket) return;
       setState(() {
         _results = const [];
         _loading = false;
@@ -256,11 +280,41 @@ class _HomeGlobalSearchBarState extends State<HomeGlobalSearchBar> {
     }
   }
 
+  /// Супермаркет каталоги бошқа натижалардан КЕЙИН тайёр бўлди (эга 2026-12-15 «ҳа»): гуруҳлар рўйхат тепасига
+  /// киритилади, қолган натижалар ўзгармайди. Рўйхат тепада бўлса — дарҳол (очилиб киради); пастга сурилган бўлса —
+  /// у тепага қайтганда ([_onListScroll]).
+  void _onLateSupermarket(List<HomeSearchHit> sm) {
+    if (sm.isEmpty || _results.any((h) => h.sm != null)) return;
+    final atTop = !_listCtrl.hasClients || _listCtrl.offset <= 0;
+    if (atTop) {
+      _insertLateSupermarket(sm);
+    } else {
+      _pendingSm = sm;
+    }
+  }
+
+  void _insertLateSupermarket(List<HomeSearchHit> sm) {
+    setState(() {
+      // Бошқа натижа бўлмаса («топилмади» матни ўрнига) — оддий алмашув, очилиш анимациясисиз.
+      _lateSmIds = _results.isEmpty ? const {} : {for (final h in sm) h.sm!.group.id};
+      _results = [...sm, ..._results];
+      _pendingSm = null;
+    });
+  }
+
+  void _onListScroll() {
+    final pending = _pendingSm;
+    if (pending == null || !_listCtrl.hasClients || _listCtrl.offset > 0) return;
+    _insertLateSupermarket(pending);
+  }
+
   void _clear() {
     _ctrl.clear();
     setState(() {
       _query = '';
       _results = const [];
+      _lateSmIds = const {};
+      _pendingSm = null;
       _intent = null;
       _loading = false;
     });
@@ -394,6 +448,7 @@ class _HomeGlobalSearchBarState extends State<HomeGlobalSearchBar> {
                     // «мавжуд натижаларни кўрсатиш»), охирида камтарона
                     // «Моси топилмадими?» таклифи.
                     : ListView.separated(
+                        controller: _listCtrl,
                         shrinkWrap: true,
                         padding: EdgeInsets.zero,
                         itemCount: _results.length + (_intent != null ? 1 : 0),
@@ -411,10 +466,20 @@ class _HomeGlobalSearchBarState extends State<HomeGlobalSearchBar> {
                               ),
                             );
                           }
-                          return _ResultRow(
-                            hit: _results[i],
-                            onTap: () => _open(_results[i]),
+                          final hit = _results[i];
+                          final row = _ResultRow(
+                            hit: hit,
+                            onTap: () => _open(hit),
                           );
+                          final smId = hit.sm?.group.id;
+                          return smId != null && _lateSmIds.contains(smId)
+                              ? _ExpandIn(
+                                  key: ValueKey('home_search_late_sm_$smId'),
+                                  // Қайта қуришсиз (кўриниш ўзгармайди): кейинги қурилишда оддий қатор.
+                                  onDone: () => _lateSmIds = {..._lateSmIds}..remove(smId),
+                                  child: row,
+                                )
+                              : row;
                         },
                       ),
           ),
@@ -422,6 +487,54 @@ class _HomeGlobalSearchBarState extends State<HomeGlobalSearchBar> {
       ],
     );
   }
+}
+
+/// Кечикиб келган Супермаркет қатори (эга 2026-12-15 «ҳа»): баландлиги 0 дан очилиб, хиралиги кетиб киради — остидаги
+/// натижалар бир кадрда сакрамай, силлиқ пастга сурилади. Тизимда анимациялар ўчирилган бўлса — дарҳол.
+class _ExpandIn extends StatefulWidget {
+  const _ExpandIn({super.key, required this.child, required this.onDone});
+
+  static const duration = Duration(milliseconds: 260);
+
+  final Widget child;
+
+  /// Бир марта очилди: рўйхат уни айлантириб қайта қурганда (пастга суриб, қайтганда) қайта очилмасин.
+  final VoidCallback onDone;
+
+  @override
+  State<_ExpandIn> createState() => _ExpandInState();
+}
+
+class _ExpandInState extends State<_ExpandIn> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: _ExpandIn.duration);
+  late final Animation<double> _a = CurvedAnimation(parent: _c, curve: Curves.easeOutCubic);
+  bool _started = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    _started = true;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _c.value = 1;
+      widget.onDone();
+    } else {
+      _c.forward().whenCompleteOrCancel(widget.onDone);
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SizeTransition(
+        sizeFactor: _a,
+        axisAlignment: -1,
+        child: FadeTransition(opacity: _a, child: widget.child),
+      );
 }
 
 class _ResultRow extends StatelessWidget {

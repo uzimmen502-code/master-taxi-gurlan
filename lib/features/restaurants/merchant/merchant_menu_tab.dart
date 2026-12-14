@@ -1,12 +1,15 @@
 // Ресторан панели — «Меню» (§12.8): категориялар, таомлар, «Бор/Йўқ»,
 // «Бугунгача тугади», расм. Ёзиш — тўғридан-тўғри Firestore (rules whitelist).
 
+import 'dart:async';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/utils/idempotent_create.dart';
 import '../../home/widgets/ava_section.dart';
 import '../data/restaurants_repository.dart';
 import '../domain/menu_category_choice.dart';
@@ -59,13 +62,19 @@ class _MerchantMenuTabState extends State<MerchantMenuTab> {
   late final Stream<List<MenuCategory>> _cats = widget.repository.watchCategories(_rid);
   late final Stream<List<MenuItem>> _items = widget.repository.watchMenu(_rid);
 
+  /// Янги категория ID'лари — номга боғлаб бир марта (эга 2026-12-15 «розиман»): тармоқ узилиб қайта уринилса
+  /// иккинчи категория яратилмайди ([RestaurantsRepository.upsertCategory] `newId`).
+  final _newCategoryIds = NewCategoryIds(newFirestoreAutoId);
+
   Future<void> _guard(Future<void> Function() fn) async {
     try {
       await fn();
     } catch (e) {
       if (!mounted) return;
+      // Таймаут (категория яратиш) — «Сервер жавоб бермади…» (`err_timeout`, уч тилда).
+      final msg = e is TimeoutException ? context.tr('err_timeout') : restaurantsErrorText(context, e);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(restaurantsErrorText(context, e)), backgroundColor: Colors.red.shade700),
+        SnackBar(content: Text(msg), backgroundColor: Colors.red.shade700),
       );
     }
   }
@@ -85,7 +94,14 @@ class _MerchantMenuTabState extends State<MerchantMenuTab> {
       setState(() => _selectedCategory = same.id);
       return;
     }
-    await _guard(() => widget.repository.upsertCategory(_rid, id: existing?.id, name: name, sort: existing?.sort ?? cats.length));
+    if (existing != null) {
+      await _guard(() => widget.repository.upsertCategory(_rid, id: existing.id, name: name, sort: existing.sort));
+      return;
+    }
+    await _guard(() => _newCategoryIds.create(
+          name,
+          (newId) => widget.repository.upsertCategory(_rid, newId: newId, name: name, sort: cats.length),
+        ));
   }
 
   bool _starterBusy = false;
@@ -104,7 +120,8 @@ class _MerchantMenuTabState extends State<MerchantMenuTab> {
       await _guard(() async {
         var sort = cats.length;
         for (final n in names) {
-          await widget.repository.upsertCategory(_rid, name: n, sort: sort++);
+          final s = sort++;
+          await _newCategoryIds.create(n, (newId) => widget.repository.upsertCategory(_rid, newId: newId, name: n, sort: s));
         }
       });
     } finally {

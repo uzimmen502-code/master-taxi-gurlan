@@ -171,6 +171,10 @@ class _MenuItemFormScreenState extends State<MenuItemFormScreen> {
   /// босилса ҳам ўша ID — иккинчи таом яратилмайди ([RestaurantsRepository.upsertMenuItem] `newId`).
   late final String _newItemId = newFirestoreAutoId();
 
+  /// Янги категория ID'лари — номга боғлаб бир марта (эга 2026-12-15 «розиман»): қайта уринишда иккинчи бўлим
+  /// яратилмайди ([RestaurantsRepository.upsertCategory] `newId`).
+  final _newCategoryIds = NewCategoryIds(newFirestoreAutoId);
+
   /// Расм танлангач орқа фонда юкланади (B); ёзувга юборилмагани форма ёпилганда ўчирилади.
   late final PhotoUploadQueue _uploads = PhotoUploadQueue(
     upload: (path) => _storage.uploadImage(restaurantId: widget.restaurantId, image: XFile(path), kind: 'item'),
@@ -231,7 +235,10 @@ class _MenuItemFormScreenState extends State<MenuItemFormScreen> {
     }
     try {
       final sort = _cats.length;
-      final id = await widget.repository.upsertCategory(widget.restaurantId, name: name, sort: sort);
+      final id = await _newCategoryIds.create(
+        name,
+        (newId) => widget.repository.upsertCategory(widget.restaurantId, newId: newId, name: name, sort: sort),
+      );
       if (!mounted) return;
       setState(() {
         _cats.add(MenuCategory(id: id, name: name, sort: sort));
@@ -239,8 +246,10 @@ class _MenuItemFormScreenState extends State<MenuItemFormScreen> {
       });
     } catch (e) {
       if (!mounted) return;
+      // Таймаут — «Сервер жавоб бермади…» (`err_timeout`, уч тилда), таом сақлашдаги каби.
+      final msg = e is TimeoutException ? context.tr('err_timeout') : restaurantsErrorText(context, e);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(restaurantsErrorText(context, e)), backgroundColor: Colors.red.shade700),
+        SnackBar(content: Text(msg), backgroundColor: Colors.red.shade700),
       );
     }
   }
@@ -258,7 +267,10 @@ class _MenuItemFormScreenState extends State<MenuItemFormScreen> {
       return same.id;
     }
     final sort = _cats.length;
-    final id = await widget.repository.upsertCategory(widget.restaurantId, name: name, sort: sort);
+    final id = await _newCategoryIds.create(
+      name,
+      (newId) => widget.repository.upsertCategory(widget.restaurantId, newId: newId, name: name, sort: sort),
+    );
     _cats.add(MenuCategory(id: id, name: name, sort: sort));
     _categoryId = id; // кейинги сақлашда такрор яратилмасин
     return id;

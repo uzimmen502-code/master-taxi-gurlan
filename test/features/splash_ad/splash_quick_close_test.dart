@@ -247,12 +247,19 @@ void main() {
       ]) {
         expect(mainBody.contains(blocked), isFalse, reason: blocked);
       }
-      expect(mainBody.contains('await GeoContext.loadLocal();'), isTrue);
+      // Эга 2026-12-15 (тезлик аудити, 2-тўлқин): иккала маҳаллий кеш параллел кутилади, Stage A улардан кейин.
+      expect(mainBody.contains('await Future.wait<void>([ServiceConfigHolder.loadCacheOnly(), GeoContext.loadLocal()]);'),
+          isTrue);
+      expect(mainBody.indexOf('GeoContext.loadLocal()'), lessThan(mainBody.indexOf('_bootstrap(prefs)')));
       expect(mainBody.contains('SplashAdCache.instance'), isTrue);
       expect(mainBody.contains('AppLaunchSplash.warmUpImage('), isTrue);
       expect(mainBody.contains('.timeout(AppLaunchSplash.warmUpBudget'), isTrue);
-      // Stage A (Firebase) расм декодлашидан ОЛДИН бошланади — параллел.
+      // Stage A (Firebase) splash кешини ўқишдан ва расм декодлашидан ОЛДИН бошланади — параллел.
+      expect(mainBody.indexOf('_bootstrap(prefs)'), lessThan(mainBody.indexOf('SplashAdCache.instance')));
       expect(mainBody.indexOf('_bootstrap(prefs)'), lessThan(mainBody.indexOf('AppLaunchSplash.warmUpImage(')));
+      // Тил файли — фон isolate'да, кутилмайди, MaterialApp'дан олдин бошланади.
+      expect(mainBody.contains('AppLocalizations.preload(initialLocale);'), isTrue);
+      expect(mainBody.contains('await AppLocalizations'), isFalse);
     });
 
     test('native launch экран (Android) — Flutter splash билан бир ранг (оқ/қора «тирқиш» йўқ)', () {

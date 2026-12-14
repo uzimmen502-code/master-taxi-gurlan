@@ -1,8 +1,6 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
+import '../../l10n/app_localizations.dart';
 import '../../utils/locale_utils.dart';
 
 /// Repository va push matnlari uchun kontekstsiz tarjima.
@@ -31,18 +29,7 @@ class OfflineL10n {
     if (_strings != null && _cachedLocale == locale) return;
     _cachedLocale = locale;
 
-    final langCode = switch (locale.languageCode) {
-      'ru' => 'ru',
-      'uz' => locale.scriptCode == 'Latn' ? 'uz_Latn' : 'uz_Cyrl',
-      _ => 'uz_Cyrl',
-    };
-
-    try {
-      final raw = await rootBundle.loadString('assets/lang/$langCode.json');
-      final map = json.decode(raw) as Map<String, dynamic>;
-      _strings = map.map((k, v) => MapEntry(k, v.toString()));
-    } catch (_) {
-      _strings = const {};
-    }
+    // Илова матнлари билан БИТТА карта (тезлик аудити 2026-12-14, эга 2026-12-15): файл қайта декод қилинмайди.
+    _strings = await AppLocalizations.strings(LocaleUtils.contentLangCode(locale)) ?? const {};
   }
 }

@@ -386,6 +386,22 @@ void main() {
       expect(find.text('sm_cheapest_badge'), findsNothing);
     });
 
+    testWidgets('энг арзон нарх икки вилоятда тенг — «энг арзон» белгиси йўқ (Супермаркетдаги қоида билан бир хил)',
+        (tester) async {
+      // Review tie-cheapest-badge: аввал тенгликда белги id бўйича биринчисига берилиб, «дешевле всех» ёлғон чиқарди.
+      final g = SmPriceIndex(id: 'onion', day: _today, rows: [
+        _row('onion', 3200, r: 'samarkand', n: 5),
+        _row('onion', 3200, r: 'xorazm', n: 3),
+        _row('onion', 3500, r: 'tashkent', n: 4),
+      ]);
+      await _pumpTools(tester, api: _FakeApi(group: g), groupId: 'onion');
+      await tester.tap(_k('ava_price_regions_chip'));
+      await tester.pumpAndSettle();
+      expect(_k('ava_price_region_samarkand'), findsOneWidget);
+      expect(_k('ava_price_region_xorazm'), findsOneWidget);
+      expect(find.text('sm_cheapest_badge'), findsNothing, reason: 'тенг — белги йўқ (smCheapestComparableId каби)');
+    });
+
     testWidgets('номи йўқ вилоят — қатор йўқ (хом id чиқмайди); номлар ўқилмади — «Ҳозирча маълумот йўқ» (critic 5)',
         (tester) async {
       await _pumpTools(tester,
@@ -625,19 +641,28 @@ void main() {
         final nav = await pumpNav(tester);
         final api = _FakeApi(region: _regionIdx(day: today));
         var loads = 0;
+        // Жавоб кечикади (совуқ callable 3–5 с): варақа ва одатий саволлар ДАРҲОЛ, восита — жавобдан кейин (review
+        // a7-test-does-not-prove-nonblocking: аввалги тест жавобни дарҳол қайтарарди ва кутишни ушламасди).
+        final access = Completer<SmAccess>();
         unawaited(open(nav,
             module: AvaBubbleModules.home,
             api: api,
             regionId: null,
             peekAccess: () => null,
-            loadAccess: () async {
+            loadAccess: () {
               loads++;
-              return const SmAccess(allowed: true, regionId: 'karakalpak');
+              return access.future;
             }));
         await tester.pumpAndSettle();
         expect(_k('ava_quick_sheet'), findsOneWidget, reason: 'варақа рухсатни кутмай очилади');
+        expect(find.text('ava_q_what_can'), findsOneWidget, reason: 'одатий саволлар ҳам дарҳол');
         expect(loads, 1);
+        expect(api.calls, isEmpty, reason: 'вилоят ҳали маълум эмас — индекс ўқилмайди');
+        expect(_k('ava_price_drops_chip'), findsNothing);
+        access.complete(const SmAccess(allowed: true, regionId: 'karakalpak'));
+        await tester.pumpAndSettle();
         expect(api.calls, ['region:karakalpak']);
+        expect(_k('ava_price_drops_chip'), findsOneWidget);
       });
 
       testWidgets('рухсат кешда (≤ 30 дақ) — тармоқсиз ўша вилоят', (tester) async {

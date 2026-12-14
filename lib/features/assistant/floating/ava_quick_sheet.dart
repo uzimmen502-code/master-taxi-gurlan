@@ -50,6 +50,16 @@ int? avaQuickRemaining(AssistantStatus? s) {
   return n <= 3 ? n : null;
 }
 
+/// Пуфакча очувчиси — [openAvaBubbleAssistant] нинг пуфакча узатадиган қисми ([AvaBubbleOverlay.open]; тестда
+/// алмаштирилади, лекин [AvaBubbleTarget] майдонларини узатиш overlay'нинг ўз коди бўлиб қолади — review bubble-nav-2).
+typedef AvaBubbleAssistantOpen = Future<void> Function(
+  NavigatorState nav, {
+  required String module,
+  bool scoped,
+  String? subject,
+  Future<void> Function(String groupId)? openGroup,
+});
+
 /// Пуфакча босилди: рўйхатдан ўтмаган — ҳозирги кириш варақаси (тарифлар, рўйхатдан ўтиш); ўтган — мини-варақа,
 /// савол танланса/ёзилса AVA чат шу савол билан очилади. `assistantGetStatus` фақат шу ерда, БИР марта (чат ҳам шуни
 /// ишлатади). Бош саҳифа / Супермаркет / Бозорларда — нарх воситалари ([AvaPriceTools], [subject] — жорий гуруҳ).

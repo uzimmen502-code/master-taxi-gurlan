@@ -6,6 +6,7 @@ import '../../supermarket/data/sm_price_index_repository.dart';
 import '../../supermarket/data/supermarket_repository.dart' show SmCatalogCache;
 import '../../supermarket/domain/sm_offer.dart' show smTashkentDateKey;
 import '../../supermarket/domain/sm_price_index.dart';
+import '../../supermarket/domain/sm_showcase.dart' show smUniqueCheapest;
 import '../../supermarket/domain/sm_taxonomy.dart';
 import '../../supermarket/widgets/sm_widgets.dart' show smPricePerUnit;
 import 'ava_bubble_controller.dart';
@@ -310,10 +311,9 @@ class _AvaPriceToolsState extends State<AvaPriceTools> {
     final rows = [for (final r in all) if (names[r.regionId] != null) r];
     if (rows.isEmpty) return _none(context);
     final groupName = _groupLabel(g.id, lang);
-    // «Энг арзон» — маълумоти етарли вилоятлар ичида биринчиси (рўйхат арзонидан қимматига); солиштириш учун камида
-    // иккита шундай вилоят керак (битта вилоят — «энг арзон» эмас).
-    final enough = [for (final r in rows) if (!g.isLowData(r)) r.regionId];
-    final cheapest = enough.length >= 2 ? enough.first : null;
+    // «Энг арзон» — маълумоти етарли вилоятлар ичида (рўйхат арзонидан қимматига) Супермаркетдаги қоида билан
+    // ([smUniqueCheapest]): камида иккита шундай вилоят ва биринчиси АНИҚ арзон; тенг бўлса белги йўқ.
+    final cheapest = smUniqueCheapest([for (final r in rows) if (!g.isLowData(r)) r], (r) => r.price)?.regionId;
     final mine = _regionId;
     return Column(key: const ValueKey('ava_price_regions_card'), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Text(

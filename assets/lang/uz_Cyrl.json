@@ -6213,6 +6213,7 @@
   "sm_out_of_stock": "Ҳозир мавжуд эмас",
   "sm_empty_category": "Бу бўлимда ҳозирча маҳсулот йўқ",
   "sm_group_soon": "Ҳозирча таклиф йўқ — тез орада",
+  "sm_bubble_group_missing": "Бу маҳсулот ҳозир Супермаркетда йўқ.",
   "sm_group_soon_short": "Тез орада",
   "sm_dept_food": "Озиқ-овқат",
   "sm_dept_household_chem": "Маиший кимё",

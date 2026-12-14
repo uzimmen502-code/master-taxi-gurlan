@@ -34,7 +34,7 @@ class AvaBubbleOverlay extends StatefulWidget {
     required this.child,
     required this.navigator,
     this.controller,
-    this.onOpen,
+    this.open,
     this.dockAfter = const Duration(seconds: 4),
     this.animateRobot = true,
   });
@@ -45,8 +45,9 @@ class AvaBubbleOverlay extends StatefulWidget {
   final NavigatorState? Function() navigator;
   final AvaBubbleController? controller;
 
-  /// Тест учун (сукут — [openAvaBubbleAssistant]); [AvaBubbleTarget] — босилган пайтдаги экран ҳолати.
-  final Future<void> Function(NavigatorState nav, AvaBubbleTarget target)? onOpen;
+  /// Тест учун (сукут — [openAvaBubbleAssistant]). Босилган пайтдаги экран ҳолатини ([AvaBubbleTarget]) overlay ўзи
+  /// узатади — тест фақат очувчини алмаштиради, узатиш қатори текширувдан четда қолмайди (review bubble-nav-2).
+  final AvaBubbleAssistantOpen? open;
   final Duration dockAfter;
   final bool animateRobot;
 
@@ -138,14 +139,14 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> {
     _dockTimer?.cancel();
     // Ҳолат ҲОЗИР олинади (варақа очилгач юқори route — варақа).
     final target = _c.target;
-    await (widget.onOpen ??
-        (n, t) => openAvaBubbleAssistant(
-              n,
-              module: t.module,
-              scoped: t.scoped,
-              subject: t.subject,
-              openGroup: t.openGroup,
-            ))(nav, target);
+    final AvaBubbleAssistantOpen open = widget.open ?? openAvaBubbleAssistant;
+    await open(
+      nav,
+      module: target.module,
+      scoped: target.scoped,
+      subject: target.subject,
+      openGroup: target.openGroup,
+    );
   }
 
   Future<void> _menu() async {

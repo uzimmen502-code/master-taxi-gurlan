@@ -156,14 +156,45 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
 
   /// AI пуфакча воситасидан (масалан, «Бугун арзонлашди» қатори) гуруҳ — ШУ контроллер билан (ягона сават). Аввал
   /// устига иккинчи Супермаркет ўз контроллери ва саватининг нусхаси билан очиларди — қайтгач бири иккинчисининг
-  /// саватини ўчирарди (review app-logic-1). Гуруҳ каталогда йўқ — ҳеч нарса (`_openInitialGroup` каби).
+  /// саватини ўчирарди (review app-logic-1).
+  /// Гуруҳ ҳали каталогда йўқ (review bubble-nav-1; аввал жимгина ҳеч нарса бўлмасди):
+  /// * каталог юкланяпти — тугашини кутади ([_loadSettled]);
+  /// * аввалги юклаш хато — бир марта қайта юклайди (фойдаланувчи гуруҳни ўзи сўради);
+  /// * барибир йўқ — қисқа хабар: юклаш хатоси матни ёки «ҳозир Супермаркетда йўқ».
   Future<void> _openGroupFromBubble(String id) async {
-    final g = _c.taxonomy.group(id);
-    if (!mounted || g == null) {
-      debugPrint('[Supermarket] SM_BUBBLE_GROUP_NOT_FOUND group=$id');
+    if (!mounted) return;
+    var g = _c.taxonomy.group(id);
+    if (g == null) {
+      if (_c.loading) {
+        await _loadSettled();
+      } else if (_c.loadErrorKey != null) {
+        await _c.load();
+      }
+      if (!mounted) return;
+      g = _c.taxonomy.group(id);
+    }
+    if (g == null) {
+      debugPrint('[Supermarket] SM_BUBBLE_GROUP_NOT_FOUND group=$id loading=${_c.loading} error=${_c.loadErrorKey}');
+      // Юклаш [_loadSettled] чегарасидан ҳам узоқ — экран ўзи юкланиш ҳолатида; «йўқ» деб айтиш нотўғри бўларди.
+      if (_c.loading) return;
+      smShowBubbleGroupMissing(context, errorKey: _c.loadErrorKey);
       return;
     }
     await _push(SmGroupScreen(controller: _c, group: g));
+  }
+
+  /// Контроллердаги жорий юклаш тугагунча (энг кўпи 30 с; осилиб қолган тармоқ пуфакча чақириғини ушлаб турмасин).
+  Future<void> _loadSettled() {
+    final done = Completer<void>();
+    void check() {
+      if (!_c.loading && !done.isCompleted) done.complete();
+    }
+
+    _c.addListener(check);
+    check();
+    return done.future
+        .timeout(const Duration(seconds: 30), onTimeout: () {})
+        .whenComplete(() => _c.removeListener(check));
   }
 
   @override

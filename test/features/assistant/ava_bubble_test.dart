@@ -93,9 +93,11 @@ Future<void> _pumpApp(
       controller: c,
       navigator: () => _navKey.currentState,
       animateRobot: false,
-      onOpen: (nav, t) async {
-        _opened.add(t.module);
-        _targets.add(t);
+      // Ишлаб чиқаришдаги йўл: overlay [AvaBubbleTarget] майдонларини ўзи узатади — тест фақат [openAvaBubbleAssistant] ни
+      // алмаштиради (review bubble-nav-2: аввал бутун узатиш қатори тестда алмаштирилиб, текширилмасди).
+      open: (nav, {required module, scoped = false, subject, openGroup}) async {
+        _opened.add(module);
+        _targets.add((module: module, scoped: scoped, subject: subject, openGroup: openGroup));
       },
       child: child!,
     ),

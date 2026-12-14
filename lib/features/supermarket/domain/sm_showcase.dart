@@ -66,12 +66,15 @@ List<SmOffer> smCompareGroupOffers(Iterable<SmOffer> offers, {String? varietyId}
   return list;
 }
 
+/// «энг арзон» қоидаси (бир жойда — Супермаркет солиштириш экрани ва AI пуфакчадаги «Вилоятларда нарх»): арзонидан
+/// қимматига тартибланган [ascending] да биринчиси иккинчисидан АНИҚ арзон бўлсагина у; 2 тадан кам ёки биринчи иккитаси
+/// тенг — `null` (тенгда биттасини «энг арзон» деб кўрсатиш нотўғри; review tie-cheapest-badge).
+T? smUniqueCheapest<T>(List<T> ascending, int Function(T x) price) =>
+    ascending.length >= 2 && price(ascending[0]) < price(ascending[1]) ? ascending[0] : null;
+
 /// «энг арзон» белгиси: сотиладиган таклифлар ичида солиштириш нархи энг кичиги (битта); 2 тадан кам бўлса `null`.
-String? smCheapestComparableId(List<SmOffer> sorted) {
-  final avail = sorted.where((o) => o.available).toList();
-  if (avail.length < 2) return null;
-  return smComparablePrice(avail[0]) < smComparablePrice(avail[1]) ? avail[0].id : null;
-}
+String? smCheapestComparableId(List<SmOffer> sorted) =>
+    smUniqueCheapest(sorted.where((o) => o.available).toList(), smComparablePrice)?.id;
 
 /// Нарх оралиғи (кўринадиган таклифлар бўйича, намуна ҳам) — сарлавҳа остида «3 000 – 5 000 сўм/кг».
 ({int min, int max})? smPriceRange(Iterable<SmOffer> offers) {

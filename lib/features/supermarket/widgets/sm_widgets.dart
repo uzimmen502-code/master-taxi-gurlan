@@ -38,6 +38,17 @@ String smPricePerUnit(BuildContext context, int price, String unit) {
   return u.isEmpty ? formatMoney(price) : '${formatMoney(price)}/$u';
 }
 
+/// AI пуфакчадан сўралган гуруҳ очилмади (review bubble-nav-1; 25-банд — жимгина эмас): каталогда йўқ —
+/// «Бу маҳсулот ҳозир Супермаркетда йўқ»; каталог юкланмади — [errorKey] (юклаш хатоси матни).
+void smShowBubbleGroupMissing(BuildContext context, {String? errorKey}) {
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(
+      key: const ValueKey('sm_bubble_group_missing'),
+      content: Text(context.tr(errorKey ?? 'sm_bubble_group_missing')),
+    ));
+}
+
 /// Пастки панел: Асосий · Сават · Буюртмалар (ҳар экрандан очилади).
 class SmBottomBar extends StatelessWidget {
   const SmBottomBar({super.key, required this.controller, required this.onCart, this.cartActive = false});

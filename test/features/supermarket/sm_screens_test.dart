@@ -48,6 +48,20 @@ Widget _app(Widget home, {double textScale = 1}) => MaterialApp(
 
 Finder _k(String k) => find.byKey(ValueKey(k));
 
+/// Каталог жавоби тест бошқарадиган пайтда келади ([gate]); [failWith] — юклаш хатоси (тармоқ йўқ).
+class _GatedApi extends FakeSupermarketApi {
+  Completer<void> gate = Completer<void>();
+  Object? failWith;
+
+  @override
+  Future<SmCatalogData> loadCatalog() async {
+    await gate.future;
+    final e = failWith;
+    if (e != null) throw e;
+    return super.loadCatalog();
+  }
+}
+
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({'user_phone': '+998901234567'});
@@ -90,7 +104,7 @@ void main() {
       return f.evaluate().isEmpty ? null : t.widget<SmGroupScreen>(f);
     }
 
-    testWidgets('бош саҳифа: пуфакчадан бошқа гуруҳ — ўша контроллер билан; номаълум гуруҳ — ҳеч нарса', (t) async {
+    testWidgets('бош саҳифа: пуфакчадан бошқа гуруҳ — ўша контроллер билан; номаълум гуруҳ — очилмайди, қисқа хабар', (t) async {
       await tall(t);
       final c = _controller(cart: SmCart.empty.add('p1', 1000));
       await t.pumpWidget(_app(SupermarketHomeScreen(controller: c)));
@@ -102,7 +116,88 @@ void main() {
       await t.pageBack();
       await t.pumpAndSettle();
       expect(await openFromBubble(t, 'no_such_group'), isNull);
+      expect(_k('sm_bubble_group_missing'), findsOneWidget, reason: 'жимгина эмас — фойдаланувчига хабар (25-банд)');
       expect(t.takeException(), isNull);
+    });
+
+    // Review bubble-nav-1: пуфакча номлари каталогдан олдин келиши мумкин — Супермаркет ҳали юкланаётганда қатор босилса
+    // аввал ҳеч нарса бўлмасди (таксономия бўш). Энди юклаш тугашини кутиб, ўша контроллер билан очади.
+    testWidgets('бош саҳифа: каталог юкланаётганда пуфакчадан гуруҳ — юклаш тугагач ўша контроллер билан очилади', (t) async {
+      await tall(t);
+      SmCatalogCache.resetForTest();
+      addTearDown(SmCatalogCache.resetForTest);
+      final api = _GatedApi();
+      final c = SupermarketController(api: api);
+      addTearDown(c.dispose);
+      unawaited(c.load());
+      await t.pumpWidget(_app(SupermarketHomeScreen(controller: c)));
+      await t.pump();
+      expect(c.loading, isTrue);
+      final scope = t.widget<AvaBubbleScope>(
+          find.byWidgetPredicate((w) => w is AvaBubbleScope && w.module == AvaBubbleModules.supermarket).last);
+      unawaited(scope.openSubject!('potato'));
+      await t.pump();
+      expect(find.byType(SmGroupScreen), findsNothing, reason: 'каталог ҳали йўқ — кутади');
+      expect(_k('sm_bubble_group_missing'), findsNothing);
+      api.gate.complete();
+      await t.pumpAndSettle();
+      final g = t.widget<SmGroupScreen>(find.byType(SmGroupScreen));
+      expect(g.group.id, 'potato');
+      expect(identical(g.controller, c), isTrue, reason: 'янги SupermarketController эмас');
+      expect(_k('sm_bubble_group_missing'), findsNothing);
+    });
+
+    testWidgets('бош саҳифа: каталог 30 с дан узоқ юкланса — кутиш тугайди: «йўқ» дейилмайди, кейин ўзича очилмайди',
+        (t) async {
+      await tall(t);
+      SmCatalogCache.resetForTest();
+      addTearDown(SmCatalogCache.resetForTest);
+      final api = _GatedApi();
+      final c = SupermarketController(api: api);
+      addTearDown(c.dispose);
+      unawaited(c.load());
+      await t.pumpWidget(_app(SupermarketHomeScreen(controller: c)));
+      await t.pump();
+      final scope = t.widget<AvaBubbleScope>(
+          find.byWidgetPredicate((w) => w is AvaBubbleScope && w.module == AvaBubbleModules.supermarket).last);
+      var done = false;
+      unawaited(scope.openSubject!('potato').then((_) => done = true));
+      await t.pump(const Duration(seconds: 29));
+      expect(done, isFalse, reason: '30 с гача кутади');
+      await t.pump(const Duration(seconds: 2));
+      expect(done, isTrue, reason: 'осилиб қолган тармоқ пуфакча чақириғини ушлаб турмайди');
+      expect(find.byType(SmGroupScreen), findsNothing);
+      expect(_k('sm_bubble_group_missing'), findsNothing, reason: 'каталог ҳали юкланяпти — «йўқ» дейиш нотўғри');
+      api.gate.complete();
+      await t.pumpAndSettle();
+      expect(c.taxonomy.group('potato'), isNotNull);
+      expect(find.byType(SmGroupScreen), findsNothing, reason: 'кутиш тугаган — кечиккан юклаш экранни ўзича очмайди');
+    });
+
+    testWidgets('бош саҳифа: аввалги юклаш хато — пуфакчадан гуруҳ сўралса бир марта қайта юклаб очади; яна хато — хабар',
+        (t) async {
+      await tall(t);
+      SmCatalogCache.resetForTest();
+      addTearDown(SmCatalogCache.resetForTest);
+      final api = _GatedApi()
+        ..failWith = Exception('offline')
+        ..gate.complete();
+      final c = SupermarketController(api: api);
+      addTearDown(c.dispose);
+      await c.load();
+      expect(c.loadErrorKey, isNotNull);
+      await t.pumpWidget(_app(SupermarketHomeScreen(controller: c)));
+      await t.pumpAndSettle();
+      // Тармоқ ҳали йўқ — қайта юклаш ҳам хато: гуруҳ очилмайди, юклаш хатоси матни.
+      expect(await openFromBubble(t, 'potato'), isNull);
+      expect(_k('sm_bubble_group_missing'), findsOneWidget);
+      expect(find.descendant(of: _k('sm_bubble_group_missing'), matching: find.text(c.loadErrorKey!)), findsOneWidget);
+      // Тармоқ қайтди — қайта юклайди ва ўша контроллер билан очади.
+      api.failWith = null;
+      final g = await openFromBubble(t, 'potato');
+      expect(g, isNotNull);
+      expect(identical(g!.controller, c), isTrue);
+      expect(c.loadErrorKey, isNull);
     });
 
     testWidgets('гуруҳ экрани: пуфакчадан бошқа гуруҳ — устига, ўша контроллер билан', (t) async {
@@ -114,6 +209,10 @@ void main() {
       expect(g, isNotNull);
       expect(identical(g!.controller, c), isTrue);
       expect(find.byType(SmGroupScreen, skipOffstage: false), findsNWidgets(2), reason: '«Орқага» — пиёзга қайтади');
+      await t.pageBack();
+      await t.pumpAndSettle();
+      expect(await openFromBubble(t, 'no_such_group'), isNull);
+      expect(_k('sm_bubble_group_missing'), findsOneWidget, reason: 'жимгина эмас — фойдаланувчига хабар (25-банд)');
     });
   });
 

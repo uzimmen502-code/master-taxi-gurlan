@@ -59,9 +59,12 @@ class _SmGroupScreenState extends State<SmGroupScreen> {
       );
 
   Future<void> _openGroupFromBubble(String id) async {
+    if (!mounted) return;
     final g = widget.controller.taxonomy.group(id);
-    if (!mounted || g == null) {
+    if (g == null) {
+      // Гуруҳ экрани очиқ — каталог юкланган: гуруҳ ростдан йўқ (ўчирилган/ёпилган). Жимгина эмас — қисқа хабар.
       debugPrint('[Supermarket] SM_BUBBLE_GROUP_NOT_FOUND group=$id');
+      smShowBubbleGroupMissing(context);
       return;
     }
     await Navigator.of(context)

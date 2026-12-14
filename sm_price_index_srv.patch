@@ -1,7 +1,7 @@
 From 569eaf04e8975fd5e0d93b976356dd7e318f9552 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Sun, 13 Dec 2026 23:14:21 +0000
-Subject: [PATCH 1/3] =?UTF-8?q?feat(sm):=20=C2=AB=D0=9D=D0=B0=D1=80=D1=85?=
+Subject: [PATCH 1/4] =?UTF-8?q?feat(sm):=20=C2=AB=D0=9D=D0=B0=D1=80=D1=85?=
  =?UTF-8?q?=20=D0=B2=D0=BE=D1=81=D0=B8=D1=82=D0=B0=D0=BB=D0=B0=D1=80=D0=B8?=
  =?UTF-8?q?=C2=BB=201-=D0=B1=D0=BE=D1=81=D2=9B=D0=B8=D1=87=20=D1=81=D0=B5?=
  =?UTF-8?q?=D1=80=D0=B2=D0=B5=D1=80=20=E2=80=94=20=D0=BA=D1=83=D0=BD=D0=BB?=
@@ -1051,7 +1051,7 @@ index 00000000..6cd7afbc
 From 3781cf30da4dc810196c7ab4983cf1454c162c9a Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Sun, 13 Dec 2026 23:24:40 +0000
-Subject: [PATCH 2/3] =?UTF-8?q?fix(sm-price-index):=20packQty=20=D1=84?=
+Subject: [PATCH 2/4] =?UTF-8?q?fix(sm-price-index):=20packQty=20=D1=84?=
  =?UTF-8?q?=D0=B0=D2=9B=D0=B0=D1=82=20=D1=81=D0=BE=D0=BD=20=E2=80=94=20?=
  =?UTF-8?q?=D0=B8=D0=BB=D0=BE=D0=B2=D0=B0=20=D0=B2=D0=B0=20=D1=81=D0=B5?=
  =?UTF-8?q?=D1=80=D0=B2=D0=B5=D1=80=20=D1=82=D0=B5=D0=BA=D1=88=D0=B8=D1=80?=
@@ -1121,7 +1121,7 @@ index f3100c3d..80f7af83 100644
 From f2297120c79282c32b8d80b2f411860465664c44 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 14 Dec 2026 01:03:33 +0000
-Subject: [PATCH 3/3] =?UTF-8?q?fix(sm-price-index):=20=D1=82=D0=B5=D0=BA?=
+Subject: [PATCH 3/4] =?UTF-8?q?fix(sm-price-index):=20=D1=82=D0=B5=D0=BA?=
  =?UTF-8?q?=D1=88=D0=B8=D1=80=D1=83=D0=B2=20=D1=82=D1=83=D0=B7=D0=B0=D1=82?=
  =?UTF-8?q?=D0=B8=D1=88=D0=BB=D0=B0=D1=80=D0=B8=20=E2=80=94=20=D0=B1=D1=83?=
  =?UTF-8?q?=D1=8E=D1=80=D1=82=D0=BC=D0=B0=20=D2=9B=D0=B8=D0=BB=D0=B8=D0=B1?=
@@ -1747,6 +1747,506 @@ index 80f7af83..6917c5f9 100644
  check('S1 тунги жадвал 02:50 (Тошкент) ва схема 1; коллекция номлари', () => {
    assert.strictEqual(X.SCHEDULE, '50 2 * * *');
    assert.strictEqual(X.SCHEMA, 1);
+-- 
+2.43.0
+
+
+From f7dbb5e9c8d10fcede9c0dd53266d048ccd0fc3b Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 14 Dec 2026 02:21:45 +0000
+Subject: [PATCH 4/4] =?UTF-8?q?fix(sm-price-index):=20=D0=B8=D0=BA=D0=BA?=
+ =?UTF-8?q?=D0=B8=D0=BD=D1=87=D0=B8=20=D1=82=D0=B5=D0=BA=D1=88=D0=B8=D1=80?=
+ =?UTF-8?q?=D1=83=D0=B2=20=E2=80=94=20=D1=91=D0=BB=D2=93=D0=B8=D0=B7=20?=
+ =?UTF-8?q?=D0=B1=D0=B5=D0=BB=D0=B3=D0=B8=D0=BB=D0=B8=20=D1=82=D0=B0=D0=BA?=
+ =?UTF-8?q?=D0=BB=D0=B8=D1=84,=20=D0=B6=D0=BE=D0=BD=D0=BB=D0=B8=20=D0=B4?=
+ =?UTF-8?q?=D0=B5=D2=B3=D2=9B=D0=BE=D0=BD=20=D1=88=D0=B0=D1=80=D1=82=D0=BD?=
+ =?UTF-8?q?=D0=BE=D0=BC=D0=B0=D1=81=D0=B8,=20select=20=D0=BC=D0=B0=D0=B9?=
+ =?UTF-8?q?=D0=B4=D0=BE=D0=BD=D0=BB=D0=B0=D1=80=D0=B8=20=D1=82=D0=B5=D1=81?=
+ =?UTF-8?q?=D1=82=D0=B8?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Иккинчи мустақил текширув (2026-12-14) топилмалари; ҳар бирига аввал йиқиладиган тест, кейин тузатиш (32-банд).
+
+- SRV-HELD-1 (тасдиқланган, ўрта): ячейкада фақат белгили таклифлар қолса ҳеч ким баҳоланмасди — нархи тузатилган
+  таклиф ҳам индексга қайтмас, белгиси ёпилмасди (sm_price_flags'ни бошқа ҳеч ким ёзмайди). Энди ҳар бири белги
+  кечасидаги медианага (белги ҳужжатидаги medianX2; вилоят, гуруҳ, бирлик тенг бўлса; жорий outlierPct) солиштирилади:
+  чегарадан ичида — индексга киради, белги 'normal' билан ёпилади; хато нарх ўзгармаса ёки асос бошқа ячейка — ушланади.
+- SRV-FARMER-1 (эҳтимолий, паст): деҳқон таклифи ёпиқлиги таклифдаги smSeller нусхасидан эмас, буюртма йўли каби жонли
+  шартномадан (sm_farmer_contracts → contractActive, калит — supermarket.partnerKeyOf): signedAt келажакда бўлса нусха
+  contract:false бўлиб қоларди, сервер эса шу кундан FARMER_DIRECT_CLOSED. Фақат status/signedAt/validUntil ўқилади;
+  режим public бўлса ўқилмайди. smSeller энди ўқилмайди — select рўйхатидан олинди.
+- SRV-TEST-1 (тасдиқланган, паст): PRODUCT_FIELDS экспорт қилинди; PF1 — ҳисоб ўқийдиган ҳар майдон рўйхатда, ортиқчаси
+  йўқ (Proxy билан); F17 — qtyStep/smMinQty ҳақиқий select() орқали.
+- INDEX_RULES 3 (кирувчи таклиф қоидаси ўзгарди — тарих фақат шу калит билан солиштирилади).
+- Белги изоҳи: ҳужжат — жорий ҳолат; аввалги давр clearedDay/clearReason янги даврда ўчади (тарих — admin_audit).
+
+Тестлар: sm_price_index_pure 30/30; эмулятор sm_price_index_cf 17/17 (эски кодда F14, F16 йиқилади),
+sm_price_index_rules 6/6; sm_farmer_direct pure 38/38, cf 16/16; supermarket_pure 27/27; function_caps 14/14.
+Мутациялар 7/7 ушланди (select майдони, белги асоси, чегара, ячейка, шартнома, stage); F17 select мутациясини ушлайди.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01V2URzZiS8axF3zWvHrNqZR
+---
+ functions/sm_price_index.js                | 114 +++++++++++++--------
+ functions/test/sm_price_index_cf.test.js   |  69 +++++++++++--
+ functions/test/sm_price_index_pure.test.js | 110 ++++++++++++++++----
+ 3 files changed, 224 insertions(+), 69 deletions(-)
+
+diff --git a/functions/sm_price_index.js b/functions/sm_price_index.js
+index d4d71d6c..70acd1f5 100644
+--- a/functions/sm_price_index.js
++++ b/functions/sm_price_index.js
+@@ -12,7 +12,8 @@
+  * таклиф — ОДДИЙ харидор ҳозир буюртма қила оладигани (текширув 2026-12-14, 7-банд — буюртма йўли билан бир хил):
+  * supermarket.offerSellable (active, нарх > 0) + қолдиқ ≥ энг кичик рухсат этилган миқдор (қадам — stepMilliOf; ҳамкор
+  * таклифида smMinQty — farmerDirect.minQtyProblem), намуна эмас (`smSample`), ва шартномали деҳқон таклифи деҳқон
+- * режими ҳамма учун очиқ бўлмаса (stage ≠ public) — КИРМАЙДИ (илова isFarmerOffer яширади, сервер FARMER_DIRECT_CLOSED).
++ * режими ҳамма учун очиқ бўлмаса (stage ≠ public) — КИРМАЙДИ (сервер FARMER_DIRECT_CLOSED; шартнома жонли ўқилади —
++ * sm_farmer_contracts → contractActive, буюртма йўли каби, таклифдаги smSeller нусхаси эмас).
+  * Нарх — ХАРИДОР нархи
+  * (supermarket.buyerPriceOf: smBuyerPrice → price; «AVA ҳақи билан»). Вилоят — таклифнинг `smRegionId` (харидорга фақат
+  * ўз вилоятидагилари кўринади, supermarket.js OFFER_REGION_MISMATCH); вилояти йўқ таклиф индексга КИРМАЙДИ (санаб,
+@@ -26,8 +27,10 @@
+  * Шубҳали арзон (outlier): гуруҳ × вилоят × бирлик ичидаги БАРЧА навлар медианаси M; нарх p < M × (100 − pct) / 100
+  * бўлса (айнан чегарада — шубҳали ЭМАС, «50 %дан ортиқ» талқини) — индексга кирмайди ва `sm_price_flags`'га ёзилади.
+  * Бутун арифметика: p × 200 < M2 × (100 − pct), бу ерда M2 = 2 × медиана (жуфт сонда икки ўртанинг йиғиндиси).
+- * Белгиси очиқ (`active`) таклиф фақат ячейкасида белгисиз таклиф бўлган кечаси қайта баҳоланади; якка ёки фақат
+- * белгилилар — солиштириш йўқ: индексга кирмайди, белги очиқ қолади (текширув 2026-12-14, server-index-1). Белги
++ * Белгиси очиқ (`active`) таклиф ячейкасида белгисиз таклиф бўлса — жорий медианага солиштирилади. Якка ёки фақат
++ * белгилилар бўлса жорий медиана ўзи (солиштириш йўқ, server-index-1) — ҳар бири белги қўйилган кечадаги медианага
++ * (белги ҳужжатидаги medianX2, шу ячейка: вилоят, гуруҳ, бирлик тенг бўлса) солиштирилади: чегарадан ичида — нарх
++ * тузатилган, индексга киради (SRV-HELD-1); йўқ ёки асоси бошқа ячейка — индексга кирмайди, белги очиқ қолади. Белги
+  * ёпилади: баҳоланиб нормал чиқса (`clearReason: 'normal'`) ёки таклиф ўчирилса (`'gone'`); сотувдан вақтинча чиқса — йўқ.
+  *
+  * Ҳисоб қоидаси калити (`rule` = INDEX_RULES:outlierPct) кунлик нусхага ёзилади; p1/p7 фақат шу калит тенг кундан
+@@ -61,9 +64,10 @@ const SCHEMA = 1;
+ /**
+  * Индексга кириш қоидалари версияси: қайси таклиф киришини ўзгартирадиган ҳар код ўзгаришида ОШИРИЛАДИ (тарих
+  * солиштирмаси шу билан — ruleKeyOf). 1 — дастлабки (2026-12-13); 2 — буюртма қилиб бўладиган қолдиқ, деҳқон
+- * режими, очиқ белгили таклиф (текширув 2026-12-14).
++ * режими, очиқ белгили таклиф (текширув 2026-12-14); 3 — ёлғиз белгили таклиф белги кечасидаги медианага, деҳқон
++ * шартномаси жонли (иккинчи текширув 2026-12-14).
+  */
+-const INDEX_RULES = 2;
++const INDEX_RULES = 3;
+ /** Илова каталоги сўрови чегараси (supermarket_repository.dart `limit(2000)`): ошса илова баъзи гуруҳларни кўрмайди — лог. */
+ const APP_CATALOG_LIMIT = 2000;
+ /** Кунлик жадвал (Тошкент): 02:50 — бошқа тунги ишлар (00:10, 03:30, 04:20, 04:40) билан устма-уст тушмайди. PROPOSED. */
+@@ -78,9 +82,12 @@ const PACK_UNITS = Object.freeze(['kg', 'l', 'piece']);
+ const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+ /** Ҳужжат id сифатида ишлатиладиган вилоят/гуруҳ id: ID_RE ва Firestore заҳираси эмас (`__…__` — ёзишда хато). */
+ const docIdOk = (s) => typeof s === 'string' && ID_RE.test(s) && !/^__.*__$/.test(s);
+-/** Таклифдан фақат шу майдонлар ўқилади (`select`) — тармоқ ва хотира тежами. */
++/**
++ * Таклифдан фақат шу майдонлар ўқилади (`select`) — тармоқ ва хотира тежами. Ҳисоб ўқийдиган ҳар майдон шу ерда бўлиши
++ * ШАРТ (йўқ бўлса production'да undefined — қоида жимгина бузилади): соф тест PF1 ўқилган майдонларни ёзиб солиштиради.
++ */
+ const PRODUCT_FIELDS = Object.freeze(['smGroupId', 'smVariety', 'price', 'smBuyerPrice', 'unit', 'packQty', 'packUnit', 'smStatus',
+-  'stock', 'smSample', 'smRegionId', 'smDeleted', 'qtyStep', 'smMinQty', 'smPartnerKey', 'smSeller']);
++  'stock', 'smSample', 'smRegionId', 'smDeleted', 'qtyStep', 'smMinQty', 'smPartnerKey']);
+ 
+ const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+ const intIn = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+@@ -191,20 +198,17 @@ function orderableNow(d) {
+ }
+ 
+ /**
+- * Шартномали деҳқон таклифи ОДДИЙ харидорга ёпиқми — илова SupermarketController.isFarmerOffer кўзгуси (smPartnerKey +
+- * деҳқон гуруҳи + smSeller нусхаси: farmName бор, contract: true, муддати бугун ёки кейин) ва режим ҳамма учун очиқ эмас
+- * (settings/sm_farmer_direct stage ≠ public; internal — фақат админ/тестер, бу индекс эса ҳаммага). Созлама йўқ/бузуқ
+- * (`fs` null) — деҳқон режими йўқ: илова ва сервер бундай таклифни оддий деб сотади.
++ * Шартномали деҳқон таклифи ОДДИЙ харидорга ёпиқми — буюртма йўли кўзгуси (supermarket.js placeSupermarketOrder:
++ * farmerDirect.planFarmerOrder → sm_farmer_contracts/{sellerId} contractActive → farmerDirectOpen): ҳамкор таклифи
++ * (smPartnerKey), деҳқон гуруҳида, сотувчисининг шартномаси БУГУН кучда (`contracted` — partnerKey'лар, жонли
++ * шартномалардан) ва режим ҳамма учун очиқ эмас (stage off — ҳеч кимга, internal — фақат админ/тестер; бу индекс эса
++ * ҳаммага). Таклифдаги smSeller нусхаси ИШЛАТИЛМАЙДИ: у ёзилган пайтда ҳисобланади — signedAt келажакда бўлса
++ * contract:false бўлиб қолади, сервер эса шу кундан рад этади (SRV-FARMER-1). Созлама йўқ/бузуқ (`fs` null) — деҳқон
++ * режими йўқ: сервер бундай таклифни оддий деб сотади.
+  */
+-function farmerClosedFor(d, fs, day) {
+-  if (!fs || fs.stage === 'public') return false;
+-  const key = typeof d.smPartnerKey === 'string' ? d.smPartnerKey.trim() : '';
+-  if (!key || !farmerDirect.isFarmerGroup(fs, d.smGroupId)) return false;
+-  const s = d.smSeller;
+-  if (!isPlainObject(s) || s.contract !== true) return false;
+-  if (!(typeof s.farmName === 'string' && s.farmName.trim())) return false;
+-  const until = typeof s.contractUntil === 'string' ? s.contractUntil.trim() : '';
+-  return until === '' || until >= day;
++function farmerClosedFor(d, fs, contracted) {
++  if (!fs || fs.stage === 'public' || !contracted) return false;
++  return !!d.smPartnerKey && farmerDirect.isFarmerGroup(fs, d.smGroupId) && contracted.has(d.smPartnerKey);
+ }
+ 
+ /** Тарих солиштирмаси калити: қоидалар версияси + outlierPct (бошқа қоида билан ҳисобланган кун билан солиштирилмайди). */
+@@ -216,12 +220,13 @@ const better = (a, b) => a.p < b.p || (a.p === b.p && a.id < b.id);
+ 
+ /**
+  * Индексни ҳисоблаш (соф). offers — [{id, data}], groupUnits — {groupId: unit}, cfg — configOf(), held — белгиси очиқ
+- * таклиф id'лари (Set), farmer — farmerDirect.farmerSettingsOf() ёки null, day — Тошкент санаси (шартнома муддати учун).
++ * таклиф id'лари (Set), heldRefs — уларнинг белги кечасидаги асоси (Map id → {r, g, u, mX2}; йўқ — ушланади), farmer —
++ * farmerDirect.farmerSettingsOf() ёки null, contracted — шартномаси бугун кучдаги ҳамкор калитлари (Set).
+  * Қайтаради: { regions: {r: rows}, groups: {g: rows}, flags: [...], judged: Set, stats } (regions/groups — прототипсиз
+  * объект: id 'constructor' бўлса ҳам хавфсиз). judged — бугун медиана билан баҳоланган таклифлар (белги ёпиш учун).
+  * Region rows: {g, v, u, p, n, id} (v '' — барча навлар); group rows: {r, v, u, p, n, id}. Тартиб — детерминистик.
+  */
+-function buildIndex({ offers, groupUnits, cfg, held = new Set(), farmer = null, day = '' }) {
++function buildIndex({ offers, groupUnits, cfg, held = new Set(), heldRefs = new Map(), farmer = null, contracted = new Set() }) {
+   const stats = { offers: 0, sellable: 0, noRegion: 0, notComparable: 0, outliers: 0, held: 0, farmerClosed: 0, rows: 0, truncated: 0 };
+   /** cell `${r}\u0000${g}\u0000${u}` → [{id, v, p, price}] */
+   const cells = new Map();
+@@ -232,7 +237,7 @@ function buildIndex({ offers, groupUnits, cfg, held = new Set(), farmer = null,
+     if (!id || !isPlainObject(d) || d.smSample === true || d.smDeleted === true || !orderableNow(d)) continue;
+     const price = sm.buyerPriceOf(d);
+     if (!Number.isInteger(price) || price <= 0) continue;
+-    if (farmerClosedFor(d, farmer, day)) { stats.farmerClosed += 1; continue; }
++    if (farmerClosedFor(d, farmer, contracted)) { stats.farmerClosed += 1; continue; }
+     stats.sellable += 1;
+     const r = typeof d.smRegionId === 'string' ? d.smRegionId.trim() : '';
+     if (!docIdOk(r)) { stats.noRegion += 1; continue; }
+@@ -253,19 +258,31 @@ function buildIndex({ offers, groupUnits, cfg, held = new Set(), farmer = null,
+   for (const key of keys) {
+     const [r, g, u] = key.split('\u0000');
+     const list = cells.get(key);
+-    // Белгиси очиқ таклиф фақат белгисиз қўшни бор ячейкада қайта баҳоланади: якка ёки фақат белгилилар — солиштириш
+-    // йўқ (медианаси ўзи), аввалги қарор сақланади — индексга кирмайди, белги очиқ (server-index-1).
+-    if (!list.some((x) => !held.has(x.id))) { stats.held += list.length; continue; }
+-    for (const x of list) judged.add(x.id);
+-    const mX2 = medianX2(list.map((x) => x.p).sort((a, b) => a - b));
+     const kept = [];
+-    for (const x of list) {
+-      if (isOutlier(x.p, mX2, cfg.outlierPct)) {
+-        stats.outliers += 1;
+-        flags.push({ productId: x.id, groupId: g, regionId: r, unit: u, varietyId: x.v, price: x.p, offerPrice: x.price,
+-          medianX2: mX2, offers: list.length, outlierPct: cfg.outlierPct });
+-      } else {
+-        kept.push(x);
++    if (list.some((x) => !held.has(x.id))) {
++      for (const x of list) judged.add(x.id);
++      const mX2 = medianX2(list.map((x) => x.p).sort((a, b) => a - b));
++      for (const x of list) {
++        if (isOutlier(x.p, mX2, cfg.outlierPct)) {
++          stats.outliers += 1;
++          flags.push({ productId: x.id, groupId: g, regionId: r, unit: u, varietyId: x.v, price: x.p, offerPrice: x.price,
++            medianX2: mX2, offers: list.length, outlierPct: cfg.outlierPct });
++        } else {
++          kept.push(x);
++        }
++      }
++    } else {
++      // Ячейкада фақат белгилилар: жорий медиана — ўзи (якка хато нарх «нормал» чиқарди, server-index-1). Ҳар бири белги
++      // кечасидаги медианага солиштирилади (шу ячейка бўлса; жорий outlierPct): чегарадан ичида — нарх тузатилган,
++      // индексга киради, judged (белги 'normal' билан ёпилади, SRV-HELD-1); йўқ ёки асоси бошқа ячейка — ушланади.
++      for (const x of list) {
++        const ref = heldRefs.get(x.id);
++        if (ref && ref.r === r && ref.g === g && ref.u === u && !isOutlier(x.p, ref.mX2, cfg.outlierPct)) {
++          judged.add(x.id);
++          kept.push(x);
++        } else {
++          stats.held += 1;
++        }
+       }
+     }
+     if (!kept.length) continue;
+@@ -343,13 +360,29 @@ async function runPriceIndex(db, admin, { nowMs = Date.now(), log = () => {} } =
+   const groupUnits = groupUnitsOf(taxSnap.exists ? taxSnap.data() : null);
+   const farmer = farmerDirect.farmerSettingsOf(farmerSnap.exists ? farmerSnap.data() : null);
+   const held = new Set(activeFlags.docs.map((s) => s.id));
++  // Белги кечасидаги асос (ёлғиз қолган белгили таклиф учун, SRV-HELD-1): бузуқ/эски ҳужжат — асоссиз (ушланади).
++  const heldRefs = new Map();
++  for (const s of activeFlags.docs) {
++    const [r, g, u, mX2] = ['regionId', 'groupId', 'unit', 'medianX2'].map((k) => s.get(k));
++    if (typeof r === 'string' && typeof g === 'string' && typeof u === 'string' && Number.isInteger(mX2) && mX2 > 0) {
++      heldRefs.set(s.id, { r, g, u, mX2 });
++    }
++  }
++  // Кучдаги деҳқон шартномалари — фақат режим ҳамма учун очиқ бўлмаса керак. Буюртма йўли каби жонли (SRV-FARMER-1):
++  // ҳужжат id — сотувчи id, калит — supermarket.partnerKeyOf (ҳамкор таклифидаги smPartnerKey). Фақат муддат майдонлари
++  // ўқилади (деҳқон ПИИ'си эмас, 40-банд).
++  const contracted = new Set();
++  if (farmer && farmer.stage !== 'public') {
++    const cSnap = await db.collection(farmerDirect.CONTRACTS).select('status', 'signedAt', 'validUntil').get();
++    for (const s of cSnap.docs) if (farmerDirect.contractActive(s.data(), day)) contracted.add(sm.partnerKeyOf(s.id));
++  }
+   const prodSnap = await db.collection(PRODUCTS).where('smGroupId', '>', '').select(...PRODUCT_FIELDS).get();
+   // Илова каталоги битта сўров, limit(2000): ошса илова баъзи гуруҳ таклифларини юкламайди, индекс эса уларни кўрсатади
+   // (contract-parity-4) — олдиндан кўриниши учун огоҳлантириш.
+   if (prodSnap.size > APP_CATALOG_LIMIT) {
+     log({ action: 'catalog', result: 'over_app_limit', errorCode: 'SM_PRICE_INDEX_CATALOG_OVER_APP_LIMIT', docs: prodSnap.size, limit: APP_CATALOG_LIMIT });
+   }
+-  const built = buildIndex({ offers: prodSnap.docs.map((s) => ({ id: s.id, data: s.data() })), groupUnits, cfg, held, farmer, day });
++  const built = buildIndex({ offers: prodSnap.docs.map((s) => ({ id: s.id, data: s.data() })), groupUnits, cfg, held, heldRefs, farmer, contracted });
+ 
+   const writes = [];
+   const indexCol = db.collection(INDEX);
+@@ -381,9 +414,10 @@ async function runPriceIndex(db, admin, { nowMs = Date.now(), log = () => {} } =
+   for (const s of (await groupCol.select().get()).docs) if (!built.groups[s.id]) writes.push({ ref: s.ref, del: true });
+ 
+   // Шубҳали нархлар: янгиси — status 'open'; мавжудида админ қарори (status, reviewedBy…) сақланади, фақат кузатув
+-  // майдонлари янгиланади. Ёпилган белги қайта шубҳали бўлса — янги давр (episodeDay; clearedDay/clearReason ўчади,
+-  // firstDay — биринчи марта). Очиқ белги ёпилади фақат: бугун баҳоланиб нормал чиқса ('normal') ёки таклиф ўчирилган
+-  // бўлса ('gone'); баҳоланмаган (якка, вақтинча сотувда эмас) — очиқ қолади. Ҳужжат ўчмайди (16-банд).
++  // майдонлари янгиланади. Ёпилган белги қайта шубҳали бўлса — янги давр (episodeDay; аввалги даврнинг clearedDay/
++  // clearReason'и ўчади — бу ҳужжат жорий ҳолат, тарих эмас; нарх ўзгаришлари тарихи — admin_audit; firstDay — биринчи
++  // марта). Очиқ белги ёпилади фақат: бугун баҳоланиб нормал чиқса ('normal') ёки таклиф ўчирилган бўлса ('gone');
++  // баҳоланмаган (ушланган, вақтинча сотувда эмас) — очиқ қолади. Ҳужжат ўчирилмайди.
+   const flagRefs = built.flags.map((f) => flagCol.doc(f.productId));
+   const flagSnaps = flagRefs.length ? await db.getAll(...flagRefs) : [];
+   built.flags.forEach((f, i) => {
+@@ -435,7 +469,7 @@ function attachSmPriceIndex(exportsObj, { functions, db, admin }) {
+ }
+ 
+ module.exports = {
+-  MODULE, INDEX, DAYS, GROUPS, FLAGS, CONFIG_DOC, SCHEDULE, SCHEMA, DEFAULTS, MAX_ROWS, INDEX_RULES, APP_CATALOG_LIMIT,
++  MODULE, INDEX, DAYS, GROUPS, FLAGS, CONFIG_DOC, SCHEDULE, SCHEMA, DEFAULTS, MAX_ROWS, INDEX_RULES, APP_CATALOG_LIMIT, PRODUCT_FIELDS,
+   configOf, dayKeyOf, addDays, groupUnitsOf, basisOf, medianX2, isOutlier, varietyIdOf, minOrderMilliOf, orderableNow, farmerClosedFor,
+   ruleKeyOf, buildIndex, withHistory, runPriceIndex, attachSmPriceIndex,
+ };
+diff --git a/functions/test/sm_price_index_cf.test.js b/functions/test/sm_price_index_cf.test.js
+index e22a8b80..ca0cacf9 100644
+--- a/functions/test/sm_price_index_cf.test.js
++++ b/functions/test/sm_price_index_cf.test.js
+@@ -17,6 +17,7 @@ if (!/^demo-/.test(process.env.GCLOUD_PROJECT)) throw new Error('demo-* loyiha k
+ const fns = require('../index');
+ const admin = require('firebase-admin');
+ const X = require('../sm_price_index');
++const sm = require('../supermarket');
+ 
+ const db = admin.firestore();
+ const results = [];
+@@ -273,23 +274,41 @@ async function main() {
+     assert.deepStrictEqual((await get('sm_price_index/xorazm')).rows, [{ g: 'rice', v: '', u: 'kg', p: 5000, n: 4, id: 'a', p1: 5000 }]);
+   });
+ 
+-  await check('F14 деҳқон созламаси ўқилади: stage internal — шартномали таклиф йўқ; public — бор; бузуқ созлама — оддий таклиф', async () => {
+-    const seller = { type: 'farmer', farmName: 'Хўжалик', regionId: 'xorazm', districtId: 'gurlan', contract: true, contractUntil: '' };
+-    await fresh({ shop: { price: 16000 }, farm: { price: 12000, smPartnerKey: 'p_farm', smSeller: seller } });
++  await check('F14 деҳқон: шартнома жонли ўқилади (sm_farmer_contracts → contractActive): internal — кучдаги шартномали таклиф йўқ; public — бор; бузуқ созлама — оддий; signedAt келажакда — шу кундан ёпиқ', async () => {
++    // SRV-FARMER-1 (2026-12-14): аввал таклифдаги smSeller нусхаси ишлатиларди — у ёзилган пайтда ҳисобланади, signedAt
++    // келажакда бўлса contract:false бўлиб қолади, сервер эса шу кундан FARMER_DIRECT_CLOSED билан рад этади.
++    const sellerId = 'farmer_uid_1';
++    const key = sm.partnerKeyOf(sellerId);
++    const stale = { type: 'farmer', farmName: 'Хўжалик', regionId: 'xorazm', districtId: 'gurlan', contract: false, contractUntil: '' };
++    await fresh({ shop: { price: 16000 }, farm: { price: 12000, smPartnerKey: key, smSeller: stale } });
++    await db.doc(`sm_farmer_contracts/${sellerId}`).set({ status: 'active', signedAt: D2, validUntil: '', farmName: 'Хўжалик', partnerKey: key });
++    await db.doc('sm_farmer_contracts/other_uid').set({ status: 'active', signedAt: D1, validUntil: '' }); // бошқа сотувчи — таъсирсиз
+     const fs = { stage: 'internal', testerIds: [], groupIds: ['rice'], feeBps: 1000, priceGraceMin: 30, prepHours: 24, version: 2 };
+     await db.doc('settings/sm_farmer_direct').set(fs);
+-    const out = await X.runPriceIndex(db, admin, { nowMs: at(D1), log });
++    // D1: шартнома ҳали кучда эмас (signedAt D2) — сервер оддий таклиф деб сотади: индексда, энг арзон.
++    let out = await X.runPriceIndex(db, admin, { nowMs: at(D1), log });
++    assert.strictEqual(out.farmerClosed, 0);
++    assert.deepStrictEqual((await get('sm_price_index/xorazm')).rows, [{ g: 'rice', v: '', u: 'kg', p: 12000, n: 2, id: 'farm' }]);
++    // D2: шартнома кучга кирди (нусха эса эски — contract:false) — оддий харидорга ёпиқ: индексда йўқ.
++    out = await X.runPriceIndex(db, admin, { nowMs: at(D2), log });
+     assert.strictEqual(out.farmerClosed, 1);
+-    assert.deepStrictEqual((await get('sm_price_index/xorazm')).rows, [{ g: 'rice', v: '', u: 'kg', p: 16000, n: 1, id: 'shop' }]);
++    assert.deepStrictEqual((await get('sm_price_index/xorazm')).rows, [{ g: 'rice', v: '', u: 'kg', p: 16000, n: 1, id: 'shop', p1: 12000 }]);
++    // public — ҳамма учун очиқ.
+     await db.doc('settings/sm_farmer_direct').set({ ...fs, stage: 'public' });
+-    await X.runPriceIndex(db, admin, { nowMs: at(D1), log });
+-    assert.deepStrictEqual((await get('sm_price_index/xorazm')).rows, [{ g: 'rice', v: '', u: 'kg', p: 12000, n: 2, id: 'farm' }]);
++    out = await X.runPriceIndex(db, admin, { nowMs: at(D2), log });
++    assert.strictEqual(out.farmerClosed, 0);
++    assert.strictEqual((await get('sm_price_index/xorazm')).rows[0].id, 'farm');
++    // Бузуқ созлама — деҳқон режими йўқ (сервер ҳам оддий деб сотади).
+     await db.doc('settings/sm_farmer_direct').set({ ...fs, stage: 'bogus' });
+-    const bad = await X.runPriceIndex(db, admin, { nowMs: at(D1), log });
+-    assert.strictEqual(bad.farmerClosed, 0);
++    out = await X.runPriceIndex(db, admin, { nowMs: at(D2), log });
++    assert.strictEqual(out.farmerClosed, 0);
++    // Шартнома тўхтатилган — оддий таклиф (эга 2026-12-07 «гуруч ҳам оддий маҳсулот»).
++    await db.doc('settings/sm_farmer_direct').set(fs);
++    await db.doc(`sm_farmer_contracts/${sellerId}`).update({ status: 'suspended' });
++    out = await X.runPriceIndex(db, admin, { nowMs: at(D2), log });
++    assert.strictEqual(out.farmerClosed, 0);
+     assert.strictEqual((await get('sm_price_index/xorazm')).rows[0].id, 'farm');
+   });
+-
+   await check('F15 каталог иловадаги 2000 чегарасидан ошса — огоҳлантириш логи (илова кўрмайдиган гуруҳлар бўлиши мумкин)', async () => {
+     await fresh({ live: { price: 16000 } });
+     const many = async (from, to) => {
+@@ -312,6 +331,36 @@ async function main() {
+     assert.deepStrictEqual((await get('sm_price_index/xorazm')).rows, [{ g: 'rice', v: '', u: 'kg', p: 16000, n: 1, id: 'live' }]);
+   });
+ 
++  await check('F16 ёлғиз қолган белгили таклиф нархи тузатилса — белги қўйилган кундаги медианага солиштирилади: индексга қайтади, белги ёпилади (normal)', async () => {
++    // Регрессия (SRV-HELD-1, 2026-12-14): f2297120 да бундай таклиф ҳар кеча ушланарди — вилоятда қатор йўқ, белги абадий
++    // очиқ (sm_price_flags'ни бошқа ҳеч ким ёзмайди). Хато нарх ўзгармаса — F10 (ушланади).
++    await fresh({ t_typo: { price: 1000 }, t_b: { price: 16000 }, t_c: { price: 16500 } });
++    await X.runPriceIndex(db, admin, { nowMs: at(D1), log });
++    const f1 = await get('sm_price_flags/t_typo');
++    assert.deepStrictEqual([f1.active, f1.medianX2, f1.unit, f1.groupId, f1.regionId], [true, 32000, 'kg', 'rice', 'xorazm']);
++    await Promise.all(['t_b', 't_c'].map((id) => db.doc(`platform_products/${id}`).update({ smStatus: 'out_of_stock' })));
++    await db.doc('platform_products/t_typo').update({ price: 16200 });
++    const out2 = await X.runPriceIndex(db, admin, { nowMs: at(D2), log });
++    assert.deepStrictEqual([out2.held, out2.outliers, out2.cleared], [0, 0, 1]);
++    const f = await get('sm_price_flags/t_typo');
++    assert.deepStrictEqual([f.active, f.clearedDay, f.clearReason, f.firstDay], [false, D2, 'normal', D1]);
++    assert.deepStrictEqual((await get('sm_price_index/xorazm')).rows, [{ g: 'rice', v: '', u: 'kg', p: 16200, n: 1, id: 't_typo', p1: 16000 }]);
++    assert.deepStrictEqual((await get('sm_price_index_groups/rice')).rows, [{ r: 'xorazm', v: '', u: 'kg', p: 16200, n: 1, id: 't_typo' }]);
++  });
++
++  await check('F17 буюртма қилиб бўладиган қолдиқ — ҳақиқий select() орқали: qtyStep ва smMinQty ўқилади (SRV-TEST-1)', async () => {
++    // Соф I6 тўлиқ маълумот билан ишлайди; бу тест PRODUCT_FIELDS орқали ўқишни текширади (майдон рўйхатдан тушса — йиқилади).
++    await fresh({
++      half: { price: 12000, stock: 0.5, qtyStep: 1 }, // 0.5 < 1 — йўқ
++      minq: { price: 11000, stock: 3, smMinQty: 5 }, // ҳамкор (OFFER smPartnerKey): минимум 5 > 3 — йўқ
++      fine: { price: 13500, stock: 0.5, qtyStep: 0.5 }, // қадам 0.5 — бор, энг арзон
++      plain: { price: 14000 },
++    });
++    const out = await X.runPriceIndex(db, admin, { nowMs: at(D1), log });
++    assert.strictEqual(out.sellable, 2);
++    assert.deepStrictEqual((await get('sm_price_index/xorazm')).rows, [{ g: 'rice', v: '', u: 'kg', p: 13500, n: 2, id: 'fine' }]);
++  });
++
+   const ok = results.filter(Boolean).length;
+   console.log(`\n${ok} passed, ${results.length - ok} failed`);
+   process.exit(ok === results.length ? 0 : 1);
+diff --git a/functions/test/sm_price_index_pure.test.js b/functions/test/sm_price_index_pure.test.js
+index 6917c5f9..5a9e4fba 100644
+--- a/functions/test/sm_price_index_pure.test.js
++++ b/functions/test/sm_price_index_pure.test.js
+@@ -277,32 +277,38 @@ check('I6 буюртма қилиб бўладиган қолдиқ: қадам
+ 
+ const FARMER = Object.freeze({ stage: 'internal', groupIds: ['rice'], testerIds: [], feeBps: 1000, priceGraceMin: 30, prepHours: 24, version: 3 });
+ const seller = (x = {}) => ({ type: 'farmer', farmName: 'Хўжалик', regionId: 'xorazm', districtId: 'gurlan', contract: true, contractUntil: '', ...x });
+-check('I7 шартномали деҳқон таклифи — оддий харидорга ёпиқ бўлса (stage public эмас) кирмайди (илова isFarmerOffer кўзгуси)', () => {
+-  // Регрессия (contract-parity-2): илова бундай таклифни яширади, сервер FARMER_DIRECT_CLOSED билан рад этади — индекс
+-  // уни «энг арзон» қилмасин.
+-  const day = '2026-12-14';
++check('I7 шартномали деҳқон таклифи — оддий харидорга ёпиқ бўлса (stage public эмас) кирмайди (буюртма йўли кўзгуси, жонли шартнома)', () => {
++  // Регрессия (contract-parity-2): сервер бундай таклифни FARMER_DIRECT_CLOSED билан рад этади — индекс уни «энг арзон»
++  // қилмасин. SRV-FARMER-1 (2026-12-14): шартнома ЖОНЛИ (`contracted` — sm_farmer_contracts → contractActive, буюртма
++  // йўли каби), таклифдаги smSeller нусхаси эмас: нусха ёзилган пайтда ҳисобланади ва signedAt келажакда бўлса эскиради.
++  const contracted = new Set(['p_farm', 'p_f1', 'p_f4']);
+   const list = [
+     offer('shop', { price: 16000 }),
+-    offer('farm', { price: 12000, smPartnerKey: 'p_farm', smSeller: seller() }), // ёпиқ — йўқ
+-    offer('farmToday', { price: 11900, smPartnerKey: 'p_f1', smSeller: seller({ contractUntil: day }) }), // бугунгача кучда — йўқ
+-    offer('farmEnded', { price: 12100, smPartnerKey: 'p_f2', smSeller: seller({ contractUntil: '2026-12-13' }) }), // муддати ўтган — оддий — бор
+-    offer('farmNoContract', { price: 12200, smPartnerKey: 'p_f3', smSeller: seller({ contract: false }) }), // шартномасиз — бор
+-    offer('farmNoName', { price: 12300, smPartnerKey: 'p_f4', smSeller: seller({ farmName: ' ' }) }), // илова нусхани олмайди — бор
+-    offer('farmNoKey', { price: 12400, smSeller: seller() }), // ҳамкорсиз — бор
+-    offer('eggFarm', { smGroupId: 'egg', unit: 'piece', price: 900, smPartnerKey: 'p_farm', smSeller: seller() }), // деҳқон гуруҳи эмас — бор
++    offer('farm', { price: 12000, smPartnerKey: 'p_farm' }), // шартнома бугун кучда — ёпиқ — йўқ
++    offer('farmStale', { price: 11900, smPartnerKey: 'p_f1', smSeller: seller({ contract: false }) }), // нусха эски, шартнома кучда — йўқ
++    offer('farmEnded', { price: 12100, smPartnerKey: 'p_f2', smSeller: seller() }), // нусхада contract:true, жонли шартнома йўқ — бор
++    offer('farmNoName', { price: 12300, smPartnerKey: 'p_f4', smSeller: seller({ farmName: ' ' }) }), // сервер farmName'га қарамайди — йўқ
++    offer('farmNoKey', { price: 12400 }), // ҳамкорсиз — бор
++    offer('eggFarm', { smGroupId: 'egg', unit: 'piece', price: 900, smPartnerKey: 'p_farm' }), // деҳқон гуруҳи эмас — бор
+   ];
+-  const run = (farmer) => X.buildIndex({ offers: list, groupUnits: UNITS, cfg: CFG, farmer, day });
++  const run = (farmer, keys = contracted) => X.buildIndex({ offers: list, groupUnits: UNITS, cfg: CFG, farmer, contracted: keys });
+   const closed = run(FARMER);
+   assert.deepStrictEqual(closed.regions.xorazm, [
+     { g: 'egg', v: '', u: 'piece', p: 900, n: 1, id: 'eggFarm' },
+-    { g: 'rice', v: '', u: 'kg', p: 12100, n: 5, id: 'farmEnded' },
++    { g: 'rice', v: '', u: 'kg', p: 12100, n: 3, id: 'farmEnded' },
+   ]);
+-  assert.strictEqual(closed.stats.farmerClosed, 2);
+-  assert.deepStrictEqual(run({ ...FARMER, stage: 'off' }).regions.xorazm[1], { g: 'rice', v: '', u: 'kg', p: 12100, n: 5, id: 'farmEnded' });
+-  // public — ҳамма учун очиқ; созлама йўқ/бузуқ (null) — деҳқон режими йўқ, таклиф оддий (илова ва сервер ҳам шундай).
+-  assert.deepStrictEqual(run({ ...FARMER, stage: 'public' }).regions.xorazm[1], { g: 'rice', v: '', u: 'kg', p: 11900, n: 7, id: 'farmToday' });
+-  assert.deepStrictEqual(run(null).regions.xorazm[1], { g: 'rice', v: '', u: 'kg', p: 11900, n: 7, id: 'farmToday' });
++  assert.strictEqual(closed.stats.farmerClosed, 3);
++  // off — ҳеч кимга очиқ эмас (farmerDirectOpen false) — ҳам ёпиқ.
++  assert.deepStrictEqual(run({ ...FARMER, stage: 'off' }).regions.xorazm[1], { g: 'rice', v: '', u: 'kg', p: 12100, n: 3, id: 'farmEnded' });
++  // public — ҳамма учун очиқ; созлама йўқ/бузуқ (null) — деҳқон режими йўқ, таклиф оддий (сервер ҳам шундай).
++  const open = { g: 'rice', v: '', u: 'kg', p: 11900, n: 6, id: 'farmStale' };
++  assert.deepStrictEqual(run({ ...FARMER, stage: 'public' }).regions.xorazm[1], open);
++  assert.deepStrictEqual(run(null).regions.xorazm[1], open);
+   assert.strictEqual(run(null).stats.farmerClosed, 0);
++  // Кучдаги шартнома йўқ — деҳқон гуруҳидаги ҳамкор таклифи ҳам оддий (эга 2026-12-07 «гуруч ҳам оддий маҳсулот»).
++  assert.strictEqual(run(FARMER, new Set()).stats.farmerClosed, 0);
++  assert.strictEqual(run(FARMER, undefined).stats.farmerClosed, 3);
++  assert.strictEqual(X.buildIndex({ offers: list, groupUnits: UNITS, cfg: CFG, farmer: FARMER }).stats.farmerClosed, 0);
+ });
+ 
+ check('I8 белгиси очиқ (held) таклиф — ячейкада белгисиз таклиф бўлмаса БАҲОЛАНМАЙДИ ва индексга кирмайди', () => {
+@@ -336,6 +342,72 @@ check('I8 белгиси очиқ (held) таклиф — ячейкада бе
+   assert.deepStrictEqual([...plain.judged], ['x']);
+ });
+ 
++check('I9 белгили таклиф ёлғиз қолса — белги қўйилган кечадаги медианага солиштирилади: нархи тузатилса индексга қайтади', () => {
++  // Регрессия (SRV-HELD-1, 2026-12-14): аввал ячейкада фақат белгилилар бўлса ҳеч ким баҳоланмасди — нархи тузатилган
++  // таклиф ҳам индексга қайтмас, белгиси ёпилмасди (sm_price_flags'ни бошқа ҳеч ким ёзмайди).
++  const held = new Set(['typo', 'typo2', 'moved', 'noref']);
++  const ref = (x = {}) => ({ r: 'xorazm', g: 'rice', u: 'kg', mX2: 32000, ...x }); // медиана 16000
++  const heldRefs = new Map([['typo', ref()], ['typo2', ref()], ['moved', ref({ u: 'piece' })]]);
++  const run = (offers, cfg = CFG) => X.buildIndex({ offers, groupUnits: UNITS, cfg, held, heldRefs });
++  // Тузатилган нарх: 16200 ≥ 8000 — индексга киради, judged (runPriceIndex белгини 'normal' билан ёпади).
++  const fixed = run([offer('typo', { price: 16200 })]);
++  assert.deepStrictEqual(fixed.regions.xorazm, [{ g: 'rice', v: '', u: 'kg', p: 16200, n: 1, id: 'typo' }]);
++  assert.deepStrictEqual(fixed.groups.rice, [{ r: 'xorazm', v: '', u: 'kg', p: 16200, n: 1, id: 'typo' }]);
++  assert.deepStrictEqual([...fixed.judged], ['typo']);
++  assert.deepStrictEqual(fixed.flags, []);
++  assert.strictEqual(fixed.stats.held, 0);
++  // Айнан ярми (8000) — шубҳали эмас (O2 қоидаси); бир сўм арзон — ушланади, индексда йўқ, белги очиқ.
++  assert.deepStrictEqual([...run([offer('typo', { price: 8000 })]).judged], ['typo']);
++  const still = run([offer('typo', { price: 7999 })]);
++  assert.strictEqual(still.regions.xorazm, undefined);
++  assert.deepStrictEqual([...still.judged], []);
++  assert.deepStrictEqual(still.flags, []);
++  assert.strictEqual(still.stats.held, 1);
++  // Иккита белгили: тузатилгани киради, хатоси ушланади (бир-бирига солиштирилмайди).
++  const two = run([offer('typo', { price: 16200 }), offer('typo2', { price: 1100 })]);
++  assert.deepStrictEqual(two.regions.xorazm, [{ g: 'rice', v: '', u: 'kg', p: 16200, n: 1, id: 'typo' }]);
++  assert.deepStrictEqual([...two.judged], ['typo']);
++  assert.strictEqual(two.stats.held, 1);
++  // Асос бошқа ячейкадан (бирлик ўзгарган) ёки асос йўқ — солиштириб бўлмайди: аввалги қарор (ушланади).
++  const other = run([offer('moved', { price: 16200 }), offer('noref', { price: 16300 })]);
++  assert.strictEqual(other.regions.xorazm, undefined);
++  assert.deepStrictEqual([...other.judged], []);
++  assert.strictEqual(other.stats.held, 2);
++  // Чегара — жорий созламадан (30 %: 11200 дан арзон — шубҳали).
++  const cfg30 = X.configOf({ outlierPct: 30 });
++  assert.deepStrictEqual([...run([offer('typo', { price: 11200 })], cfg30).judged], ['typo']);
++  assert.strictEqual(run([offer('typo', { price: 11199 })], cfg30).stats.held, 1);
++  // Белгисиз қўшни бор ячейка — жорий медиана (асос ишлатилмайди): (1000, 16000) → 8500 → 1000 шубҳали.
++  const peer = run([offer('typo', { price: 1000 }), offer('b', { price: 16000 })]);
++  assert.deepStrictEqual(peer.flags.map((f) => [f.productId, f.medianX2]), [['typo', 17000]]);
++});
++
++check('PF1 PRODUCT_FIELDS: ҳисоб ўқийдиган ҳар майдон select() рўйхатида, ортиқчаси йўқ (SRV-TEST-1)', () => {
++  // runPriceIndex таклифларни `.select(...PRODUCT_FIELDS)` билан ўқийди: рўйхатда йўқ майдон production'да undefined
++  // бўлади (масалан qtyStep/smMinQty — буюртма қилиб бўладиган қолдиқ қоидаси жимгина бузилади), соф тестлар эса тўлиқ
++  // маълумот беради. Шу сабаб ҳисоб ўқиган майдонлар ёзиб олинади ва рўйхат билан солиштирилади.
++  const seen = new Set();
++  const spy = (o) => ({
++    id: o.id,
++    data: new Proxy(o.data, {
++      get(t, k, r) { if (typeof k === 'string') seen.add(k); return Reflect.get(t, k, r); },
++      has(t, k) { if (typeof k === 'string') seen.add(k); return Reflect.has(t, k); },
++    }),
++  });
++  const list = [
++    offer('a', { price: 16000, smBuyerPrice: 16500, qtyStep: 0.5, stock: 3, smVariety: { id: 'lazer' } }),
++    offer('b', { price: 80000, unit: 'pack', packQty: 5, packUnit: 'kg', smPartnerKey: 'p1', smMinQty: 2, stock: 4 }),
++    offer('c', { price: 12000, smPartnerKey: 'p_farm', stock: 9 }),
++    offer('d', { price: 1000, stock: 9 }),
++    offer('e', { price: 15000 }),
++  ].map(spy);
++  const out = X.buildIndex({ offers: list, groupUnits: UNITS, cfg: CFG, held: new Set(['zz']), farmer: FARMER, contracted: new Set(['p_farm']) });
++  assert.strictEqual(out.stats.farmerClosed, 1);
++  assert.strictEqual(out.stats.outliers, 1);
++  assert.deepStrictEqual([...seen].filter((k) => !X.PRODUCT_FIELDS.includes(k)), [], 'select() да йўқ майдон ўқиляпти');
++  assert.deepStrictEqual(X.PRODUCT_FIELDS.filter((k) => !seen.has(k)), [], 'ўқилмайдиган майдон select() да (ортиқча трафик, 37-банд)');
++});
++
+ check('P1 id прототип калити бўлса ҳам ҳисоб йиқилмайди (constructor, hasOwnProperty); «__x__» — Firestore заҳираси, кирмайди', () => {
+   // Регрессия (server-index-3): smGroupId 'constructor' (таксономия ID_RE рухсат беради) — groups[g].push TypeError, тунги
+   // иш бутунлай ёзмасди.
+@@ -370,7 +442,7 @@ check('P1 id прототип калити бўлса ҳам ҳисоб йиқи
+ check('K1 ҳисоб қоидаси калити: версия + outlierPct (тарих фақат шу калит тенг бўлса солиштирилади)', () => {
+   assert.strictEqual(X.ruleKeyOf(CFG), `${X.INDEX_RULES}:50`);
+   assert.strictEqual(X.ruleKeyOf(X.configOf({ outlierPct: 30 })), `${X.INDEX_RULES}:30`);
+-  assert.ok(Number.isInteger(X.INDEX_RULES) && X.INDEX_RULES >= 2);
++  assert.ok(Number.isInteger(X.INDEX_RULES) && X.INDEX_RULES >= 3); // 3 — SRV-HELD-1, SRV-FARMER-1 (2026-12-14)
+   assert.strictEqual(X.APP_CATALOG_LIMIT, 2000);
+ });
+ 
 -- 
 2.43.0
 

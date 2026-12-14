@@ -3,6 +3,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:flutter/foundation.dart' show compute, debugPrint;
 
 /// Excel (.xlsx) орқали оммавий юклаш (эга, 2026-11-19) — сервер callable'лари
 /// (`functions/wholesale_import.js`, default codebase, us-central1). Клиент фақат файлни
@@ -24,6 +25,18 @@ class WholesaleImportService {
   /// 7 МиБ — base64 (×4/3) callable сўровининг 10 МБ чегарасига сиғадиган энг каттаси. Супермаркет импорти ҳам шуни
   /// ишлатади (`kSmImportMaxBytes`).
   static const maxFileBytes = 7 * 1024 * 1024;
+
+  /// Excel файли → base64 UI thread'дан ташқарида (2-тўлқин, эга 2026-12-15; тезлик аудити 12.2): 7 МБ гача файлда экран
+  /// қотмасин. Веб'да [compute] шу thread'да ишлайди; isolate ишламаса — шу ерда (натижа бир хил). Супермаркет
+  /// ҳамкори импорти ҳам шуни ишлатади.
+  static Future<String> fileBase64(Uint8List bytes) async {
+    try {
+      return await compute(base64Encode, bytes, debugLabel: 'import_base64');
+    } catch (e) {
+      debugPrint('[WholesaleImport] IMPORT_BASE64_ISOLATE_FAILED: $e');
+      return base64Encode(bytes);
+    }
+  }
 
   Future<({String fileName, Uint8List bytes})> template(String market) async {
     final r = await _functions
@@ -55,7 +68,7 @@ class WholesaleImportService {
         .call<Map<String, dynamic>>({
       'market': market,
       'fileName': fileName,
-      'fileBase64': base64Encode(bytes),
+      'fileBase64': await fileBase64(bytes),
       'clientRequestId': requestId,
       ..._bizArg,
     });

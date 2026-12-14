@@ -14,8 +14,10 @@ import '../domain/sm_offer.dart';
 import '../domain/sm_qty.dart';
 import '../domain/sm_shortage.dart';
 import '../domain/sm_taxonomy.dart';
+import 'sm_catalog_disk.dart';
 
 export '../domain/sm_taxonomy.dart' show smNames;
+export 'sm_catalog_disk.dart' show SmCatalogDiskStore, SmRawCatalog, SmRawCatalogApi;
 
 /// Супермаркет сервер чақирувлари учун хато (UI калити + ички код, 25-банд).
 class SmCallError implements Exception {
@@ -60,7 +62,7 @@ abstract class SupermarketApi {
   Future<SmShortageResult> respondShortage(Map<String, dynamic> payload);
 }
 
-class FirebaseSupermarketApi implements SupermarketApi {
+class FirebaseSupermarketApi implements SupermarketApi, SmRawCatalogApi {
   FirebaseSupermarketApi({FirebaseFirestore? db, FirebaseFunctions? functions})
       : _db = db ?? FirebaseFirestore.instance,
         _fns = functions ?? FirebaseFunctions.instance;
@@ -87,8 +89,10 @@ class FirebaseSupermarketApi implements SupermarketApi {
     return out;
   }
 
+  /// 158 KB ҳужжат парси — isolate'да (2-тўлқин, эга 2026-12-15).
   @override
-  Future<SmTaxonomy> loadTaxonomy() async => SmTaxonomy.fromMap((await _taxonomyDoc.get()).data());
+  Future<SmTaxonomy> loadTaxonomy() async =>
+      smOffThread(smTaxonomyFromWire, smTaxonomyWire((await _taxonomyDoc.get()).data()), 'sm_taxonomy_parse');
 
   @override
   Future<List<SmOffer>> loadOffers(SmTaxonomy taxonomy) async => _offersOf(await _offersQuery.get(), taxonomy);
@@ -97,11 +101,21 @@ class FirebaseSupermarketApi implements SupermarketApi {
   Future<int?> loadCatalogVersion() async =>
       smCatalogVersionOf((await _db.collection('settings').doc('sm_catalog_version').get()).data());
 
+  /// Таксономия ва таклифлар параллел; UI thread'да фақат керакли майдонлар саёз нусхаланади, парс — [SmCatalogCache]
+  /// ёки [loadCatalog] да isolate'да (2-тўлқин, эга 2026-12-15).
+  @override
+  Future<SmRawCatalog> loadRawCatalog() async {
+    final r = await Future.wait<Object>([_taxonomyDoc.get(), _offersQuery.get()]);
+    return (
+      taxonomy: smTaxonomyWire((r[0] as DocumentSnapshot<Map<String, dynamic>>).data()),
+      offers: [for (final d in (r[1] as QuerySnapshot<Map<String, dynamic>>).docs) (d.id, smOfferWire(d.data()))],
+    );
+  }
+
   @override
   Future<SmCatalogData> loadCatalog() async {
-    final r = await Future.wait<Object>([_taxonomyDoc.get(), _offersQuery.get()]);
-    final taxonomy = SmTaxonomy.fromMap((r[0] as DocumentSnapshot<Map<String, dynamic>>).data());
-    return (taxonomy: taxonomy, offers: _offersOf(r[1] as QuerySnapshot<Map<String, dynamic>>, taxonomy));
+    final p = await smOffThread(smDecodeRawCatalog, (raw: await loadRawCatalog(), version: null, fetchedMs: 0), 'sm_catalog_parse');
+    return (taxonomy: p.taxonomy, offers: p.offers);
   }
 
   /// 30 тадан (Firestore `whereIn` чегараси) — сават ≤ 60 қатор → ≤ 2 сўров.
@@ -238,8 +252,19 @@ int? smCatalogVersionOf(Map<String, dynamic>? m) {
 /// каталог қайта ЎҚИЛМАЙДИ (очилишда 1 ўқиш); фарқ қилса — қайта юкланади. Белги АВВАЛ, каталог КЕЙИН ўқилади: орада
 /// ўзгариш бўлса, кейинги текширувда рақам албатта фарқ қилади (сервер шарти, functions/sm_catalog_version.js).
 /// Белги йўқ / ўқилмади — аввалги вақт қоидаси ([freshFor]). Эски APK бу ҳужжатни ўқимайди — улар учун ўзгариш йўқ.
+///
+/// Диск нусхаси (2-тўлқин, эга 2026-12-15): ҳом каталог берадиган API ([SmRawCatalogApi]) учун хотирада мос нусха
+/// бўлмаса — белги билан ёзилган диск нусхаси (белги АЙНАН бир хил ва [maxAge] ичида; парс isolate'да) — илова қайта
+/// очилганда ҳам 2000 таклиф қайта ўқилмайди. Белги ўқилмаса — диск ишлатилмайди. Сервердан юкланган каталог белги
+/// билан дискка ёзилади (кутилмайди).
 class SmCatalogCache {
   SmCatalogCache._();
+
+  static SmCatalogDiskStore? _disk = SmCatalogDiskStore.platform();
+
+  /// Тест учун: вақтинча папкадаги диск (ёки `null` — дисксиз).
+  @visibleForTesting
+  static set diskForTest(SmCatalogDiskStore? d) => _disk = d;
 
   /// ЗАХИРА (белги йўқ ёки ўқилмаганда): шундан янги — БУТУН каталог (2000 тагача ҳужжат) қайта ўқилмайди.
   /// Аудит H2 (2026-12-07): аввал 2 дақиқа эди. Оралиқда ([SupermarketController.staleAfter] дан кейин) фақат САВАТ
@@ -312,12 +337,99 @@ class SmCatalogCache {
             return cached;
           }
         }
-        final data = await api.loadCatalog();
-        final at = DateTime.now();
+        final raw = api is SmRawCatalogApi ? api as SmRawCatalogApi : null;
+        final disk = raw == null ? null : _disk;
+        // Диск: фақат ўқилган белги билан АЙНАН бир хил нусха (ва [maxAge] ичида) — тармоқсиз.
+        if (!force && mark != null && disk != null && cached?.version != mark) {
+          final d = await disk.read(mark, now: now, maxAge: maxAge);
+          if (d != null) {
+            debugPrint('[Supermarket] SM_CATALOG_DISK_HIT version=$mark offers=${d.data.offers.length} '
+                'ms=${DateTime.now().difference(now).inMilliseconds}');
+            final out = (data: d.data, at: now, fetched: d.fetched, version: mark);
+            _owner = api;
+            _value = out;
+            return out;
+          }
+        }
+        final SmCatalogData data;
+        final DateTime at;
+        if (raw != null) {
+          final r = await raw.loadRawCatalog();
+          at = DateTime.now();
+          final p = await smOffThread(
+              smDecodeRawCatalog, (raw: r, version: disk == null ? null : mark, fetchedMs: at.millisecondsSinceEpoch), 'sm_catalog_parse');
+          data = (taxonomy: p.taxonomy, offers: p.offers);
+          final bytes = p.bytes;
+          if (disk != null && mark != null && bytes != null) unawaited(disk.write(mark, bytes));
+        } else {
+          data = await api.loadCatalog();
+          at = DateTime.now();
+        }
         final out = (data: data, at: at, fetched: at, version: mark);
         _owner = api;
         _value = out;
         return out;
+      } finally {
+        if (identical(_inflightOwner, api)) {
+          _inflight = null;
+          _inflightOwner = null;
+        }
+      }
+    }();
+    return f;
+  }
+
+  /// Каталог ва таксономия ([SmTaxonomyCache]) кешлари тозаланади; диск — тестдагича қолади.
+  @visibleForTesting
+  static void resetForTest() {
+    _owner = null;
+    _value = null;
+    _inflight = null;
+    _inflightOwner = null;
+    SmTaxonomyCache.resetForTest();
+  }
+
+  @visibleForTesting
+  static void setAtForTest(DateTime at, {DateTime? fetched}) {
+    final v = _value;
+    if (v != null) _value = (data: v.data, at: at, fetched: fetched ?? v.fetched, version: v.version);
+  }
+}
+
+/// Таксономия сессия кеши (2-тўлқин, эга 2026-12-15; аудит 12.2 «таксономия сессия кеши»): ҳамкор кабинети, бозор «+»и
+/// ва рўйхатдан ўтиш шакли `taxonomy/supermarket` (~158 KB) ни ҳар очилишда қайта ўқимайди. Қоидалар каталог кеши
+/// билан БИР ХИЛ ([SmCatalogCache]): аввал белги (1 ҳужжат), кейин керак бўлса таксономия; белги кешдагиси билан бир
+/// хил ва [SmCatalogCache.maxAge] ичида — тармоқсиз; белги йўқ/ўқилмади — [SmCatalogCache.freshFor] вақт қоидаси.
+/// Сервер trigger'и таксономия ўзгаришида ҳам белгини оширади (functions/sm_catalog_version.js, `reason: 'taxonomy'`).
+class SmTaxonomyCache {
+  SmTaxonomyCache._();
+
+  static SupermarketApi? _owner;
+  static ({SmTaxonomy tx, DateTime at, DateTime fetched, int? version})? _value;
+  static SupermarketApi? _inflightOwner;
+  static Future<SmTaxonomy>? _inflight;
+
+  static Future<SmTaxonomy> get(SupermarketApi api) {
+    final running = _inflight;
+    if (running != null && identical(_inflightOwner, api)) return running;
+    _inflightOwner = api;
+    final f = _inflight = () async {
+      try {
+        final v = identical(_owner, api) ? _value : null;
+        final mark = await SmCatalogCache._readMark(api);
+        final now = DateTime.now();
+        if (v != null && now.difference(v.fetched) < SmCatalogCache.maxAge) {
+          if (mark != null && v.version == mark) {
+            _value = (tx: v.tx, at: now, fetched: v.fetched, version: mark);
+            return v.tx;
+          }
+          if (mark == null && SmCatalogCache.isFresh(v.at, now: now)) return v.tx;
+        }
+        final tx = await api.loadTaxonomy();
+        final at = DateTime.now();
+        _owner = api;
+        _value = (tx: tx, at: at, fetched: at, version: mark);
+        return tx;
       } finally {
         if (identical(_inflightOwner, api)) {
           _inflight = null;
@@ -335,21 +447,16 @@ class SmCatalogCache {
     _inflight = null;
     _inflightOwner = null;
   }
-
-  @visibleForTesting
-  static void setAtForTest(DateTime at, {DateTime? fetched}) {
-    final v = _value;
-    if (v != null) _value = (data: v.data, at: at, fetched: fetched ?? v.fetched, version: v.version);
-  }
 }
 
 /// Таксономия — аввал умумий каталог кешидан (эга 2026-12-07 «ҳамкор экрани жуда кеч очилади»): супермаркетда
 /// юкланган бўлса ([SmCatalogCache.peek], ≤ 30 дақиқа) `taxonomy/supermarket` (~158 KB) ҳар очилишда қайта ўқилмайди;
-/// кеш йўқ — сервердан. Таксономия бу ерда фақат номлар/йўналишлар учун; текширув барибир серверда.
+/// кеш йўқ — сессия кеши ([SmTaxonomyCache], белги бўйича; 2-тўлқин), сўнг сервердан. Таксономия бу ерда фақат
+/// номлар/йўналишлар учун; текширув барибир серверда.
 Future<SmTaxonomy> smTaxonomyCachedOrLoad([SupermarketApi? api]) {
   final a = api ?? FirebaseSupermarketApi.shared;
   final hit = SmCatalogCache.peek(a);
-  return hit != null ? Future.value(hit.data.taxonomy) : a.loadTaxonomy();
+  return hit != null ? Future.value(hit.data.taxonomy) : SmTaxonomyCache.get(a);
 }
 
 /// Саватни қурилмада сақлаш (илова қайта очилганда ҳам), фойдаланувчи телефони бўйича ажратилган

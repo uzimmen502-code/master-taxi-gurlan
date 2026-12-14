@@ -171,6 +171,16 @@ class SmOffer {
   /// Энг кўп миқдор (қолдиқ бўйича); чекланмаган — `null`.
   int? get maxQtyMilli => stockMilli != null && stockMilli! > 0 ? stockMilli : null;
 
+  /// [fromMap] ўқийдиган ҳужжат майдонлари (2-тўлқин, эга 2026-12-15): каталогнинг диск нусхаси ва isolate'га фақат
+  /// шулар юборилади (ортиқча маълумот сақланмайди — 40-банд). [fromMap]га янги майдон қўшилса — шу ерга ҳам (тест
+  /// `sm_catalog_disk_test` ўқилган ҳар калит шу рўйхатда эканини текширади).
+  static const fields = <String>[
+    'name', 'smGroupId', 'smCategoryId', 'smVariety', 'smQuality', 'packLabel', 'unit', 'qtyStep', 'weighed', 'stock',
+    'smStatus', 'active', 'price', 'smBuyerPrice', 'imageUrls', 'imageUrl', 'priceUpdatedAt', 'priceUpdatedBy', 'packQty',
+    'packUnit', 'packKind', 'smSample', 'smSeller', 'smHarvestYear', 'smPacks', 'smMinQty', 'smSpecial', 'description',
+    'smPartnerKey', 'smRegionId', 'smAttrs', 'video',
+  ];
+
   /// [buyer] = true — харидор кўриниши (эга 2026-12-07 «AVA устамаси»): нарх = сервер ёзган smBuyerPrice (ҳамкор нархи +
   /// устама, 100 сўмгача юқорига); йўқ бўлса — price (эски таклиф / устамасиз). Админ/ҳамкор таҳрири — price (ҳамкор нархи).
   static SmOffer fromMap(String id, Map<String, dynamic> d, {SmGroup? group, bool buyer = false}) {

@@ -80,7 +80,9 @@ class _BulkImagesScreenState extends State<BulkImagesScreen> {
     String progress(int done, int total) => uploading.replaceAll('{done}', '$done').replaceAll('{total}', '$total');
     await _run(() async {
       _busyAs(preparing);
-      final prep = prepareBulkImageFiles(picked);
+      // ZIP — алоҳида isolate'да (2-тўлқин, эга 2026-12-15): 100 МБ гача архивда экран қотмайди.
+      final prep = await prepareBulkImageFilesAsync(picked);
+      if (!mounted) return;
       setState(() {
         _skipped = prep.skipped;
         _preview = null;

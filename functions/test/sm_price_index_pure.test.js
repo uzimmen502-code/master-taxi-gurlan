@@ -16,17 +16,22 @@ function check(name, fn) {
 
 const CFG = X.configOf(null);
 const UNITS = { rice: 'kg', egg: 'piece', oil: 'l', onion: 'kg' };
+// Ҳар таклиф — АЛОҲИДА сотувчи (smPartnerKey `s_<id>`), бошқача берилмаса: эга 2026-12-14 (1-савол) медиана сотувчи
+// бўйича ва камида 2 сотувчи шарти билан — шундай маълумотда медиана аввалгидек «ҳар таклиф бир марта». Калитсиз
+// (админ/эски, битта сотувчи '') таклиф керак бўлса — `smPartnerKey: undefined`.
 const offer = (id, x = {}) => ({
   id,
-  data: { smGroupId: 'rice', smStatus: 'active', price: 16000, stock: 50, smRegionId: 'xorazm', unit: 'kg', ...x },
+  data: { smGroupId: 'rice', smStatus: 'active', price: 16000, stock: 50, smRegionId: 'xorazm', unit: 'kg', smPartnerKey: `s_${id}`, ...x },
 });
 const build = (offers, cfg = CFG) => X.buildIndex({ offers, groupUnits: UNITS, cfg });
 const row = (rows, x) => rows.find((r) => Object.entries(x).every(([k, v]) => r[k] === v));
 
-check('C1 configOf: йўқ — DEFAULTS (50 %, маълумот кам < 2, 30 кун, ёқилган)', () => {
-  assert.deepStrictEqual(X.configOf(undefined), { enabled: true, outlierPct: 50, lowDataBelow: 2, historyDays: 30, problems: [] });
-  assert.deepStrictEqual(X.configOf({ enabled: false, outlierPct: 40, lowDataBelow: 3, historyDays: 14 }),
-    { enabled: false, outlierPct: 40, lowDataBelow: 3, historyDays: 14, problems: [] });
+check('C1 configOf: йўқ — DEFAULTS (50 %, маълумот кам < 2, 30 кун, ёқилган; 2 сотувчи, навда 3 таклиф, чиқарилган гуруҳ йўқ)', () => {
+  // 2026-12-14: minSellers (1-савол), varietyMinOffers (5-савол), excludeGroupIds (2-савол) қўшилди.
+  const base = { enabled: true, outlierPct: 50, lowDataBelow: 2, historyDays: 30, minSellers: 2, varietyMinOffers: 3, excludeGroupIds: [], problems: [] };
+  assert.deepStrictEqual(X.configOf(undefined), base);
+  assert.deepStrictEqual(X.configOf({ enabled: false, outlierPct: 40, lowDataBelow: 3, historyDays: 14, minSellers: 3, varietyMinOffers: 4, excludeGroupIds: ['grain_other'] }),
+    { enabled: false, outlierPct: 40, lowDataBelow: 3, historyDays: 14, minSellers: 3, varietyMinOffers: 4, excludeGroupIds: ['grain_other'], problems: [] });
 });
 
 check('C2 configOf: нотўғри қиймат — DEFAULT + problems (сатр, каср, чегарадан ташқари)', () => {
@@ -146,7 +151,9 @@ check('I4 вилоятсиз таклиф кирмайди (тахмин йўқ)
   assert.deepStrictEqual(out.groups.rice.map((r) => r.r), ['fargona', 'xorazm']);
 });
 
-check('I5 ҳар хил бирлик аралашмайди: кг ва 5 кг қоп (кг нархи) бирга, дона — алоҳида қатор; ўлчамсиз қадоқ — йўқ', () => {
+check('I5 ҳар хил бирлик аралашмайди: кг ва 5 кг қоп (кг нархи) бирга; гуруҳ бирлигидан бошқаси (дона) — кирмайди (9-савол); ўлчамсиз қадоқ — йўқ', () => {
+  // 2026-12-14 (9-савол): аввал дона таклифи алоҳида қатор эди ({u:'piece'}); энди гуруҳ бутун мамлакатда битта
+  // бирликда (гуруч — кг), дона таклифи индексга ҳам, медианага ҳам кирмайди — unitMismatch.
   const out = build([
     offer('kg1', { price: 16000 }),
     offer('bag5', { price: 75000, unit: 'pack', packQty: 5, packUnit: 'kg' }), // 15000 / кг
@@ -155,17 +162,18 @@ check('I5 ҳар хил бирлик аралашмайди: кг ва 5 кг қ
   ]);
   assert.deepStrictEqual(out.regions.xorazm, [
     { g: 'rice', v: '', u: 'kg', p: 15000, n: 2, id: 'bag5' },
-    { g: 'rice', v: '', u: 'piece', p: 900, n: 1, id: 'pc1' },
   ]);
   assert.strictEqual(out.stats.notComparable, 1);
+  assert.strictEqual(out.stats.unitMismatch, 1);
 });
 
 check('O1 «50 %дан ортиқ арзон» — индексга кирмайди, flags га тушади (медиана, сон, чегара сақланади)', () => {
   const out = build([offer('a', { price: 16000 }), offer('b', { price: 16500 }), offer('c', { price: 17000 }), offer('typo', { price: 1600 })]);
   // Медиана (1600, 16000, 16500, 17000) = (16000 + 16500) / 2 = 16250 → чегара 8125.
   assert.deepStrictEqual(out.regions.xorazm, [{ g: 'rice', v: '', u: 'kg', p: 16000, n: 3, id: 'a' }]);
+  // 2026-12-14: белгига тўплам тури (basis) ва ундаги турли сотувчилар сони (sellers) қўшилди.
   assert.deepStrictEqual(out.flags, [{ productId: 'typo', groupId: 'rice', regionId: 'xorazm', unit: 'kg', varietyId: '', price: 1600,
-    offerPrice: 1600, medianX2: 32500, offers: 4, outlierPct: 50 }]);
+    offerPrice: 1600, medianX2: 32500, offers: 4, sellers: 4, basis: 'group', outlierPct: 50 }]);
   assert.strictEqual(out.stats.outliers, 1);
 });
 
@@ -267,7 +275,7 @@ check('I6 буюртма қилиб бўладиган қолдиқ: қадам�
     offer('fine', { price: 13500, stock: 0.5, qtyStep: 0.5 }), // қадам 0.5 — бор
     offer('minq', { price: 11000, stock: 3, qtyStep: 1, smMinQty: 5, smPartnerKey: 'p1' }), // ҳамкор: минимум 5 > 3 — йўқ
     offer('minqok', { price: 14000, stock: 5, qtyStep: 1, smMinQty: 5, smPartnerKey: 'p1' }), // айнан 5 — бор
-    offer('minqAva', { price: 11500, stock: 3, qtyStep: 1, smMinQty: 5 }), // ҳамкорсиз: минимум буюртмада текширилмайди — бор
+    offer('minqAva', { price: 11500, stock: 3, qtyStep: 1, smMinQty: 5, smPartnerKey: undefined }), // ҳамкорсиз: минимум буюртмада текширилмайди — бор
     offer('odd', { price: 10500, stock: 3, qtyStep: 2, smMinQty: 3, smPartnerKey: 'p1' }), // энг кичик рухсат 4 — йўқ
   ]);
   assert.deepStrictEqual(out.regions.xorazm, [{ g: 'rice', v: '', u: 'kg', p: 11500, n: 4, id: 'minqAva' }]);
@@ -288,7 +296,7 @@ check('I7 шартномали деҳқон таклифи — оддий хар
     offer('farmStale', { price: 11900, smPartnerKey: 'p_f1', smSeller: seller({ contract: false }) }), // нусха эски, шартнома кучда — йўқ
     offer('farmEnded', { price: 12100, smPartnerKey: 'p_f2', smSeller: seller() }), // нусхада contract:true, жонли шартнома йўқ — бор
     offer('farmNoName', { price: 12300, smPartnerKey: 'p_f4', smSeller: seller({ farmName: ' ' }) }), // сервер farmName'га қарамайди — йўқ
-    offer('farmNoKey', { price: 12400 }), // ҳамкорсиз — бор
+    offer('farmNoKey', { price: 12400, smPartnerKey: undefined }), // ҳамкорсиз — бор
     offer('eggFarm', { smGroupId: 'egg', unit: 'piece', price: 900, smPartnerKey: 'p_farm' }), // деҳқон гуруҳи эмас — бор
   ];
   const run = (farmer, keys = contracted) => X.buildIndex({ offers: list, groupUnits: UNITS, cfg: CFG, farmer, contracted: keys });
@@ -532,11 +540,15 @@ check('P1 id прототип калити бўлса ҳам ҳисоб йиқи
   assert.deepStrictEqual(Object.keys(out.regions).sort(), ['constructor', 'xorazm']);
 });
 
-check('K1 ҳисоб қоидаси калити: версия + outlierPct (тарих фақат шу калит тенг бўлса солиштирилади)', () => {
-  assert.strictEqual(X.ruleKeyOf(CFG), `${X.INDEX_RULES}:50`);
-  assert.strictEqual(X.ruleKeyOf(X.configOf({ outlierPct: 30 })), `${X.INDEX_RULES}:30`);
-  // 3 — SRV-HELD-1, SRV-FARMER-1; 4 — белгилилар ячейкаси жорий медиана билан (SRV-HELD-2) (2026-12-14).
-  assert.ok(Number.isInteger(X.INDEX_RULES) && X.INDEX_RULES >= 4);
+check('K1 ҳисоб қоидаси калити: версия + outlierPct + minSellers + varietyMinOffers (тарих фақат шу калит тенг бўлса солиштирилади)', () => {
+  // 2026-12-14: калитга minSellers ва varietyMinOffers қўшилди (қайси таклиф киришини ўзгартиради); excludeGroupIds — йўқ.
+  assert.strictEqual(X.ruleKeyOf(CFG), `${X.INDEX_RULES}:50:2:3`);
+  assert.strictEqual(X.ruleKeyOf(X.configOf({ outlierPct: 30 })), `${X.INDEX_RULES}:30:2:3`);
+  assert.strictEqual(X.ruleKeyOf(X.configOf({ minSellers: 3 })), `${X.INDEX_RULES}:50:3:3`);
+  assert.strictEqual(X.ruleKeyOf(X.configOf({ varietyMinOffers: 4 })), `${X.INDEX_RULES}:50:2:4`);
+  assert.strictEqual(X.ruleKeyOf(X.configOf({ excludeGroupIds: ['grain_other'] })), X.ruleKeyOf(CFG));
+  // 3 — SRV-HELD-1, SRV-FARMER-1; 4 — белгилилар ячейкаси жорий медиана билан (SRV-HELD-2); 5 — эга қарорлари 2026-12-14.
+  assert.strictEqual(X.INDEX_RULES, 5);
   assert.strictEqual(X.APP_CATALOG_LIMIT, 2000);
 });
 
@@ -544,6 +556,405 @@ check('S1 тунги жадвал 02:50 (Тошкент) ва схема 1; ко
   assert.strictEqual(X.SCHEDULE, '50 2 * * *');
   assert.strictEqual(X.SCHEMA, 1);
   assert.deepStrictEqual([X.INDEX, X.GROUPS, X.FLAGS, X.CONFIG_DOC.join('/')], ['sm_price_index', 'sm_price_index_groups', 'sm_price_flags', 'settings/sm_price_index']);
+  assert.deepStrictEqual([X.MODULE_DEFAULTS_DOC.join('/'), X.SM_MODULE_ID], ['config/module_defaults', 'supermarket']);
+});
+
+// ── Эга қарорлари 2026-12-14 ──
+
+check('C3 configOf: minSellers 2..20, varietyMinOffers 2..50, excludeGroupIds (≤ 200 id, ҳар бири тўғри) — чегаралар; хато — сукут + problems', () => {
+  const ok = X.configOf({ minSellers: 2, varietyMinOffers: 2 });
+  assert.deepStrictEqual([ok.minSellers, ok.varietyMinOffers, ok.problems], [2, 2, []]);
+  const hi = X.configOf({ minSellers: 20, varietyMinOffers: 50 });
+  assert.deepStrictEqual([hi.minSellers, hi.varietyMinOffers, hi.problems], [20, 50, []]);
+  for (const [raw, key] of [[{ minSellers: 1 }, 'minSellers'], [{ minSellers: 21 }, 'minSellers'], [{ minSellers: '2' }, 'minSellers'], [{ minSellers: 2.5 }, 'minSellers'],
+    [{ varietyMinOffers: 1 }, 'varietyMinOffers'], [{ varietyMinOffers: 51 }, 'varietyMinOffers'], [{ varietyMinOffers: null }, 'varietyMinOffers']]) {
+    const c = X.configOf(raw);
+    assert.deepStrictEqual(c.problems, [key], JSON.stringify(raw));
+    assert.strictEqual(c[key], X.DEFAULTS[key], JSON.stringify(raw));
+  }
+  const ids = (n) => Array.from({ length: n }, (_, i) => `g${i}`);
+  assert.deepStrictEqual(X.configOf({ excludeGroupIds: ids(200) }).excludeGroupIds, ids(200));
+  assert.deepStrictEqual(X.configOf({ excludeGroupIds: [] }).problems, []);
+  for (const bad of [ids(201), 'grain_other', ['ok_id', 'bad id'], ['__x__'], [1], [''], null, { a: 1 }]) {
+    const c = X.configOf({ excludeGroupIds: bad });
+    assert.deepStrictEqual([c.excludeGroupIds, c.problems], [[], ['excludeGroupIds']], JSON.stringify(bad).slice(0, 40));
+  }
+  // Сукут массиви музлатилган — қайтган рўйхат нусха (чақирувчи ўзгартирса DEFAULTS бузилмайди).
+  const c = X.configOf(null);
+  c.excludeGroupIds.push('x');
+  assert.deepStrictEqual(X.configOf(null).excludeGroupIds, []);
+});
+
+check('Q1a медиана СОТУВЧИ бўйича: битта сотувчининг кўп қиммат таклифи медианани сурмайди; сотувчининг энг арзони олинади', () => {
+  // Таклиф бўйича медиана (9000, 10500, 20000 × 5) = 20000 → чегара 10000 → 9000 шубҳали бўларди.
+  const a = (i, p) => offer(`a${i}`, { price: p, smPartnerKey: 'A' });
+  const many = [offer('b', { price: 9000 }), offer('c', { price: 10500 }), a(0, 20000), a(1, 20000), a(2, 20000), a(3, 20000), a(4, 20000)];
+  const out = build(many);
+  // Сотувчи бўйича: A 20000, b 9000, c 10500 → медиана 10500 → чегара 5250 → ҳеч ким шубҳали эмас.
+  assert.deepStrictEqual(out.flags, []);
+  assert.deepStrictEqual(out.regions.xorazm, [{ g: 'rice', v: '', u: 'kg', p: 9000, n: 7, id: 'b' }]);
+  // Манфий назорат: ўша нархлар, ҳар таклиф алоҳида сотувчи — таклиф бўйича медиана, 9000 шубҳали.
+  const distinct = build(many.map((o) => offer(o.id, { price: o.data.price })));
+  assert.deepStrictEqual(distinct.flags.map((f) => [f.productId, f.medianX2, f.sellers, f.offers]), [['b', 40000, 7, 7]]);
+  // Сотувчининг ўз қиммат таклифлари унинг хато арзон таклифини яширмайди (медианада A — энг арзони, 1000).
+  const typo = build([a(0, 30000), a(1, 1000), offer('b', { price: 16000 }), offer('c', { price: 16500 })]);
+  assert.deepStrictEqual(typo.flags.map((f) => [f.productId, f.medianX2, f.sellers, f.offers]), [['a1', 32000, 3, 4]]);
+  assert.deepStrictEqual(typo.regions.xorazm, [{ g: 'rice', v: '', u: 'kg', p: 16000, n: 3, id: 'b' }]);
+});
+
+check('Q1b тўпламда сотувчи < 2 — текширув йўқ (текширувсиз киради); айнан 2 — текширилади; калитсиз таклифлар — битта сотувчи', () => {
+  const one = build([offer('t', { price: 1000, smPartnerKey: 'A' }), offer('n', { price: 20000, smPartnerKey: 'A' })]);
+  assert.deepStrictEqual(one.flags, []);
+  assert.deepStrictEqual(one.regions.xorazm, [{ g: 'rice', v: '', u: 'kg', p: 1000, n: 2, id: 't' }]);
+  assert.deepStrictEqual([one.stats.unchecked, one.stats.outliers, one.stats.held], [2, 0, 0]);
+  assert.deepStrictEqual([...one.judged].sort(), ['n', 't']);
+  // Калитсиз (йўқ, '', бўш жой) — битта сотувчи '' (INFERRED): уч таклиф ҳам текширувсиз.
+  const legacy = build([offer('t', { price: 1000, smPartnerKey: undefined }), offer('n', { price: 20000, smPartnerKey: '' }),
+    offer('m', { price: 21000, smPartnerKey: '  ' })]);
+  assert.deepStrictEqual([legacy.flags, legacy.stats.unchecked], [[], 3]);
+  // Чегара: иккинчи сотувчи — текширув бор: A (1000, 20000) → 1000; B 21000 → медиана 11000 → чегара 5500.
+  const twoList = [offer('t', { price: 1000, smPartnerKey: 'A' }), offer('n', { price: 20000, smPartnerKey: 'A' }), offer('b', { price: 21000, smPartnerKey: 'B' })];
+  const two = build(twoList);
+  assert.deepStrictEqual(two.flags.map((f) => [f.productId, f.sellers, f.offers, f.medianX2, f.basis]), [['t', 2, 3, 22000, 'group']]);
+  assert.deepStrictEqual(two.regions.xorazm, [{ g: 'rice', v: '', u: 'kg', p: 20000, n: 2, id: 'n' }]);
+  assert.strictEqual(two.stats.unchecked, 0);
+  // minSellers созламадан: 3 бўлса — 2 сотувчи кам, текширув йўқ.
+  assert.deepStrictEqual(build(twoList, X.configOf({ minSellers: 3 })).flags, []);
+  assert.strictEqual(X.sellerKeyOf({ smPartnerKey: ' p1 ' }), 'p1');
+  assert.deepStrictEqual([X.sellerKeyOf({}), X.sellerKeyOf({ smPartnerKey: 7 }), X.sellerKeyOf(null)], ['', '', '']);
+});
+
+check('Q1c битта сотувчи тўпламидаги белгили таклиф — белги кечасидаги медианага: ҳали арзон — ушланади, тузатилса — қайтади', () => {
+  const held = new Set(['t']);
+  const heldRefs = new Map([['t', { r: 'xorazm', g: 'rice', u: 'kg', mX2: 32000 }]]); // медиана 16000 → чегара 8000
+  const run = (p) => X.buildIndex({ offers: [offer('t', { price: p, smPartnerKey: 'A' }), offer('n', { price: 20000, smPartnerKey: 'A' })],
+    groupUnits: UNITS, cfg: CFG, held, heldRefs });
+  const still = run(1000);
+  assert.deepStrictEqual(still.regions.xorazm, [{ g: 'rice', v: '', u: 'kg', p: 20000, n: 1, id: 'n' }]);
+  assert.deepStrictEqual([still.stats.held, still.stats.unchecked, still.flags.length, still.judged.has('t')], [1, 1, 0, false]);
+  const fixed = run(9000);
+  assert.deepStrictEqual(fixed.regions.xorazm, [{ g: 'rice', v: '', u: 'kg', p: 9000, n: 2, id: 't' }]);
+  assert.deepStrictEqual([fixed.stats.held, fixed.flags.length, fixed.judged.has('t')], [0, 0, true]); // белги 'normal' билан ёпилади
+  // Чегара: айнан ярми (8000) — қайтади; бир сўм арзон — ушланади.
+  assert.strictEqual(run(8000).judged.has('t'), true);
+  assert.strictEqual(run(7999).stats.held, 1);
+});
+
+// 5-савол: нав «ўз тўплами» — камида 3 таклиф ва 2 сотувчи. Навсиз C1..C3 — ҳар бири алоҳида сотувчи.
+const CHEAP = () => [offer('C1', { price: 10000 }), offer('C2', { price: 11000 }), offer('C3', { price: 12000 })];
+const lazer = (id, price, seller) => offer(id, { price, smPartnerKey: seller, smVariety: { id: 'lazer' } });
+
+check('Q5a нав ячейкада 3 таклиф ва 2 сотувчи — НАВ медианаси (variety); навга кирмаганлар — гуруҳ медианаси', () => {
+  const out = build([lazer('L1', 30000, 's1'), lazer('L2', 31000, 's1'), lazer('L3', 9000, 's2'), ...CHEAP()]);
+  // Нав: s1 30000, s2 9000 → M2 39000 → чегара 9750 → L3 шубҳали. Гуруҳ медианаси (9000, 10000, 11000, 12000, 30000)
+  // = 11000 бўлганда L3 шубҳали эмас эди.
+  assert.deepStrictEqual(out.flags.map((f) => [f.productId, f.basis, f.sellers, f.offers, f.medianX2, f.varietyId]),
+    [['L3', 'variety', 2, 3, 39000, 'lazer']]);
+  assert.deepStrictEqual(out.regions.xorazm, [
+    { g: 'rice', v: '', u: 'kg', p: 10000, n: 5, id: 'C1' },
+    { g: 'rice', v: 'lazer', u: 'kg', p: 30000, n: 2, id: 'L1' },
+  ]);
+});
+
+check('Q5b нав 2 таклифли — гуруҳ медианаси; 3 таклиф лекин 1 сотувчи — гуруҳ медианаси; varietyMinOffers созламадан', () => {
+  const twoOffers = [lazer('L1', 30000, 's1'), lazer('L3', 9000, 's2'), ...CHEAP()];
+  assert.deepStrictEqual(build(twoOffers).flags, []);
+  const oneSeller = build([lazer('L1', 30000, 's1'), lazer('L2', 31000, 's1'), lazer('L3', 9000, 's1'), ...CHEAP()]);
+  // Гуруҳ: s1 энг арзони 9000, C1..C3 → медиана 10500 → чегара 5250 → ҳеч ким шубҳали эмас.
+  assert.deepStrictEqual(oneSeller.flags, []);
+  assert.deepStrictEqual(oneSeller.regions.xorazm.map((r) => [r.v, r.p, r.n]), [['', 9000, 6], ['lazer', 9000, 3]]);
+  // Чегара созламадан: varietyMinOffers 4 — 3 таклифли нав ўз тўплами эмас; 2 — 2 таклифли нав ўз тўплами.
+  const three = [lazer('L1', 30000, 's1'), lazer('L2', 31000, 's1'), lazer('L3', 9000, 's2'), ...CHEAP()];
+  assert.deepStrictEqual(build(three, X.configOf({ varietyMinOffers: 4 })).flags, []);
+  assert.deepStrictEqual(build(twoOffers, X.configOf({ varietyMinOffers: 2 })).flags.map((f) => [f.productId, f.basis, f.medianX2]), [['L3', 'variety', 39000]]);
+});
+
+check('Q5c гуруҳ тўплами медиана ва ишонч учун нав таклифларини ҳам олади, лекин фақат навга кирмаганларни баҳолайди', () => {
+  // Нав (1000, 1000, 1100; 3 сотувчи) — ўзи баҳоланади. Навсиз N1 3000: навсиз медиана (3000, 10000, 10500) = 10000 бўлса
+  // шубҳали эди; гуруҳ тўплами барча сотувчилар бўйича (1000, 1000, 1100, 3000, 10000, 10500) → 2050 → чегара 1025 — йўқ.
+  const list = [lazer('L1', 1000, 'a'), lazer('L2', 1000, 'b'), lazer('L3', 1100, 'c'),
+    offer('N1', { price: 3000 }), offer('N2', { price: 10000 }), offer('N3', { price: 10500 })];
+  const out = build(list);
+  assert.deepStrictEqual(out.flags, []);
+  assert.deepStrictEqual(out.regions.xorazm[0], { g: 'rice', v: '', u: 'kg', p: 1000, n: 6, id: 'L1' });
+  // Ишонч: навсизлар ҳаммаси белгили (асоси нормал эмас), нав аъзолари белгисиз — гуруҳ тўплами ишончли: N лар жорий
+  // медиана билан баҳоланади (нормал — белги ёпилади).
+  const held = new Set(['N1', 'N2', 'N3']);
+  const ref = { r: 'xorazm', g: 'rice', u: 'kg', mX2: 400000 };
+  const heldRefs = new Map([['N1', ref], ['N2', ref], ['N3', ref]]);
+  const h = X.buildIndex({ offers: list, groupUnits: UNITS, cfg: CFG, held, heldRefs });
+  assert.deepStrictEqual([h.flags, h.stats.held, [...h.judged].sort()], [[], 0, ['L1', 'L2', 'L3', 'N1', 'N2', 'N3']]);
+});
+
+check('Q9a canonicalUnitOf: таксономия бирлиги (маълум, pack эмас) — таклифсиз ҳам; pack/йўқ/номаълум — кўпчилик, тенгда алифбо', () => {
+  const m = (o) => new Map(Object.entries(o));
+  assert.strictEqual(X.canonicalUnitOf('kg', m({ piece: 9 })), 'kg');
+  assert.strictEqual(X.canonicalUnitOf('g', m({ kg: 5 })), 'g');
+  assert.strictEqual(X.canonicalUnitOf('bunch', new Map()), 'bunch');
+  assert.strictEqual(X.canonicalUnitOf('pack', m({ kg: 2, piece: 1 })), 'kg');
+  assert.strictEqual(X.canonicalUnitOf('pack', m({ piece: 2, kg: 1 })), 'piece');
+  assert.strictEqual(X.canonicalUnitOf('pack', m({ l: 1, kg: 1 })), 'kg'); // тенг — алифбо
+  assert.strictEqual(X.canonicalUnitOf('', m({ piece: 2, kg: 1 })), 'piece');
+  assert.strictEqual(X.canonicalUnitOf(undefined, m({ l: 1 })), 'l');
+  assert.strictEqual(X.canonicalUnitOf('sack', m({ l: 1 })), 'l'); // номаълум таксономия бирлиги
+  assert.strictEqual(X.canonicalUnitOf('pack', new Map()), '');
+});
+
+check('Q9b гуруҳ бирлиги бутун мамлакатда битта: таксономия бирлиги; қадоқ packUnit бўйича киради; бошқа бирлик — unitMismatch', () => {
+  const units = { ...UNITS, flour: 'pack' };
+  const run = (offers) => X.buildIndex({ offers, groupUnits: units, cfg: CFG });
+  // Гуруч (кг): кг таклифи ва 5 кг қоп киради; дона таклифлари кўп бўлса ҳам кирмайди (таксономия устун).
+  const rice = run([offer('kg1', { price: 16000 }), offer('bag', { price: 75000, unit: 'pack', packQty: 5, packUnit: 'kg', smRegionId: 'fargona' }),
+    offer('pc1', { price: 900, unit: 'piece' }), offer('pc2', { price: 950, unit: 'piece', smRegionId: 'fargona' })]);
+  assert.deepStrictEqual(rice.groups.rice, [
+    { r: 'fargona', v: '', u: 'kg', p: 15000, n: 1, id: 'bag' },
+    { r: 'xorazm', v: '', u: 'kg', p: 16000, n: 1, id: 'kg1' },
+  ]);
+  assert.strictEqual(rice.stats.unitMismatch, 2);
+  // Ун (гуруҳ бирлиги 'pack'): кўпчилик кг-қадоқ (2 та, икки вилоятда) — дона-қадоқ кирмайди.
+  const fl = (id, x) => offer(id, { smGroupId: 'flour', unit: 'pack', ...x });
+  const flour = run([fl('f1', { price: 9000, packQty: 1, packUnit: 'kg' }), fl('f2', { price: 20000, packQty: 2, packUnit: 'kg', smRegionId: 'fargona' }),
+    fl('f3', { price: 5000, packQty: 10, packUnit: 'piece' })]);
+  assert.deepStrictEqual(flour.groups.flour, [
+    { r: 'fargona', v: '', u: 'kg', p: 10000, n: 1, id: 'f2' },
+    { r: 'xorazm', v: '', u: 'kg', p: 9000, n: 1, id: 'f1' },
+  ]);
+  assert.strictEqual(flour.stats.unitMismatch, 1);
+  // Медианага ҳам кирмайди: дона таклифи (жуда арзон «бирлик нархи») кг ячейкасидаги медианани сурмайди.
+  const med = run([offer('a', { price: 16000 }), offer('b', { price: 16500 }), offer('c', { price: 17000 }),
+    offer('p1', { price: 100, unit: 'piece' }), offer('p2', { price: 100, unit: 'piece' }), offer('p3', { price: 100, unit: 'piece' })]);
+  assert.deepStrictEqual([med.flags, med.stats.unitMismatch, med.regions.xorazm.length], [[], 3, 1]);
+  // Таксономияда йўқ гуруҳ — таклифлар кўпчилиги (дона 2, кг 1).
+  const misc = run([offer('m1', { smGroupId: 'misc', unit: 'piece', price: 500 }), offer('m2', { smGroupId: 'misc', unit: 'piece', price: 600 }),
+    offer('m3', { smGroupId: 'misc', unit: 'kg', price: 700 })]);
+  assert.deepStrictEqual(misc.regions.xorazm, [{ g: 'misc', v: '', u: 'piece', p: 500, n: 2, id: 'm1' }]);
+  assert.strictEqual(misc.stats.unitMismatch, 1);
+});
+
+// 3-савол: туманлар (geo_districts) ва модул қатламлари.
+const DISTRICTS = [
+  { id: 'gurlan', regionId: 'xorazm' }, { id: 'urganch', regionId: 'xorazm', active: true },
+  { id: 'fargona_sh', regionId: 'fargona' }, { id: 'quvasoy', regionId: 'fargona' },
+  { id: 'nukus', regionId: 'qoraqalpogiston' },
+  { id: 'chust', regionId: 'namangan', active: false }, // нофаол
+  { id: 'noregion', regionId: '' },
+];
+const SM_ON = { manualModules: ['supermarket'], modules: { supermarket: { status: 'enabled' } } };
+const SM_OFF = { manualModules: ['supermarket'], modules: { supermarket: { status: 'hidden' } } };
+const regionsOf = (x) => {
+  const s = X.openRegionsOf({ serviceRegions: { overrides: {} }, districts: DISTRICTS, ...x });
+  return s === null ? null : [...s].sort();
+};
+
+check('Q3a openRegionsOf: config/module_defaults йўқ — null (фильтр йўқ, fail-open); бўш ҳужжат — ҳақиқий созлама', () => {
+  assert.strictEqual(regionsOf({ defaultsDoc: null }), null);
+  assert.strictEqual(regionsOf({ defaultsDoc: undefined }), null);
+  assert.deepStrictEqual(regionsOf({ defaultsDoc: {} }), []);
+});
+
+check('Q3b enforce=true: сукут очиқ — фаол туманли вилоятлар; туман override ёпади; бутун вилоят ёпилса — вилоят ёпиқ', () => {
+  const on = { enforce: true, modules: { supermarket: { status: 'enabled' } } };
+  assert.deepStrictEqual(regionsOf({ defaultsDoc: on }), ['fargona', 'qoraqalpogiston', 'xorazm']); // namangan — фақат нофаол туман
+  assert.deepStrictEqual(regionsOf({ defaultsDoc: on, districtModules: { fargona_sh: SM_OFF } }), ['fargona', 'qoraqalpogiston', 'xorazm']);
+  assert.deepStrictEqual(regionsOf({ defaultsDoc: on, districtModules: { fargona_sh: SM_OFF, quvasoy: SM_OFF } }), ['qoraqalpogiston', 'xorazm']);
+  // coming_soon / soon — очиқ эмас (фақат 'enabled').
+  assert.deepStrictEqual(regionsOf({ defaultsDoc: { enforce: true, modules: { supermarket: 'coming_soon' } } }), []);
+});
+
+check('Q3c туман override вилоятни очади (фақат manualModules даги калит); нофаол туман очмайди; active йўқ — фаол', () => {
+  const off = { enforce: true, modules: { supermarket: { status: 'hidden' } } };
+  assert.deepStrictEqual(regionsOf({ defaultsDoc: off }), []);
+  assert.deepStrictEqual(regionsOf({ defaultsDoc: off, districtModules: { gurlan: SM_ON } }), ['xorazm']); // gurlan'да active йўқ
+  assert.deepStrictEqual(regionsOf({ defaultsDoc: off, districtModules: { gurlan: { modules: { supermarket: 'enabled' } } } }), []); // manualModules'сиз
+  assert.deepStrictEqual(regionsOf({ defaultsDoc: off, districtModules: { chust: SM_ON } }), []); // нофаол туман
+  assert.deepStrictEqual(regionsOf({ defaultsDoc: off, districtModules: { noregion: SM_ON } }), []); // вилоятсиз туман
+});
+
+check('Q3d МФЙ (service_area) override вилоятни очади; нофаол МФЙ, тумани йўқ ёки бошқа модул — йўқ', () => {
+  const off = { enforce: true, modules: { supermarket: { status: 'hidden' } } };
+  assert.deepStrictEqual(regionsOf({ defaultsDoc: off, areas: [{ districtId: 'nukus', data: SM_ON }] }), ['qoraqalpogiston']);
+  assert.deepStrictEqual(regionsOf({ defaultsDoc: off, areas: [{ districtId: 'nukus', active: false, data: SM_ON }] }), []);
+  assert.deepStrictEqual(regionsOf({ defaultsDoc: off, areas: [{ districtId: 'unknown_d', data: SM_ON }, { districtId: '', data: SM_ON }, null] }), []);
+  assert.deepStrictEqual(regionsOf({ defaultsDoc: off, areas: [{ districtId: 'nukus', data: { manualModules: ['taxi'], modules: { taxi: 'enabled' } } }] }), []);
+  // МФЙ ёпиқ, туман очиқ — туманнинг ўзи вилоятни очади; МФЙ очиқ, туман ёпиқ — МФЙ очади.
+  assert.deepStrictEqual(regionsOf({ defaultsDoc: off, districtModules: { nukus: SM_ON }, areas: [{ districtId: 'nukus', data: SM_OFF }] }), ['qoraqalpogiston']);
+  assert.deepStrictEqual(regionsOf({ defaultsDoc: off, districtModules: { nukus: SM_OFF }, areas: [{ districtId: 'nukus', data: SM_ON }] }), ['qoraqalpogiston']);
+  // Нофаол туман МФЙси ҳам очмайди.
+  assert.deepStrictEqual(regionsOf({ defaultsDoc: off, areas: [{ districtId: 'chust', data: SM_ON }] }), []);
+});
+
+check('Q3e хизмат вилояти бириктириши (settings/sm_service_regions): туман бошқа вилоятни очади, ўзиникини эмас', () => {
+  const off = { enforce: true, modules: { supermarket: { status: 'hidden' } } };
+  const sr = { overrides: { gurlan: 'qoraqalpogiston' } };
+  assert.deepStrictEqual(regionsOf({ defaultsDoc: off, serviceRegions: sr, districtModules: { gurlan: SM_ON } }), ['qoraqalpogiston']);
+  assert.deepStrictEqual(regionsOf({ defaultsDoc: off, serviceRegions: sr, districtModules: { gurlan: SM_ON, urganch: SM_ON } }), ['qoraqalpogiston', 'xorazm']);
+  // Вилояти йўқ туман бириктирилган бўлса ҳам очмайди — supermarket.serviceRegionOfDistrict каби (таклифи вилоятсиз).
+  assert.deepStrictEqual(regionsOf({ defaultsDoc: off, serviceRegions: { overrides: { noregion: 'xorazm' } }, districtModules: { noregion: SM_ON } }), []);
+});
+
+check('Q3f enforce=false (клиент kill-switch’и): модул бирор қатламда БОР бўлса — ҳолатидан қатъи назар очиқ; ҳеч қаерда йўқ — ёпиқ', () => {
+  assert.deepStrictEqual(regionsOf({ defaultsDoc: { modules: { supermarket: { status: 'hidden' } } } }), ['fargona', 'qoraqalpogiston', 'xorazm']);
+  assert.deepStrictEqual(regionsOf({ defaultsDoc: { enforce: false, modules: {} } }), []);
+  assert.deepStrictEqual(regionsOf({ defaultsDoc: { enforce: false, modules: { taxi: 'enabled' } }, districtModules: { quvasoy: SM_OFF } }), ['fargona']);
+  assert.deepStrictEqual(regionsOf({ defaultsDoc: { enforce: false, modules: {} }, areas: [{ districtId: 'gurlan', data: SM_OFF }] }), ['xorazm']);
+});
+
+check('Q3g buildIndex: модул ёпиқ вилоят таклифи кирмайди (regionClosed), медианага ҳам; openRegions null — фильтр йўқ', () => {
+  const list = [offer('x1', { price: 16000 }), offer('f1', { price: 15000, smRegionId: 'fargona' }), offer('f2', { price: 100, smRegionId: 'fargona' })];
+  const open = X.buildIndex({ offers: list, groupUnits: UNITS, cfg: CFG, openRegions: new Set(['xorazm']) });
+  assert.deepStrictEqual(Object.keys(open.regions), ['xorazm']);
+  assert.deepStrictEqual([open.stats.regionClosed, open.stats.sellable, open.flags.length], [2, 3, 0]);
+  const all = X.buildIndex({ offers: list, groupUnits: UNITS, cfg: CFG, openRegions: null });
+  assert.deepStrictEqual(Object.keys(all.regions).sort(), ['fargona', 'xorazm']);
+  assert.strictEqual(all.stats.regionClosed, 0);
+  assert.deepStrictEqual(X.buildIndex({ offers: list, groupUnits: UNITS, cfg: CFG, openRegions: new Set() }).regions, Object.create(null));
+});
+
+check('Q2 excludeGroupIds: рўйхатдаги гуруҳ таклифлари кирмайди (excludedGroup) — медианага ҳам; бўш рўйхат — ўзгариш йўқ', () => {
+  const list = [offer('r1', { price: 16000 }), offer('e1', { smGroupId: 'egg', unit: 'piece', price: 1300 }), offer('e2', { smGroupId: 'egg', unit: 'piece', price: 100 }),
+    offer('e3', { smGroupId: 'egg', unit: 'piece', price: 1400 })];
+  const base = build(list);
+  assert.deepStrictEqual(Object.keys(base.groups).sort(), ['egg', 'rice']);
+  assert.strictEqual(base.flags.length, 1); // e2 — тухум медианасидан арзон
+  const ex = build(list, X.configOf({ excludeGroupIds: ['egg'] }));
+  assert.deepStrictEqual(Object.keys(ex.groups), ['rice']);
+  assert.deepStrictEqual([ex.stats.excludedGroup, ex.flags.length, ex.regions.xorazm.length], [3, 0, 1]);
+  assert.deepStrictEqual(build(list, X.configOf({ excludeGroupIds: ['grain_other'] })).groups.egg, base.groups.egg);
+});
+
+const F = (x = {}) => ({ productId: 'x', groupId: 'rice', regionId: 'xorazm', unit: 'kg', varietyId: '', price: 1000, offerPrice: 1000,
+  medianX2: 32000, offers: 3, sellers: 3, basis: 'group', outlierPct: 50, ...x });
+const D = '2026-12-15';
+
+check('Q8a planFlagWrite: янги белги — open, firstDay/episodeDay, тарих [flagged]; очиқ белги, қарор йўқ — ўзгармайди', () => {
+  const p = X.planFlagWrite(null, F(), D);
+  assert.deepStrictEqual(p, { set: { ...F(), active: true, lastDay: D, status: 'open', firstDay: D, episodeDay: D,
+    history: [{ day: D, event: 'flagged', price: 1000 }] }, del: [], create: true });
+  // Очиқ, status 'open', нарх ўзгарган ҳам — қарор йўқ: status ва тарих тегилмайди (в).
+  const open = X.planFlagWrite({ active: true, status: 'open', offerPrice: 900, history: [{ day: 'd0', event: 'flagged', price: 900 }] }, F(), D);
+  assert.deepStrictEqual(open, { set: { ...F(), active: true, lastDay: D }, del: [], create: false });
+});
+
+check('Q8b (в) админ қарори бор, очиқ белги, нарх ўша — қарор сақланади; (б) нарх ўзгарди — яна open, reviewedBy/reviewedAt ўчади, тарих price_changed', () => {
+  const prev = { active: true, status: 'ok', reviewedBy: '998909990001', reviewedAt: 't', offerPrice: 1000, history: [{ day: 'd0', event: 'flagged', price: 1000 }] };
+  assert.deepStrictEqual(X.planFlagWrite(prev, F(), D), { set: { ...F(), active: true, lastDay: D }, del: [], create: false });
+  const changed = X.planFlagWrite(prev, F({ offerPrice: 1200, price: 1200 }), D);
+  assert.deepStrictEqual(changed.del, ['reviewedBy', 'reviewedAt']);
+  assert.strictEqual(changed.set.status, 'open');
+  assert.deepStrictEqual(changed.set.history, [{ day: 'd0', event: 'flagged', price: 1000 },
+    { day: D, event: 'price_changed', price: 1200, prevStatus: 'ok', prevBy: '998909990001' }]);
+  // Сақланган offerPrice йўқ — қарор қайси нархга эканлиги номаълум: қайта очилади.
+  const noPrice = X.planFlagWrite({ active: true, status: 'confirmed' }, F(), D);
+  assert.deepStrictEqual([noPrice.set.status, noPrice.del, noPrice.set.history.map((h) => [h.event, h.prevStatus, h.prevBy])],
+    ['open', ['reviewedBy', 'reviewedAt'], [['price_changed', 'confirmed', undefined]]]);
+});
+
+check('Q8c (а) ёпилган белги қайта шубҳали — янги давр: open; қарор бўлса reviewedBy/reviewedAt ўчади; тарих reflagged', () => {
+  const prev = { active: false, status: 'ok', reviewedBy: '998909990001', clearedDay: 'd1', clearReason: 'normal', offerPrice: 1000,
+    history: [{ day: 'd0', event: 'flagged', price: 1000 }, { day: 'd1', event: 'cleared', reason: 'normal', price: 16000 }] };
+  const p = X.planFlagWrite(prev, F(), D);
+  assert.deepStrictEqual(p.del, ['clearedDay', 'clearReason', 'reviewedBy', 'reviewedAt']);
+  assert.deepStrictEqual([p.set.status, p.set.episodeDay, p.set.active, p.create], ['open', D, true, false]);
+  assert.deepStrictEqual(p.set.history[2], { day: D, event: 'reflagged', price: 1000, prevStatus: 'ok', prevBy: '998909990001' });
+  // Аввалги ҳолат 'open' (қарор йўқ) — reviewed майдонлари тегилмайди, тарихда аввалги қарор йўқ.
+  const fresh = X.planFlagWrite({ ...prev, status: 'open', reviewedBy: undefined }, F(), D);
+  assert.deepStrictEqual(fresh.del, ['clearedDay', 'clearReason']);
+  assert.deepStrictEqual(fresh.set.history[2], { day: D, event: 'reflagged', price: 1000 });
+});
+
+check('Q8d тарих: энг кўпи 10 ёзув, эскиси тушади; бузуқ ёзувлар ташланади; planFlagClear — ёпиш ёзуви, админ қарори тегилмайди', () => {
+  const ten = Array.from({ length: 10 }, (_, i) => ({ day: `d${i}`, event: 'flagged' }));
+  const h = X.appendHistory(ten, { day: 'new', event: 'reflagged' });
+  assert.deepStrictEqual([h.length, h[0].day, h[9].day], [X.HISTORY_MAX, 'd1', 'new']);
+  assert.deepStrictEqual(X.appendHistory([1, null, 'x', { day: 'a' }], { day: 'b' }), [{ day: 'a' }, { day: 'b' }]);
+  assert.deepStrictEqual(X.appendHistory(undefined, { day: 'b' }), [{ day: 'b' }]);
+  assert.strictEqual(X.appendHistory(ten.slice(0, 9), { day: 'z' }).length, 10); // 9 + 1 — ҳеч нарса тушмайди
+  assert.deepStrictEqual(X.planFlagClear({ status: 'ok', history: ten }, 'normal', D, 16000),
+    { active: false, clearedDay: D, clearReason: 'normal', history: [...ten.slice(1), { day: D, event: 'cleared', reason: 'normal', price: 16000 }] });
+  assert.deepStrictEqual(X.planFlagClear({}, 'gone', D, undefined).history, [{ day: D, event: 'cleared', reason: 'gone' }]);
+});
+
+check('I12 ячейка тўплами чети (кўзғалмас нуқта, сақланадиган ҳолат): 1-ишда «белгиланди», 2-ишда «ушланди» — қаторлар ва белги асослари ўзгармайди', () => {
+  // Нав «lazer» (s1 × 2, s2; 3 таклиф, 2 сотувчи — ўз тўплами) — ҳаммаси белгили, асоси нормал эмас (ишончсиз). Навсиз b
+  // (s3, 1000) — белгисиз, ячейка тўпламининг ягона гувоҳи. 1-иш: ячейка медианаси (1000, 10000, 10000) → b шубҳали —
+  // белгиланади (асос 20000). 2-иш: гувоҳ йўқ — ячейка тўплами ишончсиз, b ушланади (белгиси 1-иш ёзгани қолади).
+  const offers = [lazer('L1', 10000, 's1'), lazer('L2', 10000, 's1'), lazer('L3', 10000, 's2'), offer('b', { price: 1000, smPartnerKey: 's3' }),
+    offer('e', { smGroupId: 'egg', unit: 'piece', price: 900 })];
+  const stale = { r: 'xorazm', g: 'rice', u: 'kg', mX2: 100000 };
+  let active = new Map([['L1', stale], ['L2', stale], ['L3', stale]]);
+  const runs = [];
+  for (let i = 0; i < 3; i += 1) {
+    const built = X.buildIndex({ offers, groupUnits: UNITS, cfg: CFG, held: new Set(active.keys()), heldRefs: active });
+    const next = new Map(active);
+    for (const id of built.judged) next.delete(id);
+    for (const f of built.flags) next.set(f.productId, { r: f.regionId, g: f.groupId, u: f.unit, mX2: f.medianX2 });
+    active = next;
+    runs.push({ built, state: JSON.stringify([...active].sort(([a], [b]) => (a < b ? -1 : 1))) });
+  }
+  assert.deepStrictEqual(runs[0].built.flags.map((f) => [f.productId, f.basis, f.medianX2]), [['b', 'group', 20000]]);
+  assert.deepStrictEqual([runs[1].built.flags, runs[1].built.stats.held], [[], 4]);
+  for (const r of runs.slice(1)) {
+    assert.strictEqual(r.state, runs[0].state);
+    assert.deepStrictEqual(r.built.regions, runs[0].built.regions);
+    assert.deepStrictEqual(r.built.groups, runs[0].built.groups);
+  }
+  assert.deepStrictEqual(runs[0].built.regions.xorazm, [{ g: 'egg', v: '', u: 'piece', p: 900, n: 1, id: 'e' }]);
+});
+
+check('I13 кўзғалмас нуқта — сотувчилар ва навлар билан 20 000 та тасодифий ячейка (қатъий seed): сақланадиган ҳолат 1-ишдан кейин ўзгармайди', () => {
+  // Сақланадиган ҳолат: вилоят/гуруҳ қаторлари ва очиқ белгилар (асоси билан) — runPriceIndex ёзадиган нарса. Тасниф
+  // (белгиланди/ушланди) 2-ишда фақат I12 четида ўзгариши мумкин: 2-ишда янги белги йўқ, 1-иш белгиси эса ушланади;
+  // 3-иш — 2-ишнинг айнан ўзи. Тасодиф — mulberry32 (I11 даги LCG нинг кетма-кет чиқишлари боғлиқ: I12 чети 20 000
+  // ҳолатда ҳам учрамади).
+  let a = 20261214;
+  const rnd = (n) => {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return Math.floor((((t ^ (t >>> 14)) >>> 0) / 4294967296) * n);
+  };
+  const seen = { flips: 0, variety: 0, held: 0, unchecked: 0 };
+  for (let k = 0; k < 20000; k += 1) {
+    const cfg = X.configOf({ outlierPct: [30, 50, 70][rnd(3)], minSellers: 2 + rnd(2), varietyMinOffers: 2 + rnd(3) });
+    const n = 1 + rnd(8);
+    const offers = [];
+    let active = new Map();
+    for (let i = 0; i < n; i += 1) {
+      const id = `o${i}`;
+      const v = rnd(3);
+      offers.push(offer(id, { price: 1000 + rnd(19001), smPartnerKey: ['', 'A', 'B', 'C'][rnd(4)] || undefined, smVariety: v ? { id: `v${v}` } : undefined }));
+      const kind = rnd(4); // 0 — белгисиз; 1 — асос шу ячейка; 2 — асос бошқа бирлик; 3 — асос йўқ
+      if (kind) active.set(id, kind === 3 ? undefined : { r: 'xorazm', g: 'rice', u: kind === 1 ? 'kg' : 'piece', mX2: 2 * (1000 + rnd(19001)) });
+    }
+    const states = [];
+    const built = [];
+    for (let i = 0; i < 3; i += 1) {
+      const refs = new Map([...active].filter(([, x]) => x));
+      const b = X.buildIndex({ offers, groupUnits: UNITS, cfg, held: new Set(active.keys()), heldRefs: refs });
+      const next = new Map(active);
+      for (const id of b.judged) next.delete(id);
+      for (const f of b.flags) next.set(f.productId, { r: f.regionId, g: f.groupId, u: f.unit, mX2: f.medianX2 });
+      active = next;
+      states.push(JSON.stringify({ regions: b.regions, groups: b.groups, active: [...active].sort(([x], [y]) => (x < y ? -1 : 1)) }));
+      built.push(b);
+    }
+    assert.strictEqual(states[1], states[0], `case ${k}`);
+    assert.strictEqual(states[2], states[0], `case ${k}`);
+    const f = built.map((b) => b.flags.map((x) => JSON.stringify(x)));
+    assert.deepStrictEqual(f[2], f[1], `case ${k}`);
+    if (JSON.stringify(f[1]) !== JSON.stringify(f[0])) {
+      seen.flips += 1;
+      assert.ok(f[1].every((x) => f[0].includes(x)), `case ${k}: 2-ишда янги белги`);
+      const still = new Set(built[1].flags.map((x) => x.productId));
+      for (const x of built[0].flags) assert.ok(still.has(x.productId) || !built[1].judged.has(x.productId), `case ${k}: ${x.productId}`);
+    }
+    if (built[0].flags.some((x) => x.basis === 'variety')) seen.variety += 1;
+    if (built[0].stats.held) seen.held += 1;
+    if (built[0].stats.unchecked) seen.unchecked += 1;
+  }
+  // Тасодифий тўплам барча йўлларни қамрасин (акс ҳолда тест фақат осон ҳолатларни текширади).
+  for (const [k, v] of Object.entries(seen)) assert.ok(v > 0, `${k} учрамади`);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

@@ -2,6 +2,8 @@
  * «Нарх воситалари» 1-босқич (эга 2026-12-13) — sm_price_index.runPriceIndex, Firestore Emulator (ҳақиқий Admin SDK).
  * Вилоят/гуруҳ ҳужжатлари, кунлик нусха, кечаги/7 кунлик нарх, шубҳали нарх белгиси (админ қарори сақланади), қайта
  * ишга тушиш (идемпотент), эскирган гуруҳ ва тарих тозалаш, ўчирилган созлама, ҳақиқий index.js жадвал экспорти.
+ * Эга қарорлари 2026-12-14 (F23–F29): медиана сотувчи бўйича, нав тўплами, гуруҳнинг ягона бирлиги, фақат модул очиқ
+ * вилоятлар, чиқарилган гуруҳлар, админ қарори ва белги тарихи, янги созламалар ва ҳисоб қоидаси калити.
  *
  *   firebase emulators:exec --only firestore --project demo-sm-price-index "node test/sm_price_index_cf.test.js"
  */
@@ -44,15 +46,17 @@ const at = (day) => Date.parse(`${day}T02:50:00+05:00`);
 const D1 = '2026-12-14';
 const D2 = '2026-12-15';
 const TAX = { categories: [{ id: 'food', groups: [{ id: 'rice', unit: 'kg' }, { id: 'egg', unit: 'piece' }, { id: 'oil', unit: 'l' }] }] };
-const OFFER = (x) => ({ smGroupId: 'rice', smStatus: 'active', price: 16000, stock: 50, smRegionId: 'xorazm', unit: 'kg', name: 'Гуруч',
-  smPartnerKey: 'k1', ...x });
+// Ҳар таклиф — АЛОҲИДА сотувчи (smPartnerKey `k_<id>`), бошқача берилмаса: эга 2026-12-14 (1-савол) медиана сотувчи
+// бўйича ва камида 2 сотувчи шарти билан. Аввал ҳаммаси 'k1' эди — энди бу битта сотувчи, текширув умуман йўқ бўларди.
+const OFFER = (id, x) => ({ smGroupId: 'rice', smStatus: 'active', price: 16000, stock: 50, smRegionId: 'xorazm', unit: 'kg', name: 'Гуруч',
+  smPartnerKey: `k_${id}`, ...x });
 const logs = [];
 const log = (f) => logs.push(f);
 
 async function seed() {
   await clearEmulator();
   await db.doc('taxonomy/supermarket').set(TAX);
-  const put = (id, x) => db.doc(`platform_products/${id}`).set(OFFER(x));
+  const put = (id, x) => db.doc(`platform_products/${id}`).set(OFFER(id, x));
   await Promise.all([
     put('x_lazer1', { price: 16500, smVariety: { id: 'lazer' } }),
     put('x_lazer2', { price: 17000, smVariety: { id: 'lazer' } }),
@@ -66,7 +70,7 @@ async function seed() {
     put('x_oil', { smGroupId: 'oil', unit: 'l', price: 9800, smBuyerPrice: 10300 }), // харидор нархи
   ]);
   // unit майдони ЙЎҚ таклиф — гуруҳ бирлиги (дона) олинади.
-  const { unit, ...egg } = OFFER({ smGroupId: 'egg', price: 1350 });
+  const { unit, ...egg } = OFFER('x_egg', { smGroupId: 'egg', price: 1350 });
   await db.doc('platform_products/x_egg').set(egg);
 }
 
@@ -108,11 +112,13 @@ async function main() {
 
   await check('F3 шубҳали нарх: sm_price_flags — open, firstDay, медиана; таклиф ҳужжатига ТЕГИЛМАЙДИ (каталог белгиси ошмайди)', async () => {
     const f = await get('sm_price_flags/x_typo');
+    // 2026-12-14: sellers/basis (1- ва 5-савол) ва history (8-савол) қўшилди.
     assert.deepStrictEqual(strip(f), { productId: 'x_typo', groupId: 'rice', regionId: 'xorazm', unit: 'kg', varietyId: '', price: 1600,
-      offerPrice: 1600, medianX2: 33000, offers: 5, outlierPct: 50, active: true, lastDay: D1, status: 'open', firstDay: D1, episodeDay: D1 });
+      offerPrice: 1600, medianX2: 33000, offers: 5, sellers: 5, basis: 'group', outlierPct: 50, active: true, lastDay: D1, status: 'open',
+      firstDay: D1, episodeDay: D1, history: [{ day: D1, event: 'flagged', price: 1600 }] });
     // Медиана (1600, 16000, 16500, 17000, 18000) = 16500 → 2× = 33000; чегара 8250 > 1600.
     const p = await get('platform_products/x_typo');
-    assert.deepStrictEqual(Object.keys(p).sort(), Object.keys(OFFER({ price: 1600 })).sort());
+    assert.deepStrictEqual(Object.keys(p).sort(), Object.keys(OFFER('x_typo', { price: 1600 })).sort());
   });
 
   await check('F4 идемпотент: шу кун қайта ишга тушса — натижа айнан бир хил, белги қайта яратилмайди (firstDay ўзгармайди)', async () => {
@@ -182,7 +188,8 @@ async function main() {
     const on = await X.runPriceIndex(db, admin, { nowMs: at(D1), log });
     assert.strictEqual(on.flags, 1);
     assert.strictEqual((await get('sm_price_index/xorazm')).lowDataBelow, 3);
-    assert.deepStrictEqual(logs.map((l) => l.errorCode), ['SM_PRICE_INDEX_CONFIG_INVALID']);
+    // config/module_defaults йўқ (3-савол) — фильтрсиз ҳисоб, огоҳлантириш логи.
+    assert.deepStrictEqual(logs.map((l) => l.errorCode), ['SM_PRICE_INDEX_CONFIG_INVALID', 'SM_PRICE_INDEX_MODULE_CONFIG_MISSING']);
     assert.deepStrictEqual(logs[0].fields, ['outlierPct']);
   });
 
@@ -200,7 +207,7 @@ async function main() {
   const fresh = async (offers) => {
     await clearEmulator();
     await db.doc('taxonomy/supermarket').set(TAX);
-    await Promise.all(Object.entries(offers).map(([id, x]) => db.doc(`platform_products/${id}`).set(OFFER(x))));
+    await Promise.all(Object.entries(offers).map(([id, x]) => db.doc(`platform_products/${id}`).set(OFFER(id, x))));
   };
   const D3 = '2026-12-16';
 
@@ -314,7 +321,7 @@ async function main() {
     const many = async (from, to) => {
       for (let i = from; i < to; i += 450) {
         const b = db.batch();
-        for (let j = i; j < Math.min(to, i + 450); j += 1) b.set(db.doc(`platform_products/h${String(j).padStart(5, '0')}`), OFFER({ smStatus: 'hidden' }));
+        for (let j = i; j < Math.min(to, i + 450); j += 1) b.set(db.doc(`platform_products/h${String(j).padStart(5, '0')}`), OFFER(`h${j}`, { smStatus: 'hidden' }));
         await b.commit();
       }
     };
@@ -398,7 +405,7 @@ async function main() {
       const upd = (ids, x) => Promise.all(ids.map((id) => db.doc(`platform_products/${id}`).update(x)));
       await upd(['y', 'z'], { smStatus: 'out_of_stock' });
       await upd(['u1', 'u2', 'u3'], { price: 1000 });
-      await db.doc('platform_products/x').set(OFFER({ price: 100 }));
+      await db.doc('platform_products/x').set(OFFER('x', { price: 100 }));
       await X.runPriceIndex(db, admin, { nowMs: at(D2), log });
       await upd(['u1', 'u2', 'u3'], { smStatus: 'out_of_stock' });
       await upd(['y', 'z'], { smStatus: 'active' });
@@ -499,8 +506,8 @@ async function main() {
       await pad.commit();
       const upd = (ids, x) => Promise.all(ids.map((id) => db.doc(`platform_products/${id}`).update(x)));
       await upd(['c1', 'c2', 'c3'], { smStatus: 'out_of_stock' });
-      await Promise.all(['m1', 'm2', 'm3'].map((id) => db.doc(`platform_products/${id}`).set(OFFER({ price: 3000 }))));
-      await db.doc('platform_products/a').set(OFFER({ price: 500 }));
+      await Promise.all(['m1', 'm2', 'm3'].map((id) => db.doc(`platform_products/${id}`).set(OFFER(id, { price: 3000 }))));
+      await db.doc('platform_products/a').set(OFFER('a', { price: 500 }));
       const batches = [];
       await assert.rejects(X.runPriceIndex(failCommit(n, batches), admin, { nowMs: at(D2), log }), /INJECTED_BATCH_FAIL/);
       const fa0 = await get('sm_price_flags/a');
@@ -531,7 +538,7 @@ async function main() {
     const scenario = async () => {
       await fresh({ b: { price: 16000 }, c: { price: 16500 } });
       await X.runPriceIndex(db, admin, { nowMs: at(D1), log });
-      await db.doc('platform_products/x').set(OFFER({ price: 1000 }));
+      await db.doc('platform_products/x').set(OFFER('x', { price: 1000 }));
     };
     await scenario();
     const all = [];
@@ -566,7 +573,7 @@ async function main() {
     for (let i = 0; i < ids.length; i += 400) {
       const b = db.batch();
       for (const j of ids.slice(i, i + 400)) {
-        b.set(db.doc(`platform_products/q${String(j).padStart(4, '0')}`), OFFER({ price: j < 401 ? 100 : 10000 }));
+        b.set(db.doc(`platform_products/q${String(j).padStart(4, '0')}`), OFFER(`q${j}`, { price: j < 401 ? 100 : 10000 }));
       }
       await b.commit();
     }
@@ -590,6 +597,222 @@ async function main() {
     await fresh({ t1: { price: 100 }, t2: { price: 10000 }, t3: { price: 10000 } });
     await X.runPriceIndex(db, admin, { nowMs: at(D1), log });
     assert.deepStrictEqual(logs.filter((l) => l.errorCode === 'SM_PRICE_INDEX_FLAGS_OVER_BATCH'), [], 'оддий кечада огоҳлантириш йўқ');
+  });
+
+  // ── Эга қарорлари 2026-12-14 (1, 2, 3, 5, 8, 9-саволлар) ──
+  const D4 = '2026-12-17';
+  const D5 = '2026-12-18';
+  const updAll = (ids, x) => Promise.all(ids.map((id) => db.doc(`platform_products/${id}`).update(x)));
+
+  await check('F23 медиана СОТУВЧИ бўйича (1-савол): битта сотувчининг кўп қиммат таклифи медианани сурмайди; ячейкада битта сотувчи — текширув йўқ; иккинчиси қайтса — бор', async () => {
+    // A — 5 та 20000 (битта сотувчи). Таклиф бўйича медиана (9000, 10500, 20000 × 5) = 20000 → 9000 шубҳали бўларди;
+    // сотувчи бўйича (A 20000, b 9000, c 10500) = 10500 → чегара 5250 — шубҳали йўқ.
+    const A = { price: 20000, smPartnerKey: 'k_A' };
+    await fresh({ a0: A, a1: A, a2: A, a3: A, a4: A, b: { price: 9000 }, c: { price: 10500 } });
+    const out = await X.runPriceIndex(db, admin, { nowMs: at(D1), log });
+    assert.deepStrictEqual([out.flags, out.outliers, out.unchecked], [0, 0, 0]);
+    assert.deepStrictEqual((await get('sm_price_index/xorazm')).rows, [{ g: 'rice', v: '', u: 'kg', p: 9000, n: 7, id: 'b' }]);
+    // b ва c сотувдан чиқди — ячейкада фақат A (1 сотувчи < minSellers 2): медиана ишлатилмайди, таклифлар текширувсиз
+    // киради (unchecked), белги йўқ.
+    await updAll(['b', 'c'], { smStatus: 'out_of_stock' });
+    await db.doc('platform_products/a0').update({ price: 2000 });
+    const out2 = await X.runPriceIndex(db, admin, { nowMs: at(D2), log });
+    assert.deepStrictEqual([out2.flags, out2.outliers, out2.unchecked, out2.held], [0, 0, 5, 0]);
+    assert.deepStrictEqual((await get('sm_price_index/xorazm')).rows, [{ g: 'rice', v: '', u: 'kg', p: 2000, n: 5, id: 'a0', p1: 9000 }]);
+    assert.strictEqual((await db.collection(X.FLAGS).get()).size, 0);
+    // Чегара: иккинчи сотувчи (айнан minSellers) қайтди — текширув бор: (A 2000, c 10500) → 6250 → 2000 < 3125 — шубҳали.
+    await db.doc('platform_products/c').update({ smStatus: 'active' });
+    const out3 = await X.runPriceIndex(db, admin, { nowMs: at(D3), log });
+    assert.deepStrictEqual([out3.flags, out3.unchecked], [1, 0]);
+    const f = await get('sm_price_flags/a0');
+    assert.deepStrictEqual([f.active, f.sellers, f.offers, f.medianX2, f.basis], [true, 2, 6, 12500, 'group']);
+    assert.deepStrictEqual((await get('sm_price_index/xorazm')).rows, [{ g: 'rice', v: '', u: 'kg', p: 10500, n: 5, id: 'c', p1: 2000 }]);
+  });
+
+  await check('F24 нав ўз тўплами (5-савол): навда 3 таклиф ва 2 сотувчи — нав медианаси (basis variety); 2 таклиф қолса — ячейка медианаси', async () => {
+    const lz = (x) => ({ smVariety: { id: 'lazer' }, ...x });
+    await fresh({ L1: lz({ price: 30000, smPartnerKey: 'k_s1' }), L2: lz({ price: 31000, smPartnerKey: 'k_s1' }), L3: lz({ price: 9000 }),
+      C1: { price: 10000 }, C2: { price: 11000 }, C3: { price: 12000 } });
+    const out = await X.runPriceIndex(db, admin, { nowMs: at(D1), log });
+    assert.strictEqual(out.flags, 1);
+    // Нав: s1 30000, L3 9000 → 2× медиана 39000 → чегара 9750 > 9000. Ячейка медианаси (11000) билан шубҳали эмас эди.
+    const f = await get('sm_price_flags/L3');
+    assert.deepStrictEqual([f.basis, f.varietyId, f.sellers, f.offers, f.medianX2, f.price], ['variety', 'lazer', 2, 3, 39000, 9000]);
+    assert.deepStrictEqual((await get('sm_price_index/xorazm')).rows, [
+      { g: 'rice', v: '', u: 'kg', p: 10000, n: 5, id: 'C1' },
+      { g: 'rice', v: 'lazer', u: 'kg', p: 30000, n: 2, id: 'L1' },
+    ]);
+    // L2 сотувдан чиқди — навда 2 таклиф (< varietyMinOffers 3): ячейка медианаси (s1 30000, 9000, 10000, 11000, 12000)
+    // = 11000 → чегара 5500 → L3 нормал: белги ёпилади, индексга киради.
+    await db.doc('platform_products/L2').update({ smStatus: 'out_of_stock' });
+    await X.runPriceIndex(db, admin, { nowMs: at(D2), log });
+    const f2 = await get('sm_price_flags/L3');
+    assert.deepStrictEqual([f2.active, f2.clearReason], [false, 'normal']);
+    assert.deepStrictEqual((await get('sm_price_index/xorazm')).rows, [
+      { g: 'rice', v: '', u: 'kg', p: 9000, n: 5, id: 'L3', p1: 10000 },
+      { g: 'rice', v: 'lazer', u: 'kg', p: 9000, n: 2, id: 'L3', p1: 30000 },
+    ]);
+  });
+
+  await check('F25 гуруҳ бирлиги бутун мамлакатда битта (9-савол): таксономия бирлиги, қадоқ packUnit бўйича; бошқа бирлик кирмайди; гуруҳ «pack» — кўпчилик', async () => {
+    const fl = (x) => ({ smGroupId: 'flour', unit: 'pack', ...x });
+    await fresh({ kg1: { price: 16000 }, bag: { price: 75000, unit: 'pack', packQty: 5, packUnit: 'kg' }, pc: { price: 900, unit: 'piece' },
+      f1: fl({ packQty: 1, packUnit: 'kg', price: 9000 }), f2: fl({ packQty: 2, packUnit: 'kg', price: 20000, smRegionId: 'fargona' }),
+      f3: fl({ packQty: 10, packUnit: 'piece', price: 5000 }) });
+    await db.doc('taxonomy/supermarket').set({ categories: [...TAX.categories, { id: 'bakery', groups: [{ id: 'flour', unit: 'pack' }] }] });
+    const out = await X.runPriceIndex(db, admin, { nowMs: at(D1), log });
+    assert.strictEqual(out.unitMismatch, 2); // pc (дона, гуруч — кг), f3 (дона-қадоқ, ун — кўпчилик кг)
+    assert.deepStrictEqual((await get('sm_price_index/xorazm')).rows, [
+      { g: 'flour', v: '', u: 'kg', p: 9000, n: 1, id: 'f1' },
+      { g: 'rice', v: '', u: 'kg', p: 15000, n: 2, id: 'bag' },
+    ]);
+    assert.deepStrictEqual((await get('sm_price_index_groups/flour')).rows.map((r) => [r.r, r.u, r.p]), [['fargona', 'kg', 10000], ['xorazm', 'kg', 9000]]);
+  });
+
+  await check('F26 фақат Супермаркет модули очиқ вилоятлар (3-савол): туман ва МФЙ override, хизмат вилояти, нофаол туман, enforce=false; созлама йўқ — фильтрсиз', async () => {
+    await fresh({ x1: { price: 16000 }, f1: { price: 15000, smRegionId: 'fargona' }, q1: { price: 14000, smRegionId: 'qoraqalpogiston' },
+      n1: { price: 13000, smRegionId: 'namangan' }, a1: { price: 12000, smRegionId: 'andijon' } });
+    const put = (path, data) => db.doc(path).set(data);
+    await Promise.all([
+      put('geo_districts/gurlan', { regionId: 'xorazm', name: 'Гурлан' }), put('geo_districts/fargona_sh', { regionId: 'fargona', active: true }),
+      put('geo_districts/qoqon', { regionId: 'fargona' }), put('geo_districts/nukus', { regionId: 'qoraqalpogiston' }),
+      put('geo_districts/chust', { regionId: 'namangan', active: false }),
+      put('service_areas/area_nukus_1', { districtId: 'nukus', active: true, name: 'МФЙ' }),
+    ]);
+    const ids = async (r) => (await get(`sm_price_index/${r}`)).rows.map((x) => x.id);
+    const ALL = ['andijon', 'fargona', 'namangan', 'qoraqalpogiston', 'xorazm'];
+    // 1) config/module_defaults йўқ — фильтр йўқ (module_gate CONFIG_MISSING каби), огоҳлантириш логи.
+    logs.length = 0;
+    let out = await X.runPriceIndex(db, admin, { nowMs: at(D1), log });
+    assert.deepStrictEqual([out.openRegions, out.regionClosed, out.regions], [null, 0, 5]);
+    assert.deepStrictEqual(logs.map((l) => l.errorCode), ['SM_PRICE_INDEX_MODULE_CONFIG_MISSING']);
+    // 2) enforce: true, сукут ёпиқ. Гурлан (туман override) ва Нукус МФЙси очиқ; Қўқон очиқ, хизмат вилояти — Андижон
+    //    (settings/sm_service_regions), ўз вилояти (Фарғона) эмас; Чуст очиқ, лекин нофаол туман.
+    const ON = { manualModules: ['supermarket'], modules: { supermarket: { status: 'enabled' } } };
+    await Promise.all([
+      put('config/module_defaults', { enforce: true, modules: { supermarket: { status: 'hidden' }, taxi: { status: 'enabled' } } }),
+      put('geo_district_modules/gurlan', { ...ON, districtId: 'gurlan', regionId: 'xorazm' }),
+      put('geo_district_modules/qoqon', { ...ON, districtId: 'qoqon', regionId: 'fargona' }),
+      put('geo_district_modules/chust', ON),
+      put('service_area_modules/area_nukus_1', { ...ON, districtId: 'nukus', regionId: 'qoraqalpogiston' }),
+      put('settings/sm_service_regions', { overrides: { qoqon: 'andijon' }, version: 1 }),
+    ]);
+    logs.length = 0;
+    out = await X.runPriceIndex(db, admin, { nowMs: at(D1) + 3600000, log });
+    assert.deepStrictEqual([out.openRegions, out.regionClosed], [3, 2]);
+    assert.deepStrictEqual(logs, []);
+    // Ёпиқ вилоятда эски нарх кўринмайди: вилоят ҳужжати — бўш қатор, гуруҳ ҳужжатида йўқ.
+    assert.deepStrictEqual(await Promise.all(ALL.map(ids)), [['a1'], [], [], ['q1'], ['x1']]);
+    assert.deepStrictEqual((await get('sm_price_index_groups/rice')).rows.map((x) => x.r), ['andijon', 'qoraqalpogiston', 'xorazm']);
+    // 3) Туман override 'hidden' (enforce: true) — Хоразм ёпилади (бошқа туман йўқ).
+    await put('geo_district_modules/gurlan', { manualModules: ['supermarket'], modules: { supermarket: { status: 'hidden' } } });
+    out = await X.runPriceIndex(db, admin, { nowMs: at(D1) + 7200000, log });
+    assert.deepStrictEqual([out.openRegions, out.regionClosed], [2, 3]);
+    assert.deepStrictEqual(await ids('xorazm'), []);
+    // 4) enforce: false (клиент kill-switch'и) — модул бирор қатламда БОР бўлса ҳолатидан қатъи назар очиқ: Гурлан
+    //    ('hidden', лекин бор) — Хоразм очиқ; Фарғона шаҳар (ҳеч қаерда йўқ) — ёпиқ.
+    await put('config/module_defaults', { enforce: false, modules: { taxi: { status: 'enabled' } } });
+    out = await X.runPriceIndex(db, admin, { nowMs: at(D1) + 10800000, log });
+    assert.deepStrictEqual([out.openRegions, out.regionClosed], [3, 2]);
+    assert.deepStrictEqual(await Promise.all(ALL.map(ids)), [['a1'], [], [], ['q1'], ['x1']]);
+    // 5) Ҳеч қаерда очиқ эмас — ҳамма вилоят бўш, гуруҳ ҳужжати ўчади, огоҳлантириш логи.
+    await Promise.all(['geo_district_modules/gurlan', 'geo_district_modules/qoqon', 'geo_district_modules/chust', 'service_area_modules/area_nukus_1']
+      .map((x) => db.doc(x).delete()));
+    logs.length = 0;
+    out = await X.runPriceIndex(db, admin, { nowMs: at(D1) + 14400000, log });
+    assert.deepStrictEqual([out.openRegions, out.regionClosed], [0, 5]);
+    assert.deepStrictEqual(logs.map((l) => l.errorCode), ['SM_PRICE_INDEX_NO_OPEN_REGIONS']);
+    assert.deepStrictEqual(await Promise.all(ALL.map(ids)), [[], [], [], [], []]);
+    assert.strictEqual(await get('sm_price_index_groups/rice'), null);
+  });
+
+  await check('F27 чиқарилган гуруҳлар (2-савол, excludeGroupIds): индекс ва медианага кирмайди, гуруҳ ҳужжати ўчади, белги очиқ қолади; бузуқ рўйхат — эътиборсиз + лог', async () => {
+    const egg = (price) => ({ smGroupId: 'egg', unit: 'piece', price });
+    await fresh({ r1: { price: 16000 }, e1: egg(1300), e2: egg(100), e3: egg(1400) });
+    let out = await X.runPriceIndex(db, admin, { nowMs: at(D1), log });
+    assert.deepStrictEqual([out.flags, out.excludedGroup], [1, 0]);
+    assert.ok(await get('sm_price_index_groups/egg'));
+    await db.doc('settings/sm_price_index').set({ excludeGroupIds: ['egg'] });
+    out = await X.runPriceIndex(db, admin, { nowMs: at(D2), log });
+    assert.deepStrictEqual([out.flags, out.excludedGroup, out.cleared], [0, 3, 0]);
+    assert.strictEqual(await get('sm_price_index_groups/egg'), null);
+    // Чиқариш ҳисоб қоидасини ўзгартирмайди — бошқа гуруҳларда p1 сақланади.
+    assert.deepStrictEqual((await get('sm_price_index/xorazm')).rows, [{ g: 'rice', v: '', u: 'kg', p: 16000, n: 1, id: 'r1', p1: 16000 }]);
+    // Гуруҳ чиқарилгани — нарх тўғри деган қарор эмас: e2 белгиси очиқ, баҳоланмаган (lastDay ўзгармайди).
+    const f = await get('sm_price_flags/e2');
+    assert.deepStrictEqual([f.active, f.lastDay], [true, D1]);
+    // Бузуқ рўйхат — бутунлай эътиборсиз (сукут []), лог.
+    logs.length = 0;
+    await db.doc('settings/sm_price_index').set({ excludeGroupIds: ['egg', 'bad id'] });
+    out = await X.runPriceIndex(db, admin, { nowMs: at(D2) + 3600000, log });
+    assert.deepStrictEqual([out.excludedGroup, out.flags], [0, 1]);
+    assert.ok(await get('sm_price_index_groups/egg'));
+    assert.deepStrictEqual(logs.filter((l) => l.errorCode === 'SM_PRICE_INDEX_CONFIG_INVALID').map((l) => l.fields), [['excludeGroupIds']]);
+  });
+
+  await check('F28 админ қарори (8-савол): нарх ўша — сақланади; қарордан кейин нарх ўзгарса — open; янги давр — open; тарих ≤ 10; шу кун қайта ишлаш — айнан ўзи', async () => {
+    await fresh({ t: { price: 1000 }, b: { price: 16000 }, c: { price: 16500 } });
+    await X.runPriceIndex(db, admin, { nowMs: at(D1), log });
+    const reviewedAt = admin.firestore.Timestamp.fromMillis(at(D1) + 7200000);
+    await db.doc('sm_price_flags/t').update({ status: 'ok', reviewedBy: '998909990001', reviewedAt });
+    // (в) нарх ўзгармади — қарор ва тарих сақланади.
+    await X.runPriceIndex(db, admin, { nowMs: at(D2), log });
+    let f = await get('sm_price_flags/t');
+    assert.deepStrictEqual([f.status, f.reviewedBy, f.reviewedAt.toMillis(), f.lastDay, f.history],
+      ['ok', '998909990001', reviewedAt.toMillis(), D2, [{ day: D1, event: 'flagged', price: 1000 }]]);
+    // (б) нарх ўзгарди (ҳали ҳам шубҳали) — қарор эски нархга эди: яна open, reviewedBy/reviewedAt ўчади.
+    await db.doc('platform_products/t').update({ price: 1200 });
+    await X.runPriceIndex(db, admin, { nowMs: at(D3), log });
+    f = await get('sm_price_flags/t');
+    assert.deepStrictEqual([f.status, f.reviewedBy, f.reviewedAt, f.offerPrice, f.active], ['open', undefined, undefined, 1200, true]);
+    assert.deepStrictEqual(f.history.slice(1), [{ day: D3, event: 'price_changed', price: 1200, prevStatus: 'ok', prevBy: '998909990001' }]);
+    // (а) админ тасдиқлади, нарх тузатилди — белги ёпилади (қарор тегилмайди); яна хато — янги давр: open, қарор ўчади.
+    await db.doc('sm_price_flags/t').update({ status: 'confirmed', reviewedBy: '998909990002', reviewedAt });
+    await db.doc('platform_products/t').update({ price: 16200 });
+    await X.runPriceIndex(db, admin, { nowMs: at(D4), log });
+    f = await get('sm_price_flags/t');
+    assert.deepStrictEqual([f.active, f.status, f.reviewedBy, f.clearReason], [false, 'confirmed', '998909990002', 'normal']);
+    await db.doc('platform_products/t').update({ price: 1000 });
+    await X.runPriceIndex(db, admin, { nowMs: at(D5), log });
+    f = await get('sm_price_flags/t');
+    assert.deepStrictEqual([f.active, f.status, f.reviewedBy, f.reviewedAt, f.clearedDay, f.clearReason, f.firstDay, f.episodeDay],
+      [true, 'open', undefined, undefined, undefined, undefined, D1, D5]);
+    assert.deepStrictEqual(f.history, [
+      { day: D1, event: 'flagged', price: 1000 },
+      { day: D3, event: 'price_changed', price: 1200, prevStatus: 'ok', prevBy: '998909990001' },
+      { day: D4, event: 'cleared', reason: 'normal', price: 16200 },
+      { day: D5, event: 'reflagged', price: 1000, prevStatus: 'confirmed', prevBy: '998909990002' },
+    ]);
+    // Шу кун қайта ишлаш — белги ҳужжати айнан ўзи (тарихда такрор ёзув йўқ, 21-банд).
+    const before = strip(await get('sm_price_flags/t'));
+    await X.runPriceIndex(db, admin, { nowMs: at(D5) + 3600000, log });
+    assert.deepStrictEqual(strip(await get('sm_price_flags/t')), before);
+    // Тарих чегараси: 10 ёзув бўлса энг эскиси тушади.
+    const ten = Array.from({ length: 10 }, (_, i) => ({ day: `2026-11-${i + 10}`, event: 'flagged', price: 1000 }));
+    await db.doc('sm_price_flags/t').update({ history: ten, status: 'ok', reviewedBy: '998909990001' });
+    await db.doc('platform_products/t').update({ price: 1100 });
+    const D6 = '2026-12-19';
+    await X.runPriceIndex(db, admin, { nowMs: at(D6), log });
+    f = await get('sm_price_flags/t');
+    assert.strictEqual(f.history.length, X.HISTORY_MAX);
+    assert.deepStrictEqual([f.history[0], f.history[9]], [ten[1], { day: D6, event: 'price_changed', price: 1100, prevStatus: 'ok', prevBy: '998909990001' }]);
+  });
+
+  await check('F29 янги созламалар: minSellers ўзгарса — ҳисоб қоидаси калити бошқа, эртасига p1 ЙЎҚ, кейинги кун — бор; чегарадан ташқари — сукут + лог', async () => {
+    await fresh({ a: { price: 9000 }, b: { price: 10000 }, c: { price: 11000 } });
+    await X.runPriceIndex(db, admin, { nowMs: at(D1), log });
+    assert.strictEqual((await get('sm_price_index/xorazm')).rule, `${X.INDEX_RULES}:50:2:3`);
+    await db.doc('settings/sm_price_index').set({ minSellers: 3 });
+    await X.runPriceIndex(db, admin, { nowMs: at(D2), log });
+    const x2 = await get('sm_price_index/xorazm');
+    assert.deepStrictEqual([x2.rule, x2.rows], [`${X.INDEX_RULES}:50:3:3`, [{ g: 'rice', v: '', u: 'kg', p: 9000, n: 3, id: 'a' }]]);
+    await X.runPriceIndex(db, admin, { nowMs: at(D3), log });
+    assert.deepStrictEqual((await get('sm_price_index/xorazm')).rows, [{ g: 'rice', v: '', u: 'kg', p: 9000, n: 3, id: 'a', p1: 9000 }]);
+    logs.length = 0;
+    await db.doc('settings/sm_price_index').set({ minSellers: 1, varietyMinOffers: 51 });
+    const out = await X.runPriceIndex(db, admin, { nowMs: at(D3) + 3600000, log });
+    assert.strictEqual(out.rule, `${X.INDEX_RULES}:50:2:3`);
+    assert.deepStrictEqual(logs.filter((l) => l.errorCode === 'SM_PRICE_INDEX_CONFIG_INVALID').map((l) => l.fields), [['minSellers', 'varietyMinOffers']]);
   });
 
   const ok = results.filter(Boolean).length;

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
 import '../../../core/utils/payment_provider_launcher.dart';
+import '../home_module_gate.dart';
 
 /// «Поезд чипталари» карточкаси расми — «Ўзбекистон темир йўллари» логотипининг вектор нусхаси (эга 2026-12-14;
 /// генератор `tools/make_railway_uty_logo_svg.py`). Карточкада кулранг ўрин ўртасида ([HomeLiteImageFit.contain]).
@@ -21,6 +22,33 @@ Future<void> openRailwayTickets(BuildContext context, {Future<bool> Function(Ext
   if (!opened && context.mounted) {
     messenger?.showSnackBar(SnackBar(content: Text(failedText)));
   }
+}
+
+/// «Поезд чипталари» / «Авиа билетлар» карточкаларининг босиш амаллари (эга 2026-12-14; review F1): модул дарвозаси ва
+/// босиш қулфи ([HomeGatedOpener]) ШУ ерда — бош саҳифа фақат [railway] / [air] ни чақиради, боғланиш тестланади.
+/// Дарвоза — ягона назорат: «Ҳамкорлик» / «Тез кунда» ҳолатидаги карточка КЎРИНАДИ, лекин очилмайди. Нусха `State`да
+/// яшайди (қулф ҳолати). [openRailway], [openAir] — тест учун (сукут: [openRailwayTickets], [showAirTicketsSheet]).
+class HomeTravelTicketsOpeners {
+  HomeTravelTicketsOpeners({
+    Future<void> Function(BuildContext context)? openRailway,
+    Future<void> Function(BuildContext context)? openAir,
+  })  : _openRailway = openRailway ?? openRailwayTickets,
+        _openAir = openAir ?? showAirTicketsSheet;
+
+  final Future<void> Function(BuildContext context) _openRailway;
+  final Future<void> Function(BuildContext context) _openAir;
+
+  /// Модул `railway_tickets` — расмий илова.
+  final railwayOpener = HomeGatedOpener('railway_tickets');
+
+  /// Модул `air_tickets` — авиакомпаниялар варағи (қулф варақ ёпилгунча).
+  final airOpener = HomeGatedOpener('air_tickets');
+
+  /// «Поезд чипталари» карточкаси босилди: дарвоза + қулф; илова шу босиш ичида очилади (кутишсиз).
+  Future<void> railway(BuildContext context) => railwayOpener.tap(context, () => _openRailway(context));
+
+  /// «Авиа билетлар» карточкаси босилди: дарвоза + қулф (варақ ёпилгунча иккинчи варақ очилмайди).
+  Future<void> air(BuildContext context) => airOpener.tap(context, () => _openAir(context));
 }
 
 /// «Авиа билетлар» рўйхатидаги авиакомпания — расмий сайти билан (эга 2026-12-14).

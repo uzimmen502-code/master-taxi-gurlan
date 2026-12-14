@@ -133,7 +133,7 @@ import '../ads/models/ad_model.dart';
 import '../wholesale/screens/wholesale_product_detail_screen.dart';
 import 'widgets/home_lite_cards.dart';
 import 'widgets/home_ads_services_cards.dart';
-import 'widgets/home_travel_tickets.dart' show openRailwayTickets, showAirTicketsSheet;
+import 'widgets/home_travel_tickets.dart' show HomeTravelTicketsOpeners;
 import 'widgets/ava_section.dart' show kHomeSectionGap;
 import 'widgets/home_ad_carousel.dart';
 import '../ad_center/ad_center_screen.dart' show AdCenterScreen, AdPlacementKind;
@@ -1639,10 +1639,9 @@ class _HomeViewState extends State<_HomeView> {
         openLogistics: catalog['logistics']!.onTap,
         openPayTransfers: () => _openPayTransfers(catalog),
         openRestaurants: () => _openRestaurants(lat: user?.address.lat, lng: user?.address.lng),
-        // «Поезд чипталари» (эга 2026-12-14): дарвоза + босиш қулфи; илова шу босиш ичида очилади (кутишсиз).
-        openRailwayTickets: () => _railwayOpener.tap(context, () => openRailwayTickets(context)),
-        // «Авиа билетлар» (эга 2026-12-14): дарвоза + қулф (варақ ёпилгунча иккинчи варақ очилмайди).
-        openAirTickets: () => _airOpener.tap(context, () => showAirTicketsSheet(context)),
+        // «Поезд чипталари» / «Авиа билетлар» (эга 2026-12-14): дарвоза + босиш қулфи [HomeTravelTicketsOpeners] ичида.
+        openRailwayTickets: () => _travelTickets.railway(context),
+        openAirTickets: () => _travelTickets.air(context),
         insuranceCard: insurance,
         relativesProgress: relativesBonusProgress(
           bonusActive: _holidayState.bonusActive,
@@ -1653,8 +1652,7 @@ class _HomeViewState extends State<_HomeView> {
   }
 
   /// «Поезд чипталари» / «Авиа билетлар» карточкалари: модул дарвозаси + иккинчи босиш қулфи (эга 2026-12-14).
-  final _railwayOpener = HomeGatedOpener('railway_tickets');
-  final _airOpener = HomeGatedOpener('air_tickets');
+  final _travelTickets = HomeTravelTicketsOpeners();
 
   /// «Пул ўтказмалари»: битта провайдер ёқилган бўлса — дарҳол ўша илова; бир нечта — танлов варағи.
   Future<void> _openPayTransfers(Map<String, ServiceSpotlightItem> catalog) async {

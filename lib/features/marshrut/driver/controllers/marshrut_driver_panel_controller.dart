@@ -24,6 +24,11 @@ import '../../../../core/utils/user_error.dart';
 /// Mas'uliyatlari:
 /// - Bugungi schedule'ni tekshirish va seatsLeft/direction'ni saqlash
 /// - Online toggle (GPS + Firestore + heartbeat har 30s + connectivity)
+///   Эга 2026-12-15: алоқа узилиши ДОИМИЙ СЎРОВСИЗ аниқланади (аввал ҳар 5 с
+///   серверга `get` — соатига ~720 ўқиш): тармоқ ҳодисаси, ilova очилиши ва
+///   heartbeat'ни сервер тасдиқламаслиги (`_serverReachabilityTimeout`).
+/// - Navbatdagi o'rin — серверда ҳисобланган битта ҳужжатдан
+///   (`MarshrutDriverRepository.watchQueuePosition`).
 /// - `trips` real-time stream'i: pending'larни ko'rsatish, янги kelganda
 ///   dialog uchun trigger qo'ymaslik (dialog uchun `pendingDialogTripId`)
 /// - Accept/reject (RidesRepository atomic'ы chaqiriladi)
@@ -41,11 +46,16 @@ class MarshrutDriverPanelController extends ChangeNotifier {
     required SchedulesRepository schedulesRepo,
     required RidesRepository ridesRepo,
     NotificationService? notifications,
+    Connectivity? connectivity,
+    Future<bool> Function()? ensureLocationPermission,
   })  : driverId = canonicalPhoneId(driverId),
         _marshrut = marshrutRepo,
         _schedules = schedulesRepo,
         _rides = ridesRepo,
         _notifications = notifications ?? NotificationService.instance,
+        _connectivity = connectivity ?? Connectivity(),
+        _ensureLocationPermission =
+            ensureLocationPermission ?? _defaultEnsureLocationPermission,
         _stops = List<String>.from(initialStops),
         _carModel = carModel,
         _plate = plate,
@@ -66,6 +76,17 @@ class MarshrutDriverPanelController extends ChangeNotifier {
   final SchedulesRepository _schedules;
   final RidesRepository _rides;
   final NotificationService _notifications;
+  final Connectivity _connectivity;
+  final Future<bool> Function() _ensureLocationPermission;
+
+  static Future<bool> _defaultEnsureLocationPermission() async {
+    var permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission();
+    }
+    return permission != LocationPermission.denied &&
+        permission != LocationPermission.deniedForever;
+  }
 
   // ─── State ──────────────────────────────────────────────────────────
   bool _isOnline = false;
@@ -128,11 +149,9 @@ class MarshrutDriverPanelController extends ChangeNotifier {
   StreamSubscription<List<ConnectivityResult>>? _connectSub;
   StreamSubscription<Schedule?>? _scheduleSub;
   Timer? _heartbeatTimer;
-  Timer? _reachabilityTimer;
   bool _disposed = false;
   bool _offlineDueToNetwork = false;
   bool _pendingServerOffline = false;
-  static const Duration _reachabilityProbeInterval = Duration(seconds: 5);
   static const Duration _serverReachabilityTimeout = Duration(seconds: 3);
 
   String get _todayDateStr {
@@ -157,20 +176,17 @@ class MarshrutDriverPanelController extends ChangeNotifier {
   Future<void> _restoreOnlineState() async {
     try {
       if (!await _hasNetworkInterface()) return;
-      final snap = await FirebaseFirestore.instance
-          .collection('drivers')
-          .doc(driverId)
-          .get(const GetOptions(source: Source.server));
-      if (!snap.exists || _disposed) return;
-      final isOnline = snap.data()?['isOnline'] as bool? ?? false;
+      final isOnline = await _marshrut.fetchServerOnline(driverId);
+      if (_disposed) return;
       if (isOnline) {
         _isOnline = true;
         _listenTrips();
         _listenQueue();
         _listenAutoPause();
+        // Даврий сўров йўқ (эга 2026-12-15): `_listenConnectivity` бир марта
+        // дарҳол текширади, кейин фақат ҳодисалар.
         _listenConnectivity();
         _startHeartbeat();
-        _startReachabilityProbe();
         notifyListeners();
       }
     } catch (e) {
@@ -180,24 +196,15 @@ class MarshrutDriverPanelController extends ChangeNotifier {
 
   Future<bool> _hasNetworkInterface() async {
     if (kIsWeb) return true;
-    final results = await Connectivity().checkConnectivity();
+    final results = await _connectivity.checkConnectivity();
     return results.any((r) => r != ConnectivityResult.none);
   }
 
-  Future<bool> _canReachFirestoreServer() async {
-    try {
-      await FirebaseFirestore.instance
-          .collection('drivers')
-          .doc(driverId)
-          .get(const GetOptions(source: Source.server))
-          .timeout(_serverReachabilityTimeout);
-      return true;
-    } catch (_) {
-      return false;
-    }
-  }
+  Future<bool> _canReachFirestoreServer() =>
+      _marshrut.canReachServer(driverId, timeout: _serverReachabilityTimeout);
 
-  /// App resume yoki connectivity o'zgarishida — darhol tekshirish.
+  /// App resume, connectivity o'zgarishi yoki heartbeat tasdiqlanmasa — bir
+  /// marta tekshirish (эга 2026-12-15: ҳар 5 с'лик даврий текширув йўқ).
   Future<void> probeNetworkNow() => _probeNetworkAndMaybeOffline();
 
   Future<void> _probeNetworkAndMaybeOffline() async {
@@ -218,21 +225,6 @@ class MarshrutDriverPanelController extends ChangeNotifier {
       cancelConnectivityListener: false,
       infoMessage: 'internet_disconnected_offline',
     );
-  }
-
-  void _startReachabilityProbe() {
-    _reachabilityTimer?.cancel();
-    if (kIsWeb) return;
-    unawaited(_probeNetworkAndMaybeOffline());
-    _reachabilityTimer = Timer.periodic(
-      _reachabilityProbeInterval,
-      (_) => unawaited(_probeNetworkAndMaybeOffline()),
-    );
-  }
-
-  void _stopReachabilityProbe() {
-    _reachabilityTimer?.cancel();
-    _reachabilityTimer = null;
   }
 
   Future<void> refreshProfileInfo() async {
@@ -309,7 +301,6 @@ class MarshrutDriverPanelController extends ChangeNotifier {
     _connectSub?.cancel();
     _scheduleSub?.cancel();
     _heartbeatTimer?.cancel();
-    _stopReachabilityProbe();
     // Panel close ≠ go offline.
     // goOffline() only via: toggle, forceLeave,
     // app terminate (marshrutDriverAutoOffline CF)
@@ -444,7 +435,6 @@ class MarshrutDriverPanelController extends ChangeNotifier {
       _listenAutoPause();
       _startHeartbeat();
       _listenConnectivity();
-      _startReachabilityProbe();
       await _loadEndStopCoords();
     } catch (e) {
       _errorMessage = userErrorKey(e);
@@ -514,7 +504,6 @@ class MarshrutDriverPanelController extends ChangeNotifier {
   }) async {
     final wasOnline = _isOnline;
     _heartbeatTimer?.cancel();
-    _stopReachabilityProbe();
 
     // UI darhol offline — server javobini kutmaymiz.
     _isOnline = false;
@@ -685,7 +674,21 @@ class MarshrutDriverPanelController extends ChangeNotifier {
             _currentLng = lng;
           } catch (_) {}
         }
-        await _marshrut.heartbeat(driverId, lat: lat, lng: lng);
+        // Эга 2026-12-15: heartbeat — алоқа белгиси ҳам. Сервер вақтида
+        // тасдиқламаса — бир марта текшириб, алоқа йўқ бўлса offline (аввал
+        // бунинг учун ҳар 5 с алоҳида `get` бўларди). Ёзув навбатда қолади ва
+        // алоқа тиклангач тартиб билан кетади (кейинги offline ёзувидан олдин).
+        final beat = _marshrut.heartbeat(driverId, lat: lat, lng: lng);
+        if (kIsWeb) {
+          await beat; // вебда алоқа текшируви аввал ҳам йўқ эди (ўзгармади)
+        } else {
+          try {
+            await beat.timeout(_serverReachabilityTimeout);
+          } on TimeoutException {
+            await _probeNetworkAndMaybeOffline();
+            if (!_isOnline || _disposed) return;
+          }
+        }
 
         if (_endStopCoords == null) {
           await _loadEndStopCoords();
@@ -729,13 +732,13 @@ class MarshrutDriverPanelController extends ChangeNotifier {
     if (kIsWeb) return;
     _connectSub?.cancel();
     _connectSub =
-        Connectivity().onConnectivityChanged.listen(_onConnectivityChanged);
+        _connectivity.onConnectivityChanged.listen(_onConnectivityChanged);
     unawaited(_onConnectivityChanged(null));
   }
 
   Future<void> _onConnectivityChanged(List<ConnectivityResult>? results) async {
     if (_disposed) return;
-    final list = results ?? await Connectivity().checkConnectivity();
+    final list = results ?? await _connectivity.checkConnectivity();
     final hasInterface = list.any((r) => r != ConnectivityResult.none);
 
     if (_isOnline) {
@@ -758,12 +761,7 @@ class MarshrutDriverPanelController extends ChangeNotifier {
         final flushed = await _flushPendingServerOffline();
         if (!flushed) return;
       }
-      var permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
-      }
-      if (permission != LocationPermission.denied &&
-          permission != LocationPermission.deniedForever) {
+      if (await _ensureLocationPermission()) {
         await goOnline();
         if (_isOnline) {
           _info = 'connection_restored';

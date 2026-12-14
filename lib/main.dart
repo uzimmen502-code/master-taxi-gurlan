@@ -113,20 +113,24 @@ void main() async {
   final prefs = await SharedPreferences.getInstance();
   // Til sinxron — splash va MaterialApp birinchi kadrdanoq to'g'ri tilda (null oyna yo'q).
   final initialLocale = LocaleUtils.effectiveLocaleFrom(prefs);
+  // Тил файли (~650 КБ) — фон isolate'да ҳозирдан декод бўлади (кутилмайди): MaterialApp қурилганда кешда тайёр,
+  // уй биринчи кадрданоқ тўғри тилда (тезлик аудити 2026-12-14 P0, эга 2026-12-15).
+  AppLocalizations.preload(initialLocale);
   // Module gating — oxirgi kesh (яшаш жойи ҳам шу ерда); Firestore refresh Home post-frame'da.
-  await ServiceConfigHolder.loadCacheOnly();
   // Фаол ҳудуд ва модул танловлари (D-GEO-1) — фақат SharedPreferences; сервер ўқиши [_bootstrap]да (чегара билан).
-  await GeoContext.loadLocal();
+  // Иккаласи бир-бирига боғлиқ эмас (фақат prefs) — параллел.
+  await Future.wait<void>([ServiceConfigHolder.loadCacheOnly(), GeoContext.loadLocal()]);
+
+  // —— Stage A: Firebase, App Check ва бошқалар — ҲОЗИР бошланади, splash экранда турган пайтда тугайди;
+  // илованинг ўзи ([MyApp]) шундан кейин splash остида қурилади. Splash реклама кешини ўқиш (пастда) уни кутмайди
+  // (аввал Firebase шу ўқишдан кейин бошланарди). ——
+  final boot = _bootstrap(prefs);
 
   // Splash реклама (эга 2026-11-28): ФАҚАТ маҳаллий кеш (prefs + файл) — тармоқ кутилмайди.
   // Кейинги очилиш учун креатив splash тугагач олдиндан юкланади (`SplashAdPrefetcher`).
   final splashLaunch = await SplashAdCache.instance
       .loadForLaunch(now: DateTime.now(), districtId: GeoContext.active.districtId, regionId: GeoContext.active.regionId)
       .timeout(const Duration(milliseconds: 400), onTimeout: () => null);
-
-  // —— Stage A: Firebase, App Check ва бошқалар — ҲОЗИР бошланади, splash экранда турган пайтда тугайди;
-  // илованинг ўзи ([MyApp]) шундан кейин splash остида қурилади. ——
-  final boot = _bootstrap(prefs);
 
   // Реклама расми биринчи кадрда чизилсин: декодлаш (фон оқимида, Stage A билан параллел) — кўпи билан
   // [AppLaunchSplash.warmUpBudget]; шу пайтда экранда native splash (ўша ранг) туради.

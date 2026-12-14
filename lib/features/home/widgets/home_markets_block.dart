@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
@@ -248,6 +249,7 @@ class HomeMarketsBlock extends StatefulWidget {
     this.titleTrailing,
     this.titleTrailingLabel = '',
     this.crowdCeilingKey,
+    this.crowdPaused,
     this.viewerName = '',
     this.viewerGender = '',
   });
@@ -255,6 +257,10 @@ class HomeMarketsBlock extends StatefulWidget {
   /// Одамчалар анимацияси ёзувлари шу виджет (бош экранда — қидирув майдончаси) остигача кўтарилади
   /// ([HomeCardsCrowdOverlay.ceilingKey], эга 2026-12-04). `null` — Супермаркет карточкасининг тепа четигача.
   final GlobalKey? crowdCeilingKey;
+
+  /// `true` бўлганда (бош экранда — қидирув натижалари очиқ) одамчалар анимацияси тўхтайди
+  /// ([HomeCardsCrowdOverlay.paused], эга 2026-12-15).
+  final ValueListenable<bool>? crowdPaused;
 
   /// Эга 2026-12-06: одамчалар фойдаланувчини исми билан чақиради ([HomeCardsCrowdOverlay.viewerName] /
   /// [HomeCardsCrowdOverlay.viewerGender]). Бўш ёки жинс номаълум — чақириш йўқ.
@@ -370,6 +376,7 @@ class _HomeMarketsBlockState extends State<HomeMarketsBlock> {
                 phrases: [for (var i = 1; i <= 7; i++) context.tr('home_crowd_p$i')],
                 topCardHeight: kHomeLiteCardHeight,
                 ceilingKey: widget.crowdCeilingKey,
+                paused: widget.crowdPaused,
                 viewerName: widget.viewerName,
                 viewerGender: widget.viewerGender,
                 callTexts: (

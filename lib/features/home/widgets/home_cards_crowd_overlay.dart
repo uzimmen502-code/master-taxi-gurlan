@@ -56,11 +56,17 @@ class HomeCardsCrowdOverlay extends StatefulWidget {
     required this.phrases,
     this.topCardHeight = 76,
     this.ceilingKey,
+    this.paused,
     this.viewerName = '',
     this.viewerGender = '',
     this.callTexts,
     this.debugTimeOffset,
   });
+
+  /// `true` бўлганда (бош экранда — қидирув натижалари очиқ, эга 2026-12-15; тезлик аудити P2 UX: гаплар натижалар
+  /// устидан ўтарди) анимация тўхтайди ва ёзувлар карточка тепа четидан юқорига чизилмайди; `false` бўлганда ўша
+  /// жойидан давом этади ([TickerMode] каби).
+  final ValueListenable<bool>? paused;
 
   final Widget child;
   final List<String> phrases;
@@ -136,7 +142,27 @@ class _HomeCardsCrowdOverlayState extends State<HomeCardsCrowdOverlay> with Sing
   @override
   void initState() {
     super.initState();
+    widget.paused?.addListener(_onPaused);
     WidgetsBinding.instance.addPostFrameCallback((_) => _checkVisible());
+  }
+
+  @override
+  void didUpdateWidget(covariant HomeCardsCrowdOverlay old) {
+    super.didUpdateWidget(old);
+    if (old.paused != widget.paused) {
+      old.paused?.removeListener(_onPaused);
+      widget.paused?.addListener(_onPaused);
+      _onPaused();
+    }
+  }
+
+  bool get _paused => widget.paused?.value ?? false;
+
+  void _onPaused() {
+    if (!mounted) return;
+    // Тўхтаганда ёзувлар фақат карточкалар чегарасида (шифт = қатлам тепаси); давом этганда тикер шифтни қайта ўлчайди.
+    if (_paused) _ceiling.value = 0;
+    _sync();
   }
 
   @override
@@ -177,7 +203,10 @@ class _HomeCardsCrowdOverlayState extends State<HomeCardsCrowdOverlay> with Sing
   // TickerMode ўчганда (бошқа таб, устида бошқа саҳифа) тикер фақат «овозсиз» бўлади, вақти эса юраверади —
   // шунинг учун бу ерда тўхтатилади: қайтганда навбатма-навбат режа ўша жойидан давом этади.
   void _sync() {
-    final run = _onScreen && TickerMode.valuesOf(context).enabled && !MediaQuery.disableAnimationsOf(context);
+    final run = _onScreen &&
+        !_paused &&
+        TickerMode.valuesOf(context).enabled &&
+        !MediaQuery.disableAnimationsOf(context);
     if (run && !_ticker.isActive) {
       _ticker.start();
     } else if (!run && _ticker.isActive) {
@@ -204,6 +233,7 @@ class _HomeCardsCrowdOverlayState extends State<HomeCardsCrowdOverlay> with Sing
 
   @override
   void dispose() {
+    widget.paused?.removeListener(_onPaused);
     _scroll?.removeListener(_checkVisible);
     _ticker.dispose();
     _time.dispose();

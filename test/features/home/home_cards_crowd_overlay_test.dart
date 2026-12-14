@@ -1032,6 +1032,83 @@ void main() {
       await t.pumpWidget(const SizedBox());
     });
 
+    // Тезлик аудити P2 UX (эга 2026-12-15): қидирув натижалари очиқ бўлса гаплар натижалар устидан ўтарди.
+    testWidgets('paused (қидирув натижалари очиқ) — тўхтайди, ёзув карточкадан юқорига чизилмайди; ёпилса ўша жойидан '
+        'давом этади', (t) async {
+      final pr = probe360('Алишер', 'male', const []);
+      final d = pr.talk(pr.origin + 60).first.at - pr.origin;
+      const s2 = 2 * HomeCrowdCallProbe.step; // 3-гап (шифтгача кўтарилади)
+      final paused = ValueNotifier(false);
+      addTearDown(paused.dispose);
+      final ceiling = GlobalKey();
+      const cap = ValueKey('pause_capture');
+      await t.pumpWidget(MaterialApp(
+        home: Center(
+          child: MediaQuery(
+            data: const MediaQueryData(size: Size(400, 800)),
+            child: RepaintBoundary(
+              key: cap,
+              child: SizedBox(
+                width: 360,
+                child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  SizedBox(key: ceiling, height: 120), // қидирув майдончаси ва натижалар ўрни
+                  DefaultTextStyle(
+                    style: const TextStyle(fontFamily: 'Inter'),
+                    child: HomeCardsCrowdOverlay(
+                      phrases: const [],
+                      viewerName: 'Алишер',
+                      viewerGender: 'male',
+                      callTexts: texts('uz_Cyrl'),
+                      ceilingKey: ceiling,
+                      paused: paused,
+                      child: const Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [SizedBox(height: 76), SizedBox(height: 10), SizedBox(height: 76)],
+                      ),
+                    ),
+                  ),
+                ]),
+              ),
+            ),
+          ),
+        ),
+      ));
+      // Карточкадан юқоридаги (натижалар ўрни) бўялган пиксел.
+      Future<int> inkAboveCards() async {
+        final boundary = t.renderObject<RenderRepaintBoundary>(find.byKey(cap));
+        final image = (await t.runAsync(() => boundary.toImage()))!;
+        final bytes = (await t.runAsync(() => image.toByteData()))!;
+        var n = 0;
+        for (var y = 0; y < 120; y++) {
+          for (var x = 0; x < image.width; x++) {
+            if (bytes.getUint8((y * image.width + x) * 4 + 3) > 0) n++;
+          }
+        }
+        image.dispose();
+        return n;
+      }
+
+      await t.pump();
+      await advance(t, d + s2);
+      // 3-гап шифт томон кўтарилади — карточкадан юқорига чиққан пайтгача (кўпи билан 4 с).
+      var before = 0;
+      for (var i = 0; i < 16 && before <= 50; i++) {
+        await advance(t, 0.25);
+        before = await inkAboveCards();
+      }
+      expect(before, greaterThan(50), reason: 'очиқ эмас — гап шифтгача кўтарилади');
+      paused.value = true;
+      await t.pump();
+      expect(await inkAboveCards(), 0, reason: 'натижалар устидан ўтмайди');
+      await advance(t, 10);
+      expect(await inkAboveCards(), 0);
+      paused.value = false;
+      await t.pump();
+      await t.pump(); // тикер қайта ёқилди — шифт қайта ўлчанади, вақт ўша жойидан
+      expect(await inkAboveCards(), greaterThan(50), reason: 'ўша гап ўша жойидан давом этади (10 с ўтмаган)');
+      await t.pumpWidget(const SizedBox());
+    });
+
     // (Лениво қуриладиган рўйхатда узоқ скролл қилинса қатлам ўчирилади — қайтганда янги қатлам, яна 1 с дан.)
     testWidgets('скролл билан экрандан чиқса — тўхтайди, қайтганда ўша жойидан давом этади', (t) async {
       final pr = probe360('Алишер', 'male', const []);

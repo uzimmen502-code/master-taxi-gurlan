@@ -1,6 +1,19 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
 import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+
+import '../utils/locale_utils.dart';
+
+/// Тил файли (`assets/lang/<код>.json`, ~0,5–0,65 МБ) байтлари → калит/матн картаси. Юқори даражадаги функция —
+/// `compute` (фон isolate) учун.
+@visibleForTesting
+Map<String, String> decodeLangJson(Uint8List bytes) {
+  final raw = json.decode(utf8.decode(bytes)) as Map<String, dynamic>;
+  return raw.map((key, value) => MapEntry(key, value.toString()));
+}
 
 class AppLocalizations {
   final Locale locale;
@@ -15,29 +28,75 @@ class AppLocalizations {
   static const LocalizationsDelegate<AppLocalizations> delegate =
   _AppLocalizationsDelegate();
 
-  Future<bool> load() async {
-    String langCode;
-    switch (locale.languageCode) {
-      case 'uz':
-        langCode = locale.scriptCode == 'Latn' ? 'uz_Latn' : 'uz_Cyrl';
-        break;
-      case 'ru':
-        langCode = 'ru';
-        break;
-      default:
-        langCode = 'uz_Cyrl';
-    }
+  // ───── Тил файли кеши (тезлик аудити 2026-12-14 P0 «Илова очилиши», эга 2026-12-15) ─────
+  // Аввал ~650 КБ JSON ҳар юклашда UI оқимида декод қилинарди (`shouldReload` доим `true` эди — MaterialApp ҳар
+  // қайта қурилганда яна). Энди: файл фон isolate'да декод қилинади, натижа тил бўйича илова давомида БИТТА
+  // ([strings] — `OfflineL10n` ҳам шуни ишлатади); `main()` уни `runApp` дан олдин бошлаб қўяди ([preload]).
 
+  static final Map<String, Map<String, String>> _cache = {};
+  static final Map<String, ({Zone zone, Future<Map<String, String>?> future})> _inflight = {};
+
+  /// Декодер (тест учун алмаштирилади). Сукут — фон isolate ([decodeLangJson]).
+  @visibleForTesting
+  static Future<Map<String, String>> Function(Uint8List bytes) decoder =
+      (bytes) => compute(decodeLangJson, bytes, debugLabel: 'lang_json');
+
+  /// [langCode] (`uz_Cyrl` / `uz_Latn` / `ru`) матнлари — кешдан (синхрон `SynchronousFuture`) ёки файлдан.
+  /// Файл ўқилмаса — `null` (кешга ёзилмайди, кейинги чақирувда яна уринилади).
+  ///
+  /// Бир вақтдаги чақирувлар битта ўқишга бирлашади — фақат ўша [Zone] ичида (тестлар ҳар бири ўз вақт зонасида:
+  /// бошқа тестда бошланиб тугамаган фьючерс кутилмасин).
+  static Future<Map<String, String>?> strings(String langCode) {
+    final hit = _cache[langCode];
+    if (hit != null) return SynchronousFuture(hit);
+    final running = _inflight[langCode];
+    if (running != null && identical(running.zone, Zone.current)) return running.future;
+    late final Future<Map<String, String>?> f;
+    f = _read(langCode).whenComplete(() {
+      if (identical(_inflight[langCode]?.future, f)) _inflight.remove(langCode);
+    });
+    _inflight[langCode] = (zone: Zone.current, future: f);
+    return f;
+  }
+
+  static Future<Map<String, String>?> _read(String langCode) async {
     try {
-      final jsonString =
-      await rootBundle.loadString('assets/lang/$langCode.json');
-      final Map<String, dynamic> jsonMap = json.decode(jsonString);
-      _localizedStrings =
-          jsonMap.map((key, value) => MapEntry(key, value.toString()));
+      final data = await rootBundle.load('assets/lang/$langCode.json');
+      final map = await decoder(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+      _cache[langCode] = map;
+      return map;
     } catch (e) {
-      // Файл топилмаса, default матнлар ишлатилади
-      _localizedStrings = _defaultStrings;
+      debugPrint('[l10n] LANG_FILE_LOAD_FAILED $langCode: $e');
+      return null;
     }
+  }
+
+  /// `main()` да (биринчи кадрдан олдин, кутилмайди): тил файли Firebase ишга тушаётган пайтда фонда декод бўлади —
+  /// MaterialApp қурилганда тайёр (тил биринчи кадрданоқ, бўш ойна йўқ).
+  static void preload(Locale locale) => unawaited(strings(LocaleUtils.contentLangCode(locale)));
+
+  /// Кешдаги матнлар (бўлса) — тармоқсиз, синхрон.
+  static Map<String, String>? cachedStrings(String langCode) => _cache[langCode];
+
+  @visibleForTesting
+  static void resetCacheForTest() {
+    _cache.clear();
+    _inflight.clear();
+    decoder = (bytes) => compute(decodeLangJson, bytes, debugLabel: 'lang_json');
+  }
+
+  Future<bool> load() async {
+    final strings = await AppLocalizations.strings(LocaleUtils.contentLangCode(locale));
+    // Файл топилмаса, default матнлар ишлатилади
+    _localizedStrings = strings ?? _defaultStrings;
+    return true;
+  }
+
+  /// Кешда бўлса — шу заҳоти (Localizations синхрон юклайди, бирорта кадр кутилмайди).
+  bool _loadCached() {
+    final hit = _cache[LocaleUtils.contentLangCode(locale)];
+    if (hit == null) return false;
+    _localizedStrings = hit;
     return true;
   }
 
@@ -185,12 +244,15 @@ class _AppLocalizationsDelegate
   }
 
   @override
-  Future<AppLocalizations> load(Locale locale) async {
+  Future<AppLocalizations> load(Locale locale) {
     final localizations = AppLocalizations(locale);
-    await localizations.load();
-    return localizations;
+    // Кешда бор (main() олдиндан юклаган ёки аввал очилган тил) — синхрон: биринчи кадрданоқ тўғри тилда.
+    if (localizations._loadCached()) return SynchronousFuture(localizations);
+    return localizations.load().then((_) => localizations);
   }
 
+  /// Тил файллари илова ишлаётганда ўзгармайди; тил алмашса Localizations барибир қайта юклайди
+  /// (аввал `true` эди — MaterialApp ҳар қайта қурилганда 650 КБ қайта декод қилинарди).
   @override
-  bool shouldReload(_AppLocalizationsDelegate old) => true;
+  bool shouldReload(_AppLocalizationsDelegate old) => false;
 }

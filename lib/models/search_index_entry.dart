@@ -22,7 +22,12 @@ class SearchIndexEntry {
     this.active = true,
     this.targetOwner = '',
     this.targetBusinessId = '',
+    this.updatedAt,
   });
+
+  /// Сервер ёзган сўнгги ўзгариш вақти (`updatedAt`, serverTimestamp). Эски ёзувларда йўқ — `null`. Бош экран
+  /// қидирувидаги ҳовуз фақат шундан кейин ўзгарганларини олади ([SearchIndexRepository.refreshChanged]).
+  final DateTime? updatedAt;
 
   /// Онлайн дўкон маҳсулоти (`tv_shop_items`) ва дўкон/йўналиш (`tv_shops`, `businesses`), 2026-10-25.
   static const typeShopItem = 'shop_item';
@@ -102,6 +107,7 @@ class SearchIndexEntry {
       active: d['active'] as bool? ?? true,
       targetOwner: (t['ownerPhone'] as String?)?.trim() ?? '',
       targetBusinessId: (t['businessId'] as String?)?.trim() ?? '',
+      updatedAt: d['updatedAt'] is Timestamp ? (d['updatedAt'] as Timestamp).toDate() : null,
     );
   }
 }

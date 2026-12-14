@@ -3,8 +3,9 @@ import 'package:flutter/material.dart';
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../models/search_index_entry.dart';
 
-/// Универсал қидирув натижасининг тури — тавсифдаги тўртта тоифа.
-enum HomeSearchKind { ad, service, product, video }
+/// Универсал қидирув натижасининг тури — тавсифдаги тўртта тоифа + Супермаркет гуруҳи (тезлик аудити 2026-12-14:
+/// бош қидирув Супермаркет каталогини ҳам қамрайди, эга 2026-12-15).
+enum HomeSearchKind { ad, service, product, video, supermarket }
 
 extension HomeSearchKindX on HomeSearchKind {
   String get l10nKey => switch (this) {
@@ -12,6 +13,8 @@ extension HomeSearchKindX on HomeSearchKind {
         HomeSearchKind.service => 'home_search_kind_service',
         HomeSearchKind.product => 'home_search_kind_product',
         HomeSearchKind.video => 'home_search_kind_video',
+        // Модул номи («AVA Супермаркет») — мавжуд калит, 3 тилда.
+        HomeSearchKind.supermarket => 'sm_title',
       };
 
   String label(BuildContext context) => context.tr(l10nKey);
@@ -21,6 +24,7 @@ extension HomeSearchKindX on HomeSearchKind {
         HomeSearchKind.service => Icons.handyman_outlined,
         HomeSearchKind.product => Icons.shopping_bag_outlined,
         HomeSearchKind.video => Icons.play_circle_outline_rounded,
+        HomeSearchKind.supermarket => Icons.local_grocery_store_outlined,
       };
 }
 

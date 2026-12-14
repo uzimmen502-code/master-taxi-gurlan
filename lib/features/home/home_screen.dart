@@ -146,6 +146,8 @@ import '../restaurants/domain/restaurants_access.dart';
 import '../markets/open_market.dart';
 import '../supermarket/screens/supermarket_home_screen.dart' show openSupermarket;
 import '../supermarket/screens/sm_food_city_screen.dart' show openFoodCity;
+import '../supermarket/screens/sm_group_entry_screen.dart' show openSmGroupDirect;
+import '../supermarket/domain/sm_taxonomy.dart' show SmGroup;
 import '../relatives/widgets/family_prompt.dart' show maybeShowFamilyPrompt;
 import '../supermarket/data/holiday_repository.dart' show holidayMarketCached;
 import '../supermarket/data/sm_basket_birthdays.dart' show loadSmBasketBirthdays;
@@ -438,6 +440,7 @@ class _HomeViewState extends State<_HomeView> {
   void dispose() {
     _adFeed.dispose();
     _tickerPaid.dispose();
+    _searchResultsOpen.dispose();
     _deferredBootstrapTimer?.cancel();
     _promoSub?.cancel();
     _unread.dispose();
@@ -954,6 +957,10 @@ class _HomeViewState extends State<_HomeView> {
 
   /// Қидирув майдончаси — Супермаркет устидаги одамчалар гаплари шу остигача кўтарилади (эга 2026-12-04).
   final GlobalKey _searchCeilingKey = GlobalKey(debugLabel: 'home_search_ceiling');
+
+  /// Қидирув натижалари очиқ — одамчалар анимацияси тўхтайди (гаплар натижалар устидан ўтмасин; тезлик аудити
+  /// 2026-12-14 P2 UX, эга 2026-12-15).
+  final _searchResultsOpen = ValueNotifier<bool>(false);
 
   void _selectTab(AvaNavTab tab) {
     if (tab == AvaNavTab.create) return;
@@ -1547,6 +1554,16 @@ class _HomeViewState extends State<_HomeView> {
     await openFoodCity(Navigator.of(context), birthday: _birthdayBasket);
   }
 
+  /// Қидирувдаги Супермаркет гуруҳи (эга 2026-12-15): Супермаркет карточкасининг ўша дарвозаси, кейин гуруҳ
+  /// тўғридан-тўғри (Аралашдаги каби [openSmGroupDirect]; «Орқага» — шу бош саҳифа).
+  Future<void> _openSearchSmGroup(SmGroup group) async {
+    if (!HomeModuleGate.canOpen('supermarket')) {
+      HomeModuleGate.onTapBlocked(context, 'supermarket');
+      return;
+    }
+    await openSmGroupDirect(Navigator.of(context), groupId: group.id);
+  }
+
   /// Бозор мақсадли фаол байрам (Қурбон ҳайит → Мол бозори) — супермаркет рухсатисиз (эга 2026-11-28).
   HomeLiteCardData? _holidayMarketCard() => holidayMarketCardFor(
         _holidayState.market,
@@ -2102,12 +2119,15 @@ class _HomeViewState extends State<_HomeView> {
                                 onOpenClip: (clip) => _push(
                                   TvMarketFeedScreen(initialClip: clip),
                                 ),
+                                onOpenSupermarket: _openSearchSmGroup,
+                                resultsOpen: _searchResultsOpen,
                               ),
                             ),
                             // «Бозорлар» (эга 2026-11-20): 11 карточка эга тартибида, ҳар бири ўз дарвозаси билан.
                             // Эга 2026-11-28: саватча карточкаси Супермаркетдан кейин, «Заводлар» Улгуржидан кейин; «Аралаш бозор» карточкаси йўқ.
                             HomeMarketsBlock(onOpen: _openHomeMarket, basketCard: _basketCard(), supermarketBasketCard: _basketCardData(), holidayMarketCard: _holidayMarketCard(),
                               crowdCeilingKey: _searchCeilingKey,
+                              crowdPaused: _searchResultsOpen,
                               // Эга 2026-12-06: одамчалар фойдаланувчини исми билан чақиради.
                               viewerName: _viewerName(user, home),
                               viewerGender: _viewerGender(user, home),

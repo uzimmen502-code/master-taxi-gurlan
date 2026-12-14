@@ -245,11 +245,14 @@ void main() {
   });
 
   test('«Яқинларингиз туғилган кунини қўшинг» карточкаси — эга расми, cover', () {
-    final src = File('lib/features/home/home_screen.dart').readAsStringSync();
+    // Эга 2026-12-14: «Эълон ва хизматлар» карточкалари `home_ads_services_cards.dart` да; амал `home_screen.dart` да уланади.
+    final src = File('lib/features/home/widgets/home_ads_services_cards.dart').readAsStringSync();
     final i = src.indexOf("id: 'relatives_bday'");
     expect(i, greaterThan(0));
-    final card = src.substring(i, src.indexOf('onTap: _openRelativesAdd', i));
+    final card = src.substring(i, src.indexOf('onTap: a.openRelativesAdd', i));
     expect(card.contains('imagePath: kHomeRelativesCardImage'), isTrue);
     expect(card.contains('fit: HomeLiteImageFit.cover'), isTrue);
+    expect(File('lib/features/home/home_screen.dart').readAsStringSync().contains('openRelativesAdd: _openRelativesAdd,'),
+        isTrue);
   });
 }

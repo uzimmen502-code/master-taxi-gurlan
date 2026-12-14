@@ -295,6 +295,7 @@ const kHomeAdsServicesCardTitleKeys = <String, String>{
   'vacancies': 'vac_title',
   'tutors': 'tutor_section_title',
   'car_insurance': 'ins_home_title',
+  'railway_tickets': 'home_lite_railway_title',
   'logistics': 'home_lite_post_title',
   'pay': 'home_lite_pay_title',
 };
@@ -309,6 +310,7 @@ const kHomeAdsServicesCardModules = <String, List<String>>{
   'vacancies': ['jobs'],
   'tutors': ['tutors'],
   'car_insurance': ['car_insurance'],
+  'railway_tickets': ['railway_tickets'],
   'logistics': ['logistics'],
   'pay': kHomePayModuleIds,
 };
@@ -317,7 +319,8 @@ const kHomeAdsServicesCardModules = <String, List<String>>{
 /// Танишув (`dating` + ёш 18..50; сана йўқ — `dating_birth` изоҳи) · Янги эълонлар (`jobs`) · Кафе-ресторанлар (ўз дарвозаси, [restaurantsAllowed]) ·
 /// Вакансиялар (`vacancies`, [homeVacanciesCardVisible]; аввал алоҳида бўлим эди) · Ўқув марказлари ва
 /// репетиторлар (`tutors`, эга 2026-11-28) · Суғурта (`car_insurance`: сервер босқичи [insuranceAvailable] —
-/// [homeInsuranceVisible] / [homeInsuranceCard] ҳуклари — ВА модул `car_insurance`, эга 2026-12-06) · Почта жўнатиш (`logistics`) · Пул ўтказмалари (камида битта
+/// [homeInsuranceVisible] / [homeInsuranceCard] ҳуклари — ВА модул `car_insurance`, эга 2026-12-06) · Поезд чипталари
+/// (`railway_tickets`, эга 2026-12-14: Суғуртадан кейин; созлама йўқ — яширин) · Почта жўнатиш (`logistics`) · Пул ўтказмалари (камида битта
 /// `pay_*`) · «Туғилган кунингизни киритинг» (`birth_date`, [birthDatePromptVisible] — [birthDatePromptVisibleFor]) ·
 /// «Яқинларингиз туғилган кунини қўшинг» (`relatives_bday`, [holidayVisible] ВА [relativesPromptVisible] —
 /// `relativesPromptVisible`: ≥ `kRelativesPromptHideAt` (5) туғилган кун бўлса яширин).
@@ -343,6 +346,7 @@ List<String> homeAdsServicesCardIds({
       if (homeVacanciesCardVisible(isVisible)) 'vacancies',
       if (isVisible('tutors')) 'tutors',
       if (insuranceAvailable && isVisible('car_insurance')) 'car_insurance',
+      if (isVisible('railway_tickets')) 'railway_tickets',
       if (isVisible('logistics')) 'logistics',
       if (visiblePayModules(isVisible).isNotEmpty) 'pay',
       if (birthDatePromptVisible) 'birth_date',

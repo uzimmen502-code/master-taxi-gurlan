@@ -46,14 +46,15 @@ HomeLiteCardData _card(String id, {String? image, HomeLiteImageFit fit = HomeLit
 void main() {
   group('«Эълон ва хизматлар» — тартиб ва дарвозалар', () {
     // Эга тартиби 2026-11-28.
-    test('ҳаммаси очиқ, ёш 30 — Танишув · Янги эълонлар · Кафе · Вакансиялар · Ўқув марказлари · Почта · Пул ўтказмалари', () {
+    // Эга 2026-12-14: «Поезд чипталари» — Суғуртадан кейин, Почтадан олдин.
+    test('ҳаммаси очиқ, ёш 30 — Танишув · Янги эълонлар · Кафе · Вакансиялар · Ўқув марказлари · Поезд · Почта · Пул ўтказмалари', () {
       expect(
         homeAdsServicesCardIds(isVisible: _all, viewerBirthDate: _birthDateForAge(30), restaurantsAllowed: true),
-        ['dating', 'ads', 'restaurants', 'vacancies', 'tutors', 'logistics', 'pay'],
+        ['dating', 'ads', 'restaurants', 'vacancies', 'tutors', 'railway_tickets', 'logistics', 'pay'],
       );
     });
 
-    test('тўлиқ тартиб (эга 2026-11-28): … Вакансиялар · Ўқув марказлари · Суғурта · Почта · Пул · Туғилган кун · Яқинлар; саватча йўқ', () {
+    test('тўлиқ тартиб (эга 2026-11-28, 2026-12-14): … Ўқув марказлари · Суғурта · Поезд · Почта · Пул · Туғилган кун · Яқинлар; саватча йўқ', () {
       expect(
         homeAdsServicesCardIds(
           isVisible: _all,
@@ -64,7 +65,7 @@ void main() {
           birthDatePromptVisible: true,
           insuranceAvailable: true,
         ),
-        ['dating', 'ads', 'restaurants', 'vacancies', 'tutors', 'car_insurance', 'logistics', 'pay', 'birth_date', 'relatives_bday'],
+        ['dating', 'ads', 'restaurants', 'vacancies', 'tutors', 'car_insurance', 'railway_tickets', 'logistics', 'pay', 'birth_date', 'relatives_bday'],
       );
     });
 
@@ -146,7 +147,7 @@ void main() {
         viewerBirthDate: '',
         restaurantsAllowed: false,
       );
-      expect(ids, ['tutors', 'pay']); // tutors — ўз дарвозаси (	utors)
+      expect(ids, ['tutors', 'railway_tickets', 'pay']); // tutors — ўз дарвозаси (	utors); поезд — ўз дарвозаси
     });
   });
 

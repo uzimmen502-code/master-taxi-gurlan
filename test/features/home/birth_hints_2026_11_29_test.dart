@@ -116,12 +116,15 @@ void main() {
     // Ботни очадиган ягона жой — _openDating (deep link/қидирув ҳам шу орқали).
     expect(RegExp(r'openDatingTelegramBot\(context\)').allMatches(src).length, 1);
     expect(src.contains('datingTileVisible: datingGridTileVisible(_user?.birthDate)'), isTrue);
-    final c = src.indexOf("'dating_birth' => HomeLiteCardData(");
+    // Эга 2026-12-14: карточкалар `home_ads_services_cards.dart` да; амал (`openUserInfo`) `home_screen.dart` да уланади.
+    final cards = File('lib/features/home/widgets/home_ads_services_cards.dart').readAsStringSync();
+    final c = cards.indexOf("'dating_birth' => HomeLiteCardData(");
     expect(c, greaterThan(0));
-    final card = src.substring(c, src.indexOf("'dating' => HomeLiteCardData(", c));
+    final card = cards.substring(c, cards.indexOf("'dating' => HomeLiteCardData(", c));
     expect(card.contains("context.tr('dating_birth_card_title')"), isTrue);
     expect(card.contains("context.tr('dating_birth_card_caption')"), isTrue);
-    expect(card.contains('onTap: () => openUserInfoScreen(context)'), isTrue);
+    expect(card.contains('onTap: a.openUserInfo'), isTrue);
+    expect(src.contains('openUserInfo: () => openUserInfoScreen(context),'), isTrue);
     expect(src.contains('datingBirthHintVisible: birthMissing,'), isTrue);
   });
 

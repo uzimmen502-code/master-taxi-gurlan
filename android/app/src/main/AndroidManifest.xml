@@ -100,5 +100,9 @@
         <package android:name="air.com.ssdsoftwaresolutions.clickuz"/>
         <package android:name="uz.dida.payme"/>
         <package android:name="uz.paynet.app"/>
+        <!-- «Поезд чипталари» (эга 2026-12-14): «Ўзбекистон темир йўллари» расмий иловаси — пакет бўйича очиш учун;
+             Google Play — илова йўқ бўлса Play бор-йўқлигини текшириш учун (йўқ бўлса — расмий сайт). -->
+        <package android:name="com.axonlogic.uzrailway"/>
+        <package android:name="com.android.vending"/>
     </queries>
 </manifest>

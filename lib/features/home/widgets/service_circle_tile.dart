@@ -386,6 +386,8 @@ const _kServiceIcons = <String, IconData>{
   'supermarket': Icons.local_grocery_store_rounded,
   // «AI пуфакча» (эга 2026-12-13) — плитка йўқ, фақат админ рўйхати (модул дарвозаси).
   'ai_bubble': Icons.smart_toy_rounded,
+  // «Поезд чипталари» (эга 2026-12-14) — плитка йўқ (бош саҳифа карточкаси логотип билан), админ рўйхати учун.
+  'railway_tickets': Icons.train_rounded,
 };
 
 /// Эга фотоси (оқ фонли тўлиқ сурат, `.webp`, эга 2026-11-27) — доира ичида тўлиқ қоплаб
@@ -502,6 +504,9 @@ Color olxTintFor(String moduleId) {
     // «AI пуфакча» (эга 2026-12-13) — плиткаси йўқ, админ рўйхати учун; робот дубулғаси ранги (эга тасдиқлаган).
     case 'ai_bubble':
       return const Color(0xFFFFC75A);
+    // «Поезд чипталари» (эга 2026-12-14) — плиткаси йўқ, админ рўйхати учун; «Ўзбекистон темир йўллари» логотипи яшили.
+    case 'railway_tickets':
+      return const Color(0xFF088F28);
     // ── Автохизмат ──────────────────────────────────────────────
     case 'oil_change':
       return const Color(0xFF6E7B8B);

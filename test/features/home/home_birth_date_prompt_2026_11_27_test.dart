@@ -65,12 +65,15 @@ void main() {
 
   test('home_screen: карточка мавжуд таҳрир экранини очади, ягона қоида ишлатилади', () {
     final src = File('lib/features/home/home_screen.dart').readAsStringSync();
-    final i = src.indexOf("'birth_date' => HomeLiteCardData(");
+    // Эга 2026-12-14: карточкалар `home_ads_services_cards.dart` да; амал (`openUserInfo`) `home_screen.dart` да уланади.
+    final cards = File('lib/features/home/widgets/home_ads_services_cards.dart').readAsStringSync();
+    final i = cards.indexOf("'birth_date' => HomeLiteCardData(");
     expect(i, greaterThan(0));
-    final card = src.substring(i, src.indexOf("'relatives_bday' =>", i));
+    final card = cards.substring(i, cards.indexOf("'vacancies' =>", i));
     expect(card.contains("context.tr('home_lite_birth_title')"), isTrue);
     expect(card.contains("context.tr('home_lite_birth_caption')"), isTrue);
-    expect(card.contains('onTap: () => openUserInfoScreen(context)'), isTrue);
+    expect(card.contains('onTap: a.openUserInfo'), isTrue);
+    expect(src.contains('openUserInfo: () => openUserInfoScreen(context),'), isTrue);
     // Эга 2026-11-29: битта ҳисоб — туғилган кун карточкаси ва танишув изоҳи бир хил қоидада.
     expect(src.contains('final birthMissing = birthDatePromptVisibleFor('), isTrue);
     expect(src.contains('birthDatePromptVisible: birthMissing,'), isTrue);

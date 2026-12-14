@@ -50,3 +50,31 @@ class HomeModuleGate {
     };
   }
 }
+
+/// Ташқи илова/сайт очадиган карточка (эга 2026-12-14: «Поезд чипталари», «Авиа билетлар»): [HomeModuleGate] дарвозаси +
+/// босиш қулфи. Модул ёпиқ бўлса — сабаби айтилади ([HomeModuleGate.onTapBlocked]), очилмайди; очилиш тугагунча
+/// иккинчи босиш эътиборсиз (илова/сайт икки марта очилмасин). [tap] даги `open` ШУ босиш ичида, ҳеч нарса кутилмасдан
+/// чақирилади — вебда `window.open` попап блокерга тушмасин. Нусха ҳолат эгасида (`State`) яшайди.
+class HomeGatedOpener {
+  HomeGatedOpener(this.moduleId);
+
+  final String moduleId;
+  bool _busy = false;
+
+  /// Очилиш давом этяпти (иккинчи босиш эътиборсиз).
+  bool get busy => _busy;
+
+  Future<void> tap(BuildContext context, Future<void> Function() open) async {
+    if (_busy) return;
+    if (!HomeModuleGate.canOpen(moduleId)) {
+      HomeModuleGate.onTapBlocked(context, moduleId);
+      return;
+    }
+    _busy = true;
+    try {
+      await open();
+    } finally {
+      _busy = false;
+    }
+  }
+}

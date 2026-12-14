@@ -132,6 +132,8 @@ import 'widgets/home_restaurants_section.dart';
 import '../ads/models/ad_model.dart';
 import '../wholesale/screens/wholesale_product_detail_screen.dart';
 import 'widgets/home_lite_cards.dart';
+import 'widgets/home_ads_services_cards.dart';
+import 'widgets/home_travel_tickets.dart' show openRailwayTickets;
 import 'widgets/ava_section.dart' show kHomeSectionGap;
 import 'widgets/home_ad_carousel.dart';
 import '../ad_center/ad_center_screen.dart' show AdCenterScreen, AdPlacementKind;
@@ -1613,113 +1615,43 @@ class _HomeViewState extends State<_HomeView> {
       birthDatePromptVisible: birthMissing,
       datingBirthHintVisible: birthMissing,
     );
-    final progress = relativesBonusProgress(
-      bonusActive: _holidayState.bonusActive,
-      birthdaysCount: _holidayState.birthdays,
-    );
-    return [
-      for (final id in ids)
-        switch (id) {
-          // «Туғилган кунингизни киритинг» (эга 2026-11-27): сана йўқ — профилдаги мавжуд таҳрир экрани.
-          'birth_date' => HomeLiteCardData(
-              id: 'birth_date',
-              title: context.tr('home_lite_birth_title'),
-              caption: context.tr('home_lite_birth_caption'),
-              icon: Icons.cake_rounded,
-              fit: HomeLiteImageFit.contain,
-              onTap: () => openUserInfoScreen(context),
-            ),
-          // «Вакансиялар» (эга 2026-11-28): аввалги алоҳида бўлим ўрнига шу бўлимда.
-          'vacancies' => HomeLiteCardData(
-              id: 'vacancies',
-              title: context.tr(kHomeAdsServicesCardTitleKeys['vacancies']!),
-              caption: context.tr('home_lite_vacancies_caption'),
-              imagePath: kHomeVacanciesCardImage,
-              onTap: () => _openGated('jobs', const VacanciesScreen()),
-            ),
-          // «Ўқув марказлари ва репетиторлар» (эга 2026-11-28): фанлар → ўқитувчилар → Telegram.
-          'tutors' => HomeLiteCardData(
-              id: 'tutors',
-              title: context.tr(kHomeAdsServicesCardTitleKeys['tutors']!),
-              caption: context.tr('home_lite_tutors_caption'),
-              icon: Icons.school_rounded,
-              imagePath: kHomeTutorsCardImage,
-              onTap: () {
-                if (!HomeModuleGate.canOpen('tutors')) {
-                  HomeModuleGate.onTapBlocked(context, 'tutors');
-                  return;
-                }
-                openTutorsSection(
-                  context,
-                  phone: context.read<HomeController>().phone,
-                  onNeedPhone: () => needPhoneForAction(context),
-                );
-              },
-            ),
-          // «Суғурта» — [homeInsuranceCard] → `carInsuranceHomeCard`; сервер босқичи ёки модул ёпиқ бўлса [ids]да йўқ.
-          'car_insurance' => insurance!,
-          'relatives_bday' => HomeLiteCardData(
-              id: 'relatives_bday',
-              title: context.tr('hb_rel_home_title'),
-              caption: progress == null
-                  ? context.tr('hb_rel_home_caption')
-                  : context
-                      .tr('hb_rel_progress')
-                      .replaceAll('{n}', '${progress.n}')
-                      .replaceAll('{goal}', '${progress.goal}')
-                      .replaceAll('{left}', '${progress.left}'),
-              icon: Icons.cake_rounded,
-              // Эга расми (2026-11-27): оила сурати — карточка расм ўрнини тўлиқ қоплайди.
-              imagePath: kHomeRelativesCardImage,
-              fit: HomeLiteImageFit.cover,
-              onTap: _openRelativesAdd,
-            ),
-          // Эга 2026-11-29: сана йўқ — танишув ўрнида «18+, кўриш учун санангизни киритинг» (→ профил).
-          'dating_birth' => HomeLiteCardData(
-              id: 'dating_birth',
-              title: context.tr('dating_birth_card_title'),
-              caption: context.tr('dating_birth_card_caption'),
-              imagePath: 'assets/images/home/card_dating_v1.webp',
-              onTap: () => openUserInfoScreen(context),
-            ),
-          'dating' => HomeLiteCardData(
-              id: 'dating',
-              title: context.tr(kHomeAdsServicesCardTitleKeys['dating']!),
-              caption: context.tr('home_lite_dating_caption'),
-              imagePath: 'assets/images/home/card_dating_v1.webp',
-              onTap: _openDating,
-            ),
-          'ads' => HomeLiteCardData(
-              id: 'ads',
-              title: context.tr(kHomeAdsServicesCardTitleKeys['ads']!),
-              caption: context.tr('home_lite_ads_caption'),
-              imagePath: 'assets/images/home/card_new_ads_v1.webp',
-              onTap: () => _openGated('jobs', const JobsScreen(kind: AdKind.ad)),
-            ),
-          'logistics' => HomeLiteCardData(
-              id: 'logistics',
-              title: context.tr(kHomeAdsServicesCardTitleKeys['logistics']!),
-              caption: context.tr('home_lite_post_caption'),
-              imagePath: 'assets/images/home/card_post_v1.webp',
-              onTap: catalog['logistics']!.onTap,
-            ),
-          'pay' => HomeLiteCardData(
-              id: 'pay',
-              title: context.tr(kHomeAdsServicesCardTitleKeys['pay']!),
-              caption: context.tr('home_lite_pay_caption'),
-              imagePath: 'assets/images/home/card_pay_v1.webp',
-              onTap: () => _openPayTransfers(catalog),
-            ),
-          _ => HomeLiteCardData(
-              id: 'restaurants',
-              title: context.tr(kHomeAdsServicesCardTitleKeys['restaurants']!),
-              caption: context.tr('home_lite_restaurants_caption'),
-              imagePath: 'assets/images/home/card_restaurants_v1.webp',
-              onTap: () => _openRestaurants(lat: user?.address.lat, lng: user?.address.lng),
-            ),
+    // Карточкалар — `home_ads_services_cards.dart` (эга 2026-12-14: номаълум ID — карточка йўқ; тест қулфлайди).
+    return buildHomeAdsServicesCards(
+      context,
+      ids: ids,
+      a: HomeAdsServicesActions(
+        openUserInfo: () => openUserInfoScreen(context),
+        openVacancies: () => _openGated('jobs', const VacanciesScreen()),
+        openTutors: () {
+          if (!HomeModuleGate.canOpen('tutors')) {
+            HomeModuleGate.onTapBlocked(context, 'tutors');
+            return;
+          }
+          openTutorsSection(
+            context,
+            phone: context.read<HomeController>().phone,
+            onNeedPhone: () => needPhoneForAction(context),
+          );
         },
-    ];
+        openRelativesAdd: _openRelativesAdd,
+        openDating: _openDating,
+        openAds: () => _openGated('jobs', const JobsScreen(kind: AdKind.ad)),
+        openLogistics: catalog['logistics']!.onTap,
+        openPayTransfers: () => _openPayTransfers(catalog),
+        openRestaurants: () => _openRestaurants(lat: user?.address.lat, lng: user?.address.lng),
+        // «Поезд чипталари» (эга 2026-12-14): дарвоза + босиш қулфи; илова шу босиш ичида очилади (кутишсиз).
+        openRailwayTickets: () => _railwayOpener.tap(context, () => openRailwayTickets(context)),
+        insuranceCard: insurance,
+        relativesProgress: relativesBonusProgress(
+          bonusActive: _holidayState.bonusActive,
+          birthdaysCount: _holidayState.birthdays,
+        ),
+      ),
+    );
   }
+
+  /// «Поезд чипталари» карточкаси: модул дарвозаси + иккинчи босиш қулфи (эга 2026-12-14).
+  final _railwayOpener = HomeGatedOpener('railway_tickets');
 
   /// «Пул ўтказмалари»: битта провайдер ёқилган бўлса — дарҳол ўша илова; бир нечта — танлов варағи.
   Future<void> _openPayTransfers(Map<String, ServiceSpotlightItem> catalog) async {

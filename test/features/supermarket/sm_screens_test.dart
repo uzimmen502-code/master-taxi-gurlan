@@ -309,6 +309,77 @@ void main() {
       expect(groupStack(t), isEmpty);
     });
 
+    // Review bubble-from-above-moved-on-stale-push (олтинчи текширув): сўров Супермаркет устидаги экрандан келганда
+    // кутишдан кейин «фойдаланувчи бошқа экранга ўтдими» текширилмасди — гуруҳ кейин очилган чат/сават устига чиқарди.
+    Future<(NavigatorState, _GatedApi, Future<void> Function(String))> requestFromAbove(WidgetTester t) async {
+      final (_, api) = await loadingHome(t, pushed: true);
+      final open = smScope(t).openSubject!;
+      final nav = t.state<NavigatorState>(find.byType(Navigator));
+      unawaited(nav.push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('market_screen')))));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 400));
+      unawaited(open('potato')); // Супермаркет юқорида эмас — сўров «Бозорлар» устидан
+      await t.pump();
+      return (nav, api, open);
+    }
+
+    Future<List<String>> skipLogs(Future<void> Function() body) async {
+      final logs = <String>[];
+      final orig = debugPrint;
+      debugPrint = (String? m, {int? wrapWidth}) {
+        if (m != null && m.contains('SM_BUBBLE_GROUP_SKIPPED')) logs.add(m);
+      };
+      try {
+        await body();
+      } finally {
+        debugPrint = orig;
+      }
+      return logs;
+    }
+
+    testWidgets('бош саҳифа: сўров устидаги экрандан, кутиш пайтида ҳеч нарса ўзгармаса — гуруҳ ўша экран устига очилади',
+        (t) async {
+      final (_, api, _) = await requestFromAbove(t);
+      final logs = await skipLogs(() async {
+        api.gate.complete();
+        await t.pumpAndSettle();
+      });
+      expect(groupStack(t), ['potato']);
+      expect(find.byType(SmGroupScreen), findsOneWidget, reason: 'энг юқорида — «Бозорлар» устида');
+      expect(find.text('market_screen'), findsNothing);
+      expect(logs, isEmpty);
+    });
+
+    testWidgets('бош саҳифа: сўров устидаги экрандан, кутиш пайтида чат очилса — гуруҳ чат устига очилмайди', (t) async {
+      final (nav, api, _) = await requestFromAbove(t);
+      unawaited(nav.push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('ava_chat')))));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 400));
+      final logs = await skipLogs(() async {
+        api.gate.complete();
+        await t.pumpAndSettle();
+      });
+      expect(find.text('ava_chat'), findsOneWidget);
+      expect(groupStack(t), isEmpty);
+      expect(_k('sm_bubble_group_missing'), findsNothing);
+      expect(logs, ['[Supermarket] SM_BUBBLE_GROUP_SKIPPED group=potato reason=not_current']);
+    });
+
+    testWidgets('бош саҳифа: сўров устидаги экрандан, кутиш пайтида Супермаркет пастдан олиб ташланса — гуруҳ очилмайди',
+        (t) async {
+      final (nav, api, _) = await requestFromAbove(t);
+      final home = ModalRoute.of(t.element(find.byType(SupermarketHomeScreen, skipOffstage: false)))!;
+      final logs = await skipLogs(() async {
+        nav.removeRoute(home); // «Бозорлар» юқорида қолади; бош саҳифа кейинги кадргача mounted
+        api.gate.complete();
+        await t.pumpAndSettle();
+      });
+      expect(find.text('market_screen'), findsOneWidget);
+      expect(find.byType(SupermarketHomeScreen, skipOffstage: false), findsNothing);
+      expect(groupStack(t), isEmpty);
+      expect(logs, ['[Supermarket] SM_BUBBLE_GROUP_SKIPPED group=potato reason=closing']);
+    });
+
     testWidgets('бошланғич гуруҳ: каталог юклангач бир марта, ўша контроллер билан очилади', (t) async {
       final (c, api) = await initialHome(t, groupId: 'potato');
       expect(groupStack(t), isEmpty);

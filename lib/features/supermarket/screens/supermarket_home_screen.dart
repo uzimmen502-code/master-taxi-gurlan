@@ -199,22 +199,24 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
     final req = ++_bubbleReq;
     var g = _c.taxonomy.group(id);
     if (g == null) {
-      // Кутишдан олдин шу экран юқорида эдими (пуфакча варақаси ёпилган — у энди юқорида эмас). Юқорида бўлмаса (бошқа
-      // экран устидан чақирилган) — кутишсиз йўлдаги каби, натижа ҳозирги экран устига.
-      final wasCurrent = ModalRoute.isCurrentOf(_routeContext) ?? false;
+      // Сўров пайтидаги энг юқори экран (пуфакча варақаси ёпилган — у ҳисобда йўқ): шу бош саҳифа ёки унинг устидаги
+      // экран (масалан, «Бозорлар»; натижа кутишсиз йўлдаги каби унинг устига). Кутиш пайтида у юқоридан кетса —
+      // фойдаланувчи бошқа экранга ўтди (review bubble-from-above-moved-on-stale-push: аввал фақат бош саҳифа юқорида
+      // бўлгандагина текширилар, устидаги экрандан келган сўров кейин очилган чат/сават устига чиқарди).
+      final top = _topRoute();
       if (_c.loading) {
         await _loadSettled();
       } else if (_c.loadErrorKey != null) {
         await _c.load();
       }
       if (!mounted) return;
-      // Ёпилиш — сўров қаердан келганидан қатъи назар (устидаги экрандан келган бўлса ҳам; review
-      // bubble-path-closing-when-not-current).
+      // Ёпилиш — сўров қаердан келганидан қатъи назар (устидаги экран қолиб, Супермаркет пастдан олиб ташланса ҳам;
+      // review bubble-path-closing-when-not-current).
       final stale = req != _bubbleReq
           ? 'superseded'
           : ModalRoute.isActiveOf(_routeContext) == false
               ? 'closing'
-              : (wasCurrent && !(ModalRoute.isCurrentOf(_routeContext) ?? false) ? 'not_current' : null);
+              : (top != null && !top.isCurrent ? 'not_current' : null);
       if (stale != null) {
         debugPrint('[Supermarket] SM_BUBBLE_GROUP_SKIPPED group=$id reason=$stale');
         return;
@@ -229,6 +231,18 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
       return;
     }
     await _push(SmGroupScreen(controller: _c, group: g));
+  }
+
+  /// Навигатордаги энг юқори (ёпилмаётган) экран — фақат ўқиш: [NavigatorState.popUntil] предикати биринчи (энг юқори)
+  /// экрандаёқ `true` қайтаради, ҳеч нарса ёпилмайди. [Route.isCurrent] жонли ўқилади — бош саҳифага боғлиқлик ёзилмайди
+  /// (қайта қурилиш йўқ, review iscurrentof-dependency-extra-rebuilds).
+  Route<dynamic>? _topRoute() {
+    Route<dynamic>? top;
+    Navigator.of(context).popUntil((r) {
+      top = r;
+      return true;
+    });
+    return top;
   }
 
   /// Контроллердаги жорий юклаш тугагунча (энг кўпи 30 с; осилиб қолган тармоқ пуфакча чақириғини ушлаб турмасин).

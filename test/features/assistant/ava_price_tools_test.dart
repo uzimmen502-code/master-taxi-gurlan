@@ -12,16 +12,21 @@ import 'package:ava_gurlan/features/assistant/models/assistant_status.dart';
 import 'package:ava_gurlan/features/assistant/screens/assistant_chat_screen.dart';
 import 'package:ava_gurlan/features/assistant/services/assistant_service.dart';
 import 'package:ava_gurlan/features/supermarket/data/sm_price_index_repository.dart';
+import 'package:ava_gurlan/features/supermarket/data/supermarket_repository.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_access.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_offer.dart' show smTashkentDateKey;
 import 'package:ava_gurlan/features/supermarket/domain/sm_price_index.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_taxonomy.dart';
+import 'package:ava_gurlan/features/supermarket/screens/sm_group_screen.dart';
+import 'package:ava_gurlan/features/supermarket/screens/supermarket_home_screen.dart';
+import 'package:ava_gurlan/features/supermarket/supermarket_controller.dart';
 import 'package:ava_gurlan/features/supermarket/widgets/sm_widgets.dart' show smPricePerUnit;
 import 'package:ava_gurlan/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../supermarket/sm_fixture.dart';
 
@@ -45,6 +50,17 @@ class _FakeApi implements SmPriceIndexApi {
     calls.add('group:$groupId');
     if (fail) throw Exception('offline');
     return group;
+  }
+}
+
+/// Супермаркет каталоги тест бошқарадиган пайтда келади ([gate]).
+class _GatedSmApi extends FakeSupermarketApi {
+  final gate = Completer<void>();
+
+  @override
+  Future<SmCatalogData> loadCatalog() async {
+    await gate.future;
+    return super.loadCatalog();
   }
 }
 
@@ -598,6 +614,58 @@ void main() {
       await tester.tap(_k('ava_price_drop_0'));
       await tester.pumpAndSettle();
       expect(groups, ['onion']);
+    });
+
+    // Review bubble-from-above-moved-on-stale-push (олтинчи текширув, A19): Супермаркет очувчиси сўров пайтидаги энг
+    // юқори экранни эслайди. Ҳақиқий варақа йўли: қатор босилгач варақа ёпилади (Navigator.pop), очувчи ундан КЕЙИН
+    // чақирилади — юқори экран варақа эмас, Супермаркет. Варақа олинса, кутишдан кейин ҳар бир сўров ташланарди.
+    testWidgets('Супермаркет каталоги юкланаётганда: «Бугун арзонлашди» қатори → юклангач ўша Супермаркетда гуруҳ',
+        (tester) async {
+      SharedPreferences.setMockInitialValues({'user_phone': '+998901234567'});
+      SupermarketAccessCache.resetForTest();
+      SmCatalogCache.resetForTest();
+      addTearDown(SmCatalogCache.resetForTest);
+      final nav = await pumpNav(tester);
+      final sm = _GatedSmApi();
+      final c = SupermarketController(api: sm);
+      addTearDown(c.dispose);
+      unawaited(c.load());
+      unawaited(nav.push(MaterialPageRoute<void>(builder: (_) => SupermarketHomeScreen(controller: c))));
+      Future<void> settle() async {
+        for (var i = 0; i < 4; i++) {
+          await tester.pump(const Duration(milliseconds: 300));
+        }
+      }
+
+      await settle();
+      expect(c.loading, isTrue);
+      final opener = tester
+          .widget<AvaBubbleScope>(
+              find.byWidgetPredicate((w) => w is AvaBubbleScope && w.module == AvaBubbleModules.supermarket).last)
+          .openSubject!;
+      unawaited(openAvaBubbleAssistant(nav,
+          module: AvaBubbleModules.supermarket,
+          scoped: true,
+          phone: () async => '998901234567',
+          service: _Svc(),
+          regionId: 'xorazm',
+          supermarketOpen: () => true,
+          priceApi: _FakeApi(region: _regionIdx(day: today)),
+          loadTaxonomy: () async => smTaxonomyFixture,
+          loadRegionNames: (_) async => _names,
+          openGroup: opener));
+      await settle();
+      await tester.tap(_k('ava_price_drops_chip'));
+      await settle();
+      await tester.tap(_k('ava_price_drop_0')); // пиёз
+      await settle();
+      expect(_k('ava_quick_sheet'), findsNothing, reason: 'варақа ёпилди');
+      expect(find.byType(SmGroupScreen, skipOffstage: false), findsNothing, reason: 'каталог ҳали йўқ — кутади');
+      sm.gate.complete();
+      await tester.pumpAndSettle();
+      final g = tester.widget<SmGroupScreen>(find.byType(SmGroupScreen));
+      expect(g.group.id, 'onion');
+      expect(identical(g.controller, c), isTrue, reason: 'ўша Супермаркет (ягона сават)');
     });
 
     testWidgets('савол танланса — аввалгидек чат (нарх воситаси халал бермайди)', (tester) async {

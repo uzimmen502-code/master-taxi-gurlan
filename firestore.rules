@@ -3026,6 +3026,18 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Marshrut навбатидаги ўрин — СЕРВЕР ҳисоблайди (эга 2026-12-15, 3-тўлқин):
+    // `onMarshrutQueueWrite` trigger'и `queue_positions/marshrut` { order: [driverId…] } ёзади,
+    // ҳайдовчи иловаси ўз ўрнини шу БИТТА ҳужжатдан ўқийди (аввал бутун `queue` ни тинглар эди).
+    // Ўқиш `queue` билан бир хил (`isAuth()`): ID'лар `queue` ҳужжат ID'лари — янги очилиш йўқ.
+    // Рўйхат (`list`) ёпиқ; ёзиш фақат Admin SDK (CF).
+    // Тест: functions/test/marshrut_queue_positions_rules.test.js
+    match /queue_positions/{docId} {
+      allow get: if isAuth();
+      allow list: if false;
+      allow write: if false;
+    }
+
     // ══════════════════════════════════════
     // INTERCITY / LOCAL TAXI / JOB
     // ══════════════════════════════════════
@@ -5763,6 +5775,13 @@ service cloud.firestore {
     // Ягона категория дарахти. Ҳамма ўқийди. Ёзиш фақат CF (adminSetMarketTaxonomy: версия + тарих + аудит), 2026-11-15.
     match /taxonomy/{categoryId} {
       allow read: if true;
+      allow write: if false;
+    }
+
+    // Сийрак бозорлар учун сервер рўйхати (эга 2026-12-15 «қўш», 3-тўлқин): `buildMarketLists` ёзади, телефон/исм/тавсиф
+    // йўқ (LIST_ENTRY_FIELDS). Фақат тизимга кирганлар ўқийди; ёзиш фақат Admin SDK (CF).
+    match /market_lists/{marketId} {
+      allow read: if isAuth();
       allow write: if false;
     }
 

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../core/utils/formatters.dart';
@@ -503,7 +505,14 @@ class MarshrutDriverRepository {
     }
   }
 
-  /// Har 30 sekundda haydovchi va navbat GPS/holatini yangilash.
+  /// Har 30 sekundda haydovchi GPS/holatini yangilash — ФАҚАТ `drivers/{uid}`.
+  ///
+  /// Эга 2026-12-15: аввал `queue/{uid}` га ҳам (lat/lng/lastSeenAt) ёзиларди —
+  /// навбатни тинглаган ҳар ҳайдовчига ҳар 30 с 1 ўқиш (N²). Эскирган ҳайдовчини
+  /// тушириш қоидаси ўзгармади: сервер `drivers.lastSeenAt` (3 дақ,
+  /// `marshrutDriverAutoOffline`) ва `drivers.updatedAt` (2 дақ,
+  /// `cleanupStaleDrivers`) га қарайди — иккаласи шу ёзувда.
+  /// Қайтган Future сервер тасдиқлаганда тугайди (алоқа белгиси сифатида ишлатилади).
   Future<void> heartbeat(String uid, {double? lat, double? lng}) async {
     final id = _canonUid(uid);
     if (id.isEmpty) return;
@@ -515,19 +524,33 @@ class MarshrutDriverRepository {
     if (lat != null) patch['lat'] = lat;
     if (lng != null) patch['lng'] = lng;
     await _drivers.doc(id).update(patch);
+  }
 
-    if (lat != null && lng != null) {
-      try {
-        await _queue.doc(id).set(
-          {
-            'lat': lat,
-            'lng': lng,
-            'updatedAt': FieldValue.serverTimestamp(),
-            'lastSeenAt': FieldValue.serverTimestamp(),
-          },
-          SetOptions(merge: true),
-        );
-      } catch (_) {}
+  /// Сервердаги `drivers/{uid}.isOnline` (кеш эмас). Ҳужжат йўқ → `false`.
+  /// Тармоқ бўлмаса хато ташлайди.
+  Future<bool> fetchServerOnline(String uid) async {
+    final id = _canonUid(uid);
+    if (id.isEmpty) return false;
+    final snap =
+        await _drivers.doc(id).get(const GetOptions(source: Source.server));
+    if (!snap.exists) return false;
+    return snap.data()?['isOnline'] as bool? ?? false;
+  }
+
+  /// Сервер жавоб берадими — `drivers/{uid}` ни СЕРВЕРДАН ўқиш (1 read).
+  /// Эга 2026-12-15: фақат ҳодисада чақирилади (тармоқ ўзгарди, ilova очилди,
+  /// heartbeat тасдиқланмади) — даврий сўров (ҳар 5 с) олиб ташланди.
+  Future<bool> canReachServer(String uid, {required Duration timeout}) async {
+    final id = _canonUid(uid);
+    if (id.isEmpty) return false;
+    try {
+      await _drivers
+          .doc(id)
+          .get(const GetOptions(source: Source.server))
+          .timeout(timeout);
+      return true;
+    } catch (_) {
+      return false;
     }
   }
 
@@ -565,12 +588,101 @@ class MarshrutDriverRepository {
 
   // ─── Queue position ────────────────────────────────────────────────
 
+  /// Сервер ҳисоблаган навбат тартиби (`onMarshrutQueueWrite`, эга 2026-12-15).
+  static const String queuePositionsCollection = 'queue_positions';
+  static const String marshrutQueueOrderDocId = 'marshrut';
+
   /// Marshrut navbatida o'zining o'rni (1-based). Topilmasa 0 qaytaradi.
+  ///
+  /// Эга 2026-12-15: ўрин СЕРВЕРДА ҳисобланади — БИТТА ҳужжат тингланади
+  /// (`queue_positions/marshrut.order`), бутун навбат эмас. Ҳужжат йўқ ёки
+  /// ўқиб бўлмаса (сервер/rules ҳали чиқмаган ёки қайтарилган) — эски йўл
+  /// (бутун фаол навбат; тартиб қоидаси бир хил).
   Stream<int> watchQueuePosition({
     required String myDriverId,
     String taxiType = 'marshrut',
   }) {
     final id = _canonUid(myDriverId);
+    if (taxiType != 'marshrut') return _watchQueuePositionLegacy(id, taxiType);
+    return queuePositionWithFallback(
+      serverOrderDoc: _db
+          .collection(queuePositionsCollection)
+          .doc(marshrutQueueOrderDocId)
+          .snapshots()
+          .map((s) => s.exists ? s.data() : null),
+      legacy: () => _watchQueuePositionLegacy(id, taxiType),
+      myDriverId: id,
+    );
+  }
+
+  /// `queue_positions/marshrut` ҳужжатидан ўрин: `null` — ҳужжат йўқ/яроқсиз
+  /// (эски йўлга ўтилади), `0` — навбатда эмас, акс ҳолда 1-based ўрин.
+  static int? positionFromOrderDoc(
+    Map<String, dynamic>? data,
+    String myDriverId,
+  ) {
+    if (data == null) return null;
+    final order = data['order'];
+    if (order is! List) return null;
+    final i = order.indexOf(myDriverId);
+    return i < 0 ? 0 : i + 1;
+  }
+
+  /// Сервер ҳужжати бор бўлса — ундан; йўқ бўлса ёки хато (масалан
+  /// `permission-denied`) бўлса — [legacy] оқими. Ҳужжат кейин пайдо бўлса
+  /// эски йўл ёпилади. Бир хил қиймат қайта чиқарилмайди.
+  static Stream<int> queuePositionWithFallback({
+    required Stream<Map<String, dynamic>?> serverOrderDoc,
+    required Stream<int> Function() legacy,
+    required String myDriverId,
+  }) {
+    late final StreamController<int> out;
+    StreamSubscription<Map<String, dynamic>?>? serverSub;
+    StreamSubscription<int>? legacySub;
+    int? last;
+
+    void emit(int v) {
+      if (out.isClosed || last == v) return;
+      last = v;
+      out.add(v);
+    }
+
+    void useLegacy() {
+      if (legacySub != null || out.isClosed) return;
+      legacySub = legacy().listen(emit, onError: (Object e, StackTrace st) {
+        if (!out.isClosed) out.addError(e, st);
+      });
+    }
+
+    void stopLegacy() {
+      legacySub?.cancel();
+      legacySub = null;
+    }
+
+    out = StreamController<int>(
+      onListen: () {
+        serverSub = serverOrderDoc.listen(
+          (data) {
+            final pos = positionFromOrderDoc(data, myDriverId);
+            if (pos == null) {
+              useLegacy();
+              return;
+            }
+            stopLegacy();
+            emit(pos);
+          },
+          onError: (Object _) => useLegacy(),
+        );
+      },
+      onCancel: () async {
+        await serverSub?.cancel();
+        await legacySub?.cancel();
+      },
+    );
+    return out.stream;
+  }
+
+  Stream<int> _watchQueuePositionLegacy(String id, String taxiType) {
     return _queue
         .where('taxiType', isEqualTo: taxiType)
         .where('isActive', isEqualTo: true)
@@ -584,6 +696,8 @@ class MarshrutDriverRepository {
     });
   }
 
+  /// ⚠️ Сервер нусхаси: `functions/marshrut_queue_position.js` `compareFairQueue`
+  /// (эга 2026-12-15) — қоида ўзгарса иккаласи БИРГА ўзгарсин.
   int _compareFairQueueDocs(
     QueryDocumentSnapshot<Map<String, dynamic>> a,
     QueryDocumentSnapshot<Map<String, dynamic>> b,

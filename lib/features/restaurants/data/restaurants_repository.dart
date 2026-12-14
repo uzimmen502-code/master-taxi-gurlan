@@ -416,15 +416,39 @@ class RestaurantsRepository {
         'updatedAt': FieldValue.serverTimestamp(),
       });
 
-  Future<String> upsertCategory(String restaurantId, {String? id, required String name, required int sort}) async {
+  /// Қайта уринишда такрорий категория яратилмасин (эга 2026-12-15 «розиман»; таомдаги каби).
+  final IdempotentCreator _categoryCreator = IdempotentCreator();
+
+  /// [id] — мавжуд категорияни янгилаш (қайта номлаш). [id] `null` — янги категория: [newId] (экранда номга
+  /// боғлаб олдиндан ясалган, [NewCategoryIds]) берилса шу ID билан + таймаут, қайта уринишда категория серверда
+  /// бор бўлса иккинчи ёзув юборилмайди; берилмаса — аввалгидек янги тасодифий ID.
+  Future<String> upsertCategory(
+    String restaurantId, {
+    String? id,
+    String? newId,
+    required String name,
+    required int sort,
+  }) async {
     final col = _restaurants.doc(restaurantId).collection('menu_categories');
-    final ref = id == null ? col.doc() : col.doc(id);
-    await ref.set({
+    final ref = id != null ? col.doc(id) : (newId != null && newId.isNotEmpty ? col.doc(newId) : col.doc());
+    final data = {
       'name': name,
       'sort': sort,
       if (id == null) 'createdAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
-    }, SetOptions(merge: true));
+    };
+    if (id != null || newId == null || newId.isEmpty) {
+      await ref.set(data, SetOptions(merge: true));
+      return ref.id;
+    }
+    // Категорияда эга майдони йўқ: ўқиш (rules — ресторан а'зоси, йўқ ҳужжат ҳам рад этилмайди) ва тасодифий ID —
+    // «ўзиники». Live rules иккинчи `set`ни рад этмайди (create/update бир шарт), лекин ортиқча ёзув ва
+    // `createdAt` алмашиши ҳам бўлмасин.
+    await _categoryCreator.create(
+      id: newId,
+      write: () => ref.set(data, SetOptions(merge: true)),
+      check: () => checkOwnDoc(ref, isMine: (_) => true),
+    );
     return ref.id;
   }
 

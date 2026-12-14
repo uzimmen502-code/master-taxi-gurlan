@@ -1,7 +1,8 @@
 // Тезлик аудити 2026-12-14 (эга 2026-12-15, 2-тўлқин): бош экран қидируви майдони — ~200 мс кутиш (ҳар ҳарфда
-// қидирув/ўқиш йўқ), Супермаркет гуруҳлари натижада (охирида, ўз белгиси билан), натижалар очиқ бўлса одамчалар
-// анимацияси тўхтайди.
+// қидирув/ўқиш йўқ), Супермаркет гуруҳлари натижада (ТЕПАДА, ўз белгиси билан — эга 2026-12-15 «ҳа»; кечикса
+// бошқалари кутмайди, гуруҳлар кейин тепага очилиб киради), натижалар очиқ бўлса одамчалар анимацияси тўхтайди.
 //   flutter test test/features/home/home_global_search_test.dart
+import 'dart:async';
 import 'dart:io';
 
 import 'package:ava_gurlan/core/theme/app_theme.dart';
@@ -50,15 +51,17 @@ void main() {
       ..setCatalogForTest(smTaxonomyFixture, smOffersFixture(), access: smAccessFixture);
   });
 
-  _CountingEngine engine({bool smOn = true}) => _CountingEngine(
+  /// [smGate] — Супермаркет каталоги шу тугагач юкланади (кечикиш); [entries] — индекс ҳовузи (сукут — 2 та).
+  _CountingEngine engine({bool smOn = true, Future<void>? smGate, List<SearchIndexEntry>? entries}) => _CountingEngine(
         index: SearchIndexRepository(
           loadActive: () async {
             poolReads++;
-            return const [
-              SearchIndexEntry(id: 'e1', type: SearchIndexEntry.typeMarketAd, moduleId: 'cheap_products_home',
-                  title: 'Пиёз қизил', subtitle: 'Онлайн бозор', price: 4000),
-              SearchIndexEntry(id: 'e2', type: SearchIndexEntry.typeJob, moduleId: 'jobs', title: 'Гуруч тозаловчи'),
-            ];
+            return entries ??
+                const [
+                  SearchIndexEntry(id: 'e1', type: SearchIndexEntry.typeMarketAd, moduleId: 'cheap_products_home',
+                      title: 'Пиёз қизил', subtitle: 'Онлайн бозор', price: 4000),
+                  SearchIndexEntry(id: 'e2', type: SearchIndexEntry.typeJob, moduleId: 'jobs', title: 'Гуруч тозаловчи'),
+                ];
           },
           loadByToken: (_) async {
             tokenReads++;
@@ -88,6 +91,7 @@ void main() {
         },
         loadSupermarket: ({required bool refresh}) async {
           smLoads++;
+          if (smGate != null) await smGate;
           return (taxonomy: sm.taxonomy, offersByGroup: sm.offersByGroup);
         },
         supermarketEnabled: () => smOn,
@@ -141,7 +145,8 @@ void main() {
     await t.pumpWidget(const SizedBox());
   });
 
-  testWidgets('Супермаркет гуруҳи натижада: тартиб — индекс, видео, кейин Супермаркет; босилса — шу гуруҳ', (t) async {
+  testWidgets('Супермаркет гуруҳи натижада: тартиб — Супермаркет ТЕПАДА, кейин индекс, видео; босилса — шу гуруҳ',
+      (t) async {
     final e = engine();
     final p = await pump(t, e);
     await t.enterText(field, 'пиёз');
@@ -154,14 +159,94 @@ void main() {
     expect(entry, findsOneWidget);
     expect(video, findsOneWidget);
     expect(group, findsOneWidget);
+    // Эга 2026-12-15 «ҳа»: Супермаркет тепада; индекс ва видео ўзаро аввалгидек.
+    expect(t.getTopLeft(group).dy, lessThan(t.getTopLeft(entry).dy));
     expect(t.getTopLeft(entry).dy, lessThan(t.getTopLeft(video).dy));
-    expect(t.getTopLeft(video).dy, lessThan(t.getTopLeft(group).dy));
+    // Каталог тайёр эди — кечикиб кириш анимацияси йўқ.
+    expect(find.byKey(const ValueKey('home_search_late_sm_onion')), findsNothing);
     // Белги — модул номи (мавжуд калит `sm_title`), категория номи — изоҳ.
     expect(find.text('sm_title'), findsOneWidget);
     expect(find.text('Сабзавотлар'), findsOneWidget);
     await t.tap(group);
     await t.pump();
     expect(p.opened.map((g) => g.id), ['onion']);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Супермаркет кечикса: бошқалари кутмай чиқади; гуруҳ кейин ТЕПАГА очилиб киради, қолганлари ўзгармайди',
+      (t) async {
+    final gate = Completer<void>();
+    final e = engine(smGate: gate.future);
+    await pump(t, e);
+    await t.enterText(field, 'пиёз');
+    await t.pump(const Duration(milliseconds: 250));
+    await t.pump();
+    final entry = find.text('Пиёз қизил');
+    final video = find.text('Пиёз видео');
+    final group = find.text('Пиёз');
+    expect(entry, findsOneWidget, reason: 'Супермаркет кутилмайди');
+    expect(video, findsOneWidget);
+    expect(group, findsNothing);
+    final entryY = t.getTopLeft(entry).dy;
+
+    gate.complete(); // каталог тайёр → шу сўров бир марта қайта ҳисобланади (тармоқсиз)
+    // Гуруҳ қурилган БИРИНЧИ кадрда тўхтаймиз (1 мс қадам).
+    for (var k = 0; k < 100 && group.evaluate().isEmpty; k++) {
+      await t.pump(const Duration(milliseconds: 1));
+    }
+    expect(e.queries, ['пиёз', 'пиёз'], reason: 'кечиккан Супермаркет учун бир марта қайта ҳисоб');
+    expect(group, findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing, reason: 'рўйхат спиннерга алмашмайди');
+    final late = find.byKey(const ValueKey('home_search_late_sm_onion'));
+    expect(late, findsOneWidget);
+    // Биринчи кадрда баландлик ~0 (тўлиқ қатор ~59 px) — остидаги натижалар сакрамайди (1 px ажратувчи + ≤2 px).
+    expect(t.getSize(late).height, lessThan(2));
+    expect(t.getTopLeft(entry).dy, lessThan(entryY + 3));
+    await t.pump(const Duration(milliseconds: 100));
+    final mid = t.getSize(late).height;
+    expect(mid, greaterThan(0));
+    expect(t.getTopLeft(entry).dy, greaterThan(entryY + 1), reason: 'остидагилар силлиқ пастга сурилмоқда');
+    await t.pumpAndSettle();
+    expect(t.getSize(late).height, greaterThan(mid));
+    expect(t.getTopLeft(group).dy, lessThan(t.getTopLeft(entry).dy));
+    expect(t.getTopLeft(entry).dy, lessThan(t.getTopLeft(video).dy));
+    expect(smLoads, 1);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Супермаркет кечикса ва рўйхат пастга сурилган бўлса — қаторлар сакрамайди; тепага қайтганда киради',
+      (t) async {
+    final gate = Completer<void>();
+    final e = engine(smGate: gate.future, entries: [
+      for (var i = 0; i < 12; i++)
+        SearchIndexEntry(id: 'p$i', type: SearchIndexEntry.typeMarketAd, moduleId: 'cheap_products_home',
+            title: 'Пиёз нави $i', price: 4000),
+    ]);
+    await pump(t, e);
+    await t.enterText(field, 'пиёз');
+    await t.pump(const Duration(milliseconds: 250));
+    await t.pump();
+    final list = find.byType(ListView);
+    await t.drag(list, const Offset(0, -120));
+    await t.pumpAndSettle();
+    final pos = t.state<ScrollableState>(find.descendant(of: list, matching: find.byType(Scrollable)).first).position;
+    expect(pos.pixels, greaterThan(0));
+    final row = find.text('Пиёз нави 4');
+    final rowY = t.getTopLeft(row).dy;
+
+    gate.complete();
+    await t.pump(const Duration(milliseconds: 100));
+    await t.pump(const Duration(milliseconds: 300));
+    expect(e.queries, ['пиёз', 'пиёз'], reason: 'кечиккан Супермаркет қайта ҳисоби бажарилди');
+    expect(find.text('Пиёз'), findsNothing, reason: 'пастга сурилган — ҳали киритилмайди');
+    expect(t.getTopLeft(row).dy, rowY, reason: 'ўқилаётган қатор жойида');
+
+    await t.drag(list, const Offset(0, 400));
+    await t.pumpAndSettle();
+    expect(pos.pixels, 0);
+    final group = find.text('Пиёз');
+    expect(group, findsOneWidget, reason: 'тепага қайтди — гуруҳ киритилди');
+    expect(t.getTopLeft(group).dy, lessThan(t.getTopLeft(find.text('Пиёз нави 0')).dy));
     await t.pumpWidget(const SizedBox());
   });
 

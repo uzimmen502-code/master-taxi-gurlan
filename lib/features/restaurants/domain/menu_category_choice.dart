@@ -67,3 +67,29 @@ abstract final class MenuCategoryChoice {
     return out;
   }
 }
+
+/// Янги категория ID'лари (эга 2026-12-15 «розиман»): ID сақлаш пайтида эмас, экранда номга боғлаб БИР МАРТА
+/// ясалади. Тармоқ узилиб (таймаут) қайта уринилса — ўша ном учун ўша ID, иккинчи категория яратилмайди
+/// (`RestaurantsRepository.upsertCategory` `newId`). «Бир хил ном» — [MenuCategoryChoice.findByName] даги қоида.
+class NewCategoryIds {
+  /// [newId] — ID ясовчи (иловада `newFirestoreAutoId`; тестда детерминистик).
+  NewCategoryIds(this._newId);
+
+  final String Function() _newId;
+  final _byName = <String, String>{};
+
+  /// Шу ном учун ҳозирги ID (йўқ бўлса ясалади).
+  String forName(String name) => _byName.putIfAbsent(MenuCategoryNames.identity(name), _newId);
+
+  /// [write] шу номнинг ID'си билан чақирилади. Хато ёки таймаутда ID сақланади — қайта уриниш ўша ҳужжатга
+  /// ёзади. Муваффақиятда боғлам бўшатилади: категория энди рўйхатда (такрорни [MenuCategoryChoice.findByName]
+  /// тўсади); у кейин қайта номланиб, шу номда ЯНГИ категория яратилса — янги ID (эскисининг ID'си «аллақачон бор»
+  /// деб ёзувсиз қайтарилмасин).
+  Future<T> create<T>(String name, Future<T> Function(String id) write) async {
+    final key = MenuCategoryNames.identity(name);
+    final id = _byName.putIfAbsent(key, _newId);
+    final out = await write(id);
+    if (_byName[key] == id) _byName.remove(key);
+    return out;
+  }
+}

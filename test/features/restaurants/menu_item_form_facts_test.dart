@@ -58,7 +58,7 @@ class _FakeRepo implements RestaurantsRepository {
   }
 
   @override
-  Future<String> upsertCategory(String restaurantId, {String? id, required String name, required int sort}) async {
+  Future<String> upsertCategory(String restaurantId, {String? id, String? newId, required String name, required int sort}) async {
     createdCategories.add((name, sort));
     return 'cat_${createdCategories.length}';
   }

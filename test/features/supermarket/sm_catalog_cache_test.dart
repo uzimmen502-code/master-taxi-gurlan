@@ -18,9 +18,9 @@ class _GatedApi extends FakeSupermarketApi {
   final gates = <Future<void>>[];
 
   @override
-  Future<SmCatalogData> loadCatalog() async {
+  Future<SmCatalogData> loadCatalog({String regionId = ''}) async {
     if (gates.isNotEmpty) await gates.removeAt(0);
-    return super.loadCatalog();
+    return super.loadCatalog(regionId: regionId);
   }
 }
 
@@ -53,12 +53,12 @@ class _FailingApi extends FakeSupermarketApi {
   bool fail = false;
 
   @override
-  Future<SmCatalogData> loadCatalog() async {
+  Future<SmCatalogData> loadCatalog({String regionId = ''}) async {
     if (fail) {
       catalogLoads++;
       throw Exception('network');
     }
-    return super.loadCatalog();
+    return super.loadCatalog(regionId: regionId);
   }
 }
 

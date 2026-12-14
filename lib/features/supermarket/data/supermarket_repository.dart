@@ -6,6 +6,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/utils/crash_report.dart';
 import '../../../core/utils/formatters.dart';
 import '../domain/sm_access.dart';
 import '../domain/sm_cart.dart';
@@ -42,12 +43,15 @@ abstract class SupermarketApi {
   Future<SmTaxonomy> loadTaxonomy();
   Future<List<SmOffer>> loadOffers(SmTaxonomy taxonomy);
 
-  /// Таксономия ва таклифлар БИРГА — иккала сўров параллел (эга 2026-12-04 «экранлар тезроқ очилсин»; аввал кетма-кет).
-  Future<SmCatalogData> loadCatalog();
+  /// Таксономия ва таклифлар БИРГА — сўровлар параллел (эга 2026-12-04 «экранлар тезроқ очилсин»; аввал кетма-кет).
+  /// [regionId] (2026-12-14): '' — бутун республика; 'R' — фақат шу вилоят ва вилоятсиз ('') таклифлар
+  /// ([smCatalogOfferScopes]). Таклифлар саҳифалаб ўқилади — 2000 дан ортиғи жимгина ташланмайди ([smFetchAllPages]).
+  /// Қайси доира — [SmCatalogCache] ҳал қилади (сервер калити `regionScoped`).
+  Future<SmCatalogData> loadCatalog({String regionId = ''});
 
-  /// Каталог «ўзгариш белгиси» (эга 2026-12-07, вариант A): `settings/sm_catalog_version.version` — битта ҳужжат.
-  /// Ҳужжат йўқ ёки рақам нотўғри — `null` (чақирувчи вақт қоидасига қайтади). Тармоқ хатоси — ташланади.
-  Future<int?> loadCatalogVersion();
+  /// Каталог «ўзгариш белгиси» (эга 2026-12-07, вариант A) ва вилоят сўрови калити (2026-12-14): битта ҳужжат
+  /// `settings/sm_catalog_version` ([smCatalogMarkOf]). Ҳужжат йўқ — (null, false). Тармоқ хатоси — ташланади.
+  Future<SmCatalogMark> loadCatalogMark();
 
   /// Фақат шу таклифлар (саватни расмийлаштиришдан олдин жорий нарх/қолдиқ, эга 2026-12-03) — бутун каталог эмас.
   Future<List<SmOffer>> loadOffersByIds(List<String> ids, SmTaxonomy taxonomy);
@@ -73,14 +77,32 @@ class FirebaseSupermarketApi implements SupermarketApi {
 
   DocumentReference<Map<String, dynamic>> get _taxonomyDoc => _db.collection('taxonomy').doc('supermarket');
 
-  /// Фақат супермаркет таклифлари (`smGroupId` бор): битта майдон сўрови — автоматик индекс,
-  /// бутун каталог ўқилмайди (36/37-банд).
-  Query<Map<String, dynamic>> get _offersQuery =>
-      _db.collection('platform_products').where('smGroupId', isGreaterThan: '').limit(2000);
+  /// Фақат супермаркет таклифлари (`smGroupId` бор), бутун каталог ўқилмайди (36/37-банд). [region] (2026-12-14):
+  /// `null` — бутун республика (битта майдон, автоматик индекс); 'R' / '' — шу вилоят / вилоятсиз таклифлар (композит
+  /// индекс smRegionId + smGroupId, firestore.indexes.json). Аниқ `orderBy('smGroupId')` — саҳифа курсори
+  /// (startAfterDocument) учун; тартиб аввалги сўров билан бир хил (smGroupId, ID).
+  Query<Map<String, dynamic>> _offersQuery(String? region) {
+    Query<Map<String, dynamic>> q = _db.collection('platform_products');
+    if (region != null) q = q.where('smRegionId', isEqualTo: region);
+    return q.where('smGroupId', isGreaterThan: '').orderBy('smGroupId');
+  }
 
-  static List<SmOffer> _offersOf(QuerySnapshot<Map<String, dynamic>> snap, SmTaxonomy taxonomy) {
+  /// Доиранинг БАРЧА таклифлари саҳифалаб (аввал `limit(2000)` ортиғини жимгина ташларди); юқори чегарага етса —
+  /// SM_CATALOG_TRUNCATED ([smReportCatalogTruncated]).
+  Future<List<QueryDocumentSnapshot<Map<String, dynamic>>>> _offerDocs(String? region) async {
+    final query = _offersQuery(region);
+    final r = await smFetchAllPages<QueryDocumentSnapshot<Map<String, dynamic>>>((after, limit) async {
+      var q = query.limit(limit);
+      if (after != null) q = q.startAfterDocument(after);
+      return (await q.get()).docs;
+    });
+    if (r.truncated) smReportCatalogTruncated(region);
+    return r.docs;
+  }
+
+  static List<SmOffer> _offersOf(List<QueryDocumentSnapshot<Map<String, dynamic>>> docs, SmTaxonomy taxonomy) {
     final out = <SmOffer>[];
-    for (final d in snap.docs) {
+    for (final d in docs) {
       final m = d.data();
       out.add(SmOffer.fromMap(d.id, m, group: taxonomy.group((m['smGroupId'] as String?) ?? ''), buyer: true)); // харидор нархи (AVA устамаси)
     }
@@ -91,17 +113,21 @@ class FirebaseSupermarketApi implements SupermarketApi {
   Future<SmTaxonomy> loadTaxonomy() async => SmTaxonomy.fromMap((await _taxonomyDoc.get()).data());
 
   @override
-  Future<List<SmOffer>> loadOffers(SmTaxonomy taxonomy) async => _offersOf(await _offersQuery.get(), taxonomy);
+  Future<List<SmOffer>> loadOffers(SmTaxonomy taxonomy) async => _offersOf(await _offerDocs(null), taxonomy);
 
   @override
-  Future<int?> loadCatalogVersion() async =>
-      smCatalogVersionOf((await _db.collection('settings').doc('sm_catalog_version').get()).data());
+  Future<SmCatalogMark> loadCatalogMark() async =>
+      smCatalogMarkOf((await _db.collection('settings').doc('sm_catalog_version').get()).data());
 
   @override
-  Future<SmCatalogData> loadCatalog() async {
-    final r = await Future.wait<Object>([_taxonomyDoc.get(), _offersQuery.get()]);
+  Future<SmCatalogData> loadCatalog({String regionId = ''}) async {
+    final scopes = smCatalogOfferScopes(regionId);
+    final r = await Future.wait<Object>([_taxonomyDoc.get(), for (final s in scopes) _offerDocs(s)]);
     final taxonomy = SmTaxonomy.fromMap((r[0] as DocumentSnapshot<Map<String, dynamic>>).data());
-    return (taxonomy: taxonomy, offers: _offersOf(r[1] as QuerySnapshot<Map<String, dynamic>>, taxonomy));
+    final parts = [
+      for (final x in r.skip(1)) _offersOf(x as List<QueryDocumentSnapshot<Map<String, dynamic>>>, taxonomy),
+    ];
+    return (taxonomy: taxonomy, offers: parts.length == 1 ? parts.single : smMergeScopedOffers(parts));
   }
 
   /// 30 тадан (Firestore `whereIn` чегараси) — сават ≤ 60 қатор → ≤ 2 сўров.
@@ -218,8 +244,9 @@ typedef SmCatalogData = ({SmTaxonomy taxonomy, List<SmOffer> offers});
 
 /// Кешдаги каталог: [at] — охирги марта сервер билан тасдиқланган вақт (юклаш ёки белги мос келди);
 /// [fetched] — каталог серверда ҲАҚИҚАТАН ўқилган вақт ([SmCatalogCache.maxAge] захираси учун);
-/// [version] — шу каталог юкланишидан ОЛДИН ўқилган белги (`null` — белгисиз, вақт қоидаси).
-typedef SmCatalogEntry = ({SmCatalogData data, DateTime at, DateTime fetched, int? version});
+/// [version] — шу каталог юкланишидан ОЛДИН ўқилган белги (`null` — белгисиз, вақт қоидаси);
+/// [regionId] — доира (2026-12-14): '' — бутун республика, 'R' — шу вилоят + вилоятсиз таклифлар.
+typedef SmCatalogEntry = ({SmCatalogData data, DateTime at, DateTime fetched, int? version, String regionId});
 
 /// `settings/sm_catalog_version` маълумотидан белги: мусбат бутун сон, акс ҳолда `null` (эга 2026-12-07).
 int? smCatalogVersionOf(Map<String, dynamic>? m) {
@@ -227,6 +254,82 @@ int? smCatalogVersionOf(Map<String, dynamic>? m) {
   if (v is num && v > 0 && v == v.truncateToDouble()) return v.toInt();
   return null;
 }
+
+/// Белги ва вилоят сўрови калити — битта ҳужжат, битта ўқиш (2026-12-14).
+typedef SmCatalogMark = ({int? version, bool regionScoped});
+
+/// `settings/sm_catalog_version` маълумотидан: белги ([smCatalogVersionOf]) ва `regionScoped` (фақат аниқ `true` —
+/// ёқиқ; йўқ/бошқа қиймат — ўчиқ, аввалги глобал сўров). Калитни фақат сервер ёзади
+/// (functions/tools/backfill_sm_region_id.js `--enable`, барча эски таклифларга `smRegionId` ёзилгач).
+SmCatalogMark smCatalogMarkOf(Map<String, dynamic>? m) =>
+    (version: smCatalogVersionOf(m), regionScoped: m?['regionScoped'] == true);
+
+/// Каталог саҳифаси (2026-12-14): аввалги ягона сўров чегараси — ≤ 1999 таклифли каталог аввалгидек битта сўров.
+const smCatalogPageSize = 2000;
+
+/// Битта сўров доираси учун юқори чегара (PROPOSED, 2026-12-14): нотўғри импорт ва ш.к. ҳар харидорни юз минглаб
+/// ҳужжат ўқишга мажбурламасин (36/37-банд). Етилса — жимгина эмас: SM_CATALOG_TRUNCATED ([smReportCatalogTruncated]).
+const smCatalogMaxDocs = 10000;
+
+/// Соф саҳифалаш (2026-12-14): [fetch] — (олдинги саҳифанинг охирги ҳужжати | null, сони) → кейинги саҳифа (тартиб
+/// барқарор). Саҳифа тўла бўлса — давоми сўралади. [maxDocs] га яқинлашганда биттадан ортиқ сўралади: ошса —
+/// `truncated: true` (ортиқча ўқишсиз аниқ), натижа [maxDocs] та.
+Future<({List<T> docs, bool truncated})> smFetchAllPages<T extends Object>(
+  Future<List<T>> Function(T? after, int limit) fetch, {
+  int pageSize = smCatalogPageSize,
+  int maxDocs = smCatalogMaxDocs,
+}) async {
+  assert(pageSize > 0 && maxDocs > 0);
+  final out = <T>[];
+  T? after;
+  while (true) {
+    final room = maxDocs - out.length;
+    final want = room < pageSize ? room + 1 : pageSize;
+    final page = await fetch(after, want);
+    if (page.length > room) {
+      out.addAll(page.take(room));
+      return (docs: out, truncated: true);
+    }
+    out.addAll(page);
+    if (page.length < want) return (docs: out, truncated: false);
+    after = page.last;
+  }
+}
+
+/// Соф: каталог доирасидан Firestore сўровлари (2026-12-14). '' — битта глобал сўров (`null` = вилоят сузгичисиз);
+/// 'R' — `smRegionId == R` ВА `smRegionId == ''` (вилоятсиз: намуна, AVA таклифи — йўқолмасин, 26-банд).
+List<String?> smCatalogOfferScopes(String regionId) {
+  final r = regionId.trim();
+  return r.isEmpty ? const [null] : [r, ''];
+}
+
+/// Соф: вилоят ва вилоятсиз сўровлар натижаси — такрорсиз (орада вилояти ўзгарган ҳужжат), аввалги глобал сўров
+/// тартибида (гуруҳ, ID) — экранлардаги таклифлар тартиби ўзгармасин.
+List<SmOffer> smMergeScopedOffers(List<List<SmOffer>> parts) {
+  final seen = <String>{};
+  final out = [for (final p in parts) for (final o in p) if (seen.add(o.id)) o];
+  out.sort((a, b) {
+    final g = a.groupId.compareTo(b.groupId);
+    return g != 0 ? g : a.id.compareTo(b.id);
+  });
+  return out;
+}
+
+final _smTruncatedReported = <String>{};
+
+/// Юқори чегарага етди ([smCatalogMaxDocs]): debugPrint + Crashlytics non-fatal, сессияда ҳар доира учун бир марта.
+/// [region]: `null` — глобал сўров, '' — вилоятсиз, 'R' — вилоят. Қайтаради: шу чақирувда юборилдими.
+bool smReportCatalogTruncated(String? region, {int maxDocs = smCatalogMaxDocs}) {
+  final scope = region == null ? 'all' : (region.isEmpty ? 'none' : region);
+  if (!_smTruncatedReported.add(scope)) return false;
+  debugPrint('[Supermarket] SM_CATALOG_TRUNCATED scope=$scope max=$maxDocs');
+  unawaited(CrashReport.nonFatal(StateError('SM_CATALOG_TRUNCATED'), StackTrace.current,
+      reason: 'SM_CATALOG_TRUNCATED', keys: {'sm_catalog_scope': scope, 'sm_catalog_max': maxDocs}));
+  return true;
+}
+
+@visibleForTesting
+void smResetCatalogTruncatedForTest() => _smTruncatedReported.clear();
 
 /// Каталог кеши экранлар орасида (эга 2026-12-04 «супермаркет экранлари тезроқ очилсин»): аввал ҳар экран ўз
 /// контроллери билан 2000 тагача таклифни қайта ўқирди. Кеш API нусхаси бўйича (иловада [FirebaseSupermarketApi.shared];
@@ -238,6 +341,11 @@ int? smCatalogVersionOf(Map<String, dynamic>? m) {
 /// каталог қайта ЎҚИЛМАЙДИ (очилишда 1 ўқиш); фарқ қилса — қайта юкланади. Белги АВВАЛ, каталог КЕЙИН ўқилади: орада
 /// ўзгариш бўлса, кейинги текширувда рақам албатта фарқ қилади (сервер шарти, functions/sm_catalog_version.js).
 /// Белги йўқ / ўқилмади — аввалги вақт қоидаси ([freshFor]). Эски APK бу ҳужжатни ўқимайди — улар учун ўзгариш йўқ.
+///
+/// Вилоят доираси (2026-12-14): ўша ҳужжатдаги `regionScoped` ёқиқ бўлса — каталог харидор вилояти бўйича ўқилади
+/// (шу вилоят + вилоятсиз таклифлар), ўчиқ/номаълум — бутун республика (аввалги хулқ). Кеш доира бўйича: бошқа доира
+/// сўралса (вилоят ўзгарди, калит ўзгарди) — белги бир хил бўлса ҳам қайта юкланади. Белги ўқилмаса — охирги маълум
+/// калит (ҳеч маълум бўлмаса — ўчиқ: тўлиқ каталог, хавфсиз томон).
 class SmCatalogCache {
   SmCatalogCache._();
 
@@ -262,59 +370,74 @@ class SmCatalogCache {
   static SupermarketApi? _inflightOwner;
   static Future<SmCatalogEntry>? _inflight;
   static bool _inflightForce = false;
+  static String _inflightRegion = '';
 
-  /// [api] учун [maxStale] дан янги каталог (бўлмаса — null). Тармоққа чиқмайди.
-  static SmCatalogEntry? peek(SupermarketApi api, {DateTime? now}) {
+  /// Охирги ўқилган сервер калити `regionScoped` (белги ўқилмаганда шу ишлатилади).
+  static bool _regionScoped = false;
+
+  /// [api] учун [maxStale] дан янги каталог (бўлмаса — null). Тармоққа чиқмайди. [regionId] берилса — шу вилоят
+  /// харидорига тўлиқ каталог: глобал (ҳар вилоятни қамрайди) ёки айнан шу вилоятники; `null` — ҳар қандай
+  /// (масалан, фақат таксономия керак бўлса).
+  static SmCatalogEntry? peek(SupermarketApi api, {String? regionId, DateTime? now}) {
     final v = _value;
     if (v == null || !identical(_owner, api)) return null;
+    if (regionId != null && v.regionId.isNotEmpty && v.regionId != regionId.trim()) return null;
     return (now ?? DateTime.now()).difference(v.at) < maxStale ? v : null;
   }
 
   static bool isFresh(DateTime at, {DateTime? now}) => (now ?? DateTime.now()).difference(at) < freshFor;
 
-  /// Белги (1 ҳужжат). Йўқ / хато / [markTimeout] — `null`.
-  static Future<int?> _readMark(SupermarketApi api) async {
+  /// Белги ва калит (1 ҳужжат). Хато / [markTimeout] — `null` (ўқилмади).
+  static Future<SmCatalogMark?> _readMark(SupermarketApi api) async {
     try {
-      return await api.loadCatalogVersion().timeout(markTimeout);
+      return await api.loadCatalogMark().timeout(markTimeout);
     } catch (e) {
       debugPrint('[Supermarket] SM_CATALOG_VERSION_READ_FAILED: $e');
       return null;
     }
   }
 
-  /// Аввал белги; кеш бор ва белги кешдагиси билан бир хил (ёки белгисиз, лекин [freshFor] ичида) — кешдан;
-  /// акс ҳолда (ёки [force] — пастга тортиб янгилаш) — каталог серверда. Бир вақтдаги чақирувлар битта сўровга
-  /// бирлашади. Каталог хатоси — ташланади (чақирувчи эски маълумотни сақлайди).
-  static Future<SmCatalogEntry> get(SupermarketApi api, {bool force = false}) {
+  /// Аввал белги; кеш бор, доираси мос ва белги кешдагиси билан бир хил (ёки белгисиз, лекин [freshFor] ичида) —
+  /// кешдан; акс ҳолда (ёки [force] — пастга тортиб янгилаш) — каталог серверда. [regionId] — харидор вилояти
+  /// (калит ёқиқ бўлсагина доира бўлади). Бир вақтдаги чақирувлар битта сўровга бирлашади. Каталог хатоси — ташланади
+  /// (чақирувчи эски маълумотни сақлайди).
+  static Future<SmCatalogEntry> get(SupermarketApi api, {String regionId = '', bool force = false}) {
+    final region = regionId.trim();
     final running = _inflight;
     if (running != null && identical(_inflightOwner, api)) {
-      // Пастга тортиб янгилаш кешдан жавоб берадиган текширувга қўшилиб кетмасин — у тугагач, тўлиқ юклаш.
-      if (!force || _inflightForce) return running;
-      return running.then((_) => get(api, force: true), onError: (Object _) => get(api, force: true));
+      // Пастга тортиб янгилаш кешдан жавоб берадиган текширувга, бошқа вилоят сўрови эса бу вилоятникига қўшилиб
+      // кетмасин — у тугагач, ўз сўрови билан.
+      if (region == _inflightRegion && (!force || _inflightForce)) return running;
+      return running.then((_) => get(api, regionId: region, force: force),
+          onError: (Object _) => get(api, regionId: region, force: force));
     }
     _inflightOwner = api;
     _inflightForce = force;
+    _inflightRegion = region;
     final f = _inflight = () async {
       try {
         final v = _value;
         final cached = v != null && identical(_owner, api) ? v : null;
         final mark = await _readMark(api);
+        if (mark != null) _regionScoped = mark.regionScoped;
+        final scope = _regionScoped ? region : '';
+        final markVersion = mark?.version;
         final now = DateTime.now();
-        if (!force && cached != null && now.difference(cached.fetched) < maxAge) {
+        if (!force && cached != null && cached.regionId == scope && now.difference(cached.fetched) < maxAge) {
           final known = cached.version;
-          if (mark != null && known != null) {
-            if (mark == known) {
-              final out = (data: cached.data, at: now, fetched: cached.fetched, version: known);
+          if (markVersion != null && known != null) {
+            if (markVersion == known) {
+              final out = (data: cached.data, at: now, fetched: cached.fetched, version: known, regionId: scope);
               _value = out;
               return out;
             }
-          } else if (mark == null && isFresh(cached.at, now: now)) {
+          } else if (markVersion == null && isFresh(cached.at, now: now)) {
             return cached;
           }
         }
-        final data = await api.loadCatalog();
+        final data = await api.loadCatalog(regionId: scope);
         final at = DateTime.now();
-        final out = (data: data, at: at, fetched: at, version: mark);
+        final out = (data: data, at: at, fetched: at, version: markVersion, regionId: scope);
         _owner = api;
         _value = out;
         return out;
@@ -334,12 +457,16 @@ class SmCatalogCache {
     _value = null;
     _inflight = null;
     _inflightOwner = null;
+    _inflightRegion = '';
+    _regionScoped = false;
   }
 
   @visibleForTesting
   static void setAtForTest(DateTime at, {DateTime? fetched}) {
     final v = _value;
-    if (v != null) _value = (data: v.data, at: at, fetched: fetched ?? v.fetched, version: v.version);
+    if (v != null) {
+      _value = (data: v.data, at: at, fetched: fetched ?? v.fetched, version: v.version, regionId: v.regionId);
+    }
   }
 }
 

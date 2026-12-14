@@ -17,15 +17,15 @@ class _LogApi extends FakeSupermarketApi {
   final byIdsCalls = <List<String>>[];
 
   @override
-  Future<int?> loadCatalogVersion() {
+  Future<SmCatalogMark> loadCatalogMark() {
     log.add('version');
-    return super.loadCatalogVersion();
+    return super.loadCatalogMark();
   }
 
   @override
-  Future<SmCatalogData> loadCatalog() {
+  Future<SmCatalogData> loadCatalog({String regionId = ''}) {
     log.add('catalog');
-    return super.loadCatalog();
+    return super.loadCatalog(regionId: regionId);
   }
 
   @override

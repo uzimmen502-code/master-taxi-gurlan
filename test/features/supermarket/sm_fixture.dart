@@ -114,26 +114,38 @@ class FakeSupermarketApi implements SupermarketApi {
   int catalogLoads = 0;
   List<SmOffer>? catalogOffers;
 
+  /// Ҳар юклашда сўралган доира (2026-12-14): '' — бутун республика; 'R' — шу вилоят + вилоятсиз таклифлар.
+  final catalogRegions = <String>[];
+
   @override
-  Future<SmCatalogData> loadCatalog() async {
+  Future<SmCatalogData> loadCatalog({String regionId = ''}) async {
     catalogLoads++;
+    catalogRegions.add(regionId);
     final tx = await loadTaxonomy();
-    return (taxonomy: tx, offers: catalogOffers ?? await loadOffers(tx));
+    final all = catalogOffers ?? await loadOffers(tx);
+    // Сервер сўрови каби (`smRegionId == R` ва `smRegionId == ''`): бошқа вилоят таклифлари ўқилмайди.
+    return (
+      taxonomy: tx,
+      offers: regionId.isEmpty ? all : [for (final o in all) if (o.regionId.isEmpty || o.regionId == regionId) o],
+    );
   }
 
   /// Каталог «ўзгариш белгиси» (эга 2026-12-07): сукут `null` — ҳужжат йўқ (вақт қоидаси, эски тестлар ўзгармайди).
   int? catalogVersion;
+
+  /// Вилоят сўрови калити (`regionScoped`, 2026-12-14): сукут ўчиқ — глобал сўров (эски тестлар ўзгармайди).
+  bool regionScoped = false;
 
   /// Белгини ўқишлар сони; [catalogVersionError] — ўқиш хатоси (масалан, тармоқ йўқ).
   int versionReads = 0;
   Object? catalogVersionError;
 
   @override
-  Future<int?> loadCatalogVersion() async {
+  Future<SmCatalogMark> loadCatalogMark() async {
     versionReads++;
     final e = catalogVersionError;
     if (e != null) throw e;
-    return catalogVersion;
+    return (version: catalogVersion, regionScoped: regionScoped);
   }
 
   /// Расмийлаштиришдан олдинги қайта ўқиш (эга 2026-12-03): тест бермаса — бўш (ўзгариш йўқ).

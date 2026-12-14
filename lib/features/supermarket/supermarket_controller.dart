@@ -41,6 +41,11 @@ String smBuyerRegionOf(SmAccess? access) {
   return r.isNotEmpty ? r : ServiceConfigHolder.regionId;
 }
 
+/// Каталог юкланаётган пайтдаги харидор вилояти (2026-12-14): рухсат ҳали келмаган бўлиши мумкин (каталог ва рухсат
+/// параллел) — шу сессиядаги охирги рухсат ([SupermarketAccessCache.peekStale], ≤ 30 дақ.), йўқ — илова ҳудуди
+/// ([smBuyerRegionOf] қоидаси). Рухсат келгач вилоят бошқача чиқса — контроллер каталогни шу вилоят учун қайта ўқийди.
+String smBuyerRegionNow() => smBuyerRegionOf(SupermarketAccessCache.peekStale());
+
 class SupermarketController extends ChangeNotifier {
   SupermarketController({SupermarketApi? api, SmCartStore? cartStore})
       : api = api ?? FirebaseSupermarketApi.shared,
@@ -77,6 +82,13 @@ class SupermarketController extends ChangeNotifier {
   /// Экрандаги каталог нусхаси (кешдаги билан бир хил бўлса — қайта чизилмайди).
   SmCatalogData? _shown;
 
+  /// Экрандаги каталог доираси (2026-12-14): '' — бутун республика, 'R' — шу вилоят + вилоятсиз таклифлар.
+  String _shownScope = '';
+
+  /// Вилоят каталоги бошқа вилоят учун (харидор вилояти рухсат келгач аниқлашди / ўзгарди) — қайта ўқиш керак.
+  /// Глобал каталог ҳар вилоятни қамрайди (мижоз сузгичи) — қайта ўқилмайди.
+  bool get _scopeStale => _shownScope.isNotEmpty && _shownScope != buyerRegionId;
+
   /// Охирги сават янгиланиши (сават таклифлари [staleAfter] да бир марта).
   DateTime? _cartRefreshedAt;
 
@@ -86,7 +98,9 @@ class SupermarketController extends ChangeNotifier {
     _notify();
     // Бошқа экран юклаган каталог (эга 2026-12-04 «экранлар тезроқ очилсин») — тармоқсиз, дарҳол; эскирган бўлса —
     // кўрсатилгач орқа фонда янгиланади. Пастга тортиб янгилаш ([forceAccess]) — кешсиз.
-    final hit = forceAccess ? null : SmCatalogCache.peek(api);
+    // Вилоят доираси (2026-12-14): рухсат каталог билан параллел келади — ҳозир маълум энг яхши вилоят.
+    final region = smBuyerRegionNow();
+    final hit = forceAccess ? null : SmCatalogCache.peek(api, regionId: region);
     // Аудит M1 (2026-12-07): рухсат — callable (`getSupermarketAccess`, совуқ ишга тушишда 3–5 с). Аввал каталог
     // тайёр бўлса ҳам экран шу жавобни кутарди (кеш 5 дақ). Энди шу сессиядаги охирги қиймат (≤ 30 дақ) бўлса — экран
     // у билан дарҳол чизилади, янги рухсат орқа фонда келгач қўлланади. Рухсат фақат кўриниш учун: расмийлаштиришда
@@ -98,7 +112,7 @@ class SupermarketController extends ChangeNotifier {
       // Параллел (эга 2026-12-03 «кечикиш»): сават, каталог ва рухсат бир вақтда; таксономия ва таклифлар ҳам параллел.
       final cartF = _store.load();
       final accessF = SupermarketAccessCache.get(api, force: forceAccess);
-      final c = hit ?? await SmCatalogCache.get(api, force: forceAccess);
+      final c = hit ?? await SmCatalogCache.get(api, regionId: region, force: forceAccess);
       if (hit == null) _warmCatalogImages(c.data.taxonomy);
       cart = await cartF;
       if (staleAccess != null) {
@@ -109,9 +123,11 @@ class SupermarketController extends ChangeNotifier {
       }
       _setCatalog(c.data.taxonomy, c.data.offers);
       _shown = c.data;
+      _shownScope = c.regionId;
       loadedAt = c.at;
-      // Кешдан чизилди — белги (1 ўқиш) орқа фонда текширилади (эга 2026-12-07, вариант A).
-      refreshAfter = hit != null;
+      // Кешдан чизилди — белги (1 ўқиш) орқа фонда текширилади (эга 2026-12-07, вариант A). Вилоят каталоги бошқа
+      // вилоят учун бўлса (рухсат вилоятни бошқача берди) — шу вилоят учун жимгина қайта ўқилади.
+      refreshAfter = hit != null || _scopeStale;
     } catch (e) {
       debugPrint('[Supermarket] SUPERMARKET_LOAD_FAILED: $e');
       loadErrorKey = e is SmCallError ? e.key : 'sm_err_load';
@@ -146,6 +162,7 @@ class SupermarketController extends ChangeNotifier {
     access = fresh;
     _setCatalog(taxonomy, offers.values.toList());
     _notify();
+    if (_scopeStale) unawaited(_revalidateQuietly());
   }
 
   /// Кешдан чизилгандан / экранга қайтгандан кейин (эга 2026-12-07, вариант A): [SmCatalogCache.get] белгини ўқийди —
@@ -154,11 +171,12 @@ class SupermarketController extends ChangeNotifier {
   /// Хато — кўрсатилгани қолади.
   Future<void> _revalidateQuietly() async {
     try {
-      final c = await SmCatalogCache.get(api);
+      final c = await SmCatalogCache.get(api, regionId: buyerRegionId);
       if (_disposed) return;
       if (!identical(c.data, _shown)) {
         _setCatalog(c.data.taxonomy, c.data.offers);
         _shown = c.data;
+        _shownScope = c.regionId;
         loadedAt = c.at;
         _notify();
         return;

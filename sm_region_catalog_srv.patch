@@ -1,0 +1,1075 @@
+From 96c3536d9fbbadcab4ab37d54ac99ace3c32c259 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 14 Dec 2026 04:06:38 +0000
+Subject: [PATCH] feat(sm): viloyat bo'yicha katalog - smRegionId indeksi,
+ upsertOfferTx '' kafolati, backfill vositasi (taklif 2026-12-14)
+
+Ilova SM katalogini butun respublika bo'yicha `smGroupId > ''` + limit(2000) bilan o'qiydi: 2000 dan oshsa
+takliflar jimgina tushib qoladi, boshqa viloyatlar takliflari ham o'qiladi (36, 37-band).
+
+- firestore.indexes.json: platform_products (smRegionId ASC, smGroupId ASC) - ilovadagi
+  `smRegionId == R && smGroupId > ''` so'rovi uchun.
+- upsertOfferTx: har SM taklifida smRegionId satr bo'lsin ('' = barcha viloyatlar); mavjud qiymat
+  o'zgarmaydi (26-band). Firestore yo'q maydonni so'rovda topmaydi.
+- sm_catalog_version.catalogChanged: smRegionId yo'q/null <-> '' - o'zgarish emas (belgi oshmaydi);
+  REGION_SCOPED_FIELD = 'regionScoped' (ilova kaliti, settings/sm_catalog_version ichida).
+- tools/backfill_sm_region_id.js: DRY RUN (sukut), --apply (backup, 200 lik partiya, updateTime sharti,
+  admin_audit), --verify (har viloyat so'rovi soni = skan), --enable/--disable (regionScoped + audit),
+  --undo (kalit o'chiq bo'lsagina). Admin SDK va REST (GCLOUD_ACCESS_TOKEN).
+
+Testlar: sm_catalog_version_pure 10/0 (P1c avval qizil), sm_partners_cf 31/0 (R29 avval qizil),
+backfill_sm_region_id_pure 9/0, backfill_sm_region_id_cf 22/0 (SDK + REST), regressiya 15 to'plam yashil.
+
+Production'da HALI yo'q: indeks/funksiyalar deploy qilinmagan, backfill ishga tushirilmagan (ega ruxsati, 28-band).
+Tartib: indeks -> funksiyalar (upsertOfferTx, onSmCatalogOfferWrite) -> DRY RUN -> --apply -> --verify -> --enable --apply.
+Rollback: --disable --apply; funksiyalar - oldingi versiya; indeks qo'shimcha (zararsiz).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01V2URzbUJ8RtB1TvZ7ZA2Sf
+---
+ firestore.indexes.json                        |  14 +
+ functions/sm_catalog_version.js               |  18 +-
+ functions/supermarket.js                      |   4 +
+ .../test/backfill_sm_region_id_cf.test.js     | 237 +++++++++
+ .../test/backfill_sm_region_id_pure.test.js   | 137 +++++
+ .../test/sm_catalog_version_pure.test.js      |  13 +
+ functions/test/sm_partners_cf.test.js         |  20 +
+ functions/tools/backfill_sm_region_id.js      | 493 ++++++++++++++++++
+ 8 files changed, 935 insertions(+), 1 deletion(-)
+ create mode 100644 functions/test/backfill_sm_region_id_cf.test.js
+ create mode 100644 functions/test/backfill_sm_region_id_pure.test.js
+ create mode 100644 functions/tools/backfill_sm_region_id.js
+
+diff --git a/firestore.indexes.json b/firestore.indexes.json
+index 88de8596..11e5cc9e 100644
+--- a/firestore.indexes.json
++++ b/firestore.indexes.json
+@@ -1905,6 +1905,20 @@
+         }
+       ]
+     },
++    {
++      "collectionGroup": "platform_products",
++      "queryScope": "COLLECTION",
++      "fields": [
++        {
++          "fieldPath": "smRegionId",
++          "order": "ASCENDING"
++        },
++        {
++          "fieldPath": "smGroupId",
++          "order": "ASCENDING"
++        }
++      ]
++    },
+     {
+       "collectionGroup": "tv_clips",
+       "queryScope": "COLLECTION",
+diff --git a/functions/sm_catalog_version.js b/functions/sm_catalog_version.js
+index 09773e2d..cf3665bd 100644
+--- a/functions/sm_catalog_version.js
++++ b/functions/sm_catalog_version.js
+@@ -30,9 +30,15 @@
+  *
+  * Цикл йўқ: trigger фақат settings/sm_catalog_version'га ёзади; унга trigger йўқ, platform_products/taxonomy'га ёзмайди.
+  * Rules: ўқиш — тизимга кирган фойдаланувчи; ёзиш — фақат сервер (Admin SDK).
++ *
++ * Вилоят сўрови калити (2026-12-14): шу ҳужжатдаги `regionScoped: true` — илова каталогни вилоят бўйича ўқийди
++ * (`smRegionId == R` + `smRegionId == ''`); йўқ/false — эски глобал сўров. Фақат tools/backfill_sm_region_id.js
++ * ёзади (`--enable` / `--disable`, admin_audit билан); trigger `{merge: true}` билан ёзгани учун калит сақланади.
+  */
+ 
+ const MARK_DOC = Object.freeze(['settings', 'sm_catalog_version']);
++/** Иловадаги вилоят сўрови калити (MARK_DOC ичида, boolean). */
++const REGION_SCOPED_FIELD = 'regionScoped';
+ const PRODUCTS = 'platform_products';
+ const TAXONOMY_DOC = Object.freeze(['taxonomy', 'supermarket']);
+ const MODULE = 'sm_catalog_version';
+@@ -103,11 +109,20 @@ function catalogChanged(before, after) {
+   const keys = new Set([...Object.keys(b), ...Object.keys(a)]);
+   for (const k of keys) {
+     if (NOISE.has(k)) continue;
+-    if (!sameValue(b[k], a[k])) return true;
++    if (!sameValue(regionNorm(k, b[k]), regionNorm(k, a[k]))) return true;
+   }
+   return false;
+ }
+ 
++/**
++ * Вилоятсиз таклиф (2026-12-14): `smRegionId` йўқ/null ва '' илова учун бир хил — «барча вилоятлар» (SmOffer.fromMap
++ * '' га келтиради). Шу майдонни '' билан тўлдириш (tools/backfill_sm_region_id.js, upsertOfferTx) каталогни ўзгартирмайди —
++ * белги ошмайди (ҳамма харидор каталогни қайта ўқимасин). Ҳақиқий вилоят ўзгариши (xorazm ↔ '' / бошқа) — ошади.
++ */
++function regionNorm(key, v) {
++  return key === 'smRegionId' && (v === undefined || v === null) ? '' : v;
++}
++
+ function millisOf(v) {
+   if (v && typeof v.toMillis === 'function') return v.toMillis();
+   return null;
+@@ -210,6 +225,7 @@ function attachSmCatalogVersion(exportsObj, { functions, db, admin }) {
+ 
+ module.exports = {
+   MARK_DOC,
++  REGION_SCOPED_FIELD,
+   NOISE_FIELDS,
+   MIN_GAP_MS,
+   MAX_WAITS,
+diff --git a/functions/supermarket.js b/functions/supermarket.js
+index 712d9cfd..421dd2b3 100644
+--- a/functions/supermarket.js
++++ b/functions/supermarket.js
+@@ -1706,6 +1706,10 @@ function attachSupermarket(exportsObj, deps) {
+       // Эски Улгуржи/«Тавсия»/бозор лентаси `active == true` ни кутади — супермаркет таклифи у ерга тушмасин.
+       Object.assign(patch, { active: false, showInMarket: false, featuredOnHome: false, sortOrder: 0, createdAt: ts() });
+     }
++    // Вилоят бўйича каталог (2026-12-14): ҲАР СМ таклифида `smRegionId` сатр бўлсин — '' = барча вилоятлар (намуна,
++    // AVA таклифи, вилояти номаълум ҳамкор). Firestore йўқ майдонни сўровда топмайди: иловадаги вилоят сўрови
++    // (`smRegionId == R` ва `smRegionId == ''`) вилоятсиз таклифни шундагина кўради. Мавжуд қиймат ўзгармайди (26-банд).
++    if (typeof patch.smRegionId !== 'string' && !(cur && typeof cur.smRegionId === 'string')) patch.smRegionId = '';
+     if (has(patch, '__sampleRef')) writeRetiredSample(t, patch, { productId, actor });
+     t.set(ref, patch, { merge: true });
+     if (partner && !cur) t.set(partnerRef, { partnerKey: partner.key, sellerId: partner.id, companyName: partner.companyName || '', createdAt: ts() });
+diff --git a/functions/test/backfill_sm_region_id_cf.test.js b/functions/test/backfill_sm_region_id_cf.test.js
+new file mode 100644
+index 00000000..b4f7bc68
+--- /dev/null
++++ b/functions/test/backfill_sm_region_id_cf.test.js
+@@ -0,0 +1,237 @@
++/**
++ * `tools/backfill_sm_region_id.js` — Admin SDK ВА REST қатламлари битта сценарийда (Firestore Emulator):
++ *   firebase emulators:exec --only firestore --project demo-sm-region-bf "node test/backfill_sm_region_id_cf.test.js"
++ * Қулфланади: DRY RUN ёзмайди; --apply фақат йўқ/null'ни '' қилади (саҳифалаш 400+, партия 200), бошқа майдон/ҳужжатга
++ * тегмайди, backup + admin_audit; updateTime шарти (орада ўзгарган ҳужжат ёзилмайди); идемпотент; --verify (вилоят
++ * сўрови сони = скан); --enable тоза бўлмаса рад, тоза бўлса калит + аудит, белги version сақланади; --disable;
++ * --undo калит ёқиқ бўлса рад, ўчиқ бўлса аввалги ҳол (йўқ/null) қайтади, кейин ўзгарган ҳужжат ўтказилади.
++ * Эслатма: эмулятор композит индексни талаб қилмайди — индекс борлиги фақат prod'да `--verify` билан исботланади.
++ */
++'use strict';
++const assert = require('assert');
++const fs = require('fs');
++const os = require('os');
++const path = require('path');
++
++process.env.FIRESTORE_EMULATOR_HOST = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:18080';
++process.env.GCLOUD_PROJECT = process.env.GCLOUD_PROJECT || 'demo-sm-region-bf';
++const PROJECT = process.env.GCLOUD_PROJECT;
++if (!/^demo-/.test(PROJECT)) throw new Error('demo-* loyiha kerak');
++
++const admin = require('firebase-admin');
++admin.initializeApp({ projectId: PROJECT });
++const db = admin.firestore();
++const T = require('../tools/backfill_sm_region_id');
++
++const T0 = 1_800_000_000_000;
++const BULK = 450; // > LIST_PAGE (400) ва > 2 × WRITE_CHUNK (200): саҳифалаш ва 3 партия
++const results = [];
++const check = async (name, fn) => {
++  try { await fn(); results.push(true); console.log(`PASS - ${name}`); } catch (e) {
++    results.push(false); console.log(`FAIL - ${name} :: ${e.stack || e.message}`);
++  }
++};
++async function clearEmulator() {
++  const res = await fetch(`http://${process.env.FIRESTORE_EMULATOR_HOST}/emulator/v1/projects/${PROJECT}/databases/(default)/documents`, { method: 'DELETE' });
++  if (!res.ok) throw new Error(`emulator clear: HTTP ${res.status}`);
++}
++const P = (id) => db.collection('platform_products').doc(id);
++const data = async (id) => (await P(id).get()).data();
++const MARK = db.collection('settings').doc('sm_catalog_version');
++
++async function seed() {
++  await clearEmulator();
++  const offer = (extra) => ({ name: 'x', price: 1000, smCategoryId: 'veg', smStatus: 'active', ...extra });
++  await P('smp_absent').set(offer({ smGroupId: 'potato', smSample: true }));
++  await P('smp_null').set(offer({ smGroupId: 'rice', smRegionId: null }));
++  await P('ava_empty').set(offer({ smGroupId: 'rice', smRegionId: '' }));
++  await P('ps_x1').set(offer({ smGroupId: 'rice', smRegionId: 'xorazm', smPartnerKey: 'k1' }));
++  await P('ps_t1').set(offer({ smGroupId: 'flour', smRegionId: 'toshkent', smPartnerKey: 'k2' }));
++  await P('bad_type').set(offer({ smGroupId: 'flour', smRegionId: 7 }));
++  await P('non_sm').set({ name: 'taxi sticker', price: 5 }); // СМ эмас — тегилмайди
++  await P('non_sm_empty').set({ name: 'y', smGroupId: '' }); // СМ эмас
++  for (let i = 0; i < BULK; i += 200) {
++    const b = db.batch();
++    for (let j = i; j < Math.min(i + 200, BULK); j++) b.set(P(`bulk_${String(j).padStart(4, '0')}`), offer({ smGroupId: `g${j % 7}` }));
++    await b.commit();
++  }
++  await MARK.set({ version: 5, reason: 'offer' });
++}
++
++const quiet = async (fn) => {
++  const log = console.log;
++  const err = console.error;
++  console.log = () => {};
++  console.error = () => {};
++  try { return await fn(); } finally { console.log = log; console.error = err; }
++};
++const args = (...a) => T.parseArgs(['--project', PROJECT, ...a]);
++
++async function scenario(kind, store) {
++  const backupDir = fs.mkdtempSync(path.join(os.tmpdir(), `sm-region-bf-${kind}-`));
++  const opts = (k) => ({ backupDir, now: T0 + k });
++  let backupFile = null;
++  await seed();
++  const nonSmBefore = await data('non_sm');
++
++  await check(`${kind}: DRY RUN — режа ${BULK + 2} нишон, ҳеч нарса ёзилмайди`, async () => {
++    const r = await quiet(() => T.run(store, args(), opts(1)));
++    assert.strictEqual(r.total, BULK + 6);
++    assert.strictEqual(r.planned, BULK + 2);
++    assert.deepStrictEqual(r.invalid, ['bad_type']);
++    assert.deepStrictEqual(r.byRegion, { '': 1, xorazm: 1, toshkent: 1 });
++    assert.strictEqual('smRegionId' in (await data('smp_absent')), false);
++    assert.strictEqual((await data('smp_null')).smRegionId, null);
++    assert.strictEqual(fs.readdirSync(backupDir).length, 0);
++  });
++
++  await check(`${kind}: --verify ва --enable вилоятсиз таклиф бор пайтда — тоза эмас / рад`, async () => {
++    const v = await quiet(() => T.run(store, args('--verify'), opts(2)));
++    assert.strictEqual(v.ok, false);
++    assert.ok(v.problems.some((s) => s.startsWith(`MISSING_REGION ${BULK + 2}`)), v.problems.join('; '));
++    const e = await quiet(() => T.run(store, args('--enable', '--apply'), opts(3)));
++    assert.strictEqual(e.refused, true);
++    assert.strictEqual((await MARK.get()).data().regionScoped, undefined);
++  });
++
++  await check(`${kind}: updateTime шарти — орада ўзгарган ҳужжат ёзилмайди (бутун партия)`, async () => {
++    const at = async (id) => {
++      const ts = (await P(id).get()).updateTime;
++      return kind === 'rest' ? restTime(ts) : ts;
++    };
++    const stale = await at('smp_absent');
++    await P('smp_absent').update({ name: 'changed' });
++    const fresh = await at('smp_null');
++    await assert.rejects(
++      store.commitRegion([{ id: 'smp_absent', updateTime: stale, value: '' }, { id: 'smp_null', updateTime: fresh, value: '' }]),
++      (e) => /FAILED_PRECONDITION|precondition/i.test(String(e.message)),
++    );
++    assert.strictEqual('smRegionId' in (await data('smp_absent')), false);
++    assert.strictEqual((await data('smp_null')).smRegionId, null); // атомар: шериги ҳам ёзилмаган
++    // Позитив: янги updateTime билан ўтади (рад — формат хатоси эмас, айнан эскирганлик).
++    await P('pre_ok').set({ name: 'p', smGroupId: 'g' });
++    await store.commitRegion([{ id: 'pre_ok', updateTime: await at('pre_ok'), value: '' }]);
++    assert.strictEqual((await data('pre_ok')).smRegionId, '');
++    await P('pre_ok').delete();
++  });
++
++  await check(`${kind}: --apply — фақат йўқ/null → '' (3 партия), бошқаларга тегилмайди; backup + audit`, async () => {
++    const r = await quiet(() => T.run(store, args('--apply'), opts(4)));
++    assert.strictEqual(r.planned, BULK + 2);
++    assert.strictEqual(r.done, BULK + 2);
++    assert.strictEqual(r.verified, BULK + 2);
++    assert.strictEqual(r.failedChunks, 0);
++    assert.strictEqual((await data('smp_absent')).smRegionId, '');
++    assert.strictEqual((await data('smp_absent')).name, 'changed'); // бошқа майдон сақланди
++    assert.strictEqual((await data('smp_null')).smRegionId, '');
++    assert.strictEqual((await data(`bulk_${String(BULK - 1).padStart(4, '0')}`)).smRegionId, '');
++    assert.strictEqual((await data('ps_x1')).smRegionId, 'xorazm');
++    assert.strictEqual((await data('bad_type')).smRegionId, 7);
++    assert.deepStrictEqual(await data('non_sm'), nonSmBefore);
++    assert.strictEqual('smRegionId' in (await data('non_sm_empty')), false);
++    assert.strictEqual('updatedAt' in (await data('ps_t1')), false);
++    backupFile = r.backup;
++    const bk = JSON.parse(fs.readFileSync(backupFile, 'utf8'));
++    assert.strictEqual(bk.kind, 'sm_region_backfill');
++    assert.strictEqual(bk.project, PROJECT);
++    assert.strictEqual(bk.docs.length, BULK + 2);
++    assert.deepStrictEqual(bk.docs.find((d) => d.id === 'smp_null').before, null);
++    assert.strictEqual(bk.docs.find((d) => d.id === 'smp_absent').before, T.ABSENT);
++    const audit = (await db.collection('admin_audit').where('kind', '==', 'sm_region_backfill').get()).docs.map((d) => d.data());
++    assert.strictEqual(audit.length, 1);
++    assert.strictEqual(audit[0].actor, 'tool:backfill_sm_region_id');
++    assert.strictEqual(audit[0].written, BULK + 2);
++    assert.strictEqual(audit[0].backup, path.basename(backupFile));
++    assert.ok(audit[0].at && typeof audit[0].at.toDate === 'function');
++  });
++
++  await check(`${kind}: қайта --apply — 0 нишон (идемпотент), янги backup/audit йўқ`, async () => {
++    const r = await quiet(() => T.run(store, args('--apply'), opts(5)));
++    assert.strictEqual(r.planned, 0);
++    assert.strictEqual(fs.readdirSync(backupDir).length, 1);
++    assert.strictEqual((await db.collection('admin_audit').where('kind', '==', 'sm_region_backfill').get()).size, 1);
++  });
++
++  await check(`${kind}: --verify — нотўғри тур тўсади; тузатилгач тоза (ҳар вилоят сўрови = скан)`, async () => {
++    const v1 = await quiet(() => T.run(store, args('--verify'), opts(6)));
++    assert.strictEqual(v1.ok, false);
++    assert.ok(v1.problems.some((s) => s.startsWith('INVALID_TYPE 1: bad_type')), v1.problems.join('; '));
++    await P('bad_type').update({ smRegionId: 'xorazm' });
++    const v2 = await quiet(() => T.run(store, args('--verify'), opts(7)));
++    assert.strictEqual(v2.ok, true, v2.problems.join('; '));
++    assert.deepStrictEqual(v2.counts, { '': BULK + 3, toshkent: 1, xorazm: 2 });
++  });
++
++  await check(`${kind}: --enable DRY RUN ёзмайди; --enable --apply — калит + аудит, version сақланади`, async () => {
++    const d = await quiet(() => T.run(store, args('--enable'), opts(8)));
++    assert.strictEqual(d.changed, false);
++    assert.strictEqual((await MARK.get()).data().regionScoped, undefined);
++    const e = await quiet(() => T.run(store, args('--enable', '--apply'), opts(9)));
++    assert.strictEqual(e.changed, true);
++    const m = (await MARK.get()).data();
++    assert.strictEqual(m.regionScoped, true);
++    assert.strictEqual(m.version, 5);
++    assert.strictEqual(m.reason, 'offer');
++    const a = (await db.collection('admin_audit').where('kind', '==', 'sm_region_catalog_switch').get()).docs.map((x) => x.data());
++    assert.strictEqual(a.length, 1);
++    assert.strictEqual(a[0].before, false);
++    assert.strictEqual(a[0].after, true);
++    assert.strictEqual(a[0].target, 'settings/sm_catalog_version');
++    assert.strictEqual(a[0].verifiedTotal, BULK + 6);
++    const again = await quiet(() => T.run(store, args('--enable', '--apply'), opts(10)));
++    assert.strictEqual(again.changed, false); // аллақачон ёқилган — қайта ёзилмайди
++  });
++
++  await check(`${kind}: --undo калит ёқиқ пайтда — рад (таклифлар яширинмасин)`, async () => {
++    const u = await quiet(() => T.run(store, args('--undo', backupFile, '--apply'), opts(11)));
++    assert.strictEqual(u.refused, true);
++    assert.strictEqual((await data('smp_absent')).smRegionId, '');
++  });
++
++  await check(`${kind}: --disable --apply — калит false (rollback), version сақланади`, async () => {
++    const r = await quiet(() => T.run(store, args('--disable', '--apply'), opts(12)));
++    assert.strictEqual(r.changed, true);
++    const m = (await MARK.get()).data();
++    assert.strictEqual(m.regionScoped, false);
++    assert.strictEqual(m.version, 5);
++    assert.strictEqual((await db.collection('admin_audit').where('kind', '==', 'sm_region_catalog_switch').get()).size, 2);
++  });
++
++  await check(`${kind}: --undo — йўқ → йўқ, null → null; кейин ўзгарган ҳужжат ўтказилади`, async () => {
++    await P('bulk_0000').update({ smRegionId: 'xorazm' }); // кейин ҳамкор вилояти ёзилган
++    const dry = await quiet(() => T.run(store, args('--undo', backupFile), opts(13)));
++    assert.strictEqual(dry.planned, BULK + 1);
++    assert.strictEqual(dry.skipped, 1);
++    assert.strictEqual((await data('smp_absent')).smRegionId, ''); // DRY RUN
++    const r = await quiet(() => T.run(store, args('--undo', backupFile, '--apply'), opts(14)));
++    assert.strictEqual(r.done, BULK + 1);
++    assert.strictEqual('smRegionId' in (await data('smp_absent')), false);
++    assert.strictEqual((await data('smp_absent')).name, 'changed');
++    const nul = await data('smp_null');
++    assert.strictEqual('smRegionId' in nul, true);
++    assert.strictEqual(nul.smRegionId, null);
++    assert.strictEqual((await data('bulk_0000')).smRegionId, 'xorazm');
++    assert.strictEqual('smRegionId' in (await data('bulk_0001')), false);
++    assert.strictEqual((await data('ava_empty')).smRegionId, ''); // backup'да йўқ — тегилмайди
++  });
++
++  await check(`${kind}: --undo бошқа лойиҳа backup'и — рад`, async () => {
++    const other = path.join(backupDir, 'other.json');
++    fs.writeFileSync(other, JSON.stringify({ kind: 'sm_region_backfill', project: 'demo-other', docs: [] }));
++    await assert.rejects(quiet(() => T.run(store, args('--undo', other, '--apply'), opts(15))), /boshqa loyiha/);
++  });
++}
++
++/** SDK Timestamp → REST `currentDocument.updateTime` (RFC3339, наносекунд аниқлигида). */
++function restTime(ts) {
++  const nanos = String(ts.nanoseconds).padStart(9, '0');
++  return `${new Date(ts.seconds * 1000).toISOString().slice(0, 19)}.${nanos}Z`;
++}
++
++(async () => {
++  await scenario('sdk', T.sdkStore(PROJECT));
++  await scenario('rest', T.restStore(PROJECT, 'owner', { baseUrl: `http://${process.env.FIRESTORE_EMULATOR_HOST}/v1` }));
++  const passed = results.filter(Boolean).length;
++  console.log(`\n${passed} passed, ${results.length - passed} failed`);
++  process.exit(passed === results.length ? 0 : 1);
++})().catch((e) => { console.error(e); process.exit(1); });
+diff --git a/functions/test/backfill_sm_region_id_pure.test.js b/functions/test/backfill_sm_region_id_pure.test.js
+new file mode 100644
+index 00000000..8e201f5f
+--- /dev/null
++++ b/functions/test/backfill_sm_region_id_pure.test.js
+@@ -0,0 +1,137 @@
++/**
++ * `tools/backfill_sm_region_id.js` — соф функциялар (эмуляторсиз):
++ *   node test/backfill_sm_region_id_pure.test.js
++ * Қулфланади: таснифлаш (йўқ/null — нишон; сатр бўлмаган / бўшлиқли — тегилмайди), фақат СМ ҳужжатлари, вилоятлар
++ * жадвали, verify хулосаси (вилоятсиз, нотўғри, сўров ≠ скан, индекс хатоси), undo шартлари, аргументлар.
++ */
++'use strict';
++const assert = require('assert');
++const T = require('../tools/backfill_sm_region_id');
++
++const results = [];
++const check = (name, fn) => {
++  try { fn(); results.push(true); console.log(`PASS - ${name}`); } catch (e) { results.push(false); console.log(`FAIL - ${name} :: ${e.message}`); }
++};
++
++const DOCS = [
++  { id: 'a', updateTime: 't-a', smGroupId: 'potato' }, // йўқ
++  { id: 'b', updateTime: 't-b', smGroupId: 'rice', smRegionId: null }, // null
++  { id: 'c', updateTime: 't-c', smGroupId: 'rice', smRegionId: '' },
++  { id: 'd', updateTime: 't-d', smGroupId: 'rice', smRegionId: 'xorazm' },
++  { id: 'e', updateTime: 't-e', smGroupId: 'flour', smRegionId: 'xorazm' },
++  { id: 'f', updateTime: 't-f', smGroupId: 'flour', smRegionId: 'toshkent' },
++  { id: 'g', updateTime: 't-g', smGroupId: 'flour', smRegionId: 7 }, // нотўғри тур
++  { id: 'h', updateTime: 't-h', smGroupId: 'flour', smRegionId: ' xorazm' }, // бўшлиқли
++  { id: 'i', updateTime: 't-i', smGroupId: 'flour', smRegionId: ' ' }, // фақат бўшлиқ
++  { id: 'x', updateTime: 't-x', smGroupId: '' }, // СМ эмас
++  { id: 'y', updateTime: 't-y' }, // СМ эмас
++];
++
++check('classifyRegion: йўқ/null — нишон; сатр — OK; сон/объект — INVALID_TYPE; бўшлиқли — UNTRIMMED', () => {
++  assert.strictEqual(T.classifyRegion(undefined), 'MISSING');
++  assert.strictEqual(T.classifyRegion(null), 'NULL');
++  assert.strictEqual(T.classifyRegion(''), 'OK');
++  assert.strictEqual(T.classifyRegion('xorazm'), 'OK');
++  assert.strictEqual(T.classifyRegion(0), 'INVALID_TYPE');
++  assert.strictEqual(T.classifyRegion({ type: 'integerValue' }), 'INVALID_TYPE');
++  assert.strictEqual(T.classifyRegion(false), 'INVALID_TYPE');
++  assert.strictEqual(T.classifyRegion('xorazm '), 'UNTRIMMED');
++  assert.strictEqual(T.classifyRegion(' '), 'UNTRIMMED');
++});
++
++check('planBackfill: фақат СМ (smGroupId бўш эмас); нишон — йўқ (ABSENT) ва null; қолганлари тегилмайди', () => {
++  const p = T.planBackfill(DOCS);
++  assert.strictEqual(p.total, 9);
++  assert.deepStrictEqual(p.targets, [
++    { id: 'a', updateTime: 't-a', before: T.ABSENT },
++    { id: 'b', updateTime: 't-b', before: null },
++  ]);
++  assert.deepStrictEqual(p.invalid, ['g']);
++  assert.deepStrictEqual(p.untrimmed, ['h', 'i']);
++  assert.deepStrictEqual(p.byRegion, { '': 1, xorazm: 2, toshkent: 1 });
++  assert.deepStrictEqual(T.regionsToCount(p), ['', 'toshkent', 'xorazm']);
++});
++
++check('planBackfill: идемпотент — ҳамма сатр бўлса 0 нишон; бўш рўйхат', () => {
++  const done = T.planBackfill([{ id: 'a', smGroupId: 'g', smRegionId: '' }, { id: 'b', smGroupId: 'g', smRegionId: 'xorazm' }]);
++  assert.strictEqual(done.targets.length, 0);
++  assert.strictEqual(done.total, 2);
++  const empty = T.planBackfill([]);
++  assert.strictEqual(empty.total, 0);
++  assert.deepStrictEqual(T.regionsToCount(empty), ['']); // '' сўрови ҳар доим (индекс исботи)
++});
++
++check('verifyReport: тоза — вилоятсиз йўқ ва ҳар вилоят сўрови скан билан тенг', () => {
++  const p = T.planBackfill([
++    { id: 'c', smGroupId: 'g', smRegionId: '' }, { id: 'd', smGroupId: 'g', smRegionId: 'xorazm' }, { id: 'e', smGroupId: 'g', smRegionId: 'xorazm' },
++  ]);
++  const ok = T.verifyReport(p, { '': 1, xorazm: 2 });
++  assert.strictEqual(ok.ok, true, ok.problems.join('; '));
++  assert.deepStrictEqual(ok.problems, []);
++});
++
++check('verifyReport: вилоятсиз/нотўғри/бўшлиқли — тоза эмас', () => {
++  const r = T.verifyReport(T.planBackfill(DOCS), { '': 1, xorazm: 2, toshkent: 1 });
++  assert.strictEqual(r.ok, false);
++  assert.ok(r.problems.some((s) => s.startsWith('MISSING_REGION 2')), r.problems.join('; '));
++  assert.ok(r.problems.some((s) => s.startsWith('INVALID_TYPE 1: g')), r.problems.join('; '));
++  assert.ok(r.problems.some((s) => s.startsWith('UNTRIMMED 2: h, i')), r.problems.join('; '));
++});
++
++check('verifyReport: сўров ≠ скан (ёки индекс хатоси) — тоза эмас; бўш каталогда ҳам \'\' сўрови талаб', () => {
++  const p = T.planBackfill([{ id: 'd', smGroupId: 'g', smRegionId: 'xorazm' }]);
++  const miss = T.verifyReport(p, { '': 0, xorazm: 0 });
++  assert.strictEqual(miss.ok, false);
++  assert.ok(miss.problems.some((s) => s.includes("COUNT_MISMATCH 'xorazm'")), miss.problems.join('; '));
++  const idx = T.verifyReport(p, { '': 'ERROR 9 FAILED_PRECONDITION: The query requires an index', xorazm: 1 });
++  assert.strictEqual(idx.ok, false);
++  assert.ok(idx.problems.some((s) => s.includes("COUNT_MISMATCH ''") && s.includes('FAILED_PRECONDITION')), idx.problems.join('; '));
++  const noEmptyQuery = T.verifyReport(T.planBackfill([]), {});
++  assert.strictEqual(noEmptyQuery.ok, false); // '' сўрови бажарилмаган
++  assert.strictEqual(T.verifyReport(T.planBackfill([]), { '': 0 }).ok, true);
++});
++
++check('planUndo: фақат ҳозир ҳам \'\' — ABSENT → DELETE, null → null; ўзгарган/йўқ — SKIP', () => {
++  const backup = [{ id: 'a', before: T.ABSENT }, { id: 'b', before: null }, { id: 'c', before: T.ABSENT }, { id: 'z', before: T.ABSENT }];
++  const current = [
++    { id: 'a', exists: true, updateTime: 'u-a', smRegionId: '' },
++    { id: 'b', exists: true, updateTime: 'u-b', smRegionId: '' },
++    { id: 'c', exists: true, updateTime: 'u-c', smRegionId: 'xorazm' }, // кейин ҳамкор вилояти ёзилган
++    { id: 'z', exists: false },
++  ];
++  const { writes, skipped } = T.planUndo(backup, current);
++  assert.deepStrictEqual(writes, [
++    { id: 'a', updateTime: 'u-a', value: T.DELETE },
++    { id: 'b', updateTime: 'u-b', value: null },
++  ]);
++  assert.deepStrictEqual(skipped, [{ id: 'c', why: 'CHANGED_SINCE' }, { id: 'z', why: 'MISSING_DOC' }]);
++});
++
++check('parseArgs: --project шарт; режимлар бир-бирини истисно қилади; сукут DRY RUN', () => {
++  assert.throws(() => T.parseArgs([]), /--project/);
++  assert.throws(() => T.parseArgs(['--project']), /--project/);
++  const d = T.parseArgs(['--project', 'demo-x']);
++  assert.strictEqual(d.mode, 'backfill');
++  assert.strictEqual(d.apply, false);
++  assert.strictEqual(T.parseArgs(['--project', 'demo-x', '--apply']).apply, true);
++  assert.strictEqual(T.parseArgs(['--project', 'demo-x', '--verify']).mode, 'verify');
++  assert.strictEqual(T.parseArgs(['--project', 'demo-x', '--enable']).mode, 'enable');
++  assert.strictEqual(T.parseArgs(['--project', 'demo-x', '--disable', '--apply']).mode, 'disable');
++  const u = T.parseArgs(['--project', 'demo-x', '--undo', 'b.json']);
++  assert.strictEqual(u.mode, 'undo');
++  assert.strictEqual(u.undo, 'b.json');
++  assert.throws(() => T.parseArgs(['--project', 'demo-x', '--undo']), /fayli berilmadi/);
++  assert.throws(() => T.parseArgs(['--project', 'demo-x', '--undo', '--apply']), /fayli berilmadi/);
++  assert.throws(() => T.parseArgs(['--project', 'demo-x', '--enable', '--disable']), /faqat bittasi/);
++  assert.throws(() => T.parseArgs(['--project', 'demo-x', '--verify', '--undo', 'b.json']), /faqat bittasi/);
++  assert.throws(() => T.parseArgs(['--project', 'demo-x', '--verify', '--apply']), /hech narsa yozmaydi/);
++});
++
++check('партия ≤ 200 (Firestore batch ≤ 500), саҳифа ≤ 400', () => {
++  assert.ok(T.WRITE_CHUNK <= 200 && T.WRITE_CHUNK > 0);
++  assert.ok(T.LIST_PAGE <= 400 && T.LIST_PAGE > 0);
++});
++
++const passed = results.filter(Boolean).length;
++console.log(`\n${passed} passed, ${results.length - passed} failed`);
++process.exit(passed === results.length ? 0 : 1);
+diff --git a/functions/test/sm_catalog_version_pure.test.js b/functions/test/sm_catalog_version_pure.test.js
+index eb351349..028a8089 100644
+--- a/functions/test/sm_catalog_version_pure.test.js
++++ b/functions/test/sm_catalog_version_pure.test.js
+@@ -45,6 +45,19 @@ check('P1b қолдиқ (эга 2026-12-07): фақат stock/smStockBase — ў
+   assert.strictEqual(V.catalogChanged(base(), { ...base(), stock: 99, price: 1 }), true, 'қолдиқ + нарх');
+ });
+ 
++check('P1c вилоятсиз белги (2026-12-14): smRegionId йўқ ↔ \'\' — ўзгармади (тўлдириш белгини оширмайди); ҳақиқий вилоят ўзгариши — ўзгарди', () => {
++  const none = base();
++  const empty = { ...base(), smRegionId: '' };
++  const xorazm = { ...base(), smRegionId: 'xorazm' };
++  assert.strictEqual(V.catalogChanged(none, empty), false, "йўқ → '' (backfill / upsertOfferTx)");
++  assert.strictEqual(V.catalogChanged(empty, none), false, "'' → йўқ (--undo)");
++  assert.strictEqual(V.catalogChanged({ ...base(), smRegionId: null }, empty), false, "null → ''");
++  assert.strictEqual(V.catalogChanged(none, xorazm), true, 'йўқ → вилоят (кўриниш ўзгарди)');
++  assert.strictEqual(V.catalogChanged(xorazm, empty), true, "вилоят → ''");
++  assert.strictEqual(V.catalogChanged(xorazm, { ...base(), smRegionId: 'fargona' }), true, 'вилоят → бошқа вилоят');
++  assert.strictEqual(V.catalogChanged(none, { ...empty, price: 1 }), true, "'' + нарх — нарх туфайли ўзгарди");
++});
++
+ check('P2 каталогга кириш/чиқиш: яратиш, ўчириш, smGroupId қўйилди/олинди — ўзгарди', () => {
+   assert.strictEqual(V.catalogChanged(null, base()), true);
+   assert.strictEqual(V.catalogChanged(base(), null), true);
+diff --git a/functions/test/sm_partners_cf.test.js b/functions/test/sm_partners_cf.test.js
+index c542291b..80ee1884 100644
+--- a/functions/test/sm_partners_cf.test.js
++++ b/functions/test/sm_partners_cf.test.js
+@@ -622,6 +622,26 @@ async function main() {
+     await expectCode(call('partnerListSupermarketOrders', {}, U9), 'PARTNER_NOT_APPROVED');
+   });
+ 
++  await check("R29 вилоят белгиси (2026-12-14): ҳар СМ таклифида smRegionId сатр — намуна/AVA (админ) '', ҳамкор — хизмат вилояти; админ таҳрири вилоятни сақлайди; вилоят сўрови (== R ва == '') иккала турни топади", async () => {
++    for (const id of ['smp_potato', 'smp_rice', 'smp_flour']) {
++      assert.strictEqual((await get(`platform_products/${id}`)).smRegionId, '', `${id}: намуна — барча вилоятлар`);
++    }
++    await call('adminUpsertSupermarketOffer', { productId: 'ava_region_chk', offer: OFFER('potato', 4000) }, ADMIN);
++    assert.strictEqual((await get('platform_products/ava_region_chk')).smRegionId, '', 'янги админ таклифи');
++    const P9 = '998913000019';
++    await db.doc(`users/${P9}`).set({ role: 'user', districtId: 'gurlan' });
++    await register(P9, REG({ companyName: 'Вилоят Текшир ф/х' }));
++    const own = (await call('partnerUpsertSupermarketOffer', { sku: 'reg-1', offer: OFFER('potato', 6200) }, P9)).productId;
++    assert.strictEqual((await get(`platform_products/${own}`)).smRegionId, 'xorazm', 'ҳамкор — хизмат вилояти');
++    await call('adminUpsertSupermarketOffer', { productId: own, offer: OFFER('potato', 6300) }, ADMIN);
++    assert.strictEqual((await get(`platform_products/${own}`)).smRegionId, 'xorazm', 'админ таҳрири вилоятни ўчирмайди');
++    const q = (r) => db.collection('platform_products').where('smRegionId', '==', r).where('smGroupId', '>', '').get();
++    const ids = (s) => s.docs.map((d) => d.id);
++    const [mine, all] = await Promise.all([q('xorazm'), q('')]);
++    assert.ok(ids(mine).includes(own) && !ids(mine).includes('ava_region_chk'), 'вилоят сўрови — фақат шу вилоят');
++    assert.ok(ids(all).includes('ava_region_chk') && ids(all).includes('smp_potato') && !ids(all).includes(own), "'' — вилоятсизлар");
++  });
++
+   const failed = results.filter((x) => !x).length;
+   console.log(`\n${results.length - failed} passed, ${failed} failed`);
+   process.exit(failed ? 1 : 0);
+diff --git a/functions/tools/backfill_sm_region_id.js b/functions/tools/backfill_sm_region_id.js
+new file mode 100644
+index 00000000..52c92b09
+--- /dev/null
++++ b/functions/tools/backfill_sm_region_id.js
+@@ -0,0 +1,493 @@
++/**
++ * Вилоят бўйича СМ каталоги (2026-12-14): эски СМ таклифларига `smRegionId: ''` ёзиш ва иловадаги вилоят сўровини
++ * ёқиш/ўчириш (`settings/sm_catalog_version.regionScoped`, sm_catalog_version.REGION_SCOPED_FIELD).
++ *
++ * Нега: илова каталогни вилоят бўйича ўқиганда (`smRegionId == R` ва `smRegionId == ''`, иккаласи `smGroupId > ''`
++ * билан; индекс firestore.indexes.json'да) Firestore `smRegionId` майдони ЙЎҚ ҳужжатни топмайди — намуна, AVA таклифи,
++ * вилояти номаълум ҳамкор таклифи харидордан яширинча йўқолар эди (26-банд). upsertOfferTx янги/таҳрирланган таклифга
++ * '' ёзади; бу восита ЭСКИЛАРИНИ тўлдиради. '' = «барча вилоятлар»: илова (SmOffer.fromMap) йўқ майдонни ҳам '' деб
++ * ўқийди — харидор учун ҲЕЧ НАРСА ЎЗГАРМАЙДИ; каталог белгиси ошмайди (sm_catalog_version.catalogChanged).
++ *
++ * Нишон: platform_products, `smGroupId` — бўш бўлмаган сатр (илова сўрови), `smRegionId` йўқ ёки null. Ёзилади ФАҚАТ
++ * `smRegionId: ''` (бошқа майдонга, `updatedAt`'га ҳам тегилмайди). Вилоят тахмин қилинмайди (1-банд): ҳамкорнинг
++ * ҳақиқий вилояти фақат upsertOfferTx (ҳамкор профили) орқали ёзилади. Сатр бўлмаган бошқа қиймат (сон, объект) ёки
++ * четида бўшлиқ бор сатр (' xorazm' — илова trim қилади, сўров қилмайди) ТЕГИЛМАЙДИ: рўйхатда чиқади ва `--enable`ни
++ * тўсади (қўлда ҳал қилинсин).
++ *
++ * Ҳеч нарса `--apply`сиз ёзилмайди (27, 28, 41-банд). `--project` МАЖБУРИЙ (сукут йўқ).
++ *   --project <id>                     DRY RUN: нишонлар сони/намунаси + вилоятлар бўйича жадвал
++ *   --project <id> --apply             backup JSON (functions/tools/backup/sm_region_id_<project>_<ts>.json) → партиялар
++ *                                      (≤200), ҳар ёзувда `updateTime` шарти (орада ўзгарган ҳужжат бўлса ШУ партия
++ *                                      ёзилмайди — қайта ишга туширинг, идемпотент), якунда текширув + битта admin_audit
++ *   --project <id> --verify            вилоятсиз/нотўғри қийматлар сони + ҲАР вилоят учун иловадаги сўров шакли
++ *                                      (`smRegionId == R && smGroupId > ''`, count) ишлайдими (prod'да индекс йўқ бўлса —
++ *                                      хато) ва тўлиқ ўқиш билан бир хил сон берадими. Ҳеч нарса ёзмайди
++ *   --project <id> --enable [--apply]  verify тоза бўлсагина regionScoped = true (+ admin_audit): илова вилоят сўровига ўтади
++ *   --project <id> --disable [--apply] regionScoped = false (+ admin_audit) — ROLLBACK: илова глобал сўровга қайтади
++ *   --project <id> --undo <backup.json> [--apply]
++ *                                      backup'даги ҳужжатларда `smRegionId` аввалги ҳолига (йўқ/null) қайтади — фақат ҳозир
++ *                                      ҳам '' бўлса. regionScoped = true бўлса рад этилади (аввал --disable --apply)
++ *
++ * Тартиб: индекс deploy → функциялар deploy (upsertOfferTx, onSmCatalogOfferWrite) → DRY RUN → --apply (эга рухсати,
++ * 28-банд) → --verify → --enable --apply. Rollback: --disable --apply (керак бўлса кейин --undo).
++ * Эслатма: `smGroupId`ни ЯНГИДАН берадиган восита (assign_supermarket_sample_groups.js) вилоятни ёзмайди — ундан кейин
++ * шу восита қайта ишга туширилсин (DRY RUN кўрсатади; `--verify` тоза бўлмайди).
++ *
++ * Харажат (37-банд): тўлиқ ўқиш — СМ таклифлари сони (select: 2 майдон). Ҳар ёзилган ҳужжат trigger'ларни уйғотади:
++ * onSmCatalogOfferWrite (белги ошмайди), onSupermarketStockChange (1 ўқиш, қолдиқ ўзгармаган — хабар йўқ),
++ * onPlatformProductPromoWrite (нарх ўзгармаган — ёзув йўқ), onSearchIndexPlatformProductWrite (search_index'га 1 ёзув,
++ * мазмун ўша). Тахминан ҳар ҳужжатга 1 ўқиш + 2 ёзув + 4 чақирув.
++ *
++ *   ADC йўқ машинада: GCLOUD_ACCESS_TOKEN=$(gcloud auth print-access-token) → Firestore REST (токен лог'га чиқмайди).
++ *   Эмулятор: FIRESTORE_EMULATOR_HOST=127.0.0.1:<port> node functions/tools/backfill_sm_region_id.js --project demo-xxx
++ */
++'use strict';
++
++const fs = require('fs');
++const path = require('path');
++const { MARK_DOC, REGION_SCOPED_FIELD, isSmDoc } = require('../sm_catalog_version');
++
++const COLLECTION = 'platform_products';
++const KIND = 'sm_region_backfill';
++const SWITCH_KIND = 'sm_region_catalog_switch';
++const ACTOR = 'tool:backfill_sm_region_id';
++const LIST_PAGE = 400;
++const WRITE_CHUNK = 200;
++const BACKUP_DIR = path.join(__dirname, 'backup');
++/** Backup'да: майдон умуман йўқ эди (null'дан фарқли — undo айнан шу ҳолга қайтаради). */
++const ABSENT = 'ABSENT';
++/** commitRegion учун: майдонни олиб ташлаш. */
++const DELETE = Symbol('delete');
++
++// ─── Соф функциялар ───
++
++/** Соф: `smRegionId` қиймати вилоят сўровига тайёрми. MISSING/NULL — нишон; INVALID_TYPE/UNTRIMMED — фақат ҳисобот. */
++function classifyRegion(v) {
++  if (v === undefined) return 'MISSING';
++  if (v === null) return 'NULL';
++  if (typeof v !== 'string') return 'INVALID_TYPE';
++  return v === v.trim() ? 'OK' : 'UNTRIMMED';
++}
++
++/** Соф: рўйхатдан режа. docs: [{id, updateTime, smGroupId, smRegionId}] (smRegionId: йўқ — undefined). */
++function planBackfill(docs) {
++  const targets = [];
++  const invalid = [];
++  const untrimmed = [];
++  const byRegion = {};
++  let total = 0;
++  for (const d of docs) {
++    if (!isSmDoc(d)) continue;
++    total += 1;
++    const c = classifyRegion(d.smRegionId);
++    if (c === 'MISSING' || c === 'NULL') targets.push({ id: d.id, updateTime: d.updateTime, before: c === 'NULL' ? null : ABSENT });
++    else if (c === 'INVALID_TYPE') invalid.push(d.id);
++    else if (c === 'UNTRIMMED') untrimmed.push(d.id);
++    else byRegion[d.smRegionId] = (byRegion[d.smRegionId] || 0) + 1;
++  }
++  return { total, targets, invalid, untrimmed, byRegion };
++}
++
++/** Соф: текширишда сўраладиган вилоятлар — '' (ҳар доим) ва режадаги ҳар бири. */
++function regionsToCount(plan) {
++  return Array.from(new Set(['', ...Object.keys(plan.byRegion)])).sort();
++}
++
++/**
++ * Соф: `--verify` хулосаси. counts: { [regionId]: иловадаги сўров шакли берган сон }. Тоза = вилоятсиз/нотўғри қиймат
++ * йўқ ВА ҳар вилоят сўрови тўлиқ ўқиш билан бир хил сон беради (индекс бор, ҳеч бир таклиф сўровлардан четда қолмайди).
++ */
++function verifyReport(plan, counts) {
++  const problems = [];
++  const head = (ids) => ids.slice(0, 10).join(', ') + (ids.length > 10 ? ` …+${ids.length - 10}` : '');
++  if (plan.targets.length) problems.push(`MISSING_REGION ${plan.targets.length} (avval --apply)`);
++  if (plan.invalid.length) problems.push(`INVALID_TYPE ${plan.invalid.length}: ${head(plan.invalid)}`);
++  if (plan.untrimmed.length) problems.push(`UNTRIMMED ${plan.untrimmed.length}: ${head(plan.untrimmed)}`);
++  for (const r of regionsToCount(plan)) {
++    const want = plan.byRegion[r] || 0;
++    if (counts[r] !== want) problems.push(`COUNT_MISMATCH '${r}': so'rov=${counts[r]} skan=${want}`);
++  }
++  return { ok: problems.length === 0, problems };
++}
++
++/** Соф: undo ёзувлари — фақат ҳозир ҳам '' (шу восита ёзган қиймат); бошқа ҳолат — ўтказилади. */
++function planUndo(backupDocs, current) {
++  const byId = new Map(current.map((c) => [c.id, c]));
++  const writes = [];
++  const skipped = [];
++  for (const b of backupDocs) {
++    const c = byId.get(b.id);
++    if (!c || !c.exists) { skipped.push({ id: b.id, why: 'MISSING_DOC' }); continue; }
++    if (c.smRegionId !== '') { skipped.push({ id: b.id, why: 'CHANGED_SINCE' }); continue; }
++    writes.push({ id: b.id, updateTime: c.updateTime, value: b.before === null ? null : DELETE });
++  }
++  return { writes, skipped };
++}
++
++function parseArgs(argv) {
++  const val = (flag) => {
++    const i = argv.indexOf(flag);
++    if (i < 0) return undefined;
++    return argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : '';
++  };
++  const a = {
++    project: val('--project'), apply: argv.includes('--apply'), verify: argv.includes('--verify'),
++    enable: argv.includes('--enable'), disable: argv.includes('--disable'), undo: val('--undo'),
++  };
++  if (!a.project) throw new Error('--project <id> majburiy (DRY RUN сукут, --apply — ёзиш)');
++  if (a.undo === '') throw new Error('--undo <backup.json> fayli berilmadi');
++  if ([a.verify, a.enable, a.disable, a.undo !== undefined].filter(Boolean).length > 1) {
++    throw new Error('--verify | --enable | --disable | --undo — faqat bittasi');
++  }
++  if (a.verify && a.apply) throw new Error('--verify hech narsa yozmaydi (--apply bilan emas)');
++  a.mode = a.verify ? 'verify' : a.enable ? 'enable' : a.disable ? 'disable' : a.undo !== undefined ? 'undo' : 'backfill';
++  return a;
++}
++
++// ─── Firestore қатлами: Admin SDK ёки REST ───
++
++function sdkStore(project) {
++  const admin = require('firebase-admin');
++  if (!admin.apps.length) {
++    if (process.env.FIRESTORE_EMULATOR_HOST) admin.initializeApp({ projectId: project });
++    else admin.initializeApp({ projectId: project, credential: admin.credential.applicationDefault() });
++  }
++  const db = admin.firestore();
++  const FV = admin.firestore.FieldValue;
++  const col = db.collection(COLLECTION);
++  const markRef = db.collection(MARK_DOC[0]).doc(MARK_DOC[1]);
++  const row = (s) => {
++    const d = s.data() || {};
++    return { id: s.id, exists: s.exists, updateTime: s.exists ? s.updateTime : null, smGroupId: d.smGroupId, smRegionId: d.smRegionId };
++  };
++  const auditRef = (a) => db.collection('admin_audit').doc(a.id);
++  return {
++    label: process.env.FIRESTORE_EMULATOR_HOST ? `emulator ${process.env.FIRESTORE_EMULATOR_HOST}` : 'PRODUCTION (Admin SDK)',
++    async* listSm() {
++      let last = null;
++      for (;;) {
++        let q = col.where('smGroupId', '>', '').orderBy('smGroupId').orderBy(admin.firestore.FieldPath.documentId())
++          .select('smGroupId', 'smRegionId').limit(LIST_PAGE);
++        if (last) q = q.startAfter(last);
++        const snap = await q.get();
++        for (const s of snap.docs) yield row(s);
++        if (snap.size < LIST_PAGE) break;
++        last = snap.docs[snap.docs.length - 1];
++      }
++    },
++    async countRegion(regionId) {
++      const s = await col.where('smRegionId', '==', regionId).where('smGroupId', '>', '').count().get();
++      return s.data().count;
++    },
++    async getMany(ids) {
++      const out = [];
++      for (let i = 0; i < ids.length; i += LIST_PAGE) {
++        const refs = ids.slice(i, i + LIST_PAGE).map((id) => col.doc(id));
++        if (refs.length) out.push(...(await db.getAll(...refs, { fieldMask: ['smGroupId', 'smRegionId'] })).map(row));
++      }
++      return out;
++    },
++    /** writes: [{id, updateTime, value: '' | null | DELETE}] — ҳаммаси битта атомар партия, ҳар бирида updateTime шарти. */
++    async commitRegion(writes) {
++      const b = db.batch();
++      for (const w of writes) {
++        b.update(col.doc(w.id), { smRegionId: w.value === DELETE ? FV.delete() : w.value }, { lastUpdateTime: w.updateTime });
++      }
++      await b.commit();
++    },
++    async readMark() {
++      const s = await markRef.get();
++      return { exists: s.exists, regionScoped: s.exists && (s.data() || {})[REGION_SCOPED_FIELD] === true };
++    },
++    async setRegionScoped(on, audit) {
++      const b = db.batch();
++      b.set(markRef, { [REGION_SCOPED_FIELD]: on }, { merge: true });
++      b.create(auditRef(audit), { ...audit.data, at: FV.serverTimestamp() });
++      await b.commit();
++    },
++    async audit(audit) {
++      await auditRef(audit).create({ ...audit.data, at: FV.serverTimestamp() });
++    },
++  };
++}
++
++function restStore(project, token, { baseUrl = 'https://firestore.googleapis.com/v1' } = {}) {
++  const root = `projects/${project}/databases/(default)/documents`;
++  const base = `${baseUrl}/${root}`;
++  const headers = { Authorization: `Bearer ${token}`, 'x-goog-user-project': project, 'Content-Type': 'application/json' };
++  const call = async (url, body) => {
++    const res = await fetch(url, body ? { method: 'POST', headers, body: JSON.stringify(body) } : { headers });
++    if (res.status === 404 && !body) return null;
++    if (res.status !== 200) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`);
++    return res.json();
++  };
++  /** Фақат таснифлаш учун: сатр/null/йўқ — ўзи; бошқа тур — сатр бўлмаган белги (INVALID_TYPE). */
++  const raw = (v) => {
++    if (v === undefined) return undefined;
++    if ('stringValue' in v) return v.stringValue;
++    if ('nullValue' in v) return null;
++    return { type: Object.keys(v)[0] };
++  };
++  const toV = (x) => {
++    if (x === null) return { nullValue: null };
++    if (typeof x === 'string') return { stringValue: x };
++    if (typeof x === 'boolean') return { booleanValue: x };
++    if (Number.isInteger(x)) return { integerValue: String(x) };
++    if (typeof x === 'number') return { doubleValue: x };
++    if (Array.isArray(x)) return { arrayValue: { values: x.map(toV) } };
++    return { mapValue: { fields: Object.fromEntries(Object.entries(x).map(([k, y]) => [k, toV(y)])) } };
++  };
++  const row = (doc) => {
++    const f = doc.fields || {};
++    return { id: doc.name.split('/').pop(), exists: true, updateTime: doc.updateTime, smGroupId: raw(f.smGroupId), smRegionId: raw(f.smRegionId) };
++  };
++  const smFilter = { fieldFilter: { field: { fieldPath: 'smGroupId' }, op: 'GREATER_THAN', value: { stringValue: '' } } };
++  const markName = `${root}/${MARK_DOC.join('/')}`;
++  const auditWrite = (a) => ({
++    update: { name: `${root}/admin_audit/${a.id}`, fields: toV(a.data).mapValue.fields },
++    updateTransforms: [{ fieldPath: 'at', setToServerValue: 'REQUEST_TIME' }],
++    currentDocument: { exists: false },
++  });
++  return {
++    label: baseUrl === 'https://firestore.googleapis.com/v1' ? 'PRODUCTION (REST)' : `REST ${baseUrl}`,
++    async* listSm() {
++      let cursor = null;
++      for (;;) {
++        const structuredQuery = {
++          from: [{ collectionId: COLLECTION }],
++          where: smFilter,
++          select: { fields: [{ fieldPath: 'smGroupId' }, { fieldPath: 'smRegionId' }] },
++          orderBy: [
++            { field: { fieldPath: 'smGroupId' }, direction: 'ASCENDING' },
++            { field: { fieldPath: '__name__' }, direction: 'ASCENDING' },
++          ],
++          limit: LIST_PAGE,
++          ...(cursor ? { startAt: { values: [{ stringValue: cursor.groupId }, { referenceValue: cursor.name }], before: false } } : {}),
++        };
++        const rows = (await call(`${base}:runQuery`, { structuredQuery })).filter((r) => r.document);
++        for (const r of rows) yield row(r.document);
++        if (rows.length < LIST_PAGE) break;
++        const lastDoc = rows[rows.length - 1].document;
++        cursor = { groupId: lastDoc.fields.smGroupId.stringValue, name: lastDoc.name };
++      }
++    },
++    async countRegion(regionId) {
++      const out = await call(`${base}:runAggregationQuery`, {
++        structuredAggregationQuery: {
++          structuredQuery: {
++            from: [{ collectionId: COLLECTION }],
++            where: {
++              compositeFilter: {
++                op: 'AND',
++                filters: [{ fieldFilter: { field: { fieldPath: 'smRegionId' }, op: 'EQUAL', value: { stringValue: regionId } } }, smFilter],
++              },
++            },
++          },
++          aggregations: [{ alias: 'n', count: {} }],
++        },
++      });
++      const r = (out || []).find((x) => x && x.result);
++      if (!r) throw new Error('runAggregationQuery: natija yo\'q');
++      return Number(r.result.aggregateFields.n.integerValue);
++    },
++    async getMany(ids) {
++      const out = [];
++      for (let i = 0; i < ids.length; i += LIST_PAGE) {
++        const slice = ids.slice(i, i + LIST_PAGE);
++        if (!slice.length) continue;
++        const res = await call(`${base}:batchGet`, {
++          documents: slice.map((id) => `${root}/${COLLECTION}/${id}`), mask: { fieldPaths: ['smGroupId', 'smRegionId'] },
++        });
++        for (const r of res) out.push(r.found ? row(r.found) : { id: String(r.missing).split('/').pop(), exists: false });
++      }
++      return out;
++    },
++    async commitRegion(writes) {
++      await call(`${base}:commit`, {
++        writes: writes.map((w) => ({
++          update: { name: `${root}/${COLLECTION}/${w.id}`, fields: w.value === DELETE ? {} : { smRegionId: toV(w.value) } },
++          updateMask: { fieldPaths: ['smRegionId'] },
++          currentDocument: { updateTime: w.updateTime },
++        })),
++      });
++    },
++    async readMark() {
++      const j = await call(`${base}/${MARK_DOC.join('/')}`);
++      const f = (j && j.fields) || {};
++      return { exists: !!j, regionScoped: !!(f[REGION_SCOPED_FIELD] && f[REGION_SCOPED_FIELD].booleanValue === true) };
++    },
++    async setRegionScoped(on, audit) {
++      await call(`${base}:commit`, {
++        writes: [
++          { update: { name: markName, fields: { [REGION_SCOPED_FIELD]: { booleanValue: on } } }, updateMask: { fieldPaths: [REGION_SCOPED_FIELD] } },
++          auditWrite(audit),
++        ],
++      });
++    },
++    async audit(audit) {
++      await call(`${base}:commit`, { writes: [auditWrite(audit)] });
++    },
++  };
++}
++
++// ─── Режимлар ───
++
++function isoOf(v) {
++  return typeof v === 'string' ? v : (v && v.toDate ? v.toDate().toISOString() : null);
++}
++
++function stampOf(now) {
++  return new Date(now).toISOString().replace(/[:.]/g, '-');
++}
++
++async function scan(store) {
++  const docs = [];
++  for await (const d of store.listSm()) docs.push(d);
++  return planBackfill(docs);
++}
++
++function printPlan(plan) {
++  const regions = Object.entries(plan.byRegion).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
++  console.log(`SM takliflari: ${plan.total}; smRegionId yo'q/null: ${plan.targets.length}; noto'g'ri tur: ${plan.invalid.length}; bo'shliqli: ${plan.untrimmed.length}`);
++  for (const [r, n] of regions) console.log(`  ${r === '' ? "'' (barcha viloyatlar)" : r}: ${n}`);
++  for (const id of plan.invalid) console.log(`  INVALID_TYPE ${id} — tegilmaydi, qo'lda hal qiling`);
++  for (const id of plan.untrimmed) console.log(`  UNTRIMMED ${id} — tegilmaydi, qo'lda hal qiling`);
++}
++
++async function commitInChunks(store, writes, label) {
++  let done = 0;
++  let failedChunks = 0;
++  for (let i = 0; i < writes.length; i += WRITE_CHUNK) {
++    const chunk = writes.slice(i, i + WRITE_CHUNK);
++    try {
++      await store.commitRegion(chunk);
++      done += chunk.length;
++    } catch (e) {
++      failedChunks += 1;
++      console.error(`  ${label}: chunk ${i / WRITE_CHUNK + 1} XATO (hech narsa yozilmadi, qayta ishga tushiring): ${e.message || e}`);
++    }
++    console.log(`  ${label}: ${done}/${writes.length}`);
++  }
++  return { done, failedChunks };
++}
++
++async function backfill(store, args, { backupDir = BACKUP_DIR, now = Date.now() } = {}) {
++  const plan = await scan(store);
++  printPlan(plan);
++  const sample = plan.targets.slice(0, 20).map((t) => t.id);
++  if (sample.length) console.log(`  ${args.apply ? 'SET' : 'WOULD SET'} smRegionId='': ${sample.join(', ')}${plan.targets.length > 20 ? ` …+${plan.targets.length - 20}` : ''}`);
++  const res = { total: plan.total, planned: plan.targets.length, invalid: plan.invalid, untrimmed: plan.untrimmed, byRegion: plan.byRegion, done: 0 };
++  if (!args.apply) { console.log('DRY RUN — hech narsa yozilmadi. Yozish: --apply'); return res; }
++  if (!plan.targets.length) { console.log('Yoziladigan hujjat yo\'q (idempotent).'); return res; }
++
++  fs.mkdirSync(backupDir, { recursive: true });
++  const stamp = stampOf(now);
++  const file = path.join(backupDir, `sm_region_id_${args.project}_${stamp}.json`);
++  fs.writeFileSync(file, JSON.stringify({
++    kind: KIND, project: args.project, createdAt: new Date(now).toISOString(),
++    docs: plan.targets.map((t) => ({ id: t.id, before: t.before, updateTime: isoOf(t.updateTime) })),
++  }, null, 1));
++  console.log(`Backup: ${file}`);
++
++  const w = await commitInChunks(store, plan.targets.map((t) => ({ id: t.id, updateTime: t.updateTime, value: '' })), 'yozildi');
++  const got = await store.getMany(plan.targets.map((t) => t.id));
++  const verified = got.filter((g) => g.exists && g.smRegionId === '').length;
++  await store.audit({
++    id: `${KIND}_${stamp}`,
++    data: { kind: KIND, actor: ACTOR, target: COLLECTION, field: 'smRegionId', after: '', planned: plan.targets.length, written: w.done, verified, failedChunks: w.failedChunks, backup: path.basename(file) },
++  });
++  console.log(`Natija: yozildi=${w.done}/${plan.targets.length}, tekshiruv=${verified}, xato chunk=${w.failedChunks}`);
++  console.log(`ROLLBACK: node functions/tools/backfill_sm_region_id.js --project ${args.project} --undo "${file}" --apply`);
++  if (w.failedChunks) process.exitCode = 1;
++  return { ...res, done: w.done, verified, failedChunks: w.failedChunks, backup: file };
++}
++
++async function verify(store) {
++  const plan = await scan(store);
++  printPlan(plan);
++  const counts = {};
++  for (const r of regionsToCount(plan)) {
++    try {
++      counts[r] = await store.countRegion(r);
++    } catch (e) {
++      counts[r] = `ERROR ${String(e.message || e).slice(0, 160)}`; // prod'да индекс йўқ бўлса — FAILED_PRECONDITION
++    }
++    console.log(`  so'rov smRegionId=='${r}' && smGroupId>'': ${counts[r]}`);
++  }
++  const rep = verifyReport(plan, counts);
++  for (const p of rep.problems) console.log(`  MUAMMO: ${p}`);
++  console.log(rep.ok ? 'VERIFY: toza — --enable --apply mumkin' : 'VERIFY: toza EMAS');
++  if (!rep.ok) process.exitCode = 1;
++  return { ...rep, counts, total: plan.total, byRegion: plan.byRegion };
++}
++
++async function setSwitch(store, args, on, { now = Date.now() } = {}) {
++  const mark = await store.readMark();
++  console.log(`Hozir: ${REGION_SCOPED_FIELD}=${mark.regionScoped}${mark.exists ? '' : ' (hujjat yo\'q)'}`);
++  let v = null;
++  if (on) {
++    v = await verify(store);
++    if (!v.ok) { console.log('ENABLE rad etildi — avval muammolarni hal qiling.'); return { changed: false, refused: true, before: mark.regionScoped, verify: v }; }
++  }
++  if (mark.regionScoped === on) { console.log('O\'zgartirish kerak emas.'); return { changed: false, before: mark.regionScoped }; }
++  if (!args.apply) { console.log(`DRY RUN — ${REGION_SCOPED_FIELD} ${mark.regionScoped} → ${on} bo'lardi. Yozish: --apply`); return { changed: false, before: mark.regionScoped }; }
++  await store.setRegionScoped(on, {
++    id: `${SWITCH_KIND}_${stampOf(now)}`,
++    data: {
++      kind: SWITCH_KIND, actor: ACTOR, target: MARK_DOC.join('/'), field: REGION_SCOPED_FIELD, before: mark.regionScoped, after: on,
++      ...(v ? { verifiedTotal: v.total, verifiedRegions: Object.keys(v.byRegion).length } : {}),
++    },
++  });
++  console.log(`YOZILDI: ${REGION_SCOPED_FIELD}=${on}`);
++  return { changed: true, before: mark.regionScoped, after: on };
++}
++
++async function undo(store, args, { now = Date.now() } = {}) {
++  const bk = JSON.parse(fs.readFileSync(path.resolve(args.undo), 'utf8'));
++  if (!bk || bk.kind !== KIND || bk.project !== args.project || !Array.isArray(bk.docs)) throw new Error('Backup boshqa loyiha/tur uchun');
++  const mark = await store.readMark();
++  if (mark.regionScoped) {
++    console.log(`UNDO rad etildi: ${REGION_SCOPED_FIELD}=true — avval --disable --apply (aks holda bu takliflar xaridordan yashirinadi).`);
++    process.exitCode = 1;
++    return { refused: true, planned: 0, done: 0, skipped: 0 };
++  }
++  const current = await store.getMany(bk.docs.map((d) => d.id));
++  const { writes, skipped } = planUndo(bk.docs, current);
++  for (const s of skipped) console.log(`  SKIP ${s.id}: ${s.why}`);
++  console.log(`UNDO ${args.apply ? 'APPLY' : 'DRY RUN'} — qaytariladi: ${writes.length}; o'tkazib yuborildi: ${skipped.length}`);
++  if (!args.apply || !writes.length) return { planned: writes.length, done: 0, skipped: skipped.length };
++  const w = await commitInChunks(store, writes, 'qaytarildi');
++  await store.audit({
++    id: `${KIND}_undo_${stampOf(now)}`,
++    data: { kind: KIND, actor: ACTOR, target: COLLECTION, field: 'smRegionId', before: '', after: 'restored', planned: writes.length, written: w.done, failedChunks: w.failedChunks, backup: path.basename(String(args.undo)) },
++  });
++  if (w.failedChunks) process.exitCode = 1;
++  return { planned: writes.length, done: w.done, skipped: skipped.length, failedChunks: w.failedChunks };
++}
++
++async function run(store, args, opts = {}) {
++  console.log(`Loyiha: ${args.project} | ${store.label} | ${args.mode} | ${args.apply ? 'APPLY' : 'DRY RUN'}`);
++  if (args.mode === 'verify') return verify(store);
++  if (args.mode === 'enable') return setSwitch(store, args, true, opts);
++  if (args.mode === 'disable') return setSwitch(store, args, false, opts);
++  if (args.mode === 'undo') return undo(store, args, opts);
++  return backfill(store, args, opts);
++}
++
++async function main(argv = process.argv.slice(2)) {
++  const args = parseArgs(argv);
++  const store = (!process.env.FIRESTORE_EMULATOR_HOST && process.env.GCLOUD_ACCESS_TOKEN)
++    ? restStore(args.project, process.env.GCLOUD_ACCESS_TOKEN)
++    : sdkStore(args.project);
++  return run(store, args);
++}
++
++if (require.main === module) {
++  main().catch((e) => { console.error(e.message || e); process.exit(1); });
++}
++
++module.exports = {
++  ABSENT, DELETE, LIST_PAGE, WRITE_CHUNK,
++  classifyRegion, planBackfill, regionsToCount, verifyReport, planUndo, parseArgs,
++  sdkStore, restStore, run, main,
++};
+-- 
+2.43.0
+

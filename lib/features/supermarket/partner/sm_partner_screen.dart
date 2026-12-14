@@ -22,6 +22,7 @@ import 'sm_partner_offer_video_tile.dart';
 import 'sm_partner_orders_screen.dart';
 import 'sm_partner_registration.dart';
 import '../data/supermarket_repository.dart';
+import '../supermarket_controller.dart' show smBuyerRegionNow;
 import '../domain/sm_offer.dart';
 import '../domain/sm_taxonomy.dart';
 import '../domain/sm_variety.dart';
@@ -222,8 +223,10 @@ class _SmPartnerScreenState extends State<SmPartnerScreen> {
     if (cached != null) return cached;
     try {
       // Умумий каталог кеши (эга 2026-12-04 «тезроқ очилсин»): супермаркетда юкланган бўлса — 2000 таклиф қайта ўқилмайди.
+      // Харидор экрани билан ўша вилоят доираси (2026-12-14) — кеш бўлишилади, қўшимча ўқиш йўқ.
       final offers = await (widget.loadCatalog ??
-          (SmTaxonomy tx) async => (await SmCatalogCache.get(FirebaseSupermarketApi.shared)).data.offers)(_tx);
+          (SmTaxonomy tx) async =>
+              (await SmCatalogCache.get(FirebaseSupermarketApi.shared, regionId: smBuyerRegionNow())).data.offers)(_tx);
       return _catalogVarieties = smUsedVarieties(offers).toList();
     } catch (e) {
       debugPrint('[SmPartner] catalog varieties: $e');
@@ -1668,7 +1671,8 @@ class _SmPartnerQuickAddScreenState extends State<SmPartnerQuickAddScreen> {
 
   Future<List<(String, SmVarietyRef)>> _loadUsed() async {
     try {
-      final offers = await (widget.loadCatalog ?? () async => (await SmCatalogCache.get(FirebaseSupermarketApi.shared)).data.offers)();
+      final offers = await (widget.loadCatalog ??
+          () async => (await SmCatalogCache.get(FirebaseSupermarketApi.shared, regionId: smBuyerRegionNow())).data.offers)();
       return smUsedVarieties(offers).toList();
     } catch (e) {
       debugPrint('[SmPartnerQuickAdd] catalog varieties: $e');

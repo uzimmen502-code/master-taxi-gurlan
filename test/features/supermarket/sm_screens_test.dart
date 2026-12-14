@@ -54,11 +54,11 @@ class _GatedApi extends FakeSupermarketApi {
   Object? failWith;
 
   @override
-  Future<SmCatalogData> loadCatalog() async {
+  Future<SmCatalogData> loadCatalog({String regionId = ''}) async {
     await gate.future;
     final e = failWith;
     if (e != null) throw e;
-    return super.loadCatalog();
+    return super.loadCatalog(regionId: regionId);
   }
 }
 

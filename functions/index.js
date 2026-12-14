@@ -197,6 +197,9 @@ attachMarketModeration(exports, { functions, db, admin, requireCallerRoles, noti
 // Сервер қидируви (2026-11-16): tv_shop_items + realty_listings `searchTokens` — фақат шу триггерлар ёзади.
 const { attachMarketSearchTokens } = require('./market_search_tokens');
 attachMarketSearchTokens(exports, { functions, db });
+// AVAGram лайк кўзгуси (эга 2026-12-15): tv_clips/{clipId}/likes/{likerId} → users/{likerId}/liked_tv_clips/{clipId}
+// (`onTvClipLikeWritten` — янги; фақат сервер ёзади). Илова лента ойнаси лайк ҳолатини 30 тадан битта сўров билан ўқийди.
+require('./tv_liked_mirror').attachTvLikedMirror(exports, { functions, db });
 // Ўчирилган маҳсулот абадий қолмасин (эга 2026-12-03): `status: deleted` → эганинг ўз расмлари Storage'дан, ҳужжат —
 // тўлиқ ўчирилади (`onShopItemDeletedPurge`; қолдиқ — tools/purge_deleted_shop_items.js).
 require('./shop_item_purge').attachShopItemPurge(exports, { functions, db, admin, canonicalUid });

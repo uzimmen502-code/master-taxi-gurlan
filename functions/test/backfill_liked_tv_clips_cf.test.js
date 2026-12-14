@@ -1,0 +1,174 @@
+/**
+ * AVAGram лайк кўзгуси backfill (эга 2026-12-15) — functions/tools/backfill_liked_tv_clips.js, Firestore Emulator.
+ *
+ *   firebase emulators:exec --only firestore --project demo-likes --config <cfg> "node test/backfill_liked_tv_clips_cf.test.js"
+ *
+ * Қулф:
+ *   B1 DRY RUN ҳеч нарса ёзмайди (кўзгу сони ўзгармайди, backup файли йўқ), «кўзгуси йўқ» тўғри санайди
+ *   B2 APPLY — ҳамма tv_clips лайклари кўзгуланади (бир нечта саҳифа, 9 хонали ID ҳам), createdAt = лайк createTime
+ *   B3 мавжуд (триггер ёзган) кўзгуга тегилмайди; бошқа ота остидаги `likes` эътиборсиз
+ *   B4 қайта APPLY → no-op (ёзув 0, янги backup йўқ); кейинги DRY RUN → «кўзгуси йўқ = 0»
+ *   B5 транзакция: режадан кейин олинган лайк ёзилмайди (триггер билан пойга йўқ)
+ *   B6 ROLLBACK: DRY RUN ҳеч нарса ўчирмайди; APPLY — фақат восита ёзганлари ўчади, бошқа кўзгу ва `likes` қолади
+ *   B7 `--project` мажбурий, аргументлар, йўл таҳлили
+ */
+'use strict';
+const assert = require('assert');
+const fs = require('fs');
+
+process.env.FIRESTORE_EMULATOR_HOST = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080';
+process.env.GCLOUD_PROJECT = process.env.GCLOUD_PROJECT || 'demo-likes';
+const PROJECT = process.env.GCLOUD_PROJECT;
+
+const admin = require('firebase-admin');
+admin.initializeApp({ projectId: PROJECT });
+const db = admin.firestore();
+const tool = require('../tools/backfill_liked_tv_clips');
+
+let pass = 0;
+let failCount = 0;
+async function check(name, fn) {
+  try {
+    await fn();
+    pass += 1;
+    console.log(`PASS - ${name}`);
+  } catch (e) {
+    failCount += 1;
+    console.log(`FAIL - ${name} :: ${e.message}`);
+  }
+}
+
+const A = '998901112233';
+const A9 = '901112244';
+const B = '998907778899';
+const BIG = 650; // > 2 × PAGE — саҳифалаш текширилади
+const bigLiker = (i) => `99890${String(i).padStart(7, '0')}`;
+const mirrorDoc = (liker, clipId) => db.doc(`users/${liker}/liked_tv_clips/${clipId}`);
+const mirrorCount = async () => (await db.collectionGroup('liked_tv_clips').count().get()).data().count;
+const quiet = async (fn) => {
+  const orig = console.log;
+  console.log = () => {};
+  try { return await fn(); } finally { console.log = orig; }
+};
+const backups = [];
+
+async function clearAll() {
+  for (const p of ['tv_clips', 'users', 'posts']) await db.recursiveDelete(db.collection(p));
+}
+
+async function seed() {
+  await clearAll();
+  const ts = admin.firestore.FieldValue.serverTimestamp();
+  await db.doc('tv_clips/c1').set({ title: 'c1' });
+  await db.doc('tv_clips/c1/likes/' + A).set({ createdAt: ts });
+  await db.doc('tv_clips/c1/likes/' + B).set({ createdAt: ts });
+  await db.doc('tv_clips/c2/likes/' + A).set({ likedAt: ts, fromAnonMerge: true }); // ота клип ҳужжатисиз ҳам
+  await db.doc('tv_clips/c3/likes/' + A9).set({}); // эски APK: майдонсиз, 9 хона
+  // Триггер аллақачон ёзган кўзгу — тегилмаслиги керак.
+  await mirrorDoc(A, 'c2').set({ clipId: 'c2', createdAt: admin.firestore.Timestamp.fromMillis(7) });
+  // Бошқа ота остидаги `likes` (tv_clips эмас) — эътиборсиз.
+  await db.doc('posts/p1/likes/' + A).set({ x: 1 });
+  for (let i = 0; i < BIG; i += 200) {
+    const b = db.batch();
+    for (let j = i; j < Math.min(BIG, i + 200); j += 1) b.set(db.doc(`tv_clips/cbig/likes/${bigLiker(j)}`), { createdAt: ts });
+    await b.commit();
+  }
+}
+
+async function main() {
+  await seed();
+  const tvLikes = 4 + BIG;
+
+  await check('B7 --project мажбурий; аргументлар; йўл таҳлили', async () => {
+    await assert.rejects(tool.main([]), /--project/);
+    await assert.rejects(tool.main(['--project', PROJECT, '--rollback']), /--rollback/);
+    assert.deepStrictEqual(tool.parseArgs(['--project', 'p', '--apply']), { apply: true, project: 'p', rollback: undefined });
+    assert.deepStrictEqual(tool.parseArgs(['--project', 'p']).apply, false);
+    assert.deepStrictEqual(tool.parseLikePath(`tv_clips/c1/likes/${A}`), { clipId: 'c1', likerId: A });
+    assert.strictEqual(tool.parseLikePath(`posts/p1/likes/${A}`), null);
+    assert.strictEqual(tool.parseLikePath(`a/b/tv_clips/c1/likes/${A}`), null);
+  });
+
+  await check('B1 DRY RUN — ҳеч нарса ёзилмайди, «кўзгуси йўқ» = барча tv лайклар − 1 мавжуд', async () => {
+    const before = await mirrorCount();
+    const r = await quiet(() => tool.main(['--project', PROJECT]));
+    assert.strictEqual(r.tvLikes, tvLikes);
+    assert.strictEqual(r.otherLikes, 1);
+    assert.strictEqual(r.missing, tvLikes - 1);
+    assert.strictEqual(r.written, 0);
+    assert.strictEqual(r.backup, null);
+    assert.strictEqual(await mirrorCount(), before);
+    assert.strictEqual(before, 1);
+  });
+
+  let applied = null;
+  await check('B2 APPLY — ҳамма tv лайклар кўзгуланди (саҳифалар, 9 хона), createdAt = createTime, текширув тўлиқ', async () => {
+    applied = await quiet(() => tool.main(['--project', PROJECT, '--apply']));
+    if (applied.backup) backups.push(applied.backup);
+    assert.strictEqual(applied.written, tvLikes - 1);
+    assert.strictEqual(applied.verified, tvLikes - 1);
+    assert.strictEqual(applied.failedChunks, 0);
+    assert.strictEqual(applied.mirrorsTotal, tvLikes);
+    assert.strictEqual(await mirrorCount(), tvLikes);
+    for (const [liker, clip] of [[A, 'c1'], [B, 'c1'], [A9, 'c3'], [bigLiker(0), 'cbig'], [bigLiker(BIG - 1), 'cbig']]) {
+      const [m, l] = await Promise.all([mirrorDoc(liker, clip).get(), db.doc(`tv_clips/${clip}/likes/${liker}`).get()]);
+      assert.ok(m.exists, `${clip}/${liker.slice(-4)} йўқ`);
+      assert.strictEqual(m.data().clipId, clip);
+      assert.ok(m.data().createdAt.isEqual(l.createTime), 'createdAt ≠ createTime');
+    }
+    const lines = fs.readFileSync(applied.backup, 'utf8').trim().split('\n');
+    assert.strictEqual(lines.length, 1 + tvLikes - 1, 'backup қаторлари');
+  });
+
+  await check('B3 мавжуд кўзгуга тегилмади; бошқа отадаги `likes` учун кўзгу йўқ', async () => {
+    const m = await mirrorDoc(A, 'c2').get();
+    assert.strictEqual(m.data().createdAt.toMillis(), 7);
+    assert.strictEqual((await mirrorDoc(A, 'p1').get()).exists, false);
+  });
+
+  await check('B4 қайта APPLY → no-op (ёзув 0, backup йўқ); DRY RUN → кўзгуси йўқ = 0', async () => {
+    const r = await quiet(() => tool.main(['--project', PROJECT, '--apply']));
+    assert.strictEqual(r.missing, 0);
+    assert.strictEqual(r.written, 0);
+    assert.strictEqual(r.backup, null);
+    const d = await quiet(() => tool.main(['--project', PROJECT]));
+    assert.strictEqual(d.missing, 0);
+    assert.strictEqual(await mirrorCount(), tvLikes);
+  });
+
+  await check('B5 транзакция: режадан кейин олинган лайк ёзилмайди, борлари ёзилади', async () => {
+    await db.doc('tv_clips/c9/likes/' + A).set({});
+    await db.doc('tv_clips/c9/likes/' + B).set({});
+    const pairs = [{ clipId: 'c9', likerId: A }, { clipId: 'c9', likerId: B }];
+    const missing = await tool.missingMirrors(db, pairs);
+    assert.strictEqual(missing.length, 2);
+    await db.doc('tv_clips/c9/likes/' + B).delete(); // фойдаланувчи орада лайкни олди
+    const written = await tool.mirrorChunk(db, missing);
+    assert.deepStrictEqual(written, [{ clipId: 'c9', likerId: A }]);
+    assert.ok((await mirrorDoc(A, 'c9').get()).exists);
+    assert.strictEqual((await mirrorDoc(B, 'c9').get()).exists, false);
+  });
+
+  await check('B6 ROLLBACK: DRY RUN ўчирмайди; APPLY — фақат восита ёзганлари, бошқа кўзгу ва likes қолади', async () => {
+    const dry = await quiet(() => tool.main(['--project', PROJECT, '--rollback', applied.backup]));
+    assert.strictEqual(dry.planned, tvLikes - 1);
+    assert.strictEqual(await mirrorCount(), tvLikes + 1); // + B5 c9/A
+    const r = await quiet(() => tool.main(['--project', PROJECT, '--rollback', applied.backup, '--apply']));
+    assert.strictEqual(r.done, tvLikes - 1);
+    assert.strictEqual(r.failedChunks, 0);
+    const left = (await db.collectionGroup('liked_tv_clips').get()).docs.map((d) => d.ref.path).sort();
+    assert.deepStrictEqual(left, [`users/${A}/liked_tv_clips/c2`, `users/${A}/liked_tv_clips/c9`]);
+    assert.strictEqual((await db.collectionGroup('likes').count().get()).data().count, tvLikes + 1 + 1); // + posts, + c9/A
+    await assert.rejects(tool.main(['--project', 'other-project', '--rollback', applied.backup]), /boshqa/);
+  });
+
+  await clearAll();
+  for (const f of backups) { try { fs.unlinkSync(f); } catch (_) { /* йўқ */ } }
+  console.log(`\n${pass}/${pass + failCount} backfill_liked_tv_clips checks passed.`);
+  process.exit(failCount ? 1 : 0);
+}
+
+main().catch((e) => {
+  console.error('FATAL', e);
+  process.exit(1);
+});

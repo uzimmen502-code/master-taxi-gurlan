@@ -6,6 +6,7 @@ import '../../../core/geo/geo_query.dart';
 import '../../../core/geo/module_geo_policy.dart';
 import '../../../core/utils/catalog_search.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/utils/idempotent_create.dart';
 import '../models/wholesale_product.dart';
 
 /// `wholesale_products/{id}` — Cloud Function йўқ, Firestore Rules орқали:
@@ -39,11 +40,31 @@ class WholesaleProductsRepository {
     }
   }
 
+  /// Қайта уринишда такрорий маҳсулот яратилмасин (тезлик аудити 2026-12-15, C).
+  final IdempotentCreator _creator = IdempotentCreator();
+
+  /// [WholesaleProduct.id] бўш — аввалгидек `add`. Берилса (форма очилганда ясалган, [newFirestoreAutoId]) — шу
+  /// ID билан `set` + таймаут; қайта уринишда ҳужжат серверда бор ва ўзиники бўлса иккинчи ёзув юборилмайди
+  /// (rules: эга янгилашининг `hasOnly` рўйхатида `createdAt`/`views`/`market` йўқ — тўлиқ `set` рад этиларди).
+  /// Rules ЙЎҚ ҳужжатни ўқишни ҳам рад этади (`resource.data.status` `null` устида) — шунинг учун рад = «йўқ».
   Future<String> create(WholesaleProduct product) async {
     final autoApproved = await isAutoApproveOn();
-    final ref =
-        await _col.add(product.toFirestoreCreate(autoApproved: autoApproved));
-    return ref.id;
+    final data = product.toFirestoreCreate(autoApproved: autoApproved);
+    if (product.id.isEmpty) {
+      final ref = await _col.add(data);
+      return ref.id;
+    }
+    final ref = _col.doc(product.id);
+    await _creator.create(
+      id: product.id,
+      write: () => ref.set(data),
+      check: () => checkOwnDoc(
+        ref,
+        isMine: (d) => '${d['sellerId'] ?? ''}' == product.sellerId,
+        deniedMeansMissing: true,
+      ),
+    );
+    return product.id;
   }
 
   Future<WholesaleProduct?> fetchById(String productId) async {

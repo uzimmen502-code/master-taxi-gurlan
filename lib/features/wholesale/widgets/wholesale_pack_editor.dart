@@ -7,6 +7,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../models/price_tier.dart';
 import '../models/wholesale_product.dart';
 import 'wholesale_field_error.dart';
+import 'wholesale_xfile_image.dart';
 
 /// Формадаги битта қадоқнинг таҳрир ҳолати (контроллерлар).
 ///
@@ -401,12 +402,8 @@ class _PhotoRow extends StatelessWidget {
   Widget build(BuildContext context) {
     Widget? thumb;
     if (draft.newPhoto != null) {
-      thumb = FutureBuilder(
-        future: draft.newPhoto!.readAsBytes(),
-        builder: (_, snap) => snap.hasData
-            ? Image.memory(snap.data!, fit: BoxFit.cover)
-            : const ColoredBox(color: Colors.black12),
-      );
+      // Файл БИР марта ўқилади, 48 px катак ўлчамида декод (аввал ҳар қайта қуришда қайта ўқиларди).
+      thumb = WholesaleXFileImage(draft.newPhoto!, size: 48, fit: BoxFit.cover);
     } else if (draft.hasPhoto) {
       thumb = Image.network(draft.existingPhotoUrl, fit: BoxFit.cover);
     }

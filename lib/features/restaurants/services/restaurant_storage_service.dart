@@ -10,6 +10,8 @@ import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
 
+import '../../../core/utils/photo_upload_queue.dart' show kImmutableMediaCacheControl;
+
 class RestaurantStorageService {
   RestaurantStorageService({FirebaseStorage? storage}) : _storage = storage ?? FirebaseStorage.instance;
 
@@ -26,7 +28,8 @@ class RestaurantStorageService {
     final bytes = await _compress(image, kind == 'item' ? 1080 : 1440);
     final name = '${kind}_${DateTime.now().millisecondsSinceEpoch}_${_uuid.v4().substring(0, 8)}.jpg';
     final ref = _storage.ref().child('restaurant_images').child(restaurantId).child(name);
-    await ref.putData(bytes, SettableMetadata(contentType: 'image/jpeg'));
+    // Файл номи ҳар сафар янги — узоқ кэш хавфсиз (тезлик аудити 2026-12-15).
+    await ref.putData(bytes, SettableMetadata(contentType: 'image/jpeg', cacheControl: kImmutableMediaCacheControl));
     return ref.getDownloadURL();
   }
 

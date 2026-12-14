@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../../core/utils/formatters.dart';
+import '../../../core/utils/idempotent_create.dart';
 import '../../markets/data/market_search.dart';
 import '../models/tv_shop.dart';
 
@@ -358,9 +359,25 @@ class TvShopRepository {
     return bt.compareTo(at);
   }
 
+  /// Қайта уринишда такрорий товар яратилмасин (тезлик аудити 2026-12-15, C).
+  final IdempotentCreator _creator = IdempotentCreator();
+
+  /// [TvShopItem.id] бўш — аввалгидек `add`. Берилса (форма очилганда ясалган, [newFirestoreAutoId]) — шу ID
+  /// билан `set` + таймаут; қайта уринишда ҳужжат серверда бор ва ўзиники бўлса иккинчи ёзув юборилмайди
+  /// (rules: эга янгилашида `createdAt`, ҳолат ва сервер майдонлари ўзгармайди — тўлиқ `set` рад этиларди).
   Future<String> createItem(TvShopItem item) async {
-    final ref = await _items.add(item.toMap());
-    return ref.id;
+    if (item.id.isEmpty) {
+      final ref = await _items.add(item.toMap());
+      return ref.id;
+    }
+    final ref = _items.doc(item.id);
+    final owner = canonicalPhoneId(item.ownerPhone);
+    await _creator.create(
+      id: item.id,
+      write: () => ref.set(item.toMap()),
+      check: () => checkOwnDoc(ref, isMine: (d) => canonicalPhoneId('${d['ownerPhone'] ?? ''}') == owner),
+    );
+    return item.id;
   }
 
   Future<void> addClipToItem({

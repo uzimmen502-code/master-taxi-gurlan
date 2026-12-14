@@ -1,6 +1,7 @@
 // Таом қўшиш/таҳрирлаш: ном, нарх (бутун сўм — қадоқлаш ҳақи ЙЎҚ, D-REST-28), тавсиф,
 // категория (тизим таклифи + ўзи танлайди, D-REST-29), расм (`restaurant_images/{rid}/`), «Бор/Йўқ».
 
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -10,6 +11,8 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
+import '../../../core/utils/idempotent_create.dart';
+import '../../../core/utils/photo_upload_queue.dart';
 import '../data/restaurants_repository.dart';
 import '../../tv_market/models/tv_clip.dart';
 import '../domain/dish_facts.dart';
@@ -159,10 +162,27 @@ class _MenuItemFormScreenState extends State<MenuItemFormScreen> {
   bool _showTierErrors = false;
   bool _showItemErrors = false;
   XFile? _picked;
+
+  /// Танланган расм байтлари — превью учун БИР марта ўқилади (аввал `build` ичида ҳар қайта қуришда ўқиларди).
+  Future<Uint8List>? _pickedBytes;
   bool _saving = false;
+
+  /// Янги таом ID'си — форма очилганда БИР марта (тезлик аудити 2026-12-15, C): тармоқ узилиб «Сақлаш» қайта
+  /// босилса ҳам ўша ID — иккинчи таом яратилмайди ([RestaurantsRepository.upsertMenuItem] `newId`).
+  late final String _newItemId = newFirestoreAutoId();
+
+  /// Расм танлангач орқа фонда юкланади (B); ёзувга юборилмагани форма ёпилганда ўчирилади.
+  late final PhotoUploadQueue _uploads = PhotoUploadQueue(
+    upload: (path) => _storage.uploadImage(restaurantId: widget.restaurantId, image: XFile(path), kind: 'item'),
+    delete: (url) => _storage.deleteByUrl(url),
+    onChanged: () {
+      if (mounted) setState(() {});
+    },
+  );
 
   @override
   void dispose() {
+    unawaited(_uploads.close());
     for (final c in [_name, _price, _desc]) {
       c.dispose();
     }
@@ -183,8 +203,19 @@ class _MenuItemFormScreenState extends State<MenuItemFormScreen> {
       ),
     );
     if (src == null) return;
-    final f = await ImagePicker().pickImage(source: src, maxWidth: 1600, imageQuality: 85);
-    if (f != null && mounted) setState(() => _picked = f);
+    final f = await ImagePicker().pickImage(
+      source: src,
+      maxWidth: kPhotoPickMaxSide,
+      maxHeight: kPhotoPickMaxSide,
+      imageQuality: 85,
+    );
+    if (f == null || !mounted) return;
+    setState(() {
+      _picked = f;
+      _pickedBytes = f.readAsBytes();
+    });
+    // Танлангач дарров юклаш бошланади (тезлик аудити 2026-12-15, B).
+    _uploads.start([f.path]);
   }
 
   /// Форманинг ўзидан янги категория яратиш: янги ошпазда ҳали бирорта
@@ -266,13 +297,19 @@ class _MenuItemFormScreenState extends State<MenuItemFormScreen> {
     setState(() => _saving = true);
     try {
       if (_picked != null) {
-        _photoUrl = await _storage.uploadImage(restaurantId: widget.restaurantId, image: _picked!, kind: 'item');
+        // Танлангач юклаш бошланган — тугамаган бўлса кутилади, йиқилган бўлса қайта юкланади.
+        _photoUrl = (await _uploads.urlsFor([_picked!.path])).first;
         _picked = null; // юкланди — кейинги сақлашда қайта юкланмайди
+        _pickedBytes = null;
       }
       final categoryId = await _resolveCategoryId();
+      // Ёзувга юборилмоқда: натижа номаълум бўлса ҳам (таймаут) расм энди ўчирилмайди.
+      _uploads.commit([_photoUrl]);
       final id = await widget.repository.upsertMenuItem(
         widget.restaurantId,
         id: _savedId,
+        // Янги таом — форма очилгандаги ID (C); қайта уриниш иккинчи таом яратмайди.
+        newId: _savedId == null ? _newItemId : null,
         name: name,
         price: price,
         description: _desc.text.trim(),
@@ -291,8 +328,10 @@ class _MenuItemFormScreenState extends State<MenuItemFormScreen> {
       return id;
     } catch (e) {
       if (mounted) {
+        // Таймаут (C) — «Сервер жавоб бермади…» (`err_timeout`, уч тилда); қолгани — аввалгидек.
+        final msg = e is TimeoutException ? context.tr('err_timeout') : restaurantsErrorText(context, e);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(restaurantsErrorText(context, e)), backgroundColor: Colors.red.shade700),
+          SnackBar(content: Text(msg), backgroundColor: Colors.red.shade700),
         );
       }
       return null;
@@ -349,8 +388,10 @@ class _MenuItemFormScreenState extends State<MenuItemFormScreen> {
                           height: size,
                           child: _picked != null
                               ? FutureBuilder(
-                                  future: _picked!.readAsBytes(),
-                                  builder: (context, s) => s.hasData ? Image.memory(s.data!, fit: BoxFit.cover) : const SizedBox(),
+                                  future: _pickedBytes,
+                                  builder: (context, s) => s.hasData
+                                      ? Image.memory(s.data!, fit: BoxFit.cover, cacheWidth: thumbCacheWidth(context, size))
+                                      : const SizedBox(),
                                 )
                               : existingPhoto.startsWith('http')
                                   ? CachedNetworkImage(imageUrl: existingPhoto, fit: BoxFit.cover)

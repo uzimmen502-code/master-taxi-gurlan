@@ -6,6 +6,8 @@ import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
 
+import '../../../core/utils/photo_upload_queue.dart' show kImmutableMediaCacheControl;
+
 /// `wholesale_products/{sellerId}/` остига расм юклаш/ўчириш —
 /// `AdsStorageService`нинг айнан ўзи, фақат Storage йўли алоҳида.
 class WholesaleStorageService {
@@ -24,15 +26,30 @@ class WholesaleStorageService {
     }
     final urls = <String>[];
     for (final file in images) {
-      final bytes = await _compress(file);
-      final name =
-          '${DateTime.now().millisecondsSinceEpoch}_${_uuid.v4().substring(0, 8)}.jpg';
-      final ref =
-          _storage.ref().child('wholesale_products').child(sellerId).child(name);
-      await ref.putData(bytes, SettableMetadata(contentType: 'image/jpeg'));
-      urls.add(await ref.getDownloadURL());
+      urls.add(await uploadImage(sellerId: sellerId, image: file));
     }
     return urls;
+  }
+
+  /// Битта маҳсулот расми ([PhotoUploadQueue] параллел чақиради). Файл номи ҳар сафар янги — узоқ кэш хавфсиз
+  /// (тезлик аудити 2026-12-15). Чек ([uploadReceipt]) бундан ташқари: у шахсий ҳужжат, оммавий кэш олмайди.
+  Future<String> uploadImage({
+    required String sellerId,
+    required XFile image,
+  }) async {
+    if (sellerId.isEmpty) {
+      throw ArgumentError('sellerId is required');
+    }
+    final bytes = await _compress(image);
+    final name =
+        '${DateTime.now().millisecondsSinceEpoch}_${_uuid.v4().substring(0, 8)}.jpg';
+    final ref =
+        _storage.ref().child('wholesale_products').child(sellerId).child(name);
+    await ref.putData(
+      bytes,
+      SettableMetadata(contentType: 'image/jpeg', cacheControl: kImmutableMediaCacheControl),
+    );
+    return ref.getDownloadURL();
   }
 
   /// 3b: Storage қоидаси — фақат расм ва 8 МБ дан кичик.

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -5,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/utils/photo_upload_queue.dart';
 import '../models/tv_shop.dart';
 import '../repositories/tv_shop_repository.dart';
 import '../services/tv_storage_service.dart';
@@ -22,19 +24,39 @@ class TvShopItemPhotosScreen extends StatefulWidget {
 }
 
 class _TvShopItemPhotosScreenState extends State<TvShopItemPhotosScreen> {
-  final _picker = ImagePicker();
   final _storage = TvStorageService();
   final _repo = TvShopRepository();
   late List<String> _urls;
   final _newFiles = <XFile>[];
   bool _saving = false;
 
+  /// Янги расмлар танлангач орқа фонда юкланади (тезлик аудити 2026-12-15, B); ёзилмаганлари экран ёпилганда
+  /// ўчирилади.
+  late final PhotoUploadQueue _uploads = PhotoUploadQueue(
+    upload: (path) => _storage.uploadShopPhotoFromPath(
+      ownerPhone: canonicalPhoneId(widget.item.ownerPhone),
+      path: path,
+    ),
+    delete: _storage.deleteShopPhoto,
+    onChanged: () {
+      if (mounted) setState(() {});
+    },
+  );
+
   int get _total => _urls.length + _newFiles.length;
+
+  List<String> get _newPaths => [for (final f in _newFiles) f.path];
 
   @override
   void initState() {
     super.initState();
     _urls = List<String>.from(widget.item.displayPhotos);
+  }
+
+  @override
+  void dispose() {
+    unawaited(_uploads.close());
+    super.dispose();
   }
 
   Future<void> _pick() async {
@@ -45,14 +67,12 @@ class _TvShopItemPhotosScreenState extends State<TvShopItemPhotosScreen> {
       );
       return;
     }
-    final picked = await _picker.pickMultiImage(
-      imageQuality: 88,
-      limit: room,
-    );
-    if (picked.isEmpty) return;
+    final picked = await pickGalleryPhotos(room: room, imageQuality: 88);
+    if (picked.isEmpty || !mounted) return;
     setState(() {
-      _newFiles.addAll(picked.take(room));
+      _newFiles.addAll(picked);
     });
+    _uploads.start([for (final f in picked) f.path]);
   }
 
   Future<void> _save() async {
@@ -66,13 +86,11 @@ class _TvShopItemPhotosScreenState extends State<TvShopItemPhotosScreen> {
     try {
       final uploaded = _newFiles.isEmpty
           ? const <String>[]
-          : await _storage.uploadShopPhotos(
-              ownerPhone: canonicalPhoneId(widget.item.ownerPhone),
-              filePaths: _newFiles.map((f) => f.path).toList(),
-            );
+          : await _uploads.urlsFor(_newPaths);
       final photos = TvShopItem.normalizePhotos(
         rawUrls: [..._urls, ...uploaded],
       );
+      _uploads.commit(uploaded);
       await _repo.updateItem(widget.item.id, {
         'photoUrl': photos.first,
         'photoUrls': photos,
@@ -186,6 +204,7 @@ class _TvShopItemPhotosScreenState extends State<TvShopItemPhotosScreen> {
             '$_total/${TvShopItem.maxPhotos}',
             style: const TextStyle(fontWeight: FontWeight.w800),
           ),
+          PhotoUploadProgressLine(queue: _uploads, paths: _newPaths),
           const SizedBox(height: 12),
           Wrap(
             spacing: 10,
@@ -212,6 +231,8 @@ class _TvShopItemPhotosScreenState extends State<TvShopItemPhotosScreen> {
                   child: Image.file(
                     File(_newFiles[i].path),
                     fit: BoxFit.cover,
+                    // 108 px катак — шу ўлчамда декод (тезлик аудити 2026-12-15).
+                    cacheWidth: thumbCacheWidth(context, 108),
                   ),
                 ),
               if (_total < TvShopItem.maxPhotos)

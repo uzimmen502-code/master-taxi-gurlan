@@ -6,6 +6,8 @@ import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
 
+import '../../../core/utils/photo_upload_queue.dart' show kImmutableMediaCacheControl;
+
 /// Upload / delete images under `ads/{ownerId}/`.
 class AdsStorageService {
   AdsStorageService({FirebaseStorage? storage})
@@ -14,6 +16,9 @@ class AdsStorageService {
   final FirebaseStorage _storage;
   final _uuid = const Uuid();
 
+  /// Бир нечта расм, кетма-кет (эски чақирувчилар: эълон яратиш/таҳрири, splash). Ярим йўлда узилса —
+  /// юкланганлари ўчирилади, чунки бу чақирувчилар URL'ларни фақат тўлиқ муваффақиятда олади. Қайта уринишда
+  /// юкланганини сақлайдиган формалар (Кўчмас мулк) [uploadImage] + [PhotoUploadQueue] ишлатади.
   Future<List<String>> uploadImages({
     required String ownerId,
     required List<XFile> images,
@@ -24,15 +29,7 @@ class AdsStorageService {
     final urls = <String>[];
     try {
       for (final file in images) {
-        final bytes = await _compress(file);
-        final name =
-            '${DateTime.now().millisecondsSinceEpoch}_${_uuid.v4().substring(0, 8)}.jpg';
-        final ref = _storage.ref().child('ads').child(ownerId).child(name);
-        await ref.putData(
-          bytes,
-          SettableMetadata(contentType: 'image/jpeg'),
-        );
-        urls.add(await ref.getDownloadURL());
+        urls.add(await uploadImage(ownerId: ownerId, image: file));
       }
     } catch (_) {
       // Ярим йўлда узилди (масалан 3-расмда тармоқ кетди) — аввалги
@@ -43,6 +40,26 @@ class AdsStorageService {
       rethrow;
     }
     return urls;
+  }
+
+  /// Битта расм: сиқиш → `ads/{ownerId}/` → URL. Файл номи ҳар сафар янги — узоқ кэш хавфсиз
+  /// (тезлик аудити 2026-12-15).
+  Future<String> uploadImage({
+    required String ownerId,
+    required XFile image,
+  }) async {
+    if (ownerId.isEmpty) {
+      throw ArgumentError('ownerId is required');
+    }
+    final bytes = await _compress(image);
+    final name =
+        '${DateTime.now().millisecondsSinceEpoch}_${_uuid.v4().substring(0, 8)}.jpg';
+    final ref = _storage.ref().child('ads').child(ownerId).child(name);
+    await ref.putData(
+      bytes,
+      SettableMetadata(contentType: 'image/jpeg', cacheControl: kImmutableMediaCacheControl),
+    );
+    return ref.getDownloadURL();
   }
 
   Future<void> deleteAdImages({

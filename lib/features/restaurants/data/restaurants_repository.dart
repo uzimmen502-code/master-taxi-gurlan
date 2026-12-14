@@ -11,6 +11,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/utils/idempotent_create.dart';
 import '../../../core/utils/merged_stream.dart';
 import '../../../models/order_model.dart';
 import '../../../utils/geo_hash.dart';
@@ -456,9 +457,16 @@ class RestaurantsRepository {
     return {'preorderable': true, 'preorderLeadDays': leadDays.clamp(0, 14)};
   }
 
+  /// Қайта уринишда такрорий таом яратилмасин (тезлик аудити 2026-12-15, C).
+  final IdempotentCreator _menuItemCreator = IdempotentCreator();
+
+  /// [id] — мавжуд таомни янгилаш. [id] `null` — янги таом: [newId] (форма очилганда ясалган,
+  /// [newFirestoreAutoId]) берилса шу ID билан + таймаут, қайта уринишда таом серверда бор бўлса иккинчи ёзув
+  /// юборилмайди; берилмаса — аввалгидек янги тасодифий ID.
   Future<String> upsertMenuItem(
     String restaurantId, {
     String? id,
+    String? newId,
     required String name,
     required int price,
     String description = '',
@@ -473,8 +481,8 @@ class RestaurantsRepository {
     int preorderLeadDays = 0,
   }) async {
     final col = _restaurants.doc(restaurantId).collection('menu_items');
-    final ref = id == null ? col.doc() : col.doc(id);
-    await ref.set({
+    final ref = id != null ? col.doc(id) : (newId != null && newId.isNotEmpty ? col.doc(newId) : col.doc());
+    final data = {
       'name': name,
       'price': price,
       'description': description,
@@ -495,7 +503,17 @@ class RestaurantsRepository {
       ...menuItemPreorderPatch(preorderable, preorderLeadDays, FieldValue.delete()),
       if (id == null) 'createdAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
-    }, SetOptions(merge: true));
+    };
+    if (id != null || newId == null || newId.isEmpty) {
+      await ref.set(data, SetOptions(merge: true));
+      return ref.id;
+    }
+    // Таомда эга майдони йўқ: ўқий олиш (rules — ресторан а'зоси) ва тасодифий ID — «ўзиники».
+    await _menuItemCreator.create(
+      id: newId,
+      write: () => ref.set(data, SetOptions(merge: true)),
+      check: () => checkOwnDoc(ref, isMine: (_) => true),
+    );
     return ref.id;
   }
 

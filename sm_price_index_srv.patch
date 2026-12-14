@@ -1,7 +1,7 @@
 From 569eaf04e8975fd5e0d93b976356dd7e318f9552 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Sun, 13 Dec 2026 23:14:21 +0000
-Subject: [PATCH 1/6] =?UTF-8?q?feat(sm):=20=C2=AB=D0=9D=D0=B0=D1=80=D1=85?=
+Subject: [PATCH 1/7] =?UTF-8?q?feat(sm):=20=C2=AB=D0=9D=D0=B0=D1=80=D1=85?=
  =?UTF-8?q?=20=D0=B2=D0=BE=D1=81=D0=B8=D1=82=D0=B0=D0=BB=D0=B0=D1=80=D0=B8?=
  =?UTF-8?q?=C2=BB=201-=D0=B1=D0=BE=D1=81=D2=9B=D0=B8=D1=87=20=D1=81=D0=B5?=
  =?UTF-8?q?=D1=80=D0=B2=D0=B5=D1=80=20=E2=80=94=20=D0=BA=D1=83=D0=BD=D0=BB?=
@@ -1051,7 +1051,7 @@ index 00000000..6cd7afbc
 From 3781cf30da4dc810196c7ab4983cf1454c162c9a Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Sun, 13 Dec 2026 23:24:40 +0000
-Subject: [PATCH 2/6] =?UTF-8?q?fix(sm-price-index):=20packQty=20=D1=84?=
+Subject: [PATCH 2/7] =?UTF-8?q?fix(sm-price-index):=20packQty=20=D1=84?=
  =?UTF-8?q?=D0=B0=D2=9B=D0=B0=D1=82=20=D1=81=D0=BE=D0=BD=20=E2=80=94=20?=
  =?UTF-8?q?=D0=B8=D0=BB=D0=BE=D0=B2=D0=B0=20=D0=B2=D0=B0=20=D1=81=D0=B5?=
  =?UTF-8?q?=D1=80=D0=B2=D0=B5=D1=80=20=D1=82=D0=B5=D0=BA=D1=88=D0=B8=D1=80?=
@@ -1121,7 +1121,7 @@ index f3100c3d..80f7af83 100644
 From f2297120c79282c32b8d80b2f411860465664c44 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 14 Dec 2026 01:03:33 +0000
-Subject: [PATCH 3/6] =?UTF-8?q?fix(sm-price-index):=20=D1=82=D0=B5=D0=BA?=
+Subject: [PATCH 3/7] =?UTF-8?q?fix(sm-price-index):=20=D1=82=D0=B5=D0=BA?=
  =?UTF-8?q?=D1=88=D0=B8=D1=80=D1=83=D0=B2=20=D1=82=D1=83=D0=B7=D0=B0=D1=82?=
  =?UTF-8?q?=D0=B8=D1=88=D0=BB=D0=B0=D1=80=D0=B8=20=E2=80=94=20=D0=B1=D1=83?=
  =?UTF-8?q?=D1=8E=D1=80=D1=82=D0=BC=D0=B0=20=D2=9B=D0=B8=D0=BB=D0=B8=D0=B1?=
@@ -1754,7 +1754,7 @@ index 80f7af83..6917c5f9 100644
 From f7dbb5e9c8d10fcede9c0dd53266d048ccd0fc3b Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 14 Dec 2026 02:21:45 +0000
-Subject: [PATCH 4/6] =?UTF-8?q?fix(sm-price-index):=20=D0=B8=D0=BA=D0=BA?=
+Subject: [PATCH 4/7] =?UTF-8?q?fix(sm-price-index):=20=D0=B8=D0=BA=D0=BA?=
  =?UTF-8?q?=D0=B8=D0=BD=D1=87=D0=B8=20=D1=82=D0=B5=D0=BA=D1=88=D0=B8=D1=80?=
  =?UTF-8?q?=D1=83=D0=B2=20=E2=80=94=20=D1=91=D0=BB=D2=93=D0=B8=D0=B7=20?=
  =?UTF-8?q?=D0=B1=D0=B5=D0=BB=D0=B3=D0=B8=D0=BB=D0=B8=20=D1=82=D0=B0=D0=BA?=
@@ -2254,7 +2254,7 @@ index 6917c5f9..5a9e4fba 100644
 From b37f5307c84a46a1b6c927a60b095b633379ca3e Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 14 Dec 2026 03:19:11 +0000
-Subject: [PATCH 5/6] =?UTF-8?q?fix(sm-price-index):=20=D1=83=D1=87=D0=B8?=
+Subject: [PATCH 5/7] =?UTF-8?q?fix(sm-price-index):=20=D1=83=D1=87=D0=B8?=
  =?UTF-8?q?=D0=BD=D1=87=D0=B8=20=D1=82=D0=B5=D0=BA=D1=88=D0=B8=D1=80=D1=83?=
  =?UTF-8?q?=D0=B2=20=E2=80=94=20=D0=B1=D0=B5=D0=BB=D0=B3=D0=B8=D0=BB=D0=B8?=
  =?UTF-8?q?=D0=BB=D0=B0=D1=80=20=D1=8F=D1=87=D0=B5=D0=B9=D0=BA=D0=B0=D1=81?=
@@ -2558,7 +2558,7 @@ index 5a9e4fba..b4e25ba2 100644
 From c18e66bba1423b8ed778d2445357ac3d643035b9 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 14 Dec 2026 04:16:38 +0000
-Subject: [PATCH 6/6] =?UTF-8?q?fix(sm-price-index):=20=D1=82=D1=9E=D1=80?=
+Subject: [PATCH 6/7] =?UTF-8?q?fix(sm-price-index):=20=D1=82=D1=9E=D1=80?=
  =?UTF-8?q?=D1=82=D0=B8=D0=BD=D1=87=D0=B8=20=D1=82=D0=B5=D0=BA=D1=88=D0=B8?=
  =?UTF-8?q?=D1=80=D1=83=D0=B2=20=E2=80=94=20=D0=B1=D0=B5=D0=BB=D0=B3=D0=B8?=
  =?UTF-8?q?=20=D1=91=D0=BF=D0=B8=D1=88=D0=BB=D0=B0=D1=80=20=D2=9B=D0=B0?=
@@ -2700,6 +2700,214 @@ index 18ce788b..d22ed06d 100644
 +      await X.runPriceIndex(db, admin, { nowMs: at(D3) + 3600000, log });
 +      assert.deepStrictEqual(await state(), want, `${k} та ёзишдан кейин узилди`);
 +    }
++  });
++
+   const ok = results.filter(Boolean).length;
+   console.log(`\n${ok} passed, ${results.length - ok} failed`);
+   process.exit(ok === results.length ? 0 : 1);
+-- 
+2.43.0
+
+
+From 89975e9c1584dbe670d318194977391237479026 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 14 Dec 2026 04:47:14 +0000
+Subject: [PATCH 7/7] =?UTF-8?q?fix(sm-price-index):=20=D0=B1=D0=B5=D1=88?=
+ =?UTF-8?q?=D0=B8=D0=BD=D1=87=D0=B8=20=D1=82=D0=B5=D0=BA=D1=88=D0=B8=D1=80?=
+ =?UTF-8?q?=D1=83=D0=B2=20=E2=80=94=20=D0=B1=D0=B5=D0=BB=D0=B3=D0=B8=D0=BB?=
+ =?UTF-8?q?=D0=B0=D1=80=20=D0=B1=D1=9E=D0=BB=D0=B8=D0=BC=D0=B8=20=D1=8F?=
+ =?UTF-8?q?=D0=BD=D0=B3=D0=B8=20=D0=BF=D0=B0=D1=87=D0=BA=D0=B0=D0=B4=D0=B0?=
+ =?UTF-8?q?=D0=BD=20(SRV-HELD-4),=20400=20=D0=B4=D0=B0=D0=BD=20=D0=BA?=
+ =?UTF-8?q?=D1=9E=D0=BF=20=D0=B1=D1=9E=D0=BB=D1=81=D0=B0=20=D0=BE=D0=B3?=
+ =?UTF-8?q?=D0=BE=D2=B3=D0=BB=D0=B0=D0=BD=D1=82=D0=B8=D1=80=D0=B8=D1=88?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Бир ишда 400 дан ортиқ ёзиш бўлса, пачка чегараси белги ёзишлари орасига тушиши мумкин эди (масалан, индекс
+ёзишлари + янги белги a — 1-пачка, b нинг янги асоси — 2-пачка). 2-пачка узилса «янги белги + эски асос» аралаш
+ҳолати қоларди ва маълумот ўзгаргач ячейка доимий ушланарди (тўлиқ иш ҳам, иш бўлмаганда ҳам — қатор бор эди).
+Энди белгилар бўлими (ёпиш + қайта ёзиш) янги пачкадан: ≤ 400 бўлса белги ҳолати атомар ўзгаради, узилса — кеча
+ўтказиб юборилгандек. 400 дан кўп бўлса — лог SM_PRICE_INDEX_FLAGS_OVER_BATCH (атомарлик йўқ, ёпишлар олдинлиги қолади).
+
+Тестлар: эмулятор F20 (198 бўш вилоят, 401 ёзиш, 2-пачка узилади, эртасига нарх кўтарилади — b@2000 қатори; эски
+кодда қатор йўқ эди), F21 (401 белги — огоҳлантириш, ҳаммаси сақланади; айнан 400 — битта пачка, огоҳлантириш йўқ).
+CF 21/21, соф 32/32, rules 6/6, function_caps 14/14, supermarket_pure 27/27, sm_farmer_direct_pure 38/38,
+sm_farmer_direct_cf 16/16; 4 мутациянинг 4 таси ушланди. INDEX_RULES ўзгармади (4).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01V2URzZiS8axF3zWvHrNqZR
+---
+ functions/sm_price_index.js              |  27 ++++--
+ functions/test/sm_price_index_cf.test.js | 107 +++++++++++++++++++++++
+ 2 files changed, 126 insertions(+), 8 deletions(-)
+
+diff --git a/functions/sm_price_index.js b/functions/sm_price_index.js
+index 1e9aaf17..d3b12d40 100644
+--- a/functions/sm_price_index.js
++++ b/functions/sm_price_index.js
+@@ -346,7 +346,8 @@ function withHistory(rows, prevRows, prev7Rows) {
+ const dayRowOf = (x) => ({ g: x.g, v: x.v, u: x.u, p: x.p, n: x.n });
+ 
+ /**
+- * Битта ҳисоб (жадвал ва CF тести шуни чақиради). Қайтаради статистика. Ёзишлар ≤ WRITE_CHUNK пачкаларда.
++ * Битта ҳисоб (жадвал ва CF тести шуни чақиради). Қайтаради статистика. Ёзишлар ≤ WRITE_CHUNK пачкаларда; белгилар
++ * бўлими (ёпиш ва қайта ёзиш) — янги пачкадан.
+  */
+ async function runPriceIndex(db, admin, { nowMs = Date.now(), log = () => {} } = {}) {
+   const t0 = Date.now();
+@@ -429,6 +430,10 @@ async function runPriceIndex(db, admin, { nowMs = Date.now(), log = () => {} } =
+   // уринмайди) кейинги иш шу натижага келади. Баҳоланган ячейкада нормал таклиф доим бор (энг қиммати шубҳали бўлмайди):
+   // унинг белгиси ёпилгач, у ячейкани ишончли қилади, ячейка эса жорий медиана билан худди шундай баҳоланади. Аксинча
+   // тартибда янги асос ёзилиб, ёпишлар қолиб кетса, белгилилар ячейкаси абадий ушланарди.
++  // Белгилар бўлими янги пачкадан бошланади (SRV-HELD-4): ≤ WRITE_CHUNK бўлса белги ҳолати бир пачкада, атомар ўзгаради —
++  // узилса ҳам «янги белги + эски асос» аралаш ҳолати қолмайди (кейинги иш учун бу кеча ўтказиб юборилгандек). Ундан кўп
++  // бўлса (жуда кўп шубҳали нарх) — огоҳлантириш: атомарлик йўқ, фақат ёпишлар олдинлиги.
++  const flagStart = writes.length;
+   const flagged = new Set(built.flags.map((f) => f.productId));
+   const present = new Set(prodSnap.docs.filter((s) => s.get('smDeleted') !== true).map((s) => s.id));
+   let cleared = 0;
+@@ -449,14 +454,20 @@ async function runPriceIndex(db, admin, { nowMs = Date.now(), log = () => {} } =
+     writes.push({ ref: flagRefs[i], data, merge: true });
+   });
+ 
+-  for (let i = 0; i < writes.length; i += WRITE_CHUNK) {
+-    const batch = db.batch();
+-    for (const w of writes.slice(i, i + WRITE_CHUNK)) {
+-      if (w.del) batch.delete(w.ref);
+-      else if (w.merge) batch.set(w.ref, w.data, { merge: true });
+-      else batch.set(w.ref, w.data);
++  const flagWrites = writes.length - flagStart;
++  if (flagWrites > WRITE_CHUNK) {
++    log({ action: 'flags', result: 'over_one_batch', errorCode: 'SM_PRICE_INDEX_FLAGS_OVER_BATCH', writes: flagWrites, limit: WRITE_CHUNK });
++  }
++  for (const [from, to] of [[0, flagStart], [flagStart, writes.length]]) {
++    for (let i = from; i < to; i += WRITE_CHUNK) {
++      const batch = db.batch();
++      for (const w of writes.slice(i, Math.min(i + WRITE_CHUNK, to))) {
++        if (w.del) batch.delete(w.ref);
++        else if (w.merge) batch.set(w.ref, w.data, { merge: true });
++        else batch.set(w.ref, w.data);
++      }
++      await batch.commit();
+     }
+-    await batch.commit();
+   }
+   return { day, rule, catalogDocs: prodSnap.size, ...built.stats, regions: regionIds.length, groups: Object.keys(built.groups).length,
+     flags: built.flags.length, cleared, writes: writes.length, durationMs: Date.now() - t0 };
+diff --git a/functions/test/sm_price_index_cf.test.js b/functions/test/sm_price_index_cf.test.js
+index d22ed06d..15451224 100644
+--- a/functions/test/sm_price_index_cf.test.js
++++ b/functions/test/sm_price_index_cf.test.js
+@@ -454,6 +454,113 @@ async function main() {
+     }
+   });
+ 
++  // Ҳақиқий (атомар) пачкалар; n-пачка сақланмайди. Ҳар пачкада белги/бошқа ёзишлар сони ёзиб борилади.
++  const failCommit = (n, batches = []) => {
++    let commits = 0;
++    return new Proxy(db, {
++      get(target, prop) {
++        if (prop !== 'batch') {
++          const v = Reflect.get(target, prop, target);
++          return typeof v === 'function' ? v.bind(target) : v;
++        }
++        return () => {
++          const real = target.batch();
++          const kinds = { flags: 0, other: 0 };
++          const note = (ref) => { kinds[ref.path.startsWith(`${X.FLAGS}/`) ? 'flags' : 'other'] += 1; };
++          const b = {
++            set: (ref, ...a) => { note(ref); real.set(ref, ...a); return b; },
++            delete: (ref) => { note(ref); real.delete(ref); return b; },
++            commit: async () => {
++              commits += 1;
++              batches.push(kinds);
++              if (commits === n) throw new Error('INJECTED_BATCH_FAIL');
++              return real.commit();
++            },
++          };
++          return b;
++        };
++      },
++    });
++  };
++
++  await check('F20 белгилар бўлими янги пачкадан: пачка чегараси белгилар орасига тушмайди — узилса ҳам «янги белги + эски асос» аралаш ҳолати қолмайди (SRV-HELD-4)', async () => {
++    // Регрессия (SRV-HELD-4, 2026-12-14): c18e66bb да 400 тадан ортиқ ёзишда 1-пачка индекс ёзишлари + a нинг янги
++    // белгиси, 2-пачка b нинг янги асоси эди. 2-пачка узилса: a (асос 6000) ва b (эски асос 20000) — эртасига b нархи
++    // кўтарилса ҳам ячейка доимий ушланарди (тўлиқ иш ҳам, иш бўлмаганда ҳам — b@2000 қатори).
++    await fresh({ b: { price: 1000 }, c1: { price: 10000 }, c2: { price: 10000 }, c3: { price: 10000 } });
++    await X.runPriceIndex(db, admin, { nowMs: at(D1), log });
++    assert.deepStrictEqual([(await get('sm_price_flags/b')).medianX2], [20000]);
++    // Бўш вилоят ҳужжатлари: ҳар бири 2 ёзиш (индекс + кун) — 2-кун ёзишлари 400 дан ошади.
++    const pad = db.batch();
++    for (let i = 0; i < 198; i += 1) pad.set(db.doc(`sm_price_index/pad${String(i).padStart(3, '0')}`), { regionId: 'pad', rows: [] });
++    await pad.commit();
++    const upd = (ids, x) => Promise.all(ids.map((id) => db.doc(`platform_products/${id}`).update(x)));
++    await upd(['c1', 'c2', 'c3'], { smStatus: 'out_of_stock' });
++    await Promise.all(['m1', 'm2', 'm3'].map((id) => db.doc(`platform_products/${id}`).set(OFFER({ price: 3000 }))));
++    await db.doc('platform_products/a').set(OFFER({ price: 500 }));
++    const batches = [];
++    await assert.rejects(X.runPriceIndex(failCommit(2, batches), admin, { nowMs: at(D2), log }), /INJECTED_BATCH_FAIL/);
++    const afterCut = [await get('sm_price_flags/a'), (await get('sm_price_flags/b')).medianX2];
++    await upd(['m1', 'm2', 'm3'], { smStatus: 'out_of_stock' });
++    await upd(['b'], { price: 2000 });
++    await X.runPriceIndex(db, admin, { nowMs: at(D3), log });
++    assert.deepStrictEqual((await get('sm_price_index/xorazm')).rows.map((r) => [r.g, r.p, r.n, r.id]), [['rice', 2000, 1, 'b']]);
++    const fb = await get('sm_price_flags/b');
++    assert.deepStrictEqual([fb.active, fb.clearReason], [false, 'normal']);
++    const fa = await get('sm_price_flags/a');
++    assert.deepStrictEqual([fa.active, fa.medianX2], [true, 2500]);
++    // Сабаби: 2-кун белгилари алоҳида пачкада — умуман сақланмаган, ўтказиб юборилган кечадагидек (a белгисиз,
++    // b эски асос); индекс пачкасида белги йўқ.
++    assert.deepStrictEqual(afterCut, [null, 20000]);
++    assert.ok(batches.length === 2 && batches[0].other > 2, JSON.stringify(batches));
++    for (const k of batches) assert.ok(k.flags === 0 || k.other === 0, `пачкада белги ва бошқа ёзишлар аралаш: ${JSON.stringify(batches)}`);
++  });
++
++  const clearFlags = async () => {
++    const snap = await db.collection(X.FLAGS).get();
++    for (let i = 0; i < snap.docs.length; i += 400) {
++      const b = db.batch();
++      for (const s of snap.docs.slice(i, i + 400)) b.delete(s.ref);
++      await b.commit();
++    }
++  };
++
++  await check('F21 белги ёзишлари бир пачкадан кўп (401) — огоҳлантириш, ҳаммаси сақланади', async () => {
++    // 401 шубҳали (100) ва 402 нормал (10000) таклиф — белги бўлими бир пачкага сиғмайди: атомарлик кафолати йўқ кеча
++    // логда кўринсин (24-банд); ёзишлар барибир тўлиқ.
++    await clearEmulator();
++    await db.doc('taxonomy/supermarket').set(TAX);
++    const ids = [];
++    for (let i = 0; i < 803; i += 1) ids.push(i);
++    for (let i = 0; i < ids.length; i += 400) {
++      const b = db.batch();
++      for (const j of ids.slice(i, i + 400)) {
++        b.set(db.doc(`platform_products/q${String(j).padStart(4, '0')}`), OFFER({ price: j < 401 ? 100 : 10000 }));
++      }
++      await b.commit();
++    }
++    logs.length = 0;
++    const out = await X.runPriceIndex(db, admin, { nowMs: at(D1), log });
++    assert.strictEqual(out.flags, 401);
++    const w = logs.filter((l) => l.errorCode === 'SM_PRICE_INDEX_FLAGS_OVER_BATCH');
++    assert.deepStrictEqual(w.map((l) => [l.writes, l.limit]), [[401, 400]]);
++    const active = await db.collection(X.FLAGS).where('active', '==', true).get();
++    assert.strictEqual(active.size, 401);
++    // Чегара: айнан 400 белги ёзиши — битта пачка (атомар), огоҳлантириш йўқ.
++    await db.doc('platform_products/q0400').delete();
++    await clearFlags();
++    logs.length = 0;
++    const batches = [];
++    const out400 = await X.runPriceIndex(failCommit(-1, batches), admin, { nowMs: at(D1), log });
++    assert.strictEqual(out400.flags, 400);
++    assert.deepStrictEqual(logs.filter((l) => l.errorCode === 'SM_PRICE_INDEX_FLAGS_OVER_BATCH'), []);
++    assert.deepStrictEqual(batches, [{ flags: 0, other: 3 }, { flags: 400, other: 0 }]);
++    logs.length = 0;
++    await fresh({ t1: { price: 100 }, t2: { price: 10000 }, t3: { price: 10000 } });
++    await X.runPriceIndex(db, admin, { nowMs: at(D1), log });
++    assert.deepStrictEqual(logs.filter((l) => l.errorCode === 'SM_PRICE_INDEX_FLAGS_OVER_BATCH'), [], 'оддий кечада огоҳлантириш йўқ');
 +  });
 +
    const ok = results.filter(Boolean).length;

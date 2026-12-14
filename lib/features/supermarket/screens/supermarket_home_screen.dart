@@ -193,7 +193,7 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
   /// Кутишдан кейин сўров эскирган бўлиши мумкин (review bubble-wait-stale-push / bubble-wait-push-after-close): бу орада
   /// пуфакчадан янги сўров келди — фақат охиргиси; фойдаланувчи бошқа экранга ўтди (сават, чат) ёки Супермаркетни
   /// ёпди — ҳеч нарса очилмайди, хабар ҳам йўқ (унинг устига кутилмаган экран чиқмасин; ёпилган экран контроллери билан
-  /// гуруҳ очилмасин).
+  /// гуруҳ очилмасин). Лог SM_BUBBLE_GROUP_SKIPPED: superseded / closing / not_current.
   Future<void> _openGroupFromBubble(String id) async {
     if (!mounted) return;
     final req = ++_bubbleReq;
@@ -208,9 +208,13 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
         await _c.load();
       }
       if (!mounted) return;
+      // Ёпилиш — сўров қаердан келганидан қатъи назар (устидаги экрандан келган бўлса ҳам; review
+      // bubble-path-closing-when-not-current).
       final stale = req != _bubbleReq
           ? 'superseded'
-          : (wasCurrent && !(ModalRoute.isCurrentOf(_routeContext) ?? false) ? 'not_current' : null);
+          : ModalRoute.isActiveOf(_routeContext) == false
+              ? 'closing'
+              : (wasCurrent && !(ModalRoute.isCurrentOf(_routeContext) ?? false) ? 'not_current' : null);
       if (stale != null) {
         debugPrint('[Supermarket] SM_BUBBLE_GROUP_SKIPPED group=$id reason=$stale');
         return;

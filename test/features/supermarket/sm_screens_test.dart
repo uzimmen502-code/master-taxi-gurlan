@@ -284,6 +284,31 @@ void main() {
       return (c, api);
     }
 
+    // Review bubble-path-closing-when-not-current (бешинчи текширув): сўров Супермаркет устидаги экрандан келган бўлса
+    // (масалан, «Бозорлар» нарх воситаси Супермаркет очувчисини чақиради) ва кутиш пайтида Супермаркет ёпилса — гуруҳ
+    // илова бош саҳифаси устига, ёпилган экран контроллери билан очиларди.
+    testWidgets('бош саҳифа: сўров устидаги экрандан келиб, кутиш пайтида Супермаркет ёпилса — гуруҳ очилмайди',
+        (t) async {
+      final (_, api) = await loadingHome(t, pushed: true);
+      final open = smScope(t).openSubject!;
+      final nav = t.state<NavigatorState>(find.byType(Navigator));
+      unawaited(nav.push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('market_screen')))));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 400));
+      unawaited(open('potato')); // Супермаркет юқорида эмас — wasCurrent false
+      await t.pump();
+      nav.pop(); // «Бозорлар»
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 400));
+      nav.pop(); // Супермаркет
+      await t.pump(const Duration(milliseconds: 50)); // ёпилиш анимацияси давом этяпти — экран ҳали mounted
+      api.gate.complete();
+      await t.pumpAndSettle();
+      expect(find.text('app_home'), findsOneWidget);
+      expect(find.byType(SupermarketHomeScreen, skipOffstage: false), findsNothing);
+      expect(groupStack(t), isEmpty);
+    });
+
     testWidgets('бошланғич гуруҳ: каталог юклангач бир марта, ўша контроллер билан очилади', (t) async {
       final (c, api) = await initialHome(t, groupId: 'potato');
       expect(groupStack(t), isEmpty);
@@ -338,6 +363,19 @@ void main() {
       expect(find.text('app_home'), findsOneWidget);
       expect(find.byType(SupermarketHomeScreen, skipOffstage: false), findsNothing);
       expect(groupStack(t), isEmpty);
+    });
+
+    testWidgets('бошланғич ҳафталик рўйхат: юклаш пайтида Супермаркет ёпилса — саватча илова бош саҳифаси устига очилмайди',
+        (t) async {
+      // Эслатма ва янгиликлар йўли айнан шу (review weekly-list-closing-untested): фақат гуруҳ учун текширилса, рўйхат
+      // учун ёпилиш шарти тушиб қолса ҳам тестлар ўтарди.
+      final (_, api) = await initialHome(t, listId: 'L1');
+      t.state<NavigatorState>(find.byType(Navigator)).pop();
+      await t.pump(const Duration(milliseconds: 50));
+      api.gate.complete();
+      await t.pumpAndSettle();
+      expect(find.text('app_home'), findsOneWidget);
+      expect(find.byType(SmBasketScreen, skipOffstage: false), findsNothing);
     });
 
     testWidgets('бош саҳифа: каталог 30 с дан узоқ юкланса — кутиш тугайди: «йўқ» дейилмайди, кейин ўзича очилмайди',

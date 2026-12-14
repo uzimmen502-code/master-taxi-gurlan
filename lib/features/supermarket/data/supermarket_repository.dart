@@ -354,37 +354,91 @@ Future<SmTaxonomy> smTaxonomyCachedOrLoad([SupermarketApi? api]) {
 
 /// Саватни қурилмада сақлаш (илова қайта очилганда ҳам), фойдаланувчи телефони бўйича ажратилган
 /// (мавжуд `PlatformCartStore` қолипи).
+///
+/// Ягона манба (2026-12-14; 7, 22-банд): Супермаркет устига иккинчи Супермаркет очилиши мумкин (push, «Янгиликлар»,
+/// байрам эслатмаси — ҳар бири ўз [SupermarketController]и ва ўз [SmCartStore] нусхаси билан). Аввал ҳар контроллер
+/// саватнинг ўз нусхасини БУТУНЛАЙ қайта ёзарди — эски нусха иккинчисида қўшилган маҳсулотни ўчирарди, бошқасида
+/// буюртма қилинган (тозаланган) қаторларни эса қайта тикларди (lost update). Энди манба — шу ёзувнинг ўзи
+/// (SharedPreferences кеши: хотирада, илова бўйича битта; диск — орқа фонда): ўзгариш фақат [update] орқали
+/// (жорий ёзув → ўзгариш → ёзув, орада `await` йўқ — UI изолятида атомар), [revision] очиқ контроллерларга билдиради,
+/// улар нусхасини [peek] билан янгилайди. Алоҳида хотира кеши йўқ: чиқишда `prefs.clear()` ва тестдаги
+/// `setMockInitialValues` уни аввалгидек тозалайди.
 class SmCartStore {
   static const _prefix = 'sm_cart_v1_';
+
+  /// [update] саватни ўзгартирганда ошади — очиқ контроллерлар [peek] билан қайта ўқийди (`GeoContext.revision` қолипи).
+  static final ValueNotifier<int> revision = ValueNotifier(0);
+
+  /// [load]/[save] олган SharedPreferences (кеши ҳамма нусха учун битта) — [peek]/[update] шу орқали синхрон.
+  SharedPreferences? _prefs;
 
   String keyFor(String phone) {
     final d = phoneDigits(phone);
     return '$_prefix${d.isEmpty ? 'guest' : d}';
   }
 
-  Future<String> _key(SharedPreferences prefs) async => keyFor(prefs.getString('user_phone') ?? '');
+  String _keyOf(SharedPreferences prefs) => keyFor(prefs.getString('user_phone') ?? '');
+
+  SmCart _read(SharedPreferences prefs) {
+    final raw = prefs.getString(_keyOf(prefs));
+    if (raw == null || raw.isEmpty) return SmCart.empty;
+    return SmCart.fromJson(jsonDecode(raw));
+  }
+
+  /// Кеш — шу заҳоти (биринчи `await`дан олдин, синхрон), диск — орқа фонда.
+  Future<void> _write(SharedPreferences prefs, SmCart cart) async {
+    try {
+      final key = _keyOf(prefs);
+      if (cart.isEmpty) {
+        await prefs.remove(key);
+      } else {
+        await prefs.setString(key, jsonEncode(cart.toJson()));
+      }
+    } catch (e) {
+      debugPrint('[SmCartStore] save: $e');
+    }
+  }
 
   Future<SmCart> load() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(await _key(prefs));
-      if (raw == null || raw.isEmpty) return SmCart.empty;
-      return SmCart.fromJson(jsonDecode(raw));
+      final prefs = _prefs = await SharedPreferences.getInstance();
+      return _read(prefs);
     } catch (e) {
       debugPrint('[SmCartStore] load: $e');
       return SmCart.empty;
     }
   }
 
+  /// Жорий сават ягона манбадан (синхрон); [load]гача — `null`. Бузилган ёзув — бўш ([load] каби).
+  SmCart? peek() {
+    final prefs = _prefs;
+    if (prefs == null) return null;
+    try {
+      return _read(prefs);
+    } catch (e) {
+      debugPrint('[SmCartStore] peek: $e');
+      return SmCart.empty;
+    }
+  }
+
+  /// Атомар ўзгартириш: жорий сават (бошқа экран ўзгартирган бўлса ҳам — энг охиргиси) → [change] → ёзув → [revision].
+  /// Ўзгармаса — ёзилмайди. [load]гача — `null`: чақирувчи аввалги йўлда (ўз нусхаси ва [save]).
+  SmCart? update(SmCart Function(SmCart current) change) {
+    final prefs = _prefs;
+    if (prefs == null) return null;
+    final current = peek() ?? SmCart.empty;
+    final next = change(current);
+    if (identical(next, current)) return current;
+    unawaited(_write(prefs, next));
+    revision.value++;
+    return next;
+  }
+
+  /// Бутун саватни ёзиш (контроллер буни фақат [load]гача ишлатади, кейин — [update]). Ёзилгач [revision].
   Future<void> save(SmCart cart) async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final key = await _key(prefs);
-      if (cart.isEmpty) {
-        await prefs.remove(key);
-      } else {
-        await prefs.setString(key, jsonEncode(cart.toJson()));
-      }
+      await _write(await SharedPreferences.getInstance(), cart);
+      revision.value++;
     } catch (e) {
       debugPrint('[SmCartStore] save: $e');
     }

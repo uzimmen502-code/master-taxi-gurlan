@@ -170,6 +170,54 @@ void main() {
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getKeys().where((k) => k.startsWith('sm_cart_v1_')), isEmpty);
     });
+
+    // Ягона манба (2026-12-14): устма-уст очилган Супермаркетлар — ҳар бирининг ўз [SmCartStore] нусхаси, ёзув битта.
+    group('update / peek (ягона манба)', () {
+      List<String> lines(SmCart? c) => [for (final l in c!.lines) '${l.productId}:${l.qtyMilli}'];
+
+      test('икки нусха: ҳар ўзгариш энг охирги ёзувга қўлланади, ҳар бирида revision ошади', () async {
+        SharedPreferences.setMockInitialValues({'user_phone': '+998901234567'});
+        final s1 = SmCartStore(), s2 = SmCartStore();
+        await s1.load();
+        await s2.load();
+        final rev = SmCartStore.revision.value;
+        s1.update((c) => c.add('a', 1000));
+        expect(lines(s2.peek()), ['a:1000'], reason: 'иккинчи нусха дарров кўради (await йўқ)');
+        s2.update((c) => c.add('b', 500));
+        s1.update((c) => c.setQty('a', 2000));
+        expect(lines(s1.peek()), ['a:2000', 'b:500']);
+        expect(SmCartStore.revision.value, rev + 3);
+        await pumpEventQueue();
+        expect(lines(await SmCartStore().load()), ['a:2000', 'b:500'], reason: 'дискда ҳам (янги нусха)');
+      });
+
+      test('load\'гача — null (ёзилмайди, revision ўзгармайди); ўзгармаган сават — ёзилмайди', () async {
+        SharedPreferences.setMockInitialValues({'user_phone': '+998901234567'});
+        final s = SmCartStore();
+        final rev = SmCartStore.revision.value;
+        expect(s.peek(), isNull);
+        expect(s.update((c) => c.add('a', 1000)), isNull);
+        expect((await SmCartStore().load()).isEmpty, isTrue);
+        await s.load();
+        expect(s.update((c) => c.add('a', 0)), same(SmCart.empty), reason: 'миқдор 0 — ўзгариш йўқ');
+        expect(SmCartStore.revision.value, rev);
+      });
+
+      test('чегара: аккаунт алмашса — ҳар телефоннинг ўз ёзуви; бузилган ёзув — бўш (load каби) ва устидан ёзилади',
+          () async {
+        SharedPreferences.setMockInitialValues({'user_phone': '+998901234567', 'sm_cart_v1_998911112233': '{бузуқ'});
+        final s = SmCartStore();
+        await s.load();
+        s.update((c) => c.add('a', 1000));
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('user_phone', '+998911112233');
+        expect(s.peek()!.isEmpty, isTrue, reason: 'бошқа аккаунт — олдинги аккаунт сават кўринмайди');
+        s.update((c) => c.add('b', 1000));
+        expect(lines(s.peek()), ['b:1000']);
+        await prefs.setString('user_phone', '+998901234567');
+        expect(lines(s.peek()), ['a:1000'], reason: 'биринчи аккаунт ёзуви тегилмади');
+      });
+    });
   });
 
   group('access / payload / errors', () {

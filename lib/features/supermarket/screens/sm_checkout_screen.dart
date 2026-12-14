@@ -154,6 +154,9 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
   @override
   void initState() {
     super.initState();
+    // Сават ягона манба (2026-12-14): устма-уст очилган бошқа Супермаркет (push) саватни ўзгартирса — рўйхат ва жами
+    // шу заҳоти янгиланади (кўрсатилгани = юбориладиган сават). Киритилган манзил/телефон жойида қолади.
+    _c.addListener(_onCartChanged);
     if (_holiday) _pickDefaultDate();
     _prefillPhone();
     _loadAddresses();
@@ -321,8 +324,22 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
     } catch (_) {}
   }
 
+  void _onCartChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void didUpdateWidget(SmCheckoutScreen old) {
+    super.didUpdateWidget(old);
+    if (!identical(old.controller, widget.controller)) {
+      old.controller.removeListener(_onCartChanged);
+      widget.controller.addListener(_onCartChanged);
+    }
+  }
+
   @override
   void dispose() {
+    _c.removeListener(_onCartChanged);
     _balanceSub?.cancel();
     _incentiveSub?.cancel();
     for (final t in [_mahalla, _street, _house, _landmark, _phone, _giftName, _giftPhone, _giftMsg]) {

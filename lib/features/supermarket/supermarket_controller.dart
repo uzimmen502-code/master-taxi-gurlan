@@ -44,7 +44,10 @@ String smBuyerRegionOf(SmAccess? access) {
 class SupermarketController extends ChangeNotifier {
   SupermarketController({SupermarketApi? api, SmCartStore? cartStore})
       : api = api ?? FirebaseSupermarketApi.shared,
-        _store = cartStore ?? SmCartStore();
+        _store = cartStore ?? SmCartStore() {
+    // Устма-уст очилган бошқа Супермаркет экрани (ўз контроллери) саватни ўзгартирса — шу нусха ҳам (2026-12-14).
+    SmCartStore.revision.addListener(_onSharedCartChanged);
+  }
 
   final SupermarketApi api;
   final SmCartStore _store;
@@ -100,7 +103,9 @@ class SupermarketController extends ChangeNotifier {
       final accessF = SupermarketAccessCache.get(api, force: forceAccess);
       final c = hit ?? await SmCatalogCache.get(api, force: forceAccess);
       if (hit == null) _warmCatalogImages(c.data.taxonomy);
-      cart = await cartF;
+      final stored = await cartF;
+      // Юклаш (тармоқ) давомида бошқа экран саватни ўзгартирган бўлиши мумкин — энг охиргиси (ягона манба).
+      cart = _store.peek() ?? stored;
       if (staleAccess != null) {
         access = staleAccess;
         accessLater = accessF;
@@ -179,6 +184,7 @@ class SupermarketController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    SmCartStore.revision.removeListener(_onSharedCartChanged);
     super.dispose();
   }
 
@@ -371,11 +377,38 @@ class SupermarketController extends ChangeNotifier {
     return SmCartTotals(goodsTotal: goods, weighedTotal: weighed, weighedHold: hold, feeEstimate: fee, unavailableIds: bad);
   }
 
-  void _setCart(SmCart next) {
+  /// Сават ўзгариши — ягона манба орқали (2026-12-14; 7, 22-банд). Аввал бу ерда шу контроллер нусхаси БУТУНЛАЙ
+  /// ёзиларди: устма-уст очилган иккинчи Супермаркет (ўз контроллери) қўшган маҳсулот ўчарди, у ерда буюртма қилинган
+  /// қаторлар эса қайта тикланарди. Энди [change] энг охирги ёзувга қўлланади ([SmCartStore.update], орада `await`
+  /// йўқ), бошқа очиқ контроллерлар [SmCartStore.revision] орқали янгиланади. Омбор ҳали юкланмаган ([load]гача;
+  /// тестда [setCatalogForTest]) — аввалгидек шу нусхадан ва [SmCartStore.save].
+  void _setCart(SmCart Function(SmCart current) change) {
+    SmCart? shared;
+    _writing = true;
+    try {
+      shared = _store.update(change);
+    } finally {
+      _writing = false;
+    }
+    final next = shared ?? change(cart);
+    _showCart(next);
+    if (shared == null) unawaited(_store.save(next));
+  }
+
+  /// [_setCart] ўз ёзувини ўзи кўрсатади — [SmCartStore.revision] хабари шу контроллерда иккинчи марта чизмасин.
+  bool _writing = false;
+
+  /// Саватни бошқа контроллер ўзгартирди — нусха манбадан. Омбор ҳали юкланмаган — ҳеч нарса ([load] охиргисини олади).
+  void _onSharedCartChanged() {
+    if (_disposed || _writing) return;
+    final next = _store.peek();
+    if (next != null) _showCart(next);
+  }
+
+  void _showCart(SmCart next) {
     cart = next;
     if (next.isEmpty) _cartOrigin = smOriginCatalog;
-    notifyListeners();
-    _store.save(next);
+    _notify();
   }
 
   /// Буюртма манбаи (аналитика, `placeSupermarketOrder.origin`): 'catalog' | 'quick' | 'weekly' | 'reorder'.
@@ -391,38 +424,45 @@ class SupermarketController extends ChangeNotifier {
 
   void addToCart(String productId, int qtyMilli, {String origin = smOriginCatalog}) {
     _noteOrigin(origin);
-    _setCart(cart.add(productId, qtyMilli));
+    _setCart((c) => c.add(productId, qtyMilli));
   }
 
-  void setQty(String productId, int qtyMilli) => _setCart(cart.setQty(productId, qtyMilli));
-  void removeLine(String productId) => _setCart(cart.remove(productId));
-  void replaceOffer(String oldId, String newId, int qtyMilli) => _setCart(cart.replaceOffer(oldId, newId, qtyMilli));
-  void clearCart() => _setCart(SmCart.empty);
+  void setQty(String productId, int qtyMilli) => _setCart((c) => c.setQty(productId, qtyMilli));
+  void removeLine(String productId) => _setCart((c) => c.remove(productId));
+  void replaceOffer(String oldId, String newId, int qtyMilli) => _setCart((c) => c.replaceOffer(oldId, newId, qtyMilli));
+  void clearCart() => _setCart((_) => SmCart.empty);
 
   /// Бир неча қаторни БИТТА ёзувда саватга қўшиш (ҳафталик сават / қайта буюртма). ФАҚАТ сават —
   /// буюртма бермайди, сервер чақирилмайди.
   void addLines(Iterable<SmCartLine> lines, {String origin = smOriginCatalog}) {
-    var next = cart;
-    for (final l in lines) {
-      next = next.add(l.productId, l.qtyMilli);
-    }
-    if (!identical(next, cart)) {
-      _noteOrigin(origin);
-      _setCart(next);
-    }
+    final list = lines.toList(growable: false);
+    _setLines((c) {
+      var next = c;
+      for (final l in list) {
+        next = next.add(l.productId, l.qtyMilli);
+      }
+      return next;
+    }, origin);
   }
 
   /// Саватчадан расмийлаштириш (эга 2026-11-28): ҳар таклиф миқдори саватчадагига ТЕНГ қилиб қўйилади
   /// (қўшилмайди) — «Расмийлаштириш» қайта босилса ҳам икки баробар бўлмайди. Бошқа сават қаторлари қолади.
   void putLines(Iterable<SmCartLine> lines, {String origin = smOriginCatalog}) {
-    var next = cart;
-    for (final l in lines) {
-      next = next.qtyOf(l.productId) > 0 ? next.setQty(l.productId, l.qtyMilli) : next.add(l.productId, l.qtyMilli);
-    }
-    if (!identical(next, cart)) {
-      _noteOrigin(origin);
-      _setCart(next);
-    }
+    final list = lines.toList(growable: false);
+    _setLines((c) {
+      var next = c;
+      for (final l in list) {
+        next = next.qtyOf(l.productId) > 0 ? next.setQty(l.productId, l.qtyMilli) : next.add(l.productId, l.qtyMilli);
+      }
+      return next;
+    }, origin);
+  }
+
+  /// Ҳеч нарса ўзгармаса — ёзилмайди ва манба белгиланмайди (аввалги қоида); ўзгарса — битта ёзув ([_setCart]).
+  void _setLines(SmCart Function(SmCart current) apply, String origin) {
+    if (identical(apply(cart), cart)) return;
+    _noteOrigin(origin);
+    _setCart(apply);
   }
 
   /// «Тезкор харид»: гуруҳ → охирги танланган таклиф (шу сессияда, қурилмага ёзилмайди).

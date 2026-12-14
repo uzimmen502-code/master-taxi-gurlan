@@ -16,18 +16,28 @@ import 'ava_robot.dart';
 /// Пуфакча ўлчами (эга 2026-12-14, пуфакча v2: 48 × 1,5 = 72 px ҲАММА экранда; ҳит-майдон ҳам камида 72).
 const kAvaBubbleSize = 72.0;
 
-/// Сакраш (эга 2026-12-14: ≈10–14 px юқорига ва пастга + тик ўқ атрофида БИТТА тўлиқ айланиш, жами ≈0,6–0,8 с).
+/// Сакраш (эга 2026-12-14: ≈10–14 px юқорига ва пастга + тик ўқ атрофида БИТТА тўлиқ айланиш; «АИнинг ҳаракати
+/// илдамроқ бўлсин» — ≈0,45 с, аввал 0,7 с). Даври (7 с) ва «3 сакрашдан кейин мўралаш» қоидаси ўзгармаган.
 const kAvaHopHeight = 12.0;
-const kAvaHopDuration = Duration(milliseconds: 700);
+const kAvaHopDuration = Duration(milliseconds: 450);
+
+/// Четга ўтиб мўралаш ва мўралашдан экранга қайтиш (эга 2026-12-14 «илдамроқ»: ≈0,25 с; аввал 0,45 / 0,7 с).
+const kAvaPeekDuration = Duration(milliseconds: 250);
+
+/// Гап кўриниши ва йўқолиши — хиралашиш (эга 2026-12-14 «илдамроқ»: ≈0,15 с; аввал 0,22 с).
+const kAvaBalloonFade = Duration(milliseconds: 150);
+
+/// Сурилиб қўйиб юборилгач четга ёпишиш (эга 2026-12-14 «ҳамма ҳаракат илдамроқ»: 0,18 с; аввал 0,24 с).
+const kAvaSnapDuration = Duration(milliseconds: 180);
 
 /// Тегилмайдиган оралиқлар: тепа 120 px (AppBar тугмалари — сават, қидирув; эга тасдиқлаган таклиф) ва пастки
 /// 150 px (пастки меню, «Буюртма бериш» тугмаси). Сакраганда ҳам тепа оралиққа кирмайди.
 const kAvaBubbleTopBand = 120.0;
 const kAvaBubbleBottomBand = 150.0;
 
-/// Мўралаш (эга 2026-12-14): экран четида 45° қия, ≈ярми кўринади (иккинчи кўз ҳам чет ёнида кўриниб турсин —
-/// 0,6), иккита қўли чети ушлаб туради.
-const kAvaPeekVisible = 0.6;
+/// Мўралаш (эга 2026-12-14): экран четида 45° қия, иккита қўли чети ушлаб туради. Кўринадиган қисми — 0,75
+/// (эга 2026-12-14: «мўралаганида яна 15% кўпроқ кўриниб турсин»; аввал 0,6). Ҳит-майдон ва гап жойи шундан.
+const kAvaPeekVisible = 0.75;
 const kAvaPeekTilt = math.pi / 4;
 
 /// Гап кўринадиган вақт (кейин хиралашиб йўқолади).
@@ -77,8 +87,11 @@ typedef AvaBubbleMessageRun = Future<void> Function(
 /// * 3 та сакрашдан кейин (≈21 с) пуфакчага тегилмаса — экран четига ўтиб МЎРАЛАЙДИ: 45° қия, ≈ярми кўринади,
 ///   иккита қўли четни ушлаган, кўзлари чапга-ўнгга қарайди ва мижжа қоқади;
 /// * фойдаланувчи экранни айлантирса — дарҳол мўралашга (мазмунни ёпмайди);
-/// * мўралаётганига тегилса — хурсанд, битта сакраб жойига қайтади ва экранга мос салом айтади; ташқаридагига
-///   тегилса — мини-варақа ([openAvaBubbleAssistant]);
+/// * мўралаётганига тегилса — хурсанд, битта сакраб жойига қайтади (0,25 с), кулади ва кўзини қисади (эга
+///   2026-12-14, #2; [kAvaLaughDuration]), кейин экранга мос салом айтади; ташқаридагига тегилса — мини-варақа
+///   ([openAvaBubbleAssistant]);
+/// * ташқарида тинч турганда (сакраш, суриш, мўралаш, кулги пайтида эмас) — енгил тебранади (эга 2026-12-14, #3;
+///   [avaSway]); гап кўриниб турганда ҳам;
 /// * илова очилганда (совуқ ёки фонда ≥ 30 дақ дан кейин) — ҳақиқий маълумотдан хабарлар ([AvaBubbleMessageSources]),
 ///   ҳар сакрашда биттадан (гап 6 с), кейин одатдаги қоида;
 /// * МЎРАЛАЁТГАНДА ҳам (эга 2026-12-14, #2) кутилаётган хабарлар шу оҳангда (ҳар 7 с) биттадан кўрсатилади — гап
@@ -86,8 +99,12 @@ typedef AvaBubbleMessageRun = Future<void> Function(
 ///   (робот мўралаб қолади); айлантирилаётганда гап йўқ (ёпилади, навбатга қайтади, айлантириш тўхтагач 7 с дан кейин);
 /// * бармоқ билан сурилади (жойи эсда), узоқ босилса — «Бугунга яшириш» / «Ўчириш»; тепа 120 px ва пастки 150 px
 ///   ёпилмайди.
-/// Тизимда «анимацияни камайтириш» ёқиқ — сакраш/айланиш йўқ (мўралаш — анимациясиз). Илова фонда, тикер ўчиқ ёки
-/// пуфакча кўринмаса — ҳамма анимация ва вақт ҳисоби тўхтайди.
+/// Тизимда «анимацияни камайтириш» ёқиқ — сакраш/айланиш, тебраниш ва кулги йўқ (мўралаш — анимациясиз). Илова
+/// фонда, тикер ўчиқ ёки пуфакча кўринмаса — ҳамма анимация ва вақт ҳисоби тўхтайди.
+///
+/// Тезкорлик (аудит P1): пуфакча ўз қатламида ([RepaintBoundary]); сакраш — Transform (жой ўзгармайди), шунинг учун
+/// сакраш, айланиш ва қиялик фақат шу қатламни қайта чизади; тебраниш ва кулги — роботнинг ўз қатламида (виджетлар
+/// қайта қурилмайди, overlay ва остидаги экран қайта чизилмайди).
 class AvaBubbleOverlay extends StatefulWidget {
   const AvaBubbleOverlay({
     super.key,
@@ -192,14 +209,19 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
   late final AnimationController _peek;
   late final AnimationController _fade;
 
+  /// Кулги ва кўз қисиш фазаси (0…1, [kAvaLaughDuration]); роботга узатилади — у тинглайди (фақат робот қатлами).
+  late final AnimationController _laugh;
+  final _robotKey = GlobalKey();
+
   bool get _running => _shown && _resumed && _tickerOn;
 
   @override
   void initState() {
     super.initState();
     _hop = AnimationController(vsync: this, duration: kAvaHopDuration);
-    _peek = AnimationController(vsync: this, duration: const Duration(milliseconds: 450));
-    _fade = AnimationController(vsync: this, duration: const Duration(milliseconds: 220));
+    _peek = AnimationController(vsync: this, duration: kAvaPeekDuration);
+    _fade = AnimationController(vsync: this, duration: kAvaBalloonFade);
+    _laugh = AnimationController(vsync: this, duration: kAvaLaughDuration);
     WidgetsBinding.instance.addObserver(this);
     final ls = WidgetsBinding.instance.lifecycleState;
     _resumed = ls == null || ls == AppLifecycleState.resumed;
@@ -249,6 +271,7 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
     _hop.dispose();
     _peek.dispose();
     _fade.dispose();
+    _laugh.dispose();
     super.dispose();
   }
 
@@ -322,8 +345,15 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
     if (_hop.isAnimating) _hop.stop();
     _hop.value = 0;
     if (_peek.isAnimating) _peek.value = _pose == _Pose.peek ? 1 : 0;
+    _stopLaugh();
     _hideBalloon(requeue: true, animate: false);
     _emit('pause');
+  }
+
+  /// Кулги узилди (фон, суриш, мўралашга кетди): салом ҳам йўқ (кулги тугамади), юз — одатдагидек.
+  void _stopLaugh() {
+    if (_laugh.isAnimating) _laugh.stop();
+    _laugh.value = 0;
   }
 
   /// Илова очилди: робот ташқарида, хабарлар (бир марта) ўқилади. Ҳар манба хатоси — фақат логда.
@@ -373,7 +403,7 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
       _onPeekCycle();
       return;
     }
-    if (_drag != null || _balloon != null || _snapping || _hop.isAnimating) {
+    if (_drag != null || _balloon != null || _snapping || _hop.isAnimating || _laugh.isAnimating) {
       // Гап кўриниб турганда ёки сурилаётганда сакрамайди — гап тугагач.
       _cycleDeferred = true;
       return;
@@ -458,6 +488,7 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
     _hideBalloon(requeue: true, animate: false);
     if (_hop.isAnimating) _hop.stop();
     _hop.value = 0;
+    _stopLaugh();
     _update(() => _pose = _Pose.peek);
     debugPrint('[AvaBubble] peek reason=$reason');
     _emit('peek');
@@ -470,8 +501,10 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
     _scheduleCycle();
   }
 
-  /// Мўралаётган робот босилди: хурсанд, битта сакраб жойига қайтади, кейин экранга мос салом. Ёнидаги гап (бўлса)
-  /// навбатга қайтади — салом ўрнини эгалламайди, кейинги сакрашда кўрсатилади.
+  /// Мўралаётган робот босилди: хурсанд, битта сакраб жойига қайтади ([kAvaPeekDuration]), кулади ва кўзини қисади
+  /// (эга 2026-12-14, #2: босилгандан [kAvaLaughDuration] — [avaLaughFace]), кейин экранга мос салом. Ёнидаги гап
+  /// (бўлса) навбатга қайтади — салом ўрнини эгалламайди, кейинги сакрашда кўрсатилади. Кулги узилса (суриш,
+  /// айлантириш, фон) — салом йўқ.
   void _comeOut() {
     _hideBalloon(requeue: true, animate: false);
     _interaction();
@@ -480,7 +513,6 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
       _pose = _Pose.out;
       _happy = true;
     });
-    _happyTimer = Timer(const Duration(milliseconds: 1200), () => _update(() => _happy = false));
     _emit('out');
     void greet() {
       if (!mounted || !_running || _pose != _Pose.out) return;
@@ -489,15 +521,27 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
     }
 
     if (_reduceMotion) {
+      // Анимациясиз: хурсанд юз (қимирламайди), салом дарҳол — аввалгидек.
+      _happyTimer = Timer(const Duration(milliseconds: 1200), () => _update(() => _happy = false));
       _peek.value = 0;
       greet();
       return;
     }
+    // Кулги узилса ҳам хурсанд юз узоқ қолмасин.
+    _happyTimer = Timer(kAvaLaughDuration + const Duration(milliseconds: 100), () => _update(() => _happy = false));
     _hopSpin = false;
-    _hop.forward(from: 0).then((_) {
+    _hop.value = 0;
+    _hop.animateTo(1, duration: kAvaPeekDuration).then((_) {
       if (mounted) _hop.value = 0;
     });
-    _peek.animateBack(0, duration: kAvaHopDuration, curve: Curves.easeOut).then((_) => greet());
+    _peek.animateBack(0, duration: kAvaPeekDuration, curve: Curves.easeOut);
+    // TickerFuture фақат охиригача бориб тугаса чақирилади (узилса — салом йўқ).
+    _laugh.forward(from: 0).then((_) {
+      if (!mounted) return;
+      _laugh.value = 0;
+      _update(() => _happy = false);
+      greet();
+    });
   }
 
   // ─── Гап ───────────────────────────────────────────────────────────────────
@@ -645,6 +689,7 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
     _hop.value = 0;
     _peek.stop();
     _peek.value = 0;
+    _stopLaugh();
     _snapTimer?.cancel();
     _update(() {
       _pose = _Pose.out;
@@ -663,7 +708,7 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
       _drag = null;
       _snapping = true;
     });
-    _snapTimer = Timer(const Duration(milliseconds: 260), () => _update(() => _snapping = false));
+    _snapTimer = Timer(kAvaSnapDuration + const Duration(milliseconds: 20), () => _update(() => _snapping = false));
     debugPrint('[AvaBubble] moved side=${toRight ? 'r' : 'l'} dy=${dy.toStringAsFixed(2)}');
     unawaited(_c.savePosition(right: toRight, dy: dy));
     _interaction();
@@ -721,15 +766,29 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
           final tilt = (right ? -1 : 1) * kAvaPeekTilt * p;
           final peeking = _pose == _Pose.peek;
           final hands = peeking ? ((p - 0.6) / 0.4).clamp(0.0, 1.0) : 0.0;
+          // Тебраниш (эга 2026-12-14, #3): ташқарида тинч турганда; сакраш/айланиш, суриш, ёпишиш, мўралаш (ва ундан
+          // чиқиш), кулги пайтида — йўқ. Фон/яширин/тикер ўчиқ — роботнинг тикери тўхтайди ([AvaRobot.animate]).
+          final sway = !_reduceMotion &&
+              !peeking &&
+              p == 0 &&
+              drag == null &&
+              !_snapping &&
+              !_hop.isAnimating &&
+              !_laugh.isAnimating;
           // Экран чети қутича ичида (қўллар шу ерда четни ушлайди).
           final boxLeft = left - _pad;
           final edgeX = right ? size.width - boxLeft : -boxLeft;
           Widget robot = AvaRobot(
+            // Айланиш ўрами қўшилиб-олинганда ҳам робот ҳолати (тикер, тебраниш амплитудаси) сақланади — тебраниш
+            // сакраш бошида сакраб эмас, силлиқ тўхтайди.
+            key: _robotKey,
             size: kAvaBubbleSize,
             mood: _happy ? AvaRobotMood.happy : AvaRobotMood.idle,
             animate: widget.animateRobot && _running,
             // Орқаси томошабинга қараганда — юзсиз орқа (юз кўзгудагидек тескари чизилмайди).
             back: math.cos(spin) < 0,
+            sway: sway,
+            laugh: _laugh,
           );
           if (spin != 0) {
             robot = Transform(
@@ -741,50 +800,63 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
               child: robot,
             );
           }
+          final bubble = Semantics(
+            button: true,
+            label: context.tr('ava_bubble_title'),
+            child: GestureDetector(
+              key: ValueKey(peeking ? 'ava_bubble_peek' : 'ava_bubble_open'),
+              behavior: HitTestBehavior.opaque,
+              onTap: _onTap,
+              onLongPress: () => unawaited(_menu()),
+              onPanStart: (_) => _panStart(Offset(left, top)),
+              onPanUpdate: (d) => _update(() => _drag = (_drag ?? Offset(left, top)) + d.delta),
+              onPanEnd: (_) => _panEnd(size, band),
+              onPanCancel: () => _panEnd(size, band),
+              child: Stack(clipBehavior: Clip.none, children: [
+                Positioned(
+                  left: _pad,
+                  top: _pad,
+                  child: SizedBox.square(
+                    key: const ValueKey('ava_bubble_robot'),
+                    dimension: kAvaBubbleSize,
+                    child: Transform.rotate(key: const ValueKey('ava_bubble_tilt'), angle: tilt, child: robot),
+                  ),
+                ),
+                if (hands > 0) ...[
+                  // Қўллар бошнинг тепаси ва пастида (юзни ёпмайди): чет ёнида бош ≈ ±25 px.
+                  for (final (key, y) in [
+                    ('ava_bubble_hand_top', _pad + kAvaBubbleSize / 2 - 26 - _hand),
+                    ('ava_bubble_hand_bottom', _pad + kAvaBubbleSize / 2 + 24),
+                  ])
+                    Positioned(
+                      key: ValueKey(key),
+                      left: right ? edgeX - _hand + 5 : edgeX - 5,
+                      top: y,
+                      child: Opacity(opacity: hands, child: AvaRobotHand(fromRight: right, size: _hand)),
+                    ),
+                ],
+              ]),
+            ),
+          );
+          // Пуфакча ўз қатламида (аудит P1): сакраш — Transform (жой ва ўлчам ўзгармайди → overlay қайта жойланмайди
+          // ва қайта чизилмайди). Қатлам тепада сакраш баландлигича катта (сакраганда ҳам ҳамма жойи босилади); бўш
+          // жойи босилмайди — остидаги экранга ўтади.
           return AnimatedPositioned(
             key: const ValueKey('ava_bubble'),
-            duration: _snapping ? const Duration(milliseconds: 240) : Duration.zero,
+            duration: _snapping ? kAvaSnapDuration : Duration.zero,
             curve: Curves.easeOutCubic,
             left: boxLeft,
-            top: top - _pad + lift,
+            top: top - _pad - kAvaHopHeight,
             width: _box,
-            height: _box,
-            child: Semantics(
-              button: true,
-              label: context.tr('ava_bubble_title'),
-              child: GestureDetector(
-                key: ValueKey(peeking ? 'ava_bubble_peek' : 'ava_bubble_open'),
-                behavior: HitTestBehavior.opaque,
-                onTap: _onTap,
-                onLongPress: () => unawaited(_menu()),
-                onPanStart: (_) => _panStart(Offset(left, top)),
-                onPanUpdate: (d) => _update(() => _drag = (_drag ?? Offset(left, top)) + d.delta),
-                onPanEnd: (_) => _panEnd(size, band),
-                onPanCancel: () => _panEnd(size, band),
-                child: Stack(clipBehavior: Clip.none, children: [
-                  Positioned(
-                    left: _pad,
-                    top: _pad,
-                    child: SizedBox.square(
-                      key: const ValueKey('ava_bubble_robot'),
-                      dimension: kAvaBubbleSize,
-                      child: Transform.rotate(key: const ValueKey('ava_bubble_tilt'), angle: tilt, child: robot),
-                    ),
-                  ),
-                  if (hands > 0) ...[
-                    // Қўллар бошнинг тепаси ва пастида (юзни ёпмайди): чет ёнида бош ≈ ±25 px.
-                    for (final (key, y) in [
-                      ('ava_bubble_hand_top', _pad + kAvaBubbleSize / 2 - 26 - _hand),
-                      ('ava_bubble_hand_bottom', _pad + kAvaBubbleSize / 2 + 24),
-                    ])
-                      Positioned(
-                        key: ValueKey(key),
-                        left: right ? edgeX - _hand + 5 : edgeX - 5,
-                        top: y,
-                        child: Opacity(opacity: hands, child: AvaRobotHand(fromRight: right, size: _hand)),
-                      ),
-                  ],
-                ]),
+            height: _box + kAvaHopHeight,
+            child: RepaintBoundary(
+              key: const ValueKey('ava_bubble_layer'),
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                child: SizedBox.square(
+                  dimension: _box,
+                  child: Transform.translate(offset: Offset(0, lift), child: bubble),
+                ),
               ),
             ),
           );

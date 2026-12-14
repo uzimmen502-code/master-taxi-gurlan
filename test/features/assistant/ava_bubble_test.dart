@@ -19,6 +19,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_core_platform_interface/test.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -96,6 +97,7 @@ Future<void> _pumpApp(
   ValueListenable<bool>? ticker,
   Duration hopEvery = const Duration(seconds: 7),
   DateTime Function()? now,
+  bool animateRobot = false,
 }) async {
   tester.view.physicalSize = const Size(400 * 2, 800 * 2);
   tester.view.devicePixelRatio = 2;
@@ -117,7 +119,8 @@ Future<void> _pumpApp(
       Widget w = AvaBubbleOverlay(
         controller: c,
         navigator: () => _navKey.currentState,
-        animateRobot: false,
+        // Сукут — робот ўз тикерисиз (pumpAndSettle тугасин); тебраниш тестлари — ёқиқ.
+        animateRobot: animateRobot,
         messages: messages ?? (_) async => const [],
         onMessage: (nav, m, openGroup) async => _acted.add(m),
         onEvent: (e) {
@@ -238,6 +241,29 @@ double _tilt(WidgetTester t) {
 }
 
 AvaRobot _robotWidget(WidgetTester t) => t.widget<AvaRobot>(find.descendant(of: _bubble, matching: find.byType(AvaRobot)));
+
+/// Робот ҳолати (тебраниш ва кулги юзи — чизувчи айнан шуни чизади).
+AvaRobotState _robotState(WidgetTester t) =>
+    t.state<AvaRobotState>(find.descendant(of: _bubble, matching: find.byType(AvaRobot)));
+
+/// Ҳозирги сохта вақт (мс, [_timeline] соати).
+int _nowMs(WidgetTester t) => t.binding.clock.now().difference(_t0).inMilliseconds;
+
+/// Кадрма-кадр (10 мс) [ok] бажарилгунча; ўтган вақт (мс).
+Future<int> _frames(WidgetTester t, bool Function() ok, {int maxMs = 2000}) async {
+  var spent = 0;
+  while (!ok() && spent < maxMs) {
+    await t.pump(const Duration(milliseconds: 10));
+    spent += 10;
+  }
+  expect(ok(), isTrue, reason: 'кутилган ҳолат $maxMs мс ичида келмади; ${_timeline.join(' ')}');
+  return spent;
+}
+
+/// Репейнт чегарасининг чизилиш ҳисоби (ўзи ёки ота-онаси чизилганда ошади).
+int _paints(RenderRepaintBoundary b) => b.debugSymmetricPaintCount + b.debugAsymmetricPaintCount;
+
+const _deg = math.pi / 180;
 
 /// Ўчиқ — созланмаган (бугунги production: модул ҳеч қайси қатламда йўқ → яширин).
 void _moduleOn([bool on = true]) => on
@@ -395,10 +421,14 @@ void main() {
       expect(_count('peek'), 1);
       await tester.pumpAndSettle();
       expect(_peekF, findsOneWidget);
-      // 45° қия (ўнг четда — бош ичкарига эгилган), ≈ярми кўринади, иккита қўл чети ушлаган.
+      // 45° қия (ўнг четда — бош ичкарига эгилган), 75 % кўринади (эга 2026-12-14: «яна 15% кўпроқ»; аввал 60 %),
+      // иккита қўл чети ушлаган.
       expect(_tilt(tester), closeTo(-math.pi / 4, 1e-6));
       final r = tester.getRect(_robot);
-      expect((400 - r.left) / r.width, inInclusiveRange(0.45, 0.65));
+      expect(kAvaPeekVisible, 0.75);
+      expect((400 - r.left) / r.width, closeTo(0.75, 0.01));
+      final hit = tester.getRect(_peekF);
+      expect(400 - hit.left, greaterThanOrEqualTo(0.75 * 72), reason: 'ҳит-майдон кўринган қисмни тўлиқ қоплайди');
       for (final k in const ['ava_bubble_hand_top', 'ava_bubble_hand_bottom']) {
         final h = tester.getRect(find.byKey(ValueKey(k)));
         expect(h.left, lessThan(400), reason: '$k экранда');
@@ -872,6 +902,7 @@ void main() {
       expect(_peekF, findsOneWidget);
       await _until(tester, () => find.text('TXT a').evaluate().isNotEmpty, max: _s(8));
       expect(_peekF, findsOneWidget);
+      expect(tester.getRect(_robot).right / 72, closeTo(kAvaPeekVisible, 0.01), reason: 'чап четда ҳам 75 %');
       _expectBalloonBesidePeek(tester, right: false);
     });
 
@@ -990,6 +1021,280 @@ void main() {
       await tester.pump();
       await _advance(tester, _s(7.2));
       expect(_count('hop'), 1);
+    });
+  });
+
+  group('илдам ҳаракат, кулги ва кўз қисиш, тебраниш (эга 2026-12-14)', () {
+    Finder robotPaint() => find.descendant(
+        of: find.descendant(of: _bubble, matching: find.byType(AvaRobot)), matching: find.byType(CustomPaint));
+
+    /// Чизилган очиқ кўзлар (20 бирлик энли юмалоқ тўртбурчак) сони — чизувчидан ўқилади.
+    int openEyes(WidgetTester tester) {
+      var n = 0;
+      expect(
+        tester.renderObject(robotPaint()),
+        paints
+          ..everything((m, args) {
+            if (m == #drawRRect && (args[0] as RRect).width == 20) n++;
+            return true;
+          }),
+      );
+      return n;
+    }
+
+    double fade(WidgetTester tester) =>
+        tester.widget<FadeTransition>(find.ancestor(of: _balloonF, matching: find.byType(FadeTransition)).first).opacity.value;
+
+    testWidgets('сакраш + айланиш ≈0,45 с (≤ 0,5); 7 с даври ўзгармаган', (tester) async {
+      expect(kAvaHopDuration, const Duration(milliseconds: 450));
+      await _pumpApp(tester);
+      await _advance(tester, _s(6.9));
+      final rest = tester.getRect(_robot).top;
+      await _frames(tester, () => _count('hop') == 1, maxMs: 200);
+      final hopAt = _at('hop');
+      expect(hopAt, inInclusiveRange(6990, 7010), reason: '7 с даври');
+      var sawBack = false;
+      var minTop = rest;
+      await _frames(tester, () {
+        sawBack |= _robotWidget(tester).back;
+        minTop = math.min(minTop, tester.getRect(_robot).top);
+        return _nowMs(tester) > hopAt + 20 &&
+            find.byKey(const ValueKey('ava_bubble_spin')).evaluate().isEmpty &&
+            tester.getRect(_robot).top == rest;
+      });
+      expect(_nowMs(tester) - hopAt, inInclusiveRange(400, 500), reason: 'сакраш ва айланиш тугади');
+      expect(sawBack, isTrue, reason: 'тўлиқ айланиш (орқаси кўринди)');
+      expect(rest - minTop, inInclusiveRange(10, 14), reason: 'баландлиги ўзгармаган');
+    });
+
+    testWidgets('четга ўтиш ва мўралашдан қайтиш ≈0,25 с (≤ 0,3); гап хиралашиши ≈0,15 с', (tester) async {
+      expect(kAvaPeekDuration, const Duration(milliseconds: 250));
+      expect(kAvaBalloonFade, const Duration(milliseconds: 150));
+      await _pumpApp(tester);
+      final rest = tester.getRect(_robot);
+      await tester.drag(find.byKey(const ValueKey('home_list')), const Offset(0, -300));
+      final toEdge = await _frames(
+          tester, () => _peekF.evaluate().isNotEmpty && _tilt(tester) <= -math.pi / 4 + 1e-9,
+          maxMs: 1000);
+      expect(toEdge, lessThanOrEqualTo(300), reason: 'четга ўтиш');
+      await tester.pumpAndSettle();
+      await tester.tapAt(Offset(394, tester.getRect(_robot).center.dy));
+      final back = await _frames(tester, () {
+        if (_open.evaluate().isEmpty) return false;
+        final r = tester.getRect(_robot);
+        return _tilt(tester).abs() < 1e-9 && (r.left - rest.left).abs() < 0.5 && (r.top - rest.top).abs() < 0.5;
+      }, maxMs: 1000);
+      expect(back, lessThanOrEqualTo(300), reason: 'мўралашдан қайтиш');
+      // Салом гапи — кулгидан кейин; кўриниши ва йўқолиши ≈0,15 с.
+      await _frames(tester, () => _balloonF.evaluate().isNotEmpty, maxMs: 1000);
+      final fadeIn = await _frames(tester, () => fade(tester) == 1.0, maxMs: 500);
+      expect(fadeIn, inInclusiveRange(130, 170));
+      await _until(tester, () => _count('balloon_end') == 1, max: _s(7));
+      final fadeOut = _at('balloon_end') - _at('greeting:ava_greet_home') - kAvaBalloonShow.inMilliseconds;
+      expect(fadeOut, inInclusiveRange(140, 260), reason: 'хиралашиб йўқолиш (100 мс қадам билан ўлчанди)');
+    });
+
+    testWidgets(
+        'мўралашдан қайтганда: кулади (≈0,75 с — оғиз «ҳа-ҳа-ҳа», бош сакраб чайқалади) ва кўзини қисади (бир кўз '
+        '≈285 мс юмуқ, кейин очилади), кейин салом', (tester) async {
+      await _pumpApp(tester);
+      await _scroll(tester);
+      expect(_peekF, findsOneWidget);
+      expect(_robotState(tester).debugFace, isNull, reason: 'мўралаётганда кулги йўқ');
+      expect(openEyes(tester), 2);
+      const restLeft = 400 - 12 - 72.0;
+      await tester.tapAt(Offset(394, tester.getRect(_robot).center.dy));
+      final tapAt = _nowMs(tester);
+      await tester.pump();
+      expect(_robotWidget(tester).mood, AvaRobotMood.happy);
+      final frames = <(int, AvaRobotFace?, double)>[];
+      int? winkEyes;
+      while (_nowMs(tester) - tapAt < 1200) {
+        await tester.pump(const Duration(milliseconds: 10));
+        final f = _robotState(tester).debugFace;
+        frames.add((_nowMs(tester) - tapAt, f, tester.getRect(_robot).left));
+        if (winkEyes == null && f?.right == AvaRobotEye.closed) winkEyes = openEyes(tester);
+      }
+      final laughing = [for (final f in frames) if (f.$2 != null) f];
+      expect(laughing.last.$1 - laughing.first.$1 + 10, inInclusiveRange(600, 800), reason: 'кулги ≈0,75 с');
+      // Кулги: кўзлар ^ ^, оғиз очиқ ва очилиб-ёпилади, бош ≈3 px сакраб, ≈5° чайқалади.
+      expect(laughing.where((f) => f.$2!.left == AvaRobotEye.laugh && f.$2!.right == AvaRobotEye.laugh), isNotEmpty);
+      final mouths = [for (final f in laughing) if (f.$2!.mouth > 0) f.$2!.mouth];
+      expect(mouths.reduce(math.max) - mouths.reduce(math.min), greaterThan(0.4));
+      expect(laughing.map((f) => f.$2!.bounce).reduce(math.min), lessThan(-2.5));
+      expect(laughing.map((f) => f.$2!.shake.abs()).reduce(math.max), greaterThan(4 * _deg));
+      // Кўз қисиш: чап кўз очиқ, ўнг кўз юмуқ — 250–300 мс узлуксиз; робот аллақачон жойида.
+      final wink = [
+        for (final f in laughing)
+          if (f.$2!.left == AvaRobotEye.open && f.$2!.right == AvaRobotEye.closed) f,
+      ];
+      final winkMs = wink.last.$1 - wink.first.$1 + 10;
+      expect(winkMs, inInclusiveRange(250, 300));
+      expect(wink.length * 10, winkMs, reason: 'узлуксиз');
+      expect(wink.first.$3, closeTo(restLeft, 0.5), reason: 'жойига қайтгач қисади');
+      expect(winkEyes, 1, reason: 'чизувчи: битта очиқ кўз, иккинчиси юмуқ');
+      // Кейин кўз қайта очилади (кулги охирида иккала кўз очиқ).
+      final after = laughing.where((f) => f.$1 > wink.last.$1).toList();
+      expect(after, isNotEmpty);
+      expect(after.every((f) => f.$2!.left == AvaRobotEye.open && f.$2!.right == AvaRobotEye.open), isTrue);
+      // Салом — кулгидан кейин (аввалгидек ≈0,75 с да); юз — одатдаги.
+      final greetAt = _at('greeting:ava_greet_home') - tapAt;
+      expect(greetAt, greaterThanOrEqualTo(laughing.last.$1));
+      expect(greetAt, lessThanOrEqualTo(800));
+      expect(_balloonF, findsOneWidget);
+      expect(_robotWidget(tester).mood, AvaRobotMood.idle);
+      expect(_robotState(tester).debugFace, isNull);
+      expect(openEyes(tester), 2);
+      expect(_opened, isEmpty);
+    });
+
+    testWidgets('кулги узилса (сурилди) — салом йўқ, юз одатдагидек', (tester) async {
+      await _pumpApp(tester);
+      await _scroll(tester);
+      await tester.tapAt(Offset(394, tester.getRect(_robot).center.dy));
+      await _advance(tester, const Duration(milliseconds: 300), step: const Duration(milliseconds: 10));
+      expect(_robotState(tester).debugFace, isNotNull);
+      final g = await tester.startGesture(tester.getCenter(_open));
+      await g.moveBy(const Offset(-40, -20));
+      await tester.pump();
+      expect(_robotState(tester).debugFace, isNull);
+      await _advance(tester, _s(1.5));
+      await g.up();
+      await tester.pump();
+      expect(_events.where((e) => e.startsWith('greeting:')), isEmpty);
+      expect(_robotWidget(tester).mood, AvaRobotMood.idle);
+    });
+
+    testWidgets('анимация камайтирилган — кулги ва кўз қисиш йўқ, салом дарҳол (аввалгидек)', (tester) async {
+      await _pumpApp(tester, reduceMotion: true);
+      await _scroll(tester);
+      await tester.tapAt(Offset(394, tester.getRect(_robot).center.dy));
+      await tester.pump();
+      expect(_balloonF, findsOneWidget);
+      expect(_robotWidget(tester).mood, AvaRobotMood.happy);
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(_robotState(tester).debugFace, isNull);
+      }
+    });
+
+    testWidgets('экранда тинч турганда енгил тебранади (±3°, ±2 px, 2,4 с); фақат робот қатлами қайта чизилади',
+        (tester) async {
+      await _pumpApp(tester, animateRobot: true);
+      expect(_robotWidget(tester).sway, isTrue);
+      await _advance(tester, _s(0.6), step: const Duration(milliseconds: 16));
+      final angles = <double>[], dys = <double>[];
+      for (var i = 0; i < 160; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        final s = _robotState(tester).debugSway;
+        angles.add(s.angle);
+        dys.add(s.dy);
+      }
+      expect(angles.reduce(math.max), closeTo(3 * _deg, 0.1 * _deg));
+      expect(angles.reduce(math.min), closeTo(-3 * _deg, 0.1 * _deg));
+      expect(dys.reduce(math.max), closeTo(2, 0.1));
+      expect(dys.reduce(math.min), closeTo(-2, 0.1));
+      // Давр 2,4 с: 2,56 с да қиялик ишораси 2 марта ўзгаради.
+      var flips = 0;
+      for (var i = 1; i < angles.length; i++) {
+        if (angles[i].sign != angles[i - 1].sign) flips++;
+      }
+      expect(flips, 2);
+      // Аудит P1: тебранишда пуфакча қатлами (ва overlay, остидаги экран) қайта чизилмайди — фақат робот.
+      final layer = tester.renderObject<RenderRepaintBoundary>(find.byKey(const ValueKey('ava_bubble_layer')));
+      final robot = tester.renderObject<RenderRepaintBoundary>(find.descendant(
+          of: find.descendant(of: _bubble, matching: find.byType(AvaRobot)), matching: find.byType(RepaintBoundary)));
+      final l0 = _paints(layer), r0 = _paints(robot);
+      for (var i = 0; i < 30; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(_paints(layer), l0, reason: 'пуфакча қатлами ва ундан юқориси қайта чизилмади');
+      expect(_paints(robot) - r0, greaterThanOrEqualTo(30), reason: 'робот ҳар кадрда');
+    });
+
+    testWidgets('сакраш/айланишда пуфакча қатлами қайта чизилади, overlay — йўқ (сакраш — Transform)', (tester) async {
+      await _pumpApp(tester);
+      await _advance(tester, _s(6.9));
+      // Пуфакча қатламининг ота-онаси (overlay Stack) чизилса — қатлам ҳисоби «ота-она билан» ошади (symmetric эмас).
+      final layer = tester.renderObject<RenderRepaintBoundary>(find.byKey(const ValueKey('ava_bubble_layer')));
+      layer.debugResetMetrics();
+      await _frames(tester, () => _count('hop') == 1, maxMs: 200);
+      for (var i = 0; i < 50; i++) {
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      expect(layer.debugAsymmetricPaintCount, greaterThan(20), reason: 'қатлам ўзи қайта чизилди');
+      expect(layer.debugSymmetricPaintCount, 0, reason: 'ота-она (overlay) у билан бирга чизилмади');
+    });
+
+    testWidgets('тебраниш йўқ: сакраш/айланиш ва суриш пайтида (силлиқ тўхтайди), кейин қайтади', (tester) async {
+      await _pumpApp(tester, animateRobot: true);
+      await _advance(tester, _s(6.9), step: const Duration(milliseconds: 20));
+      expect(_robotWidget(tester).sway, isTrue);
+      expect(_robotState(tester).debugSway.angle, isNot(0.0));
+      await _frames(tester, () => _count('hop') == 1, maxMs: 200);
+      await _advance(tester, const Duration(milliseconds: 200), step: const Duration(milliseconds: 10));
+      expect(_robotWidget(tester).sway, isFalse);
+      expect(_robotState(tester).debugSway, (angle: 0.0, dy: 0.0), reason: 'сакраш/айланишда');
+      await _advance(tester, _s(1), step: const Duration(milliseconds: 20));
+      expect(_robotWidget(tester).sway, isTrue, reason: 'сакрашдан кейин қайтади');
+      expect(_robotState(tester).debugSway.angle, isNot(0.0));
+      final g = await tester.startGesture(tester.getCenter(_open));
+      await g.moveBy(const Offset(-40, -20));
+      await tester.pump();
+      await g.moveBy(const Offset(-40, -20));
+      await _advance(tester, const Duration(milliseconds: 200), step: const Duration(milliseconds: 10));
+      expect(_robotWidget(tester).sway, isFalse);
+      expect(_robotState(tester).debugSway, (angle: 0.0, dy: 0.0), reason: 'сурилаётганда');
+      await g.up();
+      await _advance(tester, _s(1), step: const Duration(milliseconds: 20));
+      expect(_robotWidget(tester).sway, isTrue, reason: 'қўйиб юборилгач қайтади');
+    });
+
+    testWidgets('тебраниш йўқ: мўралаганда ва кулгида; салом кўриниб турганда — бор; фонда — робот тикери тўхтайди',
+        (tester) async {
+      addTearDown(() => tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed));
+      await _pumpApp(tester, animateRobot: true);
+      await _advance(tester, _s(1), step: const Duration(milliseconds: 20));
+      expect(_robotState(tester).debugSway.dy, isNot(0.0));
+      await tester.drag(find.byKey(const ValueKey('home_list')), const Offset(0, -300));
+      await _advance(tester, const Duration(milliseconds: 400), step: const Duration(milliseconds: 10));
+      expect(_peekF, findsOneWidget);
+      expect(_robotWidget(tester).sway, isFalse);
+      for (var i = 0; i < 30; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(_robotState(tester).debugSway, (angle: 0.0, dy: 0.0), reason: 'мўралаётганда');
+      }
+      await tester.tapAt(Offset(394, tester.getRect(_robot).center.dy));
+      await _advance(tester, const Duration(milliseconds: 600), step: const Duration(milliseconds: 10));
+      expect(_robotWidget(tester).sway, isFalse, reason: 'кулги пайтида');
+      await _advance(tester, const Duration(milliseconds: 800), step: const Duration(milliseconds: 10));
+      expect(_balloonF, findsOneWidget);
+      expect(_robotWidget(tester).sway, isTrue, reason: 'салом кўриниб турганда ҳам тебранади');
+      expect(_robotState(tester).debugSway.dy, isNot(0.0));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      expect(_robotWidget(tester).animate, isFalse);
+      expect(_robotState(tester).debugSway, (angle: 0.0, dy: 0.0), reason: 'фонда');
+    });
+
+    testWidgets('тебраниш йўқ: анимация камайтирилганда', (tester) async {
+      await _pumpApp(tester, animateRobot: true, reduceMotion: true);
+      expect(_robotWidget(tester).sway, isFalse);
+      for (var i = 0; i < 30; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(_robotState(tester).debugSway, (angle: 0.0, dy: 0.0));
+      }
+    });
+
+    testWidgets('тебраниш йўқ: TickerMode ўчиқда (ёқилгач — бор)', (tester) async {
+      final on = ValueNotifier(false);
+      await _pumpApp(tester, animateRobot: true, ticker: on);
+      await _advance(tester, _s(2), step: const Duration(milliseconds: 20));
+      expect(_robotState(tester).debugSway, (angle: 0.0, dy: 0.0), reason: 'TickerMode ўчиқ');
+      on.value = true;
+      await tester.pump();
+      await _advance(tester, _s(1), step: const Duration(milliseconds: 20));
+      expect(_robotState(tester).debugSway.dy, isNot(0.0));
     });
   });
 
@@ -1216,6 +1521,74 @@ void main() {
         await tester.pumpWidget(const SizedBox());
       });
     }
+
+    testWidgets('аудит P1: робот ҳеч бир ҳолатда blur (MaskFilter) ишлатмайди — кулги, кўз қисиш, тебраниш, орқаси ҳам',
+        (tester) async {
+      final laugh = ValueNotifier<double>(0);
+      for (final (mood, back, p, sway) in [
+        for (final m in AvaRobotMood.values) (m, false, 0.0, false),
+        (AvaRobotMood.happy, false, 0.2, true),
+        (AvaRobotMood.happy, false, 0.5, true),
+        (AvaRobotMood.happy, false, 0.9, true),
+        (AvaRobotMood.idle, true, 0.0, true),
+      ]) {
+        laugh.value = p;
+        await tester.pumpWidget(MaterialApp(
+          home: Center(
+            child: AvaRobot(key: UniqueKey(), mood: mood, back: back, sway: sway, laugh: laugh, size: 120),
+          ),
+        ));
+        await tester.pump(const Duration(milliseconds: 700));
+        var calls = 0;
+        expect(
+          tester.renderObject(find.descendant(of: find.byType(AvaRobot), matching: find.byType(CustomPaint))),
+          paints
+            ..everything((m, args) {
+              calls++;
+              for (final a in args) {
+                if (a is Paint && a.maskFilter != null) throw 'blur: $m ($mood, back=$back, laugh=$p)';
+              }
+              return true;
+            }),
+        );
+        expect(calls, greaterThan(10));
+      }
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    test('кулги юзи: аввал ^ ^ ва очиқ оғиз, кейин кўз қисиш (≈285 мс), охирида иккала кўз очиқ ва табассум', () {
+      expect(avaLaughFace(0), isNull);
+      expect(avaLaughFace(1), isNull);
+      expect(kAvaLaughDuration.inMilliseconds, inInclusiveRange(600, 800));
+      expect((kAvaWinkTo - kAvaWinkFrom) * kAvaLaughDuration.inMilliseconds, inInclusiveRange(250, 300));
+      final a = avaLaughFace(0.1)!;
+      expect((a.left, a.right), (AvaRobotEye.laugh, AvaRobotEye.laugh));
+      expect(a.mouth, greaterThan(0));
+      final w = avaLaughFace(0.5)!;
+      expect((w.left, w.right), (AvaRobotEye.open, AvaRobotEye.closed));
+      expect(w.mouth, greaterThan(0), reason: 'кўз қисганда ҳали кулади');
+      final e = avaLaughFace(0.9)!;
+      expect((e.left, e.right), (AvaRobotEye.open, AvaRobotEye.open));
+      expect((e.mouth, e.bounce, e.shake), (0.0, 0.0, 0.0));
+      // Чегараларда сакраш/чайқалиш 0 — бош сакраб кетмайди.
+      for (final p in [1e-6, kAvaWinkTo - 1e-6]) {
+        expect(avaLaughFace(p)!.bounce, closeTo(0, 1e-3));
+        expect(avaLaughFace(p)!.shake, closeTo(0, 1e-3));
+      }
+    });
+
+    test('тебраниш: ±3°, ±2 px (четларда кўтарилади), давр 2,4 с; амплитуда 0 — қимирламайди', () {
+      expect(avaSway(0.6).angle, closeTo(3 * _deg, 1e-9), reason: 'чорак давр — ўнг чет');
+      expect(avaSway(0.6).dy, closeTo(-2, 1e-9));
+      expect(avaSway(1.8).angle, closeTo(-3 * _deg, 1e-9), reason: 'чап чет');
+      expect(avaSway(1.8).dy, closeTo(-2, 1e-9));
+      expect(avaSway(0).angle, 0);
+      expect(avaSway(0).dy, closeTo(2, 1e-9));
+      expect(avaSway(2.4).angle, closeTo(0, 1e-9), reason: 'давр');
+      expect(avaSway(0.6, 0.5).angle, closeTo(1.5 * _deg, 1e-9));
+      expect(avaSway(0.6, 0), (angle: 0.0, dy: 0.0));
+    });
 
     test('давр фазаси 0…1 оралиғида, кечикиш билан ҳам', () {
       for (final t in [0.0, 0.3, 4.19, 4.2, 100.7]) {

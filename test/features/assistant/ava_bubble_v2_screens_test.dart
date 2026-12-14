@@ -1,7 +1,8 @@
 // AI пуфакча v2 (эга 2026-12-14) — кўриш учун расмлар: телефон 393 × 852 dp (pixelRatio 3), иловадаги мавзу
 // (AppTheme.light, Inter), uz_Cyrl матнлари. Фақат `AVA_SCREENS=1` билан ишлайди (оддий прогонда ўтказиб юборилади):
 //   $env:AVA_SCREENS='1'; flutter test test/features/assistant/ava_bubble_v2_screens_test.dart
-// Натижа: build/screens_bubble_v2/bubble_v2_<n>_<ҳолат>.png (бошқа папка — `AVA_SCREENS_DIR`).
+// Натижа: build/screens_bubble_v2/bubble_v2_<n>_<ҳолат>.png (бошқа папка — `AVA_SCREENS_DIR`). Эга 2026-12-14:
+// 9 — кулги ва кўз қисиш, 10/11 — тебраниш четлари; мўралаш 75 % дан кейин 4/5/8 — `_v2` номи билан.
 // Хабарлар — ҲАҚИҚИЙ ясовчилардан (avaRealtyMessage, avaPriceDropMessage) сохта маълумот билан.
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -12,6 +13,7 @@ import 'package:ava_gurlan/core/theme/app_theme.dart';
 import 'package:ava_gurlan/features/assistant/floating/ava_bubble_controller.dart';
 import 'package:ava_gurlan/features/assistant/floating/ava_bubble_messages.dart';
 import 'package:ava_gurlan/features/assistant/floating/ava_bubble_overlay.dart';
+import 'package:ava_gurlan/features/assistant/floating/ava_robot.dart';
 import 'package:ava_gurlan/features/home/widgets/home_lite_cards.dart';
 import 'package:ava_gurlan/features/home/widgets/home_markets_block.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_offer.dart' show smTashkentDateKey;
@@ -233,14 +235,34 @@ void main() {
       return t.widget<Transform>(f).transform.entry(0, 0);
     }
 
+    AvaRobotState robot() => t.state<AvaRobotState>(find.byType(AvaRobot));
+
     // 1–6: хабарсиз илова.
     final c = AvaBubbleController(moduleOn: () => true);
     await app(c);
+    final start = t.binding.clock.now();
     await advance(const Duration(seconds: 2), step: const Duration(milliseconds: 100));
     await shot('bubble_v2_1_idle_home');
 
+    // 10–11: экранда тинч турганда тебраниш (эга 2026-12-14, #3) — чап ва ўнг чети (±3°, четларда 2 px кўтарилган).
+    var swayLeft = false, swayRight = false;
+    for (var i = 0; i < 300 && !(swayLeft && swayRight); i++) {
+      await t.pump(const Duration(milliseconds: 10));
+      final a = robot().debugSway.angle;
+      if (!swayLeft && a <= -0.99 * kAvaSwayAngle) {
+        swayLeft = true;
+        await shot('bubble_v2_10_sway_left');
+      }
+      if (!swayRight && a >= 0.99 * kAvaSwayAngle) {
+        swayRight = true;
+        await shot('bubble_v2_11_sway_right');
+      }
+    }
+    expect((swayLeft, swayRight), (true, true));
+
     // 2–3: 7 с даги сакраш — ён кўриниш (≈70°) ва орқаси (юзсиз дубулға).
-    await advance(const Duration(milliseconds: 4900), step: const Duration(milliseconds: 100));
+    await advance(const Duration(milliseconds: 6900) - t.binding.clock.now().difference(start),
+        step: const Duration(milliseconds: 100));
     var side = false, back = false;
     for (var i = 0; i < 80 && !(side && back); i++) {
       await t.pump(const Duration(milliseconds: 10));
@@ -256,17 +278,32 @@ void main() {
     }
     expect((side, back), (true, true), reason: events.join(','));
 
-    // 4: 3 сакрашдан кейин — ўнг четдан мўралаш (иккита қўл).
+    // 4: 3 сакрашдан кейин — ўнг четдан мўралаш (иккита қўл; 75 % кўринади — эга 2026-12-14, «яна 15%»).
     await advance(const Duration(seconds: 15), step: const Duration(milliseconds: 100));
     expect(events, contains('peek'));
     await advance(const Duration(milliseconds: 1200), step: const Duration(milliseconds: 50));
     expect(find.byKey(const ValueKey('ava_bubble_hand_top')), findsOneWidget);
-    await shot('bubble_v2_4_peek_right');
+    await shot('bubble_v2_4_peek_right_v2');
 
-    // 6: мўралаётганга тегилди — сакраб чиқади, салом.
+    // 9: мўралаётганга тегилди — сакраб чиқади, кулади ва кўзини қисади (эга 2026-12-14, #2): кўз қисилган кадр.
     final r = t.getRect(find.byKey(const ValueKey('ava_bubble_robot')));
     await t.tapAt(Offset(_w - 8, r.center.dy));
-    await advance(const Duration(milliseconds: 1300), step: const Duration(milliseconds: 50));
+    final tapped = t.binding.clock.now();
+    var winked = false;
+    for (var i = 0; i < 100 && !winked; i++) {
+      await t.pump(const Duration(milliseconds: 10));
+      final f = robot().debugFace;
+      // Кўз қисишнинг ўртаси (чайқалиш энг кам) — расмда юз тик.
+      if (f != null && f.left == AvaRobotEye.open && f.right == AvaRobotEye.closed && f.bounce > -0.5) {
+        winked = true;
+        await shot('bubble_v2_9_laugh_wink');
+      }
+    }
+    expect(winked, isTrue);
+
+    // 6: кулгидан кейин — салом.
+    await advance(const Duration(milliseconds: 1300) - t.binding.clock.now().difference(tapped),
+        step: const Duration(milliseconds: 50));
     expect(find.byKey(const ValueKey('ava_bubble_balloon')), findsOneWidget);
     await shot('bubble_v2_6_greeting_after_tap');
 
@@ -278,7 +315,7 @@ void main() {
     await t.drag(find.byKey(const ValueKey('home_list')), const Offset(0, -160));
     await advance(const Duration(milliseconds: 1200), step: const Duration(milliseconds: 50));
     expect(find.byKey(const ValueKey('ava_bubble_peek')), findsOneWidget);
-    await shot('bubble_v2_5_peek_left');
+    await shot('bubble_v2_5_peek_left_v2');
 
     // 7: янги очилиш — хабарлар ҳақиқий ясовчилардан (уй — a, нарх — c), ҳар сакрашда биттадан.
     messages = [
@@ -317,7 +354,7 @@ void main() {
     await advance(const Duration(milliseconds: 500), step: const Duration(milliseconds: 50));
     expect(find.byKey(const ValueKey('ava_bubble_peek')), findsOneWidget, reason: events.join(','));
     expect(find.byKey(const ValueKey('ava_bubble_balloon')), findsOneWidget, reason: events.join(','));
-    await shot('bubble_v2_8_peek_balloon');
+    await shot('bubble_v2_8_peek_balloon_v2');
 
     expect(t.takeException(), isNull);
     await t.pumpWidget(const SizedBox());

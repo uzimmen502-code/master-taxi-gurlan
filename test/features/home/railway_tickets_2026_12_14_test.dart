@@ -15,7 +15,9 @@ import 'package:ava_gurlan/features/home/widgets/home_lite_cards.dart';
 import 'package:ava_gurlan/features/home/widgets/home_travel_tickets.dart';
 import 'package:ava_gurlan/features/home/widgets/service_circle_tile.dart';
 import 'package:ava_gurlan/models/service_module_config.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -212,7 +214,7 @@ void main() {
       await t.pumpAndSettle();
     });
 
-    testWidgets('иккинчи босиш (очилиш тугамасдан) — эътиборсиз; тугагач яна очилади', (t) async {
+    testWidgets('иккинчи босиш (очилиш тугамасдан ва танаффусда) — эътиборсиз; танаффусдан кейин яна очилади', (t) async {
       ServiceConfigHolder.setForTest(
           defaults: const ServiceModuleConfig({'railway_tickets': ModuleStatus.enabled}), enforce: true);
       var opened = 0;
@@ -232,12 +234,51 @@ void main() {
       expect(opener.busy, isTrue);
       done.complete();
       await t.pump();
+      // Тугагач ҳам танаффус давомида эътиборсиз (review F2).
+      expect(opener.busy, isTrue);
+      await t.tap(find.byKey(_card));
+      await t.pump();
+      expect(opened, 1);
+      await t.pump(kHomeGatedOpenerCooldown);
       expect(opener.busy, isFalse);
       done = Completer<void>()..complete();
       await t.tap(find.byKey(_card));
       await t.pump();
       expect(opened, 2);
       expect(find.byType(SnackBar), findsNothing);
+      await t.pump(kHomeGatedOpenerCooldown);
+    });
+
+    testWidgets('ҳақиқий вақт: очилиш ~10 мс да тугайди, иккинчи босиш 150 мс дан кейин — илова БИР марта (review F2)',
+        (t) async {
+      ServiceConfigHolder.setForTest(
+          defaults: const ServiceModuleConfig({'railway_tickets': ModuleStatus.enabled}), enforce: true);
+      // Ишлаб чиқариш йўли: дарвоза + [openRailwayTickets] + [openExternalApp] (Android, канал дарҳол `true` — илова бор).
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      const channel = MethodChannel('uz.ava.gurlan/external_app');
+      final calls = <String>[];
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add('${call.method}:${(call.arguments as Map)['package']}');
+        return true;
+      });
+      addTearDown(() => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+      final opener = HomeGatedOpener('railway_tickets');
+      await t.pumpWidget(_host((c) => buildHomeAdsServicesCards(c,
+          ids: const ['railway_tickets'], a: _actions([], railway: () => opener.tap(c, () => openRailwayTickets(c))))));
+      await t.tap(find.byKey(_card));
+      await t.pump(const Duration(milliseconds: 10));
+      await t.pump(const Duration(milliseconds: 140));
+      await t.tap(find.byKey(_card));
+      await t.pump(const Duration(milliseconds: 10));
+      expect(calls, ['openApp:com.axonlogic.uzrailway']);
+      // Танаффусдан кейин яна очилади.
+      await t.pump(kHomeGatedOpenerCooldown);
+      expect(opener.busy, isFalse);
+      await t.tap(find.byKey(_card));
+      await t.pump(const Duration(milliseconds: 10));
+      expect(calls, ['openApp:com.axonlogic.uzrailway', 'openApp:com.axonlogic.uzrailway']);
+      await t.pump(kHomeGatedOpenerCooldown);
     });
 
     testWidgets('очиш хато ташласа ҳам қулф очилади', (t) async {
@@ -250,7 +291,7 @@ void main() {
       })));
       final opener = HomeGatedOpener('railway_tickets');
       await expectLater(opener.tap(ctx, () async => throw StateError('x')), throwsStateError);
-      expect(opener.busy, isFalse);
+      expect(opener.busy, isFalse, reason: 'хато — ҳеч нарса очилмаган, танаффуссиз қайта уриниш мумкин');
     });
 
     testWidgets('очиш шу чақириқ ичида СИНХРОН (кутишсиз) — вебда попап блокер', (t) async {
@@ -265,6 +306,7 @@ void main() {
       final pending = HomeGatedOpener('railway_tickets').tap(ctx, () async => opened++);
       expect(opened, 1, reason: 'Future кутилмасдан олдин чақирилган');
       await pending;
+      await t.pump(kHomeGatedOpenerCooldown);
     });
   });
 

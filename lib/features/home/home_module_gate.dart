@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../core/l10n/l10n_extension.dart';
@@ -51,17 +53,26 @@ class HomeModuleGate {
   }
 }
 
+/// [HomeGatedOpener] очилиш тугагандан кейин ҳам иккинчи босишни шунча вақт эътиборсиз қолдиради (review F2, 2026-12-14:
+/// илова пакет бўйича ~10 мс да очилади — 150 мс оралиқдаги одатий «икки босиш» иккинчи Play саҳифа / вкладка очарди).
+const kHomeGatedOpenerCooldown = Duration(seconds: 1);
+
 /// Ташқи илова/сайт очадиган карточка (эга 2026-12-14: «Поезд чипталари», «Авиа билетлар»): [HomeModuleGate] дарвозаси +
-/// босиш қулфи. Модул ёпиқ бўлса — сабаби айтилади ([HomeModuleGate.onTapBlocked]), очилмайди; очилиш тугагунча
-/// иккинчи босиш эътиборсиз (илова/сайт икки марта очилмасин). [tap] даги `open` ШУ босиш ичида, ҳеч нарса кутилмасдан
-/// чақирилади — вебда `window.open` попап блокерга тушмасин. Нусха ҳолат эгасида (`State`) яшайди.
+/// босиш қулфи. Модул ёпиқ бўлса — сабаби айтилади ([HomeModuleGate.onTapBlocked]), очилмайди; очилиш тугагунча ВА
+/// ундан кейин [cooldown] давомида иккинчи босиш эътиборсиз (илова/сайт икки марта очилмасин). `open` хато ташласа —
+/// қулф дарҳол очилади (ҳеч нарса очилмаган, қайта уриниш мумкин). [tap] даги `open` ШУ босиш ичида, ҳеч нарса
+/// кутилмасдан чақирилади — вебда `window.open` попап блокерга тушмасин. Нусха ҳолат эгасида (`State`) яшайди.
 class HomeGatedOpener {
-  HomeGatedOpener(this.moduleId);
+  HomeGatedOpener(this.moduleId, {this.cooldown = kHomeGatedOpenerCooldown});
 
   final String moduleId;
+
+  /// Очилиш тугагач қулф яна шунча сақланади.
+  final Duration cooldown;
+
   bool _busy = false;
 
-  /// Очилиш давом этяпти (иккинчи босиш эътиборсиз).
+  /// Очилиш давом этяпти ёки танаффус тугамаган (иккинчи босиш эътиборсиз).
   bool get busy => _busy;
 
   Future<void> tap(BuildContext context, Future<void> Function() open) async {
@@ -73,8 +84,14 @@ class HomeGatedOpener {
     _busy = true;
     try {
       await open();
-    } finally {
+    } catch (_) {
       _busy = false;
+      rethrow;
+    }
+    if (cooldown <= Duration.zero) {
+      _busy = false;
+    } else {
+      Timer(cooldown, () => _busy = false);
     }
   }
 }

@@ -191,7 +191,8 @@ void main() {
       await t.pumpAndSettle();
       expect(find.byKey(_sheet), findsNothing);
       expect(sites.calls.length, 1);
-      expect(opener.busy, isFalse, reason: 'варақ ёпилгач қулф очилади');
+      await t.pump(kHomeGatedOpenerCooldown);
+      expect(opener.busy, isFalse, reason: 'варақ ёпилгач (танаффусдан кейин) қулф очилади');
       expect(find.byType(SnackBar), findsNothing);
 
       // Яна очиб — Fly Khiva.
@@ -201,6 +202,7 @@ void main() {
       await t.pumpAndSettle();
       expect(sites.calls.last, ('https://www.flykhiva.uz/', 'air_tickets:fly_khiva'));
       expect(sites.calls.length, 2);
+      await t.pump(kHomeGatedOpenerCooldown);
     });
 
     testWidgets('сайт очилмаса — «air_open_failed» хабари', (t) async {
@@ -228,8 +230,9 @@ void main() {
       expect(find.byKey(_sheet), findsOneWidget);
       Navigator.of(t.element(find.byKey(_sheet))).pop();
       await t.pumpAndSettle();
-      expect(opener.busy, isFalse);
       expect(find.byKey(_sheet), findsNothing);
+      await t.pump(kHomeGatedOpenerCooldown);
+      expect(opener.busy, isFalse);
     });
 
     testWidgets('«Ҳамкорлик» — home_coming_soon хабари; варақ очилмайди', (t) async {

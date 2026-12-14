@@ -685,7 +685,8 @@ function attachCarInsurance(exportsObj, deps) {
   // ── Фойдаланувчи ──
 
   /** Ҳолат: мавжудми, танловлар/нархлар, машина, суғурта муддати, кампания ва менинг рағбатим. */
-  exportsObj.insuranceGetMyState = functions.https.onCall(async (data, context) => {
+  // Бош экран — иссиқ callable, 512 MB (эга 2026-12-15); Европа нусхаси insuranceGetMyStateEu (home_callables_eu.js).
+  exportsObj.insuranceGetMyState = functions.runWith(fnCaps.hotCallable()).https.onCall(async (data, context) => {
     const key = callerKey(context);
     const [cfg, user] = await Promise.all([loadConfig(), userDoc(key)]);
     const u = user ? user.data : {};

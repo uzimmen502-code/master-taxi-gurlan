@@ -793,7 +793,8 @@ function attachHoliday(exportsObj, deps) {
   });
 
   // ── 3. Мижоз: каталог (internal тестерлар ҳам кўради; public — rules орқали тўғридан-тўғри ҳам ўқиш мумкин) ──
-  exportsObj.getHolidayCatalog = functions.https.onCall(async (data, context) => {
+  // Бош экран — иссиқ callable, 512 MB (эга 2026-12-15); Европа нусхаси getHolidayCatalogEu (home_callables_eu.js).
+  exportsObj.getHolidayCatalog = functions.runWith(fnCaps.hotCallable()).https.onCall(async (data, context) => {
     const uid = callerUid(context);
     const [settings, user, occSnap] = await Promise.all([smSettings(), userDoc(uid), db.collection(OCCASIONS).get()]);
     const role = String((user && user.data.role) || 'user');

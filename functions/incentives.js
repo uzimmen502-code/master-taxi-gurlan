@@ -520,7 +520,8 @@ function attachIncentives(exportsObj, deps) {
    * Менга тегишли таклифлар (илова табриклаш/таклиф ойнаси учун). Ёпиқ (off) дастурлар қайтмайди.
    * `needsCar` — фақат машина профили етишмайди (бошқа шартлар мос): «Машинангизни киритинг» таклифи.
    */
-  exportsObj.getMyIncentiveOffers = functions.https.onCall(async (data, context) => {
+  // Бош экран — иссиқ callable, 512 MB (эга 2026-12-15); Европа нусхаси getMyIncentiveOffersEu (home_callables_eu.js).
+  exportsObj.getMyIncentiveOffers = functions.runWith(fnCaps.hotCallable()).https.onCall(async (data, context) => {
     const uid = requireUser(context);
     const profRef = db.collection(PROFILES).doc(uid);
     const [progSnap, userSnap, registeredMs, profSnap] = await Promise.all([

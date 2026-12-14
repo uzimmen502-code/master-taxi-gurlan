@@ -1191,6 +1191,16 @@ service cloud.firestore {
         allow update: if false;
       }
 
+      // AVAGram лайк кўзгуси (эга 2026-12-15): `tv_clips/{clipId}/likes/{userId}` нинг нусхаси — лента ойнаси
+      // лайк ҳолатини 30 тадан БИТТА `documentId in` сўрови билан ўқисин (аввал ҳар клипга алоҳида ўқиш).
+      // Ҳақиқат манбаи — `likes` (ҳисоблагич ва rules унга боғланган); кўзгуни ФАҚАТ сервер ёзади
+      // (`onTvClipLikeWritten` trigger + tools/backfill_liked_tv_clips.js) — клиент ёзса, манбадан ажралиб кетарди.
+      // Ўқиш — фақат эгаси (қайси видеоларни ёқтиргани — шахсий). Тест: functions/test/liked_tv_clips_rules.test.js
+      match /liked_tv_clips/{clipId} {
+        allow read: if isOwner(userId);
+        allow write: if false;
+      }
+
       // «Бозорлар» STAGE 10 — ❤ Танланганлар (ega 2026-11-15): saqlangan
       // ro'yxat (savat emas), barcha bozorlar. Faqat egasi o'qiydi/o'chiradi;
       // yaratish qat'iy shakl bilan, favId == collection + '_' + itemId

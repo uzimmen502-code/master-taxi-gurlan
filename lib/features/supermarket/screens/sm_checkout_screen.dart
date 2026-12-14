@@ -154,6 +154,9 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
   @override
   void initState() {
     super.initState();
+    // Сават ягона манба (2026-12-14): устма-уст очилган бошқа Супермаркет (push) саватни ўзгартирса — рўйхат ва жами
+    // шу заҳоти янгиланади (кўрсатилгани = юбориладиган сават). Киритилган манзил/телефон жойида қолади.
+    _c.addListener(_onCartChanged);
     if (_holiday) _pickDefaultDate();
     _prefillPhone();
     _loadAddresses();
@@ -321,8 +324,22 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
     } catch (_) {}
   }
 
+  void _onCartChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void didUpdateWidget(SmCheckoutScreen old) {
+    super.didUpdateWidget(old);
+    if (!identical(old.controller, widget.controller)) {
+      old.controller.removeListener(_onCartChanged);
+      widget.controller.addListener(_onCartChanged);
+    }
+  }
+
   @override
   void dispose() {
+    _c.removeListener(_onCartChanged);
     _balanceSub?.cancel();
     _incentiveSub?.cancel();
     for (final t in [_mahalla, _street, _house, _landmark, _phone, _giftName, _giftPhone, _giftMsg]) {
@@ -392,7 +409,9 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
       return;
     }
     if (!mounted) return;
-    // Тасдиқ экрани учун нусха (сават муваффақиятдан кейин тозаланади).
+    // Юбориладиган сават: муваффақиятдан кейин саватдан айнан шу айирилади ([SupermarketController.removeOrdered]).
+    final ordered = _c.cart;
+    // Тасдиқ экрани учун нусха (муваффақиятдан кейин юборилгани саватдан чиқади).
     final placedLines = _placedLines();
     final address = _currentAddress;
     final h = widget.holiday;
@@ -406,7 +425,7 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
     final payload = h != null
         ? smHolidayOrderPayload(
             clientRequestId: _keys.keyFor(_scope),
-            cart: _c.cart,
+            cart: ordered,
             address: _address(),
             deliveryDate: smIsoDate(_date!),
             gift: _asGift ? _gift : null,
@@ -418,7 +437,7 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
           )
         : smOrderPayload(
             clientRequestId: _keys.keyFor(_scope),
-            cart: _c.cart,
+            cart: ordered,
             address: _address(),
             origin: _c.cartOrigin,
             seenPrices: seenPrices,
@@ -427,7 +446,8 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
     try {
       final res = await _c.api.placeOrder(payload);
       _keys.settled(_scope);
-      _c.clearCart();
+      // Фақат юборилгани (бутун сават эмас): жавоб кутилаётганда устма-уст очилган бошқа Супермаркетда қўшилгани қолади.
+      _c.removeOrdered(ordered);
       // Манзил эслаб қолинади (5 тагача; best-effort). Совғада олувчи манзили сақланмайди.
       if (!_holiday) unawaited(_book.remember(_saved, address));
       if (!mounted) return;

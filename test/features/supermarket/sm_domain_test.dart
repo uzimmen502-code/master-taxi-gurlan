@@ -124,6 +124,27 @@ void main() {
       expect(c.replaceOffer('a', 'x', 2000).lines.map((l) => '${l.productId}:${l.qtyMilli}'), ['x:2000', 'b:500', 'c:1000']);
       expect(c.replaceOffer('a', 'c', 1000).lines.map((l) => '${l.productId}:${l.qtyMilli}'), ['c:2000', 'b:500']);
     });
+    group('minus (буюртма қилингани айирилади; 2026-12-14)', () {
+      String s(SmCart c) => c.lines.map((l) => '${l.productId}:${l.qtyMilli}').join(' ');
+
+      test('ўзгариш бўлмаган — бўш сават (clearCart билан бир хил)', () {
+        final c = SmCart.empty.add('a', 1000).add('b', 500);
+        expect(c.minus(c), same(SmCart.empty));
+        expect(SmCart.empty.minus(c), same(SmCart.empty));
+      });
+      test('буюртмада йўқ қатор қолади; миқдор ошган бўлса — фарқи қолади', () {
+        final ordered = SmCart.empty.add('a', 1000).add('b', 500);
+        final now = ordered.add('x', 2000).add('a', 1500); // жавоб кутилаётганда: x қўшилди, a +1,5
+        expect(s(now.minus(ordered)), 'a:1500 x:2000');
+      });
+      test('чегара: миқдор камайган ёки қатор олиб ташланган — қатор чиқади, манфий бўлмайди; бўш буюртма — ўзи', () {
+        final ordered = SmCart.empty.add('a', 1000).add('b', 500);
+        final now = ordered.setQty('a', 400).remove('b').add('c', 1); // a 1→0,4; b йўқ
+        expect(s(now.minus(ordered)), 'c:1');
+        expect(now.minus(ordered).qtyOf('a'), 0);
+        expect(now.minus(SmCart.empty), same(now), reason: 'айириладиган йўқ — ўзгармайди (ёзилмайди)');
+      });
+    });
     test('JSON: бузилган/такрор/манфий ёзув ташланади', () {
       final c = SmCart.fromJson(jsonDecode('[{"p":"a","q":1500},{"p":"a","q":1},{"p":"b","q":-1},{"x":1},"z"]'));
       expect(c.lines.map((l) => l.productId), ['a']);
@@ -169,6 +190,54 @@ void main() {
       await SmCartStore().save(SmCart.empty);
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getKeys().where((k) => k.startsWith('sm_cart_v1_')), isEmpty);
+    });
+
+    // Ягона манба (2026-12-14): устма-уст очилган Супермаркетлар — ҳар бирининг ўз [SmCartStore] нусхаси, ёзув битта.
+    group('update / peek (ягона манба)', () {
+      List<String> lines(SmCart? c) => [for (final l in c!.lines) '${l.productId}:${l.qtyMilli}'];
+
+      test('икки нусха: ҳар ўзгариш энг охирги ёзувга қўлланади, ҳар бирида revision ошади', () async {
+        SharedPreferences.setMockInitialValues({'user_phone': '+998901234567'});
+        final s1 = SmCartStore(), s2 = SmCartStore();
+        await s1.load();
+        await s2.load();
+        final rev = SmCartStore.revision.value;
+        s1.update((c) => c.add('a', 1000));
+        expect(lines(s2.peek()), ['a:1000'], reason: 'иккинчи нусха дарров кўради (await йўқ)');
+        s2.update((c) => c.add('b', 500));
+        s1.update((c) => c.setQty('a', 2000));
+        expect(lines(s1.peek()), ['a:2000', 'b:500']);
+        expect(SmCartStore.revision.value, rev + 3);
+        await pumpEventQueue();
+        expect(lines(await SmCartStore().load()), ['a:2000', 'b:500'], reason: 'дискда ҳам (янги нусха)');
+      });
+
+      test('load\'гача — null (ёзилмайди, revision ўзгармайди); ўзгармаган сават — ёзилмайди', () async {
+        SharedPreferences.setMockInitialValues({'user_phone': '+998901234567'});
+        final s = SmCartStore();
+        final rev = SmCartStore.revision.value;
+        expect(s.peek(), isNull);
+        expect(s.update((c) => c.add('a', 1000)), isNull);
+        expect((await SmCartStore().load()).isEmpty, isTrue);
+        await s.load();
+        expect(s.update((c) => c.add('a', 0)), same(SmCart.empty), reason: 'миқдор 0 — ўзгариш йўқ');
+        expect(SmCartStore.revision.value, rev);
+      });
+
+      test('чегара: аккаунт алмашса — ҳар телефоннинг ўз ёзуви; бузилган ёзув — бўш (load каби) ва устидан ёзилади',
+          () async {
+        SharedPreferences.setMockInitialValues({'user_phone': '+998901234567', 'sm_cart_v1_998911112233': '{бузуқ'});
+        final s = SmCartStore();
+        await s.load();
+        s.update((c) => c.add('a', 1000));
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('user_phone', '+998911112233');
+        expect(s.peek()!.isEmpty, isTrue, reason: 'бошқа аккаунт — олдинги аккаунт сават кўринмайди');
+        s.update((c) => c.add('b', 1000));
+        expect(lines(s.peek()), ['b:1000']);
+        await prefs.setString('user_phone', '+998901234567');
+        expect(lines(s.peek()), ['a:1000'], reason: 'биринчи аккаунт ёзуви тегилмади');
+      });
     });
   });
 

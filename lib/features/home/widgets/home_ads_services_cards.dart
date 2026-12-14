@@ -97,13 +97,15 @@ HomeLiteCardData? _card(BuildContext context, String id, HomeAdsServicesActions 
           fit: HomeLiteImageFit.contain,
           onTap: a.openRailwayTickets,
         ),
-      // «Авиа билетлар» (эга 2026-12-14): Поезддан кейин; авиакомпаниялар расмий сайтлари варағи. Расм йўқ — иконка.
+      // «Авиа билетлар» (эга 2026-12-14): Поезддан кейин; авиакомпаниялар расмий сайтлари варағи. Расм — эганинг
+      // «AVA Авиачипталар» баннери (бутунлай кўринади, четлари ўша расм билан).
       'air_tickets' => HomeLiteCardData(
           id: 'air_tickets',
           title: context.tr(kHomeAdsServicesCardTitleKeys['air_tickets']!),
           caption: context.tr('home_lite_air_caption'),
+          imagePath: kHomeAirTicketsCardImage,
           icon: Icons.flight_takeoff_rounded,
-          fit: HomeLiteImageFit.contain,
+          fit: HomeLiteImageFit.cover,
           onTap: a.openAirTickets,
         ),
       'relatives_bday' => HomeLiteCardData(

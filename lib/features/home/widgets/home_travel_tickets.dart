@@ -11,6 +11,10 @@ import '../home_module_gate.dart';
 /// генератор `tools/make_railway_uty_logo_svg.py`). Карточкада кулранг ўрин ўртасида ([HomeLiteImageFit.contain]).
 const kHomeRailwayTicketsCardImage = 'assets/images/services/service_railway_uty.svg';
 
+/// «Авиа билетлар» карточкаси расми — «AVA Авиачипталар» баннери (эга расми 2026-12-14; 720×405 webp). Карточкада
+/// бутунлай кўринади ([HomeLiteImageFit.cover] — contain + четлари ўша расм билан).
+const kHomeAirTicketsCardImage = 'assets/images/home/card_air_tickets_v1.webp';
+
 /// «Поезд чипталари» (эга 2026-12-14): «Ўзбекистон темир йўллари»нинг расмий чипта иловаси ([kUzRailwayTicketsApp]) —
 /// Click / Payme / Paynet тугмаларининг ўша механизми ([openExternalApp]: илова бўлса — илова, бўлмаса — дўкон / расмий
 /// сайт). Ҳеч нарса очилмаса — «Иловани очиб бўлмади». Матн ва [ScaffoldMessenger] биринчи кутишдан ОЛДИН олинади;
@@ -54,7 +58,13 @@ class HomeTravelTicketsOpeners {
 /// «Авиа билетлар» рўйхатидаги авиакомпания — расмий сайти билан (эга 2026-12-14).
 @immutable
 class AirlineSite {
-  const AirlineSite({required this.id, required this.name, required this.url, this.checkCarrier = false});
+  const AirlineSite({
+    required this.id,
+    required this.name,
+    required this.url,
+    required this.image,
+    this.checkCarrier = false,
+  });
 
   /// Калит (`air_option_<id>`) ва лог учун.
   final String id;
@@ -65,6 +75,9 @@ class AirlineSite {
   /// Авиакомпаниянинг ўз расмий сайти (воситачи эмас).
   final String url;
 
+  /// Варақдаги расм (эга расми 2026-12-14; 960×540 webp, 16:9).
+  final String image;
+
   /// Изоҳ ўрнида «брон пайтида рейсни қайси компания бажаришини текширинг» (эга 2026-12-14, Fly Khiva: давлат
   /// реестрида «Fly Khiva Group» гувоҳномаси юк ташиш учун кўрсатилган — йўловчи рейсининг ташувчиси брон саҳифасида
   /// текширилади).
@@ -74,21 +87,47 @@ class AirlineSite {
 /// «Авиа билетлар» — ЯГОНА манба, эга жадвали ва тартиби (2026-12-14). Фақат авиакомпанияларнинг РАСМИЙ сайтлари:
 /// EasyBooking ва бошқа воситачи ҳаволалари ЙЎҚ (эга қоидаси 2026-12-14). AVA чипта сотмайди.
 const kAirlineSites = <AirlineSite>[
-  AirlineSite(id: 'uzairways', name: 'Uzbekistan Airways', url: 'https://www.uzairways.com/en'),
-  AirlineSite(id: 'qanot_sharq', name: 'Qanot Sharq', url: 'https://qanotsharq.com/uz'),
-  AirlineSite(id: 'centrum_air', name: 'Centrum Air', url: 'https://centrum-air.com/en'),
-  AirlineSite(id: 'silk_avia', name: 'Silk Avia', url: 'https://silk-avia.com/en/'),
-  AirlineSite(id: 'air_samarkand', name: 'Air Samarkand', url: 'https://airsamarkand.com/'),
-  AirlineSite(id: 'fly_khiva', name: 'Fly Khiva', url: 'https://www.flykhiva.uz/', checkCarrier: true),
+  AirlineSite(
+      id: 'uzairways',
+      name: 'Uzbekistan Airways',
+      url: 'https://www.uzairways.com/en',
+      image: 'assets/images/home/air_uzairways_v1.webp'),
+  AirlineSite(
+      id: 'qanot_sharq',
+      name: 'Qanot Sharq',
+      url: 'https://qanotsharq.com/uz',
+      image: 'assets/images/home/air_qanot_sharq_v1.webp'),
+  AirlineSite(
+      id: 'centrum_air',
+      name: 'Centrum Air',
+      url: 'https://centrum-air.com/en',
+      image: 'assets/images/home/air_centrum_air_v1.webp'),
+  AirlineSite(
+      id: 'silk_avia',
+      name: 'Silk Avia',
+      url: 'https://silk-avia.com/en/',
+      image: 'assets/images/home/air_silk_avia_v1.webp'),
+  AirlineSite(
+      id: 'air_samarkand',
+      name: 'Air Samarkand',
+      url: 'https://airsamarkand.com/',
+      image: 'assets/images/home/air_air_samarkand_v1.webp'),
+  AirlineSite(
+      id: 'fly_khiva',
+      name: 'Fly Khiva',
+      url: 'https://www.flykhiva.uz/',
+      image: 'assets/images/home/air_fly_khiva_v1.webp',
+      checkCarrier: true),
 ];
 
 /// Сайт очувчи — сукут [openExternalUrl]; тест учун сохта.
 typedef AirlineSiteOpener = Future<bool> Function(String url, {required String id});
 
-/// «Авиа билетлар» варағи (эга 2026-12-14): сарлавҳа, [kAirlineSites] (номи + «Расмий сайт»; [AirlineSite.checkCarrier]
-/// — ташувчини текшириш эслатмаси), остида «AVA фақат йўналтиради». Қатор босилса варақ ёпилади ва сайт ташқарида
-/// ДАРҲОЛ очилади ([openExternalUrl]; вебда — янги вкладка, кутишсиз: попап блокер). Очилмаса — «Сайтни очиб бўлмади».
-/// Логда фақат `app=air_tickets:<id>` (шахсий маълумотсиз). Варақ ёпилганда тугайди. [openSite] — тест учун.
+/// «Авиа билетлар» варағи (эга 2026-12-14): сарлавҳа, [kAirlineSites] — эга расмлари билан карточкалар (2 устун,
+/// кенг экранда 3; расм 16:9 + номи + «Расмий сайт»; [AirlineSite.checkCarrier] — ташувчини текшириш эслатмаси), остида
+/// «AVA фақат йўналтиради». Карточка босилса варақ ёпилади ва сайт ташқарида ДАРҲОЛ очилади ([openExternalUrl]; вебда —
+/// янги вкладка, кутишсиз: попап блокер). Очилмаса — «Сайтни очиб бўлмади». Логда фақат `app=air_tickets:<id>`
+/// (шахсий маълумотсиз). Варақ ёпилганда тугайди. [openSite] — тест учун.
 Future<void> showAirTicketsSheet(BuildContext context, {AirlineSiteOpener? openSite}) {
   final messenger = ScaffoldMessenger.maybeOf(context);
   final failedText = context.tr('air_open_failed');
@@ -110,21 +149,36 @@ Future<void> showAirTicketsSheet(BuildContext context, {AirlineSiteOpener? openS
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                 child: Text(ctx.tr('air_sheet_title'), style: AvaText.homeCardTitle.copyWith(color: c.ink)),
               ),
-              for (final a in kAirlineSites)
-                ListTile(
-                  key: ValueKey('air_option_${a.id}'),
-                  leading: Icon(Icons.flight_rounded, color: c.ink2),
-                  title: Text(a.name),
-                  subtitle: Text(ctx.tr(a.checkCarrier ? 'air_check_carrier' : 'air_official_site')),
-                  trailing: Icon(Icons.open_in_new_rounded, color: c.ink3),
-                  onTap: () {
-                    Navigator.of(ctx).pop();
-                    // Кутишсиз: вебда window.open шу босиш ичида чақирилади.
-                    unawaited(open(a.url, id: 'air_tickets:${a.id}').then((ok) {
-                      if (!ok) messenger?.showSnackBar(SnackBar(content: Text(failedText)));
-                    }));
-                  },
-                ),
+              LayoutBuilder(builder: (context, box) {
+                const gap = 12.0, pad = 16.0;
+                final cols = box.maxWidth >= 600 ? 3 : 2;
+                final w = (box.maxWidth - 2 * pad - (cols - 1) * gap) / cols;
+                return Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: pad),
+                  child: Wrap(
+                    spacing: gap,
+                    runSpacing: gap,
+                    children: [
+                      for (final a in kAirlineSites)
+                        SizedBox(
+                          width: w,
+                          child: _AirlineCard(
+                            site: a,
+                            subtitle: ctx.tr(a.checkCarrier ? 'air_check_carrier' : 'air_official_site'),
+                            onTap: () {
+                              Navigator.of(ctx).pop();
+                              // Кутишсиз: вебда window.open шу босиш ичида чақирилади.
+                              unawaited(open(a.url, id: 'air_tickets:${a.id}').then((ok) {
+                                if (!ok) messenger?.showSnackBar(SnackBar(content: Text(failedText)));
+                              }));
+                            },
+                          ),
+                        ),
+                    ],
+                  ),
+                );
+              }),
+              const SizedBox(height: 4),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
                 child: Text(
@@ -139,4 +193,77 @@ Future<void> showAirTicketsSheet(BuildContext context, {AirlineSiteOpener? openS
       );
     },
   );
+}
+
+/// Варақдаги авиакомпания карточкаси: расм (16:9, юмалоқ четли) + номи + изоҳ ва «ташқарида очилади» белгиси.
+/// Бутун карточка — битта босиш жойи (`air_option_<id>`).
+class _AirlineCard extends StatelessWidget {
+  const _AirlineCard({required this.site, required this.subtitle, required this.onTap});
+
+  final AirlineSite site;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.ava;
+    final radius = BorderRadius.circular(14);
+    return Material(
+      color: c.surface,
+      borderRadius: radius,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: ValueKey('air_option_${site.id}'),
+        onTap: onTap,
+        child: DecoratedBox(
+          decoration: BoxDecoration(borderRadius: radius, border: Border.all(color: c.line)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              AspectRatio(
+                aspectRatio: 16 / 9,
+                child: Image.asset(
+                  site.image,
+                  key: ValueKey('air_image_${site.id}'),
+                  fit: BoxFit.cover,
+                  cacheWidth: 640,
+                  errorBuilder: (_, __, ___) => ColoredBox(
+                    color: c.surface2,
+                    child: Center(child: Icon(Icons.flight_rounded, color: c.ink2)),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(10, 8, 8, 10),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // Узун ном («Uzbekistan Airways») кесилмасин — бир қаторда кичрайади.
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: AlignmentDirectional.centerStart,
+                            child: Text(site.name, maxLines: 1, style: AvaText.homeCardTitle.copyWith(color: c.ink)),
+                          ),
+                          const SizedBox(height: 2),
+                          // Fly Khiva эслатмаси (ташувчини текшириш) тўлиқ кўринсин — 4 қаторгача.
+                          Text(subtitle,
+                              maxLines: 4,
+                              overflow: TextOverflow.ellipsis,
+                              style: AvaText.homeCardCaption.copyWith(color: c.ink2)),
+                        ],
+                      ),
+                    ),
+                    Icon(Icons.open_in_new_rounded, size: 18, color: c.ink3),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

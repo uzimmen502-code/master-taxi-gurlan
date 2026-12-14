@@ -9,7 +9,11 @@
  *    чегара кодда эмас, созламада (`settings/sm_price_index.outlierPct`, йўқ бўлса 50) — PROPOSED.
  *
  * Манба (CONFIRMED, коддан): `platform_products`, `smGroupId > ''` (илова каталоги сўрови билан бир хил). Сотувдаги
- * таклиф — supermarket.offerSellable (active, нарх > 0, қолдиқ > 0) ва намуна эмас (`smSample`). Нарх — ХАРИДОР нархи
+ * таклиф — ОДДИЙ харидор ҳозир буюртма қила оладигани (текширув 2026-12-14, 7-банд — буюртма йўли билан бир хил):
+ * supermarket.offerSellable (active, нарх > 0) + қолдиқ ≥ энг кичик рухсат этилган миқдор (қадам — stepMilliOf; ҳамкор
+ * таклифида smMinQty — farmerDirect.minQtyProblem), намуна эмас (`smSample`), ва шартномали деҳқон таклифи деҳқон
+ * режими ҳамма учун очиқ бўлмаса (stage ≠ public) — КИРМАЙДИ (илова isFarmerOffer яширади, сервер FARMER_DIRECT_CLOSED).
+ * Нарх — ХАРИДОР нархи
  * (supermarket.buyerPriceOf: smBuyerPrice → price; «AVA ҳақи билан»). Вилоят — таклифнинг `smRegionId` (харидорга фақат
  * ўз вилоятидагилари кўринади, supermarket.js OFFER_REGION_MISMATCH); вилояти йўқ таклиф индексга КИРМАЙДИ (санаб,
  * логга ёзилади — қаерга тегишлилигини тахмин қилмаймиз, 1-банд).
@@ -22,6 +26,12 @@
  * Шубҳали арзон (outlier): гуруҳ × вилоят × бирлик ичидаги БАРЧА навлар медианаси M; нарх p < M × (100 − pct) / 100
  * бўлса (айнан чегарада — шубҳали ЭМАС, «50 %дан ортиқ» талқини) — индексга кирмайди ва `sm_price_flags`'га ёзилади.
  * Бутун арифметика: p × 200 < M2 × (100 − pct), бу ерда M2 = 2 × медиана (жуфт сонда икки ўртанинг йиғиндиси).
+ * Белгиси очиқ (`active`) таклиф фақат ячейкасида белгисиз таклиф бўлган кечаси қайта баҳоланади; якка ёки фақат
+ * белгилилар — солиштириш йўқ: индексга кирмайди, белги очиқ қолади (текширув 2026-12-14, server-index-1). Белги
+ * ёпилади: баҳоланиб нормал чиқса (`clearReason: 'normal'`) ёки таклиф ўчирилса (`'gone'`); сотувдан вақтинча чиқса — йўқ.
+ *
+ * Ҳисоб қоидаси калити (`rule` = INDEX_RULES:outlierPct) кунлик нусхага ёзилади; p1/p7 фақат шу калит тенг кундан
+ * олинади — созлама ёки код қоидаси ўзгарса, нарх ўзгармасдан сохта «арзонлашди» чиқмайди (9-банд ўхшаши).
  *
  * Ёзади (ҳар кеча; детерминистик — бир кунда қайта ишга тушса ўша натижа, 21-банд):
  *   sm_price_index/{regionId}            — вилоят: бугунги қаторлар [{g, v, u, p, n, id, p1?, p7?}]
@@ -37,6 +47,7 @@
  */
 
 const sm = require('./supermarket');
+const farmerDirect = require('./sm_farmer_direct');
 
 const MODULE = 'sm_price_index';
 const PRODUCTS = 'platform_products';
@@ -47,6 +58,14 @@ const FLAGS = 'sm_price_flags';
 const CONFIG_DOC = Object.freeze(['settings', 'sm_price_index']);
 const TAXONOMY_DOC = Object.freeze(['taxonomy', 'supermarket']);
 const SCHEMA = 1;
+/**
+ * Индексга кириш қоидалари версияси: қайси таклиф киришини ўзгартирадиган ҳар код ўзгаришида ОШИРИЛАДИ (тарих
+ * солиштирмаси шу билан — ruleKeyOf). 1 — дастлабки (2026-12-13); 2 — буюртма қилиб бўладиган қолдиқ, деҳқон
+ * режими, очиқ белгили таклиф (текширув 2026-12-14).
+ */
+const INDEX_RULES = 2;
+/** Илова каталоги сўрови чегараси (supermarket_repository.dart `limit(2000)`): ошса илова баъзи гуруҳларни кўрмайди — лог. */
+const APP_CATALOG_LIMIT = 2000;
 /** Кунлик жадвал (Тошкент): 02:50 — бошқа тунги ишлар (00:10, 03:30, 04:20, 04:40) билан устма-уст тушмайди. PROPOSED. */
 const SCHEDULE = '50 2 * * *';
 const DAY_MS = 86400000;
@@ -57,12 +76,16 @@ const WRITE_CHUNK = 400;
 const DEFAULTS = Object.freeze({ enabled: true, outlierPct: 50, lowDataBelow: 2, historyDays: 30 });
 const PACK_UNITS = Object.freeze(['kg', 'l', 'piece']);
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+/** Ҳужжат id сифатида ишлатиладиган вилоят/гуруҳ id: ID_RE ва Firestore заҳираси эмас (`__…__` — ёзишда хато). */
+const docIdOk = (s) => typeof s === 'string' && ID_RE.test(s) && !/^__.*__$/.test(s);
 /** Таклифдан фақат шу майдонлар ўқилади (`select`) — тармоқ ва хотира тежами. */
 const PRODUCT_FIELDS = Object.freeze(['smGroupId', 'smVariety', 'price', 'smBuyerPrice', 'unit', 'packQty', 'packUnit', 'smStatus',
-  'stock', 'smSample', 'smRegionId', 'smDeleted']);
+  'stock', 'smSample', 'smRegionId', 'smDeleted', 'qtyStep', 'smMinQty', 'smPartnerKey', 'smSeller']);
 
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const intIn = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+/** Фақат ўз майдони (прототип калити — 'constructor' ва ҳ.к. — эмас). */
+const own = (o, k) => (o != null && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
 
 /** Созлама (соф): нотўғри/йўқ қиймат — DEFAULTS (сабаблари `problems` да, логга). */
 function configOf(raw) {
@@ -145,45 +168,95 @@ function varietyIdOf(d) {
   return ID_RE.test(id) ? id : '';
 }
 
+/**
+ * Энг кичик рухсат этилган буюртма миқдори (мили) — буюртма йўли билан БИР ХИЛ: қадам (supermarket.stepMilliOf, айнан
+ * priceSupermarketOrder ифодаси) ва ҳамкор таклифида smMinQty (supermarket.js MIN_QTY — farmerDirect.minQtyProblem фақат
+ * smPartnerKey бор таклифда); миқдор қадамга каррали бўлиши шарт. Илова кўзгуси — SmOffer.minOrderMilli.
+ */
+function minOrderMilliOf(d) {
+  const step = sm.stepMilliOf(d);
+  const m = d && d.smPartnerKey ? sm.toMilli(d.smMinQty) : null;
+  return m != null && m > step ? Math.ceil(m / step) * step : step;
+}
+
+/**
+ * Оддий харидор ҲОЗИР буюртма қила оладими (миқдор/қолдиқ томондан): сотувда (offerSellable) ВА қолдиқ ≥ энг кичик
+ * миқдор. Аввал фақат stock > 0 эди — 0.5 кг қолдиқли (қадам 1 кг) таклиф индексда «энг арзон» бўлиб, буюртмада
+ * OUT_OF_STOCK / QTY_STEP_INVALID (текширув 2026-12-14). Илова SmOffer.available (stock ≥ step) билан ҳам мос.
+ */
+function orderableNow(d) {
+  if (!sm.offerSellable(d)) return false;
+  const stock = sm.toMilli(Number(d.stock));
+  return stock != null && stock >= minOrderMilliOf(d);
+}
+
+/**
+ * Шартномали деҳқон таклифи ОДДИЙ харидорга ёпиқми — илова SupermarketController.isFarmerOffer кўзгуси (smPartnerKey +
+ * деҳқон гуруҳи + smSeller нусхаси: farmName бор, contract: true, муддати бугун ёки кейин) ва режим ҳамма учун очиқ эмас
+ * (settings/sm_farmer_direct stage ≠ public; internal — фақат админ/тестер, бу индекс эса ҳаммага). Созлама йўқ/бузуқ
+ * (`fs` null) — деҳқон режими йўқ: илова ва сервер бундай таклифни оддий деб сотади.
+ */
+function farmerClosedFor(d, fs, day) {
+  if (!fs || fs.stage === 'public') return false;
+  const key = typeof d.smPartnerKey === 'string' ? d.smPartnerKey.trim() : '';
+  if (!key || !farmerDirect.isFarmerGroup(fs, d.smGroupId)) return false;
+  const s = d.smSeller;
+  if (!isPlainObject(s) || s.contract !== true) return false;
+  if (!(typeof s.farmName === 'string' && s.farmName.trim())) return false;
+  const until = typeof s.contractUntil === 'string' ? s.contractUntil.trim() : '';
+  return until === '' || until >= day;
+}
+
+/** Тарих солиштирмаси калити: қоидалар версияси + outlierPct (бошқа қоида билан ҳисобланган кун билан солиштирилмайди). */
+const ruleKeyOf = (cfg) => `${INDEX_RULES}:${cfg.outlierPct}`;
+
 const cmpStr = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 /** Энг арзон танлови: нарх, тенгда таклиф id (барқарор). */
 const better = (a, b) => a.p < b.p || (a.p === b.p && a.id < b.id);
 
 /**
- * Индексни ҳисоблаш (соф). offers — [{id, data}], groupUnits — {groupId: unit}, cfg — configOf().
- * Қайтаради: { regions: {r: rows}, groups: {g: rows}, flags: [...], stats }.
+ * Индексни ҳисоблаш (соф). offers — [{id, data}], groupUnits — {groupId: unit}, cfg — configOf(), held — белгиси очиқ
+ * таклиф id'лари (Set), farmer — farmerDirect.farmerSettingsOf() ёки null, day — Тошкент санаси (шартнома муддати учун).
+ * Қайтаради: { regions: {r: rows}, groups: {g: rows}, flags: [...], judged: Set, stats } (regions/groups — прототипсиз
+ * объект: id 'constructor' бўлса ҳам хавфсиз). judged — бугун медиана билан баҳоланган таклифлар (белги ёпиш учун).
  * Region rows: {g, v, u, p, n, id} (v '' — барча навлар); group rows: {r, v, u, p, n, id}. Тартиб — детерминистик.
  */
-function buildIndex({ offers, groupUnits, cfg }) {
-  const stats = { offers: 0, sellable: 0, noRegion: 0, notComparable: 0, outliers: 0, rows: 0, truncated: 0 };
+function buildIndex({ offers, groupUnits, cfg, held = new Set(), farmer = null, day = '' }) {
+  const stats = { offers: 0, sellable: 0, noRegion: 0, notComparable: 0, outliers: 0, held: 0, farmerClosed: 0, rows: 0, truncated: 0 };
   /** cell `${r}\u0000${g}\u0000${u}` → [{id, v, p, price}] */
   const cells = new Map();
   for (const o of offers) {
     stats.offers += 1;
     const d = o && o.data;
     const id = o && typeof o.id === 'string' ? o.id : '';
-    if (!id || !isPlainObject(d) || d.smSample === true || d.smDeleted === true || !sm.offerSellable(d)) continue;
+    if (!id || !isPlainObject(d) || d.smSample === true || d.smDeleted === true || !orderableNow(d)) continue;
     const price = sm.buyerPriceOf(d);
     if (!Number.isInteger(price) || price <= 0) continue;
+    if (farmerClosedFor(d, farmer, day)) { stats.farmerClosed += 1; continue; }
     stats.sellable += 1;
     const r = typeof d.smRegionId === 'string' ? d.smRegionId.trim() : '';
-    if (!ID_RE.test(r)) { stats.noRegion += 1; continue; }
+    if (!docIdOk(r)) { stats.noRegion += 1; continue; }
     const g = d.smGroupId;
-    if (!ID_RE.test(g)) { stats.notComparable += 1; continue; }
-    const b = basisOf(d, groupUnits[g], price);
+    if (!docIdOk(g)) { stats.notComparable += 1; continue; }
+    const b = basisOf(d, own(groupUnits, g), price);
     if (b.skip) { stats.notComparable += 1; continue; }
     const key = `${r}\u0000${g}\u0000${b.u}`;
     if (!cells.has(key)) cells.set(key, []);
     cells.get(key).push({ id, v: varietyIdOf(d), p: b.p, price });
   }
 
-  const regions = {};
-  const groups = {};
+  const regions = Object.create(null);
+  const groups = Object.create(null);
   const flags = [];
+  const judged = new Set();
   const keys = [...cells.keys()].sort(cmpStr);
   for (const key of keys) {
     const [r, g, u] = key.split('\u0000');
     const list = cells.get(key);
+    // Белгиси очиқ таклиф фақат белгисиз қўшни бор ячейкада қайта баҳоланади: якка ёки фақат белгилилар — солиштириш
+    // йўқ (медианаси ўзи), аввалги қарор сақланади — индексга кирмайди, белги очиқ (server-index-1).
+    if (!list.some((x) => !held.has(x.id))) { stats.held += list.length; continue; }
+    for (const x of list) judged.add(x.id);
     const mX2 = medianX2(list.map((x) => x.p).sort((a, b) => a - b));
     const kept = [];
     for (const x of list) {
@@ -222,7 +295,7 @@ function buildIndex({ offers, groupUnits, cfg }) {
     if (groups[g].length > MAX_ROWS) groups[g] = groups[g].slice(0, MAX_ROWS);
   }
   flags.sort((a, b) => cmpStr(a.productId, b.productId));
-  return { regions, groups, flags, stats };
+  return { regions, groups, flags, judged, stats };
 }
 
 /** Кечаги ва 7 кун олдинги энг арзон нархни қаторларга қўшиш (соф). prevRows/prev7Rows — кунлик нусха қаторлари. */
@@ -259,11 +332,24 @@ async function runPriceIndex(db, admin, { nowMs = Date.now(), log = () => {} } =
   if (cfg.problems.length) log({ action: 'config', result: 'invalid_fields_defaulted', errorCode: 'SM_PRICE_INDEX_CONFIG_INVALID', fields: cfg.problems });
   const day = dayKeyOf(nowMs);
   if (!cfg.enabled) return { day, skipped: 'disabled' };
+  const rule = ruleKeyOf(cfg);
 
-  const taxSnap = await db.collection(TAXONOMY_DOC[0]).doc(TAXONOMY_DOC[1]).get();
+  const flagCol = db.collection(FLAGS);
+  const [taxSnap, farmerSnap, activeFlags] = await Promise.all([
+    db.collection(TAXONOMY_DOC[0]).doc(TAXONOMY_DOC[1]).get(),
+    db.collection(farmerDirect.SETTINGS_DOC[0]).doc(farmerDirect.SETTINGS_DOC[1]).get(),
+    flagCol.where('active', '==', true).get(),
+  ]);
   const groupUnits = groupUnitsOf(taxSnap.exists ? taxSnap.data() : null);
+  const farmer = farmerDirect.farmerSettingsOf(farmerSnap.exists ? farmerSnap.data() : null);
+  const held = new Set(activeFlags.docs.map((s) => s.id));
   const prodSnap = await db.collection(PRODUCTS).where('smGroupId', '>', '').select(...PRODUCT_FIELDS).get();
-  const built = buildIndex({ offers: prodSnap.docs.map((s) => ({ id: s.id, data: s.data() })), groupUnits, cfg });
+  // Илова каталоги битта сўров, limit(2000): ошса илова баъзи гуруҳ таклифларини юкламайди, индекс эса уларни кўрсатади
+  // (contract-parity-4) — олдиндан кўриниши учун огоҳлантириш.
+  if (prodSnap.size > APP_CATALOG_LIMIT) {
+    log({ action: 'catalog', result: 'over_app_limit', errorCode: 'SM_PRICE_INDEX_CATALOG_OVER_APP_LIMIT', docs: prodSnap.size, limit: APP_CATALOG_LIMIT });
+  }
+  const built = buildIndex({ offers: prodSnap.docs.map((s) => ({ id: s.id, data: s.data() })), groupUnits, cfg, held, farmer, day });
 
   const writes = [];
   const indexCol = db.collection(INDEX);
@@ -273,14 +359,16 @@ async function runPriceIndex(db, admin, { nowMs = Date.now(), log = () => {} } =
 
   // Вилоятлар: бугунги + аввал индексда бўлган (бугун таклифи қолмагани — бўш қатор, «маълумот йўқ»).
   const existingRegions = (await indexCol.select().get()).docs.map((s) => s.id);
-  const regionIds = [...new Set([...Object.keys(built.regions), ...existingRegions])].filter((r) => ID_RE.test(r)).sort(cmpStr);
+  const regionIds = [...new Set([...Object.keys(built.regions), ...existingRegions])].filter(docIdOk).sort(cmpStr);
   for (const r of regionIds) {
     const ref = indexCol.doc(r);
     const [p1Snap, p7Snap] = await Promise.all([ref.collection(DAYS).doc(yesterday).get(), ref.collection(DAYS).doc(weekAgo).get()]);
     const today = built.regions[r] || [];
-    const rows = withHistory(today, p1Snap.exists ? p1Snap.data().rows : [], p7Snap.exists ? p7Snap.data().rows : []);
-    writes.push({ ref, data: { regionId: r, day, schema: SCHEMA, rows, lowDataBelow: cfg.lowDataBelow, computedAt: FV.serverTimestamp() } });
-    writes.push({ ref: ref.collection(DAYS).doc(day), data: { regionId: r, day, schema: SCHEMA, rows: today.map(dayRowOf), computedAt: FV.serverTimestamp() } });
+    // Тарих фақат шу қоида билан ҳисобланган кундан (калит йўқ/бошқа — солиштирилмайди, p1/p7 йўқ).
+    const hist = (snap) => (snap.exists && snap.get('rule') === rule ? snap.get('rows') : []);
+    const rows = withHistory(today, hist(p1Snap), hist(p7Snap));
+    writes.push({ ref, data: { regionId: r, day, schema: SCHEMA, rule, rows, lowDataBelow: cfg.lowDataBelow, computedAt: FV.serverTimestamp() } });
+    writes.push({ ref: ref.collection(DAYS).doc(day), data: { regionId: r, day, schema: SCHEMA, rule, rows: today.map(dayRowOf), computedAt: FV.serverTimestamp() } });
     const old = await ref.collection(DAYS).where('day', '<', cutoff).limit(50).get();
     for (const s of old.docs) writes.push({ ref: s.ref, del: true });
   }
@@ -293,19 +381,27 @@ async function runPriceIndex(db, admin, { nowMs = Date.now(), log = () => {} } =
   for (const s of (await groupCol.select().get()).docs) if (!built.groups[s.id]) writes.push({ ref: s.ref, del: true });
 
   // Шубҳали нархлар: янгиси — status 'open'; мавжудида админ қарори (status, reviewedBy…) сақланади, фақат кузатув
-  // майдонлари янгиланади. Бугун шубҳали бўлмаган очиқ белги — active: false (тарих ўчмайди, 16-банд).
-  const flagCol = db.collection(FLAGS);
+  // майдонлари янгиланади. Ёпилган белги қайта шубҳали бўлса — янги давр (episodeDay; clearedDay/clearReason ўчади,
+  // firstDay — биринчи марта). Очиқ белги ёпилади фақат: бугун баҳоланиб нормал чиқса ('normal') ёки таклиф ўчирилган
+  // бўлса ('gone'); баҳоланмаган (якка, вақтинча сотувда эмас) — очиқ қолади. Ҳужжат ўчмайди (16-банд).
   const flagRefs = built.flags.map((f) => flagCol.doc(f.productId));
   const flagSnaps = flagRefs.length ? await db.getAll(...flagRefs) : [];
   built.flags.forEach((f, i) => {
-    const exists = flagSnaps[i] && flagSnaps[i].exists;
+    const snap = flagSnaps[i];
     const data = { ...f, active: true, lastDay: day, updatedAt: FV.serverTimestamp() };
-    if (!exists) Object.assign(data, { status: 'open', firstDay: day, createdAt: FV.serverTimestamp() });
+    if (!snap || !snap.exists) Object.assign(data, { status: 'open', firstDay: day, episodeDay: day, createdAt: FV.serverTimestamp() });
+    else if (snap.get('active') !== true) Object.assign(data, { episodeDay: day, clearedDay: FV.delete(), clearReason: FV.delete() });
     writes.push({ ref: flagRefs[i], data, merge: true });
   });
   const flagged = new Set(built.flags.map((f) => f.productId));
-  for (const s of (await flagCol.where('active', '==', true).get()).docs) {
-    if (!flagged.has(s.id)) writes.push({ ref: s.ref, data: { active: false, clearedDay: day, updatedAt: FV.serverTimestamp() }, merge: true });
+  const present = new Set(prodSnap.docs.filter((s) => s.get('smDeleted') !== true).map((s) => s.id));
+  let cleared = 0;
+  for (const s of activeFlags.docs) {
+    if (flagged.has(s.id)) continue;
+    const reason = built.judged.has(s.id) ? 'normal' : (present.has(s.id) ? null : 'gone');
+    if (!reason) continue;
+    cleared += 1;
+    writes.push({ ref: s.ref, data: { active: false, clearedDay: day, clearReason: reason, updatedAt: FV.serverTimestamp() }, merge: true });
   }
 
   for (let i = 0; i < writes.length; i += WRITE_CHUNK) {
@@ -317,8 +413,8 @@ async function runPriceIndex(db, admin, { nowMs = Date.now(), log = () => {} } =
     }
     await batch.commit();
   }
-  return { day, ...built.stats, regions: regionIds.length, groups: Object.keys(built.groups).length, flags: built.flags.length,
-    writes: writes.length, durationMs: Date.now() - t0 };
+  return { day, rule, catalogDocs: prodSnap.size, ...built.stats, regions: regionIds.length, groups: Object.keys(built.groups).length,
+    flags: built.flags.length, cleared, writes: writes.length, durationMs: Date.now() - t0 };
 }
 
 function attachSmPriceIndex(exportsObj, { functions, db, admin }) {
@@ -339,7 +435,7 @@ function attachSmPriceIndex(exportsObj, { functions, db, admin }) {
 }
 
 module.exports = {
-  MODULE, INDEX, DAYS, GROUPS, FLAGS, CONFIG_DOC, SCHEDULE, SCHEMA, DEFAULTS, MAX_ROWS,
-  configOf, dayKeyOf, addDays, groupUnitsOf, basisOf, medianX2, isOutlier, varietyIdOf, buildIndex, withHistory,
-  runPriceIndex, attachSmPriceIndex,
+  MODULE, INDEX, DAYS, GROUPS, FLAGS, CONFIG_DOC, SCHEDULE, SCHEMA, DEFAULTS, MAX_ROWS, INDEX_RULES, APP_CATALOG_LIMIT,
+  configOf, dayKeyOf, addDays, groupUnitsOf, basisOf, medianX2, isOutlier, varietyIdOf, minOrderMilliOf, orderableNow, farmerClosedFor,
+  ruleKeyOf, buildIndex, withHistory, runPriceIndex, attachSmPriceIndex,
 };

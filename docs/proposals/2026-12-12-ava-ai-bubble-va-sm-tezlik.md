@@ -181,8 +181,8 @@ https://claude.ai/artifact/6VkgehqngDBA2JRFd1Cj5P
 
 ## Нарх воситалари — 1-босқич амалга оширилди (2026-12-13)
 
-**Сервер** (шох `feat/sm-price-index-srv`, асос `feat/sm-simplify-srv`; сессия шохида `sm_price_index_srv.patch`,
-`git am` билан қўлланади). **Production'да ҲАЛИ ЙЎҚ** — пастда «Deploy».
+**Сервер** (шох `feat/sm-price-index-srv`, асос `feat/sm-simplify-srv`; 2026-12-14 дан origin'да, `58564ba2`;
+сессия шохида `sm_price_index_srv.patch`, `git am` билан қўлланади). **Production'да ҲАЛИ ЙЎҚ** — пастда «Deploy».
 
 - `smPriceIndexNightly` (`functions/sm_price_index.js`) — ҳар кеча 02:50 (Тошкент), `maxInstances: 1`, 300 с.
   Манба — `platform_products`: Супермаркет таклифи (`smGroupId`), сотувда (`active`, нарх > 0, қолдиқ > 0),
@@ -259,8 +259,9 @@ https://claude.ai/artifact/6VkgehqngDBA2JRFd1Cj5P
 - `sm_price_flags` учун админ экрани;
 - туман даражаси.
 
-**Deploy тартиби** (production'да ҲАЛИ ЙЎҚ):
-1. Firestore rules — алоҳида командада.
+**Deploy тартиби** (production'да ҲАЛИ ЙЎҚ; 2026-12-14 да янгиланди — охирги бўлим):
+1. Firestore rules — алоҳида командада. Аввал `claude/compassionate-johnson-4epoq7` шохи билан бирлаштирилади ва
+   фақат янги `functions/tools/deploy-firestore-rules.js` орқали deploy қилинади.
 2. `smPriceIndexNightly` — ном бўйича.
 3. Биринчи ҳисоб — тунда ёки қўлда.
 4. Илова build.
@@ -744,3 +745,64 @@ Production'да ҲАЛИ ЙЎҚ.
   - янги тестлар ҳақиқий қўриқчи.
 - Тўлиқ Flutter тўплами (`7c3d97c9`): 6236 ўтди, 72 skip, 0 йиқилди (05:38–05:47 UTC, чиқиш коди 0). Илова коди
   бу текширувдан кейин ўзгармади.
+
+## Сервер шохи push қилинди; rules параллел шох билан бирлаштирилиши керак (2026-12-14)
+
+**Push (эга рухсати, 2026-12-14).** `feat/sm-price-index-srv` origin'да: `58564ba2`, `feat/sm-simplify-srv`
+(`32b8c6da`) устида 9 commit. GitHub'даги SHA ва дарахт (`69f146dc`) маҳаллий нусха билан бир хил;
+`sm_price_index_srv.patch`ни `git am` билан қўлланганда ҳам шу дарахт чиқади. Push'дан олдин текширилди:
+- diff'да сир йўқ;
+- 7 та кутилган файлдан бошқаси йўқ;
+- commit'ларда модел идентификатори йўқ.
+
+**Push GitHub'да ҳеч қандай тест ёки deploy'ни ишга туширмади (CONFIRMED, GitHub API).**
+- `58564ba2` учун check run 0, status 0, deployment 0. Репо webhook'ларини бу муҳитдан кўриб бўлмайди (UNKNOWN).
+- `settlement-ci.yml` workflow'и `functions/index.js` ўзгарганда ишлайди. Шу push учун run `49225917689` очилди, лекин
+  0 job билан бир зумда failure бўлди.
+- Бу workflow'нинг 1200 та run'идан бирортаси ҳам муваффақиятли эмас, охирги 100 таси failure. Текширилган
+  run'ларда job умуман йўқ.
+- Сабаб (INFERRED): қадамнинг `if:` шартида `secrets` контексти ишлатилган. GitHub бунга рухсат бермайди, шунинг
+  учун workflow файли яроқсиз.
+- Хавф (CONFIRMED, коддан): бу CI'даги settlement E2E тестлари (`functions/tools/settlement_*_test.js`) ҳақиқий
+  service-account билан production'га ёзади:
+  - `users` — `bonusBalance`;
+  - settlement'лар ва журнал;
+  - ҳисоблар, жумладан `admin_cash`ни ўчириш.
+- YAML оддийгина тузатилса, ҳар мос push production'га ёзадиган бўлиб қолади (28-банд). Бунинг учун алоҳида вазифа
+  таклиф қилинди: эмулятор, ҳимоя ва эга тасдиғи.
+
+**Rules тўқнашуви (CONFIRMED).** `claude/compassionate-johnson-4epoq7` шохида ўша асос (`32b8c6da`) устида 3 commit
+бор. Бу «settings/assistant»ни ёпиш вазифаси (эга 2026-12-13/14); commit хабарларига кўра ҳали deploy
+қилинмаган:
+- `settings/assistant` клиентга ўқиш ва ёзиш учун ёпилган (`docId != 'assistant'`, admin/superadmin ҳам);
+- `functions/tools/deploy-firestore-rules.js` қайта ёзилган:
+  - фақат изоҳсиз build юборилади (≤ 256 KB);
+  - жонли ruleset фақат ўқилади;
+  - насл текшируви: жонли манба HEAD тарихида бўлиши шарт, акс ҳолда `RULES_DEPLOY_LINEAGE_MISMATCH`;
+  - стандарт режим — dry-run; deploy фақат `--apply --expect-live-sha <sha>` билан.
+
+`firestore.rules`да битта жой тўқнашади: иккала шох `settings/{docId}` ёзиш шартлари рўйхатининг бир жойига қатор
+қўшган (`docId != 'sm_price_index'` ва `docId != 'assistant'`). Ечим — иккаласини ҳам қолдириш: шартлар `&&` билан
+боғланган, тартиб аҳамиятсиз.
+
+**Синов бирлаштириш** (вақтинчалик worktree; commit ҳам, push ҳам йўқ). Бирлаштирилган rules асос ва иккала шох
+ўзгаришларининг йиғиндисига тенг — изоҳсиз қаторлар бўйича текширилди.
+- build `--check`: 321 969 → 166 059 байт (чегара 262 144), токенлар бир хил; build тестлари 9/9.
+- `sm_price_index_rules` 6/6, `assistant_settings_rules` 34/34.
+- Тўлиқ rules тўплами (`run_all_suites.js`, `*rules*.test.js` — 96 файл; firestore, storage ва auth эмулятори):
+  96 файл ўтди, 0 йиқилди (06:21–06:26 UTC, чиқиш коди 0). Ҳисобот фақат файл даражасида.
+
+**Deploy учун оқибат:**
+- Rules бир бутун ruleset сифатида алмашади. Иккинчи шох аввал deploy бўлган бўлса, биринчисини унсиз deploy қилиш
+  унинг ўзгаришини production'дан олиб ташлайди. Янги скрипт буни насл текшируви билан тўсади (INFERRED — скрипт
+  изоҳи ва commit хабаридан).
+- Бизнинг шохдаги эски `deploy-firestore-rules.js` ишлатилмасин (CONFIRMED, коддан). У хом `firestore.rules`ни
+  (320 773 байт, 256 KB'дан катта) build'сиз юборади ва release'ни дарров алмаштиради.
+- Янгиланган тартиб:
+  1. иккала шох битта шохда бирлаштирилади (юқоридаги ечим билан) ва тўлиқ rules тўплами ўтказилади;
+  2. rules — янги скрипт билан, алоҳида командада: аввал dry-run, кейин `--apply --expect-live-sha <жонли sha>`;
+  3. `smPriceIndexNightly` — ном бўйича, пинланган worktree'дан;
+  4. биринчи ҳисоб;
+  5. илова build.
+- Бирлаштириш commit'и қилинмади. Параллел шох бошқа сессияники, уни қайси шохда бирлаштириш эга қарори. Жонли
+  ruleset қайси версия экани — UNKNOWN (production'га ўқиш ҳуқуқи йўқ).

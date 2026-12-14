@@ -65,6 +65,9 @@ AssistantStatus _status({bool pro = false, int used = 0}) => AssistantStatus.fro
 final _navKey = GlobalKey<NavigatorState>();
 final _opened = <String>[];
 
+/// Босилган пайтдаги экран ҳолати (тур, белгиланганми, мавзу, гуруҳ очувчи) — варақага шу узатилади.
+final _targets = <AvaBubbleTarget>[];
+
 /// Илова каби: илдиз — бош саҳифа белгиси; пуфакча [MaterialApp.builder] да.
 Future<void> _pumpApp(
   WidgetTester tester, {
@@ -90,7 +93,10 @@ Future<void> _pumpApp(
       controller: c,
       navigator: () => _navKey.currentState,
       animateRobot: false,
-      onOpen: (nav, module) async => _opened.add(module),
+      onOpen: (nav, t) async {
+        _opened.add(t.module);
+        _targets.add(t);
+      },
       child: child!,
     ),
     home: rootScope ? AvaBubbleScope(controller: c, root: true, module: AvaBubbleModules.home, child: body) : body,
@@ -134,6 +140,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     AvaBubbleController.instance.debugReset();
     _opened.clear();
+    _targets.clear();
     _moduleOn();
   });
 
@@ -287,6 +294,29 @@ void main() {
       await tester.tap(_open);
       await tester.pump();
       expect(_opened.last, AvaBubbleModules.home, reason: 'белгисиз экран — умумий саволлар');
+      // Нарх воситалари фақат белгили экранда (review app-logic-5): бош саҳифа ва Супермаркет — ҳа, белгисиз — йўқ.
+      expect(_targets.map((t) => t.scoped), [true, true, false]);
+    });
+
+    testWidgets('босилса — Супермаркет мавзуси ва гуруҳ очувчиси варақага узатилади (ўша сават; review app-logic-1)',
+        (tester) async {
+      final opened = <String>[];
+      await _pumpApp(tester);
+      await _push(
+        tester,
+        AvaBubbleScope(
+          module: AvaBubbleModules.supermarket,
+          subject: 'onion',
+          openSubject: (id) async => opened.add(id),
+          child: const Scaffold(body: Text('onion')),
+        ),
+      );
+      await tester.tap(_open);
+      await tester.pump();
+      final t = _targets.single;
+      expect((t.module, t.scoped, t.subject), (AvaBubbleModules.supermarket, true, 'onion'));
+      await t.openGroup!('potato');
+      expect(opened, ['potato']);
     });
 
     testWidgets('узоқ босиш → «Бугунга яшириш»: бугун йўқ, эртага яна бор', (tester) async {

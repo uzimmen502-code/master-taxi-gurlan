@@ -117,8 +117,13 @@ class SmPriceIndex {
 
 /// «Бугун арзонлашди» (канвас BubblePrice 2): гуруҳнинг умумий қаторлари (барча навлар), кечагидан камида 1 %
 /// арзонлашганлари; энг кўп арзонлашгани биринчи, тенгда гуруҳ id (барқарор). [limit] тагача.
-List<SmPriceRow> smPriceDrops(SmPriceIndex index, {int limit = 5}) {
-  final list = [for (final r in index.rows) if (r.varietyId.isEmpty && r.dropPercent != null) r];
+/// [where] — кўрсатиб бўладиганлари (масалан, номи бор гуруҳ); ЛИМИТДАН ОЛДИН қўлланади: кўрсатилмайдиган қатор
+/// кўрсатиладиганини рўйхатдан сиқиб чиқармасин (review app-logic-2).
+List<SmPriceRow> smPriceDrops(SmPriceIndex index, {int limit = 5, bool Function(SmPriceRow r)? where}) {
+  final list = [
+    for (final r in index.rows)
+      if (r.varietyId.isEmpty && r.dropPercent != null && (where == null || where(r))) r,
+  ];
   list.sort((a, b) {
     final byPct = b.dropPercent!.compareTo(a.dropPercent!);
     if (byPct != 0) return byPct;
@@ -130,7 +135,10 @@ List<SmPriceRow> smPriceDrops(SmPriceIndex index, {int limit = 5}) {
 
 /// «Вилоятларда нарх» (канвас BubblePrice 1): гуруҳ ҳужжатидан умумий қаторлар (барча навлар), [unit] бирлигида
 /// (берилмаса — энг кўп вилоятда учрайдиган бирлик; тенгда алифбо), арзонидан қимматига; тенгда вилоят id.
-List<SmPriceRow> smPriceByRegion(SmPriceIndex group, {String? unit}) {
+/// [preferRegion] (харидор вилояти) — бирлик шу вилоят қаторлари бирликларидан танланади (улар ичида энг кўп
+/// учрайдигани): озчиликдаги бирликда сотса ҳам ўз қатори («сиз», босилади) йўқолмасин (review app-logic-4).
+/// Бирликлар аралаштирилмайди — кг нархи дона нархи билан солиштирилмайди.
+List<SmPriceRow> smPriceByRegion(SmPriceIndex group, {String? unit, String? preferRegion}) {
   final all = [for (final r in group.rows) if (r.varietyId.isEmpty) r];
   if (all.isEmpty) return const [];
   var u = unit;
@@ -139,7 +147,9 @@ List<SmPriceRow> smPriceByRegion(SmPriceIndex group, {String? unit}) {
     for (final r in all) {
       counts[r.unit] = (counts[r.unit] ?? 0) + 1;
     }
-    final units = counts.keys.toList()..sort((a, b) => counts[b]!.compareTo(counts[a]!) != 0 ? counts[b]!.compareTo(counts[a]!) : a.compareTo(b));
+    final mine = {for (final r in all) if (preferRegion != null && r.regionId == preferRegion) r.unit};
+    final units = (mine.isNotEmpty ? mine.toList() : counts.keys.toList())
+      ..sort((a, b) => counts[b]!.compareTo(counts[a]!) != 0 ? counts[b]!.compareTo(counts[a]!) : a.compareTo(b));
     u = units.first;
   }
   final list = [for (final r in all) if (r.unit == u) r];

@@ -60,13 +60,29 @@ class AvaBubbleRouteTracker extends NavigatorObserver {
   }
 }
 
+/// Пуфакча босилган пайтдаги экран ҳолати ([AvaBubbleController.target]) — мини-варақага узатилади:
+/// * [module] — саволлар тури (белгисиз экранда сукут [AvaBubbleModules.home]);
+/// * [scoped] — тур экран белгисидан келдими (белгисиз экран — `false`: нарх воситалари фақат белгили экранда);
+/// * [subject] — экран мавзуси (Супермаркет гуруҳи id);
+/// * [openGroup] — Супермаркет гуруҳини МАВЖУД Супермаркет ҳолатида (ўша контроллер ва сават) очувчи; `null` —
+///   стекда Супермаркет йўқ (умумий йўл — янги Супермаркет).
+typedef AvaBubbleTarget = ({String module, bool scoped, String? subject, Future<void> Function(String id)? openGroup});
+
 /// Экраннинг пуфакчага белгиси ([AvaBubbleScope]): шу route'да яшириш ва/ёки экран тури.
 class _ScopeEntry {
-  _ScopeEntry({required this.route, required this.module, required this.hidden, required this.root, this.subject});
+  _ScopeEntry({
+    required this.route,
+    required this.module,
+    required this.hidden,
+    required this.root,
+    this.subject,
+    this.openSubject,
+  });
 
   final Route<dynamic> route;
   final String? module;
   final String? subject;
+  final Future<void> Function(String id)? openSubject;
   final bool hidden;
   final bool root;
 
@@ -139,13 +155,17 @@ class AvaBubbleController extends ChangeNotifier {
   bool get hiddenToday => _hiddenDay.isNotEmpty && _hiddenDay == _day(_now());
 
   /// Экран тури — энг охирги очилган фаол белги (масалан, Супермаркет); йўқ — [AvaBubbleModules.home].
-  String get module {
+  String get module => scopedModule ?? AvaBubbleModules.home;
+
+  /// Юқори экраннинг фаол белгисидаги тур; белгисиз экран — `null` (review app-logic-5: [module] ундан сукут
+  /// «home» беради — саволлар учун тўғри, лекин нарх воситалари шаҳар такси/сават каби экранларда чиқмасин).
+  String? get scopedModule {
     final top = _top;
-    if (top == null) return AvaBubbleModules.home;
+    if (top == null) return null;
     for (final e in _scopes.reversed) {
       if (identical(e.route, top) && e.active && e.module != null) return e.module!;
     }
-    return AvaBubbleModules.home;
+    return null;
   }
 
   /// Экран мавзуси (масалан, Супермаркет гуруҳи id) — энг охирги фаол белгидан; йўқ — `null`.
@@ -156,6 +176,30 @@ class AvaBubbleController extends ChangeNotifier {
       if (identical(e.route, top) && e.active && e.subject != null) return e.subject;
     }
     return null;
+  }
+
+  /// [module] экранини очувчи — стекдаги ЭНГ ЮҚОРИ шу турдаги белгининг [AvaBubbleScope.openSubject]и (юқори экран
+  /// бошқа бўлса ҳам, масалан Супермаркет → байрам → «Мол бозори»); йўқ — `null`. Пастдаги экран тикери ўчиқ
+  /// бўлади ([_ScopeEntry.active] — `false`), шу сабаб бу ерда текширилмайди: белги экран ёпилганда ўчирилади.
+  Future<void> Function(String id)? openerFor(String module) {
+    final stack = tracker.stack;
+    for (var i = stack.length - 1; i >= 0; i--) {
+      for (final e in _scopes.reversed) {
+        if (identical(e.route, stack[i]) && e.module == module && e.openSubject != null) return e.openSubject;
+      }
+    }
+    return null;
+  }
+
+  /// Ҳозирги экран ҳолати — пуфакча босилганда бир марта олинади ([AvaBubbleTarget]).
+  AvaBubbleTarget get target {
+    final m = scopedModule;
+    return (
+      module: m ?? AvaBubbleModules.home,
+      scoped: m != null,
+      subject: subject,
+      openGroup: openerFor(AvaBubbleModules.supermarket),
+    );
   }
 
   Route<dynamic>? get _top => tracker.stack.isEmpty ? null : tracker.stack.last;
@@ -172,8 +216,16 @@ class AvaBubbleController extends ChangeNotifier {
     return !_scopes.any((e) => identical(e.route, top) && e.active && e.hidden);
   }
 
-  Object register(Route<dynamic> route, {String? module, bool hidden = false, bool root = false, String? subject}) {
-    final e = _ScopeEntry(route: route, module: module, hidden: hidden, root: root, subject: subject);
+  Object register(
+    Route<dynamic> route, {
+    String? module,
+    bool hidden = false,
+    bool root = false,
+    String? subject,
+    Future<void> Function(String id)? openSubject,
+  }) {
+    final e = _ScopeEntry(
+        route: route, module: module, hidden: hidden, root: root, subject: subject, openSubject: openSubject);
     _scopes.add(e);
     _changed();
     return e;
@@ -233,6 +285,8 @@ class AvaBubbleController extends ChangeNotifier {
 /// * [module] — шу экранга мос саволлар ([AvaBubbleModules]);
 /// * [root] — бош саҳифа: пуфакча фақат шу илдизда бўлганда ишлайди;
 /// * [subject] — экран мавзуси (Супермаркет гуруҳи id — «Вилоятларда нарх» воситаси учун). Экран умри давомида ўзгармайди.
+/// * [openSubject] — пуфакча воситасидан бошқа мавзуни (Супермаркет гуруҳини) ШУ экран ҳолатида очиш (ўша
+///   SupermarketController ва сават; review app-logic-1). Рўйхатдан ўтказилганда бир марта олинади.
 /// Бош саҳифанинг яширин табида (тикер ўчиқ, масалан AVAGram танланмаган) белги таъсир қилмайди.
 class AvaBubbleScope extends StatefulWidget {
   const AvaBubbleScope({
@@ -241,6 +295,7 @@ class AvaBubbleScope extends StatefulWidget {
     this.hidden = false,
     this.root = false,
     this.subject,
+    this.openSubject,
     this.controller,
     required this.child,
   });
@@ -249,6 +304,7 @@ class AvaBubbleScope extends StatefulWidget {
   final bool hidden;
   final bool root;
   final String? subject;
+  final Future<void> Function(String id)? openSubject;
 
   /// Тест учун (сукут — [AvaBubbleController.instance]).
   final AvaBubbleController? controller;
@@ -280,7 +336,14 @@ class _AvaBubbleScopeState extends State<AvaBubbleScope> {
       _token =
           route == null
               ? null
-              : _c.register(route, module: widget.module, hidden: widget.hidden, root: widget.root, subject: widget.subject);
+              : _c.register(
+                  route,
+                  module: widget.module,
+                  hidden: widget.hidden,
+                  root: widget.root,
+                  subject: widget.subject,
+                  openSubject: widget.openSubject,
+                );
     }
     final ticker = TickerMode.getNotifier(context);
     if (!identical(ticker, _ticker)) {

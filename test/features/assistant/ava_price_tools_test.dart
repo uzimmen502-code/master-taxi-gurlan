@@ -4,6 +4,7 @@
 //   flutter test test/features/assistant/ava_price_tools_test.dart
 import 'dart:async';
 
+import 'package:ava_gurlan/core/service_config_holder.dart';
 import 'package:ava_gurlan/features/assistant/floating/ava_bubble_controller.dart';
 import 'package:ava_gurlan/features/assistant/floating/ava_price_tools.dart';
 import 'package:ava_gurlan/features/assistant/floating/ava_quick_sheet.dart';
@@ -11,11 +12,15 @@ import 'package:ava_gurlan/features/assistant/models/assistant_status.dart';
 import 'package:ava_gurlan/features/assistant/screens/assistant_chat_screen.dart';
 import 'package:ava_gurlan/features/assistant/services/assistant_service.dart';
 import 'package:ava_gurlan/features/supermarket/data/sm_price_index_repository.dart';
+import 'package:ava_gurlan/features/supermarket/domain/sm_access.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_offer.dart' show smTashkentDateKey;
 import 'package:ava_gurlan/features/supermarket/domain/sm_price_index.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_taxonomy.dart';
 import 'package:ava_gurlan/features/supermarket/widgets/sm_widgets.dart' show smPricePerUnit;
+import 'package:ava_gurlan/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../supermarket/sm_fixture.dart';
@@ -75,7 +80,41 @@ SmPriceIndex _groupIdx({String day = _today}) => SmPriceIndex(id: 'onion', day: 
 
 const _names = {'xorazm': 'Хоразм', 'tashkent': 'Тошкент', 'samarkand': 'Самарқанд'};
 
+/// Озиқ-овқат v10 каби: ҳар категорияда «Бошқалар» гуруҳи (номлар тўқнашуви — critic 1, 39f74167 қолипи).
+final _txOther = SmTaxonomy.fromMap({
+  'version': 10,
+  'categories': [
+    {
+      'id': 'vegetables',
+      'order': 1,
+      'icon': 'vegetable',
+      'names': n('Сабзавотлар'),
+      'groups': [
+        {'id': 'onion', 'order': 1, 'names': n('Пиёз'), 'unit': 'kg', 'step': 0.5},
+        {'id': 'potato', 'order': 2, 'names': n('Картошка'), 'unit': 'kg', 'step': 1},
+        {'id': 'carrot', 'order': 3, 'names': n('Сабзи'), 'unit': 'kg', 'step': 1},
+        {'id': 'vegetables_other', 'order': 9, 'names': n('Бошқалар'), 'unit': 'kg', 'step': 1},
+      ],
+    },
+    {
+      'id': 'dairy',
+      'order': 2,
+      'icon': 'dairy',
+      'names': n('Сут маҳсулотлари'),
+      'groups': [
+        {'id': 'milk', 'order': 1, 'names': n('Сут'), 'unit': 'l', 'step': 1},
+        {'id': 'kefir', 'order': 2, 'names': n('Кефир'), 'unit': 'l', 'step': 1},
+        {'id': 'dairy_other', 'order': 9, 'names': n('Бошқалар'), 'unit': 'kg', 'step': 1},
+      ],
+    },
+  ],
+});
+
 Finder _k(String k) => find.byKey(ValueKey(k));
+
+/// Қатор ичидаги матнлар (тартиб билан).
+Iterable<String?> _texts(WidgetTester tester, String key) =>
+    tester.widgetList<Text>(find.descendant(of: _k(key), matching: find.byType(Text))).map((t) => t.data);
 
 class _Probe {
   final opened = <String>[];
@@ -92,12 +131,31 @@ Future<_Probe> _pumpTools(
   bool taxFails = false,
   Map<String, String> names = _names,
   DateTime? now,
+  Locale? locale,
 }) async {
   tester.view.physicalSize = const Size(400 * 2, 800 * 2);
   tester.view.devicePixelRatio = 2;
   addTearDown(tester.view.reset);
   final p = _Probe();
+  if (locale != null) {
+    // rootBundle кеши олдинги тест зонасидаги (FakeAsync) Future'ни сақлайди — унинг callback'и кейинги тестда ҳеч
+    // қачон ишламайди. Ҳар тест тил файлини ўз зонасида қайта ўқисин.
+    for (final f in const ['uz_Cyrl', 'uz_Latn', 'ru']) {
+      rootBundle.evict('assets/lang/$f.json');
+    }
+  }
   await tester.pumpWidget(MaterialApp(
+    // [locale] берилса — ҲАҚИҚИЙ матнлар (assets/lang): параметр ({date}, {count}) ва таржима текширилади.
+    locale: locale,
+    supportedLocales: locale == null ? const [Locale('en', 'US')] : [locale],
+    localizationsDelegates: locale == null
+        ? null
+        : const [
+            AppLocalizations.delegate,
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
     home: Scaffold(
       body: SingleChildScrollView(
         child: AvaPriceTools(
@@ -119,6 +177,8 @@ Future<_Probe> _pumpTools(
       ),
     ),
   ));
+  // Тил файли (rootBundle) ҳақиқий async.
+  if (locale != null) await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
   await tester.pumpAndSettle();
   return p;
 }
@@ -166,19 +226,21 @@ void main() {
   });
 
   group('«Бугун нима арзонлашди?»', () {
-    testWidgets('чип → карта: энг кўп арзонлашгани биринчи, нарх, ▼ %, «маълумот кам»; изоҳ', (tester) async {
+    testWidgets('чип → карта: энг кўп арзонлашгани биринчи, нарх, ▼ %, таклифлар сони, «маълумот кам»; изоҳ',
+        (tester) async {
       final p = await _pumpTools(tester, api: _FakeApi(region: _regionIdx()));
       expect(p.taxCalls, 0, reason: 'номлар восита очилгандагина');
       await tester.tap(_k('ava_price_drops_chip'));
       await tester.pumpAndSettle();
       expect(_k('ava_price_drops_card'), findsOneWidget);
       final ctx = tester.element(_k('ava_price_drops_card'));
-      final first = find.descendant(of: _k('ava_price_drop_0'), matching: find.byType(Text));
-      expect(tester.widgetList<Text>(first).map((t) => t.data), ['Пиёз', smPricePerUnit(ctx, 3200, 'kg'), '▼ 11%']);
-      final second = find.descendant(of: _k('ava_price_drop_1'), matching: find.byType(Text));
-      expect(tester.widgetList<Text>(second).map((t) => t.data),
-          ['Картошка', 'ava_price_low_data', smPricePerUnit(ctx, 4000, 'kg'), '▼ 2%']);
+      // Эга (CONFIRMED): таклифлар сони ҳар рақам ёнида, кам бўлса «маълумот кам» (review app-logic-3).
+      expect(_texts(tester, 'ava_price_drop_0'),
+          ['Пиёз', 'ava_price_offers', smPricePerUnit(ctx, 3200, 'kg'), '▼ 11%']);
+      expect(_texts(tester, 'ava_price_drop_1'),
+          ['Картошка', 'ava_price_offers · ava_price_low_data', smPricePerUnit(ctx, 4000, 'kg'), '▼ 2%']);
       expect(_k('ava_price_drop_2'), findsNothing, reason: 'сут арзонлашмаган');
+      expect(find.text('ava_price_drops_title'), findsOneWidget, reason: 'индекс бугунники');
       expect(find.text('ava_price_drops_note'), findsOneWidget);
       // Ёпиб қайта очиш — номлар қайта ўқилмайди.
       await tester.tap(_k('ava_price_drops_chip'));
@@ -218,6 +280,62 @@ void main() {
       expect(_k('ava_price_none'), findsOneWidget);
       expect(_k('ava_price_drops_card'), findsNothing);
     });
+
+    testWidgets('номсиз гуруҳ юқорида бўлса ҳам — 5 та НОМЛИ қатор (сузгич лимитдан олдин; review app-logic-2)',
+        (tester) async {
+      final idx = SmPriceIndex(id: 'xorazm', day: _today, rows: [
+        _row('deleted_group', 1000, p1: 3000), // 66 % — таксономияда йўқ
+        _row('onion', 3200, p1: 3636), // 11
+        _row('potato', 4000, p1: 4400), // 9
+        _row('carrot', 1000, p1: 1075), // 6
+        _row('milk', 9600, p1: 10000, u: 'l'), // 4
+        _row('kefir', 2000, p1: 2062, u: 'l'), // 3
+      ]);
+      await _pumpTools(tester, api: _FakeApi(region: idx), taxonomy: _txOther);
+      await tester.tap(_k('ava_price_drops_chip'));
+      await tester.pumpAndSettle();
+      final titles = [for (var i = 0; i < 6; i++) if (_k('ava_price_drop_$i').evaluate().isNotEmpty) _texts(tester, 'ava_price_drop_$i').first];
+      expect(titles, ['Пиёз', 'Картошка', 'Сабзи', 'Сут', 'Кефир'], reason: '«Кефир» (6-ўрин) номсиз қатор ўрнига');
+    });
+
+    testWidgets('бир хил номли гуруҳлар («Бошқалар» ҳар категорияда) — «Категория → Гуруҳ»; ноёб ном — ўзи (critic 1)',
+        (tester) async {
+      final idx = SmPriceIndex(id: 'xorazm', day: _today, rows: [
+        _row('vegetables_other', 800, p1: 1000), // 20
+        _row('dairy_other', 900, p1: 1000), // 10
+        _row('onion', 3200, p1: 3400), // 5
+      ]);
+      await _pumpTools(tester, api: _FakeApi(region: idx), taxonomy: _txOther);
+      await tester.tap(_k('ava_price_drops_chip'));
+      await tester.pumpAndSettle();
+      expect(_texts(tester, 'ava_price_drop_0').first, 'Сабзавотлар → Бошқалар');
+      expect(_texts(tester, 'ava_price_drop_1').first, 'Сут маҳсулотлари → Бошқалар');
+      expect(_texts(tester, 'ava_price_drop_2').first, 'Пиёз');
+    });
+
+    testWidgets('тунги ҳисобгача (кечаги индекс) — «Вчера подешевело» ва ҳисоб санаси; таклифлар сони (ҳақиқий матн)',
+        (tester) async {
+      // Тошкент 2026-12-15 01:00: бугунги ҳисоб (02:50) ҳали йўқ — индекс 14.12 ники (critic 4).
+      await _pumpTools(tester,
+          api: _FakeApi(region: _regionIdx(day: '2026-12-14')),
+          now: DateTime.utc(2026, 12, 14, 20),
+          locale: const Locale('ru'));
+      await tester.tap(_k('ava_price_drops_chip'));
+      await tester.pumpAndSettle();
+      expect(find.text('Вчера подешевело'), findsOneWidget);
+      expect(find.text('Сегодня подешевело'), findsNothing);
+      expect(find.textContaining('14.12'), findsOneWidget, reason: 'изоҳда ҳисоб санаси');
+      expect(_texts(tester, 'ava_price_drop_0').take(2), ['Пиёз-ru', 'Предложений: 3']);
+      expect(_texts(tester, 'ava_price_drop_1').take(2), ['Картошка-ru', 'Предложений: 1 · мало данных']);
+    });
+
+    testWidgets('бугунги индекс — «Сегодня подешевело» ва бугунги сана (ҳақиқий матн)', (tester) async {
+      await _pumpTools(tester, api: _FakeApi(region: _regionIdx()), locale: const Locale('ru'));
+      await tester.tap(_k('ava_price_drops_chip'));
+      await tester.pumpAndSettle();
+      expect(find.text('Сегодня подешевело'), findsOneWidget);
+      expect(find.textContaining('13.12'), findsOneWidget);
+    });
   });
 
   group('«Вилоятларда нарх»', () {
@@ -256,16 +374,68 @@ void main() {
       expect(p.opened, ['onion']);
     });
 
-    testWidgets('вилоят номи ўқилмади — id; барча қаторлар маълумот кам — «энг арзон» белгиси йўқ', (tester) async {
+    testWidgets('барча қаторлар маълумот кам — «энг арзон» белгиси йўқ', (tester) async {
       final g = SmPriceIndex(id: 'onion', day: _today, rows: [
         _row('onion', 3000, r: 'tashkent', n: 1),
         _row('onion', 3500, r: 'xorazm', n: 1),
       ]);
-      await _pumpTools(tester, api: _FakeApi(group: g), groupId: 'onion', names: const {});
+      await _pumpTools(tester, api: _FakeApi(group: g), groupId: 'onion');
       await tester.tap(_k('ava_price_regions_chip'));
       await tester.pumpAndSettle();
-      expect(find.text('tashkent'), findsOneWidget);
+      expect(_k('ava_price_region_tashkent'), findsOneWidget);
       expect(find.text('sm_cheapest_badge'), findsNothing);
+    });
+
+    testWidgets('номи йўқ вилоят — қатор йўқ (хом id чиқмайди); номлар ўқилмади — «Ҳозирча маълумот йўқ» (critic 5)',
+        (tester) async {
+      await _pumpTools(tester,
+          api: _FakeApi(group: _groupIdx()), groupId: 'onion', names: const {'xorazm': 'Хоразм', 'samarkand': 'Самарқанд'});
+      await tester.tap(_k('ava_price_regions_chip'));
+      await tester.pumpAndSettle();
+      expect(_k('ava_price_region_tashkent'), findsNothing);
+      expect(find.textContaining('tashkent'), findsNothing);
+      expect(_k('ava_price_region_samarkand'), findsOneWidget);
+      expect(_k('ava_price_region_xorazm'), findsOneWidget);
+    });
+
+    testWidgets('вилоят номлари ўқилмади (бўш) — хом id эмас, «Ҳозирча маълумот йўқ»', (tester) async {
+      await _pumpTools(tester, api: _FakeApi(group: _groupIdx()), groupId: 'onion', names: const {});
+      await tester.tap(_k('ava_price_regions_chip'));
+      await tester.pumpAndSettle();
+      expect(_k('ava_price_none'), findsOneWidget);
+      for (final id in ['tashkent', 'samarkand', 'xorazm']) {
+        expect(find.textContaining(id), findsNothing);
+      }
+    });
+
+    testWidgets('харидор вилояти озчиликдаги бирликда — ўз қатори («сиз», босилади) йўқолмайди (review app-logic-4)',
+        (tester) async {
+      final g = SmPriceIndex(id: 'onion', day: _today, rows: [
+        _row('onion', 1500, u: 'piece', r: 'tashkent'),
+        _row('onion', 1400, u: 'piece', r: 'samarkand'),
+        _row('onion', 3500, r: 'xorazm'),
+      ]);
+      final p = await _pumpTools(tester, api: _FakeApi(group: g), groupId: 'onion');
+      await tester.tap(_k('ava_price_regions_chip'));
+      await tester.pumpAndSettle();
+      expect(_k('ava_price_region_xorazm'), findsOneWidget);
+      expect(_texts(tester, 'ava_price_region_xorazm').first, 'Хоразм · ava_price_you');
+      expect(_k('ava_price_region_tashkent'), findsNothing, reason: 'дона нархи кг нархи билан солиштирилмайди');
+      expect(find.text('sm_cheapest_badge'), findsNothing, reason: 'битта вилоят — солиштириш йўқ, «энг арзон» эмас');
+      await tester.tap(_k('ava_price_region_xorazm'));
+      expect(p.opened, ['onion']);
+    });
+
+    testWidgets('«Бошқалар» гуруҳи — сарлавҳада «Категория → Гуруҳ» (ҳақиқий матн)', (tester) async {
+      final g = SmPriceIndex(id: 'dairy_other', day: _today, rows: [
+        _row('dairy_other', 3000, r: 'xorazm'),
+        _row('dairy_other', 2500, r: 'samarkand'),
+      ]);
+      await _pumpTools(tester, api: _FakeApi(group: g), groupId: 'dairy_other', taxonomy: _txOther, locale: const Locale('ru'));
+      await tester.tap(_k('ava_price_regions_chip'));
+      await tester.pumpAndSettle();
+      expect(find.text('Сут маҳсулотлари-ru → Бошқалар-ru — самая низкая цена'), findsOneWidget);
+      expect(find.textContaining('13.12'), findsOneWidget);
     });
 
     testWidgets('14 вилоят — варақада сиғади (айланади), overflow йўқ', (tester) async {
@@ -289,7 +459,7 @@ void main() {
             groupId: 'onion',
             api: _FakeApi(group: g),
             loadTaxonomy: () async => smTaxonomyFixture,
-            loadRegionNames: (_) async => const {},
+            loadRegionNames: (_) async => {for (var i = 0; i < 14; i++) 'r$i': 'Вилоят $i'},
             onOpenGroup: (_) {},
             now: () => _now,
           ),
@@ -299,6 +469,8 @@ void main() {
       await tester.tap(_k('ava_price_regions_chip'));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
+      expect(_k('ava_price_region_r0'), findsOneWidget);
+      expect(_k('ava_price_region_r13'), findsOneWidget, reason: '14 та қатор ҳаммаси қурилган');
       final scroll = find.descendant(of: find.byType(AvaQuickSheet), matching: find.byType(SingleChildScrollView));
       expect(scroll, findsOneWidget);
       await tester.dragUntilVisible(_k('ava_quick_full'), scroll, const Offset(0, -200));
@@ -308,6 +480,10 @@ void main() {
 
   group('пуфакчадан очиш (openAvaBubbleAssistant)', () {
     final today = smTashkentDateKey(DateTime.now());
+
+    // Номлар кеши сессия бўйича (статик) — ҳар тест тоза бошлансин.
+    setUp(AvaPriceNamesCache.resetForTest);
+    tearDown(ServiceConfigHolder.resetForTest);
 
     Future<NavigatorState> pumpNav(WidgetTester tester) async {
       tester.view.physicalSize = const Size(400 * 2, 800 * 2);
@@ -328,23 +504,31 @@ void main() {
       required String module,
       String? subject,
       required _FakeApi api,
-      String regionId = 'xorazm',
+      String? regionId = 'xorazm',
+      bool scoped = true,
       bool smOpen = true,
       List<String>? groups,
       List<Widget>? pushed,
+      SmAccess? Function()? peekAccess,
+      Future<SmAccess> Function()? loadAccess,
+      Future<SmTaxonomy?> Function()? loadTaxonomy,
+      Future<Map<String, String>> Function(String lang)? loadRegionNames,
     }) =>
         openAvaBubbleAssistant(
           nav,
           module: module,
+          scoped: scoped,
           subject: subject,
           phone: () async => '998901234567',
           service: _Svc(),
           push: (w) async => pushed?.add(w),
           regionId: regionId,
+          peekAccess: peekAccess,
+          loadAccess: loadAccess,
           supermarketOpen: () => smOpen,
           priceApi: api,
-          loadTaxonomy: () async => smTaxonomyFixture,
-          loadRegionNames: (_) async => _names,
+          loadTaxonomy: loadTaxonomy ?? () async => smTaxonomyFixture,
+          loadRegionNames: loadRegionNames ?? (_) async => _names,
           openGroup: (id) async => groups?.add(id),
         );
 
@@ -414,22 +598,160 @@ void main() {
       expect(groups, isEmpty);
     });
 
-    for (final (why, module, region, smOpen) in [
-      ('Такси экрани', AvaBubbleModules.taxi, 'xorazm', true),
-      ('Ҳамён экрани', AvaBubbleModules.wallet, 'xorazm', true),
-      ('вилоят номаълум', AvaBubbleModules.home, '', true),
-      ('Супермаркет ҳудудда ўчиқ (қатор ўчиқ модулни очмасин)', AvaBubbleModules.home, 'xorazm', false),
+    for (final (why, module, region, smOpen, scoped) in [
+      ('Такси экрани', AvaBubbleModules.taxi, 'xorazm', true, true),
+      ('Ҳамён экрани', AvaBubbleModules.wallet, 'xorazm', true, true),
+      ('вилоят номаълум', AvaBubbleModules.home, '', true, true),
+      ('Супермаркет ҳудудда ўчиқ (қатор ўчиқ модулни очмасин)', AvaBubbleModules.home, 'xorazm', false, true),
+      // Review app-logic-5: белгисиз экран (шаҳар такси, сават, профил…) — саволлар учун сукут «home», восита эмас.
+      ('белгисиз экран (сукут home)', AvaBubbleModules.home, 'xorazm', true, false),
     ]) {
       testWidgets('$why — восита йўқ ва индекс ЎҚИЛМАЙДИ', (tester) async {
         final nav = await pumpNav(tester);
         final api = _FakeApi(region: _regionIdx(day: today));
-        unawaited(open(nav, module: module, api: api, regionId: region, smOpen: smOpen));
+        unawaited(open(nav, module: module, api: api, regionId: region, smOpen: smOpen, scoped: scoped));
         await tester.pumpAndSettle();
         expect(_k('ava_quick_sheet'), findsOneWidget);
         expect(_k('ava_price_tools'), findsNothing);
         expect(api.calls, isEmpty);
       });
     }
+
+    group('харидор вилояти — Супермаркет билан бир хил манба (review contract-parity-3)', () {
+      // Илова ҳудуди (география): Хоразм. Админ туманни бошқа вилоят марказига улаган — хизмат вилояти бошқа.
+      setUp(() => ServiceConfigHolder.setForTest(regionId: 'xorazm'));
+
+      testWidgets('рухсат кешда йўқ (30 дақ ўтган) — сервер рухсатидаги хизмат вилояти, илова ҳудуди ЭМАС', (tester) async {
+        final nav = await pumpNav(tester);
+        final api = _FakeApi(region: _regionIdx(day: today));
+        var loads = 0;
+        unawaited(open(nav,
+            module: AvaBubbleModules.home,
+            api: api,
+            regionId: null,
+            peekAccess: () => null,
+            loadAccess: () async {
+              loads++;
+              return const SmAccess(allowed: true, regionId: 'karakalpak');
+            }));
+        await tester.pumpAndSettle();
+        expect(_k('ava_quick_sheet'), findsOneWidget, reason: 'варақа рухсатни кутмай очилади');
+        expect(loads, 1);
+        expect(api.calls, ['region:karakalpak']);
+      });
+
+      testWidgets('рухсат кешда (≤ 30 дақ) — тармоқсиз ўша вилоят', (tester) async {
+        final nav = await pumpNav(tester);
+        final api = _FakeApi(region: _regionIdx(day: today));
+        var loads = 0;
+        unawaited(open(nav,
+            module: AvaBubbleModules.home,
+            api: api,
+            regionId: null,
+            peekAccess: () => const SmAccess(allowed: true, regionId: 'karakalpak'),
+            loadAccess: () async {
+              loads++;
+              return SmAccess.denied;
+            }));
+        await tester.pumpAndSettle();
+        expect(loads, 0);
+        expect(api.calls, ['region:karakalpak']);
+      });
+
+      testWidgets('рухсат сўрови хато (denied) — илова ҳудуди (Супермаркет контроллери қоидаси, smBuyerRegionOf)',
+          (tester) async {
+        final nav = await pumpNav(tester);
+        final api = _FakeApi(region: _regionIdx(day: today));
+        unawaited(open(nav,
+            module: AvaBubbleModules.home,
+            api: api,
+            regionId: null,
+            peekAccess: () => null,
+            loadAccess: () async => SmAccess.denied));
+        await tester.pumpAndSettle();
+        expect(api.calls, ['region:xorazm']);
+        expect(_k('ava_price_drops_chip'), findsOneWidget);
+      });
+
+      testWidgets('рухсат сўрови ташлади ва илова ҳудуди ҳам йўқ — восита йўқ, йиқилмайди', (tester) async {
+        ServiceConfigHolder.setForTest();
+        final nav = await pumpNav(tester);
+        final api = _FakeApi(region: _regionIdx(day: today));
+        unawaited(open(nav,
+            module: AvaBubbleModules.home,
+            api: api,
+            regionId: null,
+            peekAccess: () => null,
+            loadAccess: () async => throw Exception('offline')));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(_k('ava_quick_sheet'), findsOneWidget);
+        expect(_k('ava_price_tools'), findsNothing);
+        expect(api.calls, isEmpty);
+      });
+    });
+
+    testWidgets('номлар сессияда эсда: иккинчи варақада таксономия ва вилоят номлари қайта ЎҚИЛМАЙДИ (review app-logic-6)',
+        (tester) async {
+      final nav = await pumpNav(tester);
+      var tax = 0;
+      final langs = <String>[];
+      Future<void> openAndShowRegions() async {
+        unawaited(open(nav,
+            module: AvaBubbleModules.supermarket,
+            subject: 'onion',
+            api: _FakeApi(region: _regionIdx(day: today), group: _groupIdx(day: today)),
+            loadTaxonomy: () async {
+              tax++;
+              return smTaxonomyFixture;
+            },
+            loadRegionNames: (lang) async {
+              langs.add(lang);
+              return _names;
+            }));
+        await tester.pumpAndSettle();
+        await tester.tap(_k('ava_price_regions_chip'));
+        await tester.pumpAndSettle();
+        expect(_k('ava_price_regions_card'), findsOneWidget);
+        nav.pop(); // варақа ёпилади (фойдаланувчи пастга суриб ёпгандек)
+        await tester.pumpAndSettle();
+        expect(_k('ava_quick_sheet'), findsNothing);
+      }
+
+      await openAndShowRegions();
+      await openAndShowRegions();
+      expect(tax, 1, reason: 'taxonomy/supermarket (~158 KB) бир марта');
+      expect(langs, ['uz_Cyrl'], reason: 'geo_regions бир марта (шу тил учун)');
+    });
+
+    testWidgets('хато ва бўш жавоб эсда қолмайди — кейинги варақада қайта уринилади', (tester) async {
+      final nav = await pumpNav(tester);
+      var tax = 0;
+      var names = 0;
+      Future<void> openRegions() async {
+        unawaited(open(nav,
+            module: AvaBubbleModules.supermarket,
+            subject: 'onion',
+            api: _FakeApi(region: _regionIdx(day: today), group: _groupIdx(day: today)),
+            loadTaxonomy: () async {
+              tax++;
+              if (tax == 1) throw Exception('offline');
+              return smTaxonomyFixture;
+            },
+            loadRegionNames: (_) async => ++names == 1 ? const <String, String>{} : _names));
+        await tester.pumpAndSettle();
+        await tester.tap(_k('ava_price_regions_chip'));
+        await tester.pumpAndSettle();
+      }
+
+      await openRegions();
+      expect(_k('ava_price_none'), findsOneWidget, reason: 'номлар йўқ — хом id эмас');
+      nav.pop();
+      await tester.pumpAndSettle();
+      await openRegions();
+      expect(_k('ava_price_region_xorazm'), findsOneWidget);
+      expect((tax, names), (2, 2));
+    });
   });
 
   group('экран мавзуси (AvaBubbleScope.subject)', () {
@@ -463,6 +785,113 @@ void main() {
       navKey.currentState!.pop();
       await tester.pumpAndSettle();
       expect(c.subject, isNull);
+    });
+
+    testWidgets('белгили экран — scoped; белгисиз экран — сукут home, scoped ЭМАС (нарх воситаси йўқ; review app-logic-5)',
+        (tester) async {
+      final c = AvaBubbleController();
+      final navKey = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(MaterialApp(
+        navigatorKey: navKey,
+        navigatorObservers: [c.tracker],
+        home: AvaBubbleScope(controller: c, root: true, module: AvaBubbleModules.home, child: const Text('home')),
+      ));
+      await tester.pump();
+      expect((c.target.module, c.target.scoped), (AvaBubbleModules.home, true));
+      unawaited(navKey.currentState!.push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('taxi')))));
+      await tester.pumpAndSettle();
+      expect((c.target.module, c.target.scoped), (AvaBubbleModules.home, false), reason: 'саволлар — умумий');
+      unawaited(navKey.currentState!.push(MaterialPageRoute<void>(
+        builder: (_) => AvaBubbleScope(controller: c, module: AvaBubbleModules.markets, child: const Text('bozor')),
+      )));
+      await tester.pumpAndSettle();
+      expect((c.target.module, c.target.scoped), (AvaBubbleModules.markets, true));
+    });
+
+    testWidgets(
+        'гуруҳ очувчи — стекдаги энг юқори Супермаркет белгисиники (устида бозор бўлса ҳам; ўша сават); йўқ — null '
+        '(review app-logic-1)', (tester) async {
+      final c = AvaBubbleController();
+      final navKey = GlobalKey<NavigatorState>();
+      final opened = <String>[];
+      await tester.pumpWidget(MaterialApp(
+        navigatorKey: navKey,
+        navigatorObservers: [c.tracker],
+        home: AvaBubbleScope(controller: c, root: true, module: AvaBubbleModules.home, child: const Text('home')),
+      ));
+      await tester.pump();
+      expect(c.target.openGroup, isNull, reason: 'Супермаркет очилмаган — умумий йўл (янги Супермаркет)');
+      Future<void> push(Widget w) async {
+        unawaited(navKey.currentState!.push(MaterialPageRoute<void>(builder: (_) => w)));
+        await tester.pumpAndSettle();
+      }
+
+      await push(AvaBubbleScope(
+        controller: c,
+        module: AvaBubbleModules.supermarket,
+        openSubject: (id) async => opened.add('home:$id'),
+        child: const Scaffold(body: Text('sm')),
+      ));
+      await c.target.openGroup!('potato');
+      await push(AvaBubbleScope(
+        controller: c,
+        module: AvaBubbleModules.supermarket,
+        subject: 'onion',
+        openSubject: (id) async => opened.add('group:$id'),
+        child: const Scaffold(body: Text('onion')),
+      ));
+      await c.target.openGroup!('rice');
+      // Байрам → «Мол бозори» каби: Супермаркет устида бозор экрани.
+      await push(AvaBubbleScope(controller: c, module: AvaBubbleModules.markets, child: const Scaffold(body: Text('bozor'))));
+      expect(c.target.subject, isNull);
+      await c.target.openGroup!('milk');
+      expect(opened, ['home:potato', 'group:rice', 'group:milk']);
+      for (var i = 0; i < 3; i++) {
+        navKey.currentState!.pop();
+        await tester.pumpAndSettle();
+      }
+      expect(c.target.openGroup, isNull, reason: 'Супермаркет ёпилди — эски очувчи ишлатилмайди');
+    });
+
+    test('номлар кеши: 30 дақиқа эсда (Супермаркет каталоги чегараси), кейин қайта; бўш/хато эсда қолмайди; тил бўйича',
+        () async {
+      AvaPriceNamesCache.resetForTest();
+      addTearDown(AvaPriceNamesCache.resetForTest);
+      final t0 = DateTime(2026, 12, 14, 10);
+      var tax = 0;
+      Future<SmTaxonomy?> load() async {
+        tax++;
+        return smTaxonomyFixture;
+      }
+
+      await AvaPriceNamesCache.taxonomy(load, now: t0);
+      await AvaPriceNamesCache.taxonomy(load, now: t0.add(const Duration(minutes: 29)));
+      expect(tax, 1);
+      await AvaPriceNamesCache.taxonomy(load, now: t0.add(const Duration(minutes: 30)));
+      expect(tax, 2, reason: 'SmCatalogCache.maxStale дан эски — қайта ўқилади');
+      AvaPriceNamesCache.resetForTest();
+      var empty = 0;
+      Future<SmTaxonomy?> loadEmpty() async {
+        empty++;
+        return SmTaxonomy.empty;
+      }
+
+      await AvaPriceNamesCache.taxonomy(loadEmpty, now: t0);
+      await AvaPriceNamesCache.taxonomy(loadEmpty, now: t0);
+      expect(empty, 2, reason: 'бўш таксономия эсда қолмайди');
+      await expectLater(AvaPriceNamesCache.taxonomy(() async => throw Exception('offline'), now: t0), throwsException);
+
+      final langs = <String>[];
+      Future<Map<String, String>> names(String lang) async {
+        langs.add(lang);
+        return lang == 'ru' ? const {} : _names;
+      }
+
+      await AvaPriceNamesCache.regionNames('uz_Cyrl', names, now: t0);
+      await AvaPriceNamesCache.regionNames('uz_Cyrl', names, now: t0);
+      await AvaPriceNamesCache.regionNames('ru', names, now: t0);
+      await AvaPriceNamesCache.regionNames('ru', names, now: t0);
+      expect(langs, ['uz_Cyrl', 'ru', 'ru'], reason: 'тил бўйича; бўш жавоб эсда қолмайди');
     });
 
     test('AvaQuickResult.openGroup — савол эмас, гуруҳ', () {

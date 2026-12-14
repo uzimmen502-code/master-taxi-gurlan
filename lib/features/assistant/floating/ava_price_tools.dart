@@ -3,12 +3,15 @@ import 'package:flutter/material.dart';
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
 import '../../supermarket/data/sm_price_index_repository.dart';
+import '../../supermarket/data/supermarket_repository.dart' show SmCatalogCache;
+import '../../supermarket/domain/sm_offer.dart' show smTashkentDateKey;
 import '../../supermarket/domain/sm_price_index.dart';
 import '../../supermarket/domain/sm_taxonomy.dart';
 import '../../supermarket/widgets/sm_widgets.dart' show smPricePerUnit;
 import 'ava_bubble_controller.dart';
 
-/// Нарх воситалари кўринадиган экранлар (канвас BubbleTools: «Қаерда: Бош саҳифа ва бозорлар», Супермаркет).
+/// Нарх воситалари кўринадиган экранлар (канвас BubbleTools: «Қаерда: Бош саҳифа ва бозорлар», Супермаркет) —
+/// фақат экран БЕЛГИСИДАН келган тур ([AvaBubbleTarget.scoped]); белгисиз экраннинг сукут «home»и эмас.
 const kAvaPriceModules = <String>{AvaBubbleModules.home, AvaBubbleModules.supermarket, AvaBubbleModules.markets};
 
 /// «Бугун арзонлашди» рўйхатида энг кўпи билан.
@@ -22,12 +25,14 @@ enum _Tool { drops, regions }
 ///
 /// Фақат ҲАҚИҚИЙ маълумот — серверда ҳар кеча ҳисобланган индекс (functions/sm_price_index.js); AI ишлатилмайди,
 /// нарх ўйлаб топилмайди, лимит сарфланмайди. Восита фақат маълумот бўлса кўринади («ишламайдиган» тугма йўқ).
-/// Ўқишлар: варақа очилганда вилоят ҳужжати (1) ва гуруҳ экранида гуруҳ ҳужжати (1); номлар — восита очилганда.
+/// Ўқишлар: варақа очилганда вилоят ҳужжати (1) ва гуруҳ экранида гуруҳ ҳужжати (1); номлар — восита очилганда
+/// (сессияда эсда — [AvaPriceNamesCache]). Номи йўқ гуруҳ ёки вилоят кўрсатилмайди (хом id чиқмайди).
 /// Қатор босилса — [onOpenGroup] (Супермаркетда шу гуруҳ); бошқа вилоят қатори — фақат маълумот (етказиш йўқ).
 class AvaPriceTools extends StatefulWidget {
   const AvaPriceTools({
     super.key,
     required this.regionId,
+    this.resolveRegion,
     this.groupId,
     required this.api,
     required this.loadTaxonomy,
@@ -36,8 +41,11 @@ class AvaPriceTools extends StatefulWidget {
     this.now,
   });
 
-  /// Харидор вилояти ('' — восита кўрсатилмайди).
+  /// Харидор вилояти ('' ва [resolveRegion] йўқ — восита кўрсатилмайди).
   final String regionId;
+
+  /// [regionId] бўш бўлса — вилоят шу орқали (сервер рухсати; варақа уни кутмай очилади). Хато ёки '' — восита йўқ.
+  final Future<String> Function()? resolveRegion;
 
   /// Жорий Супермаркет гуруҳи (пуфакча мавзуси); `null` — «Вилоятларда нарх» йўқ.
   final String? groupId;
@@ -60,6 +68,9 @@ class AvaPriceTools extends StatefulWidget {
 class _AvaPriceToolsState extends State<AvaPriceTools> {
   SmPriceIndex? _region;
   SmPriceIndex? _group;
+
+  /// Аниқланган харидор вилояти ([AvaPriceTools.regionId] ёки [AvaPriceTools.resolveRegion]).
+  String _regionId = '';
   bool _loaded = false;
   _Tool? _open;
   SmTaxonomy? _taxonomy;
@@ -77,11 +88,25 @@ class _AvaPriceToolsState extends State<AvaPriceTools> {
   }
 
   Future<void> _load() async {
+    var region = widget.regionId;
+    final resolve = widget.resolveRegion;
+    if (region.isEmpty && resolve != null) {
+      try {
+        region = await resolve();
+      } catch (e) {
+        debugPrint('[AvaPriceTools] SM_BUYER_REGION_FAILED: $e');
+        region = '';
+      }
+      if (!mounted) return;
+    }
+    if (region.isEmpty) {
+      // Вилоят номаълум — восита йўқ, индекс ўқилмайди.
+      setState(() => _loaded = true);
+      return;
+    }
     final g = widget.groupId;
     final results = await Future.wait([
-      widget.regionId.isEmpty
-          ? Future<SmPriceIndex?>.value()
-          : smPriceIndexOrNull(() => widget.api.loadRegion(widget.regionId), 'region'),
+      smPriceIndexOrNull(() => widget.api.loadRegion(region), 'region'),
       g == null || g.isEmpty ? Future<SmPriceIndex?>.value() : smPriceIndexOrNull(() => widget.api.loadGroup(g), 'group'),
     ]);
     if (!mounted) return;
@@ -93,14 +118,18 @@ class _AvaPriceToolsState extends State<AvaPriceTools> {
     }
 
     setState(() {
+      _regionId = region;
       _region = fresh(results[0], 'region');
       _group = fresh(results[1], 'group');
       _loaded = true;
     });
   }
 
-  List<SmPriceRow> get _drops => _region == null ? const [] : smPriceDrops(_region!, limit: kAvaPriceDropsMax);
-  List<SmPriceRow> get _byRegion => _group == null ? const [] : smPriceByRegion(_group!);
+  /// Чип учун: арзонлашган қатор борми (номлар восита очилгандагина ўқилади).
+  bool get _hasDrops => _region != null && smPriceDrops(_region!, limit: 1).isNotEmpty;
+
+  /// Харидор вилояти бирлигида (озчиликдаги бирлик бўлса ҳам ўз қатори қолади; review app-logic-4).
+  List<SmPriceRow> get _byRegion => _group == null ? const [] : smPriceByRegion(_group!, preferRegion: _regionId);
 
   void _select(_Tool t) {
     setState(() => _open = _open == t ? null : t);
@@ -147,14 +176,45 @@ class _AvaPriceToolsState extends State<AvaPriceTools> {
     }
   }
 
-  String? _groupName(String id, String lang) => _taxonomy?.group(id)?.name(lang);
+  Set<String>? _shared;
+  SmTaxonomy? _sharedTx;
+  String? _sharedLang;
+
+  /// Таксономияда бир нечта гуруҳда учрайдиган номлар (шу тилда; таксономия/тил ўзгармагунча бир марта ҳисобланади).
+  Set<String> _sharedNames(SmTaxonomy tx, String lang) {
+    final cached = _shared;
+    if (cached != null && identical(_sharedTx, tx) && _sharedLang == lang) return cached;
+    final seen = <String>{};
+    final dup = <String>{};
+    for (final c in tx.categories) {
+      for (final g in c.groups) {
+        final name = g.name(lang);
+        if (!seen.add(name)) dup.add(name);
+      }
+    }
+    _sharedTx = tx;
+    _sharedLang = lang;
+    return _shared = dup;
+  }
+
+  /// Гуруҳ номи; таксономияда шу номли бошқа гуруҳ ҳам бўлса (озиқ-овқат v10: ҳар категорияда «Бошқалар») —
+  /// «Категория → Гуруҳ» (репо қолипи, эга 2026-12-07, 39f74167). Таксономияда йўқ (ўқилмади, ўчирилган) — `null`.
+  String? _groupLabel(String id, String lang) {
+    final tx = _taxonomy;
+    final g = tx?.group(id);
+    if (tx == null || g == null) return null;
+    final name = g.name(lang);
+    if (!_sharedNames(tx, lang).contains(name)) return name;
+    final c = tx.category(g.categoryId);
+    return c == null ? name : '${c.name(lang)} → $name';
+  }
 
   @override
   Widget build(BuildContext context) {
     if (!_loaded) return const SizedBox.shrink();
-    final drops = _drops;
+    final hasDrops = _hasDrops;
     final byRegion = _byRegion;
-    if (drops.isEmpty && byRegion.isEmpty) return const SizedBox.shrink();
+    if (!hasDrops && byRegion.isEmpty) return const SizedBox.shrink();
     // Супермаркет чиплари қолипи (sm_group_screen): танланган — бренд ранги, белгисиз, ёзув brandInk.
     final t = context.ava;
     Widget chip(String key, IconData icon, String label, _Tool tool) {
@@ -175,12 +235,12 @@ class _AvaPriceToolsState extends State<AvaPriceTools> {
       padding: const EdgeInsets.only(top: 10),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Wrap(spacing: 8, runSpacing: 8, children: [
-          if (drops.isNotEmpty)
+          if (hasDrops)
             chip('ava_price_drops_chip', Icons.trending_down_rounded, context.tr('ava_price_drops_q'), _Tool.drops),
           if (byRegion.isNotEmpty)
             chip('ava_price_regions_chip', Icons.map_outlined, context.tr('ava_price_regions_q'), _Tool.regions),
         ]),
-        if (_open == _Tool.drops) _card(context, _dropsBody(context, drops)),
+        if (_open == _Tool.drops) _card(context, _dropsBody(context)),
         if (_open == _Tool.regions) _card(context, _regionsBody(context, byRegion)),
       ]),
     );
@@ -201,41 +261,60 @@ class _AvaPriceToolsState extends State<AvaPriceTools> {
         child: Center(child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4))),
       );
 
-  Widget _dropsBody(BuildContext context, List<SmPriceRow> drops) {
+  Widget _none(BuildContext context) => Text(context.tr('ava_price_none'), key: const ValueKey('ava_price_none'));
+
+  /// «3 та таклиф», кам бўлса « · маълумот кам» (эга, CONFIRMED: таклифлар сони ҳар рақам ёнида; review app-logic-3).
+  String _offers(BuildContext context, SmPriceIndex index, SmPriceRow r) => [
+        context.trMsg('ava_price_offers', params: {'count': '${r.count}'}),
+        if (index.isLowData(r)) context.tr('ava_price_low_data'),
+      ].join(' · ');
+
+  Widget _dropsBody(BuildContext context) {
     final lang = context.contentLang;
     if (!_taxDone) return _loading();
-    // Номсиз гуруҳ (таксономия ўқилмади / гуруҳ ўчирилган) — кўрсатилмайди: хом id фойдаланувчига чиқмасин.
-    final named = [for (final r in drops) if (_groupName(r.groupId, lang) != null) r];
-    if (named.isEmpty) {
-      return Text(context.tr('ava_price_none'), key: const ValueKey('ava_price_none'));
-    }
-    final low = _region!;
+    final index = _region!;
+    // Номсиз гуруҳ (таксономия ўқилмади / гуруҳ ўчирилган) — кўрсатилмайди: хом id фойдаланувчига чиқмасин. Сузгич
+    // лимитдан ОЛДИН — номсиз қатор номлисини рўйхатдан сиқиб чиқармайди (review app-logic-2).
+    final rows = smPriceDrops(index, limit: kAvaPriceDropsMax, where: (r) => _groupLabel(r.groupId, lang) != null);
+    if (rows.isEmpty) return _none(context);
+    // Тунги ҳисобгача (≈ 02:50) ёки ҳисоб ўтмаган кун — кечаги индекс: сарлавҳа «Бугун» демайди, изоҳда сана (critic 4).
+    final today = index.day.compareTo(smTashkentDateKey((widget.now ?? DateTime.now)())) >= 0;
     return Column(key: const ValueKey('ava_price_drops_card'), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text(context.tr('ava_price_drops_title'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
+      Text(context.tr(today ? 'ava_price_drops_title' : 'ava_price_drops_title_yesterday'),
+          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
       const SizedBox(height: 4),
-      for (final (i, r) in named.indexed)
+      for (final (i, r) in rows.indexed)
         _row(
           key: ValueKey('ava_price_drop_$i'),
-          title: _groupName(r.groupId, lang)!,
-          sub: low.isLowData(r) ? context.tr('ava_price_low_data') : null,
+          title: _groupLabel(r.groupId, lang)!,
+          sub: _offers(context, index, r),
           value: smPricePerUnit(context, r.price, r.unit),
           badge: '▼ ${r.dropPercent}%',
           badgeColor: const Color(0xFF15803D),
           onTap: () => widget.onOpenGroup(r.groupId),
         ),
       const SizedBox(height: 4),
-      Text(context.tr('ava_price_drops_note'), style: TextStyle(fontSize: 11.5, color: Colors.grey.shade700)),
+      Text(
+        context.trMsg('ava_price_drops_note', params: {'date': _dayLabel(index.day)}),
+        style: TextStyle(fontSize: 11.5, color: Colors.grey.shade700),
+      ),
     ]);
   }
 
-  Widget _regionsBody(BuildContext context, List<SmPriceRow> rows) {
+  Widget _regionsBody(BuildContext context, List<SmPriceRow> all) {
     final lang = context.contentLang;
     if (!_taxDone || !_namesDone) return _loading();
     final g = _group!;
-    final groupName = _groupName(g.id, lang);
-    // «Энг арзон» — маълумоти етарли вилоятлар ичида биринчиси (рўйхат арзонидан қимматига).
-    final cheapest = rows.where((r) => !g.isLowData(r)).map((r) => r.regionId).firstOrNull;
-    final mine = widget.regionId;
+    // Номи йўқ вилоят (номлар ўқилмади / вилоят фаол эмас) — кўрсатилмайди: хом id чиқмасин (critic 5).
+    final names = _regionNames ?? const <String, String>{};
+    final rows = [for (final r in all) if (names[r.regionId] != null) r];
+    if (rows.isEmpty) return _none(context);
+    final groupName = _groupLabel(g.id, lang);
+    // «Энг арзон» — маълумоти етарли вилоятлар ичида биринчиси (рўйхат арзонидан қимматига); солиштириш учун камида
+    // иккита шундай вилоят керак (битта вилоят — «энг арзон» эмас).
+    final enough = [for (final r in rows) if (!g.isLowData(r)) r.regionId];
+    final cheapest = enough.length >= 2 ? enough.first : null;
+    final mine = _regionId;
     return Column(key: const ValueKey('ava_price_regions_card'), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Text(
         groupName == null
@@ -248,7 +327,7 @@ class _AvaPriceToolsState extends State<AvaPriceTools> {
         _row(
           key: ValueKey('ava_price_region_${r.regionId}'),
           title: [
-            _regionNames?[r.regionId] ?? r.regionId,
+            names[r.regionId]!,
             if (r.regionId == mine) context.tr('ava_price_you'),
           ].join(' · '),
           sub: context.trMsg('ava_price_offers', params: {'count': '${r.count}'}),
@@ -304,5 +383,42 @@ class _AvaPriceToolsState extends State<AvaPriceTools> {
         ]),
       ),
     );
+  }
+}
+
+/// Пуфакча нарх воситаларининг номлар кеши (review app-logic-6; 36/37-банд): гуруҳ номлари учун таксономия
+/// (`taxonomy/supermarket`, ~158 KB) ва вилоят номлари (`geo_regions`) ҳар варақада қайта ўқилмайди. Охирги
+/// МУВАФФАҚИЯТЛИ жавоб [SmCatalogCache.maxStale] (30 дақ — Супермаркет каталоги кеши билан бир хил чегара) эсда;
+/// хато ёки бўш жавоб эсда қолмайди (кейинги очилишда қайта уринилади).
+abstract final class AvaPriceNamesCache {
+  static ({SmTaxonomy value, DateTime at})? _taxonomy;
+  static final _regions = <String, ({Map<String, String> value, DateTime at})>{};
+
+  static bool _fresh(DateTime at, DateTime now) => now.difference(at) < SmCatalogCache.maxStale;
+
+  static Future<SmTaxonomy?> taxonomy(Future<SmTaxonomy?> Function() load, {DateTime? now}) async {
+    final hit = _taxonomy;
+    if (hit != null && _fresh(hit.at, now ?? DateTime.now())) return hit.value;
+    final v = await load();
+    if (v != null && v.categories.isNotEmpty) _taxonomy = (value: v, at: now ?? DateTime.now());
+    return v;
+  }
+
+  static Future<Map<String, String>> regionNames(
+    String lang,
+    Future<Map<String, String>> Function(String lang) load, {
+    DateTime? now,
+  }) async {
+    final hit = _regions[lang];
+    if (hit != null && _fresh(hit.at, now ?? DateTime.now())) return hit.value;
+    final v = await load(lang);
+    if (v.isNotEmpty) _regions[lang] = (value: Map.unmodifiable(v), at: now ?? DateTime.now());
+    return v;
+  }
+
+  @visibleForTesting
+  static void resetForTest() {
+    _taxonomy = null;
+    _regions.clear();
   }
 }

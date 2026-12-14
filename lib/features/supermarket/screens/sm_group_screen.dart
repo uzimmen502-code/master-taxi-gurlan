@@ -48,13 +48,25 @@ class _SmGroupScreenState extends State<SmGroupScreen> {
     if (rp != null) _variety = widget.controller.offers[rp]?.varietyId;
   }
 
-  // AI пуфакча: Супермаркет саволлари + шу гуруҳ учун «Вилоятларда нарх» (эга 2026-12-13).
+  // AI пуфакча: Супермаркет саволлари + шу гуруҳ учун «Вилоятларда нарх» (эга 2026-12-13); пуфакчадан бошқа гуруҳ —
+  // ШУ контроллер билан (ягона сават, review app-logic-1).
   @override
   Widget build(BuildContext context) => AvaBubbleScope(
         module: AvaBubbleModules.supermarket,
         subject: widget.group.id,
+        openSubject: _openGroupFromBubble,
         child: Builder(builder: _screen),
       );
+
+  Future<void> _openGroupFromBubble(String id) async {
+    final g = widget.controller.taxonomy.group(id);
+    if (!mounted || g == null) {
+      debugPrint('[Supermarket] SM_BUBBLE_GROUP_NOT_FOUND group=$id');
+      return;
+    }
+    await Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => SmGroupScreen(controller: widget.controller, group: g)));
+  }
 
   Widget _screen(BuildContext context) {
     final c = widget.controller;

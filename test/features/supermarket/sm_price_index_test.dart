@@ -158,6 +158,24 @@ void main() {
       expect(smPriceDrops(i), hasLength(5));
       expect(smPriceDrops(_idx([_row('a', 100, p1: 100)])), isEmpty);
     });
+
+    test('сузгич (номли гуруҳлар) лимитдан ОЛДИН: номсиз гуруҳ юқорида бўлса ҳам 5 та номли тўлиқ (review app-logic-2)',
+        () {
+      final i = _idx([
+        _row('old_grp', 1000, p1: 3000), // 66 % — таксономияда йўқ (номсиз)
+        _row('onion', 3200, p1: 3636), // 11
+        _row('potato', 4000, p1: 4400), // 9
+        _row('carrot', 1000, p1: 1075), // 6
+        _row('rice', 9600, p1: 10000), // 4
+        _row('apple', 2000, p1: 2062), // 3
+      ]);
+      expect(smPriceDrops(i).map((r) => r.groupId), ['old_grp', 'onion', 'potato', 'carrot', 'rice'],
+          reason: 'сузгичсиз — аввалгидек');
+      expect(smPriceDrops(i, where: (r) => r.groupId != 'old_grp').map((r) => r.groupId),
+          ['onion', 'potato', 'carrot', 'rice', 'apple'],
+          reason: 'номсиз қатор 6-ўриндаги номли «apple»ни сиқиб чиқармасин');
+      expect(smPriceDrops(i, where: (_) => false), isEmpty);
+    });
   });
 
   group('smPriceByRegion — «Вилоятларда нарх»', () {
@@ -183,6 +201,33 @@ void main() {
       final tie = SmPriceIndex(id: 'x', day: '', rows: [_row('x', 1, u: 'l', r: 'a'), _row('x', 2, u: 'kg', r: 'b')]);
       expect(smPriceByRegion(tie).single.unit, 'kg');
       expect(smPriceByRegion(SmPriceIndex(id: 'x', day: '', rows: [_row('x', 1, v: 'only_variety')])), isEmpty);
+    });
+
+    test('харидор вилояти озчиликдаги бирликда — ўша бирлик (ўз қатори йўқолмасин; review app-logic-4)', () {
+      final g = SmPriceIndex(id: 'eggs', day: '2026-12-13', rows: [
+        _row('eggs', 1500, u: 'piece', r: 'tashkent'),
+        _row('eggs', 1400, u: 'piece', r: 'samarkand'),
+        _row('eggs', 15000, u: 'kg', r: 'xorazm'),
+      ]);
+      expect(smPriceByRegion(g).map((r) => r.regionId), ['samarkand', 'tashkent'], reason: 'сукут — кўпчилик бирлиги');
+      expect(smPriceByRegion(g, preferRegion: 'xorazm').map((r) => r.regionId), ['xorazm']);
+      expect(smPriceByRegion(g, preferRegion: 'andijan').map((r) => r.regionId), ['samarkand', 'tashkent'],
+          reason: 'харидор вилоятида қатор йўқ — кўпчилик бирлиги');
+      expect(smPriceByRegion(g, unit: 'piece', preferRegion: 'xorazm').map((r) => r.regionId), ['samarkand', 'tashkent'],
+          reason: 'аниқ бирлик берилса — ўша');
+      // Харидор вилоятида икки бирлик: улардан бошқа вилоятларда кўпроқ учрайдигани (умумий кўпчилик «l» эмас).
+      final both = SmPriceIndex(id: 'x', day: '', rows: [
+        _row('x', 10, u: 'kg', r: 'xorazm'),
+        _row('x', 20, u: 'piece', r: 'xorazm'),
+        _row('x', 30, u: 'piece', r: 'a'),
+        _row('x', 40, u: 'piece', r: 'b'),
+        _row('x', 50, u: 'l', r: 'c'),
+        _row('x', 60, u: 'l', r: 'd'),
+        _row('x', 70, u: 'l', r: 'e'),
+        _row('x', 80, u: 'l', r: 'f'),
+      ]);
+      expect(smPriceByRegion(both, preferRegion: 'xorazm').map((r) => r.regionId), ['xorazm', 'a', 'b']);
+      expect(smPriceByRegion(both).map((r) => r.unit).toSet(), {'l'});
     });
   });
 

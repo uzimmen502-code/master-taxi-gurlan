@@ -77,6 +77,44 @@ void main() {
       await t.pumpAndSettle();
       expect(scopeFor('potato'), findsOneWidget);
     });
+
+    // Review app-logic-1: пуфакчадаги «Бугун арзонлашди» қатори Супермаркет ичида ИККИНЧИ Супермаркетни (ўз саватли
+    // контроллер) очмасин — гуруҳ ШУ контроллер билан очилади (сават битта, бири иккинчисини ўчирмайди).
+    Future<SmGroupScreen?> openFromBubble(WidgetTester t, String groupId) async {
+      final scope = t.widget<AvaBubbleScope>(
+          find.byWidgetPredicate((w) => w is AvaBubbleScope && w.module == AvaBubbleModules.supermarket).last);
+      expect(scope.openSubject, isNotNull);
+      unawaited(scope.openSubject!(groupId));
+      await t.pumpAndSettle();
+      final f = find.byWidgetPredicate((w) => w is SmGroupScreen && w.group.id == groupId);
+      return f.evaluate().isEmpty ? null : t.widget<SmGroupScreen>(f);
+    }
+
+    testWidgets('бош саҳифа: пуфакчадан бошқа гуруҳ — ўша контроллер билан; номаълум гуруҳ — ҳеч нарса', (t) async {
+      await tall(t);
+      final c = _controller(cart: SmCart.empty.add('p1', 1000));
+      await t.pumpWidget(_app(SupermarketHomeScreen(controller: c)));
+      await t.pumpAndSettle();
+      final g = await openFromBubble(t, 'potato');
+      expect(g, isNotNull);
+      expect(identical(g!.controller, c), isTrue, reason: 'янги SupermarketController эмас');
+      expect(g.replaceProductId, isNull);
+      await t.pageBack();
+      await t.pumpAndSettle();
+      expect(await openFromBubble(t, 'no_such_group'), isNull);
+      expect(t.takeException(), isNull);
+    });
+
+    testWidgets('гуруҳ экрани: пуфакчадан бошқа гуруҳ — устига, ўша контроллер билан', (t) async {
+      await tall(t);
+      final c = _controller();
+      await t.pumpWidget(_app(SmGroupScreen(controller: c, group: smTaxonomyFixture.group('onion')!)));
+      await t.pumpAndSettle();
+      final g = await openFromBubble(t, 'potato');
+      expect(g, isNotNull);
+      expect(identical(g!.controller, c), isTrue);
+      expect(find.byType(SmGroupScreen, skipOffstage: false), findsNWidgets(2), reason: '«Орқага» — пиёзга қайтади');
+    });
   });
 
   group('1. бош саҳифа (эга 2026-12-01: 5 йўналиш)', () {

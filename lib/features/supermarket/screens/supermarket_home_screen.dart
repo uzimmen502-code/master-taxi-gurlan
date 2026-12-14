@@ -154,10 +154,22 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
     if (mounted && widget.controller == null) unawaited(_c.refreshIfStale());
   }
 
+  /// AI пуфакча воситасидан (масалан, «Бугун арзонлашди» қатори) гуруҳ — ШУ контроллер билан (ягона сават). Аввал
+  /// устига иккинчи Супермаркет ўз контроллери ва саватининг нусхаси билан очиларди — қайтгач бири иккинчисининг
+  /// саватини ўчирарди (review app-logic-1). Гуруҳ каталогда йўқ — ҳеч нарса (`_openInitialGroup` каби).
+  Future<void> _openGroupFromBubble(String id) async {
+    final g = _c.taxonomy.group(id);
+    if (!mounted || g == null) {
+      debugPrint('[Supermarket] SM_BUBBLE_GROUP_NOT_FOUND group=$id');
+      return;
+    }
+    await _push(SmGroupScreen(controller: _c, group: g));
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.ava;
-    return AvaBubbleScope(module: AvaBubbleModules.supermarket, child: Scaffold(
+    return AvaBubbleScope(module: AvaBubbleModules.supermarket, openSubject: _openGroupFromBubble, child: Scaffold(
       backgroundColor: c.bg,
       appBar: AppBar(
         title: Text(context.tr('sm_title')),

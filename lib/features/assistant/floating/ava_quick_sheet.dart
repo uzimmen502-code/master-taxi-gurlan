@@ -6,7 +6,9 @@ import '../../../core/service_config_holder.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../repositories/service_config_repository.dart';
 import '../../supermarket/data/sm_price_index_repository.dart';
-import '../../supermarket/data/supermarket_repository.dart' show SupermarketAccessCache, smTaxonomyCachedOrLoad;
+import '../../supermarket/data/supermarket_repository.dart'
+    show FirebaseSupermarketApi, SupermarketAccessCache, smTaxonomyCachedOrLoad;
+import '../../supermarket/domain/sm_access.dart';
 import '../../supermarket/domain/sm_taxonomy.dart';
 import '../../supermarket/screens/supermarket_home_screen.dart' show openSupermarketWith;
 import '../../supermarket/supermarket_controller.dart' show smBuyerRegionOf;
@@ -51,17 +53,24 @@ int? avaQuickRemaining(AssistantStatus? s) {
 /// Пуфакча босилди: рўйхатдан ўтмаган — ҳозирги кириш варақаси (тарифлар, рўйхатдан ўтиш); ўтган — мини-варақа,
 /// савол танланса/ёзилса AVA чат шу савол билан очилади. `assistantGetStatus` фақат шу ерда, БИР марта (чат ҳам шуни
 /// ишлатади). Бош саҳифа / Супермаркет / Бозорларда — нарх воситалари ([AvaPriceTools], [subject] — жорий гуруҳ).
-/// Нарх воситалари фақат Супермаркет очиладиган бўлса (қатор Супермаркетни очади; ўчиқ модулга йўл йўқ).
-/// [phone], [service], [push], [regionId], [supermarketOpen], [priceApi], [loadTaxonomy], [loadRegionNames],
-/// [openGroup] — тест учун.
+/// Нарх воситалари фақат:
+/// * экран белгили бўлса ([scoped]; белгисиз экранда [module] сукут «home» — у ерда восита йўқ, review app-logic-5);
+/// * Супермаркет очиладиган бўлса (қатор Супермаркетни очади; ўчиқ модулга йўл йўқ).
+/// Қатор танланса — [openGroup] (пуфакчада: стекдаги мавжуд Супермаркет, ўша сават — review app-logic-1); йўқ —
+/// янги Супермаркет ([openSupermarketWith]).
+/// [phone], [service], [push], [regionId], [peekAccess], [loadAccess], [supermarketOpen], [priceApi], [loadTaxonomy],
+/// [loadRegionNames] — тест учун.
 Future<void> openAvaBubbleAssistant(
   NavigatorState nav, {
   required String module,
+  bool scoped = false,
   String? subject,
   Future<String> Function()? phone,
   AssistantService? service,
   Future<void> Function(Widget screen)? push,
   String? regionId,
+  SmAccess? Function()? peekAccess,
+  Future<SmAccess> Function()? loadAccess,
   bool Function()? supermarketOpen,
   SmPriceIndexApi? priceApi,
   Future<SmTaxonomy?> Function()? loadTaxonomy,
@@ -79,12 +88,31 @@ Future<void> openAvaBubbleAssistant(
   }
   final svc = service ?? AssistantService();
   final status = assistantStatusOrNull(svc);
-  // Супермаркет билан бир хил вилоят (тармоқсиз: сервер рухсати кешда бўлса — ўша, йўқ — илова ҳудуди).
-  final region = regionId ?? smBuyerRegionOf(SupermarketAccessCache.peekStale());
+  // Супермаркет билан бир хил вилоят — сервер рухсатидаги ХИЗМАТ вилояти (туман админ томонидан бошқа вилоят
+  // марказига уланган бўлиши мумкин, `settings/sm_service_regions`). Шу сессиядаги рухсат (≤ 30 дақ) — дарҳол;
+  // йўқ — варақа кутмай очилади, вилоят рухсат сўровидан (5 дақ кеш) келади. Илова ҳудуди (география) — фақат
+  // рухсат олинмаса (контроллер қоидаси, [smBuyerRegionOf]; review contract-parity-3).
+  final peek = regionId != null ? null : (peekAccess ?? SupermarketAccessCache.peekStale)();
+  final region = regionId ?? (peek == null ? '' : smBuyerRegionOf(peek));
+  final Future<String> Function()? resolveRegion = regionId == null && peek == null
+      ? () async {
+          SmAccess? access;
+          try {
+            // Хатода кеш `SmAccess.denied` қайтаради; ташласа (масалан, Firebase тайёр эмас) — ўша қоида.
+            access = await (loadAccess ?? () => SupermarketAccessCache.get(FirebaseSupermarketApi.shared))();
+          } catch (e) {
+            debugPrint('[AvaBubble] SM_ACCESS_FAILED: $e');
+          }
+          return smBuyerRegionOf(access);
+        }
+      : null;
   final group = module == AvaBubbleModules.supermarket ? subject : null;
-  final priceTools = kAvaPriceModules.contains(module) &&
-      region.isNotEmpty &&
+  final priceTools = scoped &&
+      kAvaPriceModules.contains(module) &&
+      (region.isNotEmpty || resolveRegion != null) &&
       (supermarketOpen ?? () => ServiceConfigHolder.isOpenable('supermarket'))();
+  final taxonomy = loadTaxonomy ?? smTaxonomyCachedOrLoad;
+  final names = loadRegionNames ?? _regionNames;
   final r = await showModalBottomSheet<AvaQuickResult>(
     context: ctx,
     isScrollControlled: true,
@@ -95,10 +123,12 @@ Future<void> openAvaBubbleAssistant(
       tools: priceTools
           ? AvaPriceTools(
               regionId: region,
+              resolveRegion: resolveRegion,
               groupId: group,
               api: priceApi ?? FirebaseSmPriceIndexApi.shared,
-              loadTaxonomy: loadTaxonomy ?? smTaxonomyCachedOrLoad,
-              loadRegionNames: loadRegionNames ?? _regionNames,
+              // Номлар сессияда эсда (review app-logic-6): ҳар варақада ~158 KB таксономия ва geo_regions ўқилмайди.
+              loadTaxonomy: () => AvaPriceNamesCache.taxonomy(taxonomy),
+              loadRegionNames: (lang) => AvaPriceNamesCache.regionNames(lang, names),
               onOpenGroup: (id) => Navigator.pop(sheetCtx, AvaQuickResult.openGroup(id)),
             )
           : null,

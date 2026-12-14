@@ -76,35 +76,58 @@ class GlobalSearch {
     return false;
   }
 
-  /// Релевантлик балли (каттароқ = юқорироқ).
-  /// Stem-only / заиф ўхшашлик → 0 (натижага чиқмайди).
-  static int score(SearchIndexEntry e, String query) {
-    final q = CatalogSearch.normalize(query);
-    if (q.isEmpty) return 0;
+  /// [CatalogSearch.matches] майдонлари.
+  static List<String> _matchFields(SearchIndexEntry e) => [
+        e.title,
+        e.subtitle,
+        e.from,
+        e.to,
+        ...e.keywords,
+        ...e.searchTokens,
+      ];
 
-    final fields = <String>[
-      e.title,
-      e.subtitle,
-      e.from,
-      e.to,
-      ...e.keywords,
-      ...e.searchTokens,
-    ];
-
-    final matched = CatalogSearch.matches(q, fields);
-    final base = CatalogSearch.score(
-      q,
-      title: e.title,
-      extra: [
+  /// [CatalogSearch.score] қўшимча майдонлари.
+  static List<String> _scoreExtra(SearchIndexEntry e) => [
         e.subtitle,
         if (e.price != null) '${e.price}',
         e.from,
         e.to,
         ...e.keywords,
         ...e.searchTokens,
-      ],
-    );
+      ];
 
+  /// Ёзувнинг олдиндан ҳисобланадиган калитлари аргументлари ([CatalogSearch.prepare], isolate'да ҳам).
+  static CatalogSearchInput keysInput(SearchIndexEntry e) =>
+      (fields: _matchFields(e), title: e.title, extra: _scoreExtra(e));
+
+  /// Релевантлик балли (каттароқ = юқорироқ).
+  /// Stem-only / заиф ўхшашлик → 0 (натижага чиқмайди).
+  static int score(SearchIndexEntry e, String query) {
+    final q = CatalogSearch.normalize(query);
+    if (q.isEmpty) return 0;
+    final matched = CatalogSearch.matches(q, _matchFields(e));
+    final base = CatalogSearch.score(q, title: e.title, extra: _scoreExtra(e));
+    return _boosted(e, q, matched: matched, base: base);
+  }
+
+  /// [score] — олдиндан ҳисобланган калитлар билан (натижа айнан бир хил). [q] — [queryOf] дан.
+  static int scoreKeys(SearchIndexEntry e, CatalogSearchKeys k, GlobalSearchQuery q) {
+    if (q.normalized.isEmpty) return 0;
+    return _boosted(
+      e,
+      q.normalized,
+      matched: CatalogSearch.matchesKeys(q.catalog, k),
+      base: CatalogSearch.scoreKeys(q.catalog, k),
+    );
+  }
+
+  /// Сўров бир марта тайёрланади ([score] даги каби: аввал нормаллаштириш, кейин CatalogSearch).
+  static GlobalSearchQuery queryOf(String query) {
+    final q = CatalogSearch.normalize(query);
+    return (normalized: q, catalog: CatalogSearchQuery.of(q));
+  }
+
+  static int _boosted(SearchIndexEntry e, String q, {required bool matched, required int base}) {
     // Gate: кучли мос ёки matches; stem-only йўқ
     if (!matched && base < CatalogSearch.strongMatchMin) return 0;
     if (base <= 0) return 0;
@@ -185,6 +208,31 @@ class GlobalSearch {
       final s = score(e, q);
       if (s > 0) scored.add((e: e, s: s));
     }
+    return _top(scored, limit);
+  }
+
+  /// [rank] — олдиндан ҳисобланган калитлар билан ([keys] — [pool] билан бир хил тартибда). Тартиб ва натижа
+  /// [rank] билан айнан бир хил.
+  static List<SearchIndexEntry> rankKeys(
+    List<SearchIndexEntry> pool,
+    List<CatalogSearchKeys> keys,
+    String query, {
+    int limit = 40,
+  }) {
+    // [rank] даги каби: сўров аввал нормаллаштирилади, кейин [score] уни яна нормаллаштиради.
+    final q = queryOf(CatalogSearch.normalize(query));
+    if (q.normalized.isEmpty) return const [];
+    final scored = <({SearchIndexEntry e, int s})>[];
+    for (var i = 0; i < pool.length; i++) {
+      final e = pool[i];
+      if (!e.active) continue;
+      final s = scoreKeys(e, keys[i], q);
+      if (s > 0) scored.add((e: e, s: s));
+    }
+    return _top(scored, limit);
+  }
+
+  static List<SearchIndexEntry> _top(List<({SearchIndexEntry e, int s})> scored, int limit) {
     scored.sort((a, b) {
       final byScore = b.s.compareTo(a.s);
       if (byScore != 0) return byScore;
@@ -193,3 +241,6 @@ class GlobalSearch {
     return scored.take(limit).map((x) => x.e).toList(growable: false);
   }
 }
+
+/// [GlobalSearch.queryOf] натижаси.
+typedef GlobalSearchQuery = ({String normalized, CatalogSearchQuery catalog});

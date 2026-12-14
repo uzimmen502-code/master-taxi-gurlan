@@ -89,9 +89,13 @@ void main() {
 
     test('бош саҳифа очилишида олдиндан юкланмайди — фақат майдонга тегинилганда', () {
       final src = File('lib/features/home/widgets/home_global_search.dart').readAsStringSync();
-      final init = src.substring(src.indexOf('void initState()'), src.indexOf('bool _warmed'));
+      // 2026-12-15: тегинишда — HomeSearchEngine.warm (ҳовузлар ва калитлар); initState'да эмас.
+      final init = src.substring(src.indexOf('void initState()'), src.indexOf('void _warmOnFocus()'));
       expect(init.contains('fetchActiveCached'), isFalse);
+      expect(init.contains('.warm('), isFalse);
       expect(src.contains('_focus.addListener(_warmOnFocus)'), isTrue);
+      final warm = src.substring(src.indexOf('void _warmOnFocus()'));
+      expect(warm.substring(0, warm.indexOf('\n  }')).contains('_engine.warm('), isTrue);
     });
   });
 

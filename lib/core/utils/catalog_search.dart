@@ -311,4 +311,199 @@ class CatalogSearch {
     if (byScore != 0) return byScore;
     return tieBreak?.call() ?? 0;
   }
+
+  // ───── Олдиндан ҳисобланган калитлар (тезлик аудити 2026-12-14, P0 «Бош экран қидируви», эга 2026-12-15) ─────
+  // Аввал ҳар сўровда ҳар ҳужжатнинг ҲАР сўзи учун кирилл/лотин шакллари UI оқимида қайта ҳисобланарди (1500 та
+  // ҳужжатда ~1,4–2,0 с). Энди шакллар ҳужжат бўйича БИР МАРТА ([prepare]), сўров эса фақат солиштиради. Натижа
+  // [matches] / [score] билан АЙНАН бир хил (тест: test/core/catalog_search_keys_test.dart).
+
+  /// [fields] — [matches] майдонлари; [title] / [extra] — [score] аргументлари. [memo] — бир нечта ҳужжат бирга
+  /// ҳисобланганда такрорланадиган сўз/майдон шакллари бир марта ([catalogSearchPrepareAll]); натижага таъсир қилмайди.
+  static CatalogSearchKeys prepare({
+    Iterable<String> fields = const [],
+    String title = '',
+    Iterable<String> extra = const [],
+    CatalogSearchMemo? memo,
+  }) {
+    final m = memo ?? CatalogSearchMemo();
+    final fieldForms = <String>{};
+    for (final f in fields) {
+      fieldForms.addAll(m._fieldForms.putIfAbsent(f, () {
+        final n = normalize(f.trim());
+        if (n.isEmpty) return const <String>{};
+        return {
+          for (final w in [..._words(n), ..._words(AdSearchText.toLatin(n)), ..._words(AdSearchText.toCyrillic(n))])
+            ...m.forms(w),
+        };
+      }));
+    }
+    final titleN = normalize(title);
+    final titleWordForms = <String>{for (final w in _words(titleN)) ...m.forms(w)};
+    final extraJoined = normalize(extra.map((e) => e.trim()).where((e) => e.isNotEmpty).join(' '));
+    Set<String> hayForms(String n) => {
+          for (final w in _words('$n ${AdSearchText.toLatin(n)} ${AdSearchText.toCyrillic(n)}')) ...m.forms(w),
+        };
+    return CatalogSearchKeys._(
+      fieldForms: _sorted(fieldForms),
+      titleLength: titleN.length,
+      titleForms: _scriptForms(titleN),
+      titleWordForms: titleWordForms.toList(growable: false),
+      titleHayForms: _sorted(hayForms(titleN)),
+      extraHayForms: _sorted(hayForms(extraJoined)),
+    );
+  }
+
+  static List<String> _sorted(Set<String> s) => s.toList(growable: false)..sort();
+
+  /// Тартибланган [forms] ичида [qf] га кучли мос (тенг / morph / илдиз) шакл борми — [matches] / [_hayHasStrong]
+  /// шарти. Кучли мос шакл [qf] нинг дастлабки min(4, узунлик) ҳарфи билан бошланади (тенг ва morph — бутун [qf]
+  /// билан; илдиз — камида 4 умумий ҳарф), шунинг учун фақат шу префикс оралиғи (иккилик қидирув) текширилади.
+  static bool _strongIn(String qf, List<String> forms) {
+    if (qf.isEmpty || forms.isEmpty) return false;
+    final p = qf.length < 4 ? qf : qf.substring(0, 4);
+    var lo = 0, hi = forms.length;
+    while (lo < hi) {
+      final mid = (lo + hi) >> 1;
+      if (forms[mid].compareTo(p) < 0) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    for (var i = lo; i < forms.length; i++) {
+      final wf = forms[i];
+      if (!wf.startsWith(p)) break;
+      if (qf == wf || isValidatedStem(qf, wf) || isMorphExtension(qf, wf)) return true;
+    }
+    return false;
+  }
+
+  /// [matches] — олдиндан ҳисобланган калитлар билан.
+  static bool matchesKeys(CatalogSearchQuery q, CatalogSearchKeys k) {
+    if (q.normalized.isEmpty || q.tokenForms.isEmpty) return true;
+    if (k.fieldForms.isEmpty) return false;
+    for (final forms in q.tokenForms) {
+      if (!forms.any((qf) => _strongIn(qf, k.fieldForms))) return false;
+    }
+    return true;
+  }
+
+  /// [_bestTitleTokenScore] — калитлар билан (ном сўзлари оз: ҳамма жуфтлик текширилади).
+  static int _bestTitleTokenScoreKeys(Set<String> qForms, List<String> titleWordForms) {
+    var best = 0;
+    for (final wf in titleWordForms) {
+      for (final qf in qForms) {
+        // Биринчи ҳарф фарқ қилса тенг / morph / илдиз бўлолмайди (шакллар бўш эмас, кичик ҳарфли) — фақат compound.
+        if (wf.codeUnitAt(0) != qf.codeUnitAt(0)) {
+          if (qf.length >= 4 && wf.contains(qf)) best = best < _wCompound ? _wCompound : best;
+          continue;
+        }
+        if (qf == wf) {
+          best = best < _wWholeWord ? _wWholeWord : best;
+          continue;
+        }
+        if (isMorphExtension(qf, wf)) {
+          best = best < _wPrefix ? _wPrefix : best;
+          continue;
+        }
+        if (isValidatedStem(qf, wf)) {
+          best = best < _wStem ? _wStem : best;
+          continue;
+        }
+        if (qf.length >= 4 && wf.contains(qf) && !wf.startsWith(qf)) {
+          best = best < _wCompound ? _wCompound : best;
+        }
+      }
+    }
+    return best;
+  }
+
+  /// [score] — олдиндан ҳисобланган калитлар билан.
+  static int scoreKeys(CatalogSearchQuery q, CatalogSearchKeys k) {
+    if (q.normalized.isEmpty) return 0;
+    var s = 0;
+    if (q.wholeForms.any(k.titleForms.contains)) s += _wExact;
+    var titleTokenHits = 0;
+    for (final forms in q.tokenForms) {
+      final titleHit = forms.isEmpty ? 0 : _bestTitleTokenScoreKeys(forms, k.titleWordForms);
+      if (titleHit > 0) {
+        s += titleHit;
+        titleTokenHits++;
+        continue;
+      }
+      if (forms.any((qf) => _strongIn(qf, k.titleHayForms))) {
+        s += _wCompound;
+        titleTokenHits++;
+        continue;
+      }
+      if (forms.any((qf) => _strongIn(qf, k.extraHayForms))) {
+        s += _wExtra;
+        continue;
+      }
+      return 0;
+    }
+    if (s <= 0) return 0;
+    s += titleTokenHits * 10;
+    s += (200 - k.titleLength.clamp(0, 200));
+    return s;
+  }
+}
+
+/// Бир ҳужжатнинг қидирув калитлари ([CatalogSearch.prepare]). Фақат сатрлар — isolate'лар орасида юборилади.
+class CatalogSearchKeys {
+  const CatalogSearchKeys._({
+    required this.fieldForms,
+    required this.titleLength,
+    required this.titleForms,
+    required this.titleWordForms,
+    required this.titleHayForms,
+    required this.extraHayForms,
+  });
+
+  /// [CatalogSearch.matches] майдонларидаги барча сўзларнинг шакллари — тартибланган, такрорсиз.
+  final List<String> fieldForms;
+  final int titleLength;
+  final Set<String> titleForms;
+  final List<String> titleWordForms;
+  final List<String> titleHayForms;
+  final List<String> extraHayForms;
+}
+
+/// Сўров — бир марта нормаллаштирилади ва ҳар сўзининг шакллари ҳисобланади ([CatalogSearch.matches] /
+/// [CatalogSearch.score] даги каби).
+class CatalogSearchQuery {
+  CatalogSearchQuery._(this.normalized, this.tokenForms, this.wholeForms);
+
+  factory CatalogSearchQuery.of(String query) {
+    final q = CatalogSearch.normalize(query);
+    return CatalogSearchQuery._(
+      q,
+      [for (final t in q.split(' ')) if (t.isNotEmpty) CatalogSearch._scriptForms(t)],
+      CatalogSearch._scriptForms(q),
+    );
+  }
+
+  final String normalized;
+  final List<Set<String>> tokenForms;
+  final Set<String> wholeForms;
+}
+
+/// [CatalogSearch.prepare] аргументлари (isolate'га юбориш учун).
+typedef CatalogSearchInput = ({List<String> fields, String title, List<String> extra});
+
+/// Бир тўплам ичида такрорланадиган ҳисоблар (калит сўзлар, токенлар ҳар ҳужжатда такрорланади): сўз → шакллари,
+/// майдон → сўз шакллари. Соф функцияларнинг натижаси — фақат тезлик учун.
+class CatalogSearchMemo {
+  final _forms = <String, Set<String>>{};
+  final _fieldForms = <String, Set<String>>{};
+
+  Set<String> forms(String word) => _forms.putIfAbsent(word, () => CatalogSearch._scriptForms(word));
+}
+
+/// Кўп ҳужжатнинг калитлари — `compute` учун (юқори даражадаги функция).
+List<CatalogSearchKeys> catalogSearchPrepareAll(List<CatalogSearchInput> inputs) {
+  final memo = CatalogSearchMemo();
+  return [
+    for (final i in inputs) CatalogSearch.prepare(fields: i.fields, title: i.title, extra: i.extra, memo: memo),
+  ];
 }

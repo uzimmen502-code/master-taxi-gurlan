@@ -9,47 +9,62 @@ import '../../../core/geo/geo_context.dart';
 import '../../../core/theme/ava_tokens.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../models/search_index_entry.dart';
-import '../../../repositories/search_index_repository.dart';
 import '../../demand_offer/intent/intent_router.dart';
 import '../../demand_offer/presentation/service_intent_card/service_intent_card.dart';
 import '../../demand_offer/ui_adapters/demand_ui_adapter.dart';
+import '../../supermarket/domain/sm_taxonomy.dart' show SmGroup;
+import '../../supermarket/widgets/sm_widgets.dart' show smPricePerUnit;
 import '../../tv_market/models/tv_clip.dart';
-import '../../tv_market/repositories/tv_clips_repository.dart';
+import '../controllers/home_search_engine.dart';
 import '../controllers/home_search_history.dart';
 import 'ava_chip.dart';
 import 'home_search_kind.dart';
 
-/// Қидирув натижаси — индекс ёзуви ёки видео клип.
+/// Қидирув натижаси — индекс ёзуви, видео клип ёки Супермаркет гуруҳи.
 ///
 /// Видео `search_index` да ЙЎҚ (уни у ерга ёзадиган Cloud Function
 /// йўқ), шунинг учун клиплар `tv_clips` дан бевосита қидирилади ва шу
 /// ерда бирлаштирилади. Сервер ўзгариши талаб қилинмайди.
+/// Супермаркет гуруҳлари — Супермаркет каталоги кешидан ([HomeSearchEngine], эга 2026-12-15).
 class HomeSearchHit {
   const HomeSearchHit.entry(this.entry)
       : clip = null,
+        sm = null,
         kind = null;
 
   HomeSearchHit.video(TvClip this.clip)
       : entry = null,
+        sm = null,
         kind = HomeSearchKind.video;
+
+  const HomeSearchHit.supermarket(HomeSmHit this.sm)
+      : entry = null,
+        clip = null,
+        kind = HomeSearchKind.supermarket;
 
   final SearchIndexEntry? entry;
   final TvClip? clip;
+  final HomeSmHit? sm;
   final HomeSearchKind? kind;
 
   HomeSearchKind get type => kind ?? homeSearchKindOf(entry!);
 
-  String get title => entry?.title ?? clip!.title;
+  /// Супермаркет гуруҳи номи фойдаланувчи тилида ([lang] — `context.contentLang`).
+  String titleIn(String lang) => sm?.group.name(lang) ?? title;
 
-  String get subtitle =>
-      entry?.subtitle ?? clip!.districtLabel;
+  String subtitleIn(String lang) => sm != null ? (sm!.category?.name(lang) ?? '') : subtitle;
+
+  String get title => entry?.title ?? clip?.title ?? '';
+
+  String get subtitle => entry?.subtitle ?? clip?.districtLabel ?? '';
 
   int? get price {
     if (entry != null) return entry!.price;
-    return clip!.hasPrice ? clip!.price : null;
+    if (clip != null) return clip!.hasPrice ? clip!.price : null;
+    return null;
   }
 
-  String get imageUrl => entry?.imageUrl ?? clip!.posterUrl;
+  String get imageUrl => entry?.imageUrl ?? clip?.posterUrl ?? sm?.imageUrl ?? '';
 }
 
 /// 0-бўлим: «AVA'дан қидириш».
@@ -60,12 +75,26 @@ class HomeGlobalSearchBar extends StatefulWidget {
     super.key,
     required this.onOpenEntry,
     required this.onOpenClip,
+    this.onOpenSupermarket,
     this.onIntent,
     this.history,
+    this.resultsOpen,
+    this.engine,
   });
 
   final Future<void> Function(SearchIndexEntry entry) onOpenEntry;
   final Future<void> Function(TvClip clip) onOpenClip;
+
+  /// Супермаркет гуруҳи натижаси босилганда (дарвоза — чақирувчида, Супермаркет карточкаси каби). `null` —
+  /// Супермаркет натижалари умуман қидирилмайди ва кўрсатилмайди.
+  final Future<void> Function(SmGroup group)? onOpenSupermarket;
+
+  /// Натижалар панели очиқми (сўров ≥ 2 ҳарф) — бош экран одамчалар анимацияси шу пайтда тўхтайди
+  /// (тезлик аудити P2 UX, эга 2026-12-15). `null` — ҳеч ким кузатмайди.
+  final ValueNotifier<bool>? resultsOpen;
+
+  /// Тест учун; сукут — [HomeSearchEngine.instance] (кеш ва калитлар илова бўйича битта).
+  final HomeSearchEngine? engine;
 
   /// Қурилмадаги қидирув тарихи (AI пуфакча хабари учун; тестда алмаштирилади). Сўров юборилганда ёки натижа
   /// очилганда ёзилади — ҳар ҳарфда эмас.
@@ -85,10 +114,12 @@ class HomeGlobalSearchBar extends StatefulWidget {
 }
 
 class _HomeGlobalSearchBarState extends State<HomeGlobalSearchBar> {
-  final _repo = SearchIndexRepository();
-  final _clips = TvClipsRepository();
+  HomeSearchEngine get _engine => widget.engine ?? HomeSearchEngine.instance;
   final _ctrl = TextEditingController();
   final _focus = FocusNode();
+
+  /// Ёзиш тугагач шунча кутилади (аудит 2026-12-14: ~200 мс; ҳар ҳарфда қидирув йўқ).
+  static const debounce = Duration(milliseconds: 200);
 
   Timer? _debounce;
   bool _loading = false;
@@ -98,6 +129,8 @@ class _HomeGlobalSearchBarState extends State<HomeGlobalSearchBar> {
   /// P0.3 — қурилмадаги intent натижаси.
   IntentRouter? _intentRouter;
   IntentResult? _intent;
+
+  bool get _withSupermarket => widget.onOpenSupermarket != null;
 
   @override
   void initState() {
@@ -109,16 +142,11 @@ class _HomeGlobalSearchBarState extends State<HomeGlobalSearchBar> {
     _loadIntentRouter();
   }
 
-  bool _warmed = false;
-
+  /// Ҳар тегинишда (2026-12-15): ҳовузлар ва калитлар олдиндан; тармоққа фақат кеш йўқ/эскирган бўлса
+  /// ([HomeSearchEngine.warm] ўзи чеклайди).
   void _warmOnFocus() {
-    if (_warmed || !_focus.hasFocus) return;
-    _warmed = true;
-    // Хато (офлайн, рухсат) — фақат логда; қидирувнинг ўзи кейин қайта сўрайди.
-    unawaited(_repo.fetchActiveCached().then<void>((_) {}, onError: (Object e) {
-      _warmed = false;
-      debugPrint('[HomeSearch] SEARCH_INDEX_PREFETCH_FAILED: $e');
-    }));
+    if (!_focus.hasFocus) return;
+    _engine.warm(districtId: GeoContext.active.districtId, supermarket: _withSupermarket);
   }
 
   @override
@@ -154,9 +182,15 @@ class _HomeGlobalSearchBarState extends State<HomeGlobalSearchBar> {
   void _onChanged(String v) {
     setState(() {}); // тозалаш тугмаси дарҳол пайдо бўлсин
     _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 220), () {
+    _debounce = Timer(debounce, () {
       unawaited(_runSearch(v));
     });
+  }
+
+  /// Натижалар панели очиқлигини кузатувчига (одамчалар анимацияси) билдиради.
+  void _syncPanel() {
+    final n = widget.resultsOpen;
+    if (n != null) n.value = _query.length >= 2;
   }
 
   /// Клавиатурадаги «Қидириш» — сўров тарихга ёзилади (эга 2026-12-14, пуфакча v2).
@@ -167,7 +201,7 @@ class _HomeGlobalSearchBarState extends State<HomeGlobalSearchBar> {
 
   void _record(String q) => unawaited((widget.history ?? HomeSearchHistory()).record(q));
 
-  Future<void> _runSearch(String raw) async {
+  Future<void> _runSearch(String raw, {bool afterSupermarket = false}) async {
     final q = raw.trim();
     if (q.length < 2) {
       if (!mounted) return;
@@ -177,6 +211,7 @@ class _HomeGlobalSearchBarState extends State<HomeGlobalSearchBar> {
         _intent = null;
         _loading = false;
       });
+      _syncPanel();
       return;
     }
 
@@ -189,29 +224,29 @@ class _HomeGlobalSearchBarState extends State<HomeGlobalSearchBar> {
     setState(() {
       _query = q;
       _intent = (intent != null && intent.showsServiceCard) ? intent : null;
-      _loading = true;
+      // Супермаркет кейин қўшилганда — рўйхат спиннерга алмашмайди.
+      if (!afterSupermarket) _loading = true;
     });
+    _syncPanel();
     try {
-      // Иккита манба параллел — бири йиқилса иккинчиси барибир чиқади.
-      final results = await Future.wait<List<HomeSearchHit>>([
-        _repo
-            .search(q, limit: 30)
-            .then((l) => l.map(HomeSearchHit.entry).toList())
-            .catchError((_) => <HomeSearchHit>[]),
-        _clips
-            .searchByTitle(
-              query: q,
-              districtId: GeoContext.active.districtId,
-              limit: 6,
-            )
-            .then((l) => l.map(HomeSearchHit.video).toList())
-            .catchError((_) => <HomeSearchHit>[]),
-      ]);
+      // Манбалар мустақил ([HomeSearchEngine.search]) — бири йиқилса бошқалари барибир чиқади. Ҳовузлар кешда
+      // бўлса тармоқ йўқ; тартиб аввалгидек: индекс, видео, охирида Супермаркет гуруҳлари.
+      final r = await _engine.search(q, districtId: GeoContext.active.districtId, supermarket: _withSupermarket);
       if (!mounted || _ctrl.text.trim() != q) return;
       setState(() {
-        _results = [...results[0], ...results[1]];
+        _results = [
+          ...r.entries.map(HomeSearchHit.entry),
+          ...r.clips.map(HomeSearchHit.video),
+          ...r.supermarket.map(HomeSearchHit.supermarket),
+        ];
         _loading = false;
       });
+      // Супермаркет каталоги ҳали юкланмоқда — тайёр бўлгач шу сўров бир марта қайта ҳисобланади (тармоқсиз).
+      if (r.supermarketPending && !afterSupermarket) {
+        unawaited(_engine.supermarketReady.then((_) {
+          if (mounted && _query == q && _ctrl.text.trim() == q) unawaited(_runSearch(q, afterSupermarket: true));
+        }));
+      }
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -229,6 +264,7 @@ class _HomeGlobalSearchBarState extends State<HomeGlobalSearchBar> {
       _intent = null;
       _loading = false;
     });
+    _syncPanel();
   }
 
   /// Категория номи — луғатдан, ФОЙДАЛАНУВЧИ ТИЛИДА (`uz_Cyrl` / `uz_Latn` /
@@ -251,6 +287,8 @@ class _HomeGlobalSearchBarState extends State<HomeGlobalSearchBar> {
     _record(_query);
     if (hit.clip != null) {
       await widget.onOpenClip(hit.clip!);
+    } else if (hit.sm != null) {
+      await widget.onOpenSupermarket?.call(hit.sm!.group);
     } else {
       await widget.onOpenEntry(hit.entry!);
     }
@@ -395,7 +433,16 @@ class _ResultRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.ava;
+    final lang = context.contentLang;
     final price = hit.price;
+    final sm = hit.sm;
+    // Супермаркет гуруҳи — Супермаркет қаторидаги каби «12 000 сўм/кг дан» (бирлик билан; мавжуд таклиф бўлмаса — йўқ).
+    final priceText = sm != null
+        ? (sm.cheapest == null
+            ? null
+            : context.tr('sm_price_from').replaceAll('{price}', smPricePerUnit(context, sm.cheapest!, sm.group.unit)))
+        : (price != null && price > 0 ? '${formatPrice(price)} $kCurrencySum' : null);
+    final subtitle = hit.subtitleIn(lang);
 
     return InkWell(
       onTap: onTap,
@@ -413,7 +460,7 @@ class _ResultRow extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      hit.title,
+                      hit.titleIn(lang),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AvaText.productName.copyWith(color: c.ink),
@@ -430,11 +477,11 @@ class _ResultRow extends StatelessWidget {
                           icon: hit.type.icon,
                           tone: AvaChipTone.brand,
                         ),
-                        if (hit.subtitle.isNotEmpty)
+                        if (subtitle.isNotEmpty)
                           // Видео — туман номи тилга қараб (ID бўйича).
                           GeoDistrictText(
                             hit.clip?.districtId ?? '',
-                            fallback: hit.subtitle,
+                            fallback: subtitle,
                             style: AvaText.caption.copyWith(color: c.ink3),
                           ),
                       ],
@@ -442,10 +489,10 @@ class _ResultRow extends StatelessWidget {
                   ],
                 ),
               ),
-              if (price != null && price > 0) ...[
+              if (priceText != null) ...[
                 const SizedBox(width: 8),
                 Text(
-                  '${formatPrice(price)} $kCurrencySum',
+                  priceText,
                   style: AvaText.price.copyWith(color: c.brand),
                 ),
               ],

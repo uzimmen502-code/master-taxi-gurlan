@@ -346,7 +346,8 @@ function withHistory(rows, prevRows, prev7Rows) {
 const dayRowOf = (x) => ({ g: x.g, v: x.v, u: x.u, p: x.p, n: x.n });
 
 /**
- * Битта ҳисоб (жадвал ва CF тести шуни чақиради). Қайтаради статистика. Ёзишлар ≤ WRITE_CHUNK пачкаларда.
+ * Битта ҳисоб (жадвал ва CF тести шуни чақиради). Қайтаради статистика. Ёзишлар ≤ WRITE_CHUNK пачкаларда; белгилар
+ * бўлими (ёпиш ва қайта ёзиш) — янги пачкадан.
  */
 async function runPriceIndex(db, admin, { nowMs = Date.now(), log = () => {} } = {}) {
   const t0 = Date.now();
@@ -429,6 +430,10 @@ async function runPriceIndex(db, admin, { nowMs = Date.now(), log = () => {} } =
   // уринмайди) кейинги иш шу натижага келади. Баҳоланган ячейкада нормал таклиф доим бор (энг қиммати шубҳали бўлмайди):
   // унинг белгиси ёпилгач, у ячейкани ишончли қилади, ячейка эса жорий медиана билан худди шундай баҳоланади. Аксинча
   // тартибда янги асос ёзилиб, ёпишлар қолиб кетса, белгилилар ячейкаси абадий ушланарди.
+  // Белгилар бўлими янги пачкадан бошланади (SRV-HELD-4): ≤ WRITE_CHUNK бўлса белги ҳолати бир пачкада, атомар ўзгаради —
+  // узилса ҳам «янги белги + эски асос» аралаш ҳолати қолмайди (кейинги иш учун бу кеча ўтказиб юборилгандек). Ундан кўп
+  // бўлса (жуда кўп шубҳали нарх) — огоҳлантириш: атомарлик йўқ, фақат ёпишлар олдинлиги.
+  const flagStart = writes.length;
   const flagged = new Set(built.flags.map((f) => f.productId));
   const present = new Set(prodSnap.docs.filter((s) => s.get('smDeleted') !== true).map((s) => s.id));
   let cleared = 0;
@@ -449,14 +454,20 @@ async function runPriceIndex(db, admin, { nowMs = Date.now(), log = () => {} } =
     writes.push({ ref: flagRefs[i], data, merge: true });
   });
 
-  for (let i = 0; i < writes.length; i += WRITE_CHUNK) {
-    const batch = db.batch();
-    for (const w of writes.slice(i, i + WRITE_CHUNK)) {
-      if (w.del) batch.delete(w.ref);
-      else if (w.merge) batch.set(w.ref, w.data, { merge: true });
-      else batch.set(w.ref, w.data);
+  const flagWrites = writes.length - flagStart;
+  if (flagWrites > WRITE_CHUNK) {
+    log({ action: 'flags', result: 'over_one_batch', errorCode: 'SM_PRICE_INDEX_FLAGS_OVER_BATCH', writes: flagWrites, limit: WRITE_CHUNK });
+  }
+  for (const [from, to] of [[0, flagStart], [flagStart, writes.length]]) {
+    for (let i = from; i < to; i += WRITE_CHUNK) {
+      const batch = db.batch();
+      for (const w of writes.slice(i, Math.min(i + WRITE_CHUNK, to))) {
+        if (w.del) batch.delete(w.ref);
+        else if (w.merge) batch.set(w.ref, w.data, { merge: true });
+        else batch.set(w.ref, w.data);
+      }
+      await batch.commit();
     }
-    await batch.commit();
   }
   return { day, rule, catalogDocs: prodSnap.size, ...built.stats, regions: regionIds.length, groups: Object.keys(built.groups).length,
     flags: built.flags.length, cleared, writes: writes.length, durationMs: Date.now() - t0 };

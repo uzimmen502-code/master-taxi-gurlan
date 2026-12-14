@@ -454,6 +454,113 @@ async function main() {
     }
   });
 
+  // Ҳақиқий (атомар) пачкалар; n-пачка сақланмайди. Ҳар пачкада белги/бошқа ёзишлар сони ёзиб борилади.
+  const failCommit = (n, batches = []) => {
+    let commits = 0;
+    return new Proxy(db, {
+      get(target, prop) {
+        if (prop !== 'batch') {
+          const v = Reflect.get(target, prop, target);
+          return typeof v === 'function' ? v.bind(target) : v;
+        }
+        return () => {
+          const real = target.batch();
+          const kinds = { flags: 0, other: 0 };
+          const note = (ref) => { kinds[ref.path.startsWith(`${X.FLAGS}/`) ? 'flags' : 'other'] += 1; };
+          const b = {
+            set: (ref, ...a) => { note(ref); real.set(ref, ...a); return b; },
+            delete: (ref) => { note(ref); real.delete(ref); return b; },
+            commit: async () => {
+              commits += 1;
+              batches.push(kinds);
+              if (commits === n) throw new Error('INJECTED_BATCH_FAIL');
+              return real.commit();
+            },
+          };
+          return b;
+        };
+      },
+    });
+  };
+
+  await check('F20 белгилар бўлими янги пачкадан: пачка чегараси белгилар орасига тушмайди — узилса ҳам «янги белги + эски асос» аралаш ҳолати қолмайди (SRV-HELD-4)', async () => {
+    // Регрессия (SRV-HELD-4, 2026-12-14): c18e66bb да 400 тадан ортиқ ёзишда 1-пачка индекс ёзишлари + a нинг янги
+    // белгиси, 2-пачка b нинг янги асоси эди. 2-пачка узилса: a (асос 6000) ва b (эски асос 20000) — эртасига b нархи
+    // кўтарилса ҳам ячейка доимий ушланарди (тўлиқ иш ҳам, иш бўлмаганда ҳам — b@2000 қатори).
+    await fresh({ b: { price: 1000 }, c1: { price: 10000 }, c2: { price: 10000 }, c3: { price: 10000 } });
+    await X.runPriceIndex(db, admin, { nowMs: at(D1), log });
+    assert.deepStrictEqual([(await get('sm_price_flags/b')).medianX2], [20000]);
+    // Бўш вилоят ҳужжатлари: ҳар бири 2 ёзиш (индекс + кун) — 2-кун ёзишлари 400 дан ошади.
+    const pad = db.batch();
+    for (let i = 0; i < 198; i += 1) pad.set(db.doc(`sm_price_index/pad${String(i).padStart(3, '0')}`), { regionId: 'pad', rows: [] });
+    await pad.commit();
+    const upd = (ids, x) => Promise.all(ids.map((id) => db.doc(`platform_products/${id}`).update(x)));
+    await upd(['c1', 'c2', 'c3'], { smStatus: 'out_of_stock' });
+    await Promise.all(['m1', 'm2', 'm3'].map((id) => db.doc(`platform_products/${id}`).set(OFFER({ price: 3000 }))));
+    await db.doc('platform_products/a').set(OFFER({ price: 500 }));
+    const batches = [];
+    await assert.rejects(X.runPriceIndex(failCommit(2, batches), admin, { nowMs: at(D2), log }), /INJECTED_BATCH_FAIL/);
+    const afterCut = [await get('sm_price_flags/a'), (await get('sm_price_flags/b')).medianX2];
+    await upd(['m1', 'm2', 'm3'], { smStatus: 'out_of_stock' });
+    await upd(['b'], { price: 2000 });
+    await X.runPriceIndex(db, admin, { nowMs: at(D3), log });
+    assert.deepStrictEqual((await get('sm_price_index/xorazm')).rows.map((r) => [r.g, r.p, r.n, r.id]), [['rice', 2000, 1, 'b']]);
+    const fb = await get('sm_price_flags/b');
+    assert.deepStrictEqual([fb.active, fb.clearReason], [false, 'normal']);
+    const fa = await get('sm_price_flags/a');
+    assert.deepStrictEqual([fa.active, fa.medianX2], [true, 2500]);
+    // Сабаби: 2-кун белгилари алоҳида пачкада — умуман сақланмаган, ўтказиб юборилган кечадагидек (a белгисиз,
+    // b эски асос); индекс пачкасида белги йўқ.
+    assert.deepStrictEqual(afterCut, [null, 20000]);
+    assert.ok(batches.length === 2 && batches[0].other > 2, JSON.stringify(batches));
+    for (const k of batches) assert.ok(k.flags === 0 || k.other === 0, `пачкада белги ва бошқа ёзишлар аралаш: ${JSON.stringify(batches)}`);
+  });
+
+  const clearFlags = async () => {
+    const snap = await db.collection(X.FLAGS).get();
+    for (let i = 0; i < snap.docs.length; i += 400) {
+      const b = db.batch();
+      for (const s of snap.docs.slice(i, i + 400)) b.delete(s.ref);
+      await b.commit();
+    }
+  };
+
+  await check('F21 белги ёзишлари бир пачкадан кўп (401) — огоҳлантириш, ҳаммаси сақланади', async () => {
+    // 401 шубҳали (100) ва 402 нормал (10000) таклиф — белги бўлими бир пачкага сиғмайди: атомарлик кафолати йўқ кеча
+    // логда кўринсин (24-банд); ёзишлар барибир тўлиқ.
+    await clearEmulator();
+    await db.doc('taxonomy/supermarket').set(TAX);
+    const ids = [];
+    for (let i = 0; i < 803; i += 1) ids.push(i);
+    for (let i = 0; i < ids.length; i += 400) {
+      const b = db.batch();
+      for (const j of ids.slice(i, i + 400)) {
+        b.set(db.doc(`platform_products/q${String(j).padStart(4, '0')}`), OFFER({ price: j < 401 ? 100 : 10000 }));
+      }
+      await b.commit();
+    }
+    logs.length = 0;
+    const out = await X.runPriceIndex(db, admin, { nowMs: at(D1), log });
+    assert.strictEqual(out.flags, 401);
+    const w = logs.filter((l) => l.errorCode === 'SM_PRICE_INDEX_FLAGS_OVER_BATCH');
+    assert.deepStrictEqual(w.map((l) => [l.writes, l.limit]), [[401, 400]]);
+    const active = await db.collection(X.FLAGS).where('active', '==', true).get();
+    assert.strictEqual(active.size, 401);
+    // Чегара: айнан 400 белги ёзиши — битта пачка (атомар), огоҳлантириш йўқ.
+    await db.doc('platform_products/q0400').delete();
+    await clearFlags();
+    logs.length = 0;
+    const batches = [];
+    const out400 = await X.runPriceIndex(failCommit(-1, batches), admin, { nowMs: at(D1), log });
+    assert.strictEqual(out400.flags, 400);
+    assert.deepStrictEqual(logs.filter((l) => l.errorCode === 'SM_PRICE_INDEX_FLAGS_OVER_BATCH'), []);
+    assert.deepStrictEqual(batches, [{ flags: 0, other: 3 }, { flags: 400, other: 0 }]);
+    logs.length = 0;
+    await fresh({ t1: { price: 100 }, t2: { price: 10000 }, t3: { price: 10000 } });
+    await X.runPriceIndex(db, admin, { nowMs: at(D1), log });
+    assert.deepStrictEqual(logs.filter((l) => l.errorCode === 'SM_PRICE_INDEX_FLAGS_OVER_BATCH'), [], 'оддий кечада огоҳлантириш йўқ');
+  });
+
   const ok = results.filter(Boolean).length;
   console.log(`\n${ok} passed, ${results.length - ok} failed`);
   process.exit(ok === results.length ? 0 : 1);

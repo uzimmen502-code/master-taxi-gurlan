@@ -533,15 +533,22 @@ function attachIncentives(exportsObj, deps) {
     // Рўйхатдан кейинги биринчи чақирувда жинс/сана муҳрланади (бир марта; кейин ўзгармайди).
     const frozen = profSnap.exists ? profSnap.data() : {};
     const patch = frozenPatch(rawUser, frozen);
-    if (Object.keys(patch).length) {
-      await profRef.set({ uid, ...patch, updatedAt: ts(), ...(profSnap.exists ? {} : { createdAt: ts() }) }, { merge: true });
-    }
+    // N+1 йўқ (тезлик аудити 12-14: p50 1684 мс, p95 2360 мс; эга 2026-12-15 «ок»): аввал ҳар дастур учун грант
+    // КЕТМА-КЕТ ўқиларди. Энди барча грантлар битта `getAll` (тартиби — дастурлар тартиби) муҳр ёзуви билан ПАРАЛЛЕЛ.
+    // Натижа аввалгидек: муҳр ёзилгунча жавоб қайтмайди, таклифлар тартиби ва шакли ўзгармади.
+    const grantRefs = progSnap.docs.map((d) => db.collection(GRANTS).doc(grantIdOf(d.id, uid)));
+    const [grantSnaps] = await Promise.all([
+      grantRefs.length ? db.getAll(...grantRefs) : [],
+      Object.keys(patch).length
+        ? profRef.set({ uid, ...patch, updatedAt: ts(), ...(profSnap.exists ? {} : { createdAt: ts() }) }, { merge: true })
+        : null,
+    ]);
     const user = withFrozen(rawUser, { ...frozen, ...patch });
     const nowMs = Date.now();
     const offers = [];
-    for (const d of progSnap.docs) {
+    for (const [i, d] of progSnap.docs.entries()) {
       const p = d.data();
-      const grantSnap = await db.collection(GRANTS).doc(grantIdOf(d.id, uid)).get();
+      const grantSnap = grantSnaps[i];
       if (grantSnap.exists) {
         const g = grantSnap.data();
         offers.push({ ...programPublicView(d.id, p), claimed: true, remaining: g.remaining || 0, status: g.status });

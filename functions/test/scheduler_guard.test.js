@@ -320,6 +320,7 @@ const EXPECTED_GUARDED = {
   cleanupStaleDrivers: 'every 2 minutes',
   marshrutDriverAutoOffline: 'every 2 minutes',
   buildTvFeedJson: 'every 5 minutes',
+  buildMarketLists: 'every 5 minutes', // w3-extras (эга 2026-12-15)
   courierCashPendingSweep: 'every 5 minutes',
   expireRestaurantBookings: 'every 5 minutes',
   restaurantCourierSharePendingSweep: 'every 5 minutes',

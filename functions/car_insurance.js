@@ -668,10 +668,15 @@ function attachCarInsurance(exportsObj, deps) {
    * муддат, машина рағбати) ва эслатмалар (сақланган ҳудуд, [runReminders]) дарвозаланади — мавжуд ариза (тўлов,
    * бекор, полис) тўсилмайди, бошқа модуллардаги каби.
    */
-  const moduleGateFor = (key, data) => moduleGate.moduleOpenFor(db, MODULE, key, {
+  // [geo] (ихтиёрий) — чақирувчи `users` ҳужжатини аллақачон ўқиган: module_gate уни ҚАЙТА ўқимайди (тезлик аудити
+  // 12-14, эга 2026-12-15 «тузат»; `userGeo` билан айнан бир хил ҳужжат ва майдонлар — натижа ўзгармайди).
+  const moduleGateFor = (key, data, geo) => moduleGate.moduleOpenFor(db, MODULE, key, {
     activeDistrictId: isObj(data) ? data.geoDistrictId : '',
     openWhenUnset: true,
+    ...(geo ? { geo } : {}),
   });
+  /** `module_gate.userGeo` шакли — ўқилган `users` ҳужжатидан. */
+  const geoOf = (u) => ({ districtId: String((u && u.districtId) || '').trim(), serviceAreaId: String((u && u.serviceAreaId) || '').trim() });
   function moduleClosed(action, key, gate) {
     log({ action, userId: tail(key), result: 'error', errorCode: moduleGate.MODULE_CLOSED, moduleStatus: gate.status });
     return fail('failed-precondition', moduleGate.MODULE_CLOSED, { moduleId: MODULE, status: gate.status });
@@ -685,7 +690,10 @@ function attachCarInsurance(exportsObj, deps) {
     const [cfg, user] = await Promise.all([loadConfig(), userDoc(key)]);
     const u = user ? user.data : {};
     // Босқич (rollout) ВА модул (ҳудуд) — эски APK ҳам шу `available` бўйича карточкани кўрсатади/яширади.
-    const available = !!user && stageAllows(cfg, key, u.districtId) && (await moduleGateFor(key, data)).open;
+    // Тезлик (аудит 12-14: p50 1653 мс, p95 3369 мс; эга 2026-12-15 «тузат»): дарвоза `users`ни қайта ўқимайди (geo),
+    // ўтса — қолган 4 ўқиш (тариф, вилоят, кампания, аъзолик) ПАРАЛЛЕЛ. Натижа ва ўқишлар тўплами аввалгидек:
+    // дарвоза ёпиқ бўлса қолганлари ўқилмайди.
+    const available = !!user && stageAllows(cfg, key, u.districtId) && (await moduleGateFor(key, data, geoOf(u))).open;
     const ci = isObj(u.carInsurance) ? u.carInsurance : null;
     const out = {
       ok: true, available, kaskoEnabled: cfg.kaskoEnabled, options: [], tariffVersion: 0, tariffSchema: 1,
@@ -696,8 +704,13 @@ function attachCarInsurance(exportsObj, deps) {
       campaign: null, enrollment: null,
     };
     if (!available) return out;
-    const tariff = await loadTariff(cfg.activeTariffVersion);
-    const regionId = await regionOf(u.districtId);
+    const nowMs = now();
+    const [tariff, regionId, camp, es] = await Promise.all([
+      loadTariff(cfg.activeTariffVersion),
+      regionOf(u.districtId),
+      campaignFor(nowMs),
+      db.collection(ENROLL).where('uid', '==', key).get(),
+    ]);
     out.derivedZone = zoneForRegion(regionId);
     if (tariff) {
       out.tariffVersion = tariff.version;
@@ -708,15 +721,12 @@ function attachCarInsurance(exportsObj, deps) {
         out.options = tariffOptionsFor(tariff.rows, regionId, policyTypesOf(cfg));
       }
     }
-    const nowMs = now();
-    const camp = await campaignFor(nowMs);
     if (camp && stageAllows(camp, key, u.districtId) && (camp.bonusEnabled || camp.oilEnabled)) {
       out.campaign = {
         year: camp.year, bonusEnabled: camp.bonusEnabled === true, bonusAmount: camp.bonusAmount || 0,
         bonusValidityDays: camp.bonusValidityDays || 0, oilEnabled: camp.oilEnabled === true, oilSteps: camp.oilSteps || [],
       };
     }
-    const es = await db.collection(ENROLL).where('uid', '==', key).get();
     const mine = es.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.year || 0) - (a.year || 0))[0];
     if (mine) {
       out.enrollment = {

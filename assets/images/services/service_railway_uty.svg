@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 896 1164" width="896" height="1164">
+<!-- «Ўзбекистон темир йўллари» логотипи: AVA учун қўлда тузилган вектор нусха (эга қарори 2026-12-14). Намуна: railway.uz расмий логотипи. Генератор: tools/make_railway_uty_logo_svg.py -->
+<defs>
+<linearGradient id="gold" gradientUnits="userSpaceOnUse" x1="288.2" y1="90.2" x2="614.5" y2="1094.3"><stop offset="0.021" stop-color="#D9B716"/><stop offset="0.062" stop-color="#947C16"/><stop offset="0.104" stop-color="#9F7F24"/><stop offset="0.146" stop-color="#7D6914"/><stop offset="0.188" stop-color="#C8A128"/><stop offset="0.229" stop-color="#E4B95E"/><stop offset="0.271" stop-color="#DAB13A"/><stop offset="0.312" stop-color="#997A3A"/><stop offset="0.354" stop-color="#896C3D"/><stop offset="0.396" stop-color="#947549"/><stop offset="0.438" stop-color="#9A764F"/><stop offset="0.479" stop-color="#9E7B52"/><stop offset="0.521" stop-color="#AC8654"/><stop offset="0.562" stop-color="#BB9358"/><stop offset="0.604" stop-color="#B28A52"/><stop offset="0.646" stop-color="#A68141"/><stop offset="0.688" stop-color="#9B793A"/><stop offset="0.729" stop-color="#A48038"/><stop offset="0.771" stop-color="#B18B36"/><stop offset="0.812" stop-color="#BA9130"/><stop offset="0.854" stop-color="#BC9323"/><stop offset="0.896" stop-color="#B79015"/><stop offset="0.938" stop-color="#A07D08"/><stop offset="0.979" stop-color="#D6AB06"/></linearGradient>
+<linearGradient id="bronze" gradientUnits="userSpaceOnUse" x1="490.8" y1="174.5" x2="394.7" y2="1089.1"><stop offset="0.021" stop-color="#8A6F16"/><stop offset="0.062" stop-color="#81691E"/><stop offset="0.104" stop-color="#907325"/><stop offset="0.146" stop-color="#7E662B"/><stop offset="0.188" stop-color="#8E7236"/><stop offset="0.229" stop-color="#90743E"/><stop offset="0.271" stop-color="#937444"/><stop offset="0.312" stop-color="#9A7A4C"/><stop offset="0.354" stop-color="#846645"/><stop offset="0.396" stop-color="#9A7853"/><stop offset="0.438" stop-color="#8A6A4C"/><stop offset="0.479" stop-color="#AE865C"/><stop offset="0.521" stop-color="#97754F"/><stop offset="0.562" stop-color="#957348"/><stop offset="0.604" stop-color="#B38A51"/><stop offset="0.646" stop-color="#BC914D"/><stop offset="0.688" stop-color="#BE9445"/><stop offset="0.729" stop-color="#BC933A"/><stop offset="0.771" stop-color="#B48D30"/><stop offset="0.812" stop-color="#B28B28"/><stop offset="0.854" stop-color="#B99221"/><stop offset="0.896" stop-color="#977713"/><stop offset="0.938" stop-color="#BB9411"/><stop offset="0.979" stop-color="#A48207"/></linearGradient>
+</defs>
+<path d="M447.5 37.5 L330 155 L162 155 L162 323.5 L43 442.5 L162 561.5 L162 840.3 A286 286 0 0 0 734 840.3 L734 561.5 L853 442.5 L734 323.5 L734 155 L565 155 Z" fill="#FFFFFF"/>
+<line x1="448.2" y1="436.5" x2="447.5" y2="37.5" stroke="url(#bronze)" stroke-width="10"/>
+<line x1="448.2" y1="436.5" x2="330" y2="155" stroke="url(#bronze)" stroke-width="10"/>
+<line x1="448.2" y1="436.5" x2="162" y2="155" stroke="url(#bronze)" stroke-width="10"/>
+<line x1="448.2" y1="436.5" x2="162" y2="323.5" stroke="url(#bronze)" stroke-width="10"/>
+<line x1="448.2" y1="436.5" x2="565" y2="155" stroke="url(#bronze)" stroke-width="10"/>
+<line x1="448.2" y1="436.7" x2="582.5" y2="303.6" stroke="url(#bronze)" stroke-width="10"/>
+<line x1="582.5" y1="303.6" x2="734" y2="155" stroke="url(#bronze)" stroke-width="10"/>
+<line x1="448.2" y1="436.5" x2="734" y2="323.5" stroke="url(#bronze)" stroke-width="10"/>
+<path d="M447.5 37.5 L330 155 L162 155 L162 323.5 L43 442.5 L162 561.5 L162 840.3 A286 286 0 0 0 734 840.3 L734 561.5 L853 442.5 L734 323.5 L734 155 L565 155 Z" fill="none" stroke="url(#gold)" stroke-width="35" stroke-linejoin="miter" stroke-miterlimit="4"/>
+<path d="M44.5 444 L267.3 444 C273.3 482.6 297.5 521.2 345.5 559.8 L160.3 559.8 Z" fill="url(#gold)"/>
+<path d="M52 446.5 L257.3 446.5 C258.6 455.8 261 465.2 264.6 474.5 L80 474.5 Z" fill="#0D81B2"/>
+<path d="M90 484.5 L268.8 484.5 C272.4 492.2 276.7 499.8 281.9 507.5 L113 507.5 Z" fill="#FFFFFF"/>
+<path d="M124 518.5 L289.8 518.5 C298.1 529.2 307.9 539.8 319.4 550.5 L156 550.5 Z" fill="#088F28"/>
+<path d="M851.5 444 L631.8 444 C624.9 482.6 600.4 521.2 550.9 559.8 L735.7 559.8 Z" fill="url(#gold)"/>
+<path d="M844 446.5 L641.1 446.5 C639.6 455.8 636.9 465.2 633.1 474.5 L816 474.5 Z" fill="#0D81B2"/>
+<path d="M806 484.5 L628.6 484.5 C624.8 492.2 620.3 499.8 614.9 507.5 L783 507.5 Z" fill="#FFFFFF"/>
+<path d="M772 518.5 L606.6 518.5 C598.1 529.2 587.9 539.8 576 550.5 L740 550.5 Z" fill="#088F28"/>
+<line x1="43" y1="442" x2="853" y2="442" stroke="url(#gold)" stroke-width="9"/>
+<circle cx="448.2" cy="441.8" r="129.55" fill="none" stroke="url(#bronze)" stroke-width="32.9"/>
+<path d="M398.2 446 L398.2 443 A50 53.6 0 0 1 498.2 443 L498.2 446 Z" fill="url(#bronze)"/>
+<circle cx="582.5" cy="319.2" r="18.8" fill="url(#bronze)"/>
+<path d="M598.5 267 A44.5 44.5 0 0 0 561.5 318 L576.3 312 A33.2 33.2 0 0 1 598.5 271.5 Z" fill="url(#bronze)"/>
+<rect x="338" y="617.5" width="219.5" height="30" fill="url(#bronze)"/>
+<rect x="429.5" y="647" width="36" height="231.5" fill="url(#bronze)"/>
+<path d="M321.5 695.5 L364.5 695.5 L364.5 843.5 C364.5 895.7 376.2 930.5 449.5 930.5 C522.8 930.5 534.5 895.7 534.5 843.5 L534.5 695.5 L577.5 695.5 L577.5 856.5 C577.5 931 527.9 961 449.5 961 C371.1 961 321.5 931 321.5 856.5 Z" fill="url(#bronze)"/>
+<rect x="431.5" y="935" width="36" height="174" fill="url(#bronze)"/>
+</svg>

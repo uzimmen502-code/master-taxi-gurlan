@@ -200,6 +200,9 @@ attachMarketSearchTokens(exports, { functions, db });
 // AVAGram лайк кўзгуси (эга 2026-12-15): tv_clips/{clipId}/likes/{likerId} → users/{likerId}/liked_tv_clips/{clipId}
 // (`onTvClipLikeWritten` — янги; фақат сервер ёзади). Илова лента ойнаси лайк ҳолатини 30 тадан битта сўров билан ўқийди.
 require('./tv_liked_mirror').attachTvLikedMirror(exports, { functions, db });
+// ── w3-extras: сийрак бозор учун сервер рўйхати (эга 2026-12-15 «қўш») — market_lists/{market}; onMarketListItemWrite
+// (фақат белги), buildMarketLists (5 дақ, белги ўзгармаса ўтказиб юборади) — янги. ──
+require('./market_lists_build').attachMarketLists(exports, { functions, db, admin });
 // Ўчирилган маҳсулот абадий қолмасин (эга 2026-12-03): `status: deleted` → эганинг ўз расмлари Storage'дан, ҳужжат —
 // тўлиқ ўчирилади (`onShopItemDeletedPurge`; қолдиқ — tools/purge_deleted_shop_items.js).
 require('./shop_item_purge').attachShopItemPurge(exports, { functions, db, admin, canonicalUid });
@@ -18672,9 +18675,31 @@ exports.onSearchIndexPlatformProductWrite = onDocumentWritten(
       return;
     }
     const d = after.data() || {};
+    // ── w3-extras: СМ таклифи индексланмайди (эга 2026-12-15 «розиман») ──
+    if (await dropSmOfferSearchEntry(id, d)) return;
     await upsertSearchIndexEntry(platformProductToSearchEntry(id, d));
   },
 );
+
+/**
+ * «AVA Супермаркет» таклифи (`smGroupId` бор — `sm_catalog_version.isSmDoc`, илова сўрови `smGroupId > ''` билан
+ * бир хил) глобал `search_index`га ТУШМАЙДИ (эга 2026-12-15 «розиман»): бош қидирув СМ гуруҳларини каталогдан
+ * ўзи кўрсатади (илова, 2-тўлқин) — индекс ёзуви иккинчи нусха бўлиб, Улгуржи экранига (сотиб бўлмайдиган йўл,
+ * `placeOrderPostPaid` → SUPERMARKET_PRODUCT_USE_SUPERMARKET) ва устамасиз нархга олиб борарди. `search_index`нинг
+ * бошқа ўқувчиси йўқ (сервер фақат ёзади; илова: бош қидирув + `searchShops` фақат `shop` тури) — шунинг учун
+ * белгилаш эмас, ўтказиб юбориш. Эски ёзув бўлса — ўчирилади (1 ўқиш; ёзиш фақат бор бўлса). Қолганлари:
+ * `tools/cleanup_sm_search_index.js`. → true: СМ таклифи (чақирувчи индексламайди).
+ */
+async function dropSmOfferSearchEntry(id, d) {
+  if (!require('./sm_catalog_version').isSmDoc(d)) return false;
+  const ref = db.collection('search_index').doc(searchIndexDocId('platform_product', id));
+  if ((await ref.get()).exists) {
+    await ref.delete();
+    console.log(JSON.stringify({ action: 'onSearchIndexPlatformProductWrite', productId: id, result: 'sm_offer_entry_removed' }));
+  }
+  return true;
+}
+// ── /w3-extras ──
 
 exports.onSearchIndexAdWrite = onDocumentWritten(
   fnCaps.triggerV2({
@@ -18952,6 +18977,8 @@ exports.adminSeedSearchIndex = functions
 
     const prodSnap = await db.collection('platform_products').limit(2000).get();
     for (const doc of prodSnap.docs) {
+      // w3-extras (эга 2026-12-15 «розиман»): СМ таклифи индексга қайта тушмасин.
+      if (await dropSmOfferSearchEntry(doc.id, doc.data() || {})) continue;
       await upsertSearchIndexEntry(platformProductToSearchEntry(doc.id, doc.data() || {}));
       products += 1;
     }

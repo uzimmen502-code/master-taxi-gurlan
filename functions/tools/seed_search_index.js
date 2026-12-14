@@ -111,6 +111,12 @@ function productEntry(id, d) {
   };
 }
 
+/**
+ * «AVA Супермаркет» таклифи (`smGroupId` бор) индексга тушмайди — `functions/index.js` `dropSmOfferSearchEntry`
+ * билан бир хил (эга 2026-12-15 «розиман»; эски ёзувлар: `tools/cleanup_sm_search_index.js`).
+ */
+const isSmOffer = (d) => require('../sm_catalog_version').isSmDoc(d);
+
 function adEntry(id, d) {
   const adType = String(d.type || '').trim();
   const isMarket = adType === 'cheap_product';
@@ -289,6 +295,7 @@ async function main() {
   if (ONLY_PLATFORM) {
     const snap = await db.collection('platform_products').limit(2000).get();
     for (const doc of snap.docs) {
+      if (isSmOffer(doc.data() || {})) continue;
       await upsert(productEntry(doc.id, doc.data() || {}));
       products += 1;
     }
@@ -337,6 +344,7 @@ async function main() {
 
   const prodSnap = await db.collection('platform_products').limit(2000).get();
   for (const doc of prodSnap.docs) {
+    if (isSmOffer(doc.data() || {})) continue;
     await upsert(productEntry(doc.id, doc.data() || {}));
     products += 1;
   }

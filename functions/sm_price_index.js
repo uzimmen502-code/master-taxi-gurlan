@@ -48,8 +48,9 @@
  * бир-бирига солиштирилмайди (кг нархи дона нархи билан аралашмайди).
  * Гуруҳнинг ягона бирлиги (эга 2026-12-14, 9-савол — CONFIRMED): ҳар гуруҳ БУТУН МАМЛАКАТДА битта бирликда — вилоятлар
  * бир-бирига солиштирилади. Бирлик — таксономиядаги гуруҳ бирлиги (маълум ва 'pack' эмас бўлса); гуруҳ бирлиги 'pack',
- * йўқ ёки номаълум бўлса — шу гуруҳнинг индексга кира оладиган таклифлари орасида энг кўп учрайдиган асос бирлиги
- * (тенгда — алифбо бўйича биринчиси) — PROPOSED (ижро тафсилоти). Асос бирлиги бошқа таклиф индексга ҳам, медианага
+ * йўқ ёки номаълум бўлса — шу гуруҳнинг индексга кира оладиган таклифлари орасида энг кўп СОТУВЧИ сотадиган асос бирлиги
+ * (тенгда — таклифлари кўпи, кейин алифбо бўйича биринчиси) — PROPOSED (ижро тафсилоти; сотувчи бўйича — текширув
+ * 2026-12-14, SRV-Q9-ONE-SELLER-FLIP). Асос бирлиги бошқа таклиф индексга ҳам, медианага
  * ҳам КИРМАЙДИ (`unitMismatch`); packUnit'и гуруҳ бирлигига тенг қадоқ — киради (1 packUnit нархида).
  *
  * Шубҳали арзон (outlier) — ячейка (вилоят × гуруҳ × бирлик) ичида, СОТУВЧИ бўйича (эга 2026-12-14, 1 ва 5-саволлар):
@@ -64,7 +65,8 @@
  *  - B ишончли ⇔ камида `minSellers` турли сотувчи ВА B да белгисиз таклиф бор ёки белгили таклифлардан бири белги
  *    қўйилган кечадаги медианага (белги ҳужжатидаги medianX2, шу ячейка: вилоят, гуруҳ, бирлик тенг бўлса) нисбатан
  *    нормал (нарх тузатилган, SRV-HELD-1). Ишончли B — ундан баҳоланадиган ҳар таклиф жорий медиана билан баҳоланади.
- *  - Ишончсиз B: белгисиз таклиф — ТЕКШИРУВСИЗ киради (бу фақат сотувчилар < minSellers бўлганда бўлади, 1-савол);
+ *  - Ишончсиз B: белгисиз таклиф — ТЕКШИРУВСИЗ киради (бу фақат сотувчилар < minSellers бўлганда бўлади, 1-савол; бундай
+ *    қатор `s` < minSellers — пастда);
  *    белгили таклиф — ўз белгиси кечасидаги медианага солиштирилади (server-index-1 ҳимояси: тенгдошлари йўқолган якка
  *    хато нарх ўз медианаси билан «нормал» чиқмайди): нормал бўлса — индексга қайтади, белги ёпилади; бўлмаса ёки асоси
  *    бошқа ячейка — индексга кирмайди, белги очиқ қолади.
@@ -77,11 +79,17 @@
  * қатор ҳисоби ўзгармайди), қайтганда кечаги қатор йўқ — p1 йўқ.
  *
  * Ёзади (ҳар кеча; детерминистик — бир кунда қайта ишга тушса ўша натижа, 21-банд):
- *   sm_price_index/{regionId}            — вилоят: бугунги қаторлар [{g, v, u, p, n, id, p1?, p7?}]
- *                                          (v '' — гуруҳнинг барча навлари; p1 — кечаги, p7 — 7 кун олдинги энг арзон).
+ *   sm_price_index/{regionId}            — вилоят: бугунги қаторлар [{g, v, u, p, n, s, id, p1?, p7?}]
+ *                                          (v '' — гуруҳнинг барча навлари; n — таклифлар, s — улардаги турли сотувчилар;
+ *                                          p1 — кечаги, p7 — 7 кун олдинги энг арзон); lowDataBelow, minSellers.
  *   sm_price_index/{regionId}/days/{day} — кунлик нусха [{g, v, u, p, n}] — тарих (historyDays кун сақланади).
- *   sm_price_index_groups/{groupId}      — гуруҳ: вилоятлар бўйича қаторлар [{r, v, u, p, n, id}] — «қаерда арзон» учун
+ *   sm_price_index_groups/{groupId}      — гуруҳ: вилоятлар бўйича қаторлар [{r, v, u, p, n, s, id}] — «қаерда арзон» учун
  *                                          битта ўқиш.
+ *   `s` ва ҳужжатдаги `minSellers` (текширув 2026-12-14, SRV-Q1-LOWDATA): 1-савол бўйича сотувчилар < minSellers тўплами
+ *   текширилмайди, лекин битта сотувчининг 2+ таклифи n ≥ lowDataBelow — қатор «маълумот кам» эмас эди ва хато нарх
+ *   «Бугун арзонлашди»га чиқиши мумкин эди. Илова `s < minSellers` ни ҳам «маълумот кам» деб кўрсатиши — PROPOSED
+ *   (7/10-савол маъносини ўзгартиради — эга қарори керак, 49-банд); сервер фақат маълумотни беради (қўшимча майдон, эски
+ *   илова эътиборсиз қолдиради). Кунлик нусхада `s` йўқ (тарих солиштирмаси ўзгармайди).
  *   sm_price_flags/{productId}           — шубҳали арзон таклиф (фақат админ ўқийди). Таклиф ҳужжатига ТЕГИЛМАЙДИ:
  *                                          platform_products'га ёзиш каталог белгисини оширади (sm_catalog_version) ва
  *                                          барча илова каталогни қайта ўқийди; таклифни сотувдан олиш — эга қарори (UNKNOWN).
@@ -90,7 +98,9 @@
  *     (`status`, `reviewedBy`, `reviewedAt` — 2-босқич админ экрани ёзади). Белги ёзилганда: (а) ёпилган белги қайта
  *     шубҳали (янги давр) — status 'open', аввал қарор бўлса reviewedBy/reviewedAt ўчади; (б) очиқ белгида қарор бор ва
  *     таклиф нархи (offerPrice) ўзгарган — status 'open', reviewedBy/reviewedAt ўчади; (в) қолган ҳолда қарор сақланади.
- *     Қисқа тарих `history` (энг кўпи 10, эскиси тушади; ёзув {day, event, price, prevStatus?, prevBy?}, event —
+ *     Ушланган (баҳоланмаган) очиқ белгида ҳам (б) ишлайди — нарх ўзгарса offerPrice янгиланади, қарор бўлса 'open'
+ *     (planHeldFlagWrite, SRV-Q8-HELD); белги кечасидаги асос тегилмайди.
+ *     Қисқа тарих `history` (энг кўпи 10, эскиси тушади; ёзув {day, event, price, prevStatus?, prevBy?, prevAt?}, event —
  *     'flagged' | 'cleared' (+ reason) | 'reflagged' | 'price_changed') — PROPOSED шакл. Ёзув фақат ҳолат ўзгарганда
  *     қўшилади — шу кун қайта ишга тушиш тарихни такрорламайди. ПИИ йўқ: фақат reviewedBy'даги админ id.
  * Rules: индекс — тизимга кирган фойдаланувчи ўқийди; flags — фақат админ; ёзиш — фақат сервер (Admin SDK).
@@ -124,7 +134,8 @@ const SCHEMA = 1;
  * шартномаси жонли (иккинчи текширув 2026-12-14); 4 — белгилилар ячейкаси: бири ўз асосига кўра нормал бўлса бутун
  * ячейка жорий медиана билан (кўзғалмас нуқта, SRV-HELD-2; учинчи текширув 2026-12-14); 5 — эга қарорлари 2026-12-14:
  * медиана сотувчи бўйича ва камида minSellers сотувчи (1), нав медианаси (5), гуруҳда ягона бирлик (9), фақат модул
- * очиқ вилоятлар (3), чиқарилган гуруҳлар (2).
+ * очиқ вилоятлар (3), чиқарилган гуруҳлар (2). 5 ичида (ҳали deploy қилинмаган — 5 билан ҳисобланган кун йўқ, шунинг
+ * учун 6 керак эмас): текширув 2026-12-14 тузатишлари — бирлик кўпчилиги сотувчилар бўйича, нофаол туман фильтри йўқ.
  */
 const INDEX_RULES = 5;
 /** Илова каталоги сўрови чегараси (supermarket_repository.dart `limit(2000)`): ошса илова баъзи гуруҳларни кўрмайди — лог. */
@@ -266,17 +277,23 @@ function sellerKeyOf(d) {
 
 /**
  * Гуруҳнинг ягона солиштириш бирлиги (соф, 9-савол). groupUnit — таксономиядаги бирлик; counts — Map(асос бирлиги →
- * таклифлар сони) шу гуруҳнинг индексга кира оладиган таклифлари бўйича (бутун мамлакат, модул очиқ вилоятлар).
- * Таксономия бирлиги маълум ва 'pack' эмас — ўша (таклифи бўлмаса ҳам); акс ҳолда энг кўпи, тенгда алифбода биринчиси
- * (PROPOSED). Таклиф йўқ — ''.
+ * {sellers, offers}: турли сотувчилар ва таклифлар сони) шу гуруҳнинг индексга кира оладиган таклифлари бўйича (бутун
+ * мамлакат, модул очиқ вилоятлар). Таксономия бирлиги маълум ва 'pack' эмас — ўша (таклифи бўлмаса ҳам); акс ҳолда
+ * энг кўп СОТУВЧИ сотадигани, тенгда — таклифлари кўпи, у ҳам тенг — алифбода биринчиси (PROPOSED). Сотувчи бўйича —
+ * 1-савол тамойили (сотувчи бир марта): битта сотувчи бошқа бирликдаги кўп SKU билан бутун мамлакатда гуруҳ бирлигини
+ * алмаштириб, бошқа вилоятлар қаторларини йўқ қилмасин (SRV-Q9-ONE-SELLER-FLIP, текширув 2026-12-14). Кечаги бирликни
+ * ушлаб туриш (гистерезис) йўқ — PROPOSED, эга қарори керак. Таклиф йўқ — ''.
  */
 function canonicalUnitOf(groupUnit, counts) {
   if (typeof groupUnit === 'string' && groupUnit !== 'pack' && sm.UNITS.includes(groupUnit)) return groupUnit;
   let best = '';
+  let bestS = 0;
   let bestN = 0;
   const entries = counts instanceof Map ? [...counts] : [];
-  for (const [u, n] of entries.sort(([a], [b]) => cmpStr(a, b))) {
-    if (n > bestN) { best = u; bestN = n; }
+  for (const [u, c] of entries.sort(([a], [b]) => cmpStr(a, b))) {
+    const sellers = c && Number.isInteger(c.sellers) ? c.sellers : 0;
+    const offers = c && Number.isInteger(c.offers) ? c.offers : 0;
+    if (sellers > bestS || (sellers === bestS && offers > bestN)) { best = u; bestS = sellers; bestN = offers; }
   }
   return best;
 }
@@ -344,11 +361,12 @@ const better = (a, b) => a.p < b.p || (a.p === b.p && a.id < b.id);
  * Хизмат вилояти R очиқ ⇔ serviceRegionOf(d) === R бўлган бирор туман d да модул 'enabled' — туман даражасида ёки
  * унинг бирор МФЙ (service_area) даражасида (фойдаланувчи ҳудуди туман ёки МФЙ бўлади — module_gate moduleOpenFor).
  * МФЙ override'и бўлмаса унинг ҳолати туманникига тенг — шунинг учун фақат шу модулни override қилган МФЙлар керак.
- * Нофаол туман/МФЙ (`active === false`) ҳисобга олинмайди — INFERRED, клиент конвенцияси: GeoDistrict/ServiceArea
- * моделида `active ?? true` (майдон йўқ — фаол); танлов рўйхатлари (service_config_repository fetchDistricts/
- * fetchServiceAreas) эса `active == true` сўрови билан — майдонсиз ҳужжатни кўрсатмайди. Бу ерда модел сукути олинди
- * (майдон йўқлиги учун вилоят ёпилмасин — fail-open; фойдаланувчида аввал танланган туман қолиши мумкин). Сервердаги
- * бошқа ўқувчилар (module_gate, supermarket.serviceRegionOfDistrict) бу майдонни текширмайди.
+ * Туман/МФЙ `active` майдони ТЕКШИРИЛМАЙДИ — сервер дарвозаси билан бир хил (SRV-Q3-INACTIVE, текширув 2026-12-14):
+ * module_gate.moduleOpenFor, supermarket.serviceRegionOfDistrict ва getSupermarketAccess уни ўқимайди — сақланган тумани
+ * нофаол харидор модул очиқ бўлса у ерда сота олади; бундай вилоят нарх воситаларида ҳам кўринсин. Ягона конвенция
+ * клиентда ва у ҳам бир хил эмас (танлов рўйхатлари `active == true` сўрови, модел сукути `active ?? true`) — сервер
+ * учун ҳужжатли конвенция йўқ, спецификация бўйича фильтр йўқ. Нофаол туманни ёпиш керак бўлса — дарвоза билан бирга
+ * (эга қарори).
  * Вилояти (`regionId`) йўқ туман ҳисобга олинмайди — supermarket.serviceRegionOfDistrict каби (у бундай туманга
  * хизмат вилояти бириктирилган бўлса ҳам '' қайтаради: таклифи вилоятсиз, индексга кирмайди).
  *
@@ -356,10 +374,10 @@ const better = (a, b) => a.p < b.p || (a.p === b.p && a.id < b.id);
  * @param {object|null} p.defaultsDoc — config/module_defaults маълумоти; null (ҳужжат йўқ) → null: фильтр йўқ
  *   (module_gate CONFIG_MISSING — fail-open). Бўш ҳужжат ({}) — ҳақиқий созлама (ҳаммаси ёпиқ бўлиши мумкин).
  * @param {object} p.serviceRegions — sm_partners.serviceRegionsOf(settings/sm_service_regions).
- * @param {Array<{id:string, regionId?:string, active?:boolean}>} p.districts — geo_districts.
+ * @param {Array<{id:string, regionId?:string}>} p.districts — geo_districts.
  * @param {object} p.districtModules — {districtId: geo_district_modules маълумоти}.
- * @param {Array<{districtId?:string, active?:boolean, data:object}>} p.areas — service_area_modules маълумоти (`data`) +
- *   service_areas/{id} дан districtId ва active.
+ * @param {Array<{districtId?:string, data:object}>} p.areas — service_area_modules маълумоти (`data`) + service_areas/{id}
+ *   дан districtId.
  * @returns {Set<string>|null}
  */
 function openRegionsOf({ defaultsDoc, serviceRegions, districts = [], districtModules = {}, areas = [] }) {
@@ -370,7 +388,7 @@ function openRegionsOf({ defaultsDoc, serviceRegions, districts = [], districtMo
   /** districtId → [МФЙ override] (фақат шу модулни override қилганлари). */
   const areasOf = new Map();
   for (const a of Array.isArray(areas) ? areas : []) {
-    if (!a || a.active === false) continue;
+    if (!a) continue;
     const dId = typeof a.districtId === 'string' ? a.districtId.trim() : '';
     const ov = moduleGate.overrideFromDoc(a.data);
     if (!dId || !Object.prototype.hasOwnProperty.call(ov, SM_MODULE_ID)) continue;
@@ -378,7 +396,7 @@ function openRegionsOf({ defaultsDoc, serviceRegions, districts = [], districtMo
     areasOf.get(dId).push(ov);
   }
   const out = new Set();
-  const list = (Array.isArray(districts) ? districts : []).filter((d) => d && typeof d.id === 'string' && d.id && d.active !== false);
+  const list = (Array.isArray(districts) ? districts : []).filter((d) => d && typeof d.id === 'string' && d.id);
   for (const d of list.sort((a, b) => cmpStr(a.id, b.id))) {
     const geo = typeof d.regionId === 'string' ? d.regionId : '';
     if (!geo) continue;
@@ -396,6 +414,14 @@ function appendHistory(prev, entry) {
   return [...list, entry].slice(-HISTORY_MAX);
 }
 
+/** Бекор бўлаётган админ қарорини тарих ёзувига қўшиш: prevStatus, prevBy (админ id), prevAt (reviewedAt нусхаси). */
+function withPrevDecision(e, prev) {
+  if (typeof prev.status === 'string') e.prevStatus = prev.status;
+  if (typeof prev.reviewedBy === 'string' && prev.reviewedBy) e.prevBy = prev.reviewedBy;
+  if (prev.reviewedAt != null) e.prevAt = prev.reviewedAt;
+  return e;
+}
+
 /**
  * Шубҳали белги ёзуви режаси (соф, эга 2026-12-14, 8-савол — CONFIRMED). prev — мавжуд ҳужжат маълумоти (йўқ — null),
  * f — buildIndex белгиси, day — бугун. Қайтаради { set, del, create }: set — merge билан ёзиладиган майдонлар (вақт
@@ -406,7 +432,9 @@ function appendHistory(prev, entry) {
  *  - (б) очиқ белги, админ қарори бор (status !== 'open') ва таклиф нархи сақланган offerPrice'дан бошқа (йўқ ёки
  *    бузуқ ҳам — қарор эски нархга эди) — status 'open', reviewedBy/reviewedAt ўчади; тарих 'price_changed';
  *  - (в) қолган ҳолда — админ қарори (status, reviewedBy, reviewedAt) ва тарих ўзгармайди.
- * Тарих ёзувида аввалги қарор (prevStatus, prevBy) — фақат қарор бекор бўлганда.
+ * Тарих ёзувида аввалги қарор (prevStatus, prevBy, prevAt — reviewedAt нусхаси) — фақат қарор бекор бўлганда: reviewedAt
+ * ўчирилади, қарор вақти тарихда қолсин (SRV-Q8-AUDIT, текширув 2026-12-14). Тарих қисқа (≤ 10) — тўлиқ модерация изи
+ * эмас: 2-босқич админ экрани ҳар қарорни алоҳида admin_audit ёзуви билан (транзакцияда) сақлаши керак (41-банд).
  */
 function planFlagWrite(prev, f, day) {
   const set = { ...f, active: true, lastDay: day };
@@ -420,8 +448,7 @@ function planFlagWrite(prev, f, day) {
   const reopen = (event) => {
     const e = entry(event);
     if (reviewed) {
-      if (typeof prev.status === 'string') e.prevStatus = prev.status;
-      if (typeof prev.reviewedBy === 'string' && prev.reviewedBy) e.prevBy = prev.reviewedBy;
+      withPrevDecision(e, prev);
       del.push('reviewedBy', 'reviewedAt');
     }
     set.status = 'open';
@@ -447,6 +474,32 @@ function planFlagClear(prev, reason, day, price) {
   return { active: false, clearedDay: day, clearReason: reason, history: appendHistory(prev && prev.history, e) };
 }
 
+/**
+ * Ушланган (баҳоланмаган) очиқ белги ёзуви (соф, SRV-Q8-HELD, текширув 2026-12-14). Ушланган таклиф buildIndex'да
+ * баҳоланмайди — planFlagWrite чақирилмайди; аммо сотувчи нархни ўзгартирса 8-савол (б) шу ерда ҳам ишлаши керак, акс
+ * ҳолда эски нархга қилинган админ қарори ушланиш давомида (чексиз бўлиши мумкин) сақланиб қоларди.
+ * prev — белги ҳужжати (active true), h — buildIndex.heldOffers ёзуви. Қайтаради { set, del } ёки null (ёзиш керак эмас).
+ *  - offerPrice ўзгармаган — null (шу кун қайта ишлаш ҳеч нарса ёзмайди, 21-банд);
+ *  - ўзгарган — offerPrice (ва таклиф шу белги ячейкасида бўлса `price` — бирлик нархи; бошқа ячейкада бўлса бирлиги
+ *    бошқа, `price` тегилмайди); қарор бор (status !== 'open') — status 'open', reviewedBy/reviewedAt ўчади, тарих
+ *    'price_changed' (prevStatus/prevBy/prevAt). Қарорсиз очиқ белгида тарих ёзилмайди (planFlagWrite (в) каби).
+ * Белги кечасидаги асос (medianX2, regionId, groupId, unit) ТЕГИЛМАЙДИ — ушлаш ва ишонч ўша асосга таянади (SRV-HELD-1),
+ * шунинг учун кўзғалмас нуқта (SRV-HELD-2) ўзгармайди. lastDay ҳам тегилмайди — у «баҳоланиб шубҳали чиққан охирги кун».
+ */
+function planHeldFlagWrite(prev, h, day) {
+  if (!isPlainObject(prev) || prev.active !== true || !h || prev.offerPrice === h.offerPrice) return null;
+  const set = { offerPrice: h.offerPrice };
+  const del = [];
+  if (prev.regionId === h.regionId && prev.groupId === h.groupId && prev.unit === h.unit) set.price = h.price;
+  if (prev.status !== 'open') {
+    const e = withPrevDecision({ day, event: 'price_changed', price: h.offerPrice }, prev);
+    set.status = 'open';
+    set.history = appendHistory(prev.history, e);
+    del.push('reviewedBy', 'reviewedAt');
+  }
+  return { set, del };
+}
+
 /** Тўпламдаги ҳар сотувчининг энг арзон нархи (1-савол): Map сотувчи → p. */
 function sellerMinsOf(list) {
   const mins = new Map();
@@ -462,10 +515,12 @@ function sellerMinsOf(list) {
  * таклиф id'лари (Set), heldRefs — уларнинг белги кечасидаги асоси (Map id → {r, g, u, mX2}; йўқ — ушланади), farmer —
  * farmerDirect.farmerSettingsOf() ёки null, contracted — шартномаси бугун кучдаги ҳамкор калитлари (Set), openRegions —
  * модул очиқ хизмат вилоятлари (openRegionsOf; null — фильтр йўқ).
- * Қайтаради: { regions: {r: rows}, groups: {g: rows}, flags: [...], judged: Set, stats } (regions/groups — прототипсиз
- * объект: id 'constructor' бўлса ҳам хавфсиз). judged — бугун қарори чиққан таклифлар (индексга кирди ёки белгиланди;
- * ушланганлардан бошқаси) — runPriceIndex очиқ белгини шулар учун 'normal' билан ёпади.
- * Region rows: {g, v, u, p, n, id} (v '' — барча навлар); group rows: {r, v, u, p, n, id}. Тартиб — детерминистик.
+ * Қайтаради: { regions: {r: rows}, groups: {g: rows}, flags: [...], heldOffers: [...], judged: Set, stats } (regions/groups —
+ * прототипсиз объект: id 'constructor' бўлса ҳам хавфсиз). judged — бугун қарори чиққан таклифлар (индексга кирди ёки
+ * белгиланди; ушланганлардан бошқаси) — runPriceIndex очиқ белгини шулар учун 'normal' билан ёпади. heldOffers —
+ * ушланганлар {productId, regionId, groupId, unit, price, offerPrice} (ҳозирги ячейка ва нарх) — planHeldFlagWrite учун.
+ * Region rows: {g, v, u, p, n, s, id} (v '' — барча навлар); group rows: {r, v, u, p, n, s, id}. n — таклифлар, s — шу
+ * қатор таклифларидаги турли сотувчилар (sellerKeyOf). Тартиб — детерминистик.
  * stats: кирмаганлар биринчи сабаби бўйича бир марта саналади — noRegion, notComparable (гуруҳ id/асос), excludedGroup,
  * regionClosed, unitMismatch; outliers — бугун белгиланган, held — ушланган, unchecked — текширувсиз кирган (тўпламда
  * сотувчилар < minSellers).
@@ -497,15 +552,22 @@ function buildIndex({ offers, groupUnits, cfg, held = new Set(), heldRefs = new 
     comparable.push({ id, r, g, u: b.u, v: varietyIdOf(d), s: sellerKeyOf(d), p: b.p, price });
   }
 
-  // Гуруҳнинг ягона бирлиги (9-савол): бирлиги бошқа таклиф медианага ҳам, индексга ҳам кирмайди.
+  // Гуруҳнинг ягона бирлиги (9-савол): бирлиги бошқа таклиф медианага ҳам, индексга ҳам кирмайди. Кўпчилик — сотувчилар
+  // бўйича (canonicalUnitOf).
   const unitCounts = new Map();
   for (const x of comparable) {
     if (!unitCounts.has(x.g)) unitCounts.set(x.g, new Map());
     const m = unitCounts.get(x.g);
-    m.set(x.u, (m.get(x.u) || 0) + 1);
+    if (!m.has(x.u)) m.set(x.u, { sellers: new Set(), offers: 0 });
+    const c = m.get(x.u);
+    c.sellers.add(x.s);
+    c.offers += 1;
   }
   const unitOfGroup = new Map();
-  for (const [g, counts] of unitCounts) unitOfGroup.set(g, canonicalUnitOf(own(groupUnits, g), counts));
+  for (const [g, m] of unitCounts) {
+    const counts = new Map([...m].map(([u, c]) => [u, { sellers: c.sellers.size, offers: c.offers }]));
+    unitOfGroup.set(g, canonicalUnitOf(own(groupUnits, g), counts));
+  }
   /** cell `${r}\u0000${g}\u0000${u}` → [{id, v, s, p, price}] */
   const cells = new Map();
   for (const x of comparable) {
@@ -518,6 +580,7 @@ function buildIndex({ offers, groupUnits, cfg, held = new Set(), heldRefs = new 
   const regions = Object.create(null);
   const groups = Object.create(null);
   const flags = [];
+  const heldOffers = [];
   const judged = new Set();
   const keys = [...cells.keys()].sort(cmpStr);
   for (const key of keys) {
@@ -583,6 +646,7 @@ function buildIndex({ offers, groupUnits, cfg, held = new Set(), heldRefs = new 
           kept.push(x);
         } else {
           stats.held += 1;
+          heldOffers.push({ productId: x.id, regionId: r, groupId: g, unit: u, price: x.p, offerPrice: x.price });
         }
       }
     }
@@ -598,8 +662,9 @@ function buildIndex({ offers, groupUnits, cfg, held = new Set(), heldRefs = new 
       const arr = byV.get(v);
       let best = arr[0];
       for (const x of arr) if (better(x, best)) best = x;
-      (regions[r] = regions[r] || []).push({ g, v, u, p: best.p, n: arr.length, id: best.id });
-      (groups[g] = groups[g] || []).push({ r, v, u, p: best.p, n: arr.length, id: best.id });
+      const sellers = new Set(arr.map((x) => x.s)).size;
+      (regions[r] = regions[r] || []).push({ g, v, u, p: best.p, n: arr.length, s: sellers, id: best.id });
+      (groups[g] = groups[g] || []).push({ r, v, u, p: best.p, n: arr.length, s: sellers, id: best.id });
     }
   }
   const order = (a, b, first) => cmpStr(a[first], b[first]) || cmpStr(a.v, b.v) || cmpStr(a.u, b.u);
@@ -613,7 +678,8 @@ function buildIndex({ offers, groupUnits, cfg, held = new Set(), heldRefs = new 
     if (groups[g].length > MAX_ROWS) groups[g] = groups[g].slice(0, MAX_ROWS);
   }
   flags.sort((a, b) => cmpStr(a.productId, b.productId));
-  return { regions, groups, flags, judged, stats };
+  heldOffers.sort((a, b) => cmpStr(a.productId, b.productId));
+  return { regions, groups, flags, heldOffers, judged, stats };
 }
 
 /** Кечаги ва 7 кун олдинги энг арзон нархни қаторларга қўшиш (соф). prevRows/prev7Rows — кунлик нусха қаторлари. */
@@ -641,29 +707,29 @@ const dayRowOf = (x) => ({ g: x.g, v: x.v, u: x.u, p: x.p, n: x.n });
 
 /**
  * Модул очиқ вилоятлар учун ўқишлар (3-савол; defaultsDoc — config/module_defaults маълумоти, мавжуд). Чегараланган ва
- * арзон (37-банд): geo_districts — фақат regionId/active (туманлар сони), override ҳужжатлари — фақат `supermarket`ни
+ * арзон (37-банд): geo_districts — фақат regionId (туманлар сони), override ҳужжатлари — фақат `supermarket`ни
  * manualModules'да сақлаганлари (overrideFromDoc фақат шу калитларни олади; ёзувчи adminSaveModuleConfig id'ни
- * MODULE_ID_RE билан — бўш жойсиз — ёзади), service_areas — фақат шу МФЙлар (districtId/active). Ҳисоб — openRegionsOf.
+ * MODULE_ID_RE билан — бўш жойсиз — ёзади), service_areas — фақат шу МФЙлар (districtId). Ҳисоб — openRegionsOf.
  */
 async function loadOpenRegions(db, defaultsDoc) {
   const overrides = (col) => db.collection(col).where('manualModules', 'array-contains', SM_MODULE_ID)
     .select('modules', 'manualModules', SM_MODULE_ID).get();
   const [srSnap, dSnap, dmSnap, amSnap] = await Promise.all([
     db.collection(smPartners.SERVICE_REGIONS_DOC[0]).doc(smPartners.SERVICE_REGIONS_DOC[1]).get(),
-    db.collection('geo_districts').select('regionId', 'active').get(),
+    db.collection('geo_districts').select('regionId').get(),
     overrides('geo_district_modules'),
     overrides('service_area_modules'),
   ]);
   const areaRefs = amSnap.docs.map((s) => db.collection('service_areas').doc(s.id));
-  const areaSnaps = areaRefs.length ? await db.getAll(...areaRefs, { fieldMask: ['districtId', 'active'] }) : [];
+  const areaSnaps = areaRefs.length ? await db.getAll(...areaRefs, { fieldMask: ['districtId'] }) : [];
   return openRegionsOf({
     defaultsDoc,
     serviceRegions: smPartners.serviceRegionsOf(srSnap.exists ? srSnap.data() : null),
-    districts: dSnap.docs.map((s) => ({ id: s.id, regionId: s.get('regionId'), active: s.get('active') })),
+    districts: dSnap.docs.map((s) => ({ id: s.id, regionId: s.get('regionId') })),
     districtModules: Object.fromEntries(dmSnap.docs.map((s) => [s.id, s.data()])),
     areas: amSnap.docs.map((s, i) => {
       const a = areaSnaps[i];
-      return a && a.exists ? { districtId: a.get('districtId'), active: a.get('active'), data: s.data() } : null;
+      return a && a.exists ? { districtId: a.get('districtId'), data: s.data() } : null;
     }),
   });
 }
@@ -741,7 +807,7 @@ async function runPriceIndex(db, admin, { nowMs = Date.now(), log = () => {} } =
     // Тарих фақат шу қоида билан ҳисобланган кундан (калит йўқ/бошқа — солиштирилмайди, p1/p7 йўқ).
     const hist = (snap) => (snap.exists && snap.get('rule') === rule ? snap.get('rows') : []);
     const rows = withHistory(today, hist(p1Snap), hist(p7Snap));
-    writes.push({ ref, data: { regionId: r, day, schema: SCHEMA, rule, rows, lowDataBelow: cfg.lowDataBelow, computedAt: FV.serverTimestamp() } });
+    writes.push({ ref, data: { regionId: r, day, schema: SCHEMA, rule, rows, lowDataBelow: cfg.lowDataBelow, minSellers: cfg.minSellers, computedAt: FV.serverTimestamp() } });
     writes.push({ ref: ref.collection(DAYS).doc(day), data: { regionId: r, day, schema: SCHEMA, rule, rows: today.map(dayRowOf), computedAt: FV.serverTimestamp() } });
     const old = await ref.collection(DAYS).where('day', '<', cutoff).limit(50).get();
     for (const s of old.docs) writes.push({ ref: s.ref, del: true });
@@ -750,7 +816,7 @@ async function runPriceIndex(db, admin, { nowMs = Date.now(), log = () => {} } =
   // Гуруҳлар: бугунгилари ёзилади; бугун таклифи қолмаган эски гуруҳ ҳужжати — ўчирилади (эскирган нарх кўринмасин).
   const groupCol = db.collection(GROUPS);
   for (const g of Object.keys(built.groups).sort(cmpStr)) {
-    writes.push({ ref: groupCol.doc(g), data: { groupId: g, day, schema: SCHEMA, rows: built.groups[g], lowDataBelow: cfg.lowDataBelow, computedAt: FV.serverTimestamp() } });
+    writes.push({ ref: groupCol.doc(g), data: { groupId: g, day, schema: SCHEMA, rows: built.groups[g], lowDataBelow: cfg.lowDataBelow, minSellers: cfg.minSellers, computedAt: FV.serverTimestamp() } });
   }
   for (const s of (await groupCol.select().get()).docs) if (!built.groups[s.id]) writes.push({ ref: s.ref, del: true });
 
@@ -760,6 +826,10 @@ async function runPriceIndex(db, admin, { nowMs = Date.now(), log = () => {} } =
   // clearedDay/clearReason'и ўчади; firstDay — биринчи марта); даврлар ва қарорлар изи — қисқа `history` (≤ 10).
   // Очиқ белги ёпилади фақат: бугун қарори чиқиб нормал бўлса ('normal') ёки таклиф ўчирилган бўлса ('gone');
   // баҳоланмаган (ушланган, вақтинча сотувда эмас, вилояти ёпиқ, гуруҳи чиқарилган, бирлиги мос эмас) — очиқ қолади.
+  // Очиқ савол (SRV-Q2-STALE-FLAGS, UNKNOWN — эга қарори керак): гуруҳи чиқарилган / вилояти доим ёпиқ белги модерация
+  // навбатида lastDay'и қотган ҳолда қолади. Ёпиш ('excluded'/'region_closed') белги кечасидаги асосни ҳам йўқотади —
+  // гуруҳ/вилоят қайтганда якка хато нарх текширувсиз кириши мумкин (server-index-1); шунинг учун ўзбошимчалик билан
+  // ёпилмади. Ҳозирча 2-босқич админ экрани бундай белгиларни excludeGroupIds / модул ҳолати бўйича ажратиб кўрсатсин.
   // Ҳужжат ўчирилмайди. Чегара (очиқ, паст): белгини ўқиш (getAll) ва ёзиш орасида админ қарор ёзса ва шу кеча (а)/(б)
   // бўлса, қарор 'open' билан алмашади — тарихда prevStatus эски ўқилгани; 2-босқич админ экрани транзакция билан ёзсин.
   // Ёпишлар қайта ёзишлардан ОЛДИН навбатда (SRV-HELD-3): иш пачкалар орасида узилса (вақт тугаши, тармоқ; жадвал қайта
@@ -799,6 +869,19 @@ async function runPriceIndex(db, admin, { nowMs = Date.now(), log = () => {} } =
     for (const k of plan.del) data[k] = FV.delete();
     writes.push({ ref: flagRefs[i], data, merge: true });
   });
+  // Ушланган белгилар (SRV-Q8-HELD): баҳоланмаган, лекин нархи ўзгарган бўлса — offerPrice ва (б) қоидаси
+  // (planHeldFlagWrite). Асос (medianX2…) тегилмайди. Белги ҳужжати activeFlags'да бор — қўшимча ўқиш йўқ.
+  const activeById = new Map(activeFlags.docs.map((s) => [s.id, s]));
+  let heldUpdated = 0;
+  for (const h of built.heldOffers) {
+    const s = activeById.get(h.productId);
+    const plan = s ? planHeldFlagWrite(s.data(), h, day) : null;
+    if (!plan) continue;
+    heldUpdated += 1;
+    const data = { ...plan.set, updatedAt: FV.serverTimestamp() };
+    for (const k of plan.del) data[k] = FV.delete();
+    writes.push({ ref: s.ref, data, merge: true });
+  }
 
   const flagWrites = writes.length - flagStart;
   if (flagWrites > WRITE_CHUNK) {
@@ -816,7 +899,7 @@ async function runPriceIndex(db, admin, { nowMs = Date.now(), log = () => {} } =
     }
   }
   return { day, rule, catalogDocs: prodSnap.size, ...built.stats, openRegions: openRegions ? openRegions.size : null, regions: regionIds.length,
-    groups: Object.keys(built.groups).length, flags: built.flags.length, cleared, writes: writes.length, durationMs: Date.now() - t0 };
+    groups: Object.keys(built.groups).length, flags: built.flags.length, cleared, heldUpdated, writes: writes.length, durationMs: Date.now() - t0 };
 }
 
 function attachSmPriceIndex(exportsObj, { functions, db, admin }) {
@@ -840,6 +923,6 @@ module.exports = {
   MODULE, INDEX, DAYS, GROUPS, FLAGS, CONFIG_DOC, SCHEDULE, SCHEMA, DEFAULTS, MAX_ROWS, INDEX_RULES, APP_CATALOG_LIMIT, PRODUCT_FIELDS,
   MODULE_DEFAULTS_DOC, SM_MODULE_ID, HISTORY_MAX, EXCLUDE_GROUPS_MAX,
   configOf, dayKeyOf, addDays, groupUnitsOf, basisOf, medianX2, isOutlier, varietyIdOf, sellerKeyOf, canonicalUnitOf, minOrderMilliOf,
-  orderableNow, farmerClosedFor, ruleKeyOf, openRegionsOf, appendHistory, planFlagWrite, planFlagClear, buildIndex, withHistory,
+  orderableNow, farmerClosedFor, ruleKeyOf, openRegionsOf, appendHistory, planFlagWrite, planFlagClear, planHeldFlagWrite, buildIndex, withHistory,
   loadOpenRegions, runPriceIndex, attachSmPriceIndex,
 };

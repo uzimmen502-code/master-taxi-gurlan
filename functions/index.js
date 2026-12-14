@@ -13919,6 +13919,11 @@ exports.marshrutDriverAutoOffline = fnCaps.schedule(functions.runWith(fnCaps.sch
     }
   });
 
+// ── [w3-marshrut BEGIN] Marshrut навбатдаги ўрин СЕРВЕРДА (эга 2026-12-15): `queue/{id}` ёзилса
+// фақат тартибга таъсир қилганда `queue_positions/marshrut` қайта ҳисобланади. Батафсил — модулда.
+require('./marshrut_queue_position').attachMarshrutQueuePosition(exports, { functions, db, admin, fnCaps });
+// ── [w3-marshrut END] ──
+
 /**
  * Marshrut yo'lovchi — o'z `pending` taklifini yopish (2026-10-08):
  * outcome `expired` (taklif muddati / keyingi haydovchiga o'tish / ekrandan

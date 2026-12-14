@@ -225,6 +225,10 @@ require('./sm_catalog_version').attachSmCatalogVersion(exports, { functions, db,
 // «Нарх воситалари» 1-босқич (эга 2026-12-13): кунлик энг арзон нарх индекси (гуруҳ × нав × вилоят) — smPriceIndexNightly;
 // шубҳали арзон таклиф (медианадан 50 %дан ортиқ арзон) индексга кирмайди, sm_price_flags'га тушади.
 require('./sm_price_index').attachSmPriceIndex(exports, { functions, db, admin });
+// «Нарх назорати» (эга 2026-12-14): админ — шубҳали нарх белгилари рўйхати, қарор («Нарх тўғри» / «Таклифни яшириш» —
+// таклиф модерацияга қайтади, ҳамкорга хабар), индекс созламалари (admin_audit билан). adminListSmPriceFlags,
+// adminReviewSmPriceFlag, adminGetSmPriceIndexSettings, adminSetSmPriceIndexSettings — янги.
+require('./sm_price_admin').attachSmPriceAdmin(exports, { functions, db, admin, smApi: supermarketApi, canonicalUid, notifyUserInApp });
 // «AVA Супермаркет» 3-босқич (эга 2026-11-21): фақат ҳисоботлар — харид режаси + кунлик статистика (тизим ҳеч нарса сотиб олмайди).
 const { attachSupermarketReports } = require('./supermarket_reports');
 attachSupermarketReports(exports, { functions, db, admin, requireCallerRoles });

@@ -3475,6 +3475,9 @@ function attachSupermarket(exportsObj, deps) {
       const smStatus = x.smPartnerSuspended === true || x.smPartnerLeft === true || x.smDeleted === true
         ? 'hidden' : effectiveSmStatus(moderation, x.smPartnerStatus || 'active');
       const patch = { smModeration: moderation, smModerationReason: decision === 'reject' ? reason : '', smStatus, smModeratedAt: ts(), smModeratedBy: actor, updatedAt: ts() };
+      // «Нарх назорати» (эга 2026-12-14): «Таклифни яшириш» таклифни шу навбатга (pending) қайтаради — админ тасдиқласа
+      // ёки рад этса, нарх ушлови тугайди (sm_price_admin.js adminReviewSmPriceFlag).
+      Object.assign(patch, { smPriceHold: FV.delete(), smPriceHoldAt: FV.delete() });
       // Биринчи марта сотувга чиқди — битта «Намуна» кетади (эга 2026-12-03).
       if (smStatus === 'active' && x.smSampleRetireDone !== true) {
         Object.assign(patch, await retireSampleTx(t, { groupId: x.smGroupId }));
@@ -4708,6 +4711,8 @@ function attachSupermarket(exportsObj, deps) {
   return {
     upsertOfferTx, requireAdmin, requirePartner, partnerAutoApprove, fail, runWeeklyReminders, runFarmerPrepWatch, verifySmDeliveryCode,
     runShortageExpireSweep,
+    // Ҳамкорга хабар (sm_price_admin.js, эга 2026-12-14): 12/9 хонали users ҳужжати — ягона қидирув.
+    userDocRef,
   };
 }
 

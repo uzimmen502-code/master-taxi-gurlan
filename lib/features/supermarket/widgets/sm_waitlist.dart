@@ -34,6 +34,24 @@ class SmWaitlistService {
     }
   }
 
+  /// Маҳсулотни ҚУРИЛМАДАГИ рўйхатдан олиб ташлайди (эга 2026-12-14: AI пуфакчадаги «Сиз кутган … яна сотувда»
+  /// хабари босилгач — кейинги очилишларда қайта эълон қилинмасин). Серверга мурожаат йўқ (сервердаги навбат ўзгармайди).
+  /// Рўйхатда йўқ — ёзилмайди. Хато — фақат логда.
+  Future<void> remove(String productId) async {
+    final id = productId.trim();
+    if (id.isEmpty) return;
+    try {
+      final p = await _prefs();
+      final ids = p.getStringList(_key);
+      if (ids == null) return;
+      final kept = [for (final x in ids) if (x.trim() != id) x];
+      if (kept.length == ids.length) return;
+      await p.setStringList(_key, kept);
+    } catch (e) {
+      debugPrint('[Supermarket] SM_WAITLIST_REMOVE_FAILED: $e');
+    }
+  }
+
   Future<void> subscribe(String productId) async {
     await (_fns ?? FirebaseFunctions.instance).httpsCallable('smWaitlistSubscribe').call<Object?>({'productId': productId});
     try {

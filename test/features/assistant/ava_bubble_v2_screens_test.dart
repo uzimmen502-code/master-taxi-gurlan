@@ -148,7 +148,8 @@ void main() {
     await _loadFonts();
   });
 
-  testWidgets('пуфакча v2: турган, айланиш (ён/орқа), мўралаш (ўнг/чап), салом, хабарлар — 393 × 852', (t) async {
+  testWidgets('пуфакча v2: турган, айланиш (ён/орқа), мўралаш (ўнг/чап), салом, хабарлар, мўралаётганда хабар — 393 × 852',
+      (t) async {
     SharedPreferences.setMockInitialValues({});
     ServiceConfigHolder.setForTest(defaults: const ServiceModuleConfig({kAvaBubbleModuleId: ModuleStatus.enabled}));
     addTearDown(ServiceConfigHolder.resetForTest);
@@ -298,6 +299,25 @@ void main() {
     await advance(const Duration(milliseconds: 500), step: const Duration(milliseconds: 50));
     expect(find.byKey(const ValueKey('ava_bubble_balloon')), findsOneWidget, reason: events.join(','));
     await shot('bubble_v2_7b_message_price_drop');
+
+    // 8: мўралаётганда ҳам хабар (эга 2026-12-14, #2) — экран эрта айлантирилди, робот мўралайди, гап — ёнида
+    // (7 с дан кейин; робот мўралаб қолади).
+    messages = [avaPriceDropMessage(_index(now), _taxonomy, now)!];
+    SharedPreferences.setMockInitialValues({}); // ўнг чет (сукут)
+    final c3 = AvaBubbleController(moduleOn: () => true);
+    events.clear();
+    await app(c3);
+    await advance(const Duration(seconds: 1), step: const Duration(milliseconds: 100));
+    await t.drag(find.byKey(const ValueKey('home_list')), const Offset(0, -160));
+    await advance(const Duration(milliseconds: 1200), step: const Duration(milliseconds: 50));
+    expect(find.byKey(const ValueKey('ava_bubble_peek')), findsOneWidget, reason: events.join(','));
+    for (var i = 0; i < 80 && !events.any((e) => e.startsWith('balloon:drop:')); i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    await advance(const Duration(milliseconds: 500), step: const Duration(milliseconds: 50));
+    expect(find.byKey(const ValueKey('ava_bubble_peek')), findsOneWidget, reason: events.join(','));
+    expect(find.byKey(const ValueKey('ava_bubble_balloon')), findsOneWidget, reason: events.join(','));
+    await shot('bubble_v2_8_peek_balloon');
 
     expect(t.takeException(), isNull);
     await t.pumpWidget(const SizedBox());

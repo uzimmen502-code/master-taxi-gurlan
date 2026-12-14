@@ -64,6 +64,7 @@ class AvaBubbleMessage {
     required this.target,
     required this.text,
     this.targetId = '',
+    this.onActed,
   });
 
   final AvaBubbleMessageKind kind;
@@ -71,6 +72,11 @@ class AvaBubbleMessage {
   final AvaBubbleMessageTarget target;
   final String targetId;
   final String Function(BuildContext context) text;
+
+  /// Хабар БОСИЛГАНДА (амалдан мустақил) бир марта чақирилади; `null` — йўқ. Масалан, «Кутган маҳсулотингиз
+  /// сотувда» — маҳсулот қурилмадаги кутиш рўйхатидан олиб ташланади (эга 2026-12-14, #3: босилгани кейинги
+  /// очилишларда қайта чиқмасин; босилмагани — аввалгидек қайта чиқиши мумкин).
+  final Future<void> Function()? onActed;
 
   @override
   String toString() => 'AvaBubbleMessage($id)';
@@ -110,11 +116,14 @@ String avaOfferTitle(SmOffer o, SmTaxonomy tx, String lang) {
 
 /// b) [ids] тартибида (энг янгиси биринчи) ҲОЗИР сотувда бўлганлари ([SmOffer.available]: фаол, намуна эмас, қолдиқ
 /// бор) ва харидор вилоятидагилари ([smOfferInBuyerRegion]); номи йўқ ёки гуруҳи таксономияда йўқ — ташланади.
+/// [forget] — хабар босилганда шу маҳсулот id си билан чақирилади ([AvaBubbleMessage.onActed]; кутиш рўйхатидан
+/// олиб ташлаш, эга 2026-12-14, #3).
 List<AvaBubbleMessage> avaWaitlistMessages(
   List<String> ids,
   List<SmOffer> offers,
   SmTaxonomy tx, {
   String buyerRegion = '',
+  Future<void> Function(String productId)? forget,
 }) {
   final byId = {for (final o in offers) o.id: o};
   final out = <AvaBubbleMessage>[];
@@ -128,6 +137,7 @@ List<AvaBubbleMessage> avaWaitlistMessages(
       target: AvaBubbleMessageTarget.smGroup,
       targetId: o.groupId,
       text: (c) => c.trMsg('ava_msg_waitlist', params: {'name': avaOfferTitle(o, tx, c.contentLang)}),
+      onActed: forget == null ? null : () => forget(o.id),
     ));
   }
   return out;
@@ -249,6 +259,7 @@ class AvaBubbleMessageSources {
     required this.supermarketOpen,
     required this.unseenRealty,
     required this.waitlistIds,
+    required this.forgetWaitlistId,
     required this.loadOffers,
     required this.buyerRegion,
     required this.regionIndex,
@@ -267,6 +278,7 @@ class AvaBubbleMessageSources {
     supermarketOpen: () => ServiceConfigHolder.isOpenable('supermarket'),
     unseenRealty: () => RealtyRepository().countUnseenMatches(),
     waitlistIds: () => SmWaitlistService().recent(limit: kAvaWaitlistMax),
+    forgetWaitlistId: (id) => SmWaitlistService().remove(id),
     loadOffers: (ids, tx) => FirebaseSupermarketApi.shared.loadOffersByIds(ids, tx),
     buyerRegion: () async => smBuyerRegionOf(await SupermarketAccessCache.get(FirebaseSupermarketApi.shared)),
     regionIndex: FirebaseSmPriceIndexApi.shared.loadRegion,
@@ -281,6 +293,9 @@ class AvaBubbleMessageSources {
   final bool Function() supermarketOpen;
   final Future<int> Function() unseenRealty;
   final Future<List<String>> Function() waitlistIds;
+
+  /// «Кутилган маҳсулот» хабари босилганда — маҳсулот қурилмадаги кутиш рўйхатидан олиб ташланади (эга 2026-12-14, #3).
+  final Future<void> Function(String productId) forgetWaitlistId;
   final Future<List<SmOffer>> Function(List<String> ids, SmTaxonomy taxonomy) loadOffers;
   final Future<String> Function() buyerRegion;
   final Future<SmPriceIndex?> Function(String regionId) regionIndex;
@@ -335,7 +350,7 @@ class AvaBubbleMessageSources {
       final tx = await tax();
       if (tx == null) return const [];
       final offers = await _safe('waitlist_offers', () => loadOffers(ids, tx), const <SmOffer>[]);
-      return avaWaitlistMessages(ids, offers, tx, buyerRegion: await regionF);
+      return avaWaitlistMessages(ids, offers, tx, buyerRegion: await regionF, forget: forgetWaitlistId);
     }
 
     Future<AvaBubbleMessage?> drop() async {

@@ -4,6 +4,7 @@ import 'package:ava_gurlan/features/supermarket/domain/sm_shortage.dart';
 import 'package:ava_gurlan/features/supermarket/widgets/sm_waitlist.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../restaurants/restaurants_l10n_harness.dart';
 import 'sm_partner_fakes.dart';
@@ -42,6 +43,25 @@ void main() {
     await t.pumpWidget(l10nApp(home: Scaffold(body: SmNotifyWhenBackButton(productId: 'ps_2', service: svc))));
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('sm_wait_done_ps_2')), findsOneWidget);
+  });
+
+  test('remove: қурилмадаги рўйхатдан олиб ташлайди (оралиқ/такрор ҳам); йўғи ва бўш id — ўзгармайди', () async {
+    SharedPreferences.setMockInitialValues({
+      'sm_waitlist_ids': ['a', ' b ', 'c', 'b'],
+    });
+    final svc = SmWaitlistService();
+    await svc.remove('b');
+    expect((await SharedPreferences.getInstance()).getStringList('sm_waitlist_ids'), ['a', 'c']);
+    await svc.remove('zzz');
+    await svc.remove('  ');
+    expect((await SharedPreferences.getInstance()).getStringList('sm_waitlist_ids'), ['a', 'c']);
+    expect(await svc.subscribed(), {'a', 'c'});
+    expect(await svc.recent(), ['c', 'a']);
+    // Рўйхат йўқ — хатосиз, ёзилмайди; prefs хатоси — жим.
+    SharedPreferences.setMockInitialValues({});
+    await SmWaitlistService().remove('a');
+    expect((await SharedPreferences.getInstance()).getStringList('sm_waitlist_ids'), isNull);
+    await SmWaitlistService(prefs: () async => throw Exception('prefs offline')).remove('a');
   });
 
   test('етишмовчилик сўрови: notifyWhenBack фақат «олиб ташлаш» билан', () {

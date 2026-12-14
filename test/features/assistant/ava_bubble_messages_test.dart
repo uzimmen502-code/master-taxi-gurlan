@@ -16,7 +16,7 @@ import 'package:ava_gurlan/features/supermarket/data/sm_lists_repository.dart' s
 import 'package:ava_gurlan/features/supermarket/domain/sm_offer.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_price_index.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_taxonomy.dart';
-import 'package:ava_gurlan/features/supermarket/widgets/sm_waitlist.dart' show smWaitlistRecent;
+import 'package:ava_gurlan/features/supermarket/widgets/sm_waitlist.dart' show SmWaitlistService, smWaitlistRecent;
 import 'package:ava_gurlan/models/service_module_config.dart';
 import 'package:ava_gurlan/repositories/realty_repository.dart' show realtyUnseenCountOf;
 import 'package:cloud_firestore/cloud_firestore.dart' show Timestamp;
@@ -90,6 +90,9 @@ class _Src {
   final Set<String> failing;
   final calls = <String>[];
 
+  /// Кутиш рўйхатидан олиб ташланганлар ([AvaBubbleMessageSources.forgetWaitlistId]).
+  final forgotten = <String>[];
+
   Future<T> _c<T>(String what, T v) async {
     calls.add(what);
     if (failing.contains(what)) throw Exception('$what offline');
@@ -102,6 +105,7 @@ class _Src {
         supermarketOpen: () => smOn,
         unseenRealty: () => _c('realty', unseen),
         waitlistIds: () => _c('waitlist_ids', ids),
+        forgetWaitlistId: (id) async => forgotten.add(id),
         loadOffers: (ids, tx) => _c('offers:${ids.join(',')}', offers),
         buyerRegion: () => _c('region', 'xorazm'),
         regionIndex: (r) => _c('index:$r', index),
@@ -344,6 +348,7 @@ void main() {
         supermarketOpen: () => true,
         unseenRealty: () => hang.future,
         waitlistIds: base.sources.waitlistIds,
+        forgetWaitlistId: base.sources.forgetWaitlistId,
         loadOffers: base.sources.loadOffers,
         buyerRegion: base.sources.buyerRegion,
         regionIndex: base.sources.regionIndex,
@@ -363,6 +368,71 @@ void main() {
       await s.sources.load('uz_Cyrl');
       final read = s.calls.firstWhere((c) => c.startsWith('offers:'));
       expect(read.substring(7).split(','), hasLength(kAvaWaitlistMax));
+    });
+  });
+
+  group('кутилган маҳсулот: босилгани қайта эълон қилинмайди (эга 2026-12-14, #3)', () {
+    test('ясовчи: хабарда шу маҳсулот id си билан onActed; forget йўқ — onActed йўқ; бошқа турларда йўқ', () async {
+      final forgotten = <String>[];
+      final offers = [offer('back', price: 5000), offer('back2', price: 6000)];
+      final list = avaWaitlistMessages(['back2', 'back'], offers, smTaxonomyFixture,
+          buyerRegion: 'xorazm', forget: (id) async => forgotten.add(id));
+      expect(list.map((m) => m.id), ['waitlist:back2', 'waitlist:back']);
+      expect(forgotten, isEmpty, reason: 'ясашда ҳеч нарса ўчмайди — фақат босилганда');
+      await list.last.onActed!();
+      expect(forgotten, ['back']);
+      expect(avaWaitlistMessages(['back'], offers, smTaxonomyFixture).single.onActed, isNull);
+      expect(avaRealtyMessage(2)!.onActed, isNull);
+      expect(avaBasketMessage(_now, _now)!.onActed, isNull);
+    });
+
+    test('манбалар: waitlist хабарининг onActed — forgetWaitlistId (шу маҳсулот)', () async {
+      final s = _Src(unseen: 0, history: const []);
+      final list = await s.sources.load('uz_Cyrl');
+      final m = list.singleWhere((m) => m.kind == AvaBubbleMessageKind.waitlist);
+      expect(s.forgotten, isEmpty);
+      await m.onActed!();
+      expect(s.forgotten, ['o_red_cheap']);
+    });
+
+    test('қурилмадаги рўйхат: босилган маҳсулот ўчади — кейинги очилишда йўқ; босилмагани қолади (қайта чиқади)',
+        () async {
+      SharedPreferences.setMockInitialValues({
+        'sm_waitlist_ids': ['p_old', 'p_new'],
+      });
+      final svc = SmWaitlistService();
+      final base = _Src(
+        unseen: 0,
+        realtyOn: false,
+        history: const [],
+        offers: [offer('p_old', price: 5000), offer('p_new', price: 6000)],
+      ).sources;
+      final src = AvaBubbleMessageSources(
+        signedIn: base.signedIn,
+        realtyOpen: base.realtyOpen,
+        supermarketOpen: base.supermarketOpen,
+        unseenRealty: base.unseenRealty,
+        waitlistIds: () => svc.recent(limit: kAvaWaitlistMax),
+        forgetWaitlistId: svc.remove,
+        loadOffers: base.loadOffers,
+        buyerRegion: base.buyerRegion,
+        regionIndex: base.regionIndex,
+        taxonomy: base.taxonomy,
+        regionNames: base.regionNames,
+        searchHistory: base.searchHistory,
+        basketRemindNextAt: base.basketRemindNextAt,
+        now: () => _now,
+      );
+      final first = await src.load('uz_Cyrl');
+      expect(first.map((m) => m.id), ['waitlist:p_new', 'waitlist:p_old']);
+      // Фақат «p_new» босилди.
+      await first.first.onActed!();
+      expect((await SharedPreferences.getInstance()).getStringList('sm_waitlist_ids'), ['p_old']);
+      // Кейинги очилиш (янги жараён — сессия хотираси бўш): босилгани йўқ, босилмагани — бор.
+      AvaBubbleSession.resetForTest();
+      expect((await src.load('uz_Cyrl')).map((m) => m.id), ['waitlist:p_old']);
+      AvaBubbleSession.resetForTest();
+      expect((await src.load('uz_Cyrl')).map((m) => m.id), ['waitlist:p_old'], reason: 'босилмагани такрорланади');
     });
   });
 

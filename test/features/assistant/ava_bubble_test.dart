@@ -176,13 +176,54 @@ int _count(String e) => _events.where((x) => x == e).length;
 Duration _s(num seconds) => Duration(milliseconds: (seconds * 1000).round());
 
 /// Хабар (сохта манба учун; матн — оддий).
-AvaBubbleMessage _msg(String id, {AvaBubbleMessageKind kind = AvaBubbleMessageKind.realty}) => AvaBubbleMessage(
+AvaBubbleMessage _msg(
+  String id, {
+  AvaBubbleMessageKind kind = AvaBubbleMessageKind.realty,
+  Future<void> Function()? onActed,
+}) =>
+    AvaBubbleMessage(
       kind: kind,
       id: id,
       target: AvaBubbleMessageTarget.smGroup,
       targetId: 'onion',
       text: (_) => 'TXT $id',
+      onActed: onActed,
     );
+
+/// Ҳодиса вақти (мс, [_timeline] дан; биринчи ёки [last] — охирги учраши).
+int _at(String e, {bool last = false}) {
+  bool match(String x) => x.substring(x.indexOf(':') + 1) == e;
+  final x = last ? _timeline.lastWhere(match, orElse: () => '') : _timeline.firstWhere(match, orElse: () => '');
+  expect(x, isNotEmpty, reason: '$e йўқ; ${_timeline.join(' ')}');
+  return int.parse(x.substring(0, x.indexOf(':')));
+}
+
+/// Бош саҳифа рўйхатини айлантириш (фойдаланувчи бармоғи); айлантирилган пайт (мс, [_timeline] соати) қайтади.
+Future<int> _scroll(WidgetTester tester) async {
+  await tester.drag(find.byKey(const ValueKey('home_list')), const Offset(0, -300));
+  final at = tester.binding.clock.now().difference(_t0).inMilliseconds;
+  await tester.pumpAndSettle();
+  return at;
+}
+
+/// Мўралаётган робот билан гап ёнма-ён: гап ички томонда, экранда, роботга ва қўлларга тегмайди, баландлиги роботникидек.
+void _expectBalloonBesidePeek(WidgetTester tester, {required bool right}) {
+  final robot = tester.getRect(_robot);
+  final balloon = tester.getRect(_balloonF);
+  if (right) {
+    expect(balloon.right, lessThanOrEqualTo(robot.left), reason: 'ички томон (робот ўнг четда)');
+  } else {
+    expect(balloon.left, greaterThanOrEqualTo(robot.right), reason: 'ички томон (робот чап четда)');
+  }
+  expect(balloon.left, greaterThanOrEqualTo(0), reason: 'тўлиқ экранда');
+  expect(balloon.right, lessThanOrEqualTo(400), reason: 'тўлиқ экранда');
+  expect(balloon.top, greaterThanOrEqualTo(0));
+  expect(balloon.bottom, lessThanOrEqualTo(800));
+  expect((balloon.center.dy - robot.center.dy).abs(), lessThan(20), reason: 'роботнинг ёнида (баландлиги)');
+  for (final k in const ['ava_bubble_hand_top', 'ava_bubble_hand_bottom']) {
+    expect(balloon.overlaps(tester.getRect(find.byKey(ValueKey(k)))), isFalse, reason: '$k устига тушмайди');
+  }
+}
 
 Finder get _bubble => find.byKey(const ValueKey('ava_bubble'));
 Finder get _open => find.byKey(const ValueKey('ava_bubble_open'));
@@ -742,6 +783,185 @@ void main() {
       await tester.pumpAndSettle();
       expect(_balloonF, findsNothing);
       expect(_peekF, findsOneWidget);
+    });
+
+    testWidgets('кутилган маҳсулот хабари босилса — onActed (кутиш рўйхатидан ўчириш) бир марта; босилмаганида — йўқ '
+        '(эга 2026-12-14, #3)', (tester) async {
+      final forgotten = <String>[];
+      await _pumpApp(tester, messages: (_) async => [
+            _msg('w1', kind: AvaBubbleMessageKind.waitlist, onActed: () async => forgotten.add('w1')),
+            _msg('w2', kind: AvaBubbleMessageKind.waitlist, onActed: () async => forgotten.add('w2')),
+          ]);
+      await _until(tester, () => find.text('TXT w1').evaluate().isNotEmpty, max: _s(8));
+      expect(forgotten, isEmpty, reason: 'кўрсатишнинг ўзи ўчирмайди');
+      await tester.tap(_balloonF);
+      await tester.pump();
+      expect(forgotten, ['w1']);
+      expect(_acted.map((m) => m.id), ['w1']);
+      // w2 кўрсатилади, лекин босилмайди — ўчирилмайди (кейинги очилишда яна чиқиши мумкин).
+      await _until(tester, () => find.text('TXT w2').evaluate().isNotEmpty, max: _s(9));
+      await _until(tester, () => _balloonF.evaluate().isEmpty, max: _s(7));
+      expect(forgotten, ['w1']);
+    });
+
+    testWidgets('onActed хатоси — хабар амали барибир бажарилади', (tester) async {
+      await _pumpApp(tester, messages: (_) async => [
+            _msg('w', kind: AvaBubbleMessageKind.waitlist, onActed: () async => throw Exception('prefs offline')),
+          ]);
+      await _until(tester, () => find.text('TXT w').evaluate().isNotEmpty, max: _s(8));
+      await tester.tap(_balloonF);
+      await tester.pump();
+      expect(_acted.map((m) => m.id), ['w']);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('мўралаётганда хабарлар (эга 2026-12-14, #2)', () {
+    testWidgets(
+        'эрта айлантирилди: кутилаётган хабарлар ҳар 7 с да биттадан роботнинг ёнида (6 с); робот мўралаб қолади; '
+        'гапга тегилса — амал, робот чиқмайди', (tester) async {
+      final forgotten = <String>[];
+      await _pumpApp(tester, messages: (_) async => [
+            _msg('a'),
+            _msg('b', kind: AvaBubbleMessageKind.waitlist, onActed: () async => forgotten.add('b')),
+            _msg('c'),
+          ]);
+      await _advance(tester, _s(2));
+      final scrolledAt = await _scroll(tester);
+      expect(_peekF, findsOneWidget);
+      expect(_balloonF, findsNothing, reason: 'айлантирилганда гап йўқ');
+      // Биринчи хабар — айлантириш тўхтагандан 7 с дан кейин, мўралаётган роботнинг ёнида.
+      await _until(tester, () => find.text('TXT a').evaluate().isNotEmpty, max: _s(8));
+      expect(_at('balloon:a') - scrolledAt, inInclusiveRange(7000, 7600));
+      expect(_peekF, findsOneWidget, reason: 'робот мўралаб қолади');
+      expect(_open, findsNothing);
+      _expectBalloonBesidePeek(tester, right: true);
+      // 6 с кўринади, кейин йўқолади.
+      await _advance(tester, _s(5.8));
+      expect(find.text('TXT a'), findsOneWidget);
+      await _until(tester, () => _balloonF.evaluate().isEmpty, max: _s(1));
+      // Кейингиси — шу оҳангда (7 с); бир вақтда битта гап.
+      await _until(tester, () => find.text('TXT b').evaluate().isNotEmpty, max: _s(2));
+      expect(_at('balloon:b') - _at('balloon:a'), inInclusiveRange(6900, 7500));
+      expect(find.text('TXT a'), findsNothing);
+      expect(_peekF, findsOneWidget);
+      // Гапга тегилди — хабар амали; робот мўралаб қолади (сакраб чиқмайди, салом йўқ, варақа йўқ).
+      await tester.tap(_balloonF);
+      await tester.pump();
+      expect(_acted.map((m) => m.id), ['b']);
+      expect(forgotten, ['b']);
+      expect(_balloonF, findsNothing);
+      await _advance(tester, _s(1.5));
+      expect(_peekF, findsOneWidget);
+      expect(_count('out'), 0);
+      expect(_events.where((e) => e.startsWith('greeting:')), isEmpty);
+      expect(_opened, isEmpty);
+      // Учинчиси; навбат тугагач — гап ҳам, сакраш ҳам йўқ, робот мўралаб туради.
+      await _until(tester, () => find.text('TXT c').evaluate().isNotEmpty, max: _s(8));
+      await _advance(tester, _s(30));
+      expect(_events.where((e) => e.startsWith('balloon:')), ['balloon:a', 'balloon:b', 'balloon:c']);
+      expect(_count('hop'), 0);
+      expect(_peekF, findsOneWidget);
+      expect(_acted.map((m) => m.id), ['b']);
+    });
+
+    testWidgets('чап четда — гап роботнинг ўнг (ички) томонида, тўлиқ экранда', (tester) async {
+      SharedPreferences.setMockInitialValues({AvaBubbleController.kPrefSide: 'l', AvaBubbleController.kPrefDy: 0.5});
+      await _pumpApp(tester, messages: (_) async => [_msg('a')]);
+      await _scroll(tester);
+      expect(_peekF, findsOneWidget);
+      await _until(tester, () => find.text('TXT a').evaluate().isNotEmpty, max: _s(8));
+      expect(_peekF, findsOneWidget);
+      _expectBalloonBesidePeek(tester, right: false);
+    });
+
+    testWidgets('мўралаётган гап — айлантирилса ёпилади (навбатга қайтади), айлантириш тўхтагач 7 с дан кейин яна',
+        (tester) async {
+      await _pumpApp(tester, messages: (_) async => [_msg('a'), _msg('b')]);
+      await _scroll(tester);
+      await _until(tester, () => find.text('TXT a').evaluate().isNotEmpty, max: _s(8));
+      await _advance(tester, _s(2));
+      final scrolledAt = await _scroll(tester);
+      expect(_balloonF, findsNothing, reason: 'айлантириш пайтида гап йўқ');
+      expect(_peekF, findsOneWidget);
+      await _until(tester, () => _count('balloon:a') == 2, max: _s(8));
+      expect(_at('balloon:a', last: true) - scrolledAt, inInclusiveRange(7000, 7600));
+      expect(_events.where((e) => e.startsWith('balloon:')), ['balloon:a', 'balloon:a'], reason: 'узилгани — биринчи');
+      expect(_peekF, findsOneWidget);
+    });
+
+    testWidgets('гап кўриниб турганда мўралаётган роботга тегилса — сакраб чиқади ва салом; хабар йўқолмайди',
+        (tester) async {
+      await _pumpApp(tester, messages: (_) async => [_msg('a')]);
+      await _scroll(tester);
+      await _until(tester, () => find.text('TXT a').evaluate().isNotEmpty, max: _s(8));
+      await tester.tapAt(Offset(394, tester.getRect(_robot).center.dy));
+      await tester.pump();
+      expect(_events.last, 'out');
+      await _until(tester, () => find.text('ava_greet_home').evaluate().isNotEmpty, max: _s(1.5));
+      expect(find.text('TXT a'), findsNothing);
+      expect(_open, findsOneWidget);
+      // Салом тугагач, кейинги сакрашда — ўша хабар (ташқарида, одатдагидек).
+      await _until(tester, () => find.text('TXT a').evaluate().isNotEmpty, max: _s(10));
+      expect(_open, findsOneWidget);
+      expect(_events.where((e) => e.startsWith('balloon:') || e.startsWith('greeting:')),
+          ['balloon:a', 'greeting:ava_greet_home', 'balloon:a']);
+      expect(_acted, isEmpty);
+    });
+
+    testWidgets('хабарлар робот мўралагандан кейин келса — мўралаган ҳолда кўрсатилади', (tester) async {
+      final load = Completer<List<AvaBubbleMessage>>();
+      await _pumpApp(tester, messages: (_) => load.future);
+      await _until(tester, () => _count('peek') == 1, max: _s(23));
+      await tester.pumpAndSettle();
+      load.complete([_msg('late')]);
+      await tester.pump();
+      await _until(tester, () => find.text('TXT late').evaluate().isNotEmpty, max: _s(8));
+      expect(_peekF, findsOneWidget);
+      expect(_count('out'), 0);
+      _expectBalloonBesidePeek(tester, right: true);
+    });
+
+    testWidgets('фонда / яширин экранда мўралаётган гап тўхтайди; қайтгач 7 с дан кейин (робот мўралаб қолади)',
+        (tester) async {
+      addTearDown(() => tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed));
+      await _pumpApp(tester, messages: (_) async => [_msg('a')]);
+      await _scroll(tester);
+      await _until(tester, () => find.text('TXT a').evaluate().isNotEmpty, max: _s(8));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      expect(_balloonF, findsNothing);
+      _events.clear();
+      await _advance(tester, _s(30));
+      expect(_events.where((e) => e.startsWith('balloon:')), isEmpty, reason: 'фонда вақт ҳисоби йўқ');
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(_peekF, findsOneWidget);
+      await _advance(tester, _s(6.8));
+      expect(_balloonF, findsNothing);
+      await _until(tester, () => find.text('TXT a').evaluate().isNotEmpty, max: _s(0.5));
+      expect(_peekF, findsOneWidget);
+      // Яширин экран (масалан, видео) — гап ва робот йўқ; қайтилганда — мўралаган ҳолда, 7 с дан кейин.
+      await _push(tester, const AvaBubbleScope(hidden: true, child: Scaffold(body: Text('video'))));
+      expect(_bubble, findsNothing);
+      expect(_balloonF, findsNothing);
+      await _pop(tester);
+      expect(_peekF, findsOneWidget);
+      expect(_balloonF, findsNothing);
+      await _until(tester, () => find.text('TXT a').evaluate().isNotEmpty, max: _s(8));
+      expect(_peekF, findsOneWidget);
+    });
+
+    testWidgets('анимация камайтирилган — мўралаётган гап анимациясиз (дарҳол тўлиқ)', (tester) async {
+      await _pumpApp(tester, reduceMotion: true, messages: (_) async => [_msg('a')]);
+      await _scroll(tester);
+      expect(_peekF, findsOneWidget);
+      await _until(tester, () => find.text('TXT a').evaluate().isNotEmpty, max: _s(8));
+      final fade =
+          tester.widget<FadeTransition>(find.ancestor(of: _balloonF, matching: find.byType(FadeTransition)).first);
+      expect(fade.opacity.value, 1);
+      expect(_peekF, findsOneWidget);
+      expect(_count('hop'), 0);
     });
   });
 

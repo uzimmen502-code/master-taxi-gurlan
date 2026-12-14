@@ -9,8 +9,16 @@ const server = http.createServer(app);
 const wss = new WebSocket.Server({ server });
 app.use(express.json());
 
+// The connection string (with credentials) must come from the environment,
+// e.g. Railway service variables. Never hardcode credentials in source.
+const DATABASE_URL = process.env.DATABASE_URL;
+if (!DATABASE_URL) {
+  console.error('FATAL: DATABASE_URL environment variable is not set. Set it (e.g. in Railway service variables) and restart.');
+  process.exit(1);
+}
+
 const db = new Pool({
-  connectionString: process.env.DATABASE_URL || 'postgresql://postgres:mORgvAXSfEcAHFHeasglhTFnTIhWFJsN@postgres.railway.internal:5432/railway',
+  connectionString: DATABASE_URL,
   ssl: { rejectUnauthorized: false },
 });
 

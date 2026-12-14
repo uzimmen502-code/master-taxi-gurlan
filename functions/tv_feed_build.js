@@ -167,12 +167,30 @@ async function runTvFeedBuild(deps) {
 
   // 1. Имзо. Белги клиплардан ОЛДИН ўқилади: шу ондан кейинги клип ёзуви
   //    белгини яна оширади → кейинги юриш уни албатта қайта қуради.
-  const [dirtySnap, metaSnap] = await db.getAll(dirtyRef, metaRef);
+  const [firstDirtySnap, metaSnap] = await db.getAll(dirtyRef, metaRef);
+  let dirtySnap = firstDirtySnap;
+  let markerReads = 0;
+  // Белги ҳужжати йўқ бўлса — builder ўзи яратади (эга 2026-12-15): клиплар кам ўзгаради, триггер уни кунлаб
+  // яратмаслиги мумкин эди → ҳар юриш `no_marker` билан тўлиқ ўқирди (логда 12-14 19:13–20:38Z 18/18 юриш).
+  // Клиплар ЎҚИЛИШИДАН ОЛДИН яратилади: шундан кейинги ҳар клип ёзуви уни оширади → кейинги юриш қайта қуради.
+  if (!dirtySnap.exists) {
+    try {
+      await dirtyRef.create({seq: 0, at: admin.firestore.FieldValue.serverTimestamp()});
+    } catch (e) {
+      // ALREADY_EXISTS — триггер шу орада яратди (тўғри). Бошқа хато — кейинги юриш яна уринади.
+      if (!(e && (e.code === 6 || e.code === 'already-exists'))) {
+        log({action: 'buildTvFeedJson', result: 'error', errorCode: 'TV_FEED_MARKER_CREATE_FAILED',
+          message: String((e && e.message) || e).slice(0, 200)}, true);
+      }
+    }
+    dirtySnap = await dirtyRef.get();
+    markerReads = 1;
+  }
   const marker = markerToken(dirtySnap);
   const meta = metaSnap.exists ? (metaSnap.data() || {}) : null;
   const statsById = await tvClipStats.readTvClipStatsMap(db);
   const statsSig = tvFeed.feedStatsSignature(statsById);
-  let reads = 2 + Math.max(1, statsById.size);
+  let reads = 2 + markerReads + Math.max(1, statsById.size);
 
   const decision = tvFeed.decideFeedRun({
     meta, marker, statsSig, nowMs, fullEveryMs: deps.fullEveryMs, statsMinMs: deps.statsMinMs,

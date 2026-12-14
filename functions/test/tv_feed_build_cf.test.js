@@ -158,7 +158,9 @@ async function main() {
     assert.deepStrictEqual([res.districts, res.pools, res.pages, res.pagesWritten, r2.ops.list], [2, 6, 6, 6, 1]);
     const m = await meta();
     assert.strictEqual(m.v, tvFeed.FEED_META_VERSION);
-    assert.strictEqual(m.marker, null, 'белги ҳали йўқ');
+    // Эга 2026-12-15: белги ҳужжати йўқ эди — builder ўзи яратди (seq 0) ва метага ёзди.
+    assert.ok(typeof m.marker === 'string' && m.marker.startsWith('0|'), `builder белгини яратди: ${m.marker}`);
+    assert.strictEqual((await realDb.doc('server_config/tv_feed_dirty').get()).data().seq, 0);
     lastKeys = Object.keys(m.pages).sort();
     assert.deepStrictEqual(lastKeys, [...r2.store.keys()].sort(), 'meta калитлари (`/`, `.`) бутун қайтди');
     assert.ok(lastKeys.includes('feed/v1/g/news/p1.json'));
@@ -171,18 +173,18 @@ async function main() {
     assert.deepStrictEqual(r2.store.get('feed/v1/k/market/p1.json').clips, [], 'бўш ҳовуз — 1 бўш саҳифа (аввалгидек)');
   });
 
-  await check('B2 belgi hujjati hali yo‘q — klipler o‘qiladi (ishonmaymiz), lekin R2’ga 0 yozuv (xesh bir xil)', async () => {
+  await check('B2 builder yaratgan belgi bilan ikkinchi yurish — skip (tv_clips SO‘RALMAYDI, R2’ga 0 amal)', async () => {
     r2.reset();
     const {res, calls} = await run(r2, T0 + 5 * 60000);
-    assert.deepStrictEqual([res.result, res.reason, res.pagesWritten, res.pagesUnchanged], ['rebuilt', 'no_marker', 0, 6]);
-    assert.ok(calls.includes('tv_clips'));
+    assert.deepStrictEqual([res.result, res.reason], ['skipped_unchanged', 'unchanged']);
+    assert.ok(!calls.includes('tv_clips'));
     assert.deepStrictEqual([r2.ops.put.length, r2.ops.list, r2.ops.del.length], [0, 0, 0]);
   });
 
-  await check('B3 tegishli bo‘lmagan yozuv (pending klip, faqat playbackStats) — belgi yozilmaydi', async () => {
+  await check('B3 tegishli bo‘lmagan yozuv (pending klip, faqat playbackStats) — belgi oshmaydi', async () => {
     assert.strictEqual(await writeClip('p1', {title: 'x'}), 'irrelevant');
     assert.strictEqual(await writeClip('g1', {playbackStats: {views: 9}}), 'irrelevant');
-    assert.strictEqual((await realDb.doc('server_config/tv_feed_dirty').get()).exists, false);
+    assert.strictEqual((await realDb.doc('server_config/tv_feed_dirty').get()).data().seq, 0);
   });
 
   await check('B4 sarlavha tahriri → belgi; keyingi yurish faqat o‘sha klip bor sahifalarni yozadi', async () => {

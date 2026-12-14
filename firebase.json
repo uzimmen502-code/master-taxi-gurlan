@@ -141,9 +141,13 @@
         ".git",
         "firebase-debug.log",
         "firebase-debug.*.log",
+        "firestore-debug.log",
         "*.local",
         "service-account*.json",
-        ".env.backup*"
+        ".env.backup*",
+        "tools/backup",
+        "tools/backup/**",
+        "**/*.ndjson"
       ],
       "source": "functions"
     },

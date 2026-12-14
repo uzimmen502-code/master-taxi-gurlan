@@ -277,32 +277,38 @@ check('I6 буюртма қилиб бўладиган қолдиқ: қадам�
 
 const FARMER = Object.freeze({ stage: 'internal', groupIds: ['rice'], testerIds: [], feeBps: 1000, priceGraceMin: 30, prepHours: 24, version: 3 });
 const seller = (x = {}) => ({ type: 'farmer', farmName: 'Хўжалик', regionId: 'xorazm', districtId: 'gurlan', contract: true, contractUntil: '', ...x });
-check('I7 шартномали деҳқон таклифи — оддий харидорга ёпиқ бўлса (stage public эмас) кирмайди (илова isFarmerOffer кўзгуси)', () => {
-  // Регрессия (contract-parity-2): илова бундай таклифни яширади, сервер FARMER_DIRECT_CLOSED билан рад этади — индекс
-  // уни «энг арзон» қилмасин.
-  const day = '2026-12-14';
+check('I7 шартномали деҳқон таклифи — оддий харидорга ёпиқ бўлса (stage public эмас) кирмайди (буюртма йўли кўзгуси, жонли шартнома)', () => {
+  // Регрессия (contract-parity-2): сервер бундай таклифни FARMER_DIRECT_CLOSED билан рад этади — индекс уни «энг арзон»
+  // қилмасин. SRV-FARMER-1 (2026-12-14): шартнома ЖОНЛИ (`contracted` — sm_farmer_contracts → contractActive, буюртма
+  // йўли каби), таклифдаги smSeller нусхаси эмас: нусха ёзилган пайтда ҳисобланади ва signedAt келажакда бўлса эскиради.
+  const contracted = new Set(['p_farm', 'p_f1', 'p_f4']);
   const list = [
     offer('shop', { price: 16000 }),
-    offer('farm', { price: 12000, smPartnerKey: 'p_farm', smSeller: seller() }), // ёпиқ — йўқ
-    offer('farmToday', { price: 11900, smPartnerKey: 'p_f1', smSeller: seller({ contractUntil: day }) }), // бугунгача кучда — йўқ
-    offer('farmEnded', { price: 12100, smPartnerKey: 'p_f2', smSeller: seller({ contractUntil: '2026-12-13' }) }), // муддати ўтган — оддий — бор
-    offer('farmNoContract', { price: 12200, smPartnerKey: 'p_f3', smSeller: seller({ contract: false }) }), // шартномасиз — бор
-    offer('farmNoName', { price: 12300, smPartnerKey: 'p_f4', smSeller: seller({ farmName: ' ' }) }), // илова нусхани олмайди — бор
-    offer('farmNoKey', { price: 12400, smSeller: seller() }), // ҳамкорсиз — бор
-    offer('eggFarm', { smGroupId: 'egg', unit: 'piece', price: 900, smPartnerKey: 'p_farm', smSeller: seller() }), // деҳқон гуруҳи эмас — бор
+    offer('farm', { price: 12000, smPartnerKey: 'p_farm' }), // шартнома бугун кучда — ёпиқ — йўқ
+    offer('farmStale', { price: 11900, smPartnerKey: 'p_f1', smSeller: seller({ contract: false }) }), // нусха эски, шартнома кучда — йўқ
+    offer('farmEnded', { price: 12100, smPartnerKey: 'p_f2', smSeller: seller() }), // нусхада contract:true, жонли шартнома йўқ — бор
+    offer('farmNoName', { price: 12300, smPartnerKey: 'p_f4', smSeller: seller({ farmName: ' ' }) }), // сервер farmName'га қарамайди — йўқ
+    offer('farmNoKey', { price: 12400 }), // ҳамкорсиз — бор
+    offer('eggFarm', { smGroupId: 'egg', unit: 'piece', price: 900, smPartnerKey: 'p_farm' }), // деҳқон гуруҳи эмас — бор
   ];
-  const run = (farmer) => X.buildIndex({ offers: list, groupUnits: UNITS, cfg: CFG, farmer, day });
+  const run = (farmer, keys = contracted) => X.buildIndex({ offers: list, groupUnits: UNITS, cfg: CFG, farmer, contracted: keys });
   const closed = run(FARMER);
   assert.deepStrictEqual(closed.regions.xorazm, [
     { g: 'egg', v: '', u: 'piece', p: 900, n: 1, id: 'eggFarm' },
-    { g: 'rice', v: '', u: 'kg', p: 12100, n: 5, id: 'farmEnded' },
+    { g: 'rice', v: '', u: 'kg', p: 12100, n: 3, id: 'farmEnded' },
   ]);
-  assert.strictEqual(closed.stats.farmerClosed, 2);
-  assert.deepStrictEqual(run({ ...FARMER, stage: 'off' }).regions.xorazm[1], { g: 'rice', v: '', u: 'kg', p: 12100, n: 5, id: 'farmEnded' });
-  // public — ҳамма учун очиқ; созлама йўқ/бузуқ (null) — деҳқон режими йўқ, таклиф оддий (илова ва сервер ҳам шундай).
-  assert.deepStrictEqual(run({ ...FARMER, stage: 'public' }).regions.xorazm[1], { g: 'rice', v: '', u: 'kg', p: 11900, n: 7, id: 'farmToday' });
-  assert.deepStrictEqual(run(null).regions.xorazm[1], { g: 'rice', v: '', u: 'kg', p: 11900, n: 7, id: 'farmToday' });
+  assert.strictEqual(closed.stats.farmerClosed, 3);
+  // off — ҳеч кимга очиқ эмас (farmerDirectOpen false) — ҳам ёпиқ.
+  assert.deepStrictEqual(run({ ...FARMER, stage: 'off' }).regions.xorazm[1], { g: 'rice', v: '', u: 'kg', p: 12100, n: 3, id: 'farmEnded' });
+  // public — ҳамма учун очиқ; созлама йўқ/бузуқ (null) — деҳқон режими йўқ, таклиф оддий (сервер ҳам шундай).
+  const open = { g: 'rice', v: '', u: 'kg', p: 11900, n: 6, id: 'farmStale' };
+  assert.deepStrictEqual(run({ ...FARMER, stage: 'public' }).regions.xorazm[1], open);
+  assert.deepStrictEqual(run(null).regions.xorazm[1], open);
   assert.strictEqual(run(null).stats.farmerClosed, 0);
+  // Кучдаги шартнома йўқ — деҳқон гуруҳидаги ҳамкор таклифи ҳам оддий (эга 2026-12-07 «гуруч ҳам оддий маҳсулот»).
+  assert.strictEqual(run(FARMER, new Set()).stats.farmerClosed, 0);
+  assert.strictEqual(run(FARMER, undefined).stats.farmerClosed, 3);
+  assert.strictEqual(X.buildIndex({ offers: list, groupUnits: UNITS, cfg: CFG, farmer: FARMER }).stats.farmerClosed, 0);
 });
 
 check('I8 белгиси очиқ (held) таклиф — ячейкада белгисиз таклиф бўлмаса БАҲОЛАНМАЙДИ ва индексга кирмайди', () => {
@@ -334,6 +340,72 @@ check('I8 белгиси очиқ (held) таклиф — ячейкада бе�
   const plain = run([offer('x', { price: 10 })]);
   assert.deepStrictEqual(plain.regions.xorazm, [{ g: 'rice', v: '', u: 'kg', p: 10, n: 1, id: 'x' }]);
   assert.deepStrictEqual([...plain.judged], ['x']);
+});
+
+check('I9 белгили таклиф ёлғиз қолса — белги қўйилган кечадаги медианага солиштирилади: нархи тузатилса индексга қайтади', () => {
+  // Регрессия (SRV-HELD-1, 2026-12-14): аввал ячейкада фақат белгилилар бўлса ҳеч ким баҳоланмасди — нархи тузатилган
+  // таклиф ҳам индексга қайтмас, белгиси ёпилмасди (sm_price_flags'ни бошқа ҳеч ким ёзмайди).
+  const held = new Set(['typo', 'typo2', 'moved', 'noref']);
+  const ref = (x = {}) => ({ r: 'xorazm', g: 'rice', u: 'kg', mX2: 32000, ...x }); // медиана 16000
+  const heldRefs = new Map([['typo', ref()], ['typo2', ref()], ['moved', ref({ u: 'piece' })]]);
+  const run = (offers, cfg = CFG) => X.buildIndex({ offers, groupUnits: UNITS, cfg, held, heldRefs });
+  // Тузатилган нарх: 16200 ≥ 8000 — индексга киради, judged (runPriceIndex белгини 'normal' билан ёпади).
+  const fixed = run([offer('typo', { price: 16200 })]);
+  assert.deepStrictEqual(fixed.regions.xorazm, [{ g: 'rice', v: '', u: 'kg', p: 16200, n: 1, id: 'typo' }]);
+  assert.deepStrictEqual(fixed.groups.rice, [{ r: 'xorazm', v: '', u: 'kg', p: 16200, n: 1, id: 'typo' }]);
+  assert.deepStrictEqual([...fixed.judged], ['typo']);
+  assert.deepStrictEqual(fixed.flags, []);
+  assert.strictEqual(fixed.stats.held, 0);
+  // Айнан ярми (8000) — шубҳали эмас (O2 қоидаси); бир сўм арзон — ушланади, индексда йўқ, белги очиқ.
+  assert.deepStrictEqual([...run([offer('typo', { price: 8000 })]).judged], ['typo']);
+  const still = run([offer('typo', { price: 7999 })]);
+  assert.strictEqual(still.regions.xorazm, undefined);
+  assert.deepStrictEqual([...still.judged], []);
+  assert.deepStrictEqual(still.flags, []);
+  assert.strictEqual(still.stats.held, 1);
+  // Иккита белгили: тузатилгани киради, хатоси ушланади (бир-бирига солиштирилмайди).
+  const two = run([offer('typo', { price: 16200 }), offer('typo2', { price: 1100 })]);
+  assert.deepStrictEqual(two.regions.xorazm, [{ g: 'rice', v: '', u: 'kg', p: 16200, n: 1, id: 'typo' }]);
+  assert.deepStrictEqual([...two.judged], ['typo']);
+  assert.strictEqual(two.stats.held, 1);
+  // Асос бошқа ячейкадан (бирлик ўзгарган) ёки асос йўқ — солиштириб бўлмайди: аввалги қарор (ушланади).
+  const other = run([offer('moved', { price: 16200 }), offer('noref', { price: 16300 })]);
+  assert.strictEqual(other.regions.xorazm, undefined);
+  assert.deepStrictEqual([...other.judged], []);
+  assert.strictEqual(other.stats.held, 2);
+  // Чегара — жорий созламадан (30 %: 11200 дан арзон — шубҳали).
+  const cfg30 = X.configOf({ outlierPct: 30 });
+  assert.deepStrictEqual([...run([offer('typo', { price: 11200 })], cfg30).judged], ['typo']);
+  assert.strictEqual(run([offer('typo', { price: 11199 })], cfg30).stats.held, 1);
+  // Белгисиз қўшни бор ячейка — жорий медиана (асос ишлатилмайди): (1000, 16000) → 8500 → 1000 шубҳали.
+  const peer = run([offer('typo', { price: 1000 }), offer('b', { price: 16000 })]);
+  assert.deepStrictEqual(peer.flags.map((f) => [f.productId, f.medianX2]), [['typo', 17000]]);
+});
+
+check('PF1 PRODUCT_FIELDS: ҳисоб ўқийдиган ҳар майдон select() рўйхатида, ортиқчаси йўқ (SRV-TEST-1)', () => {
+  // runPriceIndex таклифларни `.select(...PRODUCT_FIELDS)` билан ўқийди: рўйхатда йўқ майдон production'да undefined
+  // бўлади (масалан qtyStep/smMinQty — буюртма қилиб бўладиган қолдиқ қоидаси жимгина бузилади), соф тестлар эса тўлиқ
+  // маълумот беради. Шу сабаб ҳисоб ўқиган майдонлар ёзиб олинади ва рўйхат билан солиштирилади.
+  const seen = new Set();
+  const spy = (o) => ({
+    id: o.id,
+    data: new Proxy(o.data, {
+      get(t, k, r) { if (typeof k === 'string') seen.add(k); return Reflect.get(t, k, r); },
+      has(t, k) { if (typeof k === 'string') seen.add(k); return Reflect.has(t, k); },
+    }),
+  });
+  const list = [
+    offer('a', { price: 16000, smBuyerPrice: 16500, qtyStep: 0.5, stock: 3, smVariety: { id: 'lazer' } }),
+    offer('b', { price: 80000, unit: 'pack', packQty: 5, packUnit: 'kg', smPartnerKey: 'p1', smMinQty: 2, stock: 4 }),
+    offer('c', { price: 12000, smPartnerKey: 'p_farm', stock: 9 }),
+    offer('d', { price: 1000, stock: 9 }),
+    offer('e', { price: 15000 }),
+  ].map(spy);
+  const out = X.buildIndex({ offers: list, groupUnits: UNITS, cfg: CFG, held: new Set(['zz']), farmer: FARMER, contracted: new Set(['p_farm']) });
+  assert.strictEqual(out.stats.farmerClosed, 1);
+  assert.strictEqual(out.stats.outliers, 1);
+  assert.deepStrictEqual([...seen].filter((k) => !X.PRODUCT_FIELDS.includes(k)), [], 'select() да йўқ майдон ўқиляпти');
+  assert.deepStrictEqual(X.PRODUCT_FIELDS.filter((k) => !seen.has(k)), [], 'ўқилмайдиган майдон select() да (ортиқча трафик, 37-банд)');
 });
 
 check('P1 id прототип калити бўлса ҳам ҳисоб йиқилмайди (constructor, hasOwnProperty); «__x__» — Firestore заҳираси, кирмайди', () => {
@@ -370,7 +442,7 @@ check('P1 id прототип калити бўлса ҳам ҳисоб йиқи
 check('K1 ҳисоб қоидаси калити: версия + outlierPct (тарих фақат шу калит тенг бўлса солиштирилади)', () => {
   assert.strictEqual(X.ruleKeyOf(CFG), `${X.INDEX_RULES}:50`);
   assert.strictEqual(X.ruleKeyOf(X.configOf({ outlierPct: 30 })), `${X.INDEX_RULES}:30`);
-  assert.ok(Number.isInteger(X.INDEX_RULES) && X.INDEX_RULES >= 2);
+  assert.ok(Number.isInteger(X.INDEX_RULES) && X.INDEX_RULES >= 3); // 3 — SRV-HELD-1, SRV-FARMER-1 (2026-12-14)
   assert.strictEqual(X.APP_CATALOG_LIMIT, 2000);
 });
 

@@ -17,6 +17,7 @@ if (!/^demo-/.test(process.env.GCLOUD_PROJECT)) throw new Error('demo-* loyiha k
 const fns = require('../index');
 const admin = require('firebase-admin');
 const X = require('../sm_price_index');
+const sm = require('../supermarket');
 
 const db = admin.firestore();
 const results = [];
@@ -273,23 +274,41 @@ async function main() {
     assert.deepStrictEqual((await get('sm_price_index/xorazm')).rows, [{ g: 'rice', v: '', u: 'kg', p: 5000, n: 4, id: 'a', p1: 5000 }]);
   });
 
-  await check('F14 деҳқон созламаси ўқилади: stage internal — шартномали таклиф йўқ; public — бор; бузуқ созлама — оддий таклиф', async () => {
-    const seller = { type: 'farmer', farmName: 'Хўжалик', regionId: 'xorazm', districtId: 'gurlan', contract: true, contractUntil: '' };
-    await fresh({ shop: { price: 16000 }, farm: { price: 12000, smPartnerKey: 'p_farm', smSeller: seller } });
+  await check('F14 деҳқон: шартнома жонли ўқилади (sm_farmer_contracts → contractActive): internal — кучдаги шартномали таклиф йўқ; public — бор; бузуқ созлама — оддий; signedAt келажакда — шу кундан ёпиқ', async () => {
+    // SRV-FARMER-1 (2026-12-14): аввал таклифдаги smSeller нусхаси ишлатиларди — у ёзилган пайтда ҳисобланади, signedAt
+    // келажакда бўлса contract:false бўлиб қолади, сервер эса шу кундан FARMER_DIRECT_CLOSED билан рад этади.
+    const sellerId = 'farmer_uid_1';
+    const key = sm.partnerKeyOf(sellerId);
+    const stale = { type: 'farmer', farmName: 'Хўжалик', regionId: 'xorazm', districtId: 'gurlan', contract: false, contractUntil: '' };
+    await fresh({ shop: { price: 16000 }, farm: { price: 12000, smPartnerKey: key, smSeller: stale } });
+    await db.doc(`sm_farmer_contracts/${sellerId}`).set({ status: 'active', signedAt: D2, validUntil: '', farmName: 'Хўжалик', partnerKey: key });
+    await db.doc('sm_farmer_contracts/other_uid').set({ status: 'active', signedAt: D1, validUntil: '' }); // бошқа сотувчи — таъсирсиз
     const fs = { stage: 'internal', testerIds: [], groupIds: ['rice'], feeBps: 1000, priceGraceMin: 30, prepHours: 24, version: 2 };
     await db.doc('settings/sm_farmer_direct').set(fs);
-    const out = await X.runPriceIndex(db, admin, { nowMs: at(D1), log });
-    assert.strictEqual(out.farmerClosed, 1);
-    assert.deepStrictEqual((await get('sm_price_index/xorazm')).rows, [{ g: 'rice', v: '', u: 'kg', p: 16000, n: 1, id: 'shop' }]);
-    await db.doc('settings/sm_farmer_direct').set({ ...fs, stage: 'public' });
-    await X.runPriceIndex(db, admin, { nowMs: at(D1), log });
+    // D1: шартнома ҳали кучда эмас (signedAt D2) — сервер оддий таклиф деб сотади: индексда, энг арзон.
+    let out = await X.runPriceIndex(db, admin, { nowMs: at(D1), log });
+    assert.strictEqual(out.farmerClosed, 0);
     assert.deepStrictEqual((await get('sm_price_index/xorazm')).rows, [{ g: 'rice', v: '', u: 'kg', p: 12000, n: 2, id: 'farm' }]);
+    // D2: шартнома кучга кирди (нусха эса эски — contract:false) — оддий харидорга ёпиқ: индексда йўқ.
+    out = await X.runPriceIndex(db, admin, { nowMs: at(D2), log });
+    assert.strictEqual(out.farmerClosed, 1);
+    assert.deepStrictEqual((await get('sm_price_index/xorazm')).rows, [{ g: 'rice', v: '', u: 'kg', p: 16000, n: 1, id: 'shop', p1: 12000 }]);
+    // public — ҳамма учун очиқ.
+    await db.doc('settings/sm_farmer_direct').set({ ...fs, stage: 'public' });
+    out = await X.runPriceIndex(db, admin, { nowMs: at(D2), log });
+    assert.strictEqual(out.farmerClosed, 0);
+    assert.strictEqual((await get('sm_price_index/xorazm')).rows[0].id, 'farm');
+    // Бузуқ созлама — деҳқон режими йўқ (сервер ҳам оддий деб сотади).
     await db.doc('settings/sm_farmer_direct').set({ ...fs, stage: 'bogus' });
-    const bad = await X.runPriceIndex(db, admin, { nowMs: at(D1), log });
-    assert.strictEqual(bad.farmerClosed, 0);
+    out = await X.runPriceIndex(db, admin, { nowMs: at(D2), log });
+    assert.strictEqual(out.farmerClosed, 0);
+    // Шартнома тўхтатилган — оддий таклиф (эга 2026-12-07 «гуруч ҳам оддий маҳсулот»).
+    await db.doc('settings/sm_farmer_direct').set(fs);
+    await db.doc(`sm_farmer_contracts/${sellerId}`).update({ status: 'suspended' });
+    out = await X.runPriceIndex(db, admin, { nowMs: at(D2), log });
+    assert.strictEqual(out.farmerClosed, 0);
     assert.strictEqual((await get('sm_price_index/xorazm')).rows[0].id, 'farm');
   });
-
   await check('F15 каталог иловадаги 2000 чегарасидан ошса — огоҳлантириш логи (илова кўрмайдиган гуруҳлар бўлиши мумкин)', async () => {
     await fresh({ live: { price: 16000 } });
     const many = async (from, to) => {
@@ -310,6 +329,36 @@ async function main() {
     const w = logs.filter((l) => l.errorCode === 'SM_PRICE_INDEX_CATALOG_OVER_APP_LIMIT');
     assert.deepStrictEqual(w.map((l) => [l.docs, l.limit]), [[X.APP_CATALOG_LIMIT + 1, X.APP_CATALOG_LIMIT]]);
     assert.deepStrictEqual((await get('sm_price_index/xorazm')).rows, [{ g: 'rice', v: '', u: 'kg', p: 16000, n: 1, id: 'live' }]);
+  });
+
+  await check('F16 ёлғиз қолган белгили таклиф нархи тузатилса — белги қўйилган кундаги медианага солиштирилади: индексга қайтади, белги ёпилади (normal)', async () => {
+    // Регрессия (SRV-HELD-1, 2026-12-14): f2297120 да бундай таклиф ҳар кеча ушланарди — вилоятда қатор йўқ, белги абадий
+    // очиқ (sm_price_flags'ни бошқа ҳеч ким ёзмайди). Хато нарх ўзгармаса — F10 (ушланади).
+    await fresh({ t_typo: { price: 1000 }, t_b: { price: 16000 }, t_c: { price: 16500 } });
+    await X.runPriceIndex(db, admin, { nowMs: at(D1), log });
+    const f1 = await get('sm_price_flags/t_typo');
+    assert.deepStrictEqual([f1.active, f1.medianX2, f1.unit, f1.groupId, f1.regionId], [true, 32000, 'kg', 'rice', 'xorazm']);
+    await Promise.all(['t_b', 't_c'].map((id) => db.doc(`platform_products/${id}`).update({ smStatus: 'out_of_stock' })));
+    await db.doc('platform_products/t_typo').update({ price: 16200 });
+    const out2 = await X.runPriceIndex(db, admin, { nowMs: at(D2), log });
+    assert.deepStrictEqual([out2.held, out2.outliers, out2.cleared], [0, 0, 1]);
+    const f = await get('sm_price_flags/t_typo');
+    assert.deepStrictEqual([f.active, f.clearedDay, f.clearReason, f.firstDay], [false, D2, 'normal', D1]);
+    assert.deepStrictEqual((await get('sm_price_index/xorazm')).rows, [{ g: 'rice', v: '', u: 'kg', p: 16200, n: 1, id: 't_typo', p1: 16000 }]);
+    assert.deepStrictEqual((await get('sm_price_index_groups/rice')).rows, [{ r: 'xorazm', v: '', u: 'kg', p: 16200, n: 1, id: 't_typo' }]);
+  });
+
+  await check('F17 буюртма қилиб бўладиган қолдиқ — ҳақиқий select() орқали: qtyStep ва smMinQty ўқилади (SRV-TEST-1)', async () => {
+    // Соф I6 тўлиқ маълумот билан ишлайди; бу тест PRODUCT_FIELDS орқали ўқишни текширади (майдон рўйхатдан тушса — йиқилади).
+    await fresh({
+      half: { price: 12000, stock: 0.5, qtyStep: 1 }, // 0.5 < 1 — йўқ
+      minq: { price: 11000, stock: 3, smMinQty: 5 }, // ҳамкор (OFFER smPartnerKey): минимум 5 > 3 — йўқ
+      fine: { price: 13500, stock: 0.5, qtyStep: 0.5 }, // қадам 0.5 — бор, энг арзон
+      plain: { price: 14000 },
+    });
+    const out = await X.runPriceIndex(db, admin, { nowMs: at(D1), log });
+    assert.strictEqual(out.sellable, 2);
+    assert.deepStrictEqual((await get('sm_price_index/xorazm')).rows, [{ g: 'rice', v: '', u: 'kg', p: 13500, n: 2, id: 'fine' }]);
   });
 
   const ok = results.filter(Boolean).length;

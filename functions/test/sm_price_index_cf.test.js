@@ -525,14 +525,21 @@ async function main() {
     // Регрессия (SRV-HELD-5, 2026-12-14): 89975e9c да индекс пачкаси (бугунги кунлик нусха — эртанги p1 манбаи) белгилар
     // пачкасидан ОЛДИН эди. Белгилар пачкаси узилса: кунлик нусха [b 16000] сақланган, хато нарх x=1000 эса белгисиз.
     // Эртасига b, c сотувдан чиқса x ёлғиз, белгисиз — қатор {x 1000, p1 16000}: «▼93 %», модерацияда эса белги йўқ.
-    // Тузатиш усулига боғлиқ эмас: ҳар бир пачка навбати билан узилади (пачка қолмагунча).
-    for (let n = 1; ; n += 1) {
+    // Тузатиш усулига боғлиқ эмас: пачкалар сони тўлиқ ишдан олинади ва ҳар бир пачка навбати билан узилади. Иш рад
+    // этилиши шарт — сақлаш хатоси ютилмасин (review R7-SRV-2: аввал иш рад этилмаса текширув тўхтарди, белгилар
+    // хатосини ютиб индексни ёзадиган регрессия ўтиб кетарди).
+    const scenario = async () => {
       await fresh({ b: { price: 16000 }, c: { price: 16500 } });
       await X.runPriceIndex(db, admin, { nowMs: at(D1), log });
       await db.doc('platform_products/x').set(OFFER({ price: 1000 }));
-      const cut = await X.runPriceIndex(failCommit(n), admin, { nowMs: at(D2), log }).then(() => null, (e) => e);
-      if (!cut) break;
-      assert.match(String(cut.message), /INJECTED_BATCH_FAIL/);
+    };
+    await scenario();
+    const all = [];
+    await X.runPriceIndex(failCommit(-1, all), admin, { nowMs: at(D2), log });
+    assert.ok(all.length >= 1, JSON.stringify(all));
+    for (let n = 1; n <= all.length; n += 1) {
+      await scenario();
+      await assert.rejects(X.runPriceIndex(failCommit(n), admin, { nowMs: at(D2), log }), /INJECTED_BATCH_FAIL/, `${n}-пачка`);
       await Promise.all(['b', 'c'].map((id) => db.doc(`platform_products/${id}`).update({ smStatus: 'out_of_stock' })));
       await X.runPriceIndex(db, admin, { nowMs: at(D3), log });
       const rows = (await get('sm_price_index/xorazm')).rows;

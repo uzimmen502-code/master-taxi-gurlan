@@ -81,6 +81,43 @@ class LocationService {
     }
   }
 
+  /// «Охирги маълум нуқта»нинг энг катта ёши — фақат КЎРСАТИШ учун (тезлик аудити 2-тўлқин, эга
+  /// 2026-12-15; қиймат PROPOSED — эга ўзгартириши мумкин). Нарх ва чақирув барибир [getFreshCoords] билан.
+  static const recentLastKnownMaxAge = Duration(minutes: 2);
+
+  /// [timestamp] [now] га нисбатан [maxAge] дан янги (келажакдаги вақт ҳам — соат фарқи — янги ҳисобланади).
+  static bool isRecentFix(
+    DateTime? timestamp, {
+    required DateTime now,
+    Duration maxAge = recentLastKnownMaxAge,
+  }) {
+    if (timestamp == null) return false;
+    return now.difference(timestamp) <= maxAge;
+  }
+
+  /// Яқинда олинган охирги нуқта ([maxAge] ичида) — дарров кўрсатиш учун; рухсат СЎРАМАЙДИ (рухсат
+  /// йўқ, GPS ўчиқ, нуқта эски ёки хато — `null`). Аниқлаш фонда [getFreshCoords] билан давом этади.
+  Future<LocationCoords?> getRecentLastKnown({
+    Duration maxAge = recentLastKnownMaxAge,
+  }) async {
+    try {
+      final perm = await Geolocator.checkPermission();
+      if (perm != LocationPermission.always &&
+          perm != LocationPermission.whileInUse) {
+        return null;
+      }
+      if (!await Geolocator.isLocationServiceEnabled()) return null;
+      final last = await Geolocator.getLastKnownPosition();
+      if (last == null || !_isValidPosition(last)) return null;
+      if (!isRecentFix(last.timestamp, now: DateTime.now(), maxAge: maxAge)) {
+        return null;
+      }
+      return _fromPosition(last, fromLastKnown: true);
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Mahalliy taksi: faqat yangi GPS (cache/lastKnown ishlatilmaydi).
   Future<LocationCoords> getFreshCoords({
     Duration mediumTimeout = const Duration(seconds: 5),

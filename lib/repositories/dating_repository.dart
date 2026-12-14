@@ -144,14 +144,39 @@ class DatingRepository {
         .map((s) => s.docs.map(DatingMatch.fromDoc).toList(growable: false));
   }
 
-  Stream<List<DatingMessage>> watchMessages(String matchId) {
+  /// Чат саҳифаси (тезлик аудити 2-тўлқин, эга 2026-12-15): жонли ойна — энг янги [datingChatPageSize] та,
+  /// эскилари «Олдинги хабарлар» билан ([fetchOlderMessages]). Аввал 500 та энг ЭСКИ хабар тингланарди
+  /// (500 дан ошса янгилари кўринмасди) ва экран ҳар юборишда listener'ни 2 марта қайта очарди.
+  static const datingChatPageSize = 50;
+
+  /// Энг янги [limit] та хабар — ЯНГИДАН ЭСКИГА тартибда (хабарлар ўзгармайди/ўчмайди — rules).
+  Stream<List<DatingMessage>> watchLatestMessages(
+    String matchId, {
+    int limit = datingChatPageSize,
+  }) {
     return _matches
         .doc(matchId)
         .collection('messages')
-        .orderBy('createdAt', descending: false)
-        .limit(500)
+        .orderBy('createdAt', descending: true)
+        .limit(limit)
         .snapshots()
         .map((s) => s.docs.map(DatingMessage.fromDoc).toList(growable: false));
+  }
+
+  /// [before] дан эскироқ [limit] та хабар (бир марталик ўқиш) — ЯНГИДАН ЭСКИГА тартибда.
+  Future<List<DatingMessage>> fetchOlderMessages(
+    String matchId, {
+    required DateTime before,
+    int limit = datingChatPageSize,
+  }) async {
+    final s = await _matches
+        .doc(matchId)
+        .collection('messages')
+        .orderBy('createdAt', descending: true)
+        .startAfter([Timestamp.fromDate(before)])
+        .limit(limit)
+        .get();
+    return s.docs.map(DatingMessage.fromDoc).toList(growable: false);
   }
 
   Future<void> sendMessage({

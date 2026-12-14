@@ -11,9 +11,13 @@ class IntercitySettlementWatcher extends StatefulWidget {
   const IntercitySettlementWatcher({
     super.key,
     required this.bookingId,
+    this.watchBooking,
   });
 
   final String bookingId;
+
+  /// Тест учун: брон ҳужжати оқими (`null` — ҳужжат йўқ). Бўлмаса — `intercity_bookings/{id}`.
+  final Stream<Map<String, dynamic>?> Function(String bookingId)? watchBooking;
 
   @override
   State<IntercitySettlementWatcher> createState() =>
@@ -23,19 +27,43 @@ class IntercitySettlementWatcher extends StatefulWidget {
 class _IntercitySettlementWatcherState extends State<IntercitySettlementWatcher> {
   String? _handledSettlementId;
 
+  /// Оқим state'да (тезлик аудити 2-тўлқин, эга 2026-12-15): аввал build() ичида яратиларди — ота экран
+  /// (йўловчилар панели) ҳар янгиланганда listener узилиб қайта уланарди. Фақат [bookingId] ўзгарса янгиланади.
+  Stream<Map<String, dynamic>?>? _booking;
+
+  Stream<Map<String, dynamic>?>? _watch(String bookingId) {
+    if (bookingId.isEmpty) return null;
+    final custom = widget.watchBooking;
+    if (custom != null) return custom(bookingId);
+    return FirebaseFirestore.instance
+        .collection('intercity_bookings')
+        .doc(bookingId)
+        .snapshots()
+        .map((s) => s.exists ? (s.data() ?? <String, dynamic>{}) : null);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _booking = _watch(widget.bookingId);
+  }
+
+  @override
+  void didUpdateWidget(covariant IntercitySettlementWatcher oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.bookingId != widget.bookingId) _booking = _watch(widget.bookingId);
+  }
+
   @override
   Widget build(BuildContext context) {
-    if (widget.bookingId.isEmpty) return const SizedBox.shrink();
-    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-      stream: FirebaseFirestore.instance
-          .collection('intercity_bookings')
-          .doc(widget.bookingId)
-          .snapshots(),
+    final booking = _booking;
+    if (booking == null) return const SizedBox.shrink();
+    return StreamBuilder<Map<String, dynamic>?>(
+      stream: booking,
       builder: (context, snap) {
-        if (!snap.hasData || !snap.data!.exists) {
-          return const SizedBox.shrink();
-        }
-        final data = snap.data!.data() ?? {};
+        // Ҳужжат йўқ (`null`) ёки ҳали келмаган.
+        final data = snap.data;
+        if (data == null) return const SizedBox.shrink();
         final settlementId = (data['settlementId'] ?? '').toString();
         final settlementState = (data['settlementState'] ?? '').toString();
         final settlementAmount =

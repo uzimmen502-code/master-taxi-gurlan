@@ -53,6 +53,14 @@ class _MarshrutAcceptedScreenState extends State<MarshrutAcceptedScreen> {
   bool _tripEndHandled = false;
   bool _rerouteInProgress = false;
 
+  /// Оқимлар state'да (тезлик аудити 2-тўлқин, эга 2026-12-15): аввал build() ичида яратиларди ва ҳар
+  /// сониялик setState'да 2 та listener (safar + jadval) узилиб қайта уланарди.
+  late final Stream<ActiveTrip> _tripStream;
+  Stream<Schedule?>? _scheduleStream;
+
+  /// Ҳар сониялик тиқ — фақат вақт матнлари қайта чизилади, бутун экран эмас.
+  final ValueNotifier<int> _tick = ValueNotifier<int>(0);
+
   @override
   void initState() {
     super.initState();
@@ -60,6 +68,11 @@ class _MarshrutAcceptedScreenState extends State<MarshrutAcceptedScreen> {
     _userLng = widget.trip.userLng;
     _driverLat = widget.trip.driverLat;
     _driverLng = widget.trip.driverLng;
+    _tripStream = context.read<RidesRepository>().watch(widget.trip.id);
+    final scheduleId = widget.trip.scheduleId;
+    if (scheduleId.isNotEmpty) {
+      _scheduleStream = context.read<SchedulesRepository>().watchById(scheduleId);
+    }
     _recalcArrival();
     _tickTimer = Timer.periodic(const Duration(seconds: 1), (_) => _onTick());
   }
@@ -67,6 +80,7 @@ class _MarshrutAcceptedScreenState extends State<MarshrutAcceptedScreen> {
   @override
   void dispose() {
     _tickTimer?.cancel();
+    _tick.dispose();
     super.dispose();
   }
 
@@ -81,7 +95,7 @@ class _MarshrutAcceptedScreenState extends State<MarshrutAcceptedScreen> {
       final left = _arrivalAt!.difference(DateTime.now()).inSeconds;
       _secondsLeft = left.clamp(0, 86400);
     }
-    setState(() {});
+    _tick.value++;
   }
 
   Future<void> _refreshPassengerGps() async {
@@ -172,11 +186,15 @@ class _MarshrutAcceptedScreenState extends State<MarshrutAcceptedScreen> {
         .replaceAll('{sec}', '$sec');
   }
 
+  String _distanceText(BuildContext context) => _distanceKmBuffered != null
+      ? context
+          .tr('marshrut_distance_buffered')
+          .replaceAll('{km}', _distanceKmBuffered!.toStringAsFixed(1))
+      : context.tr('marshrut_distance_unknown');
+
   @override
   Widget build(BuildContext context) {
-    final schedules = context.read<SchedulesRepository>();
-    final rides = context.read<RidesRepository>();
-    final scheduleId = widget.trip.scheduleId;
+    final scheduleStream = _scheduleStream;
 
     return Scaffold(
       backgroundColor: AppColors.scaffold,
@@ -187,7 +205,7 @@ class _MarshrutAcceptedScreenState extends State<MarshrutAcceptedScreen> {
         automaticallyImplyLeading: false,
       ),
       body: StreamBuilder<ActiveTrip>(
-        stream: rides.watch(widget.trip.id),
+        stream: _tripStream,
         initialData: widget.trip,
         builder: (context, tripSnap) {
           final trip = tripSnap.data ?? widget.trip;
@@ -221,11 +239,11 @@ class _MarshrutAcceptedScreenState extends State<MarshrutAcceptedScreen> {
             _applyDriverCoords(trip.driverLat, trip.driverLng);
           }
 
-          if (scheduleId.isEmpty) {
+          if (scheduleStream == null) {
             return _body(context, trip, null);
           }
           return StreamBuilder<Schedule?>(
-            stream: schedules.watchById(scheduleId),
+            stream: scheduleStream,
             builder: (context, schedSnap) {
               final sched = schedSnap.data;
               if (sched?.lat != null && sched?.lng != null) {
@@ -241,11 +259,6 @@ class _MarshrutAcceptedScreenState extends State<MarshrutAcceptedScreen> {
 
   Widget _body(BuildContext context, ActiveTrip trip, Schedule? schedule) {
     final routeStops = _routeStops(schedule, trip);
-    final distanceStr = _distanceKmBuffered != null
-        ? context
-            .tr('marshrut_distance_buffered')
-            .replaceAll('{km}', _distanceKmBuffered!.toStringAsFixed(1))
-        : context.tr('marshrut_distance_unknown');
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(20),
@@ -343,11 +356,14 @@ class _MarshrutAcceptedScreenState extends State<MarshrutAcceptedScreen> {
                     ],
                   ),
                   const SizedBox(height: 12),
-                  Text(
-                    '$distanceStr · ${_formatCountdown(context)}',
-                    style: TextStyle(
-                      fontSize: AppText.bodySmall,
-                      color: Colors.grey.shade700,
+                  ValueListenableBuilder<int>(
+                    valueListenable: _tick,
+                    builder: (context, _, __) => Text(
+                      '${_distanceText(context)} · ${_formatCountdown(context)}',
+                      style: TextStyle(
+                        fontSize: AppText.bodySmall,
+                        color: Colors.grey.shade700,
+                      ),
                     ),
                   ),
                 ],
@@ -374,14 +390,18 @@ class _MarshrutAcceptedScreenState extends State<MarshrutAcceptedScreen> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                Text(
-                  _formatCountdown(context),
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 36,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.primaryText,
-                    height: 1.15,
+                ValueListenableBuilder<int>(
+                  valueListenable: _tick,
+                  builder: (context, _, __) => Text(
+                    _formatCountdown(context),
+                    key: const ValueKey('marshrut_eta_countdown'),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 36,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.primaryText,
+                      height: 1.15,
+                    ),
                   ),
                 ),
               ],

@@ -43,11 +43,15 @@ class AssistantService {
         .map((d) => d.exists ? AssistantConversation.fromDoc(d) : null);
   }
 
-  /// Битта суҳбат хабарлари — фақат сервер ёзади (`firestore.rules`).
+  /// Чат бети (тезлик аудити 2-тўлқин, эга 2026-12-15): эски суҳбат очилганда энг янги 50 та; «Олдинги
+  /// хабарлар» ойнани шунча кенгайтиради (аввал ҳар очилишда 400 та ўқиларди).
+  static const messagesPageSize = 50;
+
+  /// Битта суҳбат хабарлари — фақат сервер ёзади (`firestore.rules`). Энг янги [limit] та, эскидан янгига.
   Stream<List<AssistantMessage>> watchMessages(
     String uid,
     String conversationId, {
-    int limit = 400,
+    int limit = messagesPageSize,
   }) {
     return _user(uid)
         .collection('assistant_conversations')

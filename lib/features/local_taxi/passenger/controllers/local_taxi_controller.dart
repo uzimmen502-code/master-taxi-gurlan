@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -16,9 +17,51 @@ import '../../../../services/location_service.dart';
 class LocalTaxiController extends ChangeNotifier {
   LocalTaxiController({
     required LocationService locationService,
-  }) : _locationService = locationService;
+    DateTime Function()? clock,
+  })  : _locationService = locationService,
+        _clock = clock ?? DateTime.now;
 
   final LocationService _locationService;
+  final DateTime Function() _clock;
+
+  // ─── Бир оқимда бир GPS (тезлик аудити 2-тўлқин, эга 2026-12-15) ─────
+  //
+  // Аввал экран очилганда янги GPS кутиларди (17 с гача), «Ҳайдовчи қидириш» эса GPS'ни ЯНА кутарди.
+  // Энди: очилишда аввал яқиндаги охирги нуқта кўрсатилади (фақат кўриниш), янги GPS фонда; қидирув шу
+  // янги нуқтани қайта ишлатади ёки ҳали келаётганини кутади. Чақирув учун ЯНГИ GPS талаби (2026-07
+  // сиёсати) сақланади — охирги маълум нуқта ҳеч қачон pickup бўлмайди.
+
+  /// Шу оқимда олинган янги GPS қанча вақт қидирув учун яроқли (PROPOSED — эга ўзгартириши мумкин).
+  static const freshFixReuseWindow = Duration(minutes: 2);
+
+  LocationCoords? _freshFix;
+  DateTime? _freshFixAt;
+  Future<LocationCoords>? _freshInFlight;
+
+  /// Янги GPS — бир вақтда фақат БИТТА сўров; натижа [freshFixReuseWindow] ичида қайта ишлатилади.
+  /// [force] — фойдаланувчи GPS тугмасини ўзи босди: янги ўлчов.
+  Future<LocationCoords> freshCoordsForFlow({bool force = false}) {
+    final inFlight = _freshInFlight;
+    if (inFlight != null) return inFlight;
+    final fix = _freshFix;
+    final at = _freshFixAt;
+    if (!force &&
+        fix != null &&
+        at != null &&
+        _clock().difference(at) <= freshFixReuseWindow) {
+      return Future.value(fix);
+    }
+    final request = _locationService.getFreshCoords().then((c) {
+      _freshFix = c;
+      _freshFixAt = _clock();
+      return c;
+    });
+    _freshInFlight = request;
+    request.whenComplete(() {
+      if (identical(_freshInFlight, request)) _freshInFlight = null;
+    }).ignore();
+    return request;
+  }
 
   static const _savedPlacesKey = 'saved_places';
   static const _maxSavedPlaces = 6;
@@ -38,11 +81,20 @@ class LocalTaxiController extends ChangeNotifier {
   // ─── GPS ───────────────────────────────────────────────────────────
 
   /// Joriy GPS manzilni matn + koordinata qaytaradi.
-  Future<String?> getCurrentAddress() async {
+  ///
+  /// [onPreview] берилса (экран очилиши): янги GPS кутилаётганда яқиндаги охирги нуқта манзили дарров
+  /// шу орқали берилади — ФАҚАТ кўрсатиш учун, [pickupLat]/[pickupLng] ўзгармайди. [forceFresh] — GPS
+  /// тугмаси: аввалги ўлчов қайта ишлатилмайди.
+  Future<String?> getCurrentAddress({
+    bool forceFresh = false,
+    void Function(String address)? onPreview,
+  }) async {
     isGpsLoading = true;
     notifyListeners();
     try {
-      final coords = await _locationService.getFreshCoords();
+      final fresh = freshCoordsForFlow(force: forceFresh);
+      if (onPreview != null) unawaited(_previewLastKnown(fresh, onPreview));
+      final coords = await fresh;
       pickupLat = coords.lat;
       pickupLng = coords.lng;
       final addr = await _locationService.addressFromCoords(
@@ -68,6 +120,24 @@ class LocalTaxiController extends ChangeNotifier {
       isGpsLoading = false;
       notifyListeners();
     }
+  }
+
+  /// Яқиндаги охирги нуқта манзили — янги GPS ҳали келмаган бўлсагина [onPreview] га.
+  Future<void> _previewLastKnown(
+    Future<LocationCoords> fresh,
+    void Function(String address) onPreview,
+  ) async {
+    var freshDone = false;
+    fresh.then((_) => freshDone = true, onError: (Object _) => freshDone = true).ignore();
+    final last = await _locationService.getRecentLastKnown();
+    if (last == null || freshDone) return;
+    final addr = await _locationService.addressFromCoords(
+      last.lat,
+      last.lng,
+      fallbackToCoords: true,
+    );
+    if (freshDone) return;
+    onPreview(addr ?? '${last.lat.toStringAsFixed(4)}, ${last.lng.toStringAsFixed(4)}');
   }
 
   void setPickupCoords({required double lat, required double lng}) {

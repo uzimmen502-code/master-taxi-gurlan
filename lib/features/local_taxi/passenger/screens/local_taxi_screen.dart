@@ -82,7 +82,7 @@ class _LocalTaxiViewState extends State<_LocalTaxiView> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _onGpsTap();
+      _onGpsTap(auto: true);
       _tryResumeActiveTrip();
       if (widget.startDriverOnOpen) _onDriverTap();
     });
@@ -133,10 +133,26 @@ class _LocalTaxiViewState extends State<_LocalTaxiView> {
 
   // ─── Manzil maydonlari (MFY autocomplete yo'q — GPS / xarita) ─────
 
-  Future<void> _onGpsTap() async {
+  /// [auto] — экран очилганда (тезлик аудити 2-тўлқин, эга 2026-12-15): янги GPS кутилаётганда яқиндаги
+  /// охирги нуқта манзили дарров кўрсатилади (фақат матн; pickup — янги GPS). Фойдаланувчи орада ўзи
+  /// танлаган/ёзган манзил устидан ёзилмайди. Тугма ([auto] = false) — ҳар доим янги ўлчов.
+  Future<void> _onGpsTap({bool auto = false}) async {
     final ctrl = context.read<LocalTaxiController>();
-    final addr = await ctrl.getCurrentAddress();
+    String? preview;
+    final addr = await ctrl.getCurrentAddress(
+      forceFresh: !auto,
+      onPreview: auto
+          ? (text) {
+              if (!mounted || _pickupManual || _fromCtrl.text.trim().isNotEmpty) return;
+              preview = text;
+              setState(() => _fromCtrl.text = text);
+            }
+          : null,
+    );
     if (!mounted || addr == null) return;
+    if (auto && (_pickupManual || (_fromCtrl.text.isNotEmpty && _fromCtrl.text != preview))) {
+      return;
+    }
     setState(() {
       _fromCtrl.text = addr;
       _pickupLat = ctrl.pickupLat;
@@ -277,6 +293,7 @@ class _LocalTaxiViewState extends State<_LocalTaxiView> {
 
   Future<void> _onSearch() async {
     if (_isSearching) return;
+    final taxi = context.read<LocalTaxiController>();
     setState(() => _isSearching = true);
     HapticFeedback.mediumImpact();
     try {
@@ -309,9 +326,9 @@ class _LocalTaxiViewState extends State<_LocalTaxiView> {
       }
       try {
         // GPS majburiy (2026-07 siyosati), lekin xaritadan / saqlangan
-        // joydan tanlangan pickup GPS bilan almashtirilmaydi.
-        final loc = context.read<LocationService>();
-        final coords = await loc.getFreshCoords();
+        // joydan tanlangan pickup GPS bilan almashtirilmaydi. Янги GPS шу оқимда бир марта: очилишда
+        // олинган (ёки ҳали келаётган) ўлчов қайта ишлатилади — тугма GPS'ни қайта кутмайди.
+        final coords = await taxi.freshCoordsForFlow();
         if (!_pickupManual || _pickupLat == null || _pickupLng == null) {
           _pickupLat = coords.lat;
           _pickupLng = coords.lng;

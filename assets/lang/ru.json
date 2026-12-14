@@ -4982,6 +4982,7 @@
   "dating_marital_label": "Семейное положение",
   "dating_message_failed": "Не удалось отправить сообщение. Попробуйте ещё раз.",
   "dating_chat_empty": "Напишите первое сообщение 👋",
+  "chat_load_older": "Предыдущие сообщения",
   "dating_message_hint": "Сообщение...",
   "dating_telegram_failed": "Не удалось открыть Telegram",
   "dating_telegram_bot": "Telegram-бот",

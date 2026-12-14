@@ -217,9 +217,15 @@ class IntercityDriverPanelController extends ChangeNotifier {
   bool get isOnPanel => tripData?['isOnPanel'] != false;
 
   Future<void> init({bool includeArchived = false}) async {
-    await _schedulesRepo.closeExpiredForDriver(driverId);
-    await openPanel();
-    autoAccept = await _bookingsRepo.getDriverAutoAccept(driverId);
+    // Тезлик аудити 2-тўлқин (эга 2026-12-15): 3 та кетма-кет await эди. Ёзувлар тартиби сақланади
+    // (аввал муддати ўтган рейслар ёпилади, кейин панел очилади — иккаласи `intercity_drivers/{id}` га
+    // ёзади), фақат улардан мустақил `autoAcceptBookings` ўқиши параллел. Хато бўлса — аввалгидек
+    // биринчи хато ташланади (`Future.wait`, eagerError: false).
+    final ready = await Future.wait<Object?>([
+      _schedulesRepo.closeExpiredForDriver(driverId).then((_) => openPanel()),
+      _bookingsRepo.getDriverAutoAccept(driverId),
+    ]);
+    autoAccept = ready[1] as bool;
     _tripSub = _db.collection('intercity_drivers').doc(driverId).snapshots().listen(
       (snap) {
         tripData = snap.data();

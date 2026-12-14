@@ -11,8 +11,18 @@ import '../../../models/wallet_ledger_entry.dart';
 import '../../../repositories/user_repository.dart';
 import 'wallet_tr.dart';
 
+/// Ҳамён тарихи ойнасининг боши — КУН бўйича (маҳаллий ярим тун, [days] кун олдин). Бир кун ичида ҳар
+/// build'да бир хил қиймат: [WalletLedgerList] сўровни қайта очмайди (тезлик аудити 2-тўлқин, эга 2026-12-15;
+/// аввал `DateTime.now()` ҳар build'да янги сўров эди — ≤200 ҳужжат қайта ўқиларди).
+DateTime walletLedgerSince(int days, {DateTime? now}) {
+  final n = now ?? DateTime.now();
+  return DateTime(n.year, n.month, n.day - days);
+}
+
 /// Koshelёk operatsiyalari ro‘yxati (real-time).
-class WalletLedgerList extends StatelessWidget {
+///
+/// Оқим state'да: [uid] ёки [since] ўзгармаса listener қайта очилмайди.
+class WalletLedgerList extends StatefulWidget {
   const WalletLedgerList({
     super.key,
     required this.uid,
@@ -31,11 +41,35 @@ class WalletLedgerList extends StatelessWidget {
   final String? emptyMessage;
   final double? maxHeight;
 
+  @override
+  State<WalletLedgerList> createState() => _WalletLedgerListState();
+}
+
+class _WalletLedgerListState extends State<WalletLedgerList> {
   static const _green = AppColors.primaryText;
   static const _red = Color(0xFFC62828);
 
+  Stream<List<WalletLedgerEntry>>? _stream;
+  String? _streamUid;
+  DateTime? _streamSince;
+
+  Stream<List<WalletLedgerEntry>> _ledger(UserRepository repo) {
+    final uid = widget.uid;
+    final since = widget.since;
+    if (_stream == null || _streamUid != uid || _streamSince != since) {
+      _streamUid = uid;
+      _streamSince = since;
+      _stream = repo.watchWalletLedgerSince(uid, since: since);
+    }
+    return _stream!;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final uid = widget.uid;
+    final title = widget.title;
+    final emptyMessage = widget.emptyMessage;
+    final maxHeight = widget.maxHeight;
     if (uid.length < 9) {
       return Text(
         context.tr('wlt_phone_needed'),
@@ -45,7 +79,7 @@ class WalletLedgerList extends StatelessWidget {
 
     final repo = context.read<UserRepository>();
     return StreamBuilder<List<WalletLedgerEntry>>(
-      stream: repo.watchWalletLedgerSince(uid, since: since),
+      stream: _ledger(repo),
       builder: (context, snap) {
         if (snap.connectionState == ConnectionState.waiting && !snap.hasData) {
           return const Padding(
@@ -92,7 +126,7 @@ class WalletLedgerList extends StatelessWidget {
           children: [
             if (title != null) ...[
               Text(
-                title!,
+                title,
                 style: const TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.bold,

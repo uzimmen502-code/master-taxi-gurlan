@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../repositories/device_binding_repository.dart';
 import '../models/wallet_topup_status.dart';
 import '../widgets/birth_date_required_prompt.dart';
 import '../widgets/wallet_section.dart';
@@ -77,12 +78,14 @@ class _WalletScreenState extends State<WalletScreen> {
         stream: _profile,
         builder: (context, profileSnap) {
           // Ҳужжат ўқилмаса (хато/кутиш) — изоҳ йўқ, блок йўқ: ҳакам сервер.
+          // Тезлик аудити 2-тўлқин (эга 2026-12-15): `users/{uid}` фақат шу БИТТА оқимдан — қолдиқ, Telegram
+          // ва қурилма чеклови пастга маълумот бўлиб узатилади (аввал 4 та listener, ҳар build'да қайта уланарди).
           final profile = profileSnap.hasError ? null : profileSnap.data;
           return SingleChildScrollView(
             padding: const EdgeInsets.symmetric(vertical: 16),
             child: Column(
               children: [
-                WalletSection(phone: widget.phone, showTitle: false),
+                WalletSection(phone: widget.phone, userData: profile, showTitle: false),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: Column(
@@ -97,6 +100,7 @@ class _WalletScreenState extends State<WalletScreen> {
                       WalletTopUpNotice(status: _status),
                       WalletTelegramLinkPanel(
                         phone: widget.phone,
+                        userData: profile,
                         enabled: enabled,
                         suggestedAmount: widget.suggestedAmount,
                         maxAmount: _status?.maxTopUp ?? 0,
@@ -105,6 +109,7 @@ class _WalletScreenState extends State<WalletScreen> {
                       WalletWithdrawPanel(
                         phone: widget.phone,
                         birthDateRequired: withdrawBirthDateRequired(profile),
+                        deviceTrustLimited: DeviceBindingRepository.deviceTrustLimitedFrom(profile),
                       ),
                     ],
                   ),

@@ -1,11 +1,9 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/utils/formatters.dart';
 import '../../../core/utils/telegram_link_code.dart';
 import '../../../core/utils/user_error.dart';
 import 'wallet_amount_sheet.dart';
@@ -19,6 +17,7 @@ class WalletTelegramLinkPanel extends StatefulWidget {
   const WalletTelegramLinkPanel({
     super.key,
     required this.phone,
+    required this.userData,
     this.enabled = true,
     this.suggestedAmount,
     this.maxAmount = 0,
@@ -28,6 +27,11 @@ class WalletTelegramLinkPanel extends StatefulWidget {
 
   final String phone;
   final bool enabled;
+
+  /// `users/{uid}` маълумоти (`telegramId`, `telegramUsername`) — экраннинг ЯГОНА user оқимидан
+  /// ([WalletScreen]); `null` — ҳали келмаган. Тезлик аудити 2-тўлқин (эга 2026-12-15): аввал панел ҳар
+  /// build'да ўз `users/{uid}` listener'ини очарди.
+  final Map<String, dynamic>? userData;
 
   /// Етишмаётган сумма (харид экранидан келса) ва бир сўровнинг юқори чегараси
   /// (`getWalletTopUpStatus`, 0 — номаълум).
@@ -51,8 +55,6 @@ class _WalletTelegramLinkPanelState extends State<WalletTelegramLinkPanel> {
   String? _code;
   String? _botUsername;
   bool _notOpened = false;
-
-  String get _uid => canonicalPhoneId(widget.phone);
 
   String get _resolvedBotUsername {
     final u = (_botUsername ?? '').trim();
@@ -127,13 +129,9 @@ class _WalletTelegramLinkPanelState extends State<WalletTelegramLinkPanel> {
       margin: const EdgeInsets.only(top: 12),
       child: Padding(
         padding: const EdgeInsets.all(14),
-        child: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-          stream: FirebaseFirestore.instance
-              .collection('users')
-              .doc(_uid)
-              .snapshots(),
-          builder: (context, snap) {
-            final data = snap.data?.data();
+        child: Builder(
+          builder: (context) {
+            final data = widget.userData;
             final telegramId = (data?['telegramId'] ?? '').toString().trim();
             final tgUser =
                 (data?['telegramUsername'] ?? '').toString().trim();

@@ -410,14 +410,7 @@ class DeviceBindingRepository {
     if (uid.length < 12) return false;
     final snap = await _db.collection('users').doc(uid).get();
     if (!snap.exists) return false;
-    final sec = snap.data()?['security'];
-    if (sec is! Map) return false;
-    if ((sec['deviceTrustMode'] ?? '').toString() != 'limited') return false;
-    final until = sec['deviceTrustUntil'];
-    if (until is Timestamp) {
-      return until.toDate().isAfter(DateTime.now());
-    }
-    return true;
+    return deviceTrustLimitedFrom(snap.data());
   }
 
   Stream<bool> watchDeviceTrustLimited(String phone) {
@@ -425,17 +418,24 @@ class DeviceBindingRepository {
     if (uid.length < 12) {
       return Stream<bool>.value(false);
     }
-    return _db.collection('users').doc(uid).snapshots().map((snap) {
-      if (!snap.exists) return false;
-      final sec = snap.data()?['security'];
-      if (sec is! Map) return false;
-      if ((sec['deviceTrustMode'] ?? '').toString() != 'limited') return false;
-      final until = sec['deviceTrustUntil'];
-      if (until is Timestamp) {
-        return until.toDate().isAfter(DateTime.now());
-      }
-      return true;
-    });
+    return _db
+        .collection('users')
+        .doc(uid)
+        .snapshots()
+        .map((snap) => snap.exists && deviceTrustLimitedFrom(snap.data()));
+  }
+
+  /// `users/{uid}` маълумотидан: `security.deviceTrustMode == limited` ва муддати ўтмаган. Ҳамён экрани
+  /// битта user оқимидан шу билан ҳисоблайди (тезлик аудити 2-тўлқин, эга 2026-12-15) — ягона манба.
+  static bool deviceTrustLimitedFrom(Map<String, dynamic>? data) {
+    final sec = data?['security'];
+    if (sec is! Map) return false;
+    if ((sec['deviceTrustMode'] ?? '').toString() != 'limited') return false;
+    final until = sec['deviceTrustUntil'];
+    if (until is Timestamp) {
+      return until.toDate().isAfter(DateTime.now());
+    }
+    return true;
   }
 
   DeviceBindingCheckResult _parseCheckResult(Map<String, dynamic> data) {

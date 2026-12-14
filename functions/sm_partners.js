@@ -43,7 +43,9 @@ const str = (v) => (typeof v === 'string' ? v.trim() : '');
 // Матн — ШУ ЕРДА ягона манба (клиент сервердан олади, 7-банд); версия ўзгарса — қабул қилган ҳамкор ТЎСИЛМАЙДИ,
 // фақат `newerOfferAvailable` хабари (эга 2026-12-08: оферта бир марта қабул қилинади).
 // Юридик матнни юрист кўриб чиқади (эга 2026-12-03: юридик модель кейин, тўлов билан) — бу умумий шартлар.
-const PARTNER_OFFER_VERSION = 'partner-offer-v1';
+// v2 (эга 2026-12-14, «Нарх воситалари» 6-савол): 10-банд — ҳамкор нархи AVA нарх воситаларида бошқа вилоятлар
+// фойдаланувчиларига ҳам кўрсатилиши мумкин (исмсиз), кескин паст нарх текширувга тушиши мумкин (sm_price_index.js).
+const PARTNER_OFFER_VERSION = 'partner-offer-v2';
 const PARTNER_OFFER_TEXT = Object.freeze({
   uz_Cyrl: [
     'AVA Супермаркетда сотувчи бўлиш (AVA ҳамкори) оммавий офертаси. «Ҳамкор бўлиш» тугмасини босиш билан сиз ушбу шартларни қабул қиласиз. Шартнома ADANA МЧЖ ҚК номидан тузилади.',
@@ -56,6 +58,7 @@ const PARTNER_OFFER_TEXT = Object.freeze({
     '7. Товарни қайтариш: маҳсулот сифатсиз ёки тавсифга мос бўлмаса, харидорга пул қайтарилади.',
     '8. Харидор телефони ва манзилидан фақат шу буюртма учун фойдаланасиз.',
     '9. Шартларни бузсангиз, AVA ҳамкорликни вақтинча тўхтатиши мумкин. Ҳамкорликни истаган вақтда тугатиш мумкин; бажарилмаган буюртмалар охирига етказилади.',
+    '10. Сиз белгилаган нарх AVA нарх воситаларида (масалан, «Вилоятларда нарх», «Бугун арзонлашди») бошқа вилоятлар фойдаланувчиларига ҳам кўрсатилиши мумкин. Бунда номингиз, телефонингиз ва манзилингиз кўрсатилмайди. Одатдагидан кескин паст нарх текширувга тушиши мумкин.',
   ],
   uz_Latn: [
     "AVA Supermarketda sotuvçi böliş (AVA hamkori) ommaviy ofertasi. «Hamkor böliş» tugmasini bosiş bilan siz uşbu şartlarni qabul qilasiz. Şartnoma ADANA MÇJ QK nomidan tuziladi.",
@@ -68,6 +71,7 @@ const PARTNER_OFFER_TEXT = Object.freeze({
     "7. Tovarni qaytariş: mahsulot sifatsiz yoki tavsifga mos bölmasa, xaridorga pul qaytariladi.",
     "8. Xaridor telefoni va manzilidan faqat şu buyurtma uçun foydalanasiz.",
     "9. Şartlarni buzsangiz, AVA hamkorlikni vaqtinça töxtatişi mumkin. Hamkorlikni istagan vaqtda tugatiş mumkin; bajarilmagan buyurtmalar oxiriga yetkaziladi.",
+    "10. Siz belgilagan narx AVA narx vositalarida (masalan, «Viloyatlarda narx», «Bugun arzonlaşdi») boşqa viloyatlar foydalanuvçilariga ham körsatilişi mumkin. Bunda nomingiz, telefoningiz va manzilingiz körsatilmaydi. Odatdagidan keskin past narx tekşiruvga tuşişi mumkin.",
   ],
   ru: [
     'Публичная оферта для продавцов AVA Супермаркета (партнёр AVA). Нажимая «Стать партнёром», вы принимаете эти условия. Договор заключается от имени ООО СП «ADANA».',
@@ -80,6 +84,7 @@ const PARTNER_OFFER_TEXT = Object.freeze({
     '7. Возврат: если товар некачественный или не соответствует описанию, покупателю возвращаются деньги.',
     '8. Телефон и адрес покупателя используются только для этого заказа.',
     '9. При нарушении условий AVA может временно приостановить партнёрство. Партнёрство можно прекратить в любое время; принятые заказы выполняются до конца.',
+    '10. Установленная вами цена может показываться в ценовых инструментах AVA (например, «Цены по областям», «Сегодня подешевело») пользователям других областей. Ваше имя, телефон и адрес при этом не показываются. Резко заниженная цена может быть отправлена на проверку.',
   ],
 });
 

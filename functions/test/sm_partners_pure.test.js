@@ -86,6 +86,24 @@ check('P7 оферта матни 3 тилда, бандлар сони бир �
   assert.ok(t.uz_Cyrl[0].includes('ADANA'));
 });
 
+check('P7b оферта v2 (эга 2026-12-14, нарх воситалари 6-савол): 10-банд 3 тилда — нарх бошқа вилоятларда кўрсатилиши, исмсиз, текширув', () => {
+  const t = P.PARTNER_OFFER_TEXT;
+  assert.strictEqual(P.PARTNER_OFFER_VERSION, 'partner-offer-v2');
+  // Кириш + 1–10 бандлар; аввалги бандлар ўз ўрнида (рақамлар кетма-кет — банд тушиб қолмаган, такрорланмаган).
+  for (const lang of ['uz_Cyrl', 'uz_Latn', 'ru']) {
+    assert.strictEqual(t[lang].length, 11, lang);
+    t[lang].slice(1).forEach((line, i) => assert.ok(line.startsWith(`${i + 1}. `), `${lang} ${i + 1}`));
+  }
+  assert.strictEqual(t.uz_Cyrl[10], '10. Сиз белгилаган нарх AVA нарх воситаларида (масалан, «Вилоятларда нарх», «Бугун арзонлашди») бошқа вилоятлар фойдаланувчиларига ҳам кўрсатилиши мумкин. Бунда номингиз, телефонингиз ва манзилингиз кўрсатилмайди. Одатдагидан кескин паст нарх текширувга тушиши мумкин.');
+  assert.strictEqual(t.uz_Latn[10], '10. Siz belgilagan narx AVA narx vositalarida (masalan, «Viloyatlarda narx», «Bugun arzonlaşdi») boşqa viloyatlar foydalanuvçilariga ham körsatilişi mumkin. Bunda nomingiz, telefoningiz va manzilingiz körsatilmaydi. Odatdagidan keskin past narx tekşiruvga tuşişi mumkin.');
+  assert.strictEqual(t.ru[10], '10. Установленная вами цена может показываться в ценовых инструментах AVA (например, «Цены по областям», «Сегодня подешевело») пользователям других областей. Ваше имя, телефон и адрес при этом не показываются. Резко заниженная цена может быть отправлена на проверку.');
+  // Лотин матнида кирилл ҳарфи йўқ (аралаш ёзув бўлмасин).
+  assert.deepStrictEqual(t.uz_Latn.filter((x) => /[\u0400-\u04FF]/.test(x)), []);
+  // v1 ни қабул қилган ҳамкор тўсилмайди — фақат «янги оферта» хабари (эга 2026-12-08).
+  const v1 = { status: 'active', acceptance: { offerVersion: 'partner-offer-v1' } };
+  assert.deepStrictEqual([P.partnerActive(v1), P.partnerAccessState(v1), P.newerOfferAvailable(v1)], [true, 'active', true]);
+});
+
 check('P8 Улгуржи профилидан олдиндан тўлдириш — мақомсиз (эга: янгидан танланади)', () => {
   const p = P.prefillFromWholesale({ companyName: ' Ферма ', ownerName: 'Вали', sellerType: 'yatt', districtId: 'gurlan', lat: 41.8, lng: 'x' });
   assert.deepStrictEqual(p, { companyName: 'Ферма', ownerName: 'Вали', regionId: '', districtId: 'gurlan', address: '', lat: 41.8, lng: null });

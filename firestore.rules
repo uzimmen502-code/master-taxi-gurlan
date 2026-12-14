@@ -2493,6 +2493,11 @@ service cloud.firestore {
           && docId != 'sm_partner_flow'
           // `sm_markup` («AVA устамаси», эга 2026-12-07): ҳамкор кўрмасин — илова ҳам, админ ҳам фақат CF (adminGetSmMarkup).
           && docId != 'sm_markup'
+          // `assistant` (AVA AI конфиги: freeProPhones — телефонлар (40-банд), systemPrompt, extraKnowledge, packages,
+          // лимитлар) — клиентга ўқиш ёпиқ (админ ҳам): фақат CF `assistant_chat.js` (Admin SDK) ўқийди; илова ҳолатни
+          // `assistantGetStatus` callable'дан олади, админ панели бу ҳужжатни ўқимайди. Аввал ҳар ким (кирмаган ҳам)
+          // ўқий оларди (2026-12-13). Тест: functions/test/assistant_settings_rules.test.js
+          && docId != 'assistant'
           // `sm_catalog_version` (эга 2026-12-07, СМ каталоги «ўзгариш белгиси»): фақат тизимга кирган фойдаланувчи ўқийди;
           // ёзиш фақат сервер (trigger onSmCatalogOfferWrite/onSmCatalogTaxonomyWrite). Тест: sm_catalog_version_rules.test.js
           && (docId != 'sm_catalog_version' || isAuth());
@@ -2540,6 +2545,10 @@ service cloud.firestore {
           // Нарх индекси созламаси (шубҳали нарх чегараси 50 %, эга 2026-12-13) — фақат сервер/консол: audit'сиз
           // ўзгармасин (41-банд). Тест: sm_price_index_rules.test.js
           && docId != 'sm_price_index'
+          // AVA AI конфиги (эга 2026-12-14): systemPrompt (ҳар бир фойдаланувчига кетади), freeProPhones (текин Plus — пул,
+          // телефонлар 40-банд), packages (нархлар) — клиентдан ҲЕЧ КИМ ёзмайди (admin/superadmin ҳам), audit'сиз
+          // ўзгариш бўлмасин (41-банд). Кодда ёзувчи йўқ; таҳрир — фақат Admin SDK/консол. Тест: assistant_settings_rules.test.js
+          && docId != 'assistant'
           && (docId != 'anomaly_settings' || isSuperAdmin())
           // `financeSecondApprovalThreshold` (moliya ikkinchi tasdiq chegarasi, butun so'm; ega 2026-12-07) —
           // mijozdan HECH KIM (superadmin ham) yozmaydi: faqat server/Admin SDK. Aks holda chegarani audit'siz

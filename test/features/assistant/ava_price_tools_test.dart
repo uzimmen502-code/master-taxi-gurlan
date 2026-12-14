@@ -616,6 +616,34 @@ void main() {
       expect(groups, ['onion']);
     });
 
+    // Эга 2026-12-14 (қарор 1 = B): стекда Супермаркет йўқ ([openGroup] `null`) — сукут йўли янги Супермаркетни
+    // бошланғич гуруҳ ПУФАКЧАДАН белгиси билан очади (юклаш пайтида устида бошқа экран очилса — гуруҳ очилмайди;
+    // белгининг маъноси — sm_screens_test.dart «пуфакчадан бошланғич гуруҳ»).
+    testWidgets('стекда Супермаркет йўқ: «Бугун арзонлашди» қатори → янги Супермаркет, initialFromBubble = true',
+        (tester) async {
+      final nav = await pumpNav(tester);
+      final calls = <(bool, String?, bool)>[];
+      unawaited(openAvaBubbleAssistant(nav,
+          module: AvaBubbleModules.home,
+          scoped: true,
+          phone: () async => '998901234567',
+          service: _Svc(),
+          regionId: 'xorazm',
+          supermarketOpen: () => true,
+          priceApi: _FakeApi(region: _regionIdx(day: today)),
+          loadTaxonomy: () async => smTaxonomyFixture,
+          loadRegionNames: (_) async => _names,
+          openSupermarket: (n, {initialGroupId, initialFromBubble = false}) async =>
+              calls.add((identical(n, nav), initialGroupId, initialFromBubble))));
+      await tester.pumpAndSettle();
+      await tester.tap(_k('ava_price_drops_chip'));
+      await tester.pumpAndSettle();
+      await tester.tap(_k('ava_price_drop_0')); // пиёз
+      await tester.pumpAndSettle();
+      expect(_k('ava_quick_sheet'), findsNothing, reason: 'варақа ёпилди');
+      expect(calls, [(true, 'onion', true)], reason: 'бир марта, ўша навигаторда, пуфакча белгиси билан');
+    });
+
     // Review bubble-from-above-moved-on-stale-push (олтинчи текширув, A19): Супермаркет очувчиси сўров пайтидаги энг
     // юқори экранни эслайди. Ҳақиқий варақа йўли: қатор босилгач варақа ёпилади (Navigator.pop), очувчи ундан КЕЙИН
     // чақирилади — юқори экран варақа эмас, Супермаркет. Варақа олинса, кутишдан кейин ҳар бир сўров ташланарди.

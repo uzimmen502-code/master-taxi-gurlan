@@ -267,7 +267,9 @@ void main() {
 
     // Review initial-group-wins-over-newer-bubble-request (тўртинчи текширув): Супермаркет бошланғич гуруҳ/рўйхат билан
     // очилса (пуфакча, ҳафталик эслатма), улар каталог юклангач очилади — ишлаб чиқариш йўли ([loadOnStart]).
-    Future<(SupermarketController, _GatedApi)> initialHome(WidgetTester t, {String? groupId, String? listId}) async {
+    /// [fromBubble] — бошланғич гуруҳ AI пуфакча нарх воситасидан ([SupermarketHomeScreen.initialFromBubble]).
+    Future<(SupermarketController, _GatedApi)> initialHome(WidgetTester t,
+        {String? groupId, String? listId, bool fromBubble = false}) async {
       await tall(t);
       SmCatalogCache.resetForTest();
       addTearDown(SmCatalogCache.resetForTest);
@@ -277,7 +279,12 @@ void main() {
       await t.pumpWidget(_app(const Scaffold(body: Text('app_home'))));
       unawaited(t.state<NavigatorState>(find.byType(Navigator)).push(MaterialPageRoute<void>(
           builder: (_) => SupermarketHomeScreen(
-              controller: c, loadOnStart: true, initialGroupId: groupId, initialWeeklyListId: listId, listsStore: _NoLists()))));
+              controller: c,
+              loadOnStart: true,
+              initialGroupId: groupId,
+              initialWeeklyListId: listId,
+              initialFromBubble: fromBubble,
+              listsStore: _NoLists()))));
       await t.pump();
       await t.pump(const Duration(milliseconds: 400));
       expect(c.loading, isTrue);
@@ -323,11 +330,12 @@ void main() {
       return (nav, api, open);
     }
 
-    Future<List<String>> skipLogs(Future<void> Function() body) async {
+    /// [tag] — қайси лог: пуфакча кутиши (сукут) ёки бошланғич очиш (`SM_INITIAL_OPEN_SKIPPED`).
+    Future<List<String>> skipLogs(Future<void> Function() body, {String tag = 'SM_BUBBLE_GROUP_SKIPPED'}) async {
       final logs = <String>[];
       final orig = debugPrint;
       debugPrint = (String? m, {int? wrapWidth}) {
-        if (m != null && m.contains('SM_BUBBLE_GROUP_SKIPPED')) logs.add(m);
+        if (m != null && m.contains(tag)) logs.add(m);
       };
       try {
         await body();
@@ -423,6 +431,105 @@ void main() {
       api.gate.complete();
       await t.pumpAndSettle();
       expect(groupStack(t), ['potato']);
+    });
+
+    // Эга 2026-12-14 (қарор 1 = B): ПУФАКЧАДАН келган бошланғич гуруҳ — каталог юкланаётганда фойдаланувчи бош саҳифа
+    // устида бошқа экран очса (чат, сават, диалог), гуруҳ унинг устига очилмайди. Эслатма/янгиликлар ва бошқа бошланғич
+    // гуруҳ — аввалгидек (юқоридаги диалог тести ва пастдаги икки тест).
+    testWidgets('пуфакчадан бошланғич гуруҳ: устида ҳеч нарса йўқ — юклангач очилади', (t) async {
+      final (c, api) = await initialHome(t, groupId: 'potato', fromBubble: true);
+      expect(groupStack(t), isEmpty);
+      final logs = await skipLogs(() async {
+        api.gate.complete();
+        await t.pumpAndSettle();
+      }, tag: 'SM_INITIAL_OPEN_SKIPPED');
+      expect(groupStack(t), ['potato']);
+      expect(identical(t.widget<SmGroupScreen>(find.byType(SmGroupScreen)).controller, c), isTrue);
+      expect(logs, isEmpty);
+    });
+
+    testWidgets('пуфакчадан бошланғич гуруҳ: юклаш пайтида чат очилса — гуруҳ очилмайди, лог not_current', (t) async {
+      final (_, api) = await initialHome(t, groupId: 'potato', fromBubble: true);
+      unawaited(t.state<NavigatorState>(find.byType(Navigator))
+          .push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('ava_chat')))));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 400));
+      final logs = await skipLogs(() async {
+        api.gate.complete();
+        await t.pumpAndSettle();
+      }, tag: 'SM_INITIAL_OPEN_SKIPPED');
+      expect(find.text('ava_chat'), findsOneWidget);
+      expect(groupStack(t), isEmpty);
+      expect(_k('sm_bubble_group_missing'), findsNothing);
+      expect(logs, ['[Supermarket] SM_INITIAL_OPEN_SKIPPED target=group reason=not_current']);
+      // Чат ёпилгач ҳам кечиккан гуруҳ ўзича очилмайди — фойдаланувчи Супермаркет бош саҳифасига қайтади.
+      t.state<NavigatorState>(find.byType(Navigator)).pop();
+      await t.pumpAndSettle();
+      expect(find.byType(SupermarketHomeScreen), findsOneWidget);
+      expect(groupStack(t), isEmpty);
+    });
+
+    testWidgets('пуфакчадан бошланғич гуруҳ: юклаш пайтида устида диалог чиқса — гуруҳ очилмайди', (t) async {
+      final (_, api) = await initialHome(t, groupId: 'potato', fromBubble: true);
+      unawaited(showDialog<void>(
+          context: t.element(find.byType(SupermarketHomeScreen)), builder: (_) => const AlertDialog(content: Text('dlg'))));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 400)); // юклаш давом этяпти (скелет анимацияси) — pumpAndSettle эмас
+      final logs = await skipLogs(() async {
+        api.gate.complete();
+        await t.pumpAndSettle();
+      }, tag: 'SM_INITIAL_OPEN_SKIPPED');
+      expect(find.text('dlg'), findsOneWidget);
+      expect(groupStack(t), isEmpty);
+      expect(logs, ['[Supermarket] SM_INITIAL_OPEN_SKIPPED target=group reason=not_current']);
+    });
+
+    testWidgets('пуфакчадан ЭМАС бошланғич гуруҳ: юклаш пайтида чат очилса — аввалгидек очилади (фақат пуфакча қоидаси)',
+        (t) async {
+      final (_, api) = await initialHome(t, groupId: 'potato');
+      unawaited(t.state<NavigatorState>(find.byType(Navigator))
+          .push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('ava_chat')))));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 400));
+      final logs = await skipLogs(() async {
+        api.gate.complete();
+        await t.pumpAndSettle();
+      }, tag: 'SM_INITIAL_OPEN_SKIPPED');
+      expect(groupStack(t), ['potato']);
+      expect(logs, isEmpty);
+    });
+
+    testWidgets('бошланғич ҳафталик рўйхат (эслатма/янгиликлар): юклаш пайтида устида экран очилса — аввалгидек очилади',
+        (t) async {
+      final (_, api) = await initialHome(t, listId: 'L1');
+      unawaited(t.state<NavigatorState>(find.byType(Navigator))
+          .push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('ava_chat')))));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 400));
+      final logs = await skipLogs(() async {
+        api.gate.complete();
+        await t.pumpAndSettle();
+      }, tag: 'SM_INITIAL_OPEN_SKIPPED');
+      expect(find.byType(SmBasketScreen), findsOneWidget, reason: 'эслатма мақсади йўқолмайди');
+      expect(logs, isEmpty);
+    });
+
+    testWidgets('openSupermarketWith: пуфакча белгисини экранга узатади; сукут — йўқ', (t) async {
+      await tall(t);
+      await t.pumpWidget(_app(const Scaffold(body: Text('app_home'))));
+      final nav = t.state<NavigatorState>(find.byType(Navigator));
+      unawaited(openSupermarketWith(nav, controller: _controller(), initialGroupId: 'potato', initialFromBubble: true));
+      await t.pumpAndSettle();
+      final s = t.widget<SupermarketHomeScreen>(find.byType(SupermarketHomeScreen, skipOffstage: false));
+      expect(s.initialFromBubble, isTrue);
+      expect(s.initialGroupId, 'potato');
+      expect(groupStack(t), ['potato'], reason: 'устида ҳеч нарса йўқ — очилади');
+      nav.popUntil((r) => r.isFirst);
+      await t.pumpAndSettle();
+      unawaited(openSupermarketWith(nav, controller: _controller(), initialGroupId: 'potato'));
+      await t.pumpAndSettle();
+      expect(t.widget<SupermarketHomeScreen>(find.byType(SupermarketHomeScreen, skipOffstage: false)).initialFromBubble,
+          isFalse);
     });
 
     testWidgets('бошланғич гуруҳ: юклаш пайтида Супермаркет ёпилса — илова бош саҳифаси устига очилмайди', (t) async {

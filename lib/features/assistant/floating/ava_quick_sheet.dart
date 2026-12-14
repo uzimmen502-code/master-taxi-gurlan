@@ -67,9 +67,10 @@ typedef AvaBubbleAssistantOpen = Future<void> Function(
 /// * экран белгили бўлса ([scoped]; белгисиз экранда [module] сукут «home» — у ерда восита йўқ, review app-logic-5);
 /// * Супермаркет очиладиган бўлса (қатор Супермаркетни очади; ўчиқ модулга йўл йўқ).
 /// Қатор танланса — [openGroup] (пуфакчада: стекдаги мавжуд Супермаркет, ўша сават — review app-logic-1); йўқ —
-/// янги Супермаркет ([openSupermarketWith]).
+/// янги Супермаркет ([openSupermarketWith]) бошланғич гуруҳ ПУФАКЧАДАН белгиси билан (`initialFromBubble`, эга
+/// 2026-12-14, қарор 1 = B: каталог юкланаётганда устида бошқа экран очилса — гуруҳ очилмайди).
 /// [phone], [service], [push], [regionId], [peekAccess], [loadAccess], [supermarketOpen], [priceApi], [loadTaxonomy],
-/// [loadRegionNames] — тест учун.
+/// [loadRegionNames], [openSupermarket] (сукут [openSupermarketWith]) — тест учун.
 Future<void> openAvaBubbleAssistant(
   NavigatorState nav, {
   required String module,
@@ -86,6 +87,7 @@ Future<void> openAvaBubbleAssistant(
   Future<SmTaxonomy?> Function()? loadTaxonomy,
   Future<Map<String, String>> Function(String lang)? loadRegionNames,
   Future<void> Function(String groupId)? openGroup,
+  Future<void> Function(NavigatorState nav, {String? initialGroupId, bool initialFromBubble})? openSupermarket,
 }) async {
   final ctx = nav.overlay?.context ?? nav.context;
   final pushScreen = push ?? (Widget s) => nav.push<void>(MaterialPageRoute<void>(builder: (_) => s));
@@ -151,7 +153,8 @@ Future<void> openAvaBubbleAssistant(
   if (groupId != null) {
     // Шу гуруҳ экранида турибди — варақа ёпилгани етарли (устига яна Супермаркет очилмасин).
     if (groupId == group) return;
-    await (openGroup ?? (id) => openSupermarketWith(nav, initialGroupId: id))(groupId);
+    await (openGroup ??
+        (id) => (openSupermarket ?? openSupermarketWith)(nav, initialGroupId: id, initialFromBubble: true))(groupId);
     return;
   }
   await pushScreen(AssistantChatScreen(phone: p, service: svc, initialStatus: status, initialPrompt: r.prompt));

@@ -47,11 +47,14 @@ Future<void> openSupermarket(BuildContext context, {SupermarketController? contr
     openSupermarketWith(Navigator.of(context), controller: controller, initialGroupId: initialGroupId);
 
 /// [NavigatorState] орқали (push навигацияси учун). [initialWeeklyListId] — юклангач «Ҳафталик сават» ва шу рўйхат.
+/// [initialFromBubble] — [initialGroupId] AI пуфакча нарх воситасидан ([SupermarketHomeScreen.initialFromBubble]);
+/// фақат пуфакча йўли `true` беради (эга 2026-12-14, қарор 1 = B).
 Future<void> openSupermarketWith(
   NavigatorState nav, {
   SupermarketController? controller,
   String? initialGroupId,
   String? initialWeeklyListId,
+  bool initialFromBubble = false,
 }) {
   return nav.push(MaterialPageRoute<void>(
     settings: const RouteSettings(name: kSmHomeRouteName),
@@ -59,6 +62,7 @@ Future<void> openSupermarketWith(
       controller: controller,
       initialGroupId: initialGroupId,
       initialWeeklyListId: initialWeeklyListId,
+      initialFromBubble: initialFromBubble,
     ),
   ));
 }
@@ -75,12 +79,19 @@ class SupermarketHomeScreen extends StatefulWidget {
     this.pickArea,
     this.initialGroupId,
     this.initialWeeklyListId,
+    this.initialFromBubble = false,
     this.listsStore,
     this.ordersLoader,
     this.loadOnStart = false,
   });
 
   final String? initialGroupId;
+
+  /// [initialGroupId] AI пуфакча нарх воситасидан (стекда Супермаркет йўқ эди — [openSupermarketWith]). Эга 2026-12-14
+  /// (қарор 1 = B): каталог юкланаётганда фойдаланувчи бош саҳифа устида бошқа экран очса (чат, сават, диалог — ҳар
+  /// қандай маршрут), гуруҳ юклангач ОЧИЛМАЙДИ (лог SM_INITIAL_OPEN_SKIPPED reason=not_current). `false` (сукут) —
+  /// эслатма/янгиликлар ва бошқа бошланғич гуруҳ: аввалгидек ([_SupermarketHomeScreenState._openInitialGroup]).
+  final bool initialFromBubble;
 
   /// Ҳафталик эслатма push'идан: юклангач шу рўйхат очилади.
   final String? initialWeeklyListId;
@@ -132,16 +143,23 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
   /// Бошланғич гуруҳ/рўйхат (пуфакча ёки ҳафталик эслатмадан очилганда) — каталог юклангач. Бу орада эскирган бўлса
   /// очилмайди (review initial-group-wins-over-newer-bubble-request; лог SM_INITIAL_OPEN_SKIPPED):
   /// * пуфакчадан гуруҳ сўралди — у кейинги танлов (аввал бошланғичи очилиб, янгиси «экран юқорида эмас» деб ташланарди);
-  /// * Супермаркет ёпиляпти — ёпилган экран контроллери билан илова бош саҳифаси устига очилмасин.
-  /// Устида бошқа экран (сават, диалог) бўлса — аввалгидек очилади: бу мақсадни фойдаланувчи экранни кўрмасдан олдин
-  /// берган, диалог эса ўзи ҳам чиқиши мумкин (эслатмадан совуқ ишга тушиш).
+  /// * Супермаркет ёпиляпти — ёпилган экран контроллери билан илова бош саҳифаси устига очилмасин;
+  /// * гуруҳ ПУФАКЧАДАН ([SupermarketHomeScreen.initialFromBubble]) ва бош саҳифа устида бошқа экран (чат, сават,
+  ///   диалог — ҳар қандай маршрут) очилган — фойдаланувчи бошқа ишга ўтди, гуруҳ унинг устига чиқмасин (эга
+  ///   2026-12-14, қарор 1 = B; пуфакчанинг ўз кутиш йўли [_openGroupFromBubble] даги not_current билан бир хил).
+  /// Эслатма/янгиликлар (ҳафталик рўйхат) ва бошқа бошланғич гуруҳда устида экран бўлса — аввалгидек очилади: бу
+  /// мақсадни фойдаланувчи экранни кўрмасдан олдин берган, диалог эса ўзи ҳам чиқиши мумкин (эслатмадан совуқ ишга тушиш).
   void _openInitialGroup() {
     final listId = widget.initialWeeklyListId;
     final id = widget.initialGroupId;
     if (!mounted || (listId == null && id == null)) return;
     final stale = _bubbleReq != 0
         ? 'superseded'
-        : (ModalRoute.isActiveOf(_routeContext) == false ? 'closing' : null);
+        : ModalRoute.isActiveOf(_routeContext) == false
+            ? 'closing'
+            : (widget.initialFromBubble && listId == null && ModalRoute.isCurrentOf(_routeContext) == false
+                ? 'not_current'
+                : null);
     if (stale != null) {
       debugPrint('[Supermarket] SM_INITIAL_OPEN_SKIPPED target=${listId != null ? 'weekly_list' : 'group'} reason=$stale');
       return;

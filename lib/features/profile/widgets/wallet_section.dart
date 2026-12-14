@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/app_theme.dart';
@@ -11,10 +10,16 @@ class WalletSection extends StatelessWidget {
   const WalletSection({
     super.key,
     required this.phone,
+    required this.userData,
     this.showTitle = true,
   });
 
   final String phone;
+
+  /// `users/{uid}` маълумоти — экраннинг ЯГОНА user оқимидан ([WalletScreen]); `null` — ҳали келмаган
+  /// ёки хато (қолдиқ 0, аввалги каби). Тезлик аудити 2-тўлқин (эга 2026-12-15): аввал бу виджет ўзи
+  /// ҳар build'да янги `users/{uid}` listener очарди.
+  final Map<String, dynamic>? userData;
   final bool showTitle;
 
   static const _green = AppColors.primaryText;
@@ -22,17 +27,16 @@ class WalletSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final repo = context.read<UserRepository>();
     final uid = phoneDigits(phone);
+    final balances = UserRepository.walletBalancesFromData(userData);
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       // Пул бўлиб кўринади (эга 2026-11-02): шахсий пул + AVA бонуси битта сумма; остида бонус қисми.
-      child: StreamBuilder<({int bonus, int incentive})>(
-        stream: repo.watchWalletBalances(uid),
-        builder: (context, snap) {
-          final incentive = snap.data?.incentive ?? 0;
-          final bal = (snap.data?.bonus ?? 0) + incentive;
+      child: Builder(
+        builder: (context) {
+          final incentive = balances.incentive;
+          final bal = balances.bonus + incentive;
           return Container(
             width: double.infinity,
             padding: const EdgeInsets.all(16),
@@ -88,7 +92,7 @@ class WalletSection extends StatelessWidget {
                 const SizedBox(height: 12),
                 WalletLedgerList(
                   uid: uid,
-                  since: DateTime.now().subtract(const Duration(days: 5)),
+                  since: walletLedgerSince(5),
                   title: context.tr('wlt_hist5_title'),
                   emptyMessage: context.tr('wlt_hist5_empty'),
                 ),

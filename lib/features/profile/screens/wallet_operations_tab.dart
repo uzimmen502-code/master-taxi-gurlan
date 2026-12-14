@@ -30,7 +30,8 @@ class _WalletOperationsTabState extends State<WalletOperationsTab> {
 
   @override
   Widget build(BuildContext context) {
-    final since = DateTime.now().subtract(const Duration(days: 30));
+    // Кун бўйича калит — ҳар build'да ledger сўрови қайта очилмайди (тезлик аудити 2-тўлқин).
+    final since = walletLedgerSince(30);
 
     if (_uid.length < 9) {
       return Center(

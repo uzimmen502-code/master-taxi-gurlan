@@ -12,7 +12,10 @@ import '../models/wallet_topup_request.dart';
 /// маълум эди (2026-10-18).
 ///
 /// Кўрсатилмайдиган ҳол: сўров йўқ — виджет жой эгалламайди.
-class WalletTopUpRequests extends StatelessWidget {
+///
+/// Оқим state'да (тезлик аудити 2-тўлқин, эга 2026-12-15): аввал ҳар build'да (ҳамён экранининг ҳар
+/// `users/{uid}` ўзгаришида) listener узилиб қайта уланарди.
+class WalletTopUpRequests extends StatefulWidget {
   const WalletTopUpRequests({
     super.key,
     required this.uid,
@@ -26,25 +29,41 @@ class WalletTopUpRequests extends StatelessWidget {
   final Stream<List<WalletTopUpRequest>>? stream;
   final DateTime Function()? clock;
 
-  Stream<List<WalletTopUpRequest>> _defaultStream() => FirebaseFirestore.instance
-      .collection('wallet_topup_requests')
-      .where('uid', isEqualTo: canonicalPhoneId(uid))
-      .orderBy('createdAt', descending: true)
-      .limit(10)
-      .snapshots()
-      .map((s) => [for (final d in s.docs) WalletTopUpRequest.fromMap(d.id, d.data())]);
+  @override
+  State<WalletTopUpRequests> createState() => _WalletTopUpRequestsState();
+}
+
+class _WalletTopUpRequestsState extends State<WalletTopUpRequests> {
+  Stream<List<WalletTopUpRequest>>? _default;
+  String? _defaultUid;
+
+  Stream<List<WalletTopUpRequest>> _defaultStream(String uid) {
+    if (_default == null || _defaultUid != uid) {
+      _defaultUid = uid;
+      _default = FirebaseFirestore.instance
+          .collection('wallet_topup_requests')
+          .where('uid', isEqualTo: uid)
+          .orderBy('createdAt', descending: true)
+          .limit(10)
+          .snapshots()
+          .map((s) => [for (final d in s.docs) WalletTopUpRequest.fromMap(d.id, d.data())]);
+    }
+    return _default!;
+  }
 
   @override
   Widget build(BuildContext context) {
-    if (stream == null && canonicalPhoneId(uid).length < 12) return const SizedBox.shrink();
+    final uid = canonicalPhoneId(widget.uid);
+    final stream = widget.stream;
+    if (stream == null && uid.length < 12) return const SizedBox.shrink();
     return StreamBuilder<List<WalletTopUpRequest>>(
-      stream: stream ?? _defaultStream(),
+      stream: stream ?? _defaultStream(uid),
       builder: (context, snap) {
         if (snap.hasError) {
           debugPrint('[WalletTopUpRequests] ${snap.error}');
           return const SizedBox.shrink();
         }
-        final now = (clock ?? DateTime.now)();
+        final now = (widget.clock ?? DateTime.now)();
         final items = visibleTopUpRequests(snap.data ?? const [], now);
         if (items.isEmpty) return const SizedBox.shrink();
         return Padding(

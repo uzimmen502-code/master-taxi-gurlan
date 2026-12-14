@@ -73,10 +73,20 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
   Stream<List<AssistantMessage>>? _messages;
   String? _messagesConvId;
 
+  /// Тезлик аудити 2-тўлқин (эга 2026-12-15): энг янги [AssistantService.messagesPageSize] та хабар;
+  /// «Олдинги хабарлар» ойнани бир бетга кенгайтиради (аввал ҳар очилишда 400 та).
+  int _messagesLimit = AssistantService.messagesPageSize;
+  int? _messagesLimitUsed;
+
+  /// Охирги марта пастга суриб қўйилган хабар — фақат янги хабар келганда пастга сурилади
+  /// («Олдинги хабарлар» юклангач экран пастга сакрамайди).
+  String? _scrolledEndId;
+
   Stream<List<AssistantMessage>> _messagesFor(String convId) {
-    if (_messages == null || _messagesConvId != convId) {
+    if (_messages == null || _messagesConvId != convId || _messagesLimitUsed != _messagesLimit) {
       _messagesConvId = convId;
-      _messages = _service.watchMessages(_uid, convId);
+      _messagesLimitUsed = _messagesLimit;
+      _messages = _service.watchMessages(_uid, convId, limit: _messagesLimit);
     }
     return _messages!;
   }
@@ -85,10 +95,10 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
   bool _sending = false;
   AssistantMessage? _pendingUser;
 
-  /// Typewriter: серверда сақланган жавоб id → экранда очилаётган матн.
+  /// Typewriter: серверда сақланган жавоб id → тўлиқ матн. Очилиш эффекти ўз виджетида
+  /// ([_TypewriterMessage]) — бутун экран ҳар 30 мс да қайта қурилмайди (тезлик аудити 2-тўлқин).
   String? _revealId;
-  String _revealText = '';
-  Timer? _revealTimer;
+  String _revealFull = '';
 
   /// Юбориш пайтида экранда бўлган хабар id'лари: сервердан келган ЯНГИ
   /// жавоб typewriter бошлангунча яширилади (акс ҳолда бутун матн бир зумда
@@ -129,18 +139,23 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
   }
 
   void _openConversation(AssistantConversation conv) {
-    _revealTimer?.cancel();
     setState(() {
       _convId = conv.id;
       _convTitle = conv.title;
       _revealId = null;
+      _messagesLimit = AssistantService.messagesPageSize;
+      _scrolledEndId = null;
     });
     _scrollToEnd(animate: false);
   }
 
+  /// «Олдинги хабарлар»: ойна бир бетга кенгаяди (хабарларни фақат сервер ёзади — бирлаштириш шарт эмас).
+  void _loadOlderMessages() {
+    setState(() => _messagesLimit += AssistantService.messagesPageSize);
+  }
+
   @override
   void dispose() {
-    _revealTimer?.cancel();
     _titleSub?.cancel();
     _inputCtrl.dispose();
     _scrollCtrl.dispose();
@@ -180,28 +195,14 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
       ..showSnackBar(SnackBar(content: Text(text)));
   }
 
-  /// ChatGPT каби жавобни бўлак-бўлак очиш (сервер бутун матнни қайтаради).
+  /// ChatGPT каби жавобни бўлак-бўлак очиш (сервер бутун матнни қайтаради). Чақирувчи кейин setState қилади.
   void _startReveal(String id, String full) {
-    _revealTimer?.cancel();
     _revealId = id;
-    _revealText = '';
-    // Машина босма эффекти — шошилмасдан: қисқа жавоб ~35 белги/с, узуни
-    // тезроқ (1500 белги ≈ 15 с), лекин бир зумда очилмайди.
-    final step = (full.length / 600).ceil().clamp(1, 4);
-    var i = 0;
-    _revealTimer = Timer.periodic(const Duration(milliseconds: 30), (t) {
-      if (!mounted) {
-        t.cancel();
-        return;
-      }
-      i = (i + step).clamp(0, full.length);
-      setState(() => _revealText = full.substring(0, i));
-      _scrollToEnd(animate: false);
-      if (i >= full.length) {
-        t.cancel();
-        setState(() => _revealId = null);
-      }
-    });
+    _revealFull = full;
+  }
+
+  void _onRevealDone() {
+    if (mounted) setState(() => _revealId = null);
   }
 
   Future<void> _send([String? preset]) async {
@@ -336,7 +337,6 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
 
   /// ChatGPT каби: эски суҳбат сақланади, янги бўш суҳбат очилади.
   void _newChat() {
-    _revealTimer?.cancel();
     setState(() {
       _convId = null;
       _convTitle = '';
@@ -344,6 +344,8 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
       _pendingUser = null;
       _messages = null;
       _messagesConvId = null;
+      _messagesLimit = AssistantService.messagesPageSize;
+      _scrolledEndId = null;
     });
   }
 
@@ -692,22 +694,53 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
                   if (list.isEmpty && !_sending) {
                     return _EmptyState(onTap: (q) => _send(q), onPriceSearch: (_status?.priceSearchEnabled ?? false) ? _openPriceSearch : null);
                   }
-                  if (snap.hasData && _revealId == null) _scrollToEnd();
+                  // Фақат охирги хабар ўзгарганда пастга (аввал ҳар қайта чизишда — «Олдинги хабарлар»
+                  // юклангач ҳам пастга сакрарди). Очилаётган жавоб пастда кўринмай қолмасин — сакраб
+                  // ўтилади (эффект виджети шунда қурилиб, ўзи пастда ушлаб туради).
+                  final endId = list.isEmpty ? null : list.last.id;
+                  if (snap.hasData && endId != _scrolledEndId) {
+                    _scrolledEndId = endId;
+                    _scrollToEnd(animate: _revealId == null);
+                  }
                   // Сарлавҳа сервер (trigger) томонидан кейинроқ келади.
                   _syncTitle(snap);
+                  // Ойна тўла — эскироқ хабарлар бўлиши мумкин.
+                  final head = snap.hasData && server.length >= _messagesLimit ? 1 : 0;
                   return ListView.builder(
                     controller: _scrollCtrl,
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-                    itemCount: list.length + (_sending ? 1 : 0),
-                    itemBuilder: (_, i) {
+                    itemCount: head + list.length + (_sending ? 1 : 0),
+                    itemBuilder: (_, index) {
+                      if (index < head) {
+                        return Center(
+                          child: TextButton.icon(
+                            key: const ValueKey('assistant_load_older'),
+                            onPressed: _loadOlderMessages,
+                            icon: Icon(Icons.history, color: c.subtle),
+                            label: Text(
+                              context.tr('chat_load_older'),
+                              style: GoogleFonts.inter(fontSize: 14, color: c.subtle),
+                            ),
+                          ),
+                        );
+                      }
+                      final i = index - head;
                       if (i >= list.length) return const _ThinkingDot();
                       final m = list[i];
                       if (m.isUser) return _UserBubble(text: m.text);
-                      final text = m.id == _revealId ? _revealText : m.text;
+                      if (m.id == _revealId) {
+                        return _TypewriterMessage(
+                          key: ValueKey('assistant_reveal_${m.id}'),
+                          full: _revealFull,
+                          webSearches: m.webSearches,
+                          onTick: () => _scrollToEnd(animate: false),
+                          onDone: _onRevealDone,
+                        );
+                      }
                       return _AssistantMessageView(
-                        text: text,
+                        text: m.text,
                         webSearches: m.webSearches,
-                        revealing: m.id == _revealId,
+                        revealing: false,
                       );
                     },
                   );
@@ -869,6 +902,73 @@ class _AssistantMessageView extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// Жавобни «ёзилаётгандек» очиш — ўз Timer'и ва setState'и билан (тезлик аудити 2-тўлқин, эга 2026-12-15):
+/// аввал ҳар 30 мс да БУТУН экран (AppBar, рўйхат, кўринган барча Markdown'лар) қайта қуриларди, энди фақат
+/// шу битта хабар. Рўйхатдан чиқиб кетса ҳам ҳолат сақланади (keep-alive) — эффект охиригача боради.
+class _TypewriterMessage extends StatefulWidget {
+  const _TypewriterMessage({
+    super.key,
+    required this.full,
+    required this.webSearches,
+    required this.onTick,
+    required this.onDone,
+  });
+
+  final String full;
+  final int webSearches;
+  final VoidCallback onTick;
+  final VoidCallback onDone;
+
+  @override
+  State<_TypewriterMessage> createState() => _TypewriterMessageState();
+}
+
+class _TypewriterMessageState extends State<_TypewriterMessage>
+    with AutomaticKeepAliveClientMixin {
+  Timer? _timer;
+  int _shown = 0;
+
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  void initState() {
+    super.initState();
+    final full = widget.full;
+    // Машина босма эффекти — шошилмасдан: қисқа жавоб ~35 белги/с, узуни
+    // тезроқ (1500 белги ≈ 15 с), лекин бир зумда очилмайди.
+    final step = (full.length / 600).ceil().clamp(1, 4);
+    _timer = Timer.periodic(const Duration(milliseconds: 30), (t) {
+      if (!mounted) {
+        t.cancel();
+        return;
+      }
+      setState(() => _shown = (_shown + step).clamp(0, full.length));
+      widget.onTick();
+      if (_shown >= full.length) {
+        t.cancel();
+        widget.onDone();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return _AssistantMessageView(
+      text: widget.full.substring(0, _shown),
+      webSearches: widget.webSearches,
+      revealing: true,
     );
   }
 }

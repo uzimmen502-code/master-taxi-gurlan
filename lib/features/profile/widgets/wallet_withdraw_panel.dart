@@ -77,12 +77,21 @@ class WalletWithdrawAction extends StatelessWidget {
 
 /// Фойдаланувчи ўз ҳамёнидан пул ечиш аризаси.
 class WalletWithdrawPanel extends StatelessWidget {
-  const WalletWithdrawPanel({super.key, required this.phone, this.birthDateRequired = false});
+  const WalletWithdrawPanel({
+    super.key,
+    required this.phone,
+    this.birthDateRequired = false,
+    this.deviceTrustLimited = false,
+  });
 
   final String phone;
 
   /// [withdrawBirthDateRequired] — экран `users/{uid}` ҳужжатидан ҳисоблайди.
   final bool birthDateRequired;
+
+  /// [DeviceBindingRepository.deviceTrustLimitedFrom] — экран ўша битта `users/{uid}` оқимидан ҳисоблайди
+  /// (тезлик аудити 2-тўлқин, эга 2026-12-15: аввал панел ҳар build'да ўз listener'ини очарди).
+  final bool deviceTrustLimited;
 
   String get _uid => canonicalPhoneId(phone);
 
@@ -95,29 +104,24 @@ class WalletWithdrawPanel extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: 12),
-        StreamBuilder<bool>(
-          stream: DeviceBindingRepository().watchDeviceTrustLimited(phone),
-          builder: (context, snap) {
-            if (snap.data != true) return const SizedBox.shrink();
-            return Container(
-              margin: const EdgeInsets.only(bottom: 10),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.orange.shade50,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: Colors.orange.shade200),
+        if (deviceTrustLimited)
+          Container(
+            margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.orange.shade50,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: Colors.orange.shade200),
+            ),
+            child: Text(
+              context.tr('wlt_wd_new_device'),
+              style: TextStyle(
+                fontSize: 13,
+                color: Colors.orange.shade900,
+                height: 1.35,
               ),
-              child: Text(
-                context.tr('wlt_wd_new_device'),
-                style: TextStyle(
-                  fontSize: 13,
-                  color: Colors.orange.shade900,
-                  height: 1.35,
-                ),
-              ),
-            );
-          },
-        ),
+            ),
+          ),
         WalletWithdrawAction(
           birthDateRequired: birthDateRequired,
           onWithdraw: () => _showWithdrawDialog(context),
@@ -128,52 +132,7 @@ class WalletWithdrawPanel extends StatelessWidget {
           style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
         ),
         const SizedBox(height: 6),
-        StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-          stream: FirebaseFirestore.instance
-              .collection('wallet_withdraw_requests')
-              .where('uid', isEqualTo: uid)
-              .orderBy('createdAt', descending: true)
-              .limit(10)
-              .snapshots(),
-          builder: (context, snap) {
-            if (snap.hasError) {
-              // Хато матни (`snap.error`) фойдаланувчига кўрсатилмайди.
-              return Text(
-                context.tr('wlt_hist_failed'),
-                style: const TextStyle(color: Colors.red, fontSize: 12),
-              );
-            }
-            final docs = snap.data?.docs ?? [];
-            if (docs.isEmpty) {
-              return Text(
-                context.tr('wlt_wd_none'),
-                style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
-              );
-            }
-            return Column(
-              children: docs.map((d) {
-                final m = d.data();
-                final amount = (m['amount'] as num?)?.toInt() ?? 0;
-                final status = (m['status'] ?? '').toString();
-                final card = (m['payoutCardNumber'] ?? '').toString();
-                return Card(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  child: ListTile(
-                    dense: true,
-                    title: Text(formatMoney(amount)),
-                    subtitle: Text(
-                      [
-                        _statusLabel(context, status),
-                        if (card.length >= 4)
-                          '****${card.substring(card.length - 4)}',
-                      ].join(' · '),
-                    ),
-                  ),
-                );
-              }).toList(),
-            );
-          },
-        ),
+        _WithdrawRequestsList(uid: uid),
       ],
     );
   }
@@ -309,6 +268,78 @@ class WalletWithdrawPanel extends StatelessWidget {
               ),
             ],
           ),
+        );
+      },
+    );
+  }
+}
+
+/// Ечиш аризалари рўйхати — оқим state'да (тезлик аудити 2-тўлқин, эга 2026-12-15): аввал панелнинг
+/// ҳар build'ида (ҳар `users/{uid}` ўзгаришида) listener узилиб қайта уланарди.
+class _WithdrawRequestsList extends StatefulWidget {
+  const _WithdrawRequestsList({required this.uid});
+
+  final String uid;
+
+  @override
+  State<_WithdrawRequestsList> createState() => _WithdrawRequestsListState();
+}
+
+class _WithdrawRequestsListState extends State<_WithdrawRequestsList> {
+  late Stream<QuerySnapshot<Map<String, dynamic>>> _stream = _watch(widget.uid);
+
+  static Stream<QuerySnapshot<Map<String, dynamic>>> _watch(String uid) => FirebaseFirestore.instance
+      .collection('wallet_withdraw_requests')
+      .where('uid', isEqualTo: uid)
+      .orderBy('createdAt', descending: true)
+      .limit(10)
+      .snapshots();
+
+  @override
+  void didUpdateWidget(covariant _WithdrawRequestsList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.uid != widget.uid) _stream = _watch(widget.uid);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: _stream,
+      builder: (context, snap) {
+        if (snap.hasError) {
+          // Хато матни (`snap.error`) фойдаланувчига кўрсатилмайди.
+          return Text(
+            context.tr('wlt_hist_failed'),
+            style: const TextStyle(color: Colors.red, fontSize: 12),
+          );
+        }
+        final docs = snap.data?.docs ?? [];
+        if (docs.isEmpty) {
+          return Text(
+            context.tr('wlt_wd_none'),
+            style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
+          );
+        }
+        return Column(
+          children: docs.map((d) {
+            final m = d.data();
+            final amount = (m['amount'] as num?)?.toInt() ?? 0;
+            final status = (m['status'] ?? '').toString();
+            final card = (m['payoutCardNumber'] ?? '').toString();
+            return Card(
+              margin: const EdgeInsets.only(bottom: 8),
+              child: ListTile(
+                dense: true,
+                title: Text(formatMoney(amount)),
+                subtitle: Text(
+                  [
+                    WalletWithdrawPanel._statusLabel(context, status),
+                    if (card.length >= 4) '****${card.substring(card.length - 4)}',
+                  ].join(' · '),
+                ),
+              ),
+            );
+          }).toList(),
         );
       },
     );

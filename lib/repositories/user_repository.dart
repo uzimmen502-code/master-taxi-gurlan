@@ -64,13 +64,15 @@ class UserRepository {
 
   /// Ҳамён кўриниши учун (эга 2026-11-02): шахсий пул ва AVA бонуси. Тўлов текширувларида
   /// фақат [watchBonusBalance] ишлатилсин — бонус бошқа хизматларга сарфланмайди.
-  Stream<({int bonus, int incentive})> watchWalletBalances(String uid) => _col.doc(uid).snapshots().map((s) {
-        final d = s.data();
-        return (
-          bonus: (d?['bonusBalance'] as num?)?.toInt() ?? 0,
-          incentive: (d?['incentiveBalance'] as num?)?.toInt() ?? 0,
-        );
-      });
+  Stream<({int bonus, int incentive})> watchWalletBalances(String uid) =>
+      _col.doc(uid).snapshots().map((s) => walletBalancesFromData(s.data()));
+
+  /// `users/{uid}` маълумотидан ҳамён қолдиқлари — [watchWalletBalances] ва битта user оқимини ўқийдиган
+  /// ҳамён экрани учун ягона манба (тезлик аудити 2-тўлқин, эга 2026-12-15).
+  static ({int bonus, int incentive}) walletBalancesFromData(Map<String, dynamic>? d) => (
+        bonus: (d?['bonusBalance'] as num?)?.toInt() ?? 0,
+        incentive: (d?['incentiveBalance'] as num?)?.toInt() ?? 0,
+      );
 
   /// Wallet ledger — oxirgi operatsiyalar.
   Stream<List<WalletLedgerEntry>> watchWalletLedger(

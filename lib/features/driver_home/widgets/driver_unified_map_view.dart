@@ -22,6 +22,7 @@ import '../controllers/driver_home_controller.dart';
 import '../services/driver_offer_sounds.dart';
 import 'active_ride_card.dart';
 import 'main_action_buttons.dart';
+import 'map_pulse_overlay.dart';
 
 /// Haydovchi bitta xarita ekrani — kutish / chaqiruvlar / safar rejimlari.
 class DriverUnifiedMapView extends StatefulWidget {
@@ -65,6 +66,15 @@ class _DriverUnifiedMapViewState extends State<DriverUnifiedMapView>
   final _locationService = const LocationService();
   late final AnimationController _pulseController;
 
+  /// Пульс — харита устидаги алоҳида қатлам ([MapPulseOverlay]); `GoogleMap` анимация кадрида қайта
+  /// қурилмайди (тезлик аудити 2-тўлқин, эга 2026-12-15). Геометрия камера ҳаракатида янгиланади.
+  final ValueNotifier<MapPulseGeometry?> _pulseGeometry = ValueNotifier<MapPulseGeometry?>(null);
+  LatLng? _pulseTarget;
+  double _cameraZoom = 14;
+  double _devicePixelRatio = 1;
+  bool _pulseGeoBusy = false;
+  bool _pulseGeoDirty = false;
+
   String? _selectedOfferId;
   final Map<String, DateTime> _offerFirstSeen = {};
   final Set<String> _knownOfferIds = {};
@@ -104,8 +114,70 @@ class _DriverUnifiedMapViewState extends State<DriverUnifiedMapView>
   @override
   void dispose() {
     _pulseController.dispose();
+    _pulseGeometry.dispose();
     _tripPosSub?.cancel();
     super.dispose();
+  }
+
+  /// Пульс нуқтаси — энг яқин буюртма (аввалги `offer_pulse` айланасининг шарти билан бир хил).
+  LatLng? _pulseTargetFor(DriverHomeController c) {
+    if (!(c.isOnline && !c.isBusy && c.activeRequests.isNotEmpty)) return null;
+    final nearest = c.nearestRequest;
+    if (nearest == null || (nearest.fromLat == 0 && nearest.fromLng == 0)) return null;
+    return LatLng(nearest.fromLat, nearest.fromLng);
+  }
+
+  void _setPulseTarget(LatLng? target) {
+    if (target == _pulseTarget) return;
+    _pulseTarget = target;
+    if (target == null) {
+      _pulseGeometry.value = null;
+      return;
+    }
+    unawaited(_refreshPulseGeometry());
+  }
+
+  /// Пульс марказини экран координатасига ўтказади (бир вақтда битта платформа сўрови; орада келган
+  /// камера ҳаракати охирида яна бир марта ҳисобланади).
+  Future<void> _refreshPulseGeometry() async {
+    final target = _pulseTarget;
+    if (target == null || !_mapController.isCompleted) return;
+    if (_pulseGeoBusy) {
+      _pulseGeoDirty = true;
+      return;
+    }
+    _pulseGeoBusy = true;
+    try {
+      final ctrl = await _mapController.future;
+      final sc = await ctrl.getScreenCoordinate(target);
+      if (!mounted || _pulseTarget != target) return;
+      _pulseGeometry.value = MapPulseGeometry(
+        center: mapScreenCoordinateToLogical(
+          sc.x,
+          sc.y,
+          devicePixelRatio: _devicePixelRatio,
+          physicalPixels: mapScreenCoordinatesArePhysical(),
+        ),
+        metersPerPixel: metersPerLogicalPixel(target.latitude, _cameraZoom),
+      );
+    } catch (_) {
+      // Харита ҳали тайёр эмас — пульс чизилмайди (маркер барибир ажралиб туради).
+    } finally {
+      _pulseGeoBusy = false;
+      if (_pulseGeoDirty && mounted) {
+        _pulseGeoDirty = false;
+        unawaited(_refreshPulseGeometry());
+      }
+    }
+  }
+
+  void _onCameraMove(CameraPosition position) {
+    _cameraZoom = position.zoom;
+    if (_pulseTarget != null) unawaited(_refreshPulseGeometry());
+  }
+
+  void _onCameraIdle() {
+    if (_pulseTarget != null) unawaited(_refreshPulseGeometry());
   }
 
   void _syncPulseAnimation(bool showOffers) {
@@ -192,21 +264,7 @@ class _DriverUnifiedMapViewState extends State<DriverUnifiedMapView>
       }
     }
 
-    if (c.isOnline && !c.isBusy && c.activeRequests.isNotEmpty) {
-      final nearest = c.nearestRequest;
-      if (nearest != null &&
-          !(nearest.fromLat == 0 && nearest.fromLng == 0)) {
-        final t = _pulseController.value;
-        circles.add(Circle(
-          circleId: const CircleId('offer_pulse'),
-          center: LatLng(nearest.fromLat, nearest.fromLng),
-          radius: 35 + t * 50,
-          fillColor: AppColors.primary.withValues(alpha: 0.1 + t * 0.1),
-          strokeColor: AppColors.primary.withValues(alpha: 0.45 + t * 0.35),
-          strokeWidth: 2,
-        ));
-      }
-    }
+    // Энг яқин буюртма пульси бу ерда эмас — [MapPulseOverlay] (харита ҳар кадрда қайта қурилмасин).
 
     return circles;
   }
@@ -680,12 +738,14 @@ class _DriverUnifiedMapViewState extends State<DriverUnifiedMapView>
         _syncOffers(c.activeRequests);
       }
       _syncOnlineCamera(c);
+      _setPulseTarget(_pulseTargetFor(c));
     });
 
     final inLocalTrip = c.isLocalAcceptedRide && c.acceptedRide != null;
     final showOffers = c.isOnline && !c.isBusy && c.activeRequests.isNotEmpty;
     final selected = showOffers ? _selectedOffer(c) : null;
     _syncPulseAnimation(showOffers);
+    _devicePixelRatio = MediaQuery.devicePixelRatioOf(context);
 
     return PopScope(
       canPop: !inLocalTrip,
@@ -695,26 +755,34 @@ class _DriverUnifiedMapViewState extends State<DriverUnifiedMapView>
       },
       child: Stack(
         children: [
-          AnimatedBuilder(
-            animation: _pulseController,
-            builder: (context, _) => GoogleMap(
-              initialCameraPosition:
-                  CameraPosition(target: _cameraTargetOrWorld(c), zoom: 14),
-              markers: _buildMarkers(c),
-              circles: _buildCircles(c),
-              polylines: inLocalTrip ? _tripPolylines : const {},
-              myLocationEnabled: c.isOnline,
-              myLocationButtonEnabled: c.isOnline,
-              onMapCreated: (controller) {
-                if (!_mapController.isCompleted) {
-                  _mapController.complete(controller);
-                }
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  if (!mounted) return;
-                  _syncOnlineCamera(context.read<DriverHomeController>());
-                });
-              },
-              onTap: _onMapTap,
+          GoogleMap(
+            initialCameraPosition:
+                CameraPosition(target: _cameraTargetOrWorld(c), zoom: 14),
+            markers: _buildMarkers(c),
+            circles: _buildCircles(c),
+            polylines: inLocalTrip ? _tripPolylines : const {},
+            myLocationEnabled: c.isOnline,
+            myLocationButtonEnabled: c.isOnline,
+            onMapCreated: (controller) {
+              if (!_mapController.isCompleted) {
+                _mapController.complete(controller);
+              }
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (!mounted) return;
+                _syncOnlineCamera(context.read<DriverHomeController>());
+                unawaited(_refreshPulseGeometry());
+              });
+            },
+            onCameraMove: _onCameraMove,
+            onCameraIdle: _onCameraIdle,
+            onTap: _onMapTap,
+          ),
+          // Пульс — харита устида алоҳида қатлам: фақат шу қайта чизилади.
+          Positioned.fill(
+            child: MapPulseOverlay(
+              pulse: _pulseController,
+              geometry: _pulseGeometry,
+              color: AppColors.primary,
             ),
           ),
 

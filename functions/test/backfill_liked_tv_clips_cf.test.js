@@ -11,6 +11,9 @@
  *   B5 транзакция: режадан кейин олинган лайк ёзилмайди (триггер билан пойга йўқ)
  *   B6 ROLLBACK: DRY RUN ҳеч нарса ўчирмайди; APPLY — фақат восита ёзганлари ўчади, бошқа кўзгу ва `likes` қолади
  *   B7 `--project` мажбурий, аргументлар, йўл таҳлили
+ *   PRUNE (эга 2026-12-15): P1 DRY RUN ёзмайди; P2 APPLY — фақат манбасиз кўзгулар ўчади (backup тўлиқ маълумот
+ *   билан, likes/stats/бошқа ота тегилмайди); P3 қайта — no-op; P4 транзакция: орада лайк қайтса ўчмайди;
+ *   P5 ROLLBACK — йўқлари асл маълумот билан тикланади, борига тегилмайди, қайта — 0; P6 кодлаш; P7 аргументлар
  */
 'use strict';
 const assert = require('assert');
@@ -82,7 +85,8 @@ async function main() {
   await check('B7 --project мажбурий; аргументлар; йўл таҳлили', async () => {
     await assert.rejects(tool.main([]), /--project/);
     await assert.rejects(tool.main(['--project', PROJECT, '--rollback']), /--rollback/);
-    assert.deepStrictEqual(tool.parseArgs(['--project', 'p', '--apply']), { apply: true, project: 'p', rollback: undefined });
+    assert.deepStrictEqual(tool.parseArgs(['--project', 'p', '--apply']),
+      { apply: true, project: 'p', rollback: undefined, prune: false });
     assert.deepStrictEqual(tool.parseArgs(['--project', 'p']).apply, false);
     assert.deepStrictEqual(tool.parseLikePath(`tv_clips/c1/likes/${A}`), { clipId: 'c1', likerId: A });
     assert.strictEqual(tool.parseLikePath(`posts/p1/likes/${A}`), null);
@@ -162,7 +166,113 @@ async function main() {
     await assert.rejects(tool.main(['--project', 'other-project', '--rollback', applied.backup]), /boshqa/);
   });
 
+  // ── PRUNE (эга 2026-12-15 «ҳа, қўш»): манбаси йўқ кўзгуларни ўчириш ──
+  const K9_TS = new admin.firestore.Timestamp(1700000000, 123456000);
+  const orphanLiker = (i) => `99893${String(i).padStart(7, '0')}`;
+  const mirrorPaths = async () => (await db.collectionGroup('liked_tv_clips').get()).docs.map((d) => d.ref.path).sort();
+  async function seedPrune() {
+    await clearAll();
+    for (const p of ['tv_clip_stats']) await db.recursiveDelete(db.collection(p));
+    await db.doc(`tv_clips/k1/likes/${A}`).set({});
+    await db.doc(`tv_clips/k2/likes/${B}`).set({});
+    await mirrorDoc(A, 'k1').set({ clipId: 'k1', createdAt: admin.firestore.Timestamp.fromMillis(11) });
+    await mirrorDoc(B, 'k2').set({ clipId: 'k2', createdAt: admin.firestore.Timestamp.fromMillis(22) });
+    await mirrorDoc(A, 'k9').set({ clipId: 'k9', createdAt: K9_TS }); // манбаси йўқ
+    await mirrorDoc(A9, 'k3').set({ clipId: 'k3', createdAt: admin.firestore.Timestamp.fromMillis(33) }); // 9 хона, манбасиз
+    await db.doc('posts/p1/liked_tv_clips/x').set({ y: 1 }); // бошқа ота — эътиборсиз
+    await db.doc('tv_clip_stats/k9').set({ likeCount: 3 });
+    for (let i = 0; i < BIG; i += 200) {
+      const b = db.batch();
+      for (let j = i; j < Math.min(BIG, i + 200); j += 1) {
+        b.set(mirrorDoc(orphanLiker(j), 'kbig'), { clipId: 'kbig', createdAt: admin.firestore.Timestamp.fromMillis(j) });
+      }
+      await b.commit();
+    }
+  }
+  await seedPrune();
+  const ORPHANS = 2 + BIG;
+  const KEEP = [`posts/p1/liked_tv_clips/x`, `users/${A}/liked_tv_clips/k1`, `users/${B}/liked_tv_clips/k2`].sort();
+
+  await check('P1 PRUNE DRY RUN — hech narsa o\'chmaydi, backup yo\'q; manbasiz = 2 + 650 (sahifalar)', async () => {
+    const before = await mirrorCount();
+    const r = await quiet(() => tool.main(['--project', PROJECT, '--prune']));
+    assert.deepStrictEqual([r.mirrors, r.otherMirrors, r.orphans, r.deleted, r.backup], [ORPHANS + 2, 1, ORPHANS, 0, null]);
+    assert.strictEqual(await mirrorCount(), before);
+  });
+
+  let pruned = null;
+  await check('P2 PRUNE APPLY — faqat manbasizlar o\'chdi (9 xona ham); likes, tv_clip_stats, boshqa ota tegilmadi; tekshiruv', async () => {
+    pruned = await quiet(() => tool.main(['--project', PROJECT, '--prune', '--apply']));
+    if (pruned.backup) backups.push(pruned.backup);
+    assert.deepStrictEqual([pruned.deleted, pruned.verified, pruned.failedChunks, pruned.skippedInTx], [ORPHANS, ORPHANS, 0, 0]);
+    assert.deepStrictEqual(await mirrorPaths(), KEEP);
+    assert.strictEqual((await db.collectionGroup('likes').count().get()).data().count, 2);
+    assert.strictEqual((await db.doc('tv_clip_stats/k9').get()).data().likeCount, 3);
+    const lines = fs.readFileSync(pruned.backup, 'utf8').trim().split('\n');
+    assert.strictEqual(lines.length, 1 + ORPHANS, 'backup qatorlari');
+    assert.strictEqual(JSON.parse(lines[0]).kind, 'liked_tv_clips_prune');
+    const k9 = lines.slice(1).map((l) => JSON.parse(l)).find((x) => x.clipId === 'k9');
+    assert.deepStrictEqual(k9, { clipId: 'k9', likerId: A, data: { clipId: 'k9', createdAt: { __ts: [1700000000, 123456000] } } });
+  });
+
+  await check('P3 qayta PRUNE APPLY → no-op (o\'chirish 0, backup yo\'q); DRY RUN → manbasiz = 0', async () => {
+    const r = await quiet(() => tool.main(['--project', PROJECT, '--prune', '--apply']));
+    assert.deepStrictEqual([r.orphans, r.deleted, r.backup], [0, 0, null]);
+    assert.strictEqual((await quiet(() => tool.main(['--project', PROJECT, '--prune']))).orphans, 0);
+  });
+
+  await check('P4 tranzaksiya: rejadan keyin layk qaytsa — ko\'zgu O\'CHMAYDI; manbasizi o\'chadi', async () => {
+    await mirrorDoc(A, 'k5').set({ clipId: 'k5', createdAt: admin.firestore.Timestamp.fromMillis(5) });
+    await mirrorDoc(B, 'k6').set({ clipId: 'k6', createdAt: admin.firestore.Timestamp.fromMillis(6) });
+    const plan = await tool.orphanMirrors(db, [{ clipId: 'k5', likerId: A, data: {} }, { clipId: 'k6', likerId: B, data: {} }]);
+    assert.strictEqual(plan.length, 2);
+    await db.doc(`tv_clips/k5/likes/${A}`).set({}); // foydalanuvchi orada layk bosdi
+    const deleted = await tool.pruneChunk(db, plan);
+    assert.deepStrictEqual(deleted, [{ clipId: 'k6', likerId: B }]);
+    assert.ok((await mirrorDoc(A, 'k5').get()).exists);
+    await db.doc(`tv_clips/k5/likes/${A}`).delete();
+    await mirrorDoc(A, 'k5').delete();
+  });
+
+  await check('P5 PRUNE ROLLBACK: DRY RUN yozmaydi; APPLY — yo\'qlari ASL ma\'lumot bilan tiklanadi, bori tegilmaydi; qayta → 0', async () => {
+    // Orada trigger k9 ni qayta yozgan (yangi layk) — rollback uni ustidan yozmasin.
+    await mirrorDoc(A, 'k9').set({ clipId: 'k9', createdAt: admin.firestore.Timestamp.fromMillis(99) });
+    const dry = await quiet(() => tool.main(['--project', PROJECT, '--rollback', pruned.backup]));
+    assert.strictEqual(dry.planned, ORPHANS - 1);
+    assert.strictEqual(await mirrorCount(), KEEP.length + 1);
+    const r = await quiet(() => tool.main(['--project', PROJECT, '--rollback', pruned.backup, '--apply']));
+    assert.deepStrictEqual([r.done, r.failedChunks], [ORPHANS - 1, 0]);
+    assert.strictEqual(await mirrorCount(), KEEP.length + ORPHANS);
+    assert.strictEqual((await mirrorDoc(A, 'k9').get()).data().createdAt.toMillis(), 99);
+    const k3 = (await mirrorDoc(A9, 'k3').get()).data();
+    assert.deepStrictEqual([k3.clipId, k3.createdAt.toMillis()], ['k3', 33]);
+    const big = (await mirrorDoc(orphanLiker(7), 'kbig').get()).data();
+    assert.ok(big.createdAt.isEqual(admin.firestore.Timestamp.fromMillis(7)));
+    assert.strictEqual((await db.collectionGroup('likes').count().get()).data().count, 2, 'likes tegilmadi');
+    const again = await quiet(() => tool.main(['--project', PROJECT, '--rollback', pruned.backup, '--apply']));
+    assert.strictEqual(again.planned, 0);
+  });
+
+  await check('P6 backup kodlash: Timestamp (nanosekund) aniq qaytadi; noma\'lum tur — xato (yozuvdan oldin)', async () => {
+    const data = { clipId: 'z', createdAt: K9_TS, nested: { list: [1, 'a', null, K9_TS] } };
+    const back = tool.decodeValue(JSON.parse(JSON.stringify(tool.encodeValue(data))), admin.firestore.Timestamp);
+    assert.ok(back.createdAt.isEqual(K9_TS));
+    assert.ok(back.nested.list[3].isEqual(K9_TS));
+    assert.deepStrictEqual(back.nested.list.slice(0, 3), [1, 'a', null]);
+    assert.throws(() => tool.encodeValue({ g: new admin.firestore.GeoPoint(1, 2) }), /BACKUP_UNSUPPORTED_VALUE/);
+  });
+
+  await check('P7 argumentlar: --prune bayrog\'i; --prune + --rollback birga emas; ko\'zgu yo\'li tahlili', async () => {
+    assert.strictEqual(tool.parseArgs(['--project', 'p', '--prune']).prune, true);
+    await assert.rejects(tool.main(['--project', PROJECT, '--prune', '--rollback', pruned.backup]), /birga emas/);
+    assert.deepStrictEqual(tool.parseMirrorPath(`users/${A}/liked_tv_clips/c1`), { clipId: 'c1', likerId: A });
+    assert.strictEqual(tool.parseMirrorPath('posts/p1/liked_tv_clips/x'), null);
+    assert.strictEqual(tool.parseMirrorPath(`a/b/users/${A}/liked_tv_clips/c1`), null);
+    await assert.rejects(tool.main(['--project', 'other-project', '--rollback', pruned.backup]), /boshqa/);
+  });
+
   await clearAll();
+  await db.recursiveDelete(db.collection('tv_clip_stats'));
   for (const f of backups) { try { fs.unlinkSync(f); } catch (_) { /* йўқ */ } }
   console.log(`\n${pass}/${pass + failCount} backfill_liked_tv_clips checks passed.`);
   process.exit(failCount ? 1 : 0);

@@ -15,7 +15,11 @@ class AssistantStatus {
     this.priceSearchEnabled = false,
     this.priceSearchDailyLimit = 0,
     this.priceSearchUsedToday = 0,
+    this.agent = AssistantAgentStatus.disabled,
   });
+
+  /// AI агент (шартнома v1 §1, эга 2026-12-15): шу фойдаланувчига очиқми. Сервер майдони йўқ (эски сервер) — ўчиқ.
+  final AssistantAgentStatus agent;
 
   /// «Нарх қидириш» босқичи шу фойдаланувчига очиқ (`settings/assistant.priceSearchStage`).
   /// Plus алоҳида ([pro]) — Plus йўқ бўлса бўлим кўринади, лекин «Plus олинг» варақаси очилади.
@@ -60,6 +64,7 @@ class AssistantStatus {
     final rawPkgs = m['packages'];
     final ps = m['priceSearch'] is Map ? Map<String, dynamic>.from(m['priceSearch'] as Map) : const <String, dynamic>{};
     return AssistantStatus(
+      agent: AssistantAgentStatus.fromMap(m['agent']),
       priceSearchEnabled: ps['enabled'] == true,
       priceSearchDailyLimit: (ps['dailyLimit'] as num?)?.toInt() ?? 0,
       priceSearchUsedToday: (ps['usedToday'] as num?)?.toInt() ?? 0,
@@ -104,7 +109,28 @@ class AssistantStatus {
         priceSearchEnabled: priceSearchEnabled,
         priceSearchDailyLimit: priceSearchDailyLimit,
         priceSearchUsedToday: priceSearchUsedToday,
+        agent: agent,
       );
+}
+
+/// `assistantGetStatus.agent` (шартнома v1 §1): `enabled` — шу фойдаланувчи учун (босқич + тестчилар + пилот туман,
+/// сервер ҳисоблайди); `stage` — `off|internal|pilot|public`. Илова Қ3 саволларини фақат [enabled] да кўрсатади.
+class AssistantAgentStatus {
+  const AssistantAgentStatus({required this.enabled, required this.stage});
+
+  static const disabled = AssistantAgentStatus(enabled: false, stage: 'off');
+
+  final bool enabled;
+  final String stage;
+
+  static AssistantAgentStatus fromMap(Object? raw) {
+    if (raw is! Map) return disabled;
+    final stage = raw['stage'];
+    return AssistantAgentStatus(
+      enabled: raw['enabled'] == true,
+      stage: stage is String && stage.isNotEmpty ? stage : 'off',
+    );
+  }
 }
 
 /// Pro пакет (`settings/assistant.packages` ёки сервер default).

@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../core/l10n/l10n_extension.dart';
-import '../../core/utils/chatgpt_launcher.dart';
 import '../../core/utils/formatters.dart';
 import '../profile/screens/profile_screen.dart';
 import '../profile/screens/wallet_screen.dart';
@@ -13,16 +12,10 @@ import 'widgets/assistant_gpt_colors.dart';
 import 'widgets/assistant_pro_sheet.dart' show assistantBuyConfirmText;
 import '../../core/theme/ava_tokens.dart';
 
-/// Home'даги «ChatGPT + AVA AI» тугмаси — кириш нуқтаси (эга қарори,
-/// 2026-09-21/22):
+/// Home'даги «AVA AI» тугмаси — кириш нуқтаси (эга қарори, 2026-09-21/22; С5, 2026-12-15):
 ///
-/// 1. Рўйхатдан ўтмаган (телефон йўқ) — тарифлар + рўйхатдан ўтиш тавсияси;
-///    ChatGPT иловаси бўлса — уни очиш имкони (AVA чат серверда телефон
-///    талаб қилади).
-/// 2. Рўйхатдан ўтган + қурилмада ChatGPT иловаси бор — танлов: AVA AI
-///    (тарифлар кўрсатилади) ёки ўз обунаси (Plus ва ҳ.к.). Обуна
-///    даражасини илова била олмайди — фақат илова ўрнатилганини текширади.
-/// 3. Рўйхатдан ўтган, ChatGPT иловаси йўқ — тўғридан AVA чат.
+/// 1. Рўйхатдан ўтмаган (телефон йўқ) — тарифлар + рўйхатдан ўтиш тавсияси (AVA чат серверда телефон талаб қилади).
+/// 2. Рўйхатдан ўтган — тўғридан AVA AI чат. Ташқи ChatGPT иловасини танлаш олиб ташланди (С5, эга 2026-12-15).
 ///
 /// Тариф (эга қарори, 2026-11-17; аввалги «бир марталик → доимий» бекор): оддий — бепул
 /// 10 хабар/кун; AVA AI Plus (чат + нарх қидириш) — 25 000 сўм ТЎЛОВ ПАЙТИДАН 10 КУН (кунлар — сервер пакетидан)
@@ -34,15 +27,11 @@ Future<void> openAssistantEntry(
   required Future<void> Function(Widget screen) push,
 }) async {
   final registered = phoneDigits(phone).length >= 9;
-  // `assistantGetStatus` — БИР МАРТА (аудит 12-07: варақа ва чат алоҳида чақирарди, 6.8 с): варақа ва чат шу
-  // натижани бўлишади. Хато → null (ҳеч қаерда «ушланмаган» хато қолмасин); чат ўзи қайта сўрайди.
   final service = AssistantService();
-  final status = registered ? assistantStatusOrNull(service) : null;
-  final chatGptInstalled = await isChatGptAppInstalled();
-  if (!context.mounted) return;
-
-  if (registered && !chatGptInstalled) {
-    await push(AssistantChatScreen(phone: phone, service: service, initialStatus: status));
+  if (registered) {
+    // С5 (эга 2026-12-15): ташқи ChatGPT танлови йўқ — тўғридан AVA AI. `assistantGetStatus` — БИР МАРТА (аудит
+    // 12-07): чат шу натижани ишлатади; хато → null, чат ўзи қайта сўрайди.
+    await push(AssistantChatScreen(phone: phone, service: service, initialStatus: assistantStatusOrNull(service)));
     return;
   }
 
@@ -50,17 +39,13 @@ Future<void> openAssistantEntry(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
-    builder: (_) => AssistantEntrySheet(
-      registered: registered,
-      chatGptInstalled: chatGptInstalled,
-      status: status,
-      service: service,
-    ),
+    builder: (_) => AssistantEntrySheet(registered: registered, service: service),
   );
   if (!context.mounted || choice == null) return;
+  // Варақа энди фақат рўйхатдан ўтмаганга очилади (С5) — `ava`/`paid`/`topUp` рўйхатдан ўтган режимники.
   switch (choice) {
     case _EntryChoice.ava:
-      await push(AssistantChatScreen(phone: phone, service: service, initialStatus: status));
+      await push(AssistantChatScreen(phone: phone, service: service));
     case _EntryChoice.paid:
       // Тўловдан кейин ҳолат ўзгарди — чат янгисини сўрайди (эски натижа узатилмайди).
       await push(AssistantChatScreen(phone: phone, service: service));
@@ -74,17 +59,10 @@ Future<void> openAssistantEntry(
         context,
         MaterialPageRoute(builder: (_) => WalletScreen(phone: phone)),
       );
-    case _EntryChoice.chatGpt:
-      final ok = await openChatGptApp();
-      if (!ok && context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.tr('chatgpt_open_failed'))),
-        );
-      }
   }
 }
 
-enum _EntryChoice { ava, paid, register, chatGpt, topUp }
+enum _EntryChoice { ava, paid, register, topUp }
 
 /// `assistantGetStatus` натижаси; хато бўлса `null` (кутувчи хатони ушлаши шарт эмас).
 Future<AssistantStatus?> assistantStatusOrNull(AssistantService service) async {
@@ -110,13 +88,11 @@ class AssistantEntrySheet extends StatefulWidget {
   const AssistantEntrySheet({
     super.key,
     required this.registered,
-    required this.chatGptInstalled,
     this.status,
     this.service,
   });
 
   final bool registered;
-  final bool chatGptInstalled;
 
   /// Кириш нуқтаси сўраган ҳолат (чат ҳам шуни олади). `null` ва рўйхатдан ўтган — варақа ўзи сўрайди.
   final Future<AssistantStatus?>? status;
@@ -133,7 +109,6 @@ class _AssistantEntrySheetState extends State<AssistantEntrySheet> {
   bool _paying = false;
 
   bool get registered => widget.registered;
-  bool get chatGptInstalled => widget.chatGptInstalled;
 
   @override
   void initState() {
@@ -459,53 +434,6 @@ class _AssistantEntrySheetState extends State<AssistantEntrySheet> {
               ),
               ),
             ),
-
-            // ChatGPT иловаси — ўз обунаси
-            if (chatGptInstalled) ...[
-              const SizedBox(height: 10),
-              Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(18),
-                  onTap: () => Navigator.pop(context, _EntryChoice.chatGpt),
-                  child: Container(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: c.border),
-                    ),
-                    padding: const EdgeInsets.fromLTRB(14, 11, 10, 11),
-                    child: Row(
-                      children: [
-                        Icon(Icons.open_in_new_rounded, color: c.text, size: 22),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                context.tr('assistant_choose_gpt_title'),
-                                style: GoogleFonts.inter(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
-                                  color: c.text,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                context.tr('assistant_choose_gpt_sub'),
-                                style: GoogleFonts.inter(
-                                    fontSize: 12, color: c.subtle, height: 1.3),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Icon(Icons.chevron_right_rounded, color: c.subtle),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ],
           ],
         ),
       ),

@@ -8,10 +8,13 @@ import 'package:markdown/markdown.dart' as md;
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/geo/geo_context.dart';
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/utils/formatters.dart';
 import '../../profile/screens/wallet_screen.dart';
+import '../agent/ava_ai_contract.dart';
 import '../floating/ava_bubble_controller.dart' show AvaBubbleScope;
+import '../models/assistant_chat_context.dart';
 import '../models/assistant_conversation.dart';
 import '../models/assistant_message.dart';
 import '../models/assistant_status.dart';
@@ -19,6 +22,7 @@ import '../services/assistant_service.dart';
 import '../widgets/assistant_drawer.dart';
 import '../widgets/assistant_gpt_colors.dart';
 import '../widgets/assistant_pro_sheet.dart';
+import '../widgets/cards/ava_cards_view.dart';
 import 'assistant_memory_screen.dart';
 import 'price_search_screen.dart';
 
@@ -35,7 +39,14 @@ import 'price_search_screen.dart';
 /// янги суҳбатдан бошланади. Юбориш — `assistantChat` callable. Лимит/Plus
 /// ҳолати серверда ([AssistantStatus]).
 class AssistantChatScreen extends StatefulWidget {
-  const AssistantChatScreen({super.key, required this.phone, this.service, this.initialStatus, this.initialPrompt});
+  const AssistantChatScreen({
+    super.key,
+    required this.phone,
+    this.service,
+    this.initialStatus,
+    this.initialPrompt,
+    this.initialContext,
+  });
 
   final String phone;
 
@@ -49,6 +60,10 @@ class AssistantChatScreen extends StatefulWidget {
   /// AI пуфакчадан (эга 2026-12-13): танланган/ёзилган савол — ҳолат маълум бўлгач БИР марта ўзи юборилади
   /// (лимит тугаган бўлса — одатдагидек Pro варақаси). `null` — бўш суҳбат.
   final String? initialPrompt;
+
+  /// Робот варақасидан (эга 2026-12-15, шартнома v1 §1): қайси экрандан келди — модул, мавзу, фаол туман. Ҳар
+  /// юборишда `context` сифатида кетади (сервер қайта текширади). `null` — фақат фаол туман ([GeoContext]).
+  final AssistantChatContext? initialContext;
 
   @override
   State<AssistantChatScreen> createState() => _AssistantChatScreenState();
@@ -109,7 +124,37 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
   /// Охирги snapshot (улашиш/нусхалаш учун).
   List<AssistantMessage> _lastMessages = const [];
 
+  /// Жавобдаги карточкалар (хабар id → карточкалар): хабар ҳужжатида карточка бўлмаса шу кўрсатилади; ҳужжатдагиси
+  /// (сервер ҳолати билан) устун.
+  final Map<String, List<AvaCard>> _liveCards = {};
+
   String get _uid => phoneDigits(widget.phone);
+
+  /// `assistantChat.context`: экран модули/мавзуси (робот варақасидан) + фаол туман (варақа узатгани, бўлмаса —
+  /// ҳозирги [GeoContext.active]). Шахсий маълумот йўқ.
+  AssistantChatContext _chatContext() {
+    final base = widget.initialContext ?? const AssistantChatContext();
+    final passed = base.activeDistrictId?.trim() ?? '';
+    return base.withDistrict(passed.isNotEmpty ? passed : GeoContext.active.districtId);
+  }
+
+  /// Карточка тугмаси натижаси → сервер (хатоси фақат логга).
+  Future<void> _cardResult(AvaCardRef ref, String result, {String? refId, String? errorCode}) =>
+      _service.cardResult(ref, result, refId: refId, errorCode: errorCode);
+
+  /// Ёрдамчи хабари остидаги карточкалар; йўқ — `null`.
+  Widget? _cardsFor(AssistantMessage m) {
+    final cards = m.cards.isNotEmpty ? m.cards : (_liveCards[m.id] ?? const <AvaCard>[]);
+    final conv = _convId;
+    if (cards.isEmpty || conv == null) return null;
+    return AvaCardsView(
+      key: ValueKey('assistant_cards_${m.id}'),
+      cards: cards,
+      conversationId: conv,
+      messageId: m.id,
+      onResult: _cardResult,
+    );
+  }
 
   @override
   void initState() {
@@ -225,10 +270,16 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
     _scrollToEnd();
 
     try {
-      final reply = await _service.send(text, conversationId: _convId);
+      final reply = await _service.send(
+        text,
+        conversationId: _convId,
+        lang: context.contentLang,
+        context: _chatContext(),
+      );
       if (!mounted) return;
       setState(() {
         _status = reply.status;
+        if (reply.cards.isNotEmpty && reply.messageId.isNotEmpty) _liveCards[reply.messageId] = reply.cards;
         if (_convId != reply.conversationId) {
           _convId = reply.conversationId;
           _convTitle = '';
@@ -741,6 +792,7 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
                         text: m.text,
                         webSearches: m.webSearches,
                         revealing: false,
+                        cards: _cardsFor(m),
                       );
                     },
                   );
@@ -796,11 +848,15 @@ class _AssistantMessageView extends StatelessWidget {
     required this.text,
     required this.webSearches,
     required this.revealing,
+    this.cards,
   });
 
   final String text;
   final int webSearches;
   final bool revealing;
+
+  /// AI агент карточкалари (матн остида; жавоб «ёзилаётганда» кўрсатилмайди).
+  final Widget? cards;
 
   @override
   Widget build(BuildContext context) {
@@ -871,6 +927,8 @@ class _AssistantMessageView extends StatelessWidget {
             },
             builders: {'pre': _CodeBlockBuilder(mono, c)},
           ),
+          if (!revealing && cards != null)
+            Padding(padding: const EdgeInsets.only(top: 4, bottom: 2), child: cards),
           if (!revealing)
             Padding(
               padding: const EdgeInsets.only(top: 6),

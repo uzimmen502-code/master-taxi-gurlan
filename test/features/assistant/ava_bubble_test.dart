@@ -9,6 +9,7 @@ import 'package:ava_gurlan/features/assistant/floating/ava_bubble_overlay.dart';
 import 'package:ava_gurlan/features/assistant/floating/ava_bubble_toggle.dart';
 import 'package:ava_gurlan/features/assistant/floating/ava_quick_sheet.dart';
 import 'package:ava_gurlan/features/assistant/floating/ava_robot.dart';
+import 'package:ava_gurlan/features/assistant/models/assistant_chat_context.dart';
 import 'package:ava_gurlan/features/assistant/models/assistant_conversation.dart';
 import 'package:ava_gurlan/features/assistant/models/assistant_message.dart';
 import 'package:ava_gurlan/features/assistant/models/assistant_status.dart';
@@ -48,7 +49,8 @@ class _FakeService implements AssistantService {
   }
 
   @override
-  Future<AssistantReply> send(String text, {String? conversationId}) async {
+  Future<AssistantReply> send(String text,
+      {String? conversationId, String? lang, AssistantChatContext? context}) async {
     sent.add(text);
     return AssistantReply(reply: 'ok', messageId: 'm2', conversationId: 'c1', status: status!);
   }

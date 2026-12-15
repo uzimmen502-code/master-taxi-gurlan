@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/geo/geo_context.dart';
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/service_config_holder.dart';
 import '../../../core/utils/formatters.dart';
@@ -13,6 +14,7 @@ import '../../supermarket/domain/sm_taxonomy.dart';
 import '../../supermarket/screens/supermarket_home_screen.dart' show openSupermarketWith;
 import '../../supermarket/supermarket_controller.dart' show smBuyerRegionOf;
 import '../assistant_entry.dart';
+import '../models/assistant_chat_context.dart';
 import '../models/assistant_status.dart';
 import '../screens/assistant_chat_screen.dart';
 import '../services/assistant_service.dart';
@@ -22,7 +24,7 @@ import 'ava_robot.dart';
 
 /// Экранга мос тайёр саволлар (канвас BubbleQuestions, эга 2026-12-13 «саволларини мантиқан ўзгартир»):
 /// фақат AI ҲОЗИР жавоб бера оладиганлари («ишлайди»). Янги восита керак бўлганлари (буюртмам қаерда, такси нархи,
-/// пулим нимага ечилди) восита қурилгунча кўрсатилмайди — AI нарх ёки ҳолатни ўйлаб топмасин.
+/// пулим нимага ечилди) — [kAvaAgentQuickQuestions], фақат агент шу фойдаланувчига очиқ бўлса (Қ3, эга 2026-12-15).
 const kAvaQuickQuestions = <String, List<String>>{
   AvaBubbleModules.home: ['ava_q_what_can', 'ava_q_letter'],
   AvaBubbleModules.supermarket: ['ava_q_plov_list', 'ava_q_what_can'],
@@ -33,6 +35,36 @@ const kAvaQuickQuestions = <String, List<String>>{
 
 List<String> avaQuickQuestionsFor(String module) =>
     kAvaQuickQuestions[module] ?? kAvaQuickQuestions[AvaBubbleModules.home]!;
+
+/// Восита талаб қиладиган саволлар (Қ3, эга 2026-12-15: «агент босқичи очиқ бўлса кўрсатилади»; таклиф макети 6) —
+/// фақат `assistantGetStatus.agent.enabled` да, одатдаги саволлардан ОЛДИН. Ўчиқ бўлса варақа ўзгармайди.
+/// «Бугун нима арзонлашди?» бу ерда йўқ — у AI'сиз нарх воситаси ([AvaPriceTools], Қ4).
+const kAvaAgentQuickQuestions = <String, List<String>>{
+  AvaBubbleModules.home: ['ava_q_orders_where', 'ava_q_money_why'],
+  AvaBubbleModules.supermarket: ['ava_q_sm_weekly', 'ava_q_orders_where'],
+  AvaBubbleModules.taxi: ['ava_q_taxi_price', 'ava_q_orders_where'],
+  AvaBubbleModules.wallet: ['ava_q_money_why'],
+};
+
+/// [avaQuickQuestionsFor] каби: номаълум экран — бош саҳифа саволлари.
+List<String> avaAgentQuickQuestionsFor(String module) =>
+    kAvaAgentQuickQuestions[kAvaQuickQuestions.containsKey(module) ? module : AvaBubbleModules.home] ?? const [];
+
+/// Пуфакча экран тури → `context.module` (`kKnownModuleIds`, шартнома v1 §1). Бир модулга тенг бўлмаган экран (бош
+/// саҳифа, ҳамён, бозорлар — бир нечта бозор модули) — `null`: майдон юборилмайди. `taxi` белгисини фақат
+/// шаҳарлараро такси экрани қўяди (`intercity_taxi_screen.dart`).
+const kAvaBubbleContextModules = <String, String>{
+  AvaBubbleModules.supermarket: 'supermarket',
+  AvaBubbleModules.taxi: 'intercity',
+};
+
+/// Робот варақасидан чатга узатиладиган экран ҳолати (шахсий маълумотсиз).
+AssistantChatContext avaBubbleChatContext({required String module, String? subject, String? activeDistrictId}) =>
+    AssistantChatContext(
+      module: kAvaBubbleContextModules[module],
+      subject: subject,
+      activeDistrictId: activeDistrictId ?? GeoContext.active.districtId,
+    );
 
 /// Мини-варақа натижаси: [prompt] — юбориладиган савол; `null` — «Тўлиқ чат» (бўш суҳбат).
 /// [groupId] — нарх воситасидан қатор танланди: Супермаркетда шу гуруҳ очилади (чат эмас).
@@ -157,7 +189,13 @@ Future<void> openAvaBubbleAssistant(
         (id) => (openSupermarket ?? openSupermarketWith)(nav, initialGroupId: id, initialFromBubble: true))(groupId);
     return;
   }
-  await pushScreen(AssistantChatScreen(phone: p, service: svc, initialStatus: status, initialPrompt: r.prompt));
+  await pushScreen(AssistantChatScreen(
+    phone: p,
+    service: svc,
+    initialStatus: status,
+    initialPrompt: r.prompt,
+    initialContext: avaBubbleChatContext(module: module, subject: subject),
+  ));
 }
 
 Future<String> _savedPhone() async => (await SharedPreferences.getInstance()).getString('user_phone') ?? '';
@@ -243,6 +281,13 @@ class _AvaQuickSheetState extends State<AvaQuickSheet> {
             ]),
             const SizedBox(height: 12),
             Wrap(spacing: 8, runSpacing: 8, children: [
+              if (_status?.agent.enabled == true)
+                for (final (i, k) in avaAgentQuickQuestionsFor(widget.module).indexed)
+                  ActionChip(
+                    key: ValueKey('ava_quick_agent_q$i'),
+                    label: Text(context.tr(k)),
+                    onPressed: () => _ask(context.tr(k)),
+                  ),
               for (final (i, k) in avaQuickQuestionsFor(widget.module).indexed)
                 ActionChip(
                   key: ValueKey('ava_quick_q$i'),

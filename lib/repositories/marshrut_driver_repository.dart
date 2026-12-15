@@ -336,6 +336,13 @@ class MarshrutDriverRepository {
     });
 
     // 5. queue/{uid}
+    // Эга 2026-12-15 («тузат»): режа вақти ЎТГАН бўлса (кечикиб рўйхат) навбат
+    // ҳужжатига сервер вақти — сервер қўриқчиси ўтган `queueEligibleAt`ни
+    // барибир ёзув вақтига тузатади (ҳужжат `isActive:false`, goOnline уни
+    // қайта ёзади — тартибга таъсир йўқ). Жадвал (`schedules`) ўзгармади.
+    final Object queueEligibleForQueue = plannedStartAt.isAfter(DateTime.now())
+        ? plannedStartTs
+        : FieldValue.serverTimestamp();
     batch.set(_queue.doc(uid), {
       'driverId': uid,
       'driverName': profile.driverName,
@@ -353,7 +360,7 @@ class MarshrutDriverRepository {
       'date': date,
       'startTime': profile.startTime,
       'plannedStartAt': plannedStartTs,
-      'queueEligibleAt': plannedStartTs,
+      'queueEligibleAt': queueEligibleForQueue,
       'todayTrips': 0,
       'todayRejects': 0,
       'todayTimeouts': 0,
@@ -427,6 +434,10 @@ class MarshrutDriverRepository {
     }
 
     // queue/{uid} — онлайнга қайтганда навбатга ҳам қайта кирсин.
+    // Эга 2026-12-15 («тузат»): навбат тартиб калитлари СЕРВЕР вақти (телефон
+    // соати эмас) — сервер қўриқчиси (`onMarshrutQueueWrite`) ортга сурилган
+    // қийматни тузатади, ҳалол ёзув унга тушмасин; кейинги босқичда rules
+    // `== request.time` ни талаб қила олади. drivers/schedules ўзгармади.
     batch.set(
       _queue.doc(id),
       {
@@ -435,8 +446,8 @@ class MarshrutDriverRepository {
         'autoPausedReason': FieldValue.delete(),
         'autoPausedAt': FieldValue.delete(),
         if (plannedStartTs != null) 'plannedStartAt': plannedStartTs,
-        'actualOnlineAt': actualOnlineTs,
-        'queueEligibleAt': queueEligibleTs,
+        'actualOnlineAt': FieldValue.serverTimestamp(),
+        'queueEligibleAt': FieldValue.serverTimestamp(),
         if (lat != null) 'lat': lat,
         if (lng != null) 'lng': lng,
         'updatedAt': FieldValue.serverTimestamp(),

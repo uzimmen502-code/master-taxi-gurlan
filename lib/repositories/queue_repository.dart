@@ -1,15 +1,17 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/marshrut_driver_option.dart';
 import '../models/queue_entry.dart';
 import '../utils/gurlan_places.dart';
+import 'marshrut_driver_repository.dart';
 
 /// `queue` collection — ҳайдовчи навбати.
 ///
 /// Маршрут-специфик `MarshrutDriverRepository.watchQueuePosition` фақат
-/// позицияни қайтаради. Бу repository эса бутун навбат рўйхатини ва
-/// CRUD амалларни тақдим этади.
+/// позицияни қайтаради. Бу repository эса навбат CRUD амалларини ва
+/// маҳаллий ҳайдовчининг ўрнини ([readMyPosition]) тақдим этади.
 class QueueRepository {
   QueueRepository({FirebaseFirestore? db})
       : _db = db ?? FirebaseFirestore.instance;
@@ -20,18 +22,76 @@ class QueueRepository {
   CollectionReference<Map<String, dynamic>> get _schedules =>
       _db.collection('schedules');
 
-  /// Берилган taxi турига оид актив навбатни кузатиш —
-  /// `onlineAt` бўйича тартибланган.
-  Stream<List<QueueEntry>> watchByType(String taxiType) {
-    return _col
+  /// Ўрни СЕРВЕРДА ҳисобланадиган навбат турлари (`queue_positions/<тур>`).
+  /// ⚠️ Сервер нусхаси: `functions/marshrut_queue_position.js`
+  /// `POSITION_TAXI_TYPES` (эга 2026-12-15) — иккаласи БИРГА ўзгарсин.
+  static const Set<String> serverPositionTypes = {'marshrut', 'alone'};
+
+  /// Ҳайдовчининг навбатдаги ўрни (1-based; навбатда йўқ → 0) — БИР МАРТА.
+  ///
+  /// Эга 2026-12-15 (4-тўлқин, «ҳа, тузат»): аввал ҳайдовчи бош экрани бутун
+  /// фаол навбатни ТИНГЛАРДИ (`watchByType`) — ҳар уланишда N ўқиш, ҳар
+  /// кириш/чиқишда ҳар онлайн ҳайдовчига 1 ўқиш. Маҳаллий навбатдаги ўрин
+  /// UI'да кўрсатилмайди (буюртма ҳаммага бирдан — broadcast), фақат қайта
+  /// киришни тиклаш учун сақланади (`saveLastPosition` → [join]). Энди
+  /// сервер ҳисоблаган БИТТА ҳужжат (`queue_positions/<тур>.order`) керак
+  /// пайтда бир марта ўқилади. Ҳужжат йўқ ёки ўқиб бўлмаса (сервер/rules
+  /// ҳали чиқмаган ёки қайтарилган) — эски йўл: бутун фаол навбат бир марта
+  /// (тартиб қоидаси бир хил — [compareFairQueue]).
+  Future<int> readMyPosition({
+    required String driverId,
+    required String taxiType,
+  }) async {
+    if (driverId.isEmpty) return 0;
+    if (!serverPositionTypes.contains(taxiType)) {
+      return _legacyPositionOnce(driverId, taxiType);
+    }
+    return positionOnceWithFallback(
+      serverOrderDoc: () async {
+        final snap = await _db
+            .collection(MarshrutDriverRepository.queuePositionsCollection)
+            .doc(taxiType)
+            .get();
+        return snap.exists ? snap.data() : null;
+      },
+      legacy: () => _legacyPositionOnce(driverId, taxiType),
+      myDriverId: driverId,
+    );
+  }
+
+  /// Сервер ҳужжати яроқли бўлса — ундан ([MarshrutDriverRepository.positionFromOrderDoc]);
+  /// йўқ / яроқсиз / хато (масалан `permission-denied`) — [legacy].
+  @visibleForTesting
+  static Future<int> positionOnceWithFallback({
+    required Future<Map<String, dynamic>?> Function() serverOrderDoc,
+    required Future<int> Function() legacy,
+    required String myDriverId,
+  }) async {
+    Map<String, dynamic>? data;
+    try {
+      data = await serverOrderDoc();
+    } catch (_) {
+      data = null;
+    }
+    final pos = MarshrutDriverRepository.positionFromOrderDoc(data, myDriverId);
+    return pos ?? await legacy();
+  }
+
+  Future<int> _legacyPositionOnce(String driverId, String taxiType) async {
+    final snap = await _col
         .where('taxiType', isEqualTo: taxiType)
         .where('isActive', isEqualTo: true)
-        .snapshots()
-        .map((snap) {
-      final list = snap.docs.map(QueueEntry.fromDoc).toList();
-      list.sort(_compareFairQueue);
-      return list;
-    });
+        .get();
+    return positionInQueue(
+        snap.docs.map(QueueEntry.fromDoc).toList(growable: false), driverId);
+  }
+
+  /// [entries] адолатли тартибда — [driverId] нинг 1-based ўрни; йўқ → 0.
+  @visibleForTesting
+  static int positionInQueue(List<QueueEntry> entries, String driverId) {
+    final list = [...entries]..sort(compareFairQueue);
+    final i = list.indexWhere((q) => q.driverId == driverId);
+    return i < 0 ? 0 : i + 1;
   }
 
   /// Dispatch timeout policy auto-paused қилган marshrut ҳайдовчилар.
@@ -126,7 +186,7 @@ class QueueRepository {
       if (seats <= 0) continue;
       queue.add(candidates[i]);
     }
-    queue.sort(_compareFairQueue);
+    queue.sort(compareFairQueue);
     return queue
         .take(limit)
         .map(MarshrutDriverOption.fromQueueEntry)
@@ -165,11 +225,15 @@ class QueueRepository {
     if (sched.docs.isEmpty) return;
     final data = sched.docs.first.data();
     final plannedStartAt = data['plannedStartAt'] as Timestamp?;
-    final actualOnlineAt = Timestamp.now();
-    final queueEligibleAt = plannedStartAt != null &&
+    // Эга 2026-12-15 («тузат»): навбат калитлари СЕРВЕР вақти — телефон соати
+    // ёки офлайн навбатда кутган ёзув ҳайдовчини олдинга ўтказмасин; сервер
+    // қўриқчиси (`onMarshrutQueueWrite`) ортга сурилган қийматни тузатади,
+    // ҳалол ёзув эса унга тушмаслиги керак. Режа вақти келажакда бўлса — ўзи.
+    final Object actualOnlineAt = FieldValue.serverTimestamp();
+    final Object queueEligibleAt = plannedStartAt != null &&
             plannedStartAt.toDate().isAfter(DateTime.now())
         ? plannedStartAt
-        : actualOnlineAt;
+        : FieldValue.serverTimestamp();
 
     final prefs = await SharedPreferences.getInstance();
     final lastPos = prefs.getInt('last_queue_pos_$driverId') ?? 0;
@@ -244,7 +308,10 @@ class QueueRepository {
     await prefs.setString('last_queue_date_$driverId', '');
   }
 
-  int _compareFairQueue(QueueEntry a, QueueEntry b) {
+  /// Адолатли навбат тартиби (dispatch ва ўрин).
+  /// ⚠️ Сервер нусхаси: `functions/marshrut_queue_position.js` `compareFairQueue`
+  /// (эга 2026-12-15) — қоида ўзгарса иккаласи БИРГА ўзгарсин.
+  static int compareFairQueue(QueueEntry a, QueueEntry b) {
     final byEligible =
         _compareNullableDate(a.queueEligibleAt, b.queueEligibleAt);
     if (byEligible != 0) return byEligible;
@@ -262,7 +329,7 @@ class QueueRepository {
     return _compareNullableDate(a.onlineAt, b.onlineAt);
   }
 
-  int _compareNullableDate(DateTime? a, DateTime? b) {
+  static int _compareNullableDate(DateTime? a, DateTime? b) {
     if (a == null && b == null) return 0;
     if (a == null) return 1;
     if (b == null) return -1;

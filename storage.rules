@@ -403,6 +403,22 @@ service firebase.storage {
           && ((request.auth.uid == uid && request.auth.token.phone_number is string) || isCatalogAdmin());
     }
 
+    // Махфийлик 2-қисм (эга 2026-12-15): дўкон/витрина расмлари телефонсиз папкада — `tv_shop/<телефон>/` нинг
+    // uid нусхаси (кўчириш — tools/migrate_tv_media_phone_free.js, feat/privacy2-media; янги APK шу ерга юклайди).
+    // Қоида `tv_profile_u` билан бир хил: эгалик — токен uid'и = папка ВА токенда телефон; `image/*` < 8MB
+    // (`tv_shop/` каби); `list` йўқ; ўчириш — эга ёки админ. Тест: functions/test/storage_tv_media_uid_rules.test.js
+    match /tv_shop_u/{uid}/{fileName} {
+      allow get: if true;
+      allow list: if false;
+      allow write: if request.auth != null
+          && request.auth.uid == uid
+          && request.auth.token.phone_number is string
+          && request.resource.size < 8 * 1024 * 1024
+          && request.resource.contentType.matches('image/.*');
+      allow delete: if request.auth != null
+          && ((request.auth.uid == uid && request.auth.token.phone_number is string) || isCatalogAdmin());
+    }
+
     // Туман бўйича жонсиз харита расмлари (эга 2026-12-06) — `districtStaticMapsDaily` Admin SDK
     // билан ёзади. Ўқиш — фақат кирган фойдаланувчи (аввалги `evStaticMap` ID токен талаби каби).
     // Тест: functions/test/storage_district_static_maps_rules.test.js

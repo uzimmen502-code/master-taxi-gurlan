@@ -52,7 +52,10 @@ service cloud.firestore {
             'carInsurance', 'telegramId', 'telegramUsername', 'telegramLinkedAt',
             // Телефон эгалиги исботи (Telegram «контакт улашиш», эга 2026-12-06) — фақат сервер
             // (phone_verification.js). Клиент ўзини «тасдиқланган» деб ёзиб бонус/пул ечиш дарвозасидан ўтмасин.
-            'phoneVerified', 'phoneVerifiedAt', 'phoneVerifiedMethod', 'phoneVerifiedPhone', 'phoneVerifiedTelegramId'
+            'phoneVerified', 'phoneVerifiedAt', 'phoneVerifiedMethod', 'phoneVerifiedPhone', 'phoneVerifiedTelegramId',
+            // Махфийлик 2-қисм (эга 2026-12-15): телефон → `ownerUid` харитаси ва админ тахаллуси — фақат сервер
+            // (owner_uid.js, actor_alias.js). Эга бегона uid ёзса, бировнинг каналига/медиасига «эга» бўлиб оларди.
+            'authUid', 'actorAlias'
           ]);
     }
 
@@ -884,6 +887,8 @@ service cloud.firestore {
       return notChanged('boostUntil')
           && notChanged('socialPostedAt')
           && notChanged('ownerPhone')
+          // Махфийлик 2-қисм (эга 2026-12-15): оммавий эга калити — фақат сервер (муҳр/backfill) ёки яратишда ўзиники.
+          && tvShopSame('ownerUid')
           && notChanged('viewCount')
           && tvShopSame('blockedByParent')
           // Маҳсулот видеоси белгиси (эга 2026-12-07) — фақат сервер (`product_video.js`).
@@ -975,7 +980,10 @@ service cloud.firestore {
               // Сервер қидируви (2026-11-16): фақат onShopItemSearchTokens (functions/market_search_tokens.js).
               'searchTokens',
               // Аралаш эълони расмлари 3 ойдан кейин (эга 2026-12-07): фақат functions/expired_photo_purge.js.
-              'photoPurgeDueAt', 'photosPurgedAt', 'photoPurgePaths', 'photoPurgeCount'];
+              'photoPurgeDueAt', 'photosPurgedAt', 'photoPurgePaths', 'photoPurgeCount',
+              // Махфийлик 2-қисм (эга 2026-12-15): расмлар телефонсиз папкага (`tv_shop_u/<uid>/`) кўчирилди — фақат
+              // сервер (tools/migrate_tv_media_phone_free.js, feat/privacy2-media); эга ўзи ёзолмасин.
+              'mediaRelocatedAt'];
     }
 
     // Карточка белгиси (эга 2026-11-19): нарх тарихи / тасдиқланган белги / қолдиқ — фақат сервер (functions/product_promo.js).
@@ -1099,7 +1107,9 @@ service cloud.firestore {
                'deletion', 'deleted', 'deletedAt', 'revivedAt',
                'incentiveBalance', 'incentiveUpdatedAt',
                'carInsurance', 'telegramId', 'telegramUsername', 'telegramLinkedAt',
-               'phoneVerified', 'phoneVerifiedAt', 'phoneVerifiedMethod', 'phoneVerifiedPhone', 'phoneVerifiedTelegramId'
+               'phoneVerified', 'phoneVerifiedAt', 'phoneVerifiedMethod', 'phoneVerifiedPhone', 'phoneVerifiedTelegramId',
+               // Махфийлик 2-қисм (эга 2026-12-15): фақат сервер (walletFieldsUntouched изоҳи).
+               'authUid', 'actorAlias'
              ])
           && (!('role' in request.resource.data) || request.resource.data.role == 'user');
 
@@ -2937,6 +2947,16 @@ service cloud.firestore {
       allow write: if false;
     }
     match /tutor_contacts/{id} {
+      allow get: if isAuth() && phoneFromToken() != '';
+      allow list, write: if false;
+    }
+    // Махфийлик S4 (эга 2026-12-15): ўша карточка ва телефон ёзуви ТАСОДИФИЙ ID (`tc_…`, профилдаги `cardId`) билан —
+    // ID'дан телефон ўқилмасин. Қоидалар v1 билан бир хил; эски APK v1'ни cutoff'гача ўқийди (сервер иккаласини ёзади).
+    match /tutor_cards_v2/{id} {
+      allow read: if true;
+      allow write: if false;
+    }
+    match /tutor_contacts_v2/{id} {
       allow get: if isAuth() && phoneFromToken() != '';
       allow list, write: if false;
     }
@@ -5103,6 +5123,16 @@ service cloud.firestore {
               && b.get('linkId', '') == a.get('linkId', ''));
     }
 
+    // Махфийлик 2-қисм (эга 2026-12-15, functions/docs/privacy2_contract.md): оммавий эга калити `ownerUid` = эганинг
+    // Firebase Auth uid'и. Яратишда (янги APK) бўлса — фақат ЎЗИНИКИ; бўлмаса сервер ёзади (эски APK). Кейин эга уни
+    // ўзгартира олмайди. Эгалик — DUAL (cutoff'гача): телефон (эски APK) ЁКИ uid (янги APK).
+    function privOwnerUidCreateOk(d) {
+      return !('ownerUid' in d) || d.ownerUid == request.auth.uid;
+    }
+    function privIsDocOwnerByUid() {
+      return isAuth() && resource.data.get('ownerUid', '') == request.auth.uid;
+    }
+
     // TV Market клиплари — ўқиш ҳаммага; ёзиш authed.
     match /tv_clips/{clipId} {
       allow read: if true;
@@ -5143,12 +5173,13 @@ service cloud.firestore {
                   && tvClipRestaurantLinkOk(request.resource.data)
                   && tvClipRealtyLinkOk(request.resource.data)
                   && tvClipProductVideoCreateOk(request.resource.data)
-                  && tvClipSmOfferLinkOk(request.resource.data)));
+                  && tvClipSmOfferLinkOk(request.resource.data)
+                  && privOwnerUidCreateOk(request.resource.data)));
       // Egasi `socialRetryAt`ni o'zgartirsa trigger `force` bilan qayta
       // joylardi — AVA sahifalariga takroriy post. Endi faqat admin/CF.
       allow update: if isAdmin()
           || (isAuth()
-              && phoneDocIdsMatch(userDocIdFromPhoneToken(), resource.data.ownerPhone)
+              && (phoneDocIdsMatch(userDocIdFromPhoneToken(), resource.data.ownerPhone) || privIsDocOwnerByUid())
               && !(request.resource.data.category == 'ad' && resource.data.category != 'ad')
               && tvClipRestaurantLinkUpdateOk()
               && tvClipRealtyLinkUpdateOk()
@@ -5157,7 +5188,7 @@ service cloud.firestore {
               // `ownerPhone` (2026-10-26, review H1): egasi klipni boshqa sotuvchi nomiga o'tkaza olmaydi.
               // `createdAt` (2026-11-02): жойланган сана таҳрирда ўзгармайди.
               && !request.resource.data.diff(resource.data).affectedKeys()
-                  .hasAny(['ownerPhone', 'createdAt', 'expiresAt', 'adDurationDays', 'adTier', 'adScope',
+                  .hasAny(['ownerPhone', 'ownerUid', 'createdAt', 'expiresAt', 'adDurationDays', 'adTier', 'adScope',
                            'regionId', 'status', 'rejectReason', 'productVideo',
                            'socialPost', 'socialPostedAt', 'socialRetryAt',
                            'socialVideoUrl', 'socialConsentAt',
@@ -5174,12 +5205,19 @@ service cloud.firestore {
           || tvClipPlaybackStatsOnly();
       allow delete: if isAdmin()
           || (isAuth()
-              && phoneDocIdsMatch(userDocIdFromPhoneToken(), resource.data.ownerPhone));
+              && (phoneDocIdsMatch(userDocIdFromPhoneToken(), resource.data.ownerPhone) || privIsDocOwnerByUid()));
 
+      // Махфийлик 2-қисм (эга 2026-12-15): янги APK `authorUid` (= request.auth.uid) ёзади, `authorPhone` ЁЗМАЙДИ
+      // (изоҳлар оммавий). Эски APK — аввалгидек `authorPhone`. Иккаласида ҳам `authorUid` бўлса — фақат ўзиники.
+      // uid йўли фақат телефон билан кирган сессияга (аноним изоҳ ёзолмайди). Ўчириш — муаллиф (телефон ёки uid) / админ.
       match /comments/{commentId} {
         allow read: if true;
         allow create: if isAuth()
-            && phoneDocIdsMatch(userDocIdFromPhoneToken(), request.resource.data.authorPhone)
+            && (!('authorUid' in request.resource.data) || request.resource.data.authorUid == request.auth.uid)
+            && (phoneDocIdsMatch(userDocIdFromPhoneToken(), request.resource.data.authorPhone)
+                || (!('authorPhone' in request.resource.data)
+                    && request.resource.data.get('authorUid', '') == request.auth.uid
+                    && phoneFromToken() != ''))
             && request.resource.data.authorName is string
             && request.resource.data.authorName.size() <= 80
             && (
@@ -5193,7 +5231,9 @@ service cloud.firestore {
         allow update: if false;
         allow delete: if isAdmin()
             || (isAuth()
-                && phoneDocIdsMatch(userDocIdFromPhoneToken(), resource.data.authorPhone));
+                && resource.data.get('authorPhone', '') != ''
+                && phoneDocIdsMatch(userDocIdFromPhoneToken(), resource.data.get('authorPhone', '')))
+            || (isAuth() && resource.data.get('authorUid', '') == request.auth.uid);
       }
 
       // Махфийлик 1-қисм (эга 2026-12-15, «ҳа»): ҳужжат ID = лайк босганнинг ТЕЛЕФОНИ — `list` ҳар қандай сессияга
@@ -5316,6 +5356,33 @@ service cloud.firestore {
       }
     }
 
+    // Махфийлик 2-қисм (эга 2026-12-15, functions/docs/privacy2_contract.md §3): uid-калитли ОММАВИЙ кўзгулар —
+    // `tv_public_profiles/{телефон}` ва `tv_shops/{телефон}` нинг телефонсиз нусхаси (ID = эганинг Auth uid'и). Фақат
+    // сервер ёзади (functions/privacy_mirrors.js триггерлари + tools/backfill_privacy2.js). `get` — ҳаммага (янги APK
+    // канал/дўкон сарлавҳаси); `list` — фақат админ (бутун эгалар рўйхати бир сўровда олинмасин).
+    match /tv_public_profiles_u/{ownerUid} {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow write: if false;
+    }
+    match /tv_shops_u/{ownerUid} {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow write: if false;
+    }
+    // `revealContact` аудити (ким кимнинг рақамини очди — телефонлар фақат охирги 4 рақам): фақат админ ўқийди.
+    // Кунлик ҳисоблагич ва 24 соат белгиси — фақат сервер (клиентга ҳеч нарса).
+    match /contact_reveals/{id} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+    match /contact_reveal_limits/{id} {
+      allow read, write: if false;
+    }
+    match /contact_reveal_marks/{id} {
+      allow read, write: if false;
+    }
+
     // Sotuvchi statistikasi (2026-10-25, 6-bosqich): faqat EGASI o'z kunlik hujjatini o'qiydi (get, hujjat ID bilan);
     // ro'yxat va yozish yopiq — faqat recordShopEvent (Cloud Function) yozadi. Takror belgilari — faqat server.
     match /shop_stats/{docId} {
@@ -5348,19 +5415,22 @@ service cloud.firestore {
       allow read: if true;
       // 2026-10-24 (ega: "qoidani qattiqroq qil"): mijoz boostUntil/viewCount/socialPostedAt ni o'zi qo'ya olmaydi,
       // holat/tur/o'lcham tekshiriladi, businessId faqat O'Z ob'ektiga bog'lanadi (tvShopItemCreateOk).
+      // Махфийлик 2-қисм (эга 2026-12-15): `ownerUid` — яратишда фақат ўзиники (privOwnerUidCreateOk), кейин эга
+      // ўзгартира олмайди (tvShopOwnerFieldsLocked); эгалик — телефон ЁКИ uid (cutoff'гача dual).
       allow create: if isAuth()
           && phoneDocIdsMatch(userDocIdFromPhoneToken(), request.resource.data.ownerPhone)
-          && tvShopItemCreateOk();
+          && tvShopItemCreateOk()
+          && privOwnerUidCreateOk(request.resource.data);
       // Ega: faqat o'z matn/rasm/video maydonlari; holatni o'zi faqat 'deleted' ga o'tkazadi (admin bloklagan yoki
       // tasdiqlanmagan hujjatni o'zi 'active' qila olmaydi); businessId o'zgarmaydi (tvShopOwnerUpdateOk).
       allow update: if isAdmin()
           || (isAuth()
-              && phoneDocIdsMatch(userDocIdFromPhoneToken(), resource.data.ownerPhone)
+              && (phoneDocIdsMatch(userDocIdFromPhoneToken(), resource.data.ownerPhone) || privIsDocOwnerByUid())
               && tvShopOwnerFieldsLocked()
               && tvShopOwnerUpdateOk());
       allow delete: if isAdmin()
           || (isAuth()
-              && phoneDocIdsMatch(userDocIdFromPhoneToken(), resource.data.ownerPhone));
+              && (phoneDocIdsMatch(userDocIdFromPhoneToken(), resource.data.ownerPhone) || privIsDocOwnerByUid()));
     }
 
     // ══════════════════════════════════════

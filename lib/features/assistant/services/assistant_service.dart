@@ -1,7 +1,10 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:uuid/uuid.dart';
 
+import '../agent/ava_ai_contract.dart';
+import '../models/assistant_chat_context.dart';
 import '../models/assistant_conversation.dart';
 import '../models/assistant_message.dart';
 import '../models/assistant_status.dart';
@@ -82,21 +85,90 @@ class AssistantService {
   }
 
   /// Хабар юбориш → жавоб матни + янгиланган ҳолат. [conversationId] бўш
-  /// бўлса сервер янги суҳбат очади (id жавобда).
-  Future<AssistantReply> send(String text, {String? conversationId}) async {
-    final res = await _call('assistantChat', {
-      'text': text.trim(),
-      if (conversationId != null && conversationId.isNotEmpty)
-        'conversationId': conversationId,
-    });
+  /// бўлса сервер янги суҳбат очади (id жавобда). [lang] — карточка матнлари тили (`uz_Cyrl|uz_Latn|ru`),
+  /// [context] — қайси экрандан келди (шартнома v1 §1, эга 2026-12-15).
+  Future<AssistantReply> send(
+    String text, {
+    String? conversationId,
+    String? lang,
+    AssistantChatContext? context,
+  }) async {
+    final res = await _call(
+      'assistantChat',
+      chatPayload(text, conversationId: conversationId, lang: lang, context: context),
+    );
     return AssistantReply(
       reply: (res['reply'] ?? '') as String,
       messageId: (res['messageId'] ?? '') as String,
       conversationId: (res['conversationId'] ?? '') as String,
       status: AssistantStatus.fromMap(
           Map<String, dynamic>.from(res['status'] as Map? ?? const {})),
+      cards: AvaCard.listFrom(res['cards']),
     );
   }
+
+  static const _langs = {'uz_Cyrl', 'uz_Latn', 'ru'};
+
+  /// `assistantChat` сўрови (шартнома v1 §1). `cardsVersion` — шу илова тушунадиган карточка версияси: сервер
+  /// карточкани фақат шунда беради (эски APK юбормайди — фақат матн, бугунгидек).
+  static Map<String, dynamic> chatPayload(
+    String text, {
+    String? conversationId,
+    String? lang,
+    AssistantChatContext? context,
+  }) {
+    final ctx = context?.toPayload();
+    return {
+      'text': text.trim(),
+      if (conversationId != null && conversationId.isNotEmpty) 'conversationId': conversationId,
+      'cardsVersion': kAvaCardsVersion,
+      'lang': _langs.contains(lang) ? lang : 'uz_Cyrl',
+      if (ctx != null) 'context': ctx,
+    };
+  }
+
+  /// Бир сессияда юборилган натижалар (`conv/msg/card/row/result`) — такрор чақирилмайди.
+  final Set<String> _cardResultsSent = {};
+
+  /// Карточка тугмаси натижаси → `assistantCardResult` (шартнома v1 §1). Сервер идемпотент (такрор — no-op); илова
+  /// ҳам бир сессияда бир хил натижани қайта юбормайди. Хато фойдаланувчига кўрсатилмайди — фақат логга (амал ўзи
+  /// бажарилган ёки бажарилмаган; карточка ҳолати кейинги очилишда сервердан келади).
+  Future<void> cardResult(
+    AvaCardRef ref,
+    String result, {
+    String? refId,
+    String? errorCode,
+  }) async {
+    final key = '${ref.conversationId}/${ref.messageId}/${ref.cardId}/${ref.rowId ?? ''}/$result';
+    if (_cardResultsSent.contains(key)) return;
+    try {
+      await _call('assistantCardResult', cardResultPayload(ref, result, refId: refId, errorCode: errorCode));
+      _cardResultsSent.add(key);
+    } catch (e) {
+      debugPrint('[Assistant] ASSISTANT_CARD_RESULT_FAILED card=${ref.cardId} row=${ref.rowId ?? '-'} '
+          'result=$result err=${e is AssistantException ? e.code : e.runtimeType}');
+    }
+  }
+
+  static final _refIdRe = RegExp(r'^[A-Za-z0-9_-]{1,64}$');
+
+  /// `assistantCardResult` сўрови. `refId` шартномадаги шаклда бўлмаса — юборилмайди (сервер рад этмасин).
+  static Map<String, dynamic> cardResultPayload(
+    AvaCardRef ref,
+    String result, {
+    String? refId,
+    String? errorCode,
+  }) =>
+      {
+        'conversationId': ref.conversationId,
+        'messageId': ref.messageId,
+        'cardId': ref.cardId,
+        if (ref.rowId != null && ref.rowId!.isNotEmpty) 'rowId': ref.rowId,
+        'result': result,
+        if (refId != null && _refIdRe.hasMatch(refId)) 'refId': refId,
+        if (errorCode != null && errorCode.isNotEmpty)
+          'errorCode': errorCode.length > 64 ? errorCode.substring(0, 64) : errorCode,
+      };
 
   /// Сервер `PRICING_ACK` — бу илова муддатли пасс матнини (кунлар сервер пакетидан) кўрсатади; pass_v3 — 10 кун (эски «доимий» матнли
   /// илова сотиб ололмайди, `app_update_required`).
@@ -178,6 +250,7 @@ class AssistantReply {
     required this.messageId,
     required this.conversationId,
     required this.status,
+    this.cards = const [],
   });
   final String reply;
   final String conversationId;
@@ -185,6 +258,9 @@ class AssistantReply {
   /// `users/{uid}/assistant_messages/{messageId}` — typewriter учун.
   final String messageId;
   final AssistantStatus status;
+
+  /// AI агент карточкалари (шартнома v1 §1) — хабар ҳужжатидагиси билан бир хил; ҳужжат келгунча шу кўрсатилади.
+  final List<AvaCard> cards;
 }
 
 class AssistantPurchaseResult {

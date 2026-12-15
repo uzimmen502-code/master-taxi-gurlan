@@ -4,6 +4,7 @@
 import 'dart:async';
 
 import 'package:ava_gurlan/features/assistant/assistant_entry.dart';
+import 'package:ava_gurlan/features/assistant/models/assistant_chat_context.dart';
 import 'package:ava_gurlan/features/assistant/models/assistant_conversation.dart';
 import 'package:ava_gurlan/features/assistant/models/assistant_message.dart';
 import 'package:ava_gurlan/features/assistant/models/assistant_status.dart';
@@ -30,7 +31,9 @@ class _FakeService implements AssistantService {
   }
 
   @override
-  Future<AssistantReply> send(String text, {String? conversationId}) async => AssistantReply(
+  Future<AssistantReply> send(String text,
+          {String? conversationId, String? lang, AssistantChatContext? context}) async =>
+      AssistantReply(
         reply: 'Салом, қандай ёрдам керак?',
         messageId: 'm2',
         conversationId: 'c1',
@@ -87,7 +90,7 @@ void main() {
       final svc = _FakeService();
       await _pumpSheet(
         tester,
-        AssistantEntrySheet(registered: true, chatGptInstalled: false, status: pending.future, service: svc),
+        AssistantEntrySheet(registered: true, status: pending.future, service: svc),
       );
       await tester.pump();
       expect(find.byKey(const ValueKey('assistant_entry_status_loading')), findsOneWidget);
@@ -107,7 +110,7 @@ void main() {
       final pending = Completer<AssistantStatus?>();
       await _pumpSheet(
         tester,
-        AssistantEntrySheet(registered: true, chatGptInstalled: false, status: pending.future, service: _FakeService()),
+        AssistantEntrySheet(registered: true, status: pending.future, service: _FakeService()),
       );
       await tester.pump();
       expect(find.byKey(const ValueKey('assistant_entry_pay')), findsNothing);
@@ -121,7 +124,7 @@ void main() {
       await _pumpSheet(
         tester,
         AssistantEntrySheet(
-            registered: true, chatGptInstalled: false, status: Future.value(null), service: _FakeService()),
+            registered: true, status: Future.value(null), service: _FakeService()),
       );
       await tester.pump();
       await tester.pump();
@@ -132,7 +135,7 @@ void main() {
 
     testWidgets('рўйхатдан ўтмаган — ҳолат сўралмайди, тариф матни (маълумот) бор, «Тўлаш» йўқ', (tester) async {
       final svc = _FakeService(_status(pro: false));
-      await _pumpSheet(tester, AssistantEntrySheet(registered: false, chatGptInstalled: false, service: svc));
+      await _pumpSheet(tester, AssistantEntrySheet(registered: false, service: svc));
       await tester.pump();
       expect(svc.statusCalls, 0);
       expect(find.byKey(const ValueKey('assistant_entry_status_loading')), findsNothing);
@@ -142,7 +145,7 @@ void main() {
 
     testWidgets('кириш нуқтаси натижа бермаса (null future эмас) — варақа ўзи БИР марта сўрайди', (tester) async {
       final svc = _FakeService(_status(pro: false));
-      await _pumpSheet(tester, AssistantEntrySheet(registered: true, chatGptInstalled: false, service: svc));
+      await _pumpSheet(tester, AssistantEntrySheet(registered: true, service: svc));
       await tester.pump();
       await tester.pump();
       expect(svc.statusCalls, 1);

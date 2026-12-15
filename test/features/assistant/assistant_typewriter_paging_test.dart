@@ -4,6 +4,7 @@
 
 import 'dart:async';
 
+import 'package:ava_gurlan/features/assistant/models/assistant_chat_context.dart';
 import 'package:ava_gurlan/features/assistant/models/assistant_conversation.dart';
 import 'package:ava_gurlan/features/assistant/models/assistant_message.dart';
 import 'package:ava_gurlan/features/assistant/models/assistant_status.dart';
@@ -24,7 +25,8 @@ class _FakeService implements AssistantService {
   void emit(List<AssistantMessage> list) => _messages.add(list);
 
   @override
-  Future<AssistantReply> send(String text, {String? conversationId}) async =>
+  Future<AssistantReply> send(String text,
+          {String? conversationId, String? lang, AssistantChatContext? context}) async =>
       AssistantReply(reply: _reply, messageId: 'm2', conversationId: 'c1', status: status);
 
   @override

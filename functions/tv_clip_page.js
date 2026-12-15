@@ -12,6 +12,8 @@
  */
 'use strict';
 
+const tvFeed = require('./tv_feed'); // телефонли URL текшируви (лента v2 билан бир хил қоида)
+
 /** Firestore hujjat id'si uchun xavfsiz shakl (path'dan keladi). */
 function isSafeClipId(id) {
   return typeof id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(id);
@@ -43,10 +45,24 @@ function formatMoneyUz(value) {
   return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' сўм';
 }
 
-/** Klip hujjatidan eng mos progressiv MP4 (HLS emas — brauzer uchun). */
+/**
+ * Махфийлик 2-қисм (эга 2026-12-15 «ҳа»: /clip ва /s превью расмлари uid папкаларга ўтади, ОЛИБ ТАШЛАНМАЙДИ):
+ * номзодлар тартибида БИРИНЧИ телефонсиз URL (`tv_clips_u/<uid>/…` каби — йўлида телефон ёки эга рақами йўқ);
+ * ҳаммаси телефонли (ҳали кўчирилмаган ҳужжат) бўлса — аввалгидек биринчи бўш бўлмагани (кесилмайди). URL ҳеч қачон
+ * телефондан ЯСАЛМАЙДИ — фақат ҳужжат майдонлари.
+ * @param {Array<*>} urls тартибланган номзодлар.
+ * @param {*} ownerPhone
+ * @return {string}
+ */
+function preferPhoneFreeUrl(urls, ownerPhone) {
+  const list = (urls || []).filter((u) => typeof u === 'string' && u.trim() !== '');
+  return list.find((u) => !tvFeed.isPhonePathMediaUrl(u) && !tvFeed.textHasOwnerPhone(u, ownerPhone)) || list[0] || '';
+}
+
+/** Klip hujjatidan eng mos progressiv MP4 (HLS emas — brauzer uchun); телефонсиз нусха устун (эга 2026-12-15). */
 function pickMp4Url(clip) {
   const v = (clip && clip.videoVariants) || {};
-  return v['720p'] || v['480p'] || v['360p'] || (clip && clip.videoUrl) || '';
+  return preferPhoneFreeUrl([v['720p'], v['480p'], v['360p'], clip && clip.videoUrl], clip && clip.ownerPhone);
 }
 
 const BRAND_CTA = 'AVA — сизга олиб келувчи';
@@ -192,6 +208,7 @@ module.exports = {
   escapeHtml,
   safeUrl,
   pickMp4Url,
+  preferPhoneFreeUrl,
   formatMoneyUz,
   buildClipPageHtml,
   buildClipNotFoundHtml,

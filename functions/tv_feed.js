@@ -546,6 +546,9 @@ const FEED_PUT_CONCURRENCY = 6;
  */
 const FEED_IRRELEVANT_KEYS = Object.freeze([
   'playbackStats', 'socialPost', 'socialPostedAt', 'socialRetryAt',
+  // Махфийлик 2-қисм (эга 2026-12-15): `ownerUid` муҳри/backfill'и лентага кирмайди (v2 uid'ни Auth'дан олади) —
+  // қайта қуриш белгиси бекорга ёзилмасин.
+  'ownerUid',
 ]);
 
 /**
@@ -753,6 +756,7 @@ module.exports = {
   feedPageKey,
   clipToFeedJson,
   feedOwnerId,
+  feedOwnerName,
   feedOwnerNeedsShop,
   feedOwnerCard,
   feedOwnerIdsOf,

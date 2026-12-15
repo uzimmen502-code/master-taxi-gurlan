@@ -779,6 +779,8 @@ function attachHoliday(exportsObj, deps) {
   // ── 1. Админ: байрам ──
   exportsObj.adminUpsertHolidayOccasion = functions.https.onCall(async (data, context) => {
     const actor = await requireAdmin(context);
+    // S2 (эга 2026-12-15): байрам/сават ҳужжати фойдаланувчиларга ўқилади — `updatedBy` тахаллус (admin_audit'да рақам).
+    const actorPublic = deps.actorAlias ? await deps.actorAlias.aliasOf(actor) : actor;
     const occ = sm.trimDeep(data && data.occasion);
     const v = validateOccasion(occ);
     if (!v.ok) throw fail('invalid-argument', 'OCCASION_INVALID', { errors: v.errors.slice(0, 50) });
@@ -795,7 +797,7 @@ function attachHoliday(exportsObj, deps) {
       if (cur && sm.stableStringify(pick(cur)) === sm.stableStringify(pick(clean))) return { changed: false, version: cur.version || 1 };
       const version = (cur && Number.isInteger(cur.version) ? cur.version : 0) + 1;
       const visible = clean.stage === 'public';
-      t.set(ref, { ...clean, visible, version, updatedAt: ts(), updatedBy: actor, ...(cur ? {} : { createdAt: ts() }) });
+      t.set(ref, { ...clean, visible, version, updatedAt: ts(), updatedBy: actorPublic, ...(cur ? {} : { createdAt: ts() }) });
       bSnap.docs.forEach((d) => {
         const want = visible && (d.data() || {}).active === true;
         if ((d.data() || {}).visible !== want) t.update(d.ref, { visible: want, updatedAt: ts() });
@@ -812,6 +814,8 @@ function attachHoliday(exportsObj, deps) {
   // ── 2. Админ: тайёр сават ──
   exportsObj.adminUpsertHolidayBasket = functions.https.onCall(async (data, context) => {
     const actor = await requireAdmin(context);
+    // S2 (эга 2026-12-15): байрам/сават ҳужжати фойдаланувчиларга ўқилади — `updatedBy` тахаллус (admin_audit'да рақам).
+    const actorPublic = deps.actorAlias ? await deps.actorAlias.aliasOf(actor) : actor;
     const basket = sm.trimDeep(data && data.basket);
     const reason = typeof (data && data.reason) === 'string' ? data.reason.trim().slice(0, 300) : '';
     const pre = validateBasket(basket, null);
@@ -832,7 +836,7 @@ function attachHoliday(exportsObj, deps) {
       const visible = basket.active === true && (occSnap.data() || {}).stage === 'public';
       if (cur && sm.stableStringify(pick(cur)) === sm.stableStringify(pick(basket)) && cur.visible === visible) return { changed: false, version: cur.version || 1 };
       const version = (cur && Number.isInteger(cur.version) ? cur.version : 0) + 1;
-      t.set(ref, { ...basket, visible, version, updatedAt: ts(), updatedBy: actor, ...(cur ? {} : { createdAt: ts() }) });
+      t.set(ref, { ...basket, visible, version, updatedAt: ts(), updatedBy: actorPublic, ...(cur ? {} : { createdAt: ts() }) });
       t.set(db.collection(ADMIN_AUDIT).doc(), {
         kind: 'holiday_basket_set', actor, target: `${BASKETS}/${basket.id} v${version}`, before: pick(cur), after: pick(basket), reason, at: ts(),
       });

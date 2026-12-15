@@ -242,8 +242,9 @@ function validateMarketTaxonomy(obj) {
  * Битта версия учун ёзиладиган учта ҳужжат (callable ва seed скрипти бир хил шаклда ёзсин — 7-банд).
  * `ts` — serverTimestamp қиймати.
  */
-function buildVersionDocs({ markets, version, previousVersion, actor, ts }) {
-  const doc = { markets, version, updatedAt: ts, updatedBy: actor };
+function buildVersionDocs({ markets, version, previousVersion, actor, ts, publicActor }) {
+  // S2 (эга 2026-12-15): `taxonomy/*` ҳаммага ўқилади — ҳужжатда тахаллус (`publicActor`), audit'да ҳақиқий актор.
+  const doc = { markets, version, updatedAt: ts, updatedBy: publicActor || actor };
   return {
     doc,
     history: { ...doc, previousVersion: previousVersion == null ? null : previousVersion },
@@ -279,6 +280,7 @@ function attachMarketTaxonomy(exportsObj, deps) {
     }
     const markets = taxonomy.markets;
     const ref = db.collection(TAXONOMY_DOC[0]).doc(TAXONOMY_DOC[1]);
+    const publicActor = deps.actorAlias ? await deps.actorAlias.aliasOf(actor) : actor; // S2 (эга 2026-12-15)
 
     let out;
     try {
@@ -296,7 +298,7 @@ function attachMarketTaxonomy(exportsObj, deps) {
         }
         const version = currentVersion + 1;
         const docs = buildVersionDocs({
-          markets, version, previousVersion: snap.exists ? currentVersion : null, actor, ts: ts(),
+          markets, version, previousVersion: snap.exists ? currentVersion : null, actor, ts: ts(), publicActor,
         });
         t.set(ref, docs.doc);
         t.create(db.collection(HISTORY_COLLECTION).doc(`v${version}`), docs.history);

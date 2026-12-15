@@ -168,6 +168,8 @@ function attachModuleConfig(exportsObj, deps) {
     }
     const ref = targetRef(req);
     const geo = await geoFields(req);
+    // S2 (эга 2026-12-15): module_config ҳар қандай сессияга ўқилади — updatedBy тахаллус (audit'да рақам).
+    const actorPublic = deps.actorAlias ? await deps.actorAlias.aliasOf(uid) : uid;
 
     let result;
     try {
@@ -187,7 +189,7 @@ function attachModuleConfig(exportsObj, deps) {
         if (!apply.length && !applyEnforce) return { applied: 0, auditId: null };
 
         const modules = {};
-        const patch = { modules, updatedAt: ts(), updatedBy: uid };
+        const patch = { modules, updatedAt: ts(), updatedBy: actorPublic };
         if (req.scope === 'global') {
           for (const c of apply) modules[c.moduleId] = { status: c.to };
           if (applyEnforce) patch.enforce = applyEnforce.to;

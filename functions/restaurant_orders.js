@@ -45,6 +45,7 @@ const qtyTiers = require('./restaurant_qty_tiers');
 const preorder = require('./restaurant_preorder');
 const moduleGate = require('./module_gate');
 const restaurantClose = require('./restaurant_close');
+const restaurantTesters = require('./restaurant_testers'); // S3 махфийлик (эга 2026-12-15)
 // Ресторан ёпилганда вакансиялари (эга 2026-12-03) — бизнес объекти каскади билан ЯГОНА функция.
 const { closeEmployerVacancies } = require('./business_directory');
 
@@ -711,7 +712,21 @@ function attachRestaurantOrders(exportsObj, deps) {
   exportsObj.getRestaurantsAccess = functions.https.onCall(async (data, context) => {
     const uid = requirePhoneUid(context);
     const a = await moduleAccess(uid);
-    return { allowed: a.allowed, stage: a.stage };
+    if (!(data && data.features === true)) return { allowed: a.allowed, stage: a.stage };
+    // Махфийлик S3 (эга 2026-12-15): янги илова синовчилар рўйхатини ўқимайди — бронь ва бўлимлар кўриниши серверда
+    // (docs/privacy2_contract.md §4.4). Эски чақирув (`features`сиз) — аввалги жавоб, қўшимча ўқишсиз.
+    const [b, s, p] = await db.getAll(
+      db.collection('settings').doc('restaurant_bookings'),
+      db.collection('settings').doc('restaurant_sections'),
+      restaurantTesters.privateRef(db),
+    );
+    const f = restaurantTesters.featureAccessOf({
+      bookingsDoc: b.exists ? (b.data() || {}) : null,
+      sectionsDoc: s.exists ? (s.data() || {}) : null,
+      privateDoc: p.exists ? (p.data() || {}) : null,
+      uid, canon: (x) => canonicalUid(x),
+    });
+    return { allowed: a.allowed, stage: a.stage, bookings: f.bookings, sections: f.sections };
   });
 
   /** D-REST-7: barcha ro'yxatdan o'tadi. Ega, 2026-10-31: «серверда доим дарҳол жонли бўлсин» — yangi obyekt
@@ -850,6 +865,8 @@ function attachRestaurantOrders(exportsObj, deps) {
     if (!restaurantId) throw fail('invalid-argument', 'RESTAURANT_ID_REQUIRED');
     if (!Object.values(RESTAURANT_STATUS).includes(to)) throw fail('invalid-argument', 'STATUS_INVALID');
     const rRef = db.collection(RESTAURANTS).doc(restaurantId);
+    // S2 (эга 2026-12-15): тасдиқланган ресторан оммавий — `approvedBy` тахаллус; admin_audit'да ҳақиқий рақам.
+    const actorPublic = deps.actorAlias ? await deps.actorAlias.aliasOf(actor) : actor;
     const from = await db.runTransaction(async (t) => {
       const s = await t.get(rRef);
       if (!s.exists) throw fail('not-found', 'RESTAURANT_NOT_FOUND');
@@ -858,7 +875,7 @@ function attachRestaurantOrders(exportsObj, deps) {
       if (!allowed.includes(to)) throw fail('failed-precondition', 'RESTAURANT_INVALID_TRANSITION', { from: cur, to });
       t.update(rRef, {
         status: to, updatedAt: ts(),
-        ...(to === 'approved' ? { approvedAt: ts(), approvedBy: actor } : {}),
+        ...(to === 'approved' ? { approvedAt: ts(), approvedBy: actorPublic } : {}),
         ...(to === 'suspended' || to === 'rejected' ? { statusReason: reason } : {}),
       });
       t.set(db.collection(ADMIN_AUDIT).doc(), {
@@ -1143,7 +1160,9 @@ function attachRestaurantOrders(exportsObj, deps) {
     const prevCfg = prev.exists && prev.data()[MODULE_ID] && typeof prev.data()[MODULE_ID] === 'object'
       ? prev.data()[MODULE_ID] : {};
     const batch = db.batch();
-    batch.set(ref, { [MODULE_ID]: { stage, testerIds }, updatedAt: ts(), updatedBy: actor }, { merge: true });
+    // S2 (эга 2026-12-15): module_config ҳар қандай сессияга ўқилади — `updatedBy` тахаллус (admin_audit'да рақам).
+    const actorPublic = deps.actorAlias ? await deps.actorAlias.aliasOf(actor) : actor;
+    batch.set(ref, { [MODULE_ID]: { stage, testerIds }, updatedAt: ts(), updatedBy: actorPublic }, { merge: true });
     batch.set(db.collection(ADMIN_AUDIT).doc(), {
       kind: 'restaurants_stage', actor, target: MODULE_CONFIG.join('/'),
       from: String(prevCfg.stage || ''), to: stage, reason: `testers:${testerIds.length}`, at: ts(),

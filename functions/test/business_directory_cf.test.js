@@ -20,6 +20,13 @@ const {
 const { encode } = require('../geo_hash');
 
 const db = admin.firestore();
+// S2 (эга 2026-12-15): оммавий ҳужжатда админ телефони эмас — `users/{телефон}.actorAlias` (adm_…).
+const actorAliasOf = async (p) => {
+  const a = ((await db.doc(`users/${p}`).get()).data() || {}).actorAlias;
+  assert.ok(/^adm_[0-9a-f]{12}$/.test(String(a)), `alias ${a}`);
+  return a;
+};
+
 const ADMIN = '998915000001';
 const OWNER = '998912000001';
 const OTHER = '998912000002';
@@ -220,7 +227,7 @@ async function main() {
     const d = await biz(target);
     assert.strictEqual(d.name, 'Admin tuzatgan nom');
     assert.strictEqual(d.ownerId, OTHER);
-    assert.strictEqual(d.updatedBy, ADMIN);
+    assert.strictEqual(d.updatedBy, await actorAliasOf(ADMIN));
     const audit = await db.collection('admin_audit').where('kind', '==', 'business_update').get();
     assert.strictEqual(audit.size, before.size + 1);
     const a = audit.docs.map((x) => x.data()).find((x) => x.target === target);
@@ -262,7 +269,7 @@ async function main() {
     assert.strictEqual(d.ownerId, 'admin');
     assert.strictEqual(d.status, 'active');
     assert.strictEqual(d.source, 'admin');
-    assert.strictEqual(d.createdBy, ADMIN);
+    assert.strictEqual(d.createdBy, await actorAliasOf(ADMIN));
     assert.strictEqual(d.geohash4, encode(41.8442, 60.3925, 4));
     const a = (await db.collection('admin_audit').where('kind', '==', 'business_create').get()).docs.map((x) => x.data());
     assert.strictEqual(a.length, 1);
@@ -471,7 +478,7 @@ async function main() {
     const r = await call('adminSetBusinessStatus', { businessId: b1, status: 'blocked', reason: 'soxta do\'kon' }, ADMIN);
     assert.deepStrictEqual([r.changed, r.products], [true, 1]);
     const d = await biz(b1);
-    assert.deepStrictEqual([d.status, d.blockReason, d.blockedBy, d.geohash4, d.geohash], ['blocked', 'soxta do\'kon', ADMIN, undefined, undefined]);
+    assert.deepStrictEqual([d.status, d.blockReason, d.blockedBy, d.geohash4, d.geohash], ['blocked', 'soxta do\'kon', await actorAliasOf(ADMIN), undefined, undefined]);
     assert.deepStrictEqual([d.lat, d.lng, d.blockedGeo], [undefined, undefined, { lat: BASE.lat, lng: BASE.lng }],
       'koordinatasiz hujjatni eski APK umumiy ko\'rinishda ham chizmaydi (Business.tryFromMap -> null); joyi saqlanadi');
     assert.ok(!(await inCell(CELL)).includes(b1), 'xarita so\'rovi (eski APK ham) uni topmaydi');

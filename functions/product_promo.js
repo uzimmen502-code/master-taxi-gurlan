@@ -534,6 +534,8 @@ function attachProductPromo(exportsObj, deps) {
     if (decision !== 'approve' && decision !== 'reject') throw fail('invalid-argument', 'DECISION_INVALID');
     const note = decision === 'reject' ? normalizeReason(data && data.reason) : null;
     if (decision === 'reject' && !note) throw fail('invalid-argument', 'REASON_REQUIRED');
+    // S2 (эга 2026-12-15): маҳсулотда (оммавий) — админ тахаллуси; admin_audit'да ҳақиқий рақам.
+    const actorPublic = deps.actorAlias ? await deps.actorAlias.aliasOf(actor) : actor;
     let res;
     try {
       res = await db.runTransaction(async (t) => {
@@ -560,14 +562,14 @@ function attachProductPromo(exportsObj, deps) {
         if (outcome === 'approve') {
           // Аввалги белги (акция) бўлса — ўрнига (асос жорий нарх, чунки чегирма йўқ).
           const patch = buildApplyPatch(collection, cur, {
-            percent: st.percent, untilMs: millisOf(st.until), actor, nowMs, fv, requestKey: st.requestKey,
-            extraState: { decidedAt: fv.ts(), decidedBy: actor },
+            percent: st.percent, untilMs: millisOf(st.until), actor: actorPublic, nowMs, fv, requestKey: st.requestKey,
+            extraState: { decidedAt: fv.ts(), decidedBy: actorPublic },
           });
           t.update(ref, patch);
           audit.newPrice = patch.promo.price;
         } else {
           t.update(ref, {
-            promoState: { ...st, status: 'rejected', reason: reasonCode, ...(note ? { note } : {}), decidedAt: fv.ts(), decidedBy: actor },
+            promoState: { ...st, status: 'rejected', reason: reasonCode, ...(note ? { note } : {}), decidedAt: fv.ts(), decidedBy: actorPublic },
           });
         }
         t.set(db.collection('admin_audit').doc(), audit);
@@ -596,6 +598,7 @@ function attachProductPromo(exportsObj, deps) {
     if (action !== 'set' && action !== 'clear') throw fail('invalid-argument', 'ACTION_INVALID');
     const percent = data && data.percent;
     const untilMs = data && Number.isSafeInteger(data.untilMs) ? data.untilMs : null;
+    const actorPublic = deps.actorAlias ? await deps.actorAlias.aliasOf(actor) : actor; // S2 (эга 2026-12-15)
     let res;
     try {
       res = await db.runTransaction(async (t) => {
@@ -615,7 +618,7 @@ function attachProductPromo(exportsObj, deps) {
           if (u) throw fail('invalid-argument', u);
           const pr = discountProblem(collection, cur, percent, nowMs);
           if (pr) throw fail('failed-precondition', pr);
-          patch = buildApplyPatch(collection, cur, { percent, untilMs, actor, nowMs, fv, requestKey: requestKeyOf(cur.promoRequest) });
+          patch = buildApplyPatch(collection, cur, { percent, untilMs, actor: actorPublic, nowMs, fv, requestKey: requestKeyOf(cur.promoRequest) });
           Object.assign(audit, { percent, price: priceOf(collection, cur), newPrice: patch.promo.price, until: fv.at(untilMs) });
         }
         t.update(ref, patch);

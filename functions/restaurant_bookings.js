@@ -36,6 +36,7 @@
 const crypto = require('crypto');
 const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 const i18n = require('./notif_i18n');
+const testers = require('./restaurant_testers'); // S3 махфийлик (эга 2026-12-15)
 
 const BOOKINGS = 'restaurant_bookings';
 const EVENTS = 'events';
@@ -234,11 +235,19 @@ function attachRestaurantBookings(exportsObj, deps) {
     if (!cur) return { cfg: null, version: 0 };
     const tiers = sanitizeTiers(cur.tiers) || DEFAULTS.tiers.map((t) => ({ ...t }));
     const pick = (k) => (Number.isInteger(cur[k]) ? cur[k] : DEFAULTS[k]);
+    const stage = STAGES.includes(cur.stage) ? cur.stage : 'off';
+    // S3 (эга 2026-12-15): синовчилар — махфий `server_config/restaurant_testers` дан; фақат `internal`да керак
+    // (бошқа босқичда ўқилмайди, 37-банд).
+    let testerIds = [];
+    if (stage === 'internal') {
+      const priv = await testers.privateRef(db).get();
+      testerIds = testers.testersOf('bookings', priv.exists ? priv.data() : null, cur, (x) => canonicalUid(x));
+    }
     return {
       version: Number.isInteger(cur.version) ? cur.version : 0,
       cfg: {
-        stage: STAGES.includes(cur.stage) ? cur.stage : 'off',
-        testerIds: Array.isArray(cur.testerIds) ? cur.testerIds.map((x) => canonicalUid(String(x))) : [],
+        stage,
+        testerIds,
         tiers,
         slotMin: pick('slotMin'),
         minLeadMin: pick('minLeadMin'),
@@ -687,9 +696,14 @@ function attachRestaurantBookings(exportsObj, deps) {
     const actor = await requireCallerRoles(context, ['admin', 'superadmin'], 'Admin role required');
     const reason = str(data && data.reason, 300);
     const ref = db.collection(CONFIG_DOC[0]).doc(CONFIG_DOC[1]);
+    const privRef = testers.privateRef(db);
+    // S2 (эга 2026-12-15): оммавий ҳужжатда админ телефони эмас — тахаллус (admin_audit'да ҳақиқий рақам қолади).
+    const actorPublic = deps.actorAlias ? await deps.actorAlias.aliasOf(actor) : actor;
     const out = await db.runTransaction(async (t) => {
-      const snap = await t.get(ref);
-      const cur = snap.exists ? (snap.data() || {}) : {};
+      const [snap, priv] = await Promise.all([t.get(ref), t.get(privRef)]);
+      const pub = snap.exists ? (snap.data() || {}) : {};
+      // S3 (эга 2026-12-15): ҳақиқий синовчилар — махфий ҳужжатда (йўқ бўлса — эски оммавий майдон).
+      const cur = { ...pub, testerIds: testers.testersOf('bookings', priv.exists ? priv.data() : null, pub) };
       const next = mergeConfig(data, cur, { fail, canonicalUid });
       const same = snap.exists && JSON.stringify(next) === JSON.stringify({
         stage: cur.stage, testerIds: cur.testerIds, tiers: cur.tiers, slotMin: cur.slotMin, minLeadMin: cur.minLeadMin,
@@ -698,10 +712,15 @@ function attachRestaurantBookings(exportsObj, deps) {
       });
       if (same) return { version: Number.isInteger(cur.version) ? cur.version : 0, changed: false };
       const version = (Number.isInteger(cur.version) ? cur.version : 0) + 1;
-      const doc = { ...next, version, reason, updatedAt: ts(), updatedBy: actor };
+      // Оммавий `testerIds` — фақат `internal` босқичда (эски APK'га шунда керак), акс ҳолда [].
+      const doc = {
+        ...next, testerIds: testers.publicTesterIds('bookings', next, next.testerIds),
+        version, reason, updatedAt: ts(), updatedBy: actorPublic,
+      };
       t.set(ref, doc);
+      t.set(privRef, { bookings: next.testerIds, updatedAt: ts() }, { merge: true });
       t.create(db.collection(HISTORY).doc(`v${version}`), {
-        ...doc,
+        ...doc, testerIds: next.testerIds,
         previous: snap.exists ? { version: cur.version || 0, stage: cur.stage || 'off', tiers: cur.tiers || null } : null,
       });
       t.set(db.collection(ADMIN_AUDIT).doc(), { kind: 'restaurant_bookings_set', actor, target: `v${version}`, reason, at: ts() });

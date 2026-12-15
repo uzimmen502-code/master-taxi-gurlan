@@ -611,6 +611,11 @@ function attachTvSocialPublish(exports, deps) {
             change.after.exists ? (change.after.data() || {}) : null,
             context.params.clipId);
         if (!change.after.exists) return null;
+        // Махфийлик 2-қисм (эга 2026-12-15): эски APK клипни `ownerUid`сиз яратади — фақат ЯРАТИЛИШ воқеасида бир
+        // марта ёзилади (ўз ёзуви update воқеаси → бу ерга қайта кирмайди). Хатоси ижтимоий жойлашни тўхтатмайди.
+        if (!change.before.exists && deps.privacyOwner) {
+          await deps.privacyOwner.stampOwnerUidOnCreate(change.after);
+        }
         const after = change.after.data() || {};
         const before = change.before.exists ? (change.before.data() || {}) : {};
         const becameActive = after.status === 'active' && before.status !== 'active';

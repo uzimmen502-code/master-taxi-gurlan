@@ -124,7 +124,7 @@ async function main() {
     await db.collection('tv_shops').doc(OWNER).set({ name: 'Do\'kon', ownerPhone: OWNER });
     const shop = await call('getMyShopLink', {}, OWNER);
     assert.notStrictEqual(shop.publicId, rid1);
-    assert.deepStrictEqual(await call('resolveShopLink', { publicId: shop.publicId }), { ok: true, available: true, ownerPhone: OWNER, businessId: '' });
+    assert.deepStrictEqual(await call('resolveShopLink', { publicId: shop.publicId }), { ok: true, available: true, ownerUid: '', ownerPhone: OWNER, businessId: '' }); // ownerUid — махфийлик 2-қисм (Auth'да йўқ — '')
   });
 
   await check('L4 /s/<id>: nom (ekranlangan), turi, sotuvdagi taomlar sort bo\'yicha; telefon/manzil YO\'Q; manba qr/link; OG rasm — muqova', async () => {

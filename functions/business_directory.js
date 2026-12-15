@@ -455,6 +455,8 @@ function attachBusinessDirectory(exportsObj, deps) {
   const {
     functions, db, admin, callerPhone, canonicalUid, requireCallerRoles,
   } = deps;
+  // S2 (эга 2026-12-15): businesses / tv_shops / tv_shop_items даги актор — админ тахаллуси (admin_audit'да рақам).
+  const publicActor = async (actor) => (deps.actorAlias ? deps.actorAlias.aliasOf(actor) : actor);
   const HttpsError = functions.https.HttpsError;
   const ts = () => admin.firestore.FieldValue.serverTimestamp();
   const fail = (status, code, message) => new HttpsError(status, message || code, { code });
@@ -762,6 +764,7 @@ function attachBusinessDirectory(exportsObj, deps) {
   exportsObj.adminUpdateBusiness = functions.https.onCall(async (data, context) => {
     const started = Date.now();
     const actor = await requireAdmin(context);
+    const actorPublic = await publicActor(actor); // S2 (эга 2026-12-15): оммавий ҳужжатда тахаллус
     const d = data || {};
     const reason = reasonOf(d);
     const fields = normalizeInput(d, fail);
@@ -774,7 +777,7 @@ function attachBusinessDirectory(exportsObj, deps) {
       if (keys.length === 0) return { changed: false };
       const cur = snap.data() || {};
       if ((fields.branchOf || '') !== (cur.branchOf || '')) await assertBranch(t, cur.ownerId, fields, ref.id);
-      t.update(ref, { ...editPatch(admin.firestore.FieldValue, cur, fields, fail), updatedAt: ts(), updatedBy: actor });
+      t.update(ref, { ...editPatch(admin.firestore.FieldValue, cur, fields, fail), updatedAt: ts(), updatedBy: actorPublic });
       t.set(db.collection(ADMIN_AUDIT).doc(), {
         kind: 'business_update', actor, target: ref.id, reason, changedKeys: keys, at: ts(),
       });
@@ -794,6 +797,7 @@ function attachBusinessDirectory(exportsObj, deps) {
   exportsObj.adminCreateBusiness = functions.https.onCall(async (data, context) => {
     const started = Date.now();
     const actor = await requireAdmin(context);
+    const actorPublic = await publicActor(actor); // S2 (эга 2026-12-15): оммавий ҳужжатда тахаллус
     const d = data || {};
     const reason = reasonOf(d);
     const clientRequestId = str(d.clientRequestId, 64);
@@ -813,7 +817,7 @@ function attachBusinessDirectory(exportsObj, deps) {
       if (snap.exists) return { duplicate: true };
       await assertBranch(t, ownerId, fields, '');
       t.create(ref, {
-        ownerId, ...fields, status: 'active', source: 'admin', createdBy: actor, createdAt: ts(), updatedAt: ts(),
+        ownerId, ...fields, status: 'active', source: 'admin', createdBy: actorPublic, createdAt: ts(), updatedAt: ts(),
       });
       t.set(db.collection(ADMIN_AUDIT).doc(), {
         kind: 'business_create', actor, target: ref.id, reason, ownerId, at: ts(),
@@ -858,6 +862,7 @@ function attachBusinessDirectory(exportsObj, deps) {
   exportsObj.adminSetBusinessStatus = functions.https.onCall(async (data, context) => {
     const started = Date.now();
     const actor = await requireAdmin(context);
+    const actorPublic = await publicActor(actor); // S2 (эга 2026-12-15): оммавий ҳужжатда тахаллус
     const reason = reasonOf(data);
     const status = statusOf(data);
     const ref = db.collection(COLLECTION).doc(docId(data && data.businessId, 'BUSINESS_NOT_FOUND'));
@@ -879,10 +884,10 @@ function attachBusinessDirectory(exportsObj, deps) {
       // Дўкон блоки остидаги йўналишни админ алоҳида блокласа — белги олинади: дўкон очилганда ҳам блокланган қолади.
       const explicitOverParent = status === 'blocked' && was === 'blocked' && !!cur.blockedByParent;
       if (was === status && !explicitOverParent) return { changed: false, ownerId: cur.ownerId };
-      const meta = { blockedAt: ts(), blockedBy: actor, blockReason: reason, blockedByParent: FieldValue.delete() };
+      const meta = { blockedAt: ts(), blockedBy: actorPublic, blockReason: reason, blockedByParent: FieldValue.delete() };
       t.update(ref, status === 'blocked'
-        ? businessBlockPatch(FieldValue, cur, { ...meta, updatedBy: actor })
-        : businessUnblockPatch(FieldValue, cur, { updatedBy: actor }));
+        ? businessBlockPatch(FieldValue, cur, { ...meta, updatedBy: actorPublic })
+        : businessUnblockPatch(FieldValue, cur, { updatedBy: actorPublic }));
       t.set(db.collection(ADMIN_AUDIT).doc(), {
         kind: status === 'blocked' ? 'business_block' : 'business_unblock', actor, target: ref.id, ownerId: cur.ownerId || '', reason, at: ts(),
       });
@@ -905,6 +910,7 @@ function attachBusinessDirectory(exportsObj, deps) {
   exportsObj.adminSetShopStatus = functions.https.onCall(async (data, context) => {
     const started = Date.now();
     const actor = await requireAdmin(context);
+    const actorPublic = await publicActor(actor); // S2 (эга 2026-12-15): оммавий ҳужжатда тахаллус
     const reason = reasonOf(data);
     const status = statusOf(data);
     const phone = canonicalUid(String((data && data.ownerPhone) || ''));
@@ -918,7 +924,7 @@ function attachBusinessDirectory(exportsObj, deps) {
       if (was === status) return { changed: false };
       if (status === 'blocked') {
         t.set(ref, {
-          ownerPhone: phone, status: 'blocked', blockedAt: ts(), blockedBy: actor, blockReason: reason, updatedAt: ts(),
+          ownerPhone: phone, status: 'blocked', blockedAt: ts(), blockedBy: actorPublic, blockReason: reason, updatedAt: ts(),
         }, { merge: true });
       } else {
         t.update(ref, {
@@ -1002,6 +1008,7 @@ function attachBusinessDirectory(exportsObj, deps) {
   exportsObj.adminUpdateBusinessProduct = functions.https.onCall(async (data, context) => {
     const started = Date.now();
     const actor = await requireAdmin(context);
+    const actorPublic = await publicActor(actor); // S2 (эга 2026-12-15): оммавий ҳужжатда тахаллус
     const d = data || {};
     const reason = reasonOf(d);
     const patch = {};
@@ -1051,7 +1058,7 @@ function attachBusinessDirectory(exportsObj, deps) {
       const next = {};
       keys.forEach((k) => { next[k] = patch[k]; });
       if (dropMarker) next.blockedByParent = FieldValue.delete();
-      t.update(ref, { ...next, updatedAt: ts(), updatedBy: actor });
+      t.update(ref, { ...next, updatedAt: ts(), updatedBy: actorPublic });
       t.set(db.collection(ADMIN_AUDIT).doc(), {
         kind: 'business_product_update', actor, target: ref.id, businessId: cur.businessId || '', reason,
         changedKeys: dropMarker && !keys.includes('status') ? [...keys, 'status'] : keys, at: ts(),

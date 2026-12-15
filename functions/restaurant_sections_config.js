@@ -16,6 +16,7 @@
 'use strict';
 
 const { SECTION_KEYS } = require('./restaurant_dish_index');
+const testers = require('./restaurant_testers'); // S3 махфийлик (эга 2026-12-15)
 
 const CONFIG_DOC = ['settings', 'restaurant_sections'];
 const HISTORY = 'restaurant_sections_history';
@@ -96,9 +97,14 @@ function attachRestaurantSectionsConfig(exportsObj, deps) {
     const actor = await requireCallerRoles(context, ['admin', 'superadmin'], 'Admin role required');
     const reason = str(data && data.reason, 300);
     const ref = db.collection(CONFIG_DOC[0]).doc(CONFIG_DOC[1]);
+    const privRef = testers.privateRef(db);
+    // S2 (эга 2026-12-15): оммавий ҳужжатда админ телефони эмас — тахаллус (admin_audit'да ҳақиқий рақам қолади).
+    const actorPublic = deps.actorAlias ? await deps.actorAlias.aliasOf(actor) : actor;
     const out = await db.runTransaction(async (t) => {
-      const snap = await t.get(ref);
-      const cur = snap.exists ? (snap.data() || {}) : {};
+      const [snap, priv] = await Promise.all([t.get(ref), t.get(privRef)]);
+      const pub = snap.exists ? (snap.data() || {}) : {};
+      // S3 (эга 2026-12-15): ҳақиқий синовчилар — махфий ҳужжатда (йўқ бўлса — эски оммавий майдон).
+      const cur = { ...pub, testerIds: testers.testersOf('sections', priv.exists ? priv.data() : null, pub) };
       const next = mergeConfig(data, cur, { fail, canonicalUid });
       const same = snap.exists
         && JSON.stringify(next) === JSON.stringify({
@@ -107,10 +113,15 @@ function attachRestaurantSectionsConfig(exportsObj, deps) {
         });
       if (same) return { version: Number.isInteger(cur.version) ? cur.version : 0, changed: false };
       const version = (Number.isInteger(cur.version) ? cur.version : 0) + 1;
-      const doc = { ...next, version, reason, updatedAt: ts(), updatedBy: actor };
+      // Оммавий ҳужжатда `testerIds` — фақат `internal` босқич бўлса (эски APK'га шунда керак), акс ҳолда [].
+      const doc = {
+        ...next, testerIds: testers.publicTesterIds('sections', next, next.testerIds),
+        version, reason, updatedAt: ts(), updatedBy: actorPublic,
+      };
       t.set(ref, doc);
+      t.set(privRef, { sections: next.testerIds, updatedAt: ts() }, { merge: true });
       t.create(db.collection(HISTORY).doc(`v${version}`), {
-        ...doc,
+        ...doc, testerIds: next.testerIds,
         previous: snap.exists
           ? { version: cur.version || 0, sections: cur.sections || {}, cheapRatingThreshold: cur.cheapRatingThreshold ?? null }
           : null,

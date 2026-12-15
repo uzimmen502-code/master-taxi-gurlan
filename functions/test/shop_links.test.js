@@ -129,8 +129,9 @@ async function main() {
   });
 
   await check('L3 resolveShopLink (loginsiz): do\'kon -> egasi; yo\'nalish -> egasi+yo\'nalish; filial -> otasi; noma\'lum/axlat — mavjud emas', async () => {
-    assert.deepStrictEqual(await call('resolveShopLink', { publicId: shopId }), { ok: true, available: true, ownerPhone: OWNER, businessId: '' });
-    assert.deepStrictEqual(await call('resolveShopLink', { publicId: bizId }), { ok: true, available: true, ownerPhone: OWNER, businessId: 'm1' });
+    // Махфийлик 2-қисм (эга 2026-12-15): `ownerUid` қўшилди (бу тестда Auth фойдаланувчиси йўқ — '').
+    assert.deepStrictEqual(await call('resolveShopLink', { publicId: shopId }), { ok: true, available: true, ownerUid: '', ownerPhone: OWNER, businessId: '' });
+    assert.deepStrictEqual(await call('resolveShopLink', { publicId: bizId }), { ok: true, available: true, ownerUid: '', ownerPhone: OWNER, businessId: 'm1' });
     assert.strictEqual((await call('resolveShopLink', { publicId: branchId })).businessId, 'm1');
     assert.deepStrictEqual(await call('resolveShopLink', { publicId: 'ZZZZZZZZZZ' }), { ok: true, available: false });
     assert.strictEqual((await call('resolveShopLink', { publicId: '../../x' })).available, false);

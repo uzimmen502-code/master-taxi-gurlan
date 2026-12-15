@@ -236,11 +236,16 @@ async function pageItems(db, resolved) {
     if (x.status !== 'active') return false;
     const biz = str(x.businessId, 128);
     return allowed ? allowed.has(biz) : true;
-  }).slice(0, PAGE_ITEMS).map((x) => ({
-    title: x.title,
-    price: x.price,
-    photoUrl: (Array.isArray(x.photoUrls) && x.photoUrls[0]) || x.photoUrl || '',
-  }));
+  }).slice(0, PAGE_ITEMS).map(itemCardOf);
+}
+
+/**
+ * Саҳифа карточкаси (соф). Расм — ҳужжат майдонидан (телефондан ЯСАЛМАЙДИ); махфийлик 2-қисм (эга 2026-12-15 «ҳа»):
+ * телефонсиз (`tv_shop_u/<uid>/…`) нусха устун, ҳали кўчирилмаган бўлса — аввалги биринчи расм (кесилмайди).
+ */
+function itemCardOf(x) {
+  const urls = [...(Array.isArray(x.photoUrls) ? x.photoUrls : []), x.photoUrl];
+  return { title: x.title, price: x.price, photoUrl: page.preferPhoneFreeUrl(urls, x.ownerPhone) };
 }
 
 /// Ресторан саҳифаси учун ўқиладиган таомлар чегараси (`sort`сиз эски ҳужжатлар ҳам қолмасин — тартиб хотирада).
@@ -371,13 +376,23 @@ function attachShopLinks(exportsObj, deps) {
     return { ok: true, publicId: out.publicId, url: urlOf(out.publicId) };
   });
 
-  /** data: { publicId } → { ok, available, ownerPhone?, businessId? } (логинсиз; веб-ҳаволадан илова очилганда). */
+  /**
+   * data: { publicId } → { ok, available, ownerUid?, ownerPhone?, businessId? } (логинсиз; веб-ҳаволадан илова очилганда).
+   * Махфийлик 2-қисм (эга 2026-12-15): `ownerUid` (эганинг Auth uid'и; топилмаса '') — янги илова фақат шуни ишлатади.
+   * `ownerPhone` — эски APK'лар учун cutoff'гача қолади (docs/privacy2_contract.md §4.3).
+   */
   exportsObj.resolveShopLink = functions.https.onCall(async (data) => {
     const r = await resolvePublicId(db, str(data && data.publicId, 16));
     if (!r.available) return { ok: true, available: false };
     // Ресторан: `ownerPhone` атайлаб ЙЎҚ — эски илова буни «мавжуд эмас» деб кўрсатади (дўкон экрани очилмайди).
     if (r.kind === 'restaurant') return { ok: true, available: true, kind: 'restaurant', restaurantId: r.restaurantId };
-    return { ok: true, available: true, ownerPhone: r.ownerPhone, businessId: r.businessId };
+    let ownerUid = '';
+    try {
+      ownerUid = deps.ownerUidSvc ? await deps.ownerUidSvc.uidForPhone(r.ownerPhone) : '';
+    } catch (e) {
+      log({ action: 'resolveShopLink', result: 'error', errorCode: 'OWNER_UID_LOOKUP_FAILED' });
+    }
+    return { ok: true, available: true, ownerUid, ownerPhone: r.ownerPhone, businessId: r.businessId };
   });
 
   /** `/s/<publicId>` (hosting rewrite) — сервер HTML. */
@@ -423,6 +438,6 @@ function attachShopLinks(exportsObj, deps) {
 
 module.exports = {
   attachShopLinks, resolvePublicId, buildShopPageHtml, buildShopNotFoundHtml, newPublicId, isPublicId, langOf, pageItems,
-  playUrlWithReferrer,
+  playUrlWithReferrer, itemCardOf,
   restaurantPageItems, ensureOwnShopLink,
 };

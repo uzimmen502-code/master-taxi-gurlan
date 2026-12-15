@@ -19,6 +19,13 @@ const admin = require('firebase-admin');
 const { requestKeyOf } = require('../product_promo');
 
 const db = admin.firestore();
+// S2 (эга 2026-12-15): оммавий ҳужжатда админ телефони эмас — `users/{телефон}.actorAlias` (adm_…).
+const actorAliasOf = async (p) => {
+  const a = ((await db.doc(`users/${p}`).get()).data() || {}).actorAlias;
+  assert.ok(/^adm_[0-9a-f]{12}$/.test(String(a)), `alias ${a}`);
+  return a;
+};
+
 const FV = admin.firestore.FieldValue;
 const TS = admin.firestore.Timestamp;
 const DAY = 24 * 60 * 60 * 1000;
@@ -107,7 +114,7 @@ async function main() {
     assert.strictEqual(d.priceTracked, 9000);
     assert.strictEqual(d.promo.basePrice, 10000);
     assert.strictEqual(d.promo.percent, 10);
-    assert.strictEqual(d.promo.approvedBy, ADMIN);
+    assert.strictEqual(d.promo.approvedBy, await actorAliasOf(ADMIN));
     const a = (await db.collection('admin_audit').where('kind', '==', 'promo_moderation').get()).docs.map((x) => x.data());
     assert.strictEqual(a.length, 1);
     assert.strictEqual(a[0].newPrice, 9000);

@@ -83,12 +83,13 @@ Target rules:
 - `clip`: `status == 'active'`, not expired (`expiresAt` absent or future), `showPhone != false` → `ownerPhone`.
 - `shop_item`: `status == 'active'` → `ownerPhone`.
 - `shop`: `tv_shops/{phone}` exists and `status != 'blocked'` → phone.
-- `channel` (**PROPOSED** policy): owner has ≥1 active clip with `showPhone != false` among the latest 20 active → phone.
+- `channel` (**PROPOSED** policy, owner may change): owner has ≥1 active clip with `showPhone != false` among the
+  latest 20 active → phone.
 - `ad`: `status == 'active'` → `phone` (≥9 digits) else `ownerId` else `authorPhone` (same order as
   `ad_details_screen.dart:156-160` / `ad_card.dart:72-79`).
-Limit: per caller per Tashkent day, `settings/privacy.revealDailyLimit` (int 1..1000; **PROPOSED default 30**, owner
-decision open). Transaction on `contact_reveal_limits/{callerUid}_{yyyy-mm-dd}` + mark
-`contact_reveal_marks/{sha256(callerUid|kind|id)[:32]}` (24 h). Repeat within 24 h = free, no write.
+Limit: per caller per Tashkent day, `settings/privacy.revealDailyLimit` (int 1..1000; **default 30 — CONFIRMED by the
+owner 2026-12-15 «ок»**). Transaction on `contact_reveal_limits/{callerUid}_{yyyy-mm-dd}` + mark
+`contact_reveal_marks/{sha256(callerUid|kind|id)[:32]}` (24 h). Repeat within 24 h = free, no write (CONFIRMED).
 Audit: every counted reveal → `contact_reveals/{auto}` `{kind, targetId, callerUid, callerTail '***1234', ownerTail,
 day, at, expireAt(+180 d)}` — admin-only read, no client write; logs carry tails only.
 Errors (`status` / `details.code`): `unauthenticated`/`UNAUTHENTICATED`; `unauthenticated`/`PHONE_LOGIN_REQUIRED`
@@ -147,15 +148,26 @@ contacts `get` with phone login; no writes). `tutorTrack({kind, tutorId})` accep
 New APK: list/read `tutor_cards_v2`, contacts `tutor_contacts_v2/{card.tutorId}`, track with `card.tutorId`.
 Remaining leak (not S4): tutor `photoUrl` storage paths may contain the phone (media wave S1).
 
+## 7b. Media (rules only; tool = feat/privacy2-media)
+- Storage `tv_shop_u/{uid}/{file}`: same rule as `tv_profile_u` (owner uid + phone token, `image/*` < 8 MB, get public,
+  no list). New APK uploads shop/vitrine photos there (when `settings/app.tvMediaUidPaths` is on).
+- `tv_shop_items.mediaRelocatedAt` is server-only (in `tvShopModerationKeys`).
+
 ## 8. Indexes needed (new APK queries) — added to deploy list, not to this branch
 - `tv_clips`: `ownerUid ASC, createdAt DESC`
 - `tv_shop_items`: `ownerUid ASC, createdAt DESC`
 
-## 9. Settings `settings/privacy` (public-readable config, admin writes)
-- `revealDailyLimit` int — **PROPOSED 30** (owner decision open).
-- `marshrutPushNoPhone` bool — default **false** (owner decision open). When true, `onMarshrutTripCreate` push has no
-  passenger phone in body and `data.userPhone = ''` (app does not read it: `push_navigation.dart:442-465`, CONFIRMED).
-- `/clip` and `/s` preview images (owner decision open, PROPOSED: uid media paths after migration) — not in this branch.
+## 9. Settings `settings/privacy` (public-readable config, admin writes) and owner decisions (2026-12-15)
+- `revealDailyLimit` int — default **30** (CONFIRMED, owner «ок»).
+- `marshrutPushNoPhone` bool — default **TRUE** (CONFIRMED, owner «ҳа»): `onMarshrutTripCreate` push has no passenger
+  phone in the body and `data.userPhone = ''`. Only an explicit `false` restores the old text (kill-switch). No app build
+  reads `data.userPhone` for `marshrut_request` (`push_navigation.dart:442-465` routes by `tripId`; `enrichFcmData`
+  only sets `screen`; checked lineages c071d247 → 484dd83b → 86fe17e3). The driver still sees/calls the passenger from
+  the trip doc (`trips/{id}.userPhone`, `ride_request_card.dart:46`, `driver_panel_marshrut_screen.dart:328-350`) —
+  unchanged, so acceptance and the call button keep working; only the tray/lock-screen text loses the number.
+- `/clip/**` (`clipPage`) and `/s/**` (`shopPage`) pages (CONFIRMED, owner «ҳа»): images/videos come only from doc fields;
+  a phone-free (`tv_clips_u`/`tv_profile_u`/`tv_shop_u`) URL is preferred, an old phone-path URL is still shown until
+  migrated (no stripping); the HTML adds no phone anywhere (meta, links). User-typed titles are not filtered (owner).
 
 ## 10. Old APKs now vs. cutoff (S7 — not now, owner timing)
 Old APKs keep: `ownerPhone`/`authorPhone` fields, phone-keyed `tv_public_profiles`/`tv_shops`/followers/likes, feed v1,

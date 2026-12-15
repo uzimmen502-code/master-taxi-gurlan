@@ -40,6 +40,13 @@ const EVENTS = 'tutor_events';
 const CONFIG = 'tutor_config';
 const CONFIG_DOC = 'main';
 const ADMIN_AUDIT = 'admin_audit';
+// Махфийлик S4 (эга 2026-12-15, docs/privacy2_contract.md §7): оммавий карточка ID'си телефон эмас — тасодифий
+// `cardId` (профилда, бир марта). Эски APK (≤147) учун `tutor_cards/{телефон}` + `tutor_contacts/{телефон}` cutoff'гача
+// ҳам ёзилади (dual); янги илова — `tutor_cards_v2/{cardId}` + `tutor_contacts_v2/{cardId}` (карточкада tutorId = cardId).
+const CARDS_V2 = 'tutor_cards_v2';
+const CONTACTS_V2 = 'tutor_contacts_v2';
+const CARD_ID_RE = /^tc_[0-9a-f]{24}$/;
+const newCardId = () => `tc_${require('crypto').randomBytes(12).toString('hex')}`;
 
 /** Фанлар (эга рўйхати 2026-11-28 + «Абитуриентларни тайёрлаш»). Тартиб — илова кўрсатиш тартиби. */
 const SUBJECTS = Object.freeze([
@@ -479,18 +486,36 @@ function attachTutors(exportsObj, deps) {
     ...(m.errorCode ? { errorCode: m.errorCode } : {}),
   });
 
-  /** Карточка ҳолатини профилга мослаш (транзакция ичида): кўринса — set, йўқса — delete; контакт ҳам. */
+  /**
+   * Карточка ҳолатини профилга мослаш (транзакция ичида): кўринса — set, йўқса — delete; контакт ҳам.
+   * S4 (эга 2026-12-15): ўша иш `cardId` калитли v2 нусхада ҳам. Қайтаради: профилга ёзиладиган `{cardId}` (янги
+   * берилган бўлса) ёки `{}` — чақирувчи уни профил патчига қўшади (бир транзакция, ID бир марта).
+   */
   function syncPublic(t, id, profile, listed) {
     const cardRef = db.collection(CARDS).doc(id);
     const contactRef = db.collection(CONTACTS).doc(id);
+    const known = CARD_ID_RE.test(String(profile.cardId || '')) ? profile.cardId : '';
+    const cardId = known || (listed ? newCardId() : '');
+    const v2 = cardId ? [db.collection(CARDS_V2).doc(cardId), db.collection(CONTACTS_V2).doc(cardId)] : null;
     if (listed) {
       t.set(cardRef, { ...cardOf(id, profile), updatedAt: ts() });
-      if (profile.phone) t.set(contactRef, { phone: profile.phone, updatedAt: ts() });
-      else t.delete(contactRef);
+      t.set(v2[0], { ...cardOf(cardId, profile), updatedAt: ts() });
+      if (profile.phone) {
+        t.set(contactRef, { phone: profile.phone, updatedAt: ts() });
+        t.set(v2[1], { phone: profile.phone, updatedAt: ts() });
+      } else {
+        t.delete(contactRef);
+        t.delete(v2[1]);
+      }
     } else {
       t.delete(cardRef);
       t.delete(contactRef);
+      if (v2) {
+        t.delete(v2[0]);
+        t.delete(v2[1]);
+      }
     }
+    return cardId && !known ? { cardId } : {};
   }
 
   /** Telegram сонини янгилаш ва профил/карточкага ёзиш (сақлашда ва жадвалда). Карточка йўқ бўлса — фақат профил. */
@@ -502,12 +527,16 @@ function attachTutors(exportsObj, deps) {
       const [snap, cs] = await Promise.all([t.get(ref), t.get(card)]);
       if (!snap.exists) return null;
       const p = snap.data() || {};
+      // S4 (эга 2026-12-15): v2 карточка ҳам (ўқиш — ёзувлардан олдин).
+      const v2Ref = CARD_ID_RE.test(String(p.cardId || '')) ? db.collection(CARDS_V2).doc(p.cardId) : null;
+      const cs2 = v2Ref ? await t.get(v2Ref) : null;
       // Шу орада ҳавола алмашган бўлса — эски натижа ёзилмайди.
       if (!p.telegram || p.telegram.kind !== 'public' || p.telegram.username !== expectUsername) return null;
       const m = mergeTg(p.tg, res, now(), cfg.tgRefreshDays);
       const tg = tgFields(m);
       t.update(ref, { tg, tgNextCheckAt: tg.nextCheckAt });
       if (cs.exists) t.update(card, { tg: { subscribers: tg.subscribers, checkedAt: tg.checkedAt } });
+      if (cs2 && cs2.exists) t.update(v2Ref, { tg: { subscribers: tg.subscribers, checkedAt: tg.checkedAt } });
       return { status: m.status, subscribers: m.subscribers };
     });
   }
@@ -550,8 +579,9 @@ function attachTutors(exportsObj, deps) {
       const merged = { ...(prev || {}), ...patch };
       if (linkChanged) merged.tg = patch.tg;
       const listed = computeListed(merged, cfg, nowMs);
-      t.set(ref, { ...patch, listed }, { merge: true });
-      syncPublic(t, key, merged, listed);
+      // S4: v2 карточка ID'си (биринчи кўринишда берилса) — шу профил ёзувининг ўзида.
+      const extra = syncPublic(t, key, merged, listed);
+      t.set(ref, { ...patch, listed, ...extra }, { merge: true });
       const fields = changedFields(prev, next);
       if (!prev || fields.length) {
         t.create(db.collection(EVENTS).doc(), { tutorId: key, type: prev ? 'updated' : 'created', fields, actor: key, at: ts() });
@@ -581,13 +611,22 @@ function attachTutors(exportsObj, deps) {
   // ── 2. Статистика: кўриш / Telegram'га ўтиш / телефон (кунига бир фойдаланувчидан бир марта) ──
   exportsObj.tutorTrack = functions.https.onCall(async (data, context) => {
     const field = STAT_KINDS[data && data.kind];
-    const tutorId = personKeyOf(data && data.tutorId);
-    if (!field || !tutorId) throw fail('invalid-argument', 'INVALID_REQUEST');
+    // S4 (эга 2026-12-15): эски APK телефон ID юборади, янгиси — `tc_…` cardId (сервер профилдан телефонни топади).
+    const rawId = String((data && data.tutorId) || '');
+    const cardId = CARD_ID_RE.test(rawId) ? rawId : '';
+    if (!field || (!cardId && !personKeyOf(rawId))) throw fail('invalid-argument', 'INVALID_REQUEST');
     // Меҳмон (телефонсиз) — ҳисобланмайди, хато ҳам эмас.
     const viewer = context && context.auth ? personKeyOf(canonicalUid(callerPhone(context))) : null;
-    if (!viewer || viewer === tutorId) return { ok: true, counted: false };
+    if (!viewer) return { ok: true, counted: false };
+    let tutorId = personKeyOf(rawId);
+    if (cardId) {
+      const q = await db.collection(PROFILES).where('cardId', '==', cardId).limit(1).get();
+      tutorId = q.empty ? null : q.docs[0].id;
+      if (!tutorId) return { ok: true, counted: false };
+    }
+    if (viewer === tutorId) return { ok: true, counted: false };
     const mark = db.collection(MARKS).doc(`${tutorId}_${data.kind}_${viewer}_${dayKeyOf(now())}`);
-    const card = db.collection(CARDS).doc(tutorId);
+    const card = cardId ? db.collection(CARDS_V2).doc(cardId) : db.collection(CARDS).doc(tutorId);
     const counted = await db.runTransaction(async (t) => {
       const [m, c] = await Promise.all([t.get(mark), t.get(card)]);
       if (m.exists || !c.exists) return false;
@@ -616,8 +655,8 @@ function attachTutors(exportsObj, deps) {
       if (before === state) return { changed: false, listed: p.listed === true };
       const merged = { ...p, adminState: state };
       const listed = computeListed(merged, cfg, now());
-      t.update(ref, { adminState: state, listed, adminStateAt: ts(), adminStateBy: actor, updatedAt: ts() });
-      syncPublic(t, tutorId, merged, listed);
+      const extra = syncPublic(t, tutorId, merged, listed);
+      t.update(ref, { adminState: state, listed, adminStateAt: ts(), adminStateBy: actor, updatedAt: ts(), ...extra });
       t.create(db.collection(EVENTS).doc(), { tutorId, type: `admin_${state}`, actor, reason, at: ts() });
       t.set(db.collection(ADMIN_AUDIT).doc(), {
         kind: 'tutor_state_set', actor, target: `${PROFILES}/${tutorId}`, before, after: state, reason, at: ts(),
@@ -643,8 +682,8 @@ function attachTutors(exportsObj, deps) {
       if (before === next) return { changed: false, listed: p.listed === true };
       const merged = { ...p, ownerState: next };
       const listed = computeListed(merged, cfg, now());
-      t.update(ref, { ownerState: next, ownerStateAt: ts(), listed, updatedAt: ts() });
-      syncPublic(t, key, merged, listed);
+      const extra = syncPublic(t, key, merged, listed);
+      t.update(ref, { ownerState: next, ownerStateAt: ts(), listed, updatedAt: ts(), ...extra });
       t.create(db.collection(EVENTS).doc(), { tutorId: key, type: `owner_${next}`, actor: key, at: ts() });
       t.set(db.collection(ADMIN_AUDIT).doc(), {
         kind: 'tutor_owner_state', actor: key, target: `${PROFILES}/${key}`, before, after: next, at: ts(),
@@ -724,7 +763,7 @@ function attachTutors(exportsObj, deps) {
 module.exports = {
   attachTutors,
   SUBJECTS, TITLES, CERTS, normalizeCertificates, CENTER_KINDS, SCOPES, MODES, PRICE_KEYS, MIN_PRICE, MAX_PRICE, FREE_MONTHS, MAX_TITLES,
-  PROFILES, CARDS, CONTACTS, STATS, MARKS, EVENTS, CONFIG,
+  PROFILES, CARDS, CONTACTS, STATS, MARKS, EVENTS, CONFIG, CARDS_V2, CONTACTS_V2, CARD_ID_RE,
   addMonthsKey, freePeriodOf, parseTelegram, normalizePhone, isOwnProfilePhoto, normalizeProfile,
   minPriceOf, listKeysOf, queryKeysFor, computeListed, cardOf, fetchTgStats, mergeTg, changedFields, sameValue, messagesOf,
 };

@@ -1466,11 +1466,14 @@ function attachRealty(exports, deps) {
       if (!['active', 'pending', 'blocked'].includes(status)) {
         throw fail('invalid-argument', 'bad_status');
       }
+      // S2 (эга 2026-12-15): оммавий эълонда админ телефони эмас — тахаллус.
+      const actorPublic = deps.actorAlias
+        ? await deps.actorAlias.aliasOf(String(adminPhone || '')) : String(adminPhone || '');
       await db.collection('realty_listings').doc(listingId).update({
         status,
         adminNote: String(d.adminNote || '').trim().slice(0, 300),
         moderatedAt: ts(),
-        moderatedBy: String(adminPhone || '').slice(0, 20),
+        moderatedBy: actorPublic.slice(0, 20),
         updatedAt: ts(),
       });
       return { ok: true, status };

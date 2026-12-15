@@ -29,6 +29,13 @@ const idx = require('../restaurant_dish_index');
 const cfg = require('../restaurant_sections_config');
 
 const db = admin.firestore();
+// S2 (эга 2026-12-15): оммавий ҳужжатда админ телефони эмас — `users/{телефон}.actorAlias` (adm_…).
+const actorAliasOf = async (p) => {
+  const a = ((await db.doc(`users/${p}`).get()).data() || {}).actorAlias;
+  assert.ok(/^adm_[0-9a-f]{12}$/.test(String(a)), `alias ${a}`);
+  return a;
+};
+
 const Timestamp = admin.firestore.Timestamp;
 
 const ADMIN = '998915000001';
@@ -412,7 +419,7 @@ async function main() {
     assert.strictEqual(d.sections.cheap, 'internal');
     for (const k of idx.SECTION_KEYS.filter((x) => x !== 'cheap')) assert.strictEqual(d.sections[k], 'off', k);
     assert.deepStrictEqual(d.testerIds, [NOADMIN]);
-    assert.strictEqual(d.updatedBy, ADMIN);
+    assert.strictEqual(d.updatedBy, await actorAliasOf(ADMIN));
     assert.strictEqual((await db.collection('restaurant_sections_history').doc('v1').get()).exists, true);
     const audit = await db.collection('admin_audit').where('kind', '==', 'restaurant_sections_set').get();
     assert.strictEqual(audit.size, 1);

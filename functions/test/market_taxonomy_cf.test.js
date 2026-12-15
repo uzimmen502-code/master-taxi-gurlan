@@ -21,6 +21,13 @@ const fns = require('../index');
 const admin = require('firebase-admin');
 
 const db = admin.firestore();
+// S2 (эга 2026-12-15): оммавий ҳужжатда админ телефони эмас — `users/{телефон}.actorAlias` (adm_…).
+const actorAliasOf = async (p) => {
+  const a = ((await db.doc(`users/${p}`).get()).data() || {}).actorAlias;
+  assert.ok(/^adm_[0-9a-f]{12}$/.test(String(a)), `alias ${a}`);
+  return a;
+};
+
 const ADMIN = '998915000001';
 const SUPER = '998915000002';
 const DISPATCHER = '998915000003';
@@ -90,7 +97,7 @@ async function main() {
     assert.deepStrictEqual(r, { ok: true, version: 1, changed: true });
     const d = (await taxDoc()).data();
     assert.strictEqual(d.version, 1);
-    assert.strictEqual(d.updatedBy, ADMIN);
+    assert.strictEqual(d.updatedBy, await actorAliasOf(ADMIN));
     assert.ok(d.updatedAt && typeof d.updatedAt.toMillis === 'function');
     assert.deepStrictEqual(Object.keys(d.markets).sort(), ['auto', 'farm', 'livestock', 'meat']);
     assert.deepStrictEqual(d.markets.meat.priceUnits, ['kg']);
@@ -125,7 +132,7 @@ async function main() {
     assert.deepStrictEqual(r, { ok: true, version: 2, changed: true });
     const d = (await taxDoc()).data();
     assert.strictEqual(d.markets.meat.imageUrl, 'https://cdn.example/meat.jpg');
-    assert.strictEqual(d.updatedBy, SUPER);
+    assert.strictEqual(d.updatedBy, await actorAliasOf(SUPER));
     const h = (await db.collection('taxonomy_history').doc('v2').get()).data();
     assert.strictEqual(h.previousVersion, 1);
     assert.ok((await db.collection('taxonomy_history').doc('v1').get()).exists, 'v1 тарихи сақланади');

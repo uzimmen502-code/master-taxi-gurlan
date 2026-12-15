@@ -45,6 +45,9 @@ const realtyGuards = require('./realty_guards');
 const { freeLimitFrom } = require('./realty_settings');
 const photoPurge = require('./expired_photo_purge');
 const shopPurge = require('./shop_item_purge');
+// Махфийлик 2-қисм (эга 2026-12-15): яратилишда `ownerUid` муҳри (privacy_mirrors.js).
+const { phone12 } = require('./owner_uid');
+const { needsOwnerUidStamp } = require('./privacy_mirrors');
 
 /**
  * Расмлари 3 ойдан кейин ўчирилган эълон (эга 2026-12-07) расмсиз янгиланмайди — `PHOTOS_REQUIRED` (3 тил).
@@ -554,6 +557,20 @@ function attachMarketModeration(exportsObj, deps) {
       const before = change.before.exists ? (change.before.data() || {}) : null;
       const after = change.after.data() || {};
       const plan = planShopItemWrite(before, after, Date.now());
+      // Махфийлик 2-қисм (эга 2026-12-15): эски APK маҳсулотни `ownerUid`сиз яратади — яратилишда бир марта ёзилади.
+      // Модерация режаси бор бўлса — ўша транзакциянинг ўзида (иккинчи ёзув йўқ), бўлмаса — алоҳида муҳр.
+      let stampUid = '';
+      if (!before && deps.privacyOwner && needsOwnerUidStamp(null, after)) {
+        if (!plan || plan.kind !== 'create_pending') {
+          await deps.privacyOwner.stampOwnerUidOnCreate(change.after);
+        } else {
+          try {
+            stampUid = await deps.ownerUidSvc.uidForPhone(after.ownerPhone);
+          } catch (e) {
+            log({ action: 'onShopItemModeration', itemId: context.params.itemId, result: 'error', errorCode: 'OWNER_UID_LOOKUP_FAILED' });
+          }
+        }
+      }
       if (!plan) return null;
       const itemId = context.params.itemId;
       const ref = change.after.ref;
@@ -583,12 +600,18 @@ function attachMarketModeration(exportsObj, deps) {
         if (!snap.exists) return 'gone';
         const cur = snap.data() || {};
         if (plan.kind === 'create_pending') {
-          if (!nextStatusOnCreate(cur)) return 'noop';
+          const stamp = stampUid && !cur.ownerUid && phone12(cur.ownerPhone) === phone12(after.ownerPhone)
+            ? { ownerUid: stampUid } : {};
+          if (!nextStatusOnCreate(cur)) {
+            if (!stamp.ownerUid) return 'noop';
+            t.update(ref, stamp);
+            return 'noop_owner_uid';
+          }
           if (auto) {
-            t.update(ref, buildAutoApprovePatch({ nowMs: Date.now(), fv }));
+            t.update(ref, { ...buildAutoApprovePatch({ nowMs: Date.now(), fv }), ...stamp });
             return 'auto_active';
           }
-          t.update(ref, { status: 'pending', submittedAt: fv.ts(), moderationReason: 'new' });
+          t.update(ref, { status: 'pending', submittedAt: fv.ts(), moderationReason: 'new', ...stamp });
           return 'pending';
         }
         if (plan.kind === 'edit_pending') {
@@ -650,6 +673,8 @@ function attachMarketModeration(exportsObj, deps) {
       }
     }
     let result;
+    // S2 (эга 2026-12-15): эълонда (оммавий) — админ тахаллуси; admin_audit'да ҳақиқий рақам.
+    const actorPublic = deps.actorAlias ? await deps.actorAlias.aliasOf(actor) : actor;
     try {
       result = await db.runTransaction(async (t) => {
         const snap = await t.get(ref);
@@ -670,7 +695,7 @@ function attachMarketModeration(exportsObj, deps) {
         // буни эга таҳрири деб ҳисобламайди (edit_pending фақат статус ўзгармаганда).
         const patch = {
           ...edit.patch,
-          ...buildModerationPatch(collection, decision, { cur, actor, reason, nowMs: Date.now(), fv }),
+          ...buildModerationPatch(collection, decision, { cur, actor: actorPublic, reason, nowMs: Date.now(), fv }),
         };
         // Ҳужжатга қўшимча «adminEdited*» майдони ёзилмайди (rules'да ҳимояланмаган бўлар эди) — тарих admin_audit'да.
         t.update(ref, patch);

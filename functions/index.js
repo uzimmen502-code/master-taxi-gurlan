@@ -6,6 +6,17 @@ const crypto = require('crypto');
 admin.initializeApp();
 
 const db = admin.firestore();
+// Махфийлик 2-қисм (эга 2026-12-15): телефон ↔ оммавий `ownerUid` (Auth uid) — фақат серверда (owner_uid.js).
+const ownerUidSvc = require('./owner_uid').createOwnerUid({ db, auth: () => admin.auth() });
+// `ownerUid` муҳри (tv_clips/tv_shop_items яратилишида) ва uid-калитли кўзгулар (privacy_mirrors.js).
+const privacyMirrors = require('./privacy_mirrors');
+const privacyOwner = privacyMirrors.createPrivacyOwner({ db, admin, ownerUidSvc });
+// S2: оммавий ҳужжатлардаги админ актор майдонлари — телефон эмас, тахаллус (`users/{телефон}.actorAlias`).
+const actorAliasLib = require('./actor_alias');
+const actorAlias = actorAliasLib.createActorAlias({ db });
+actorAliasLib.attachActorAlias(exports, { functions, requireCallerRoles, actorAlias });
+// `settings/privacy` (revealDailyLimit, marshrutPushNoPhone) — 60 с кэш.
+const privacySettings = require('./privacy_contact').createPrivacySettings({ db });
 // Рағбат дастурлари (эга 2026-11-02) — AVA дўкони буюртмасида сарфлаш/қайтариш.
 const incentivesCore = require('./incentives');
 const { attachIncentives } = incentivesCore;
@@ -97,7 +108,7 @@ attachLocalTaxiNearby(exports, { functions, db, callerPhone, canonicalUid });
 // катаклар, конфликт текшируви ва `admin_audit` битта транзакцияда (эга,
 // 2026-10-08).
 const { attachModuleConfig } = require('./module_config');
-attachModuleConfig(exports, { functions, db, admin, callerPhone, canonicalUid });
+attachModuleConfig(exports, { functions, db, admin, callerPhone, canonicalUid, actorAlias });
 // AVA Logistics eskrou (D-11): pul faqat ledger orqali — u shu yerda;
 // ORDER/SHIPMENT/LEG/custody `functions_demand` da (relay hujjati 7.6).
 const { attachRelayEscrow } = require('./relay_escrow');
@@ -146,7 +157,7 @@ const deliveryFailedLib = require('./delivery_failed');
 // `notifyCourierArrivedToCustomer` — pastdagi hoisted declaration'lar.
 const { attachRestaurantOrders } = require('./restaurant_orders');
 attachRestaurantOrders(exports, {
-  functions, db, admin, callerPhone, canonicalUid, settlementLedger, axios,
+  functions, db, admin, callerPhone, canonicalUid, settlementLedger, axios, actorAlias,
   // Telefon tasdig'i darvozasi (restaurantRegister), ega 2026-12-06.
   phoneGate,
   requireCallerRoles, notifyUserInApp, COURIER_AUTH_MODES, customerConfirm,
@@ -188,16 +199,25 @@ attachRestaurantDishRatings(exports, { functions, db, admin, callerPhone, canoni
 const { attachRestaurantDishIndex } = require('./restaurant_dish_index');
 attachRestaurantDishIndex(exports, { functions, db });
 const { attachRestaurantSectionsConfig } = require('./restaurant_sections_config');
-attachRestaurantSectionsConfig(exports, { functions, db, admin, canonicalUid, requireCallerRoles });
+attachRestaurantSectionsConfig(exports, { functions, db, admin, canonicalUid, requireCallerRoles, actorAlias });
 // Мавсумий бўлимлар ва Рамазон жадвали (D-REST-22/39): settings/restaurant_seasons, settings/restaurant_ramadan — версияли, фақат CF.
 const { attachRestaurantSeasons } = require('./restaurant_seasons');
 attachRestaurantSeasons(exports, { functions, db, admin, requireCallerRoles });
 // «Бозорлар» таксономияси (1-босқич, эга 2026-11-15): taxonomy/markets — версияли, фақат шу callable, тарих + admin_audit.
 const { attachMarketTaxonomy } = require('./market_taxonomy');
-attachMarketTaxonomy(exports, { functions, db, admin, requireCallerRoles });
+attachMarketTaxonomy(exports, { functions, db, admin, requireCallerRoles, actorAlias });
 // «Бозорлар» 2a (эга 2026-11-15): олдиндан модерация (ҳамма бозор), 30 кунлик муддат → 'expired', янгилаш → 'pending'.
 const { attachMarketModeration } = require('./market_moderation');
-attachMarketModeration(exports, { functions, db, admin, requireCallerRoles, notifyUserInApp, canonicalUid, callerPhone });
+attachMarketModeration(exports, {
+  functions, db, admin, requireCallerRoles, notifyUserInApp, canonicalUid, callerPhone, privacyOwner, ownerUidSvc, actorAlias,
+});
+// Махфийлик 2-қисм (эга 2026-12-15): tv_public_profiles/tv_shops → uid-калитли кўзгулар (`onTvPublicProfileMirror`,
+// `onTvShopMirror` — янги; фақат сервер ёзади).
+privacyMirrors.attachPrivacyMirrors(exports, { functions, db, admin, ownerUidSvc, privacyOwner });
+// `revealContact` (рақам фақат босилганда, кунлик чегара, аудит) ва `tvFollow` (uid бўйича обуна) — янги callable'лар.
+require('./privacy_contact').attachPrivacyContact(exports, {
+  functions, db, admin, callerPhone, canonicalUid, ownerUidSvc, privacySettings,
+});
 // Сервер қидируви (2026-11-16): tv_shop_items + realty_listings `searchTokens` — фақат шу триггерлар ёзади.
 const { attachMarketSearchTokens } = require('./market_search_tokens');
 attachMarketSearchTokens(exports, { functions, db });
@@ -214,7 +234,7 @@ require('./shop_item_purge').attachShopItemPurge(exports, { functions, db, admin
 require('./circle_album').attachCircleAlbum(exports, { functions, db, admin, callerPhone, canonicalUid });
 // Карточка белгиси (эга 2026-11-19): «−N%» (модерация) · «Акция» · «Сўнгги доналар» · «Янги» — нарх тарихи сервери.
 const { attachProductPromo } = require('./product_promo');
-attachProductPromo(exports, { functions, db, admin, requireCallerRoles, notifyUserInApp });
+attachProductPromo(exports, { functions, db, admin, requireCallerRoles, notifyUserInApp, actorAlias });
 // «AVA Супермаркет» 1-босқич (эга 2026-11-20): platform_products таклифлари + orders type 'platform' subtype 'supermarket',
 // фақат ҳамён, тортиладиган товарга +% ушлаб туриш, етказиш ҳақи = settings/app.platformDeliveryFeePercent. Фақат ЯНГИ функциялар.
 const { attachSupermarket } = require('./supermarket');
@@ -247,7 +267,7 @@ attachSupermarketReports(exports, { functions, db, admin, requireCallerRoles });
 // «Туғилган кун ва байрам саватчаси» (эга 2026-11-26): holiday_occasions/holiday_baskets (админ), ақлли сават, эслатмалар
 // (қариндошлар туғилган кунлари + байрамлар), совға PII тозалаш, қариндошлар бонуси (мавжуд рағбат тизими). Фақат ЯНГИ функциялар.
 const { attachHoliday } = require('./holiday');
-attachHoliday(exports, { functions, db, admin, callerPhone, canonicalUid, requireCallerRoles, notifyUserInApp });
+attachHoliday(exports, { functions, db, admin, callerPhone, canonicalUid, requireCallerRoles, notifyUserInApp, actorAlias });
 // Оила боғланиши ўзаро тасдиқ + бонус (эга 2026-11-28): inviteSpouse/respondSpouseInvite/unlinkSpouse, inviteRelative/
 // respondRelativeInvite/unlinkRelative, getMyFamilyLinks, adminUpsertFamilyBonusProgram, adminGetFamilyBonusPrograms.
 const { attachFamilyLinks } = require('./family_links');
@@ -284,7 +304,7 @@ attachAdminRetractArchive(exports, { functions, db, admin, requireCallerRoles })
 const restaurantOrdersLib = require('./restaurant_orders');
 const { attachRestaurantBookings } = require('./restaurant_bookings');
 attachRestaurantBookings(exports, {
-  functions, db, admin, callerPhone, canonicalUid, settlementLedger, requireCallerRoles, notifyUserInApp,
+  functions, db, admin, callerPhone, canonicalUid, settlementLedger, requireCallerRoles, notifyUserInApp, actorAlias,
   isOpenAt: restaurantOrdersLib.isOpenAt, tashkentLabel: restaurantOrdersLib.tashkentLabel,
   EARNINGS_ACCOUNT: restaurantOrdersLib.EARNINGS_ACCOUNT,
 });
@@ -344,7 +364,7 @@ attachUserNotifications(exports, {
 // Бизнес харитаси (2026-10-23, ega): объектни эгаси қўшади, админ фақат таҳрирлайди/ўчиради. Дарвоза — мижозда (`business_map` модули).
 const { attachBusinessDirectory } = require('./business_directory');
 attachBusinessDirectory(exports, {
-  functions, db, admin, callerPhone, canonicalUid, requireCallerRoles, notifyUserInApp,
+  functions, db, admin, callerPhone, canonicalUid, requireCallerRoles, notifyUserInApp, actorAlias,
 });
 // «Ишлаб чиқарувчи завод/фабрикалар» (эга 2026-11-28): завод = `businesses` (manufacturing) объекти; эга ўзи
 // улайди (Улгуржи, видео, вакансия, AVA'га таъминот), «Тасдиқланган ишлаб чиқарувчи» — AUTO/MANUAL + audit.
@@ -368,7 +388,7 @@ attachRestaurantDemoCleanup(exports, { functions, db, admin });
 const { attachRealty } = require('./realty');
 attachRealty(exports, {
   functions, db, admin, callerPhone, canonicalUid, ownerGeoStamp, assertAdmin,
-  notifyUserInApp, settlementLedger,
+  notifyUserInApp, settlementLedger, actorAlias,
   // Уйнинг ўз тумани (D-GEO-11) — Аҳоли бозоридаги текширув (hoisted).
   propertyGeoStamp: (uid, data) => marketAdGeoStamp(uid, data),
 });
@@ -871,6 +891,14 @@ async function createPhoneCustomToken(phone) {
         ...(authUser.customClaims || {}),
         phone_number: e164,
       });
+    }
+    // Махфийлик 2-қисм (эга 2026-12-15): телефон → `ownerUid` харитаси (`users/{телефон}.authUid`, фақат сервер).
+    // Фақат йўқ/бошқача бўлса ёзилади; хатоси киришни тўхтатмайди.
+    try {
+      await ownerUidSvc.recordAuthUid(digits, authUser.uid);
+    } catch (e) {
+      console.error(JSON.stringify({ module: 'owner_uid', action: 'login_record', result: 'error',
+        errorCode: 'AUTH_UID_RECORD_FAILED', userTail: digits.slice(-4) }));
     }
     return await admin.auth().createCustomToken(authUser.uid, {
       phone_number: e164,
@@ -2511,7 +2539,11 @@ exports.onMarshrutTripCreate = functions.runWith(fnCaps.trigger()).firestore
 
     const pickup = trip.pickupMfy || trip.pickupAddr || 'Йўловчи';
     const dropoff = trip.dropoffMfy || trip.toAddr || 'Манзил';
-    const phone = trip.userPhone || '';
+    // Махфийлик 2-қисм (эга 2026-12-15 «ҳа»): қабулгача пушда (қулф экранида ҳам кўринади, visibility public) йўловчи
+    // рақами ЙЎҚ — сукут. `settings/privacy.marshrutPushNoPhone == false` — фақат авария калити (аввалги хулқ).
+    // Илова (барча версиялар) пушдаги `data.userPhone`ни ўқимайди (push_navigation.dart: фақат tripId → панел);
+    // ҳайдовчи рақамни аввалгидек сафар ҳужжатидан (`trips/{id}.userPhone`) кўради — қабул оқими ўзгармайди.
+    const phone = (await privacySettings.marshrutPushNoPhone()) ? '' : (trip.userPhone || '');
     const timeout = Number(trip.offerTimeoutSeconds || 0);
     const title = '🚐 Янги маршрут сўрови';
     const body = `${pickup} → ${dropoff}${phone ? ' • ' + phone : ''}`;
@@ -8921,7 +8953,7 @@ exports.adminUpdateJobAdStatus = functions.https.onCall(async (data, context) =>
     status,
     moderatedAt: admin.firestore.FieldValue.serverTimestamp(),
     editedAt: admin.firestore.FieldValue.serverTimestamp(),
-    moderatedBy: adminDocId,
+    moderatedBy: await actorAlias.aliasOf(adminDocId), // S2 (эга 2026-12-15): оммавий эълонда тахаллус
   };
   // Муддати ўтган эълонни админ қайта очса (`pending`/`active`) — муддат
   // янгиланади (`createJobAd` билан бир хил қоида). Акс ҳолда
@@ -8972,7 +9004,7 @@ exports.adminUpdateJobAd = functions.https.onCall(async (data, context) => {
     ).trim(),
     editedAt: admin.firestore.FieldValue.serverTimestamp(),
     moderatedAt: admin.firestore.FieldValue.serverTimestamp(),
-    moderatedBy: adminDocId,
+    moderatedBy: await actorAlias.aliasOf(adminDocId), // S2 (эга 2026-12-15)
   };
   const status = String(data.status || '').trim();
   if (status && ADMIN_JOB_AD_STATUSES.has(status)) {
@@ -9342,7 +9374,7 @@ exports.adminUpdateMarketAdStatus = functions.https.onCall(async (data, context)
     status,
     updatedAt: admin.firestore.FieldValue.serverTimestamp(),
     moderatedAt: admin.firestore.FieldValue.serverTimestamp(),
-    moderatedBy: adminDocId,
+    moderatedBy: await actorAlias.aliasOf(adminDocId), // S2 (эга 2026-12-15): оммавий эълонда тахаллус
     // Админ рад этди/яширди — эга «Қайта жойлаштириш» билан уни яна
     // `pending`га қайтара олмайди (rules `cheapProductOwnerUpdateOk`).
     // Аввал авто-тасдиқ ёқиқ бўлса рад этилган эълон дарҳол яна очиларди.
@@ -9394,7 +9426,7 @@ exports.adminUpdateMarketAd = functions.https.onCall(async (data, context) => {
     ).trim(),
     updatedAt: admin.firestore.FieldValue.serverTimestamp(),
     moderatedAt: admin.firestore.FieldValue.serverTimestamp(),
-    moderatedBy: adminDocId,
+    moderatedBy: await actorAlias.aliasOf(adminDocId), // S2 (эга 2026-12-15)
   };
   const status = String(data.status || '').trim();
   if (status && ADMIN_MARKET_AD_STATUSES.has(status)) {
@@ -13753,6 +13785,7 @@ exports.clipPage = functions
 require('./shop_links').attachShopLinks(exports, {
   functions, db, admin, callerPhone, canonicalUid,
   publicBase: AVA_PUBLIC_BASE, playUrl: AVA_PLAY_URL, apkUrl: AVA_APP_DOWNLOAD_PAGE,
+  ownerUidSvc, // resolveShopLink → `ownerUid` (махфийлик 2-қисм, эга 2026-12-15)
 });
 // Сотувчининг ўз Telegram канали: sellerTgChannelStatus/Prepare/Connect/Disconnect (2026-10-25; functions/seller_tg_channel.js).
 require('./seller_tg_channel').attachSellerTgChannel(exports, { functions, db, admin, callerPhone, canonicalUid });
@@ -14355,7 +14388,7 @@ exports.adminSetMarshrutRoutePrice = functions.https.onCall(
         to,
         price,
         lockedByAdmin: true,
-        lastEditedBy: callerUid,
+        lastEditedBy: await actorAlias.aliasOf(callerUid), // S2 (эга 2026-12-15): оммавий нархда тахаллус
         updatedAt: admin.firestore.FieldValue.serverTimestamp(),
       }, {merge: true});
 
@@ -18812,6 +18845,7 @@ exports.onSearchIndexBreadProductWrite = onDocumentWritten(
 // (2026-10-25, 4-босқич; functions/shop_search_index.js).
 require('./shop_search_index').attachShopSearchIndex(exports, {
   db, onDocumentWritten, upsertSearchIndexEntry, deleteSearchIndexEntry,
+  ownerUidSvc, // `shop_*` ёзувида `target.ownerUid` (махфийлик 2-қисм, эга 2026-12-15)
 });
 
 // onSearchIndexYukListingWrite — yuk_listings/{id} → search_index (yuk_intercity.js)
@@ -22062,6 +22096,8 @@ attachTvSocialPublish(exports, {
   playUrl: AVA_PLAY_URL,
   // Sotuvchi Telegram kanali posti: do'konning doimiy /s/<publicId> havolasi (seller_tg_channel.js).
   publicBase: AVA_PUBLIC_BASE,
+  // Махфийлик 2-қисм (эга 2026-12-15): яратилишда `ownerUid` муҳри.
+  privacyOwner,
 });
 
 // ═══ Бош экран callable'лари — Европа нусхаси `<ном>Eu` (эга 2026-12-15, 3-тўлқин B) ═══

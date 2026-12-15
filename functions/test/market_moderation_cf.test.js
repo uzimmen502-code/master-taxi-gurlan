@@ -22,6 +22,13 @@ const migrate = require('../tools/migrate_market_expiry');
 const { resetAutoApproveCache } = require('../market_moderation');
 
 const db = admin.firestore();
+// S2 (эга 2026-12-15): оммавий ҳужжатда админ телефони эмас — `users/{телефон}.actorAlias` (adm_…).
+const actorAliasOf = async (p) => {
+  const a = ((await db.doc(`users/${p}`).get()).data() || {}).actorAlias;
+  assert.ok(/^adm_[0-9a-f]{12}$/.test(String(a)), `alias ${a}`);
+  return a;
+};
+
 const FV = admin.firestore.FieldValue;
 const TS = admin.firestore.Timestamp;
 const DAY = 24 * 60 * 60 * 1000;
@@ -235,7 +242,7 @@ async function main() {
     assert.strictEqual(r.status, 'active');
     const after = await items.doc('m1').get();
     const d = after.data();
-    assert.strictEqual(d.status, 'active'); assert.strictEqual(d.moderatedBy, ADMIN);
+    assert.strictEqual(d.status, 'active'); assert.strictEqual(d.moderatedBy, await actorAliasOf(ADMIN));
     assert.ok(Math.abs(d.expiresAt.toMillis() - (Date.now() + 30 * DAY)) < 60000);
     await fns.onShopItemModeration.run({ before, after }, { params: { itemId: 'm1' } });
     assert.strictEqual((await items.doc('m1').get()).updateTime.toMillis(), after.updateTime.toMillis(), 'loop йўқ');
@@ -310,7 +317,7 @@ async function main() {
     assert.strictEqual(d.status, 'active'); assert.strictEqual(d.title, 'Sigir'); assert.strictEqual(d.price, 7000000);
     assert.strictEqual(d.priceUnit, 'ton'); assert.strictEqual(d.category, 'heifer'); assert.strictEqual(d.imported, true);
     assert.deepStrictEqual(d.photoUrls, ['p2', 'p3']); assert.strictEqual(d.photoUrl, 'p2');
-    assert.strictEqual(d.rejectReason, undefined); assert.strictEqual(d.moderatedBy, ADMIN);
+    assert.strictEqual(d.rejectReason, undefined); assert.strictEqual(d.moderatedBy, await actorAliasOf(ADMIN));
     assert.ok(Math.abs(d.expiresAt.toMillis() - (Date.now() + 30 * DAY)) < 60000);
     // Триггер: таҳрир + тасдиқ ёзуви эга таҳрири деб олинмайди (pending'га қайтмайди, loop йўқ).
     await fns.onShopItemModeration.run({ before, after }, { params: { itemId: 'e_fix' } });

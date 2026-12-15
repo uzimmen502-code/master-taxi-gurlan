@@ -17,6 +17,7 @@
 const { buildSearchIndexTokens } = require('./search_tokens');
 const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
 const { categoryOf } = require('./business_directory');
+const { isPublicOwnerUid } = require('./owner_uid'); // махфийлик 2-қисм: `target.ownerUid` (эга 2026-12-15)
 /**
  * Фаолият тури номлари (uz_Cyrl / uz_Latn / ru; `full` ва `short`) — СЕРВЕРДАГИ ягона манба (7-банд). Мижоз
  * `assets/lang/*.json` `business_cat_<wire>` / `business_cat_short_<wire>` билан бир хиллиги ва калитлари
@@ -70,11 +71,17 @@ function shopItemToSearchEntry(id, d) {
     priorityBoost: 0,
     active: d.status === 'active' && title.length > 0 && owner.length === 12,
     ...(s(d.districtId, 64) ? { geo: { districtId: s(d.districtId, 64) } } : {}),
-    target: { ownerPhone: owner, businessId: s(d.businessId, 128) },
+    // Махфийлик 2-қисм (эга 2026-12-15): янги илова дўконни `ownerUid` бўйича очади; `ownerPhone` — эски APK, cutoff'гача.
+    target: { ownerPhone: owner, businessId: s(d.businessId, 128), ...ownerUidField(d.ownerUid, owner) },
   };
 }
 
-function tvShopToSearchEntry(phone, d) {
+/** `target.ownerUid` (фақат оммага яроқли uid — owner_uid.js қоидаси); йўқ бўлса майдон ёзилмайди. */
+function ownerUidField(uid, phone) {
+  return isPublicOwnerUid(uid, phone) ? { ownerUid: uid } : {};
+}
+
+function tvShopToSearchEntry(phone, d, ownerUid) {
   const name = s(d.name, 160);
   return {
     type: 'shop',
@@ -88,7 +95,7 @@ function tvShopToSearchEntry(phone, d) {
     keywords: [...SHOP_KEYWORDS],
     priorityBoost: 1,
     active: name.length >= 2 && d.status !== 'blocked' && canonicalPhone(phone).length === 12,
-    target: { ownerPhone: canonicalPhone(phone), businessId: '' },
+    target: { ownerPhone: canonicalPhone(phone), businessId: '', ...ownerUidField(ownerUid, canonicalPhone(phone)) },
   };
 }
 
@@ -218,7 +225,15 @@ async function indexShopDoc(kind, id, data, deps, { apply = true } = {}) {
     if (apply) await deleteSearchIndexEntry('shop', id);
     return { entry: null, tokensUpdated: false };
   }
-  const entry = kind === 'shop' ? tvShopToSearchEntry(id, data) : businessToSearchEntry(id, data);
+  let ownerUid = '';
+  if (kind === 'shop' && deps.ownerUidSvc) {
+    try {
+      ownerUid = await deps.ownerUidSvc.uidForPhone(id, { lookupAuth: false });
+    } catch (_) {
+      ownerUid = ''; // қидирув ёзуви uid'сиз ҳам тўғри (эски APK `ownerPhone` бўйича очади)
+    }
+  }
+  const entry = kind === 'shop' ? tvShopToSearchEntry(id, data, ownerUid) : businessToSearchEntry(id, data);
   if (apply) await upsertSearchIndexEntry(entry);
   return { entry, tokensUpdated: false };
 }

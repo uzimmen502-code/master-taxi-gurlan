@@ -277,6 +277,18 @@ function createContentSteps({ db, admin, auth, deleteStoragePrefix, deleteStorag
         }
         const ref = db.collection('tutor_profiles').doc(id);
         const snap = await ref.get();
+        // Махфийлик S4 (эга 2026-12-15): тасодифий ID'ли нусхалар (`tutor_cards_v2` / `tutor_contacts_v2`, ID —
+        // профилдаги `cardId`) ҳам ўчади; ҳисоб — ўша `cards`/`contacts` калитларида.
+        const cardId = snap.exists ? String((snap.data() || {}).cardId || '') : '';
+        if (/^tc_[0-9a-f]{24}$/.test(cardId)) {
+          for (const [col, key] of [['tutor_cards_v2', 'cards'], ['tutor_contacts_v2', 'contacts']]) {
+            const r = db.collection(col).doc(cardId);
+            if ((await r.get()).exists) {
+              await r.delete();
+              c[key] += 1;
+            }
+          }
+        }
         if (snap.exists) {
           const p = snap.data() || {};
           const pii = TUTOR_PII_FIELDS.filter((f) => f in p);

@@ -2,6 +2,7 @@ import '../../../core/utils/catalog_search.dart';
 import '../../../core/utils/formatters.dart';
 import '../../business_map/domain/business.dart';
 import '../models/tv_shop.dart';
+import '../services/tv_clip_owner.dart' show tvSameOwner;
 
 /// Ягона онлайн дўкон ичидаги йўналиш (эга қарори 2026-10-25: «битта онлайн дўкон, унинг таркибида турли
 /// йўналишдаги дўконлар»): эганинг ўз дўкони (`businessId` бўш) ёки йўналиш дўкони (`businesses/{id}`).
@@ -70,8 +71,12 @@ class ShopDirections {
   /// Эганинг йўналишлари: блокланганлари (админ) ва бошқа эганики чиқарилади; энг эскиси биринчи (барқарор тартиб).
   /// Йўналиш дўкони маҳсулотсиз ҳам кўринади (харитадаги объект: манзил, иш вақти, телефон). Ўз дўкони —
   /// [hasOwnItems] бўлса ёки бошқа йўналиш бўлмаса; биринчи туради (номи — онлайн дўкон номи).
+  ///
+  /// Махфийлик 2-қисм (эга 2026-12-15): дўкон uid бўйича очилганда [ownerPhone] бўш — [businesses]ни чақирувчи
+  /// эганинг ЎЗ товарларидаги `businessId`лардан ўқийди (rules `tvShopBusinessLinkOk`: товар фақат эгасининг ўз
+  /// объектига боғланади), шунинг учун телефон солиштирилмайди (блокланганлари барибир чиқарилади).
   factory ShopDirections.build({
-    required String ownerPhone,
+    String ownerPhone = '',
     required String shopName,
     required List<Business> businesses,
     bool hasOwnItems = true,
@@ -80,7 +85,7 @@ class ShopDirections {
     final owner = canonicalPhoneId(ownerPhone);
     final epoch = DateTime.fromMillisecondsSinceEpoch(0);
     final own = businesses
-        .where((b) => !b.isBlocked && b.id.isNotEmpty && canonicalPhoneId(b.ownerId) == owner)
+        .where((b) => !b.isBlocked && b.id.isNotEmpty && (owner.isEmpty || canonicalPhoneId(b.ownerId) == owner))
         .toList()
       ..sort((a, b) => (a.createdAt ?? epoch).compareTo(b.createdAt ?? epoch));
     if (!businessesKnown) return ShopDirections._([ShopDirection.own(shopName)], false);
@@ -133,12 +138,12 @@ class ShopDirections {
   /// Танловга мос маҳсулотлар: фақат фаол, фақат шу эганики; йўналиш маҳсулоти фақат эганинг маълум
   /// (блокланмаган) йўналишига тегишли бўлса кўринади (бегона `businessId` ёзиб қўйилган ҳужжат — йўқ).
   /// Ўз дўкони маҳсулоти ҳар доим маълум (тугмаси яширилган бўлса ҳам «Барчаси»да кўринади).
-  List<TvShopItem> itemsFor(ShopSelection s, Iterable<TvShopItem> items, {required String ownerPhone}) {
-    final owner = canonicalPhoneId(ownerPhone);
+  /// Эгалик — `ownerUid` бўйича (иккаласида бўлса), акс ҳолда телефон бўйича (эски товар; [tvSameOwner]).
+  List<TvShopItem> itemsFor(ShopSelection s, Iterable<TvShopItem> items, {String ownerPhone = '', String ownerUid = ''}) {
     return [
       for (final i in items)
         if (i.isActive &&
-            canonicalPhoneId(i.ownerPhone) == owner &&
+            tvSameOwner(aUid: i.ownerUid, aPhone: i.ownerPhone, bUid: ownerUid, bPhone: ownerPhone) &&
             (!businessesKnown || _dirOf.containsKey(i.businessId)) &&
             (s.isAll || !businessesKnown || _dirOf[i.businessId] == s.businessId))
           i,

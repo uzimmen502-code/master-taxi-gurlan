@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -12,7 +11,7 @@ import '../../../core/geo/geo_context.dart';
 import '../../../core/geo/module_geo_policy.dart';
 import '../../../core/theme/app_theme.dart' show AppColors;
 import '../../../core/utils/formatters.dart';
-import '../../../core/utils/phone_launcher.dart';
+import '../../../services/contact_reveal_service.dart';
 import '../../../core/utils/user_error.dart';
 import '../../../models/geo_area.dart';
 import '../../../repositories/service_config_repository.dart';
@@ -1075,20 +1074,15 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
 
   Future<void> _onContact(TvClip clip) async {
     tvOnPlaybackBlocked();
-    // Телефонсиз лента (эга 2026-12-15): рақам фақат шу босишда клип ҳужжатидан олинади.
-    final owner = await TvClipOwnerResolver.withPhone(clip);
-    final ok = await callPhone(owner.ownerPhone);
+    // Махфийлик 2-қисм (эга 2026-12-15, шартнома §4.1): рақам фақат сервердан (`revealContact`, клип бўйича —
+    // фаол, муддати ўтмаган, `showPhone`); сақланмайди. Хато — фойдаланувчи тилида.
+    await revealAndCall(context, kind: ContactRevealKind.clip, id: clip.id);
     if (mounted && tvCanPlay) tvOnPlaybackAllowed();
-    if (!ok && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.tr('tv_market_call_failed'))),
-      );
-    }
   }
 
   /// Телефонсиз CDN клипида (эга 2026-12-15) — Auth uid бўйича ([tvClipIsMine]).
   bool _isOwner(TvClip clip) =>
-      tvClipIsMine(clip, mePhone: _mePhone, meUid: FirebaseAuth.instance.currentUser?.uid);
+      tvClipIsMine(clip, mePhone: _mePhone, meUid: tvMyAuthUid());
 
   bool _showShopBtn(TvClip clip) => true;
 
@@ -1121,6 +1115,7 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
       viewerPhone: _mePhone,
       viewerDisplayName: _meDisplayName,
       publicNames: _publicNames,
+      viewerUid: tvMyAuthUid(),
     );
   }
 
@@ -1422,32 +1417,32 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
 
   Future<void> _onOpenShop(TvClip tapped) async {
     tvOnPlaybackBlocked();
-    var clip = tapped;
+    final clip = tapped;
     final owner = _isOwner(clip);
 
     if (owner) {
       await _openOwnShop();
     } else {
-      // Телефонсиз лента (эга 2026-12-15): канал/дўкон эга телефони бўйича — шу босишда клип ҳужжатидан.
-      clip = await TvClipOwnerResolver.withPhone(clip);
-      if (!mounted) return;
-      if (clip.ownerPhone.isEmpty) {
+      // Махфийлик 2-қисм (эга 2026-12-15, шартнома §3): канал/дўкон эга uid'и бўйича (телефон олинмайди).
+      // Ўтиш даври fallback'и: uid'и ҳали йўқ эски клип (Firestore/v1 лента, backfill'гача) — аввалги телефон йўли.
+      final uid = clip.ownerUid;
+      if (uid.isEmpty && clip.ownerPhone.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(context.tr('err_load_failed'))),
         );
         if (tvCanPlay) tvOnPlaybackAllowed();
         return;
       }
-      // Дўкон саҳифаси (2026-10-25): `tv_shops` ҳужжати бўлмаса ҳам — видео маҳсулотга боғланган ёки сотувчининг
-      // йўналиш дўкони (`businesses`) бор бўлса — умумий канал эмас, шу онлайн дўкон очилади.
-      var hasShop = await _shopRepo.hasShop(clip.ownerPhone);
-      if (!hasShop) hasShop = clip.shopItemId.isNotEmpty || await _ownerHasBusinesses(clip.ownerPhone);
+      // Дўкон саҳифаси (2026-10-25): дўкон кўзгуси (`tv_shops_u`) бўлмаса ҳам — видео маҳсулотга боғланган ёки
+      // сотувчининг фаол маҳсулоти бор бўлса (йўналиш дўкони ҳам шу ерга тушади) — умумий канал эмас, онлайн дўкон.
+      final hasShop = uid.isNotEmpty ? await _ownerHasShopByUid(uid, clip) : await _ownerHasShopByPhone(clip);
       if (!mounted) return;
       final displayName = _overlayName(clip);
       final district = clip.districtLabel.trim();
       final Widget screen = hasShop
           ? TvShopPublicScreen(
-              ownerPhone: clip.ownerPhone,
+              ownerUid: uid,
+              ownerPhone: uid.isEmpty ? clip.ownerPhone : '',
               highlightItemId: clip.shopItemId,
               ownerDisplayName: displayName,
               districtLabel: district,
@@ -1455,7 +1450,8 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
               source: 'video',
             )
           : TvChannelScreen(
-              ownerPhone: clip.ownerPhone,
+              ownerUid: uid,
+              ownerPhone: uid.isEmpty ? clip.ownerPhone : '',
               ownerDisplayName: displayName,
               districtLabel: district,
               districtId: clip.districtId,
@@ -1479,10 +1475,25 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
     if (mounted && tvCanPlay) tvOnPlaybackAllowed();
   }
 
-  /// Сотувчининг йўналиш дўкони борми (меҳмон ўқий олмайди — `false`, канал очилади).
-  Future<bool> _ownerHasBusinesses(String ownerPhone) async {
+  /// uid бўйича: дўкон кўзгуси (`tv_shops_u`), клип маҳсулотга боғланган ёки эганинг фаол маҳсулоти бор
+  /// (`count`, фақат тенгликлар). Ўқиб бўлмаса — канал.
+  Future<bool> _ownerHasShopByUid(String uid, TvClip clip) async {
+    if (clip.shopItemId.isNotEmpty) return true;
     try {
-      return (await BusinessRepository().fetchByOwner(canonicalPhoneId(ownerPhone))).any((b) => !b.isBlocked);
+      if (await _shopRepo.fetchShopByUid(uid) != null) return true;
+      return await _shopRepo.countActiveByOwnerUid(uid) > 0;
+    } catch (e) {
+      debugPrint('[TvFeed] shop by uid: $e');
+      return false;
+    }
+  }
+
+  /// Эски йўл (uid'и ҳали йўқ клип): `tv_shops/{телефон}` ёки йўналиш дўкони (меҳмон ўқий олмайди — канал).
+  Future<bool> _ownerHasShopByPhone(TvClip clip) async {
+    if (clip.shopItemId.isNotEmpty) return true;
+    try {
+      if (await _shopRepo.hasShop(clip.ownerPhone)) return true;
+      return (await BusinessRepository().fetchByOwner(canonicalPhoneId(clip.ownerPhone))).any((b) => !b.isBlocked);
     } catch (e) {
       debugPrint('[TvFeed] businesses: $e');
       return false;
@@ -1520,10 +1531,9 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
     } catch (e) {
       debugPrint('[TvFeed] product: $e');
     }
-    // Маҳсулот эгаси = клип эгаси текшируви телефон бўйича — телефонсиз лентада (эга 2026-12-15) шу ерда олинади.
-    final owned = await TvClipOwnerResolver.withPhone(clip);
+    // Маҳсулот эгаси = клип эгаси — uid бўйича (махфийлик 2-қисм; эски ҳужжатда — телефон, [productForClip]).
     if (!mounted) return;
-    final valid = productForClip(owned, item);
+    final valid = productForClip(clip, item);
     if (valid == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(context.tr('product_unavailable'))),

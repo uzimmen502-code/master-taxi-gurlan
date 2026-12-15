@@ -227,14 +227,15 @@ class OilChangeRepository {
   }
 
   /// Админ: туман марказини сақлаш (rules: `oil_change_services` write = isAdmin). ID туманга боғлиқ —
-  /// қайта сақлаш дубликат яратмайди.
+  /// қайта сақлаш дубликат яратмайди. [actor] — админ тахаллуси `adm_…` (эга 2026-12-15; телефон эмас), бўш бўлса
+  /// `updatedBy` ёзилмайди.
   Future<void> saveAvaCenter(OilServicePoint p, {required String actor}) {
     final id = OilServicePoint.avaCenterId(p.districtId);
     return _db.collection('oil_change_services').doc(id).set({
       ...p.toMap(),
       'isAvaCenter': true,
       'updatedAt': FieldValue.serverTimestamp(),
-      'updatedBy': actor,
+      if (actor.isNotEmpty) 'updatedBy': actor,
     }, SetOptions(merge: true));
   }
 

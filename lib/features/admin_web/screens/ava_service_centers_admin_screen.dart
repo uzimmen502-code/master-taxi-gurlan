@@ -1,5 +1,5 @@
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import '../services/admin_actor_alias.dart';
 
 import '../../../core/geo/uz_bounds.dart';
 import '../../../core/widgets/service_area_picker.dart';
@@ -199,7 +199,8 @@ class _AvaCenterDialogState extends State<_AvaCenterDialog> {
           districtId: _districtId,
           isAvaCenter: true,
         ),
-        actor: (FirebaseAuth.instance.currentUser?.phoneNumber ?? '').replaceAll(RegExp(r'\D'), ''),
+        // Махфийлик 2-қисм S2 (эга 2026-12-15): `updatedBy` — админ тахаллуси `adm_…`, телефон ЭМАС.
+        actor: await AdminActorAlias.current(),
       );
       if (mounted) Navigator.pop(context, true);
     } catch (e) {

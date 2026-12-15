@@ -1,6 +1,7 @@
 // Телефонсиз AVAGram лентаси (эга 2026-12-15 «ҳа, қил»): CDN `feed/v2` клипида `ownerPhone` йўқ, `ownerUid` бор.
-// Эга амаллари барибир ишлайди: «ўз клипи» — Auth uid бўйича; қўнғироқ/канал/маҳсулот — телефон БОСИЛГАНДА клип
-// ҳужжатидан (`TvClipOwnerResolver`); исм/расм — сервер визиткасидан (профил ўқилмайди).
+// Махфийлик 2-қисм (эга 2026-12-15, шартнома `docs/privacy2_contract.md`): эгалик — uid бўйича (Firestore'даги
+// `ownerUid` rules билан қулфланган — энди ўқилади); телефон иловада олинмайди (қўнғироқ — `revealContact`,
+// `privacy2_app_test.dart`); исм/расм — сервер визиткасидан ёки `tv_public_profiles_u/{uid}` дан.
 import 'dart:convert';
 
 import 'package:ava_gurlan/features/tv_market/models/tv_clip.dart';
@@ -33,32 +34,15 @@ TvClip clip(String id, {String ownerPhone = '', String ownerUid = '', TvFeedOwne
     );
 
 void main() {
-  final fetches = <String>[];
-  var phones = <String, String>{};
-  var failFetch = false;
-
-  setUp(() {
-    fetches.clear();
-    phones = {};
-    failFetch = false;
-    TvClipOwnerResolver.clearCache();
-    TvClipOwnerResolver.fetchOverride = (id) async {
-      fetches.add(id);
-      if (failFetch) throw Exception('tarmoq');
-      return phones[id];
-    };
-  });
-  tearDown(() => TvClipOwnerResolver.fetchOverride = null);
-
   group('tvClipIsMine', () {
-    test('v1/Firestore клипи — телефон бўйича (аввалгидек)', () {
+    test('uid\'сиз эски клип — телефон бўйича (ўтиш даври fallback\'и)', () {
       final c = clip('a', ownerPhone: '998901111111');
       expect(tvClipIsMine(c, mePhone: '901111111', meUid: 'x'), isTrue);
       expect(tvClipIsMine(c, mePhone: '998902222222', meUid: 'x'), isFalse);
     });
 
-    test('v2 клипи — Auth uid бўйича; бошқа uid — йўқ', () {
-      final c = clip('a', ownerUid: uidA);
+    test('uid бор — Auth uid бўйича; бошқа uid — йўқ (телефон мос келса ҳам)', () {
+      final c = clip('a', ownerUid: uidA, ownerPhone: '998901111111');
       expect(tvClipIsMine(c, mePhone: '998901111111', meUid: uidA), isTrue);
       expect(tvClipIsMine(c, mePhone: '998901111111', meUid: uidB), isFalse);
     });
@@ -70,47 +54,24 @@ void main() {
     });
   });
 
-  group('TvClipOwnerResolver', () {
-    test('телефон бор (v1/Firestore) — ўқилмайди', () async {
-      final c = clip('a', ownerPhone: '998901111111');
-      expect(identical(await TvClipOwnerResolver.withPhone(c), c), isTrue);
-      expect(fetches, isEmpty);
-    });
-
-    test('v2 — клип ҳужжатидан БИР марта; шу эганинг бошқа клипи ownerUid кешидан (ўқишсиз)', () async {
-      phones['a'] = '998901111111';
-      final a = await TvClipOwnerResolver.withPhone(clip('a', ownerUid: uidA));
-      expect(a.ownerPhone, '998901111111');
-      expect(a.ownerUid, uidA);
-      final again = await TvClipOwnerResolver.withPhone(clip('a', ownerUid: uidA));
-      final b = await TvClipOwnerResolver.withPhone(clip('b', ownerUid: uidA));
-      expect([again.ownerPhone, b.ownerPhone], ['998901111111', '998901111111']);
-      expect(fetches, ['a']);
-    });
-
-    test('ўқиб бўлмади — клип ўзгаришсиз (чақирувчи «бажарилмади» дейди), кешланмайди; кейин тикланади', () async {
-      failFetch = true;
-      final c = clip('a', ownerUid: uidA);
-      expect((await TvClipOwnerResolver.withPhone(c)).ownerPhone, '');
-      failFetch = false;
-      phones['a'] = '998901111111';
-      expect((await TvClipOwnerResolver.withPhone(c)).ownerPhone, '998901111111');
-      expect(fetches, ['a', 'a']);
-    });
-
-    test('ҳужжат йўқ/телефонсиз — бўш, бошқа эга кешига тегмайди', () async {
-      final r = await TvClipOwnerResolver.withPhone(clip('gone', ownerUid: uidB));
-      expect(r.ownerPhone, '');
-      phones['x'] = '998903333333';
-      expect((await TvClipOwnerResolver.withPhone(clip('x', ownerUid: uidB))).ownerPhone, '998903333333');
+  group('tvSameOwner', () {
+    test('иккаласида uid — фақат uid; бирида йўқ — телефон; бирор томон номаълум — йўқ', () {
+      expect(tvSameOwner(aUid: uidA, bUid: uidA), isTrue);
+      expect(tvSameOwner(aUid: uidA, aPhone: '998901111111', bUid: uidB, bPhone: '998901111111'), isFalse);
+      expect(tvSameOwner(aUid: uidA, aPhone: '998901111111', bPhone: '901111111'), isTrue,
+          reason: 'b томонда uid ҳали йўқ (backfill) — телефон');
+      expect(tvSameOwner(aUid: uidA, bPhone: '998901111111'), isFalse);
+      expect(tvSameOwner(), isFalse);
     });
   });
 
-  group('TvClip — ownerUid фақат CDN дан', () {
-    test('Firestore ҳужжатидаги ownerUid ОЛИНМАЙДИ ва toMap\'га ёзилмайди', () {
-      final c = TvClip.fromMap('a', {'ownerPhone': '998901111111', 'ownerUid': 'soxta'});
-      expect(c.ownerUid, '');
-      expect(clip('a', ownerUid: uidA).toMap().containsKey('ownerUid'), isFalse);
+  group('TvClip — ownerUid (махфийлик 2-қисм)', () {
+    test('Firestore ҳужжатидаги ownerUid ЎҚИЛАДИ (rules қулфлаган); toMap бўш бўлмаса ёзади', () {
+      final c = TvClip.fromMap('a', {'ownerPhone': '998901111111', 'ownerUid': ' $uidA '});
+      expect(c.ownerUid, uidA);
+      expect(clip('a', ownerUid: uidA).toMap()['ownerUid'], uidA);
+      expect(clip('a').toMap().containsKey('ownerUid'), isFalse, reason: 'uid номаълум — майдон ёзилмайди (сервер қўяди)');
+      expect(TvClip.fromMap('b', {'ownerUid': 5}).ownerUid, '', reason: 'нотўғри тур — бўш');
     });
 
     test('copyWith: ownerPhone/ownerUid алмашади, бошқалари сақланади', () {
@@ -121,20 +82,30 @@ void main() {
     });
   });
 
-  group('hydrateTvPublisherNames — телефонсиз клип', () {
-    final reads = <String>[];
+  group('hydrateTvPublisherNames — uid кўзгуси', () {
+    final phoneReads = <String>[];
+    final uidReads = <String>[];
     setUp(() {
-      reads.clear();
+      phoneReads.clear();
+      uidReads.clear();
       TvPublicProfilesRepository.clearCardsCache();
+      TvPublicProfilesRepository.clearUidCardsCache();
       TvClipGeo.clearOwnerCache();
       TvPublicProfilesRepository.readCardOverride = (id) async {
-        reads.add(id);
+        phoneReads.add(id);
         return const TvPublicCard(name: 'Vali');
       };
+      TvPublicProfilesRepository.readUidCardOverride = (uid) async {
+        uidReads.add(uid);
+        return TvPublicCard(name: uid == uidA ? 'Ali (u)' : '', photoUrl: 'https://p/u.jpg');
+      };
     });
-    tearDown(() => TvPublicProfilesRepository.readCardOverride = null);
+    tearDown(() {
+      TvPublicProfilesRepository.readCardOverride = null;
+      TvPublicProfilesRepository.readUidCardOverride = null;
+    });
 
-    test('визитка клипнинг ўзидан (исм + расм), профил ЎҚИЛМАЙДИ; v1 клипи аввалгидек', () async {
+    test('тўлиқ сервер визиткаси — профил ЎҚИЛМАЙДИ; uid\'сиз эски клип — телефон ҳужжатидан', () async {
       final h = await hydrateTvPublisherNames([
         clip('a', ownerUid: uidA, owner: const TvFeedOwner(publicName: 'Ali Valiyev', photoUrl: 'https://p/a.jpg')),
         clip('b', ownerUid: uidB, owner: const TvFeedOwner(publicName: '', shopName: 'Bek Savdo')),
@@ -142,9 +113,27 @@ void main() {
         clip('d'),
         clip('e', ownerPhone: '998902222222'),
       ]);
-      expect(reads, ['998902222222'], reason: 'фақат телефонли (v1) клип эгаси');
+      expect(uidReads, isEmpty);
+      expect(phoneReads, ['998902222222'], reason: 'фақат uid\'сиз (эски) клип эгаси');
       expect(h.clips.map((c) => c.ownerName), ['Ali Valiyev', 'Bek Savdo', 'Дилшод', '', 'Vali']);
       expect(h.clips.first.ownerPhotoUrl, 'https://p/a.jpg');
+    });
+
+    test('визиткасиз uid клип (Firestore) — `tv_public_profiles_u/{uid}`, телефон ҳужжати ЎҚИЛМАЙДИ; кешланади', () async {
+      final h = await hydrateTvPublisherNames([
+        clip('f1', ownerUid: uidA, ownerPhone: '998901111111'),
+        clip('f2', ownerUid: uidA),
+      ]);
+      expect(uidReads, [uidA]);
+      expect(phoneReads, isEmpty);
+      expect(h.clips.map((c) => c.ownerName), ['Ali (u)', 'Ali (u)']);
+      expect(h.publicNames[uidA], 'Ali (u)');
+      await hydrateTvPublisherNames([clip('f3', ownerUid: uidA)]);
+      expect(uidReads, [uidA], reason: 'сеанс кеши');
+      expect(
+        tvPublisherOverlayName(clip: clip('f4', ownerUid: uidA), viewerPhone: '', viewerDisplayName: '', publicNames: h.publicNames),
+        'Ali (u)',
+      );
     });
   });
 
@@ -155,7 +144,7 @@ void main() {
       TvFeedCdn.resetVersionMemo();
     });
 
-    test('v2 саҳифа: телефон йўқ; «ўзиники» uid бўйича; қўнғироқ учун телефон босилганда олинади', () async {
+    test('v2 саҳифа: телефон йўқ; «ўзиники» uid бўйича', () async {
       final body = {
         'v': 'v2',
         'districtId': 'gurlan',
@@ -178,12 +167,9 @@ void main() {
       final page = await TvFeedCdn.fetchPage(districtId: 'gurlan', categories: null);
       final byId = {for (final c in page!.clips) c.id: c};
       expect(byId.values.every((c) => c.ownerPhone.isEmpty), isTrue);
+      expect(byId['o1']!.ownerUid, uidB);
       expect(tvClipIsMine(byId['m1']!, mePhone: '998901111111', meUid: uidA), isTrue);
       expect(tvClipIsMine(byId['o1']!, mePhone: '998901111111', meUid: uidA), isFalse);
-      phones['o1'] = '998905555555';
-      final resolved = await TvClipOwnerResolver.withPhone(byId['o1']!);
-      expect([resolved.ownerPhone, resolved.showPhone], ['998905555555', true]);
-      expect(fetches, ['o1']);
     });
   });
 }

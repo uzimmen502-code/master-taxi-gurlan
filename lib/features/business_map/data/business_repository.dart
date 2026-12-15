@@ -222,17 +222,21 @@ class BusinessRepository {
 
   /// Веб-ҳаволадаги ID → қайси онлайн дўкон ва йўналиш ёки қайси кафе-ресторан (`resolveShopLink`, логинсиз).
   /// Блокланган/тасдиқланмаган/номаълум — `null` (бошқа объект очилмайди).
-  Future<({String ownerPhone, String businessId, String restaurantId})?> resolveShopLink(String publicId) async {
+  ///
+  /// Махфийлик 2-қисм (эга 2026-12-15, шартнома §4.3): дўкон эгаси — `ownerUid`; жавобдаги `ownerPhone` (эски
+  /// APK'лар учун, cutoff'гача) ИШЛАТИЛМАЙДИ. uid ҳам, объект ҳам йўқ (сервер ҳали янгиланмаган) — `null`.
+  Future<({String ownerUid, String businessId, String restaurantId})?> resolveShopLink(String publicId) async {
     final res = await _fns.httpsCallable('resolveShopLink').call<Object?>({'publicId': publicId});
     final d = res.data as Map;
     if (d['available'] != true) return null;
     if (d['kind'] == 'restaurant') {
       final rid = '${d['restaurantId'] ?? ''}';
-      return rid.isEmpty ? null : (ownerPhone: '', businessId: '', restaurantId: rid);
+      return rid.isEmpty ? null : (ownerUid: '', businessId: '', restaurantId: rid);
     }
-    final owner = '${d['ownerPhone'] ?? ''}';
-    if (owner.isEmpty) return null;
-    return (ownerPhone: owner, businessId: '${d['businessId'] ?? ''}', restaurantId: '');
+    final uid = '${d['ownerUid'] ?? ''}'.trim();
+    final biz = '${d['businessId'] ?? ''}'.trim();
+    if (uid.isEmpty && biz.isEmpty) return null;
+    return (ownerUid: uid, businessId: biz, restaurantId: '');
   }
 
   /// Харидор шикояти (`submitShopComplaint`): [targetType] — `shop_item` (маҳсулот ID) ёки `shop` (сотувчи телефони).

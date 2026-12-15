@@ -29,6 +29,7 @@ import '../repositories/tv_shop_repository.dart';
 import '../services/tv_ad_service.dart';
 import '../services/tv_clip_compress.dart';
 import '../services/tv_clip_geo.dart';
+import '../services/tv_clip_owner.dart' show tvMyAuthUid;
 import '../services/tv_owner_name.dart';
 import '../services/tv_publish_rules.dart';
 import '../services/tv_social.dart';
@@ -1090,6 +1091,8 @@ class _TvPublishScreenState extends State<TvPublishScreen>
         districtId: districtId,
         districtLabel: districtLabel,
         ownerPhone: phone,
+        // Махфийлик 2-қисм (эга 2026-12-15, шартнома §2): оммавий эга калити — Auth uid (rules `== request.auth.uid`).
+        ownerUid: tvMyAuthUid(),
         ownerName: ownerDisplay,
         category: _category,
         expiresAt:

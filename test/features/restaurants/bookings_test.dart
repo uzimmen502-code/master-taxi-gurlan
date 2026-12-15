@@ -10,6 +10,7 @@ import 'package:ava_gurlan/features/restaurants/data/restaurants_repository.dart
 import 'package:ava_gurlan/features/restaurants/domain/bookings.dart';
 import 'package:ava_gurlan/features/restaurants/domain/restaurant_models.dart';
 import 'package:ava_gurlan/features/restaurants/domain/restaurant_sections.dart';
+import 'package:ava_gurlan/features/restaurants/domain/restaurants_access.dart';
 import 'package:ava_gurlan/features/restaurants/merchant/merchant_bookings_tab.dart';
 import 'package:ava_gurlan/features/restaurants/merchant/restaurant_register_form.dart';
 import 'package:ava_gurlan/features/restaurants/screens/my_bookings_screen.dart';
@@ -71,6 +72,7 @@ RestaurantBooking _bk(
     );
 
 const _public = BookingConfig(stage: 'public');
+const _tester = RestaurantTesterAccess(bookings: true);
 
 void main() {
   // «Охирги маълум созлама» (экран очилишини тезлатади) тестлар орасида эскирмасин.
@@ -80,18 +82,20 @@ void main() {
 
   group('BookingConfig', () {
     test('hujjat yo\'q / buzilgan — OFF: hech kimga ko\'rinmaydi', () {
-      expect(BookingConfig.fromMap(null).visibleFor(_uid), isFalse);
+      expect(BookingConfig.fromMap(null).visibleFor(_tester), isFalse);
       expect(BookingConfig.fromMap(const {'stage': 'pilot'}).stage, 'off');
-      expect(BookingConfig.off.visibleFor(_uid), isFalse);
+      expect(BookingConfig.off.visibleFor(_tester), isFalse);
     });
 
-    test('public — hammaga; internal — faqat tester; off — hech kimga', () {
-      expect(BookingConfig.fromMap(const {'stage': 'public'}).visibleFor(null), isTrue);
+    // Махфийлик 2-қисм S3 (эга 2026-12-15): синовчи эканини СЕРВЕР айтади (`getRestaurantsAccess({features})`);
+    // ҳужжатдаги `testerIds` иловада эътиборсиз.
+    test('public — hammaga; internal — faqat server aytgan tester; off — hech kimga; testerIds e\'tiborsiz', () {
+      expect(BookingConfig.fromMap(const {'stage': 'public'}).visibleFor(RestaurantTesterAccess.none), isTrue);
       final internal = BookingConfig.fromMap(const {'stage': 'internal', 'testerIds': ['998912000001']});
-      expect(internal.visibleFor(_uid), isTrue);
-      expect(internal.visibleFor('998912000002'), isFalse);
-      expect(internal.visibleFor(null), isFalse);
-      expect(BookingConfig.fromMap(const {'stage': 'off', 'testerIds': ['998912000001']}).visibleFor(_uid), isFalse);
+      expect(internal.isInternal, isTrue);
+      expect(internal.visibleFor(_tester), isTrue);
+      expect(internal.visibleFor(RestaurantTesterAccess.none), isFalse, reason: 'ro\'yxatda bo\'lsa ham — server aytmadi');
+      expect(BookingConfig.fromMap(const {'stage': 'off', 'testerIds': ['998912000001']}).visibleFor(_tester), isFalse);
     });
 
     test('ega tarifi: 1–5 → 50 000, 6–10 → 150 000, 11+ → 400 000; chegaralar 5/6, 10/11; 101 — yo\'q', () {

@@ -6,8 +6,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/utils/formatters.dart';
-import '../../../core/utils/phone_launcher.dart';
 import '../../../core/widgets/edge_swipe_pager.dart';
+import '../../../services/contact_reveal_service.dart';
 import '../../../shared/widgets/product_mini_tile.dart';
 import '../../../shared/widgets/seller_other_products_row.dart';
 import '../../business_orders/screens/business_cart_screen.dart';
@@ -21,6 +21,7 @@ import '../models/tv_shop.dart';
 import '../repositories/tv_clips_repository.dart';
 import '../repositories/tv_shop_repository.dart';
 import '../services/shop_stats_recorder.dart';
+import '../services/tv_clip_owner.dart' show tvMyAuthUid, tvSameOwner;
 import '../widgets/shop_complaint_sheet.dart';
 import '../widgets/shop_unavailable_view.dart';
 import '../widgets/tv_channel_contact_bar.dart';
@@ -47,7 +48,11 @@ class TvShopItemDetailScreen extends StatefulWidget {
     this.source = 'other',
     this.loadTaxonomy,
     this.countSellerActive,
+    this.revealService,
   });
+
+  /// Тест учун: `revealContact` (бўлмаса — ҳақиқий callable).
+  final ContactRevealService? revealService;
 
   /// Тест учун: сотувчининг фаол маҳсулотлари сони (бўлмаса [TvShopRepository.countActiveByOwner]).
   final Future<int> Function()? countSellerActive;
@@ -128,8 +133,9 @@ class _TvShopItemDetailScreenState extends State<TvShopItemDetailScreen> {
           _available = fresh.isActive;
         }
       });
-      // Статистика (6-босқич): сервер тасдиқлаган фаол маҳсулот кўриши.
-      if (fresh != null && fresh.isActive) {
+      // Статистика (6-босқич): сервер тасдиқлаган фаол маҳсулот кўриши. `recordShopEvent` телефон калитли (uid
+      // варианти — PROPOSED): ҳужжатда телефон ҳали бор бўлса юборилади (UI'да кўрсатилмайди), cutoff'дан кейин — йўқ.
+      if (fresh != null && fresh.isActive && fresh.ownerPhone.isNotEmpty) {
         ShopStatsRecorder.productView(ownerPhone: fresh.ownerPhone, itemId: fresh.id, source: widget.source);
       }
     } catch (e) {
@@ -138,13 +144,15 @@ class _TvShopItemDetailScreenState extends State<TvShopItemDetailScreen> {
     }
   }
 
-  Future<void> _call(BuildContext context) async {
-    final ok = await callPhone(_item.ownerPhone);
-    if (!ok && context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.tr('tv_market_call_failed'))),
-      );
-    }
+  /// Махфийлик 2-қисм (эга 2026-12-15, шартнома §4.1): сотувчи рақами — фақат `revealContact` (маҳсулот бўйича).
+  Future<void> _call(BuildContext context) =>
+      revealAndCall(context, kind: ContactRevealKind.shopItem, id: _item.id, service: widget.revealService);
+
+  /// «Ёзиш»: ЎЗ маҳсулотида йўқ — эгалик uid бўйича; uid'и ҳали йўқ эски ҳужжат — телефон бўйича (аввалгидек).
+  bool get _showWrite {
+    final item = _item;
+    if (item.ownerUid.isNotEmpty) return item.ownerUid != tvMyAuthUid();
+    return dealChatShowWrite(myUid: _myUid, ownerPhone: item.ownerPhone);
   }
 
   Future<void> _openClip(BuildContext context) async {
@@ -155,10 +163,15 @@ class _TvShopItemDetailScreenState extends State<TvShopItemDetailScreen> {
       return;
     }
     if (item.clipIds.isEmpty) return;
-    final clips = await TvClipsRepository().fetchByOwner(item.ownerPhone);
+    // Товардаги клип ID'лари бўйича (≤10 ўқиш; аввал эга телефони бўйича 50 клип ўқиларди). Эгаси товар эгаси
+    // бўлиши шарт — uid бўйича, эски ҳужжатда телефон бўйича ([tvSameOwner]).
+    final clips = await TvClipsRepository().fetchByIds(item.clipIds);
     TvClip? clip;
     for (final id in item.clipIds) {
-      final hit = clips.where((c) => c.id == id && c.isActive);
+      final hit = clips.where((c) =>
+          c.id == id &&
+          c.isActive &&
+          tvSameOwner(aUid: c.ownerUid, aPhone: c.ownerPhone, bUid: item.ownerUid, bPhone: item.ownerPhone));
       if (hit.isNotEmpty) {
         clip = hit.first;
         break;
@@ -175,8 +188,10 @@ class _TvShopItemDetailScreenState extends State<TvShopItemDetailScreen> {
     return () => Navigator.push(
           context,
           MaterialPageRoute(
+            // Махфийлик 2-қисм: дўкон uid бўйича; uid'и ҳали йўқ эски товар — телефон бўйича (ўтиш даври).
             builder: (_) => TvShopPublicScreen(
-              ownerPhone: item.ownerPhone,
+              ownerUid: item.ownerUid,
+              ownerPhone: item.ownerUid.isEmpty ? item.ownerPhone : '',
               businessId: item.businessId,
               highlightItemId: item.id,
               source: 'product',
@@ -306,11 +321,13 @@ class _TvShopItemDetailScreenState extends State<TvShopItemDetailScreen> {
                     child: SellerOtherProductsRow(
                       cacheKey: item.businessId.isNotEmpty
                           ? 'tv_biz:${item.businessId}'
-                          : 'tv:${canonicalPhoneId(item.ownerPhone)}',
+                          : (item.ownerUid.isNotEmpty ? 'tvu:${item.ownerUid}' : 'tv:${canonicalPhoneId(item.ownerPhone)}'),
                       sellerName: item.ownerName.trim().isEmpty ? context.tr('tv_vitrine_seller') : item.ownerName,
                       color: Colors.black87,
                       countActive: widget.countSellerActive ??
-                          () => TvShopRepository().countActiveByOwner(item.ownerPhone, businessId: item.businessId),
+                          () => item.ownerUid.isNotEmpty
+                              ? TvShopRepository().countActiveByOwnerUid(item.ownerUid, businessId: item.businessId)
+                              : TvShopRepository().countActiveByOwner(item.ownerPhone, businessId: item.businessId),
                       onOpen: openShop,
                     ),
                   ),
@@ -326,7 +343,7 @@ class _TvShopItemDetailScreenState extends State<TvShopItemDetailScreen> {
           ? TvChannelContactBar(
               onCall: () => _call(context),
               // ЎЗ маҳсулотида «Ёзиш» йўқ (сервер ҳам OWN_PRODUCT).
-              onWrite: dealChatShowWrite(myUid: _myUid, ownerPhone: item.ownerPhone) ? _writeSeller : null,
+              onWrite: _showWrite ? _writeSeller : null,
               writeBusy: _writeBusy,
             )
           : null,

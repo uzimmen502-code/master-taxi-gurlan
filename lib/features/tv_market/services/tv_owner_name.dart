@@ -6,6 +6,7 @@ import '../../../repositories/user_repository.dart';
 import '../models/tv_clip.dart';
 import '../repositories/tv_public_profiles_repository.dart';
 import 'tv_clip_geo.dart';
+import 'tv_clip_owner.dart' show tvClipIsMine;
 
 /// Телефон, бўш, @nick ва UI fallback матнларини чиқариб ташлайди.
 bool tvOwnerNameLooksFake(String raw) => tvOwnerDisplayName(raw).isEmpty;
@@ -17,16 +18,21 @@ String tvPublisherOverlayName({
   required String viewerPhone,
   required String viewerDisplayName,
   Map<String, String> publicNames = const {},
+  String viewerUid = '',
 }) {
   final stored = tvOwnerDisplayName(clip.ownerName);
   if (stored.isNotEmpty) return stored;
-  final pub = publicNames[canonicalPhoneId(clip.ownerPhone)] ?? '';
+  // [publicNames] калити — эга uid'и (махфийлик 2-қисм) ёки эски клипда телефон.
+  final pub = publicNames[_ownerKey(clip)] ?? '';
   if (pub.isNotEmpty) return pub;
-  if (phonesMatch(clip.ownerPhone, viewerPhone)) {
+  if (tvClipIsMine(clip, mePhone: viewerPhone, meUid: viewerUid)) {
     return tvOwnerDisplayName(viewerDisplayName);
   }
   return '';
 }
+
+/// Визитка калити: `ownerUid` (махфийлик 2-қисм, эга 2026-12-15); эски клипда uid ҳали йўқ — каноник телефон.
+String _ownerKey(TvClip c) => c.ownerUid.isNotEmpty ? c.ownerUid : canonicalPhoneId(c.ownerPhone);
 
 /// `ownerName` бўш/@nick/телефон бўлган клипларга оммавий исм қўяди.
 Future<List<TvClip>> applyPublicPublisherNames(List<TvClip> clips) async {
@@ -50,7 +56,7 @@ Map<String, TvPublicCard> tvFeedOwnerCards(Iterable<TvClip> clips) {
   for (final c in clips) {
     final owner = c.feedOwner;
     final name = owner?.displayName;
-    final id = canonicalPhoneId(c.ownerPhone);
+    final id = _ownerKey(c);
     if (owner == null || name == null || id.isEmpty) continue;
     out[id] = TvPublicCard(name: name, photoUrl: owner.photoUrl);
   }
@@ -63,16 +69,24 @@ Map<String, TvPublicCard> tvFeedOwnerCards(Iterable<TvClip> clips) {
 /// сеанс кеши — лента «яна юклаш»да фақат ЯНГИ эгалар ўқилади (аввал барча клиплар учун қайтадан).
 /// Эга тумани ҳам кешланади ([TvClipGeo.resolveForOwners]).
 /// Эга 2026-12-15: CDN клипида сервер визиткаси бўлса ([TvClip.feedOwner]) — шу эга профили ЎҚИЛМАЙДИ.
+/// Махфийлик 2-қисм (эга 2026-12-15, шартнома §3): `ownerUid`ли клип эгаси — телефонсиз кўзгудан
+/// (`tv_public_profiles_u/{uid}`; туман — клипнинг ўзидан). Фақат uid'и ҳали йўқ эски клип — аввалгидек телефон
+/// ҳужжатидан (ўтиш даври fallback'и, backfill'дан кейин ишлатилмайди).
 Future<TvPublisherHydrate> hydrateTvPublisherNames(List<TvClip> clips) async {
   if (clips.isEmpty) {
     return const TvPublisherHydrate(clips: [], publicNames: {});
   }
-  final phones = clips.map((c) => c.ownerPhone);
+  final legacy = clips.where((c) => c.ownerUid.isEmpty);
+  final phones = legacy.map((c) => c.ownerPhone);
+  final uids = clips.where((c) => c.ownerUid.isNotEmpty).map((c) => c.ownerUid);
+  final known = tvFeedOwnerCards(clips);
+  final repo = TvPublicProfilesRepository();
   final results = await Future.wait([
-    TvPublicProfilesRepository().fetchCards(phones, known: tvFeedOwnerCards(clips)),
+    repo.fetchCards(phones, known: known),
     TvClipGeo.resolveForOwners(phones),
+    repo.fetchCardsByUid(uids, known: known),
   ]);
-  final cards = results[0] as Map<String, TvPublicCard>;
+  final cards = {...results[0] as Map<String, TvPublicCard>, ...results[2] as Map<String, TvPublicCard>};
   final geos = results[1] as Map<String, ({String id, String label})>;
   final names = <String, String>{
     for (final e in cards.entries)
@@ -82,8 +96,11 @@ Future<TvPublisherHydrate> hydrateTvPublisherNames(List<TvClip> clips) async {
     publicNames: names,
     clips: [
       for (final c in clips)
-        // Телефонсиз CDN клипи (`feed/v2`, эга 2026-12-15): эга id'си йўқ — визитка клипнинг ўзидан.
-        if (c.ownerPhone.isEmpty)
+        // Клипнинг ўз тўлиқ сервер визиткаси бўлса — шу (аввалгидек); бўлмаса — uid кўзгусидан ўқилгани.
+        if (c.ownerUid.isNotEmpty)
+          _withCard(c, c.feedOwner?.displayName != null ? null : cards[c.ownerUid])
+        // Эгаси номаълум клип (uid ҳам, телефон ҳам йўқ) — визитка клипнинг ўзидан.
+        else if (c.ownerPhone.isEmpty)
           _withOwnCard(c)
         else
           c.copyWith(
@@ -97,6 +114,16 @@ Future<TvPublisherHydrate> hydrateTvPublisherNames(List<TvClip> clips) async {
           districtLabel: geos[canonicalPhoneId(c.ownerPhone)]?.label,
         ),
     ],
+  );
+}
+
+/// uid калитли визитка (сервер CDN визиткаси ёки `tv_public_profiles_u`): клипдаги яроқли исм устун; туман —
+/// клипнинг ўзидан (бегона `users` ҳужжати ўқилмайди). Визитка йўқ — клипнинг ўз визиткаси ([_withOwnCard]).
+TvClip _withCard(TvClip c, TvPublicCard? card) {
+  if (card == null) return _withOwnCard(c);
+  return c.copyWith(
+    ownerName: tvOwnerDisplayName(c.ownerName).isNotEmpty || card.name.isEmpty ? c.ownerName : card.name,
+    ownerPhotoUrl: card.photoUrl.isNotEmpty ? card.photoUrl : c.ownerPhotoUrl,
   );
 }
 

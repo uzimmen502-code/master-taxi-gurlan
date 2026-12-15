@@ -872,7 +872,12 @@ class _ShopHitsStrip extends StatelessWidget {
             // Завод — ўз саҳифаси (эга 2026-11-29); қолгани — онлайн дўкон.
             onPressed: () async {
               final nav = Navigator.of(context);
-              final screen = await resolveBusinessPage(ownerPhone: e.targetOwner, businessId: e.targetBusinessId, source: 'search');
+              // Махфийлик 2-қисм (эга 2026-12-15): эга uid бўйича; uid'и ҳали йўқ эски ёзув — телефон бўйича.
+              final screen = await resolveBusinessPage(
+                  ownerUid: e.targetOwnerUid,
+                  ownerPhone: e.targetOwnerUid.isEmpty ? e.targetOwner : '',
+                  businessId: e.targetBusinessId,
+                  source: 'search');
               await nav.push(MaterialPageRoute<void>(builder: (_) => screen));
             },
           );

@@ -376,18 +376,19 @@ class WholesaleProductsRepository {
   Query<Map<String, dynamic>> adminListQuery() =>
       _col.orderBy('createdAt', descending: true);
 
-  /// Admin — фаоллаштириш.
+  /// Admin — фаоллаштириш. [adminId] — админ тахаллуси `adm_…` (`AdminActorAlias`, эга 2026-12-15; телефон
+  /// эмас); бўш бўлса `moderatedBy` ёзилмайди.
   Future<void> approve(String productId, {required String adminId}) async {
     if (productId.isEmpty) return;
     await _col.doc(productId).update({
       'status': WholesaleProduct.statusActive,
       'publishedAt': FieldValue.serverTimestamp(),
       'moderatedAt': FieldValue.serverTimestamp(),
-      'moderatedBy': adminId,
+      if (adminId.isNotEmpty) 'moderatedBy': adminId,
     });
   }
 
-  /// Admin — рад этиш/ёпиш (изоҳ билан).
+  /// Admin — рад этиш/ёпиш (изоҳ билан). [adminId] — [approve] даги каби.
   Future<void> reject(
     String productId, {
     required String adminId,
@@ -398,7 +399,7 @@ class WholesaleProductsRepository {
       'status': WholesaleProduct.statusInactive,
       'adminNote': note,
       'moderatedAt': FieldValue.serverTimestamp(),
-      'moderatedBy': adminId,
+      if (adminId.isNotEmpty) 'moderatedBy': adminId,
     });
   }
 }

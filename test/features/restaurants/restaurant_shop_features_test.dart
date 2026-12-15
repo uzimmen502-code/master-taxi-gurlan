@@ -191,7 +191,7 @@ void main() {
       final opened = <String>[];
       PendingShopLink.captureFromUrl(Uri.parse('https://x.app/?shop=AbCdEfGh23&src=qr'));
       await PendingShopLink.openIfAny(ctx,
-          resolve: (_) async => (ownerPhone: '', businessId: '', restaurantId: 'r1'),
+          resolve: (_) async => (ownerUid: '', businessId: '', restaurantId: 'r1'),
           openRestaurant: (c, rid, src) async => opened.add('$rid|$src'),
           push: (_) => fail('дўкон экрани очилмаслиги керак'));
       expect(opened, ['r1|qr']);

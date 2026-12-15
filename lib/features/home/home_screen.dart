@@ -787,9 +787,14 @@ class _HomeViewState extends State<_HomeView> {
 
     // Онлайн дўкон (2026-10-25): дўкон/йўналиш натижаси — айнан шу дўкон (йўналиш танланган); маҳсулот — ўзининг
     // экрани (ҳолати қайта текширилади, дўкон тугмаси ўз йўналишини очади). Топилмаса — Аҳоли бозори.
-    if (e.type == SearchIndexEntry.typeShop && e.targetOwner.isNotEmpty) {
-      // Завод — ўз саҳифаси (эга 2026-11-29); қолгани (ёки ўқилмаса) — онлайн дўкон.
-      await _push(await resolveBusinessPage(ownerPhone: e.targetOwner, businessId: e.targetBusinessId, source: 'search'));
+    if (e.type == SearchIndexEntry.typeShop && (e.targetOwnerUid.isNotEmpty || e.targetOwner.isNotEmpty)) {
+      // Завод — ўз саҳифаси (эга 2026-11-29); қолгани (ёки ўқилмаса) — онлайн дўкон. Махфийлик 2-қисм (эга
+      // 2026-12-15): эга uid бўйича; uid'и ҳали йўқ эски индекс ёзуви — телефон бўйича (ўтиш даври).
+      await _push(await resolveBusinessPage(
+          ownerUid: e.targetOwnerUid,
+          ownerPhone: e.targetOwnerUid.isEmpty ? e.targetOwner : '',
+          businessId: e.targetBusinessId,
+          source: 'search'));
       return;
     }
     if (e.type == SearchIndexEntry.typeRestaurant && e.sourceId.isNotEmpty) {

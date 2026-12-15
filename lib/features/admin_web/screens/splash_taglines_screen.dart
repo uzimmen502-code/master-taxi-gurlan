@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
+import '../services/admin_actor_alias.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../models/splash_settings.dart';
 import '../../../repositories/settings_repository.dart';
-import '../services/admin_auth_service.dart';
 
 /// Admin — splash animatsiyasi tagline (`settings/splash`).
 class SplashTaglinesScreen extends StatefulWidget {
@@ -87,18 +87,18 @@ class _SplashTaglinesScreenState extends State<SplashTaglinesScreen> {
 
     setState(() => _saving = true);
     final messenger = ScaffoldMessenger.of(context);
-    final adminPhone = context.read<AdminAuthService>().phoneDigits ??
-        context.read<AdminAuthService>().phone ??
-        'unknown';
+    final settingsRepo = context.read<SettingsRepository>();
+    // Махфийлик 2-қисм S2 (эга 2026-12-15): `updatedBy` — админ тахаллуси `adm_…`, телефон ЭМАС; олиб бўлмаса ёзилмайди.
+    final actor = await AdminActorAlias.current();
 
     try {
-      await context.read<SettingsRepository>().setSplashSettings(
+      await settingsRepo.setSplashSettings(
             taglines: taglines,
             enabled: _enabled,
-            updatedBy: adminPhone,
+            updatedBy: actor.isEmpty ? null : actor,
           );
       if (!mounted) return;
-      setState(() => _updatedBy = adminPhone);
+      setState(() => _updatedBy = actor);
       messenger.showSnackBar(
         const SnackBar(
           content: Text('Splash soʻzlari saqlandi',

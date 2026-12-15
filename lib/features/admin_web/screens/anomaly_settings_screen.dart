@@ -1,9 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
+import '../services/admin_actor_alias.dart';
 
 import '../../../core/theme/app_theme.dart';
-import '../services/admin_auth_service.dart';
 
 /// Аномалия детектори чеги ва чиқим лимитлари — `settings/anomaly_settings`.
 class AnomalySettingsScreen extends StatefulWidget {
@@ -75,9 +74,8 @@ class _AnomalySettingsScreenState extends State<AnomalySettingsScreen> {
 
     setState(() => _isLoading = true);
     final messenger = ScaffoldMessenger.of(context);
-    final adminPhone = context.read<AdminAuthService>().phoneDigits ??
-        context.read<AdminAuthService>().phone ??
-        'unknown';
+    // Махфийлик 2-қисм S2 (эга 2026-12-15): `updatedBy` — админ тахаллуси `adm_…`, телефон ЭМАС; олиб бўлмаса ёзилмайди.
+    final actor = await AdminActorAlias.current();
 
     try {
       await FirebaseFirestore.instance
@@ -91,11 +89,11 @@ class _AnomalySettingsScreenState extends State<AnomalySettingsScreen> {
             int.parse(_maxWithdrawalPerHourCtrl.text.trim()),
         'anomalyNotificationEnabled': _notificationsEnabled,
         'updatedAt': FieldValue.serverTimestamp(),
-        'updatedBy': adminPhone,
+        if (actor.isNotEmpty) 'updatedBy': actor,
       }, SetOptions(merge: true));
 
       if (!mounted) return;
-      setState(() => _lastUpdatedBy = adminPhone);
+      setState(() => _lastUpdatedBy = actor);
       messenger.showSnackBar(
         const SnackBar(
           content: Text('Созламалар сақланди',

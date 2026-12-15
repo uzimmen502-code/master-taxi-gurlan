@@ -20,7 +20,7 @@ void _drain() {
 class _HomeLike extends StatefulWidget {
   const _HomeLike({required this.resolve, required this.push, required this.openRestaurant});
 
-  final Future<({String ownerPhone, String businessId, String restaurantId})?> Function(String) resolve;
+  final Future<({String ownerUid, String businessId, String restaurantId})?> Function(String) resolve;
   final void Function(Widget) push;
   final Future<void> Function(BuildContext, String, String) openRestaurant;
 
@@ -143,7 +143,7 @@ void main() {
     late List<String> resolved;
     late List<String> restaurants;
     late List<Widget> pushed;
-    late Map<String, ({String ownerPhone, String businessId, String restaurantId})?> targets;
+    late Map<String, ({String ownerUid, String businessId, String restaurantId})?> targets;
 
     Future<void> pumpHome(WidgetTester tester) async {
       await tester.pumpWidget(MaterialApp(
@@ -164,8 +164,8 @@ void main() {
       restaurants = [];
       pushed = [];
       targets = {
-        'AbCdEfGh23': (ownerPhone: '998901111111', businessId: 'm1', restaurantId: ''),
-        'RrEeSsTt01': (ownerPhone: '', businessId: '', restaurantId: 'r1'),
+        'AbCdEfGh23': (ownerUid: 'Bv5NcE1rQ8tW3yUi6oPa2sDf7GhK', businessId: 'm1', restaurantId: ''),
+        'RrEeSsTt01': (ownerUid: '', businessId: '', restaurantId: 'r1'),
       };
     });
 
@@ -175,7 +175,7 @@ void main() {
       expect(resolved, ['AbCdEfGh23']);
       expect(pushed.single, isA<TvShopPublicScreen>());
       final s = pushed.single as TvShopPublicScreen;
-      expect([s.ownerPhone, s.businessId, s.source], ['998901111111', 'm1', 'qr']);
+      expect([s.ownerUid, s.ownerPhone, s.businessId, s.source], ['Bv5NcE1rQ8tW3yUi6oPa2sDf7GhK', '', 'm1', 'qr']);
       expect(restaurants, isEmpty);
     });
 

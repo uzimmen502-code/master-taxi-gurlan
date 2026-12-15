@@ -131,10 +131,13 @@ class TvFeedCdn {
           // (`hydrateTvPublisherNames`). Йўқ бўлса — аввалгидек ўқилади.
           final owner = TvFeedOwner.fromFeedJson(m);
           if (owner != null) clip = clip.copyWith(feedOwner: owner);
-          // Телефонсиз лента (эга 2026-12-15): эга — Auth uid (фақат CDN'дан, Firestore ҳужжатидан эмас).
+          // Телефонсиз лента (эга 2026-12-15): CDN'да эга uid'и — фақат v2 дан (v1 JSON'идаги қиймат эътиборсиз;
+          // Firestore ҳужжатидаги `ownerUid` эса rules билан қулфланган — `TvClip.fromMap` ўқийди).
           final uid = m['ownerUid'];
           if (version == versionV2 && uid is String && uid.trim().isNotEmpty) {
             clip = clip.copyWith(ownerUid: uid.trim());
+          } else if (version != versionV2 && clip.ownerUid.isNotEmpty) {
+            clip = clip.copyWith(ownerUid: '');
           }
           clips.add(clip);
         } catch (_) {

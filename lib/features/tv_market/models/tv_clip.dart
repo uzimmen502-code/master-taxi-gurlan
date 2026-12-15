@@ -336,10 +336,11 @@ class TvClip {
   /// Firestore'дан келганда `null`. [toMap]да ЙЎҚ.
   final TvFeedOwner? feedOwner;
 
-  /// Эганинг Firebase Auth uid'и — ФАҚАТ телефонсиз CDN лентасидан (`feed/v2`, эга 2026-12-15): у ерда
-  /// [ownerPhone] бўш. «Ўз клипи» шу билан аниқланади (`tvClipIsMine`), телефон керак бўлса — босилганда
-  /// (`TvClipOwnerResolver`). Firestore ҳужжатидан ОЛИНМАЙДИ ва [toMap]да ЙЎҚ (клиент ёзган қиймат
-  /// бегона клипни «ўзиники» қилиб кўрсатмасин).
+  /// Эганинг Firebase Auth uid'и — оммавий эга калити (махфийлик 2-қисм, эга 2026-12-15, шартнома §1–2):
+  /// CDN `feed/v2`дан ва Firestore ҳужжатидан ўқилади. Ишончли: rules яратишда `ownerUid == request.auth.uid`ни
+  /// талаб қилади ва кейин ўзгартиришни тақиқлайди, эски клипларга сервер ёзади (trigger + backfill). Янги илова
+  /// яратишда ёзади ([toMap], бўш бўлса — ёзилмайди). Эски ҳужжатда ҳали йўқ бўлиши мумкин — '' (телефон fallback'и,
+  /// `tvSameOwner`). Телефон керак бўлса — фақат `revealContact`.
   final String ownerUid;
 
   /// СМ таклифи видеоси админ рухсатисиз лентага (ва эганинг очиқ рўйхатларига) чиқмайди; маҳсулот саҳифасида
@@ -629,6 +630,7 @@ class TvClip {
       productVideo: d['productVideo'] == true,
       productVideoSeconds: (d['productVideoSeconds'] is num) ? (d['productVideoSeconds'] as num).toDouble() : 0,
       feedApproval: d['feedApproval'] is String ? d['feedApproval'] as String : '',
+      ownerUid: d['ownerUid'] is String ? (d['ownerUid'] as String).trim() : '',
     );
   }
 
@@ -655,6 +657,8 @@ class TvClip {
         'districtId': districtId,
         'districtLabel': districtLabel,
         'ownerPhone': ownerPhone,
+        // Эга 2026-12-15 (шартнома §2): rules `ownerUid == request.auth.uid` (эски APK ёзмайди — сервер қўяди).
+        if (ownerUid.isNotEmpty) 'ownerUid': ownerUid,
         'ownerName': ownerName,
         if (ownerPhotoUrl.isNotEmpty) 'ownerPhotoUrl': ownerPhotoUrl,
         'category': category,

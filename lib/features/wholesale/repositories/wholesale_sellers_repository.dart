@@ -179,17 +179,18 @@ class WholesaleSellersRepository {
     });
   }
 
-  /// Admin — тасдиқлаш.
+  /// Admin — тасдиқлаш. [adminId] — админ тахаллуси `adm_…` (`AdminActorAlias`, эга 2026-12-15; телефон эмас);
+  /// бўш бўлса `approvedBy` ёзилмайди.
   Future<void> approve(String phone, {required String adminId}) async {
     final id = canonicalPhoneId(phone);
     await _col.doc(id).update({
       'approvalStatus': WholesaleSeller.statusApproved,
       'approvedAt': FieldValue.serverTimestamp(),
-      'approvedBy': adminId,
+      if (adminId.isNotEmpty) 'approvedBy': adminId,
     });
   }
 
-  /// Admin — рад этиш (изоҳ билан).
+  /// Admin — рад этиш (изоҳ билан). [adminId] — [approve] даги каби.
   Future<void> reject(
     String phone, {
     required String adminId,
@@ -199,7 +200,7 @@ class WholesaleSellersRepository {
     await _col.doc(id).update({
       'approvalStatus': WholesaleSeller.statusRejected,
       'approvedAt': FieldValue.serverTimestamp(),
-      'approvedBy': adminId,
+      if (adminId.isNotEmpty) 'approvedBy': adminId,
       'adminNote': note,
     });
   }

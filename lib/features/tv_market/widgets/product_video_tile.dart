@@ -11,12 +11,13 @@ import 'package:flutter/material.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
-import '../../../core/utils/formatters.dart' show canonicalPhoneId, phonesMatch;
+import '../../../core/utils/formatters.dart' show canonicalPhoneId;
 import '../models/tv_clip.dart';
 import '../repositories/tv_clips_repository.dart';
 import '../screens/product_clip_player_screen.dart';
 import '../services/product_video_access.dart';
 import '../services/tv_clip_link.dart';
+import '../services/tv_clip_owner.dart' show tvMyAuthUid, tvSameOwner;
 import 'product_video_badge.dart';
 import 'tv_clip_poster.dart';
 
@@ -102,7 +103,9 @@ class _ProductVideoTileState extends State<ProductVideoTile> {
   bool _busy = false;
   late final String _me = canonicalPhoneId(widget.myPhone);
 
-  bool _mine(TvClip c) => _me.isEmpty || phonesMatch(c.ownerPhone, _me);
+  /// Ўз клипи — uid бўйича (махфийлик 2-қисм, эга 2026-12-15); uid'и ҳали йўқ эски клип — телефон бўйича.
+  bool _mine(TvClip c) =>
+      _me.isEmpty || tvSameOwner(aUid: c.ownerUid, aPhone: c.ownerPhone, bUid: tvMyAuthUid(), bPhone: _me);
 
   @override
   void initState() {

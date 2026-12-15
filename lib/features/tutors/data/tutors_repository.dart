@@ -24,20 +24,27 @@ class TutorsRepository {
           if (TutorCard.tryFromMap(d.id, d.data()) case final c?) c,
       ];
 
+  /// Махфийлик 2-қисм S4 (эга 2026-12-15, шартнома §7): карточкалар ва алоқа — ноаниқ `tc_…` ID'ли v2
+  /// коллекциялар (эски `tutor_cards/{телефон}` — фақат эски APK'лар учун, cutoff'гача). v2 ҳали тўлдирилмаган
+  /// бўлса (сервер backfill'и) — рўйхат бўш; телефон калитли v1 ўқилмайди.
+  static const cardsCollection = 'tutor_cards_v2';
+  static const contactsCollection = 'tutor_contacts_v2';
+
   /// Фан бўйича карточкалар: `listKeys array-contains-any` (бир майдон — композит индекс керак эмас).
   Future<List<TutorCard>> fetchCards(List<String> keys) async {
     if (keys.isEmpty) return const [];
     final s = await _db
-        .collection('tutor_cards')
+        .collection(cardsCollection)
         .where('listKeys', arrayContainsAny: keys.take(30).toList())
         .limit(fetchLimit)
         .get();
     return _parse(s);
   }
 
-  /// Ихтиёрий телефон (фақат телефон билан кирган фойдаланувчи; йўқ бўлса — '').
+  /// Ихтиёрий телефон (фақат телефон билан кирган фойдаланувчи; йўқ бўлса — ''). [tutorId] — карточканинг
+  /// `tutorId`'и (`tc_…`).
   Future<String> fetchPhone(String tutorId) async {
-    final s = await _db.collection('tutor_contacts').doc(tutorId).get();
+    final s = await _db.collection(contactsCollection).doc(tutorId).get();
     return '${s.data()?['phone'] ?? ''}';
   }
 

@@ -145,7 +145,7 @@ class PendingShopLink {
   /// [openRestaurant] — тест учун; бўлмаса [openRestaurantChecked] (ҳолат очиш вақтида қайта текширилади).
   static Future<void> openIfAny(
     BuildContext context, {
-    Future<({String ownerPhone, String businessId, String restaurantId})?> Function(String publicId)? resolve,
+    Future<({String ownerUid, String businessId, String restaurantId})?> Function(String publicId)? resolve,
     void Function(Widget screen)? push,
     Future<void> Function(BuildContext context, String restaurantId, String source)? openRestaurant,
     Future<Business?> Function(String businessId)? loadBusiness,
@@ -157,7 +157,7 @@ class PendingShopLink {
       if (broken && context.mounted) _showUnavailable(context);
       return;
     }
-    ({String ownerPhone, String businessId, String restaurantId})? target;
+    ({String ownerUid, String businessId, String restaurantId})? target;
     try {
       target = await (resolve ?? BusinessRepository().resolveShopLink)(id);
     } catch (e) {
@@ -176,7 +176,7 @@ class PendingShopLink {
     }
     // Завод ҳаволаси — завод саҳифаси (эга 2026-11-29); қолгани — онлайн дўкон (ягона қоида).
     final screen = await resolveBusinessPage(
-        ownerPhone: target.ownerPhone, businessId: target.businessId, source: _source, load: loadBusiness);
+        ownerUid: target.ownerUid, businessId: target.businessId, source: _source, load: loadBusiness);
     if (!context.mounted) return;
     if (push != null) return push(screen);
     await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
@@ -188,7 +188,7 @@ class PendingShopLink {
     BuildContext context,
     String publicId, {
     String source = 'home_banner',
-    Future<({String ownerPhone, String businessId, String restaurantId})?> Function(String publicId)? resolve,
+    Future<({String ownerUid, String businessId, String restaurantId})?> Function(String publicId)? resolve,
     void Function(Widget screen)? push,
   }) async {
     if (!_idRe.hasMatch(publicId)) {

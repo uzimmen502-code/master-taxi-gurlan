@@ -6,6 +6,7 @@ import 'package:ava_gurlan/features/restaurants/domain/cuisine.dart';
 import 'package:ava_gurlan/features/restaurants/domain/dish_stats.dart';
 import 'package:ava_gurlan/features/restaurants/domain/restaurant_models.dart';
 import 'package:ava_gurlan/features/restaurants/domain/restaurant_sections.dart';
+import 'package:ava_gurlan/features/restaurants/domain/restaurants_access.dart';
 import 'package:ava_gurlan/features/restaurants/screens/restaurants_list_screen.dart';
 import 'package:ava_gurlan/features/restaurants/widgets/section_dishes_view.dart';
 import 'package:flutter/material.dart';
@@ -101,6 +102,15 @@ class _Repo implements RestaurantsRepository {
 
   @override
   Future<DishStats> getDishStat(String restaurantId, String itemId) async => DishStats.empty;
+
+  /// Махфийлик 2-қисм S3 (эга 2026-12-15): синовчи эканини сервер айтади — тестда `998901234567` синовчи
+  /// (internal `national` бўлими унга очиқ).
+  final testerAccessCalls = <String?>[];
+  @override
+  Future<RestaurantTesterAccess> getTesterAccess({required String? uid, bool needed = true, bool force = false}) async {
+    testerAccessCalls.add(uid);
+    return uid == '998901234567' ? const RestaurantTesterAccess(sections: {'home', 'national'}) : RestaurantTesterAccess.none;
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => throw UnimplementedError('${invocation.memberName}');

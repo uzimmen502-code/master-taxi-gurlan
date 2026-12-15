@@ -2,10 +2,11 @@ import 'package:flutter/material.dart';
 
 import '../../../core/brand_labels.dart';
 import '../../../core/l10n/l10n_extension.dart';
-import '../../../core/utils/phone_launcher.dart';
+import '../../../services/contact_reveal_service.dart';
 import '../models/tv_clip.dart';
 import '../models/tv_shop.dart';
 import '../repositories/tv_clips_repository.dart';
+import '../services/tv_clip_owner.dart' show tvSameOwner;
 import '../screens/tv_market_feed_screen.dart';
 import '../screens/tv_shop_public_screen.dart';
 import '../../../core/theme/ava_tokens.dart';
@@ -25,10 +26,14 @@ class TvVitrineCard extends StatelessWidget {
 
   Future<void> _openVideo(BuildContext context) async {
     if (item.clipIds.isEmpty) return;
-    final clips = await TvClipsRepository().fetchByOwner(item.ownerPhone);
+    // Товардаги клип ID'лари бўйича; эгаси товар эгаси — uid бўйича (эски ҳужжатда телефон, [tvSameOwner]).
+    final clips = await TvClipsRepository().fetchByIds(item.clipIds);
     TvClip? clip;
     for (final id in item.clipIds) {
-      final hit = clips.where((c) => c.id == id && c.isActive);
+      final hit = clips.where((c) =>
+          c.id == id &&
+          c.isActive &&
+          tvSameOwner(aUid: c.ownerUid, aPhone: c.ownerPhone, bUid: item.ownerUid, bPhone: item.ownerPhone));
       if (hit.isNotEmpty) {
         clip = hit.first;
         break;
@@ -41,14 +46,9 @@ class TvVitrineCard extends StatelessWidget {
     );
   }
 
-  Future<void> _call(BuildContext context) async {
-    final ok = await callPhone(item.ownerPhone);
-    if (!ok && context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.tr('tv_market_call_failed'))),
-      );
-    }
-  }
+  /// Махфийлик 2-қисм (эга 2026-12-15, шартнома §4.1): сотувчи рақами — фақат `revealContact` (маҳсулот бўйича).
+  Future<void> _call(BuildContext context) =>
+      revealAndCall(context, kind: ContactRevealKind.shopItem, id: item.id);
 
   @override
   Widget build(BuildContext context) {
@@ -217,7 +217,8 @@ class TvVitrineCard extends StatelessWidget {
                                   context,
                                   MaterialPageRoute(
                                     builder: (_) => TvShopPublicScreen(
-                                      ownerPhone: item.ownerPhone,
+                                      ownerUid: item.ownerUid,
+                                      ownerPhone: item.ownerUid.isEmpty ? item.ownerPhone : '',
                                       businessId: item.businessId,
                                       highlightItemId: item.id,
                                       source: 'video',

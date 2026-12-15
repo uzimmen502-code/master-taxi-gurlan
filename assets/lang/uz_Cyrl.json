@@ -7755,5 +7755,9 @@
   "ava_exec_price_changed_title": "Нарх ўзгарди",
   "ava_exec_price_changed_body": "Ҳайдовчи нархни ўзгартирди. Янги нарх: бир ўрин — {price}, жами — {total}. Шу нархда брон қиламизми?",
   "ava_exec_price_changed_ok": "Янги нархда брон қилиш",
-  "ava_exec_unavailable": "Бу таклиф энди мавжуд эмас. AVA'дан янгисини сўранг."
+  "ava_exec_unavailable": "Бу таклиф энди мавжуд эмас. AVA'дан янгисини сўранг.",
+  "contact_reveal_login_required": "Рақамни кўриш учун телефон рақамингиз билан киринг",
+  "contact_reveal_limit": "Бугунги чеклов тугади ({limit} та рақам). Эртага қайта уриниб кўринг.",
+  "contact_reveal_hidden": "Эгаси рақамини яширган. «Ёзиш» орқали боғланинг.",
+  "contact_reveal_unavailable": "Бу эълон вақтинча мавжуд эмас — рақамни кўрсатиб бўлмайди"
 }

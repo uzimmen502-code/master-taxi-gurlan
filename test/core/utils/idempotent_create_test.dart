@@ -161,7 +161,9 @@ void main() {
     final shop = File('lib/features/tv_market/repositories/tv_shop_repository.dart').readAsStringSync();
     final create = shop.substring(shop.indexOf('Future<String> createItem('));
     expect(create.contains('_creator.create('), isTrue);
-    expect(create.contains('ref.set(item.toMap())'), isTrue);
+    // Махфийлик 2-қисм (эга 2026-12-15): ҳужжат `createItemData` (toMap + ownerUid) — шу `set` қилинади.
+    expect(create.contains('createItemData(item'), isTrue);
+    expect(create.contains('ref.set(data)'), isTrue);
 
     final ws = File('lib/features/wholesale/repositories/wholesale_products_repository.dart').readAsStringSync();
     final wsCreate = ws.substring(ws.indexOf('Future<String> create(WholesaleProduct'));

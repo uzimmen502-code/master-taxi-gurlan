@@ -168,7 +168,7 @@ void main() {
     final pushed = <Widget>[];
     await tester.pumpWidget(MaterialApp(home: Builder(builder: (context) {
       void onArrived() => unawaited(PendingShopLink.openIfAny(context,
-          resolve: (id) async => (ownerPhone: '998901111111', businessId: '', restaurantId: ''), push: pushed.add));
+          resolve: (id) async => (ownerUid: 'Bv5NcE1rQ8tW3yUi6oPa2sDf7GhK', businessId: '', restaurantId: ''), push: pushed.add));
       PendingShopLink.arrivals.addListener(onArrived);
       addTearDown(() => PendingShopLink.arrivals.removeListener(onArrived));
       return const Scaffold(body: SizedBox());

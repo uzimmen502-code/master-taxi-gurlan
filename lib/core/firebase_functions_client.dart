@@ -1,4 +1,5 @@
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 
 import 'auth_ready.dart';
@@ -32,6 +33,38 @@ class AvaFunctions {
 
   static bool isHome(String name) => homeCallables.contains(name);
 
+  /// Телефон токени ШАРТ бўлган бош экран callable'лари (эга 2026-12-15, «ҳа, қил»). Сервер аноним (телефонсиз)
+  /// сессияни `unauthenticated` (401) билан рад этади — коддан: getSupermarketAccess (supermarket.js
+  /// `callerUidOrThrow`), getHolidayCatalog (holiday.js `callerUid`), insuranceGetMyState (car_insurance.js
+  /// `callerKey`), getMyIncentiveOffers (incentives.js `requireUser`), getCustomerPendingConfirmations
+  /// (customer_confirm.js `requirePhoneUid`). `recordSplashImpressions` аноним калит (`a_<uid>`) билан ишлайди —
+  /// бу рўйхатда ЙЎҚ (чақирилаверади). Янги бош экран callable'и сукут бўйича чақирилади (аввалги хатти-ҳаракат).
+  static const phoneOnlyHomeCallables = <String>{
+    'getSupermarketAccess',
+    'getHolidayCatalog',
+    'insuranceGetMyState',
+    'getMyIncentiveOffers',
+    'getCustomerPendingConfirmations',
+  };
+
+  /// Ўтказиб юборилган чақирувнинг хатоси — сервер 401 и билан бир хил код (`unauthenticated`, details.code
+  /// `UNAUTHENTICATED`): чақирувчи аввалги «чақирув муваффақиятсиз» йўлидан ўтади, янги хато кўрсатилмайди.
+  static const anonSkippedMessage = 'ANON_SESSION_PHONE_REQUIRED';
+
+  /// Аноним (телефонсиз) Firebase сессияси — тестда алмаштирилади.
+  @visibleForTesting
+  static bool Function() debugIsAnonymousSession = _isAnonymousSession;
+
+  /// Firebase Auth ишламаса (тест, ишга тушмаган) — `false`: аввалгидек чақирилади.
+  static bool _isAnonymousSession() {
+    try {
+      final u = FirebaseAuth.instance.currentUser;
+      return u != null && u.isAnonymous && (u.phoneNumber ?? '').isEmpty;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Европадаги ном: `getHolidayCatalog` → `getHolidayCatalogEu`; рўйхатда йўқ — ўзи.
   static String homeName(String name) => isHome(name) ? '$name$homeEuSuffix' : name;
 
@@ -54,6 +87,8 @@ class AvaFunctions {
   /// Бош экран callable'и: Auth тайёрлигини кутади ([AuthReady.wait], кўпи билан 3 с) → Европа нусхаси `<ном>Eu`.
   /// Европа нусхаси йўқ (`not-found`: ҳали деплой қилинмаган ёки қайтарилган) — Америка нусхаси `<ном>` (функция
   /// ишламаган, такрор хавфсиз). Бошқа хатолар — ўзгармай чақирувчига (у аввалгидек ишлайди).
+  /// Аноним сессия + [phoneOnlyHomeCallables] — тармоққа чиқилмайди (сервер барибир 401 берарди), ўша
+  /// `unauthenticated` хатоси ташланади (эга 2026-12-15).
   /// [functions] — тестдаги сохта нусха (Европа ўрнига ҳам, Америка ўрнига ҳам).
   static Future<HttpsCallableResult<T>> callHome<T>(
     String name, [
@@ -62,6 +97,14 @@ class AvaFunctions {
   ]) async {
     assert(isHome(name), 'callHome: $name бош экран рўйхатида йўқ');
     await AuthReady.wait();
+    if (phoneOnlyHomeCallables.contains(name) && debugIsAnonymousSession()) {
+      debugPrint('[AvaFunctions] HOME_CALLABLE_SKIPPED_ANON $name');
+      throw FirebaseFunctionsException(
+        code: 'unauthenticated',
+        message: anonSkippedMessage,
+        details: const <String, dynamic>{'code': 'UNAUTHENTICATED'},
+      );
+    }
     try {
       return await (functions ?? home).httpsCallable(homeName(name)).call<T>(data);
     } on FirebaseFunctionsException catch (e) {
@@ -75,5 +118,6 @@ class AvaFunctions {
   static void resetForTest() {
     debugInstanceFor = _instanceFor;
     debugDefaultInstance = _defaultInstance;
+    debugIsAnonymousSession = _isAnonymousSession;
   }
 }

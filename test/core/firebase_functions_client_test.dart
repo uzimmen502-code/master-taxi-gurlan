@@ -8,6 +8,7 @@ import 'package:ava_gurlan/features/car_insurance/car_insurance_service.dart';
 import 'package:ava_gurlan/features/incentives/incentive_service.dart';
 import 'package:ava_gurlan/features/supermarket/data/holiday_repository.dart';
 import 'package:ava_gurlan/features/supermarket/data/supermarket_repository.dart';
+import 'package:ava_gurlan/models/customer_confirm.dart';
 import 'package:ava_gurlan/services/customer_confirm_service.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
@@ -191,6 +192,117 @@ void main() {
       await api.loadCatalog();
       await api.claimRelativesBonus();
       expect(fns.calls.map((c) => c.$1), ['getHolidayCatalogEu', 'claimRelativesBonus']);
+    });
+  });
+
+  // Аноним (телефонсиз) сессия — телефон шарт callable'лар чақирилмайди (эга 2026-12-15, «ҳа, қил»; production
+  // логида 401). Натижа — сервер 401 и билан бир хил хато: чақирувчилар аввалги «муваффақиятсиз» йўлидан ўтади.
+  group('аноним сессия', () {
+    // Сервер 401 (supermarket/holiday/car_insurance `fail('unauthenticated', 'UNAUTHENTICATED')` шакли).
+    FirebaseFunctionsException server401() => FirebaseFunctionsException(
+        code: 'unauthenticated', message: 'UNAUTHENTICATED', details: const {'code': 'UNAUTHENTICATED'});
+
+    test('рўйхат: телефон шарт = бош экран рўйхати − recordSplashImpressions (сервер аноним калитни қабул қилади)', () {
+      expect(AvaFunctions.phoneOnlyHomeCallables,
+          AvaFunctions.homeCallables.difference({'recordSplashImpressions'}));
+      expect(AvaFunctions.phoneOnlyHomeCallables.every(AvaFunctions.isHome), isTrue);
+    });
+
+    test('аноним: телефон шарт callable — тармоққа чиқмайди, `unauthenticated` (401 каби), Америкага ҳам йўқ', () async {
+      AvaFunctions.debugIsAnonymousSession = () => true;
+      for (final n in AvaFunctions.phoneOnlyHomeCallables) {
+        await expectLater(
+          AvaFunctions.callHome<Object?>(n, const {}),
+          throwsA(isA<FirebaseFunctionsException>()
+              .having((e) => e.code, 'code', 'unauthenticated')
+              .having((e) => e.message, 'message', AvaFunctions.anonSkippedMessage)
+              .having((e) => (e.details as Map)['code'], 'details.code', 'UNAUTHENTICATED')),
+          reason: n,
+        );
+      }
+      expect(eu.calls, isEmpty);
+      expect(us.calls, isEmpty);
+      expect(regions, isEmpty);
+    });
+
+    test('аноним: recordSplashImpressions — чақирилади (аввалгидек)', () async {
+      AvaFunctions.debugIsAnonymousSession = () => true;
+      await AvaFunctions.callHome<Object?>('recordSplashImpressions', const {'days': <String, Object>{}});
+      expect(eu.calls.map((c) => c.$1), ['recordSplashImpressionsEu']);
+    });
+
+    test('аноним эмас (телефонли) — ҳаммаси аввалгидек чақирилади', () async {
+      AvaFunctions.debugIsAnonymousSession = () => false;
+      for (final n in AvaFunctions.homeCallables) {
+        await AvaFunctions.callHome<Object?>(n, const {});
+      }
+      expect(eu.calls.length, AvaFunctions.homeCallables.length);
+    });
+
+    test('текширув Auth тайёр бўлгач: сессия тиклангач аноним чиқса — чақирилмайди', () async {
+      var anon = false;
+      AvaFunctions.debugIsAnonymousSession = () => anon;
+      final changes = StreamController<Object?>.broadcast();
+      AuthReady.arm(changes: changes.stream, hasUser: () => false);
+      final f = AvaFunctions.callHome<Object?>('getHolidayCatalog', const {});
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      anon = true; // сақланган аноним сессия тикланди
+      changes.add(Object());
+      await expectLater(f, throwsA(isA<FirebaseFunctionsException>()));
+      expect(eu.calls, isEmpty);
+      await changes.close();
+    });
+
+    test('сервислар: ўтказиб юбориш натижаси = сервер 401 натижаси (бир хил хато йўли, чақирув йўқ)', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      SharedPreferences.setMockInitialValues({});
+      // 1) Ҳақиқий 401 (аноним эмас деб, сохта сервер 401 беради).
+      AvaFunctions.debugIsAnonymousSession = () => false;
+      final real = _FakeFunctions();
+      for (final n in AvaFunctions.phoneOnlyHomeCallables) {
+        real.errors[AvaFunctions.homeName(n)] = server401();
+      }
+      // 2) Аноним — тармоқсиз.
+      final skipped = _FakeFunctions();
+
+      Future<Object> errorOf(Future<Object?> Function(FirebaseFunctions f) run, FirebaseFunctions f) async {
+        try {
+          await run(f);
+        } catch (e) {
+          return e;
+        }
+        fail('хато кутилган эди');
+      }
+
+      Future<List<Object>> both(Future<Object?> Function(FirebaseFunctions f) run) async {
+        AvaFunctions.debugIsAnonymousSession = () => false;
+        final a = await errorOf(run, real);
+        AvaFunctions.debugIsAnonymousSession = () => true;
+        final b = await errorOf(run, skipped);
+        return [a, b];
+      }
+
+      final sm = await both((f) => FirebaseSupermarketApi(db: _FakeDb(), functions: f).getAccess(districtId: 'g'));
+      expect([for (final e in sm) ((e as SmCallError).key, e.code)],
+          [('sm_err_not_allowed', 'UNAUTHENTICATED'), ('sm_err_not_allowed', 'UNAUTHENTICATED')]);
+
+      final hol = await both((f) => FirebaseHolidayApi(functions: f).loadCatalog());
+      expect([for (final e in hol) ((e as SmCallError).key, e.code)],
+          [('sm_err_not_allowed', 'UNAUTHENTICATED'), ('sm_err_not_allowed', 'UNAUTHENTICATED')]);
+
+      final cc = await both((f) => CustomerConfirmService(functions: f).listPending());
+      expect([for (final e in cc) (e as CustomerConfirmException).code], ['unauthenticated', 'unauthenticated']);
+
+      for (final run in <Future<Object?> Function(FirebaseFunctions)>[
+        (f) => CarInsuranceService(functions: f).myState(),
+        (f) => IncentiveService(functions: f).myOffers(),
+      ]) {
+        final r = await both(run);
+        expect([for (final e in r) (e as FirebaseFunctionsException).code], ['unauthenticated', 'unauthenticated']);
+      }
+
+      expect(skipped.calls, isEmpty, reason: 'аноним — тармоққа чиқилмади');
+      expect(real.calls.length, 5);
     });
   });
 }

@@ -112,9 +112,13 @@ class DefaultHomeBannerVideoSource implements HomeBannerVideoSource {
     final storage = TvStorageService();
     final compressed = await TvClipCompress.forUpload(video.path);
     final thumb = await TvClipCompress.thumbnailBytes(compressed.path);
-    final videoUrl = await storage.uploadVideo(ownerPhone: phone, filePath: compressed.path, onProgress: onProgress);
-    final posterUrl =
-        thumb != null && thumb.isNotEmpty ? await storage.uploadPoster(ownerPhone: phone, bytes: thumb) : '';
+    // Банер видеоси — ҳозирча телефон папкасида (эга 2026-12-15): сервер `splash_ads.js` `storageOwnedBy` фақат
+    // `tv_clips/<телефон>/`ни қабул қилади (uid папкаси учун сервер ўзгариши — кейинги қадам, ҳисоботда).
+    final videoUrl = await storage.uploadVideo(
+        ownerPhone: phone, filePath: compressed.path, onProgress: onProgress, allowUidFolder: false);
+    final posterUrl = thumb != null && thumb.isNotEmpty
+        ? await storage.uploadPoster(ownerPhone: phone, bytes: thumb, allowUidFolder: false)
+        : '';
     final ownerName = tvOwnerDisplayName(await resolveLocalTvOwnerGivenName(phone: phone));
     return (videoUrl: videoUrl, posterUrl: posterUrl, ownerName: ownerName);
   }

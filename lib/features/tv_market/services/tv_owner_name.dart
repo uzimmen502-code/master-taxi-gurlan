@@ -82,7 +82,11 @@ Future<TvPublisherHydrate> hydrateTvPublisherNames(List<TvClip> clips) async {
     publicNames: names,
     clips: [
       for (final c in clips)
-        c.copyWith(
+        // Телефонсиз CDN клипи (`feed/v2`, эга 2026-12-15): эга id'си йўқ — визитка клипнинг ўзидан.
+        if (c.ownerPhone.isEmpty)
+          _withOwnCard(c)
+        else
+          c.copyWith(
           ownerName: tvOwnerDisplayName(c.ownerName).isNotEmpty
               ? c.ownerName
               : (names[canonicalPhoneId(c.ownerPhone)] ?? c.ownerName),
@@ -93,6 +97,17 @@ Future<TvPublisherHydrate> hydrateTvPublisherNames(List<TvClip> clips) async {
           districtLabel: geos[canonicalPhoneId(c.ownerPhone)]?.label,
         ),
     ],
+  );
+}
+
+/// Телефонсиз CDN клипи (эга 2026-12-15): сервер визиткаси ([TvClip.feedOwner]) исм/расмга қўйилади — профил
+/// ўқилмайди (эга id'си, яъни телефон, иловада йўқ). Визитка тўлиқ бўлмаса — клип ўзгаришсиз.
+TvClip _withOwnCard(TvClip c) {
+  final owner = c.feedOwner;
+  final name = owner?.displayName;
+  return c.copyWith(
+    ownerName: tvOwnerDisplayName(c.ownerName).isNotEmpty || name == null || name.isEmpty ? c.ownerName : name,
+    ownerPhotoUrl: (owner?.photoUrl ?? '').isNotEmpty ? owner!.photoUrl : c.ownerPhotoUrl,
   );
 }
 

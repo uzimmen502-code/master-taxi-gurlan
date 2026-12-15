@@ -79,6 +79,7 @@ import 'ava_service_centers_admin_screen.dart';
 import 'car_insurance_admin_screen.dart';
 import 'tutors_admin_screen.dart';
 import 'ava_bonus_admin_screen.dart';
+import 'ava_ai_admin_screen.dart';
 import 'service_config_admin_screen.dart';
 import 'splash_taglines_screen.dart';
 import 'users_devices_screen.dart';
@@ -589,6 +590,15 @@ class _AdminShellState extends State<AdminShell> {
       description: 'Кунлик ресурс сарфи (меъёр билан), ойлик харажат ва бюджет',
       access: _SectionAccess.users,
     ),
+    // AVA AI агенти (эга 2026-12-15, С7): модел, агент босқичи, синовчилар, пилот туманлар, кунлик бюджет,
+    // нарх қидириш ва лимитлар. Ёзиш — `assistantAdminUpdateSettings` callable (admin/superadmin).
+    _AdminSection(
+      group: 'Фойдаланувчилар ва созламалар',
+      label: 'AVA AI',
+      icon: Icons.smart_toy_outlined,
+      description: 'Модел, агент босқичи, синовчилар, кунлик бюджет ва лимитлар',
+      access: _SectionAccess.users,
+    ),
 
     // ── Молия ───────────────────────────────────────────────────────
     _AdminSection(
@@ -863,6 +873,9 @@ class _AdminShellState extends State<AdminShell> {
     }
     if (section.label == 'Харажатлар ҳисоботи') {
       return const OpsCostReportAdminSection();
+    }
+    if (section.label == 'AVA AI') {
+      return const AvaAiAdminSection();
     }
     if (section.label == 'Маҳсулoтлaр') {
       return const ProductsManagerScreen();

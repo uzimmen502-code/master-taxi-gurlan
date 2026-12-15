@@ -5,7 +5,10 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../core/utils/formatters.dart';
 import '../core/utils/driver_car_prefill.dart';
 import '../models/marshrut_driver_profile.dart';
+import '../models/queue_entry.dart';
 import '../utils/gurlan_places.dart';
+import 'queue_daily_counters.dart';
+import 'queue_repository.dart';
 import 'user_repository.dart';
 
 /// Marshrut taksi haydovchisi uchun ma'lumotlar pipeline'i.
@@ -258,6 +261,14 @@ class MarshrutDriverRepository {
         .where('isActive', isEqualTo: true)
         .get();
 
+    // Эга 2026-12-15 («тузат»): ШУ Тошкент кунида қайта рўйхат кунлик
+    // ҳисоблагичларни (todayTrips/Rejects/Timeouts) 0 ҚИЛМАЙДИ — навбатдаги
+    // мавжуд қийматлар янги жадвал ва навбатга кўчади, `drivers` даги эса
+    // тегилмайди. Янги кунда — 0 (аввалгидек). Қоида ва сервер нусхаси —
+    // [QueueDailyCounters]. 2 ўқиш (queue + унинг жадвали).
+    final daily = await QueueDailyCounters.readForRegistration(_db, uid);
+    final counters = daily.counters.toMap();
+
     final batch = _db.batch();
     for (final doc in oldSnap.docs) {
       batch.update(doc.reference, {'isActive': false});
@@ -299,9 +310,8 @@ class MarshrutDriverRepository {
           'seatsLeft': profile.seats,
           'startTime': profile.startTime,
           'plannedStartAt': plannedStartTs,
-          'todayTrips': 0,
-          'todayRejects': 0,
-          'todayTimeouts': 0,
+          // Шу кунда қайта рўйхат — мавжуд ҳисоблагичлар қолади (майдон ёзилмайди).
+          if (!daily.kept) ...counters,
           'todayFrom': fromMfy,
           'todayTo': toMfy,
           'updatedAt': FieldValue.serverTimestamp(),
@@ -327,9 +337,7 @@ class MarshrutDriverRepository {
       'startTime': profile.startTime,
       'plannedStartAt': plannedStartTs,
       'queueEligibleAt': plannedStartTs,
-      'todayTrips': 0,
-      'todayRejects': 0,
-      'todayTimeouts': 0,
+      ...counters,
       'isActive': true,
       'expiresAt': expTs,
       'createdAt': FieldValue.serverTimestamp(),
@@ -361,9 +369,7 @@ class MarshrutDriverRepository {
       'startTime': profile.startTime,
       'plannedStartAt': plannedStartTs,
       'queueEligibleAt': queueEligibleForQueue,
-      'todayTrips': 0,
-      'todayRejects': 0,
-      'todayTimeouts': 0,
+      ...counters,
       'isActive': false,
       'expiresAt': expTs,
     });
@@ -693,56 +699,18 @@ class MarshrutDriverRepository {
     return out.stream;
   }
 
+  /// Эски йўл: бутун фаол навбат. Эга 2026-12-15 («ҳа, тузат»): аввал бу ерда
+  /// тартиб қоидасининг иккинчи нусхаси қатъий `as` cast'лар билан эди —
+  /// битта бузуқ ҳужжат ҳайдовчи ўрнини хатога туширарди. Энди бардошли
+  /// [QueueEntry.fromDoc] (бузуқ калит — сукут, сервер `asTs`/`asInt` каби) ва
+  /// ягона қоида [QueueRepository.positionInQueue] (`compareFairQueue`).
   Stream<int> _watchQueuePositionLegacy(String id, String taxiType) {
     return _queue
         .where('taxiType', isEqualTo: taxiType)
         .where('isActive', isEqualTo: true)
         .snapshots()
-        .map((snap) {
-      final docs = snap.docs.toList()..sort(_compareFairQueueDocs);
-      for (var i = 0; i < docs.length; i++) {
-        if (docs[i].id == id) return i + 1;
-      }
-      return 0;
-    });
-  }
-
-  /// ⚠️ Сервер нусхаси: `functions/marshrut_queue_position.js` `compareFairQueue`
-  /// (эга 2026-12-15) — қоида ўзгарса иккаласи БИРГА ўзгарсин.
-  int _compareFairQueueDocs(
-    QueryDocumentSnapshot<Map<String, dynamic>> a,
-    QueryDocumentSnapshot<Map<String, dynamic>> b,
-  ) {
-    final ad = a.data();
-    final bd = b.data();
-    final byEligible = _compareTs(ad['queueEligibleAt'] as Timestamp?,
-        bd['queueEligibleAt'] as Timestamp?);
-    if (byEligible != 0) return byEligible;
-
-    final byTrips = ((ad['todayTrips'] as num?)?.toInt() ?? 0)
-        .compareTo((bd['todayTrips'] as num?)?.toInt() ?? 0);
-    if (byTrips != 0) return byTrips;
-
-    final aMisses = ((ad['todayRejects'] as num?)?.toInt() ?? 0) +
-        ((ad['todayTimeouts'] as num?)?.toInt() ?? 0);
-    final bMisses = ((bd['todayRejects'] as num?)?.toInt() ?? 0) +
-        ((bd['todayTimeouts'] as num?)?.toInt() ?? 0);
-    final byMisses = aMisses.compareTo(bMisses);
-    if (byMisses != 0) return byMisses;
-
-    final byActual = _compareTs(
-        ad['actualOnlineAt'] as Timestamp?, bd['actualOnlineAt'] as Timestamp?);
-    if (byActual != 0) return byActual;
-
-    return _compareTs(
-        ad['onlineAt'] as Timestamp?, bd['onlineAt'] as Timestamp?);
-  }
-
-  int _compareTs(Timestamp? a, Timestamp? b) {
-    if (a == null && b == null) return 0;
-    if (a == null) return 1;
-    if (b == null) return -1;
-    return a.compareTo(b);
+        .map((snap) => QueueRepository.positionInQueue(
+            snap.docs.map(QueueEntry.fromDoc).toList(growable: false), id));
   }
 
   // ─── Crowdsourced route coordinates ────────────────────────────────

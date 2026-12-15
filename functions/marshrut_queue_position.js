@@ -1,7 +1,9 @@
 'use strict';
 
 /**
- * Marshrut навбатидаги ўрин — СЕРВЕРДА ҳисобланади (эга 2026-12-15, «тузат», 3-тўлқин).
+ * Навбат (`queue/{driverId}`) trigger'и — СЕРВЕР томони (эга 2026-12-15).
+ *
+ * 1) Marshrut навбатидаги ўрин — СЕРВЕРДА ҳисобланади («тузат», 3-тўлқин).
  *
  * Аввал (ilova `marshrut_driver_repository.dart` `watchQueuePosition`): ҳар онлайн ҳайдовчи БУТУН
  * фаол навбатни (`queue` where taxiType=='marshrut' && isActive==true) тинглар эди, heartbeat эса
@@ -13,7 +15,14 @@
  *   queue_positions/marshrut_meta  { basedOnReadTime, updatedAt }            ← фақат сервер
  * Тартиб ўзгармаган бўлса `marshrut` ҳужжатига ЁЗИЛМАЙДИ (тингловчиларга ортиқча ўқиш йўқ).
  *
- * Тартиб қоидаси ЎЗГАРМАДИ — ilova `_compareFairQueueDocs` билан айнан бир хил:
+ * 2) Маҳаллий такси навбати (`alone`) — худди шу ҳисоб (эга 2026-12-15, «ҳа, тузат», 4-тўлқин):
+ *   queue_positions/alone / alone_meta — ҳайдовчи бош экрани (`driver_home_controller.dart`) энди
+ *   бутун навбатни тингламайди, шу БИТТА ҳужжатни ўқийди. Ҳайдовчи иловаси сессияси `taxi_type`
+ *   prefs'и ҳеч қаерда ёзилмайди → амалда ҳар доим `'alone'` (driver_home_controller `_loadSession`).
+ *   Тартиб қоидаси ҳам АЙНАН бир хил (`QueueRepository.compareFairQueue`).
+ *
+ * Тартиб қоидаси ЎЗГАРМАДИ — ilova `_compareFairQueueDocs` / `QueueRepository.compareFairQueue`
+ * билан айнан бир хил:
  *   queueEligibleAt ↑ (null охирида) → todayTrips ↑ → (todayRejects + todayTimeouts) ↑ →
  *   actualOnlineAt ↑ (null охирида) → onlineAt ↑ (null охирида) → doc id ↑ (Firestore сўров тартиби;
  *   ilova Dart `sort` ≤ 32 элементда барқарор — тенгларда сўров тартиби қолади).
@@ -23,16 +32,49 @@
  * босиб кетмайди. Сўров транзакциядан ТАШҚАРИДА — `queue` ҳужжатлари қулфланмайди (dispatch
  * транзакциялари кутиб қолмасин).
  *
- * Цикл ЙЎҚ: бу trigger фақат `queue_positions/*` га ёзади (у ерда trigger йўқ), `queue` га ЁЗМАЙДИ.
+ * 3) Тартиб калитлари қўриқчиси (эга 2026-12-15, «тузат», 4-тўлқин) — rules тешиги:
+ * `queue/{driverId}` update = `isOwner || isAdmin` — ҳайдовчи ўз `queueEligibleAt`, `todayTrips` …
+ * калитларини ўзгартириб навбатда олдинга ўта оларди. Rules'да ҚАТЪИЙ ТАЪҚИҚ ҲОЗИР МУМКИН ЭМАС:
+ * эски APK'лар бу калитларни ҳалол ёзади (goOnline/join/register — бир batch'да бошқа зарур
+ * майдонлар билан; рад этилса онлайн/рўйхатдан ўтиш бутунлай бузилади). Шунинг учун ўтиш даври:
+ * сервер ҲАЛОЛ клиент ёза олмайдиган қийматни зарарсизлантиради (рад этмайди):
+ *   • `queueEligibleAt`, `actualOnlineAt` — шу ёзувда ўзгарган ва ёзув вақтидан
+ *     CLOCK_SKEW_MS дан кўпроқ ОРТГА суриб ёзилган (ёки Timestamp эмас) → ёзув вақти
+ *     (`serverTimestamp`). Ҳалол клиент «ҳозир»ни ёки келажакдаги режа вақтини ёзади.
+ *   • `onlineAt` — фақат тури (Timestamp эмас → `serverTimestamp`). Ортга суриш ҲАЛОЛ: `join`
+ *     қайта киришда бошқа ҳайдовчининг `onlineAt`идан 1 с кейин ёзади; калит энг охирги тенглик
+ *     ажратувчиси (`actualOnlineAt` дан кейин), шу сабабли устунлик бермайди.
+ *   • `todayTrips`, `todayRejects`, `todayTimeouts` — КАМАЙИШИ (ёки сон эмас) → олдинги қиймат
+ *     тикланади. Истисно — мавжуд ҳалол йўл: қайта рўйхатдан ўтиш (`register` /
+ *     `registerDriverSchedule`) — шу ёзувнинг ўзида ЯНГИ `scheduleId`, у жадвал ҳужжати шу
+ *     ҳайдовчиники ва ҳозиргина (RESET_WINDOW_MS) яратилган (`createTime` — сервер вақти).
+ * Тузатиш транзакцияда: қиймат шу орада бошқа ёзув билан алмашган бўлса тегилмайди; такрорий
+ * event ҳеч нарса ўзгартирмайди (идемпотент). Тузатиш ёзуви ўзи қўриқчига тушмайди (цикл йўқ).
+ *
+ * Цикл ЙЎҚ: тартиб ҳисоби фақат `queue_positions/*` га ёзади (у ерда trigger йўқ). Қўриқчи `queue`
+ * га фақат бузилган қийматни тузатиш учун ёзади; тузатилган қиймат кейинги чақирувда тоза.
  * Ҳужжат фақат КЎРСАТИШ учун: dispatch тартиби (йўловчи `findNextEligibleMarshrutDrivers`)
  * `queue` ҳужжатларидан ўқилади ва бу ерга боғлиқ эмас.
+ *
+ * Функция номи `onMarshrutQueueWrite` ўзгармади (deploy'да ўчириб-қайта яратиш бўлмасин).
  */
 
 const COL_QUEUE = 'queue';
 const COL_POSITIONS = 'queue_positions';
+const COL_SCHEDULES = 'schedules';
 const MARSHRUT_DOC = 'marshrut';
 const MARSHRUT_META_DOC = 'marshrut_meta';
 const TAXI_TYPE = 'marshrut';
+/** Ўрни серверда ҳисобланадиган навбатлар (ҳужжат: `queue_positions/<тур>`, `<тур>_meta`). */
+const POSITION_TAXI_TYPES = Object.freeze(['marshrut', 'alone']);
+
+/** Қўриқчи: ҳалол телефон соати/тармоқ кечикиши учун чидам (PROPOSED қиймат, эга тасдиғи). */
+const CLOCK_SKEW_MS = 2 * 60 * 1000;
+/** Қўриқчи: «янги жадвал» — ёзув вақтидан шунча олдин яратилган бўлса ҳам ҳисобланади. */
+const RESET_WINDOW_MS = 5 * 60 * 1000;
+const GUARD_TS_BACKDATE = Object.freeze(['queueEligibleAt', 'actualOnlineAt']);
+const GUARD_TS_TYPE_ONLY = Object.freeze(['onlineAt']);
+const GUARD_COUNTERS = Object.freeze(['todayTrips', 'todayRejects', 'todayTimeouts']);
 
 /** Firestore Timestamp бўлса ўзи, бўлмаса null (Dart `as Timestamp?` нинг null шохи). */
 function asTs(v) {
@@ -52,9 +94,17 @@ function compareTs(a, b) {
   return 0;
 }
 
+function tsMillis(t) {
+  return t.seconds * 1000 + Math.floor(t.nanoseconds / 1e6);
+}
+
 /** Dart `(x as num?)?.toInt() ?? 0`. */
 function asInt(v) {
   return typeof v === 'number' && Number.isFinite(v) ? Math.trunc(v) : 0;
+}
+
+function isFiniteNumber(v) {
+  return typeof v === 'number' && Number.isFinite(v);
 }
 
 function sign(n) {
@@ -64,7 +114,8 @@ function sign(n) {
 
 /**
  * Адолатли навбат тартиби — `{ id, data }` жуфтлари учун.
- * Ilova: `marshrut_driver_repository.dart` `_compareFairQueueDocs`.
+ * Ilova: `marshrut_driver_repository.dart` `_compareFairQueueDocs`,
+ * `queue_repository.dart` `compareFairQueue`.
  */
 function compareFairQueue(a, b) {
   const ad = (a && a.data) || {};
@@ -86,21 +137,26 @@ function compareFairQueue(a, b) {
   return ai < bi ? -1 : 1;
 }
 
-/** Навбат аъзоси: ilova сўрови `taxiType == 'marshrut' && isActive == true` (айнан тенглик). */
-function isMember(d) {
-  return !!d && d.taxiType === TAXI_TYPE && d.isActive === true;
+/** Навбат аъзоси: ilova сўрови `taxiType == <тур> && isActive == true` (айнан тенглик). */
+function isMember(d, taxiType = TAXI_TYPE) {
+  return !!d && d.taxiType === taxiType && d.isActive === true;
 }
 
 /**
- * Ёзув тартибга таъсир қиладими. Heartbeat (lat/lng/lastSeenAt), ўрин, streak каби майдонлар
- * — йўқ: trigger ҳеч нарса ўқимасдан чиқади (эски APK ҳар 30 с `queue` га ёзаверади).
+ * Ёзув шу турдаги навбат тартибига таъсир қиладими. Heartbeat (lat/lng/lastSeenAt), ўрин, streak
+ * каби майдонлар — йўқ: trigger ҳеч нарса ўқимасдан чиқади (эски APK ҳар 30 с `queue` га ёзаверади).
  */
-function isOrderRelevantChange(before, after) {
-  const was = isMember(before);
-  const is = isMember(after);
+function isOrderRelevantChange(before, after, taxiType = TAXI_TYPE) {
+  const was = isMember(before, taxiType);
+  const is = isMember(after, taxiType);
   if (!was && !is) return false;
   if (was !== is) return true;
   return compareFairQueue({ id: '', data: before }, { id: '', data: after }) !== 0;
+}
+
+/** Шу ёзувдан кейин қайта ҳисобланиши керак бўлган навбат турлари (тур алмашса — иккаласи). */
+function orderRelevantTypes(before, after) {
+  return POSITION_TAXI_TYPES.filter((t) => isOrderRelevantChange(before, after, t));
 }
 
 function sameOrder(prev, next) {
@@ -112,13 +168,16 @@ function sameOrder(prev, next) {
 }
 
 /**
- * Фаол marshrut навбатини ўқиб (N ўқиш), тартибни `queue_positions/marshrut` га ёзади.
+ * Фаол навбатни ўқиб (N ўқиш), тартибни `queue_positions/<taxiType>` га ёзади.
  * Қайта чақирув хавфсиз (идемпотент): ҳар доим жорий ҳолатдан тўлиқ қайта ҳисобланади.
  * Қайтаради: { result: 'written' | 'unchanged' | 'stale_skip', count }.
  */
-async function recomputeMarshrutQueueOrder({ db, admin }) {
+async function recomputeQueueOrder({ db, admin, taxiType }) {
+  if (!POSITION_TAXI_TYPES.includes(taxiType)) {
+    throw new Error(`QUEUE_ORDER_UNSUPPORTED_TYPE:${taxiType}`);
+  }
   const snap = await db.collection(COL_QUEUE)
-    .where('taxiType', '==', TAXI_TYPE)
+    .where('taxiType', '==', taxiType)
     .where('isActive', '==', true)
     .get();
   const order = snap.docs
@@ -128,8 +187,8 @@ async function recomputeMarshrutQueueOrder({ db, admin }) {
   const readTime = asTs(snap.readTime) || admin.firestore.Timestamp.now();
 
   const col = db.collection(COL_POSITIONS);
-  const stateRef = col.doc(MARSHRUT_DOC);
-  const metaRef = col.doc(MARSHRUT_META_DOC);
+  const stateRef = col.doc(taxiType);
+  const metaRef = col.doc(`${taxiType}_meta`);
   const { FieldValue } = admin.firestore;
 
   return db.runTransaction(async (tx) => {
@@ -147,6 +206,166 @@ async function recomputeMarshrutQueueOrder({ db, admin }) {
   });
 }
 
+/** 3-тўлқин номи сақланди (тестлар ва чақирувлар). */
+function recomputeMarshrutQueueOrder({ db, admin }) {
+  return recomputeQueueOrder({ db, admin, taxiType: TAXI_TYPE });
+}
+
+// ─── Тартиб калитлари қўриқчиси ─────────────────────────────────────────────
+
+/** Иккала қиймат бир хилми (Timestamp — вақт бўйича; бошқалар — қиймат бўйича). */
+function sameValue(a, b) {
+  if (a === b) return true;
+  const x = asTs(a);
+  const y = asTs(b);
+  if (x || y) return !!x && !!y && compareTs(x, y) === 0;
+  if (a === undefined || b === undefined || a === null || b === null) return false;
+  if (typeof a === 'object' && typeof b === 'object') {
+    try {
+      return JSON.stringify(a) === JSON.stringify(b);
+    } catch (_) {
+      return false;
+    }
+  }
+  return false;
+}
+
+/**
+ * Ёзув вақти (сервер commit вақти): `change.after.updateTime`; бўлмаса event вақти; охири — ҳозир.
+ */
+function commitMillis(change, context) {
+  const ut = change && change.after && change.after.updateTime;
+  if (asTs(ut)) return tsMillis(ut);
+  const ev = context && context.timestamp ? Date.parse(context.timestamp) : NaN;
+  return Number.isFinite(ev) ? ev : Date.now();
+}
+
+/**
+ * Ҳалол клиент ёза олмайдиган тартиб калитларини топади (СОФ функция, ўқишсиз).
+ * Қайтаради: null (ҳаммаси жойида) ёки
+ *   { timestamps: [майдон], counters: [майдон], decreased: [майдон], reasons: { майдон: сабаб } }
+ * `decreased` — камайган ҳисоблагичлар: қайта рўйхатдан ўтиш эмаслиги ҳали текширилмаган.
+ */
+function detectSortKeyTamper(before, after, commitMs) {
+  if (!after) return null;
+  const b = before || {};
+  const timestamps = [];
+  const counters = [];
+  const decreased = [];
+  const reasons = {};
+
+  for (const f of GUARD_TS_BACKDATE) {
+    const v = after[f];
+    if (v === undefined || v === null || sameValue(v, b[f])) continue;
+    const t = asTs(v);
+    if (!t) {
+      timestamps.push(f);
+      reasons[f] = 'type';
+    } else if (tsMillis(t) < commitMs - CLOCK_SKEW_MS) {
+      timestamps.push(f);
+      reasons[f] = 'backdated';
+    }
+  }
+  for (const f of GUARD_TS_TYPE_ONLY) {
+    const v = after[f];
+    if (v === undefined || v === null || sameValue(v, b[f])) continue;
+    if (!asTs(v)) {
+      timestamps.push(f);
+      reasons[f] = 'type';
+    }
+  }
+  for (const f of GUARD_COUNTERS) {
+    const v = after[f];
+    if (sameValue(v, b[f])) continue;
+    if (v !== undefined && v !== null && !isFiniteNumber(v)) {
+      counters.push(f);
+      reasons[f] = 'type';
+    } else if (asInt(v) < asInt(b[f])) {
+      decreased.push(f);
+      reasons[f] = 'decrease';
+    }
+  }
+  if (!timestamps.length && !counters.length && !decreased.length) return null;
+  return { timestamps, counters, decreased, reasons };
+}
+
+function phoneDigits(v) {
+  return String(v || '').replace(/\D/g, '');
+}
+
+/** Бир телефонми: рақамлар тенг ёки охирги 9 рақам тенг (998 префиксли/префикссиз). */
+function sameDriverId(a, b) {
+  const x = phoneDigits(a);
+  const y = phoneDigits(b);
+  if (!x || !y) return false;
+  if (x === y) return true;
+  return x.length >= 9 && y.length >= 9 && x.slice(-9) === y.slice(-9);
+}
+
+/**
+ * Ҳисоблагичлар камайиши — мавжуд ҳалол йўлми (қайта рўйхатдан ўтиш): шу ёзувнинг ўзида
+ * `scheduleId` ЯНГИ қийматга алмашган, у жадвал шу ҳайдовчиники ва ҳозиргина яратилган.
+ * 1 ўқиш — фақат камайиш бўлганда (кам учрайди).
+ */
+async function isFreshOwnScheduleReset({ db, driverId, before, after, commitMs }) {
+  const next = String((after && after.scheduleId) || '');
+  const prev = String((before && before.scheduleId) || '');
+  if (!next || next === prev) return false;
+  const snap = await db.collection(COL_SCHEDULES).doc(next).get();
+  if (!snap.exists) return false;
+  if (!sameDriverId((snap.data() || {}).driverId, driverId)) return false;
+  const ct = asTs(snap.createTime);
+  if (!ct) return false;
+  const ms = tsMillis(ct);
+  return ms >= commitMs - RESET_WINDOW_MS && ms <= commitMs + 60 * 1000;
+}
+
+/**
+ * Камайган ҳисоблагичлар учун истиснони текширади; якуний режа ёки null.
+ * Қайтаради: { timestamps, counters, reasons, resetAccepted }.
+ */
+async function resolveSortKeyPlan({ db, driverId, before, after, commitMs, plan }) {
+  let counters = plan.counters.slice();
+  let resetAccepted = false;
+  if (plan.decreased.length) {
+    resetAccepted = await isFreshOwnScheduleReset({ db, driverId, before, after, commitMs });
+    if (!resetAccepted) counters = counters.concat(plan.decreased);
+  }
+  return { timestamps: plan.timestamps.slice(), counters, reasons: plan.reasons, resetAccepted };
+}
+
+/**
+ * Бузилган калитларни транзакцияда тузатади. Идемпотент:
+ *   • вақт — фақат жорий қиймат ҳали ўша бузилган қиймат бўлса (шу орада бошқа ёзув алмаштирган
+ *     бўлса — у ёзувни ўз trigger'и текширади) → `serverTimestamp()` (тузатиш ёзуви вақти);
+ *   • ҳисоблагич — `max(жорий, олдинги)`; жадвал шу орада алмашган бўлса (қайта рўйхат) — тегилмайди.
+ * Қайтаради: { result: 'corrected' | 'superseded' | 'gone', fields }.
+ */
+async function neutraliseSortKeys({ db, admin, ref, before, after, plan }) {
+  const { FieldValue } = admin.firestore;
+  const b = before || {};
+  return db.runTransaction(async (tx) => {
+    const cur = await tx.get(ref);
+    if (!cur.exists) return { result: 'gone', fields: [] };
+    const c = cur.data() || {};
+    const patch = {};
+    for (const f of plan.timestamps) {
+      if (sameValue(c[f], after[f])) patch[f] = FieldValue.serverTimestamp();
+    }
+    if (plan.counters.length
+        && String(c.scheduleId || '') === String(after.scheduleId || '')) {
+      for (const f of plan.counters) {
+        const target = Math.max(asInt(c[f]), asInt(b[f]));
+        if (!(isFiniteNumber(c[f]) && c[f] === target)) patch[f] = target;
+      }
+    }
+    const fields = Object.keys(patch);
+    if (!fields.length) return { result: 'superseded', fields };
+    tx.update(ref, patch);
+    return { result: 'corrected', fields };
+  });
+}
+
 function tail(id) {
   const s = String(id || '');
   return s.length > 4 ? s.slice(-4) : s;
@@ -160,41 +379,90 @@ function attachMarshrutQueuePosition(exportsObj, { functions, db, admin, fnCaps 
     .onWrite(async (change, context) => {
       const before = change.before && change.before.exists ? change.before.data() : null;
       const after = change.after && change.after.exists ? change.after.data() : null;
-      if (!isOrderRelevantChange(before, after)) return null;
+      const driverId = String((context && context.params && context.params.driverId) || '');
+      const driverTail = tail(driverId);
+      const eventId = (context && context.eventId) || '';
 
-      const t0 = Date.now();
-      const driverTail = tail(context && context.params && context.params.driverId);
-      try {
-        const r = await recomputeMarshrutQueueOrder({ db, admin });
-        console.log(JSON.stringify({
-          action: 'marshrut_queue_order',
-          eventId: (context && context.eventId) || '',
-          driverTail,
-          result: r.result,
-          count: r.count,
-          durationMs: Date.now() - t0,
-        }));
-      } catch (e) {
-        console.error(JSON.stringify({
-          action: 'marshrut_queue_order',
-          eventId: (context && context.eventId) || '',
-          driverTail,
-          result: 'error',
-          errorCode: 'MARSHRUT_QUEUE_ORDER_FAILED',
-          message: String((e && e.message) || e).slice(0, 200),
-          durationMs: Date.now() - t0,
-        }));
+      // ── Қўриқчи (эга 2026-12-15) — ўқишсиз текширув; бузилган бўлсагина 1–2 ўқиш ──
+      const commitMs = commitMillis(change, context);
+      const found = detectSortKeyTamper(before, after, commitMs);
+      if (found && driverId) {
+        const g0 = Date.now();
+        try {
+          const plan = await resolveSortKeyPlan({ db, driverId, before, after, commitMs, plan: found });
+          if (plan.timestamps.length || plan.counters.length) {
+            const r = await neutraliseSortKeys({
+              db, admin, ref: db.collection(COL_QUEUE).doc(driverId), before, after, plan,
+            });
+            console.warn(JSON.stringify({
+              action: 'queue_sort_key_guard',
+              eventId,
+              driverTail,
+              result: r.result,
+              fields: r.fields,
+              reasons: plan.reasons,
+              durationMs: Date.now() - g0,
+            }));
+            // Тузатиш ёзуви trigger'ни яна чақиради — тартиб ўша ерда тоза қийматдан ҳисобланади.
+            if (r.result === 'corrected') return null;
+          }
+        } catch (e) {
+          console.error(JSON.stringify({
+            action: 'queue_sort_key_guard',
+            eventId,
+            driverTail,
+            result: 'error',
+            errorCode: 'QUEUE_SORT_KEY_GUARD_FAILED',
+            message: String((e && e.message) || e).slice(0, 200),
+            durationMs: Date.now() - g0,
+          }));
+        }
+      }
+
+      // ── Ўрин ҳисоби (фақат тартибга таъсир қилган турлар) ──
+      for (const taxiType of orderRelevantTypes(before, after)) {
+        const t0 = Date.now();
+        try {
+          const r = await recomputeQueueOrder({ db, admin, taxiType });
+          console.log(JSON.stringify({
+            action: `${taxiType}_queue_order`,
+            eventId,
+            driverTail,
+            result: r.result,
+            count: r.count,
+            durationMs: Date.now() - t0,
+          }));
+        } catch (e) {
+          console.error(JSON.stringify({
+            action: `${taxiType}_queue_order`,
+            eventId,
+            driverTail,
+            result: 'error',
+            // marshrut: 3-тўлқиндаги код сақланди (`MARSHRUT_QUEUE_ORDER_FAILED`).
+            errorCode: `${taxiType.toUpperCase()}_QUEUE_ORDER_FAILED`,
+            message: String((e && e.message) || e).slice(0, 200),
+            durationMs: Date.now() - t0,
+          }));
+        }
       }
       return null;
     });
 }
 
 module.exports = {
+  CLOCK_SKEW_MS,
   COL_POSITIONS,
   MARSHRUT_DOC,
   MARSHRUT_META_DOC,
+  POSITION_TAXI_TYPES,
+  RESET_WINDOW_MS,
   attachMarshrutQueuePosition,
   compareFairQueue,
+  detectSortKeyTamper,
   isOrderRelevantChange,
+  neutraliseSortKeys,
+  orderRelevantTypes,
   recomputeMarshrutQueueOrder,
+  recomputeQueueOrder,
+  resolveSortKeyPlan,
 };

@@ -43,7 +43,10 @@ async function resetAll() {
   await Promise.all(['queue', 'queue_positions', 'drivers', 'trips'].map(wipe));
 }
 
-const base = Date.UTC(2026, 11, 15, 6, 0, 0);
+// 4-тўлқин (эга 2026-12-15): тартиб калитлари қўриқчиси ёзув вақтидан 2 дақ.дан кўп ОРТГА
+// суриб ёзилган `queueEligibleAt`ни тузатади — шунинг учун тест вақтлари ҳозирдан КЕЙИН
+// (аввал қатъий 06:00 UTC эди: кун давомида ишга туширилса «ортга сурилган» бўлиб қоларди).
+const base = Math.floor(Date.now() / 1000) * 1000 + 3600 * 1000;
 const at = (sec, nanos = 0) => new Timestamp(Math.floor(base / 1000) + sec, nanos);
 const qRef = (id) => db.collection('queue').doc(id);
 const stateRef = db.collection('queue_positions').doc('marshrut');

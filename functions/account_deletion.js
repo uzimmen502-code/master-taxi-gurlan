@@ -13,7 +13,7 @@
  * Дарвоза: `settings/account_deletion` { enabled: true, waitDays: 10 }. Йўқ/enabled≠true → ЁПИҚ (fail-closed).
  *
  * Ижро қадамлари — идемпотент, ҳар бири `steps.{name}.done` билан белгиланади, узилишдан кейин давом этади.
- * Бу босқичда: ҳамён сўндирилади, қурилма/Telegram боғланишлари, шахсий ости-коллекциялар, танишувнинг ЎЗ
+ * Бу босқичда: ҳамён сўндирилади, қурилма/Telegram боғланишлари, шахсий ости-коллекциялар, AVAGram лайклари, танишувнинг ЎЗ
  * томони (матчлар ва чат ЎЧМАЙДИ — эга қарори), `users` қобиққа айлантирилади, Firebase Auth ўчирилади.
  * КЕЙИНГИ босқич (A1 таҳлили): очиқ контентни яшириш/ўчириш, буюртма ва сафарлардан шахсий майдонларни олиш.
  *
@@ -29,6 +29,7 @@ const settlementLedger = require('./settlement_ledger');
 const { createHider } = require('./account_deletion_hide');
 const { createContentSteps } = require('./account_deletion_content');
 const { ownedStoragePath } = require('./owned_storage_path');
+const { removeLikesOfLiker } = require('./tv_liked_mirror');
 
 const COL = 'account_deletions';
 const HISTORY = 'account_deletion_history';
@@ -340,6 +341,30 @@ function createAccountDeletion(deps) {
           }
         }
         return { collections: names.length };
+      },
+    },
+    {
+      name: 'delete_tv_likes',
+      /**
+       * AVAGram лайклари (эга 2026-12-15 «қўш»): `users/{id}/liked_tv_clips` кўзгуси орқали топилади (ҳар ID шакли —
+       * битта сўров) ва иловадаги «лайкни олиш» каби ўчирилади: `tv_clips/{clipId}/likes/{id}` + `tv_clip_stats`
+       * `likeCount` −1 (ҳар ўчган лайкка), кўзгу ҳам (tv_liked_mirror.removeLikesOfLiker). Идемпотент: узилса — қайта
+       * юритилганда қолганлари; аллақачон ўчган лайк қайта −1 бермайди. Кўзгуси йўқ (backfill'гача босилган) лайк
+       * топилмайди — шунинг учун кўзгу backfill'и бу қадамдан олдин production'да ишга туширилган бўлиши керак.
+       */
+      async run({ identity }) {
+        const started = Date.now();
+        const c = { likes: 0, mirrors: 0 };
+        for (const id of identity.ids) {
+          const r = await removeLikesOfLiker(db, admin, id);
+          c.likes += r.likes;
+          c.mirrors += r.mirrors;
+        }
+        log({
+          action: 'delete_tv_likes', result: 'ok', user: String(identity.d12 || '').slice(-4),
+          idForms: identity.ids.length, likes: c.likes, mirrors: c.mirrors, duration: Date.now() - started,
+        });
+        return c;
       },
     },
     {

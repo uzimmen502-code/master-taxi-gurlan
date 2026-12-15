@@ -20,9 +20,14 @@
  *
  * ЁЗИШ — фақат шу модул ва tools/backfill_liked_tv_clips.js (Admin SDK). Rules: кўзгуни фақат эгаси ўқийди,
  *   ҳеч ким ёзмайди (users/{userId}/liked_tv_clips; тест: functions/test/liked_tv_clips_rules.test.js).
+ *
+ * ҲИСОБНИ ЎЧИРИШ (эга 2026-12-15 «қўш»): [removeLikesOfLiker] — фойдаланувчи лайкларини кўзгу орқали топиб, иловадаги
+ *   «лайкни олиш» (`toggleLike`) каби ўчиради: лайк ҳужжати + `tv_clip_stats.likeCount` −1 (ягона жой, триггер
+ *   ҳисоблагичга ТЕГМАЙДИ) ва кўзгу. account_deletion.js `delete_tv_likes` қадами чақиради.
  */
 'use strict';
 const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
+const { STATS_COLLECTION } = require('./tv_clip_stats');
 
 const MIRROR_COLLECTION = 'liked_tv_clips';
 
@@ -79,6 +84,48 @@ async function reconcileLikeMirror(db, clipId, likerId) {
   });
 }
 
+/**
+ * [likerId] нинг AVAGram лайкларини ўчиради (ҳисобни ўчириш, эга 2026-12-15). Топиш — кўзгу коллекцияси
+ * (`users/{likerId}/liked_tv_clips`, ҳужжат ID бўйича саҳифалаб; лайклар бўйича индекс йўқ). Ҳар [chunk] та клип —
+ * битта транзакция: лайк ҳужжати бор бўлса ўчади ва `tv_clip_stats/{clipId}` га `likeCount: increment(-1)` (иловадаги
+ * `toggleLike` айнан шундай: rules −1 ни ўз лайк ҳужжатининг ўчишига боғлайди); кўзгу доим ўчади (триггер кейин
+ * «noop» — манба ҳам, кўзгу ҳам йўқ). Лайк аллақачон йўқ (кўзгу ортиқча) — ҳисоблагичга тегилмайди.
+ * Идемпотент: қайта юритилса кўзгу йўқ → 0 / 0. Транзакция: 100 ўқиш, ≤ 300 ёзув (100 increment).
+ * @returns {Promise<{likes: number, mirrors: number}>} ўчган лайклар (= −1 лар) ва ўчган кўзгулар.
+ */
+async function removeLikesOfLiker(db, admin, likerId, { page = 200, chunk = 100 } = {}) {
+  const FV = admin.firestore.FieldValue;
+  const col = db.collection('users').doc(likerId).collection(MIRROR_COLLECTION);
+  const out = { likes: 0, mirrors: 0 };
+  let last = null;
+  for (;;) {
+    let q = col.orderBy(admin.firestore.FieldPath.documentId()).select().limit(page);
+    if (last) q = q.startAfter(last);
+    const snap = await q.get();
+    const clipIds = snap.docs.map((d) => d.id);
+    for (let i = 0; i < clipIds.length; i += chunk) {
+      const part = clipIds.slice(i, i + chunk);
+      out.likes += await db.runTransaction(async (t) => {
+        const likes = await t.getAll(...part.map((clipId) => likeRef(db, clipId, likerId)));
+        let removed = 0;
+        part.forEach((clipId, k) => {
+          if (likes[k].exists) {
+            t.delete(likes[k].ref);
+            t.set(db.collection(STATS_COLLECTION).doc(clipId), { likeCount: FV.increment(-1) }, { merge: true });
+            removed += 1;
+          }
+          t.delete(mirrorRef(db, likerId, clipId));
+        });
+        return removed;
+      });
+      out.mirrors += part.length;
+    }
+    if (snap.size < page) break;
+    last = snap.docs[snap.docs.length - 1];
+  }
+  return out;
+}
+
 /** Воқеа тури — фақат лог учун (қарор жорий ҳолатдан). */
 function eventKind(change) {
   const before = !!(change && change.before && change.before.exists);
@@ -121,6 +168,7 @@ function attachTvLikedMirror(exportsObj, deps) {
 module.exports = {
   attachTvLikedMirror,
   reconcileLikeMirror,
+  removeLikesOfLiker,
   planMirror,
   mirrorData,
   mirrorRef,

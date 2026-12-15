@@ -54,6 +54,7 @@ async function seed() {
   await db.doc('tv_clips/c1').set({ ownerPhone: A, status: 'active', title: 'a' });
   await db.doc('tv_clips/c2').set({ ownerPhone: B, ownerUid: UB, status: 'active' });
   await db.doc('tv_clips/c3').set({ ownerPhone: '998911000058', status: 'active' }); // Auth'да йўқ
+  await db.doc('tv_clips/c4').set({ ownerPhone: A, ownerUid: 'plantedForeignUid', status: 'active' }); // мижоз ёзган бегона uid
   await db.doc('tv_clips/c1/comments/k1').set({ authorPhone: B, authorName: 'B', type: 'text', text: 'x' });
   await db.doc('tv_clips/c1/comments/k2').set({ authorUid: UA, authorName: 'A', type: 'text', text: 'y' });
   await db.doc('tv_shop_items/i1').set({ ownerPhone: A, status: 'active', moderatedBy: ADM,
@@ -100,7 +101,7 @@ async function main() {
     for (const s of tool.STEPS) counts[s] = (await runStep(s, false)).candidates;
     assert.deepStrictEqual(await snapshotAll(), before);
     assert.deepStrictEqual(counts, {
-      users_auth_uid: 1, clips_owner_uid: 1, items_owner_uid: 2, comments_author_uid: 1, profiles_mirror: 1, shops_mirror: 1,
+      users_auth_uid: 1, clips_owner_uid: 2, items_owner_uid: 2, comments_author_uid: 1, profiles_mirror: 1, shops_mirror: 1,
       tutor_card_ids: 1, restaurant_testers: 2, actor_alias: 5, // ҳужжатлар сони (i1, tv_shops/A, settings, r1, module_config)
     });
   });
@@ -118,6 +119,8 @@ async function main() {
       assert.strictEqual(r.verifiedBad, 0, s);
     }
     assert.strictEqual((await get('tv_clips/c1')).ownerUid, UA);
+    assert.strictEqual((await get('tv_clips/c4')).ownerUid, UA, 'бегона (мижоз ёзган) ownerUid алмаштирилди');
+    assert.strictEqual((await get('tv_clips/c2')).ownerUid, UB, 'тўғри қиймат — тегилмади');
     assert.ok(!('ownerUid' in (await get('tv_clips/c3'))));
     assert.strictEqual((await get('tv_shop_items/i1')).ownerUid, UA);
     const k1 = await get('tv_clips/c1/comments/k1');

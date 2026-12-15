@@ -5,8 +5,8 @@
  *
  * Қадамлар (тартиб муҳим — `all` шу тартибда):
  *   users_auth_uid      users/{998…}.authUid ← Auth (getUsers, 100 талик); ҳужжат йўқ/ўчирилган — тегилмайди
- *   clips_owner_uid     tv_clips.ownerUid (бўш бўлса) ← эга телефонининг uid'и
- *   items_owner_uid     tv_shop_items.ownerUid (бўш бўлса)
+ *   clips_owner_uid     tv_clips.ownerUid ← эга телефонининг uid'и (бўш ёки фарқли бўлса — бегона қиймат алмаштирилади)
+ *   items_owner_uid     tv_shop_items.ownerUid (бўш ёки фарқли бўлса)
  *   comments_author_uid tv_clips/{id}/comments.authorUid (бўш бўлса) ← authorPhone'нинг uid'и (authorPhone ЎЧИРИЛМАЙДИ)
  *   profiles_mirror     tv_public_profiles/{телефон} → tv_public_profiles_u/{uid} (privacy_mirrors.js шакли)
  *   shops_mirror        tv_shops/{телефон} → tv_shops_u/{uid}
@@ -165,27 +165,33 @@ function buildSteps({ db, admin, auth, ownerUid, actorAlias }) {
       source: () => db.collection('tv_clips'),
       filter: () => true,
       async plan(x, doc, ctx) {
-        if (x.ownerUid || !phone12(x.ownerPhone)) return [];
+        // Бегона (мижоз ёзган) қиймат ҳам сервер мосламаси билан алмаштирилади (merge 2026-12-15).
+        if (!phone12(x.ownerPhone)) return [];
         const uid = await uidOf(x.ownerPhone, ctx);
-        return uid ? [{ ref: doc.ref, op: 'update', data: { ownerUid: uid }, fields: ['ownerUid'] }] : [];
+        if (!uid || x.ownerUid === uid) return [];
+        return [{ ref: doc.ref, op: 'update', data: { ownerUid: uid }, fields: ['ownerUid'] }];
       },
     },
     items_owner_uid: {
       source: () => db.collection('tv_shop_items'),
       filter: () => true,
       async plan(x, doc, ctx) {
-        if (x.ownerUid || !phone12(x.ownerPhone)) return [];
+        // Бегона (мижоз ёзган) қиймат ҳам сервер мосламаси билан алмаштирилади (merge 2026-12-15).
+        if (!phone12(x.ownerPhone)) return [];
         const uid = await uidOf(x.ownerPhone, ctx);
-        return uid ? [{ ref: doc.ref, op: 'update', data: { ownerUid: uid }, fields: ['ownerUid'] }] : [];
+        if (!uid || x.ownerUid === uid) return [];
+        return [{ ref: doc.ref, op: 'update', data: { ownerUid: uid }, fields: ['ownerUid'] }];
       },
     },
     comments_author_uid: {
       source: () => db.collectionGroup('comments'),
       filter: (d) => d.ref.parent.parent && d.ref.parent.parent.parent.id === 'tv_clips',
       async plan(x, doc, ctx) {
-        if (x.authorUid || !phone12(x.authorPhone)) return [];
+        // Бегона (мижоз ёзган) қиймат ҳам сервер мосламаси билан алмаштирилади (merge 2026-12-15).
+        if (!phone12(x.authorPhone)) return [];
         const uid = await uidOf(x.authorPhone, ctx);
-        return uid ? [{ ref: doc.ref, op: 'update', data: { authorUid: uid }, fields: ['authorUid'] }] : [];
+        if (!uid || x.authorUid === uid) return [];
+        return [{ ref: doc.ref, op: 'update', data: { authorUid: uid }, fields: ['authorUid'] }];
       },
     },
     profiles_mirror: mirrorStep('profile'),

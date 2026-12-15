@@ -213,6 +213,15 @@ async function main() {
   // gpt-5-mini 2026-12-11 da o'chirildi → gpt-6.1-terra; effort yuboriladi
   assert.strictEqual(fetchCalls[0].model, 'gpt-6.1-terra', 'standart chat modeli');
   assert.deepStrictEqual(fetchCalls[0].reasoning, { effort: 'low' }, 'gpt-6 uchun ham effort');
+  // Eski APK yo'li (cardsVersion yo'q) — so'rov tanasi shakli o'zgarmagan, asboblar/karta yo'q (ega 2026-12-15)
+  assert.deepStrictEqual(Object.keys(fetchCalls[0]).sort(),
+    ['input', 'instructions', 'max_output_tokens', 'model', 'reasoning', 'store'], 'eski so\'rov shakli');
+  assert.strictEqual(fetchCalls[0].store, false);
+  assert.ok(!('cards' in r) && !('cardsVersion' in r), 'eski javobda cards yo\'q');
+  assert.ok(!('agent' in r.status), 'eski status shakli');
+  for (const gone of ['AVA ДЎКОНИ', 'ТАОМЛАР', 'СОТИНГ', 'Гурлан тумани', 'АГЕНТ РЕЖИМИ', 'ChatGPT']) {
+    assert.ok(!fetchCalls[0].instructions.includes(gone), `prompt'da «${gone}» qolmagan`);
+  }
   const conv1 = db._store.get(`users/${UID}/assistant_conversations/${convId}`);
   assert.strictEqual(conv1.title, 'salom', 'fallback sarlavha');
   assert.ok(conv1.expiresAt.toMillis() > Date.now() + 364 * 86400000, '365 kun TTL');

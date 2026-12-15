@@ -38,8 +38,13 @@ const fnCaps = require('./function_caps'); // maxInstances чегаралари 
  *
  * Callables: assistantGetStatus, assistantChat, assistantBuyPackage,
  *   assistantPriceSearch, assistantDeleteConversation,
- *   assistantRenameConversation, assistantDeleteMemory.
+ *   assistantRenameConversation, assistantDeleteMemory,
+ *   assistantCardResult (AI агенти карточка натижаси, эга 2026-12-15).
  *   Trigger: onAssistantMessageCreated.
+ *
+ * AI агенти (эга 2026-12-15, docs/ava_ai_contract_v1.md): `cardsVersion ≥ 1` + `settings/assistant.agentStage`
+ * рухсат берса — асбоблар цикли (functions/ava_ai/), карточкалар хабар ҳужжатида `cards`. Акс ҳолда аввалги йўл.
+ *   assistant_budget/{YYYY-MM-DD}                       — кунлик AI сарфи (фақат сервер)
  *
  * API калити: Secret Manager → `OPENAI_API_KEY`, функцияга `runWith({
  * secrets })` орқали боғланади ва `process.env` дан ўқилади. Илгари у
@@ -52,11 +57,28 @@ const {
   TITLE_PROMPT,
   MEMORY_PROMPT,
   CYRILLIC_FIX_PROMPT,
+  AGENT_PROMPT,
+  agentContextBlock,
+  servicesBlock,
 } = require('./assistant_prompt');
+// AVA AI агент қатлами (эга 2026-12-15, С1–С10 / Қ1–Қ24; docs/ava_ai_contract_v1.md). Асбоблар реестри
+// (`ava_ai/tools/*.js`) фақат биринчи агент сўровида юкланади (lazy).
+const aiContract = require('./ava_ai/contract');
+const aiI18n = require('./ava_ai/i18n');
+const aiBudget = require('./ava_ai/budget');
+const aiStage = require('./ava_ai/stage');
+const aiGate = require('./ava_ai/gate');
+const aiAgent = require('./ava_ai/agent');
+const { cleanText: aiCleanText } = require('./ava_ai/cards');
+const { activeDistrictFrom } = require('./module_gate');
 
 const OPENAI_RESPONSES_URL = 'https://api.openai.com/v1/responses';
 const TASHKENT_OFFSET_MS = 5 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** Агент навбатининг умумий муддати (функция тайм-аути 120 с; ёзиш учун захира). */
+const AGENT_TURN_BUDGET_MS = 100 * 1000;
+/** Хотира фактлари муддати (эга 2026-12-15, С6): 180 кун, `assistant_memory.expiresAt` + TTL сиёсати. */
+const MEMORY_RETENTION_DAYS = 180;
 
 const ASSISTANT_DEFAULTS = {
   enabled: true,
@@ -78,8 +100,8 @@ const ASSISTANT_DEFAULTS = {
   requestTimeoutMs: 90 * 1000,
   retentionDays: 365,
   maxMemoryFacts: 60,
-  // Хотира ажратиш — ҳар N-чи фойдаланувчи хабаридан кейин.
-  memoryEveryNMessages: 1,
+  // Хотира ажратиш — ҳар N-чи фойдаланувчи хабаридан кейин (эга 2026-12-15, С6: 1 → 5).
+  memoryEveryNMessages: 5,
   // Пакетсиз доимий Pro (эга/синов рақамлари). `settings/assistant.freeProPhones`
   // массиви билан кенгайтирилади (998… рақамли формат).
   freeProPhones: ['998912778777'],
@@ -145,15 +167,27 @@ function tsToMs(v) {
   return Number.isFinite(n) ? n : 0;
 }
 
-/** OpenAI Responses API жавобидан матн ва web_search сонини ажратиш. */
+/**
+ * OpenAI Responses API жавобидан матн, web_search сони, функция чақирувлари (агент, 2026-12-15) ва токенлар.
+ * `output` — хом элементлар (агент кейинги айланишда айнан қайтаради: reasoning + function_call).
+ */
 function parseResponsesOutput(json) {
   const output = Array.isArray(json && json.output) ? json.output : [];
   let text = '';
   let webSearches = 0;
+  const functionCalls = [];
   for (const item of output) {
     if (!item || typeof item !== 'object') continue;
     if (item.type === 'web_search_call') {
       webSearches += 1;
+      continue;
+    }
+    if (item.type === 'function_call') {
+      functionCalls.push({
+        call_id: String(item.call_id || ''),
+        name: String(item.name || ''),
+        arguments: typeof item.arguments === 'string' ? item.arguments : '',
+      });
       continue;
     }
     if (item.type === 'message' && Array.isArray(item.content)) {
@@ -165,11 +199,15 @@ function parseResponsesOutput(json) {
     }
   }
   const usage = (json && json.usage) || {};
+  const details = usage.input_tokens_details || {};
   return {
     text: text.trim(),
     webSearches,
     inputTokens: intOr(usage.input_tokens, 0),
+    cachedTokens: intOr(details.cached_tokens, 0),
     outputTokens: intOr(usage.output_tokens, 0),
+    functionCalls,
+    output,
   };
 }
 
@@ -248,6 +286,65 @@ function withReasoning(body, effort) {
   return reasoning ? { ...body, reasoning } : body;
 }
 
+/**
+ * Агент учун ихтиёрий сўров майдонлари (шартнома §1; эски APK ҳеч бирини юбормайди). Нотўғри шакл — хато эмас,
+ * эътиборсиз (эски/бузуқ мижоз оддий чатда қолади). `activeDistrictId` фақат модул дарвозаси учун.
+ */
+function parseAgentRequest(data) {
+  const d = data || {};
+  const v = d.cardsVersion;
+  const cardsVersion = Number.isSafeInteger(v) && v > 0 && v <= 1000 ? v : 0;
+  const ctx = d.context && typeof d.context === 'object' && !Array.isArray(d.context) ? d.context : {};
+  const mod = String(ctx.module == null ? '' : ctx.module).trim();
+  return {
+    cardsVersion,
+    wantsCards: cardsVersion >= aiContract.CARDS_VERSION,
+    lang: aiI18n.normLang(d.lang),
+    context: {
+      module: /^[a-z0-9_]{1,40}$/.test(mod) ? mod : null,
+      subject: aiCleanText(typeof ctx.subject === 'string' ? ctx.subject : '', 80) || null,
+      activeDistrictId: activeDistrictFrom(ctx.activeDistrictId) || null,
+    },
+  };
+}
+
+/**
+ * Суҳбат тарихи → Responses input. Агент режимида ёрдамчи хабаридаги карточкалар ҲОЛАТИ қисқа белги билан
+ * қўшилади («done» кўринмагунча модел «бажарилди» демасин); карточка payload'и ва асбоб натижаси ЮБОРИЛМАЙДИ.
+ */
+function historyToInput(history, withCardStates) {
+  const input = [];
+  for (const m of history || []) {
+    const role = m.role === 'assistant' ? 'assistant' : 'user';
+    let text = String(m.text || '').trim();
+    if (!text) continue;
+    if (withCardStates && role === 'assistant' && Array.isArray(m.cards) && m.cards.length) {
+      const marks = m.cards
+        .filter((c) => c && typeof c === 'object')
+        .slice(0, aiContract.LIMITS.maxCardsPerMessage)
+        .map((c) => `[карточка: ${aiCleanText(c.title, 60)} — ${aiContract.CARD_STATES.includes(c.state) ? c.state : 'new'}]`);
+      if (marks.length) text = `${text}\n${marks.join(' ')}`;
+    }
+    input.push({ role, content: text });
+  }
+  return input;
+}
+
+/** Сарлавҳа/хотира учун суҳбат матни: ФАҚАТ `role` + `text` (карточка, асбоб натижаси — ЙЎҚ; С6). */
+function memoryTranscript(history) {
+  return (history || [])
+    .map((h) => `${h.role === 'assistant' ? 'Ёрдамчи' : 'Фойдаланувчи'}: ${String(h.text || '').slice(0, 1200)}`)
+    .join('\n\n');
+}
+
+/** Хотира факти амалдами: `expiresAt` бўлса — ундан; эски (expiresAt'сиз) — createdAt + 180 кун (TTL улгурмаса ҳам). */
+function memoryFactAlive(fact, nowMs) {
+  const exp = tsToMs(fact && fact.expiresAt);
+  if (exp) return exp > nowMs;
+  const created = tsToMs(fact && fact.createdAt);
+  return !created || created + MEMORY_RETENTION_DAYS * DAY_MS > nowMs;
+}
+
 function attachAssistant(exportsObj, deps) {
   const { functions, db, admin, callerPhone, canonicalUid, settlementLedger } = deps;
   const { HttpsError } = functions.https;
@@ -307,6 +404,10 @@ function attachAssistant(exportsObj, deps) {
       priceSearchFetchLimit: intOr(raw.priceSearchFetchLimit, D.priceSearchFetchLimit) || D.priceSearchFetchLimit,
       systemPrompt: String(raw.systemPrompt || '').trim() || DEFAULT_SYSTEM_PROMPT,
       extraKnowledge: String(raw.extraKnowledge || '').trim(),
+      // AVA AI агенти (эга 2026-12-15): босқич (сукут off), нархлар, кунлик бюджет (сукут $3).
+      agent: aiStage.normalizeAgentConfig(raw, canonicalUid),
+      modelPrices: aiBudget.normalizeModelPrices(raw.modelPrices),
+      dailyBudgetMicro: aiBudget.dailyBudgetMicro(raw.dailyBudgetUsd),
     };
     if (cfg.extraKnowledge) {
       cfg.systemPrompt = `${cfg.systemPrompt}\n\n=== ҚЎШИМЧА МАЪЛУМОТ ===\n${cfg.extraKnowledge}`;
@@ -320,6 +421,55 @@ function attachAssistant(exportsObj, deps) {
   const msgsCol = (uid, convId) => convsCol(uid).doc(convId).collection('assistant_messages');
   const memoryCol = (uid) => userRef(uid).collection('assistant_memory');
   const expiresAtFor = (cfg, nowMs) => Timestamp.fromMillis(nowMs + cfg.retentionDays * DAY_MS);
+  // Кунлик AI сарфи — фақат сервер (rules'да мос қоида йўқ → мижозга ёпиқ; эга 2026-12-15, С10).
+  const budgetRef = (dayKey) => db.collection('assistant_budget').doc(dayKey);
+
+  /** Шу иш (хабар / фон) токенлари ва нархи → `assistant_usage` + `assistant_budget` (batch ёки tx ичида). */
+  function addSpendToBatch(batch, uid, dayKey, meter, extraUsage) {
+    const inc = (n) => FieldValue.increment(n);
+    batch.set(usageRef(uid, dayKey), {
+      inputTokens: inc(meter.inputTokens),
+      outputTokens: inc(meter.outputTokens),
+      cachedTokens: inc(meter.cachedTokens),
+      costMicroUsd: inc(meter.costMicroUsd),
+      ...(extraUsage || {}),
+      updatedAt: FieldValue.serverTimestamp(),
+    }, { merge: true });
+    batch.set(budgetRef(dayKey), {
+      calls: inc(meter.calls),
+      inputTokens: inc(meter.inputTokens),
+      outputTokens: inc(meter.outputTokens),
+      cachedTokens: inc(meter.cachedTokens),
+      costMicroUsd: inc(meter.costMicroUsd),
+      updatedAt: FieldValue.serverTimestamp(),
+    }, { merge: true });
+  }
+
+  /** Хато йўлида ҳам сарф йўқолмасин (ҳақиқатан тўланган токенлар). Хато — фақат лог. */
+  async function recordSpend(uid, dayKey, meter) {
+    if (!meter || !meter.calls) return;
+    try {
+      const batch = db.batch();
+      addSpendToBatch(batch, uid, dayKey, meter);
+      await batch.commit();
+    } catch (e) {
+      console.error(JSON.stringify({
+        module: 'assistant', action: 'recordSpend', result: 'error', errorCode: 'SPEND_WRITE_FAILED',
+      }));
+    }
+  }
+
+  const newMeter = (cfg) => Object.assign(aiBudget.createMeter(), { prices: cfg.modelPrices });
+
+  /**
+   * Агент шу фойдаланувчига очиқми (босқич + тестчи + пилот ПРОФИЛ тумани). Профил тумани фақат `pilot`да керак —
+   * бошқа босқичларда `service_areas` ўқилмайди.
+   */
+  async function agentAccessFor(cfg, uid, userData) {
+    const stage = cfg.agent.agentStage;
+    const district = stage === 'pilot' ? await aiStage.profileDistrictOf(db, userData) : '';
+    return aiStage.agentAccess(cfg.agent, uid, district);
+  }
 
   /** Pro: пакет муддати ўтмаган ёки рақам `freeProPhones` рўйхатида. */
   function isPro(cfg, uid, userData, nowMs) {
@@ -336,12 +486,16 @@ function attachAssistant(exportsObj, deps) {
     return false;
   }
 
-  /** Клиентга қайтариладиган ҳолат (лимит/Pro/пакетлар/баланс). */
-  function buildStatus(cfg, uid, userData, usageData, nowMs) {
+  /**
+   * Клиентга қайтариладиган ҳолат (лимит/Pro/пакетлар/баланс). [agent] берилса — `agent: {enabled, stage}`
+   * (шартнома §1; assistantGetStatus ва cardsVersion ≥ 1 жавоби). Эски йўлда берилмайди — жавоб ўзгармайди.
+   */
+  function buildStatus(cfg, uid, userData, usageData, nowMs, agent) {
     const paidUntilMs = tsToMs((userData || {}).assistantPaidUntil);
     const pro = isPro(cfg, uid, userData, nowMs);
     const u = usageData || {};
     return {
+      ...(agent ? { agent: { enabled: agent.enabled === true, stage: agent.stage } } : {}),
       priceSearch: {
         enabled: priceSearchStageAllows(cfg, uid),
         dailyLimit: cfg.priceSearchDailyLimit,
@@ -363,8 +517,11 @@ function attachAssistant(exportsObj, deps) {
     };
   }
 
-  /** Умумий OpenAI Responses чақируви. `opts.quiet` — трigger'да throw ўрнига null. */
-  async function openAiResponses(body, timeoutMs, quiet = false) {
+  /**
+   * Умумий OpenAI Responses чақируви. `quiet` — трigger'да throw ўрнига null. [meter] (ихтиёрий) — муваффақиятли
+   * ҳар чақирув токен/нархи шу ҳисобга (эга 2026-12-15: фон чақирувлари ҳам бюджетга).
+   */
+  async function openAiResponses(body, timeoutMs, quiet = false, meter = null) {
     const apiKey = String(process.env.OPENAI_API_KEY || '').trim();
     if (!apiKey) {
       console.error(
@@ -407,10 +564,32 @@ function attachAssistant(exportsObj, deps) {
       if (res.status === 401) throw new HttpsError('failed-precondition', 'api_key_invalid');
       throw new HttpsError('unavailable', 'upstream_error');
     }
-    return parseResponsesOutput(json);
+    const parsed = parseResponsesOutput(json);
+    if (meter) aiBudget.meterAdd(meter, meter.prices, body.model, parsed);
+    return parsed;
   }
 
-  async function callOpenAi(cfg, systemPrompt, history, userText, allowWebSearch) {
+  /**
+   * Ёзув назорати: кирилл саволга лотин жавоб — арзон модель кириллга ўгиради (Markdown/код/URL/бренд ўзгармайди).
+   * Хато бўлса — асл жавоб. → { text, inputTokens, outputTokens } (қўшимча токенлар).
+   */
+  async function maybeCyrillicFix(cfg, userText, text, meter) {
+    if (!needsCyrillicFix(userText, text)) return null;
+    const fixed = await openAiResponses(withReasoning({
+      model: cfg.utilityModel,
+      instructions: CYRILLIC_FIX_PROMPT,
+      input: text,
+      max_output_tokens: Math.max(cfg.maxOutputTokens, 2000),
+      store: false,
+    }, cfg.utilityReasoningEffort), 45000, true, meter);
+    if (fixed && fixed.text && scriptRatio(fixed.text).cyr >= 0.5) {
+      console.log('assistant: reply transliterated to Cyrillic');
+      return fixed;
+    }
+    return null;
+  }
+
+  async function callOpenAi(cfg, systemPrompt, history, userText, allowWebSearch, meter = null) {
     const input = [];
     for (const m of history) {
       const role = m.role === 'assistant' ? 'assistant' : 'user';
@@ -435,32 +614,58 @@ function attachAssistant(exportsObj, deps) {
       body.tools = [{ type: 'web_search' }];
       body.tool_choice = 'auto';
     }
-    const parsed = await openAiResponses(body, cfg.requestTimeoutMs);
+    const parsed = await openAiResponses(body, cfg.requestTimeoutMs, false, meter);
     if (!parsed.text) {
       console.error('assistant: empty output');
       throw new HttpsError('unavailable', 'empty_reply');
     }
-    // Ёзув назорати: кирилл саволга лотин жавоб — арзон модель кириллга
-    // ўгиради (Markdown/код/URL/бренд ўзгармайди). Хато бўлса — асл жавоб.
-    if (needsCyrillicFix(userText, parsed.text)) {
-      const fixed = await openAiResponses(withReasoning({
-        model: cfg.utilityModel,
-        instructions: CYRILLIC_FIX_PROMPT,
-        input: parsed.text,
-        max_output_tokens: Math.max(cfg.maxOutputTokens, 2000),
-        store: false,
-      }, cfg.utilityReasoningEffort), 45000, true);
-      if (fixed && fixed.text && scriptRatio(fixed.text).cyr >= 0.5) {
-        console.log('assistant: reply transliterated to Cyrillic');
-        parsed.text = fixed.text;
-        parsed.inputTokens += fixed.inputTokens;
-        parsed.outputTokens += fixed.outputTokens;
-      }
+    const fixed = await maybeCyrillicFix(cfg, userText, parsed.text, meter);
+    if (fixed) {
+      parsed.text = fixed.text;
+      parsed.inputTokens += fixed.inputTokens;
+      parsed.outputTokens += fixed.outputTokens;
     }
     return parsed;
   }
 
-  /** Хотира фактлари → prompt бўлими (бўш бўлса ''). */
+  /**
+   * Агент йўли (эга 2026-12-15): асбоблар цикли (ava_ai/agent.js). Карточкалар сервер текширувчисидан ўтган.
+   * → { text, cards, webSearches, rounds, toolCalls, toolIds }
+   */
+  async function callAgent(cfg, ag, instructions, history, userText, allowWebSearch, meter, log) {
+    const baseBody = withReasoning({
+      model: cfg.model,
+      instructions,
+      max_output_tokens: cfg.maxOutputTokens,
+      store: false,
+    }, cfg.reasoningEffort);
+    // store:false — reasoning элементлари encrypted_content билан қайтарилади (мослик учун include ҳам).
+    if (baseBody.reasoning) baseBody.include = ['reasoning.encrypted_content'];
+    const input = [...historyToInput(history, true), { role: 'user', content: userText }];
+    const loop = await aiAgent.runAgentLoop({
+      callModel: (body, timeoutMs) => openAiResponses(body, timeoutMs, false, meter),
+      baseBody,
+      input,
+      tools: ag.tools,
+      extraTools: allowWebSearch ? [{ type: 'web_search' }] : [],
+      ctx: ag.ctx,
+      isModuleOpen: ag.isModuleOpen,
+      deadlineMs: ag.startedAt + AGENT_TURN_BUDGET_MS,
+      timeoutMs: cfg.requestTimeoutMs,
+      log,
+    });
+    let text = loop.text;
+    if (!text && loop.cards.length) text = aiI18n.t(ag.ctx.lang, 'reply_cards_fallback');
+    if (!text) {
+      console.error('assistant: empty output (agent)');
+      throw new HttpsError('unavailable', 'empty_reply');
+    }
+    const fixed = await maybeCyrillicFix(cfg, userText, text, meter);
+    if (fixed) text = fixed.text;
+    return { ...loop, text };
+  }
+
+  /** Хотира фактлари → prompt бўлими (бўш бўлса ''). Муддати ўтган факт (С6, 180 кун) — TTL улгурмаса ҳам олинмайди. */
   async function loadMemoryBlock(cfg, uid) {
     if (cfg.maxMemoryFacts <= 0) return '';
     const snap = await memoryCol(uid)
@@ -468,7 +673,9 @@ function attachAssistant(exportsObj, deps) {
       .limit(cfg.maxMemoryFacts)
       .get();
     if (snap.empty) return '';
+    const nowMs = Date.now();
     const lines = snap.docs
+      .filter((d) => memoryFactAlive(d.data() || {}, nowMs))
       .map((d) => String((d.data() || {}).text || '').trim())
       .filter(Boolean)
       .reverse()
@@ -488,24 +695,99 @@ function attachAssistant(exportsObj, deps) {
       userRef(uid).get(),
       usageRef(uid, tashkentDayKey(nowMs)).get(),
     ]);
-    return buildStatus(cfg, uid, userSnap.data(), usageSnap.data(), nowMs);
+    // `agent` (шартнома §1): эски APK бу майдонни эътиборсиз қолдиради.
+    const agent = await agentAccessFor(cfg, uid, userSnap.data());
+    return buildStatus(cfg, uid, userSnap.data(), usageSnap.data(), nowMs, agent);
   });
 
+  /**
+   * Агент тайёрлови (эга 2026-12-15): босқич → кунлик бюджет → модул дарвозаси (FAIL-CLOSED) → асбоблар.
+   * Агент ишламаса → null (оддий чат). `info` — status учун {enabled, stage}; `reason` — лог учун.
+   */
+  async function prepareAgent(cfg, uid, userData, req, nowMs, dayKey, requestId) {
+    const access = await agentAccessFor(cfg, uid, userData);
+    const info = { enabled: access.enabled, stage: access.stage };
+    if (!access.enabled) return { info, agent: null, reason: 'AGENT_STAGE_OFF' };
+    let spent;
+    try {
+      const b = await budgetRef(dayKey).get();
+      spent = intOr(b.exists ? (b.data() || {}).costMicroUsd : 0, 0);
+    } catch (e) {
+      spent = Infinity; // ўқиб бўлмаса — асбобсиз (хавфсиз томон)
+    }
+    if (spent >= cfg.dailyBudgetMicro) return { info, agent: null, reason: 'AI_BUDGET_EXCEEDED' };
+    const registry = require('./ava_ai/registry');
+    const tools = registry.allTools();
+    const moduleIds = [
+      ...Object.values(aiContract.TARGETS).map((x) => x.module),
+      ...Object.values(aiContract.ACTIONS).map((x) => x.module),
+      ...Object.keys(aiI18n.MODULE_NAMES),
+      ...tools.flatMap((x) => x.modules),
+    ].filter(Boolean);
+    const u = userData || {};
+    const { open } = await aiGate.moduleOpenMap(db, uid, moduleIds, {
+      geo: { districtId: String(u.districtId || ''), serviceAreaId: String(u.serviceAreaId || '') },
+      activeDistrictId: req.context.activeDistrictId,
+      nowMs,
+    });
+    const isModuleOpen = (m) => open.get(m) === true;
+    const avail = registry.availableTools(tools, { audience: access.audience, isModuleOpen });
+    if (!avail.length) return { info, agent: null, reason: 'AI_NO_TOOLS' };
+    const openNames = Object.keys(aiI18n.MODULE_NAMES)
+      .filter(isModuleOpen)
+      .map((m) => aiI18n.moduleName(m, 'uz_Cyrl'));
+    const uidHash = require('./price_search').uidHash(uid);
+    const ctx = {
+      db,
+      uid,
+      phone: uid, // канон телефон = uid; моделга ҲЕЧ ҚАЧОН юборилмайди
+      districtId: req.context.activeDistrictId || String(u.districtId || '') || null,
+      cfg,
+      lang: req.lang,
+      now: nowMs,
+      log: (fields) => console.log(JSON.stringify({ module: 'assistant', requestId, uidHash, ...fields })),
+      quota: { maxRounds: aiContract.LIMITS.maxRounds, maxToolCalls: aiContract.LIMITS.maxToolCalls },
+      isModuleOpen,
+      seenIds: new Set(),
+    };
+    return { info, agent: { tools: avail, ctx, isModuleOpen, openNames }, reason: null };
+  }
+
   // ---------------------------------------------------------------------
-  // assistantChat — { text, conversationId? } → { reply, conversationId, … }
+  // assistantChat — { text, conversationId?, cardsVersion?, context?, lang? } → { reply, conversationId, …, cards? }
+  // Агент режими ФАҚАТ cardsVersion ≥ 1 ВА босқич рухсат берса; акс ҳолда — аввалги йўл (эски APK).
   // ---------------------------------------------------------------------
   exportsObj.assistantChat = functions
     // `secrets` — калит Secret Manager'дан келади. Илгари у
     // `functions/.env` орқали ОЧИҚ МАТНДА environment variable бўлиб
     // деплой қилинарди (қаранг: [openAiResponses] изоҳи).
-    .runWith({
+    // maxInstances 10 — эга 2026-12-15 Қ23 — истисно: агент цикли харажати (callable'лар сиёсатан чегарасиз).
+    .runWith(fnCaps.aiAgentCallable({
       timeoutSeconds: 120,
       memory: '256MB',
       secrets: ['OPENAI_API_KEY'],
-    })
+    }))
     .https.onCall(async (data, context) => {
+      const t0 = Date.now();
+      const requestId = require('crypto').randomUUID();
       const uid = requireUid(context);
+      const uidHash = require('./price_search').uidHash(uid);
+      const req = parseAgentRequest(data);
+      let meter = null;
+      let mode = 'plain';
+      let toolIds = [];
+      let rounds = 0;
+      // Битта навбат — битта structured лог (шартнома §5, 24-банд). Телефон йўқ — uidHash.
+      const turnLog = (result, errorCode) => console.log(JSON.stringify({
+        module: 'assistant', action: 'assistantChat', requestId, uidHash, mode,
+        tools: toolIds, rounds,
+        inTok: meter ? meter.inputTokens : 0,
+        outTok: meter ? meter.outputTokens : 0,
+        costMicroUsd: meter ? meter.costMicroUsd : 0,
+        durationMs: Date.now() - t0, result, errorCode: errorCode || null,
+      }));
       const cfg = await loadConfig();
+      meter = newMeter(cfg);
       if (!cfg.enabled) {
         throw new HttpsError('unavailable', 'assistant_disabled');
       }
@@ -598,16 +880,53 @@ function attachAssistant(exportsObj, deps) {
         console.error('assistant: memory load failed', e);
       }
 
-      // 4) OpenAI. Хато бўлса — олдиндан ҳисобланган хабарни қайтарамиз.
+      // 3) Агент (фақат cardsVersion ≥ 1): босқич, бюджет, дарвоза, асбоблар. Йўқ бўлса — оддий йўл.
+      let prep = null;
+      if (req.wantsCards) {
+        try {
+          prep = await prepareAgent(cfg, uid, gate.userData, req, nowMs, dayKey, requestId);
+        } catch (e) {
+          console.error(JSON.stringify({
+            module: 'assistant', action: 'prepareAgent', requestId, uidHash, result: 'error', errorCode: 'AGENT_PREPARE_FAILED',
+            message: String((e && e.message) || e).slice(0, 160),
+          }));
+          prep = { info: { enabled: false, stage: cfg.agent.agentStage }, agent: null, reason: 'AGENT_PREPARE_FAILED' };
+        }
+      }
+      const ag = prep && prep.agent;
+      if (ag) ag.startedAt = t0; // навбат муддати функция бошидан (тайм-аут 120 с)
+
+      // 4) OpenAI. Хато бўлса — олдиндан ҳисобланган хабарни қайтарамиз (бир хабар = 1 ҳисоб, С3).
       let reply;
       try {
-        reply = await callOpenAi(
-          cfg, cfg.systemPrompt + memoryBlock, history, text, gate.allowWebSearch);
+        if (ag) {
+          mode = 'agent';
+          const instructions = [
+            cfg.systemPrompt + memoryBlock,
+            AGENT_PROMPT,
+            servicesBlock(ag.openNames),
+            agentContextBlock({
+              lang: req.lang,
+              moduleName: req.context.module ? aiI18n.moduleName(req.context.module, 'uz_Cyrl') : null,
+              subject: req.context.subject,
+            }),
+          ].join('\n\n');
+          reply = await callAgent(cfg, ag, instructions, history, text, gate.allowWebSearch, meter, ag.ctx.log);
+          toolIds = reply.toolIds;
+          rounds = reply.rounds;
+        } else {
+          rounds = 1;
+          reply = await callOpenAi(
+            cfg, cfg.systemPrompt + memoryBlock, history, text, gate.allowWebSearch, meter);
+        }
       } catch (e) {
         await uRef.set({ messages: FieldValue.increment(-1) }, { merge: true })
           .catch((err) => console.error('assistant: usage refund failed', err));
+        await recordSpend(uid, dayKey, meter);
+        turnLog('error', (e && e.message) || 'UNKNOWN');
         throw e;
       }
+      const cards = ag ? reply.cards : [];
 
       // 5) Ёзиш: суҳбат (янги бўлса — фолбэк сарлавҳа, trigger яхшилайди),
       //    2 та хабар, ҳисоблагич.
@@ -632,6 +951,8 @@ function attachAssistant(exportsObj, deps) {
         // Trigger учун: сарлавҳа керакми, хотира ажратиш вақти келдими.
         userMessageCount: userMsgCount,
         needsTitle: !convData,
+        // Текширилган карточкалар (шартнома §1, §2) — ҳолатини assistantCardResult янгилайди.
+        ...(cards.length ? { cards, cardsVersion: aiContract.CARDS_VERSION } : {}),
       });
       const convUpdate = {
         updatedAt: Timestamp.fromMillis(nowMs + 1),
@@ -649,13 +970,13 @@ function attachAssistant(exportsObj, deps) {
         });
       }
       batch.set(convRef, convUpdate, { merge: true });
-      batch.set(uRef, {
+      // Токенлар — шу навбатдаги БАРЧА чақирувлар (агент айланишлари + кирилл тузатиш) → usage + кунлик бюджет.
+      addSpendToBatch(batch, uid, dayKey, meter, {
         webSearches: FieldValue.increment(reply.webSearches),
-        inputTokens: FieldValue.increment(reply.inputTokens),
-        outputTokens: FieldValue.increment(reply.outputTokens),
-        updatedAt: FieldValue.serverTimestamp(),
-      }, { merge: true });
+        ...(ag ? { agentMessages: FieldValue.increment(1), toolCalls: FieldValue.increment(reply.toolCalls || 0) } : {}),
+      });
       await batch.commit();
+      turnLog('ok', prep && !ag ? prep.reason : null);
 
       const usageAfter = {
         ...gate.usage,
@@ -668,9 +989,70 @@ function attachAssistant(exportsObj, deps) {
         conversationId: convId,
         messageId: botMsgRef.id,
         webSearches: reply.webSearches,
-        status: buildStatus(cfg, uid, gate.userData, usageAfter, nowMs),
+        status: buildStatus(cfg, uid, gate.userData, usageAfter, nowMs, req.wantsCards ? prep && prep.info : null),
+        ...(req.wantsCards ? { cards, cardsVersion: aiContract.CARDS_VERSION } : {}),
       };
     });
+
+  // ---------------------------------------------------------------------
+  // assistantCardResult — илова карточка амалини мавжуд callable орқали бажаргач натижани ёзади (шартнома §1).
+  // { conversationId, messageId, cardId, rowId?, result: done|failed|cancelled, refId?, errorCode? } → { ok, state }
+  // Фақат ЎЗ ҳужжати (йўл токендаги uid'дан); транзакция; new → done|failed|cancelled, failed → done,
+  // cancelled → done; done — якуний; такрор (худди шу натижа) — no-op (идемпотент). Нотўғри ўтиш → { ok:false, state }.
+  // ---------------------------------------------------------------------
+  exportsObj.assistantCardResult = functions.https.onCall(async (data, context) => {
+    const t0 = Date.now();
+    const uid = requireUid(context);
+    const d = data || {};
+    const convId = requireConvId(d);
+    const messageId = String(d.messageId || '').trim();
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(messageId)) throw new HttpsError('invalid-argument', 'messageId');
+    const cardId = String(d.cardId || '');
+    if (!aiContract.LIMITS.cardIdRe.test(cardId)) throw new HttpsError('invalid-argument', 'cardId');
+    const rowId = d.rowId == null || d.rowId === '' ? null : String(d.rowId);
+    if (rowId !== null && !aiContract.LIMITS.cardIdRe.test(rowId)) throw new HttpsError('invalid-argument', 'rowId');
+    const result = String(d.result || '');
+    if (!['done', 'failed', 'cancelled'].includes(result)) throw new HttpsError('invalid-argument', 'result');
+    const refId = d.refId == null || d.refId === '' ? null : String(d.refId);
+    if (refId !== null && !aiContract.LIMITS.refIdRe.test(refId)) throw new HttpsError('invalid-argument', 'refId');
+    const errorCode = d.errorCode == null ? null
+      : (String(d.errorCode).replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 64) || null);
+    const ref = msgsCol(uid, convId).doc(messageId);
+    const out = await db.runTransaction(async (t) => {
+      const snap = await t.get(ref);
+      if (!snap.exists) throw new HttpsError('not-found', 'message_not_found');
+      const m = snap.data() || {};
+      const cards = Array.isArray(m.cards) ? m.cards.map((c) => (c && typeof c === 'object' ? { ...c } : c)) : [];
+      const ci = cards.findIndex((c) => c && c.id === cardId);
+      if (ci < 0) throw new HttpsError('not-found', 'card_not_found');
+      let holder = cards[ci];
+      if (rowId !== null) {
+        const rows = Array.isArray(holder.rows) ? holder.rows.map((r) => (r && typeof r === 'object' ? { ...r } : r)) : [];
+        const ri = rows.findIndex((r) => r && r.id === rowId);
+        if (ri < 0) throw new HttpsError('not-found', 'row_not_found');
+        holder.rows = rows;
+        holder = rows[ri];
+      }
+      const from = aiContract.CARD_STATES.includes(holder.state) ? holder.state : 'new';
+      if (from === result) return { ok: true, state: from, changed: false };
+      // cancelled → done (эга 2026-12-15, лид): prefill checkout'дан чиқиб, кейин шу карточкадан якунлаш мумкин.
+      const allowed = from === 'new' || (result === 'done' && (from === 'failed' || from === 'cancelled'));
+      if (!allowed) return { ok: false, state: from, changed: false };
+      holder.state = result;
+      holder.stateAt = Date.now();
+      if (refId !== null) holder.refId = refId;
+      if (result === 'failed' && errorCode) holder.errorCode = errorCode;
+      else delete holder.errorCode;
+      t.set(ref, { cards }, { merge: true });
+      return { ok: true, state: result, changed: true };
+    });
+    console.log(JSON.stringify({
+      module: 'assistant', action: 'assistantCardResult', uidHash: require('./price_search').uidHash(uid),
+      cardId, rowId, result: out.ok ? (out.changed ? 'ok' : 'noop') : 'invalid_transition', state: out.state,
+      errorCode: out.ok ? null : 'CARD_INVALID_TRANSITION', durationMs: Date.now() - t0,
+    }));
+    return { ok: out.ok, state: out.state };
+  });
 
   // ---------------------------------------------------------------------
   // onAssistantMessageCreated — фонда: сарлавҳа (биринчи жавобда) ва
@@ -695,15 +1077,16 @@ function attachAssistant(exportsObj, deps) {
         && userCount > 0 && userCount % cfg.memoryEveryNMessages === 0;
       if (!wantTitle && !wantMemory) return null;
 
-      // Охирги 8 хабар (сарлавҳа ва хотира учун етарли контекст).
+      // Охирги 8 хабар (сарлавҳа ва хотира учун етарли контекст). ФАҚАТ матн: карточка payload'и ва асбоб
+      // натижалари хотирага тушмайди (эга 2026-12-15, С6) — улар хабар матнида йўқ.
       const histSnap = await msgsCol(uid, convId)
         .orderBy('createdAt', 'desc')
         .limit(8)
         .get();
       const history = histSnap.docs.map((d) => d.data() || {}).reverse();
-      const transcript = history
-        .map((h) => `${h.role === 'assistant' ? 'Ёрдамчи' : 'Фойдаланувчи'}: ${String(h.text || '').slice(0, 1200)}`)
-        .join('\n\n');
+      const transcript = memoryTranscript(history);
+      // Фон чақирувлари токенлари ҳам usage + кунлик бюджетга (аудит камчилиги, эга 2026-12-15).
+      const meter = newMeter(cfg);
 
       const jobs = [];
       if (wantTitle) {
@@ -714,7 +1097,7 @@ function attachAssistant(exportsObj, deps) {
             input: transcript,
             max_output_tokens: 40,
             store: false,
-          }, cfg.utilityReasoningEffort), 20000, true);
+          }, cfg.utilityReasoningEffort), 20000, true, meter);
           const title = out && out.text
             ? out.text.replace(/^["'«»\s]+|["'«»\s.]+$/g, '').replace(/\s+/g, ' ').slice(0, 60)
             : '';
@@ -742,18 +1125,21 @@ function attachAssistant(exportsObj, deps) {
             input: `МАВЖУД ХОТИРА:\n${existing.length ? existing.map((e) => `- ${e}`).join('\n') : '(бўш)'}\n\nСУҲБАТ:\n${transcript}`,
             max_output_tokens: 300,
             store: false,
-          }, cfg.utilityReasoningEffort), 25000, true);
+          }, cfg.utilityReasoningEffort), 25000, true, meter);
           const facts = out ? parseMemoryFacts(out.text) : [];
           if (!facts.length) return;
           const lower = new Set(existing.map((e) => e.toLowerCase()));
           const batch = db.batch();
           let added = 0;
+          // С6: 180 кун (TTL сиёсати `assistant_memory.expiresAt`, collection group — эга C босқичида ёқади).
+          const factExpiresAt = Timestamp.fromMillis(Date.now() + MEMORY_RETENTION_DAYS * DAY_MS);
           for (const f of facts) {
             if (lower.has(f.toLowerCase())) continue;
             batch.set(memoryCol(uid).doc(), {
               text: f,
               sourceConversationId: convId,
               createdAt: FieldValue.serverTimestamp(),
+              expiresAt: factExpiresAt,
             });
             added += 1;
           }
@@ -772,6 +1158,7 @@ function attachAssistant(exportsObj, deps) {
         })().catch((e) => console.error('assistant: memory failed', e)));
       }
       await Promise.all(jobs);
+      await recordSpend(uid, tashkentDayKey(Date.now()), meter);
       return null;
     });
 
@@ -1047,4 +1434,9 @@ module.exports = {
   scriptRatio,
   needsCyrillicFix,
   reasoningParam,
+  parseAgentRequest,
+  historyToInput,
+  memoryTranscript,
+  memoryFactAlive,
+  MEMORY_RETENTION_DAYS,
 };

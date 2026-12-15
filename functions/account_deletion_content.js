@@ -25,6 +25,7 @@
 const { MARK } = require('./account_deletion_hide');
 const { ACTIVE } = require('./account_deletion_core');
 const { circleAlbumLocation, deleteOwnAlbumPhoto } = require('./circle_album');
+const { TV_UID_MEDIA_ROOTS } = require('./tv_clip_media_path');
 
 const PAGE = 400;
 const uniq = (arr) => [...new Set(arr.filter((x) => typeof x === 'string' && x !== ''))];
@@ -59,10 +60,27 @@ const SERVICE_ORDER_PII = Object.freeze([
   },
 ]);
 
-function createContentSteps({ db, admin, deleteStoragePrefix, deleteStoragePath }) {
+function createContentSteps({ db, admin, auth, deleteStoragePrefix, deleteStoragePath }) {
   const FV = admin.firestore.FieldValue;
   const storagePrefix = deleteStoragePrefix || (async () => {});
   const storagePath = deleteStoragePath || (async () => {});
+
+  /**
+   * Телефонсиз юклаш папкалари (эга 2026-12-15): `tv_clips_u/<Auth uid>/`, `tv_profile_u/<Auth uid>/`. Uid — телефон
+   * бўйича Auth'дан (Auth ёзуви кейинроқ `auth_delete` қадамида ўчади). Ёзув йўқ — ''; бошқа хато — қадам йиқилади
+   * ва қайта юритилади (қадамлар идемпотент).
+   */
+  async function authUidOf(d12) {
+    if (!auth || !d12) return '';
+    try {
+      const u = await auth.getUserByPhoneNumber(`+${d12}`);
+      const uid = String((u && u.uid) || '');
+      return /^[A-Za-z0-9_-]{1,128}$/.test(uid) ? uid : '';
+    } catch (e) {
+      if (e && e.code === 'auth/user-not-found') return '';
+      throw e;
+    }
+  }
 
   /** `field == value` бўйича саҳифалаб (ҳужжат ID тартибида, startAfter курсор) `fn(docSnap)` чақиради. */
   async function eachDoc(col, field, value, fn) {
@@ -136,6 +154,10 @@ function createContentSteps({ db, admin, deleteStoragePrefix, deleteStoragePath 
           for (const root of ['ads', 'wholesale_products', 'profiles', 'relatives', 'tv_clips', 'tv_profile', 'tv_shop']) {
             await storagePrefix(`${root}/${p}/`);
           }
+        }
+        const authUid = await authUidOf(identity.d12);
+        if (authUid) {
+          for (const root of TV_UID_MEDIA_ROOTS) await storagePrefix(`${root}/${authUid}/`);
         }
         return c;
       },

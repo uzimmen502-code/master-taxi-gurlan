@@ -73,6 +73,37 @@ check('backfill: белги йўқ / ўчирилди / undefined — йўқ, й
     tvClipBackfillRequested({backfillVariantsAt: ts(1)}, {}) === false &&
     tvClipBackfillRequested(undefined, undefined) === false);
 
+// ── Телефонсиз папкага кўчириш (эга 2026-12-15): `onTvClipVideoReplacedV2` қайта модерация/кодламайди ──
+const {tvClipMediaRelocated, tvClipContentEdited} = require('../tv_clip_moderation');
+const fbu = (p) => `https://firebasestorage.googleapis.com/v0/b/master-taxi-gurlan.firebasestorage.app/o/${encodeURIComponent(p)}?alt=media&token=t`;
+const OLD = {status: 'active', title: 'Olma', description: 'd',
+  videoUrl: fbu('tv_clips/998901234567/1_ab.mp4'), posterUrl: fbu('tv_clips/998901234567/poster_1_ab.jpg')};
+const UIDP = 'tv_clips_u/Xq7PzR2mK9bT4wLs8VnD3cYh1J0a';
+const MOVED = {...OLD, videoUrl: fbu(`${UIDP}/1_ab.mp4`), posterUrl: fbu(`${UIDP}/poster_1_ab.jpg`),
+  mediaRelocatedAt: ts(5000)};
+check('kochirish: aynan o‘sha fayl nomi uid papkada + yangi mediaRelocatedAt — ha (moderatsiya/transcode yo‘q)',
+    tvClipMediaRelocated(OLD, MOVED) === true);
+check('kochirish: faqat poster ko‘chdi (video hali eski) — ha; poster o‘zgarishi tvClipContentEdited’ga yetib bormaydi',
+    tvClipMediaRelocated(OLD, {...OLD, posterUrl: MOVED.posterUrl, mediaRelocatedAt: ts(5000)}) === true &&
+    tvClipContentEdited(OLD, {...OLD, posterUrl: MOVED.posterUrl}) === true);
+check('kochirish EMAS: belgisiz / belgi o‘zgarmagan / belgi son (klient yozgan bo‘lsa) — yo‘q',
+    tvClipMediaRelocated(OLD, {...MOVED, mediaRelocatedAt: undefined}) === false &&
+    tvClipMediaRelocated({...OLD, mediaRelocatedAt: ts(5000)}, MOVED) === false &&
+    tvClipMediaRelocated(OLD, {...MOVED, mediaRelocatedAt: 5000}) === false);
+check('kochirish EMAS: boshqa fayl nomi (yangi video) / boshqa ildiz / telefon→telefon — yo‘q',
+    tvClipMediaRelocated(OLD, {...MOVED, videoUrl: fbu(`${UIDP}/2_new.mp4`)}) === false &&
+    tvClipMediaRelocated(OLD, {...MOVED, videoUrl: fbu('tv_profile_u/Xq7PzR2mK9bT4wLs8VnD3cYh1J0a/1_ab.mp4')}) === false &&
+    tvClipMediaRelocated(OLD, {...MOVED, videoUrl: fbu('tv_clips/998911111111/1_ab.mp4')}) === false &&
+    tvClipMediaRelocated(OLD, {...MOVED, videoUrl: 'https://evil.example/1_ab.mp4'}) === false);
+check('orqaga qaytarish (rollback): uid → telefon papka, o‘sha fayl, YANGI belgi — ha; belgi o‘sha — yo‘q',
+    tvClipMediaRelocated(MOVED, {...OLD, mediaRelocatedAt: ts(6000)}) === true &&
+    tvClipMediaRelocated(MOVED, {...OLD, mediaRelocatedAt: ts(5000)}) === false);
+check('kochirish EMAS: sarlavha/tavsif ham o‘zgargan yoki URL o‘zgarmagan — yo‘q',
+    tvClipMediaRelocated(OLD, {...MOVED, title: 'Nok'}) === false &&
+    tvClipMediaRelocated(OLD, {...MOVED, description: 'x'}) === false &&
+    tvClipMediaRelocated(OLD, {...OLD, mediaRelocatedAt: ts(5000)}) === false &&
+    tvClipMediaRelocated(undefined, undefined) === false);
+
 const failed = results.filter((r) => !r.pass);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
 process.exit(failed.length ? 1 : 0);

@@ -26,6 +26,17 @@ const {stableStringify} = require('./market_taxonomy');
 /** JSON схемаси версияси — йўлга киради, бузувчи ўзгаришда ошади. */
 const FEED_VERSION = 'v1';
 
+/**
+ * Телефонсиз лента (эга 2026-12-15 «ҳа, қил»: оммавий AVAGram лентасида телефон рақами бўлмасин).
+ * `v1` ЭСКИ иловалар учун ўзгаришсиз қолади (улар `ownerPhone`ни ўқийди — ўчириш эгага қўнғироқ,
+ * канал, обуна ва «ўз клипи»ни бузарди); янги илова `v2`ни ўқийди ([clipToFeedJsonV2]).
+ * `v1`ни ёпиш санаси — эга қарори (ҳисоботда).
+ */
+const FEED_VERSION_V2 = 'v2';
+
+/** Builder ёзадиган барча версиялар (R2 тозалаш ҳам шу префикслар ичида). */
+const FEED_VERSIONS = Object.freeze([FEED_VERSION, FEED_VERSION_V2]);
+
 /** Бир саҳифадаги клип сони — клиентдаги `_pageSize` билан бир хил. */
 const FEED_PAGE_SIZE = 20;
 
@@ -64,23 +75,25 @@ const FEED_FIELDS = [
 ];
 
 /**
- * Ҳовуз йўли: `feed/v1/{districtId}/{tab}`.
+ * Ҳовуз йўли: `feed/{version}/{districtId}/{tab}`.
  * @param {string} districtId туман id.
  * @param {string} tab [FEED_TABS] калити.
+ * @param {string} [version] [FEED_VERSIONS] дан; берилмаса `v1`.
  * @return {string} R2 калит префикси.
  */
-function feedPoolPrefix(districtId, tab) {
-  return `feed/${FEED_VERSION}/${districtId}/${tab}`;
+function feedPoolPrefix(districtId, tab, version = FEED_VERSION) {
+  return `feed/${version}/${districtId}/${tab}`;
 }
 
 /**
  * @param {string} districtId туман id.
  * @param {string} tab таб калити.
  * @param {number} page 1 дан бошланади.
+ * @param {string} [version] [FEED_VERSIONS] дан; берилмаса `v1`.
  * @return {string} саҳифа файлининг R2 калити.
  */
-function feedPageKey(districtId, tab, page) {
-  return `${feedPoolPrefix(districtId, tab)}/p${page}.json`;
+function feedPageKey(districtId, tab, page, version = FEED_VERSION) {
+  return `${feedPoolPrefix(districtId, tab, version)}/p${page}.json`;
 }
 
 /**
@@ -276,10 +289,155 @@ function withFeedOwner(clip, cards) {
   return card ? {...clip, ...card} : clip;
 }
 
+// ─────────────────────────────────────────────────────────────────────
+// ТЕЛЕФОНСИЗ ЛЕНТА `v2` (эга 2026-12-15 «ҳа, қил»: оммавий AVAGram лентасида телефон рақами бўлмасин).
+//
+// МУАММО (коддан ва жонли `feed/v1` JSON'идан текширилди, 2026-12-15): ҳар клипда `ownerPhone`;
+// `videoUrl`/`posterUrl` — Firebase Storage'даги `tv_clips/<телефон>/…` йўли (рақам URL ичида), эга расми —
+// `tv_profile/<телефон>/…`. JSON CDN'да ОЧИҚ (кирмасдан ҳам): туман сотувчилари рақами бир файлда.
+// ЕЧИМ: `v2` клипи `v1` клип объектидан ясалади ([clipToFeedJsonV2]):
+//   • `ownerPhone` ЙЎҚ; ўрнига `ownerUid` — эганинг Firebase Auth uid'и (тасодифий, телефон эмас; мавжуд id,
+//     янги махфий калит керак эмас). Илова «ўз клипи»ни `currentUser.uid` билан солиштиради; қўнғироқ, канал,
+//     маҳсулот учун телефонни БОСИЛГАНДА `tv_clips/{id}` ҳужжатидан олади (мавжуд йўл: rules `allow read: if true`).
+//   • URL: йўл/сўровида телефонга ўхшаган бўлак ([isPhonePathMediaUrl]) ёки эга рақами ([textHasOwnerPhone]) бор
+//     URL ёзилмайди. Хом `videoUrl` HLS/вариант бор бўлса керак эмас (илова тартиби: HLS → вариант → хом).
+//     Эски клипларнинг `posterUrl`/`ownerPhotoUrl` и кўчирилгунча тушади (`tools/migrate_tv_media_phone_free.js`).
+//   • Ижро манбаи қолмаган ТАЙЁР клип (HLS, вариант, телефонсиз хом файл — ҳеч бири йўқ) `v2`га тушмайди.
+//   • `ownerName`/визитка исмида телефон бўлса — ёзилмайди.
+// `title` — эга ўзи ёзган матн, тегилмайди (эга қарори керак — ҳисобот, PROPOSED).
+// ─────────────────────────────────────────────────────────────────────
+
+/** Йўл/сўров бўлаги телефонга ўхшайди: 9–15 рақам (бошида `+` бўлиши мумкин). */
+const PHONE_SEGMENT_RE = /^\+?\d{9,15}$/;
+
+/** Firebase Auth uid (тасодифий): ҳарф/рақам/`_`/`-`, 128 гача. */
+const OWNER_UID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+
+/**
+ * URL'нинг (декодланган) йўл/сўров бўлакларидан бирортаси телефонга ўхшайдими. Firebase Storage URL'и
+ * `…/o/tv_clips%2F998901234567%2Fx.mp4?…` декоддан кейин `…/o/tv_clips/998901234567/x.mp4?…`.
+ * Декодлаб бўлмаса — ҳа (хавфсиз томон).
+ * @param {*} url
+ * @return {boolean}
+ */
+function isPhonePathMediaUrl(url) {
+  let s;
+  try {
+    s = decodeURIComponent(String(url == null ? '' : url));
+  } catch (_) {
+    return true;
+  }
+  return s.split(/[/?&=#]/).some((seg) => PHONE_SEGMENT_RE.test(seg));
+}
+
+/**
+ * @param {*} ownerPhone
+ * @return {string} эга рақамининг охирги 9 рақами (миллий қисм); 9 тадан кам бўлса ''.
+ */
+function ownerNationalDigits(ownerPhone) {
+  const d = String(ownerPhone == null ? '' : ownerPhone).replace(/\D/g, '');
+  return d.length >= 9 ? d.slice(-9) : '';
+}
+
+/**
+ * Матндаги (URL бўлса — декоддан кейин ҳам) 9+ рақамли кетма-кетликлардан бирортаси эга рақамини ўз ичига оладими.
+ * @param {*} text
+ * @param {*} ownerPhone
+ * @return {boolean}
+ */
+function textHasOwnerPhone(text, ownerPhone) {
+  const n = ownerNationalDigits(ownerPhone);
+  if (!n) return false;
+  const raw = String(text == null ? '' : text);
+  let dec = raw;
+  try {
+    dec = decodeURIComponent(raw);
+  } catch (_) {
+    // хом матн текширилади
+  }
+  return [raw, dec].some((s) => (s.match(/\d{9,}/g) || []).some((run) => run.includes(n)));
+}
+
+/**
+ * JSON қийматидаги барча сатр/сонларни кезиб, [phones] дан бирортасининг рақами учраган жойлар (`clips.0.posterUrl`
+ * каби йўллар). Бўш рўйхат — тоза. Тестлар учун (лентанинг ўзи [clipToFeedJsonV2] билан тузилади).
+ * @param {*} value
+ * @param {Iterable<string>} phones
+ * @return {string[]}
+ */
+function feedJsonPhoneLeaks(value, phones) {
+  const list = [...(phones || [])].filter((p) => ownerNationalDigits(p));
+  const out = [];
+  const walk = (v, path) => {
+    if (v === null || v === undefined) return;
+    if (typeof v === 'string' || typeof v === 'number') {
+      if (list.some((p) => textHasOwnerPhone(String(v), p))) out.push(path || '$');
+      return;
+    }
+    if (Array.isArray(v)) {
+      v.forEach((x, i) => walk(x, path ? `${path}.${i}` : String(i)));
+      return;
+    }
+    if (typeof v === 'object') {
+      for (const [k, x] of Object.entries(v)) {
+        if (list.some((p) => textHasOwnerPhone(k, p))) out.push(path ? `${path}.${k}` : k);
+        walk(x, path ? `${path}.${k}` : k);
+      }
+    }
+  };
+  walk(value, '');
+  return out;
+}
+
+/**
+ * `v1` лента клипидан (визиткаси қўйилган, [withFeedOwner]) телефонсиз `v2` клипи. `null` — `v2`га тушмайди
+ * (ижро манбаи телефонли URL'дан бошқа йўқ ТАЙЁР клип).
+ * @param {object} clip `v1` клип объекти.
+ * @param {string} [ownerUid] эганинг Firebase Auth uid'и (топилмаса — ёзилмайди).
+ * @return {object|null}
+ */
+function clipToFeedJsonV2(clip, ownerUid) {
+  const c = clip || {};
+  const phone = c.ownerPhone;
+  const bad = (u) => typeof u !== 'string' || u.trim() === '' ||
+    isPhonePathMediaUrl(u) || textHasOwnerPhone(u, phone);
+  const out = {};
+  for (const [k, v] of Object.entries(c)) {
+    if (k !== 'ownerPhone') out[k] = v;
+  }
+  const uid = typeof ownerUid === 'string' ? ownerUid.trim() : '';
+  if (OWNER_UID_RE.test(uid) && !PHONE_SEGMENT_RE.test(uid) && !textHasOwnerPhone(uid, phone)) {
+    out.ownerUid = uid;
+  }
+  const variants = {};
+  const raw = c.videoVariants && typeof c.videoVariants === 'object' ? c.videoVariants : {};
+  for (const [q, u] of Object.entries(raw)) {
+    if (!bad(u)) variants[q] = u;
+  }
+  if (Object.keys(variants).length > 0) out.videoVariants = variants;
+  else delete out.videoVariants;
+  if ('hlsUrl' in out && bad(out.hlsUrl)) delete out.hlsUrl;
+  const hasStream = !!out.hlsUrl || Object.keys(variants).length > 0;
+  if ('videoUrl' in out && (hasStream || bad(out.videoUrl))) delete out.videoUrl;
+  for (const k of ['posterUrl', 'ownerPhotoUrl']) {
+    if (k in out && bad(out[k])) delete out[k];
+  }
+  if ('ownerName' in out) {
+    const n = feedOwnerName(out.ownerName);
+    if (n === '' || textHasOwnerPhone(n, phone)) delete out.ownerName;
+  }
+  for (const k of ['ownerPublicName', 'ownerShopName']) {
+    if (k in out && textHasOwnerPhone(out[k], phone)) out[k] = '';
+  }
+  const pending = ['processing', 'uploading'].includes(String(out.processingStatus || ''));
+  if (!hasStream && !out.videoUrl && !pending) return null;
+  return out;
+}
+
 /**
  * Клипларни саҳифаларга бўлади.
  * @param {Array} clips тартибланган клиплар (JSON шаклида).
- * @param {object} meta `{districtId, tab, builtAtMs}`.
+ * @param {object} meta `{districtId, tab, builtAtMs, version?}` (`version` берилмаса — `v1`).
  * @param {number} perPage саҳифа ҳажми.
  * @return {Array<object>} ҳар бири ёзиладиган саҳифа объекти.
  */
@@ -289,7 +447,7 @@ function buildFeedPages(clips, meta, perPage = FEED_PAGE_SIZE) {
   const out = [];
   for (let i = 0; i < pages; i++) {
     out.push({
-      v: FEED_VERSION,
+      v: meta.version || FEED_VERSION,
       districtId: meta.districtId,
       tab: meta.tab,
       page: i + 1,
@@ -369,8 +527,12 @@ function feedFullRebuildMs(clips) {
   return Math.min(ms, FEED_FULL_REBUILD_MAX_MS);
 }
 
-/** `server_config/tv_feed_meta` схемаси версияси (бошқача бўлса — тўлиқ қуриш). */
-const FEED_META_VERSION = 1;
+/**
+ * `server_config/tv_feed_meta` схемаси версияси (бошқача бўлса — тўлиқ қуриш).
+ * 2 (эга 2026-12-15): `pages`да `v2` калитлари ҳам — deploy'дан кейинги биринчи юриш тўлиқ қуради ва `v2`ни
+ * дарҳол ёзади (акс ҳолда ўзгариш бўлмаса соатлик тўлиқ қуришгача кутарди).
+ */
+const FEED_META_VERSION = 2;
 
 /** R2'га параллел ёзишлар сони. */
 const FEED_PUT_CONCURRENCY = 6;
@@ -552,12 +714,13 @@ function planFeedWrites(next, prev, opts) {
   // (аввалги хулқ: бу ҳолатда R2'га тегилмасди).
   const remove = [];
   if (next.size > 0) {
-    const prefix = `feed/${FEED_VERSION}/`;
+    // Фақат builder версиялари префикси ичида (`v1`, `v2` — эга 2026-12-15); бошқа калитларга тегилмайди.
+    const prefixes = FEED_VERSIONS.map((v) => `feed/${v}/`);
     const seen = new Set();
     for (const key of [...Object.keys(p), ...(o.existingKeys || [])]) {
       if (seen.has(key)) continue;
       seen.add(key);
-      if (key.startsWith(prefix) && !next.has(key)) remove.push(key);
+      if (prefixes.some((x) => key.startsWith(x)) && !next.has(key)) remove.push(key);
     }
   }
   return {write, unchanged, remove};
@@ -565,6 +728,12 @@ function planFeedWrites(next, prev, opts) {
 
 module.exports = {
   FEED_VERSION,
+  FEED_VERSION_V2,
+  FEED_VERSIONS,
+  isPhonePathMediaUrl,
+  textHasOwnerPhone,
+  feedJsonPhoneLeaks,
+  clipToFeedJsonV2,
   FEED_PAGE_SIZE,
   FEED_MAX_CLIPS,
   FEED_TABS,

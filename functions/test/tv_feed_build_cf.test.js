@@ -112,6 +112,23 @@ const clip = (extra) => ({
 const deps = {db: realDb, admin};
 const quietLog = () => {};
 
+/**
+ * Сохта Auth (эга 2026-12-15, телефонсиз v2): `getUsers([{phoneNumber}])` — [uids] картасидан; чақирувлар
+ * ёзилади; `fail` — хато беради (Auth ишламаса ҳам лента қурилади, `ownerUid`сиз).
+ */
+const fakeAuth = {
+  uids: new Map(), calls: 0, fail: false,
+  async getUsers(ids) {
+    this.calls++;
+    if (this.fail) throw new Error('auth boom');
+    return {users: ids.map(({phoneNumber}) => ({phoneNumber, uid: this.uids.get(phoneNumber.slice(1))}))
+        .filter((u) => u.uid), notFound: []};
+  },
+};
+
+/** Шу версия калитлари (тартибланган). */
+const keysOf = (list, v) => list.filter((k) => k.startsWith(`feed/${v}/`)).sort();
+
 /** Триггер нима қилса шуни қилади: ёзиш + белги (олдин/кейин маълумот билан). */
 async function writeClip(id, patch, {del = false} = {}) {
   const ref = clips.doc(id);
@@ -126,7 +143,7 @@ async function writeClip(id, patch, {del = false} = {}) {
 
 async function run(r2, nowMs, extra = {}, spyOpts = {}) {
   const db = spyDb(spyOpts);
-  const res = await build.runTvFeedBuild({db, admin, out: r2, nowMs, log: quietLog, ...extra});
+  const res = await build.runTvFeedBuild({db, admin, auth: fakeAuth, out: r2, nowMs, log: quietLog, ...extra});
   return {res, calls: db.calls, gets: db.gets};
 }
 
@@ -154,8 +171,8 @@ async function main() {
   await check('B1 birinchi yurish (meta yo‘q) — to‘liq: barcha sahifalar yoziladi, R2 bir marta ro‘yxatlanadi, meta yoziladi', async () => {
     const {res} = await run(r2, T0);
     assert.deepStrictEqual([res.result, res.reason], ['rebuilt_full', 'no_meta']);
-    // 2 туман × 3 таб = 6 ҳовуз, ҳар бири 1 саҳифа.
-    assert.deepStrictEqual([res.districts, res.pools, res.pages, res.pagesWritten, r2.ops.list], [2, 6, 6, 6, 1]);
+    // 2 туман × 3 таб = 6 ҳовуз, ҳар бири 1 саҳифа — v1 ва v2 (эга 2026-12-15) = 12; R2 бир марта рўйхатланади.
+    assert.deepStrictEqual([res.districts, res.pools, res.pages, res.pagesWritten, r2.ops.list], [2, 6, 12, 12, 1]);
     const m = await meta();
     assert.strictEqual(m.v, tvFeed.FEED_META_VERSION);
     // Эга 2026-12-15: белги ҳужжати йўқ эди — builder ўзи яратди (seq 0) ва метага ёзди.
@@ -192,7 +209,7 @@ async function main() {
     r2.reset();
     const {res} = await run(r2, T0 + 10 * 60000);
     assert.deepStrictEqual([res.result, res.reason], ['rebuilt', 'clips_changed']);
-    assert.deepStrictEqual(r2.ops.put, ['feed/v1/g/all/p1.json'], 'g1 фақат g/all да');
+    assert.deepStrictEqual(r2.ops.put.sort(), ['feed/v1/g/all/p1.json', 'feed/v2/g/all/p1.json'], 'g1 фақат g/all да');
     assert.strictEqual(r2.store.get('feed/v1/g/all/p1.json').clips.find((c) => c.id === 'g1').title, 'yangi');
     assert.strictEqual((await meta()).lastFullAtMs, T0, 'тўлиқ қуриш вақти ўзгармайди');
   });
@@ -221,7 +238,7 @@ async function main() {
     const at = m0.lastBuildAtMs + tvFeed.FEED_STATS_MIN_MS;
     const {res} = await run(r2, at, opts);
     assert.deepStrictEqual([res.result, res.reason], ['rebuilt', 'stats_changed']);
-    assert.deepStrictEqual(r2.ops.put, ['feed/v1/g/all/p1.json']);
+    assert.deepStrictEqual(r2.ops.put.sort(), ['feed/v1/g/all/p1.json', 'feed/v2/g/all/p1.json']);
     const g1 = r2.store.get('feed/v1/g/all/p1.json').clips.find((c) => c.id === 'g1');
     assert.deepStrictEqual([g1.viewCount, g1.statsMerged], [8, true]);
     r2.reset();
@@ -248,7 +265,7 @@ async function main() {
     assert.ok(m0.lastBuildAtMs - m0.lastFullAtMs >= tvFeed.FEED_FULL_REBUILD_MS);
     const now = m0.lastBuildAtMs + 1000;
     const {res} = await run(r2, now);
-    assert.deepStrictEqual([res.result, res.reason, res.pagesWritten, r2.ops.list], ['rebuilt_full', 'safety_interval', 6, 1]);
+    assert.deepStrictEqual([res.result, res.reason, res.pagesWritten, r2.ops.list], ['rebuilt_full', 'safety_interval', 12, 1]);
     assert.ok([...r2.store.values()].every((p) => p.builtAtMs === now));
     assert.strictEqual((await meta()).lastFullAtMs, now);
   });
@@ -276,10 +293,11 @@ async function main() {
     assert.strictEqual(await writeClip('k1', {status: 'blocked'}), 'marked');
     r2.reset();
     const {res} = await run(r2, m0.lastBuildAtMs + 60000);
-    assert.deepStrictEqual([res.result, res.pagesRemoved, res.districts], ['rebuilt', 3, 1]);
-    assert.deepStrictEqual(r2.ops.del.sort(), ['feed/v1/k/all/p1.json', 'feed/v1/k/market/p1.json', 'feed/v1/k/news/p1.json']);
+    assert.deepStrictEqual([res.result, res.pagesRemoved, res.districts], ['rebuilt', 6, 1]);
+    assert.deepStrictEqual(r2.ops.del.sort(), ['feed/v1/k/all/p1.json', 'feed/v1/k/market/p1.json', 'feed/v1/k/news/p1.json',
+      'feed/v2/k/all/p1.json', 'feed/v2/k/market/p1.json', 'feed/v2/k/news/p1.json']);
     assert.strictEqual(r2.ops.put.length, 0);
-    assert.ok([...r2.store.keys()].every((k) => k.startsWith('feed/v1/g/')));
+    assert.ok([...r2.store.keys()].every((k) => k.startsWith('feed/v1/g/') || k.startsWith('feed/v2/g/')));
   });
 
   await check('B11 belgi idempotent emas, lekin zararsiz: ikki marta oshirish — bitta qayta qurish, keyin skip', async () => {
@@ -345,7 +363,8 @@ async function main() {
         [['g2', undefined], ['b1', 'Bek Savdo']]);
     assert.strictEqual(r2.store.get('feed/v1/g/all/p1.json').clips.find((c) => c.id === 'b1').ownerShopName,
         'Bek Savdo');
-    const allowed = new Set([...tvFeed.FEED_FIELDS, ...tvFeed.FEED_OWNER_FIELDS, 'id', 'createdAtMs', 'activatedAtMs']);
+    const allowed = new Set([...tvFeed.FEED_FIELDS, ...tvFeed.FEED_OWNER_FIELDS, 'id', 'createdAtMs', 'activatedAtMs',
+      'ownerUid']); // ownerUid — фақат v2 (эга 2026-12-15)
     for (const c of allFeedClips(r2)) {
       const extra = Object.keys(c).filter((k) => !allowed.has(k));
       assert.deepStrictEqual(extra, [], `${c.id}: рухсатсиз калит`);
@@ -402,6 +421,85 @@ async function main() {
     const text = JSON.stringify([...r2.store.values()].map((p) => p.clips.map((c) =>
       [c.ownerPublicName, c.ownerShopName])));
     assert.ok(!/200-00-01|912000001/.test(text), 'визитка майдонларида телефон йўқ');
+  });
+
+  // ── Телефонсиз лента v2 (эга 2026-12-15 «ҳа, қил») ──
+  const fb = (p) => 'https://firebasestorage.googleapis.com/v0/b/master-taxi-gurlan.firebasestorage.app/o/' +
+    `${encodeURIComponent(p)}?alt=media&token=1b2c3d4e-0000-4a4a-8b8b-123456789012`;
+  const R2 = 'https://video.ava-uz.com/processed/v2aClipIdAbCdEfGhIj/mvp0ot0g';
+  const ALL_OWNERS = [OWNER_A, OWNER_B, OWNER_C];
+  const v2Pages = () => [...r2.store.entries()].filter(([k]) => k.startsWith('feed/v2/'));
+
+  await check('B17 v2: har hovuz v1 VA v2; v2’da egasining raqami HECH QAYERDA yo‘q (URL ichida ham), ownerUid bor; v1 o‘zgarmagan', async () => {
+    fakeAuth.uids = new Map([[OWNER_A, 'uidA000000000000000000000001'], [OWNER_B, 'uidB000000000000000000000002']]);
+    fakeAuth.calls = 0;
+    await profiles.doc(OWNER_A).set({name: 'Ali Valiyev', photoUrl: fb(`tv_profile/${OWNER_A}/avatar_1_ab.jpg`)});
+    await writeClip('v2a', clip({ownerPhone: OWNER_A, districtId: 'g', category: 'product',
+      createdAt: ts(T0 - 80 * H),
+      videoUrl: fb(`tv_clips/${OWNER_A}/1734264000000_abcd1234.mp4`),
+      posterUrl: fb(`tv_clips/${OWNER_A}/poster_1734264000000_abcd1234.jpg`),
+      hlsUrl: `${R2}/master.m3u8`, videoVariants: {'720p': `${R2}/720p.mp4`, '360p': `${R2}/360p.mp4`}}));
+    // Эски клип: HLS/вариант йўқ, хом файл телефонли — v1'да бор, v2'да ЙЎҚ (ижро манбаи йўқ).
+    await writeClip('v2old', clip({ownerPhone: OWNER_B, districtId: 'g', category: 'product',
+      createdAt: ts(T0 - 90 * H), videoUrl: fb(`tv_clips/${OWNER_B}/1700000000000_old.mp4`)}));
+    const m0 = await meta();
+    r2.reset();
+    const {res} = await run(r2, m0.lastBuildAtMs + 60000);
+    assert.deepStrictEqual([res.result, res.ownerUids, res.ownerUidFailed, res.v2Dropped], ['rebuilt', 2, 0, 1]);
+    assert.strictEqual(fakeAuth.calls, 1, 'Auth — битта getUsers (≤100 эга)');
+    const v1all = r2.store.get('feed/v1/g/all/p1.json');
+    const v2all = r2.store.get('feed/v2/g/all/p1.json');
+    assert.strictEqual(v2all.v, 'v2');
+    const a1 = v1all.clips.find((c) => c.id === 'v2a');
+    const a2 = v2all.clips.find((c) => c.id === 'v2a');
+    assert.ok(a1.ownerPhone === OWNER_A && a1.videoUrl && a1.posterUrl, 'v1 — эски иловалар учун ўзгаришсиз');
+    assert.ok(v1all.clips.some((c) => c.id === 'v2old') && !v2all.clips.some((c) => c.id === 'v2old'));
+    assert.deepStrictEqual([a2.ownerUid, 'ownerPhone' in a2, 'videoUrl' in a2, 'posterUrl' in a2, 'ownerPhotoUrl' in a2,
+      a2.hlsUrl, a2.ownerPublicName], ['uidA000000000000000000000001', false, false, false, false, `${R2}/master.m3u8`,
+      'Ali Valiyev']);
+    assert.ok(v2all.clips.filter((c) => c.ownerUid === undefined).every((c) => c.id === 'c1'),
+      'uid топилмаган эга (C) — ownerUid йўқ');
+    for (const [k, page] of v2Pages()) {
+      assert.deepStrictEqual(tvFeed.feedJsonPhoneLeaks(page, ALL_OWNERS), [], `${k}: телефон бор`);
+      const runs = JSON.stringify(page).match(/\d{9,}/g) || [];
+      assert.ok(!runs.some((r) => ALL_OWNERS.some((p) => r.includes(p.slice(-9)))), `${k}: 9+ рақам эга рақами`);
+    }
+    assert.ok(tvFeed.feedJsonPhoneLeaks(v1all, ALL_OWNERS).length > 0, 'текширувчи v1 даги рақамни топади');
+    const m = await meta();
+    assert.ok(Object.keys(m.pages).some((k) => k.startsWith('feed/v2/')), 'метада v2 калитлари');
+    assert.deepStrictEqual(keysOf(Object.keys(m.pages), 'v2').map((k) => k.replace('/v2/', '/v1/')),
+        keysOf(Object.keys(m.pages), 'v1'), 'v1 ва v2 бир хил ҳовузлар/саҳифалар');
+  });
+
+  await check('B18 v2: Auth xatosi — lenta baribir yoziladi (v2 ownerUid’siz, telefonsiz), keyingi yurishda tiklanadi', async () => {
+    fakeAuth.fail = true;
+    await writeClip('v2a', {title: 'auth-down'});
+    const m0 = await meta();
+    r2.reset();
+    const a = await run(r2, m0.lastBuildAtMs + 60000);
+    assert.deepStrictEqual([a.res.result, a.res.putFailed, a.res.ownerUids, a.res.ownerUidFailed > 0],
+        ['rebuilt', 0, 0, true]);
+    const a2 = r2.store.get('feed/v2/g/all/p1.json').clips.find((c) => c.id === 'v2a');
+    assert.ok(a2.title === 'auth-down' && !('ownerUid' in a2) && !('ownerPhone' in a2));
+    for (const [k, page] of v2Pages()) assert.deepStrictEqual(tvFeed.feedJsonPhoneLeaks(page, ALL_OWNERS), [], k);
+    fakeAuth.fail = false;
+    await writeClip('v2a', {title: 'auth-up'});
+    r2.reset();
+    const b = await run(r2, m0.lastBuildAtMs + 120000);
+    assert.strictEqual(b.res.ownerUidFailed, 0);
+    assert.strictEqual(r2.store.get('feed/v2/g/all/p1.json').clips.find((c) => c.id === 'v2a').ownerUid,
+        'uidA000000000000000000000001');
+  });
+
+  await check('B19 meta v1 (eski deploy) — birinchi yurish TO‘LIQ: v2 darhol yoziladi (soatlik kutmasdan)', async () => {
+    const m0 = await meta();
+    await realDb.doc('server_config/tv_feed_meta').set({...m0, v: 1, pages: Object.fromEntries(
+        Object.entries(m0.pages).filter(([k]) => k.startsWith('feed/v1/')))});
+    for (const k of [...r2.store.keys()]) if (k.startsWith('feed/v2/')) r2.store.delete(k);
+    r2.reset();
+    const {res} = await run(r2, m0.lastBuildAtMs + 60000);
+    assert.deepStrictEqual([res.result, res.reason], ['rebuilt_full', 'no_meta']);
+    assert.ok(v2Pages().length > 0 && v2Pages().length === [...r2.store.keys()].filter((k) => k.startsWith('feed/v1/')).length);
   });
 
   const failed = results.filter((r) => !r).length;

@@ -142,6 +142,24 @@ async function main() {
     }
   });
 
+  await check('K2b telefonsiz uid papkalari (ega 2026-12-15): tv_clips_u/<uid>/, tv_profile_u/<uid>/ so\'raladi; Auth yozuvi yo\'q — so\'ralmaydi', async () => {
+    const UID = 'Xq7PzR2mK9bT4wLs8VnD3cYh1J0a';
+    assert.ok(!storage.some((p) => p.startsWith('tv_clips_u/') || p.startsWith('tv_profile_u/')),
+      `Auth yozuvi yo'q — uid papka so'ralmasin: ${storage.join(',')}`);
+    const prefixes = [];
+    const withUid = createAccountDeletion({
+      db, admin, now: () => T, log: () => {},
+      auth: { getUserByPhoneNumber: async (e164) => ({ uid: e164 === `+${U}` ? UID : 'boshqa' }), deleteUser: async () => {} },
+      hiders: [createHider({ db, admin })],
+      deleteStoragePrefix: async (p) => { prefixes.push(p); },
+      deleteStoragePath: async () => {},
+    });
+    const identity = await core.resolveIdentity(db, U);
+    await step(withUid, 'delete_public_content').run({ identity, uid: U });
+    assert.ok(prefixes.includes(`tv_clips_u/${UID}/`) && prefixes.includes(`tv_profile_u/${UID}/`), prefixes.join(','));
+    assert.ok(!prefixes.some((p) => p.includes('boshqa')));
+  });
+
   await check('K3 EV stansiya: qoladi, egalik olinadi, yashirilgan bo\'lsa qayta faol; begonaniki tegilmaydi', async () => {
     const e1 = await data('ev_charging_stations/e1');
     assert.strictEqual(e1.createdBy, '');

@@ -13,6 +13,9 @@
  * JSON формати ва CDN йўллари ЎЗГАРМАДИ (клиент: `tv_feed_cdn.dart`); эга 2026-12-15 —
  * клипга эга визиткаси қўшилди (қўшимча майдонлар, `v1` қолади): қайта қуришда ҳар эга
  * профили бир марта ўқилади ([readFeedOwnerCards]), skip юришида — йўқ.
+ * Эга 2026-12-15 («лентада телефон бўлмасин»): ҳар ҳовуз ИККИ версияда ёзилади — `feed/v1/…` (эски
+ * иловалар, ўзгаришсиз) ва телефонсиз `feed/v2/…` (`tv_feed.clipToFeedJsonV2`, эга uid'и —
+ * [readFeedOwnerUids], Auth Admin, Firestore read эмас). Мета `pages`да иккала версия калитлари.
  *
  * Ҳужжатлар (`server_config` — firestore.rules'да match йўқ = клиентга ёпиқ):
  *   server_config/tv_feed_dirty — {seq, at}: клип ўзгарганда
@@ -150,11 +153,46 @@ async function readFeedOwnerCards(db, ownerIds, log) {
   };
 }
 
+/** Firebase Auth `getUsers` бир чақирувда шунча идентификатор қабул қилади. */
+const OWNER_UID_CHUNK = 100;
+
+/**
+ * Эгалар телефони → Firebase Auth uid (телефонсиз `v2` лента учун, эга 2026-12-15). Auth Admin `getUsers`
+ * (100 тадан) — Firestore read эмас. Топилмаган эга (Auth ёзуви йўқ) — картада йўқ; бўлак хатоси — сони
+ * `failed`да (клип uid'сиз ёзилади: илова телефонни босилганда клип ҳужжатидан олади).
+ * @param {object} auth `admin.auth()` (ёки `getUsers` бор сохтаси).
+ * @param {Set<string>|string[]} ownerIds каноник рақамли эга id'лари ([tvFeed.feedOwnerIdsOf]).
+ * @param {function} log структурали лог.
+ * @return {Promise<{uids: Map<string, string>, failed: number}>}
+ */
+async function readFeedOwnerUids(auth, ownerIds, log) {
+  const uids = new Map();
+  const ids = [...(ownerIds || [])].filter((id) => /^\d{9,15}$/.test(id));
+  let failed = 0;
+  for (let i = 0; i < ids.length; i += OWNER_UID_CHUNK) {
+    const part = ids.slice(i, i + OWNER_UID_CHUNK);
+    try {
+      const res = await auth.getUsers(part.map((id) => ({phoneNumber: `+${id}`})));
+      for (const u of (res && res.users) || []) {
+        const id = String(u.phoneNumber || '').replace(/\D/g, '');
+        if (id && u.uid) uids.set(id, String(u.uid));
+      }
+    } catch (e) {
+      failed += part.length;
+      // id'лар — телефон: логга ЁЗИЛМАЙДИ (фақат сон).
+      log({action: 'buildTvFeedJson', result: 'error', errorCode: 'TV_FEED_OWNER_UID_FAILED',
+        count: part.length, message: String((e && e.message) || e).slice(0, 200)}, true);
+    }
+  }
+  return {uids, failed};
+}
+
 /**
  * Битта юриш.
  * @param {{db: object, admin: object, out: object, nowMs?: number,
- *   fullEveryMs?: number, statsMinMs?: number, log?: function}} deps
+ *   fullEveryMs?: number, statsMinMs?: number, log?: function, auth?: object}} deps
  *   `out` — `R2Output` (`putJson`, `listKeys`, `deleteKeys`); тестда сохтаси.
+ *   `auth` — `getUsers` бор объект; берилмаса `admin.auth()` (тестда сохтаси).
  * @return {Promise<object>} натижа (лог билан бир хил майдонлар).
  */
 async function runTvFeedBuild(deps) {
@@ -233,29 +271,43 @@ async function runTvFeedBuild(deps) {
       picks.push({districtId, tab, picked});
     }
   }
-  const owners = await readFeedOwnerCards(
-      db, tvFeed.feedOwnerIdsOf(picks.flatMap((p) => p.picked)), log);
+  const ownerIds = tvFeed.feedOwnerIdsOf(picks.flatMap((p) => p.picked));
+  const owners = await readFeedOwnerCards(db, ownerIds, log);
   reads += owners.profileReads + owners.shopReads;
+  // Телефонсиз `v2` (эга 2026-12-15): эга → Auth uid (Firestore read эмас).
+  const ownerUids = await readFeedOwnerUids(deps.auth || admin.auth(), ownerIds, log);
 
   const pages = new Map();
   const hashes = new Map();
   let pools = 0;
-  for (const {districtId, tab, picked} of picks) {
-    const clips = picked.map((c) => tvFeed.withFeedOwner(c, owners.cards));
-    for (const page of tvFeed.buildFeedPages(clips, {districtId, tab, builtAtMs: nowMs})) {
-      const key = tvFeed.feedPageKey(districtId, tab, page.page);
+  let v2Dropped = 0;
+  const addPages = (clips, districtId, tab, version) => {
+    for (const page of tvFeed.buildFeedPages(clips, {districtId, tab, builtAtMs: nowMs, version})) {
+      const key = tvFeed.feedPageKey(districtId, tab, page.page, version);
       pages.set(key, page);
       hashes.set(key, tvFeed.feedPageHash(page));
     }
+  };
+  for (const {districtId, tab, picked} of picks) {
+    const clips = picked.map((c) => tvFeed.withFeedOwner(c, owners.cards));
+    addPages(clips, districtId, tab, tvFeed.FEED_VERSION);
+    const v2 = [];
+    for (const c of clips) {
+      const x = tvFeed.clipToFeedJsonV2(c, ownerUids.uids.get(tvFeed.feedOwnerId(c.ownerPhone)));
+      if (x) v2.push(x);
+      else v2Dropped++;
+    }
+    addPages(v2, districtId, tab, tvFeed.FEED_VERSION_V2);
     pools++;
   }
 
-  // 4. Тўлиқ қуришда R2 префикси рўйхатланади (мета билмаган эски калитлар учун).
+  // 4. Тўлиқ қуришда R2 префикси рўйхатланади (мета билмаган эски калитлар учун) — `feed/` бир марта,
+  //    кейин фақат builder версиялари (`planFeedWrites` бошқа калитга тегмайди).
   let existingKeys = null;
   let cleanupErrors = 0;
   if (full) {
     try {
-      existingKeys = await out.listKeys(`feed/${tvFeed.FEED_VERSION}/`);
+      existingKeys = await out.listKeys('feed/');
     } catch (e) {
       cleanupErrors++;
       log({action: 'buildTvFeedJson', result: 'error', errorCode: 'TV_FEED_LIST_FAILED',
@@ -328,6 +380,10 @@ async function runTvFeedBuild(deps) {
     ownerReads: owners.profileReads,
     ownerShopReads: owners.shopReads,
     ownerReadFailed: owners.failed,
+    // Телефонсиз `v2` (эга 2026-12-15): uid топилган эгалар, Auth хатоси, манбасиз тушиб қолган клиплар.
+    ownerUids: ownerUids.uids.size,
+    ownerUidFailed: ownerUids.failed,
+    v2Dropped,
     durationMs: Date.now() - started,
   };
   log(res, putFailed > 0);
@@ -341,5 +397,6 @@ module.exports = {
   markerToken,
   markTvFeedDirty,
   readFeedOwnerCards,
+  readFeedOwnerUids,
   runTvFeedBuild,
 };

@@ -29,4 +29,56 @@ function tvClipOwnedStoragePath(url, ownerPhone) {
   return ownedStoragePath(storagePathFromUrl(url), 'tv_clips', ownerPhone);
 }
 
-module.exports = { tvClipOwnedStoragePath, storagePathFromUrl };
+// ─────────────────────────────────────────────────────────────────────
+// ТЕЛЕФОНСИЗ ЮКЛАШ ПАПКАЛАРИ (эга 2026-12-15 «ҳа, қил»: оммавий лентада телефон бўлмасин).
+// `tv_clips/<телефон>/…` URL'и рақамни ошкор қилади. Янги илова (`settings/app.tvMediaUidPaths` ёқилгач) ва
+// кўчириш (`tools/migrate_tv_media_phone_free.js`) файлни `tv_clips_u/<эганинг Firebase Auth uid'и>/<файл>`га
+// қўяди (аватар — `tv_profile_u/<uid>/`). Эгалик ўша ҳимоя билан: папка = эга телефонига тегишли Auth uid
+// (сервер Auth'дан олади, клиент ёзганига ишонмайди). storage.rules / firestore.rules жуфти — rules патчида.
+// ─────────────────────────────────────────────────────────────────────
+
+const TV_CLIP_UID_ROOT = 'tv_clips_u';
+const TV_PROFILE_UID_ROOT = 'tv_profile_u';
+/** Эга ўчирилганда тозаланадиган uid папкалари (`account_deletion_content.js`). */
+const TV_UID_MEDIA_ROOTS = Object.freeze([TV_CLIP_UID_ROOT, TV_PROFILE_UID_ROOT]);
+const AUTH_UID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+
+/**
+ * [path] `<root>/<uid>/<файл>` шаклидами ва `<uid>` айнан [uid]ми (алиассиз, қатъий тенглик). Ҳа — йўл, йўқ — `null`.
+ */
+function uidOwnedStoragePath(path, root, uid) {
+  const p = String(path == null ? '' : path).trim();
+  const u = String(uid == null ? '' : uid).trim();
+  if (!p || !root || !AUTH_UID_RE.test(u)) return null;
+  const parts = p.split('/');
+  if (parts.length !== 3 || parts[0] !== root) return null;
+  if (parts.some((s) => s === '' || s === '.' || s === '..')) return null;
+  return parts[1] === u ? p : null;
+}
+
+/**
+ * [tvClipOwnedStoragePath] + телефонсиз папка: `tv_clips_u/<uid>/<файл>` бўлса [uidForPhone] (эга телефони → Auth
+ * uid; хато/йўқ — '') фақат шу ҳолда чақирилади. Бегона uid папкаси — `null` (ўчирилмайди, transcode қилинмайди).
+ * @param {string} url клипдаги `videoUrl`/`posterUrl`.
+ * @param {string} ownerPhone клип эгаси.
+ * @param {function(string): Promise<string>} [uidForPhone]
+ * @return {Promise<string|null>}
+ */
+async function tvClipOwnedStoragePathAsync(url, ownerPhone, uidForPhone) {
+  const legacy = tvClipOwnedStoragePath(url, ownerPhone);
+  if (legacy) return legacy;
+  const p = storagePathFromUrl(url);
+  if (!p || !p.startsWith(`${TV_CLIP_UID_ROOT}/`) || typeof uidForPhone !== 'function') return null;
+  let uid = '';
+  try {
+    uid = String((await uidForPhone(ownerPhone)) || '');
+  } catch (_) {
+    uid = '';
+  }
+  return uidOwnedStoragePath(p, TV_CLIP_UID_ROOT, uid);
+}
+
+module.exports = {
+  tvClipOwnedStoragePath, storagePathFromUrl,
+  TV_CLIP_UID_ROOT, TV_PROFILE_UID_ROOT, TV_UID_MEDIA_ROOTS, uidOwnedStoragePath, tvClipOwnedStoragePathAsync,
+};

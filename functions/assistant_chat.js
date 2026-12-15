@@ -60,12 +60,14 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 const ASSISTANT_DEFAULTS = {
   enabled: true,
-  // gpt-5-mini: web search натижасини хом кўчирмайди (4.1-mini кўчиради,
-  // 4.1 — `citeturn0…` қолдиқ чиқаради) — 2026-09-21 синови.
-  model: 'gpt-5-mini',
+  // gpt-5-mini OpenAI'да 2026-12-11 да ўчирилди (404 → чат 503). Расмий
+  // ўрни gpt-6.1-terra (эга С1, 2026-12-15). settings/assistant.model устун.
+  model: 'gpt-6.1-terra',
   reasoningEffort: 'low',
-  // Сарлавҳа/хотира — арзон, reasoning'сиз.
-  utilityModel: 'gpt-4.1-mini',
+  // Сарлавҳа/хотира/кирилл — арзон, reasoning'сиз. gpt-4.1-mini 2027-01-14 да
+  // ўчади; расмий ўрни gpt-6-luna (эга С1, 2026-12-15).
+  utilityModel: 'gpt-6-luna',
+  utilityReasoningEffort: 'none',
   freeDailyLimit: 10,
   proDailyLimit: 300,
   proWebSearchDailyLimit: 10,
@@ -228,6 +230,24 @@ function parseMemoryFacts(text) {
   }
 }
 
+/**
+ * Reasoning моделлари (gpt-5…gpt-9, o1/o3…) учун `{ effort }`; бошқаларига
+ * (gpt-4.1 каби) null — улар `reasoning` майдонини рад этади. Аввал фақат
+ * /^(gpt-5|o\d)/ эди: gpt-6 номлари тушиб қолиб, effort сукут (medium)
+ * бўларди ва max_output_tokens'ни reasoning еб қўярди (2026-12-15).
+ */
+function reasoningParam(model, effort) {
+  const e = String(effort || '').trim();
+  if (!e || !/^(gpt-[5-9]|o\d)/.test(String(model || ''))) return null;
+  return { effort: e };
+}
+
+/** `body` + reasoning (модел reasoning'ли бўлса). */
+function withReasoning(body, effort) {
+  const reasoning = reasoningParam(body.model, effort);
+  return reasoning ? { ...body, reasoning } : body;
+}
+
 function attachAssistant(exportsObj, deps) {
   const { functions, db, admin, callerPhone, canonicalUid, settlementLedger } = deps;
   const { HttpsError } = functions.https;
@@ -259,6 +279,7 @@ function attachAssistant(exportsObj, deps) {
       model: String(raw.model || D.model).trim() || D.model,
       reasoningEffort: String(raw.reasoningEffort || D.reasoningEffort).trim(),
       utilityModel: String(raw.utilityModel || D.utilityModel).trim() || D.utilityModel,
+      utilityReasoningEffort: String(raw.utilityReasoningEffort || D.utilityReasoningEffort).trim(),
       freeDailyLimit: intOr(raw.freeDailyLimit, D.freeDailyLimit),
       proDailyLimit: intOr(raw.proDailyLimit, D.proDailyLimit),
       proWebSearchDailyLimit: intOr(raw.proWebSearchDailyLimit, D.proWebSearchDailyLimit),
@@ -406,11 +427,10 @@ function attachAssistant(exportsObj, deps) {
       max_output_tokens: cfg.maxOutputTokens,
       store: false,
     };
-    // Reasoning моделлар (gpt-5*, o*) — effort паст бўлса тез ва арзон;
+    // Reasoning моделлар — effort паст бўлса тез ва арзон;
     // max_output_tokens reasoning токенларини ҳам қамрайди.
-    if (/^(gpt-5|o\d)/.test(cfg.model) && cfg.reasoningEffort) {
-      body.reasoning = { effort: cfg.reasoningEffort };
-    }
+    const reasoning = reasoningParam(cfg.model, cfg.reasoningEffort);
+    if (reasoning) body.reasoning = reasoning;
     if (allowWebSearch) {
       body.tools = [{ type: 'web_search' }];
       body.tool_choice = 'auto';
@@ -423,13 +443,13 @@ function attachAssistant(exportsObj, deps) {
     // Ёзув назорати: кирилл саволга лотин жавоб — арзон модель кириллга
     // ўгиради (Markdown/код/URL/бренд ўзгармайди). Хато бўлса — асл жавоб.
     if (needsCyrillicFix(userText, parsed.text)) {
-      const fixed = await openAiResponses({
+      const fixed = await openAiResponses(withReasoning({
         model: cfg.utilityModel,
         instructions: CYRILLIC_FIX_PROMPT,
         input: parsed.text,
         max_output_tokens: Math.max(cfg.maxOutputTokens, 2000),
         store: false,
-      }, 45000, true);
+      }, cfg.utilityReasoningEffort), 45000, true);
       if (fixed && fixed.text && scriptRatio(fixed.text).cyr >= 0.5) {
         console.log('assistant: reply transliterated to Cyrillic');
         parsed.text = fixed.text;
@@ -688,13 +708,13 @@ function attachAssistant(exportsObj, deps) {
       const jobs = [];
       if (wantTitle) {
         jobs.push((async () => {
-          const out = await openAiResponses({
+          const out = await openAiResponses(withReasoning({
             model: cfg.utilityModel,
             instructions: TITLE_PROMPT,
             input: transcript,
             max_output_tokens: 40,
             store: false,
-          }, 20000, true);
+          }, cfg.utilityReasoningEffort), 20000, true);
           const title = out && out.text
             ? out.text.replace(/^["'«»\s]+|["'«»\s.]+$/g, '').replace(/\s+/g, ' ').slice(0, 60)
             : '';
@@ -716,13 +736,13 @@ function attachAssistant(exportsObj, deps) {
             .limit(cfg.maxMemoryFacts)
             .get();
           const existing = memSnap.docs.map((d) => String((d.data() || {}).text || ''));
-          const out = await openAiResponses({
+          const out = await openAiResponses(withReasoning({
             model: cfg.utilityModel,
             instructions: MEMORY_PROMPT,
             input: `МАВЖУД ХОТИРА:\n${existing.length ? existing.map((e) => `- ${e}`).join('\n') : '(бўш)'}\n\nСУҲБАТ:\n${transcript}`,
             max_output_tokens: 300,
             store: false,
-          }, 25000, true);
+          }, cfg.utilityReasoningEffort), 25000, true);
           const facts = out ? parseMemoryFacts(out.text) : [];
           if (!facts.length) return;
           const lower = new Set(existing.map((e) => e.toLowerCase()));
@@ -1026,4 +1046,5 @@ module.exports = {
   fallbackTitle,
   scriptRatio,
   needsCyrillicFix,
+  reasoningParam,
 };

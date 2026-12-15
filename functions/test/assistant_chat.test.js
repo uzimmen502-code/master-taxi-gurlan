@@ -12,7 +12,9 @@
 const assert = require('assert');
 const {
   attachAssistant, tashkentDayKey, parseMemoryFacts, fallbackTitle,
+  reasoningParam, ASSISTANT_DEFAULTS,
 } = require('../assistant_chat');
+const UTILITY_MODEL = ASSISTANT_DEFAULTS.utilityModel;
 
 // ---------------------------------------------------------------- fake db
 class FakeTs {
@@ -171,9 +173,9 @@ async function main() {
     fetchCalls.push(body);
     const output = [];
     let text;
-    if (body.model === 'gpt-4.1-mini' && body.max_output_tokens === 40) {
+    if (body.model === UTILITY_MODEL && body.max_output_tokens === 40) {
       text = '"Salom va tanishuv"';
-    } else if (body.model === 'gpt-4.1-mini') {
+    } else if (body.model === UTILITY_MODEL) {
       text = '{"facts": ["Isimi Aziz", "Urganchda yashaydi"]}';
     } else {
       if (body.tools) output.push({ type: 'web_search_call' });
@@ -208,6 +210,9 @@ async function main() {
   assert.ok(r.conversationId, 'yangi suhbat id');
   const convId = r.conversationId;
   assert.strictEqual(fetchCalls[0].tools, undefined, 'bepulda web_search yo\'q');
+  // gpt-5-mini 2026-12-11 da o'chirildi → gpt-6.1-terra; effort yuboriladi
+  assert.strictEqual(fetchCalls[0].model, 'gpt-6.1-terra', 'standart chat modeli');
+  assert.deepStrictEqual(fetchCalls[0].reasoning, { effort: 'low' }, 'gpt-6 uchun ham effort');
   const conv1 = db._store.get(`users/${UID}/assistant_conversations/${convId}`);
   assert.strictEqual(conv1.title, 'salom', 'fallback sarlavha');
   assert.ok(conv1.expiresAt.toMillis() > Date.now() + 364 * 86400000, '365 kun TTL');
@@ -238,6 +243,10 @@ async function main() {
     { params: { uid: UID, convId, msgId: 'x' } },
   );
   assert.strictEqual(fetchCalls.length, before + 2, 'title + memory chaqiruvi');
+  for (const c of fetchCalls.slice(before)) {
+    assert.strictEqual(c.model, 'gpt-6-luna', 'utilita modeli');
+    assert.deepStrictEqual(c.reasoning, { effort: 'none' }, 'utilita reasoning\'siz');
+  }
   assert.strictEqual(db._store.get(`users/${UID}/assistant_conversations/${convId}`).title, 'Salom va tanishuv');
   const mem = await db.collection('users').doc(UID).collection('assistant_memory').get();
   assert.strictEqual(mem.size, 2, 'xotira 2 ta fakt');
@@ -403,6 +412,13 @@ async function main() {
     'Quyida Python va JavaScript asosiy farqlari — qisqa jadval ko‘rinishida:\n| Xususiyat | Python | JavaScript |\n| Turlanish | dinamik, o‘qish oson | dinamik, brauzerda ishlaydi |'), true);
   assert.strictEqual(needsCyrillicFix('Python ва JavaScript фарқи?', 'Python ва JavaScript фарқлари:\n```js\nconst a = 1;\n```\n- Python динамик'), false, 'kod bloki hisobga olinmaydi');
   assert.strictEqual(needsCyrillicFix('Salom, qanday?', 'Salom! Yaxshi.'), false, 'lotin savol — tegilmaydi');
+  // reasoning: gpt-5…gpt-9 va o* — ha; gpt-4.1 — yo'q; bo'sh effort — yo'q
+  assert.deepStrictEqual(reasoningParam('gpt-6.1-terra', 'low'), { effort: 'low' });
+  assert.deepStrictEqual(reasoningParam('gpt-6-luna', 'none'), { effort: 'none' });
+  assert.deepStrictEqual(reasoningParam('gpt-5-mini', 'low'), { effort: 'low' });
+  assert.deepStrictEqual(reasoningParam('o3', 'medium'), { effort: 'medium' });
+  assert.strictEqual(reasoningParam('gpt-4.1-mini', 'low'), null, 'reasoning\'siz model');
+  assert.strictEqual(reasoningParam('gpt-6.1-terra', ''), null, 'effort yo\'q');
 
   console.log('assistant_chat.test.js: OK (15 bo\'lim)');
 }

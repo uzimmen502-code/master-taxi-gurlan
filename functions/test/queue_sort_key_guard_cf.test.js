@@ -11,7 +11,8 @@
  *  H. Эски APK ва янги илованинг ҲАҚИҚИЙ ёзувлари — ҳеч нарса тузатилмайди.
  *  T. Бузиш — тузатилади; тузатишдан кейин навбат тартиби тоза қийматдан.
  *  R. Қайта рўйхатдан ўтиш (янги ўз жадвали) — ҳисоблагичлар нолланиши қабул қилинади;
- *     эски/бегона/йўқ жадвал билан — тикланади.
+ *     эски/бегона/йўқ жадвал билан — тикланади. R5–R9 (эга 2026-12-15, «тузат»): нолланиш ФАҚАТ
+ *     янги Тошкент кунида — олдинги жадвал шу кунда яратилган бўлса тикланади.
  *  I. Идемпотентлик, параллел ёзув, цикл йўқлиги.
  */
 'use strict';
@@ -129,6 +130,14 @@ async function main() {
     const full = lib.detectSortKeyTamper({ todayTrips: 4 }, { isActive: true }, commit);
     assert.deepStrictEqual(full.decreased, ['todayTrips'], 'full set майдонни олиб ташлади');
   });
+  await check('P8 манфий ҳисоблагич (create ҳам, янги кун ҳам) → ҳар доим counters (тикланади)', async () => {
+    const r = lib.detectSortKeyTamper(null, { todayTrips: -100, todayRejects: 0 }, commit);
+    assert.deepStrictEqual(r.counters, ['todayTrips']);
+    assert.strictEqual(r.reasons.todayTrips, 'negative');
+    assert.deepStrictEqual(r.decreased, []);
+    const u = lib.detectSortKeyTamper({ todayTimeouts: 3 }, { todayTimeouts: -1 }, commit);
+    assert.deepStrictEqual([u.counters, u.decreased], [['todayTimeouts'], []]);
+  });
   await check('P7 create (before йўқ): ортга сурилган вақт → тузатилади; ҳисоблагич камаймайди', async () => {
     const r = lib.detectSortKeyTamper(null, { queueEligibleAt: at(-3600 * 1000), todayTrips: 0 }, commit);
     assert.deepStrictEqual(r.timestamps, ['queueEligibleAt']);
@@ -241,6 +250,14 @@ async function main() {
     assert.ok(ms(r.data.actualOnlineAt) >= t0 - 1000);
   });
 
+  await check('T6 create манфий ҳисоблагич (янги ўз жадвали билан ҳам) → 0 га тикланади; навбатда олдинга ўтмайди', async () => {
+    await sRef('S_NEG').set({ driverId: 'NEG1', taxiType: 'marshrut' });
+    const r = await writeAndChain('NEG1', (ref) => ref.set(activeMarshrut('NEG1', {
+      scheduleId: 'S_NEG', todayTrips: -100, todayRejects: -5, todayTimeouts: 0 })));
+    assert.strictEqual(r.rounds, 1);
+    assert.deepStrictEqual([r.data.todayTrips, r.data.todayRejects], [0, 0]);
+  });
+
   // ── R. Қайта рўйхатдан ўтиш ───────────────────────────────────────────
   await resetAll();
   await check('R1 register: ЯНГИ ўз жадвали шу batch\'да → ҳисоблагичлар 0 қабул қилинади', async () => {
@@ -289,6 +306,66 @@ async function main() {
     });
     assert.strictEqual(stale.resetAccepted, false);
     assert.deepStrictEqual(stale.counters, ['todayTrips']);
+  });
+
+  // ── R5–R9. Эга 2026-12-15 («тузат»): ноллаш ФАҚАТ ЯНГИ Тошкент кунида ─────────────────────
+  await check('R5 соф қоида counterResetAllowed: янги кун / шу кун / чегара (Тошкент 00:00) / олдинги йўқ', async () => {
+    const commitMs = Date.UTC(2026, 11, 15, 7, 0); // Тошкент 12:00, 15-дек.
+    const fresh = { driverId: D, createMs: commitMs - 1000 };
+    const allow = (prev, next = fresh) => lib.counterResetAllowed({ driverId: D, next, prev, commitMs });
+    assert.strictEqual(allow({ createMs: commitMs - 24 * 3600 * 1000 }), true, 'кеча яратилган → янги кун');
+    assert.strictEqual(allow({ createMs: Date.UTC(2026, 11, 15, 2, 0) }), false, 'бугун 07:00 → шу кун');
+    assert.strictEqual(allow({ createMs: Date.UTC(2026, 11, 14, 18, 59, 59) }), true, 'Тошкент 14-дек 23:59:59');
+    assert.strictEqual(allow({ createMs: Date.UTC(2026, 11, 14, 19, 0, 0) }), false, 'Тошкент 15-дек 00:00:00');
+    assert.strictEqual(allow(null), true, 'олдинги жадвал йўқ');
+    assert.strictEqual(allow({ createMs: null }), true, 'createTime номаълум');
+    assert.strictEqual(allow({ createMs: commitMs + 3600 * 1000 }), false, 'келажак (соат) — шу кун деб');
+    // Янги жадвал шарти ўзгармади.
+    assert.strictEqual(allow(null, null), false, 'янги жадвал йўқ');
+    assert.strictEqual(allow(null, { driverId: OTHER, createMs: commitMs }), false, 'бегона');
+    assert.strictEqual(allow(null, { driverId: D, createMs: commitMs - lib.RESET_WINDOW_MS - 1 }), false, 'эски');
+    assert.strictEqual(allow(null, { driverId: D, createMs: null }), false, 'createTime йўқ');
+  });
+  await resetAll();
+  await check('R6 эски APK шу КУНДА қайта рўйхат (олдинги жадвал бугун) — ҳисоблагичлар 0 → ТИКЛАНАДИ', async () => {
+    await sRef('S_TODAY').set({ driverId: D, taxiType: 'marshrut', createdAt: FieldValue.serverTimestamp() });
+    await qRef(D).set(activeMarshrut(D, { scheduleId: 'S_TODAY', todayTrips: 6, todayRejects: 2, todayTimeouts: 1,
+      queueEligibleAt: nowTs(-60 * 1000) }));
+    const batch = db.batch();
+    batch.update(sRef('S_TODAY'), { isActive: false });
+    batch.set(sRef('S_REREG'), { driverId: D, taxiType: 'marshrut', createdAt: FieldValue.serverTimestamp() });
+    const fut = nowTs(3600 * 1000);
+    const r = await writeAndChain(D, async (ref) => {
+      batch.set(ref, { driverId: D, taxiType: 'marshrut', scheduleId: 'S_REREG', plannedStartAt: fut,
+        queueEligibleAt: fut, todayTrips: 0, todayRejects: 0, todayTimeouts: 0, isActive: false });
+      await batch.commit();
+    });
+    assert.strictEqual(r.rounds, 1, 'битта тузатиш ёзуви');
+    assert.deepStrictEqual([r.data.todayTrips, r.data.todayRejects, r.data.todayTimeouts], [6, 2, 1]);
+    assert.strictEqual(r.data.scheduleId, 'S_REREG', 'янги жадвал сақланди');
+  });
+  await check('R7 эски APK registerDriverSchedule шу кунда (ҳисоблагичсиз full set) → тикланади', async () => {
+    await sRef('L_REREG').set({ driverId: D, taxiType: 'alone', createdAt: FieldValue.serverTimestamp() });
+    const r = await writeAndChain(D, (ref) => ref.set({ driverId: D, taxiType: 'alone', scheduleId: 'L_REREG',
+      seats: 1, seatsLeft: 1, onlineAt: FieldValue.serverTimestamp(), isActive: true }));
+    assert.deepStrictEqual([r.data.todayTrips, r.data.todayRejects, r.data.todayTimeouts], [6, 2, 1]);
+  });
+  await check('R8 янги илова шу кунда қайта рўйхат (ҳисоблагичлар КЎЧИРИЛДИ) → тузатиш йўқ', async () => {
+    await sRef('S_REREG2').set({ driverId: D, taxiType: 'marshrut', createdAt: FieldValue.serverTimestamp() });
+    const fut = nowTs(3600 * 1000);
+    const r = await writeAndChain(D, (ref) => ref.set({ driverId: D, taxiType: 'marshrut', scheduleId: 'S_REREG2',
+      plannedStartAt: fut, queueEligibleAt: fut, todayTrips: 6, todayRejects: 2, todayTimeouts: 1, isActive: false }));
+    assert.strictEqual(r.rounds, 0);
+    assert.deepStrictEqual([r.data.todayTrips, r.data.todayRejects, r.data.todayTimeouts], [6, 2, 1]);
+  });
+  await check('R9 яроқсиз scheduleId (\'/\' бор) — қўриқчи йиқилмайди: олдинги яроқсиз → йўқ каби; янги яроқсиз → тикланади', async () => {
+    await qRef(D).set(activeMarshrut(D, { scheduleId: 'a/b', todayTrips: 4, queueEligibleAt: nowTs(-60 * 1000) }));
+    await sRef('S_AFTER_BAD').set({ driverId: D, taxiType: 'marshrut' });
+    let r = await writeAndChain(D, (ref) => ref.update({ scheduleId: 'S_AFTER_BAD', todayTrips: 0 }));
+    assert.strictEqual(r.data.todayTrips, 0, 'олдинги ўқиб бўлмайди → ўтган кун каби');
+    await qRef(D).set(activeMarshrut(D, { scheduleId: 'S_AFTER_BAD', todayTrips: 4, queueEligibleAt: nowTs(-60 * 1000) }));
+    r = await writeAndChain(D, (ref) => ref.update({ scheduleId: 'x/y', todayTrips: 0 }));
+    assert.strictEqual(r.data.todayTrips, 4);
   });
 
   // ── I. Идемпотентлик / параллел / цикл ────────────────────────────────

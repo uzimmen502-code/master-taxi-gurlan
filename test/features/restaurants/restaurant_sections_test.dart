@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:ava_gurlan/features/restaurants/domain/restaurant_sections.dart';
+import 'package:ava_gurlan/features/restaurants/domain/restaurants_access.dart';
 import 'package:flutter_test/flutter_test.dart';
 import '../../support/server_checkout.dart';
 
@@ -90,25 +91,36 @@ void main() {
   group('RestaurantSectionsConfig', () {
     test('ҳужжат йўқ/бузилган — ҳамма бўлим ЎЧИҚ, сон қийматлар эга қийматлари', () {
       for (final c in [RestaurantSectionsConfig.fromMap(null), RestaurantSectionsConfig.fromMap(const {}), RestaurantSectionsConfig.fromMap({'sections': 'x'})]) {
-        expect(c.visibleFor('998901234567'), isEmpty);
+        expect(c.visibleFor(const RestaurantTesterAccess(sections: {'cheap', 'national'})), isEmpty);
+        expect(c.hasInternal, isFalse);
         expect(c.cheapRatingThreshold, 5.0);
         expect([c.newMaxRatings, c.newMaxDays, c.newPerRestaurantPerSection], [5, 30, 3]);
       }
     });
 
-    test('public — ҳамма; internal — фақат синовчи; off ва нотаниш қиймат — ҳеч ким', () {
+    // Махфийлик 2-қисм S3 (эга 2026-12-15): internal бўлим кимга очиқлигини СЕРВЕР айтади
+    // (`getRestaurantsAccess({features: true}).sections`); ҳужжатдаги `testerIds` иловада эътиборсиз.
+    test('public — ҳамма; internal — фақат сервер очган бўлим; off ва нотаниш қиймат — ҳеч ким', () {
       final c = RestaurantSectionsConfig.fromMap({
         'version': 3,
         'sections': {'cheap': 'public', 'national': 'internal', 'world': 'off', 'fast': 'PUBLIC', 'light': 5, 'unknown': 'public'},
         'testerIds': ['998901234567'],
       });
+      const tester = RestaurantTesterAccess(sections: {'cheap', 'national', 'fast', 'light'});
       expect(c.version, 3);
-      expect(c.visibleFor(null), [RestaurantSection.cheap]);
-      expect(c.visibleFor('998909999999'), [RestaurantSection.cheap]);
-      expect(c.visibleFor('998901234567'), [RestaurantSection.cheap, RestaurantSection.national], reason: 'тартиб ўзгармас, синовчига internal ҳам');
-      expect(c.isVisible(RestaurantSection.fast, '998901234567'), isFalse, reason: 'катта ҳарфли «PUBLIC» — нотўғри қиймат');
-      expect(c.isVisible(RestaurantSection.light, '998901234567'), isFalse);
-      expect(c.isVisible(RestaurantSection.national, ''), isFalse);
+      expect(c.hasInternal, isTrue);
+      expect(c.visibleFor(RestaurantTesterAccess.none), [RestaurantSection.cheap], reason: 'рўйхатда бўлса ҳам — сервер айтмади');
+      expect(c.visibleFor(const RestaurantTesterAccess(sections: {'world'})), [RestaurantSection.cheap], reason: 'off — ҳеч кимга');
+      expect(c.visibleFor(tester), [RestaurantSection.cheap, RestaurantSection.national], reason: 'тартиб ўзгармас, синовчига internal ҳам');
+      expect(c.isVisible(RestaurantSection.fast, tester), isFalse, reason: 'катта ҳарфли «PUBLIC» — нотўғри қиймат');
+      expect(c.isVisible(RestaurantSection.light, tester), isFalse);
+    });
+
+    test('RestaurantTesterAccess.fromMap — сервер жавоби; бузуқ қийматлар ташланади', () {
+      final a = RestaurantTesterAccess.fromMap({'allowed': true, 'stage': 'internal', 'bookings': true, 'sections': ['all', '', 3, 'cheap']});
+      expect([a.bookings, a.sections], [true, {'all', 'cheap'}]);
+      final b = RestaurantTesterAccess.fromMap({'allowed': false, 'stage': 'public'});
+      expect([b.bookings, b.sections], [false, <String>{}]);
     });
 
     test('сон қийматлар чегарадан ташқарида — default; чегарада — қабул', () {

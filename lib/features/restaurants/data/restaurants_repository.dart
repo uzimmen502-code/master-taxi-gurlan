@@ -8,7 +8,7 @@
 import '../../../core/service_config_holder.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
-import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/utils/idempotent_create.dart';
@@ -25,6 +25,7 @@ import '../domain/qty_tiers.dart';
 import '../domain/menu_category_choice.dart';
 import '../domain/restaurant_models.dart';
 import '../domain/restaurant_sections.dart';
+import '../domain/restaurants_access.dart';
 import '../domain/seasons.dart';
 
 class RestaurantsException implements Exception {
@@ -803,6 +804,40 @@ class RestaurantsRepository {
       final details = e.details is Map ? Map<String, dynamic>.from(e.details as Map) : null;
       final reason = (details?['code'] ?? e.message ?? e.code).toString();
       throw RestaurantsException(e.code, reason, e.message ?? e.code, details: details);
+    }
+  }
+
+  static const _testerAccessTtl = Duration(minutes: 5);
+  RestaurantTesterAccess? _testerAccess;
+  String? _testerAccessUid;
+  DateTime? _testerAccessAt;
+
+  /// Тест учун: `getRestaurantsAccess({features: true})` жавоби (callable ўрнига).
+  @visibleForTesting
+  static Future<Map<String, dynamic>> Function()? testerAccessOverride;
+
+  /// INTERNAL бронь/бўлимлар шу фойдаланувчига очиқми — СЕРВЕР айтади (махфийлик 2-қисм S3, эга 2026-12-15;
+  /// шартнома §4.4: `getRestaurantsAccess({features: true})`). Илова `settings/*.testerIds`ни ЎҚИМАЙДИ.
+  /// Чақирилади фақат бирор босқич `internal` бўлса ([needed]) ва телефон билан кирилган бўлса ([uid]); меҳмон —
+  /// [RestaurantTesterAccess.none] (фақат `public`). Сеанс кеши [_testerAccessTtl]; хато — кеш ёки ёпиқ томон.
+  Future<RestaurantTesterAccess> getTesterAccess({required String? uid, bool needed = true, bool force = false}) async {
+    if (!needed || uid == null || uid.isEmpty) return RestaurantTesterAccess.none;
+    final at = _testerAccessAt;
+    final cached = _testerAccess;
+    if (!force && cached != null && at != null && _testerAccessUid == uid && DateTime.now().difference(at) < _testerAccessTtl) {
+      return cached;
+    }
+    try {
+      final o = testerAccessOverride;
+      final r = o != null ? await o() : await _call('getRestaurantsAccess', const {'features': true});
+      final access = RestaurantTesterAccess.fromMap(r);
+      _testerAccess = access;
+      _testerAccessUid = uid;
+      _testerAccessAt = DateTime.now();
+      return access;
+    } catch (e) {
+      debugPrint('[RestaurantsRepository] RESTAURANT_TESTER_ACCESS_FAILED: $e');
+      return _testerAccessUid == uid ? (cached ?? RestaurantTesterAccess.none) : RestaurantTesterAccess.none;
     }
   }
 

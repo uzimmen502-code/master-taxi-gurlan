@@ -240,7 +240,8 @@ class SearchIndexRepository {
         .get();
     final shops = snap.docs
         .map(SearchIndexEntry.fromFirestore)
-        .where((e) => e.type == SearchIndexEntry.typeShop && e.targetOwner.isNotEmpty)
+        // Эга — uid (махфийлик 2-қисм) ёки эски ёзувда телефон.
+        .where((e) => e.type == SearchIndexEntry.typeShop && (e.targetOwnerUid.isNotEmpty || e.targetOwner.isNotEmpty))
         .toList(growable: false);
     return GlobalSearch.rank(shops, query, limit: limit);
   }

@@ -7755,5 +7755,9 @@
   "ava_exec_price_changed_title": "Narx özgardi",
   "ava_exec_price_changed_body": "Haydovçi narxni özgartirdi. Yangi narx: bir örin — {price}, jami — {total}. Şu narxda bron qilamizmi?",
   "ava_exec_price_changed_ok": "Yangi narxda bron qiliş",
-  "ava_exec_unavailable": "Bu taklif endi mavjud emas. AVA'dan yangisini sörang."
+  "ava_exec_unavailable": "Bu taklif endi mavjud emas. AVA'dan yangisini sörang.",
+  "contact_reveal_login_required": "Raqamni köriş uçun telefon raqamingiz bilan kiring",
+  "contact_reveal_limit": "Bugungi çeklov tugadi ({limit} ta raqam). Ertaga qayta urinib köring.",
+  "contact_reveal_hidden": "Egasi raqamini yaşirgan. «Yoziş» orqali boğlaning.",
+  "contact_reveal_unavailable": "Bu e'lon vaqtinça mavjud emas — raqamni körsatib bölmaydi"
 }

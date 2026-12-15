@@ -21,6 +21,7 @@ class SearchIndexEntry {
     this.priorityBoost = 0,
     this.active = true,
     this.targetOwner = '',
+    this.targetOwnerUid = '',
     this.targetBusinessId = '',
     this.updatedAt,
   });
@@ -37,7 +38,11 @@ class SearchIndexEntry {
   static const typeRestaurant = 'restaurant';
 
   /// Натижа АЙНАН қайси онлайн дўконни ва йўналишни очади (`target` — сервер ёзади).
+  /// [targetOwner] — эски `target.ownerPhone` (cutoff'гача); янги илова фақат uid'и йўқ эски ёзувда ишлатади.
   final String targetOwner;
+
+  /// `target.ownerUid` (махфийлик 2-қисм, эга 2026-12-15, шартнома §2) — дўкон эгасининг оммавий калити.
+  final String targetOwnerUid;
   final String targetBusinessId;
 
   static const typeService = 'service';
@@ -106,6 +111,7 @@ class SearchIndexEntry {
       priorityBoost: (d['priorityBoost'] as num?)?.toInt() ?? 0,
       active: d['active'] as bool? ?? true,
       targetOwner: (t['ownerPhone'] as String?)?.trim() ?? '',
+      targetOwnerUid: t['ownerUid'] is String ? (t['ownerUid'] as String).trim() : '',
       targetBusinessId: (t['businessId'] as String?)?.trim() ?? '',
       updatedAt: d['updatedAt'] is Timestamp ? (d['updatedAt'] as Timestamp).toDate() : null,
     );

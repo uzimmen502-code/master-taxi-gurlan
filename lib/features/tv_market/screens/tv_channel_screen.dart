@@ -4,7 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/utils/formatters.dart';
-import '../../../core/utils/phone_launcher.dart';
+import '../../../services/contact_reveal_service.dart';
 import '../models/tv_clip.dart';
 import '../repositories/tv_clips_repository.dart';
 import '../repositories/tv_public_profiles_repository.dart';
@@ -22,18 +22,33 @@ import '../../../core/theme/ava_tokens.dart';
 import '../../../core/utils/user_error.dart';
 
 /// Doʻkonsiz nashriyotchi kanali — roliklar grid + qoʻngʻiroq.
+///
+/// Махфийлик 2-қисм (эга 2026-12-15, шартнома §3–4): БОШҚА эганинг канали [ownerUid] бўйича — профил
+/// `tv_public_profiles_u`, клиплар `ownerUid` сўрови, обуна `tvFollow`, қўнғироқ `revealContact`. [ownerPhone] —
+/// фақат ўз канали ([isOwner]) ёки uid'и ҳали йўқ эски клипдан очилганда (ўтиш даври fallback'и: клиплар телефон
+/// бўйича, uid клиплардан аниқланади; аниқланмаса — обуна яширилади, қўнғироқ клип орқали очилади).
 class TvChannelScreen extends StatefulWidget {
   const TvChannelScreen({
     super.key,
-    required this.ownerPhone,
+    this.ownerPhone = '',
+    this.ownerUid = '',
     this.ownerDisplayName = '',
     this.districtLabel = '',
     this.districtId = '',
     this.highlightClipId = '',
     this.isOwner = false,
+    this.clipsRepository,
+    this.profilesRepository,
+    this.revealService,
   });
 
   final String ownerPhone;
+  final String ownerUid;
+
+  /// Тест учун (бўлмаса — ҳақиқий репозиторийлар / `revealContact`).
+  final TvClipsRepository? clipsRepository;
+  final TvPublicProfilesRepository? profilesRepository;
+  final ContactRevealService? revealService;
   final String ownerDisplayName;
   final String districtLabel;
 
@@ -47,9 +62,16 @@ class TvChannelScreen extends StatefulWidget {
 }
 
 class _TvChannelScreenState extends State<TvChannelScreen> {
-  final _clipsRepo = TvClipsRepository();
-  final _profilesRepo = TvPublicProfilesRepository();
-  final _storage = TvStorageService();
+  late final _clipsRepo = widget.clipsRepository ?? TvClipsRepository();
+  late final _profilesRepo = widget.profilesRepository ?? TvPublicProfilesRepository();
+  // Фақат ўз канали расмини юклашда керак — эрта яратилмайди.
+  late final _storage = TvStorageService();
+
+  /// Эга uid'и: берилган ёки (эски клипдан очилганда) юкланган клиплардан аниқланган; '' — номаълум.
+  String _uid = '';
+
+  /// uid бўйича очилганми (ўз канали эмас).
+  bool get _byUid => !widget.isOwner && widget.ownerUid.isNotEmpty;
   final _picker = ImagePicker();
   List<TvClip> _clips = const [];
   String _displayName = '';
@@ -66,6 +88,7 @@ class _TvChannelScreenState extends State<TvChannelScreen> {
   @override
   void initState() {
     super.initState();
+    _uid = widget.isOwner ? '' : widget.ownerUid.trim();
     _displayName = tvOwnerDisplayName(widget.ownerDisplayName);
     _district = widget.districtLabel.trim();
     _districtId = widget.districtId.trim();
@@ -76,11 +99,24 @@ class _TvChannelScreenState extends State<TvChannelScreen> {
     try {
       // T7 (эга 2026-12-07): профиль ҳужжати БИР марта ўқилади (аввал исм, жами кўриш, расм ва
       // обуначилар учун 3–4 марта) ва клиплар билан ПАРАЛЛЕЛ.
-      final profileF = _profilesRepo.fetchProfile(
-        widget.ownerPhone,
-        shopNameFallback: _displayName.isEmpty,
-      );
-      final list = await _clipsRepo.fetchByOwner(widget.ownerPhone);
+      final profileF = _byUid
+          ? _profilesRepo.fetchProfileByUid(widget.ownerUid, shopNameFallback: _displayName.isEmpty)
+          : _profilesRepo.fetchProfile(
+              widget.ownerPhone,
+              shopNameFallback: _displayName.isEmpty,
+            );
+      final list = _byUid
+          ? await _clipsRepo.fetchByOwnerUid(widget.ownerUid)
+          : await _clipsRepo.fetchByOwner(widget.ownerPhone);
+      // Эски клипдан (uid'сиз) очилган: uid шу эганинг клипларидан (сервер ёзган `ownerUid`) — обуна ва қўнғироқ учун.
+      if (_uid.isEmpty && !widget.isOwner) {
+        for (final c in list) {
+          if (c.ownerUid.isNotEmpty) {
+            _uid = c.ownerUid;
+            break;
+          }
+        }
+      }
       // K1: кўришлар сони — клип + `tv_clip_stats` дельтаси.
       // Эга 2026-12-08: СМ таклифи видеоси админ рухсатисиз очиқ каналда ҳам кўринмайди ([TvClip.feedHeld]).
       final active = await _clipsRepo.withStats(list.where((c) => c.isActive && !c.feedHeld).toList());
@@ -98,14 +134,19 @@ class _TvChannelScreenState extends State<TvChannelScreen> {
       }
       var viewerPhone = '';
       var isFollowing = false;
+      var followerCount = profile.followerCount;
       if (!widget.isOwner) {
         final prefs = await SharedPreferences.getInstance();
         viewerPhone = phoneDigits(prefs.getString('user_phone') ?? '');
-        if (viewerPhone.isNotEmpty) {
-          isFollowing = await _profilesRepo.isFollowing(
-            viewerId: viewerPhone,
-            targetId: widget.ownerPhone,
-          );
+        if (viewerPhone.isNotEmpty && _uid.isNotEmpty) {
+          // Обуна ҳолати — `tvFollow` (шартнома §4.2); хато — обуна йўқ деб кўрсатилади (тугма ишлайверади).
+          try {
+            final st = await _profilesRepo.follow(_uid, op: 'get');
+            isFollowing = st.following;
+            followerCount = st.followerCount;
+          } catch (e) {
+            debugPrint('[TvChannel] follow get: $e');
+          }
         }
       }
       if (!mounted) return;
@@ -113,7 +154,7 @@ class _TvChannelScreenState extends State<TvChannelScreen> {
         _clips = sorted;
         _totalViewCount = profile.totalViewCount;
         _photoUrl = profile.photoUrl;
-        _followerCount = profile.followerCount;
+        _followerCount = followerCount;
         _viewerPhone = viewerPhone;
         _isFollowing = isFollowing;
         _loading = false;
@@ -139,11 +180,13 @@ class _TvChannelScreenState extends State<TvChannelScreen> {
       _followerCount += was ? -1 : 1;
     });
     try {
-      final following = await _profilesRepo.toggleFollow(
-        viewerId: _viewerPhone,
-        targetId: widget.ownerPhone,
-      );
-      if (mounted) setState(() => _isFollowing = following);
+      final st = await _profilesRepo.follow(_uid, op: was ? 'unfollow' : 'follow');
+      if (mounted) {
+        setState(() {
+          _isFollowing = st.following;
+          _followerCount = st.followerCount;
+        });
+      }
     } catch (e) {
       debugPrint('[TvChannel] follow $e');
       if (mounted) {
@@ -151,6 +194,11 @@ class _TvChannelScreenState extends State<TvChannelScreen> {
           _isFollowing = was;
           _followerCount += was ? 1 : -1;
         });
+        if (e is TvFollowException && e.needsLogin) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(context.tr('tv_channel_follow_need_auth'))),
+          );
+        }
       }
     } finally {
       _followBusy = false;
@@ -178,13 +226,18 @@ class _TvChannelScreenState extends State<TvChannelScreen> {
     }
   }
 
+  /// Қўнғироқ — фақат `revealContact` (шартнома §4.1): uid маълум — `channel`; uid ҳали йўқ эски канал — шу
+  /// эганинг клипи орқали (`clip`). Иккаласи ҳам йўқ — тугма кўрсатилмайди ([_callTarget] `null`).
+  ({String kind, String id})? get _callTarget {
+    if (_uid.isNotEmpty) return (kind: ContactRevealKind.channel, id: _uid);
+    final clipId = widget.highlightClipId.isNotEmpty ? widget.highlightClipId : (_clips.isEmpty ? '' : _clips.first.id);
+    return clipId.isEmpty ? null : (kind: ContactRevealKind.clip, id: clipId);
+  }
+
   Future<void> _call() async {
-    final ok = await callPhone(widget.ownerPhone);
-    if (!ok && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.tr('tv_market_call_failed'))),
-      );
-    }
+    final t = _callTarget;
+    if (t == null) return;
+    await revealAndCall(context, kind: t.kind, id: t.id, service: widget.revealService);
   }
 
   Future<void> _openClip(TvClip clip) async {
@@ -279,7 +332,8 @@ class _TvChannelScreenState extends State<TvChannelScreen> {
                           onEditPhoto: widget.isOwner ? _pickPhoto : null,
                           followerCount: _followerCount,
                           isFollowing: _isFollowing,
-                          onToggleFollow: widget.isOwner ? null : _toggleFollow,
+                          // Эга uid'и номаълум (эски, backfill'сиз канал) — обуна тугмаси йўқ (`tvFollow` uid талаб қилади).
+                          onToggleFollow: widget.isOwner || _uid.isEmpty ? null : _toggleFollow,
                         ),
                       ),
                     ),
@@ -325,7 +379,7 @@ class _TvChannelScreenState extends State<TvChannelScreen> {
                   ],
                 ),
       bottomNavigationBar:
-          widget.isOwner ? null : TvChannelContactBar(onCall: _call),
+          widget.isOwner || _callTarget == null ? null : TvChannelContactBar(onCall: _call),
     );
   }
 }

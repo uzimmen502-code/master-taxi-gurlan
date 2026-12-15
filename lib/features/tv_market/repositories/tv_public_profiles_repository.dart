@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../../../core/utils/formatters.dart';
@@ -191,21 +192,8 @@ class TvPublicProfilesRepository {
     return out;
   }
 
-  Future<bool> isFollowing({
-    required String viewerId,
-    required String targetId,
-  }) async {
-    final viewer = canonicalPhoneId(viewerId);
-    final target = canonicalPhoneId(targetId);
-    if (viewer.isEmpty || target.isEmpty) return false;
-    try {
-      final snap =
-          await _col.doc(target).collection('followers').doc(viewer).get();
-      return snap.exists;
-    } catch (_) {
-      return false;
-    }
-  }
+  // Махфийлик 2-қисм (эга 2026-12-15, шартнома §4.2): обуна ҳолати ва ёқиш/ўчириш — фақат `tvFollow` ([follow]);
+  // `followers/{телефон}` ҳужжатларини илова энди ўзи ўқимайди/ёзмайди (аввалги `isFollowing`/`toggleFollow`).
 
   Future<int> fetchFollowerCount(String targetId) async {
     final id = canonicalPhoneId(targetId);
@@ -216,34 +204,6 @@ class TvPublicProfilesRepository {
     } catch (_) {
       return 0;
     }
-  }
-
-  /// Обуна ёқиш/ўчириш — `followerCount` ±1. Ўзига обуна бўлиш рад этилади.
-  Future<bool> toggleFollow({
-    required String viewerId,
-    required String targetId,
-  }) async {
-    final viewer = canonicalPhoneId(viewerId);
-    final target = canonicalPhoneId(targetId);
-    if (viewer.isEmpty || target.isEmpty || viewer == target) return false;
-    final targetRef = _col.doc(target);
-    final followerRef = targetRef.collection('followers').doc(viewer);
-    return _db.runTransaction((tx) async {
-      final followerSnap = await tx.get(followerRef);
-      final targetSnap = await tx.get(targetRef);
-      if (followerSnap.exists) {
-        tx.delete(followerRef);
-        if (targetSnap.exists) {
-          tx.update(targetRef, {'followerCount': FieldValue.increment(-1)});
-        }
-        return false;
-      }
-      tx.set(followerRef, {'createdAt': FieldValue.serverTimestamp()});
-      if (targetSnap.exists) {
-        tx.update(targetRef, {'followerCount': FieldValue.increment(1)});
-      }
-      return true;
-    });
   }
 
   /// Kanal statistikasi — `totalViewCount` (ixtiyoriy).
@@ -257,4 +217,126 @@ class TvPublicProfilesRepository {
       return 0;
     }
   }
+
+  // ── Махфийлик 2-қисм (эга 2026-12-15, шартнома `docs/privacy2_contract.md` §3–4.2) ─────────────────────────
+  // БОШҚА эганинг оммавий маълумоти — телефонсиз uid кўзгуларидан: `tv_public_profiles_u/{ownerUid}` ва
+  // `tv_shops_u/{ownerUid}` (сервер ёзади; `get` ҳаммага). Обуна — `tvFollow` callable. Ҳужжат йўқ = профил/дўкон йўқ
+  // (бўш профиль; илова йиқилмайди). Ўз профилини ёзиш ([upsert], [upsertPhoto]) — аввалгидек телефон ҳужжатига.
+
+  CollectionReference<Map<String, dynamic>> get _colU => _db.collection('tv_public_profiles_u');
+
+  /// uid визиткалари сеанс кеши (телефон кешидан алоҳида — калитлар аралашмасин).
+  static final Map<String, ({TvPublicCard card, DateTime at})> _cardsU = {};
+
+  @visibleForTesting
+  static void clearUidCardsCache() => _cardsU.clear();
+
+  /// Тест учун: uid → визитка (Firestore ўрнига).
+  @visibleForTesting
+  static Future<TvPublicCard> Function(String ownerUid)? readUidCardOverride;
+
+  /// Тест учун: `tvFollow` сўрови → жавоби (callable ўрнига).
+  @visibleForTesting
+  static Future<Map<String, dynamic>> Function(Map<String, dynamic> request)? followCallOverride;
+
+  /// [fetchCards] нинг uid варианти: кешдагилар ва [known] (сервер CDN визиткаси) ўқилмайди; ўқилмагани кешланмайди.
+  Future<Map<String, TvPublicCard>> fetchCardsByUid(
+    Iterable<String> ownerUids, {
+    DateTime? now,
+    Map<String, TvPublicCard> known = const {},
+  }) async {
+    final t = now ?? DateTime.now();
+    final ids = ownerUids.map((u) => u.trim()).where((u) => u.isNotEmpty).toSet();
+    final out = <String, TvPublicCard>{};
+    final missing = <String>[];
+    for (final id in ids) {
+      final hit = _cardsU[id];
+      final fromFeed = known[id];
+      if (hit != null && t.difference(hit.at) < cardsTtl) {
+        out[id] = hit.card;
+      } else if (fromFeed != null) {
+        out[id] = fromFeed;
+      } else {
+        missing.add(id);
+      }
+    }
+    await Future.wait(missing.map((id) async {
+      try {
+        final card = await (readUidCardOverride?.call(id) ?? _readUidCard(id));
+        _cardsU[id] = (card: card, at: t);
+        out[id] = card;
+      } catch (_) {
+        // Ўқилмади — кешланмайди.
+      }
+    }));
+    return out;
+  }
+
+  Future<TvPublicCard> _readUidCard(String uid) async {
+    final d = (await _colU.doc(uid).get()).data() ?? const <String, dynamic>{};
+    var name = tvOwnerDisplayName((d['name'] ?? '') as String);
+    if (name.isEmpty) {
+      final shop = await _db.collection('tv_shops_u').doc(uid).get();
+      name = tvOwnerDisplayName((shop.data()?['name'] ?? '') as String);
+    }
+    return TvPublicCard(name: name, photoUrl: ((d['photoUrl'] ?? '') as String).trim());
+  }
+
+  /// Канал/дўкон сарлавҳаси uid бўйича ([fetchProfile] нинг uid варианти). Ўқилмаса/йўқ — бўш профиль.
+  Future<TvPublicProfile> fetchProfileByUid(String ownerUid, {bool shopNameFallback = true}) async {
+    final uid = ownerUid.trim();
+    if (uid.isEmpty) return const TvPublicProfile();
+    try {
+      final d = (await _colU.doc(uid).get()).data() ?? const <String, dynamic>{};
+      var name = tvOwnerDisplayName((d['name'] ?? '') as String);
+      if (name.isEmpty && shopNameFallback) {
+        final shop = await _db.collection('tv_shops_u').doc(uid).get();
+        name = tvOwnerDisplayName((shop.data()?['name'] ?? '') as String);
+      }
+      return TvPublicProfile(
+        name: name,
+        photoUrl: ((d['photoUrl'] ?? '') as String).trim(),
+        totalViewCount: (d['totalViewCount'] as num?)?.toInt() ?? 0,
+        followerCount: (d['followerCount'] as num?)?.toInt() ?? 0,
+      );
+    } catch (_) {
+      return const TvPublicProfile();
+    }
+  }
+
+  /// `tvFollow({ownerUid, op})` (шартнома §4.2): `get` | `follow` | `unfollow` — идемпотент, сервер ўша эски
+  /// `followers/{телефон}` ҳужжатларини ёзади (эски APK билан бир хил ҳисоб). Хато — [TvFollowException].
+  Future<({bool following, int followerCount})> follow(String ownerUid, {required String op}) async {
+    final uid = ownerUid.trim();
+    if (uid.isEmpty) throw const TvFollowException('INVALID_REQUEST');
+    final req = <String, dynamic>{'ownerUid': uid, 'op': op};
+    Map<String, dynamic> data;
+    try {
+      final o = followCallOverride;
+      if (o != null) {
+        data = await o(req);
+      } else {
+        final res = await FirebaseFunctions.instance.httpsCallable('tvFollow').call<Object?>(req);
+        data = res.data is Map ? Map<String, dynamic>.from(res.data as Map) : const {};
+      }
+    } on FirebaseFunctionsException catch (e) {
+      final details = e.details is Map ? e.details as Map : const {};
+      final code = '${details['code'] ?? ''}'.trim();
+      throw TvFollowException(code.isNotEmpty ? code : (e.code == 'unauthenticated' ? 'UNAUTHENTICATED' : 'FOLLOW_FAILED'));
+    }
+    if (data['ok'] != true) throw const TvFollowException('FOLLOW_FAILED');
+    return (following: data['following'] == true, followerCount: (data['followerCount'] as num?)?.toInt() ?? 0);
+  }
+}
+
+/// `tvFollow` хатоси (`details.code`: `UNAUTHENTICATED`, `PHONE_LOGIN_REQUIRED`, `OWNER_NOT_FOUND`, `SELF_FOLLOW` …).
+class TvFollowException implements Exception {
+  const TvFollowException(this.code);
+  final String code;
+
+  /// Кириш керак (меҳмон/аноним) — фойдаланувчига «Обуна бўлиш учун киринг».
+  bool get needsLogin => code == 'UNAUTHENTICATED' || code == 'PHONE_LOGIN_REQUIRED';
+
+  @override
+  String toString() => 'TvFollowException($code)';
 }

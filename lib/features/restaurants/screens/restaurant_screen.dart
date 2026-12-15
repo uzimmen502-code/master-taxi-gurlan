@@ -24,6 +24,7 @@ import '../domain/bookings.dart';
 import '../domain/menu_row_metrics.dart';
 import '../domain/menu_scroll_sync.dart';
 import '../domain/restaurant_models.dart';
+import '../domain/restaurants_access.dart';
 import '../widgets/booking_sheet.dart';
 import '../widgets/dish_detail_sheet.dart';
 import '../widgets/menu_category_nav.dart';
@@ -216,17 +217,22 @@ class _RestaurantScreenState extends State<RestaurantScreen> {
     try {
       final cfg = await _repo.getBookingsConfig();
       final uid = await RestaurantsRepository.currentUid();
+      // INTERNAL — синовчи эканини сервер айтади (махфийлик 2-қисм, эга 2026-12-15; рўйхат ўқилмайди).
+      final access = cfg.isInternal ? await _repo.getTesterAccess(uid: uid) : RestaurantTesterAccess.none;
       if (!mounted) return;
       setState(() {
         _bookingCfg = cfg;
         _bookingUid = uid;
+        _bookingAccess = access;
       });
     } catch (e) {
       debugPrint('[RestaurantScreen] bookings config $e');
     }
   }
 
-  bool get _canBook => _r.acceptsBookings && !_r.bookingsDisabled && _r.bookingSeats > 0 && _bookingCfg.visibleFor(_bookingUid);
+  RestaurantTesterAccess _bookingAccess = RestaurantTesterAccess.none;
+
+  bool get _canBook => _r.acceptsBookings && !_r.bookingsDisabled && _r.bookingSeats > 0 && _bookingCfg.visibleFor(_bookingAccess);
 
   Future<void> _openBooking() async {
     final uid = _bookingUid;

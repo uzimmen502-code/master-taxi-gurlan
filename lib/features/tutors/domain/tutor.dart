@@ -4,8 +4,9 @@ import 'package:flutter/foundation.dart';
 import '../tutor_catalog.dart';
 
 /// «Ўқув марказлари ва репетиторлар» (эга 2026-11-28) — моделлар ва тоза мантиқ (тестланади).
-/// Маълумот: оммавий `tutor_cards/{phone}`, эгасининг `tutor_profiles/{phone}`, `tutor_stats/{phone}`
-/// (сервер `functions/tutors.js` ёзади; илова фақат ўқийди).
+/// Маълумот: оммавий `tutor_cards_v2/{tc_…}` (эга 2026-12-15, махфийлик S4; эски `tutor_cards/{phone}` — эски
+/// APK'лар учун), эгасининг `tutor_profiles/{phone}`, `tutor_stats/{phone}` (сервер `functions/tutors.js` ёзади;
+/// илова фақат ўқийди).
 
 int _i(Object? v) => v is num ? v.toInt() : 0;
 String _s(Object? v) => v == null ? '' : '$v';
@@ -155,13 +156,16 @@ class TutorCard {
 
   bool get isCenter => centerKind == 'center' && centerName.isNotEmpty;
 
+  /// [id] — ҳужжат ID'си. v2 карточкада (`tutor_cards_v2/{cardId}`, эга 2026-12-15) `tutorId` майдони = ноаниқ
+  /// `tc_…` ID — алоқа (`tutor_contacts_v2/{tutorId}`) ва `tutorTrack` шу билан; майдон бўлмаса — ҳужжат ID'си.
   static TutorCard? tryFromMap(String id, Map<String, dynamic> d) {
     final name = _s(d['fullName']).trim();
     if (name.isEmpty) return null;
     final tg = d['tg'] is Map ? d['tg'] as Map : const {};
     final subs = tg['subscribers'];
+    final tutorId = d['tutorId'] is String ? (d['tutorId'] as String).trim() : '';
     return TutorCard(
-      id: id,
+      id: tutorId.isNotEmpty ? tutorId : id,
       fullName: name,
       photoUrl: _s(d['photoUrl']),
       subjects: _list(d['subjects']),

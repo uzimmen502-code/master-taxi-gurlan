@@ -4,6 +4,7 @@ import '../../../core/utils/formatters.dart';
 import '../../../core/utils/idempotent_create.dart';
 import '../../markets/data/market_search.dart';
 import '../models/tv_shop.dart';
+import '../services/tv_clip_owner.dart' show tvMyAuthUid;
 
 /// [TvShopRepository.fetchOwnerPage] натижаси.
 class ShopItemsPage {
@@ -56,6 +57,52 @@ class TvShopRepository {
     final snap = await _shops.doc(id).get();
     if (!snap.exists) return null;
     return TvShop.fromFirestore(snap);
+  }
+
+  // ── Махфийлик 2-қисм (эга 2026-12-15, шартнома §3/§8): БОШҚА эганинг дўкони — uid бўйича ──────────────────
+  // `tv_shops_u/{ownerUid}` — сервер ёзадиган телефонсиз кўзгу; товарлар — `ownerUid` сўрови (индекс
+  // `ownerUid ASC, createdAt DESC` сервер деплойи билан). Ўз дўкони (ёзиш, олиб кетиш нуқтаси) — аввалгидек телефон.
+
+  /// `tv_shops_u/{ownerUid}`; йўқ — `null` (кўзгу ҳали ёзилмаган ёки дўкон йўқ).
+  Future<TvShop?> fetchShopByUid(String ownerUid) async {
+    final uid = ownerUid.trim();
+    if (uid.isEmpty) return null;
+    final snap = await _db.collection('tv_shops_u').doc(uid).get();
+    final d = snap.data();
+    if (!snap.exists || d == null) return null;
+    return TvShop.fromUidMirror(uid, d);
+  }
+
+  /// [fetchOwnerPage] нинг uid варианти.
+  Future<ShopItemsPage> fetchOwnerPageByUid(
+    String ownerUid, {
+    int limit = 100,
+    DocumentSnapshot<Map<String, dynamic>>? after,
+  }) async {
+    final uid = ownerUid.trim();
+    if (uid.isEmpty) return const ShopItemsPage(items: [], cursor: null, hasMore: false);
+    var q = _items.where('ownerUid', isEqualTo: uid).orderBy('createdAt', descending: true).limit(limit);
+    if (after != null) q = q.startAfterDocument(after);
+    final snap = await q.get();
+    return ShopItemsPage(
+      items: snap.docs.map(TvShopItem.fromFirestore).toList(growable: false),
+      cursor: snap.docs.isEmpty ? after : snap.docs.last,
+      hasMore: snap.docs.length >= limit,
+    );
+  }
+
+  /// [countActiveByOwner] нинг uid варианти (фақат тенгликлар — композит индекс керак эмас).
+  Future<int> countActiveByOwnerUid(String ownerUid, {String businessId = ''}) async {
+    Query<Map<String, dynamic>> q;
+    if (businessId.isNotEmpty) {
+      q = _items.where('businessId', isEqualTo: businessId);
+    } else {
+      final uid = ownerUid.trim();
+      if (uid.isEmpty) return 0;
+      q = _items.where('ownerUid', isEqualTo: uid);
+    }
+    final agg = await q.where('status', isEqualTo: 'active').count().get();
+    return agg.count ?? 0;
   }
 
   Future<void> ensureShop({
@@ -365,19 +412,30 @@ class TvShopRepository {
   /// [TvShopItem.id] бўш — аввалгидек `add`. Берилса (форма очилганда ясалган, [newFirestoreAutoId]) — шу ID
   /// билан `set` + таймаут; қайта уринишда ҳужжат серверда бор ва ўзиники бўлса иккинчи ёзув юборилмайди
   /// (rules: эга янгилашида `createdAt`, ҳолат ва сервер майдонлари ўзгармайди — тўлиқ `set` рад этиларди).
+  ///
+  /// Махфийлик 2-қисм (эга 2026-12-15, шартнома §2): `ownerUid` — товарда бўлмаса жорий Auth uid ёзилади (rules:
+  /// `== request.auth.uid`). Uid номаълум (Firebase сессияси йўқ) — майдон ёзилмайди, сервер trigger'и қўяди.
   Future<String> createItem(TvShopItem item) async {
+    final data = createItemData(item, authUid: tvMyAuthUid());
     if (item.id.isEmpty) {
-      final ref = await _items.add(item.toMap());
+      final ref = await _items.add(data);
       return ref.id;
     }
     final ref = _items.doc(item.id);
     final owner = canonicalPhoneId(item.ownerPhone);
     await _creator.create(
       id: item.id,
-      write: () => ref.set(item.toMap()),
+      write: () => ref.set(data),
       check: () => checkOwnDoc(ref, isMine: (d) => canonicalPhoneId('${d['ownerPhone'] ?? ''}') == owner),
     );
     return item.id;
+  }
+
+  /// [createItem] ёзадиган ҳужжат (соф — тест учун): товардаги `ownerUid`, бўлмаса [authUid]; иккаласи ҳам бўш —
+  /// майдон йўқ.
+  static Map<String, dynamic> createItemData(TvShopItem item, {required String authUid}) {
+    final uid = item.ownerUid.isNotEmpty ? item.ownerUid : authUid.trim();
+    return {...item.toMap(), if (uid.isNotEmpty) 'ownerUid': uid};
   }
 
   Future<void> addClipToItem({

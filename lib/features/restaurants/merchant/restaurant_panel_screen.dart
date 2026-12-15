@@ -8,6 +8,7 @@ import '../../../core/theme/ava_tokens.dart';
 import '../../home/widgets/ava_section.dart';
 import '../data/restaurants_repository.dart';
 import '../domain/restaurant_models.dart';
+import '../domain/restaurants_access.dart';
 import 'merchant_bookings_tab.dart';
 import 'merchant_menu_tab.dart';
 import 'merchant_orders_tab.dart';
@@ -60,7 +61,9 @@ class _RestaurantPanelScreenState extends State<RestaurantPanelScreen> {
     try {
       final cfg = await _repo.getBookingsConfig();
       final uid = await RestaurantsRepository.currentUid();
-      if (mounted) setState(() => _bookingsOn = cfg.visibleFor(uid));
+      // INTERNAL — синовчи эканини сервер айтади (махфийлик 2-қисм, эга 2026-12-15; рўйхат ўқилмайди).
+      final access = cfg.isInternal ? await _repo.getTesterAccess(uid: uid) : RestaurantTesterAccess.none;
+      if (mounted) setState(() => _bookingsOn = cfg.visibleFor(access));
     } catch (_) {
       // Созламани ўқиб бўлмади — «Бронлар» таби кўринмайди (хавфсиз томон).
     }

@@ -14,7 +14,9 @@ import '../../../services/location_service.dart';
 import '../../home/widgets/ava_section.dart';
 import '../data/restaurants_repository.dart';
 import '../domain/restaurant_models.dart';
+import '../domain/bookings.dart';
 import '../domain/restaurant_sections.dart';
+import '../domain/restaurants_access.dart';
 import '../widgets/dish_detail_sheet.dart';
 import '../widgets/restaurant_row.dart';
 import '../widgets/section_dishes_view.dart';
@@ -106,6 +108,11 @@ class _RestaurantsListScreenState extends State<RestaurantsListScreen> {
   /// «ўтиб» қоларди — икки қадамда очилиш (эга, 2026-10-19).
   static RestaurantSectionsConfig? _lastConfig;
 
+  /// Охирги сервер жавоби — INTERNAL бўлимлар/бронь шу фойдаланувчига очиқми (махфийлик 2-қисм, эга 2026-12-15:
+  /// синовчилар рўйхати ўқилмайди, `getRestaurantsAccess({features: true})`).
+  static RestaurantTesterAccess _lastAccess = RestaurantTesterAccess.none;
+  RestaurantTesterAccess _access = RestaurantTesterAccess.none;
+
   /// Созлама маълум бўлгунча асосий қисмда фақат юкланиш белгиси — нотўғри экран бир лаҳзага ҳам чизилмайди.
   bool _sectionsReady = false;
 
@@ -122,14 +129,14 @@ class _RestaurantsListScreenState extends State<RestaurantsListScreen> {
   RamadanConfig _ramadan = RamadanConfig.none;
 
   /// «Овқатлар» лентаси ёқилганми (D-REST-40): экран очилганда яқин атрофдаги ТАОМЛАР чиқади (ресторанлар рўйхати эмас).
-  bool get _dishesOn => _sections.isVisible(RestaurantSection.all, _uid);
+  bool get _dishesOn => _sections.isVisible(RestaurantSection.all, _access);
 
   /// Фойдаланувчи чипни ўзи босдими — шундан кейин лента ўзи алмаштирмайди.
   bool _pickedByUser = false;
 
   /// Чиплар: «Барчаси» (`all`) ва «Ресторанлар» тартибга алоҳида киради; «Болалар» чипи олиб ташланган (эга, 2026-10-19).
   List<RestaurantSection> get _visible => [
-        for (final s in _sections.visibleFor(_uid))
+        for (final s in _sections.visibleFor(_access))
           if (s != RestaurantSection.all && s != RestaurantSection.kids && (s != RestaurantSection.seasonal || _activeSeasons.isNotEmpty)) s,
       ];
 
@@ -200,9 +207,10 @@ class _RestaurantsListScreenState extends State<RestaurantsListScreen> {
     final last = _lastConfig;
     if (last != null) {
       _sections = last;
+      _access = _lastAccess;
       _sectionsReady = true;
       _uid = widget.currentUid;
-      if (last.isVisible(RestaurantSection.all, _uid)) _section = RestaurantSection.all;
+      if (last.isVisible(RestaurantSection.all, _lastAccess)) _section = RestaurantSection.all;
     }
     _loadGps();
     _loadSections();
@@ -224,13 +232,22 @@ class _RestaurantsListScreenState extends State<RestaurantsListScreen> {
     } catch (_) {
       cfg = _lastConfig ?? RestaurantSectionsConfig.off;
     }
-    var bookingsOn = false;
+    var bookingsCfg = BookingConfig.off;
     try {
-      bookingsOn = (await _repo.getBookingsConfig()).visibleFor(uid);
+      bookingsCfg = await _repo.getBookingsConfig();
     } catch (_) {}
+    // INTERNAL бўлим/бронь — синовчи эканини сервер айтади (махфийлик 2-қисм, эга 2026-12-15; рўйхат ўқилмайди).
+    // Ҳаммаси public/off бўлса — сервер чақирилмайди.
+    var access = RestaurantTesterAccess.none;
+    if (cfg.hasInternal || bookingsCfg.isInternal) {
+      try {
+        access = await _repo.getTesterAccess(uid: uid);
+      } catch (_) {}
+    }
+    final bookingsOn = bookingsCfg.visibleFor(access);
     var seasons = const <ActiveSeason>[];
     var ramadan = RamadanConfig.none;
-    if (cfg.isVisible(RestaurantSection.seasonal, uid)) {
+    if (cfg.isVisible(RestaurantSection.seasonal, access)) {
       try {
         seasons = (await _repo.getSeasonsConfig()).activeAt(DateTime.now());
         if (seasons.any((s) => s.key == SeasonKey.ramadan)) ramadan = await _repo.getRamadanConfig();
@@ -238,17 +255,19 @@ class _RestaurantsListScreenState extends State<RestaurantsListScreen> {
     }
     if (!mounted) return;
     _lastConfig = cfg;
+    _lastAccess = access;
     setState(() {
       _sectionsReady = true;
       _sections = cfg;
+      _access = access;
       _uid = uid;
       _bookingsOn = bookingsOn;
       _activeSeasons = seasons;
       _ramadan = ramadan;
       // Танланган бўлим созламада ёпилган бўлса (кеш янгиланди) — умумий рўйхатга қайтамиз.
-      if (_section != null && !cfg.isVisible(_section!, uid)) _setSection(null);
+      if (_section != null && !cfg.isVisible(_section!, access)) _setSection(null);
       // «Овқатлар» ёқилган бўлса экран таомлар лентаси билан очилади (фойдаланувчи ўзи алмаштирмаган бўлса).
-      if (cfg.isVisible(RestaurantSection.all, uid) && !_pickedByUser && _section == null) _setSection(RestaurantSection.all);
+      if (cfg.isVisible(RestaurantSection.all, access) && !_pickedByUser && _section == null) _setSection(RestaurantSection.all);
     });
   }
 

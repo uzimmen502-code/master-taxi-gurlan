@@ -10,6 +10,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 import 'dish_facts.dart';
 import 'restaurant_models.dart';
+import 'restaurants_access.dart';
 import 'venue_type.dart';
 
 /// Бўлимлар — тартиб мижозга кўрсатиладиган тартиб. `key` — сервердаги `SECTION` қийматлари билан бир
@@ -70,7 +71,6 @@ class RestaurantSectionsConfig {
   const RestaurantSectionsConfig({
     this.version = 0,
     this.stages = const {},
-    this.testerIds = const [],
     this.cheapRatingThreshold = defaultCheapRatingThreshold,
     this.newMaxRatings = defaultNewMaxRatings,
     this.newMaxDays = defaultNewMaxDays,
@@ -86,7 +86,6 @@ class RestaurantSectionsConfig {
 
   final int version;
   final Map<String, String> stages;
-  final List<String> testerIds;
 
   /// «Арзон»: ўртача баҳоси шу чегарадан КАМ БЎЛМАГАН таомлар юқори қаторда (эга: 5.0).
   final double cheapRatingThreshold;
@@ -101,19 +100,23 @@ class RestaurantSectionsConfig {
     return v == SectionStage.public || v == SectionStage.internal ? v! : SectionStage.off;
   }
 
-  /// Мижозга кўринадими (`uid` — 12 рақамли; `internal` фақат синовчига). Фақат UI дарвозаси —
-  /// индекс ҳужжатлари оммавий, махфий нарса йўқ.
-  bool isVisible(RestaurantSection s, String? uid) {
+  /// Мижозга кўринадими: `public` — ҳамма; `internal` — сервер шу фойдаланувчига очган бўлим
+  /// ([RestaurantTesterAccess.sections], махфийлик 2-қисм, эга 2026-12-15: синовчилар рўйхати илова томонида
+  /// ЎҚИЛМАЙДИ). Фақат UI дарвозаси — индекс ҳужжатлари оммавий, махфий нарса йўқ.
+  bool isVisible(RestaurantSection s, RestaurantTesterAccess access) {
     final st = stageOf(s);
     if (st == SectionStage.public) return true;
-    if (st == SectionStage.internal) return uid != null && uid.isNotEmpty && testerIds.contains(uid);
+    if (st == SectionStage.internal) return access.sections.contains(s.key);
     return false;
   }
 
-  List<RestaurantSection> visibleFor(String? uid) => [
+  List<RestaurantSection> visibleFor(RestaurantTesterAccess access) => [
         for (final s in RestaurantSection.values)
-          if (isVisible(s, uid)) s,
+          if (isVisible(s, access)) s,
       ];
+
+  /// Бирор бўлим `internal` — серверга «синовчиманми» сўрови керак.
+  bool get hasInternal => stages.values.contains(SectionStage.internal);
 
   factory RestaurantSectionsConfig.fromMap(Map<String, dynamic>? d) {
     if (d == null) return off;
@@ -128,7 +131,6 @@ class RestaurantSectionsConfig {
     return RestaurantSectionsConfig(
       version: intIn(d['version'], 0, 0, 1 << 30),
       stages: stages,
-      testerIds: d['testerIds'] is List ? (d['testerIds'] as List).whereType<String>().toList() : const [],
       cheapRatingThreshold: t is num && t >= 1 && t <= 5 ? t.toDouble() : defaultCheapRatingThreshold,
       newMaxRatings: intIn(d['newMaxRatings'], defaultNewMaxRatings, 1, 100),
       newMaxDays: intIn(d['newMaxDays'], defaultNewMaxDays, 1, 365),

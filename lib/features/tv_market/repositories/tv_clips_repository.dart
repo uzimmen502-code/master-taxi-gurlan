@@ -620,6 +620,21 @@ class TvClipsRepository {
     return snap.docs.map(TvClip.fromFirestore).toList();
   }
 
+  /// БОШҚА эганинг клиплари — оммавий калит `ownerUid` бўйича (махфийлик 2-қисм, эга 2026-12-15, шартнома §3/§8:
+  /// индекс `ownerUid ASC, createdAt DESC` сервер деплойи билан келади). [_playable] қўлланмайди ([fetchByOwner]
+  /// каби — чақирувчи фаолини ўзи танлайди). Эски клипда `ownerUid` ҳали йўқ бўлса — у бу рўйхатга тушмайди
+  /// (backfill'гача; cutoff'гача сервер backfill'ни қайта юргизади).
+  Future<List<TvClip>> fetchByOwnerUid(String ownerUid, {int limit = 50}) async {
+    final uid = ownerUid.trim();
+    if (uid.isEmpty) return const [];
+    final snap = await _col
+        .where('ownerUid', isEqualTo: uid)
+        .orderBy('createdAt', descending: true)
+        .limit(limit)
+        .get();
+    return snap.docs.map(TvClip.fromFirestore).toList();
+  }
+
   /// Аниқ ID'лар бўйича (завод саҳифаси: маҳсулотларга бириктирилган видеолар, эга 2026-11-29). Ҳар бири битта
   /// `get` ([max] гача — N+1 чекланган); йўқ/ўқилмаган ID ташлаб кетилади; [ownerPhone] берилса — фақат шу
   /// эганинг клиплари (бегона клип ID'си маҳсулотга ёзилган бўлса ҳам кўрсатилмайди).
@@ -1011,14 +1026,14 @@ class TvClipsRepository {
   /// (шифт уни рўйхатни қайта ўқимасдан қўшади); ёзилмаса `null`.
   Future<TvComment?> addQuickComment({
     required String clipId,
-    required String authorPhone,
+    required String authorUid,
     required String authorName,
     required String key,
   }) async {
     if (!tvCommentQuickKeys.contains(key)) return null;
     return _addComment(
       clipId: clipId,
-      authorPhone: authorPhone,
+      authorUid: authorUid,
       authorName: authorName,
       type: 'quick',
       key: key,
@@ -1029,7 +1044,7 @@ class TvClipsRepository {
   /// қайтаради; ёзилмаса `null`.
   Future<TvComment?> addTextComment({
     required String clipId,
-    required String authorPhone,
+    required String authorUid,
     required String authorName,
     required String text,
   }) async {
@@ -1037,7 +1052,7 @@ class TvClipsRepository {
     if (trimmed.isEmpty || trimmed.length > tvCommentTextMaxLen) return null;
     return _addComment(
       clipId: clipId,
-      authorPhone: authorPhone,
+      authorUid: authorUid,
       authorName: authorName,
       type: 'text',
       text: trimmed,
@@ -1046,19 +1061,20 @@ class TvClipsRepository {
 
   /// Изоҳ + `tv_clip_stats.commentCount` +1 (K1, эга 2026-12-07 — аввал клип ҳужжатига ёзиларди).
   /// `lastCommentId` — rules ҳисоблагични шу ёзувдаги ЯНГИ изоҳ ҳужжатига боғлайди.
+  /// Махфийлик 2-қисм (эга 2026-12-15, шартнома §2): муаллиф — `authorUid` (Auth uid), `authorPhone` ЁЗИЛМАЙДИ.
   Future<TvComment?> _addComment({
     required String clipId,
-    required String authorPhone,
+    required String authorUid,
     required String authorName,
     required String type,
     String key = '',
     String text = '',
   }) async {
-    if (clipId.isEmpty || authorPhone.isEmpty) return null;
+    if (clipId.isEmpty || authorUid.isEmpty) return null;
     final commentRef = _col.doc(clipId).collection('comments').doc();
     await _db.runTransaction((tx) async {
       tx.set(commentRef, {
-        'authorPhone': authorPhone,
+        'authorUid': authorUid,
         'authorName': authorName,
         'type': type,
         if (key.isNotEmpty) 'key': key,
@@ -1073,7 +1089,7 @@ class TvClipsRepository {
     });
     return TvComment(
       id: commentRef.id,
-      authorPhone: authorPhone,
+      authorUid: authorUid,
       authorName: authorName,
       type: type,
       key: key,

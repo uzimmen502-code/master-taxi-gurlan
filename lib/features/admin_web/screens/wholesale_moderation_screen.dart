@@ -1,7 +1,6 @@
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:provider/provider.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../demand_offer/data/demand_repository.dart' show kDemandCoreRegion;
@@ -9,7 +8,7 @@ import '../../wholesale/models/wholesale_product.dart';
 import '../../wholesale/models/wholesale_seller.dart';
 import '../../wholesale/repositories/wholesale_products_repository.dart';
 import '../../wholesale/repositories/wholesale_sellers_repository.dart';
-import '../services/admin_auth_service.dart';
+import '../services/admin_actor_alias.dart';
 import '../utils/admin_paged_list.dart';
 import '../widgets/admin_load_more_bar.dart';
 import '../services/admin_moderation_modes_service.dart';
@@ -96,7 +95,8 @@ class _WholesaleModerationScreenState extends State<WholesaleModerationScreen>
     super.dispose();
   }
 
-  String get _adminId => context.read<AdminAuthService>().phoneDigits ?? '';
+  /// Админ тахаллуси `adm_…` (махфийлик 2-қисм S2, эга 2026-12-15): `moderatedBy`/`approvedBy`га телефон ЭМАС.
+  Future<String> _adminId() => AdminActorAlias.current();
 
   void _showResult(String text, {bool error = false}) {
     if (!mounted) return;
@@ -159,7 +159,7 @@ class _WholesaleModerationScreenState extends State<WholesaleModerationScreen>
 
   Future<void> _approveSeller(WholesaleSeller s) async {
     try {
-      await _sellersRepo.approve(s.phone, adminId: _adminId);
+      await _sellersRepo.approve(s.phone, adminId: await _adminId());
       _showResult('Тасдиқланди: ${s.companyName}');
     } catch (e) {
       _showResult('Хатолик: $e', error: true);
@@ -170,7 +170,7 @@ class _WholesaleModerationScreenState extends State<WholesaleModerationScreen>
     final note = await _promptNote('«${s.companyName}»ни рад этиш');
     if (note == null || !mounted) return;
     try {
-      await _sellersRepo.reject(s.phone, adminId: _adminId, note: note);
+      await _sellersRepo.reject(s.phone, adminId: await _adminId(), note: note);
       _showResult('Рад этилди: ${s.companyName}');
     } catch (e) {
       _showResult('Хатолик: $e', error: true);
@@ -318,7 +318,7 @@ class _WholesaleModerationScreenState extends State<WholesaleModerationScreen>
 
   Future<void> _approveProduct(WholesaleProduct p) async {
     try {
-      await _productsRepo.approve(p.id, adminId: _adminId);
+      await _productsRepo.approve(p.id, adminId: await _adminId());
       _showResult('Фаоллаштирилди: ${p.title}');
     } catch (e) {
       _showResult('Хатолик: $e', error: true);
@@ -329,7 +329,7 @@ class _WholesaleModerationScreenState extends State<WholesaleModerationScreen>
     final note = await _promptNote('«${p.title}»ни ёпиш/рад этиш');
     if (note == null || !mounted) return;
     try {
-      await _productsRepo.reject(p.id, adminId: _adminId, note: note);
+      await _productsRepo.reject(p.id, adminId: await _adminId(), note: note);
       _showResult('Ёпилди: ${p.title}');
     } catch (e) {
       _showResult('Хатолик: $e', error: true);

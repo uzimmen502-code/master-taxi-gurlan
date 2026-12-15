@@ -42,9 +42,11 @@ void main() {
       })));
       PendingShopLink.captureFromUrl(Uri.parse('https://x.app/?shop=AbCdEfGh23'));
       await PendingShopLink.openIfAny(ctx,
-          resolve: (_) async => (ownerPhone: '998901111111', businessId: 'm1', restaurantId: ''), push: (w) => pushed = w);
+          resolve: (_) async => (ownerUid: 'Bv5NcE1rQ8tW3yUi6oPa2sDf7GhK', businessId: 'm1', restaurantId: ''), push: (w) => pushed = w);
       expect(pushed, isA<TvShopPublicScreen>());
-      expect([(pushed! as TvShopPublicScreen).ownerPhone, (pushed! as TvShopPublicScreen).businessId], ['998901111111', 'm1']);
+      // Махфийлик 2-қисм (эга 2026-12-15): ҳаволадан эга — uid; телефон ишлатилмайди.
+      expect([(pushed! as TvShopPublicScreen).ownerUid, (pushed! as TvShopPublicScreen).ownerPhone, (pushed! as TvShopPublicScreen).businessId],
+          ['Bv5NcE1rQ8tW3yUi6oPa2sDf7GhK', '', 'm1']);
 
       PendingShopLink.captureFromUrl(Uri.parse('https://x.app/?shop=ZZZZZZZZZZ'));
       pushed = null;

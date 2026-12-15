@@ -17,9 +17,18 @@ class TvShop {
     this.areaLat,
     this.areaLng,
     this.showExactLocation = false,
+    this.ownerUid = '',
+    this.publicId = '',
   });
 
+  /// Телефон калитли ҳужжатда (`tv_shops/{phone}`) — эга телефони; uid кўзгусида ([TvShop.fromUidMirror]) — ''.
   final String ownerPhone;
+
+  /// uid кўзгусидан ўқилганда — эганинг `ownerUid`'и (махфийлик 2-қисм, эга 2026-12-15); телефон ҳужжатида ''.
+  final String ownerUid;
+
+  /// Улашиш ҳаволаси ID'си (`/s/<publicId>`); кўзгуда бўлмаса ''.
+  final String publicId;
   final String name;
   final DateTime? createdAt;
 
@@ -69,6 +78,20 @@ class TvShop {
       showExactLocation: d['showExactLocation'] == true,
     );
   }
+
+  /// `tv_shops_u/{ownerUid}` — сервер ёзадиган телефонсиз кўзгу (шартнома §3): `name`, `status`, `publicId`,
+  /// `areaLat/areaLng`, `showExactLocation`, `createdAt`. Эга телефони ва олиб кетиш нуқтаси бу ерда ЙЎҚ.
+  factory TvShop.fromUidMirror(String ownerUid, Map<String, dynamic> d) => TvShop(
+        ownerPhone: '',
+        ownerUid: ownerUid,
+        publicId: d['publicId'] is String ? (d['publicId'] as String).trim() : '',
+        name: d['name'] is String ? d['name'] as String : '',
+        createdAt: d['createdAt'] is Timestamp ? (d['createdAt'] as Timestamp).toDate() : null,
+        status: d['status'] == 'blocked' ? 'blocked' : 'active',
+        areaLat: d['areaLat'] is num ? (d['areaLat'] as num).toDouble() : null,
+        areaLng: d['areaLng'] is num ? (d['areaLng'] as num).toDouble() : null,
+        showExactLocation: d['showExactLocation'] == true,
+      );
 
   Map<String, dynamic> toMap() => {
         'name': name,
@@ -142,6 +165,7 @@ class TvShopItem {
     this.unitWeightG,
     this.video,
     this.photosPurgedAt,
+    this.ownerUid = '',
   });
 
   /// Маҳсулот видеоси белгиси (эга 2026-12-07): сервер ёзади `{clipId, posterUrl, seconds}`; клиент [toMap]да ЁЗМАЙДИ.
@@ -192,6 +216,10 @@ class TvShopItem {
 
   final String id;
   final String ownerPhone;
+
+  /// Эганинг Firebase Auth uid'и — оммавий эга калити (махфийлик 2-қисм, эга 2026-12-15, шартнома §2): rules
+  /// яратишда `== request.auth.uid`, кейин ўзгармайди; эски товарларга сервер ёзади. Эски ҳужжатда ҳали йўқ — ''.
+  final String ownerUid;
   final String ownerName;
   final String title;
   final int price;
@@ -287,6 +315,7 @@ class TvShopItem {
     return TvShopItem(
       id: docId,
       ownerPhone: (d['ownerPhone'] ?? '') as String,
+      ownerUid: d['ownerUid'] is String ? (d['ownerUid'] as String).trim() : '',
       ownerName: (d['ownerName'] ?? '') as String,
       title: (d['title'] ?? '') as String,
       price: (d['price'] ?? 0) as int,
@@ -338,6 +367,8 @@ class TvShopItem {
     return {
       if (businessId.isNotEmpty) 'businessId': businessId,
       'ownerPhone': ownerPhone,
+      // Эга 2026-12-15 (шартнома §2): rules `ownerUid == request.auth.uid`; бўш — ёзилмайди (сервер қўяди).
+      if (ownerUid.isNotEmpty) 'ownerUid': ownerUid,
       'ownerName': ownerName,
       'title': title,
       'price': price,

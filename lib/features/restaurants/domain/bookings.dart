@@ -9,6 +9,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import 'restaurant_models.dart';
+import 'restaurants_access.dart';
 
 /// Ҳақ поғонаси: `guests <= upTo` бўлган биринчи поғона.
 class BookingTier {
@@ -22,7 +23,6 @@ class BookingTier {
 class BookingConfig {
   const BookingConfig({
     this.stage = 'off',
-    this.testerIds = const [],
     this.tiers = defaultTiers,
     this.slotMin = 120,
     this.minLeadMin = 60,
@@ -41,7 +41,6 @@ class BookingConfig {
   static const off = BookingConfig();
 
   final String stage;
-  final List<String> testerIds;
   final List<BookingTier> tiers;
   final int slotMin;
   final int minLeadMin;
@@ -49,12 +48,16 @@ class BookingConfig {
   final int maxActivePerGuest;
   final int version;
 
-  /// Фойдаланувчи [uid] (12 рақам) учун бронь ёқилганми: `public`; `internal` — фақат синовчи; `off` — ҳеч ким.
-  bool visibleFor(String? uid) {
+  /// Бронь ёқилганми: `public` — ҳамма; `internal` — сервер айтган синовчи ([RestaurantTesterAccess.bookings]);
+  /// `off` — ҳеч ким. Махфийлик 2-қисм (эга 2026-12-15): синовчилар рўйхати илова томонида ЎҚИЛМАЙДИ.
+  bool visibleFor(RestaurantTesterAccess access) {
     if (stage == 'public') return true;
-    if (stage == 'internal') return uid != null && uid.isNotEmpty && testerIds.contains(uid);
+    if (stage == 'internal') return access.bookings;
     return false;
   }
+
+  /// `internal` — серверга «синовчиманми» сўрови керак ([RestaurantsRepository.getTesterAccess]).
+  bool get isInternal => stage == 'internal';
 
   /// Энг кўп меҳмон (охирги поғона).
   int get maxGuests => tiers.isEmpty ? 0 : tiers.last.upTo;
@@ -95,8 +98,7 @@ class BookingConfig {
     }
     return BookingConfig(
       stage: const ['off', 'internal', 'public'].contains(d['stage']) ? d['stage'] as String : 'off',
-      testerIds: (d['testerIds'] as List?)?.map((e) => e.toString()).toList() ?? const [],
-      tiers: tiers,
+     tiers: tiers,
       slotMin: intOr(d['slotMin'], 120),
       minLeadMin: intOr(d['minLeadMin'], 60),
       maxDays: intOr(d['maxDays'], 30),

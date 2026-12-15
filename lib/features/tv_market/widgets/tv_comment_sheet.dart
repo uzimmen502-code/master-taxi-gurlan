@@ -4,6 +4,7 @@ import '../../../core/l10n/l10n_extension.dart';
 import '../models/tv_clip.dart';
 import '../models/tv_comment.dart';
 import '../repositories/tv_clips_repository.dart';
+import '../services/tv_clip_owner.dart' show tvMyAuthUid;
 import 'tv_owner_avatar.dart';
 import '../../../core/theme/ava_tokens.dart';
 import '../../../core/utils/user_error.dart';
@@ -96,7 +97,7 @@ class _TvCommentSheetState extends State<_TvCommentSheet> {
     try {
       final added = await _repo.addQuickComment(
         clipId: widget.clip.id,
-        authorPhone: widget.viewerPhone,
+        authorUid: tvMyAuthUid(),
         authorName: widget.viewerDisplayName,
         key: key,
       );
@@ -120,7 +121,7 @@ class _TvCommentSheetState extends State<_TvCommentSheet> {
     try {
       final added = await _repo.addTextComment(
         clipId: widget.clip.id,
-        authorPhone: widget.viewerPhone,
+        authorUid: tvMyAuthUid(),
         authorName: widget.viewerDisplayName,
         text: text,
       );
@@ -135,16 +136,9 @@ class _TvCommentSheetState extends State<_TvCommentSheet> {
     }
   }
 
-  /// Изоҳ шу кўрувчиникими (телефон шакллари 9/12 рақам — охирги 9 рақам тенг). Ҳақиқий рухсат — rules.
-  bool _isMine(TvComment c) {
-    String tail(String p) {
-      final d = p.replaceAll(RegExp(r'\D'), '');
-      return d.length >= 9 ? d.substring(d.length - 9) : '';
-    }
-
-    final me = tail(widget.viewerPhone);
-    return me.isNotEmpty && tail(c.authorPhone) == me;
-  }
+  /// Изоҳ шу кўрувчиникими: `authorUid` бўйича (махфийлик 2-қисм, эга 2026-12-15); uid'и ҳали йўқ эски изоҳ —
+  /// телефоннинг охирги 9 рақами бўйича ([tvCommentIsMine]). Ҳақиқий рухсат — rules.
+  bool _isMine(TvComment c) => tvCommentIsMine(c, meUid: tvMyAuthUid(), mePhone: widget.viewerPhone);
 
   /// Ўз изоҳини ўчириш: тасдиқ → `comments/{id}` delete; рўйхатдан шу ерда олинади (қайта ўқилмайди).
   Future<void> _deleteComment(TvComment c) async {

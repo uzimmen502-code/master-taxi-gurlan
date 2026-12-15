@@ -6,13 +6,13 @@ import '../../favorites/widgets/favorite_heart.dart';
 import 'package:flutter/foundation.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/geo/geo_names.dart';
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/user_error.dart';
 import '../../../core/widgets/edge_swipe_pager.dart';
+import '../../../services/contact_reveal_service.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/widgets/product_mini_tile.dart';
 import '../../../shared/widgets/seller_other_products_row.dart';
@@ -38,9 +38,12 @@ String adSimilarQuery(String title) {
 
 /// Single ad detail with call action.
 class AdDetailsScreen extends StatefulWidget {
-  const AdDetailsScreen({super.key, required this.ad});
+  const AdDetailsScreen({super.key, required this.ad, this.revealService});
 
   final AdModel ad;
+
+  /// Тест учун: `revealContact` (бўлмаса — ҳақиқий callable).
+  final ContactRevealService? revealService;
 
   @override
   State<AdDetailsScreen> createState() => _AdDetailsScreenState();
@@ -159,6 +162,8 @@ class _AdDetailsScreenState extends State<AdDetailsScreen> {
     return widget.ad.ownerId;
   }
 
+  /// Махфийлик 2-қисм (эга 2026-12-15, шартнома §4.1): рақам — фақат `revealContact` (`ad`; сервер ўша тартибда
+  /// танлайди: `phone` → `ownerId` → `authorPhone`). Маҳаллий текширув фақат тугма/изоҳ учун (рақам терилмайди).
   Future<void> _callSeller() async {
     if (phoneDigits(_callPhone).length < 9) {
       if (!mounted) return;
@@ -170,16 +175,7 @@ class _AdDetailsScreenState extends State<AdDetailsScreen> {
       );
       return;
     }
-    final uri = Uri.parse('tel:${phoneForCall(_callPhone)}');
-    if (!await launchUrl(uri)) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(context.tr('ad_details_call_failed')),
-          backgroundColor: Colors.red,
-        ),
-      );
-    }
+    await revealAndCall(context, kind: ContactRevealKind.ad, id: widget.ad.id, service: widget.revealService);
   }
 
   void _openAllSimilar() {

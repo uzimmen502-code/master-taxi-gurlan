@@ -1,62 +1,42 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../../core/utils/formatters.dart' show phonesMatch;
 import '../models/tv_clip.dart';
-import '../repositories/tv_clips_repository.dart';
 
-/// Клип эгаси — телефонсиз CDN лентаси учун (эга 2026-12-15 «ҳа, қил»: оммавий AVAGram лентасида телефон
-/// рақами бўлмасин). `feed/v2` клипида [TvClip.ownerPhone] БЎШ, ўрнига [TvClip.ownerUid] (эганинг Firebase
-/// Auth uid'и). Firestore'дан ва `feed/v1`дан келган клипларда — аввалгидек телефон.
+/// Эга калити (махфийлик 2-қисм, эга 2026-12-15, шартнома `docs/privacy2_contract.md` §1): оммавий эга калити —
+/// Firebase Auth uid (`ownerUid`). Илова бошқа одамнинг телефонини фақат `revealContact` орқали олади; эгалик,
+/// канал/дўкон очиш ва обуна — uid бўйича. Телефон бўйича солиштириш — ФАҚАТ ўтиш даври fallback'и: эски ҳужжатда
+/// `ownerUid` ҳали йўқ (backfill кутилмоқда) бўлса. Cutoff'да (S7) fallback олиб ташланади.
 
-/// Шу клип ўзимникими: телефон бор бўлса — телефон бўйича (аввалгидек), йўқ бўлса — Auth uid бўйича.
-bool tvClipIsMine(TvClip clip, {required String mePhone, String? meUid}) {
-  if (clip.ownerPhone.isNotEmpty) {
-    return mePhone.isNotEmpty && phonesMatch(clip.ownerPhone, mePhone);
-  }
-  final uid = (meUid ?? '').trim();
-  return uid.isNotEmpty && clip.ownerUid.isNotEmpty && clip.ownerUid == uid;
-}
+/// Тест учун: жорий Auth uid (Firebase'сиз). `null` — ҳақиқий `FirebaseAuth`.
+@visibleForTesting
+String? Function()? tvMyAuthUidOverride;
 
-/// Телефон керак бўлган амал (қўнғироқ, канал/дўкон, маҳсулот эгалиги) БОСИЛГАНДА эга телефонини олади.
-///
-/// Манба — клипнинг ўз ҳужжати `tv_clips/{id}.ownerPhone` (мавжуд йўл: rules `allow read: if true`; янги қоида
-/// ёки callable очилмади). Бир сеансда клип id ва `ownerUid` бўйича кешланади — бир эганинг бошқа клиплари
-/// учун қайта ўқилмайди. Ўқиб бўлмаса — клип ўзгаришсиз қайтади (чақирувчи «бажарилмади» дейди).
-/// PROPOSED (кейинги қадам): `tv_clips` оммавий ўқишдан `ownerPhone` олинса — шу ерни callable'га алмаштириш.
-class TvClipOwnerResolver {
-  TvClipOwnerResolver._();
-
-  static final _byClip = <String, String>{};
-  static final _byUid = <String, String>{};
-
-  /// Тест учун: клип id → телефон (Firestore ўрнига).
-  @visibleForTesting
-  static Future<String?> Function(String clipId)? fetchOverride;
-
-  @visibleForTesting
-  static void clearCache() {
-    _byClip.clear();
-    _byUid.clear();
-  }
-
-  static Future<TvClip> withPhone(TvClip clip) async {
-    if (clip.ownerPhone.isNotEmpty || clip.id.isEmpty) return clip;
-    final cached = _byClip[clip.id] ?? (clip.ownerUid.isEmpty ? null : _byUid[clip.ownerUid]);
-    if (cached != null && cached.isNotEmpty) return clip.copyWith(ownerPhone: cached);
-    var phone = '';
-    try {
-      phone = ((await (fetchOverride ?? _fetch)(clip.id)) ?? '').trim();
-    } catch (e) {
-      debugPrint('[TvClipOwner] ${clip.id}: $e');
-    }
-    if (phone.isEmpty) return clip;
-    _byClip[clip.id] = phone;
-    if (clip.ownerUid.isNotEmpty) _byUid[clip.ownerUid] = phone;
-    return clip.copyWith(ownerPhone: phone);
-  }
-
-  static Future<String?> _fetch(String clipId) async {
-    final list = await TvClipsRepository().fetchByIds([clipId], max: 1);
-    return list.isEmpty ? null : list.first.ownerPhone;
+/// Жорий фойдаланувчининг Firebase Auth uid'и; Firebase ишга тушмаган/сессия йўқ — ''. Аноним сессияда ҳам uid
+/// бор, лекин у ҳеч қачон эга бўлмайди (сервер эга uid'ини фақат телефонли Auth фойдаланувчига беради).
+String tvMyAuthUid() {
+  final o = tvMyAuthUidOverride;
+  if (o != null) return (o() ?? '').trim();
+  try {
+    return (FirebaseAuth.instance.currentUser?.uid ?? '').trim();
+  } catch (_) {
+    return '';
   }
 }
+
+/// Икки эгалик ёзуви бир одамникими: иккаласида uid бўлса — фақат uid; акс ҳолда (эски ҳужжат) иккаласида
+/// телефон бўлса — телефон; бирор томон номаълум — `false` (бегона нарса «ўзиники» бўлиб кўринмасин).
+bool tvSameOwner({String aUid = '', String aPhone = '', String bUid = '', String bPhone = ''}) {
+  final au = aUid.trim();
+  final bu = bUid.trim();
+  if (au.isNotEmpty && bu.isNotEmpty) return au == bu;
+  final ap = aPhone.trim();
+  final bp = bPhone.trim();
+  if (ap.isNotEmpty && bp.isNotEmpty) return phonesMatch(ap, bp);
+  return false;
+}
+
+/// Шу клип ўзимникими: uid маълум бўлса — uid бўйича; акс ҳолда (эски ҳужжат/v1) — телефон бўйича.
+bool tvClipIsMine(TvClip clip, {required String mePhone, String? meUid}) =>
+    tvSameOwner(aUid: clip.ownerUid, aPhone: clip.ownerPhone, bUid: meUid ?? '', bPhone: mePhone);

@@ -8,6 +8,7 @@ import '../../../core/utils/catalog_search.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/map_launcher.dart';
 import '../../../core/utils/phone_launcher.dart';
+import '../../../services/contact_reveal_service.dart';
 import '../../ads/screens/cheap_products_screen.dart';
 import '../../business_map/data/business_repository.dart';
 import '../../business_map/domain/business.dart';
@@ -21,6 +22,7 @@ import '../repositories/tv_clips_repository.dart';
 import '../repositories/tv_public_profiles_repository.dart';
 import '../repositories/tv_shop_repository.dart';
 import '../services/shop_stats_recorder.dart';
+import '../services/tv_clip_owner.dart' show tvSameOwner;
 import '../utils/tv_highlight_order.dart';
 import '../widgets/shop_complaint_sheet.dart';
 import '../widgets/shop_unavailable_view.dart';
@@ -33,10 +35,18 @@ import 'tv_shop_item_detail_screen.dart';
 /// таркибидаги йўналиш дўконлари (`businesses`). Маҳсулот, видео ёки харитадан келинганда айнан ТЕГИШЛИ йўналиш
 /// танланган ҳолда очилади ([businessId] ёки [highlightItemId] маҳсулотининг йўналиши); бошқа йўналишлар — шу
 /// саҳифадаги тугмалар. Юзлаб маҳсулот: дўкон ичида қидирув, тур фильтри, саҳифалаб юклаш.
+///
+/// Махфийлик 2-қисм (эга 2026-12-15, шартнома §3–4): БОШҚА эганинг дўкони [ownerUid] бўйича — дўкон
+/// `tv_shops_u`, товарлар `ownerUid` сўрови, профил `tv_public_profiles_u`, обуна `tvFollow`, қўнғироқ
+/// `revealContact`. [ownerPhone] — ўз дўкони ва `businesses` (телефон калитли, S8) орқали очилганда; uid'и ҳали
+/// йўқ эски ёзувдан очилганда ҳам (ўтиш даври fallback'и: uid товарлардан аниқланади).
 class TvShopPublicScreen extends StatefulWidget {
   const TvShopPublicScreen({
     super.key,
-    required this.ownerPhone,
+    this.ownerPhone = '',
+    this.ownerUid = '',
+    this.revealService,
+    this.profilesRepository,
     this.businessId = '',
     this.highlightItemId = '',
     this.ownerDisplayName = '',
@@ -58,6 +68,13 @@ class TvShopPublicScreen extends StatefulWidget {
   final String source;
 
   final String ownerPhone;
+
+  /// Эганинг оммавий калити (Auth uid); бўш — эски йўл ([ownerPhone]).
+  final String ownerUid;
+
+  /// Тест учун: `revealContact` ва профил/обуна репозиторийси.
+  final ContactRevealService? revealService;
+  final TvPublicProfilesRepository? profilesRepository;
 
   /// Аниқ йўналиш (харита нуқтаси, ҳавола). Бўш — маҳсулотдан аниқланади ёки «Барчаси».
   final String businessId;
@@ -113,9 +130,30 @@ class _TvShopPublicScreenState extends State<TvShopPublicScreen> {
   String? _myUid;
   bool _writeBusy = false;
 
+  late final TvPublicProfilesRepository _profiles = widget.profilesRepository ?? TvPublicProfilesRepository();
+
+  /// Эга uid'и: берилган ёки (телефон бўйича очилганда) юкланган товарлардан аниқланган; '' — номаълум.
+  String _uid = '';
+
+  /// uid бўйича очилганми (телефон берилмаган).
+  bool get _byUid => widget.ownerUid.isNotEmpty && widget.ownerPhone.isEmpty;
+
+  /// Телефон калитли сервер API'лари учун (`recordShopEvent`, `submitShopComplaint` — шартномада uid варианти
+  /// ЙЎҚ, PROPOSED): чақирувчи берган телефон ёки ўтиш даврида товар ҳужжатларида ҳали бор `ownerPhone`. Cutoff'дан
+  /// кейин бўш бўлади — статистика ёзилмайди, дўкон шикояти тугмаси яширилади (маҳсулот шикояти қолади). UI'да
+  /// кўрсатилмайди ва қўнғироққа ИШЛАТИЛМАЙДИ.
+  String get _serverPhoneKey {
+    if (widget.ownerPhone.isNotEmpty) return widget.ownerPhone;
+    for (final i in _items) {
+      if (i.ownerPhone.isNotEmpty && _uid.isNotEmpty && i.ownerUid == _uid) return i.ownerPhone;
+    }
+    return '';
+  }
+
   @override
   void initState() {
     super.initState();
+    _uid = widget.ownerUid.trim();
     _displayName = tvOwnerDisplayName(widget.ownerDisplayName);
     _district = widget.districtLabel.trim();
     _districtId = widget.districtId.trim();
@@ -161,9 +199,19 @@ class _TvShopPublicScreenState extends State<TvShopPublicScreen> {
     super.dispose();
   }
 
-  Future<List<Business>?> _businesses() async {
+  /// Йўналиш дўконлари (`businesses`, телефон калитли — S8): телефон берилган бўлса — эга бўйича (аввалгидек);
+  /// uid бўйича очилганда — эганинг ЎЗ товарларидаги `businessId`лар (≤10, ҳар бири битта ўқиш; rules товарни фақат
+  /// эгасининг ўз объектига боғлайди). Маҳсулотсиз йўналиш бу ҳолда кўринмайди (S8'гача).
+  Future<List<Business>?> _businesses(List<TvShopItem> items) async {
     try {
-      return await _bizRepo.fetchByOwner(canonicalPhoneId(widget.ownerPhone));
+      if (!_byUid) return await _bizRepo.fetchByOwner(canonicalPhoneId(widget.ownerPhone));
+      final ids = <String>{
+        if (widget.businessId.isNotEmpty) widget.businessId,
+        for (final i in items)
+          if (i.businessId.isNotEmpty && i.ownerUid == _uid) i.businessId,
+      }.take(10);
+      final found = await Future.wait(ids.map(_bizRepo.fetchById));
+      return [for (final b in found) if (b != null) b];
     } catch (e) {
       // Меҳмон (телефонсиз) `businesses`ни ўқий олмайди — йўналишсиз, барча маҳсулот билан очилади.
       debugPrint('[TvShopPublic] businesses: $e');
@@ -173,7 +221,7 @@ class _TvShopPublicScreenState extends State<TvShopPublicScreen> {
 
   Future<void> _load() async {
     try {
-      final shop = await _shopRepo.fetchShop(widget.ownerPhone);
+      final shop = _byUid ? await _shopRepo.fetchShopByUid(widget.ownerUid) : await _shopRepo.fetchShop(widget.ownerPhone);
       if (shop?.isBlocked ?? false) {
         if (mounted) {
           setState(() {
@@ -184,13 +232,29 @@ class _TvShopPublicScreenState extends State<TvShopPublicScreen> {
         }
         return;
       }
-      final results = await Future.wait<Object?>([
-        _shopRepo.fetchOwnerPage(widget.ownerPhone, limit: widget.pageSize),
-        _businesses(),
-      ]);
-      final page = results[0] as ShopItemsPage;
-      final businesses = results[1] as List<Business>?;
+      final ShopItemsPage page;
+      final List<Business>? businesses;
+      if (_byUid) {
+        page = await _shopRepo.fetchOwnerPageByUid(widget.ownerUid, limit: widget.pageSize);
+        businesses = await _businesses(page.items);
+      } else {
+        final results = await Future.wait<Object?>([
+          _shopRepo.fetchOwnerPage(widget.ownerPhone, limit: widget.pageSize),
+          _businesses(const []),
+        ]);
+        page = results[0] as ShopItemsPage;
+        businesses = results[1] as List<Business>?;
+      }
       final items = page.items;
+      // Телефон бўйича очилган (эски ёзув/объект): uid шу эганинг товарларидан — обуна ва қўнғироқ учун.
+      if (_uid.isEmpty) {
+        for (final i in items) {
+          if (i.ownerUid.isNotEmpty) {
+            _uid = i.ownerUid;
+            break;
+          }
+        }
+      }
 
       String? highlightBiz;
       if (widget.highlightItemId.isNotEmpty) {
@@ -200,7 +264,8 @@ class _TvShopPublicScreenState extends State<TvShopPublicScreen> {
         } else {
           try {
             final it = await _shopRepo.fetchItem(widget.highlightItemId);
-            if (it != null && canonicalPhoneId(it.ownerPhone) == canonicalPhoneId(widget.ownerPhone)) {
+            if (it != null &&
+                tvSameOwner(aUid: it.ownerUid, aPhone: it.ownerPhone, bUid: _uid, bPhone: widget.ownerPhone)) {
               highlightBiz = it.businessId;
             }
           } catch (e) {
@@ -237,11 +302,15 @@ class _TvShopPublicScreenState extends State<TvShopPublicScreen> {
         }
       });
       // Статистика (6-босқич): дўкон кўриши — очилган йўналиш ва манба билан; санашни сервер қилади.
-      ShopStatsRecorder.shopView(
-        ownerPhone: widget.ownerPhone,
-        businessId: selection.businessId ?? '',
-        source: widget.source,
-      );
+      // `recordShopEvent` телефон калитли (uid варианти — PROPOSED); калит номаълум бўлса ёзилмайди.
+      final statsKey = _serverPhoneKey;
+      if (statsKey.isNotEmpty) {
+        ShopStatsRecorder.shopView(
+          ownerPhone: statsKey,
+          businessId: selection.businessId ?? '',
+          source: widget.source,
+        );
+      }
       if (widget.loadChannelInfo) await _loadChannel(shop);
     } catch (e) {
       debugPrint('[TvShopPublic] $e');
@@ -250,34 +319,58 @@ class _TvShopPublicScreenState extends State<TvShopPublicScreen> {
   }
 
   /// Канал маълумоти (профил, кўришлар, обуначилар) — каталог кўрингандан кейин, хатоси каталогни бузмайди.
+  /// Махфийлик 2-қисм (эга 2026-12-15): uid маълум бўлса — профил `tv_public_profiles_u` (битта ўқиш), клиплар
+  /// `ownerUid` сўрови, обуна ҳолати `tvFollow`; uid ҳали йўқ эски дўкон — аввалги телефон йўли (обуна тугмасиз).
   Future<void> _loadChannel(TvShop? shop) async {
     try {
-      final profiles = TvPublicProfilesRepository();
+      final profiles = _profiles;
       final clipsRepo = TvClipsRepository();
-      final id = canonicalPhoneId(widget.ownerPhone);
-      var displayName = _displayName;
-      if (displayName.isEmpty) {
-        final names = await profiles.fetchMany([widget.ownerPhone]);
-        final fromProfile = tvOwnerDisplayName(names[id] ?? '');
+      final uid = _uid;
+      final String displayName;
+      final String photoUrl;
+      final int totalViews;
+      final List<TvClip> ownerClips;
+      var followerCount = 0;
+      if (uid.isNotEmpty) {
+        final p = await profiles.fetchProfileByUid(uid, shopNameFallback: false);
         final fromShop = tvOwnerDisplayName(shop?.name ?? '');
-        displayName = fromProfile.isNotEmpty ? fromProfile : fromShop;
+        displayName = _displayName.isNotEmpty ? _displayName : (p.name.isNotEmpty ? p.name : fromShop);
+        photoUrl = p.photoUrl;
+        totalViews = p.totalViewCount;
+        followerCount = p.followerCount;
+        // Эга 2026-12-08: СМ таклифи видеоси админ рухсатисиз очиқ дўкон саҳифасида кўринмайди ([TvClip.feedHeld]).
+        ownerClips = (await clipsRepo.fetchByOwnerUid(uid)).where((c) => !c.feedHeld).toList();
+      } else {
+        final id = canonicalPhoneId(widget.ownerPhone);
+        var name = _displayName;
+        if (name.isEmpty) {
+          final names = await profiles.fetchMany([widget.ownerPhone]);
+          final fromProfile = tvOwnerDisplayName(names[id] ?? '');
+          final fromShop = tvOwnerDisplayName(shop?.name ?? '');
+          name = fromProfile.isNotEmpty ? fromProfile : fromShop;
+        }
+        displayName = name;
+        photoUrl = (await profiles.fetchPhotos([widget.ownerPhone]))[id] ?? '';
+        totalViews = await profiles.fetchTotalViewCount(widget.ownerPhone);
+        ownerClips = (await clipsRepo.fetchByOwner(widget.ownerPhone)).where((c) => !c.feedHeld).toList();
+        followerCount = await profiles.fetchFollowerCount(widget.ownerPhone);
       }
-      final photos = await profiles.fetchPhotos([widget.ownerPhone]);
-      final totalViews = await profiles.fetchTotalViewCount(widget.ownerPhone);
-      // Эга 2026-12-08: СМ таклифи видеоси админ рухсатисиз очиқ дўкон саҳифасида кўринмайди ([TvClip.feedHeld]).
-      final List<TvClip> ownerClips =
-          (await clipsRepo.fetchByOwner(widget.ownerPhone)).where((c) => !c.feedHeld).toList();
-      final followerCount = await profiles.fetchFollowerCount(widget.ownerPhone);
       final prefs = await SharedPreferences.getInstance();
       final viewerPhone = phoneDigits(prefs.getString('user_phone') ?? '');
       var isFollowing = false;
-      if (viewerPhone.isNotEmpty) {
-        isFollowing = await profiles.isFollowing(viewerId: viewerPhone, targetId: widget.ownerPhone);
+      if (viewerPhone.isNotEmpty && uid.isNotEmpty) {
+        try {
+          final st = await profiles.follow(uid, op: 'get');
+          isFollowing = st.following;
+          followerCount = st.followerCount;
+        } catch (e) {
+          debugPrint('[TvShopPublic] follow get: $e');
+        }
       }
       if (!mounted) return;
       setState(() {
         _displayName = displayName;
-        _photoUrl = photos[id] ?? '';
+        _photoUrl = photoUrl;
         _totalViewCount = totalViews;
         _clipCount = ownerClips.where((c) => c.isActive).length;
         _followerCount = followerCount;
@@ -293,7 +386,9 @@ class _TvShopPublicScreenState extends State<TvShopPublicScreen> {
     if (_loadingMore || !_hasMore) return;
     setState(() => _loadingMore = true);
     try {
-      final page = await _shopRepo.fetchOwnerPage(widget.ownerPhone, limit: widget.pageSize, after: _cursor);
+      final page = _byUid
+          ? await _shopRepo.fetchOwnerPageByUid(widget.ownerUid, limit: widget.pageSize, after: _cursor)
+          : await _shopRepo.fetchOwnerPage(widget.ownerPhone, limit: widget.pageSize, after: _cursor);
       if (!mounted) return;
       final seen = {for (final i in _items) i.id};
       setState(() {
@@ -325,11 +420,14 @@ class _TvShopPublicScreenState extends State<TvShopPublicScreen> {
       _followerCount += was ? -1 : 1;
     });
     try {
-      final following = await TvPublicProfilesRepository().toggleFollow(
-        viewerId: _viewerPhone,
-        targetId: widget.ownerPhone,
-      );
-      if (mounted) setState(() => _isFollowing = following);
+      // `tvFollow` (шартнома §4.2) — идемпотент; сони сервердан.
+      final st = await _profiles.follow(_uid, op: was ? 'unfollow' : 'follow');
+      if (mounted) {
+        setState(() {
+          _isFollowing = st.following;
+          _followerCount = st.followerCount;
+        });
+      }
     } catch (e) {
       debugPrint('[TvShopPublic] follow $e');
       if (mounted) {
@@ -337,6 +435,11 @@ class _TvShopPublicScreenState extends State<TvShopPublicScreen> {
           _isFollowing = was;
           _followerCount += was ? 1 : -1;
         });
+        if (e is TvFollowException && e.needsLogin) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(context.tr('tv_channel_follow_need_auth'))),
+          );
+        }
       }
     } finally {
       _followBusy = false;
@@ -349,15 +452,39 @@ class _TvShopPublicScreenState extends State<TvShopPublicScreen> {
     return _directions?.byId(id)?.business;
   }
 
-  /// Қўнғироқ: танланган йўналишнинг ўз телефони (харитадаги объект), бўлмаса — сотувчи.
+  /// Сотувчининг рақами — фақат `revealContact` (шартнома §4.1): дўкон кўзгуси бор — `shop` (uid); бўлмаса шу
+  /// дўконнинг фаол маҳсулоти орқали (`shop_item`; йўналиш дўкони ёки uid'и ҳали йўқ эски дўкон). `null` — йўқ.
+  ({String kind, String id})? get _revealTarget {
+    if (_uid.isNotEmpty && _shop != null) return (kind: ContactRevealKind.shop, id: _uid);
+    TvShopItem? item;
+    for (final i in _items) {
+      if (!i.isActive) continue;
+      if (i.id == widget.highlightItemId) {
+        item = i;
+        break;
+      }
+      item ??= i;
+    }
+    if (item != null) return (kind: ContactRevealKind.shopItem, id: item.id);
+    if (_uid.isNotEmpty) return (kind: ContactRevealKind.shop, id: _uid);
+    return null;
+  }
+
+  /// Қўнғироқ: танланган йўналишнинг ўз (объектга ёзилган, оммавий) телефони, бўлмаса — сотувчи `revealContact`.
   Future<void> _call() async {
     final bizPhone = _selectedBusiness?.phone ?? '';
-    final ok = await callPhone(bizPhone.isNotEmpty ? bizPhone : widget.ownerPhone);
-    if (!ok && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.tr('tv_market_call_failed'))),
-      );
+    if (bizPhone.isNotEmpty) {
+      final ok = await callPhone(bizPhone);
+      if (!ok && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.tr('tv_market_call_failed'))),
+        );
+      }
+      return;
     }
+    final t = _revealTarget;
+    if (t == null) return;
+    await revealAndCall(context, kind: t.kind, id: t.id, service: widget.revealService);
   }
 
   Future<void> _openItem(TvShopItem item) async {
@@ -383,7 +510,7 @@ class _TvShopPublicScreenState extends State<TvShopPublicScreen> {
   List<TvShopItem> get _visible {
     final d = _directions;
     if (d == null) return const [];
-    final inDirection = d.itemsFor(_selection, _items, ownerPhone: widget.ownerPhone);
+    final inDirection = d.itemsFor(_selection, _items, ownerPhone: widget.ownerPhone, ownerUid: _uid);
     final filtered = ShopDirections.filter(inDirection, query: _query, kind: _kind);
     return CatalogSearch.normalize(_query).isNotEmpty
         ? filtered
@@ -578,7 +705,7 @@ class _TvShopPublicScreenState extends State<TvShopPublicScreen> {
   Widget build(BuildContext context) {
     final d = _directions;
     final business = _selectedBusiness;
-    final inDirection = d == null ? const <TvShopItem>[] : d.itemsFor(_selection, _items, ownerPhone: widget.ownerPhone);
+    final inDirection = d == null ? const <TvShopItem>[] : d.itemsFor(_selection, _items, ownerPhone: widget.ownerPhone, ownerUid: _uid);
     final visible = _visible;
     final writable = _writableBusiness;
     return Scaffold(
@@ -592,12 +719,14 @@ class _TvShopPublicScreenState extends State<TvShopPublicScreen> {
         actionsIconTheme: const IconThemeData(color: Colors.black87),
         elevation: 0.4,
         actions: [
-          if (!_loading && !_blocked)
+          // `submitShopComplaint` дўкон учун телефон калитли (uid варианти — PROPOSED): калит номаълум — тугма йўқ
+          // (маҳсулот шикояти маҳсулот экранида қолади).
+          if (!_loading && !_blocked && _serverPhoneKey.isNotEmpty)
             IconButton(
               key: const ValueKey('shop_report'),
               tooltip: context.tr('ad_report_title'),
               icon: const Icon(Icons.flag_outlined),
-              onPressed: () => showShopComplaintSheet(context, targetType: 'shop', targetId: widget.ownerPhone),
+              onPressed: () => showShopComplaintSheet(context, targetType: 'shop', targetId: _serverPhoneKey),
             ),
           TextButton.icon(
             onPressed: () {
@@ -633,7 +762,8 @@ class _TvShopPublicScreenState extends State<TvShopPublicScreen> {
                                 photoUrl: _photoUrl,
                                 followerCount: _followerCount,
                                 isFollowing: _isFollowing,
-                                onToggleFollow: _toggleFollow,
+                                // Эга uid'и номаълум (эски, backfill'сиз) — обуна тугмаси йўқ (`tvFollow` uid талаб қилади).
+                                onToggleFollow: _uid.isEmpty ? null : _toggleFollow,
                               ),
                             if (d != null && d.hasChoice) _directionChips(d),
                             if (business != null) _directionCard(business),
@@ -707,7 +837,7 @@ class _TvShopPublicScreenState extends State<TvShopPublicScreen> {
                     ],
                   ],
                 ),
-      bottomNavigationBar: _blocked || _loading
+      bottomNavigationBar: _blocked || _loading || ((business?.phone ?? '').isEmpty && _revealTarget == null)
           ? null
           : TvChannelContactBar(
               onCall: _call,

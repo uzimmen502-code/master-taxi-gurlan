@@ -116,6 +116,31 @@ function initFirebase(project) {
   return { admin, db: admin.firestore(), auth: admin.auth() };
 }
 
+/**
+ * Production'да шахсий ADC билан firebase-admin Auth identitytoolkit 403 «quota project» беради (Admin SDK
+ * `x-goog-user-project` юбормайди). Шунда Auth migrate_tv_media_phone_free.js'даги REST манбаи (accounts:lookup +
+ * x-goog-user-project) орқали Admin Auth шаклига ўралади: getUsers / getUserByPhoneNumber. Эмулятор ва service
+ * account — аввалгидек admin.auth() (merge 2026-12-15).
+ */
+async function authFor(args, admin, env = process.env) {
+  const media = require('./migrate_tv_media_phone_free');
+  const src = await media.buildAuthLookup({ project: args.project, quotaProject: args.project, auth: args.auth || 'auto' }, admin, env);
+  if (src.source !== 'rest') return admin.auth();
+  const notFound = () => Object.assign(new Error('auth/user-not-found'), { code: 'auth/user-not-found' });
+  return {
+    async getUsers(ids) {
+      const phones = (ids || []).map((x) => x && x.phoneNumber).filter(Boolean);
+      const users = phones.length ? await src.lookup(phones) : [];
+      return { users: users.map((u) => ({ uid: u.uid, phoneNumber: u.phoneNumber })), notFound: [] };
+    },
+    async getUserByPhoneNumber(e164) {
+      const [u] = await src.lookup([e164]);
+      if (!u || !u.uid) throw notFound();
+      return { uid: u.uid, phoneNumber: u.phoneNumber };
+    },
+  };
+}
+
 async function* scan(db, admin, source, startAfterId) {
   let last = startAfterId || null;
   for (;;) {
@@ -426,7 +451,8 @@ async function rollback(deps, file, apply, log) {
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   if (!args.project) throw new Error('--project majburiy');
-  const { admin, db, auth } = initFirebase(args.project);
+  const { admin, db } = initFirebase(args.project);
+  const auth = await authFor(args, admin);
   const log = (o) => console.log(JSON.stringify(o));
   const ownerUid = createOwnerUid({ db, auth });
   const actorAlias = actorAliasLib.createActorAlias({ db });
@@ -449,4 +475,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { buildSteps, runStep, rollback, parseArgs, encodeValue, decodeValue, getPath, STEPS, ACTOR_TARGETS };
+module.exports = { buildSteps, runStep, rollback, parseArgs, encodeValue, decodeValue, getPath, STEPS, ACTOR_TARGETS, authFor };

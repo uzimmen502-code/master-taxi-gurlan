@@ -695,7 +695,7 @@ async function main() {
     assert.ok(news.docs.some((d) => d.data().source === 'device_security'), 'ҳисоб эгасига хабар');
   });
 
-  await check('K26 Авто ҳам ўтказмайди: бошқа модель / янгида ssaid йўқ / эски боғланишда ssaid бор (бошқа) / админ рақами / «Йўқ» блоки', async () => {
+  await check('K26 Авто (эга 2026-12-15): бошқа модель / янгида ssaid йўқ / бошқа ssaid — ўзи тасдиқланади (any_device_auto); админ рақами ва «Йўқ» блоки — қўлда', async () => {
     await setMode('auto');
     const cases = [
       ['998988000043', LEGACY('fid_b43_old_0001'), { ...LEGACY('fid_b43_new_0001'), ssaid: 'ss_real_b43_0001', model: 'SM-A556E' }],
@@ -706,10 +706,26 @@ async function main() {
     for (const [p, stored, cur] of cases) {
       i += 1;
       await seedBound(p, H(`b${i}1`), stored);
+      const req = await db.collection('device_transfer_requests').add({
+        phone: p, toHash: H(`b${i}2`), toFingerprint: cur, status: 'pending', channel: 'admin_review',
+      });
       const r = await check_({ phone: p, deviceFingerprintHash: H(`b${i}2`), fingerprint: cur });
-      assert.strictEqual(r.status, 'phone_bound_other_device', p);
-      assert.strictEqual(await aliasKey(p), KEY(H(`b${i}1`)), p);
+      assert.strictEqual(r.status, 'trusted_device', `${p} ${JSON.stringify(r)}`);
+      assert.ok(r.customToken, p);
+      assert.strictEqual(await aliasKey(p), KEY(H(`b${i}2`)), p);
+      assert.strictEqual((await binding(H(`b${i}2`))).verifiedMethod, 'any_device_auto', p);
+      assert.ok((await events(p)).some((e) => e.action === 'any_device_auto'), p);
+      const rq = await get(`device_transfer_requests/${req.id}`);
+      assert.strictEqual(rq.status, 'approved', p);
+      const news = (await db.collection('admin_news').where('targetUserId', '==', p).get()).docs.map((d) => d.data());
+      assert.ok(news.some((n) => n.source === 'device_security' && !/24/.test(String(n.body || ''))), `${p}: «тасдиқланди» хабари, 24 с ёпиқ йўқ`);
     }
+    // Боғланиши йўқ мавжуд ҳисоб (биринчи боғлаш эмас) — авто режимда ўзи тасдиқланади.
+    const U = '998988000048';
+    await db.doc(`users/${U}`).set({ phone: U, createdAt: admin.firestore.FieldValue.serverTimestamp() });
+    const ru = await check_({ phone: U, deviceFingerprintHash: H('b61'), fingerprint: { ...LEGACY('fid_b48_new_0001'), ssaid: 'ss_real_b48_0001' } });
+    assert.strictEqual(ru.status, 'trusted_device', JSON.stringify(ru));
+    assert.strictEqual((await binding(H('b61'))).verifiedMethod, 'any_device_auto');
     const P = '998988000046';
     await seedBound(P, H('b41'), LEGACY('fid_b46_old_0001'), 'admin');
     const rp = await check_({ phone: P, deviceFingerprintHash: H('b42'), fingerprint: { ...LEGACY('fid_b46_new_0001'), ssaid: 'ss_real_b46_0001' } });

@@ -6984,6 +6984,35 @@ const authFunctions = Object.freeze({
   get https() { return authRegion().https; },
 });
 
+/**
+ * Эга 2026-12-15 («янги модел бўлса ҳам автомат тасдиқланиши шарт»; хавф айтилгач — «тегсаям талабимни бажар»):
+ * «Қурилма тасдиқлари» режими `auto` бўлса ҲАР ҚАНДАЙ янги қурилма (бошқа модел ҳам) ўзи тасдиқланади.
+ * Чақирувчи шартлари: имтиёзли рақам эмас, веб эмас (веб — фақат QR), эгаси «Йўқ» деган фаол блок йўқ.
+ * Эски сўровлар ёпилади, ҳисоб эгасига «Янги қурилма тасдиқланди» хабари кетади (24 с чеклов 12-02 дан бери йўқ).
+ */
+const RESOLUTION_ANY_DEVICE_AUTO = 'any_device_auto';
+async function autoApproveAnyDevice({ phone, dev, fingerprint, evBase, label, prevHash }) {
+  await forceDeviceBindingLink({
+    device: dev, phone, verifiedMethod: RESOLUTION_ANY_DEVICE_AUTO, fingerprint,
+    event: { ...evBase, action: RESOLUTION_ANY_DEVICE_AUTO, result: 'linked', prevHash: prevHash || '' },
+  });
+  let resolved = [];
+  try {
+    resolved = await deviceSec.resolveRequestsOnReinstall({
+      phone, hash: dev.key, fingerprint, resolution: RESOLUTION_ANY_DEVICE_AUTO,
+    });
+  } catch (e) {
+    console.error(JSON.stringify({ action: 'any_device_auto_resolve_failed', err: String(e && e.message) }));
+  }
+  await deviceSec.notifyAccount(phone, 'approved', { label, at: deviceSecurity.tashkentTime(Date.now()) },
+    { dataType: 'device_approved' });
+  console.log(JSON.stringify({
+    action: RESOLUTION_ANY_DEVICE_AUTO, result: 'linked', phoneTail: phone.slice(-4),
+    hadBinding: Boolean(prevHash), resolvedRequests: resolved.length,
+  }));
+  return trustedDevicePayload(phone, { autoApproved: true });
+}
+
 /** Composite fingerprint: login oldin qurilma ↔ telefon tekshiruvi. */
 exports.checkDeviceBinding = authFunctions
   .runWith({ timeoutSeconds: 60, memory: '256MB', minInstances: 1 })
@@ -7239,6 +7268,13 @@ exports.checkDeviceBinding = authFunctions
       return trustedDevicePayload(phone, { sameDeviceReinstall: true });
     }
 
+    // Эга 2026-12-15: режим `auto` — бошқа модел ҳам ўзи тасдиқланади ([autoApproveAnyDevice]).
+    if (!privileged && !deviceSecurity.isWebFingerprint(fingerprint)
+        && (await deviceSec.approvalMode()) === 'auto'
+        && !(await deviceSec.hasActiveDenial(phone))) {
+      return autoApproveAnyDevice({ phone, dev, fingerprint, evBase, label, prevHash: aliasHash });
+    }
+
     if (autoHonored) {
       await forceDeviceBindingLink({
         device: dev, phone, verifiedMethod: 'admin_auto', fingerprint,
@@ -7266,6 +7302,12 @@ exports.checkDeviceBinding = authFunctions
   // Raqamda faol bog'lanish yo'q. Hisob bo'lsa (ilgari kirilgan / admin raqami) — begona
   // qurilma uni «birinchi bog'lash» bilan egallay olmaydi: faqat admin ko'rigi.
   if (privileged || await deviceSec.accountExists(phone)) {
+    // Эга 2026-12-15: режим `auto` — боғланиши йўқ мавжуд ҳисоб ҳам ўзи тасдиқланади (имтиёзли/веб/«Йўқ» — қўлда).
+    if (!privileged && !deviceSecurity.isWebFingerprint(fingerprint)
+        && (await deviceSec.approvalMode()) === 'auto'
+        && !(await deviceSec.hasActiveDenial(phone))) {
+      return autoApproveAnyDevice({ phone, dev, fingerprint, evBase, label, prevHash: '' });
+    }
     if (autoHonored) {
       await forceDeviceBindingLink({
         device: dev, phone, verifiedMethod: 'admin_auto', fingerprint,

@@ -522,7 +522,8 @@ void main() {
   group('ҳеч нарса яратилмайди', () {
     test('манба: кутиш экрани йўқ, ҳар SearchingScreen(...) да tripId бор', () {
       final raw = File('lib/features/assistant/agent/ava_navigator.dart').readAsStringSync();
-      final code = raw.split('\n').map((l) => l.replaceFirst(RegExp(r'//.*$'), '')).join('\n');
+      // CRLF (Windows checkout, autocrlf) ҳам: `\r` қолса `//.*$` изоҳни олиб ташламасди.
+      final code = raw.split(RegExp(r'\r?\n')).map((l) => l.replaceFirst(RegExp(r'//.*$'), '')).join('\n');
       expect(code.contains('MarshrutWaitingScreen'), isFalse);
       expect(code.contains('marshrut_waiting_screen'), isFalse);
       final starts = RegExp(r'\bSearchingScreen\(').allMatches(code).toList();

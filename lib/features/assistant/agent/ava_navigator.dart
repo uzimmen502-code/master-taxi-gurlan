@@ -167,13 +167,14 @@ const Map<String, AvaNavSpec> kAvaNavSpecs = {
   'carpet.home': AvaNavSpec(module: 'carpet_wash'),
   'milk.home': AvaNavSpec(module: 'milk'),
   'oil_change.home': AvaNavSpec(module: 'oil_change'),
-  'order.supermarket': AvaNavSpec(module: 'supermarket', required: {'orderId': _id}, needsPhone: true),
-  'order.restaurant': AvaNavSpec(module: kRestaurantsModuleId, required: {'orderId': _id}, needsPhone: true),
-  'order.wholesale': AvaNavSpec(module: 'wholesale_market', required: {'orderId': _id}, needsPhone: true),
+  // Ўз буюртмаси модул ёпилган бўлса ҳам очилади — push навигацияси билан бир хил (шартнома, merge 2026-12-15).
+  'order.supermarket': AvaNavSpec(required: {'orderId': _id}, needsPhone: true),
+  'order.restaurant': AvaNavSpec(required: {'orderId': _id}, needsPhone: true),
+  'order.wholesale': AvaNavSpec(required: {'orderId': _id}, needsPhone: true),
   'order.business': AvaNavSpec(required: {'orderId': _id}, needsPhone: true),
   'order.courier': AvaNavSpec(required: {'orderId': _id}, needsPhone: true),
-  'order.intercity': AvaNavSpec(module: 'intercity', required: {'bookingId': _id}, needsPhone: true),
-  'order.local_taxi': AvaNavSpec(module: 'local_taxi', required: {'tripId': _id}, needsPhone: true),
+  'order.intercity': AvaNavSpec(required: {'bookingId': _id}, needsPhone: true),
+  'order.local_taxi': AvaNavSpec(required: {'tripId': _id}, needsPhone: true),
   'orders.all': AvaNavSpec(needsPhone: true),
 };
 

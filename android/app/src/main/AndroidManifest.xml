@@ -94,8 +94,6 @@
             <action android:name="android.intent.action.VIEW"/>
             <data android:scheme="https"/>
         </intent>
-        <!-- ChatGPT иловасини пакет бўйича очиш учун (Android 11+ кўринувчанлик). -->
-        <package android:name="com.openai.chatgpt"/>
         <!-- Click / Payme / Paynet — тўлов иловаларини пакет бўйича очиш учун. -->
         <package android:name="air.com.ssdsoftwaresolutions.clickuz"/>
         <package android:name="uz.dida.payme"/>

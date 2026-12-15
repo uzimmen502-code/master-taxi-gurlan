@@ -111,6 +111,12 @@ check('P10 xabar matnlari va xato matnlari — 3 tilda', () => {
     assert.strictEqual(t.title, t.i18n.uz_Cyrl.title);
   }
   assert.ok(ds.texts('prompt').body.includes(ds.DEVICE_SEC.PLAY_URL), 'eski APK uchun yangilash havolasi');
+  // Ega 2026-12-15: cheklov o'chiq (12-02 dan) — «tasdiqlandi» xabarida «24 soat yopiq» jumlasi YO'Q.
+  assert.strictEqual(ds.DEVICE_SEC.TRUST_LIMIT_ENABLED, false);
+  const ok = ds.texts('approved', { label: 'samsung SM-A556E', at: '15.12 09:12' });
+  for (const l of ['uz_Cyrl', 'uz_Latn', 'ru']) {
+    assert.ok(!/24/.test(ok.i18n[l].body), `approved/${l}: ${ok.i18n[l].body}`);
+  }
   for (const code of Object.keys(ds.MESSAGES)) {
     for (const l of ['uz_Cyrl', 'uz_Latn', 'ru']) assert.ok(ds.MESSAGES[code][l], `${code}/${l}`);
   }

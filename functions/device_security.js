@@ -367,10 +367,12 @@ function texts(kind, { label = '', city = '', at = '' } = {}) {
       uz_Latn: ['🔐 Yangi qurilma uçun administrator tasdiği söraldi', `Raqamingiz uçun yangi qurilmadan${meta ? ` (${meta})` : ''} administratorga sörov yuborildi. Siz bölmasangiz — şu telefonda «Yöq» ni bosing.`],
       ru: ['🔐 Запрошено подтверждение администратора', `Для вашего номера с нового устройства${meta ? ` (${meta})` : ''} отправлен запрос администратору. Если это не вы — нажмите «Нет» на этом телефоне.`],
     },
+    // Эга 2026-12-15: «тасдиқланган замон пул ечиш ва ўтказмаларга рухсат». Чеклов 12-02 дан бери ўчиқ
+    // (TRUST_LIMIT_ENABLED=false), лекин матнда «24 соат ёпиқ» қолиб кетганди — жумла фақат чеклов ёқилса қўшилади.
     approved: {
-      uz_Cyrl: ['✅ Янги қурилма тасдиқланди', `Янги қурилма${meta ? ` (${meta})` : ''} ҳисобингизга уланди. 24 соат пул ечиш ва ўтказмалар ёпиқ.`],
-      uz_Latn: ['✅ Yangi qurilma tasdiqlandi', `Yangi qurilma${meta ? ` (${meta})` : ''} hisobingizga ulandi. 24 soat pul yeçiş va ötkazmalar yopiq.`],
-      ru: ['✅ Новое устройство подтверждено', `Новое устройство${meta ? ` (${meta})` : ''} подключено к аккаунту. 24 часа вывод и переводы денег закрыты.`],
+      uz_Cyrl: ['✅ Янги қурилма тасдиқланди', `Янги қурилма${meta ? ` (${meta})` : ''} ҳисобингизга уланди.${DEVICE_SEC.TRUST_LIMIT_ENABLED ? ' 24 соат пул ечиш ва ўтказмалар ёпиқ.' : ''}`],
+      uz_Latn: ['✅ Yangi qurilma tasdiqlandi', `Yangi qurilma${meta ? ` (${meta})` : ''} hisobingizga ulandi.${DEVICE_SEC.TRUST_LIMIT_ENABLED ? ' 24 soat pul yeçiş va ötkazmalar yopiq.' : ''}`],
+      ru: ['✅ Новое устройство подтверждено', `Новое устройство${meta ? ` (${meta})` : ''} подключено к аккаунту.${DEVICE_SEC.TRUST_LIMIT_ENABLED ? ' 24 часа вывод и переводы денег закрыты.' : ''}`],
     },
     // Matn — ega so'zlari (2026-11-28), faqat ma'lumot uchun.
     reinstalled: {

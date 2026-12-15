@@ -2443,8 +2443,13 @@ void needPhoneForAction(BuildContext context) {
 ///
 /// Ҳамён пастки менюда йўқ; уни бош саҳифадаги ҳамён банери, AVA AI ва EV
 /// ичидаги «тўлдириш» чақиради.
-Future<void> openWalletScreen(BuildContext context) async {
-  final phone = phoneDigits(context.read<HomeController>().phone);
+Future<void> openWalletScreen(BuildContext context) =>
+    openWalletScreenFor(context, context.read<HomeController>().phone);
+
+/// Ҳамён экрани берилган телефон бўйича — `HomeController` йўқ жойлар учун (AVA AI нишони `wallet.home`,
+/// эга 2026-12-15); [openWalletScreen] ҳам шуни чақиради (битта очувчи).
+Future<void> openWalletScreenFor(BuildContext context, String rawPhone) async {
+  final phone = phoneDigits(rawPhone);
   if (phone.length < 9) {
     needPhoneForAction(context);
     return;

@@ -305,9 +305,10 @@ void main() {
   }, skip: !_enabled);
 
   // Эга 2026-12-15 (B вариант): қатлам иловадагидек очилади (Алишер, эркак), вақт юради — гуруҳ (2–3 киши) бирга
-  // югуряпти; бўш пауза (экранда энг кам одам, ёзув йўқ); гуруҳ сумкалар билан бирга қайтяпти ва етакчиси гапиряпти;
-  // етакчи исм билан чақиряпти (1–2-гап, ўзи). Номлар: home_crowd_b_<n>_<ҳолат>_<вақт>.png.
-  testWidgets('B вариант: гуруҳ югуради, пауза, гуруҳ сумка билан қайтади ва етакчи гапиради (375 dp)', (t) async {
+  // югуряпти; бўш пауза (экранда энг кам одам, ёзув йўқ); гуруҳ сумкалар билан бирга қайтяпти ва бир аъзоси гапиряпти;
+  // исм билан чақириш (эга 2026-12-15: исталган одам(лар) — 2-гапни бошқа одам айтган биринчи чақириш, 1–2-гап
+  // кўринади). Номлар: home_crowd_b_<n>_<ҳолат>_<вақт>.png.
+  testWidgets('B вариант: гуруҳ югуради, пауза, гуруҳ сумка билан қайтади ва гапиради, чақириш (375 dp)', (t) async {
     const w = _width - 2 * _pad;
     final m = jsonDecode(File('assets/lang/uz_Cyrl.json').readAsStringSync()) as Map<String, dynamic>;
     final phrases = [for (var i = 1; i <= 7; i++) m['home_crowd_p$i'] as String];
@@ -353,7 +354,7 @@ void main() {
         pause = at;
       }
     }
-    // Оддий гап: етакчиси Супермаркет қаторида, гуруҳдошлари ҳам сумка билан ёнида қайтяпти.
+    // Оддий гап: гапирувчи Супермаркет қаторида, гуруҳдошлари ҳам сумка билан ёнида қайтяпти.
     for (final e in pr.talk(pr.origin + 600)) {
       if (e.kind != 'phrase') continue;
       final at = e.at - pr.origin + 1.6;
@@ -364,13 +365,14 @@ void main() {
         break;
       }
     }
-    final call = pr.talk(pr.origin + 600).firstWhere((e) => e.kind == 'call');
+    final calls = pr.talk(pr.origin + 600).where((e) => e.kind == 'call');
+    final call = calls.firstWhere((e) => e.speakers[0] != e.speakers[1], orElse: () => calls.first);
     final callTime = call.at - pr.origin + HomeCrowdCallProbe.step + 1.0; // 1-гап кўтарилган, 2-гап бошланган
     final frames = <(String, double, (String, String), bool)>[
       ('home_crowd_b_1_group_running_${s(running!)}s', running, who, true),
       ('home_crowd_b_2_pause_${s(pause!)}s', pause, who, true),
       ('home_crowd_b_3_group_return_phrase_${s(ret!)}s', ret, who, true),
-      ('home_crowd_b_4_leader_call_${s(callTime)}s', callTime, who, true),
+      ('home_crowd_b_4_call_${s(callTime)}s', callTime, who, true),
     ]..sort((a, b) => a.$2.compareTo(b.$2));
     for (final (name, at, _, _) in frames) {
       final ps = people(at);

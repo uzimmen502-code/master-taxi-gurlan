@@ -135,7 +135,8 @@ List<(String, double)> _frames() {
   const w = _width - 2 * _pad;
   final out = <(String, double)>[];
   bool has(String name) => out.any((f) => f.$1 == name);
-  for (var k = 1; k < 30 && out.length < 6; k++) {
+  // Эга 2026-12-15: гуруҳда энг кўпи битта тушади — кўпроқ гуруҳ (аввал 30).
+  for (var k = 1; k < 80 && out.length < 6; k++) {
     final pr = HomeCrowdProbe(k, width: w);
     for (var i = 0; i < pr.count; i++) {
       if (!pr.down(i)) continue;
@@ -301,6 +302,84 @@ void main() {
           'textWidth=${l.width.toStringAsFixed(1)} roomAtMax=${math.min(l.x - l.maxHalf, narrow - l.x - l.maxHalf).toStringAsFixed(1)}');
     }
     await _shoot(t, [(name, end, who, true)], width: narrow + 2 * _pad);
+  }, skip: !_enabled);
+
+  // Эга 2026-12-15 (B вариант): қатлам иловадагидек очилади (Алишер, эркак), вақт юради — гуруҳ (2–3 киши) бирга
+  // югуряпти; бўш пауза (экранда энг кам одам, ёзув йўқ); гуруҳ сумкалар билан бирга қайтяпти ва етакчиси гапиряпти;
+  // етакчи исм билан чақиряпти (1–2-гап, ўзи). Номлар: home_crowd_b_<n>_<ҳолат>_<вақт>.png.
+  testWidgets('B вариант: гуруҳ югуради, пауза, гуруҳ сумка билан қайтади ва етакчи гапиради (375 dp)', (t) async {
+    const w = _width - 2 * _pad;
+    final m = jsonDecode(File('assets/lang/uz_Cyrl.json').readAsStringSync()) as Map<String, dynamic>;
+    final phrases = [for (var i = 1; i <= 7; i++) m['home_crowd_p$i'] as String];
+    final texts = (
+      male1: m['home_crowd_call_1m'] as String,
+      female1: m['home_crowd_call_1f'] as String,
+      male2: m['home_crowd_call_2m'] as String,
+      female2: m['home_crowd_call_2f'] as String,
+      third: m['home_crowd_call_3'] as String,
+    );
+    const who = ('Алишер Каримов', 'male');
+    final pr = HomeCrowdCallProbe(
+        width: w,
+        phrases: phrases,
+        callLines: homeCrowdCallLines(name: who.$1, gender: who.$2, texts: texts),
+        fontFamily: 'Inter');
+    String s(double v) => v.toStringAsFixed(1);
+    const period = HomeCrowdCallProbe.groupPeriod, back = HomeCrowdCallProbe.groupsBack;
+    final probes = <int, HomeCrowdProbe>{};
+    HomeCrowdProbe probe(int k) => probes.putIfAbsent(k, () => HomeCrowdProbe(k, width: w));
+    // [at] (кўринган вақт) да карточкалардаги одамлар: (гуруҳ, индекс, ҳолат).
+    List<(int, int, HomeCrowdState)> people(double at) {
+      final abs = pr.origin + at, kNow = (abs / period).floor();
+      return [
+        for (var k = kNow - back; k <= kNow; k++)
+          for (var i = 0; i < probe(k).count; i++)
+            if (probe(k).at(i, abs - probe(k).start) case final st? when st.x > 0 && st.x < w) (k, i, st),
+      ];
+    }
+
+    double? running, pause, ret;
+    var fewest = 99;
+    for (var f = 30; f < 180 * 10; f++) {
+      final at = f / 10, ps = people(at), quiet = pr.lines(pr.origin + at).isEmpty;
+      // Энг янги гуруҳ тўлиқ Супермаркет қаторида, карточка ўртасида югуряпти.
+      final kNow = ((pr.origin + at) / period).floor();
+      final run = [for (final p in ps) if (p.$1 == kNow && p.$3.act == 'run' && p.$3.row == 'top') p.$3.x];
+      if (running == null && run.length == probe(kNow).count && run.every((x) => x > w * 0.3 && x < w * 0.75)) {
+        running = at;
+      }
+      if (quiet && ps.length < fewest) {
+        fewest = ps.length;
+        pause = at;
+      }
+    }
+    // Оддий гап: етакчиси Супермаркет қаторида, гуруҳдошлари ҳам сумка билан ёнида қайтяпти.
+    for (final e in pr.talk(pr.origin + 600)) {
+      if (e.kind != 'phrase') continue;
+      final at = e.at - pr.origin + 1.6;
+      final (k, _) = e.speakers.single;
+      final mates = [for (final p in people(at)) if (p.$1 == k && p.$3.act == 'walk' && p.$3.row == 'top') p];
+      if (mates.length >= 2 && pr.lines(e.at + 1.6).single.row == 'top') {
+        ret = at;
+        break;
+      }
+    }
+    final call = pr.talk(pr.origin + 600).firstWhere((e) => e.kind == 'call');
+    final callTime = call.at - pr.origin + HomeCrowdCallProbe.step + 1.0; // 1-гап кўтарилган, 2-гап бошланган
+    final frames = <(String, double, (String, String), bool)>[
+      ('home_crowd_b_1_group_running_${s(running!)}s', running, who, true),
+      ('home_crowd_b_2_pause_${s(pause!)}s', pause, who, true),
+      ('home_crowd_b_3_group_return_phrase_${s(ret!)}s', ret, who, true),
+      ('home_crowd_b_4_leader_call_${s(callTime)}s', callTime, who, true),
+    ]..sort((a, b) => a.$2.compareTo(b.$2));
+    for (final (name, at, _, _) in frames) {
+      final ps = people(at);
+      // ignore: avoid_print
+      print('$name: ${ps.length} people on the cards '
+          '(${ps.map((p) => '${p.$1}/${p.$2}:${p.$3.act}/${p.$3.row}@${p.$3.x.toStringAsFixed(0)}').join(' ')}); '
+          'texts ${pr.lines(pr.origin + at).map((l) => '${l.kind}${l.line} by ${l.group}/${l.person}').join(', ')}');
+    }
+    await _shoot(t, frames);
   }, skip: !_enabled);
 
   // Эга 2026-12-07 («барча гаплар ўқиладиган даражада катта бўлсин»; чақириш гаплари 1,5 с оралиқда): 1080 × 2460 px

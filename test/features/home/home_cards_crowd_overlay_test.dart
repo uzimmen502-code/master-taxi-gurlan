@@ -127,17 +127,20 @@ void main() {
     return r;
   }
 
-  // Модел бўйича: 0-гуруҳда пастки қаторда (ўртада) кимдир турган вақтлар.
+  // Модел бўйича: пастки қаторда (ўртада) кимдир турган вақтлар (эга 2026-12-15: гуруҳда энг кўпи битта тушади —
+  // биринчи гуруҳлар бўйлаб; аввал фақат 0-гуруҳ).
   List<double> lowRowTimes() {
-    final pr = HomeCrowdProbe(0, width: 360);
     final out = <double>[];
-    for (var t = 0.0; t < 60 && out.length < 4; t += 0.25) {
-      for (var i = 0; i < pr.count; i++) {
-        final s = pr.at(i, t);
-        if (s != null && s.row == 'low' && s.x > 40 && s.x < 320) {
-          out.add(t - 0.5); // painter: t = time + 0.5
-          t += 6;
-          break;
+    for (var k = 0; k < 8 && out.length < 4; k++) {
+      final pr = HomeCrowdProbe(k, width: 360);
+      for (var t = 0.0; t < 40 && out.length < 4; t += 0.25) {
+        for (var i = 0; i < pr.count; i++) {
+          final s = pr.at(i, t);
+          if (s != null && s.row == 'low' && s.x > 40 && s.x < 320) {
+            out.add(pr.start + t - 0.5); // painter: t = time + 0.5
+            t += 40;
+            break;
+          }
         }
       }
     }
@@ -175,9 +178,10 @@ void main() {
   group('модел (эга 2026-12-06)', () {
     const w = 375.0, top = 73.0, low = 159.0;
 
-    test('тушувчилар — ҳар гуруҳда round(n×0.3) (~30 %), чиқувчилар — пастдан қайтаётганларнинг ~15 %', () {
-      var people = 0, down = 0, climbs = 0;
-      var lastClimb = 0, maxGap = 0;
+    // Эга 2026-12-15 (B вариант): гуруҳ 2–3 киши — энг кўпи битта тушади, улушлар аввалгидек (~30 % / ~15 %).
+    test('тушувчилар — гуруҳда энг кўпи 1, ўртача ~30 %; чиқувчилар — пастдан қайтаётганларнинг ~15 %', () {
+      var people = 0, down = 0, climbs = 0, groupsWithDown = 0;
+      var lastClimb = 0, maxGap = 0, lastDown = 0, maxDownGap = 0;
       for (var k = 0; k < 2000; k++) {
         final pr = HomeCrowdProbe(k, width: w);
         var d = 0, c = 0;
@@ -188,19 +192,32 @@ void main() {
             expect(pr.down(i), isTrue, reason: 'фақат пастдан қайтаётган тепага чиқади');
           }
         }
-        expect(d, (pr.count * 0.3).round(), reason: 'гуруҳ $k');
+        expect(d, lessThanOrEqualTo(1), reason: 'гуруҳ $k: энг кўпи битта тушади');
         expect(c, lessThanOrEqualTo(1));
         if (c > 0) {
           maxGap = k - lastClimb > maxGap ? k - lastClimb : maxGap;
           lastClimb = k;
         }
+        if (d > 0) {
+          groupsWithDown++;
+          maxDownGap = k - lastDown > maxDownGap ? k - lastDown : maxDownGap;
+          lastDown = k;
+        }
         people += pr.count;
         down += d;
         climbs += c;
       }
-      expect(down / people, inInclusiveRange(0.28, 0.34), reason: '$down / $people');
+      // ignore: avoid_print
+      print('crowd shares: down ${(100 * down / people).toStringAsFixed(1)}% of people '
+          '(${(100 * groupsWithDown / 2000).toStringAsFixed(1)}% of groups, longest run without $maxDownGap groups), '
+          'climb ${(100 * climbs / down).toStringAsFixed(1)}% of down, longest gap between climbs $maxGap groups '
+          '(${(maxGap * HomeCrowdCallProbe.groupPeriod).toStringAsFixed(0)} s)');
+      expect(down / people, inInclusiveRange(0.28, 0.32), reason: '$down / $people');
       expect(climbs / down, inInclusiveRange(0.14, 0.16), reason: '$climbs / $down');
-      expect(maxGap, lessThanOrEqualTo(6), reason: 'чиқиш узоқ кутдирмайди (гуруҳлар бўйлаб)');
+      expect(maxDownGap, lessThanOrEqualTo(3), reason: 'тушиш узоқ кутдирмайди (гуруҳлар бўйлаб)');
+      // Аввал энг узун оралиқ 6 гуруҳ × 16,5 с = 99 с эди. Эга 2026-12-15: одам камайди (29 → 21,4 киши/дақ, гуруҳда
+      // 0–1 тушувчи) — чиқувчи вақт бўйича сийракроқ: ўлчанган 21 гуруҳ × 7 с = 147 с.
+      expect(maxGap * HomeCrowdCallProbe.groupPeriod, lessThanOrEqualTo(150), reason: 'чиқиш узоқ кутдирмайди');
       // Бошқа экран энида ҳам улушлар ўзгармайди.
       var d2 = 0, n2 = 0;
       for (var k = 0; k < 500; k++) {
@@ -210,7 +227,7 @@ void main() {
           if (pr.down(i)) d2++;
         }
       }
-      expect(d2 / n2, inInclusiveRange(0.28, 0.34));
+      expect(d2 / n2, inInclusiveRange(0.28, 0.32));
     });
 
     test('тушиш жойлари турлича, усуллар турлича (осилиб / сирпаниб / сакраб)', () {
@@ -334,54 +351,120 @@ void main() {
       }
     });
 
-    // Эга 2026-12-07 («одамлар зичроқ юрсин»; етакчи: «устма-уст юрувчилар бугунгидан кўп бўлмасин» — 296 да).
-    // Аввал (гуруҳ ҳар 22 с, тўда бўлиб қайтиш): 21,8 киши/дақ, Супермаркет қаторида бир-бирининг устидаги (8 px дан
-    // яқин) сумкали жуфтлар — кадрига 0,80, кадрларнинг 47 % ида.
-    test('зичлик: дақиқасига кўпроқ одам, Супермаркет қатори бўш қолмайди, устма-уст юрувчилар 296 да аввалгидан кўп эмас',
-        () {
+    // Эга 2026-12-15 (B вариант, «одамлар жуда зич»): гуруҳ ҳар 7 с, 2–3 киши, бирга югуради, гуруҳ бўлиб қайтади.
+    test('B вариант: гуруҳ ҳар 7 с, 2–3 киши (навбат билан 3 / 2)', () {
+      expect(HomeCrowdCallProbe.groupPeriod, 7.0);
+      for (var k = 0; k < 500; k++) {
+        final pr = HomeCrowdProbe(k, width: w);
+        expect(pr.start, closeTo(k * 7.0, 1e-9));
+        expect(pr.count, inInclusiveRange(2, 3), reason: 'гуруҳ $k');
+        expect(pr.count, k.isEven ? 3 : 2, reason: 'гуруҳ $k');
+      }
+    });
+
+    test('B вариант: гуруҳ бирга (яқин) югуради — бир-бирини қувиб ўтмайди', () {
+      for (final width in [296.0, 343.0, 379.0]) {
+        for (var k = 0; k < 300; k++) {
+          final pr = HomeCrowdProbe(k, width: width, lowerCard: false);
+          for (var t = 0.0; t < 12; t += 0.05) {
+            final xs = [for (var i = 0; i < pr.count; i++) pr.at(i, t)];
+            for (var i = 1; i < pr.count; i++) {
+              final a = xs[i - 1], b = xs[i];
+              if (a == null || b == null || a.act != 'run' || b.act != 'run') continue;
+              final gap = a.x - b.x; // олдиндаги — олдинги индекс
+              expect(gap, greaterThan(0), reason: '$width гуруҳ $k t=$t: қувиб ўтмайди');
+              expect(gap, lessThan(60), reason: '$width гуруҳ $k t=$t: бирга, яқин (аввал ҳар ким ўз тезлигида тарқаларди)');
+            }
+          }
+        }
+      }
+    });
+
+    test('B вариант: гуруҳ ўтиб бўлгач бирга қайтади — 0,6 с оралиқ, тезроғи олдин, тезлик аввалгидан 2 баравар', () {
+      // Аввалги қайтиш тезлиги (px/с): кичик сумка 27–33, ўрта 19–24, катта 13–17.
+      const old = [(27.0, 33.0), (19.0, 24.0), (13.0, 17.0)];
+      for (final width in [296.0, 343.0, 379.0]) {
+        for (var k = 0; k < 300; k++) {
+          final pr = HomeCrowdProbe(k, width: width, lowerCard: false);
+          var crossed = 0.0;
+          for (var i = 0; i < pr.count; i++) {
+            // Югуриб ўтиб бўлган пайт (ўнг четдан чиқди) — шу пайтгача ҳеч ким қайтмайди.
+            var t = 0.0, ran = false;
+            for (;; t += 0.01) {
+              final run = pr.at(i, t)?.act == 'run';
+              if (ran && !run) break;
+              ran = ran || run;
+            }
+            crossed = math.max(crossed, t);
+          }
+          final rets = [for (var i = 0; i < pr.count; i++) pr.returnAt(i)]..sort();
+          expect(rets.first, greaterThanOrEqualTo(crossed - 0.02), reason: '$width гуруҳ $k: ҳамма ўтиб бўлгач');
+          expect(rets.first - crossed, lessThan(1.0), reason: '$width гуруҳ $k: кўп кутмайди');
+          for (var j = 1; j < rets.length; j++) {
+            expect(rets[j] - rets[j - 1], closeTo(HomeCrowdCallProbe.retGap, 1e-9), reason: '$width гуруҳ $k');
+          }
+          double speed(int i) {
+            final t0 = pr.returnAt(i) + 1;
+            return pr.at(i, t0)!.x - pr.at(i, t0 + 1)!.x;
+          }
+
+          final order = [for (var i = 0; i < pr.count; i++) i]..sort((a, b) => pr.returnAt(a).compareTo(pr.returnAt(b)));
+          for (var j = 0; j < order.length; j++) {
+            final i = order[j], v = speed(i);
+            final (lo, hi) = old[pr.bag(i)];
+            expect(v, inInclusiveRange(2 * lo - 1e-6, 2 * hi + 1e-6), reason: '$width гуруҳ $k/$i: сумкага боғлиқ × 2');
+            if (j > 0) expect(v, lessThanOrEqualTo(speed(order[j - 1]) + 1e-9), reason: 'тезроғи олдин — қувиб ўтмайди');
+          }
+        }
+      }
+    });
+
+    // Эга 2026-12-15 (B вариант; топшириқда «экранда энг кўпи ~5 киши»). Қатлам (иккала карточка) ичида кўринадиган
+    // одамлар — 2 соат, 10 кадр/с. Аввал (гуруҳ ҳар 16,5 с, 9–10 / 6–7 киши, секин қайтиш): 29 киши/дақ, экранда 8–12.
+    // Ўлчанган: ўртача 3,97 / 4,58 / 5,04; энг кўпи 8 / 8 / 10 (> 6 — кадрларнинг 3,3 / 9,3 / 17,1 % ида): 7 с, 2–3 киши
+    // ва 2 × тезликда катта сумкали қайтувчи 343 энида ~13 с кўринади — 3 гуруҳ устма-уст тушади; «энг кўпи 5» шу
+    // параметрлар билан бўлмайди (ҳисобот — эга қарори керак). Регрессия чегаралари — ўлчанган қийматлар.
+    test('B вариант: дақиқасига 21,4 киши; экрандаги одамлар сони (2 соат, 10 кадр/с)', () {
       const period = HomeCrowdCallProbe.groupPeriod, back = HomeCrowdCallProbe.groupsBack;
-      for (final width in [296.0, 343.0]) {
+      for (final (width, maxOnScreen, avgOnScreen) in [(296.0, 8, 4.0), (343.0, 8, 4.6), (379.0, 10, 5.1)]) {
         final probes = <int, HomeCrowdProbe>{};
         HomeCrowdProbe probe(int k) => probes.putIfAbsent(k, () => HomeCrowdProbe(k, width: width));
         var people = 0;
         for (var k = 0; k < 400; k++) {
           people += probe(k).count;
         }
-        var frames = 0, pairs = 0, withPair = 0, empty = 0, onRow = 0;
+        final hist = List.filled(20, 0);
+        var frames = 0, sum = 0, most = 0;
         for (var f = 0; f < 2 * 3600 * 10; f++) {
           final t = (back + 2) * period + f / 10;
           final kNow = (t / period).floor();
-          final walk = <double>[];
+          var n = 0;
           for (var k = kNow - back; k <= kNow; k++) {
             final pr = probe(k);
             for (var i = 0; i < pr.count; i++) {
               final s = pr.at(i, t - pr.start);
-              if (s == null || s.row != 'top' || s.x < 0 || s.x > width) continue;
-              onRow++;
-              if (s.act == 'walk') walk.add(s.x);
+              if (s != null && s.x > 0 && s.x < width) n++;
             }
           }
-          var p = 0;
-          for (var a = 0; a < walk.length; a++) {
-            for (var b = a + 1; b < walk.length; b++) {
-              if ((walk[a] - walk[b]).abs() < 8) p++;
-            }
+          // Чизиладиган гуруҳлардан олдингилари карточкада йўқ (painter уларни чизмайди).
+          final old = probe(kNow - back - 1);
+          for (var i = 0; i < old.count; i++) {
+            expect(old.at(i, t - old.start), isNull, reason: '$width t=$t');
           }
           frames++;
-          pairs += p;
-          if (p > 0) withPair++;
-          if (walk.isEmpty) empty++;
+          sum += n;
+          hist[n]++;
+          most = math.max(most, n);
         }
         final perMin = people / (400 * period) * 60;
+        String pct(int from) => (100 * hist.skip(from).fold(0, (a, b) => a + b) / frames).toStringAsFixed(2);
         // ignore: avoid_print
-        print('crowd density w=$width: ${perMin.toStringAsFixed(1)} people/min (before 21.8), avg on top row '
-            '${(onRow / frames).toStringAsFixed(2)}, no walker on top row ${(100 * empty / frames).toStringAsFixed(1)}% '
-            'of frames, overlapping walker pairs ${(pairs / frames).toStringAsFixed(3)}/frame (before 0.80 at 296) in '
-            '${(100 * withPair / frames).toStringAsFixed(1)}% of frames (before 47%)');
-        // Эга 2026-12-08: 82 с ли гаплар айланишида 40 киши (аввал 60).
-        expect(perMin * 82 / 60, closeTo(40, 1.5), reason: '82 с да 40 киши');
-        expect(empty / frames, lessThan(0.01), reason: 'Супермаркет қаторида доим сумкали одам бор');
-        if (width == 296) expect(pairs / frames, lessThanOrEqualTo(0.80), reason: 'устма-уст юрувчилар кўпаймайди');
+        print('crowd on screen w=$width: ${perMin.toStringAsFixed(1)} people/min (before 29.1), '
+            'avg ${(sum / frames).toStringAsFixed(2)}, max $most, >5 in ${pct(6)}% of frames, >6 in ${pct(7)}%, '
+            '>7 in ${pct(8)}%; histogram ${[for (var n = 0; n <= most; n++) '$n:${(100 * hist[n] / frames).toStringAsFixed(1)}%'].join(' ')}');
+        expect(perMin, closeTo(2.5 / 7 * 60, 0.05), reason: '21,4 киши/дақ');
+        expect(sum / frames, lessThanOrEqualTo(avgOnScreen), reason: 'ўртача');
+        expect(most, lessThanOrEqualTo(maxOnScreen), reason: 'энг кўпи');
       }
     });
   });
@@ -461,11 +544,17 @@ void main() {
     // Эга 2026-12-14 («матнлар кўпроқ бўлсин»): оддий гап ёзуви одам четга яқин бўлса чет олдида тўхтаб туради
     // ([_fitFollow]) — карточкадаги ҳар қайтаётган гапира олади. Қайта ўлчанган: 0,76 / 1,23 / 1,50 / 1,71 мин⁻¹;
     // энг узун оралиқ ҳамма энда 2,50 с; ≤ 2,5 с — 100 %.
-    for (final (w, minCallsPerMin, maxGapLimit, share25) in [
-      (296.0, 0.7, 2.5, 0.99),
-      (328.0, 1.2, 2.5, 0.99),
-      (343.0, 1.45, 2.5, 0.99),
-      (379.0, 1.65, 2.5, 0.99),
+    // Эга 2026-12-15 (B вариант, «гуруҳга битта гап»): гуруҳ ҳар 7 с, 2–3 киши — гаплар табиий камаяди (одатда ҳар
+    // гуруҳга битта, оралиқ кейинги гуруҳ келгунча); чақиришни битта (секин, катта сумкали) етакчи айтади — у ~10 с
+    // карточкада бўлиши керак, тор экранда кам. Қайта ўлчанган (2 соат; исм бор / йўқ): чақириш 0,34 / 1,01 / 1,11 /
+    // 1,50 мин⁻¹ (аввал 0,76 / 1,23 / 1,50 / 1,71); ҳамма ёзув 7,5 / 7,3 / 7,3 / 7,2 мин⁻¹ (аввал ~9,4); энг узун оралиқ
+    // 16,8 / 12,2 / 12,25 / 10,7 с; ≤ 7 с — 90,1 / 93,8 / 94,7 / 97,0 %. Регрессия чегаралари бир оз ёмонроқ.
+    // (Охирги майдон — оралиқларнинг ≤ 7 с улуши.)
+    for (final (w, minCallsPerMin, maxGapLimit, share7) in [
+      (296.0, 0.3, 17.0, 0.89),
+      (328.0, 0.95, 12.5, 0.93),
+      (343.0, 1.05, 12.5, 0.94),
+      (379.0, 1.4, 11.0, 0.96),
     ]) {
       late final real = phrasesOf('uz_Cyrl');
       late final lines = homeCrowdCallLines(name: 'Алишер', gender: 'male', texts: texts('uz_Cyrl'));
@@ -488,9 +577,9 @@ void main() {
           expect(first.at - o, inInclusiveRange(1.0, 1.5));
           expect(first.dir, -1, reason: 'энг кўп кўриладиган биринчи чақириш — секин юрадиганлардан');
         } else {
-          // Тор экранда мос уч киши кам: 0,5 с ичида йўқ — шу навбатда оддий гап.
+          // Тор экранда чақира оладиган етакчи кам: 0,5 с ичида йўқ — шу навбатда оддий гап.
           for (var j = 0; j * HomeCrowdCallProbe.scan <= HomeCrowdCallProbe.slack + 1e-9; j++) {
-            expect(pr.trioAt(pr.firstCallFrom + j * HomeCrowdCallProbe.scan), isFalse);
+            expect(pr.callAt(pr.firstCallFrom + j * HomeCrowdCallProbe.scan), isFalse);
           }
         }
         // Кўринган пайтда Супермаркет қаторида югураётганлар ҳам, сумка билан қайтаётганлар ҳам бор.
@@ -505,7 +594,8 @@ void main() {
           }
         }
         expect(run, greaterThan(0), reason: 'югураётганлар');
-        expect(ret, greaterThanOrEqualTo(3), reason: 'сумка билан қайтаётганлар');
+        // Эга 2026-12-15: гуруҳ 2–3 киши — камида бир қайтаётган гуруҳ (аввал 3 киши).
+        expect(ret, greaterThanOrEqualTo(2), reason: 'сумка билан қайтаётганлар');
       });
 
       // Эга 2026-12-07 (етакчи қарори). Ҳар воқеа қоида бўйича (тестда мустақил текширилади): навбат [s] — олдингиси
@@ -529,8 +619,9 @@ void main() {
         const look = 20; // 1 с
         var n = 0, calls = 0, slots = 0, fallback = 0, silent = 0, phrases = 0, full = 0;
         var maxGap = 0.0, minF = 1.0;
+        var spoke = -1; // эга 2026-12-15: гапирган охирги гуруҳ
         final said = <int>{}, gaps = <double>[];
-        bool canPhrase(double t) => (cp.bestFactor(t, n) ?? 0) >= floor;
+        bool canPhrase(double t) => (cp.bestFactor(t, n, after: spoke) ?? 0) >= floor;
         for (var i = 0; i < ev.length; i++) {
           final e = ev[i];
           final s = i == 0 ? cp.firstCallFrom : ev[i - 1].end + gap;
@@ -549,30 +640,36 @@ void main() {
             gaps.add(g);
             maxGap = math.max(maxGap, g);
           }
+          // Эга 2026-12-15: гуруҳга битта гап, уни битта одам — гуруҳ етакчиси (энг секин қайтаётгани) айтади.
+          final k = e.speakers.first.$1;
+          expect(k, greaterThan(spoke), reason: '$i: гуруҳ $k яна гапирмайди');
+          expect(e.speakers.toSet(), {(k, probe(k).leader)}, reason: '$i: фақат етакчи');
           for (var q = look + 1; q < j; q++) {
-            if (callSlot) expect(cp.trioAt(at(q)), isFalse, reason: '$i/$q: мос уч киши бор эди');
+            if (callSlot) expect(cp.callAt(at(q), after: spoke), isFalse, reason: '$i/$q: чақира оладиган бор эди');
             expect(canPhrase(at(q)), isFalse, reason: '$i/$q: гапирувчи бор эди');
           }
           if (e.kind == 'call') {
             expect(callSlot, isTrue, reason: '$i: чақиришдан кейин оддий гап');
-            expect(cp.trioAt(e.at), isTrue);
+            expect(cp.callAt(e.at, after: spoke), isTrue);
             for (final f in e.scales) {
               expect(f, inInclusiveRange(floor - 1e-12, 1.0), reason: '$i');
               minF = math.min(minF, f);
             }
             calls++;
+            spoke = k;
             continue;
           }
           if (callSlot) fallback++;
           expect(e.phrase, n, reason: '$i: қатъий тартиб');
           final f = e.scales.single;
-          expect(f, closeTo(cp.bestFactor(e.at, n)!, 1e-9), reason: '$i: энг яхши гапирувчи');
+          expect(f, closeTo(cp.bestFactor(e.at, n, after: spoke)!, 1e-9), reason: '$i: энг яхши гапирувчи');
           expect(f, inInclusiveRange(floor - 1e-12, 1.0), reason: '$i');
           if (f > 1 - 1e-9) full++;
           minF = math.min(minF, f);
           phrases++;
           said.add(e.phrase);
           n = (n + 1) % 7;
+          spoke = k;
         }
         return (
           calls: calls,
@@ -592,7 +689,7 @@ void main() {
       for (final named in [true, false]) {
         final label = named ? 'name' : 'no-name';
         test('$w $label: 2 дақиқа ва 2 соат — навбатма-навбат, p1..p7 қатъий тартиб, 100 % айтилади, ёзув ≥ 0,85; '
-            'оралиқлар кўпи ≤ 2,5 с, энг узуни чегарада', () {
+            'гуруҳга битта гап, фақат етакчи; оралиқлар кўпи ≤ 7 с, энг узуни чегарада', () {
           final cp = named ? pr : nn;
           final e2 = named ? talk2 : nn.talk(nn.origin + 120), el = named ? talkLong : nn.talk(nn.origin + 2 * 3600);
           final r2 = check(cp, e2), rl = check(cp, el);
@@ -605,6 +702,7 @@ void main() {
                 '(${(r.calls / minutes).toStringAsFixed(2)}/min) silent=${r.silent} phrases=${r.phrases} '
                 'full-size=${(100 * r.full / math.max(1, r.phrases)).toStringAsFixed(0)}% '
                 'minScale=${r.minF.toStringAsFixed(2)} gaps<=2.5s=${pct(r.gaps, 2.5)}% <=3s=${pct(r.gaps, 3)}% '
+                '<=7s=${pct(r.gaps, 7)}% (${(items / minutes).toStringAsFixed(2)} texts/min) '
                 'median=${sorted[sorted.length ~/ 2].toStringAsFixed(2)} max=${r.maxGap.toStringAsFixed(2)} s '
                 'said=${(r.said.toList()..sort()).map((p) => p + 1).join(',')}');
           }
@@ -614,8 +712,8 @@ void main() {
             expect(r.maxGap, lessThanOrEqualTo(maxGapLimit + 1e-9), reason: 'энг узун оралиқ');
           }
           expect(rl.said, hasLength(7), reason: '7 гапнинг ҳаммаси айтилади');
-          expect(rl.gaps.where((g) => g <= 2.5 + 1e-9).length / rl.gaps.length, greaterThanOrEqualTo(share25),
-              reason: 'оралиқларнинг кўпи ≤ 2,5 с');
+          expect(rl.gaps.where((g) => g <= 7 + 1e-9).length / rl.gaps.length, greaterThanOrEqualTo(share7),
+              reason: 'оралиқларнинг кўпи ≤ 7 с (гуруҳ даври)');
           if (named) {
             expect(rl.calls / 120, greaterThanOrEqualTo(minCallsPerMin), reason: 'дақиқасига чақириш');
             expect(calls.where((c) => c.dir > 0), isEmpty,
@@ -627,9 +725,10 @@ void main() {
       }
 
       // Эга 2026-12-08: ҳар гап кейингиси чиққунча (2,75 с; аввал 1,5) тўлиқ кўринади, алмашишда 0,25 с хиралашади.
-      test('$w: чақириш гаплари оддий гапдек — 0,0 / 2,75 / 5,5 с да ўз одамининг тепасидан чиқиб кўтарилади ва '
-          'катталашади, кейингиси чиққунча тўлиқ, чиққанда олдингиси хиралашади; уч киши ёнма-ён', () {
-        expect(calls.length, greaterThan(20));
+      // Эга 2026-12-15: уч гапни битта етакчи айтади (аввал — ёнма-ён уч киши).
+      test('$w: чақириш гаплари оддий гапдек — 0,0 / 2,75 / 5,5 с да етакчининг тепасидан чиқиб кўтарилади ва '
+          'катталашади, кейингиси чиққунча тўлиқ; уч гапни битта етакчи айтади', () {
+        expect(calls.length, greaterThan(5));
         const fade = HomeCrowdCallProbe.fade, life = HomeCrowdCallProbe.phraseLife, step = HomeCrowdCallProbe.step;
         expect(step, 2.75);
         for (final c in calls.take(25)) {
@@ -687,50 +786,25 @@ void main() {
             expect(seen, greaterThan(120), reason: '$j');
           }
 
-          // Ҳар кадрда: ўз одами (Супермаркет қаторида, ўша ҳаракатда) устида, у билан юради; ёзув
-          // экранда; гапираётган фойдаланувчига юзланган (3-гапда — 1,6 с).
-          final act = c.dir > 0 ? 'run' : 'walk';
+          // Ҳар кадрда: етакчи (Супермаркет қаторида, сумка билан қайтаётган, карточка ичида) устида, у билан юради;
+          // одам четга яқинлашса ёзув чет олдида тўхтаб туради (эга 2026-12-15 дан чақиришда ҳам — оддий гапдек);
+          // ёзув экранда; гапираётган фойдаланувчига юзланган (3-гапда — 1,6 с).
+          expect(c.dir, -1, reason: 'сумка билан қайтаётган етакчи');
+          expect(c.speakers.toSet(), hasLength(1), reason: 'уч гапни битта етакчи айтади');
+          final (k, i) = c.speakers.first;
           for (var u = 0.0; u < HomeCrowdCallProbe.length; u += 1 / 30) {
             for (final l in at(u)) {
-              final (k, i) = c.speakers[l.line];
               final s = stateOf(k, i, c.at + u)!;
-              expect((s.act, s.row), (act, 'top'), reason: 'Супермаркет қаторида, ўша ҳаракатда');
+              expect((s.act, s.row), ('walk', 'top'), reason: 'Супермаркет қаторида, сумка билан қайтаётган');
+              expect(s.x, inInclusiveRange(HomeCrowdCallProbe.sayEdge - 1e-6, w - HomeCrowdCallProbe.sayEdge + 1e-6),
+                  reason: 'етакчи карточка ичида');
               expect((l.group, l.person), (k, i));
               expect(l.speakerX, closeTo(s.x, 1e-6), reason: 'гап ўз одами билан юради');
-              expect(l.x, closeTo(l.speakerX, 1e-9), reason: 'одамнинг тепасида');
-              // Эга 2026-12-07: ёзув ҳар кадрда (шу пайтдаги ўлчамида; охирида — энг каттасида) экранда ([_fit]).
-              expect(l.x - l.half, greaterThanOrEqualTo(-1e-9), reason: 'ёзув экранда');
-              expect(l.x + l.half, lessThanOrEqualTo(w + 1e-9));
+              // Эга 2026-12-07: ёзув ҳар кадрда (шу пайтдаги ўлчамида; охирида — энг каттасида) экранда.
+              final room = math.min(l.x - l.half, w - l.x - l.half);
+              expect(room, greaterThanOrEqualTo(-1e-9), reason: 'ёзув экранда');
+              if ((l.x - l.speakerX).abs() > 1e-9) expect(room, closeTo(0, 1e-6), reason: 'фақат чет олдида сурилади');
               expect(l.front, u - step * l.line < (l.line < 2 ? step + fade / 2 : 1.725), reason: '${l.line} $u');
-            }
-          }
-
-          // Олдиндаги — юриш томонида (қайтаётганларда чапда); ораларида Супермаркет қаторидаги бошқа ҳеч ким йўқ
-          // (тушаётган / чиқаётганлар ҳам, ҳамма гуруҳлар).
-          final xs = [for (var j = 0; j < 3; j++) stateOf(c.speakers[j].$1, c.speakers[j].$2, c.at)!.x];
-          expect(c.dir < 0 ? xs[0] < xs[1] && xs[1] < xs[2] : xs[0] > xs[1] && xs[1] > xs[2], isTrue, reason: '$xs');
-          final lo = xs.reduce(math.min), hi = xs.reduce(math.max);
-          final kNow = (c.at / HomeCrowdCallProbe.groupPeriod).floor();
-          final others = [
-            for (var k = kNow - HomeCrowdCallProbe.groupsBack; k <= kNow; k++)
-              for (var i = 0; i < probe(k).count; i++)
-                if (!c.speakers.contains((k, i)))
-                  if (stateOf(k, i, c.at) case final s? when s.row == 'top' || s.act == 'descend' || s.act == 'climb') s.x,
-          ];
-          expect(others.where((x) => x > lo && x < hi), isEmpty, reason: 'уч киши ёнма-ён');
-          // Гап кейингисига ўтаётганда оралиқ 10–90 px; тартиб охиригача сақланади.
-          for (final (j, us) in [(0, [step, step + fade]), (1, [2 * step, 2 * step + fade])]) {
-            for (final u in us) {
-              final a = stateOf(c.speakers[j].$1, c.speakers[j].$2, c.at + u)!;
-              final b = stateOf(c.speakers[j + 1].$1, c.speakers[j + 1].$2, c.at + u)!;
-              expect((b.x - a.x).abs(),
-                  inInclusiveRange(HomeCrowdCallProbe.minGap - 1e-9, HomeCrowdCallProbe.maxGap + 1e-9),
-                  reason: '${c.at} $j/$u');
-            }
-            final a = stateOf(c.speakers[j].$1, c.speakers[j].$2, c.at + HomeCrowdCallProbe.length);
-            final b = stateOf(c.speakers[j + 1].$1, c.speakers[j + 1].$2, c.at + HomeCrowdCallProbe.length);
-            if (a != null && b != null && a.act == act && b.act == act && a.row == 'top' && b.row == 'top') {
-              expect((b.x - a.x) * -c.dir, greaterThan(0), reason: '${c.at}: қувиб ўтмайди');
             }
           }
         }
@@ -745,31 +819,33 @@ void main() {
           final bad = <String>[];
           var shown = 0, fullFrames = 0, lowFrames = 0, badCount = 0;
           var closest = double.infinity, minFactor = 1.0;
-          var phraseFrames = 0, shiftedFrames = 0, maxShift = 0.0;
+          var phraseFrames = 0, shiftedFrames = 0, farFrames = 0, maxShift = 0.0;
+          var multi = 0;
           for (var f = 0; f < 2 * 3600 * 30; f++) {
             final t = cp.origin + f / 30;
-            for (final l in cp.lines(t)) {
+            final ls = cp.lines(t);
+            // Эга 2026-12-15: бир вақтда энг кўпи битта гуруҳ гапи — битта гапирувчи.
+            if (ls.map((l) => (l.group, l.person)).toSet().length > 1) multi++;
+            for (final l in ls) {
               shown++;
               final s = stateOf(l.group, l.person, t);
-              // Эга 2026-12-07: шу пайтдаги ўлчамида ([_fit] — ёзув ва одам чизиқли ўзгаради; охирида энг каттаси).
+              // Эга 2026-12-07: шу пайтдаги ўлчамида (ёзув ва одам чизиқли ўзгаради; охирида энг каттаси).
               final room = math.min(l.x - l.half, w - l.x - l.half);
               if (room < closest) closest = room;
               if (l.factor < minFactor) minFactor = l.factor;
               if (l.factor > 1 - 1e-9) fullFrames++;
               if (l.row == 'low') lowFrames++;
               // Эга 2026-12-14 («матнлар кўпроқ бўлсин»): оддий гап ёзуви одам устида, одам четга яқин бўлса — чет олдида
-              // тўхтаб туради (карточка ичида, [room] ≥ 0); чақириш гаплари доим айнан ўз одами устида.
+              // тўхтаб туради (карточка ичида, [room] ≥ 0); эга 2026-12-15 дан чақириш гаплари ҳам (битта етакчи).
               final shift = (l.x - l.speakerX).abs();
-              if (l.kind != 'call') {
-                phraseFrames++;
-                if (shift > 1e-9) shiftedFrames++;
-                maxShift = math.max(maxShift, shift);
-              }
+              phraseFrames++;
+              if (shift > 1e-9) shiftedFrames++;
+              if (shift > 40) farFrames++;
+              maxShift = math.max(maxShift, shift);
               if (s == null ||
                   s.row != l.row ||
                   (s.x - l.speakerX).abs() > 1e-6 ||
-                  (l.kind == 'call' && shift > 1e-9) ||
-                  (l.kind != 'call' && shift > 1e-9 && room > 1e-6) ||
+                  (shift > 1e-9 && room > 1e-6) ||
                   room < -1e-9 ||
                   l.half > l.maxHalf + 1e-9 ||
                   l.factor < HomeCrowdCallProbe.fitFloor - 1e-12 ||
@@ -786,8 +862,10 @@ void main() {
               'now ${closest.toStringAsFixed(1)} px, full size ${(100 * fullFrames / shown).toStringAsFixed(0)}% of '
               'frames, min scale factor ${minFactor.toStringAsFixed(2)}, from the lower row $lowFrames frames, phrase text '
               'held at the edge ${(100 * shiftedFrames / math.max(1, phraseFrames)).toStringAsFixed(1)}% of frames '
-              '(max ${maxShift.toStringAsFixed(0)} px off the speaker)');
+              '(>40 px ${(100 * farFrames / math.max(1, phraseFrames)).toStringAsFixed(1)}%, max '
+              '${maxShift.toStringAsFixed(0)} px off the speaker), frames with 2+ speakers $multi');
           expect(bad, isEmpty);
+          expect(multi, 0, reason: 'бир вақтда битта гуруҳ гапи');
           expect(shown, greaterThan(50000));
           expect(lowFrames, greaterThan(0), reason: 'пастки қатордагилар ҳам гапиради (эга 2026-12-07)');
         });
@@ -932,8 +1010,8 @@ void main() {
           expect(ink[i].outside, 0, reason: '$name ${times[i]}: ёзувдан бошқа ҳеч нарса йўқ');
           expect(ink[i].cx, closeTo(l.x, 6), reason: '$name ${times[i]}: ўз одами устида');
         }
-        // Одам юрди — ёзув ҳам шунча сурилди.
-        expect(ink[5].cx - ink[4].cx, closeTo(l3b.speakerX - l3a.speakerX, 2.5), reason: '$name: одам билан юради');
+        // Одам юрди — ёзув ҳам шунча сурилди (эга 2026-12-15: чет олдида тўхтаб турса — зонддаги ёзув жойи бўйича).
+        expect(ink[5].cx - ink[4].cx, closeTo(l3b.x - l3a.x, 2.5), reason: '$name: одам билан юради');
         expect((l3b.speakerX - l3a.speakerX).abs(), greaterThan(8));
       }
       expect([for (final r in await inkAbove(t, times, name: '')) r.ink], everyElement(0), reason: 'исм йўқ');
@@ -955,7 +1033,12 @@ void main() {
       ].first;
       // Оддий гап — икки пайтда: ўз одами устида, одам юрган сари ёзув ҳам сурилади (Супермаркет қаторидаги одам гапи —
       // 2,2 с да ёзув 0..40 px қаторларда; пастки қатордагиники у ерга 3,4 с дан кейин етади).
-      final ph = long.firstWhere((e) => e.kind == 'phrase' && pr.lines(e.at + 2.2).single.row == 'top');
+      bool onSpeaker(HomeCrowdLine l) => (l.x - l.speakerX).abs() < 1e-9; // чет олдида тўхтаб турмаган
+      final ph = long.firstWhere((e) =>
+          e.kind == 'phrase' &&
+          pr.lines(e.at + 2.2).single.row == 'top' &&
+          onSpeaker(pr.lines(e.at + 2.2).single) &&
+          onSpeaker(pr.lines(e.at + 3.0).single));
       final pa = pr.lines(ph.at + 2.2).single, pb = pr.lines(ph.at + 3.0).single;
       expect((pa.kind, pa.line), ('phrase', ph.phrase));
       // (кўринган вақт, кутилган: 0 — ҳеч нарса, 1 — ёзув, 2 — ёзув шу ерда)

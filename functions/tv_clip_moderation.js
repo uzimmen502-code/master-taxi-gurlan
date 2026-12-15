@@ -58,4 +58,44 @@ function tvClipBackfillRequested(before, after) {
   return true;
 }
 
-module.exports = {tvClipBecameApproved, tvClipContentEdited, tvClipBackfillRequested, TV_CLIP_CONTENT_KEYS};
+/**
+ * Медиа телефонсиз папкага КЎЧИРИЛДИМИ (эга 2026-12-15, `tools/migrate_tv_media_phone_free.js`): сервер АЙНИ файлни
+ * `tv_clips/<телефон>/<ном>` дан `tv_clips_u/<uid>/<ном>` га нусхалаб, URL'ни алмаштирди. Бу видео/муқова АЛМАШИШИ
+ * ЭМАС — `onTvClipVideoReplacedV2` қайта модерацияга туширмайди ва қайта кодламайди (акс ҳолда ҚЎЛДА режимда барча
+ * фаол клиплар лентадан чиқиб, ҳар бири 4 GiB transcode'дан ўтарди).
+ * Шартлар (ҳаммаси): `mediaRelocatedAt` — ЯНГИ Timestamp (фақат сервер ёзади: rules патчида `tvClipServerMediaKeys`
+ * га қўшилади — эга ўзи ёзиб модерациядан қочолмайди); ўзгарган ҳар `videoUrl`/`posterUrl` — эски йўлдаги файл
+ * номининг айнан ўзи бошқа илдизда (`tv_clips/` → `tv_clips_u/`, ёки орқага қайтариш — `tv_clips_u/` → `tv_clips/`);
+ * `title`/`description` ўзгармаган.
+ * @param {object} before
+ * @param {object} after
+ * @return {boolean}
+ */
+function tvClipMediaRelocated(before, after) {
+  const {storagePathFromUrl} = require('./tv_clip_media_path');
+  const b = before || {};
+  const a = after || {};
+  const m = a.mediaRelocatedAt;
+  if (!m || typeof m.toMillis !== 'function') return false;
+  const pm = b.mediaRelocatedAt;
+  if (pm && typeof pm.toMillis === 'function' && pm.toMillis() === m.toMillis()) return false;
+  let changed = 0;
+  for (const k of ['videoUrl', 'posterUrl']) {
+    const bu = String(b[k] || '');
+    const au = String(a[k] || '');
+    if (bu === au) continue;
+    const bs = String(storagePathFromUrl(bu) || '').split('/');
+    const as = String(storagePathFromUrl(au) || '').split('/');
+    if (bs.length !== 3 || as.length !== 3) return false;
+    const forward = bs[0] === 'tv_clips' && as[0] === 'tv_clips_u';
+    const rollback = bs[0] === 'tv_clips_u' && as[0] === 'tv_clips';
+    if (!(forward || rollback) || !bs[2] || bs[2] !== as[2]) return false;
+    changed++;
+  }
+  if (changed === 0) return false;
+  const norm = (v) => (v == null ? '' : String(v));
+  return ['title', 'description'].every((k) => norm(b[k]) === norm(a[k]));
+}
+
+module.exports = {tvClipBecameApproved, tvClipContentEdited, tvClipBackfillRequested, tvClipMediaRelocated,
+  TV_CLIP_CONTENT_KEYS};

@@ -466,6 +466,107 @@ function testOwnerCard() {
       feedPageHash(pg(withOwner)) !== feedPageHash(pg({...withOwner, ownerPhotoUrl: 'https://p/b.jpg'})));
 }
 
+// ── Телефонсиз лента v2 (эга 2026-12-15 «ҳа, қил») ──
+const tvFeedV2 = require('../tv_feed');
+
+function testV2() {
+  const {FEED_VERSION_V2, FEED_VERSIONS, isPhonePathMediaUrl, textHasOwnerPhone, feedJsonPhoneLeaks,
+    clipToFeedJsonV2} = tvFeedV2;
+  const P = '998901234567';
+  const fb = (path) => 'https://firebasestorage.googleapis.com/v0/b/master-taxi-gurlan.firebasestorage.app/o/' +
+    `${encodeURIComponent(path)}?alt=media&token=1b2c3d4e-0000-4a4a-8b8b-123456789012`;
+  const R2 = 'https://video.ava-uz.com/processed/uJYPVekCB0eiEaE1D2pl/mvp0ot0g';
+  const doc = {
+    ownerPhone: P, ownerName: 'Ali', title: 'Olma', price: 5000, category: 'product', status: 'active',
+    processingStatus: 'ready', districtId: 'gurlan', districtLabel: 'Гурлан', showPhone: true,
+    videoUrl: fb(`tv_clips/${P}/1734264000000_abcd1234.mp4`),
+    posterUrl: fb(`tv_clips/${P}/poster_1734264000000_abcd1234.jpg`),
+    hlsUrl: `${R2}/master.m3u8`,
+    videoVariants: {'720p': `${R2}/720p.mp4`, '360p': `${R2}/360p.mp4`, 'share': `${R2}/share.mp4`},
+    createdAt: {toMillis: () => 1734264000000},
+  };
+  const card = {ownerPublicName: 'Ali Valiyev', ownerPhotoUrl: fb(`tv_profile/${P}/avatar_1_ab.jpg`)};
+  const v1 = withFeedOwner(clipToFeedJson('c1', doc), new Map([[P, card]]));
+
+  check('v2: versiya kaliti — feed/v2/…; builder ikkala versiyani yozadi',
+      FEED_VERSION_V2 === 'v2' && JSON.stringify(FEED_VERSIONS) === '["v1","v2"]' &&
+      feedPageKey('gurlan', 'all', 2, 'v2') === 'feed/v2/gurlan/all/p2.json' &&
+      feedPageKey('gurlan', 'all', 2) === 'feed/v1/gurlan/all/p2.json');
+  check('telefon yo‘li: tv_clips/<12 raqam>, +998…, 9 raqam — ha; R2/processed, vaqt-belgili fayl nomi — yo‘q',
+      isPhonePathMediaUrl(fb(`tv_clips/${P}/x.mp4`)) && isPhonePathMediaUrl(fb('tv_clips/+998901234567/x.jpg')) &&
+      isPhonePathMediaUrl(fb('tv_profile/901234567/a.jpg')) && !isPhonePathMediaUrl(`${R2}/master.m3u8`) &&
+      !isPhonePathMediaUrl(fb('tv_clips_u/AbCdEf0123456789XyZaBcDeFgH1/1734264000000_ab.mp4')) &&
+      isPhonePathMediaUrl('%E0%A4%A'));
+  check('egasining raqami matnda: URL-kodlangan yo‘lda ham topiladi; boshqa raqam/qisqa raqam — yo‘q',
+      textHasOwnerPhone(fb(`tv_clips/${P}/x.mp4`), P) && textHasOwnerPhone('x998901234567y', '901234567') &&
+      !textHasOwnerPhone('998911111111', P) && !textHasOwnerPhone('90 123 45 67', P) &&
+      !textHasOwnerPhone('anything', ''));
+
+  const v2 = clipToFeedJsonV2(v1, 'AbCdEf0123456789XyZaBcDeFgH1');
+  check('v2 klip: ownerPhone YO‘Q, ownerUid bor; xom videoUrl (HLS bor) va telefonli poster/rasm YO‘Q',
+      v2 && !('ownerPhone' in v2) && v2.ownerUid === 'AbCdEf0123456789XyZaBcDeFgH1' &&
+      !('videoUrl' in v2) && !('posterUrl' in v2) && !('ownerPhotoUrl' in v2) &&
+      v2.hlsUrl === `${R2}/master.m3u8` && Object.keys(v2.videoVariants).length === 3);
+  check('v2 klip: qolgan maydonlar v1 bilan bir xil (title, narx, vizitka ismi, showPhone, createdAtMs)',
+      ['title', 'price', 'category', 'districtId', 'districtLabel', 'showPhone', 'createdAtMs', 'ownerName',
+        'ownerPublicName', 'id'].every((k) => JSON.stringify(v2[k]) === JSON.stringify(v1[k])));
+  check('v2 klip: asl v1 obyekt o‘zgarmaydi (v1 eski ilovalar uchun avvalgidek)',
+      v1.ownerPhone === P && typeof v1.videoUrl === 'string' && typeof v1.posterUrl === 'string');
+
+  // Бутун саҳифа JSON'ида эга рақами ҲЕЧ ҚАЕРДА йўқ (URL'лар ичида ҳам) — 9+ рақамли кетма-кетликлар.
+  const page = buildFeedPages([v2], {districtId: 'gurlan', tab: 'all', builtAtMs: 1734264000000, version: 'v2'})[0];
+  const text = JSON.stringify(page);
+  check('v2 sahifa: v="v2"; butun JSON’da egasining raqami YO‘Q (9+ raqamli ketma-ketliklar, URL ichida ham)',
+      page.v === 'v2' && feedJsonPhoneLeaks(page, [P]).length === 0 &&
+      !(text.match(/\d{9,}/g) || []).some((run) => run.includes('901234567')));
+  check('tekshiruvchi ishlaydi: v1 sahifada raqam topiladi (ownerPhone, videoUrl, posterUrl, ownerPhotoUrl)',
+      JSON.stringify(feedJsonPhoneLeaks(v1, [P]).sort()) ===
+        JSON.stringify(['ownerPhone', 'ownerPhotoUrl', 'posterUrl', 'videoUrl']));
+
+  // Телефонсиз йўлга юкланган (янги) ёки кўчирилган медиа — сақланади.
+  const moved = withFeedOwner(clipToFeedJson('c2', {...doc,
+    posterUrl: fb('tv_clips_u/AbCdEf0123456789XyZaBcDeFgH1/poster_1734264000000_abcd1234.jpg')}),
+  new Map([[P, {ownerPublicName: 'Ali', ownerPhotoUrl: fb('tv_profile_u/AbCdEf0123456789XyZaBcDeFgH1/a.jpg')}]]));
+  const v2m = clipToFeedJsonV2(moved, 'AbCdEf0123456789XyZaBcDeFgH1');
+  check('kochirilgan poster/rasm (uid papka) v2’da QOLADI',
+      v2m.posterUrl === moved.posterUrl && v2m.ownerPhotoUrl === moved.ownerPhotoUrl &&
+      feedJsonPhoneLeaks(v2m, [P]).length === 0);
+
+  // HLS/вариантсиз эски клип: хом файл телефонли — v2'га тушмайди; телефонсиз хом файл — қолади.
+  const old = clipToFeedJson('c3', {...doc, hlsUrl: undefined, videoVariants: undefined});
+  check('manbasiz TAYYOR klip (faqat telefonli xom fayl) — v2’ga tushmaydi (null)',
+      clipToFeedJsonV2(old, 'u1') === null);
+  check('processing klip (variant hali yo‘q) — v2’da qoladi, xom telefonli URL’siz',
+      (() => {
+        const x = clipToFeedJsonV2(clipToFeedJson('c4', {...doc, hlsUrl: undefined, videoVariants: undefined,
+          processingStatus: 'processing'}), 'u1');
+        return x && !('videoUrl' in x) && x.processingStatus === 'processing';
+      })());
+  check('HLS’siz, telefonsiz xom fayl — videoUrl saqlanadi (ijro manbai)',
+      clipToFeedJsonV2(clipToFeedJson('c5', {...doc, hlsUrl: undefined, videoVariants: undefined,
+        videoUrl: fb('tv_clips_u/u1/1_ab.mp4')}), 'u1').videoUrl === fb('tv_clips_u/u1/1_ab.mp4'));
+
+  check('ownerName telefon (eski kliplar) — v2’da YO‘Q; vizitka ismida raqam — ""',
+      (() => {
+        const x = clipToFeedJsonV2({...v1, ownerName: '+998 90 123 45 67', ownerPublicName: 'Ali 998901234567'}, '');
+        return x && !('ownerName' in x) && x.ownerPublicName === '' && !('ownerUid' in x);
+      })());
+  check('ownerUid: telefonga o‘xshagan yoki noto‘g‘ri belgili qiymat yozilmaydi',
+      !('ownerUid' in clipToFeedJsonV2(v1, P)) && !('ownerUid' in clipToFeedJsonV2(v1, 'a/b')) &&
+      !('ownerUid' in clipToFeedJsonV2(v1, 'x998901234567')));
+  check('variant ichida telefonli URL bo‘lsa — faqat o‘sha variant tushadi',
+      (() => {
+        const x = clipToFeedJsonV2({...v1, videoVariants: {...v1.videoVariants, '480p': fb(`tv_clips/${P}/480.mp4`)}}, 'u');
+        return x && !('480p' in x.videoVariants) && '720p' in x.videoVariants;
+      })());
+  const prev = {'feed/v1/g/all/p1.json': 'a', 'feed/v2/g/all/p1.json': 'b', 'feed/v2/old/all/p1.json': 'c'};
+  const plan = planFeedWrites(new Map([['feed/v1/g/all/p1.json', 'a'], ['feed/v2/g/all/p1.json', 'b2']]), prev,
+      {existingKeys: ['feed/v3/x.json', 'other/feed/v2/y.json']});
+  check('planFeedWrites: v2 kalitlari ham yoziladi/o‘chiriladi; builder versiyasidan tashqari kalitlarga tegilmaydi',
+      JSON.stringify(plan.write) === '["feed/v2/g/all/p1.json"]' &&
+      JSON.stringify(plan.remove) === '["feed/v2/old/all/p1.json"]');
+}
+
 function main() {
   testKeys();
   testTabs();
@@ -480,6 +581,7 @@ function main() {
   testDecide();
   testPlan();
   testOwnerCard();
+  testV2();
   const failed = results.filter((r) => !r.pass);
   console.log(`\n${results.length - failed.length}/${results.length} passed`);
   process.exit(failed.length ? 1 : 0);

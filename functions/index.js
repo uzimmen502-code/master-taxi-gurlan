@@ -14780,8 +14780,20 @@ const {parseFfmpegDurationSeconds} = require('./product_video');
 // `TvMarketFeedScreen._prefetchHealthyAhead`.
 const TV_CLIP_HLS_SEGMENT_SECONDS = 3;
 
-const {tvClipOwnedStoragePath, storagePathFromUrl} = require('./tv_clip_media_path');
+const {storagePathFromUrl, tvClipOwnedStoragePathAsync} = require('./tv_clip_media_path');
 const {ownedStoragePath} = require('./owned_storage_path');
+
+// Телефонсиз юклаш папкаси (эга 2026-12-15): клип эгаси телефони → Firebase Auth uid (`tv_clips_u/<uid>/` эгалиги).
+// Фақат файл шу папкада бўлса чақирилади (`tvClipOwnedStoragePathAsync`). Топилмаса/хато — '' (тегилмайди).
+async function tvOwnerAuthUid(phone) {
+  const d = canonicalUid(phone);
+  if (!d) return '';
+  try {
+    return (await admin.auth().getUserByPhoneNumber(`+${d}`)).uid || '';
+  } catch (_) {
+    return '';
+  }
+}
 
 // Битта клип икки марта transcode қилинмаслиги учун атомар «банд
 // қилиш». 1→2-авлод миграцияси даврида эски (v1) ва янги (V2)
@@ -14981,7 +14993,8 @@ async function packageTvClipHls(clipId, output, mp4ByQuality, runId) {
 // ёзилиши ва қаердан ўчирилиши — `tv_clip_output.js` да (Firebase
 // Storage ёки Cloudflare R2). Иккаласи ҳам Storage'сиз тестланади.
 const {tvClipRunId} = require('./tv_clip_runs');
-const {tvClipBecameApproved, tvClipContentEdited, tvClipBackfillRequested} = require('./tv_clip_moderation');
+const {tvClipBecameApproved, tvClipContentEdited, tvClipBackfillRequested, tvClipMediaRelocated} =
+  require('./tv_clip_moderation');
 const {
   FirebaseStorageOutput,
   R2Output,
@@ -15148,7 +15161,7 @@ async function transcodeTvClipVideo(clipId, videoUrl) {
   // файлни очиқ вариантга чиқармаслик учун) — `tv_clip_media_path.js`.
   const ownerSnap = await clipRef.get();
   const owner = ownerSnap.exists ? (ownerSnap.data() || {}).ownerPhone : '';
-  const srcPath = tvClipOwnedStoragePath(videoUrl, owner);
+  const srcPath = await tvClipOwnedStoragePathAsync(videoUrl, owner, tvOwnerAuthUid);
   if (!srcPath) {
     console.error('transcodeTvClipVideo: videoUrl not in owner folder (TV_CLIP_FOREIGN_PATH) for', clipId);
     return;
@@ -15564,6 +15577,9 @@ exports.onTvClipVideoReplacedV2 = onDocumentUpdated(
       if (!event.data) return;
       const before = event.data.before.data() || {};
       const after = event.data.after.data() || {};
+      // Эга 2026-12-15: сервер айни файлни телефонсиз папкага кўчирди (`mediaRelocatedAt`) — видео алмашмаган:
+      // қайта модерация ҳам, қайта кодлаш ҳам йўқ (`tv_clip_moderation.tvClipMediaRelocated`).
+      if (tvClipMediaRelocated(before, after)) return;
       // Аудит 2026-10-31 (MEDIUM-2/5): видео ўзгармаган, лекин тасдиқланган клипнинг
       // ном/тавсиф/муқоваси эга томонидан ўзгарди — ҚЎЛДА режимда қайта модерация
       // (пастдаги `video_replaced` шохининг айни нусхаси; transcode керак эмас).
@@ -16033,10 +16049,11 @@ async function deleteTvClipMedia(clipId, data) {
     // ўзгармаган (қаранг: [buildTvClipOutput] устидаги изоҳ).
     // Фақат эганинг папкасидаги файллар (аудит HIGH-1: аввал URL'даги ҲАР ҚАНДАЙ йўл
     // ўчириларди — бегона файлни ўчириш мумкин эди).
-    const paths = [
-      tvClipOwnedStoragePath(data.videoUrl, data.ownerPhone),
-      tvClipOwnedStoragePath(data.posterUrl, data.ownerPhone),
-    ].filter(Boolean);
+    // Телефонсиз `tv_clips_u/<uid>/` папкаси ҳам (эга 2026-12-15) — эгалик Auth uid бўйича.
+    const paths = (await Promise.all([
+      tvClipOwnedStoragePathAsync(data.videoUrl, data.ownerPhone, tvOwnerAuthUid),
+      tvClipOwnedStoragePathAsync(data.posterUrl, data.ownerPhone, tvOwnerAuthUid),
+    ])).filter(Boolean);
     await Promise.all(paths.map((p) =>
       bucket.file(p).delete().catch(() => {})));
     // Тайёр вариантлар эса Firebase'да ҳам, R2'да ҳам бўлиши мумкин —

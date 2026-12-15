@@ -25,8 +25,18 @@ class TvFeedCdn {
   /// (`functions/tv_clip_output.js`).
   static const String _base = 'https://video.ava-uz.com';
 
-  /// Сервердаги `FEED_VERSION` билан бир хил (`functions/tv_feed.js`).
-  static const String _version = 'v1';
+  /// Сервердаги `FEED_VERSION_V2` / `FEED_VERSION` (`functions/tv_feed.js`). Эга 2026-12-15 («лентада
+  /// телефон бўлмасин»): аввал телефонсиз `v2` ўқилади (`ownerPhone` йўқ, `ownerUid` бор); у йўқ бўлса
+  /// (сервер ҳали деплой қилинмаган ва ҳк.) — эски `v1`, у ҳам бўлмаса чақирувчи Firestore'га қайтади.
+  static const String versionV2 = 'v2';
+  static const String versionV1 = 'v1';
+
+  /// `v2` топилмаса (404 ва ҳк.) шу муддат уринилмайди — ҳар саҳифада иккита сўров кетмасин.
+  static const Duration v2RetryAfter = Duration(minutes: 10);
+  static DateTime? _v2MissUntil;
+
+  @visibleForTesting
+  static void resetVersionMemo() => _v2MissUntil = null;
 
   /// Шунча эски JSON ишлатилмайди — builder тўхтаб қолган бўлиши
   /// мумкин, ундан кўра Firestore'дан янгисини олган яхши.
@@ -55,10 +65,10 @@ class TvFeedCdn {
     return null;
   }
 
-  static Uri pageUrl(String districtId, String tab, int page) =>
-      Uri.parse('$_base/feed/$_version/$districtId/$tab/p$page.json');
+  static Uri pageUrl(String districtId, String tab, int page, {String version = versionV1}) =>
+      Uri.parse('$_base/feed/$version/$districtId/$tab/p$page.json');
 
-  /// Битта саҳифа. Ололмаса — `null` (чақирувчи Firestore'га қайтади).
+  /// Битта саҳифа: аввал `v2` (телефонсиз), бўлмаса `v1`. Ололмаса — `null` (чақирувчи Firestore'га қайтади).
   static Future<TvFeedCdnPage?> fetchPage({
     required String districtId,
     required List<String>? categories,
@@ -68,24 +78,47 @@ class TvFeedCdn {
     if (districtId.isEmpty || page < 1) return null;
     final tab = tabFor(categories);
     if (tab == null) return null;
+    final t = now ?? DateTime.now();
+    final miss = _v2MissUntil;
+    if (miss == null || !t.isBefore(miss)) {
+      final v2 = await _fetchVersion(districtId: districtId, tab: tab, page: page, version: versionV2, now: t);
+      if (v2.page != null) {
+        _v2MissUntil = null;
+        return v2.page;
+      }
+      // Фақат «файл йўқ» (сервер `v2` ёзмаган) эслаб қолинади; тармоқ хатосида кейинги саҳифа яна `v2`дан.
+      if (v2.missing) _v2MissUntil = t.add(v2RetryAfter);
+    }
+    return (await _fetchVersion(districtId: districtId, tab: tab, page: page, version: versionV1, now: t)).page;
+  }
 
+  /// [missing] — сервер жавоб берди, лекин бу версия йўқ (403/404) ёки формати бошқа.
+  static Future<({TvFeedCdnPage? page, bool missing})> _fetchVersion({
+    required String districtId,
+    required String tab,
+    required int page,
+    required String version,
+    required DateTime now,
+  }) async {
     try {
-      final url = pageUrl(districtId, tab, page);
+      final url = pageUrl(districtId, tab, page, version: version);
       final res = await (getOverride?.call(url) ??
           http.get(url).timeout(timeout));
-      if (res.statusCode != 200) return null;
+      if (res.statusCode != 200) {
+        return (page: null, missing: res.statusCode == 404 || res.statusCode == 403);
+      }
 
       final body = jsonDecode(utf8.decode(res.bodyBytes));
-      if (body is! Map<String, dynamic>) return null;
-      if (body['v'] != _version) return null;
+      if (body is! Map<String, dynamic>) return (page: null, missing: true);
+      if (body['v'] != version) return (page: null, missing: true);
 
       final builtAtMs = (body['builtAtMs'] as num?)?.toInt() ?? 0;
-      if (builtAtMs <= 0) return null;
+      if (builtAtMs <= 0) return (page: null, missing: true);
       final builtAt = DateTime.fromMillisecondsSinceEpoch(builtAtMs);
-      if ((now ?? DateTime.now()).difference(builtAt) > maxAge) return null;
+      if (now.difference(builtAt) > maxAge) return (page: null, missing: false);
 
       final raw = body['clips'];
-      if (raw is! List) return null;
+      if (raw is! List) return (page: null, missing: true);
       final clips = <TvClip>[];
       for (final e in raw) {
         if (e is! Map) continue;
@@ -93,26 +126,35 @@ class TvFeedCdn {
         final id = '${m['id'] ?? ''}';
         if (id.isEmpty) continue;
         try {
-          final clip = TvClip.fromMap(id, m);
+          var clip = TvClip.fromMap(id, m);
           // Эга 2026-12-15: сервер қўйган эга визиткаси — шу эга профили иловада ўқилмайди
           // (`hydrateTvPublisherNames`). Йўқ бўлса — аввалгидек ўқилади.
           final owner = TvFeedOwner.fromFeedJson(m);
-          clips.add(owner == null ? clip : clip.copyWith(feedOwner: owner));
+          if (owner != null) clip = clip.copyWith(feedOwner: owner);
+          // Телефонсиз лента (эга 2026-12-15): эга — Auth uid (фақат CDN'дан, Firestore ҳужжатидан эмас).
+          final uid = m['ownerUid'];
+          if (version == versionV2 && uid is String && uid.trim().isNotEmpty) {
+            clip = clip.copyWith(ownerUid: uid.trim());
+          }
+          clips.add(clip);
         } catch (_) {
           // Битта бузуқ ёзув бутун лентани йиқитмасин.
         }
       }
 
       final pages = (body['pages'] as num?)?.toInt() ?? 1;
-      return TvFeedCdnPage(
-        clips: clips,
-        page: (body['page'] as num?)?.toInt() ?? page,
-        pages: pages,
-        builtAt: builtAt,
+      return (
+        page: TvFeedCdnPage(
+          clips: clips,
+          page: (body['page'] as num?)?.toInt() ?? page,
+          pages: pages,
+          builtAt: builtAt,
+        ),
+        missing: false,
       );
     } catch (e) {
-      debugPrint('[TvFeedCdn] $districtId/$page: $e');
-      return null;
+      debugPrint('[TvFeedCdn] $version/$districtId/$page: $e');
+      return (page: null, missing: false);
     }
   }
 }

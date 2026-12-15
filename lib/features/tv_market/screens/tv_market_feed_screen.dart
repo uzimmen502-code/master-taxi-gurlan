@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -28,6 +29,7 @@ import '../repositories/tv_clips_repository.dart';
 import '../repositories/tv_shop_repository.dart';
 import '../services/shop_stats_recorder.dart';
 import '../services/tv_clip_delete.dart';
+import '../services/tv_clip_owner.dart';
 import '../services/tv_clip_share.dart';
 import '../services/tv_clip_view_recorder.dart';
 import '../services/tv_feed_cdn.dart';
@@ -1073,7 +1075,9 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
 
   Future<void> _onContact(TvClip clip) async {
     tvOnPlaybackBlocked();
-    final ok = await callPhone(clip.ownerPhone);
+    // Телефонсиз лента (эга 2026-12-15): рақам фақат шу босишда клип ҳужжатидан олинади.
+    final owner = await TvClipOwnerResolver.withPhone(clip);
+    final ok = await callPhone(owner.ownerPhone);
     if (mounted && tvCanPlay) tvOnPlaybackAllowed();
     if (!ok && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1082,7 +1086,9 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
     }
   }
 
-  bool _isOwner(TvClip clip) => phonesMatch(clip.ownerPhone, _mePhone);
+  /// Телефонсиз CDN клипида (эга 2026-12-15) — Auth uid бўйича ([tvClipIsMine]).
+  bool _isOwner(TvClip clip) =>
+      tvClipIsMine(clip, mePhone: _mePhone, meUid: FirebaseAuth.instance.currentUser?.uid);
 
   bool _showShopBtn(TvClip clip) => true;
 
@@ -1136,10 +1142,25 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
     }
   }
 
-  Future<void> _onDelete(TvClip clip) async {
+  /// Ўз клипини таҳрирлаш/ўчиришдан олдин — тўлиқ Firestore ҳужжати (эга 2026-12-15): CDN клипида тавсиф,
+  /// `shopItemId` йўқ, телефонсиз `feed/v2`да эса хом видео/постер URL'и ҳам йўқ (уларсиз таҳрир тавсифни
+  /// ўчириб юборарди, ўчиришда эски файллар/товар боғи қоларди). Ўқилмаса — ўша клип (аввалгидек).
+  Future<TvClip> _fullOwnClip(TvClip clip) async {
+    try {
+      final list = await _repo.fetchByIds([clip.id], max: 1);
+      if (list.isNotEmpty) return list.first;
+    } catch (e) {
+      debugPrint('[TvMarketFeed] full clip $e');
+    }
+    return clip;
+  }
+
+  Future<void> _onDelete(TvClip tapped) async {
     // Тасдиқ диалоги очилганда видео паузада, «Бекор»да ўша жойидан давом этади (`didPushNext`/`didPopNext`,
     // эга 2026-12-07) — бу ерда алоҳида тўхтатиш/ишга тушириш йўқ.
     try {
+      final clip = await _fullOwnClip(tapped);
+      if (!mounted) return;
       final deleted = await confirmDeleteTvClip(context, clip);
       if (!deleted || !mounted) return;
       final i = _clips.indexWhere((c) => c.id == clip.id);
@@ -1172,8 +1193,10 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
     }
   }
 
-  Future<void> _onEdit(TvClip clip) async {
+  Future<void> _onEdit(TvClip tapped) async {
     tvOnPlaybackBlocked();
+    final clip = await _fullOwnClip(tapped);
+    if (!mounted) return;
     final updated = await Navigator.push<TvClip>(
       context,
       MaterialPageRoute(
@@ -1397,13 +1420,24 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
     }
   }
 
-  Future<void> _onOpenShop(TvClip clip) async {
+  Future<void> _onOpenShop(TvClip tapped) async {
     tvOnPlaybackBlocked();
+    var clip = tapped;
     final owner = _isOwner(clip);
 
     if (owner) {
       await _openOwnShop();
     } else {
+      // Телефонсиз лента (эга 2026-12-15): канал/дўкон эга телефони бўйича — шу босишда клип ҳужжатидан.
+      clip = await TvClipOwnerResolver.withPhone(clip);
+      if (!mounted) return;
+      if (clip.ownerPhone.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.tr('err_load_failed'))),
+        );
+        if (tvCanPlay) tvOnPlaybackAllowed();
+        return;
+      }
       // Дўкон саҳифаси (2026-10-25): `tv_shops` ҳужжати бўлмаса ҳам — видео маҳсулотга боғланган ёки сотувчининг
       // йўналиш дўкони (`businesses`) бор бўлса — умумий канал эмас, шу онлайн дўкон очилади.
       var hasShop = await _shopRepo.hasShop(clip.ownerPhone);
@@ -1486,8 +1520,10 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
     } catch (e) {
       debugPrint('[TvFeed] product: $e');
     }
+    // Маҳсулот эгаси = клип эгаси текшируви телефон бўйича — телефонсиз лентада (эга 2026-12-15) шу ерда олинади.
+    final owned = await TvClipOwnerResolver.withPhone(clip);
     if (!mounted) return;
-    final valid = productForClip(clip, item);
+    final valid = productForClip(owned, item);
     if (valid == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(context.tr('product_unavailable'))),

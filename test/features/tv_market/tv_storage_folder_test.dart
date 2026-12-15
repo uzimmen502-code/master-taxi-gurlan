@@ -21,4 +21,48 @@ void main() {
       expect(tvStorageFolder(ownerPhone: '', authPhone: '901234567'), '998901234567');
     });
   });
+
+  // Эга 2026-12-15: телефонсиз папка — `settings/app.tvMediaUidPaths` ёқилгандагина (rules патчидан кейин).
+  group('tvMediaUploadTarget', () {
+    const uid = 'Xq7PzR2mK9bT4wLs8VnD3cYh1J0a';
+    ({String root, String folder}) t({bool on = true, String? phone = '+998901234567', String? authUid = uid}) =>
+        tvMediaUploadTarget(
+          legacyRoot: 'tv_clips',
+          uidRoot: kTvClipUidRoot,
+          uidPaths: on,
+          ownerPhone: '998901234567',
+          authPhone: phone,
+          authUid: authUid,
+        );
+
+    test('флаг ЎЧИҚ (сукут) — аввалгидек телефон папкаси', () {
+      expect(t(on: false), (root: 'tv_clips', folder: '998901234567'));
+    });
+
+    test('флаг ёқилган — tv_clips_u/<Auth uid>; папкада телефон йўқ', () {
+      final r = t();
+      expect(r, (root: 'tv_clips_u', folder: uid));
+      expect(RegExp(r'\d{9,}').hasMatch('${r.root}/${r.folder}'), isFalse);
+    });
+
+    test('аноним сессия (токенда телефон йўқ) ёки uid йўқ/яроқсиз — телефон папкаси (rules шуни талаб қилади)', () {
+      expect(t(phone: null).root, 'tv_clips');
+      expect(t(authUid: null).root, 'tv_clips');
+      expect(t(authUid: 'a/b').root, 'tv_clips');
+    });
+
+    test('аватар: tv_profile → tv_profile_u', () {
+      expect(
+        tvMediaUploadTarget(
+          legacyRoot: 'tv_profile',
+          uidRoot: kTvProfileUidRoot,
+          uidPaths: true,
+          ownerPhone: '998901234567',
+          authPhone: '+998901234567',
+          authUid: uid,
+        ),
+        (root: 'tv_profile_u', folder: uid),
+      );
+    });
+  });
 }

@@ -189,6 +189,7 @@ class TvClip {
     this.productVideoSeconds = 0,
     this.feedApproval = '',
     this.feedOwner,
+    this.ownerUid = '',
   });
 
   final String id;
@@ -334,6 +335,12 @@ class TvClip {
   /// Сервер CDN лентасига қўйган эга визиткаси (эга 2026-12-15) — фақат `TvFeedCdn` ўқиган клипларда;
   /// Firestore'дан келганда `null`. [toMap]да ЙЎҚ.
   final TvFeedOwner? feedOwner;
+
+  /// Эганинг Firebase Auth uid'и — ФАҚАТ телефонсиз CDN лентасидан (`feed/v2`, эга 2026-12-15): у ерда
+  /// [ownerPhone] бўш. «Ўз клипи» шу билан аниқланади (`tvClipIsMine`), телефон керак бўлса — босилганда
+  /// (`TvClipOwnerResolver`). Firestore ҳужжатидан ОЛИНМАЙДИ ва [toMap]да ЙЎҚ (клиент ёзган қиймат
+  /// бегона клипни «ўзиники» қилиб кўрсатмасин).
+  final String ownerUid;
 
   /// СМ таклифи видеоси админ рухсатисиз лентага (ва эганинг очиқ рўйхатларига) чиқмайди; маҳсулот саҳифасида
   /// ижро — бунга боғлиқ эмас.
@@ -493,6 +500,8 @@ class TvClip {
     bool? statsMerged,
     bool? productVideo,
     TvFeedOwner? feedOwner,
+    String? ownerPhone,
+    String? ownerUid,
   }) {
     return TvClip(
       id: id,
@@ -502,7 +511,7 @@ class TvClip {
       price: price ?? this.price,
       districtId: districtId ?? this.districtId,
       districtLabel: districtLabel ?? this.districtLabel,
-      ownerPhone: ownerPhone,
+      ownerPhone: ownerPhone ?? this.ownerPhone,
       ownerName: ownerName ?? this.ownerName,
       ownerPhotoUrl: ownerPhotoUrl ?? this.ownerPhotoUrl,
       category: category ?? this.category,
@@ -542,6 +551,7 @@ class TvClip {
       productVideoSeconds: productVideoSeconds,
       feedApproval: feedApproval,
       feedOwner: feedOwner ?? this.feedOwner,
+      ownerUid: ownerUid ?? this.ownerUid,
     );
   }
 

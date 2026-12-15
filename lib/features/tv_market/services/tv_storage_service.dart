@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
@@ -27,17 +28,83 @@ String tvStorageFolder({required String ownerPhone, String? authPhone}) {
   return fromToken.isNotEmpty ? fromToken : ownerPhone;
 }
 
+/// Телефонсиз юклаш папкалари (эга 2026-12-15 «ҳа, қил»: оммавий AVAGram лентасида телефон бўлмасин).
+/// `tv_clips/<телефон>/…` URL'и рақамни ошкор қилади; [uidPaths] ёқилган бўлса (`settings/app.tvMediaUidPaths`)
+/// папка — эганинг Firebase Auth uid'и: `tv_clips_u/<uid>/`, аватар — `tv_profile_u/<uid>/`. Сукут — ЎЧИҚ:
+/// аввал storage.rules / firestore.rules патчи ва сервер (`functions/tv_clip_media_path.js`) деплой қилинади,
+/// кейин эга ёқади. uid ёки токендаги телефон бўлмаса (аноним сессия) — аввалгидек телефон папкаси.
+const kTvClipUidRoot = 'tv_clips_u';
+const kTvProfileUidRoot = 'tv_profile_u';
+
+@visibleForTesting
+({String root, String folder}) tvMediaUploadTarget({
+  required String legacyRoot,
+  required String uidRoot,
+  required bool uidPaths,
+  required String ownerPhone,
+  String? authPhone,
+  String? authUid,
+}) {
+  final uid = (authUid ?? '').trim();
+  final hasPhoneToken = canonicalPhoneId(authPhone ?? '').isNotEmpty;
+  if (uidPaths && hasPhoneToken && RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(uid)) {
+    return (root: uidRoot, folder: uid);
+  }
+  return (root: legacyRoot, folder: tvStorageFolder(ownerPhone: ownerPhone, authPhone: authPhone));
+}
+
 /// TV Market видеолари учун Storage upload.
 class TvStorageService {
-  TvStorageService({FirebaseStorage? storage, String? Function()? authPhone})
-      : _storage = storage ?? FirebaseStorage.instance,
-        _authPhone = authPhone ?? _currentAuthPhone;
+  TvStorageService({
+    FirebaseStorage? storage,
+    String? Function()? authPhone,
+    String? Function()? authUid,
+    Future<bool> Function()? uidPathsEnabled,
+  })  : _storage = storage ?? FirebaseStorage.instance,
+        _authPhone = authPhone ?? _currentAuthPhone,
+        _authUid = authUid ?? _currentAuthUid,
+        _uidPathsEnabled = uidPathsEnabled ?? _readUidPathsFlag;
 
   final FirebaseStorage _storage;
   final String? Function() _authPhone;
+  final String? Function() _authUid;
+  final Future<bool> Function() _uidPathsEnabled;
   final _uuid = const Uuid();
 
   static String? _currentAuthPhone() => FirebaseAuth.instance.currentUser?.phoneNumber;
+  static String? _currentAuthUid() => FirebaseAuth.instance.currentUser?.uid;
+
+  /// `settings/app.tvMediaUidPaths` — 10 дақиқа кеш (ҳар юклашда ўқилмасин). Ўқиб бўлмаса — ўчиқ (эски йўл).
+  static ({bool on, DateTime at})? _flagMemo;
+  static Future<bool> _readUidPathsFlag() async {
+    final memo = _flagMemo;
+    final now = DateTime.now();
+    if (memo != null && now.difference(memo.at) < const Duration(minutes: 10)) return memo.on;
+    var on = false;
+    try {
+      final snap = await FirebaseFirestore.instance.collection('settings').doc('app').get();
+      on = snap.data()?['tvMediaUidPaths'] == true;
+    } catch (e) {
+      debugPrint('[TvStorage] flag $e');
+    }
+    _flagMemo = (on: on, at: now);
+    return on;
+  }
+
+  /// [allowUidFolder] `false` — сервер ҳали фақат телефон папкасини қабул қиладиган оқим (бош экран банери видеоси:
+  /// `functions/splash_ads.js` `storageOwnedBy`).
+  Future<Reference> _ref(String legacyRoot, String uidRoot, String ownerPhone, String name,
+      {bool allowUidFolder = true}) async {
+    final t = tvMediaUploadTarget(
+      legacyRoot: legacyRoot,
+      uidRoot: uidRoot,
+      uidPaths: allowUidFolder && await _uidPathsEnabled(),
+      ownerPhone: ownerPhone,
+      authPhone: _authPhone(),
+      authUid: _authUid(),
+    );
+    return _storage.ref().child(t.root).child(t.folder).child(name);
+  }
 
   String _folder(String ownerPhone) =>
       tvStorageFolder(ownerPhone: ownerPhone, authPhone: _authPhone());
@@ -48,12 +115,12 @@ class TvStorageService {
     required String ownerPhone,
     required String filePath,
     void Function(double progress)? onProgress,
+    bool allowUidFolder = true,
   }) async {
     final ext = filePath.split('.').last.toLowerCase();
     final name =
         '${DateTime.now().millisecondsSinceEpoch}_${_uuid.v4().substring(0, 8)}.$ext';
-    final ref =
-        _storage.ref().child('tv_clips').child(_folder(ownerPhone)).child(name);
+    final ref = await _ref('tv_clips', kTvClipUidRoot, ownerPhone, name, allowUidFolder: allowUidFolder);
 
     final task = ref.putFile(
       File(filePath),
@@ -79,11 +146,11 @@ class TvStorageService {
   Future<String> uploadPoster({
     required String ownerPhone,
     required Uint8List bytes,
+    bool allowUidFolder = true,
   }) async {
     final name =
         'poster_${DateTime.now().millisecondsSinceEpoch}_${_uuid.v4().substring(0, 8)}.jpg';
-    final ref =
-        _storage.ref().child('tv_clips').child(_folder(ownerPhone)).child(name);
+    final ref = await _ref('tv_clips', kTvClipUidRoot, ownerPhone, name, allowUidFolder: allowUidFolder);
     await ref.putData(
       bytes,
       SettableMetadata(
@@ -150,15 +217,14 @@ class TvStorageService {
     return photoBytes;
   }
 
-  /// Профиль (жойлаштирувчи) аватар расми — `tv_profile/{ownerPhone}/`.
+  /// Профиль (жойлаштирувчи) аватар расми — `tv_profile/{ownerPhone}/` (флаг ёқилгач `tv_profile_u/{uid}/`).
   Future<String> uploadProfilePhoto({
     required String ownerPhone,
     required Uint8List bytes,
   }) async {
     final name =
         'avatar_${DateTime.now().millisecondsSinceEpoch}_${_uuid.v4().substring(0, 8)}.jpg';
-    final ref =
-        _storage.ref().child('tv_profile').child(_folder(ownerPhone)).child(name);
+    final ref = await _ref('tv_profile', kTvProfileUidRoot, ownerPhone, name);
     await ref.putData(bytes, SettableMetadata(contentType: 'image/jpeg'));
     return ref.getDownloadURL();
   }

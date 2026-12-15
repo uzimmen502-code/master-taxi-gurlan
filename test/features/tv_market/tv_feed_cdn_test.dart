@@ -41,8 +41,25 @@ Map<String, dynamic> page({
           ],
     };
 
+/// Версия бўйича жавоб (эга 2026-12-15, телефонсиз `v2`): `/feed/v2/…` ва `/feed/v1/…` алоҳида; сўралган URL'лар
+/// [log]га ёзилади.
+void stubByVersion(Map<String, (int, Object?)> byVersion, List<String> log) {
+  TvFeedCdn.getOverride = (url) async {
+    log.add(url.toString());
+    final v = url.pathSegments.length > 1 ? url.pathSegments[1] : '';
+    final r = byVersion[v] ?? (404, '');
+    final body = r.$2;
+    return http.Response(body is String ? body : jsonEncode(body), r.$1,
+        headers: {'content-type': 'application/json; charset=utf-8'});
+  };
+}
+
 void main() {
-  tearDown(() => TvFeedCdn.getOverride = null);
+  setUp(TvFeedCdn.resetVersionMemo);
+  tearDown(() {
+    TvFeedCdn.getOverride = null;
+    TvFeedCdn.resetVersionMemo();
+  });
 
   group('tabFor — клиентдаги _categoriesForTab билан мослик', () {
     test('null (AVAGram) -> all', () => expect(TvFeedCdn.tabFor(null), 'all'));
@@ -67,6 +84,78 @@ void main() {
         TvFeedCdn.pageUrl('gurlan', 'news', 3).toString(),
         'https://video.ava-uz.com/feed/v1/gurlan/news/p3.json',
       );
+      expect(
+        TvFeedCdn.pageUrl('gurlan', 'news', 3, version: TvFeedCdn.versionV2).toString(),
+        'https://video.ava-uz.com/feed/v2/gurlan/news/p3.json',
+      );
+    });
+  });
+
+  group('телефонсиз v2 (эга 2026-12-15) — аввал v2, бўлмаса v1', () {
+    Map<String, dynamic> v2page() => page(v: 2, clips: <Object?>[
+          {
+            'id': 'a',
+            'ownerUid': 'uidA000000000000000000000001',
+            'ownerPublicName': 'Ali Valiyev',
+            'hlsUrl': 'https://video.ava-uz.com/processed/a/r1/master.m3u8',
+            'showPhone': true,
+          },
+        ]);
+
+    test('v2 бор — ундан ўқилади: ownerPhone бўш, ownerUid бор; v1 сўралмайди', () async {
+      final log = <String>[];
+      stubByVersion({'v2': (200, v2page()), 'v1': (200, page())}, log);
+      final r = await TvFeedCdn.fetchPage(districtId: 'gurlan', categories: null);
+      expect(r!.clips.single.id, 'a');
+      expect(r.clips.single.ownerPhone, '');
+      expect(r.clips.single.ownerUid, 'uidA000000000000000000000001');
+      expect(r.clips.single.feedOwner!.displayName, 'Ali Valiyev');
+      expect(log, ['https://video.ava-uz.com/feed/v2/gurlan/all/p1.json']);
+    });
+
+    test('v2 йўқ (404) — v1; кейинги 10 дақиқа v2 сўралмайди, кейин яна уринилади', () async {
+      final log = <String>[];
+      stubByVersion({'v1': (200, page())}, log);
+      final t0 = DateTime.now();
+      final a = await TvFeedCdn.fetchPage(districtId: 'gurlan', categories: null, now: t0);
+      expect(a!.clips.single.id, 'c1');
+      expect(log.map((u) => Uri.parse(u).pathSegments[1]), ['v2', 'v1']);
+      log.clear();
+      await TvFeedCdn.fetchPage(districtId: 'gurlan', categories: null, now: t0.add(const Duration(minutes: 5)));
+      expect(log.map((u) => Uri.parse(u).pathSegments[1]), ['v1'], reason: 'v2 эслаб қолинди — икки сўров йўқ');
+      log.clear();
+      await TvFeedCdn.fetchPage(
+          districtId: 'gurlan', categories: null, now: t0.add(TvFeedCdn.v2RetryAfter + const Duration(seconds: 1)));
+      expect(log.map((u) => Uri.parse(u).pathSegments[1]), ['v2', 'v1']);
+    });
+
+    test('v2 тармоқ хатоси — v1 ишлатилади, лекин v2 «йўқ» деб эслаб қолинмайди', () async {
+      final log = <String>[];
+      TvFeedCdn.getOverride = (url) async {
+        log.add(url.pathSegments[1]);
+        if (url.pathSegments[1] == 'v2') throw Exception('tarmoq');
+        return http.Response(jsonEncode(page()), 200, headers: {'content-type': 'application/json; charset=utf-8'});
+      };
+      expect((await TvFeedCdn.fetchPage(districtId: 'g', categories: null))!.clips.single.id, 'c1');
+      expect((await TvFeedCdn.fetchPage(districtId: 'g', categories: null))!.clips.single.id, 'c1');
+      expect(log, ['v2', 'v1', 'v2', 'v1']);
+    });
+
+    test('v1 JSON ичидаги ownerUid эътиборсиз (фақат v2 дан); v1 клипида ownerPhone аввалгидек', () async {
+      final log = <String>[];
+      stubByVersion({
+        'v1': (200, page(clips: <Object?>[
+          {'id': 'x', 'ownerPhone': '998901111111', 'ownerUid': 'soxta'},
+        ])),
+      }, log);
+      final r = await TvFeedCdn.fetchPage(districtId: 'g', categories: null);
+      expect(r!.clips.single.ownerPhone, '998901111111');
+      expect(r.clips.single.ownerUid, '');
+    });
+
+    test("v2 ҳам, v1 ҳам йўқ — null (чақирувчи Firestore'га қайтади)", () async {
+      stubByVersion({}, <String>[]);
+      expect(await TvFeedCdn.fetchPage(districtId: 'g', categories: null), isNull);
     });
   });
 
@@ -149,7 +238,7 @@ void main() {
     });
 
     test('бошқа схема версияси', () async {
-      stub(200, page(v: 2));
+      stub(200, page(v: 3));
       expect(
           await TvFeedCdn.fetchPage(districtId: 'g', categories: null), isNull);
     });

@@ -528,6 +528,80 @@ async function main() {
     await s.cancel(U);
     assert.deepStrictEqual(log, ['hide:ok', 'unhide:ok', 'unhide:bad']);
   });
+
+  // ── AVAGram лайклари (эга 2026-12-15 «қўш»): кўзгу орқали, иловадаги unlike каби −1 ──
+  const { reconcileLikeMirror, removeLikesOfLiker } = require('../tv_liked_mirror');
+  const likeOf = (clip, liker) => db.doc(`tv_clips/${clip}/likes/${liker}`);
+  const mirrorOf = (liker, clip) => db.doc(`users/${liker}/liked_tv_clips/${clip}`);
+  async function seedLikes() {
+    const ts = admin.firestore.Timestamp.fromMillis(1);
+    await likeOf('c1', U).set({ createdAt: ts });
+    await mirrorOf(U, 'c1').set({ clipId: 'c1', createdAt: ts });
+    await db.doc('tv_clip_stats/c1').set({ likeCount: 2 });
+    await likeOf('c2', U9).set({}); // eski APK: 9 xonali ID — stats hujjati yo'q
+    await mirrorOf(U9, 'c2').set({ clipId: 'c2', createdAt: ts });
+    await mirrorOf(U, 'c3').set({ clipId: 'c3', createdAt: ts }); // ortiqcha ko'zgu (manba yo'q)
+    await likeOf('c1', OTHER).set({});
+    await mirrorOf(OTHER, 'c1').set({ clipId: 'c1', createdAt: ts });
+    await likeOf('c4', U).set({}); // ko'zgusiz (backfill'gacha) — topilmaydi (hujjatlangan cheklov)
+  }
+
+  await check(`L1 ijro: AVAGram layklari ko'zgu orqali o'chadi (12 va 9 xona), stats −1 har laykka; ortiqcha ko'zgu −1 bermaydi; begona tegilmaydi`, async () => {
+    await seedUser();
+    await seedLikes();
+    const s = svc();
+    await requestAndDue(s);
+    assert.strictEqual((await s.execute(U)).status, 'DONE');
+    for (const p of [`tv_clips/c1/likes/${U}`, `tv_clips/c2/likes/${U9}`,
+      `users/${U}/liked_tv_clips/c1`, `users/${U}/liked_tv_clips/c3`, `users/${U9}/liked_tv_clips/c2`]) {
+      assert.strictEqual(await exists(p), false, p);
+    }
+    assert.strictEqual((await get('tv_clip_stats/c1')).data().likeCount, 1);
+    assert.strictEqual((await get('tv_clip_stats/c2')).data().likeCount, -1); // delta (ilova unlike kabi)
+    assert.strictEqual(await exists('tv_clip_stats/c3'), false);
+    assert.strictEqual(await exists(`tv_clips/c1/likes/${OTHER}`), true);
+    assert.strictEqual(await exists(`users/${OTHER}/liked_tv_clips/c1`), true);
+    assert.strictEqual(await exists(`tv_clips/c4/likes/${U}`), true, "ko'zgusiz layk topilmaydi");
+    const st = (await get(`account_deletions/${U}`)).data();
+    assert.strictEqual(st.steps.delete_tv_likes.done, true);
+    assert.deepStrictEqual(st.steps.delete_tv_likes.result, { likes: 2, mirrors: 3 });
+    // Trigger keyin ishlasa — manba ham, ko'zgu ham yo'q → noop (ko'zgu qayta yaratilmaydi).
+    assert.strictEqual(await reconcileLikeMirror(db, 'c1', U), 'noop');
+  });
+
+  await check(`L2 idempotent: qadam qayta yuritilsa — 0/0, stats o'zgarmaydi; tuzilgan log (telefon faqat dumi)`, async () => {
+    const logs = [];
+    const s = createAccountDeletion({ db, admin, auth: fakeAuth, now: () => T, log: (o) => logs.push(o) });
+    const step = s.STEPS.find((x) => x.name === 'delete_tv_likes');
+    const identity = { d12: U, d9: U9, ids: [U, U9] };
+    assert.deepStrictEqual(await step.run({ identity, uid: U }), { likes: 0, mirrors: 0 });
+    assert.strictEqual((await get('tv_clip_stats/c1')).data().likeCount, 1);
+    assert.strictEqual(logs.length, 1);
+    assert.deepStrictEqual([logs[0].action, logs[0].result, logs[0].user, logs[0].likes], ['delete_tv_likes', 'ok', U.slice(-4), 0]);
+    assert.ok(!JSON.stringify(logs[0]).includes(U9), "logda to'liq telefon yo'q");
+    const names = s.STEPS.map((x) => x.name);
+    assert.ok(names.indexOf('delete_tv_likes') > names.indexOf('delete_user_subcollections'));
+    assert.ok(names.indexOf('delete_tv_likes') < names.indexOf('user_shell'));
+  });
+
+  await check(`L3 sahifalash + bo'laklar: 75 layk (sahifa 30) — hammasi, har klip −1; 75 manbasiz ko'zgu (sahifa 50, bo'lak 20) −1 bermaydi`, async () => {
+    await clearEmulator();
+    for (let i = 0; i < 75; i += 1) {
+      const id = `k${String(i).padStart(3, '0')}`;
+      await likeOf(id, U).set({});
+      await mirrorOf(U, id).set({ clipId: id });
+    }
+    const first = await removeLikesOfLiker(db, admin, U, { page: 30, chunk: 30 });
+    assert.deepStrictEqual(first, { likes: 75, mirrors: 75 });
+    for (let i = 0; i < 75; i += 1) await mirrorOf(U, `x${i}`).set({ clipId: `x${i}` }); // ortiqcha ko'zgular
+    const r = await removeLikesOfLiker(db, admin, U, { page: 50, chunk: 20 });
+    assert.deepStrictEqual(r, { likes: 0, mirrors: 75 });
+    assert.strictEqual((await db.collection(`users/${U}/liked_tv_clips`).get()).size, 0);
+    assert.strictEqual((await db.collectionGroup('likes').get()).size, 0);
+    const stats = await db.collection('tv_clip_stats').get();
+    assert.strictEqual(stats.size, 75);
+    assert.ok(stats.docs.every((d) => d.data().likeCount === -1));
+  });
 }
 
 main().then(() => {

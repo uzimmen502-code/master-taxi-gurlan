@@ -15,7 +15,8 @@
  * Истисно — хизмат буюртмалари (эга 2026-12-07, `redact_service_orders`): гилам/сут/мой ёзувларидан телефон ҳам
  * олинади (web/delete-account.html: «телефон боғлиқлиги олиб ташланган ҳолда»); summa/ҳолат/сана/курьер — қолади.
  *
- * ЎЧИРИЛМАЙДИ (UNKNOWN/кейинга): comments/likes/ratings (муаллиф бўйича индекс йўқ), relative_phone_watchers,
+ * ЎЧИРИЛМАЙДИ (UNKNOWN/кейинга): comments/ratings ва AVAGram'дан бошқа likes (муаллиф бўйича индекс йўқ; AVAGram
+ * лайклари `liked_tv_clips` кўзгуси орқали ўчади — account_deletion.js `delete_tv_likes`, эга 2026-12-15), relative_phone_watchers,
  * notifications, admin_news (шахсий хабарлар), давра постлари/чати ва шажара (эга: кейинга; давра АЛБОМИДАГИ ўз
  * суратлари — ўчади, эга 2026-12-07), topup_receipts (молиявий далил), logistics/* (escrow далили),
  * restaurants/* (эга блокланади).

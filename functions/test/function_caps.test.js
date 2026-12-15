@@ -98,11 +98,22 @@ for (const kind of ['scheduler', 'trigger_v1', 'trigger_v2', 'heavy_v2', 'http']
   });
 }
 
-check('callable: trigger/жадвал чегараси мерос ўтмаган (maxInstances йўқ)', () => {
+// Эга 2026-12-15 Қ23 — ягона истисно: агент цикли харажати (assistantChat → AI_AGENT_CALLABLE).
+const CAPPED_CALLABLES = { assistantChat: CAP.AI_AGENT_CALLABLE };
+
+check('callable: trigger/жадвал чегараси мерос ўтмаган (maxInstances йўқ; истисно фақат Қ23)', () => {
   const leaked = (byKind.callable || [])
-    .filter((x) => num(x.e.maxInstances) !== null)
+    .filter((x) => num(x.e.maxInstances) !== (CAPPED_CALLABLES[x.name] == null ? null : CAPPED_CALLABLES[x.name]))
     .map((x) => `${x.name}=${num(x.e.maxInstances)}`);
   assert.deepStrictEqual(leaked, []);
+});
+
+check('Қ23: assistantChat maxInstances = 10, бошқа ассистент callable\'ларида йўқ', () => {
+  assert.strictEqual(CAP.AI_AGENT_CALLABLE, 10);
+  assert.strictEqual(num(fns.assistantChat.__endpoint.maxInstances), 10);
+  for (const n of ['assistantGetStatus', 'assistantCardResult', 'assistantBuyPackage']) {
+    assert.strictEqual(num(fns[n].__endpoint.maxInstances), null, n);
+  }
 });
 
 check('minInstances фақат атайлаб уйғоқ 7 функцияда', () => {

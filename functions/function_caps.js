@@ -47,6 +47,9 @@ const MAX_INSTANCES = Object.freeze({
   TRIGGER_V2: 10,
   HEAVY_V2: 3,
   HTTP: 20,
+  // эга 2026-12-15 Қ23 — истисно: агент цикли харажати. Фақат `assistantChat` (callable'лар сиёсатан чегарасиз;
+  // бу ягона рухсат этилган истисно, function_caps.test.js рўйхати билан қулфланган).
+  AI_AGENT_CALLABLE: 10,
 });
 
 /** Иссиқ callable хотираси (эга 2026-12-15): 256 MB (сукут) → 512 MB. */
@@ -72,6 +75,8 @@ module.exports = {
   triggerV2: withCap(MAX_INSTANCES.TRIGGER_V2),
   heavyV2: withCap(MAX_INSTANCES.HEAVY_V2),
   http: withCap(MAX_INSTANCES.HTTP),
+  /** эга 2026-12-15 Қ23 — истисно: агент цикли харажати (фақат assistantChat). */
+  aiAgentCallable: withCap(MAX_INSTANCES.AI_AGENT_CALLABLE),
   /** Жадвал + эскирган тик қоровули: `fnCaps.schedule(builder.pubsub, 'every N minutes').onRun(…)`. */
   schedule: schedulerGuard.schedule,
 };

@@ -157,6 +157,8 @@ async function main() {
     const identity = await core.resolveIdentity(db, U);
     await step(withUid, 'delete_public_content').run({ identity, uid: U });
     assert.ok(prefixes.includes(`tv_clips_u/${UID}/`) && prefixes.includes(`tv_profile_u/${UID}/`), prefixes.join(','));
+    // Махфийлик 2-қисм S1 (эга 2026-12-15): кўчирилган маҳсулот расмлари ҳам.
+    assert.ok(prefixes.includes(`tv_shop_u/${UID}/`), prefixes.join(','));
     assert.ok(!prefixes.some((p) => p.includes('boshqa')));
   });
 

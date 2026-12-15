@@ -155,6 +155,47 @@ function contentChanged(before, after) {
   return CONTENT_FIELDS.some((k) => stableStringify(b[k]) !== stableStringify(a[k]));
 }
 
+/**
+ * Маҳсулот расмлари телефонсиз папкага КЎЧИРИЛДИМИ (махфийлик 2-қисм S1, эга 2026-12-15,
+ * `tools/migrate_tv_media_phone_free.js --only shop_items`): сервер АЙНИ файлни `tv_shop/<телефон>/<ном>` дан
+ * `tv_shop_u/<uid>/<ном>` га нусхалаб, URL'ни алмаштирди — бу расм АЛМАШИШИ ЭМАС, қайта модерацияга туширилмайди
+ * (акс ҳолда ҚЎЛДА режимда барча фаол эълонлар бозордан чиқарди, авто режимда expired эълон ўзи active бўларди).
+ * Шартлар (ҳаммаси): `mediaRelocatedAt` — ЯНГИ Timestamp (фақат сервер ёзади — rules патчи PROPOSED:
+ * `tvShopModerationKeys`га қўшилади); `photoUrls` узунлиги ва тартиби бир хил, ўзгарган ҳар элемент ва `photoUrl` —
+ * айни номнинг бошқа илдизда кўриниши (`isMediaRelocationPair`, орқага қайтариш ҳам); бошқа контент майдонлари ўзгармаган.
+ * @param {object} before
+ * @param {object} after
+ * @return {boolean}
+ */
+function shopItemMediaRelocated(before, after) {
+  const { isMediaRelocationPair, TV_SHOP_UID_ROOT } = require('./tv_clip_media_path');
+  const b = before || {};
+  const a = after || {};
+  const m = a.mediaRelocatedAt;
+  if (!m || typeof m.toMillis !== 'function') return false;
+  const pm = b.mediaRelocatedAt;
+  if (pm && typeof pm.toMillis === 'function' && pm.toMillis() === m.toMillis()) return false;
+  const others = CONTENT_FIELDS.filter((k) => k !== 'photoUrls' && k !== 'photoUrl');
+  if (others.some((k) => stableStringify(b[k]) !== stableStringify(a[k]))) return false;
+  const pair = (x, y) => x === y || isMediaRelocationPair(x, y, 'tv_shop', TV_SHOP_UID_ROOT);
+  let changed = 0;
+  const bl = Array.isArray(b.photoUrls) ? b.photoUrls : null;
+  const al = Array.isArray(a.photoUrls) ? a.photoUrls : null;
+  if (!bl !== !al) return false;
+  if (bl) {
+    if (bl.length !== al.length) return false;
+    for (let i = 0; i < bl.length; i += 1) {
+      if (!pair(bl[i], al[i])) return false;
+      if (bl[i] !== al[i]) changed += 1;
+    }
+  }
+  if (b.photoUrl !== a.photoUrl) {
+    if (typeof b.photoUrl !== 'string' || typeof a.photoUrl !== 'string' || !pair(b.photoUrl, a.photoUrl)) return false;
+    changed += 1;
+  }
+  return changed > 0;
+}
+
 /** Янги ҳужжат: `active`/`pending`/статуссиз → `pending` (submittedAt билан). Бошқа ҳолат (масалан, `deleted`) — тегилмайди. */
 function nextStatusOnCreate(data) {
   const d = data || {};
@@ -187,7 +228,8 @@ function planShopItemWrite(before, after, nowMs) {
   if (before.status === after.status
       && EDIT_RESUBMIT_STATUSES.includes(after.status)
       && contentChanged(before, after)
-      && !tsChanged(before.moderatedAt, after.moderatedAt)) {
+      && !tsChanged(before.moderatedAt, after.moderatedAt)
+      && !shopItemMediaRelocated(before, after)) { // сервер расмни телефонсиз папкага кўчирди (эга 2026-12-15)
     return { kind: 'edit_pending', fromStatus: after.status };
   }
   if (after.status === 'active' && before.status !== 'active') {
@@ -964,6 +1006,7 @@ module.exports = {
   nextStatusOnCreate,
   expiryDate,
   planShopItemWrite,
+  shopItemMediaRelocated,
   shopItemAutoApproveOf,
   buildAutoApprovePatch,
   createTtlCache,

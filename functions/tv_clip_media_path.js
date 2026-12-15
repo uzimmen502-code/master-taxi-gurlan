@@ -39,9 +39,29 @@ function tvClipOwnedStoragePath(url, ownerPhone) {
 
 const TV_CLIP_UID_ROOT = 'tv_clips_u';
 const TV_PROFILE_UID_ROOT = 'tv_profile_u';
+/**
+ * Дўкон маҳсулоти расмлари (`tv_shop/<телефон>/…` жуфти, махфийлик 2-қисм S1, эга 2026-12-15): ҳозирча фақат кўчириш
+ * воситаси (Admin SDK) ёзади; илова юклаши ва storage.rules match'и — PROPOSED (S5/S6).
+ */
+const TV_SHOP_UID_ROOT = 'tv_shop_u';
 /** Эга ўчирилганда тозаланадиган uid папкалари (`account_deletion_content.js`). */
-const TV_UID_MEDIA_ROOTS = Object.freeze([TV_CLIP_UID_ROOT, TV_PROFILE_UID_ROOT]);
+const TV_UID_MEDIA_ROOTS = Object.freeze([TV_CLIP_UID_ROOT, TV_PROFILE_UID_ROOT, TV_SHOP_UID_ROOT]);
 const AUTH_UID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+
+/**
+ * Икки URL — АЙНИ файлнинг телефон папкасидан uid папкасига кўчирилишими (ёки орқага қайтариш): `<legacyRoot>/<x>/<ном>`
+ * ↔ `<uidRoot>/<y>/<ном>`, ном бир хил, бўш/`..` бўлак йўқ. Сервер «кўчириш» ёзувини контент таҳриридан ажратиш учун
+ * (`market_moderation.shopItemMediaRelocated`). Соф.
+ */
+function isMediaRelocationPair(beforeUrl, afterUrl, legacyRoot, uidRoot) {
+  const bs = String(storagePathFromUrl(String(beforeUrl || '')) || '').split('/');
+  const as = String(storagePathFromUrl(String(afterUrl || '')) || '').split('/');
+  if (bs.length !== 3 || as.length !== 3) return false;
+  if ([...bs, ...as].some((s) => s === '' || s === '.' || s === '..')) return false;
+  const forward = bs[0] === legacyRoot && as[0] === uidRoot;
+  const back = bs[0] === uidRoot && as[0] === legacyRoot;
+  return (forward || back) && bs[2] === as[2];
+}
 
 /**
  * [path] `<root>/<uid>/<файл>` шаклидами ва `<uid>` айнан [uid]ми (алиассиз, қатъий тенглик). Ҳа — йўл, йўқ — `null`.
@@ -80,5 +100,6 @@ async function tvClipOwnedStoragePathAsync(url, ownerPhone, uidForPhone) {
 
 module.exports = {
   tvClipOwnedStoragePath, storagePathFromUrl,
-  TV_CLIP_UID_ROOT, TV_PROFILE_UID_ROOT, TV_UID_MEDIA_ROOTS, uidOwnedStoragePath, tvClipOwnedStoragePathAsync,
+  TV_CLIP_UID_ROOT, TV_PROFILE_UID_ROOT, TV_SHOP_UID_ROOT, TV_UID_MEDIA_ROOTS, uidOwnedStoragePath,
+  tvClipOwnedStoragePathAsync, isMediaRelocationPair,
 };

@@ -69,6 +69,33 @@ check('P5 planShopItemWrite: create / edit / activate / no-op', () => {
   assert.strictEqual(m.planShopItemWrite({ status: 'pending' }, { status: 'active', expiresAt: ts(NOW + DAY) }, NOW), null);
   assert.strictEqual(m.planShopItemWrite({ status: 'active' }, { status: 'pending', submittedAt: ts(1) }, NOW), null, 'ўз ёзуви');
 });
+check('P5b shopItemMediaRelocated (махфийлик S1, эга 2026-12-15): айни расм tv_shop → tv_shop_u + янги mediaRelocatedAt — қайта модерация ЙЎҚ', () => {
+  const B = 'master-taxi-gurlan.firebasestorage.app';
+  const fb = (p) => `https://firebasestorage.googleapis.com/v0/b/${B}/o/${encodeURIComponent(p)}?alt=media&token=t1`;
+  const PH = '998901112233';
+  const UID = 'Xq7PzR2mK9bT4wLs8VnD3cYh1J0a';
+  const old = { status: 'active', title: 'Olma', moderatedAt: ts(5),
+    photoUrls: [fb(`tv_shop/${PH}/item_1.jpg`), fb(`tv_shop/${PH}/item_2.jpg`)], photoUrl: fb(`tv_shop/${PH}/item_1.jpg`) };
+  const moved = { ...old, photoUrls: [fb(`tv_shop_u/${UID}/item_1.jpg`), old.photoUrls[1]], photoUrl: fb(`tv_shop_u/${UID}/item_1.jpg`),
+    mediaRelocatedAt: ts(9) };
+  // Позитив: кўчириш (қисман ҳам), орқага қайтариш (янги белги) — edit_pending йўқ.
+  assert.strictEqual(m.shopItemMediaRelocated(old, moved), true);
+  assert.strictEqual(m.planShopItemWrite(old, moved, NOW), null);
+  assert.strictEqual(m.planShopItemWrite({ ...old, status: 'expired' }, { ...moved, status: 'expired' }, NOW), null, 'expired ҳам ўзи active бўлмасин');
+  assert.strictEqual(m.shopItemMediaRelocated(moved, { ...old, mediaRelocatedAt: ts(10) }), true, 'rollback');
+  // Негатив: белгисиз / эски белги / рақам белги — оддий таҳрир (edit_pending).
+  assert.deepStrictEqual(m.planShopItemWrite(old, { ...moved, mediaRelocatedAt: undefined }, NOW), { kind: 'edit_pending', fromStatus: 'active' });
+  assert.strictEqual(m.shopItemMediaRelocated({ ...old, mediaRelocatedAt: ts(9) }, moved), false);
+  assert.strictEqual(m.shopItemMediaRelocated(old, { ...moved, mediaRelocatedAt: 9 }), false);
+  // Негатив: бошқа ном / тартиб / сон / бошқа илдиз / title — белги бўлса ҳам қайта модерация.
+  assert.strictEqual(m.shopItemMediaRelocated(old, { ...moved, photoUrls: [fb(`tv_shop_u/${UID}/item_9.jpg`), old.photoUrls[1]] }), false);
+  assert.strictEqual(m.shopItemMediaRelocated(old, { ...moved, photoUrls: [old.photoUrls[1], fb(`tv_shop_u/${UID}/item_1.jpg`)] }), false);
+  assert.strictEqual(m.shopItemMediaRelocated(old, { ...moved, photoUrls: [fb(`tv_shop_u/${UID}/item_1.jpg`)] }), false);
+  assert.strictEqual(m.shopItemMediaRelocated(old, { ...moved, photoUrl: fb(`tv_clips_u/${UID}/item_1.jpg`) }), false);
+  assert.deepStrictEqual(m.planShopItemWrite(old, { ...moved, title: 'Nok' }, NOW), { kind: 'edit_pending', fromStatus: 'active' });
+  assert.strictEqual(m.shopItemMediaRelocated(old, { ...old, mediaRelocatedAt: ts(9) }), false, 'расм ўзгармаган');
+  assert.strictEqual(m.shopItemMediaRelocated(undefined, undefined), false);
+});
 check('P6 normalizeReason: 1..300, trim; бўш/301/сатр эмас → null', () => {
   assert.strictEqual(m.normalizeReason('  ok '), 'ok');
   assert.strictEqual(m.normalizeReason('x'.repeat(300)).length, 300);

@@ -34,6 +34,7 @@ class _FakeRepo implements RealtyRepository {
     int? roomsMin,
     int? roomsMax,
     int? priceMax,
+    String? idempotencyKey,
   }) async {
     if (createError != null) throw createError!;
     created = {

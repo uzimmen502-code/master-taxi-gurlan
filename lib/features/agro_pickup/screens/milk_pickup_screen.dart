@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/utils/idempotency_keys.dart' show newRequestId;
 import '../../../core/utils/phone_launcher.dart';
 import '../../../models/user_address.dart';
 import '../../../models/user_model.dart';
@@ -22,7 +23,10 @@ const _accent = Color(0xFF4A6FA5);
 
 /// Sut qabul — buyurtma formasi.
 class MilkPickupScreen extends StatefulWidget {
-  const MilkPickupScreen({super.key});
+  const MilkPickupScreen({super.key, @visibleForTesting this.service});
+
+  /// Тест учун; бўлмаса — [AgroPickupService].
+  final AgroPickupService? service;
 
   @override
   State<MilkPickupScreen> createState() => _MilkPickupScreenState();
@@ -38,6 +42,11 @@ class _MilkPickupScreenState extends State<MilkPickupScreen> {
   String _phone = '';
   String _name = '';
   String? _loadError;
+
+  /// Идемпотентлик калити (proposal §7, эга 2026-12-15): биринчи «Буюртма бериш»да БИР МАРТА ясалади ва шу
+  /// форманинг ҳар уринишида юборилади — жавоб йўқолиб қайта босилса сервер ўша буюртмани қайтаради
+  /// (`wallet_idempotency/agro_<калит>`). Аввал ҳар чақирувда янги UUID — қайта босиш иккинчи буюртма эди.
+  String? _orderKey;
 
   @override
   void initState() {
@@ -98,12 +107,14 @@ class _MilkPickupScreenState extends State<MilkPickupScreen> {
   Future<void> _submit() async {
     if (!_canSubmit) return;
     setState(() => _submitting = true);
+    final key = _orderKey ??= newRequestId();
     try {
-      final service = AgroPickupService();
+      final service = widget.service ?? AgroPickupService();
       await service.placeMilkOrder(
         literCount: _literCount,
         pickupAddress: _addressCtrl.text.trim(),
         note: _noteCtrl.text.trim(),
+        idempotencyKey: key,
       );
 
       final dispatcherPhone =

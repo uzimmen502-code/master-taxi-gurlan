@@ -7751,5 +7751,9 @@
   "ai_admin_err_districts": "Notöğri tuman ID: {value}",
   "ai_admin_fix_errors": "Xatolarni tuzating",
   "ai_admin_on": "yoqilgan",
-  "ai_admin_off": "öçiq"
+  "ai_admin_off": "öçiq",
+  "ava_exec_price_changed_title": "Narx özgardi",
+  "ava_exec_price_changed_body": "Haydovçi narxni özgartirdi. Yangi narx: bir örin — {price}, jami — {total}. Şu narxda bron qilamizmi?",
+  "ava_exec_price_changed_ok": "Yangi narxda bron qiliş",
+  "ava_exec_unavailable": "Bu taklif endi mavjud emas. AVA'dan yangisini sörang."
 }

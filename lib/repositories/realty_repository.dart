@@ -722,6 +722,9 @@ class RealtyRepository {
   /// Янги хабарнома. Сервер текширади ва лимитни қўллайди.
   /// Хатолар: `alert_limit_reached`, `radius_invalid`, `rooms_invalid`,
   /// `price_invalid`, `location_required`.
+  ///
+  /// [idempotencyKey] — берилса шу калит (AI карточкаси `idemKey`и, эга 2026-12-15: қайта босишда ўша хабарнома);
+  /// берилмаса — аввалгидек ҳар чақирувда янги калит.
   Future<RealtyAlertCreateResult> createAlert({
     required RealtyDeal deal,
     required double lat,
@@ -730,6 +733,7 @@ class RealtyRepository {
     int? roomsMin,
     int? roomsMax,
     int? priceMax,
+    String? idempotencyKey,
   }) async {
     final data = await _call('createRealtyAlert', {
       'deal': deal.key,
@@ -740,7 +744,7 @@ class RealtyRepository {
       'roomsMax': roomsMax,
       'priceMax': priceMax,
       // Тармоқ узилиб қайта босилса иккинчи хабарнома яратилмайди.
-      'idempotencyKey': _uuid.v4().replaceAll('-', ''),
+      'idempotencyKey': idempotencyKey ?? _uuid.v4().replaceAll('-', ''),
     });
     return RealtyAlertCreateResult(
       alertId: (data['alertId'] ?? '') as String,

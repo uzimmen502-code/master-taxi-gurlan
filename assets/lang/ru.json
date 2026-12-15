@@ -7751,5 +7751,9 @@
   "ai_admin_err_districts": "Неверный ID района: {value}",
   "ai_admin_fix_errors": "Исправьте ошибки",
   "ai_admin_on": "включён",
-  "ai_admin_off": "выключен"
+  "ai_admin_off": "выключен",
+  "ava_exec_price_changed_title": "Цена изменилась",
+  "ava_exec_price_changed_body": "Водитель изменил цену. Новая цена: за место — {price}, всего — {total}. Бронировать по этой цене?",
+  "ava_exec_price_changed_ok": "Бронировать по новой цене",
+  "ava_exec_unavailable": "Это предложение больше недоступно. Попросите AVA подобрать новое."
 }

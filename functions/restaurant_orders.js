@@ -339,6 +339,21 @@ function pickupCode() {
   return String(crypto.randomInt(0, 10000)).padStart(4, '0');
 }
 
+/**
+ * Modul darvozasi (42-qoida; logistics `stage`/`testerIds` namunasi) — SOF: `module_config/restaurants_all` hujjati
+ * (yo'q → null) → { allowed, stage, reason }. Avval moduleAccess ichida edi; mantiq o'zgarmadi (ega 2026-12-15, AI vositasi).
+ */
+function restaurantsAccessOf(d, uid, canonicalUid) {
+  if (!d) return { allowed: false, stage: 'off', reason: 'MODULE_OFF' };
+  if (d.enabled === false) return { allowed: false, stage: 'off', reason: 'MODULE_OFF' };
+  const cfg = (d[MODULE_ID] && typeof d[MODULE_ID] === 'object') ? d[MODULE_ID] : {};
+  const stage = cfg.stage === 'public' ? 'public' : 'internal';
+  if (stage === 'public') return { allowed: true, stage };
+  const testers = Array.isArray(cfg.testerIds) ? cfg.testerIds.map((x) => canonicalUid(x)) : [];
+  const ok = testers.includes(canonicalUid(uid));
+  return { allowed: ok, stage, reason: ok ? null : 'MODULE_INTERNAL_ONLY' };
+}
+
 function attachRestaurantOrders(exportsObj, deps) {
   const {
     functions, db, admin, callerPhone, canonicalUid, settlementLedger,
@@ -385,15 +400,8 @@ function attachRestaurantOrders(exportsObj, deps) {
   // ── Modul darvozasi (42-qoida; logistics `stage`/`testerIds` namunasi) ──
   async function moduleAccess(uid) {
     const snap = await db.collection(MODULE_CONFIG[0]).doc(MODULE_CONFIG[1]).get();
-    if (!snap.exists) return { allowed: false, stage: 'off', reason: 'MODULE_OFF' };
-    const d = snap.data() || {};
-    if (d.enabled === false) return { allowed: false, stage: 'off', reason: 'MODULE_OFF' };
-    const cfg = (d[MODULE_ID] && typeof d[MODULE_ID] === 'object') ? d[MODULE_ID] : {};
-    const stage = cfg.stage === 'public' ? 'public' : 'internal';
-    if (stage === 'public') return { allowed: true, stage };
-    const testers = Array.isArray(cfg.testerIds) ? cfg.testerIds.map((x) => canonicalUid(x)) : [];
-    const ok = testers.includes(canonicalUid(uid));
-    return { allowed: ok, stage, reason: ok ? null : 'MODULE_INTERNAL_ONLY' };
+    // Қоида — restaurantsAccessOf (соф, модул даражасида; AI воситаси ҳам ишлатади — эга 2026-12-15).
+    return restaurantsAccessOf(snap.exists ? (snap.data() || {}) : null, uid, canonicalUid);
   }
 
   async function requireModule(uid) {
@@ -3011,7 +3019,7 @@ module.exports = {
   RS, TRANSITIONS, LEGACY, canTransition, isOpenAt, hhmmToMin, tashkentLabel,
   ACCEPT_TIMEOUT_MIN, AUTO_PAUSE_AFTER_TIMEOUTS, AUTO_PAUSE_MIN,
   STRIKES_FOR_PREPAY_ONLY, PREPAY_ONLY_DAYS, PICKUP_CODE_ATTEMPTS,
-  EARNINGS_ACCOUNT, MODULE_ID,
+  EARNINGS_ACCOUNT, MODULE_ID, MODULE_CONFIG, RESTAURANTS, MENU_ITEMS, restaurantsAccessOf,
   // «Yetkazilmadi» sabablari — boshqa modullar (delivery_failed.js) ham shuni ishlatadi (7-qoida).
   FAIL_REASONS,
   REJECT_REASON_CODES, DROP_PREVIEW_DECIMALS, courierOfferText,

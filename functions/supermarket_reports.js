@@ -239,7 +239,9 @@ function aggregateDailyStats(orders) {
     if (!od || od.subtype !== 'supermarket') continue;
     s.orders += 1;
     const origin = ORIGINS.includes(od.smOrigin) ? od.smOrigin : 'unknown';
-    s.byOrigin[origin] += 1;
+    // Бошланғич калитларда йўқ манба ('holiday' 2026-11-26, 'ai' 2026-12-15) аввал `undefined + 1 = NaN` берарди —
+    // энди 0 дан бошланади; мавжуд калитлар ва уларнинг қиймати ўзгармайди (эга 2026-12-15).
+    s.byOrigin[origin] = (s.byOrigin[origin] || 0) + 1;
     const refunded = Math.max(0, Math.trunc(Number(od.smRefundedTotal || 0)));
     s.refundsTotal += refunded;
     let attributed = 0;

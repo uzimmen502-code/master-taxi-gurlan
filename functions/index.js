@@ -38,6 +38,10 @@ const { attachAssistant } = require('./assistant_chat');
 attachAssistant(exports, {
   functions, db, admin, callerPhone, canonicalUid, settlementLedger,
 });
+// ── AVA AI созламалари — админ (С7, эга 2026-12-15): assistantAdminGetSettings, assistantAdminUpdateSettings (янги;
+// оқ рўйхат + admin_audit). `requireCallerRoles` — hoisted function declaration (пастда). ──
+require('./assistant_admin').attachAssistantAdmin(exports, { functions, db, admin, requireCallerRoles });
+// ── /AVA AI созламалари ──
 // Kuryerga push — token va «kim onlayn» manbalari (13.6.4).
 // `canonicalUid` — hoisted function declaration (pastda).
 const { createCourierPush } = require('./courier_push');

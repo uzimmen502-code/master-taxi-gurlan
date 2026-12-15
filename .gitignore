@@ -96,3 +96,5 @@ functions/.env.*
 .claude/settings.local.json
 .claude/*.lock
 
+# Backfill/cleanup zaxiralari (telefon ID'lari bor) - git'ga ham, deploy paketiga ham tushmasin (ega 2026-12-15)
+functions/tools/backup/

@@ -8,7 +8,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../models/active_trip.dart';
 import '../../../models/driver_session.dart';
-import '../../../models/queue_entry.dart';
 import '../../../models/trip_request.dart';
 import '../../../utils/fare_calculator.dart';
 import '../../../utils/geo_hash.dart';
@@ -68,8 +67,10 @@ class DriverHomeController extends ChangeNotifier {
   int seatsLeft = 0;
   int totalSeats = 0;
 
-  List<QueueEntry> queueList = const [];
-  int queuePosition = 0;
+  // Эга 2026-12-15 (4-тўлқин): `queueList`/`queuePosition` ва бутун навбат
+  // тингловчиси (`_listenQueue`) олиб ташланди — UI уларни кўрсатмас эди
+  // (QueueCard ҳеч қаерда ишлатилмайди), маҳаллий буюртма эса broadcast.
+  // Ўрин фақат қайта киришни тиклаш учун чиқишда бир марта ўқилади.
 
   // ─── Subscriptions ────────────────────────────────────────────────
   StreamSubscription<List<ConnectivityResult>>? _connSub;
@@ -78,7 +79,6 @@ class DriverHomeController extends ChangeNotifier {
   List<ActiveTrip> _lastOfferTrips = const [];
   String? _offersCellHash;
   StreamSubscription<List<ActiveTrip>>? _acceptedTripsSub;
-  StreamSubscription<List<QueueEntry>>? _queueSub;
   StreamSubscription<Position>? _gpsSub;
 
   double? _driverLat;
@@ -450,7 +450,6 @@ class DriverHomeController extends ChangeNotifier {
     } catch (_) {}
 
     _startGpsTracking();
-    _listenQueue();
     await _queueRepo.join(
       driverId: session.driverId,
       driverName: session.name,
@@ -467,7 +466,8 @@ class DriverHomeController extends ChangeNotifier {
     return true;
   }
 
-  Future<void> _goOffline() async {
+  /// [saveQueuePosition] — `endWorkDay` да `false` (ўрин барибир тозаланади).
+  Future<void> _goOffline({bool saveQueuePosition = true}) async {
     if (session.driverId.isEmpty) return;
     _gpsSub?.cancel();
     _gpsSub = null;
@@ -480,9 +480,32 @@ class DriverHomeController extends ChangeNotifier {
     try {
       await BackgroundGpsService.stop();
     } catch (_) {}
+    if (saveQueuePosition) await _saveQueuePositionOnce();
     await _queueRepo.leave(session.driverId);
-    _queueSub?.cancel();
     await _driverRepo.goOffline(session.driverId);
+  }
+
+  // ─── Навбат ────────────────────────────────────────────────────────
+  /// Навбатдан чиқишдан ОЛДИН ўрни — қайта киришни тиклаш учун (`join`).
+  ///
+  /// Эга 2026-12-15 (4-тўлқин): аввал бутун фаол навбат доим тингланарди
+  /// (ҳар уланишда N ўқиш + ҳар кириш/чиқишда 1 ўқиш) ва ўрин ҳар ўзгаришда
+  /// сақланарди. Энди сервер ҳисоблаган БИТТА ҳужжат бир марта ўқилади
+  /// (`QueueRepository.readMyPosition`; ҳужжат йўқ бўлса — эски йўл бир марта).
+  Future<void> _saveQueuePositionOnce() async {
+    try {
+      final pos = await _queueRepo.readMyPosition(
+        driverId: session.driverId,
+        taxiType: session.taxiType,
+      );
+      if (pos > 0) {
+        await _queueRepo.saveLastPosition(
+            driverId: session.driverId, position: pos);
+      }
+    } catch (e) {
+      // Ўрин сақланмаса ҳам offline давом этади (қайта киришда — янги ўрин).
+      debugPrint('queue position: $e');
+    }
   }
 
   void _reconcileGpsProfile() {
@@ -537,26 +560,6 @@ class DriverHomeController extends ChangeNotifier {
       _lastWrittenLng = pos.longitude;
       _driverRepo.updateLocation(
           uid: session.driverId, lat: pos.latitude, lng: pos.longitude);
-    });
-  }
-
-  // ─── Навбат ────────────────────────────────────────────────────────
-  void _listenQueue() {
-    _queueSub?.cancel();
-    _queueSub = _queueRepo.watchByType(session.taxiType).listen((list) {
-      queueList = list;
-      int pos = 0;
-      for (int i = 0; i < list.length; i++) {
-        if (list[i].driverId == session.driverId) {
-          pos = i + 1;
-          break;
-        }
-      }
-      queuePosition = pos;
-      if (pos > 0) {
-        _queueRepo.saveLastPosition(driverId: session.driverId, position: pos);
-      }
-      notifyListeners();
     });
   }
 
@@ -973,7 +976,7 @@ class DriverHomeController extends ChangeNotifier {
     await _driverRepo.markUnavailable(session.driverId);
     if (isOnline) {
       isOnline = false;
-      await _goOffline();
+      await _goOffline(saveQueuePosition: false);
     }
     await _queueRepo.clearLastPosition(session.driverId);
     await _checkTodaySchedule();
@@ -986,7 +989,6 @@ class DriverHomeController extends ChangeNotifier {
     _connSub?.cancel();
     _stopOffers();
     _acceptedTripsSub?.cancel();
-    _queueSub?.cancel();
     _gpsSub?.cancel();
     _newRequestController.close();
     _seatsFullController.close();

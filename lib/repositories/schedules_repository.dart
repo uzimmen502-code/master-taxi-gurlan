@@ -4,6 +4,7 @@ import '../core/service_config_holder.dart';
 import '../core/utils/formatters.dart';
 import 'driver_repository.dart';
 import 'intercity_bookings_repository.dart';
+import 'queue_daily_counters.dart';
 import '../models/schedule.dart';
 import '../utils/intercity_places.dart';
 
@@ -297,6 +298,12 @@ class SchedulesRepository {
         .where('isActive', isEqualTo: true)
         .get();
 
+    // Эга 2026-12-15 («тузат»): навбат ҳужжати бутунлай қайта ёзилади — ШУ
+    // Тошкент кунида кунлик ҳисоблагичлар (todayTrips/Rejects/Timeouts) 0
+    // бўлиб қолмасин (аввал майдонлар ўчиб кетарди): мавжудлари кўчади,
+    // янги кунда — 0. Қоида ва сервер нусхаси — [QueueDailyCounters].
+    final daily = await QueueDailyCounters.readForRegistration(_db, canonId);
+
     final batch = _db.batch();
     for (final d in oldSnap.docs) {
       batch.update(d.reference, {'isActive': false});
@@ -344,6 +351,7 @@ class SchedulesRepository {
       'onlineAt': FieldValue.serverTimestamp(),
       'isActive': true,
       'expiresAt': Timestamp.fromDate(expiresAt),
+      ...daily.counters.toMap(),
     });
 
     batch.set(

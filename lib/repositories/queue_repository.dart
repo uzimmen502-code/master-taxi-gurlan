@@ -6,6 +6,7 @@ import '../models/marshrut_driver_option.dart';
 import '../models/queue_entry.dart';
 import '../utils/gurlan_places.dart';
 import 'marshrut_driver_repository.dart';
+import 'queue_daily_counters.dart';
 
 /// `queue` collection — ҳайдовчи навбати.
 ///
@@ -87,7 +88,7 @@ class QueueRepository {
   }
 
   /// [entries] адолатли тартибда — [driverId] нинг 1-based ўрни; йўқ → 0.
-  @visibleForTesting
+  /// (`MarshrutDriverRepository` эски йўли ҳам шуни ишлатади — ягона қоида.)
   static int positionInQueue(List<QueueEntry> entries, String driverId) {
     final list = [...entries]..sort(compareFairQueue);
     final i = list.indexWhere((q) => q.driverId == driverId);
@@ -146,8 +147,8 @@ class QueueRepository {
 
   /// Marshrut dispatch учун 1-навбат → … → 7-навбат тартиби.
   ///
-  /// Queue `onlineAt` бўйича тартибланади; йўналиш, ўрин, active ва expiry
-  /// client томонда қайта фильтрланади. Натижа waiting flow'га мос
+  /// Йўналиш, ўрин, active ва expiry client томонда қайта фильтрланади;
+  /// тартиб — [compareFairQueue]. Натижа waiting flow'га мос
   /// `MarshrutDriverOption` list.
   Future<List<MarshrutDriverOption>> findNextEligibleMarshrutDrivers({
     required String pickupMfy,
@@ -155,25 +156,42 @@ class QueueRepository {
     int limit = 7,
     Set<String> excludeDriverIds = const {},
   }) async {
+    final queue = await orderedEligibleMarshrutEntries(
+      pickupMfy: pickupMfy,
+      dropoffMfy: dropoffMfy,
+      excludeDriverIds: excludeDriverIds,
+    );
+    return queue
+        .take(limit)
+        .map(MarshrutDriverOption.fromQueueEntry)
+        .toList(growable: false);
+  }
+
+  /// Йўналишга мос, ўрни бор фаол marshrut ҳайдовчилари — АДОЛАТЛИ тартибда
+  /// ([compareFairQueue]). Dispatch ([findNextEligibleMarshrutDrivers]) ва
+  /// йўловчи қидирув рўйхатининг тартиби (эга 2026-12-15, «ҳа») — БИТТА манба.
+  ///
+  /// Ўқиш: фаол marshrut навбати (N) + номзодлар жадвали (≤ N) — аввалгидек.
+  /// Бузуқ ҳужжат бутун рўйхатни йиқитмайди: критик майдони бузуқ ёзув
+  /// ташланади, қолганлари зарарсизланади ([QueueEntry.fromMap]); логда фақат
+  /// ID думи ва майдон номлари ([where] — `dispatch` / `search`).
+  Future<List<QueueEntry>> orderedEligibleMarshrutEntries({
+    required String pickupMfy,
+    required String dropoffMfy,
+    Set<String> excludeDriverIds = const {},
+    String where = 'dispatch',
+  }) async {
     final snap = await _col
         .where('taxiType', isEqualTo: 'marshrut')
         .where('isActive', isEqualTo: true)
         .get();
-    final candidates = snap.docs.map(QueueEntry.fromDoc).where((q) {
-      if (excludeDriverIds.contains(q.driverId)) return false;
-      if (q.hasExpired) return false;
-      if (!q.isTimeEligible) return false;
-      if (q.scheduleId.isEmpty) return false;
-      // Narx belgilanmagan reys dispatch'ga chiqmaydi (fare=0 oldini olish).
-      if (q.price <= 0) return false;
-      if (!q.routeAllows(
-        GurlanPlaces.normalizeMfyName(pickupMfy),
-        GurlanPlaces.normalizeMfyName(dropoffMfy),
-      )) {
-        return false;
-      }
-      return true;
-    }).toList();
+    final candidates = eligibleMarshrutCandidates(
+      snap.docs.map(QueueEntry.fromDoc),
+      pickupMfy: pickupMfy,
+      dropoffMfy: dropoffMfy,
+      excludeDriverIds: excludeDriverIds,
+      where: where,
+    );
 
     final scheduleSnaps = await Future.wait(
       candidates.map((q) => _schedules.doc(q.scheduleId).get()),
@@ -181,16 +199,53 @@ class QueueRepository {
 
     final queue = <QueueEntry>[];
     for (var i = 0; i < candidates.length; i++) {
-      final seats =
-          (scheduleSnaps[i].data()?['seatsLeft'] as num?)?.toInt() ?? 0;
-      if (seats <= 0) continue;
+      if (scheduleSeatsLeft(scheduleSnaps[i].data()) <= 0) continue;
       queue.add(candidates[i]);
     }
     queue.sort(compareFairQueue);
-    return queue
-        .take(limit)
-        .map(MarshrutDriverOption.fromQueueEntry)
-        .toList(growable: false);
+    return queue;
+  }
+
+  /// Dispatch ва қидирув учун БИР ХИЛ фильтр (соф): бузуқ (критик) ёзув,
+  /// истисно, муддати ўтган, вақти келмаган, жадвалсиз, нархсиз ва йўналишга
+  /// мос келмаган ҳайдовчилар ташланади.
+  @visibleForTesting
+  static List<QueueEntry> eligibleMarshrutCandidates(
+    Iterable<QueueEntry> entries, {
+    required String pickupMfy,
+    required String dropoffMfy,
+    Set<String> excludeDriverIds = const {},
+    String where = 'dispatch',
+  }) {
+    final pickup = GurlanPlaces.normalizeMfyName(pickupMfy);
+    final dropoff = GurlanPlaces.normalizeMfyName(dropoffMfy);
+    final out = <QueueEntry>[];
+    for (final q in entries) {
+      if (!q.isDispatchSafe) {
+        QueueEntry.reportBadData(q, where: where, result: 'skipped');
+        continue;
+      }
+      if (q.badFields.isNotEmpty) {
+        QueueEntry.reportBadData(q, where: where, result: 'neutralised');
+      }
+      if (excludeDriverIds.contains(q.driverId)) continue;
+      if (q.hasExpired) continue;
+      if (!q.isTimeEligible) continue;
+      if (q.scheduleId.isEmpty) continue;
+      // Narx belgilanmagan reys dispatch'ga chiqmaydi (fare=0 oldini olish).
+      if (q.price <= 0) continue;
+      if (!q.routeAllows(pickup, dropoff)) continue;
+      out.add(q);
+    }
+    return out;
+  }
+
+  /// Жадвалдаги бўш ўрин (`schedules.seatsLeft`) — бардошли: нотўғри тур /
+  /// NaN → 0 (ўрин йўқ деб). Аввал `as num?` cast бутун рўйхатни йиқитарди.
+  @visibleForTesting
+  static int scheduleSeatsLeft(Map<String, dynamic>? data) {
+    final v = data?['seatsLeft'];
+    return v is num && v.isFinite ? v.toInt() : 0;
   }
 
   /// Йўловчи камайди — `seatsLeft` ни 1 ошириш + `isActive: true`.
@@ -224,7 +279,10 @@ class QueueRepository {
         .get();
     if (sched.docs.isEmpty) return;
     final data = sched.docs.first.data();
-    final plannedStartAt = data['plannedStartAt'] as Timestamp?;
+    // Жадвал майдонлари клиент ёзадиган ҳужжатдан — тури нотўғри бўлса сукут
+    // (queue rules тип текшируви `join`ни рад этмасин; эга 2026-12-15).
+    final plannedRaw = data['plannedStartAt'];
+    final plannedStartAt = plannedRaw is Timestamp ? plannedRaw : null;
     // Эга 2026-12-15 («тузат»): навбат калитлари СЕРВЕР вақти — телефон соати
     // ёки офлайн навбатда кутган ёзув ҳайдовчини олдинга ўтказмасин; сервер
     // қўриқчиси (`onMarshrutQueueWrite`) ортга сурилган қийматни тузатади,
@@ -246,13 +304,15 @@ class QueueRepository {
           .where('taxiType', isEqualTo: taxiType)
           .where('isActive', isEqualTo: true)
           .get();
+      // Бардошли: бошқа ҳайдовчининг бузуқ `onlineAt`и (Timestamp эмас)
+      // ташланади — аввал `as Timestamp?` cast бу ерда йиқиларди.
       final times = queueSnap.docs
-          .map((d) => d.data()['onlineAt'] as Timestamp?)
-          .where((t) => t != null)
+          .map((d) => d.data()['onlineAt'])
+          .whereType<Timestamp>()
           .toList()
-        ..sort((a, b) => a!.compareTo(b!));
+        ..sort((a, b) => a.compareTo(b));
       if (times.length >= lastPos) {
-        final ref = times[lastPos - 1]!.toDate();
+        final ref = times[lastPos - 1].toDate();
         onlineAt = Timestamp.fromDate(ref.add(const Duration(seconds: 1)));
       } else {
         onlineAt = Timestamp.now();
@@ -261,6 +321,15 @@ class QueueRepository {
       onlineAt = Timestamp.now();
     }
 
+    // Эга 2026-12-15 («тузат»): навбатга қайта кириш кунлик ҳисоблагичларни
+    // НОЛЛАМАЙДИ — мавжуд `queue` қийматлари сақланади (жадвалдагидан кам
+    // бўлмайди). Ноллаш фақат янги кун рўйхатида
+    // ([QueueDailyCounters.readForRegistration]); `join` янги жадвал
+    // яратмайди, сервер қўриқчиси ҳам бу ерда камайишни тиклайди.
+    final existing = await _col.doc(driverId).get();
+    final counters = QueueDailyCounters.fromMap(existing.data())
+        .atLeast(QueueDailyCounters.fromMap(data));
+
     await _col.doc(driverId).set({
       'driverId': driverId,
       'driverName': driverName,
@@ -268,19 +337,17 @@ class QueueRepository {
       'car': car,
       'plate': plate,
       'taxiType': taxiType,
-      'from': data['from'] ?? '',
-      'to': data['to'] ?? '',
+      'from': _strOr(data['from'], ''),
+      'to': _strOr(data['to'], ''),
       'scheduleId': sched.docs.first.id,
-      'seats': data['seats'] ?? 4,
-      'seatsLeft': data['seatsLeft'] ?? 4,
+      'seats': _numOr(data['seats'], 4),
+      'seatsLeft': _numOr(data['seatsLeft'], 4),
       'date': date,
       'onlineAt': onlineAt,
       if (plannedStartAt != null) 'plannedStartAt': plannedStartAt,
       'actualOnlineAt': actualOnlineAt,
       'queueEligibleAt': queueEligibleAt,
-      'todayTrips': data['todayTrips'] ?? 0,
-      'todayRejects': data['todayRejects'] ?? 0,
-      'todayTimeouts': data['todayTimeouts'] ?? 0,
+      ...counters.toMap(),
       'isActive': true,
       'lat': lat,
       'lng': lng,
@@ -335,4 +402,10 @@ class QueueRepository {
     if (b == null) return -1;
     return a.compareTo(b);
   }
+
+  static String _strOr(Object? v, String fallback) =>
+      v is String ? v : fallback;
+
+  static num _numOr(Object? v, num fallback) =>
+      v is num && v.isFinite ? v : fallback;
 }

@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../models/marshrut_driver_option.dart';
-import '../../../../models/queue_entry.dart';
 import '../../../../models/schedule.dart';
 import '../../../../models/schedule_search_result.dart';
 import '../../../../repositories/marshrut_block_repository.dart';
@@ -330,71 +329,90 @@ class MarshrutSearchController extends ChangeNotifier {
 
     _filterStats = stats;
 
-    list.sort((a, b) {
-      final byEligible =
-          _compareTs(a.schedule.queueEligibleAt, b.schedule.queueEligibleAt);
-      if (byEligible != 0) return byEligible;
-
-      final byTrips = a.schedule.todayTrips.compareTo(b.schedule.todayTrips);
-      if (byTrips != 0) return byTrips;
-
-      final aMisses = a.schedule.todayRejects + a.schedule.todayTimeouts;
-      final bMisses = b.schedule.todayRejects + b.schedule.todayTimeouts;
-      final byMisses = aMisses.compareTo(bMisses);
-      if (byMisses != 0) return byMisses;
-
-      final byOnline =
-          _compareTs(a.schedule.actualOnlineAt, b.schedule.actualOnlineAt);
-      if (byOnline != 0) return byOnline;
-
-      return _compareTs(a.schedule.onlineAt, b.schedule.onlineAt);
-    });
-
-    final activeDriverIds = await _getActiveQueueDriverIds();
-    final synced = activeDriverIds == null
-        ? list
-        : list
-            .where((r) => activeDriverIds.contains(r.schedule.driverId))
-            .toList();
+    final queueOrder = await _getQueueOrder();
+    final synced = orderByQueue(list, queueOrder);
     _filterStats = _copyStats(_filterStats, shown: synced.length);
     return synced;
   }
 
-  /// [QueueRepository.findNextEligibleMarshrutDrivers] bilan bir xil filtrlash.
-  Future<Set<String>?> _getActiveQueueDriverIds() async {
+  /// Навбатдаги ҳайдовчилар — dispatch («ЧАҚИРИШ») билан АЙНАН бир хил фильтр
+  /// ва тартиб ([QueueRepository.orderedEligibleMarshrutEntries]). Ўқиб
+  /// бўлмаса — null (рўйхат фильтрсиз, эски тартибда қолади).
+  ///
+  /// Эга 2026-12-15 («ҳа»): рўйхат тартиби аввал `schedules` даги тартиб
+  /// калитлари нусхасидан эди — уларни ҳайдовчи ўзи ёза олади (сервер
+  /// қўриқчиси фақат `queue` ни тузатади). Энди қўриқланган `queue`
+  /// маълумотидан. `queue_positions/marshrut` ўқилмайди: йўналиш/нарх/муддат
+  /// фильтри учун `queue` ҳужжатлари барибир ўқилади (аввалгидек N + жадваллар)
+  /// — тартиб уларнинг ўзидан қўшимча ўқишсиз чиқади (позиция ҳужжати +1 ўқиш
+  /// бўларди ва trigger'дан кечикиши мумкин). Фақат КЎРСАТИШ; dispatch ўзгармади.
+  Future<List<String>?> _getQueueOrder() async {
     try {
-      final snap = await FirebaseFirestore.instance
-          .collection('queue')
-          .where('taxiType', isEqualTo: 'marshrut')
-          .where('isActive', isEqualTo: true)
-          .get();
-
-      final candidates = snap.docs.map(QueueEntry.fromDoc).where((q) {
-        if (q.hasExpired) return false;
-        if (!q.isTimeEligible) return false;
-        if (q.scheduleId.isEmpty) return false;
-        if (q.price <= 0) return false;
-        if (!q.routeAllows(_fromMfy, _toMfy)) return false;
-        return true;
-      }).toList();
-
-      if (candidates.isEmpty) return {};
-
-      final schedules = await Future.wait(
-        candidates.map((q) => _schedules.getById(q.scheduleId)),
+      final entries = await _queue.orderedEligibleMarshrutEntries(
+        pickupMfy: _fromMfy,
+        dropoffMfy: _toMfy,
+        where: 'search',
       );
-
-      final ids = <String>{};
-      for (var i = 0; i < candidates.length; i++) {
-        final seats = schedules[i]?.seatsLeft ?? 0;
-        if (seats <= 0) continue;
-        ids.add(candidates[i].driverId);
-      }
-      return ids;
+      return entries.map((q) => q.driverId).toList(growable: false);
     } catch (e) {
-      debugPrint('_getActiveQueueDriverIds error: $e');
+      debugPrint('_getQueueOrder error: $e');
       return null;
     }
+  }
+
+  /// Қидирув натижаларини навбат тартибида кўрсатиш (соф).
+  ///
+  /// [queueOrder] — навбатдаги ҳайдовчилар адолатли тартибда
+  /// ([QueueRepository.compareFairQueue]); фақат шулар кўрсатилади (аввалгидек
+  /// «навбатда йўқ — рўйхатда йўқ»). Бир ҳайдовчининг бир нечта жадвали бўлса —
+  /// аввалги нисбий тартиби сақланади. [queueOrder] null (навбатни ўқиб
+  /// бўлмади) — аввалги хатти-ҳаракат: фильтрсиз, жадвал нусхаси тартибида.
+  @visibleForTesting
+  static List<ScheduleSearchResult> orderByQueue(
+    List<ScheduleSearchResult> results,
+    List<String>? queueOrder,
+  ) {
+    if (queueOrder == null) {
+      return [...results]..sort(_compareByScheduleCopy);
+    }
+    final rank = <String, int>{};
+    for (var i = 0; i < queueOrder.length; i++) {
+      rank.putIfAbsent(queueOrder[i], () => i);
+    }
+    final indexed = <(int, ScheduleSearchResult)>[];
+    for (var i = 0; i < results.length; i++) {
+      if (rank.containsKey(results[i].schedule.driverId)) {
+        indexed.add((i, results[i]));
+      }
+    }
+    indexed.sort((a, b) {
+      final byRank =
+          rank[a.$2.schedule.driverId]!.compareTo(rank[b.$2.schedule.driverId]!);
+      return byRank != 0 ? byRank : a.$1.compareTo(b.$1);
+    });
+    return indexed.map((e) => e.$2).toList(growable: false);
+  }
+
+  /// Захира тартиб (навбатни ўқиб бўлмаганда) — `schedules` нусхасидан.
+  static int _compareByScheduleCopy(
+      ScheduleSearchResult a, ScheduleSearchResult b) {
+    final byEligible =
+        _compareTs(a.schedule.queueEligibleAt, b.schedule.queueEligibleAt);
+    if (byEligible != 0) return byEligible;
+
+    final byTrips = a.schedule.todayTrips.compareTo(b.schedule.todayTrips);
+    if (byTrips != 0) return byTrips;
+
+    final aMisses = a.schedule.todayRejects + a.schedule.todayTimeouts;
+    final bMisses = b.schedule.todayRejects + b.schedule.todayTimeouts;
+    final byMisses = aMisses.compareTo(bMisses);
+    if (byMisses != 0) return byMisses;
+
+    final byOnline =
+        _compareTs(a.schedule.actualOnlineAt, b.schedule.actualOnlineAt);
+    if (byOnline != 0) return byOnline;
+
+    return _compareTs(a.schedule.onlineAt, b.schedule.onlineAt);
   }
 
   MarshrutSearchFilterStats _copyStats(
@@ -418,7 +436,7 @@ class MarshrutSearchController extends ChangeNotifier {
     );
   }
 
-  int _compareTs(Timestamp? a, Timestamp? b) {
+  static int _compareTs(Timestamp? a, Timestamp? b) {
     if (a == null && b == null) return 0;
     if (a == null) return 1;
     if (b == null) return -1;

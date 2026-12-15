@@ -355,6 +355,13 @@ async function main() {
     assert.deepStrictEqual([lo.slot.id, lo.slot.day, lo.slot.startMin], ['morning', 'tomorrow', 600]);
   });
 
+  await check("C13b манба 'ai' (эга 2026-12-15): AVA AI карточкасидан очилган checkout — қабул, smOrigin 'ai'; нотаниш манба — рад", async () => {
+    await db.doc('platform_products/potato_1').update({ stock: 100 });
+    const r = await call('placeSupermarketOrder', order('req-ai-origin-01', [{ productId: 'potato_1', qty: 1 }], { origin: 'ai' }), USER);
+    assert.strictEqual((await get(`orders/${r.orderId}`)).smOrigin, 'ai');
+    await expectCode(call('placeSupermarketOrder', order('req-bad-origin-1', [{ productId: 'potato_1', qty: 1 }], { origin: 'robot' }), USER), 'INVALID_REQUEST');
+  });
+
   await check('C14 таксономия (эга 2026-11-28): фаол таклифи бор гуруҳни ўчириш — GROUP_IN_USE; таклифсиз гуруҳ — ўчади; номни ўзгартириш — мумкин', async () => {
     const cur = await get('taxonomy/supermarket');
     const without = (id) => cur.categories.map((c) => ({ ...c, groups: c.groups.filter((g) => g.id !== id) })).map(({ ...c }) => c);

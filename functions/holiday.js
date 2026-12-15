@@ -677,6 +677,64 @@ function grantView(d) {
 
 // ══════════════════════ CLOUD FUNCTIONS ══════════════════════
 
+/** Фойдаланувчи учун кўринадими: супермаркет дарвозаси + байрам босқичи (internal/pilot — админ ва тестерлар). Соф. */
+function occasionVisibleFor(occ, settings, uid, role, smOpen) {
+  if (!occ || occ.stage === 'off' || !STAGES.includes(occ.stage)) return false;
+  // Бозор мақсадли байрам (Қурбон ҳайит → Мол бозори) супермаркет дарвозасига боғлиқ эмас (эга 2026-11-27).
+  const marketTarget = isObj(occ.target) && occ.target.type === 'market';
+  if (!marketTarget && !smOpen) return false;
+  if (occ.stage === 'public') return true;
+  return ADMIN_ROLES.includes(role) || (Array.isArray((settings || {}).testerIds) && settings.testerIds.includes(uid));
+}
+
+/**
+ * «Ақлли сават» ядроси — ЯГОНА манба: `buildHolidayBasket` callable ва AI воситаси `holiday.basket_build`
+ * (эга 2026-12-15; аввал callable ичида эди — мантиқ ва тартиб ўзгармади). Ҳеч нарса ёзмайди, буюртма бермайди.
+ * → { result } ёки { error: { status, code, extra } } (callable уни HttpsError'га ўгиради).
+ */
+async function buildHolidayBasketCore(db, { uid, basketId: rawBasketId, guests: rawGuests, budget: rawBudget, nowMs }) {
+  const bad = (status, code, extra) => ({ error: { status, code, extra: extra || {} } });
+  const basketId = typeof rawBasketId === 'string' ? rawBasketId.trim() : '';
+  if (!ID_RE.test(basketId)) return bad('invalid-argument', 'INVALID_REQUEST', { field: 'basketId' });
+  const guests = rawGuests == null ? null : rawGuests;
+  if (guests != null && !isInt(guests, 1, LIMITS.guestsMax)) return bad('invalid-argument', 'INVALID_REQUEST', { field: 'guests' });
+  const budget = rawBudget == null ? null : rawBudget;
+  if (budget != null && !isInt(budget, 1, LIMITS.budgetMax)) return bad('invalid-argument', 'INVALID_REQUEST', { field: 'budget' });
+  const userDoc = async (uid12) => {
+    const uid9 = uid12.length === 12 && uid12.startsWith('998') ? uid12.slice(3) : uid12;
+    for (const id of uid9 !== uid12 ? [uid12, uid9] : [uid12]) {
+      const s = await db.collection('users').doc(id).get();
+      if (s.exists) return { ref: s.ref, data: s.data() || {} };
+    }
+    return null;
+  };
+  const [settingsSnap, user, bSnap, taxSnap, appSnap] = await Promise.all([
+    db.collection(sm.SETTINGS_DOC[0]).doc(sm.SETTINGS_DOC[1]).get(), userDoc(uid), db.collection(BASKETS).doc(basketId).get(),
+    db.collection(sm.TAXONOMY_DOC[0]).doc(sm.TAXONOMY_DOC[1]).get(), db.collection('settings').doc('app').get(),
+  ]);
+  const settings = settingsSnap.exists ? (settingsSnap.data() || {}) : null;
+  if (!bSnap.exists || (bSnap.data() || {}).active !== true) return bad('not-found', 'BASKET_NOT_FOUND');
+  const basket = bSnap.data();
+  const occSnap = await db.collection(OCCASIONS).doc(basket.occasionId).get();
+  const role = String((user && user.data.role) || 'user');
+  const smOpenFor = async () => (await sm.supermarketGate(db, { uid, districtId: String((user && user.data.districtId) || ''), requireDistrict: false, nowMs, role })).allowed;
+  if (!occSnap.exists || !occasionVisibleFor(occSnap.data(), settings, uid, role, await smOpenFor())) {
+    return bad('failed-precondition', 'NOT_AVAILABLE');
+  }
+  if (!taxSnap.exists) return bad('failed-precondition', 'TAXONOMY_MISSING');
+  const groups = {};
+  for (const c of (taxSnap.data().categories || [])) for (const g of (c.groups || [])) groups[g.id] = g;
+  const groupIds = [...new Set(basket.items.map((it) => it.groupId))];
+  const offers = [];
+  for (let i = 0; i < groupIds.length; i += 30) {
+    const s = await db.collection(PRODUCTS).where('smGroupId', 'in', groupIds.slice(i, i + 30)).where('smStatus', '==', 'active').get();
+    s.docs.forEach((x) => offers.push({ id: x.id, ...x.data() }));
+  }
+  const fc = sm.feeConfigFromApp(appSnap.exists ? appSnap.data() : {});
+  const res = buildBasketPure({ basket, groups, offers, guests, budget, feeBp: fc ? fc.bps : 0 });
+  return { result: { ok: true, basketId, occasionId: basket.occasionId, tier: basket.tier, feePercent: fc ? fc.percent : null, ...res } };
+}
+
 function attachHoliday(exportsObj, deps) {
   const { functions, db, admin, callerPhone, canonicalUid, requireCallerRoles, notifyUserInApp } = deps;
   const HttpsError = functions.https.HttpsError;
@@ -714,17 +772,9 @@ function attachHoliday(exportsObj, deps) {
     const s = await db.collection(sm.SETTINGS_DOC[0]).doc(sm.SETTINGS_DOC[1]).get();
     return s.exists ? (s.data() || {}) : null;
   };
-  /** Фойдаланувчи учун кўринадими: супермаркет дарвозаси + байрам босқичи (internal/pilot — админ ва тестерлар). */
   /** smOpen — супермаркет модули фойдаланувчи тумани учун очиқми (эга 2026-11-28: модул созламаси, sm.supermarketGate). */
   const smOpenFor = async (uid, districtId, role) => (await sm.supermarketGate(db, { uid, districtId: String(districtId || ''), requireDistrict: false, nowMs: now(), role })).allowed;
-  function occasionVisibleFor(occ, settings, uid, role, smOpen) {
-    if (!occ || occ.stage === 'off' || !STAGES.includes(occ.stage)) return false;
-    // Бозор мақсадли байрам (Қурбон ҳайит → Мол бозори) супермаркет дарвозасига боғлиқ эмас (эга 2026-11-27).
-    const marketTarget = isObj(occ.target) && occ.target.type === 'market';
-    if (!marketTarget && !smOpen) return false;
-    if (occ.stage === 'public') return true;
-    return ADMIN_ROLES.includes(role) || (Array.isArray((settings || {}).testerIds) && settings.testerIds.includes(uid));
-  }
+  // occasionVisibleFor — модул даражасида (пастда, соф; AI воситаси ҳам ишлатади — эга 2026-12-15).
 
   // ── 1. Админ: байрам ──
   exportsObj.adminUpsertHolidayOccasion = functions.https.onCall(async (data, context) => {
@@ -818,40 +868,18 @@ function attachHoliday(exportsObj, deps) {
   });
 
   // ── 4. Мижоз: ақлли сават (ҳеч нарса ёзмайди) ──
+  // Ядро — buildHolidayBasketCore (модул даражасида; AI воситаси `holiday.basket_build` ҳам шуни ишлатади, эга 2026-12-15).
   exportsObj.buildHolidayBasket = functions.https.onCall(async (data, context) => {
     const started = Date.now();
     const uid = callerUid(context);
     const d = data || {};
-    const basketId = typeof d.basketId === 'string' ? d.basketId.trim() : '';
-    if (!ID_RE.test(basketId)) throw fail('invalid-argument', 'INVALID_REQUEST', { field: 'basketId' });
-    const guests = d.guests == null ? null : d.guests;
-    if (guests != null && !isInt(guests, 1, LIMITS.guestsMax)) throw fail('invalid-argument', 'INVALID_REQUEST', { field: 'guests' });
-    const budget = d.budget == null ? null : d.budget;
-    if (budget != null && !isInt(budget, 1, LIMITS.budgetMax)) throw fail('invalid-argument', 'INVALID_REQUEST', { field: 'budget' });
-    const [settings, user, bSnap, taxSnap, appSnap] = await Promise.all([
-      smSettings(), userDoc(uid), db.collection(BASKETS).doc(basketId).get(),
-      db.collection(sm.TAXONOMY_DOC[0]).doc(sm.TAXONOMY_DOC[1]).get(), db.collection('settings').doc('app').get(),
-    ]);
-    if (!bSnap.exists || (bSnap.data() || {}).active !== true) throw fail('not-found', 'BASKET_NOT_FOUND');
-    const basket = bSnap.data();
-    const occSnap = await db.collection(OCCASIONS).doc(basket.occasionId).get();
-    const role = String((user && user.data.role) || 'user');
-    if (!occSnap.exists || !occasionVisibleFor(occSnap.data(), settings, uid, role, await smOpenFor(uid, (user && user.data.districtId) || '', role))) {
-      throw fail('failed-precondition', 'NOT_AVAILABLE');
-    }
-    if (!taxSnap.exists) throw fail('failed-precondition', 'TAXONOMY_MISSING');
-    const groups = {};
-    for (const c of (taxSnap.data().categories || [])) for (const g of (c.groups || [])) groups[g.id] = g;
-    const groupIds = [...new Set(basket.items.map((it) => it.groupId))];
-    const offers = [];
-    for (let i = 0; i < groupIds.length; i += 30) {
-      const s = await db.collection(PRODUCTS).where('smGroupId', 'in', groupIds.slice(i, i + 30)).where('smStatus', '==', 'active').get();
-      s.docs.forEach((x) => offers.push({ id: x.id, ...x.data() }));
-    }
-    const fc = sm.feeConfigFromApp(appSnap.exists ? appSnap.data() : {});
-    const res = buildBasketPure({ basket, groups, offers, guests, budget, feeBp: fc ? fc.bps : 0 });
-    log({ action: 'buildHolidayBasket', result: 'ok', userId: tail(uid), basketId, lines: res.lines.length, changes: res.changes.length, duration: Date.now() - started });
-    return { ok: true, basketId, occasionId: basket.occasionId, tier: basket.tier, feePercent: fc ? fc.percent : null, ...res };
+    const r = await buildHolidayBasketCore(db, {
+      uid, basketId: d.basketId, guests: d.guests, budget: d.budget, nowMs: now(),
+    });
+    if (r.error) throw fail(r.error.status, r.error.code, r.error.extra || {});
+    const res = r.result;
+    log({ action: 'buildHolidayBasket', result: 'ok', userId: tail(uid), basketId: res.basketId, lines: res.lines.length, changes: res.changes.length, duration: Date.now() - started });
+    return res;
   });
 
   // ── 5. Туғилган кун индекси (исм сақланмайди) + қариндошлар бонуси ──
@@ -1142,6 +1170,8 @@ module.exports = {
   preserveOmitted,
   REMINDER_DEDUP, reminderSuppressed, withTheme, THEME_MAX,
   attachHoliday,
+  // AI воситаси (эга 2026-12-15): ягона ядро + соф кўриниш қоидаси.
+  buildHolidayBasketCore, occasionVisibleFor,
   // тоза (тестлар)
   dateKeyOf, validDateKey, addDays, daysBetween, startOfKeyMs, mdOfBirth, birthdayMdTargets, remindDaysOf, occasionNextDate,
   holidayDue, validateOccasion, normalizeOccasion, validateBasket, wantedMilli, buildBasketPure, parseGift, slotsForDate,

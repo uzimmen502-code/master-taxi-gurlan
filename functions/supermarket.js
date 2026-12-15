@@ -115,8 +115,9 @@ const UNITS = Object.freeze(UNIT_DEFS.map((u) => u.id));
 const STAGES = Object.freeze(['off', 'internal', 'pilot', 'public']);
 const SM_STATUSES = Object.freeze(['active', 'out_of_stock', 'hidden']);
 const DAYS = Object.freeze(['today', 'tomorrow']);
-// 3-босқич (эга 2026-11-21); 'holiday' — туғилган кун/байрам саватчаси (эга 2026-11-26).
-const ORDER_ORIGINS = Object.freeze(['catalog', 'quick', 'weekly', 'reorder', 'holiday']);
+// 3-босқич (эга 2026-11-21); 'holiday' — туғилган кун/байрам саватчаси (эга 2026-11-26);
+// 'ai' — AVA AI карточкасидан (sm.checkout prefill) очилган checkout (эга 2026-12-15, фақат аналитика; нарх/тўлов ўзгармайди).
+const ORDER_ORIGINS = Object.freeze(['catalog', 'quick', 'weekly', 'reorder', 'holiday', 'ai']);
 /** Тўлов усули (эга 2026-12-08): ҳамёндан (аввалгидек) ёки олиб келганда (нақд/карта курьерга). */
 const SM_PAYMENT_METHODS = Object.freeze(['wallet', 'on_delivery']);
 const TARIFF_VERSION = 'sm-v1'; // формула: каталог нархи × миқдор + settings/app % + тортиш ушлаб туриши

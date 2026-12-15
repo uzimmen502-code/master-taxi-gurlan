@@ -617,10 +617,16 @@ service cloud.firestore {
     }
 
     // Аудит 2026-10-31 (HIGH-1): клип файли ФАҚАТ эганинг `tv_clips/<ownerPhone>/` папкасидан
+    // Эга 2026-12-15 (оммавий лентада телефон бўлмасин): телефонсиз папка `tv_clips_u/<ЁЗУВЧИНИНГ Auth uid'и>/<файл>`
+    // ҳам — storage.rules уни фақат шу uid эгасига ёздиради; create/update'да ёзувчи = клип эгаси (телефон токени).
     function tvClipOwnMediaUrlOk(url, owner) {
       return url == ''
           || url.matches('https://firebasestorage[.]googleapis[.]com/v0/b/master-taxi-gurlan[.]firebasestorage[.]app/o/tv_clips%2F'
-              + owner.replace('[+]', '%2B') + '%2F[^/?%]+[?].*');
+              + owner.replace('[+]', '%2B') + '%2F[^/?%]+[?].*')
+          || (request.auth != null
+              && request.auth.uid.matches('[A-Za-z0-9_-]{1,128}')
+              && url.matches('https://firebasestorage[.]googleapis[.]com/v0/b/master-taxi-gurlan[.]firebasestorage[.]app/o/tv_clips_u%2F'
+                  + request.auth.uid + '%2F[^/?%]+[?].*'));
     }
 
     function tvClipOwnMediaOk(d) {
@@ -635,8 +641,11 @@ service cloud.firestore {
     function tvClipServerMediaKeys() {
       // `backfillVariantsAt` (AVA-002, эга 2026-12-06): оғир қайта кодлаш белгиси — фақат сервер/админ.
       // `productVideoSeconds` (эга 2026-12-07): маҳсулот видеосининг серверда ўлчанган давомийлиги.
+      // `mediaRelocatedAt` (эга 2026-12-15): медиа телефонсиз папкага кўчирилди — сервер шу белги билан қайта
+      // модерация/кодлашни ўтказиб юборади (`tvClipMediaRelocated`); эга ўзи ёзиб модерациядан қочолмасин.
       return ['hlsUrl', 'videoVariants', 'variantLadder', 'variantRun', 'variantBackend',
-              'processedVideoUrl', 'processingStatus', 'backfillVariantsAt', 'productVideoSeconds'];
+              'processedVideoUrl', 'processingStatus', 'backfillVariantsAt', 'productVideoSeconds',
+              'mediaRelocatedAt'];
     }
 
     function tvClipLikeCountOnly() {
@@ -2109,10 +2118,11 @@ service cloud.firestore {
     // ══════════════════════════════════════
     // RATINGS — рейтинглар (transaction учун)
     // ══════════════════════════════════════
+    // Эга 2026-12-15 (махфийлик тўлқини): эски тўплам — production'да 0 ҳужжат, репода ўқувчи/ёзувчи йўқ.
+    // Аввал ҳар қандай сессия ихтиёрий userPhone/driverId билан ёза оларди — ёпилди.
     match /ratings/{ratingId} {
-      allow read:   if true;
-      allow create: if isAuth()
-          && request.resource.data.keys().hasAll(['driverId', 'stars', 'userPhone']);
+      allow read:   if isAdmin();
+      allow create: if false;
       allow update: if false;
       allow delete: if false;
     }
@@ -2508,6 +2518,12 @@ service cloud.firestore {
           // `assistantGetStatus` callable'дан олади, админ панели бу ҳужжатни ўқимайди. Аввал ҳар ким (кирмаган ҳам)
           // ўқий оларди (2026-12-13). Тест: functions/test/assistant_settings_rules.test.js
           && docId != 'assistant'
+          // Махфийлик 1-қисм (эга 2026-12-15, «ҳа»): `account_deletion` (`allow[]` — ички рўйхат ТЕЛЕФОНЛАРИ, `updatedBy`)
+          // ва `phone_verification` (`testerIds[]`, `pilotIds[]` — ТЕЛЕФОНЛАР) кирмаганга ҳам очиқ эди. Илова ва админ
+          // панели (барча версиялар, `lib/`/`web/` git тарихи) бу ҳужжатларни ўқимайди — фақат сервер (Admin SDK:
+          // `account_deletion.js`, `phone_verification.js`). Тест: privacy_wave1_rules.test.js
+          && docId != 'account_deletion'
+          && docId != 'phone_verification'
           // `sm_catalog_version` (эга 2026-12-07, СМ каталоги «ўзгариш белгиси»): фақат тизимга кирган фойдаланувчи ўқийди;
           // ёзиш фақат сервер (trigger onSmCatalogOfferWrite/onSmCatalogTaxonomyWrite). Тест: sm_catalog_version_rules.test.js
           && (docId != 'sm_catalog_version' || isAuth());
@@ -2990,10 +3006,102 @@ service cloud.firestore {
             && request.resource.data.keys()
                 .hasAll(['uid', 'name', 'phone', 'taxiType', 'status'])
           );
+      // Эга 2026-12-15 (махфийлик тўлқини): аризани фақат ЎЗИ (телефон токени = ҳужжат ID) янгилайди.
+      // Аввал аутентификациясиз эди — рақамни билган ҳар ким бировнинг pending/rejected аризасидаги исм,
+      // машина, рақам, йўналишни ўзгартира оларди. Илова аризани кирган ҳолда юборади (driver_repository
+      // submitDriverRequest — users/{phone} ўқийди), шунинг учун эски APK'лар бузилмайди.
       allow update: if isAdmin()
-          || driverRequestGuestPendingUpdateOk(id)
-          || driverRequestGuestResubmitOk(id);
+          || (isOwner(id) && (driverRequestGuestPendingUpdateOk(id)
+              || driverRequestGuestResubmitOk(id)));
       allow delete: if false;
+    }
+
+    // ── queue/{driverId} — майдон ТУРЛАРИ (эга 2026-12-15, «ҳа, тузат») ──────────────────────
+    // Битта ҳайдовчи ўз `queue` ҳужжатига нотўғри тур ёзса (driverName: 5, stops: [1],
+    // todayTrips: "x", expiresAt: "…", lat: NaN …), ЭСКИ APK йўловчи иловаси (`QueueEntry.fromDoc`
+    // қатъий cast'лари) `findNextEligibleMarshrutDrivers` да ҲАР бир йўловчида йиқилади. Янги илова
+    // бардошли (ёмон майдон зарарсизланади / ёмон ёзув ташланади); эски APK'ларни фақат шу текширув
+    // ҳимоя қилади. Текшириладиган майдонлар — эски парсер cast қиладиганлари (21 + stops),
+    // scheduleId шакли, кунлик ҳисоблагичлар ≥ 0.
+    //  • Фақат ЎЗГАРГАН майдонлар (update: diff().affectedKeys(); create: keys()) — ҳужжатда қолган
+    //    эски қиймат бошқа (heartbeat, accept, offline …) ёзувни бузмасин.
+    //  • Майдонни ЎЧИРИШ — рухсат (goOffline/goOnline FieldValue.delete()). Очиқ null фақат lat/lng'да
+    //    (join `lat/lng: null` ёзади); бошқаларда ҳалол ёзув null ёзмайди (код текширилди) — census
+    //    null топса, ўша майдонга null рухсати қўшилади.
+    //  • Rules ифода чегараси (1000/сўров) туфайли турлар ГУРУҲЛАБ текширилади: string'лар бир-бирига
+    //    қўшилади (`+` бошқа турда хато → рад), сонлар йиғиндиси (сон эмас → хато; NaN/±Infinity →
+    //    `s == s` / чегара), вақтлар `toMillis()` йиғиндиси (Timestamp эмас → хато). Майдонма-майдон
+    //    функциялар 21 майдонда чегарадан ошди (эмуляторда ўлчанди).
+    //  • Номаълум майдонлар чекланмайди (`keys().hasOnly` йўқ) — эски APK ёзувлари бузилмасин.
+    //  • census (`functions/tools/queue_type_census.js`) ҳам айнан шу жадвални текширади — иккаласи
+    //    БИРГА ўзгарсин.
+    // Тест: functions/test/queue_type_rules.test.js
+    function queueStrsOk(d, ch) {
+      return (('driverName' in ch ? d.get('driverName', '') : '')
+        + ('driverPhone' in ch ? d.get('driverPhone', '') : '')
+        + ('car' in ch ? d.get('car', '') : '')
+        + ('plate' in ch ? d.get('plate', '') : '')
+        + ('from' in ch ? d.get('from', '') : '')
+        + ('to' in ch ? d.get('to', '') : '')
+        + ('direction' in ch ? d.get('direction', '') : '')
+        + ('taxiType' in ch ? d.get('taxiType', '') : '')
+        + ('scheduleId' in ch ? d.get('scheduleId', '') : '')).size() <= 2000;
+    }
+
+    // NaN: s != s; ±Infinity: чегарадан ташқари. lat/lng — null мумкин (join).
+    function queueNumsOk(d, ch) {
+      let s = ('seatsLeft' in ch ? d.get('seatsLeft', 0) : 0)
+        + ('price' in ch ? d.get('price', 0) : 0)
+        + ('todayTrips' in ch ? d.get('todayTrips', 0) : 0)
+        + ('todayRejects' in ch ? d.get('todayRejects', 0) : 0)
+        + ('todayTimeouts' in ch ? d.get('todayTimeouts', 0) : 0)
+        + ('lat' in ch && d.get('lat', null) != null ? d.lat : 0)
+        + ('lng' in ch && d.get('lng', null) != null ? d.lng : 0);
+      return s == s && s > -1000000000000 && s < 1000000000000;
+    }
+
+    function queueTssOk(d, ch) {
+      return ('onlineAt' in ch ? d.get('onlineAt', request.time) : request.time).toMillis()
+        + ('plannedStartAt' in ch ? d.get('plannedStartAt', request.time) : request.time).toMillis()
+        + ('actualOnlineAt' in ch ? d.get('actualOnlineAt', request.time) : request.time).toMillis()
+        + ('queueEligibleAt' in ch ? d.get('queueEligibleAt', request.time) : request.time).toMillis()
+        + ('expiresAt' in ch ? d.get('expiresAt', request.time) : request.time).toMillis() != 0;
+    }
+
+    // scheduleId — ҳужжат ID'си сифатида яроқли (эски илова `schedules.doc(id)` чақиради; '/'
+    // бўлса SDK хато ташлайди — йўловчи иловаси йиқилади).
+    function queueSchedIdOk(d, ch) {
+      return !('scheduleId' in ch)
+          || !d.get('scheduleId', '').matches('.*/.*|[.]{1,2}|__.*__');
+    }
+
+    // Кунлик ҳисоблагичлар манфий эмас (create'да манфий қиймат сервер қўриқчиси учун «камайиш»
+    // эмас — шу ерда ёпилади).
+    function queueCountersOk(d, ch) {
+      return (!('todayTrips' in ch) || d.get('todayTrips', 0) >= 0)
+          && (!('todayRejects' in ch) || d.get('todayRejects', 0) >= 0)
+          && (!('todayTimeouts' in ch) || d.get('todayTimeouts', 0) >= 0);
+    }
+
+    // stops: рўйхат, ≤ 32, ҲАР элемент string (эски парсер `List<String>.from`). Цикл йўқ —
+    // 8 талик бўлаклар `+` билан (string эмас → хато → рад); охирги бўлак '' билан тўлдирилади.
+    function queueStopsOk(d, ch) {
+      let l = 'stops' in ch ? d.get('stops', []) : [];
+      let p = l.concat(['', '', '', '', '', '', '', '']);
+      return l.size() <= 32
+          && (p[0] + p[1] + p[2] + p[3] + p[4] + p[5] + p[6] + p[7]) is string
+          && (l.size() <= 8
+              || ((p[8] + p[9] + p[10] + p[11] + p[12] + p[13] + p[14] + p[15]) is string
+                  && (l.size() <= 16
+                      || ((p[16] + p[17] + p[18] + p[19] + p[20] + p[21] + p[22] + p[23]) is string
+                          && (l.size() <= 24
+                              || (p[24] + p[25] + p[26] + p[27] + p[28] + p[29] + p[30] + p[31]) is string)))));
+    }
+
+    // [d] — request.resource.data; [ch] — текшириладиган (ўзгарган) майдон номлари.
+    function queueFieldsOk(d, ch) {
+      return queueStrsOk(d, ch) && queueNumsOk(d, ch) && queueTssOk(d, ch)
+          && queueStopsOk(d, ch) && queueCountersOk(d, ch) && queueSchedIdOk(d, ch);
     }
 
     match /queue/{driverId} {
@@ -3012,17 +3120,21 @@ service cloud.firestore {
       // R-7: navbatga kirish = PUBLISH (`taxiCanPublish`). `isOwner` yo'li
       // ham capability talab qiladi — aks holda huquqsiz odam o'z nomiga
       // navbat hujjati yaratib qo'yardi.
-      allow create: if isAdmin()
+      // Эга 2026-12-15: + майдон турлари (`queueFieldsOk`, юқорида) — admin ҳам.
+      allow create: if queueFieldsOk(request.resource.data, request.resource.data.keys())
+          && (isAdmin()
           || (
             isOwner(driverId)
             && request.resource.data.driverId == driverId
             && taxiCanPublish(driverId, request.resource.data.taxiType)
-          );
+          ));
       // Oxirgi shoxcha OLIB TASHLANDI (2026-10-08): `driverId` o'zgarmasa
       // va capability bo'lsa — auth'siz HAR QANDAY maydon (driverPhone ham,
       // yo'lovchi aynan shu raqamga qo'ng'iroq qiladi). 2-bosqichda begona
       // yozuv yo'q — dispatch hisobi serverda (`closeMarshrutPendingOffer`).
-      allow update: if isOwner(driverId) || isAdmin();
+      allow update: if (isOwner(driverId) || isAdmin())
+          && queueFieldsOk(request.resource.data,
+                           request.resource.data.diff(resource.data).affectedKeys());
       allow delete: if false;
     }
 
@@ -4101,7 +4213,13 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
     // Qoldiq: faqat server (setWholesaleStock, buyurtma).
-    match /wholesale_stock/{id} { allow read: if true; }
+    // Махфийлик 1-қисм (эга 2026-12-15, «ҳа»): ҳар ҳужжатда `sellerId` = сотувчи ТЕЛЕФОНИ — очиқ `list` барча
+    // сотувчиларнинг рақамларини берарди. Илова (барча версиялар) фақат ID билан ўқийди/тинглайди
+    // (`wholesale_stock_repository.dart`: `.doc(productId)`). `get` — аввалгидек ҳаммага; `list` — фақат админ.
+    match /wholesale_stock/{id} {
+      allow get: if true;
+      allow list: if isAdmin();
+    }
     match /wholesale_orders/{id} {
       allow read: if isAdmin() || isOwner(resource.data.buyerId) || isOwner(resource.data.sellerId);
     }
@@ -5078,8 +5196,13 @@ service cloud.firestore {
                 && phoneDocIdsMatch(userDocIdFromPhoneToken(), resource.data.authorPhone));
       }
 
+      // Махфийлик 1-қисм (эга 2026-12-15, «ҳа»): ҳужжат ID = лайк босганнинг ТЕЛЕФОНИ — `list` ҳар қандай сессияга
+      // (аноним ҳам) клип лайкчиларининг рақамлари рўйхатини берарди. Илова (барча версиялар) фақат ЎЗ ҳужжатини
+      // ID билан ўқийди (`isLiked`, `_likedPerClip`, `toggleLike` транзакцияси — `tv_clips_repository.dart`);
+      // ҳисоб — `tv_clip_stats`. `get` ўзгармади; `list` — фақат админ. Тест: privacy_wave1_rules.test.js
       match /likes/{likerId} {
-        allow read: if isAuth();
+        allow get: if isAuth();
+        allow list: if isAdmin();
         allow create: if isAuth()
             && phoneDocIdsMatch(userDocIdFromPhoneToken(), likerId);
         allow update: if false;
@@ -5118,8 +5241,13 @@ service cloud.firestore {
     }
 
     // TV жойлаштирувчи исми — `users` оммавий эмас; роликдаги исм бўш бўлса шу ердан.
+    // Махфийлик 1-қисм (эга 2026-12-15, «ҳа»): ҳужжат ID = эганинг ТЕЛЕФОНИ — очиқ `list` бутун коллекцияни
+    // (барча канал эгаларининг рақамларини) кирмаганга ҳам берарди. Илова (барча версиялар) фақат ID билан ўқийди
+    // (`tv_public_profiles_repository.dart`: `_readCard`, `fetchProfile`, `fetchMany`, `fetchPhotos`, `toggleFollow`);
+    // сервер — Admin SDK. `get` — аввалгидек ҳаммага; `list` — фақат админ. Тест: privacy_wave1_rules.test.js
     match /tv_public_profiles/{ownerPhone} {
-      allow read: if true;
+      allow get: if true;
+      allow list: if isAdmin();
       allow create: if isAuth()
           && phoneDocIdsMatch(userDocIdFromPhoneToken(), ownerPhone)
           && request.resource.data.name is string
@@ -5138,8 +5266,11 @@ service cloud.firestore {
           || (isAuth()
               && phoneDocIdsMatch(userDocIdFromPhoneToken(), ownerPhone));
 
+      // ID = обуначининг ТЕЛЕФОНИ (эга 2026-12-15): `list` — фақат админ; илова фақат ўз ҳужжатини ID билан ўқийди
+      // (`isFollowing`, `toggleFollow`); обуначилар сони — профилдаги `followerCount`.
       match /followers/{followerId} {
-        allow read: if isAuth();
+        allow get: if isAuth();
+        allow list: if isAdmin();
         allow create: if isAuth()
             && phoneDocIdsMatch(userDocIdFromPhoneToken(), followerId)
             && !phoneDocIdsMatch(followerId, ownerPhone);
@@ -5149,8 +5280,14 @@ service cloud.firestore {
       }
     }
 
+    // Махфийлик 1-қисм (эга 2026-12-15, «ҳа»): ҳужжат ID = сотувчининг ТЕЛЕФОНИ — очиқ `list` барча дўкон
+    // эгаларининг рақамларини ва `publicId` → телефон сўровини (`where publicId ==`) кирмаганга берарди. Илова (барча
+    // версиялар) фақат ID билан ўқийди (`tv_shop_repository.dart`, `tv_public_profiles_repository.dart`,
+    // `home_banner_sources.dart`); `publicId` бўйича қидирув — фақат сервер (`shop_links.js`, Admin SDK).
+    // `get` — аввалгидек ҳаммага; `list` — фақат админ. Тест: privacy_wave1_rules.test.js
     match /tv_shops/{ownerPhone} {
-      allow read: if true;
+      allow get: if true;
+      allow list: if isAdmin();
       // 2026-10-25: blok maydonlari (status/blockedAt/blockedBy/blockReason) faqat admin callable'ida
       // (adminSetShopStatus); bloklangan do'konni egasi o'chirib, qayta ocha olmaydi.
       allow create: if isAuth()
@@ -5292,8 +5429,13 @@ service cloud.firestore {
           || evStationOccupancyPatch();
       allow delete: if isAdmin();
 
+      // ID ва `userId` = тасдиқловчининг ТЕЛЕФОНИ. Махфийлик 1-қисм (эга 2026-12-15, «ҳа»): аввал ҳар қандай телефонли
+      // фойдаланувчи станцияни тасдиқлаганлар рўйхатини (рақамлари билан) оларди. Илова (барча версиялар,
+      // `ev_station_repository.dart`) фақат ЁЗАДИ (`set`), ўқимайди; ҳисобни сервер триггери юритади (Admin SDK).
+      // `get` — эганинг ўзи ва админ; `list` — фақат админ. Тест: privacy_wave1_rules.test.js
       match /confirmations/{userId} {
-        allow read: if isAuth() && phoneFromToken() != '';
+        allow get: if isOwner(userId) || isAdmin();
+        allow list: if isAdmin();
         allow create, update: if isOwner(userId)
             && request.resource.data.userId == userId;
         allow delete: if false;
@@ -5738,8 +5880,11 @@ service cloud.firestore {
     // ДИҚҚАТ: `trips` НОМИ ИШЛАТИЛМАЙДИ — у production'да маҳаллий
     // такси сафарлари учун банд (`taxiType`, `fromLat`, `driverId`).
     // 2026-10-03 аудитида тасдиқланган.
+    // Махфийлик 1-қисм (эга 2026-12-15, «ҳа»): `driverId` = ҳайдовчи ТЕЛЕФОНИ; аввал ҳар қандай сессия (аноним ҳам)
+    // ўқир ва рўйхатини оларди. Ҳозир клиент ўқувчи/ёзувчи ЙЎҚ (`lib/`, `web/` git тарихи, functions, functions_demand).
+    // Ўқиш — фақат ҳайдовчининг ўзи (`where('driverId', '==', мен)` сўрови ҳам) ва админ. Тест: privacy_wave1_rules.test.js
     match /provider_trips/{tripId} {
-      allow read: if isAuth();
+      allow read: if isOwner(resource.data.driverId) || isAdmin();
       allow create, update: if isOwner(request.resource.data.driverId)
                     && !request.resource.data.keys().hasAny([
                          'assignedParcelIds', 'trustScore'
@@ -5757,8 +5902,11 @@ service cloud.firestore {
 
     // Баҳолар. Фақат бажарилган талаб бўйича, callable орқали.
     // Агрегат ҳамма учун очиқ (`provider_stats.rating`).
+    // Махфийлик 1-қисм (эга 2026-12-15, «ҳа»): ID ва `raterId`/`subjectId` — ТЕЛЕФОНЛАР (ким кимга баҳо берди + изоҳ);
+    // аввал ҳар қандай сессия (аноним ҳам) бутун коллекцияни оларди. Клиент ўқувчи ЙЎҚ (`lib/`, `web/` git тарихи);
+    // агрегатни `provider_stats` дан ўқийди, ҳисобни сервер Admin SDK билан қилади. Энди — фақат админ.
     match /demand_ratings/{ratingId} {
-      allow read: if isAuth();
+      allow read: if isAdmin();
       allow write: if false; // submitRating
     }
 

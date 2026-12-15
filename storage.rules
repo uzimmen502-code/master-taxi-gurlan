@@ -72,6 +72,13 @@ service firebase.storage {
       allow update, delete: if false;
     }
 
+    // Махфийлик тўлқини, 1-қисм (эга 2026-12-15, «ҳа»): ТЕЛЕФОН РАҚАМИ папка номи бўлган барча очиқ папкаларда
+    // (`ads/`, `wholesale_products/`, `profiles/`, `relatives/`, `dating/`, `tv_clips/`, `tv_profile/`, `tv_shop/`)
+    // `read` = `get` + `list` эди: рақамни билган ҳар ким (кирмаган ҳам) эганинг БАРЧА файллари рўйхатини оларди —
+    // модерациядаги/рад этилган клиплар, қариндош ва танишув расмлари ҳам. Энди `get` (download URL, метадата) —
+    // аввалгидек ҳаммага (лента, эълонлар, профил расмлари ўзгармайди), `list` — ЁПИҚ. Илова (барча версиялар,
+    // `lib/` ва `web/` git тарихи) Storage `listAll`/`list` чақирмайди; сервер Admin SDK (`getFiles`) — rules'дан ташқари.
+    // Тест: functions/test/storage_phone_folders_list_rules.test.js
     // Арзон маҳсулотлар расмлари (ownerId = canonical phone; image ≤8MB).
     match /ads/{ownerId}/{fileName} {
       function adsStoragePhone() {
@@ -85,7 +92,8 @@ service firebase.storage {
             || (p.size() == 12 && p.matches('998[0-9]{9}')
                 && ownerId == p[3:12]);
       }
-      allow read: if true;
+      allow get: if true;
+      allow list: if false; // телефон папкаси (эга 2026-12-15) — юқоридаги изоҳ
       allow write: if request.auth != null
           && adsOwnerPathOk()
           && request.resource.size < 8 * 1024 * 1024
@@ -135,7 +143,8 @@ service firebase.storage {
             || (p.size() == 12 && p.matches('998[0-9]{9}')
                 && sellerId == p[3:12]);
       }
-      allow read: if true;
+      allow get: if true;
+      allow list: if false; // телефон папкаси (эга 2026-12-15) — `ads/` изоҳи
       allow write: if request.auth != null
           && wsOwnerPathOk()
           && request.resource.size < 8 * 1024 * 1024
@@ -227,7 +236,8 @@ service firebase.storage {
 
     // Foydalanuvchi profil fotosi (Qarindoshlar «Мен» bilan sinxron).
     match /profiles/{userId}/{fileName} {
-      allow read: if true;
+      allow get: if true;
+      allow list: if false; // телефон папкаси (эга 2026-12-15) — `ads/` изоҳи
       allow write: if request.auth != null
           && request.auth.token.phone_number.replace('\\+', '') == userId
           && request.resource.size < 8 * 1024 * 1024
@@ -239,7 +249,8 @@ service firebase.storage {
     // Qarindosh fotosi — shaxsiy. Yozish/o'chirish faqat egasi (userId = phone),
     // o'qish download URL bilan (rasm sirli emas, faqat egasiga ko'rinadi amalda).
     match /relatives/{userId}/{fileName} {
-      allow read: if true;
+      allow get: if true;
+      allow list: if false; // телефон папкаси (эга 2026-12-15) — `ads/` изоҳи
       allow write: if request.auth != null
           && request.auth.token.phone_number.replace('\\+', '') == userId
           && request.resource.size < 8 * 1024 * 1024
@@ -251,7 +262,8 @@ service firebase.storage {
     // Tanishuv (dating) profil fotolari. Yozish/o'chirish faqat egasi;
     // o'qish download URL bilan (tasdiqlangan profil fotolari ochiq ko'rinadi).
     match /dating/{userId}/{fileName} {
-      allow read: if true;
+      allow get: if true;
+      allow list: if false; // телефон папкаси (эга 2026-12-15) — `ads/` изоҳи
       allow write: if request.auth != null
           && request.auth.token.phone_number.replace('\\+', '') == userId
           && request.resource.size < 8 * 1024 * 1024
@@ -305,7 +317,8 @@ service firebase.storage {
             || (p.size() == 12 && p.matches('998[0-9]{9}')
                 && ownerPhone == p[3:12]);
       }
-      allow read: if true;
+      allow get: if true;
+      allow list: if false; // телефон папкаси (эга 2026-12-15) — `ads/` изоҳи
       allow write: if request.auth != null
           && tvOwnerPathOk()
           && ((request.resource.contentType.matches('video/.*')
@@ -329,7 +342,8 @@ service firebase.storage {
             || (p.size() == 12 && p.matches('998[0-9]{9}')
                 && ownerPhone == p[3:12]);
       }
-      allow read: if true;
+      allow get: if true;
+      allow list: if false; // телефон папкаси (эга 2026-12-15) — `ads/` изоҳи
       allow write: if request.auth != null
           && tvpOwnerPathOk()
           && request.resource.size < 8 * 1024 * 1024
@@ -346,12 +360,47 @@ service firebase.storage {
             || (p.size() == 12 && p.matches('998[0-9]{9}')
                 && ownerPhone == p[3:12]);
       }
-      allow read: if true;
+      allow get: if true;
+      allow list: if false; // телефон папкаси (эга 2026-12-15) — `ads/` изоҳи
       allow write: if request.auth != null
           && tvsOwnerPathOk()
           && request.resource.size < 8 * 1024 * 1024
           && request.resource.contentType.matches('image/.*');
       allow delete: if request.auth != null && (tvsOwnerPathOk() || isCatalogAdmin());
+    }
+
+    // Телефонсиз юклаш папкалари (эга 2026-12-15 «ҳа, қил»: оммавий AVAGram лентасида телефон бўлмасин).
+    // `tv_clips/<телефон>/` URL'и рақамни ошкор қилади. Янги илова (`settings/app.tvMediaUidPaths` ёқилгач) клип
+    // видеоси/постерини `tv_clips_u/<Firebase Auth uid>/`, канал аватарини `tv_profile_u/<uid>/` га юклайди;
+    // эски файллар `functions/tools/migrate_tv_media_phone_free.js` билан кўчирилади (Admin SDK, rules'дан ташқари).
+    // Эгалик — токен uid'и = папка ВА токенда телефон бор (аноним сессия ёзмайди); тур/ҳажм — эски папкалар билан
+    // бир хил. Ўқиш: `get` — ҳаммага (лента), `list` — ЙЎҚ (uid лентада очиқ: бутун папка рўйхати — модерациядаги/
+    // ўчирилган клип файлларини ҳам — олинмасин; иловага list керак эмас). Ўчириш — эга ёки админ.
+    // Тест: functions/test/storage_tv_media_uid_rules.test.js
+    match /tv_clips_u/{uid}/{fileName} {
+      allow get: if true;
+      allow list: if false;
+      allow write: if request.auth != null
+          && request.auth.uid == uid
+          && request.auth.token.phone_number is string
+          && ((request.resource.contentType.matches('video/.*')
+                  && request.resource.size < 400 * 1024 * 1024)
+              || (request.resource.contentType.matches('image/.*')
+                  && request.resource.size < 8 * 1024 * 1024));
+      allow delete: if request.auth != null
+          && ((request.auth.uid == uid && request.auth.token.phone_number is string) || isCatalogAdmin());
+    }
+
+    match /tv_profile_u/{uid}/{fileName} {
+      allow get: if true;
+      allow list: if false;
+      allow write: if request.auth != null
+          && request.auth.uid == uid
+          && request.auth.token.phone_number is string
+          && request.resource.size < 8 * 1024 * 1024
+          && request.resource.contentType.matches('image/.*');
+      allow delete: if request.auth != null
+          && ((request.auth.uid == uid && request.auth.token.phone_number is string) || isCatalogAdmin());
     }
 
     // Туман бўйича жонсиз харита расмлари (эга 2026-12-06) — `districtStaticMapsDaily` Admin SDK

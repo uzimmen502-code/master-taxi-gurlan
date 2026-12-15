@@ -21,8 +21,9 @@
  *   prefs'и ҳеч қаерда ёзилмайди → амалда ҳар доим `'alone'` (driver_home_controller `_loadSession`).
  *   Тартиб қоидаси ҳам АЙНАН бир хил (`QueueRepository.compareFairQueue`).
  *
- * Тартиб қоидаси ЎЗГАРМАДИ — ilova `_compareFairQueueDocs` / `QueueRepository.compareFairQueue`
- * билан айнан бир хил:
+ * Тартиб қоидаси ЎЗГАРМАДИ — ilova `QueueRepository.compareFairQueue` билан айнан бир хил (эга
+ * 2026-12-15: ilova'даги иккинчи нусха `_compareFairQueueDocs` олиб ташланди — эски йўл ҳам шуни
+ * ишлатади; йўловчи қидирув рўйхати тартиби ҳам шундан):
  *   queueEligibleAt ↑ (null охирида) → todayTrips ↑ → (todayRejects + todayTimeouts) ↑ →
  *   actualOnlineAt ↑ (null охирида) → onlineAt ↑ (null охирида) → doc id ↑ (Firestore сўров тартиби;
  *   ilova Dart `sort` ≤ 32 элементда барқарор — тенгларда сўров тартиби қолади).
@@ -45,9 +46,13 @@
  *     қайта киришда бошқа ҳайдовчининг `onlineAt`идан 1 с кейин ёзади; калит энг охирги тенглик
  *     ажратувчиси (`actualOnlineAt` дан кейин), шу сабабли устунлик бермайди.
  *   • `todayTrips`, `todayRejects`, `todayTimeouts` — КАМАЙИШИ (ёки сон эмас) → олдинги қиймат
- *     тикланади. Истисно — мавжуд ҳалол йўл: қайта рўйхатдан ўтиш (`register` /
- *     `registerDriverSchedule`) — шу ёзувнинг ўзида ЯНГИ `scheduleId`, у жадвал ҳужжати шу
- *     ҳайдовчиники ва ҳозиргина (RESET_WINDOW_MS) яратилган (`createTime` — сервер вақти).
+ *     тикланади. Истисно — ЯНГИ КУНДА қайта рўйхатдан ўтиш (`register` / `registerDriverSchedule`):
+ *     шу ёзувнинг ўзида ЯНГИ `scheduleId`, у жадвал ҳужжати шу ҳайдовчиники ва ҳозиргина
+ *     (RESET_WINDOW_MS) яратилган, ВА олдинги жадвал (`before.scheduleId`) йўқ ёки ОЛДИНГИ Тошкент
+ *     кунида яратилган (`createTime` — сервер вақти). Эга 2026-12-15 («тузат»): ШУ КУНДА қайта рўйхат
+ *     ҳисоблагичларни нолламайди — тикланади (`counterResetAllowed`; ilova нусхаси
+ *     `lib/repositories/queue_daily_counters.dart`). Кунлик ноллаш учун алоҳида сервер иши ЙЎҚ — ноллаш
+ *     фақат янги кун жадвали билан (ҳар кун қайта рўйхат) бўлади.
  * Тузатиш транзакцияда: қиймат шу орада бошқа ёзув билан алмашган бўлса тегилмайди; такрорий
  * event ҳеч нарса ўзгартирмайди (идемпотент). Тузатиш ёзуви ўзи қўриқчига тушмайди (цикл йўқ).
  *
@@ -58,6 +63,9 @@
  *
  * Функция номи `onMarshrutQueueWrite` ўзгармади (deploy'да ўчириб-қайта яратиш бўлмасин).
  */
+
+// Тошкент куни калити (YYYY-MM-DD, UTC+5, ёзги вақт йўқ) — мавжуд ёрдамчи (district_static_maps ҳам шуни ишлатади).
+const { tashkentDay } = require('./realty_alerts');
 
 const COL_QUEUE = 'queue';
 const COL_POSITIONS = 'queue_positions';
@@ -114,8 +122,7 @@ function sign(n) {
 
 /**
  * Адолатли навбат тартиби — `{ id, data }` жуфтлари учун.
- * Ilova: `marshrut_driver_repository.dart` `_compareFairQueueDocs`,
- * `queue_repository.dart` `compareFairQueue`.
+ * Ilova: `queue_repository.dart` `compareFairQueue` (ягона нусха).
  */
 function compareFairQueue(a, b) {
   const ad = (a && a.data) || {};
@@ -280,6 +287,11 @@ function detectSortKeyTamper(before, after, commitMs) {
     if (v !== undefined && v !== null && !isFiniteNumber(v)) {
       counters.push(f);
       reasons[f] = 'type';
+    } else if (isFiniteNumber(v) && v < 0) {
+      // Эга 2026-12-15: манфий ҳисоблагич ҳеч қачон ҳалол эмас (rules patch ҳам рад этади) —
+      // create'да (олдинги йўқ) «камайиш» бўлмагани учун аввал ўтиб кетарди; ҳар доим тикланади.
+      counters.push(f);
+      reasons[f] = 'negative';
     } else if (asInt(v) < asInt(b[f])) {
       decreased.push(f);
       reasons[f] = 'decrease';
@@ -302,22 +314,59 @@ function sameDriverId(a, b) {
   return x.length >= 9 && y.length >= 9 && x.slice(-9) === y.slice(-9);
 }
 
+/** Клиент ёзган `scheduleId` ҳужжат ID сифатида яроқлими (`doc()` хато бермасин — қўриқчи йиқилмасин). */
+function isValidDocId(id) {
+  return typeof id === 'string' && id.length > 0 && id.length <= 1500 && !id.includes('/')
+    && id !== '.' && id !== '..' && !/^__.*__$/.test(id);
+}
+
+/** Жадвал snapshot'идан қоида учун керакли қисм (ёки null — йўқ). */
+function scheduleFacts(snap) {
+  if (!snap || !snap.exists) return null;
+  const ct = asTs(snap.createTime);
+  return { driverId: (snap.data() || {}).driverId, createMs: ct ? tsMillis(ct) : null };
+}
+
 /**
- * Ҳисоблагичлар камайиши — мавжуд ҳалол йўлми (қайта рўйхатдан ўтиш): шу ёзувнинг ўзида
- * `scheduleId` ЯНГИ қийматга алмашган, у жадвал шу ҳайдовчиники ва ҳозиргина яратилган.
- * 1 ўқиш — фақат камайиш бўлганда (кам учрайди).
+ * Ҳисоблагичлар камайиши (нолланиши) қабул қилинадими — СОФ қоида (ўқишсиз, тестланади).
+ * Эга 2026-12-15 («тузат»): ноллаш ФАҚАТ ЯНГИ Тошкент кунида қайта рўйхатдан ўтишда:
+ *   1) шу ёзувда `scheduleId` ЯНГИ қийматга алмашган ([next] — шу ҳайдовчиники, ҳозиргина —
+ *      RESET_WINDOW_MS — яратилган; `register` / `registerDriverSchedule` шу batch'да яратади);
+ *   2) олдинги ҳисоблагичлар ЎТГАН кунники: олдинги жадвал ([prev], `before.scheduleId`) йўқ
+ *      (эски/ўчирилган ҳужжат — ҳалол ҳайдовчи абадий орқада қолмасин), ёки у commit'нинг Тошкент
+ *      кунидан ОЛДИНГИ кунда яратилган. Шу кунда яратилган бўлса — шу кунда қайта рўйхат → нолланмайди.
+ * Вақтлар — фақат сервер (`createTime`); жадвалнинг `createdAt`/`date` майдонлари клиентники.
+ * Ilova нусхаси: `lib/repositories/queue_daily_counters.dart` (`schedules.createdAt` = serverTimestamp,
+ * ҳалол ёзувда `createTime` билан тенг) — қоида ўзгарса иккаласи БИРГА ўзгарсин.
+ * [next], [prev]: `scheduleFacts` натижаси ёки null.
+ */
+function counterResetAllowed({ driverId, next, prev, commitMs }) {
+  if (!next || !sameDriverId(next.driverId, driverId)) return false;
+  if (!Number.isFinite(next.createMs)) return false;
+  if (next.createMs < commitMs - RESET_WINDOW_MS || next.createMs > commitMs + 60 * 1000) return false;
+  if (!prev || !Number.isFinite(prev.createMs)) return true;
+  return tashkentDay(prev.createMs) < tashkentDay(commitMs);
+}
+
+/**
+ * Ҳисоблагичлар камайиши — мавжуд ҳалол йўлми (ЯНГИ кунда қайта рўйхат, [counterResetAllowed]).
+ * 1 ўқиш (getAll: янги + олдинги жадвал) — фақат камайиш бўлганда (кам учрайди).
  */
 async function isFreshOwnScheduleReset({ db, driverId, before, after, commitMs }) {
   const next = String((after && after.scheduleId) || '');
   const prev = String((before && before.scheduleId) || '');
-  if (!next || next === prev) return false;
-  const snap = await db.collection(COL_SCHEDULES).doc(next).get();
-  if (!snap.exists) return false;
-  if (!sameDriverId((snap.data() || {}).driverId, driverId)) return false;
-  const ct = asTs(snap.createTime);
-  if (!ct) return false;
-  const ms = tsMillis(ct);
-  return ms >= commitMs - RESET_WINDOW_MS && ms <= commitMs + 60 * 1000;
+  if (!next || next === prev || !isValidDocId(next)) return false;
+  const col = db.collection(COL_SCHEDULES);
+  const refs = [col.doc(next)];
+  // Яроқсиз олдинги ID (масалан '/' бор) — йўқ жадвал каби (ўқиб бўлмайди).
+  if (isValidDocId(prev)) refs.push(col.doc(prev));
+  const snaps = await db.getAll(...refs);
+  return counterResetAllowed({
+    driverId,
+    next: scheduleFacts(snaps[0]),
+    prev: snaps.length > 1 ? scheduleFacts(snaps[1]) : null,
+    commitMs,
+  });
 }
 
 /**
@@ -458,6 +507,7 @@ module.exports = {
   RESET_WINDOW_MS,
   attachMarshrutQueuePosition,
   compareFairQueue,
+  counterResetAllowed,
   detectSortKeyTamper,
   isOrderRelevantChange,
   neutraliseSortKeys,

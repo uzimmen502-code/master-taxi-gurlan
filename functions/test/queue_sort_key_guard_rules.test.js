@@ -238,11 +238,23 @@ async function main() {
     assert.strictEqual(r.corrected, true);
     assert.strictEqual(r.data.todayTrips, 4);
   });
-  await check('T4 тури бузилган (йўловчи иловасини cast хатосига туширувчи) → тузатилади', async () => {
-    const r = await writeThenGuard(DRIVER, () => q(driver, DRIVER).update({ queueEligibleAt: 'x', todayTrips: 'abc' }));
-    assert.strictEqual(r.corrected, true);
-    assert.strictEqual(typeof r.data.todayTrips, 'number');
-    assert.ok(r.data.queueEligibleAt && typeof r.data.queueEligibleAt.toMillis === 'function');
+  await check('T4 тури бузилган (йўловчи иловасини cast хатосига туширувчи) → rules рад этади (тип patch, эга 2026-12-15) ёки қўриқчи тузатади', async () => {
+    // Тип patch'и (`queue_type_validation_rules.patch`) жонли бўлса — rules рад этади (queue_type_rules.test.js);
+    // ундан олдинги rules'да — қабул қилинади ва қўриқчи зарарсизлантиради.
+    const before = await aQ(DRIVER).get();
+    try {
+      await q(driver, DRIVER).update({ queueEligibleAt: 'x', todayTrips: 'abc' });
+    } catch (e) {
+      assert.ok(/PERMISSION_DENIED|permission-denied/i.test(String((e && (e.code || e.message)) || e)));
+      return; // тип patch'и бор rules — рад этилди
+    }
+    const after = await aQ(DRIVER).get();
+    await fns.onMarshrutQueueWrite.run({ before, after },
+      { params: { driverId: DRIVER }, eventId: `r_t4_${Date.now()}` });
+    const cur = await aQ(DRIVER).get();
+    assert.ok(!cur.updateTime.isEqual(after.updateTime), 'тузатилди');
+    assert.strictEqual(typeof cur.data().todayTrips, 'number');
+    assert.ok(cur.data().queueEligibleAt && typeof cur.data().queueEligibleAt.toMillis === 'function');
   });
 
   // ── P. queue_positions/alone ──────────────────────────────────────────

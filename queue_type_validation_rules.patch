@@ -1,0 +1,124 @@
+diff --git a/firestore.rules b/firestore.rules
+index a35d585..9715b3f 100644
+--- a/firestore.rules
++++ b/firestore.rules
+@@ -2996,6 +2996,94 @@ service cloud.firestore {
+       allow delete: if false;
+     }
+ 
++    // ── queue/{driverId} — майдон ТУРЛАРИ (эга 2026-12-15, «ҳа, тузат») ──────────────────────
++    // Битта ҳайдовчи ўз `queue` ҳужжатига нотўғри тур ёзса (driverName: 5, stops: [1],
++    // todayTrips: "x", expiresAt: "…", lat: NaN …), ЭСКИ APK йўловчи иловаси (`QueueEntry.fromDoc`
++    // қатъий cast'лари) `findNextEligibleMarshrutDrivers` да ҲАР бир йўловчида йиқилади. Янги илова
++    // бардошли (ёмон майдон зарарсизланади / ёмон ёзув ташланади); эски APK'ларни фақат шу текширув
++    // ҳимоя қилади. Текшириладиган майдонлар — эски парсер cast қиладиганлари (21 + stops),
++    // scheduleId шакли, кунлик ҳисоблагичлар ≥ 0.
++    //  • Фақат ЎЗГАРГАН майдонлар (update: diff().affectedKeys(); create: keys()) — ҳужжатда қолган
++    //    эски қиймат бошқа (heartbeat, accept, offline …) ёзувни бузмасин.
++    //  • Майдонни ЎЧИРИШ — рухсат (goOffline/goOnline FieldValue.delete()). Очиқ null фақат lat/lng'да
++    //    (join `lat/lng: null` ёзади); бошқаларда ҳалол ёзув null ёзмайди (код текширилди) — census
++    //    null топса, ўша майдонга null рухсати қўшилади.
++    //  • Rules ифода чегараси (1000/сўров) туфайли турлар ГУРУҲЛАБ текширилади: string'лар бир-бирига
++    //    қўшилади (`+` бошқа турда хато → рад), сонлар йиғиндиси (сон эмас → хато; NaN/±Infinity →
++    //    `s == s` / чегара), вақтлар `toMillis()` йиғиндиси (Timestamp эмас → хато). Майдонма-майдон
++    //    функциялар 21 майдонда чегарадан ошди (эмуляторда ўлчанди).
++    //  • Номаълум майдонлар чекланмайди (`keys().hasOnly` йўқ) — эски APK ёзувлари бузилмасин.
++    //  • census (`functions/tools/queue_type_census.js`) ҳам айнан шу жадвални текширади — иккаласи
++    //    БИРГА ўзгарсин.
++    // Тест: functions/test/queue_type_rules.test.js
++    function queueStrsOk(d, ch) {
++      return (('driverName' in ch ? d.get('driverName', '') : '')
++        + ('driverPhone' in ch ? d.get('driverPhone', '') : '')
++        + ('car' in ch ? d.get('car', '') : '')
++        + ('plate' in ch ? d.get('plate', '') : '')
++        + ('from' in ch ? d.get('from', '') : '')
++        + ('to' in ch ? d.get('to', '') : '')
++        + ('direction' in ch ? d.get('direction', '') : '')
++        + ('taxiType' in ch ? d.get('taxiType', '') : '')
++        + ('scheduleId' in ch ? d.get('scheduleId', '') : '')).size() <= 2000;
++    }
++
++    // NaN: s != s; ±Infinity: чегарадан ташқари. lat/lng — null мумкин (join).
++    function queueNumsOk(d, ch) {
++      let s = ('seatsLeft' in ch ? d.get('seatsLeft', 0) : 0)
++        + ('price' in ch ? d.get('price', 0) : 0)
++        + ('todayTrips' in ch ? d.get('todayTrips', 0) : 0)
++        + ('todayRejects' in ch ? d.get('todayRejects', 0) : 0)
++        + ('todayTimeouts' in ch ? d.get('todayTimeouts', 0) : 0)
++        + ('lat' in ch && d.get('lat', null) != null ? d.lat : 0)
++        + ('lng' in ch && d.get('lng', null) != null ? d.lng : 0);
++      return s == s && s > -1000000000000 && s < 1000000000000;
++    }
++
++    function queueTssOk(d, ch) {
++      return ('onlineAt' in ch ? d.get('onlineAt', request.time) : request.time).toMillis()
++        + ('plannedStartAt' in ch ? d.get('plannedStartAt', request.time) : request.time).toMillis()
++        + ('actualOnlineAt' in ch ? d.get('actualOnlineAt', request.time) : request.time).toMillis()
++        + ('queueEligibleAt' in ch ? d.get('queueEligibleAt', request.time) : request.time).toMillis()
++        + ('expiresAt' in ch ? d.get('expiresAt', request.time) : request.time).toMillis() != 0;
++    }
++
++    // scheduleId — ҳужжат ID'си сифатида яроқли (эски илова `schedules.doc(id)` чақиради; '/'
++    // бўлса SDK хато ташлайди — йўловчи иловаси йиқилади).
++    function queueSchedIdOk(d, ch) {
++      return !('scheduleId' in ch)
++          || !d.get('scheduleId', '').matches('.*/.*|[.]{1,2}|__.*__');
++    }
++
++    // Кунлик ҳисоблагичлар манфий эмас (create'да манфий қиймат сервер қўриқчиси учун «камайиш»
++    // эмас — шу ерда ёпилади).
++    function queueCountersOk(d, ch) {
++      return (!('todayTrips' in ch) || d.get('todayTrips', 0) >= 0)
++          && (!('todayRejects' in ch) || d.get('todayRejects', 0) >= 0)
++          && (!('todayTimeouts' in ch) || d.get('todayTimeouts', 0) >= 0);
++    }
++
++    // stops: рўйхат, ≤ 32, ҲАР элемент string (эски парсер `List<String>.from`). Цикл йўқ —
++    // 8 талик бўлаклар `+` билан (string эмас → хато → рад); охирги бўлак '' билан тўлдирилади.
++    function queueStopsOk(d, ch) {
++      let l = 'stops' in ch ? d.get('stops', []) : [];
++      let p = l.concat(['', '', '', '', '', '', '', '']);
++      return l.size() <= 32
++          && (p[0] + p[1] + p[2] + p[3] + p[4] + p[5] + p[6] + p[7]) is string
++          && (l.size() <= 8
++              || ((p[8] + p[9] + p[10] + p[11] + p[12] + p[13] + p[14] + p[15]) is string
++                  && (l.size() <= 16
++                      || ((p[16] + p[17] + p[18] + p[19] + p[20] + p[21] + p[22] + p[23]) is string
++                          && (l.size() <= 24
++                              || (p[24] + p[25] + p[26] + p[27] + p[28] + p[29] + p[30] + p[31]) is string)))));
++    }
++
++    // [d] — request.resource.data; [ch] — текшириладиган (ўзгарган) майдон номлари.
++    function queueFieldsOk(d, ch) {
++      return queueStrsOk(d, ch) && queueNumsOk(d, ch) && queueTssOk(d, ch)
++          && queueStopsOk(d, ch) && queueCountersOk(d, ch) && queueSchedIdOk(d, ch);
++    }
++
+     match /queue/{driverId} {
+       // Эгаликка боғлаб бўлмайди: ЙЎЛОВЧИ рўйхат сўрайди
+       // (`marshrut_search_controller.dart:366` — `where taxiType == 'marshrut'`)
+@@ -3012,17 +3100,21 @@ service cloud.firestore {
+       // R-7: navbatga kirish = PUBLISH (`taxiCanPublish`). `isOwner` yo'li
+       // ham capability talab qiladi — aks holda huquqsiz odam o'z nomiga
+       // navbat hujjati yaratib qo'yardi.
+-      allow create: if isAdmin()
++      // Эга 2026-12-15: + майдон турлари (`queueFieldsOk`, юқорида) — admin ҳам.
++      allow create: if queueFieldsOk(request.resource.data, request.resource.data.keys())
++          && (isAdmin()
+           || (
+             isOwner(driverId)
+             && request.resource.data.driverId == driverId
+             && taxiCanPublish(driverId, request.resource.data.taxiType)
+-          );
++          ));
+       // Oxirgi shoxcha OLIB TASHLANDI (2026-10-08): `driverId` o'zgarmasa
+       // va capability bo'lsa — auth'siz HAR QANDAY maydon (driverPhone ham,
+       // yo'lovchi aynan shu raqamga qo'ng'iroq qiladi). 2-bosqichda begona
+       // yozuv yo'q — dispatch hisobi serverda (`closeMarshrutPendingOffer`).
+-      allow update: if isOwner(driverId) || isAdmin();
++      allow update: if (isOwner(driverId) || isAdmin())
++          && queueFieldsOk(request.resource.data,
++                           request.resource.data.diff(resource.data).affectedKeys());
+       allow delete: if false;
+     }
+ 

@@ -33,7 +33,7 @@ console.log('tv_clip_media_path: 16/16 OK');
 
 // ── Телефонсиз uid папкаси (эга 2026-12-15): `tv_clips_u/<Auth uid>/<файл>` — эга телефони → uid (Auth'дан) ──
 const {
-  uidOwnedStoragePath, tvClipOwnedStoragePathAsync, TV_UID_MEDIA_ROOTS,
+  uidOwnedStoragePath, tvClipOwnedStoragePathAsync, TV_UID_MEDIA_ROOTS, isMediaRelocationPair,
 } = require('../tv_clip_media_path');
 const UID = 'Xq7PzR2mK9bT4wLs8VnD3cYh1J0a';
 const P = '998901234567';
@@ -49,8 +49,18 @@ const P = '998901234567';
     assert.strictEqual(await a, b);
     n += 1;
   };
-  assert.deepStrictEqual([...TV_UID_MEDIA_ROOTS], ['tv_clips_u', 'tv_profile_u']);
+  // 2026-12-15 (махфийлик 2-қисм S1): дўкон расмлари uid папкаси ҳам эга ўчирилганда тозаланади.
+  assert.deepStrictEqual([...TV_UID_MEDIA_ROOTS], ['tv_clips_u', 'tv_profile_u', 'tv_shop_u']);
   n += 1;
+  // isMediaRelocationPair: айни ном, телефон ↔ uid илдизи (икки йўналиш); бошқа ном/илдиз/ичкари папка — йўқ.
+  assert.strictEqual(isMediaRelocationPair(u(`tv_shop/${P}/item_1.jpg`), u(`tv_shop_u/${UID}/item_1.jpg`), 'tv_shop', 'tv_shop_u'), true);
+  assert.strictEqual(isMediaRelocationPair(u(`tv_shop_u/${UID}/item_1.jpg`), u(`tv_shop/${P}/item_1.jpg`), 'tv_shop', 'tv_shop_u'), true);
+  assert.strictEqual(isMediaRelocationPair(u(`tv_shop/${P}/item_1.jpg`), u(`tv_shop_u/${UID}/item_2.jpg`), 'tv_shop', 'tv_shop_u'), false);
+  assert.strictEqual(isMediaRelocationPair(u(`tv_shop/${P}/item_1.jpg`), u(`tv_clips_u/${UID}/item_1.jpg`), 'tv_shop', 'tv_shop_u'), false);
+  assert.strictEqual(isMediaRelocationPair(u(`tv_shop/${P}/item_1.jpg`), u(`tv_shop/${P}/item_1.jpg`), 'tv_shop', 'tv_shop_u'), false);
+  assert.strictEqual(isMediaRelocationPair(u(`tv_shop/${P}/item_1.jpg`), u(`tv_shop_u/${UID}/x/item_1.jpg`), 'tv_shop', 'tv_shop_u'), false);
+  assert.strictEqual(isMediaRelocationPair('https://evil.example/a.jpg', u(`tv_shop_u/${UID}/a.jpg`), 'tv_shop', 'tv_shop_u'), false);
+  n += 7;
   // Позитив: эганинг uid папкаси; эски телефон папкаси — аввалгидек (Auth сўралмайди).
   await eq(tvClipOwnedStoragePathAsync(u(`tv_clips_u/${UID}/1_ab.mp4`), P, uidFor), `tv_clips_u/${UID}/1_ab.mp4`);
   lookups.length = 0;

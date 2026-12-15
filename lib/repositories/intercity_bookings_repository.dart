@@ -16,6 +16,18 @@ class IntercityBookingException implements Exception {
   final IntercityBookingErrorKind kind;
   final String message;
 
+  /// Фойдаланувчига кўрсатиладиган lang калити — брон варағи ҳам, AI амали ҳам шу ЯГОНА жадвалдан
+  /// (эга 2026-12-15; аввал контроллер ичида эди).
+  String get l10nKey => switch (kind) {
+        IntercityBookingErrorKind.alreadyBooked => 'booking_already_active',
+        IntercityBookingErrorKind.alreadyActive => 'booking_already_active',
+        IntercityBookingErrorKind.notEnoughSeats => 'not_enough_seats',
+        IntercityBookingErrorKind.driverInactive => 'ride_not_accepting',
+        IntercityBookingErrorKind.driverNotFound => 'driver_profile_not_found',
+        IntercityBookingErrorKind.permissionDenied => 'booking_permission_denied',
+        IntercityBookingErrorKind.unknown => message,
+      };
+
   @override
   String toString() => 'IntercityBookingException($kind, $message)';
 }
@@ -258,6 +270,9 @@ class IntercityBookingsRepository {
   /// қулфлар, мижоз aggregation ва хабарномалар.
   ///
   /// Қайтиш қиймати — янги бронь объекти (сервердан келган id/status билан).
+  ///
+  /// [idempotencyKey] — берилса шу калит юборилади (AI карточкаси `idemKey`и, эга 2026-12-15: қайта босиш ва
+  /// `price_changed`дан кейинги қайта уриниш ўша калит билан); берилмаса — аввалгидек сонияли калит.
   Future<IntercityBooking> createBooking({
     required String driverId,
     required String driverPhone,
@@ -273,6 +288,7 @@ class IntercityBookingsRepository {
     required int passengers,
     required int pricePerSeat,
     required DateTime departureTime,
+    String? idempotencyKey,
   }) async {
     if (passengers < 1) {
       throw const IntercityBookingException(
@@ -311,7 +327,7 @@ class IntercityBookingsRepository {
         'district': district,
         'departureTimeMs': departureTime.millisecondsSinceEpoch,
         // Такрор босиш/тармоқ retry'ида дубль бронь бўлмаслиги учун.
-        'idempotencyKey':
+        'idempotencyKey': idempotencyKey ??
             '${userKey}_${driverId}_${now.millisecondsSinceEpoch ~/ 1000}',
       });
 

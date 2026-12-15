@@ -511,7 +511,11 @@ const smOriginCatalog = 'catalog';
 const smOriginQuick = 'quick';
 const smOriginWeekly = 'weekly';
 const smOriginReorder = 'reorder';
-const smOrigins = [smOriginCatalog, smOriginQuick, smOriginWeekly, smOriginReorder];
+
+/// AI агенти карточкасидан (эга 2026-12-15, шартнома v1 §4.1 `sm.checkout`): сервер `ORDER_ORIGINS`га 'ai' ШУ
+/// релиз билан қўшилади — эски сервер уни INVALID_REQUEST билан рад этади (карточкалар фақат янги серверда бор).
+const smOriginAi = 'ai';
+const smOrigins = [smOriginCatalog, smOriginQuick, smOriginWeekly, smOriginReorder, smOriginAi];
 
 /// «Байрам саватчаси» буюртмаси (сервер 5eb77906 `ORDER_ORIGINS`) — фақат [smHolidayOrderPayload] орқали.
 const smOriginHoliday = 'holiday';

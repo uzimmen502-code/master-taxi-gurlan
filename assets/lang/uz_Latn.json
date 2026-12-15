@@ -7695,5 +7695,9 @@
   "courier_code_err_required": "Kodni kiriting.",
   "courier_code_err_arrive_first": "Avval «Yetib keldim»ni bosing.",
   "courier_code_err_not_pod": "Bu buyurtmada kod şu yerda tekşirilmaydi.",
-  "courier_code_err_generic": "Kodni tekşirib bölmadi. Qayta urinib köring."
+  "courier_code_err_generic": "Kodni tekşirib bölmadi. Qayta urinib köring.",
+  "ava_exec_price_changed_title": "Narx özgardi",
+  "ava_exec_price_changed_body": "Haydovçi narxni özgartirdi. Yangi narx: bir örin — {price}, jami — {total}. Şu narxda bron qilamizmi?",
+  "ava_exec_price_changed_ok": "Yangi narxda bron qiliş",
+  "ava_exec_unavailable": "Bu taklif endi mavjud emas. AVA'dan yangisini sörang."
 }

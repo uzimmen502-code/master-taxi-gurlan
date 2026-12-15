@@ -451,15 +451,7 @@ class IntercityTaxiController extends ChangeNotifier {
       notifyListeners();
       return (booking, null);
     } on IntercityBookingException catch (e) {
-      final key = switch (e.kind) {
-        IntercityBookingErrorKind.alreadyBooked => 'booking_already_active',
-        IntercityBookingErrorKind.alreadyActive => 'booking_already_active',
-        IntercityBookingErrorKind.notEnoughSeats => 'not_enough_seats',
-        IntercityBookingErrorKind.driverInactive => 'ride_not_accepting',
-        IntercityBookingErrorKind.driverNotFound => 'driver_profile_not_found',
-        IntercityBookingErrorKind.permissionDenied => 'booking_permission_denied',
-        IntercityBookingErrorKind.unknown => e.message,
-      };
+      final key = e.l10nKey;
       isBooking = false;
       notifyListeners();
       return (null, key);

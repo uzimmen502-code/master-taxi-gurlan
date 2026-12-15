@@ -19,6 +19,7 @@ const AGENT_STAGES = Object.freeze(['off', 'internal', 'pilot', 'public']);
 const LANGS = Object.freeze(['uz_Cyrl', 'uz_Latn', 'ru']);
 
 /** Навигация нишонлари (L2). params: рухсат этилган калитлар; req: мажбурийлари. */
+/* Ўз буюртмаси (order.*) модул ёпилган бўлса ҳам очилади — push_navigation билан бир хил (merge 2026-12-15). */
 const TARGETS = Object.freeze({
   'intercity.search': { module: 'intercity', params: ['from', 'to'] },
   'local_taxi.home': { module: 'local_taxi', params: [] },
@@ -54,13 +55,13 @@ const TARGETS = Object.freeze({
   'carpet.home': { module: 'carpet_wash', params: [] },
   'milk.home': { module: 'milk', params: [] },
   'oil_change.home': { module: 'oil_change', params: [] },
-  'order.supermarket': { module: 'supermarket', params: ['orderId'], req: ['orderId'] },
-  'order.restaurant': { module: 'restaurants', params: ['orderId'], req: ['orderId'] },
-  'order.wholesale': { module: 'wholesale_market', params: ['orderId'], req: ['orderId'] },
+  'order.supermarket': { module: null, params: ['orderId'], req: ['orderId'] },
+  'order.restaurant': { module: null, params: ['orderId'], req: ['orderId'] },
+  'order.wholesale': { module: null, params: ['orderId'], req: ['orderId'] },
   'order.business': { module: null, params: ['orderId'], req: ['orderId'] },
   'order.courier': { module: null, params: ['orderId'], req: ['orderId'] },
-  'order.intercity': { module: 'intercity', params: ['bookingId'], req: ['bookingId'] },
-  'order.local_taxi': { module: 'local_taxi', params: ['tripId'], req: ['tripId'] },
+  'order.intercity': { module: null, params: ['bookingId'], req: ['bookingId'] },
+  'order.local_taxi': { module: null, params: ['tripId'], req: ['tripId'] },
   'orders.all': { module: null, params: [] },
 });
 

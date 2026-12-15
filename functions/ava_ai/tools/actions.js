@@ -20,16 +20,15 @@ const C = require('../domain/common');
 const { t, fmtSum } = require('../domain/texts');
 
 /** demand_input.schema.json (functions_demand/core/schemas, v1) — фақат ишлатиладиган майдонлар чегаралари (нусха, runtime'да юкланмайди). */
-// rawText/description схемада ≤ 2000, лекин srv-core карточка валидатори payload матнини ≤ 200 белгида чеклайди (cards.js cleanJson) —
-// узунроғи бутун карточкани ташлатарди, шунинг учун AI йўлида 200 (PROPOSED: валидатор чегарасини шу майдонлар учун кенгайтириш).
-const DEMAND_LIMITS = Object.freeze({ titleMin: 3, titleMax: 120, rawTextMax: 200, descriptionMax: 200, qtyMax: 1000000, budgetMax: 10000000000 });
+// rawText/description схемада ≤ 2000; карточка валидатори (cards.js cleanJson) ҳам ≤ 2000 (merge 2026-12-15).
+const DEMAND_LIMITS = Object.freeze({ titleMin: 3, titleMax: 120, rawTextMax: 2000, descriptionMax: 2000, qtyMax: 1000000, budgetMax: 10000000000 });
 /** Иловада composer adapter'и бор модул (kDemandUiAdapters: service; logistics — ижрочи томони). Курьер — оферта/контакт керак, йўқ. */
 const DEMAND_MODULES = Object.freeze(['service']);
 const DEMAND_TIME_MODES = Object.freeze(['now', 'today']);
 const REALTY_DEFAULT_MAX_ACTIVE = 3; // realty_alerts.js DEFAULT_MAX_ACTIVE_ALERTS (settings/app.realtyAlertMaxActive устун)
 const LIST_NAME_MAX = 40;
-// Рўйхат дўкони ≤ 100 қабул қилади, лекин srv-core валидатори payload массивини ≤ 30 да чеклайди (cards.js cleanJson).
-const LIST_ITEMS_MAX = 30;
+// Рўйхат дўкони ≤ 100 қабул қилади; карточка валидатори (cards.js cleanJson) ҳам ≤ 100 (merge 2026-12-15).
+const LIST_ITEMS_MAX = 100;
 const ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 
 function clean(o) {

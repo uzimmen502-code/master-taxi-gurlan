@@ -29,7 +29,7 @@ Response gains `cards: Card[]` (only when `cardsVersion ≥ 1`). The same array 
 
 New callable `assistantCardResult` (us-central1, phone-token auth like other assistant callables):
 `{ conversationId, messageId, cardId, rowId?, result: 'done'|'failed'|'cancelled', refId?, errorCode? }` → `{ ok, state }`.
-Server: transaction on `users/{uid}/assistant_conversations/{c}/assistant_messages/{m}`; only own docs; transitions `new → done|failed|cancelled`, `failed → done` allowed, `done` is final; repeat = no-op (idempotent). `refId` ≤64 chars [A-Za-z0-9_-]. Stored in `cards[i].state` / `rows[j].state` + `cards[i].refId`.
+Server: transaction on `users/{uid}/assistant_conversations/{c}/assistant_messages/{m}`; only own docs; transitions `new → done|failed|cancelled`, `failed → done` and `cancelled → done` allowed (user can back out of a prefill checkout and finish later), `done` is final; repeat = no-op (idempotent). `refId` ≤64 chars [A-Za-z0-9_-]. Stored in `cards[i].state` / `rows[j].state` + `cards[i].refId`.
 
 ## 2. Card
 
@@ -56,7 +56,7 @@ Unknown `type`, `target.id` or `action.id` → the app hides that card/row (neve
 
 ## 3. Targets (navigation, level L2) — app `AvaNavigator.open(context, target)`
 
-All targets re-check: module gate for the active district, phone (`needPhoneForAction`), tester/stage access where the module has it. A target never creates anything.
+Own-order targets (`order.*`) skip the module gate, like push navigation (merge 2026-12-15). All other targets re-check: module gate for the active district, phone (`needPhoneForAction`), tester/stage access where the module has it. A target never creates anything.
 
 | target id | params | app opener (verified 12-15, wave2-base e481760a) | module |
 |---|---|---|---|
@@ -74,7 +74,7 @@ All targets re-check: module gate for the active district, phone (`needPhoneForA
 | `wholesale.home` | — | `WholesaleMarketScreen(userPhone:)` | wholesale_market |
 | `restaurants.list` | — | `RestaurantsListScreen(...)` | restaurants |
 | `restaurant.page` | restaurantId, itemId? | `openRestaurantChecked(ctx, id, source:'ai')` (+focus item if supported) | restaurants |
-| `realty.home` | — | `RealtyScreen(source:'ai')` | realty |
+| `realty.home` | — | `RealtyScreen()` (its `source` is a test data source, not a string) | realty |
 | `realty.listing` | listingId | load listing by id → `RealtyDetailScreen(listing:)` | realty |
 | `realty.my` | listingId? | `MyRealtyListingsScreen(highlightListingId)` | realty |
 | `shop.item` | itemId | load item by id → `TvShopItemDetailScreen(item:)` | tv_market |
@@ -145,7 +145,8 @@ Never actions: wallet top-up/withdraw/transfer, `customerConfirmHandover`, deliv
 - Identity/scope ONLY from the token (`ctx.uid`); any uid/phone in model args is ignored.
 - Before offering a tool: module gate for the user's active district, FAIL-CLOSED for AI (Қ18).
 - Tool `data` sent back to the model is PII-stripped (no phone, no address text, no card numbers) (С6).
-- Card validator: known type/target/action; ids exist (re-read); module open; amounts integers from server data; `expiresAt` set for quotes; max 4 cards/message, max 8 rows/card.
+- Payload JSON limits: depth ≤4, string ≤2000 (= demand schema), array ≤100 (= sm_lists items). `stageMin`: internal = testers, pilot = testers + pilot districts (profile district), public = everyone with the agent enabled.
+- Card validator: known type/target/action; object ids must come from tool results of the same turn (tools re-read ownership/state); module open; amounts integers from server data; `expiresAt` set for quotes; max 4 cards/message, max 8 rows/card.
 - Loop: ≤3 model rounds, ≤5 tool calls per user message. One user message = 1 counted message (С3).
 - Budget: `settings/assistant.dailyBudgetUsd` (default INTERNAL $3) — over budget → tools off, plain chat continues; spend counted in `assistant_budget/{YYYY-MM-DD}` (server-only) from token usage × `modelPrices`.
 - Stage: `settings/assistant.agentStage` (`off` default) + `agentTesterIds` + `agentPilotDistrictIds`.

@@ -310,7 +310,7 @@ async function main() {
     assert.strictEqual(r.card.module, 'intercity');
     const r2 = cardsLib.sanitizeCard({ type: 'confirm', title: 'x', action: { id: 'sm.checkout', expected: { amount: 1.2 } } }, { isModuleOpen: openAll });
     assert.strictEqual(r2.error, 'AMOUNT_NOT_INT');
-    const r3 = cardsLib.sanitizeCard({ type: 'confirm', title: 'x', action: { id: 'sm.checkout', payload: { a: 'x'.repeat(300) } } }, { isModuleOpen: openAll });
+    const r3 = cardsLib.sanitizeCard({ type: 'confirm', title: 'x', action: { id: 'sm.checkout', payload: { a: 'x'.repeat(2001) } } }, { isModuleOpen: openAll });
     assert.strictEqual(r3.error, 'PAYLOAD_STRING_TOO_LONG');
   });
 

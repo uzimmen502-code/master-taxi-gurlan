@@ -27,7 +27,7 @@ const qtyTiers = require('../../restaurant_qty_tiers');
 const preorder = require('../../restaurant_preorder');
 const { neighborCells, haversineKm } = require('../../realty_alerts');
 const searchText = require('../../market_search_tokens');
-const { ASSISTANT_DEFAULTS, tashkentDayKey } = require('../../assistant_chat');
+const { ASSISTANT_DEFAULTS } = require('../../assistant_chat');
 
 const NEARBY_KM = 20; // иловадаги RestaurantsRepository.nearbyRadiusKm
 const DISH_FETCH = 150;
@@ -139,11 +139,12 @@ async function smSearch(ctx, args) {
 // ══════════════════════ price.compare ══════════════════════
 
 /**
- * «Нарх қидириш» ҳуқуқи — ЭСКИ assistantPriceSearch қоидаси билан бир хил (босқич + Plus + кунлик чегара), FAIL-CLOSED.
- * Ҳисоблагич бу ерда ОШИРИЛМАЙДИ (агент сервер номидан ёзмайди) — PROPOSED, ҳисоботда.
- * → 'ok' | 'stage_off' | 'plus_required' | 'limit'.
+ * «Нарх қидириш» манбалари AI ичида — эга С3 (2026-12-15): AI'даги нарх солиштириш оддий хабар ҳисобидан
+ * (Plus ва нарх қидириш кунлик чегараси ТАЛАБ ҚИЛИНМАЙДИ); алоҳида «Нарх қидириш» экрани (assistantPriceSearch)
+ * Plus'да қолади. Фақат умумий ўчиргич (`enabled`) ва `priceSearchStage` (тестчилар) амал қилади, FAIL-CLOSED.
+ * → 'ok' | 'stage_off'.
  */
-async function priceSearchAccess(ctx, canon, userData) {
+async function priceSearchAccess(ctx, canon) {
   const D = ASSISTANT_DEFAULTS;
   const snap = await ctx.db.collection('settings').doc('assistant').get();
   const raw = snap.exists ? (snap.data() || {}) : {};
@@ -153,14 +154,7 @@ async function priceSearchAccess(ctx, canon, userData) {
   const free = new Set([...D.freeProPhones, ...(Array.isArray(raw.freeProPhones) ? raw.freeProPhones.map((p) => C.digits(p)) : [])]);
   const testers = new Set(Array.isArray(raw.priceSearchTesterIds) ? raw.priceSearchTesterIds.map((p) => C.canonOf({ phone: p })) : []);
   const stageOk = stage === 'public' || (stage === 'internal' && (testers.has(canon) || free.has(canon)));
-  if (!stageOk) return 'stage_off';
-  const nowMs = C.nowMsOf(ctx);
-  const pro = free.has(canon) || C.msOf(userData && userData.assistantPaidUntil) > nowMs;
-  if (!pro) return 'plus_required';
-  const limit = Number.isInteger(raw.priceSearchDailyLimit) && raw.priceSearchDailyLimit >= 0 ? raw.priceSearchDailyLimit : D.priceSearchDailyLimit;
-  const usage = await ctx.db.collection('users').doc(canon).collection('assistant_usage').doc(tashkentDayKey(nowMs)).get();
-  const used = Number((usage.exists ? usage.data() : {}).priceSearches) || 0;
-  return used >= limit ? 'limit' : 'ok';
+  return stageOk ? 'ok' : 'stage_off';
 }
 
 async function priceCompare(ctx, args) {
@@ -193,7 +187,7 @@ async function priceCompare(ctx, args) {
   // ── Бозор + Улгуржи (мавжуд price_search.js, ўзгартирилмаган) ──
   let marketSources = 'closed';
   if (retailOpen || wsOpen) {
-    marketSources = await priceSearchAccess(ctx, canon, userData);
+    marketSources = await priceSearchAccess(ctx, canon);
     if (marketSources === 'ok') {
       const point = C.userPointOf(userData);
       try {
@@ -747,7 +741,7 @@ module.exports = [
     level: 2,
     modules: ['chatgpt'],
     stageMin: 'public',
-    description: 'Compare prices for a product across AVA Supermarket, markets (bozor) and wholesale, with delivery estimate where the tariff allows. Market/wholesale part follows the AVA AI Plus price-search rules. Returns a compare card sorted by total.',
+    description: 'Compare prices for a product across AVA Supermarket, markets (bozor) and wholesale, with delivery estimate where the tariff allows. Free inside AVA AI (counts as the user message). Returns a compare card sorted by total.',
     parameters: {
       type: 'object', additionalProperties: false, required: ['query'],
       properties: { query: { type: 'string', description: 'Product words, 2-100 chars.' } },

@@ -325,12 +325,12 @@ test('price.compare: Plus user gets SM + market rows; legacy price search output
   assertQueriesIndexed(db);
 });
 
-test('price.compare: non-Plus → SM only (market part follows Plus rule, fail-closed)', async () => {
+test('price.compare: Plus talab qilinmaydi (ega S3); priceSearchStage off → faqat SM (fail-closed)', async () => {
   const db = baseDb();
   seedMarket(db);
   const res = await tool('price.compare').handler(ctxOf(db), { query: 'guruch' });
-  assert.strictEqual(res.data.marketSources, 'plus_required');
-  assert.ok(res.data.results.every((r) => r.source === 'supermarket'));
+  assert.strictEqual(res.data.marketSources, 'ok', 'Plus\'siz ham bozor/ulgurji manbasi');
+  assert.ok(res.data.results.some((r) => r.source !== 'supermarket'), 'bozor taklifi bor');
   db.seed('settings/assistant', { priceSearchStage: 'off' });
   const r2 = await tool('price.compare').handler(ctxOf(db), { query: 'guruch' });
   assert.strictEqual(r2.data.marketSources, 'stage_off');

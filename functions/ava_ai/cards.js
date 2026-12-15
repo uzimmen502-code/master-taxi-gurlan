@@ -90,15 +90,18 @@ function sanitizeTarget(raw, opts) {
   return { id, params };
 }
 
-/** JSON-хавфсиз нусха: чуқурлик ≤ 4, калит ≤ 40, массив ≤ 30, матн ≤ 200, сон чекли. */
+/**
+ * JSON-хавфсиз нусха: чуқурлик ≤ 4, калит ≤ 40, массив ≤ 100, матн ≤ 2000, сон чекли.
+ * Чегаралар мавжуд схемалар билан бир хил: demand_input матни ≤ 2000, sm_lists items ≤ 100.
+ */
 function cleanJson(v, depth) {
   if (depth > 4) fail('PAYLOAD_TOO_DEEP');
   if (v == null) return null;
-  if (typeof v === 'string') return v.length > 200 ? fail('PAYLOAD_STRING_TOO_LONG') : v;
+  if (typeof v === 'string') return v.length > 2000 ? fail('PAYLOAD_STRING_TOO_LONG') : v;
   if (typeof v === 'number') return Number.isFinite(v) ? v : fail('PAYLOAD_NUMBER');
   if (typeof v === 'boolean') return v;
   if (Array.isArray(v)) {
-    if (v.length > 30) fail('PAYLOAD_ARRAY_TOO_LONG');
+    if (v.length > 100) fail('PAYLOAD_ARRAY_TOO_LONG');
     return v.map((x) => cleanJson(x, depth + 1));
   }
   if (isPlainObject(v)) {

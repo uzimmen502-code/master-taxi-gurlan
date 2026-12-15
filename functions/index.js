@@ -19310,10 +19310,9 @@ async function notifyWatchersForRegisteredUser(newUid, userData) {
   return { watchers: entriesSnap.size, notified };
 }
 
-async function backfillRelativePhoneWatchers(ownerUid) {
-  const peopleSnap = await db.collection('relatives').doc(ownerUid)
-    .collection('people').get();
-  for (const doc of peopleSnap.docs) {
+/// [peopleDocs] — `relatives/{ownerUid}/people` ҳужжатлари (ensureMyTree бир марта ўқийди, эга 2026-12-15).
+async function backfillRelativePhoneWatchers(ownerUid, peopleDocs) {
+  for (const doc of peopleDocs) {
     const data = doc.data() || {};
     const phone = canonicalUid(data.phone || '');
     if (phone.length >= 12 && phone !== ownerUid) {
@@ -19326,20 +19325,32 @@ async function backfillRelativePhoneWatchers(ownerUid) {
   }
 }
 
-async function checkOwnerRegisteredRelatives(ownerUid) {
-  const peopleSnap = await db.collection('relatives').doc(ownerUid)
-    .collection('people').get();
-  let notified = 0;
-  for (const doc of peopleSnap.docs) {
+/// [peopleDocs] — `relatives/{ownerUid}/people` ҳужжатлари (ensureMyTree бир марта ўқийди).
+/// Ўқиш тартиби ва тўплами аввалгидек (аввал огоҳлантириш, йўқ бўлсагина `users`), фақат ҳар қадам БИТТА
+/// `getAll` (аввал ҳар қариндошга кетма-кет 2 та get; эга 2026-12-15). Хабар юбориш тартиби — рўйхат тартибида;
+/// `notifyOwnerRelativeJoined` огоҳлантиришни ўзи қайта текширади (бир телефонли икки қариндош — бир хабар).
+async function checkOwnerRegisteredRelatives(ownerUid, peopleDocs) {
+  const rows = [];
+  for (const doc of peopleDocs) {
     const data = doc.data() || {};
     const phone = canonicalUid(data.phone || '');
     if (!phone || phone.length < 12 || phone === ownerUid) continue;
-    if (await hasRelativeJoinAlert(ownerUid, phone, 'owner_notified')) continue;
-    const regSnap = await db.collection('users').doc(phone).get();
+    const alertRef = db.collection('users').doc(ownerUid).collection('relative_join_alerts')
+      .doc(relativeJoinAlertDocId('owner_notified', phone));
+    rows.push({ doc, data, phone, alertRef, userRef: db.collection('users').doc(phone) });
+  }
+  if (!rows.length) return { notified: 0 };
+  const alerts = await getDocsByPath(rows.map((r) => r.alertRef));
+  const open = rows.filter((r) => !alerts.get(r.alertRef.path).exists);
+  if (!open.length) return { notified: 0 };
+  const regs = await getDocsByPath(open.map((r) => r.userRef));
+  let notified = 0;
+  for (const r of open) {
+    const regSnap = regs.get(r.userRef.path);
     if (!regSnap.exists || !isUserProfileReady(regSnap.data())) continue;
-    const displayName = String(data.fullName || '').trim() || 'Қариндош';
+    const displayName = String(r.data.fullName || '').trim() || 'Қариндош';
     const sent = await notifyOwnerRelativeJoined(
-      ownerUid, displayName, phone, doc.id);
+      ownerUid, displayName, r.phone, r.doc.id);
     if (sent) notified++;
   }
   return { notified };
@@ -19426,8 +19437,10 @@ function profileSelfFieldsChanged(before, after) {
     !== JSON.stringify(after.address || null);
 }
 
-/** Profildan «Мен» yozuvini relatives/people + tree_persons bilan sinxronlash. */
-async function syncSelfRelativePerson(uid, selfId, u) {
+/** Profildan «Мен» yozuvini relatives/people + tree_persons bilan sinxronlash.
+ * [knownComponentId] — чақирувчи `users/{uid}`ни шу чақирувда ўқиган бўлса (ensureMyTree): қайта ўқилмайди
+ * (эга 2026-12-15). Берилмаса — аввалгидек ўқилади. */
+async function syncSelfRelativePerson(uid, selfId, u, knownComponentId = '') {
   if (!selfId || !u || !isUserProfileReady(u)) return;
   const fields = profileSelfFields(u);
   const ref = db.collection('relatives').doc(uid).collection('people').doc(selfId);
@@ -19441,8 +19454,8 @@ async function syncSelfRelativePerson(uid, selfId, u) {
   }
   await ref.set(mergeData, { merge: true });
 
-  const userSnap = await db.collection('users').doc(uid).get();
-  const componentId = (userSnap.data() || {}).treeComponentId
+  const componentId = knownComponentId
+    || ((await db.collection('users').doc(uid).get()).data() || {}).treeComponentId
     || treeComponentIdFor(uid);
   await db.collection('tree_persons').doc(selfId).set({
     fullName: fields.fullName,
@@ -19497,9 +19510,82 @@ async function writeTreeHistory(entry) {
   });
 }
 
+/// ensureMyTree backfill'ининг (tree_persons + телефон кузатувчилари) жорий версияси (эга 2026-12-15).
+/// Тўлиқ backfill муваффақиятли тугагач `users/{uid}.treeBackfillV` = шу қиймат; кейинги чақирувларда backfill
+/// ўтказилмайди — янги/ўзгарган қариндошни `onRelativePersonWrite` триггери tree_persons ва кузатувчиларга ёзади.
+/// Мавжуд `treeMigratedAt` белгиси бунга ЯРОҚСИЗ: у 06-30 (1ac22cab) дан бери ҲАР чақирувда ёзилган, жумладан
+/// кузатувчилар backfill'и (07-01, 7a9d4f3c) ва бўш майдонларни тўлдириш (07-06, ac2c7ca5) қўшилишидан олдин ҳам.
+/// Backfill мантиқи ўзгарса — версияни ошириш керак (ҳар фойдаланувчи бир марта қайта ўтади).
+const TREE_BACKFILL_VERSION = 1;
+const TREE_GET_ALL_CHUNK = 100;
+
+/// Ҳужжатларни `getAll` билан бўлаклаб ўқиш (такрор йўл бир марта). Натижа: йўл → snapshot.
+async function getDocsByPath(refs) {
+  const uniq = [...new Map(refs.map((r) => [r.path, r])).values()];
+  const out = new Map();
+  for (let i = 0; i < uniq.length; i += TREE_GET_ALL_CHUNK) {
+    const snaps = await db.getAll(...uniq.slice(i, i + TREE_GET_ALL_CHUNK));
+    for (const s of snaps) out.set(s.ref.path, s);
+  }
+  return out;
+}
+
+/// relatives/{uid}/people → tree_persons/{xuddi shu id}: yo'q tugun yaratiladi, borida faqat BO'SH maydonlar
+/// to'ldiriladi. Tugunlar bitta getAll bilan (avval har qarindoshga ketma-ket get; ega 2026-12-15).
+async function backfillTreePersons(uid, componentId, peopleDocs) {
+  const nodeRef = (id) => db.collection('tree_persons').doc(id);
+  const nodes = await getDocsByPath(peopleDocs.map((doc) => nodeRef(doc.id)));
+  let migrated = 0;
+  let batch = db.batch();
+  let ops = 0;
+  for (const doc of peopleDocs) {
+    const ref = nodeRef(doc.id);
+    const rel = doc.data() || {};
+    const relativeFields = treeNodeFromRelative(rel);
+    const existing = nodes.get(ref.path);
+    if (!existing.exists) {
+      batch.set(ref, {
+        ...relativeFields,
+        ownerUid: uid,
+        componentId,
+        createdBy: uid,
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+      migrated++;
+      ops++;
+    } else {
+      const cur = existing.data() || {};
+      const patch = {};
+      for (const [k, v] of Object.entries(relativeFields)) {
+        if (v == null || v === '') continue;
+        const curVal = cur[k];
+        if (curVal == null || curVal === '') patch[k] = v;
+      }
+      if (Object.keys(patch).length) {
+        patch.updatedAt = admin.firestore.FieldValue.serverTimestamp();
+        batch.set(ref, patch, { merge: true });
+        migrated++;
+        ops++;
+      }
+    }
+    if (ops >= 400) {
+      await batch.commit();
+      batch = db.batch();
+      ops = 0;
+    }
+  }
+  if (ops > 0) await batch.commit();
+  return migrated;
+}
+
 /// Illa kirishda: komponent + "Men" tuguni + mavjud qarindoshlarni migratsiya.
 /// Idempotent — qayta chaqirsa zarar yo'q.
+/// O'qishlar (ega 2026-12-15 «ҳа, албатта»; javob va yozuvlar avvalgidek): qarindoshlar ro'yxati BIR marta
+/// (avval 3 marta), tugun/ogohlantirish/users — getAll bo'laklari, `users/{uid}` qayta o'qilmaydi; backfill
+/// [TREE_BACKFILL_VERSION] belgisi bo'lsa o'tkaziladi (`migrated: 0`, `users` ga yozuv yo'q).
 exports.ensureMyTree = functions.https.onCall(async (data, context) => {
+  const started = Date.now();
   const uid = datingCallerUid(context);
   const userRef = db.collection('users').doc(uid);
   const userSnap = await userRef.get();
@@ -19533,58 +19619,32 @@ exports.ensureMyTree = functions.https.onCall(async (data, context) => {
     updates.treePersonId = selfId;
   }
 
-  await syncSelfRelativePerson(uid, selfId, u);
+  await syncSelfRelativePerson(uid, selfId, u, componentId);
 
-  // Backfill: relatives/{uid}/people → tree_persons/{xuddi shu id}
-  const peopleSnap =
-    await db.collection('relatives').doc(uid).collection('people').get();
+  // Qarindoshlar ro'yxati — BIR marta («Мен» yozuvi sinxronidan keyin, avvalgidek).
+  const peopleDocs =
+    (await db.collection('relatives').doc(uid).collection('people').get()).docs;
+
+  // Backfill: relatives/{uid}/people → tree_persons/{xuddi shu id} + telefon kuzatuvchilari — faqat
+  // [TREE_BACKFILL_VERSION] belgisi yo'q bo'lsa (birinchi to'liq o'tishgacha).
+  const needBackfill = !(Number(u.treeBackfillV) >= TREE_BACKFILL_VERSION);
   let migrated = 0;
-  let batch = db.batch();
-  let ops = 0;
-  for (const doc of peopleSnap.docs) {
-    const ref = db.collection('tree_persons').doc(doc.id);
-    const rel = doc.data() || {};
-    const relativeFields = treeNodeFromRelative(rel);
-    const existing = await ref.get();
-    if (!existing.exists) {
-      batch.set(ref, {
-        ...relativeFields,
-        ownerUid: uid,
-        componentId,
-        createdBy: uid,
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
-        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-      });
-      migrated++;
-    } else {
-      const cur = existing.data() || {};
-      const patch = {};
-      for (const [k, v] of Object.entries(relativeFields)) {
-        if (v == null || v === '') continue;
-        const curVal = cur[k];
-        if (curVal == null || curVal === '') patch[k] = v;
-      }
-      if (Object.keys(patch).length) {
-        patch.updatedAt = admin.firestore.FieldValue.serverTimestamp();
-        batch.set(ref, patch, { merge: true });
-        migrated++;
-      }
-    }
-    ops++;
-    if (ops >= 400) {
-      await batch.commit();
-      batch = db.batch();
-      ops = 0;
-    }
+  if (needBackfill) {
+    migrated = await backfillTreePersons(uid, componentId, peopleDocs);
+    updates.treeMigratedAt = admin.firestore.FieldValue.serverTimestamp();
   }
-  if (ops > 0) await batch.commit();
+  if (Object.keys(updates).length) await userRef.set(updates, { merge: true });
+  if (needBackfill) {
+    await backfillRelativePhoneWatchers(uid, peopleDocs);
+    // Belgi — ikkala backfill ham muvaffaqiyatli tugagach (xato bo'lsa keyingi chaqiruvda qayta to'liq).
+    await userRef.set({ treeBackfillV: TREE_BACKFILL_VERSION }, { merge: true });
+  }
+  const relCheck = await checkOwnerRegisteredRelatives(uid, peopleDocs);
 
-  updates.treeMigratedAt = admin.firestore.FieldValue.serverTimestamp();
-  await userRef.set(updates, { merge: true });
-
-  await backfillRelativePhoneWatchers(uid);
-  const relCheck = await checkOwnerRegisteredRelatives(uid);
-
+  console.log(JSON.stringify({
+    module: 'tree', action: 'ensureMyTree', result: 'ok', user: uid.slice(-4), people: peopleDocs.length,
+    backfill: needBackfill, migrated, notified: relCheck.notified, duration: Date.now() - started,
+  }));
   return {
     ok: true,
     componentId,
@@ -19599,6 +19659,17 @@ async function resolveTreeRedirect(id) {
   if (!id) return id;
   const r = await db.collection('tree_redirects').doc(id).get();
   return r.exists ? (r.data().to || id) : id;
+}
+
+/// [resolveTreeRedirect] bir nechta id uchun — BITTA getAll (ega 2026-12-15: avval 4 ta ketma-ket get).
+/// Bo'sh id (null/'') o'qilmaydi va o'zicha qaytadi; takror id bir marta o'qiladi. Natija tartibi — kirish tartibi.
+async function resolveTreeRedirects(ids) {
+  const want = [...new Set(ids.filter(Boolean))];
+  const snaps = want.length
+    ? await db.getAll(...want.map((id) => db.collection('tree_redirects').doc(id)))
+    : [];
+  const to = new Map(want.map((id, i) => [id, snaps[i].exists ? (snaps[i].data().to || id) : id]));
+  return ids.map((id) => (id ? to.get(id) : id));
 }
 
 /// relatives/{uid}/people ichidagi eski id havolalarini yangi id ga o'zgartirish.
@@ -19761,10 +19832,8 @@ exports.onRelativePersonWrite = functions.runWith(fnCaps.trigger()).firestore
       return null;
     }
 
-    const targetId = await resolveTreeRedirect(pid);
-    const fatherId = await resolveTreeRedirect(data.fatherId || null);
-    const motherId = await resolveTreeRedirect(data.motherId || null);
-    const spouseId = await resolveTreeRedirect(data.spouseId || null);
+    const [targetId, fatherId, motherId, spouseId] = await resolveTreeRedirects(
+      [pid, data.fatherId || null, data.motherId || null, data.spouseId || null]);
 
     const node = {
       ...treeNodeFromRelative(data),

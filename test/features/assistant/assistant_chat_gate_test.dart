@@ -63,18 +63,30 @@ void main() {
   group('AssistantChatGate — сеансда бир марта', () {
     setUp(AssistantChatGate.resetForTest);
 
-    test('меҳмон (телефонсиз) — сўралмайди, ёпиқ', () async {
+    // Эга 2026-12-17 («кўрсатилаверсин»): меҳмонга ҳам калит ёқиқ бўлса кўринади (аввал — сўралмасди, доим ёпиқ).
+    test('меҳмон (телефонсиз) — ўша калит сўралади (сеансда бир марта): ёқиқ — очиқ, ўчиқ — ёпиқ', () async {
       var calls = 0;
-      expect(await AssistantChatGate.load('', fetch: () async {
+      Future<AssistantStatus?> on() async {
         calls++;
         return _st(true);
-      }), isFalse);
-      expect(await AssistantChatGate.load('12345', fetch: () async {
-        calls++;
-        return _st(true);
-      }), isFalse);
-      expect(calls, 0);
+      }
+
+      expect(await AssistantChatGate.load('', fetch: on), isTrue);
+      expect(AssistantChatGate.open, isTrue);
+      expect(AssistantChatGate.loadedFor(''), isTrue);
+      expect(AssistantChatGate.loadedFor('12345'), isTrue, reason: '< 9 рақам — ҳам меҳмон');
+      expect(await AssistantChatGate.load('12345', fetch: on), isTrue);
+      expect(calls, 1, reason: 'меҳмон ҳолати сеансда бир марта');
+      expect(AssistantChatGate.loadedFor(_phone), isFalse, reason: 'рўйхатдан ўтгач — ўз ҳолати сўралади');
+      expect(await AssistantChatGate.load('', force: true, fetch: () async => _st(false)), isFalse);
+      expect(AssistantChatGate.open, isFalse, reason: 'калит ўчиқ — меҳмонга ҳам йўқ');
+    });
+
+    test('меҳмон: сервер ҳолат бермади (эски сервер — permission-denied) — ёпиқ, кейин қайта сўралади', () async {
+      expect(await AssistantChatGate.load('', fetch: () async => throw StateError('permission-denied')), isFalse);
       expect(AssistantChatGate.open, isFalse);
+      expect(AssistantChatGate.loadedFor(''), isFalse);
+      expect(await AssistantChatGate.load('', fetch: () async => _st(true)), isTrue);
     });
 
     test('калит ёқиқ — очиқ; иккинчи чақирувда callable йўқ; force — қайта сўрайди', () async {
@@ -133,8 +145,9 @@ void main() {
       expect(await AssistantChatGate.load(_phone, fetch: () async => _st(true)), isTrue);
       expect(AssistantChatGate.loadedFor('998907654321'), isFalse);
       expect(await AssistantChatGate.load('998907654321', fetch: () async => _st(false)), isFalse);
-      expect(await AssistantChatGate.load(''), isFalse);
-      expect(AssistantChatGate.open, isFalse, reason: 'чиқиб кетди — меҳмон');
+      expect(AssistantChatGate.loadedFor(''), isFalse, reason: 'чиқиб кетди — меҳмон ҳолати алоҳида');
+      expect(await AssistantChatGate.load('', fetch: () async => null), isFalse);
+      expect(AssistantChatGate.open, isFalse, reason: 'чиқиб кетди — меҳмон, ҳолат йўқ');
     });
   });
 

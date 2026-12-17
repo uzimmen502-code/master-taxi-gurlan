@@ -3,9 +3,11 @@
 // (саволлар, ёзиш майдони, «Тўлиқ чат») — фақат сервер калити `settings/assistant.enabled` ёқиқ бўлса (чат коди
 // ўша калит ортида ухлаб туради).
 import 'dart:async';
+import 'dart:io';
 
 import 'package:ava_gurlan/features/assistant/agent/ava_agent_runtime.dart';
 import 'package:ava_gurlan/features/assistant/agent/ava_ai_contract.dart';
+import 'package:ava_gurlan/features/assistant/assistant_entry.dart' show AssistantChatGate;
 import 'package:ava_gurlan/features/assistant/floating/ava_bubble_controller.dart' show AvaBubbleModules;
 import 'package:ava_gurlan/features/assistant/floating/ava_quick_sheet.dart';
 import 'package:ava_gurlan/features/assistant/models/assistant_status.dart';
@@ -138,6 +140,92 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('ava_quick_q0')));
       await tester.pumpAndSettle();
       expect(pushed.single, isA<AssistantChatScreen>());
+    });
+  });
+
+  // Эга 2026-12-17: «учала жойда ҳам номлари бир хил бўлсин» — робот варақасидаги чат кириши, «＋» банди ва «chatgpt»
+  // плиткаси — «AVA AI» (бир калит); варақа сарлавҳаси ҳам «AVA AI» (тур ⑦ «AVA AI — мен доим шу ердаман»).
+  // Меҳмонга ҳам кўринади (калит ёқиқ бўлса), босилса — рўйхатдан ўтиш варақаси, чат эмас.
+  group('«AVA AI» номи ва меҳмон (эга 2026-12-17)', () {
+    test('3 тилда: кириш номи (home_module_chatgpt) ва варақа сарлавҳаси (ava_bubble_title) — «AVA AI»', () {
+      for (final l in ['uz_Cyrl', 'uz_Latn', 'ru']) {
+        final m = loadLang(l);
+        expect(m['home_module_chatgpt'], 'AVA AI', reason: '$l: «＋», плитка ва робот варақаси кириши');
+        expect(m['ava_bubble_title'], 'AVA AI', reason: '$l: робот варақаси сарлавҳаси');
+        expect(m['tour_s_robot_title'], startsWith('AVA AI — '), reason: '$l: тур ⑦');
+      }
+    });
+
+    testWidgets('рўйхатдан ўтган, калит ёқиқ: сарлавҳа ва чат кириши — «AVA AI» калитлари; босилса — чат', (tester) async {
+      final nav = await _pumpNav(tester);
+      final pushed = <Widget>[];
+      unawaited(openAvaBubbleAssistant(nav,
+          module: AvaBubbleModules.home,
+          phone: () async => '998901234567',
+          service: _Svc(_status(enabled: true)),
+          push: (w) async => pushed.add(w)));
+      await tester.pumpAndSettle();
+      expect(find.text('ava_bubble_title'), findsOneWidget);
+      final entry = find.byKey(const ValueKey('ava_quick_full'));
+      expect(find.descendant(of: entry, matching: find.text('home_module_chatgpt')), findsOneWidget);
+      expect(find.text('ava_bubble_full_chat'), findsNothing, reason: '«Тўлиқ чат» эмас');
+      await tester.dragUntilVisible(entry, find.byType(SingleChildScrollView).last, const Offset(0, -200));
+      await tester.tap(entry);
+      await tester.pumpAndSettle();
+      expect(pushed.single, isA<AssistantChatScreen>(), reason: 'хулқ ўзгармади');
+    });
+
+    testWidgets('меҳмон, калит ёқиқ: 5 тугма + «AVA AI» (саволлар/ёзиш майдонисиз); босилса — рўйхатдан ўтиш варақаси',
+        (tester) async {
+      final nav = await _pumpNav(tester);
+      final pushed = <Widget>[];
+      var guestEntry = 0;
+      unawaited(openAvaBubbleAssistant(nav,
+          module: AvaBubbleModules.home,
+          phone: () async => '',
+          push: (w) async => pushed.add(w),
+          guestChat: () async => true,
+          openGuestEntry: (_) async => guestEntry++));
+      await tester.pumpAndSettle();
+      for (final b in AvaRobotButton.values) {
+        expect(find.byKey(ValueKey('ava_robot_btn_${b.name}')), findsOneWidget, reason: b.name);
+      }
+      for (final k in ['ava_quick_ai', 'ava_quick_q0', 'ava_quick_input']) {
+        expect(find.byKey(ValueKey(k)), findsNothing, reason: k);
+      }
+      final entry = find.byKey(const ValueKey('ava_quick_full'));
+      expect(find.descendant(of: entry, matching: find.text('home_module_chatgpt')), findsOneWidget);
+      await tester.tap(entry);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('ava_quick_sheet')), findsNothing);
+      expect(guestEntry, 1, reason: 'рўйхатдан ўтиш варақаси (openAssistantEntry меҳмон йўли)');
+      expect(pushed, isEmpty, reason: 'чат очилмайди');
+    });
+
+    // Сукут йўли — AssistantChatGate (сеанс ҳолати): калит ўчиқ ёки сервер меҳмонга ҳолат бермади (эски сервер).
+    for (final (label, AssistantStatus? Function() st) in [
+      ('калит ўчиқ', () => _status(enabled: false)),
+      ('ҳолат олинмади', () => throw StateError('permission-denied')),
+    ]) {
+      testWidgets('меҳмон, $label: «AVA AI» йўқ, фақат 5 тугма', (tester) async {
+        AssistantChatGate.resetForTest();
+        addTearDown(AssistantChatGate.resetForTest);
+        final nav = await _pumpNav(tester);
+        unawaited(openAvaBubbleAssistant(nav,
+            module: AvaBubbleModules.home,
+            phone: () async => '',
+            push: (_) async {},
+            guestChat: () => AssistantChatGate.load('', fetch: () async => st())));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('ava_robot_buttons')), findsOneWidget);
+        expect(find.byKey(const ValueKey('ava_quick_full')), findsNothing);
+      });
+    }
+
+    test('меҳмон йўли — openAssistantEntry (＋ ва плиткадагидек); ҳолат — AssistantChatGate', () {
+      final src = File('lib/features/assistant/floating/ava_quick_sheet.dart').readAsStringSync();
+      expect(src.contains('openAssistantEntry(c, phone: p, push: pushScreen)'), isTrue);
+      expect(src.contains('AssistantChatGate.load(p)'), isTrue);
     });
   });
 

@@ -15,7 +15,7 @@ import '../../supermarket/screens/supermarket_home_screen.dart' show openSuperma
 import '../../supermarket/supermarket_controller.dart' show smBuyerRegionOf;
 import '../agent/ava_agent_runtime.dart';
 import '../agent/ava_ai_contract.dart' show AvaTarget;
-import '../assistant_entry.dart' show assistantChatOpen, assistantStatusOrNull;
+import '../assistant_entry.dart' show AssistantChatGate, assistantChatOpen, assistantStatusOrNull, openAssistantEntry;
 import '../digest/ava_digest_hub.dart' show openAvaDigestScreen;
 import '../models/assistant_chat_context.dart';
 import '../models/assistant_status.dart';
@@ -169,6 +169,9 @@ typedef AvaBubbleAssistantOpen = Future<void> Function(
 /// [phone], [service], [push], [regionId], [peekAccess], [loadAccess], [supermarketOpen], [priceApi], [loadTaxonomy],
 /// [loadRegionNames], [openSupermarket] (сукут [openSupermarketWith]), [runButton] (сукут [runAvaRobotButton]) — тест
 /// учун.
+/// Эга 2026-12-17 («кўрсатилаверсин»): меҳмонга ҳам «AVA AI» кириши — сервер калити ёқиқ бўлса ([guestChat], сукут
+/// [AssistantChatGate.load] — «＋» ва плитка билан ўша сеанс ҳолати); босилса чат эмас, [openAssistantEntry] меҳмон
+/// варақаси — рўйхатдан ўтиш ([openGuestEntry] — тест учун).
 Future<void> openAvaBubbleAssistant(
   NavigatorState nav, {
   required String module,
@@ -187,15 +190,19 @@ Future<void> openAvaBubbleAssistant(
   Future<void> Function(String groupId)? openGroup,
   Future<void> Function(NavigatorState nav, {String? initialGroupId, bool initialFromBubble})? openSupermarket,
   Future<void> Function(BuildContext context, AvaRobotButton button)? runButton,
+  Future<bool> Function()? guestChat,
+  Future<void> Function(BuildContext context)? openGuestEntry,
 }) async {
   final ctx = nav.overlay?.context ?? nav.context;
   final pushScreen = push ?? (Widget s) => nav.push<void>(MaterialPageRoute<void>(builder: (_) => s));
   final p = phoneDigits(await (phone ?? _savedPhone)());
   if (!ctx.mounted) return;
-  // Меҳмон — ҳолат сўралмайди (AI чат серверда телефон талаб қилади): варақада фақат AI'сиз тугмалар.
+  // Меҳмон — тўлиқ ҳолат сўралмайди (AI чат серверда телефон талаб қилади): варақада AI'сиз тугмалар ва калит ёқиқ
+  // бўлса фақат «AVA AI» кириши (рўйхатдан ўтиш варақасига).
   final registered = p.length >= 9;
   final svc = registered ? (service ?? AssistantService()) : null;
   final status = svc == null ? null : assistantStatusOrNull(svc);
+  final guestOpen = registered ? null : (guestChat ?? () => AssistantChatGate.load(p))();
   // Супермаркет билан бир хил вилоят — сервер рухсатидаги ХИЗМАТ вилояти (туман админ томонидан бошқа вилоят
   // марказига уланган бўлиши мумкин, `settings/sm_service_regions`). Шу сессиядаги рухсат (≤ 30 дақ) — дарҳол;
   // йўқ — варақа кутмай очилади, вилоят рухсат сўровидан (5 дақ кеш) келади. Илова ҳудуди (география) — фақат
@@ -228,6 +235,7 @@ Future<void> openAvaBubbleAssistant(
     builder: (sheetCtx) => AvaQuickSheet(
       module: module,
       status: status,
+      guestChat: guestOpen,
       tools: priceTools
           ? AvaPriceTools(
               regionId: region,
@@ -260,8 +268,14 @@ Future<void> openAvaBubbleAssistant(
         (id) => (openSupermarket ?? openSupermarketWith)(nav, initialGroupId: id, initialFromBubble: true))(groupId);
     return;
   }
-  // Чат — фақат рўйхатдан ўтганга (варақа саволларни фақат калит ёқиқ бўлса кўрсатади).
-  if (svc == null) return;
+  // Чат — фақат рўйхатдан ўтганга (варақа саволларни фақат калит ёқиқ бўлса кўрсатади). Меҳмон «AVA AI» ни босди —
+  // «＋» ва плиткадагидек меҳмон варақаси (рўйхатдан ўтиш), чат эмас.
+  if (svc == null) {
+    if (ctx.mounted) {
+      await (openGuestEntry ?? (c) => openAssistantEntry(c, phone: p, push: pushScreen))(ctx);
+    }
+    return;
+  }
   await pushScreen(AssistantChatScreen(
     phone: p,
     service: svc,
@@ -278,10 +292,14 @@ Future<Map<String, String>> avaRegionNamesLoad(String lang) async =>
     {for (final r in await ServiceConfigRepository().fetchRegions()) r.id: r.nameFor(lang)};
 
 class AvaQuickSheet extends StatefulWidget {
-  const AvaQuickSheet({super.key, required this.module, this.status, this.animateRobot = true, this.tools});
+  const AvaQuickSheet(
+      {super.key, required this.module, this.status, this.guestChat, this.animateRobot = true, this.tools});
 
   final String module;
   final Future<AssistantStatus?>? status;
+
+  /// Эга 2026-12-17: меҳмон — сервер калити ёқиқми (фақат «AVA AI» кириши кўринади, саволлар ва ёзиш майдони йўқ).
+  final Future<bool>? guestChat;
   final bool animateRobot;
 
   /// Саволлар остидаги воситалар (нарх воситалари); `null` — йўқ.
@@ -295,10 +313,14 @@ class _AvaQuickSheetState extends State<AvaQuickSheet> {
   final _input = TextEditingController();
   AssistantStatus? _status;
   bool _statusDone = false;
+  bool _guestChat = false;
 
   @override
   void initState() {
     super.initState();
+    widget.guestChat?.then((open) {
+      if (mounted && open) setState(() => _guestChat = true);
+    });
     final f = widget.status;
     if (f == null) {
       _statusDone = true;
@@ -421,15 +443,18 @@ class _AvaQuickSheetState extends State<AvaQuickSheet> {
                   ),
                 ),
               ),
+            ],
+            // AI чатга кириш. Эга 2026-12-17: номи «＋» банди ва «chatgpt» плиткаси билан БИР калит — «AVA AI»; меҳмонга
+            // ҳам (калит ёқиқ бўлса) — босилса рўйхатдан ўтиш варақаси.
+            if (ai || _guestChat)
               Align(
                 alignment: Alignment.centerRight,
                 child: TextButton(
                   key: const ValueKey('ava_quick_full'),
                   onPressed: () => Navigator.pop(context, const AvaQuickResult(null)),
-                  child: Text(context.tr('ava_bubble_full_chat')),
+                  child: Text(context.tr('home_module_chatgpt')),
                 ),
               ),
-            ],
           ]),
           ),
         ),

@@ -134,8 +134,6 @@
     "leg_not_reopenable",
     "leg_picked_up",
     "leg_not_releasable",
-    "leg_not_in_shipment",
-    "courier_call_unavailable",
     "tariff_zone_price_missing",
     "tariff_extra_price_missing",
     "module_internal_only",

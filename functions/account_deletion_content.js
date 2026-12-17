@@ -164,6 +164,42 @@ function createContentSteps({ db, admin, auth, deleteStoragePrefix, deleteStorag
       },
     },
     {
+      name: 'delete_view_stats',
+      /**
+       * Дўкон/эълон кўришлари статистикаси (эга 2026-12-17 «ҳа»): кунлик `shop_stats/{ownerPhone}_{yyyymmdd}`
+       * (shop_stats.js:16; `ownerPhone` — 12 хонали шакл) ва «жами» `shop_stats_total/{ownerPhone}` (daily_digest.js).
+       * Рақам қайта берилса янги эга эски сонларни кўрмасин (rules: эга ўз кунлик ҳужжатини ID билан ўқийди).
+       * Тартиб: аввал кунлик ҳужжатлар, КЕЙИН жами — кунлик иш (`accumulateViewTotals`) жамини транзакцияда фақат манба
+       * кунлик ҳужжат ҳали бор бўлса ёзади, шунда ўчган ҳисобга жами қайта пайдо бўлмайди. `delete_public_content`дан
+       * кейин: дўкон/маҳсулот/йўналиш ўчгач `recordShopEvent` янги кунлик ҳужжат очмайди. Ости-коллекция йўқ — batch
+       * (PAGE). Идемпотент: қайта юритса 0/0. Натижада фақат сонлар (телефон йўқ).
+       */
+      async run({ identity }) {
+        const c = { daily: 0, totals: 0 };
+        const owners = uniq((identity.forms || []).filter((x) => /^998\d{9}$/.test(x)));
+        for (const p of owners) {
+          // eslint-disable-next-line no-constant-condition
+          while (true) {
+            const snap = await db.collection('shop_stats').where('ownerPhone', '==', p).select().limit(PAGE).get();
+            if (snap.empty) break;
+            const b = db.batch();
+            snap.docs.forEach((d) => b.delete(d.ref));
+            await b.commit();
+            c.daily += snap.size;
+            if (snap.size < PAGE) break;
+          }
+        }
+        for (const p of owners) {
+          const ref = db.collection('shop_stats_total').doc(p);
+          if ((await ref.get()).exists) {
+            await ref.delete();
+            c.totals += 1;
+          }
+        }
+        return c;
+      },
+    },
+    {
       name: 'close_sm_partner',
       /**
        * «AVA ҳамкори» (эга 2026-12-03 аудит): ҳамкор ҳужжати ҳолати 'deleted' ва шахсий майдонлари (Ф.И.Ш., манзил, харитадаги

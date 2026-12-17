@@ -319,6 +319,38 @@ async function main() {
     assert.deepStrictEqual(await acc(null), { through: '20261219', from: null, rows: 0, owners: 0, written: 0, capped: false });
   });
 
+  await check('C13 ҳисоб ўчирилди (эга 2026-12-17 «ҳа»): ўқиш ва ёзиш орасида манба кунлик ҳужжатлари ўчса — жами ҚАЙТА ЯРАТИЛМАЙДИ ва янгиланмайди; бошқа эга — одатдагидек', async () => {
+    await clearEmulator();
+    const N = Date.UTC(2026, 11, 17, 4 - 5, 17); // 17-кун 04:17 Тошкент → кеча = 16-кун
+    const acc = (afterRead) => dd.accumulateViewTotals(db, admin, { nowMs: N, throughDay: '20261214', afterRead });
+    const wipe = async (owner) => { // account_deletion_content `delete_view_stats` тартиби: аввал кунлик ҳужжатлар
+      const s = await db.collection('shop_stats').where('ownerPhone', '==', owner).get();
+      for (const d of s.docs) await d.ref.delete();
+    };
+    // 1) Жами ҳали йўқ — иш қаторларни ўқиган, ҳисоб шу орада ўчди: VA учун жами яратилмайди.
+    await sst(VA, '20261215', { shopViews: 3 });
+    await sst(VA, '20261216', { productViews: 2 });
+    await sst(VB, '20261216', { shopViews: 1 });
+    const a1 = await acc(() => wipe(VA));
+    assert.deepStrictEqual(a1, { through: '20261216', from: '20261215', rows: 3, owners: 2, written: 1, gone: 1, capped: false });
+    assert.strictEqual(await tot(VA), null, 'ўчган ҳисобга жами яратилди');
+    assert.deepStrictEqual(await tot(VB), { s: 1, p: 0, t: '20261216' });
+    // 2) Жами бор, кунлик ҳужжатлар ўчди (жамини ўчириш қадами ҳали етиб келмаган) — жами ЯНГИЛАНМАЙДИ.
+    await clearEmulator();
+    await db.doc(`shop_stats_total/${VA}`).set({ ownerPhone: VA, shopViews: 100, productViews: 7, throughDay: '20261214' });
+    await sst(VA, '20261215', { shopViews: 3 });
+    await sst(VA, '20261216', { productViews: 2 });
+    const a2 = await acc(() => wipe(VA));
+    assert.deepStrictEqual(a2, { through: '20261216', from: '20261215', rows: 2, owners: 1, written: 0, gone: 1, capped: false });
+    assert.deepStrictEqual(await tot(VA), { s: 100, p: 7, t: '20261214' });
+    // 3) Фақат энг эски кун ўчган (ўчириш ярмида) — охирги кун бор: жами ёзилади; ўчириш қадами кейин жамини ҳам ўчиради.
+    await db.doc(`shop_stats/${VA}_20261215`).set({ ownerPhone: VA, day: '20261215', shopViews: 3 });
+    await db.doc(`shop_stats/${VA}_20261216`).set({ ownerPhone: VA, day: '20261216', productViews: 2 });
+    const a3 = await acc(() => db.doc(`shop_stats/${VA}_20261215`).delete());
+    assert.deepStrictEqual(a3, { through: '20261216', from: '20261215', rows: 2, owners: 1, written: 1, capped: false });
+    assert.deepStrictEqual(await tot(VA), { s: 103, p: 9, t: '20261216' });
+  });
+
   // ── getMyDigest ──
   const ME = '998901000001';
   const OTHER = '998902000002';

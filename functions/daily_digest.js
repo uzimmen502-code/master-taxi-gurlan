@@ -41,6 +41,8 @@
  * ишда йиғилади: шу lease ичида кечагача бўлган `shop_stats` кунлик ҳужжатлари (`day` бўйича битта оралиқ сўрови,
  * саҳифалаб) эга бўйича қўшилиб `shop_stats_total/{ownerPhone}`га ёзилади; умумий курсор — ҳолатдаги `viewsThroughDay`.
  * Ҳар эга ҳужжатида `throughDay` — шу кунгача қўшилган: узилган ишдан кейин қайта иш икки марта қўшмайди (21-банд).
+ * Ҳисоб ўчирилса (эга 2026-12-17 «ҳа») кунлик ҳужжатлар ва жами ўчади (account_deletion_content `delete_view_stats`);
+ * иш жамини транзакцияда фақат манба кунлик ҳужжат ҳали бор бўлса ёзади — ўчган ҳисобга жами қайта пайдо бўлмайди.
  * Биринчи иш (курсор йўқ) — бутун тарихни йиғади (≤ `viewRows` ҳужжат/иш, қолгани — кейинги ишда, кун чегарасида).
  * getMyDigest: жами = эга ҳужжати + оралиқ кун (кечаги ҳужжат 00:00–04:17 да ҳали йиғилмаган — ≤ 1 кун ўқилади) +
  * бугун. Курсор йўқ ёки иш 1 кундан кўп кечикса — «жами» берилмайди (лог `VIEWS_TOTAL_STALE`), «бугун» — ўзгаришсиз.
@@ -493,8 +495,9 @@ function viewGapDays(cursor, ownerThrough, todayKey) {
  * бир вақтда битта иш). throughDay — умумий курсор (олдинги иш санаган охирги кун; йўқ — тарих боши).
  * Сўров: `day` бўйича битта оралиқ (бир майдонли авто индекс), `select` — 4 майдон, саҳифа `viewPage`; бир иш
  * ≤ `viewRows` қатор — ошса кун чегарасида тўхтайди (`capped`), қолгани кейинги ишда.
- * opts.page / opts.maxRows — фақат тест (сукут LIMITS.viewPage / viewRows).
- * Қайтаради {through, from, rows, owners, written, capped} — through ҳолатга `viewsThroughDay` бўлиб ёзилади.
+ * opts.page / opts.maxRows / opts.afterRead (ўқиш ва ёзиш орасида чақирилади) — фақат тест (сукут LIMITS.viewPage / viewRows).
+ * Қайтаради {through, from, rows, owners, written, gone?, capped} — through ҳолатга `viewsThroughDay` бўлиб ёзилади;
+ * `gone` — манба кунлик ҳужжати ўчиб кетгани учун ёзилмаган эгалар сони (ҳисоб ўчирилган; телефон логга чиқмайди).
  */
 async function accumulateViewTotals(db, admin, opts = {}) {
   const FV = admin.firestore.FieldValue;
@@ -532,23 +535,38 @@ async function accumulateViewTotals(db, admin, opts = {}) {
   }
   const byOwner = groupViewRows(rows, to);
   const owners = [...byOwner.keys()].sort(cmpStr);
+  if (typeof opts.afterRead === 'function') await opts.afterRead();
   let written = 0;
+  let gone = 0;
   for (let i = 0; i < owners.length; i += LIMITS.writeChunk) {
     const part = owners.slice(i, i + LIMITS.writeChunk);
     const refs = part.map((o) => db.collection(VIEW_TOTALS).doc(o));
-    const snaps = await db.getAll(...refs);
-    const batch = db.batch();
-    let n = 0;
-    part.forEach((o, j) => {
-      const next = nextViewTotal(snaps[j].exists ? snaps[j].data() : null, byOwner.get(o), to);
-      if (!next) return;
-      batch.set(refs[j], { ownerPhone: o, ...next, updatedAt: FV.serverTimestamp() });
-      n += 1;
+    // Манба текшируви (эга 2026-12-17, ҳисобни ўчириш): эганинг шу ишдаги охирги кунлик ҳужжати ҳали борми —
+    // ТРАНЗАКЦИЯДА (ўқилган ҳужжат ёзувгача қулфланади). Ҳисоб ўчирилаётган/ўчирилган бўлса (account_deletion_content
+    // `delete_view_stats`: аввал кунлик ҳужжатлар, кейин жами) — хотирадаги эски қаторлардан жами ҚАЙТА ЯРАТИЛМАЙДИ
+    // ва янгиланмайди. Ҳужжат ID — `{ownerPhone}_{yyyymmdd}` (shop_stats.js:16; getMyDigest ҳам шундай ўқийди).
+    const srcRefs = part.map((o) => {
+      const lastDay = byOwner.get(o).reduce((m, d) => (d.day > m ? d.day : m), '');
+      return db.collection(VIEW_STATS).doc(`${o}_${lastDay}`);
     });
-    if (n) await batch.commit();
-    written += n;
+    const r = await db.runTransaction(async (t) => {
+      const snaps = await t.getAll(...refs);
+      const srcs = await t.getAll(...srcRefs, { fieldMask: ['day'] });
+      const out = { n: 0, gone: 0 };
+      part.forEach((o, j) => {
+        if (!srcs[j].exists) { out.gone += 1; return; }
+        const next = nextViewTotal(snaps[j].exists ? snaps[j].data() : null, byOwner.get(o), to);
+        if (!next) return;
+        t.set(refs[j], { ownerPhone: o, ...next, updatedAt: FV.serverTimestamp() });
+        out.n += 1;
+      });
+      return out;
+    });
+    written += r.n;
+    gone += r.gone;
   }
-  return { through: to, from, rows: rows.length, owners: owners.length, written, capped };
+  // `gone` — фақат > 0 бўлса (жавоб шакли аввалгидек).
+  return { through: to, from, rows: rows.length, owners: owners.length, written, ...(gone ? { gone } : {}), capped };
 }
 
 // ══════════════════════ ТУМАН ДАЙЖЕСТИ — ИШ ══════════════════════
@@ -675,10 +693,12 @@ async function runDistrictDigest(db, admin, opts = {}) {
     try {
       views = await accumulateViewTotals(db, admin, { nowMs, throughDay: lease.viewsThroughDay });
       if (views.capped) log({ action: 'dailyDigest', result: 'capped', errorCode: 'VIEW_TOTALS_CAPPED', through: views.through, rows: views.rows });
+      if (views.gone) log({ action: 'dailyDigest', result: 'skipped', errorCode: 'VIEW_TOTALS_SOURCE_GONE', owners: views.gone });
     } catch (e) {
       log({ action: 'dailyDigest', result: 'error', errorCode: 'VIEW_TOTALS_FAILED', message: String((e && e.message) || e).slice(0, 300) });
     }
-    const viewStats = views ? { through: views.through, rows: views.rows, owners: views.owners, written: views.written, capped: views.capped } : null;
+    const viewStats = views ? { through: views.through, rows: views.rows, owners: views.owners, written: views.written,
+      ...(views.gone ? { gone: views.gone } : {}), capped: views.capped } : null;
     // Ҳолат — ёзишлардан КЕЙИН (узилса кейинги иш эски курсордан қайта санайди — ёзилмагани ёзилади).
     await release({ cursorHour: lastHour, hours: hoursNow, hashes: plan.hashes, nationalHash: nationalHash || FV.delete(),
       lastPeriodKey: periodKey, lastPeriodMinutes: cfg.periodMinutes, lastRunAt: asOf,

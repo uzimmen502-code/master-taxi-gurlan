@@ -445,7 +445,7 @@ function rankOffers(offers) {
 
 /** Мижозга қайтариладиган шакл (ички майдонлар/координаталар йўқ; ZONE номи кўрсатилмайди — 45). */
 function publicOffer(o) {
-  return {
+  const out = {
     id: o.id,
     source: o.source,
     kind: o.kind,
@@ -478,12 +478,12 @@ function publicOffer(o) {
     listedAt: o.listedAt,
     sponsored: !!o.sponsored,
     matchedAll: !!o.matchedAll,
-    // Супермаркет майдонлари (эга 2026-12-18; бошқа манбаларда null/false — эски илова эътиборсиз қолдиради).
-    smGroupId: o.smGroupId || null,
-    qtyMilli: o.qtyMilli || null,
-    unitPrice: o.unitPrice || null,
-    weighed: !!o.weighed,
   };
+  // Супермаркет майдонлари (эга 2026-12-18) — ФАҚАТ SM таклифида: чакана/улгуржи шакли ўзгармайди (ava_ai_tools тести).
+  if (o.kind === SUPERMARKET) {
+    Object.assign(out, { smGroupId: o.smGroupId || null, qtyMilli: o.qtyMilli || null, unitPrice: o.unitPrice || null, weighed: !!o.weighed });
+  }
+  return out;
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -597,15 +597,14 @@ function createPriceSearch({ db, now = () => new Date() }) {
 
   /**
    * SM таклифлари (соф supermarketOfferFrom). Арзон фильтрлардан кейингина деҳқон шартномаси ва (бирлиги йўқ
-   * таклиф бўлса) таксономия ўқилади. → { offers, candidates, reads }
+   * таклиф бўлса) таксономия ўқилади. → { offers, reads }
    */
   async function supermarketOffers(docs, smCtx, words) {
-    const pre = { feeConfig: smCtx.feeConfig, farmer: null, contracted: new Set(), buyerRegionId: smCtx.buyerRegionId };
     const rows = [];
     for (const s of docs) {
       const d = s.data() || {};
       // Арзон фильтр (ўқишсиз): сотувда, нарх, вилоят. Деҳқон шартлари пастда — шартнома ўқилгач.
-      if (!smIndex.orderableOffer(d) || !isPosInt(sm.buyerPriceOf(d)) || !smOffers().regionAllows(d, pre.buyerRegionId)) continue;
+      if (!smIndex.orderableOffer(d) || !isPosInt(sm.buyerPriceOf(d)) || !smOffers().regionAllows(d, smCtx.buyerRegionId)) continue;
       rows.push({ id: s.id, ref: s.ref, d });
     }
     const fc = await farmerContracts(rows, smCtx);
@@ -616,7 +615,9 @@ function createPriceSearch({ db, now = () => new Date() }) {
       groupUnits = smIndex.groupUnitsOf(tax.exists ? tax.data() : null);
       reads += 1;
     }
-    const ctx = { ...pre, farmer: smCtx.farmer, contracted: fc.contracted, farmRegions: fc.farmRegions, groupUnits };
+    const ctx = {
+      feeConfig: smCtx.feeConfig, buyerRegionId: smCtx.buyerRegionId, farmer: smCtx.farmer, contracted: fc.contracted, farmRegions: fc.farmRegions, groupUnits,
+    };
     const offers = [];
     for (const r of rows) {
       const o = supermarketOfferFrom(r.id, r.d, ctx);

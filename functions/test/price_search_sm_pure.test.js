@@ -144,7 +144,7 @@ check('махфийлик: телефон йўқ (ownerPhone null), ҳамкор
   assert.ok(!json.includes('Ҳамкор МЧЖ'), 'ҳамкор номи чиқмайди');
 });
 
-check('publicOffer шакли: SM майдонлари; чакана/улгуржида null/false (эски илова учун қўшимча майдонлар)', () => {
+check('publicOffer шакли: SM майдонлари фақат SM таклифида; чакана шакли ўзгармаган', () => {
   const o = ps.supermarketOfferFrom('ps_x_1', offer({ unit: 'pack', packQty: 1, packUnit: 'kg', packLabel: '1 кг' }), ctxOf());
   const pub = ps.publicOffer({ ...o, total: o.goodsTotal + o.delivery.fee, sellerRegionId: 'xorazm', matchedAll: true });
   assert.deepStrictEqual(Object.keys(pub).sort(), [
@@ -159,10 +159,7 @@ check('publicOffer шакли: SM майдонлари; чакана/улгур�
   assert.deepStrictEqual(pub.delivery, { fee: 1100, method: 'supermarket', fromPrice: false, estimate: true, reason: null, tariffVersion: 4 });
   const r = ps.retailOfferFrom('t1', { status: 'active', title: 'Олма', price: 9000, ownerPhone: '998900000001' }, Date.now());
   const rp = ps.publicOffer({ ...r, delivery: { fee: null, method: null, reason: 'x', tariffVersion: null }, total: null });
-  assert.strictEqual(rp.smGroupId, null);
-  assert.strictEqual(rp.qtyMilli, null);
-  assert.strictEqual(rp.unitPrice, null);
-  assert.strictEqual(rp.weighed, false);
+  for (const k of ['smGroupId', 'qtyMilli', 'unitPrice', 'weighed']) assert.ok(!(k in rp), `${k} чакана таклифида йўқ`);
 });
 
 check('тартиб: 3 манба аралаш — жами бўйича ўсиш, етказиш нархисизлар охирида (товар суммаси бўйича)', () => {

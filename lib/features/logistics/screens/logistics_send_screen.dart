@@ -7,6 +7,10 @@
 // Нарх ФАҚАТ сервердан (44-банд): илова ҳеч нарса ҳисобламайди, фақат
 // кўрсатади. `clientRequestId` экран очилганда БИР МАРТА яратилади —
 // «Буюртма бериш» икки марта босилса ҳам битта буюртма (Т-12).
+//
+// Жўнатиш шартлари (эга 2026-12-17): «Жўнатиш шартларини ўқидим ва розиман» белгиси МАЖБУРИЙ —
+// белгисиз буюртма юборилмайди; белги қўйилган вақт `termsAcceptedAt` ва
+// [kLogisticsTermsVersion] `termsVersion` сифатида юборилади.
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -19,6 +23,7 @@ import '../../../repositories/service_config_repository.dart';
 import '../data/logistics_repository.dart';
 import '../domain/logistics_models.dart';
 import '../ui/logistics_text.dart';
+import '../widgets/logistics_terms_sheet.dart';
 import '../widgets/recipient_location_field.dart';
 import 'logistics_order_screen.dart';
 
@@ -74,6 +79,9 @@ class _LogisticsSendScreenState extends State<LogisticsSendScreen> {
 
   /// Жўнатувчи (олиш) нуқтаси — ихтиёрий (эга 2026-11-29); нархга таъсир қилмайди.
   RecipientPin? _senderPin;
+
+  /// Шартларга розилик белгиси қўйилган вақт; `null` — белги йўқ (буюртма юборилмайди).
+  DateTime? _termsAcceptedAt;
 
   LogisticsQuote? _quote;
   bool _busy = false;
@@ -175,10 +183,12 @@ class _LogisticsSendScreenState extends State<LogisticsSendScreen> {
       setState(() => _error = context.tr('logistics_err_recipient_phone'));
       return;
     }
+    final termsAcceptedAt = _termsAcceptedAt;
+    if (termsAcceptedAt == null) {
+      setState(() => _error = context.tr('logistics_terms_required'));
+      return;
+    }
     await _run(() async {
-      // TODO(logistics-terms): шартлар матни ЙЎҚ (UNKNOWN / NEEDS CONFIRMATION, эга + ҳуқуқшунос;
-      // relay ҳужжати L14). Матн тасдиқлангач — мажбурий белги ва `termsAcceptedAt` юборилади
-      // (сервер майдонни қабул қилади: `createLogisticsOrder.termsAcceptedAt`). Матн ўйлаб топилмайди.
       final r = await _repo.createOrder(
         clientRequestId: _requestId,
         origin: _origin,
@@ -189,6 +199,9 @@ class _LogisticsSendScreenState extends State<LogisticsSendScreen> {
         note: _note.text.trim(),
         recipientLocation: _recipientPin,
         senderLocation: _senderPin,
+        // Сервер `termsAcceptedAt` ни ORDER'га ёзади; `termsVersion` ни ҳозирча рад этмайди, сақламайди.
+        termsAcceptedAt: termsAcceptedAt,
+        termsVersion: kLogisticsTermsVersion,
       );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -372,7 +385,21 @@ class _LogisticsSendScreenState extends State<LogisticsSendScreen> {
               maxLines: 2,
               onChanged: (_) {},
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 14),
+            // Нархга таъсир ҚИЛМАЙДИ — `_changed()` чақирилмайди (нарх эскирмайди).
+            _TermsConsent(
+              accepted: _termsAcceptedAt != null,
+              enabled: !_busy,
+              onChanged: (v) {
+                final requiredText = context.tr('logistics_terms_required');
+                setState(() {
+                  _termsAcceptedAt = v ? DateTime.now() : null;
+                  if (v && _error == requiredText) _error = null;
+                });
+              },
+              onOpenTerms: () => showLogisticsTermsSheet(context),
+            ),
+            const SizedBox(height: 14),
 
             if (_error != null) ...[
               Container(
@@ -480,6 +507,71 @@ class _LogisticsSendScreenState extends State<LogisticsSendScreen> {
         ),
       ),
       onChanged: onChanged,
+    );
+  }
+}
+
+/// «Жўнатиш шартларини ўқидим ва розиман» белгиси + шартлар матнини очувчи ҳавола.
+class _TermsConsent extends StatelessWidget {
+  const _TermsConsent({
+    required this.accepted,
+    required this.enabled,
+    required this.onChanged,
+    required this.onOpenTerms,
+  });
+
+  final bool accepted;
+  final bool enabled;
+  final ValueChanged<bool> onChanged;
+  final VoidCallback onOpenTerms;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.ava;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Checkbox(
+          key: const ValueKey('logistics-terms-check'),
+          value: accepted,
+          activeColor: c.brand,
+          onChanged: enabled ? (v) => onChanged(v == true) : null,
+        ),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              InkWell(
+                onTap: enabled ? () => onChanged(!accepted) : null,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Text(
+                    context.tr('logistics_terms_accept'),
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.ink),
+                  ),
+                ),
+              ),
+              InkWell(
+                key: const ValueKey('logistics-terms-link'),
+                onTap: onOpenTerms,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Text(
+                    context.tr(kLogisticsTermsTitleKey),
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: c.brand,
+                      decoration: TextDecoration.underline,
+                      decorationColor: c.brand,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

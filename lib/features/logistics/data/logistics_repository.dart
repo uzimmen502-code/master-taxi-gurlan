@@ -93,6 +93,7 @@ class LogisticsRepository {
     required String recipientPhone,
     String note = '',
     DateTime? termsAcceptedAt,
+    String? termsVersion,
     RecipientPin? recipientLocation,
     RecipientPin? senderLocation,
   }) async {
@@ -112,6 +113,8 @@ class LogisticsRepository {
       if (senderLocation != null) 'senderLocation': senderLocation.toInput(),
       if (note.isNotEmpty) 'note': note,
       if (termsAcceptedAt != null) 'termsAcceptedAt': termsAcceptedAt.toUtc().toIso8601String(),
+      // Сервер (2026-12-17) бу майдонни рад этмайди, лекин ҲОЗИРЧА сақламайди — фақат `termsAcceptedAt`.
+      if (termsVersion != null && termsVersion.isNotEmpty) 'termsVersion': termsVersion,
     });
     return CreateOrderResult.fromMap(data);
   }

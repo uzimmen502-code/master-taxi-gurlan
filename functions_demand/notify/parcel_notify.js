@@ -21,10 +21,11 @@
  * (`wholesale_notify.js` изоҳи билан бир хил) — посилка қадами матнлари ФАҚАТ шу файлда.
  * uz_Latn — янги алифбо (ç ş ö ğ), уч тил бирга ўзгаради. Матнлар PROPOSED (эга таҳрирлайди).
  *
- * Курьер маълумоти манбаи: `users/{телефон}` — `name || fullName || displayName` (репо намунаси,
- * `userDisplayNameOf`) ва профил машинаси `carModel`, `carColor`, `carPlate` (илова `saveCarInfo`,
- * сервер `claimCarProfileBonus` ўқийдиган майдонлар). Бу майдонларни фойдаланувчи ЎЗИ ёзади (админ
- * тасдиқламаган) — шунинг учун ҳар бири тозаланади: телефонга ўхшаш 7+ рақамли кетма-кетлик
+ * Курьер маълумоти манбаи: исм — `users/{телефон}` `name || fullName || displayName` (репо намунаси,
+ * `userDisplayNameOf`); машина — эга 2026-12-17: курьер профили `courier_documents/{uid12}`
+ * (`vehicleType`, `carModel`, `carPlate`), у бўш бўлсагина `users` профил машинаси (`carModel`,
+ * `carColor`, `carPlate` — илова `saveCarInfo`), `vehicleOf`. Бу майдонларни фойдаланувчи ЎЗИ ёзади
+ * (админ тасдиқламаган) — шунинг учун ҳар бири тозаланади: телефонга ўхшаш 7+ рақамли кетма-кетлик
  * олиб ташланади ва узунлик чекланади.
  */
 
@@ -101,24 +102,60 @@ function noPhone(v, max) {
     .slice(0, max);
 }
 
+/** Курьер профили (эга 2026-12-17): `courier_documents/{uid12}` — машина/ҳужжат, калит фақат 12 хонали. */
+const COURIER_DOCS = 'courier_documents';
+
 /**
- * Курьернинг ОЧИҚ маълумоти (исм, машина, рақам) — `users/{12|9 хонали}`. Телефон ҚАЙТАРИЛМАЙДИ.
- * Ҳужжат йўқ — бўш майдонлар (тахмин қилинмайди).
+ * Машина маълумоти — эга қарори 2026-12-17 (CONFIRMED): манба КУРЬЕР ПРОФИЛИ `courier_documents/{uid12}`
+ * (`vehicleType`, `carModel`, `carPlate` — илова `CourierScopesRepository.saveVehicle` ёзади, «Иш ҳудуди»
+ * экрани). Ундаги машина майдонларининг ҲАММАСИ бўш (ёки ҳужжат йўқ) бўлсагина — `users/{телефон}`
+ * профил машинаси (`carModel`, `carColor`, `carPlate`). Икки манба АРАЛАШТИРИЛМАЙДИ: профилда ранг
+ * майдони йўқ, бошқа манбадаги ранг бошқа машинага тегишли бўлиши мумкин — `carColor` бўш.
+ * Админ тасдиқлаган қиймат: rules фақат `verified`, `verifiedAt`, `verifiedBy`, `rejectReason`ни мижоздан
+ * ёпади, тасдиқланган машина ҚИЙМАТИ майдони ва уни ёзувчи код репода йўқ (UNKNOWN) — қиймат курьер
+ * ёзгани, шунинг учун ҳаммаси `noPhone` билан тозаланади.
+ */
+function vehicleOf(docs, user) {
+  const d = docs || {};
+  const fromDocs = {
+    vehicleType: noPhone(d.vehicleType, 20),
+    carModel: noPhone(d.carModel, 40),
+    carColor: '',
+    carPlate: noPhone(d.carPlate, 20),
+  };
+  if (fromDocs.vehicleType || fromDocs.carModel || fromDocs.carPlate) return fromDocs;
+  const u = user || {};
+  return {
+    vehicleType: '',
+    carModel: noPhone(u.carModel, 40),
+    carColor: noPhone(u.carColor, 30),
+    carPlate: noPhone(u.carPlate, 20),
+  };
+}
+
+/**
+ * Курьернинг ОЧИҚ маълумоти: исм — `users/{12|9 хонали}`; машина — `vehicleOf` (профил → users).
+ * Телефон ҚАЙТАРИЛМАЙДИ (керак бўлса чақирувчи рухсатни текшириб ўзи қўшади). Ҳужжат йўқ — бўш
+ * майдонлар (тахмин қилинмайди). Ўқиш: `courier_documents` 1 + `users` 1–2.
  */
 async function courierPublicOf(db, providerId) {
-  for (const id of candidateIdsFor(toCanonicalId(providerId || ''))) {
-    const s = await db.collection('users').doc(id).get();
-    if (s.exists) {
-      const u = s.data() || {};
-      return {
-        name: noPhone(u.name || u.fullName || u.displayName, 60),
-        carModel: noPhone(u.carModel, 40),
-        carColor: noPhone(u.carColor, 30),
-        carPlate: noPhone(u.carPlate, 20),
-      };
+  const uid = toCanonicalId(providerId || '');
+  const empty = {
+    name: '', vehicleType: '', carModel: '', carColor: '', carPlate: '',
+  };
+  if (!uid) return empty;
+  const userOf = async () => {
+    for (const id of candidateIdsFor(uid)) {
+      const s = await db.collection('users').doc(id).get();
+      if (s.exists) return s.data() || {};
     }
-  }
-  return { name: '', carModel: '', carColor: '', carPlate: '' };
+    return null;
+  };
+  const [user, docsSnap] = await Promise.all([userOf(), db.collection(COURIER_DOCS).doc(uid).get()]);
+  const docs = docsSnap.exists ? (docsSnap.data() || {}) : null;
+  if (!user && !docs) return empty;
+  const u = user || {};
+  return { name: noPhone(u.name || u.fullName || u.displayName, 60), ...vehicleOf(docs, user) };
 }
 
 const langKey = (lang) => (LANGS.includes(lang) ? lang : DEFAULT_LANG);
@@ -230,6 +267,6 @@ async function notifyParcelStep(db, p) {
 }
 
 module.exports = {
-  MESSAGES, FRAGMENTS, EVENTS, NEWS_PREFIX, noPhone, courierPublicOf, courierText, whoText, render, newsIdFor,
-  notifyParcelStep,
+  MESSAGES, FRAGMENTS, EVENTS, NEWS_PREFIX, COURIER_DOCS, noPhone, vehicleOf, courierPublicOf, courierText, whoText,
+  render, newsIdFor, notifyParcelStep,
 };

@@ -496,6 +496,67 @@ ok('админ қайта очиш: хабар ёзиш йиқилди → қа�
 });
 
 // ═══════════════════════════════════════════════════════════════════════
+// 2c) МАШИНА МАНБАИ — курьер профили `courier_documents/{uid12}` (эга 2026-12-17)
+// ═══════════════════════════════════════════════════════════════════════
+const K1_DOCS = {
+  vehicleType: 'car', carModel: 'Nexia 3', carPlate: '40 A 555 AA', driverLicenseNo: 'AB 7654321', updatedAt: NOW,
+};
+
+ok('машина: курьер профили (courier_documents) users машинасидан УСТУН — хабар ва кузатувда; ранг аралаштирилмайди; гувоҳнома рақами чиқмайди', async () => {
+  const db = fresh({
+    [`users/${RCPT}`]: { name: 'Olim' },
+    [`users/${K1}`]: COURIER_USER,
+    [`courier_documents/${K1}`]: K1_DOCS,
+  });
+  const { sid, legId } = await oneLeg(db);
+  await accept(db, legId, K1);
+  const n = steps(db)[`parcelStep_${sid}_${legId}_assigned_r0_${OWNER}`];
+  assert.ok(n.body.includes('учун курьер топилди: Алишер, Nexia 3, 40 A 555 AA'), n.body);
+  assert.ok(!/Cobalt|оқ|01 A 123 BC/.test(JSON.stringify(n.i18n)), 'users mashinasi aralashmaydi');
+  const t = await api.makeGetShipmentTracking(deps(db))({ shipmentId: sid }, ctx(OWNER));
+  const c = t.legs[0].courier;
+  assert.deepStrictEqual([c.name, c.vehicleType, c.carModel, c.carColor, c.carPlate], ['Алишер', 'car', 'Nexia 3', '', '40 A 555 AA']);
+  for (const json of [JSON.stringify(t), JSON.stringify(steps(db))]) {
+    assert.ok(!json.includes('7654321') && !json.includes('driverLicenseNo'), 'guvohnoma chiqmaydi');
+  }
+});
+
+ok('машина: профилда машина майдонлари йўқ (фақат гувоҳнома) ёки ҳужжат йўқ — users машинаси; профилда фақат vehicleType — users\'га ўтилмайди', async () => {
+  const db = makeDb({
+    [`users/${K1}`]: COURIER_USER,
+    [`courier_documents/${K1}`]: { driverLicenseNo: 'AB 7654321', carModel: '  ', updatedAt: NOW },
+    [`users/${F1}`]: { name: 'Farrux', carModel: 'Isuzu', carPlate: '90 B 777 CA' },
+    [`users/${K3}`]: { name: 'Bekzod', carModel: 'Damas', carColor: 'oq', carPlate: '90 C 321 AB' },
+    [`courier_documents/${K3}`]: { vehicleType: 'bike' },
+  });
+  assert.deepStrictEqual(await parcelNotify.courierPublicOf(db, K1), {
+    name: 'Алишер', vehicleType: '', carModel: 'Cobalt', carColor: 'оқ', carPlate: '01 A 123 BC',
+  }, 'faqat guvohnoma — users fallback');
+  assert.deepStrictEqual(await parcelNotify.courierPublicOf(db, F1), {
+    name: 'Farrux', vehicleType: '', carModel: 'Isuzu', carColor: '', carPlate: '90 B 777 CA',
+  }, 'hujjat yo\'q — users fallback');
+  assert.deepStrictEqual(await parcelNotify.courierPublicOf(db, K3), {
+    name: 'Bekzod', vehicleType: 'bike', carModel: '', carColor: '', carPlate: '',
+  }, 'profil bo\'sh emas — users mashinasi olinmaydi');
+});
+
+ok('машина (чегара): 9 хонали ID → 12 хонали профил калити; users йўқ, профил бор — исмсиз машина; профилдаги телефон тозаланади; ҳеч нарса йўқ — бўш', async () => {
+  const db = makeDb({
+    [`courier_documents/${K1}`]: { vehicleType: 'car', carModel: 'Gentra +998 90 123 45 67', carPlate: '40A555AA 901234567' },
+  });
+  assert.deepStrictEqual(await parcelNotify.courierPublicOf(db, K1.slice(3)), {
+    name: '', vehicleType: 'car', carModel: 'Gentra', carColor: '', carPlate: '40A555AA',
+  });
+  const empty = {
+    name: '', vehicleType: '', carModel: '', carColor: '', carPlate: '',
+  };
+  assert.deepStrictEqual(await parcelNotify.courierPublicOf(db, F1), empty);
+  assert.deepStrictEqual(await parcelNotify.courierPublicOf(db, ''), empty);
+  assert.deepStrictEqual(await parcelNotify.courierPublicOf(db, 'abc'), empty);
+  assert.strictEqual(parcelNotify.courierText('uz_Cyrl', await parcelNotify.courierPublicOf(db, K1)), 'Gentra, 40A555AA');
+});
+
+// ═══════════════════════════════════════════════════════════════════════
 // 3) «ҚЎНҒИРОҚ» (getParcelCourierPhone) ВА КУЗАТУВ ЗАНЖИРИ
 // ═══════════════════════════════════════════════════════════════════════
 const callPhone = (db, data, who) => api.makeGetParcelCourierPhone(deps(db))(data, ctx(who));
@@ -556,7 +617,9 @@ ok('кузатув: getShipmentTracking (жўнатувчи/қабул қилу�
   await accept(db, legIds[1], F1);
   t = await track(OWNER);
   assert.deepStrictEqual(t.legs.map((l) => [l.legIndex, l.step, l.canCall]), [[0, 'searching', false], [1, 'assigned', true], [2, 'searching', false]]);
-  assert.deepStrictEqual(t.legs[1].courier, { name: 'Farrux', carModel: 'Isuzu', carColor: '', carPlate: '90 B 777 CA' });
+  assert.deepStrictEqual(t.legs[1].courier, {
+    name: 'Farrux', vehicleType: '', carModel: 'Isuzu', carColor: '', carPlate: '90 B 777 CA',
+  });
   assert.strictEqual(t.legs[1].assignedAt, NOW.toISOString());
   assert.strictEqual(t.legs[0].courier, null);
   await accept(db, legIds[2], F1);

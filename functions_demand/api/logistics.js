@@ -3614,7 +3614,7 @@ const CALLABLE_LEG_STATUSES = new Set([sm.STATUS.ACCEPTED, sm.STATUS.IN_PROGRESS
 /**
  * Жўнатманинг занжири марказ тартибида — жўнатувчи ва қабул қилувчи кузатуви учун ЯГОНА манба
  * (`getShipmentTracking`, `listIncomingParcels({shipmentId})`). Ҳар LEG:
- *   `{ legId, legIndex, isLast, status, step, courier: {name, carModel, carColor, carPlate} | null,
+ *   `{ legId, legIndex, isLast, status, step, courier: {name, vehicleType, carModel, carColor, carPlate} | null,
  *      canCall, assignedAt, pickedUpAt, completedAt }`
  * `completedAt` — оралиқ LEG'да кейинги курьерга топширилган, охиргисида етказилган вақт (ISO).
  * ТЕЛЕФОН ЙЎҚ (40-банд): курьер ID'си ҳам қайтарилмайди, рақам фақат «Қўнғироқ» callable'и орқали.

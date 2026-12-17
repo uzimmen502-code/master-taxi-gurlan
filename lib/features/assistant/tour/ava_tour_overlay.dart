@@ -284,7 +284,7 @@ class AvaTourView extends StatefulWidget {
   State<AvaTourView> createState() => _AvaTourViewState();
 }
 
-class _AvaTourViewState extends State<AvaTourView> {
+class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin {
   AvaTourConfig get _cfg => widget.config;
   List<AvaTourStepSpec> get _steps => _cfg.steps;
 
@@ -295,20 +295,36 @@ class _AvaTourViewState extends State<AvaTourView> {
   /// Ёритилган элемент (глобал); `null` — йўқ (саломлашиш, савол, якун ёки элемент ҳали ўлчанмаган).
   Rect? _target;
 
-  /// Қадамга ўтиш (сурилиш, ўлчаш) — шу пайтда тугмалар ўчиқ.
-  bool _moving = false;
+  /// Ўтиш кетмоқда (карточка йиғилиши → сурилиш/ўлчаш → робот сузиши → карточка очилиши) — карточка босилмайди.
+  bool _moving = true;
   int _gen = 0;
   String? _adPrice;
   bool _ended = false;
 
-  /// Охирги чизилган ёритиш ва робот жойи — кейинги қадамга ўтилаётганда шу ерда кутади.
+  /// Охирги чизилган ёритиш ва унинг тури — кейинги қадам элементи ўлчангунча шу ерда кутади.
   Rect? _lastHole;
-  Rect? _lastRobot;
+  bool _cutOut = true;
 
-  /// Биринчи кадр: робот пуфакча турган жойидан бошлаб марказга «сузиб» келади (прототип: саломлашиш).
-  bool _entering = true;
+  /// Карточканинг очиқлиги: 0 — робот остига йиғилган (кўринмайди), 1 — тўлиқ очиқ ([avaTourCardReveal]).
+  /// Очилиши [kAvaTourCardOpen], йиғилиши [kAvaTourCardClose]; «ҳаракатни камайтириш»да — дарҳол.
+  late final AnimationController _reveal =
+      AnimationController(vsync: this, duration: kAvaTourCardOpen, reverseDuration: kAvaTourCardClose);
 
-  /// Карточканинг ўлчанган баландлиги — карточка элемент тепасида бўлса (пастки чети маълум) робот жойи шундан.
+  /// Робот сузиши [_from] → [_to] ([kAvaTourMove], [kAvaTourCurve]).
+  late final AnimationController _float = AnimationController(vsync: this, duration: kAvaTourMove, value: 1);
+  Rect? _from;
+  Rect? _to;
+
+  /// Робот лангарга етиб келди — энди жорий жойлашув лангарида туради (кеч қайта ўлчанса ҳам ортидан юради).
+  bool _settled = false;
+
+  /// Охирги чизилган робот жойи — кейинги сузиш шу ердан бошланади.
+  Rect? _shownRobot;
+
+  /// Расмлар кеч юкланиб жой силжиса — бир марта қайта ўлчаш (ёпилганда бекор қилинади).
+  Timer? _remeasure;
+
+  /// Карточканинг ўлчанган баландлиги — карточка элемент тепасида бўлса (пастки чети маълум) робот лангари шундан.
   /// Қадам алмашганда тозаланади.
   double? _cardHeight;
 
@@ -320,8 +336,9 @@ class _AvaTourViewState extends State<AvaTourView> {
   @override
   void initState() {
     super.initState();
+    // Биринчи кадрда робот пуфакча турган жойида — кейин саломлашиш жойига сузиб келади, карточка остидан очилади.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) setState(() => _entering = false);
+      if (mounted) unawaited(_arrive(++_gen));
     });
     final load = _cfg.adPrice;
     if (load != null) {
@@ -329,6 +346,15 @@ class _AvaTourViewState extends State<AvaTourView> {
         if (mounted && v != null) setState(() => _adPrice = v);
       }, onError: (Object e) => debugPrint('[AvaTour] AD_PRICE_FAILED: $e')));
     }
+  }
+
+  @override
+  void dispose() {
+    _gen++;
+    _remeasure?.cancel();
+    _reveal.dispose();
+    _float.dispose();
+    super.dispose();
   }
 
   void _end(AvaTourEnd end, {AvaTourStepId? step}) {
@@ -343,17 +369,113 @@ class _AvaTourViewState extends State<AvaTourView> {
     unawaited(_goStep(0));
   }
 
+  bool get _reduce => MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+
+  bool _live(int gen) => mounted && gen == _gen;
+
+  /// Анимация охиригача кутилади; виджет ёпилса (тикер бекор) — `false`.
+  Future<bool> _run(TickerFuture f) async {
+    try {
+      await f.orCancel;
+      return true;
+    } on TickerCanceled {
+      return false;
+    }
+  }
+
+  /// Карточка робот остига йиғилади.
+  Future<void> _closeCard() async {
+    if (_reduce) {
+      _reveal.value = 0;
+      return;
+    }
+    await _run(_reveal.reverse());
+  }
+
+  /// Карточка робот остидан очилади.
+  Future<void> _openCard() async {
+    if (_reduce) {
+      _reveal.value = 1;
+      return;
+    }
+    await _run(_reveal.forward());
+  }
+
+  /// Робот ҳозир турган жойида қотади (кейинги қадам ўлчангунча жойлашув ўзгарса ҳам қимирламайди).
+  void _pin() {
+    final r = _shownRobot;
+    if (r == null) return;
+    _from = r;
+    _to = r;
+    _settled = false;
+    _float.value = 1;
+  }
+
+  /// Робот [to] га сузиб боради (ҳаракатни камайтириш ёқиқ — дарҳол).
+  Future<void> _floatTo(Rect to) async {
+    final from = _shownRobot ?? to;
+    setState(() {
+      _from = from;
+      _to = to;
+      _settled = false;
+    });
+    if (_reduce || from == to) {
+      _float.value = 1;
+      return;
+    }
+    await _run(_float.forward(from: 0));
+  }
+
+  /// Жорий ҳолат лангари ([avaTourLayout] `robot`); карточка элемент тепасида бўлса — у ўлчангунча бир неча кадр
+  /// кутади. `null` — робот йўқ, ўлчанмади ёки ўтиш эскирди.
+  Future<Rect?> _anchor(int gen) async {
+    if (!_cfg.robot) return null;
+    for (var k = 0; k < 6; k++) {
+      if (!mounted || gen != _gen) return null;
+      final r = _geometry(MediaQuery.of(context)).layout.robot;
+      if (r != null) return r;
+      await WidgetsBinding.instance.endOfFrame;
+    }
+    debugPrint('[AvaTour] ANCHOR_UNMEASURED');
+    return null;
+  }
+
+  /// Ўтиш охири: робот лангарга сузиб боради → карточка унинг остидан очилади → тугмалар ёқилади.
+  /// `false` — ўтиш эскирди ёки тур ёпилди.
+  Future<bool> _arrive(int gen) async {
+    final to = await _anchor(gen);
+    if (!_live(gen)) return false;
+    if (to != null) await _floatTo(to);
+    if (!_live(gen)) return false;
+    setState(() => _settled = true);
+    await _openCard();
+    if (!_live(gen)) return false;
+    setState(() => _moving = false);
+    return true;
+  }
+
+  /// Янги ҳолатга ўтиш боши: карточка робот остига йиғилади, робот шу жойида қотади. `false` — эскирди.
+  Future<bool> _leave(int gen) async {
+    _remeasure?.cancel();
+    setState(() => _moving = true);
+    await _closeCard();
+    if (!_live(gen)) return false;
+    setState(_pin);
+    return true;
+  }
+
   Future<void> _goStep(int i) async {
     if (i >= _steps.length) {
-      _finish();
+      await _finish();
       return;
     }
     final gen = ++_gen;
     final s = _steps[i];
+    if (!await _leave(gen)) return;
     setState(() {
       _phase = _Phase.step;
       _i = i;
-      _moving = true;
+      _target = null;
       _cardHeight = null;
     });
     _cfg.onStep?.call(s.id);
@@ -365,7 +487,7 @@ class _AvaTourViewState extends State<AvaTourView> {
       }
     }
     await WidgetsBinding.instance.endOfFrame;
-    if (!mounted || gen != _gen) return;
+    if (!_live(gen)) return;
     final rect = _measure(s.id);
     if (rect == null) {
       // Элемент топилмади (масалан, кечикиб яширилди) — кейинги қадам.
@@ -373,15 +495,14 @@ class _AvaTourViewState extends State<AvaTourView> {
       unawaited(_goStep(i + 1));
       return;
     }
-    setState(() {
-      _target = rect;
-      _moving = false;
+    // Ёритиш янги элементга ўтади (робот сузиши билан бир вақтда); карточка йиғиқ ҳолда жойлашиб ўлчанади.
+    setState(() => _target = rect);
+    if (!await _arrive(gen)) return;
+    _remeasure = Timer(const Duration(milliseconds: 350), () {
+      if (!_live(gen)) return;
+      final again = _measure(s.id);
+      if (again != null && again != _target) setState(() => _target = again);
     });
-    // Расмлар кеч юкланиб жой силжиса — бир марта қайта ўлчанади.
-    await Future<void>.delayed(const Duration(milliseconds: 350));
-    if (!mounted || gen != _gen) return;
-    final again = _measure(s.id);
-    if (again != null && again != _target) setState(() => _target = again);
   }
 
   Rect? _measure(AvaTourStepId id) {
@@ -394,24 +515,55 @@ class _AvaTourViewState extends State<AvaTourView> {
     return _cfg.rectOf(id);
   }
 
-  void _finish() {
-    _gen++;
+  Future<void> _finish() async {
+    final gen = ++_gen;
     _cfg.onStep?.call(null);
+    if (!await _leave(gen)) return;
     setState(() {
       _phase = _Phase.finish;
       _target = null;
-      _moving = false;
       _cardHeight = null;
     });
+    await _arrive(gen);
   }
 
   void _next() {
     if (_moving) return;
     if (_i >= _steps.length - 1) {
-      _finish();
+      unawaited(_finish());
     } else {
       unawaited(_goStep(_i + 1));
     }
+  }
+
+  /// Жорий ҳолат учун ёритиш ва жойлашув (build ва ўтиш кетма-кетлиги бир хил ҳисоблайди).
+  ({Rect? hole, AvaTourLayout layout, bool robotStep}) _geometry(MediaQueryData mq) {
+    final step = _phase == _Phase.step ? _steps[_i] : null;
+    final robotStep = step?.id == AvaTourStepId.robot;
+    final t = _target;
+    final hole = step == null || t == null
+        ? null
+        : robotStep
+            ? t.inflate(kAvaTourHolePad)
+            : avaTourClipHole(t.inflate(kAvaTourHolePad), mq.size, mq.padding, robot: _cfg.robot);
+    final layout = avaTourLayout(
+      size: mq.size,
+      padding: mq.padding,
+      hole: robotStep ? null : hole,
+      robot: _cfg.robot,
+      robotAt: robotStep ? t : null,
+      cardHeight: _cardHeight,
+    );
+    return (hole: hole, layout: layout, robotStep: robotStep);
+  }
+
+  /// Робот жойи: биринчи кадр — пуфакча жойи [rest] (у ердан сузиб келади); сузиш пайтида [_from] → [_to];
+  /// етиб келгач — жорий лангар (карточка тепада ва ҳали ўлчанмаган бўлса — охирги жойи).
+  Rect? _robotRect(AvaTourLayout layout, Rect? rest) {
+    final to = _to;
+    if (to == null) return rest ?? layout.robot;
+    if (_settled) return layout.robot ?? to;
+    return Rect.lerp(_from ?? to, to, kAvaTourCurve.transform(_float.value));
   }
 
   @override
@@ -419,34 +571,26 @@ class _AvaTourViewState extends State<AvaTourView> {
     final mq = MediaQuery.of(context);
     final size = mq.size;
     final reduce = mq.disableAnimations;
+    final g = _geometry(mq);
+    final layout = g.layout;
     final step = _phase == _Phase.step ? _steps[_i] : null;
-    final isRobotStep = step?.id == AvaTourStepId.robot;
-    final rawHole = step == null || _target == null
-        ? null
-        : isRobotStep
-            ? _target!.inflate(kAvaTourHolePad)
-            : avaTourClipHole(_target!.inflate(kAvaTourHolePad), size, mq.padding, robot: _cfg.robot);
-    final layout = avaTourLayout(
-      size: size,
-      padding: mq.padding,
-      hole: isRobotStep ? null : rawHole,
-      robot: _cfg.robot,
-      robotAt: isRobotStep ? _target : null,
-      cardHeight: _cardHeight,
-    );
-    // Қадамга ўтилмоқда (сурилиш/ўлчаш): ёритиш ва робот аввалги жойида кутади, карточка яширин.
-    final waiting = _phase == _Phase.step && (_target == null || _moving);
-    final centre = Rect.fromCenter(center: size.center(Offset.zero), width: 0, height: 0);
-    final move = reduce ? Duration.zero : kAvaTourMove;
-    final hole = waiting ? _lastHole : rawHole;
-    // Карточка тепада ва ҳали ўлчанмаган (`layout.robot == null`) — робот аввалги жойида кутади.
-    final robotAt = waiting ? (_lastRobot ?? layout.robot) : (layout.robot ?? _lastRobot);
-    if (!waiting) {
-      _lastHole = rawHole;
-      if (layout.robot != null) _lastRobot = layout.robot;
+    // Қадам элементи ҳали ўлчанмаган (сурилиш/ўлчаш) — ёритиш аввалги жойида кутади, карточка йўқ.
+    final pending = step != null && _target == null;
+    if (!pending) {
+      _lastHole = g.hole;
+      // ⑦ (робот — элементнинг ўзи): тешик кесилмайди, фақат нур ҳалқаси; якунда ҳалқа шу кўринишда йиғилади.
+      if (g.hole != null) _cutOut = !g.robotStep;
     }
-    final rest = _entering ? _cfg.robotRect?.call(size, mq.padding) : null;
-    final robotRect = rest ?? robotAt ?? Rect.fromLTWH(size.width - 12 - kAvaBubbleSize, mq.padding.top + 140, 0, 0);
+    final hole = _lastHole;
+    final centre = Rect.fromCenter(center: size.center(Offset.zero), width: 0, height: 0);
+    final rest = _to == null && _cfg.robot ? _cfg.robotRect?.call(size, mq.padding) : null;
+    // Карточка очиладиган нуқта — робот лангари маркази (робот ўчиқ — карточканинг тепа ўртаси).
+    final cardTop = layout.cardTop ?? (layout.cardBottom == null ? 0.0 : layout.cardBottom! - (_cardHeight ?? 0));
+    final origin = avaTourCardOrigin(
+      robot: _cfg.robot ? (layout.robot ?? _to) : null,
+      cardTopLeft: Offset(kAvaTourCardSide, cardTop),
+      cardWidth: size.width - 2 * kAvaTourCardSide,
+    );
 
     return PopScope(
       canPop: false,
@@ -468,52 +612,75 @@ class _AvaTourViewState extends State<AvaTourView> {
                 duration: reduce ? Duration.zero : const Duration(milliseconds: 450),
                 curve: Curves.easeInOutCubic,
                 builder: (context, rect, _) => CustomPaint(
-                  painter: AvaTourScrimPainter(hole: rect),
+                  painter: AvaTourScrimPainter(hole: rect, cutOut: _cutOut),
                   size: Size.infinite,
                 ),
               ),
             ),
           ),
-          if (!waiting)
+          if (!pending)
             Positioned(
               left: kAvaTourCardSide,
               right: kAvaTourCardSide,
               top: layout.cardTop,
               bottom: layout.cardBottom == null ? null : size.height - layout.cardBottom!,
-              child: _SizeReporter(
-                onSize: _onCardSize,
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(maxHeight: layout.cardMaxHeight),
-                  child: AnimatedSwitcher(
-                    duration: reduce ? Duration.zero : const Duration(milliseconds: 200),
-                    child: KeyedSubtree(
-                      key: ValueKey('${_phase.name}_$_i'),
-                      child: _card(context, step),
+              child: IgnorePointer(
+                ignoring: _moving,
+                child: AnimatedBuilder(
+                  animation: _reveal,
+                  builder: (context, child) {
+                    final v = avaTourCardReveal(_reveal.value);
+                    return Opacity(
+                      key: AvaTourView.cardRevealKey,
+                      opacity: v.opacity,
+                      child: Transform.scale(
+                        scale: v.scale,
+                        alignment: Alignment.topLeft,
+                        origin: origin,
+                        child: child,
+                      ),
+                    );
+                  },
+                  child: _SizeReporter(
+                    onSize: _onCardSize,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxHeight: layout.cardMaxHeight),
+                      child: AnimatedSwitcher(
+                        // Матн фақат очиқ карточкада алмашса (салом → савол) силлиқ; йиғиқ ҳолда — дарҳол (ўлчам тоза).
+                        duration: reduce || _reveal.value < 1 ? Duration.zero : const Duration(milliseconds: 200),
+                        child: KeyedSubtree(
+                          key: ValueKey('${_phase.name}_$_i'),
+                          child: _card(context, step),
+                        ),
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
-          // Робот карточкадан кейин чизилади — қадамда карточка ичидаги ўрнида (сарлавҳа ёнида) кўринади.
+          // Робот карточкадан кейин чизилади — қадамда карточка ичидаги ўрнида (сарлавҳа ёнида) кўринади, ⑦ да хира
+          // қатлам устида ўз жойида.
           if (_cfg.robot)
-            AnimatedPositioned(
-              duration: move,
-              curve: kAvaTourCurve,
-              left: robotRect.left,
-              top: robotRect.top,
-              width: kAvaBubbleSize,
-              height: kAvaBubbleSize,
+            AnimatedBuilder(
+              animation: _float,
+              builder: (context, child) {
+                final r = _robotRect(layout, rest);
+                _shownRobot = r;
+                return Positioned(
+                  left: r?.left ?? 0,
+                  top: r?.top ?? 0,
+                  width: kAvaBubbleSize,
+                  height: kAvaBubbleSize,
+                  child: Opacity(opacity: r == null ? 0 : 1, child: child),
+                );
+              },
               child: IgnorePointer(
-                child: AnimatedOpacity(
-                  duration: const Duration(milliseconds: 200),
-                  opacity: robotAt == null ? 0 : 1,
-                  child: AvaRobot(
-                    key: AvaTourView.robotKey,
-                    size: kAvaBubbleSize,
-                    mood: _phase == _Phase.greet || _phase == _Phase.finish ? AvaRobotMood.happy : AvaRobotMood.idle,
-                    animate: !reduce,
-                    sway: !reduce,
-                  ),
+                child: AvaRobot(
+                  key: AvaTourView.robotKey,
+                  size: kAvaBubbleSize,
+                  mood: _phase == _Phase.greet || _phase == _Phase.finish ? AvaRobotMood.happy : AvaRobotMood.idle,
+                  animate: !reduce,
+                  sway: !reduce,
                 ),
               ),
             ),
@@ -785,10 +952,14 @@ Path avaTourScrimPath(Rect full, RRect hole) => Path()
 
 /// Хиралаштириш ва ёритиш: [hole] атрофи хира, ичи очиқ, чети #FFA500 чизиқ ва ташқи нур. [hole] кенглиги ~0 —
 /// бутун экран хира (саломлашиш, савол, якун).
+/// [cutOut] `false` — ⑦ қадам (робот — элементнинг ўзи; эга 2026-12-17: «роботнинг ўзи турсин, орқасидаги фон ва
+/// ёзув керакмас»): тешик кесилмайди, экран тўлиқ хира, [hole] атрофида фақат айлана нур ҳалқаси (робот шар —
+/// ҳалқа унинг атрофида); робот хира қатлам устида чизилади.
 class AvaTourScrimPainter extends CustomPainter {
-  const AvaTourScrimPainter({required this.hole});
+  const AvaTourScrimPainter({required this.hole, this.cutOut = true});
 
   final Rect? hole;
+  final bool cutOut;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -799,10 +970,14 @@ class AvaTourScrimPainter extends CustomPainter {
       canvas.drawRect(full, dim);
       return;
     }
-    final rr = RRect.fromRectAndRadius(h, const Radius.circular(kAvaTourHoleRadius));
-    // Битта even-odd йўл (экран + тешик): вебда (CanvasKit) [Path.combine] (difference) тешик экран ичида бўлса
-    // кесмасди — ёритилган элемент ҳам хира қоларди (2026-12-17 веб текшируви).
-    canvas.drawPath(avaTourScrimPath(full, rr), dim);
+    final rr = RRect.fromRectAndRadius(h, Radius.circular(cutOut ? kAvaTourHoleRadius : h.shortestSide / 2));
+    if (cutOut) {
+      // Битта even-odd йўл (экран + тешик): вебда (CanvasKit) [Path.combine] (difference) тешик экран ичида бўлса
+      // кесмасди — ёритилган элемент ҳам хира қоларди (2026-12-17 веб текшируви).
+      canvas.drawPath(avaTourScrimPath(full, rr), dim);
+    } else {
+      canvas.drawRect(full, dim);
+    }
     // Ташқи нур (прототип: 0 0 22px 8px rgba(255,165,0,.55)) ва 3 px чизиқ.
     canvas.drawRRect(
       rr.inflate(4),
@@ -820,7 +995,7 @@ class AvaTourScrimPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(AvaTourScrimPainter old) => old.hole != hole;
+  bool shouldRepaint(AvaTourScrimPainter old) => old.hole != hole || old.cutOut != cutOut;
 }
 
 /// Болани ўлчайди: ўлчами ўзгарса (биринчи layout ҳам) — кадрдан кейин [onSize] (карточка тепада бўлса робот жойи

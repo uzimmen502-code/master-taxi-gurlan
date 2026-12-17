@@ -2181,6 +2181,18 @@ service cloud.firestore {
       allow read: if isAuth();
       allow write: if false;
     }
+    // «Бугун AVA'да» (эга 2026-12-17): туман дайжести — functions/daily_digest.js (dailyDigestHourly). Ичида фақат
+    // агрегат сонлар (туман бўйича 24 соатдаги янги эълон/иш/маҳсулот ва ҳ.к.) — ПИИ йўқ. Ўқиш — тизимга кирган ҳар ким
+    // (аноним ҳам: меҳмонга ҳам туман янгиликлари; callable чақирувисиз — 0 функция чақируви, SDK кэши); ёзиш — фақат
+    // сервер. Ҳолат ҳужжати (`daily_digest_state`) — match йўқ = клиентга ёпиқ. Тест: daily_digest_rules.test.js
+    match /district_digest/{districtId} {
+      allow read: if isAuth();
+      allow write: if false;
+    }
+    match /district_digest_meta/{docId} {
+      allow read: if isAuth();
+      allow write: if false;
+    }
     match /sm_price_flags/{productId} {
       allow read: if isAdmin();
       allow write: if false;
@@ -2487,6 +2499,9 @@ service cloud.firestore {
           && (docId != 'supermarket' || isAdmin())
           && (docId != 'sm_farmer_direct' || isAdmin())
           && (docId != 'birthday_prompt' || isAdmin())
+          // `daily_digest` («Бугун AVA'да», эга 2026-12-17) — internalPhones (телефонлар): мижоз ўқимайди (ҳолат
+          // `getMyDigest` жавобида), админ ўқийди; ёзиш — фақат консол/Admin SDK. Тест: daily_digest_rules.test.js
+          && (docId != 'daily_digest' || isAdmin())
           // `sm_commission` (ҳамкор ставкалари — калитлар ҳамкор телефонлари) ва `sm_partner_flow` (эга 2026-12-03 аудит):
           // илова ўқимайди, админ ҳам CF орқали (adminGetSmCommission / adminListSmPartners). Тест: sm_flow_rules.test.js
           && docId != 'sm_commission'
@@ -2529,6 +2544,8 @@ service cloud.firestore {
           && docId != 'supermarket'
           && docId != 'sm_farmer_direct'
           && docId != 'birthday_prompt'
+          // «Бугун AVA'да» босқичи ва тестерлари (эга 2026-12-17) — клиентдан ҲЕЧ КИМ (audit'сиз ўзгармасин, 41-банд).
+          && docId != 'daily_digest'
           // Туғилган кун бонуси суммаси (пул, эга 2026-12-07) — фақат CF `adminSetBirthdayBonusAmount`
           // (версия + admin_audit). Эски `settings/app.birthdayBonusAmount` ҳам клиентдан ёзилмайди (пастда).
           && docId != 'birthday_bonus'

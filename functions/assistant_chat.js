@@ -688,6 +688,17 @@ function attachAssistant(exportsObj, deps) {
   // assistantGetStatus
   // ---------------------------------------------------------------------
   exportsObj.assistantGetStatus = functions.https.onCall(async (data, context) => {
+    // Эга 2026-12-17 («кўрсатилаверсин»): меҳмон (аноним сессия, телефонсиз) — ФАҚАТ сервер калити (`enabled`):
+    // илова «AVA AI» киришларини калит ёқиқ бўлса меҳмонга ҳам кўрсатади, босилса рўйхатдан ўтиш варақаси.
+    // Шахсий маълумот, лимит, пакет, агент йўқ; чат ва бошқа callable'лар аввалгидек телефон талаб қилади.
+    // Тизимга кирмаган (auth йўқ) — аввалгидек `unauthenticated`.
+    if (context && context.auth) {
+      const guestUid = canonicalUid(callerPhone(context));
+      if (!guestUid || guestUid.length < 9) {
+        const cfg = await loadConfig();
+        return { enabled: cfg.enabled, guest: true };
+      }
+    }
     const uid = requireUid(context);
     const nowMs = Date.now();
     const cfg = await loadConfig();

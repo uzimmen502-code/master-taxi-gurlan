@@ -198,6 +198,20 @@ async function main() {
   assert.strictEqual(st.packages.length, 3);
   assert.strictEqual(st.balance, 20000);
 
+  // 1b) mehmon (anonim sessiya, telefonsiz; ega 2026-12-17 «körsatilaversin») — FAQAT server kaliti, boşqa hech narsa;
+  // auth yöq — avvalgidek unauthenticated; çat — avvalgidek telefon talab qiladi.
+  const anon = { auth: { uid: 'anonUid1', token: {} } };
+  assert.deepStrictEqual(await handlers.assistantGetStatus({}, anon), { enabled: true, guest: true }, 'mehmon: kalit sukut yoqiq');
+  assert.deepStrictEqual(await handlers.assistantGetStatus({}, { auth: { uid: 'a2', token: { phone_number: '+12345' } } }),
+    { enabled: true, guest: true }, '< 9 raqam — mehmon');
+  db._store.set('settings/assistant', { ...db._store.get('settings/assistant'), enabled: false });
+  assert.deepStrictEqual(await handlers.assistantGetStatus({}, anon), { enabled: false, guest: true }, 'mehmon: kalit öçiq');
+  assert.strictEqual((await handlers.assistantGetStatus({}, ctx(UID))).enabled, false, 'röyxatdan ötgan: öşa kalit');
+  db._store.set('settings/assistant', { ...db._store.get('settings/assistant'), enabled: true });
+  await expectError(handlers.assistantGetStatus({}, {}), 'unauthenticated');
+  await expectError(handlers.assistantChat({ text: 'hi' }, anon), 'permission-denied', 'Phone required');
+  assert.strictEqual((await handlers.assistantGetStatus({}, ctx(UID))).guest, undefined, 'röyxatdan ötgan — töliq holat');
+
   // 2) auth talab
   await expectError(handlers.assistantChat({ text: 'hi' }, {}), 'unauthenticated');
   await expectError(handlers.assistantChat({ text: '' }, ctx(UID)), 'invalid-argument');

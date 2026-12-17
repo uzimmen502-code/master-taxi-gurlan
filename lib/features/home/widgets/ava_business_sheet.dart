@@ -96,16 +96,23 @@ class AvaCreateGates {
 
   /// Соф ҳисоб (тест учун). [statusOf] — `ServiceConfigHolder.statusOf`.
   /// [hasShop] — эгаси бор дўкон доим очилади (ўз маҳсулотини бошқариши/ўчириши керак).
+  /// [aiChatOpen] — эркин AI чат сервер калити (`AssistantChatGate.open`, эга 2026-12-17): ўчиқ бўлса «AVA AI»
+  /// банди модул ҳолатидан қатъи назар КЎРИНМАЙДИ («Тез кунда» эмас).
   factory AvaCreateGates.compute({
     required ModuleStatus Function(String moduleId) statusOf,
     required bool isWeb,
     bool hasShop = false,
+    bool aiChatOpen = true,
   }) {
     final hidden = <AvaCreateAction>{};
     final locked = <AvaCreateAction, AvaRowLock>{};
     final blocked = <AvaCreateAction, String>{};
     kAvaCreateModules.forEach((action, ids) {
       if (action == AvaCreateAction.shopOnline && hasShop) return;
+      if (action == AvaCreateAction.assistant && !aiChatOpen) {
+        hidden.add(action);
+        return;
+      }
       final statuses = [for (final id in ids) statusOf(id)];
       if (statuses.any((s) => s.isOpenable)) return;
       final visibleAt = statuses.indexWhere((s) => s.isVisible);

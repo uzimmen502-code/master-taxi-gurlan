@@ -15,7 +15,7 @@ import '../../supermarket/screens/supermarket_home_screen.dart' show openSuperma
 import '../../supermarket/supermarket_controller.dart' show smBuyerRegionOf;
 import '../agent/ava_agent_runtime.dart';
 import '../agent/ava_ai_contract.dart' show AvaTarget;
-import '../assistant_entry.dart' show assistantStatusOrNull;
+import '../assistant_entry.dart' show assistantChatOpen, assistantStatusOrNull;
 import '../digest/ava_digest_hub.dart' show openAvaDigestScreen;
 import '../models/assistant_chat_context.dart';
 import '../models/assistant_status.dart';
@@ -136,7 +136,8 @@ class AvaQuickResult {
 /// Эркин AI савол-жавоби (саволлар, ёзиш майдони, «Тўлиқ чат») кўринадими: фақат сервер калити ЁҚИҚ бўлса
 /// (`assistantGetStatus.enabled` = `settings/assistant.enabled`). Эга 2026-12-17: савол-жавоб ёпилади — калит
 /// ўчирилгач (ёки ҳолат олинмаса, меҳмонда) варақада фақат AI'сиз тугмалар; чат коди шу калит ортида ухлаб туради.
-bool avaQuickAiVisible(AssistantStatus? s) => s?.enabled == true;
+/// Қоида — ягона [assistantChatOpen] («＋» «AVA AI» ва «chatgpt» плиткаси ҳам шунга қарайди).
+bool avaQuickAiVisible(AssistantStatus? s) => assistantChatOpen(s);
 
 /// «Бугун N та савол қолди» — фақат 3 та ва ундан кам қолганда (канвас: «7» белгиси олиб ташланди).
 int? avaQuickRemaining(AssistantStatus? s) {

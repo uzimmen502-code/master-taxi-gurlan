@@ -341,6 +341,7 @@ class _HomeViewState extends State<_HomeView> {
       unawaited(_locationAsk = _askLocationOnce());
       unawaited(_refreshDriverRoles());
       unawaited(_refreshShopPresence());
+      unawaited(_resolveAiChatGate());
       unawaited(_resolveRestaurantsCard());
       unawaited(_resolveHolidayCards());
       unawaited(_adFeed.refresh());
@@ -423,6 +424,7 @@ class _HomeViewState extends State<_HomeView> {
         statusOf: ServiceConfigHolder.statusOf,
         isWeb: kIsWeb,
         hasShop: _shop.any,
+        aiChatOpen: AssistantChatGate.open,
       );
 
   /// Таклиф шу ҳудудда кўрсатиладими: «＋» банди яширин ёки вебда ишламайди — йўқ; Иш панели тури — модул кўринмаса
@@ -778,6 +780,7 @@ class _HomeViewState extends State<_HomeView> {
       _checkLocationSuggestion(),
       _refreshDriverRoles(),
       _refreshShopPresence(),
+      _resolveAiChatGate(force: true),
       _syncUnread(),
       _resolveRestaurantsCard(),
       _adFeed.refresh(),
@@ -1531,24 +1534,24 @@ class _HomeViewState extends State<_HomeView> {
     // Совуқ ишга туширишда телефон кечроқ тайёр бўлади — ҳолат ҳали юкланмаган
     // бўлса, менюни кўрсатишдан олдин қисқа муддат кутамиз. Телефонсиз — кутиш
     // маъносиз (ўқиш бўлмайди), варақ дарҳол очилади.
+    final aiChatLoaded = AssistantChatGate.loadedFor(context.read<HomeController>().phone);
     if (hasPhone && (!_driverRolesLoaded || !_shopLoaded)) {
       await Future.wait<void>([
         if (!_driverRolesLoaded) _refreshDriverRoles(),
         if (!_shopLoaded) _refreshShopPresence(),
+        if (!aiChatLoaded) _resolveAiChatGate(),
       ]).timeout(const Duration(milliseconds: 1500),
           onTimeout: () => const <void>[]);
       if (!mounted) return false;
     } else {
       if (_stale(_rolesAt)) unawaited(_refreshDriverRoles());
       if (_stale(_shopAt)) unawaited(_refreshShopPresence());
+      if (hasPhone && !aiChatLoaded) unawaited(_resolveAiChatGate());
     }
     // Модул дарвозаси — каталог билан бир манба (эга, 2026-10-30): админда ёпиқ — йўқ;
     // «Тез кунда»/«Ҳамкорлик» — кўринади-ю очилмайди (Q-1); вебда видео — «фақат иловада» (Q-2).
-    final gates = AvaCreateGates.compute(
-      statusOf: ServiceConfigHolder.statusOf,
-      isWeb: kIsWeb,
-      hasShop: _shop.any,
-    );
+    // «AVA AI» — эркин AI чат сервер калити ўчиқ бўлса йўқ ([AssistantChatGate], эга 2026-12-17).
+    final gates = _createGates();
     final action = await showAvaCreateSheet(
       context,
       driverRoles: _driverRoles,
@@ -1804,7 +1807,17 @@ class _HomeViewState extends State<_HomeView> {
         openDating: _openDating,
         showComingSoon: _showTezKundaSnack,
         datingTileVisible: datingGridTileVisible(_user?.birthDate),
+        aiChatTileVisible: AssistantChatGate.open,
       );
+
+  /// Эркин AI чат сервер калити (эга 2026-12-17) — «＋» «AVA AI» ва «chatgpt» плиткаси учун; сеансда бир марта
+  /// ([AssistantChatGate]), тортиб янгилашда қайта ([force]). Ҳолат ўзгарса — қайта чизилади.
+  bool _aiChatOpen = AssistantChatGate.open;
+
+  Future<void> _resolveAiChatGate({bool force = false}) async {
+    final ok = await AssistantChatGate.load(context.read<HomeController>().phone, force: force);
+    if (mounted && ok != _aiChatOpen) setState(() => _aiChatOpen = ok);
+  }
 
   /// «Барча хизматлар» — кўринадиган модуллар рўйхати.
   Future<void> _openAllServices() async {
@@ -2038,6 +2051,7 @@ class _HomeViewState extends State<_HomeView> {
     // Ҳайдовчи роллари ва «Менинг дўконим» ҳам рақамга боғлиқ — аввал рақам бўш пайтда ўқилмай қоларди.
     unawaited(_refreshDriverRoles());
     unawaited(_refreshShopPresence());
+    unawaited(_resolveAiChatGate());
   }
 
   Future<void> _resolveInsuranceCard({bool refresh = false}) async {

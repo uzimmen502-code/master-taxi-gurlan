@@ -52,6 +52,7 @@ class HomeServiceActions {
     required this.openDating,
     required this.showComingSoon,
     this.datingTileVisible = true,
+    this.aiChatTileVisible = true,
   });
 
   final Future<void> Function(Widget screen) push;
@@ -63,6 +64,10 @@ class HomeServiceActions {
 
   /// Танишув плиткаси (эга 2026-11-29): ёш 18..50 дан ташқари — `false` (`datingGridTileVisible`).
   final bool datingTileVisible;
+
+  /// «chatgpt» (AVA AI) плиткаси (эга 2026-12-17): эркин AI чат сервер калити ўчиқ бўлса — `false`
+  /// (`AssistantChatGate.open`, робот варақаси билан бир қоида); плитка кўринмайди.
+  final bool aiChatTileVisible;
 }
 
 /// Курьер уланган хизматлар (эга, 2026-10-19: «Курьер хизмати» босилганда
@@ -274,6 +279,7 @@ List<ServiceSpotlightItem> buildHomeServices(
       iconScale: 1.05,
       onTap: () => a.openDating(),
     ),
+    if (a.aiChatTileVisible)
     ServiceSpotlightItem(
       moduleId: 'chatgpt',
       label: _tileLabel(context, 'chatgpt'),

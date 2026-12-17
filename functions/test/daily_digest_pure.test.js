@@ -172,6 +172,26 @@ check('DP10 манбалар шартномаси: калит ноёб, created 
   }
 });
 
+check('DP11 ҳақиқий манбалар: ads турлари, дўкон маҳсулот/хизмат, нарх пасайиши; кўринмайдиган — саналмайди', () => {
+  const src = Object.fromEntries(dd.SOURCES.map((s) => [s.key, s]));
+  const keysOf = (s, d) => { const out = []; s.bump(d, (a, b) => out.push(`${a}.${b}`)); return out; };
+  assert.deepStrictEqual(keysOf(src.ads, { status: 'active', type: 'work' }), ['news.jobs', 'opportunities.jobs']);
+  assert.deepStrictEqual(keysOf(src.ads, { status: 'active', type: 'service' }), ['news.services']);
+  assert.deepStrictEqual(keysOf(src.ads, { status: 'active', type: 'ad' }), ['news.ads']);
+  assert.deepStrictEqual(keysOf(src.ads, { status: 'pending', type: 'ad' }), []);
+  assert.deepStrictEqual(keysOf(src.ads, { status: 'active', type: 'unknown' }), []);
+  assert.deepStrictEqual(keysOf(src.shopItems, { status: 'active', kind: 'service' }), ['news.services']);
+  assert.deepStrictEqual(keysOf(src.shopItems, { status: 'active' }), ['news.products']);
+  assert.deepStrictEqual(keysOf(src.shopItems, { status: 'blocked' }), []);
+  assert.strictEqual(dd.priceDropped({ priceTracked: 12500, priceHistory: [{ price: 20000 }, { price: 14000 }] }), true);
+  assert.strictEqual(dd.priceDropped({ priceTracked: 15000, priceHistory: [{ price: 14000 }] }), false);
+  assert.strictEqual(dd.priceDropped({ priceTracked: 14000, priceHistory: [{ price: 14000 }] }), false);
+  assert.strictEqual(dd.priceDropped({ priceTracked: 14000 }), false, 'биринчи кузатув (тарих йўқ) — пасайиш эмас');
+  assert.strictEqual(dd.priceDropped({ priceTracked: 0, priceHistory: [{ price: 5 }] }), false);
+  assert.deepStrictEqual(keysOf(src.shopPriceDrops, { status: 'active', priceTracked: 1, priceHistory: [{ price: 2 }] }), ['news.priceDrops']);
+  assert.deepStrictEqual(keysOf(src.shopPriceDrops, { status: 'pending', priceTracked: 1, priceHistory: [{ price: 2 }] }), []);
+});
+
 const ok = results.filter(Boolean).length;
 console.log(`\n${ok} passed, ${results.length - ok} failed`);
 process.exit(ok === results.length ? 0 : 1);

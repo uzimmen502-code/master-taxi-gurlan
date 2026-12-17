@@ -128,7 +128,52 @@ function periodKeyOf(nowMs, periodMinutes) {
 // мс). `fields` — select() рўйхати (ҳисоб ўқийдиган ҳар майдон шу ерда — соф тест текширади). `districtOf` — туман id
 // (йўқ/нотўғри — ташланади, `noDistrict` статистикаси); `national: true` манба — фақат мамлакат ҳужжатига.
 // `bump(d, add)` — кўринадиган ҳужжат учун калитларни санайди (`add('news', 'ads')`). Манбалар — инвентар (docs).
-const SOURCES = Object.freeze([]);
+// `probe` — шартнома тести учун намуна ҳужжатлар (daily_digest_pure.test.js DP10).
+const ACTIVE = (d) => d.status === 'active';
+const districtIdOf = (d) => d.districtId;
+/** Нарх пасайдими (соф): product_promo — `priceHistory` охирги даври нархи жорий `priceTracked`дан қиммат. */
+function priceDropped(d) {
+  const h = Array.isArray(d.priceHistory) ? d.priceHistory : [];
+  const last = h.length ? h[h.length - 1] : null;
+  return isObj(last) && Number.isSafeInteger(last.price) && Number.isSafeInteger(d.priceTracked) && d.priceTracked > 0
+    && d.priceTracked < last.price;
+}
+const SOURCES = Object.freeze([
+  {
+    // ads: submitJobAd (index.js:8822–8838) ва submitMarketAd (index.js:9656–9672) — createdAt serverTimestamp,
+    // туман `districtId` (ownerGeoStamp index.js:1265 / vacancy туман / marketAdGeoStamp), `status` active|pending.
+    key: 'ads', collection: 'ads', created: { field: 'createdAt', kind: 'ts' },
+    fields: ['createdAt', 'status', 'type', 'districtId'],
+    districtOf: districtIdOf,
+    bump: (d, add) => {
+      if (!ACTIVE(d)) return;
+      if (d.type === 'work') { add('news', 'jobs'); add('opportunities', 'jobs'); return; }
+      if (d.type === 'service') { add('news', 'services'); return; }
+      if (d.type === 'ad' || d.type === 'cheap_product') add('news', 'ads');
+    },
+    probe: [{ status: 'active', type: 'work' }, { status: 'active', type: 'service' }, { status: 'active', type: 'ad' }, { status: 'active', type: 'cheap_product' }],
+  },
+  {
+    // tv_shop_items (дўкон маҳсулоти/хизмати): createdAt — мижоз serverTimestamp, `kind` product|service (rules:932).
+    key: 'shopItems', collection: 'tv_shop_items', created: { field: 'createdAt', kind: 'ts' },
+    fields: ['createdAt', 'status', 'kind', 'districtId'],
+    districtOf: districtIdOf,
+    bump: (d, add) => {
+      if (!ACTIVE(d)) return;
+      add('news', d.kind === 'service' ? 'services' : 'products');
+    },
+    probe: [{ status: 'active', kind: 'service' }, { status: 'active' }],
+  },
+  {
+    // Арзонлашган маҳсулотлар: product_promo.js (21-қатор: priceTracked/priceSince/priceHistory — фақат сервер; 322–326:
+    // нарх ўзгарса priceSince = ўзгариш вақти, эски давр priceHistory'га). Соат — нарх ўзгарган вақт.
+    key: 'shopPriceDrops', collection: 'tv_shop_items', created: { field: 'priceSince', kind: 'ts' },
+    fields: ['priceSince', 'status', 'priceTracked', 'priceHistory', 'districtId'],
+    districtOf: districtIdOf,
+    bump: (d, add) => { if (ACTIVE(d) && priceDropped(d)) add('news', 'priceDrops'); },
+    probe: [{ status: 'active', priceTracked: 1, priceHistory: [{ price: 2 }] }],
+  },
+]);
 
 /** Манба сўрови учун «ойна боши» қиймати (тур бўйича). */
 function sinceValueOf(source, sinceMs, Timestamp) {
@@ -566,6 +611,6 @@ function attachDailyDigest(exportsObj, deps) {
 module.exports = {
   MODULE, SETTINGS_DOC, DIGEST, NATIONAL_DOC, STATE_DOC, HOURS_SUB, SCHEMA, WINDOW_HOURS, SCHEDULE, LIMITS, SOURCES,
   NEWS_KEYS, OPPORTUNITY_KEYS, FAVORITE_PRICE_COLLECTIONS, PARCEL_ACTIVE,
-  normalizeSettings, periodKeyOf, sinceValueOf, groupByHour, sumBuckets, scanFromHour, hashOf, planWrites, sanitizeTerms,
+  normalizeSettings, periodKeyOf, sinceValueOf, priceDropped, groupByHour, sumBuckets, scanFromHour, hashOf, planWrites, sanitizeTerms,
   birthdayTargets, favoriteDrop, parcelRowOf, msOf, hourOf, messagesOf, runDistrictDigest, attachDailyDigest,
 };

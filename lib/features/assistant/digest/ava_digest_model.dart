@@ -249,7 +249,14 @@ enum AvaDigestRowKind {
 /// Бир қатор: [textKey] + [params] (UI таржима қилади), [action] — босилганда.
 @immutable
 class AvaDigestRow {
-  const AvaDigestRow({required this.kind, required this.textKey, this.params = const {}, required this.action, this.id = ''});
+  const AvaDigestRow({
+    required this.kind,
+    required this.textKey,
+    this.params = const {},
+    required this.action,
+    this.id = '',
+    this.shortKey = '',
+  });
   final AvaDigestRowKind kind;
   final String textKey;
   final Map<String, String> params;
@@ -257,7 +264,17 @@ class AvaDigestRow {
 
   /// Барқарор калит (тест ва `ValueKey` учун).
   final String id;
+
+  /// Ихчам «Г» карточкада бир қаторга йиғиладиган қисқа шакл («12 та эълон»; ўша [params]); йўқ — ''.
+  final String shortKey;
 }
+
+/// Ихчам «Г» карточка (8-кундан; эга маъқуллаган намуна, 2026-12-17): «Сизни кутаётганлар» — энг кўпи 2 қатор;
+/// «Ҳудуд янгиликлари» — БИТТА қаторда энг кўпи 3 сон (PROPOSED: намунада 2 та, бир қаторга сиғиши учун 3 гача);
+/// «Сиз учун имкониятлар» — БИТТА қаторда энг кўпи 2 сон; нархлар — [kAvaDigestPricesCard] та.
+const kAvaDigestCompactWaiting = 2;
+const kAvaDigestCompactNews = 3;
+const kAvaDigestCompactOpps = 2;
 
 /// 1-бўлим қаторлари (бўш бўлса — бўлим яширилади). [favoriteTitle] — ♥ рўйхатидаги ном (қурилмада бор бўлса);
 /// [placeName] — вилоят/туман id → ном (йўқ бўлса — '' ва жўнатма қатори жойсиз матн билан).
@@ -375,6 +392,7 @@ List<AvaDigestRow> avaDigestNewsRows(AvaDigestCounts district) => [
             kind: AvaDigestRowKind.news,
             id: 'news_$k',
             textKey: 'digest_n_$k',
+            shortKey: 'digest_cn_$k',
             params: {'count': '${district.news[k]}'},
             action: _kNewsActions[k]!,
           ),
@@ -414,6 +432,7 @@ List<AvaDigestRow> avaDigestOpportunityRows(AvaDigestCounts district, AvaDigestC
           kind: AvaDigestRowKind.opportunity,
           id: 'opp_$k',
           textKey: 'digest_o_$k',
+          shortKey: 'digest_co_$k',
           params: {'count': '${count(k)}'},
           action: _kOpportunityActions[k]!,
         ),

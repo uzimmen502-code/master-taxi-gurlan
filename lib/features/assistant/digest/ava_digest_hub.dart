@@ -317,7 +317,8 @@ Future<void> maybeShowAvaDigestCard(
   if (!preview && mode == AvaDigestShow.compact) await store.markCompact(today);
   if (!context.mounted) return;
   final view = await buildAvaDigestView(context, now: at, preview: preview, previewDay: day);
-  if (!context.mounted || !view.hasAnything) return;
+  // Ихчам «Г»да «Кун имконияти» йўқ — фақат шу қолган бўлса, бўш карточка чиқмасин.
+  if (!context.mounted || !(mode == AvaDigestShow.compact ? view.hasCompact : view.hasAnything)) return;
   final r = await showDialog<String>(
     context: context,
     barrierDismissible: true,

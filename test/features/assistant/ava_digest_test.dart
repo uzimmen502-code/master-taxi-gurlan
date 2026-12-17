@@ -15,6 +15,13 @@ import '../restaurants/restaurants_l10n_harness.dart';
 
 List<String> _ids(List<AvaDigestOffer> l) => [for (final o in l) o.id];
 
+/// Калитли виджет матни (калит `Text`да ёки унинг ичидаги биринчи `Text`).
+String _textOf(WidgetTester t, String key) {
+  final f = find.byKey(ValueKey(key));
+  final w = t.widget(f);
+  return w is Text ? w.data! : t.widget<Text>(find.descendant(of: f, matching: find.byType(Text)).first).data!;
+}
+
 class _FakeApi implements AvaDigestApi {
   _FakeApi({this.docs = const {}, this.personal = const {}, this.failPersonal = false, this.failDocs = false});
 
@@ -515,6 +522,172 @@ void main() {
       expect(find.byKey(const ValueKey('digest_tour')), findsNothing);
     });
 
+    // Ихчам «Г» (эга маъқуллаган намуна 2026-12-17 «Г вариантдагидек бўлиши керак!»): сарлавҳа «… · туман»,
+    // кутаётганлар ≤ 2, янгиликлар БИТТА қатор, 3 нарх (↓/↑, «<Туман>дан»), имкониятлар БИТТА қатор (≤ 2 сон),
+    // [Барчаси] [Эртага], «Кун имконияти» йўқ, телефон экранида айлантирмасдан.
+    AvaDigestView full() {
+      final personal = AvaDigestPersonal.fromMap({
+        'ok': true,
+        'enabled': true,
+        'waiting': {
+          'favoriteDrops': [
+            {'collection': 'tv_shop_items', 'itemId': 'x1', 'oldPrice': 14000, 'newPrice': 12500},
+          ],
+          'searches': [
+            {'term': 'Cobalt', 'count': 3},
+          ],
+          'views': {
+            'today': {'shop': 10, 'product': 14},
+          },
+          'birthdays': [
+            {'personId': 'p1', 'daysLeft': 3},
+          ],
+        },
+      });
+      final district = AvaDigestCounts.fromMap({
+        'news': {'ads': 22, 'jobs': 8, 'businesses': 3, 'products': 17, 'priceDrops': 9, 'services': 5},
+        'opportunities': {'jobs': 8},
+      });
+      final national = AvaDigestCounts.fromMap({
+        'opportunities': {'transport': 15, 'suppliers': 6},
+      });
+      final offers = avaDigestOffersFor(const AvaDigestProfile(gender: 'male', age: 30));
+      return AvaDigestView(
+        now: DateTime(2026, 12, 17, 9),
+        day: 9,
+        firstName: 'Ali',
+        districtLabel: 'Gurlan',
+        regionLabel: 'Xorazm',
+        waiting: avaDigestWaitingRows(personal, favoriteTitle: (_, __) => 'Shakar'),
+        news: avaDigestNewsRows(district),
+        prices: avaDigestRegionPrices(
+            SmPriceIndex(id: 'xorazm', day: '2026-12-17', rows: const [
+              SmPriceRow(groupId: 'rice', unit: 'kg', price: 13500, count: 9, prevPrice: 14000, districtId: 'gurlan'),
+              SmPriceRow(groupId: 'sugar', unit: 'kg', price: 12500, count: 8, prevPrice: 12000),
+              SmPriceRow(groupId: 'flour', unit: 'kg', price: 6000, count: 7, prevPrice: 6000),
+              SmPriceRow(groupId: 'oil', unit: 'l', price: 18000, count: 6),
+            ]),
+            viewerDistrict: 'gurlan'),
+        groupNames: const {'rice': 'Guruch', 'sugar': 'Shakar', 'flour': 'Un', 'oil': 'Yog\''},
+        opportunities: avaDigestOpportunityRows(district, national, null),
+        offers: offers,
+        featured: avaDigestFeaturedOffer(offers, 9),
+      );
+    }
+
+    testWidgets('ихчам «Г»: намунадаги тартиб ва чегаралар, бўш бўлим йўқ, айлантирмасдан', (t) async {
+      t.view.physicalSize = const Size(390 * 2, 844 * 2);
+      t.view.devicePixelRatio = 2;
+      addTearDown(t.view.reset);
+      var all = 0, close = 0;
+      final actions = <AvaDigestAction>[];
+      final v = full();
+      await t.pumpWidget(l10nApp(
+        home: Scaffold(
+          body: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: AvaDigestCard(
+                view: v,
+                mode: AvaDigestShow.compact,
+                onAction: actions.add,
+                onAll: () => all++,
+                onClose: () => close++,
+              ),
+            ),
+          ),
+        ),
+      ));
+      String text(String key) => _textOf(t, key);
+      expect(find.byKey(const ValueKey('digest_card_compact')), findsOneWidget);
+      expect(text('digest_greeting'), 'Xayrli tong, Ali · Gurlan');
+      // Кутаётганлар — 4 қатордан 2 таси (♥ арзонлашди, қидирув).
+      expect(v.waiting.length, 4);
+      expect(find.byKey(const ValueKey('digest_row_fav_x1')), findsOneWidget);
+      expect(find.byKey(const ValueKey('digest_row_search_Cobalt')), findsOneWidget);
+      expect(find.byKey(const ValueKey('digest_row_views')), findsNothing);
+      expect(find.byKey(const ValueKey('digest_row_bd_p1')), findsNothing);
+      // Янгиликлар — битта қатор, 6 сондан 3 таси, сервер тартибида; алоҳида қаторлар йўқ.
+      expect(text('digest_news_line'), '22 ta e\'lon, 8 ta iş örni, 3 ta yangi biznes');
+      expect(find.byKey(const ValueKey('digest_row_news_ads')), findsNothing);
+      expect(find.text('Hudud yangiliklari'), findsOneWidget);
+      // Нархлар — 3 та (4-си йўқ), ўз туманидаги белги, ўзгариш ўқ билан (ўзгармаган — ўқсиз).
+      expect(find.text('Xorazmda bugun eng arzon'), findsOneWidget);
+      for (final g in ['rice', 'sugar', 'flour']) {
+        expect(find.byKey(ValueKey('digest_price_$g')), findsOneWidget, reason: g);
+      }
+      expect(find.byKey(const ValueKey('digest_price_oil')), findsNothing);
+      expect(text('digest_from_district_rice'), 'Gurlandan');
+      expect(find.byKey(const ValueKey('digest_from_district_sugar')), findsNothing);
+      expect(text('digest_price_change_rice'), '↓');
+      expect(text('digest_price_change_sugar'), '↑');
+      expect(find.byKey(const ValueKey('digest_price_change_flour')), findsNothing);
+      // Имкониятлар — битта қатор, 2 сон.
+      expect(v.opportunities.length, 3);
+      expect(text('digest_opps_line'), '8 ta iş · 15 ta transport taklifi');
+      // «Кун имконияти» — фақат тўлиқ экранда.
+      expect(v.featured, isNotNull);
+      expect(find.byKey(const ValueKey('digest_sec_tip')), findsNothing);
+      expect(find.byKey(ValueKey('digest_offer_${v.featured!.id}')), findsNothing);
+      // Айлантирмасдан: телефонда (390×844) ҳаммаси сиғади, карточка экраннинг ярмидан бироз кўп.
+      final scroll = t.state<ScrollableState>(
+          find.descendant(of: find.byKey(const ValueKey('digest_card_compact')), matching: find.byType(Scrollable)));
+      expect(scroll.position.maxScrollExtent, 0);
+      final h = t.getSize(find.byKey(const ValueKey('digest_card_compact'))).height;
+      expect(h, inInclusiveRange(844 * 0.4, 844 * 0.7), reason: 'ярим экранча: $h');
+      // Тугмалар ва босиш.
+      await t.tap(find.byKey(const ValueKey('digest_tomorrow')));
+      await t.tap(find.byKey(const ValueKey('digest_close')));
+      expect(close, 2, reason: '[Эртага] = [×] (кунига бир марта — эртагача чиқмайди)');
+      await t.tap(find.byKey(const ValueKey('digest_all')));
+      await t.tap(find.byKey(const ValueKey('digest_news_line')));
+      await t.tap(find.byKey(const ValueKey('digest_opps_line')));
+      expect(all, 3, reason: 'йиғма қаторлар — тўлиқ экран');
+      await t.tap(find.byKey(const ValueKey('digest_row_fav_x1')));
+      await t.tap(find.byKey(const ValueKey('digest_price_rice')));
+      expect(actions, [
+        const AvaDigestAction.screen('favorites'),
+        const AvaDigestAction.nav('supermarket.group', {'groupId': 'rice'}),
+      ]);
+    });
+
+    testWidgets('ихчам «Г»: бўш қисмлар йўқ; исм/туман йўқ — сарлавҳада ҳам йўқ', (t) async {
+      final v = AvaDigestView(
+        now: DateTime(2026, 12, 17, 20),
+        day: 9,
+        news: avaDigestNewsRows(AvaDigestCounts.fromMap({
+          'news': {'businesses': 2, 'ads': 12},
+        })),
+      );
+      await t.pumpWidget(l10nApp(
+        home: Scaffold(
+          body: AvaDigestCard(view: v, mode: AvaDigestShow.compact, onAction: (_) {}, onAll: () {}, onClose: () {}),
+        ),
+      ));
+      expect(_textOf(t, 'digest_greeting'), 'Xayrli keç');
+      expect(_textOf(t, 'digest_news_line'), '12 ta e\'lon, 2 ta yangi biznes');
+      for (final id in ['digest_sec_waiting', 'digest_sec_prices', 'digest_sec_opps', 'digest_sec_tip', 'digest_opps_line']) {
+        expect(find.byKey(ValueKey(id)), findsNothing, reason: id);
+      }
+    });
+
+    test('ихчамда фақат «Кун имконияти» қолса — карточка чиқмайди (hasCompact)', () {
+      final offers = avaDigestOffersFor(const AvaDigestProfile(gender: 'male', age: 30));
+      final onlyTip = AvaDigestView(now: DateTime(2026, 12, 17), day: 9, offers: offers, featured: offers.first);
+      expect(onlyTip.hasAnything, isTrue);
+      expect(onlyTip.hasCompact, isFalse);
+      expect(full().hasCompact, isTrue);
+    });
+
+    test('қисқа шакл калити: янгилик — digest_cn_*, имконият — digest_co_*', () {
+      final c = AvaDigestCounts.fromMap({
+        'news': {'ads': 1},
+        'opportunities': {'jobs': 2},
+      });
+      expect(avaDigestNewsRows(c).single.shortKey, 'digest_cn_ads');
+      expect(avaDigestOpportunityRows(c, AvaDigestCounts.empty, null).single.shortKey, 'digest_co_jobs');
+    });
+
     testWidgets('тўлиқ экран — бошқа таклифлар ҳам', (t) async {
       final offers = avaDigestOffersFor(const AvaDigestProfile(gender: 'male', age: 30));
       await t.pumpWidget(l10nApp(home: AvaDigestScreen(view: view(offers: offers), onAction: (_) {})));
@@ -536,6 +709,9 @@ void main() {
       'digest_w_parcel_in_plain', 'digest_w_birthday', 'digest_w_birthday_today',
       for (final k in kAvaDigestNewsKeys) 'digest_n_$k',
       for (final k in kAvaDigestOpportunityKeys) 'digest_o_$k',
+      'digest_tomorrow', 'digest_s_news_compact',
+      for (final k in kAvaDigestNewsKeys) 'digest_cn_$k',
+      for (final k in kAvaDigestOpportunityKeys) 'digest_co_$k',
       for (final o in [...kAvaDigestWomenOffers, ...kAvaDigestMenOffers]) o.textKey,
       'robot_btn_orders', 'robot_btn_money', 'robot_btn_cheap', 'robot_btn_today', 'robot_btn_tour',
     };
@@ -556,10 +732,28 @@ void main() {
       expect(langs['ru']!['digest_title'], 'Сегодня в AVA');
       expect(langs['ru']!['robot_btn_today'], 'Сегодня в AVA');
     });
-    test('кун таклифлари — эганинг uz_Cyrl матнлари', () {
+    test('сон ва бирлик («— 15 та») қатор охирида бўлинмайди: оддий бўшлиқ йўқ, узилмас (U+00A0) (2026-12-17)', () {
+      for (final e in langs.entries) {
+        for (final k in [
+          for (final k in kAvaDigestNewsKeys) ...['digest_n_$k', 'digest_cn_$k'],
+          for (final k in kAvaDigestOpportunityKeys) ...['digest_o_$k', 'digest_co_$k'],
+        ]) {
+          final v = e.value[k]!;
+          expect(v.contains(' {count}') || v.contains('{count} '), isFalse, reason: '${e.key}: $k «$v»');
+          expect(v.contains(' {count}') || v.contains('{count} '), isTrue, reason: '${e.key}: $k «$v»');
+        }
+      }
+      expect(langs['uz_Cyrl']!['digest_o_transport'], 'Янги транспорт ва логистика таклифлари — {count} та');
+    });
+    test('кун таклифлари — эганинг uz_Cyrl матнлари; ўзгарувчан муддат йўқ (эга 2026-12-17)', () {
       final c = langs['uz_Cyrl']!;
-      expect(c['digest_offer_w7'], 'Инглиз тили, математика, мусиқадан репетитор бўлинг — 3 ой бепул');
-      expect(c['digest_offer_m2'], 'Урганч ёки Тошкентга қатнайсизми? Шаҳарлараро ҳайдовчи бўлинг — 4 ой бепул');
+      expect(c['digest_offer_w7'], 'Инглиз тили, математика, мусиқадан репетитор бўлинг');
+      expect(c['digest_offer_m2'], 'Урганч ёки Тошкентга қатнайсизми? Шаҳарлараро ҳайдовчи бўлинг');
+      for (final e in langs.entries) {
+        for (final k in ['digest_offer_w7', 'digest_offer_m2']) {
+          expect(RegExp(r'\d').hasMatch(e.value[k]!), isFalse, reason: '${e.key}: $k «${e.value[k]}»');
+        }
+      }
       expect(c['digest_offer_m3'], 'Йўл-йўлакай посилка олинг — курьер бўлиш автоматик тасдиқланади');
       expect(c['digest_offer_w10'], 'Туманингиздаги иш эълонлари');
       expect(c['digest_offer_m10'], 'Улгуржи: ишлаб чиқарувчидан оптом олиб, туман дўконларига сотинг');

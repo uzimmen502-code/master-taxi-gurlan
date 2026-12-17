@@ -13,8 +13,12 @@ import 'ava_bubble_messages.dart';
 import 'ava_quick_sheet.dart';
 import 'ava_robot.dart';
 
-/// Пуфакча ўлчами (эга 2026-12-14, пуфакча v2: 48 × 1,5 = 72 px ҲАММА экранда; ҳит-майдон ҳам камида 72).
-const kAvaBubbleSize = 72.0;
+/// Пуфакча ўлчами ҲАММА экранда; ҳит-майдон ҳам камида шунча. Эга 2026-12-17 (тасдиқланган макет): +15 % —
+/// 72 → 83 px (аввал 2026-12-14, пуфакча v2: 48 × 1,5 = 72). Тепа/пастки чегаралар ўзгармаган.
+const kAvaBubbleSize = 83.0;
+
+/// Аввалги ўлчамга (72 px) нисбатан — қўллар жойи бош билан бирга катталашади.
+const _k = kAvaBubbleSize / 72;
 
 /// Сакраш (эга 2026-12-14: ≈10–14 px юқорига ва пастга + тик ўқ атрофида БИТТА тўлиқ айланиш; «АИнинг ҳаракати
 /// илдамроқ бўлсин» — ≈0,45 с, аввал 0,7 с). Даври (7 с) ўзгармаган; «3 сакрашдан кейин мўралаш» — бекор (эга
@@ -812,14 +816,15 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
           final edgeX = right ? size.width - boxLeft : -boxLeft;
           final mood = _happy ? AvaRobotMood.happy : AvaRobotMood.idle;
           Widget robot = AvaRobot(
-            // Айланиш ўрами қўшилиб-олинганда ҳам робот ҳолати (тикер, тебраниш амплитудаси) сақланади — тебраниш
+            // Айланиш белгиси қўшилиб-олинганда ҳам робот ҳолати (тикер, тебраниш амплитудаси) сақланади — тебраниш
             // сакраш бошида сакраб эмас, силлиқ тўхтайди.
             key: _robotKey,
             size: kAvaBubbleSize,
             mood: mood,
             animate: widget.animateRobot && _running,
-            // Орқаси томошабинга қараганда — юзсиз орқа (юз кўзгудагидек тескари чизилмайди).
-            back: math.cos(spin) < 0,
+            // Бош — шар (эга 2026-12-17): айланиш виджетни қисмайди (силуэт доира), робот ўзи чизади — юз шар сиртида
+            // сурилади, ортга ўтганда йўқолади (кўзгудагидек тескари чизилмайди), қулоқлар шар атрофида айланади.
+            yaw: spin,
             sway: sway,
             laugh: _laugh,
             motion: _motion,
@@ -827,14 +832,8 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
             dropShadow: false,
           );
           if (spin != 0) {
-            robot = Transform(
-              key: const ValueKey('ava_bubble_spin'),
-              alignment: Alignment.center,
-              transform: Matrix4.identity()
-                ..setEntry(3, 2, 0.0015)
-                ..rotateY(spin),
-              child: robot,
-            );
+            // Айланиш пайти белгиси (тестлар ва кузатув учун); ўлчам ва жой ўзгармайди.
+            robot = KeyedSubtree(key: const ValueKey('ava_bubble_spin'), child: robot);
           }
           final bubble = Semantics(
             button: true,
@@ -859,10 +858,11 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
                   ),
                 ),
                 if (hands > 0) ...[
-                  // Қўллар бошнинг тепаси ва пастида (юзни ёпмайди): чет ёнида бош ≈ ±25 px.
+                  // Қўллар бошнинг тепаси ва пастида (юзни ёпмайди): чет ёнида бош ≈ ±25 px (72 px да; ўлчам билан
+                  // бирга катталашади).
                   for (final (key, y) in [
-                    ('ava_bubble_hand_top', _pad + kAvaBubbleSize / 2 - 26 - _hand),
-                    ('ava_bubble_hand_bottom', _pad + kAvaBubbleSize / 2 + 24),
+                    ('ava_bubble_hand_top', _pad + kAvaBubbleSize / 2 - 26 * _k - _hand),
+                    ('ava_bubble_hand_bottom', _pad + kAvaBubbleSize / 2 + 24 * _k),
                   ])
                     Positioned(
                       key: ValueKey(key),

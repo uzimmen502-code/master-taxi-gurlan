@@ -1270,6 +1270,39 @@ void main() {
       await t.pumpWidget(const SizedBox());
     });
 
+    // 2026-12-17 веб текшируви: тур ② қадамида тўхтаган одамчалар ва гап ёритилган Супермаркет карточкаси устида қоларди.
+    testWidgets('hidden (тур очиқ) — қатлам умуман чизилмайди, тикер тўхтайди; ёпилса қатлам қайтади', (t) async {
+      final hidden = ValueNotifier(false);
+      addTearDown(hidden.dispose);
+      await t.pumpWidget(MaterialApp(
+        home: Center(
+          child: SizedBox(
+            width: 360,
+            child: HomeCardsCrowdOverlay(
+              phrases: phrases,
+              hidden: hidden,
+              child: const Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [SizedBox(height: 76), SizedBox(height: 10), SizedBox(height: 76)],
+              ),
+            ),
+          ),
+        ),
+      ));
+      await t.pump(const Duration(milliseconds: 400));
+      expect(paint, findsOneWidget);
+      expect(t.binding.hasScheduledFrame, isTrue, reason: 'анимация юради');
+      hidden.value = true;
+      await t.pump();
+      expect(paint, findsNothing, reason: 'тур пайтида одамчалар ва гаплар йўқ');
+      expect(t.binding.hasScheduledFrame, isFalse, reason: 'тикер тўхтади — кадр чизилмайди');
+      hidden.value = false;
+      await t.pump();
+      expect(paint, findsOneWidget);
+      expect(t.binding.hasScheduledFrame, isTrue, reason: 'ўша жойидан давом этади');
+      await t.pumpWidget(const SizedBox());
+    });
+
     // (Лениво қуриладиган рўйхатда узоқ скролл қилинса қатлам ўчирилади — қайтганда янги қатлам, яна 1 с дан.)
     testWidgets('скролл билан экрандан чиқса — тўхтайди, қайтганда ўша жойидан давом этади', (t) async {
       final pr = probe360('Алишер', 'male', const []);

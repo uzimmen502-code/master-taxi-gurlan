@@ -764,7 +764,7 @@ class AvaTourScrimPainter extends CustomPainter {
       return;
     }
     final rr = RRect.fromRectAndRadius(h, const Radius.circular(kAvaTourHoleRadius));
-    // Битта even-odd йўл (экран + тешик): вебда (CanvasKit) `Path.combine(difference)` тешик экран ичида бўлса
+    // Битта even-odd йўл (экран + тешик): вебда (CanvasKit) [Path.combine] (difference) тешик экран ичида бўлса
     // кесмасди — ёритилган элемент ҳам хира қоларди (2026-12-17 веб текшируви).
     canvas.drawPath(avaTourScrimPath(full, rr), dim);
     // Ташқи нур (прототип: 0 0 22px 8px rgba(255,165,0,.55)) ва 3 px чизиқ.

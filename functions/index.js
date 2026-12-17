@@ -277,6 +277,9 @@ attachFamilyLinks(exports, { functions, db, admin, callerPhone, canonicalUid, re
 // birthdayPromptDaily, adminGet/SetBirthdayPromptSettings.
 const { attachBirthdayPrompt } = require('./birthday_prompt');
 attachBirthdayPrompt(exports, { functions, db, admin, requireCallerRoles, notifyUserInApp });
+// «Бугун AVA'да» (эга 2026-12-17): dailyDigestHourly — туман бўйича 24 соатлик янгиликлар/имкониятлар сонлари
+// (district_digest, settings/daily_digest босқичи; ҳужжат йўқ = OFF); getMyDigest — «Сизни кутаётганлар» (фақат ўзиники).
+require('./daily_digest').attachDailyDigest(exports, { functions, db, admin, callerPhone, canonicalUid });
 // «Автомобил суғуртаси» (эга 2026-11-28): ариза → админ нарх жадвали (версия) → ҳамён/бонус/мой чегирмаси → агент полис
 // юклайди → муддат профилга; 4/3 кун эслатма; машина рағбати (бонус ёки мой дастури, сервис маркази ҳисоботи). Фақат ЯНГИ функциялар.
 const { attachCarInsurance } = require('./car_insurance');

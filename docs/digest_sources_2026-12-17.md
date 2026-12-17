@@ -17,10 +17,36 @@
 |---|---|---|---|---|
 | ♥ кузатилган маҳсулот арзонлашди (14 000 → 12 500) | `users/{uid}/favorites` `{collection, itemId, price (сақлаш пайтидаги нусха), addedAt}`; `orderBy(addedAt desc).limit(3)` → `tv_shop_items` / `wholesale_products` ҳужжати (`getAll`, fieldMask status/price/priceTiers/priceSince); нарх — `product_promo.priceOf` | rules firestore.rules:1200 (`favCreateOk`, collection ∈ tv_shop_items/wholesale_products/realty_listings/ads); илова `lib/features/favorites/data/favorites_repository.dart:34,40` | addedAt — бир майдонли (авто) | CONFIRMED |
 | Аввал қидирган (Cobalt) бўйича N янги эълон; қизиққан (тилла сирға) бўйича N таклиф | Илова юборади ≤ 3 сўз (`HomeSearchHistory` — ФАҚАТ қурилмада, SharedPreferences `home_search_history_v1`, kMax 10) → сервер `market_search_tokens.words` → энг узун сўз → `tv_shop_items` `status == active`, `searchTokens array-contains`, `createdAt >= now−24h`, `orderBy(createdAt desc)`, `count()`. Сўзлар сақланмайди/логга чиқмайди | `lib/features/home/controllers/home_search_history.dart` (kPrefKey, kMax); `ava_bubble_messages.dart:287` | `tv_shop_items (status, searchTokens CONTAINS, createdAt DESC)` — МАВЖУД | CONFIRMED; `ads` (cheap_product) қидируви киритилмаган — PROPOSED |
-| Эълонингизни бугун N киши кўрди | `shop_stats/{ownerPhone}_{yyyymmdd}` `{shopViews, productViews, …}` — фақат сервер ёзади (бир харидор × объект × кун = 1); doc get (1 ўқиш), кун калити `shop_stats.dayKey` | functions/shop_stats.js:16–17, 57; rules: фақат get | — | CONFIRMED (бугун). «Жами 128 киши» — умумий ҳисоблагич ЙЎҚ (кунлик ҳужжатлар йиғиндиси = кўп ўқиш) — UNKNOWN; `ads.views` фақат cheap_product (index.js:9670), `wholesale_products.views` — мижоз ошириши (ишончсиз) |
+| Эълонингизни бугун N киши кўрди | `shop_stats/{ownerPhone}_{yyyymmdd}` `{shopViews, productViews, …}` — фақат сервер ёзади (бир харидор × объект × кун = 1); doc get (1 ўқиш), кун калити `shop_stats.dayKey` | functions/shop_stats.js:16–17, 57; rules: фақат get | `day` — бир майдонли (авто) | CONFIRMED (бугун). «Жами» — эга 2026-12-17: кунлик ишда йиғилади (`shop_stats_total`, пастда «Кўришлар — жами»). `ads.views` фақат cheap_product (index.js:9670), `wholesale_products.views` — мижоз ошириши (ишончсиз) — ишлатилмайди |
 | Юборган жўнатма (Гурлан → Тошкент, йўлда) / кутаётган жўнатма | `logistics_orders` `ownerId == caller` / `recipient.phone == caller`, `orderBy(createdAt desc).limit(1)`; ORDER `status` — empty/cancelled/closed/disputed/problem/delivered/in_transit/awaiting_payment/ready; жавобда фақат `orderId, role, status, from/to {regionId, districtId}` (телефон, исм, манзил, координата — ЙЎҚ) | ёзувчи functions_demand/api/logistics.js:768–785; ҳолат core/logistics.js:173–186; мавжуд ўқувчи `listIncomingParcels` api/logistics.js:3415–3417 (худди шу сўров) | `(ownerId, createdAt DESC)`, `(recipient.phone, createdAt DESC)` — МАВЖУД | CONFIRMED (prod'да ORDER 0 та — 12-17 аудит) |
 | Яқин инсон туғилган кунига N кун | `holiday_birthday_index` `{ownerId, personId, md}` (исм йўқ), `ownerId == users doc id`, `md in [бугун..+birthdayDays]`, `limit(2)`; жавобда `personId` (илова исмни ўзининг `relatives` рўйхатидан олади) | functions/holiday.js:29 (BD_INDEX), :890–908 (onRelativeBirthdayIndex ёзади), :204 (birthdayMdTargets) | тенглик + `in` — бир майдонли индекслар бирлашмаси (INFERRED, композит керак эмас) | CONFIRMED (манба), INFERRED (индекс) |
 | Персона («AVA'дан нима кутасиз?») | Кодда ЙЎҚ (`persona` — lib/functions'да топилмади). Илова 2–3 имкониятни танлашда ишлатади | — | — | UNKNOWN (onboarding-149 вазифаси) |
+
+### Кўришлар — «бугун» ва «жами» (эга 2026-12-17, CONFIRMED; functions/daily_digest.js C бўлим)
+
+Жавоб: `waiting.views = null` (бугун 0 — қатор яширилади) | `{today: {shop, product}, total?: {shop, product}}`
+(`today` — аввалгидек; `total` йўқ — курсор эскирган, пастда).
+
+Вариантлар (вазифа шарти: ҳар кўришда қўшимча ёзув ЙЎҚ):
+- **Firestore `sum()` getMyDigest'да** — ўрнатилган SDK'да ЙЎҚ: `firebase-admin` 11.11.1 → `@google-cloud/firestore`
+  6.8.0, `types/firestore.d.ts` да фақат `count()` (CONFIRMED). SDK'ни (firebase-admin 12+) янгилаш — ҳамма
+  функцияларга таъсир, алоҳида қарор (PROPOSED). Бўлганда ҳам — ҳар чақирувда 1 агрегат ўқиш.
+- **Кунлик ишда йиғиш — ТАНЛАНДИ.** 04:17 иши (шу lease ичида) кечагача бўлган `shop_stats` кунлик ҳужжатларини
+  `day` бўйича битта оралиқ сўрови билан (саҳифа 1000, `select` 4 майдон) ўқиб, эга бўйича қўшади ва
+  `shop_stats_total/{ownerPhone}` `{ownerPhone, shopViews, productViews, throughDay, updatedAt}`га ёзади; умумий курсор —
+  `daily_digest_state/main.viewsThroughDay`. Нарх: кунига ≈ кеча кўрилган сотувчилар сони (S) ўқиш + S ёзиш (+ S ўқиш
+  олдинги жами учун); getMyDigest — сотувчи бўлмаганга 0 қўшимча, бугун кўрилган сотувчига +1…3.
+- Идемпотент (21-банд): эга ҳужжатидаги `throughDay` — шу кунгача қўшилган; узилган/қайта иш фақат ундан кейинги
+  кунларни қўшади (C11 тести). Бир вақтдаги иш — дайжест lease'и (битта ғолиб).
+- Миграция: алоҳида скрипт КЕРАК ЭМАС — биринчи иш (курсор йўқ) бутун тарихни ўзи йиғади, бир ишда ≤ 20 000 қатор,
+  қолгани кейинги кунларда (кун чегарасида, C12 тести). Бу вақтда «жами» йўқ (фақат «бугун»).
+- getMyDigest: жами = эга ҳужжати + оралиқ кунлар (max(курсор, эга `throughDay`) билан бугун орасида — одатда 0;
+  00:00–04:17 да 1 кун — кечаги ҳужжат) + бугун. Оралиқ > 1 кун (иш тўхтаган) ёки курсор йўқ — `total` берилмайди,
+  лог `VIEWS_TOTAL_STALE` (нотўғри «жами» кўрсатилмайди). Курсор instance кэшида фақат «кеча»га тенг бўлса.
+- Rules: `shop_stats_total` — мижозга ёпиқ (ўқиш ҳам, ёзиш ҳам; DR7). Ресторан кўришлари (`restaurants/*/view_stats`)
+  — киритилмаган (спец: эълон/дўкон кўришлари).
+- Очиқ: аккаунт ўчирилганда `shop_stats` ҳам, `shop_stats_total` ҳам ўчирилмайди (фақат сонлар, ID = телефон;
+  аввалги ҳолат билан бир хил) — UNKNOWN, эга қарори керак.
 
 ## 2 ва 5. Туман янгиликлари ва имкониятлар — `dailyDigestRun` (functions/daily_digest.js `SOURCES`)
 
@@ -67,6 +93,8 @@ members/album/sm_lists/assistant_*), кўринувчанлик ва туман 
 ## Индекслар
 
 - Жадвал: янги композит индекс КЕРАК ЭМАС (ҳар манба — битта майдон бўйича оралиқ, бир майдонли авто индекс).
+  «Жами» кўришлар: `shop_stats` `day` оралиғи + `orderBy(day)` — бир майдонли авто индекс (`firestore.indexes.json`да
+  `shop_stats` учун fieldOverride ЙЎҚ — CONFIRMED).
 - `getMyDigest`: ҳаммаси МАВЖУД — `tv_shop_items (status, searchTokens CONTAINS, createdAt DESC)`,
   `logistics_orders (ownerId, createdAt DESC)` ва `(recipient.phone, createdAt DESC)`; `favorites.addedAt` — авто;
   `holiday_birthday_index` `ownerId ==` + `md in` — композитсиз (тенглик сўрови, INFERRED; эмуляторда текширилмайди —
@@ -80,7 +108,10 @@ members/album/sm_lists/assistant_*), кўринувчанлик ва туман 
   туман ҳужжатлари (≤ 206) — кунига ≤ ≈ 260.
 - Илова: дайжест очилганда 2 get (`district_digest/{id}`, `district_digest_meta/national`), 1 соат кэш.
 - `getMyDigest`: ≤ 15 ўқиш (users 1, ♥ 3 + маҳсулот 3, қидирув count 3, кўришлар 1, жўнатма 1 + 1, туғилган кун 2;
-  эски 9 хонали ҳужжат — +1), 0 ёзиш.
+  эски 9 хонали ҳужжат — +1), 0 ёзиш. Бугун кўрилган сотувчига «жами» учун +1 (эга жами) + ≤ 1 (оралиқ кун) + ≤ 1
+  (курсор, instance кэши) = ≤ 18.
+- «Жами» кўришлар (кунлик иш): ≈ S ўқиш (кечаги кунлик ҳужжатлар) + S ўқиш (эга жамилари, `getAll`) + S ёзиш
+  (S — кеча кўрилган сотувчилар; бўш кун — 1 сўров ўқиши).
 
 ## 3–4. Нархлар («<Вилоят>да бугун энг арзон», «Бошқа вилоятлар»)
 
@@ -100,7 +131,9 @@ members/album/sm_lists/assistant_*), кўринувчанлик ва туман 
 - `district_digest_meta/national` — `{scope: 'national', schema, windowHours, asOf, news: {}, opportunities: {factories?,
   wholesale?, suppliers?, transport?}}`.
 - `daily_digest_state/main` — `{cursorHour, hours[], hashes{}, nationalHash, lastPeriodKey, lastPeriodMinutes, lastRunAt,
-  lastStats, leaseUntil?, leaseRunId?}`; `daily_digest_state/main/hours/{h}` — `{hour, schema, districts{}, national}`.
+  viewsThroughDay, lastStats{…, views}, leaseUntil?, leaseRunId?}`; `daily_digest_state/main/hours/{h}` — `{hour, schema,
+  districts{}, national}`.
+- `shop_stats_total/{ownerPhone}` — `{ownerPhone, shopViews, productViews, throughDay: 'yyyymmdd', updatedAt}` (фақат сервер).
 - `settings/daily_digest` — `{stage, internalPhones[], pilotDistrictIds[], periodMinutes (60..1440, сукут 1440 — эга 2026-12-17), birthdayDays
   (1..14, сукут 7), version}`. Ҳужжат йўқ = OFF (ёзув ҳам, callable маълумоти ҳам йўқ).
 

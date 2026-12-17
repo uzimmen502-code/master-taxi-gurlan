@@ -1,7 +1,8 @@
 /**
  * «Бугун AVA'да» (эга 2026-12-17) — firestore.rules: district_digest / district_digest_meta — тизимга кирган ҳар ким
- * (аноним сессия ҳам) ўқийди, ҳеч ким ёзмайди; daily_digest_state — клиентга ёпиқ; settings/daily_digest (тестер
- * телефонлари) — фақат админ ўқийди, клиентдан ҳеч ким ёзмайди.
+ * (аноним сессия ҳам) битта ҳужжатни ўқийди (get), рўйхат — фақат админ, ҳеч ким ёзмайди; daily_digest_state ва
+ * соатлик пақирлар — клиентга ёпиқ; settings/daily_digest (тестер телефонлари) — фақат админ ўқийди, клиентдан ҳеч
+ * ким ёзмайди.
  *
  *   firebase emulators:exec --only firestore --project demo-daily-digest-rules "node test/daily_digest_rules.test.js"
  */
@@ -18,6 +19,7 @@ const SUPER = '998909990002';
 const DIST = 'district_digest/gurlan';
 const NAT = 'district_digest_meta/national';
 const STATE = 'daily_digest_state/main';
+const HOUR = 'daily_digest_state/main/hours/492000';
 const CFG = 'settings/daily_digest';
 
 async function main() {
@@ -43,17 +45,18 @@ async function main() {
     await db.doc(`users/${SUPER}`).set({ role: 'superadmin' });
     await db.doc(DIST).set(counts);
     await db.doc(NAT).set({ scope: 'national', schema: 1, news: {}, opportunities: { wholesale: 4 } });
-    await db.doc(STATE).set({ hashes: { gurlan: 'abc' }, lastPeriodKey: 1 });
+    await db.doc(STATE).set({ hashes: { gurlan: 'abc' }, cursorHour: 492000, hours: [492000] });
+    await db.doc(HOUR).set({ hour: 492000, districts: { gurlan: counts } });
     await db.doc(CFG).set({ stage: 'internal', internalPhones: [USER], version: 1 });
     await db.doc('settings/app').set({ platformDeliveryFeePercent: 2 });
   });
 
-  await check('DR1 мусбат: фойдаланувчи, админ ва аноним сессия туман ва мамлакат дайжестини ўқийди (рўйхат ҳам)', async () => {
+  await check('DR1 мусбат: фойдаланувчи, админ ва аноним сессия туман ва мамлакат дайжестини id бўйича ўқийди', async () => {
     for (const db of [ctx(USER), ctx(ADMIN), anonSession()]) {
       await assertSucceeds(db.doc(DIST).get());
       await assertSucceeds(db.doc(NAT).get());
+      await assertSucceeds(db.doc('district_digest/xiva').get()); // йўқ ҳужжат — илова учун «янгилик йўқ»
     }
-    await assertSucceeds(ctx(USER).collection('district_digest').get());
   });
 
   await check('DR2 манфий: тизимга кирмаган — дайжестни ўқий олмайди', async () => {
@@ -61,7 +64,14 @@ async function main() {
     await assertFails(noAuth().doc(NAT).get());
   });
 
-  await check('DR3 манфий: фойдаланувчи, админ, superadmin дайжестни ёза/ўчира олмайди — фақат сервер', async () => {
+  await check('DR3 рўйхат (206 ўқиш): фойдаланувчи/аноним — йўқ, админ — бор', async () => {
+    await assertFails(ctx(USER).collection('district_digest').get());
+    await assertFails(anonSession().collection('district_digest').get());
+    await assertFails(ctx(USER).collection('district_digest_meta').get());
+    await assertSucceeds(ctx(ADMIN).collection('district_digest').get());
+  });
+
+  await check('DR4 манфий: фойдаланувчи, админ, superadmin дайжестни ёза/ўчира олмайди — фақат сервер', async () => {
     for (const p of [USER, ADMIN, SUPER]) {
       const db = ctx(p);
       await assertFails(db.doc(DIST).update({ news: { ads: 999 } }));
@@ -74,14 +84,17 @@ async function main() {
     await assertFails(anonSession().doc('district_digest/xiva').set(counts));
   });
 
-  await check('DR4 ҳолат ҳужжати (lease, хешлар) — клиентга ёпиқ (админ ҳам)', async () => {
+  await check('DR5 ҳолат ҳужжати ва соатлик пақирлар (lease, курсор, хешлар) — клиентга ёпиқ (админ ҳам)', async () => {
     for (const p of [USER, ADMIN, SUPER]) {
       await assertFails(ctx(p).doc(STATE).get());
       await assertFails(ctx(p).doc(STATE).set({ leaseUntil: null }));
+      await assertFails(ctx(p).doc(HOUR).get());
+      await assertFails(ctx(p).doc(HOUR).set({ hour: 1 }));
+      await assertFails(ctx(p).collection('daily_digest_state/main/hours').get());
     }
   });
 
-  await check('DR5 settings/daily_digest (тестер телефонлари): фойдаланувчи/аноним ўқимайди; админ ўқийди; ҳеч ким ёзмайди; бошқа созлама — аввалгидек', async () => {
+  await check('DR6 settings/daily_digest (тестер телефонлари): фойдаланувчи/аноним ўқимайди; админ ўқийди; ҳеч ким ёзмайди; бошқа созлама — аввалгидек', async () => {
     await assertFails(ctx(USER).doc(CFG).get());
     await assertFails(anonSession().doc(CFG).get());
     await assertFails(noAuth().doc(CFG).get());
@@ -91,8 +104,8 @@ async function main() {
       await assertFails(ctx(p).doc(CFG).set({ stage: 'public' }));
       await assertFails(ctx(p).doc(CFG).delete());
     }
-    await assertSucceeds(ctx(USER).doc('settings/app').get(), 'бошқа созламалар ўқилади — аввалгидек');
-    await assertSucceeds(ctx(ADMIN).doc('settings/app').update({ someAdminFlag: true }), 'бошқа созламалар — аввалгидек');
+    await assertSucceeds(ctx(USER).doc('settings/app').get());
+    await assertSucceeds(ctx(ADMIN).doc('settings/app').update({ someAdminFlag: true }));
   });
 
   await testEnv.cleanup();

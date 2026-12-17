@@ -2184,13 +2184,16 @@ service cloud.firestore {
     // «Бугун AVA'да» (эга 2026-12-17): туман дайжести — functions/daily_digest.js (dailyDigestHourly). Ичида фақат
     // агрегат сонлар (туман бўйича 24 соатдаги янги эълон/иш/маҳсулот ва ҳ.к.) — ПИИ йўқ. Ўқиш — тизимга кирган ҳар ким
     // (аноним ҳам: меҳмонга ҳам туман янгиликлари; callable чақирувисиз — 0 функция чақируви, SDK кэши); ёзиш — фақат
-    // сервер. Ҳолат ҳужжати (`daily_digest_state`) — match йўқ = клиентга ёпиқ. Тест: daily_digest_rules.test.js
+    // сервер. Илова битта ҳужжатни id бўйича ўқийди (get); рўйхат (list, 206 туман = 206 ўқиш) — фақат админ.
+    // Ҳолат ҳужжати ва соатлик пақирлар (`daily_digest_state/**`) — match йўқ = клиентга ёпиқ. Тест: daily_digest_rules.test.js
     match /district_digest/{districtId} {
-      allow read: if isAuth();
+      allow get: if isAuth();
+      allow list: if isAdmin();
       allow write: if false;
     }
     match /district_digest_meta/{docId} {
-      allow read: if isAuth();
+      allow get: if isAuth();
+      allow list: if isAdmin();
       allow write: if false;
     }
     match /sm_price_flags/{productId} {

@@ -1,0 +1,177 @@
+/**
+ * «Бугун AVA'да» (эга 2026-12-17) — functions/daily_digest.js соф қисмлари: созлама, соат × туман гуруҳлаш, пақирлар
+ * йиғиндиси, курсор, ёзиш режаси, қидирув сўзлари тозалаш, туғилган кун саналари, ♥ арзонлашиш, жўнатма қатори (ПИИ'сиз),
+ * манбалар шартномаси.
+ *
+ *   node test/daily_digest_pure.test.js
+ */
+'use strict';
+const assert = require('assert');
+const dd = require('../daily_digest');
+
+const results = [];
+const check = (name, fn) => {
+  try { fn(); results.push(true); console.log(`PASS - ${name}`); } catch (e) { results.push(false); console.log(`FAIL - ${name} :: ${e.stack || e.message}`); }
+};
+const H = 3600000;
+const ts = (ms) => ({ toMillis: () => ms });
+// Тест манбалари (ҳақиқий SOURCES шартномаси — DP10).
+const SRC_A = {
+  key: 'a', collection: 'col_a', created: { field: 'createdAt', kind: 'ts' }, fields: ['createdAt', 'status', 'districtId', 'type'],
+  districtOf: (d) => d.districtId,
+  bump: (d, add) => {
+    if (d.status !== 'active') return;
+    add('news', d.type === 'work' ? 'jobs' : 'ads');
+    if (d.type === 'work') add('opportunities', 'jobs');
+  },
+};
+const SRC_N = {
+  key: 'n', collection: 'col_n', national: true, created: { field: 'at', kind: 'ms' }, fields: ['at', 'ok'],
+  districtOf: () => null,
+  bump: (d, add) => { if (d.ok === true) add('opportunities', 'wholesale'); },
+};
+
+check('DP1 созлама: ҳужжат йўқ/бузуқ = OFF; давр ва кунлар чегарада, телефон/туман рўйхати тозаланади', () => {
+  assert.strictEqual(dd.normalizeSettings(null).stage, 'off');
+  assert.strictEqual(dd.normalizeSettings({ stage: 'PUBLIC' }).stage, 'off');
+  assert.strictEqual(dd.normalizeSettings({ stage: 'pilot' }).stage, 'pilot');
+  const s = dd.normalizeSettings({ stage: 'internal', periodMinutes: 30, birthdayDays: 99, internalPhones: ['998901234567', '901234567', 5, '998901234567'],
+    pilotDistrictIds: ['gurlan', 'Bad Id', 'gurlan'] });
+  assert.strictEqual(s.periodMinutes, 60);
+  assert.strictEqual(s.birthdayDays, 7);
+  assert.deepStrictEqual(s.internalPhones, ['998901234567']);
+  assert.deepStrictEqual(s.pilotDistrictIds, ['gurlan']);
+  assert.strictEqual(dd.normalizeSettings({ stage: 'public', periodMinutes: 1440 }).periodMinutes, 1440);
+  assert.strictEqual(dd.normalizeSettings({ stage: 'public', periodMinutes: 1441 }).periodMinutes, 60);
+  assert.strictEqual(dd.periodKeyOf(2 * H - 1, 60), 1);
+  assert.strictEqual(dd.periodKeyOf(2 * H, 60), 2);
+});
+
+check('DP2 гуруҳлаш: соат × туман, кўринмайдиган ва тумансиз ҳужжат саналмайди, мамлакат манбаси алоҳида', () => {
+  const t0 = 1000 * H;
+  const g = dd.groupByHour({
+    a: [
+      { createdAt: ts(t0 + 5), status: 'active', districtId: 'gurlan', type: 'ad' },
+      { createdAt: ts(t0 + 10), status: 'active', districtId: 'gurlan', type: 'work' },
+      { createdAt: ts(t0 + H + 1), status: 'active', districtId: 'urganch', type: 'ad' },
+      { createdAt: ts(t0 + 7), status: 'pending', districtId: 'gurlan', type: 'ad' },
+      { createdAt: ts(t0 + 8), status: 'active', type: 'ad' },
+      { createdAt: ts(t0 + 9), status: 'active', districtId: 'Not Valid!', type: 'ad' },
+      { status: 'active', districtId: 'gurlan', type: 'ad' },
+      null,
+    ],
+    n: [{ at: t0 + 3, ok: true }, { at: t0 + 4, ok: false }],
+  }, [SRC_A, SRC_N]);
+  assert.deepStrictEqual(Object.keys(g.hours).sort(), ['1000', '1001']);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(g.hours[1000].districts)), { gurlan: { news: { ads: 1, jobs: 1 }, opportunities: { jobs: 1 } } });
+  assert.deepStrictEqual(g.hours[1000].national, { news: {}, opportunities: { wholesale: 1 } });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(g.hours[1001].districts)), { urganch: { news: { ads: 1 }, opportunities: {} } });
+  assert.deepStrictEqual(g.stats.a, { docs: 8, counted: 3, noDistrict: 2 });
+  assert.deepStrictEqual(g.stats.n, { docs: 2, counted: 1, noDistrict: 0 });
+});
+
+check('DP3 пақирлар йиғиндиси: туман бўйича қўшилади, бузуқ қиймат/калит ташланади, бўш — туман йўқ', () => {
+  const s = dd.sumBuckets([
+    { districts: { gurlan: { news: { ads: 2 }, opportunities: {} } }, national: { news: {}, opportunities: { wholesale: 1 } } },
+    { districts: { gurlan: { news: { ads: 1, jobs: 3 }, opportunities: { jobs: 3 } }, xiva: { news: { ads: -1, products: 1.5 } } },
+      national: { opportunities: { wholesale: 2 } } },
+    { districts: { 'Bad Id': { news: { ads: 5 } } } },
+    null,
+  ]);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(s.districts)), {
+    gurlan: { news: { ads: 3, jobs: 3 }, opportunities: { jobs: 3 } },
+    xiva: { news: {}, opportunities: {} },
+  });
+  assert.deepStrictEqual(s.national, { news: {}, opportunities: { wholesale: 3 } });
+  assert.deepStrictEqual(Object.keys(dd.sumBuckets([]).districts), []);
+});
+
+check('DP4 ёзиш режаси: ўзгармаган — ёзилмайди, бўшаган — ўчирилади, бўш туман — ёзилмайди, тартиб детерминистик', () => {
+  const a = { news: { ads: 1 }, opportunities: {} };
+  const p1 = dd.planWrites({}, { urganch: a, gurlan: a, xiva: { news: {}, opportunities: {} } });
+  assert.deepStrictEqual(p1.write, ['gurlan', 'urganch']);
+  assert.deepStrictEqual(p1.del, []);
+  const p2 = dd.planWrites(p1.hashes, { gurlan: a, urganch: { news: { ads: 2 }, opportunities: {} } });
+  assert.deepStrictEqual(p2.write, ['urganch']);
+  const p3 = dd.planWrites(p2.hashes, { gurlan: a });
+  assert.deepStrictEqual(p3.write, []);
+  assert.deepStrictEqual(p3.del, ['urganch']);
+  // Калит тартиби хешга таъсир қилмайди.
+  assert.strictEqual(dd.hashOf({ news: { a: 1, b: 2 }, opportunities: {} }), dd.hashOf({ opportunities: {}, news: { b: 2, a: 1 } }));
+});
+
+check('DP5 курсор: йўқ — тўлиқ 24 соат; эски — ойна бошига; келажак — ҳозирги соатга', () => {
+  assert.strictEqual(dd.scanFromHour(null, 1000), 977);
+  assert.strictEqual(dd.scanFromHour(999, 1000), 999);
+  assert.strictEqual(dd.scanFromHour(10, 1000), 977);
+  assert.strictEqual(dd.scanFromHour(1005, 1000), 1000);
+  assert.strictEqual(dd.scanFromHour('999', 1000), 977);
+  assert.strictEqual(dd.hourOf(1000 * H + H - 1), 1000);
+});
+
+check('DP6 қидирув сўзлари: ≤ 3, сатр эмас/бўш ташланади, бошқарув белгилари, ≤ 40 белги, бир хил токен — бир марта', () => {
+  assert.deepStrictEqual(dd.sanitizeTerms(undefined), []);
+  assert.deepStrictEqual(dd.sanitizeTerms('шакар'), []);
+  const out = dd.sanitizeTerms(['  Chevrolet\u0000  Cobalt ', 5, '', '   ', 'COBALT chevrolet', 'шакар', 'тилла сирға', 'ун']);
+  assert.strictEqual(out.length, 3);
+  assert.deepStrictEqual(out[0], { term: 'Chevrolet Cobalt', token: 'chevrolet' });
+  assert.strictEqual(out[1].term, 'шакар');
+  assert.strictEqual(out[2].term, 'тилла сирға');
+  const long = dd.sanitizeTerms(['а'.repeat(500)]);
+  assert.ok(long.length <= 1 && (!long.length || long[0].term.length <= 40));
+  for (const r of out) assert.ok(r.token.length >= 1 && r.term.length <= 40);
+});
+
+check('DP7 туғилган кун саналари: 0..N кун, 02-28 (кабиса эмас) → 02-29 ҳам', () => {
+  const t = dd.birthdayTargets('2026-12-17', 3);
+  assert.deepStrictEqual(t, [{ md: '12-17', daysLeft: 0 }, { md: '12-18', daysLeft: 1 }, { md: '12-19', daysLeft: 2 }, { md: '12-20', daysLeft: 3 }]);
+  const f = dd.birthdayTargets('2027-02-27', 1);
+  assert.deepStrictEqual(f.map((x) => x.md), ['02-27', '02-28', '02-29']);
+});
+
+check('DP8 ♥ арзонлашиш: фақат кўринадиган маҳсулот, нарх пасайган бўлса; тенг/қиммат/нархсиз — йўқ', () => {
+  const vis = (c, i) => i.status === 'active';
+  const fav = { collection: 'tv_shop_items', itemId: 'p1', price: 14000 };
+  assert.deepStrictEqual(dd.favoriteDrop(fav, { status: 'active', price: 12500, priceSince: ts(5) }, vis), { oldPrice: 14000, newPrice: 12500, priceSinceMs: 5 });
+  assert.strictEqual(dd.favoriteDrop(fav, { status: 'active', price: 14000 }, vis), null);
+  assert.strictEqual(dd.favoriteDrop(fav, { status: 'active', price: 15000 }, vis), null);
+  assert.strictEqual(dd.favoriteDrop(fav, { status: 'blocked', price: 100 }, vis), null);
+  assert.strictEqual(dd.favoriteDrop(fav, null, vis), null);
+  assert.strictEqual(dd.favoriteDrop({ ...fav, price: undefined }, { status: 'active', price: 100 }, vis), null);
+  assert.strictEqual(dd.favoriteDrop({ ...fav, price: 14000.5 }, { status: 'active', price: 100 }, vis), null);
+});
+
+check('DP9 жўнатма қатори: фақат id/ҳолат/туман — телефон, исм, манзил ЙЎҚ; ёпилган — йўқ', () => {
+  const o = { status: 'in_transit', ownerId: '998901111111', recipient: { phone: '998902222222', name: 'Ali' },
+    origin: { regionId: 'xorazm', districtId: 'gurlan', address: 'кўча 1', lat: 41 }, destination: { regionId: 'toshkent_sh', districtId: 'chilonzor' } };
+  const r = dd.parcelRowOf('o1', o, 'sent');
+  assert.deepStrictEqual(r, { orderId: 'o1', role: 'sent', status: 'in_transit', from: { regionId: 'xorazm', districtId: 'gurlan' },
+    to: { regionId: 'toshkent_sh', districtId: 'chilonzor' } });
+  assert.ok(!/9989|Ali|кўча/.test(JSON.stringify(r)));
+  assert.strictEqual(dd.parcelRowOf('o2', { ...o, status: 'closed' }, 'sent'), null);
+  assert.strictEqual(dd.parcelRowOf('o3', { ...o, status: 'cancelled' }, 'sent'), null);
+});
+
+check('DP10 манбалар шартномаси: калит ноёб, created майдони select()да, bump калитлари рўйхатда', () => {
+  const keys = new Set();
+  for (const src of dd.SOURCES) {
+    assert.ok(/^[a-zA-Z0-9_]+$/.test(src.key) && !keys.has(src.key), `key ${src.key}`);
+    keys.add(src.key);
+    assert.ok(typeof src.collection === 'string' && src.collection.length > 0);
+    assert.ok(['ts', 'ms'].includes(src.created.kind));
+    assert.ok(src.fields.includes(src.created.field), `${src.key}: created майдони select()да йўқ`);
+    assert.strictEqual(typeof src.bump, 'function');
+    assert.strictEqual(typeof src.districtOf, 'function');
+    // Ҳар манба bump'и фақат рўйхатдаги калитлар.
+    const seen = [];
+    const probe = src.probe || [];
+    for (const d of probe) src.bump(d, (s, k) => seen.push([s, k]));
+    for (const [s, k] of seen) {
+      assert.ok(s === 'news' ? dd.NEWS_KEYS.includes(k) : s === 'opportunities' && dd.OPPORTUNITY_KEYS.includes(k), `${src.key}: ${s}.${k}`);
+    }
+  }
+});
+
+const ok = results.filter(Boolean).length;
+console.log(`\n${ok} passed, ${results.length - ok} failed`);
+process.exit(ok === results.length ? 0 : 1);

@@ -67,6 +67,11 @@ import '../driver_hub/driver_hub_actions.dart';
 import '../driver_hub/screens/driver_hub_screen.dart';
 import '../../shared/car/car_edit_dialog.dart';
 import '../assistant/assistant_entry.dart';
+import '../assistant/floating/ava_bubble_controller.dart' show AvaBubbleController;
+import '../assistant/floating/ava_bubble_overlay.dart' show avaBubbleRestRect;
+import '../assistant/tour/ava_tour_model.dart';
+import '../assistant/tour/ava_tour_overlay.dart';
+import '../splash_ad/splash_ad_purchase_service.dart' show AdPlacementIds, SplashAdPurchaseService;
 import '../demand_offer/data/demand_repository.dart';
 import '../demand_offer/presentation/activity/demand_activity_entry.dart'
     show kDemandUiAdapters;
@@ -249,6 +254,24 @@ class _HomeViewState extends State<_HomeView> {
   /// Вебда кўриш учун (`?ava_preview=gate` / `?ava_preview=tour`) — фақат веб, ёзувсиз ([PreviewProfileGateWriter]).
   static String get _webPreview => kIsWeb ? (Uri.base.queryParameters['ava_preview'] ?? '') : '';
 
+  // ─── Тур (эга 2026-12-17) ──────────────────────────────────────────────────
+  /// Тур очиқ — одамчалар анимацияси тўхтайди (прототип қоидаси), қайта очилмайди.
+  final _tourActive = ValueNotifier<bool>(false);
+
+  /// Одамчалар анимацияси тўхташи: қидирув натижалари очиқ ЁКИ тур очиқ.
+  final _crowdPaused = ValueNotifier<bool>(false);
+
+  /// ① қадамда тепа карусел ҳамён слайдида ушлаб турилади ([HomeTopCarousel.hold]).
+  final _tourWalletHold = ValueNotifier<bool>(false);
+
+  /// Тур ёритадиган ҲАҚИҚИЙ бўлимлар (ўлчами `findRenderObject` орқали; бошқа қадамлар мавжуд ValueKey бўйича).
+  final _tourCarouselKey = GlobalKey(debugLabel: 'tour_carousel');
+  final _tourMarketsKey = GlobalKey(debugLabel: 'tour_markets');
+  final _tourServicesKey = GlobalKey(debugLabel: 'tour_services');
+  final _tourTransportKey = GlobalKey(debugLabel: 'tour_transport');
+
+  void _syncCrowdPaused() => _crowdPaused.value = _searchResultsOpen.value || _tourActive.value;
+
   /// Тортиб янгилаш ҳисоблагичи: ошса, бўлимлар қайта яратилади ва ўз
   /// маълумотини қайта сўрайди (қаранг: [_refreshHome]).
   int _refreshEpoch = 0;
@@ -284,6 +307,10 @@ class _HomeViewState extends State<_HomeView> {
     GeoContext.revision.addListener(_configListener!);
     // Android App Link (`/s/<id>`) илова очиқ турганда келди — шу ерда очилади (cold start — пастдаги post-frame).
     PendingShopLink.arrivals.addListener(_onShopLinkArrived);
+    // Тур (эга 2026-12-17): одамчалар тур пайтида тўхтайди; «Иловани таништир» сўрови ([AvaTourHub.request]).
+    _searchResultsOpen.addListener(_syncCrowdPaused);
+    _tourActive.addListener(_syncCrowdPaused);
+    AvaTourHub.requests.addListener(_onTourRequested);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(ServiceConfigHolder.bootstrap());
@@ -336,8 +363,214 @@ class _HomeViewState extends State<_HomeView> {
       await _waitHomeIdle();
       if (!mounted) return;
       await _maybeShowProfileGate(preview: _webPreview == 'gate');
+      // Тур — «ёш ва жинс» ойнасидан КЕЙИН (бир марта).
+      await _waitHomeIdle();
+      if (!mounted) return;
+      await _maybeAutoStartTour();
     } catch (e) {
       debugPrint('[Home] FIRST_OPEN_SEQUENCE_FAILED: $e');
+    }
+  }
+
+  // ─── Тур: иловани жонли таништириш (эга дизайни 2026-12-15, 2026-12-17) ─────
+
+  /// Бир марта ўзи: биринчи очилишда ва эски фойдаланувчига янгиланишдан кейин ([shouldAutoShowAvaTour]).
+  /// Вебда `?ava_preview=tour` — ҳар сафар.
+  Future<void> _maybeAutoStartTour() async {
+    const store = AvaTourStore();
+    final preview = _webPreview == 'tour';
+    if (!preview &&
+        !shouldAutoShowAvaTour(
+          seen: await store.seen(),
+          firstInstallMs: await store.firstInstallMs(),
+          now: DateTime.now(),
+        )) {
+      return;
+    }
+    if (!mounted) return;
+    await _startTour(auto: !preview);
+  }
+
+  /// «Иловани таништир» сўрови ([AvaTourHub.request]) — бош саҳифа бўш бўлгач очилади.
+  void _onTourRequested() {
+    if (!mounted || _tourActive.value) return;
+    unawaited(() async {
+      if (_tab != AvaNavTab.home) _selectTab(AvaNavTab.home);
+      await _waitHomeIdle();
+      if (mounted) await _startTour();
+    }());
+  }
+
+  /// Туманда кўринадиган бозор карточкалари (Супермаркетсиз) — ③ қадам шуларнинг биринчи 3 тасини ёритади.
+  List<String> _tourMarketIds() => [
+        for (final e in visibleHomeMarkets(HomeModuleGate.showInGrid))
+          if (e.id != 'supermarket') e.id,
+      ];
+
+  /// Шу туманда кўринадиган бўлимлар — «1 / N» даги N шулардан (ёпиқ бўлим турда ҳам йўқ).
+  Set<AvaTourStepId> _tourVisibleSteps({required bool robot}) => {
+        AvaTourStepId.wallet,
+        if (HomeModuleGate.showInGrid('supermarket')) AvaTourStepId.supermarket,
+        if (_tourMarketIds().isNotEmpty) AvaTourStepId.markets,
+        if (_adsServicesCards(_user).isNotEmpty) AvaTourStepId.services,
+        if (_transportCards().isNotEmpty) AvaTourStepId.transport,
+        AvaTourStepId.plus,
+        if (robot) AvaTourStepId.robot,
+      };
+
+  /// Элементнинг экрандаги жойи (глобал). Бўлимлар — GlobalKey; карточкалар ва «＋» — мавжуд ValueKey'лар.
+  Rect? _tourRectOf(AvaTourStepId id) {
+    switch (id) {
+      case AvaTourStepId.wallet:
+        return avaTourRectOf(_tourCarouselKey.currentContext);
+      case AvaTourStepId.supermarket:
+        return avaTourRectOfKey(_tourMarketsKey.currentContext, const ValueKey('home_lite_card_market_supermarket'));
+      case AvaTourStepId.markets:
+        final root = _tourMarketsKey.currentContext;
+        return avaTourUnion([
+          for (final m in _tourMarketIds().take(3)) avaTourRectOfKey(root, ValueKey('home_lite_card_market_$m')),
+        ]);
+      case AvaTourStepId.services:
+        return avaTourRectOf(_tourServicesKey.currentContext);
+      case AvaTourStepId.transport:
+        return avaTourRectOf(_tourTransportKey.currentContext);
+      case AvaTourStepId.plus:
+        return mounted ? avaTourRectOfKey(context, const ValueKey('ava_nav_create')) : null;
+      case AvaTourStepId.robot:
+        return null; // [AvaTourConfig.robotRect]
+    }
+  }
+
+  /// Элементни кўринадиган жойга суриш: ① — тепага; бошқалари — тепа қатор остига. «＋» ва робот — сурилмайди.
+  Future<void> _tourScrollTo(AvaTourStepId id) async {
+    if (id == AvaTourStepId.plus || id == AvaTourStepId.robot || !mounted || !_homeScroll.hasClients) return;
+    final pos = _homeScroll.position;
+    double target;
+    if (id == AvaTourStepId.wallet) {
+      target = pos.minScrollExtent;
+    } else {
+      final r = _tourRectOf(id);
+      if (r == null) return;
+      target = (pos.pixels + r.top - (MediaQuery.paddingOf(context).top + 64))
+          .clamp(pos.minScrollExtent, pos.maxScrollExtent)
+          .toDouble();
+    }
+    if ((target - pos.pixels).abs() < 1) return;
+    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+      _homeScroll.jumpTo(target);
+      return;
+    }
+    await _homeScroll.animateTo(target, duration: const Duration(milliseconds: 420), curve: Curves.easeInOutCubic);
+  }
+
+  /// ① қадам: тепа банер реклама нархи — тарифдан (`splashAdGetPurchaseInfo`, жой `home_top_ticker`; «Реклама бериш»
+  /// маркази билан бир манба). Туман нархи бўлмаса ёки хато — `null` (рақамсиз матн; 9-банд: hardcode йўқ).
+  Future<String?> _tourAdPrice() async {
+    try {
+      final info = await SplashAdPurchaseService().getInfo(placement: AdPlacementIds.homeTopTicker);
+      final perDay = info.available && info.areaLevels.contains('district') ? info.perDay['district'] : null;
+      return perDay != null && perDay > 0 ? formatMoney(perDay) : null;
+    } catch (e) {
+      debugPrint('[Home] TOUR_AD_PRICE_FAILED: $e');
+      return null;
+    }
+  }
+
+  /// Турни очиш (ўзи ёки «Иловани таништир»). [auto] — бир марталик белги шу пайтда қўйилади.
+  Future<void> _startTour({bool auto = false}) async {
+    if (!mounted || _tourActive.value) return;
+    if (_tab != AvaNavTab.home) _selectTab(AvaNavTab.home);
+    final home = context.read<HomeController>();
+    final registered = phoneDigits(home.phone).length >= 9;
+    final bubble = AvaBubbleController.instance;
+    // Робот чегаралари (эга 2026-12-14): `ai_bubble` ёпиқ ёки фойдаланувчи ўчирган — роботсиз, ⑦ қадамсиз.
+    final robot = bubble.robotEnabled;
+    final steps = buildAvaTourSteps(_tourVisibleSteps(robot: robot));
+    const store = AvaTourStore();
+    if (auto) await store.markSeen();
+    if (!mounted) return;
+    _tourActive.value = true;
+    debugPrint('[Home] tour start auto=$auto steps=${steps.length} robot=$robot registered=$registered');
+    final AvaTourOutcome outcome;
+    try {
+      outcome = await showAvaTour(
+        context,
+        AvaTourConfig(
+          steps: steps,
+          registered: registered,
+          firstName: avaTourFirstName(_viewerName(_user, home)),
+          robot: robot,
+          rectOf: _tourRectOf,
+          scrollTo: _tourScrollTo,
+          robotRect: (size, padding) => avaBubbleRestRect(size, padding, right: bubble.onRight, dy: bubble.dy),
+          adPrice: registered ? _tourAdPrice : null,
+          onStep: (id) {
+            final hold = id == AvaTourStepId.wallet;
+            if (hold && !_tourWalletHold.value && mounted) setState(() => _walletReveal++);
+            _tourWalletHold.value = hold;
+          },
+        ),
+      );
+    } finally {
+      _tourWalletHold.value = false;
+      _tourActive.value = false;
+    }
+    final persona = outcome.persona;
+    if (persona != null) unawaited(store.savePersona(persona));
+    if (outcome.completed) unawaited(store.markDone());
+    if (!mounted) return;
+    switch (outcome.end) {
+      case AvaTourEnd.finished:
+        // ҲУК: «Бугун AVA'да» (B4) тур тугагач шу ерда очилади; ҳозир уланмаган (`null`).
+        await AvaTourHub.afterFinish?.call(context);
+      case AvaTourEnd.cta:
+        final step = outcome.step;
+        if (step != null) await _runTourCta(step);
+      case AvaTourEnd.register:
+        needPhoneForAction(context);
+      case AvaTourEnd.later:
+        if (robot) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(context.tr('tour_later_toast')),
+            duration: const Duration(seconds: 3),
+          ));
+        }
+      case AvaTourEnd.skipped:
+      case AvaTourEnd.closed:
+        break;
+    }
+  }
+
+  /// Қадам амали — МАВЖУД экранлар ва дарвозалар (＋ менюси билан бир хил йўллар).
+  Future<void> _runTourCta(AvaTourStepId step) async {
+    final phone = canonicalPhoneId(context.read<HomeController>().phone);
+    final hasPhone = phoneDigits(phone).length >= 9;
+    switch (step) {
+      case AvaTourStepId.wallet:
+        await _push(const AdCenterScreen(initial: AdPlacementKind.homeTopTicker));
+      case AvaTourStepId.supermarket:
+        await _openHomeMarket(kHomeMarketEntries.firstWhere((e) => e.id == 'supermarket'));
+      case AvaTourStepId.markets:
+      case AvaTourStepId.services:
+        if (!hasPhone) { needPhoneForAction(context); return; }
+        await _openGated(
+          'jobs',
+          JobsScreen(kind: step == AvaTourStepId.markets ? AdKind.ad : AdKind.service, openAddSheet: true),
+        );
+      case AvaTourStepId.transport:
+        if (!hasPhone) { needPhoneForAction(context); return; }
+        await _openWork();
+      case AvaTourStepId.plus:
+        if (!hasPhone) { needPhoneForAction(context); return; }
+        // ＋ → «Онлайн дўкон» билан бир хил: дўкони бор — доим; йўқ — `cheap_products_home` дарвозаси.
+        if (!_shop.any && !HomeModuleGate.canOpen('cheap_products_home')) {
+          HomeModuleGate.onTapBlocked(context, 'cheap_products_home');
+          return;
+        }
+        await openMyShop(context, phone: phone, presence: _shop, push: _push);
+        if (mounted) unawaited(_refreshShopPresence());
+      case AvaTourStepId.robot:
+        break;
     }
   }
 
@@ -541,7 +774,13 @@ class _HomeViewState extends State<_HomeView> {
   void dispose() {
     _adFeed.dispose();
     _tickerPaid.dispose();
+    AvaTourHub.requests.removeListener(_onTourRequested);
+    _searchResultsOpen.removeListener(_syncCrowdPaused);
+    _tourActive.removeListener(_syncCrowdPaused);
     _searchResultsOpen.dispose();
+    _tourActive.dispose();
+    _crowdPaused.dispose();
+    _tourWalletHold.dispose();
     _deferredBootstrapTimer?.cancel();
     _promoSub?.cancel();
     _unread.dispose();
@@ -2180,12 +2419,15 @@ class _HomeViewState extends State<_HomeView> {
                               key: ValueKey('home_ticker_top_gap'),
                               height: kHomeWalletTickerGap,
                             ),
-                            StreamBuilder<List<HomeTickerAd>>(
+                            KeyedSubtree(
+                              key: _tourCarouselKey,
+                              child: StreamBuilder<List<HomeTickerAd>>(
                               stream: _tickerStreamFor(context.read<HomeTickerRepository>()),
                               builder: (context, snap) => ValueListenableBuilder<List<HomeBannerPaidAd>>(
                                 valueListenable: _tickerPaid,
                                 builder: (context, paid, _) => HomeTopCarousel(
                                   walletReveal: _walletReveal,
+                                  hold: _tourWalletHold,
                                   texts: snap.data ?? const <HomeTickerAd>[],
                                   paid: paid,
                                   paidEligible: _tickerPaidEligible,
@@ -2213,6 +2455,7 @@ class _HomeViewState extends State<_HomeView> {
                                 ),
                               ),
                             ),
+                            ),
                             // Қидирув — баннердан кейин (эга 2026-11-20 «енгил дизайн»): иконка майдон ичида.
                             const SizedBox(height: 12),
                             KeyedSubtree(
@@ -2235,9 +2478,12 @@ class _HomeViewState extends State<_HomeView> {
                             ),
                             // «Бозорлар» (эга 2026-11-20): 11 карточка эга тартибида, ҳар бири ўз дарвозаси билан.
                             // Эга 2026-11-28: саватча карточкаси Супермаркетдан кейин, «Заводлар» Улгуржидан кейин; «Аралаш бозор» карточкаси йўқ.
-                            HomeMarketsBlock(onOpen: _openHomeMarket, basketCard: _basketCard(), supermarketBasketCard: _basketCardData(), holidayMarketCard: _holidayMarketCard(),
+                            KeyedSubtree(
+                              key: _tourMarketsKey,
+                              child: HomeMarketsBlock(onOpen: _openHomeMarket, basketCard: _basketCard(), supermarketBasketCard: _basketCardData(), holidayMarketCard: _holidayMarketCard(),
                               crowdCeilingKey: _searchCeilingKey,
-                              crowdPaused: _searchResultsOpen,
+                              // Қидирув натижалари очиқ ёки тур очиқ (эга 2026-12-17) — одамчалар тўхтайди.
+                              crowdPaused: _crowdPaused,
                               // Эга 2026-12-06: одамчалар фойдаланувчини исми билан чақиради.
                               viewerName: _viewerName(user, home),
                               viewerGender: _viewerGender(user, home),
@@ -2253,6 +2499,7 @@ class _HomeViewState extends State<_HomeView> {
                                 onTap: _openAllServices,
                               ),
                               titleTrailingLabel: context.tr(kHomeAllServicesTitleKey),
+                            ),
                             ),
                             // Реклама каруселлари (эга 2026-11-28): «Бозорлар» / «Эълон ва хизматлар» / «Транспорт» дан кейин.
                             _adCarousel(HomeAdPlacement.markets),
@@ -2283,17 +2530,23 @@ class _HomeViewState extends State<_HomeView> {
                             // Эга 2026-11-29: «Эълон ва хизматлар» олдида 4-карусел (доим; реклама бўлмаса намуна расмлар).
                             _adCarousel(HomeAdPlacement.beforeServices),
                             // «Эълон ва хизматлар» (эга 2026-11-20).
-                            HomeLiteSection(
-                              key: const ValueKey('home_section_ads_services'),
-                              title: context.tr(kHomeAdsServicesSectionTitleKey),
-                              cards: _adsServicesCards(user),
+                            KeyedSubtree(
+                              key: _tourServicesKey,
+                              child: HomeLiteSection(
+                                key: const ValueKey('home_section_ads_services'),
+                                title: context.tr(kHomeAdsServicesSectionTitleKey),
+                                cards: _adsServicesCards(user),
+                              ),
                             ),
                             _adCarousel(HomeAdPlacement.services),
                             // «Транспорт ва логистика» (эга 2026-11-20). Халқаро такси/юк — кейинга.
-                            HomeLiteSection(
-                              key: const ValueKey('home_section_transport'),
-                              title: context.tr(kHomeTransportSectionTitleKey),
-                              cards: _transportCards(),
+                            KeyedSubtree(
+                              key: _tourTransportKey,
+                              child: HomeLiteSection(
+                                key: const ValueKey('home_section_transport'),
+                                title: context.tr(kHomeTransportSectionTitleKey),
+                                cards: _transportCards(),
+                              ),
                             ),
                             _adCarousel(HomeAdPlacement.transport),
                             // Ресторанлар тасмаси (кафе карточкалари, «Уй таоми» белгиси) — аввалгидек (эга 2026-11-20 «б»), [kHomeShowRestaurantsStrip].

@@ -154,6 +154,10 @@ class AvaBubbleController extends ChangeNotifier {
 
   bool get hiddenToday => _hiddenDay.isNotEmpty && _hiddenDay == _day(_now());
 
+  /// Робот шу фойдаланувчида умуман кўринадими (экран/route шартларисиз): модул `ai_bubble` ёқиқ, қурилмада
+  /// ўчирилмаган ва бугунга яширилмаган. Тур (эга 2026-12-17) шунга қараб роботли ёки роботсиз кўрсатилади.
+  bool get robotEnabled => _loaded && !_off && !hiddenToday && _moduleOn();
+
   /// Экран тури — энг охирги очилган фаол белги (масалан, Супермаркет); йўқ — [AvaBubbleModules.home].
   String get module => scopedModule ?? AvaBubbleModules.home;
 

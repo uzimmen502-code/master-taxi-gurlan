@@ -896,6 +896,41 @@ async function main() {
     assert.deepStrictEqual([f.active, f.clearReason], [false, 'normal']);
   });
 
+  await check('F31 «Гурландан» (эга 2026-12-17): энг арзон сотувчи тумани `d` — вилоят ва гуруҳ қаторида; туман йўқ — майдон йўқ; кунлик нусхада йўқ; қайта ишлаш — айнан ўзи', async () => {
+    await clearEmulator();
+    await db.doc('taxonomy/supermarket').set(TAX);
+    const S1 = '998901110001';
+    const S2 = '998901110002';
+    const S3 = '998901110003';
+    // Ҳамкор ҳужжатларида ПИИ бор (телефон id, исм, манзил) — индексга фақат туман id тушиши керак.
+    await db.doc(`sm_partners/${S1}`).set({ districtId: 'gurlan', regionId: 'xorazm', ownerName: 'Ali Valiyev', address: 'Gurlan, 5-uy', status: 'active' });
+    await db.doc(`sm_partners/${S2}`).set({ districtId: 'urganch', regionId: 'xorazm', ownerName: 'Vali Aliyev', status: 'active' });
+    await db.doc(`sm_partners/${S3}`).set({ regionId: 'xorazm', status: 'active' }); // туман йўқ (эски ҳужжат)
+    const put = (id, seller, x) => db.doc(`platform_products/${id}`).set(OFFER(id, { smPartnerKey: sm.partnerKeyOf(seller), ...x }));
+    await Promise.all([
+      put('a', S2, { price: 16000 }),
+      put('b', S1, { price: 15000 }), // xorazm энг арзони — Гурлан
+      put('c', S3, { price: 15500, smGroupId: 'oil', unit: 'l' }),
+      put('d', S2, { price: 15800, smGroupId: 'oil', unit: 'l' }),
+    ]);
+    const out = await X.runPriceIndex(db, admin, { nowMs: at(D1), log });
+    assert.strictEqual(out.regions, 1);
+    const x = await get('sm_price_index/xorazm');
+    assert.deepStrictEqual(x.rows, [
+      { g: 'oil', v: '', u: 'l', p: 15500, n: 2, s: 2, id: 'c' }, // энг арзон сотувчида туман йўқ — `d` йўқ
+      { g: 'rice', v: '', u: 'kg', p: 15000, n: 2, s: 2, id: 'b', d: 'gurlan' },
+    ]);
+    assert.deepStrictEqual((await get('sm_price_index_groups/rice')).rows, [{ r: 'xorazm', v: '', u: 'kg', p: 15000, n: 2, s: 2, id: 'b', d: 'gurlan' }]);
+    assert.deepStrictEqual((await get(`sm_price_index/xorazm/days/${D1}`)).rows[1], { g: 'rice', v: '', u: 'kg', p: 15000, n: 2 }, 'кунлик нусхада d йўқ');
+    const json = JSON.stringify([x, await get('sm_price_index_groups/rice')]);
+    for (const pii of [S1, S2, 'Ali Valiyev', 'Gurlan, 5-uy']) assert.ok(!json.includes(pii), `ПИИ индексда: ${pii}`);
+    // Қайта ишлаш (21-банд) — айнан ўзи; эртасига p1 қўшилади, d сақланади.
+    await X.runPriceIndex(db, admin, { nowMs: at(D1), log });
+    assert.deepStrictEqual(strip(await get('sm_price_index/xorazm')), strip(x));
+    await X.runPriceIndex(db, admin, { nowMs: at(D2), log });
+    assert.deepStrictEqual((await get('sm_price_index/xorazm')).rows[1], { g: 'rice', v: '', u: 'kg', p: 15000, n: 2, s: 2, id: 'b', d: 'gurlan', p1: 15000 });
+  });
+
   const ok = results.filter(Boolean).length;
   console.log(`\n${ok} passed, ${results.length - ok} failed`);
   process.exit(ok === results.length ? 0 : 1);

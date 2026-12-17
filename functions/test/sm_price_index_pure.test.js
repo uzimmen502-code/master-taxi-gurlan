@@ -1041,5 +1041,81 @@ check('I13 кўзғалмас нуқта — сотувчилар ва навл�
   for (const [k, v] of Object.entries(seen)) assert.ok(v > 0, `${k} учрамади`);
 });
 
+// ── «Гурландан» белгиси (эга 2026-12-17): энг арзон таклиф сотувчисининг тумани `d` ──
+const smx = require('../supermarket');
+const KEY = (sellerId) => smx.partnerKeyOf(sellerId);
+const DISTRICTS_OF = X.sellerDistrictsOf([
+  { id: '998901110001', districtId: 'gurlan' },
+  { id: '998901110002', districtId: 'urganch' },
+  { id: '998901110003' }, // туман йўқ (эски ҳужжат)
+  { id: '998901110004', districtId: 'Bad District!' }, // нотўғри шакл
+]);
+const pOffer = (id, sellerId, price) => offer(id, { price, smPartnerKey: sellerId ? KEY(sellerId) : undefined });
+
+check('GD1 sellerDistrictsOf: калит — partnerKeyOf(ҳамкор id) (таклифдаги smPartnerKey); туман йўқ/нотўғри — киритилмайди', () => {
+  assert.strictEqual(DISTRICTS_OF.size, 2);
+  assert.strictEqual(DISTRICTS_OF.get(KEY('998901110001')), 'gurlan');
+  assert.strictEqual(DISTRICTS_OF.get(KEY('998901110002')), 'urganch');
+  assert.strictEqual(DISTRICTS_OF.has(KEY('998901110003')), false);
+  assert.strictEqual(DISTRICTS_OF.has(KEY('998901110004')), false);
+  assert.strictEqual(X.sellerDistrictsOf(null).size, 0);
+  assert.strictEqual(X.sellerDistrictsOf([null, { districtId: 'gurlan' }]).size, 0, 'id йўқ — йўқ');
+  // Сотувчи id (телефон) натижада йўқ — фақат шаффоф калит ва туман.
+  for (const [k, v] of DISTRICTS_OF) { assert.ok(/^[0-9a-f]{16}$/.test(k)); assert.ok(!/998/.test(v)); }
+});
+
+check('GD2 энг арзон сотувчи тумани — вилоят ВА гуруҳ қаторида `d` (қатор `id` таклифиники)', () => {
+  const out = X.buildIndex({ offers: [pOffer('a', '998901110002', 16000), pOffer('b', '998901110001', 15000)], groupUnits: UNITS, cfg: CFG,
+    sellerDistricts: DISTRICTS_OF });
+  const r = row(out.regions.xorazm, { v: '' });
+  assert.strictEqual(r.id, 'b');
+  assert.strictEqual(r.d, 'gurlan');
+  const g = row(out.groups.rice, { r: 'xorazm', v: '' });
+  assert.strictEqual(g.d, 'gurlan');
+  assert.deepStrictEqual(X.withHistory([r], [], []).map((x) => x.d), ['gurlan'], 'p1/p7 қўшилганда ҳам сақланади');
+});
+
+check('GD3 тенг нарх — кичик таклиф id танланади ва `d` ўша таклиф сотувчисиники (детерминистик)', () => {
+  const a = pOffer('a1', '998901110002', 15000);
+  const b = pOffer('b1', '998901110001', 15000);
+  for (const offers of [[a, b], [b, a]]) {
+    const out = X.buildIndex({ offers, groupUnits: UNITS, cfg: CFG, sellerDistricts: DISTRICTS_OF });
+    const r = row(out.regions.xorazm, { v: '' });
+    assert.strictEqual(r.id, 'a1');
+    assert.strictEqual(r.d, 'urganch');
+  }
+});
+
+check('GD4 сотувчи тумани йўқ / нотўғри / калитсиз таклиф / sellerDistricts берилмаган — `d` майдони ЙЎҚ', () => {
+  const cases = [
+    [pOffer('c', '998901110003', 14000), pOffer('z', '998901110001', 16000)], // туман йўқ
+    [pOffer('c', '998901110004', 14000), pOffer('z', '998901110001', 16000)], // нотўғри туман
+    [pOffer('c', null, 14000), pOffer('z', '998901110001', 16000)], // калитсиз (админ/эски)
+    [pOffer('c', '998901119999', 14000), pOffer('z', '998901110001', 16000)], // ҳамкор ҳужжати йўқ
+  ];
+  for (const offers of cases) {
+    const out = X.buildIndex({ offers, groupUnits: UNITS, cfg: CFG, sellerDistricts: DISTRICTS_OF });
+    const r = row(out.regions.xorazm, { v: '' });
+    assert.strictEqual(r.id, 'c');
+    assert.strictEqual(Object.prototype.hasOwnProperty.call(r, 'd'), false);
+    assert.strictEqual(Object.prototype.hasOwnProperty.call(row(out.groups.rice, { r: 'xorazm', v: '' }), 'd'), false);
+  }
+  const plain = build([pOffer('a', '998901110001', 15000), pOffer('b', '998901110002', 16000)]);
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(row(plain.regions.xorazm, { v: '' }), 'd'), false, 'эски чақирув — ўзгармайди');
+});
+
+check('GD5 `d` индексга кириш қоидасини ўзгартирмайди: d сиз натижа билан бир хил (фақат d қўшилади)', () => {
+  const offers = [pOffer('a', '998901110001', 15000), pOffer('b', '998901110002', 16000), offer('c', { price: 17000, smVariety: { id: 'lazer' } })];
+  const withD = X.buildIndex({ offers, groupUnits: UNITS, cfg: CFG, sellerDistricts: DISTRICTS_OF });
+  const without = build(offers);
+  const drop = (rows) => rows.map(({ d, ...x }) => x); // eslint-disable-line no-unused-vars
+  assert.deepStrictEqual(drop(withD.regions.xorazm), without.regions.xorazm);
+  assert.deepStrictEqual(drop(withD.groups.rice), without.groups.rice);
+  assert.deepStrictEqual(withD.stats, without.stats);
+  // Нав қатори (лазер) — ўз энг арзони (c, калит s_c — ҳамкор ҳужжати йўқ): d йўқ.
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(row(withD.regions.xorazm, { v: 'lazer' }), 'd'), false);
+  assert.strictEqual(X.INDEX_RULES, 5, 'кириш қоидаси ўзгармади — версия оширилмайди (тарих p1/p7 узилмайди)');
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);

@@ -7327,6 +7327,7 @@
   "logistics_track_load_failed": "Не удалось загрузить данные курьеров. Повторить",
   "logistics_pay_confirm_title": "Подтвердите оплату",
   "logistics_pay_weight": "Вес",
+  "logistics_pay_weight_by_volume": "цена как за {w} (по объёму)",
   "logistics_pay_delivery_price": "Стоимость доставки",
   "logistics_pay_declared_fee": "Сбор за объявленную ценность",
   "logistics_pay_confirm_btn": "Оплатить",

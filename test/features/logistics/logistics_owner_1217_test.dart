@@ -208,6 +208,8 @@ Shipment _ship({
   int base = 22000,
   int fee = 3000,
   int? total,
+  int? chargeableG,
+  int? volumetricG,
 }) =>
     Shipment.fromMap('S1', {
       'orderId': 'O1',
@@ -224,6 +226,8 @@ Shipment _ship({
         'basePrice': base,
         'declaredValueFee': fee,
         'customerPrice': total ?? base + fee,
+        if (chargeableG != null) 'chargeableWeightG': chargeableG,
+        if (volumetricG != null) 'volumetricWeightG': volumetricG,
       },
       'origin': {'regionId': 'xorazm', 'districtId': 'gurlan', 'addressText': 'Gurlan, Markaz 1'},
       'destination': {'regionId': 'toshkent_shahri', 'districtId': 'chilonzor'},
@@ -683,6 +687,39 @@ _selectable(tester, 'chain-phone-0'), '+998 90 111 22 33');
       expect(txt(tester, 'pay-total'), '25 000 sum');
     });
 
+    testWidgets('нарх ҳажм бўйича — вазн қаторида ҳисобий вазн ҳам (сервер муҳридан)', (tester) async {
+      await open(tester, _ship(chargeableG: 5000, volumetricG: 5000));
+      expect(txt(tester, 'pay-weight'), '1,2 kg · logistics_pay_weight_by_volume');
+    });
+
+    testWidgets('ҳисобий вазн = ҳақиқий — фақат ҳақиқий вазн', (tester) async {
+      await open(tester, _ship(chargeableG: 1200, volumetricG: 500));
+      expect(txt(tester, 'pay-weight'), '1,2 kg');
+    });
+
+    test('payWeightText: ҳажм / тенг / эски муҳр / мос эмас / бир хил ёрлиқ', () {
+      PriceSnapshot ps({int? ch, int? vol}) => PriceSnapshot.fromMap({
+            if (ch != null) 'chargeableWeightG': ch,
+            if (vol != null) 'volumetricWeightG': vol,
+          });
+      String w(int a, PriceSnapshot p) => payWeightText(a, p, byVolumeTemplate: 'нарх {w} бўйича (ҳажм)');
+      // Ҳажм оғир — иккаласи.
+      expect(w(2000, ps(ch: 5000, vol: 5000)), '2 кг · нарх 5 кг бўйича (ҳажм)');
+      expect(w(800, ps(ch: 13334, vol: 13334)), '800 г · нарх 13,3 кг бўйича (ҳажм)');
+      // Ҳисобий = ҳақиқий (ҳақиқий оғир ёки тенг) — фақат ҳақиқий.
+      expect(w(2000, ps(ch: 2000, vol: 1500)), '2 кг');
+      expect(w(2000, ps(ch: 2000, vol: 2000)), '2 кг');
+      // Эски ҳужжат — муҳрда вазн йўқ.
+      expect(w(2000, ps()), '2 кг');
+      // Муҳр ўзаро мос эмас (ҳисобий > ҳақиқий, лекин ҳажмий бошқа) — нотўғри изоҳ чиқмайди.
+      expect(w(2000, ps(ch: 5000, vol: 0)), '2 кг');
+      expect(w(2000, ps(ch: 5000, vol: 4000)), '2 кг');
+      // Чегара: ёрлиқлар бир хил чиқса — граммда.
+      expect(w(2000, ps(ch: 2040, vol: 2040)), '2000 г · нарх 2040 г бўйича (ҳажм)');
+      expect(w(2000, ps(ch: 2001, vol: 2001)), '2000 г · нарх 2001 г бўйича (ҳажм)');
+      expect(w(2000, ps(ch: 2100, vol: 2100)), '2 кг · нарх 2,1 кг бўйича (ҳажм)');
+    });
+
     testWidgets('муҳр ўзаро мос эмас — фақат жами (нотўғри тафсилот чиқмайди)', (tester) async {
       await open(tester, _ship(base: 0, fee: 0, total: 25000));
       expect(find.byKey(const ValueKey('pay-price')), findsNothing);
@@ -738,6 +775,7 @@ _selectable(tester, 'chain-phone-0'), '+998 90 111 22 33');
         'logistics_district_required',
         'logistics_pay_confirm_title',
         'logistics_pay_weight',
+        'logistics_pay_weight_by_volume',
         'logistics_pay_delivery_price',
         'logistics_pay_declared_fee',
         'logistics_pay_confirm_btn',
@@ -761,8 +799,9 @@ _selectable(tester, 'chain-phone-0'), '+998 90 111 22 33');
           expect((m[k] ?? '').toString().trim(), isNotEmpty, reason: '$lang: $k');
         }
         expect(m['logistics_track_courier_n'].toString().contains('{n}'), isTrue, reason: lang);
+        expect(m['logistics_pay_weight_by_volume'].toString().contains('{w}'), isTrue, reason: lang);
         // 45-банд: мижоз матнида ички атамалар йўқ.
-        final customer = [for (final k in [...steps, 'logistics_track_title', 'logistics_pay_confirm_title']) m[k]]
+        final customer = [for (final k in [...steps, 'logistics_track_title', 'logistics_pay_confirm_title', 'logistics_pay_weight_by_volume']) m[k]]
             .join(' ')
             .toLowerCase();
         for (final bad in ['leg', 'escrow', 'эскроу', 'zone', 'settlement']) {

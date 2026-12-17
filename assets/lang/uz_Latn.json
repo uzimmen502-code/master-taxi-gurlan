@@ -7271,6 +7271,7 @@
   "logistics_track_load_failed": "Kuryerlar ma'lumotini yuklab bölmadi. Qayta uriniş",
   "logistics_pay_confirm_title": "Tölovni tasdiqlang",
   "logistics_pay_weight": "Vazni",
+  "logistics_pay_weight_by_volume": "narx {w} böyiça (hajm)",
   "logistics_pay_delivery_price": "Yetkaziş narxi",
   "logistics_pay_declared_fee": "Qiymat uçun haq",
   "logistics_pay_confirm_btn": "Tölaş",

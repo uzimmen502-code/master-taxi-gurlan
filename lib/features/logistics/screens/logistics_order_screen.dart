@@ -706,6 +706,31 @@ class _ShipmentChainSectionState extends State<ShipmentChainSection> {
 bool payBreakdownConsistent(PriceSnapshot p) =>
     p.basePrice > 0 && p.declaredValueFee >= 0 && p.basePrice + p.declaredValueFee == p.customerPrice;
 
+/// Тўлов ойнасидаги вазн матни (эга 2026-12-17 «ок»). Нарх СЕРВЕР муҳридаги ҳисобий вазн бўйича
+/// (`chargeableWeightG = max(actual, volumetric)`, `core/tariff.js`) — илова вазнни ҳисобламайди (18-банд).
+/// Ҳажмий вазн ҳақиқий вазндан оғир бўлса: «2 кг · нарх 5 кг бўйича (ҳажм)»; акс ҳолда фақат «2 кг».
+/// Муҳрда вазн йўқ (эски ҳужжат) ёки муҳр ўзаро мос эмас (`volumetric != chargeable`) — фақат ҳақиқий вазн.
+/// Кўринадиган сон бир хил чиқса (2000 г «2 кг» ва 2040 г «2,0 кг»), иккаласи граммда — фарқ кўринсин.
+/// [byVolumeTemplate] — `logistics_pay_weight_by_volume` матни (`{w}` ўрнига ҳисобий вазн).
+String payWeightText(
+  int actualWeightG,
+  PriceSnapshot p, {
+  required String byVolumeTemplate,
+  String gramUnit = 'г',
+  String kgUnit = 'кг',
+}) {
+  String label(int g) => logisticsWeightLabel(g, gramUnit: gramUnit, kgUnit: kgUnit);
+  final chargeable = p.chargeableWeightG;
+  final byVolume = actualWeightG > 0 && chargeable > actualWeightG && p.volumetricWeightG == chargeable;
+  if (!byVolume) return label(actualWeightG);
+  // `logisticsWeightLabel` билан айни яхлитлаш (0,1 кг); граммда (< 1000) сон аниқ.
+  String shown(int g) => g < 1000 ? '$g' : (g / 1000).toStringAsFixed(1);
+  final same = shown(actualWeightG) == shown(chargeable);
+  final a = same ? '$actualWeightG $gramUnit' : label(actualWeightG);
+  final c = same ? '$chargeable $gramUnit' : label(chargeable);
+  return '$a · ${byVolumeTemplate.replaceAll('{w}', c)}';
+}
+
 Future<bool> showLogisticsPayConfirm(BuildContext context, {required Shipment shipment, LogisticsOrder? order}) async {
   final ok = await showDialog<bool>(
     context: context,
@@ -766,8 +791,10 @@ class LogisticsPayConfirmDialog extends StatelessWidget {
           row(
             'pay-weight',
             'logistics_pay_weight',
-            logisticsWeightLabel(
+            payWeightText(
               shipment.parcel.actualWeightG,
+              p,
+              byVolumeTemplate: context.tr('logistics_pay_weight_by_volume'),
               gramUnit: context.tr('misc_unit_g'),
               kgUnit: context.tr('kg'),
             ),

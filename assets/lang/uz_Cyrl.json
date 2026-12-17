@@ -7327,6 +7327,7 @@
   "logistics_track_load_failed": "Курьерлар маълумотини юклаб бўлмади. Қайта уриниш",
   "logistics_pay_confirm_title": "Тўловни тасдиқланг",
   "logistics_pay_weight": "Вазни",
+  "logistics_pay_weight_by_volume": "нарх {w} бўйича (ҳажм)",
   "logistics_pay_delivery_price": "Етказиш нархи",
   "logistics_pay_declared_fee": "Қиймат учун ҳақ",
   "logistics_pay_confirm_btn": "Тўлаш",

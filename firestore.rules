@@ -5189,6 +5189,11 @@ service cloud.firestore {
     match /shop_stats_seen/{docId} {
       allow read, write: if false;
     }
+    // «Бугун AVA'да» (эга 2026-12-17): кўришлар «жами» — functions/daily_digest.js (кунлик иш йиғади). Фақат сервер;
+    // эга ўз жамини getMyDigest орқали олади (мижоз ўқиши ҳам, ёзиши ҳам ёпиқ — 20-банд).
+    match /shop_stats_total/{ownerPhone} {
+      allow read, write: if false;
+    }
 
     // Сотувчининг ўз Telegram канали (2026-10-25; functions/seller_tg_channel.js). Ёзиш — фақат callable'лар.
     // Эга ўз ҳужжатини фақат ID билан ўқийди; рўйхат ва бегона ҳужжат — йўқ. Индекс ва ҳисоблагич — фақат сервер.

@@ -33,7 +33,17 @@
  *
  * ── B. Шахсий қисм (callable `getMyDigest`) ──
  * Фақат чақирувчининг ўз маълумоти; телефон рақами ёки бошқа одамнинг ПИИ'си жавобда ЙЎҚ (махфийлик 2-қисм; 40-банд).
- * Охирги қидирувлар — илова юборади (≤ 3 сўз), серверда САҚЛАНМАЙДИ ва логга чиқмайди. Ўқиш бюджети ≤ 15 (пастда).
+ * Охирги қидирувлар — илова юборади (≤ 3 сўз), серверда САҚЛАНМАЙДИ ва логга чиқмайди. Ўқиш бюджети — пастда.
+ *
+ * ── C. Ўз эълонини кўрганлар — «бугун» ва «жами» (эга 2026-12-17, CONFIRMED) ──
+ * Ҳар кўришда қўшимча ёзув ЙЎҚ (вазифа шарти). Firestore sum() — ўрнатилган SDK'да ЙЎҚ (firebase-admin 11.11.1 /
+ * @google-cloud/firestore 6.8.0 — фақат count(); SDK янгилаш — алоҳида қарор, PROPOSED). Шунинг учун «жами» кунлик
+ * ишда йиғилади: шу lease ичида кечагача бўлган `shop_stats` кунлик ҳужжатлари (`day` бўйича битта оралиқ сўрови,
+ * саҳифалаб) эга бўйича қўшилиб `shop_stats_total/{ownerPhone}`га ёзилади; умумий курсор — ҳолатдаги `viewsThroughDay`.
+ * Ҳар эга ҳужжатида `throughDay` — шу кунгача қўшилган: узилган ишдан кейин қайта иш икки марта қўшмайди (21-банд).
+ * Биринчи иш (курсор йўқ) — бутун тарихни йиғади (≤ `viewRows` ҳужжат/иш, қолгани — кейинги ишда, кун чегарасида).
+ * getMyDigest: жами = эга ҳужжати + оралиқ кун (кечаги ҳужжат 00:00–04:17 да ҳали йиғилмаган — ≤ 1 кун ўқилади) +
+ * бугун. Курсор йўқ ёки иш 1 кундан кўп кечикса — «жами» берилмайди (лог `VIEWS_TOTAL_STALE`), «бугун» — ўзгаришсиз.
  *
  * Коллекциялар:
  *   settings/daily_digest           — {stage off|internal|pilot|public, internalPhones[], pilotDistrictIds[], periodMinutes,
@@ -42,8 +52,10 @@
  *   district_digest/{districtId}    — {districtId, schema, windowHours, asOf, news{…}, opportunities{…}} — фақат сони > 0
  *                                      калитлар. Ўқиш — тизимга кирган ҳар ким (агрегат, ПИИ йўқ); ёзиш — фақат сервер.
  *   district_digest_meta/national   — туманга боғланмаган манбалар (бутун мамлакат), шу шакл + scope.
- *   daily_digest_state/main         — lease, курсор, пақирлар рўйхати, туман хешлари, статистика (фақат сервер).
+ *   daily_digest_state/main         — lease, курсор, пақирлар рўйхати, туман хешлари, viewsThroughDay, статистика (фақат сервер).
  *   daily_digest_state/main/hours/{h} — соатлик пақир {hour, schema, districts{id: {news, opportunities}}, national}.
+ *   shop_stats_total/{ownerPhone}   — {ownerPhone, shopViews, productViews, throughDay 'yyyymmdd', updatedAt} — фақат
+ *                                      сервер (мижозга ёпиқ; илова getMyDigest орқали олади).
  */
 
 const crypto = require('crypto');
@@ -61,6 +73,10 @@ const DIGEST = 'district_digest';
 const NATIONAL_DOC = Object.freeze(['district_digest_meta', 'national']);
 const STATE_DOC = Object.freeze(['daily_digest_state', 'main']);
 const HOURS_SUB = 'hours';
+/** Кунлик кўришлар — shop_stats.js:16 (`shop_stats/{ownerPhone}_{yyyymmdd}`, майдонлар ownerPhone, day, shopViews, productViews). */
+const VIEW_STATS = 'shop_stats';
+const VIEW_TOTALS = 'shop_stats_total';
+const DAY_KEY_RE = /^\d{8}$/;
 const STAGES = sm.STAGES; // off · internal · pilot · public
 const SCHEMA = 1;
 const HOUR_MS = 3600000;
@@ -88,8 +104,11 @@ const LIMITS = Object.freeze({
   writeChunk: 400,
   /** lease > функция тайм-аути (300 с), < тик оралиғи (кунига 1 марта; соатлик созламада ҳам < 3600 с). */
   leaseMs: 540000,
-  // getMyDigest — ўқиш бюджети (37-банд): users 1 + ♥ 3 + маҳсулот 3 + қидирув 3 + кўришлар 1 + жўнатма 1+1 + туғилган кун 2 = 15
+  // getMyDigest — ўқиш бюджети (37-банд): users 1 + ♥ 3 + маҳсулот 3 + қидирув 3 + кўришлар (бугун 1; бугун > 0 бўлса
+  // + жами 1 + оралиқ кун ≤ 1 + курсор ≤ 1, instance кэши) + жўнатма 1+1 + туғилган кун 2 = 15 (сотувчи эмас) … ≤ 18.
   terms: 3, termMaxLen: 40, favorites: 3, parcels: 1, birthdays: 2,
+  /** «Жами» кўришлар: getMyDigest ўқийдиган оралиқ кунлар чегараси; кунлик иш — саҳифа ва бир иш ҳажми (36-банд). */
+  viewGapDays: 1, viewPage: 1000, viewRows: 20000,
 });
 /**
  * 2-бўлим ва 5-бўлим калитлари (илова матнни шулардан танлайди; калитсиз қатор = яширилади).
@@ -403,6 +422,132 @@ function favoriteDrop(fav, item, visible) {
   return { oldPrice, newPrice, ...(since != null ? { priceSinceMs: since } : {}) };
 }
 
+// ── Кўришлар «жами» (соф) ──
+
+/** 'yyyymmdd' (shop_stats.dayKey шакли) ± n кун — holiday.addDays орқали. */
+function shiftDayKey(key, n) {
+  return holiday.addDays(`${key.slice(0, 4)}-${key.slice(4, 6)}-${key.slice(6, 8)}`, n).replace(/-/g, '');
+}
+const viewN = (v) => (Number.isSafeInteger(v) && v > 0 ? v : 0);
+/** Ҳужжатдан {shop, product} (йўқ/бузуқ — 0). */
+const viewCountsOf = (d) => ({ shop: viewN(isObj(d) ? d.shopViews : 0), product: viewN(isObj(d) ? d.productViews : 0) });
+
+/**
+ * shop_stats қаторлари → эга бўйича кунлар (соф). Телефон/кун нотўғри, `through`дан кейинги ёки 0 кўришли қатор
+ * ташланади. Қайтаради Map(ownerPhone → [{day, shop, product}]).
+ */
+function groupViewRows(rows, through) {
+  const out = new Map();
+  for (const r of Array.isArray(rows) ? rows : []) {
+    if (!isObj(r) || typeof r.ownerPhone !== 'string' || !PHONE_RE.test(r.ownerPhone)) continue;
+    if (typeof r.day !== 'string' || !DAY_KEY_RE.test(r.day) || r.day > through) continue;
+    const c = viewCountsOf(r);
+    if (!c.shop && !c.product) continue;
+    if (!out.has(r.ownerPhone)) out.set(r.ownerPhone, []);
+    out.get(r.ownerPhone).push({ day: r.day, ...c });
+  }
+  return out;
+}
+
+/**
+ * Эга жамининг янги қиймати (соф). prev — shop_stats_total ҳужжати (йўқ — null), days — шу ишнинг кунлари.
+ * Фақат prev.throughDay'дан КЕЙИНГИ кунлар қўшилади (қайта иш — икки марта эмас). Ўзгармаса — null.
+ */
+function nextViewTotal(prev, days, through) {
+  const p = isObj(prev) ? prev : {};
+  const after = typeof p.throughDay === 'string' && DAY_KEY_RE.test(p.throughDay) ? p.throughDay : '';
+  if (after >= through) return null;
+  let shopViews = viewN(p.shopViews);
+  let productViews = viewN(p.productViews);
+  let added = false;
+  for (const d of days) {
+    if (d.day <= after) continue;
+    shopViews += d.shop;
+    productViews += d.product;
+    added = true;
+  }
+  return added ? { shopViews, productViews, throughDay: through } : null;
+}
+
+/**
+ * getMyDigest: «жами»га қўшиладиган оралиқ кунлар (соф) — max(умумий курсор, эга throughDay) билан бугун ОРАСИДАГИ
+ * кунлар. Курсор йўқ/бузуқ, бугундан кейин ёки оралиқ `viewGapDays`дан узун (иш тўхтаган) — null (жами берилмайди).
+ */
+function viewGapDays(cursor, ownerThrough, todayKey) {
+  if (typeof cursor !== 'string' || !DAY_KEY_RE.test(cursor) || typeof todayKey !== 'string' || !DAY_KEY_RE.test(todayKey)) return null;
+  const own = typeof ownerThrough === 'string' && DAY_KEY_RE.test(ownerThrough) ? ownerThrough : '';
+  const after = own > cursor ? own : cursor;
+  if (after >= todayKey) return null;
+  const out = [];
+  for (let d = shiftDayKey(after, 1); d < todayKey; d = shiftDayKey(d, 1)) {
+    if (out.length >= LIMITS.viewGapDays) return null;
+    out.push(d);
+  }
+  return out;
+}
+
+// ══════════════════════ КЎРИШЛАР «ЖАМИ» — ИШ ══════════════════════
+
+/**
+ * Кечагача (Тошкент) бўлган кунлик кўришларни эга жамига қўшади (runDistrictDigest lease'и ичида чақирилади —
+ * бир вақтда битта иш). throughDay — умумий курсор (олдинги иш санаган охирги кун; йўқ — тарих боши).
+ * Сўров: `day` бўйича битта оралиқ (бир майдонли авто индекс), `select` — 4 майдон, саҳифа `viewPage`; бир иш
+ * ≤ `viewRows` қатор — ошса кун чегарасида тўхтайди (`capped`), қолгани кейинги ишда.
+ * Қайтаради {through, from, rows, owners, written, capped} — through ҳолатга `viewsThroughDay` бўлиб ёзилади.
+ */
+async function accumulateViewTotals(db, admin, opts = {}) {
+  const FV = admin.firestore.FieldValue;
+  const nowMs = Number.isFinite(opts.nowMs) ? opts.nowMs : Date.now();
+  const yesterday = shiftDayKey(shopStats.dayKey(nowMs), -1);
+  const prev = typeof opts.throughDay === 'string' && DAY_KEY_RE.test(opts.throughDay) ? opts.throughDay : null;
+  const none = (through, from = null) => ({ through, from, rows: 0, owners: 0, written: 0, capped: false });
+  if (prev && prev >= yesterday) return none(prev);
+  const col = db.collection(VIEW_STATS);
+  let from = prev ? shiftDayKey(prev, 1) : null;
+  if (!from) {
+    // Биринчи иш: тарих боши — энг эски кун (сатр `day` — оралиқ сатрлар орасида; 1 ўқиш).
+    const first = await col.where('day', '<=', yesterday).orderBy('day').limit(1).select('day').get();
+    if (first.empty) return none(yesterday);
+    from = String(first.docs[0].get('day'));
+    if (!DAY_KEY_RE.test(from)) return none(yesterday);
+  }
+  const rows = [];
+  let to = yesterday;
+  let capped = false;
+  let last = null;
+  for (;;) {
+    let q = col.where('day', '>=', from).where('day', '<=', yesterday).orderBy('day')
+      .select('ownerPhone', 'day', 'shopViews', 'productViews').limit(LIMITS.viewPage);
+    if (last) q = q.startAfter(last);
+    const snap = await q.get();
+    for (const s of snap.docs) rows.push(s.data());
+    if (snap.size < LIMITS.viewPage) break;
+    last = snap.docs[snap.size - 1];
+    const lastDay = String(last.get('day'));
+    // Ҳажм ошди — охирги (тўлиқ ўқилмаган бўлиши мумкин) кундан олдин тўхтаймиз; битта кун ўзи катта бўлса — тугатамиз.
+    if (rows.length >= LIMITS.viewRows && lastDay > from) { to = shiftDayKey(lastDay, -1); capped = true; break; }
+  }
+  const byOwner = groupViewRows(rows, to);
+  const owners = [...byOwner.keys()].sort(cmpStr);
+  let written = 0;
+  for (let i = 0; i < owners.length; i += LIMITS.writeChunk) {
+    const part = owners.slice(i, i + LIMITS.writeChunk);
+    const refs = part.map((o) => db.collection(VIEW_TOTALS).doc(o));
+    const snaps = await db.getAll(...refs);
+    const batch = db.batch();
+    let n = 0;
+    part.forEach((o, j) => {
+      const next = nextViewTotal(snaps[j].exists ? snaps[j].data() : null, byOwner.get(o), to);
+      if (!next) return;
+      batch.set(refs[j], { ownerPhone: o, ...next, updatedAt: FV.serverTimestamp() });
+      n += 1;
+    });
+    if (n) await batch.commit();
+    written += n;
+  }
+  return { through: to, from, rows: rows.length, owners: owners.length, written, capped };
+}
+
 // ══════════════════════ ТУМАН ДАЙЖЕСТИ — ИШ ══════════════════════
 
 /**
@@ -413,7 +558,8 @@ function favoriteDrop(fav, item, visible) {
  *  3) ҳар манба — битта сўров `курсор соати <= created < жорий соат` (параллел), хотирада соат × туман гуруҳлаш;
  *  4) қайта саналган соатлар пақирлари тўлиқ ёзилади, ойнадан чиққанлари ўчирилади; қолган пақирлар (≤ 23) ўқилади;
  *  5) 24 соат йиғиндиси → ўзгарган туман ҳужжатлари ёзилади, бўшаганлари ўчирилади (≤ 400 талик пачкалар), мамлакат;
- *  6) ҳолат (курсор, пақирлар, хешлар, давр) — ёзишлардан КЕЙИН; lease шу иш ўзиники бўлса бўшатилади.
+ *  6) кўришлар «жами» — accumulateViewTotals (хатоси 1–5 га таъсир қилмайди);
+ *  7) ҳолат (курсор, пақирлар, хешлар, давр, viewsThroughDay) — ёзишлардан КЕЙИН; lease шу иш ўзиники бўлса бўшатилади.
  */
 async function runDistrictDigest(db, admin, opts = {}) {
   const started = Date.now();
@@ -441,6 +587,7 @@ async function runDistrictDigest(db, admin, opts = {}) {
       nationalHash: typeof st.nationalHash === 'string' ? st.nationalHash : null,
       cursorHour: Number.isInteger(st.cursorHour) ? st.cursorHour : null,
       hours: Array.isArray(st.hours) ? st.hours.filter((h) => Number.isInteger(h)) : [],
+      viewsThroughDay: typeof st.viewsThroughDay === 'string' ? st.viewsThroughDay : null,
     };
   });
   if (!lease.ok) return { result: 'skip', reason: lease.reason, periodKey };
@@ -519,11 +666,23 @@ async function runDistrictDigest(db, admin, opts = {}) {
     const hoursNow = [...new Set([...keptHours, ...freshHours])].sort((a, b) => a - b);
     const stats = { districts: Object.keys(plan.hashes).length, written: plan.write.length, deleted: plan.del.length, scanned,
       fromHour, toHour: lastHour, buckets: hoursNow.length, sources: grouped.stats };
+    // Кўришлар «жами» (C бўлим) — шу lease ичида. Хатоси туман сонларига таъсир қилмайди: курсор силжимайди, кейинги
+    // иш шу кундан давом этади (эга ҳужжатидаги throughDay икки марта қўшишдан сақлайди).
+    let views = null;
+    try {
+      views = await accumulateViewTotals(db, admin, { nowMs, throughDay: lease.viewsThroughDay });
+      if (views.capped) log({ action: 'dailyDigest', result: 'capped', errorCode: 'VIEW_TOTALS_CAPPED', through: views.through, rows: views.rows });
+    } catch (e) {
+      log({ action: 'dailyDigest', result: 'error', errorCode: 'VIEW_TOTALS_FAILED', message: String((e && e.message) || e).slice(0, 300) });
+    }
+    const viewStats = views ? { through: views.through, rows: views.rows, owners: views.owners, written: views.written, capped: views.capped } : null;
     // Ҳолат — ёзишлардан КЕЙИН (узилса кейинги иш эски курсордан қайта санайди — ёзилмагани ёзилади).
     await release({ cursorHour: lastHour, hours: hoursNow, hashes: plan.hashes, nationalHash: nationalHash || FV.delete(),
       lastPeriodKey: periodKey, lastPeriodMinutes: cfg.periodMinutes, lastRunAt: asOf,
-      lastStats: { districts: stats.districts, written: stats.written, deleted: stats.deleted, scanned, writes: writes.length } });
-    return { result: 'ok', periodKey, stage: cfg.stage, writes: writes.length, ...stats, durationMs: Date.now() - started };
+      ...(views ? { viewsThroughDay: views.through } : {}),
+      lastStats: { districts: stats.districts, written: stats.written, deleted: stats.deleted, scanned, writes: writes.length,
+        ...(viewStats ? { views: viewStats } : { views: { error: 'VIEW_TOTALS_FAILED' } }) } });
+    return { result: 'ok', periodKey, stage: cfg.stage, writes: writes.length, ...stats, views: viewStats, durationMs: Date.now() - started };
   } catch (e) {
     await release({}).catch(() => {});
     log({ action: 'dailyDigest', result: 'error', errorCode: 'DAILY_DIGEST_FAILED', message: String((e && e.message) || e).slice(0, 300) });
@@ -581,6 +740,19 @@ function attachDailyDigest(exportsObj, deps) {
     return cfgCache.cfg;
   }
 
+  // Кўришлар умумий курсори (ҳолатдаги viewsThroughDay). Кэш фақат курсор = кеча бўлса (эртагача ўзгармайди — 04:17
+  // дан кейин instance'га 1 ўқиш); эски курсор (00:00–04:17 ёки иш тўхтаган) — ҳар сафар янгидан (1 ўқиш).
+  let viewsCursorCache = null;
+  async function viewsCursor(todayKey) {
+    const yesterday = shiftDayKey(todayKey, -1);
+    if (viewsCursorCache === yesterday) return viewsCursorCache;
+    const [s] = await db.getAll(db.collection(STATE_DOC[0]).doc(STATE_DOC[1]), { fieldMask: ['viewsThroughDay'] });
+    const v = s.exists ? (s.data() || {}).viewsThroughDay : null;
+    const through = typeof v === 'string' && DAY_KEY_RE.test(v) ? v : null;
+    if (through === yesterday) viewsCursorCache = through;
+    return through;
+  }
+
   /** Фойдаланувчи ҳужжати: канон (998…) бўлса — у, йўқ бўлса — эски 9 хонали (кетма-кет: одатда 1 ўқиш). */
   async function userDocOf(key) {
     for (const id of [key, key.slice(3)]) {
@@ -603,7 +775,9 @@ function attachDailyDigest(exportsObj, deps) {
   /**
    * getMyDigest({ terms?: string[] }) → 1-бўлим «Сизни кутаётганлар» (фақат чақирувчиники).
    * Ўқишлар (37-банд; илова натижани ~1 соат кэшлайди): созлама (кэш) + users 1 + ♥ ≤3 + маҳсулот ≤3 + қидирув ≤3
-   * (count) + кўришлар 1 + жўнатмалар 1+1 + туғилган кун ≤2 = ≤ 15 (эски 9 хонали ҳужжат — +1).
+   * (count) + кўришлар 1 + жўнатмалар 1+1 + туғилган кун ≤2 = ≤ 15 (эски 9 хонали ҳужжат — +1). Бугун кўришлари > 0
+   * бўлса — «жами» учун +1 (эга жами) + оралиқ кун ≤ 1 + курсор ≤ 1 (кэш) = ≤ 18.
+   * Жавоб: waiting.views = null (бугун 0) | {today{shop,product}, total?{shop,product}} (total йўқ — курсор эскирган).
    */
   exportsObj.getMyDigest = functions.https.onCall(async (data, context) => {
     const started = Date.now();
@@ -645,14 +819,28 @@ function attachDailyDigest(exportsObj, deps) {
           .where('createdAt', '>=', since).orderBy('createdAt', 'desc').count().get();
         return { term: t.term, count: c.data().count };
       })).then((rows) => rows.filter((r) => r.count > 0));
-      // Бугунги кўришлар (дўкон + маҳсулот, бир харидор × объект × кун = 1). «Жами» ҳисоблагич йўқ — UNKNOWN (docs).
-      const viewsP = db.collection('shop_stats').doc(`${key}_${shopStats.dayKey(nowMs)}`).get().then((s) => {
-        if (!s.exists) return null;
-        const x = s.data() || {};
-        const n = (v) => (Number.isSafeInteger(v) && v > 0 ? v : 0);
-        const v = { shop: n(x.shopViews), product: n(x.productViews) };
-        return v.shop || v.product ? { today: v } : null;
-      });
+      // Кўришлар (дўкон + маҳсулот, бир харидор × объект × кун = 1). Бугун 0 — қатор йўқ («жами» ҳам ўқилмайди: сотувчи
+      // бўлмаган кўпчиликка 1 ўқиш). «Жами» (эга 2026-12-17) — C бўлим: эга жами + оралиқ кун + бугун.
+      const viewsP = (async () => {
+        const todayKey = shopStats.dayKey(nowMs);
+        const s = await db.collection(VIEW_STATS).doc(`${key}_${todayKey}`).get();
+        const today = viewCountsOf(s.exists ? s.data() : null);
+        if (!today.shop && !today.product) return null;
+        const [cursor, totSnap] = await Promise.all([viewsCursor(todayKey), db.collection(VIEW_TOTALS).doc(key).get()]);
+        const tot = totSnap.exists ? (totSnap.data() || {}) : {};
+        const gap = viewGapDays(cursor, tot.throughDay, todayKey);
+        if (!gap) {
+          log({ action: 'getMyDigest', result: 'partial', errorCode: 'VIEWS_TOTAL_STALE', userId: tail(key), cursor: cursor || null });
+          return { today };
+        }
+        const gapSnaps = gap.length ? await db.getAll(...gap.map((d) => db.collection(VIEW_STATS).doc(`${key}_${d}`))) : [];
+        const total = viewCountsOf(tot);
+        for (const g of [...gapSnaps.map((x) => viewCountsOf(x.exists ? x.data() : null)), today]) {
+          total.shop += g.shop;
+          total.product += g.product;
+        }
+        return { today, total };
+      })();
       const ordersCol = db.collection('logistics_orders');
       const sentP = ordersCol.where('ownerId', '==', key).orderBy('createdAt', 'desc').limit(LIMITS.parcels).get()
         .then((q) => q.docs.map((s) => parcelRowOf(s.id, s.data(), 'sent')).filter(Boolean));
@@ -685,7 +873,8 @@ function attachDailyDigest(exportsObj, deps) {
 
 module.exports = {
   MODULE, SETTINGS_DOC, DIGEST, NATIONAL_DOC, STATE_DOC, HOURS_SUB, SCHEMA, WINDOW_HOURS, SCHEDULE, LIMITS, SOURCES,
-  NEWS_KEYS, OPPORTUNITY_KEYS, FAVORITE_PRICE_COLLECTIONS, PARCEL_ACTIVE,
+  NEWS_KEYS, OPPORTUNITY_KEYS, FAVORITE_PRICE_COLLECTIONS, PARCEL_ACTIVE, VIEW_STATS, VIEW_TOTALS,
   normalizeSettings, periodKeyOf, sinceValueOf, priceDropped, groupByHour, sumBuckets, scanFromHour, hashOf, planWrites, sanitizeTerms,
   birthdayTargets, favoriteDrop, parcelRowOf, msOf, hourOf, messagesOf, runDistrictDigest, attachDailyDigest,
+  shiftDayKey, viewCountsOf, groupViewRows, nextViewTotal, viewGapDays, accumulateViewTotals,
 };

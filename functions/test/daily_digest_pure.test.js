@@ -241,6 +241,51 @@ check('DP12 аралаш доира: завод — мамлакатга (тум
   assert.deepStrictEqual(g.stats.businesses, { docs: 3, counted: 2, noDistrict: 2 });
 });
 
+check('DP14 кўришлар «жами» (эга 2026-12-17): кун калити, эга бўйича гуруҳлаш, throughDay — икки марта қўшилмайди', () => {
+  assert.strictEqual(dd.shiftDayKey('20261231', 1), '20270101');
+  assert.strictEqual(dd.shiftDayKey('20280301', -1), '20280229');
+  assert.strictEqual(dd.shiftDayKey('20261217', -1), '20261216');
+  const A = '998901000001';
+  const B = '998902000002';
+  const g = dd.groupViewRows([
+    { ownerPhone: A, day: '20261215', shopViews: 3, productViews: 1 },
+    { ownerPhone: A, day: '20261216', shopViews: 2 },
+    { ownerPhone: B, day: '20261216', shopViews: 0, productViews: 0 }, // 0 — ташланади
+    { ownerPhone: B, day: '20261217', shopViews: 5 }, // through'дан кейин — ташланади
+    { ownerPhone: '901000001', day: '20261216', shopViews: 1 }, // канон эмас
+    { ownerPhone: A, day: '2026-12-16', shopViews: 1 }, // бузуқ кун
+    { ownerPhone: A, day: '20261214', shopViews: -4, productViews: 1.5 }, // бузуқ сон — 0
+    null,
+  ], '20261216');
+  assert.deepStrictEqual([...g.keys()], [A]);
+  assert.deepStrictEqual(g.get(A), [{ day: '20261215', shop: 3, product: 1 }, { day: '20261216', shop: 2, product: 0 }]);
+  const days = g.get(A);
+  // Янги эга — ҳаммаси қўшилади.
+  assert.deepStrictEqual(dd.nextViewTotal(null, days, '20261216'), { shopViews: 5, productViews: 1, throughDay: '20261216' });
+  // Олдин 15-кунгача қўшилган — фақат 16-кун.
+  assert.deepStrictEqual(dd.nextViewTotal({ shopViews: 100, productViews: 9, throughDay: '20261215' }, days, '20261216'),
+    { shopViews: 102, productViews: 9, throughDay: '20261216' });
+  // Қайта иш (узилишдан кейин) — шу кунгача қўшилган: ўзгариш йўқ.
+  assert.strictEqual(dd.nextViewTotal({ shopViews: 105, productViews: 10, throughDay: '20261216' }, days, '20261216'), null);
+  assert.strictEqual(dd.nextViewTotal({ throughDay: '20261220' }, days, '20261216'), null);
+  // Бузуқ олдинги қиймат — 0 дан.
+  assert.deepStrictEqual(dd.nextViewTotal({ shopViews: 'x', throughDay: 5 }, days, '20261216'), { shopViews: 5, productViews: 1, throughDay: '20261216' });
+});
+
+check('DP15 getMyDigest «жами» оралиғи: курсор = кеча — 0 кун; 00:00–04:17 — 1 кун; иш кечикса/курсор йўқ — null', () => {
+  const today = '20261217';
+  assert.deepStrictEqual(dd.viewGapDays('20261216', null, today), []);
+  assert.deepStrictEqual(dd.viewGapDays('20261215', null, today), ['20261216']);
+  assert.deepStrictEqual(dd.viewGapDays('20261215', '20261216', today), [], 'эга ҳужжати курсордан олдинда (узилган иш)');
+  assert.deepStrictEqual(dd.viewGapDays('20261215', '20261201', today), ['20261216'], 'эски эга ҳужжати — курсор бўйича');
+  assert.strictEqual(dd.viewGapDays('20261214', null, today), null, `оралиқ > ${dd.LIMITS.viewGapDays} кун`);
+  assert.strictEqual(dd.viewGapDays(null, '20261216', today), null, 'курсор йўқ (иш ҳали ишламаган)');
+  assert.strictEqual(dd.viewGapDays('20261217', null, today), null, 'курсор бугун/келажак — номувофиқ');
+  assert.strictEqual(dd.viewGapDays('2026-12-16', null, today), null);
+  assert.deepStrictEqual(dd.viewCountsOf({ shopViews: 4, productViews: -1 }), { shop: 4, product: 0 });
+  assert.deepStrictEqual(dd.viewCountsOf(null), { shop: 0, product: 0 });
+});
+
 const ok = results.filter(Boolean).length;
 console.log(`\n${ok} passed, ${results.length - ok} failed`);
 process.exit(ok === results.length ? 0 : 1);

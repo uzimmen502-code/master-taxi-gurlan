@@ -250,6 +250,7 @@ class HomeMarketsBlock extends StatefulWidget {
     this.titleTrailingLabel = '',
     this.crowdCeilingKey,
     this.crowdPaused,
+    this.crowdHidden,
     this.viewerName = '',
     this.viewerGender = '',
   });
@@ -261,6 +262,9 @@ class HomeMarketsBlock extends StatefulWidget {
   /// `true` бўлганда (бош экранда — қидирув натижалари очиқ) одамчалар анимацияси тўхтайди
   /// ([HomeCardsCrowdOverlay.paused], эга 2026-12-15).
   final ValueListenable<bool>? crowdPaused;
+
+  /// `true` бўлганда (бош экранда — тур очиқ) одамчалар қатлами умуман чизилмайди ([HomeCardsCrowdOverlay.hidden]).
+  final ValueListenable<bool>? crowdHidden;
 
   /// Эга 2026-12-06: одамчалар фойдаланувчини исми билан чақиради ([HomeCardsCrowdOverlay.viewerName] /
   /// [HomeCardsCrowdOverlay.viewerGender]). Бўш ёки жинс номаълум — чақириш йўқ.
@@ -377,6 +381,7 @@ class _HomeMarketsBlockState extends State<HomeMarketsBlock> {
                 topCardHeight: kHomeLiteCardHeight,
                 ceilingKey: widget.crowdCeilingKey,
                 paused: widget.crowdPaused,
+                hidden: widget.crowdHidden,
                 viewerName: widget.viewerName,
                 viewerGender: widget.viewerGender,
                 callTexts: (

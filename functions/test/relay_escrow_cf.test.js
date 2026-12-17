@@ -696,7 +696,9 @@ async function main() {
     assert.strictEqual(await bal(relay.PLATFORM_FEE_ACCOUNT), 48000);
     assert.strictEqual(await bal(relay.ACCRUAL_ACCOUNT), 0, 'EARNED (−192 000) + RELEASE (+192 000) = 0');
     assert.strictEqual((await ship(S)).paymentStatus, 'settled');
-    assert.strictEqual(notified.length, 1);
+    // Эга 2026-12-17: «етказилди» хабари — demand `confirmDelivery`да (жўнатувчи + қабул қилувчи,
+    // 3 тил, нақдда ҳам); эскроу триггери иккинчисини ЁЗМАЙДИ.
+    assert.strictEqual(notified.length, 0);
     const j = await db.collection(settlementLedger.COL_JOURNAL).doc(`relayRelease:${S}`).get();
     const dr = j.data().legs.reduce((s, l) => s + l.dr, 0); const cr = j.data().legs.reduce((s, l) => s + l.cr, 0);
     assert.strictEqual(dr, cr);

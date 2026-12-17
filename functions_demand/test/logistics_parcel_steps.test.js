@@ -1,0 +1,286 @@
+/**
+ * Посилка қадамлари (эга 2026-12-17, CONFIRMED) — FakeFirestore (қатъий транзакция: ёзувдан кейин
+ * ўқиш — хато).
+ *
+ *   node functions_demand/test/logistics_parcel_steps.test.js
+ *
+ * Қулфланади:
+ *   1) хабарлар: жўнатувчи ВА боғланган қабул қилувчи — курьер бириктирилди / олди / кейинги
+ *      курьерга топширди / етказилди (нақдда ҳам); матнда исм, машина, рақам; телефон ЙЎҚ; 3 тил
+ *      (uz_Latn янги алифбо); ҳар ҳодиса БИР марта (қайта чақирув — такрорсиз); биринчи уриниш
+ *      йиқилса — такрорий чақирув ёзади; қабул қилувчи AVA'да йўқ — фақат жўнатувчи, ҳеч нарса бузилмайди.
+ */
+const assert = require('assert');
+const api = require('../api/logistics');
+const parcelNotify = require('../notify/parcel_notify');
+const tariffCore = require('../core/tariff');
+const config = require('../core/config');
+const L = require('../core/logistics');
+const {
+  OWNER, K1, F1, NOW, ctx, makeDb, seed, orderPayload, deps, fund, PHOTO, photoFor, legOf,
+} = require('./helpers/logistics_harness');
+
+let passed = 0;
+const tests = [];
+function ok(name, fn) { tests.push({ name, fn }); }
+
+const RCPT = '998905556677'; // orderPayload қабул қилувчиси
+const COURIER_USER = {
+  accountId: `acc${K1}`, name: 'Алишер 90 123 45 67', carModel: 'Cobalt', carColor: 'оқ', carPlate: '01 A 123 BC',
+};
+
+function fresh(extra) {
+  const db = makeDb(seed(extra)); config.clearCache(); tariffCore.clearCache();
+  return db;
+}
+const create = (db, over = {}) => api.makeCreateLogisticsOrder(deps(db))(orderPayload(over), ctx(OWNER));
+const accept = (db, legId, p, now) => api.makeAcceptLeg(deps(db, now))({ legId }, ctx(p));
+const steps = (db) => Object.fromEntries(Object.entries(db.dump('admin_news') || {})
+  .filter(([k]) => k.startsWith(parcelNotify.NEWS_PREFIX)));
+const reason = (code) => (e) => (e.details || {}).reason === code;
+/** Хабар матнларида телефонга ўхшаш 7+ рақам йўқ (сервер берган кузатув рақами `AVA-…` бундан мустасно). */
+function assertNoPhoneInTexts(n, label) {
+  const texts = [n.title, n.body, ...Object.values(n.i18n || {}).flatMap((x) => [x.title, x.body])];
+  for (const t of texts) {
+    const s = String(t).replace(new RegExp(L.TRACKING_RE.source.replace(/^\^|\$$/g, ''), 'g'), '');
+    assert.ok(!/\d(?:[\s\-().]*\d){6,}/.test(s), `${label}: telefonga o'xshash raqam: «${t}»`);
+  }
+}
+
+/** Битта LEG (Gurlan → Gurlan), тўланган; қайтаради {sid, legId, sec}. */
+async function oneLeg(db, over = {}) {
+  const r = await create(db, over);
+  const sid = r.shipmentIds[0];
+  const legId = legOf(db, sid)[0];
+  await fund(db, sid);
+  return { r, sid, legId };
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// 1) ХАБАРЛАР
+// ═══════════════════════════════════════════════════════════════════════
+ok('хабар: бириктирилди → олди → етказилди; жўнатувчи + қабул қилувчи, ўз тилида, исм/машина/рақам, телефонсиз; такрорсиз', async () => {
+  const db = fresh({
+    [`users/${RCPT}`]: { name: 'Olim', appLang: 'ru' },
+    [`users/${OWNER}`]: { regionId: 'xorazm', districtId: 'gurlan', appLang: 'uz_Latn' },
+    [`users/${K1}`]: COURIER_USER,
+  });
+  const d = deps(db);
+  const { sid, legId } = await oneLeg(db);
+  await accept(db, legId, K1);
+  const a = `parcelStep_${sid}_${legId}_assigned_r0_`;
+  let s = steps(db);
+  assert.deepStrictEqual(Object.keys(s).sort(), [`${a}${OWNER}`, `${a}${RCPT}`].sort());
+  const nO = s[`${a}${OWNER}`];
+  const nR = s[`${a}${RCPT}`];
+  assert.strictEqual(nO.title, 'Kuryer biriktirildi', 'jo\'natuvchi tili — uz_Latn');
+  assert.strictEqual(nR.title, 'Курьер назначен', 'qabul qiluvchi tili — ru');
+  assert.strictEqual(nO.body, `Posilka ${db.dump('shipments')[sid].trackingNumber} uçun kuryer topildi: Алишер, Cobalt оқ, 01 A 123 BC.`);
+  assert.deepStrictEqual(Object.keys(nO.i18n).sort(), ['ru', 'uz_Cyrl', 'uz_Latn']);
+  assert.ok(nO.i18n.uz_Cyrl.body.includes('учун курьер топилди: Алишер, Cobalt оқ, 01 A 123 BC.'));
+  assert.ok(!/ch|sh|o'|oʻ/.test(nO.i18n.uz_Latn.title + nO.i18n.uz_Latn.body), 'uz_Latn — yangi alifbo');
+  for (const [k, v] of [['targetUserId', OWNER], ['audience', 'user'], ['source', 'logistics'], ['dataType', 'logistics_courier_assigned'], ['shipmentId', sid], ['category', 'info']]) {
+    assert.strictEqual(nO[k], v, k);
+  }
+  assert.strictEqual(nO.pushDirect, undefined, 'push — onAdminNewsCreate (bir marta, faqat onCreate)');
+  for (const [k, n] of Object.entries(s)) {
+    assertNoPhoneInTexts(n, k);
+    for (const p of [K1, K1.slice(3), OWNER, RCPT]) {
+      assert.ok(!JSON.stringify({ t: n.title, b: n.body, i: n.i18n }).includes(p), `${k}: telefon ${p}`);
+    }
+  }
+
+  const sec = await api.makeGetShipmentSecrets(d)({ shipmentId: sid }, ctx(OWNER));
+  await api.makeScanHandover(d)({ legId, code: sec.handoverCode, photoUrls: PHOTO }, ctx(K1));
+  const p = `parcelStep_${sid}_${legId}_pickup_`;
+  s = steps(db);
+  assert.strictEqual(s[`${p}${OWNER}`].dataType, 'logistics_picked_up');
+  assert.strictEqual(s[`${p}${RCPT}`].title, 'Курьер забрал посылку');
+  const createdAt = s[`${p}${OWNER}`].createdAt;
+  // Қайта чақирув (тармоқ узилди — илова қайта юборди): idempotent, янги хабар йўқ.
+  const again = await api.makeScanHandover(deps(db, new Date(NOW.getTime() + 60000)))({ legId, code: sec.handoverCode, photoUrls: PHOTO }, ctx(K1));
+  assert.strictEqual(again.idempotent, true);
+  assert.strictEqual(Object.keys(steps(db)).length, 4);
+  assert.strictEqual(new Date(steps(db)[`${p}${OWNER}`].createdAt).getTime(), new Date(createdAt).getTime());
+
+  await api.makeConfirmDelivery(d)({ legId, deliveryCode: sec.deliveryCode, photoUrls: PHOTO }, ctx(K1));
+  const dv = `parcelStep_${sid}_${legId}_delivery_`;
+  s = steps(db);
+  assert.strictEqual(s[`${dv}${OWNER}`].title, 'Posilka yetkazildi');
+  assert.ok(s[`${dv}${OWNER}`].body.includes('qabul qiluvçiga topşirildi. Kuryer: Алишер, Cobalt оқ, 01 A 123 BC.'));
+  assert.strictEqual(s[`${dv}${RCPT}`].title, 'Посылка вручена');
+  assert.ok(s[`${dv}${RCPT}`].body.includes('вручена вам'));
+  assert.strictEqual(s[`${dv}${RCPT}`].dataType, 'logistics_delivered');
+  const c2 = await api.makeConfirmDelivery(d)({ legId, deliveryCode: sec.deliveryCode, photoUrls: PHOTO }, ctx(K1));
+  assert.strictEqual(c2.idempotent, true);
+  assert.strictEqual(Object.keys(steps(db)).length, 6, '3 hodisa × 2 kishi — takrorsiz');
+});
+
+ok('хабар: қабул қилувчи AVA\'да йўқ — фақат жўнатувчи; курьер профили бўш — «маълумоти кўрсатилмаган»; оқим бузилмайди', async () => {
+  const db = fresh();
+  const d = deps(db);
+  const { sid, legId } = await oneLeg(db);
+  await accept(db, legId, K1);
+  const sec = await api.makeGetShipmentSecrets(d)({ shipmentId: sid }, ctx(OWNER));
+  await api.makeScanHandover(d)({ legId, code: sec.handoverCode, photoUrls: PHOTO }, ctx(K1));
+  const c = await api.makeConfirmDelivery(d)({ legId, deliveryCode: sec.deliveryCode, photoUrls: PHOTO }, ctx(K1));
+  assert.strictEqual(c.shipmentStatus, 'delivered');
+  const s = steps(db);
+  assert.deepStrictEqual(Object.values(s).map((n) => n.targetUserId), [OWNER, OWNER, OWNER]);
+  const n = s[`parcelStep_${sid}_${legId}_assigned_r0_${OWNER}`];
+  assert.strictEqual(n.title, 'Курьер бириктирилди', 'appLang yo\'q — uz_Cyrl');
+  assert.ok(n.body.endsWith('учун курьер топилди: маълумоти кўрсатилмаган.'), n.body);
+});
+
+ok('хабар: биринчи уриниш йиқилди → callable муваффақиятли; такрорий чақирув хабарни ёзади (бир марта)', async () => {
+  const db = fresh({ [`users/${RCPT}`]: { name: 'Olim' } });
+  const d = deps(db);
+  const { sid, legId } = await oneLeg(db);
+  await accept(db, legId, K1);
+  const sec = await api.makeGetShipmentSecrets(d)({ shipmentId: sid }, ctx(OWNER));
+  const realBatch = db.batch.bind(db);
+  let broken = true;
+  db.batch = () => {
+    const b = realBatch();
+    const commit = b.commit.bind(b);
+    b.commit = async () => { if (broken) throw new Error('UNAVAILABLE: tarmoq'); return commit(); };
+    return b;
+  };
+  const origErr = console.error; console.error = () => {};
+  try {
+    const r1 = await api.makeScanHandover(d)({ legId, code: sec.handoverCode, photoUrls: PHOTO }, ctx(K1));
+    assert.strictEqual(r1.idempotent, false, 'custody yozildi');
+  } finally { console.error = origErr; }
+  assert.strictEqual(steps(db)[`parcelStep_${sid}_${legId}_pickup_${OWNER}`], undefined);
+  broken = false;
+  // Бегона қайта чақирса — хабар ёзилмайди (фақат ҳодисани ёзган курьер).
+  await api.makeScanHandover(d)({ legId, code: sec.handoverCode, photoUrls: photoFor(F1) }, ctx(F1));
+  assert.strictEqual(steps(db)[`parcelStep_${sid}_${legId}_pickup_${OWNER}`], undefined);
+  await api.makeScanHandover(d)({ legId, code: sec.handoverCode, photoUrls: PHOTO }, ctx(K1));
+  assert.ok(steps(db)[`parcelStep_${sid}_${legId}_pickup_${OWNER}`]);
+  assert.ok(steps(db)[`parcelStep_${sid}_${legId}_pickup_${RCPT}`]);
+  await api.makeScanHandover(d)({ legId, code: sec.handoverCode, photoUrls: PHOTO }, ctx(K1));
+  assert.strictEqual(Object.keys(steps(db)).filter((k) => k.includes('_pickup_')).length, 2);
+});
+
+ok('хабар: НАҚД (Улгуржи) — етказилди сотувчига ва харидорга; курьер ўзига хабар олмайди', async () => {
+  const db = fresh();
+  const SELLER = OWNER;
+  const BUYER = RCPT;
+  const ORIGIN = { regionId: 'xorazm', districtId: 'gurlan', lat: 41.84, lng: 60.39, addressText: 'Gurlan, Markaz 1' };
+  const DEST = { regionId: 'xorazm', districtId: 'gurlan', lat: 41.85, lng: 60.40, addressText: 'Gurlan, Xaridor' };
+  const rq = await api.quoteParcelForPoints(db, ORIGIN, DEST, { actualWeightG: 5000, declaredValue: 150000 }, { dimsOptional: true });
+  const r = await api.createShipmentInternal(deps(db), {
+    idempotencyKey: 'wholesale_ship_WO1',
+    ownerId: SELLER,
+    recipientId: BUYER,
+    recipient: { name: 'Xaridor' },
+    origin: rq.origin,
+    destination: rq.destination,
+    parcel: { actualWeightG: 5000, lengthCm: null, widthCm: null, heightCm: null, declaredValue: 150000, description: 'Un', fragile: false },
+    priceSnapshot: rq.quote,
+    pricedAt: NOW,
+    source: 'wholesale',
+    extra: { wholesaleOrderId: 'WO1' },
+    deliveryPaymentMethod: 'cash',
+  });
+  const sid = r.shipmentId;
+  const legId = db.dump('shipments')[sid].legIds[0];
+  await api.openCashShipment(deps(db), sid);
+  await accept(db, legId, K1);
+  const secret = db.docs.get(`shipments/${sid}/private/secrets`).qrSecret;
+  const d = deps(db);
+  await api.makeScanHandover(d)({ legId, code: L.handoverCodeFor(sid, secret), photoUrls: PHOTO }, ctx(K1));
+  const c = await api.makeConfirmDelivery(d)({
+    legId, deliveryCode: L.deliveryCodeFor(sid, secret), photoUrls: PHOTO, cashCollected: true,
+  }, ctx(K1));
+  assert.ok(c.cashCollected > 0);
+  const s = steps(db);
+  const dv = `parcelStep_${sid}_${legId}_delivery_`;
+  assert.strictEqual(s[`${dv}${SELLER}`].dataType, 'logistics_delivered');
+  assert.strictEqual(s[`${dv}${SELLER}`].title, 'Посилка етказилди');
+  assert.strictEqual(s[`${dv}${BUYER}`].title, 'Посилка топширилди');
+  assert.ok(!Object.values(s).some((n) => n.targetUserId === K1), 'kuryerga o\'zi haqida xabar yo\'q');
+  assert.strictEqual(Object.keys(s).length, 6);
+});
+
+ok('хабар: занжир (3 бўлак) — ҳар курьер бириктирилиши «N-курьер»; топшириш — кейинги курьер; ўша курьер ўзидан-ўзига — хабарсиз', async () => {
+  const CHAIN_CFG = {
+    enabled: true,
+    matchingEnabled: true,
+    pushEnabled: false,
+    logistics: {
+      stage: 'public',
+      chainMode: 'assemble_all',
+      chainAssemblyHours: 48,
+      transferPoints: { regions: { toshkent_shahri: { districtId: 'yunusobod', addressText: 'Yunusobod bekat' } } },
+    },
+  };
+  const db = fresh({
+    'module_config/logistics_all': CHAIN_CFG,
+    'geo_districts/yunusobod': { regionId: 'toshkent_shahri' },
+    [`users/${RCPT}`]: { name: 'Olim' },
+    [`users/${F1}`]: { accountId: `acc${F1}`, name: 'Farrux', carModel: 'Isuzu', carPlate: '90 B 777 CA' },
+  });
+  const r = await create(db, {
+    destination: { regionId: 'toshkent_shahri', districtId: 'chilonzor', lat: 41.28, lng: 69.2, addressText: 'Chilonzor 9' },
+    parcels: [{ actualWeightG: 5000, lengthCm: 50, widthCm: 40, heightCm: 40, declaredValue: 150000 }],
+  });
+  const sid = r.shipmentIds[0];
+  const legIds = legOf(db, sid);
+  await fund(db, sid);
+  await accept(db, legIds[1], F1);
+  await accept(db, legIds[2], F1);
+  await accept(db, legIds[0], K1);
+  let s = steps(db);
+  assert.strictEqual(Object.keys(s).filter((k) => k.includes('_assigned_r0_')).length, 6, '3 kuryer × 2 kishi');
+  const a2 = s[`parcelStep_${sid}_${legIds[1]}_assigned_r0_${OWNER}`];
+  assert.ok(a2.body.includes('учун 2-курьер топилди: Farrux, Isuzu, 90 B 777 CA.'), a2.body);
+  assert.ok(a2.i18n.ru.body.includes('найден курьер №2'));
+  const secret = db.docs.get(`shipments/${sid}/private/secrets`).qrSecret;
+  const d = deps(db);
+  const scan = api.makeScanHandover(d);
+  await scan({ legId: legIds[0], code: L.handoverCodeFor(sid, secret), photoUrls: PHOTO }, ctx(K1));
+  await scan({ legId: legIds[1], code: L.handoverCodeFor(sid, secret), photoUrls: photoFor(F1) }, ctx(F1));
+  s = steps(db);
+  assert.strictEqual(s[`parcelStep_${sid}_${legIds[0]}_pickup_${OWNER}`].dataType, 'logistics_picked_up');
+  const h = s[`parcelStep_${sid}_${legIds[1]}_pickup_${RCPT}`];
+  assert.strictEqual(h.dataType, 'logistics_handed_over');
+  assert.ok(h.body.includes(': 2-курьер посилкани олди — Farrux, Isuzu, 90 B 777 CA.'), h.body);
+  // LEG-3 ҳам F1 — ўзидан-ўзига (selfTransfer): курьер алмашмади, хабар йўқ.
+  await scan({ legId: legIds[2], selfTransfer: true }, ctx(F1));
+  assert.strictEqual(steps(db)[`parcelStep_${sid}_${legIds[2]}_pickup_${OWNER}`], undefined);
+});
+
+ok('parcel_notify: телефон тозалагич давлат рақамига тегмайди; номаълум калит/ҳодиса — хато', async () => {
+  assert.strictEqual(parcelNotify.noPhone('Ali +998 (90) 123-45-67 aka', 60), 'Ali aka');
+  assert.strictEqual(parcelNotify.noPhone('01 A 123 BC', 20), '01 A 123 BC');
+  assert.strictEqual(parcelNotify.noPhone('01 123 ABC', 20), '01 123 ABC');
+  assert.strictEqual(parcelNotify.noPhone('901234567', 20), '');
+  assert.strictEqual(parcelNotify.whoText('ru', 0, 1), 'курьер');
+  assert.strictEqual(parcelNotify.whoText('uz_Latn', 2, 3), '3-kuryer');
+  assert.throws(() => parcelNotify.render('nope', 'ru', {}));
+  await assert.rejects(() => parcelNotify.notifyParcelStep(makeDb({}), { event: 'nope' }));
+  // Учала калит учала тилда ва бир хил ўринбосарлар билан.
+  for (const [key, byLang] of Object.entries(parcelNotify.MESSAGES)) {
+    assert.deepStrictEqual(Object.keys(byLang).sort(), ['ru', 'uz_Cyrl', 'uz_Latn'], key);
+    const ph = (s) => (s.match(/\{\w+\}/g) || []).sort().join();
+    assert.strictEqual(ph(byLang.uz_Latn.body), ph(byLang.uz_Cyrl.body), key);
+    assert.strictEqual(ph(byLang.ru.body), ph(byLang.uz_Cyrl.body), key);
+    assert.ok(!/ch|sh|o'|oʻ/.test(byLang.uz_Latn.title + byLang.uz_Latn.body), `${key}: uz_Latn yangi alifbo`);
+  }
+});
+
+(async () => {
+  for (const t of tests) {
+    try {
+      await t.fn();
+      passed += 1;
+      console.log(`  ok  ${t.name}`);
+    } catch (e) {
+      console.error(`  XATO ${t.name}\n${e.stack}`);
+      process.exitCode = 1;
+    }
+  }
+  console.log(`\n${passed} test o'tdi.`);
+})();

@@ -1055,18 +1055,9 @@ function attachRelayEscrow(exports, deps) {
       } catch (e) {
         if (!(e && e.reason === 'not_funded')) console.error(`relay RELEASE xato (${event.shipmentId}): ${e.message}`);
       }
-      if (notifyUserInApp && out.release && out.release.released) {
-        const s = await db.collection(SHIPMENTS).doc(String(event.shipmentId)).get();
-        const owner = s.exists ? (s.data() || {}).ownerId : '';
-        if (owner) {
-          await notifyUserInApp({
-            userId: owner,
-            title: 'Jo\'natma yetkazildi',
-            body: `${event.trackingNumber || ''} jo'natmangiz qabul qiluvchiga topshirildi.`,
-            category: 'info', source: 'logistics', dataType: 'logistics_delivered',
-          });
-        }
-      }
+      // «Етказилди» хабари бу ерда ЁЗИЛМАЙДИ (эга 2026-12-17): уни demand codebase `confirmDelivery`
+      // ёзади — жўнатувчи + қабул қилувчи, 3 тил, курьер исми/машинаси/рақами, НАҚД жўнатмада ҳам
+      // (аввал фақат шу ерда, фақат эскроу, фақат жўнатувчига, фақат uz_Latn эди). Иккинчиси бўлмасин.
     }
     return out;
   }

@@ -1,9 +1,15 @@
 # rel/149-srv — сервер ўзгаришлари рўйхати (C босқичи deploy режаси учун кириш)
 
 > Сана: 2026-12-17. Branch: `rel/149-srv` (асос `feat/sm-price-index-srv` 572aae8e).
-> Бирлаштирилди: `origin/feat/logistics-s0-srv` (37628919) → b01e102a, `origin/feat/digest-srv` (b8e3755c) → b7887a67.
-> Иккала merge ҳам зиддиятсиз (умумий файл йўқ). Бу ҳужжат — фақат РЎЙХАТ; deploy, production ўқиш/ёзиш ҚИЛИНМАГАН.
+> Бирлаштирилди: `origin/feat/logistics-s0-srv` (37628919) → b01e102a, `origin/feat/digest-srv` (b8e3755c) → b7887a67,
+> `origin/feat/ai-guest-status-srv` (6688992a) → 7cedd998. Учала merge ҳам зиддиятсиз (умумий файл йўқ).
+> Бу ҳужжат — фақат РЎЙХАТ; deploy, production ўқиш/ёзиш ҚИЛИНМАГАН.
 > Белгилар: CONFIRMED (кодда кўрилди) · INFERRED · PROPOSED · UNKNOWN (production'сиз текшириб бўлмайди).
+
+> **RULES — ЭНГ МУҲИМ (CONFIRMED):** жонли Firestore rules манбаи — `feat/rules-liked-mirror` 361cabf7, бу branch
+> ЭМАС. `rel/149-srv` нинг `firestore.rules` ини deploy қилиш махфийлик 1/2-қисм ва queue қоидаларини ОРҚАГА
+> ҚАЙТАРАДИ. Дайжест rules блоклари (`district_digest`, `district_digest_meta`, `settings/daily_digest`,
+> `shop_stats_total`) C босқичидан олдин rules-liked устига КЎЧИРИЛИШИ керак (3-бўлим).
 
 Регион: `default` codebase (`functions/`) — кодда `region()` йўқ → firebase-functions сукути `us-central1` (CONFIRMED код);
 `demand` codebase (`functions_demand/`) — `europe-west1` (`functions_demand/index.js` `REGION`, CONFIRMED код).
@@ -25,6 +31,7 @@
 | `onLogisticsCustodyEvent` | default | us-central1 | firestore onCreate `custody_events/{eventId}` | «Jo'natma yetkazildi» хабари ОЛИБ ТАШЛАНДИ — энди demand `confirmDelivery` ёзади (3 тил, жўнатувчи + қабул қилувчи) |
 | `smPriceIndexNightly` | default | us-central1 | pubsub schedule | `sm_price_index` / `sm_price_index_groups` қаторларига ихтиёрий `d` (энг арзон сотувчи тумани, «Гурландан») |
 | `executeAccountDeletions` | default | us-central1 | pubsub `every 60 minutes` | янги қадам `delete_view_stats` (`shop_stats` кунлик + `shop_stats_total`, эски рақам ҳам) |
+| `assistantGetStatus` | default | us-central1 | callable | меҳмон (аноним сессия, телефонсиз) энди `unauthenticated` эмас — фақат `{enabled, guest:true}` (сервер калити; ПИИ/лимит/пакет йўқ); auth йўқ — аввалгидек рад. `origin/feat/ai-guest-status-srv` 6688992a |
 | `quoteLogisticsOrder` | demand | europe-west1 | callable | «очиқ ҳудуд» дарвозаси (FAIL-CLOSED) |
 | `createLogisticsOrder` | demand | europe-west1 | callable | «очиқ ҳудуд» дарвозаси (FAIL-CLOSED); идемпотент такрор — эски буюртма қайтади |
 | `acceptLeg` | demand | europe-west1 | callable | посилка қадами хабари «курьер бириктирилди» |

@@ -137,3 +137,37 @@ LEG (`demands/{legId}.termsAcceptedAt`) аввалгидек ORDER қиймат�
 Тестлар: янги `terms.test.js` 7; `matching.test.js` +3 (сохта сана 1999/2099/ҳалол → сервер вақти — эски кодда
 йиқилади; эски клиент → `null`; бузуқ сана/`true`/`termsVersion` бугунгидек рад, ҳеч нарса ёзилмайди). Demand соф
 59 тўплам / 1246 passed / 0 хато; logistics emulator 9 тўплам 42/42 passed (порт 19650).
+
+## 10. Ўчирилган ҳисобларнинг эски кўришлар статистикаси — бир марталик тозалаш (эга 2026-12-18, C режасига)
+
+**What:** `functions/tools/cleanup_deleted_accounts_view_stats.js` — `delete_view_stats` қадамидан (b8e3755c, 2-бўлим
+`executeAccountDeletions`) ОЛДИН ўчирилган ҳисоблардан қолган `shop_stats/{ownerPhone}_{yyyymmdd}` (кунлик) ва
+`shop_stats_total/{ownerPhone}` ни ўчиради. Мезон ва тартиб қадам билан бир хил: кунлик `ownerPhone == uid12`, кейин жами.
+**«Ўчирилган» белгиси (CONFIRMED, ҳисоб ўчириш оқими):** `account_deletions/{uid12}.status == 'DONE'` ВА `users/{uid12}`,
+`users/{uid9}` қобиқ (`deleted: true`) ёки йўқ — `tools/backfill_tutor_pii_deleted.js` `decide()` чақирилади (нусха эмас).
+Қайта рўйхатдан ўтиб тирилган ҳисоб тегилмайди (`skipped.revived` сони чиқади — уларнинг ўчиришдан олдинги эски сонлари
+қолади; нима қилиш — эга қарори, PROPOSED). Эга рақами = `account_deletions` ID; қобиқдан кейин эски `users.phone`
+(телефон алмаштирилган ҳисоб) сақланмайди — эски рақам остидаги статистика бу воситага кўринмайди (UNKNOWN).
+`shop_stats_total` — бу релизнинг янги коллекцияси: production'да `dailyDigestRun` ёқилмагунча бўлмаслиги кутилади (INFERRED).
+**Хавфсизлик:** сукут — эмулятор; production фақат `--project master-taxi-gurlan` билан (бошқа ном — рад); сукут DRY RUN —
+фақат СОНЛАР (телефон чиқмайди); `--apply`: аввал тўлиқ backup NDJSON `functions/tools/backup/view_stats_cleanup_<project>_<ts>.ndjson`
+(ID ларда телефон — PII, commit ҚИЛМАНГ; бу папка .gitignore да ЙЎҚ), кейин ≤ 400 тали batch'лар фақат backup'даги ҳужжатларга,
+жараён логи, якунда текширув (ўчгани қайта ўқилади + режа қайта тузилади → қолган 0). Идемпотент. Rollback бор.
+Ўқишлар (INFERRED): ҳар DONE сўровга ≈ 3 (ҳужжат, кунлик сўрови, жами) + статистикаси борларга 2 (`users`) + кунлик
+ҳужжатлар сони; APPLY'да backup ва текширув учун яна ×2. Ёзув — фақат ўчириш.
+Тест (B, эмулятор): `cleanup_deleted_accounts_view_stats_cf.test.js` 8/8 passed (CLI ҳимояси, режа, DRY RUN телефонсиз,
+455 ҳужжат = 400 + 55 batch, backup мазмуни/Timestamp, идемпотентлик, rollback, бегона backup рад).
+
+**Ишга тушириш (C босқичи — ФАҚАТ эга; `executeAccountDeletions` deploy'идан КЕЙИН, янги ўчиришлар қадам билан қамралсин):**
+```
+# 0) олдиндан: ADC (gcloud auth application-default login), FIRESTORE_EMULATOR_HOST ЎРНАТИЛМАГАН бўлсин
+# 1) DRY RUN (фақат ўқийди, сонлар):
+node functions/tools/cleanup_deleted_accounts_view_stats.js --project master-taxi-gurlan
+# 2) APPLY (backup → ўчириш → текширув; охирида Backup йўли ва ROLLBACK буйруғи чиқади):
+node functions/tools/cleanup_deleted_accounts_view_stats.js --project master-taxi-gurlan --apply
+# 3) Текшириш: 1-буйруқни қайта — «kunlik=0, jami=0» кутилади
+# Қайтариш (керак бўлса): аввал DRY RUN, кейин --apply
+node functions/tools/cleanup_deleted_accounts_view_stats.js --project master-taxi-gurlan --rollback "<backup.ndjson>"
+node functions/tools/cleanup_deleted_accounts_view_stats.js --project master-taxi-gurlan --rollback "<backup.ndjson>" --apply
+# Эмулятор (B): cd functions; firebase emulators:exec --only firestore --project demo-view-stats-cleanup "node test/cleanup_deleted_accounts_view_stats_cf.test.js"
+```

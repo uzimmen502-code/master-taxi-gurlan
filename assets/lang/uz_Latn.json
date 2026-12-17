@@ -7294,6 +7294,7 @@
   "logistics_terms_p9": "Muammo bölsa, AVA'ga murojaat qiling.",
   "logistics_terms_accept": "Jönatiş şartlarini öqidim va roziman",
   "logistics_terms_required": "Jönatiş şartlarini öqing va rozilik belgisini qöying",
+  "logistics_terms_err_version": "Jönatiş şartlari versiyasi eskirgan. Ilovani yangilang va qayta urinib köring.",
   "adc_price_need_login": "Narxni köriş uçun röyxatdan öting",
   "qrl_web_limit_note": "Bitta raqam bilan {max} tagaça kompyuterda kiriş mumkin; undan oşsa — eng eski kiriş yopiladi.",
   "yuk_ic_intro_title": "Şaharlararo yuk taşiş",

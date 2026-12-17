@@ -65,7 +65,7 @@ APK 148 (abacd4a5) да 7 761 калит → 149 да **7 948** (ҳар 3 тил
 | `listIncomingParcels({shipmentId})` → `legs[]` | demand | қабул қилувчи экрани | мавжуд callable, янги `legs[]` майдони |
 | `releaseLogisticsLeg({legId})` | demand | курьер «Қайта топшираман» | транзакция, идемпотент |
 | `assistantGetStatus` меҳмон шакли `{enabled, guest:true}` | default | AI кириш нуқталари (меҳмон) | `ai-guest-status-srv` |
-| `createLogisticsOrder` + `termsAcceptedAt`, `termsVersion` | demand | жўнатиш формаси | сервер `termsAcceptedAt`ни ёзади; `termsVersion`ни рад этмайди, ҲОЗИРЧА сақламайди |
+| `createLogisticsOrder` + `termsAcceptedAt`, `termsVersion` | demand | жўнатиш формаси | rel/149-srv e62f1d7d: `termsAcceptedAt` — фақат розилик белгиси, ORDER'га СЕРВЕР вақти; `termsVersion` сақланади; бузуқ шакл → `terms_version_invalid` (иловада «Иловани янгиланг» матни `logistics_terms_err_version`) |
 
 ## 4. Сервер қисми ҳали deploy қилинмаган бўлса (эски сервер билан мослик)
 

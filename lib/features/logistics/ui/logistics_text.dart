@@ -33,8 +33,18 @@ String? logisticsErrorKey(Object error) {
   if (cash != null) return cash;
   final release = kLogisticsReleaseErrorKeys[error.reason];
   if (release != null) return release;
+  final terms = kLogisticsTermsErrorKeys[error.reason];
+  if (terms != null) return terms;
   return error.l10nKey;
 }
+
+/// Жўнатиш шартлари (`createLogisticsOrder`, сервер rel/149-srv e62f1d7d, эга 2026-12-18): `termsVersion` шакли
+/// бузуқ бўлса сервер `terms_version_invalid` билан рад этади — илова эски шартлар версиясини юбораётган бўлади
+/// («Иловани янгиланг»). Калит `logistics_err_<reason>` қолипидан ТАШҚАРИДА: бу branch'даги паритет фикстураси
+/// сервер branch'идан эски, `callableReasons`да бу код йўқ (release калитлари каби).
+const kLogisticsTermsErrorKeys = <String, String>{
+  'terms_version_invalid': 'logistics_terms_err_version',
+};
 
 /// «Қайта топшираман» (`releaseLogisticsLeg`, эга 2026-12-17) — шу callable'га хос янги сабаблар.
 /// `logistics_err_<reason>` қолипидан ТАШҚАРИДА: бу branch'даги паритет фикстураси

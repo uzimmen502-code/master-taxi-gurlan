@@ -112,8 +112,10 @@ class LogisticsRepository {
       // курьерга олдиндан «қаердан → қаерга» кўрсатади.
       if (senderLocation != null) 'senderLocation': senderLocation.toInput(),
       if (note.isNotEmpty) 'note': note,
+      // Сервер (rel/149-srv e62f1d7d, 2026-12-18): мижоз вақти фақат «рози: ҳа/йўқ» белгиси — ORDER'га СЕРВЕР
+      // вақти ёзилади; `termsVersion` `logistics_orders.termsVersion`га сақланади, шакли бузуқ бўлса
+      // `terms_version_invalid` билан рад этилади. Эски сервер `termsVersion`ни эътиборсиз қолдиради.
       if (termsAcceptedAt != null) 'termsAcceptedAt': termsAcceptedAt.toUtc().toIso8601String(),
-      // Сервер (2026-12-17) бу майдонни рад этмайди, лекин ҲОЗИРЧА сақламайди — фақат `termsAcceptedAt`.
       if (termsVersion != null && termsVersion.isNotEmpty) 'termsVersion': termsVersion,
     });
     return CreateOrderResult.fromMap(data);

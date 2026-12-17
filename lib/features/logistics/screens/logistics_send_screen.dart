@@ -9,8 +9,8 @@
 // «Буюртма бериш» икки марта босилса ҳам битта буюртма (Т-12).
 //
 // Жўнатиш шартлари (эга 2026-12-17): «Жўнатиш шартларини ўқидим ва розиман» белгиси МАЖБУРИЙ —
-// белгисиз буюртма юборилмайди; белги қўйилган вақт `termsAcceptedAt` ва
-// [kLogisticsTermsVersion] `termsVersion` сифатида юборилади.
+// белгисиз буюртма юборилмайди; белги қўйилган вақт `termsAcceptedAt` (серверда фақат розилик белгиси —
+// ORDER'га сервер вақти ёзилади) ва [kLogisticsTermsVersion] `termsVersion` сифатида юборилади (сервер сақлайди).
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -199,7 +199,8 @@ class _LogisticsSendScreenState extends State<LogisticsSendScreen> {
         note: _note.text.trim(),
         recipientLocation: _recipientPin,
         senderLocation: _senderPin,
-        // Сервер `termsAcceptedAt` ни ORDER'га ёзади; `termsVersion` ни ҳозирча рад этмайди, сақламайди.
+        // Сервер (rel/149-srv e62f1d7d): `termsAcceptedAt` — фақат розилик белгиси, ORDER'га СЕРВЕР вақти ёзилади;
+        // `termsVersion` сақланади (бузуқ шакл — `terms_version_invalid`, матни `logistics_terms_err_version`).
         termsAcceptedAt: termsAcceptedAt,
         termsVersion: kLogisticsTermsVersion,
       );

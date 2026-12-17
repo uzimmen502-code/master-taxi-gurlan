@@ -35,6 +35,31 @@ void main() {
     test('LogisticsException bo\'lmagan xato — kalit yo\'q (umumiy matn)', () {
       expect(logisticsErrorKey(StateError('x')), isNull);
     });
+
+    // Сервер rel/149-srv e62f1d7d (эга 2026-12-18): бузуқ `termsVersion` — `terms_version_invalid`.
+    test('terms_version_invalid — «Иловани янгиланг» калити (logistics_err_* қолипидан ташқарида)', () {
+      expect(logisticsErrorKey(_err('invalid-argument', 'terms_version_invalid')), 'logistics_terms_err_version');
+      expect(kLogisticsTermsErrorKeys.values.every((k) => !k.startsWith('logistics_err_')), isTrue);
+      // Чегара: ўхшаш, лекин бошқа сабаб — оддий қолип.
+      expect(logisticsErrorKey(_err('invalid-argument', 'terms_version')), 'logistics_err_terms_version');
+    });
+  });
+
+  group('terms_version_invalid матни', () {
+    final langs = {
+      'uz_Cyrl': 'Иловани янгиланг',
+      'uz_Latn': 'Ilovani yangilang',
+      'ru': 'Обновите приложение',
+    };
+    for (final e in langs.entries) {
+      test(e.key, () {
+        final m = json.decode(File('assets/lang/${e.key}.json').readAsStringSync()) as Map<String, dynamic>;
+        final v = (m['logistics_terms_err_version'] ?? '').toString();
+        expect(v, contains(e.value), reason: e.key);
+        // 25-банд: ички код фойдаланувчига кўрсатилмайди.
+        expect(v.contains('terms_version'), isFalse, reason: e.key);
+      });
+    }
   });
 
   group('3 tilda matn bor', () {

@@ -10,6 +10,9 @@
  *   confirmDelivery          oxirgi LEG → qabul qiluvchi (yetkazish kodi)
  *   cancelLogisticsOrder     custody boshlanmagan bo'lsa — bekor (+ refund_pending)
  *   getShipmentSecrets       QR payload / kodlar (faqat egasi va joriy custodian)
+ *   releaseLogisticsLeg      курьер «Қайта топшираман» (посилкани олмагунча, жазосиз; 2026-12-17)
+ *   getShipmentTracking      кузатув занжири: ҳар LEG ҳолати, курьер исми/машина/рақам (телефонсиз)
+ *   getParcelCourierPhone    «Қўнғироқ»: жўнатувчи/қабул қилувчига фаол LEG курьери телефони
  *   admin*                   tarif qoralamasi/faol qilish, marshrutni qayta rejalash
  *   onShipmentFunded         (trigger) eskrou tushdi → LEG-1 ochiladi
  *
@@ -24,6 +27,7 @@
  * (`submitOffer`) LEG uchun ishlatilmaydi — narx tarifdan (D-8).
  */
 
+const crypto = require('crypto');
 const { callerIdFrom, toCanonicalId, candidateIdsFor } = require('../core/ids');
 const { resolveFlags, getModuleConfig, clearCache: clearConfigCache } = require('../core/config');
 const sm = require('../core/state_machine');
@@ -3573,7 +3577,11 @@ function makeListIncomingParcels(deps) {
         if (!s.exists) continue;
         if (!(await ensureRecipientLink(db, s, callerId, now, counters))) continue;
         if (senderName === null) senderName = await userDisplayNameOf(db, o.ownerId);
-        parcels.push(await incomingParcelView(db, s.id, s.data() || {}, senderName, now));
+        const view = await incomingParcelView(db, s.id, s.data() || {}, senderName, now);
+        // Кузатув экрани (битта посилка, эга 2026-12-17): занжир тартибида ҳар LEG — ҳолат, курьер
+        // исми/машина/рақам, вақтлар, «Қўнғироқ» мумкинми. Рўйхат режимида ЙЎҚ (N посилка × LEG ўқиш).
+        if (oneShipmentId) view.legs = await shipmentChainView(db, s.data() || {});
+        parcels.push(view);
       }
     }
     parcels.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
@@ -3582,6 +3590,175 @@ function makeListIncomingParcels(deps) {
       linked: counters.linked, single: !!oneShipmentId, duration: Date.now() - startedAt,
     }));
     return { parcels };
+  };
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// КУЗАТУВ ЗАНЖИРИ ВА «ҚЎНҒИРОҚ» (эга 2026-12-17, CONFIRMED)
+// ═══════════════════════════════════════════════════════════════════════
+
+/** LEG ҳолати → мижозга содда қадам (45-банд: ички state machine атамалари UI'да таржима қилинади). */
+const LEG_STEP = Object.freeze({
+  [sm.STATUS.DRAFT]: 'waiting',
+  [sm.STATUS.ACTIVE]: 'searching',
+  [sm.STATUS.EXPIRED]: 'searching',
+  [sm.STATUS.ACCEPTED]: 'assigned',
+  [sm.STATUS.IN_PROGRESS]: 'picked_up',
+  [sm.STATUS.COMPLETED]: 'done',
+  [sm.STATUS.CANCELLED]: 'cancelled',
+  [sm.STATUS.DISPUTED]: 'problem',
+});
+/** «Қўнғироқ» фақат шу ҳолатларда: курьер бириктирилган … топширгунча/етказгунча (эга 2026-12-17). */
+const CALLABLE_LEG_STATUSES = new Set([sm.STATUS.ACCEPTED, sm.STATUS.IN_PROGRESS]);
+
+/**
+ * Жўнатманинг занжири марказ тартибида — жўнатувчи ва қабул қилувчи кузатуви учун ЯГОНА манба
+ * (`getShipmentTracking`, `listIncomingParcels({shipmentId})`). Ҳар LEG:
+ *   `{ legId, legIndex, isLast, status, step, courier: {name, carModel, carColor, carPlate} | null,
+ *      canCall, assignedAt, pickedUpAt, completedAt }`
+ * `completedAt` — оралиқ LEG'да кейинги курьерга топширилган, охиргисида етказилган вақт (ISO).
+ * ТЕЛЕФОН ЙЎҚ (40-банд): курьер ID'си ҳам қайтарилмайди, рақам фақат «Қўнғироқ» callable'и орқали.
+ * Ўқиш: LEG'лар битта `getAll` + ҳар ХИЛ курьер учун `users` (1–2).
+ */
+async function shipmentChainView(db, ship) {
+  const legIds = (Array.isArray(ship.legIds) ? ship.legIds : []).map(String).filter(Boolean);
+  if (!legIds.length) return [];
+  const snaps = await db.getAll(...legIds.map((id) => db.collection(DEMANDS).doc(id)));
+  const legs = snaps.map((s) => (s && s.exists ? (s.data() || {}) : null));
+  const couriers = new Map();
+  const pidOf = (d) => (d && isClaimedLeg(d) ? toCanonicalId((d.assignment || {}).providerId || '') : '');
+  for (const d of legs) {
+    const pid = pidOf(d);
+    if (pid && !couriers.has(pid)) couriers.set(pid, await parcelNotify.courierPublicOf(db, pid));
+  }
+  return legIds.map((legId, i) => {
+    const d = legs[i];
+    const status = d ? String(d.status || '') : 'missing';
+    const pid = pidOf(d);
+    return {
+      legId,
+      legIndex: i,
+      isLast: i === legIds.length - 1,
+      status,
+      step: LEG_STEP[status] || 'unknown',
+      courier: pid ? couriers.get(pid) : null,
+      canCall: !!pid && CALLABLE_LEG_STATUSES.has(status),
+      assignedAt: pid ? toIsoOrNull((d.assignment || {}).acceptedAt) : null,
+      pickedUpAt: d ? toIsoOrNull(d.pickedUpAt) : null,
+      completedAt: d ? toIsoOrNull(d.completedAt) : null,
+    };
+  });
+}
+
+/**
+ * `getShipmentTracking({ shipmentId })` → `{ shipmentId, trackingNumber, status, legCount, legs: [...] }`
+ * (`legs` — `shipmentChainView` шакли). Ҳеч бир мавжуд callable жўнатувчига курьер исми/машинасини
+ * бермайди (жўнатувчи ҳужжатларни тўғридан-тўғри ўқийди, `users` эса бегона) — шунинг учун кичик
+ * callable. Рухсат: жўнатувчи, боғланган қабул қилувчи (`recipientRoleOf`), админ; бошқалар — рад.
+ */
+function makeGetShipmentTracking(deps) {
+  const { db } = deps;
+  return async function getShipmentTracking(data, context) {
+    const startedAt = Date.now();
+    const callerId = callerIdFrom(context);
+    if (!callerId) throw fail('unauthenticated', 'Telefon bilan kirish talab qilinadi');
+    const shipmentId = String((data || {}).shipmentId || '');
+    if (!shipmentId) throw fail('invalid-argument', 'shipmentId majburiy');
+    const shipRef = db.collection(L.SHIPMENTS).doc(shipmentId);
+    const shipSnap = await shipRef.get();
+    if (!shipSnap.exists) throw fail('not-found', 'Jo\'natma topilmadi');
+    const ship = shipSnap.data() || {};
+    let role = await recipientRoleOf(shipRef, ship, callerId);
+    if (!role) {
+      try {
+        await assertAnalyticsAdmin(db, context);
+        role = 'admin';
+      } catch (_) {
+        throw fail('permission-denied', 'Ruxsat yo\'q');
+      }
+    }
+    const legs = await shipmentChainView(db, ship);
+    console.log(JSON.stringify({
+      action: 'getShipmentTracking', result: 'ok', shipmentId, role, legCount: legs.length, duration: Date.now() - startedAt,
+    }));
+    return {
+      shipmentId,
+      trackingNumber: ship.trackingNumber || '',
+      status: ship.status || '',
+      legCount: legs.length,
+      legs,
+    };
+  };
+}
+
+/** Тошкент куни `YYYY-MM-DD` (UTC+5) — аудит ёзувини кунига бир марта қилиш учун. */
+function tashkentDayKey(now) {
+  return new Date(now.getTime() + 5 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
+/**
+ * `getParcelCourierPhone({ shipmentId, legId })` → `{ ok, phone, legId, legIndex }` — «Қўнғироқ» тугмаси.
+ *
+ * Эга қарори (2026-12-17): курьер телефони жўнатувчи/қабул қилувчига ФАҚАТ шу тугма орқали, ФАҚАТ шу
+ * посилка учун ва ФАҚАТ шу курьернинг LEG'и фаол бўлганда (бириктирилган … топширгунча/етказгунча).
+ *   - Ким: фақат телефон билан кирган жўнатувчи (`ownerId`) ёки боғланган қабул қилувчи
+ *     (`shipment.recipientId` / `private/recipient_link`). Бошқа ҳар ким (курьер, админ, бегона) —
+ *     `permission-denied`; жўнатма йўқ ҳам АЙНИ жавоб (мавжудлиги ошкор қилинмайди).
+ *   - LEG шу жўнатманинг жорий режасида бўлмаса — `not-found/leg_not_in_shipment`;
+ *     LEG `accepted|in_progress` эмас (курьер йўқ/топширган/етказган) — `failed-precondition/courier_call_unavailable`.
+ * Махфийлик 2-қисм `revealContact` намунаси: сервер текширади, лог ва аудитда тўлиқ рақам ЙЎҚ
+ * (аудитда охирги 4 рақам). Кунлик 30 та умумий чегара (`contact_reveal_limits`) бу ерда ИШЛАТИЛМАЙДИ
+ * (PROPOSED): рухсат посилка тарафлари билан қатъий чекланган (кўпи билан ўз посилкаларининг фаол
+ * курьерлари), умумий чегара эса эълон кўрган одамга эшик олдида курьерга қўнғироқ қилишни ёпиб
+ * қўйиши мумкин эди. Аудит: `logistics_audit/courier_call_{legId}_{чақирувчи хэши}_{кун}` — (чақирувчи,
+ * LEG, кун) учун БИР марта; ёзиб бўлмаса рақам берилмайди (fail closed).
+ */
+function makeGetParcelCourierPhone(deps) {
+  const { db, now: nowFn } = deps;
+  return async function getParcelCourierPhone(data, context) {
+    const now = nowFn ? nowFn() : new Date();
+    const callerId = callerIdFrom(context);
+    if (!callerId) throw fail('unauthenticated', 'Telefon bilan kirish talab qilinadi');
+    const shipmentId = String((data || {}).shipmentId || '');
+    const legId = String((data || {}).legId || '');
+    if (!shipmentId || !legId) throw fail('invalid-argument', 'shipmentId va legId majburiy');
+    const shipRef = db.collection(L.SHIPMENTS).doc(shipmentId);
+    const [shipSnap, legSnap] = await Promise.all([shipRef.get(), db.collection(DEMANDS).doc(legId).get()]);
+    const ship = shipSnap.exists ? (shipSnap.data() || {}) : null;
+    const role = ship ? await recipientRoleOf(shipRef, ship, callerId) : null;
+    if (!role) {
+      console.log(JSON.stringify({ action: 'getParcelCourierPhone', result: 'denied', errorCode: 'NOT_PARCEL_PARTY', shipmentId, legId }));
+      throw fail('permission-denied', 'Ruxsat yo\'q');
+    }
+    const leg = legSnap.exists ? (legSnap.data() || {}) : null;
+    const legIds = Array.isArray(ship.legIds) ? ship.legIds.map(String) : [];
+    if (!leg || !legIds.includes(legId) || String((leg.attributes || {}).shipmentId || '') !== shipmentId) {
+      throw fail('not-found', 'LEG topilmadi', 'leg_not_in_shipment');
+    }
+    const phone = toCanonicalId((leg.assignment || {}).providerId || '');
+    if (!phone || !CALLABLE_LEG_STATUSES.has(leg.status)) {
+      console.log(JSON.stringify({
+        action: 'getParcelCourierPhone', result: 'denied', errorCode: 'COURIER_CALL_UNAVAILABLE', shipmentId, legId, role, legStatus: leg.status,
+      }));
+      throw fail('failed-precondition', 'Kuryer hozir bu posilkada emas', 'courier_call_unavailable');
+    }
+    const legIndex = Math.max(0, legIds.indexOf(legId));
+    const day = tashkentDayKey(now);
+    const callerHash = crypto.createHash('sha256').update(`${callerId}|courier_call`).digest('hex').slice(0, 16);
+    const auditRef = db.collection(TARIFF_AUDIT).doc(`courier_call_${legId}_${callerHash}_${day}`);
+    const batch = db.batch();
+    batch.create(auditRef, {
+      kind: 'courier_phone_reveal', shipmentId, legId, legIndex, role,
+      callerTail: `***${callerId.slice(-4)}`, courierTail: `***${phone.slice(-4)}`, day, at: now,
+    });
+    try {
+      await batch.commit();
+    } catch (e) {
+      const dup = e && (e.code === 6 || e.code === 'already-exists' || /already exists|ALREADY_EXISTS/i.test(String(e.message)));
+      if (!dup) throw e;
+    }
+    console.log(JSON.stringify({ action: 'getParcelCourierPhone', result: 'ok', shipmentId, legId, legIndex, role }));
+    return { ok: true, phone, legId, legIndex };
   };
 }
 
@@ -4649,6 +4826,9 @@ module.exports = {
   makeSetRecipientLocation,
   makeGetShipmentPins,
   makeListIncomingParcels,
+  makeGetShipmentTracking,
+  makeGetParcelCourierPhone,
+  shipmentChainView,
   refreshRouteInMatches,
   registeredUserIdOf,
   routeAudienceLegIds,

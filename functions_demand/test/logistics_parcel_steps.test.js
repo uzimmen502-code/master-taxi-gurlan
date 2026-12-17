@@ -396,6 +396,99 @@ ok('қайта топшириш (йиғилаётган занжир): `reopen`,
   assert.strictEqual(db.dump('demand_matches')[`${legIds[1]}_${F1}`].status, 'new', 'qayta matching (F1 hali mos)');
 });
 
+// ═══════════════════════════════════════════════════════════════════════
+// 3) «ҚЎНҒИРОҚ» (getParcelCourierPhone) ВА КУЗАТУВ ЗАНЖИРИ
+// ═══════════════════════════════════════════════════════════════════════
+const callPhone = (db, data, who) => api.makeGetParcelCourierPhone(deps(db))(data, ctx(who));
+const ADMIN_U = '998909990000'; // harness seed: role admin
+
+ok('қўнғироқ: жўнатувчи ва қабул қилувчи — фақат фаол LEG курьери; бегона/курьер/админ — рад; фаол эмас — рад; аудит рақамсиз, кунига бир марта', async () => {
+  const db = fresh({ [`users/${RCPT}`]: { name: 'Olim' } });
+  const d = deps(db);
+  const { sid, legId } = await oneLeg(db);
+  await assert.rejects(() => callPhone(db, { shipmentId: sid, legId }, OWNER), reason('courier_call_unavailable'), 'kuryer hali yo\'q');
+  await accept(db, legId, K1);
+  const r = await callPhone(db, { shipmentId: sid, legId }, OWNER);
+  assert.deepStrictEqual(r, { ok: true, phone: K1, legId, legIndex: 0 });
+  assert.strictEqual((await callPhone(db, { shipmentId: sid, legId }, RCPT)).phone, K1, 'bog\'langan qabul qiluvchi');
+  for (const who of ['998907770007', K1, ADMIN_U, F1]) {
+    await assert.rejects(() => callPhone(db, { shipmentId: sid, legId }, who), (e) => e.code === 'permission-denied', `rad: ${who}`);
+  }
+  await assert.rejects(() => callPhone(db, { shipmentId: 'nope', legId }, OWNER), (e) => e.code === 'permission-denied', 'yo\'q jo\'natma — bir xil javob');
+  await assert.rejects(() => callPhone(db, { shipmentId: sid, legId: 'nope' }, OWNER), reason('leg_not_in_shipment'));
+  await assert.rejects(() => callPhone(db, { shipmentId: sid }, OWNER), (e) => e.code === 'invalid-argument');
+  await assert.rejects(() => api.makeGetParcelCourierPhone(deps(db))({ shipmentId: sid, legId }, {}), (e) => e.code === 'unauthenticated');
+  // Аудит: (чақирувчи, LEG, кун) учун бир марта; тўлиқ рақам йўқ.
+  const audits = Object.entries(db.dump('logistics_audit')).filter(([k]) => k.startsWith(`courier_call_${legId}_`));
+  assert.strictEqual(audits.length, 2, 'jo\'natuvchi + qabul qiluvchi');
+  await callPhone(db, { shipmentId: sid, legId }, OWNER);
+  assert.strictEqual(Object.keys(db.dump('logistics_audit')).filter((k) => k.startsWith(`courier_call_${legId}_`)).length, 2);
+  for (const [k, a] of audits) {
+    assert.strictEqual(a.kind, 'courier_phone_reveal');
+    for (const p of [K1, OWNER, RCPT, K1.slice(3), OWNER.slice(3)]) assert.ok(!JSON.stringify({ k, a }).includes(p), `audit: ${p}`);
+  }
+  // Олгач ҳам — фаол; етказгач — рад.
+  const sec = await api.makeGetShipmentSecrets(d)({ shipmentId: sid }, ctx(OWNER));
+  await api.makeScanHandover(d)({ legId, code: sec.handoverCode, photoUrls: PHOTO }, ctx(K1));
+  assert.strictEqual((await callPhone(db, { shipmentId: sid, legId }, RCPT)).phone, K1);
+  await api.makeConfirmDelivery(d)({ legId, deliveryCode: sec.deliveryCode, photoUrls: PHOTO }, ctx(K1));
+  await assert.rejects(() => callPhone(db, { shipmentId: sid, legId }, OWNER), reason('courier_call_unavailable'), 'yetkazilgach — yo\'q');
+});
+
+ok('қўнғироқ: қабул қилувчи AVA\'да боғланмаган — рад; «Қайта топшираман»дан кейин — рад (курьер йўқ)', async () => {
+  const db = fresh();
+  const { sid, legId } = await oneLeg(db);
+  await accept(db, legId, K1);
+  await assert.rejects(() => callPhone(db, { shipmentId: sid, legId }, RCPT), (e) => e.code === 'permission-denied');
+  await release(db, legId, K1);
+  await assert.rejects(() => callPhone(db, { shipmentId: sid, legId }, OWNER), reason('courier_call_unavailable'));
+});
+
+ok('кузатув: getShipmentTracking (жўнатувчи/қабул қилувчи/админ) ва listIncomingParcels({shipmentId}).legs — тартиб, қадам, исм/машина/рақам, вақт; ТЕЛЕФОН ЙЎҚ', async () => {
+  const db = chainFresh({
+    [`users/${RCPT}`]: { name: 'Olim' },
+    [`users/${K1}`]: COURIER_USER,
+    [`users/${F1}`]: { accountId: `acc${F1}`, name: 'Farrux', carModel: 'Isuzu', carPlate: '90 B 777 CA' },
+  });
+  const { sid, legIds } = await newChain(db);
+  const track = (who) => api.makeGetShipmentTracking(deps(db))({ shipmentId: sid }, ctx(who));
+  let t = await track(OWNER);
+  assert.deepStrictEqual(t.legs.map((l) => l.step), ['waiting', 'waiting', 'waiting'], 'to\'lovgacha — draft');
+  await fund(db, sid);
+  await accept(db, legIds[1], F1);
+  t = await track(OWNER);
+  assert.deepStrictEqual(t.legs.map((l) => [l.legIndex, l.step, l.canCall]), [[0, 'searching', false], [1, 'assigned', true], [2, 'searching', false]]);
+  assert.deepStrictEqual(t.legs[1].courier, { name: 'Farrux', carModel: 'Isuzu', carColor: '', carPlate: '90 B 777 CA' });
+  assert.strictEqual(t.legs[1].assignedAt, NOW.toISOString());
+  assert.strictEqual(t.legs[0].courier, null);
+  await accept(db, legIds[2], F1);
+  await accept(db, legIds[0], K1);
+  const secret = db.docs.get(`shipments/${sid}/private/secrets`).qrSecret;
+  const scan = api.makeScanHandover(deps(db));
+  await scan({ legId: legIds[0], code: L.handoverCodeFor(sid, secret), photoUrls: PHOTO }, ctx(K1));
+  await scan({ legId: legIds[1], code: L.handoverCodeFor(sid, secret), photoUrls: photoFor(F1) }, ctx(F1));
+  t = await track(OWNER);
+  assert.deepStrictEqual([t.shipmentId, t.status, t.legCount, t.trackingNumber], [sid, 'in_transit', 3, db.dump('shipments')[sid].trackingNumber]);
+  assert.deepStrictEqual(t.legs.map((l) => [l.step, l.canCall, l.isLast]), [['done', false, false], ['picked_up', true, false], ['assigned', true, true]]);
+  assert.strictEqual(t.legs[0].courier.name, 'Алишер', 'telefonga o\'xshash qism tozalangan');
+  assert.ok(t.legs[0].completedAt && t.legs[0].pickedUpAt, 'topshirish va olish vaqti');
+  // Қабул қилувчи ва админ — ўша маълумот; бегона ва курьер — рад.
+  const tr = await track(RCPT);
+  assert.deepStrictEqual(tr.legs, t.legs);
+  assert.strictEqual((await track(ADMIN_U)).legs.length, 3);
+  await assert.rejects(() => track('998907770007'), (e) => e.code === 'permission-denied');
+  await assert.rejects(() => track(F1), (e) => e.code === 'permission-denied');
+  await assert.rejects(() => api.makeGetShipmentTracking(deps(db))({ shipmentId: 'nope' }, ctx(OWNER)), (e) => e.code === 'not-found');
+  // Қабул қилувчи экрани: битта посилка режимида `legs` бор, рўйхат режимида — йўқ (ортиқча ўқиш йўқ).
+  const one = await api.makeListIncomingParcels(deps(db))({ shipmentId: sid }, ctx(RCPT));
+  assert.deepStrictEqual(one.parcels[0].legs, t.legs);
+  const all = await api.makeListIncomingParcels(deps(db))({}, ctx(RCPT));
+  assert.strictEqual(all.parcels[0].legs, undefined);
+  for (const json of [JSON.stringify(t), JSON.stringify(one)]) {
+    for (const p of [K1, F1, OWNER, RCPT, K1.slice(3), F1.slice(3), OWNER.slice(3)]) assert.ok(!json.includes(p), `telefon ${p}`);
+  }
+});
+
 ok('parcel_notify: телефон тозалагич давлат рақамига тегмайди; номаълум калит/ҳодиса — хато', async () => {
   assert.strictEqual(parcelNotify.noPhone('Ali +998 (90) 123-45-67 aka', 60), 'Ali aka');
   assert.strictEqual(parcelNotify.noPhone('01 A 123 BC', 20), '01 A 123 BC');

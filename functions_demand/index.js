@@ -275,6 +275,18 @@ exports.setRecipientLocation = fn.https.onCall(wrapCallable(logisticsApi.makeSet
 exports.getShipmentPins = fn.https.onCall(wrapCallable(logisticsApi.makeGetShipmentPins({ db })));
 exports.listIncomingParcels = fn.https.onCall(wrapCallable(logisticsApi.makeListIncomingParcels({ db })));
 
+/**
+ * Эга 2026-12-17: кузатув занжири (ҳар LEG — ҳолат, курьер исми/машина/рақам, вақтлар; ТЕЛЕФОНСИЗ) —
+ * жўнатувчи / боғланган қабул қилувчи / админ. Қабул қилувчи худди шуни `listIncomingParcels({shipmentId})` дан ҳам олади.
+ */
+exports.getShipmentTracking = fn.https.onCall(wrapCallable(logisticsApi.makeGetShipmentTracking({ db })));
+
+/**
+ * «Қўнғироқ» (эга 2026-12-17): жўнатувчи ёки боғланган қабул қилувчига — ФАҚАТ шу посилканинг ФАОЛ LEG
+ * (бириктирилган … топширгунча) курьери телефони; бошқалар — permission-denied. Аудит, логда рақам йўқ.
+ */
+exports.getParcelCourierPhone = fn.https.onCall(wrapCallable(logisticsApi.makeGetParcelCourierPhone({ db })));
+
 /** ADMIN — tarif qoralamasi; faol/eski versiya o'zgarmas (9-band). */
 exports.adminUpsertLogisticsTariff = fn.https.onCall(wrapCallable(
   logisticsApi.makeAdminUpsertLogisticsTariff({ db }),

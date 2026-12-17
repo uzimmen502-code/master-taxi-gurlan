@@ -8,7 +8,8 @@
  *   - қайтаргандан кейин икки янги курьер параллел олади — АЙНАН битта ғолиб;
  *   - ўша курьер икки марта параллел қайтаради — битта ёзув (бири idempotent), битта аудит, хабар такрорсиз;
  *   - қайтариш ‖ ўша курьернинг посилкани олиши — фақат биттаси ўтади, ҳолат изчил;
- *   - қулфланган занжир: қайтариш ‖ янги курьер олиши — эски курьер ҳеч қачон қолмайди, олинса занжир тўлиқ.
+ *   - қулфланган занжир: қайтариш ‖ янги курьер олиши — эски курьер ҳеч қачон қолмайди, олинса занжир тўлиқ;
+ *   - админ ‖ админ ва админ ‖ курьер қайтариши — битта қайта очиш, «курьер алмашмоқда» бир мартадан.
  */
 'use strict';
 const assert = require('assert');
@@ -175,6 +176,39 @@ async function oneLegAccepted() {
         const again = await accept(legIds[0], K3);
         assert.deepStrictEqual(again.chain, { state: 'locked', claimed: 3, legCount: 3 });
       }
+    }
+  });
+
+  // Эга 2026-12-17: админ курьерни олиб ташлаганда ҳам «курьер алмашмоқда» — ҳодиса учун БИР марта.
+  await check('қулфланган занжир: админ ‖ админ ва админ ‖ курьер «Қайта топшираман» — битта қайта очиш, «курьер алмашмоқда» жўнатувчи + қабул қилувчига бир мартадан (3 раунд)', async () => {
+    await reset({ 'module_config/logistics_all': CHAIN_CFG, 'geo_districts/yunusobod': { regionId: 'toshkent_shahri' } });
+    const adminReopen = (shipmentId, legId) => retryOnEmulatorClosedTx(() => quietRun(() => api.makeAdminReopenChainLeg(deps(db))(
+      { shipmentId, legId, reason: 'kuryer kasal' }, ctx('998909990000'))));
+    for (let round = 0; round < 3; round += 1) {
+      seq += 1;
+      const r = await quietRun(() => api.makeCreateLogisticsOrder(deps(db))(orderPayload({
+        clientRequestId: `req-admin-reopen-${String(seq).padStart(4, '0')}`,
+        destination: { regionId: 'toshkent_shahri', districtId: 'chilonzor', lat: 41.28, lng: 69.2, addressText: 'Chilonzor 9' },
+        parcels: [{ actualWeightG: 5000, lengthCm: 50, widthCm: 40, heightCm: 40, declaredValue: 150000 }],
+      }), ctx(OWNER)));
+      const shipmentId = r.shipmentIds[0];
+      await quietRun(() => fund(db, shipmentId));
+      const { legIds } = await ship(shipmentId);
+      await accept(legIds[1], F1);
+      await accept(legIds[2], F1);
+      await accept(legIds[0], K1);
+      // round 0: админ ‖ админ; round 1–2: админ ‖ курьернинг ўзи.
+      const second = round === 0 ? adminReopen(shipmentId, legIds[0]) : release(legIds[0], K1);
+      const [a, b] = await Promise.all([settle(adminReopen(shipmentId, legIds[0])), settle(second)]);
+      assert.ok(a.ok || b.ok, `${reasonOf(a)} ${reasonOf(b)}`);
+      const l = await leg(legIds[0]);
+      assert.deepStrictEqual([l.status, l.assignment.providerId, l.reopenCount], ['active', null, 1], 'bitta qayta ochish');
+      const s = await ship(shipmentId);
+      assert.deepStrictEqual([s.chain.state, s.chain.claimed], ['locked', 2]);
+      const ch = (await db.collection('admin_news').get()).docs
+        .filter((d) => d.id.startsWith(`parcelStep_${shipmentId}_${legIds[0]}_changing_`));
+      assert.deepStrictEqual(ch.map((d) => d.data().targetUserId).sort(), [OWNER, RCPT].sort(), 'jo\'natuvchi + qabul qiluvchi, bir martadan');
+      assert.ok(ch.every((d) => d.id.includes('_changing_r1_')));
     }
   });
 

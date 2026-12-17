@@ -52,7 +52,8 @@ const SRC_N = {
   bump: (d, add) => { if (d.status === 'active') add('opportunities', 'wholesale'); },
 };
 const SOURCES = [SRC, SRC_N];
-// 2026-12-17 10:17 Тошкент (05:17Z) — соатлик тик вақти.
+// 2026-12-17 10:17 Тошкент (05:17Z). C2–C8 — соатлик созлама (`periodMinutes: 60`) билан курсор/пақир мантиғи;
+// кунлик (сукут) режим — C10.
 const T0 = Date.UTC(2026, 11, 17, 5, 17);
 let seq = 0;
 const put = (ms, districtId, status = 'active', type = 'ad') => db.collection('dd_src').doc(`d${++seq}`)
@@ -62,9 +63,14 @@ const run = (nowMs, o = {}) => dd.runDistrictDigest(db, admin, { nowMs, sources:
 async function main() {
   await clearEmulator();
 
-  await check('C0 index.js: dailyDigestHourly ва getMyDigest уланган', async () => {
-    assert.ok(fns.dailyDigestHourly, 'dailyDigestHourly');
+  await check('C0 index.js: dailyDigestRun (кунлик 04:17 Тошкент) ва getMyDigest уланган; эски соатлик ном йўқ', async () => {
+    assert.ok(fns.dailyDigestRun, 'dailyDigestRun');
+    assert.strictEqual(fns.dailyDigestHourly, undefined);
     assert.ok(fns.getMyDigest, 'getMyDigest');
+    const ep = fns.dailyDigestRun.__endpoint || {};
+    const st = ep.scheduleTrigger || {};
+    assert.strictEqual(st.schedule, '17 4 * * *', JSON.stringify(ep));
+    assert.strictEqual(st.timeZone, 'Asia/Tashkent');
   });
 
   await check('C1 босқич OFF (созлама ҳужжати йўқ ва stage off): ҲЕЧ НАРСА ёзилмайди, манба ўқилмайди', async () => {
@@ -79,8 +85,8 @@ async function main() {
     assert.deepStrictEqual(await ids('daily_digest_state'), []);
   });
 
-  await check('C2 биринчи иш: 24 соат тўлиқ, туман бўйича гуруҳлаш, кўринмайдиган/эски/келажак/тумансиз саналмайди', async () => {
-    await db.doc('settings/daily_digest').set({ stage: 'internal', internalPhones: ['998901000001'] });
+  await check('C2 биринчи иш: 24 тўлиқ соат, туман бўйича гуруҳлаш, кўринмайдиган/эски/келажак/тумансиз саналмайди', async () => {
+    await db.doc('settings/daily_digest').set({ stage: 'internal', internalPhones: ['998901000001'], periodMinutes: 60 });
     await put(T0 - 2 * H, 'gurlan');
     await put(T0 - 3 * H, 'gurlan', 'active', 'work');
     await put(T0 - 5 * H, 'urganch');
@@ -101,10 +107,10 @@ async function main() {
     assert.deepStrictEqual((await get('district_digest/urganch')).news, { ads: 1 });
     assert.deepStrictEqual((await get('district_digest_meta/national')).opportunities, { wholesale: 1 });
     const st = await get('daily_digest_state/main');
-    assert.strictEqual(st.cursorHour, Math.floor(T0 / H));
+    assert.strictEqual(st.cursorHour, Math.floor(T0 / H) - 1, 'курсор — охирги тўлиқ соат');
     assert.ok(Array.isArray(st.hours) && st.hours.length >= 4);
     assert.strictEqual(st.leaseUntil, undefined);
-    assert.strictEqual(st.lastStats.scanned, 8, 'xiva -25 соат ўқилмайди (сўров курсордан), келажак ўқилади-ю саналмайди');
+    assert.strictEqual(st.lastStats.scanned, 7, 'xiva −25 соат ва келажак (T0+2H) сўровга тушмайди (ойна [−24 соат, жорий соат))');
   });
 
   await check('C3 шу даврда қайта иш — DONE, ёзув йўқ', async () => {
@@ -122,15 +128,18 @@ async function main() {
     assert.strictEqual((await get('district_digest/gurlan')).asOf.toMillis(), T0, 'asOf ўзгармади = ёзилмади');
   });
 
-  await check('C5 кейинги соат: фақат курсор соатидан бери ўқилади; кечикиб тасдиқланган (курсор соатида) саналади; фақат ўзгарган туман ёзилади', async () => {
-    const T1 = T0 + H;
-    await put(T1 - 10 * 60000, 'gurlan'); // 11:07 — янги
-    // 10:30 да яратилган pending эди, 10:50 да тасдиқланди (курсор соати 10:00–11:00 қайта саналади).
+  await check('C5 кейинги соат: фақат курсор соатидан бери ўқилади; кечикиб тасдиқланган саналади; жорий соат — йўқ; фақат ўзгарган туман ёзилади', async () => {
+    const T1 = T0 + H; // 11:17
+    await put(T1 - 20 * 60000, 'gurlan'); // 10:57 — янги (тўлиқ соат 10:00–11:00)
+    await put(T1 - 5 * 60000, 'xiva'); // 11:12 — жорий (тугамаган) соат: бу ишда санамайди
+    // 10:30 да яратилган pending эди, кейин тасдиқланди (10:00–11:00 соати биринчи марта тўлиқ саналади).
     await db.collection('dd_src').doc('late').set({ createdAt: TS.fromMillis(T0 + 13 * 60000), status: 'active', districtId: 'urganch', type: 'ad' });
     const r = await run(T1);
     assert.strictEqual(r.result, 'ok', JSON.stringify(r));
-    assert.strictEqual(r.fromHour, Math.floor(T0 / H));
-    assert.strictEqual(r.scanned, 3, `scanned=${r.scanned} (келажак T0+2H + 2 янги)`);
+    assert.strictEqual(r.fromHour, Math.floor(T0 / H) - 1, 'курсор соати (09:00) қайта саналади');
+    assert.strictEqual(r.toHour, Math.floor(T0 / H));
+    assert.strictEqual(r.scanned, 4, `scanned=${r.scanned} (09:17 даги 2 та қайта + 2 янги; 11:12 ва келажак T0+2H — йўқ)`);
+    assert.strictEqual(await get('district_digest/xiva'), null);
     assert.deepStrictEqual((await get('district_digest/gurlan')).news, { ads: 3, jobs: 1 });
     assert.deepStrictEqual((await get('district_digest/urganch')).news, { ads: 2 });
     assert.strictEqual(r.written, 2);
@@ -141,12 +150,14 @@ async function main() {
     await put(T2 - 30 * 60000, 'xiva');
     const r = await run(T2);
     assert.strictEqual(r.result, 'ok', JSON.stringify(r));
-    // Ойна — соатлар бўйича [соат(T2)−23, соат(T2)]: T0 атрофидаги ҳамма нарса чиқди; фақат янги xiva қолди.
+    // Ойна — соатлар бўйича [соат(T2)−24, соат(T2)−1]: T0 атрофидаги ҳамма нарса чиқди; xiva — C5 даги 11:12 эмас
+    // (ойнадан чиқди), фақат янги (T2 − 30 дақ, охирги тўлиқ соат) қолди.
+    // C2 даги «келажак» ҳужжат (T0+2H = 12:17) энди ўтмишда ва ойна ичида — саналади (2 та).
     assert.deepStrictEqual(await ids('district_digest'), ['xiva']);
-    assert.deepStrictEqual((await get('district_digest/xiva')).news, { ads: 1 });
+    assert.deepStrictEqual((await get('district_digest/xiva')).news, { ads: 2 });
     assert.strictEqual(await get('district_digest_meta/national'), null);
     const st = await get('daily_digest_state/main');
-    const winStart = Math.floor(T2 / H) - 23;
+    const winStart = Math.floor(T2 / H) - 24;
     assert.ok(st.hours.every((x) => x >= winStart), JSON.stringify(st.hours));
     const left = (await db.collection('daily_digest_state/main/hours').get()).docs.map((d) => Number(d.id));
     assert.deepStrictEqual(left.sort(), [...st.hours].sort());
@@ -211,6 +222,38 @@ async function main() {
     assert.deepStrictEqual((await get('district_digest_meta/national')).opportunities, { factories: 1, wholesale: 1, suppliers: 1, transport: 1 });
     // ПИИ йўқ: ҳужжатларда фақат сонлар.
     assert.ok(!JSON.stringify(g).includes('998'));
+  });
+
+  await check('C10 кунлик режим (сукут, эга 2026-12-17): 04:17 ишлари 24 соатни узилишсиз ва такрорсиз қоплайди; шу кун қайта/кечиккан тик — DONE', async () => {
+    await clearEmulator();
+    await db.doc('settings/daily_digest').set({ stage: 'public' }); // periodMinutes йўқ = 1440
+    const tash = (d, hh, mm) => Date.UTC(2026, 11, d, hh - 5, mm); // Тошкент = UTC+5
+    const D1 = tash(17, 4, 17);
+    const D2 = tash(18, 4, 17);
+    const doc = (id, ms, districtId) => db.collection('dd_src').doc(id)
+      .set({ createdAt: TS.fromMillis(ms), status: 'active', districtId, type: 'ad' });
+    await doc('k1', tash(16, 3, 59), 'qadim'); // D1 ойнасидан олдин (олдинги кун иши санаган)
+    await doc('k2', tash(16, 4, 7), 'gurlan'); // D1 ойнаси боши [16-кун 04:00
+    await doc('k3', tash(17, 3, 57), 'xiva'); // D1 ойнаси охири …17-кун 04:00)
+    await doc('k4', tash(17, 4, 12), 'urganch'); // D1 пайтида жорий соат — D2 да
+    await doc('k5', tash(17, 15, 0), 'urganch'); // D2
+    await doc('k6', tash(18, 4, 5), 'bogot'); // D2 пайтида жорий соат — D3 да
+    const r1 = await run(D1);
+    assert.strictEqual(r1.result, 'ok', JSON.stringify(r1));
+    assert.deepStrictEqual(await ids('district_digest'), ['gurlan', 'xiva']);
+    assert.strictEqual((await run(D1 + 30 * 60000)).reason, 'DONE');
+    assert.strictEqual((await run(tash(17, 5, 20))).reason, 'DONE', 'кечиккан тик (05:20) — шу Тошкент куни');
+    assert.strictEqual((await run(tash(17, 23, 59))).reason, 'DONE');
+    const r2 = await run(D2);
+    assert.strictEqual(r2.result, 'ok', JSON.stringify(r2));
+    assert.deepStrictEqual(await ids('district_digest'), ['urganch']);
+    assert.deepStrictEqual((await get('district_digest/urganch')).news, { ads: 2 });
+    const st = await get('daily_digest_state/main');
+    assert.strictEqual(st.lastPeriodMinutes, 1440);
+    assert.strictEqual(st.lastPeriodKey, dd.periodKeyOf(D2, 1440));
+    assert.strictEqual(st.lastPeriodKey, dd.periodKeyOf(D1, 1440) + 1);
+    const left = (await db.collection('daily_digest_state/main/hours').get()).docs.map((d) => Number(d.id)).sort((a, b) => a - b);
+    assert.deepStrictEqual(left, [Math.floor(tash(17, 4, 12) / H), Math.floor(tash(17, 15, 0) / H)], 'D1 пақирлари ўчди');
   });
 
   // ── getMyDigest ──

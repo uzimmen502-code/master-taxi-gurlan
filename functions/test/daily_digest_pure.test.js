@@ -37,14 +37,30 @@ check('DP1 созлама: ҳужжат йўқ/бузуқ = OFF; давр ва �
   assert.strictEqual(dd.normalizeSettings({ stage: 'pilot' }).stage, 'pilot');
   const s = dd.normalizeSettings({ stage: 'internal', periodMinutes: 30, birthdayDays: 99, internalPhones: ['998901234567', '901234567', 5, '998901234567'],
     pilotDistrictIds: ['gurlan', 'Bad Id', 'gurlan'] });
-  assert.strictEqual(s.periodMinutes, 60);
+  // Эга 2026-12-17: кунига 1 марта — нотўғри/йўқ давр = 1440 (кунлик).
+  assert.strictEqual(s.periodMinutes, 1440);
+  assert.strictEqual(dd.normalizeSettings({ stage: 'public' }).periodMinutes, 1440);
+  assert.strictEqual(dd.LIMITS.periodDefault, 1440);
   assert.strictEqual(s.birthdayDays, 7);
   assert.deepStrictEqual(s.internalPhones, ['998901234567']);
   assert.deepStrictEqual(s.pilotDistrictIds, ['gurlan']);
-  assert.strictEqual(dd.normalizeSettings({ stage: 'public', periodMinutes: 1440 }).periodMinutes, 1440);
-  assert.strictEqual(dd.normalizeSettings({ stage: 'public', periodMinutes: 1441 }).periodMinutes, 60);
-  assert.strictEqual(dd.periodKeyOf(2 * H - 1, 60), 1);
-  assert.strictEqual(dd.periodKeyOf(2 * H, 60), 2);
+  assert.strictEqual(dd.normalizeSettings({ stage: 'public', periodMinutes: 60 }).periodMinutes, 60);
+  assert.strictEqual(dd.normalizeSettings({ stage: 'public', periodMinutes: 1441 }).periodMinutes, 1440);
+  // Соатлик давр чегараси — соат боши (Тошкент силжиши соатни ўзгартирмайди).
+  assert.strictEqual(dd.periodKeyOf(2 * H, 60) - dd.periodKeyOf(2 * H - 1, 60), 1);
+  assert.strictEqual(dd.periodKeyOf(2 * H, 60), dd.periodKeyOf(3 * H - 1, 60));
+});
+
+check('DP13 кунлик давр ва жадвал: 04:17 Тошкент, давр Тошкент ярим тунида алмашади; кечиккан тик — шу кун', () => {
+  assert.strictEqual(dd.SCHEDULE, '17 4 * * *');
+  const tash = (y, m, d, hh, mm) => Date.UTC(y, m - 1, d, hh - 5, mm); // Тошкент = UTC+5
+  const k = dd.periodKeyOf(tash(2026, 12, 17, 4, 17), 1440);
+  assert.strictEqual(dd.periodKeyOf(tash(2026, 12, 17, 0, 0), 1440), k);
+  assert.strictEqual(dd.periodKeyOf(tash(2026, 12, 17, 5, 20), 1440), k, 'UTC куни (05:00 Тошкент) чегара эмас');
+  assert.strictEqual(dd.periodKeyOf(tash(2026, 12, 17, 23, 59), 1440), k);
+  assert.strictEqual(dd.periodKeyOf(tash(2026, 12, 18, 0, 0), 1440), k + 1);
+  assert.strictEqual(dd.periodKeyOf(tash(2026, 12, 18, 4, 17), 1440), k + 1);
+  assert.strictEqual(dd.periodKeyOf(tash(2026, 12, 16, 23, 59), 1440), k - 1);
 });
 
 check('DP2 гуруҳлаш: соат × туман, кўринмайдиган ва тумансиз ҳужжат саналмайди, мамлакат манбаси алоҳида', () => {
@@ -100,12 +116,16 @@ check('DP4 ёзиш режаси: ўзгармаган — ёзилмайди, �
   assert.strictEqual(dd.hashOf({ news: { a: 1, b: 2 }, opportunities: {} }), dd.hashOf({ opportunities: {}, news: { b: 2, a: 1 } }));
 });
 
-check('DP5 курсор: йўқ — тўлиқ 24 соат; эски — ойна бошига; келажак — ҳозирги соатга', () => {
-  assert.strictEqual(dd.scanFromHour(null, 1000), 977);
+check('DP5 курсор: ойна — 24 тўлиқ соат [жорий−24, жорий−1]; йўқ — тўлиқ ойна; эски — ойна бошига; келажак — охирги тўлиқ соатга', () => {
+  assert.strictEqual(dd.scanFromHour(null, 1000), 976);
   assert.strictEqual(dd.scanFromHour(999, 1000), 999);
-  assert.strictEqual(dd.scanFromHour(10, 1000), 977);
-  assert.strictEqual(dd.scanFromHour(1005, 1000), 1000);
-  assert.strictEqual(dd.scanFromHour('999', 1000), 977);
+  assert.strictEqual(dd.scanFromHour(998, 1000), 998);
+  assert.strictEqual(dd.scanFromHour(1000, 1000), 999, 'жорий (тугамаган) соат санамайди');
+  assert.strictEqual(dd.scanFromHour(10, 1000), 976);
+  assert.strictEqual(dd.scanFromHour(1005, 1000), 999);
+  assert.strictEqual(dd.scanFromHour('999', 1000), 976);
+  // Кунлик режим: кечаги иш курсори (кеча 03:00 соати) ойнадан чиққан — тўлиқ ойна (узилиш/такрор йўқ).
+  assert.strictEqual(dd.scanFromHour(1000 - 25, 1000), 976);
   assert.strictEqual(dd.hourOf(1000 * H + H - 1), 1000);
 });
 

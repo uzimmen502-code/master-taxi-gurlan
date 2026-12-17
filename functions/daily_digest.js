@@ -11,21 +11,23 @@
  * Манбалар рўйхати (коллекция/майдон/сўров, file:line) — docs/digest_sources_2026-12-17.md (ИНВЕНТАР). Майдон номлари
  * шу инвентардан; топилмагани — UNKNOWN, кодга киритилмаган (1-банд).
  *
- * ── A. Туман дайжести (жадвал `dailyDigestHourly`) ──
+ * ── A. Туман дайжести (жадвал `dailyDigestRun`, кунига 1 марта 04:17 Тошкент — эга 2026-12-17) ──
  * Нарх қоидаси (37-банд, вазифа шарти): туман × манба бўйича count сўрови ЙЎҚ. Ҳар МАНБА учун БИТТА сўров «охирги
- * ишдан бери яратилган» (`created >= курсор соати`, `select()` — фақат керакли майдонлар); натижа хотирада СОАТ ×
- * ТУМАН бўйича гуруҳланади ва соатлик пақир ҳужжатларига ёзилади (`daily_digest_state/main/hours/{соат}`). Туман
- * ҳужжати = охирги 24 соат пақирлари йиғиндиси (пақирлар ≤ 23 ўқиш, ҳужжатлар эмас).
- * Курсор (`cursorHour`) — охирги иш бошланган соат. Кейинги иш шу соатдан бошлаб ҚАЙТА санайди (ярим соат тўлади,
- * кеч келган ёки модерациядан ўтган ҳужжат шу оралиқда тўғриланади); пақир доим ТЎЛИҚ қайта ёзилади (`set`, increment
- * эмас) — қайта иш икки марта санамайди (21-банд).
+ * ишдан бери яратилган» (`курсор соати <= created < жорий соат`, `select()` — фақат керакли майдонлар); натижа
+ * хотирада СОАТ × ТУМАН бўйича гуруҳланади ва соатлик пақир ҳужжатларига ёзилади (`daily_digest_state/main/hours/{соат}`).
+ * Туман ҳужжати = охирги 24 ТЎЛИҚ соат пақирлари йиғиндиси (пақирлар ≤ 23 ўқиш, ҳужжатлар эмас).
+ * Ойна — [жорий соат − 24, жорий соат): иш бошланган (тугамаган) соат санамайди — уни кейинги иш ойна бошида санайди.
+ * Шунда кунлик ишлар орасида узилиш ҳам, такрор ҳам йўқ (04:17 иши 04:00 гача; 04:00–04:17 — эртанги ишда).
+ * Курсор (`cursorHour`) — олдинги иш санаган охирги тўлиқ соат. Кейинги иш шу соатдан бошлаб ҚАЙТА санайди (кеч
+ * келган ёки модерациядан ўтган ҳужжат шу оралиқда тўғриланади; кунлик режимда бу соат ойнадан чиққан — тўлиқ ойна
+ * саналади); пақир доим ТЎЛИҚ қайта ёзилади (`set`, increment эмас) — қайта иш икки марта санамайди (21-банд).
  * Чекланиш (ҳисоботда): ҳужжат «кўринадиган»лиги (масалан `status == 'active'`) соати қайта саналган пайтда
  * текширилади; кейинроқ (курсордан кейин) тасдиқланган/яширилган ҳужжат сонда акс этмайди — бу «янгиликлар сони»,
  * пул эмас; аниқлик етмаса — PROPOSED: манбани `publishedAt` бўйича санаш.
  * Фойдаланувчиси йўқ туман: алоҳида сўров КЕРАК ЭМАС — ҳужжат фақат 24 соатда янги нарсаси бор туманга ёзилади;
  * ҳаммаси 0 бўлган туман ҳужжати ўчирилади (илова: ҳужжат йўқ = «янгилик йўқ», қатор яширилади).
  * Ёзиш тежами: туман сонлари хеши ҳолат ҳужжатида; ўзгармаган туман қайта ёзилмайди.
- * Идемпотент (21-банд): бир даврда (`periodMinutes`) иккинчи иш — DONE (ёзувсиз). Устма-уст иш — lease (транзакция;
+ * Идемпотент (21-банд): бир даврда (`periodMinutes`, сукут 1440 = Тошкент куни) иккинчи иш — DONE (ёзувсиз). Устма-уст иш — lease (транзакция;
  * ҳолат ҳужжати), фақат бир ғолиб (22-банд). Узилиш (23-банд): курсор ва хешлар ёзишлардан КЕЙИН янгиланади —
  * кейинги иш эски курсордан қайта санайди; lease муддати тугаса кейинги тик давом этади.
  *
@@ -64,23 +66,27 @@ const SCHEMA = 1;
 const HOUR_MS = 3600000;
 const WINDOW_HOURS = 24;
 const WINDOW_MS = WINDOW_HOURS * HOUR_MS;
+/** Тошкент вақти — UTC+5, ёзги вақт йўқ (shop_stats.dayKey билан бир хил). Давр чегаралари Тошкент ярим тунида. */
+const TZ_OFFSET_MS = 5 * HOUR_MS;
 /**
- * Жадвал: ҳар соат 17-дақиқада (Тошкент) — бошқа соатлик/тунги ишлар билан бир дақиқага тушмайди. Давр созламада
- * (`periodMinutes`, сукут 60 — PROPOSED): тик ҳар соат келади, давр тугамаган бўлса иш ёзувсиз ўтказилади — даврни
- * deploy'сиз ўзгартириш мумкин. Соатлик = 15 дақиқадан узун → scheduler_guard қўриқламайди (function_caps.js:36).
+ * Жадвал (эга 2026-12-17, CONFIRMED): КУНИГА БИР МАРТА, эрталаб 04:17 Тошкент — «Хайрли тонг» янги сонлар билан
+ * очилади; бошқа тунги ишлар (04:00 wallet_invariants, 04:40 bulk_images) билан бир дақиқага тушмайди. Давр
+ * (`periodMinutes`, сукут 1440) — бир Тошкент кунида иккинчи иш (масалан, Scheduler'дан қўлда ишга тушириш ёки кечиккан
+ * тик) ёзувсиз ўтказилади. Тез-тез янгилаш керак бўлса — жадвални ўзгартириш (deploy) ва `periodMinutes`.
+ * Кунлик = 15 дақиқадан узун → scheduler_guard керак эмас (function_caps.js).
  */
-const SCHEDULE = '17 * * * *';
+const SCHEDULE = '17 4 * * *';
 const PHONE_RE = /^998\d{9}$/;
 const DISTRICT_RE = /^[a-z0-9_-]{2,40}$/;
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const LIMITS = Object.freeze({
-  periodMin: 60, periodMax: 1440, periodDefault: 60,
+  periodMin: 60, periodMax: 1440, periodDefault: 1440, // эга 2026-12-17: кунига 1 марта (созлама йўқ = кунлик)
   birthdayDaysMin: 1, birthdayDaysMax: 14, birthdayDaysDefault: 7,
   phones: 50, districts: 30,
   /** Бир манба сўрови чегараси (36-банд): ошса — лог + `capped` (сон «камида»). */
   perSource: 20000,
   writeChunk: 400,
-  /** lease > функция тайм-аути (300 с), < тик оралиғи (3600 с). */
+  /** lease > функция тайм-аути (300 с), < тик оралиғи (кунига 1 марта; соатлик созламада ҳам < 3600 с). */
   leaseMs: 540000,
   // getMyDigest — ўқиш бюджети (37-банд): users 1 + ♥ 3 + маҳсулот 3 + қидирув 3 + кўришлар 1 + жўнатма 1+1 + туғилган кун 2 = 15
   terms: 3, termMaxLen: 40, favorites: 3, parcels: 1, birthdays: 2,
@@ -119,9 +125,13 @@ function normalizeSettings(raw) {
   };
 }
 
-/** Давр калити: nowMs даврлари (periodMinutes) бўйича тартиб рақами. */
+/**
+ * Давр калити: nowMs даврлари (periodMinutes) бўйича тартиб рақами, чегаралар Тошкент вақтида (1440 — Тошкент куни,
+ * 00:00 да алмашади). UTC куни (05:00 Тошкент) олинмади: 04:17 тики 43 дақиқадан ортиқ кечикса эртанги давр калитини
+ * олиб, эртанги ўз вақтидаги иш DONE бўлиб қоларди.
+ */
 function periodKeyOf(nowMs, periodMinutes) {
-  return Math.floor(nowMs / (periodMinutes * 60000));
+  return Math.floor((nowMs + TZ_OFFSET_MS) / (periodMinutes * 60000));
 }
 
 // ══════════════════════ МАНБАЛАР (инвентар асосида) ══════════════════════
@@ -298,13 +308,14 @@ function sumBuckets(buckets) {
 }
 
 /**
- * Қайта санаш боши (соф): курсор соати (охирги иш соати) — лекин 24 соатлик ойнадан эски эмас ва ҳозирдан кейин эмас.
+ * Қайта санаш боши (соф). endHour — жорий (тугамаган) соат, ойна — [endHour − 24, endHour − 1] тўлиқ соатлар.
+ * Курсор (олдинги иш санаган охирги тўлиқ соат) — лекин ойна бошидан эски эмас ва охирги тўлиқ соатдан кейин эмас.
  * Курсор йўқ (биринчи иш) — тўлиқ ойна.
  */
-function scanFromHour(cursorHour, nowHour) {
-  const windowStart = nowHour - WINDOW_HOURS + 1;
+function scanFromHour(cursorHour, endHour) {
+  const windowStart = endHour - WINDOW_HOURS;
   const c = Number.isInteger(cursorHour) ? cursorHour : windowStart;
-  return Math.min(nowHour, Math.max(windowStart, c));
+  return Math.min(endHour - 1, Math.max(windowStart, c));
 }
 
 /** Ҳужжат мазмуни хеши (соф, детерминистик): ўзгармаган туман қайта ёзилмасин. */
@@ -395,7 +406,7 @@ function favoriteDrop(fav, item, visible) {
  * sources (тест учун; сукут SOURCES). Қайтаради {result: 'ok'|'skip'|'error', reason?, …статистика}.
  *  1) созлама: stage off (ёки ҳужжат йўқ) — ҲЕЧ НАРСА ёзилмайди (ҳолат ҳужжати ҳам);
  *  2) lease (транзакция): бошқа иш давом этаётган бўлса — LEASED; шу давр бажарилган бўлса — DONE;
- *  3) ҳар манба — битта сўров `created >= курсор соати` (параллел), хотирада соат × туман гуруҳлаш;
+ *  3) ҳар манба — битта сўров `курсор соати <= created < жорий соат` (параллел), хотирада соат × туман гуруҳлаш;
  *  4) қайта саналган соатлар пақирлари тўлиқ ёзилади, ойнадан чиққанлари ўчирилади; қолган пақирлар (≤ 23) ўқилади;
  *  5) 24 соат йиғиндиси → ўзгарган туман ҳужжатлари ёзилади, бўшаганлари ўчирилади (≤ 400 талик пачкалар), мамлакат;
  *  6) ҳолат (курсор, пақирлар, хешлар, давр) — ёзишлардан КЕЙИН; lease шу иш ўзиники бўлса бўшатилади.
@@ -439,12 +450,17 @@ async function runDistrictDigest(db, admin, opts = {}) {
   });
 
   try {
-    const nowHour = hourOf(nowMs);
-    const windowStart = nowHour - WINDOW_HOURS + 1;
-    const fromHour = scanFromHour(lease.cursorHour, nowHour);
+    // endHour — жорий (тугамаган) соат: санамайди; ойна — [endHour − 24, endHour − 1] (24 тўлиқ соат).
+    const endHour = hourOf(nowMs);
+    const lastHour = endHour - 1;
+    const windowStart = endHour - WINDOW_HOURS;
+    const fromHour = scanFromHour(lease.cursorHour, endHour);
+    const endMs = endHour * HOUR_MS;
     const capped = [];
+    // Битта майдон бўйича оралиқ (>= ва <) — бир майдонли авто индекс етарли.
     const snaps = await Promise.all(sources.map((src) => db.collection(src.collection)
       .where(src.created.field, '>=', sinceValueOf(src, fromHour * HOUR_MS, Timestamp))
+      .where(src.created.field, '<', sinceValueOf(src, endMs, Timestamp))
       .select(...src.fields).limit(LIMITS.perSource + 1).get()));
     const docsBySource = {};
     let scanned = 0;
@@ -452,18 +468,18 @@ async function runDistrictDigest(db, admin, opts = {}) {
       let docs = snaps[i].docs;
       if (docs.length > LIMITS.perSource) { capped.push(src.key); docs = docs.slice(0, LIMITS.perSource); }
       scanned += docs.length;
-      // Ойна охири — ҳозир (келажак санаси бўлган ҳужжат — масалан, мижоз соати хатоси — санамаймиз).
+      // Ойна охири — жорий соат боши (сўров чегараси; бу ерда ҳам текширилади — келажак санали ҳужжат санамайди).
       docsBySource[src.key] = docs.map((s) => s.data()).filter((d) => {
         const c = msOf(d && d[src.created.field]);
-        return c != null && c <= nowMs;
+        return c != null && c < endMs;
       });
     });
     if (capped.length) log({ action: 'dailyDigest', result: 'capped', errorCode: 'DAILY_DIGEST_SOURCE_CAPPED', sources: capped, limit: LIMITS.perSource });
     const grouped = groupByHour(docsBySource, sources);
 
-    // Пақирлар: [fromHour, nowHour] — янгидан; [windowStart, fromHour) — сақланганидан (фақат мавжудлари).
+    // Пақирлар: [fromHour, lastHour] — янгидан; [windowStart, fromHour) — сақланганидан (фақат мавжудлари).
     const freshHours = [];
-    for (let h = fromHour; h <= nowHour; h += 1) if (grouped.hours[h]) freshHours.push(h);
+    for (let h = fromHour; h <= lastHour; h += 1) if (grouped.hours[h]) freshHours.push(h);
     const keepHours = lease.hours.filter((h) => h >= windowStart && h < fromHour).sort((a, b) => a - b);
     const kept = keepHours.length ? await db.getAll(...keepHours.map((h) => hoursCol.doc(String(h)))) : [];
     const keptBuckets = [];
@@ -498,9 +514,9 @@ async function runDistrictDigest(db, admin, opts = {}) {
     }
     const hoursNow = [...new Set([...keptHours, ...freshHours])].sort((a, b) => a - b);
     const stats = { districts: Object.keys(plan.hashes).length, written: plan.write.length, deleted: plan.del.length, scanned,
-      fromHour, nowHour, buckets: hoursNow.length, sources: grouped.stats };
+      fromHour, toHour: lastHour, buckets: hoursNow.length, sources: grouped.stats };
     // Ҳолат — ёзишлардан КЕЙИН (узилса кейинги иш эски курсордан қайта санайди — ёзилмагани ёзилади).
-    await release({ cursorHour: nowHour, hours: hoursNow, hashes: plan.hashes, nationalHash: nationalHash || FV.delete(),
+    await release({ cursorHour: lastHour, hours: hoursNow, hashes: plan.hashes, nationalHash: nationalHash || FV.delete(),
       lastPeriodKey: periodKey, lastPeriodMinutes: cfg.periodMinutes, lastRunAt: asOf,
       lastStats: { districts: stats.districts, written: stats.written, deleted: stats.deleted, scanned, writes: writes.length } });
     return { result: 'ok', periodKey, stage: cfg.stage, writes: writes.length, ...stats, durationMs: Date.now() - started };
@@ -570,11 +586,13 @@ function attachDailyDigest(exportsObj, deps) {
     return null;
   }
 
-  exportsObj.dailyDigestHourly = functions.runWith(fnCaps.scheduler({ timeoutSeconds: 300 }))
+  // Ном (эга 2026-12-17): аввалги `dailyDigestHourly` — ҳеч қачон deploy қилинмаган (фақат feat/digest-srv), кунлик
+  // жадвалга ўтганда номи ўзгартирилди.
+  exportsObj.dailyDigestRun = functions.runWith(fnCaps.scheduler({ timeoutSeconds: 300 }))
     .pubsub.schedule(SCHEDULE).timeZone('Asia/Tashkent')
     .onRun(async () => {
       const out = await runDistrictDigest(db, admin, { nowMs: now(), log });
-      log({ action: 'dailyDigestHourly', ...out });
+      log({ action: 'dailyDigestRun', ...out });
       return null;
     });
 

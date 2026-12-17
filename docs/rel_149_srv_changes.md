@@ -34,6 +34,7 @@
 | `assistantGetStatus` | default | us-central1 | callable | меҳмон (аноним сессия, телефонсиз) энди `unauthenticated` эмас — фақат `{enabled, guest:true}` (сервер калити; ПИИ/лимит/пакет йўқ); auth йўқ — аввалгидек рад. `origin/feat/ai-guest-status-srv` 6688992a |
 | `quoteLogisticsOrder` | demand | europe-west1 | callable | «очиқ ҳудуд» дарвозаси (FAIL-CLOSED) |
 | `createLogisticsOrder` | demand | europe-west1 | callable | «очиқ ҳудуд» дарвозаси (FAIL-CLOSED); идемпотент такрор — эски буюртма қайтади; Почта шартлари: `termsAcceptedAt` = СЕРВЕР вақти, янги `termsVersion` майдони (8-бўлим) |
+| `createDemand` | demand | europe-west1 | callable | `demands.termsAcceptedAt` = СЕРВЕР вақти (клиент санаси фақат «рози: ҳа» белгиси); тури матн → Timestamp; схема ўзгармаган (9-бўлим) |
 | `acceptLeg` | demand | europe-west1 | callable | посилка қадами хабари «курьер бириктирилди» |
 | `scanHandover` | demand | europe-west1 | callable | хабар «олди» / «кейинги курьерга топширди» |
 | `confirmDelivery` | demand | europe-west1 | callable | хабар «етказилди» (нақдда ҳам) |
@@ -115,3 +116,24 @@ LEG (`demands/{legId}.termsAcceptedAt`) аввалгидек ORDER қиймат�
 яратишда фақат ORDER/SHIPMENT/LEG/`route_plans`/идемпотентлик; `custody_events` — фақат handover'да).
 Тестлар: `logistics_api.test.js` +3 (сохта сана → сервер вақти ORDER+LEG'да; 64 белги чегара; 12 хил бузуқ версия рад,
 5 коллекция бўш; эски APK шартларсиз ўтади), паритет `docs.order` шакли (`termsVersion`).
+
+## 9. createDemand — шартлар вақти серверда (эга «ҳа», 2026-12-18; CLAUDE.md 18-банд)
+
+**What:** `createDemand` (`functions_demand/api/create_demand.js`) аввал клиент юборган `termsAcceptedAt` матнини
+ўзгаришсиз `demands/{id}.termsAcceptedAt` га ёзарди. Энди клиент қиймати фақат «рози: ҳа/йўқ» белгиси — сақланадиган
+қиймат СЕРВЕР вақти (`now`). Қоида битта манбада: янги `functions_demand/core/terms.js` (`termsAcceptedFlag`,
+`termsAcceptanceOf`); `createLogisticsOrder` ҳам шуни ишлатади (хулқи ўзгармаган — 8-бўлим тестлари ўтади).
+**Схема ўзгармаган (CONFIRMED):** `demand_input.schema.json` да `termsAcceptedAt` ихтиёрий, `format: date-time`;
+`termsVersion` майдони ЙЎҚ (`additionalProperties: false` уни бугунгидек рад этади) — шунинг учун версия ЎЙЛАБ
+ТОПИЛМАДИ ва сақланмайди. Бузуқ сана ҳам бугунгидек `invalid-argument`. Курьер учун «МАЖБУРИЙ» ёзуви фақат схема
+изоҳида; кодда бундай талаб йўқ ва қўшилмади.
+**Impact / backward compatibility:** шартларни юбормаган клиент — аввалгидек ўтади, `termsAcceptedAt: null`.
+Майдон тури: эски ҳужжатларда ISO матн, янгиларида Firestore Timestamp. Ўқувчи йўқ (CONFIRMED grep: `lib/`,
+`functions/`, `functions_demand/`, rules) — миграция керак эмас; кейин ўқувчи ёзилса, иккала турни қабул қилсин.
+**Бошқа клиент `termsAcceptedAt` ёзувчилари (grep, CONFIRMED):** `functions_demand` да фақат шу иккаласи
+(`create_demand.js`, `logistics.js`); `wholesale_return.js` ва ички Улгуржи жўнатмаси `null` ёзади. `functions/` да
+`termsAcceptedAt` йўқ; оферта розиликлари (`supermarket.js` ҳамкор/фермер — `acceptedAtMs: now()`, `china_inquiries.js`
+`consentAt: ts()`) аллақачон сервер вақтида. Тузатиладиган бошқа жой йўқ.
+Тестлар: янги `terms.test.js` 7; `matching.test.js` +3 (сохта сана 1999/2099/ҳалол → сервер вақти — эски кодда
+йиқилади; эски клиент → `null`; бузуқ сана/`true`/`termsVersion` бугунгидек рад, ҳеч нарса ёзилмайди). Demand соф
+59 тўплам / 1246 passed / 0 хато; logistics emulator 9 тўплам 42/42 passed (порт 19650).

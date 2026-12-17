@@ -5,6 +5,8 @@
 // (`getShipmentSecrets`), кузатув тасмаси (`custody_events`, ўзгармас
 // тарих). Бекор қилиш — фақат custody бошланмагунча (сервер текширади).
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
@@ -17,6 +19,7 @@ import '../data/logistics_repository.dart';
 import '../domain/logistics_models.dart';
 import '../ui/logistics_text.dart';
 import '../widgets/chain_status_banner.dart';
+import '../widgets/courier_chain_view.dart';
 import '../widgets/recipient_location_field.dart';
 import '../widgets/shipment_codes_sheet.dart';
 import 'logistics_home_screen.dart' show LogisticsStatusChip;
@@ -28,6 +31,7 @@ class LogisticsOrderScreen extends StatefulWidget {
     required this.ownerId,
     this.repository,
     this.pinPicker,
+    this.caller,
   });
 
   final String orderId;
@@ -36,6 +40,9 @@ class LogisticsOrderScreen extends StatefulWidget {
 
   /// Харита танлагичи (тестда алмаштирилади); `null` — мавжуд MapPickerScreen.
   final RecipientPinPicker? pinPicker;
+
+  /// Курьерга қўнғироқ (тестда алмаштирилади); `null` — мавжуд `callPhone` (`tel:`).
+  final ChainPhoneCaller? caller;
 
   @override
   State<LogisticsOrderScreen> createState() => _LogisticsOrderScreenState();
@@ -57,10 +64,16 @@ class _LogisticsOrderScreenState extends State<LogisticsOrderScreen> {
   /// Сервер қайтарган етишмаётган сумма (ҳамён экранида таклиф бўлади).
   int? _shortfall;
 
-  Future<void> _pay(Shipment s) => _withShipment(s, () async {
-        await _repo.fundEscrow(s.id);
-        _snack('logistics_pay_done');
-      });
+  /// Тўлов: аввал тасдиқ ойнаси (эга 2026-12-17), кейин эскроу. Бекор қилинса — ҳеч нарса юборилмайди.
+  Future<void> _pay(Shipment s, LogisticsOrder order) async {
+    if (_busyShipmentId != null) return;
+    final ok = await showLogisticsPayConfirm(context, shipment: s, order: order);
+    if (!ok || !mounted) return;
+    await _withShipment(s, () async {
+      await _repo.fundEscrow(s.id);
+      _snack('logistics_pay_done');
+    });
+  }
 
   Future<void> _codes(Shipment s) => _withShipment(s, () async {
         final secrets = await _repo.secrets(s.id);
@@ -186,8 +199,9 @@ class _LogisticsOrderScreenState extends State<LogisticsOrderScreen> {
                       ownerId: widget.ownerId,
                       repository: _repo,
                       busy: _busyShipmentId == s.id,
-                      onPay: () => _pay(s),
+                      onPay: () => _pay(s, order),
                       onCodes: () => _codes(s),
+                      caller: widget.caller,
                     ),
                     const SizedBox(height: 10),
                   ],
@@ -427,6 +441,7 @@ class _ShipmentCard extends StatelessWidget {
     required this.busy,
     required this.onPay,
     required this.onCodes,
+    this.caller,
   });
 
   final Shipment shipment;
@@ -435,6 +450,7 @@ class _ShipmentCard extends StatelessWidget {
   final bool busy;
   final VoidCallback onPay;
   final VoidCallback onCodes;
+  final ChainPhoneCaller? caller;
 
   @override
   Widget build(BuildContext context) {
@@ -487,6 +503,11 @@ class _ShipmentCard extends StatelessWidget {
           if (s.chain != null && (s.chain!.isAssembling || s.chain!.isExpired)) ...[
             const SizedBox(height: 8),
             ChainStatusBanner(chain: s.chain!, forSender: true, legCountFallback: s.legCount),
+          ],
+          // Курьерлар занжири (эга 2026-12-17): тўлангандан кейин — ҳар бўлак, курьер, телефон.
+          if (shipmentShowsCourierChain(s)) ...[
+            const SizedBox(height: 10),
+            ShipmentChainSection(shipment: s, repository: repository, caller: caller),
           ],
           const SizedBox(height: 10),
           Row(
@@ -563,6 +584,243 @@ class _ShipmentCard extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Курьерлар занжири кўрсатиладими: тўланган ва бекор қилинмаган жўнатма (тўловгача бўлаклар
+/// ҳали эълон қилинмаган — курьер йўқ, сўров беҳуда).
+bool shipmentShowsCourierChain(Shipment s) =>
+    s.status != ShipmentStatus.awaitingPayment && s.status != ShipmentStatus.cancelled;
+
+/// Жўнатувчининг кузатув занжири (`getShipmentTracking`). Экран очилганда бир марта ва жўнатма
+/// ҳужжати ўзгарганда (ҳолат, жорий бўлак, custody, йиғиш) қайта ўқилади — доимий сўров йўқ (37-банд).
+class ShipmentChainSection extends StatefulWidget {
+  const ShipmentChainSection({super.key, required this.shipment, required this.repository, this.caller});
+
+  final Shipment shipment;
+  final LogisticsRepository repository;
+  final ChainPhoneCaller? caller;
+
+  @override
+  State<ShipmentChainSection> createState() => _ShipmentChainSectionState();
+}
+
+class _ShipmentChainSectionState extends State<ShipmentChainSection> {
+  List<TrackingLeg>? _legs;
+  bool _loading = false;
+  bool _failed = false;
+  String _loadedFor = '';
+
+  /// Занжирга таъсир қиладиган майдонлар (ўзгарса — қайта ўқиш).
+  static String _signature(Shipment s) => [
+        s.id,
+        s.status.wire,
+        s.currentLegId,
+        s.custodianKind?.name ?? '',
+        s.custodianId ?? '',
+        s.chain?.state.name ?? '',
+        '${s.chain?.claimed ?? -1}',
+        s.legIds.join(','),
+        s.legAssignments.entries.map((e) => '${e.key}=${e.value}').join(','),
+      ].join('|');
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant ShipmentChainSection old) {
+    super.didUpdateWidget(old);
+    if (_signature(widget.shipment) != _loadedFor) _load();
+  }
+
+  Future<void> _load() async {
+    final sig = _signature(widget.shipment);
+    _loadedFor = sig;
+    if (_loading) return;
+    setState(() {
+      _loading = true;
+      _failed = false;
+    });
+    try {
+      final t = await widget.repository.shipmentTracking(widget.shipment.id);
+      if (mounted) setState(() => _legs = t.legs);
+    } catch (e) {
+      // Эски сервер (callable йўқ) ёки тармоқ — занжир кўрсатилмайди, қолган экран ишлайди.
+      debugPrint('[ShipmentChain] tracking read failed: ${e.runtimeType}');
+      if (mounted) setState(() => _failed = true);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+      // Юкланиш пайтида ҳужжат яна ўзгарган бўлса — охирги ҳолатни ўқиймиз.
+      if (mounted && _signature(widget.shipment) != sig) unawaited(_load());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.ava;
+    final legs = _legs;
+    if (legs == null) {
+      if (_failed) return _retry(context);
+      return const Padding(
+        padding: EdgeInsets.all(6),
+        child: Center(child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        CourierChainView(legs: legs, caller: widget.caller),
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton.icon(
+            key: ValueKey('order-chain-refresh-${widget.shipment.id}'),
+            onPressed: _loading ? null : _load,
+            style: TextButton.styleFrom(foregroundColor: c.brand, visualDensity: VisualDensity.compact),
+            icon: const Icon(Icons.refresh, size: 16),
+            label: Text(context.tr('logistics_refresh'), style: const TextStyle(fontSize: 12)),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _retry(BuildContext context) => Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          key: ValueKey('order-chain-retry-${widget.shipment.id}'),
+          onPressed: _loading ? null : _load,
+          icon: const Icon(Icons.refresh, size: 16),
+          label: Text(context.tr('logistics_track_load_failed'), style: const TextStyle(fontSize: 12)),
+        ),
+      );
+}
+
+/// Тўлов тасдиғи (эга 2026-12-17): эскроуга пул ўтказишдан ОЛДИН — йўналиш, вазн, нарх,
+/// қиймат ҳақи (бўлса), жами; [Тўлаш] [Бекор қилиш]. Ҳамма сумма СЕРВЕР муҳридан (`priceSnapshot`,
+/// бутун сўм) — илова ҳисобламайди (44-банд). `true` — фойдаланувчи «Тўлаш»ни босди.
+/// Нарх тафсилотини кўрсатиш мумкинми: етказиш нархи мусбат ва қисмлар жамига тенг (бутун сўм).
+bool payBreakdownConsistent(PriceSnapshot p) =>
+    p.basePrice > 0 && p.declaredValueFee >= 0 && p.basePrice + p.declaredValueFee == p.customerPrice;
+
+/// Тўлов ойнасидаги вазн матни (эга 2026-12-17 «ок»). Нарх СЕРВЕР муҳридаги ҳисобий вазн бўйича
+/// (`chargeableWeightG = max(actual, volumetric)`, `core/tariff.js`) — илова вазнни ҳисобламайди (18-банд).
+/// Ҳажмий вазн ҳақиқий вазндан оғир бўлса: «2 кг · нарх 5 кг бўйича (ҳажм)»; акс ҳолда фақат «2 кг».
+/// Муҳрда вазн йўқ (эски ҳужжат) ёки муҳр ўзаро мос эмас (`volumetric != chargeable`) — фақат ҳақиқий вазн.
+/// Кўринадиган сон бир хил чиқса (2000 г «2 кг» ва 2040 г «2,0 кг»), иккаласи граммда — фарқ кўринсин.
+/// [byVolumeTemplate] — `logistics_pay_weight_by_volume` матни (`{w}` ўрнига ҳисобий вазн).
+String payWeightText(
+  int actualWeightG,
+  PriceSnapshot p, {
+  required String byVolumeTemplate,
+  String gramUnit = 'г',
+  String kgUnit = 'кг',
+}) {
+  String label(int g) => logisticsWeightLabel(g, gramUnit: gramUnit, kgUnit: kgUnit);
+  final chargeable = p.chargeableWeightG;
+  final byVolume = actualWeightG > 0 && chargeable > actualWeightG && p.volumetricWeightG == chargeable;
+  if (!byVolume) return label(actualWeightG);
+  // `logisticsWeightLabel` билан айни яхлитлаш (0,1 кг); граммда (< 1000) сон аниқ.
+  String shown(int g) => g < 1000 ? '$g' : (g / 1000).toStringAsFixed(1);
+  final same = shown(actualWeightG) == shown(chargeable);
+  final a = same ? '$actualWeightG $gramUnit' : label(actualWeightG);
+  final c = same ? '$chargeable $gramUnit' : label(chargeable);
+  return '$a · ${byVolumeTemplate.replaceAll('{w}', c)}';
+}
+
+Future<bool> showLogisticsPayConfirm(BuildContext context, {required Shipment shipment, LogisticsOrder? order}) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => LogisticsPayConfirmDialog(shipment: shipment, order: order),
+  );
+  return ok == true;
+}
+
+class LogisticsPayConfirmDialog extends StatelessWidget {
+  const LogisticsPayConfirmDialog({super.key, required this.shipment, this.order});
+
+  final Shipment shipment;
+  final LogisticsOrder? order;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.ava;
+    final p = shipment.priceSnapshot;
+    final route = logisticsRouteLabel(
+      shipment.origin ?? order?.origin,
+      shipment.destination ?? order?.destination,
+    );
+    String money(int v) => '${logisticsMoney(v)} ${context.tr('sum')}';
+    Widget row(String key, String labelKey, String value, {bool strong = false}) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                flex: 2,
+                child: Text(context.tr(labelKey), style: TextStyle(fontSize: 13, color: c.ink2)),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 3,
+                child: Text(
+                  value,
+                  key: ValueKey(key),
+                  textAlign: TextAlign.right,
+                  style: TextStyle(
+                    fontSize: strong ? 16 : 13,
+                    fontWeight: strong ? FontWeight.w800 : FontWeight.w600,
+                    color: strong ? c.brand : c.ink,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+    return AlertDialog(
+      key: const ValueKey('logistics-pay-confirm'),
+      title: Text(context.tr('logistics_pay_confirm_title')),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (route.isNotEmpty) row('pay-route', 'logistics_leg_route', route),
+          row(
+            'pay-weight',
+            'logistics_pay_weight',
+            payWeightText(
+              shipment.parcel.actualWeightG,
+              p,
+              byVolumeTemplate: context.tr('logistics_pay_weight_by_volume'),
+              gramUnit: context.tr('misc_unit_g'),
+              kgUnit: context.tr('kg'),
+            ),
+          ),
+          // Тафсилот фақат сервер муҳри ўзаро мос бўлганда (`customerPrice = basePrice + declaredValueFee`,
+          // `core/tariff.js`); мос бўлмаса (эски/бошқа манбали ҳужжат) — фақат жами, нотўғри қатор чиқмасин.
+          if (payBreakdownConsistent(p)) ...[
+            row('pay-price', 'logistics_pay_delivery_price', money(p.basePrice)),
+            if (p.declaredValueFee > 0) row('pay-dv-fee', 'logistics_pay_declared_fee', money(p.declaredValueFee)),
+          ],
+          const Divider(height: 14),
+          row('pay-total', 'logistics_price_total', money(p.customerPrice), strong: true),
+        ],
+      ),
+      actions: [
+        TextButton(
+          key: const ValueKey('pay-confirm-cancel'),
+          onPressed: () => Navigator.of(context).pop(false),
+          child: Text(context.tr('cancel')),
+        ),
+        FilledButton(
+          key: const ValueKey('pay-confirm-pay'),
+          onPressed: () => Navigator.of(context).pop(true),
+          child: Text(context.tr('logistics_pay_confirm_btn')),
+        ),
+      ],
     );
   }
 }

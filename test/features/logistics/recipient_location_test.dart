@@ -73,6 +73,7 @@ class _FakeRepo implements LogisticsRepository {
     required String recipientPhone,
     String note = '',
     DateTime? termsAcceptedAt,
+    String? termsVersion,
     RecipientPin? recipientLocation,
     RecipientPin? senderLocation,
   }) async {
@@ -115,8 +116,10 @@ class _FakeGeo implements ServiceConfigRepository {
   Future<List<GeoRegion>> fetchRegions({bool activeOnly = true}) async =>
       const [GeoRegion(id: 'xorazm', name: 'Xorazm')];
 
+  // Туман мажбурий (эга 2026-12-17) — форма учун битта туман.
   @override
-  Future<List<GeoDistrict>> fetchDistricts(String regionId, {bool activeOnly = true}) async => const [];
+  Future<List<GeoDistrict>> fetchDistricts(String regionId, {bool activeOnly = true}) async =>
+      regionId == 'xorazm' ? const [GeoDistrict(id: 'gurlan', regionId: 'xorazm', name: 'Gurlan')] : const [];
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -220,11 +223,15 @@ void main() {
 
   group('LogisticsSendScreen', () {
     Future<void> fillForm(WidgetTester tester) async {
-      // Қаердан/Қаерга вилоятлари.
+      // Қаердан/Қаерга: вилоят (0 / 2) ва туман (1 / 3) — туман мажбурий (эга 2026-12-17).
       for (var i = 0; i < 2; i += 1) {
-        await tester.tap(find.byType(DropdownButtonFormField<String>).at(i == 0 ? 0 : 2));
+        await tester.tap(find.byType(DropdownButtonFormField<String>).at(i * 2));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Xorazm').last);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byType(DropdownButtonFormField<String>).at(i * 2 + 1));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Gurlan').last);
         await tester.pumpAndSettle();
       }
       Future<void> enter(String label, String v) async {
@@ -279,6 +286,8 @@ void main() {
       // Нуқта нархга таъсир қилмайди — «Буюртма бериш» жойида қолади.
       expect(find.text('logistics_place_order'), findsOneWidget);
 
+      // Жўнатиш шартларига розилик — мажбурий (эга 2026-12-17).
+      await tapText(tester, 'logistics_terms_accept');
       await tapText(tester, 'logistics_place_order');
       expect(repo.created, hasLength(1));
       expect(repo.created.single['pin'], _pin);
@@ -298,6 +307,7 @@ void main() {
       await tester.pumpAndSettle();
       await fillForm(tester);
       await tapText(tester, 'logistics_get_quote');
+      await tapText(tester, 'logistics_terms_accept');
       await tapText(tester, 'logistics_place_order');
       expect(repo.created, hasLength(1));
       expect(repo.created.single['pin'], isNull);

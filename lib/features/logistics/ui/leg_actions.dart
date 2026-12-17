@@ -3,6 +3,8 @@
 //   new/seen      → «Жўнатмани олиш»   (`acceptLeg`, биринчи қабул — ғолиб)
 //   accepted      → «Посилкани олдим»  (`scanHandover`: 6 хонали код + расм +
 //                                        ҳолат белгиси — БИТТА атомар амал)
+//                   «Қайта топшираман» (`releaseLogisticsLeg`, эга 2026-12-17: посилка
+//                                        олингунча, жазосиз; олгач — тугма йўқ)
 //   in_progress   → охирги LEG: «Қабул қилувчига топшердим»
 //                                       (`confirmDelivery`: алоҳида код + расм)
 //                   ўрта LEG:   «Кейинги ижрочига топшириш: код ва QR»
@@ -48,6 +50,12 @@ import '../widgets/chain_status_banner.dart';
 import '../widgets/parcel_route_preview.dart';
 import '../widgets/shipment_codes_sheet.dart';
 import 'logistics_text.dart';
+
+/// «Қайта топшираман» кўринадими (соф функция — виджет ва тест бир хил қоида): LEG олинган
+/// (`accepted`), посилка ҲАЛИ олинмаган, йиғиш тугаган ёки йўқ ([LegChainGate.locked] /
+/// [LegChainGate.none]). Йиғилаётганда — мавжуд «Бўлакни қайтариш»; юкланиш/ёпиқ — амал йўқ.
+bool legReleaseVisible({required MatchStatus status, required LegChainGate gate}) =>
+    status == MatchStatus.accepted && (gate == LegChainGate.locked || gate == LegChainGate.none);
 
 class LogisticsLegActions extends StatefulWidget {
   const LogisticsLegActions({
@@ -295,6 +303,14 @@ class _LogisticsLegActionsState extends State<LogisticsLegActions> {
             children.add(const SizedBox(height: 6));
             children.add(_hint(context, 'logistics_code_hint'));
           }
+          // «Қайта топшираман» (эга 2026-12-17): посилкани ҲАЛИ ОЛМАГАН курьер бўлакни жазосиз
+          // қайтаради (қулфланган занжирда ҳам). Фақат `accepted`да — олгач (`in_progress`) тугма йўқ,
+          // сервер ҳам `leg_picked_up` билан рад этади. Йиғиш пайтида — мавжуд «Бўлакни қайтариш».
+          if (legReleaseVisible(status: status, gate: gate)) {
+            children.add(const SizedBox(height: 10));
+            children.add(_secondary(context, 'logistics_release_btn', _release,
+                key: const ValueKey('leg-release'), danger: true));
+          }
       }
     } else if (status == MatchStatus.inProgress) {
       if (isLast) {
@@ -430,6 +446,35 @@ class _LogisticsLegActionsState extends State<LogisticsLegActions> {
     await _run(() async {
       await _repo.giveBackLeg(match.demandId);
       _snack('logistics_chain_given_back');
+    });
+  }
+
+  /// «Қайта топшираман» — тасдиқдан кейин `releaseLogisticsLeg`. Ҳолат ва рухсат — серверда
+  /// (идемпотент: икки марта босилса ҳам битта қайтариш).
+  Future<void> _release() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(ctx.tr('logistics_release_btn')),
+        content: Text(ctx.tr('logistics_release_confirm')),
+        actions: [
+          TextButton(
+            key: const ValueKey('leg-release-no'),
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(ctx.tr('cancel')),
+          ),
+          FilledButton(
+            key: const ValueKey('leg-release-yes'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(ctx.tr('logistics_confirm')),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await _run(() async {
+      await _repo.releaseLeg(match.demandId);
+      _snack('logistics_release_done');
     });
   }
 

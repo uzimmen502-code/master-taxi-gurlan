@@ -7,10 +7,15 @@
 // Нарх ФАҚАТ сервердан (44-банд): илова ҳеч нарса ҳисобламайди, фақат
 // кўрсатади. `clientRequestId` экран очилганда БИР МАРТА яратилади —
 // «Буюртма бериш» икки марта босилса ҳам битта буюртма (Т-12).
+//
+// Жўнатиш шартлари (эга 2026-12-17): «Жўнатиш шартларини ўқидим ва розиман» белгиси МАЖБУРИЙ —
+// белгисиз буюртма юборилмайди; белги қўйилган вақт `termsAcceptedAt` ва
+// [kLogisticsTermsVersion] `termsVersion` сифатида юборилади.
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../core/geo/geo_context.dart';
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
 import '../../../models/geo_area.dart';
@@ -18,6 +23,7 @@ import '../../../repositories/service_config_repository.dart';
 import '../data/logistics_repository.dart';
 import '../domain/logistics_models.dart';
 import '../ui/logistics_text.dart';
+import '../widgets/logistics_terms_sheet.dart';
 import '../widgets/recipient_location_field.dart';
 import 'logistics_order_screen.dart';
 
@@ -32,11 +38,16 @@ class LogisticsSendScreen extends StatefulWidget {
     this.geoRepository,
     this.pinPicker,
     this.senderPinPicker,
+    this.senderArea,
   });
 
   final String ownerId;
   final LogisticsRepository? repository;
   final ServiceConfigRepository? geoRepository;
+
+  /// Жўнатувчи туманини олдиндан тўлдириш учун ҳудуд (тестда берилади); `null` — фаол ҳудуд
+  /// ([GeoContext.active]).
+  final GeoArea? senderArea;
 
   /// Харита танлагичи (тестда алмаштирилади); `null` — мавжуд MapPickerScreen.
   final RecipientPinPicker? pinPicker;
@@ -69,6 +80,9 @@ class _LogisticsSendScreenState extends State<LogisticsSendScreen> {
   /// Жўнатувчи (олиш) нуқтаси — ихтиёрий (эга 2026-11-29); нархга таъсир қилмайди.
   RecipientPin? _senderPin;
 
+  /// Шартларга розилик белгиси қўйилган вақт; `null` — белги йўқ (буюртма юборилмайди).
+  DateTime? _termsAcceptedAt;
+
   LogisticsQuote? _quote;
   bool _busy = false;
   String? _error;
@@ -92,7 +106,24 @@ class _LogisticsSendScreenState extends State<LogisticsSendScreen> {
 
   Future<void> _loadRegions() async {
     final regions = await _geo.fetchRegions();
-    if (mounted) setState(() => _regions = regions);
+    if (!mounted) return;
+    setState(() => _regions = regions);
+    await _prefillOrigin(regions);
+  }
+
+  /// Жўнатувчи туманини фаол ҳудуддан олдиндан тўлдириш (эга 2026-12-17). Фақат рўйхатда бор
+  /// вилоят/туман қўйилади (кўринмас қиймат бўлмасин); фойдаланувчи аллақачон танлаган бўлса — тегмайди.
+  Future<void> _prefillOrigin(List<GeoRegion> regions) async {
+    final area = widget.senderArea ?? GeoContext.active;
+    final rid = area.regionId.trim();
+    if (rid.isEmpty || _origin.isSet || !regions.any((r) => r.id == rid)) return;
+    setState(() => _origin = LogisticsPoint(regionId: rid));
+    await _ensureDistricts(rid);
+    final did = area.districtId.trim();
+    if (!mounted || did.isEmpty || _origin.regionId != rid || _origin.hasDistrict) return;
+    if ((_districts[rid] ?? const []).any((d) => d.id == did)) {
+      setState(() => _origin = _origin.copyWith(districtId: did));
+    }
   }
 
   Future<void> _ensureDistricts(String regionId) async {
@@ -112,7 +143,9 @@ class _LogisticsSendScreenState extends State<LogisticsSendScreen> {
   }
 
   String? _localValidation() {
-    if (!_origin.isSet || !_destination.isSet) return context.tr('logistics_err_point_region_required');
+    // Эга 2026-12-17: туман ИККАЛА томонда мажбурий (сервер туман бўйича «очиқ ҳудуд»ни текширади).
+    final pointErr = logisticsPointErrorKey(_origin) ?? logisticsPointErrorKey(_destination);
+    if (pointErr != null) return context.tr(pointErr);
     for (final p in _parcels) {
       final reason = p.toSpec().localErrorReason;
       if (reason != null) return context.tr('logistics_err_$reason');
@@ -150,6 +183,11 @@ class _LogisticsSendScreenState extends State<LogisticsSendScreen> {
       setState(() => _error = context.tr('logistics_err_recipient_phone'));
       return;
     }
+    final termsAcceptedAt = _termsAcceptedAt;
+    if (termsAcceptedAt == null) {
+      setState(() => _error = context.tr('logistics_terms_required'));
+      return;
+    }
     await _run(() async {
       final r = await _repo.createOrder(
         clientRequestId: _requestId,
@@ -161,6 +199,9 @@ class _LogisticsSendScreenState extends State<LogisticsSendScreen> {
         note: _note.text.trim(),
         recipientLocation: _recipientPin,
         senderLocation: _senderPin,
+        // Сервер `termsAcceptedAt` ни ORDER'га ёзади; `termsVersion` ни ҳозирча рад этмайди, сақламайди.
+        termsAcceptedAt: termsAcceptedAt,
+        termsVersion: kLogisticsTermsVersion,
       );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -344,7 +385,21 @@ class _LogisticsSendScreenState extends State<LogisticsSendScreen> {
               maxLines: 2,
               onChanged: (_) {},
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 14),
+            // Нархга таъсир ҚИЛМАЙДИ — `_changed()` чақирилмайди (нарх эскирмайди).
+            _TermsConsent(
+              accepted: _termsAcceptedAt != null,
+              enabled: !_busy,
+              onChanged: (v) {
+                final requiredText = context.tr('logistics_terms_required');
+                setState(() {
+                  _termsAcceptedAt = v ? DateTime.now() : null;
+                  if (v && _error == requiredText) _error = null;
+                });
+              },
+              onOpenTerms: () => showLogisticsTermsSheet(context),
+            ),
+            const SizedBox(height: 14),
 
             if (_error != null) ...[
               Container(
@@ -456,6 +511,71 @@ class _LogisticsSendScreenState extends State<LogisticsSendScreen> {
   }
 }
 
+/// «Жўнатиш шартларини ўқидим ва розиман» белгиси + шартлар матнини очувчи ҳавола.
+class _TermsConsent extends StatelessWidget {
+  const _TermsConsent({
+    required this.accepted,
+    required this.enabled,
+    required this.onChanged,
+    required this.onOpenTerms,
+  });
+
+  final bool accepted;
+  final bool enabled;
+  final ValueChanged<bool> onChanged;
+  final VoidCallback onOpenTerms;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.ava;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Checkbox(
+          key: const ValueKey('logistics-terms-check'),
+          value: accepted,
+          activeColor: c.brand,
+          onChanged: enabled ? (v) => onChanged(v == true) : null,
+        ),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              InkWell(
+                onTap: enabled ? () => onChanged(!accepted) : null,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Text(
+                    context.tr('logistics_terms_accept'),
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.ink),
+                  ),
+                ),
+              ),
+              InkWell(
+                key: const ValueKey('logistics-terms-link'),
+                onTap: onOpenTerms,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Text(
+                    context.tr(kLogisticsTermsTitleKey),
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: c.brand,
+                      decoration: TextDecoration.underline,
+                      decorationColor: c.brand,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 /// Вилоят → туман → манзил.
 class _PointFields extends StatelessWidget {
   const _PointFields({
@@ -483,7 +603,8 @@ class _PointFields extends StatelessWidget {
           ),
         );
     final regionValue = regions.any((r) => r.id == point.regionId) ? point.regionId : null;
-    final districtValue = districts.any((d) => d.id == point.districtId) ? point.districtId : '';
+    // Туман мажбурий (эга 2026-12-17): «Туман танланмаган» банди йўқ — танланмаган бўлса бўш.
+    final districtValue = districts.any((d) => d.id == point.districtId) ? point.districtId : null;
 
     // `initialValue` фақат яратилганда ўқилади — ташқаридан ўзгарса
     // (вилоят алмашганда туман тозаланади) виджет калит билан қайта
@@ -506,7 +627,6 @@ class _PointFields extends StatelessWidget {
           initialValue: districtValue,
           decoration: deco('logistics_district'),
           items: [
-            DropdownMenuItem(value: '', child: Text(context.tr('logistics_district_any'))),
             for (final d in districts)
               DropdownMenuItem(value: d.id, child: Text(d.nameFor(context.contentLang))),
           ],

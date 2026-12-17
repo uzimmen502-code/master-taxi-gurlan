@@ -77,6 +77,7 @@ class _FakeRepo implements LogisticsRepository {
     required String recipientPhone,
     String note = '',
     DateTime? termsAcceptedAt,
+    String? termsVersion,
     RecipientPin? recipientLocation,
     RecipientPin? senderLocation,
   }) async {
@@ -126,8 +127,10 @@ class _FakeGeo implements ServiceConfigRepository {
   Future<List<GeoRegion>> fetchRegions({bool activeOnly = true}) async =>
       const [GeoRegion(id: 'xorazm', name: 'Xorazm')];
 
+  // Туман мажбурий (эга 2026-12-17) — форма учун битта туман.
   @override
-  Future<List<GeoDistrict>> fetchDistricts(String regionId, {bool activeOnly = true}) async => const [];
+  Future<List<GeoDistrict>> fetchDistricts(String regionId, {bool activeOnly = true}) async =>
+      regionId == 'xorazm' ? const [GeoDistrict(id: 'gurlan', regionId: 'xorazm', name: 'Gurlan')] : const [];
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -374,10 +377,15 @@ void main() {
 
   group('Жўнатиш формаси — жўнатувчи нуқтаси', () {
     Future<void> fillForm(WidgetTester tester) async {
+      // Ҳар томонда вилоят (0 / 2) ва туман (1 / 3) — туман мажбурий (эга 2026-12-17).
       for (var i = 0; i < 2; i += 1) {
-        await tester.tap(find.byType(DropdownButtonFormField<String>).at(i == 0 ? 0 : 2));
+        await tester.tap(find.byType(DropdownButtonFormField<String>).at(i * 2));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Xorazm').last);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byType(DropdownButtonFormField<String>).at(i * 2 + 1));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Gurlan').last);
         await tester.pumpAndSettle();
       }
       Future<void> enter(String label, String v) async {
@@ -438,6 +446,8 @@ void main() {
       expect(find.byKey(const ValueKey('sender-pin-set')), findsOneWidget);
       expect(find.text('logistics_place_order'), findsOneWidget, reason: 'нуқта нархга таъсир қилмайди');
       await tapKey(tester, const ValueKey('recipient-pin-add'));
+      // Жўнатиш шартларига розилик — мажбурий (эга 2026-12-17).
+      await tapText(tester, 'logistics_terms_accept');
       await tapText(tester, 'logistics_place_order');
       expect(repo.created.single, {'recipientPin': _rPin, 'senderPin': _sPin});
     });
@@ -457,6 +467,7 @@ void main() {
       await tester.pumpAndSettle();
       await fillForm(tester);
       await tapText(tester, 'logistics_get_quote');
+      await tapText(tester, 'logistics_terms_accept');
       await tapText(tester, 'logistics_place_order');
       expect(repo.created.single, {'recipientPin': null, 'senderPin': null});
     });
@@ -552,7 +563,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
       expect(find.byKey(const ValueKey('incoming-route')), findsNothing);
       expect(find.text('logistics_incoming_wait_note'), findsOneWidget);
-      expect(repo.incomingCalls, isEmpty, reason: 'йўлда бўлмаса таймер ишламайди');
+      // Экран очилганда БИР МАРТА (курьерлар занжири, эга 2026-12-17); йўлда бўлмаса таймер ишламайди.
+      expect(repo.incomingCalls, ['S1'], reason: 'йўлда бўлмаса таймер ишламайди');
     });
 
     testWidgets('йўлда — даврий янгилаш (битта посилка)', (tester) async {

@@ -141,11 +141,19 @@ class OnboardingController extends ChangeNotifier {
     final d = phoneDigits(phone);
     if (d.length < 12) return 'ob_phone_required';
     if (gender != 'male' && gender != 'female') return 'ob_err_gender';
-    // Туғилган сана — ИХТИЁРИЙ (эга 2026-11-29: «мажбурий қилиб қўйилган бўлса бу ортиқча, олиб ташлаш
-    // керак»; 2026-11-03 даги «мажбурий» қарори бекор). Бўш — ўтади (кейин профилда киритилади: бош саҳифа
-    // карточкаси ва ҳафталик пуш эслатади). Киритилган бўлса — текширилади: келажак ёки 1900 дан олдин — нотўғри.
-    if (birthDate.trim().isEmpty) return null;
-    final born = parseBirthDate(birthDate.trim());
+    // Туғилган сана — МАЖБУРИЙ (эга 2026-12-17: «ёши ва жинсини киритишни мажбурий қил»; 2026-11-29 даги
+    // «ихтиёрий» қарори бекор). Аввал киритмаган фойдаланувчилардан бош саҳифа ойнаси сўрайди
+    // (`showProfileRequiredSheet`).
+    return validateBirthDateRequired(birthDate);
+  }
+
+  /// Туғилган сана текшируви — онбординг ва бош саҳифадаги мажбурий «ёш ва жинс» ойнаси учун ЯГОНА қоида
+  /// (эга 2026-12-17). Бўш — `ob_err_birth_required`; нотўғри формат, келажак ёки 1900 дан олдин —
+  /// `ob_birth_invalid_format`; тўғри — `null`.
+  static String? validateBirthDateRequired(String birthDate) {
+    final trimmed = birthDate.trim();
+    if (trimmed.isEmpty) return 'ob_err_birth_required';
+    final born = parseBirthDate(trimmed);
     if (born == null || born.isAfter(DateTime.now()) || born.year < 1900) {
       return 'ob_birth_invalid_format';
     }

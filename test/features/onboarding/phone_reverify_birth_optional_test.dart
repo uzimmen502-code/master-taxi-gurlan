@@ -4,7 +4,8 @@ import 'dart:io';
 import 'package:ava_gurlan/features/onboarding/screens/phone_reverify_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// Эга 2026-11-29: туғилган сана рўйхатдан ўтишда ва қайта киришда ИХТИЁРИЙ.
+/// Қайта кириш: «Профил» қадами туғилган санага боғлиқ эмас (сана бўш бўлса — бош саҳифадаги мажбурий ойна сўрайди).
+/// Эга 2026-12-17: туғилган сана рўйхатдан ўтишда МАЖБУРИЙ (2026-11-29 даги «ихтиёрий» бекор).
 void main() {
   group('қайта кириш: «Профил» қадами туғилган санага боғлиқ эмас', () {
     test('манзил бор — қадам кўрсатилади (сана бўлмаса ҳам)', () {
@@ -16,18 +17,18 @@ void main() {
     });
   });
 
-  group('матнлар (3 тил): майдон ихтиёрий, «мажбурий» хатоси йўқ', () {
+  group('матнлар (3 тил): майдон мажбурий, «мажбурий» хатоси бор', () {
     Map<String, dynamic> lang(String code) =>
         jsonDecode(File('assets/lang/$code.json').readAsStringSync()) as Map<String, dynamic>;
 
-    test('ob_birth_enter — ихтиёрий деб ёзилган', () {
-      expect(lang('uz_Cyrl')['ob_birth_enter'], 'Туғилган кун (ихтиёрий)');
-      expect(lang('uz_Latn')['ob_birth_enter'], 'Tuğilgan kun (ixtiyoriy)');
-      expect(lang('ru')['ob_birth_enter'], 'Дата рождения (необязательно)');
+    test('ob_birth_enter — мажбурий деб ёзилган', () {
+      expect(lang('uz_Cyrl')['ob_birth_enter'], 'Туғилган кун (мажбурий)');
+      expect(lang('uz_Latn')['ob_birth_enter'], 'Tuğilgan kun (majburiy)');
+      expect(lang('ru')['ob_birth_enter'], 'Дата рождения (обязательно)');
     });
-    test('ob_err_birth_required калити олиб ташланган', () {
+    test('ob_err_birth_required калити учала тилда бор', () {
       for (final code in ['uz_Cyrl', 'uz_Latn', 'ru']) {
-        expect(lang(code).containsKey('ob_err_birth_required'), isFalse, reason: code);
+        expect((lang(code)['ob_err_birth_required'] as String?)?.trim().isNotEmpty, isTrue, reason: code);
       }
     });
   });

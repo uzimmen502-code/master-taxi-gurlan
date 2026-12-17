@@ -17,10 +17,15 @@ void main() {
     expect(v(name: ' '), 'ob_err_name');
     expect(v(phone: '12345'), 'ob_phone_required');
   });
-  // Эга 2026-11-29: туғилган сана ИХТИЁРИЙ (2026-11-03 даги «мажбурий» бекор).
-  test('туғилган сана ихтиёрий: бўш ёки фақат бўшлиқ — ўтади', () {
-    expect(v(gender: 'female', birth: ''), isNull);
-    expect(v(gender: 'male', birth: '   '), isNull);
+  // Эга 2026-12-17: туғилган сана МАЖБУРИЙ («ёши ва жинсини киритишни мажбурий қил»; 2026-11-29 даги «ихтиёрий» бекор).
+  test('туғилган сана мажбурий: бўш ёки фақат бўшлиқ — ob_err_birth_required', () {
+    expect(v(gender: 'female', birth: ''), 'ob_err_birth_required');
+    expect(v(gender: 'male', birth: '   '), 'ob_err_birth_required');
+  });
+  test('validateBirthDateRequired — онбординг ва бош саҳифа ойнаси учун ягона қоида', () {
+    expect(OnboardingController.validateBirthDateRequired(''), 'ob_err_birth_required');
+    expect(OnboardingController.validateBirthDateRequired('15.05.1995'), isNull);
+    expect(OnboardingController.validateBirthDateRequired('1.1.1899'), 'ob_birth_invalid_format');
   });
   test('сана бўш бўлса ҳам жинс барибир мажбурий', () {
     expect(v(birth: ''), 'ob_err_gender');

@@ -1591,7 +1591,7 @@
   "ob_back": "Ortga",
   "ob_birth_benefit": "Kiritsangiz — AVA tuğilgan kunda tabrik va bonus beradi.",
   "ob_birth_calendar": "Kalendardan tanlaş",
-  "ob_birth_enter": "Tuğilgan kun (ixtiyoriy)",
+  "ob_birth_enter": "Tuğilgan kun (majburiy)",
   "ob_birth_hint": "Tuğilgan kuningizda bonus va tabrik oliş uçun sanani töğri kiriting (masalan: 15.03.1971).",
   "ob_birth_input_hint": "KK.OO.YYYY (masalan: 15.03.1971)",
   "ob_birth_invalid_format": "Sanani KK.OO.YYYY formatida kiriting (masalan: 15.03.1971)",
@@ -7759,5 +7759,10 @@
   "contact_reveal_login_required": "Raqamni köriş uçun telefon raqamingiz bilan kiring",
   "contact_reveal_limit": "Bugungi çeklov tugadi ({limit} ta raqam). Ertaga qayta urinib köring.",
   "contact_reveal_hidden": "Egasi raqamini yaşirgan. «Yoziş» orqali boğlaning.",
-  "contact_reveal_unavailable": "Bu e'lon vaqtinça mavjud emas — raqamni körsatib bölmaydi"
+  "contact_reveal_unavailable": "Bu e'lon vaqtinça mavjud emas — raqamni körsatib bölmaydi",
+  "ob_err_birth_required": "Tuğilgan kuningizni kiriting",
+  "pgate_title": "Ma'lumotingizni töldiring",
+  "pgate_body": "Davom etiş uçun tuğilgan kuningiz va jinsingizni kiriting.",
+  "pgate_save_failed": "Saqlab bölmadi. Internetni tekşirib, qayta urinib köring.",
+  "pgate_gender_locked": "Jinsni özgartiriş — Profilda, admin tasdiği bilan."
 }

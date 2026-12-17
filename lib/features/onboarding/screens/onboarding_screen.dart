@@ -10,6 +10,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../repositories/user_repository.dart';
 import '../controllers/onboarding_controller.dart';
+import '../widgets/birth_date_input_formatter.dart';
 import '../widgets/device_binding_conflict_sheet.dart';
 import '../../../repositories/device_binding_repository.dart';
 import '../../qr_login/screens/qr_web_login_screen.dart';
@@ -380,7 +381,7 @@ class _OnboardingViewState extends State<_OnboardingView> {
                   hint: loc.translate('ob_birth_input_hint'),
                   icon: Icons.cake_outlined,
                   inputType: TextInputType.number,
-                  formatters: [_BirthDateInputFormatter()],
+                  formatters: [BirthDateInputFormatter()],
                 ),
                 const SizedBox(height: 10),
                 _benefit(
@@ -531,25 +532,4 @@ class _OnboardingViewState extends State<_OnboardingView> {
     );
   }
 
-}
-
-class _BirthDateInputFormatter extends TextInputFormatter {
-  @override
-  TextEditingValue formatEditUpdate(
-    TextEditingValue oldValue,
-    TextEditingValue newValue,
-  ) {
-    final digits = newValue.text.replaceAll(RegExp(r'\D'), '');
-    final capped = digits.length > 8 ? digits.substring(0, 8) : digits;
-    final buf = StringBuffer();
-    for (var i = 0; i < capped.length; i++) {
-      if (i == 2 || i == 4) buf.write('.');
-      buf.write(capped[i]);
-    }
-    final text = buf.toString();
-    return TextEditingValue(
-      text: text,
-      selection: TextSelection.collapsed(offset: text.length),
-    );
-  }
 }

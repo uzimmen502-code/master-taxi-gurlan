@@ -567,30 +567,20 @@ class ProfileController extends ChangeNotifier {
     return true;
   }
 
-  bool _isValidBirthDate(String value) {
-    final m = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(value.trim());
-    if (m == null) return false;
-    final y = int.tryParse(m.group(1)!);
-    final mo = int.tryParse(m.group(2)!);
-    final d = int.tryParse(m.group(3)!);
-    if (y == null || mo == null || d == null) return false;
-    final now = DateTime.now();
-    try {
-      final parsed = DateTime(y, mo, d);
-      if (parsed.year != y || parsed.month != mo || parsed.day != d) {
-        return false;
-      }
-      if (parsed.isAfter(now)) return false;
-      if (parsed.year < 1920) return false;
-      return true;
-    } catch (_) {
-      return false;
-    }
+  /// Профилдаги сана текшируви. Bug (2026-12-17): аввал фақат `ЙЙЙЙ-ОО-КК` қабул қилинарди, профил экрани эса
+  /// календардан `КК.ОО.ЙЙЙЙ` юборади (`UserInfoScreen._formatBirthDate`) — сана ҳеч қачон сақланмас, ҳар сафар
+  /// `prof_birth_format` хатоси чиқарди. Энди иккала шакл ҳам ([parseBirthDate], онбординг билан бир хил ўқиш).
+  @visibleForTesting
+  static bool isValidProfileBirthDate(String value, {DateTime? now}) {
+    final parsed = parseBirthDate(value);
+    if (parsed == null) return false;
+    if (parsed.isAfter(now ?? DateTime.now())) return false;
+    return parsed.year >= 1920;
   }
 
   Future<bool> saveBirthDateOrRequest(String requestedBirthDate) async {
     final requested = requestedBirthDate.trim();
-    if (!_isValidBirthDate(requested)) {
+    if (!isValidProfileBirthDate(requested)) {
       errorMessage = 'prof_birth_format';
       notifyListeners();
       return false;

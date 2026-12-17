@@ -249,7 +249,7 @@ List<ServiceSpotlightItem> buildHomeServices(
     ServiceSpotlightItem(
       moduleId: 'bread',
       label: _tileLabel(context, 'bread'),
-      imagePath: 'assets/images/services/service_bread.png',
+      imagePath: 'assets/images/services/service_bread.webp',
       iconScale: 1.15,
       onTap: () => a.openModule(
         HomeModulesCatalog.byId('bread'),
@@ -295,7 +295,7 @@ List<ServiceSpotlightItem> buildHomeServices(
     ServiceSpotlightItem(
       moduleId: 'courier',
       label: _tileLabel(context, 'courier'),
-      imagePath: 'assets/images/services/service_courier.png',
+      imagePath: 'assets/images/services/service_courier.webp',
       onTap: () async {
         if (!ServiceConfigHolder.isOpenable('courier')) {
           a.showComingSoon();
@@ -347,7 +347,7 @@ List<ServiceSpotlightItem> buildHomeServices(
     ServiceSpotlightItem(
       moduleId: 'milk',
       label: _tileLabel(context, 'milk'),
-      imagePath: 'assets/images/services/service_milk.png',
+      imagePath: 'assets/images/services/service_milk.webp',
       iconScale: 1.15,
       onTap: () => a.push(const MilkPickupScreen()),
     ),
@@ -355,7 +355,7 @@ List<ServiceSpotlightItem> buildHomeServices(
     ServiceSpotlightItem(
       moduleId: 'tire',
       label: _tileLabel(context, 'tire'),
-      imagePath: 'assets/images/services/service_tire.png',
+      imagePath: 'assets/images/services/service_tire.webp',
       onTap: () {
         final phone = phoneDigits(context.read<HomeController>().phone);
         if (phone.length < 9) {
@@ -368,19 +368,19 @@ List<ServiceSpotlightItem> buildHomeServices(
     ServiceSpotlightItem(
       moduleId: 'car_wash',
       label: _tileLabel(context, 'car_wash'),
-      imagePath: 'assets/images/services/service_car_wash.png',
+      imagePath: 'assets/images/services/service_car_wash.webp',
       onTap: () {},
     ),
     ServiceSpotlightItem(
       moduleId: 'carpet_wash',
       label: _tileLabel(context, 'carpet_wash'),
-      imagePath: 'assets/images/services/service_carpet_wash.png',
+      imagePath: 'assets/images/services/service_carpet_wash.webp',
       onTap: () => a.push(const CarpetWashScreen()),
     ),
     ServiceSpotlightItem(
       moduleId: 'ev_charging',
       label: _tileLabel(context, 'ev_charging'),
-      imagePath: 'assets/images/services/service_ev_charging.png',
+      imagePath: 'assets/images/services/service_ev_charging.webp',
       onTap: () => a.push(const EvChargingMapScreen()),
     ),
     ServiceSpotlightItem(

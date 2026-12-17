@@ -339,15 +339,15 @@ const _kServiceImages = <String, String>{
   'restaurants': 'assets/images/home/card_restaurants_v1.webp',
   'jobs': 'assets/images/home/card_new_ads_v1.webp',
   'cheap_products_home': 'assets/images/markets/market_aralash_v2.webp',
-  'bread': 'assets/images/services/service_bread.png',
+  'bread': 'assets/images/services/service_bread.webp',
   'oil_change': 'assets/images/services/service_oil_change_v2.webp',
   'circles': 'assets/images/services/service_relatives_v2.webp',
-  'courier': 'assets/images/services/service_courier.png',
-  'milk': 'assets/images/services/service_milk.png',
-  'tire': 'assets/images/services/service_tire.png',
-  'car_wash': 'assets/images/services/service_car_wash.png',
-  'carpet_wash': 'assets/images/services/service_carpet_wash.png',
-  'ev_charging': 'assets/images/services/service_ev_charging.png',
+  'courier': 'assets/images/services/service_courier.webp',
+  'milk': 'assets/images/services/service_milk.webp',
+  'tire': 'assets/images/services/service_tire.webp',
+  'car_wash': 'assets/images/services/service_car_wash.webp',
+  'carpet_wash': 'assets/images/services/service_carpet_wash.webp',
+  'ev_charging': 'assets/images/services/service_ev_charging.webp',
   'pay_paynet': 'assets/images/services/service_pay_paynet.png',
   // Эга 2026-11-27: расмсиз 8 хизмат — эга расмлари (webp фото, доирани қоплайди).
   'jobs_services': 'assets/images/home/card_services_market_v1.webp',
@@ -392,10 +392,22 @@ const _kServiceIcons = <String, IconData>{
   'air_tickets': Icons.flight_takeoff_rounded,
 };
 
+/// Шаффоф БЕЛГИЛАР (фото эмас) — APK ҳажми учун 512×512 PNG'дан WebP'га ўгирилган (эга 2026-12-18, кўриниш
+/// ўзгармаган): улар фото каби доирани қопламайди, аввалгидек ранг доира ичида ([_Glyph], contain).
+const kServiceGlyphWebps = <String>{
+  'assets/images/services/service_bread.webp',
+  'assets/images/services/service_courier.webp',
+  'assets/images/services/service_milk.webp',
+  'assets/images/services/service_tire.webp',
+  'assets/images/services/service_car_wash.webp',
+  'assets/images/services/service_carpet_wash.webp',
+  'assets/images/services/service_ev_charging.webp',
+};
+
 /// Эга фотоси (оқ фонли тўлиқ сурат, `.webp`, эга 2026-11-27) — доира ичида тўлиқ қоплаб
-/// (cover) чизилади; шаффоф PNG белгилар эса аввалгидек ранг доира ичида.
+/// (cover) чизилади; шаффоф белгилар (PNG ва [kServiceGlyphWebps]) эса аввалгидек ранг доира ичида.
 bool isServicePhoto(String? path) =>
-    path != null && path.toLowerCase().endsWith('.webp');
+    path != null && path.toLowerCase().endsWith('.webp') && !kServiceGlyphWebps.contains(path);
 
 /// PNG расм йўли — бўлмаса `null`.
 String? serviceImageFor(String moduleId) => _kServiceImages[moduleId];

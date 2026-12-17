@@ -99,7 +99,7 @@ void main() {
       ServiceSpotlightItem(
         moduleId: 'bread',
         label: 'Нон',
-        imagePath: 'assets/images/services/service_bread.png',
+        imagePath: 'assets/images/services/service_bread.webp',
         onTap: () {},
       ),
     ];
@@ -124,7 +124,7 @@ void main() {
       of: find.byType(ServiceCircleTile),
       matching: find.byType(Image),
     ));
-    expect((img.image as AssetImage).assetName, 'assets/images/services/service_bread.png');
+    expect((img.image as AssetImage).assetName, 'assets/images/services/service_bread.webp');
   });
 
   testWidgets('дарвоза: яширин модул «Барча хизматлар»да йўқ; ҳаммаси яширин — қатор ҳам йўқ', (t) async {
@@ -138,7 +138,7 @@ void main() {
     ServiceSpotlightItem it(String id) => ServiceSpotlightItem(
           moduleId: id,
           label: id,
-          imagePath: 'assets/images/services/service_$id.png',
+          imagePath: 'assets/images/services/service_$id.webp',
           onTap: () {},
         );
     await t.pumpWidget(MaterialApp(home: AllServicesScreen(items: [it('bread'), it('milk')])));
@@ -242,6 +242,25 @@ void main() {
     expect(find.byKey(const ValueKey('service_photo_oil_change')), findsOneWidget);
     expect(find.byKey(const ValueKey('service_photo_bread')), findsNothing);
     expect(find.byType(ClipOval), findsOneWidget);
+  });
+
+  // APK ҳажми (эга 2026-12-18): 7 та шаффоф 512×512 PNG белги WebP'га ўгирилди — кўриниш ўзгармасин:
+  // фото эмас (доирани қопламайди), эски PNG йўқ, WebP файл бор ва кичик.
+  test('шаффоф белгилар WebP: фото эмас, PNG қолмаган, файл ≤ 120 КБ', () {
+    const ids = ['bread', 'courier', 'milk', 'tire', 'car_wash', 'carpet_wash', 'ev_charging'];
+    expect(kServiceGlyphWebps.length, ids.length);
+    for (final id in ids) {
+      final webp = 'assets/images/services/service_$id.webp';
+      expect(serviceImageFor(id), webp, reason: id);
+      expect(kServiceGlyphWebps.contains(webp), isTrue, reason: id);
+      expect(isServicePhoto(webp), isFalse, reason: id);
+      expect(File(webp).existsSync(), isTrue, reason: webp);
+      expect(File(webp).lengthSync(), lessThan(120 * 1024), reason: webp);
+      expect(File('assets/images/services/service_$id.png').existsSync(), isFalse, reason: id);
+    }
+    // Чегара: бошқа WebP'лар (эга фотолари) — аввалгидек фото.
+    expect(isServicePhoto('assets/images/services/service_oil_change_v2.webp'), isTrue);
+    expect(isServicePhoto('assets/images/services/service_pay_paynet.png'), isFalse);
   });
 
   test('«Яқинларингиз туғилган кунини қўшинг» карточкаси — эга расми, cover', () {

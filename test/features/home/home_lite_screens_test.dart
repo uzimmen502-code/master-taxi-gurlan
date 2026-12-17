@@ -83,7 +83,7 @@ const _images = [
   'assets/images/home/card_marshrut_v1.webp',
   'assets/images/home/card_yuk_local_v1.webp',
   'assets/images/services/service_yuk_local.png',
-  'assets/images/services/service_ev_charging.png',
+  'assets/images/services/service_ev_charging.webp',
   'assets/images/banners/banner_food.jpg',
   'assets/images/banners/banner_intercity.jpg',
   'assets/images/home/card_local_taxi_v1.webp',

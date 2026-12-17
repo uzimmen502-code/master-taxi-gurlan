@@ -90,6 +90,7 @@
     "tariff_not_active",
     "module_disabled",
     "client_request_id",
+    "terms_version_invalid",
     "not_logistics",
     "not_matched",
     "self",

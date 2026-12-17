@@ -719,6 +719,37 @@ function addShipmentWrites(write, {
   return { shipmentId: shipmentRef.id, legIds, split: route.split };
 }
 
+/** Почта шартлари версияси шакли (APK 149: `logistics_terms_v1_2026-12-17`). */
+const TERMS_VERSION_RE = /^logistics_terms_v\d+_[0-9-]+$/;
+const TERMS_VERSION_MAX_LEN = 64;
+
+/**
+ * Почта шартлари розилиги (CLAUDE.md 18-банд — клиентга ишонма; эга 2026-12-18):
+ *   - клиент `termsAcceptedAt` — ФАҚАТ «рози: ҳа/йўқ» белгиси (`true` ёки бўш бўлмаган
+ *     матн); вақт клиентдан ОЛИНМАЙДИ — уни чақирувчи сервер вақти (`now`) билан ёзади;
+ *   - `termsVersion` берилса — шакли текширилади (бўш эмас, ≤ 64 белги,
+ *     `logistics_terms_v<N>_<сана>`); бузуқ қиймат → `terms_version_invalid` (рад);
+ *     тўғри шаклдаги ҳар қандай версия қабул қилинади ва сақланади;
+ *   - версия фақат розилик билан сақланади (розиликсиз версия маъносиз → `null`);
+ *   - эски APK (148) иккаласини ҳам юбормайди → бугунги хулқ: рад ЭТИЛМАЙДИ, иккаласи `null`.
+ *     Шартларни ҳамма учун МАЖБУРИЙ қилиш — мажбурий янгиланишдан кейинги C босқичи қарори.
+ * Қайтаради `{ accepted, version }`.
+ */
+function termsAcceptanceOf(input) {
+  const rawVersion = input.termsVersion;
+  let version = null;
+  if (rawVersion !== undefined && rawVersion !== null) {
+    if (typeof rawVersion !== 'string' || rawVersion.length === 0
+        || rawVersion.length > TERMS_VERSION_MAX_LEN || !TERMS_VERSION_RE.test(rawVersion)) {
+      throw fail('invalid-argument', 'termsVersion noto\'g\'ri shaklda', 'terms_version_invalid');
+    }
+    version = rawVersion;
+  }
+  const rawAt = input.termsAcceptedAt;
+  const accepted = rawAt === true || (typeof rawAt === 'string' && rawAt.trim() !== '');
+  return { accepted, version: accepted ? version : null };
+}
+
 function makeCreateLogisticsOrder(deps) {
   const { db, now: nowFn } = deps;
 
@@ -732,6 +763,8 @@ function makeCreateLogisticsOrder(deps) {
     if (!/^[A-Za-z0-9_-]{8,64}$/.test(clientRequestId)) {
       throw fail('invalid-argument', 'clientRequestId', 'client_request_id');
     }
+    // Шартлар — ўқишлардан ОЛДИН текширилади (бузуқ версия ҳеч нарса ўқимай/ёзмай рад).
+    const terms = termsAcceptanceOf(input);
     const idemRef = db.collection(IDEMPOTENCY).doc(`${ownerId}_${clientRequestId}`);
     const idem = await idemRef.get();
     if (idem.exists) {
@@ -751,7 +784,6 @@ function makeCreateLogisticsOrder(deps) {
     if (!adapter) throw fail('unimplemented', 'logistics adapteri ulanmagan');
     const config = await getModuleConfig(db, L.MODULE, CONFIG_REGION);
     const ttl = Number((config.logistics || {}).legTtlMinutes) || 3 * 24 * 60;
-    const termsAcceptedAt = input.termsAcceptedAt ? new Date(String(input.termsAcceptedAt)) : null;
     // Zanjir rejimi buyurtma paytida MUHRLANADI (jo'natma `chain.mode`): konfig
     // keyin o'zgarsa ham eski jo'natma o'z rejimida yakunlanadi.
     const chainMode = L.chainModeOf(config);
@@ -769,7 +801,8 @@ function makeCreateLogisticsOrder(deps) {
     const order = {
       id: orderRef.id,
       ownerId,
-      termsAcceptedAt: termsAcceptedAt && !Number.isNaN(termsAcceptedAt.getTime()) ? termsAcceptedAt : null,
+      // Сервер вақти (клиент санаси эмас) — LEG ҳужжатларига ҳам шу кўчади.
+      termsAcceptedAt: terms.accepted ? now : null,
     };
 
     for (let i = 0; i < q.parcels.length; i += 1) {
@@ -814,6 +847,8 @@ function makeCreateLogisticsOrder(deps) {
       tariffVersion: q.tariff.version,
       consolidation: { count: shipmentIds.length, discountApplied: false, tariffVersion: q.tariff.version },
       termsAcceptedAt: order.termsAcceptedAt,
+      // Розилик берилган шартлар версияси (эски APK / розиликсиз → null).
+      termsVersion: terms.version,
       createdAt: now,
       updatedAt: now,
     });

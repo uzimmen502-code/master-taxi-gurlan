@@ -107,6 +107,96 @@ ok('buyurtma: ORDER + SHIPMENT + sirlar + ichki ulush + marshrut v1 + LEG(draft)
   assert.deepStrictEqual(r2.trackingNumbers, ['AVA-26-1007-000002']);
 });
 
+// ── Почта шартлари (эга 2026-12-18, 18-банд): вақтни СЕРВЕР қўяди, версия сақланади ──
+const TERMS_V1 = 'logistics_terms_v1_2026-12-17';
+
+ok('шартлар: клиент сохта санаси эътиборсиз — ORDER ва LEG\'да СЕРВЕР вақти; версия ORDER\'да сақланади', async () => {
+  const db = makeDb(seed()); config.clearCache(); tariffCore.clearCache();
+  const create = api.makeCreateLogisticsOrder(deps(db));
+  const cases = [
+    ['req-terms-past-01', '2020-01-01T00:00:00Z'], // ўтмиш санаси
+    ['req-terms-futr-01', '2099-12-31T23:59:59Z'], // келажак санаси
+    ['req-terms-junk-01', 'бу сана эмас'], // ўқилмайдиган матн — барибир «ҳа» белгиси
+    ['req-terms-true-01', true], // фақат белги
+  ];
+  for (const [clientRequestId, termsAcceptedAt] of cases) {
+    const r = await create(orderPayload({ clientRequestId, termsAcceptedAt, termsVersion: TERMS_V1 }), ctx(OWNER));
+    const order = db.dump('logistics_orders')[r.orderId];
+    assert.ok(order.termsAcceptedAt instanceof Date, clientRequestId);
+    assert.strictEqual(order.termsAcceptedAt.getTime(), NOW.getTime(), `${clientRequestId}: сервер вақти`);
+    assert.strictEqual(order.termsVersion, TERMS_V1, clientRequestId);
+    const leg = db.dump('demands')[db.dump('shipments')[r.shipmentIds[0]].legIds[0]];
+    assert.strictEqual(leg.termsAcceptedAt.getTime(), NOW.getTime(), `${clientRequestId}: LEG ҳам сервер вақтида`);
+  }
+  // Чегара: роппа-роса 64 белги — қабул; бошқа (тўғри шаклдаги) версия ҳам сақланади.
+  const v64 = `logistics_terms_v1_${'2'.repeat(45)}`;
+  assert.strictEqual(v64.length, 64);
+  const r64 = await create(orderPayload({ clientRequestId: 'req-terms-len64-1', termsVersion: v64 }), ctx(OWNER));
+  assert.strictEqual(db.dump('logistics_orders')[r64.orderId].termsVersion, v64);
+  const rV2 = await create(orderPayload({ clientRequestId: 'req-terms-v2-0001', termsVersion: 'logistics_terms_v2_2027-01-15' }), ctx(OWNER));
+  assert.strictEqual(db.dump('logistics_orders')[rV2.orderId].termsVersion, 'logistics_terms_v2_2027-01-15');
+});
+
+ok('шартлар: бузуқ termsVersion — terms_version_invalid; ҳеч нарса ёзилмайди (ORDER/SHIPMENT/LEG/ҳисоблагич/идемпотентлик йўқ)', async () => {
+  const db = makeDb(seed()); config.clearCache(); tariffCore.clearCache();
+  const create = api.makeCreateLogisticsOrder(deps(db));
+  const bad = [
+    '', // бўш
+    `logistics_terms_v1_${'2'.repeat(46)}`, // 65 белги — чегарадан ошди
+    'logistics_terms_v1', // сана қисми йўқ
+    'logistics_terms_vX_2026-12-17', // рақамсиз версия
+    'LOGISTICS_TERMS_V1_2026-12-17', // катта ҳарф
+    'logistics_terms_v1_2026-12-17 ', // охирида бўшлиқ
+    'logistics_terms_v1_2026-12-17\n', // охирида янги қатор
+    'other_terms_v1_2026-12-17', // бошқа префикс
+    42, {}, [TERMS_V1], true, // матн эмас
+  ];
+  for (const termsVersion of bad) {
+    await assert.rejects(() => create(orderPayload({ clientRequestId: 'req-terms-bad-001', termsVersion }), ctx(OWNER)),
+      (e) => e.code === 'invalid-argument' && e.details.reason === 'terms_version_invalid',
+      JSON.stringify(termsVersion));
+  }
+  for (const col of ['logistics_orders', 'shipments', 'demands', 'logistics_counters', 'demand_idempotency']) {
+    assert.deepStrictEqual(db.dump(col), {}, `${col} бўш қолиши керак`);
+  }
+  // Айни clientRequestId тўғри версия билан — ўтади (рад этилган чақирув уни банд қилмаган).
+  const ok1 = await create(orderPayload({ clientRequestId: 'req-terms-bad-001' }), ctx(OWNER));
+  assert.strictEqual(ok1.duplicate, false);
+});
+
+ok('шартлар: эски APK (148) — шартларсиз буюртма аввалгидек ўтади, termsAcceptedAt/termsVersion = null', async () => {
+  const db = makeDb(seed()); config.clearCache(); tariffCore.clearCache();
+  const create = api.makeCreateLogisticsOrder(deps(db));
+  const legacy = orderPayload({ clientRequestId: 'req-terms-old-148' });
+  delete legacy.termsAcceptedAt;
+  delete legacy.termsVersion;
+  const r = await create(legacy, ctx(OWNER));
+  assert.strictEqual(r.duplicate, false);
+  assert.strictEqual(r.total, 10000);
+  const order = db.dump('logistics_orders')[r.orderId];
+  assert.strictEqual(order.termsAcceptedAt, null);
+  assert.strictEqual(order.termsVersion, null);
+  const leg = db.dump('demands')[db.dump('shipments')[r.shipmentIds[0]].legIds[0]];
+  assert.strictEqual(leg.termsAcceptedAt, null);
+  // Розиликсиз версия маъносиз — сақланмайди; бўш/`false` белги = «йўқ»; `null` версия = юборилмаган.
+  const noAccept = [
+    ['req-terms-nover-01', { termsAcceptedAt: undefined, termsVersion: TERMS_V1 }],
+    ['req-terms-empty-01', { termsAcceptedAt: '  ', termsVersion: TERMS_V1 }],
+    ['req-terms-false-01', { termsAcceptedAt: false, termsVersion: null }],
+  ];
+  for (const [clientRequestId, over] of noAccept) {
+    const x = await create(orderPayload({ clientRequestId, ...over }), ctx(OWNER));
+    const o = db.dump('logistics_orders')[x.orderId];
+    assert.strictEqual(o.termsAcceptedAt, null, clientRequestId);
+    assert.strictEqual(o.termsVersion, null, clientRequestId);
+  }
+  // Розилик бор, версия йўқ — вақт сервердан, версия null.
+  const y = await create(orderPayload({ clientRequestId: 'req-terms-nover-02', termsVersion: undefined }), ctx(OWNER));
+  const oy = db.dump('logistics_orders')[y.orderId];
+  assert.strictEqual(oy.termsAcceptedAt.getTime(), NOW.getTime());
+  assert.strictEqual(oy.termsVersion, null);
+});
+
 ok('TO\'LIQ OQIM (1 LEG): eskrou → LEG active+matching → acceptLeg → scanHandover → confirmDelivery', async () => {
   const db = makeDb(seed()); config.clearCache(); tariffCore.clearCache();
   const d = deps(db);

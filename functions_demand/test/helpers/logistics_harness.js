@@ -121,7 +121,9 @@ function orderPayload(over = {}) {
     destination: { regionId: 'xorazm', districtId: 'gurlan', lat: 41.85, lng: 60.40, addressText: 'Gurlan, Bog\'cha 5' },
     parcels: [{ actualWeightG: 800, lengthCm: 20, widthCm: 15, heightCm: 10, declaredValue: DECLARED_VALUE, description: 'Kitoblar' }],
     recipient: { name: 'Olim aka', phone: '+998905556677' },
+    // APK 149 шакли: розилик белгиси + шартлар версияси (вақтни сервер ўзи қўяди).
     termsAcceptedAt: '2026-10-06T21:00:00Z',
+    termsVersion: 'logistics_terms_v1_2026-12-17',
     ...over,
   };
 }

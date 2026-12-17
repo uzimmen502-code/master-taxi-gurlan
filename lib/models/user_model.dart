@@ -8,11 +8,6 @@ class UserModel {
   final String name;
   final String phone;
   final String gender;
-
-  /// `users.gender` ҳужжатда ҳақиқатан белгиланганми ('male' / 'female'). [gender] майдони йўқ бўлса ҳам 'male'
-  /// қайтаради (эски сукут) — мажбурий «ёш ва жинс» ойнаси (эга 2026-12-17) шунга қарайди. Қўлда яратилган
-  /// модел — `true` (ойна чиқмайди).
-  final bool genderSet;
   final String role;
   final String birthDate;
 
@@ -62,7 +57,6 @@ class UserModel {
     this.name = '',
     this.phone = '',
     this.gender = 'male',
-    this.genderSet = true,
     this.role = 'user',
     this.birthDate = '',
     this.address = const UserAddress(),
@@ -99,7 +93,6 @@ class UserModel {
       name: d['name'] ?? '',
       phone: d['phone'] ?? '',
       gender: d['gender'] ?? 'male',
-      genderSet: d['gender'] == 'male' || d['gender'] == 'female',
       role: d['role'] ?? 'user',
       birthDate: (d['birthDate'] ?? '') as String,
       address: UserAddress.fromMap(d['address'] as Map<String, dynamic>?),

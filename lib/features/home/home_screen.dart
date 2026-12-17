@@ -140,7 +140,6 @@ import '../ad_center/ad_center_screen.dart' show AdCenterScreen, AdPlacementKind
 import '../ad_center/home_banner_paid.dart' show HomeBannerPaidAd, HomeBannerPaidRepository;
 import '../profile/screens/user_info_screen.dart' show openUserInfoScreen;
 import '../profile/widgets/birth_date_required_prompt.dart' show showBirthDateRequiredDialog;
-import '../profile/widgets/profile_required_sheet.dart';
 import 'widgets/home_dating_section.dart' show DatingViewerAccess, datingViewerAccess, datingGridTileVisible;
 import 'widgets/service_spotlight_item.dart';
 import '../restaurants/domain/restaurants_access.dart';
@@ -238,17 +237,6 @@ class _HomeViewState extends State<_HomeView> {
   String _unreadPhone = '';
   bool _incentiveFlowStarted = false;
 
-  // ─── Биринчи очилиш навбати (эга 2026-12-17) ───────────────────────────────
-  // Мавжуд биринчи очилиш ойналари (жойлашув рухсати, оилавий таклиф, рағбат) ўз вақтида ишлайверади; мажбурий
-  // «ёш ва жинс» ойнаси ва тур ([_runFirstOpenSequence]) улар ва splash тугагунча кутади — устма-уст чиқмайди.
-  Future<void>? _locationAsk;
-  Future<void>? _familyPrompt;
-  final Completer<void> _incentiveDone = Completer<void>();
-  bool _firstOpenStarted = false;
-
-  /// Вебда кўриш учун (`?ava_preview=gate` / `?ava_preview=tour`) — фақат веб, ёзувсиз ([PreviewProfileGateWriter]).
-  static String get _webPreview => kIsWeb ? (Uri.base.queryParameters['ava_preview'] ?? '') : '';
-
   /// Тортиб янгилаш ҳисоблагичи: ошса, бўлимлар қайта яратилади ва ўз
   /// маълумотини қайта сўрайди (қаранг: [_refreshHome]).
   int _refreshEpoch = 0;
@@ -302,7 +290,7 @@ class _HomeViewState extends State<_HomeView> {
       _homeCtrl = c..addListener(_onHomeControllerChanged);
       unawaited(IntercityDriverResume.tryResumeOnAppLaunch(context));
       unawaited(_checkLocationSuggestion());
-      unawaited(_locationAsk = _askLocationOnce());
+      unawaited(_askLocationOnce());
       unawaited(_refreshDriverRoles());
       unawaited(_refreshShopPresence());
       unawaited(_resolveRestaurantsCard());
@@ -311,97 +299,8 @@ class _HomeViewState extends State<_HomeView> {
       unawaited(_refreshTickerPaid());
       unawaited(_resolveInsuranceCard());
       // Эга 2026-11-28 (I): турмуш ўртоғи / қариндошлар таклифи — бир марта, дастур фаол бўлса.
-      unawaited(_familyPrompt = maybeShowFamilyPrompt(context));
-      // Эга 2026-12-17: мажбурий «ёш ва жинс» ойнаси, кейин тур — юқоридаги ойналардан КЕЙИН.
-      unawaited(_runFirstOpenSequence());
+      unawaited(maybeShowFamilyPrompt(context));
     });
-  }
-
-  /// Биринчи очилиш навбати (эга 2026-12-17): splash ёпилгач ва мавжуд ойналар (жойлашув рухсати, оилавий таклиф,
-  /// рағбат) тугагач — аввал мажбурий «ёш ва жинс» ойнаси ([_maybeShowProfileGate]), кейин тур. Ҳар қадамдан олдин
-  /// бош саҳифа «бўш» бўлишини кутади ([_waitHomeIdle]): устида ойна/саҳифа йўқ, «Бош» таби, splash ёпиқ.
-  Future<void> _runFirstOpenSequence() async {
-    if (_firstOpenStarted) return;
-    _firstOpenStarted = true;
-    try {
-      await _waitHomeIdle();
-      await Future.wait<void>([
-        if (_locationAsk != null) _locationAsk!,
-        if (_familyPrompt != null) _familyPrompt!,
-      ].map((f) => f.catchError((Object _) {})));
-      // Рағбат оқими телефон тайёр бўлганда бошланади (build) — рўйхатдан ўтган бўлса, тугашини кутамиз.
-      if ((await _registeredUid()).length >= 9) {
-        await _incentiveDone.future.timeout(const Duration(seconds: 20), onTimeout: () {});
-      }
-      await _waitHomeIdle();
-      if (!mounted) return;
-      await _maybeShowProfileGate(preview: _webPreview == 'gate');
-    } catch (e) {
-      debugPrint('[Home] FIRST_OPEN_SEQUENCE_FAILED: $e');
-    }
-  }
-
-  /// Бош саҳифа ҳозир «бўш»ми: устида ойна/варақ/саҳифа йўқ, «Бош» таби, splash ёпиқ (splash пайтида илова
-  /// [TickerMode] ўчиқ), илова олдинги планда.
-  bool _homeIdleNow() {
-    if (!mounted || _tab != AvaNavTab.home) return false;
-    if (!(ModalRoute.of(context)?.isCurrent ?? false)) return false;
-    if (!TickerMode.getValuesNotifier(context).value.enabled) return false;
-    final ls = WidgetsBinding.instance.lifecycleState;
-    return ls == null || ls == AppLifecycleState.resumed;
-  }
-
-  /// Бош саҳифа кетма-кет икки текширувда бўш бўлгунча кутади (ойна ёпилиб, кейингиси очилаётган пайт ўтказилади).
-  Future<void> _waitHomeIdle() async {
-    var calm = 0;
-    while (mounted && calm < 2) {
-      await Future<void>.delayed(const Duration(milliseconds: 400));
-      calm = _homeIdleNow() ? calm + 1 : 0;
-    }
-  }
-
-  /// Рўйхатдан ўтган телефон (рақамлар); меҳмон — бўш. [HomeController] кечроқ юкланса ҳам — қурилмадан.
-  Future<String> _registeredUid() async {
-    final fromCtrl = phoneDigits(context.read<HomeController>().phone);
-    if (fromCtrl.length >= 9) return fromCtrl;
-    try {
-      return phoneDigits((await SharedPreferences.getInstance()).getString('user_phone') ?? '');
-    } catch (_) {
-      return '';
-    }
-  }
-
-  /// Мажбурий «ёш ва жинс» ойнаси (эга 2026-12-17): рўйхатдан ўтган, `users` ҳужжати юкланган, санаси ёки жинси бўш
-  /// фойдаланувчига — ёпиб бўлмайдиган варақ. Офлайн — сўралмайди (кейинги очилишда). [preview] — веб кўриниши.
-  Future<void> _maybeShowProfileGate({bool preview = false}) async {
-    final uid = await _registeredUid();
-    if (uid.length < 9 && !preview) return;
-    // `users/{id}` оқими ҳали келмаган бўлса — 10 с гача кутамиз; ҳужжатсиз сўралмайди.
-    for (var i = 0; i < 25 && mounted && _user == null && uid.length >= 9; i++) {
-      await Future<void>.delayed(const Duration(milliseconds: 400));
-    }
-    if (!mounted) return;
-    final user = _user;
-    final need = preview
-        ? ProfileGateNeed.both
-        : profileGateNeedFor(
-            hasUser: user != null,
-            phoneDigits: uid,
-            birthDate: user?.birthDate,
-            genderSet: user?.genderSet ?? true,
-          );
-    if (!need.any) return;
-    if (!preview && !context.read<HomeController>().hasInternet) return;
-    debugPrint('[Home] profile gate shown birth=${need.birthDate} gender=${need.gender}');
-    final saved = await showProfileRequiredSheet(
-      context,
-      uid: canonicalPhoneId(uid),
-      need: need,
-      currentGender: user != null && user.genderSet ? user.gender : '',
-      writer: preview ? const PreviewProfileGateWriter() : null,
-    );
-    debugPrint('[Home] profile gate result saved=$saved');
-    if (saved && mounted) unawaited(context.read<HomeController>().refreshUser());
   }
 
   /// Home яна кўринганда.
@@ -2092,11 +1991,7 @@ class _HomeViewState extends State<_HomeView> {
     if (uid.length >= 9 && !_incentiveFlowStarted) {
       _incentiveFlowStarted = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        // Биринчи очилиш навбати ([_runFirstOpenSequence]) шу оқим тугашини кутади.
-        unawaited(IncentiveOffersFlow.run(context, uid).whenComplete(() {
-          if (!_incentiveDone.isCompleted) _incentiveDone.complete();
-        }));
+        if (mounted) unawaited(IncentiveOffersFlow.run(context, uid));
       });
     }
 

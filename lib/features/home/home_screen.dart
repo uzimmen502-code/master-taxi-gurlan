@@ -69,8 +69,12 @@ import '../../shared/car/car_edit_dialog.dart';
 import '../assistant/assistant_entry.dart';
 import '../assistant/floating/ava_bubble_controller.dart' show AvaBubbleController;
 import '../assistant/floating/ava_bubble_overlay.dart' show avaBubbleRestRect;
+import '../assistant/digest/ava_digest_hub.dart';
+import '../assistant/digest/ava_digest_model.dart';
 import '../assistant/tour/ava_tour_model.dart';
 import '../assistant/tour/ava_tour_overlay.dart';
+import '../favorites/screens/favorites_screen.dart' show FavoritesScreen;
+import '../my_shop/screens/shop_stats_screen.dart' show ShopStatsScreen;
 import '../splash_ad/splash_ad_purchase_service.dart' show AdPlacementIds, SplashAdPurchaseService;
 import '../demand_offer/data/demand_repository.dart';
 import '../demand_offer/presentation/activity/demand_activity_entry.dart'
@@ -311,6 +315,11 @@ class _HomeViewState extends State<_HomeView> {
     _searchResultsOpen.addListener(_syncCrowdPaused);
     _tourActive.addListener(_syncCrowdPaused);
     AvaTourHub.requests.addListener(_onTourRequested);
+    // «Бугун AVA'да» (эга 2026-12-17): тур тугагач карточка; дайжест амаллари — шу саҳифанинг мавжуд йўллари.
+    AvaTourHub.afterFinish = _afterTourFinish;
+    AvaDigestHub.viewer = _digestViewer;
+    AvaDigestHub.homeRunner = _runDigestAction;
+    AvaDigestHub.available = _digestAvailable;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(ServiceConfigHolder.bootstrap());
@@ -332,6 +341,7 @@ class _HomeViewState extends State<_HomeView> {
       unawaited(_locationAsk = _askLocationOnce());
       unawaited(_refreshDriverRoles());
       unawaited(_refreshShopPresence());
+      unawaited(_resolveAiChatGate());
       unawaited(_resolveRestaurantsCard());
       unawaited(_resolveHolidayCards());
       unawaited(_adFeed.refresh());
@@ -363,8 +373,124 @@ class _HomeViewState extends State<_HomeView> {
       await _waitHomeIdle();
       if (!mounted) return;
       await _maybeAutoStartTour();
+      // «Бугун AVA'да» — турдан КЕЙИН (тур тугаса [_afterTourFinish] аллақачон кўрсатган — сессия белгиси).
+      await _maybeShowDigest();
     } catch (e) {
       debugPrint('[Home] FIRST_OPEN_SEQUENCE_FAILED: $e');
+    }
+  }
+
+  // ─── «Бугун AVA'да» (эга 2026-12-17) ─────────────────────────────────────────
+
+  Future<void> _afterTourFinish(BuildContext _) => _maybeShowDigest();
+
+  /// Карточка қоида бўйича (1–7 кун — ҳар очилишда; 8-кундан — кунига бир марта). Бош саҳифа бўш бўлгач (биринчи
+  /// очилиш ойналари билан тўқнашмайди). Вебда `?ava_preview=digest&day=N` — намуна, ёзувсиз.
+  Future<void> _maybeShowDigest() async {
+    try {
+      await _waitHomeIdle();
+      if (!mounted) return;
+      final preview = _webPreview == 'digest';
+      final day = int.tryParse(kIsWeb ? (Uri.base.queryParameters['day'] ?? '') : '');
+      final tourDone = preview || await const AvaTourStore().done();
+      if (!mounted) return;
+      await maybeShowAvaDigestCard(
+        context,
+        preview: preview,
+        previewDay: preview ? (day != null && day > 0 ? day : 1) : null,
+        onTour: tourDone ? null : AvaTourHub.request,
+      );
+    } catch (e) {
+      debugPrint('[Home] DIGEST_OPEN_FAILED: $e');
+    }
+  }
+
+  AvaDigestViewer _digestViewer() {
+    final home = context.read<HomeController>();
+    final phone = phoneDigits(home.phone);
+    final u = _user;
+    return AvaDigestViewer(
+      phone: phone.length >= 9 ? canonicalPhoneId(phone) : '',
+      firstName: avaTourFirstName(_viewerName(u, home)),
+      profile: AvaDigestProfile(
+        gender: u != null && u.genderSet ? u.gender : '',
+        age: u == null ? null : ageFromBirthDate(u.birthDate),
+        hasCar: u?.hasCar ?? false,
+      ),
+    );
+  }
+
+  AvaCreateGates _createGates() => AvaCreateGates.compute(
+        statusOf: ServiceConfigHolder.statusOf,
+        isWeb: kIsWeb,
+        hasShop: _shop.any,
+        aiChatOpen: AssistantChatGate.open,
+      );
+
+  /// Таклиф шу ҳудудда кўрсатиладими: «＋» банди яширин ёки вебда ишламайди — йўқ; Иш панели тури — модул кўринмаса
+  /// йўқ; навигатор нишони — модули кўринмаса йўқ.
+  bool _digestAvailable(AvaDigestAction a) {
+    switch (a.kind) {
+      case 'create':
+        final action = AvaCreateAction.values.where((x) => x.name == a.id).firstOrNull;
+        if (action == null) return false;
+        final gates = _createGates();
+        return !gates.hidden.contains(action) && gates.locked[action] != AvaRowLock.appOnly;
+      case 'work':
+        return ServiceConfigHolder.isVisible(a.id == 'intercity' ? 'intercity' : 'local_taxi');
+      case 'nav':
+        final module = switch (a.id) {
+          'vacancies.home' => 'jobs',
+          'wholesale.home' => 'wholesale_market',
+          _ => '',
+        };
+        return module.isEmpty || ServiceConfigHolder.isVisible(module);
+      default:
+        return true;
+    }
+  }
+
+  /// Дайжест амаллари — «＋» менюси, Иш панели ва бош саҳифа бўлимлари билан БИР ХИЛ йўллар (дарвоза, телефон).
+  Future<void> _runDigestAction(BuildContext ctx, AvaDigestAction a) async {
+    if (!mounted) return;
+    final phone = canonicalPhoneId(context.read<HomeController>().phone);
+    final hasPhone = phoneDigits(phone).length >= 9;
+    switch (a.kind) {
+      case 'create':
+        final action = AvaCreateAction.values.where((x) => x.name == a.id).firstOrNull;
+        if (action == null) return;
+        await _runCreateAction(action, _createGates(), hasPhone: hasPhone);
+      case 'work':
+        if (!hasPhone) {
+          needPhoneForAction(context);
+          return;
+        }
+        final choice = a.id == 'intercity' ? WorkChoice.intercity : WorkChoice.local;
+        final module = choice == WorkChoice.intercity ? 'intercity' : 'local_taxi';
+        if (!HomeModuleGate.canOpen(module)) {
+          HomeModuleGate.onTapBlocked(context, module);
+          return;
+        }
+        if (!_driverRolesLoaded) await _refreshDriverRoles();
+        if (!mounted) return;
+        await _runWorkChoice(choice, _driverRoles);
+      case 'screen':
+        switch (a.id) {
+          case 'favorites':
+            await _push(const FavoritesScreen());
+          case 'shop_stats':
+            if (!hasPhone) {
+              needPhoneForAction(context);
+              return;
+            }
+            await _push(ShopStatsScreen(phone: phone));
+          case 'relatives_dates':
+            await _openGated('circles', const RelativesScreen(initialTabIndex: 2));
+          case 'business_map':
+            await _openGated('business_map', const BusinessMapScreen());
+          case 'factories':
+            await _openGated('business_map', const FactoriesScreen());
+        }
     }
   }
 
@@ -378,6 +504,8 @@ class _HomeViewState extends State<_HomeView> {
       await _startTour(preview: true);
       return;
     }
+    // Дайжест намунаси — турсиз (қурилмага «тур кўрилди» белгиси ҳам ёзилмайди).
+    if (_webPreview == 'digest') return;
     if (!shouldAutoShowAvaTour(seen: await const AvaTourStore().seen())) return;
     if (!mounted) return;
     await _startTour(auto: true);
@@ -652,6 +780,7 @@ class _HomeViewState extends State<_HomeView> {
       _checkLocationSuggestion(),
       _refreshDriverRoles(),
       _refreshShopPresence(),
+      _resolveAiChatGate(force: true),
       _syncUnread(),
       _resolveRestaurantsCard(),
       _adFeed.refresh(),
@@ -740,6 +869,12 @@ class _HomeViewState extends State<_HomeView> {
     _adFeed.dispose();
     _tickerPaid.dispose();
     AvaTourHub.requests.removeListener(_onTourRequested);
+    if (AvaTourHub.afterFinish == _afterTourFinish) AvaTourHub.afterFinish = null;
+    if (AvaDigestHub.homeRunner == _runDigestAction) {
+      AvaDigestHub.homeRunner = null;
+      AvaDigestHub.viewer = null;
+      AvaDigestHub.available = null;
+    }
     _searchResultsOpen.removeListener(_syncCrowdPaused);
     _tourActive.removeListener(_syncCrowdPaused);
     _searchResultsOpen.dispose();
@@ -1399,24 +1534,24 @@ class _HomeViewState extends State<_HomeView> {
     // Совуқ ишга туширишда телефон кечроқ тайёр бўлади — ҳолат ҳали юкланмаган
     // бўлса, менюни кўрсатишдан олдин қисқа муддат кутамиз. Телефонсиз — кутиш
     // маъносиз (ўқиш бўлмайди), варақ дарҳол очилади.
+    final aiChatLoaded = AssistantChatGate.loadedFor(context.read<HomeController>().phone);
     if (hasPhone && (!_driverRolesLoaded || !_shopLoaded)) {
       await Future.wait<void>([
         if (!_driverRolesLoaded) _refreshDriverRoles(),
         if (!_shopLoaded) _refreshShopPresence(),
+        if (!aiChatLoaded) _resolveAiChatGate(),
       ]).timeout(const Duration(milliseconds: 1500),
           onTimeout: () => const <void>[]);
       if (!mounted) return false;
     } else {
       if (_stale(_rolesAt)) unawaited(_refreshDriverRoles());
       if (_stale(_shopAt)) unawaited(_refreshShopPresence());
+      if (hasPhone && !aiChatLoaded) unawaited(_resolveAiChatGate());
     }
     // Модул дарвозаси — каталог билан бир манба (эга, 2026-10-30): админда ёпиқ — йўқ;
     // «Тез кунда»/«Ҳамкорлик» — кўринади-ю очилмайди (Q-1); вебда видео — «фақат иловада» (Q-2).
-    final gates = AvaCreateGates.compute(
-      statusOf: ServiceConfigHolder.statusOf,
-      isWeb: kIsWeb,
-      hasShop: _shop.any,
-    );
+    // «AVA AI» — эркин AI чат сервер калити ўчиқ бўлса йўқ ([AssistantChatGate], эга 2026-12-17).
+    final gates = _createGates();
     final action = await showAvaCreateSheet(
       context,
       driverRoles: _driverRoles,
@@ -1426,7 +1561,12 @@ class _HomeViewState extends State<_HomeView> {
       needsPhone: !hasPhone,
     );
     if (action == null || !mounted) return false;
+    return _runCreateAction(action, gates, hasPhone: hasPhone);
+  }
 
+  /// «＋» банди амали — меню ва «Бугун AVA'да» таклифлари учун БИТТА йўл (эга 2026-12-17; дарвоза, телефон,
+  /// «фақат иловада» — менюдагидек).
+  Future<bool> _runCreateAction(AvaCreateAction action, AvaCreateGates gates, {required bool hasPhone}) async {
     switch (avaCreateRoute(action, gates, hasPhone: hasPhone)) {
       case AvaCreateRoute.appOnly:
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -1667,7 +1807,17 @@ class _HomeViewState extends State<_HomeView> {
         openDating: _openDating,
         showComingSoon: _showTezKundaSnack,
         datingTileVisible: datingGridTileVisible(_user?.birthDate),
+        aiChatTileVisible: AssistantChatGate.open,
       );
+
+  /// Эркин AI чат сервер калити (эга 2026-12-17) — «＋» «AVA AI» ва «chatgpt» плиткаси учун; сеансда бир марта
+  /// ([AssistantChatGate]), тортиб янгилашда қайта ([force]). Ҳолат ўзгарса — қайта чизилади.
+  bool _aiChatOpen = AssistantChatGate.open;
+
+  Future<void> _resolveAiChatGate({bool force = false}) async {
+    final ok = await AssistantChatGate.load(context.read<HomeController>().phone, force: force);
+    if (mounted && ok != _aiChatOpen) setState(() => _aiChatOpen = ok);
+  }
 
   /// «Барча хизматлар» — кўринадиган модуллар рўйхати.
   Future<void> _openAllServices() async {
@@ -1901,6 +2051,7 @@ class _HomeViewState extends State<_HomeView> {
     // Ҳайдовчи роллари ва «Менинг дўконим» ҳам рақамга боғлиқ — аввал рақам бўш пайтда ўқилмай қоларди.
     unawaited(_refreshDriverRoles());
     unawaited(_refreshShopPresence());
+    unawaited(_resolveAiChatGate());
   }
 
   Future<void> _resolveInsuranceCard({bool refresh = false}) async {

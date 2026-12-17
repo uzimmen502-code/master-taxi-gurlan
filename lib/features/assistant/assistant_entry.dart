@@ -74,6 +74,82 @@ Future<AssistantStatus?> assistantStatusOrNull(AssistantService service) async {
   }
 }
 
+/// Эркин AI чат очиқми — ЯГОНА қоида (эга 2026-12-17: савол-жавоб APK 149 кунидан ёпилади): фақат сервер калити
+/// ёқиқ бўлса (`assistantGetStatus.enabled` = `settings/assistant.enabled`). Ҳолат йўқ (хато; эски сервер меҳмонга
+/// бермайди) — ёпиқ. Робот варақаси (`avaQuickAiVisible`) ва [AssistantChatGate] («＋» «AVA AI», «chatgpt» плиткаси) — шу қоида.
+bool assistantChatOpen(AssistantStatus? s) => s?.enabled == true;
+
+/// «＋» менюсидаги «AVA AI» ва «Барча хизматлар»даги «chatgpt» плиткаси — робот варақасидаги ЎША сервер калити
+/// ([assistantChatOpen], эга 2026-12-17): калит ўчиқ бўлса улар КЎРИНМАЙДИ («ўчирилган» деб эмас). Ҳолат сеансда бир
+/// марта сўралади (37-банд: ҳар чизишда callable йўқ), тортиб янгилашда қайта ([load] `force`); робот варақаси ҳар
+/// очилишда ўзи сўрайверади. Ҳолат ҳали келмаган ёки хато — кўринмайди (робот варақаси каби).
+/// Эга 2026-12-17 («кўрсатилаверсин»): меҳмонга ҳам — калит ёқиқ бўлса кўринади, босилса [openAssistantEntry] меҳмон
+/// варақаси (рўйхатдан ўтиш; чат серверда телефон талаб қилади). Меҳмон ҳолати — ўша `assistantGetStatus` (сервер
+/// телефонсизга фақат `enabled` қайтаради); сервер буни бермаса (эски сервер — `permission-denied`) — меҳмонга кўринмайди.
+class AssistantChatGate {
+  AssistantChatGate._();
+
+  /// Меҳмон ҳолати калити (рақам ўрнида).
+  static const _guest = 'guest';
+
+  static AssistantStatus? _status;
+
+  /// Ҳолат кимники: рақам (≥ 9), [_guest] ёки '' (ҳали сўралмаган).
+  static String _key = '';
+  static Future<bool>? _inFlight;
+  static String _inFlightKey = '';
+
+  static String _keyOf(String phone) {
+    final p = phoneDigits(phone);
+    return p.length >= 9 ? p : _guest;
+  }
+
+  /// Кириш нуқталари кўринадими — охирги маълум ҳолат бўйича.
+  static bool get open => _key.isNotEmpty && assistantChatOpen(_status);
+
+  /// [phone] (бўш ёки < 9 рақам — меҳмон) учун ҳолат олинганми (хато бўлса — йўқ, кейинги чақирув қайта сўрайди).
+  static bool loadedFor(String phone) => _keyOf(phone) == _key && _status != null;
+
+  /// Ҳолатни сўрайди — шу фойдаланувчи (рақам ёки меҳмон) учун ҳали олинмаган (ёки [force]) бўлса; бир вақтда битта
+  /// сўров. Рақам алмашса (чиқиб кетди — меҳмон) — аввалги ҳолат унутилади. Хато (`null`) охирги маълум ҳолатни
+  /// бузмайди. [fetch] — тест учун (сукут `assistantGetStatus`). Натижа — [open].
+  static Future<bool> load(String phone, {bool force = false, Future<AssistantStatus?> Function()? fetch}) {
+    final p = _keyOf(phone);
+    if (p != _key) {
+      _key = p;
+      _status = null;
+    }
+    if (_status != null && !force) return Future.value(open);
+    final pending = _inFlight;
+    if (pending != null && _inFlightKey == p) return pending;
+    _inFlightKey = p;
+    late final Future<bool> f;
+    f = Future<AssistantStatus?>.microtask(fetch ?? () => assistantStatusOrNull(AssistantService()))
+        .catchError((Object e) {
+          debugPrint('[Assistant] ASSISTANT_GATE_FAILED: $e');
+          return null;
+        })
+        .then((s) {
+          if (s != null && p == _key) _status = s;
+          return open;
+        })
+        .whenComplete(() {
+          if (identical(_inFlight, f)) _inFlight = null;
+        });
+    _inFlight = f;
+    return f;
+  }
+
+  /// Тест учун: сеанс ҳолатини тозалайди.
+  @visibleForTesting
+  static void resetForTest() {
+    _status = null;
+    _key = '';
+    _inFlight = null;
+    _inFlightKey = '';
+  }
+}
+
 /// Муддатли Plus нархи — сервер default'и билан бир хил (ҳақиқий нарх
 /// статусдан келади; бу фақат рўйхатдан ўтмаганларга кўрсатиш учун).
 const _kPassPriceFallback = 25000;

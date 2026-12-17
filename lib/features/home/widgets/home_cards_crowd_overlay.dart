@@ -54,6 +54,10 @@ import 'package:flutter/scheduler.dart';
 /// Карточкалар ўзгармайди (дизайн, расм, матн, босиш): қатлам [IgnorePointer]. «Ҳаракатни камайтириш» ёқилган —
 /// анимация йўқ; экрандан скролл билан чиққанда ёки [TickerMode] ўчганда (бошқа таб) — тўхтайди, қайтганда шу
 /// жойидан давом этади; янги қатлам — яна бошидан (чақириш 1 с да).
+/// Эга 2026-12-17: [runLimit] берилса (бош экран — [kHomeCrowdColdStartRun]) одамчалар ҳар совуқ ишга тушишда шунча
+/// юради, кейин [kHomeCrowdFade] да эриб йўқолади ва кейинги совуқ ишга тушишгача чиқмайди (таб алмашиш, бош экран
+/// қайта қурилиши, фондан қайтиш — қайтармайди). Ҳисоб — шу жараёнда кўринган (юрган) вақт; илова фонда бўлганда
+/// анимация тўхтайди ва вақт ҳисобланмайди.
 class HomeCardsCrowdOverlay extends StatefulWidget {
   const HomeCardsCrowdOverlay({
     super.key,
@@ -66,8 +70,14 @@ class HomeCardsCrowdOverlay extends StatefulWidget {
     this.viewerName = '',
     this.viewerGender = '',
     this.callTexts,
+    this.runLimit,
     this.debugTimeOffset,
   });
+
+  /// Эга 2026-12-17: бир совуқ ишга тушишда (жараён) одамчалар шунча юради, кейин [kHomeCrowdFade] да эрийди ва
+  /// кейинги совуқ ишга тушишгача чиқмайди (ҳисоб барча қатламлар учун битта — жараён бўйича). `null` — чекланмаган
+  /// (намуна ва тестлар).
+  final Duration? runLimit;
 
   /// `true` бўлганда (бош экранда — қидирув натижалари очиқ, эга 2026-12-15; тезлик аудити P2 UX: гаплар натижалар
   /// устидан ўтарди) анимация тўхтайди ва ёзувлар карточка тепа четидан юқорига чизилмайди; `false` бўлганда ўша
@@ -104,6 +114,25 @@ class HomeCardsCrowdOverlay extends StatefulWidget {
   State<HomeCardsCrowdOverlay> createState() => _HomeCardsCrowdOverlayState();
 }
 
+/// Эга 2026-12-17: бош экранда одамчалар ҳар совуқ ишга тушишда (жараён бошланиши; фондан қайтиш ҳисобланмайди)
+/// шунча юради ([HomeCardsCrowdOverlay.runLimit]).
+const kHomeCrowdColdStartRun = Duration(seconds: 30);
+
+/// Эга 2026-12-17: юриш тугагач қатлам шунча вақтда силлиқ эриб йўқолади.
+const kHomeCrowdFade = Duration(seconds: 1);
+
+// Шу жараёнда (совуқ ишга тушишдан бери) чекланган қатламлар кўринган вақт, с — барча қатламлар учун битта
+// (бош экран қайта қурилса ёки янги қатлам яратилса ҳам ҳисоб давом этади).
+double _coldStartShown = 0;
+
+/// Тест учун: янги совуқ ишга тушишдек — ҳисоб нолдан.
+@visibleForTesting
+void debugResetHomeCrowdColdStart() => _coldStartShown = 0;
+
+/// Тест учун: шу жараёнда чекланган қатламлар кўринган вақт (с).
+@visibleForTesting
+double get debugHomeCrowdColdStartShown => _coldStartShown;
+
 /// Эга 2026-12-06: чақириш гаплари шаблонлари (`home_crowd_call_*`): 1–2-гап — жинс бўйича, 3-гап — ҳаммага.
 typedef HomeCrowdCallTexts = ({String male1, String female1, String male2, String female2, String third});
 
@@ -130,7 +159,8 @@ List<String>? homeCrowdCallLines({required String name, required String gender, 
   ];
 }
 
-class _HomeCardsCrowdOverlayState extends State<HomeCardsCrowdOverlay> with SingleTickerProviderStateMixin {
+class _HomeCardsCrowdOverlayState extends State<HomeCardsCrowdOverlay>
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   /// Қатлам кўринган вақт (с; тўхтаб турган пайтлар ҳисобланмайди) — яратилганда 0.
   final _time = ValueNotifier<double>(0);
 
@@ -138,8 +168,35 @@ class _HomeCardsCrowdOverlayState extends State<HomeCardsCrowdOverlay> with Sing
   final _ceiling = ValueNotifier<double>(0);
   late final Ticker _ticker = createTicker((e) {
     _measureCeiling();
-    _time.value = _base + e.inMicroseconds / 1e6;
+    final now = _base + e.inMicroseconds / 1e6;
+    // Эга 2026-12-17: кўринган (юрган) вақт жараён ҳисобига қўшилади ([HomeCardsCrowdOverlay.runLimit]).
+    if (widget.runLimit != null) _coldStartShown += now - _time.value;
+    _time.value = now;
+    if (widget.runLimit != null) _updateFade();
   });
+
+  /// Эга 2026-12-17: қатлам шаффофлиги — 1 (юраяпти), юриш тугагач [kHomeCrowdFade] да 0 гача; 0 — қатлам йўқ.
+  late final _fade = ValueNotifier<double>(_fadeNow());
+
+  double _fadeNow() {
+    final limit = widget.runLimit;
+    if (limit == null) return 1;
+    final fade = kHomeCrowdFade.inMicroseconds / 1e6;
+    return ((limit.inMicroseconds / 1e6 + fade - _coldStartShown) / fade).clamp(0.0, 1.0);
+  }
+
+  /// Шу жараёнда юриш тугаган — қатлам қайта чиқмайди (кейинги совуқ ишга тушишгача).
+  bool get _runOver => _fade.value <= 0;
+
+  void _updateFade() {
+    final f = _fadeNow();
+    if (f == _fade.value) return;
+    _fade.value = f;
+    if (!_runOver) return;
+    _ticker.stop(); // [_sync] қайта ёқмайди
+    debugPrint('[HomeCrowd] COLD_START_RUN_OVER shown=${_coldStartShown.toStringAsFixed(1)}s');
+    setState(() {}); // қатлам дарахтдан олинади
+  }
 
   /// Тўхтатилгунча кўринган вақт — қайта ёқилганда шу ердан давом этади.
   double _base = 0;
@@ -154,12 +211,27 @@ class _HomeCardsCrowdOverlayState extends State<HomeCardsCrowdOverlay> with Sing
     super.initState();
     widget.paused?.addListener(_onPaused);
     widget.hidden?.addListener(_onPaused);
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) => _checkVisible());
   }
+
+  // Эга 2026-12-17: илова фонда (hidden / paused / detached) — тўхтайди: кадр вақти фонда ҳам юради, қайтганда саҳна
+  // сакраб кетмасин ва фондаги вақт юриш ҳисобига ([HomeCardsCrowdOverlay.runLimit]) қўшилмасин.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) => _sync();
+
+  bool get _appVisible => switch (WidgetsBinding.instance.lifecycleState) {
+        null || AppLifecycleState.resumed || AppLifecycleState.inactive => true,
+        _ => false,
+      };
 
   @override
   void didUpdateWidget(covariant HomeCardsCrowdOverlay old) {
     super.didUpdateWidget(old);
+    if (old.runLimit != widget.runLimit) {
+      _fade.value = _fadeNow();
+      _sync();
+    }
     if (old.paused != widget.paused || old.hidden != widget.hidden) {
       old.paused?.removeListener(_onPaused);
       old.hidden?.removeListener(_onPaused);
@@ -217,7 +289,9 @@ class _HomeCardsCrowdOverlayState extends State<HomeCardsCrowdOverlay> with Sing
   // TickerMode ўчганда (бошқа таб, устида бошқа саҳифа) тикер фақат «овозсиз» бўлади, вақти эса юраверади —
   // шунинг учун бу ерда тўхтатилади: қайтганда навбатма-навбат режа ўша жойидан давом этади.
   void _sync() {
-    final run = _onScreen &&
+    final run = !_runOver &&
+        _appVisible &&
+        _onScreen &&
         !_paused &&
         TickerMode.valuesOf(context).enabled &&
         !MediaQuery.disableAnimationsOf(context);
@@ -249,16 +323,20 @@ class _HomeCardsCrowdOverlayState extends State<HomeCardsCrowdOverlay> with Sing
   void dispose() {
     widget.paused?.removeListener(_onPaused);
     widget.hidden?.removeListener(_onPaused);
+    WidgetsBinding.instance.removeObserver(this);
     _scroll?.removeListener(_checkVisible);
     _ticker.dispose();
     _time.dispose();
     _ceiling.dispose();
+    _fade.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     if (MediaQuery.disableAnimationsOf(context)) return widget.child;
+    // Эга 2026-12-17: шу жараёнда юриш тугаган — фақат карточкалар (Stack сақланади — карточкалар қайта яратилмайди).
+    if (_runOver) return Stack(clipBehavior: Clip.none, children: [widget.child]);
     final family = DefaultTextStyle.of(context).style.fontFamily;
     final texts = _talkTexts(family);
     final hidden = widget.hidden;
@@ -281,21 +359,26 @@ class _HomeCardsCrowdOverlayState extends State<HomeCardsCrowdOverlay> with Sing
 
   Widget _layer(_TalkTexts texts, String? family) => Positioned.fill(
         child: IgnorePointer(
-          // Ён томонлари ва пасти — карточкалар чегарасида; тепаси — [ceilingKey] гача (ёзувлар учун).
-          child: ClipRect(
-            clipper: _UpToCeiling(_ceiling),
-            child: RepaintBoundary(
-              child: CustomPaint(
-                key: const ValueKey('home_crowd_overlay_paint'),
-                painter: _CrowdPainter(
-                  time: _time,
-                  ceiling: _ceiling,
-                  texts: texts,
-                  origin: _origin,
-                  callFrom: _callFrom,
-                  start: widget.debugTimeOffset,
-                  fontFamily: family,
-                  base: widget.topCardHeight - 3,
+          // Эга 2026-12-17: юриш тугагач силлиқ эрийди ([_fade]; 1 да шаффофлик қатлами қўшилмайди).
+          child: ValueListenableBuilder<double>(
+            valueListenable: _fade,
+            builder: (_, o, layer) => Opacity(key: const ValueKey('home_crowd_overlay_fade'), opacity: o, child: layer),
+            // Ён томонлари ва пасти — карточкалар чегарасида; тепаси — [ceilingKey] гача (ёзувлар учун).
+            child: ClipRect(
+              clipper: _UpToCeiling(_ceiling),
+              child: RepaintBoundary(
+                child: CustomPaint(
+                  key: const ValueKey('home_crowd_overlay_paint'),
+                  painter: _CrowdPainter(
+                    time: _time,
+                    ceiling: _ceiling,
+                    texts: texts,
+                    origin: _origin,
+                    callFrom: _callFrom,
+                    start: widget.debugTimeOffset,
+                    fontFamily: family,
+                    base: widget.topCardHeight - 3,
+                  ),
                 ),
               ),
             ),

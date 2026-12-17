@@ -500,6 +500,8 @@ void main() {
         builder: (sheetCtx) => AvaQuickSheet(
           module: AvaBubbleModules.supermarket,
           animateRobot: false,
+          // AI сервер калити ёқиқ — варақа энг узун ҳолатида (тугмалар + саволлар + восита + «Тўлиқ чат»).
+          status: _Svc().getStatus(),
           tools: AvaPriceTools(
             regionId: 'r0',
             groupId: 'onion',
@@ -532,7 +534,8 @@ void main() {
     tearDown(ServiceConfigHolder.resetForTest);
 
     Future<NavigatorState> pumpNav(WidgetTester tester) async {
-      tester.view.physicalSize = const Size(400 * 2, 800 * 2);
+      // Варақа тепасида 5 та AI'сиз тугма (эга 2026-12-17) — восита қаторлари экранга сиғиши учун баландроқ экран.
+      tester.view.physicalSize = const Size(400 * 2, 1000 * 2);
       tester.view.devicePixelRatio = 2;
       addTearDown(tester.view.reset);
       final navKey = GlobalKey<NavigatorState>();

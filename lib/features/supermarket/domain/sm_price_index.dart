@@ -1,7 +1,7 @@
 /// «Нарх воситалари» 1-босқич (эга 2026-12-13): сервер ҳар кеча ёзадиган «энг арзон нарх» индекси
 /// (functions/sm_price_index.js, `smPriceIndexNightly`). Илова фақат ЎҚИЙДИ — ҳисоб серверда (44-банд).
 ///
-/// * `sm_price_index/{regionId}` — вилоят: `rows: [{g, v, u, p, n, s?, id, p1?, p7?}]`;
+/// * `sm_price_index/{regionId}` — вилоят: `rows: [{g, v, u, p, n, s?, id, p1?, p7?, d?}]`;
 /// * `sm_price_index_groups/{groupId}` — гуруҳ: `rows: [{r, v, u, p, n, s?, id}]`.
 ///
 /// `g` — гуруҳ, `v` — нав ('' — барча навлар), `u` — солиштириш бирлиги (кг/л/дона…; қадоқ 1 кг/л/дона нархида),
@@ -26,6 +26,7 @@ class SmPriceRow {
     this.sellers,
     this.prevPrice,
     this.weekPrice,
+    this.districtId = '',
   });
 
   final String groupId;
@@ -44,6 +45,9 @@ class SmPriceRow {
 
   /// 7 кун олдинги энг арзон нарх (`p7`).
   final int? weekPrice;
+
+  /// Энг арзон таклиф сотувчисининг тумани (`d`, эга 2026-12-17 «Гурландан» белгиси); йўқ — '' (тахмин йўқ).
+  final String districtId;
 
   /// Бузуқ қатор (майдон йўқ/нотўғри тур) — `null` (ташланади; эски/янги схема билан йиқилмайди, 26-банд).
   static SmPriceRow? fromMap(Object? raw, {String groupId = '', String regionId = ''}) {
@@ -67,6 +71,7 @@ class SmPriceRow {
       sellers: posInt(raw['s']),
       prevPrice: posInt(raw['p1']),
       weekPrice: posInt(raw['p7']),
+      districtId: str(raw['d']),
     );
   }
 

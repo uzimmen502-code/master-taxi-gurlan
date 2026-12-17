@@ -258,16 +258,32 @@ AvaDigestView avaDigestFixtureView({
   );
 }
 
-/// Тўлиқ экран («Барчаси», робот «Бугун AVA'да» / «Бугун нима арзон»).
+/// Тўлиқ экран («Барчаси», робот «Бугун AVA'да» / «Бугун нима арзон»). Маълумот тайёр бўлмаса ([view] йўқ) — экран
+/// дарҳол очилади, юкланаётганда айланувчи белги (робот тугмаси «жавобсиз» қолмасин).
 Future<void> openAvaDigestScreen(BuildContext context, {bool scrollToPrices = false, AvaDigestView? view}) async {
   final nav = Navigator.of(context);
-  final v = view ?? await buildAvaDigestView(context);
-  if (!nav.mounted) return;
+  final data = view != null ? Future.value(view) : buildAvaDigestView(context);
   await nav.push(MaterialPageRoute<void>(
-    builder: (c) => AvaDigestScreen(
-      view: v,
-      scrollToPrices: scrollToPrices,
-      onAction: (a) => unawaited(runAvaDigestAction(c, a)),
+    builder: (c) => FutureBuilder<AvaDigestView>(
+      future: data,
+      builder: (c, snap) {
+        final v = snap.data;
+        if (v != null) {
+          return AvaDigestScreen(
+            view: v,
+            scrollToPrices: scrollToPrices,
+            onAction: (a) => unawaited(runAvaDigestAction(c, a)),
+          );
+        }
+        if (snap.hasError) debugPrint('[AvaDigest] DIGEST_BUILD_FAILED: ${snap.error}');
+        return Scaffold(
+          key: const ValueKey('digest_loading'),
+          appBar: AppBar(title: Text(c.tr('digest_title'))),
+          body: Center(
+            child: snap.hasError ? Text(c.tr('digest_empty')) : const CircularProgressIndicator(),
+          ),
+        );
+      },
     ),
   ));
 }

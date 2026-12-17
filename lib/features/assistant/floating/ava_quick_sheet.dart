@@ -13,14 +13,63 @@ import '../../supermarket/domain/sm_access.dart';
 import '../../supermarket/domain/sm_taxonomy.dart';
 import '../../supermarket/screens/supermarket_home_screen.dart' show openSupermarketWith;
 import '../../supermarket/supermarket_controller.dart' show smBuyerRegionOf;
-import '../assistant_entry.dart';
+import '../agent/ava_agent_runtime.dart';
+import '../agent/ava_ai_contract.dart' show AvaTarget;
+import '../assistant_entry.dart' show assistantStatusOrNull;
+import '../digest/ava_digest_hub.dart' show openAvaDigestScreen;
 import '../models/assistant_chat_context.dart';
 import '../models/assistant_status.dart';
 import '../screens/assistant_chat_screen.dart';
 import '../services/assistant_service.dart';
+import '../tour/ava_tour_model.dart' show AvaTourHub;
 import 'ava_bubble_controller.dart';
 import 'ava_price_tools.dart';
 import 'ava_robot.dart';
+
+/// Робот варақаси тугмалари (эга 2026-12-17: савол-жавоб AI'си ёпилади, робот — AI'сиз тугмалар; тур ⑦ қадами
+/// матнидаги тартиб). Ҳар бири МАВЖУД экранни очади ([runAvaRobotButton]) — AI модели чақирилмайди.
+enum AvaRobotButton { orders, money, cheap, today, tour }
+
+const kAvaRobotButtonKeys = <AvaRobotButton, String>{
+  AvaRobotButton.orders: 'robot_btn_orders',
+  AvaRobotButton.money: 'robot_btn_money',
+  AvaRobotButton.cheap: 'robot_btn_cheap',
+  AvaRobotButton.today: 'robot_btn_today',
+  AvaRobotButton.tour: 'robot_btn_tour',
+};
+
+const _kAvaRobotButtonIcons = <AvaRobotButton, IconData>{
+  AvaRobotButton.orders: Icons.receipt_long_outlined,
+  AvaRobotButton.money: Icons.account_balance_wallet_outlined,
+  AvaRobotButton.cheap: Icons.local_offer_outlined,
+  AvaRobotButton.today: Icons.wb_sunny_outlined,
+  AvaRobotButton.tour: Icons.explore_outlined,
+};
+
+/// Тугма амали: «Буюртмаларим» — «Хабарлар» → «Буюртмалар» (`orders.all`); «Пулим нимага ечилди» — ҳамён (операциялар
+/// тарихи, `wallet.home`); «Бугун нима арзон» — «Бугун AVA'да» нархлар бўлимида; «Бугун AVA'да» — тўлиқ экран;
+/// «Иловани таништир» — тур ([AvaTourHub.request]). Нишонлар — ягона навигатор орқали (дарвоза ва телефон ўша ерда).
+/// [openDigest] — тест учун (сукут [openAvaDigestScreen]).
+Future<void> runAvaRobotButton(
+  BuildContext context,
+  AvaRobotButton b, {
+  Future<void> Function(BuildContext context, {bool scrollToPrices})? openDigest,
+}) async {
+  debugPrint('[AvaBubble] action=robot_button button=${b.name}');
+  final digest = openDigest ?? openAvaDigestScreen;
+  switch (b) {
+    case AvaRobotButton.orders:
+      await AvaAgentRuntime.navigator.open(context, const AvaTarget('orders.all'));
+    case AvaRobotButton.money:
+      await AvaAgentRuntime.navigator.open(context, const AvaTarget('wallet.home'));
+    case AvaRobotButton.cheap:
+      await digest(context, scrollToPrices: true);
+    case AvaRobotButton.today:
+      await digest(context);
+    case AvaRobotButton.tour:
+      AvaTourHub.request();
+  }
+}
 
 /// Экранга мос тайёр саволлар (канвас BubbleQuestions, эга 2026-12-13 «саволларини мантиқан ўзгартир»):
 /// фақат AI ҲОЗИР жавоб бера оладиганлари («ишлайди»). Янги восита керак бўлганлари (буюртмам қаерда, такси нархи,
@@ -68,12 +117,26 @@ AssistantChatContext avaBubbleChatContext({required String module, String? subje
 
 /// Мини-варақа натижаси: [prompt] — юбориладиган савол; `null` — «Тўлиқ чат» (бўш суҳбат).
 /// [groupId] — нарх воситасидан қатор танланди: Супермаркетда шу гуруҳ очилади (чат эмас).
+/// [button] — робот тугмаси ([runAvaRobotButton]; чат эмас).
 class AvaQuickResult {
-  const AvaQuickResult(this.prompt) : groupId = null;
-  const AvaQuickResult.openGroup(String this.groupId) : prompt = null;
+  const AvaQuickResult(this.prompt)
+      : groupId = null,
+        button = null;
+  const AvaQuickResult.openGroup(String this.groupId)
+      : prompt = null,
+        button = null;
+  const AvaQuickResult.button(AvaRobotButton this.button)
+      : prompt = null,
+        groupId = null;
   final String? prompt;
   final String? groupId;
+  final AvaRobotButton? button;
 }
+
+/// Эркин AI савол-жавоби (саволлар, ёзиш майдони, «Тўлиқ чат») кўринадими: фақат сервер калити ЁҚИҚ бўлса
+/// (`assistantGetStatus.enabled` = `settings/assistant.enabled`). Эга 2026-12-17: савол-жавоб ёпилади — калит
+/// ўчирилгач (ёки ҳолат олинмаса, меҳмонда) варақада фақат AI'сиз тугмалар; чат коди шу калит ортида ухлаб туради.
+bool avaQuickAiVisible(AssistantStatus? s) => s?.enabled == true;
 
 /// «Бугун N та савол қолди» — фақат 3 та ва ундан кам қолганда (канвас: «7» белгиси олиб ташланди).
 int? avaQuickRemaining(AssistantStatus? s) {
@@ -92,8 +155,9 @@ typedef AvaBubbleAssistantOpen = Future<void> Function(
   Future<void> Function(String groupId)? openGroup,
 });
 
-/// Пуфакча босилди: рўйхатдан ўтмаган — ҳозирги кириш варақаси (тарифлар, рўйхатдан ўтиш); ўтган — мини-варақа,
-/// савол танланса/ёзилса AVA чат шу савол билан очилади. `assistantGetStatus` фақат шу ерда, БИР марта (чат ҳам шуни
+/// Пуфакча босилди — мини-варақа: тепада AI'сиз тугмалар ([AvaRobotButton], эга 2026-12-17; меҳмонга ҳам — тарифлар
+/// варақаси эмас), остида AI савол-жавоби фақат сервер калити ёқиқ бўлса ([avaQuickAiVisible]): савол танланса/ёзилса
+/// AVA чат шу савол билан очилади. `assistantGetStatus` фақат рўйхатдан ўтганда, шу ерда БИР марта (чат ҳам шуни
 /// ишлатади). Бош саҳифа / Супермаркет / Бозорларда — нарх воситалари ([AvaPriceTools], [subject] — жорий гуруҳ).
 /// Нарх воситалари фақат:
 /// * экран белгили бўлса ([scoped]; белгисиз экранда [module] сукут «home» — у ерда восита йўқ, review app-logic-5);
@@ -102,7 +166,8 @@ typedef AvaBubbleAssistantOpen = Future<void> Function(
 /// янги Супермаркет ([openSupermarketWith]) бошланғич гуруҳ ПУФАКЧАДАН белгиси билан (`initialFromBubble`, эга
 /// 2026-12-14, қарор 1 = B: каталог юкланаётганда устида бошқа экран очилса — гуруҳ очилмайди).
 /// [phone], [service], [push], [regionId], [peekAccess], [loadAccess], [supermarketOpen], [priceApi], [loadTaxonomy],
-/// [loadRegionNames], [openSupermarket] (сукут [openSupermarketWith]) — тест учун.
+/// [loadRegionNames], [openSupermarket] (сукут [openSupermarketWith]), [runButton] (сукут [runAvaRobotButton]) — тест
+/// учун.
 Future<void> openAvaBubbleAssistant(
   NavigatorState nav, {
   required String module,
@@ -120,18 +185,16 @@ Future<void> openAvaBubbleAssistant(
   Future<Map<String, String>> Function(String lang)? loadRegionNames,
   Future<void> Function(String groupId)? openGroup,
   Future<void> Function(NavigatorState nav, {String? initialGroupId, bool initialFromBubble})? openSupermarket,
+  Future<void> Function(BuildContext context, AvaRobotButton button)? runButton,
 }) async {
   final ctx = nav.overlay?.context ?? nav.context;
   final pushScreen = push ?? (Widget s) => nav.push<void>(MaterialPageRoute<void>(builder: (_) => s));
   final p = phoneDigits(await (phone ?? _savedPhone)());
   if (!ctx.mounted) return;
-  if (p.length < 9) {
-    debugPrint('[AvaBubble] open module=$module registered=false → entry');
-    await openAssistantEntry(ctx, phone: p, push: pushScreen);
-    return;
-  }
-  final svc = service ?? AssistantService();
-  final status = assistantStatusOrNull(svc);
+  // Меҳмон — ҳолат сўралмайди (AI чат серверда телефон талаб қилади): варақада фақат AI'сиз тугмалар.
+  final registered = p.length >= 9;
+  final svc = registered ? (service ?? AssistantService()) : null;
+  final status = svc == null ? null : assistantStatusOrNull(svc);
   // Супермаркет билан бир хил вилоят — сервер рухсатидаги ХИЗМАТ вилояти (туман админ томонидан бошқа вилоят
   // марказига уланган бўлиши мумкин, `settings/sm_service_regions`). Шу сессиядаги рухсат (≤ 30 дақ) — дарҳол;
   // йўқ — варақа кутмай очилади, вилоят рухсат сўровидан (5 дақ кеш) келади. Илова ҳудуди (география) — фақат
@@ -178,9 +241,16 @@ Future<void> openAvaBubbleAssistant(
           : null,
     ),
   );
-  final kind = r == null ? 'closed' : (r.groupId != null ? 'group' : (r.prompt == null ? 'full' : 'ask'));
-  debugPrint('[AvaBubble] open module=$module result=$kind');
+  final kind = r == null
+      ? 'closed'
+      : (r.button != null ? 'button' : (r.groupId != null ? 'group' : (r.prompt == null ? 'full' : 'ask')));
+  debugPrint('[AvaBubble] open module=$module registered=$registered result=$kind');
   if (r == null) return;
+  final button = r.button;
+  if (button != null) {
+    if (ctx.mounted) await (runButton ?? runAvaRobotButton)(ctx, button);
+    return;
+  }
   final groupId = r.groupId;
   if (groupId != null) {
     // Шу гуруҳ экранида турибди — варақа ёпилгани етарли (устига яна Супермаркет очилмасин).
@@ -189,6 +259,8 @@ Future<void> openAvaBubbleAssistant(
         (id) => (openSupermarket ?? openSupermarketWith)(nav, initialGroupId: id, initialFromBubble: true))(groupId);
     return;
   }
+  // Чат — фақат рўйхатдан ўтганга (варақа саволларни фақат калит ёқиқ бўлса кўрсатади).
+  if (svc == null) return;
   await pushScreen(AssistantChatScreen(
     phone: p,
     service: svc,
@@ -252,9 +324,21 @@ class _AvaQuickSheetState extends State<AvaQuickSheet> {
     Navigator.pop(context, AvaQuickResult(t));
   }
 
+  Widget _button(BuildContext context, AvaRobotButton b) => ListTile(
+        key: ValueKey('ava_robot_btn_${b.name}'),
+        dense: true,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+        leading: Icon(_kAvaRobotButtonIcons[b]),
+        title: Text(context.tr(kAvaRobotButtonKeys[b]!),
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+        trailing: const Icon(Icons.chevron_right_rounded),
+        onTap: () => Navigator.pop(context, AvaQuickResult.button(b)),
+      );
+
   @override
   Widget build(BuildContext context) {
-    final left = avaQuickRemaining(_status);
+    final ai = avaQuickAiVisible(_status);
+    final left = ai ? avaQuickRemaining(_status) : null;
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SafeArea(
@@ -275,27 +359,38 @@ class _AvaQuickSheetState extends State<AvaQuickSheet> {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(context.tr('ava_bubble_title'),
                       style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-                  Text(context.tr('ava_bubble_sub'), style: TextStyle(fontSize: 12.5, color: Colors.grey.shade700)),
+                  Text(context.tr(ai ? 'ava_bubble_sub' : 'robot_sheet_sub'),
+                      style: TextStyle(fontSize: 12.5, color: Colors.grey.shade700)),
                 ]),
               ),
             ]),
-            const SizedBox(height: 12),
-            Wrap(spacing: 8, runSpacing: 8, children: [
-              if (_status?.agent.enabled == true)
-                for (final (i, k) in avaAgentQuickQuestionsFor(widget.module).indexed)
+            const SizedBox(height: 8),
+            // Эга 2026-12-17: AI'сиз тугмалар — доим (меҳмонга ҳам), AI модели чақирилмайди.
+            Column(
+              key: const ValueKey('ava_robot_buttons'),
+              mainAxisSize: MainAxisSize.min,
+              children: [for (final b in AvaRobotButton.values) _button(context, b)],
+            ),
+            if (ai) ...[
+              const SizedBox(height: 8),
+              Wrap(key: const ValueKey('ava_quick_ai'), spacing: 8, runSpacing: 8, children: [
+                if (_status?.agent.enabled == true)
+                  for (final (i, k) in avaAgentQuickQuestionsFor(widget.module).indexed)
+                    ActionChip(
+                      key: ValueKey('ava_quick_agent_q$i'),
+                      label: Text(context.tr(k)),
+                      onPressed: () => _ask(context.tr(k)),
+                    ),
+                for (final (i, k) in avaQuickQuestionsFor(widget.module).indexed)
                   ActionChip(
-                    key: ValueKey('ava_quick_agent_q$i'),
+                    key: ValueKey('ava_quick_q$i'),
                     label: Text(context.tr(k)),
                     onPressed: () => _ask(context.tr(k)),
                   ),
-              for (final (i, k) in avaQuickQuestionsFor(widget.module).indexed)
-                ActionChip(
-                  key: ValueKey('ava_quick_q$i'),
-                  label: Text(context.tr(k)),
-                  onPressed: () => _ask(context.tr(k)),
-                ),
-            ]),
-            if (widget.tools != null) widget.tools!,
+              ]),
+            ],
+            // Калит — AI қисми ҳолат келгач қўшилганда восита қайта яратилмасин (нарх ҳужжатлари иккинчи марта ўқилмайди).
+            if (widget.tools != null) KeyedSubtree(key: const ValueKey('ava_quick_tools'), child: widget.tools!),
             if (left != null)
               Padding(
                 padding: const EdgeInsets.only(top: 10),
@@ -305,33 +400,35 @@ class _AvaQuickSheetState extends State<AvaQuickSheet> {
                   style: TextStyle(fontSize: 12.5, color: Colors.grey.shade700),
                 ),
               ),
-            const SizedBox(height: 12),
-            TextField(
-              key: const ValueKey('ava_quick_input'),
-              controller: _input,
-              minLines: 1,
-              maxLines: 4,
-              textInputAction: TextInputAction.send,
-              onSubmitted: _ask,
-              decoration: InputDecoration(
-                hintText: context.tr('ava_bubble_hint'),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
-                isDense: true,
-                suffixIcon: IconButton(
-                  key: const ValueKey('ava_quick_send'),
-                  icon: const Icon(Icons.arrow_upward_rounded),
-                  onPressed: () => _ask(_input.text),
+            if (ai) ...[
+              const SizedBox(height: 12),
+              TextField(
+                key: const ValueKey('ava_quick_input'),
+                controller: _input,
+                minLines: 1,
+                maxLines: 4,
+                textInputAction: TextInputAction.send,
+                onSubmitted: _ask,
+                decoration: InputDecoration(
+                  hintText: context.tr('ava_bubble_hint'),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+                  isDense: true,
+                  suffixIcon: IconButton(
+                    key: const ValueKey('ava_quick_send'),
+                    icon: const Icon(Icons.arrow_upward_rounded),
+                    onPressed: () => _ask(_input.text),
+                  ),
                 ),
               ),
-            ),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(
-                key: const ValueKey('ava_quick_full'),
-                onPressed: () => Navigator.pop(context, const AvaQuickResult(null)),
-                child: Text(context.tr('ava_bubble_full_chat')),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  key: const ValueKey('ava_quick_full'),
+                  onPressed: () => Navigator.pop(context, const AvaQuickResult(null)),
+                  child: Text(context.tr('ava_bubble_full_chat')),
+                ),
               ),
-            ),
+            ],
           ]),
           ),
         ),

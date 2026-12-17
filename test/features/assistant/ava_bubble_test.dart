@@ -1640,7 +1640,8 @@ void main() {
 
     testWidgets('экранга мос саволлар: Супермаркет — «Палов учун рўйхат»; савол танланса — шу савол', (tester) async {
       final out = <AvaQuickResult?>[];
-      await pumpSheet(tester, AvaBubbleModules.supermarket, out: out);
+      // Саволлар — фақат сервер калити ёқиқ бўлса (эга 2026-12-17; `_status()` — enabled).
+      await pumpSheet(tester, AvaBubbleModules.supermarket, status: Future.value(_status()), out: out);
       expect(find.text('ava_q_plov_list'), findsOneWidget);
       expect(find.text('ava_q_what_can'), findsOneWidget);
       expect(find.text('ava_q_letter'), findsNothing);
@@ -1753,20 +1754,21 @@ void main() {
       expect((pushed.single as AssistantChatScreen).initialPrompt, 'Гуруч қаерда арзон?');
     });
 
-    testWidgets('рўйхатдан ўтмаган — ҳозирги кириш варақаси (тарифлар, рўйхатдан ўтиш), ҳолат сўралмайди',
+    testWidgets('рўйхатдан ўтмаган — AI\'сиз тугмалар варақаси (тарифлар варақаси эмас), ҳолат сўралмайди, AI йўқ',
         (tester) async {
-      // ChatGPT иловаси йўқ (платформа канали — синов жавоби).
-      tester.binding.defaultBinaryMessenger
-          .setMockMethodCallHandler(const MethodChannel('uz.ava.gurlan/external_app'), (call) async => false);
-      addTearDown(() => tester.binding.defaultBinaryMessenger
-          .setMockMethodCallHandler(const MethodChannel('uz.ava.gurlan/external_app'), null));
       final nav = await pumpNav(tester);
       final svc = _FakeService(_status());
-      unawaited(openAvaBubbleAssistant(nav, module: AvaBubbleModules.home, phone: () async => '', service: svc));
+      final pushed = <Widget>[];
+      unawaited(openAvaBubbleAssistant(nav,
+          module: AvaBubbleModules.home, phone: () async => '', service: svc, push: (w) async => pushed.add(w)));
       await tester.pumpAndSettle();
-      expect(find.byType(AssistantEntrySheet), findsOneWidget);
-      expect(find.byKey(const ValueKey('ava_quick_sheet')), findsNothing);
+      expect(find.byType(AssistantEntrySheet), findsNothing);
+      expect(find.byKey(const ValueKey('ava_quick_sheet')), findsOneWidget);
+      expect(find.byKey(const ValueKey('ava_robot_buttons')), findsOneWidget);
+      expect(find.byKey(const ValueKey('ava_quick_input')), findsNothing);
+      expect(find.byKey(const ValueKey('ava_quick_full')), findsNothing);
       expect(svc.statusCalls, 0);
+      expect(pushed, isEmpty);
     });
   });
 

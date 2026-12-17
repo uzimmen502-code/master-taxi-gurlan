@@ -50,10 +50,13 @@ Future<void> openSupermarket(BuildContext context, {SupermarketController? contr
 /// [NavigatorState] орқали (push навигацияси учун). [initialWeeklyListId] — юклангач «Ҳафталик сават» ва шу рўйхат.
 /// [initialFromBubble] — [initialGroupId] AI пуфакча нарх воситасидан ([SupermarketHomeScreen.initialFromBubble]);
 /// фақат пуфакча йўли `true` беради (эга 2026-12-14, қарор 1 = B).
+/// [initialOfferId] — [initialGroupId] гуруҳи очилгач шу таклифнинг тафсилоти ([SmOfferDetailScreen]; «Қаердан олсам
+/// арзон?» натижасидан, эга 2026-12-18); каталогда йўқ бўлса — фақат гуруҳ.
 Future<void> openSupermarketWith(
   NavigatorState nav, {
   SupermarketController? controller,
   String? initialGroupId,
+  String? initialOfferId,
   String? initialWeeklyListId,
   bool initialFromBubble = false,
 }) {
@@ -62,6 +65,7 @@ Future<void> openSupermarketWith(
     builder: (_) => SupermarketHomeScreen(
       controller: controller,
       initialGroupId: initialGroupId,
+      initialOfferId: initialOfferId,
       initialWeeklyListId: initialWeeklyListId,
       initialFromBubble: initialFromBubble,
     ),
@@ -79,6 +83,7 @@ class SupermarketHomeScreen extends StatefulWidget {
     this.controller,
     this.pickArea,
     this.initialGroupId,
+    this.initialOfferId,
     this.initialWeeklyListId,
     this.initialFromBubble = false,
     this.listsStore,
@@ -87,6 +92,9 @@ class SupermarketHomeScreen extends StatefulWidget {
   });
 
   final String? initialGroupId;
+
+  /// [initialGroupId] очилгач — шу таклиф тафсилоти ([openSupermarketWith]).
+  final String? initialOfferId;
 
   /// [initialGroupId] AI пуфакча нарх воситасидан (стекда Супермаркет йўқ эди — [openSupermarketWith]). Эга 2026-12-14
   /// (қарор 1 = B): каталог юкланаётганда фойдаланувчи бош саҳифа устида бошқа экран очса (чат, сават, диалог — ҳар
@@ -183,7 +191,18 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
     }
     final g = id == null ? null : _c.taxonomy.group(id);
     if (g == null) return;
-    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SmGroupScreen(controller: _c, group: g)));
+    final nav = Navigator.of(context);
+    nav.push(MaterialPageRoute<void>(builder: (_) => SmGroupScreen(controller: _c, group: g)));
+    // «Қаердан олсам арзон?» натижаси (эга 2026-12-18): гуруҳ устида шу таклиф тафсилоти — саватга ўша ердан. Таклиф
+    // каталогда йўқ (сотилиб кетди / бошқа вилоят) — гуруҳ экрани қолади.
+    final offerId = widget.initialOfferId;
+    if (offerId == null) return;
+    final o = _c.offers[offerId];
+    if (o == null || o.groupId != g.id) {
+      debugPrint('[Supermarket] SM_INITIAL_OFFER_MISSING group=${g.id}');
+      return;
+    }
+    nav.push(MaterialPageRoute<void>(builder: (_) => SmOfferDetailScreen(controller: _c, offer: o)));
   }
 
   @override

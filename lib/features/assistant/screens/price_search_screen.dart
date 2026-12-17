@@ -1,14 +1,22 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/geo/geo_context.dart';
 import '../../../core/geo/relative_location.dart';
 import '../../../core/l10n/l10n_extension.dart';
+import '../../../core/service_config_holder.dart';
 import '../../../core/theme/ava_tokens.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../services/location_service.dart';
 import '../../deal_chat/open_deal_chat.dart';
+import '../../supermarket/data/sm_price_index_repository.dart';
+import '../../supermarket/data/supermarket_repository.dart' show SupermarketAccessCache, smTaxonomyCachedOrLoad;
+import '../../supermarket/domain/sm_price_index.dart';
+import '../../supermarket/domain/sm_qty.dart' show smFormatQty;
+import '../../supermarket/screens/supermarket_home_screen.dart' show openSupermarketWith;
+import '../../supermarket/supermarket_controller.dart' show smBuyerRegionOf;
 import '../../tv_market/domain/price_unit.dart';
 import '../../tv_market/models/tv_shop.dart';
 import '../../tv_market/screens/tv_shop_item_detail_screen.dart';
@@ -17,6 +25,7 @@ import '../../wholesale/screens/wholesale_product_detail_screen.dart';
 import '../models/price_offer.dart';
 import '../services/assistant_service.dart';
 import '../floating/ava_bubble_controller.dart' show AvaBubbleScope;
+import '../floating/ava_price_tools.dart' show AvaPriceNamesCache;
 
 /// Сервердан келган хато коди → фойдаланувчи матни калити (ички кодлар кўрсатилмайди, 25-қоида).
 String priceSearchErrorKey(String code) => switch (code) {
@@ -27,9 +36,99 @@ String priceSearchErrorKey(String code) => switch (code) {
       _ => 'ps_err_generic',
     };
 
-/// «Нарх қидириш» (AVA AI Plus, эга 2026-11-17). Матн → AVA бозорларидаги таклифлар (чакана + улгуржи),
-/// жами (маҳсулот + етказиш) бўйича тартибланган — ҳисоб ФАҚАТ серверда. Ички тушунчалар (зона, LEG)
-/// кўрсатилмайди (45-қоида). Буюртма — таклиф тафсилотидаги мавжуд оқим орқали.
+/// «Охирги қидирувлар» сони (эга 2026-12-18).
+const kPriceSearchRecentMax = 6;
+
+/// «Кўп қидириладиганлар» сони.
+const kPriceSearchPopularMax = 6;
+
+/// Янги сўров рўйхат бошига (энг янгиси биринчи), такрори (ҳарф катталигидан қатъи назар) олиб ташланади, энг кўпи
+/// [kPriceSearchRecentMax] та. Бўш ва 2 белгидан қисқа сўров қўшилмайди (соф — тест учун).
+List<String> priceSearchRecentAdd(List<String> list, String query) {
+  final t = query.trim();
+  final clean = [for (final x in list) if (x.trim().isNotEmpty) x.trim()];
+  if (t.length < 2) return clean.take(kPriceSearchRecentMax).toList();
+  final k = t.toLowerCase();
+  return [t, for (final x in clean) if (x.toLowerCase() != k) x].take(kPriceSearchRecentMax).toList();
+}
+
+/// «Охирги қидирувлар» — ФАҚАТ шу қурилмада (SharedPreferences), серверга юборилмайди (эга 2026-12-18). Ҳар ўқиш/ёзиш
+/// try/catch: хотира ишламаса — бўш рўйхат, экран ишлайверади.
+class PriceSearchRecentStore {
+  PriceSearchRecentStore({Future<SharedPreferences> Function()? prefs}) : _prefs = prefs ?? SharedPreferences.getInstance;
+
+  static const key = 'ps_recent_queries_v1';
+  final Future<SharedPreferences> Function() _prefs;
+
+  Future<List<String>> load() async {
+    try {
+      return priceSearchRecentAdd((await _prefs()).getStringList(key) ?? const [], '');
+    } catch (e) {
+      debugPrint('[PriceSearch] RECENT_READ_FAILED: $e');
+      return const [];
+    }
+  }
+
+  /// Сўровни қўшади ва янги рўйхатни қайтаради.
+  Future<List<String>> add(String query) async {
+    try {
+      final p = await _prefs();
+      final next = priceSearchRecentAdd(p.getStringList(key) ?? const [], query);
+      await p.setStringList(key, next);
+      return next;
+    } catch (e) {
+      debugPrint('[PriceSearch] RECENT_WRITE_FAILED: $e');
+      return load();
+    }
+  }
+}
+
+/// «Кўп қидириладиганлар» (эга 2026-12-18) — маълумотга асосланган, ўйлаб топилмаган: харидор вилояти нарх
+/// индексида (`sm_price_index/{region}`, барча навлар қатори `v == ''`) таклифлари энг кўп [limit] та Супермаркет гуруҳи.
+/// Бир гуруҳнинг бир нечта бирлик қатори — сонлари қўшилади; тенгда гуруҳ id (барқарор). [named] — номи бор гуруҳлар
+/// (номсизи лимитдан ОЛДИН ташланади). Соф — тест учун.
+List<String> priceSearchPopularGroups(SmPriceIndex? index,
+    {int limit = kPriceSearchPopularMax, bool Function(String groupId)? named}) {
+  if (index == null) return const [];
+  final counts = <String, int>{};
+  for (final r in index.rows) {
+    if (r.varietyId.isNotEmpty) continue;
+    if (named != null && !named(r.groupId)) continue;
+    counts[r.groupId] = (counts[r.groupId] ?? 0) + r.count;
+  }
+  final ids = counts.keys.toList()
+    ..sort((a, b) {
+      final byCount = counts[b]!.compareTo(counts[a]!);
+      return byCount != 0 ? byCount : a.compareTo(b);
+    });
+  return ids.take(limit).toList();
+}
+
+/// Сукут юкловчи: Супермаркет очиқ бўлса — харидорнинг хизмат вилояти (Супермаркет рухсатидаги, бўлмаса илова
+/// ҳудуди — [smBuyerRegionOf]) индексидан гуруҳ номлари (илова тилида). 1 ҳужжат ўқиш + кешдаги таксономия; эски
+/// индекс ([SmPriceIndex.isFreshAt]) ёки хато — бўш (қатор яширилади).
+Future<List<String>> priceSearchPopularLoad(String lang) async {
+  try {
+    if (!ServiceConfigHolder.isOpenable('supermarket')) return const [];
+    final region = smBuyerRegionOf(SupermarketAccessCache.peekStale());
+    if (region.isEmpty) return const [];
+    final idx = await smPriceIndexOrNull(() => FirebaseSmPriceIndexApi.shared.loadRegion(region), 'region');
+    if (idx == null || !idx.isFreshAt(DateTime.now())) return const [];
+    final tax = await AvaPriceNamesCache.taxonomy(smTaxonomyCachedOrLoad);
+    if (tax == null) return const [];
+    String nameOf(String g) => tax.group(g)?.name(lang).trim() ?? '';
+    return [for (final g in priceSearchPopularGroups(idx, named: (g) => nameOf(g).isNotEmpty)) nameOf(g)];
+  } catch (e) {
+    debugPrint('[PriceSearch] POPULAR_LOAD_FAILED: $e');
+    return const [];
+  }
+}
+
+/// «Қаердан олсам арзон?» (эга 2026-11-17, номи 2026-12-18). Матн → AVA бозорларидаги таклифлар (чакана + улгуржи)
+/// ва AVA Супермаркет (эга 2026-12-18), жами (маҳсулот + етказиш) бўйича тартибланган — ҳисоб ФАҚАТ серверда. Ички
+/// тушунчалар (зона, LEG) кўрсатилмайди (45-қоида). Буюртма — таклиф тафсилотидаги мавжуд оқим орқали (Супермаркет —
+/// Супермаркетнинг ўз таклиф саҳифаси ва саватидан). Очилганда қидирув майдони фокусда (клавиатура чиқади); остида
+/// «Охирги қидирувлар» ва «Кўп қидириладиганлар» тугмачалари.
 class PriceSearchScreen extends StatefulWidget {
   const PriceSearchScreen({
     super.key,
@@ -39,7 +138,19 @@ class PriceSearchScreen extends StatefulWidget {
     this.coords,
     this.area,
     this.initialQuery,
+    this.recent,
+    this.popular,
+    this.openSupermarketOffer,
   });
+
+  /// Тест учун: охирги қидирувлар хотираси (сукут — SharedPreferences).
+  final PriceSearchRecentStore? recent;
+
+  /// Тест учун: «Кўп қидириладиганлар» номлари (сукут — [priceSearchPopularLoad]).
+  final Future<List<String>> Function(String lang)? popular;
+
+  /// Тест учун: Супермаркет таклифини очиш (сукут — [openSupermarketWith] гуруҳ + таклиф тафсилоти).
+  final Future<void> Function(NavigatorState nav, PriceOffer offer)? openSupermarketOffer;
 
   final String phone;
   final AssistantService? service;
@@ -61,9 +172,35 @@ class PriceSearchScreen extends StatefulWidget {
 class _PriceSearchScreenState extends State<PriceSearchScreen> {
   late final AssistantService _service = widget.service ?? AssistantService();
   late final TextEditingController _ctrl = TextEditingController(text: widget.initialQuery ?? '');
+  late final PriceSearchRecentStore _recentStore = widget.recent ?? PriceSearchRecentStore();
   bool _busy = false;
   String? _errorKey;
   PriceSearchResult? _result;
+  List<String> _recent = const [];
+  List<String> _popular = const [];
+  bool _chipsStarted = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_chipsStarted) return;
+    _chipsStarted = true;
+    // Тугмачалар экран очилганда БИР марта (37-банд: 1 ҳужжат + кешдаги таксономия; ҳар чизишда эмас).
+    _recentStore.load().then((v) {
+      if (mounted) setState(() => _recent = v);
+    });
+    (widget.popular ?? priceSearchPopularLoad)(context.contentLang).then((v) {
+      if (mounted) setState(() => _popular = v);
+    }, onError: (Object e) => debugPrint('[PriceSearch] POPULAR_FAILED: $e'));
+  }
+
+  /// Тугмача босилди — майдонга ёзилади ва қидирилади.
+  void _searchFor(String q) {
+    if (_busy) return;
+    _ctrl.text = q;
+    _ctrl.selection = TextSelection.collapsed(offset: q.length);
+    _search();
+  }
 
   ({String districtId, String regionId}) get _area {
     if (widget.area != null) return widget.area!();
@@ -94,6 +231,10 @@ class _PriceSearchScreenState extends State<PriceSearchScreen> {
       _busy = true;
       _errorKey = null;
     });
+    // Охирги қидирувлар — фақат қурилмада (серверга юборилмайди).
+    _recentStore.add(q).then((v) {
+      if (mounted) setState(() => _recent = v);
+    });
     try {
       final c = await _coords();
       final r = await _service.priceSearch(query: q, districtId: area.districtId, lat: c?.lat, lng: c?.lng);
@@ -118,6 +259,17 @@ class _PriceSearchScreenState extends State<PriceSearchScreen> {
     final nav = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
     final gone = context.tr('ps_err_gone');
+    if (o.supermarket) {
+      // AVA Супермаркет (эга 2026-12-18): Супермаркетнинг ЎЗ таклиф саҳифаси (гуруҳ ичида) — саватга ўша ердан;
+      // нарх, қолдиқ ва вилоят қоидаси Супермаркет каталогидан (сервер буюртмада яна текширади).
+      if (o.smGroupId.isEmpty) {
+        messenger.showSnackBar(SnackBar(content: Text(gone)));
+        return;
+      }
+      await (widget.openSupermarketOffer ??
+          (n, x) => openSupermarketWith(n, initialGroupId: x.smGroupId, initialOfferId: x.id))(nav, o);
+      return;
+    }
     try {
       final snap = await FirebaseFirestore.instance.collection(o.source).doc(o.id).get();
       final d = snap.data();
@@ -157,6 +309,8 @@ class _PriceSearchScreenState extends State<PriceSearchScreen> {
                   child: TextField(
                     key: const ValueKey('ps_query'),
                     controller: _ctrl,
+                    // Эга 2026-12-18: экран очилганда майдон фокусда — клавиатура дарҳол чиқади.
+                    autofocus: true,
                     enabled: !_busy,
                     maxLength: 100,
                     textInputAction: TextInputAction.search,
@@ -180,6 +334,9 @@ class _PriceSearchScreenState extends State<PriceSearchScreen> {
               ],
             ),
           ),
+          // Тезкор тугмачалар (эга 2026-12-18): бўш қатор кўрсатилмайди.
+          if (_recent.isNotEmpty) _chips(context, 'ps_recent', _recent, const ValueKey('ps_recent_chips')),
+          if (_popular.isNotEmpty) _chips(context, 'ps_popular', _popular, const ValueKey('ps_popular_chips')),
           if (_errorKey != null)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
@@ -210,7 +367,8 @@ class _PriceSearchScreenState extends State<PriceSearchScreen> {
                           return PriceOfferTile(
                             offer: o,
                             area: _area,
-                            showWrite: dealChatShowWrite(myUid: me, ownerPhone: o.ownerPhone),
+                            // Супермаркет — сотувчига ёзиш йўқ (ҳамкор кўрсатилмайди, эга 2026-12-18).
+                            showWrite: !o.supermarket && dealChatShowWrite(myUid: me, ownerPhone: o.ownerPhone),
                             onOpen: () => _open(o),
                             onWrite: () => _write(o),
                           );
@@ -221,14 +379,51 @@ class _PriceSearchScreenState extends State<PriceSearchScreen> {
       ),
     ));
   }
+
+  /// Сарлавҳа ва горизонтал тугмачалар қатори; босилса — шу сўз билан қидирув.
+  Widget _chips(BuildContext context, String titleKey, List<String> items, Key key) => Padding(
+        key: key,
+        padding: const EdgeInsets.fromLTRB(16, 6, 0, 0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(context.tr(titleKey), style: TextStyle(fontSize: 12.5, color: context.ava.ink2)),
+            const SizedBox(height: 4),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.only(right: 16),
+              child: Row(children: [
+                for (final (i, q) in items.indexed)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ActionChip(
+                      key: ValueKey('${titleKey}_$i'),
+                      label: Text(q),
+                      onPressed: _busy ? null : () => _searchFor(q),
+                    ),
+                  ),
+              ]),
+            ),
+          ],
+        ),
+      );
 }
 
-/// Етказиш устуни матни (соф — тестланади).
+/// Етказиш устуни матни (соф — тестланади). Супермаркет: ҳақи сервер бермаса — «буюртмада» (саватдаги жамига қараб
+/// ҳисобланади, ўйлаб топилмайди).
 String priceOfferDeliveryText(String Function(String) tr, String Function(String, Map<String, String>) trMsg, PriceOffer o) {
   final fee = o.delivery.fee;
-  if (fee == null) return tr('ps_delivery_none');
+  if (fee == null) return tr(o.supermarket ? 'ps_delivery_at_order' : 'ps_delivery_none');
   if (o.delivery.fromPrice) return trMsg('ps_amount_from', {'amount': formatPrice(fee)});
   return formatMoney(fee);
+}
+
+/// Супермаркет таклифи бирлиги (`sm_unit_<id>`); номаълум — ''.
+String priceOfferSmUnit(String Function(String) tr, String unit) {
+  if (unit.isEmpty) return '';
+  final k = 'sm_unit_$unit';
+  final t = tr(k);
+  return t == k ? '' : t;
 }
 
 class PriceOfferTile extends StatelessWidget {
@@ -252,19 +447,36 @@ class PriceOfferTile extends StatelessWidget {
     final c = context.ava;
     final o = offer;
     String trMsg(String k, Map<String, String> p) => context.trMsg(k, params: p);
-    final place = relativeLocationLabel(
-      itemDistrictId: o.sellerDistrictId,
-      itemRegionId: o.sellerRegionId,
-      userDistrictId: area.districtId,
-      userRegionId: area.regionId,
-      lang: context.contentLang,
-    );
-    final unitText = o.wholesale
-        ? (o.unit.isEmpty ? '' : ' / ${o.unit}')
-        : (PriceUnit.fromWire(o.priceUnit) == PriceUnit.fixed ? '' : ' / ${context.tr(PriceUnit.fromWire(o.priceUnit).labelKey)}');
+    // Супермаркет (эга 2026-12-18): ҳамкор ва унинг жойи кўрсатилмайди — фақат «AVA Супермаркет» белгиси.
+    final place = o.supermarket
+        ? ''
+        : relativeLocationLabel(
+            itemDistrictId: o.sellerDistrictId,
+            itemRegionId: o.sellerRegionId,
+            userDistrictId: area.districtId,
+            userRegionId: area.regionId,
+            lang: context.contentLang,
+          );
+    final smUnit = o.supermarket ? priceOfferSmUnit(context.tr, o.unit) : '';
+    final unitPrice = o.unitPrice;
+    final unitText = o.supermarket
+        ? [
+            if (smUnit.isNotEmpty) ' / $smUnit',
+            // Қадоқ ва ҳ.к. — солиштириш учун 1 кг/л/дона нархи ҳам (сервер ҳисоби).
+            if (unitPrice != null && unitPrice.unit != o.unit && priceOfferSmUnit(context.tr, unitPrice.unit).isNotEmpty)
+              ' (≈ ${formatMoney(unitPrice.price)} / ${priceOfferSmUnit(context.tr, unitPrice.unit)})',
+          ].join()
+        : o.wholesale
+            ? (o.unit.isEmpty ? '' : ' / ${o.unit}')
+            : (PriceUnit.fromWire(o.priceUnit) == PriceUnit.fixed ? '' : ' / ${context.tr(PriceUnit.fromWire(o.priceUnit).labelKey)}');
+    final qm = o.qtyMilli;
     final rows = <Widget>[
       _row(context, context.tr('ps_price'),
           '${o.priceFrom ? trMsg('ps_amount_from', {'amount': formatPrice(o.price)}) : formatMoney(o.price)}$unitText'),
+      // Супермаркет: энг кам миқдор (`qtyMilli`, 0,5 кг ҳам) ва унинг маҳсулот нархи — сервер ҳисоби.
+      if (o.supermarket && qm != null)
+        _row(context, context.tr('ps_sm_qty'), '${smFormatQty(qm)} $smUnit · ${formatMoney(o.goodsTotal)}'.replaceAll('  ', ' '),
+            key: ValueKey('ps_sm_qty_${o.id}')),
       if (o.wholesale && (o.moq ?? 1) > 1)
         _row(context, context.tr('ps_goods_for_moq'), '${formatMoney(o.goodsTotal)} · ${trMsg('ps_moq', {'qty': '${o.moq}', 'unit': o.unit})}'),
       _row(context, context.tr('delivery'), priceOfferDeliveryText(context.tr, trMsg, o), key: ValueKey('ps_delivery_${o.id}')),
@@ -316,18 +528,27 @@ class PriceOfferTile extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Wrap(spacing: 6, runSpacing: 4, children: [
-                          _badge(context, context.tr(o.wholesale ? 'ps_badge_wholesale' : 'ps_badge_retail'), o.wholesale ? c.brandSoft : c.chip),
+                          _badge(
+                            context,
+                            context.tr(o.supermarket
+                                ? 'ps_badge_supermarket'
+                                : (o.wholesale ? 'ps_badge_wholesale' : 'ps_badge_retail')),
+                            o.wholesale || o.supermarket ? c.brandSoft : c.chip,
+                            key: ValueKey('ps_badge_${o.id}'),
+                          ),
                           if (o.sponsored) _badge(context, context.tr('ps_sponsored'), c.chip),
                         ]),
                         const SizedBox(height: 4),
                         Text(o.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
-                        const SizedBox(height: 2),
-                        Text(
-                          [if (o.sellerName.isNotEmpty) o.sellerName, if (place.isNotEmpty) place].join(' · '),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 12, color: c.ink2),
-                        ),
+                        if (!o.supermarket) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            [if (o.sellerName.isNotEmpty) o.sellerName, if (place.isNotEmpty) place].join(' · '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12, color: c.ink2),
+                          ),
+                        ],
                         if (o.packLabel.isNotEmpty)
                           Text(trMsg('ps_pack', {'label': o.packLabel}), style: TextStyle(fontSize: 12, color: c.ink2)),
                         if (o.listedAt != null)
@@ -378,7 +599,8 @@ class PriceOfferTile extends StatelessWidget {
         ),
       );
 
-  Widget _badge(BuildContext context, String text, Color bg) => Container(
+  Widget _badge(BuildContext context, String text, Color bg, {Key? key}) => Container(
+        key: key,
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
         decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(999)),
         child: Text(text, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: context.ava.ink)),

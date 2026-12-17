@@ -202,6 +202,9 @@ class AssistantService {
       'districtId': districtId,
       if (lat != null && lng != null) 'lat': lat,
       if (lat != null && lng != null) 'lng': lng,
+      // AVA Супермаркет таклифлари ҳам (эга 2026-12-18). Сервер бу белгисиз SM қайтармайди (APK 148 SM таклифини
+      // нотўғри экранда очарди); эски сервер майдонни эътиборсиз қолдиради.
+      'includeSupermarket': true,
     });
     return PriceSearchResult.fromMap(res);
   }

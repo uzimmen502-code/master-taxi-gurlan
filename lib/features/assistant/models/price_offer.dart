@@ -36,6 +36,22 @@ class PriceOfferDelivery {
       );
 }
 
+/// Супермаркет таклифининг солиштириш нархи (сервер `unitPrice`: 1 кг / 1 л / 1 дона нархи, бутун сўм).
+class PriceOfferUnitPrice {
+  const PriceOfferUnitPrice({required this.unit, required this.price});
+
+  final String unit;
+  final int price;
+
+  static PriceOfferUnitPrice? fromMap(Object? raw) {
+    if (raw is! Map) return null;
+    final u = raw['unit'];
+    final p = raw['price'];
+    if (u is! String || u.isEmpty || p is! num || p <= 0) return null;
+    return PriceOfferUnitPrice(unit: u, price: p.toInt());
+  }
+}
+
 class PriceOffer {
   const PriceOffer({
     required this.id,
@@ -60,16 +76,40 @@ class PriceOffer {
     required this.totalFrom,
     required this.listedAt,
     required this.sponsored,
+    this.supermarket = false,
+    this.smGroupId = '',
+    this.qtyMilli,
+    this.unitPrice,
+    this.weighed = false,
   });
 
   static const sourceShopItems = 'tv_shop_items';
   static const sourceWholesale = 'wholesale_products';
+
+  /// AVA Супермаркет (эга 2026-12-18; сервер `kind: 'supermarket'`, `includeSupermarket: true` юборилганда).
+  static const sourceSupermarket = 'platform_products';
+  static const kindSupermarket = 'supermarket';
 
   final String id;
   final String source;
 
   /// «улгуржи» (wholesale_products) / «чакана» (tv_shop_items).
   final bool wholesale;
+
+  /// AVA Супермаркет таклифи: ҳамкор исми ва телефони ЙЎҚ (оферта 10-банди), ёзиш тугмаси йўқ, Супермаркетда очилади.
+  final bool supermarket;
+
+  /// Супермаркет гуруҳи (таклиф тафсилоти шу гуруҳ ичида очилади).
+  final String smGroupId;
+
+  /// Энг кам буюртма миқдори (миллибирлик: 500 = 0,5 кг). `qty` эмас — у бутун сонга айланиб 0,5 → 0 бўларди.
+  final int? qtyMilli;
+
+  /// Солиштириш нархи (1 кг/л/дона); йўқ — `null`.
+  final PriceOfferUnitPrice? unitPrice;
+
+  /// Тортиладиган маҳсулот (якуний нарх тортилгач).
+  final bool weighed;
   final String title;
   final String photoUrl;
   final String sellerName;
@@ -92,14 +132,22 @@ class PriceOffer {
 
   factory PriceOffer.fromMap(Map<String, dynamic> m) {
     final listed = (m['listedAt'] as num?)?.toInt();
+    final sm = m['kind'] == kindSupermarket;
+    final qm = m['qtyMilli'];
     return PriceOffer(
       id: (m['id'] ?? '') as String,
       source: (m['source'] ?? '') as String,
       wholesale: m['kind'] == 'wholesale',
+      supermarket: sm,
+      smGroupId: sm && m['smGroupId'] is String ? m['smGroupId'] as String : '',
+      qtyMilli: sm && qm is num && qm > 0 ? qm.toInt() : null,
+      unitPrice: sm ? PriceOfferUnitPrice.fromMap(m['unitPrice']) : null,
+      weighed: sm && m['weighed'] == true,
       title: (m['title'] ?? '') as String,
       photoUrl: (m['photoUrl'] ?? '') as String,
-      sellerName: (m['sellerName'] ?? '') as String,
-      ownerPhone: (m['ownerPhone'] ?? '') as String,
+      // Супермаркет: ҳамкор исми ва телефони ҳеч қачон кўрсатилмайди (сервер бермаса ҳам — шу ерда ҳам қулф).
+      sellerName: sm ? '' : (m['sellerName'] ?? '') as String,
+      ownerPhone: sm ? '' : (m['ownerPhone'] ?? '') as String,
       sellerDistrictId: (m['sellerDistrictId'] ?? '') as String,
       sellerRegionId: (m['sellerRegionId'] ?? '') as String,
       price: (m['price'] as num?)?.toInt() ?? 0,
@@ -121,12 +169,15 @@ class PriceOffer {
 }
 
 class PriceSearchResult {
-  const PriceSearchResult({required this.offers, required this.partial});
+  const PriceSearchResult({required this.offers, required this.partial, this.supermarketStatus = ''});
 
   final List<PriceOffer> offers;
 
   /// Ҳамма сўз мос келган таклиф йўқ — яқинлари кўрсатилди.
   final bool partial;
+
+  /// Супермаркет манбаи ҳолати (сервер: not_requested | ok | module_closed | tariff_not_configured); эски сервер — ''.
+  final String supermarketStatus;
 
   factory PriceSearchResult.fromMap(Map<String, dynamic> m) {
     final raw = m['offers'];
@@ -135,6 +186,7 @@ class PriceSearchResult {
           ? raw.whereType<Map>().map((o) => PriceOffer.fromMap(Map<String, dynamic>.from(o))).toList()
           : const [],
       partial: m['partial'] == true,
+      supermarketStatus: m['supermarketStatus'] is String ? m['supermarketStatus'] as String : '',
     );
   }
 }

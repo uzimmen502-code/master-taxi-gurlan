@@ -22,11 +22,18 @@
 | Яқин инсон туғилган кунига N кун | `holiday_birthday_index` `{ownerId, personId, md}` (исм йўқ), `ownerId == users doc id`, `md in [бугун..+birthdayDays]`, `limit(2)`; жавобда `personId` (илова исмни ўзининг `relatives` рўйхатидан олади) | functions/holiday.js:29 (BD_INDEX), :890–908 (onRelativeBirthdayIndex ёзади), :204 (birthdayMdTargets) | тенглик + `in` — бир майдонли индекслар бирлашмаси (INFERRED, композит керак эмас) | CONFIRMED (манба), INFERRED (индекс) |
 | Персона («AVA'дан нима кутасиз?») | Кодда ЙЎҚ (`persona` — lib/functions'да топилмади). Илова 2–3 имкониятни танлашда ишлатади | — | — | UNKNOWN (onboarding-149 вазифаси) |
 
-## 2 ва 5. Туман янгиликлари ва имкониятлар — `dailyDigestHourly` (functions/daily_digest.js `SOURCES`)
+## 2 ва 5. Туман янгиликлари ва имкониятлар — `dailyDigestRun` (functions/daily_digest.js `SOURCES`)
 
-Ҳар манба — БИТТА сўров `where(<created>, '>=', курсор соати).select(...)` (бир майдонли индекс; `firestore.indexes.json`
-fieldOverrides'да бу майдонлар ЎЧИРИЛМАГАН — 3087–3156 фақат members/album/sm_lists/assistant_*), кўринувчанлик ва туман —
-хотирада. Калит: `news.*` — 2-бўлим, `opportunities.*` — 5-бўлим; «мамлакат» — `district_digest_meta/national`.
+Жадвал (эга 2026-12-17, CONFIRMED): КУНИГА БИР МАРТА, 04:17 Тошкент (`17 4 * * *`, `Asia/Tashkent`) — «Хайрли тонг»
+янги сонлар билан очилади. `periodMinutes` сукути 1440 (созлама йўқ = кунлик), давр Тошкент ярим тунида алмашади
+(кечиккан ёки қўлда ишга туширилган тик шу кун — DONE). Ойна — 24 ТЎЛИҚ соат `[жорий соат − 24, жорий соат)`: 04:17
+иши кеча 04:00 дан бугун 04:00 гача санайди, 04:00–04:17 — эртанги ишда (узилиш ҳам, такрор ҳам йўқ). Аввалги
+`dailyDigestHourly` номи — ҳеч қачон deploy қилинмаган, `dailyDigestRun` га алмаштирилди.
+
+Ҳар манба — БИТТА сўров `where(<created>, '>=', курсор соати).where(<created>, '<', жорий соат).select(...)` (бир
+майдонли индекс; `firestore.indexes.json` fieldOverrides'да бу майдонлар ЎЧИРИЛМАГАН — 3087–3156 фақат
+members/album/sm_lists/assistant_*), кўринувчанлик ва туман — хотирада. Калит: `news.*` — 2-бўлим, `opportunities.*` —
+5-бўлим; «мамлакат» — `district_digest_meta/national`.
 
 | Спец қатори | Калит | Манба: коллекция · вақт майдони · туман · кўринувчанлик | file:line | Ҳолат |
 |---|---|---|---|---|
@@ -36,14 +43,22 @@ fieldOverrides'да бу майдонлар ЎЧИРИЛМАГАН — 3087–31
 | Янги маҳсулотлар | `news.products` | `tv_shop_items` · `createdAt` (мижоз serverTimestamp) · `districtId` (= бизнес тумани) · `status=='active'`, `kind!='service'` | илова tv_shop.dart:388, 398; business_product_form_screen.dart:780; tv_shop_repository.dart:382–388 | CONFIRMED |
 | Арзонлашган маҳсулотлар | `news.priceDrops` | `tv_shop_items` · `priceSince` (иккинчи сўров) · `districtId` · active + `priceHistory` охирги нархи > `priceTracked` | product_promo.js:21, 240–251, 318–326 | CONFIRMED (майдонлар); «24 соатда икки марта арзонлашса — 2 ҳодиса» — INFERRED |
 | Янги хизматлар ва савдо таклифлари | `news.services` | `ads` `type=='service'` + `tv_shop_items` `kind=='service'` | rules:932 (kind) | CONFIRMED; репетиторлар (`tutor_cards_v2` — createdAt йўқ, фақат updatedAt) — киритилмаган, PROPOSED |
-| 5: Сармоясиз даромад топиш | — | Маълумот манбаи ЙЎҚ (эга 12-15: «＋ → онлайн дўкон → танишлар маҳсулоти» — фойдаланиш йўли, ҳисоб эмас); `sm_partners` = СМ ҳамкорлари реестри (`registeredAt`, `districtId`) — бу йўналиш эканлиги UNKNOWN | supermarket.js:3652–3684 | UNKNOWN — илова статик қатор (PROPOSED) |
+| 5: Сармоясиз даромад топиш | — | Маълумот манбаи ЙЎҚ (эга 12-15: «＋ → онлайн дўкон → танишлар маҳсулоти» — фойдаланиш йўли, ҳисоб эмас); `sm_partners` = СМ ҳамкорлари реестри (`registeredAt`, `districtId`) | supermarket.js:3652–3684 | Сервер САНАМАЙДИ — эга қарори 2026-12-17 (пастда) |
 | 5: Янги транспорт ва логистика таклифлари | `opportunities.transport` (мамлакат) | `yuk_listings` · `createdAt` (МИЖОЗ вақти) · туман ЙЎҚ (`from`/`to` матн) · `status=='active'` | rules:4761–4779; илова yuk_listings_repository.dart:26–27, 61 | CONFIRMED; `yuk_local_drivers` (туман, GPS) — киритилмаган, PROPOSED |
-| 5: Шаҳарлараро қатновлар | — | `intercity_drivers` — `createdAt` ЙЎҚ (фақат updatedAt/tripStartedAt), `intercity_trips` — эски (staff), `schedules` — туман йўқ | schedules_repository.dart:329, 428–429; rules:3195 | UNKNOWN — «created since» сўрови мумкин эмас |
-| 5: Авиа ва темир йўл чипталари | — | Коллекция ЙЎҚ (фақат ташқи ҳавола / `air_tickets` карточкаси) | payment_provider_launcher.dart:78–81 | UNKNOWN |
-| 5: Янги бизнес ҳамкорлари | — | Business Match коллекцияси ЙЎҚ | — | UNKNOWN |
+| 5: Шаҳарлараро қатновлар | — | `intercity_drivers` — `createdAt` ЙЎҚ (фақат updatedAt/tripStartedAt), `intercity_trips` — эски (staff), `schedules` — туман йўқ | schedules_repository.dart:329, 428–429; rules:3195 | Сервер САНАМАЙДИ — эга қарори 2026-12-17 (пастда); «created since» сўрови мумкин эмас |
+| 5: Авиа ва темир йўл чипталари | — | Коллекция ЙЎҚ (фақат ташқи ҳавола / `air_tickets` карточкаси) | payment_provider_launcher.dart:78–81 | Сервер САНАМАЙДИ — эга қарори 2026-12-17 (пастда) |
+| 5: Янги бизнес ҳамкорлари | — | Business Match коллекцияси ЙЎҚ | — | Сервер САНАМАЙДИ, илова ЯШИРАДИ — эга қарори 2026-12-17 (пастда) |
 | 5: Янги таъминотчилар | `opportunities.suppliers` (мамлакат) | `wholesale_sellers` · `createdAt` · `approvalStatus=='approved'`, `sellingPaused!=true` | илова wholesale_seller.dart:111–113, 242 | CONFIRMED; кейин тасдиқланган сотувчи саналмаслиги мумкин (чекланиш) |
-| 5: Ишлаб чиқарувчи завод ва фабрикалар | `opportunities.factories` (мамлакат) | `businesses` `category=='manufacturing'` (шу сўров) | factories.js:89, 101 | CONFIRMED; `producerVerification` ҳисобга олинмайди — INFERRED |
+| 5: Ишлаб чиқарувчи завод ва фабрикалар | `opportunities.factories` (мамлакат) | `businesses` `category=='manufacturing'` (шу сўров) | factories.js:89, 101 | CONFIRMED; эга 2026-12-17: ҲАММА заводлар саналади (`producerVerification` шарти йўқ; фақат `status=='active'`) |
 | 5: Манфаатли улгуржи савдо таклифлари | `opportunities.wholesale` (мамлакат) | `wholesale_products` · `publishedAt` (тасдиқланган пайт) · `status=='active'`, `market!='china'` | wholesale_product.dart:376–378; wholesale_products_repository.dart:168–185; туман — wholesale_geo.js:5–8 | CONFIRMED |
+
+**Эга қарори 2026-12-17 (CONFIRMED) — сервер сонларидан ТАШҚАРИДА қоладиган йўналишлар:** шаҳарлараро қатновлар,
+авиа ва темир йўл чипталари, янги бизнес ҳамкорлари ва «сармоясиз даромад» — `district_digest` / `national`
+ҳужжатларида калити ЙЎҚ (`OPPORTUNITY_KEYS`дан олиб ташланди: `noCapital`, `intercity`, `tickets`, `partners`).
+Илова: учтаси «Кун имконияти» маслаҳати сифатида (статик), бизнес ҳамкорлар — яширилади. Сабаб: ишончли «24 соатда
+янги» манбаси йўқ (жадвалдаги изоҳлар). Таъсир: сервер ва индекс ўзгариши йўқ; илова бу калитларни кутмаслиги керак.
+(Эслатма: «учтаси» — топшириқ матнида «first three» деб ёзилган, бизнес ҳамкорлар яширилгани учун шаҳарлараро, чипталар
+ва сармоясиз даромад деб ўқилди — INFERRED, илова вазифасида эгадан тасдиқлансин.)
 
 Чекланиш (CONFIRMED дизайн): кўринувчанлик соат қайта саналган пайтда текширилади; курсордан кейин тасдиқланган
 (модерация) ёки яширилган ҳужжат сонда акс этмайди. Бу — янгиликлар сони, пул эмас. Аниқроқ керак бўлса — PROPOSED:
@@ -59,10 +74,10 @@ fieldOverrides'да бу майдонлар ЎЧИРИЛМАГАН — 3087–31
 
 ## Нарх (37-банд)
 
-- Жадвал (соатлик, 206 туман — туман сони нархга таъсир қилмайди): ҳар иш ≈ 3 (созлама, lease, release) + 7 сўров
-  (бўш бўлса ҳам 1 тадан) + ≤ 23 пақир ўқиш + курсор соатидан бери янги ҳужжатлар (≈ 1,5–2 соатлик ҳажм).
-  Кунига ≈ 24 × 33 ≈ 800 + 2 × N (N — кунлик янги ҳужжатлар). Ёзиш: ≈ 24 × 5 (lease/release/пақирлар) + ўзгарган туман
-  ҳужжатлари (≤ фаол туманлар × 24; энг ёмони 206 × 24 = 4 944).
+- Жадвал (кунига 1 марта, 206 туман — туман сони нархга таъсир қилмайди): ҳар иш ≈ 3 (созлама, lease, release) + 7
+  сўров (бўш бўлса ҳам 1 тадан) + охирги 24 соатнинг янги ҳужжатлари (N; кунлик режимда курсор ойнадан чиққан — пақир
+  ўқиш йўқ). Кунига ≈ 10 + N ўқиш. Ёзиш: lease/release 2 + соатлик пақирлар ≤ 24 + эскилари ўчирилиши ≤ 24 + ўзгарган
+  туман ҳужжатлари (≤ 206) — кунига ≤ ≈ 260.
 - Илова: дайжест очилганда 2 get (`district_digest/{id}`, `district_digest_meta/national`), 1 соат кэш.
 - `getMyDigest`: ≤ 15 ўқиш (users 1, ♥ 3 + маҳсулот 3, қидирув count 3, кўришлар 1, жўнатма 1 + 1, туғилган кун 2;
   эски 9 хонали ҳужжат — +1), 0 ёзиш.
@@ -86,14 +101,15 @@ fieldOverrides'да бу майдонлар ЎЧИРИЛМАГАН — 3087–31
   wholesale?, suppliers?, transport?}}`.
 - `daily_digest_state/main` — `{cursorHour, hours[], hashes{}, nationalHash, lastPeriodKey, lastPeriodMinutes, lastRunAt,
   lastStats, leaseUntil?, leaseRunId?}`; `daily_digest_state/main/hours/{h}` — `{hour, schema, districts{}, national}`.
-- `settings/daily_digest` — `{stage, internalPhones[], pilotDistrictIds[], periodMinutes (60..1440, сукут 60), birthdayDays
+- `settings/daily_digest` — `{stage, internalPhones[], pilotDistrictIds[], periodMinutes (60..1440, сукут 1440 — эга 2026-12-17), birthdayDays
   (1..14, сукут 7), version}`. Ҳужжат йўқ = OFF (ёзув ҳам, callable маълумоти ҳам йўқ).
 
-## Эгага очиқ саволлар
+## Эга жавоблари (2026-12-17, CONFIRMED)
 
-1. Давр: соатлик (PROPOSED) ёки кунига 1 марта (`periodMinutes` 1440 — deploy'сиз ўзгаради)?
-2. UNKNOWN йўналишлар (шаҳарлараро қатновлар, чипталар, бизнес ҳамкорлар, сармоясиз даромад): ҳозирча илова статик
-   қатор кўрсатадими ёки яширадими? Шаҳарлараро учун `intercity_drivers.createdAt` қўшиш — алоҳида қарор.
-3. «Жами N киши кўрди» — умумий ҳисоблагич йўқ; фақат «бугун» кўрсатилсинми?
-4. Завод — тасдиқланган ишлаб чиқарувчи (`producerVerification.status == approved`) шартими?
-5. Созлама таҳрири — ҳозир фақат консол/Admin SDK; админ панелида экран (audit билан) керакми?
+1. Давр — КУНИГА БИР МАРТА: `periodMinutes` сукути 1440, жадвал 04:17 Тошкент, функция номи `dailyDigestRun`
+   (2-бўлим боши). Сабаб: «Хайрли тонг» янги сонлар билан очилсин; нарх — кунига 1 иш.
+2. Шаҳарлараро қатновлар, чипталар, бизнес ҳамкорлар, сармоясиз даромад — сервер санамайди (2/5-бўлим жадвали остида).
+   Шаҳарлараро учун `intercity_drivers.createdAt` қўшиш — алоҳида қарор (ҳозир йўқ).
+3. Ўз эълонини кўрганлар — «бугун» ВА «жами» (пастда, «Кўришлар — жами»).
+4. Заводлар — ҲАММАСИ (тасдиқ шарти йўқ).
+5. Созламалар экрани (админ панели) — кейинроқ; ҳозир иш йўқ (созлама — консол/Admin SDK).

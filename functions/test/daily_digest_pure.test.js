@@ -188,8 +188,11 @@ check('DP10 манбалар шартномаси: калит ноёб, created 
     for (const d of probe) src.bump(d, (s, k) => seen.push([s, k]));
     for (const [s, k] of seen) {
       assert.ok(s === 'news' ? dd.NEWS_KEYS.includes(k) : s === 'opportunities' && dd.OPPORTUNITY_KEYS.includes(k), `${src.key}: ${s}.${k}`);
+      // Эга 2026-12-17: бу йўналишлар сервер сонларида ЙЎҚ.
+      assert.ok(!['noCapital', 'intercity', 'tickets', 'partners'].includes(k), `${src.key}: ${s}.${k}`);
     }
   }
+  assert.deepStrictEqual([...dd.OPPORTUNITY_KEYS].sort(), ['factories', 'jobs', 'suppliers', 'transport', 'wholesale']);
 });
 
 check('DP11 ҳақиқий манбалар: ads турлари, дўкон маҳсулот/хизмат, нарх пасайиши; кўринмайдиган — саналмайди', () => {
@@ -212,6 +215,11 @@ check('DP11 ҳақиқий манбалар: ads турлари, дўкон ма
   assert.deepStrictEqual(keysOf(src.shopPriceDrops, { status: 'pending', priceTracked: 1, priceHistory: [{ price: 2 }] }), []);
   assert.deepStrictEqual(keysOf(src.businesses, { status: 'active', category: 'manufacturing' }), ['news.businesses', 'opportunities.factories']);
   assert.deepStrictEqual(keysOf(src.businesses, { status: 'blocked', category: 'manufacturing' }), []);
+  // Эга 2026-12-17: ҳамма заводлар — «тасдиқланган ишлаб чиқарувчи» шарти йўқ (pending/rejected/йўқ — ҳам саналади).
+  for (const pv of [undefined, { status: 'pending' }, { status: 'rejected' }, { status: 'approved' }]) {
+    assert.deepStrictEqual(keysOf(src.businesses, { status: 'active', category: 'manufacturing', producerVerification: pv }),
+      ['news.businesses', 'opportunities.factories'], JSON.stringify(pv));
+  }
   assert.deepStrictEqual(keysOf(src.wholesaleProducts, { status: 'active', market: 'china' }), []);
   assert.deepStrictEqual(keysOf(src.wholesaleProducts, { status: 'active' }), ['opportunities.wholesale']);
   assert.deepStrictEqual(keysOf(src.wholesaleSellers, { approvalStatus: 'approved', sellingPaused: true }), []);

@@ -91,10 +91,13 @@ const LIMITS = Object.freeze({
   // getMyDigest — ўқиш бюджети (37-банд): users 1 + ♥ 3 + маҳсулот 3 + қидирув 3 + кўришлар 1 + жўнатма 1+1 + туғилган кун 2 = 15
   terms: 3, termMaxLen: 40, favorites: 3, parcels: 1, birthdays: 2,
 });
-/** 2-бўлим ва 5-бўлим калитлари (илова матнни шулардан танлайди; калитсиз қатор = яширилади). */
+/**
+ * 2-бўлим ва 5-бўлим калитлари (илова матнни шулардан танлайди; калитсиз қатор = яширилади).
+ * Эга 2026-12-17 (CONFIRMED): шаҳарлараро қатновлар, авиа/т.й. чипталари, бизнес ҳамкорлар ва «сармоясиз даромад» —
+ * сервер САНАМАЙДИ (калит йўқ; илова — «Кун имконияти» маслаҳати ёки яширади, docs/digest_sources_2026-12-17.md).
+ */
 const NEWS_KEYS = Object.freeze(['ads', 'jobs', 'businesses', 'products', 'priceDrops', 'services']);
-const OPPORTUNITY_KEYS = Object.freeze(['jobs', 'noCapital', 'transport', 'intercity', 'tickets', 'partners', 'suppliers',
-  'factories', 'wholesale']);
+const OPPORTUNITY_KEYS = Object.freeze(['jobs', 'transport', 'suppliers', 'factories', 'wholesale']);
 
 const isObj = sm.isPlainObject;
 const intIn = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
@@ -187,7 +190,8 @@ const SOURCES = Object.freeze([
   {
     // businesses: upsertMyBusiness (business_directory.js:584) / админ (:820) — createdAt serverTimestamp, туман
     // `districtId` (geo_districts текширилади, :153–155), status active|blocked. Завод — category 'manufacturing'
-    // (factories.js:89, 101) → 5-бўлим, бутун мамлакат (B2B). producerVerification ҳисобга олинмайди — INFERRED.
+    // (factories.js:89, 101) → 5-бўлим, бутун мамлакат (B2B). Эга 2026-12-17 (CONFIRMED): ҲАММА заводлар саналади —
+    // «Тасдиқланган ишлаб чиқарувчи» (`producerVerification`) шарти ЙЎҚ; фақат кўринадиган (`status == 'active'`).
     key: 'businesses', collection: 'businesses', created: { field: 'createdAt', kind: 'ts' },
     fields: ['createdAt', 'status', 'category', 'districtId'],
     districtOf: districtIdOf,

@@ -325,17 +325,9 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
   }
 
   /// «Нарх қидириш» (Plus). Plus йўқ — аввал Plus варақаси (изоҳ билан); олинса — экран очилади.
+  // «Қаердан олсам арзон?» — Plus'сиз ва кунлик чекловсиз (эга 2026-12-18): Plus варағи олдиндан очилмайди.
   Future<void> _openPriceSearch() async {
-    var s = _status;
-    if (s == null) {
-      await _refreshStatus();
-      s = _status;
-    }
-    if (!mounted || s == null) return;
-    if (!s.pro) {
-      await _openProSheet(priceSearchRequired: true);
-      if (!mounted || _status?.pro != true) return;
-    }
+    if (!mounted) return;
     await Navigator.push(
       context,
       MaterialPageRoute(

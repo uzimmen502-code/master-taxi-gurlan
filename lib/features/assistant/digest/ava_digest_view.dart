@@ -54,6 +54,10 @@ class AvaDigestView {
 /// Ихчам кўринишда ҳар бўлимдан энг кўпи билан.
 const kAvaDigestCompactRows = 3;
 
+/// Нарх матн ичида қатор охирида бўлинмасин (2026-12-17 веб текшируви: «14 / 000 сўм», «12 / 000 сўм/кг»):
+/// бўшлиқлар узилмас бўшлиққа (U+00A0) алмашади. Фақат сатр ичидаги нархлар учун (ўнг устундаги нарх бўлинмайди).
+String avaDigestNoBreak(String s) => s.replaceAll(' ', ' ');
+
 typedef AvaDigestActionRun = void Function(AvaDigestAction action);
 
 /// Сарлавҳа: «Хайрли тонг, <исм>» · туман · сана.
@@ -170,8 +174,8 @@ class AvaDigestSections extends StatelessWidget {
   String _rowText(BuildContext context, AvaDigestRow r) {
     final params = Map<String, String>.from(r.params);
     if (r.kind == AvaDigestRowKind.favoriteDrop) {
-      params['old'] = formatPrice(int.tryParse(params['old'] ?? '') ?? 0);
-      params['new'] = formatPrice(int.tryParse(params['new'] ?? '') ?? 0);
+      params['old'] = avaDigestNoBreak(formatPrice(int.tryParse(params['old'] ?? '') ?? 0));
+      params['new'] = avaDigestNoBreak(formatPrice(int.tryParse(params['new'] ?? '') ?? 0));
     }
     if (r.kind == AvaDigestRowKind.parcelSent || r.kind == AvaDigestRowKind.parcelIncoming) {
       params['status'] = avaDigestParcelStatus(context, params['status'] ?? '');
@@ -314,9 +318,9 @@ class _OtherRegionsState extends State<_OtherRegions> {
             _Line(
               key: ValueKey('digest_other_${x.row.groupId}'),
               text: '${widget.names[x.row.groupId] ?? ''} — ${context.trMsg('digest_other_sub', params: {
-                    'own': smPricePerUnit(context, x.row.ownPrice, x.row.unit),
+                    'own': avaDigestNoBreak(smPricePerUnit(context, x.row.ownPrice, x.row.unit)),
                     'region': x.regionName,
-                    'price': smPricePerUnit(context, x.row.other.price, x.row.unit),
+                    'price': avaDigestNoBreak(smPricePerUnit(context, x.row.other.price, x.row.unit)),
                   })}',
               onTap: () => widget.onAction(AvaDigestAction.nav('supermarket.group', {'groupId': x.row.groupId})),
             ),

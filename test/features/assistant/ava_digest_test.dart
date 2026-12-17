@@ -431,6 +431,50 @@ void main() {
       ]);
     });
 
+    testWidgets('сатр ичидаги нархлар қатор охирида бўлинмайди (узилмас бўшлиқ; 2026-12-17 веб текшируви)', (t) async {
+      expect(avaDigestNoBreak('14 000 so\'m/kg'), '14 000 so\'m/kg');
+      final personal = AvaDigestPersonal.fromMap({
+        'ok': true,
+        'enabled': true,
+        'waiting': {
+          'favoriteDrops': [
+            {'collection': 'tv_shop_items', 'itemId': 'x1', 'oldPrice': 14000, 'newPrice': 12500},
+          ],
+        },
+      });
+      final v = AvaDigestView(
+        now: DateTime(2026, 12, 17, 9),
+        day: 2,
+        waiting: avaDigestWaitingRows(personal, favoriteTitle: (_, __) => 'Shakar'),
+        prices: view().prices,
+        groupNames: const {'rice': 'Guruch', 'sugar': 'Shakar'},
+        loadOther: () async => const [
+          (
+            row: AvaDigestOtherRegion(
+              groupId: 'rice',
+              unit: 'kg',
+              ownPrice: 13500,
+              other: SmPriceRow(groupId: 'rice', unit: 'kg', price: 12000, count: 5, regionId: 'samarqand'),
+            ),
+            regionName: 'Samarqand',
+          ),
+        ],
+      );
+      await t.pumpWidget(l10nApp(
+        home: Scaffold(body: SingleChildScrollView(child: AvaDigestSections(view: v, onAction: (_) {}, full: true))),
+      ));
+      await t.pumpAndSettle();
+      final texts = [for (final w in t.widgetList<Text>(find.byType(Text))) w.data ?? ''];
+      final fav = texts.firstWhere((s) => s.contains('Shakar') && s.contains('→'));
+      expect(fav, contains('14 000'));
+      expect(fav, contains('12 500'));
+      expect(fav, isNot(contains('14 000')));
+      final other = texts.firstWhere((s) => s.startsWith('Guruch — '));
+      expect(other, contains('13 500'));
+      expect(other, contains('12 000'));
+      expect(other, isNot(contains('12 000')));
+    });
+
     testWidgets('ҳеч нарса йўқ — «янгилик йўқ» матни', (t) async {
       await t.pumpWidget(l10nApp(
         home: Scaffold(

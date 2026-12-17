@@ -12,11 +12,17 @@ import 'ava_tour_model.dart';
 
 /// Тур кўриниши (эга дизайни 2026-12-15, прототип `ava_ai_7kun.html`):
 /// * саломлашишда робот экран марказига (тепа чегарадан пастда) сузиб келади, экран хиралашади;
-/// * қадамда робот ҲАҚИҚИЙ элемент ёнидаги карточкага учиб боради (карточка ичида, сарлавҳа ёнида — 2026-12-17
-///   веб текшируви: элементни, унинг сарлавҳасини ва ҳаволаларни ёпмасин), қолган экран хиралашади, элемент #FFA500
-///   нур билан ёритилади, керак бўлса экран ўзи сурилади ([AvaTourConfig.scrollTo]); кўпик карточкаси элементни
-///   ЁПМАЙДИ (пастида ёки тепасида, пастки менюга тушмайди), «i / N  [Ўтказиб юбориш] [амал] [Кейинги]  ×»;
-///   фойдаланувчи босмагунча кутади;
+/// * қадамда (v3, эга 2026-12-17: «Робот кўрсатилган жойга сузиб борсин ва тушунтириш ойнаси роботнинг остидан
+///   очилсин … робот ойнага тўлиқ жойлашиб турса»): карточка робот остига йиғилади → робот ҲАҚИҚИЙ элемент
+///   ёнидаги лангарга сузиб боради ([avaTourLayout] `robot` — карточка очиладиган томонда, элементни ёпмайди) →
+///   карточка робот остидан кўринадиган анимация билан очилади ([avaTourCardReveal]) ва робот унинг тепа қаторида
+///   тўлиқ ичида туради. Қолган экран хиралашади, элемент #FFA500 нур билан ёритилади, керак бўлса экран ўзи
+///   сурилади ([AvaTourConfig.scrollTo]); карточка элементни ЁПМАЙДИ (пастида ёки тепасида, пастки менюга
+///   тушмайди), «i / N  [Ўтказиб юбориш] [амал] [Кейинги]  ×»; фойдаланувчи босмагунча кутади;
+/// * ⑦ қадамда (робот — ёритиладиган элементнинг ўзи; эга 2026-12-17: «роботнинг ўзи турсин, орқасидаги фон ва
+///   ёзув керакмас») экран тўлиқ хира (тешик кесилмайди), робот хира қатлам устида ўз жойида фақат зарғалдоқ нур
+///   ҳалқаси билан; карточка роботсиз;
+/// * «ҳаракатни камайтириш» ёқиқ — сузиш ва очилиш йўқ, ҳаммаси дарҳол;
 /// * робот чегаралари пуфакча билан бир хил ([avaBubbleBand]: тепа 120 px ва пастки 150 px га кирмайди);
 /// * робот ўчиқ (`ai_bubble` ёпиқ / ўчирилган) — роботсиз, фақат карточка ([AvaTourConfig.robot]).
 /// Тур шаффоф route'да — остидаги бош экран кўриниб туради, пуфакча эса яширинади (`isOverlayRoute`).
@@ -31,9 +37,18 @@ const kAvaTourDim = Color(0x940C0E12);
 /// Ёритиш нури — бренд #FFA500.
 const kAvaTourGlow = AvaLight.brand;
 
-/// Робот ва карточка ҳаракати (прототип: .6 с, cubic-bezier(.3,.8,.3,1)).
+/// Робот сузиши (прототип: .6 с, cubic-bezier(.3,.8,.3,1); эга 2026-12-17: ~500–600 мс).
 const kAvaTourMove = Duration(milliseconds: 600);
 const kAvaTourCurve = Cubic(0.3, 0.8, 0.3, 1);
+
+/// Карточка робот остидан очилиши ва йиғилиши (эга 2026-12-17: «кўз илғайдиган анимацион очилиш» — ~400–500 мс,
+/// ease-out; йиғилиши бироз тезроқ).
+const kAvaTourCardOpen = Duration(milliseconds: 460);
+const kAvaTourCardClose = Duration(milliseconds: 320);
+
+/// Очилиш бошидаги ўлчам (карточка робот ортидан чиқади) ва шаффофлик ортиши тугайдиган улуш.
+const kAvaTourCardScaleFrom = 0.12;
+const kAvaTourCardFadeUntil = 0.4;
 
 /// Карточка учун камида шунча жой қолсин (элемент жуда баланд бўлса — ёритиш шунгача қисқаради).
 const kAvaTourCardMinSpace = 300.0;
@@ -53,6 +68,22 @@ double avaTourCardBottomLimit(Size size, EdgeInsets padding) => size.height - pa
 /// Карточкадаги робот жойи (карточканинг тепа чети [cardTop] бўйича).
 Rect avaTourRobotInCard(double cardTop) => Rect.fromLTWH(
     kAvaTourCardSide + kAvaTourRobotInset.dx, cardTop + kAvaTourRobotInset.dy, kAvaBubbleSize, kAvaBubbleSize);
+
+/// Карточканинг очиқлиги [t] (0 — робот остига йиғилган, 1 — тўлиқ очиқ) бўйича кўриниши: ўлчами
+/// [kAvaTourCardScaleFrom] → 1 (ease-out) ва шаффофлиги (биринчи [kAvaTourCardFadeUntil] улушда 0 → 1).
+/// Йиғилиш — шу йўлнинг тескариси.
+({double scale, double opacity}) avaTourCardReveal(double t) {
+  final x = t.clamp(0.0, 1.0);
+  return (
+    scale: kAvaTourCardScaleFrom + (1 - kAvaTourCardScaleFrom) * Curves.easeOutCubic.transform(x),
+    opacity: Curves.easeOut.transform((x / kAvaTourCardFadeUntil).clamp(0.0, 1.0)),
+  );
+}
+
+/// Карточка катталашадиган нуқта — карточканинг тепа-чап бурчагига [cardTopLeft] нисбатан: робот [robot] маркази
+/// (карточка роботнинг остидан очилади); роботсиз — карточканинг тепа ўртаси.
+Offset avaTourCardOrigin({required Rect? robot, required Offset cardTopLeft, required double cardWidth}) =>
+    robot == null ? Offset(cardWidth / 2, 0) : robot.center - cardTopLeft;
 
 @immutable
 class AvaTourConfig {
@@ -159,10 +190,12 @@ Rect avaTourClipHole(Rect hole, Size size, EdgeInsets padding, {required bool ro
 
 /// Жойлашув: [hole] `null` — саломлашиш/савол/якун (робот марказда, карточка остида); [robotAt] — ⑦ қадам (робот
 /// ўз жойида, ёритиш унинг атрофида). Карточка ёритилган жойни ЁПМАЙДИ: пастида жой етса (ёки кўпроқ бўлса) —
-/// пастида, акс ҳолда тепасида; пастки чегараси — [avaTourCardBottomLimit] (пастки менюни ёпмайди). Қадамда робот
-/// карточка ичида ([avaTourRobotInCard]) — элементни, унинг сарлавҳасини ва ҳаволаларни ёпмайди; [avaBubbleBand]
-/// оралиғидан чиқмайди. Карточка тепада бўлса (пастки чети маълум) робот жойи карточканинг ўлчанган баландлиги
-/// [cardHeight] бўйича; у ҳали ўлчанмаган бўлса — `robot: null` (робот аввалги жойида кутади).
+/// пастида, акс ҳолда тепасида; пастки чегараси — [avaTourCardBottomLimit] (пастки менюни ёпмайди).
+/// `robot` — роботнинг ЛАНГАРИ (v3): робот аввал шу жойга сузиб боради, кейин карточка унинг остидан очилади ва
+/// робот карточканинг тепа қаторида ([avaTourRobotInCard]) тўлиқ ичида қолади. Лангар карточка очиладиган томонда
+/// (одатда элементнинг шундоқ остида; остида жой бўлмаса — тепасида), элементни, унинг сарлавҳасини ва ҳаволаларни
+/// ёпмайди; [avaBubbleBand] оралиғидан чиқмайди. Карточка тепада бўлса (пастки чети маълум) лангар карточканинг
+/// ўлчанган баландлиги [cardHeight] бўйича; у ҳали ўлчанмаган бўлса — `robot: null` (робот аввалги жойида кутади).
 AvaTourLayout avaTourLayout({
   required Size size,
   required EdgeInsets padding,
@@ -229,6 +262,9 @@ class AvaTourView extends StatefulWidget {
   final AvaTourConfig config;
 
   static const cardKey = ValueKey('ava_tour_card');
+
+  /// Карточканинг очилиш қатлами (шаффофлик; ичида ўлчам) — [avaTourCardReveal].
+  static const cardRevealKey = ValueKey('ava_tour_card_reveal');
   static const robotKey = ValueKey('ava_tour_robot');
   static const robotSlotKey = ValueKey('ava_tour_robot_slot');
   static const scrimKey = ValueKey('ava_tour_scrim');

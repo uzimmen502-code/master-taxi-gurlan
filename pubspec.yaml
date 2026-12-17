@@ -148,19 +148,8 @@ flutter:
     - assets/images/banners/
     - assets/images/markets/
     - assets/images/home/
-    - assets/bread_yupqa.png
-    - assets/bread_churak.png
-    - assets/bread_qovoq.png
-    - assets/bread_yongok.png
-    - assets/beard_zogora.png
-    - assets/beard_qora.png
-    - assets/beard_kunjut.png
-    - assets/beard_gosht.png
-    - assets/beard_toy.png
-    - assets/somsa.png
-    - assets/pizza.png
-    - assets/xachipuri.png
-    - assets/mockups/home_design.png
+    # APK ҳажми (эга 2026-12-18): эски нон/таом PNG'лари (bread_*, beard_*, somsa, pizza, xachipuri) ва
+    # assets/mockups/home_design.png макети ҳеч қаерда ишлатилмас эди — ўчирилди (git тарихида қолади).
     - assets/sounds/marshrut_online.wav
     - assets/sounds/marshrut_offline.wav
 

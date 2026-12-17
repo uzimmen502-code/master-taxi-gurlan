@@ -3,7 +3,8 @@
 # ni qayta ishga tushirmang — u qo'lda sozlamalarni bosib ketadi (2026-10-08 tekshirildi).
 flutter_native_splash:
   color: "#FFA500"
-  image: assets/images/splash_logo.png
+  # Манба расм бундлга кирмайдиган assets/icon/ да (иловада ишлатилмайди; APK ҳажми, 2026-12-18).
+  image: assets/icon/splash_logo.png
   android_gravity: center
   fullscreen: true
   android: true

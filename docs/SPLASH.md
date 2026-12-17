@@ -2,7 +2,7 @@
 
 ## Qisqa
 
-- **Logo:** `assets/images/splash_logo.png`
+- **Logo:** `assets/icon/splash_logo.png` (faqat generator manbasi, ilova bundliga kirmaydi — 2026-12-18)
 - **Animatsiya:** `lib/core/widgets/app_launch_splash.dart` — markazdan scale-up + fade, keyin UI fade-in
 - **Konfig:** `flutter_native_splash.yaml`
 - **Native fon:** qora (`@color/splash_black` = `#000000`)
@@ -14,7 +14,7 @@
 3. **Flutter:** spiral kirish (1.5 s) → 3 s pulsatsiya (3 nafas) → ekrandan chiqish (0.9 s) → UI fade-in
 4. **Tagline:** har pulsatsiyadan keyin logo tagida soʻz (`settings/splash`, admin: **Splash soʻzlari**)
 
-Poster (`splash_full.png`) va `SplashScreenDrawable` ishlatilmaydi.
+Poster (`splash_full.png`) va `SplashScreenDrawable` ishlatilmaydi (`splash_full.png` 2026-12-18 o'chirildi).
 
 ## Qayta generate
 

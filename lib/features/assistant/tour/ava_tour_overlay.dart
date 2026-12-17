@@ -16,13 +16,13 @@ import 'ava_tour_model.dart';
 /// * қадамда (v3, эга 2026-12-17: «Робот кўрсатилган жойга сузиб борсин ва тушунтириш ойнаси роботнинг остидан
 ///   очилсин … робот ойнага тўлиқ жойлашиб турса»): карточка робот остига йиғилади → робот ҲАҚИҚИЙ элемент
 ///   ёнидаги лангарга сузиб боради ([avaTourLayout] `robot` — карточка очиладиган томонда, элементни ёпмайди) →
-///   карточка робот остидан кўринадиган анимация билан очилади ([avaTourCardReveal]) ва робот унинг тепа қаторида
-///   тўлиқ ичида туради. Қолган экран хиралашади, элемент #FFA500 нур билан ёритилади, керак бўлса экран ўзи
+///   карточка «гилам» каби очилади (v4, эга 2026-12-18: тепа чети бўйлаб нур, кейин пастга ёйилиш —
+///   [avaTourCardUnroll]) ва робот унинг тепа қаторида тўлиқ ичида туради (робот карточка устида чизилади). Қолган
+///   экран хиралашади, элемент #FFA500 нур билан ёритилади, керак бўлса экран ўзи
 ///   сурилади ([AvaTourConfig.scrollTo]); карточка элементни ЁПМАЙДИ (пастида ёки тепасида, пастки менюга
 ///   тушмайди), «i / N  [Ўтказиб юбориш] [амал] [Кейинги]  ×»; фойдаланувчи босмагунча кутади;
-/// * ⑦ қадамда (робот — ёритиладиган элементнинг ўзи; эга 2026-12-17: «роботнинг ўзи турсин, орқасидаги фон ва
-///   ёзув керакмас») экран тўлиқ хира (тешик кесилмайди), робот хира қатлам устида ўз жойида фақат зарғалдоқ нур
-///   ҳалқаси билан; карточка роботсиз;
+/// * ⑦ қадамда (робот — ёритиладиган элементнинг ўзи; эга 2026-12-18) хиралаштириш УМУМАН ЙЎҚ — қатлам тўлиқ
+///   шаффоф, ҳалқа ва доира йўқ, саҳифа одатдагидек; робот ўз жойида, карточка роботсиз;
 /// * «ҳаракатни камайтириш» ёқиқ — сузиш ва очилиш йўқ, ҳаммаси дарҳол;
 /// * робот чегаралари пуфакча билан бир хил ([avaBubbleBand]: тепа 120 px ва пастки 150 px га кирмайди);
 /// * робот ўчиқ (`ai_bubble` ёпиқ / ўчирилган) — роботсиз, фақат карточка ([AvaTourConfig.robot]).
@@ -42,14 +42,20 @@ const kAvaTourGlow = AvaLight.brand;
 const kAvaTourMove = Duration(milliseconds: 600);
 const kAvaTourCurve = Cubic(0.3, 0.8, 0.3, 1);
 
-/// Карточка робот остидан очилиши ва йиғилиши (эга 2026-12-17: «кўз илғайдиган анимацион очилиш» — ~400–500 мс,
-/// ease-out; йиғилиши бироз тезроқ).
-const kAvaTourCardOpen = Duration(milliseconds: 460);
-const kAvaTourCardClose = Duration(milliseconds: 320);
+/// Карточка очилиши — «гилам» (v4, эга 2026-12-18 тасдиқлаган «2-вариант» макети): робот лангарга етгач аввал карточканинг
+/// ТЕПА чети бўйлаб (робот боши баландлигида) чапдан ўнгга ингичка нур ўтади ([kAvaTourBeam], ease-out), кейин карточка
+/// шу чизиқдан пастга гиламдек ёйилади ([kAvaTourUnroll], ease-out; мазмун тепадан пастга очилади, нур сўнади).
+/// Йиғилиш — тескариси (карточка чизиққа ўралади, нур ўнгдан чапга роботга қисқаради), бироз тезроқ.
+const kAvaTourBeam = Duration(milliseconds: 300);
+const kAvaTourUnroll = Duration(milliseconds: 500);
+const kAvaTourCardOpen = Duration(milliseconds: 800);
+const kAvaTourCardClose = Duration(milliseconds: 520);
 
-/// Очилиш бошидаги ўлчам (карточка робот ортидан чиқади) ва шаффофлик ортиши тугайдиган улуш.
-const kAvaTourCardScaleFrom = 0.12;
-const kAvaTourCardFadeUntil = 0.4;
+/// Нур қалинлиги (2–3 px, оқ, атрофида #FFA500 юмшоқ нур).
+const kAvaTourBeamHeight = 2.5;
+
+/// Очилиш вақтининг нурга тегишли улуши (қолгани — ёйилиш).
+final double kAvaTourBeamShare = kAvaTourBeam.inMicroseconds / kAvaTourCardOpen.inMicroseconds;
 
 /// Карточка учун камида шунча жой қолсин (элемент жуда баланд бўлса — ёритиш шунгача қисқаради).
 const kAvaTourCardMinSpace = 300.0;
@@ -70,21 +76,19 @@ double avaTourCardBottomLimit(Size size, EdgeInsets padding) => size.height - pa
 Rect avaTourRobotInCard(double cardTop) => Rect.fromLTWH(
     kAvaTourCardSide + kAvaTourRobotInset.dx, cardTop + kAvaTourRobotInset.dy, kAvaBubbleSize, kAvaBubbleSize);
 
-/// Карточканинг очиқлиги [t] (0 — робот остига йиғилган, 1 — тўлиқ очиқ) бўйича кўриниши: ўлчами
-/// [kAvaTourCardScaleFrom] → 1 (ease-out) ва шаффофлиги (биринчи [kAvaTourCardFadeUntil] улушда 0 → 1).
+/// Карточканинг очиқлиги [t] (0 — йиғиқ, 1 — тўлиқ очиқ) бўйича «гилам» ҳолати (соф ҳисоб — тест учун):
+/// * `beam` — нур узунлиги, карточка кенглигига улуш (чап четдан ўнгга);
+/// * `beamOpacity` — нур кўриниши: карточка ёйилгани сари сўнади (`1 − unroll`);
+/// * `unroll` — карточканинг очилган баландлиги улуши (тепадан пастга).
+/// Биринчи [kAvaTourBeamShare] улушда фақат нур ўтади, қолганида карточка ёйилади (иккаласи ease-out).
 /// Йиғилиш — шу йўлнинг тескариси.
-({double scale, double opacity}) avaTourCardReveal(double t) {
+({double beam, double beamOpacity, double unroll}) avaTourCardUnroll(double t) {
   final x = t.clamp(0.0, 1.0);
-  return (
-    scale: kAvaTourCardScaleFrom + (1 - kAvaTourCardScaleFrom) * Curves.easeOutCubic.transform(x),
-    opacity: Curves.easeOut.transform((x / kAvaTourCardFadeUntil).clamp(0.0, 1.0)),
-  );
+  final s = kAvaTourBeamShare;
+  final beam = Curves.easeOutCubic.transform((x / s).clamp(0.0, 1.0));
+  final unroll = Curves.easeOutCubic.transform(((x - s) / (1 - s)).clamp(0.0, 1.0));
+  return (beam: beam, beamOpacity: 1 - unroll, unroll: unroll);
 }
-
-/// Карточка катталашадиган нуқта — карточканинг тепа-чап бурчагига [cardTopLeft] нисбатан: робот [robot] маркази
-/// (карточка роботнинг остидан очилади); роботсиз — карточканинг тепа ўртаси.
-Offset avaTourCardOrigin({required Rect? robot, required Offset cardTopLeft, required double cardWidth}) =>
-    robot == null ? Offset(cardWidth / 2, 0) : robot.center - cardTopLeft;
 
 @immutable
 class AvaTourConfig {
@@ -264,8 +268,11 @@ class AvaTourView extends StatefulWidget {
 
   static const cardKey = ValueKey('ava_tour_card');
 
-  /// Карточканинг очилиш қатлами (шаффофлик; ичида ўлчам) — [avaTourCardReveal].
+  /// Карточканинг ёйилиш қатлами ([AvaTourUnroll], улуш — [avaTourCardUnroll] `unroll`).
   static const cardRevealKey = ValueKey('ava_tour_card_reveal');
+
+  /// Карточка тепа четидаги нур ([AvaTourBeam]).
+  static const beamKey = ValueKey('ava_tour_beam');
   static const robotKey = ValueKey('ava_tour_robot');
   static const robotSlotKey = ValueKey('ava_tour_robot_slot');
   static const scrimKey = ValueKey('ava_tour_scrim');
@@ -302,11 +309,12 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
   String? _adPrice;
   bool _ended = false;
 
-  /// Охирги чизилган ёритиш ва унинг тури — кейинги қадам элементи ўлчангунча шу ерда кутади.
+  /// Охирги чизилган ёритиш ва хиралик — кейинги қадам элементи ўлчангунча шу ерда кутади. [_clear] — ⑦ қадам
+  /// (эга 2026-12-18): хира қатлам тўлиқ шаффоф, ҳалқа йўқ.
   Rect? _lastHole;
-  bool _cutOut = true;
+  bool _clear = false;
 
-  /// Карточканинг очиқлиги: 0 — робот остига йиғилган (кўринмайди), 1 — тўлиқ очиқ ([avaTourCardReveal]).
+  /// Карточканинг очиқлиги: 0 — йиғиқ (кўринмайди), 1 — тўлиқ очиқ ([avaTourCardUnroll]: нур → ёйилиш).
   /// Очилиши [kAvaTourCardOpen], йиғилиши [kAvaTourCardClose]; «ҳаракатни камайтириш»да — дарҳол.
   late final AnimationController _reveal =
       AnimationController(vsync: this, duration: kAvaTourCardOpen, reverseDuration: kAvaTourCardClose);
@@ -579,19 +587,12 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
     final pending = step != null && _target == null;
     if (!pending) {
       _lastHole = g.hole;
-      // ⑦ (робот — элементнинг ўзи): тешик кесилмайди, фақат нур ҳалқаси; якунда ҳалқа шу кўринишда йиғилади.
-      if (g.hole != null) _cutOut = !g.robotStep;
+      // ⑦ (робот — элементнинг ўзи, эга 2026-12-18): хиралаштириш йўқ — қатлам шаффоф, ҳалқа йўқ.
+      _clear = g.robotStep;
     }
     final hole = _lastHole;
     final centre = Rect.fromCenter(center: size.center(Offset.zero), width: 0, height: 0);
     final rest = _to == null && _cfg.robot ? _cfg.robotRect?.call(size, mq.padding) : null;
-    // Карточка очиладиган нуқта — робот лангари маркази (робот ўчиқ — карточканинг тепа ўртаси).
-    final cardTop = layout.cardTop ?? (layout.cardBottom == null ? 0.0 : layout.cardBottom! - (_cardHeight ?? 0));
-    final origin = avaTourCardOrigin(
-      robot: _cfg.robot ? (layout.robot ?? _to) : null,
-      cardTopLeft: Offset(kAvaTourCardSide, cardTop),
-      cardWidth: size.width - 2 * kAvaTourCardSide,
-    );
 
     return PopScope(
       canPop: false,
@@ -608,13 +609,19 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
               key: AvaTourView.scrimKey,
               behavior: HitTestBehavior.opaque,
               onTap: () {},
-              child: TweenAnimationBuilder<Rect?>(
-                tween: RectTween(end: hole ?? centre),
+              child: TweenAnimationBuilder<double>(
+                // ⑦ — хира қатлам силлиқ йўқолади (ва кейинги ҳолатда қайтади).
+                tween: Tween(end: _clear ? 0.0 : 1.0),
                 duration: reduce ? Duration.zero : const Duration(milliseconds: 450),
                 curve: Curves.easeInOutCubic,
-                builder: (context, rect, _) => CustomPaint(
-                  painter: AvaTourScrimPainter(hole: rect, cutOut: _cutOut),
-                  size: Size.infinite,
+                builder: (context, dim, _) => TweenAnimationBuilder<Rect?>(
+                  tween: RectTween(end: hole ?? centre),
+                  duration: reduce ? Duration.zero : const Duration(milliseconds: 450),
+                  curve: Curves.easeInOutCubic,
+                  builder: (context, rect, _) => CustomPaint(
+                    painter: AvaTourScrimPainter(hole: rect, dim: dim),
+                    size: Size.infinite,
+                  ),
                 ),
               ),
             ),
@@ -629,17 +636,23 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
                 ignoring: _moving,
                 child: AnimatedBuilder(
                   animation: _reveal,
+                  // Гилам: карточка тепа четидан пастга ёйилади ([AvaTourUnroll]); тепа чети бўйлаб нур ([AvaTourBeam]).
+                  // Карточка ҳамиша тўлиқ ўлчамда жойлашади (кесиш — фақат чизишда): тепада турган карточка жойи ва
+                  // робот лангари ўзгармайди.
                   builder: (context, child) {
-                    final v = avaTourCardReveal(_reveal.value);
-                    return Opacity(
-                      key: AvaTourView.cardRevealKey,
-                      opacity: v.opacity,
-                      child: Transform.scale(
-                        scale: v.scale,
-                        alignment: Alignment.topLeft,
-                        origin: origin,
-                        child: child,
-                      ),
+                    final v = avaTourCardUnroll(_reveal.value);
+                    return Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        AvaTourUnroll(key: AvaTourView.cardRevealKey, fraction: v.unroll, child: child!),
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          top: -kAvaTourBeamHeight / 2,
+                          height: kAvaTourBeamHeight,
+                          child: AvaTourBeam(key: AvaTourView.beamKey, fraction: v.beam, opacity: v.beamOpacity),
+                        ),
+                      ],
                     );
                   },
                   child: _SizeReporter(
@@ -659,8 +672,8 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
                 ),
               ),
             ),
-          // Робот карточкадан кейин чизилади — қадамда карточка ичидаги ўрнида (сарлавҳа ёнида) кўринади, ⑦ да хира
-          // қатлам устида ўз жойида.
+          // Робот карточкадан (ва нурдан) кейин чизилади — қадамда карточка ичидаги ўрнида (сарлавҳа ёнида) кўринади,
+          // ⑦ да ўз жойида.
           if (_cfg.robot)
             AnimatedBuilder(
               animation: _float,
@@ -747,8 +760,9 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
         key: key,
         onPressed: onTap,
         style: FilledButton.styleFrom(
-          backgroundColor: AvaLight.brand,
-          foregroundColor: AvaLight.brandInk,
+          // Асосий тугма — мавзу тугмаси (эга 2026-12-13: `c.button`; қўлда тўқ сариқ эмас — app_colors_usage_test).
+          backgroundColor: context.ava.button,
+          foregroundColor: context.ava.brandInk,
           padding: pad,
           minimumSize: const Size(44, 40),
           shape: shape,
@@ -953,37 +967,34 @@ Path avaTourScrimPath(Rect full, RRect hole) => Path()
 
 /// Хиралаштириш ва ёритиш: [hole] атрофи хира, ичи очиқ, чети #FFA500 чизиқ ва ташқи нур. [hole] кенглиги ~0 —
 /// бутун экран хира (саломлашиш, савол, якун).
-/// [cutOut] `false` — ⑦ қадам (робот — элементнинг ўзи; эга 2026-12-17: «роботнинг ўзи турсин, орқасидаги фон ва
-/// ёзув керакмас»): тешик кесилмайди, экран тўлиқ хира, [hole] атрофида фақат айлана нур ҳалқаси (робот шар —
-/// ҳалқа унинг атрофида); робот хира қатлам устида чизилади.
+/// [dim] — хиралик улуши (1 — одатдаги, 0 — қатлам тўлиқ шаффоф, ҳеч нарса чизилмайди: ⑦ қадам, эга 2026-12-18 —
+/// «хира қатлам, ҳалқа ва доира йўқ»; оралиқ — силлиқ ўтиш).
 class AvaTourScrimPainter extends CustomPainter {
-  const AvaTourScrimPainter({required this.hole, this.cutOut = true});
+  const AvaTourScrimPainter({required this.hole, this.dim = 1});
 
   final Rect? hole;
-  final bool cutOut;
+  final double dim;
 
   @override
   void paint(Canvas canvas, Size size) {
+    final k = dim.clamp(0.0, 1.0);
+    if (k <= 0) return;
     final h = hole;
     final full = Offset.zero & size;
-    final dim = Paint()..color = kAvaTourDim;
+    final shade = Paint()..color = kAvaTourDim.withValues(alpha: kAvaTourDim.a * k);
     if (h == null || h.width < 1 || h.height < 1) {
-      canvas.drawRect(full, dim);
+      canvas.drawRect(full, shade);
       return;
     }
-    final rr = RRect.fromRectAndRadius(h, Radius.circular(cutOut ? kAvaTourHoleRadius : h.shortestSide / 2));
-    if (cutOut) {
-      // Битта even-odd йўл (экран + тешик): вебда (CanvasKit) [Path.combine] (difference) тешик экран ичида бўлса
-      // кесмасди — ёритилган элемент ҳам хира қоларди (2026-12-17 веб текшируви).
-      canvas.drawPath(avaTourScrimPath(full, rr), dim);
-    } else {
-      canvas.drawRect(full, dim);
-    }
+    final rr = RRect.fromRectAndRadius(h, const Radius.circular(kAvaTourHoleRadius));
+    // Битта even-odd йўл (экран + тешик): вебда (CanvasKit) [Path.combine] (difference) тешик экран ичида бўлса
+    // кесмасди — ёритилган элемент ҳам хира қоларди (2026-12-17 веб текшируви).
+    canvas.drawPath(avaTourScrimPath(full, rr), shade);
     // Ташқи нур (прототип: 0 0 22px 8px rgba(255,165,0,.55)) ва 3 px чизиқ.
     canvas.drawRRect(
       rr.inflate(4),
       Paint()
-        ..color = kAvaTourGlow.withValues(alpha: 0.55)
+        ..color = kAvaTourGlow.withValues(alpha: 0.55 * k)
         ..maskFilter = const MaskFilter.blur(BlurStyle.outer, 11),
     );
     canvas.drawRRect(
@@ -991,12 +1002,82 @@ class AvaTourScrimPainter extends CustomPainter {
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 3
-        ..color = kAvaTourGlow,
+        ..color = kAvaTourGlow.withValues(alpha: k),
     );
   }
 
   @override
-  bool shouldRepaint(AvaTourScrimPainter old) => old.hole != hole || old.cutOut != cutOut;
+  bool shouldRepaint(AvaTourScrimPainter old) => old.hole != hole || old.dim != dim;
+}
+
+/// Карточканинг «гилам» ёйилиши: [child] ҳамиша тўлиқ ўлчамда жойлашади (ўлчаш ва лангар ўзгармайди), чизишда эса
+/// фақат тепадан [fraction] баландлиги кўринади (мазмун тепадан пастга очилади). 0 — ҳеч нарса (сояси ҳам) кўринмайди,
+/// 1 — кесиш йўқ (тўлиқ соя билан).
+class AvaTourUnroll extends StatelessWidget {
+  const AvaTourUnroll({super.key, required this.fraction, required this.child});
+
+  final double fraction;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      fraction >= 1 ? child : ClipRect(clipper: _AvaTourUnrollClipper(fraction), child: child);
+}
+
+class _AvaTourUnrollClipper extends CustomClipper<Rect> {
+  const _AvaTourUnrollClipper(this.fraction);
+
+  final double fraction;
+
+  /// Ён ва тепа соя учун захира (карточка сояси blur 30) — фақат ёйилиш бошлангач.
+  static const _shadow = 40.0;
+
+  @override
+  Rect getClip(Size size) {
+    final f = fraction.clamp(0.0, 1.0);
+    if (f <= 0) return Rect.fromLTWH(0, 0, size.width, 0);
+    return Rect.fromLTRB(-_shadow, -_shadow, size.width + _shadow, size.height * f);
+  }
+
+  @override
+  bool shouldReclip(_AvaTourUnrollClipper old) => old.fraction != fraction;
+}
+
+/// Карточка тепа четидаги нур: чап четдан [fraction] узунликда (чапдан ўнгга ўсади, йиғилишда ўнгдан чапга —
+/// роботга — қисқаради), оқ чизиқ ва атрофида #FFA500 юмшоқ нур; [opacity] — карточка ёйилгани сари сўнади.
+class AvaTourBeam extends StatelessWidget {
+  const AvaTourBeam({super.key, required this.fraction, required this.opacity});
+
+  final double fraction;
+  final double opacity;
+
+  @override
+  Widget build(BuildContext context) {
+    final f = fraction.clamp(0.0, 1.0);
+    final o = opacity.clamp(0.0, 1.0);
+    if (f <= 0 || o <= 0) return const SizedBox.shrink();
+    return IgnorePointer(
+      child: Opacity(
+        opacity: o,
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: FractionallySizedBox(
+            widthFactor: f,
+            heightFactor: 1,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFFFFF),
+                borderRadius: BorderRadius.circular(kAvaTourBeamHeight),
+                boxShadow: [
+                  BoxShadow(color: kAvaTourGlow.withValues(alpha: 0.85), blurRadius: 8, spreadRadius: 1.5),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// Болани ўлчайди: ўлчами ўзгарса (биринчи layout ҳам) — кадрдан кейин [onSize] (карточка тепада бўлса робот жойи

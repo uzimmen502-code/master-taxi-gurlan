@@ -307,41 +307,51 @@ void main() {
     });
   });
 
-  group('карточка очилиши: робот остидан, кўринадиган анимация (эга 2026-12-17)', () {
-    test('вақтлар: очилиш ~400–500 мс, йиғилиш тезроқ; сузиш ~500–600 мс', () {
-      expect(kAvaTourCardOpen.inMilliseconds, inInclusiveRange(400, 500));
+  // v4 (эга 2026-12-18, «2-вариант»): тепа чети бўйлаб нур чапдан ўнгга (~300 мс) → карточка пастга гиламдек ёйилади
+  // (~500 мс), нур сўнади; йиғилиш — тескариси.
+  group('карточка очилиши: нур → гилам (эга 2026-12-18)', () {
+    test('вақтлар: нур ~300 мс, ёйилиш ~500 мс, очилиш = иккаласи; йиғилиш тезроқ; сузиш ~500–600 мс', () {
+      expect(kAvaTourBeam.inMilliseconds, inInclusiveRange(250, 350));
+      expect(kAvaTourUnroll.inMilliseconds, inInclusiveRange(450, 550));
+      expect(kAvaTourCardOpen, kAvaTourBeam + kAvaTourUnroll);
       expect(kAvaTourCardClose, lessThan(kAvaTourCardOpen));
       expect(kAvaTourMove.inMilliseconds, inInclusiveRange(500, 600));
+      expect(kAvaTourBeamHeight, inInclusiveRange(2, 3), reason: 'ингичка нур 2–3 px');
+      expect(kAvaTourBeamShare, closeTo(300 / 800, 1e-9));
     });
-    test('avaTourCardReveal: 0 — робот ортида кичик ва шаффоф; 1 — тўлиқ; ўсиб боради; чегарадан ташқари — қисилади', () {
-      final z = avaTourCardReveal(0);
-      expect(z.scale, kAvaTourCardScaleFrom);
-      expect(z.opacity, 0);
-      final o = avaTourCardReveal(1);
-      expect(o.scale, 1);
-      expect(o.opacity, 1);
-      expect(avaTourCardReveal(kAvaTourCardFadeUntil).opacity, 1);
-      final mid = avaTourCardReveal(0.25);
-      expect(mid.scale, inExclusiveRange(kAvaTourCardScaleFrom, 1));
-      expect(mid.opacity, inExclusiveRange(0, 1));
-      var prev = avaTourCardReveal(0);
-      for (var i = 1; i <= 20; i++) {
-        final v = avaTourCardReveal(i / 20);
-        expect(v.scale, greaterThanOrEqualTo(prev.scale));
-        expect(v.opacity, greaterThanOrEqualTo(prev.opacity));
+    test('avaTourCardUnroll: аввал фақат нур (карточка ёпиқ), кейин ёйилиш ва нур сўниши; чегарадан ташқари — қисилади', () {
+      final z = avaTourCardUnroll(0);
+      expect((z.beam, z.unroll, z.beamOpacity), (0.0, 0.0, 1.0));
+      // Нур ярмида — карточка ҳали ёйилмаган.
+      final half = avaTourCardUnroll(kAvaTourBeamShare / 2);
+      expect(half.beam, inExclusiveRange(0, 1));
+      expect(half.unroll, 0);
+      expect(half.beamOpacity, 1);
+      // Нур тўлиқ — ёйилиш энди бошланади.
+      final b = avaTourCardUnroll(kAvaTourBeamShare);
+      expect((b.beam, b.unroll), (1.0, 0.0));
+      // Ёйилиш ярмида — нур сўнмоқда.
+      final mid = avaTourCardUnroll(kAvaTourBeamShare + (1 - kAvaTourBeamShare) / 2);
+      expect(mid.beam, 1);
+      expect(mid.unroll, inExclusiveRange(0, 1));
+      expect(mid.beamOpacity, closeTo(1 - mid.unroll, 1e-12));
+      final o = avaTourCardUnroll(1);
+      expect((o.beam, o.unroll, o.beamOpacity), (1.0, 1.0, 0.0));
+      var prev = z;
+      for (var i = 1; i <= 40; i++) {
+        final v = avaTourCardUnroll(i / 40);
+        expect(v.beam, greaterThanOrEqualTo(prev.beam));
+        expect(v.unroll, greaterThanOrEqualTo(prev.unroll));
+        expect(v.beamOpacity, lessThanOrEqualTo(prev.beamOpacity));
         prev = v;
       }
-      expect(avaTourCardReveal(-1), z);
-      expect(avaTourCardReveal(2), o);
+      expect(avaTourCardUnroll(-1), z);
+      expect(avaTourCardUnroll(2), o);
     });
-    test('avaTourCardOrigin: робот маркази (карточкадаги ўрнида — сарлавҳа боши); роботсиз — тепа ўртаси', () {
-      final slot = avaTourRobotInCard(300);
-      final o = avaTourCardOrigin(robot: slot, cardTopLeft: const Offset(kAvaTourCardSide, 300), cardWidth: 336);
-      expect(o, Offset(kAvaTourRobotInset.dx + kAvaBubbleSize / 2, kAvaTourRobotInset.dy + kAvaBubbleSize / 2));
-      expect(avaTourCardOrigin(robot: null, cardTopLeft: const Offset(12, 300), cardWidth: 336), const Offset(168, 0));
-      // Саломлашиш: робот карточка тепасида — нуқта карточкадан юқорида (карточка роботдан пастга очилади).
-      final greet = Rect.fromLTWH(138, 132, kAvaBubbleSize, kAvaBubbleSize);
-      expect(avaTourCardOrigin(robot: greet, cardTopLeft: Offset(12, greet.bottom + 8), cardWidth: 336).dy, lessThan(0));
+    test('тур кодида эски кичрайиб-катталашиш (Transform.scale) йўқ — v4 гилам', () {
+      final src = File('lib/features/assistant/tour/ava_tour_overlay.dart').readAsStringSync();
+      expect(src.contains('Transform.scale('), isFalse);
+      expect(src.contains('avaTourCardReveal'), isFalse);
     });
   });
 
@@ -370,21 +380,20 @@ void main() {
           ),
       );
     });
-    // ⑦ (эга 2026-12-17): «роботнинг ўзи турсин, орқасидаги фон ва ёзув керакмас» — тешик йўқ, оқ доира йўқ.
-    test('⑦: cutOut=false — экран тўлиқ хира (тешик кесилмайди), робот атрофида фақат айлана нур ҳалқаси', () {
+    // ⑦ (эга 2026-12-18): хира қатлам, зарғалдоқ ҳалқа ва доира УМУМАН йўқ — саҳифа одатдагидек.
+    test('⑦: dim 0 — ҳеч нарса чизилмайди (қатлам шаффоф, ҳалқа йўқ); оралиқ — хиралик ва нур камаяди', () {
       const ring = Rect.fromLTWH(280, 540, 95, 95);
-      final circle = RRect.fromRectAndRadius(ring, const Radius.circular(47.5));
-      void paint(Canvas c) => const AvaTourScrimPainter(hole: ring, cutOut: false).paint(c, full.size);
+      expect((Canvas c) => const AvaTourScrimPainter(hole: ring, dim: 0).paint(c, full.size), paintsNothing);
+      expect((Canvas c) => const AvaTourScrimPainter(hole: null, dim: 0).paint(c, full.size), paintsNothing);
+      final half = kAvaTourDim.withValues(alpha: kAvaTourDim.a * 0.5);
       expect(
-        paint,
+        (Canvas c) => AvaTourScrimPainter(hole: rr.outerRect, dim: 0.5).paint(c, full.size),
         paints
-          ..rect(rect: full, color: kAvaTourDim)
-          ..rrect(rrect: circle.inflate(4))
-          ..rrect(rrect: circle, style: PaintingStyle.stroke, color: kAvaTourGlow),
+          ..path(color: half)
+          ..rrect()
+          ..rrect(style: PaintingStyle.stroke, color: kAvaTourGlow.withValues(alpha: 0.5)),
       );
-      expect(paint, isNot(paints..path()), reason: 'тешик йўли чизилмайди');
-      expect(const AvaTourScrimPainter(hole: ring).shouldRepaint(const AvaTourScrimPainter(hole: ring, cutOut: false)),
-          isTrue);
+      expect(const AvaTourScrimPainter(hole: ring).shouldRepaint(const AvaTourScrimPainter(hole: ring, dim: 0)), isTrue);
     });
     test('тур кодида Path.combine йўқ (вебда бузуқ)', () {
       for (final f in Directory('lib/features/assistant/tour').listSync().whereType<File>()) {
@@ -489,18 +498,18 @@ void main() {
 
     String tr(String key) => loadLang('uz_Latn')[key]!;
 
-    // Кадр ҳолати: робот жойи, карточканинг очиқлиги (шаффофлик, ўлчам); карточка ҳали йўқ — 0.
-    ({Rect robot, double opacity, double scale}) snap(WidgetTester t) {
+    // Кадр ҳолати (v4): робот жойи, карточканинг ёйилиши (`unroll`), нур узунлиги ва кўриниши; карточка йўқ — 0.
+    ({Rect robot, double unroll, double beam, double beamOpacity}) snap(WidgetTester t) {
       final robot = t.getRect(find.byKey(AvaTourView.robotKey));
       final reveal = find.byKey(AvaTourView.cardRevealKey);
-      if (reveal.evaluate().isEmpty) return (robot: robot, opacity: 0.0, scale: 0.0);
-      final o = t.widget<Opacity>(reveal);
-      return (robot: robot, opacity: o.opacity, scale: (o.child! as Transform).transform.entry(0, 0));
+      if (reveal.evaluate().isEmpty) return (robot: robot, unroll: 0.0, beam: 0.0, beamOpacity: 0.0);
+      final b = t.widget<AvaTourBeam>(find.byKey(AvaTourView.beamKey));
+      return (robot: robot, unroll: t.widget<AvaTourUnroll>(reveal).fraction, beam: b.fraction, beamOpacity: b.opacity);
     }
 
     // 16 мс кадрлар билан [n] кадр ёзиб олинади.
-    Future<List<({Rect robot, double opacity, double scale})>> record(WidgetTester t, int n) async {
-      final out = <({Rect robot, double opacity, double scale})>[];
+    Future<List<({Rect robot, double unroll, double beam, double beamOpacity})>> record(WidgetTester t, int n) async {
+      final out = <({Rect robot, double unroll, double beam, double beamOpacity})>[];
       for (var k = 0; k < n; k++) {
         await t.pump(const Duration(milliseconds: 16));
         out.add(snap(t));
@@ -627,63 +636,84 @@ void main() {
       }
     });
 
-    // v3 (эга 2026-12-17): «Робот кўрсатилган жойга сузиб борсин ва тушунтириш ойнаси роботнинг остидан очилсин»;
-    // «кўз илғайдиган анимацион очилиш» (~400–500 мс), йиғилиш тезроқ, сузиш ~500–600 мс.
-    testWidgets('кетма-кетлик (анимация ёқиқ): карточка йиғилади → робот сузади → карточка робот остидан очилади',
+    // v4 (эга 2026-12-18, «2-вариант»): робот лангарга сузади → тепа чети бўйлаб нур чапдан ўнгга (~300 мс) → карточка
+    // гиламдек пастга ёйилади (~500 мс), нур сўнади → робот карточка ичида. Йиғилиш — тескариси (карточка ўралади, нур
+    // ўнгдан чапга қисқаради).
+    bool closedF(({Rect robot, double unroll, double beam, double beamOpacity}) f) => f.unroll == 0 && f.beam == 0;
+    bool openF(({Rect robot, double unroll, double beam, double beamOpacity}) f) => f.unroll == 1 && f.beamOpacity == 0;
+
+    testWidgets('кетма-кетлик (анимация ёқиқ): гилам ўралади → робот сузади → нур → гилам ёйилади (кадрма-кадр)',
         (t) async {
       await pumpTour(t, reduce: false);
       final screen = t.view.physicalSize / t.view.devicePixelRatio;
       final rest = Rect.fromLTWH(screen.width - 12 - kAvaBubbleSize, 560, kAvaBubbleSize, kAvaBubbleSize);
-      // Кириш: робот пуфакча жойидан саломлашиш жойига сузиб келади, карточка фақат шундан кейин очилади.
+      // Кириш: робот пуфакча жойидан саломлашиш жойига сузиб келади, карточка (нур ҳам) фақат шундан кейин.
       expect(same(snap(t).robot, rest), isTrue);
-      final entry = await record(t, 100);
+      final entry = await record(t, 140);
       final greet = entry.last.robot;
-      expect(entry.last.opacity, 1);
-      expect(entry.last.scale, closeTo(1, 1e-9));
+      expect(openF(entry.last), isTrue);
       final greetAt = entry.indexWhere((f) => same(f.robot, greet));
-      expect(entry.any((f) => f.opacity == 0 && between(f.robot, rest, greet)), isTrue, reason: 'сузиш кўринади');
-      expect(entry.take(greetAt).every((f) => f.opacity == 0), isTrue, reason: 'робот етиб келгунча карточка ёпиқ');
+      expect(entry.any((f) => closedF(f) && between(f.robot, rest, greet)), isTrue, reason: 'сузиш кўринади');
+      expect(entry.take(greetAt).every(closedF), isTrue, reason: 'робот етиб келгунча нур ва карточка йўқ');
 
       await t.tap(find.byKey(AvaTourView.startKey));
       await record(t, 30);
       await t.tap(find.byKey(AvaTourView.personaSkipKey));
-      await record(t, 130);
+      await record(t, 170);
       expect(counter(t), '1 / 7');
 
       for (final want in ['2 / 7', '3 / 7']) {
         final before = snap(t);
-        expect(before.opacity, 1);
+        expect(openF(before), isTrue);
         await t.tap(find.byKey(AvaTourView.nextKey));
-        final rec = await record(t, 130);
+        final rec = await record(t, 170);
         final after = rec.last;
         expect(counter(t), want);
-        expect(after.opacity, 1);
-        expect(after.scale, closeTo(1, 1e-9));
+        expect(openF(after), isTrue, reason: '$want: тўлиқ очиқ, нур сўнган');
         expect(same(after.robot, before.robot), isFalse, reason: '$want: робот кейинги лангарга кўчди');
-        final closed = rec.indexWhere((f) => f.opacity == 0);
+        final closed = rec.indexWhere(closedF);
         final moved = rec.indexWhere((f) => !same(f.robot, before.robot));
         final arrived = rec.indexWhere((f) => same(f.robot, after.robot));
-        final opening = rec.indexWhere((f) => f.opacity > 0, closed);
-        final open = rec.indexWhere((f) => f.opacity == 1 && f.scale > 1 - 1e-9, opening);
-        // 1) Карточка робот остига йиғилади (робот жойида) — кўринадиган, ~320 мс.
-        expect(closed * 16, inInclusiveRange(250, 420), reason: '$want: йиғилиш');
-        expect(rec.take(closed).every((f) => same(f.robot, before.robot)), isTrue);
-        expect(rec.take(closed).any((f) => f.scale > kAvaTourCardScaleFrom && f.scale < 0.95), isTrue);
-        // 2) Робот сузади (карточка ёпиқ) — ~600 мс.
+        final beamStart = rec.indexWhere((f) => f.beam > 0, arrived);
+        final beamFull = rec.indexWhere((f) => f.beam == 1, beamStart);
+        final unrollStart = rec.indexWhere((f) => f.unroll > 0, beamStart);
+        final open = rec.indexWhere(openF, unrollStart);
+        // 1) Йиғилиш (робот жойида): аввал гилам тепа чизиққа ўралади (нур қайта пайдо бўлади), кейин нур ўнгдан
+        //    чапга қисқаради — ~520 мс.
+        expect(closed * 16, inInclusiveRange(440, 640), reason: '$want: йиғилиш');
+        final closing = rec.take(closed).toList();
+        expect(closing.every((f) => same(f.robot, before.robot)), isTrue);
+        final rolledUp = closing.indexWhere((f) => f.unroll == 0);
+        expect(closing.take(rolledUp).any((f) => f.unroll > 0.1 && f.unroll < 0.9 && f.beam == 1), isTrue,
+            reason: '$want: ярим ўралган гилам');
+        expect(closing.skip(rolledUp).any((f) => f.beam > 0 && f.beam < 1 && f.unroll == 0), isTrue,
+            reason: '$want: нур роботга қисқармоқда');
+        // 2) Робот сузади (нур ва карточка йўқ) — ~600 мс.
         expect(moved, greaterThan(closed));
         expect((arrived - moved) * 16, inInclusiveRange(500, 700), reason: '$want: сузиш');
-        expect(
-            rec.sublist(moved, arrived).every((f) => f.opacity == 0 && between(f.robot, before.robot, after.robot)),
+        expect(rec.sublist(moved, arrived).every((f) => closedF(f) && between(f.robot, before.robot, after.robot)),
             isTrue);
-        // 3) Етиб келгач карточка робот остидан очилади — ~460 мс, ярим очиқ кадрлар бор, робот жойида.
-        expect(opening, greaterThanOrEqualTo(arrived));
-        expect((open - opening) * 16, inInclusiveRange(380, 560), reason: '$want: очилиш');
-        expect(rec.sublist(opening, open).any((f) => f.scale > 0.3 && f.scale < 0.9), isTrue, reason: 'ярим очиқ');
-        expect(rec.sublist(arrived).every((f) => same(f.robot, after.robot)), isTrue);
-        // Очиқ карточкада робот тепа қаторида (ўрнида), тўлиқ ичида.
+        // 3) Нур: чапдан ўнгга, карточка ҳали ёпиқ — ~300 мс.
+        expect(beamStart, greaterThanOrEqualTo(arrived));
+        expect((beamFull - beamStart + 1) * 16, inInclusiveRange(240, 380), reason: '$want: нур');
+        final beamPhase = rec.sublist(beamStart, beamFull);
+        expect(beamPhase.every((f) => f.unroll == 0 && f.beamOpacity == 1), isTrue);
+        expect(beamPhase.any((f) => f.beam > 0.3 && f.beam < 0.8), isTrue, reason: '$want: нур ярмида');
+        // 4) Гилам пастга ёйилади, нур сўнади — ~500 мс; ярим ёйилган кадрлар бор.
+        expect(unrollStart, greaterThanOrEqualTo(beamFull));
+        expect((open - unrollStart + 1) * 16, inInclusiveRange(420, 600), reason: '$want: ёйилиш');
+        final unrollPhase = rec.sublist(unrollStart, open);
+        expect(unrollPhase.every((f) => f.beam == 1 && (f.beamOpacity - (1 - f.unroll)).abs() < 1e-9), isTrue);
+        expect(unrollPhase.any((f) => f.unroll > 0.3 && f.unroll < 0.8), isTrue, reason: '$want: ярим ёйилган');
+        expect(rec.sublist(arrived).every((f) => same(f.robot, after.robot)), isTrue, reason: 'очилишда робот жойида');
+        // Очиқ карточкада робот тепа қаторида (ўрнида), тўлиқ ичида; нур чизиғи — карточканинг тепа чети.
         final card = t.getRect(find.byKey(AvaTourView.cardKey));
         expect(card.contains(after.robot.topLeft) && card.contains(after.robot.bottomRight - const Offset(1, 1)), isTrue);
         expect(same(t.getRect(find.byKey(AvaTourView.robotSlotKey)), after.robot), isTrue);
+        final beamBox = t.getRect(find.byKey(AvaTourView.beamKey));
+        expect(beamBox.center.dy, closeTo(card.top, 0.5));
+        expect(beamBox.left, closeTo(card.left, 0.5));
+        expect(beamBox.width, closeTo(card.width, 0.5));
       }
       await t.tap(find.byKey(AvaTourView.closeKey));
       for (var k = 0; k < 20; k++) {
@@ -706,15 +736,15 @@ void main() {
       expect(counter(t), '2 / 7');
       expect(same(after.robot, before.robot), isFalse);
       for (final f in rec) {
-        expect(f.opacity == 0 || (f.opacity == 1 && f.scale > 1 - 1e-9), isTrue, reason: 'карточка ё ёпиқ, ё тўлиқ очиқ');
+        expect(closedF(f) || openF(f), isTrue, reason: 'карточка ё ёпиқ, ё тўлиқ очиқ (нур ва ярим гилам йўқ)');
         expect(same(f.robot, before.robot) || same(f.robot, after.robot), isTrue, reason: 'робот сакраб ўтади');
       }
-      expect(rec.indexWhere((f) => f.opacity == 1 && same(f.robot, after.robot)), lessThan(4));
+      expect(rec.indexWhere((f) => openF(f) && same(f.robot, after.robot)), lessThan(4));
     });
 
-    // ⑦ (эга 2026-12-17): «роботнинг ўзи турсин, орқасидаги фон ва ёзув керакмас» — тешик ва оқ доира йўқ.
-    testWidgets('⑦: экран тўлиқ хира, робот хира қатлам устида ўз жойида, ҳалқа унинг атрофида; карточка роботсиз',
-        (t) async {
+    // ⑦ (эга 2026-12-18): робот — ёритиладиган элементнинг ўзи: хира қатлам, зарғалдоқ ҳалқа ва доира УМУМАН йўқ
+    // (саҳифа одатдагидек), робот ўз жойида, карточка кўринади (ичида робот йўқ).
+    testWidgets('⑦: хиралаштириш йўқ (қатлам шаффоф, ҳалқа чизилмайди), робот ўз жойида, карточка роботсиз', (t) async {
       await pumpTour(t);
       await t.tap(find.byKey(AvaTourView.startKey));
       await settle(t);
@@ -722,7 +752,7 @@ void main() {
       await settle(t);
       for (var guard = 0; stepsSeen.last != AvaTourStepId.robot; guard++) {
         expect(guard, lessThan(8));
-        expect(scrim(t).cutOut, isTrue, reason: '${stepsSeen.last}: элемент тешикда очиқ');
+        expect(scrim(t).dim, 1, reason: '${stepsSeen.last}: бошқа қадамларда хира + тешик');
         await t.tap(find.byKey(AvaTourView.nextKey));
         await settle(t);
       }
@@ -731,20 +761,17 @@ void main() {
       final robot = t.getRect(find.byKey(AvaTourView.robotKey));
       expect(same(robot, rest), isTrue, reason: 'робот ўз (пуфакча) жойида');
       final p = scrim(t);
-      expect(p.cutOut, isFalse);
-      expect((p.hole!.center - robot.center).distance, lessThan(0.01));
+      expect(p.dim, 0, reason: 'қатлам тўлиқ шаффоф');
+      expect((Canvas c) => p.paint(c, screen), paintsNothing, reason: 'хира, ҳалқа ва доира чизилмайди');
       expect(find.byKey(AvaTourView.robotSlotKey), findsNothing);
-      expect(t.getRect(find.byKey(AvaTourView.cardKey)).overlaps(robot), isFalse);
-      // Робот хира қатламдан кейин чизилади (Stack тартиби) — қатлам устида.
-      final stack = find.ancestor(of: find.byKey(AvaTourView.scrimKey), matching: find.byType(Stack)).first;
-      final order = find
-          .descendant(
-              of: stack,
-              matching: find.byWidgetPredicate((w) => w.key == AvaTourView.scrimKey || w.key == AvaTourView.robotKey))
-          .evaluate()
-          .map((e) => e.widget.key)
-          .toList();
-      expect(order, [AvaTourView.scrimKey, AvaTourView.robotKey]);
+      final card = t.getRect(find.byKey(AvaTourView.cardKey));
+      expect(card.overlaps(robot), isFalse);
+      expect(t.widget<AvaTourUnroll>(find.byKey(AvaTourView.cardRevealKey)).fraction, 1, reason: 'карточка кўринади');
+      expect(find.text(tr('tour_s_robot_title')), findsOneWidget);
+      // Якунга ўтса — хиралик қайтади.
+      await t.tap(find.byKey(AvaTourView.nextKey));
+      await settle(t);
+      expect(scrim(t).dim, 1);
     });
 
     testWidgets('«Ўтказиб юбориш» ва «×»', (t) async {

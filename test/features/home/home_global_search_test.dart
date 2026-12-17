@@ -298,7 +298,10 @@ void main() {
   test('бош экран: қидирув ва одамчалар бир белгидан (натижалар очиқ — анимация тўхтайди)', () {
     final src = File('lib/features/home/home_screen.dart').readAsStringSync();
     expect(src.contains('resultsOpen: _searchResultsOpen,'), isTrue);
-    expect(src.contains('crowdPaused: _searchResultsOpen,'), isTrue);
+    // Тур (эга 2026-12-17): одамчалар қидирув натижалари очиқ ЁКИ тур очиқ бўлганда тўхтайди — битта белги.
+    expect(src.contains('crowdPaused: _crowdPaused,'), isTrue);
+    expect(src.contains('_crowdPaused.value = _searchResultsOpen.value || _tourActive.value'), isTrue);
+    expect(src.contains('_searchResultsOpen.addListener(_syncCrowdPaused)'), isTrue);
     expect(src.contains('onOpenSupermarket: _openSearchSmGroup,'), isTrue);
     final open = src.substring(src.indexOf('Future<void> _openSearchSmGroup('), src.indexOf('openSmGroupDirect(Navigator.of(context), groupId: group.id)'));
     expect(open.contains("HomeModuleGate.canOpen('supermarket')"), isTrue, reason: 'Супермаркет карточкасининг ўша дарвозаси');

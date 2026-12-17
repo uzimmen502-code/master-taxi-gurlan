@@ -607,8 +607,8 @@ void main() {
       expect(find.byKey(const ValueKey('digest_row_search_Cobalt')), findsOneWidget);
       expect(find.byKey(const ValueKey('digest_row_views')), findsNothing);
       expect(find.byKey(const ValueKey('digest_row_bd_p1')), findsNothing);
-      // Янгиликлар — битта қатор, 6 сондан 3 таси, сервер тартибида; алоҳида қаторлар йўқ.
-      expect(text('digest_news_line'), '22 ta e\'lon, 8 ta iş örni, 3 ta yangi biznes');
+      // Янгиликлар — битта қатор, 6 сондан 2 таси (намунадагидек), сервер тартибида; алоҳида қаторлар йўқ.
+      expect(text('digest_news_line'), '22 ta e\'lon, 8 ta iş örni');
       expect(find.byKey(const ValueKey('digest_row_news_ads')), findsNothing);
       expect(find.text('Hudud yangiliklari'), findsOneWidget);
       // Нархлар — 3 та (4-си йўқ), ўз туманидаги белги, ўзгариш ўқ билан (ўзгармаган — ўқсиз).

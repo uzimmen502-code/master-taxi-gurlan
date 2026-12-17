@@ -37,6 +37,7 @@ const { SERVICES_BY_LEG_KIND } = require('../sources/logistics_candidates');
 const caps = require('../core/capabilities');
 const geoHash = require('../geo/geo_hash');
 const { assertAnalyticsAdmin, assertStrictAdmin } = require('../analytics/access');
+const moduleGate = require('../core/module_gate');
 
 const DEMANDS = 'demands';
 const MATCHES = 'demand_matches';
@@ -325,14 +326,43 @@ async function requireEnabled(db, callerId) {
   return flags;
 }
 
+/**
+ * «OCHIQ HUDUD» (ega 2026-12-17, CONFIRMED): hamma posilka jo'nata oladi, lekin FAQAT ochiq hududlar orasida —
+ * jo'natish VA qabul tumani IKKALASIDA ham «Ҳудудлар ва хизматлар»dagi `logistics` moduli `enabled`
+ * (`config/module_defaults` ⊕ `geo_district_modules/{districtId}`; ilova plitkasi bilan bir xil hisob —
+ * `core/module_gate.js` `moduleOpenInDistricts`). `coming_soon` / `soon` / `hidden` — yopiq.
+ * FAIL-CLOSED: tuman bo'sh/noma'lum, konfig yo'q yoki o'qilmadi → rad (53-band).
+ * Klientga MAVJUD `zone_not_found` sababi (APK 148 matni bor: «Бу йўналишга ҳали етказиб бермаймиз»);
+ * aniq diagnostika — `details.code` (`LOGISTICS_REGION_CLOSED`) + `side`, logda `cause` (25-band).
+ * Ulgurji ichki jo'natmasi (`quoteParcelForPoints` / `createShipmentInternal`) bu yerdan O'TMAYDI — chaqiruvchi
+ * modul o'z darvozasini tekshiradi (o'zgarmadi). To'lov (eskrou) — `functions/relay_escrow.js` `fund()`, AYNI qoida.
+ */
+const REGION_CLOSED = 'LOGISTICS_REGION_CLOSED';
+
+async function requireOpenRegions(db, origin, destination, action) {
+  const gate = await moduleGate.moduleOpenInDistricts(db, L.MODULE, [origin.districtId, destination.districtId]);
+  if (gate.open) return;
+  const [o, d] = gate.results;
+  let side = 'destination';
+  if (!o.open) side = d.open ? 'origin' : 'both';
+  // Log: telefon YO'Q (24-band) — faqat tuman ID'lari va holat.
+  console.warn(JSON.stringify({
+    action, result: 'denied', errorCode: REGION_CLOSED, side, cause: (o.open ? d : o).reason,
+    originDistrictId: o.districtId, originStatus: o.status,
+    destinationDistrictId: d.districtId, destinationStatus: d.status,
+  }));
+  throw fail('failed-precondition', 'Bu yo\'nalishga hali yetkazib bermaymiz', 'zone_not_found', { code: REGION_CLOSED, side });
+}
+
 // ═══════════════════════════════════════════════════════════════════════
 // NARX
 // ═══════════════════════════════════════════════════════════════════════
 
-async function quoteOrderInternal(db, data, callerId) {
+async function quoteOrderInternal(db, data, callerId, action = 'quoteLogisticsOrder') {
   const origin = await validatePoint(db, data.origin, 'origin');
   const destination = await validatePoint(db, data.destination, 'destination');
   await requireEnabled(db, callerId);
+  await requireOpenRegions(db, origin, destination, action);
   const t = await requireActiveTariff(db);
   const parcels = validateParcels(data.parcels);
   const quotes = parcels.map((p) => tariffCore.quoteParcel(t, p, origin, destination));
@@ -705,7 +735,7 @@ function makeCreateLogisticsOrder(deps) {
       return { orderId: d.orderId, shipmentIds: d.shipmentIds || [], duplicate: true };
     }
 
-    const q = await quoteOrderInternal(db, input, ownerId);
+    const q = await quoteOrderInternal(db, input, ownerId, 'createLogisticsOrder');
     const recipient = validateRecipient(input.recipient);
     // Ixtiyoriy xarita nuqtasi — FAQAT shipment'ning yopiq qatlamiga (ORDER'ga emas).
     const recipientLocation = validateRecipientLocation((input.recipient || {}).location);

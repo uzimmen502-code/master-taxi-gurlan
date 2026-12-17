@@ -43,6 +43,7 @@ const SUITES = [
   'logistics_api.test.js',
   'logistics_parity.test.js',
   'logistics_stage.test.js',
+  'logistics_region_gate.test.js',
   'logistics_admin_stage.test.js',
   'logistics_audit.test.js',
   'logistics_loss.test.js',

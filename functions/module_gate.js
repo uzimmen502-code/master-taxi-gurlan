@@ -244,8 +244,46 @@ async function moduleOpenFor(db, moduleId, userId, opts = {}) {
   }
 }
 
+const DISTRICT_UNKNOWN = 'DISTRICT_UNKNOWN';
+const FAIL_CLOSED_REASONS = new Set(['CONFIG_MISSING', 'CONFIG_READ_FAILED']);
+
+/**
+ * ТУМАНЛАР бўйича модул очиқми — фойдаланувчисиз, FAIL-CLOSED (эга 2026-12-17, CONFIRMED: посилка фақат ОЧИҚ
+ * ҳудудлар орасида — жўнатиш ВА қабул тумани ИККАЛАСИ ҳам очиқ бўлсагина).
+ * Ҳар туман — [moduleOpenFor] нинг `geo` йўли (ўша қатламлар: defaults ⊕ туман override; ўша кэш). МФЙ қатлами
+ * қўлланмайди: нуқта туман даражасида. [moduleOpenFor] ЎЗГАРМАЙДИ (FAIL-OPEN); бу ерда ЁПИҚ томонга:
+ *   • туман бўш / шакли нотўғри → `DISTRICT_UNKNOWN`;
+ *   • `CONFIG_MISSING` / `CONFIG_READ_FAILED` → ёпиқ (functions/ava_ai/gate.js ўрами каби).
+ * Кетма-кет: биринчи туман кэшни иситади (`config/module_defaults` бир марта ўқилади).
+ * @param {string[]} districtIds
+ * @param {{nowMs?: number, openWhenUnset?: boolean, runCache?: Map}} [opts]
+ * @returns {Promise<{open: boolean, results: Array<{districtId: string, open: boolean, status: string,
+ *   reason: string|null}>}>} open — ҲАММА туман очиқ (бўш рўйхат → false).
+ */
+async function moduleOpenInDistricts(db, moduleId, districtIds, opts = {}) {
+  const results = [];
+  for (const raw of Array.isArray(districtIds) ? districtIds : []) {
+    const districtId = String(raw == null ? '' : raw).trim();
+    if (!ID_RE.test(districtId)) {
+      results.push({ districtId, open: false, status: 'unknown', reason: DISTRICT_UNKNOWN });
+      continue;
+    }
+    const r = await moduleOpenFor(db, moduleId, '', {
+      nowMs: opts.nowMs,
+      runCache: opts.runCache,
+      openWhenUnset: opts.openWhenUnset === true,
+      geo: { districtId, serviceAreaId: '' },
+    });
+    results.push(FAIL_CLOSED_REASONS.has(r.reason)
+      ? { districtId, open: false, status: r.status, reason: r.reason }
+      : { districtId, open: r.open === true, status: r.status, reason: r.reason });
+  }
+  return { open: results.length > 0 && results.every((r) => r.open), results };
+}
+
 module.exports = {
   MODULE_CLOSED,
+  DISTRICT_UNKNOWN,
   CACHE_TTL_MS,
   statusFromWire,
   configFromMap,
@@ -253,5 +291,6 @@ module.exports = {
   computeModuleStatus,
   activeDistrictFrom,
   moduleOpenFor,
+  moduleOpenInDistricts,
   resetCache,
 };

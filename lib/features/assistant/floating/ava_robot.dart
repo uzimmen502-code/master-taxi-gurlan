@@ -113,6 +113,41 @@ AvaRobotFace? avaLaughFace(double p) {
   );
 }
 
+/// Шар бошнинг тик ўқ атрофида [yaw] (θ) бурилгандаги жойлашуви (200 бирликда; эга 2026-12-17). Чизувчи айнан шуни
+/// ишлатади (тест учун соф ҳисоб):
+/// * [facing] — юз томошабинга қараган (cos θ ≥ 0); акс ҳолда орқа қопқоқ кўринади;
+/// * [faceX] — юз маркази x = 100 + R·sin θ, [backX] — орқа қопқоқ маркази (қарама-қарши нуқта), [faceScale] — эни
+///   |cos θ| (силуэт ўзгармайди — доира);
+/// * [ears] — қулоқлар x = 100 + орбита·sin(θ ∓ 90°); [front] — томошабин томонида (бош устида чизилади), йўқ бўлса
+///   бош ортида;
+/// * [antennaTipsX] — V антенналар учлари: оралиғи cos θ (ёнидан қаралганда устма-уст).
+typedef AvaRobotSphere = ({
+  bool facing,
+  double faceX,
+  double backX,
+  double faceScale,
+  List<({double x, bool front})> ears,
+  List<double> antennaTipsX,
+});
+
+AvaRobotSphere avaRobotSphere(double yaw) {
+  final c = math.cos(yaw);
+  final s = math.sin(yaw);
+  const r = AvaRobotPainter.kHeadRadius;
+  const orbit = AvaRobotPainter.kEarOrbit;
+  const spread = AvaRobotPainter.kAntennaSpread;
+  return (
+    facing: c >= 0,
+    faceX: 100 + r * s,
+    backX: 100 - r * s,
+    faceScale: c.abs(),
+    ears: [
+      for (final a in [yaw - math.pi / 2, yaw + math.pi / 2]) (x: 100 + orbit * math.sin(a), front: math.cos(a) > 1e-9),
+    ],
+    antennaTipsX: [100 - spread * c, 100 + spread * c],
+  );
+}
+
 /// Канвасдаги ранглар (CONFIRMED, эга танлови).
 abstract final class AvaRobotColors {
   static const helmetTop = Color(0xFFFFDA8E);
@@ -354,13 +389,15 @@ class AvaRobotPainter extends CustomPainter {
   /// Қулоқ (26 × 44, марказга нисбатан) ва унинг маркази шар марказидан шунча узоқда (тинч ҳолатда x = 23 ва 177 —
   /// аввалги жойи).
   static const _ear = Rect.fromLTWH(-13, -22, 26, 44);
-  static const _earOrbit = 77.0;
+  static const kEarOrbit = 77.0;
   static const _earY = 110.0;
 
-  /// V антенналар: битта нуқтадан (бош тепаси) иккита, учида шарча; тинч ҳолатда учлари ±[_antennaSpread].
-  static const _antennaBase = Offset(100, 42);
+  /// V антенналар: битта нуқтадан (бош тепаси) иккита, учида шарча; тинч ҳолатда учлари ±[kAntennaSpread].
+  static const kAntennaBase = Offset(100, 42);
+  static const _antennaBase = kAntennaBase;
   static const _antennaTipY = 15.0;
-  static const _antennaSpread = 22.0;
+  static const kAntennaSpread = 22.0;
+  static const _antennaSpread = kAntennaSpread;
   static const _antennaBall = 7.0;
 
   /// Кулаётган кўз (^) ва кўз қисилгандаги юмуқ кўз (ясси ёй) — кўз марказига нисбатан.
@@ -501,11 +538,9 @@ class AvaRobotPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final t = time.value;
     final swayAmp = sway?.value ?? 0;
-    // Бурилиш: юз томони cos θ > 0 — томошабинга қараган.
-    final th = back ? yaw + math.pi : yaw;
-    final cosT = math.cos(th);
-    final sinT = math.sin(th);
-    final facing = cosT >= 0;
+    // Бурилиш ([avaRobotSphere]): юз томони cos θ ≥ 0 — томошабинга қараган.
+    final g = avaRobotSphere(back ? yaw + math.pi : yaw);
+    final facing = g.facing;
     final laughP = facing ? laugh?.value ?? 0 : 0.0;
     final face = avaLaughFace(laughP);
     canvas.save();
@@ -532,26 +567,25 @@ class AvaRobotPainter extends CustomPainter {
     final tipPaint = Paint()
       ..shader = _earShader(
           Rect.fromCircle(center: const Offset(100, _antennaTipY), radius: _antennaSpread + _antennaBall), tipOpacity);
-    for (final side in const [-1.0, 1.0]) {
-      final tip = Offset(100 + side * _antennaSpread * cosT, _antennaTipY);
+    for (final tipX in g.antennaTipsX) {
+      final tip = Offset(tipX, _antennaTipY);
       canvas.drawLine(_antennaBase, tip, _antennaPaint);
       canvas.drawCircle(tip, _antennaBall, tipPaint);
     }
 
     // Қулоқлар шар атрофида: x = R·sin(θ ∓ 90°); томошабиндан тескари (ва ён) томондагиси — бошдан олдин (ортида).
-    final ears = [th - math.pi / 2, th + math.pi / 2];
-    for (final a in ears) {
-      if (math.cos(a) <= 1e-9) _paintEar(canvas, a);
+    for (final e in g.ears) {
+      if (!e.front) _paintEar(canvas, e.x);
     }
 
     // Бош — шар (#FFC75A асосида, ёруғлик тепа-чапдан).
     canvas.drawPath(_head, _helmetPaint);
 
-    // Юз (ёки орқа қопқоқ) шар сиртида: маркази x = R·sin θ, эни cos θ; шар доирасида кесилади.
+    // Юз (ёки орқа қопқоқ) шар сиртида: маркази x = R·sin θ, эни |cos θ|; шар доирасида кесилади.
     canvas.save();
     canvas.clipPath(_head);
     if (facing) {
-      _toSurface(canvas, sinT, cosT);
+      _toSurface(canvas, g.faceX, g.faceScale);
       canvas.drawRRect(RRect.fromRectAndRadius(_visor, const Radius.circular(36)), _visorPaint);
       canvas.drawOval(_visorGlow, _visorGlowPaint);
       canvas.drawPath(_visorGloss, _visorGlossPaint);
@@ -561,8 +595,8 @@ class AvaRobotPainter extends CustomPainter {
         _paintFace(canvas, t);
       }
     } else {
-      // Орқа томон: θ + π.
-      _toSurface(canvas, -sinT, -cosT);
+      // Орқа томон (θ + π): маркази юзнинг шар бўйича қарама-қарши нуқтаси.
+      _toSurface(canvas, g.backX, g.faceScale);
       _paintBack(canvas);
     }
     canvas.restore();
@@ -574,8 +608,8 @@ class AvaRobotPainter extends CustomPainter {
     canvas.drawPath(_head, _helmetEdgePaint);
 
     // Олд томондаги қулоқ — бош устида.
-    for (final a in ears) {
-      if (math.cos(a) > 1e-9) _paintEar(canvas, a);
+    for (final e in g.ears) {
+      if (e.front) _paintEar(canvas, e.x);
     }
 
     // Тинглаш тўлқинлари — бош ёнида (бурилмайди).
@@ -600,17 +634,17 @@ class AvaRobotPainter extends CustomPainter {
     canvas.restore();
   }
 
-  /// Шар сиртидаги юз текислиги: маркази x = 100 + R·sin θ, эни cos θ (тик ўқ — x = 100).
-  static void _toSurface(Canvas canvas, double sinT, double cosT) {
-    canvas.translate(100 + kHeadRadius * sinT, 0);
-    canvas.scale(math.max(cosT, 1e-3), 1);
+  /// Шар сиртидаги текислик (юз ёки орқа қопқоқ): маркази [x], эни [scale] марта (тик ўқ — x = 100).
+  static void _toSurface(Canvas canvas, double x, double scale) {
+    canvas.translate(x, 0);
+    canvas.scale(math.max(scale, 1e-3), 1);
     canvas.translate(-100, 0);
   }
 
-  /// Қулоқ шар атрофида [a] бурчакда (x = 100 + орбита·sin a).
-  static void _paintEar(Canvas canvas, double a) {
+  /// Қулоқ маркази [x] да ([avaRobotSphere]).
+  static void _paintEar(Canvas canvas, double x) {
     canvas.save();
-    canvas.translate(100 + _earOrbit * math.sin(a), _earY);
+    canvas.translate(x, _earY);
     canvas.drawRRect(RRect.fromRectAndRadius(_ear, const Radius.circular(13)), _earPaint);
     canvas.restore();
   }

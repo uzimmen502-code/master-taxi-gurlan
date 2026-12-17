@@ -27,7 +27,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 // Эга 2026-12-13: AI пуфакча — робот (4 ҳолат), ҳамма экранда.
-// Эга 2026-12-14 (пуфакча v2): 72 px; ҳар 7 с сакраш + тик ўқ атрофида айланиш; экран айлантирилса — четдан
+// Эга 2026-12-14 (пуфакча v2): 72 px (2026-12-17 дан 83 px, +15 %); ҳар 7 с сакраш + тик ўқ атрофида айланиш; экран айлантирилса — четдан
 // мўралайди (45°, 75 %, иккита қўл); мўралаётганга тегилса — сакраб чиқади ва салом; илова очилганда ҳақиқий
 // маълумотдан хабарлар (ҳар сакрашда биттадан, гап 6 с).
 // Эга 2026-12-14 (кейинги қарор): ўзича мўралаш (3 сакрашдан кейин) БЕКОР — фақат айлантирилганда; айлантириш
@@ -405,14 +405,15 @@ void main() {
   });
 
   group('ҳаракат', () {
-    testWidgets('72 px ҳамма экранда; ҳит-майдон роботдан кичик эмас', (tester) async {
+    testWidgets('83 px (эга 2026-12-17: 72 + 15 %) ҳамма экранда; ҳит-майдон роботдан кичик эмас', (tester) async {
       await _pumpApp(tester);
-      expect(tester.getSize(_robot), const Size(72, 72));
+      expect(kAvaBubbleSize, 83);
+      expect(tester.getSize(_robot), const Size(kAvaBubbleSize, kAvaBubbleSize));
       final hit = tester.getSize(_open);
-      expect(hit.width, greaterThanOrEqualTo(72));
-      expect(hit.height, greaterThanOrEqualTo(72));
+      expect(hit.width, greaterThanOrEqualTo(kAvaBubbleSize));
+      expect(hit.height, greaterThanOrEqualTo(kAvaBubbleSize));
       await _push(tester, const AvaBubbleScope(module: AvaBubbleModules.supermarket, child: Scaffold(body: Text('sm'))));
-      expect(tester.getSize(_robot), const Size(72, 72));
+      expect(tester.getSize(_robot), const Size(kAvaBubbleSize, kAvaBubbleSize));
     });
 
     testWidgets('ҳар 7 с да сакраш (айланиш билан); ўзича МЎРАЛАМАЙДИ — 3, 5, 10 сакрашдан кейин ҳам (эга 2026-12-14)',
@@ -431,7 +432,7 @@ void main() {
         expect(_count('peek'), 0, reason: '$n сакрашдан кейин ҳам мўраламайди');
         expect(_open, findsOneWidget);
         expect(_tilt(tester), 0);
-        expect(tester.getRect(_robot).left, closeTo(400 - 12 - 72, 0.5), reason: 'ўз жойида');
+        expect(tester.getRect(_robot).left, closeTo(400 - 12 - kAvaBubbleSize, 0.5), reason: 'ўз жойида');
       }
       expect(_count('hop'), 10);
     });
@@ -445,7 +446,7 @@ void main() {
       expect(kAvaPeekVisible, 0.75);
       _expectPeekPose(tester);
       final hit = tester.getRect(_peekF);
-      expect(400 - hit.left, greaterThanOrEqualTo(0.75 * 72), reason: 'ҳит-майдон кўринган қисмни тўлиқ қоплайди');
+      expect(400 - hit.left, greaterThanOrEqualTo(0.75 * kAvaBubbleSize), reason: 'ҳит-майдон кўринган қисмни тўлиқ қоплайди');
       // Айлантириш давом этса — мўралаб туради, сакраш йўқ.
       final g = await tester.startGesture(tester.getCenter(find.byKey(const ValueKey('home_list'))));
       for (var i = 0; i < 40; i++) {
@@ -459,24 +460,35 @@ void main() {
       await tester.pump();
     });
 
-    testWidgets('айланишда орқаси қараганда — юзсиз дубулға орқаси; бошида ва охирида — юз', (tester) async {
+    testWidgets('айланишда орқаси қараганда — юзсиз шар орқаси; бошида ва охирида — юз; силуэт доира (қисилмайди)',
+        (tester) async {
       await _pumpApp(tester);
+      final restSize = tester.getSize(_robot);
       await _advance(tester, _s(7));
       expect(_count('hop'), 1);
       final backs = <bool>[];
       final tops = <double>[];
+      final yaws = <double>[];
       for (var i = 0; i < 16; i++) {
         await tester.pump(const Duration(milliseconds: 50));
+        final r = _robotWidget(tester);
         if (find.byKey(const ValueKey('ava_bubble_spin')).evaluate().isNotEmpty) {
-          final spin = tester.widget<Transform>(find.byKey(const ValueKey('ava_bubble_spin'))).transform;
-          // rotateY: entry(0,0) = cos(θ) — манфий бўлса орқаси томошабинга қараган.
-          expect(_robotWidget(tester).back, spin.entry(0, 0) < 0);
+          // Шар (эга 2026-12-17): айланиш виджетни буриб қисмайди — робот ўзи чизади ([AvaRobot.yaw]).
+          expect(find.ancestor(of: _robot, matching: find.byType(Transform)).evaluate().every((e) {
+            final m = (e.widget as Transform).transform;
+            return m.entry(0, 0) > 0;
+          }), isTrue, reason: 'тик ўқ атрофида буриш (rotateY) йўқ');
+          expect(r.facingAway, math.cos(r.yaw) < 0);
         }
-        backs.add(_robotWidget(tester).back);
+        expect(tester.getSize(_robot), restSize, reason: 'силуэт ўлчами ўзгармайди');
+        yaws.add(r.yaw);
+        backs.add(r.facingAway);
         tops.add(tester.getRect(_robot).top);
       }
       expect(backs, contains(true), reason: 'ярим айланишда — орқаси');
       expect(backs.last, isFalse, reason: 'айланиш тугади — юзи');
+      expect(yaws.reduce(math.max), greaterThan(math.pi), reason: 'тўлиқ айланиш');
+      expect(yaws.last, 0);
       final rest = tops.last;
       expect(rest - tops.reduce(math.min), inInclusiveRange(10, 14), reason: '≈10–14 px сакраш');
     });
@@ -563,7 +575,7 @@ void main() {
       expect(_robotWidget(tester).mood, AvaRobotMood.happy);
       await _advance(tester, _s(0.8));
       expect(_open, findsOneWidget);
-      expect(tester.getRect(_robot).left, closeTo(400 - 12 - 72, 0.5), reason: 'ўз жойида');
+      expect(tester.getRect(_robot).left, closeTo(400 - 12 - kAvaBubbleSize, 0.5), reason: 'ўз жойида');
       expect(_balloonF, findsOneWidget);
       expect(find.text('ava_greet_home'), findsOneWidget);
       expect(_opened, isEmpty, reason: 'мўралаётганга тегиш — фақат чиқаради');
@@ -1051,7 +1063,7 @@ void main() {
       expect(rest.left, closeTo(12, 0.5));
       await _scroll(tester);
       expect(_peekF, findsOneWidget);
-      expect(tester.getRect(_robot).right / 72, closeTo(kAvaPeekVisible, 0.01), reason: 'чап четда ҳам 75 %');
+      expect(tester.getRect(_robot).right / kAvaBubbleSize, closeTo(kAvaPeekVisible, 0.01), reason: 'чап четда ҳам 75 %');
       expect(_tilt(tester), closeTo(math.pi / 4, 1e-6));
       await _until(tester, () => _count('return') == 1, max: _s(3));
       await _advance(tester, _s(1));
@@ -1222,7 +1234,7 @@ void main() {
       var sawBack = false;
       var minTop = rest;
       await _frames(tester, () {
-        sawBack |= _robotWidget(tester).back;
+        sawBack |= _robotWidget(tester).facingAway;
         minTop = math.min(minTop, tester.getRect(_robot).top);
         return _nowMs(tester) > hopAt + 20 &&
             find.byKey(const ValueKey('ava_bubble_spin')).evaluate().isEmpty &&
@@ -1268,7 +1280,7 @@ void main() {
       expect(_peekF, findsOneWidget);
       expect(_robotState(tester).debugFace, isNull, reason: 'мўралаётганда кулги йўқ');
       expect(openEyes(tester), 2);
-      const restLeft = 400 - 12 - 72.0;
+      const restLeft = 400 - 12 - kAvaBubbleSize;
       await tester.tapAt(Offset(394, tester.getRect(_robot).center.dy));
       final tapAt = _nowMs(tester);
       await tester.pump();
@@ -1493,7 +1505,7 @@ void main() {
       final shadow = tester.getRect(_shadowF);
       expect(shadow.center.dx, closeTo(robot.center.dx, 0.01), reason: 'роботнинг тагида');
       // Дубулға пасти — робот ўлчамининг 0,88 қисми (канвас 176/200).
-      final helmetBottom = robot.top + 0.88 * 72;
+      final helmetBottom = robot.top + 0.88 * kAvaBubbleSize;
       expect(shadow.top - helmetBottom, greaterThanOrEqualTo(5), reason: 'роботдан ажралган, оралиқ кўринади');
       expect(shadow.width, lessThan(robot.width * 0.75), reason: 'роботдан торроқ — ер сояси');
       expect(shadow.height, lessThan(shadow.width / 4), reason: 'ясси эллипс');
@@ -1501,8 +1513,8 @@ void main() {
       final s = _shadow(tester);
       expect((s.rise, s.scale, s.alpha), (0.0, 1.0, kAvaShadowAlpha), reason: 'тинч');
       final radii = paintedRadii(tester);
-      expect(radii.dx, closeTo(72 * kAvaShadowWidth / 2, 0.01));
-      expect(radii.dy, closeTo(72 * kAvaShadowHeight / 2, 0.01));
+      expect(radii.dx, closeTo(kAvaBubbleSize * kAvaShadowWidth / 2, 0.01));
+      expect(radii.dy, closeTo(kAvaBubbleSize * kAvaShadowHeight / 2, 0.01));
       // Соя пастига тегилса — остидаги экранга ўтади (пуфакча очилмайди).
       await tester.tapAt(Offset(shadow.center.dx, shadow.bottom - 1));
       await tester.pump();
@@ -1537,7 +1549,7 @@ void main() {
       }
       // Чизилгани ҳам шу ўлчамда.
       final s = _shadow(tester);
-      expect(paintedRadii(tester).dx, closeTo(72 * kAvaShadowWidth / 2 * s.scale, 0.01));
+      expect(paintedRadii(tester).dx, closeTo(kAvaBubbleSize * kAvaShadowWidth / 2 * s.scale, 0.01));
       // Аудит P1: пуфакча қатлами (ва ундан юқориси) қайта чизилмайди — фақат соя ва робот ўз қатламларида.
       final layer = tester.renderObject<RenderRepaintBoundary>(find.byKey(const ValueKey('ava_bubble_layer')));
       final shadowLayer =

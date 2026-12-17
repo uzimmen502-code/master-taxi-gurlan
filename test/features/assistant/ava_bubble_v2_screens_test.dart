@@ -8,6 +8,7 @@
 // `_zoom` — робот атрофи яқиндан.
 // Хабарлар — ҲАҚИҚИЙ ясовчилардан (avaRealtyMessage, avaPriceDropMessage) сохта маълумот билан.
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:ava_gurlan/core/l10n/l10n_extension.dart';
@@ -241,10 +242,11 @@ void main() {
       }
     }
 
+    // Шар (эга 2026-12-17): айланиш — [AvaRobot.yaw] (виджет бурилмайди).
     double spinCos() {
       final f = find.byKey(const ValueKey('ava_bubble_spin'));
       if (f.evaluate().isEmpty) return 1;
-      return t.widget<Transform>(f).transform.entry(0, 0);
+      return math.cos(t.widget<AvaRobot>(find.byType(AvaRobot)).yaw);
     }
 
     AvaRobotState robot() => t.state<AvaRobotState>(find.byType(AvaRobot));

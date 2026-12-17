@@ -31,7 +31,8 @@
 | `onLogisticsCustodyEvent` | default | us-central1 | firestore onCreate `custody_events/{eventId}` | «Jo'natma yetkazildi» хабари ОЛИБ ТАШЛАНДИ — энди demand `confirmDelivery` ёзади (3 тил, жўнатувчи + қабул қилувчи) |
 | `smPriceIndexNightly` | default | us-central1 | pubsub schedule | `sm_price_index` / `sm_price_index_groups` қаторларига ихтиёрий `d` (энг арзон сотувчи тумани, «Гурландан») |
 | `executeAccountDeletions` | default | us-central1 | pubsub `every 60 minutes` | янги қадам `delete_view_stats` (`shop_stats` кунлик + `shop_stats_total`, эски рақам ҳам) |
-| `assistantGetStatus` | default | us-central1 | callable | меҳмон (аноним сессия, телефонсиз) энди `unauthenticated` эмас — фақат `{enabled, guest:true}` (сервер калити; ПИИ/лимит/пакет йўқ); auth йўқ — аввалгидек рад. `origin/feat/ai-guest-status-srv` 6688992a |
+| `assistantGetStatus` | default | us-central1 | callable | меҳмон (аноним сессия, телефонсиз) энди `unauthenticated` эмас — фақат `{enabled, guest:true}` (сервер калити; ПИИ/лимит/пакет йўқ); auth йўқ — аввалгидек рад. `origin/feat/ai-guest-status-srv` 6688992a. Телефонли фойдаланувчига `priceSearch` = `{enabled` (фақат `priceSearchStage`), `dailyLimit: null` (= чексиз), `usedToday: 0}` — аввал `dailyLimit: 30`/ҳисоблагич (эга 2026-12-18; APK 148/149 иккала калитни `?? 0` билан ўқийди, UI'да ишлатмайди — CONFIRMED код) |
+| `assistantPriceSearch` | default | us-central1 | callable | **Эга 2026-12-18** («Нарх қидириш ёпилмасин»; Plus ва кунлик чекловни «олиб ташла»): дарвоза — фақат телефонли фойдаланувчи (`requireUid`, аввалгидек) + `settings/assistant.priceSearchStage` (off/internal/public, ўзгармаган). AI чат калити `enabled`, Plus (`plus_required`) ва кунлик чегара (`price_search_limit`) ОЛИБ ТАШЛАНДИ; `users/{uid}/assistant_usage` ўқилмайди/ёзилмайди (транзакция йўқ). `priceSearchDailyLimit` калити ўқилади, лекин ишлатилмайди. Чат (`assistantChat`), AI асбоби `price.compare` (`ava_ai/tools/commerce.js`), пакетлар — ЎЗГАРМАГАН. Шу branch'да яна: `includeSupermarket: true` → AVA Супермаркет учинчи манба (merge 1ae8a3fa) |
 | `quoteLogisticsOrder` | demand | europe-west1 | callable | «очиқ ҳудуд» дарвозаси (FAIL-CLOSED) |
 | `createLogisticsOrder` | demand | europe-west1 | callable | «очиқ ҳудуд» дарвозаси (FAIL-CLOSED); идемпотент такрор — эски буюртма қайтади; Почта шартлари: `termsAcceptedAt` = СЕРВЕР вақти, янги `termsVersion` майдони (8-бўлим) |
 | `createDemand` | demand | europe-west1 | callable | `demands.termsAcceptedAt` = СЕРВЕР вақти (клиент санаси фақат «рози: ҳа» белгиси); тури матн → Timestamp; схема ўзгармаган (9-бўлим) |
@@ -97,6 +98,13 @@
 6. Почта шартлари (8-бўлим): APK 149 ҳар доим тўғри шаклдаги версия юборади (`logistics_terms_v1_2026-12-17`, CONFIRMED
    `rel/149-app`), шунинг учун deploy тартиби муҳим эмас (INFERRED). Илова шарҳи «сервер `termsVersion`ни сақламайди»
    (`logistics_repository.dart`, `logistics_send_screen.dart`) бу deploy'дан кейин эскиради.
+7. **Нарх қидируви (`assistantPriceSearch`, эга 2026-12-18) — C0 аудитда текшириш:** production
+   `settings/assistant.priceSearchStage` қиймати (read-only, эга рухсати билан). `public` бўлмаса (йўқ = `off`), APK 149
+   робот варағидаги «Қаердан олсам арзон?» тугмаси ҲАММАГА «ёпиқ» (`price_search_off`) жавоб беради — UNKNOWN. AI чат
+   калитини (`enabled`) ўчириш энди нарх қидирувига таъсир қилмайди. Plus/кунлик чегара йўқлиги сабаб сўровлар сони
+   фақат фойдаланувчи хулқига боғлиқ (ҳар сўров: 3 манбанинг ҳар бири ≤ `priceSearchFetchLimit` (сукут 60) номзод +
+   дўкон/сотувчи/туман/тариф ўқишлари — INFERRED `price_search.js` + CF тест) — тезлик чегараси йўқ (PROPOSED: минутлик
+   чегара, эга қарори).
 
 ## 8. Почта шартлари — сервер вақти + версия (эга «ҳа», 2026-12-18; CLAUDE.md 18-банд)
 

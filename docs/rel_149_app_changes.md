@@ -103,8 +103,8 @@ APK 148 (abacd4a5) да 7 761 калит → 149 да **7 948** (ҳар 3 тил
 | 1b. 7 та шаффоф хизмат белгиси PNG → WebP (кўриниш бир хил, `kServiceGlyphWebps`) | 1b331aa0 | 1 593 816 → 434 862 = **1 158 954** |
 | 1c. Native splash қолдиқлари (`background.png` ×3, `splash.png` ×5) | bbe63f33 | **1 330 898** |
 | 1d. `permission_handler` (DEX), `graphview` пакетлари | fb1184c5 | DEX ўн КБлаб (UNKNOWN аниқ) |
-| 1e. `incoming_ring.wav` → `.ogg` (Vorbis q10, ном ўзгармаган) | 31625190 | 498 420 → 78 085 = **420 335** |
-| **Жами (файллар)** | | **≈ 14 084 561 B (≈ 14,1 МБ)** |
+| ~~1e. `incoming_ring.wav` → `.ogg`~~ — ЭГА РАД ЭТДИ («буни ўзгартирма», 2026-12-18): асл WAV байтма-байт қайтарилди | 31625190 → revert | 0 |
+| **Жами (файллар)** | | **≈ 13 664 226 B (≈ 13,7 МБ)** |
 
 Қолдирилди: `service_jobs.png`, `service_yuk_local.png`, `banner_food/marshrut/intercity.jpg` (567 301 B) — тестлар
 уларни юклайди (2 тест бошқа расмга ўтказилса ўчириш мумкин — PROPOSED); `cupertino_icons` — `chewie` унга таянади.
@@ -125,18 +125,14 @@ APK 148 (abacd4a5) да 7 761 калит → 149 да **7 948** (ҳар 3 тил
 
 ### Сайт учун APK (қурилмаган — C босқичи)
 
-Эга сўраган буйруқ (x86_64 чиқарилади, −43,9 МБ):
-
-```
-flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64
-```
-
-Натижа: `build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk` ва `app-arm64-v8a-release.apk` (2 файл).
-ДИҚҚАТ (CONFIRMED, Flutter 3.41.7 `FlutterPlugin.kt` 621–625): `--split-per-abi` versionCode'ни ўзгартиради —
-v7a = 1000 + 149 = **1149**, arm64 = 2000 + 149 = **2149**. Шундан кейин сайтга split'сиз APK (versionCode 150…)
-қўйилса, бу телефонлар уни «янгилаш» сифатида ўрната ОЛМАЙДИ — split'ни доим давом эттириш керак. Сайтда битта
-ҳавола бўлгани учун муқобил (PROPOSED): битта файл, 2 ABI, versionCode 149 ўзгармайди (≈ 105 МБ, INFERRED):
+ЯГОНА тавсия этилган буйруқ (эга 2026-12-18, «1-вариант»): БИТТА файл, 2 ABI (arm + arm64), x86_64 чиқарилади
+(−43,9 МБ), versionCode ўзгармайди (149):
 
 ```
 flutter build apk --release --target-platform android-arm,android-arm64
 ```
+
+Натижа: `build/app/outputs/flutter-apk/app-release.apk` (≈ 105 МБ, INFERRED) — сайтдаги барча ҳаволалар шу битта файл.
+
+РАД ЭТИЛДИ (эга 2026-12-18): `--split-per-abi` варианти — Flutter 3.41.7 (`FlutterPlugin.kt` 621–625, CONFIRMED)
+versionCode'ни v7a = 1149, arm64 = 2149 га ўзгартиради; кейин split'сиз APK (150…) «янгилаш» сифатида ўрнатилмасди.

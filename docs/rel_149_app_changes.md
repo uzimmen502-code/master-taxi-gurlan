@@ -92,3 +92,39 @@ APK 148 (abacd4a5) да 7 761 калит → 149 да **7 948** (ҳар 3 тил
   `test/core/app_colors_usage_test.dart` («асосий тугма қўлда тўқ сариққа бўялмаган»:
   `ava_tour_overlay.dart:749 AvaLight.brand`) — манба `feat/onboarding-149` 5bdf8ceb да ҳам айни шундай йиқилади
   (merge сабаб эмас); тур файли кейинги вазифада (tour v4) тузатилади.
+
+## 6. APK ҳажми (эга 2026-12-18 «розиман», аудит `apk_size_audit_report_2026-12-17.md`)
+
+Манба файллар ҳажми (CONFIRMED, байт; APK ичидаги сиқилган ҳажм бироз фарқ қилади):
+
+| Иш | Commit | Тежам |
+|---|---|---|
+| 1a. 30 та ишлатилмайдиган расм ўчирилди + `splash_logo.png` бундлга кирмайдиган `assets/icon/`га кўчди | 8d49b3f9 (файллар), 9d66fbbf (pubspec) | 10 617 575 + 556 799 = **11 174 374** |
+| 1b. 7 та шаффоф хизмат белгиси PNG → WebP (кўриниш бир хил, `kServiceGlyphWebps`) | 1b331aa0 | 1 593 816 → 434 862 = **1 158 954** |
+| 1c. Native splash қолдиқлари (`background.png` ×3, `splash.png` ×5) | bbe63f33 | **1 330 898** |
+| 1d. `permission_handler` (DEX), `graphview` пакетлари | fb1184c5 | DEX ўн КБлаб (UNKNOWN аниқ) |
+| 1e. `incoming_ring.wav` → `.ogg` (Vorbis q10, ном ўзгармаган) | 31625190 | 498 420 → 78 085 = **420 335** |
+| **Жами (файллар)** | | **≈ 14 084 561 B (≈ 14,1 МБ)** |
+
+Қолдирилди: `service_jobs.png`, `service_yuk_local.png`, `banner_food/marshrut/intercity.jpg` (567 301 B) — тестлар
+уларни юклайди (2 тест бошқа расмга ўтказилса ўчириш мумкин — PROPOSED); `cupertino_icons` — `chewie` унга таянади.
+Қилинмади: 1f Inter шрифт субсети — субсет воситаси (fontTools) репода/компьютерда йўқ (янги юклаб олиш керак) ва
+фойдаланувчи матнидаги (исм, маҳсулот номи) белгилар қамровини кафолатлаб бўлмайди — SKIP; ML Kit unbundled — эга «йўқ».
+
+### Сайт учун APK (қурилмаган — C босқичи)
+
+Эга сўраган буйруқ (x86_64 чиқарилади, −43,9 МБ):
+
+```
+flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64
+```
+
+Натижа: `build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk` ва `app-arm64-v8a-release.apk` (2 файл).
+ДИҚҚАТ (CONFIRMED, Flutter 3.41.7 `FlutterPlugin.kt` 621–625): `--split-per-abi` versionCode'ни ўзгартиради —
+v7a = 1000 + 149 = **1149**, arm64 = 2000 + 149 = **2149**. Шундан кейин сайтга split'сиз APK (versionCode 150…)
+қўйилса, бу телефонлар уни «янгилаш» сифатида ўрната ОЛМАЙДИ — split'ни доим давом эттириш керак. Сайтда битта
+ҳавола бўлгани учун муқобил (PROPOSED): битта файл, 2 ABI, versionCode 149 ўзгармайди (≈ 105 МБ, INFERRED):
+
+```
+flutter build apk --release --target-platform android-arm,android-arm64
+```

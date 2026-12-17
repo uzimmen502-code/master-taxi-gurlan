@@ -51,9 +51,6 @@ import 'package:flutter/scheduler.dart';
 /// битта тушади (30 %), пастдан қайтаётганларнинг 25 % и тепага чиқади (аввал 15 % — дақиқасига камаймасин). Эга
 /// 2026-12-15 (кўриб чиқиб): гаплар исталган одамдан, оралиқ аввалгидек ~2 с; исм билан чақиришни исталган одам(лар)
 /// айтади — кетма-кетлик ва оралиқ (0 / 2,75 / 5,5 с) аввалгидек; бир вақтда битта воқеа.
-/// Эга 2026-12-17 («гап карточка сарлавҳасини ёпмасин»; APK 148 да «AVA Супермаркет» сарлавҳаси устидан ўтарди):
-/// ёзувнинг [HomeCrowdClear] (карточка сарлавҳаси) устига тушган қисми чизилмайди — юмшоқ чет билан ўчирилади;
-/// сарлавҳа доим ўқилади, ёзувнинг қолган қисми, вақти ва йўли ўзгармайди.
 /// Карточкалар ўзгармайди (дизайн, расм, матн, босиш): қатлам [IgnorePointer]. «Ҳаракатни камайтириш» ёқилган —
 /// анимация йўқ; экрандан скролл билан чиққанда ёки [TickerMode] ўчганда (бошқа таб) — тўхтайди, қайтганда шу
 /// жойидан давом этади; янги қатлам — яна бошидан (чақириш 1 с да).
@@ -205,21 +202,6 @@ class _HomeCardsCrowdOverlayState extends State<HomeCardsCrowdOverlay> with Sing
     }
   }
 
-  /// Эга 2026-12-17: шу қатлам ичидаги [HomeCrowdClear] лар (карточка сарлавҳалари) — ёзувлар уларнинг устида чизилмайди.
-  final _clear = <_HomeCrowdClearState>{};
-
-  /// [_clear] жойлари қатлам координатасида. Painter'дан, чизиш пайтида чақирилади — layout тугаган, жойлар шу кадрники
-  /// (кечикиш йўқ, биринчи кадрда ҳам).
-  List<Rect> _clearRects() {
-    final self = context.findRenderObject();
-    if (_clear.isEmpty || self is! RenderBox || !self.attached) return const [];
-    return [
-      for (final c in _clear)
-        if ((c.mounted ? c.context.findRenderObject() : null) case final RenderBox b when b.attached && b.hasSize)
-          MatrixUtils.transformRect(b.getTransformTo(self), Offset.zero & b.size),
-    ];
-  }
-
   // Олдинги кадр layout'идан ўқилади (ticker фазасида) — 1 кадр кечикиш сезилмайди.
   void _measureCeiling() {
     final self = context.findRenderObject();
@@ -308,7 +290,6 @@ class _HomeCardsCrowdOverlayState extends State<HomeCardsCrowdOverlay> with Sing
                 painter: _CrowdPainter(
                   time: _time,
                   ceiling: _ceiling,
-                  clear: _clearRects,
                   texts: texts,
                   origin: _origin,
                   callFrom: _callFrom,
@@ -334,46 +315,6 @@ class _UpToCeiling extends CustomClipper<Rect> {
   @override
   bool shouldReclip(_UpToCeiling old) => old.ceiling != ceiling;
 }
-
-/// Эга 2026-12-17 («одамчалар гапи карточка сарлавҳасини ҳеч қачон ёпмасин»): шу виджет эгаллаган жойда
-/// [HomeCardsCrowdOverlay] ёзувлари чизилмайди (атрофида юмшоқ чет билан ўчирилади). Карточка сарлавҳасини ўрайди
-/// ([HomeLiteCard]); қатлам ичида бўлмаса — ҳеч нарса қилмайди (кўриниши ва жойи ўзгармайди).
-class HomeCrowdClear extends StatefulWidget {
-  const HomeCrowdClear({super.key, required this.child});
-
-  final Widget child;
-
-  @override
-  State<HomeCrowdClear> createState() => _HomeCrowdClearState();
-}
-
-class _HomeCrowdClearState extends State<HomeCrowdClear> {
-  _HomeCardsCrowdOverlayState? _host;
-
-  void _attach() => _host = context.findAncestorStateOfType<_HomeCardsCrowdOverlayState>()?.._clear.add(this);
-
-  @override
-  void initState() {
-    super.initState();
-    _attach();
-  }
-
-  @override
-  void activate() {
-    super.activate();
-    _attach(); // GlobalKey билан бошқа жойга кўчирилди
-  }
-
-  @override
-  void deactivate() {
-    _host?._clear.remove(this);
-    _host = null;
-    super.deactivate();
-  }
-
-  @override
-  Widget build(BuildContext context) => widget.child;
-}
 // ─── Модель ──────────────────────────────────────────────────────────────────
 
 // Эга 2026-12-15 (B вариант, «одамлар жуда зич»): янги гуруҳ ҳар 7 с, гуруҳда 2–3 киши (жуфт гуруҳ — 3, тоқ — 2):
@@ -396,8 +337,6 @@ const _phraseSlots = 7; // эга матнидаги гаплар сони (home
 // ёзув билан экран чети орасидаги энг кам жой.
 const _phraseFont = 20.0, _phraseWrap = 280.0, _phraseStroke = 4.0, _textMargin = 4.0;
 const _phraseInk = Color(0xFF15803D);
-// Эга 2026-12-17: сарлавҳа ([HomeCrowdClear]) атрофида ёзув тўлиқ ўчириладиган чет ва ундан кейинги юмшоқ ўтиш (px).
-const _clearPad = 2.0, _clearSoft = 6.0;
 // Эга 2026-12-08: исм билан чақириш гаплари (уч гап) — тўқроқ яшил, оддий гаплардан ажралиб турсин.
 const _callInk = Color(0xFF14532D);
 
@@ -1489,7 +1428,6 @@ class _CrowdPainter extends CustomPainter {
   _CrowdPainter({
     required this.time,
     required this.ceiling,
-    required this.clear,
     required this.texts,
     required this.origin,
     required this.base,
@@ -1512,9 +1450,6 @@ class _CrowdPainter extends CustomPainter {
 
   /// Ёзувлар эрийдиган чизиқ (ticker ҳар кадрда [time] дан олдин янгилайди — алоҳида тинглаш шарт эмас).
   final ValueListenable<double> ceiling;
-
-  /// Эга 2026-12-17: карточка сарлавҳалари ([HomeCrowdClear]) қатлам координатасида — ёзув уларнинг устида чизилмайди.
-  final List<Rect> Function() clear;
 
   /// Оддий гаплар ва (эга 2026-12-06) исм билан чақириш гаплари — ўлчами билан (эгаси — State).
   final _TalkTexts texts;
@@ -1605,12 +1540,10 @@ class _CrowdPainter extends CustomPainter {
         }
       }
     }
-    // Эга 2026-12-17: сарлавҳалар жойи — фақат ёзув бўлса ўлчанади.
-    final clear = talks.any((e) => e.said) ? this.clear() : const <Rect>[];
     for (final e in talks) {
       if (!e.said) continue;
       if (e.isCall) {
-        _drawCall(canvas, e, t, w, lower, clear);
+        _drawCall(canvas, e, t, w, lower);
       } else {
         // Эга 2026-12-06: гап айтган одами устида у билан бирга юради (2026-12-07: сиғмаса — кичрайтирилган; пастки
         // қатордан қайтаётган ҳам гапиради — ёзуви ўша қатор устидан чиқади).
@@ -1620,16 +1553,14 @@ class _CrowdPainter extends CustomPainter {
         final run = e.dir > 0, at = e.at - g.start;
         _drawPhrase(canvas, texts.phrases[e.n], run ? g.runX(p, t - g.start) : g.retX(p, t - g.start, w),
             (t - e.at) / _phraseLife, w,
-            factor: e.scales.single,
-            y0: ((run ? g.runLowAt(p, at) : g.lowAt(p, at)) ? low : base) - 24,
-            clear: clear);
+            factor: e.scales.single, y0: ((run ? g.runLowAt(p, at) : g.lowAt(p, at)) ? low : base) - 24);
       }
     }
   }
 
   /// Эга 2026-12-06: уч гап — оддий гапдек (пуфаксиз) ҳар бири ўз одамининг тепасидан чиқиб кўтарилади, катталашади ва
   /// у билан бирга юради; кейингиси чиққанда олдингиси хиралашиб йўқолади (кўтарилишда давом этиб), янгиси устида.
-  void _drawCall(Canvas canvas, _Talk c, double t, double w, bool lower, List<Rect> clear) {
+  void _drawCall(Canvas canvas, _Talk c, double t, double w, bool lower) {
     final u = t - c.at;
     for (var j = 0; j < 3; j++) {
       final p = (u - _lineStart(j)) / _phraseLife;
@@ -1637,7 +1568,7 @@ class _CrowdPainter extends CustomPainter {
       if (p < 0 || p > 1 || fade <= 0) continue;
       final g = _group(c.speakers[j].$1, w, lower);
       final x = g.rowX(g.people[c.speakers[j].$2], t - g.start, w, c.dir);
-      _drawPhrase(canvas, texts.calls![j], x, p, w, alpha: fade, factor: c.scales[j], ink: _callInk, clear: clear);
+      _drawPhrase(canvas, texts.calls![j], x, p, w, alpha: fade, factor: c.scales[j], ink: _callInk);
     }
   }
 
@@ -1645,7 +1576,7 @@ class _CrowdPainter extends CustomPainter {
   /// ва шифт остида эрийди ([p] — 0..1, гап бошидан; [alpha] — қўшимча шаффофлик, чақиришда кейинги гап чиққанда;
   /// [factor] — шу гап катталиги улуши, эга 2026-12-07: сиғмаса < 1).
   void _drawPhrase(Canvas canvas, String text, double x, double p, double w,
-      {double alpha = 1, double factor = 1, double? y0, Color ink = _phraseInk, List<Rect> clear = const []}) {
+      {double alpha = 1, double factor = 1, double? y0, Color ink = _phraseInk}) {
     final scale = factor * _phraseScale(p);
     final a = _phraseAlpha(p) * alpha;
     final blur = p < 0.82 ? 0.0 : (p - 0.82) / 0.18 * 2.2;
@@ -1667,18 +1598,6 @@ class _CrowdPainter extends CustomPainter {
     final yEnd = ceiling.value + th / 2; // ёзув тепаси қидирув майдончаси остига етганда эрийди
     final cy = ui.lerpDouble(y0 ?? base - 24, yEnd, p)!; // одамча бошидан
     final cx = _textX(x, fill.width, scale, w); // одам устида (у четдан чиқмайдиган пайтда гапиради)
-    // Эга 2026-12-17: ёзув сарлавҳага яқин бўлса — алоҳида қатламда чизилиб, сарлавҳа устидаги қисми ўчирилади
-    // ([_eraseOver]). Қатлам фақат шунда (ёзув чегараси — оқ ҳошия ва хиралашиш билан).
-    final box = Rect.fromCenter(
-            center: Offset(cx, cy),
-            width: (fill.width + _phraseStroke) * scale,
-            height: (fill.height + _phraseStroke) * scale)
-        .inflate(3 * blur + 2);
-    final near = [
-      for (final r in clear)
-        if (r.inflate(_clearPad + 2 * _clearSoft).overlaps(box)) r,
-    ];
-    if (near.isNotEmpty) canvas.saveLayer(box, Paint());
     canvas
       ..save()
       ..translate(cx, cy)
@@ -1687,27 +1606,8 @@ class _CrowdPainter extends CustomPainter {
     outline.paint(canvas, off);
     fill.paint(canvas, off);
     canvas.restore();
-    if (near.isNotEmpty) {
-      for (final r in near) {
-        _eraseOver(canvas, r);
-      }
-      canvas.restore();
-    }
     outline.dispose();
     fill.dispose();
-  }
-
-  /// Эга 2026-12-17: сарлавҳа [r] устидаги ёзув пикселлари ўчирилади — [_clearPad] гача тўлиқ, ундан ташқарида
-  /// [_clearSoft] бўйлаб юмшоқ (ёзув сарлавҳа «ортидан» ўтгандек кўринади, кесилган қирра йўқ).
-  void _eraseOver(Canvas canvas, Rect r) {
-    final core = r.inflate(_clearPad);
-    canvas
-      ..drawRRect(
-          RRect.fromRectAndRadius(core.inflate(_clearSoft), const Radius.circular(2 * _clearSoft)),
-          Paint()
-            ..blendMode = BlendMode.dstOut
-            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, _clearSoft / 2))
-      ..drawRect(core, Paint()..blendMode = BlendMode.dstOut);
   }
 
   /// Сирпанаётганнинг ортидан хира из (кўзга «сирпаниш» деб ўқилсин).
@@ -2009,7 +1909,6 @@ class _CrowdPainter extends CustomPainter {
       old.texts != texts ||
       old.base != base ||
       old.ceiling != ceiling ||
-      old.clear != clear ||
       old.origin != origin ||
       old.callFrom != callFrom ||
       old.start != start;

@@ -2,9 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
-import 'package:ava_gurlan/core/theme/app_theme.dart';
 import 'package:ava_gurlan/features/home/widgets/home_cards_crowd_overlay.dart';
-import 'package:ava_gurlan/features/home/widgets/home_lite_cards.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -1338,126 +1336,6 @@ void main() {
       expect((await inkNow(t)).ink, greaterThan(50), reason: 'кўринган вақт d + 5,0 — биринчи чақириш');
       await t.pumpWidget(const SizedBox());
       scroll.dispose();
-    });
-
-    // Эга 2026-12-17 («гап карточка сарлавҳасини ёпмасин»; APK 148 да «AVA Супермаркет» сарлавҳаси устидан ўтарди).
-    // ҲАҚИҚИЙ карточкалар (HomeLiteSection + HomeLiteCard, иловадаги leadingPairWrapper каби), uz_Cyrl гаплари, исм
-    // билан. Ёзув сарлавҳа устидан ўтадиган пайтлар — зонддан (painter билан ўша модел); ўша пайтдаги расм қатламсиз
-    // («ҳаракатни камайтириш») расм билан солиштирилади: сарлавҳа ичида бирорта пиксел ўзгармаган, ёзувнинг қолгани эса
-    // чизилган (фақат сарлавҳа устидаги қисми ўчирилган).
-    testWidgets('эга 2026-12-17: ёзув карточка сарлавҳасини ёпмайди (Супермаркет ва пастки карточка)', (t) async {
-      const cap = ValueKey('clear_capture');
-      final real = phrasesOf('uz_Cyrl');
-      HomeLiteCardData card(String id, String title) =>
-          HomeLiteCardData(id: id, title: title, caption: 'Озиқ-овқат уйингизгача', icon: Icons.store, onTap: () {});
-      Widget scene({required bool motion}) => MaterialApp(
-            theme: AppTheme.light,
-            home: MediaQuery(
-              data: MediaQueryData(size: const Size(400, 800), disableAnimations: !motion),
-              child: Scaffold(
-                body: Center(
-                  child: RepaintBoundary(
-                    key: cap,
-                    child: SizedBox(
-                      width: 360,
-                      child: DefaultTextStyle.merge(
-                        style: const TextStyle(fontFamily: 'Inter'), // зонд ҳам Inter билан ўлчайди
-                        child: HomeLiteSection(
-                          title: 'Бозорлар',
-                          leadingPairWrapper: (pair) => HomeCardsCrowdOverlay(
-                            phrases: real,
-                            viewerName: 'Алишер',
-                            viewerGender: 'male',
-                            callTexts: texts('uz_Cyrl'),
-                            topCardHeight: kHomeLiteCardHeight,
-                            child: pair,
-                          ),
-                          cards: [card('sm', 'AVA Супермаркет'), card('fc', 'FOOD City')],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          );
-      Future<(int, ByteData)> shot() async {
-        final boundary = t.renderObject<RenderRepaintBoundary>(find.byKey(cap));
-        final image = (await t.runAsync(() => boundary.toImage()))!;
-        final bytes = (await t.runAsync(() => image.toByteData()))!;
-        final w = image.width;
-        image.dispose();
-        return (w, bytes);
-      }
-
-      // Қатламсиз расм ва жойлар (қатлам ва сарлавҳалар — расм координатасида).
-      await t.pumpWidget(scene(motion: false));
-      final (imgW, still) = await shot();
-      final origin = t.getTopLeft(find.byKey(cap));
-      final layer = t.getRect(find.byType(HomeCardsCrowdOverlay)).shift(-origin);
-      final titles = {
-        for (final id in ['sm', 'fc']) id: t.getRect(find.byKey(ValueKey('home_lite_title_$id'))).shift(-origin),
-      };
-      expect(layer.height, 2 * kHomeLiteCardHeight + 10, reason: 'иловадагидек: 76 + 10 + 76');
-      final pr = HomeCrowdCallProbe(
-          width: layer.width,
-          phrases: real,
-          callLines: homeCrowdCallLines(name: 'Алишер', gender: 'male', texts: texts('uz_Cyrl')),
-          fontFamily: 'Inter');
-      // Ёзув сарлавҳа устида (кесишма ≥ 60 px², шаффоф эмас) ва ярмидан кўпи ундан ташқарида бўлган пайтлар — ҳар
-      // сарлавҳага 3 тадан, турли гаплардан.
-      double area(Rect r) => r.width <= 0 || r.height <= 0 ? 0 : r.width * r.height;
-      final moments = <(double, String, Rect)>[];
-      for (final id in ['sm', 'fc']) {
-        final title = titles[id]!.shift(-layer.topLeft);
-        var found = 0;
-        for (var u = 0.0; u < 240 && found < 3; u += 0.05) {
-          for (final l in pr.lines(pr.origin + u)) {
-            final box = Rect.fromCenter(center: Offset(l.x, l.y), width: l.width, height: l.height);
-            final hit = area(box.intersect(title));
-            final outside = area(box) - area(box.intersect(title.inflate(16)));
-            if (l.alpha < 0.6 || hit < 60 || outside < area(box) / 2) continue;
-            moments.add((u, id, box.shift(layer.topLeft)));
-            found++;
-            u += 3; // кейинги гап
-            break;
-          }
-        }
-        expect(found, 3, reason: '$id: ёзув сарлавҳа устидан ўтадиган пайтлар бор');
-      }
-      moments.sort((a, b) => a.$1.compareTo(b.$1));
-
-      // Ўзгарган пиксел сони (ранг каналларидан бири 3 дан ортиқ фарқ қилса) — [r] ичида, [skip] дан ташқарида.
-      int changed(ByteData now, Rect r, {Rect? skip}) {
-        var n = 0;
-        for (var y = math.max(0, r.top.floor()); y < r.bottom.ceil(); y++) {
-          for (var x = math.max(0, r.left.floor()); x < math.min(imgW, r.right.ceil()); x++) {
-            if (skip != null && skip.contains(Offset(x + 0.5, y + 0.5))) continue;
-            final i = (y * imgW + x) * 4;
-            for (var c = 0; c < 4; c++) {
-              if ((now.getUint8(i + c) - still.getUint8(i + c)).abs() > 3) {
-                n++;
-                break;
-              }
-            }
-          }
-        }
-        return n;
-      }
-
-      await t.pumpWidget(scene(motion: true));
-      await t.pump(); // биринчи tick — кўринган вақт 0
-      var now = 0.0;
-      for (final (u, id, box) in moments) {
-        await advance(t, u - now);
-        now = u;
-        final (_, img) = await shot();
-        expect(changed(img, titles[id]!), 0, reason: '$id ($u с): сарлавҳа устида ёзувдан бирорта пиксел йўқ');
-        expect(changed(img, box, skip: titles[id]!.inflate(16)), greaterThan(30),
-            reason: '$id ($u с): ёзувнинг сарлавҳадан ташқаридаги қисми чизилган');
-      }
-      expect(t.takeException(), isNull);
-      await t.pumpWidget(const SizedBox());
     });
   });
 }

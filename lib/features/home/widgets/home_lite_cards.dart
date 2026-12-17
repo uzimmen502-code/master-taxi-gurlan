@@ -3,7 +3,6 @@ import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../../core/theme/ava_tokens.dart';
 import 'ava_section.dart' show HomeSectionFrame, kHomeSectionGap;
-import 'home_cards_crowd_overlay.dart' show HomeCrowdClear;
 import '../../car_insurance/widgets/car_insurance_home_section.dart' show carInsuranceHomeCard, carInsuranceHomeVisible;
 import 'home_dating_section.dart' show datingSectionVisibleFor;
 
@@ -193,15 +192,12 @@ class HomeLiteCard extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        // Эга 2026-12-17: одамчалар гапи сарлавҳани ёпмайди ([HomeCrowdClear]; қатламдан ташқарида — таъсирсиз).
-                        HomeCrowdClear(
-                          child: Text(
-                            data.title,
-                            key: ValueKey('home_lite_title_${data.id}'),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: titleStyle,
-                          ),
+                        Text(
+                          data.title,
+                          key: ValueKey('home_lite_title_${data.id}'),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: titleStyle,
                         ),
                         if (data.caption.isNotEmpty) ...[
                           const SizedBox(height: 2),

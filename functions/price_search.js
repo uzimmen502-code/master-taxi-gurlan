@@ -26,6 +26,22 @@
  *   - Якуний нарх ҲАР ДОИМ буюртма пайтида серверда (мавжуд буюртма занжирлари ўзгармайди).
  * РЕКЛАМА: `boostUntil` тартибга ТАЪСИР ҚИЛМАЙДИ — фақат `sponsored: true` белгиси (PROPOSED).
  * ЖАМИ: чакана — 1 бирлик; улгуржи — минимал буюртма (MOQ) миқдори (CONFIRMED, эга 2026-11-17).
+ *
+ * AVA СУПЕРМАРКЕТ (эга 2026-12-18 «супермаркетни ҳам қўш») — учинчи манба `platform_products`, ФАҚАТ сўралса
+ *   (`includeSupermarket: true` — янги илова; эски APK 148 SM таклифини чакана экранида очарди, AI `price.compare`'да
+ *   ўз SM йўли бор — иккаласига ҳам жавоб ўзгармайди, 26-банд). Қоидалар — Супермаркетнинг ЎЗ функциялари (7-банд):
+ *   - дарвоза: supermarket.supermarketGate (модул 'supermarket', оддий харидор); `settings/app` етказиш % йўқ → манба ёпиқ;
+ *   - сотувда: sm_price_index.orderableOffer (намуна/ўчирилган эмас, offerSellable, қолдиқ ≥ энг кам миқдор) +
+ *     farmerClosedFor (деҳқон режими ҳамма учун очиқ бўлмаса шартномали таклиф йўқ; шартнома ЖОНЛИ ўқилади);
+ *   - вилоят: placeSupermarketOrder OFFER_REGION_MISMATCH (sm_offers.regionAllows), харидор хизмат вилояти —
+ *     geo_districts (сервер) + settings/sm_service_regions (sm_partners.serviceRegionOf); шартномали деҳқон қатори —
+ *     хўжалик вилояти харидорникига тенг (REGION_NOT_SERVED);
+ *   - нарх: supermarket.buyerPriceOf (AVA устамаси билан, SM карточкаси кўрсатгани); миқдор — энг кам буюртма
+ *     (sm_price_index.minOrderMilliOf); товар суммаси ва етказиш ҳақи — supermarket.priceSupermarketOrder (буюртма
+ *     функциясининг ўзи, битта қатор): ҳақ = товар × platformDeliveryFeePercent (деҳқон қатори — feeBps). Ҳақ товар
+ *     суммасининг фоизи — битта маҳсулот учун аниқ ҳисобланади (саватда фақат яхлитлаш фарқи); тортиладиган товар —
+ *     `weighed: true` (тахминий). Бирлик нархи — sm_price_index.basisOf (иловадаги SmOffer.unitPriceOfPack формуласи).
+ *   - махфийлик (оферта 10-банди): ҳамкор исми/телефони/манзили ЙЎҚ — `sellerName: ''`, `ownerPhone: null`.
  */
 'use strict';
 
@@ -35,12 +51,33 @@ const localTariff = require('./restaurant_delivery_tariff');
 const zoneTariff = require('./logistics_tariff');
 const platformPricing = require('./platform_pricing');
 const { isLargeDeliveryLine } = require('./business_orders');
+const sm = require('./supermarket');
+const smIndex = require('./sm_price_index');
+const smPartners = require('./sm_partners');
+const farmerDirect = require('./sm_farmer_direct');
+const { feeConfigFromApp } = require('./platform_delivery_fee');
+// ava_ai/domain/sm_offers.js бу модулни (parseQuery) талаб қилади — айланма require бўлмаслиги учун кеч юкланади.
+let smOffersMod = null;
+const smOffers = () => smOffersMod || (smOffersMod = require('./ava_ai/domain/sm_offers'));
 
 const RETAIL = 'retail';
 const WHOLESALE = 'wholesale';
+const SUPERMARKET = 'supermarket';
 const SRC_RETAIL = 'tv_shop_items';
 const SRC_WHOLESALE = 'wholesale_products';
+const SRC_SUPERMARKET = 'platform_products';
 const MARKET_CHINA = 'china';
+/** SM манбаи ҳолати (жавобдаги `supermarketStatus`). */
+const SM_STATUS = Object.freeze({
+  NOT_REQUESTED: 'not_requested',
+  OK: 'ok',
+  MODULE_CLOSED: 'module_closed',
+  TARIFF_NOT_CONFIGURED: 'tariff_not_configured',
+});
+/** Ҳужжат id сифатида ишлатиладиган сотувчи id (sm_farmer_contracts/{sellerId}). */
+const DOC_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+/** Тортиш ушлаб туриши қидирувда ҳисобланмайди (у вақтинча ушлаш, нарх эмас). */
+const NO_HOLD = Object.freeze({ bps: 0, rounding: sm.HOLD_ROUNDING });
 
 const MAX_QUERY_CHARS = 100;
 const MAX_QUERY_WORDS = 4;
@@ -245,6 +282,83 @@ function wholesaleOfferFrom(id, d) {
   };
 }
 
+/**
+ * SM таклифи деҳқон шартлари билан сотиладими (placeSupermarketOrder: planFarmerOrder + кучдаги шартнома).
+ * ctx.contracted — шартномаси бугун кучдаги ҳамкор калитлари.
+ */
+function smFarmerLine(id, d, ctx) {
+  return farmerDirect.planFarmerOrder([{ productId: id }], { [id]: d }, ctx.farmer || null, ctx.contracted || new Set()).farmer;
+}
+
+/**
+ * Супермаркет таклифи (`platform_products`) — ОДДИЙ харидор ҲОЗИР буюртма қила оладигани, акс ҳолда null.
+ * ctx: { feeConfig (settings/app), farmer (farmerSettingsOf | null), contracted: Set<partnerKey>, farmRegions:
+ *   Map<partnerKey, хизмат вилояти>, buyerRegionId (хизмат вилояти), groupUnits: {groupId: unit} }.
+ * Қоидалар буюртма йўлиники (файл бошидаги изоҳ); товар суммаси ва ҳақ — priceSupermarketOrder.
+ */
+function supermarketOfferFrom(id, d, ctx) {
+  if (!id || !ctx || !ctx.feeConfig || !smIndex.orderableOffer(d)) return null;
+  const price = sm.buyerPriceOf(d);
+  if (!isPosInt(price) || price > MAX_PRICE) return null;
+  if (!smOffers().regionAllows(d, ctx.buyerRegionId || '')) return null;
+  if (smIndex.farmerClosedFor(d, ctx.farmer || null, ctx.contracted || new Set())) return null;
+  const farmerLine = smFarmerLine(id, d, ctx);
+  if (farmerLine) {
+    // Вилоят ичида етказиш — AVA курьери: хўжалик хизмат вилояти харидорникига тенг (буюртмада REGION_NOT_SERVED).
+    const farm = ctx.farmRegions instanceof Map ? ctx.farmRegions.get(d.smPartnerKey) : '';
+    if (!ctx.buyerRegionId || farm !== ctx.buyerRegionId) return null;
+  }
+  const qMilli = smIndex.minOrderMilliOf(d);
+  const priced = sm.priceSupermarketOrder({
+    items: [{ productId: id, qMilli }],
+    products: { [id]: { ...d, price } },
+    feeBp: farmerLine ? { bp: ctx.feeConfig.bps, farmerBp: ctx.farmer.feeBps } : ctx.feeConfig.bps,
+    hold: NO_HOLD,
+    farmerIds: farmerLine ? new Set([id]) : new Set(),
+  });
+  if (!priced.ok || !Number.isSafeInteger(priced.goods) || !Number.isSafeInteger(priced.fee)) return null;
+  // Бирлик: таклифники, йўқ бўлса гуруҳники (basisOf / илова SmOffer каби); номаълум — буюртма қатори бирлиги.
+  const own = (o, k) => (o && Object.prototype.hasOwnProperty.call(o, k) && typeof o[k] === 'string' ? o[k] : '');
+  const groupUnit = own(ctx.groupUnits, d.smGroupId);
+  const basis = smIndex.basisOf(d, groupUnit, price);
+  const baseUnit = (typeof d.unit === 'string' ? d.unit.trim() : '') || groupUnit;
+  const unit = sm.UNITS.includes(baseUnit) ? baseUnit : priced.lines[0].smUnit;
+  const images = Array.isArray(d.imageUrls) ? d.imageUrls.filter((u) => typeof u === 'string' && u) : [];
+  return {
+    id,
+    source: SRC_SUPERMARKET,
+    kind: SUPERMARKET,
+    title: str(d.name, 120),
+    photoUrl: images[0] || str(d.imageUrl, 500),
+    // Махфийлик (оферта 10-банди): харидор SM карточкасида ҳамкор исми/телефони кўрсатилмайди.
+    sellerName: '',
+    ownerPhone: null,
+    businessId: '',
+    market: '',
+    category: '',
+    districtId: '',
+    regionId: str(d.smRegionId, 64),
+    smGroupId: str(d.smGroupId, 64),
+    price,
+    priceUnit: '',
+    unit,
+    priceFrom: false,
+    qty: qMilli / 1000,
+    qtyMilli: qMilli,
+    packLabel: str(d.packLabel, 40),
+    goodsTotal: priced.goods,
+    unitPrice: basis.skip ? null : { unit: basis.u, price: basis.p },
+    weighed: d.weighed === true,
+    unitWeightG: null,
+    dims: null,
+    listedAt: msOf(d.createdAt) || null,
+    sponsored: false,
+    delivery: {
+      method: SUPERMARKET, fee: priced.fee, fromPrice: false, reason: null, tariffVersion: ctx.feeConfig.version || null,
+    },
+  };
+}
+
 // ─────────────────────────────────────────────────────────────────────────
 // ЕТКАЗИШ (соф)
 // ─────────────────────────────────────────────────────────────────────────
@@ -331,7 +445,7 @@ function rankOffers(offers) {
 
 /** Мижозга қайтариладиган шакл (ички майдонлар/координаталар йўқ; ZONE номи кўрсатилмайди — 45). */
 function publicOffer(o) {
-  return {
+  const out = {
     id: o.id,
     source: o.source,
     kind: o.kind,
@@ -365,6 +479,11 @@ function publicOffer(o) {
     sponsored: !!o.sponsored,
     matchedAll: !!o.matchedAll,
   };
+  // Супермаркет майдонлари (эга 2026-12-18) — ФАҚАТ SM таклифида: чакана/улгуржи шакли ўзгармайди (ava_ai_tools тести).
+  if (o.kind === SUPERMARKET) {
+    Object.assign(out, { smGroupId: o.smGroupId || null, qtyMilli: o.qtyMilli || null, unitPrice: o.unitPrice || null, weighed: !!o.weighed });
+  }
+  return out;
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -406,6 +525,106 @@ function createPriceSearch({ db, now = () => new Date() }) {
         .get(),
     ]);
     return { retail: retailSnap.docs, wholesale: wsSnap.docs };
+  }
+
+  /**
+   * SM манбаи контексти: дарвоза (оддий харидор), етказиш %, хизмат вилояти, деҳқон созламаси. 3 ўқиш + дарвоза
+   * (module_gate кэши 60 с: module_defaults, geo_district_modules; uid бўлса users ҳужжати).
+   */
+  async function supermarketContext({ uid, buyer, nowMs }) {
+    const [gate, appSnap, srSnap, farmerSnap] = await Promise.all([
+      sm.supermarketGate(db, { uid: uid || '', districtId: buyer.districtId, requireDistrict: true, nowMs, role: 'user' }),
+      db.collection('settings').doc('app').get(),
+      db.collection(smPartners.SERVICE_REGIONS_DOC[0]).doc(smPartners.SERVICE_REGIONS_DOC[1]).get(),
+      db.collection(farmerDirect.SETTINGS_DOC[0]).doc(farmerDirect.SETTINGS_DOC[1]).get(),
+    ]);
+    const feeConfig = feeConfigFromApp(appSnap.exists ? appSnap.data() : {});
+    const serviceRegions = smPartners.serviceRegionsOf(srSnap.exists ? srSnap.data() : null);
+    let status = SM_STATUS.OK;
+    if (!gate.allowed) status = SM_STATUS.MODULE_CLOSED;
+    else if (!feeConfig) status = SM_STATUS.TARIFF_NOT_CONFIGURED;
+    return {
+      status,
+      feeConfig,
+      serviceRegions,
+      farmer: farmerDirect.farmerSettingsOf(farmerSnap.exists ? farmerSnap.data() : null),
+      buyerRegionId: smPartners.serviceRegionOf(buyer.districtId, buyer.regionId, serviceRegions),
+      todayKey: sm.tashkentParts(nowMs).dateKey,
+    };
+  }
+
+  /** SM номзодлари: `smStatus == active` + searchTokens (индекс: smStatus ASC, searchTokens CONTAINS). */
+  async function fetchSupermarket(tokens, limit) {
+    const snap = await db.collection(SRC_SUPERMARKET)
+      .where('smStatus', '==', 'active')
+      .where('searchTokens', 'array-contains-any', tokens)
+      .limit(limit)
+      .get();
+    return snap.docs;
+  }
+
+  /**
+   * Деҳқон гуруҳидаги ҳамкор таклифлари учун шартнома ЖОНЛИ (буюртма йўли каби): {id}/private/partner → sellerId →
+   * sm_farmer_contracts/{sellerId}. Фақат шундай номзодлар ўқилади (≤ fetchLimit + турли сотувчилар).
+   * → { contracted: Set<partnerKey>, farmRegions: Map<partnerKey, хизмат вилояти>, reads }
+   */
+  async function farmerContracts(rows, smCtx) {
+    const contracted = new Set();
+    const farmRegions = new Map();
+    const fs = smCtx.farmer;
+    const cands = fs ? rows.filter((r) => typeof r.d.smPartnerKey === 'string' && r.d.smPartnerKey
+      && farmerDirect.isFarmerGroup(fs, r.d.smGroupId)) : [];
+    if (!cands.length) return { contracted, farmRegions, reads: 0 };
+    const pm = await getAllMap(cands.map((r) => r.ref.collection('private').doc('partner')));
+    const sellerOf = new Map();
+    for (const r of cands) {
+      const x = pm.get(`${r.ref.path}/private/partner`);
+      if (x && x.partnerKey === r.d.smPartnerKey && typeof x.sellerId === 'string' && DOC_ID_RE.test(x.sellerId)) {
+        sellerOf.set(r.d.smPartnerKey, x.sellerId);
+      }
+    }
+    const sellers = [...new Set(sellerOf.values())];
+    const cm = await getAllMap(sellers.map((id) => db.collection(farmerDirect.CONTRACTS).doc(id)));
+    for (const [key, sellerId] of sellerOf) {
+      const c = cm.get(`${farmerDirect.CONTRACTS}/${sellerId}`);
+      if (!farmerDirect.contractActive(c, smCtx.todayKey)) continue;
+      contracted.add(key);
+      const pk = (c && c.pickup) || {};
+      farmRegions.set(key, smPartners.serviceRegionOf(String(pk.districtId || ''), String(pk.regionId || ''), smCtx.serviceRegions));
+    }
+    return { contracted, farmRegions, reads: cands.length + sellers.length };
+  }
+
+  /**
+   * SM таклифлари (соф supermarketOfferFrom). Арзон фильтрлардан кейингина деҳқон шартномаси ва (бирлиги йўқ
+   * таклиф бўлса) таксономия ўқилади. → { offers, reads }
+   */
+  async function supermarketOffers(docs, smCtx, words) {
+    const rows = [];
+    for (const s of docs) {
+      const d = s.data() || {};
+      // Арзон фильтр (ўқишсиз): сотувда, нарх, вилоят. Деҳқон шартлари пастда — шартнома ўқилгач.
+      if (!smIndex.orderableOffer(d) || !isPosInt(sm.buyerPriceOf(d)) || !smOffers().regionAllows(d, smCtx.buyerRegionId)) continue;
+      rows.push({ id: s.id, ref: s.ref, d });
+    }
+    const fc = await farmerContracts(rows, smCtx);
+    let reads = fc.reads;
+    let groupUnits = {};
+    if (rows.some((r) => !(typeof r.d.unit === 'string' && r.d.unit.trim()))) {
+      const tax = await db.collection(sm.TAXONOMY_DOC[0]).doc(sm.TAXONOMY_DOC[1]).get();
+      groupUnits = smIndex.groupUnitsOf(tax.exists ? tax.data() : null);
+      reads += 1;
+    }
+    const ctx = {
+      feeConfig: smCtx.feeConfig, buyerRegionId: smCtx.buyerRegionId, farmer: smCtx.farmer, contracted: fc.contracted, farmRegions: fc.farmRegions, groupUnits,
+    };
+    const offers = [];
+    for (const r of rows) {
+      const o = supermarketOfferFrom(r.id, r.d, ctx);
+      // Мослик: сақланган searchTokens (offerSearchTokens — ном, нав, гуруҳ + синоним, бўлим) + таклиф номи.
+      if (o) offers.push({ ...o, matched: matchCount(words, { searchTokens: r.d.searchTokens, title: r.d.name }) });
+    }
+    return { offers, reads };
   }
 
   /** Сотувчи жойи: объект / ўз дўкони (аниқ private → тахминий area → эски pickup) / улгуржи сотувчи. */
@@ -455,7 +674,9 @@ function createPriceSearch({ db, now = () => new Date() }) {
   }
 
   /**
-   * @param {{query:string, buyer:{districtId:string, lat?:number, lng?:number}, fetchLimit?:number, resultLimit?:number}} p
+   * @param {{query:string, buyer:{districtId:string, lat?:number, lng?:number}, fetchLimit?:number, resultLimit?:number,
+   *   includeSupermarket?:boolean, uid?:string}} p — includeSupermarket: true бўлса AVA Супермаркет ҳам (uid — модул
+   *   дарвозаси учун, getSupermarketAccess каби).
    */
   async function search(p) {
     const { words, tokens } = parseQuery(p.query);
@@ -478,7 +699,13 @@ function createPriceSearch({ db, now = () => new Date() }) {
     const fetchLimit = Math.min(Math.max(isPosInt(p.fetchLimit) ? p.fetchLimit : FETCH_LIMIT_DEFAULT, 1), FETCH_LIMIT_MAX);
     const resultLimit = Math.min(Math.max(isPosInt(p.resultLimit) ? p.resultLimit : RESULT_LIMIT_DEFAULT, 1), FETCH_LIMIT_MAX);
 
-    const cand = await fetchCandidates(tokens, fetchLimit);
+    // SM: контекст (дарвоза ёпиқ / ҳақ созланмаган — сўров ҳам йўқ) чакана/улгуржи сўровлари билан параллел.
+    const wantSm = p.includeSupermarket === true;
+    const smPart = wantSm
+      ? supermarketContext({ uid: str(p.uid, 128), buyer, nowMs }).then(async (smCtx) => (
+        { smCtx, docs: smCtx.status === SM_STATUS.OK ? await fetchSupermarket(tokens, fetchLimit) : [] }))
+      : Promise.resolve(null);
+    const [cand, smFetched] = await Promise.all([fetchCandidates(tokens, fetchLimit), smPart]);
     let offers = [];
     for (const s of cand.retail) {
       const o = retailOfferFrom(s.id, s.data() || {}, nowMs);
@@ -488,6 +715,10 @@ function createPriceSearch({ db, now = () => new Date() }) {
       const o = wholesaleOfferFrom(s.id, s.data() || {});
       if (o) { o.matched = matchCount(words, s.data() || {}); offers.push(o); }
     }
+    const smRes = smFetched && smFetched.docs.length
+      ? await supermarketOffers(smFetched.docs, smFetched.smCtx, words)
+      : { offers: [], reads: 0 };
+    offers.push(...smRes.offers);
     // Ҳамма сўз мос келганлар; бўлмаса — қисман (белгиланади).
     const full = offers.filter((o) => o.matched >= words.length);
     const partial = full.length === 0 && offers.length > 0;
@@ -496,13 +727,19 @@ function createPriceSearch({ db, now = () => new Date() }) {
     // Улгуржида туман сотувчи ҳужжатидан аниқланади — шу туман эҳтимоли бўлса тариф ўқилади (1 ўқиш).
     const needsLocal = offers.some((o) => o.kind === WHOLESALE || (o.districtId && o.districtId === buyer.districtId));
     const [points, tariffDocSnap, tariff] = await Promise.all([
-      sellerPoints(offers),
+      // SM таклифининг етказиши супермаркет қоидасида ҳисобланган (сотувчи жойи керак эмас, ҳамкор манзили ўқилмайди).
+      sellerPoints(offers.filter((o) => o.kind !== SUPERMARKET)),
       needsLocal ? db.collection('settings').doc('restaurant_delivery').get() : Promise.resolve(null),
       zoneTariff.getActiveTariff(db),
     ]);
     const tariffDoc = tariffDocSnap && tariffDocSnap.exists ? (tariffDocSnap.data() || {}) : {};
     const out = [];
     for (const o of offers) {
+      if (o.kind === SUPERMARKET) {
+        const total = o.delivery.fee != null && Number.isSafeInteger(o.goodsTotal + o.delivery.fee) ? o.goodsTotal + o.delivery.fee : null;
+        out.push({ ...o, sellerDistrictId: null, sellerRegionId: o.regionId || null, total });
+        continue;
+      }
       const seller = points.get(o);
       if (seller === 'blocked') continue;
       const delivery = seller
@@ -518,11 +755,14 @@ function createPriceSearch({ db, now = () => new Date() }) {
       counts: {
         retailCandidates: cand.retail.length,
         wholesaleCandidates: cand.wholesale.length,
+        supermarketCandidates: smFetched ? smFetched.docs.length : 0,
+        supermarketReads: smRes.reads,
         returned: ranked.length,
         withDelivery: ranked.filter((x) => x.delivery.fee != null).length,
       },
       zoneTariffVersion: tariff ? tariff.version || null : null,
       zoneTariffActive: !!tariff,
+      supermarketStatus: smFetched ? smFetched.smCtx.status : SM_STATUS.NOT_REQUESTED,
     };
   }
 
@@ -540,6 +780,7 @@ module.exports = {
   matchCount,
   retailOfferFrom,
   wholesaleOfferFrom,
+  supermarketOfferFrom,
   cheapestWholesaleOption,
   localDelivery,
   zoneDelivery,
@@ -550,6 +791,9 @@ module.exports = {
   REASONS,
   RETAIL,
   WHOLESALE,
+  SUPERMARKET,
+  SRC_SUPERMARKET,
+  SM_STATUS,
   MAX_QUERY_CHARS,
   FETCH_LIMIT_DEFAULT,
 };

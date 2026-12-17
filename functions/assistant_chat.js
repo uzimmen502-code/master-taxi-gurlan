@@ -1294,7 +1294,7 @@ function attachAssistant(exportsObj, deps) {
   // ---------------------------------------------------------------------
   // assistantPriceSearch — «Ақлли нарх қидируви» (эга 2026-11-17). Фақат Plus;
   // босқич settings/assistant.priceSearchStage; кунлик чегара. Ҳисоб — price_search.js.
-  // data: { query, districtId, lat?, lng? } → { offers, partial, counts, … }
+  // data: { query, districtId, lat?, lng?, includeSupermarket? } → { offers, partial, counts, supermarketStatus, … }
   // ---------------------------------------------------------------------
   const priceSearchLib = require('./price_search');
   const priceSearch = priceSearchLib.createPriceSearch({ db });
@@ -1348,10 +1348,13 @@ function attachAssistant(exportsObj, deps) {
           query,
           buyer: { districtId, lat, lng },
           fetchLimit: cfg.priceSearchFetchLimit,
+          // AVA Супермаркет (эга 2026-12-18) — фақат янги илова сўраса (эски APK SM таклифини очолмайди).
+          includeSupermarket: data && data.includeSupermarket === true,
+          uid,
         });
         log({
           result: 'ok', errorCode: null, partial: r.partial, ...r.counts,
-          zoneTariffVersion: r.zoneTariffVersion, zoneTariffActive: r.zoneTariffActive,
+          zoneTariffVersion: r.zoneTariffVersion, zoneTariffActive: r.zoneTariffActive, supermarketStatus: r.supermarketStatus,
         });
         return { ok: true, requestId, ...r };
       } catch (e) {

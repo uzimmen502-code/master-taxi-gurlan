@@ -8,6 +8,9 @@
  * чакана бошқа вилоят → зона (фаол logistics_v{N}, tariffVersion); вазнсиз → fromPrice; улгуржи MOQ + зона;
  * Хитой йўқ; pending/хизмат йўқ; блокланган дўкон йўқ; реклама тартибга таъсир қилмайди; тариф draft → tariff_not_active;
  * туман нотўғри → location_required (ҳисоблагич қайтади); кунлик ҳисоблагич ошади.
+ * AVA Супермаркет (эга 2026-12-18): сўралмаса жавоб аввалгидек; сотувда/вилоят/намуна/қолдиқ/яширилган фильтрлари;
+ * харидор нархи + settings/app %; деҳқон режими (internal — йўқ, public — feeBps, хўжалик вилояти); модул ёпиқ;
+ * % созланмаган; телефон/ҳамкор калити чиқмайди; 3 манба жами бўйича; fetchLimit.
  */
 'use strict';
 const assert = require('assert');
@@ -23,6 +26,7 @@ const fns = require('../index');
 const admin = require('firebase-admin');
 const zoneTariff = require('../logistics_tariff');
 const { tashkentDayKey } = require('../assistant_chat');
+const moduleGate = require('../module_gate');
 
 const db = admin.firestore();
 const TS = admin.firestore.Timestamp;
@@ -107,6 +111,42 @@ async function seed() {
   await b.commit();
 }
 
+// ── AVA Супермаркет (эга 2026-12-18) ──
+const K_OK = 'aa11bb22cc33dd44';
+const K_RICE = 'ee55ff6600112233';
+const K_PLAIN = '4455667788990011';
+const FARMER_SELLER = '998935300001';
+const PLAIN_SELLER = '998935300002';
+const APP_FEE = { platformDeliveryFeePercent: 10, platformDeliveryFeeVersion: 4 };
+const FARMER_SETTINGS = { stage: 'internal', testerIds: [], groupIds: ['rice'], feeBps: 500, priceGraceMin: 30, prepHours: 24, version: 1 };
+
+async function seedSupermarket() {
+  const b = db.batch();
+  b.set(db.doc('settings/assistant'), { priceSearchStage: 'public', priceSearchDailyLimit: 100 });
+  b.set(db.doc('settings/app'), APP_FEE);
+  b.set(db.doc('settings/sm_farmer_direct'), FARMER_SETTINGS);
+  b.set(db.doc('config/module_defaults'), { enforce: true, modules: { supermarket: 'enabled' } });
+  b.set(db.doc('geo_district_modules/chilonzor'), { manualModules: ['supermarket'], modules: { supermarket: 'hidden' } });
+  const p = (id, d) => b.set(db.doc(`platform_products/${id}`), {
+    smGroupId: 'apple', smStatus: 'active', price: 6000, smBuyerPrice: 7000, stock: 20, unit: 'kg', qtyStep: 1, name: 'Олма SM',
+    searchTokens: ['olma', 'олма'], smPartnerKey: K_OK, smRegionId: 'xorazm', imageUrls: ['https://firebasestorage.googleapis.com/x.jpg'], ...d,
+  });
+  p('smOk', {});
+  p('smFar', { smRegionId: 'toshkent_shahri', smBuyerPrice: 100 });
+  p('smSample', { smSample: true, smBuyerPrice: 100 });
+  p('smLow', { stock: 0.5, smBuyerPrice: 100 });
+  p('smHidden', { smStatus: 'hidden', smPartnerSuspended: true, smBuyerPrice: 100 });
+  p('smRice', { smGroupId: 'rice', name: 'Олма гуруч', smPartnerKey: K_RICE, price: 9500, smBuyerPrice: 10000 });
+  p('smRiceFree', { smGroupId: 'rice', name: 'Олма гуруч 2', smPartnerKey: K_PLAIN, price: 8500, smBuyerPrice: 9000 });
+  b.set(db.doc('platform_products/smRice/private/partner'), { partnerKey: K_RICE, sellerId: FARMER_SELLER, companyName: 'Деҳқон' });
+  b.set(db.doc('platform_products/smRiceFree/private/partner'), { partnerKey: K_PLAIN, sellerId: PLAIN_SELLER, companyName: 'Оддий' });
+  b.set(db.doc(`sm_farmer_contracts/${FARMER_SELLER}`), {
+    sellerType: 'farmer', farmName: 'Хўжалик', contractNo: '1', signedAt: '2020-01-01', status: 'active',
+    pickup: { districtId: 'gurlan', regionId: 'xorazm', address: 'Гурлан, 1-уй', lat: 41.84, lng: 60.39 },
+  });
+  await b.commit();
+}
+
 async function main() {
   await seed();
   const BUY = { query: 'олма', districtId: 'gurlan', lat: 41.86, lng: 60.40 };
@@ -185,6 +225,87 @@ async function main() {
     const near = r.offers.find((o) => o.id === 'near');
     assert.strictEqual(near.delivery.fee, null);
     assert.strictEqual(near.delivery.reason, 'buyer_location_missing');
+  });
+
+  // ── AVA Супермаркет манбаи (эга 2026-12-18) ──
+  await seedSupermarket();
+  const SM_BUY = { ...BUY, includeSupermarket: true };
+  const smIds = (r) => r.offers.filter((o) => o.kind === 'supermarket').map((o) => o.id).sort();
+
+  await check('SM сўралмаса — жавоб аввалгидек (SM йўқ, supermarketStatus not_requested) — эски APK / AI price.compare', async () => {
+    const r = await call(BUY, BUYER);
+    assert.deepStrictEqual(smIds(r), []);
+    assert.strictEqual(r.supermarketStatus, 'not_requested');
+    assert.strictEqual(r.counts.supermarketCandidates, 0);
+  });
+
+  let smRes;
+  await check('SM: фақат сотувда + харидор вилоятида; харидор нархи + 10 % ҳақ; телефон/ҳамкор калити йўқ; 3 манба жами бўйича', async () => {
+    smRes = await call(SM_BUY, BUYER);
+    assert.strictEqual(smRes.supermarketStatus, 'ok');
+    assert.deepStrictEqual(smIds(smRes), ['smOk', 'smRiceFree'], 'smFar (бошқа вилоят), smSample, smLow (қолдиқ < қадам), smRice (деҳқон режими internal), smHidden — йўқ');
+    const by = Object.fromEntries(smRes.offers.map((o) => [o.id, o]));
+    const o = by.smOk;
+    assert.strictEqual(o.source, 'platform_products');
+    assert.strictEqual(o.price, 7000, 'smBuyerPrice (AVA устамаси билан)');
+    assert.strictEqual(o.goodsTotal, 7000);
+    assert.deepStrictEqual(o.delivery, { fee: 700, method: 'supermarket', fromPrice: false, estimate: true, reason: null, tariffVersion: 4 });
+    assert.strictEqual(o.total, 7700);
+    assert.strictEqual(o.ownerPhone, null);
+    assert.strictEqual(o.sellerName, '');
+    assert.strictEqual(o.smGroupId, 'apple');
+    assert.strictEqual(o.unit, 'kg');
+    assert.strictEqual(o.qtyMilli, 1000);
+    assert.deepStrictEqual(o.unitPrice, { unit: 'kg', price: 7000 });
+    assert.strictEqual(o.sellerRegionId, 'xorazm');
+    assert.strictEqual(by.smRiceFree.delivery.fee, 900, 'шартномасиз гуруч — оддий қатор, оддий %');
+    const json = JSON.stringify(smRes);
+    for (const secret of [FARMER_SELLER, PLAIN_SELLER, K_OK, K_RICE]) assert.ok(!json.includes(secret), `${secret} чиқмаслиги керак`);
+    const kinds = new Set(smRes.offers.map((x) => x.kind));
+    assert.ok(kinds.has('retail') && kinds.has('wholesale') && kinds.has('supermarket'), '3 манба аралаш');
+    assert.strictEqual(smRes.offers[0].id, 'smOk', 'энг арзон жами (7 700) — биринчи');
+    const totals = smRes.offers.filter((x) => x.total != null).map((x) => x.total);
+    assert.deepStrictEqual(totals, [...totals].sort((a, b) => a - b), 'жами бўйича ўсиш');
+    const firstNull = smRes.offers.findIndex((x) => x.total == null);
+    if (firstNull >= 0) assert.ok(smRes.offers.slice(firstNull).every((x) => x.total == null), 'нархсизлар охирида');
+    assert.ok(smRes.counts.supermarketCandidates >= 5);
+  });
+
+  await check('SM деҳқон: режим public + шартнома кучда → гуруч таклифи, AVA хизмат ҳақи 5 %; хўжалик вилояти бошқа → йўқ', async () => {
+    await db.doc('settings/sm_farmer_direct').set({ ...FARMER_SETTINGS, stage: 'public' });
+    const r = await call(SM_BUY, BUYER);
+    const rice = r.offers.find((o) => o.id === 'smRice');
+    assert.ok(rice, 'smRice бўлиши керак');
+    assert.strictEqual(rice.goodsTotal, 10000);
+    assert.strictEqual(rice.delivery.fee, 500, 'feeBps 500');
+    assert.ok(r.counts.supermarketReads >= 2, 'private/partner + шартнома ўқилди');
+    await db.doc(`sm_farmer_contracts/${FARMER_SELLER}`).set({ pickup: { districtId: 'chilonzor', regionId: 'toshkent_shahri' } }, { merge: true });
+    const r2 = await call(SM_BUY, BUYER);
+    assert.ok(!r2.offers.some((o) => o.id === 'smRice'), 'хўжалик бошқа вилоятда — REGION_NOT_SERVED');
+    await db.doc('settings/sm_farmer_direct').set(FARMER_SETTINGS);
+  });
+
+  await check('SM модул ёпиқ туман → supermarketStatus module_closed, SM таклифи ва SM сўрови йўқ', async () => {
+    moduleGate.resetCache();
+    const r = await call({ ...SM_BUY, districtId: 'chilonzor' }, BUYER);
+    assert.strictEqual(r.supermarketStatus, 'module_closed');
+    assert.deepStrictEqual(smIds(r), []);
+    assert.strictEqual(r.counts.supermarketCandidates, 0);
+  });
+
+  await check('SM етказиш % созланмаган (settings/app) → tariff_not_configured, SM йўқ (буюртма қилиб бўлмайди)', async () => {
+    await db.doc('settings/app').set({});
+    const r = await call(SM_BUY, BUYER);
+    assert.strictEqual(r.supermarketStatus, 'tariff_not_configured');
+    assert.deepStrictEqual(smIds(r), []);
+    await db.doc('settings/app').set(APP_FEE);
+  });
+
+  await check('SM чегара: fetchLimit 2 → SM номзодлари ≤ 2 (ўқишлар чегараланган)', async () => {
+    const lib = require('../price_search').createPriceSearch({ db });
+    const r = await lib.search({ query: 'олма', buyer: { districtId: 'gurlan' }, fetchLimit: 2, includeSupermarket: true, uid: 'uid_998935000001' });
+    assert.ok(r.counts.supermarketCandidates <= 2 && r.counts.supermarketCandidates >= 1);
+    assert.ok(r.counts.retailCandidates <= 2 && r.counts.wholesaleCandidates <= 2);
   });
 
   await check('босқич OFF → price_search_off', async () => {

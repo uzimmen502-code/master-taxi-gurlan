@@ -115,8 +115,10 @@ class _FakeGeo implements ServiceConfigRepository {
   Future<List<GeoRegion>> fetchRegions({bool activeOnly = true}) async =>
       const [GeoRegion(id: 'xorazm', name: 'Xorazm')];
 
+  // Туман мажбурий (эга 2026-12-17) — форма учун битта туман.
   @override
-  Future<List<GeoDistrict>> fetchDistricts(String regionId, {bool activeOnly = true}) async => const [];
+  Future<List<GeoDistrict>> fetchDistricts(String regionId, {bool activeOnly = true}) async =>
+      regionId == 'xorazm' ? const [GeoDistrict(id: 'gurlan', regionId: 'xorazm', name: 'Gurlan')] : const [];
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -220,11 +222,15 @@ void main() {
 
   group('LogisticsSendScreen', () {
     Future<void> fillForm(WidgetTester tester) async {
-      // Қаердан/Қаерга вилоятлари.
+      // Қаердан/Қаерга: вилоят (0 / 2) ва туман (1 / 3) — туман мажбурий (эга 2026-12-17).
       for (var i = 0; i < 2; i += 1) {
-        await tester.tap(find.byType(DropdownButtonFormField<String>).at(i == 0 ? 0 : 2));
+        await tester.tap(find.byType(DropdownButtonFormField<String>).at(i * 2));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Xorazm').last);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byType(DropdownButtonFormField<String>).at(i * 2 + 1));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Gurlan').last);
         await tester.pumpAndSettle();
       }
       Future<void> enter(String label, String v) async {

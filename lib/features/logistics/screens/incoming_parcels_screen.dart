@@ -3,10 +3,13 @@
 // «Агар қабул қилувчи рўйхатдан ўтса, курьернинг ҳаракатини кузатиши мумкин».
 // ФАҚАТ ЎҚИШ: ҳолат, жўнатувчи исми, етказиш манзили; охирги бўлак курьери посилкани
 // олгач — курьернинг сўнгги нуқтаси (сервер `listIncomingParcels`, `provider_presence`
-// дан, ≤ 15 дақиқа). Телефонлар, жўнатувчи нуқтаси, курьер кимлиги кўрсатилмайди (40-банд).
+// дан, ≤ 15 дақиқа). Рўйхатда телефонлар, жўнатувчи нуқтаси, курьер кимлиги кўрсатилмайди (40-банд).
+// Кузатув экранида (битта посилка, эга 2026-12-17) — курьерлар занжири: ҳар бўлак қадами, курьер
+// исми, машинаси, рақами, ТЕЛЕФОНИ ва фаол бўлакда «Қўнғироқ» (сервер `listIncomingParcels({shipmentId})`
+// `legs`, рухсат серверда). Жўнатувчи телефони ва нуқтаси — йўқ.
 // Қабул қилувчи нуқтани ЎЗГАРТИРМАЙДИ («почта жўнатувчининг ўзи қўяди»).
-// Янгилаш: экран очиқ ва посилка йўлда бўлганда 30 сония — битта посилка сўрови
-// (арзон, 37-банд); бошқа пайт — қўлда «Янгилаш».
+// Янгилаш: экран очилганда БИР МАРТА (занжир учун) + посилка йўлда бўлганда 30 сония — битта
+// посилка сўрови (арзон, 37-банд); бошқа пайт — қўлда «Янгилаш».
 
 import 'dart:async';
 
@@ -17,6 +20,7 @@ import '../../../core/theme/ava_tokens.dart';
 import '../data/logistics_repository.dart';
 import '../domain/logistics_models.dart';
 import '../ui/logistics_text.dart';
+import '../widgets/courier_chain_view.dart';
 import '../widgets/parcel_route_preview.dart';
 import 'logistics_home_screen.dart' show LogisticsStatusChip;
 
@@ -35,10 +39,13 @@ Future<List<IncomingParcel>> logisticsIncomingOrEmpty([LogisticsRepository? repo
 }
 
 class IncomingParcelsScreen extends StatefulWidget {
-  const IncomingParcelsScreen({super.key, this.repository, this.mapBuilder, this.initial});
+  const IncomingParcelsScreen({super.key, this.repository, this.mapBuilder, this.initial, this.caller});
 
   final LogisticsRepository? repository;
   final RouteMapBuilder? mapBuilder;
+
+  /// Курьерга қўнғироқ (тестда алмаштирилади); `null` — мавжуд `callPhone`.
+  final ChainPhoneCaller? caller;
 
   /// Олдиндан юкланган рўйхат (бош экран плиткаси текширганда) — қайта сўралмайди.
   final List<IncomingParcel>? initial;
@@ -122,6 +129,7 @@ class _IncomingParcelsScreenState extends State<IncomingParcelsScreen> {
                                 parcel: items[i],
                                 repository: _repo,
                                 mapBuilder: widget.mapBuilder,
+                                caller: widget.caller,
                               ),
                             )),
                           ),
@@ -230,12 +238,14 @@ class IncomingParcelTrackScreen extends StatefulWidget {
     this.repository,
     this.mapBuilder,
     this.refreshEvery = kIncomingParcelRefresh,
+    this.caller,
   });
 
   final IncomingParcel parcel;
   final LogisticsRepository? repository;
   final RouteMapBuilder? mapBuilder;
   final Duration refreshEvery;
+  final ChainPhoneCaller? caller;
 
   @override
   State<IncomingParcelTrackScreen> createState() => _IncomingParcelTrackScreenState();
@@ -253,6 +263,8 @@ class _IncomingParcelTrackScreenState extends State<IncomingParcelTrackScreen> {
     super.initState();
     _loadMyPin();
     _schedule();
+    // Курьерлар занжири фақат битта посилка сўровида келади (рўйхатда йўқ) — бир марта ўқиймиз.
+    if (_p.legs.isEmpty) _refresh();
   }
 
   @override
@@ -348,6 +360,10 @@ class _IncomingParcelTrackScreenState extends State<IncomingParcelTrackScreen> {
                 '${context.tr('logistics_incoming_updated')}: ${logisticsDateLabel(p.courierUpdatedAt)}',
                 style: TextStyle(fontSize: 11, color: c.ink3),
               ),
+            ],
+            if (p.legs.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              CourierChainView(legs: p.legs, caller: widget.caller),
             ],
           ],
         ),

@@ -11,6 +11,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../core/geo/geo_context.dart';
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
 import '../../../models/geo_area.dart';
@@ -32,11 +33,16 @@ class LogisticsSendScreen extends StatefulWidget {
     this.geoRepository,
     this.pinPicker,
     this.senderPinPicker,
+    this.senderArea,
   });
 
   final String ownerId;
   final LogisticsRepository? repository;
   final ServiceConfigRepository? geoRepository;
+
+  /// Жўнатувчи туманини олдиндан тўлдириш учун ҳудуд (тестда берилади); `null` — фаол ҳудуд
+  /// ([GeoContext.active]).
+  final GeoArea? senderArea;
 
   /// Харита танлагичи (тестда алмаштирилади); `null` — мавжуд MapPickerScreen.
   final RecipientPinPicker? pinPicker;
@@ -92,7 +98,24 @@ class _LogisticsSendScreenState extends State<LogisticsSendScreen> {
 
   Future<void> _loadRegions() async {
     final regions = await _geo.fetchRegions();
-    if (mounted) setState(() => _regions = regions);
+    if (!mounted) return;
+    setState(() => _regions = regions);
+    await _prefillOrigin(regions);
+  }
+
+  /// Жўнатувчи туманини фаол ҳудуддан олдиндан тўлдириш (эга 2026-12-17). Фақат рўйхатда бор
+  /// вилоят/туман қўйилади (кўринмас қиймат бўлмасин); фойдаланувчи аллақачон танлаган бўлса — тегмайди.
+  Future<void> _prefillOrigin(List<GeoRegion> regions) async {
+    final area = widget.senderArea ?? GeoContext.active;
+    final rid = area.regionId.trim();
+    if (rid.isEmpty || _origin.isSet || !regions.any((r) => r.id == rid)) return;
+    setState(() => _origin = LogisticsPoint(regionId: rid));
+    await _ensureDistricts(rid);
+    final did = area.districtId.trim();
+    if (!mounted || did.isEmpty || _origin.regionId != rid || _origin.hasDistrict) return;
+    if ((_districts[rid] ?? const []).any((d) => d.id == did)) {
+      setState(() => _origin = _origin.copyWith(districtId: did));
+    }
   }
 
   Future<void> _ensureDistricts(String regionId) async {
@@ -112,7 +135,9 @@ class _LogisticsSendScreenState extends State<LogisticsSendScreen> {
   }
 
   String? _localValidation() {
-    if (!_origin.isSet || !_destination.isSet) return context.tr('logistics_err_point_region_required');
+    // Эга 2026-12-17: туман ИККАЛА томонда мажбурий (сервер туман бўйича «очиқ ҳудуд»ни текширади).
+    final pointErr = logisticsPointErrorKey(_origin) ?? logisticsPointErrorKey(_destination);
+    if (pointErr != null) return context.tr(pointErr);
     for (final p in _parcels) {
       final reason = p.toSpec().localErrorReason;
       if (reason != null) return context.tr('logistics_err_$reason');
@@ -151,6 +176,9 @@ class _LogisticsSendScreenState extends State<LogisticsSendScreen> {
       return;
     }
     await _run(() async {
+      // TODO(logistics-terms): шартлар матни ЙЎҚ (UNKNOWN / NEEDS CONFIRMATION, эга + ҳуқуқшунос;
+      // relay ҳужжати L14). Матн тасдиқлангач — мажбурий белги ва `termsAcceptedAt` юборилади
+      // (сервер майдонни қабул қилади: `createLogisticsOrder.termsAcceptedAt`). Матн ўйлаб топилмайди.
       final r = await _repo.createOrder(
         clientRequestId: _requestId,
         origin: _origin,
@@ -483,7 +511,8 @@ class _PointFields extends StatelessWidget {
           ),
         );
     final regionValue = regions.any((r) => r.id == point.regionId) ? point.regionId : null;
-    final districtValue = districts.any((d) => d.id == point.districtId) ? point.districtId : '';
+    // Туман мажбурий (эга 2026-12-17): «Туман танланмаган» банди йўқ — танланмаган бўлса бўш.
+    final districtValue = districts.any((d) => d.id == point.districtId) ? point.districtId : null;
 
     // `initialValue` фақат яратилганда ўқилади — ташқаридан ўзгарса
     // (вилоят алмашганда туман тозаланади) виджет калит билан қайта
@@ -506,7 +535,6 @@ class _PointFields extends StatelessWidget {
           initialValue: districtValue,
           decoration: deco('logistics_district'),
           items: [
-            DropdownMenuItem(value: '', child: Text(context.tr('logistics_district_any'))),
             for (final d in districts)
               DropdownMenuItem(value: d.id, child: Text(d.nameFor(context.contentLang))),
           ],

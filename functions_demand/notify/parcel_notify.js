@@ -6,7 +6,10 @@
  * Эга қарори: жўнатувчи ВА қабул қилувчи занжирнинг ҲАР бир курьер қадамида хабар олади —
  * курьер бириктирилди, посилкани олди, кейинги курьерга топширди, етказилди (НАҚД жўнатмада ҳам),
  * ҳамда курьер «Қайта топшираман»ни босганда («курьер алмашмоқда, янги курьер қидирилмоқда»).
- * Матнда курьер ИСМИ, МАШИНАСИ (модел, ранг) ва РАҚАМИ; телефон рақами ҲЕЧ ҚАЧОН йўқ (40-банд).
+ * Матнда курьер ИСМИ, МАШИНАСИ (модел, ранг), РАҚАМИ ва ТЕЛЕФОНИ — эга 2026-12-17: «хабарнома матнида
+ * курьернинг маълумотлари қаторида телефон рақами ҳам кўринсин» (`phoneText`). Хабар фақат шу посилка
+ * тарафларига (жўнатувчи, боғланган қабул қилувчи) кетади; бошқа ҳеч кимнинг телефони матнга тушмайди,
+ * курьер ўзи ёзган исм/машина майдонларидаги телефонга ўхшаш рақам эса тозаланади. Логда рақам йўқ.
  *
  * Шакл — мавжуд шахсий inbox `admin_news` (`writeChainNews` / `writeRecipientIncomingNews` билан бир
  * хил: `audience: 'user'`, `targetUserId`, `source: 'logistics'`, `i18n` уч тилда). Push'ни default
@@ -75,6 +78,8 @@ const FRAGMENTS = {
   courier: { uz_Cyrl: 'курьер', uz_Latn: 'kuryer', ru: 'курьер' },
   courierNth: { uz_Cyrl: '{n}-курьер', uz_Latn: '{n}-kuryer', ru: 'курьер №{n}' },
   courierUnknown: { uz_Cyrl: 'маълумоти кўрсатилмаган', uz_Latn: 'ma\'lumoti körsatilmagan', ru: 'данные не указаны' },
+  // Эга 2026-12-17: курьер маълумотлари қаторида телефон. Матн PROPOSED (эга таҳрирлайди).
+  courierPhone: { uz_Cyrl: 'тел. {phone}', uz_Latn: 'tel. {phone}', ru: 'тел. {phone}' },
 };
 
 /** Ҳодиса → ҳар рол учун калит ва `dataType` (илова inbox'ида фарқлаш учун). */
@@ -160,12 +165,29 @@ async function courierPublicOf(db, providerId) {
 
 const langKey = (lang) => (LANGS.includes(lang) ? lang : DEFAULT_LANG);
 
-/** «Алишер, Cobalt оқ, 01A123BC» — бўш қисмлар тушиб қолади; ҳаммаси бўш — «маълумоти кўрсатилмаган». */
+/**
+ * Курьер телефони хабар матнида (эга 2026-12-17). Шакл — реподаги ягона «матн ичидаги телефон» намунаси:
+ * илова `formatPhoneForCallHint` (`lib/features/intercity_taxi/intercity_driver_alert_text.dart`, шаҳарлараро
+ * ҳайдовчи push'и) — `+998 90 123 45 67`. `functions/` ва `functions_demand/` да телефон форматлагичи
+ * йўқ, шунинг учун ЎША шакл шу ерда. Канон бўлмаган ID — бўш сатр (рақам ўйлаб топилмайди).
+ */
+function phoneText(id) {
+  const d = toCanonicalId(id || '');
+  if (!d) return '';
+  return `+${d.slice(0, 3)} ${d.slice(3, 5)} ${d.slice(5, 8)} ${d.slice(8, 10)} ${d.slice(10)}`;
+}
+
+/**
+ * «Алишер, Cobalt оқ, 01A123BC, тел. +998 90 123 45 67» — бўш қисмлар тушиб қолади; ҳаммаси бўш —
+ * «маълумоти кўрсатилмаган». `c.phone` — `phoneText` натижаси (фақат `notifyParcelStep` қўшади).
+ */
 function courierText(lang, c) {
   const x = c || {};
+  const l = langKey(lang);
   const car = [x.carModel, x.carColor].filter(Boolean).join(' ');
-  const s = [x.name, car, x.carPlate].filter(Boolean).join(', ');
-  return s || FRAGMENTS.courierUnknown[langKey(lang)];
+  const phone = x.phone ? FRAGMENTS.courierPhone[l].replace('{phone}', x.phone) : '';
+  const s = [x.name, car, x.carPlate, phone].filter(Boolean).join(', ');
+  return s || FRAGMENTS.courierUnknown[l];
 }
 
 /** Битта LEG — «курьер»; занжирда — «2-курьер» / «курьер №2» (1 дан бошлаб). */
@@ -208,7 +230,7 @@ function isAlreadyExists(e) {
  * @param {string} p.shipmentId
  * @param {string} p.ownerId жўнатувчи (канон телефон)
  * @param {string} [p.recipientId] боғланган қабул қилувчи; йўқ — фақат жўнатувчи
- * @param {string} [p.courierId] курьер (матнга фақат исм/машина/рақам кетади); ўзига хабар юборилмайди
+ * @param {string} [p.courierId] курьер (матнга исм/машина/рақам/телефон кетади); ўзига хабар юборилмайди
  * @param {string} [p.trackingNumber]
  * @param {number} [p.legIndex]
  * @param {number} [p.legCount]
@@ -229,7 +251,8 @@ async function notifyParcelStep(db, p) {
   add(p.recipientId, 'recipient');
   if (!targets.length) return { sent: 0, duplicate: 0, targets: 0 };
 
-  const courier = courierId ? await courierPublicOf(db, courierId) : null;
+  // Курьер маълумотлари қаторида ТЕЛЕФОНИ ҳам (эга 2026-12-17); «курьер алмашмоқда»да курьер йўқ — рақамсиз.
+  const courier = courierId ? { ...(await courierPublicOf(db, courierId)), phone: phoneText(courierId) } : null;
   const ctx = {
     trackingNumber: p.trackingNumber, legIndex: p.legIndex, legCount: p.legCount, courier,
   };
@@ -267,6 +290,6 @@ async function notifyParcelStep(db, p) {
 }
 
 module.exports = {
-  MESSAGES, FRAGMENTS, EVENTS, NEWS_PREFIX, COURIER_DOCS, noPhone, vehicleOf, courierPublicOf, courierText, whoText,
-  render, newsIdFor, notifyParcelStep,
+  MESSAGES, FRAGMENTS, EVENTS, NEWS_PREFIX, COURIER_DOCS, noPhone, phoneText, vehicleOf, courierPublicOf, courierText,
+  whoText, render, newsIdFor, notifyParcelStep,
 };

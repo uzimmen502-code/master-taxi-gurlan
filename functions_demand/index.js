@@ -276,16 +276,11 @@ exports.getShipmentPins = fn.https.onCall(wrapCallable(logisticsApi.makeGetShipm
 exports.listIncomingParcels = fn.https.onCall(wrapCallable(logisticsApi.makeListIncomingParcels({ db })));
 
 /**
- * Эга 2026-12-17: кузатув занжири (ҳар LEG — ҳолат, курьер исми/машина/рақам, вақтлар; ТЕЛЕФОНСИЗ) —
- * жўнатувчи / боғланган қабул қилувчи / админ. Қабул қилувчи худди шуни `listIncomingParcels({shipmentId})` дан ҳам олади.
+ * Эга 2026-12-17: кузатув занжири (ҳар LEG — ҳолат, курьер исми/машина/рақам/ТЕЛЕФОНИ, вақтлар) —
+ * фақат жўнатувчи / боғланган қабул қилувчи / админ. Қабул қилувчи худди шуни `listIncomingParcels({shipmentId})`
+ * дан ҳам олади. Алоҳида «Қўнғироқ» callable'и йўқ — телефон шу ердан (7-банд).
  */
 exports.getShipmentTracking = fn.https.onCall(wrapCallable(logisticsApi.makeGetShipmentTracking({ db })));
-
-/**
- * «Қўнғироқ» (эга 2026-12-17): жўнатувчи ёки боғланган қабул қилувчига — ФАҚАТ шу посилканинг ФАОЛ LEG
- * (бириктирилган … топширгунча) курьери телефони; бошқалар — permission-denied. Аудит, логда рақам йўқ.
- */
-exports.getParcelCourierPhone = fn.https.onCall(wrapCallable(logisticsApi.makeGetParcelCourierPhone({ db })));
 
 /** ADMIN — tarif qoralamasi; faol/eski versiya o'zgarmas (9-band). */
 exports.adminUpsertLogisticsTariff = fn.https.onCall(wrapCallable(

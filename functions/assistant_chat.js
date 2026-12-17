@@ -117,6 +117,8 @@ const ASSISTANT_DEFAULTS = {
   // «Нарх қидириш» (эга 2026-11-17): settings/assistant.priceSearchStage
   // off | internal (priceSearchTesterIds + freeProPhones) | public; йўқ → off.
   priceSearchStage: 'off',
+  // Эга 2026-12-18: assistantPriceSearch'да Plus ва кунлик чегара ОЛИБ ТАШЛАНДИ — бу калит ўқилади (эски
+  // settings ҳужжати бузилмасин), лекин ҳеч бир callable уни ишлатмайди.
   priceSearchDailyLimit: 30,
   priceSearchFetchLimit: 60,
 };
@@ -477,7 +479,10 @@ function attachAssistant(exportsObj, deps) {
     return tsToMs((userData || {}).assistantPaidUntil) > nowMs;
   }
 
-  /** «Нарх қидириш» босқичи шу фойдаланувчига очиқми (Plus алоҳида текширилади). */
+  /**
+   * «Нарх қидириш» босқичи шу фойдаланувчига очиқми. Эга 2026-12-18: assistantPriceSearch'нинг ЯГОНА дарвозаси
+   * (телефондан ташқари) — AI чат калити (`enabled`), Plus ва кунлик чегара унга таъсир қилмайди.
+   */
   function priceSearchStageAllows(cfg, uid) {
     if (cfg.priceSearchStage === 'public') return true;
     if (cfg.priceSearchStage === 'internal') {
@@ -496,10 +501,12 @@ function attachAssistant(exportsObj, deps) {
     const u = usageData || {};
     return {
       ...(agent ? { agent: { enabled: agent.enabled === true, stage: agent.stage } } : {}),
+      // Эга 2026-12-18: нарх қидируви Plus'сиз ва чегарасиз — `dailyLimit: null` (= чекланмаган), `usedToday`
+      // доим 0 (ҳисоблагич йўқ). Калитлар сақланди: APK 148/149 уларни `?? 0` билан ўқийди, UI'да ишлатмайди.
       priceSearch: {
         enabled: priceSearchStageAllows(cfg, uid),
-        dailyLimit: cfg.priceSearchDailyLimit,
-        usedToday: intOr(u.priceSearches, 0),
+        dailyLimit: null,
+        usedToday: 0,
       },
       enabled: cfg.enabled,
       pro,
@@ -1292,8 +1299,11 @@ function attachAssistant(exportsObj, deps) {
   });
 
   // ---------------------------------------------------------------------
-  // assistantPriceSearch — «Ақлли нарх қидируви» (эга 2026-11-17). Фақат Plus;
-  // босқич settings/assistant.priceSearchStage; кунлик чегара. Ҳисоб — price_search.js.
+  // assistantPriceSearch — «Ақлли нарх қидируви» (эга 2026-11-17), «Қаердан олсам арзон?» (робот варағи).
+  // Эга 2026-12-18 («Нарх қидириш ёпилмасин», Plus ва кунлик чекловни «олиб ташла»): дарвоза — фақат телефонли
+  // фойдаланувчи (requireUid) + settings/assistant.priceSearchStage. AI чат калити (`enabled`), Plus ва кунлик
+  // чегара ТАЪСИР ҚИЛМАЙДИ; assistant_usage ўқилмайди/ёзилмайди. Чат, AI асбоблари (ava_ai/tools/commerce.js),
+  // пакетлардаги Plus/чегаралар ўзгармаган. Ҳисоб — price_search.js (LLM йўқ).
   // data: { query, districtId, lat?, lng?, includeSupermarket? } → { offers, partial, counts, supermarketStatus, … }
   // ---------------------------------------------------------------------
   const priceSearchLib = require('./price_search');
@@ -1313,7 +1323,8 @@ function attachAssistant(exportsObj, deps) {
         return new HttpsError(code, reason, { reason, requestId, ...details });
       };
       const cfg = await loadConfig();
-      if (!cfg.enabled || !priceSearchStageAllows(cfg, uid)) {
+      // Фақат босқич (эга 2026-12-18): AI чат ёпиқ бўлса ҳам нарх қидируви очиқ қолади.
+      if (!priceSearchStageAllows(cfg, uid)) {
         throw deny('failed-precondition', 'price_search_off');
       }
       const query = String((data && data.query) || '').trim();
@@ -1327,22 +1338,7 @@ function attachAssistant(exportsObj, deps) {
       const lat = typeof (data && data.lat) === 'number' ? data.lat : null;
       const lng = typeof (data && data.lng) === 'number' ? data.lng : null;
 
-      const nowMs = Date.now();
-      const uRef = usageRef(uid, tashkentDayKey(nowMs));
-      // Plus + кунлик чегара — транзакцияда (параллел сўровлар чегарадан ошмасин, 22-қоида).
-      await db.runTransaction(async (t) => {
-        const [userSnap, usageSnap] = await Promise.all([t.get(userRef(uid)), t.get(uRef)]);
-        const userData = userSnap.exists ? (userSnap.data() || {}) : {};
-        if (!isPro(cfg, uid, userData, nowMs)) {
-          throw deny('permission-denied', 'plus_required');
-        }
-        const used = intOr((usageSnap.exists ? usageSnap.data() : {}).priceSearches, 0);
-        if (used >= cfg.priceSearchDailyLimit) {
-          throw deny('resource-exhausted', 'price_search_limit', { dailyLimit: cfg.priceSearchDailyLimit });
-        }
-        t.set(uRef, { priceSearches: used + 1, lastAt: FieldValue.serverTimestamp() }, { merge: true });
-      });
-
+      // Plus ва кунлик чегара йўқ (эга 2026-12-18) — ҳисоблагич транзакцияси ҳам йўқ: сўров фақат ўқийди.
       try {
         const r = await priceSearch.search({
           query,
@@ -1358,9 +1354,6 @@ function attachAssistant(exportsObj, deps) {
         });
         return { ok: true, requestId, ...r };
       } catch (e) {
-        // Ҳисоблагич қайтарилади — фойдаланувчи хатоси учун сўров «сарфланмасин».
-        await uRef.set({ priceSearches: FieldValue.increment(-1) }, { merge: true })
-          .catch((err) => console.error('price_search: usage refund failed', err && err.message));
         if (e && e.reason && e.code === 'invalid-argument') throw deny('invalid-argument', e.reason);
         log({ result: 'error', errorCode: 'PRICE_SEARCH_FAILED', message: String((e && e.message) || e).slice(0, 160) });
         throw new HttpsError('unavailable', 'price_search_failed', { reason: 'price_search_failed', requestId });

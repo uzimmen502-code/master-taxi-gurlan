@@ -186,9 +186,23 @@ async function main() {
   };
   process.env.OPENAI_API_KEY = 'sk-test';
 
+  // «Нарх қидириш» ҳисоби (price_search.js) — бу ерда фақат дарвозалар текширилади, ҳақиқий ҳисоб
+  // price_search_cf.test.js (emulator)да. Stub ФАҚАТ attach пайтида (assistantPriceSearch уни шу пайт яратади);
+  // AI асбоблари (ava_ai/tools/commerce.js) кейин ҳақиқийсини олади.
+  const psLib = require('../price_search');
+  const realCreatePriceSearch = psLib.createPriceSearch;
+  const psCalls = [];
+  psLib.createPriceSearch = () => ({
+    search: async (args) => {
+      psCalls.push(args);
+      if (args.query === 'xato') throw new Error('boom');
+      return { offers: [], partial: false, counts: {}, supermarketStatus: 'not_requested' };
+    },
+  });
   attachAssistant(handlers, {
     functions: functionsApi, db, admin, callerPhone, canonicalUid, settlementLedger,
   });
+  psLib.createPriceSearch = realCreatePriceSearch;
   assert.ok(handlers.onAssistantMessageCreated, 'trigger eksport qilingan');
 
   // 1) status — bepul
@@ -340,7 +354,8 @@ async function main() {
   db._store.set('settings/assistant', {});
   const dst = await handlers.assistantGetStatus({}, ctx(UID));
   assert.deepStrictEqual(dst.packages, [{ id: 'd10', days: 10, price: 25000, promo: false, oneTime: false }]);
-  assert.deepStrictEqual(dst.priceSearch, { enabled: false, dailyLimit: 30, usedToday: 0 }, 'priceSearchStage yo\'q = off');
+  // Эга 2026-12-18: нарх қидируви чегарасиз — dailyLimit null, usedToday доим 0.
+  assert.deepStrictEqual(dst.priceSearch, { enabled: false, dailyLimit: null, usedToday: 0 }, 'priceSearchStage yo\'q = off');
 
   // 12b) 10 kunlik pass (ega 2026-11-17): eski ilova (pricingAck yo'q / noma'lum) — rad; pass_v3 (yangi) va pass_v2 (o'tish) — 10 kun; faol paytda +10 kun
   const P2 = '998901112233';
@@ -363,21 +378,61 @@ async function main() {
   db._store.set(`users/${P2}`, { ...db._store.get(`users/${P2}`), assistantPaidUntil: new FakeTs(Date.now()) });
   assert.strictEqual((await handlers.assistantGetStatus({}, ctx(P2))).pro, false, 'tugagan pass — Pro emas');
 
-  // 12c) Нарх қидириш darvozalari (emulator kerak bo'lmagan qismi)
-  await expectError(handlers.assistantPriceSearch({ query: 'olma', districtId: 'gurlan' }, ctx(P2)), 'failed-precondition', 'price_search_off');
+  // 12c) Нарх қидириш дарвозалари (эга 2026-12-18 «Нарх қидириш ёпилмасин», Plus ва кунлик чекловни «олиб ташла»):
+  // ФАҚАТ телефонли фойдаланувчи + priceSearchStage. AI чат калити (`enabled`), Plus, кунлик чегара — таъсир қилмайди;
+  // assistant_usage ўқилмайди/ёзилмайди.
+  const usagePath = (p) => `users/${p}/assistant_usage/${tashkentDayKey()}`;
+  const ps = (p, q = 'olma') => handlers.assistantPriceSearch({ query: q, districtId: 'gurlan' }, ctx(p));
+  // манфий: босқич йўқ (= off) / чат калити ўчиқ ва босқич йўқ / off → ёпиқ, ҳисоб чақирилмайди
+  await expectError(ps(P2), 'failed-precondition', 'price_search_off');
+  db._store.set('settings/assistant', { enabled: false });
+  await expectError(ps(P2), 'failed-precondition', 'price_search_off');
+  db._store.set('settings/assistant', { enabled: false, priceSearchStage: 'off' });
+  const offErr = await expectError(ps(P2), 'failed-precondition', 'price_search_off');
+  assert.ok(offErr.details.requestId, 'requestId');
+  // манфий: телефонсиз меҳмон / тизимга кирмаган — аввалгидек (requireUid)
+  await expectError(handlers.assistantPriceSearch({ query: 'olma', districtId: 'gurlan' }, anon), 'permission-denied', 'Phone required');
+  await expectError(handlers.assistantPriceSearch({ query: 'olma', districtId: 'gurlan' }, {}), 'unauthenticated', 'Login required');
+  assert.strictEqual(psCalls.length, 0, 'yopiq — hisob chaqirilmaydi');
+  // internal: фақат тестчи
   db._store.set('settings/assistant', { priceSearchStage: 'INTERNAL', priceSearchTesterIds: ['+998 90 111 22 33'] });
   const ist = await handlers.assistantGetStatus({}, ctx(P2));
   assert.strictEqual(ist.priceSearch.enabled, true, 'internal: tester');
   assert.strictEqual((await handlers.assistantGetStatus({}, ctx(UID))).priceSearch.enabled, false, 'internal: tester emas');
-  const np = await expectError(handlers.assistantPriceSearch({ query: 'olma', districtId: 'gurlan' }, ctx(P2)), 'permission-denied', 'plus_required');
-  assert.ok(np.details.requestId, 'requestId');
-  await expectError(handlers.assistantPriceSearch({ query: 'o', districtId: 'gurlan' }, ctx(P2)), 'invalid-argument', 'query_too_short');
+  await expectError(ps(UID), 'failed-precondition', 'price_search_off');
+  // мусбат: Plus'сиз тестчи (P2 пакети ўтган) — қидирув ИШЛАЙДИ, usage ҳужжатига тегилмайди
+  const p2UsageBefore = JSON.stringify(db._store.get(usagePath(P2)) || null);
+  const r1 = await ps(P2);
+  assert.strictEqual(r1.ok, true);
+  assert.ok(r1.requestId, 'requestId');
+  assert.strictEqual(psCalls.length, 1);
+  assert.deepStrictEqual(psCalls[0].buyer, { districtId: 'gurlan', lat: null, lng: null });
+  assert.strictEqual(psCalls[0].includeSupermarket, false);
+  // текширув аввалгидек (ҳисоб чақирилмайди)
+  await expectError(ps(P2, 'o'), 'invalid-argument', 'query_too_short');
   await expectError(handlers.assistantPriceSearch({ query: 'olma', districtId: '' }, ctx(P2)), 'invalid-argument', 'location_required');
-  db._store.set('settings/assistant', { priceSearchStage: 'public', priceSearchDailyLimit: 0 });
-  db._store.set(`users/${P2}`, { ...db._store.get(`users/${P2}`), assistantPaidUntil: new FakeTs(Date.now() + 3600000) });
-  await expectError(handlers.assistantPriceSearch({ query: 'olma', districtId: 'gurlan' }, ctx(P2)), 'resource-exhausted', 'price_search_limit');
+  assert.strictEqual(psCalls.length, 1);
+  // ҳисоб хатоси → price_search_failed; ҳисоблагич «қайтариш» ёзуви ҳам йўқ
+  await expectError(ps(P2, 'xato'), 'unavailable', 'price_search_failed');
+  assert.strictEqual(JSON.stringify(db._store.get(usagePath(P2)) || null), p2UsageBefore, 'assistant_usage o\'zgarmadi');
+  // мусбат + чегара: AI чат калити ЎЧИҚ + public + Plus йўқ + eski priceSearchDailyLimit 0 → 50 марта ҳам ишлайди
+  db._store.set('settings/assistant', { enabled: false, priceSearchStage: 'public', priceSearchDailyLimit: 0 });
+  const FREE = '998901119999';
+  db._store.set(`users/${FREE}`, { phone: FREE, bonusBalance: 0 });
+  for (let i = 0; i < 50; i += 1) {
+    assert.strictEqual((await ps(FREE)).ok, true, `${i + 1}-qidiruv`);
+  }
+  assert.strictEqual(psCalls.length, 52, '1 + xato + 50');
+  assert.strictEqual(db._store.has(usagePath(FREE)), false, 'assistant_usage yozilmaydi');
+  const cst = await handlers.assistantGetStatus({}, ctx(FREE));
+  assert.strictEqual(cst.enabled, false, 'chat kaliti o\'chiq');
+  assert.strictEqual(cst.pro, false);
+  assert.deepStrictEqual(cst.priceSearch, { enabled: true, dailyLimit: null, usedToday: 0 }, 'chat yopiq — narx qidiruvi ochiq');
+  // чат эса аввалгидек ёпиқ (ўзгармаган)
+  await expectError(handlers.assistantChat({ text: 'x' }, ctx(FREE)), 'unavailable', 'assistant_disabled');
   db._store.set('settings/assistant', { priceSearchStage: 'bogus' });
   assert.strictEqual((await handlers.assistantGetStatus({}, ctx(P2))).priceSearch.enabled, false, 'noto\'g\'ri qiymat = off');
+  await expectError(ps(P2), 'failed-precondition', 'price_search_off');
   db._store.set('settings/assistant', {});
 
   // 12) freeProPhones — paketsiz doimiy Pro

@@ -4,10 +4,11 @@
  *
  *   firebase emulators:exec --only firestore --project demo-price-search "node test/price_search_cf.test.js"
  *
- * Қулфланади: босқич OFF; Plus йўқ → plus_required; чакана шу туман → маҳаллий тариф (settings/restaurant_delivery);
+ * Қулфланади: босқич OFF; Plus'сиз ҳам ишлайди, кунлик чегара йўқ, AI чат калити ўчиқ бўлса ҳам очиқ, assistant_usage
+ * ёзилмайди (эга 2026-12-18); чакана шу туман → маҳаллий тариф (settings/restaurant_delivery);
  * чакана бошқа вилоят → зона (фаол logistics_v{N}, tariffVersion); вазнсиз → fromPrice; улгуржи MOQ + зона;
  * Хитой йўқ; pending/хизмат йўқ; блокланган дўкон йўқ; реклама тартибга таъсир қилмайди; тариф draft → tariff_not_active;
- * туман нотўғри → location_required (ҳисоблагич қайтади); кунлик ҳисоблагич ошади.
+ * туман нотўғри → location_required.
  * AVA Супермаркет (эга 2026-12-18): сўралмаса жавоб аввалгидек; сотувда/вилоят/намуна/қолдиқ/яширилган фильтрлари;
  * харидор нархи + settings/app %; деҳқон режими (internal — йўқ, public — feeBps, хўжалик вилояти); модул ёпиқ;
  * % созланмаган; телефон/ҳамкор калити чиқмайди; 3 манба жами бўйича; fetchLimit.
@@ -151,10 +152,25 @@ async function main() {
   await seed();
   const BUY = { query: 'олма', districtId: 'gurlan', lat: 41.86, lng: 60.40 };
 
-  await check('Plus йўқ → plus_required (ҳисоблагич ошмайди)', async () => {
-    await expectErr(call(BUY, FREE), 'permission-denied', 'plus_required');
-    const u = await db.doc(`users/${FREE}/assistant_usage/${tashkentDayKey()}`).get();
-    assert.strictEqual(u.exists ? (u.data().priceSearches || 0) : 0, 0);
+  const usageDoc = (p) => db.doc(`users/${p}/assistant_usage/${tashkentDayKey()}`);
+
+  await check('Plus йўқ → қидирув ИШЛАЙДИ (эга 2026-12-18), assistant_usage ёзилмайди', async () => {
+    const r = await call(BUY, FREE);
+    assert.strictEqual(r.ok, true);
+    assert.ok(r.offers.some((o) => o.id === 'near'), 'таклифлар бор');
+    assert.strictEqual((await usageDoc(FREE).get()).exists, false);
+  });
+
+  await check('AI чат калити ўчиқ (enabled:false) + public → Plus\'сиз ҳам ишлайди; off → price_search_off', async () => {
+    await db.doc('settings/assistant').set({ enabled: false, priceSearchStage: 'public', priceSearchDailyLimit: 5 });
+    const r = await call(BUY, FREE);
+    assert.strictEqual(r.ok, true);
+    assert.ok(r.offers.length > 0);
+    await db.doc('settings/assistant').set({ enabled: false });
+    await expectErr(call(BUY, FREE), 'failed-precondition', 'price_search_off');
+    await db.doc('settings/assistant').set({ enabled: false, priceSearchStage: 'off' });
+    await expectErr(call(BUY, BUYER), 'failed-precondition', 'price_search_off');
+    await db.doc('settings/assistant').set({ priceSearchStage: 'public', priceSearchDailyLimit: 5 });
   });
 
   let res;
@@ -190,19 +206,19 @@ async function main() {
     assert.strictEqual(JSON.stringify(res).includes('ZONE_'), false, 'мижозга зона номи йўқ');
   });
 
-  await check('кунлик ҳисоблагич ошади; чегара → price_search_limit', async () => {
-    const u = await db.doc(`users/${BUYER}/assistant_usage/${tashkentDayKey()}`).get();
-    assert.strictEqual(u.data().priceSearches, 1);
+  await check('кунлик чегара йўқ: эски priceSearchDailyLimit 1 бўлса ҳам 50 марта ишлайди; assistant_usage ёзилмайди', async () => {
     await db.doc('settings/assistant').set({ priceSearchStage: 'public', priceSearchDailyLimit: 1 });
-    await expectErr(call(BUY, BUYER), 'resource-exhausted', 'price_search_limit');
+    for (let i = 0; i < 50; i += 1) {
+      assert.strictEqual((await call(BUY, FREE)).ok, true, `${i + 1}-қидирув`);
+    }
+    assert.strictEqual((await usageDoc(FREE).get()).exists, false);
+    assert.strictEqual((await usageDoc(BUYER).get()).exists, false);
     await db.doc('settings/assistant').set({ priceSearchStage: 'public', priceSearchDailyLimit: 5 });
   });
 
-  await check('нотўғри туман → location_required, ҳисоблагич қайтарилади', async () => {
-    const before = (await db.doc(`users/${BUYER}/assistant_usage/${tashkentDayKey()}`).get()).data().priceSearches;
+  await check('нотўғри туман → location_required; assistant_usage ёзилмайди', async () => {
     await expectErr(call({ ...BUY, districtId: 'nowhere' }, BUYER), 'invalid-argument', 'location_required');
-    const after = (await db.doc(`users/${BUYER}/assistant_usage/${tashkentDayKey()}`).get()).data().priceSearches;
-    assert.strictEqual(after, before);
+    assert.strictEqual((await usageDoc(BUYER).get()).exists, false);
   });
 
   await check('зона тарифи draft (фаол эмас) → зона таклифларида null + tariff_not_active; маҳаллий ишлайди', async () => {

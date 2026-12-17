@@ -305,6 +305,15 @@ exports.adminReopenChainLeg = fn.https.onCall(wrapCallable(
 ));
 
 /**
+ * Курьер «Қайта топшираман» (эга 2026-12-17): LEG'ни олган, лекин посилкани ҲАЛИ ОЛМАГАН курьер уни
+ * жазосиз қайтаради (қулфланган занжирда ҳам — админ билан АЙНИ мантиқ). LEG бошқаларга қайта очилади
+ * (мавжуд matcher + push), жўнатувчи ва қабул қилувчига «курьер алмашмоқда». Идемпотент, транзакцияда.
+ */
+exports.releaseLogisticsLeg = fn.https.onCall(wrapCallable(
+  logisticsApi.makeReleaseLogisticsLeg(logisticsDeps),
+));
+
+/**
  * ADMIN — posilka YO'QOLDI (D1, ega qarori 2026-10-16): faqat admin/superadmin.
  * Bitta tranzaksiya: jo'natma `lost` + `loss_pending`, LEG `disputed`, incident, audit.
  * Pulni (G mijozga, kuryer hamyonidan) default codebase trigger/reconcile hisoblaydi.

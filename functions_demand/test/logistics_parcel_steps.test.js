@@ -47,6 +47,44 @@ function assertNoPhoneInTexts(n, label) {
   }
 }
 
+const CHAIN_CFG = {
+  enabled: true,
+  matchingEnabled: true,
+  pushEnabled: false,
+  logistics: {
+    stage: 'public',
+    chainMode: 'assemble_all',
+    chainAssemblyHours: 48,
+    transferPoints: { regions: { toshkent_shahri: { districtId: 'yunusobod', addressText: 'Yunusobod bekat' } } },
+  },
+};
+const CHAIN_DEST = { regionId: 'toshkent_shahri', districtId: 'chilonzor', lat: 41.28, lng: 69.2, addressText: 'Chilonzor 9' };
+const CHAIN_PARCELS = [{ actualWeightG: 5000, lengthCm: 50, widthCm: 40, heightCm: 40, declaredValue: 150000 }];
+/** Учинчи курьер (K1 билан бир хил ҳуқуқ: Гурлан, «Туман» + тасдиқланган «Вилоят»). */
+const K3 = '998906660303';
+function k3Docs() {
+  return {
+    [`users/${K3}`]: { accountId: `acc${K3}`, name: 'Bekzod', carModel: 'Damas', carColor: 'oq', carPlate: '90 C 321 AB' },
+    [`provider_capabilities/acc${K3}`]: {
+      identity: { accountId: `acc${K3}`, primaryUid: K3 },
+      courier: {
+        active: true, regionIds: ['xorazm'], districtIds: ['gurlan'], acceptsParcels: true, scopes: ['district', 'region'],
+      },
+      status: { courier: 'approved' },
+      review: { courierScopes: { region: { status: 'approved' } } },
+    },
+  };
+}
+function chainFresh(extra = {}) {
+  return fresh({ 'module_config/logistics_all': CHAIN_CFG, 'geo_districts/yunusobod': { regionId: 'toshkent_shahri' }, ...extra });
+}
+async function newChain(db) {
+  const r = await create(db, { destination: CHAIN_DEST, parcels: CHAIN_PARCELS });
+  const sid = r.shipmentIds[0];
+  return { sid, legIds: legOf(db, sid) };
+}
+const release = (db, legId, p, now) => api.makeReleaseLogisticsLeg(deps(db, now))({ legId }, ctx(p));
+
 /** Битта LEG (Gurlan → Gurlan), тўланган; қайтаради {sid, legId, sec}. */
 async function oneLeg(db, over = {}) {
   const r = await create(db, over);
@@ -205,17 +243,6 @@ ok('хабар: НАҚД (Улгуржи) — етказилди сотувчи�
 });
 
 ok('хабар: занжир (3 бўлак) — ҳар курьер бириктирилиши «N-курьер»; топшириш — кейинги курьер; ўша курьер ўзидан-ўзига — хабарсиз', async () => {
-  const CHAIN_CFG = {
-    enabled: true,
-    matchingEnabled: true,
-    pushEnabled: false,
-    logistics: {
-      stage: 'public',
-      chainMode: 'assemble_all',
-      chainAssemblyHours: 48,
-      transferPoints: { regions: { toshkent_shahri: { districtId: 'yunusobod', addressText: 'Yunusobod bekat' } } },
-    },
-  };
   const db = fresh({
     'module_config/logistics_all': CHAIN_CFG,
     'geo_districts/yunusobod': { regionId: 'toshkent_shahri' },
@@ -250,6 +277,123 @@ ok('хабар: занжир (3 бўлак) — ҳар курьер бирикт
   // LEG-3 ҳам F1 — ўзидан-ўзига (selfTransfer): курьер алмашмади, хабар йўқ.
   await scan({ legId: legIds[2], selfTransfer: true }, ctx(F1));
   assert.strictEqual(steps(db)[`parcelStep_${sid}_${legIds[2]}_pickup_${OWNER}`], undefined);
+});
+
+// ═══════════════════════════════════════════════════════════════════════
+// 2) «ҚАЙТА ТОПШИРАМАН» (releaseLogisticsLeg)
+// ═══════════════════════════════════════════════════════════════════════
+ok('қайта топшириш (кетма-кет): олишдан олдин — LEG қайта очилади, излар тозаланади, жазо йўқ, хабар; такрор — idempotent; янги курьер олади', async () => {
+  const db = fresh({ [`users/${RCPT}`]: { name: 'Olim' }, ...k3Docs() });
+  const { sid, legId } = await oneLeg(db);
+  await accept(db, legId, K1);
+  await assert.rejects(() => release(db, legId, K3), (e) => e.code === 'permission-denied' && reason('not_assigned')(e), 'boshqa kuryer — rad');
+  await assert.rejects(() => api.makeReleaseLogisticsLeg(deps(db))({ legId }, {}), (e) => e.code === 'unauthenticated');
+  await assert.rejects(() => release(db, '', K1), (e) => e.code === 'invalid-argument');
+  const r = await release(db, legId, K1);
+  assert.deepStrictEqual([r.ok, r.idempotent, r.mode, r.shipmentId], [true, false, 'reopen', sid]);
+  const leg = db.dump('demands')[legId];
+  assert.strictEqual(leg.status, 'active');
+  assert.strictEqual(leg.assignment.providerId, null);
+  assert.strictEqual(leg.reopenCount, 1);
+  assert.strictEqual(leg.reopenReason, 'courier_release');
+  assert.ok(!JSON.stringify(leg).includes(K1), 'LEG hujjatida (jo\'natuvchi o\'qiydi) qaytargan kuryer telefoni qolmaydi');
+  const ship = db.dump('shipments')[sid];
+  assert.ok(!(ship.assignedProviderIds || []).includes(K1));
+  assert.strictEqual((ship.legAssignments || {})[legId], undefined);
+  assert.strictEqual(db.dump('demand_matches')[`${legId}_${K1}`].contactUnlocked, null, 'kuryer kontakti yopildi');
+  const audit = db.dump('logistics_audit')[`leg_release_${legId}_1`];
+  assert.deepStrictEqual([audit.kind, audit.mode, audit.by, audit.byRole, audit.legIndex], ['leg_release', 'reopen', K1, 'courier', 0]);
+  assert.deepStrictEqual(db.dump('trust_events'), {}, 'jarima yo\'q (trust hodisasi yozilmaydi)');
+  const ch = steps(db);
+  const nO = ch[`parcelStep_${sid}_${legId}_changing_r1_${OWNER}`];
+  assert.strictEqual(nO.title, 'Курьер алмашмоқда');
+  assert.ok(nO.body.endsWith('курьер алмашмоқда, янги курьер қидирилмоқда.'));
+  assert.strictEqual(nO.dataType, 'logistics_courier_changing');
+  assert.ok(ch[`parcelStep_${sid}_${legId}_changing_r1_${RCPT}`]);
+  assert.strictEqual(db.dump('demand_matches')[`${legId}_${K3}`].status, 'new', 'mavjud matcher — boshqa kuryerlarga qayta');
+  // Такрор (тармоқ) — idempotent: иккинчи аудит/хабар йўқ.
+  const again = await release(db, legId, K1, new Date(NOW.getTime() + 5000));
+  assert.deepStrictEqual([again.ok, again.idempotent, again.mode], [true, true, 'reopen']);
+  assert.strictEqual(Object.keys(db.dump('logistics_audit')).filter((k) => k.startsWith('leg_release_')).length, 1);
+  assert.strictEqual(Object.keys(steps(db)).filter((k) => k.includes('_changing_')).length, 2);
+  // Янги курьер олади → «Курьер бириктирилди» (янги калит r1).
+  await accept(db, legId, K3);
+  assert.strictEqual(db.dump('demands')[legId].assignment.providerId, K3);
+  const n3 = steps(db)[`parcelStep_${sid}_${legId}_assigned_r1_${OWNER}`];
+  assert.ok(n3.body.includes('Bekzod, Damas oq, 90 C 321 AB'), n3.body);
+  // Эски курьернинг такрори — ҳали ҳам idempotent; K3 ни бўшатмайди.
+  assert.strictEqual((await release(db, legId, K1)).idempotent, true);
+  assert.strictEqual(db.dump('demands')[legId].assignment.providerId, K3);
+});
+
+ok('қайта топшириш: посилкани олгач — РАД (leg_picked_up), ҳеч нарса ўзгармайди', async () => {
+  const db = fresh();
+  const d = deps(db);
+  const { sid, legId } = await oneLeg(db);
+  await accept(db, legId, K1);
+  const sec = await api.makeGetShipmentSecrets(d)({ shipmentId: sid }, ctx(OWNER));
+  await api.makeScanHandover(d)({ legId, code: sec.handoverCode, photoUrls: PHOTO }, ctx(K1));
+  const before = JSON.stringify(db.dump('demands')[legId]);
+  await assert.rejects(() => release(db, legId, K1), (e) => e.code === 'failed-precondition' && reason('leg_picked_up')(e));
+  assert.strictEqual(JSON.stringify(db.dump('demands')[legId]), before);
+  assert.strictEqual(Object.keys(db.dump('logistics_audit') || {}).filter((k) => k.startsWith('leg_release_')).length, 0);
+  await api.makeConfirmDelivery(d)({ legId, deliveryCode: sec.deliveryCode, photoUrls: PHOTO }, ctx(K1));
+  await assert.rejects(() => release(db, legId, K1), reason('leg_picked_up'), 'yetkazilgach ham rad');
+});
+
+ok('қайта топшириш (ҚУЛФЛАНГАН занжир): админ мантиқи билан айни — қулф сақланади, қўшни контакт тозаланади; янги курьер олгач занжир тўлиқ', async () => {
+  const db = chainFresh({ [`users/${RCPT}`]: { name: 'Olim' }, ...k3Docs() });
+  const { sid, legIds } = await newChain(db);
+  await fund(db, sid);
+  await accept(db, legIds[1], F1);
+  await accept(db, legIds[2], F1);
+  await accept(db, legIds[0], K1);
+  assert.strictEqual(db.dump('shipments')[sid].chain.state, 'locked');
+  assert.strictEqual(db.dump('demand_matches')[`${legIds[1]}_${F1}`].contactUnlocked.ownerPhone, K1);
+  const r = await release(db, legIds[0], K1);
+  assert.deepStrictEqual([r.idempotent, r.mode], [false, 'chain_locked']);
+  const leg = db.dump('demands')[legIds[0]];
+  assert.deepStrictEqual([leg.status, leg.assignment.providerId, leg.reopenReason, leg.reopenCount], ['active', null, 'courier_release', 1]);
+  assert.ok(leg.chainReopenedAt, 'qulf holatida faqat shu LEG olinadi');
+  const ship = db.dump('shipments')[sid];
+  assert.deepStrictEqual([ship.chain.state, ship.chain.claimed], ['locked', 2]);
+  assert.ok(!ship.assignedProviderIds.includes(K1));
+  assert.strictEqual(db.dump('demand_matches')[`${legIds[1]}_${F1}`].contactUnlocked.ownerPhone, null, 'qo\'shnida qaytargan kuryer telefoni qolmaydi');
+  assert.strictEqual(db.dump('demand_matches')[`${legIds[0]}_${K1}`].contactUnlocked, null);
+  const audit = db.dump('logistics_audit')[`leg_release_${legIds[0]}_1`];
+  assert.deepStrictEqual([audit.mode, audit.by, audit.droppedProviderId, audit.legIndex], ['chain_locked', K1, K1, 0]);
+  assert.ok(steps(db)[`parcelStep_${sid}_${legIds[0]}_changing_r1_${OWNER}`]);
+  // Қайтарган курьер энди олиб кетолмайди; янги курьер олади → занжир тўлиқ, контактлар янгиланади.
+  const sec = await api.makeGetShipmentSecrets(deps(db))({ shipmentId: sid }, ctx(OWNER));
+  await assert.rejects(() => api.makeScanHandover(deps(db))({ legId: legIds[0], code: sec.handoverCode, photoUrls: PHOTO }, ctx(K1)),
+    reason('not_assigned'));
+  const acc = await accept(db, legIds[0], K3);
+  assert.deepStrictEqual(acc.chain, { state: 'locked', claimed: 3, legCount: 3 });
+  assert.strictEqual(db.dump('demand_matches')[`${legIds[1]}_${F1}`].contactUnlocked.ownerPhone, K3);
+  assert.strictEqual(db.dump('demand_matches')[`${legIds[0]}_${K3}`].contactUnlocked.ownerPhone, OWNER, 'LEG-1 olish — jo\'natuvchi (avvalgidek)');
+  assert.ok(steps(db)[`parcelStep_${sid}_${legIds[0]}_assigned_r1_${RCPT}`].body.includes('1-курьер'));
+});
+
+ok('қайта топшириш (йиғилаётган занжир): `reopen`, claimed камаяди, жазо йўқ; админ мантиқи ўзгармаган (audit chain_reopen_)', async () => {
+  const db = chainFresh();
+  const { sid, legIds } = await newChain(db);
+  await fund(db, sid);
+  await accept(db, legIds[0], K1);
+  assert.strictEqual(db.dump('shipments')[sid].chain.claimed, 1);
+  const r = await release(db, legIds[0], K1);
+  assert.strictEqual(r.mode, 'reopen');
+  assert.strictEqual(db.dump('shipments')[sid].chain.claimed, 0);
+  assert.strictEqual(db.dump('shipments')[sid].chain.state, 'assembling');
+  assert.deepStrictEqual(db.dump('trust_events'), {});
+  // Админ йўли (умумий ядро) — ўша натижа шакли.
+  await accept(db, legIds[0], K1);
+  await accept(db, legIds[1], F1);
+  await accept(db, legIds[2], F1);
+  const ar = await api.makeAdminReopenChainLeg(deps(db))({ shipmentId: sid, legId: legIds[1], reason: 'kuryer kasal' }, ctx('998909990000'));
+  assert.deepStrictEqual([ar.idempotent, ar.claimed], [false, 2]);
+  const aa = db.dump('logistics_audit')[`chain_reopen_${legIds[1]}_1`];
+  assert.deepStrictEqual(Object.keys(aa).sort(), ['at', 'by', 'droppedProviderId', 'kind', 'legId', 'legIndex', 'reason', 'shipmentId']);
+  assert.strictEqual(db.dump('demand_matches')[`${legIds[1]}_${F1}`].status, 'new', 'qayta matching (F1 hali mos)');
 });
 
 ok('parcel_notify: телефон тозалагич давлат рақамига тегмайди; номаълум калит/ҳодиса — хато', async () => {

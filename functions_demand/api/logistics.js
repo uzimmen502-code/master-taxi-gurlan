@@ -3903,6 +3903,82 @@ function makeAdminReactivateLeg(deps) {
 // ═══════════════════════════════════════════════════════════════════════
 
 /**
+ * Қулфланган занжирда (assemble_all) битта LEG'ни қайта очиш — ЯГОНА мантиқ (7-банд): админ
+ * (`adminReopenChainLeg`) ва курьернинг ўзи («Қайта топшираман», `releaseLogisticsLeg`, эга 2026-12-17).
+ *
+ * Транзакция ИЧИДА, чақирувчи жўнатма ва LEG'ни ўқиб, ЎЗ текширувларини қилгандан кейин
+ * (LEG `accepted`, занжир `locked`, жўнатма `ready|in_transit`): аввал қолган LEG'лар ЎҚИЛАДИ,
+ * кейин ЁЗИЛАДИ (ҳақиқий SDK ёзувдан кейинги ўқишни рад этади). Ёзади:
+ *   - LEG `accepted → active` (ижрочисиз, `chainReopenedAt`, янги муддат, `reopenCount + 1`);
+ *   - жўнатма: `chain.claimed`, `selfTransferLegIds`, `assignedProviderIds` (бошқа LEG'и бўлмаса чиқади);
+ *   - тушган курьер match'и ёпилади (`droppedMatchStatus`, контакт `null`); қўшни LEG курьерлари
+ *     контактидан унинг телефони ўчирилади (40-банд);
+ *   - аудит `logistics_audit/{auditDocId(reopenCount)}` (41-банд) — АЙНИ транзакцияда.
+ * Занжир `locked`да ҚОЛАДИ (сабаби — `makeAdminReopenChainLeg` изоҳида). Қайтаради
+ * `{ claimed, legIndex, reopenCount, dropped }`; қайта matching — чақирувчи транзакциядан кейин.
+ */
+async function reopenLockedChainLegInTx(tx, {
+  db, now, ttlMinutes, ship, shipRef, leg, legRef, legId, reopenReason, droppedMatchStatus, auditDocId, auditFields,
+}) {
+  const legIds = Array.isArray(ship.legIds) ? ship.legIds : [];
+  const dropped = (leg.assignment || {}).providerId || null;
+  const idx = legIds.indexOf(legId);
+  const otherIds = legIds.filter((id) => id !== legId);
+  const otherSnaps = await Promise.all(otherIds.map((id) => tx.get(db.collection(DEMANDS).doc(id))));
+  // ── o'qishlar tugadi ──
+  const byId = new Map();
+  otherSnaps.forEach((s, i) => byId.set(otherIds[i], s.exists ? (s.data() || {}) : null));
+  const others = otherIds.map((id) => byId.get(id));
+  const claimed = others.filter(isClaimedLeg).length;
+  const stillHolds = others.some((x) => providerOf(x) === dropped);
+  const prevP = idx > 0 ? providerOf(byId.get(legIds[idx - 1])) : null;
+  const nextP = idx < legIds.length - 1 ? providerOf(byId.get(legIds[idx + 1])) : null;
+
+  sm.assertTransition(leg.status, sm.STATUS.ACTIVE, reopenReason);
+  const reopenCount = Number(leg.reopenCount || 0) + 1;
+  tx.update(legRef, {
+    status: sm.STATUS.ACTIVE,
+    assignment: { providerId: null, offerId: null, acceptedAt: null },
+    'matching.state': sm.MATCHING_STATE.PENDING,
+    'timeWindow.expiresAt': new Date(now.getTime() + ttlMinutes * 60000),
+    chainReopenedAt: now,
+    reopenedAt: now,
+    reopenReason,
+    reopenCount,
+    updatedAt: now,
+  });
+  const assigned = Array.isArray(ship.assignedProviderIds) ? ship.assignedProviderIds : [];
+  tx.update(shipRef, {
+    'chain.claimed': claimed,
+    'chain.selfTransferLegIds': selfTransferLegIdsOf(legIds.map((id) => ({ id, d: id === legId ? null : byId.get(id) }))),
+    assignedProviderIds: stillHolds || !dropped ? assigned : assigned.filter((p) => p !== dropped),
+    updatedAt: now,
+  });
+  // Tushib qolgan kuryer kontaktlari yopiladi; qo'shnilarda uning telefoni qolmasin.
+  if (dropped) {
+    tx.set(db.collection(MATCHES).doc(`${legId}_${dropped}`), {
+      status: droppedMatchStatus, closedAt: now, contactUnlocked: null,
+    }, { merge: true });
+  }
+  if (prevP) {
+    tx.set(db.collection(MATCHES).doc(`${legIds[idx - 1]}_${prevP}`), {
+      contactUnlocked: { nextProviderPhone: null },
+    }, { merge: true });
+  }
+  if (nextP) {
+    tx.set(db.collection(MATCHES).doc(`${legIds[idx + 1]}_${nextP}`), {
+      contactUnlocked: { ownerPhone: null },
+    }, { merge: true });
+  }
+  tx.set(db.collection(TARIFF_AUDIT).doc(auditDocId(reopenCount)), {
+    ...auditFields, legIndex: idx, droppedProviderId: dropped, at: now,
+  });
+  return {
+    claimed, legIndex: idx, reopenCount, dropped,
+  };
+}
+
+/**
  * `adminReopenChainLeg({ shipmentId, legId, reason })`.
  *
  * DIZAYN (PROPOSED, eng xavfsiz izchil variant): zanjir `locked`da QOLADI,
@@ -3965,60 +4041,21 @@ function makeAdminReopenChainLeg(deps) {
         if (leg.status !== sm.STATUS.ACCEPTED) {
           throw fail('failed-precondition', 'Faqat posilka hali olinmagan (accepted) LEG qayta ochiladi', 'leg_not_reopenable', { status: leg.status });
         }
-        const dropped = (leg.assignment || {}).providerId || null;
-        const idx = legIds.indexOf(legId);
-        const otherIds = legIds.filter((id) => id !== legId);
-        const otherSnaps = await Promise.all(otherIds.map((id) => tx.get(db.collection(DEMANDS).doc(id))));
-        // ── o'qishlar tugadi ──
-        const byId = new Map();
-        otherSnaps.forEach((s, i) => byId.set(otherIds[i], s.exists ? (s.data() || {}) : null));
-        const others = otherIds.map((id) => byId.get(id));
-        const claimed = others.filter(isClaimedLeg).length;
-        const stillHolds = others.some((x) => providerOf(x) === dropped);
-        const prevP = idx > 0 ? providerOf(byId.get(legIds[idx - 1])) : null;
-        const nextP = idx < legIds.length - 1 ? providerOf(byId.get(legIds[idx + 1])) : null;
-
-        sm.assertTransition(leg.status, sm.STATUS.ACTIVE, 'adminReopenChainLeg');
-        const reopenCount = Number(leg.reopenCount || 0) + 1;
-        tx.update(legRef, {
-          status: sm.STATUS.ACTIVE,
-          assignment: { providerId: null, offerId: null, acceptedAt: null },
-          'matching.state': sm.MATCHING_STATE.PENDING,
-          'timeWindow.expiresAt': new Date(now.getTime() + ttl * 60000),
-          chainReopenedAt: now,
-          reopenedAt: now,
+        const r = await reopenLockedChainLegInTx(tx, {
+          db,
+          now,
+          ttlMinutes: ttl,
+          ship,
+          shipRef,
+          leg,
+          legRef,
+          legId,
           reopenReason: 'admin_chain_reopen',
-          reopenCount,
-          updatedAt: now,
+          droppedMatchStatus: 'reopened_by_admin',
+          auditDocId: (n) => `chain_reopen_${legId}_${n}`,
+          auditFields: { kind: 'chain_leg_reopen', shipmentId, legId, by: adminId, reason },
         });
-        const assigned = Array.isArray(ship.assignedProviderIds) ? ship.assignedProviderIds : [];
-        tx.update(shipRef, {
-          'chain.claimed': claimed,
-          'chain.selfTransferLegIds': selfTransferLegIdsOf(legIds.map((id) => ({ id, d: id === legId ? null : byId.get(id) }))),
-          assignedProviderIds: stillHolds || !dropped ? assigned : assigned.filter((p) => p !== dropped),
-          updatedAt: now,
-        });
-        // Tushib qolgan kuryer kontaktlari yopiladi; qo'shnilarda uning telefoni qolmasin.
-        if (dropped) {
-          tx.set(db.collection(MATCHES).doc(`${legId}_${dropped}`), {
-            status: 'reopened_by_admin', closedAt: now, contactUnlocked: null,
-          }, { merge: true });
-        }
-        if (prevP) {
-          tx.set(db.collection(MATCHES).doc(`${legIds[idx - 1]}_${prevP}`), {
-            contactUnlocked: { nextProviderPhone: null },
-          }, { merge: true });
-        }
-        if (nextP) {
-          tx.set(db.collection(MATCHES).doc(`${legIds[idx + 1]}_${nextP}`), {
-            contactUnlocked: { ownerPhone: null },
-          }, { merge: true });
-        }
-        tx.set(db.collection(TARIFF_AUDIT).doc(`chain_reopen_${legId}_${reopenCount}`), {
-          kind: 'chain_leg_reopen', shipmentId, legId, legIndex: idx,
-          droppedProviderId: dropped, by: adminId, reason, at: now,
-        });
-        return { idempotent: false, claimed, legIndex: idx };
+        return { idempotent: false, claimed: r.claimed, legIndex: r.legIndex };
       });
 
       let rematch = null;
@@ -4040,6 +4077,181 @@ function makeAdminReopenChainLeg(deps) {
     } catch (e) {
       console.error(JSON.stringify({
         action: 'adminReopenChainLeg', result: 'denied', shipmentId, legId,
+        errorCode: (e.details && e.details.reason) || e.code || 'UNKNOWN',
+      }));
+      throw e;
+    }
+  };
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// КУРЬЕР — «Қайта топшираман» (эга 2026-12-17, CONFIRMED)
+// ═══════════════════════════════════════════════════════════════════════
+
+/**
+ * `releaseLogisticsLeg({ legId })` → `{ ok, idempotent, legId, shipmentId, mode, matchedBucket }`.
+ *
+ * Эга қарори: LEG'ни олган, лекин посилкани ҲАЛИ ОЛМАГАН курьер уни қайтара олади — занжир
+ * қулфлангандан кейин ҳам. LEG бошқа курьерларга қайта очилади (мавжуд matcher хабар беради),
+ * жўнатувчи ва қабул қилувчига «курьер алмашмоқда, янги курьер қидирилмоқда». ЖАРИМА ЙЎҚ (trust
+ * ҳодисаси ҳам ёзилмайди — `cancelAssignment`дан фарқи). Посилкани олгач (`in_progress`) — рад
+ * (`leg_picked_up`): посилка курьер қўлида (custody).
+ *
+ * Йўллар (ҳаммаси БИТТА транзакцияда, ўқишлар ёзувлардан олдин):
+ *   - `mode: 'chain_locked'` — қулфланган занжир: админ билан АЙНИ мантиқ (`reopenLockedChainLegInTx`);
+ *   - `mode: 'reopen'` — кетма-кет LEG ёки йиғилаётган занжир: мавжуд `prepareLegCancelInTx`
+ *     (`cancelAssignment` йўли) — жўнатмадаги излар ва қўшни контакт тозаланади.
+ * Кейин (транзакциядан ташқарида): мавжуд `rematchLeg` (matching + push) ва хабар.
+ *
+ * Фақат бириктирилган курьер (бошқаси — `not_assigned`). ИДЕМПОТЕНТ: ўша курьер такрор чақирса
+ * (`logistics_audit/leg_release_{legId}_{reopenCount}` ёзуви унинг номида) — `idempotent: true`,
+ * иккинчи ёзув/хабар йўқ; matching аввал тугамаган бўлса (`matching.state = pending`) — қайта уринади.
+ * Параллел янги курьер олиши — мавжуд `acceptLeg` транзакцияси (битта ғолиб).
+ * Маркер LEG ҳужжатида ЭМАС: `demands`ни жўнатувчи ўқийди — қайтарган курьер телефони у ерда қолмасин.
+ */
+function makeReleaseLogisticsLeg(deps) {
+  const { db, now: nowFn } = deps;
+
+  return async function releaseLogisticsLeg(data, context) {
+    const now = nowFn ? nowFn() : new Date();
+    const providerId = callerIdFrom(context);
+    if (!providerId) throw fail('unauthenticated', 'Telefon bilan kirish talab qilinadi');
+    const legId = String((data || {}).legId || '').trim();
+    if (!legId) throw fail('invalid-argument', 'legId majburiy');
+    const legRef = db.collection(DEMANDS).doc(legId);
+    let shipmentId = null;
+    try {
+      const pre = await legRef.get();
+      if (!pre.exists) throw fail('not-found', 'LEG topilmadi');
+      const preLeg = pre.data() || {};
+      shipmentId = String((preLeg.attributes || {}).shipmentId || '') || null;
+      if (preLeg.module !== L.MODULE || !shipmentId) throw fail('failed-precondition', 'Bu jo\'natma emas', 'not_logistics');
+      const config = await getModuleConfig(db, L.MODULE, CONFIG_REGION);
+      const ttl = Number((config.logistics || {}).legTtlMinutes) || 3 * 24 * 60;
+      const shipRef = db.collection(L.SHIPMENTS).doc(shipmentId);
+      const auditId = (n) => `leg_release_${legId}_${n}`;
+
+      const out = await db.runTransaction(async (tx) => {
+        const [legSnap, shipSnap] = await Promise.all([tx.get(legRef), tx.get(shipRef)]);
+        if (!legSnap.exists) throw fail('not-found', 'LEG topilmadi');
+        const leg = legSnap.data() || {};
+        const a = leg.attributes || {};
+        const legIndex = Number(a.legIndex) || 0;
+        if (!shipSnap.exists) throw fail('failed-precondition', 'Jo\'natma topilmadi', 'shipment_missing');
+        const ship = shipSnap.data() || {};
+        const legCount = Array.isArray(ship.legIds) && ship.legIds.length ? ship.legIds.length : (Number(a.legCount) || 1);
+        const reopenCountNow = Number(leg.reopenCount || 0);
+        if (((leg.assignment || {}).providerId || null) !== providerId) {
+          // Такрор: шу курьер аввал қайтарган ва LEG ўшандан бери қайта очилмаган.
+          const mark = await tx.get(db.collection(TARIFF_AUDIT).doc(auditId(reopenCountNow)));
+          if (reopenCountNow > 0 && mark.exists && (mark.data() || {}).by === providerId) {
+            return {
+              idempotent: true,
+              mode: (mark.data() || {}).mode || null,
+              reopenCount: reopenCountNow,
+              legIndex,
+              legCount,
+              rematchPending: leg.status === sm.STATUS.ACTIVE && (leg.matching || {}).state === sm.MATCHING_STATE.PENDING,
+            };
+          }
+          throw fail('permission-denied', 'Bu LEG sizga tayinlanmagan', 'not_assigned');
+        }
+        if ([sm.STATUS.IN_PROGRESS, sm.STATUS.COMPLETED, sm.STATUS.DISPUTED].includes(leg.status)) {
+          throw fail('failed-precondition', 'Posilka sizda — endi qaytarib bo\'lmaydi', 'leg_picked_up', { status: leg.status });
+        }
+        if (leg.status !== sm.STATUS.ACCEPTED) {
+          throw fail('failed-precondition', 'LEG qaytarib bo\'lmaydigan holatda', 'leg_not_releasable', { status: leg.status });
+        }
+        if (![L.SHIPMENT_STATUS.READY, L.SHIPMENT_STATUS.IN_TRANSIT].includes(ship.status)) {
+          throw fail('failed-precondition', 'Jo\'natma holati mos emas', 'shipment_not_ready', { status: ship.status });
+        }
+        if (Array.isArray(ship.legIds) && !ship.legIds.includes(legId)) {
+          throw fail('failed-precondition', 'Bu LEG joriy marshrutda yo\'q (qayta rejalangan)', 'leg_superseded', { legId });
+        }
+        const auditFields = (mode) => ({
+          kind: 'leg_release', mode, shipmentId: shipRef.id, legId, by: providerId, byRole: 'courier',
+        });
+
+        if (L.isAssembleAll(ship) && (ship.chain || {}).state === L.CHAIN_STATE.LOCKED) {
+          const r = await reopenLockedChainLegInTx(tx, {
+            db,
+            now,
+            ttlMinutes: ttl,
+            ship,
+            shipRef,
+            leg,
+            legRef,
+            legId,
+            reopenReason: 'courier_release',
+            droppedMatchStatus: 'released_by_courier',
+            auditDocId: auditId,
+            auditFields: auditFields('chain_locked'),
+          });
+          return {
+            idempotent: false, mode: 'chain_locked', reopenCount: r.reopenCount, legIndex, legCount, claimed: r.claimed,
+          };
+        }
+
+        // Қулфсиз: `cancelAssignment` билан АЙНИ тозалаш (жўнатмадаги излар, олдинги LEG контакти).
+        const commitLegCancel = await prepareLegCancelInTx(tx, db, leg, legId, providerId);
+        // ── o'qishlar tugadi ──
+        sm.assertTransition(leg.status, sm.STATUS.ACTIVE, 'releaseLogisticsLeg');
+        const reopenCount = reopenCountNow + 1;
+        tx.update(legRef, {
+          status: sm.STATUS.ACTIVE,
+          assignment: { providerId: null, offerId: null, acceptedAt: null },
+          'matching.state': sm.MATCHING_STATE.PENDING,
+          reopenedAt: now,
+          reopenReason: 'courier_release',
+          reopenCount,
+          updatedAt: now,
+        });
+        commitLegCancel(now);
+        tx.set(db.collection(MATCHES).doc(`${legId}_${providerId}`), {
+          status: 'released_by_courier', closedAt: now, contactUnlocked: null,
+        }, { merge: true });
+        tx.set(db.collection(TARIFF_AUDIT).doc(auditId(reopenCount)), {
+          ...auditFields('reopen'), legIndex, droppedProviderId: providerId, at: now,
+        });
+        return {
+          idempotent: false, mode: 'reopen', reopenCount, legIndex, legCount,
+        };
+      });
+
+      // Мавжуд matcher: бошқа курьерларга қайта match + push (`demand_push_log` — такрор push йўқ).
+      let rematch = null;
+      if (!out.idempotent || out.rematchPending) {
+        try { rematch = await rematchLeg(deps, legId); } catch (e) {
+          console.error(JSON.stringify({
+            action: 'releaseLogisticsLeg.rematch', result: 'error', errorCode: 'LEG_REMATCH_FAILED', shipmentId, legId, message: e.message,
+          }));
+        }
+      }
+      // «Курьер алмашмоқда, янги курьер қидирилмоқда» — жўнатувчи + қабул қилувчи (такрорда ҳам — `create()` такрорсиз).
+      await notifyParcelStepSafe(deps, {
+        event: 'courier_changing',
+        shipmentId,
+        legId,
+        legIndex: out.legIndex,
+        legCount: out.legCount,
+        courierId: null,
+        idKey: `${shipmentId}_${legId}_changing_r${out.reopenCount}`,
+      });
+      console.log(JSON.stringify({
+        action: 'releaseLogisticsLeg', result: out.idempotent ? 'idempotent' : 'ok', shipmentId, legId,
+        legIndex: out.legIndex, mode: out.mode, reopenCount: out.reopenCount,
+      }));
+      return {
+        ok: true,
+        idempotent: out.idempotent,
+        legId,
+        shipmentId,
+        mode: out.mode,
+        matchedBucket: rematch && rematch.matchedBucket ? rematch.matchedBucket : null,
+      };
+    } catch (e) {
+      console.error(JSON.stringify({
+        action: 'releaseLogisticsLeg', result: 'denied', shipmentId, legId,
         errorCode: (e.details && e.details.reason) || e.code || 'UNKNOWN',
       }));
       throw e;
@@ -4419,6 +4631,8 @@ module.exports = {
   sweepExpiredChains,
   makeOnLegReopened,
   makeAdminReopenChainLeg,
+  makeReleaseLogisticsLeg,
+  linkedRecipientIdOf,
   recomputeOrderStatus,
   makeQuoteLogisticsOrder,
   makeGetLogisticsAccess,

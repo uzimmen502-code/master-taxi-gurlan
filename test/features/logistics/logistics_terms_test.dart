@@ -194,6 +194,23 @@ void main() {
         expect(compact.contains('50000000'), isFalse, reason: lang);
       }
     });
+
+    // Эга 2026-12-18 («тузат»): ru матнида илованинг қолган қисми каби «посылка»; «горючие» эмас —
+    // «легковоспламеняющиеся». Маъно uz_Cyrl билан бир хил.
+    test('ru — «посылка» ва «легковоспламеняющиеся» («отправление», «горючие» йўқ)', () {
+      final m = _lang('ru');
+      final keys = [kLogisticsTermsTitleKey, ...kLogisticsTermsPointKeys, 'logistics_terms_accept', 'logistics_terms_required'];
+      for (final k in keys) {
+        final v = m[k].toString().toLowerCase();
+        expect(v.contains('отправлени'), isFalse, reason: k);
+        expect(v.contains('горюч'), isFalse, reason: k);
+      }
+      for (final k in const ['logistics_terms_p1', 'logistics_terms_p4', 'logistics_terms_p5', 'logistics_terms_p6',
+          'logistics_terms_p7', 'logistics_terms_p8']) {
+        expect(m[k].toString().contains('посылк'), isTrue, reason: k);
+      }
+      expect(m['logistics_terms_p4'].toString(), contains('взрывчатые и легковоспламеняющиеся вещества'));
+    });
   });
 
   group('Жўнатиш формаси — мажбурий белги', () {

@@ -1,0 +1,79 @@
+# rel/149-srv — сервер ўзгаришлари рўйхати (C босқичи deploy режаси учун кириш)
+
+> Сана: 2026-12-17. Branch: `rel/149-srv` (асос `feat/sm-price-index-srv` 572aae8e).
+> Бирлаштирилди: `origin/feat/logistics-s0-srv` (37628919) → b01e102a, `origin/feat/digest-srv` (b8e3755c) → b7887a67.
+> Иккала merge ҳам зиддиятсиз (умумий файл йўқ). Бу ҳужжат — фақат РЎЙХАТ; deploy, production ўқиш/ёзиш ҚИЛИНМАГАН.
+> Белгилар: CONFIRMED (кодда кўрилди) · INFERRED · PROPOSED · UNKNOWN (production'сиз текшириб бўлмайди).
+
+Регион: `default` codebase (`functions/`) — кодда `region()` йўқ → firebase-functions сукути `us-central1` (CONFIRMED код);
+`demand` codebase (`functions_demand/`) — `europe-west1` (`functions_demand/index.js` `REGION`, CONFIRMED код).
+
+## 1. ЯНГИ Cloud Functions
+
+| Ном | Codebase | Регион | Trigger | Манба | Изоҳ |
+|---|---|---|---|---|---|
+| `dailyDigestRun` | default | us-central1 | pubsub schedule `17 4 * * *`, `Asia/Tashkent`, timeout 300 с | functions/daily_digest.js:790 | «Бугун AVA'да» туман дайжести; `settings/daily_digest` йўқ = OFF (ёзувсиз). Аввалги `dailyDigestHourly` номи ҳеч қачон deploy қилинмаган |
+| `getMyDigest` | default | us-central1 | https callable | functions/daily_digest.js:805 | «Сизни кутаётганлар» — фақат чақирувчиники, ≤ 15–18 ўқиш, 0 ёзиш |
+| `getShipmentTracking` | demand | europe-west1 | https callable | functions_demand/index.js (`makeGetShipmentTracking`) | ҳар LEG ҳолати, курьер исми/машина/рақам/телефон — фақат жўнатувчи / боғланган қабул қилувчи / админ |
+| `releaseLogisticsLeg` | demand | europe-west1 | https callable | functions_demand/index.js (`makeReleaseLogisticsLeg`) | курьер «Қайта топшираман» (посилкани ҳали олмаган бўлса), транзакция, идемпотент |
+
+## 2. ЎЗГАРГАН Cloud Functions (хулқ ўзгарди)
+
+| Ном | Codebase | Регион | Trigger | Нима ўзгарди |
+|---|---|---|---|---|
+| `fundShipmentEscrow` | default | us-central1 | callable | «очиқ ҳудуд» дарвозаси (`module_gate.moduleOpenInDistricts`, FAIL-CLOSED): жўнатиш ёки қабул тумани ёпиқ бўлса тўлов олинмайди (`zone_not_found`, `code LOGISTICS_REGION_CLOSED`) |
+| `onLogisticsCustodyEvent` | default | us-central1 | firestore onCreate `custody_events/{eventId}` | «Jo'natma yetkazildi» хабари ОЛИБ ТАШЛАНДИ — энди demand `confirmDelivery` ёзади (3 тил, жўнатувчи + қабул қилувчи) |
+| `smPriceIndexNightly` | default | us-central1 | pubsub schedule | `sm_price_index` / `sm_price_index_groups` қаторларига ихтиёрий `d` (энг арзон сотувчи тумани, «Гурландан») |
+| `executeAccountDeletions` | default | us-central1 | pubsub `every 60 minutes` | янги қадам `delete_view_stats` (`shop_stats` кунлик + `shop_stats_total`, эски рақам ҳам) |
+| `quoteLogisticsOrder` | demand | europe-west1 | callable | «очиқ ҳудуд» дарвозаси (FAIL-CLOSED) |
+| `createLogisticsOrder` | demand | europe-west1 | callable | «очиқ ҳудуд» дарвозаси (FAIL-CLOSED); идемпотент такрор — эски буюртма қайтади |
+| `acceptLeg` | demand | europe-west1 | callable | посилка қадами хабари «курьер бириктирилди» |
+| `scanHandover` | demand | europe-west1 | callable | хабар «олди» / «кейинги курьерга топширди» |
+| `confirmDelivery` | demand | europe-west1 | callable | хабар «етказилди» (нақдда ҳам) |
+| `adminReopenChainLeg` | demand | europe-west1 | callable | жўнатувчи + қабул қилувчига «курьер алмашмоқда» (`releaseLogisticsLeg` билан айни калит) |
+| `listIncomingParcels` | demand | europe-west1 | callable | `{shipmentId}` режимида `legs[]` (курьер телефони билан) |
+| `getRecipientLocation`, `getShipmentPins` | demand | europe-west1 | callable | `recipientRoleOf` → `linkedRecipientIdOf`: `shipment.recipientId` (Улгуржи/қайтиш) ҳам қабул қилувчи деб ҳисобланади (INFERRED таъсир) |
+
+Хабарлар `admin_news` коллекциясига (`parcelStep_…` id, `create()` — такрорсиз) ёзилади; курьер машинаси манбаи —
+`courier_documents/{uid12}`, бўш бўлса `users/{телефон}` (`functions_demand/notify/parcel_notify.js`).
+
+`functions/module_gate.js` (+ нусха `functions_demand/core/module_gate.js`) — фақат ЯНГИ `moduleOpenInDistricts`;
+мавжуд `moduleOpenFor` ўзгармаган. Бошқа функцияларда хулқ ўзгариши йўқ (лекин ҳар codebase deploy'и бутун пакетни янгилайди).
+
+## 3. Firestore rules (`firestore.rules`, фақат шу 3 жой)
+
+- `district_digest/{districtId}`, `district_digest_meta/{docId}` — `get`: `isAuth()`; `list`: `isAdmin()`; `write`: false.
+- `settings/{docId}`: `daily_digest` — ўқиш фақат админ, клиент ёзиши йўқ.
+- `shop_stats_total/{ownerPhone}` — `read, write: false`.
+- `daily_digest_state/**` — match йўқ = клиентга ёпиқ.
+- Ҳажм: манба 330016 B → deploy нусхаси 166510 B (чегара 262144, бўш 95634) — `build_firestore_rules.js --check`.
+- `storage.rules`, `firebase.json` — ўзгармаган.
+
+## 4. Янги коллекциялар (фақат сервер ёзади)
+
+`district_digest/{districtId}` · `district_digest_meta/national` · `daily_digest_state/main` (+ `hours/{h}`) ·
+`shop_stats_total/{ownerPhone}`. Мавжуд коллекцияга янги ҳужжат тури: `admin_news/parcelStep_*`.
+
+## 5. Индекслар
+
+`firestore.indexes.json` ЎЗГАРМАГАН. `getMyDigest` ишлатадиган композитлар репода бор (CONFIRMED):
+`tv_shop_items (status, searchTokens CONTAINS, createdAt DESC)`, `logistics_orders (ownerId, createdAt DESC)`,
+`logistics_orders (recipient.phone, createdAt DESC)`. Production'да борлиги — UNKNOWN (C босқичида индекс рўйхати
+билан солиштириш). `holiday_birthday_index` `ownerId ==` + `md in` — композитсиз (INFERRED).
+
+## 6. Созлама ҳужжатлари
+
+- ЯНГИ `settings/daily_digest` — `{stage off|internal|pilot|public, internalPhones[], pilotDistrictIds[], periodMinutes
+  (сукут 1440), birthdayDays, version}`. Ҳужжат йўқ = OFF. Ёзиш — фақат консол/Admin SDK.
+- Мавжуд, лекин энди ҲАЛ ҚИЛУВЧИ: `config/module_defaults` ⊕ `geo_district_modules/{districtId}` `logistics` модули —
+  посилка нархи/яратиш/тўлов фақат ИККАЛА туман `enabled` бўлса. Конфиг йўқ/ўқилмаса — ЁПИҚ.
+
+## 7. C босқичи учун хавфлар (PROPOSED текширувлар)
+
+1. Deploy'дан ОЛДИН production'да `logistics` модули қайси туманларда `enabled` эканини кўриш (эга рухсати билан
+   read-only) — акс ҳолда deploy'дан кейин барча посилкалар `zone_not_found` билан ёпилиши мумкин (UNKNOWN).
+2. «Етказилди» хабари default'дан demand'га кўчди: default аввал, demand кейин чиқса — оралиқда хабар йўқ; demand аввал
+   чиқса — оралиқда икки хабар. Иккаласини бир ойнада deploy қилиш (кетма-кетлик — эга қарори).
+3. `fundShipmentEscrow` дарвозаси — эски буюртма тўлови ҳам рад бўлиши мумкин (`awaiting_payment`да қолади; кодда
+   PROPOSED деб белгиланган — эга тасдиғи керак).
+4. Rules — алоҳида командада, stripped нусхадан (`build/firestore_rules/firestore.rules`).

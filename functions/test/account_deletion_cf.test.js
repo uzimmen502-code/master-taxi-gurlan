@@ -235,7 +235,7 @@ async function main() {
     const st = (await get(`account_deletions/${U}`)).data();
     assert.strictEqual(st.status, 'DONE');
     for (const name of ['forfeit_wallet', 'delete_device_and_links', 'delete_user_subcollections', 'dating_own_side',
-      'delete_public_content', 'release_ev_stations', 'delete_provider_and_support', 'anonymize_records',
+      'delete_public_content', 'delete_view_stats', 'release_ev_stations', 'delete_provider_and_support', 'anonymize_records',
       'archive_wallet_ledger', 'user_shell', 'auth_delete']) {
       assert.strictEqual(st.steps[name].done, true, name);
     }
@@ -601,6 +601,76 @@ async function main() {
     const stats = await db.collection('tv_clip_stats').get();
     assert.strictEqual(stats.size, 75);
     assert.ok(stats.docs.every((d) => d.data().likeCount === -1));
+  });
+
+  // ── Кўришлар статистикаси (эга 2026-12-17 «ҳа»): shop_stats (кунлик) + shop_stats_total (жами) ──
+  const OLD = '998935554433'; // эски рақам (users.phone — рақам алмашгандан кейин)
+  async function seedViewStats() {
+    const put = (owner, day, d) => db.doc(`shop_stats/${owner}_${day}`).set({ ownerPhone: owner, day, ...d });
+    await put(U, '20261215', { shopViews: 3, src: { market: 3 } });
+    await put(U, '20261216', { productViews: 2, items: { i1: 2 } });
+    await put(OLD, '20261210', { shopViews: 1 });
+    await put(OTHER, '20261216', { shopViews: 5 });
+    await db.doc(`shop_stats_total/${U}`).set({ ownerPhone: U, shopViews: 40, productViews: 9, throughDay: '20261216' });
+    await db.doc(`shop_stats_total/${OLD}`).set({ ownerPhone: OLD, shopViews: 1, productViews: 0, throughDay: '20261216' });
+    await db.doc(`shop_stats_total/${OTHER}`).set({ ownerPhone: OTHER, shopViews: 5, productViews: 0, throughDay: '20261216' });
+  }
+
+  await check(`V1 ijro: ko'rishlar statistikasi o'chadi (kunlik + jami, eski raqam ham); begona tegilmaydi; qadam tartibi`, async () => {
+    await seedUser();
+    await db.collection('users').doc(U).update({ phone: `+${OLD}` });
+    await seedViewStats();
+    const s = svc();
+    await requestAndDue(s);
+    assert.strictEqual((await s.execute(U)).status, 'DONE');
+    for (const p of [`shop_stats/${U}_20261215`, `shop_stats/${U}_20261216`, `shop_stats/${OLD}_20261210`,
+      `shop_stats_total/${U}`, `shop_stats_total/${OLD}`]) {
+      assert.strictEqual(await exists(p), false, p);
+    }
+    assert.strictEqual((await get(`shop_stats/${OTHER}_20261216`)).data().shopViews, 5);
+    assert.strictEqual((await get(`shop_stats_total/${OTHER}`)).data().shopViews, 5);
+    const st = (await get(`account_deletions/${U}`)).data();
+    assert.strictEqual(st.steps.delete_view_stats.done, true);
+    assert.deepStrictEqual(st.steps.delete_view_stats.result, { daily: 3, totals: 2 });
+    assert.ok(!JSON.stringify(st.steps.delete_view_stats.result).includes(U.slice(3)), "natijada telefon yo'q");
+    const names = s.STEPS.map((x) => x.name);
+    assert.ok(names.indexOf('delete_view_stats') > names.indexOf('delete_public_content'), "do'kon/mahsulot o'chgandan keyin");
+    assert.ok(names.indexOf('delete_view_stats') < names.indexOf('user_shell'));
+  });
+
+  await check(`V2 idempotent + sahifalash: 405 kunlik hujjat (sahifa 400) — hammasi, keyin jami; qayta yuritsa 0/0`, async () => {
+    await clearEmulator();
+    const step = svc().STEPS.find((x) => x.name === 'delete_view_stats');
+    const identity = { d12: U, d9: U9, ids: [U, U9], forms: [U, U9, `+${U}`] };
+    const base = Date.UTC(2025, 0, 1);
+    for (let i = 0; i < 405; i += 135) {
+      const b = db.batch();
+      for (let k = i; k < i + 135; k += 1) {
+        const day = new Date(base + k * DAY).toISOString().slice(0, 10).replace(/-/g, '');
+        b.set(db.doc(`shop_stats/${U}_${day}`), { ownerPhone: U, day, shopViews: 1 });
+      }
+      await b.commit();
+    }
+    await db.doc(`shop_stats_total/${U}`).set({ ownerPhone: U, shopViews: 405, productViews: 0, throughDay: '20260209' });
+    assert.deepStrictEqual(await step.run({ identity, uid: U }), { daily: 405, totals: 1 });
+    assert.strictEqual(await countCol('shop_stats'), 0);
+    assert.strictEqual(await exists(`shop_stats_total/${U}`), false);
+    assert.deepStrictEqual(await step.run({ identity, uid: U }), { daily: 0, totals: 0 });
+  });
+
+  await check(`V3 o'chirishdan keyin kunlik «jami» ishi qolgan statistikadan jami QAYTA YARATMAYDI (manba yo'q)`, async () => {
+    const dd = require('../daily_digest');
+    await clearEmulator();
+    await seedViewStats();
+    const step = svc().STEPS.find((x) => x.name === 'delete_view_stats');
+    const identity = { d12: U, d9: U9, ids: [U, U9], forms: [U, U9, `+${U}`] };
+    // Ish U qatorlarini ўқиб бўлган; шу пайтда ҳисоб ўчирилади (кунлик + жами); кейин иш ёзишга ўтади.
+    const N = Date.UTC(2026, 11, 17, 4 - 5, 17);
+    const r = await dd.accumulateViewTotals(db, admin, { nowMs: N, throughDay: '20261214',
+      afterRead: async () => { await step.run({ identity, uid: U }); } });
+    assert.strictEqual(r.gone, 1, JSON.stringify(r));
+    assert.strictEqual(await exists(`shop_stats_total/${U}`), false, 'jami qayta yaratildi');
+    assert.strictEqual(await exists(`shop_stats_total/${OTHER}`), true);
   });
 }
 

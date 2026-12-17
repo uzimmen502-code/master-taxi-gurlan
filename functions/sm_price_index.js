@@ -81,11 +81,11 @@
  * қатор ҳисоби ўзгармайди), қайтганда кечаги қатор йўқ — p1 йўқ.
  *
  * Ёзади (ҳар кеча; детерминистик — бир кунда қайта ишга тушса ўша натижа, 21-банд):
- *   sm_price_index/{regionId}            — вилоят: бугунги қаторлар [{g, v, u, p, n, s, id, p1?, p7?}]
+ *   sm_price_index/{regionId}            — вилоят: бугунги қаторлар [{g, v, u, p, n, s, id, p1?, p7?, d?}] (d — пастда)
  *                                          (v '' — гуруҳнинг барча навлари; n — таклифлар, s — улардаги турли сотувчилар;
  *                                          p1 — кечаги, p7 — 7 кун олдинги энг арзон); lowDataBelow, minSellers.
  *   sm_price_index/{regionId}/days/{day} — кунлик нусха [{g, v, u, p, n}] — тарих (historyDays кун сақланади).
- *   sm_price_index_groups/{groupId}      — гуруҳ: вилоятлар бўйича қаторлар [{r, v, u, p, n, s, id}] — «қаерда арзон» учун
+ *   sm_price_index_groups/{groupId}      — гуруҳ: вилоятлар бўйича қаторлар [{r, v, u, p, n, s, id, d?}] — «қаерда арзон» учун
  *                                          битта ўқиш.
  *   `s` ва ҳужжатдаги `minSellers` (текширув 2026-12-14, SRV-Q1-LOWDATA): 1-савол бўйича сотувчилар < minSellers тўплами
  *   текширилмайди, лекин битта сотувчининг 2+ таклифи n ≥ lowDataBelow — қатор «маълумот кам» эмас эди ва хато нарх
@@ -112,7 +112,17 @@
  *     'reviewed', decision: 'ok' | 'hide', by (админ id), price?} — status 'ok' | 'hidden', reviewedBy/reviewedAt билан
  *     бирга, транзакцияда, admin_audit ёзуви билан; бир хил қарор такрори ёзилмайди.
  * Rules: индекс — тизимга кирган фойдаланувчи ўқийди; flags — фақат админ; ёзиш — фақат сервер (Admin SDK).
- * Сотувчи телефони/манзили ЙЎҚ (40-банд): фақат гуруҳ, нав, нарх, сон ва таклиф id.
+ * Сотувчи телефони/манзили ЙЎҚ (40-банд): фақат гуруҳ, нав, нарх, сон, таклиф id ва (пастда) сотувчи ТУМАНИ id'си.
+ *
+ * «Гурландан» белгиси (эга 2026-12-17 — CONFIRMED: вилоятдаги энг арзон нарх ёнида, энг арзон сотувчи фойдаланувчи
+ * туманида бўлса, туман номи): вилоят ва гуруҳ қаторларига ИХТИЁРИЙ `d` — шу қатор `id` таклифи сотувчисининг тумани
+ * (`sm_partners/{sellerId}.districtId`, рўйхатдан ўтишда мажбурий — sm_partners.validateRegistration). Калит —
+ * supermarket.partnerKeyOf(ҳамкор ҳужжати id) = таклифдаги `smPartnerKey` (деҳқон шартномалари каби, юқоридаги
+ * `contracted`). Тенг нархда — `id` танлови (кичик таклиф id) сотувчисиники: белги қатор очадиган таклифга мос
+ * (INFERRED). Калитсиз таклиф (админ/эски), ҳамкор ҳужжати йўқ ёки туман id'си нотўғри — `d` ЙЎҚ (тахмин йўқ, 1-банд).
+ * Орқага мослик: янги ихтиёрий майдон; эски илова қаторни калитлар бўйича ўқийди (sm_price_index.dart) — эътиборсиз.
+ * Кунлик нусхада `d` йўқ (тарих солиштирмаси ўзгармайди); индексга кириш қоидаси ўзгармайди — INDEX_RULES ошмайди.
+ * Махфийлик: туман — манзил эмас (оферта 10-банди: исм, телефон, манзил кўрсатилмайди); ҳамкор id (телефон) чиқмайди.
  */
 
 const sm = require('./supermarket');
@@ -508,6 +518,30 @@ function planHeldFlagWrite(prev, h, day) {
   return { set, del };
 }
 
+/** Туман id шакли — sm_partners.js рўйхатдан ўтиш текширувидаги DISTRICT_RE билан бир хил. */
+const DISTRICT_ID_RE = /^[a-z0-9_-]{2,40}$/;
+
+/**
+ * Ҳамкор ҳужжатлари → Map(smPartnerKey → туман id) (соф, «Гурландан» белгиси). partners — [{id, districtId}]
+ * (sm_partners ҳужжат id ва туман). Туман id'си нотўғри/йўқ — киритилмайди.
+ */
+function sellerDistrictsOf(partners) {
+  const out = new Map();
+  for (const p of Array.isArray(partners) ? partners : []) {
+    const id = p && typeof p.id === 'string' ? p.id : '';
+    const d = p && typeof p.districtId === 'string' ? p.districtId.trim() : '';
+    if (id && DISTRICT_ID_RE.test(d)) out.set(sm.partnerKeyOf(id), d);
+  }
+  return out;
+}
+
+/** Қатор `d` майдони (соф): энг арзон таклиф сотувчисининг тумани; калитсиз ёки маълумотсиз — {} (майдон йўқ). */
+function districtFieldOf(sellerDistricts, sellerKey) {
+  if (!sellerKey || !(sellerDistricts instanceof Map)) return {};
+  const d = sellerDistricts.get(sellerKey);
+  return typeof d === 'string' && DISTRICT_ID_RE.test(d) ? { d } : {};
+}
+
 /** Тўпламдаги ҳар сотувчининг энг арзон нархи (1-савол): Map сотувчи → p. */
 function sellerMinsOf(list) {
   const mins = new Map();
@@ -522,18 +556,19 @@ function sellerMinsOf(list) {
  * Индексни ҳисоблаш (соф). offers — [{id, data}], groupUnits — {groupId: unit}, cfg — configOf(), held — белгиси очиқ
  * таклиф id'лари (Set), heldRefs — уларнинг белги кечасидаги асоси (Map id → {r, g, u, mX2}; йўқ — ушланади), farmer —
  * farmerDirect.farmerSettingsOf() ёки null, contracted — шартномаси бугун кучдаги ҳамкор калитлари (Set), openRegions —
- * модул очиқ хизмат вилоятлари (openRegionsOf; null — фильтр йўқ).
+ * модул очиқ хизмат вилоятлари (openRegionsOf; null — фильтр йўқ), sellerDistricts — sellerDistrictsOf() (йўқ — `d` ёзилмайди).
  * Қайтаради: { regions: {r: rows}, groups: {g: rows}, flags: [...], heldOffers: [...], judged: Set, stats } (regions/groups —
  * прототипсиз объект: id 'constructor' бўлса ҳам хавфсиз). judged — бугун қарори чиққан таклифлар (индексга кирди ёки
  * белгиланди; ушланганлардан бошқаси) — runPriceIndex очиқ белгини шулар учун 'normal' билан ёпади. heldOffers —
  * ушланганлар {productId, regionId, groupId, unit, price, offerPrice} (ҳозирги ячейка ва нарх) — planHeldFlagWrite учун.
- * Region rows: {g, v, u, p, n, s, id} (v '' — барча навлар); group rows: {r, v, u, p, n, s, id}. n — таклифлар, s — шу
- * қатор таклифларидаги турли сотувчилар (sellerKeyOf). Тартиб — детерминистик.
+ * Region rows: {g, v, u, p, n, s, id, d?} (v '' — барча навлар); group rows: {r, v, u, p, n, s, id, d?}. n — таклифлар, s — шу
+ * қатор таклифларидаги турли сотувчилар (sellerKeyOf), d — `id` таклифи сотувчисининг тумани («Гурландан»). Тартиб — детерминистик.
  * stats: кирмаганлар биринчи сабаби бўйича бир марта саналади — noRegion, notComparable (гуруҳ id/асос), excludedGroup,
  * regionClosed, unitMismatch; outliers — бугун белгиланган, held — ушланган, unchecked — текширувсиз кирган (тўпламда
  * сотувчилар < minSellers).
  */
-function buildIndex({ offers, groupUnits, cfg, held = new Set(), heldRefs = new Map(), farmer = null, contracted = new Set(), openRegions = null }) {
+function buildIndex({ offers, groupUnits, cfg, held = new Set(), heldRefs = new Map(), farmer = null, contracted = new Set(), openRegions = null,
+  sellerDistricts = null }) {
   const stats = { offers: 0, sellable: 0, noRegion: 0, notComparable: 0, excludedGroup: 0, regionClosed: 0, unitMismatch: 0,
     outliers: 0, held: 0, unchecked: 0, farmerClosed: 0, rows: 0, truncated: 0 };
   const excluded = new Set(Array.isArray(cfg.excludeGroupIds) ? cfg.excludeGroupIds : []);
@@ -671,8 +706,9 @@ function buildIndex({ offers, groupUnits, cfg, held = new Set(), heldRefs = new 
       let best = arr[0];
       for (const x of arr) if (better(x, best)) best = x;
       const sellers = new Set(arr.map((x) => x.s)).size;
-      (regions[r] = regions[r] || []).push({ g, v, u, p: best.p, n: arr.length, s: sellers, id: best.id });
-      (groups[g] = groups[g] || []).push({ r, v, u, p: best.p, n: arr.length, s: sellers, id: best.id });
+      const dist = districtFieldOf(sellerDistricts, best.s);
+      (regions[r] = regions[r] || []).push({ g, v, u, p: best.p, n: arr.length, s: sellers, id: best.id, ...dist });
+      (groups[g] = groups[g] || []).push({ r, v, u, p: best.p, n: arr.length, s: sellers, id: best.id, ...dist });
     }
   }
   const order = (a, b, first) => cmpStr(a[first], b[first]) || cmpStr(a.v, b.v) || cmpStr(a.u, b.u);
@@ -791,13 +827,18 @@ async function runPriceIndex(db, admin, { nowMs = Date.now(), log = () => {} } =
     const cSnap = await db.collection(farmerDirect.CONTRACTS).select('status', 'signedAt', 'validUntil').get();
     for (const s of cSnap.docs) if (farmerDirect.contractActive(s.data(), day)) contracted.add(sm.partnerKeyOf(s.id));
   }
+  // «Гурландан» (эга 2026-12-17): ҳамкорлар тумани — фақат `districtId` (ПИИ эмас; телефон/манзил ўқилмайди, 40-банд).
+  // Ҳамкорлар сони таклифлардан кам — кечасига бир марта, бутун коллекция (37-банд).
+  const partnerSnap = await db.collection(smPartners.PARTNERS).select('districtId').get();
+  const sellerDistricts = sellerDistrictsOf(partnerSnap.docs.map((s) => ({ id: s.id, districtId: s.get('districtId') })));
   const prodSnap = await db.collection(PRODUCTS).where('smGroupId', '>', '').select(...PRODUCT_FIELDS).get();
   // Илова каталоги битта сўров, limit(2000): ошса илова баъзи гуруҳ таклифларини юкламайди, индекс эса уларни кўрсатади
   // (contract-parity-4) — олдиндан кўриниши учун огоҳлантириш.
   if (prodSnap.size > APP_CATALOG_LIMIT) {
     log({ action: 'catalog', result: 'over_app_limit', errorCode: 'SM_PRICE_INDEX_CATALOG_OVER_APP_LIMIT', docs: prodSnap.size, limit: APP_CATALOG_LIMIT });
   }
-  const built = buildIndex({ offers: prodSnap.docs.map((s) => ({ id: s.id, data: s.data() })), groupUnits, cfg, held, heldRefs, farmer, contracted, openRegions });
+  const built = buildIndex({ offers: prodSnap.docs.map((s) => ({ id: s.id, data: s.data() })), groupUnits, cfg, held, heldRefs, farmer, contracted, openRegions,
+    sellerDistricts });
 
   const writes = [];
   const indexCol = db.collection(INDEX);
@@ -937,5 +978,5 @@ module.exports = {
   MODULE_DEFAULTS_DOC, SM_MODULE_ID, HISTORY_MAX, EXCLUDE_GROUPS_MAX,
   configOf, dayKeyOf, addDays, groupUnitsOf, basisOf, medianX2, isOutlier, varietyIdOf, sellerKeyOf, canonicalUnitOf, minOrderMilliOf,
   orderableNow, farmerClosedFor, ruleKeyOf, openRegionsOf, appendHistory, planFlagWrite, planFlagClear, planHeldFlagWrite, buildIndex, withHistory,
-  loadOpenRegions, runPriceIndex, attachSmPriceIndex,
+  loadOpenRegions, runPriceIndex, attachSmPriceIndex, sellerDistrictsOf, districtFieldOf, DISTRICT_ID_RE,
 };

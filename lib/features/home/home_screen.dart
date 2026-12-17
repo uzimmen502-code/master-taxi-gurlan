@@ -370,21 +370,17 @@ class _HomeViewState extends State<_HomeView> {
 
   // ─── Тур: иловани жонли таништириш (эга дизайни 2026-12-15, 2026-12-17) ─────
 
-  /// Бир марта ўзи: биринчи очилишда ва эски фойдаланувчига янгиланишдан кейин ([shouldAutoShowAvaTour]).
-  /// Вебда `?ava_preview=tour` — ҳар сафар.
+  /// Бир марта ўзи: биринчи очилишда ва эски фойдаланувчига янгиланишдан кейин ([shouldAutoShowAvaTour], битта
+  /// белги). Вебда `?ava_preview=tour` — ҳар сафар, қурилмага ҳеч нарса ёзилмайди.
   Future<void> _maybeAutoStartTour() async {
-    const store = AvaTourStore();
     final preview = _webPreview == 'tour';
-    if (!preview &&
-        !shouldAutoShowAvaTour(
-          seen: await store.seen(),
-          firstInstallMs: await store.firstInstallMs(),
-          now: DateTime.now(),
-        )) {
+    if (preview) {
+      await _startTour(preview: true);
       return;
     }
+    if (!shouldAutoShowAvaTour(seen: await const AvaTourStore().seen())) return;
     if (!mounted) return;
-    await _startTour(auto: !preview);
+    await _startTour(auto: true);
   }
 
   /// «Иловани таништир» сўрови ([AvaTourHub.request]) — бош саҳифа бўш бўлгач очилади.
@@ -472,21 +468,23 @@ class _HomeViewState extends State<_HomeView> {
     }
   }
 
-  /// Турни очиш (ўзи ёки «Иловани таништир»). [auto] — бир марталик белги шу пайтда қўйилади.
-  Future<void> _startTour({bool auto = false}) async {
+  /// Турни очиш (ўзи ёки «Иловани таништир»). [auto] — бир марталик белги шу пайтда қўйилади (тур ёпилмай илова
+  /// ўчса ҳам қайта ўзи чиқмайди). [preview] — веб кўриниши: қурилмага ҳеч нарса ёзилмайди.
+  Future<void> _startTour({bool auto = false, bool preview = false}) async {
     if (!mounted || _tourActive.value) return;
     if (_tab != AvaNavTab.home) _selectTab(AvaNavTab.home);
     final home = context.read<HomeController>();
-    final registered = phoneDigits(home.phone).length >= 9;
+    final registered = (await _registeredUid()).length >= 9;
+    if (!mounted || _tourActive.value) return;
     final bubble = AvaBubbleController.instance;
     // Робот чегаралари (эга 2026-12-14): `ai_bubble` ёпиқ ёки фойдаланувчи ўчирган — роботсиз, ⑦ қадамсиз.
     final robot = bubble.robotEnabled;
     final steps = buildAvaTourSteps(_tourVisibleSteps(robot: robot));
     const store = AvaTourStore();
-    if (auto) await store.markSeen();
+    if (auto && !preview) await store.markSeen();
     if (!mounted) return;
     _tourActive.value = true;
-    debugPrint('[Home] tour start auto=$auto steps=${steps.length} robot=$robot registered=$registered');
+    debugPrint('[Home] tour start auto=$auto preview=$preview steps=${steps.length} robot=$robot registered=$registered');
     final AvaTourOutcome outcome;
     try {
       outcome = await showAvaTour(
@@ -512,8 +510,10 @@ class _HomeViewState extends State<_HomeView> {
       _tourActive.value = false;
     }
     final persona = outcome.persona;
-    if (persona != null) unawaited(store.savePersona(persona));
-    if (outcome.completed) unawaited(store.markDone());
+    if (!preview) {
+      if (persona != null) unawaited(store.savePersona(persona));
+      if (outcome.completed) unawaited(store.markDone());
+    }
     if (!mounted) return;
     switch (outcome.end) {
       case AvaTourEnd.finished:

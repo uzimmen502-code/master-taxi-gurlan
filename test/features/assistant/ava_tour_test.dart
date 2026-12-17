@@ -63,23 +63,21 @@ void main() {
     });
   });
 
-  group('бир марта: shouldAutoShowAvaTour', () {
-    final now = DateTime(2026, 12, 17, 10);
-    final hourAgo = now.subtract(const Duration(hours: 1)).millisecondsSinceEpoch;
-    final monthAgo = now.subtract(const Duration(days: 30)).millisecondsSinceEpoch;
-
-    test('янги (биринчи очилиш) — кўрсатилади', () {
-      expect(shouldAutoShowAvaTour(seen: false, firstInstallMs: null, now: now), isTrue);
-      expect(shouldAutoShowAvaTour(seen: false, firstInstallMs: hourAgo, now: now, forExisting: false), isTrue);
+  group('бир марта: битта белги (янги ва янгиланган эски фойдаланувчи бир хил)', () {
+    setUp(() => SharedPreferences.setMockInitialValues({}));
+    test('белги йўқ — кўрсатилади; бор — қайта ўзи чиқмайди', () {
+      expect(shouldAutoShowAvaTour(seen: false), isTrue);
+      expect(shouldAutoShowAvaTour(seen: true), isFalse);
     });
-    test('кўрилган — қайта ўзи чиқмайди', () {
-      expect(shouldAutoShowAvaTour(seen: true, firstInstallMs: null, now: now), isFalse);
-      expect(shouldAutoShowAvaTour(seen: true, firstInstallMs: monthAgo, now: now), isFalse);
+    test('markSeen дан кейин — ўзи қайта чиқмайди', () async {
+      const s = AvaTourStore();
+      expect(shouldAutoShowAvaTour(seen: await s.seen()), isTrue);
+      await s.markSeen();
+      expect(shouldAutoShowAvaTour(seen: await s.seen()), isFalse);
     });
-    test('эски фойдаланувчи: бул ёқиқ (PROPOSED сукут) — бир марта; ўчиқ — йўқ', () {
-      expect(kAvaTourForExistingUsers, isTrue);
-      expect(shouldAutoShowAvaTour(seen: false, firstInstallMs: monthAgo, now: now), isTrue);
-      expect(shouldAutoShowAvaTour(seen: false, firstInstallMs: monthAgo, now: now, forExisting: false), isFalse);
+    test('калитда бошқа турдаги қиймат — хато эмас, кўрилмаган деб ўқилади', () async {
+      SharedPreferences.setMockInitialValues({AvaTourStore.kSeen: 'x'});
+      expect(await const AvaTourStore().seen(), isFalse);
     });
   });
 
@@ -96,12 +94,6 @@ void main() {
       expect(await s.seen(), isTrue);
       expect(await s.done(), isTrue);
       expect(await s.persona(), AvaTourPersona.drive);
-    });
-    test('first_install_ms — HomeController ёзадиган мавжуд калит', () async {
-      SharedPreferences.setMockInitialValues({'first_install_ms': 123});
-      expect(await const AvaTourStore().firstInstallMs(), 123);
-      final src = File('lib/features/home/controllers/home_controller.dart').readAsStringSync();
-      expect(src.contains("'first_install_ms'"), isTrue);
     });
     test('тур Firestore ишлатмайди', () {
       for (final f in ['ava_tour_model.dart', 'ava_tour_overlay.dart']) {
@@ -447,15 +439,28 @@ void main() {
       return src.substring(i, src.indexOf('\n  }\n', i));
     }
 
-    test('навбат: splash/ойналар → «ёш ва жинс» → тур', () {
+    test('навбат: splash/ойналар (жойлашув, оила, рағбат) → тур; «ёш ва жинс» ойнаси йўқ', () {
       final seq = body('_runFirstOpenSequence');
-      final gate = seq.indexOf('_maybeShowProfileGate');
       final tour = seq.indexOf('_maybeAutoStartTour');
-      expect(seq.indexOf('_locationAsk'), allOf(greaterThan(0), lessThan(gate)));
-      expect(seq.indexOf('_familyPrompt'), allOf(greaterThan(0), lessThan(gate)));
-      expect(seq.indexOf('_incentiveDone'), allOf(greaterThan(0), lessThan(gate)));
-      expect(gate, lessThan(tour));
-      expect(RegExp('_waitHomeIdle').allMatches(seq).length, greaterThanOrEqualTo(3));
+      expect(tour, greaterThan(0));
+      expect(seq.indexOf('_locationAsk'), allOf(greaterThan(0), lessThan(tour)));
+      expect(seq.indexOf('_familyPrompt'), allOf(greaterThan(0), lessThan(tour)));
+      expect(seq.indexOf('_incentiveDone'), allOf(greaterThan(0), lessThan(tour)));
+      expect(RegExp('_waitHomeIdle').allMatches(seq).length, greaterThanOrEqualTo(2));
+      expect(src.contains('ProfileGate'), isFalse);
+      // Навбат уланган: мавжуд ойналар Future'лари сақланади, рағбат тугаши белгиланади.
+      expect(src.contains('_locationAsk = _askLocationOnce()'), isTrue);
+      expect(src.contains('_familyPrompt = maybeShowFamilyPrompt(context)'), isTrue);
+      expect(src.contains('_incentiveDone.complete()'), isTrue);
+      expect(src.contains('unawaited(_runFirstOpenSequence())'), isTrue);
+    });
+    test('веб кўриниш `?ava_preview=tour`: ҳар сафар, қурилмага ёзилмайди', () {
+      final auto = body('_maybeAutoStartTour');
+      expect(auto.contains("_webPreview == 'tour'"), isTrue);
+      expect(auto.contains('_startTour(preview: true)'), isTrue);
+      final start = body('_startTour');
+      expect(start.contains('if (auto && !preview) await store.markSeen()'), isTrue);
+      expect(RegExp(r'if \(!preview\) \{\s*if \(persona != null\) unawaited\(store\.savePersona').hasMatch(start), isTrue);
     });
     test('бўш бош саҳифа: устида route йўқ, «Бош» таби, splash ёпиқ (TickerMode)', () {
       final i = src.indexOf('bool _homeIdleNow()');
@@ -481,14 +486,17 @@ void main() {
   });
 
   group('матнлар: 3 тилда, калитлар сони тенг', () {
-    test('ҳар бир tour_/pgate_ калити учала тилда бор ва {param}лари бир хил', () {
+    test('ҳар бир tour_ калити учала тилда бор ва {param}лари бир хил', () {
       final cyr = loadLang('uz_Cyrl');
       final lat = loadLang('uz_Latn');
       final ru = loadLang('ru');
       expect(cyr.length, lat.length);
       expect(cyr.length, ru.length);
+      for (final m in [lat, ru]) {
+        expect(m.keys.where((k) => k.startsWith('tour_')).toSet(), cyr.keys.where((k) => k.startsWith('tour_')).toSet());
+      }
       final rx = RegExp(r'\{[a-z]+\}');
-      for (final k in cyr.keys.where((k) => k.startsWith('tour_') || k.startsWith('pgate_'))) {
+      for (final k in cyr.keys.where((k) => k.startsWith('tour_'))) {
         for (final m in [lat, ru]) {
           expect(m[k]?.trim().isNotEmpty, isTrue, reason: k);
           expect(rx.allMatches(m[k]!).map((x) => x[0]).toSet(), rx.allMatches(cyr[k]!).map((x) => x[0]).toSet(),

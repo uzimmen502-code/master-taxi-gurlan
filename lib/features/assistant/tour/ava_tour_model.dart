@@ -126,24 +126,9 @@ String? avaTourMineKey(AvaTourPersona? persona, AvaTourStepId step) => switch ((
       _ => null,
     };
 
-/// Эски фойдаланувчиларга ҳам янгиланишдан кейин БИР марта (PROPOSED — Т3 тавсияси; эга рад этса — `false`:
-/// фақат янги ўрнатишда).
-const bool kAvaTourForExistingUsers = true;
-
-/// «Янги фойдаланувчи» ойнаси: биринчи очилиш (`first_install_ms`) шундан янги бўлса.
-const kAvaTourNewUserWindow = Duration(days: 1);
-
-/// Тур ўзи кўрсатиладими (бир марта): кўрилган бўлса — йўқ; янги фойдаланувчи — ҳа; эски — [forExisting] бўйича.
-bool shouldAutoShowAvaTour({
-  required bool seen,
-  required int? firstInstallMs,
-  required DateTime now,
-  bool forExisting = kAvaTourForExistingUsers,
-}) {
-  if (seen) return false;
-  if (forExisting || firstInstallMs == null) return true;
-  return now.difference(DateTime.fromMillisecondsSinceEpoch(firstInstallMs)) < kAvaTourNewUserWindow;
-}
+/// Тур ўзи кўрсатиладими — БИТТА белги ([AvaTourStore.kSeen], эга 2026-12-17): янги фойдаланувчи ҳам, янгиланишдан
+/// кейинги эски фойдаланувчи ҳам бир марта кўради; кейин фақат «Иловани таништир» ([AvaTourHub.request]) орқали.
+bool shouldAutoShowAvaTour({required bool seen}) => !seen;
 
 /// Саломлашиш учун исм — биринчи сўз (бўш — исмсиз салом).
 String avaTourFirstName(String fullName) {
@@ -195,11 +180,8 @@ class AvaTourStore {
   /// Тур охиригача кўрилди (йўқ бўлса «Бугун AVA'да» ичида [Иловани таништир] таклиф қилинади — B4).
   static const kDone = 'ava_tour_done_v1';
 
-  /// «AVA'дан нима кутасиз?» жавоби ([AvaTourPersona.name]).
+  /// «AVA'дан нима кутасиз?» жавоби ([AvaTourPersona.name]; PROPOSED — фақат қурилмада).
   static const kPersona = 'ava_tour_persona_v1';
-
-  /// Биринчи очилиш вақти — `HomeController` ёзади (мавжуд калит).
-  static const kFirstInstall = 'first_install_ms';
 
   Future<SharedPreferences?> _prefs() async {
     try {
@@ -210,14 +192,23 @@ class AvaTourStore {
     }
   }
 
-  Future<bool> seen() async => (await _prefs())?.getBool(kSeen) ?? false;
+  /// Ўқиш хатоси (масалан, калитда бошқа турдаги қиймат) — `null`.
+  Future<T?> _get<T>(T? Function(SharedPreferences p) read) async {
+    try {
+      final p = await _prefs();
+      return p == null ? null : read(p);
+    } catch (e) {
+      debugPrint('[AvaTour] PREFS_READ_FAILED: $e');
+      return null;
+    }
+  }
 
-  Future<bool> done() async => (await _prefs())?.getBool(kDone) ?? false;
+  Future<bool> seen() async => await _get((p) => p.getBool(kSeen)) ?? false;
 
-  Future<int?> firstInstallMs() async => (await _prefs())?.getInt(kFirstInstall);
+  Future<bool> done() async => await _get((p) => p.getBool(kDone)) ?? false;
 
   Future<AvaTourPersona?> persona() async {
-    final v = (await _prefs())?.getString(kPersona);
+    final v = await _get((p) => p.getString(kPersona));
     for (final p in AvaTourPersona.values) {
       if (p.name == v) return p;
     }

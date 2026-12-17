@@ -12,6 +12,7 @@ import 'package:ava_gurlan/features/assistant/floating/ava_bubble_controller.dar
 import 'package:ava_gurlan/features/assistant/floating/ava_quick_sheet.dart';
 import 'package:ava_gurlan/features/assistant/models/assistant_status.dart';
 import 'package:ava_gurlan/features/assistant/screens/assistant_chat_screen.dart';
+import 'package:ava_gurlan/features/assistant/screens/price_search_screen.dart';
 import 'package:ava_gurlan/features/assistant/services/assistant_service.dart';
 import 'package:ava_gurlan/features/assistant/tour/ava_tour_model.dart' show AvaTourHub;
 import 'package:flutter/material.dart';
@@ -74,17 +75,30 @@ Future<NavigatorState> _pumpNav(WidgetTester tester) async {
 
 void main() {
   group('тугмалар ва AI кириши', () {
-    test('тартиб — тур ⑦ матнидагидек; калитлар 3 тилда', () {
+    test('тартиб — тур ⑦ матнидагидек; калитлар 3 тилда (6-тугма «Қаердан олсам арзон?», эга 2026-12-18)', () {
       expect(AvaRobotButton.values, [
         AvaRobotButton.orders,
         AvaRobotButton.money,
         AvaRobotButton.cheap,
+        AvaRobotButton.where,
         AvaRobotButton.today,
         AvaRobotButton.tour,
       ]);
       final cyr = loadLang('uz_Cyrl');
-      expect([for (final b in AvaRobotButton.values) cyr[kAvaRobotButtonKeys[b]]],
-          ['Буюртмаларим', 'Пулим нимага ечилди', 'Бугун нима арзон', "Бугун AVA'да", 'Иловани таништир']);
+      expect([for (final b in AvaRobotButton.values) cyr[kAvaRobotButtonKeys[b]]], [
+        'Буюртмаларим',
+        'Пулим нимага ечилди',
+        'Бугун нима арзон',
+        'Қаердан олсам арзон?',
+        "Бугун AVA'да",
+        'Иловани таништир',
+      ]);
+      // Нарх қидируви экрани сарлавҳаси — тугма номи билан бир хил (учала тилда).
+      for (final (l, want) in [('uz_Cyrl', 'Қаердан олсам арзон?'), ('uz_Latn', 'Qayerdan olsam arzon?'), ('ru', 'Где купить дешевле?')]) {
+        final m = loadLang(l);
+        expect(m['robot_btn_where'], want, reason: l);
+        expect(m['ps_title'], want, reason: '$l: ps_title');
+      }
       for (final l in ['uz_Latn', 'ru']) {
         final m = loadLang(l);
         for (final k in [...kAvaRobotButtonKeys.values, 'robot_sheet_sub']) {
@@ -101,7 +115,8 @@ void main() {
     });
 
     for (final (label, status) in [('калит ўчиқ', _status(enabled: false)), ('ҳолат олинмади', null)]) {
-      testWidgets('$label — 5 тугма бор; саволлар, ёзиш майдони, «Тўлиқ чат» ЙЎҚ', (tester) async {
+      testWidgets('$label — 6 тугма бор («Қаердан олсам арзон?» ҳам); саволлар, ёзиш майдони, «Тўлиқ чат» ЙЎҚ',
+          (tester) async {
         final nav = await _pumpNav(tester);
         final svc = _Svc(status);
         final pushed = <Widget>[];
@@ -114,6 +129,8 @@ void main() {
         for (final b in AvaRobotButton.values) {
           expect(find.byKey(ValueKey('ava_robot_btn_${b.name}')), findsOneWidget, reason: b.name);
         }
+        expect(AvaRobotButton.values, hasLength(6));
+        expect(find.text('robot_btn_where'), findsOneWidget, reason: 'чат калити ўчиқ — нарх қидируви тугмаси бор');
         expect(find.text('robot_sheet_sub'), findsOneWidget);
         for (final k in ['ava_quick_ai', 'ava_quick_q0', 'ava_quick_agent_q0', 'ava_quick_input', 'ava_quick_full']) {
           expect(find.byKey(ValueKey(k)), findsNothing, reason: k);
@@ -175,7 +192,7 @@ void main() {
       expect(pushed.single, isA<AssistantChatScreen>(), reason: 'хулқ ўзгармади');
     });
 
-    testWidgets('меҳмон, калит ёқиқ: 5 тугма + «AVA AI» (саволлар/ёзиш майдонисиз); босилса — рўйхатдан ўтиш варақаси',
+    testWidgets('меҳмон, калит ёқиқ: 6 тугма + «AVA AI» (саволлар/ёзиш майдонисиз); босилса — рўйхатдан ўтиш варақаси',
         (tester) async {
       final nav = await _pumpNav(tester);
       final pushed = <Widget>[];
@@ -207,7 +224,7 @@ void main() {
       ('калит ўчиқ', () => _status(enabled: false)),
       ('ҳолат олинмади', () => throw StateError('permission-denied')),
     ]) {
-      testWidgets('меҳмон, $label: «AVA AI» йўқ, фақат 5 тугма', (tester) async {
+      testWidgets('меҳмон, $label: «AVA AI» йўқ, фақат 6 тугма («Қаердан олсам арзон?» бор)', (tester) async {
         AssistantChatGate.resetForTest();
         addTearDown(AssistantChatGate.resetForTest);
         final nav = await _pumpNav(tester);
@@ -218,6 +235,7 @@ void main() {
             guestChat: () => AssistantChatGate.load('', fetch: () async => st())));
         await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey('ava_robot_buttons')), findsOneWidget);
+        expect(find.byKey(const ValueKey('ava_robot_btn_where')), findsOneWidget);
         expect(find.byKey(const ValueKey('ava_quick_full')), findsNothing);
       });
     }
@@ -255,22 +273,85 @@ void main() {
       });
     }
 
-    testWidgets('нишонлар: буюртмалар → orders.all, пул → wallet.home, арзон → нархлар бўлими, бугун → тўлиқ экран, '
-        'таништир → тур', (tester) async {
+    testWidgets('нишонлар: буюртмалар → orders.all, пул → wallet.home, арзон → нархлар бўлими, қаердан → нарх '
+        'қидируви, бугун → тўлиқ экран, таништир → тур', (tester) async {
       await _pumpNav(tester);
       final fake = _Nav();
       AvaAgentRuntime.navigator = fake;
       final digest = <bool>[];
+      var priceSearch = 0;
       Future<void> openDigest(BuildContext _, {bool scrollToPrices = false}) async => digest.add(scrollToPrices);
       final ctx = _navKey.currentContext!;
       final tour = AvaTourHub.requests.value;
       for (final b in AvaRobotButton.values) {
-        await runAvaRobotButton(ctx, b, openDigest: openDigest);
+        await runAvaRobotButton(ctx, b, openDigest: openDigest, openPriceSearch: (_) async => priceSearch++);
       }
-      expect(fake.opened, ['orders.all', 'wallet.home']);
+      expect(fake.opened, ['orders.all', 'wallet.home'], reason: '«Қаердан олсам арзон?» навигатор нишони эмас');
       expect(digest, [true, false]);
+      expect(priceSearch, 1);
       expect(AvaTourHub.requests.value, tour + 1);
       expect(kAvaTargetIds.containsAll(fake.opened), isTrue, reason: 'шартномадаги мавжуд нишонлар');
+    });
+  });
+
+  // Эга 2026-12-18: «Қаердан олсам арзон?» — мавжуд нарх қидируви; AI чат калитига боғлиқ ЭМАС (чат ёпилса ҳам очиқ).
+  group('«Қаердан олсам арзон?» (нарх қидируви)', () {
+    testWidgets('рўйхатдан ўтган — PriceSearchScreen очилади (телефони билан), рўйхатдан ўтиш таклифи йўқ', (tester) async {
+      await _pumpNav(tester);
+      final pushed = <Widget>[];
+      var prompted = 0;
+      await openAvaPriceSearch(_navKey.currentContext!,
+          phone: () async => '+998 90 123 45 67',
+          push: (w) async => pushed.add(w),
+          promptPhone: (_) => prompted++);
+      expect(prompted, 0);
+      final screen = pushed.single as PriceSearchScreen;
+      expect(screen.phone, '998901234567');
+      expect(screen.onPlusRequired, isNotNull, reason: 'Plus талаб қилинса — хабар (навигатордагидек)');
+    });
+
+    testWidgets('меҳмон (рақамсиз) — рўйхатдан ўтиш таклифи, экран очилмайди (сервер телефон талаб қилади)', (tester) async {
+      await _pumpNav(tester);
+      final pushed = <Widget>[];
+      var prompted = 0;
+      for (final p in ['', '99890']) {
+        await openAvaPriceSearch(_navKey.currentContext!,
+            phone: () async => p, push: (w) async => pushed.add(w), promptPhone: (_) => prompted++);
+      }
+      expect(prompted, 2);
+      expect(pushed, isEmpty);
+    });
+
+    testWidgets('чат калити ўчиқ — варақада тугма бор ва босилса нарх қидируви очилади (чат эмас)', (tester) async {
+      AssistantChatGate.resetForTest();
+      addTearDown(AssistantChatGate.resetForTest);
+      final nav = await _pumpNav(tester);
+      final run = <AvaRobotButton>[];
+      final pushed = <Widget>[];
+      unawaited(openAvaBubbleAssistant(nav,
+          module: AvaBubbleModules.home,
+          phone: () async => '998901234567',
+          service: _Svc(_status(enabled: false)),
+          push: (w) async => pushed.add(w),
+          runButton: (_, x) async => run.add(x)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ava_robot_btn_where')));
+      await tester.pumpAndSettle();
+      expect(run, [AvaRobotButton.where]);
+      expect(pushed.whereType<AssistantChatScreen>(), isEmpty);
+    });
+
+    test('манба: AI чат калити, «chatgpt» модул дарвозаси ва `price_search.home` нишони ишлатилмайди', () {
+      final src = File('lib/features/assistant/floating/ava_quick_sheet.dart').readAsStringSync();
+      final start = src.indexOf('Future<void> openAvaPriceSearch(');
+      final end = src.indexOf(RegExp(r'\r?\n\}\r?\n'), start);
+      expect(start, greaterThan(0));
+      final body = src.substring(start, end);
+      for (final bad in ['assistantChatOpen(', 'AssistantChatGate', 'avaQuickAiVisible(', "'price_search.home'", "'chatgpt'",
+        'HomeModuleGate']) {
+        expect(body.contains(bad), isFalse, reason: bad);
+      }
+      expect(body.contains('PriceSearchScreen('), isTrue);
     });
   });
 }

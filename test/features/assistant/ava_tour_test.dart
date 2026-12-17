@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:ava_gurlan/features/assistant/floating/ava_bubble_overlay.dart' show avaBubbleBand, kAvaBubbleSize;
+import 'package:ava_gurlan/features/assistant/floating/ava_quick_sheet.dart' show AvaRobotButton, kAvaRobotButtonKeys;
 import 'package:ava_gurlan/features/assistant/tour/ava_tour_model.dart';
 import 'package:ava_gurlan/features/assistant/tour/ava_tour_overlay.dart';
 import 'package:ava_gurlan/features/home/home_screen.dart' show homeViewerName;
@@ -51,8 +52,20 @@ void main() {
       expect(robot.id, AvaTourStepId.robot);
       expect(robot.ctaKey, isNull);
       final cyr = loadLang('uz_Cyrl');
-      for (final b in ['Буюртмаларим', 'Пулим нимага ечилди', 'Бугун нима арзон', "Бугун AVA'да", 'Иловани таништир']) {
+      for (final b in ['Буюртмаларим', 'Пулим нимага ечилди', 'Бугун нима арзон', 'Қаердан олсам арзон?', "Бугун AVA'да",
+        'Иловани таништир']) {
         expect(cyr['tour_s_robot_body']!.contains(b), isTrue, reason: b);
+      }
+      // Эга 2026-12-18: ⑦ матни робот варағидаги 6 тугманинг ЎЗ номларини ўша тартибда санайди (учала тилда).
+      for (final l in ['uz_Cyrl', 'uz_Latn', 'ru']) {
+        final m = loadLang(l);
+        final body = m['tour_s_robot_body']!;
+        var at = -1;
+        for (final b in AvaRobotButton.values) {
+          final i = body.indexOf('«${m[kAvaRobotButtonKeys[b]]}»');
+          expect(i, greaterThan(at), reason: '$l: ${b.name} матнда ва тартибда');
+          at = i;
+        }
       }
     });
     test('амал фақат рўйхатдан ўтганга: меҳмонда «Рўйхатдан ўтиш»', () {

@@ -594,6 +594,9 @@ void main() {
       expect(api.calls, ['region:xorazm', 'group:onion']);
       await tester.tap(_k('ava_price_regions_chip'));
       await tester.pumpAndSettle();
+      // Робот варағида 6-тугма («Қаердан олсам арзон?», эга 2026-12-18) — варақа узайди, қатор пастроқда: сурилади.
+      await tester.ensureVisible(_k('ava_price_region_xorazm'));
+      await tester.pumpAndSettle();
       await tester.tap(_k('ava_price_region_xorazm'));
       await tester.pumpAndSettle();
       expect(_k('ava_quick_sheet'), findsNothing);

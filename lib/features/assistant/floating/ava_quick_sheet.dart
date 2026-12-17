@@ -6,6 +6,7 @@ import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/service_config_holder.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../repositories/service_config_repository.dart';
+import '../../home/home_screen.dart' show needPhoneForAction;
 import '../../supermarket/data/sm_price_index_repository.dart';
 import '../../supermarket/data/supermarket_repository.dart'
     show FirebaseSupermarketApi, SupermarketAccessCache, smTaxonomyCachedOrLoad;
@@ -20,6 +21,7 @@ import '../digest/ava_digest_hub.dart' show openAvaDigestScreen;
 import '../models/assistant_chat_context.dart';
 import '../models/assistant_status.dart';
 import '../screens/assistant_chat_screen.dart';
+import '../screens/price_search_screen.dart';
 import '../services/assistant_service.dart';
 import '../tour/ava_tour_model.dart' show AvaTourHub;
 import 'ava_bubble_controller.dart';
@@ -28,12 +30,14 @@ import 'ava_robot.dart';
 
 /// Робот варақаси тугмалари (эга 2026-12-17: савол-жавоб AI'си ёпилади, робот — AI'сиз тугмалар; тур ⑦ қадами
 /// матнидаги тартиб). Ҳар бири МАВЖУД экранни очади ([runAvaRobotButton]) — AI модели чақирилмайди.
-enum AvaRobotButton { orders, money, cheap, today, tour }
+/// Эга 2026-12-18: 6-тугма «Қаердан олсам арзон?» ([AvaRobotButton.where]) — мавжуд нарх қидируви ([PriceSearchScreen]).
+enum AvaRobotButton { orders, money, cheap, where, today, tour }
 
 const kAvaRobotButtonKeys = <AvaRobotButton, String>{
   AvaRobotButton.orders: 'robot_btn_orders',
   AvaRobotButton.money: 'robot_btn_money',
   AvaRobotButton.cheap: 'robot_btn_cheap',
+  AvaRobotButton.where: 'robot_btn_where',
   AvaRobotButton.today: 'robot_btn_today',
   AvaRobotButton.tour: 'robot_btn_tour',
 };
@@ -42,18 +46,21 @@ const _kAvaRobotButtonIcons = <AvaRobotButton, IconData>{
   AvaRobotButton.orders: Icons.receipt_long_outlined,
   AvaRobotButton.money: Icons.account_balance_wallet_outlined,
   AvaRobotButton.cheap: Icons.local_offer_outlined,
+  AvaRobotButton.where: Icons.travel_explore_outlined,
   AvaRobotButton.today: Icons.wb_sunny_outlined,
   AvaRobotButton.tour: Icons.explore_outlined,
 };
 
 /// Тугма амали: «Буюртмаларим» — «Хабарлар» → «Буюртмалар» (`orders.all`); «Пулим нимага ечилди» — ҳамён (операциялар
-/// тарихи, `wallet.home`); «Бугун нима арзон» — «Бугун AVA'да» нархлар бўлимида; «Бугун AVA'да» — тўлиқ экран;
-/// «Иловани таништир» — тур ([AvaTourHub.request]). Нишонлар — ягона навигатор орқали (дарвоза ва телефон ўша ерда).
-/// [openDigest] — тест учун (сукут [openAvaDigestScreen]).
+/// тарихи, `wallet.home`); «Бугун нима арзон» — «Бугун AVA'да» нархлар бўлимида; «Қаердан олсам арзон?» — нарх
+/// қидируви ([openAvaPriceSearch]); «Бугун AVA'да» — тўлиқ экран; «Иловани таништир» — тур ([AvaTourHub.request]).
+/// Нишонлар — ягона навигатор орқали (дарвоза ва телефон ўша ерда).
+/// [openDigest], [openPriceSearch] — тест учун (сукут [openAvaDigestScreen], [openAvaPriceSearch]).
 Future<void> runAvaRobotButton(
   BuildContext context,
   AvaRobotButton b, {
   Future<void> Function(BuildContext context, {bool scrollToPrices})? openDigest,
+  Future<void> Function(BuildContext context)? openPriceSearch,
 }) async {
   debugPrint('[AvaBubble] action=robot_button button=${b.name}');
   final digest = openDigest ?? openAvaDigestScreen;
@@ -64,10 +71,49 @@ Future<void> runAvaRobotButton(
       await AvaAgentRuntime.navigator.open(context, const AvaTarget('wallet.home'));
     case AvaRobotButton.cheap:
       await digest(context, scrollToPrices: true);
+    case AvaRobotButton.where:
+      await (openPriceSearch ?? openAvaPriceSearch)(context);
     case AvaRobotButton.today:
       await digest(context);
     case AvaRobotButton.tour:
       AvaTourHub.request();
+  }
+}
+
+/// «Қаердан олсам арзон?» (эга 2026-12-18) — мавжуд [PriceSearchScreen] (сервер `assistantPriceSearch`, LLM йўқ).
+/// Эркин AI ЧАТ калитига ([assistantChatOpen]) ва «chatgpt» модул дарвозасига ҚАРАМАЙДИ (эга: чат ёпилса ҳам нарх
+/// қидируви очиқ) — шунинг учун `price_search.home` нишони (модул 'chatgpt') ишлатилмайди. Сервер телефон талаб
+/// қилади (`requireUid`): рақамсиз меҳмонга — рўйхатдан ўтиш таклифи ([promptPhone], сукут [needPhoneForAction]).
+/// Сервер Plus талаб қилса (`plus_required`) — навигатордагидек фақат хабар. [phone], [push], [promptPhone] — тест учун.
+Future<void> openAvaPriceSearch(
+  BuildContext context, {
+  Future<String> Function()? phone,
+  Future<void> Function(Widget screen)? push,
+  void Function(BuildContext context)? promptPhone,
+}) async {
+  final p = phoneDigits(await (phone ?? _savedPhoneSafe)());
+  if (!context.mounted) return;
+  if (p.length < 9) {
+    debugPrint('[AvaBubble] action=price_search result=need_phone');
+    (promptPhone ?? needPhoneForAction)(context);
+    return;
+  }
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final plusText = context.tr('ps_plus_title');
+  final screen = PriceSearchScreen(
+    phone: p,
+    onPlusRequired: () async => messenger?.showSnackBar(SnackBar(content: Text(plusText))),
+  );
+  final nav = Navigator.of(context);
+  await (push ?? (Widget s) => nav.push<void>(MaterialPageRoute<void>(builder: (_) => s)))(screen);
+}
+
+Future<String> _savedPhoneSafe() async {
+  try {
+    return await _savedPhone();
+  } catch (e) {
+    debugPrint('[AvaBubble] PHONE_READ_FAILED: $e');
+    return '';
   }
 }
 

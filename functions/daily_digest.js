@@ -4,41 +4,44 @@
  *
  * Эга қарорлари (CONFIRMED, 2026-12-17): шахсий маълумот умумийдан олдин; ҳар куни янгиланади; янгилиги йўқ қатор
  * яширилади; қизиқиш = ♥ танланганлар + охирги қидирувлар + персона; тежов/савдо тушуми ҳисоблагичлари ЙЎҚ;
- * 5-бўлимда фақат сони > 0 йўналишлар (илова 2–3 тасини танлайди); 3-бўлим нархлари — sm_price_index (бу файлда эмас).
- * Сервер иши (бу файл): 2-бўлим (туман янгиликлари) ва 5-бўлим (имкониятлар) сонлари — соатлик жадвал, 1-бўлим
+ * 5-бўлимда фақат сони > 0 йўналишлар (илова 2–3 тасини танлайди); 3–4-бўлим нархлари — sm_price_index (бу файлда эмас).
+ * Сервер иши (бу файл): 2-бўлим (туман янгиликлари) ва 5-бўлим (имкониятлар) сонлари — жадвал; 1-бўлим
  * («Сизни кутаётганлар») — шахсий callable. UI йўқ. Пул/тариф коди йўқ.
  *
  * Манбалар рўйхати (коллекция/майдон/сўров, file:line) — docs/digest_sources_2026-12-17.md (ИНВЕНТАР). Майдон номлари
  * шу инвентардан; топилмагани — UNKNOWN, кодга киритилмаган (1-банд).
  *
  * ── A. Туман дайжести (жадвал `dailyDigestHourly`) ──
- * Нарх қоидаси (37-банд, вазифа шарти): туман × манба бўйича count сўрови ЙЎҚ. Ҳар МАНБА учун БИТТА сўров «охирги 24
- * соатда яратилган» (`createdAt >= now − 24 соат`, `select()` — фақат керакли майдонлар), натижа хотирада туман бўйича
- * гуруҳланади. Тўлиқ 24 соатлик ойна ҳар ишда қайта саналади (инкрементал курсор ЭМАС): кейин модерациядан ўтган,
- * ўчирилган ёки яширилган ҳужжат кейинги ишда ўзи тўғриланади (ҳолатга асосланган, ўзини тиклайди). Нархи: 24 × кунлик
- * янги ҳужжатлар сони ўқиш/кун — ҳозирги ҳажмда арзон; ўсса (кунига 100 000+ янги ҳужжат) — соатлик пақирлар билан
- * инкрементал ўқишга ўтиш (PROPOSED, docs'да).
- * Фойдаланувчиси йўқ туман: алоҳида «қайси туманда фойдаланувчи бор» сўрови КЕРАК ЭМАС — ҳужжат фақат 24 соатда янги
- * нарсаси бор туманга ёзилади; ҳаммаси 0 бўлган туман ҳужжати ўчирилади (илова: ҳужжат йўқ = «янгилик йўқ», қатор
- * яширилади).
- * Ёзиш тежами: ҳар туман сонлари хеши ҳолат ҳужжатида; ўзгармаган туман қайта ёзилмайди.
- * Идемпотент (21-банд): бир даврда (`periodMinutes`) иккинчи иш — DONE (ёзувсиз); мажбурий қайта иш (force) ўша вақтда
- * ўша ҳужжатлар (хеш тенг — ёзув йўқ). Устма-уст иш — lease (транзакция; ҳолат ҳужжати), фақат бир ғолиб (22-банд).
- * Узилиш (23-банд): ҳолат хешлари ёзишлардан КЕЙИН янгиланади — кейинги иш қолганини қайта ёзади; lease муддати тугаса
- * кейинги тик давом этади.
+ * Нарх қоидаси (37-банд, вазифа шарти): туман × манба бўйича count сўрови ЙЎҚ. Ҳар МАНБА учун БИТТА сўров «охирги
+ * ишдан бери яратилган» (`created >= курсор соати`, `select()` — фақат керакли майдонлар); натижа хотирада СОАТ ×
+ * ТУМАН бўйича гуруҳланади ва соатлик пақир ҳужжатларига ёзилади (`daily_digest_state/main/hours/{соат}`). Туман
+ * ҳужжати = охирги 24 соат пақирлари йиғиндиси (пақирлар ≤ 23 ўқиш, ҳужжатлар эмас).
+ * Курсор (`cursorHour`) — охирги иш бошланган соат. Кейинги иш шу соатдан бошлаб ҚАЙТА санайди (ярим соат тўлади,
+ * кеч келган ёки модерациядан ўтган ҳужжат шу оралиқда тўғриланади); пақир доим ТЎЛИҚ қайта ёзилади (`set`, increment
+ * эмас) — қайта иш икки марта санамайди (21-банд).
+ * Чекланиш (ҳисоботда): ҳужжат «кўринадиган»лиги (масалан `status == 'active'`) соати қайта саналган пайтда
+ * текширилади; кейинроқ (курсордан кейин) тасдиқланган/яширилган ҳужжат сонда акс этмайди — бу «янгиликлар сони»,
+ * пул эмас; аниқлик етмаса — PROPOSED: манбани `publishedAt` бўйича санаш.
+ * Фойдаланувчиси йўқ туман: алоҳида сўров КЕРАК ЭМАС — ҳужжат фақат 24 соатда янги нарсаси бор туманга ёзилади;
+ * ҳаммаси 0 бўлган туман ҳужжати ўчирилади (илова: ҳужжат йўқ = «янгилик йўқ», қатор яширилади).
+ * Ёзиш тежами: туман сонлари хеши ҳолат ҳужжатида; ўзгармаган туман қайта ёзилмайди.
+ * Идемпотент (21-банд): бир даврда (`periodMinutes`) иккинчи иш — DONE (ёзувсиз). Устма-уст иш — lease (транзакция;
+ * ҳолат ҳужжати), фақат бир ғолиб (22-банд). Узилиш (23-банд): курсор ва хешлар ёзишлардан КЕЙИН янгиланади —
+ * кейинги иш эски курсордан қайта санайди; lease муддати тугаса кейинги тик давом этади.
  *
  * ── B. Шахсий қисм (callable `getMyDigest`) ──
  * Фақат чақирувчининг ўз маълумоти; телефон рақами ёки бошқа одамнинг ПИИ'си жавобда ЙЎҚ (махфийлик 2-қисм; 40-банд).
- * Охирги қидирувлар — илова юборади (≤ 3 сўз), серверда САҚЛАНМАЙДИ. Ўқиш бюджети — кўпи билан ~15 (пастда).
+ * Охирги қидирувлар — илова юборади (≤ 3 сўз), серверда САҚЛАНМАЙДИ ва логга чиқмайди. Ўқиш бюджети ≤ 15 (пастда).
  *
  * Коллекциялар:
  *   settings/daily_digest           — {stage off|internal|pilot|public, internalPhones[], pilotDistrictIds[], periodMinutes,
- *                                      birthdayDays, priceGroupIds[], version}. Ҳужжат йўқ = OFF. Ўқиш — фақат админ
- *                                      (internalPhones — телефонлар), ёзиш — мижоздан ҲЕЧ КИМ (консол/Admin SDK).
+ *                                      birthdayDays, version}. Ҳужжат йўқ = OFF. Ўқиш — фақат админ (internalPhones —
+ *                                      телефонлар), ёзиш — мижоздан ҲЕЧ КИМ (консол/Admin SDK).
  *   district_digest/{districtId}    — {districtId, schema, windowHours, asOf, news{…}, opportunities{…}} — фақат сони > 0
  *                                      калитлар. Ўқиш — тизимга кирган ҳар ким (агрегат, ПИИ йўқ); ёзиш — фақат сервер.
- *   district_digest_meta/national   — бутун мамлакат бўйича йўналишлар (туманга боғланмаган манбалар), шу шакл.
- *   daily_digest_state/main         — lease, охирги давр, туман хешлари, статистика (фақат сервер; rules'да match йўқ).
+ *   district_digest_meta/national   — туманга боғланмаган манбалар (бутун мамлакат), шу шакл + scope.
+ *   daily_digest_state/main         — lease, курсор, пақирлар рўйхати, туман хешлари, статистика (фақат сервер).
+ *   daily_digest_state/main/hours/{h} — соатлик пақир {hour, schema, districts{id: {news, opportunities}}, national}.
  */
 
 const crypto = require('crypto');
@@ -54,6 +57,7 @@ const SETTINGS_DOC = Object.freeze(['settings', 'daily_digest']);
 const DIGEST = 'district_digest';
 const NATIONAL_DOC = Object.freeze(['district_digest_meta', 'national']);
 const STATE_DOC = Object.freeze(['daily_digest_state', 'main']);
+const HOURS_SUB = 'hours';
 const STAGES = sm.STAGES; // off · internal · pilot · public
 const SCHEMA = 1;
 const HOUR_MS = 3600000;
@@ -62,7 +66,7 @@ const WINDOW_MS = WINDOW_HOURS * HOUR_MS;
 /**
  * Жадвал: ҳар соат 17-дақиқада (Тошкент) — бошқа соатлик/тунги ишлар билан бир дақиқага тушмайди. Давр созламада
  * (`periodMinutes`, сукут 60 — PROPOSED): тик ҳар соат келади, давр тугамаган бўлса иш ёзувсиз ўтказилади — даврни
- * deploy'сиз ўзгартириш мумкин.
+ * deploy'сиз ўзгартириш мумкин. Соатлик = 15 дақиқадан узун → scheduler_guard қўриқламайди (function_caps.js:36).
  */
 const SCHEDULE = '17 * * * *';
 const PHONE_RE = /^998\d{9}$/;
@@ -71,15 +75,19 @@ const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const LIMITS = Object.freeze({
   periodMin: 60, periodMax: 1440, periodDefault: 60,
   birthdayDaysMin: 1, birthdayDaysMax: 14, birthdayDaysDefault: 7,
-  phones: 50, districts: 30, priceGroups: 20,
+  phones: 50, districts: 30,
   /** Бир манба сўрови чегараси (36-банд): ошса — лог + `capped` (сон «камида»). */
   perSource: 20000,
   writeChunk: 400,
   /** lease > функция тайм-аути (300 с), < тик оралиғи (3600 с). */
   leaseMs: 540000,
-  // getMyDigest
-  terms: 3, termMaxLen: 40, favorites: 3, parcels: 2,
+  // getMyDigest — ўқиш бюджети (37-банд): users 1 + ♥ 3 + маҳсулот 3 + қидирув 3 + кўришлар 1 + жўнатма 1+1 + туғилган кун 2 = 15
+  terms: 3, termMaxLen: 40, favorites: 3, parcels: 1, birthdays: 2,
 });
+/** 2-бўлим ва 5-бўлим калитлари (илова матнни шулардан танлайди; калитсиз қатор = яширилади). */
+const NEWS_KEYS = Object.freeze(['ads', 'jobs', 'businesses', 'products', 'priceDrops', 'services']);
+const OPPORTUNITY_KEYS = Object.freeze(['jobs', 'noCapital', 'transport', 'intercity', 'tickets', 'partners', 'suppliers',
+  'factories', 'wholesale']);
 
 const isObj = sm.isPlainObject;
 const intIn = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
@@ -89,6 +97,7 @@ const msOf = (v) => {
   return null;
 };
 const cmpStr = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+const hourOf = (ms) => Math.floor(ms / HOUR_MS);
 
 // ══════════════════════ СОЗЛАМА (соф) ══════════════════════
 
@@ -105,7 +114,6 @@ function normalizeSettings(raw) {
     pilotDistrictIds: list(r.pilotDistrictIds, DISTRICT_RE, LIMITS.districts),
     periodMinutes: intIn(r.periodMinutes, LIMITS.periodMin, LIMITS.periodMax) ? r.periodMinutes : LIMITS.periodDefault,
     birthdayDays: intIn(r.birthdayDays, LIMITS.birthdayDaysMin, LIMITS.birthdayDaysMax) ? r.birthdayDays : LIMITS.birthdayDaysDefault,
-    priceGroupIds: list(r.priceGroupIds, ID_RE, LIMITS.priceGroups),
     version: Number.isInteger(r.version) ? r.version : 0,
   };
 }
@@ -118,8 +126,8 @@ function periodKeyOf(nowMs, periodMinutes) {
 // ══════════════════════ МАНБАЛАР (инвентар асосида) ══════════════════════
 // Ҳар манба — БИТТА коллекция сўрови. `created` — яратилиш майдони ва тури ('ts' — Firestore Timestamp, 'ms' — сон
 // мс). `fields` — select() рўйхати (ҳисоб ўқийдиган ҳар майдон шу ерда — соф тест текширади). `districtOf` — туман id
-// (йўқ — бутун мамлакат ҳисобига эмас, ташланади; `national: true` манба — фақат мамлакат ҳужжатига). `bump(d, add)` —
-// кўринадиган ҳужжат учун калитларни санайди (`add('news', 'ads')`).
+// (йўқ/нотўғри — ташланади, `noDistrict` статистикаси); `national: true` манба — фақат мамлакат ҳужжатига.
+// `bump(d, add)` — кўринадиган ҳужжат учун калитларни санайди (`add('news', 'ads')`). Манбалар — инвентар (docs).
 const SOURCES = Object.freeze([]);
 
 /** Манба сўрови учун «ойна боши» қиймати (тур бўйича). */
@@ -127,13 +135,17 @@ function sinceValueOf(source, sinceMs, Timestamp) {
   return source.created.kind === 'ms' ? sinceMs : Timestamp.fromMillis(sinceMs);
 }
 
+const emptyGroup = () => ({ districts: Object.create(null), national: { news: {}, opportunities: {} } });
+const bumpInto = (target, adds) => {
+  for (const [section, key] of adds) target[section][key] = (target[section][key] || 0) + 1;
+};
+
 /**
- * Гуруҳлаш (соф): {sourceKey: [docData…]} → { districts: {districtId: {news, opportunities}}, national: {news,
- * opportunities}, stats }. Фақат сони > 0 калитлар; бўш туман — натижада йўқ.
+ * Гуруҳлаш (соф): {sourceKey: [docData…]} → { hours: {соат: {districts: {id: {news, opportunities}}, national}}, stats }.
+ * Соат — ҳужжатнинг яратилиш вақтидан (`created.field`); фақат сони > 0 калитлар; бўш туман/соат — натижада йўқ.
  */
-function groupByDistrict(docsBySource, sources = SOURCES) {
-  const districts = Object.create(null);
-  const national = { news: {}, opportunities: {} };
+function groupByHour(docsBySource, sources = SOURCES) {
+  const hours = Object.create(null);
   const stats = {};
   for (const src of sources) {
     const docs = Array.isArray(docsBySource[src.key]) ? docsBySource[src.key] : [];
@@ -141,22 +153,61 @@ function groupByDistrict(docsBySource, sources = SOURCES) {
     let noDistrict = 0;
     for (const d of docs) {
       if (!isObj(d)) continue;
+      const created = msOf(d[src.created.field]);
+      if (created == null) continue;
       const adds = [];
       src.bump(d, (section, key) => adds.push([section, key]));
       if (!adds.length) continue;
-      counted += 1;
+      const h = hourOf(created);
       if (src.national) {
-        for (const [section, key] of adds) national[section][key] = (national[section][key] || 0) + 1;
+        const g = hours[h] || (hours[h] = emptyGroup());
+        bumpInto(g.national, adds);
+        counted += 1;
         continue;
       }
       const dist = src.districtOf(d);
       if (typeof dist !== 'string' || !DISTRICT_RE.test(dist)) { noDistrict += 1; continue; }
-      const t = districts[dist] || (districts[dist] = { news: {}, opportunities: {} });
-      for (const [section, key] of adds) t[section][key] = (t[section][key] || 0) + 1;
+      const g = hours[h] || (hours[h] = emptyGroup());
+      bumpInto(g.districts[dist] || (g.districts[dist] = { news: {}, opportunities: {} }), adds);
+      counted += 1;
     }
     stats[src.key] = { docs: docs.length, counted, noDistrict };
   }
-  return { districts, national, stats };
+  return { hours, stats };
+}
+
+/** Пақирлар йиғиндиси (соф): [{districts, national}…] → {districts, national}. Тартибдан қатъи назар бир хил. */
+function sumBuckets(buckets) {
+  const out = emptyGroup();
+  const addMap = (to, from) => {
+    for (const section of ['news', 'opportunities']) {
+      const src = isObj(from && from[section]) ? from[section] : {};
+      for (const k of Object.keys(src)) {
+        const n = src[k];
+        if (Number.isSafeInteger(n) && n > 0) to[section][k] = (to[section][k] || 0) + n;
+      }
+    }
+  };
+  for (const b of buckets) {
+    if (!isObj(b)) continue;
+    const ds = isObj(b.districts) ? b.districts : {};
+    for (const id of Object.keys(ds)) {
+      if (!DISTRICT_RE.test(id)) continue;
+      addMap(out.districts[id] || (out.districts[id] = { news: {}, opportunities: {} }), ds[id]);
+    }
+    addMap(out.national, b.national);
+  }
+  return out;
+}
+
+/**
+ * Қайта санаш боши (соф): курсор соати (охирги иш соати) — лекин 24 соатлик ойнадан эски эмас ва ҳозирдан кейин эмас.
+ * Курсор йўқ (биринчи иш) — тўлиқ ойна.
+ */
+function scanFromHour(cursorHour, nowHour) {
+  const windowStart = nowHour - WINDOW_HOURS + 1;
+  const c = Number.isInteger(cursorHour) ? cursorHour : windowStart;
+  return Math.min(nowHour, Math.max(windowStart, c));
 }
 
 /** Ҳужжат мазмуни хеши (соф, детерминистик): ўзгармаган туман қайта ёзилмасин. */
@@ -168,7 +219,7 @@ function hashOf(counts) {
 const emptyCounts = (c) => !c || (!Object.keys(c.news || {}).length && !Object.keys(c.opportunities || {}).length);
 
 /**
- * Ёзиш режаси (соф). prevHashes — {districtId: hash} (ҳолатдан), next — groupByDistrict().districts.
+ * Ёзиш режаси (соф). prevHashes — {districtId: hash} (ҳолатдан), next — {districtId: counts}.
  * Қайтаради { write: [districtId…], del: [districtId…], hashes } — тартибланган (детерминистик).
  */
 function planWrites(prevHashes, next) {
@@ -194,13 +245,14 @@ function planWrites(prevHashes, next) {
  * Қайтаради [{term, token}] (term — тозаланган матн, илова кўрсатиши учун).
  */
 function sanitizeTerms(raw) {
-  const arr = Array.isArray(raw) ? raw : [];
+  const arr = Array.isArray(raw) ? raw.slice(0, 10) : [];
   const out = [];
   const seen = new Set();
   for (const x of arr) {
     if (out.length >= LIMITS.terms) break;
     if (typeof x !== 'string') continue;
-    const term = x.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, LIMITS.termMaxLen).trim();
+    // eslint-disable-next-line no-control-regex
+    const term = x.slice(0, 200).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, LIMITS.termMaxLen).trim();
     if (!term) continue;
     const ws = mst.words(term);
     if (!ws.length) continue;
@@ -246,9 +298,10 @@ function favoriteDrop(fav, item, visible) {
  * sources (тест учун; сукут SOURCES). Қайтаради {result: 'ok'|'skip'|'error', reason?, …статистика}.
  *  1) созлама: stage off (ёки ҳужжат йўқ) — ҲЕЧ НАРСА ёзилмайди (ҳолат ҳужжати ҳам);
  *  2) lease (транзакция): бошқа иш давом этаётган бўлса — LEASED; шу давр бажарилган бўлса — DONE;
- *  3) ҳар манба — битта сўров (параллел), хотирада гуруҳлаш;
- *  4) ўзгарган туман ҳужжатлари ёзилади, бўшаганлари ўчирилади (≤ 400 талик пачкалар), мамлакат ҳужжати;
- *  5) ҳолат (хешлар, давр) — ёзишлардан КЕЙИН; lease шу иш ўзиники бўлса бўшатилади.
+ *  3) ҳар манба — битта сўров `created >= курсор соати` (параллел), хотирада соат × туман гуруҳлаш;
+ *  4) қайта саналган соатлар пақирлари тўлиқ ёзилади, ойнадан чиққанлари ўчирилади; қолган пақирлар (≤ 23) ўқилади;
+ *  5) 24 соат йиғиндиси → ўзгарган туман ҳужжатлари ёзилади, бўшаганлари ўчирилади (≤ 400 талик пачкалар), мамлакат;
+ *  6) ҳолат (курсор, пақирлар, хешлар, давр) — ёзишлардан КЕЙИН; lease шу иш ўзиники бўлса бўшатилади.
  */
 async function runDistrictDigest(db, admin, opts = {}) {
   const started = Date.now();
@@ -262,6 +315,7 @@ async function runDistrictDigest(db, admin, opts = {}) {
   if (cfg.stage === 'off') return { result: 'skip', reason: 'STAGE_OFF' };
   const periodKey = periodKeyOf(nowMs, cfg.periodMinutes);
   const stateRef = db.collection(STATE_DOC[0]).doc(STATE_DOC[1]);
+  const hoursCol = stateRef.collection(HOURS_SUB);
   const runId = `${nowMs}_${crypto.randomBytes(4).toString('hex')}`;
   const lease = await db.runTransaction(async (t) => {
     const s = await t.get(stateRef);
@@ -269,7 +323,13 @@ async function runDistrictDigest(db, admin, opts = {}) {
     if (!opts.force && st.lastPeriodKey === periodKey && st.lastPeriodMinutes === cfg.periodMinutes) return { ok: false, reason: 'DONE' };
     if ((msOf(st.leaseUntil) || 0) > nowMs) return { ok: false, reason: 'LEASED' };
     t.set(stateRef, { leaseUntil: Timestamp.fromMillis(nowMs + LIMITS.leaseMs), leaseRunId: runId, updatedAt: FV.serverTimestamp() }, { merge: true });
-    return { ok: true, hashes: isObj(st.hashes) ? st.hashes : {}, nationalHash: typeof st.nationalHash === 'string' ? st.nationalHash : null };
+    return {
+      ok: true,
+      hashes: isObj(st.hashes) ? st.hashes : {},
+      nationalHash: typeof st.nationalHash === 'string' ? st.nationalHash : null,
+      cursorHour: Number.isInteger(st.cursorHour) ? st.cursorHour : null,
+      hours: Array.isArray(st.hours) ? st.hours.filter((h) => Number.isInteger(h)) : [],
+    };
   });
   if (!lease.ok) return { result: 'skip', reason: lease.reason, periodKey };
 
@@ -282,33 +342,56 @@ async function runDistrictDigest(db, admin, opts = {}) {
   });
 
   try {
-    const sinceMs = nowMs - WINDOW_MS;
+    const nowHour = hourOf(nowMs);
+    const windowStart = nowHour - WINDOW_HOURS + 1;
+    const fromHour = scanFromHour(lease.cursorHour, nowHour);
     const capped = [];
     const snaps = await Promise.all(sources.map((src) => db.collection(src.collection)
-      .where(src.created.field, '>=', sinceValueOf(src, sinceMs, Timestamp))
+      .where(src.created.field, '>=', sinceValueOf(src, fromHour * HOUR_MS, Timestamp))
       .select(...src.fields).limit(LIMITS.perSource + 1).get()));
     const docsBySource = {};
+    let scanned = 0;
     sources.forEach((src, i) => {
       let docs = snaps[i].docs;
       if (docs.length > LIMITS.perSource) { capped.push(src.key); docs = docs.slice(0, LIMITS.perSource); }
-      // Ойна охири — ҳозир (келажак санаси бўлган ҳужжат — масалан, соат хатоси — санамаймиз).
+      scanned += docs.length;
+      // Ойна охири — ҳозир (келажак санаси бўлган ҳужжат — масалан, мижоз соати хатоси — санамаймиз).
       docsBySource[src.key] = docs.map((s) => s.data()).filter((d) => {
         const c = msOf(d && d[src.created.field]);
-        return c != null && c < nowMs + 1;
+        return c != null && c <= nowMs;
       });
     });
     if (capped.length) log({ action: 'dailyDigest', result: 'capped', errorCode: 'DAILY_DIGEST_SOURCE_CAPPED', sources: capped, limit: LIMITS.perSource });
-    const grouped = groupByDistrict(docsBySource, sources);
-    const plan = planWrites(lease.hashes, grouped.districts);
-    const nationalHash = emptyCounts(grouped.national) ? null : hashOf(grouped.national);
+    const grouped = groupByHour(docsBySource, sources);
+
+    // Пақирлар: [fromHour, nowHour] — янгидан; [windowStart, fromHour) — сақланганидан (фақат мавжудлари).
+    const freshHours = [];
+    for (let h = fromHour; h <= nowHour; h += 1) if (grouped.hours[h]) freshHours.push(h);
+    const keepHours = lease.hours.filter((h) => h >= windowStart && h < fromHour).sort((a, b) => a - b);
+    const kept = keepHours.length ? await db.getAll(...keepHours.map((h) => hoursCol.doc(String(h)))) : [];
+    const keptBuckets = [];
+    const keptHours = [];
+    kept.forEach((s, i) => { if (s.exists) { keptBuckets.push(s.data() || {}); keptHours.push(keepHours[i]); } });
+    const totals = sumBuckets([...keptBuckets, ...freshHours.map((h) => grouped.hours[h])]);
+    const plan = planWrites(lease.hashes, totals.districts);
+    const nationalHash = emptyCounts(totals.national) ? null : hashOf(totals.national);
     const asOf = Timestamp.fromMillis(nowMs);
-    const docOf = (c, extra) => ({ ...extra, schema: SCHEMA, windowHours: WINDOW_HOURS, asOf, news: c.news, opportunities: c.opportunities,
-      ...(capped.length ? { capped } : {}) });
+    const extra = capped.length ? { capped } : {};
     const writes = [];
-    for (const id of plan.write) writes.push({ ref: db.collection(DIGEST).doc(id), data: docOf(grouped.districts[id], { districtId: id }) });
+    for (const h of freshHours) {
+      writes.push({ ref: hoursCol.doc(String(h)), data: { hour: h, schema: SCHEMA, districts: grouped.hours[h].districts,
+        national: grouped.hours[h].national, ...extra } });
+    }
+    // Ўчириладиган пақирлар: ойнадан чиққанлар ва қайта саналиб бўш чиққанлар.
+    const fresh = new Set(freshHours);
+    for (const h of lease.hours) {
+      if (h < windowStart || (h >= fromHour && !fresh.has(h))) writes.push({ ref: hoursCol.doc(String(h)), del: true });
+    }
+    const docOf = (c, ext) => ({ ...ext, schema: SCHEMA, windowHours: WINDOW_HOURS, asOf, news: c.news, opportunities: c.opportunities, ...extra });
+    for (const id of plan.write) writes.push({ ref: db.collection(DIGEST).doc(id), data: docOf(totals.districts[id], { districtId: id }) });
     for (const id of plan.del) writes.push({ ref: db.collection(DIGEST).doc(id), del: true });
     const natRef = db.collection(NATIONAL_DOC[0]).doc(NATIONAL_DOC[1]);
-    if (nationalHash !== lease.nationalHash) writes.push(nationalHash ? { ref: natRef, data: docOf(grouped.national, { scope: 'national' }) } : { ref: natRef, del: true });
+    if (nationalHash !== lease.nationalHash) writes.push(nationalHash ? { ref: natRef, data: docOf(totals.national, { scope: 'national' }) } : { ref: natRef, del: true });
     for (let i = 0; i < writes.length; i += LIMITS.writeChunk) {
       const batch = db.batch();
       for (const w of writes.slice(i, i + LIMITS.writeChunk)) {
@@ -316,10 +399,13 @@ async function runDistrictDigest(db, admin, opts = {}) {
       }
       await batch.commit();
     }
-    const stats = { districts: Object.keys(plan.hashes).length, written: plan.write.length, deleted: plan.del.length, sources: grouped.stats };
-    // Ҳолат — ёзишлардан КЕЙИН (узилса кейинги иш эски хешлар билан қайта солиштиради — ёзилмагани ёзилади).
-    await release({ hashes: plan.hashes, nationalHash: nationalHash || FV.delete(), lastPeriodKey: periodKey, lastPeriodMinutes: cfg.periodMinutes,
-      lastRunAt: asOf, lastStats: { districts: stats.districts, written: stats.written, deleted: stats.deleted, writes: writes.length } });
+    const hoursNow = [...new Set([...keptHours, ...freshHours])].sort((a, b) => a - b);
+    const stats = { districts: Object.keys(plan.hashes).length, written: plan.write.length, deleted: plan.del.length, scanned,
+      fromHour, nowHour, buckets: hoursNow.length, sources: grouped.stats };
+    // Ҳолат — ёзишлардан КЕЙИН (узилса кейинги иш эски курсордан қайта санайди — ёзилмагани ёзилади).
+    await release({ cursorHour: nowHour, hours: hoursNow, hashes: plan.hashes, nationalHash: nationalHash || FV.delete(),
+      lastPeriodKey: periodKey, lastPeriodMinutes: cfg.periodMinutes, lastRunAt: asOf,
+      lastStats: { districts: stats.districts, written: stats.written, deleted: stats.deleted, scanned, writes: writes.length } });
     return { result: 'ok', periodKey, stage: cfg.stage, writes: writes.length, ...stats, durationMs: Date.now() - started };
   } catch (e) {
     await release({}).catch(() => {});
@@ -332,19 +418,18 @@ async function runDistrictDigest(db, admin, opts = {}) {
 
 const MSG = Object.freeze({
   UNAUTHENTICATED: ['Илтимос, телефон рақамингиз билан киринг.', 'Iltimos, telefon raqamingiz bilan kiring.', 'Пожалуйста, войдите по номеру телефона.'],
-  INVALID_REQUEST: ['Маълумот нотўғри.', "Ma'lumot notöğri.", 'Неверные данные.'],
-  INTERNAL: ['Маълумотни олиб бўлмади. Қайта уриниб кўринг.', "Ma'lumotni olib bölmadi. Qayta urinib köring.", 'Не удалось получить данные. Попробуйте ещё раз.'],
+  INVALID_REQUEST: ['Маълумот нотўғри.', "Ma'lumot noto'g'ri.", 'Неверные данные.'],
+  INTERNAL: ['Маълумотни олиб бўлмади. Қайта уриниб кўринг.', "Ma'lumotni olib bo'lmadi. Qayta urinib ko'ring.", 'Не удалось получить данные. Попробуйте ещё раз.'],
 });
 const messagesOf = (code) => { const m = MSG[code] || MSG.INTERNAL; return { uz_Cyrl: m[0], uz_Latn: m[1], ru: m[2] }; };
 
 /** ♥ танланганлардан нархи солиштириладиган коллекциялар (product_promo.priceOf — бутун сўм нарх). */
 const FAVORITE_PRICE_COLLECTIONS = Object.freeze(['tv_shop_items', 'wholesale_products']);
-/** Иккала коллекцияда оммага кўринадиган ҳолат — `status == 'active'` (rules: wholesale_products read; shop_stats). */
+/** Иккала коллекцияда оммага кўринадиган ҳолат — `status == 'active'`. */
 const itemVisible = (collection, item) => FAVORITE_PRICE_COLLECTIONS.includes(collection) && isObj(item) && item.status === 'active';
 const FAVORITE_ITEM_FIELDS = Object.freeze(['status', 'price', 'priceTiers', 'priceSince']);
 /**
- * Жўнатмалар: ORDER ҳолати (core/logistics.js deriveOrderStatus — ҳар ўзгаришдан кейин recomputeOrderStatus ёзади).
- * Дайжестда фақат ҳали тугамаганлари (closed/cancelled/empty — йўқ).
+ * Жўнатмалар: ORDER ҳолати. Дайжестда фақат ҳали тугамаганлари (closed/cancelled/empty — йўқ). Қийматлар — инвентар.
  */
 const PARCEL_ACTIVE = Object.freeze(['awaiting_payment', 'ready', 'in_transit', 'delivered', 'disputed', 'problem']);
 const placeOf = (p) => {
@@ -399,7 +484,7 @@ function attachDailyDigest(exportsObj, deps) {
   /**
    * getMyDigest({ terms?: string[] }) → 1-бўлим «Сизни кутаётганлар» (фақат чақирувчиники).
    * Ўқишлар (37-банд; илова натижани ~1 соат кэшлайди): созлама (кэш) + users 1 + ♥ ≤3 + маҳсулот ≤3 + қидирув ≤3
-   * (count) + кўришлар 1 + жўнатмалар ≤ 2+2 + туғилган кун ≥1 — одатда 6–10, энг кўпи ~17.
+   * (count) + кўришлар 1 + жўнатмалар 1+1 + туғилган кун ≤2 = ≤ 15 (эски 9 хонали ҳужжат — +1).
    */
   exportsObj.getMyDigest = functions.https.onCall(async (data, context) => {
     const started = Date.now();
@@ -407,7 +492,7 @@ function attachDailyDigest(exportsObj, deps) {
     const key = personKeyOf(canonicalUid(callerPhone(context) || ''));
     if (!key) throw fail('unauthenticated', 'UNAUTHENTICATED'); // аноним (телефонсиз) сессия — шахсий маълумот йўқ
     const d = isObj(data) ? data : {};
-    if (d.terms !== undefined && !Array.isArray(d.terms)) throw fail('invalid-argument', 'INVALID_REQUEST', { errors: ['terms'] });
+    if (d.terms !== undefined && d.terms !== null && !Array.isArray(d.terms)) throw fail('invalid-argument', 'INVALID_REQUEST', { errors: ['terms'] });
     const terms = sanitizeTerms(d.terms);
     try {
       const cfg = await settings();
@@ -435,9 +520,10 @@ function attachDailyDigest(exportsObj, deps) {
         });
         return out;
       })();
+      // Мавжуд композит индекс: tv_shop_items (status, searchTokens CONTAINS, createdAt DESC) — firestore.indexes.json.
       const searchP = Promise.all(terms.map(async (t) => {
         const c = await db.collection('tv_shop_items').where('status', '==', 'active').where('searchTokens', 'array-contains', t.token)
-          .where('createdAt', '>=', since).count().get();
+          .where('createdAt', '>=', since).orderBy('createdAt', 'desc').count().get();
         return { term: t.term, count: c.data().count };
       })).then((rows) => rows.filter((r) => r.count > 0));
       const viewsP = db.collection('shop_stats').doc(`${key}_${day.replace(/-/g, '')}`).get().then((s) => {
@@ -455,7 +541,7 @@ function attachDailyDigest(exportsObj, deps) {
       const targets = birthdayTargets(day, cfg.birthdayDays);
       const leftOf = new Map();
       for (const t of targets) if (!leftOf.has(t.md)) leftOf.set(t.md, t.daysLeft);
-      const bdP = db.collection(holiday.BD_INDEX).where('ownerId', '==', user.id).where('md', 'in', [...leftOf.keys()]).limit(10).get()
+      const bdP = db.collection(holiday.BD_INDEX).where('ownerId', '==', user.id).where('md', 'in', [...leftOf.keys()]).limit(LIMITS.birthdays).get()
         .then((q) => q.docs.map((s) => ({ personId: String((s.data() || {}).personId || ''), daysLeft: leftOf.get((s.data() || {}).md) }))
           .filter((x) => x.personId && Number.isInteger(x.daysLeft)).sort((a, b) => a.daysLeft - b.daysLeft || cmpStr(a.personId, b.personId)));
 
@@ -463,7 +549,6 @@ function attachDailyDigest(exportsObj, deps) {
       const out = {
         ok: true, enabled: true, schema: SCHEMA, day, districtId: districtId || null,
         waiting: { favoriteDrops, searches, views, parcels: [...sent, ...incoming], birthdays },
-        prices: { groupIds: cfg.priceGroupIds },
       };
       log({ action: 'getMyDigest', result: 'ok', userId: tail(key), terms: terms.length, rows: favoriteDrops.length + searches.length
         + (views ? 1 : 0) + sent.length + incoming.length + birthdays.length, duration: Date.now() - started });
@@ -479,8 +564,8 @@ function attachDailyDigest(exportsObj, deps) {
 }
 
 module.exports = {
-  MODULE, SETTINGS_DOC, DIGEST, NATIONAL_DOC, STATE_DOC, SCHEMA, WINDOW_HOURS, SCHEDULE, LIMITS, SOURCES,
-  FAVORITE_PRICE_COLLECTIONS, PARCEL_ACTIVE,
-  normalizeSettings, periodKeyOf, sinceValueOf, groupByDistrict, hashOf, planWrites, sanitizeTerms, birthdayTargets,
-  favoriteDrop, parcelRowOf, msOf, messagesOf, runDistrictDigest, attachDailyDigest,
+  MODULE, SETTINGS_DOC, DIGEST, NATIONAL_DOC, STATE_DOC, HOURS_SUB, SCHEMA, WINDOW_HOURS, SCHEDULE, LIMITS, SOURCES,
+  NEWS_KEYS, OPPORTUNITY_KEYS, FAVORITE_PRICE_COLLECTIONS, PARCEL_ACTIVE,
+  normalizeSettings, periodKeyOf, sinceValueOf, groupByHour, sumBuckets, scanFromHour, hashOf, planWrites, sanitizeTerms,
+  birthdayTargets, favoriteDrop, parcelRowOf, msOf, hourOf, messagesOf, runDistrictDigest, attachDailyDigest,
 };

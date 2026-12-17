@@ -311,7 +311,7 @@
       "source": "module",
       "status": "completed",
       "tariffVersion": 7,
-      "termsAcceptedAt": "2026-10-06T21:00:00.000Z",
+      "termsAcceptedAt": "2026-10-06T21:30:00.000Z",
       "timeWindow": {
         "expiresAt": "2026-10-09T21:30:00.000Z",
         "neededBy": null
@@ -491,7 +491,8 @@
       ],
       "status": "delivered",
       "tariffVersion": 7,
-      "termsAcceptedAt": "2026-10-06T21:00:00.000Z",
+      "termsAcceptedAt": "2026-10-06T21:30:00.000Z",
+      "termsVersion": "logistics_terms_v1_2026-12-17",
       "trackingNumbers": [
         "AVA-26-1007-000001"
       ],

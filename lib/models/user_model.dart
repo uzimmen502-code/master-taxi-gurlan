@@ -52,6 +52,13 @@ class UserModel {
   final String districtId;
   final String serviceAreaId;
 
+  /// Ҳужжатда жинс АНИҚ ёзилганми (`male`/`female`); [gender] йўқ бўлса ҳам сукут 'male' — «Кун имконияти»
+  /// (эга 2026-12-17) номаълум жинсни аралаш рўйхат билан кўрсатиши учун фарқ керак.
+  final bool genderSet;
+
+  /// Профилда машина бор ([UserRepository.carInfoFromData] шарти: модел, рақам, ўрин ёки марка).
+  final bool hasCar;
+
   const UserModel({
     required this.id,
     this.name = '',
@@ -73,6 +80,8 @@ class UserModel {
     this.regionId = '',
     this.districtId = '',
     this.serviceAreaId = '',
+    this.genderSet = false,
+    this.hasCar = false,
   });
 
   /// Манзил тўлдирилганми? (4 та мажбурий майдон).
@@ -111,6 +120,18 @@ class UserModel {
       regionId: (d['regionId'] ?? '') as String,
       districtId: (d['districtId'] ?? '') as String,
       serviceAreaId: (d['serviceAreaId'] ?? '') as String,
+      genderSet: d['gender'] == 'male' || d['gender'] == 'female',
+      hasCar: _hasCar(d),
     );
+  }
+
+  /// [UserRepository.carInfoFromData] билан бир хил шарт (бузуқ тур — машина йўқ).
+  static bool _hasCar(Map<String, dynamic> d) {
+    String s(Object? v) => v is String ? v.trim() : '';
+    final seats = d['carSeats'];
+    return s(d['carModel']).isNotEmpty ||
+        s(d['carPlate']).isNotEmpty ||
+        s(d['carBrand']).isNotEmpty ||
+        (seats is num && seats > 0);
   }
 }

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
 import '../data/logistics_repository.dart';
+import '../domain/logistics_models.dart' show LogisticsPoint;
 
 /// Сервер `details.reason` → фойдаланувчи матни (25-банд: ички код
 /// кўрсатилмайди). Матни йўқ код — умумий матн.
@@ -30,8 +31,20 @@ String? logisticsErrorKey(Object error) {
   if (chain != null) return chain;
   final cash = kLogisticsCashErrorKeys[error.reason];
   if (cash != null) return cash;
+  final release = kLogisticsReleaseErrorKeys[error.reason];
+  if (release != null) return release;
   return error.l10nKey;
 }
+
+/// «Қайта топшираман» (`releaseLogisticsLeg`, эга 2026-12-17) — шу callable'га хос янги сабаблар.
+/// `logistics_err_<reason>` қолипидан ТАШҚАРИДА: бу branch'даги паритет фикстураси
+/// (`functions_demand/test/fixtures/logistics_parity.json`) сервер branch'идан эски ва `callableReasons`да
+/// бу кодлар йўқ — `logistics_err_*` калити паритет тестини бузарди. Умумий сабаблар (`not_assigned`,
+/// `shipment_not_ready`, `leg_superseded`) — мавжуд `logistics_err_<reason>` матнлари.
+const kLogisticsReleaseErrorKeys = <String, String>{
+  'leg_picked_up': 'logistics_release_err_picked_up',
+  'leg_not_releasable': 'logistics_release_err_not_releasable',
+};
 
 /// S57 нақд етказиш хатолари (`confirmDelivery`, эга 2026-11-14). Чегара сабаби ҳам шу:
 /// `logistics_err_<reason>` қолипидан ташқарида — паритет фикстураси `callableReasons`ни бузмайди.
@@ -59,6 +72,21 @@ String logisticsGeoLabel(String id) {
       .where((w) => w.isNotEmpty)
       .map((w) => '${w[0].toUpperCase()}${w.substring(1)}')
       .join(' ');
+}
+
+/// «Gurlan, Markaz 1 → Toshkent Shahri» — тўлов тасдиғи учун йўналиш матни.
+/// Манзил матни бўлса — у; бўлмаса туман (ёки вилоят) ID'сидан [logisticsGeoLabel].
+String logisticsRouteLabel(LogisticsPoint? from, LogisticsPoint? to) {
+  String one(LogisticsPoint? p) {
+    if (p == null) return '';
+    if (p.addressText.trim().isNotEmpty) return p.addressText.trim();
+    return logisticsGeoLabel(p.districtId.isNotEmpty ? p.districtId : p.regionId);
+  }
+
+  final a = one(from);
+  final b = one(to);
+  if (a.isEmpty && b.isEmpty) return '';
+  return '$a → $b';
 }
 
 /// «07.10 14:05» — маҳаллий вақт.

@@ -10,6 +10,9 @@
 
 import '../../demand_offer/domain/demand.dart'
     show asDemandMap, demandStringList, parseDemandDate, toDemandDouble, toDemandInt;
+import 'shipment_tracking.dart' show TrackingLeg;
+
+export 'shipment_tracking.dart';
 
 /// Жўнатма ҳолати — сервер `core/logistics.js` → `SHIPMENT_STATUS`.
 enum ShipmentStatus {
@@ -139,6 +142,13 @@ class LogisticsPoint {
 
   bool get isSet => regionId.isNotEmpty;
 
+  /// Туман танланган. Эга 2026-12-17: жўнатиш ва қабул тумани МАЖБУРИЙ — сервер туманни
+  /// «очиқ ҳудуд» бўйича текширади (туман бўш — `zone_not_found`, fail-closed).
+  bool get hasDistrict => districtId.isNotEmpty;
+
+  /// Вилоят ҳам, туман ҳам танланган.
+  bool get isComplete => isSet && hasDistrict;
+
   Map<String, dynamic> toInput() => <String, dynamic>{
         'regionId': regionId,
         if (districtId.isNotEmpty) 'districtId': districtId,
@@ -172,6 +182,15 @@ class LogisticsPoint {
         lng: lng ?? this.lng,
         addressText: addressText ?? this.addressText,
       );
+}
+
+/// Нуқтанинг маҳаллий текшируви (соф функция — форма ва тест бир хил қоида):
+/// вилоят йўқ — `logistics_err_point_region_required`; туман йўқ — `logistics_district_required`
+/// (сервер reason'и эмас — паритет қолипидан ташқарида); тўлиқ — `null`.
+String? logisticsPointErrorKey(LogisticsPoint p) {
+  if (!p.isSet) return 'logistics_err_point_region_required';
+  if (!p.hasDistrict) return 'logistics_district_required';
+  return null;
 }
 
 /// Посилка — ГРАММ ва СМ, бутун сон (сервер шундай талаб қилади, 12-банд).
@@ -906,8 +925,9 @@ class ShipmentPins {
 /// «Менга келаётган посилкалар» — бир посилка (сервер `listIncomingParcels`, эга 2026-11-29).
 ///
 /// Фақат ўқиш: ҳолат, жўнатувчи исми, вилоят/туман, етказиш манзили ва — охирги
-/// бўлак курьери посилкани олган бўлса — курьернинг жонли нуқтаси. Телефонлар,
-/// жўнатувчи нуқтаси, курьер кимлиги ЙЎҚ (40-банд).
+/// бўлак курьери посилкани олган бўлса — курьернинг жонли нуқтаси. Рўйхат режимида телефонлар,
+/// жўнатувчи нуқтаси, курьер кимлиги ЙЎҚ (40-банд); битта посилка сўровида — [legs] (курьер исми,
+/// машинаси ва телефони; эга 2026-12-17, рухсат серверда).
 class IncomingParcel {
   const IncomingParcel({
     required this.shipmentId,
@@ -924,7 +944,12 @@ class IncomingParcel {
     this.inDelivery = false,
     this.courier,
     this.courierUpdatedAt,
+    this.legs = const [],
   });
+
+  /// Курьерлар занжири (эга 2026-12-17) — фақат битта посилка сўровида (`shipmentId` билан)
+  /// келади; рўйхат режимида ва эски серверда бўш.
+  final List<TrackingLeg> legs;
 
   final String shipmentId;
   final String trackingNumber;
@@ -962,6 +987,7 @@ class IncomingParcel {
       inDelivery: m['inDelivery'] == true,
       courier: RecipientPin.fromLatLng(c),
       courierUpdatedAt: parseDemandDate(c?['updatedAt']),
+      legs: TrackingLeg.listFrom(m['legs']),
     );
   }
 

@@ -148,6 +148,11 @@ class LogisticsRepository {
         if (shipmentId != null && shipmentId.isNotEmpty) 'shipmentId': shipmentId,
       }));
 
+  /// Кузатув занжири (эга 2026-12-17): ҳар LEG — қадам, курьер исми/машина/рақам, телефон, вақтлар.
+  /// Рухсат (жўнатувчи / боғланган қабул қилувчи / админ) ва телефон — серверда.
+  Future<ShipmentTracking> shipmentTracking(String shipmentId) async =>
+      ShipmentTracking.fromMap(await _call(_demand, 'getShipmentTracking', {'shipmentId': shipmentId}));
+
   Future<Map<String, dynamic>> cancelOrder(String orderId) =>
       _call(_demand, 'cancelLogisticsOrder', {'orderId': orderId});
 
@@ -164,6 +169,12 @@ class LogisticsRepository {
   Future<void> giveBackLeg(String legId) async {
     await _call(_demand, 'cancelAssignment', {'demandId': legId});
   }
+
+  /// «Қайта топшираман» (эга 2026-12-17): олинган, лекин посилкаси ҲАЛИ ОЛИНМАГАН LEG'ни жазосиз
+  /// қайтариш (`releaseLogisticsLeg`). Сервер: фақат бириктирилган курьер, транзакция, идемпотент
+  /// (такрор чақирув — `idempotent: true`); посилка олингач — `leg_picked_up`.
+  Future<Map<String, dynamic>> releaseLeg(String legId) =>
+      _call(_demand, 'releaseLogisticsLeg', {'legId': legId});
 
   /// Посилкани ОЛДИМ — код ёки QR + расм (мажбурий) + ҳолат белгиси.
   ///

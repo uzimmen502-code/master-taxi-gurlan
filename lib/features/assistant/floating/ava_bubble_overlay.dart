@@ -59,12 +59,22 @@ const _margin = 12.0;
 const _hand = 18.0;
 
 /// Робот ТЕПА чети (дам олиш ҳолатида) учун рухсат этилган оралиқ: тепа — [kAvaBubbleTopBand] (ёки AppBar пасти,
-/// қайси катта бўлса) + сакраш баландлиги; паст — пастки [kAvaBubbleBottomBand] дан юқорида.
-@visibleForTesting
+/// қайси катта бўлса) + сакраш баландлиги; паст — пастки [kAvaBubbleBottomBand] дан юқорида. Тур (эга 2026-12-17) ҳам
+/// роботни шу оралиқда юритади.
 ({double top, double bottom}) avaBubbleBand(Size size, EdgeInsets pad) {
   final top = math.max(kAvaBubbleTopBand, pad.top + kToolbarHeight + 8) + kAvaHopHeight;
   final bottom = size.height - pad.bottom - kAvaBubbleBottomBand - kAvaBubbleSize;
   return (top: top, bottom: bottom < top ? top : bottom);
+}
+
+/// Роботнинг тинч ҳолатдаги жойи (экранда, [kAvaBubbleSize] квадрат): [right] — ўнг четда, [dy] — [avaBubbleBand]
+/// оралиғидаги ўрни (0 — тепа, 1 — паст). Пуфакча шу формулада чизилади; тур (эга 2026-12-17) ⑦ қадамда шу жойни
+/// ёритади.
+Rect avaBubbleRestRect(Size size, EdgeInsets pad, {required bool right, required double dy}) {
+  final band = avaBubbleBand(size, pad);
+  final left = right ? size.width - _margin - kAvaBubbleSize : _margin;
+  final top = band.top + dy.clamp(0.0, 1.0) * (band.bottom - band.top);
+  return Rect.fromLTWH(left, top, kAvaBubbleSize, kAvaBubbleSize);
 }
 
 /// Экранга мос салом (эга 2026-12-14, 5-банд): мўралаётган робот босилганда. Белгисиз экран — «Нима ёрдам керак?».
@@ -767,8 +777,9 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
     final size = mq.size;
     final band = avaBubbleBand(size, mq.padding);
     final right = _c.onRight;
-    final outLeft = right ? size.width - _margin - kAvaBubbleSize : _margin;
-    final outTop = band.top + _c.dy * (band.bottom - band.top);
+    final rest = avaBubbleRestRect(size, mq.padding, right: right, dy: _c.dy);
+    final outLeft = rest.left;
+    final outTop = rest.top;
     final peekLeft =
         right ? size.width - kAvaPeekVisible * kAvaBubbleSize : -(1 - kAvaPeekVisible) * kAvaBubbleSize;
     final b = _balloon;

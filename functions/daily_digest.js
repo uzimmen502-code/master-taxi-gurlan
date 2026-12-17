@@ -174,6 +174,50 @@ const SOURCES = Object.freeze([
     bump: (d, add) => { if (ACTIVE(d) && priceDropped(d)) add('news', 'priceDrops'); },
     probe: [{ status: 'active', priceTracked: 1, priceHistory: [{ price: 2 }] }],
   },
+  {
+    // businesses: upsertMyBusiness (business_directory.js:584) / админ (:820) — createdAt serverTimestamp, туман
+    // `districtId` (geo_districts текширилади, :153–155), status active|blocked. Завод — category 'manufacturing'
+    // (factories.js:89, 101) → 5-бўлим, бутун мамлакат (B2B). producerVerification ҳисобга олинмайди — INFERRED.
+    key: 'businesses', collection: 'businesses', created: { field: 'createdAt', kind: 'ts' },
+    fields: ['createdAt', 'status', 'category', 'districtId'],
+    districtOf: districtIdOf,
+    bump: (d, add) => {
+      if (!ACTIVE(d)) return;
+      add('news', 'businesses');
+      if (d.category === 'manufacturing') add('opportunities', 'factories', 'national');
+    },
+    probe: [{ status: 'active', category: 'manufacturing' }, { status: 'active', category: 'retail' }],
+  },
+  {
+    // wholesale_products (Улгуржи): илова ёзади, `publishedAt` — тасдиқланган пайт (авто: wholesale_product.dart:378;
+    // админ: wholesale_products_repository.dart), илова рўйхати `status == active` + `publishedAt` бўйича (:168–185).
+    // Хитой бозори (`market == 'china'`) — алоҳида модуль, саналмайди. Бутун мамлакат (Улгуржи — вилоят танлови).
+    key: 'wholesaleProducts', collection: 'wholesale_products', national: true, created: { field: 'publishedAt', kind: 'ts' },
+    fields: ['publishedAt', 'status', 'market'],
+    districtOf: () => null,
+    bump: (d, add) => { if (ACTIVE(d) && d.market !== 'china') add('opportunities', 'wholesale'); },
+    probe: [{ status: 'active', market: 'wholesale' }],
+  },
+  {
+    // wholesale_sellers (таъминотчилар): илова ёзади createdAt serverTimestamp (wholesale_seller.dart:242),
+    // `approvalStatus` pending|approved|rejected, `sellingPaused`. Кейин тасдиқланган сотувчи — курсордан кейин
+    // тасдиқланса саналмайди (чекланиш, docs).
+    key: 'wholesaleSellers', collection: 'wholesale_sellers', national: true, created: { field: 'createdAt', kind: 'ts' },
+    fields: ['createdAt', 'approvalStatus', 'sellingPaused'],
+    districtOf: () => null,
+    bump: (d, add) => { if (d.approvalStatus === 'approved' && d.sellingPaused !== true) add('opportunities', 'suppliers'); },
+    probe: [{ approvalStatus: 'approved' }],
+  },
+  {
+    // yuk_listings (шаҳарлараро юк биржаси): createdAt — мижоз Timestamp (yuk_listings_repository.dart:61), status
+    // active (rules yukListingCreateOk), `from`/`to` — матн (туман id йўқ) → бутун мамлакат; илова ҳам рўйхатни
+    // туман фильтрисиз кўрсатади (:26–27).
+    key: 'yukListings', collection: 'yuk_listings', national: true, created: { field: 'createdAt', kind: 'ts' },
+    fields: ['createdAt', 'status'],
+    districtOf: () => null,
+    bump: (d, add) => { if (ACTIVE(d)) add('opportunities', 'transport'); },
+    probe: [{ status: 'active' }],
+  },
 ]);
 
 /** Манба сўрови учун «ойна боши» қиймати (тур бўйича). */
@@ -201,21 +245,28 @@ function groupByHour(docsBySource, sources = SOURCES) {
       if (!isObj(d)) continue;
       const created = msOf(d[src.created.field]);
       if (created == null) continue;
-      const adds = [];
-      src.bump(d, (section, key) => adds.push([section, key]));
-      if (!adds.length) continue;
+      const local = [];
+      const nat = [];
+      // add(section, key, 'national') — шу калит туманга эмас, мамлакат ҳужжатига (масалан, завод — бутун мамлакат учун).
+      src.bump(d, (section, key, scope) => (src.national || scope === 'national' ? nat : local).push([section, key]));
+      if (!local.length && !nat.length) continue;
       const h = hourOf(created);
-      if (src.national) {
-        const g = hours[h] || (hours[h] = emptyGroup());
-        bumpInto(g.national, adds);
-        counted += 1;
-        continue;
+      let used = false;
+      if (nat.length) {
+        bumpInto((hours[h] || (hours[h] = emptyGroup())).national, nat);
+        used = true;
       }
-      const dist = src.districtOf(d);
-      if (typeof dist !== 'string' || !DISTRICT_RE.test(dist)) { noDistrict += 1; continue; }
-      const g = hours[h] || (hours[h] = emptyGroup());
-      bumpInto(g.districts[dist] || (g.districts[dist] = { news: {}, opportunities: {} }), adds);
-      counted += 1;
+      if (local.length) {
+        const dist = src.districtOf(d);
+        if (typeof dist !== 'string' || !DISTRICT_RE.test(dist)) {
+          noDistrict += 1;
+        } else {
+          const g = hours[h] || (hours[h] = emptyGroup());
+          bumpInto(g.districts[dist] || (g.districts[dist] = { news: {}, opportunities: {} }), local);
+          used = true;
+        }
+      }
+      if (used) counted += 1;
     }
     stats[src.key] = { docs: docs.length, counted, noDistrict };
   }

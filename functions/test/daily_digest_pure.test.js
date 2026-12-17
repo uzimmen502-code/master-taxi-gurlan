@@ -190,6 +190,27 @@ check('DP11 ҳақиқий манбалар: ads турлари, дўкон ма
   assert.strictEqual(dd.priceDropped({ priceTracked: 0, priceHistory: [{ price: 5 }] }), false);
   assert.deepStrictEqual(keysOf(src.shopPriceDrops, { status: 'active', priceTracked: 1, priceHistory: [{ price: 2 }] }), ['news.priceDrops']);
   assert.deepStrictEqual(keysOf(src.shopPriceDrops, { status: 'pending', priceTracked: 1, priceHistory: [{ price: 2 }] }), []);
+  assert.deepStrictEqual(keysOf(src.businesses, { status: 'active', category: 'manufacturing' }), ['news.businesses', 'opportunities.factories']);
+  assert.deepStrictEqual(keysOf(src.businesses, { status: 'blocked', category: 'manufacturing' }), []);
+  assert.deepStrictEqual(keysOf(src.wholesaleProducts, { status: 'active', market: 'china' }), []);
+  assert.deepStrictEqual(keysOf(src.wholesaleProducts, { status: 'active' }), ['opportunities.wholesale']);
+  assert.deepStrictEqual(keysOf(src.wholesaleSellers, { approvalStatus: 'approved', sellingPaused: true }), []);
+  assert.deepStrictEqual(keysOf(src.wholesaleSellers, { approvalStatus: 'pending' }), []);
+  assert.deepStrictEqual(keysOf(src.yukListings, { status: 'closed' }), []);
+  assert.deepStrictEqual(Object.keys(src).sort(), ['ads', 'businesses', 'shopItems', 'shopPriceDrops', 'wholesaleProducts', 'wholesaleSellers', 'yukListings']);
+});
+
+check('DP12 аралаш доира: завод — мамлакатга (тумансиз ҳам), бизнес — туманга; тумансиз туман калити ташланади', () => {
+  const src = dd.SOURCES.find((s) => s.key === 'businesses');
+  const t = 2000 * H;
+  const g = dd.groupByHour({ businesses: [
+    { createdAt: ts(t), status: 'active', category: 'manufacturing', districtId: 'gurlan' },
+    { createdAt: ts(t), status: 'active', category: 'manufacturing' },
+    { createdAt: ts(t), status: 'active', category: 'retail' },
+  ] }, [src]);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(g.hours[2000].districts)), { gurlan: { news: { businesses: 1 }, opportunities: {} } });
+  assert.deepStrictEqual(g.hours[2000].national, { news: {}, opportunities: { factories: 2 } });
+  assert.deepStrictEqual(g.stats.businesses, { docs: 3, counted: 2, noDistrict: 2 });
 });
 
 const ok = results.filter(Boolean).length;

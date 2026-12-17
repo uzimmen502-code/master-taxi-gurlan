@@ -16,7 +16,12 @@
         android:name="android.permission.USE_FULL_SCREEN_INTENT"
         tools:node="remove"/>
     <uses-permission android:name="android.permission.VIBRATE"/>
-    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <!-- Микрофон керак эмас (эга 2026-12-18): видео тизим камера иловаси орқали олинади (image_picker
+         MediaStore.ACTION_VIDEO_CAPTURE — овозни камера иловаси ўзи ёзади); иловада овоз ёзиш коди йўқ.
+         tools:node="remove" — бирор кутубхона кейин қўшса ҳам бирлашган манифестга тушмайди. -->
+    <uses-permission
+        android:name="android.permission.RECORD_AUDIO"
+        tools:node="remove"/>
 
     <application
         android:label="AVA"

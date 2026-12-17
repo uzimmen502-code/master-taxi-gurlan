@@ -256,6 +256,69 @@ async function main() {
     assert.deepStrictEqual(left, [Math.floor(tash(17, 4, 12) / H), Math.floor(tash(17, 15, 0) / H)], 'D1 пақирлари ўчди');
   });
 
+  // ── Кўришлар «жами» (эга 2026-12-17) ──
+  const VA = '998901000011';
+  const VB = '998902000022';
+  const sst = (owner, day, d) => db.doc(`shop_stats/${owner}_${day}`).set({ ownerPhone: owner, day, ...d });
+  const tot = async (owner) => { const x = await get(`shop_stats_total/${owner}`); return x && { s: x.shopViews, p: x.productViews, t: x.throughDay }; };
+
+  await check('C11 «жами» кунлик ишда: биринчи иш тарихни йиғади (бугун — йўқ), қайта/узилган иш икки марта қўшмайди, эртаси — фақат кеча', async () => {
+    await clearEmulator();
+    await db.doc('settings/daily_digest').set({ stage: 'public' });
+    const tash = (d, hh, mm) => Date.UTC(2026, 11, d, hh - 5, mm);
+    await sst(VA, '20261214', { shopViews: 3, productViews: 1 });
+    await sst(VA, '20261215', { shopViews: 2 });
+    await sst(VA, '20261216', { productViews: 4 });
+    await sst(VA, '20261217', { shopViews: 9 }); // D1 пайтида «бугун» — йиғилмайди
+    await sst(VB, '20261216', { shopViews: 1 });
+    await db.doc('shop_stats/x_20261216').set({ ownerPhone: '901', day: '20261216', shopViews: 50 }); // бузуқ эга — ташланади
+    const D1 = tash(17, 4, 17);
+    const r1 = await run(D1);
+    assert.strictEqual(r1.result, 'ok', JSON.stringify(r1));
+    assert.deepStrictEqual(r1.views, { through: '20261216', rows: 5, owners: 2, written: 2, capped: false });
+    assert.deepStrictEqual(await tot(VA), { s: 5, p: 5, t: '20261216' });
+    assert.deepStrictEqual(await tot(VB), { s: 1, p: 0, t: '20261216' });
+    assert.strictEqual((await get('daily_digest_state/main')).viewsThroughDay, '20261216');
+    assert.deepStrictEqual(await ids('shop_stats_total'), [VA, VB]);
+    // Мажбурий қайта иш шу куни — курсор кеча: ўқиш ҳам, ёзиш ҳам йўқ.
+    const r2 = await run(D1 + 60000, { force: true });
+    assert.deepStrictEqual(r2.views, { through: '20261216', rows: 0, owners: 0, written: 0, capped: false });
+    // Узилиш: эга ҳужжатлари ёзилган, умумий курсор сақланмаган (эски) — қайта иш ҳеч кимга икки марта қўшмайди.
+    await db.doc('daily_digest_state/main').update({ viewsThroughDay: '20261213' });
+    const r3 = await run(D1 + 120000, { force: true });
+    assert.strictEqual(r3.views.written, 0, JSON.stringify(r3.views));
+    assert.strictEqual(r3.views.rows, 5);
+    assert.deepStrictEqual(await tot(VA), { s: 5, p: 5, t: '20261216' });
+    assert.deepStrictEqual(await tot(VB), { s: 1, p: 0, t: '20261216' });
+    assert.strictEqual((await get('daily_digest_state/main')).viewsThroughDay, '20261216');
+    // Эртаси 04:17: фақат 17-кун қўшилади; кўриши бўлмаган эга ҳужжати тегилмайди.
+    await sst(VA, '20261218', { shopViews: 70 }); // D2 пайтида «бугун»
+    const r4 = await run(tash(18, 4, 17));
+    assert.deepStrictEqual(r4.views, { through: '20261217', rows: 1, owners: 1, written: 1, capped: false });
+    assert.deepStrictEqual(await tot(VA), { s: 14, p: 5, t: '20261217' });
+    assert.deepStrictEqual(await tot(VB), { s: 1, p: 0, t: '20261216' });
+    assert.strictEqual((await get('daily_digest_state/main')).viewsThroughDay, '20261217');
+  });
+
+  await check('C12 «жами» ҳажм чегараси: саҳифалаб ўқийди, чегара ошса кун чегарасида тўхтайди, кейинги ишлар давом этади; тарих бўш — кечагача', async () => {
+    await clearEmulator();
+    const N = Date.UTC(2026, 11, 20, 4 - 5, 17); // 20-кун 04:17 Тошкент → кеча = 19-кун
+    const days = ['20261216', '20261217', '20261218'];
+    for (const d of days) { await sst(VA, d, { shopViews: 1 }); await sst(VB, d, { productViews: 2 }); }
+    const acc = (throughDay) => dd.accumulateViewTotals(db, admin, { nowMs: N, throughDay, page: 2, maxRows: 3 });
+    const a1 = await acc(null);
+    assert.deepStrictEqual(a1, { through: '20261216', from: '20261216', rows: 4, owners: 2, written: 2, capped: true });
+    const a2 = await acc(a1.through);
+    assert.deepStrictEqual(a2, { through: '20261217', from: '20261217', rows: 4, owners: 2, written: 2, capped: true });
+    const a3 = await acc(a2.through);
+    assert.deepStrictEqual(a3, { through: '20261219', from: '20261218', rows: 2, owners: 2, written: 2, capped: false });
+    assert.deepStrictEqual(await tot(VA), { s: 3, p: 0, t: '20261219' });
+    assert.deepStrictEqual(await tot(VB), { s: 0, p: 6, t: '20261219' });
+    assert.deepStrictEqual(await acc(a3.through), { through: '20261219', from: null, rows: 0, owners: 0, written: 0, capped: false });
+    await clearEmulator();
+    assert.deepStrictEqual(await acc(null), { through: '20261219', from: null, rows: 0, owners: 0, written: 0, capped: false });
+  });
+
   // ── getMyDigest ──
   const ME = '998901000001';
   const OTHER = '998902000002';
@@ -278,6 +341,34 @@ async function main() {
     assert.deepStrictEqual(await call({}, ctxOf('998904000004')), { ok: true, enabled: false });
   });
 
+  // Кўришлар кун калитлари (shop_stats.dayKey шакли — yyyymmdd).
+  const tKey = today.replace(/-/g, '');
+  const yKey = dd.shiftDayKey(tKey, -1);
+  const dbyKey = dd.shiftDayKey(tKey, -2);
+
+  await check('G2b кўришлар «жами» (эга 2026-12-17): бугун 0 — қатор йўқ; курсор йўқ ёки эскирган — фақат «бугун»; 00:00–04:17 (курсор — кечадан олдин) — кеча ҳужжати қўшилади', async () => {
+    await db.doc(`users/${ME}`).set({ districtId: 'gurlan', regionId: 'xorazm' });
+    // Бугун кўриш йўқ — «жами» бўлса ҳам қатор йўқ (жами ўқилмайди).
+    await db.doc(`shop_stats_total/${ME}`).set({ ownerPhone: ME, shopViews: 100, productViews: 20, throughDay: dbyKey });
+    assert.strictEqual((await call({}, ctxOf(ME))).waiting.views, null);
+    await db.doc(`shop_stats/${ME}_${tKey}`).set({ ownerPhone: ME, day: tKey, shopViews: 24, productViews: 7 });
+    await db.doc(`shop_stats/${ME}_${yKey}`).set({ ownerPhone: ME, day: yKey, shopViews: 5, productViews: 1 });
+    // Курсор йўқ (кунлик иш ҳали ишламаган) — фақат «бугун».
+    await db.doc('daily_digest_state/main').set({ hashes: {} });
+    assert.deepStrictEqual((await call({}, ctxOf(ME))).waiting.views, { today: { shop: 24, product: 7 } });
+    // Курсор — кечадан олдинги кун (бугунги иш ҳали ишламаган): жами = 100 + кеча 5 + бугун 24; 20 + 1 + 7.
+    await db.doc('daily_digest_state/main').set({ viewsThroughDay: dbyKey }, { merge: true });
+    assert.deepStrictEqual((await call({}, ctxOf(ME))).waiting.views, { today: { shop: 24, product: 7 }, total: { shop: 129, product: 28 } });
+    // Узилган иш: эга ҳужжати курсордан олдинда (throughDay = кечадан олдинги кун) — оралиқ эга ҳужжатидан ҳисобланади.
+    await db.doc('daily_digest_state/main').set({ viewsThroughDay: dd.shiftDayKey(tKey, -3) }, { merge: true });
+    assert.deepStrictEqual((await call({}, ctxOf(ME))).waiting.views, { today: { shop: 24, product: 7 }, total: { shop: 129, product: 28 } });
+    // Иш 2 кун ишламаган (курсор ва эга ҳужжати — 3 кун олдин) — жами берилмайди (нотўғри сон йўқ), «бугун» — ўзгаришсиз.
+    await db.doc(`shop_stats_total/${ME}`).update({ throughDay: dd.shiftDayKey(tKey, -3) });
+    assert.deepStrictEqual((await call({}, ctxOf(ME))).waiting.views, { today: { shop: 24, product: 7 } });
+    // Бошқанинг жами — ҳеч қачон аралашмайди.
+    await db.doc(`shop_stats_total/${OTHER}`).set({ ownerPhone: OTHER, shopViews: 9999, productViews: 9999, throughDay: yKey });
+  });
+
   await check('G3 фақат ўз маълумоти: ♥ арзонлашган, қидирув сони, жўнатмалар, туғилган кун — бошқа одам телефони/исми йўқ', async () => {
     await db.doc(`users/${ME}`).set({ districtId: 'gurlan', regionId: 'xorazm' });
     await db.doc(`users/${OTHER}`).set({ districtId: 'gurlan' });
@@ -294,7 +385,10 @@ async function main() {
       await db.doc(`tv_shop_items/${id}`).set({ status: 'active', price: 1, ownerPhone: OTHER, searchTokens: [tok, 'chevrolet'],
         createdAt: TS.fromMillis(now - ago * H) });
     }
-    await db.doc(`shop_stats/${ME}_${today.replace(/-/g, '')}`).set({ shopViews: 24, productViews: 7 });
+    await db.doc(`shop_stats/${ME}_${tKey}`).set({ ownerPhone: ME, day: tKey, shopViews: 24, productViews: 7 });
+    // Курсор = кеча (бугунги 04:17 иши ўтган): жами = эга ҳужжати (кечагача) + бугун; кеча ҳужжати қайта ўқилмайди.
+    await db.doc('daily_digest_state/main').set({ viewsThroughDay: yKey }, { merge: true });
+    await db.doc(`shop_stats_total/${ME}`).set({ ownerPhone: ME, shopViews: 105, productViews: 21, throughDay: yKey });
     await db.doc('logistics_orders/o1').set({ ownerId: ME, status: 'in_transit', createdAt: TS.fromMillis(now - H),
       recipient: { phone: OTHER, name: 'Vali' }, origin: { regionId: 'xorazm', districtId: 'gurlan', address: 'кўча 1' },
       destination: { regionId: 'toshkent_sh', districtId: 'chilonzor', address: 'уй 2' } });
@@ -313,7 +407,7 @@ async function main() {
     // «chevrolet» токени: c1, c2, c4 (24 соатда), c3 — 30 соат олдин (саналмайди). «Nexia 3» → «nexia»: c4.
     const byTerm = Object.fromEntries(r.waiting.searches.map((x) => [x.term, x.count]));
     assert.deepStrictEqual(byTerm, { 'Chevrolet Cobalt': 3, 'Nexia 3': 1 });
-    assert.deepStrictEqual(r.waiting.views, { today: { shop: 24, product: 7 } });
+    assert.deepStrictEqual(r.waiting.views, { today: { shop: 24, product: 7 }, total: { shop: 129, product: 28 } });
     assert.deepStrictEqual(plain(r.waiting.parcels).map((p) => [p.orderId, p.role, p.status]), [['o1', 'sent', 'in_transit'], ['o2', 'incoming', 'ready']]);
     assert.deepStrictEqual(r.waiting.birthdays, [{ personId: 'rel1', daysLeft: 3 }]);
     const json = JSON.stringify(r);

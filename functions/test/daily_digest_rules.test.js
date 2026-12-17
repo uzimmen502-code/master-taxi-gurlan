@@ -108,6 +108,22 @@ async function main() {
     await assertSucceeds(ctx(ADMIN).doc('settings/app').update({ someAdminFlag: true }));
   });
 
+  await check('DR7 shop_stats_total (кўришлар «жами», эга 2026-12-17): ҳеч ким ўқимайди/ёзмайди (эга ҳам — getMyDigest орқали); кунлик shop_stats — аввалгидек', async () => {
+    await testEnv.withSecurityRulesDisabled(async (c) => {
+      await c.firestore().doc(`shop_stats_total/${USER}`).set({ ownerPhone: USER, shopViews: 5, productViews: 1, throughDay: '20261216' });
+      await c.firestore().doc(`shop_stats/${USER}_20261217`).set({ ownerPhone: USER, day: '20261217', shopViews: 2 });
+    });
+    for (const db of [ctx(USER), ctx(ADMIN), ctx(SUPER), anonSession(), noAuth()]) {
+      await assertFails(db.doc(`shop_stats_total/${USER}`).get());
+      await assertFails(db.collection('shop_stats_total').get());
+      await assertFails(db.doc(`shop_stats_total/${USER}`).set({ shopViews: 999999 }));
+      await assertFails(db.doc(`shop_stats_total/${USER}`).update({ shopViews: 999999 }));
+      await assertFails(db.doc(`shop_stats_total/${USER}`).delete());
+    }
+    await assertSucceeds(ctx(USER).doc(`shop_stats/${USER}_20261217`).get());
+    await assertFails(ctx(ADMIN).doc(`shop_stats/${USER}_20261217`).get());
+  });
+
   await testEnv.cleanup();
   const ok = results.filter(Boolean).length;
   console.log(`\n${ok} passed, ${results.length - ok} failed`);

@@ -493,11 +493,14 @@ function viewGapDays(cursor, ownerThrough, todayKey) {
  * бир вақтда битта иш). throughDay — умумий курсор (олдинги иш санаган охирги кун; йўқ — тарих боши).
  * Сўров: `day` бўйича битта оралиқ (бир майдонли авто индекс), `select` — 4 майдон, саҳифа `viewPage`; бир иш
  * ≤ `viewRows` қатор — ошса кун чегарасида тўхтайди (`capped`), қолгани кейинги ишда.
+ * opts.page / opts.maxRows — фақат тест (сукут LIMITS.viewPage / viewRows).
  * Қайтаради {through, from, rows, owners, written, capped} — through ҳолатга `viewsThroughDay` бўлиб ёзилади.
  */
 async function accumulateViewTotals(db, admin, opts = {}) {
   const FV = admin.firestore.FieldValue;
   const nowMs = Number.isFinite(opts.nowMs) ? opts.nowMs : Date.now();
+  const page = Number.isInteger(opts.page) && opts.page > 0 ? opts.page : LIMITS.viewPage;
+  const maxRows = Number.isInteger(opts.maxRows) && opts.maxRows > 0 ? opts.maxRows : LIMITS.viewRows;
   const yesterday = shiftDayKey(shopStats.dayKey(nowMs), -1);
   const prev = typeof opts.throughDay === 'string' && DAY_KEY_RE.test(opts.throughDay) ? opts.throughDay : null;
   const none = (through, from = null) => ({ through, from, rows: 0, owners: 0, written: 0, capped: false });
@@ -517,15 +520,15 @@ async function accumulateViewTotals(db, admin, opts = {}) {
   let last = null;
   for (;;) {
     let q = col.where('day', '>=', from).where('day', '<=', yesterday).orderBy('day')
-      .select('ownerPhone', 'day', 'shopViews', 'productViews').limit(LIMITS.viewPage);
+      .select('ownerPhone', 'day', 'shopViews', 'productViews').limit(page);
     if (last) q = q.startAfter(last);
     const snap = await q.get();
     for (const s of snap.docs) rows.push(s.data());
-    if (snap.size < LIMITS.viewPage) break;
+    if (snap.size < page) break;
     last = snap.docs[snap.size - 1];
     const lastDay = String(last.get('day'));
     // Ҳажм ошди — охирги (тўлиқ ўқилмаган бўлиши мумкин) кундан олдин тўхтаймиз; битта кун ўзи катта бўлса — тугатамиз.
-    if (rows.length >= LIMITS.viewRows && lastDay > from) { to = shiftDayKey(lastDay, -1); capped = true; break; }
+    if (rows.length >= maxRows && lastDay > from) { to = shiftDayKey(lastDay, -1); capped = true; break; }
   }
   const byOwner = groupViewRows(rows, to);
   const owners = [...byOwner.keys()].sort(cmpStr);

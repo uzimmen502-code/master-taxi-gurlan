@@ -10,6 +10,7 @@ const fs = require('fs');
 const { FakeFirestore } = require('../fake_firestore');
 const api = require('../../api/logistics');
 const kw = require('../../core/keywords');
+const moduleGate = require('../../core/module_gate');
 const taxonomy = require('../../core/seed/taxonomy_services.json');
 
 const fixture = JSON.parse(fs.readFileSync(
@@ -26,6 +27,8 @@ const NOW = new Date('2026-10-06T21:30:00Z'); // Toshkent: 07.10 02:30
 const ctx = (phone) => ({ auth: { token: { phone_number: `+${phone}` } } });
 
 function makeDb(seedDocs) {
+  // Modul darvozasi kesh'i (60 s, jarayon xotirasida) — har yangi baza o'z `config/module_defaults`ini o'qisin.
+  moduleGate.resetCache();
   const db = new FakeFirestore(seedDocs);
   db.runTransaction = async (fn) => {
     const tx = {
@@ -71,6 +74,9 @@ function seed(extra = {}) {
     'module_config/logistics_all': {
       enabled: true, matchingEnabled: true, pushEnabled: false, logistics: { stage: 'public' },
     },
+    // «Ochiq hudud» (ega 2026-12-17): jo'natish VA qabul tumanida `logistics` moduli `enabled` bo'lishi shart.
+    // Oqim testlari uchun global ochiq; yopiq tuman holatlari — `logistics_region_gate.test.js`.
+    'config/module_defaults': { enforce: true, modules: { logistics: { status: 'enabled' } } },
     'geo_regions/xorazm': { name: 'Xorazm' },
     'geo_regions/toshkent_shahri': { name: 'Toshkent' },
     'geo_districts/gurlan': { regionId: 'xorazm' },

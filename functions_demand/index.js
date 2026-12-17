@@ -275,6 +275,13 @@ exports.setRecipientLocation = fn.https.onCall(wrapCallable(logisticsApi.makeSet
 exports.getShipmentPins = fn.https.onCall(wrapCallable(logisticsApi.makeGetShipmentPins({ db })));
 exports.listIncomingParcels = fn.https.onCall(wrapCallable(logisticsApi.makeListIncomingParcels({ db })));
 
+/**
+ * Эга 2026-12-17: кузатув занжири (ҳар LEG — ҳолат, курьер исми/машина/рақам/ТЕЛЕФОНИ, вақтлар) —
+ * фақат жўнатувчи / боғланган қабул қилувчи / админ. Қабул қилувчи худди шуни `listIncomingParcels({shipmentId})`
+ * дан ҳам олади. Алоҳида «Қўнғироқ» callable'и йўқ — телефон шу ердан (7-банд).
+ */
+exports.getShipmentTracking = fn.https.onCall(wrapCallable(logisticsApi.makeGetShipmentTracking({ db })));
+
 /** ADMIN — tarif qoralamasi; faol/eski versiya o'zgarmas (9-band). */
 exports.adminUpsertLogisticsTariff = fn.https.onCall(wrapCallable(
   logisticsApi.makeAdminUpsertLogisticsTariff({ db }),
@@ -299,9 +306,19 @@ exports.adminReactivateLeg = fn.https.onCall(wrapCallable(
  * ADMIN — qulflangan zanjirda (assemble_all) kuryer tushib qoldi (2026-11-07):
  * shu LEG qayta ochiladi (matching + push), qolgan LEG'lar kuryerini saqlaydi,
  * zanjir `locked`da qoladi. Idempotent, `logistics_audit`.
+ * Эга 2026-12-17: жўнатувчи ва қабул қилувчига «курьер алмашмоқда» (ҳодиса учун бир марта).
  */
 exports.adminReopenChainLeg = fn.https.onCall(wrapCallable(
   logisticsApi.makeAdminReopenChainLeg(logisticsDeps),
+));
+
+/**
+ * Курьер «Қайта топшираман» (эга 2026-12-17): LEG'ни олган, лекин посилкани ҲАЛИ ОЛМАГАН курьер уни
+ * жазосиз қайтаради (қулфланган занжирда ҳам — админ билан АЙНИ мантиқ). LEG бошқаларга қайта очилади
+ * (мавжуд matcher + push), жўнатувчи ва қабул қилувчига «курьер алмашмоқда». Идемпотент, транзакцияда.
+ */
+exports.releaseLogisticsLeg = fn.https.onCall(wrapCallable(
+  logisticsApi.makeReleaseLogisticsLeg(logisticsDeps),
 ));
 
 /**

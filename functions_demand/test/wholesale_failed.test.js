@@ -38,7 +38,9 @@ const respond = (db, decision, who = BUYER, now = at(0)) => q(() => F.makeRespon
 const resolve = (db, decision, who, now) => q(() => F.makeResolveWholesaleDeliveryFailed({ db, now })({ orderId: ORDER_ID, decision }, ctx(who)));
 const sweep = (db, now) => q(() => F.runWholesaleDeliveryFailedSweep({ db, now }));
 const orderOf = (db) => db.docs.get(`wholesale_orders/${ORDER_ID}`);
-const news = (db) => Object.keys(db.dump('admin_news')).sort();
+// Посилка қадами хабарлари (`parcelStep_*`, эга 2026-12-17) — алоҳида тест (`logistics_parcel_steps.test.js`);
+// бу ерда фақат «Етказилмади» оқимининг Улгуржи хабарлари қулфланади.
+const news = (db) => Object.keys(db.dump('admin_news')).filter((k) => !k.startsWith('parcelStep_')).sort();
 const audits = (db) => Object.values(db.dump('admin_audit')).filter((a) => a.kind === 'wholesale_delivery_failed_decision');
 
 async function rejects(promise, code, reason) {

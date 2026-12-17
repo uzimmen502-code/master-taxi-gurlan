@@ -63,6 +63,7 @@
 
 const i18n = require('./notif_i18n');
 const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
+const moduleGate = require('./module_gate');
 
 const SHIPMENTS = 'shipments';
 const CUSTODY = 'custody_events';
@@ -73,6 +74,10 @@ const PLATFORM_FEE_ACCOUNT = 'earnings:ava_logistics_fee';
 const ACCRUAL_ACCOUNT = 'platform_accrual';
 const LOSS_PENDING = 'loss_pending';
 const LOSS_SETTLED = 'loss_settled';
+/** Ilova moduli ID'si (`kKnownModuleIds` 'logistics' = demand `core/logistics.js` MODULE). */
+const LOGISTICS_MODULE = 'logistics';
+/** Diagnostika kodi — demand `api/logistics.js` REGION_CLOSED bilan AYNAN bir xil. */
+const REGION_CLOSED = 'LOGISTICS_REGION_CLOSED';
 
 const escrowAccount = (shipmentId) => `escrow:${shipmentId}`;
 /** Ulgurji buyurtmasi jo'natmasi (`source` 'wholesale…' yoki `wholesaleOrderId`). */
@@ -145,6 +150,29 @@ function attachRelayEscrow(exports, deps) {
     throw err('failed-precondition', 'users hujjati yo\'q', { reason: 'no_user' });
   }
 
+  /**
+   * «OCHIQ HUDUD» (ega 2026-12-17, CONFIRMED) — demand `createLogisticsOrder` bilan AYNI qoida
+   * (`module_gate.moduleOpenInDistricts`, FAIL-CLOSED): jo'natma tuzilgandan keyin jo'natish yoki qabul tumani
+   * yopilgan bo'lsa ham to'lov QABUL QILINMAYDI (PROPOSED: ega tasdiqlashi kerak — xavfsiz tomon; pul
+   * olinmaydi, jo'natma `awaiting_payment`da qoladi, egasi bekor qila oladi). Sabab — mavjud `zone_not_found`
+   * (APK 148: «Бу йўналишга ҳали етказиб бермаймиз»), aniq kod — `code`/`side`. Log: telefon YO'Q (24-band).
+   */
+  async function requireOpenRegions(ship, shipmentId) {
+    const gate = await moduleGate.moduleOpenInDistricts(db, LOGISTICS_MODULE, [
+      ((ship.origin || {}).districtId), ((ship.destination || {}).districtId),
+    ]);
+    if (gate.open) return;
+    const [o, d] = gate.results;
+    let side = 'destination';
+    if (!o.open) side = d.open ? 'origin' : 'both';
+    console.warn(JSON.stringify({
+      action: 'fundShipmentEscrow', shipmentId, result: 'denied', errorCode: REGION_CLOSED, side,
+      cause: (o.open ? d : o).reason, originDistrictId: o.districtId, originStatus: o.status,
+      destinationDistrictId: d.districtId, destinationStatus: d.status,
+    }));
+    throw err('failed-precondition', 'Bu yo\'nalishga hali yetkazib bermaymiz', { reason: 'zone_not_found', code: REGION_CLOSED, side });
+  }
+
   // ── 1. FUND — mijoz hamyoni → eskrou ─────────────────────────────────
   async function fund(data, context) {
     // Egalik — `users` hujjatidan OLDIN (19-band: kim? → ruxsat bormi?):
@@ -170,6 +198,7 @@ function attachRelayEscrow(exports, deps) {
     if (ship0.paymentStatus === 'escrow_funded') {
       return { shipmentId, paymentStatus: 'escrow_funded', amount, idempotent: true };
     }
+    await requireOpenRegions(ship0, shipmentId);
 
     const key = `relayEscrow:${shipmentId}:v1`;
     const when = now();
@@ -1026,18 +1055,9 @@ function attachRelayEscrow(exports, deps) {
       } catch (e) {
         if (!(e && e.reason === 'not_funded')) console.error(`relay RELEASE xato (${event.shipmentId}): ${e.message}`);
       }
-      if (notifyUserInApp && out.release && out.release.released) {
-        const s = await db.collection(SHIPMENTS).doc(String(event.shipmentId)).get();
-        const owner = s.exists ? (s.data() || {}).ownerId : '';
-        if (owner) {
-          await notifyUserInApp({
-            userId: owner,
-            title: 'Jo\'natma yetkazildi',
-            body: `${event.trackingNumber || ''} jo'natmangiz qabul qiluvchiga topshirildi.`,
-            category: 'info', source: 'logistics', dataType: 'logistics_delivered',
-          });
-        }
-      }
+      // «Етказилди» хабари бу ерда ЁЗИЛМАЙДИ (эга 2026-12-17): уни demand codebase `confirmDelivery`
+      // ёзади — жўнатувчи + қабул қилувчи, 3 тил, курьер исми/машинаси/рақами, НАҚД жўнатмада ҳам
+      // (аввал фақат шу ерда, фақат эскроу, фақат жўнатувчига, фақат uz_Latn эди). Иккинчиси бўлмасин.
     }
     return out;
   }

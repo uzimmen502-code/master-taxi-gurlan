@@ -10,7 +10,10 @@
  *   confirmDelivery          oxirgi LEG → qabul qiluvchi (yetkazish kodi)
  *   cancelLogisticsOrder     custody boshlanmagan bo'lsa — bekor (+ refund_pending)
  *   getShipmentSecrets       QR payload / kodlar (faqat egasi va joriy custodian)
- *   admin*                   tarif qoralamasi/faol qilish, marshrutni qayta rejalash
+ *   releaseLogisticsLeg      курьер «Қайта топшираман» (посилкани олмагунча, жазосиз; 2026-12-17)
+ *   getShipmentTracking      кузатув занжири: ҳар LEG ҳолати, курьер исми/машина/рақам/телефони
+ *                            (фақат жўнатувчи, боғланган қабул қилувчи, админ; эга 2026-12-17)
+ *   admin*                 tarif qoralamasi/faol qilish, marshrutni qayta rejalash
  *   onShipmentFunded         (trigger) eskrou tushdi → LEG-1 ochiladi
  *
  * ── CHEGARALAR ─────────────────────────────────────────────────────────
@@ -37,6 +40,8 @@ const { SERVICES_BY_LEG_KIND } = require('../sources/logistics_candidates');
 const caps = require('../core/capabilities');
 const geoHash = require('../geo/geo_hash');
 const { assertAnalyticsAdmin, assertStrictAdmin } = require('../analytics/access');
+const moduleGate = require('../core/module_gate');
+const parcelNotify = require('../notify/parcel_notify');
 
 const DEMANDS = 'demands';
 const MATCHES = 'demand_matches';
@@ -325,14 +330,43 @@ async function requireEnabled(db, callerId) {
   return flags;
 }
 
+/**
+ * «OCHIQ HUDUD» (ega 2026-12-17, CONFIRMED): hamma posilka jo'nata oladi, lekin FAQAT ochiq hududlar orasida —
+ * jo'natish VA qabul tumani IKKALASIDA ham «Ҳудудлар ва хизматлар»dagi `logistics` moduli `enabled`
+ * (`config/module_defaults` ⊕ `geo_district_modules/{districtId}`; ilova plitkasi bilan bir xil hisob —
+ * `core/module_gate.js` `moduleOpenInDistricts`). `coming_soon` / `soon` / `hidden` — yopiq.
+ * FAIL-CLOSED: tuman bo'sh/noma'lum, konfig yo'q yoki o'qilmadi → rad (53-band).
+ * Klientga MAVJUD `zone_not_found` sababi (APK 148 matni bor: «Бу йўналишга ҳали етказиб бермаймиз»);
+ * aniq diagnostika — `details.code` (`LOGISTICS_REGION_CLOSED`) + `side`, logda `cause` (25-band).
+ * Ulgurji ichki jo'natmasi (`quoteParcelForPoints` / `createShipmentInternal`) bu yerdan O'TMAYDI — chaqiruvchi
+ * modul o'z darvozasini tekshiradi (o'zgarmadi). To'lov (eskrou) — `functions/relay_escrow.js` `fund()`, AYNI qoida.
+ */
+const REGION_CLOSED = 'LOGISTICS_REGION_CLOSED';
+
+async function requireOpenRegions(db, origin, destination, action) {
+  const gate = await moduleGate.moduleOpenInDistricts(db, L.MODULE, [origin.districtId, destination.districtId]);
+  if (gate.open) return;
+  const [o, d] = gate.results;
+  let side = 'destination';
+  if (!o.open) side = d.open ? 'origin' : 'both';
+  // Log: telefon YO'Q (24-band) — faqat tuman ID'lari va holat.
+  console.warn(JSON.stringify({
+    action, result: 'denied', errorCode: REGION_CLOSED, side, cause: (o.open ? d : o).reason,
+    originDistrictId: o.districtId, originStatus: o.status,
+    destinationDistrictId: d.districtId, destinationStatus: d.status,
+  }));
+  throw fail('failed-precondition', 'Bu yo\'nalishga hali yetkazib bermaymiz', 'zone_not_found', { code: REGION_CLOSED, side });
+}
+
 // ═══════════════════════════════════════════════════════════════════════
 // NARX
 // ═══════════════════════════════════════════════════════════════════════
 
-async function quoteOrderInternal(db, data, callerId) {
+async function quoteOrderInternal(db, data, callerId, action = 'quoteLogisticsOrder') {
   const origin = await validatePoint(db, data.origin, 'origin');
   const destination = await validatePoint(db, data.destination, 'destination');
   await requireEnabled(db, callerId);
+  await requireOpenRegions(db, origin, destination, action);
   const t = await requireActiveTariff(db);
   const parcels = validateParcels(data.parcels);
   const quotes = parcels.map((p) => tariffCore.quoteParcel(t, p, origin, destination));
@@ -705,7 +739,7 @@ function makeCreateLogisticsOrder(deps) {
       return { orderId: d.orderId, shipmentIds: d.shipmentIds || [], duplicate: true };
     }
 
-    const q = await quoteOrderInternal(db, input, ownerId);
+    const q = await quoteOrderInternal(db, input, ownerId, 'createLogisticsOrder');
     const recipient = validateRecipient(input.recipient);
     // Ixtiyoriy xarita nuqtasi — FAQAT shipment'ning yopiq qatlamiga (ORDER'ga emas).
     const recipientLocation = validateRecipientLocation((input.recipient || {}).location);
@@ -1761,6 +1795,53 @@ async function writeRecipientIncomingNews(db, { orderId, shipmentId, recipientId
   });
 }
 
+/**
+ * Посилка қадами хабари (эга 2026-12-17): жўнатувчи + боғланган қабул қилувчи, 3 тил, курьер
+ * исми/машинаси/рақами/телефони (`notify/parcel_notify.js`; логда рақам йўқ). «Best effort»: асосий амал
+ * (транзакция) аллақачон бажарилган — хато фақат логга тушади, чақирувни йиқитмайди.
+ * Улгуржи жўнатмаси ҲАМ (сотувчи = жўнатувчи, харидор = `shipment.recipientId`): нақд жўнатмалар
+ * фақат Улгуржида, эга «нақдда ҳам» деди; `wholesale_events` курьер қадамларини хабар қилмайди
+ * (такрор йўқ). Қайтиш жўнатмасида эгаси = қабул қилувчи — битта хабар (`notifyParcelStep` такрорсиз).
+ * Қабул қилувчи AVA'да йўқ (боғланмаган) — фақат жўнатувчи; ҳеч нарса бузилмайди.
+ * Идемпотент: `idKey` детерминистик, ҳужжат `create()` — қайта чақириш хавфсиз.
+ */
+async function notifyParcelStepSafe(deps, {
+  event, shipmentId, legId, legIndex, legCount, courierId, idKey,
+}) {
+  const { db, now: nowFn } = deps;
+  const startedAt = Date.now();
+  try {
+    const shipRef = db.collection(L.SHIPMENTS).doc(String(shipmentId || ''));
+    const s = await shipRef.get();
+    if (!s.exists) return { skipped: 'shipment_missing' };
+    const ship = s.data() || {};
+    const recipientId = await linkedRecipientIdOf(shipRef, ship);
+    const r = await parcelNotify.notifyParcelStep(db, {
+      event,
+      idKey,
+      shipmentId: shipRef.id,
+      ownerId: ship.ownerId,
+      recipientId,
+      courierId,
+      trackingNumber: ship.trackingNumber || '',
+      legIndex,
+      legCount,
+      now: nowFn ? nowFn() : new Date(),
+    });
+    console.log(JSON.stringify({
+      action: 'parcelStepNotify', event, shipmentId: shipRef.id, legId: legId || null, result: 'ok',
+      sent: r.sent, duplicate: r.duplicate, targets: r.targets, duration: Date.now() - startedAt,
+    }));
+    return r;
+  } catch (e) {
+    console.error(JSON.stringify({
+      action: 'parcelStepNotify', event, shipmentId: shipmentId || null, legId: legId || null, result: 'error',
+      errorCode: 'PARCEL_STEP_NOTIFY_FAILED', message: String((e && e.message) || e).slice(0, 200),
+    }));
+    return { error: true };
+  }
+}
+
 // ═══════════════════════════════════════════════════════════════════════
 // ORDER holati (derived) — har o'zgarishdan keyin
 // ═══════════════════════════════════════════════════════════════════════
@@ -1980,6 +2061,9 @@ async function acceptChainLegInTx(tx, {
   return {
     shipmentId: shipmentRef.id,
     legIndex: Number((leg.attributes || {}).legIndex) || 0,
+    legCount: legIds.length,
+    // Хабар калити учун: ҳар қайта очилиш (`reopenCount`) — янги бириктириш (21-банд).
+    reopenCount: Number(leg.reopenCount || 0),
     prevLegId: null,
     ship,
     lockedNow,
@@ -2103,18 +2187,33 @@ function makeAcceptLeg(deps) {
       return {
         shipmentId: shipmentRef.id, legIndex: idx, prevLegId: a.dependsOnLegId || null, ship,
         nextLegId: a.nextLegId || null, nextProvider,
+        legCount: Array.isArray(ship.legIds) && ship.legIds.length ? ship.legIds.length : (Number(a.legCount) || 1),
+        reopenCount: Number(leg.reopenCount || 0),
       };
     });
 
     // Tranzaksiyadan TASHQARIDA: qolgan match'lar «olindi»; oldingi
     // ijrochiga keyingi ijrochi telefoni ochiladi (topshirish nuqtasi uchun).
     await closeOtherMatches(db, legId, providerId, 'taken', now);
+    // Жўнатувчи ва қабул қилувчига «Курьер бириктирилди» (эга 2026-12-17) — ҳар бириктириш бир марта:
+    // калит `reopenCount` бўйича (LEG қайта очилиб, бошқа курьер олса — янги хабар). Контакт
+    // ёзувларидан КЕЙИН чақирилади (хабар «best effort», контакт — иш учун шарт).
+    const notifyAssigned = () => notifyParcelStepSafe(deps, {
+      event: 'assigned',
+      shipmentId: out.shipmentId,
+      legId,
+      legIndex: out.legIndex,
+      legCount: out.legCount,
+      courierId: providerId,
+      idKey: `${out.shipmentId}_${legId}_assigned_r${out.reopenCount}`,
+    });
     if (out.chain) {
       // Zanjir: kontaktlar faqat qulflanganda, AYNI tranzaksiyada yozildi.
       console.log(JSON.stringify({
         action: 'acceptLeg.chain', result: 'ok', shipmentId: out.shipmentId, legId, legIndex: out.legIndex,
         claimed: out.chain.claimed, legCount: out.chain.legCount, state: out.chain.state, lockedNow: out.lockedNow,
       }));
+      await notifyAssigned();
       return { ok: true, legId, shipmentId: out.shipmentId, chain: out.chain };
     }
     if (out.prevLegId) {
@@ -2132,6 +2231,7 @@ function makeAcceptLeg(deps) {
         contactUnlocked: { ownerPhone: providerId },
       }, { merge: true });
     }
+    await notifyAssigned();
     return { ok: true, legId, shipmentId: out.shipmentId };
   };
 }
@@ -2556,16 +2656,39 @@ function makeScanHandover(deps) {
         }));
       }
     };
+    // Жўнатувчи ва қабул қилувчига (эга 2026-12-17): LEG-1 — «Курьер посилкани олди»; LEG-2+ —
+    // «Посилка кейинги курьерга топширилди». Калит = custody `eventId` (ҳодиса бир марта).
+    // Ўша курьер кейинги бўлакни ҳам олган (`selfTransfer` ёки код билан ўзидан-ўзига) — курьер
+    // алмашмади, хабар йўқ.
+    const notifyStep = (ev) => {
+      if (!ev || ((ev.proof || {}).selfTransfer === true)) return null;
+      const from = ev.from || {};
+      if (from.kind === L.CUSTODIAN_KIND.PROVIDER && from.id === ((ev.to || {}).id)) return null;
+      return notifyParcelStepSafe(deps, {
+        event: (Number(ev.legIndex) || 0) > 0 ? 'handed_over' : 'picked_up',
+        shipmentId,
+        legId,
+        legIndex: Number(ev.legIndex) || 0,
+        legCount: Number(ev.legCount) || 1,
+        courierId: providerId,
+        idKey: eventId,
+      });
+    };
     if (result.idempotent) {
       // Takroriy chaqiruv (audit L3a): birinchi chaqiruvda keyingi LEG ochilmay
       // qolgan bo'lishi mumkin (xato faqat logga tushadi) — shu yerda QAYTA
       // uriniladi. `activateLeg` tranzaksion va idempotent: LEG allaqachon
       // ochilgan bo'lsa `skipped` qaytaradi. Faqat hodisani yozgan ijrochi uchun.
-      if (((result.event || {}).createdBy) === providerId) await openNextLeg(a.nextLegId || null);
+      // Хабар ҳам шу ерда қайта уринилади (биринчиси йиқилган бўлса) — `create()` такрорни йўқ қилади.
+      if (((result.event || {}).createdBy) === providerId) {
+        await openNextLeg(a.nextLegId || null);
+        await notifyStep(result.event);
+      }
       return { ok: true, idempotent: true, eventId, legStatus: 'in_progress' };
     }
     await openNextLeg(result.nextLegId);
     await recomputeOrderStatus(db, result.orderId, now);
+    await notifyStep(result.event);
     return { ok: true, idempotent: false, eventId, legStatus: 'in_progress', shipmentId };
   };
 }
@@ -2614,7 +2737,7 @@ function makeConfirmDelivery(deps) {
       const [legSnap, shipSnap, secSnap, evSnap, attSnap] = await Promise.all([
         tx.get(legRef), tx.get(shipmentRef), tx.get(secretsRef), tx.get(eventRef), tx.get(attemptsRef),
       ]);
-      if (evSnap.exists) return { idempotent: true };
+      if (evSnap.exists) return { idempotent: true, event: evSnap.data() || {} };
       if (!legSnap.exists || !shipSnap.exists || !secSnap.exists) {
         throw fail('failed-precondition', 'Jo\'natma ma\'lumoti to\'liq emas', 'shipment_missing');
       }
@@ -2723,6 +2846,13 @@ function makeConfirmDelivery(deps) {
       console.log(JSON.stringify({
         action: 'confirmDelivery.cash', result: 'collected', shipmentId, legId, amount: result.cash,
       }));
+    }
+    // «Посилка етказилди» — жўнатувчига ВА қабул қилувчига (эга 2026-12-17), НАҚД жўнатмада ҳам.
+    // Калит = custody `eventId`. Такрорий чақирув — фақат ҳодисани ёзган курьер учун қайта уринилади.
+    if (!result.idempotent || ((result.event || {}).createdBy) === providerId) {
+      await notifyParcelStepSafe(deps, {
+        event: 'delivered', shipmentId, legId, legIndex: idx, legCount: count, courierId: providerId, idKey: eventId,
+      });
     }
     return {
       ok: true,
@@ -3042,9 +3172,19 @@ function recipientLocationRoleOf(ship, callerId) {
 async function recipientRoleOf(shipRef, ship, callerId) {
   const r = recipientLocationRoleOf(ship, callerId);
   if (r) return r;
-  const link = await shipRef.collection('private').doc(RECIPIENT_LINK_DOC).get();
-  const id = link.exists ? toCanonicalId((link.data() || {}).recipientId || '') : '';
+  const id = await linkedRecipientIdOf(shipRef, ship);
   return id && id === callerId ? 'recipient' : null;
+}
+
+/**
+ * Боғланган қабул қилувчи (канон телефон) ёки `''` — ЯГОНА манба (`recipientRoleOf`, посилка қадами
+ * хабарлари): `shipment.recipientId` (Улгуржи/қайтиш) бўлса — шу, акс ҳолда ёпиқ `private/recipient_link`.
+ * Қабул қилувчи AVA'да рўйхатдан ўтмаган (боғланмаган) — `''`.
+ */
+async function linkedRecipientIdOf(shipRef, ship) {
+  if (typeof ship.recipientId === 'string' && ship.recipientId !== '') return toCanonicalId(ship.recipientId);
+  const link = await shipRef.collection('private').doc(RECIPIENT_LINK_DOC).get();
+  return link.exists ? toCanonicalId((link.data() || {}).recipientId || '') : '';
 }
 
 function toIsoOrNull(v) {
@@ -3390,7 +3530,8 @@ async function ensureRecipientLink(db, shipSnap, callerId, now, counters) {
  * `recipient.phone ASC, createdAt DESC`; indeks hali qurilmagan bo'lsa — tartibsiz so'rov,
  * serverda saralanadi). `shipmentId` berilsa — faqat shu posilka (kuzatuv ekrani yangilashi,
  * 1 ta ORDER o'qish). LAZY BOG'LASH: `private/recipient_link` yo'q bo'lsa shu yerda yoziladi.
- * Ulgurji va bekor qilingan jo'natmalar chiqarilmaydi. Hech qanday telefon QAYTARILMAYDI (40-band).
+ * Ulgurji va bekor qilingan jo'natmalar chiqarilmaydi. Ro'yxat rejimida hech qanday telefon
+ * QAYTARILMAYDI (40-band); bitta posilka rejimida `legs[].phone` — LEG kuryeri (ega 2026-12-17).
  */
 function makeListIncomingParcels(deps) {
   const { db, now: nowFn } = deps;
@@ -3436,7 +3577,12 @@ function makeListIncomingParcels(deps) {
         if (!s.exists) continue;
         if (!(await ensureRecipientLink(db, s, callerId, now, counters))) continue;
         if (senderName === null) senderName = await userDisplayNameOf(db, o.ownerId);
-        parcels.push(await incomingParcelView(db, s.id, s.data() || {}, senderName, now));
+        const view = await incomingParcelView(db, s.id, s.data() || {}, senderName, now);
+        // Кузатув экрани (битта посилка, эга 2026-12-17): занжир тартибида ҳар LEG — ҳолат, курьер
+        // исми/машина/рақам/ТЕЛЕФОНИ, вақтлар. Чақирувчи шу ерда боғланган қабул қилувчи эканлиги
+        // исботланган (`ensureRecipientLink`). Рўйхат режимида ЙЎҚ (N посилка × LEG ўқиш).
+        if (oneShipmentId) view.legs = await shipmentChainView(db, s.data() || {}, { withCourierPhone: true });
+        parcels.push(view);
       }
     }
     parcels.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
@@ -3445,6 +3591,114 @@ function makeListIncomingParcels(deps) {
       linked: counters.linked, single: !!oneShipmentId, duration: Date.now() - startedAt,
     }));
     return { parcels };
+  };
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// КУЗАТУВ ЗАНЖИРИ ВА КУРЬЕР ТЕЛЕФОНИ (эга 2026-12-17, CONFIRMED)
+// ═══════════════════════════════════════════════════════════════════════
+
+/** LEG ҳолати → мижозга содда қадам (45-банд: ички state machine атамалари UI'да таржима қилинади). */
+const LEG_STEP = Object.freeze({
+  [sm.STATUS.DRAFT]: 'waiting',
+  [sm.STATUS.ACTIVE]: 'searching',
+  [sm.STATUS.EXPIRED]: 'searching',
+  [sm.STATUS.ACCEPTED]: 'assigned',
+  [sm.STATUS.IN_PROGRESS]: 'picked_up',
+  [sm.STATUS.COMPLETED]: 'done',
+  [sm.STATUS.CANCELLED]: 'cancelled',
+  [sm.STATUS.DISPUTED]: 'problem',
+});
+/** Курьер ҲОЗИР шу LEG'да: бириктирилган … топширгунча/етказгунча (`canCall` — илова тугмани ажратади). */
+const CALLABLE_LEG_STATUSES = new Set([sm.STATUS.ACCEPTED, sm.STATUS.IN_PROGRESS]);
+
+/**
+ * Жўнатманинг занжири марказ тартибида — жўнатувчи ва қабул қилувчи кузатуви учун ЯГОНА манба
+ * (`getShipmentTracking`, `listIncomingParcels({shipmentId})`). Ҳар LEG:
+ *   `{ legId, legIndex, isLast, status, step, courier: {name, vehicleType, carModel, carColor, carPlate} | null,
+ *      phone?, canCall, assignedAt, pickedUpAt, completedAt }`
+ * `completedAt` — оралиқ LEG'да кейинги курьерга топширилган, охиргисида етказилган вақт (ISO).
+ *
+ * ТЕЛЕФОН (эга 2026-12-17, CONFIRMED: «курьер телефони кўрсатилади»): `phone` — LEG'нинг бириктирилган
+ * курьери (12 хонали канон рақам, `isClaimedLeg`: олди … етказди), курьер йўқ — `null`. ФАҚАТ
+ * `withCourierPhone: true` бўлганда — чақирувчи рухсатни (жўнатувчи / боғланган қабул қилувчи / админ)
+ * ЎЗИ текширгандан кейин; бошқа ҳолда калит умуман йўқ (40-банд, янги чақирувчи тасодифан очиб
+ * юбормасин). Кунлик чегара йўқ (эга). Логга рақам ёзилмайди.
+ * Ўқиш: LEG'лар битта `getAll` + ҳар ХИЛ курьер учун `courier_documents` 1 + `users` 1–2.
+ */
+async function shipmentChainView(db, ship, opts = {}) {
+  const withPhone = opts.withCourierPhone === true;
+  const legIds = (Array.isArray(ship.legIds) ? ship.legIds : []).map(String).filter(Boolean);
+  if (!legIds.length) return [];
+  const snaps = await db.getAll(...legIds.map((id) => db.collection(DEMANDS).doc(id)));
+  const legs = snaps.map((s) => (s && s.exists ? (s.data() || {}) : null));
+  const couriers = new Map();
+  const pidOf = (d) => (d && isClaimedLeg(d) ? toCanonicalId((d.assignment || {}).providerId || '') : '');
+  for (const d of legs) {
+    const pid = pidOf(d);
+    if (pid && !couriers.has(pid)) couriers.set(pid, await parcelNotify.courierPublicOf(db, pid));
+  }
+  return legIds.map((legId, i) => {
+    const d = legs[i];
+    const status = d ? String(d.status || '') : 'missing';
+    const pid = pidOf(d);
+    return {
+      legId,
+      legIndex: i,
+      isLast: i === legIds.length - 1,
+      status,
+      step: LEG_STEP[status] || 'unknown',
+      courier: pid ? couriers.get(pid) : null,
+      ...(withPhone ? { phone: pid || null } : {}),
+      canCall: !!pid && CALLABLE_LEG_STATUSES.has(status),
+      assignedAt: pid ? toIsoOrNull((d.assignment || {}).acceptedAt) : null,
+      pickedUpAt: d ? toIsoOrNull(d.pickedUpAt) : null,
+      completedAt: d ? toIsoOrNull(d.completedAt) : null,
+    };
+  });
+}
+
+/**
+ * `getShipmentTracking({ shipmentId })` → `{ shipmentId, trackingNumber, status, legCount, legs: [...] }`
+ * (`legs` — `shipmentChainView` шакли). Ҳеч бир мавжуд callable жўнатувчига курьер исми/машинасини
+ * бермайди (жўнатувчи ҳужжатларни тўғридан-тўғри ўқийди, `users` эса бегона) — шунинг учун кичик
+ * callable. Рухсат: жўнатувчи, боғланган қабул қилувчи (`recipientRoleOf`), админ; бошқалар — рад.
+ * Эга 2026-12-17: шу уч рол учун `legs[].phone` — LEG курьерининг телефони (кунлик чегарасиз).
+ * Аввалги алоҳида «Қўнғироқ» callable'и (`getParcelCourierPhone`) олиб ташланди — рақам ЯГОНА йўлдан (7-банд).
+ */
+function makeGetShipmentTracking(deps) {
+  const { db } = deps;
+  return async function getShipmentTracking(data, context) {
+    const startedAt = Date.now();
+    const callerId = callerIdFrom(context);
+    if (!callerId) throw fail('unauthenticated', 'Telefon bilan kirish talab qilinadi');
+    const shipmentId = String((data || {}).shipmentId || '');
+    if (!shipmentId) throw fail('invalid-argument', 'shipmentId majburiy');
+    const shipRef = db.collection(L.SHIPMENTS).doc(shipmentId);
+    const shipSnap = await shipRef.get();
+    if (!shipSnap.exists) throw fail('not-found', 'Jo\'natma topilmadi');
+    const ship = shipSnap.data() || {};
+    let role = await recipientRoleOf(shipRef, ship, callerId);
+    if (!role) {
+      try {
+        await assertAnalyticsAdmin(db, context);
+        role = 'admin';
+      } catch (_) {
+        throw fail('permission-denied', 'Ruxsat yo\'q');
+      }
+    }
+    // Рухсат юқорида исботланди (жўнатувчи / боғланган қабул қилувчи / админ) — телефон очилади.
+    const legs = await shipmentChainView(db, ship, { withCourierPhone: true });
+    console.log(JSON.stringify({
+      action: 'getShipmentTracking', result: 'ok', shipmentId, role, legCount: legs.length, duration: Date.now() - startedAt,
+    }));
+    return {
+      shipmentId,
+      trackingNumber: ship.trackingNumber || '',
+      status: ship.status || '',
+      legCount: legs.length,
+      legs,
+    };
   };
 }
 
@@ -3766,6 +4020,82 @@ function makeAdminReactivateLeg(deps) {
 // ═══════════════════════════════════════════════════════════════════════
 
 /**
+ * Қулфланган занжирда (assemble_all) битта LEG'ни қайта очиш — ЯГОНА мантиқ (7-банд): админ
+ * (`adminReopenChainLeg`) ва курьернинг ўзи («Қайта топшираман», `releaseLogisticsLeg`, эга 2026-12-17).
+ *
+ * Транзакция ИЧИДА, чақирувчи жўнатма ва LEG'ни ўқиб, ЎЗ текширувларини қилгандан кейин
+ * (LEG `accepted`, занжир `locked`, жўнатма `ready|in_transit`): аввал қолган LEG'лар ЎҚИЛАДИ,
+ * кейин ЁЗИЛАДИ (ҳақиқий SDK ёзувдан кейинги ўқишни рад этади). Ёзади:
+ *   - LEG `accepted → active` (ижрочисиз, `chainReopenedAt`, янги муддат, `reopenCount + 1`);
+ *   - жўнатма: `chain.claimed`, `selfTransferLegIds`, `assignedProviderIds` (бошқа LEG'и бўлмаса чиқади);
+ *   - тушган курьер match'и ёпилади (`droppedMatchStatus`, контакт `null`); қўшни LEG курьерлари
+ *     контактидан унинг телефони ўчирилади (40-банд);
+ *   - аудит `logistics_audit/{auditDocId(reopenCount)}` (41-банд) — АЙНИ транзакцияда.
+ * Занжир `locked`да ҚОЛАДИ (сабаби — `makeAdminReopenChainLeg` изоҳида). Қайтаради
+ * `{ claimed, legIndex, reopenCount, dropped }`; қайта matching — чақирувчи транзакциядан кейин.
+ */
+async function reopenLockedChainLegInTx(tx, {
+  db, now, ttlMinutes, ship, shipRef, leg, legRef, legId, reopenReason, droppedMatchStatus, auditDocId, auditFields,
+}) {
+  const legIds = Array.isArray(ship.legIds) ? ship.legIds : [];
+  const dropped = (leg.assignment || {}).providerId || null;
+  const idx = legIds.indexOf(legId);
+  const otherIds = legIds.filter((id) => id !== legId);
+  const otherSnaps = await Promise.all(otherIds.map((id) => tx.get(db.collection(DEMANDS).doc(id))));
+  // ── o'qishlar tugadi ──
+  const byId = new Map();
+  otherSnaps.forEach((s, i) => byId.set(otherIds[i], s.exists ? (s.data() || {}) : null));
+  const others = otherIds.map((id) => byId.get(id));
+  const claimed = others.filter(isClaimedLeg).length;
+  const stillHolds = others.some((x) => providerOf(x) === dropped);
+  const prevP = idx > 0 ? providerOf(byId.get(legIds[idx - 1])) : null;
+  const nextP = idx < legIds.length - 1 ? providerOf(byId.get(legIds[idx + 1])) : null;
+
+  sm.assertTransition(leg.status, sm.STATUS.ACTIVE, reopenReason);
+  const reopenCount = Number(leg.reopenCount || 0) + 1;
+  tx.update(legRef, {
+    status: sm.STATUS.ACTIVE,
+    assignment: { providerId: null, offerId: null, acceptedAt: null },
+    'matching.state': sm.MATCHING_STATE.PENDING,
+    'timeWindow.expiresAt': new Date(now.getTime() + ttlMinutes * 60000),
+    chainReopenedAt: now,
+    reopenedAt: now,
+    reopenReason,
+    reopenCount,
+    updatedAt: now,
+  });
+  const assigned = Array.isArray(ship.assignedProviderIds) ? ship.assignedProviderIds : [];
+  tx.update(shipRef, {
+    'chain.claimed': claimed,
+    'chain.selfTransferLegIds': selfTransferLegIdsOf(legIds.map((id) => ({ id, d: id === legId ? null : byId.get(id) }))),
+    assignedProviderIds: stillHolds || !dropped ? assigned : assigned.filter((p) => p !== dropped),
+    updatedAt: now,
+  });
+  // Tushib qolgan kuryer kontaktlari yopiladi; qo'shnilarda uning telefoni qolmasin.
+  if (dropped) {
+    tx.set(db.collection(MATCHES).doc(`${legId}_${dropped}`), {
+      status: droppedMatchStatus, closedAt: now, contactUnlocked: null,
+    }, { merge: true });
+  }
+  if (prevP) {
+    tx.set(db.collection(MATCHES).doc(`${legIds[idx - 1]}_${prevP}`), {
+      contactUnlocked: { nextProviderPhone: null },
+    }, { merge: true });
+  }
+  if (nextP) {
+    tx.set(db.collection(MATCHES).doc(`${legIds[idx + 1]}_${nextP}`), {
+      contactUnlocked: { ownerPhone: null },
+    }, { merge: true });
+  }
+  tx.set(db.collection(TARIFF_AUDIT).doc(auditDocId(reopenCount)), {
+    ...auditFields, legIndex: idx, droppedProviderId: dropped, at: now,
+  });
+  return {
+    claimed, legIndex: idx, reopenCount, dropped,
+  };
+}
+
+/**
  * `adminReopenChainLeg({ shipmentId, legId, reason })`.
  *
  * DIZAYN (PROPOSED, eng xavfsiz izchil variant): zanjir `locked`da QOLADI,
@@ -3786,6 +4116,10 @@ function makeAdminReactivateLeg(deps) {
  * Faqat `accepted` LEG (posilka hali olinmagan). Idempotent: LEG allaqachon
  * qayta ochilgan bo'lsa (`active` + `chainReopenedAt`) — hech narsa yozilmaydi.
  * Audit (41-band) AYNI tranzaksiyada.
+ *
+ * Хабар (эга 2026-12-17, CONFIRMED): курьер олиб ташлангач жўнатувчи ва боғланган қабул қилувчига
+ * `parcel_courier_changing` — «Қайта топшираман» билан айни шакл ва детерминистик калит
+ * (`{shipment}_{leg}_changing_r{reopenCount}`), ҳодиса учун БИР марта.
  */
 function makeAdminReopenChainLeg(deps) {
   const { db, now: nowFn } = deps;
@@ -3817,7 +4151,13 @@ function makeAdminReopenChainLeg(deps) {
           throw fail('failed-precondition', 'Bu LEG joriy marshrutda yo\'q', 'leg_superseded', { legId });
         }
         if (leg.status === sm.STATUS.ACTIVE && leg.chainReopenedAt) {
-          return { idempotent: true, claimed: Number((ship.chain || {}).claimed) || 0 };
+          return {
+            idempotent: true,
+            claimed: Number((ship.chain || {}).claimed) || 0,
+            legIndex: legIds.indexOf(legId),
+            legCount: legIds.length,
+            reopenCount: Number(leg.reopenCount || 0),
+          };
         }
         if ((ship.chain || {}).state !== L.CHAIN_STATE.LOCKED) {
           throw fail('failed-precondition', 'Zanjir qulflanmagan — kuryer o\'zi bo\'shata oladi', L.CHAIN_ERROR.NOT_LOCKED);
@@ -3828,60 +4168,23 @@ function makeAdminReopenChainLeg(deps) {
         if (leg.status !== sm.STATUS.ACCEPTED) {
           throw fail('failed-precondition', 'Faqat posilka hali olinmagan (accepted) LEG qayta ochiladi', 'leg_not_reopenable', { status: leg.status });
         }
-        const dropped = (leg.assignment || {}).providerId || null;
-        const idx = legIds.indexOf(legId);
-        const otherIds = legIds.filter((id) => id !== legId);
-        const otherSnaps = await Promise.all(otherIds.map((id) => tx.get(db.collection(DEMANDS).doc(id))));
-        // ── o'qishlar tugadi ──
-        const byId = new Map();
-        otherSnaps.forEach((s, i) => byId.set(otherIds[i], s.exists ? (s.data() || {}) : null));
-        const others = otherIds.map((id) => byId.get(id));
-        const claimed = others.filter(isClaimedLeg).length;
-        const stillHolds = others.some((x) => providerOf(x) === dropped);
-        const prevP = idx > 0 ? providerOf(byId.get(legIds[idx - 1])) : null;
-        const nextP = idx < legIds.length - 1 ? providerOf(byId.get(legIds[idx + 1])) : null;
-
-        sm.assertTransition(leg.status, sm.STATUS.ACTIVE, 'adminReopenChainLeg');
-        const reopenCount = Number(leg.reopenCount || 0) + 1;
-        tx.update(legRef, {
-          status: sm.STATUS.ACTIVE,
-          assignment: { providerId: null, offerId: null, acceptedAt: null },
-          'matching.state': sm.MATCHING_STATE.PENDING,
-          'timeWindow.expiresAt': new Date(now.getTime() + ttl * 60000),
-          chainReopenedAt: now,
-          reopenedAt: now,
+        const r = await reopenLockedChainLegInTx(tx, {
+          db,
+          now,
+          ttlMinutes: ttl,
+          ship,
+          shipRef,
+          leg,
+          legRef,
+          legId,
           reopenReason: 'admin_chain_reopen',
-          reopenCount,
-          updatedAt: now,
+          droppedMatchStatus: 'reopened_by_admin',
+          auditDocId: (n) => `chain_reopen_${legId}_${n}`,
+          auditFields: { kind: 'chain_leg_reopen', shipmentId, legId, by: adminId, reason },
         });
-        const assigned = Array.isArray(ship.assignedProviderIds) ? ship.assignedProviderIds : [];
-        tx.update(shipRef, {
-          'chain.claimed': claimed,
-          'chain.selfTransferLegIds': selfTransferLegIdsOf(legIds.map((id) => ({ id, d: id === legId ? null : byId.get(id) }))),
-          assignedProviderIds: stillHolds || !dropped ? assigned : assigned.filter((p) => p !== dropped),
-          updatedAt: now,
-        });
-        // Tushib qolgan kuryer kontaktlari yopiladi; qo'shnilarda uning telefoni qolmasin.
-        if (dropped) {
-          tx.set(db.collection(MATCHES).doc(`${legId}_${dropped}`), {
-            status: 'reopened_by_admin', closedAt: now, contactUnlocked: null,
-          }, { merge: true });
-        }
-        if (prevP) {
-          tx.set(db.collection(MATCHES).doc(`${legIds[idx - 1]}_${prevP}`), {
-            contactUnlocked: { nextProviderPhone: null },
-          }, { merge: true });
-        }
-        if (nextP) {
-          tx.set(db.collection(MATCHES).doc(`${legIds[idx + 1]}_${nextP}`), {
-            contactUnlocked: { ownerPhone: null },
-          }, { merge: true });
-        }
-        tx.set(db.collection(TARIFF_AUDIT).doc(`chain_reopen_${legId}_${reopenCount}`), {
-          kind: 'chain_leg_reopen', shipmentId, legId, legIndex: idx,
-          droppedProviderId: dropped, by: adminId, reason, at: now,
-        });
-        return { idempotent: false, claimed, legIndex: idx };
+        return {
+          idempotent: false, claimed: r.claimed, legIndex: r.legIndex, legCount: legIds.length, reopenCount: r.reopenCount,
+        };
       });
 
       let rematch = null;
@@ -3891,6 +4194,22 @@ function makeAdminReopenChainLeg(deps) {
             action: 'adminReopenChainLeg.rematch', result: 'error', errorCode: 'LEG_REMATCH_FAILED', shipmentId, legId, message: e.message,
           }));
         }
+      }
+      // Эга 2026-12-17: админ бириктирилган курьерни олиб ташлади — жўнатувчи ва боғланган қабул
+      // қилувчига «курьер алмашмоқда, янги курьер қидирилмоқда» (`releaseLogisticsLeg` билан АЙНИ
+      // калит: `reopenCount` ҳар қайта очишда битта — админ ва курьер йўли бир ҳодисада тўқнашмайди).
+      // Такрорий чақирувда ҳам чақирилади: биринчи уриниш йиқилган бўлса — энди ёзилади, бўлмаса
+      // `create()` такрорни рад этади (иккинчи хабар/push йўқ).
+      if (out.reopenCount > 0) {
+        await notifyParcelStepSafe(deps, {
+          event: 'courier_changing',
+          shipmentId,
+          legId,
+          legIndex: out.legIndex,
+          legCount: out.legCount,
+          courierId: null,
+          idKey: `${shipmentId}_${legId}_changing_r${out.reopenCount}`,
+        });
       }
       console.log(JSON.stringify({
         action: 'adminReopenChainLeg', result: out.idempotent ? 'idempotent' : 'ok', shipmentId, legId,
@@ -3903,6 +4222,181 @@ function makeAdminReopenChainLeg(deps) {
     } catch (e) {
       console.error(JSON.stringify({
         action: 'adminReopenChainLeg', result: 'denied', shipmentId, legId,
+        errorCode: (e.details && e.details.reason) || e.code || 'UNKNOWN',
+      }));
+      throw e;
+    }
+  };
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// КУРЬЕР — «Қайта топшираман» (эга 2026-12-17, CONFIRMED)
+// ═══════════════════════════════════════════════════════════════════════
+
+/**
+ * `releaseLogisticsLeg({ legId })` → `{ ok, idempotent, legId, shipmentId, mode, matchedBucket }`.
+ *
+ * Эга қарори: LEG'ни олган, лекин посилкани ҲАЛИ ОЛМАГАН курьер уни қайтара олади — занжир
+ * қулфлангандан кейин ҳам. LEG бошқа курьерларга қайта очилади (мавжуд matcher хабар беради),
+ * жўнатувчи ва қабул қилувчига «курьер алмашмоқда, янги курьер қидирилмоқда». ЖАРИМА ЙЎҚ (trust
+ * ҳодисаси ҳам ёзилмайди — `cancelAssignment`дан фарқи). Посилкани олгач (`in_progress`) — рад
+ * (`leg_picked_up`): посилка курьер қўлида (custody).
+ *
+ * Йўллар (ҳаммаси БИТТА транзакцияда, ўқишлар ёзувлардан олдин):
+ *   - `mode: 'chain_locked'` — қулфланган занжир: админ билан АЙНИ мантиқ (`reopenLockedChainLegInTx`);
+ *   - `mode: 'reopen'` — кетма-кет LEG ёки йиғилаётган занжир: мавжуд `prepareLegCancelInTx`
+ *     (`cancelAssignment` йўли) — жўнатмадаги излар ва қўшни контакт тозаланади.
+ * Кейин (транзакциядан ташқарида): мавжуд `rematchLeg` (matching + push) ва хабар.
+ *
+ * Фақат бириктирилган курьер (бошқаси — `not_assigned`). ИДЕМПОТЕНТ: ўша курьер такрор чақирса
+ * (`logistics_audit/leg_release_{legId}_{reopenCount}` ёзуви унинг номида) — `idempotent: true`,
+ * иккинчи ёзув/хабар йўқ; matching аввал тугамаган бўлса (`matching.state = pending`) — қайта уринади.
+ * Параллел янги курьер олиши — мавжуд `acceptLeg` транзакцияси (битта ғолиб).
+ * Маркер LEG ҳужжатида ЭМАС: `demands`ни жўнатувчи ўқийди — қайтарган курьер телефони у ерда қолмасин.
+ */
+function makeReleaseLogisticsLeg(deps) {
+  const { db, now: nowFn } = deps;
+
+  return async function releaseLogisticsLeg(data, context) {
+    const now = nowFn ? nowFn() : new Date();
+    const providerId = callerIdFrom(context);
+    if (!providerId) throw fail('unauthenticated', 'Telefon bilan kirish talab qilinadi');
+    const legId = String((data || {}).legId || '').trim();
+    if (!legId) throw fail('invalid-argument', 'legId majburiy');
+    const legRef = db.collection(DEMANDS).doc(legId);
+    let shipmentId = null;
+    try {
+      const pre = await legRef.get();
+      if (!pre.exists) throw fail('not-found', 'LEG topilmadi');
+      const preLeg = pre.data() || {};
+      shipmentId = String((preLeg.attributes || {}).shipmentId || '') || null;
+      if (preLeg.module !== L.MODULE || !shipmentId) throw fail('failed-precondition', 'Bu jo\'natma emas', 'not_logistics');
+      const config = await getModuleConfig(db, L.MODULE, CONFIG_REGION);
+      const ttl = Number((config.logistics || {}).legTtlMinutes) || 3 * 24 * 60;
+      const shipRef = db.collection(L.SHIPMENTS).doc(shipmentId);
+      const auditId = (n) => `leg_release_${legId}_${n}`;
+
+      const out = await db.runTransaction(async (tx) => {
+        const [legSnap, shipSnap] = await Promise.all([tx.get(legRef), tx.get(shipRef)]);
+        if (!legSnap.exists) throw fail('not-found', 'LEG topilmadi');
+        const leg = legSnap.data() || {};
+        const a = leg.attributes || {};
+        const legIndex = Number(a.legIndex) || 0;
+        if (!shipSnap.exists) throw fail('failed-precondition', 'Jo\'natma topilmadi', 'shipment_missing');
+        const ship = shipSnap.data() || {};
+        const legCount = Array.isArray(ship.legIds) && ship.legIds.length ? ship.legIds.length : (Number(a.legCount) || 1);
+        const reopenCountNow = Number(leg.reopenCount || 0);
+        if (((leg.assignment || {}).providerId || null) !== providerId) {
+          // Такрор: шу курьер аввал қайтарган ва LEG ўшандан бери қайта очилмаган.
+          const mark = await tx.get(db.collection(TARIFF_AUDIT).doc(auditId(reopenCountNow)));
+          if (reopenCountNow > 0 && mark.exists && (mark.data() || {}).by === providerId) {
+            return {
+              idempotent: true,
+              mode: (mark.data() || {}).mode || null,
+              reopenCount: reopenCountNow,
+              legIndex,
+              legCount,
+              rematchPending: leg.status === sm.STATUS.ACTIVE && (leg.matching || {}).state === sm.MATCHING_STATE.PENDING,
+            };
+          }
+          throw fail('permission-denied', 'Bu LEG sizga tayinlanmagan', 'not_assigned');
+        }
+        if ([sm.STATUS.IN_PROGRESS, sm.STATUS.COMPLETED, sm.STATUS.DISPUTED].includes(leg.status)) {
+          throw fail('failed-precondition', 'Posilka sizda — endi qaytarib bo\'lmaydi', 'leg_picked_up', { status: leg.status });
+        }
+        if (leg.status !== sm.STATUS.ACCEPTED) {
+          throw fail('failed-precondition', 'LEG qaytarib bo\'lmaydigan holatda', 'leg_not_releasable', { status: leg.status });
+        }
+        if (![L.SHIPMENT_STATUS.READY, L.SHIPMENT_STATUS.IN_TRANSIT].includes(ship.status)) {
+          throw fail('failed-precondition', 'Jo\'natma holati mos emas', 'shipment_not_ready', { status: ship.status });
+        }
+        if (Array.isArray(ship.legIds) && !ship.legIds.includes(legId)) {
+          throw fail('failed-precondition', 'Bu LEG joriy marshrutda yo\'q (qayta rejalangan)', 'leg_superseded', { legId });
+        }
+        const auditFields = (mode) => ({
+          kind: 'leg_release', mode, shipmentId: shipRef.id, legId, by: providerId, byRole: 'courier',
+        });
+
+        if (L.isAssembleAll(ship) && (ship.chain || {}).state === L.CHAIN_STATE.LOCKED) {
+          const r = await reopenLockedChainLegInTx(tx, {
+            db,
+            now,
+            ttlMinutes: ttl,
+            ship,
+            shipRef,
+            leg,
+            legRef,
+            legId,
+            reopenReason: 'courier_release',
+            droppedMatchStatus: 'released_by_courier',
+            auditDocId: auditId,
+            auditFields: auditFields('chain_locked'),
+          });
+          return {
+            idempotent: false, mode: 'chain_locked', reopenCount: r.reopenCount, legIndex, legCount, claimed: r.claimed,
+          };
+        }
+
+        // Қулфсиз: `cancelAssignment` билан АЙНИ тозалаш (жўнатмадаги излар, олдинги LEG контакти).
+        const commitLegCancel = await prepareLegCancelInTx(tx, db, leg, legId, providerId);
+        // ── o'qishlar tugadi ──
+        sm.assertTransition(leg.status, sm.STATUS.ACTIVE, 'releaseLogisticsLeg');
+        const reopenCount = reopenCountNow + 1;
+        tx.update(legRef, {
+          status: sm.STATUS.ACTIVE,
+          assignment: { providerId: null, offerId: null, acceptedAt: null },
+          'matching.state': sm.MATCHING_STATE.PENDING,
+          reopenedAt: now,
+          reopenReason: 'courier_release',
+          reopenCount,
+          updatedAt: now,
+        });
+        commitLegCancel(now);
+        tx.set(db.collection(MATCHES).doc(`${legId}_${providerId}`), {
+          status: 'released_by_courier', closedAt: now, contactUnlocked: null,
+        }, { merge: true });
+        tx.set(db.collection(TARIFF_AUDIT).doc(auditId(reopenCount)), {
+          ...auditFields('reopen'), legIndex, droppedProviderId: providerId, at: now,
+        });
+        return {
+          idempotent: false, mode: 'reopen', reopenCount, legIndex, legCount,
+        };
+      });
+
+      // Мавжуд matcher: бошқа курьерларга қайта match + push (`demand_push_log` — такрор push йўқ).
+      let rematch = null;
+      if (!out.idempotent || out.rematchPending) {
+        try { rematch = await rematchLeg(deps, legId); } catch (e) {
+          console.error(JSON.stringify({
+            action: 'releaseLogisticsLeg.rematch', result: 'error', errorCode: 'LEG_REMATCH_FAILED', shipmentId, legId, message: e.message,
+          }));
+        }
+      }
+      // «Курьер алмашмоқда, янги курьер қидирилмоқда» — жўнатувчи + қабул қилувчи (такрорда ҳам — `create()` такрорсиз).
+      await notifyParcelStepSafe(deps, {
+        event: 'courier_changing',
+        shipmentId,
+        legId,
+        legIndex: out.legIndex,
+        legCount: out.legCount,
+        courierId: null,
+        idKey: `${shipmentId}_${legId}_changing_r${out.reopenCount}`,
+      });
+      console.log(JSON.stringify({
+        action: 'releaseLogisticsLeg', result: out.idempotent ? 'idempotent' : 'ok', shipmentId, legId,
+        legIndex: out.legIndex, mode: out.mode, reopenCount: out.reopenCount,
+      }));
+      return {
+        ok: true,
+        idempotent: out.idempotent,
+        legId,
+        shipmentId,
+        mode: out.mode,
+        matchedBucket: rematch && rematch.matchedBucket ? rematch.matchedBucket : null,
+      };
+    } catch (e) {
+      console.error(JSON.stringify({
+        action: 'releaseLogisticsLeg', result: 'denied', shipmentId, legId,
         errorCode: (e.details && e.details.reason) || e.code || 'UNKNOWN',
       }));
       throw e;
@@ -4282,6 +4776,8 @@ module.exports = {
   sweepExpiredChains,
   makeOnLegReopened,
   makeAdminReopenChainLeg,
+  makeReleaseLogisticsLeg,
+  linkedRecipientIdOf,
   recomputeOrderStatus,
   makeQuoteLogisticsOrder,
   makeGetLogisticsAccess,
@@ -4298,6 +4794,8 @@ module.exports = {
   makeSetRecipientLocation,
   makeGetShipmentPins,
   makeListIncomingParcels,
+  makeGetShipmentTracking,
+  shipmentChainView,
   refreshRouteInMatches,
   registeredUserIdOf,
   routeAudienceLegIds,

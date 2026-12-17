@@ -132,6 +132,8 @@
     "not_chain",
     "reason_required",
     "leg_not_reopenable",
+    "leg_picked_up",
+    "leg_not_releasable",
     "tariff_zone_price_missing",
     "tariff_extra_price_missing",
     "module_internal_only",

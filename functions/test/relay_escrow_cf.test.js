@@ -27,6 +27,7 @@ const db = admin.firestore();
 
 const settlementLedger = require('../settlement_ledger');
 const relay = require('../relay_escrow');
+const moduleGate = require('../module_gate');
 
 const OWNER = '998901110001';
 const K1 = '998902220002';
@@ -67,13 +68,31 @@ const bal = async (acc) => (await db.collection(settlementLedger.COL_ACCOUNTS).d
 const wallet = () => bal(settlementLedger.passengerCreditAccount(OWNER));
 const ship = async (id) => (await db.collection('shipments').doc(id).get()).data();
 
-async function seedShipment(id, { price = 240000, platformShare = 48000, pool = 192000, wallet: w = 300000 } = {}) {
+/**
+ * «Ochiq hudud» (ega 2026-12-17): `fund` jo'natish VA qabul tumanida `logistics` moduli `enabled` bo'lishini
+ * tekshiradi (FAIL-CLOSED). Standart: global enabled, Gurlan → Urganch. `defaults: null` — hujjat YO'Q;
+ * `districts` — tuman override (`manualModules`).
+ */
+const OPEN_DEFAULTS = { enforce: true, modules: { logistics: { status: 'enabled' } } };
+async function seedShipment(id, {
+  price = 240000, platformShare = 48000, pool = 192000, wallet: w = 300000,
+  origin = { regionId: 'xorazm', districtId: 'gurlan' },
+  destination = { regionId: 'xorazm', districtId: 'urganch_shahri' },
+  defaults = OPEN_DEFAULTS, districts = {},
+} = {}) {
   notified.length = 0;
-  await Promise.all(['shipments', 'users', 'custody_events', settlementLedger.COL_JOURNAL, settlementLedger.COL_ACCOUNTS].map(wipe));
+  await Promise.all(['shipments', 'users', 'custody_events', settlementLedger.COL_JOURNAL, settlementLedger.COL_ACCOUNTS,
+    'config', 'geo_district_modules'].map(wipe));
+  if (defaults) await db.collection('config').doc('module_defaults').set(defaults);
+  for (const [districtId, status] of Object.entries(districts)) {
+    await db.collection('geo_district_modules').doc(districtId)
+      .set({ modules: { logistics: { status } }, manualModules: ['logistics'] });
+  }
+  moduleGate.resetCache();
   await db.collection('users').doc(OWNER).set({ bonusBalance: 0 });
   await db.collection('shipments').doc(id).set({
     ownerId: OWNER, trackingNumber: 'AVA-26-1007-000001', status: 'awaiting_payment', paymentStatus: 'pending',
-    priceSnapshot: { customerPrice: price, tariffVersion: 7 }, legIds: ['leg0', 'leg1'],
+    priceSnapshot: { customerPrice: price, tariffVersion: 7 }, legIds: ['leg0', 'leg1'], origin, destination,
   });
   await db.collection('shipments').doc(id).collection('private').doc('internal').set({
     platformShare, providerPool: pool, legPayouts: [{ index: 0, amount: 96000 }, { index: 1, amount: 96000 }],
@@ -677,7 +696,9 @@ async function main() {
     assert.strictEqual(await bal(relay.PLATFORM_FEE_ACCOUNT), 48000);
     assert.strictEqual(await bal(relay.ACCRUAL_ACCOUNT), 0, 'EARNED (−192 000) + RELEASE (+192 000) = 0');
     assert.strictEqual((await ship(S)).paymentStatus, 'settled');
-    assert.strictEqual(notified.length, 1);
+    // Эга 2026-12-17: «етказилди» хабари — demand `confirmDelivery`да (жўнатувчи + қабул қилувчи,
+    // 3 тил, нақдда ҳам); эскроу триггери иккинчисини ЁЗМАЙДИ.
+    assert.strictEqual(notified.length, 0);
     const j = await db.collection(settlementLedger.COL_JOURNAL).doc(`relayRelease:${S}`).get();
     const dr = j.data().legs.reduce((s, l) => s + l.dr, 0); const cr = j.data().legs.reduce((s, l) => s + l.cr, 0);
     assert.strictEqual(dr, cr);
@@ -791,6 +812,58 @@ async function main() {
     await api.reconcile();
     assert.strictEqual(await bal(relay.escrowAccount(S9)), 240000);
     assert.strictEqual((await ship(S9)).paymentStatus, 'escrow_frozen');
+  });
+
+  // «Ochiq hudud» (ega 2026-12-17): yopiq tuman — to'lov rad, pul OLINMAYDI, holat o'zgarmaydi.
+  const regionDenied = (side) => (e) => e.code === 'failed-precondition' && e.details.reason === 'zone_not_found'
+    && e.details.code === 'LOGISTICS_REGION_CLOSED' && e.details.side === side;
+  const untouched = async (id) => {
+    assert.strictEqual(await wallet(), 300000, 'pul olinmadi');
+    assert.strictEqual(await bal(relay.escrowAccount(id)), 0);
+    const s = await ship(id);
+    assert.deepStrictEqual([s.status, s.paymentStatus], ['awaiting_payment', 'pending']);
+    assert.strictEqual((await journal(`relayEscrow:${id}:v1`)).exists, false);
+  };
+  await check('REGION: global hidden, ikkala tuman override enabled — to\'lov o\'tadi', async () => {
+    const R = 'shpREG0001';
+    await seedShipment(R, { defaults: { enforce: true, modules: { logistics: { status: 'hidden' } } }, districts: { gurlan: 'enabled', urganch_shahri: 'enabled' } });
+    const r = await api.fund({ shipmentId: R }, ctx);
+    assert.strictEqual(r.paymentStatus, 'escrow_funded');
+    assert.strictEqual(await wallet(), 60000);
+  });
+  await check('REGION: jo\'natish tumani yopiq (buyurtmadan keyin yopilgan) — rad, side=origin, pul olinmaydi', async () => {
+    const R = 'shpREG0002';
+    await seedShipment(R, { districts: { gurlan: 'hidden' } });
+    await assert.rejects(() => api.fund({ shipmentId: R }, ctx), regionDenied('origin'));
+    await untouched(R);
+  });
+  await check('REGION: chegara — qabul tumani coming_soon = yopiq, side=destination', async () => {
+    const R = 'shpREG0003';
+    await seedShipment(R, { districts: { urganch_shahri: 'coming_soon' } });
+    await assert.rejects(() => api.fund({ shipmentId: R }, ctx), regionDenied('destination'));
+    await untouched(R);
+  });
+  await check('REGION FAIL-CLOSED: config/module_defaults yo\'q — rad (side=both), pul olinmaydi', async () => {
+    const R = 'shpREG0004';
+    await seedShipment(R, { defaults: null });
+    await assert.rejects(() => api.fund({ shipmentId: R }, ctx), regionDenied('both'));
+    await untouched(R);
+  });
+  await check('REGION FAIL-CLOSED: jo\'natmada qabul tumani yo\'q (noma\'lum) — rad, side=destination', async () => {
+    const R = 'shpREG0005';
+    await seedShipment(R, { destination: { regionId: 'xorazm' } });
+    await assert.rejects(() => api.fund({ shipmentId: R }, ctx), regionDenied('destination'));
+    await untouched(R);
+  });
+  await check('REGION: allaqachon to\'langan jo\'natma — tuman yopilsa ham idempotent javob (yangi pul harakati yo\'q)', async () => {
+    const R = 'shpREG0006';
+    await seedShipment(R);
+    await api.fund({ shipmentId: R }, ctx);
+    await db.collection('geo_district_modules').doc('gurlan').set({ modules: { logistics: { status: 'hidden' } }, manualModules: ['logistics'] });
+    moduleGate.resetCache();
+    const r = await api.fund({ shipmentId: R }, ctx);
+    assert.strictEqual(r.idempotent, true);
+    assert.strictEqual(await wallet(), 60000);
   });
 
   await lossTests();

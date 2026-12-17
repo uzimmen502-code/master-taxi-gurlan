@@ -10,7 +10,8 @@
  *   - LAZY bog'lash so'rov orqali, yangisi birinchi, takrorsiz;
  *   - to'lov → qabul qiluvchi xabari bir marta (trigger takrori);
  *   - jo'natuvchi + qabul qiluvchi nuqtasi → LEG-1 kuryeri olishda FROM→TO (haqiqiy tranzaksiya);
- *   - olgach: qabul qiluvchi kuryer joyini ko'radi (presence `Timestamp`), telefonlar yo'q;
+ *   - olgach: qabul qiluvchi kuryer joyini ko'radi (presence `Timestamp`); telefon faqat `legs[].phone`
+ *     (LEG kuryeri, ega 2026-12-17), jo'natuvchi telefoni yo'q;
  *   - poyga: setRecipientLocation ‖ scanHandover — kuryerdagi marshrut saqlangan nuqta bilan bir xil.
  */
 'use strict';
@@ -113,7 +114,11 @@ async function reset(extra) {
     const one = await api.makeListIncomingParcels(d)({ shipmentId: sid }, ctx(RCPT));
     assert.strictEqual(one.parcels[0].inDelivery, true);
     assert.deepStrictEqual([one.parcels[0].courier.lat, one.parcels[0].courier.lng], [41.85, 60.39]);
-    assert.ok(!JSON.stringify(one).includes(K1) && !JSON.stringify(one).includes(OWNER));
+    // Эга 2026-12-17: битта посилка режимида `legs[].phone` — LEG курьерининг телефони (боғланган қабул
+    // қилувчига); бошқа ҳеч қаерда курьер ёки жўнатувчи рақами йўқ.
+    assert.deepStrictEqual(one.parcels[0].legs.map((l) => l.phone), [K1]);
+    const { legs: _legs, ...rest } = one.parcels[0];
+    assert.ok(!JSON.stringify(rest).includes(K1) && !JSON.stringify(one).includes(OWNER));
     const pins = await api.makeGetShipmentPins(d)({ shipmentId: sid }, ctx(RCPT));
     assert.deepStrictEqual(pins, { sender: null, recipient: { lat: 41.856, lng: 60.391 } });
   });

@@ -1,7 +1,7 @@
 import 'package:flutter/services.dart';
 
 /// Туғилган сана майдони: фақат рақам, `КК.ОО.ЙЙЙЙ` (нуқталар ўзи қўйилади, 8 рақамгача).
-/// Онбординг ва бош саҳифадаги мажбурий «ёш ва жинс» ойнаси ([showProfileRequiredSheet]) — бир хил.
+/// Умумий (онбординг ва бошқа сана майдонлари бир хил ёзилиши учун).
 class BirthDateInputFormatter extends TextInputFormatter {
   @override
   TextEditingValue formatEditUpdate(

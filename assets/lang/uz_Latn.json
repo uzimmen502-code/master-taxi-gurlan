@@ -7760,9 +7760,5 @@
   "contact_reveal_limit": "Bugungi çeklov tugadi ({limit} ta raqam). Ertaga qayta urinib köring.",
   "contact_reveal_hidden": "Egasi raqamini yaşirgan. «Yoziş» orqali boğlaning.",
   "contact_reveal_unavailable": "Bu e'lon vaqtinça mavjud emas — raqamni körsatib bölmaydi",
-  "ob_err_birth_required": "Tuğilgan kuningizni kiriting",
-  "pgate_title": "Ma'lumotingizni töldiring",
-  "pgate_body": "Davom etiş uçun tuğilgan kuningiz va jinsingizni kiriting.",
-  "pgate_save_failed": "Saqlab bölmadi. Internetni tekşirib, qayta urinib köring.",
-  "pgate_gender_locked": "Jinsni özgartiriş — Profilda, admin tasdiği bilan."
+  "ob_err_birth_required": "Tuğilgan kuningizni kiriting"
 }

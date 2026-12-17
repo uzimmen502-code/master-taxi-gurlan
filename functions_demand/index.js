@@ -311,6 +311,7 @@ exports.adminReactivateLeg = fn.https.onCall(wrapCallable(
  * ADMIN — qulflangan zanjirda (assemble_all) kuryer tushib qoldi (2026-11-07):
  * shu LEG qayta ochiladi (matching + push), qolgan LEG'lar kuryerini saqlaydi,
  * zanjir `locked`da qoladi. Idempotent, `logistics_audit`.
+ * Эга 2026-12-17: жўнатувчи ва қабул қилувчига «курьер алмашмоқда» (ҳодиса учун бир марта).
  */
 exports.adminReopenChainLeg = fn.https.onCall(wrapCallable(
   logisticsApi.makeAdminReopenChainLeg(logisticsDeps),

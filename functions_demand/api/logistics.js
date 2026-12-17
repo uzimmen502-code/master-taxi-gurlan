@@ -4176,6 +4176,10 @@ async function reopenLockedChainLegInTx(tx, {
  * Faqat `accepted` LEG (posilka hali olinmagan). Idempotent: LEG allaqachon
  * qayta ochilgan bo'lsa (`active` + `chainReopenedAt`) — hech narsa yozilmaydi.
  * Audit (41-band) AYNI tranzaksiyada.
+ *
+ * Хабар (эга 2026-12-17, CONFIRMED): курьер олиб ташлангач жўнатувчи ва боғланган қабул қилувчига
+ * `parcel_courier_changing` — «Қайта топшираман» билан айни шакл ва детерминистик калит
+ * (`{shipment}_{leg}_changing_r{reopenCount}`), ҳодиса учун БИР марта.
  */
 function makeAdminReopenChainLeg(deps) {
   const { db, now: nowFn } = deps;
@@ -4207,7 +4211,13 @@ function makeAdminReopenChainLeg(deps) {
           throw fail('failed-precondition', 'Bu LEG joriy marshrutda yo\'q', 'leg_superseded', { legId });
         }
         if (leg.status === sm.STATUS.ACTIVE && leg.chainReopenedAt) {
-          return { idempotent: true, claimed: Number((ship.chain || {}).claimed) || 0 };
+          return {
+            idempotent: true,
+            claimed: Number((ship.chain || {}).claimed) || 0,
+            legIndex: legIds.indexOf(legId),
+            legCount: legIds.length,
+            reopenCount: Number(leg.reopenCount || 0),
+          };
         }
         if ((ship.chain || {}).state !== L.CHAIN_STATE.LOCKED) {
           throw fail('failed-precondition', 'Zanjir qulflanmagan — kuryer o\'zi bo\'shata oladi', L.CHAIN_ERROR.NOT_LOCKED);
@@ -4232,7 +4242,9 @@ function makeAdminReopenChainLeg(deps) {
           auditDocId: (n) => `chain_reopen_${legId}_${n}`,
           auditFields: { kind: 'chain_leg_reopen', shipmentId, legId, by: adminId, reason },
         });
-        return { idempotent: false, claimed: r.claimed, legIndex: r.legIndex };
+        return {
+          idempotent: false, claimed: r.claimed, legIndex: r.legIndex, legCount: legIds.length, reopenCount: r.reopenCount,
+        };
       });
 
       let rematch = null;
@@ -4242,6 +4254,22 @@ function makeAdminReopenChainLeg(deps) {
             action: 'adminReopenChainLeg.rematch', result: 'error', errorCode: 'LEG_REMATCH_FAILED', shipmentId, legId, message: e.message,
           }));
         }
+      }
+      // Эга 2026-12-17: админ бириктирилган курьерни олиб ташлади — жўнатувчи ва боғланган қабул
+      // қилувчига «курьер алмашмоқда, янги курьер қидирилмоқда» (`releaseLogisticsLeg` билан АЙНИ
+      // калит: `reopenCount` ҳар қайта очишда битта — админ ва курьер йўли бир ҳодисада тўқнашмайди).
+      // Такрорий чақирувда ҳам чақирилади: биринчи уриниш йиқилган бўлса — энди ёзилади, бўлмаса
+      // `create()` такрорни рад этади (иккинчи хабар/push йўқ).
+      if (out.reopenCount > 0) {
+        await notifyParcelStepSafe(deps, {
+          event: 'courier_changing',
+          shipmentId,
+          legId,
+          legIndex: out.legIndex,
+          legCount: out.legCount,
+          courierId: null,
+          idKey: `${shipmentId}_${legId}_changing_r${out.reopenCount}`,
+        });
       }
       console.log(JSON.stringify({
         action: 'adminReopenChainLeg', result: out.idempotent ? 'idempotent' : 'ok', shipmentId, legId,

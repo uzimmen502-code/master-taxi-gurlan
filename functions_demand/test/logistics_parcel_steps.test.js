@@ -25,6 +25,7 @@ const tests = [];
 function ok(name, fn) { tests.push({ name, fn }); }
 
 const RCPT = '998905556677'; // orderPayload қабул қилувчиси
+const ADMIN_U = '998909990000'; // harness seed: role admin
 const COURIER_USER = {
   accountId: `acc${K1}`, name: 'Алишер 90 123 45 67', carModel: 'Cobalt', carColor: 'оқ', carPlate: '01 A 123 BC',
 };
@@ -397,10 +398,107 @@ ok('қайта топшириш (йиғилаётган занжир): `reopen`,
 });
 
 // ═══════════════════════════════════════════════════════════════════════
+// 2b) АДМИН курьерни олиб ташлади (adminReopenChainLeg) — «курьер алмашмоқда» (эга 2026-12-17)
+// ═══════════════════════════════════════════════════════════════════════
+const adminReopen = (db, sid, legId, now) => api.makeAdminReopenChainLeg(deps(db, now))(
+  { shipmentId: sid, legId, reason: 'kuryer kasal' }, ctx(ADMIN_U));
+const changingOf = (db, sid, legId) => Object.entries(steps(db))
+  .filter(([k]) => k.startsWith(`parcelStep_${sid}_${legId}_changing_`));
+
+/** Қулфланган занжир: LEG-2 ва LEG-3 — F1, LEG-1 — K1. */
+async function lockedChain(db) {
+  const { sid, legIds } = await newChain(db);
+  await fund(db, sid);
+  await accept(db, legIds[1], F1);
+  await accept(db, legIds[2], F1);
+  await accept(db, legIds[0], K1);
+  assert.strictEqual(db.dump('shipments')[sid].chain.state, 'locked');
+  return { sid, legIds };
+}
+
+ok('админ қайта очди: жўнатувчи + қабул қилувчига «курьер алмашмоқда» (ўз тилида), олиб ташланган курьерга эмас; такрор — хабарсиз; яна олинса ва яна очилса — янги ҳодиса (r2)', async () => {
+  const db = chainFresh({ [`users/${RCPT}`]: { name: 'Olim', appLang: 'ru' } });
+  const { sid, legIds } = await lockedChain(db);
+  const r = await adminReopen(db, sid, legIds[1]);
+  assert.deepStrictEqual([r.ok, r.idempotent, r.claimed], [true, false, 2]);
+  const ch = Object.fromEntries(changingOf(db, sid, legIds[1]));
+  const key = `parcelStep_${sid}_${legIds[1]}_changing_r1_`;
+  assert.deepStrictEqual(Object.keys(ch).sort(), [`${key}${OWNER}`, `${key}${RCPT}`].sort());
+  const nO = ch[`${key}${OWNER}`];
+  assert.strictEqual(nO.title, 'Курьер алмашмоқда');
+  assert.strictEqual(nO.body, `Посилка ${db.dump('shipments')[sid].trackingNumber}: курьер алмашмоқда, янги курьер қидирилмоқда.`);
+  assert.deepStrictEqual([nO.dataType, nO.targetUserId, nO.source, nO.audience], ['logistics_courier_changing', OWNER, 'logistics', 'user']);
+  assert.strictEqual(ch[`${key}${RCPT}`].title, 'Курьер меняется', 'qabul qiluvchi tili — ru');
+  assert.ok(!Object.values(steps(db)).some((n) => n.targetUserId === F1 && n.dataType === 'logistics_courier_changing'), 'olib tashlangan kuryerga emas');
+  for (const n of Object.values(ch)) {
+    assertNoPhoneInTexts(n, 'changing');
+    for (const p of [F1, F1.slice(3), OWNER, RCPT]) assert.ok(!JSON.stringify(n.i18n).includes(p), `telefon ${p}`);
+  }
+  // Админ такрор босди — idempotent, иккинчи хабар йўқ.
+  const again = await adminReopen(db, sid, legIds[1], new Date(NOW.getTime() + 5000));
+  assert.strictEqual(again.idempotent, true);
+  assert.strictEqual(changingOf(db, sid, legIds[1]).length, 2);
+  // Ўша курьер (F1) қайта олди, админ яна олиб ташлади — бу ЯНГИ ҳодиса: r2, яна бир марта.
+  await accept(db, legIds[1], F1);
+  assert.strictEqual(db.dump('demands')[legIds[1]].assignment.providerId, F1);
+  await adminReopen(db, sid, legIds[1]);
+  await adminReopen(db, sid, legIds[1]);
+  const all = changingOf(db, sid, legIds[1]).map(([k]) => k);
+  assert.strictEqual(all.length, 4);
+  assert.ok(all.includes(`parcelStep_${sid}_${legIds[1]}_changing_r2_${OWNER}`));
+  assert.ok(all.includes(`parcelStep_${sid}_${legIds[1]}_changing_r2_${RCPT}`));
+});
+
+ok('админ қайта очиш РАД этилди (йиғилаётган занжир / посилка олинган / админ эмас) — хабар йўқ; қабул қилувчи боғланмаган — фақат жўнатувчи', async () => {
+  const db = chainFresh();
+  const { sid, legIds } = await newChain(db);
+  await fund(db, sid);
+  await accept(db, legIds[0], K1);
+  await assert.rejects(() => adminReopen(db, sid, legIds[0]), reason(L.CHAIN_ERROR.NOT_LOCKED));
+  await accept(db, legIds[1], F1);
+  await accept(db, legIds[2], F1);
+  const secret = db.docs.get(`shipments/${sid}/private/secrets`).qrSecret;
+  await api.makeScanHandover(deps(db))({ legId: legIds[0], code: L.handoverCodeFor(sid, secret), photoUrls: PHOTO }, ctx(K1));
+  await assert.rejects(() => adminReopen(db, sid, legIds[0]), reason('leg_not_reopenable'), 'posilka kuryerda — rad');
+  await assert.rejects(() => api.makeAdminReopenChainLeg(deps(db))({ shipmentId: sid, legId: legIds[1], reason: 'xxx' }, ctx(OWNER)),
+    (e) => e.code === 'permission-denied', 'admin emas');
+  assert.deepStrictEqual(changingOf(db, sid, legIds[0]), []);
+  assert.deepStrictEqual(changingOf(db, sid, legIds[1]), []);
+  // Чегара: қабул қилувчи AVA'да йўқ (боғланмаган) — фақат жўнатувчи, оқим бузилмайди.
+  const r = await adminReopen(db, sid, legIds[2]);
+  assert.strictEqual(r.idempotent, false);
+  assert.deepStrictEqual(changingOf(db, sid, legIds[2]).map(([, n]) => n.targetUserId), [OWNER]);
+});
+
+ok('админ қайта очиш: хабар ёзиш йиқилди → қайта очиш бажарилди; админ такрор босса — хабар БИР марта ёзилади', async () => {
+  const db = chainFresh({ [`users/${RCPT}`]: { name: 'Olim' } });
+  const { sid, legIds } = await lockedChain(db);
+  const realBatch = db.batch.bind(db);
+  let broken = true;
+  db.batch = () => {
+    const b = realBatch();
+    const commit = b.commit.bind(b);
+    b.commit = async () => { if (broken) throw new Error('UNAVAILABLE: tarmoq'); return commit(); };
+    return b;
+  };
+  const origErr = console.error; console.error = () => {};
+  try {
+    const r1 = await adminReopen(db, sid, legIds[1]);
+    assert.strictEqual(r1.idempotent, false);
+  } finally { console.error = origErr; }
+  assert.strictEqual(db.dump('demands')[legIds[1]].status, 'active', 'qayta ochish bajarildi');
+  assert.deepStrictEqual(changingOf(db, sid, legIds[1]), []);
+  broken = false;
+  assert.strictEqual((await adminReopen(db, sid, legIds[1])).idempotent, true);
+  assert.strictEqual(changingOf(db, sid, legIds[1]).length, 2);
+  await adminReopen(db, sid, legIds[1]);
+  assert.strictEqual(changingOf(db, sid, legIds[1]).length, 2, 'takrorsiz');
+});
+
+// ═══════════════════════════════════════════════════════════════════════
 // 3) «ҚЎНҒИРОҚ» (getParcelCourierPhone) ВА КУЗАТУВ ЗАНЖИРИ
 // ═══════════════════════════════════════════════════════════════════════
 const callPhone = (db, data, who) => api.makeGetParcelCourierPhone(deps(db))(data, ctx(who));
-const ADMIN_U = '998909990000'; // harness seed: role admin
 
 ok('қўнғироқ: жўнатувчи ва қабул қилувчи — фақат фаол LEG курьери; бегона/курьер/админ — рад; фаол эмас — рад; аудит рақамсиз, кунига бир марта', async () => {
   const db = fresh({ [`users/${RCPT}`]: { name: 'Olim' } });

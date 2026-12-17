@@ -73,6 +73,7 @@ class _FakeRepo implements LogisticsRepository {
     required String recipientPhone,
     String note = '',
     DateTime? termsAcceptedAt,
+    String? termsVersion,
     RecipientPin? recipientLocation,
     RecipientPin? senderLocation,
   }) async {
@@ -285,6 +286,8 @@ void main() {
       // Нуқта нархга таъсир қилмайди — «Буюртма бериш» жойида қолади.
       expect(find.text('logistics_place_order'), findsOneWidget);
 
+      // Жўнатиш шартларига розилик — мажбурий (эга 2026-12-17).
+      await tapText(tester, 'logistics_terms_accept');
       await tapText(tester, 'logistics_place_order');
       expect(repo.created, hasLength(1));
       expect(repo.created.single['pin'], _pin);
@@ -304,6 +307,7 @@ void main() {
       await tester.pumpAndSettle();
       await fillForm(tester);
       await tapText(tester, 'logistics_get_quote');
+      await tapText(tester, 'logistics_terms_accept');
       await tapText(tester, 'logistics_place_order');
       expect(repo.created, hasLength(1));
       expect(repo.created.single['pin'], isNull);

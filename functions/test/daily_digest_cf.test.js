@@ -179,10 +179,38 @@ async function main() {
   });
 
   // ── Ҳақиқий манбалар (SOURCES) — тутун тести ──
-  await check('C9 ҳақиқий SOURCES: ҳар манба сўрови хатосиз ўтади (select майдонлари, тур)', async () => {
-    const r = await dd.runDistrictDigest(db, admin, { nowMs: T0 + 50 * H, force: true });
+  await check('C9 ҳақиқий SOURCES: ҳар манба бир сўров, туман ва мамлакат ҳужжатлари калитлари тўғри', async () => {
+    const TN = T0 + 50 * H;
+    const at = (hAgo) => TS.fromMillis(TN - hAgo * H);
+    // Эски тест ҳужжатлари ҳалақит бермасин: ҳолатни нолдан бошлаймиз.
+    await clearEmulator();
+    await db.doc('settings/daily_digest').set({ stage: 'public' });
+    const w = [
+      ['ads/a1', { type: 'ad', status: 'active', districtId: 'gurlan', createdAt: at(1) }],
+      ['ads/a2', { type: 'work', status: 'active', districtId: 'gurlan', createdAt: at(2), vacancy: { position: 'x' } }],
+      ['ads/a3', { type: 'service', status: 'pending', districtId: 'gurlan', createdAt: at(2) }],
+      ['ads/a4', { type: 'cheap_product', status: 'active', districtId: 'xiva', createdAt: at(3) }],
+      ['tv_shop_items/s1', { status: 'active', kind: 'product', districtId: 'gurlan', createdAt: at(1), priceTracked: 5, priceSince: at(40) }],
+      ['tv_shop_items/s2', { status: 'active', kind: 'service', districtId: 'gurlan', createdAt: at(30), priceTracked: 9000,
+        priceSince: at(4), priceHistory: [{ price: 10000 }] }],
+      ['businesses/b1', { status: 'active', category: 'manufacturing', districtId: 'xiva', createdAt: at(5) }],
+      ['businesses/b2', { status: 'active', category: 'retail', districtId: 'gurlan', createdAt: at(5) }],
+      ['wholesale_products/w1', { status: 'active', market: 'wholesale', publishedAt: at(6), createdAt: at(30) }],
+      ['wholesale_products/w2', { status: 'active', market: 'china', publishedAt: at(6) }],
+      ['wholesale_sellers/998901111111', { approvalStatus: 'approved', createdAt: at(7) }],
+      ['yuk_listings/y1', { status: 'active', from: 'Гурлан', to: 'Тошкент', createdAt: at(8) }],
+    ];
+    for (const [p, d] of w) await db.doc(p).set(d);
+    const r = await dd.runDistrictDigest(db, admin, { nowMs: TN });
     assert.strictEqual(r.result, 'ok', JSON.stringify(r));
     for (const src of dd.SOURCES) assert.ok(r.sources[src.key], src.key);
+    const g = await get('district_digest/gurlan');
+    assert.deepStrictEqual(g.news, { ads: 1, jobs: 1, products: 1, priceDrops: 1, businesses: 1 });
+    assert.deepStrictEqual(g.opportunities, { jobs: 1 });
+    assert.deepStrictEqual((await get('district_digest/xiva')).news, { ads: 1, businesses: 1 });
+    assert.deepStrictEqual((await get('district_digest_meta/national')).opportunities, { factories: 1, wholesale: 1, suppliers: 1, transport: 1 });
+    // ПИИ йўқ: ҳужжатларда фақат сонлар.
+    assert.ok(!JSON.stringify(g).includes('998'));
   });
 
   // ── getMyDigest ──

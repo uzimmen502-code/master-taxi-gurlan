@@ -33,7 +33,7 @@
 | `executeAccountDeletions` | default | us-central1 | pubsub `every 60 minutes` | янги қадам `delete_view_stats` (`shop_stats` кунлик + `shop_stats_total`, эски рақам ҳам) |
 | `assistantGetStatus` | default | us-central1 | callable | меҳмон (аноним сессия, телефонсиз) энди `unauthenticated` эмас — фақат `{enabled, guest:true}` (сервер калити; ПИИ/лимит/пакет йўқ); auth йўқ — аввалгидек рад. `origin/feat/ai-guest-status-srv` 6688992a |
 | `quoteLogisticsOrder` | demand | europe-west1 | callable | «очиқ ҳудуд» дарвозаси (FAIL-CLOSED) |
-| `createLogisticsOrder` | demand | europe-west1 | callable | «очиқ ҳудуд» дарвозаси (FAIL-CLOSED); идемпотент такрор — эски буюртма қайтади |
+| `createLogisticsOrder` | demand | europe-west1 | callable | «очиқ ҳудуд» дарвозаси (FAIL-CLOSED); идемпотент такрор — эски буюртма қайтади; Почта шартлари: `termsAcceptedAt` = СЕРВЕР вақти, янги `termsVersion` майдони (8-бўлим) |
 | `acceptLeg` | demand | europe-west1 | callable | посилка қадами хабари «курьер бириктирилди» |
 | `scanHandover` | demand | europe-west1 | callable | хабар «олди» / «кейинги курьерга топширди» |
 | `confirmDelivery` | demand | europe-west1 | callable | хабар «етказилди» (нақдда ҳам) |
@@ -93,3 +93,25 @@
    (жонли 361cabf7) устига кўчирилган дайжест блоклари билан (3-бўлим) — B босқичидаги алоҳида иш, ҳали ҚИЛИНМАГАН.
 5. `settings/daily_digest` йўқ = OFF — `dailyDigestRun` ҳеч нарса ёзмайди. Илова `district_digest`ни фақат янги
    rules билан ўқий олади — босқични rules deploy'идан КЕЙИН ёқиш (INFERRED тартиб).
+6. Почта шартлари (8-бўлим): APK 149 ҳар доим тўғри шаклдаги версия юборади (`logistics_terms_v1_2026-12-17`, CONFIRMED
+   `rel/149-app`), шунинг учун deploy тартиби муҳим эмас (INFERRED). Илова шарҳи «сервер `termsVersion`ни сақламайди»
+   (`logistics_repository.dart`, `logistics_send_screen.dart`) бу deploy'дан кейин эскиради.
+
+## 8. Почта шартлари — сервер вақти + версия (эга «ҳа», 2026-12-18; CLAUDE.md 18-банд)
+
+**What:** `createLogisticsOrder` (`functions_demand/api/logistics.js`, `termsAcceptanceOf`) клиентнинг `termsAcceptedAt`
+қийматини фақат «рози: ҳа/йўқ» белгиси деб олади (`true` ёки бўш бўлмаган матн = ҳа). Сақланадиган `termsAcceptedAt` —
+СЕРВЕР вақти (клиент санаси — ўтмиш/келажак/ўқилмайдиган — эътиборсиз). Янги майдон `logistics_orders.termsVersion`:
+бўш эмас, ≤ 64 белги, `/^logistics_terms_v\d+_[0-9-]+$/` — тўғри шакл сақланади; бузуқ қиймат (бўш, узун, бошқа шакл,
+матн эмас) → `invalid-argument`, `details.reason = terms_version_invalid` (янги reason, паритет фикстурасида), ҳеч нарса
+ўқилмай/ёзилмай рад (идемпотентлик калити ҳам банд бўлмайди). Розиликсиз версия сақланмайди (`null`).
+LEG (`demands/{legId}.termsAcceptedAt`) аввалгидек ORDER қийматидан кўчади — энди сервер вақти.
+**Why:** клиент санасига ишониб бўлмайди; қайси шартлар матнига рози бўлингани исботланиши керак.
+**Impact / backward compatibility:** эски APK (148) шартларни умуман юбормайди (CONFIRMED `deploy/apk-148r`) — унинг
+буюртмалари аввалгидек ўтади, `termsAcceptedAt: null`, `termsVersion: null` (рад ЭТИЛМАЙДИ). Шартларни ҳамма учун
+МАЖБУРИЙ қилиш — мажбурий янгиланишдан кейинги алоҳида C босқичи қарори (PROPOSED, ҳали қилинмаган).
+Эски ҳужжатларда `termsVersion` йўқ — ўқувчилар `null` деб қабул қилиши керак; миграция керак эмас. Rules ўзгармаган
+(`logistics_orders` — `write: false`, CONFIRMED). Буюртма учун алоҳида audit/history коллекцияси ЙЎҚ (CONFIRMED:
+яратишда фақат ORDER/SHIPMENT/LEG/`route_plans`/идемпотентлик; `custody_events` — фақат handover'да).
+Тестлар: `logistics_api.test.js` +3 (сохта сана → сервер вақти ORDER+LEG'да; 64 белги чегара; 12 хил бузуқ версия рад,
+5 коллекция бўш; эски APK шартларсиз ўтади), паритет `docs.order` шакли (`termsVersion`).

@@ -22,6 +22,7 @@ import 'package:ava_gurlan/features/supermarket/screens/sm_category_screen.dart'
 import 'package:ava_gurlan/features/supermarket/widgets/sm_showcase_widgets.dart';
 import 'package:ava_gurlan/features/supermarket/screens/sm_checkout_screen.dart';
 import 'package:ava_gurlan/features/supermarket/screens/sm_group_screen.dart';
+import 'package:ava_gurlan/features/supermarket/screens/sm_offer_detail_screen.dart';
 import 'package:ava_gurlan/features/supermarket/screens/supermarket_home_screen.dart';
 import 'package:ava_gurlan/features/supermarket/supermarket_controller.dart';
 import 'package:ava_gurlan/features/supermarket/widgets/sm_order_cancel_bar.dart';
@@ -576,6 +577,29 @@ void main() {
       await t.pumpAndSettle();
       expect(t.widget<SupermarketHomeScreen>(find.byType(SupermarketHomeScreen, skipOffstage: false)).initialFromBubble,
           isFalse);
+    });
+
+    // «Қаердан олсам арзон?» натижаси (эга 2026-12-18): гуруҳ устида шу таклифнинг тафсилоти — саватга ўша ердан.
+    testWidgets('openSupermarketWith initialOfferId: гуруҳ + таклиф тафсилоти; таклиф йўқ/бошқа гуруҳда — фақат гуруҳ',
+        (t) async {
+      await tall(t);
+      await t.pumpWidget(_app(const Scaffold(body: Text('app_home'))));
+      final nav = t.state<NavigatorState>(find.byType(Navigator));
+      unawaited(openSupermarketWith(nav, controller: _controller(), initialGroupId: 'potato', initialOfferId: 'p1'));
+      await t.pumpAndSettle();
+      expect(groupStack(t), ['potato']);
+      final detail = t.widget<SmOfferDetailScreen>(find.byType(SmOfferDetailScreen));
+      expect(detail.offer.id, 'p1');
+      nav.popUntil((r) => r.isFirst);
+      await t.pumpAndSettle();
+      for (final missing in ['nope', 'm1']) {
+        unawaited(openSupermarketWith(nav, controller: _controller(), initialGroupId: 'potato', initialOfferId: missing));
+        await t.pumpAndSettle();
+        expect(groupStack(t), ['potato'], reason: missing);
+        expect(find.byType(SmOfferDetailScreen), findsNothing, reason: '$missing: каталогда йўқ ёки бошқа гуруҳ');
+        nav.popUntil((r) => r.isFirst);
+        await t.pumpAndSettle();
+      }
     });
 
     testWidgets('бошланғич гуруҳ: юклаш пайтида Супермаркет ёпилса — илова бош саҳифаси устига очилмайди', (t) async {

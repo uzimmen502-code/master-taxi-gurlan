@@ -339,6 +339,15 @@ function orderableNow(d) {
 }
 
 /**
+ * Таклиф ОДДИЙ харидорга ҳозир буюртма қилинадими (деҳқон режимисиз қисм): объект, намуна эмас (`smSample`), ўчирилмаган
+ * (`smDeleted`) ва orderableNow. ЯГОНА предикат (7-банд): buildIndex ва нарх қидируви (price_search.js, эга 2026-12-18).
+ * Деҳқон режими — алоҳида farmerClosedFor (шартномалар жонли ўқилади).
+ */
+function orderableOffer(d) {
+  return isPlainObject(d) && d.smSample !== true && d.smDeleted !== true && orderableNow(d);
+}
+
+/**
  * Шартномали деҳқон таклифи ОДДИЙ харидорга ёпиқми — буюртма йўли кўзгуси (supermarket.js placeSupermarketOrder:
  * farmerDirect.planFarmerOrder → sm_farmer_contracts/{sellerId} contractActive → farmerDirectOpen): ҳамкор таклифи
  * (smPartnerKey), деҳқон гуруҳида, сотувчисининг шартномаси БУГУН кучда (`contracted` — partnerKey'лар, жонли
@@ -579,7 +588,7 @@ function buildIndex({ offers, groupUnits, cfg, held = new Set(), heldRefs = new 
     stats.offers += 1;
     const d = o && o.data;
     const id = o && typeof o.id === 'string' ? o.id : '';
-    if (!id || !isPlainObject(d) || d.smSample === true || d.smDeleted === true || !orderableNow(d)) continue;
+    if (!id || !orderableOffer(d)) continue;
     const price = sm.buyerPriceOf(d);
     if (!Number.isInteger(price) || price <= 0) continue;
     if (farmerClosedFor(d, farmer, contracted)) { stats.farmerClosed += 1; continue; }
@@ -977,6 +986,6 @@ module.exports = {
   MODULE, INDEX, DAYS, GROUPS, FLAGS, CONFIG_DOC, SCHEDULE, SCHEMA, DEFAULTS, MAX_ROWS, INDEX_RULES, APP_CATALOG_LIMIT, PRODUCT_FIELDS,
   MODULE_DEFAULTS_DOC, SM_MODULE_ID, HISTORY_MAX, EXCLUDE_GROUPS_MAX,
   configOf, dayKeyOf, addDays, groupUnitsOf, basisOf, medianX2, isOutlier, varietyIdOf, sellerKeyOf, canonicalUnitOf, minOrderMilliOf,
-  orderableNow, farmerClosedFor, ruleKeyOf, openRegionsOf, appendHistory, planFlagWrite, planFlagClear, planHeldFlagWrite, buildIndex, withHistory,
+  orderableNow, orderableOffer, farmerClosedFor, ruleKeyOf, openRegionsOf, appendHistory, planFlagWrite, planFlagClear, planHeldFlagWrite, buildIndex, withHistory,
   loadOpenRegions, runPriceIndex, attachSmPriceIndex, sellerDistrictsOf, districtFieldOf, DISTRICT_ID_RE,
 };

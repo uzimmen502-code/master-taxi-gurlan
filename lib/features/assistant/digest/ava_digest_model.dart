@@ -261,7 +261,7 @@ class AvaDigestRow {
 
 /// 1-бўлим қаторлари (бўш бўлса — бўлим яширилади). [favoriteTitle] — ♥ рўйхатидаги ном (қурилмада бор бўлса);
 /// [placeName] — вилоят/туман id → ном (йўқ бўлса — '' ва жўнатма қатори жойсиз матн билан).
-/// [hasShopStats] — «бугун N киши кўрди» фақат дўкони бор фойдаланувчига (кўриш маълумоти — дўкон статистикаси).
+/// Кўришлар қатори — фақат сервер `views.today` > 0 берса (дўкон/маҳсулот кўришлари — дўкон статистикасига олиб боради).
 List<AvaDigestRow> avaDigestWaitingRows(
   AvaDigestPersonal p, {
   String Function(String collection, String itemId)? favoriteTitle,

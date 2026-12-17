@@ -48,6 +48,12 @@
 - `daily_digest_state/**` — match йўқ = клиентга ёпиқ.
 - Ҳажм: манба 330016 B → deploy нусхаси 166510 B (чегара 262144, бўш 95634) — `build_firestore_rules.js --check`.
 - `storage.rules`, `firebase.json` — ўзгармаган.
+- **ДИҚҚАТ (CONFIRMED, git + хотира 2026-12-15):** жонли Firestore rules манбаи — `feat/rules-liked-mirror` 361cabf7
+  (махфийлик 1/2-қисм, queue майдон турлари), бу lineage'нинг `firestore.rules` ЭМАС. Шунинг учун бу ердаги 5 та rules
+  тести (privacy_wave1/2, queue_type, queue_sort_key_guard, marshrut_queue_positions) асос 572aae8e да ҳам айни сонлар
+  билан йиқилади (merge сабаб эмас). Юқоридаги 4 та дайжест блоки rules-liked устига КЎЧИРИЛИБ, ўша ерда
+  `daily_digest_rules` + build-rules текширилгандан кейингина deploy қилиниши керак; `rel/149-srv` нинг
+  `firestore.rules` ини тўғридан-тўғри deploy қилиш махфийлик 2-қисмини орқага қайтаради.
 
 ## 4. Янги коллекциялар (фақат сервер ёзади)
 
@@ -76,4 +82,7 @@
    чиқса — оралиқда икки хабар. Иккаласини бир ойнада deploy қилиш (кетма-кетлик — эга қарори).
 3. `fundShipmentEscrow` дарвозаси — эски буюртма тўлови ҳам рад бўлиши мумкин (`awaiting_payment`да қолади; кодда
    PROPOSED деб белгиланган — эга тасдиғи керак).
-4. Rules — алоҳида командада, stripped нусхадан (`build/firestore_rules/firestore.rules`).
+4. Rules — алоҳида командада, stripped нусхадан (`build/firestore_rules/firestore.rules`), ва фақат rules-liked
+   (жонли 361cabf7) устига кўчирилган дайжест блоклари билан (3-бўлим) — B босқичидаги алоҳида иш, ҳали ҚИЛИНМАГАН.
+5. `settings/daily_digest` йўқ = OFF — `dailyDigestRun` ҳеч нарса ёзмайди. Илова `district_digest`ни фақат янги
+   rules билан ўқий олади — босқични rules deploy'идан КЕЙИН ёқиш (INFERRED тартиб).

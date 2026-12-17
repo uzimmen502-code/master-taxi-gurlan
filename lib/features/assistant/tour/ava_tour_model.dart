@@ -167,6 +167,11 @@ class AvaTourOutcome {
   final AvaTourPersona? persona;
 
   bool get completed => end == AvaTourEnd.finished;
+
+  /// Тур бош экранда тугади (якун, «Ўтказиб юбориш», «×») — бош экран силлиқ тепага қайтади (2026-12-17 веб
+  /// текшируви: экран охирги қадам жойида қолиб кетарди). Амал/рўйхатдан ўтиш — бошқа экран очилади; «Кейинроқ» —
+  /// саломлашишда, экран сурилмаган.
+  bool get returnsHomeToTop => end == AvaTourEnd.finished || end == AvaTourEnd.skipped || end == AvaTourEnd.closed;
 }
 
 /// Қурилмадаги белгилар (SharedPreferences, ҳар бири try/catch — хусусий ойна/тозаланган маълумотда ҳам ишлайди).

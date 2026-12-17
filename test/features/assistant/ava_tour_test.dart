@@ -7,6 +7,7 @@ import 'dart:math' as math;
 import 'package:ava_gurlan/features/assistant/floating/ava_bubble_overlay.dart' show avaBubbleBand, kAvaBubbleSize;
 import 'package:ava_gurlan/features/assistant/tour/ava_tour_model.dart';
 import 'package:ava_gurlan/features/assistant/tour/ava_tour_overlay.dart';
+import 'package:ava_gurlan/features/home/home_screen.dart' show homeViewerName;
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -128,19 +129,55 @@ void main() {
       return top < hole.bottom && bottom > hole.top;
     }
 
-    test('элемент тепада — карточка пастида, робот оралиқда', () {
+    // Пастки меню / робот чегараси (пуфакча билан бир хил).
+    final bottomLimit = size.height - pad.bottom - 150;
+
+    test('элемент тепада — карточка пастида, робот карточка ИЧИДА (элементни ёпмайди), оралиқда', () {
       final hole = const Rect.fromLTWH(10, 90, 340, 130);
       final l = avaTourLayout(size: size, padding: pad, hole: hole, robot: true);
       expect(l.cardTop, isNotNull);
       expect(overlaps(l, hole), isFalse);
       expect(l.robot!.top, inInclusiveRange(band.top, band.bottom));
+      // 2026-12-17 веб текшируви: робот элемент остида «Барча хизматлар» ҳаволасини ёпарди — энди карточка ичида.
+      expect(l.robot, avaTourRobotInCard(l.cardTop!));
+      expect(l.robot!.top, greaterThan(l.cardTop!));
+      expect(l.robot!.left, greaterThan(kAvaTourCardSide));
+      expect(l.robot!.overlaps(hole), isFalse);
     });
-    test('элемент пастда (＋ тугма) — карточка тепасида, робот пастки 150 px га кирмайди', () {
-      final hole = const Rect.fromLTWH(140, 712, 80, 60);
-      final l = avaTourLayout(size: size, padding: pad, hole: hole, robot: true);
+    test('карточка пастки менюга тушмайди: пастки чети ≤ экран − 150 px (2026-12-17: ④–⑤ да y≈829 эди)', () {
+      for (final top in [60.0, 90.0, 200.0]) {
+        for (final robot in [true, false]) {
+          final hole = Rect.fromLTWH(10, top, 340, 120);
+          final l = avaTourLayout(size: size, padding: pad, hole: hole, robot: robot);
+          expect(l.cardTop, isNotNull, reason: 'top=$top');
+          expect(l.cardTop! + l.cardMaxHeight, lessThanOrEqualTo(bottomLimit), reason: 'top=$top robot=$robot');
+        }
+      }
+      // Саломлашиш ҳам.
+      final g = avaTourLayout(size: size, padding: pad, hole: null, robot: true);
+      expect(g.cardTop! + g.cardMaxHeight, lessThanOrEqualTo(bottomLimit));
+    });
+    test('элемент пастроқда, остида жой кам — карточка элемент ТЕПАСИДА', () {
+      final hole = const Rect.fromLTWH(10, 420, 340, 120);
+      final l = avaTourLayout(size: size, padding: pad, hole: hole, robot: true, cardHeight: 260);
       expect(l.cardBottom, isNotNull);
       expect(overlaps(l, hole), isFalse);
-      expect(l.robot!.bottom, lessThanOrEqualTo(size.height - pad.bottom - 150));
+      expect(l.robot!.overlaps(hole), isFalse);
+    });
+    test('элемент пастда (＋ тугма) — карточка тепасида, робот карточка ичида ва пастки 150 px га кирмайди', () {
+      final hole = const Rect.fromLTWH(140, 712, 80, 60);
+      final unmeasured = avaTourLayout(size: size, padding: pad, hole: hole, robot: true);
+      expect(unmeasured.cardBottom, isNotNull);
+      expect(unmeasured.robot, isNull, reason: 'карточка ҳали ўлчанмаган — робот аввалги жойида кутади');
+      final l = avaTourLayout(size: size, padding: pad, hole: hole, robot: true, cardHeight: 300);
+      expect(overlaps(l, hole), isFalse);
+      expect(l.robot, avaTourRobotInCard(l.cardBottom! - 300));
+      expect(l.robot!.overlaps(hole), isFalse);
+      expect(l.robot!.bottom, lessThanOrEqualTo(bottomLimit));
+      expect(l.robot!.top, greaterThanOrEqualTo(band.top));
+      // Жуда баланд карточка — энг катта баландлигигача қисқаради, робот барибир тепа 120 px га кирмайди.
+      final tall = avaTourLayout(size: size, padding: pad, hole: hole, robot: true, cardHeight: 2000);
+      expect(tall.robot!.top, greaterThanOrEqualTo(band.top));
     });
     test('роботсиз — робот йўқ, карточка барибир ёпмайди', () {
       final hole = const Rect.fromLTWH(10, 300, 340, 120);
@@ -164,10 +201,42 @@ void main() {
       expect(l.cardMaxHeight, greaterThanOrEqualTo(kAvaTourCardMinSpace - 1));
     });
     test('⑦ қадам — робот ўз жойида, ёритиш унинг атрофида', () {
-      final at = Rect.fromLTWH(size.width - 12 - kAvaBubbleSize, 600, kAvaBubbleSize, kAvaBubbleSize);
+      final at = Rect.fromLTWH(size.width - 12 - kAvaBubbleSize, 500, kAvaBubbleSize, kAvaBubbleSize);
       final l = avaTourLayout(size: size, padding: pad, hole: null, robot: true, robotAt: at);
       expect(l.robot, at);
       expect(overlaps(l, at.inflate(kAvaTourHolePad)), isFalse);
+    });
+  });
+
+  group('хира қатлам: ёритилган элемент очиқ (вебда ҳам)', () {
+    const full = Rect.fromLTWH(0, 0, 390, 844);
+    final rr = RRect.fromRectAndRadius(const Rect.fromLTWH(20, 100, 350, 90), const Radius.circular(kAvaTourHoleRadius));
+
+    // 2026-12-17 веб текшируви: CanvasKit'да `Path.combine(difference)` тешик экран ичида бўлса кесмасди — элемент хира.
+    test('битта even-odd йўл: тешик ичи бўялмайди, ташқариси бўялади', () {
+      final p = avaTourScrimPath(full, rr);
+      expect(p.fillType, PathFillType.evenOdd);
+      expect(p.contains(const Offset(195, 145)), isFalse, reason: 'тешик маркази');
+      expect(p.contains(const Offset(30, 110)), isFalse, reason: 'тешик бурчаги ичи');
+      expect(p.contains(const Offset(195, 400)), isTrue);
+      expect(p.contains(const Offset(5, 5)), isTrue);
+      expect(p.contains(const Offset(195, 95)), isTrue, reason: 'тешикнинг тепасида');
+    });
+    test('painter шу йўлни хира рангда чизади', () {
+      expect(
+        (Canvas c) => AvaTourScrimPainter(hole: rr.outerRect).paint(c, full.size),
+        paints
+          ..path(
+            color: kAvaTourDim,
+            includes: const [Offset(195, 400), Offset(5, 5)],
+            excludes: const [Offset(195, 145)],
+          ),
+      );
+    });
+    test('тур кодида Path.combine йўқ (вебда бузуқ)', () {
+      for (final f in Directory('lib/features/assistant/tour').listSync().whereType<File>()) {
+        expect(f.readAsStringSync().contains('Path.combine('), isFalse, reason: f.path);
+      }
     });
   });
 
@@ -326,6 +395,45 @@ void main() {
       }
     });
 
+    // 2026-12-17 веб текшируви: робот «Барча хизматлар»ни ва қўшни матнни ёпарди; ④–⑤ да карточка пастки менюга тушарди.
+    testWidgets('робот карточка ичида (сарлавҳа ёнида) — ёритилган элементни ёпмайди; карточка пастки менюга тушмайди',
+        (t) async {
+      await pumpTour(t);
+      await t.tap(find.byKey(AvaTourView.startKey));
+      await settle(t);
+      await t.tap(find.byKey(AvaTourView.personaKey(AvaTourPersona.sell)));
+      await settle(t);
+      final screen = t.view.physicalSize / t.view.devicePixelRatio;
+      for (final id in AvaTourStepId.values) {
+        for (var guard = 0; stepsSeen.last != id; guard++) {
+          expect(guard, lessThan(8), reason: 'қадам $id га етиб бормади');
+          await t.tap(find.byKey(AvaTourView.nextKey));
+          await settle(t);
+        }
+        final card = t.getRect(find.byKey(AvaTourView.cardKey));
+        final robot = t.getRect(find.byKey(AvaTourView.robotKey));
+        if (id == AvaTourStepId.robot) {
+          // ⑦ — робот ўз жойида (ёритилгани шу), карточкада ўрин йўқ.
+          expect(find.byKey(AvaTourView.robotSlotKey), findsNothing);
+          expect(card.overlaps(robot), isFalse);
+          continue;
+        }
+        final slot = t.getRect(find.byKey(AvaTourView.robotSlotKey));
+        expect(robot.topLeft.dx, closeTo(slot.left, 0.5), reason: id.name);
+        expect(robot.topLeft.dy, closeTo(slot.top, 0.5), reason: id.name);
+        expect(card.contains(robot.topLeft) && card.contains(robot.bottomRight - const Offset(1, 1)), isTrue,
+            reason: '${id.name}: робот карточка ичида');
+        final el = avaTourRectOf(keys[id]!.currentContext)!;
+        final visibleTop = Rect.fromLTWH(el.left, el.top, el.width, math.min(el.height, 120)).inflate(kAvaTourHolePad);
+        expect(robot.overlaps(visibleTop), isFalse, reason: '${id.name}: робот элементни ёпмайди');
+        if (id != AvaTourStepId.plus) {
+          expect(card.bottom, lessThanOrEqualTo(screen.height - 150 + 0.5), reason: '${id.name}: пастки менюдан юқорида');
+        } else {
+          expect(card.bottom, lessThanOrEqualTo(el.top), reason: '＋ пастки менюда — карточка унинг тепасида');
+        }
+      }
+    });
+
     testWidgets('«Ўтказиб юбориш» ва «×»', (t) async {
       await pumpTour(t);
       await t.tap(find.byKey(AvaTourView.startKey));
@@ -475,6 +583,36 @@ void main() {
       expect(src.contains('hold: _tourWalletHold'), isTrue);
       expect(src.contains('AvaTourHub.requests.addListener(_onTourRequested)'), isTrue);
       expect(src.contains('AvaTourHub.requests.removeListener(_onTourRequested)'), isTrue);
+    });
+    // 2026-12-17 веб текшируви: тур тугагач бош экран охирги қадам жойида қолиб кетарди.
+    test('якун / «Ўтказиб юбориш» / «×» — бош экран силлиқ тепага қайтади; бошқа ҳолларда сурилмайди', () {
+      for (final e in AvaTourEnd.values) {
+        final expected = e == AvaTourEnd.finished || e == AvaTourEnd.skipped || e == AvaTourEnd.closed;
+        expect(AvaTourOutcome(e).returnsHomeToTop, expected, reason: e.name);
+      }
+      final start = body('_startTour');
+      expect(start.contains('if (outcome.returnsHomeToTop) unawaited(_tourScrollTo(AvaTourStepId.wallet))'), isTrue);
+      // Тепага — мавжуд силлиқ сурилиш (animateTo; «ҳаракатни камайтириш» ёқиқ бўлса — jumpTo).
+      final scroll = body('_tourScrollTo');
+      expect(scroll.contains('target = pos.minScrollExtent'), isTrue);
+      expect(scroll.contains('_homeScroll.animateTo('), isTrue);
+    });
+    // 2026-12-17 веб текшируви: ② да тўхтаган одамчалар ва гап ёритилган Супермаркет карточкаси устида қоларди.
+    test('тур очиқ — одамчалар қатлами умуман кўринмайди (HomeCardsCrowdOverlay.hidden)', () {
+      expect(src.contains('crowdHidden: _tourActive'), isTrue);
+      final block = File('lib/features/home/widgets/home_markets_block.dart').readAsStringSync();
+      expect(block.contains('hidden: widget.crowdHidden'), isTrue);
+    });
+    // 2026-12-17: users/{phone} ҳужжатида `name` йўқ — салом исмсиз чиқарди, қурилмада исм бор эди.
+    test('исм: ҳужжатдаги исм; бўш бўлса — қурилмадаги (user_name); иккаласи бўш — исмсиз салом', () {
+      expect(homeViewerName('Дилшод Каримов', 'Бошқа'), 'Дилшод Каримов');
+      expect(homeViewerName('', 'Дилшод'), 'Дилшод');
+      expect(homeViewerName('   ', ' Дилшод '), 'Дилшод');
+      expect(homeViewerName(null, 'Дилшод'), 'Дилшод');
+      expect(homeViewerName('', ''), '');
+      expect(avaTourFirstName(homeViewerName('', '')), '');
+      expect(src.contains('homeViewerName(user?.name, home.name)'), isTrue);
+      expect(body('_startTour').contains('firstName: avaTourFirstName(_viewerName(_user, home))'), isTrue);
     });
     test('робот: ai_bubble ўчиқ — роботсиз; реклама нархи тарифдан (hardcode йўқ)', () {
       final start = body('_startTour');

@@ -65,6 +65,7 @@ class HomeCardsCrowdOverlay extends StatefulWidget {
     this.topCardHeight = 76,
     this.ceilingKey,
     this.paused,
+    this.hidden,
     this.viewerName = '',
     this.viewerGender = '',
     this.callTexts,
@@ -75,6 +76,10 @@ class HomeCardsCrowdOverlay extends StatefulWidget {
   /// устидан ўтарди) анимация тўхтайди ва ёзувлар карточка тепа четидан юқорига чизилмайди; `false` бўлганда ўша
   /// жойидан давом этади ([TickerMode] каби).
   final ValueListenable<bool>? paused;
+
+  /// `true` бўлганда (бош экранда — тур очиқ, 2026-12-17 веб текшируви) қатлам умуман чизилмайди — фақат карточкалар;
+  /// анимация тўхтайди ([paused] каби) ва `false` бўлганда ўша жойидан давом этади.
+  final ValueListenable<bool>? hidden;
 
   final Widget child;
   final List<String> phrases;
@@ -151,20 +156,24 @@ class _HomeCardsCrowdOverlayState extends State<HomeCardsCrowdOverlay> with Sing
   void initState() {
     super.initState();
     widget.paused?.addListener(_onPaused);
+    widget.hidden?.addListener(_onPaused);
     WidgetsBinding.instance.addPostFrameCallback((_) => _checkVisible());
   }
 
   @override
   void didUpdateWidget(covariant HomeCardsCrowdOverlay old) {
     super.didUpdateWidget(old);
-    if (old.paused != widget.paused) {
+    if (old.paused != widget.paused || old.hidden != widget.hidden) {
       old.paused?.removeListener(_onPaused);
+      old.hidden?.removeListener(_onPaused);
       widget.paused?.addListener(_onPaused);
+      widget.hidden?.addListener(_onPaused);
       _onPaused();
     }
   }
 
-  bool get _paused => widget.paused?.value ?? false;
+  bool get _hidden => widget.hidden?.value ?? false;
+  bool get _paused => (widget.paused?.value ?? false) || _hidden;
 
   void _onPaused() {
     if (!mounted) return;
@@ -257,6 +266,7 @@ class _HomeCardsCrowdOverlayState extends State<HomeCardsCrowdOverlay> with Sing
   @override
   void dispose() {
     widget.paused?.removeListener(_onPaused);
+    widget.hidden?.removeListener(_onPaused);
     _scroll?.removeListener(_checkVisible);
     _ticker.dispose();
     _time.dispose();
@@ -269,37 +279,48 @@ class _HomeCardsCrowdOverlayState extends State<HomeCardsCrowdOverlay> with Sing
     if (MediaQuery.disableAnimationsOf(context)) return widget.child;
     final family = DefaultTextStyle.of(context).style.fontFamily;
     final texts = _talkTexts(family);
+    final hidden = widget.hidden;
     return Stack(
       clipBehavior: Clip.none,
       children: [
         widget.child,
-        Positioned.fill(
-          child: IgnorePointer(
-            // Ён томонлари ва пасти — карточкалар чегарасида; тепаси — [ceilingKey] гача (ёзувлар учун).
-            child: ClipRect(
-              clipper: _UpToCeiling(_ceiling),
-              child: RepaintBoundary(
-                child: CustomPaint(
-                  key: const ValueKey('home_crowd_overlay_paint'),
-                  painter: _CrowdPainter(
-                    time: _time,
-                    ceiling: _ceiling,
-                    clear: _clearRects,
-                    texts: texts,
-                    origin: _origin,
-                    callFrom: _callFrom,
-                    start: widget.debugTimeOffset,
-                    fontFamily: family,
-                    base: widget.topCardHeight - 3,
-                  ),
+        // [hidden] — қатлам дарахтдан олинади (ҳолат — вақт, гаплар навбати — сақланади).
+        if (hidden != null)
+          ValueListenableBuilder<bool>(
+            valueListenable: hidden,
+            builder: (_, h, layer) => h ? const SizedBox.shrink() : layer!,
+            child: _layer(texts, family),
+          )
+        else
+          _layer(texts, family),
+      ],
+    );
+  }
+
+  Widget _layer(_TalkTexts texts, String? family) => Positioned.fill(
+        child: IgnorePointer(
+          // Ён томонлари ва пасти — карточкалар чегарасида; тепаси — [ceilingKey] гача (ёзувлар учун).
+          child: ClipRect(
+            clipper: _UpToCeiling(_ceiling),
+            child: RepaintBoundary(
+              child: CustomPaint(
+                key: const ValueKey('home_crowd_overlay_paint'),
+                painter: _CrowdPainter(
+                  time: _time,
+                  ceiling: _ceiling,
+                  clear: _clearRects,
+                  texts: texts,
+                  origin: _origin,
+                  callFrom: _callFrom,
+                  start: widget.debugTimeOffset,
+                  fontFamily: family,
+                  base: widget.topCardHeight - 3,
                 ),
               ),
             ),
           ),
         ),
-      ],
-    );
-  }
+      );
 }
 
 class _UpToCeiling extends CustomClipper<Rect> {

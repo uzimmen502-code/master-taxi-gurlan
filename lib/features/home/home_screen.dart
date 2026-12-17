@@ -641,6 +641,8 @@ class _HomeViewState extends State<_HomeView> {
       if (outcome.completed) unawaited(store.markDone());
     }
     if (!mounted) return;
+    // Якун / «Ўтказиб юбориш» / «×» — бош экран силлиқ тепага қайтади (2026-12-17 веб текшируви).
+    if (outcome.returnsHomeToTop) unawaited(_tourScrollTo(AvaTourStepId.wallet));
     switch (outcome.end) {
       case AvaTourEnd.finished:
         // ҲУК: «Бугун AVA'да» (B4) тур тугагач шу ерда очилади; ҳозир уланмаган (`null`).
@@ -1058,10 +1060,9 @@ class _HomeViewState extends State<_HomeView> {
     await _push(screen);
   }
 
-  /// Фойдаланувчи исми: `users/{phone}.name` ([UserModel.name]), ҳужжат йўқ бўлса — SharedPreferences
-  /// `user_name` ([HomeController.name]). Ҳамён карточкаси ва одамчалар чақириши (эга 2026-12-06) учун ягона манба.
-  String _viewerName(UserModel? user, HomeController home) =>
-      (user?.name ?? home.name).trim();
+  /// Фойдаланувчи исми ([homeViewerName]). Ҳамён карточкаси, одамчалар чақириши (эга 2026-12-06) ва тур саломи учун
+  /// ягона манба.
+  String _viewerName(UserModel? user, HomeController home) => homeViewerName(user?.name, home.name);
 
   /// Жинс: `users/{phone}.gender` ([UserModel.gender]), бўш бўлса — `user_gender` ([HomeController.gender]);
   /// қийматлар 'male' / 'female' (онбординг шуларни талаб қилади).
@@ -2584,6 +2585,9 @@ class _HomeViewState extends State<_HomeView> {
                               crowdCeilingKey: _searchCeilingKey,
                               // Қидирув натижалари очиқ ёки тур очиқ (эга 2026-12-17) — одамчалар тўхтайди.
                               crowdPaused: _crowdPaused,
+                              // Тур очиқ — одамчалар ва гаплари умуман кўринмайди (2026-12-17 веб текшируви: ② да
+                              // тўхтаган одамчалар ва гап ёритилган Супермаркет карточкаси устида қоларди).
+                              crowdHidden: _tourActive,
                               // Эга 2026-12-06: одамчалар фойдаланувчини исми билан чақиради.
                               viewerName: _viewerName(user, home),
                               viewerGender: _viewerGender(user, home),
@@ -2933,3 +2937,11 @@ Future<void> openProfileScreen(BuildContext context) async {
 
 /// Телефон рақами пайдо бўлди ёки ўзгарди (бўш эмас) — телефонга боғлиқ карточкаларни қайта текшириш керак.
 bool homePhoneBecameAvailable(String previous, String next) => next.isNotEmpty && next != previous;
+
+/// Фойдаланувчи исми: `users/{phone}.name` ([UserModel.name]); ҳужжат йўқ ёки унда исм бўш бўлса — қурилмадаги
+/// `user_name` ([HomeController.name]); иккаласи ҳам бўш — `''` (исмсиз салом). Bug 2026-12-17: `name` майдонисиз
+/// ҳужжатда `UserModel.name` бўш сатр — аввалги `user?.name ?? home.name` қурилмадаги исмга ҳеч қачон ўтмасди.
+String homeViewerName(String? docName, String deviceName) {
+  final fromDoc = (docName ?? '').trim();
+  return fromDoc.isNotEmpty ? fromDoc : deviceName.trim();
+}

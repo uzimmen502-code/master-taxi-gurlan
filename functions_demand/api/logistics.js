@@ -41,6 +41,7 @@ const caps = require('../core/capabilities');
 const geoHash = require('../geo/geo_hash');
 const { assertAnalyticsAdmin, assertStrictAdmin } = require('../analytics/access');
 const moduleGate = require('../core/module_gate');
+const termsCore = require('../core/terms');
 const parcelNotify = require('../notify/parcel_notify');
 
 const DEMANDS = 'demands';
@@ -724,30 +725,23 @@ const TERMS_VERSION_RE = /^logistics_terms_v\d+_[0-9-]+$/;
 const TERMS_VERSION_MAX_LEN = 64;
 
 /**
- * Почта шартлари розилиги (CLAUDE.md 18-банд — клиентга ишонма; эга 2026-12-18):
- *   - клиент `termsAcceptedAt` — ФАҚАТ «рози: ҳа/йўқ» белгиси (`true` ёки бўш бўлмаган
- *     матн); вақт клиентдан ОЛИНМАЙДИ — уни чақирувчи сервер вақти (`now`) билан ёзади;
+ * Почта шартлари розилиги (CLAUDE.md 18-банд — клиентга ишонма; эга 2026-12-18).
+ * Умумий қоида — `core/terms.js` (createDemand ҳам шуни ишлатади):
+ *   - клиент `termsAcceptedAt` — ФАҚАТ «рози: ҳа/йўқ» белгиси; вақт — сервер `now`;
  *   - `termsVersion` берилса — шакли текширилади (бўш эмас, ≤ 64 белги,
  *     `logistics_terms_v<N>_<сана>`); бузуқ қиймат → `terms_version_invalid` (рад);
- *     тўғри шаклдаги ҳар қандай версия қабул қилинади ва сақланади;
- *   - версия фақат розилик билан сақланади (розиликсиз версия маъносиз → `null`);
  *   - эски APK (148) иккаласини ҳам юбормайди → бугунги хулқ: рад ЭТИЛМАЙДИ, иккаласи `null`.
  *     Шартларни ҳамма учун МАЖБУРИЙ қилиш — мажбурий янгиланишдан кейинги C босқичи қарори.
  * Қайтаради `{ accepted, version }`.
  */
 function termsAcceptanceOf(input) {
-  const rawVersion = input.termsVersion;
-  let version = null;
-  if (rawVersion !== undefined && rawVersion !== null) {
-    if (typeof rawVersion !== 'string' || rawVersion.length === 0
-        || rawVersion.length > TERMS_VERSION_MAX_LEN || !TERMS_VERSION_RE.test(rawVersion)) {
-      throw fail('invalid-argument', 'termsVersion noto\'g\'ri shaklda', 'terms_version_invalid');
-    }
-    version = rawVersion;
+  const t = termsCore.termsAcceptanceOf(input, {
+    versionPattern: TERMS_VERSION_RE, versionMaxLen: TERMS_VERSION_MAX_LEN,
+  });
+  if (t.versionInvalid) {
+    throw fail('invalid-argument', 'termsVersion noto\'g\'ri shaklda', 'terms_version_invalid');
   }
-  const rawAt = input.termsAcceptedAt;
-  const accepted = rawAt === true || (typeof rawAt === 'string' && rawAt.trim() !== '');
-  return { accepted, version: accepted ? version : null };
+  return { accepted: t.accepted, version: t.version };
 }
 
 function makeCreateLogisticsOrder(deps) {

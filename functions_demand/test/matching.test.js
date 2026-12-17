@@ -550,6 +550,54 @@ ok('muddat: ttlMinutes hisobga olinadi', async () => {
   assert.strictEqual(expires.getTime() - fixedNow.getTime(), 60 * 60 * 1000);
 });
 
+// ── Шартлар розилиги — СЕРВЕР вақти (CLAUDE.md 18-банд; эга 2026-12-18) ──
+ok('шартлар: клиентнинг сохта санаси сақланмайди — termsAcceptedAt = СЕРВЕР вақти', async () => {
+  const db = new FakeFirestore(seed());
+  const fixedNow = new Date('2026-12-18T09:15:00Z');
+  config.clearCache();
+  const createDemand = makeCreateDemand({
+    db, admin: null, keywordIndex, now: () => fixedNow,
+  });
+  const fakes = [
+    ['req-terms-past-01', '1999-01-01T00:00:00Z'], // ўтмишга «орқага сурилган» сана
+    ['req-terms-futr-01', '2099-12-31T23:59:59Z'], // келажак
+    ['req-terms-real-01', '2026-12-18T09:14:00.000Z'], // ҳалол клиент — барибир сервер вақти
+  ];
+  for (const [clientRequestId, termsAcceptedAt] of fakes) {
+    const r = await createDemand(payload({ clientRequestId, termsAcceptedAt }), ctx);
+    const d = db.dump('demands')[r.demandId];
+    assert.ok(d.termsAcceptedAt instanceof Date, `${clientRequestId}: Date эмас — ${JSON.stringify(d.termsAcceptedAt)}`);
+    assert.strictEqual(d.termsAcceptedAt.getTime(), fixedNow.getTime(), `${clientRequestId}: сервер вақти эмас`);
+    assert.strictEqual(d.termsVersion, undefined, 'createDemand версия майдонини ёзмайди (схемада йўқ)');
+  }
+});
+
+ok('шартлар: эски клиент (termsAcceptedAt юбормайди) — талаб аввалгидек ўтади, termsAcceptedAt = null', async () => {
+  const db = new FakeFirestore(seed());
+  const createDemand = build(db);
+  const legacy = payload({ clientRequestId: 'req-terms-old-01' });
+  assert.ok(!('termsAcceptedAt' in legacy));
+  const r = await createDemand(legacy, ctx);
+  assert.strictEqual(r.duplicate, false);
+  assert.strictEqual(db.dump('demands')[r.demandId].termsAcceptedAt, null);
+});
+
+ok('шартлар: схема ЎЗГАРМАГАН — бузуқ сана ва termsVersion бугунгидек рад, ҳеч нарса ёзилмайди', async () => {
+  const db = new FakeFirestore(seed());
+  const createDemand = build(db);
+  const bad = [
+    { clientRequestId: 'req-terms-bad-01', termsAcceptedAt: 'kecha' },
+    { clientRequestId: 'req-terms-bad-02', termsAcceptedAt: true }, // схема: фақат date-time матн
+    { clientRequestId: 'req-terms-bad-03', termsAcceptedAt: '2026-12-18T09:00:00Z', termsVersion: 'v1' },
+  ];
+  for (const over of bad) {
+    await assert.rejects(() => createDemand(payload(over), ctx),
+      (e) => e.code === 'invalid-argument', JSON.stringify(over));
+  }
+  assert.strictEqual(Object.keys(db.dump('demands')).length, 0);
+  assert.strictEqual(Object.keys(db.dump('demand_idempotency')).length, 0);
+});
+
 ok('qabul qiluvchi telefoni kanon shaklga keltiriladi', async () => {
   const db = new FakeFirestore(seed());
   const createDemand = build(db);

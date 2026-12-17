@@ -19,6 +19,7 @@ const SUITES = [
   'capabilities_api.test.js',
   'agreements_admin.test.js',
   'schema.test.js',
+  'terms.test.js',
   'state_machine.test.js',
   'scoring.test.js',
   'notify_policy.test.js',

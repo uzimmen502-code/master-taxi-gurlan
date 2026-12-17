@@ -25,6 +25,7 @@
 const { callerIdFrom, toCanonicalId } = require('../core/ids');
 const { resolveFlags } = require('../core/config');
 const { validateCreateDemand } = require('../core/schema');
+const { termsAcceptedFlag } = require('../core/terms');
 const { getAdapter } = require('../core/registry');
 const { STATUS, MATCHING_STATE } = require('../core/state_machine');
 const { runMatching } = require('../matching/orchestrator');
@@ -173,7 +174,11 @@ function makeCreateDemand(deps) {
       contact: normalizeContact(input.contact),
       attributes: input.attributes || {},
       payerSide: input.payerSide || null,
-      termsAcceptedAt: input.termsAcceptedAt || null,
+      // Шартлар розилиги — СЕРВЕР вақти (CLAUDE.md 18-банд; эга 2026-12-18). Клиент санаси
+      // фақат «рози: ҳа/йўқ» белгиси (core/terms.js — logistics билан битта қоида).
+      // Юбормаган эски клиент → null (бугунгидек, рад этилмайди). Версия майдони
+      // createDemand схемасида йўқ — шунинг учун версия сақланмайди.
+      termsAcceptedAt: termsAcceptedFlag(input.termsAcceptedAt) ? now : null,
 
       assignment: { providerId: null, offerId: null, acceptedAt: null },
       /** Tarif versiyasi — keyingi o'zgarish eski buyurtmaga ta'sir qilmaydi. */

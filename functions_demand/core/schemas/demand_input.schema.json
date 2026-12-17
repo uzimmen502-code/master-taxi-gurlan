@@ -128,7 +128,7 @@
     "termsAcceptedAt": {
       "type": "string",
       "format": "date-time",
-      "description": "Т-10: javobgarlik shifti va oferta tasdig'i (kuryer uchun MAJBURIY)."
+      "description": "Т-10: javobgarlik shifti va oferta tasdig'i (kuryer uchun MAJBURIY). Qiymat FAQAT «rozi: ha» belgisi — hujjatga SERVER vaqti yoziladi, klient sanasi saqlanmaydi (core/terms.js, ega 2026-12-18)."
     }
   },
   "definitions": {

@@ -51,6 +51,7 @@ const { personKeyOf, stageAllows } = require('./family_links');
 const holiday = require('./holiday');
 const promo = require('./product_promo');
 const mst = require('./market_search_tokens');
+const shopStats = require('./shop_stats'); // shop_stats/{ownerPhone}_{yyyymmdd} (shop_stats.js:16; dayKey :57)
 
 const MODULE = 'daily_digest';
 const SETTINGS_DOC = Object.freeze(['settings', 'daily_digest']);
@@ -571,7 +572,8 @@ function attachDailyDigest(exportsObj, deps) {
           .where('createdAt', '>=', since).orderBy('createdAt', 'desc').count().get();
         return { term: t.term, count: c.data().count };
       })).then((rows) => rows.filter((r) => r.count > 0));
-      const viewsP = db.collection('shop_stats').doc(`${key}_${day.replace(/-/g, '')}`).get().then((s) => {
+      // Бугунги кўришлар (дўкон + маҳсулот, бир харидор × объект × кун = 1). «Жами» ҳисоблагич йўқ — UNKNOWN (docs).
+      const viewsP = db.collection('shop_stats').doc(`${key}_${shopStats.dayKey(nowMs)}`).get().then((s) => {
         if (!s.exists) return null;
         const x = s.data() || {};
         const n = (v) => (Number.isSafeInteger(v) && v > 0 ? v : 0);

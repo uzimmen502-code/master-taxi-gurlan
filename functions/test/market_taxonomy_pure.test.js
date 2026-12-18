@@ -425,5 +425,99 @@ check('B6 buildVersionDocs: ҳужжат/тарих/аудит шакли', () =
   assert.deepStrictEqual(d.audit, { kind: 'market_taxonomy_set', actor: '998901112233', target: 'v3', version: 3, at: 'TS' });
 });
 
+// ── v7: Тилла бозори (эга 2026-12-18, D1/D2/D3; майдонлар — gold_market_B.md майдон шартномаси) ──
+const V6 = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'tools', 'data', 'market_taxonomy_v6.json'), 'utf8'));
+const V7 = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'tools', 'data', 'market_taxonomy_v7.json'), 'utf8'));
+const G = V7.markets.gold;
+const optIds = (key) => G.fields.find((f) => f.key === key).options.map((o) => o.id);
+check('G1 v7 ўтади (normalize ҳам ўзгартирмайди); v6 нинг 6 бозори АЙНАН бир хил, фақат `gold` қўшилган (охирида)', () => {
+  expectOk(V7);
+  assert.deepStrictEqual(t.normalizeTaxonomy(V7), V7);
+  assert.deepStrictEqual(Object.keys(V7.markets), [...Object.keys(V6.markets), 'gold']);
+  for (const id of Object.keys(V6.markets)) assert.strictEqual(JSON.stringify(V7.markets[id]), JSON.stringify(V6.markets[id]), id);
+  assert.strictEqual(G.moduleId, 'gold_market');
+  assert.ok(Object.values(V6.markets).every((m) => m.order < G.order), 'gold — охирги');
+});
+check('G2 10 бўлим барқарор id ва эга тартибида; D1 номлари «Сирғалар»/«Кулонлар»; ҳар бирида изоҳ 3 тилда, imageUrl \'\'', () => {
+  assert.deepStrictEqual(G.categories.map((c) => c.id), ['earrings', 'rings', 'neck_chains', 'sets', 'bracelet_chains',
+    'bangles', 'wedding_rings', 'pendants', 'necklaces', 'other_gold']);
+  assert.strictEqual(G.categories[0].names.uz_Cyrl, 'Сирғалар');
+  assert.strictEqual(G.categories[7].names.uz_Cyrl, 'Кулонлар');
+  for (const c of G.categories) {
+    assert.deepStrictEqual(Object.keys(c.subtitle), ['uz_Cyrl', 'uz_Latn', 'ru'], c.id);
+    assert.strictEqual(c.imageUrl, '', c.id);
+    assert.strictEqual(c.orderable, false, `${c.id}: сават/буюртма йўқ`);
+    assert.strictEqual(c.showInNearbyAds, false, `${c.id}: D3 — «Яқиндаги эълонлар»да эмас`);
+  }
+  assert.ok(!/"uz_Latn":"[^"]*([oOgG]['‘’ʻ`]|[sScC]h)/.test(JSON.stringify(G)), 'янги лотин алифбоси');
+});
+check('G3 attrs = шартнома: калитлар, вариантлар, вазн мажбурий int 1..5 000 000, бўлимга боғлиқ майдонлар', () => {
+  assert.deepStrictEqual(G.fields.map((f) => f.key).sort(), ['bargain', 'chain_len_cm', 'condition', 'gold_color', 'has_docs',
+    'purity', 'ring_size', 'set_kind', 'stone', 'weight_mg']);
+  assert.ok(G.fields.length <= 20, 'rules attrs.size() <= 20');
+  assert.deepStrictEqual(optIds('condition'), ['new', 'used']);
+  assert.deepStrictEqual(optIds('purity'), ['375', '500', '583', '585', '750', '875', '916', '958', '999', 'unknown']);
+  assert.deepStrictEqual(optIds('gold_color'), ['yellow', 'white', 'rose', 'mixed']);
+  assert.deepStrictEqual(optIds('stone'), ['none', 'diamond', 'cubic_zirconia', 'ruby', 'sapphire', 'emerald', 'pearl', 'other', 'unknown']);
+  assert.deepStrictEqual(optIds('set_kind'), ['ring_earrings', 'chain_pendant', 'ring_earrings_pendant', 'other']);
+  assert.deepStrictEqual(optIds('has_docs'), ['yes', 'no']);
+  assert.deepStrictEqual(optIds('bargain'), ['yes', 'no']);
+  const sizes = optIds('ring_size');
+  assert.strictEqual(sizes.length, 17);
+  assert.strictEqual(sizes[0], '15'); assert.strictEqual(sizes[1], '15.5'); assert.strictEqual(sizes[16], '23');
+  const w = G.fields.find((f) => f.key === 'weight_mg');
+  assert.deepStrictEqual([w.type, w.min, w.max, w.required], ['int', 1, 5000000, true]);
+  assert.ok(G.fields.filter((f) => f.key !== 'weight_mg').every((f) => f.required === false), 'фақат вазн мажбурий');
+  const cats = (key) => G.fields.find((f) => f.key === key).categories;
+  assert.deepStrictEqual(cats('ring_size'), ['rings', 'wedding_rings']);
+  assert.deepStrictEqual(cats('chain_len_cm'), ['neck_chains', 'bracelet_chains']);
+  assert.deepStrictEqual(cats('set_kind'), ['sets']);
+  const ch = G.fields.find((f) => f.key === 'chain_len_cm');
+  assert.deepStrictEqual([ch.type, ch.min, ch.max], ['int', 14, 120], 'бўлим чегаралари кодда (gold_market.js)');
+  assert.deepStrictEqual(G.priceUnits, ['', 'negotiable']);
+});
+check('G4 бўлим imageUrl: \'\' ва https — ўтади; http / сатр эмас / 501 белги → IMAGE_URL_INVALID', () => {
+  const c7 = () => JSON.parse(JSON.stringify(V7));
+  const p = 'markets.gold.categories[0].imageUrl';
+  let o = c7(); o.markets.gold.categories[0].imageUrl = 'https://x.y/a.webp'; expectOk(o);
+  o = c7(); delete o.markets.gold.categories[0].imageUrl; expectOk(o);
+  o = c7(); o.markets.gold.categories[0].imageUrl = 'http://x.y/a.webp'; expectError(o, `IMAGE_URL_INVALID ${p}`);
+  o = c7(); o.markets.gold.categories[0].imageUrl = 5; expectError(o, `IMAGE_URL_INVALID ${p}`);
+  o = c7(); o.markets.gold.categories[0].imageUrl = `https://${'a'.repeat(492)}`; expectOk(o); // 500
+  o = c7(); o.markets.gold.categories[0].imageUrl = `https://${'a'.repeat(493)}`; expectError(o, `IMAGE_URL_INVALID ${p}`);
+});
+check('G5 бўлим subtitle: ихтиёрий; ru йўқ → SUBTITLE_MISSING; 120 — ўтади, 121 → SUBTITLE_TOO_LONG; бегона тил → UNKNOWN_KEY', () => {
+  const c7 = () => JSON.parse(JSON.stringify(V7));
+  const p = 'markets.gold.categories[1].subtitle';
+  let o = c7(); delete o.markets.gold.categories[1].subtitle; expectOk(o);
+  o = c7(); delete o.markets.gold.categories[1].subtitle.ru; expectError(o, `SUBTITLE_MISSING ${p}.ru`);
+  o = c7(); o.markets.gold.categories[1].subtitle.ru = 'я'.repeat(120); expectOk(o);
+  o = c7(); o.markets.gold.categories[1].subtitle.ru = 'я'.repeat(121); expectError(o, `SUBTITLE_TOO_LONG ${p}.ru`);
+  o = c7(); o.markets.gold.categories[1].subtitle.en = 'x'; expectError(o, `UNKNOWN_KEY ${p}.en`);
+  o = c7(); o.markets.gold.categories[1].subtitle = 'x'; expectError(o, `SUBTITLE_MISSING ${p}`);
+});
+check('G6 вариант id: «585», «15.5», «unknown» — ўтади; «15.», «1.555», «-1», «A», «1234567», «a1» → OPTION_ID_INVALID', () => {
+  for (const ok of ['585', '15.5', '0', 'unknown', '999999', '23.25']) assert.ok(t.OPTION_ID_RE.test(ok), ok);
+  for (const bad of ['15.', '1.555', '-1', 'A', '1234567', 'a1', '.5', '15,5', '']) assert.ok(!t.OPTION_ID_RE.test(bad), bad);
+  const o = JSON.parse(JSON.stringify(V7));
+  o.markets.gold.fields[0].options[0].id = '15,5';
+  expectError(o, 'OPTION_ID_INVALID markets.gold.fields[0].options[0].id');
+  // Бўлим/майдон id'лари аввалгидек фақат ҳарф (рақамли id фақат вариантда).
+  const o2 = JSON.parse(JSON.stringify(V7));
+  o2.markets.gold.categories[0].id = '585';
+  expectError(o2, 'CATEGORY_ID_INVALID markets.gold.categories[0].id');
+});
+check('G7 upgrade v6 → v7: added [gold], WRITE 7; қайта — NOOP; v5 кутилса — CONFLICT; fromValue(toValue) айнан', () => {
+  const { decide, diffMarkets, fromValue } = require('../tools/upgrade_market_taxonomy');
+  const { toValue } = require('../tools/seed_market_taxonomy');
+  const d = diffMarkets(V6.markets, V7.markets);
+  assert.deepStrictEqual([d.added, d.changed, d.removed], [['gold'], [], []]);
+  const cur = { exists: true, version: 6, markets: V6.markets };
+  assert.deepStrictEqual([decide(cur, 6, V7.markets).action, decide(cur, 6, V7.markets).version], ['WRITE', 7]);
+  assert.strictEqual(decide({ exists: true, version: 7, markets: V7.markets }, 6, V7.markets).action, 'NOOP');
+  assert.strictEqual(decide(cur, 5, V7.markets).action, 'TAXONOMY_VERSION_CONFLICT');
+  assert.deepStrictEqual(fromValue(toValue(V7.markets)), V7.markets);
+});
+
 console.log(`\n${pass} passed, ${failCount} failed`);
 process.exit(failCount ? 1 : 0);

@@ -1,0 +1,1697 @@
+{
+  "markets": {
+    "livestock": {
+      "moduleId": "livestock_market",
+      "order": 10,
+      "names": {
+        "uz_Cyrl": "Мол бозори",
+        "uz_Latn": "Mol bozori",
+        "ru": "Рынок скота"
+      },
+      "slogan": {
+        "uz_Cyrl": "Қорамол ва паррандаларни эгасидан тўғридан-тўғри топинг — танланг, солиштиринг ва сотувчи билан келишинг.",
+        "uz_Latn": "Qoramol va parrandalarni egasidan töğridan-töğri toping — tanlang, soliştiring va sotuvçi bilan kelişing.",
+        "ru": "Скот и птица напрямую от владельцев — выбирайте, сравнивайте и договаривайтесь с продавцом."
+      },
+      "imageUrl": "",
+      "categories": [
+        {
+          "id": "cattle",
+          "names": {
+            "uz_Cyrl": "Қорамол",
+            "uz_Latn": "Qoramol",
+            "ru": "КРС"
+          },
+          "orderable": false,
+          "showInNearbyAds": true
+        },
+        {
+          "id": "sheep_goat",
+          "names": {
+            "uz_Cyrl": "Қўй-эчки",
+            "uz_Latn": "Qöy-eçki",
+            "ru": "Овцы и козы"
+          },
+          "orderable": false,
+          "showInNearbyAds": true
+        },
+        {
+          "id": "horse",
+          "names": {
+            "uz_Cyrl": "От",
+            "uz_Latn": "Ot",
+            "ru": "Лошади"
+          },
+          "orderable": false,
+          "showInNearbyAds": true
+        },
+        {
+          "id": "poultry",
+          "names": {
+            "uz_Cyrl": "Парранда",
+            "uz_Latn": "Parranda",
+            "ru": "Птица"
+          },
+          "orderable": false,
+          "showInNearbyAds": true
+        },
+        {
+          "id": "other",
+          "names": {
+            "uz_Cyrl": "Бошқа",
+            "uz_Latn": "Boşqa",
+            "ru": "Другое"
+          },
+          "orderable": false,
+          "showInNearbyAds": true
+        }
+      ],
+      "fields": [
+        {
+          "key": "breed",
+          "type": "text",
+          "maxLen": 60,
+          "required": false,
+          "names": {
+            "uz_Cyrl": "Зоти",
+            "uz_Latn": "Zoti",
+            "ru": "Порода"
+          }
+        },
+        {
+          "key": "age_months",
+          "type": "int",
+          "min": 0,
+          "max": 600,
+          "required": false,
+          "names": {
+            "uz_Cyrl": "Ёши (ой)",
+            "uz_Latn": "Yoşi (oy)",
+            "ru": "Возраст (мес.)"
+          }
+        },
+        {
+          "key": "sex",
+          "type": "select",
+          "required": false,
+          "names": {
+            "uz_Cyrl": "Жинси",
+            "uz_Latn": "Jinsi",
+            "ru": "Пол"
+          },
+          "options": [
+            {
+              "id": "male",
+              "names": {
+                "uz_Cyrl": "Эркак",
+                "uz_Latn": "Erkak",
+                "ru": "Самец"
+              }
+            },
+            {
+              "id": "female",
+              "names": {
+                "uz_Cyrl": "Урғочи",
+                "uz_Latn": "Urğoçi",
+                "ru": "Самка"
+              }
+            }
+          ]
+        },
+        {
+          "key": "count",
+          "type": "int",
+          "min": 1,
+          "max": 100000,
+          "required": false,
+          "names": {
+            "uz_Cyrl": "Сони",
+            "uz_Latn": "Soni",
+            "ru": "Количество"
+          }
+        },
+        {
+          "key": "weight_kg",
+          "type": "int",
+          "min": 1,
+          "max": 5000,
+          "required": false,
+          "names": {
+            "uz_Cyrl": "Тахминий вазни (кг)",
+            "uz_Latn": "Taxminiy vazni (kg)",
+            "ru": "Примерный вес (кг)"
+          }
+        },
+        {
+          "key": "pregnant",
+          "type": "bool",
+          "required": false,
+          "names": {
+            "uz_Cyrl": "Бўғоз",
+            "uz_Latn": "Böğoz",
+            "ru": "Стельная"
+          }
+        },
+        {
+          "key": "qurbon_ready",
+          "type": "bool",
+          "required": false,
+          "names": {
+            "uz_Cyrl": "Қурбонликка мос",
+            "uz_Latn": "Qurbonlikka mos",
+            "ru": "Подходит для курбана"
+          }
+        }
+      ],
+      "priceUnits": [
+        "",
+        "piece"
+      ]
+    },
+    "auto": {
+      "moduleId": "auto_market",
+      "order": 20,
+      "names": {
+        "uz_Cyrl": "Мошина бозори",
+        "uz_Latn": "Maşina bozori",
+        "ru": "Авторынок"
+      },
+      "slogan": {
+        "uz_Cyrl": "Мошина, мото, бошқа техникалар ва эҳтиёт қисмларни нарх ва сифат бўйича танлаб, мос вариантни топинг.",
+        "uz_Latn": "Maşina, moto, boşqa texnikalar va ehtiyot qismlarni narx va sifat böyiça tanlab, mos variantni toping.",
+        "ru": "Автомобили, мото, другая техника и запчасти — выбирайте по цене и качеству и находите подходящий вариант."
+      },
+      "imageUrl": "",
+      "categories": [
+        {
+          "id": "cars",
+          "names": {
+            "uz_Cyrl": "Авто",
+            "uz_Latn": "Avto",
+            "ru": "Авто"
+          },
+          "orderable": false,
+          "showInNearbyAds": true
+        },
+        {
+          "id": "moto",
+          "names": {
+            "uz_Cyrl": "Мото",
+            "uz_Latn": "Moto",
+            "ru": "Мото"
+          },
+          "orderable": false,
+          "showInNearbyAds": true
+        },
+        {
+          "id": "tech",
+          "names": {
+            "uz_Cyrl": "Махсус техникалар",
+            "uz_Latn": "Maxsus texnikalar",
+            "ru": "Спецтехника"
+          },
+          "orderable": false,
+          "showInNearbyAds": true
+        },
+        {
+          "id": "parts",
+          "names": {
+            "uz_Cyrl": "Эҳтиёт қисмлар",
+            "uz_Latn": "Ehtiyot qismlar",
+            "ru": "Запчасти"
+          },
+          "orderable": true
+        }
+      ],
+      "fields": [
+        {
+          "key": "brand",
+          "type": "text",
+          "maxLen": 40,
+          "required": false,
+          "names": {
+            "uz_Cyrl": "Марка",
+            "uz_Latn": "Marka",
+            "ru": "Марка"
+          },
+          "categories": [
+            "cars",
+            "moto",
+            "tech"
+          ]
+        },
+        {
+          "key": "model",
+          "type": "text",
+          "maxLen": 40,
+          "required": false,
+          "names": {
+            "uz_Cyrl": "Модель",
+            "uz_Latn": "Model",
+            "ru": "Модель"
+          },
+          "categories": [
+            "cars",
+            "moto",
+            "tech"
+          ]
+        },
+        {
+          "key": "year",
+          "type": "int",
+          "min": 1950,
+          "max": 2100,
+          "required": false,
+          "names": {
+            "uz_Cyrl": "Йили",
+            "uz_Latn": "Yili",
+            "ru": "Год"
+          },
+          "categories": [
+            "cars",
+            "moto",
+            "tech"
+          ]
+        },
+        {
+          "key": "mileage_km",
+          "type": "int",
+          "min": 0,
+          "max": 3000000,
+          "required": false,
+          "names": {
+            "uz_Cyrl": "Пробег (км)",
+            "uz_Latn": "Probeg (km)",
+            "ru": "Пробег (км)"
+          },
+          "categories": [
+            "cars",
+            "moto",
+            "tech"
+          ]
+        },
+        {
+          "key": "fuel",
+          "type": "select",
+          "required": false,
+          "names": {
+            "uz_Cyrl": "Ёқилғи",
+            "uz_Latn": "Yoqilği",
+            "ru": "Топливо"
+          },
+          "options": [
+            {
+              "id": "petrol",
+              "names": {
+                "uz_Cyrl": "Бензин",
+                "uz_Latn": "Benzin",
+                "ru": "Бензин"
+              }
+            },
+            {
+              "id": "methane",
+              "names": {
+                "uz_Cyrl": "Метан",
+                "uz_Latn": "Metan",
+                "ru": "Метан"
+              }
+            },
+            {
+              "id": "propane",
+              "names": {
+                "uz_Cyrl": "Пропан",
+                "uz_Latn": "Propan",
+                "ru": "Пропан"
+              }
+            },
+            {
+              "id": "diesel",
+              "names": {
+                "uz_Cyrl": "Дизел",
+                "uz_Latn": "Dizel",
+                "ru": "Дизель"
+              }
+            },
+            {
+              "id": "electric",
+              "names": {
+                "uz_Cyrl": "Электр",
+                "uz_Latn": "Elektr",
+                "ru": "Электро"
+              }
+            },
+            {
+              "id": "hybrid",
+              "names": {
+                "uz_Cyrl": "Гибрид",
+                "uz_Latn": "Gibrid",
+                "ru": "Гибрид"
+              }
+            }
+          ],
+          "categories": [
+            "cars",
+            "moto",
+            "tech"
+          ]
+        },
+        {
+          "key": "fits_car",
+          "type": "text",
+          "maxLen": 80,
+          "required": false,
+          "names": {
+            "uz_Cyrl": "Қайси машинага",
+            "uz_Latn": "Qaysi maşinaga",
+            "ru": "Для какого авто"
+          },
+          "categories": [
+            "parts"
+          ]
+        },
+        {
+          "key": "condition",
+          "type": "select",
+          "required": false,
+          "names": {
+            "uz_Cyrl": "Ҳолати",
+            "uz_Latn": "Holati",
+            "ru": "Состояние"
+          },
+          "options": [
+            {
+              "id": "new",
+              "names": {
+                "uz_Cyrl": "Янги",
+                "uz_Latn": "Yangi",
+                "ru": "Новое"
+              }
+            },
+            {
+              "id": "used",
+              "names": {
+                "uz_Cyrl": "Ишлатилган",
+                "uz_Latn": "Işlatilgan",
+                "ru": "Б/у"
+              }
+            }
+          ],
+          "categories": [
+            "parts"
+          ]
+        }
+      ],
+      "priceUnits": [
+        ""
+      ]
+    },
+    "meat": {
+      "moduleId": "meat_market",
+      "order": 30,
+      "names": {
+        "uz_Cyrl": "Гўшт бозори",
+        "uz_Latn": "Göşt bozori",
+        "ru": "Мясной рынок"
+      },
+      "slogan": {
+        "uz_Cyrl": "Маҳаллий ва импорт гўштлар, парранда ва балиқларни яқин сотувчилардан танланг — нархларни солиштиринг ва етказиб беришдан фойдаланинг.",
+        "uz_Latn": "Mahalliy va import göştlar, parranda va baliqlarni yaqin sotuvçilardan tanlang — narxlarni soliştiring va yetkazib berişdan foydalaning.",
+        "ru": "Местное и импортное мясо, птица и рыба от ближайших продавцов — сравнивайте цены и пользуйтесь доставкой."
+      },
+      "sloganNoOrder": {
+        "uz_Cyrl": "Маҳаллий ва импорт гўштлар, парранда ва балиқларни яқин сотувчилардан танланг — нархларни солиштиринг ва сотувчи билан келишинг.",
+        "uz_Latn": "Mahalliy va import göştlar, parranda va baliqlarni yaqin sotuvçilardan tanlang — narxlarni soliştiring va sotuvçi bilan kelişing.",
+        "ru": "Местное и импортное мясо, птица и рыба от ближайших продавцов — сравнивайте цены и договаривайтесь с продавцом."
+      },
+      "imageUrl": "",
+      "categories": [
+        {
+          "id": "beef",
+          "names": {
+            "uz_Cyrl": "Мол",
+            "uz_Latn": "Mol",
+            "ru": "Говядина"
+          },
+          "orderable": true
+        },
+        {
+          "id": "mutton",
+          "names": {
+            "uz_Cyrl": "Қўй",
+            "uz_Latn": "Qöy",
+            "ru": "Баранина"
+          },
+          "orderable": true
+        },
+        {
+          "id": "poultry",
+          "names": {
+            "uz_Cyrl": "Парранда",
+            "uz_Latn": "Parranda",
+            "ru": "Птица"
+          },
+          "orderable": true
+        },
+        {
+          "id": "fish",
+          "names": {
+            "uz_Cyrl": "Балиқ",
+            "uz_Latn": "Baliq",
+            "ru": "Рыба"
+          },
+          "orderable": true
+        },
+        {
+          "id": "other",
+          "names": {
+            "uz_Cyrl": "Бошқа",
+            "uz_Latn": "Boşqa",
+            "ru": "Другое"
+          },
+          "orderable": true
+        }
+      ],
+      "fields": [
+        {
+          "key": "slaughter_date",
+          "type": "date",
+          "required": false,
+          "names": {
+            "uz_Cyrl": "Сўйилган санаси",
+            "uz_Latn": "Söyilgan sanasi",
+            "ru": "Дата забоя"
+          }
+        }
+      ],
+      "priceUnits": [
+        "kg"
+      ]
+    },
+    "farm": {
+      "moduleId": "farm_market",
+      "order": 40,
+      "names": {
+        "uz_Cyrl": "Деҳқон бозори",
+        "uz_Latn": "Dehqon bozori",
+        "ru": "Фермерский рынок"
+      },
+      "slogan": {
+        "uz_Cyrl": "Сабзавот, мева, полиз ва донни деҳқондан тўғридан-тўғри олинг — янги маҳсулотни яхши нархда топинг.",
+        "uz_Latn": "Sabzavot, meva, poliz va donni dehqondan töğridan-töğri oling — yangi mahsulotni yaxşi narxda toping.",
+        "ru": "Овощи, фрукты, бахчевые и зерно напрямую от фермеров — свежие продукты по хорошей цене."
+      },
+      "imageUrl": "",
+      "categories": [
+        {
+          "id": "vegetables",
+          "names": {
+            "uz_Cyrl": "Сабзавот",
+            "uz_Latn": "Sabzavot",
+            "ru": "Овощи"
+          },
+          "orderable": true
+        },
+        {
+          "id": "fruits",
+          "names": {
+            "uz_Cyrl": "Мева",
+            "uz_Latn": "Meva",
+            "ru": "Фрукты"
+          },
+          "orderable": true
+        },
+        {
+          "id": "melons",
+          "names": {
+            "uz_Cyrl": "Полиз",
+            "uz_Latn": "Poliz",
+            "ru": "Бахчевые"
+          },
+          "orderable": true
+        },
+        {
+          "id": "grain",
+          "names": {
+            "uz_Cyrl": "Дон",
+            "uz_Latn": "Don",
+            "ru": "Зерно"
+          },
+          "orderable": true
+        },
+        {
+          "id": "other",
+          "names": {
+            "uz_Cyrl": "Бошқа",
+            "uz_Latn": "Boşqa",
+            "ru": "Другое"
+          },
+          "orderable": true
+        }
+      ],
+      "fields": [
+        {
+          "key": "harvest_date",
+          "type": "date",
+          "required": false,
+          "names": {
+            "uz_Cyrl": "Ҳосил вақти",
+            "uz_Latn": "Hosil vaqti",
+            "ru": "Время сбора"
+          }
+        }
+      ],
+      "priceUnits": [
+        "kg",
+        "ton",
+        "piece"
+      ]
+    },
+    "electronics": {
+      "moduleId": "electronics_market",
+      "order": 50,
+      "names": {
+        "uz_Cyrl": "Электроника бозори",
+        "uz_Latn": "Elektronika bozori",
+        "ru": "Рынок электроники"
+      },
+      "slogan": {
+        "uz_Cyrl": "Замонавий технологиялар — бир жойда!",
+        "uz_Latn": "Zamonaviy texnologiyalar — bir joyda!",
+        "ru": "Современные технологии — в одном месте!"
+      },
+      "imageUrl": "",
+      "categories": [
+        {
+          "id": "phones",
+          "names": {
+            "uz_Cyrl": "Смартфонлар",
+            "uz_Latn": "Smartfonlar",
+            "ru": "Смартфоны"
+          },
+          "orderable": true
+        },
+        {
+          "id": "laptops",
+          "names": {
+            "uz_Cyrl": "Ноутбуклар",
+            "uz_Latn": "Noutbuklar",
+            "ru": "Ноутбуки"
+          },
+          "orderable": true
+        },
+        {
+          "id": "computers",
+          "names": {
+            "uz_Cyrl": "Компьютерлар",
+            "uz_Latn": "Kompyuterlar",
+            "ru": "Компьютеры"
+          },
+          "orderable": true
+        },
+        {
+          "id": "tv",
+          "names": {
+            "uz_Cyrl": "Телевизорлар",
+            "uz_Latn": "Televizorlar",
+            "ru": "Телевизоры"
+          },
+          "orderable": true
+        },
+        {
+          "id": "tablets",
+          "names": {
+            "uz_Cyrl": "Планшетлар",
+            "uz_Latn": "Planşetlar",
+            "ru": "Планшеты"
+          },
+          "orderable": true
+        },
+        {
+          "id": "smartwatches",
+          "names": {
+            "uz_Cyrl": "Смарт соатлар",
+            "uz_Latn": "Smart soatlar",
+            "ru": "Смарт-часы"
+          },
+          "orderable": true
+        },
+        {
+          "id": "audio_video",
+          "names": {
+            "uz_Cyrl": "Аудио ва видео ускуналар",
+            "uz_Latn": "Audio va video uskunalar",
+            "ru": "Аудио- и видеотехника"
+          },
+          "orderable": true
+        },
+        {
+          "id": "accessories",
+          "names": {
+            "uz_Cyrl": "Аксессуарлар",
+            "uz_Latn": "Aksessuarlar",
+            "ru": "Аксессуары"
+          },
+          "orderable": true
+        },
+        {
+          "id": "other",
+          "names": {
+            "uz_Cyrl": "Бошқа",
+            "uz_Latn": "Boşqa",
+            "ru": "Другое"
+          },
+          "orderable": true
+        }
+      ],
+      "fields": [
+        {
+          "key": "brand",
+          "type": "text",
+          "maxLen": 40,
+          "required": false,
+          "names": {
+            "uz_Cyrl": "Марка",
+            "uz_Latn": "Marka",
+            "ru": "Марка"
+          }
+        },
+        {
+          "key": "model",
+          "type": "text",
+          "maxLen": 60,
+          "required": false,
+          "names": {
+            "uz_Cyrl": "Модель",
+            "uz_Latn": "Model",
+            "ru": "Модель"
+          }
+        },
+        {
+          "key": "condition",
+          "type": "select",
+          "required": false,
+          "names": {
+            "uz_Cyrl": "Ҳолати",
+            "uz_Latn": "Holati",
+            "ru": "Состояние"
+          },
+          "options": [
+            {
+              "id": "new",
+              "names": {
+                "uz_Cyrl": "Янги",
+                "uz_Latn": "Yangi",
+                "ru": "Новое"
+              }
+            },
+            {
+              "id": "used",
+              "names": {
+                "uz_Cyrl": "Ишлатилган",
+                "uz_Latn": "Işlatilgan",
+                "ru": "Б/у"
+              }
+            }
+          ]
+        },
+        {
+          "key": "warranty_months",
+          "type": "int",
+          "min": 0,
+          "max": 120,
+          "required": false,
+          "names": {
+            "uz_Cyrl": "Кафолат (ой)",
+            "uz_Latn": "Kafolat (oy)",
+            "ru": "Гарантия (мес.)"
+          }
+        },
+        {
+          "key": "storage_gb",
+          "type": "int",
+          "min": 1,
+          "max": 4096,
+          "required": false,
+          "names": {
+            "uz_Cyrl": "Хотира (ГБ)",
+            "uz_Latn": "Xotira (GB)",
+            "ru": "Память (ГБ)"
+          },
+          "categories": [
+            "phones",
+            "laptops",
+            "computers",
+            "tablets"
+          ]
+        },
+        {
+          "key": "box_w_cm",
+          "type": "int",
+          "min": 1,
+          "max": 1000,
+          "required": false,
+          "names": {
+            "uz_Cyrl": "Эни",
+            "uz_Latn": "Eni",
+            "ru": "Ширина"
+          }
+        },
+        {
+          "key": "box_l_cm",
+          "type": "int",
+          "min": 1,
+          "max": 1000,
+          "required": false,
+          "names": {
+            "uz_Cyrl": "Узунлиги",
+            "uz_Latn": "Uzunligi",
+            "ru": "Длина"
+          }
+        },
+        {
+          "key": "box_h_cm",
+          "type": "int",
+          "min": 1,
+          "max": 1000,
+          "required": false,
+          "names": {
+            "uz_Cyrl": "Баландлиги",
+            "uz_Latn": "Balandligi",
+            "ru": "Высота"
+          }
+        }
+      ],
+      "priceUnits": [
+        "",
+        "piece"
+      ]
+    },
+    "appliances": {
+      "moduleId": "appliances_market",
+      "order": 60,
+      "names": {
+        "uz_Cyrl": "Маиший техника бозори",
+        "uz_Latn": "Maişiy texnika bozori",
+        "ru": "Рынок бытовой техники"
+      },
+      "slogan": {
+        "uz_Cyrl": "Уйингизга қулайлик олиб келинг!",
+        "uz_Latn": "Uyingizga qulaylik olib keling!",
+        "ru": "Комфорт для вашего дома!"
+      },
+      "imageUrl": "",
+      "categories": [
+        {
+          "id": "fridges",
+          "names": {
+            "uz_Cyrl": "Музлаткичлар",
+            "uz_Latn": "Muzlatkiçlar",
+            "ru": "Холодильники"
+          },
+          "orderable": true
+        },
+        {
+          "id": "washers",
+          "names": {
+            "uz_Cyrl": "Кир ювиш машиналари",
+            "uz_Latn": "Kir yuviş maşinalari",
+            "ru": "Стиральные машины"
+          },
+          "orderable": true
+        },
+        {
+          "id": "stoves",
+          "names": {
+            "uz_Cyrl": "Газ ва электр плиталар",
+            "uz_Latn": "Gaz va elektr plitalar",
+            "ru": "Газовые и электроплиты"
+          },
+          "orderable": true
+        },
+        {
+          "id": "air_conditioners",
+          "names": {
+            "uz_Cyrl": "Кондиционерлар",
+            "uz_Latn": "Konditsionerlar",
+            "ru": "Кондиционеры"
+          },
+          "orderable": true
+        },
+        {
+          "id": "vacuums",
+          "names": {
+            "uz_Cyrl": "Чангюткичлар",
+            "uz_Latn": "Çangyutkiçlar",
+            "ru": "Пылесосы"
+          },
+          "orderable": true
+        },
+        {
+          "id": "kitchen",
+          "names": {
+            "uz_Cyrl": "Ошхона техникалари",
+            "uz_Latn": "Oşxona texnikalari",
+            "ru": "Кухонная техника"
+          },
+          "orderable": true
+        },
+        {
+          "id": "heaters",
+          "names": {
+            "uz_Cyrl": "Иситгич ва бойлерлар",
+            "uz_Latn": "Isitgiç va boylerlar",
+            "ru": "Обогреватели и бойлеры"
+          },
+          "orderable": true
+        },
+        {
+          "id": "other",
+          "names": {
+            "uz_Cyrl": "Бошқа",
+            "uz_Latn": "Boşqa",
+            "ru": "Другое"
+          },
+          "orderable": true
+        }
+      ],
+      "fields": [
+        {
+          "key": "brand",
+          "type": "text",
+          "maxLen": 40,
+          "required": false,
+          "names": {
+            "uz_Cyrl": "Марка",
+            "uz_Latn": "Marka",
+            "ru": "Марка"
+          }
+        },
+        {
+          "key": "model",
+          "type": "text",
+          "maxLen": 60,
+          "required": false,
+          "names": {
+            "uz_Cyrl": "Модель",
+            "uz_Latn": "Model",
+            "ru": "Модель"
+          }
+        },
+        {
+          "key": "condition",
+          "type": "select",
+          "required": false,
+          "names": {
+            "uz_Cyrl": "Ҳолати",
+            "uz_Latn": "Holati",
+            "ru": "Состояние"
+          },
+          "options": [
+            {
+              "id": "new",
+              "names": {
+                "uz_Cyrl": "Янги",
+                "uz_Latn": "Yangi",
+                "ru": "Новое"
+              }
+            },
+            {
+              "id": "used",
+              "names": {
+                "uz_Cyrl": "Ишлатилган",
+                "uz_Latn": "Işlatilgan",
+                "ru": "Б/у"
+              }
+            }
+          ]
+        },
+        {
+          "key": "warranty_months",
+          "type": "int",
+          "min": 0,
+          "max": 120,
+          "required": false,
+          "names": {
+            "uz_Cyrl": "Кафолат (ой)",
+            "uz_Latn": "Kafolat (oy)",
+            "ru": "Гарантия (мес.)"
+          }
+        },
+        {
+          "key": "box_w_cm",
+          "type": "int",
+          "min": 1,
+          "max": 1000,
+          "required": false,
+          "names": {
+            "uz_Cyrl": "Эни",
+            "uz_Latn": "Eni",
+            "ru": "Ширина"
+          }
+        },
+        {
+          "key": "box_l_cm",
+          "type": "int",
+          "min": 1,
+          "max": 1000,
+          "required": false,
+          "names": {
+            "uz_Cyrl": "Узунлиги",
+            "uz_Latn": "Uzunligi",
+            "ru": "Длина"
+          }
+        },
+        {
+          "key": "box_h_cm",
+          "type": "int",
+          "min": 1,
+          "max": 1000,
+          "required": false,
+          "names": {
+            "uz_Cyrl": "Баландлиги",
+            "uz_Latn": "Balandligi",
+            "ru": "Высота"
+          }
+        }
+      ],
+      "priceUnits": [
+        "",
+        "piece"
+      ]
+    },
+    "gold": {
+      "moduleId": "gold_market",
+      "order": 70,
+      "names": {
+        "uz_Cyrl": "Тилла бозори",
+        "uz_Latn": "Tilla bozori",
+        "ru": "Рынок золота"
+      },
+      "slogan": {
+        "uz_Cyrl": "Тақинчоқлар, ювелир буюмлар ва ноёб дизайнлар",
+        "uz_Latn": "Taqinçoqlar, yuvelir buyumlar va noyob dizaynlar",
+        "ru": "Украшения, ювелирные изделия и уникальные дизайны"
+      },
+      "imageUrl": "",
+      "categories": [
+        {
+          "id": "earrings",
+          "names": {
+            "uz_Cyrl": "Сирғалар",
+            "uz_Latn": "Sirğalar",
+            "ru": "Серьги"
+          },
+          "orderable": false,
+          "showInNearbyAds": false,
+          "imageUrl": "",
+          "subtitle": {
+            "uz_Cyrl": "Аёллар ва қизлар учун зеб-зийнат",
+            "uz_Latn": "Ayollar va qizlar uçun zeb-ziynat",
+            "ru": "Украшения для женщин и девушек"
+          }
+        },
+        {
+          "id": "rings",
+          "names": {
+            "uz_Cyrl": "Узуклар",
+            "uz_Latn": "Uzuklar",
+            "ru": "Кольца"
+          },
+          "orderable": false,
+          "showInNearbyAds": false,
+          "imageUrl": "",
+          "subtitle": {
+            "uz_Cyrl": "Барча турдаги узуклар",
+            "uz_Latn": "Barça turdagi uzuklar",
+            "ru": "Кольца всех видов"
+          }
+        },
+        {
+          "id": "neck_chains",
+          "names": {
+            "uz_Cyrl": "Бўйин занжирлари",
+            "uz_Latn": "Böyin zanjirlari",
+            "ru": "Цепочки на шею"
+          },
+          "orderable": false,
+          "showInNearbyAds": false,
+          "imageUrl": "",
+          "subtitle": {
+            "uz_Cyrl": "Турли узунлик ва тўқимадаги занжирлар",
+            "uz_Latn": "Turli uzunlik va töqimadagi zanjirlar",
+            "ru": "Цепочки разной длины и плетения"
+          }
+        },
+        {
+          "id": "sets",
+          "names": {
+            "uz_Cyrl": "Комплектлар",
+            "uz_Latn": "Komplektlar",
+            "ru": "Комплекты"
+          },
+          "orderable": false,
+          "showInNearbyAds": false,
+          "imageUrl": "",
+          "subtitle": {
+            "uz_Cyrl": "Узук, сирға ва кулон тўпламлари",
+            "uz_Latn": "Uzuk, sirğa va kulon töplamlari",
+            "ru": "Наборы: кольцо, серьги, кулон"
+          }
+        },
+        {
+          "id": "bracelet_chains",
+          "names": {
+            "uz_Cyrl": "Билак занжирлари",
+            "uz_Latn": "Bilak zanjirlari",
+            "ru": "Цепочки на руку"
+          },
+          "orderable": false,
+          "showInNearbyAds": false,
+          "imageUrl": "",
+          "subtitle": {
+            "uz_Cyrl": "Билак учун нафис занжирлар",
+            "uz_Latn": "Bilak uçun nafis zanjirlar",
+            "ru": "Изящные цепочки на руку"
+          }
+        },
+        {
+          "id": "bangles",
+          "names": {
+            "uz_Cyrl": "Билагузуклар",
+            "uz_Latn": "Bilaguzuklar",
+            "ru": "Браслеты"
+          },
+          "orderable": false,
+          "showInNearbyAds": false,
+          "imageUrl": "",
+          "subtitle": {
+            "uz_Cyrl": "Барча турдаги билагузуклар",
+            "uz_Latn": "Barça turdagi bilaguzuklar",
+            "ru": "Браслеты всех видов"
+          }
+        },
+        {
+          "id": "wedding_rings",
+          "names": {
+            "uz_Cyrl": "Никоҳ узуклари",
+            "uz_Latn": "Nikoh uzuklari",
+            "ru": "Обручальные кольца"
+          },
+          "orderable": false,
+          "showInNearbyAds": false,
+          "imageUrl": "",
+          "subtitle": {
+            "uz_Cyrl": "Никоҳ ва унаштириш узуклари",
+            "uz_Latn": "Nikoh va unaştiriş uzuklari",
+            "ru": "Обручальные и помолвочные кольца"
+          }
+        },
+        {
+          "id": "pendants",
+          "names": {
+            "uz_Cyrl": "Кулонлар",
+            "uz_Latn": "Kulonlar",
+            "ru": "Кулоны"
+          },
+          "orderable": false,
+          "showInNearbyAds": false,
+          "imageUrl": "",
+          "subtitle": {
+            "uz_Cyrl": "Занжир учун кулонлар",
+            "uz_Latn": "Zanjir uçun kulonlar",
+            "ru": "Кулоны и подвески"
+          }
+        },
+        {
+          "id": "necklaces",
+          "names": {
+            "uz_Cyrl": "Кольелар",
+            "uz_Latn": "Kolyelar",
+            "ru": "Колье"
+          },
+          "orderable": false,
+          "showInNearbyAds": false,
+          "imageUrl": "",
+          "subtitle": {
+            "uz_Cyrl": "Нафис кольелар",
+            "uz_Latn": "Nafis kolyelar",
+            "ru": "Изящные колье"
+          }
+        },
+        {
+          "id": "other_gold",
+          "names": {
+            "uz_Cyrl": "Бошқа тилла буюмлар",
+            "uz_Latn": "Boşqa tilla buyumlar",
+            "ru": "Другие золотые изделия"
+          },
+          "orderable": false,
+          "showInNearbyAds": false,
+          "imageUrl": "",
+          "subtitle": {
+            "uz_Cyrl": "Бошқа турдаги тилла буюмлар",
+            "uz_Latn": "Boşqa turdagi tilla buyumlar",
+            "ru": "Прочие золотые изделия"
+          }
+        }
+      ],
+      "fields": [
+        {
+          "key": "purity",
+          "type": "select",
+          "required": false,
+          "names": {
+            "uz_Cyrl": "Проба",
+            "uz_Latn": "Proba",
+            "ru": "Проба"
+          },
+          "options": [
+            {
+              "id": "375",
+              "names": {
+                "uz_Cyrl": "375",
+                "uz_Latn": "375",
+                "ru": "375"
+              }
+            },
+            {
+              "id": "500",
+              "names": {
+                "uz_Cyrl": "500",
+                "uz_Latn": "500",
+                "ru": "500"
+              }
+            },
+            {
+              "id": "583",
+              "names": {
+                "uz_Cyrl": "583",
+                "uz_Latn": "583",
+                "ru": "583"
+              }
+            },
+            {
+              "id": "585",
+              "names": {
+                "uz_Cyrl": "585",
+                "uz_Latn": "585",
+                "ru": "585"
+              }
+            },
+            {
+              "id": "750",
+              "names": {
+                "uz_Cyrl": "750",
+                "uz_Latn": "750",
+                "ru": "750"
+              }
+            },
+            {
+              "id": "875",
+              "names": {
+                "uz_Cyrl": "875",
+                "uz_Latn": "875",
+                "ru": "875"
+              }
+            },
+            {
+              "id": "916",
+              "names": {
+                "uz_Cyrl": "916",
+                "uz_Latn": "916",
+                "ru": "916"
+              }
+            },
+            {
+              "id": "958",
+              "names": {
+                "uz_Cyrl": "958",
+                "uz_Latn": "958",
+                "ru": "958"
+              }
+            },
+            {
+              "id": "999",
+              "names": {
+                "uz_Cyrl": "999",
+                "uz_Latn": "999",
+                "ru": "999"
+              }
+            },
+            {
+              "id": "unknown",
+              "names": {
+                "uz_Cyrl": "Номаълум",
+                "uz_Latn": "Noma'lum",
+                "ru": "Неизвестно"
+              }
+            }
+          ]
+        },
+        {
+          "key": "weight_mg",
+          "type": "int",
+          "min": 1,
+          "max": 5000000,
+          "required": true,
+          "names": {
+            "uz_Cyrl": "Вазни (мг)",
+            "uz_Latn": "Vazni (mg)",
+            "ru": "Вес (мг)"
+          }
+        },
+        {
+          "key": "stone",
+          "type": "select",
+          "required": false,
+          "names": {
+            "uz_Cyrl": "Тош тури",
+            "uz_Latn": "Toş turi",
+            "ru": "Камень"
+          },
+          "options": [
+            {
+              "id": "none",
+              "names": {
+                "uz_Cyrl": "Тошсиз",
+                "uz_Latn": "Toşsiz",
+                "ru": "Без камня"
+              }
+            },
+            {
+              "id": "diamond",
+              "names": {
+                "uz_Cyrl": "Олмос",
+                "uz_Latn": "Olmos",
+                "ru": "Бриллиант"
+              }
+            },
+            {
+              "id": "cubic_zirconia",
+              "names": {
+                "uz_Cyrl": "Циркон",
+                "uz_Latn": "Tsirkon",
+                "ru": "Фианит (циркон)"
+              }
+            },
+            {
+              "id": "ruby",
+              "names": {
+                "uz_Cyrl": "Ёқут",
+                "uz_Latn": "Yoqut",
+                "ru": "Рубин"
+              }
+            },
+            {
+              "id": "sapphire",
+              "names": {
+                "uz_Cyrl": "Сапфир",
+                "uz_Latn": "Sapfir",
+                "ru": "Сапфир"
+              }
+            },
+            {
+              "id": "emerald",
+              "names": {
+                "uz_Cyrl": "Зумрад",
+                "uz_Latn": "Zumrad",
+                "ru": "Изумруд"
+              }
+            },
+            {
+              "id": "pearl",
+              "names": {
+                "uz_Cyrl": "Марварид",
+                "uz_Latn": "Marvarid",
+                "ru": "Жемчуг"
+              }
+            },
+            {
+              "id": "other",
+              "names": {
+                "uz_Cyrl": "Бошқа",
+                "uz_Latn": "Boşqa",
+                "ru": "Другой"
+              }
+            },
+            {
+              "id": "unknown",
+              "names": {
+                "uz_Cyrl": "Номаълум",
+                "uz_Latn": "Noma'lum",
+                "ru": "Неизвестно"
+              }
+            }
+          ]
+        },
+        {
+          "key": "gold_color",
+          "type": "select",
+          "required": false,
+          "names": {
+            "uz_Cyrl": "Олтин ранги",
+            "uz_Latn": "Oltin rangi",
+            "ru": "Цвет золота"
+          },
+          "options": [
+            {
+              "id": "yellow",
+              "names": {
+                "uz_Cyrl": "Сариқ",
+                "uz_Latn": "Sariq",
+                "ru": "Жёлтое"
+              }
+            },
+            {
+              "id": "white",
+              "names": {
+                "uz_Cyrl": "Оқ",
+                "uz_Latn": "Oq",
+                "ru": "Белое"
+              }
+            },
+            {
+              "id": "rose",
+              "names": {
+                "uz_Cyrl": "Қизғиш",
+                "uz_Latn": "Qizğiş",
+                "ru": "Розовое"
+              }
+            },
+            {
+              "id": "mixed",
+              "names": {
+                "uz_Cyrl": "Аралаш",
+                "uz_Latn": "Aralaş",
+                "ru": "Комбинированное"
+              }
+            }
+          ]
+        },
+        {
+          "key": "condition",
+          "type": "select",
+          "required": false,
+          "names": {
+            "uz_Cyrl": "Ҳолати",
+            "uz_Latn": "Holati",
+            "ru": "Состояние"
+          },
+          "options": [
+            {
+              "id": "new",
+              "names": {
+                "uz_Cyrl": "Янги",
+                "uz_Latn": "Yangi",
+                "ru": "Новое"
+              }
+            },
+            {
+              "id": "used",
+              "names": {
+                "uz_Cyrl": "Ишлатилган",
+                "uz_Latn": "Işlatilgan",
+                "ru": "Б/у"
+              }
+            }
+          ]
+        },
+        {
+          "key": "ring_size",
+          "type": "select",
+          "required": false,
+          "names": {
+            "uz_Cyrl": "Узук ўлчами",
+            "uz_Latn": "Uzuk ölçami",
+            "ru": "Размер кольца"
+          },
+          "options": [
+            {
+              "id": "15",
+              "names": {
+                "uz_Cyrl": "15",
+                "uz_Latn": "15",
+                "ru": "15"
+              }
+            },
+            {
+              "id": "15.5",
+              "names": {
+                "uz_Cyrl": "15,5",
+                "uz_Latn": "15,5",
+                "ru": "15,5"
+              }
+            },
+            {
+              "id": "16",
+              "names": {
+                "uz_Cyrl": "16",
+                "uz_Latn": "16",
+                "ru": "16"
+              }
+            },
+            {
+              "id": "16.5",
+              "names": {
+                "uz_Cyrl": "16,5",
+                "uz_Latn": "16,5",
+                "ru": "16,5"
+              }
+            },
+            {
+              "id": "17",
+              "names": {
+                "uz_Cyrl": "17",
+                "uz_Latn": "17",
+                "ru": "17"
+              }
+            },
+            {
+              "id": "17.5",
+              "names": {
+                "uz_Cyrl": "17,5",
+                "uz_Latn": "17,5",
+                "ru": "17,5"
+              }
+            },
+            {
+              "id": "18",
+              "names": {
+                "uz_Cyrl": "18",
+                "uz_Latn": "18",
+                "ru": "18"
+              }
+            },
+            {
+              "id": "18.5",
+              "names": {
+                "uz_Cyrl": "18,5",
+                "uz_Latn": "18,5",
+                "ru": "18,5"
+              }
+            },
+            {
+              "id": "19",
+              "names": {
+                "uz_Cyrl": "19",
+                "uz_Latn": "19",
+                "ru": "19"
+              }
+            },
+            {
+              "id": "19.5",
+              "names": {
+                "uz_Cyrl": "19,5",
+                "uz_Latn": "19,5",
+                "ru": "19,5"
+              }
+            },
+            {
+              "id": "20",
+              "names": {
+                "uz_Cyrl": "20",
+                "uz_Latn": "20",
+                "ru": "20"
+              }
+            },
+            {
+              "id": "20.5",
+              "names": {
+                "uz_Cyrl": "20,5",
+                "uz_Latn": "20,5",
+                "ru": "20,5"
+              }
+            },
+            {
+              "id": "21",
+              "names": {
+                "uz_Cyrl": "21",
+                "uz_Latn": "21",
+                "ru": "21"
+              }
+            },
+            {
+              "id": "21.5",
+              "names": {
+                "uz_Cyrl": "21,5",
+                "uz_Latn": "21,5",
+                "ru": "21,5"
+              }
+            },
+            {
+              "id": "22",
+              "names": {
+                "uz_Cyrl": "22",
+                "uz_Latn": "22",
+                "ru": "22"
+              }
+            },
+            {
+              "id": "22.5",
+              "names": {
+                "uz_Cyrl": "22,5",
+                "uz_Latn": "22,5",
+                "ru": "22,5"
+              }
+            },
+            {
+              "id": "23",
+              "names": {
+                "uz_Cyrl": "23",
+                "uz_Latn": "23",
+                "ru": "23"
+              }
+            }
+          ],
+          "categories": [
+            "rings",
+            "wedding_rings"
+          ]
+        },
+        {
+          "key": "chain_len_cm",
+          "type": "int",
+          "min": 14,
+          "max": 120,
+          "required": false,
+          "names": {
+            "uz_Cyrl": "Занжир узунлиги (см)",
+            "uz_Latn": "Zanjir uzunligi (sm)",
+            "ru": "Длина цепочки (см)"
+          },
+          "categories": [
+            "neck_chains",
+            "bracelet_chains"
+          ]
+        },
+        {
+          "key": "set_kind",
+          "type": "select",
+          "required": false,
+          "names": {
+            "uz_Cyrl": "Комплект таркиби",
+            "uz_Latn": "Komplekt tarkibi",
+            "ru": "Состав комплекта"
+          },
+          "options": [
+            {
+              "id": "ring_earrings",
+              "names": {
+                "uz_Cyrl": "Узук + сирға",
+                "uz_Latn": "Uzuk + sirğa",
+                "ru": "Кольцо + серьги"
+              }
+            },
+            {
+              "id": "chain_pendant",
+              "names": {
+                "uz_Cyrl": "Занжир + кулон",
+                "uz_Latn": "Zanjir + kulon",
+                "ru": "Цепочка + кулон"
+              }
+            },
+            {
+              "id": "ring_earrings_pendant",
+              "names": {
+                "uz_Cyrl": "Узук + сирға + кулон",
+                "uz_Latn": "Uzuk + sirğa + kulon",
+                "ru": "Кольцо + серьги + кулон"
+              }
+            },
+            {
+              "id": "other",
+              "names": {
+                "uz_Cyrl": "Бошқа",
+                "uz_Latn": "Boşqa",
+                "ru": "Другое"
+              }
+            }
+          ],
+          "categories": [
+            "sets"
+          ]
+        },
+        {
+          "key": "has_docs",
+          "type": "select",
+          "required": false,
+          "names": {
+            "uz_Cyrl": "Ҳужжатлари",
+            "uz_Latn": "Hujjatlari",
+            "ru": "Документы"
+          },
+          "options": [
+            {
+              "id": "yes",
+              "names": {
+                "uz_Cyrl": "Бор",
+                "uz_Latn": "Bor",
+                "ru": "Есть"
+              }
+            },
+            {
+              "id": "no",
+              "names": {
+                "uz_Cyrl": "Йўқ",
+                "uz_Latn": "Yöq",
+                "ru": "Нет"
+              }
+            }
+          ]
+        },
+        {
+          "key": "bargain",
+          "type": "select",
+          "required": false,
+          "names": {
+            "uz_Cyrl": "Савдолашиш",
+            "uz_Latn": "Savdolaşiş",
+            "ru": "Торг"
+          },
+          "options": [
+            {
+              "id": "yes",
+              "names": {
+                "uz_Cyrl": "Мумкин",
+                "uz_Latn": "Mumkin",
+                "ru": "Возможен"
+              }
+            },
+            {
+              "id": "no",
+              "names": {
+                "uz_Cyrl": "Мумкин эмас",
+                "uz_Latn": "Mumkin emas",
+                "ru": "Без торга"
+              }
+            }
+          ]
+        }
+      ],
+      "priceUnits": [
+        "",
+        "negotiable"
+      ]
+    }
+  }
+}

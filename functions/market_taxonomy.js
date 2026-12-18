@@ -29,12 +29,20 @@ const PRICE_UNITS = Object.freeze(['', 'from', 'hour', 'day', 'month', 'session'
 const MARKET_ID_RE = /^[a-z][a-z_]{1,29}$/;
 const MODULE_ID_RE = /^[a-z][a-z_]{1,39}$/;
 const ITEM_ID_RE = /^[a-z][a-z_]{1,29}$/;
+/**
+ * Вариант (option) id: оддий id ([ITEM_ID_RE]) ЁКИ рақамли сатр (Тилла бозори, эга 2026-12-18: проба «585»,
+ * узук ўлчами «15.5»). Иловадаги таҳлилчи (`market_taxonomy.dart`) бўш бўлмаган ҳар қандай id'ни қабул қилади.
+ */
+const OPTION_ID_RE = /^(?:[a-z][a-z_]{1,29}|\d{1,6}(?:\.\d{1,2})?)$/;
+/** Бўлим расми (ихтиёрий): бўш ёки https манзил. */
+const HTTPS_URL_RE = /^https:\/\/\S+$/;
 
 const LIMITS = Object.freeze({
   marketName: 60,
   slogan: 300,
   imageUrl: 500,
   categoryName: 40,
+  categorySubtitle: 120,
   fieldName: 60,
   optionName: 60,
   maxLenMin: 1,
@@ -45,7 +53,9 @@ const LIMITS = Object.freeze({
 
 const MARKET_KEYS = Object.freeze(['moduleId', 'order', 'names', 'slogan', 'sloganNoOrder', 'imageUrl', 'categories', 'fields', 'priceUnits']);
 // `showInNearbyAds` (ихтиёрий bool, эга 2026-11-16): шу бўлим эълонлари уйдаги «Яқиндаги эълонлар» тасмасида ҳам чиқади.
-const CATEGORY_KEYS = Object.freeze(['id', 'names', 'orderable', 'showInNearbyAds']);
+// `imageUrl` (ихтиёрий: '' ёки https, ≤500) ва `subtitle` (ихтиёрий, 3 тилда, ≤120) — бўлим расми ва изоҳи
+// (Тилла бозори, эга 2026-12-18; эски илова бу калитларни ўқимайди — ташлаб юборади).
+const CATEGORY_KEYS = Object.freeze(['id', 'names', 'orderable', 'showInNearbyAds', 'imageUrl', 'subtitle']);
 const FIELD_KEYS = Object.freeze(['key', 'type', 'names', 'required', 'min', 'max', 'maxLen', 'options', 'categories']);
 const OPTION_KEYS = Object.freeze(['id', 'names']);
 
@@ -149,6 +159,13 @@ function validateMarketTaxonomy(obj) {
         localized(c.names, `${cp}.names`, 'NAME', LIMITS.categoryName);
         if (typeof c.orderable !== 'boolean') err('ORDERABLE_INVALID', `${cp}.orderable`);
         if (has(c, 'showInNearbyAds') && typeof c.showInNearbyAds !== 'boolean') err('SHOW_IN_NEARBY_ADS_INVALID', `${cp}.showInNearbyAds`);
+        if (has(c, 'imageUrl')) {
+          const u = c.imageUrl;
+          if (typeof u !== 'string' || u.length > LIMITS.imageUrl || (u !== '' && !HTTPS_URL_RE.test(u))) {
+            err('IMAGE_URL_INVALID', `${cp}.imageUrl`);
+          }
+        }
+        if (has(c, 'subtitle')) localized(c.subtitle, `${cp}.subtitle`, 'SUBTITLE', LIMITS.categorySubtitle);
       });
     }
 
@@ -198,7 +215,7 @@ function validateMarketTaxonomy(obj) {
               const op = `${fp}.options[${j}]`;
               if (!isPlainObject(o)) { err('OPTION_NOT_OBJECT', op); return; }
               unknownKeys(o, OPTION_KEYS, op);
-              if (typeof o.id !== 'string' || !ITEM_ID_RE.test(o.id)) err('OPTION_ID_INVALID', `${op}.id`);
+              if (typeof o.id !== 'string' || !OPTION_ID_RE.test(o.id)) err('OPTION_ID_INVALID', `${op}.id`);
               else if (optIds.has(o.id)) err('OPTION_ID_DUPLICATE', `${op}.id`);
               else optIds.add(o.id);
               localized(o.names, `${op}.names`, 'NAME', LIMITS.optionName);
@@ -332,4 +349,5 @@ module.exports = {
   LANGS,
   FIELD_TYPES,
   LIMITS,
+  OPTION_ID_RE,
 };

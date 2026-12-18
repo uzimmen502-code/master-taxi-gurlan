@@ -11,6 +11,7 @@ import 'package:ava_gurlan/features/favorites/data/favorites_repository.dart';
 import 'package:ava_gurlan/features/favorites/domain/favorite_ref.dart';
 import 'package:ava_gurlan/features/favorites/favorites_controller.dart';
 import 'package:ava_gurlan/features/favorites/widgets/favorites_top_chip.dart';
+import 'package:ava_gurlan/features/gold_market/data/gold_deps.dart';
 import 'package:ava_gurlan/features/gold_market/data/gold_market_stats.dart';
 import 'package:ava_gurlan/features/gold_market/domain/gold_market.dart';
 import 'package:ava_gurlan/features/gold_market/open_gold_market.dart';
@@ -101,7 +102,7 @@ void main() {
     });
   });
 
-  group('вақтинча кириш экрани', () {
+  group('1-экран (аввал вақтинча кириш экрани)', () {
     testWidgets('10 бўлим, қизил «+» → эълон формаси, ❤ — фақат тилла, сават йўқ', (t) async {
       await t.binding.setSurfaceSize(const Size(420, 1400));
       addTearDown(() => t.binding.setSurfaceSize(null));
@@ -113,7 +114,9 @@ void main() {
       uid.add('998901234567');
       var adds = 0;
       await t.pumpWidget(MaterialApp(
-        home: GoldMarketEntryScreen(loadTaxonomy: () async => MarketTaxonomy.empty, openAdd: (_) async => adds++),
+        home: GoldMarketEntryScreen(
+          deps: GoldDeps(loadTaxonomy: () async => MarketTaxonomy.empty, openAdd: (_) async => adds++),
+        ),
       ));
       await t.pumpAndSettle();
       for (final id in kGoldCategoryIds) {

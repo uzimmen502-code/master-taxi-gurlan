@@ -264,7 +264,7 @@ class _GoldItemScreenState extends State<GoldItemScreen> {
         child: Padding(
           padding: const EdgeInsets.all(28),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Icon(Icons.remove_shopping_cart_outlined, color: GoldDark.goldDeep, size: 48),
+            const Icon(Icons.do_not_disturb_alt_rounded, color: GoldDark.goldDeep, size: 48),
             const SizedBox(height: 12),
             Text(context.tr('gold_not_for_sale'),
                 textAlign: TextAlign.center, style: const TextStyle(color: GoldDark.ink, fontSize: 16)),

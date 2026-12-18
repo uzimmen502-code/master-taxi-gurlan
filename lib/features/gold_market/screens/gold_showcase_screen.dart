@@ -213,7 +213,12 @@ class _CategorySectionState extends State<_CategorySection> {
             ),
           ),
           const SizedBox(width: 6),
-          Text(name, style: const TextStyle(color: GoldDark.gold, fontWeight: FontWeight.w700, fontSize: 13)),
+          Flexible(
+            child: Text(name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: GoldDark.gold, fontWeight: FontWeight.w700, fontSize: 13)),
+          ),
           Container(width: 1, height: 14, margin: const EdgeInsets.symmetric(horizontal: 8), color: GoldDark.gold),
           Text(
             '${widget.position}/${widget.total}',

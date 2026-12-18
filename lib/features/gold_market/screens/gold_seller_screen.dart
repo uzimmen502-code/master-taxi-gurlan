@@ -310,7 +310,7 @@ class _GoldSellerScreenState extends State<GoldSellerScreen> {
                 child: GoldStatusNote(
                   key: const ValueKey('gold-seller-not-for-sale'),
                   text: context.tr('gold_not_for_sale'),
-                  icon: Icons.remove_shopping_cart_outlined,
+                  icon: Icons.do_not_disturb_alt_rounded,
                 ),
               ),
             const SizedBox(height: 12),

@@ -397,6 +397,9 @@ void main() {
       // Бозор фильтри чиплари — номлар.
       expect(find.descendant(of: find.byKey(const ValueKey('lmod_market_farm')), matching: find.text('Деҳқон бозори')),
           findsOneWidget);
+      // Таксономияда тилла бўлмаса ҳам чипда хом «gold» эмас.
+      expect(find.descendant(of: find.byKey(const ValueKey('lmod_market_gold')), matching: find.text('Тилла бозори')),
+          findsOneWidget);
     });
   });
 }

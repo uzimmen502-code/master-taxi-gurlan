@@ -181,10 +181,11 @@ class _SourceListState extends State<_SourceList> with AutomaticKeepAliveClientM
     }
   }
 
-  /// Бозор номи (таксономия, uz_Cyrl); топилмаса — ID.
+  /// Бозор номи (таксономия, uz_Cyrl); топилмаса — ID (тилла — «Тилла бозори», таксономия юкланмаган бўлса ҳам).
   String _marketName(String m) {
     final s = _taxonomy?.market(m)?.label('uz_Cyrl').trim() ?? '';
-    return s.isEmpty ? m : s;
+    if (s.isNotEmpty && s != m) return s;
+    return isGoldMarket(m) ? 'Тилла бозори' : m;
   }
 
   /// Бўлим номи (таксономия, uz_Cyrl); топилмаса — ID.

@@ -1269,7 +1269,11 @@ class _AvaTourScrollBodyState extends State<_AvaTourScrollBody> {
             // Эни карточкадек (матн ва чизиқ ўнг четда), баландлиги — матнча, жой етмаса қолган жойча.
             fit: StackFit.passthrough,
             children: [
-              SingleChildScrollView(key: AvaTourView.bodyKey, controller: _ctrl, child: widget.child),
+              // Вебда/компьютерда ўзи қўшиладиган иккинчи чизиқ бўлмасин (чизиқ — шу Scrollbar).
+              ScrollConfiguration(
+                behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+                child: SingleChildScrollView(key: AvaTourView.bodyKey, controller: _ctrl, child: widget.child),
+              ),
               Positioned(
                   left: 0, right: 0, top: 0, height: _fade, child: fade(AvaTourView.fadeTopKey, _before, top: true)),
               Positioned(

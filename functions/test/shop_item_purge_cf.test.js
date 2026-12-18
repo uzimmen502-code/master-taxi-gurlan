@@ -32,6 +32,7 @@ const purge = require('../shop_item_purge');
 const tool = require('../tools/purge_deleted_shop_items');
 
 const db = admin.firestore();
+const TS = admin.firestore.Timestamp;
 const OWNER = '998911000001';
 const OTHER = '998914000001';
 const B = `${process.env.GCLOUD_PROJECT}.firebasestorage.app`;
@@ -182,6 +183,90 @@ async function main() {
     await db.doc('tv_shop_items/it7').set(data);
     await fns.onShopItemDeletedPurge.run(changeOf({ ...data, status: 'active' }, data), { params: { itemId: 'it7' } });
     assert.strictEqual(await get('tv_shop_items/it7'), null);
+  });
+
+  // ── 2026-12-18: 320/1600 px, tv_shop_u, таҳрирда олиб ташланган, бутунлай ўчирилган ──────────────
+  const UID = 'AuthUidOwner01';
+  const uidSvc = { uidForPhone: async (p) => (canon(p) === OWNER ? UID : ''), calls: 0 };
+  const st2 = fakeStorage();
+  const ex3 = {};
+  purge.attachShopItemPurge(ex3, { functions, db, admin, canonicalUid: canon, deleteStorageObject: st2.fn, ownerUidSvc: uidSvc });
+  const fireUpd = (id, before, after) => ex3.onShopItemDeletedPurge.run(changeOf(before, after), { params: { itemId: id } });
+  const fireDel = (id, data) => ex3.onShopItemHardDeletedPurge.run(snapOf(data), { params: { itemId: id } });
+  const U = (name, uid = UID) => url(`tv_shop_u/${uid}/${name}`);
+  const L = (name) => url(`tv_shop/${OWNER}/${name}`);
+
+  await check('Q1 соф: photoEntriesOf — асосий + 320/1600 px (майдони билан), такрорсиз; MAX_URLS 30 (7×3 + муқова сиғади)', async () => {
+    const e = purge.photoEntriesOf({ photoUrls: [L('a'), L('b')], photoUrl: L('a'), photoThumbs: [L('at'), L('a')], photoZoom: [L('az')] });
+    assert.deepStrictEqual(e, [{ url: L('a'), field: 'main' }, { url: L('b'), field: 'main' }, { url: L('at'), field: 'photoThumbs' }, { url: L('az'), field: 'photoZoom' }]);
+    const seven = (s) => Array.from({ length: 7 }, (_, i) => L(`${s}${i}`));
+    assert.strictEqual(purge.photoUrlsOf({ photoUrls: seven('m'), photoThumbs: seven('t'), photoZoom: seven('z') }).length, 21);
+    assert.ok(purge.MAX_URLS >= 22);
+  });
+  await check('Q2 соф: uidShopPhotoObjectOf — фақат АЙНАН ўша uid папкаси; бошқа uid / илдиз / bucket — null', async () => {
+    assert.deepStrictEqual(purge.uidShopPhotoObjectOf(U('x.jpg'), UID, [B]), { bucket: B, path: `tv_shop_u/${UID}/x.jpg` });
+    assert.strictEqual(purge.uidShopPhotoObjectOf(U('x.jpg', 'OtherUid'), UID, [B]), null);
+    assert.strictEqual(purge.uidShopPhotoObjectOf(url(`tv_clips_u/${UID}/x.jpg`), UID, [B]), null);
+    assert.strictEqual(purge.uidShopPhotoObjectOf(U('x.jpg'), UID, ['other']), null);
+    assert.strictEqual(purge.uidShopPhotoObjectOf(U('x.jpg'), '', [B]), null);
+  });
+  await check('Q3 соф: planRemovedPhotos — олиб ташланганлар; кўчириш (mediaRelocatedAt / жуфт), 3 ойлик тозалаш, deleted — бўш', async () => {
+    const b = { status: 'active', photoUrls: [L('a'), L('b')], photoThumbs: [L('at'), L('bt')], photoZoom: [L('az'), L('bz')] };
+    const a = { ...b, photoUrls: [L('a')], photoThumbs: [L('at')], photoZoom: [L('az')] };
+    assert.deepStrictEqual(purge.planRemovedPhotos(b, a).map((x) => x.url), [L('b'), L('bt'), L('bz')]);
+    assert.deepStrictEqual(purge.planRemovedPhotos(b, b), []);
+    assert.deepStrictEqual(purge.planRemovedPhotos(b, { ...a, mediaRelocatedAt: { toMillis: () => 5 } }), []);
+    assert.deepStrictEqual(purge.planRemovedPhotos(b, { ...a, photosPurgedAt: { toMillis: () => 5 } }), []);
+    assert.deepStrictEqual(purge.planRemovedPhotos(b, { ...a, photoPurgePaths: ['x'] }), []);
+    assert.deepStrictEqual(purge.planRemovedPhotos(b, { ...a, status: 'deleted' }), []);
+    // Кўчириш жуфти (tv_shop → tv_shop_u, ўша ном) — олиб ташланган ҳисобланмайди.
+    const moved = { ...b, photoUrls: [U('a'), L('b')] };
+    assert.deepStrictEqual(purge.planRemovedPhotos({ ...b, photoUrls: [L('a'), L('b')] }, moved).map((x) => x.url), []);
+  });
+  await check('Q4 триггер (таҳрир): олиб ташланган расм + унинг 320/1600 px ўчади; бошқа ҳужжат 320 px ини ишлатса — қолади; ҳужжатга ёзув йўқ', async () => {
+    await db.doc('tv_shop_items/q4other').set(item({ photoUrls: [L('keep.jpg')], photoThumbs: [L('bt.jpg')] }));
+    const before = item({ market: 'gold', photoUrls: [L('a.jpg'), L('b.jpg')], photoUrl: L('a.jpg'), photoThumbs: [L('at.jpg'), L('bt.jpg')], photoZoom: [L('az.jpg'), L('bz.jpg')] });
+    const after = { ...before, photoUrls: [L('a.jpg')], photoThumbs: [L('at.jpg')], photoZoom: [L('az.jpg')] };
+    await db.doc('tv_shop_items/q4').set(after);
+    const t0 = (await db.doc('tv_shop_items/q4').get()).updateTime.toMillis();
+    await fireUpd('q4', before, after);
+    assert.deepStrictEqual(st2.deleted.sort(), [`${B}/tv_shop/${OWNER}/b.jpg`, `${B}/tv_shop/${OWNER}/bz.jpg`]);
+    assert.strictEqual((await db.doc('tv_shop_items/q4').get()).updateTime.toMillis(), t0, 'ҳужжатга ёзув йўқ (цикл йўқ)');
+    const n = st2.deleted.length;
+    await fireUpd('q4', after, { ...after, viewCount: 5 });
+    assert.strictEqual(st2.deleted.length, n, 'расм ўзгармаган таҳрир — ҳеч нарса');
+  });
+  await check('Q5 триггер (таҳрир): tv_shop_u/<uid> — эга uid\'и сервердан (stub), бегона uid папкаси — тегилмайди; кўчириш ёзуви — тегилмайди', async () => {
+    const before = item({ photoUrls: [U('m1.jpg'), U('m2.jpg', 'Intruder'), L('m3.jpg')] });
+    const after = { ...before, photoUrls: [] };
+    st2.deleted.length = 0;
+    await fireUpd('q5', before, after);
+    assert.deepStrictEqual(st2.deleted.sort(), [`${B}/tv_shop/${OWNER}/m3.jpg`, `${B}/tv_shop_u/${UID}/m1.jpg`]);
+    st2.deleted.length = 0;
+    await fireUpd('q5b', { ...before, photoUrls: [L('r1.jpg')] }, { ...before, photoUrls: [U('r1.jpg')], mediaRelocatedAt: TS.now() });
+    assert.deepStrictEqual(st2.deleted, [], 'сервер кўчириши — эски файлга тегилмайди');
+  });
+  await check('Q6 onDelete: active ҳужжат бутунлай ўчирилди — расмлар (3 ўлчам, tv_shop_u) ўчади; deleted ҳолатидаги (purge ўзи ўчирган) — ўтказилади', async () => {
+    st2.deleted.length = 0;
+    await fireDel('q6', item({ status: 'active', photoUrls: [U('d1.jpg')], photoThumbs: [U('d1t.jpg')], photoZoom: [U('d1z.jpg')] }));
+    assert.deepStrictEqual(st2.deleted.sort(), [`${B}/tv_shop_u/${UID}/d1.jpg`, `${B}/tv_shop_u/${UID}/d1t.jpg`, `${B}/tv_shop_u/${UID}/d1z.jpg`]);
+    st2.deleted.length = 0;
+    await fireDel('q6b', item({ status: 'deleted', photoUrls: [L('x1.jpg')] }));
+    assert.deepStrictEqual(st2.deleted, []);
+    await fireDel('q6c', item({ status: 'active', photoUrls: [] }));
+    assert.deepStrictEqual(st2.deleted, []);
+    assert.strictEqual(typeof fns.onShopItemHardDeletedPurge.run, 'function', 'index.js экспорти');
+  });
+  await check('Q7 тўлиқ тозалаш (status deleted): 320/1600 px ҳам ўчади, audit саноғида; uidForPhone йўқ (восита) — tv_shop_u қолади', async () => {
+    st2.deleted.length = 0;
+    const data = item({ status: 'deleted', photoUrls: [L('g1.jpg')], photoThumbs: [L('g1t.jpg')], photoZoom: [U('g1z.jpg')] });
+    await db.doc('tv_shop_items/q7').set(data);
+    await fireUpd('q7', { ...data, status: 'active' }, data);
+    assert.strictEqual(await get('tv_shop_items/q7'), null);
+    assert.deepStrictEqual(st2.deleted.sort(), [`${B}/tv_shop/${OWNER}/g1.jpg`, `${B}/tv_shop/${OWNER}/g1t.jpg`, `${B}/tv_shop_u/${UID}/g1z.jpg`]);
+    await db.doc('tv_shop_items/q7b').set({ ...data });
+    const r = await purge.purgeDeletedShopItem({ db, admin, canon, buckets: [B], deleteObject: st2.fn, actor: 't', via: 'test' }, 'q7b');
+    assert.deepStrictEqual(r.photos, { deleted: 2, kept: 0, skipped: 1, failed: 0 }, 'uidForPhone сиз tv_shop_u — skipped');
   });
 
   // ── Восита (қолдиқ) ───────────────────────────────────────────────

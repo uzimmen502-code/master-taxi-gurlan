@@ -229,7 +229,9 @@ require('./tv_liked_mirror').attachTvLikedMirror(exports, { functions, db });
 require('./market_lists_build').attachMarketLists(exports, { functions, db, admin });
 // Ўчирилган маҳсулот абадий қолмасин (эга 2026-12-03): `status: deleted` → эганинг ўз расмлари Storage'дан, ҳужжат —
 // тўлиқ ўчирилади (`onShopItemDeletedPurge`; қолдиқ — tools/purge_deleted_shop_items.js).
-require('./shop_item_purge').attachShopItemPurge(exports, { functions, db, admin, canonicalUid });
+// 2026-12-18: + таҳрирда олиб ташланган расмлар, 320/1600 px рўйхатлари, `tv_shop_u/<uid>/` (эга uid'и — ownerUidSvc),
+// бутунлай ўчирилган ҳужжат (`onShopItemHardDeletedPurge` — янги).
+require('./shop_item_purge').attachShopItemPurge(exports, { functions, db, admin, canonicalUid, ownerUidSvc });
 // Давра албоми (эга 2026-12-07): юкловчи ўз суратини даврадан чиққандан кейин ҳам ўчира олади (сервер, эгалик — ёзувдан).
 require('./circle_album').attachCircleAlbum(exports, { functions, db, admin, callerPhone, canonicalUid });
 // Карточка белгиси (эга 2026-11-19): «−N%» (модерация) · «Акция» · «Сўнгги доналар» · «Янги» — нарх тарихи сервери.

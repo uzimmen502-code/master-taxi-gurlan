@@ -59,6 +59,7 @@ class GoldListingFormScreen extends StatefulWidget {
     this.addVideo,
     this.renewService,
     this.newItemId,
+    this.onCreated,
   }) : _repo = repository;
 
   final String ownerPhone;
@@ -84,6 +85,10 @@ class GoldListingFormScreen extends StatefulWidget {
   final Future<void> Function(BuildContext context, String itemId)? addVideo;
   final ListingRenewService? renewService;
   final String? newItemId;
+
+  /// ЯНГИ эълон ёзилгач (таҳрирда эмас) — эълон бўлими билан чақирилади. [openGoldListingForm] форма ёпилгач шу
+  /// бўлим билан «Яна қўшиш» ойнасини кўрсатади (эга 2026-12-18, 2-тур).
+  final void Function(String category)? onCreated;
 
   @override
   State<GoldListingFormScreen> createState() => _GoldListingFormScreenState();
@@ -407,6 +412,7 @@ class _GoldListingFormScreenState extends State<GoldListingFormScreen> {
         _uploads.commit(sets);
         itemId = await _repo.createItem(item);
         submitted = true;
+        widget.onCreated?.call(input.category);
       }
       _log(_isEdit ? 'update' : 'create', 'ok', started, itemId: itemId);
       if (!mounted) return;

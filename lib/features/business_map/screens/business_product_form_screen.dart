@@ -21,6 +21,8 @@ import '../../markets/data/market_listings_source.dart' show resolveRegionIdForD
 import '../../markets/data/market_taxonomy_repository.dart';
 import '../../markets/domain/market_taxonomy.dart';
 import '../../markets/widgets/market_form_fields.dart';
+import '../../gold_market/domain/gold_market.dart' show isGoldMarket;
+import '../../gold_market/open_gold_market.dart' show openGoldListingForm;
 import '../../supermarket/data/supermarket_repository.dart'
     show FirebaseSupermarketApi, SupermarketAccessCache, smTaxonomyCachedOrLoad;
 import '../../supermarket/domain/sm_taxonomy.dart' show SmTaxonomy, kSmMarketDirections;
@@ -84,7 +86,11 @@ class BusinessProductFormScreen extends StatefulWidget {
     this.uploadSmPhotos,
     this.openSmForm,
     this.copyFrom,
+    this.openGoldForm,
   }) : _repo = repository;
+
+  /// Тест учун: «Тилла» чипи босилганда (бўлмаса [openGoldListingForm]); `true` — тилла эълони сақланди.
+  final Future<bool> Function(BuildContext context)? openGoldForm;
 
   /// Супермаркетдан «Бозорга ҳам эълон бериш» (эга 2026-12-13, 2c): ном, тавсиф, расм URL'лари (тайёр, қайта
   /// юкланмайди) ва нарх — бирлиги шу бозорда бўлса ([smPriceUnitInMarket]). Сақлангач «Супермаркетга ҳам қўшиш»
@@ -467,6 +473,14 @@ class _BusinessProductFormScreenState extends State<BusinessProductFormScreen> {
     }
     if (!keepCategory || m.category(_category) == null) _category = m.autoCategory ?? '';
     if (!m.priceUnits.contains(_unit)) _unit = m.priceUnits.first;
+  }
+
+  /// «Қаерда сотасиз?» → «Тилла»: тилла формаси очилади; ёпилгач шу форма ҳам ёпилади (тилла сақланган бўлса
+  /// `true` — рўйхат янгиланади). Тест учун [BusinessProductFormScreen.openGoldForm].
+  Future<void> _openGoldForm() async {
+    if (_busy) return;
+    final saved = await (widget.openGoldForm ?? (ctx) => openGoldListingForm(ctx, ownPhone: () async => _phone))(context);
+    if (mounted) Navigator.of(context).pop(saved);
   }
 
   /// «Ўз автомобилим»: профилдан марка/модель/йил/ёқилғи; профилда автомобиль йўқ — изоҳ.
@@ -1039,6 +1053,11 @@ class _BusinessProductFormScreenState extends State<BusinessProductFormScreen> {
             selected: _market,
             enabled: !_busy,
             onChanged: (id) {
+              // «Тилла бозори» (эга 2026-12-18): ўз босқичли формаси — шу форма ўрнига очилади, натижа чақирувчига.
+              if (isGoldMarket(id)) {
+                _openGoldForm();
+                return;
+              }
               setState(() => _applyMarket(id));
               _maybeLoadSm();
             },

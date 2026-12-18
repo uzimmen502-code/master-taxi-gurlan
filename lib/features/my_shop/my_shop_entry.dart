@@ -7,6 +7,8 @@ import '../../core/utils/formatters.dart';
 import '../business_map/domain/business.dart';
 import '../business_map/domain/business_type_profile.dart';
 import '../business_map/screens/business_product_form_screen.dart';
+import '../gold_market/domain/gold_market.dart' show isGoldMarket;
+import '../gold_market/open_gold_market.dart' show openGoldListingForm;
 import '../supermarket/data/supermarket_repository.dart' show FirebaseSupermarketApi, SupermarketAccessCache;
 import '../supermarket/domain/sm_taxonomy.dart' show kSmMarketDirections;
 import '../supermarket/partner/sm_partner_registration.dart' show SmPartnerRegInfo;
@@ -90,6 +92,24 @@ Future<void> openNewProduct(
   Future<SmPartnerRegInfo> Function(String phone)? smRegistration,
 }) async {
   if (_newProductOpening) return;
+  // «Тилла бозори» (эга 2026-12-18): ўз босқичли формаси (бир хил телефон текшируви, дўкон номи формада).
+  if (isGoldMarket(market ?? '')) {
+    _newProductOpening = true;
+    try {
+      await openGoldListingForm(
+        context,
+        category: category,
+        ownPhone: ownPhone,
+        push: push == null ? null : (s) async {
+          await push(s);
+          return null;
+        },
+      );
+    } finally {
+      _newProductOpening = false;
+    }
+    return;
+  }
   _newProductOpening = true;
   var indicator = _showOpeningIndicator(context);
   void release() {

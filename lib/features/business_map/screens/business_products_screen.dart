@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../gold_market/domain/gold_market.dart' show isGoldMarket;
+import '../../gold_market/open_gold_market.dart' show openGoldListingForm;
 import '../../tv_market/domain/listing_status_view.dart';
 import '../../tv_market/models/tv_ad_prefill.dart';
 import '../../tv_market/models/tv_shop.dart';
@@ -43,7 +45,11 @@ class BusinessProductsScreen extends StatefulWidget {
     this.loadLink,
     this.renewService,
     this.openBulk,
+    this.openGoldForm,
   }) : _repo = repository;
+
+  /// Тест учун: тилла эълонини таҳрирлаш (бўлмаса [openGoldListingForm]); `true` — сақланди.
+  final Future<bool> Function(BuildContext context, TvShopItem item)? openGoldForm;
 
   /// Тест учун: оммавий юклаш экрани ўрнига (`excel` | `images`).
   final Future<void> Function(BuildContext context, String kind)? openBulk;
@@ -125,6 +131,12 @@ class _BusinessProductsScreenState extends State<BusinessProductsScreen> {
       });
 
   Future<void> _openForm([TvShopItem? item, BusinessOfferPrefill? prefill]) async {
+    // «Тилла бозори» эълони (эга 2026-12-18) — ўз формасида таҳрирланади (сотилди/архив амаллари ҳам ўша ерда).
+    if (item != null && isGoldMarket(item.market) && widget.formScreen == null) {
+      final saved = await (widget.openGoldForm ?? (ctx, it) => openGoldListingForm(ctx, existing: it))(context, item);
+      if (saved && mounted) _reload();
+      return;
+    }
     final custom = widget.formScreen;
     final changed = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
@@ -255,7 +267,8 @@ class _BusinessProductsScreenState extends State<BusinessProductsScreen> {
     }
     final (Color fg, Color bg) = switch (v.badge) {
       ListingBadge.pending => (Colors.orange.shade900, Colors.orange.shade50),
-      ListingBadge.expired => (Colors.grey.shade800, Colors.grey.shade200),
+      ListingBadge.expired || ListingBadge.archived => (Colors.grey.shade800, Colors.grey.shade200),
+      ListingBadge.sold => (Colors.green.shade900, Colors.green.shade50),
       _ => (Colors.red.shade800, Colors.red.shade50),
     };
     return Column(

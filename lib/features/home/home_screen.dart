@@ -153,6 +153,7 @@ import 'widgets/home_dating_section.dart' show DatingViewerAccess, datingViewerA
 import 'widgets/service_spotlight_item.dart';
 import '../restaurants/domain/restaurants_access.dart';
 import '../markets/open_market.dart';
+import '../gold_market/open_gold_market.dart' show openGoldMarket;
 import '../supermarket/screens/supermarket_home_screen.dart' show openSupermarket;
 import '../supermarket/screens/sm_food_city_screen.dart' show openFoodCity;
 import '../supermarket/screens/sm_group_entry_screen.dart' show openSmGroupDirect;
@@ -2284,6 +2285,9 @@ class _HomeViewState extends State<_HomeView> {
           return;
         }
         await openSupermarket(context);
+      // «Тилла бозори» (эга 2026-12-18): ўз экранлари; дарвоза `gold_market` — openGoldMarket ичида.
+      case 'gold_market':
+        await openGoldMarket(context, push: _push);
     }
   }
 

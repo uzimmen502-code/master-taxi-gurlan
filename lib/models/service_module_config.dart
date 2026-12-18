@@ -62,6 +62,9 @@ const List<String> kKnownModuleIds = [
   // Эга 2026-11-16: яна 2 та алоҳида бозор (таксономия v2: electronics/appliances).
   'electronics_market',
   'appliances_market',
+  // «Тилла бозори» (эга 2026-12-18): тилла тақинчоқлар — маълумот `tv_shop_items` (`market` = gold). admin
+  // «Ҳудудлар ва хизматлар»да ёқилмагунча ЯШИРИН ([kModulesOpenWhenUnset]да ЙЎҚ; 42-банд: OFF → пилот → ҳамма).
+  'gold_market',
   // «AVA Супермаркет» (эга 2026-11-20): AVA товарлари (platform_products) — категория/гуруҳ/таклиф,
   // ҳамён тўлови. Бош саҳифа «Бозорлар» блоки тепасида; модул ёқилган ВА getSupermarketAccess
   // allowed бўлса кўринади (сервер: туман, босқич, синовчилар).

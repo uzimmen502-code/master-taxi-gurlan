@@ -159,6 +159,14 @@ const Map<String, ModuleGeoPolicy> kModuleGeoPolicies = {
     defaultLevel: GeoLevel.nation,
     persistSelection: false,
   ),
+  // «Тилла бозори» (эга 2026-12-18): бошқа бозорлар каби — Республика ҳалқалари, танлов сақланмайди.
+  'gold_market': ModuleGeoPolicy(
+    moduleId: 'gold_market',
+    mode: GeoMode.rings,
+    levels: _marketLevels,
+    defaultLevel: GeoLevel.nation,
+    persistSelection: false,
+  ),
   'tv_market': ModuleGeoPolicy(
     moduleId: 'tv_market',
     mode: GeoMode.tiered,

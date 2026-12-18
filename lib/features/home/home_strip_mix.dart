@@ -79,9 +79,11 @@ const kNearbyAdsPrivateExcludedMarkets = {'meat'};
 bool isNearbyPrivateItem(TvShopItem i) =>
     i.businessId.trim().isEmpty && !kNearbyAdsPrivateExcludedMarkets.contains(i.market.trim());
 
-/// Маҳсулот «Яқиндаги эълонлар»га тушадими.
+/// Маҳсулот «Яқиндаги эълонлар»га тушадими. Фақат ўз экранидаги бозор (тилла, эга 2026-12-18 D3) — ҳеч қачон
+/// (таксономияда `showInNearbyAds` белгиланса ҳам, хусусий сотувчи бўлса ҳам).
 bool showsInNearbyAds(TvShopItem i, Set<String> categories, {Map<String, String?> businessCategories = const {}}) =>
     i.isActive &&
+    !isOwnScreenOnlyMarket(i.market) &&
     (categories.contains('${i.market.trim()}.${i.category.trim()}') ||
         isUsedPrivateGadget(i) ||
         isNearbyFarmItem(i, businessCategories) ||
@@ -163,7 +165,10 @@ List<TvShopItem> aralashShopItems(
 }) {
   final byId = <String, TvShopItem>{};
   for (final i in items) {
-    if (i.isActive && inHomeStripScope(districtId: i.districtId, regionId: i.regionId, scope: scope)) {
+    // Тилла (D3) — Аралаш тасмасида ҳам йўқ (кешдан келган эски рўйхат бўлса ҳам).
+    if (i.isActive &&
+        !isOwnScreenOnlyMarket(i.market) &&
+        inHomeStripScope(districtId: i.districtId, regionId: i.regionId, scope: scope)) {
       byId.putIfAbsent(i.id, () => i);
     }
   }

@@ -1,15 +1,16 @@
 // «Бозорлар» 2b (эга 2026-11-15): сотувчи кўрадиган эълон ҳолати — олдиндан модерация ва 30 кунлик муддат.
 //
 // Сервер шартномаси: `functions/market_moderation.js` (2a). `tv_shop_items.status`:
-//   active | pending | rejected | expired | deleted | blocked
-// Бу ерда ФАҚАТ кўриниш (44-банд): ҳолатни сервер ўзгартиради, клиент статус ёзмайди (rules: эга фақат `deleted`).
+//   active | pending | rejected | expired | deleted | blocked | sold | archived (тилла, эга 2026-12-18 D8)
+// Бу ерда ФАҚАТ кўриниш (44-банд): ҳолатни сервер ўзгартиради; эга фақат `deleted`, тиллада `sold`/`archived`.
 // Эски ҳужжат (`expiresAt`/`rejectReason` йўқ) — аввалгидек: нишонсиз, «N кун қолди»сиз.
 
 import '../models/tv_shop.dart';
 import 'price_unit.dart';
 
-/// Сотувчи рўйхатидаги нишон.
-enum ListingBadge { none, pending, rejected, expired, blocked }
+/// Сотувчи рўйхатидаги нишон. `sold` / `archived` — тилла бозори (эга 2026-12-18, D8): эга ўзи қўяди, харидорга
+/// кўринмайди (бозор фақат `active`ни ўқийди), эга ўз рўйхатида кўради.
+enum ListingBadge { none, pending, rejected, expired, blocked, sold, archived }
 
 class ListingStatusView {
   const ListingStatusView({
@@ -29,6 +30,9 @@ class ListingStatusView {
   /// «Янгилаш» тугмаси (сервер `renewMarketListing`: фақат `expired → pending`).
   bool get canRenew => badge == ListingBadge.expired;
 
+  /// «Архивдан қайтариш» (тилла): сервер `renewMarketListing` `archived → pending` (P1; эга `pending` ёзолмайди).
+  bool get canUnarchive => badge == ListingBadge.archived;
+
   /// Нишон матни калити (`null` — нишон йўқ). `blocked` — мавжуд `bizprod_status_blocked` калити.
   String? get labelKey => switch (badge) {
         ListingBadge.none => null,
@@ -36,8 +40,19 @@ class ListingStatusView {
         ListingBadge.rejected => 'listing_mod_status_rejected',
         ListingBadge.expired => 'listing_mod_status_expired',
         ListingBadge.blocked => 'bizprod_status_blocked',
+        ListingBadge.sold => 'listing_mod_status_sold',
+        ListingBadge.archived => 'listing_mod_status_archived',
       };
 }
+
+/// Эга қўя оладиган ҳолатлар (тилла, D8; rules ҳам шуни рухсат беради — P1). `active`/`pending` — фақат сервер.
+const kOwnerSettableListingStatuses = {'sold', 'archived'};
+
+/// Эга шу эълонни «Сотилди» деб белгилай оладими: ўчирилмаган, блокланмаган, аллақачон сотилмаган/архивланмаган.
+bool canMarkSold(TvShopItem item) => const {'active', 'pending', 'rejected', 'expired'}.contains(item.status);
+
+/// Эга шу эълонни архивлай оладими (сотилгани ҳам архивланади).
+bool canArchive(TvShopItem item) => const {'active', 'pending', 'rejected', 'expired', 'sold'}.contains(item.status);
 
 const _dayMs = 24 * 60 * 60 * 1000;
 
@@ -75,6 +90,10 @@ ListingStatusView listingStatusView(TvShopItem item, {DateTime? now}) {
       return const ListingStatusView(badge: ListingBadge.expired);
     case 'blocked':
       return const ListingStatusView(badge: ListingBadge.blocked);
+    case 'sold':
+      return const ListingStatusView(badge: ListingBadge.sold);
+    case 'archived':
+      return const ListingStatusView(badge: ListingBadge.archived);
     case 'active':
       return ListingStatusView(badge: ListingBadge.none, daysLeft: daysLeftUntil(item.expiresAt, now: now));
     default:

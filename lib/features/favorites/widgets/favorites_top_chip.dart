@@ -8,9 +8,13 @@ import '../screens/favorites_screen.dart';
 /// Бош саҳифа юқори ўнг бурчагида «❤ N» (эга 2026-11-15): фақат N > 0 бўлса кўринади,
 /// босилса «Танланганлар» экрани (Кабинетда эмас).
 class FavoritesTopChip extends StatefulWidget {
-  const FavoritesTopChip({super.key, this.controller, this.onOpen});
+  const FavoritesTopChip({super.key, this.controller, this.onOpen, this.market = ''});
 
   final FavoritesController? controller;
+
+  /// Бўш — барча ❤ ([FavoritesController.count]); берилса — фақат шу бозор снимоклари
+  /// ([FavoritesController.countForMarket]; «Тилла бозори», эга 2026-12-18 D10).
+  final String market;
 
   /// Тест учун; бўлмаса [FavoritesScreen] очилади.
   final VoidCallback? onOpen;
@@ -33,7 +37,7 @@ class _FavoritesTopChipState extends State<FavoritesTopChip> {
     return ListenableBuilder(
       listenable: _c,
       builder: (context, _) {
-        final n = _c.count;
+        final n = widget.market.isEmpty ? _c.count : _c.countForMarket(widget.market);
         if (n <= 0) return const SizedBox.shrink(key: ValueKey('fav_top_chip_hidden'));
         final c = context.ava;
         final label = '${context.tr('fav_title')}: $n';

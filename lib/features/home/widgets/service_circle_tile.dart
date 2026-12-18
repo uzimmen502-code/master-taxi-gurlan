@@ -382,6 +382,8 @@ const _kServiceIcons = <String, IconData>{
   'farm_market': Icons.agriculture_rounded,
   'electronics_market': Icons.devices_rounded,
   'appliances_market': Icons.local_laundry_service_rounded,
+  // «Тилла бозори» (эга 2026-12-18) — плитка йўқ, «Бозорлар» карточкаси + админ рўйхати.
+  'gold_market': Icons.diamond_outlined,
   // «AVA Супермаркет» (эга 2026-11-20) — плитка йўқ, «Бозорлар» карточкаси + админ рўйхати.
   'supermarket': Icons.local_grocery_store_rounded,
   // «AI пуфакча» (эга 2026-12-13) — плитка йўқ, фақат админ рўйхати (модул дарвозаси).
@@ -494,6 +496,9 @@ Color olxTintFor(String moduleId) {
       return const Color(0xFF5B4FCF);
     case 'appliances_market':
       return const Color(0xFF0F8FB8);
+    // «Тилла бозори» (эга 2026-12-18) — олтинранг.
+    case 'gold_market':
+      return const Color(0xFFC9A227);
     // «AVA Супермаркет» (эга 2026-11-20) — бренд тўқ сариғи (AVA'нинг ўз дўкони).
     case 'supermarket':
       return AvaLight.brand;

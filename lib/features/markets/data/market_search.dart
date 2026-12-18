@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../ads/utils/ad_search_text.dart';
 import '../../tv_market/models/tv_shop.dart';
+import '../domain/market_taxonomy.dart' show isOwnScreenOnlyMarket;
 
 /// «Бозорлар» сервер қидируви (2026-11-16): `tv_shop_items.searchTokens` (фақат сервер ёзади —
 /// `functions/market_search_tokens.js`, onShopItemSearchTokens; тўплам: сўзлар + ≥3 ҳарфли бошлар, ≤60,
@@ -190,14 +191,16 @@ Future<List<TvShopItem>> searchAllMarkets(
 }) async {
   final req = MarketSearchRequest.forQuery(query, limit: limit);
   if (req == null) return const [];
+  // Аралаш қидируви: фақат ўз экранидаги бозор эълонлари (тилла, эга 2026-12-18 D3) чиқмайди.
+  bool shown(TvShopItem i) => i.isActive && !isOwnScreenOnlyMarket(i.market);
   try {
     final page = await primary(req);
-    return page.items.where((i) => i.isActive).toList(growable: false);
+    return page.items.where(shown).toList(growable: false);
   } catch (e) {
     if (!isMarketSearchIndexError(e)) rethrow;
     debugPrint('[MarketSearch] ${marketSearchErrorCode(e)} scope=all -> legacy: $e');
     final items = await legacy(req.token, limit);
-    return items.where((i) => i.isActive).toList(growable: false);
+    return items.where(shown).toList(growable: false);
   }
 }
 

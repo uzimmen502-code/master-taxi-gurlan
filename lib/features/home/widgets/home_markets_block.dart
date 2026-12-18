@@ -54,7 +54,8 @@ class HomeMarketEntry {
 const kHomeMarketsBlockTitleKey = 'home_markets_block_title';
 
 /// Эга тартиби (2026-11-28): AVA Супермаркет · [саватча — [HomeMarketsBlock.basketCard]] · Электроника ·
-/// Маиший техника · Деҳқон · Гўшт · Мол · Хизматлар бозори · Мошина · Уй-жой · Улгуржи · Заводлар · Хитой товарлари.
+/// Маиший техника · Деҳқон · Гўшт · Мол · Хизматлар бозори · Мошина · Уй-жой · Улгуржи · Заводлар · Хитой товарлари
+/// · Тилла бозори (эга 2026-12-18, охирида).
 /// «Аралаш бозор» карточкаси олиб ташланди (Аралаш маҳсулот тасмаси бош саҳифада қолади).
 const kHomeMarketEntries = <HomeMarketEntry>[
   // «AVA Супермаркет» (эга 2026-11-20): блок ТЕПАСИДА. Дарвоза: модул ёқилган ВА сервер
@@ -154,6 +155,16 @@ const kHomeMarketEntries = <HomeMarketEntry>[
     titleKey: 'home_market_china_title',
     imagePath: 'assets/images/markets/market_china_v2.webp',
     sloganKey: 'home_market_china_slogan',
+  ),
+  // «Тилла бозори» (эга 2026-12-18): рўйхат ОХИРИДА — мавжуд бозорлар тартиби ўзгармайди (жойи PROPOSED). Дарвоза
+  // `gold_market` (сукут ёпиқ). Ўз экранлари (умумий `MarketScreen` эмас) — `taxonomyMarketId` йўқ, очиш
+  // `home_screen.dart` `_openHomeMarket` → `openGoldMarket`. Расм — вақтинча иконка (тилла расмлари P4'дан).
+  HomeMarketEntry(
+    id: 'gold',
+    moduleId: 'gold_market',
+    titleKey: 'home_module_gold_market',
+    icon: Icons.diamond_outlined,
+    sloganKey: 'home_market_gold_slogan',
   ),
 ];
 

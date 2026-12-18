@@ -166,7 +166,37 @@ class TvShopItem {
     this.video,
     this.photosPurgedAt,
     this.ownerUid = '',
+    this.photoThumbs = const [],
+    this.photoZoom = const [],
+    this.sellerName = '',
+    this.landmark = '',
   });
+
+  /// «Тилла бозори» (эга 2026-12-18, field contract): [photoUrls] (960 px) билан БИР ТАРТИБДАГИ кичик (320 px) ва
+  /// катталаштириш (1600 px) нусхалари. Фақат тилла эълонида ёзилади; бошқа бозор ва эски ҳужжатда йўқ — бўш
+  /// (экранлар [photoUrls] га қайтади). Узунлиги [photoUrls] дан фарқ қилса — ишлатилмайди ([thumbAt]/[zoomAt]).
+  final List<String> photoThumbs;
+  final List<String> photoZoom;
+
+  /// Тилла: сотувчи кўрсатган исм (профилдан, таҳрирланади; 1..60). [ownerName] — аввалгидек дўкон номи. Эски — ''.
+  final String sellerName;
+
+  /// Тилла: ихтиёрий оммавий мўлжал (0..120). Аниқ манзил ўйлаб топилмайди — бўш бўлса «Манзилни кўриш» йўқ (D6).
+  final String landmark;
+
+  /// [i]-расмнинг кичик нусхаси (тилла); йўқ ёки рўйхат мос эмас — 960 px расмнинг ўзи.
+  String thumbAt(int i) {
+    final photos = displayPhotos;
+    if (i < 0 || i >= photos.length) return '';
+    return photoThumbs.length == photos.length && photoThumbs[i].trim().isNotEmpty ? photoThumbs[i].trim() : photos[i];
+  }
+
+  /// [i]-расмнинг катта нусхаси (тилла); йўқ ёки рўйхат мос эмас — 960 px расмнинг ўзи.
+  String zoomAt(int i) {
+    final photos = displayPhotos;
+    if (i < 0 || i >= photos.length) return '';
+    return photoZoom.length == photos.length && photoZoom[i].trim().isNotEmpty ? photoZoom[i].trim() : photos[i];
+  }
 
   /// Маҳсулот видеоси белгиси (эга 2026-12-07): сервер ёзади `{clipId, posterUrl, seconds}`; клиент [toMap]да ЁЗМАЙДИ.
   /// Эски ҳужжатда йўқ — `null` (карточка [clipIds] бўйича «▶» кўрсатади).
@@ -242,7 +272,9 @@ class TvShopItem {
   /// Карточка белгиси (сервер майдонлари: promo, firstActiveAt, stockLeft; эга 2026-11-19).
   final ProductBadgeData badge;
 
-  /// `active` | `pending` | `rejected` | `expired` | `deleted` | `blocked` (2a: `rejected`/`expired` — сервер).
+  /// `active` | `pending` | `rejected` | `expired` | `deleted` | `blocked` (2a: `rejected`/`expired` — сервер)
+  /// | `sold` | `archived` (тилла, эга 2026-12-18 D8: эга ўзи қўяди; архивдан қайтариш — сервер `pending`).
+  /// Харидорга фақат `active` кўринади ([isActive]); эга ҳаммасини кўради (`deleted`дан ташқари).
   final String status;
   final DateTime? createdAt;
 
@@ -288,6 +320,8 @@ class TvShopItem {
   bool get isPending => status == 'pending';
   bool get isRejected => status == 'rejected';
   bool get isExpired => status == 'expired';
+  bool get isSold => status == 'sold';
+  bool get isArchived => status == 'archived';
   bool get hasVideo => clipIds.isNotEmpty;
   bool get hasPrice => price > 0;
 
@@ -353,8 +387,16 @@ class TvShopItem {
           : null,
       video: ProductVideoRef.fromMap(d['video']),
       photosPurgedAt: _tsOrNull(d['photosPurgedAt']),
+      photoThumbs: _strList(d['photoThumbs']),
+      photoZoom: _strList(d['photoZoom']),
+      sellerName: d['sellerName'] is String ? (d['sellerName'] as String).trim() : '',
+      landmark: d['landmark'] is String ? (d['landmark'] as String).trim() : '',
     );
   }
+
+  /// Сатрлар рўйхати ([maxPhotos] тагача, тартиб сақланади); бошқа тур — бўш (crash эмас).
+  static List<String> _strList(Object? v) =>
+      v is List ? [for (final e in v.take(maxPhotos)) if (e is String) e.trim()] : const [];
 
   /// Карточка/белги учун очиладиган клип id: сервер белгиси, бўлмаса охирги қўшилган клип.
   String get videoClipId => video?.clipId ?? (clipIds.isEmpty ? '' : clipIds.last);
@@ -376,6 +418,11 @@ class TvShopItem {
       if (priceUnit != PriceUnit.fixed) 'priceUnit': priceUnit.wire,
       'photoUrl': photos.isNotEmpty ? photos.first : photoUrl,
       'photoUrls': photos,
+      // Тилла (эга 2026-12-18): фақат бор бўлса — бошқа бозор/эски шакл ўзгармайди (26-банд).
+      if (photoThumbs.isNotEmpty) 'photoThumbs': photoThumbs,
+      if (photoZoom.isNotEmpty) 'photoZoom': photoZoom,
+      if (sellerName.trim().isNotEmpty) 'sellerName': sellerName.trim(),
+      if (landmark.trim().isNotEmpty) 'landmark': landmark.trim(),
       'kind': kind,
       // «Бозорлар» майдонлари — фақат бор бўлса (Аралаш/эски шакл ўзгармайди, 26-банд).
       if (market.isNotEmpty) 'market': market,

@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/idempotent_create.dart';
 import '../../markets/data/market_search.dart';
+import '../../markets/domain/market_taxonomy.dart' show isOwnScreenOnlyMarket;
 import '../models/tv_shop.dart';
 import '../services/tv_clip_owner.dart' show tvMyAuthUid;
 
@@ -360,18 +361,21 @@ class TvShopRepository {
     return items.where((i) => i.coverPhotoUrl.isNotEmpty).toList(growable: false);
   }
 
-  /// Аҳоли бозори лентаси: фаол товарлар (қоплама расм бор).
+  /// Аҳоли бозори лентаси: фаол товарлар (қоплама расм бор). Уй тасмалари (Аралаш, «Яқиндаги эълонлар») ва Аралаш
+  /// экрани шуни ўқийди — фақат ўз экранидаги бозор эълонлари (тилла, D3) чиқарилади ([aralashFeedItems]).
   Future<List<TvShopItem>> fetchForMarket({int limit = 80}) async {
     final snap = await _items
         .where('status', isEqualTo: 'active')
         .orderBy('createdAt', descending: true)
         .limit(limit)
         .get();
-    return snap.docs
-        .map(TvShopItem.fromFirestore)
-        .where((i) => i.coverPhotoUrl.isNotEmpty)
-        .toList(growable: false);
+    return aralashFeedItems(snap.docs.map(TvShopItem.fromFirestore));
   }
+
+  /// [fetchForMarket] фильтри (соф — тест учун): қоплама расм бор ВА бозори [isOwnScreenOnlyMarket] эмас.
+  static List<TvShopItem> aralashFeedItems(Iterable<TvShopItem> items) => items
+      .where((i) => i.coverPhotoUrl.isNotEmpty && !isOwnScreenOnlyMarket(i.market))
+      .toList(growable: false);
 
   /// Фаол витрина: расм + видео мажбурий; нарх ихтиёрий (клиентда фильтр).
   Future<List<TvShopItem>> fetchVitrine({

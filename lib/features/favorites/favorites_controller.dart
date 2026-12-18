@@ -62,6 +62,24 @@ class FavoritesController extends ChangeNotifier {
 
   bool isFavorite(String key) => _pending[key] ?? _keys.contains(key);
 
+  /// Калит → снимокдаги бозор (`FavoriteRef.market`): сервер рўйхатидан ва шу сеансда босилганлардан (оптимистик
+  /// қўшилган ҳали рўйхатга келмаган бўлса ҳам санаш учун). Янги коллекция йўқ (D10).
+  final Map<String, String> _marketOf = {};
+
+  /// Бозор бўйича ❤ сони (эга 2026-12-18 D10: «Тилла бозори» ҳисоблагичи = `market == 'gold'`): [count] каби сервер
+  /// рўйхати + оптимистик ўзгаришлар, фақат шу бозор снимоклари.
+  int countForMarket(String market) {
+    final m = market.trim();
+    if (m.isEmpty) return 0;
+    final keys = {..._keys};
+    _pending.forEach((k, v) => v ? keys.add(k) : keys.remove(k));
+    var n = 0;
+    for (final k in keys) {
+      if (_marketOf[k] == m) n++;
+    }
+    return n;
+  }
+
   /// Тингловчини бир марта ишга туширади. Firebase йўқ муҳитда (widget тестлар) жим қолади.
   void ensureStarted() {
     if (_started) return;
@@ -85,11 +103,15 @@ class FavoritesController extends ChangeNotifier {
     _items = const [];
     _keys = const {};
     _pending.clear();
+    _marketOf.clear();
     notifyListeners();
     if (isGuest) return;
     _favSub = _repository!.watch(uid).listen((list) {
       _items = list;
       _keys = list.map((e) => e.key).toSet();
+      for (final f in list) {
+        _marketOf[f.key] = f.market.trim();
+      }
       notifyListeners();
     }, onError: (Object e) => _log('watch', e));
   }
@@ -103,6 +125,7 @@ class FavoritesController extends ChangeNotifier {
     if (_pending.containsKey(key)) return FavoriteToggleOutcome.busy;
     final wasFav = isFavorite(key);
     _pending[key] = !wasFav;
+    if (ref.market.trim().isNotEmpty) _marketOf[key] = ref.market.trim();
     notifyListeners();
     final uid = _uid;
     try {

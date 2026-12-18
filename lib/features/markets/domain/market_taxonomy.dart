@@ -56,6 +56,13 @@ const String kAutoOwnCarCategory = 'cars';
 /// майдони бор — дубликат; Гўшт/Деҳқон — эга олиб ташлади). Электроника/Маиший техникада қолади.
 const Set<String> kMarketsWithoutUnitWeight = {'livestock', 'meat', 'farm'};
 
+/// Эълонлари ФАҚАТ ўз экранларида кўринадиган бозорлар (эга 2026-12-18 D3, «Тилла бозори»): Аралаш тасмаси/қидируви,
+/// «Яқиндаги эълонлар» ва бошқа бозор экранларига тушмайди. Ягона манба — шу тўплам ([isOwnScreenOnlyMarket]).
+const Set<String> kOwnScreenOnlyMarkets = {'gold'};
+
+/// [market] эълони фақат ўз бозор экранидами (Аралаш ва уй тасмаларидан чиқарилади).
+bool isOwnScreenOnlyMarket(String market) => kOwnScreenOnlyMarkets.contains(market.trim());
+
 /// Ёш майдони (Мол бозори): ҳужжатда бутун ой (`attrs.age_months`), формада «йил + ой», кўрсатишда «1 йилу 7 ойлик».
 const String kAgeMonthsKey = 'age_months';
 

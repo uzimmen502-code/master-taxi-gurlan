@@ -8,7 +8,7 @@
  * Шартнома: .claude/agent_specs/gold_market_B.md «Field contract». Gold яратиш — фақат `pending`, рухсат этилган калитлар
  * (hasOnly; `showPhone` йўқ — эга 2026-12-18), бўлим 10 ID'дан бири, attrs (weight_mg int 1..5 000 000 мажбурий, рўйхат
  * қийматлари, ring_size/chain_len_cm/set_kind фақат ўз бўлимида), photoThumbs/photoZoom ≤ 7, sellerName 1..60,
- * landmark ≤ 120. Эга ҳолатлари: sold / archived / archived → pending / deleted; active/rejected/blocked/expired — йўқ.
+ * landmark ≤ 120, нарх бирлиги '' | negotiable (0 — фақат negotiable). Эга ҳолатлари: sold / archived / archived → pending / deleted; active/rejected/blocked/expired — йўқ.
  * Бошқа бозорлар аввалгидек (регрессия бўлими).
  */
 'use strict';
@@ -201,6 +201,16 @@ async function main() {
     await assertSucceeds(items().doc('g_p0').set(gold({ price: 0, priceUnit: 'negotiable' })));
     await assertFails(items().doc('gx_pneg').set(gold({ price: -1 })));
   });
+  await check('G14 нарх (сервер/таксономия v7 билан бир хил): 1 сўм — ўтади; 0 бирликсиз / kg, from бирлиги / нархсиз — рад', async () => {
+    await assertSucceeds(items().doc('g_p1').set(gold({ price: 1 })));
+    await assertSucceeds(items().doc('g_pneg2').set(gold({ price: 4500000, priceUnit: 'negotiable' })));
+    await assertFails(items().doc('gx_p0').set(gold({ price: 0 })));
+    await assertFails(items().doc('gx_p0e').set(gold({ price: 0, priceUnit: '' })));
+    await assertFails(items().doc('gx_pkg').set(gold({ priceUnit: 'kg' })));
+    await assertFails(items().doc('gx_pfrom').set(gold({ priceUnit: 'from' })));
+    const noPrice = gold(); delete noPrice.price;
+    await assertFails(items().doc('gx_pnone').set(noPrice));
+  });
 
   // ── Эга таҳрири ──
   await check('U1 эга контентни таҳрирлайди (active/pending/expired/rejected/sold/archived) — ўтади', async () => {
@@ -257,6 +267,14 @@ async function main() {
     await assertFails(items().doc('l_app').update({ market: 'gold', category: 'rings', attrs: { weight_mg: 2000 } }));
     await seed((db) => db.collection('tv_shop_items').doc('l_plain').set(legacy()));
     await assertFails(items().doc('l_plain').update({ market: 'gold', category: 'rings', attrs: { weight_mg: 2000 } }));
+  });
+  await check('U8 нарх таҳрири: 0 бирликсиз — рад; 0 + negotiable — ўтади; кейин бирликни ўчириш (0 қолса) — рад; нарх + ўчириш — ўтади', async () => {
+    const id = await reseed('active');
+    await assertFails(items().doc(id).update({ price: 0 }));
+    await assertFails(items().doc(id).update({ priceUnit: 'piece' }));
+    await assertSucceeds(items().doc(id).update({ price: 0, priceUnit: 'negotiable' }));
+    await assertFails(items().doc(id).update({ priceUnit: deleteField() }));
+    await assertSucceeds(items().doc(id).update({ price: 5000000, priceUnit: deleteField() }));
   });
 
   // ── Ҳолат ўтишлари ──

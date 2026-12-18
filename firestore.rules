@@ -1098,10 +1098,15 @@ service cloud.firestore {
     }
     // Майдонлар шакли. `keys` — текшириладиган калитлар: яратишда ҳаммаси, таҳрирда фақат ўзгарганлари (тегилмаган
     // майдон қайта текширилмайди). Бўлим ва attrs — МАЖБУРИЙ (ўчириб бўлмайди); расм рўйхатлари (320 px / 1600 px,
-    // photoUrls тартибида) ≤ 7; сотувчи исми (D7) 1..60; оммавий мўлжал (D6) 0..120 — иккаласи ихтиёрий.
+    // photoUrls тартибида) ≤ 7; сотувчи исми (D7) 1..60; оммавий мўлжал (D6) 0..120 — иккаласи ихтиёрий. Нарх (сервер
+    // functions/gold_market.js ва таксономия v7 priceUnits билан бир хил): бирлик '' ёки 'negotiable'; 0 — фақат
+    // «Келишилади» билан.
     function tvShopGoldFieldsOk(d, keys) {
       return (!keys.hasAny(['category', 'attrs'])
               || (d.get('category', '') in tvShopGoldCategories() && 'attrs' in d && tvShopGoldAttrsOk(d)))
+          && (!keys.hasAny(['price', 'priceUnit'])
+              || (d.get('priceUnit', '') in ['', 'negotiable']
+                  && (d.get('price', 0) > 0 || d.get('priceUnit', '') == 'negotiable')))
           && (!keys.hasAny(['photoThumbs']) || (d.get('photoThumbs', []) is list && d.get('photoThumbs', []).size() <= 7))
           && (!keys.hasAny(['photoZoom']) || (d.get('photoZoom', []) is list && d.get('photoZoom', []).size() <= 7))
           && (!keys.hasAny(['sellerName']) || !('sellerName' in d)
@@ -1109,10 +1114,10 @@ service cloud.firestore {
           && (!keys.hasAny(['landmark']) || !('landmark' in d)
               || (d.landmark is string && d.landmark.size() <= 120));
     }
-    // Яратиш: фақат рухсат этилган калитлар; бўлим ва attrs бор; ҳолат фақат `pending` (сервер тасдиқлайди — D8).
+    // Яратиш: фақат рухсат этилган калитлар; бўлим, attrs ва нарх бор; ҳолат фақат `pending` (сервер тасдиқлайди — D8).
     function tvShopGoldCreateOk(d) {
       return d.keys().hasOnly(tvShopGoldOwnerKeys())
-          && d.keys().hasAll(['category', 'attrs', 'status'])
+          && d.keys().hasAll(['category', 'attrs', 'price', 'status'])
           && d.status == 'pending'
           && tvShopGoldFieldsOk(d, d.keys());
     }

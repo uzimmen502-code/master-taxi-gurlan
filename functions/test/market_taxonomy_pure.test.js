@@ -73,7 +73,8 @@ check('P7 v2 бозор id лари = firestore.rules tvShopItemShapeOk market �
   const m = rules.match(/d\.get\('market', 'livestock'\) in \[([^\]]*)\]/);
   assert.ok(m, 'rules ichida market ro\'yxati topilmadi');
   const list = m[1].split(',').map((s) => s.trim().replace(/^'|'$/g, ''));
-  assert.deepStrictEqual(list, Object.keys(V2.markets));
+  // + 'gold' — «Тилла бозори» (эга 2026-12-18; таксономия v7 — feat/gold-market-srv, market_taxonomy_v7.json).
+  assert.deepStrictEqual(list, [...Object.keys(V2.markets), 'gold']);
 });
 check('P8 upgrade diffMarkets: added/changed/removed/unchanged', () => {
   const { diffMarkets } = require('../tools/upgrade_market_taxonomy');
@@ -230,7 +231,8 @@ check('P14 v5 ↔ rules: ҳар бозор майдонлари ≤ 20 (attrs.si
   assert.ok(rules.includes("d.category is string && d.category.size() >= 1 && d.category.size() <= 40"));
   for (const [id, m] of Object.entries(V5.markets)) assert.ok(m.fields.length <= 20, `${id}: ${m.fields.length}`);
   const mm = rules.match(/d\.get\('market', 'livestock'\) in \[([^\]]*)\]/);
-  assert.deepStrictEqual(mm[1].split(',').map((s) => s.trim().replace(/^'|'$/g, '')), Object.keys(V5.markets));
+  // + 'gold' (v7, эга 2026-12-18) — P7 изоҳи.
+  assert.deepStrictEqual(mm[1].split(',').map((s) => s.trim().replace(/^'|'$/g, '')), [...Object.keys(V5.markets), 'gold']);
 });
 check('P15 upgrade v4 → v5: changed livestock/auto/electronics/appliances + meat/farm (лотин алифбоси), WRITE 5; қайта — NOOP; v3 кутилса — CONFLICT', () => {
   const { decide, diffMarkets, fromValue } = require('../tools/upgrade_market_taxonomy');

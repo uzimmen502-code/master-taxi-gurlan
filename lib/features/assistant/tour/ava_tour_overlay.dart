@@ -1207,8 +1207,11 @@ class _AvaTourScrollBodyState extends State<_AvaTourScrollBody> {
   bool _before = false;
   bool _after = false;
 
-  /// Сўниш баландлиги.
+  /// Сўниш баландлиги (жуда паст ойнада — ойнанинг 30 % идан ошмайди, матн кўриниб турсин).
   static const _fade = 24.0;
+  double _fadeH = _fade;
+
+  static double _fadeFor(ScrollMetrics m) => math.min(_fade, m.viewportDimension * 0.3);
 
   @override
   void dispose() {
@@ -1220,13 +1223,14 @@ class _AvaTourScrollBodyState extends State<_AvaTourScrollBody> {
     if (depth != 0) return false;
     final before = m.extentBefore > 0.5;
     final after = m.extentAfter > 0.5;
-    if (before == _before && after == _after) return false;
+    if (before == _before && after == _after && (_fadeFor(m) - _fadeH).abs() < 0.5) return false;
     void apply() {
       if (!mounted) return;
       final p = _ctrl.hasClients ? _ctrl.position : m;
       setState(() {
         _before = p.extentBefore > 0.5;
         _after = p.extentAfter > 0.5;
+        _fadeH = _fadeFor(p);
       });
     }
 
@@ -1275,12 +1279,12 @@ class _AvaTourScrollBodyState extends State<_AvaTourScrollBody> {
                 child: SingleChildScrollView(key: AvaTourView.bodyKey, controller: _ctrl, child: widget.child),
               ),
               Positioned(
-                  left: 0, right: 0, top: 0, height: _fade, child: fade(AvaTourView.fadeTopKey, _before, top: true)),
+                  left: 0, right: 0, top: 0, height: _fadeH, child: fade(AvaTourView.fadeTopKey, _before, top: true)),
               Positioned(
                   left: 0,
                   right: 0,
                   bottom: 0,
-                  height: _fade,
+                  height: _fadeH,
                   child: fade(AvaTourView.fadeBottomKey, _after, top: false)),
             ],
           ),

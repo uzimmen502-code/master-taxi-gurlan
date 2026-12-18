@@ -5,7 +5,7 @@
  *   revealContact({kind, id}) → {ok, phone, own, free, used, limit}
  *     kind: clip | shop_item | shop | channel | ad;  id: ҳужжат ID (clip/shop_item/ad) ёки эга `ownerUid` (shop/channel).
  *     Фақат телефон билан кирган сессия (аноним — рад). Мақсад фаол ва алоқага рухсат берилган (`showPhone`).
- *     Кунлик чегара (Тошкент куни): `settings/privacy.revealDailyLimit` — сукут 30 (эга 2026-12-15 «ок»).
+ *     Кунлик чегара (Тошкент куни): `settings/privacy.revealDailyLimit` — сукут 50 (эга 2026-12-18; аввал 30, 2026-12-15).
  *     24 соат ичида ўша мақсадни қайта очиш — бепул (ҳисобланмайди, ёзув йўқ). Ўз контенти — ҳисобланмайди.
  *     Ҳисоб — транзакцияда (`contact_reveal_limits/{uid}_{кун}`, белги `contact_reveal_marks/{hash}`): икки параллел
  *     чақирув чегарадан ошира олмайди, такрор чақирув икки марта санамайди (21, 22-банд).
@@ -26,10 +26,10 @@ const KINDS = Object.freeze(['clip', 'shop_item', 'shop', 'channel', 'ad']);
 const FOLLOW_OPS = Object.freeze(['get', 'follow', 'unfollow']);
 const ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 /**
- * Кунига 30 та янги очиш (эга 2026-12-15 «ок»; ўша мақсадни 24 соат ичида қайта очиш — бепул). Админ ўзгартирса —
- * `settings/privacy.revealDailyLimit` (1..1000).
+ * Кунига 50 та янги очиш — сукут 50 (эга 2026-12-18 «чекловни 50 тага ўзгартир»; аввал 30, 2026-12-15); ўша мақсадни
+ * 24 соат ичида қайта очиш — бепул. Админ ўзгартирса — `settings/privacy.revealDailyLimit` (1..1000).
  */
-const DEFAULT_DAILY_LIMIT = 30;
+const DEFAULT_DAILY_LIMIT = 50;
 const MAX_DAILY_LIMIT = 1000;
 const FREE_REPEAT_MS = 24 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -80,7 +80,7 @@ const MESSAGES = Object.freeze({
 const tail4 = (p) => `***${String(p || '').slice(-4)}`;
 const msOf = (v) => (v && typeof v.toMillis === 'function' ? v.toMillis() : null);
 
-/** `settings/privacy.revealDailyLimit` → 1..1000 бутун; йўқ/нотўғри — сукут 30 (эга 2026-12-15). */
+/** `settings/privacy.revealDailyLimit` → 1..1000 бутун; йўқ/нотўғри — сукут 50 (эга 2026-12-18; аввал 30, 2026-12-15). */
 function dailyLimitOf(settings) {
   const v = (settings || {}).revealDailyLimit;
   return Number.isSafeInteger(v) && v >= 1 && v <= MAX_DAILY_LIMIT ? v : DEFAULT_DAILY_LIMIT;
@@ -145,7 +145,7 @@ function channelContactOf(clips, nowMs) {
 
 /**
  * `settings/privacy` (60 с кэш; ўқиш хатоси кэшланмайди). Майдонлар (docs/privacy2_contract.md §9):
- *   revealDailyLimit — сукут 30 (эга 2026-12-15 «ок», CONFIRMED);
+ *   revealDailyLimit — сукут 50 (эга 2026-12-18; аввал 30, 2026-12-15) (CONFIRMED);
  *   marshrutPushNoPhone — сукут TRUE (эга 2026-12-15 «ҳа»: қабулгача пушда йўловчи рақами йўқ); `false` — фақат
  *   авария калити (аввалги хулқни қайтариш).
  */

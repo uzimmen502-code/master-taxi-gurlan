@@ -87,8 +87,8 @@ Target rules:
   latest 20 active → phone.
 - `ad`: `status == 'active'` → `phone` (≥9 digits) else `ownerId` else `authorPhone` (same order as
   `ad_details_screen.dart:156-160` / `ad_card.dart:72-79`).
-Limit: per caller per Tashkent day, `settings/privacy.revealDailyLimit` (int 1..1000; **default 30 — CONFIRMED by the
-owner 2026-12-15 «ок»**). Transaction on `contact_reveal_limits/{callerUid}_{yyyy-mm-dd}` + mark
+Limit: per caller per Tashkent day, `settings/privacy.revealDailyLimit` (int 1..1000; **default 50 — CONFIRMED by the
+owner 2026-12-18 «чекловни 50 тага ўзгартир»; before: 30, owner 2026-12-15 «ок»**). Transaction on `contact_reveal_limits/{callerUid}_{yyyy-mm-dd}` + mark
 `contact_reveal_marks/{sha256(callerUid|kind|id)[:32]}` (24 h). Repeat within 24 h = free, no write (CONFIRMED).
 Audit: every counted reveal → `contact_reveals/{auto}` `{kind, targetId, callerUid, callerTail '***1234', ownerTail,
 day, at, expireAt(+180 d)}` — admin-only read, no client write; logs carry tails only.
@@ -158,7 +158,10 @@ Remaining leak (not S4): tutor `photoUrl` storage paths may contain the phone (m
 - `tv_shop_items`: `ownerUid ASC, createdAt DESC`
 
 ## 9. Settings `settings/privacy` (public-readable config, admin writes) and owner decisions (2026-12-15)
-- `revealDailyLimit` int — default **30** (CONFIRMED, owner «ок»).
+- `revealDailyLimit` int — default **50** (CONFIRMED, owner 2026-12-18 «чекловни 50 тага ўзгартир»; before: 30, 2026-12-15).
+  What: fallback when the key is absent/invalid. Why: owner decision. Impact: callers without the key in
+  `settings/privacy` get 50 new reveals per Tashkent day; an explicit admin value (1..1000) still wins. Server-only change
+  (`functions/privacy_contact.js` `DEFAULT_DAILY_LIMIT`); production only after deploy of `revealContact` (stage C).
 - `marshrutPushNoPhone` bool — default **TRUE** (CONFIRMED, owner «ҳа»): `onMarshrutTripCreate` push has no passenger
   phone in the body and `data.userPhone = ''`. Only an explicit `false` restores the old text (kill-switch). No app build
   reads `data.userPhone` for `marshrut_request` (`push_navigation.dart:442-465` routes by `tripId`; `enrichFcmData`

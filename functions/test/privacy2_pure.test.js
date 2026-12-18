@@ -172,13 +172,18 @@ async function main() {
     assert.deepStrictEqual(contact.channelContactOf([{ status: 'active', showPhone: false }], NOW), { error: 'CONTACT_HIDDEN' });
     assert.deepStrictEqual(contact.channelContactOf([{ status: 'active', showPhone: false }, { status: 'active' }], NOW), { ok: true });
   });
-  await check('R4 dailyLimitOf: sukut 30 (эга 2026-12-15 «ок»); 1..1000 butun; resetAtMsOf — keyingi Toshkent 00:00', () => {
-    assert.strictEqual(contact.DEFAULT_DAILY_LIMIT, 30);
-    assert.strictEqual(contact.dailyLimitOf(null), 30);
+  await check('R4 dailyLimitOf: sukut 50 (эга 2026-12-18; avval 30, 2026-12-15); 1..1000 butun; resetAtMsOf — keyingi Toshkent 00:00', () => {
+    assert.strictEqual(contact.DEFAULT_DAILY_LIMIT, 50);
+    assert.strictEqual(contact.dailyLimitOf(null), 50);
+    assert.strictEqual(contact.dailyLimitOf({}), 50);
     assert.strictEqual(contact.dailyLimitOf({ revealDailyLimit: 5 }), 5);
-    assert.strictEqual(contact.dailyLimitOf({ revealDailyLimit: 0 }), 30);
-    assert.strictEqual(contact.dailyLimitOf({ revealDailyLimit: 2.5 }), 30);
-    assert.strictEqual(contact.dailyLimitOf({ revealDailyLimit: 5000 }), 30);
+    assert.strictEqual(contact.dailyLimitOf({ revealDailyLimit: 30 }), 30);
+    assert.strictEqual(contact.dailyLimitOf({ revealDailyLimit: 1 }), 1);
+    assert.strictEqual(contact.dailyLimitOf({ revealDailyLimit: 1000 }), 1000);
+    assert.strictEqual(contact.dailyLimitOf({ revealDailyLimit: 0 }), 50);
+    assert.strictEqual(contact.dailyLimitOf({ revealDailyLimit: 2.5 }), 50);
+    assert.strictEqual(contact.dailyLimitOf({ revealDailyLimit: 1001 }), 50);
+    assert.strictEqual(contact.dailyLimitOf({ revealDailyLimit: 5000 }), 50);
     assert.strictEqual(contact.resetAtMsOf(NOW), Date.UTC(2026, 11, 15, 19, 0, 0));
     assert.strictEqual(contact.resetAtMsOf(Date.UTC(2026, 11, 15, 19, 30)), Date.UTC(2026, 11, 16, 19, 0, 0));
   });

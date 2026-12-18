@@ -75,11 +75,18 @@ String userErrorKeyPure(
 }) =>
     _keyFor(error, fallbackKey, byServerMessage);
 
+/// O'z foydalanuvchi matni kaliti bor mijoz xatosi (masalan rasmni tayyorlab bo'lmadi — `photo_process_failed`,
+/// ega 2026-12-18): [userErrorMessage] shu kalitni ko'rsatadi, `fallbackKey` emas.
+abstract interface class UserFacingError {
+  String get userMessageKey;
+}
+
 String _keyFor(
   Object error,
   String fallbackKey,
   Map<String, String> byServerMessage,
 ) {
+  if (error is UserFacingError) return error.userMessageKey;
   if (error is FirebaseFunctionsException) {
     final byMsg = byServerMessage[error.message?.trim() ?? ''];
     if (byMsg != null) return byMsg;

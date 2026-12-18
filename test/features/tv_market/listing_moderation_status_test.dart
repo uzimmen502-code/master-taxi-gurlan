@@ -83,8 +83,32 @@ void main() {
     });
 
     test('номаълум/келажак ҳолат — нишонсиз, crash эмас', () {
-      expect(listingStatusView(_item(status: 'archived'), now: now).labelKey, isNull);
+      // `archived` 2026-12-18 дан маълум ҳолат (тилла, D8) — пастдаги тестда; номаълумга мисол — бошқа қиймат.
+      expect(listingStatusView(_item(status: 'some_future_status'), now: now).labelKey, isNull);
       expect(listingStatusView(_item(status: 'deleted'), now: now).labelKey, isNull);
+    });
+
+    // «Тилла бозори» (эга 2026-12-18, D8): эга ўзи қўядиган ҳолатлар — ўз рўйхатида нишон билан кўринади.
+    test('sold / archived — нишон; архивдан қайтариш фақат archived да; харидорга фаол эмас', () {
+      final sold = _item(status: 'sold'), archived = _item(status: 'archived');
+      expect(listingStatusView(sold, now: now).badge, ListingBadge.sold);
+      expect(listingStatusView(sold, now: now).labelKey, 'listing_mod_status_sold');
+      expect(listingStatusView(archived, now: now).labelKey, 'listing_mod_status_archived');
+      expect(listingStatusView(archived, now: now).canUnarchive, isTrue);
+      expect(listingStatusView(sold, now: now).canUnarchive, isFalse);
+      expect(listingStatusView(archived, now: now).canRenew, isFalse);
+      expect(sold.isActive || archived.isActive, isFalse);
+      expect(sold.isSold && archived.isArchived, isTrue);
+      // Эга амаллари: сотилгани архивланади; сотилган/архивдаги қайта «сотилди» бўлмайди; ўчирилган/блок — йўқ.
+      expect(canMarkSold(_item(status: 'active')), isTrue);
+      expect(canMarkSold(_item(status: 'pending')), isTrue);
+      expect(canMarkSold(sold), isFalse);
+      expect(canMarkSold(archived), isFalse);
+      expect(canMarkSold(_item(status: 'blocked')), isFalse);
+      expect(canArchive(sold), isTrue);
+      expect(canArchive(archived), isFalse);
+      expect(canArchive(_item(status: 'deleted')), isFalse);
+      expect(kOwnerSettableListingStatuses, {'sold', 'archived'});
     });
   });
 

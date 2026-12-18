@@ -10,6 +10,9 @@ import 'package:uuid/uuid.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/photo_upload_queue.dart' show kImmutableMediaCacheControl;
 import '../models/tv_shop.dart';
+import 'shop_photo_pipeline.dart';
+
+export 'shop_photo_pipeline.dart' show ShopPhotoProcessException, ShopPhotoSizes;
 
 /// Storage'нинг стандарти `private, max-age=0` — ҳеч бир CDN/оралиқ кэш
 /// сақламайди, клиент ҳам ҳар сафар қайта сўрайди. Бу файллар эса
@@ -53,6 +56,18 @@ const kTvProfileUidRoot = 'tv_profile_u';
   return (root: legacyRoot, folder: tvStorageFolder(ownerPhone: ownerPhone, authPhone: authPhone));
 }
 
+/// Бир товар расмининг 3 ўлчамли нусхаси — юкланган URL'лар («Тилла бозори», эга 2026-12-18): [thumb] 320 px
+/// (`photoThumbs`), [card] 960 px (`photoUrls`), [zoom] 1600 px (`photoZoom`).
+class ShopPhotoSet {
+  const ShopPhotoSet({required this.thumb, required this.card, required this.zoom});
+
+  final String thumb;
+  final String card;
+  final String zoom;
+
+  List<String> get urls => [thumb, card, zoom];
+}
+
 /// TV Market видеолари учун Storage upload.
 class TvStorageService {
   TvStorageService({
@@ -60,12 +75,37 @@ class TvStorageService {
     String? Function()? authPhone,
     String? Function()? authUid,
     Future<bool> Function()? uidPathsEnabled,
-  })  : _storage = storage ?? FirebaseStorage.instance,
+    Future<List<int>> Function(Uint8List bytes)? compressor,
+    Future<Uint8List> Function(String path)? readBytes,
+    Future<String> Function(String name, Uint8List bytes)? putShopBytes,
+    Future<ShopPhotoSizes> Function(Uint8List bytes)? buildSizes,
+  })  : _storageOverride = storage,
         _authPhone = authPhone ?? _currentAuthPhone,
         _authUid = authUid ?? _currentAuthUid,
-        _uidPathsEnabled = uidPathsEnabled ?? _readUidPathsFlag;
+        _uidPathsEnabled = uidPathsEnabled ?? _readUidPathsFlag,
+        _compressor = compressor ?? _defaultCompress,
+        _readBytes = readBytes ?? readPickedPhotoBytes,
+        _putShopBytes = putShopBytes,
+        _buildSizes = buildSizes ?? buildShopPhotoSizesAsync;
 
-  final FirebaseStorage _storage;
+  // Storage — биринчи ишлатилганда (тестда Firebase'сиз қурилади: сиқиш/юклаш тартиби текширилади).
+  final FirebaseStorage? _storageOverride;
+  FirebaseStorage get _storage => _storageOverride ?? FirebaseStorage.instance;
+
+  /// Тест учун алмаштириладиган қисмлар: сиқувчи (сукут — `flutter_image_compress`), файл ўқиш, `tv_shop/`
+  /// га байт ёзиш (сукут — Storage `putData` + download URL), 3 ўлчам қувури ([buildShopPhotoSizesAsync]).
+  final Future<List<int>> Function(Uint8List bytes) _compressor;
+  final Future<Uint8List> Function(String path) _readBytes;
+  final Future<String> Function(String name, Uint8List bytes)? _putShopBytes;
+  final Future<ShopPhotoSizes> Function(Uint8List bytes) _buildSizes;
+
+  static Future<List<int>> _defaultCompress(Uint8List bytes) => FlutterImageCompress.compressWithList(
+        bytes,
+        quality: 78,
+        minWidth: 1080,
+        minHeight: 1080,
+      );
+
   final String? Function() _authPhone;
   final String? Function() _authUid;
   final Future<bool> Function() _uidPathsEnabled;
@@ -179,15 +219,11 @@ class TvStorageService {
     await one(posterUrl);
   }
 
-  /// Витрина товар расми — `tv_shop/{ownerPhone}/`.
-  Future<String> uploadShopPhoto({
-    required String ownerPhone,
-    required Uint8List bytes,
-  }) async {
-    final name =
-        'item_${DateTime.now().millisecondsSinceEpoch}_${_uuid.v4().substring(0, 8)}.jpg';
-    final ref =
-        _storage.ref().child('tv_shop').child(_folder(ownerPhone)).child(name);
+  /// `tv_shop/{папка}/{name}` га JPEG ёзиш → download URL (тестда — [_putShopBytes]).
+  Future<String> _putShop(String ownerPhone, String name, Uint8List bytes) async {
+    final put = _putShopBytes;
+    if (put != null) return put(name, bytes);
+    final ref = _storage.ref().child('tv_shop').child(_folder(ownerPhone)).child(name);
     // Товар расми ҳам ўзгармайди (янги ном) — видео каби узоқ кэшланади (тезлик аудити 2026-12-15).
     await ref.putData(
       bytes,
@@ -196,25 +232,72 @@ class TvStorageService {
     return ref.getDownloadURL();
   }
 
+  String _newItemPhotoBase() => 'item_${DateTime.now().millisecondsSinceEpoch}_${_uuid.v4().substring(0, 8)}';
+
+  /// Витрина товар расми — `tv_shop/{ownerPhone}/`.
+  Future<String> uploadShopPhoto({
+    required String ownerPhone,
+    required Uint8List bytes,
+  }) =>
+      _putShop(ownerPhone, '${_newItemPhotoBase()}.jpg', bytes);
+
   /// Формадан ташлаб кетилган (ҳеч бир ҳужжатга ёзилмаган) товар расмини ўчириш — [PhotoUploadQueue.close].
   Future<void> deleteShopPhoto(String url) async {
     if (url.isEmpty) return;
     await _storage.refFromURL(url).delete();
   }
 
+  /// Товар расмини сиқиш (барча бозорлар, ўлчами аввалгидек: JPEG q78, кичик томони ≥ 1080).
+  ///
+  /// Аудит 2026-12-18 (1-хавф, эга «тавсия бўйича»): аввал сиқиш хатосида АСЛ файл (EXIF/GPS билан) қайтарилиб
+  /// юкланарди. Энди хато ёки бўш натижа — [ShopPhotoProcessException] (`PHOTO_COMPRESS_FAILED`): расм ЮКЛАНМАЙДИ,
+  /// форма фойдаланувчига хато кўрсатади (`photo_process_failed` — `userErrorMessage` ўзи танийди).
   Future<Uint8List> compressShopPhoto(Uint8List photoBytes) async {
+    List<int> compressed;
     try {
-      final compressed = await FlutterImageCompress.compressWithList(
-        photoBytes,
-        quality: 78,
-        minWidth: 1080,
-        minHeight: 1080,
-      );
-      if (compressed.isNotEmpty) return Uint8List.fromList(compressed);
+      compressed = await _compressor(photoBytes);
     } catch (e) {
-      debugPrint('[TvStorage] compress $e');
+      debugPrint('[TvStorage] PHOTO_COMPRESS_FAILED: ${e.runtimeType}');
+      throw const ShopPhotoProcessException('PHOTO_COMPRESS_FAILED');
     }
-    return photoBytes;
+    if (compressed.isEmpty) {
+      debugPrint('[TvStorage] PHOTO_COMPRESS_FAILED: empty');
+      throw const ShopPhotoProcessException('PHOTO_COMPRESS_FAILED');
+    }
+    return Uint8List.fromList(compressed);
+  }
+
+  /// «Тилла бозори» (эга 2026-12-18): битта танланган расм → 3 ўлчам ([buildShopPhotoSizes]: ориентация, EXIF'сиз)
+  /// → `tv_shop/{папка}/item_<вақт>_<uuid>_t|m|z.jpg` (параллел). Қувур хатоси — ҲЕЧ НАРСА юкланмайди
+  /// ([ShopPhotoProcessException]); бир ўлчам юкланмаса — юкланганлари ўчирилади (эгасиз қолмасин) ва хато отилади.
+  /// Бошқа бозорлар бу функцияни ишлатмайди — уларнинг ўлчами ўзгармайди.
+  Future<ShopPhotoSet> uploadShopPhotoSetFromPath({
+    required String ownerPhone,
+    required String path,
+  }) async {
+    final sizes = await _buildSizes(await _readBytes(path));
+    final base = _newItemPhotoBase();
+    final results = await Future.wait<String?>([
+      for (final (suffix, bytes) in [('t', sizes.thumb), ('m', sizes.card), ('z', sizes.zoom)])
+        _putShop(ownerPhone, '${base}_$suffix.jpg', bytes).then<String?>((u) => u, onError: (Object e) {
+          debugPrint('[TvStorage] PHOTO_SET_UPLOAD_FAILED: ${e.runtimeType}');
+          return null;
+        }),
+    ]);
+    if (results.any((u) => u == null || u.isEmpty)) {
+      await deleteShopPhotoSet([for (final u in results) if (u != null) u]);
+      throw StateError('PHOTO_SET_UPLOAD_FAILED');
+    }
+    return ShopPhotoSet(thumb: results[0]!, card: results[1]!, zoom: results[2]!);
+  }
+
+  /// 3 ўлчамли расм нусхаларини ўчириш (ташлаб кетилган форма / қисман юкланган тўплам); хато ютилади (лог).
+  Future<void> deleteShopPhotoSet(Iterable<String> urls) async {
+    await Future.wait([
+      for (final u in urls)
+        if (u.isNotEmpty)
+          deleteShopPhoto(u).catchError((Object e) => debugPrint('[TvStorage] PHOTO_DELETE_FAILED: ${e.runtimeType}')),
+    ]);
   }
 
   /// Профиль (жойлаштирувчи) аватар расми — `tv_profile/{ownerPhone}/` (флаг ёқилгач `tv_profile_u/{uid}/`).
@@ -246,12 +329,13 @@ class TvStorageService {
     return urls;
   }
 
-  /// Битта танланган расм: ўқиш → сиқиш → юклаш ([PhotoUploadQueue] шуни параллел чақиради).
+  /// Битта танланган расм: ўқиш → сиқиш → юклаш ([PhotoUploadQueue] шуни параллел чақиради). Сиқиш хатоси —
+  /// юкланмайди ([compressShopPhoto] отади).
   Future<String> uploadShopPhotoFromPath({
     required String ownerPhone,
     required String path,
   }) async {
-    var bytes = await readPickedPhotoBytes(path);
+    var bytes = await _readBytes(path);
     bytes = await compressShopPhoto(bytes);
     return uploadShopPhoto(ownerPhone: ownerPhone, bytes: bytes);
   }

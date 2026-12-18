@@ -25,10 +25,20 @@ String goldCategoryLabel(BuildContext context, String id, {MarketTaxonomy? taxon
   return s == key ? id : s;
 }
 
-/// Майдон қиймати номи: `gold_<field>_<value>` (масалан `gold_stone_cubic_zirconia`); калит йўқ — қийматнинг ўзи
-/// (проба «585», узук ўлчами «17.5» каби).
-String goldOptionLabel(BuildContext context, String field, String value) {
-  final key = 'gold_${field}_$value';
+/// Майдон ([attr] — `attrs` калити) қиймати номи: таксономия v7 вариант номи → APK калити `gold_opt_<attr>_<value>`
+/// (масалан `gold_opt_stone_cubic_zirconia`) → қийматнинг ўзи (проба «585»; узук ўлчами «17,5»).
+String goldOptionLabel(BuildContext context, String attr, String value, {MarketTaxonomy? taxonomy}) {
+  final fields = taxonomy?.market(kGoldMarketId)?.fields ?? const <MarketField>[];
+  for (final f in fields) {
+    if (f.key != attr) continue;
+    for (final o in f.options) {
+      if (o.id != value) continue;
+      final s = o.label(context.contentLang).trim();
+      if (s.isNotEmpty && s != value) return s;
+    }
+  }
+  final key = 'gold_opt_${attr}_$value';
   final s = context.tr(key);
-  return s == key ? value : s;
+  if (s != key) return s;
+  return attr == GoldAttr.ringSize ? value.replaceAll('.', ',') : value;
 }

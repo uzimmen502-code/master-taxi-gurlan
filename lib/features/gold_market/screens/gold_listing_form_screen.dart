@@ -530,7 +530,7 @@ class _GoldListingFormScreenState extends State<GoldListingFormScreen> {
       );
 
   /// Ихтиёрий танлов: қайта босилса — бекор (танланмаган).
-  Widget _options(String attr, List<String> values, {String labelField = '', String Function(String v)? label}) => Wrap(
+  Widget _options(String attr, List<String> values) => Wrap(
         key: ValueKey('gold-opt-$attr'),
         spacing: kMarketChipSpacing,
         runSpacing: kMarketChipRunSpacing,
@@ -539,7 +539,7 @@ class _GoldListingFormScreenState extends State<GoldListingFormScreen> {
             marketChip(
               context,
               key: ValueKey('gold-opt-$attr-$v'),
-              label: label?.call(v) ?? goldOptionLabel(context, labelField.isEmpty ? attr : labelField, v),
+              label: goldOptionLabel(context, attr, v, taxonomy: _taxonomy),
               selected: _opt[attr] == v,
               onSelected: _busy ? null : (_) => setState(() => _opt[attr] = _opt[attr] == v ? '' : v),
             ),
@@ -693,7 +693,7 @@ class _GoldListingFormScreenState extends State<GoldListingFormScreen> {
         _options(GoldAttr.condition, kGoldConditions),
         if (goldHasRingSize(_category)) ...[
           _sectionTitle('gold_field_ring_size'),
-          _options(GoldAttr.ringSize, kGoldRingSizes, label: (v) => v.replaceAll('.', ',')),
+          _options(GoldAttr.ringSize, kGoldRingSizes),
         ],
         if (chain != null)
           _field('gold-chain-len', _chainLen,
@@ -708,9 +708,9 @@ class _GoldListingFormScreenState extends State<GoldListingFormScreen> {
           _options(GoldAttr.setKind, kGoldSetKinds),
         ],
         _sectionTitle('gold_field_bargain'),
-        _options(GoldAttr.bargain, kGoldYesNo, labelField: 'yn'),
+        _options(GoldAttr.bargain, kGoldYesNo),
         _sectionTitle('gold_field_has_docs'),
-        _options(GoldAttr.hasDocs, kGoldYesNo, labelField: 'yn'),
+        _options(GoldAttr.hasDocs, kGoldYesNo),
         _field('gold-desc', _desc,
             labelKey: 'gold_field_description',
             errorField: GoldField.description,
@@ -796,8 +796,7 @@ class _GoldListingFormScreenState extends State<GoldListingFormScreen> {
     final mg = parseGoldWeightMg(d.weightText);
     final price = parseGoldPrice(d.priceText) ?? 0;
     final cover = _photos.isEmpty ? null : _photos.first;
-    String opt(String attr, {String field = ''}) =>
-        _opt[attr]!.isEmpty ? '' : goldOptionLabel(context, field.isEmpty ? attr : field, _opt[attr]!);
+    String opt(String attr) => _opt[attr]!.isEmpty ? '' : goldOptionLabel(context, attr, _opt[attr]!, taxonomy: _taxonomy);
     final c = context.ava;
     return ListView(
       key: const ValueKey('gold-step-review'),
@@ -824,12 +823,12 @@ class _GoldListingFormScreenState extends State<GoldListingFormScreen> {
         _row('gold_field_stone', opt(GoldAttr.stone)),
         _row('gold_field_color', opt(GoldAttr.goldColor)),
         _row('gold_field_condition', opt(GoldAttr.condition)),
-        if (goldHasRingSize(d.category)) _row('gold_field_ring_size', d.ringSize.replaceAll('.', ',')),
+        if (goldHasRingSize(d.category)) _row('gold_field_ring_size', opt(GoldAttr.ringSize)),
         if (goldChainLenRange(d.category) != null && d.chainLenText.trim().isNotEmpty)
           _row('gold_field_chain_len', '${d.chainLenText.trim()} ${context.tr('gold_unit_cm')}'),
         if (goldHasSetKind(d.category)) _row('gold_field_set_kind', opt(GoldAttr.setKind)),
-        _row('gold_field_bargain', opt(GoldAttr.bargain, field: 'yn')),
-        _row('gold_field_has_docs', opt(GoldAttr.hasDocs, field: 'yn')),
+        _row('gold_field_bargain', opt(GoldAttr.bargain)),
+        _row('gold_field_has_docs', opt(GoldAttr.hasDocs)),
         _row('gold_field_seller_name', d.sellerName.trim()),
         _row('gold_field_district', _district.label),
         _row('gold_field_landmark', d.landmark.trim()),

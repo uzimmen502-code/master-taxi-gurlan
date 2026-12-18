@@ -15,10 +15,11 @@ import 'package:ava_gurlan/features/gold_market/data/gold_market_stats.dart';
 import 'package:ava_gurlan/features/gold_market/domain/gold_market.dart';
 import 'package:ava_gurlan/features/gold_market/screens/gold_item_screen.dart';
 import 'package:ava_gurlan/features/gold_market/screens/gold_market_entry_screen.dart';
+import 'package:ava_gurlan/features/gold_market/screens/gold_search_screen.dart';
 import 'package:ava_gurlan/features/gold_market/screens/gold_selected_screen.dart';
 import 'package:ava_gurlan/features/gold_market/screens/gold_seller_screen.dart';
 import 'package:ava_gurlan/features/gold_market/screens/gold_showcase_screen.dart';
-import 'package:ava_gurlan/features/gold_market/widgets/gold_widgets.dart' show goldSplitTwoLines;
+import 'package:ava_gurlan/features/gold_market/widgets/gold_widgets.dart' show GoldAddButton, goldSplitTwoLines;
 import 'package:ava_gurlan/features/markets/data/market_listings_source.dart';
 import 'package:ava_gurlan/features/markets/data/market_search.dart';
 import 'package:ava_gurlan/features/markets/domain/market_taxonomy.dart';
@@ -752,6 +753,63 @@ void main() {
       await _pump(t, GoldSellerScreen(item: env.item('e2'), deps: env.deps));
       expect(find.byKey(const ValueKey('gold-write')), findsNothing);
       expect(find.byKey(const ValueKey('gold-call')), findsOneWidget);
+    });
+  });
+
+  // Эга 2026-12-18 (2-тур C): қизил «+» витринада ҳам — 1-экрандаги билан бир хил виджет; форма КЎРИНАЁТГАН бўлим
+  // билан очилади. 3–5-экранлар, солиштириш ва қидирувда «+» йўқ.
+  group('қизил «+» (2-тур)', () {
+    Finder add() => find.byKey(const ValueKey('gold-add'));
+
+    testWidgets('1-экран «+» — бўлимсиз (форма бўлим қадамидан)', (t) async {
+      final env = _Env();
+      await _pump(t, GoldMarketEntryScreen(deps: env.deps));
+      expect(t.widget(add()), isA<GoldAddButton>());
+      await t.tap(add());
+      await t.pumpAndSettle();
+      expect(env.addCategories, [null]);
+    });
+
+    testWidgets('витрина: «+» бор (1-экрандаги виджет), кўринаётган бўлим билан; бўлим алмашса — янги бўлим', (t) async {
+      final env = _Env();
+      await _pump(t, GoldShowcaseScreen(initialCategory: 'earrings', deps: env.deps));
+      expect(add(), findsOneWidget);
+      expect(t.widget(add()), isA<GoldAddButton>());
+      _expectNoCart();
+      await t.tap(add());
+      await t.pumpAndSettle();
+      expect(env.addCategories, ['earrings']);
+      // Вертикал суриш — кейинги бўлим (Узуклар, 2/10).
+      await t.drag(find.byKey(const ValueKey('gold-showcase-categories')), const Offset(0, -700));
+      await t.pumpAndSettle();
+      expect(find.text('2/10'), findsOneWidget);
+      await t.tap(add());
+      await t.pumpAndSettle();
+      expect(env.addCategories, ['earrings', 'rings']);
+    });
+
+    testWidgets('витрина бошқа бўлимдан очилса — шу бўлим (чегара: охирги 10/10)', (t) async {
+      final env = _Env();
+      await _pump(t, GoldShowcaseScreen(initialCategory: 'other_gold', deps: env.deps));
+      expect(find.text('10/10'), findsOneWidget);
+      await t.tap(add());
+      await t.pumpAndSettle();
+      expect(env.addCategories, ['other_gold']);
+    });
+
+    testWidgets('3-, 4-, 5-экран, солиштириш ва қидирувда «+» йўқ', (t) async {
+      final env = _Env();
+      await _pump(t, GoldItemScreen(item: env.item('abcdefgh1234'), deps: env.deps));
+      expect(add(), findsNothing, reason: '3-экран');
+      await _pump(t, GoldSelectedScreen(deps: env.deps));
+      expect(add(), findsNothing, reason: '4-экран');
+      await _pump(t, GoldSellerScreen(item: env.item('abcdefgh1234'), deps: env.deps));
+      expect(add(), findsNothing, reason: '5-экран');
+      await _pump(t, GoldCompareScreen(a: env.item('abcdefgh1234'), b: env.item('e2'), deps: env.deps));
+      expect(add(), findsNothing, reason: 'солиштириш');
+      await _pump(t, GoldSearchScreen(deps: env.deps));
+      expect(add(), findsNothing, reason: 'қидирув');
+      expect(env.addCategories, isEmpty);
     });
   });
 }

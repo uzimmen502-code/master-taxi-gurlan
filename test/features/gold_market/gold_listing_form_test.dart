@@ -42,6 +42,10 @@ class _Harness {
   final deleted = <String>[];
   final renewCalls = <Map<String, dynamic>>[];
   final videos = <String>[];
+
+  /// [GoldListingFormScreen.onCreated] чақириқлари (бўлим) ва воқеалар тартиби (видео / яратилди).
+  final createdCats = <String>[];
+  final events = <String>[];
   List<String> gallery = ['p1.jpg'];
   Object? uploadError;
   bool? result;
@@ -52,6 +56,7 @@ Future<_Harness> _open(
   WidgetTester t, {
   TvShopItem? existing,
   String? category,
+  bool startAtDetails = false,
   _Harness? h,
 }) async {
   final hh = h ?? _Harness();
@@ -61,6 +66,11 @@ Future<_Harness> _open(
     ownerPhone: '998901234567',
     existing: existing,
     initialCategory: category,
+    startAtDetails: startAtDetails,
+    onCreated: (c) {
+      hh.createdCats.add(c);
+      hh.events.add('created');
+    },
     repository: hh.shop,
     loadTaxonomy: () async => MarketTaxonomy.empty,
     loadSellerName: () async => 'Профиль Исми',
@@ -75,7 +85,10 @@ Future<_Harness> _open(
       return _set(path.replaceAll('.jpg', ''));
     },
     deleteSet: (urls) async => hh.deleted.addAll(urls),
-    addVideo: (_, id) async => hh.videos.add(id),
+    addVideo: (_, id) async {
+      hh.videos.add(id);
+      hh.events.add('video');
+    },
     renewService: ListingRenewService(invoke: (name, payload) async {
       hh.renewCalls.add({'name': name, ...payload});
       return null;
@@ -363,5 +376,70 @@ void main() {
     await t.pumpAndSettle();
     expect(h.shop.patches, isEmpty);
     expect(h.popped, isFalse);
+  });
+
+  // Эга 2026-12-18 (2-тур): витрина «+» / «Яна қўшиш» — бўлим танланган ҳолда тафсилотлардан; янги эълон ёзилгач
+  // `onCreated` (бўлим) — «Яна қўшиш» ойнаси учун.
+  group('2-тур: тафсилотлардан бошлаш ва onCreated', () {
+    testWidgets('startAtDetails + тўғри бўлим — тафсилотлардан; «Орқага» — бўлим қадами (алмаштириш мумкин)', (t) async {
+      await _open(t, category: 'earrings', startAtDetails: true);
+      expect(_k('gold-step-details'), findsOneWidget);
+      expect(_k('gold-step-category'), findsNothing);
+      expect(t.widget<Text>(_k('gold-details-category')).data, 'earrings',
+          reason: 'танланган бўлим кўринади (тестда таржимасиз — ID)');
+      await _tap(t, 'gold-back');
+      expect(_k('gold-step-category'), findsOneWidget);
+      await _tap(t, 'gold-cat-rings');
+      expect(_k('gold-step-details'), findsOneWidget);
+      expect(_k('gold-opt-ring_size'), findsOneWidget, reason: 'бўлим алмашди — узук ўлчами');
+    });
+
+    testWidgets('startAtDetails, лекин бўлим нотўғри/йўқ — бўлим қадамидан', (t) async {
+      await _open(t, category: 'cars', startAtDetails: true);
+      expect(_k('gold-step-category'), findsOneWidget);
+    });
+
+    testWidgets('бўлим берилган, startAtDetails йўқ — аввалгидек бўлим қадами (бўлим белгиланган)', (t) async {
+      await _open(t, category: 'rings');
+      expect(_k('gold-step-category'), findsOneWidget);
+      await _tap(t, 'gold-next');
+      expect(_k('gold-step-details'), findsOneWidget, reason: 'бўлим олдиндан танланган');
+    });
+
+    testWidgets('янги эълон: onCreated БИР марта шу бўлим билан, видеодан олдин; форма видеодан КЕЙИН ёпилади', (t) async {
+      final h = await _open(t, category: 'earrings', startAtDetails: true);
+      await _fillDetails(t);
+      await _tap(t, 'gold-next');
+      await _tap(t, 'gold-photo-gallery');
+      await _tap(t, 'gold-video-toggle');
+      await _tap(t, 'gold-next');
+      await _tap(t, 'gold-publish');
+      expect(h.shop.created!.category, 'earrings');
+      expect(h.createdCats, ['earrings']);
+      expect(h.events, ['created', 'video'], reason: 'ойна форма ёпилгач (видеодан кейин) чиқади');
+      expect(h.result, isTrue);
+    });
+
+    testWidgets('ёзиш хатоси — onCreated чақирилмайди', (t) async {
+      final h = await _open(t, category: 'earrings', startAtDetails: true);
+      h.uploadError = const ShopPhotoProcessException('PHOTO_DECODE_FAILED');
+      await _fillDetails(t);
+      await _tap(t, 'gold-next');
+      await _tap(t, 'gold-photo-gallery');
+      await _tap(t, 'gold-next');
+      await _tap(t, 'gold-publish');
+      expect(h.createdCats, isEmpty);
+      expect(h.popped, isFalse);
+    });
+
+    testWidgets('таҳрир — onCreated чақирилмайди (ойна йўқ, аввалгидек)', (t) async {
+      final h = await _open(t, existing: existing());
+      await _tap(t, 'gold-next');
+      await _tap(t, 'gold-next');
+      await _tap(t, 'gold-publish');
+      expect(h.shop.created, isNull);
+      expect(h.createdCats, isEmpty);
+      expect(h.result, isTrue);
+    });
   });
 }

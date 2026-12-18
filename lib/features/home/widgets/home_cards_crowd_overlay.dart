@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -55,9 +56,13 @@ import 'package:flutter/scheduler.dart';
 /// анимация йўқ; экрандан скролл билан чиққанда ёки [TickerMode] ўчганда (бошқа таб) — тўхтайди, қайтганда шу
 /// жойидан давом этади; янги қатлам — яна бошидан (чақириш 1 с да).
 /// Эга 2026-12-17: [runLimit] берилса (бош экран — [kHomeCrowdColdStartRun]) одамчалар ҳар совуқ ишга тушишда шунча
-/// юради, кейин [kHomeCrowdFade] да эриб йўқолади ва кейинги совуқ ишга тушишгача чиқмайди (таб алмашиш, бош экран
-/// қайта қурилиши, фондан қайтиш — қайтармайди). Ҳисоб — шу жараёнда кўринган (юрган) вақт; илова фонда бўлганда
-/// анимация тўхтайди ва вақт ҳисобланмайди.
+/// юради, кейин [kHomeCrowdFade] да эриб йўқолади.
+/// Эга 2026-12-18 (12-17 даги «кейинги совуқ ишга тушишгача чиқмайди» ўрнига): биринчи юришдан кейин ДОИМ давра —
+/// [kHomeCrowdRest] дам (қатлам йўқ, тикер ва кадр йўқ) → эриб кириб [kHomeCrowdShow] кўринади → эрийди → яна дам →
+/// … ([homeCrowdCycleAt]). Қайта кўринганда саҳна тўхтаган жойидан давом этади (бошидан эмас). Соат — шу жараёнда
+/// одамчалар жойи кўриниб турган вақт (юриш, эриш, дам — ҳаммаси): бошқа таб, устида бошқа саҳифа, илова фонда,
+/// скролл билан экрандан чиққан, тур ёки қидирув натижалари очиқ — соат тўхтайди. Таб алмашиш, бош экран қайта
+/// қурилиши, фондан қайтиш даврни бошидан бошламайди.
 class HomeCardsCrowdOverlay extends StatefulWidget {
   const HomeCardsCrowdOverlay({
     super.key,
@@ -74,9 +79,9 @@ class HomeCardsCrowdOverlay extends StatefulWidget {
     this.debugTimeOffset,
   });
 
-  /// Эга 2026-12-17: бир совуқ ишга тушишда (жараён) одамчалар шунча юради, кейин [kHomeCrowdFade] да эрийди ва
-  /// кейинги совуқ ишга тушишгача чиқмайди (ҳисоб барча қатламлар учун битта — жараён бўйича). `null` — чекланмаган
-  /// (намуна ва тестлар).
+  /// Эга 2026-12-17/18: бир совуқ ишга тушишда (жараён) биринчи юриш шунча, кейин [kHomeCrowdFade] да эрийди ва
+  /// давра бошланади (дам [kHomeCrowdRest] → кўриниш [kHomeCrowdShow] → …; ҳисоб барча қатламлар учун битта —
+  /// жараён бўйича). `null` — чекланмаган, доим кўринади (намуна ва тестлар).
   final Duration? runLimit;
 
   /// `true` бўлганда (бош экранда — қидирув натижалари очиқ, эга 2026-12-15; тезлик аудити P2 UX: гаплар натижалар
@@ -115,21 +120,52 @@ class HomeCardsCrowdOverlay extends StatefulWidget {
 }
 
 /// Эга 2026-12-17: бош экранда одамчалар ҳар совуқ ишга тушишда (жараён бошланиши; фондан қайтиш ҳисобланмайди)
-/// шунча юради ([HomeCardsCrowdOverlay.runLimit]).
+/// биринчи марта шунча юради ([HomeCardsCrowdOverlay.runLimit]).
 const kHomeCrowdColdStartRun = Duration(seconds: 30);
 
-/// Эга 2026-12-17: юриш тугагач қатлам шунча вақтда силлиқ эриб йўқолади.
+/// Эга 2026-12-17: юриш (ва ҳар кўриниш) тугагач қатлам шунча вақтда силлиқ эриб йўқолади; эга 2026-12-18: дамдан
+/// кейин шунча вақтда эриб киради.
 const kHomeCrowdFade = Duration(seconds: 1);
 
-// Шу жараёнда (совуқ ишга тушишдан бери) чекланган қатламлар кўринган вақт, с — барча қатламлар учун битта
-// (бош экран қайта қурилса ёки янги қатлам яратилса ҳам ҳисоб давом этади).
+/// Эга 2026-12-18: биринчи юришдан (ва ҳар кўринишдан) кейин дам — эриш бошланганидан кейинги кўриниш бошлангунча
+/// (эриш шу вақт ичида); қатлам йўқ.
+const kHomeCrowdRest = Duration(seconds: 30);
+
+/// Эга 2026-12-18: дамдан кейин одамчалар шунча кўринади (эриб кириш бошланганидан эриш бошлангунча).
+const kHomeCrowdShow = Duration(seconds: 10);
+
+double _sec(Duration d) => d.inMicroseconds / 1e6;
+
+/// Эга 2026-12-18: давра соатининг [clock] (с) пайтидаги ҳолати ([run] — биринчи юриш, с):
+/// * [clock] < [run] — тўлиқ кўринади;
+/// * кейин ҳар [kHomeCrowdRest] + [kHomeCrowdShow] (40 с) да: эриш ([kHomeCrowdFade]) → дам ([resting], қатлам йўқ)
+///   → эриб кириш ([kHomeCrowdFade]) ва кўриниш → эриш …;
+/// * [restLeft] — дамда: кўриниш бошлангунча қолган вақт (с); бошқа пайт 0.
+/// Масалан (run 30): 0–30 кўринади, 30–31 эрийди, 31–60 йўқ, 60–61 эриб киради, 61–70 кўринади, 70–71 эрийди,
+/// 71–100 йўқ, 100–101 эриб киради, 101–110 кўринади …
+({double opacity, bool resting, double restLeft}) homeCrowdCycleAt(double clock, {required double run}) {
+  if (clock < run) return (opacity: 1.0, resting: false, restLeft: 0.0);
+  final fade = _sec(kHomeCrowdFade);
+  final rest = _sec(kHomeCrowdRest);
+  final x = (clock - run) % (rest + _sec(kHomeCrowdShow));
+  if (x < fade) return (opacity: 1 - x / fade, resting: false, restLeft: 0.0);
+  if (x < rest) return (opacity: 0.0, resting: true, restLeft: rest - x);
+  return (opacity: math.min(1.0, (x - rest) / fade), resting: false, restLeft: 0.0);
+}
+
+/// Дам пайтида соат шу қадамлар билан юради (тикерсиз — кадр чизилмайди); тўхтатилса — тугалланмаган қадам
+/// ҳисобланмайди (дам энг кўпи шунчага узаяди).
+const _restStep = 0.25;
+
+// Шу жараёнда (совуқ ишга тушишдан бери) чекланган қатламлар даври соати, с — одамчалар жойи кўриниб турган вақт
+// (юриш, эриш, дам); барча қатламлар учун битта (бош экран қайта қурилса ёки янги қатлам яратилса ҳам давом этади).
 double _coldStartShown = 0;
 
 /// Тест учун: янги совуқ ишга тушишдек — ҳисоб нолдан.
 @visibleForTesting
 void debugResetHomeCrowdColdStart() => _coldStartShown = 0;
 
-/// Тест учун: шу жараёнда чекланган қатламлар кўринган вақт (с).
+/// Тест учун: шу жараёндаги давра соати (с; юриш, эриш ва дам — кўриниб турган вақт).
 @visibleForTesting
 double get debugHomeCrowdColdStartShown => _coldStartShown;
 
@@ -169,33 +205,49 @@ class _HomeCardsCrowdOverlayState extends State<HomeCardsCrowdOverlay>
   late final Ticker _ticker = createTicker((e) {
     _measureCeiling();
     final now = _base + e.inMicroseconds / 1e6;
-    // Эга 2026-12-17: кўринган (юрган) вақт жараён ҳисобига қўшилади ([HomeCardsCrowdOverlay.runLimit]).
+    // Эга 2026-12-17/18: кўринган (юрган) вақт давра соатига қўшилади ([HomeCardsCrowdOverlay.runLimit]).
     if (widget.runLimit != null) _coldStartShown += now - _time.value;
     _time.value = now;
     if (widget.runLimit != null) _updateFade();
   });
 
-  /// Эга 2026-12-17: қатлам шаффофлиги — 1 (юраяпти), юриш тугагач [kHomeCrowdFade] да 0 гача; 0 — қатлам йўқ.
-  late final _fade = ValueNotifier<double>(_fadeNow());
-
-  double _fadeNow() {
+  ({double opacity, bool resting, double restLeft}) _cycle() {
     final limit = widget.runLimit;
-    if (limit == null) return 1;
-    final fade = kHomeCrowdFade.inMicroseconds / 1e6;
-    return ((limit.inMicroseconds / 1e6 + fade - _coldStartShown) / fade).clamp(0.0, 1.0);
+    if (limit == null) return (opacity: 1.0, resting: false, restLeft: 0.0);
+    return homeCrowdCycleAt(_coldStartShown, run: _sec(limit));
   }
 
-  /// Шу жараёнда юриш тугаган — қатлам қайта чиқмайди (кейинги совуқ ишга тушишгача).
-  bool get _runOver => _fade.value <= 0;
+  /// Эга 2026-12-17/18: қатлам шаффофлиги — 1 (юраяпти), эриш/эриб киришда 0…1 ([homeCrowdCycleAt]).
+  late final _fade = ValueNotifier<double>(_cycle().opacity);
+
+  /// Эга 2026-12-18: дамда — қатлам дарахтда йўқ, тикер тўхтаган (саҳна вақти [_time] турибди — кейин шу жойидан
+  /// давом этади), соатни [_restTimer] юритади.
+  late bool _resting = _cycle().resting;
+  Timer? _restTimer;
 
   void _updateFade() {
-    final f = _fadeNow();
-    if (f == _fade.value) return;
-    _fade.value = f;
-    if (!_runOver) return;
-    _ticker.stop(); // [_sync] қайта ёқмайди
-    debugPrint('[HomeCrowd] COLD_START_RUN_OVER shown=${_coldStartShown.toStringAsFixed(1)}s');
-    setState(() {}); // қатлам дарахтдан олинади
+    final c = _cycle();
+    if (c.opacity != _fade.value) _fade.value = c.opacity;
+    if (c.resting == _resting) return;
+    _resting = c.resting;
+    debugPrint('[HomeCrowd] ${_resting ? 'REST' : 'SHOW'} clock=${_coldStartShown.toStringAsFixed(1)}s');
+    _sync(); // тикер ↔ дам соати
+    setState(() {}); // қатлам дарахтдан олинади / қайтади
+  }
+
+  /// Дамда соатни юритади: [_restStep] қадамлар билан (охиргиси — кўриниш бошланишигача), кадрсиз.
+  void _scheduleRest() {
+    if (_restTimer != null) return;
+    final left = _cycle().restLeft;
+    // Охирги қадам чегарадан бироз ўтади — сузувчи нуқта хатоси дамни «тугатмай» қолмасин.
+    final step = left < _restStep ? left + 1e-9 : _restStep;
+    _restTimer = Timer(Duration(microseconds: (step * 1e6).round()), () {
+      _restTimer = null;
+      if (!mounted) return;
+      _coldStartShown += step;
+      _updateFade();
+      _sync();
+    });
   }
 
   /// Тўхтатилгунча кўринган вақт — қайта ёқилганда шу ердан давом этади.
@@ -229,7 +281,9 @@ class _HomeCardsCrowdOverlayState extends State<HomeCardsCrowdOverlay>
   void didUpdateWidget(covariant HomeCardsCrowdOverlay old) {
     super.didUpdateWidget(old);
     if (old.runLimit != widget.runLimit) {
-      _fade.value = _fadeNow();
+      final c = _cycle();
+      _fade.value = c.opacity;
+      _resting = c.resting;
       _sync();
     }
     if (old.paused != widget.paused || old.hidden != widget.hidden) {
@@ -287,19 +341,26 @@ class _HomeCardsCrowdOverlayState extends State<HomeCardsCrowdOverlay>
   }
 
   // TickerMode ўчганда (бошқа таб, устида бошқа саҳифа) тикер фақат «овозсиз» бўлади, вақти эса юраверади —
-  // шунинг учун бу ерда тўхтатилади: қайтганда навбатма-навбат режа ўша жойидан давом этади.
+  // шунинг учун бу ерда тўхтатилади: қайтганда навбатма-навбат режа ўша жойидан давом этади. Эга 2026-12-18: дам
+  // соати ҳам шу шартлар билан (кўринмаса — дам вақти ҳисобланмайди).
   void _sync() {
-    final run = !_runOver &&
-        _appVisible &&
+    final live = _appVisible &&
         _onScreen &&
         !_paused &&
         TickerMode.valuesOf(context).enabled &&
         !MediaQuery.disableAnimationsOf(context);
+    final run = live && !_resting;
     if (run && !_ticker.isActive) {
       _ticker.start();
     } else if (!run && _ticker.isActive) {
       _base = _time.value;
       _ticker.stop();
+    }
+    if (live && _resting) {
+      _scheduleRest();
+    } else {
+      _restTimer?.cancel();
+      _restTimer = null;
     }
   }
 
@@ -325,6 +386,7 @@ class _HomeCardsCrowdOverlayState extends State<HomeCardsCrowdOverlay>
     widget.hidden?.removeListener(_onPaused);
     WidgetsBinding.instance.removeObserver(this);
     _scroll?.removeListener(_checkVisible);
+    _restTimer?.cancel();
     _ticker.dispose();
     _time.dispose();
     _ceiling.dispose();
@@ -335,8 +397,8 @@ class _HomeCardsCrowdOverlayState extends State<HomeCardsCrowdOverlay>
   @override
   Widget build(BuildContext context) {
     if (MediaQuery.disableAnimationsOf(context)) return widget.child;
-    // Эга 2026-12-17: шу жараёнда юриш тугаган — фақат карточкалар (Stack сақланади — карточкалар қайта яратилмайди).
-    if (_runOver) return Stack(clipBehavior: Clip.none, children: [widget.child]);
+    // Эга 2026-12-17/18: дам — фақат карточкалар (Stack сақланади — карточкалар қайта яратилмайди).
+    if (_resting) return Stack(clipBehavior: Clip.none, children: [widget.child]);
     final family = DefaultTextStyle.of(context).style.fontFamily;
     final texts = _talkTexts(family);
     final hidden = widget.hidden;

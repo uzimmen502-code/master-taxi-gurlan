@@ -394,7 +394,8 @@ class _HomeMarketsBlockState extends State<HomeMarketsBlock> {
                 ceilingKey: widget.crowdCeilingKey,
                 paused: widget.crowdPaused,
                 hidden: widget.crowdHidden,
-                // Эга 2026-12-17: ҳар совуқ ишга тушишда 30 с юради, кейин эрийди ва қайта чиқмайди.
+                // Эга 2026-12-17: ҳар совуқ ишга тушишда 30 с юради, кейин эрийди; эга 2026-12-18: кейин доим 30 с дам →
+                // 10 с кўриниш → … (соат фақат кўриниб турганда; [homeCrowdCycleAt]).
                 runLimit: kHomeCrowdColdStartRun,
                 viewerName: widget.viewerName,
                 viewerGender: widget.viewerGender,

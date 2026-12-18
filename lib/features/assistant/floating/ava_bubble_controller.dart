@@ -77,6 +77,8 @@ class _ScopeEntry {
     required this.root,
     this.subject,
     this.openSubject,
+    this.patrol = false,
+    this.patrolTop,
   });
 
   final Route<dynamic> route;
@@ -85,6 +87,10 @@ class _ScopeEntry {
   final Future<void> Function(String id)? openSubject;
   final bool hidden;
   final bool root;
+
+  /// Бош экран патрули (эга 2026-12-18) — [AvaBubbleScope.patrol].
+  final bool patrol;
+  final double? Function()? patrolTop;
 
   /// Тикер ёқиқ (кўринаётган таб). Бош саҳифадаги яширин таб (AVAGram) — `false`: таъсир қилмайди.
   bool active = true;
@@ -208,6 +214,25 @@ class AvaBubbleController extends ChangeNotifier {
 
   Route<dynamic>? get _top => tracker.stack.isEmpty ? null : tracker.stack.last;
 
+  /// Юқори экраннинг фаол патрул белгиси ([AvaBubbleScope.patrol]); йўқ — `null`.
+  _ScopeEntry? get _patrolScope {
+    final top = _top;
+    if (top == null) return null;
+    for (final e in _scopes.reversed) {
+      if (identical(e.route, top) && e.active && e.patrol) return e;
+    }
+    return null;
+  }
+
+  /// Эга 2026-12-18: робот шу пайт бош экранда секин юриши мумкин — юқори экран бош саҳифа ва унинг «Бош» таби
+  /// кўринмоқда (белги тикери ёқиқ: бошқа таб, устида бошқа саҳифа — йўқ). Қолган шартлар (фон, варақа, тур,
+  /// «анимацияни камайтириш») — пуфакча виджетида.
+  bool get patrolHere => _patrolScope != null;
+
+  /// Патрул йўлининг тепаси учун бош экран қидирув майдончасининг пастки чети (экранда, бет тепада турганда);
+  /// ўлчаб бўлмаса — `null`.
+  double? patrolTop() => _patrolScope?.patrolTop?.call();
+
   /// Клавиатура ҳолати пуфакча виджетида ([MediaQuery]) текширилади — бу ерда қолган ҳамма шарт.
   bool get visible {
     if (!_loaded || _off || hiddenToday || !_moduleOn()) return false;
@@ -227,9 +252,19 @@ class AvaBubbleController extends ChangeNotifier {
     bool root = false,
     String? subject,
     Future<void> Function(String id)? openSubject,
+    bool patrol = false,
+    double? Function()? patrolTop,
   }) {
     final e = _ScopeEntry(
-        route: route, module: module, hidden: hidden, root: root, subject: subject, openSubject: openSubject);
+      route: route,
+      module: module,
+      hidden: hidden,
+      root: root,
+      subject: subject,
+      openSubject: openSubject,
+      patrol: patrol,
+      patrolTop: patrolTop,
+    );
     _scopes.add(e);
     _changed();
     return e;
@@ -255,6 +290,15 @@ class AvaBubbleController extends ChangeNotifier {
     final p = await SharedPreferences.getInstance();
     await p.setString(kPrefSide, right ? 'r' : 'l');
     await p.setDouble(kPrefDy, _dy);
+  }
+
+  /// Бош экран патрули (эга 2026-12-18) тўхтаган жой: робот ҳамма экранда шу ерда туради, тур ҳам шу жойни ёритади.
+  /// Фақат хотирада — қурилмага ёзилмайди (фойдаланувчи сурса — [savePosition]).
+  void setPatrolDy(double dy) {
+    final v = dy.clamp(0.0, 1.0);
+    if ((v - _dy).abs() < 1e-9) return;
+    _dy = v;
+    _changed();
   }
 
   Future<void> hideForToday() async {
@@ -291,6 +335,8 @@ class AvaBubbleController extends ChangeNotifier {
 /// * [subject] — экран мавзуси (Супермаркет гуруҳи id — «Вилоятларда нарх» воситаси учун). Экран умри давомида ўзгармайди.
 /// * [openSubject] — пуфакча воситасидан бошқа мавзуни (Супермаркет гуруҳини) ШУ экран ҳолатида очиш (ўша
 ///   SupermarketController ва сават; review app-logic-1). Рўйхатдан ўтказилганда бир марта олинади.
+/// * [patrol] — бош саҳифанинг «Бош» таби (эга 2026-12-18): шу кўринаётганда робот ўнг (жорий) чет бўйлаб секин
+///   пастга ва тепага юради; [patrolTop] — йўл тепаси учун қидирув майдончасининг пастки чети (бет тепада турганда).
 /// Бош саҳифанинг яширин табида (тикер ўчиқ, масалан AVAGram танланмаган) белги таъсир қилмайди.
 class AvaBubbleScope extends StatefulWidget {
   const AvaBubbleScope({
@@ -300,6 +346,8 @@ class AvaBubbleScope extends StatefulWidget {
     this.root = false,
     this.subject,
     this.openSubject,
+    this.patrol = false,
+    this.patrolTop,
     this.controller,
     required this.child,
   });
@@ -309,6 +357,8 @@ class AvaBubbleScope extends StatefulWidget {
   final bool root;
   final String? subject;
   final Future<void> Function(String id)? openSubject;
+  final bool patrol;
+  final double? Function()? patrolTop;
 
   /// Тест учун (сукут — [AvaBubbleController.instance]).
   final AvaBubbleController? controller;
@@ -347,6 +397,9 @@ class _AvaBubbleScopeState extends State<AvaBubbleScope> {
                   root: widget.root,
                   subject: widget.subject,
                   openSubject: widget.openSubject,
+                  patrol: widget.patrol,
+                  // Ҳар чақирилганда виджетнинг жорий функцияси (қайта қурилганда алмашса ҳам).
+                  patrolTop: widget.patrolTop == null ? null : () => widget.patrolTop?.call(),
                 );
     }
     final ticker = TickerMode.getNotifier(context);

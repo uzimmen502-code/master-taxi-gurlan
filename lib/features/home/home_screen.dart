@@ -67,7 +67,7 @@ import '../driver_hub/driver_hub_actions.dart';
 import '../driver_hub/screens/driver_hub_screen.dart';
 import '../../shared/car/car_edit_dialog.dart';
 import '../assistant/assistant_entry.dart';
-import '../assistant/floating/ava_bubble_controller.dart' show AvaBubbleController;
+import '../assistant/floating/ava_bubble_controller.dart' show AvaBubbleController, AvaBubbleScope;
 import '../assistant/floating/ava_bubble_overlay.dart' show avaBubbleRestRect;
 import '../assistant/digest/ava_digest_hub.dart';
 import '../assistant/digest/ava_digest_model.dart';
@@ -1403,6 +1403,15 @@ class _HomeViewState extends State<_HomeView> {
   /// Қидирув майдончаси — Супермаркет устидаги одамчалар гаплари шу остигача кўтарилади (эга 2026-12-04).
   final GlobalKey _searchCeilingKey = GlobalKey(debugLabel: 'home_search_ceiling');
 
+  /// Робот патрули (эга 2026-12-18) йўлининг тепаси: қидирув майдончасининг пастки чети (экранда) — бет тепада
+  /// турганда (айлантирилган бўлса ҳам йўл ўша жойда, сакрамайди). Ўлчаб бўлмаса — `null`.
+  double? _robotPatrolTop() {
+    final box = _searchCeilingKey.currentContext?.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) return null;
+    final scrolled = _homeScroll.hasClients ? _homeScroll.offset : 0.0;
+    return box.localToGlobal(Offset(0, box.size.height)).dy + scrolled;
+  }
+
   /// Қидирув натижалари очиқ — одамчалар анимацияси тўхтайди (гаплар натижалар устидан ўтмасин; тезлик аудити
   /// 2026-12-14 P2 UX, эга 2026-12-15).
   final _searchResultsOpen = ValueNotifier<bool>(false);
@@ -2476,7 +2485,11 @@ class _HomeViewState extends State<_HomeView> {
         current: _tab,
         onBackToHome: () => _selectTab(AvaNavTab.home),
         tabBuilder: _buildTab,
-        home: Stack(
+        // Робот патрули (эга 2026-12-18) — фақат «Бош» таби кўринаётганда (таб тикери бўйича).
+        home: AvaBubbleScope(
+        patrol: true,
+        patrolTop: _robotPatrolTop,
+        child: Stack(
         fit: StackFit.expand,
         children: [
           const HomeAliveBackground(),
@@ -2785,6 +2798,7 @@ class _HomeViewState extends State<_HomeView> {
             child: const _HomeShareButton(),
           ),
         ],
+      ),
       ),
       ),
     );

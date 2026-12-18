@@ -81,6 +81,73 @@ Rect avaBubbleRestRect(Size size, EdgeInsets pad, {required bool right, required
   return Rect.fromLTWH(left, top, kAvaBubbleSize, kAvaBubbleSize);
 }
 
+/// Бош экран патрули (эга 2026-12-18: «Робот бош экранда секин экран пастигача ва яна тепагача ҳаракатланиб турсин,
+/// секин ҳаракатлансин»; тезлик — «20 секунд маъқул»): бир томонга 20 с (секин бошланиб, секин тўхтайди), ҳар учида
+/// 2 с тўхтайди. Тўлиқ давра — 2 × (20 + 2) = 44 с.
+const kAvaPatrolLeg = Duration(seconds: 20);
+const kAvaPatrolPause = Duration(seconds: 2);
+final kAvaPatrolCycle = (kAvaPatrolLeg + kAvaPatrolPause) * 2;
+
+/// Патрул йўли тепаси қидирув майдончасидан шунча пастда (сакраганда ҳам майдончага тегмайди — устига
+/// [kAvaHopHeight] ҳам қўшилади).
+const kAvaPatrolGap = 8.0;
+
+double _secs(Duration d) => d.inMicroseconds / 1e6;
+
+/// Патрул даврининг [seconds] (давра бошидан) пайтидаги ўрни: 0 — йўл тепаси, 1 — пасти. 0–20 с пастга, 20–22 с
+/// пастда тўхтайди, 22–42 с тепага, 42–44 с тепада тўхтайди (ҳаракат — [Curves.easeInOut]).
+double avaPatrolFraction(double seconds) {
+  final leg = _secs(kAvaPatrolLeg);
+  final pause = _secs(kAvaPatrolPause);
+  final s = seconds % _secs(kAvaPatrolCycle);
+  if (s < leg) return Curves.easeInOut.transform(s / leg);
+  if (s < leg + pause) return 1;
+  if (s < 2 * leg + pause) return 1 - Curves.easeInOut.transform((s - leg - pause) / leg);
+  return 0;
+}
+
+/// Давра пайти (с) пастга кетаяптими (тепада тўхтаб тургани ҳам — кейин пастга).
+bool avaPatrolGoingDown(double seconds) {
+  final s = seconds % _secs(kAvaPatrolCycle);
+  final leg = _secs(kAvaPatrolLeg);
+  return s < leg || s >= 2 * leg + _secs(kAvaPatrolPause);
+}
+
+/// [avaPatrolFraction] нинг тескариси: [f] ўринга мос давра пайти ([down] — пастга кетаётган оёқда). Пастга кетаётиб
+/// пастда — пастки тўхташ боши; тепага кетаётиб тепада — тепадаги тўхташ боши.
+double avaPatrolSecondsFor(double f, {required bool down}) {
+  final leg = _secs(kAvaPatrolLeg);
+  final pause = _secs(kAvaPatrolPause);
+  final v = f.clamp(0.0, 1.0);
+  if (down) return v >= 1 ? leg : leg * _easeInOutInverse(v);
+  return v <= 0 ? 2 * leg + pause : leg + pause + leg * _easeInOutInverse(1 - v);
+}
+
+double _easeInOutInverse(double y) {
+  var lo = 0.0, hi = 1.0;
+  for (var i = 0; i < 40; i++) {
+    final mid = (lo + hi) / 2;
+    if (Curves.easeInOut.transform(mid) < y) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  return (lo + hi) / 2;
+}
+
+/// Патрул йўли — робот ТЕПА четининг оралиғи (экранда): тепа — қидирув майдончаси пастидан [kAvaPatrolGap] +
+/// [kAvaHopHeight] пастда ([searchBottom] ўлчанмаган бўлса — [avaBubbleBand] тепаси); паст — [avaBubbleBand] пасти
+/// (пастки меню устида). Ҳар доим [avaBubbleBand] ичида: экран паст (640, катта шрифт, ётқизилган) бўлса йўл қисқаради
+/// ёки нолга тенг бўлади (робот пастда туради).
+({double top, double bottom}) avaPatrolLane(Size size, EdgeInsets pad, {double? searchBottom}) {
+  final band = avaBubbleBand(size, pad);
+  final top = searchBottom == null
+      ? band.top
+      : (searchBottom + kAvaPatrolGap + kAvaHopHeight).clamp(band.top, band.bottom).toDouble();
+  return (top: top, bottom: band.bottom);
+}
+
 /// Экранга мос салом (эга 2026-12-14, 5-банд): мўралаётган робот босилганда. Белгисиз экран — «Нима ёрдам керак?».
 String avaGreetingKey(String? module) => switch (module) {
       AvaBubbleModules.home => 'ava_greet_home',
@@ -119,14 +186,21 @@ typedef AvaBubbleMessageRun = Future<void> Function(
 /// * илова очилганда (совуқ ёки фонда ≥ 30 дақ дан кейин) — ҳақиқий маълумотдан хабарлар ([AvaBubbleMessageSources]),
 ///   ҳар сакрашда биттадан (гап 6 с), кейин одатдаги қоида;
 /// * бармоқ билан сурилади (жойи эсда), узоқ босилса — «Бугунга яшириш» / «Ўчириш»; тепа 120 px ва пастки 150 px
-///   ёпилмайди.
-/// Тизимда «анимацияни камайтириш» ёқиқ — сакраш/айланиш, тебраниш ва кулги йўқ (мўралаш ва ўзи қайтиш —
+///   ёпилмайди;
+/// * ФАҚАТ бош экранда (эга 2026-12-18, патрул): жорий чети бўйлаб қидирув майдончаси остидан пастки меню устигача ва
+///   қайтиб, тўхтовсиз секин юради ([avaPatrolLane], [avaPatrolFraction]: бир томонга 20 с, учларида 2 с). Сакраш,
+///   тебраниш, ер сояси, мўралаш, босиш ва гаплар — аввалгидек. Гап кўринганда, тур, варақа/чат очиқ, бошқа таб ёки
+///   устида бошқа экран, илова фонда — жойида туради (бошқа экранларда ҳам шу жойда, юрмайди), кейин ШУ жойидан давом
+///   этади; айлантирилса — мўралайди, қайтгач шу жойидан давом этади; сурилса — қўйилган жойидан.
+/// Тизимда «анимацияни камайтириш» ёқиқ — сакраш/айланиш, тебраниш, кулги ва патрул йўқ (мўралаш ва ўзи қайтиш —
 /// анимациясиз, кулгисиз). Илова фонда, тикер ўчиқ ёки пуфакча кўринмаса — ҳамма анимация ва вақт ҳисоби тўхтайди
 /// (мўралаётган бўлса — қайтгач яна [kAvaPeekReturnDelay]).
 ///
 /// Тезкорлик (аудит P1): пуфакча ўз қатламида ([RepaintBoundary]); сакраш — Transform (жой ўзгармайди), шунинг учун
 /// сакраш, айланиш ва қиялик фақат шу қатламни қайта чизади; тебраниш ва кулги — роботнинг ва ер соясининг ўз
-/// қатламларида (виджетлар қайта қурилмайди, пуфакча қатлами, overlay ва остидаги экран қайта чизилмайди).
+/// қатламларида (виджетлар қайта қурилмайди, пуфакча қатлами, overlay ва остидаги экран қайта чизилмайди). Патрул —
+/// қатлам ташқарисидаги Transform: ҳар кадрда фақат қатлам жойи сурилади (пуфакча виджетлари қайта қурилмайди ва
+/// қайта чизилмайди, бош экран қайта қурилмайди).
 class AvaBubbleOverlay extends StatefulWidget {
   const AvaBubbleOverlay({
     super.key,
@@ -167,7 +241,7 @@ class AvaBubbleOverlay extends StatefulWidget {
 
   /// Тест ва кузатув учун ҳодисалар: `cycle`, `hop`, `peek`, `out` (мўралаётганига тегилди), `return` (айлантириш
   /// тўхтагач ўзи чиқди), `balloon:<id>`, `greeting:<key>`, `balloon_end`, `action:<id>`, `app_open`, `messages:<n>`,
-  /// `pause`.
+  /// `pause`, `patrol` (бош экран патрули юра бошлади ёки давом этди), `patrol_stop` (жойида тўхтади).
   final ValueChanged<String>? onEvent;
 
   @override
@@ -241,6 +315,20 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
   /// Роботнинг бош ҳаракати — робот ёзади, ер сояси ўқийди (бир кадрда).
   final _motion = AvaRobotMotion();
 
+  /// Бош экран патрули (эга 2026-12-18): қиймат — давра пайти / [kAvaPatrolCycle]. Тўхтатилса — қиймати сақланади.
+  late final AnimationController _patrol;
+
+  /// Патрул роботнинг баландлигини белгилайди (биринчи марта юргандан бери; сурилганда — йўқ, қўйилган жойидан
+  /// қайта бошланади). Тўхтаб турганда ҳам — ўша жойида (ҳамма экранда).
+  bool _patrolOwns = false;
+
+  /// Йўл тепаси учун қидирув майдончаси пасти — патрул ҳар бошланганда ўлчанади (юриш пайтида йўл ўзгармайди).
+  double? _patrolSearch;
+
+  /// Охирги чизилган экран ўлчами ва ҳошиялари (патрул йўли шулардан).
+  Size? _size;
+  EdgeInsets _padding = EdgeInsets.zero;
+
   bool get _running => _shown && _resumed && _tickerOn;
 
   @override
@@ -250,6 +338,7 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
     _peek = AnimationController(vsync: this, duration: kAvaPeekDuration);
     _fade = AnimationController(vsync: this, duration: kAvaBalloonFade);
     _laugh = AnimationController(vsync: this, duration: kAvaLaughDuration);
+    _patrol = AnimationController(vsync: this, duration: kAvaPatrolCycle);
     WidgetsBinding.instance.addObserver(this);
     final ls = WidgetsBinding.instance.lifecycleState;
     _resumed = ls == null || ls == AppLifecycleState.resumed;
@@ -272,6 +361,7 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
     _inDeps = true;
     try {
       _sync();
+      _syncPatrol();
     } finally {
       _inDeps = false;
     }
@@ -301,6 +391,7 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
     _peek.dispose();
     _fade.dispose();
     _laugh.dispose();
+    _patrol.dispose();
     _motion.dispose();
     super.dispose();
   }
@@ -315,6 +406,8 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
     } else {
       setState(fn);
     }
+    // Ҳолат ўзгарди (гап, мўралаш, суриш, ёпишиш, кўриниш) — патрул юради ёки жойида тўхтайди.
+    _syncPatrol();
   }
 
   void _onController() {
@@ -363,14 +456,19 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
 
   void _syncRunning() {
     final r = _running;
-    if (r == _wasRunning) return;
+    if (r == _wasRunning) {
+      _syncPatrol();
+      return;
+    }
     _wasRunning = r;
     if (r) {
       _scheduleCycle();
       // Мўралаб турган эди — қайтгач яна [kAvaPeekReturnDelay] дан кейин ўзи чиқади.
       _scheduleReturn();
+      _syncPatrol();
       return;
     }
+    _syncPatrol();
     // Фон / яширин / тикер ўчиқ: вақт ҳисоби ва ҳаракат тўхтайди; кўрсатилаётган хабар навбатга қайтади.
     _cycle?.cancel();
     _returnTimer?.cancel();
@@ -580,6 +678,86 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
     });
   }
 
+  // ─── Бош экран патрули (эга 2026-12-18) ───────────────────────────────────
+
+  /// Патрул шу пайт юриши керакми: бош экран («Бош» таби) юқорида ва кўриниб турибди, пуфакча кўринади, илова олдинги
+  /// планда, «анимацияни камайтириш» ўчиқ, робот ташқарида (мўраламаяпти), сурилмаяпти, ёпишмаяпти ва гап йўқ.
+  bool get _patrolMoving =>
+      _size != null &&
+      _running &&
+      !_reduceMotion &&
+      _pose == _Pose.out &&
+      _drag == null &&
+      _balloon == null &&
+      !_snapping &&
+      _c.patrolHere;
+
+  ({double top, double bottom}) _lane() => avaPatrolLane(_size!, _padding, searchBottom: _patrolSearch);
+
+  double get _patrolSeconds => _patrol.value * _secs(kAvaPatrolCycle);
+
+  /// Патрулдаги робот тепаси (экранда) — давра пайтидан.
+  double _patrolTop() {
+    final lane = _lane();
+    return lane.top + avaPatrolFraction(_patrolSeconds) * (lane.bottom - lane.top);
+  }
+
+  /// Робот тепаси (тинч ҳолатда, суришсиз): патрул белгилаган жой ёки сақланган жой.
+  double _restTop() => _patrolOwns && _size != null
+      ? _patrolTop()
+      : avaBubbleRestRect(_size ?? Size.zero, _padding, right: _c.onRight, dy: _c.dy).top;
+
+  /// [top] ни сақланган жой шаклига ([AvaBubbleController.dy] — [avaBubbleBand] ичидаги ўрни) айлантиради.
+  double _dyFor(double top) {
+    final band = avaBubbleBand(_size!, _padding);
+    final span = band.bottom - band.top;
+    return span <= 0 ? 1.0 : ((top - band.top) / span).clamp(0.0, 1.0);
+  }
+
+  /// Патрулни ҳолатга мослайди: юриши керак бўлса — ўша жойидан давом этади (биринчи марта ёки сурилгандан кейин —
+  /// роботнинг ҳозирги жойидан; йўлдан ташқарида бўлса — йўлга силлиқ ёпишиб, кейин); тўхташи керак бўлса — жойида
+  /// тўхтайди ва жойи контроллерга ёзилади (фақат хотирада: бошқа экранларда ва турда ҳам шу жойда).
+  void _syncPatrol() {
+    if (!mounted) return;
+    final move = _patrolMoving;
+    if (move == _patrol.isAnimating) return;
+    if (!move) {
+      _patrol.stop();
+      if (_patrolOwns && _size != null) _c.setPatrolDy(_dyFor(_patrolTop()));
+      _emit('patrol_stop');
+      return;
+    }
+    // Робот ҳозир турган жой (йўл ўзгаришидан олдин).
+    final y = _restTop();
+    final oldSearch = _patrolSearch;
+    _patrolSearch = _c.patrolTop() ?? _patrolSearch;
+    final lane = _lane();
+    final span = lane.bottom - lane.top;
+    final at = y.clamp(lane.top, lane.bottom).toDouble();
+    final down = !_patrolOwns || avaPatrolGoingDown(_patrolSeconds);
+    final keep = _patrolOwns && oldSearch == _patrolSearch;
+    if (!keep) {
+      final f = span <= 0 ? 1.0 : (at - lane.top) / span;
+      _patrol.value = avaPatrolSecondsFor(f, down: down) / _secs(kAvaPatrolCycle);
+    }
+    _patrolOwns = true;
+    if ((at - y).abs() > 0.5) {
+      // Йўлдан ташқарида (масалан, бошқа экранда тепага сурилган) — аввал йўлга силлиқ ёпишади ([kAvaSnapDuration]).
+      // Ёпишиш белгиси контроллер хабаридан олдин — қайта кирган [_syncPatrol] юрмасин.
+      _snapTimer?.cancel();
+      _snapping = true;
+      _c.setPatrolDy(_dyFor(at));
+      _update(() {});
+      _snapTimer = Timer(kAvaSnapDuration + const Duration(milliseconds: 20), () => _update(() => _snapping = false));
+      return;
+    }
+    _patrol.repeat();
+    _emit('patrol');
+  }
+
+  /// Патрул силжиши: қатлам жойи ([base] — сақланган жой) устига, ҳар кадрда фақат шу Transform ўзгаради.
+  double _patrolShift(double base) => _patrolOwns && _drag == null && _size != null ? _patrolTop() - base : 0;
+
   // ─── Гап ───────────────────────────────────────────────────────────────────
 
   void _showBalloon(_Balloon b) {
@@ -732,6 +910,8 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
       _pose = _Pose.out;
       _snapping = false;
       _drag = robotTopLeft;
+      // Патрул қўйилган жойидан қайта бошланади (эга 2026-12-18).
+      _patrolOwns = false;
     });
   }
 
@@ -779,11 +959,17 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
   List<Widget> _bubble(BuildContext context) {
     final mq = MediaQuery.of(context);
     final size = mq.size;
+    _size = size;
+    _padding = mq.padding;
     final band = avaBubbleBand(size, mq.padding);
     final right = _c.onRight;
     final rest = avaBubbleRestRect(size, mq.padding, right: right, dy: _c.dy);
     final outLeft = rest.left;
     final outTop = rest.top;
+    // Патрул ҳолати ўзгарган (биринчи чизиш, экран ўлчами) — кадрдан кейин (бош экран ҳам жойлашиб бўлгач).
+    if (_patrolMoving != _patrol.isAnimating) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _syncPatrol());
+    }
     final peekLeft =
         right ? size.width - kAvaPeekVisible * kAvaBubbleSize : -(1 - kAvaPeekVisible) * kAvaBubbleSize;
     final b = _balloon;
@@ -843,7 +1029,8 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
               behavior: HitTestBehavior.opaque,
               onTap: _onTap,
               onLongPress: () => unawaited(_menu()),
-              onPanStart: (_) => _panStart(Offset(left, top)),
+              // Патрулда — роботнинг ҳозир кўринаётган жойидан.
+              onPanStart: (_) => _panStart(Offset(left, top + _patrolShift(top))),
               onPanUpdate: (d) => _update(() => _drag = (_drag ?? Offset(left, top)) + d.delta),
               onPanEnd: (_) => _panEnd(size, band),
               onPanCancel: () => _panEnd(size, band),
@@ -899,16 +1086,26 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
             top: top - _pad - kAvaHopHeight,
             width: _box,
             height: _box + kAvaHopHeight,
-            child: RepaintBoundary(
-              key: const ValueKey('ava_bubble_layer'),
-              child: Align(
-                alignment: Alignment.bottomCenter,
-                child: SizedBox.square(
-                  dimension: _box,
-                  child: Stack(clipBehavior: Clip.none, children: [
-                    shadow,
-                    Positioned.fill(child: Transform.translate(offset: Offset(0, lift), child: bubble)),
-                  ]),
+            // Бош экран патрули (эга 2026-12-18): қатлам ташқарисидаги силжиш — ҳар кадрда фақат шу Transform
+            // қайта қурилади (қатлам ичи [child] сифатида сақланади, қайта чизилмайди).
+            child: AnimatedBuilder(
+              animation: _patrol,
+              builder: (context, layer) => Transform.translate(
+                key: const ValueKey('ava_bubble_patrol'),
+                offset: Offset(0, _patrolShift(top)),
+                child: layer,
+              ),
+              child: RepaintBoundary(
+                key: const ValueKey('ava_bubble_layer'),
+                child: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: SizedBox.square(
+                    dimension: _box,
+                    child: Stack(clipBehavior: Clip.none, children: [
+                      shadow,
+                      Positioned.fill(child: Transform.translate(offset: Offset(0, lift), child: bubble)),
+                    ]),
+                  ),
                 ),
               ),
             ),
@@ -918,7 +1115,8 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
       if (b != null && _drag == null)
         Positioned(
           key: const ValueKey('ava_bubble_balloon_slot'),
-          top: outTop + 6,
+          // Патрулда гап пайтида робот жойида туради — гап ўша жойда.
+          top: _restTop() + 6,
           left: right ? null : outLeft + kAvaBubbleSize + 6,
           right: right ? size.width - outLeft + 6 : null,
           child: FadeTransition(

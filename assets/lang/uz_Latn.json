@@ -8096,11 +8096,9 @@
   "gold_seller_label": "Sotuvçi",
   "gold_listing_no": "E'lon № {no}",
   "gold_call": "Qönğiroq qiliş",
-  "gold_copy_number": "Raqamni nusxalaş",
-  "gold_number_copied": "Raqam nusxalandi",
   "gold_show_location": "Manzilni köriş",
   "gold_landmark_value": "Möljal: {text}",
-  "gold_reveal_hint": "Raqam «Qönğiroq» yoki «Nusxalaş» bosilganda oçiladi",
+  "gold_reveal_hint": "Raqam «Qönğiroq qiliş» bosilganda oçiladi",
   "gold_seller_note_full": "Proba, vazn va toş — sotuvçi kiritgan ma'lumot, AVA tekşirmagan. Xarid oldidan buyumni özingiz körib tekşiring.",
   "gold_map_failed": "Xarita ilovasini oçib bölmadi"
 }

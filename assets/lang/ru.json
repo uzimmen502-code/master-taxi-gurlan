@@ -8096,11 +8096,9 @@
   "gold_seller_label": "Продавец",
   "gold_listing_no": "Объявление № {no}",
   "gold_call": "Позвонить",
-  "gold_copy_number": "Скопировать номер",
-  "gold_number_copied": "Номер скопирован",
   "gold_show_location": "Показать место",
   "gold_landmark_value": "Ориентир: {text}",
-  "gold_reveal_hint": "Номер откроется после нажатия «Позвонить» или «Скопировать»",
+  "gold_reveal_hint": "Номер откроется после нажатия «Позвонить»",
   "gold_seller_note_full": "Проба, вес и камень — данные продавца, AVA их не проверяла. Перед покупкой осмотрите изделие сами.",
   "gold_map_failed": "Не удалось открыть карту"
 }

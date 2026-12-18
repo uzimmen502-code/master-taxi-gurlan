@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/geo/geo_names.dart';
@@ -24,10 +23,11 @@ import '../widgets/gold_widgets.dart';
 ///
 /// Маҳсулот: расм (320), ном, «3,24 г · 585 · Циркон», нарх, «Эълон № XXXXXXXX» (D16). Сотувчи: исм, рақам
 /// «+998 •• ••• •• ••» (очилгунча), вилоят ва туман (фақат эълондаги ID/ёрлиқ — манзил ЎЙЛАБ ТОПИЛМАЙДИ), мўлжал
-/// (бўлса). «Қўнғироқ қилиш» ва «Рақамни нусхалаш» — иккаласи мавжуд `revealContact` (кунлик чеклов, аудит);
-/// очилгач рақам ниқоб ўрнида шу экранда кўринади (фақат хотирада: сақланмайди, логга тушмайди). «Ёзиш» — мавжуд
-/// чат оқими. «Манзилни кўриш» — фақат мўлжал бўлса (PROPOSED: харита иловасида «<туман>, <мўлжал>» қидируви;
-/// координата сақланмайди). Розилик варианти (Б) ЙЎҚ — эга 2026-12-18. Сотилган/архив/ўчирилган эълон —
+/// (бўлса). «Қўнғироқ қилиш» — мавжуд `revealContact` (кунлик чеклов, аудит); очилгач рақам ниқоб ўрнида шу
+/// экранда кўринади (фақат хотирада: сақланмайди, логга тушмайди). «Рақамни нусхалаш» ЙЎҚ — эга 2026-12-18: ўрнида
+/// ихчам қаторда «Манзилни кўриш» + «Ёзиш». «Ёзиш» — мавжуд чат оқими. «Манзилни кўриш» — фақат мўлжал бўлса
+/// (PROPOSED: харита иловасида «<туман>, <мўлжал>» қидируви; координата сақланмайди); қаторда битта тугма қолса —
+/// тўлиқ эн. Розилик варианти (Б) ЙЎҚ — эга 2026-12-18. Сотилган/архив/ўчирилган эълон —
 /// «Бу маҳсулот энди сотувда эмас», рақам тугмалари яширилади, «Ёзиш» қолади (мавжуд чат оқими ҳал қилади).
 class GoldSellerScreen extends StatefulWidget {
   const GoldSellerScreen({super.key, required this.item, this.deps = GoldDeps.live});
@@ -130,13 +130,6 @@ class _GoldSellerScreenState extends State<GoldSellerScreen> {
     if (phone == null || !mounted) return;
     final ok = await (widget.deps.dial ?? callPhone)(phone);
     if (!ok && mounted) _snack(context.tr('tv_market_call_failed'));
-  }
-
-  Future<void> _copy() async {
-    final phone = await _reveal('copy');
-    if (phone == null || !mounted) return;
-    await Clipboard.setData(ClipboardData(text: phoneForCall(phone)));
-    if (mounted) _snack(context.tr('gold_number_copied'));
   }
 
   /// «Ёзиш»: ЎЗ эълонида йўқ — эгалик uid бўйича; uid'и ҳали йўқ эски ҳужжат — телефон бўйича (мавжуд тафсилот каби).
@@ -325,42 +318,33 @@ class _GoldSellerScreenState extends State<GoldSellerScreen> {
                 icon: Icons.call_rounded,
                 onTap: busy ? null : _call,
               ),
-              const SizedBox(height: 10),
-              Row(children: [
-                Expanded(
-                  child: GoldPillButton(
-                    key: const ValueKey('gold-copy'),
-                    label: context.tr('gold_copy_number'),
-                    icon: Icons.copy_rounded,
-                    primary: false,
-                    height: 48,
-                    onTap: busy ? null : _copy,
-                  ),
-                ),
-                if (write) ...[
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: GoldPillButton(
-                      key: const ValueKey('gold-write'),
-                      label: context.tr('deal_chat_write'),
-                      icon: Icons.chat_bubble_outline_rounded,
-                      primary: false,
-                      height: 48,
-                      onTap: _writeBusy ? null : _write,
-                    ),
-                  ),
-                ],
-              ]),
-              if (item.landmark.isNotEmpty) ...[
+              if (item.landmark.isNotEmpty || write) ...[
                 const SizedBox(height: 10),
-                GoldPillButton(
-                  key: const ValueKey('gold-map'),
-                  label: context.tr('gold_show_location'),
-                  icon: Icons.map_outlined,
-                  primary: false,
-                  height: 48,
-                  onTap: _map,
-                ),
+                Row(children: [
+                  if (item.landmark.isNotEmpty)
+                    Expanded(
+                      child: GoldPillButton(
+                        key: const ValueKey('gold-map'),
+                        label: context.tr('gold_show_location'),
+                        icon: Icons.map_outlined,
+                        primary: false,
+                        height: 48,
+                        onTap: _map,
+                      ),
+                    ),
+                  if (item.landmark.isNotEmpty && write) const SizedBox(width: 10),
+                  if (write)
+                    Expanded(
+                      child: GoldPillButton(
+                        key: const ValueKey('gold-write'),
+                        label: context.tr('deal_chat_write'),
+                        icon: Icons.chat_bubble_outline_rounded,
+                        primary: false,
+                        height: 48,
+                        onTap: _writeBusy ? null : _write,
+                      ),
+                    ),
+                ]),
               ],
               if (_phone == null)
                 Padding(

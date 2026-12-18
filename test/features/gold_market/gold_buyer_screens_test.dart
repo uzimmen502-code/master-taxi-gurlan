@@ -656,7 +656,8 @@ void main() {
     tearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(SystemChannels.platform, null));
 
-    testWidgets('ниқоб → «Қўнғироқ» (revealContact) → рақам кўринади ва терилади; «Нусхалаш» қайта очмайди', (t) async {
+    // Эга 2026-12-18: «Рақамни нусхалаш» олиб ташланди — ўрнида ихчам қатор «Манзилни кўриш» + «Ёзиш».
+    testWidgets('ниқоб → «Қўнғироқ» (revealContact) → рақам кўринади ва терилади; нусхалаш тугмаси йўқ; қаторда харита + ёзиш', (t) async {
       final reveal = _Reveal(() async => const ContactRevealResult(phone: '998907654321', used: 1, limit: 50));
       final env = _Env(reveal: reveal);
       await _pump(t, GoldSellerScreen(item: env.item('abcdefgh1234'), deps: env.deps));
@@ -668,7 +669,14 @@ void main() {
       expect(find.byKey(const ValueKey('gold-seller-landmark')), findsOneWidget);
       expect(find.byKey(const ValueKey('gold-map')), findsOneWidget);
       expect(find.byKey(const ValueKey('gold-reveal-hint')), findsOneWidget);
+      expect(find.text('Рақам «Қўнғироқ қилиш» босилганда очилади'), findsOneWidget);
       expect(find.byKey(const ValueKey('gold-seller-note-full')), findsOneWidget);
+      expect(find.byKey(const ValueKey('gold-copy')), findsNothing);
+      // «Манзилни кўриш» ва «Ёзиш» — бир қаторда, бир хил баландликда.
+      final mapBox = t.getRect(find.byKey(const ValueKey('gold-map')));
+      final writeBox = t.getRect(find.byKey(const ValueKey('gold-write')));
+      expect(mapBox.top, writeBox.top);
+      expect(mapBox.right, lessThan(writeBox.left));
       _expectNoCart();
       await t.tap(find.byKey(const ValueKey('gold-call')));
       await t.pumpAndSettle();
@@ -676,11 +684,11 @@ void main() {
       expect(env.dialed, ['998907654321']);
       expect(t.widget<Text>(find.byKey(const ValueKey('gold-phone'))).data, '+998 90 765 43 21');
       expect(find.byKey(const ValueKey('gold-reveal-hint')), findsNothing);
-      await t.tap(find.byKey(const ValueKey('gold-copy')));
+      await t.tap(find.byKey(const ValueKey('gold-call')));
       await t.pumpAndSettle();
       expect(reveal.calls, 1, reason: 'очилган рақам қайта сўралмайди');
-      expect(clip.single.arguments, {'text': '+998907654321'});
-      expect(find.text('Рақам нусхаланди'), findsOneWidget);
+      expect(env.dialed, ['998907654321', '998907654321']);
+      expect(clip, isEmpty, reason: 'нусхалаш йўқ');
       await t.tap(find.byKey(const ValueKey('gold-write')));
       await t.pumpAndSettle();
       expect(env.chats, ['abcdefgh1234']);
@@ -695,7 +703,10 @@ void main() {
       final env = _Env(reveal: reveal);
       await _pump(t, GoldSellerScreen(item: env.item('e2'), deps: env.deps));
       expect(find.byKey(const ValueKey('gold-map')), findsNothing, reason: 'мўлжал йўқ — «Манзилни кўриш» йўқ');
-      await t.tap(find.byKey(const ValueKey('gold-copy')));
+      // Қаторда фақат «Ёзиш» қолади — тўлиқ эн (қўнғироқ тугмаси билан бир хил).
+      expect(t.getRect(find.byKey(const ValueKey('gold-write'))).width,
+          t.getRect(find.byKey(const ValueKey('gold-call'))).width);
+      await t.tap(find.byKey(const ValueKey('gold-call')));
       await t.pumpAndSettle();
       expect(find.text('Бугунги чеклов тугади (50 та рақам). Эртага қайта уриниб кўринг.'), findsOneWidget);
       expect(t.widget<Text>(find.byKey(const ValueKey('gold-phone'))).data, kGoldMaskedPhone);

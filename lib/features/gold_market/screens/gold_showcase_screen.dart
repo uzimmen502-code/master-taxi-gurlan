@@ -385,6 +385,7 @@ class _CategorySectionState extends State<_CategorySection> {
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
       child: SizedBox(
         height: height,
+        width: double.infinity,
         child: GoldFrame(
           radius: 18,
           child: Material(

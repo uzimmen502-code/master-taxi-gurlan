@@ -460,10 +460,14 @@ class GoldCompareScreen extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(item.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: GoldDark.ink, fontSize: 14.5, fontWeight: FontWeight.w700)),
+                // Икки карточка бир хил баландликда бўлсин — ном доим 2 қатор жой олади.
+                SizedBox(
+                  height: 38,
+                  child: Text(item.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: GoldDark.ink, fontSize: 14.5, fontWeight: FontWeight.w700, height: 1.25)),
+                ),
                 line(context.tr('gold_row_weight'), v.weight),
                 line(context.tr('gold_row_purity'), v.purity),
                 line(context.tr('gold_row_stone'), v.stone),
@@ -481,8 +485,9 @@ class GoldCompareScreen extends StatelessWidget {
                 GoldPillButton(
                   key: ValueKey('gold-choose-${item.id}'),
                   label: context.tr('gold_choose_this'),
-                  icon: Icons.check_circle_outline_rounded,
-                  height: 46,
+                  icon: null,
+                  height: 50,
+                  fontSize: 13,
                   onTap: () => openGoldSeller(context, item, deps: deps),
                 ),
               ],

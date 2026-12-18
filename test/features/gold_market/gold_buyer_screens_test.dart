@@ -16,6 +16,7 @@ import 'package:ava_gurlan/features/gold_market/screens/gold_market_entry_screen
 import 'package:ava_gurlan/features/gold_market/screens/gold_selected_screen.dart';
 import 'package:ava_gurlan/features/gold_market/screens/gold_seller_screen.dart';
 import 'package:ava_gurlan/features/gold_market/screens/gold_showcase_screen.dart';
+import 'package:ava_gurlan/features/gold_market/widgets/gold_widgets.dart' show goldSplitTwoLines;
 import 'package:ava_gurlan/features/markets/data/market_listings_source.dart';
 import 'package:ava_gurlan/features/markets/data/market_search.dart';
 import 'package:ava_gurlan/features/markets/domain/market_taxonomy.dart';
@@ -274,6 +275,14 @@ void main() {
         expect(rows.fold<int>(0, (a, b) => a + b), n, reason: 'n=$n');
         expect(rows.every((r) => r >= 2 && r <= 3) || n == 1, isTrue, reason: 'n=$n $rows');
       }
+    });
+
+    test('бўлим номи сўз бўйича 2 қаторга (сўз бўлинмайди)', () {
+      expect(goldSplitTwoLines('Сирғалар'), ['Сирғалар']);
+      expect(goldSplitTwoLines('Бўйин занжирлари'), ['Бўйин', 'занжирлари']);
+      expect(goldSplitTwoLines('Бошқа тилла буюмлар'), ['Бошқа тилла', 'буюмлар']);
+      expect(goldSplitTwoLines('  a   b  '), ['a', 'b']);
+      expect(goldSplitTwoLines(''), ['']);
     });
 
     test('солиштириш танлови: 2 тагача, учинчиси энг эскисини алмаштиради, қайта босилса бекор, такрор йўқ', () {

@@ -69,23 +69,25 @@ class GoldTopBar extends StatelessWidget implements PreferredSizeWidget {
                 margin: const EdgeInsets.symmetric(horizontal: 10),
                 color: GoldDark.muted.withValues(alpha: 0.6),
               ),
+              // Узун сарлавҳа/нон ушоғи қирқилмайди — жойга сиғгунча кичраяди (тасдиқланган расмдаги каби тўлиқ).
               Expanded(
-                child: crumb == null
-                    ? Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: titleStyle)
-                    : Row(children: [
-                        Flexible(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: titleStyle)),
-                        const Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 3),
-                          child: Icon(Icons.chevron_right_rounded, size: 18, color: GoldDark.muted),
-                        ),
-                        Flexible(
-                          child: Text(crumb!,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: crumb == null
+                      ? Text(title, maxLines: 1, style: titleStyle)
+                      : Row(mainAxisSize: MainAxisSize.min, children: [
+                          Text(title, maxLines: 1, style: titleStyle),
+                          const Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 2),
+                            child: Icon(Icons.chevron_right_rounded, size: 18, color: GoldDark.muted),
+                          ),
+                          Text(crumb!,
                               key: const ValueKey('gold-crumb'),
                               maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
                               style: titleStyle.copyWith(color: GoldDark.gold)),
-                        ),
-                      ]),
+                        ]),
+                ),
               ),
               if (onSearch != null)
                 IconButton(
@@ -307,10 +309,14 @@ class GoldPillButton extends StatelessWidget {
     required this.onTap,
     this.primary = true,
     this.height = 52,
+    this.fontSize = 14,
   });
 
   final String label;
-  final IconData icon;
+
+  /// `null` — белгисиз (тор карточкада матн учун жой).
+  final IconData? icon;
+  final double fontSize;
   final VoidCallback? onTap;
   final bool primary;
   final double height;
@@ -337,15 +343,17 @@ class GoldPillButton extends StatelessWidget {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(icon, color: fg, size: 22),
-                  const SizedBox(width: 8),
+                  if (icon != null) ...[
+                    Icon(icon, color: fg, size: 22),
+                    const SizedBox(width: 8),
+                  ],
                   Flexible(
                     child: Text(
                       label,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.center,
-                      style: TextStyle(color: fg, fontWeight: FontWeight.w800, fontSize: 14, height: 1.15),
+                      style: TextStyle(color: fg, fontWeight: FontWeight.w800, fontSize: fontSize, height: 1.15),
                     ),
                   ),
                 ],
@@ -417,6 +425,48 @@ class _GoldHeartState extends State<GoldHeart> {
       },
     );
   }
+}
+
+/// Тор жойдаги ном (1-экран бўлим карточкаси, тасдиқланган расмдаги каби «Бўйин / занжирлари»): сўз ўртасидан
+/// бўлинмайди — ном энг кўпи 2 қаторга сўз бўйича тенг бўлинади ([goldSplitTwoLines]) ва блок жойга сиғгунча
+/// бир хил кичраяди (чизилган шрифт бўйича — веб шрифт алмашса ҳам тўғри).
+class GoldFitWordsText extends StatelessWidget {
+  const GoldFitWordsText(this.text, {super.key, required this.style});
+
+  final String text;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    final lines = goldSplitTwoLines(text);
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerLeft,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [for (final l in lines) Text(l, maxLines: 1, softWrap: false, style: style)],
+      ),
+    );
+  }
+}
+
+/// Номни сўзлар бўйича энг кўпи 2 қаторга бўлади (узунроқ қатор энг қисқа бўладиган жойдан). Бир сўз — 1 қатор.
+List<String> goldSplitTwoLines(String text) {
+  final words = text.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+  if (words.length <= 1) return [text.trim()];
+  var best = 1;
+  var bestLen = 1 << 30;
+  for (var i = 1; i < words.length; i++) {
+    final a = words.sublist(0, i).join(' ').length;
+    final b = words.sublist(i).join(' ').length;
+    final m = a > b ? a : b;
+    if (m < bestLen) {
+      bestLen = m;
+      best = i;
+    }
+  }
+  return [words.sublist(0, best).join(' '), words.sublist(best).join(' ')];
 }
 
 /// Кичик изоҳ қатори (сотувчи киритган маълумот, ҳолат).

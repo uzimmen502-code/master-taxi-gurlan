@@ -146,26 +146,24 @@ class _GoldMarketEntryScreenState extends State<GoldMarketEntryScreen> {
             child: Row(
               children: [
                 Padding(
-                  padding: const EdgeInsets.all(6),
+                  padding: const EdgeInsets.all(5),
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(11),
                     child: SizedBox.square(
-                      dimension: 72,
+                      dimension: 60,
                       child: GoldNetImage(url: goldCategoryImage(id, taxonomy: _taxonomy), maxDecode: 240),
                     ),
                   ),
                 ),
-                const SizedBox(width: 4),
+                const SizedBox(width: 3),
                 Expanded(
-                  child: Text(
+                  child: GoldFitWordsText(
                     name,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(color: GoldDark.ink, fontSize: 15, fontWeight: FontWeight.w700, height: 1.15),
                   ),
                 ),
-                const Icon(Icons.chevron_right_rounded, color: GoldDark.gold, size: 24),
-                const SizedBox(width: 4),
+                const Icon(Icons.chevron_right_rounded, color: GoldDark.gold, size: 20),
+                const SizedBox(width: 2),
               ],
             ),
           ),

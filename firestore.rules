@@ -949,7 +949,8 @@ service cloud.firestore {
           // 'ton' — Деҳқон бозори (эга 2026-11-15).
           && d.get('priceUnit', '') in ['', 'from', 'hour', 'day', 'month', 'session', 'person', 'kg', 'ton', 'm2', 'piece', 'negotiable']
           // «Бозорлар» 1-босқич (2026-11-15): ихтиёрий бозор майдонлари; category фақат market билан.
-          && d.get('market', 'livestock') in ['livestock', 'auto', 'meat', 'farm', 'electronics', 'appliances']
+          // 'gold' — «Тилла бозори» (эга 2026-12-18); унинг қўшимча шакли — tvShopGold* (пастда).
+          && d.get('market', 'livestock') in ['livestock', 'auto', 'meat', 'farm', 'electronics', 'appliances', 'gold']
           && (!('category' in d) || ('market' in d && d.category is string && d.category.size() >= 1 && d.category.size() <= 40))
           && (!('attrs' in d) || (d.attrs is map && d.attrs.size() <= 20))
           && d.get('imported', false) is bool
@@ -1023,6 +1024,8 @@ service cloud.firestore {
           && d.get('clipIds', []) is list && d.get('clipIds', []).size() == 0
           && !('blockedByParent' in d)
           && tvShopItemShapeOk(d)
+          // «Тилла бозори»: фақат gold ҳужжати учун қўшимча шакл (бошқа бозорлар аввалгидек).
+          && (!tvShopIsGold(d) || tvShopGoldCreateOk(d))
           && tvShopBusinessLinkOk(d)
           && tvShopOwnerShopOpen();
     }
@@ -1036,9 +1039,107 @@ service cloud.firestore {
           && productPromoRequestChangeOk(d)
           // Ҳолат: ўзгармайди ёки 'deleted' (истаган ҳолатдан, жумладан pending/expired/rejected). 'active' — фақат админ/CF;
           // контент таҳрири ва янгилаш (expired → pending) — сервер (onShopItemModeration / renewMarketListing).
-          && (d.get('status', 'active') == resource.data.get('status', 'active')
-              || d.get('status', 'active') == 'deleted')
+          // «Тилла бозори» ҳужжати (олдин ёки кейин gold) — ўз қоидаси (tvShopGoldOwnerUpdateOk: sold/archived ҳам).
+          && ((tvShopIsGold(resource.data) || tvShopIsGold(d))
+              ? tvShopGoldOwnerUpdateOk(d)
+              : (d.get('status', 'active') == resource.data.get('status', 'active')
+                  || d.get('status', 'active') == 'deleted'))
           && tvShopItemShapeOk(d);
+    }
+
+    // ── «Тилла бозори» (эга 2026-12-18, D1–D16; майдонлар — .claude/agent_specs/gold_market_B.md «Field contract») ──
+    // Фақат `market == 'gold'` ҳужжатлари. Бу ерда — мижоз ёзувининг шакли ва ҳолат ўтишлари; тўлиқ текширув (кунлик
+    // чек, такрор, расм сони ≥ 1 ва ҳ.к.) — сервер (functions/market_moderation.js). `showPhone` ЙЎҚ (эга 2026-12-18:
+    // розилик танлови олиб ташланди — рақам бошқа эълонлар каби `revealContact` орқали) — номаълум калит каби рад.
+    // Тест: functions/test/tv_shop_items_gold_rules.test.js
+    function tvShopIsGold(d) {
+      return d.get('market', '') == 'gold';
+    }
+    // 10 бўлим (D1; ID'лар барқарор, номлар ва тартиб — таксономияда).
+    function tvShopGoldCategories() {
+      return ['earrings', 'rings', 'neck_chains', 'sets', 'bracelet_chains', 'bangles', 'wedding_rings', 'pendants',
+              'necklaces', 'other_gold'];
+    }
+    // Эга (мижоз) ёза оладиган калитлар. Бошқа ҳар қандай калит (бегона майдон, сервер майдонлари: модерация, қидирув,
+    // видео, promo белгиси ва ҳ.к. — улар Admin SDK билан ёзилади) — рад.
+    function tvShopGoldOwnerKeys() {
+      return ['ownerPhone', 'ownerUid', 'ownerName', 'sellerName', 'title', 'price', 'priceUnit', 'photoUrl', 'photoUrls',
+              'photoThumbs', 'photoZoom', 'kind', 'market', 'category', 'attrs', 'regionId', 'taxonomyVersion', 'districtId',
+              'districtLabel', 'landmark', 'description', 'clipIds', 'viewCount', 'socialConsent', 'status', 'createdAt',
+              'businessId', 'unitWeightG', 'promoRequest'];
+    }
+    // attrs (D2): ҳолати, проба, ранг, тош, ҳужжат, савдолашиш — рўйхатдан; вазн — миллиграмм, бутун, 1 мг .. 5 кг
+    // (МАЖБУРИЙ); узук ўлчами 15..23 (0,5 қадам) — фақат узук / никоҳ узуги; занжир узунлиги (см, бутун) — бўйин
+    // занжири 30..120, билак занжири 14..30; комплект таркиби — фақат комплект. Бошқа калит — рад.
+    function tvShopGoldAttrsOk(d) {
+      let a = d.attrs;
+      let cat = d.category;
+      return a is map
+          && a.keys().hasOnly(['condition', 'purity', 'gold_color', 'stone', 'weight_mg', 'ring_size', 'chain_len_cm',
+                               'set_kind', 'has_docs', 'bargain'])
+          && a.get('weight_mg', null) is int && a.weight_mg >= 1 && a.weight_mg <= 5000000
+          && a.get('condition', 'new') in ['new', 'used']
+          && a.get('purity', 'unknown') in ['375', '500', '583', '585', '750', '875', '916', '958', '999', 'unknown']
+          && a.get('gold_color', 'yellow') in ['yellow', 'white', 'rose', 'mixed']
+          && a.get('stone', 'none') in ['none', 'diamond', 'cubic_zirconia', 'ruby', 'sapphire', 'emerald', 'pearl',
+                                        'other', 'unknown']
+          && (!('ring_size' in a)
+              || (cat in ['rings', 'wedding_rings']
+                  && a.ring_size in ['15', '15.5', '16', '16.5', '17', '17.5', '18', '18.5', '19', '19.5', '20', '20.5',
+                                     '21', '21.5', '22', '22.5', '23']))
+          && (!('chain_len_cm' in a)
+              || (a.chain_len_cm is int
+                  && ((cat == 'neck_chains' && a.chain_len_cm >= 30 && a.chain_len_cm <= 120)
+                      || (cat == 'bracelet_chains' && a.chain_len_cm >= 14 && a.chain_len_cm <= 30))))
+          && (!('set_kind' in a)
+              || (cat == 'sets' && a.set_kind in ['ring_earrings', 'chain_pendant', 'ring_earrings_pendant', 'other']))
+          && a.get('has_docs', 'no') in ['yes', 'no']
+          && a.get('bargain', 'no') in ['yes', 'no'];
+    }
+    // Майдонлар шакли. `keys` — текшириладиган калитлар: яратишда ҳаммаси, таҳрирда фақат ўзгарганлари (тегилмаган
+    // майдон қайта текширилмайди). Бўлим ва attrs — МАЖБУРИЙ (ўчириб бўлмайди); расм рўйхатлари (320 px / 1600 px,
+    // photoUrls тартибида) ≤ 7; сотувчи исми (D7) 1..60; оммавий мўлжал (D6) 0..120 — иккаласи ихтиёрий.
+    function tvShopGoldFieldsOk(d, keys) {
+      return (!keys.hasAny(['category', 'attrs'])
+              || (d.get('category', '') in tvShopGoldCategories() && 'attrs' in d && tvShopGoldAttrsOk(d)))
+          && (!keys.hasAny(['photoThumbs']) || (d.get('photoThumbs', []) is list && d.get('photoThumbs', []).size() <= 7))
+          && (!keys.hasAny(['photoZoom']) || (d.get('photoZoom', []) is list && d.get('photoZoom', []).size() <= 7))
+          && (!keys.hasAny(['sellerName']) || !('sellerName' in d)
+              || (d.sellerName is string && d.sellerName.size() >= 1 && d.sellerName.size() <= 60))
+          && (!keys.hasAny(['landmark']) || !('landmark' in d)
+              || (d.landmark is string && d.landmark.size() <= 120));
+    }
+    // Яратиш: фақат рухсат этилган калитлар; бўлим ва attrs бор; ҳолат фақат `pending` (сервер тасдиқлайди — D8).
+    function tvShopGoldCreateOk(d) {
+      return d.keys().hasOnly(tvShopGoldOwnerKeys())
+          && d.keys().hasAll(['category', 'attrs', 'status'])
+          && d.status == 'pending'
+          && tvShopGoldFieldsOk(d, d.keys());
+    }
+    // Ҳолат (D8). Эга қила оладиган ўтишлар: → `sold` (active/pending/expired/archived дан); → `archived`
+    // (active/pending/expired/sold дан); `archived` → `pending` (архивдан қайтариш = қайта модерация); → `deleted`
+    // (истаган ҳолатдан, бошқа бозорлар каби). `active`, `rejected`, `blocked`, `expired` — фақат сервер/админ.
+    // Ҳолат ўзгарган ёзувда бошқа майдон ўзгармайди (сотилди/архив баҳонасида модерациясиз контент алмашмасин).
+    function tvShopGoldStatusOk(d) {
+      let oldSt = resource.data.get('status', '');
+      let newSt = d.get('status', '');
+      return newSt == oldSt
+          || (d.diff(resource.data).affectedKeys().hasOnly(['status'])
+              && (newSt == 'deleted'
+                  || (newSt == 'sold' && oldSt in ['active', 'pending', 'expired', 'archived'])
+                  || (newSt == 'archived' && oldSt in ['active', 'pending', 'expired', 'sold'])
+                  || (newSt == 'pending' && oldSt == 'archived')));
+    }
+    // Эга таҳрири: бозор gold'дан чиқмайди ва gold'га кирмайди (бошқа бозор эълонини модерациясиз gold қилиб
+    // бўлмайди); фақат рухсат этилган калитлар; ўзгарган майдонлар шакли; 320/1600 px расмлар фақат photoUrls билан
+    // БИРГА ўзгаради (сервер расм алмашишини photoUrls орқали қайта модерацияга туширади — CONTENT_FIELDS).
+    function tvShopGoldOwnerUpdateOk(d) {
+      let ch = d.diff(resource.data).affectedKeys();
+      return tvShopIsGold(resource.data) && tvShopIsGold(d)
+          && ch.hasOnly(tvShopGoldOwnerKeys())
+          && (!ch.hasAny(['photoThumbs', 'photoZoom']) || ch.hasAny(['photoUrls']))
+          && tvShopGoldFieldsOk(d, ch)
+          && tvShopGoldStatusOk(d);
     }
 
     function passengerDocIdMatches(userId, tripPhone) {
@@ -5453,9 +5554,12 @@ service cloud.firestore {
               && (phoneDocIdsMatch(userDocIdFromPhoneToken(), resource.data.ownerPhone) || privIsDocOwnerByUid())
               && tvShopOwnerFieldsLocked()
               && tvShopOwnerUpdateOk());
+      // «Тилла бозори» (эга 2026-12-18): gold эълонини эга бутунлай ўчирмайди — фақат `status: 'deleted'` (ҳолат тарихи
+      // ва сервер тозалаши — functions/shop_item_purge.js; илова ҳам доим шундай ўчиради). Бошқа бозорлар аввалгидек.
       allow delete: if isAdmin()
           || (isAuth()
-              && (phoneDocIdsMatch(userDocIdFromPhoneToken(), resource.data.ownerPhone) || privIsDocOwnerByUid()));
+              && (phoneDocIdsMatch(userDocIdFromPhoneToken(), resource.data.ownerPhone) || privIsDocOwnerByUid())
+              && !tvShopIsGold(resource.data));
     }
 
     // ══════════════════════════════════════
@@ -6025,6 +6129,16 @@ service cloud.firestore {
     // йўқ (LIST_ENTRY_FIELDS). Фақат тизимга кирганлар ўқийди; ёзиш фақат Admin SDK (CF).
     match /market_lists/{marketId} {
       allow read: if isAuth();
+      allow write: if false;
+    }
+
+    // «Тилла бозори» «…сўмдан» (D14, эга 2026-12-18): бўлимлар бўйича энг кам ФАОЛ нарх ва сон —
+    // `market_stats/{market}` {categories: {<id>: {minPrice, count}}, updatedAt}. Агрегат (телефон/исм йўқ); ёзиш — фақат
+    // сервер (Admin SDK). Ўқиш — ҳаммага ID бўйича (`get`, меҳмон ҳам; нархлар бозорда барибир очиқ); рўйхат — админ.
+    // Тест: functions/test/tv_shop_items_gold_rules.test.js
+    match /market_stats/{marketId} {
+      allow get: if true;
+      allow list: if isAdmin();
       allow write: if false;
     }
 

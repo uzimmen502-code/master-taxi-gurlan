@@ -137,6 +137,18 @@ async function main() {
     }))));
     await assertSucceeds(items().doc('m_ap').update({ attrs: { brand: 'Artel', box_w_cm: 60, box_l_cm: 60, box_h_cm: 180 } }));
   });
+  await check('M15 «Тилла бозори» (эга 2026-12-18): gold рўйхатда — ўз шакли билан ўтади; бошқа бозор шакли (active, бегона attrs) — рад; бошқа бозорни gold қилиш — рад', async () => {
+    const goldItem = (extra = {}) => item({
+      market: 'gold', category: 'rings', attrs: { weight_mg: 2500, purity: '585', ring_size: '17.5' }, regionId: 'xorazm',
+      taxonomyVersion: 7, status: 'pending', ...extra,
+    });
+    await assertSucceeds(items().doc('m_g').set(goldItem()));
+    await assertFails(items().doc('x_g1').set(goldItem({ status: 'active' })));
+    await assertFails(items().doc('x_g2').set(goldItem({ attrs: { breed: 'x' } })));
+    await assertFails(items().doc('x_g3').set(goldItem({ imported: false })));
+    await assertFails(items().doc('m_ap').update({ market: 'gold', category: 'rings', attrs: { weight_mg: 2500 } }));
+    await assertSucceeds(items().doc('m_ap').update({ market: 'electronics', category: 'tv' }));
+  });
   await check('T1 taxonomy: ҳамма ўқийди (меҳмон, user, admin)', async () => {
     await assertSucceeds(testEnv.unauthenticatedContext().firestore().collection('taxonomy').doc('markets').get());
     await assertSucceeds(as(USER).collection('taxonomy').doc('markets').get());

@@ -102,6 +102,7 @@
     "test:market-taxonomy": "node test/market_taxonomy_pure.test.js",
     "test:market-taxonomy-cf": "firebase emulators:exec --only firestore --project demo-market-taxonomy \"node test/market_taxonomy_cf.test.js\"",
     "test:market-rules": "firebase emulators:exec --only firestore --project demo-market-rules \"node test/tv_shop_items_market_rules.test.js\"",
+    "test:gold-rules": "firebase emulators:exec --only firestore --project demo-gold-rules \"node test/tv_shop_items_gold_rules.test.js\"",
     "test:market-moderation": "node test/market_moderation_pure.test.js",
     "test:market-moderation-cf": "firebase emulators:exec --only firestore --project demo-market-moderation \"node test/market_moderation_cf.test.js\"",
     "test:market-moderation-rules": "firebase emulators:exec --only firestore --project demo-market-moderation-rules \"node test/market_moderation_rules.test.js\"",

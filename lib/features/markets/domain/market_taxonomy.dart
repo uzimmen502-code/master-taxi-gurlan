@@ -155,7 +155,14 @@ class MarketOption {
 }
 
 class MarketCategory {
-  const MarketCategory({required this.id, required this.names, this.orderable = false, this.showInNearbyAds});
+  const MarketCategory({
+    required this.id,
+    required this.names,
+    this.orderable = false,
+    this.showInNearbyAds,
+    this.imageUrl = '',
+    this.subtitle = const {},
+  });
   final String id;
   final Map<String, String> names;
   final bool orderable;
@@ -164,7 +171,15 @@ class MarketCategory {
   /// (эски таксономия; чақирувчи `kNearbyAdsFallbackCategories` га тушади).
   final bool? showInNearbyAds;
 
+  /// Таксономия v7 (сервер валидатори `imageUrl`/`subtitle`, «Тилла бозори» 2026-12-18): бўлим расми (https; бўш —
+  /// иловадаги ассет) ва қисқа изоҳи (3 тил; бўш — APK калити). Эски таксономияда йўқ — бўш.
+  final String imageUrl;
+  final Map<String, String> subtitle;
+
   String label(String lang) => localizedName(names, lang, fallback: id);
+
+  /// Изоҳ ([lang]); йўқ — бўш.
+  String subtitleText(String lang) => subtitle.isEmpty ? '' : localizedName(subtitle, lang, fallback: '');
 }
 
 /// Майдон текширув хатоси (кодлар — lang калитларига `market_err_*` орқали боғланади).
@@ -390,11 +405,15 @@ class MarketDef {
         final cid = _str(c['id']);
         if (cid.isEmpty || cats.any((x) => x.id == cid)) continue;
         final nearby = c['showInNearbyAds'];
+        final image = _str(c['imageUrl']);
         cats.add(MarketCategory(
           id: cid,
           names: _names(c['names']),
           orderable: c['orderable'] == true,
           showInNearbyAds: nearby is bool ? nearby : null,
+          // Фақат https расм (бошқа сатр — ассет ишлатилади).
+          imageUrl: image.startsWith('https://') ? image : '',
+          subtitle: _names(c['subtitle']),
         ));
       }
     }

@@ -299,6 +299,49 @@ GoldFieldError? validateGoldPhotoCount(int n) {
   return null;
 }
 
+/// D16: эълон рақами — ҳужжат ID'сининг биринчи 8 белгиси, катта ҳарфда (қўшимча ёзувсиз).
+String goldListingNumber(String id) {
+  final s = id.trim();
+  return (s.length <= 8 ? s : s.substring(0, 8)).toUpperCase();
+}
+
+/// 5-экран: рақам очилгунча кўрсатиладиган ниқоб (ҳеч қандай рақам белгиси йўқ).
+const kGoldMaskedPhone = '+998 •• ••• •• ••';
+
+/// 4-экран «3+2» тўри: қаторлардаги карточкалар сони (3, 2, 3, 2, …); охирида битта ёлғиз карточка қолмайди
+/// (олдинги 3 → 2+2, олдинги 2 → 3). Масалан 4 → [2, 2], 5 → [3, 2], 6 → [3, 3].
+List<int> goldGridRows(int n) {
+  if (n <= 0) return const [];
+  final rows = <int>[];
+  var left = n;
+  var wide = true;
+  while (left > 0) {
+    final take = left < (wide ? 3 : 2) ? left : (wide ? 3 : 2);
+    rows.add(take);
+    left -= take;
+    wide = !wide;
+  }
+  if (rows.length >= 2 && rows.last == 1) {
+    final prev = rows[rows.length - 2];
+    rows.removeLast();
+    if (prev == 3) {
+      rows[rows.length - 1] = 2;
+      rows.add(2);
+    } else {
+      rows[rows.length - 1] = prev + 1;
+    }
+  }
+  return rows;
+}
+
+/// 4-экран «Дизайнни солиштириш»: кўпи билан 2 та танлов; учинчиси энг эскисининг ўрнини олади; қайта босилса —
+/// бекор. Такрор йўқ.
+List<String> goldTogglePick(List<String> picked, String id) {
+  if (picked.contains(id)) return [for (final p in picked) if (p != id) p];
+  final out = [...picked, id];
+  return out.length > 2 ? out.sublist(out.length - 2) : out;
+}
+
 /// Эълоннинг ўзи кўрсатадиган «3,24 г · 585 · Циркон» қатори учун қисмлар (D13; экранлар P3 — шу ердан).
 ({String? weight, String? purity, String? stone}) goldSummaryParts(Map<String, Object?> attrs) {
   final mg = attrs[GoldAttr.weightMg];

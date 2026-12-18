@@ -862,7 +862,10 @@ class _GoldListingFormScreenState extends State<GoldListingFormScreen> {
     final total = GoldFormStep.values.length;
     final menu = _ownerMenu();
     final last = _step == GoldFormStep.review;
-    final status = _old == null ? null : listingStatusView(_old!).labelKey;
+    final view = _old == null ? null : listingStatusView(_old!);
+    final status = view?.labelKey;
+    // Сервер рад этган (тилла текшируви, кунлик чек — `rejectReason`, сервер тилида) — мавжуд «сабаб» матни.
+    final reason = view?.reason ?? '';
     return Scaffold(
       appBar: AppBar(
         title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -882,7 +885,17 @@ class _GoldListingFormScreenState extends State<GoldListingFormScreen> {
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
             color: context.ava.brandSoft,
-            child: Text(context.tr(status), style: const TextStyle(fontWeight: FontWeight.w600)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(context.tr(status), style: const TextStyle(fontWeight: FontWeight.w600)),
+              if (reason.isNotEmpty)
+                Text(
+                  context.tr('listing_mod_reject_reason').replaceAll('{reason}', reason),
+                  key: const ValueKey('gold-reject-reason'),
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12, color: Colors.red.shade800),
+                ),
+            ]),
           ),
         LinearProgressIndicator(value: (_step.index + 1) / total, minHeight: 3),
         Expanded(

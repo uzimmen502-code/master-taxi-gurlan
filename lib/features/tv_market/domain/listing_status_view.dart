@@ -48,11 +48,12 @@ class ListingStatusView {
 /// Эга қўя оладиган ҳолатлар (тилла, D8; rules ҳам шуни рухсат беради — P1). `active`/`pending` — фақат сервер.
 const kOwnerSettableListingStatuses = {'sold', 'archived'};
 
-/// Эга шу эълонни «Сотилди» деб белгилай оладими: ўчирилмаган, блокланмаган, аллақачон сотилмаган/архивланмаган.
-bool canMarkSold(TvShopItem item) => const {'active', 'pending', 'rejected', 'expired'}.contains(item.status);
+/// Эга шу эълонни «Сотилди» деб белгилай оладими — rules `tvShopGoldStatusOk` (feat/gold-rules) билан АЙНАН бир хил:
+/// active / pending / expired / archived дан (рад этилган ва блокланган — йўқ).
+bool canMarkSold(TvShopItem item) => const {'active', 'pending', 'expired', 'archived'}.contains(item.status);
 
-/// Эга шу эълонни архивлай оладими (сотилгани ҳам архивланади).
-bool canArchive(TvShopItem item) => const {'active', 'pending', 'rejected', 'expired', 'sold'}.contains(item.status);
+/// Эга шу эълонни архивлай оладими — rules билан бир хил: active / pending / expired / sold дан.
+bool canArchive(TvShopItem item) => const {'active', 'pending', 'expired', 'sold'}.contains(item.status);
 
 const _dayMs = 24 * 60 * 60 * 1000;
 

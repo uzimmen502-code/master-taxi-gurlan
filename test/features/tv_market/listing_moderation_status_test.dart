@@ -99,15 +99,20 @@ void main() {
       expect(listingStatusView(archived, now: now).canRenew, isFalse);
       expect(sold.isActive || archived.isActive, isFalse);
       expect(sold.isSold && archived.isArchived, isTrue);
-      // Эга амаллари: сотилгани архивланади; сотилган/архивдаги қайта «сотилди» бўлмайди; ўчирилган/блок — йўқ.
-      expect(canMarkSold(_item(status: 'active')), isTrue);
-      expect(canMarkSold(_item(status: 'pending')), isTrue);
-      expect(canMarkSold(sold), isFalse);
-      expect(canMarkSold(archived), isFalse);
-      expect(canMarkSold(_item(status: 'blocked')), isFalse);
-      expect(canArchive(sold), isTrue);
-      expect(canArchive(archived), isFalse);
-      expect(canArchive(_item(status: 'deleted')), isFalse);
+      // Эга амаллари — rules `tvShopGoldStatusOk` (feat/gold-rules eefe6f97) билан айнан: sold ← active/pending/expired/
+      // archived; archived ← active/pending/expired/sold; рад этилган/блок/ўчирилган — йўқ.
+      for (final s in ['active', 'pending', 'expired', 'archived']) {
+        expect(canMarkSold(_item(status: s)), isTrue, reason: s);
+      }
+      for (final s in ['sold', 'rejected', 'blocked', 'deleted']) {
+        expect(canMarkSold(_item(status: s)), isFalse, reason: s);
+      }
+      for (final s in ['active', 'pending', 'expired', 'sold']) {
+        expect(canArchive(_item(status: s)), isTrue, reason: s);
+      }
+      for (final s in ['archived', 'rejected', 'blocked', 'deleted']) {
+        expect(canArchive(_item(status: s)), isFalse, reason: s);
+      }
       expect(kOwnerSettableListingStatuses, {'sold', 'archived'});
     });
   });
@@ -214,7 +219,9 @@ void main() {
     final langs = {for (final l in ['uz_Cyrl', 'uz_Latn', 'ru']) l: _lang(l)};
     Set<String> keys(Map<String, dynamic> m) => m.keys.where((k) => k.startsWith('listing_mod_')).toSet();
     final base = keys(langs['uz_Cyrl']!);
-    expect(base.length, 9);
+    // 9 + тилла (эга 2026-12-18): listing_mod_status_sold, listing_mod_status_archived.
+    expect(base.length, 11);
+    expect(base, containsAll(['listing_mod_status_sold', 'listing_mod_status_archived']));
     for (final e in langs.entries) {
       expect(keys(e.value), base, reason: e.key);
       for (final k in base) {

@@ -11,7 +11,8 @@ import '../domain/gold_market.dart';
 import '../gold_theme.dart';
 
 /// «Тилла бозори» экранларининг умумий тепа қатори (тасдиқланган расм): ← | AVA | сарлавҳа ёки «Тилла бозори ›
-/// Сирғалар» | 🔍 | ❤ N (фақат тилла ❤, D10). САВАТ белгиси ЙЎҚ (§18). [trailing] — қизил «+» (1-экран).
+/// Сирғалар» | 🔍 | ❤ N (фақат тилла ❤, D10). САВАТ белгиси ЙЎҚ (§18). [trailing] — қизил «+» ([GoldAddButton],
+/// 1- ва 2-экран; 3–5-экранлар, солиштириш ва қидирувда йўқ).
 class GoldTopBar extends StatelessWidget implements PreferredSizeWidget {
   const GoldTopBar({
     super.key,
@@ -100,6 +101,42 @@ class GoldTopBar extends StatelessWidget implements PreferredSizeWidget {
               if (trailing != null) trailing!,
               const SizedBox(width: 4),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Тепа қатордаги қизил «+» (сотувчи — тилла эълони формаси). 1-экран ва 2-экран (витрина, эга 2026-12-18 2-тур)
+/// БИР ХИЛ кўринишда — шу виджет. Ранги бозорлардаги қизил «+» билан бир хил (`market_screen.dart`).
+class GoldAddButton extends StatelessWidget {
+  const GoldAddButton({super.key = const ValueKey('gold-add'), required this.onTap});
+
+  static const red = Color(0xFFF44336);
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 2),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onTap,
+        child: SizedBox(
+          width: 44,
+          height: 48,
+          child: Center(
+            child: Container(
+              width: 32,
+              height: 32,
+              decoration: BoxDecoration(color: red, borderRadius: BorderRadius.circular(9)),
+              child: Tooltip(
+                message: context.tr('gold_add'),
+                child: const Icon(Icons.add, color: Colors.white, size: 20),
+              ),
+            ),
           ),
         ),
       ),

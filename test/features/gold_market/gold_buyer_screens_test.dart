@@ -172,7 +172,10 @@ class _Env {
         chats.add(item.id);
         return true;
       },
-      openAdd: (_) async => adds++,
+      openAdd: (_, category) async {
+        adds++;
+        addCategories.add(category);
+      },
       myPhone: () async => _me,
     );
   }
@@ -187,6 +190,9 @@ class _Env {
   final urls = <String>[];
   final chats = <String>[];
   var adds = 0;
+
+  /// Қизил «+» қайси бўлим билан босилди (1-экран — `null`, витрина — кўринаётган бўлим).
+  final addCategories = <String?>[];
 
   TvShopItem item(String id) => TvShopItem.fromMap(id, docs[id]!);
 

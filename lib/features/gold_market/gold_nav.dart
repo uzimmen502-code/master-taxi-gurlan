@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../tv_market/models/tv_shop.dart';
 import 'data/gold_deps.dart';
+import 'open_gold_market.dart' show openGoldListingForm;
 import 'screens/gold_item_screen.dart';
 import 'screens/gold_search_screen.dart';
 import 'screens/gold_selected_screen.dart';
@@ -45,6 +46,15 @@ Future<void> openGoldSeller(BuildContext context, TvShopItem item, {GoldDeps dep
 /// Тилла бозори ичида қидирув (мавжуд бозор қидируви, `market == gold`).
 Future<void> openGoldSearch(BuildContext context, {GoldDeps deps = GoldDeps.live}) =>
     _push<void>(context, GoldRoutes.search, GoldSearchScreen(deps: deps));
+
+/// Қизил «+» (1-экран ва 2-экран витрина — эга 2026-12-18 2-тур): тилла эълони формаси. [category] — витринада шу
+/// пайт кўринган бўлим: форма шу бўлим танланган ҳолда ТАФСИЛОТЛАР қадамидан бошланади; `null` (1-экран) — бўлим
+/// қадамидан. [GoldDeps.openAdd] — тест/кўрик учун.
+Future<void> openGoldAdd(BuildContext context, {String? category, GoldDeps deps = GoldDeps.live}) async {
+  final custom = deps.openAdd;
+  if (custom != null) return custom(context, category);
+  await openGoldListingForm(context, category: category, startAtDetails: category != null);
+}
 
 /// «Яна дизайнлар» (4-экран): витрина стекда бўлса — унга қайтилади (танловлар ❤ да сақланган, витрина ҳолати
 /// ўзгармайди); бўлмаса — 4-экран ўрнида витрина очилади ([category] бўлимидан).

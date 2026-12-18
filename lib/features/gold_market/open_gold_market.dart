@@ -33,10 +33,12 @@ Future<String> _ownPhone() async {
 /// Тилла эълони формаси — янги ([existing] `null`, [category] олдиндан танланиши мумкин) ёки таҳрир. Кириш нуқталари:
 /// тилла бозоридаги қизил «+», бош экран «＋» → дўкон → «Қаерда сотасиз?» → «Тилла» чипи, эга рўйхатидаги тилла эълони.
 /// Телефонсиз — мавжуд «профилда рақам керак» хабари. Натижа: `true` — сақланди.
+/// [startAtDetails] — [category] танланган ҳолда тафсилотлар қадамидан (витрина «+», эга 2026-12-18 2-тур).
 Future<bool> openGoldListingForm(
   BuildContext context, {
   TvShopItem? existing,
   String? category,
+  bool startAtDetails = false,
   Future<String> Function()? ownPhone,
   Future<bool?> Function(Widget screen)? push,
 }) async {
@@ -46,7 +48,12 @@ Future<bool> openGoldListingForm(
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.tr('need_phone_profile'))));
     return false;
   }
-  final screen = GoldListingFormScreen(ownerPhone: phone, existing: existing, initialCategory: category);
+  final screen = GoldListingFormScreen(
+    ownerPhone: phone,
+    existing: existing,
+    initialCategory: category,
+    startAtDetails: startAtDetails,
+  );
   final saved = await (push ?? (s) => Navigator.of(context).push<bool>(MaterialPageRoute<bool>(builder: (_) => s)))(screen);
   return saved == true;
 }

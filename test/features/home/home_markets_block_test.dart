@@ -31,8 +31,9 @@ final _taxonomy = MarketTaxonomy.fromMap({
 });
 
 // Эга тартиби (2026-11-28): Супермаркет, [саватча], Электроника, Маиший техника, Деҳқон, Гўшт, Мол, Хизматлар,
-// Мошина, Уй-жой, Улгуржи, Заводлар, Хитой товарлари, Тилла бозори (эга 2026-12-18, охирида). «Аралаш бозор» карточкаси йўқ.
-const _order = ['supermarket', 'electronics', 'appliances', 'farm', 'meat', 'livestock', 'services', 'auto', 'realty', 'wholesale', 'factories', 'china', 'gold'];
+// Мошина, Уй-жой, Тилла бозори (эга 2026-12-18, 2-тур: Уй-жойдан кейин), Улгуржи, Заводлар, Хитой товарлари.
+// «Аралаш бозор» карточкаси йўқ.
+const _order = ['supermarket', 'electronics', 'appliances', 'farm', 'meat', 'livestock', 'services', 'auto', 'realty', 'gold', 'wholesale', 'factories', 'china'];
 const _allIds = [
   'supermarket',
   'electronics_market',
@@ -43,10 +44,10 @@ const _allIds = [
   'jobs',
   'auto_market',
   'realty',
+  'gold_market',
   'wholesale_market',
   'business_map',
   'china_market',
-  'gold_market',
 ];
 
 Finder _card(String id) => find.byKey(ValueKey('home_lite_card_market_$id'));

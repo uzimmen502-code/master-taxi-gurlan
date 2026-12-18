@@ -6,7 +6,6 @@ import '../data/gold_deps.dart';
 import '../gold_labels.dart';
 import '../gold_nav.dart';
 import '../gold_theme.dart';
-import '../open_gold_market.dart' show openGoldListingForm;
 import '../widgets/gold_widgets.dart';
 
 /// «Тилла бозори» 1-экран — бўлимлар (эга 2026-12-18, тасдиқланган расм; P2 вақтинча экранининг ўрнида).
@@ -24,8 +23,6 @@ class GoldMarketEntryScreen extends StatefulWidget {
 }
 
 class _GoldMarketEntryScreenState extends State<GoldMarketEntryScreen> {
-  static const _addRed = Color(0xFFF44336); // бозорлардаги қизил «+» билан бир хил (market_screen.dart)
-
   late MarketTaxonomy? _taxonomy = widget.deps.cachedTaxonomy;
 
   @override
@@ -44,35 +41,8 @@ class _GoldMarketEntryScreenState extends State<GoldMarketEntryScreen> {
     }
   }
 
-  Future<void> _openAdd() async {
-    final custom = widget.deps.openAdd;
-    if (custom != null) return custom(context);
-    await openGoldListingForm(context);
-  }
-
-  Widget _addButton() => Padding(
-        padding: const EdgeInsets.only(left: 2),
-        child: InkWell(
-          key: const ValueKey('gold-add'),
-          customBorder: const CircleBorder(),
-          onTap: _openAdd,
-          child: SizedBox(
-            width: 44,
-            height: 48,
-            child: Center(
-              child: Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(color: _addRed, borderRadius: BorderRadius.circular(9)),
-                child: Tooltip(
-                  message: context.tr('gold_add'),
-                  child: const Icon(Icons.add, color: Colors.white, size: 20),
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
+  /// 1-экранда бўлим танланмаган — форма бўлим қадамидан бошланади.
+  Future<void> _openAdd() => openGoldAdd(context, deps: widget.deps);
 
   Widget _banner() {
     return GoldFrame(
@@ -191,7 +161,7 @@ class _GoldMarketEntryScreenState extends State<GoldMarketEntryScreen> {
           onSearch: () => openGoldSearch(context, deps: deps),
           onFavorites: () => openGoldSelected(context, deps: deps),
           favorites: deps.favorites,
-          trailing: _addButton(),
+          trailing: GoldAddButton(onTap: _openAdd),
         ),
         body: ListView(
           key: const ValueKey('gold-categories'),

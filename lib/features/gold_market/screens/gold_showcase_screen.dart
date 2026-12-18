@@ -23,6 +23,7 @@ import '../widgets/gold_widgets.dart';
 /// Чип «Сирғалар 1/10» = бўлим тартиби / бўлимлар сони (INFERRED, аудит §4-9). Кейинги бўлим карточкасидаги
 /// «… сўмдан» — сервер статистикаси `market_stats/gold` (D14); йўқ бўлса — қатор кўрсатилмайди.
 /// Маълумот: [GoldCategoryFeed] (мавжуд ҳалқа пейжери), ялқов ва саҳифалаб; real-time тингловчи йўқ.
+/// Тепада қизил «+» ([GoldAddButton], эга 2026-12-18 2-тур) — форма кўринаётган бўлим билан, тафсилотлар қадамидан.
 class GoldShowcaseScreen extends StatefulWidget {
   const GoldShowcaseScreen({super.key, required this.initialCategory, this.deps = GoldDeps.live});
 
@@ -110,6 +111,8 @@ class _GoldShowcaseScreenState extends State<GoldShowcaseScreen> {
           onSearch: () => openGoldSearch(context, deps: deps),
           onFavorites: () => openGoldSelected(context, deps: deps),
           favorites: deps.favorites,
+          // Эга 2026-12-18 (2-тур): 1-экрандаги қизил «+» витринада ҳам — шу пайт КЎРИНАЁТГАН бўлим танланган ҳолда.
+          trailing: GoldAddButton(onTap: () => openGoldAdd(context, category: _ids[_index], deps: deps)),
         ),
         body: PageView.builder(
           key: const ValueKey('gold-showcase-categories'),

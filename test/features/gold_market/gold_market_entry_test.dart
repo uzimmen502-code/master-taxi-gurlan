@@ -115,7 +115,7 @@ void main() {
       var adds = 0;
       await t.pumpWidget(MaterialApp(
         home: GoldMarketEntryScreen(
-          deps: GoldDeps(loadTaxonomy: () async => MarketTaxonomy.empty, openAdd: (_) async => adds++),
+          deps: GoldDeps(loadTaxonomy: () async => MarketTaxonomy.empty, openAdd: (_, __) async => adds++),
         ),
       ));
       await t.pumpAndSettle();

@@ -59,8 +59,8 @@ class GoldDeps {
   /// Ташқи ҳавола (харита қидируви; бўлмаса `launchExternalUrl`).
   final Future<bool> Function(String url)? openUrl;
 
-  /// Қизил «+» (бўлмаса `openGoldListingForm`).
-  final Future<void> Function(BuildContext context)? openAdd;
+  /// Қизил «+» (бўлмаса `openGoldListingForm`). `category` — витринада кўринган бўлим (1-экранда `null`).
+  final Future<void> Function(BuildContext context, String? category)? openAdd;
 
   /// Ўз рақами (чат учун; бўлмаса `SharedPreferences` `user_phone`).
   final Future<String> Function()? myPhone;

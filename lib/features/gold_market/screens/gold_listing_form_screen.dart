@@ -44,6 +44,7 @@ class GoldListingFormScreen extends StatefulWidget {
     required this.ownerPhone,
     this.existing,
     this.initialCategory,
+    this.startAtDetails = false,
     TvShopRepository? repository,
     this.loadTaxonomy,
     this.loadSellerName,
@@ -63,6 +64,10 @@ class GoldListingFormScreen extends StatefulWidget {
   final String ownerPhone;
   final TvShopItem? existing;
   final String? initialCategory;
+
+  /// [initialCategory] тўғри бўлса — бўлим қадами ўтказиб юборилади, форма ТАФСИЛОТЛАРдан бошланади (витрина «+»,
+  /// «Яна қўшиш» — эга 2026-12-18 2-тур). «Орқага» — бўлим қадамига (бўлимни алмаштириш мумкин).
+  final bool startAtDetails;
   final TvShopRepository? _repo;
 
   /// Тест учун алмаштириладиган қисмлар (сукут — мавжуд сервислар).
@@ -94,9 +99,11 @@ class _GoldListingFormScreenState extends State<GoldListingFormScreen> {
   TvShopItem? get _old => widget.existing;
   bool get _isEdit => _old != null;
 
-  late GoldFormStep _step = _isEdit ? GoldFormStep.details : GoldFormStep.category;
-
   late String _category = _old?.category ?? (kGoldCategoryIds.contains(widget.initialCategory) ? widget.initialCategory! : '');
+
+  late GoldFormStep _step = _isEdit || (widget.startAtDetails && _category.isNotEmpty)
+      ? GoldFormStep.details
+      : GoldFormStep.category;
 
   String _attr(String k) {
     final v = _old?.attrs[k];

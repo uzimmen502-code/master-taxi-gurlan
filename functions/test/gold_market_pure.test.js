@@ -256,5 +256,66 @@ check('M3 validateListingEdits: админ расмни олиб ташласа 
   assert.deepStrictEqual(same.patch, {}, 'ўзгармаган — ёзилмайди');
 });
 
+// ── Админ: фаол тилла эълонини бозордан олиш / блоклаш (эга 2026-12-18, round 2) ──
+const NOT_PENDING = { error: { status: 'failed-precondition', code: 'LISTING_NOT_PENDING' } };
+const gdoc = (status) => ({ market: 'gold', status });
+check('A1 planAdminModeration тилла reject: pending → rejected (listing_rejected), active → rejected (listing_removed); rejected — noop', () => {
+  assert.deepStrictEqual(m.planAdminModeration('tv_shop_items', 'reject', gdoc('pending')),
+    { noop: false, nextStatus: 'rejected', notifyKey: 'listing_rejected', dataType: 'listing_rejected' });
+  assert.deepStrictEqual(m.planAdminModeration('tv_shop_items', 'reject', gdoc('active')),
+    { noop: false, nextStatus: 'rejected', notifyKey: 'listing_removed', dataType: 'listing_rejected' });
+  assert.deepStrictEqual(m.planAdminModeration('tv_shop_items', 'reject', gdoc('rejected')), { noop: true, nextStatus: 'rejected' });
+  for (const s of ['blocked', 'expired', 'archived', 'sold', 'deleted', '', undefined]) {
+    assert.deepStrictEqual(m.planAdminModeration('tv_shop_items', 'reject', gdoc(s)), NOT_PENDING, String(s));
+  }
+});
+check('A2 planAdminModeration тилла block: 6 ҳолатдан → blocked (listing_blocked); blocked — noop; deleted/номаълум — рад', () => {
+  for (const s of ['pending', 'active', 'rejected', 'expired', 'archived', 'sold']) {
+    assert.deepStrictEqual(m.planAdminModeration('tv_shop_items', 'block', gdoc(s)),
+      { noop: false, nextStatus: 'blocked', notifyKey: 'listing_blocked', dataType: 'listing_blocked' }, s);
+  }
+  assert.deepStrictEqual(m.planAdminModeration('tv_shop_items', 'block', gdoc('blocked')), { noop: true, nextStatus: 'blocked' });
+  for (const s of ['deleted', 'draft', '']) assert.deepStrictEqual(m.planAdminModeration('tv_shop_items', 'block', gdoc(s)), NOT_PENDING, s);
+  assert.deepStrictEqual([...m.GOLD_BLOCK_FROM], ['pending', 'active', 'rejected', 'expired', 'archived', 'sold']);
+  assert.deepStrictEqual([...m.ADMIN_DECISIONS], ['approve', 'reject', 'block']);
+});
+check('A3 бошқа бозор / коллекция — аввалгидек: reject фақат pending; block йўқ; approve APPROVE_FROM; номаълум қарор', () => {
+  const ns = { error: { status: 'failed-precondition', code: 'DECISION_NOT_SUPPORTED' } };
+  const app = (status) => ({ market: 'appliances', status });
+  assert.deepStrictEqual(m.planAdminModeration('tv_shop_items', 'reject', app('active')), NOT_PENDING, 'бошқа бозор active');
+  assert.deepStrictEqual(m.planAdminModeration('tv_shop_items', 'reject', app('rejected')), NOT_PENDING, 'noop фақат тиллада');
+  assert.strictEqual(m.planAdminModeration('tv_shop_items', 'reject', app('pending')).nextStatus, 'rejected');
+  assert.deepStrictEqual(m.planAdminModeration('tv_shop_items', 'block', app('active')), ns);
+  assert.deepStrictEqual(m.planAdminModeration('tv_shop_items', 'block', { status: 'active' }), ns, 'бозорсиз');
+  assert.deepStrictEqual(m.planAdminModeration('realty_listings', 'block', gdoc('active')), ns, 'бошқа коллекция (market gold бўлса ҳам)');
+  assert.strictEqual(m.planAdminModeration('realty_listings', 'reject', { status: 'pending' }).nextStatus, 'blocked');
+  assert.deepStrictEqual(m.planAdminModeration('realty_listings', 'reject', { status: 'active' }), NOT_PENDING);
+  assert.strictEqual(m.planAdminModeration('tv_shop_items', 'approve', gdoc('rejected')).nextStatus, 'active');
+  assert.deepStrictEqual(m.planAdminModeration('tv_shop_items', 'approve', gdoc('blocked')), NOT_PENDING, 'блокдан тасдиқ йўқ');
+  assert.deepStrictEqual(m.planAdminModeration('wholesale_products', 'approve', { status: 'rejected' }), NOT_PENDING);
+  assert.strictEqual(m.planAdminModeration('tv_shop_items', 'delete', gdoc('active')).error.code, 'DECISION_INVALID');
+});
+check('A4 buildModerationPatch block → blocked + rejectReason/rejectedAt; tv_shop_items reject/block rejectCode олади; бошқаларда йўқ', () => {
+  const args = { cur: {}, actor: 'A', reason: 'Сабаб', nowMs: NOW, fv };
+  assert.deepStrictEqual(m.buildModerationPatch('tv_shop_items', 'block', args), {
+    moderatedAt: 'TS', moderatedBy: 'A', status: 'blocked', rejectReason: 'Сабаб', rejectedAt: 'TS', rejectCode: 'DEL',
+  });
+  const rj = m.buildModerationPatch('tv_shop_items', 'reject', args);
+  assert.strictEqual(rj.status, 'rejected'); assert.strictEqual(rj.rejectCode, 'DEL'); assert.strictEqual(rj.expiresAt, undefined);
+  assert.strictEqual(m.buildModerationPatch('wholesale_products', 'reject', args).rejectCode, undefined);
+});
+check('A5 хабарлар listing_removed / listing_blocked: 3 тил, сабаб ва ном ўрнида; янги лотин', () => {
+  for (const key of ['listing_removed', 'listing_blocked']) {
+    for (const lang of ['uz_Cyrl', 'uz_Latn', 'ru']) {
+      const r = m.renderMessage(key, lang, { title: 'Узук', reason: 'Сохта сурат' });
+      assert.strictEqual(r.body, '«Узук»: Сохта сурат', `${key} ${lang}`);
+      assert.ok(r.title.length > 5, `${key} ${lang}`);
+    }
+    assert.ok(!/[oOgG]['‘’ʻ`]|[sScC]h/.test(m.MESSAGES[key].uz_Latn.title.replace("E'lon", '')), `${key} янги лотин`);
+  }
+  assert.ok(m.renderMessage('listing_blocked', 'ru', {}).title.includes('заблокировано'));
+  assert.ok(m.renderMessage('listing_removed', 'uz_Cyrl', {}).title.includes('бозордан олинди'));
+});
+
 console.log(`\n${pass} passed, ${failCount} failed`);
 process.exit(failCount ? 1 : 0);

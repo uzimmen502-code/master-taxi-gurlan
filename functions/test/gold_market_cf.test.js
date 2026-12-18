@@ -6,7 +6,8 @@
  *
  * onShopItemModeration (тилла шакли, кунлик чек ЙЎҚ — 11-чи ва 25-чи эълон ўтади (эга 2026-12-18), такрор белгиси,
  * авто режим, архивдан қайтариш),
- * renewMarketListing (archived), adminModerateListing (нотўғри тилла тасдиқланмайди; тасдиқ rejectCode'ни олади),
+ * renewMarketListing (archived), adminModerateListing (нотўғри тилла тасдиқланмайди; тасдиқ rejectCode'ни олади;
+ * round 2: фаол тиллани рад этиш / блоклаш — сабаб, аудит, хабар, такрор = changed:false, параллел — битта ёзув),
  * бошқа бозорлар — аввалгидек. showPhone ЙЎҚ (эга 2026-12-18).
  */
 'use strict';
@@ -19,8 +20,10 @@ if (!/^demo-/.test(process.env.GCLOUD_PROJECT)) throw new Error('demo-* loyiha k
 
 const fns = require('../index');
 const admin = require('firebase-admin');
-const { resetAutoApproveCache, resetGoldCaches } = require('../market_moderation');
+const m = require('../market_moderation');
+const { resetAutoApproveCache, resetGoldCaches } = m;
 const gm = require('../gold_market');
+const ml = require('../market_lists');
 
 const db = admin.firestore();
 const TS = admin.firestore.Timestamp;
@@ -304,6 +307,103 @@ async function main() {
     assert.strictEqual(r.data.status, 'pending');
     assert.strictEqual(r.data.rejectCode, undefined);
     assert.strictEqual(await oldCapDocs(), 0);
+  });
+
+  // ── Админ: ФАОЛ тилла эълонини бозордан олиш (reject) / блоклаш (block) — эга 2026-12-18, round 2 ──
+  const audits = async (id) => (await db.collection('admin_audit').where('id', '==', id).get()).docs.map((d) => d.data());
+  const dirtySeq = async () => (((await db.doc(`${ml.META_COLLECTION}/${ml.DIRTY_DOC}`).get()).data() || {}).seq || {}).gold || 0;
+  const activeGold = (extra = {}) => goldItem({ status: 'active', expiresAt: TS.fromMillis(Date.now() + 20 * 86400000), ...extra });
+
+  await check('G15 админ фаол тиллани рад этади: rejected + сабаб + аудит + «бозордан олинди» хабари; бозор рўйхатидан чиқади; такрор — changed:false', async () => {
+    await items.doc('g15').set(activeGold({ title: 'Кулон 15', rejectCode: 'OLD' }));
+    const before = await items.doc('g15').get();
+    const n0 = (await news(OWNER)).length;
+    const seq0 = await dirtySeq();
+    const res = await moderate({ collection: 'tv_shop_items', id: 'g15', decision: 'reject', reason: '  Сурат бошқа сайтдан олинган  ' });
+    assert.deepStrictEqual(res, { ok: true, collection: 'tv_shop_items', id: 'g15', status: 'rejected', changed: true, expiresAt: null, editedFields: [] });
+    const after = await items.doc('g15').get();
+    const d = after.data();
+    assert.strictEqual(d.status, 'rejected');
+    assert.strictEqual(d.rejectReason, 'Сурат бошқа сайтдан олинган', 'trim');
+    assert.ok(d.rejectedAt && d.moderatedAt && d.moderatedBy);
+    assert.notStrictEqual(d.moderatedBy, ADMIN, 'эълонда телефон эмас (S2 тахаллус)');
+    assert.strictEqual(d.rejectCode, undefined, 'эски авто код олинди');
+    const a = await audits('g15');
+    assert.strictEqual(a.length, 1);
+    assert.deepStrictEqual([a[0].kind, a[0].decision, a[0].actor, a[0].previousStatus, a[0].nextStatus, a[0].reason],
+      ['listing_moderation', 'reject', ADMIN, 'active', 'rejected', 'Сурат бошқа сайтдан олинган']);
+    const n1 = await news(OWNER);
+    assert.strictEqual(n1.length, n0 + 1);
+    const msg = n1.find((x) => String(x.body || '').includes('Сурат бошқа сайтдан олинган'));
+    assert.ok(msg && msg.title === m.MESSAGES.listing_removed.uz_Latn.title, `хабар: ${JSON.stringify(n1.map((x) => x.title))}`);
+    // Триггерлар: модерация — ёзув йўқ (цикл йўқ); бозор рўйхати — белги (фаол → нофаол).
+    await fns.onShopItemModeration.run({ before, after }, { params: { itemId: 'g15' } });
+    assert.strictEqual((await items.doc('g15').get()).updateTime.toMillis(), after.updateTime.toMillis(), 'триггер ёзмайди');
+    await fns.onMarketListItemWrite.run({ before, after }, { params: { itemId: 'g15' } });
+    assert.ok(await dirtySeq() > seq0, 'market_lists gold белгиси');
+    // Такрор чақирув (retry / иккинчи босиш): ўзгаришсиз.
+    const again = await moderate({ collection: 'tv_shop_items', id: 'g15', decision: 'reject', reason: 'бошқа' });
+    assert.strictEqual(again.changed, false); assert.strictEqual(again.status, 'rejected');
+    assert.strictEqual((await items.doc('g15').get()).updateTime.toMillis(), after.updateTime.toMillis(), 'ёзув йўқ');
+    assert.strictEqual((await audits('g15')).length, 1, 'иккинчи аудит йўқ');
+    assert.strictEqual((await news(OWNER)).length, n0 + 1, 'иккинчи хабар йўқ');
+    // Админ кейин қайта тасдиқлаши мумкин (rejected → active, аввалгидек).
+    assert.strictEqual((await moderate({ collection: 'tv_shop_items', id: 'g15', decision: 'approve' })).status, 'active');
+  });
+
+  await check('G16 админ блоклайди: active → blocked + «блокланди» хабари (ru) + аудит; такрор — changed:false; блокдан тасдиқ/рад йўқ', async () => {
+    await items.doc('g16').set(activeGold({ ownerPhone: OWNER2, title: 'Узук 16' }));
+    const res = await moderate({ collection: 'tv_shop_items', id: 'g16', decision: 'block', reason: 'Сохта тилла' });
+    assert.strictEqual(res.status, 'blocked'); assert.strictEqual(res.changed, true);
+    const d = (await items.doc('g16').get()).data();
+    assert.deepStrictEqual([d.status, d.rejectReason], ['blocked', 'Сохта тилла']);
+    assert.ok(d.rejectedAt && d.moderatedAt);
+    const a = await audits('g16');
+    assert.deepStrictEqual([a.length, a[0].decision, a[0].previousStatus, a[0].nextStatus, a[0].reason], [1, 'block', 'active', 'blocked', 'Сохта тилла']);
+    const n = await news(OWNER2);
+    assert.ok(n.some((x) => x.title === m.MESSAGES.listing_blocked.ru.title && String(x.body).includes('Сохта тилла')), JSON.stringify(n.map((x) => x.title)));
+    const cnt = n.length;
+    assert.strictEqual((await moderate({ collection: 'tv_shop_items', id: 'g16', decision: 'block', reason: 'x' })).changed, false);
+    assert.strictEqual((await audits('g16')).length, 1);
+    assert.strictEqual((await news(OWNER2)).length, cnt);
+    await expectCode(moderate({ collection: 'tv_shop_items', id: 'g16', decision: 'reject', reason: 'x' }), 'LISTING_NOT_PENDING', 'failed-precondition');
+    await expectCode(moderate({ collection: 'tv_shop_items', id: 'g16', decision: 'approve' }), 'LISTING_NOT_PENDING', 'failed-precondition');
+    assert.strictEqual((await items.doc('g16').get()).data().status, 'blocked');
+    // Бошқа ҳолатлардан ҳам блокланади; deleted — йўқ; эга renewMarketListing билан блокдан чиқа олмайди.
+    for (const s of ['pending', 'rejected', 'expired', 'archived', 'sold']) {
+      await items.doc(`g16_${s}`).set(goldItem({ status: s }));
+      assert.strictEqual((await moderate({ collection: 'tv_shop_items', id: `g16_${s}`, decision: 'block', reason: 'r' })).status, 'blocked', s);
+    }
+    await items.doc('g16_del').set(goldItem({ status: 'deleted' }));
+    await expectCode(moderate({ collection: 'tv_shop_items', id: 'g16_del', decision: 'block', reason: 'r' }), 'LISTING_NOT_PENDING', 'failed-precondition');
+    await expectCode(renew({ collection: 'tv_shop_items', id: 'g16' }, OWNER2), 'LISTING_NOT_EXPIRED', 'failed-precondition');
+  });
+
+  await check('G17 текширувлар: сабабсиз; бошқа бозорни блоклаш; бошқа коллекция; edits; номаълум қарор; ҳужжат йўқ; админ эмас; бошқа бозор active рад — аввалгидек', async () => {
+    await items.doc('g17').set(activeGold());
+    await expectCode(moderate({ collection: 'tv_shop_items', id: 'g17', decision: 'reject' }), 'REASON_REQUIRED', 'invalid-argument');
+    await expectCode(moderate({ collection: 'tv_shop_items', id: 'g17', decision: 'block', reason: '   ' }), 'REASON_REQUIRED', 'invalid-argument');
+    await expectCode(moderate({ collection: 'tv_shop_items', id: 'g17', decision: 'block', reason: 'r', edits: { title: 'x' } }), 'EDITS_REQUIRE_APPROVE', 'invalid-argument');
+    await expectCode(moderate({ collection: 'tv_shop_items', id: 'g17', decision: 'remove', reason: 'r' }), 'DECISION_INVALID', 'invalid-argument');
+    await expectCode(moderate({ collection: 'realty_listings', id: 'g17', decision: 'block', reason: 'r' }), 'DECISION_NOT_SUPPORTED', 'invalid-argument');
+    await expectCode(moderate({ collection: 'tv_shop_items', id: 'nope17', decision: 'block', reason: 'r' }), 'LISTING_NOT_FOUND', 'not-found');
+    await assert.rejects(moderate({ collection: 'tv_shop_items', id: 'g17', decision: 'block', reason: 'r' }, OWNER), (e) => e.code === 'permission-denied');
+    assert.strictEqual((await items.doc('g17').get()).data().status, 'active', 'ҳеч бири ёзмади');
+    assert.strictEqual((await audits('g17')).length, 0);
+    await items.doc('g17o').set({ ownerPhone: OWNER, ownerUid: 'uidOwner1', title: 'Музлаткич', status: 'active', market: 'appliances', category: 'fridges' });
+    await expectCode(moderate({ collection: 'tv_shop_items', id: 'g17o', decision: 'block', reason: 'r' }), 'DECISION_NOT_SUPPORTED', 'failed-precondition');
+    await expectCode(moderate({ collection: 'tv_shop_items', id: 'g17o', decision: 'reject', reason: 'r' }), 'LISTING_NOT_PENDING', 'failed-precondition');
+    assert.strictEqual((await items.doc('g17o').get()).data().status, 'active');
+  });
+
+  await check('G18 икки админ бир вақтда (параллел reject × 3): битта ёзув, битта аудит, битта хабар', async () => {
+    await items.doc('g18').set(activeGold({ title: 'Билагузук 18' }));
+    const n0 = (await news(OWNER)).length;
+    const rs = await Promise.all([1, 2, 3].map((i) => moderate({ collection: 'tv_shop_items', id: 'g18', decision: 'reject', reason: `сабаб ${i}` })));
+    assert.strictEqual(rs.filter((r) => r.changed).length, 1, JSON.stringify(rs));
+    assert.ok(rs.every((r) => r.status === 'rejected'));
+    assert.strictEqual((await audits('g18')).length, 1);
+    assert.strictEqual((await news(OWNER)).length, n0 + 1);
   });
 
   const failed = results.filter((x) => !x).length;

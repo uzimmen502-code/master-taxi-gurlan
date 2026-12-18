@@ -63,7 +63,11 @@ class ListingModItem {
     this.photoUrls = const [],
     this.rejectReason = '',
     this.categoryValue = '',
+    this.attrs = const {},
   });
+
+  /// Бозор майдонлари (`tv_shop_items.attrs`; тиллада вазн/проба/тош — карточкадаги «3,24 г · 585 · Циркон» қатори).
+  final Map<String, Object?> attrs;
 
   /// Тузатиш диалоги учун хом қийматлар (фақат tv_shop_items тўлдирилади).
   final String description;
@@ -104,6 +108,9 @@ String _str(Object? v) => v is String ? v.trim() : '';
 
 int _int(Object? v) => v is num ? v.toInt() : 0;
 
+Map<String, Object?> _attrs(Object? v) =>
+    v is Map ? {for (final e in v.entries) if (e.key is String) e.key as String: e.value} : const {};
+
 String _firstUrl(Map<String, dynamic> d, List<String> listKeys, [String? singleKey]) {
   for (final k in listKeys) {
     final raw = d[k];
@@ -135,6 +142,7 @@ ListingModItem listingModItemFromRaw(ListingModSource source, String id, Map<Str
         photoUrls: rawPhotos is List ? [for (final e in rawPhotos) if (e is String && e.trim().isNotEmpty) e] : const [],
         rejectReason: _str(d['rejectReason']),
         categoryValue: _str(d['category']),
+        attrs: _attrs(d['attrs']),
         source: source,
         id: id,
         title: _str(d['title']),
@@ -360,6 +368,9 @@ String listingModErrorText(Object e) {
     'INVALID_EDITS': 'Тузатишлар нотўғри (майдонларни текширинг)',
     'EDITS_NOT_SUPPORTED': 'Бу турдаги эълонни тузатиб бўлмайди',
     'EDITS_REQUIRE_APPROVE': 'Тузатиш фақат тасдиқлаш билан юборилади',
+    // «Тилла бозори» таби (сервер шартномаси 2026-12-18): блоклаш фақат тилла эълонида.
+    'DECISION_NOT_SUPPORTED': 'Бу эълонни блоклаб бўлмайди (фақат тилла эълони)',
+    'DECISION_INVALID': 'Амал номаълум',
     'permission-denied': 'Рухсат йўқ (фақат admin/superadmin)',
     'unauthenticated': 'Қайта киринг',
     'unavailable': 'Тармоқ хатоси — қайта уриниб кўринг',

@@ -2,9 +2,13 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../gold_market/domain/gold_market.dart' show isGoldMarket;
+import '../../markets/data/market_taxonomy_repository.dart';
+import '../../markets/domain/market_taxonomy.dart';
 import '../services/admin_listing_moderation_service.dart';
 import '../services/admin_moderation_modes_service.dart';
 import '../utils/listing_moderation.dart';
+import 'gold_moderation_tab.dart';
 import '../widgets/admin_reason_dialog.dart';
 import '../widgets/listing_edit_dialog.dart';
 import '../widgets/moderation_mode_bar.dart';
@@ -42,6 +46,9 @@ class ListingModerationScreen extends StatelessWidget {
     this.loadCategories,
     this.watchShopAutoApprove,
     this.setShopAutoApprove,
+    this.loadGold,
+    this.moderateGold,
+    this.loadTaxonomy,
   });
 
   /// Тест учун алмаштирилади; бўлмаса — [AdminListingModerationService].
@@ -49,6 +56,13 @@ class ListingModerationScreen extends StatelessWidget {
   final ListingModAction? moderate;
   final ListingModEditApprove? editApprove;
   final ListingModCategoriesLoader? loadCategories;
+
+  /// «Тилла бозори» таби (эга 2026-12-18, 2-тур D) — тест учун; бўлмаса сервис.
+  final GoldModLoader? loadGold;
+  final GoldModAction? moderateGold;
+
+  /// Бозор/бўлим НОМЛАРИ (ID ўрнида) — `taxonomy/markets` (кешланган битта ўқиш); тест учун алмаштирилади.
+  final Future<MarketTaxonomy> Function()? loadTaxonomy;
 
   /// «Авто тасдиқ / Қўлда» (эга 2026-11-19) — тест учун; бўлмаса Firestore `settings/app`.
   final ShopAutoApproveWatch? watchShopAutoApprove;
@@ -65,8 +79,25 @@ class ListingModerationScreen extends StatelessWidget {
         (ListingModSource s, String id, Map<String, Object?> edits) =>
             service.moderate(source: s, id: id, approve: true, edits: edits);
     final cats = loadCategories ?? service.fetchMarketCategories;
+    final taxonomy = loadTaxonomy ?? MarketTaxonomyRepository.load;
+    final gold = GoldModerationTab(
+      load: loadGold ?? (f, cursor) => service.fetchGoldPage(f, cursor: cursor),
+      act: moderateGold ?? (id, d, reason) => service.moderateGold(id: id, decision: d, reason: reason),
+      loadTaxonomy: taxonomy,
+    );
+    // «Тилла бозори» таби — «Рад этилганлар»дан кейин (дўкон эълонлари ёнида).
+    final tabs = <Widget>[];
+    final views = <Widget>[];
+    for (final s in ListingModSource.values) {
+      tabs.add(Tab(key: ValueKey('lmod_tab_${s.name}'), text: s.label));
+      views.add(_SourceList(source: s, load: load, act: act, editApprove: edit, loadCategories: cats, loadTaxonomy: taxonomy));
+      if (s == ListingModSource.shopRejected) {
+        tabs.add(const Tab(key: ValueKey('lmod_tab_gold'), text: 'Тилла бозори'));
+        views.add(gold);
+      }
+    }
     return DefaultTabController(
-      length: ListingModSource.values.length,
+      length: tabs.length,
       child: Column(
         children: [
           // «Авто тасдиқ / Қўлда» (эга 2026-11-19): фақат бозорлардаги маҳсулотлар (`tv_shop_items`).
@@ -89,17 +120,10 @@ class ListingModerationScreen extends StatelessWidget {
               isScrollable: true,
               labelColor: AvaLight.brand,
               indicatorColor: AvaLight.brand,
-              tabs: [for (final s in ListingModSource.values) Tab(key: ValueKey('lmod_tab_${s.name}'), text: s.label)],
+              tabs: tabs,
             ),
           ),
-          Expanded(
-            child: TabBarView(
-              children: [
-                for (final s in ListingModSource.values)
-                  _SourceList(source: s, load: load, act: act, editApprove: edit, loadCategories: cats),
-              ],
-            ),
-          ),
+          Expanded(child: TabBarView(children: views)),
         ],
       ),
     );
@@ -113,6 +137,7 @@ class _SourceList extends StatefulWidget {
     required this.act,
     required this.editApprove,
     required this.loadCategories,
+    required this.loadTaxonomy,
   });
 
   final ListingModSource source;
@@ -120,6 +145,7 @@ class _SourceList extends StatefulWidget {
   final ListingModAction act;
   final ListingModEditApprove editApprove;
   final ListingModCategoriesLoader loadCategories;
+  final Future<MarketTaxonomy> Function() loadTaxonomy;
 
   @override
   State<_SourceList> createState() => _SourceListState();
@@ -136,10 +162,35 @@ class _SourceListState extends State<_SourceList> with AutomaticKeepAliveClientM
   @override
   bool get wantKeepAlive => true;
 
+  /// Бозор/бўлим номлари (D3, эга 2026-12-18): фақат бозор эълонлари бор табларда юкланади; хато — ID кўринади.
+  MarketTaxonomy? _taxonomy;
+
   @override
   void initState() {
     super.initState();
     _refresh();
+    if (widget.source.editable) _loadTaxonomy();
+  }
+
+  Future<void> _loadTaxonomy() async {
+    try {
+      final t = await widget.loadTaxonomy();
+      if (mounted) setState(() => _taxonomy = t);
+    } catch (e) {
+      debugPrint('[ListingModeration] taxonomy names: ${e.runtimeType}');
+    }
+  }
+
+  /// Бозор номи (таксономия, uz_Cyrl); топилмаса — ID.
+  String _marketName(String m) {
+    final s = _taxonomy?.market(m)?.label('uz_Cyrl').trim() ?? '';
+    return s.isEmpty ? m : s;
+  }
+
+  /// Бўлим номи (таксономия, uz_Cyrl); топилмаса — ID.
+  String _categoryName(String m, String c) {
+    final s = _taxonomy?.market(m)?.category(c)?.label('uz_Cyrl').trim() ?? '';
+    return s.isEmpty ? c : s;
   }
 
   Future<void> _refresh() async {
@@ -296,7 +347,7 @@ class _SourceListState extends State<_SourceList> with AutomaticKeepAliveClientM
                 for (final m in markets)
                   ChoiceChip(
                     key: ValueKey('lmod_market_$m'),
-                    label: Text(m),
+                    label: Text(_marketName(m)),
                     selected: _market == m,
                     onSelected: (_) => setState(() => _market = m),
                   ),
@@ -316,10 +367,14 @@ class _SourceListState extends State<_SourceList> with AutomaticKeepAliveClientM
   }
 
   Widget _card(ListingModItem it) {
+    // D3 (эга 2026-12-18): ID ўрнида бозор/бўлим НОМЛАРИ (таксономия); тиллада алоҳида қатор — «Тилла бозори ·
+    // Сирғалар» + «3,24 г · 585 · Циркон» ([ListingModGoldLine]).
+    final gold = widget.source.editable && isGoldMarket(it.market);
+    final named = widget.source.editable && it.market.isNotEmpty;
     final meta = [
       if (it.seller.isNotEmpty) it.seller,
-      if (it.market.isNotEmpty) it.market,
-      if (it.category.isNotEmpty) it.category,
+      if (!gold && it.market.isNotEmpty) named ? _marketName(it.market) : it.market,
+      if (!gold && it.category.isNotEmpty) named ? _categoryName(it.market, it.category) : it.category,
       'Юборилган: ${listingModTimeLabel(it.submittedAt)}',
     ].join(' · ');
     return Card(
@@ -345,6 +400,13 @@ class _SourceListState extends State<_SourceList> with AutomaticKeepAliveClientM
               Text(it.title.isEmpty ? '—' : it.title,
                   maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
               if (it.priceText.isNotEmpty) Text(it.priceText),
+              if (gold)
+                ListingModGoldLine(
+                  key: ValueKey('lmod_gold_${it.id}'),
+                  category: it.category,
+                  attrs: it.attrs,
+                  taxonomy: _taxonomy,
+                ),
               const SizedBox(height: 2),
               Text(meta, style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
               if (it.rejectReason.isNotEmpty && !widget.source.canReject)

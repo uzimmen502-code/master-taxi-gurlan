@@ -57,6 +57,12 @@ async function main() {
     assert.strictEqual(shopItemToSearchEntry('i2', { ownerPhone: OWNER, title: 'X1', status: 'blocked' }).active, false);
     assert.strictEqual(shopItemToSearchEntry('i3', { ownerPhone: 'admin', title: 'X1', status: 'active' }).active, false);
   });
+  await check('P2b Тилла бозори (D3/D12, 2026-12-18): фаол тилла эълони умумий қидирувда НОФАОЛ; бошқа бозор — аввалгидек', () => {
+    const base = { ownerPhone: OWNER, title: 'Сирға 585', status: 'active', photoUrls: ['https://x/a.jpg'] };
+    assert.strictEqual(shopItemToSearchEntry('g1', { ...base, market: 'gold', category: 'earrings' }).active, false);
+    assert.strictEqual(shopItemToSearchEntry('g2', { ...base, market: 'appliances', category: 'fridges' }).active, true);
+    assert.strictEqual(shopItemToSearchEntry('g3', { ...base }).active, true, 'бозорсиз (Аралаш)');
+  });
 
   await check('P3 shop yozuvlari: do\'kon nomi; bloklangan — nofaol; filial — target otaga; egasiz obyekt — nofaol', () => {
     assert.deepStrictEqual(tvShopToSearchEntry(OWNER, { name: 'Sidabilla' }).target, { ownerPhone: OWNER, businessId: '' });

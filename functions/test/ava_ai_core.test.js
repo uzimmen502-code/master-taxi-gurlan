@@ -523,6 +523,16 @@ async function main() {
     const w = await toolById['ava.open'].handler(ctx, { target: 'wallet.home' });
     assert.strictEqual(w.cards[0].title, 'Кошелёк');
   });
+  await check('T1b Тилла бозори (2026-12-18): модул ёпиқ — рўйхатда йўқ; очиқ — «Тилла бозори» + market.home {marketId: gold}; карточка сарлавҳаси', async () => {
+    const closed = await toolById['ava.modules_open'].handler({ lang: 'uz_Cyrl', isModuleOpen: () => false, seenIds: new Set() }, {});
+    assert.ok(!closed.data.services.some((s) => s.id === 'gold_market'));
+    const ctx = { lang: 'uz_Latn', isModuleOpen: (m) => m === 'gold_market', seenIds: new Set(), districtId: 'gurlan' };
+    const mo = await toolById['ava.modules_open'].handler(ctx, {});
+    assert.deepStrictEqual(mo.data.services, [{ id: 'gold_market', name: 'Tilla bozori', target: { id: 'market.home', params: { marketId: 'gold' } } }]);
+    ctx.seenIds.add('gold');
+    const o = await toolById['ava.open'].handler({ ...ctx, lang: 'ru' }, { target: 'market.home', params: { marketId: 'gold' } });
+    assert.strictEqual(o.cards[0].title, 'Рынок золота');
+  });
 
   await check('T2 search.catalog: active + array-contains-any, yopiq modul va telefon chiqmaydi, nishonlar', async () => {
     const db = makeDb();

@@ -165,6 +165,12 @@ check('rankOffers: жами бўйича; етказишсизлар охири�
   assert.deepStrictEqual(noAd, r, 'sponsored байроғи тартибни ўзгартирмайди');
 });
 
+check('retailOfferFrom: Тилла бозори (2026-12-18) — фаол, нархли тилла эълони ҳам нарх қидирувига кирмайди; бошқа бозор — киради', () => {
+  const base = { title: 'Узук', price: 4860000, status: 'active', ownerPhone: '998901111111', createdAt: NOW - 1000 };
+  assert.strictEqual(ps.retailOfferFrom('g1', { ...base, market: 'gold', category: 'rings' }, NOW), null);
+  assert.ok(ps.retailOfferFrom('a1', { ...base, market: 'appliances', category: 'fridges' }, NOW));
+});
+
 check('publicOffer: ZONE номи/координата йўқ; totalFrom вазнсиз зонада', () => {
   const o = ps.publicOffer({ id: 'x', source: 'tv_shop_items', kind: 'retail', title: 't', price: 1, qty: 1, goodsTotal: 1, delivery: { fee: 100, method: 'zone', fromPrice: true, reason: null, tariffVersion: 1, zone: 'ZONE_1' }, total: 101, lat: 1, lng: 2 });
   assert.strictEqual(o.totalFrom, true);

@@ -37,6 +37,8 @@ const MODULE_HOME_TARGET = Object.freeze({
   meat_market: { id: 'market.home', params: { marketId: 'meat' } },
   livestock_market: { id: 'market.home', params: { marketId: 'livestock' } },
   auto_market: { id: 'market.home', params: { marketId: 'auto' } },
+  // Тилла бозори (2026-12-18): илова `openMarket('gold')` → тилла экранлари (P2). Модул ёпиқ бўлса рўйхатда йўқ.
+  gold_market: { id: 'market.home', params: { marketId: 'gold' } },
   realty: { id: 'realty.home' },
   jobs: { id: 'jobs.home' },
   tutors: { id: 'tutors.home' },

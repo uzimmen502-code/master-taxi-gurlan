@@ -35,6 +35,8 @@ const MODULE_NAMES = Object.freeze({
   meat_market: { uz_Cyrl: 'Гўшт бозори', uz_Latn: 'Göşt bozori', ru: 'Мясной рынок' }, // home_module_meat_market
   livestock_market: { uz_Cyrl: 'Мол бозори', uz_Latn: 'Mol bozori', ru: 'Рынок скота' }, // home_module_livestock_market
   auto_market: { uz_Cyrl: 'Мошина бозори', uz_Latn: 'Maşina bozori', ru: 'Авторынок' }, // home_module_auto_market
+  // Тилла бозори (эга 2026-12-18): номи — таксономия v7 `markets.gold.names`; модул сукут ЁПИҚ (рўйхатга фақат очиқ бўлса).
+  gold_market: { uz_Cyrl: 'Тилла бозори', uz_Latn: 'Tilla bozori', ru: 'Рынок золота' }, // taxonomy v7 gold.names
   realty: { uz_Cyrl: 'Уй-жой бозори', uz_Latn: 'Uy-joy bozori', ru: 'Недвижимость' }, // home_module_realty
   jobs: { uz_Cyrl: 'Эълонлар, хизматлар ва вакансиялар', uz_Latn: 'E’lonlar, xizmatlar va vakansiyalar', ru: 'Объявления, услуги и вакансии' }, // home_section_ads + home_market_services_title + vac_title
   tutors: { uz_Cyrl: 'Ўқув марказлари ва репетиторлар', uz_Latn: 'Öquv markazlari va repetitorlar', ru: 'Учебные центры и репетиторы' }, // tutor_section_title

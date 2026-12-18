@@ -180,6 +180,8 @@ function validWeight(v) {
  */
 function retailOfferFrom(id, d, nowMs) {
   if (!d || typeof d !== 'object') return null;
+  // Тилла бозори (эга 2026-12-18): сават/тўлов ЙЎҚ, эълон фақат ўз бозорида (D3/D12) — нарх қидирувига кирмайди.
+  if (d.market === 'gold') return null;
   const hasMarket = typeof d.market === 'string' && d.market !== '';
   const status = hasMarket ? String(d.status == null ? '' : d.status) : String(d.status || 'active');
   if (status !== 'active') return null;

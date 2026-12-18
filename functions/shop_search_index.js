@@ -69,7 +69,9 @@ function shopItemToSearchEntry(id, d) {
     keywords: [...(service ? SERVICE_KEYWORDS : SHOP_KEYWORDS)],
     searchTokens: shopItemTokens(d),
     priorityBoost: 0,
-    active: d.status === 'active' && title.length > 0 && owner.length === 12,
+    // Тилла бозори (эга 2026-12-18, D3/D12): тилла эълони ФАҚАТ ўз бозорида (ўз қидируви — market_search_tokens);
+    // умумий қидирув модулни текширмайди — ёпиқ/пилот модул эълонлари ташқарига чиқмасин.
+    active: d.status === 'active' && title.length > 0 && owner.length === 12 && d.market !== 'gold',
     ...(s(d.districtId, 64) ? { geo: { districtId: s(d.districtId, 64) } } : {}),
     // Махфийлик 2-қисм (эга 2026-12-15): янги илова дўконни `ownerUid` бўйича очади; `ownerPhone` — эски APK, cutoff'гача.
     target: { ownerPhone: owner, businessId: s(d.businessId, 128), ...ownerUidField(d.ownerUid, owner) },

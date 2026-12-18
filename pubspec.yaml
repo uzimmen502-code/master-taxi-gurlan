@@ -150,6 +150,7 @@ flutter:
     - assets/images/services/
     - assets/images/banners/
     - assets/images/markets/
+    - assets/images/gold/
     - assets/images/home/
     # APK ҳажми (эга 2026-12-18): эски нон/таом PNG'лари (bread_*, beard_*, somsa, pizza, xachipuri) ва
     # assets/mockups/home_design.png макети ҳеч қаерда ишлатилмас эди — ўчирилди (git тарихида қолади).

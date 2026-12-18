@@ -158,11 +158,12 @@ const kHomeMarketEntries = <HomeMarketEntry>[
   ),
   // «Тилла бозори» (эга 2026-12-18): рўйхат ОХИРИДА — мавжуд бозорлар тартиби ўзгармайди (жойи PROPOSED). Дарвоза
   // `gold_market` (сукут ёпиқ). Ўз экранлари (умумий `MarketScreen` эмас) — `taxonomyMarketId` йўқ, очиш
-  // `home_screen.dart` `_openHomeMarket` → `openGoldMarket`. Расм — вақтинча иконка (тилла расмлари P4'дан).
+  // `home_screen.dart` `_openHomeMarket` → `openGoldMarket`. Расм — эга берган баннернинг тақинчоқли қисми (2026-12-18).
   HomeMarketEntry(
     id: 'gold',
     moduleId: 'gold_market',
     titleKey: 'home_module_gold_market',
+    imagePath: 'assets/images/markets/market_gold_v1.webp',
     icon: Icons.diamond_outlined,
     sloganKey: 'home_market_gold_slogan',
   ),

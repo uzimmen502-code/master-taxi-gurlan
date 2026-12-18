@@ -31,8 +31,8 @@ final _taxonomy = MarketTaxonomy.fromMap({
 });
 
 // Эга тартиби (2026-11-28): Супермаркет, [саватча], Электроника, Маиший техника, Деҳқон, Гўшт, Мол, Хизматлар,
-// Мошина, Уй-жой, Улгуржи, Заводлар, Хитой товарлари. «Аралаш бозор» карточкаси йўқ.
-const _order = ['supermarket', 'electronics', 'appliances', 'farm', 'meat', 'livestock', 'services', 'auto', 'realty', 'wholesale', 'factories', 'china'];
+// Мошина, Уй-жой, Улгуржи, Заводлар, Хитой товарлари, Тилла бозори (эга 2026-12-18, охирида). «Аралаш бозор» карточкаси йўқ.
+const _order = ['supermarket', 'electronics', 'appliances', 'farm', 'meat', 'livestock', 'services', 'auto', 'realty', 'wholesale', 'factories', 'china', 'gold'];
 const _allIds = [
   'supermarket',
   'electronics_market',
@@ -46,6 +46,7 @@ const _allIds = [
   'wholesale_market',
   'business_map',
   'china_market',
+  'gold_market',
 ];
 
 Finder _card(String id) => find.byKey(ValueKey('home_lite_card_market_$id'));
@@ -90,8 +91,8 @@ void main() {
   tearDown(ServiceConfigHolder.resetForTest);
 
   group('HomeMarketsBlock', () {
-    testWidgets('ҳаммаси кўринса — 12 карточка эга тартибида (Супермаркет тепада, йиғилмайди)', (t) async {
-      await t.binding.setSurfaceSize(const Size(400, 1600));
+    testWidgets('ҳаммаси кўринса — 13 карточка эга тартибида (Супермаркет тепада, йиғилмайди)', (t) async {
+      await t.binding.setSurfaceSize(const Size(400, 1800));
       addTearDown(() => t.binding.setSurfaceSize(null));
       await _pump(t, isVisible: (_) => true);
       expect(find.byKey(const ValueKey('home_markets_block')), findsOneWidget);

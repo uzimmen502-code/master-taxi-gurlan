@@ -8014,6 +8014,7 @@
   "gold_add_more": "Добавить ещё",
   "gold_add_more_done": "Готово",
   "gold_review_moderation": "Объявление появится после проверки.",
+  "gold_review_auto": "Объявление появится на рынке через несколько секунд.",
   "gold_action_sold": "Продано",
   "gold_action_archive": "В архив",
   "gold_action_unarchive": "Вернуть из архива",

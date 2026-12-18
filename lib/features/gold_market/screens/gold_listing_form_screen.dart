@@ -25,6 +25,7 @@ import '../../tv_market/screens/tv_publish_screen.dart';
 import '../../tv_market/services/listing_renew_service.dart';
 import '../../tv_market/services/product_video_access.dart';
 import '../../tv_market/services/tv_storage_service.dart';
+import '../data/gold_publish_mode.dart';
 import '../domain/gold_listing_write.dart';
 import '../domain/gold_market.dart';
 import '../domain/gold_photos.dart';
@@ -174,6 +175,8 @@ class _GoldListingFormScreenState extends State<GoldListingFormScreen> {
     super.initState();
     if (widget.loadTaxonomy != null || _taxonomy == null) _loadTaxonomy();
     if (!_isEdit) _prefillSeller();
+    // Нашрдан кейинги изоҳ учун авто тасдиқ ҳолати — олдиндан, сеансда бир марта.
+    if (!_isEdit) GoldPublishMode.isAuto();
     if (ProductVideoAccessService.cached == null) {
       ProductVideoAccessService.get().then((v) {
         if (mounted && v.enabled != _pv) setState(() => _pv = v.enabled);
@@ -865,7 +868,15 @@ class _GoldListingFormScreenState extends State<GoldListingFormScreen> {
         const SizedBox(height: 8),
         Text(context.tr('gold_seller_entered_note'), style: TextStyle(fontSize: 12, color: c.ink2)),
         const SizedBox(height: 4),
-        Text(context.tr('gold_review_moderation'), style: TextStyle(fontSize: 12, color: c.ink2)),
+        // Авто тасдиқ ёқиқ бўлса — «бир неча сониядан кейин бозорда кўринади» ([GoldPublishMode]).
+        FutureBuilder<bool>(
+          future: GoldPublishMode.isAuto(),
+          builder: (context, snap) => Text(
+            context.tr(GoldPublishMode.hintKey(snap.data ?? false)),
+            key: const ValueKey('gold-review-publish-hint'),
+            style: TextStyle(fontSize: 12, color: c.ink2),
+          ),
+        ),
       ],
     );
   }

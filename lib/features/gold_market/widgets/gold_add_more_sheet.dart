@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
+import '../data/gold_publish_mode.dart';
 import '../gold_theme.dart';
 import 'gold_widgets.dart' show GoldPillButton;
 
@@ -11,6 +12,8 @@ import 'gold_widgets.dart' show GoldPillButton;
 /// Ойна қайси экрандан чақирилса ҳам (тилла бозори, «＋» → дўкон → «Тилла» чипи) бир хил кўринади: фон ва мавзу
 /// шу ерда берилади (чақирувчи экран мавзусига боғлиқ эмас).
 Future<bool> showGoldAddMoreSheet(BuildContext context) async {
+  // Форма очилганда олдиндан ўқилган ([GoldPublishMode.isAuto]) — ойна кутмасдан очилади.
+  final auto = GoldPublishMode.cached;
   final r = await showModalBottomSheet<bool>(
     context: context,
     backgroundColor: GoldDark.surface,
@@ -19,14 +22,17 @@ Future<bool> showGoldAddMoreSheet(BuildContext context) async {
     useSafeArea: true,
     showDragHandle: false,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
-    builder: (_) => const GoldMarketTheme(child: GoldAddMoreSheet()),
+    builder: (_) => GoldMarketTheme(child: GoldAddMoreSheet(autoApprove: auto)),
   );
   return r == true;
 }
 
 /// [showGoldAddMoreSheet] мазмуни (тест ва кўрик учун алоҳида).
 class GoldAddMoreSheet extends StatelessWidget {
-  const GoldAddMoreSheet({super.key});
+  const GoldAddMoreSheet({super.key, this.autoApprove = false});
+
+  /// `settings/app.shopItemAutoApprove` ([GoldPublishMode]) — изоҳ матнини танлайди.
+  final bool autoApprove;
 
   @override
   Widget build(BuildContext context) {
@@ -58,9 +64,10 @@ class GoldAddMoreSheet extends StatelessWidget {
               style: const TextStyle(color: GoldDark.gold, fontSize: 20, fontWeight: FontWeight.w800, height: 1.2),
             ),
             const SizedBox(height: 6),
-            // Эълон олдиндан текширилади (`pending`) — мавжуд матн («Эълон текширувдан кейин чиқади.»).
+            // Авто тасдиқ ёқиқ — «бир неча сониядан кейин бозорда кўринади», қўлда — «текширувдан кейин чиқади».
             Text(
-              context.tr('gold_review_moderation'),
+              context.tr(GoldPublishMode.hintKey(autoApprove)),
+              key: const ValueKey('gold-add-more-hint'),
               textAlign: TextAlign.center,
               style: const TextStyle(color: GoldDark.muted, fontSize: 13, height: 1.3),
             ),

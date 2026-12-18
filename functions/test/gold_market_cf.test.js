@@ -4,7 +4,8 @@
  *   firebase emulators:exec --only firestore,auth --project demo-gold-market --config <abs json> \
  *     "node test/gold_market_cf.test.js"
  *
- * onShopItemModeration (тилла шакли, кунлик чек, параллел чек, такрор белгиси, авто режим, архивдан қайтариш),
+ * onShopItemModeration (тилла шакли, кунлик чек ЙЎҚ — 11-чи ва 25-чи эълон ўтади (эга 2026-12-18), такрор белгиси,
+ * авто режим, архивдан қайтариш),
  * renewMarketListing (archived), adminModerateListing (нотўғри тилла тасдиқланмайди; тасдиқ rejectCode'ни олади),
  * бошқа бозорлар — аввалгидек. showPhone ЙЎҚ (эга 2026-12-18).
  */
@@ -66,14 +67,15 @@ const goldItem = (extra = {}) => ({
   clipIds: [], kind: 'product', status: 'pending', viewCount: 0, districtId: 'gurlan', regionId: 'xorazm',
   ...extra,
 });
-const capDoc = async (phone) => (await db.collection(gm.CAPS_COLLECTION)
-  .doc(gm.capDocId('gold', phone, gm.dayKeyOf(Date.now()))).get()).data();
+/** Эски кунлик чек ҳисоб коллекцияси (олиб ташланган) — ҳеч қачон ёзилмаслиги керак. */
+const oldCapDocs = async () => (await db.collection('market_daily_caps').get()).size;
 const setAuto = async (v) => {
   await db.collection('settings').doc('app').set({ shopItemAutoApprove: v });
   resetAutoApproveCache();
 };
-const setLimit = async (n) => {
-  await db.doc('server_config/gold_market').set({ dailyListingLimit: n, sellerFeeStage: 'off' });
+/** `server_config/gold_market`: эски `dailyListingLimit` калити қолган бўлса ҳам эътиборсиз (регрессия). */
+const setGoldConfig = async (extra = {}) => {
+  await db.doc('server_config/gold_market').set({ sellerFeeStage: 'off', ...extra });
   resetGoldCaches();
 };
 const moderate = (data, who = ADMIN) => fns.adminModerateListing.run(data, ctxOf(who));
@@ -85,24 +87,23 @@ async function main() {
   await db.collection('users').doc(OWNER).set({ role: 'user', appLang: 'uz_Latn' });
   await db.collection('users').doc(OWNER2).set({ role: 'user', appLang: 'ru' });
   await setAuto(false);
-  await setLimit(10);
+  await setGoldConfig();
 
-  await check('G1 тўғри тилла яратилди → pending (new) + кунлик чек ўрни (ID рўйхати); такрор триггер — ёзув йўқ', async () => {
+  await check('G1 тўғри тилла яратилди → pending (new); такрор триггер — ёзув йўқ; чек ҳужжати ёзилмайди', async () => {
     const r = await writeAndTrigger('g1', (ref) => ref.set(goldItem()));
     assert.strictEqual(r.data.status, 'pending');
     assert.strictEqual(r.data.moderationReason, 'new');
     assert.ok(r.data.submittedAt);
     assert.strictEqual(r.data.rejectCode, undefined);
     assert.strictEqual(r.data.duplicateOf, undefined);
-    assert.deepStrictEqual((await capDoc(OWNER)).items, ['g1']);
     const snap = await items.doc('g1').get();
     await fns.onShopItemModeration.run({ before: r.before, after: r.after }, { params: { itemId: 'g1' } });
     await fns.onShopItemModeration.run({ before: r.after, after: snap }, { params: { itemId: 'g1' } });
     assert.strictEqual((await items.doc('g1').get()).updateTime.toMillis(), snap.updateTime.toMillis(), 'loop/такрор йўқ');
-    assert.strictEqual((await capDoc(OWNER)).count, 1, 'икки марта саналмади');
+    assert.strictEqual(await oldCapDocs(), 0, 'market_daily_caps ёзилмайди');
   });
 
-  await check('G2 нотўғри (вазнсиз) → rejected + rejectCode GOLD_ATTR_REQUIRED + эга тилида матн + хабар; чек ўрни олинмайди', async () => {
+  await check('G2 нотўғри (вазнсиз) → rejected + rejectCode GOLD_ATTR_REQUIRED + эга тилида матн + хабар', async () => {
     const r = await writeAndTrigger('g2', (ref) => ref.set(goldItem({ attrs: { purity: '585' } })));
     assert.strictEqual(r.data.status, 'rejected');
     assert.strictEqual(r.data.rejectCode, 'GOLD_ATTR_REQUIRED');
@@ -110,7 +111,6 @@ async function main() {
     assert.strictEqual(r.data.moderatedBy, 'auto');
     assert.strictEqual(r.data.moderationReason, 'auto_invalid');
     assert.ok(r.data.submittedAt && r.data.rejectedAt);
-    assert.deepStrictEqual((await capDoc(OWNER)).items, ['g1'], 'нотўғри эълон чекни емайди');
     const n1 = await news(OWNER);
     assert.ok(n1.some((x) => String(x.body || '').includes(gm.REJECT_MESSAGES.invalid.uz_Latn)), `рад хабари: ${JSON.stringify(n1.map((x) => x.title))}`);
     const snap = await items.doc('g2').get();
@@ -137,39 +137,52 @@ async function main() {
     assert.strictEqual(z.data.status, 'pending', 'нарх 0 + negotiable — ўтади');
   });
 
-  await check('G4 кунлик чек: лимит 3 — 3 та ўтади, 4-чиси rejected GOLD_DAILY_LIMIT (рус тилида матн); бошқа сотувчи — алоҳида', async () => {
-    await setLimit(3);
-    const mk = (i, phone = OWNER2) => writeAndTrigger(`g4_${phone.slice(-2)}_${i}`, (ref) => ref.set(goldItem({ ownerPhone: phone, title: `Узук ${i}`, attrs: { weight_mg: 1000 + i } })));
-    for (let i = 0; i < 3; i += 1) assert.strictEqual((await mk(i)).data.status, 'pending', `#${i}`);
-    const over = await mk(3);
-    assert.strictEqual(over.data.status, 'rejected');
-    assert.strictEqual(over.data.rejectCode, 'GOLD_DAILY_LIMIT');
-    assert.strictEqual(over.data.moderationReason, 'daily_limit');
-    assert.strictEqual(over.data.rejectReason, gm.rejectMessage('GOLD_DAILY_LIMIT', 'ru', { limit: 3 }));
-    assert.strictEqual((await capDoc(OWNER2)).count, 3);
-    // OWNER (G1 да 1 та + G3z 1 та) ҳали лимитда эмас.
-    assert.strictEqual((await mk(9, OWNER)).data.status, 'pending');
-    await setLimit(10);
+  // Регрессия (эга 2026-12-18 «чеклов олиб ташлансин»): аввал 11-чи эълон GOLD_DAILY_LIMIT билан рад этиларди.
+  // Эски `dailyListingLimit: 1` калити production'да қолиб кетган бўлса ҳам эътиборсиз.
+  await check('G4 кунлик чек ЙЎҚ (қўлда режим): ўша сотувчи бир кунда 25 та тўғри тилла — 11-чи ва 25-чиси ҳам pending, рад йўқ', async () => {
+    const P = '998901114444';
+    await db.collection('users').doc(P).set({ role: 'user', appLang: 'ru' });
+    await setGoldConfig({ dailyListingLimit: 1 });
+    const st = [];
+    for (let i = 1; i <= 25; i += 1) {
+      const r = await writeAndTrigger(`g4_${i}`, (ref) => ref.set(goldItem({ ownerPhone: P, title: `Узук ${i}`, category: 'rings', attrs: { weight_mg: 1000 + i } })));
+      st.push(r.data);
+    }
+    for (const n of [11, 25]) {
+      assert.strictEqual(st[n - 1].status, 'pending', `#${n}`);
+      assert.strictEqual(st[n - 1].moderationReason, 'new', `#${n}`);
+      assert.strictEqual(st[n - 1].rejectCode, undefined, `#${n}`);
+    }
+    assert.strictEqual(st.filter((d) => d.status === 'pending').length, 25, JSON.stringify(st.map((d) => d.status)));
+    assert.strictEqual((await news(P)).length, 0, 'рад хабари йўқ');
+    assert.strictEqual(await oldCapDocs(), 0, 'market_daily_caps ёзилмайди');
+    await setGoldConfig();
   });
 
-  await check('G5 параллел: лимит 1, бир вақтда 3 та янги эълон — фақат БИТТАСИ pending, қолгани GOLD_DAILY_LIMIT', async () => {
+  await check('G5 кунлик чек ЙЎҚ (авто режим, триггерлар параллел): 25 та — 11-чи ва 25-чиси ҳам active', async () => {
     const P = '998901119999';
     await db.collection('users').doc(P).set({ role: 'user' });
-    await setLimit(1);
-    const ids = ['g5a', 'g5b', 'g5c'];
+    await setGoldConfig({ dailyListingLimit: 1 });
+    await setAuto(true);
     const snaps = [];
-    for (const id of ids) {
+    for (let i = 1; i <= 25; i += 1) {
+      const id = `g5_${i}`;
       const ref = items.doc(id);
       const before = await ref.get();
-      await ref.set(goldItem({ ownerPhone: P, title: `Параллел ${id}`, attrs: { weight_mg: 77 } }));
+      await ref.set(goldItem({ ownerPhone: P, title: `Кулон ${i}`, category: 'pendants', attrs: { weight_mg: 2000 + i } }));
       snaps.push({ id, before, after: await ref.get() });
     }
     await Promise.all(snaps.map((s) => fns.onShopItemModeration.run({ before: s.before, after: s.after }, { params: { itemId: s.id } })));
-    const st = await Promise.all(ids.map(async (id) => (await items.doc(id).get()).data()));
-    assert.strictEqual(st.filter((d) => d.status === 'pending').length, 1, JSON.stringify(st.map((d) => d.status)));
-    assert.strictEqual(st.filter((d) => d.rejectCode === 'GOLD_DAILY_LIMIT').length, 2);
-    assert.strictEqual((await capDoc(P)).items.length, 1);
-    await setLimit(10);
+    const st = await Promise.all(snaps.map(async (s) => (await items.doc(s.id).get()).data()));
+    for (const n of [11, 25]) {
+      assert.strictEqual(st[n - 1].status, 'active', `#${n}`);
+      assert.strictEqual(st[n - 1].moderatedBy, 'auto', `#${n}`);
+      assert.ok(st[n - 1].expiresAt, `#${n} муддат`);
+    }
+    assert.strictEqual(st.filter((d) => d.status === 'active').length, 25, JSON.stringify(st.map((d) => d.status)));
+    assert.strictEqual(await oldCapDocs(), 0);
+    await setAuto(false);
+    await setGoldConfig();
   });
 
   await check('G6 такрор белгиси: ўша сотувчи, ўша ном (бошқа регистр) + ўша вазн → duplicateOf (блок эмас); бошқа вазн — йўқ', async () => {
@@ -244,14 +257,14 @@ async function main() {
     await setAuto(false);
   });
 
-  await check('G11 админ: нотўғри тилла (pending) тасдиқланмайди GOLD_LISTING_INVALID; кунлик чекдан рад этилганни тасдиқлайди — rejectCode олинади', async () => {
+  await check('G11 админ: нотўғри тилла (pending) тасдиқланмайди GOLD_LISTING_INVALID; сервер рад этганни тасдиқлайди — rejectCode олинади', async () => {
     await items.doc('g11').set(goldItem({ status: 'pending', attrs: { weight_mg: 5, stone: 'glass' } }));
     await expectCode(moderate({ collection: 'tv_shop_items', id: 'g11', decision: 'approve' }), 'GOLD_LISTING_INVALID', 'failed-precondition');
     assert.strictEqual((await items.doc('g11').get()).data().status, 'pending');
     // Админ тузатиб тасдиқлайди (attrs edits).
     const fixed = await moderate({ collection: 'tv_shop_items', id: 'g11', decision: 'approve', edits: { attrs: { weight_mg: 5, stone: 'none' } } });
     assert.strictEqual(fixed.status, 'active');
-    await items.doc('g11b').set(goldItem({ status: 'rejected', rejectCode: 'GOLD_DAILY_LIMIT', rejectReason: 'x' }));
+    await items.doc('g11b').set(goldItem({ status: 'rejected', rejectCode: 'GOLD_PRICE_INVALID', rejectReason: 'x' }));
     await moderate({ collection: 'tv_shop_items', id: 'g11b', decision: 'approve' });
     const d = (await items.doc('g11b').get()).data();
     assert.strictEqual(d.status, 'active'); assert.strictEqual(d.rejectCode, undefined); assert.strictEqual(d.rejectReason, undefined);
@@ -283,14 +296,14 @@ async function main() {
     resetGoldCaches();
   });
 
-  await check('G14 бошқа бозорлар аввалгидек: appliances яратилди → pending, чек ҳужжати йўқ, rejectCode йўқ', async () => {
+  await check('G14 бошқа бозорлар аввалгидек: appliances яратилди → pending, rejectCode йўқ', async () => {
     const r = await writeAndTrigger('g14', (ref) => ref.set({
       ownerPhone: '998901117777', ownerUid: 'uidX', title: 'Музлаткич', price: 0, photoUrls: ['p'], clipIds: [],
       kind: 'product', status: 'active', market: 'appliances', category: 'fridges', attrs: { brand: 'LG' },
     }));
     assert.strictEqual(r.data.status, 'pending');
     assert.strictEqual(r.data.rejectCode, undefined);
-    assert.strictEqual(await capDoc('998901117777'), undefined);
+    assert.strictEqual(await oldCapDocs(), 0);
   });
 
   const failed = results.filter((x) => !x).length;

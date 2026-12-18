@@ -2,9 +2,10 @@
  * «Тилла бозори» (эга 2026-12-18) — `gold_market.js` соф қоидалари ва market_moderation ёрдамчилари (эмуляторсиз).
  *   node test/gold_market_pure.test.js
  *
- * Ҳар қоида учун positive / negative / boundary: шакл текшируви (таксономия v7 таърифига қарши), кунлик чек қарори,
- * такрор белгиси, «…сўмдан» статистикаси, созлама сукути, рад матни (3 тил), planShopItemWrite (архивдан қайтариш),
- * validateListingEdits (320/1600 px рўйхатлари), buildGoldRejectPatch.
+ * Ҳар қоида учун positive / negative / boundary: шакл текшируви (таксономия v7 таърифига қарши), кунлик чек ЙЎҚ
+ * (эга 2026-12-18 «чеклов олиб ташлансин» — регрессия), такрор белгиси, «…сўмдан» статистикаси, созлама сукути,
+ * рад матни (3 тил), planShopItemWrite (архивдан қайтариш), validateListingEdits (320/1600 px рўйхатлари),
+ * buildGoldRejectPatch.
  */
 'use strict';
 const assert = require('assert');
@@ -142,30 +143,16 @@ check('V13 таъриф жонли таксономиядан: янги вари
   assert.strictEqual(g.goldDefFromTaxonomy(null), null);
 });
 
-// ── Кунлик чек ──
-check('C1 decideDailySlot: бўш → claim; 9 тада → claim (10-чи); 10 тада → over; ўша ID → already (қайта етказилган)', () => {
-  assert.deepStrictEqual(g.decideDailySlot(null, 'a', 10), { action: 'claim', items: ['a'] });
-  const nine = Array.from({ length: 9 }, (_, i) => `i${i}`);
-  assert.strictEqual(g.decideDailySlot({ items: nine }, 'x', 10).action, 'claim');
-  assert.strictEqual(g.decideDailySlot({ items: [...nine, 'i9'] }, 'x', 10).action, 'over');
-  assert.strictEqual(g.decideDailySlot({ items: [...nine, 'i9'] }, 'i3', 10).action, 'already');
-  assert.strictEqual(g.decideDailySlot({ items: ['a'] }, 'b', 1).action, 'over');
-  assert.strictEqual(g.decideDailySlot({ items: 'bad' }, 'b', 1).action, 'claim');
+// ── Кунлик чек ЙЎҚ (эга 2026-12-18 «чеклов олиб ташлансин») ──
+check('C1 кунлик чек олиб ташланди: чек ёрдамчилари / коллекцияси / рад матни йўқ (ўлик код қолмади)', () => {
+  for (const k of ['decideDailySlot', 'capDocId', 'CAPS_COLLECTION', 'DEFAULT_DAILY_LIMIT', 'MAX_DAILY_LIMIT', 'dayKeyOf']) {
+    assert.strictEqual(g[k], undefined, k);
+  }
+  assert.deepStrictEqual(Object.keys(g.REJECT_MESSAGES), ['invalid']);
 });
-check('C2 capDocId: телефон очиқ эмас, детерминистик, бозор ва кун ичида', () => {
-  const id = g.capDocId('gold', '998901112233', '2026-12-18');
-  assert.ok(/^gold_[0-9a-f]{24}_2026-12-18$/.test(id), id);
-  assert.ok(!id.includes('901112233'));
-  assert.strictEqual(id, g.capDocId('gold', '998901112233', '2026-12-18'));
-  assert.notStrictEqual(id, g.capDocId('gold', '998901112234', '2026-12-18'));
-  assert.strictEqual(g.dayKeyOf(Date.UTC(2026, 11, 18, 18, 59)), '2026-12-18');
-  assert.strictEqual(g.dayKeyOf(Date.UTC(2026, 11, 18, 19, 0)), '2026-12-19', 'Тошкент ярим тун');
-});
-check('C3 goldConfigOf: сукут 10 / off; 1..100 бутун; бошқа — сукут; тўлов босқичлари off|internal|pilot|public', () => {
-  assert.deepStrictEqual(g.goldConfigOf(null), { dailyListingLimit: 10, sellerFeeStage: 'off' });
-  assert.strictEqual(g.goldConfigOf({ dailyListingLimit: 1 }).dailyListingLimit, 1);
-  assert.strictEqual(g.goldConfigOf({ dailyListingLimit: 100 }).dailyListingLimit, 100);
-  for (const v of [0, 101, 2.5, '10', -1]) assert.strictEqual(g.goldConfigOf({ dailyListingLimit: v }).dailyListingLimit, 10, String(v));
+check('C2 goldConfigOf: фақат тўлов босқичи (сукут off; off|internal|pilot|public); эски dailyListingLimit калити эътиборсиз', () => {
+  assert.deepStrictEqual(g.goldConfigOf(null), { sellerFeeStage: 'off' });
+  assert.deepStrictEqual(g.goldConfigOf({ dailyListingLimit: 1, sellerFeeStage: 'off' }), { sellerFeeStage: 'off' });
   for (const s of ['internal', 'pilot', 'public']) assert.strictEqual(g.goldConfigOf({ sellerFeeStage: s }).sellerFeeStage, s);
   assert.strictEqual(g.goldConfigOf({ sellerFeeStage: 'ON' }).sellerFeeStage, 'off');
 });
@@ -199,13 +186,13 @@ check('S1 computeCategoryStats: бўлим бўйича энг кам нарх (
 });
 
 // ── Рад матни ──
-check('R1 rejectMessage: 3 тил, чек сони қўйилади; номаълум тил → uz_Cyrl', () => {
+check('R1 rejectMessage: 3 тил (ҳар шакл коди — бир матн); номаълум тил → uz_Cyrl', () => {
   for (const lang of ['uz_Cyrl', 'uz_Latn', 'ru']) {
-    assert.ok(g.rejectMessage('GOLD_DAILY_LIMIT', lang, { limit: 10 }).includes('10'), lang);
-    assert.ok(g.rejectMessage('GOLD_ATTR_INVALID', lang).length > 20, lang);
+    assert.strictEqual(g.rejectMessage('GOLD_ATTR_INVALID', lang), g.REJECT_MESSAGES.invalid[lang], lang);
+    assert.ok(g.rejectMessage('GOLD_PHOTOS_INVALID', lang).length > 20, lang);
   }
   assert.strictEqual(g.rejectMessage('GOLD_TITLE_INVALID', 'en'), g.REJECT_MESSAGES.invalid.uz_Cyrl);
-  assert.ok(!/[oOgG]['‘’ʻ`]|[sScC]h/.test(g.REJECT_MESSAGES.invalid.uz_Latn + g.REJECT_MESSAGES.daily_limit.uz_Latn), 'янги лотин');
+  assert.ok(!/[oOgG]['‘’ʻ`]|[sScC]h/.test(g.REJECT_MESSAGES.invalid.uz_Latn), 'янги лотин');
 });
 
 // ── market_moderation ёрдамчилари ──
@@ -247,14 +234,14 @@ check('M1c сервер кўчириши (tv_shop → tv_shop_u): 320/1600 px ҳ
   assert.strictEqual(m.shopItemMediaRelocated(b, swapped), false);
   assert.deepStrictEqual(m.planShopItemWrite(b, swapped, NOW), { kind: 'edit_pending', fromStatus: 'active' });
 });
-check('M2 buildGoldRejectPatch: rejected + rejectCode + матн + auto; кунлик чек — moderationReason daily_limit; submittedAt фақат яратишда', () => {
+check('M2 buildGoldRejectPatch: rejected + rejectCode + матн + auto (moderationReason ҳар доим auto_invalid); submittedAt фақат яратишда', () => {
   const p = m.buildGoldRejectPatch({ code: 'GOLD_ATTR_INVALID', reason: 'r', fv, withSubmitted: true });
   assert.deepStrictEqual(p, {
     status: 'rejected', rejectReason: 'r', rejectCode: 'GOLD_ATTR_INVALID', rejectedAt: 'TS', moderatedAt: 'TS',
     moderatedBy: 'auto', moderationReason: 'auto_invalid', submittedAt: 'TS',
   });
-  const q = m.buildGoldRejectPatch({ code: 'GOLD_DAILY_LIMIT', reason: 'r', fv, withSubmitted: false });
-  assert.strictEqual(q.moderationReason, 'daily_limit'); assert.strictEqual(q.submittedAt, undefined);
+  const q = m.buildGoldRejectPatch({ code: 'GOLD_PHOTOS_INVALID', reason: 'r', fv, withSubmitted: false });
+  assert.strictEqual(q.moderationReason, 'auto_invalid'); assert.strictEqual(q.submittedAt, undefined);
   assert.strictEqual(m.buildModerationPatch('tv_shop_items', 'approve', { cur: {}, actor: 'A', nowMs: NOW, fv }).rejectCode, 'DEL', 'тасдиқ кодни олади');
 });
 check('M3 validateListingEdits: админ расмни олиб ташласа 320/1600 px рўйхатлари ҳам ўша тартибда; узунлиги мос келмаса — тегилмайди', () => {

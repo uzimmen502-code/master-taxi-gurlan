@@ -6,9 +6,9 @@
  *   - `validateGoldListing` — ҳужжат шакли: бўлим, attrs (ТАКСОНОМИЯДАН — ягона манба, 7-банд), вазн мажбурий,
  *     сотувчи исми, мўлжал, расм рўйхатлари (1..7, `photoThumbs`/`photoZoom` — `photoUrls` билан бир хил узунлик),
  *     нарх (0 — фақат `priceUnit: 'negotiable'`, мавжуд «Келишилади» кўриниши). Хато → диагностика коди (25-банд).
- *   - Кунлик чек (D9): `server_config/gold_market.dailyListingLimit` (сукут 10) + ҳисоб ҳужжати
- *     `market_daily_caps/{market}_{sha256(телефон)[:24]}_{кун}` (ID'да телефон йўқ). Транзакцияда, ҳужжат ID рўйхати
- *     билан — қайта етказилган триггер иккинчи марта санамайди (21, 22-банд).
+ *   - Кунлик чек (D9) ЙЎҚ: эга 2026-12-18 «чеклов олиб ташлансин» — сотувчи кунига истаганча тилла эълони жойлайди
+ *     (`dailyListingLimit`, `market_daily_caps`, GOLD_DAILY_LIMIT олиб ташланди; production'да бундай ҳужжат йўқ —
+ *     бозор ёпиқ, 0 та тилла эълони).
  *   - Такрор огоҳлантириш: ўша сотувчи, ўша ном (нормал шакл) + ўша вазн → `duplicateOf` (фақат белги, блок эмас).
  *   - «…сўмдан» (D14): бўлим бўйича энг кам фаол нарх ва сон (`computeCategoryStats`).
  *   - Тўлов хуки (кейинги босқич): `server_config/gold_market.sellerFeeStage` off|internal|pilot|public (сукут off) —
@@ -16,22 +16,15 @@
  */
 'use strict';
 
-const crypto = require('crypto');
 const path = require('path');
-// Тошкент куни `yyyy-mm-dd` — privacy_contact.js кунлик чегараси билан бир хил манба.
-const { dayKeyOf } = require('./family_links');
 
 const GOLD_MARKET = 'gold';
 const CONFIG_DOC = Object.freeze(['server_config', 'gold_market']);
-const CAPS_COLLECTION = 'market_daily_caps';
 const STATS_COLLECTION = 'market_stats';
 /** «…сўмдан» статистикаси ёзиладиган бозорлар (ҳозир фақат тилла). */
 const STATS_MARKETS = Object.freeze([GOLD_MARKET]);
 const STATS_VERSION = 1;
 
-/** D9 (эга 2026-12-18): кунига 10 та янги тилла эълони; админ `dailyListingLimit` 1..100 билан ўзгартиради. */
-const DEFAULT_DAILY_LIMIT = 10;
-const MAX_DAILY_LIMIT = 100;
 const FEE_STAGES = Object.freeze(['off', 'internal', 'pilot', 'public']);
 
 const TITLE_MIN = 2;
@@ -59,12 +52,10 @@ function isGold(d) {
   return !!d && d.market === GOLD_MARKET;
 }
 
-/** `server_config/gold_market` → {dailyListingLimit, sellerFeeStage}; йўқ/нотўғри — сукут (10, 'off'). */
+/** `server_config/gold_market` → {sellerFeeStage}; йўқ/нотўғри — сукут 'off'. Бошқа калитлар (эски) эътиборсиз. */
 function goldConfigOf(data) {
   const d = data || {};
-  const lim = d.dailyListingLimit;
   return {
-    dailyListingLimit: Number.isSafeInteger(lim) && lim >= 1 && lim <= MAX_DAILY_LIMIT ? lim : DEFAULT_DAILY_LIMIT,
     sellerFeeStage: FEE_STAGES.includes(d.sellerFeeStage) ? d.sellerFeeStage : 'off',
   };
 }
@@ -163,25 +154,6 @@ function validateGoldListing(d, goldDef) {
   return { ok: true };
 }
 
-/** Кунлик чек ҳужжати ID'си (телефон очиқ турмайди). */
-function capDocId(market, phone12, day) {
-  const h = crypto.createHash('sha256').update(String(phone12 || '')).digest('hex').slice(0, 24);
-  return `${market}_${h}_${day}`;
-}
-
-/**
- * Кунлик чек қарори (тоза). [capData] — ҳисоб ҳужжати (йўқ — null). → {action, items}:
- *   'already' — шу эълон аллақачон саналган (қайта етказилган триггер; ёзув йўқ);
- *   'claim'   — ўрин бор: [items] = янги рўйхат (ёзилади);
- *   'over'    — чек тўлган.
- */
-function decideDailySlot(capData, itemId, limit) {
-  const items = capData && Array.isArray(capData.items) ? capData.items.filter((s) => typeof s === 'string') : [];
-  if (items.includes(itemId)) return { action: 'already', items };
-  if (items.length >= limit) return { action: 'over', items };
-  return { action: 'claim', items: [...items, itemId] };
-}
-
 /** Ном солиштириш шакли: кичик ҳарф, ортиқча бўшлиқсиз, апостроф турлари бир хил. */
 function normalizeTitle(s) {
   return String(s == null ? '' : s).toLowerCase().replace(/[‘’ʻʼ`´]/g, "'").replace(/\s+/g, ' ').trim();
@@ -237,17 +209,12 @@ const REJECT_MESSAGES = Object.freeze({
     uz_Latn: "E'lon ma'lumotlari notöğri yoki töliq emas (bölim, vazn, suratlar yoki narx). Tekşirib, e'lonni qayta joylaştiring.",
     ru: 'Данные объявления неверны или неполны (раздел, вес, фото или цена). Проверьте и разместите объявление заново.',
   },
-  daily_limit: {
-    uz_Cyrl: 'Бир кунда {limit} тадан ортиқ тилла эълони жойлаб бўлмайди. Эртага қайта уриниб кўринг.',
-    uz_Latn: "Bir kunda {limit} tadan ortiq tilla e'loni joylab bölmaydi. Ertaga qayta urinib köring.",
-    ru: 'Нельзя разместить больше {limit} объявлений о золоте в день. Попробуйте завтра.',
-  },
 });
 
-function rejectMessage(code, lang, params = {}) {
-  const set = code === 'GOLD_DAILY_LIMIT' ? REJECT_MESSAGES.daily_limit : REJECT_MESSAGES.invalid;
-  const t = set[lang] || set.uz_Cyrl;
-  return t.replace(/\{(\w+)\}/g, (_, k) => (params[k] === undefined ? '' : String(params[k])));
+/** Сервер рад этиш матни эга тилида (ҳар GOLD_* шакл коди учун бир хил матн; ички код — `rejectCode`да). */
+function rejectMessage(code, lang) {
+  const set = REJECT_MESSAGES.invalid;
+  return set[lang] || set.uz_Cyrl;
 }
 
 // ── Таксономия таърифи: жонли `taxonomy/markets` (60 с кеш) → бўлмаса v7 файл (ягона мазмун) ──
@@ -270,12 +237,9 @@ function goldDefFromTaxonomy(data) {
 module.exports = {
   GOLD_MARKET,
   CONFIG_DOC,
-  CAPS_COLLECTION,
   STATS_COLLECTION,
   STATS_MARKETS,
   STATS_VERSION,
-  DEFAULT_DAILY_LIMIT,
-  MAX_DAILY_LIMIT,
   FEE_STAGES,
   CHAIN_LEN_RANGE,
   SELLER_NAME_MAX,
@@ -283,12 +247,9 @@ module.exports = {
   PHOTOS_MAX,
   DAY_MS,
   isGold,
-  dayKeyOf,
   goldConfigOf,
   validateAttrsForMarket,
   validateGoldListing,
-  capDocId,
-  decideDailySlot,
   normalizeTitle,
   findDuplicateId,
   computeCategoryStats,

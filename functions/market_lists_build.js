@@ -10,13 +10,20 @@
  *
  * Функциялар: `onMarketListItemWrite` (tv_shop_items/{itemId} onWrite — фақат белги) ва `buildMarketLists`
  * (5 дақиқада, скедулер қоровули орқали). Цикл йўқ: trigger фақат `server_config`га, builder фақат
- * `market_lists`/`server_config`га ёзади — уларда trigger йўқ.
+ * `market_lists`/`market_stats`/`server_config`га ёзади — уларда trigger йўқ.
+ *
+ * «…сўмдан» (D14, Тилла бозори, эга 2026-12-18): `market_stats/{market}` = {v, market, count, categories: {<бўлим>:
+ * {minPrice, count}}, updatedAt} — `gold_market.STATS_MARKETS` даги бозор қайта қурилганда ўша юришда ҳисобланади:
+ * сийрак бозорда (≤ cap) — ўқилган рўйхатдан (қўшимча ўқиш ЙЎҚ); зич бозорда — бўлим бўйича `count()` + энг арзон
+ * (price > 0) битта ҳужжат (индекс: status, market, category, price). Мазмуни ўзгармаса қайта ёзилмайди
+ * (`meta.statsHashes`). Ўқиш — ҳамма (rules, P1-rules), ёзиш — фақат шу модул. Шахсий маълумот йўқ.
  *
  * Тест: `test/market_lists_build_cf.test.js` (Emulator).
  */
 'use strict';
 
 const ml = require('./market_lists');
+const gold = require('./gold_market');
 
 function defaultLog(entry, isError) {
   const line = JSON.stringify({ module: 'market_lists', ...entry });
@@ -69,6 +76,35 @@ async function readMarket(db, market, cap) {
 }
 
 /**
+ * «…сўмдан» статистикаси (D14). [listDoc] — шу юришда қурилган рўйхат ҳужжати: тўлиқ бўлса — ундан (0 ўқиш);
+ * бўлмаса — таксономиядаги бўлимлар бўйича сўровлар. → {doc, reads}.
+ */
+async function readMarketStats(db, market, listDoc) {
+  if (listDoc && listDoc.complete) {
+    return { doc: gold.buildStatsDoc(market, gold.computeCategoryStats(listDoc.items)), reads: 0 };
+  }
+  const tax = await db.collection('taxonomy').doc('markets').get();
+  let reads = 1;
+  const def = tax.exists && tax.data() && tax.data().markets ? tax.data().markets[market] : null;
+  const cats = def && Array.isArray(def.categories) ? def.categories.map((c) => c && c.id).filter((id) => typeof id === 'string') : [];
+  const categories = {};
+  let count = 0;
+  for (const c of cats) {
+    const q = db.collection('tv_shop_items').where('status', '==', 'active').where('market', '==', market).where('category', '==', c);
+    const n = (await q.count().get()).data().count;
+    reads += 1;
+    if (!n) continue;
+    // Индекс: tv_shop_items (status, market, category, price ASC) — firestore.indexes.json (C босқичида deploy).
+    const cheapest = await q.where('price', '>', 0).orderBy('price', 'asc').limit(1).get();
+    reads += 1;
+    const p = cheapest.empty ? 0 : (cheapest.docs[0].data() || {}).price;
+    categories[c] = { minPrice: Number.isSafeInteger(p) && p > 0 ? p : 0, count: n };
+    count += n;
+  }
+  return { doc: gold.buildStatsDoc(market, { count, categories }), reads };
+}
+
+/**
  * Битта юриш. deps: {db, admin, nowMs?, cap?, fullEveryMs?, stampEveryMs?, log?}.
  * @return {Promise<object>} натижа (лог билан бир хил).
  */
@@ -112,13 +148,20 @@ async function runMarketListsBuild(deps) {
   const hashes = {};
   const counts = { ...(fresh.counts || {}) };
   const nextSeqs = { ...prevSeqs };
+  const prevStatsHashes = fresh.statsHashes && typeof fresh.statsHashes === 'object' ? fresh.statsHashes : {};
+  const statsHashes = {};
+  const statsRef = (m) => db.collection(gold.STATS_COLLECTION).doc(m);
   let written = 0;
   let stamped = 0;
   let failed = 0;
+  let statsWritten = 0;
+  let statsFailed = 0;
   for (const m of rebuild) {
+    let listDoc = null;
     try {
       const r = await readMarket(db, m, cap);
       reads += r.reads;
+      listDoc = r.doc;
       const hash = ml.listDocHash(r.doc);
       if (hash !== prevHashes[m]) {
         await listRef(m).set({ ...r.doc, builtAt: FV.serverTimestamp(), verifiedAt: FV.serverTimestamp() });
@@ -135,7 +178,25 @@ async function runMarketListsBuild(deps) {
       if (prevHashes[m]) hashes[m] = prevHashes[m];
       log({ action: 'buildMarketLists', market: m, result: 'error', errorCode: 'MARKET_LIST_BUILD_FAILED', message: String((e && e.message) || e).slice(0, 200) }, true);
     }
+    if (!gold.STATS_MARKETS.includes(m)) continue;
+    if (!listDoc) { if (prevStatsHashes[m]) statsHashes[m] = prevStatsHashes[m]; continue; }
+    // «…сўмдан» (D14). Хатоси рўйхат қуришни «муваффақиятсиз» қилмайди (акс ҳолда ҳар 5 дақиқада тўлиқ қайта қуриш).
+    try {
+      const s = await readMarketStats(db, m, listDoc);
+      reads += s.reads;
+      const sh = ml.listDocHash(s.doc);
+      if (sh !== prevStatsHashes[m]) {
+        await statsRef(m).set({ ...s.doc, updatedAt: FV.serverTimestamp() });
+        statsWritten++;
+      }
+      statsHashes[m] = sh;
+    } catch (e) {
+      statsFailed++;
+      if (prevStatsHashes[m]) statsHashes[m] = prevStatsHashes[m];
+      log({ action: 'buildMarketLists', market: m, result: 'error', errorCode: 'MARKET_STATS_BUILD_FAILED', message: String((e && e.message) || e).slice(0, 200) }, true);
+    }
   }
+  for (const m of markets) if (!rebuild.includes(m) && prevStatsHashes[m]) statsHashes[m] = prevStatsHashes[m];
   // Қайта қурилмаган маълум бозорлар: хеш сақланади; вақти келган бўлса — фақат `verifiedAt`.
   for (const m of markets) {
     if (rebuild.includes(m) || !prevHashes[m]) continue;
@@ -154,6 +215,8 @@ async function runMarketListsBuild(deps) {
   for (const m of removed) {
     try {
       await listRef(m).delete();
+      if (gold.STATS_MARKETS.includes(m)) await statsRef(m).delete();
+      delete statsHashes[m];
       delete counts[m];
       delete nextSeqs[m];
     } catch (e) {
@@ -168,6 +231,7 @@ async function runMarketListsBuild(deps) {
     v: ml.META_VERSION,
     seqs: nextSeqs,
     hashes,
+    statsHashes,
     counts,
     markets,
     lastFullAtMs: full && failed === 0 ? nowMs : (Number(fresh.lastFullAtMs) || (full ? 0 : nowMs)),
@@ -185,6 +249,8 @@ async function runMarketListsBuild(deps) {
     listsWritten: written,
     listsStamped: stamped,
     listsRemoved: removed.length,
+    statsWritten,
+    statsFailed,
     failed,
     readsEstimate: reads,
     durationMs: Date.now() - started,
@@ -213,4 +279,4 @@ function attachMarketLists(exportsObj, { functions, db, admin }) {
     });
 }
 
-module.exports = { markMarketListsDirty, runMarketListsBuild, readMarket, taxonomyMarkets, attachMarketLists };
+module.exports = { markMarketListsDirty, runMarketListsBuild, readMarket, readMarketStats, taxonomyMarkets, attachMarketLists };

@@ -153,6 +153,68 @@ async function main() {
     assert.deepStrictEqual((await listDoc('livestock')).data().items, []);
   });
 
+  // ── «…сўмдан» (D14, Тилла бозори, эга 2026-12-18): market_stats/gold ──
+  const statsDoc = (m) => db.collection('market_stats').doc(m).get();
+  const goldCats = [{ id: 'earrings' }, { id: 'rings' }, { id: 'pendants' }];
+  await check('S1 gold siyrak: market_stats/gold ro\'yxatdan (qo\'shimcha o\'qishsiz) - bo\'lim bo\'yicha eng kam narx (>0) va son; boshqa bozorlarda stats YO\'Q', async () => {
+    await db.doc('taxonomy/markets').set({ version: 3, markets: { livestock: {}, farm: {}, gold: { categories: goldCats } } });
+    await write('g1', item('gold', { category: 'earrings', price: 4860000 }));
+    await write('g2', item('gold', { category: 'earrings', price: 3200000 }));
+    await write('g3', item('gold', { category: 'rings', price: 0, priceUnit: 'negotiable' }));
+    await write('g_pend', item('gold', { category: 'rings', price: 1, status: 'pending' }));
+    clock += ml.FULL_REBUILD_MS;
+    const r = await run();
+    assert.strictEqual(r.statsWritten, 1);
+    const s = (await statsDoc('gold')).data();
+    assert.deepStrictEqual([s.v, s.market, s.count, s.categories], [1, 'gold', 3, {
+      earrings: { minPrice: 3200000, count: 2 }, rings: { minPrice: 0, count: 1 },
+    }]);
+    assert.ok(s.updatedAt, 'updatedAt');
+    assert.ok(!JSON.stringify(s).includes(PHONE), 'PII yo\'q');
+    assert.strictEqual((await statsDoc('livestock')).exists, false);
+    assert.strictEqual((await statsDoc('farm')).exists, false);
+    const meta = (await db.doc('server_config/market_lists_meta').get()).data();
+    assert.ok(meta.statsHashes && meta.statsHashes.gold, 'meta.statsHashes');
+  });
+  await check('S2 narx o\'zgarmasa stats QAYTA YOZILMAYDI; arzonroq e\'lon faollashsa - yangilanadi; sotildi (sold) - chiqadi', async () => {
+    const t1 = (await statsDoc('gold')).updateTime.toMillis();
+    await write('g1', { ...(await db.doc('tv_shop_items/g1').get()).data(), title: 'Yangi nom' });
+    clock += 5 * 60000;
+    const r = await run();
+    assert.deepStrictEqual([r.markets, r.statsWritten], [['gold'], 0]);
+    assert.strictEqual((await statsDoc('gold')).updateTime.toMillis(), t1, 'mazmun bir xil - yozuv yo\'q');
+    await write('g_pend', { ...(await db.doc('tv_shop_items/g_pend').get()).data(), status: 'active' });
+    await write('g2', { ...(await db.doc('tv_shop_items/g2').get()).data(), status: 'sold' });
+    clock += 5 * 60000;
+    assert.strictEqual((await run()).statsWritten, 1);
+    assert.deepStrictEqual((await statsDoc('gold')).data().categories, {
+      earrings: { minPrice: 4860000, count: 1 }, rings: { minPrice: 1, count: 2 },
+    });
+  });
+  await check('S3 gold zich (> cap): bo\'lim so\'rovlari (count + eng arzon) - natija siyrak bilan bir xil shaklda', async () => {
+    await write('g4', item('gold', { category: 'pendants', price: 700000 }));
+    await write('g5', item('gold', { category: 'pendants', price: 650000 }));
+    clock += 5 * 60000;
+    const r = await run();
+    assert.strictEqual((await listDoc('gold')).data().complete, false, 'zich');
+    assert.strictEqual(r.statsFailed, 0);
+    const s = (await statsDoc('gold')).data();
+    assert.deepStrictEqual([s.count, s.categories], [5, {
+      earrings: { minPrice: 4860000, count: 1 }, pendants: { minPrice: 650000, count: 2 }, rings: { minPrice: 1, count: 2 },
+    }]);
+    const direct = await build.readMarketStats(db, 'gold', { complete: false });
+    assert.deepStrictEqual(direct.doc.categories, s.categories);
+    assert.strictEqual(direct.reads, 1 + 3 * 2, 'taksonomiya + har bo\'lim count + eng arzon');
+  });
+  await check('S4 gold taksonomiyadan chiqsa - market_lists/gold va market_stats/gold o\'chadi', async () => {
+    await db.doc('taxonomy/markets').set({ version: 4, markets: { livestock: {}, farm: {} } });
+    clock += ml.FULL_REBUILD_MS;
+    await run();
+    assert.strictEqual((await listDoc('gold')).exists, false);
+    assert.strictEqual((await statsDoc('gold')).exists, false);
+    assert.strictEqual((await db.doc('server_config/market_lists_meta').get()).data().statsHashes.gold, undefined);
+  });
+
   const failed = results.filter((x) => !x).length;
   console.log(`\n${results.length - failed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

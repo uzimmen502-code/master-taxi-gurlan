@@ -15,6 +15,10 @@
  *     2026-11-19 (эга): `settings/app.shopItemAutoApprove == true` → янги / expired таҳрири / renew — дарҳол `active`
  *     (+30 кун, moderatedBy 'auto', moderationReason 'auto'); active таҳрири — active қолади. Калит 60 с кешланади.
  *   - `adminModerateListing` — approve/reject, транзакция + `admin_audit` (kind `listing_moderation`).
+ *     2026-12-18 (эга, «Тилла бозори» round 2): ФАҚАТ тилла эълони (tv_shop_items, market 'gold') — `reject` фаол
+ *     эълондан ҳам (бозордан олиш) ва янги қарор `block` (pending/active/rejected/expired/archived/sold → blocked);
+ *     сабаб мажбурий, сотувчига хабар, аудит; мақсад ҳолатида бўлса — ўзгаришсиз `changed:false` (такрор чақирув).
+ *     Бошқа бозорлар/коллекциялар — аввалгидек (`planAdminModeration`).
  *     2026-11-15 (эга): «админ тузатиб тасдиқлайди» — tv_shop_items учун ихтиёрий `edits` (фақат approve билан;
  *     title/description/price/priceUnit/category/attrs/imported/photoUrls-қисм-тўплам) ва `rejected → active`.
  *     Таҳрир + тасдиқ бир ёзувда (статус ўзгаради, moderatedAt янгиланади) — триггер уни эга таҳрири деб олмайди.
@@ -114,6 +118,17 @@ const MESSAGES = Object.freeze({
     uz_Cyrl: { title: '⛔ Эълон қабул қилинмади', body: '«{title}»: {reason}' },
     uz_Latn: { title: '⛔ E\'lon qabul qilinmadi', body: '«{title}»: {reason}' },
     ru: { title: '⛔ Объявление отклонено', body: '«{title}»: {reason}' },
+  },
+  // Тилла бозори (эга 2026-12-18, round 2): админ ФАОЛ эълонни рад этди (бозордан олди) ёки блоклади.
+  listing_removed: {
+    uz_Cyrl: { title: '⛔ Эълон бозордан олинди', body: '«{title}»: {reason}' },
+    uz_Latn: { title: '⛔ E\'lon bozordan olindi', body: '«{title}»: {reason}' },
+    ru: { title: '⛔ Объявление снято с рынка', body: '«{title}»: {reason}' },
+  },
+  listing_blocked: {
+    uz_Cyrl: { title: '🚫 Эълон блокланди', body: '«{title}»: {reason}' },
+    uz_Latn: { title: '🚫 E\'lon bloklandi', body: '«{title}»: {reason}' },
+    ru: { title: '🚫 Объявление заблокировано', body: '«{title}»: {reason}' },
   },
   listing_expired: {
     uz_Cyrl: { title: '⏳ Эълон муддати тугади', body: '«{title}» бозордан олинди. Янгилаш учун эълонингизни очинг.' },
@@ -369,7 +384,11 @@ function buildModerationPatch(collection, decision, { cur, actor, reason, nowMs,
     }
     return p;
   }
-  const p = { ...base, status: REJECT_STATUS[collection], rejectReason: reason, rejectedAt: fv.ts() };
+  // reject | block (block — фақат тилла эълони, `planAdminModeration` текширади). Сабаб иккаласида ҳам `rejectReason`.
+  const status = decision === 'block' ? BLOCK_STATUS : REJECT_STATUS[collection];
+  const p = { ...base, status, rejectReason: reason, rejectedAt: fv.ts() };
+  // Сервер авто-рад коди (Тилла бозори) админ қароридан кейин қолмайди (approve'даги каби).
+  if (collection === 'tv_shop_items') p.rejectCode = fv.del();
   if (collection !== 'tv_shop_items') {
     p.adminNote = reason; // мавжуд UI шу майдонни кўрсатади
     p.updatedAt = fv.ts();
@@ -416,6 +435,52 @@ const APPROVE_FROM = Object.freeze({
   realty_listings: ['pending'],
   ads: ['pending'],
 });
+
+// ── Тилла бозори (эга 2026-12-18, round 2): админ фаол эълонни бозордан олади / блоклайди ──
+/** Админ қарорлари. `block` — фақат тилла эълони (tv_shop_items, market 'gold'). */
+const ADMIN_DECISIONS = Object.freeze(['approve', 'reject', 'block']);
+const BLOCK_STATUS = 'blocked';
+/** Тилла эълонини рад этиш мумкин бўлган ҳолатлар (фаол эълонни бозордан олиш ҳам). */
+const GOLD_REJECT_FROM = Object.freeze(['pending', 'active']);
+/** Тилла эълонини блоклаш мумкин бўлган ҳолатлар (`deleted`дан эмас; `blocked` — ўзгаришсиз). */
+const GOLD_BLOCK_FROM = Object.freeze(['pending', 'active', 'rejected', 'expired', 'archived', 'sold']);
+
+/**
+ * Админ модерация ўтиши (тоза). [cur] — жорий ҳужжат (транзакция ичида ўқилган).
+ *   → {error: {status, code}}                     — рухсат йўқ (HttpsError'га айланади);
+ *   → {noop: true, nextStatus}                     — тилла эълони аллақачон мақсад ҳолатида (ёзув/аудит/хабар йўқ);
+ *   → {noop: false, nextStatus, notifyKey, dataType} — ёзилади.
+ * Тилла бўлмаган ҳужжатлар — аввалгидек: approve APPROVE_FROM'дан, reject фақат pending'дан, block йўқ.
+ */
+function planAdminModeration(collection, decision, cur) {
+  const c = cur || {};
+  const st = String(c.status || '');
+  const notPending = { error: { status: 'failed-precondition', code: 'LISTING_NOT_PENDING' } };
+  const goldItem = collection === 'tv_shop_items' && gold.isGold(c);
+  if (decision === 'approve') {
+    if (!(APPROVE_FROM[collection] || []).includes(st)) return notPending;
+    return { noop: false, nextStatus: 'active', notifyKey: 'listing_approved', dataType: 'listing_approved' };
+  }
+  if (decision === 'block') {
+    if (!goldItem) return { error: { status: 'failed-precondition', code: 'DECISION_NOT_SUPPORTED' } };
+    if (st === BLOCK_STATUS) return { noop: true, nextStatus: BLOCK_STATUS };
+    if (!GOLD_BLOCK_FROM.includes(st)) return notPending;
+    return { noop: false, nextStatus: BLOCK_STATUS, notifyKey: 'listing_blocked', dataType: 'listing_blocked' };
+  }
+  if (decision !== 'reject') return { error: { status: 'invalid-argument', code: 'DECISION_INVALID' } };
+  const next = REJECT_STATUS[collection];
+  if (goldItem) {
+    if (st === next) return { noop: true, nextStatus: next };
+    if (!GOLD_REJECT_FROM.includes(st)) return notPending;
+    return {
+      noop: false, nextStatus: next, dataType: 'listing_rejected',
+      notifyKey: st === 'active' ? 'listing_removed' : 'listing_rejected',
+    };
+  }
+  if (st !== 'pending') return notPending;
+  return { noop: false, nextStatus: next, notifyKey: 'listing_rejected', dataType: 'listing_rejected' };
+}
+
 const AUDIT_VALUE_MAX = 300;
 const ATTRS_MAX = 20;
 const ATTR_KEY_MAX = 40;
@@ -872,9 +937,11 @@ function attachMarketModeration(exportsObj, deps) {
     const actor = await requireCallerRoles(context, ADMIN_ROLES, 'Admin role required');
     const { collection, id, ref } = parseTarget(data);
     const decision = String((data && data.decision) || '');
-    if (decision !== 'approve' && decision !== 'reject') throw fail('invalid-argument', 'DECISION_INVALID');
+    if (!ADMIN_DECISIONS.includes(decision)) throw fail('invalid-argument', 'DECISION_INVALID');
+    // block — фақат тилла эълони (бозор транзакцияда текширилади).
+    if (decision === 'block' && collection !== 'tv_shop_items') throw fail('invalid-argument', 'DECISION_NOT_SUPPORTED');
     let reason = null;
-    if (decision === 'reject') {
+    if (decision !== 'approve') {
       reason = normalizeReason(data && data.reason);
       if (!reason) throw fail('invalid-argument', 'REASON_REQUIRED');
     }
@@ -903,8 +970,12 @@ function attachMarketModeration(exportsObj, deps) {
         if (!snap.exists) throw fail('not-found', 'LISTING_NOT_FOUND');
         const cur = snap.data() || {};
         if (collection === 'ads' && cur.type !== 'cheap_product') throw fail('invalid-argument', 'COLLECTION_INVALID');
-        const allowedFrom = decision === 'approve' ? APPROVE_FROM[collection] : ['pending'];
-        if (!allowedFrom.includes(cur.status)) throw fail('failed-precondition', 'LISTING_NOT_PENDING', { status: String(cur.status || '') });
+        const plan = planAdminModeration(collection, decision, cur);
+        if (plan.error) throw fail(plan.error.status, plan.error.code, { status: String(cur.status || '') });
+        // Тилла: аллақачон мақсад ҳолатида (такрор чақирув / икки админ бир вақтда) — ёзув, аудит, хабар йўқ.
+        if (plan.noop) {
+          return { noop: true, cur, nextStatus: plan.nextStatus, previousStatus: cur.status, editedFields: [], expiresAt: null };
+        }
         let edit = { patch: {}, changes: [] };
         if (hasEdits) {
           try {
@@ -935,6 +1006,7 @@ function attachMarketModeration(exportsObj, deps) {
           cur: merged, nextStatus: patch.status, previousStatus: cur.status,
           editedFields: edit.changes.map((x) => x.field),
           expiresAt: patch.expiresAt ? millisOf(patch.expiresAt) : null,
+          notifyKey: plan.notifyKey, dataType: plan.dataType,
         };
       });
     } catch (e) {
@@ -943,16 +1015,19 @@ function attachMarketModeration(exportsObj, deps) {
       if (e instanceof HttpsError) throw e;
       throw fail('internal', 'MODERATION_WRITE_FAILED');
     }
+    if (result.noop) {
+      log({ action: 'adminModerateListing', collection, listingId: id, userId: actor, decision, result: 'noop', status: result.nextStatus, duration: Date.now() - started });
+      return { ok: true, collection, id, status: result.nextStatus, changed: false, expiresAt: null, editedFields: [] };
+    }
     // ads хабарини `onAdUpdate` юборади (иккинчи push бўлмасин).
     let notified = false;
     if (collection !== 'ads') {
       const phone = await ownerPhoneOf(collection, ref, result.cur);
-      notified = decision === 'approve'
-        ? await notify(collection, id, phone, 'listing_approved', { title: titleOf(result.cur) }, 'listing_approved')
-        : await notify(collection, id, phone, 'listing_rejected', { title: titleOf(result.cur), reason }, 'listing_rejected');
+      notified = await notify(collection, id, phone, result.notifyKey,
+        { title: titleOf(result.cur), ...(reason ? { reason } : {}) }, result.dataType);
     }
     log({ action: 'adminModerateListing', collection, listingId: id, userId: actor, decision, result: 'ok', status: result.nextStatus, previousStatus: result.previousStatus, editedFields: result.editedFields, notified, duration: Date.now() - started });
-    return { ok: true, collection, id, status: result.nextStatus, expiresAt: result.expiresAt, editedFields: result.editedFields };
+    return { ok: true, collection, id, status: result.nextStatus, changed: true, expiresAt: result.expiresAt, editedFields: result.editedFields };
   });
 
   // ── 3. Эга: янгилаш ──
@@ -1210,6 +1285,10 @@ module.exports = {
   EDITABLE_FIELDS,
   EDIT_COLLECTIONS,
   APPROVE_FROM,
+  ADMIN_DECISIONS,
+  GOLD_REJECT_FROM,
+  GOLD_BLOCK_FROM,
+  planAdminModeration,
   planExpiry,
   needsPhotosToReopen,
   PHOTOS_REQUIRED_MESSAGES,

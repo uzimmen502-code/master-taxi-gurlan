@@ -204,6 +204,9 @@ async function main() {
       ['tv_shop_items/s1', { status: 'active', kind: 'product', districtId: 'gurlan', createdAt: at(1), priceTracked: 5, priceSince: at(40) }],
       ['tv_shop_items/s2', { status: 'active', kind: 'service', districtId: 'gurlan', createdAt: at(30), priceTracked: 9000,
         priceSince: at(4), priceHistory: [{ price: 10000 }] }],
+      // Тилла бозори (лид қарори 2026-12-18, D3): янги + арзонлашган тилла эълони — сонларга КИРМАЙДИ (select'да market).
+      ['tv_shop_items/gold1', { status: 'active', kind: 'product', market: 'gold', districtId: 'gurlan', createdAt: at(1),
+        priceTracked: 4000000, priceSince: at(4), priceHistory: [{ price: 4500000 }] }],
       ['businesses/b1', { status: 'active', category: 'manufacturing', districtId: 'xiva', createdAt: at(5) }],
       ['businesses/b2', { status: 'active', category: 'retail', districtId: 'gurlan', createdAt: at(5) }],
       ['wholesale_products/w1', { status: 'active', market: 'wholesale', publishedAt: at(6), createdAt: at(30) }],

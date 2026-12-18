@@ -213,6 +213,13 @@ check('DP11 ҳақиқий манбалар: ads турлари, дўкон ма
   assert.strictEqual(dd.priceDropped({ priceTracked: 0, priceHistory: [{ price: 5 }] }), false);
   assert.deepStrictEqual(keysOf(src.shopPriceDrops, { status: 'active', priceTracked: 1, priceHistory: [{ price: 2 }] }), ['news.priceDrops']);
   assert.deepStrictEqual(keysOf(src.shopPriceDrops, { status: 'pending', priceTracked: 1, priceHistory: [{ price: 2 }] }), []);
+  // Тилла бозори (лид қарори 2026-12-18, D3): Аралашни очадиган «маҳсулотлар» / «арзонлашганлар»да саналмайди; бошқа
+  // бозорлар — аввалгидек; `market` select() рўйхатида (акс ҳолда ҳисоб уни кўрмайди).
+  assert.deepStrictEqual(keysOf(src.shopItems, { status: 'active', market: 'gold' }), []);
+  assert.deepStrictEqual(keysOf(src.shopItems, { status: 'active', market: 'appliances' }), ['news.products']);
+  assert.deepStrictEqual(keysOf(src.shopPriceDrops, { status: 'active', market: 'gold', priceTracked: 1, priceHistory: [{ price: 2 }] }), []);
+  assert.deepStrictEqual(keysOf(src.shopPriceDrops, { status: 'active', market: 'farm', priceTracked: 1, priceHistory: [{ price: 2 }] }), ['news.priceDrops']);
+  assert.ok(src.shopItems.fields.includes('market') && src.shopPriceDrops.fields.includes('market'));
   assert.deepStrictEqual(keysOf(src.businesses, { status: 'active', category: 'manufacturing' }), ['news.businesses', 'opportunities.factories']);
   assert.deepStrictEqual(keysOf(src.businesses, { status: 'blocked', category: 'manufacturing' }), []);
   // Эга 2026-12-17: ҳамма заводлар — «тасдиқланган ишлаб чиқарувчи» шарти йўқ (pending/rejected/йўқ — ҳам саналади).

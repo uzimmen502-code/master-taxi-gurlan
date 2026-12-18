@@ -165,6 +165,11 @@ function periodKeyOf(nowMs, periodMinutes) {
 // `bump(d, add)` — кўринадиган ҳужжат учун калитларни санайди (`add('news', 'ads')`). Манбалар — инвентар (docs).
 // `probe` — шартнома тести учун намуна ҳужжатлар (daily_digest_pure.test.js DP10).
 const ACTIVE = (d) => d.status === 'active';
+/**
+ * Тилла бозори эълони (лид қарори 2026-12-18, D3): «Маҳсулотлар» ва «Арзонлашганлар» қаторлари Аралашни очади, у ерда
+ * тилла кўрсатилмайди — сон кўрингани билан бир хил бўлсин. Тилла қатори керак бўлса — алоҳида эга қарори.
+ */
+const IS_GOLD = (d) => d.market === 'gold';
 const districtIdOf = (d) => d.districtId;
 /** Нарх пасайдими (соф): product_promo — `priceHistory` охирги даври нархи жорий `priceTracked`дан қиммат. */
 function priceDropped(d) {
@@ -191,21 +196,21 @@ const SOURCES = Object.freeze([
   {
     // tv_shop_items (дўкон маҳсулоти/хизмати): createdAt — мижоз serverTimestamp, `kind` product|service (rules:932).
     key: 'shopItems', collection: 'tv_shop_items', created: { field: 'createdAt', kind: 'ts' },
-    fields: ['createdAt', 'status', 'kind', 'districtId'],
+    fields: ['createdAt', 'status', 'kind', 'districtId', 'market'],
     districtOf: districtIdOf,
     bump: (d, add) => {
-      if (!ACTIVE(d)) return;
+      if (!ACTIVE(d) || IS_GOLD(d)) return;
       add('news', d.kind === 'service' ? 'services' : 'products');
     },
-    probe: [{ status: 'active', kind: 'service' }, { status: 'active' }],
+    probe: [{ status: 'active', kind: 'service' }, { status: 'active' }, { status: 'active', market: 'gold' }],
   },
   {
     // Арзонлашган маҳсулотлар: product_promo.js (21-қатор: priceTracked/priceSince/priceHistory — фақат сервер; 322–326:
     // нарх ўзгарса priceSince = ўзгариш вақти, эски давр priceHistory'га). Соат — нарх ўзгарган вақт.
     key: 'shopPriceDrops', collection: 'tv_shop_items', created: { field: 'priceSince', kind: 'ts' },
-    fields: ['priceSince', 'status', 'priceTracked', 'priceHistory', 'districtId'],
+    fields: ['priceSince', 'status', 'priceTracked', 'priceHistory', 'districtId', 'market'],
     districtOf: districtIdOf,
-    bump: (d, add) => { if (ACTIVE(d) && priceDropped(d)) add('news', 'priceDrops'); },
+    bump: (d, add) => { if (ACTIVE(d) && !IS_GOLD(d) && priceDropped(d)) add('news', 'priceDrops'); },
     probe: [{ status: 'active', priceTracked: 1, priceHistory: [{ price: 2 }] }],
   },
   {

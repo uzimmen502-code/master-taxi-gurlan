@@ -94,15 +94,21 @@ const kAvaPatrolGap = 8.0;
 
 double _secs(Duration d) => d.inMicroseconds / 1e6;
 
+/// Секин бошланиб, секин тўхташ (ease in/out, синус бўйича) — аниқ тескариси бор ([_easeInverse]): тўхтаб қолган жойдан
+/// давом этганда робот сакрамайди.
+double _ease(double t) => (1 - math.cos(math.pi * t.clamp(0.0, 1.0))) / 2;
+
+double _easeInverse(double y) => math.acos(1 - 2 * y.clamp(0.0, 1.0)) / math.pi;
+
 /// Патрул даврининг [seconds] (давра бошидан) пайтидаги ўрни: 0 — йўл тепаси, 1 — пасти. 0–20 с пастга, 20–22 с
-/// пастда тўхтайди, 22–42 с тепага, 42–44 с тепада тўхтайди (ҳаракат — [Curves.easeInOut]).
+/// пастда тўхтайди, 22–42 с тепага, 42–44 с тепада тўхтайди (ҳаракат — [_ease]).
 double avaPatrolFraction(double seconds) {
   final leg = _secs(kAvaPatrolLeg);
   final pause = _secs(kAvaPatrolPause);
   final s = seconds % _secs(kAvaPatrolCycle);
-  if (s < leg) return Curves.easeInOut.transform(s / leg);
+  if (s < leg) return _ease(s / leg);
   if (s < leg + pause) return 1;
-  if (s < 2 * leg + pause) return 1 - Curves.easeInOut.transform((s - leg - pause) / leg);
+  if (s < 2 * leg + pause) return 1 - _ease((s - leg - pause) / leg);
   return 0;
 }
 
@@ -119,21 +125,8 @@ double avaPatrolSecondsFor(double f, {required bool down}) {
   final leg = _secs(kAvaPatrolLeg);
   final pause = _secs(kAvaPatrolPause);
   final v = f.clamp(0.0, 1.0);
-  if (down) return v >= 1 ? leg : leg * _easeInOutInverse(v);
-  return v <= 0 ? 2 * leg + pause : leg + pause + leg * _easeInOutInverse(1 - v);
-}
-
-double _easeInOutInverse(double y) {
-  var lo = 0.0, hi = 1.0;
-  for (var i = 0; i < 40; i++) {
-    final mid = (lo + hi) / 2;
-    if (Curves.easeInOut.transform(mid) < y) {
-      lo = mid;
-    } else {
-      hi = mid;
-    }
-  }
-  return (lo + hi) / 2;
+  if (down) return v >= 1 ? leg : leg * _easeInverse(v);
+  return v <= 0 ? 2 * leg + pause : leg + pause + leg * _easeInverse(1 - v);
 }
 
 /// Патрул йўли — робот ТЕПА четининг оралиғи (экранда): тепа — қидирув майдончаси пастидан [kAvaPatrolGap] +
@@ -734,7 +727,8 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
     final lane = _lane();
     final span = lane.bottom - lane.top;
     final at = y.clamp(lane.top, lane.bottom).toDouble();
-    final down = !_patrolOwns || avaPatrolGoingDown(_patrolSeconds);
+    // Йўналиш сақланади (сурилгандан кейин ҳам); биринчи марта — давра боши, пастга.
+    final down = avaPatrolGoingDown(_patrolSeconds);
     final keep = _patrolOwns && oldSearch == _patrolSearch;
     if (!keep) {
       final f = span <= 0 ? 1.0 : (at - lane.top) / span;

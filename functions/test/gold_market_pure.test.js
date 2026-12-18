@@ -220,6 +220,33 @@ check('M1 planShopItemWrite: archived → pending = unarchive_pending (эга ё
   assert.strictEqual(m.planShopItemWrite({ ...b, status: 'pending' }, { ...b, status: 'pending', submittedAt: ts(2) }, NOW), null, 'ўз белгиси — цикл йўқ');
   assert.deepStrictEqual([...m.GOLD_PLANS], ['create_pending', 'edit_pending', 'renew_pending', 'unarchive_pending']);
 });
+check('M1b sellerName / landmark ўзгариши — контент (active → edit_pending, P1-rules сўрови); нарх-фақат — йўқ', () => {
+  const b = { ownerPhone: '998901112233', market: 'gold', title: 'a', status: 'active', sellerName: 'А', landmark: 'x' };
+  assert.deepStrictEqual(m.planShopItemWrite(b, { ...b, sellerName: 'Б' }, NOW), { kind: 'edit_pending', fromStatus: 'active' });
+  assert.deepStrictEqual(m.planShopItemWrite(b, { ...b, landmark: 'y' }, NOW), { kind: 'edit_pending', fromStatus: 'active' });
+  const noLm = { ...b }; delete noLm.landmark;
+  assert.deepStrictEqual(m.planShopItemWrite(b, noLm, NOW), { kind: 'edit_pending', fromStatus: 'active' }, 'мўлжал ўчирилди');
+  assert.strictEqual(m.planShopItemWrite(b, { ...b, price: 5 }, NOW), null);
+  assert.ok(m.CONTENT_FIELDS.includes('sellerName') && m.CONTENT_FIELDS.includes('landmark'));
+  assert.ok(m.CONTENT_FIELDS.includes('photoThumbs') && m.CONTENT_FIELDS.includes('photoZoom'));
+});
+check('M1c сервер кўчириши (tv_shop → tv_shop_u): 320/1600 px ҳам жуфтма-жуфт кўчса — қайта модерация ЭМАС; бошқа расм — контент', () => {
+  const B = 'demo.firebasestorage.app';
+  const u = (p) => `https://firebasestorage.googleapis.com/v0/b/${B}/o/${encodeURIComponent(p)}?alt=media`;
+  const b = { ownerPhone: '998901112233', market: 'gold', title: 'a', status: 'active',
+    photoUrls: [u('tv_shop/998901112233/a.jpg')], photoUrl: u('tv_shop/998901112233/a.jpg'),
+    photoThumbs: [u('tv_shop/998901112233/a_320.jpg')], photoZoom: [u('tv_shop/998901112233/a_1600.jpg')] };
+  const moved = { ...b, mediaRelocatedAt: ts(5),
+    photoUrls: [u('tv_shop_u/Uid1/a.jpg')], photoUrl: u('tv_shop_u/Uid1/a.jpg'),
+    photoThumbs: [u('tv_shop_u/Uid1/a_320.jpg')], photoZoom: [u('tv_shop_u/Uid1/a_1600.jpg')] };
+  assert.strictEqual(m.shopItemMediaRelocated(b, moved), true);
+  assert.strictEqual(m.planShopItemWrite(b, moved, NOW), null);
+  const onlyMain = { ...moved, photoThumbs: b.photoThumbs, photoZoom: b.photoZoom };
+  assert.strictEqual(m.shopItemMediaRelocated(b, onlyMain), true, 'фақат асосий кўчди — ҳам кўчириш');
+  const swapped = { ...moved, photoThumbs: [u('tv_shop_u/Uid1/other_320.jpg')] };
+  assert.strictEqual(m.shopItemMediaRelocated(b, swapped), false);
+  assert.deepStrictEqual(m.planShopItemWrite(b, swapped, NOW), { kind: 'edit_pending', fromStatus: 'active' });
+});
 check('M2 buildGoldRejectPatch: rejected + rejectCode + матн + auto; кунлик чек — moderationReason daily_limit; submittedAt фақат яратишда', () => {
   const p = m.buildGoldRejectPatch({ code: 'GOLD_ATTR_INVALID', reason: 'r', fv, withSubmitted: true });
   assert.deepStrictEqual(p, {

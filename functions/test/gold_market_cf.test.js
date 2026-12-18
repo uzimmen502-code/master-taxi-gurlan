@@ -206,6 +206,11 @@ async function main() {
     await items.doc('g8b').set(goldItem({ status: 'active' }));
     const bad = await writeAndTrigger('g8b', (ref) => ref.update({ photoUrls: [], photoUrl: '' }));
     assert.strictEqual(bad.data.status, 'rejected'); assert.strictEqual(bad.data.rejectCode, 'GOLD_PHOTOS_INVALID');
+    // P1-rules сўрови: сотувчи исми / мўлжал ўзгарса — қайта модерация.
+    await items.doc('g8c').set(goldItem({ status: 'active' }));
+    assert.strictEqual((await writeAndTrigger('g8c', (ref) => ref.update({ sellerName: 'Бошқа исм' }))).data.status, 'pending');
+    await items.doc('g8d').set(goldItem({ status: 'active' }));
+    assert.strictEqual((await writeAndTrigger('g8d', (ref) => ref.update({ landmark: 'Янги мўлжал' }))).data.status, 'pending');
   });
 
   await check('G9 архивдан қайтариш: renewMarketListing (archived → pending, unarchive), триггер — ёзув йўқ; эга ўзи ёзса — белги қўйилади', async () => {

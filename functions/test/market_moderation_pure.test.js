@@ -19,7 +19,7 @@ const NOW = Date.UTC(2026, 10, 15, 12, 0, 0);
 const DAY = 24 * 60 * 60 * 1000;
 
 check('P1 contentChanged: ҳар бир контент майдони (+ ўчириш) — true', () => {
-  const base = { title: 'a', photoUrls: ['x'], photoUrl: 'x', description: 'd', price: 1, priceUnit: 'kg', market: 'farm', category: 'c', attrs: { a: 1 }, imported: false };
+  const base = { title: 'a', photoUrls: ['x'], photoUrl: 'x', description: 'd', price: 1, priceUnit: 'kg', market: 'farm', category: 'c', attrs: { a: 1 }, imported: false, sellerName: 's', landmark: 'l', photoThumbs: ['xt'], photoZoom: ['xz'] };
   for (const k of m.CONTENT_FIELDS) {
     const after = { ...base, [k]: k === 'attrs' ? { a: 2 } : k === 'photoUrls' ? ['y'] : k === 'imported' ? true : k === 'price' ? 2 : 'z' };
     assert.strictEqual(m.contentChanged(base, after), true, k);

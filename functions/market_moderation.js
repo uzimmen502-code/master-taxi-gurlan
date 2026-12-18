@@ -86,7 +86,12 @@ const EXPIRING = Object.freeze(['tv_shop_items', 'realty_listings', 'ads']);
  */
 const CONTENT_FIELDS = Object.freeze([
   'title', 'photoUrls', 'photoUrl', 'description', 'market', 'category', 'attrs', 'imported',
+  // Тилла бозори (2026-12-18, P1-rules сўрови): сотувчи исми ва оммавий мўлжал — ҳам контент (бошқа бозорларда йўқ);
+  // 320 / 1600 px рўйхатлари (rules уларни фақат photoUrls билан бирга ўзгартиради — аниқлик учун).
+  'sellerName', 'landmark', 'photoThumbs', 'photoZoom',
 ]);
+/** Расм рўйхатлари (сервер кўчириши текширувида жуфтма-жуфт солиштирилади). */
+const PHOTO_LIST_FIELDS = Object.freeze(['photoUrls', 'photoThumbs', 'photoZoom']);
 /** Контент таҳририда `pending`га қайтадиган ҳолатлар (эга қарори 4: active/expired). */
 const EDIT_RESUBMIT_STATUSES = Object.freeze(['active', 'expired']);
 
@@ -177,14 +182,16 @@ function shopItemMediaRelocated(before, after) {
   if (!m || typeof m.toMillis !== 'function') return false;
   const pm = b.mediaRelocatedAt;
   if (pm && typeof pm.toMillis === 'function' && pm.toMillis() === m.toMillis()) return false;
-  const others = CONTENT_FIELDS.filter((k) => k !== 'photoUrls' && k !== 'photoUrl');
+  const others = CONTENT_FIELDS.filter((k) => k !== 'photoUrl' && !PHOTO_LIST_FIELDS.includes(k));
   if (others.some((k) => stableStringify(b[k]) !== stableStringify(a[k]))) return false;
   const pair = (x, y) => x === y || isMediaRelocationPair(x, y, 'tv_shop', TV_SHOP_UID_ROOT);
   let changed = 0;
-  const bl = Array.isArray(b.photoUrls) ? b.photoUrls : null;
-  const al = Array.isArray(a.photoUrls) ? a.photoUrls : null;
-  if (!bl !== !al) return false;
-  if (bl) {
+  // photoUrls ва (Тилла бозори) 320/1600 px рўйхатлари — ҳар бири ўша узунликда, жуфтма-жуфт кўчирилган.
+  for (const f of PHOTO_LIST_FIELDS) {
+    const bl = Array.isArray(b[f]) ? b[f] : null;
+    const al = Array.isArray(a[f]) ? a[f] : null;
+    if (!bl !== !al) return false;
+    if (!bl) continue;
     if (bl.length !== al.length) return false;
     for (let i = 0; i < bl.length; i += 1) {
       if (!pair(bl[i], al[i])) return false;

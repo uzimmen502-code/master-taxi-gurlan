@@ -229,8 +229,8 @@ require('./tv_liked_mirror').attachTvLikedMirror(exports, { functions, db });
 require('./market_lists_build').attachMarketLists(exports, { functions, db, admin });
 // Ўчирилган маҳсулот абадий қолмасин (эга 2026-12-03): `status: deleted` → эганинг ўз расмлари Storage'дан, ҳужжат —
 // тўлиқ ўчирилади (`onShopItemDeletedPurge`; қолдиқ — tools/purge_deleted_shop_items.js).
-// 2026-12-18: + таҳрирда олиб ташланган расмлар, 320/1600 px рўйхатлари, `tv_shop_u/<uid>/` (эга uid'и — ownerUidSvc),
-// бутунлай ўчирилган ҳужжат (`onShopItemHardDeletedPurge` — янги).
+// 2026-12-18: + 320/1600 px рўйхатлари, `tv_shop_u/<uid>/` (эга uid'и — ownerUidSvc), бутунлай ўчирилган ҳужжат
+// (`onShopItemHardDeletedPurge` — янги). Таҳрирда олиб ташланган расмга тегилмайди (лид қарори 2026-12-18).
 require('./shop_item_purge').attachShopItemPurge(exports, { functions, db, admin, canonicalUid, ownerUidSvc });
 // Давра албоми (эга 2026-12-07): юкловчи ўз суратини даврадан чиққандан кейин ҳам ўчира олади (сервер, эгалик — ёзувдан).
 require('./circle_album').attachCircleAlbum(exports, { functions, db, admin, callerPhone, canonicalUid });

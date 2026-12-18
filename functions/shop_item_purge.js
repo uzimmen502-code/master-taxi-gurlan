@@ -21,21 +21,20 @@
  * `deleted` бўлса — ишланган ёки қолдиқ, қолдиқни восита тозалайди). Идемпотент: қайта етказилса ҳужжат йўқ
  * ('gone'), расм ўчириш `ignoreNotFound`.
  *
- * 2026-12-18 (Тилла бозори аудити, 1б): ўша триггер яна
- *   - ТАҲРИРДА олиб ташланган расмларни ўчиради (`planRemovedPhotos`: аввал бор, энди ҳеч бир расм майдонида йўқ URL).
- *     Сервернинг ўз ёзувлари тегилмайди: телефонсиз папкага кўчириш (`mediaRelocatedAt` / кўчириш жуфти) ва 3 ойлик
- *     расм тозалаш (`photosPurgedAt` / `photoPurgePaths`) — бу ерда ўчирилмайди;
+ * 2026-12-18 (Тилла бозори аудити, 1б): ўчиришда яна
  *   - 320 / 1600 px рўйхатлари (`photoThumbs`, `photoZoom`) ҳам тозаланади (ўз майдони бўйича бошқа ҳужжатда текширилади);
  *   - телефонсиз папка `tv_shop_u/<uid>/<файл>` (махфийлик 2-қисм): эга uid'и СЕРВЕРДА телефондан (Auth) олинади,
  *     ҳужжатдаги `ownerUid`га ишонилмайди; аниқланмаса — файл қолади (хавфсиз томон).
  * Янги триггер `onShopItemHardDeletedPurge` (onDelete): ҳужжат БУТУНЛАЙ ўчирилса (эга/админ, `deleted` ҳолатидан
  * эмас) — ўша қоидалар билан расмлар ўчади. Иккала триггер `tv_shop_items`га ЁЗМАЙДИ — цикл йўқ.
+ * ТАҲРИРДА олиб ташланган расм ЎЧИРИЛМАЙДИ (лид қарори 2026-12-18): ❤ рўйхати ва deal чат нусхасидаги муқова URL'и
+ * тирик эълонда синмасин (53-банд: маълумот яхлитлиги > Storage харажати).
  */
 'use strict';
 
 const { storageBucketsFor } = require('./realty_guards');
 const fnCaps = require('./function_caps'); // maxInstances чегаралари (эга 2026-12-06)
-const { TV_SHOP_UID_ROOT, uidOwnedStoragePath, isMediaRelocationPair } = require('./tv_clip_media_path');
+const { TV_SHOP_UID_ROOT, uidOwnedStoragePath } = require('./tv_clip_media_path');
 
 const ITEMS = 'tv_shop_items';
 const ADMIN_AUDIT = 'admin_audit';
@@ -77,27 +76,6 @@ function photoEntriesOf(d) {
 /** Соф: ҳужжатдаги расм URL'лари (такрорсиз, чегара [MAX_URLS]). */
 function photoUrlsOf(d) {
   return photoEntriesOf(d).map((e) => e.url);
-}
-
-const millisOf = (v) => (v && typeof v.toMillis === 'function' ? v.toMillis() : null);
-
-/**
- * Соф: таҳрирда олиб ташланган расмлар (`[{url, field}]`). Бўш рўйхат — ҳеч нарса қилинмайди:
- * ҳужжат ўчирилган/ўчирилаётган (тўлиқ тозалаш бошқа йўлда), сервер кўчириши (`mediaRelocatedAt` ўзгарди) ёки 3 ойлик
- * тозалаш ёзуви (`photosPurgedAt` ўзгарди / `photoPurgePaths` бор). Кўчириш жуфти (`tv_shop` ↔ `tv_shop_u`, ўша ном)
- * бўлган URL ҳам ташланади.
- */
-function planRemovedPhotos(before, after) {
-  const b = before || {};
-  const a = after || {};
-  if (b.status === DELETED || a.status === DELETED) return [];
-  if (millisOf(a.mediaRelocatedAt) !== millisOf(b.mediaRelocatedAt)) return [];
-  if (millisOf(a.photosPurgedAt) !== millisOf(b.photosPurgedAt)) return [];
-  if (Array.isArray(a.photoPurgePaths) && a.photoPurgePaths.length) return [];
-  const now = photoUrlsOf(a);
-  const nowSet = new Set(now);
-  return photoEntriesOf(b).filter((e) => !nowSet.has(e.url)
-    && !now.some((u) => isMediaRelocationPair(e.url, u, PHOTO_FOLDER, TV_SHOP_UID_ROOT)));
 }
 
 /** Соф: Firebase Storage URL → `{bucket, path}` (ўз bucket'имиз, https, `..`/бўш бўлаксиз 3 бўлакли йўл) ёки null. */
@@ -262,26 +240,8 @@ function attachShopItemPurge(exportsObj, deps) {
     .onUpdate(async (change, context) => {
       const after = change.after.data() || {};
       const before = change.before.data() || {};
-      if (after.status !== DELETED || before.status === DELETED) {
-        // Таҳрирда олиб ташланган расмлар (2026-12-18). Ҳужжатга ёзилмайди — цикл йўқ; хато фақат логда.
-        const removed = planRemovedPhotos(before, after);
-        if (!removed.length) return null;
-        const t1 = Date.now();
-        const itemId = context.params.itemId;
-        try {
-          const photos = await deleteOwnPhotos(ctxOf(), itemId, before.ownerPhone || after.ownerPhone, removed);
-          logLine({
-            action: 'onShopItemRemovedPhotosPurge', itemId, result: photos.failed ? 'photos_failed' : 'ok', photos,
-            ...(photos.failed ? { errorCode: 'SHOP_ITEM_PHOTO_DELETE_FAILED' } : {}), durationMs: Date.now() - t1,
-          }, photos.failed > 0);
-        } catch (e) {
-          logLine({
-            action: 'onShopItemRemovedPhotosPurge', itemId, result: 'error', errorCode: 'SHOP_ITEM_REMOVED_PHOTOS_FAILED',
-            message: String((e && e.message) || e).slice(0, 200), durationMs: Date.now() - t1,
-          }, true);
-        }
-        return null;
-      }
+      // Фақат `→ deleted` ўтиши. Таҳрирда олиб ташланган расмга тегилмайди (лид қарори 2026-12-18).
+      if (after.status !== DELETED || before.status === DELETED) return null;
       const t0 = Date.now();
       const itemId = context.params.itemId;
       try {
@@ -330,7 +290,7 @@ function attachShopItemPurge(exportsObj, deps) {
 }
 
 module.exports = {
-  attachShopItemPurge, purgeDeletedShopItem, deleteOwnPhotos, photoEntriesOf, photoUrlsOf, planRemovedPhotos,
+  attachShopItemPurge, purgeDeletedShopItem, deleteOwnPhotos, photoEntriesOf, photoUrlsOf,
   storageObjectOf, ownShopPhotoObjectOf, uidShopPhotoObjectOf, photoInUseElsewhere,
   realDeleteObject, projectBuckets, ITEMS, DELETED, PHOTO_REFS, SIZE_FIELDS, SIZE_REFS, MAX_URLS,
 };

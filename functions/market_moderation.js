@@ -48,6 +48,8 @@ const shopPurge = require('./shop_item_purge');
 // Махфийлик 2-қисм (эга 2026-12-15): яратилишда `ownerUid` муҳри (privacy_mirrors.js).
 const { phone12 } = require('./owner_uid');
 const { needsOwnerUidStamp } = require('./privacy_mirrors');
+// «Тилла бозори» (эга 2026-12-18): шакл текшируви, кунлик чек, такрор белгиси — соф қоидалар gold_market.js'да.
+const gold = require('./gold_market');
 
 /**
  * Расмлари 3 ойдан кейин ўчирилган эълон (эга 2026-12-07) расмсиз янгиланмайди — `PHOTOS_REQUIRED` (3 тил).
@@ -240,7 +242,33 @@ function planShopItemWrite(before, after, nowMs) {
   if (before.status === 'expired' && after.status === 'pending' && after.moderationReason === 'renew') {
     return { kind: 'renew_pending' };
   }
+  // Архивдан қайтариш (D8, эга 2026-12-18): `archived → pending` (эга ёзуви ёки `renewMarketListing`) — қайта модерация.
+  if (before.status === 'archived' && after.status === 'pending') return { kind: 'unarchive_pending' };
   return null;
+}
+
+/** Тилла текшируви ишлайдиган режалар (activate_stamp — сервер/админ ўтиши, текширилмайди). */
+const GOLD_PLANS = Object.freeze(['create_pending', 'edit_pending', 'renew_pending', 'unarchive_pending']);
+const UNARCHIVE_REASON = 'unarchive';
+const GOLD_CACHE_TTL_MS = 60 * 1000;
+/** Кунлик чек ҳисоб ҳужжати шунча вақтдан кейин керак эмас (TTL майдони `expireAt`). */
+const CAP_DOC_TTL_MS = 3 * 24 * 60 * 60 * 1000;
+
+/**
+ * Тилла эълонини сервер рад этиш патчи (тоза). [code] — диагностика (`rejectCode`), [reason] — эга тилидаги матн.
+ * `submittedAt` — фақат яратилишда (модерация навбатига тушмаган эълон ҳам «юборилган» вақтини олсин).
+ */
+function buildGoldRejectPatch({ code, reason, fv, withSubmitted }) {
+  return {
+    status: 'rejected',
+    rejectReason: reason,
+    rejectCode: code,
+    rejectedAt: fv.ts(),
+    moderatedAt: fv.ts(),
+    moderatedBy: AUTO_ACTOR,
+    moderationReason: code === 'GOLD_DAILY_LIMIT' ? 'daily_limit' : 'auto_invalid',
+    ...(withSubmitted ? { submittedAt: fv.ts() } : {}),
+  };
 }
 
 // ── Авто-тасдиқ (эга 2026-11-19): `settings/app.shopItemAutoApprove` ──
@@ -254,6 +282,13 @@ const AUTO_ACTOR = 'auto';
 let autoApproveCache = null;
 function resetAutoApproveCache() {
   if (autoApproveCache) autoApproveCache.reset();
+}
+/** Тилла бозори кешлари (таксономия таърифи, `server_config/gold_market`); тест калитни ўзгартиргач чақиради. */
+let goldDefCache = null;
+let goldConfigCache = null;
+function resetGoldCaches() {
+  if (goldDefCache) goldDefCache.reset();
+  if (goldConfigCache) goldConfigCache.reset();
 }
 
 /** Созламалар ҳужжатидан қиймат (тоза): фақат аниқ `true` ёқади. Ягона қоида — moderation_modes.js (`shopItem`). */
@@ -308,6 +343,7 @@ function buildModerationPatch(collection, decision, { cur, actor, reason, nowMs,
       Object.assign(p, {
         expiresAt: fv.at(expiryDate(nowMs).getTime()),
         expiryWarnedAt: fv.del(), expiryWarnedFor: fv.del(), expiresAtPrev: fv.del(), expiredAt: fv.del(),
+        rejectCode: fv.del(), // сервер рад этиш коди (Тилла бозори, 2026-12-18) — тасдиқланса олинади
       });
     } else if (collection === 'wholesale_products') {
       Object.assign(p, { publishedAt: fv.ts(), updatedAt: fv.ts() });
@@ -489,6 +525,17 @@ function validateListingEdits(collection, edits, cur, priceUnits) {
       patch.photoUrl = first;
       changes.push({ field: 'photoUrl', before: auditValue(c.photoUrl), after: first });
     }
+    // Тилла бозори (2026-12-18): 320 / 1600 px рўйхатлари `photoUrls` тартибида — олиб ташланган расмнинг шу
+    // ўлчамлари ҳам олинади (узунлиги мос келмаса — тегилмайди, хариталаб бўлмайди).
+    const curUrls = Array.isArray(c.photoUrls) ? c.photoUrls : [];
+    for (const k of ['photoThumbs', 'photoZoom']) {
+      const list = c[k];
+      if (!Array.isArray(list) || list.length !== curUrls.length) continue;
+      const next = patch.photoUrls.map((u) => list[curUrls.indexOf(u)]);
+      if (stableStringify(next) === stableStringify(list)) continue;
+      patch[k] = next;
+      changes.push({ field: k, before: auditValue(list), after: auditValue(next) });
+    }
   }
   return { patch, changes };
 }
@@ -584,6 +631,106 @@ function attachMarketModeration(exportsObj, deps) {
     }
   }
 
+  // ── Тилла бозори (эга 2026-12-18): таксономия таърифи ва `server_config/gold_market` — 60 с кеш ──
+  // Таъриф: жонли `taxonomy/markets` (ягона манба); ўқиш хатоси ёки ҳали `gold` йўқ — v7 файл (ўша мазмун).
+  goldDefCache = createTtlCache(async () => {
+    const snap = await db.collection('taxonomy').doc('markets').get();
+    return gold.goldDefFromTaxonomy(snap.exists ? snap.data() : null);
+  }, GOLD_CACHE_TTL_MS);
+  goldConfigCache = createTtlCache(async () => {
+    const snap = await db.collection(gold.CONFIG_DOC[0]).doc(gold.CONFIG_DOC[1]).get();
+    return gold.goldConfigOf(snap.exists ? snap.data() : null);
+  }, GOLD_CACHE_TTL_MS);
+  const goldDefs = goldDefCache;
+  const goldCfgs = goldConfigCache;
+  async function goldDefinition() {
+    try {
+      const live = await goldDefs.get();
+      if (live) return { def: live, source: 'taxonomy' };
+    } catch (e) {
+      log({ action: 'goldDefinition', result: 'error', errorCode: 'GOLD_TAXONOMY_READ_FAILED', error: String(e.message || e) });
+    }
+    return { def: gold.bundledGoldDef(), source: 'bundled_v7' };
+  }
+  async function goldConfig() {
+    try {
+      return await goldCfgs.get();
+    } catch (e) {
+      // Ўқиб бўлмаса — сукут (чек 10, тўлов off): чек барибир ишлайди (хавфсиз йўл).
+      log({ action: 'goldConfig', result: 'error', errorCode: 'GOLD_CONFIG_READ_FAILED', error: String(e.message || e) });
+      return gold.goldConfigOf(null);
+    }
+  }
+
+  /** Ўша сотувчининг ўша вазнли тилла эълонлари ичида ўша ном (фақат белги; хато — белгисиз давом). */
+  async function findGoldDuplicate(itemId, d) {
+    const w = d.attrs && d.attrs.weight_mg;
+    if (!Number.isSafeInteger(w) || !d.ownerPhone) return null;
+    try {
+      // Фақат тенглик филтрлари — ягона майдонли индекслар бирлашмаси (композит индекс шарт эмас).
+      const snap = await db.collection('tv_shop_items').where('ownerPhone', '==', d.ownerPhone)
+        .where('market', '==', gold.GOLD_MARKET).where('attrs.weight_mg', '==', w).limit(20).get();
+      return gold.findDuplicateId(itemId, d, snap.docs.map((x) => ({ id: x.id, data: x.data() })));
+    } catch (e) {
+      log({ action: 'onShopItemModeration', itemId, result: 'error', errorCode: 'GOLD_DUPLICATE_CHECK_FAILED', error: String(e.message || e) });
+      return null;
+    }
+  }
+
+  /**
+   * Транзакциядан ОЛДИН (ўқишлар): таъриф, янги эълонми (яратиш ёки бошқа бозордан gold'га ўтиш), созлама,
+   * такрор белгиси, рад матни учун эга тили (фақат керак бўлиши мумкин бўлса).
+   */
+  async function prepareGold(plan, before, after, itemId) {
+    const { def, source } = await goldDefinition();
+    const newListing = plan.kind === 'create_pending' || (plan.kind === 'edit_pending' && !gold.isGold(before));
+    const precheck = gold.validateGoldListing(after, def);
+    const g = { def, source, newListing, precheck, cfg: null, dupOf: null, lang: 'uz_Cyrl' };
+    if (newListing) {
+      g.cfg = await goldConfig();
+      // Тўлов хуки (кейинги босқич): фақат ўқилади; off бўлмаса ҳам ҳозир ҳеч нарса блокланмайди.
+      if (g.cfg.sellerFeeStage !== 'off') {
+        log({ action: 'onShopItemModeration', itemId, result: 'fee_stage_not_implemented', sellerFeeStage: g.cfg.sellerFeeStage });
+      }
+      if (precheck.ok) g.dupOf = await findGoldDuplicate(itemId, after);
+    }
+    if (!precheck.ok || newListing) g.lang = await langOfPhone(db, after.ownerPhone);
+    return g;
+  }
+
+  /**
+   * Транзакция ичида (ўқишлар ёзувлардан ОЛДИН): жорий ҳужжатни текширади; янги эълон бўлса кунлик чек ўрнини
+   * олади (ҳисоб ҳужжатида ID рўйхати — қайта етказилган триггер иккинчи марта санамайди). Ёзувларни ўзи қилмайди —
+   * `apply()` чақирилганда (чақирувчи барча ўқишлардан кейин).
+   * → {reject: {code, reason}} | {extra: {...}, apply()}.
+   */
+  async function goldGate(t, cur, itemId, g, eventMs) {
+    const v = gold.validateGoldListing(cur, g.def);
+    if (!v.ok) {
+      return { reject: { code: v.code, field: v.field || null, reason: gold.rejectMessage(v.code, g.lang) } };
+    }
+    if (!g.newListing) return { extra: {}, apply: () => {} };
+    const day = gold.dayKeyOf(eventMs);
+    const capRef = db.collection(gold.CAPS_COLLECTION).doc(gold.capDocId(gold.GOLD_MARKET, canonPhone(cur.ownerPhone), day));
+    const capSnap = await t.get(capRef);
+    const limit = g.cfg.dailyListingLimit;
+    const slot = gold.decideDailySlot(capSnap.exists ? capSnap.data() : null, itemId, limit);
+    if (slot.action === 'over') {
+      return { reject: { code: 'GOLD_DAILY_LIMIT', field: null, reason: gold.rejectMessage('GOLD_DAILY_LIMIT', g.lang, { limit }), limit } };
+    }
+    return {
+      extra: g.dupOf ? { duplicateOf: g.dupOf } : {},
+      slot: slot.action,
+      apply: () => {
+        if (slot.action !== 'claim') return;
+        t.set(capRef, {
+          market: gold.GOLD_MARKET, day, items: slot.items, count: slot.items.length,
+          updatedAt: fv.ts(), expireAt: fv.at(eventMs + CAP_DOC_TTL_MS),
+        });
+      },
+    };
+  }
+
   // ── 1. Триггер ──
   exportsObj.onShopItemModeration = functions.runWith(fnCaps.trigger()).firestore
     .document('tv_shop_items/{itemId}')
@@ -620,8 +767,12 @@ function attachMarketModeration(exportsObj, deps) {
       // activate_stamp калитга боғлиқ эмас — settings ўқилмайди.
       const auto = plan.kind === 'activate_stamp' ? false : await autoApproveOn();
       if (plan.kind === 'renew_pending' && !auto) return null; // қўлда режим: renew → pending қолади (аввалгидек)
-      if (plan.kind === 'edit_pending' && auto && plan.fromStatus === 'active') {
+      // Тилла бозори (эга 2026-12-18): шакл текшируви, кунлик чек, такрор белгиси — фақат `market: 'gold'`.
+      const g = gold.isGold(after) && GOLD_PLANS.includes(plan.kind) ? await prepareGold(plan, before, after, itemId) : null;
+      const eventMs = Number.isFinite(Date.parse(context.timestamp)) ? Date.parse(context.timestamp) : Date.now();
+      if (plan.kind === 'edit_pending' && auto && plan.fromStatus === 'active' && !(g && (!g.precheck.ok || g.newListing))) {
         // Авто режим: active эълон таҳрири — active қолади, expiresAt ўзгармайди, ёзув йўқ.
+        // (Тилла: нотўғри таҳрир ёки бошқа бозордан ўтиш — транзакцияга: рад / кунлик чек.)
         log({ action: 'onShopItemModeration', itemId, plan: plan.kind, result: 'auto_keep_active' });
         return null;
       }
@@ -637,10 +788,23 @@ function attachMarketModeration(exportsObj, deps) {
         }
       }
 
+      let goldReject = null;
       const outcome = await db.runTransaction(async (t) => {
+        goldReject = null;
         const snap = await t.get(ref);
         if (!snap.exists) return 'gone';
         const cur = snap.data() || {};
+        // Тилла: текширув ва кунлик чек (ўқишлар) — ҳар қандай ёзувдан ОЛДИН. Рад — ягона ёзув (статус ўзгаради →
+        // кейинги триггерда режа йўқ, цикл йўқ).
+        const gate = async (withSubmitted, extraPatch = {}) => {
+          if (!g || !gold.isGold(cur)) return { extra: {}, apply: () => {} };
+          const r = await goldGate(t, cur, itemId, g, eventMs);
+          if (r.reject) {
+            goldReject = r.reject;
+            t.update(ref, { ...buildGoldRejectPatch({ code: r.reject.code, reason: r.reject.reason, fv, withSubmitted }), ...extraPatch });
+          }
+          return r;
+        };
         if (plan.kind === 'create_pending') {
           const stamp = stampUid && !cur.ownerUid && phone12(cur.ownerPhone) === phone12(after.ownerPhone)
             ? { ownerUid: stampUid } : {};
@@ -649,31 +813,51 @@ function attachMarketModeration(exportsObj, deps) {
             t.update(ref, stamp);
             return 'noop_owner_uid';
           }
+          const gr = await gate(true, stamp);
+          if (gr.reject) return 'gold_rejected';
+          gr.apply();
           if (auto) {
-            t.update(ref, { ...buildAutoApprovePatch({ nowMs: Date.now(), fv }), ...stamp });
+            t.update(ref, { ...buildAutoApprovePatch({ nowMs: Date.now(), fv }), ...stamp, ...gr.extra });
             return 'auto_active';
           }
-          t.update(ref, { status: 'pending', submittedAt: fv.ts(), moderationReason: 'new', ...stamp });
+          t.update(ref, { status: 'pending', submittedAt: fv.ts(), moderationReason: 'new', ...stamp, ...gr.extra });
           return 'pending';
         }
         if (plan.kind === 'edit_pending') {
           // Орада модерация бўлмаган ва ҳолат ўзгармаган бўлса (кейинги ёзув таҳрирни «яшира» олмасин).
           if (cur.status !== plan.fromStatus || tsChanged(cur.moderatedAt, after.moderatedAt)) return 'noop';
+          const gr = await gate(false);
+          if (gr.reject) return 'gold_rejected';
+          gr.apply();
           if (auto) {
-            // Фақат expired шу ерга етади (active — юқорида): қайта юбориш = тасдиқ, янги 30 кун.
-            t.update(ref, buildAutoApprovePatch({ nowMs: Date.now(), fv }));
+            // expired шу ерга етади (active — юқорида; тилла: бошқа бозордан ўтган эълон ҳам): тасдиқ, янги 30 кун.
+            t.update(ref, { ...buildAutoApprovePatch({ nowMs: Date.now(), fv }), ...gr.extra });
             return 'auto_active';
           }
           t.update(ref, {
-            status: 'pending', submittedAt: fv.ts(), moderationReason: 'owner_edit', rejectReason: fv.del(),
+            status: 'pending', submittedAt: fv.ts(), moderationReason: 'owner_edit', rejectReason: fv.del(), ...gr.extra,
           });
           return 'pending';
         }
         if (plan.kind === 'renew_pending') {
           // Орада админ тасдиқлаган/рад этган бўлса — тегилмайди.
           if (cur.status !== 'pending' || cur.moderationReason !== 'renew' || tsChanged(cur.moderatedAt, after.moderatedAt)) return 'noop';
+          if ((await gate(false)).reject) return 'gold_rejected';
           t.update(ref, buildAutoApprovePatch({ nowMs: Date.now(), fv }));
           return 'auto_active';
+        }
+        if (plan.kind === 'unarchive_pending') {
+          // Архивдан қайтариш (D8): орада админ ёки бошқа ёзув ҳолатни ўзгартирган бўлса — тегилмайди.
+          if (cur.status !== 'pending' || tsChanged(cur.moderatedAt, after.moderatedAt)) return 'noop';
+          if ((await gate(false)).reject) return 'gold_rejected';
+          if (auto) {
+            t.update(ref, buildAutoApprovePatch({ nowMs: Date.now(), fv }));
+            return 'auto_active';
+          }
+          // `renewMarketListing` аллақачон белгилаган — ёзув йўқ (идемпотент); эга ўзи ёзган бўлса — навбат белгиси.
+          if (cur.moderationReason === UNARCHIVE_REASON && cur.submittedAt) return 'noop';
+          t.update(ref, { submittedAt: fv.ts(), moderationReason: UNARCHIVE_REASON, rejectReason: fv.del() });
+          return 'pending';
         }
         // activate_stamp
         const exp = millisOf(cur.expiresAt);
@@ -684,7 +868,19 @@ function attachMarketModeration(exportsObj, deps) {
         });
         return 'stamped';
       });
-      log({ action: 'onShopItemModeration', itemId, plan: plan.kind, auto, result: outcome });
+      if (outcome === 'gold_rejected' && goldReject) {
+        log({
+          action: 'onShopItemModeration', itemId, plan: plan.kind, auto, result: outcome, market: gold.GOLD_MARKET,
+          errorCode: goldReject.code, field: goldReject.field || null, taxonomySource: g.source,
+        });
+        await notify('tv_shop_items', itemId, canonPhone(after.ownerPhone), 'listing_rejected',
+          { title: titleOf(after), reason: goldReject.reason }, 'listing_rejected');
+        return null;
+      }
+      log({
+        action: 'onShopItemModeration', itemId, plan: plan.kind, auto, result: outcome,
+        ...(g ? { market: gold.GOLD_MARKET, taxonomySource: g.source, duplicateOf: g.dupOf || null } : {}),
+      });
       return null;
     });
 
@@ -717,6 +913,8 @@ function attachMarketModeration(exportsObj, deps) {
     let result;
     // S2 (эга 2026-12-15): эълонда (оммавий) — админ тахаллуси; admin_audit'да ҳақиқий рақам.
     const actorPublic = deps.actorAlias ? await deps.actorAlias.aliasOf(actor) : actor;
+    // Тилла бозори (2026-12-18): нотўғри шаклдаги тилла эълони тасдиқланмайди (pending'да эга ўзгартирган бўлиши мумкин).
+    const goldDefForApprove = collection === 'tv_shop_items' && decision === 'approve' ? (await goldDefinition()).def : null;
     try {
       result = await db.runTransaction(async (t) => {
         const snap = await t.get(ref);
@@ -732,6 +930,10 @@ function attachMarketModeration(exportsObj, deps) {
           } catch (e) {
             throw fail('invalid-argument', e.code || 'INVALID_EDITS', { field: e.field || null });
           }
+        }
+        if (goldDefForApprove && gold.isGold({ ...cur, ...edit.patch })) {
+          const gv = gold.validateGoldListing({ ...cur, ...edit.patch }, goldDefForApprove);
+          if (!gv.ok) throw fail('failed-precondition', 'GOLD_LISTING_INVALID', { reason: gv.code, field: gv.field || null });
         }
         // Контент + статус БИТТА ёзувда: статус ўзгаради ва moderatedAt янгиланади — триггер (planShopItemWrite)
         // буни эга таҳрири деб ҳисобламайди (edit_pending фақат статус ўзгармаганда).
@@ -832,9 +1034,11 @@ function attachMarketModeration(exportsObj, deps) {
       if (!snap.exists) throw fail('not-found', 'LISTING_NOT_FOUND');
       const cur = snap.data() || {};
       if (cur.status === 'pending') return { changed: false };
+      // Тилла бозори (D8, эга 2026-12-18): маҳсулот архивдан қайтарилади — `archived → pending` (қайта модерация).
+      const unarchive = collection === 'tv_shop_items' && cur.status === 'archived';
       const renewable = collection === 'ads'
         ? (cur.status === 'inactive' && !!cur.autoExpiredAt && cur.adminRejected !== true)
-        : cur.status === 'expired';
+        : (cur.status === 'expired' || unarchive);
       if (!renewable) throw fail('failed-precondition', 'LISTING_NOT_EXPIRED', { status: String(cur.status || '') });
       // 3 ойдан кейин расмлари ўчирилган эълон (эга 2026-12-07) — аввал расм қўшилади (эга таҳрири орқали).
       if (needsPhotosToReopen(collection, cur)) {
@@ -844,10 +1048,10 @@ function attachMarketModeration(exportsObj, deps) {
       const patch = collection === 'ads'
         // ads: `onAdUpdate` (`inactive → pending`) кутиш муддатини ўзи ёзади.
         ? { status: 'pending', updatedAt: fv.ts() }
-        : { status: 'pending', submittedAt: fv.ts(), moderationReason: 'renew', renewedAt: fv.ts() };
+        : { status: 'pending', submittedAt: fv.ts(), moderationReason: unarchive ? UNARCHIVE_REASON : 'renew', renewedAt: fv.ts() };
       if (collection === 'realty_listings') patch.updatedAt = fv.ts();
       t.update(ref, patch);
-      return { changed: true };
+      return { changed: true, ...(unarchive ? { unarchived: true } : {}) };
     });
     log({ action: 'renewMarketListing', collection, listingId: id, userId: uid, result: 'ok', changed: out.changed, duration: Date.now() - started });
     return { ok: true, status: 'pending', ...out };
@@ -1011,6 +1215,10 @@ module.exports = {
   buildAutoApprovePatch,
   createTtlCache,
   resetAutoApproveCache,
+  resetGoldCaches,
+  buildGoldRejectPatch,
+  GOLD_PLANS,
+  UNARCHIVE_REASON,
   AUTO_APPROVE_KEY,
   AUTO_APPROVE_TTL_MS,
   normalizeReason,

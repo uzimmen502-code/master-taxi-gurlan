@@ -78,57 +78,57 @@ class _GoldMarketEntryScreenState extends State<GoldMarketEntryScreen> {
     return GoldFrame(
       key: const ValueKey('gold-banner'),
       radius: 18,
+      // Ассет 1200×400 (3:1): тақинчоқлар ЎНГ ярмида, чап ярми матн учун бўш — қути ҳам 3:1, матн фақат чап ярмида
+      // (сарлавҳа сиққунча кичраяди, шиор 2 қатор) — расм устига чиқмайди (лид 2026-12-18).
       child: AspectRatio(
         aspectRatio: 3,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            Image.asset('assets/images/gold/banner.webp', fit: BoxFit.cover, alignment: Alignment.centerRight),
-            const DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.centerLeft,
-                  end: Alignment.centerRight,
-                  stops: [0, 0.55, 0.8],
-                  colors: [Color(0xEE070605), Color(0x99070605), Color(0x00070605)],
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 0, 10),
-              child: FractionallySizedBox(
-                widthFactor: 0.6,
-                alignment: Alignment.centerLeft,
+        child: LayoutBuilder(builder: (context, c) {
+          const left = 16.0;
+          final textWidth = c.maxWidth / 2 - left - 6;
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              Image.asset('assets/images/gold/banner.webp', fit: BoxFit.cover, alignment: Alignment.centerRight),
+              Positioned(
+                left: left,
+                top: 8,
+                bottom: 8,
+                width: textWidth,
                 child: Column(
+                  key: const ValueKey('gold-banner-text'),
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     FittedBox(
+                      key: const ValueKey('gold-banner-title'),
                       fit: BoxFit.scaleDown,
                       alignment: Alignment.centerLeft,
                       child: Text(
                         context.tr('home_module_gold_market'),
+                        maxLines: 1,
                         style: const TextStyle(
                           color: GoldDark.ink,
-                          fontSize: 27,
+                          fontSize: 26,
                           fontWeight: FontWeight.w800,
                           height: 1.05,
                         ),
                       ),
                     ),
-                    const SizedBox(height: 6),
-                    Text(
-                      goldMarketSlogan(context, taxonomy: _taxonomy),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: GoldDark.muted, fontSize: 12.5, height: 1.25),
+                    const SizedBox(height: 5),
+                    // Шиор — 2 қатор, сўз бўйича; тор экранда қирқилмайди, бир хил кичраяди.
+                    Flexible(
+                      child: GoldFitWordsText(
+                        goldMarketSlogan(context, taxonomy: _taxonomy),
+                        key: const ValueKey('gold-banner-subtitle'),
+                        style: const TextStyle(color: GoldDark.muted, fontSize: 12, height: 1.2),
+                      ),
                     ),
                   ],
                 ),
               ),
-            ),
-          ],
-        ),
+            ],
+          );
+        }),
       ),
     );
   }
@@ -143,29 +143,36 @@ class _GoldMarketEntryScreenState extends State<GoldMarketEntryScreen> {
           child: InkWell(
             key: ValueKey('gold-cat-$id'),
             onTap: () => openGoldShowcase(context, category: id, deps: widget.deps),
-            child: Row(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.all(5),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(11),
-                    child: SizedBox.square(
-                      dimension: 60,
-                      child: GoldNetImage(url: goldCategoryImage(id, taxonomy: _taxonomy), maxDecode: 240),
+            // Тор телефонда (карточка < 160) расм кичраяди ва › тушиб қолади — ном ўқиладиган ўлчамда қолсин
+            // (бутун карточка барибир босилади).
+            child: LayoutBuilder(builder: (context, c) {
+              final narrow = c.maxWidth < 160;
+              final image = (c.maxWidth * 0.36).clamp(44.0, 60.0);
+              return Row(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.all(5),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(11),
+                      child: SizedBox.square(
+                        dimension: image,
+                        child: GoldNetImage(url: goldCategoryImage(id, taxonomy: _taxonomy), maxDecode: 240),
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 3),
-                Expanded(
-                  child: GoldFitWordsText(
-                    name,
-                    style: const TextStyle(color: GoldDark.ink, fontSize: 15, fontWeight: FontWeight.w700, height: 1.15),
+                  const SizedBox(width: 3),
+                  Expanded(
+                    child: GoldFitWordsText(
+                      name,
+                      style:
+                          const TextStyle(color: GoldDark.ink, fontSize: 15, fontWeight: FontWeight.w700, height: 1.15),
+                    ),
                   ),
-                ),
-                const Icon(Icons.chevron_right_rounded, color: GoldDark.gold, size: 20),
-                const SizedBox(width: 2),
-              ],
-            ),
+                  if (!narrow) const Icon(Icons.chevron_right_rounded, color: GoldDark.gold, size: 20),
+                  SizedBox(width: narrow ? 6 : 2),
+                ],
+              );
+            }),
           ),
         ),
       ),

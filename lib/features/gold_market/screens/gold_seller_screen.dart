@@ -161,9 +161,11 @@ class _GoldSellerScreenState extends State<GoldSellerScreen> {
     }
   }
 
+  /// «Хоразм вилояти, Гурлан тумани» (тасдиқланган 5-экран): фақат эълондаги ID'лар бўйича ҳудуд номлари (тўлиқ);
+  /// ном ҳали юкланмаган бўлса — эълондаги туман ёрлиғи. Аниқ манзил ўйлаб топилмайди.
   String _districtText() {
     final lang = context.contentLang;
-    final d = GeoNames.district(_item.districtId, lang, fallback: _item.districtLabel).trim();
+    final d = GeoNames.districtFull(_item.districtId, lang, fallback: _item.districtLabel).trim();
     final r = GeoNames.region(_item.regionId, lang).trim();
     return [if (r.isNotEmpty) r, if (d.isNotEmpty) d].join(', ');
   }

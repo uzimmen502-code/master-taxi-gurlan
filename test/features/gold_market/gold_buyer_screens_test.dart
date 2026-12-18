@@ -3,6 +3,8 @@
 import 'dart:async';
 
 import 'package:ava_gurlan/core/geo/geo_context.dart';
+import 'package:ava_gurlan/core/geo/geo_names.dart';
+import 'package:ava_gurlan/models/geo_area.dart' show GeoDistrict, GeoRegion;
 import 'package:ava_gurlan/core/geo/module_geo_policy.dart';
 import 'package:ava_gurlan/core/geo/ring_query.dart';
 import 'package:ava_gurlan/features/favorites/data/favorites_repository.dart';
@@ -356,6 +358,41 @@ void main() {
     });
   });
 
+  group('1-экран баннер (лид 2026-12-18): матн фақат чап ярмида, расм устига чиқмайди', () {
+    for (final width in const [320.0, 360.0, 412.0]) {
+      for (final scale in const [1.0, 1.15]) {
+        testWidgets('кенглик $width, шрифт ×$scale', (t) async {
+          final env = _Env();
+          await t.binding.setSurfaceSize(Size(width, 800));
+          addTearDown(() => t.binding.setSurfaceSize(null));
+          await t.pumpWidget(MaterialApp(
+            locale: LocaleUtils.uzCyrl,
+            supportedLocales: LocaleUtils.supportedAppLocales,
+            localizationsDelegates: const [
+              AppLocalizations.delegate,
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+            ],
+            builder: (c, child) =>
+                MediaQuery(data: MediaQuery.of(c).copyWith(textScaler: TextScaler.linear(scale)), child: child!),
+            home: GoldMarketEntryScreen(deps: env.deps),
+          ));
+          await t.pumpAndSettle();
+          final banner = t.getRect(find.byKey(const ValueKey('gold-banner')));
+          final title = t.getRect(find.byKey(const ValueKey('gold-banner-title')));
+          final sub = t.getRect(find.byKey(const ValueKey('gold-banner-subtitle')));
+          expect(banner.width / banner.height, moreOrLessEquals(3, epsilon: 0.05), reason: 'ассет нисбати 3:1');
+          expect(title.right, lessThanOrEqualTo(banner.center.dx), reason: 'сарлавҳа чап ярмида');
+          expect(sub.right, lessThanOrEqualTo(banner.center.dx), reason: 'шиор чап ярмида');
+          expect(title.top, greaterThanOrEqualTo(banner.top));
+          expect(sub.bottom, lessThanOrEqualTo(banner.bottom));
+          expect(t.takeException(), isNull, reason: 'тошиб кетиш йўқ');
+        });
+      }
+    }
+  });
+
   group('2-экран витрина', () {
     testWidgets('бўлим чипи «1/10», катта расм пейжери, «3,24 г · 585 · …», нарх; кейинги бўлим «…сўмдан»', (t) async {
       final env = _Env(stats: GoldMarketStats.fromMap({
@@ -676,6 +713,20 @@ void main() {
       expect(find.byKey(const ValueKey('gold-phone')), findsNothing);
       expect(find.byKey(const ValueKey('gold-write')), findsOneWidget);
       expect(reveal.calls, 0);
+    });
+
+    testWidgets('ҳудуд номи маълум бўлса — «Хоразм вилояти, Гурлан тумани» (эълондаги ID бўйича)', (t) async {
+      GeoNames.remember(
+        regions: const [GeoRegion(id: 'xorazm', name: 'Хоразм вилояти')],
+        districts: const [GeoDistrict(id: 'gurlan', regionId: 'xorazm', name: 'Гурлан тумани')],
+      );
+      addTearDown(GeoNames.reset);
+      final docs = _seed();
+      docs['e2'] = {...docs['e2']!, 'regionId': 'xorazm'};
+      final env = _Env(docs: docs);
+      await _pump(t, GoldSellerScreen(item: env.item('e2'), deps: env.deps));
+      expect(t.widget<Text>(find.byKey(const ValueKey('gold-seller-place'))).data, 'Хоразм вилояти, Гурлан тумани');
+      expect(find.byKey(const ValueKey('gold-seller-landmark')), findsNothing, reason: 'мўлжал йўқ — ўйлаб топилмайди');
     });
 
     testWidgets('ўз эълони — «Ёзиш» йўқ (мавжуд қоида: эгалик uid бўйича)', (t) async {

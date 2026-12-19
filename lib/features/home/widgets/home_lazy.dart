@@ -12,7 +12,9 @@ import 'package:flutter/widgets.dart';
 
 /// Олдиндан юклаш чегараси — экран баландлиги улушида: бўлим экраннинг пастки четидан шунча пастда бўлганда
 /// (фойдаланувчи унга етиб келгунча маълумот келиб улгурсин) ёки тепада шунча юқорида бўлганда бошланади.
-const double kHomeLazyPrefetchScreens = 1.0;
+/// Ярим экран (≈ 400 px): 1 экранда «Аралаш» (бош саҳифада ≈ 1350 px да, экран ≈ 790) очилишдаёқ юкланиб, ўқишлар
+/// деярли камаймасди (веб ўлчови 2026-12-19, PROPOSED).
+const double kHomeLazyPrefetchScreens = 0.5;
 
 /// Бош саҳифа кўринмай қолгач жонли тингловчилар шунча кутиб ёпилади (тез «кириб-чиқиш»да қайта уланиш —
 /// ортиқча ўқиш — бўлмасин).
@@ -89,27 +91,35 @@ mixin HomeLazyStartMixin<T extends StatefulWidget> on State<T> {
     }
     _lazyPrefetch = scope.prefetchScreens;
     if (!identical(scope.recheck, _lazyRecheck)) {
-      _lazyRecheck?.removeListener(_lazyCheck);
-      _lazyRecheck = scope.recheck..addListener(_lazyCheck);
+      _lazyRecheck?.removeListener(_lazySchedule);
+      _lazyRecheck = scope.recheck..addListener(_lazySchedule);
     }
     // Биринчи жойлашувдан кейин: экранда ёки яқинида бўлса — дарҳол.
-    WidgetsBinding.instance.addPostFrameCallback((_) => _lazyCheck());
+    _lazySchedule();
   }
 
   @override
   void dispose() {
-    _lazyRecheck?.removeListener(_lazyCheck);
+    _lazyRecheck?.removeListener(_lazySchedule);
     _lazyRecheck = null;
     super.dispose();
   }
 
+  bool _lazyPending = false;
+
+  /// Текширув — кадр ЖОЙЛАШУВИДАН КЕЙИН (скролл хабари янги жойлашувдан олдин келади; бир кадрда бир марта).
+  void _lazySchedule() {
+    if (_lazyStarted || _lazyPending) return;
+    _lazyPending = true;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      _lazyPending = false;
+      _lazyCheck();
+    });
+    SchedulerBinding.instance.ensureVisualUpdate();
+  }
+
   void _lazyCheck() {
     if (_lazyStarted || !mounted) return;
-    // Жойлашув пайтида ўлчаб бўлмайди — кадрдан кейин.
-    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _lazyCheck());
-      return;
-    }
     final box = context.findRenderObject();
     if (box is! RenderBox || !box.attached || !box.hasSize) return;
     final screenH = MediaQuery.maybeSizeOf(context)?.height;
@@ -124,7 +134,7 @@ mixin HomeLazyStartMixin<T extends StatefulWidget> on State<T> {
   void _lazyStart() {
     if (_lazyStarted) return;
     _lazyStarted = true;
-    _lazyRecheck?.removeListener(_lazyCheck);
+    _lazyRecheck?.removeListener(_lazySchedule);
     _lazyRecheck = null;
     onHomeNear();
   }

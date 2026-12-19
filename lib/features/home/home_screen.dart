@@ -634,6 +634,9 @@ class _HomeViewState extends State<_HomeView> {
     if (auto && !preview) await store.markSeen();
     if (!mounted) return;
     _tourActive.value = true;
+    // Тур бўлимларни ёритади — пастдаги тасмалар ҳам дарҳол юклансин, ёритиш пайтида жойлар силжимасин
+    // (аввалгидек; эга 2026-12-19, [HomeLazyRecheck.forceAll]).
+    _lazyRecheck.forceAll();
     debugPrint('[Home] tour start auto=$auto preview=$preview steps=${steps.length} robot=$robot registered=$registered');
     final AvaTourOutcome outcome;
     try {
@@ -658,6 +661,7 @@ class _HomeViewState extends State<_HomeView> {
     } finally {
       _tourWalletHold.value = false;
       _tourActive.value = false;
+      _lazyRecheck.endForce();
     }
     final persona = outcome.persona;
     if (!preview) {

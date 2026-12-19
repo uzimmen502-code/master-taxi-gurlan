@@ -27,7 +27,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 /// Сўров бошланганини санайдиган бўлим.
 class _Probe extends StatefulWidget {
-  const _Probe({required this.onStart});
+  const _Probe({super.key, required this.onStart});
 
   final VoidCallback onStart;
 
@@ -192,6 +192,30 @@ void main() {
       expect(starts, 1);
     });
 
+    testWidgets('тур (forceAll): узоқдаги бўлим ҳам дарҳол; endForce — кейинги янги бўлим яна кутади', (tester) async {
+      tester.view.physicalSize = const Size(400, 600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      var starts = 0;
+      final recheck = HomeLazyRecheck();
+      Widget host(Widget child) => MaterialApp(
+            home: HomeLazyScope(
+              recheck: recheck,
+              child: SingleChildScrollView(child: Column(children: [const SizedBox(height: 4000), child])),
+            ),
+          );
+      await tester.pumpWidget(host(_Probe(key: const ValueKey(1), onStart: () => starts++)));
+      await tester.pump();
+      expect(starts, 0);
+      recheck.forceAll();
+      await tester.pump();
+      expect(starts, 1, reason: 'тур — жойлар силжимасин');
+      recheck.endForce();
+      await tester.pumpWidget(host(_Probe(key: const ValueKey(2), onStart: () => starts++)));
+      await tester.pump();
+      expect(starts, 1, reason: 'турдан кейин янги бўлим — яна дангаса');
+      recheck.dispose();
+    });
     testWidgets('биринчи кадрда экранда турган бўлим — дарҳол (кадрдан кейин)', (tester) async {
       var starts = 0;
       await tester.pumpWidget(_LazyHost(above: ValueNotifier<double>(0), child: _Probe(onStart: () => starts++)));

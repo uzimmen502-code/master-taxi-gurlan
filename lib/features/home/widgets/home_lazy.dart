@@ -55,6 +55,22 @@ class HomeLazyScope extends InheritedWidget {
 /// Бош саҳифа скролл/ўлчам хабарлари → [HomeLazyScope.recheck]. Фақат вертикал бош скролл (`depth == 0`):
 /// бўлим ичидаги ёнга айланадиган тасмалар ҳисобга олинмайди.
 class HomeLazyRecheck extends ChangeNotifier {
+  bool _forced = false;
+
+  /// Ҳамма бўлимлар дарҳол бошланадими ([forceAll]).
+  bool get forced => _forced;
+
+  /// Ҳамма бўлимлар кўринишдан қатъи назар дарҳол юклансин — масалан, тур бўлимларни ёритади ва жойи ўзгармаслиги
+  /// керак (тепадаги бўлим тур пайтида юкланса, пастдагилари силжирди). Тур бир марта, шунинг учун арзон.
+  void forceAll() {
+    if (_forced) return;
+    _forced = true;
+    notifyListeners();
+  }
+
+  /// [forceAll] тугади (тур ёпилди): кейин яратиладиган бўлимлар яна кўринишга яқинлашганда юкланади.
+  void endForce() => _forced = false;
+
   bool onNotification(Notification n) {
     if (n is ScrollUpdateNotification && n.depth == 0) {
       notifyListeners();
@@ -120,6 +136,11 @@ mixin HomeLazyStartMixin<T extends StatefulWidget> on State<T> {
 
   void _lazyCheck() {
     if (_lazyStarted || !mounted) return;
+    final recheck = _lazyRecheck;
+    if (recheck is HomeLazyRecheck && recheck.forced) {
+      _lazyStart();
+      return;
+    }
     final box = context.findRenderObject();
     if (box is! RenderBox || !box.attached || !box.hasSize) return;
     final screenH = MediaQuery.maybeSizeOf(context)?.height;

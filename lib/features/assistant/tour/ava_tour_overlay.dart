@@ -103,8 +103,14 @@ Rect avaTourRobotInCard(double cardTop, {double grip = 0}) => Rect.fromLTWH(kAva
 // Ёритиладиган жойи бор бетда: сарлавҳадаги ⤢ / ⤡ ёки ёритилган жой томонидаги тутқич (тортиш — бармоқ билан
 // жонли; қўйиб юборилса яқин ҳолатга ёпишади; тегиш — алмаштиради). Танлов тур охиригача сақланади.
 
-/// Катта карточка пастида пастки меню учун жой (меню 56 px + «＋» чиқиб турган қисми).
+/// Захира: пастки менюни ўлчаб бўлмаганда катта карточка остида меню учун қолдириладиган жой (меню 56 px + «＋»
+/// чиқиб турган қисми). Одатда меню ҳақиқий жойидан ўлчанади ([avaTourBigCard] `navTop`) — унинг баландлиги шрифт
+/// катталиги ва тизим чизиғи билан ўсади.
 const kAvaTourNavBand = 64.0;
+
+/// Катта карточка ва пастки меню орасидаги оралиқ (менюнинг 1 px чизиғи ва катта шрифтда «＋» квадратининг 2 px
+/// юқорига чиқиб турган қисми шу ичида).
+const kAvaTourNavGap = 8.0;
 
 /// Тутқич (карточканинг ёритилган жой томонидаги чети) баландлиги.
 const kAvaTourGripHeight = 18.0;
@@ -116,10 +122,21 @@ const kAvaTourGripMin = 140.0;
 const kAvaTourSnap = Duration(milliseconds: 220);
 
 /// Катта карточка: ҳолат қатори остидан пастки меню устигача (тепа ва баландлик, экранда).
-({double top, double height}) avaTourBigCard(Size size, EdgeInsets padding) {
+/// [navTop] — пастки менюнинг ўлчанган тепа чети (экранда; [avaTourNavTop]); `null` — ўлчаб бўлмади, захира
+/// [kAvaTourNavBand].
+({double top, double height}) avaTourBigCard(Size size, EdgeInsets padding, {double? navTop}) {
   final top = padding.top + 8;
-  final bottom = size.height - padding.bottom - kAvaTourNavBand - 8;
+  final bottom = (navTop ?? size.height - padding.bottom - kAvaTourNavBand) - kAvaTourNavGap;
   return (top: top, height: math.max(kAvaTourGripMin, bottom - top));
+}
+
+/// Пастки менюнинг тепа чети — «＋» тугмасининг ўлчанган жойидан ([plus], [AvaTourTarget.plus]; тугма меню қаторининг
+/// бутун баландлигини эгаллайди). Ишончсиз ўлчов (йўқ, бўш, экрандан ташқарида, ҳолат қатори остидаги катта карточка
+/// учун жой қолмайдиган даражада баланд) — `null` (захира).
+double? avaTourNavTop(Rect? plus, Size size, EdgeInsets padding) {
+  if (plus == null || plus.isEmpty || !plus.top.isFinite) return null;
+  if (plus.top >= size.height || plus.top - kAvaTourNavGap < padding.top + 8 + kAvaTourGripMin) return null;
+  return plus.top;
 }
 
 /// Тортилган баландлик: тепа тутқич юқорига — катталашади, пастки тутқич пастга — катталашади;
@@ -459,6 +476,11 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
   /// Карточканинг экрандаги жойи (тортиш бошланганда ўлчанади).
   final _cardFrameKey = GlobalKey(debugLabel: 'ava_tour_card_frame');
 
+  /// Пастки менюнинг тепа чети (экранда) — катта карточка шунгача ([avaTourNavTop]); build'дан ташқарида ўлчанади
+  /// ([_measureNav]); `null` — ҳали ўлчанмаган ёки ўлчаб бўлмади (захира [kAvaTourNavBand]).
+  double? _navTop;
+  bool _navUnmeasuredLogged = false;
+
   /// Ёритилган элемент (глобал); `null` — йўқ (саломлашиш, ёритишсиз бет, якун ёки элемент ҳали ўлчанмаган).
   Rect? _target;
 
@@ -567,6 +589,14 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
         if (mounted && v.isNotEmpty) setState(() => _tariff = v);
       }, onError: (Object e) => debugPrint('[AvaTour] AD_TARIFF_FAILED: $e')));
     }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Экран ўлчами, шрифт катталиги ёки тизим чизиғи ўзгарди — пастки меню баландлиги ҳам ўзгаради: кадрдан кейин
+    // қайта ўлчанади (биринчи кадрда ҳам).
+    WidgetsBinding.instance.addPostFrameCallback((_) => _measureNav());
   }
 
   @override
@@ -738,6 +768,7 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
     }
     await WidgetsBinding.instance.endOfFrame;
     if (!_live(gen)) return;
+    _measureNav();
     if (t != null) {
       final rect = _measure(t);
       if (rect == null) {
@@ -753,6 +784,7 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
     if (t == null) return;
     _remeasure = Timer(const Duration(milliseconds: 350), () {
       if (!_live(gen)) return;
+      _measureNav();
       final again = _measure(t);
       if (again != null && again != _target) setState(() => _target = again);
     });
@@ -766,6 +798,23 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
     _box = null;
     _drag = null;
   }
+
+  /// Пастки меню тепа четини «＋» тугмасидан ўлчайди (build'дан ташқарида: бет алмашганда, катталаштириш ва тортиш
+  /// бошида, экран / шрифт ўзгаргач). Ўлчаб бўлмаса — захира [kAvaTourNavBand] (журналга бир марта ёзилади).
+  void _measureNav() {
+    if (!mounted) return;
+    final mq = MediaQuery.of(context);
+    final plus = _cfg.rectOf(AvaTourTarget.plus);
+    final top = avaTourNavTop(plus, mq.size, mq.padding);
+    if (top == null && !_navUnmeasuredLogged) {
+      _navUnmeasuredLogged = true;
+      debugPrint('[AvaTour] NAV_UNMEASURED plus=$plus fallback=$kAvaTourNavBand');
+    }
+    if (top != _navTop) setState(() => _navTop = top);
+  }
+
+  /// Катта карточка жойи (пастки меню ўлчанган бўлса — унинг устигача).
+  ({double top, double height}) _bigCard(MediaQueryData mq) => avaTourBigCard(mq.size, mq.padding, navTop: _navTop);
 
   Rect? _measure(AvaTourTarget t) {
     if (t == AvaTourTarget.robot) {
@@ -904,7 +953,7 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
     final gripTop = !expandable ? null : (_drag?.topEdge ?? (_big || compact.cardTop != null));
     var layout = compact;
     if (_big) {
-      final b = avaTourBigCard(mq.size, mq.padding);
+      final b = _bigCard(mq);
       layout = (
         robot: _cfg.robot ? avaTourRobotInCard(b.top, grip: kAvaTourGripHeight) : null,
         cardTop: b.top,
@@ -945,6 +994,7 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
     if (!_expandable) return;
     final start = from ?? _frameRect();
     final gen = _gen;
+    _measureNav();
     _snap.stop();
     setState(() {
       _expanded = v;
@@ -983,6 +1033,7 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
     if (_moving || !_expandable) return;
     final r = _frameRect();
     if (r == null) return;
+    _measureNav();
     _snap.stop();
     setState(() {
       _snapFrom = null;
@@ -997,7 +1048,7 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
     final d = _drag;
     if (d == null) return;
     final mq = MediaQuery.of(context);
-    final big = avaTourBigCard(mq.size, mq.padding);
+    final big = _bigCard(mq);
     final dy = d.dy + delta;
     // Сарлавҳа ва тугмалар ҳамиша сиғади (матн ойнаси кичраяди) — тошиш йўқ.
     final parts = _partsTag == _cardTag ? (_parts[_CardPart.header] ?? 0) + (_parts[_CardPart.footer] ?? 0) : 0.0;
@@ -1019,7 +1070,7 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
       return;
     }
     final mq = MediaQuery.of(context);
-    final big = avaTourBigCard(mq.size, mq.padding);
+    final big = _bigCard(mq);
     final compact = _geometry(mq).compact.cardMaxHeight;
     _setExpanded(avaTourSnapBig(height: box.height, compact: compact, big: big.height), from: box);
   }

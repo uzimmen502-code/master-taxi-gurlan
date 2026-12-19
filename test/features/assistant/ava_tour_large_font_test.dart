@@ -12,6 +12,7 @@ import 'package:ava_gurlan/core/theme/app_theme.dart';
 import 'package:ava_gurlan/features/assistant/floating/ava_bubble_overlay.dart' show avaBubbleBand, kAvaBubbleSize;
 import 'package:ava_gurlan/features/assistant/tour/ava_tour_model.dart';
 import 'package:ava_gurlan/features/assistant/tour/ava_tour_overlay.dart';
+import 'package:ava_gurlan/features/home/widgets/ava_bottom_nav.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -108,17 +109,26 @@ void main() {
     late ScrollController scroll;
     late Map<AvaTourTarget, GlobalKey> keys;
 
-    Future<void> pumpTour(WidgetTester t, {required Size screen, required double scale, bool registered = true}) async {
+    /// [realNav] — пастда ҳақиқий [AvaBottomNav] (тур «＋» дан очилади; «＋» жойи — бош экрандагидек `ava_nav_create`
+    /// калити бўйича); [bottomInset] — пастки тизим чизиғи.
+    Future<void> pumpTour(WidgetTester t,
+        {required Size screen,
+        required double scale,
+        bool registered = true,
+        bool realNav = false,
+        double bottomInset = _pad}) async {
       await _loadInter(t);
       t.view.physicalSize = screen * 3;
       t.view.devicePixelRatio = 3;
-      t.view.padding = const FakeViewPadding(top: _pad * 3, bottom: _pad * 3);
+      t.view.padding = FakeViewPadding(top: _pad * 3, bottom: bottomInset * 3);
       addTearDown(t.view.reset);
       scroll = ScrollController();
       addTearDown(scroll.dispose);
       keys = {for (final id in AvaTourTarget.values) id: GlobalKey(debugLabel: id.name)};
-      Rect? rectOf(AvaTourTarget id) =>
-          avaTourRectOf((id == AvaTourTarget.ad ? keys[AvaTourTarget.wallet]! : keys[id]!).currentContext);
+      BuildContext? home;
+      Rect? rectOf(AvaTourTarget id) => realNav && id == AvaTourTarget.plus
+          ? avaTourRectOfKey(home, const ValueKey('ava_nav_create'))
+          : avaTourRectOf((id == AvaTourTarget.ad ? keys[AvaTourTarget.wallet]! : keys[id]!).currentContext);
       Future<void> scrollTo(AvaTourTarget id) async {
         if (id == AvaTourTarget.plus) return;
         final r = rectOf(id);
@@ -155,8 +165,9 @@ void main() {
           data: MediaQuery.of(context).copyWith(disableAnimations: true, textScaler: TextScaler.linear(scale)),
           child: child!,
         ),
-        home: Builder(
-          builder: (context) => Scaffold(
+        home: Builder(builder: (context) {
+          home = context;
+          return Scaffold(
             // Бош экрандагидек — ҳамма бўлим бир устунда.
             body: SingleChildScrollView(
               controller: scroll,
@@ -179,20 +190,28 @@ void main() {
                 const SizedBox(height: 900),
               ]),
             ),
-            bottomNavigationBar: SizedBox(
-              height: 60,
-              child: Center(
-                child: TextButton(
-                  key: const ValueKey('start_tour'),
-                  onPressed: () => showAvaTour(context, config),
-                  child: SizedBox(key: keys[AvaTourTarget.plus], width: 48, height: 40),
-                ),
-              ),
-            ),
-          ),
-        ),
+            bottomNavigationBar: realNav
+                ? AvaBottomNav(
+                    current: AvaNavTab.home,
+                    onTap: (tab) {
+                      if (tab == AvaNavTab.create) showAvaTour(context, config);
+                    },
+                    messagesBadge: 3,
+                  )
+                : SizedBox(
+                    height: 60,
+                    child: Center(
+                      child: TextButton(
+                        key: const ValueKey('start_tour'),
+                        onPressed: () => showAvaTour(context, config),
+                        child: SizedBox(key: keys[AvaTourTarget.plus], width: 48, height: 40),
+                      ),
+                    ),
+                  ),
+          );
+        }),
       ));
-      await t.tap(find.byKey(const ValueKey('start_tour')));
+      await t.tap(find.byKey(ValueKey(realNav ? 'ava_nav_create' : 'start_tour')));
       await t.pumpAndSettle();
     }
 
@@ -301,7 +320,8 @@ void main() {
         testWidgets('катта карточка: шрифт $scale, эни $width, баландлиги 640 — тошиш йўқ, матн ≥ 3 қатор', (t) async {
           await pumpTour(t, screen: Size(width, 640), scale: scale);
           final why = 'big s$scale w$width';
-          final big = avaTourBigCard(Size(width, 640), const EdgeInsets.only(top: _pad, bottom: _pad));
+          final big = avaTourBigCard(Size(width, 640), const EdgeInsets.only(top: _pad, bottom: _pad),
+              navTop: t.getRect(find.byKey(keys[AvaTourTarget.plus]!)).top);
           await t.tap(find.byKey(AvaTourView.startKey));
           await t.pumpAndSettle();
           expectButton(t, AvaTourView.expandKey, '$why ⤢');
@@ -338,6 +358,49 @@ void main() {
             await t.pumpAndSettle();
           }
           expect(pages, 19, reason: why);
+          expect(t.takeException(), isNull, reason: '$why якун');
+        });
+      }
+    }
+
+    // Катта карточка ҳақиқий пастки меню устида (координатор 2026-12-19): [AvaBottomNav] баландлиги доимий эмас — шрифт
+    // ва пастки тизим чизиғи билан ўсади. Карточка пасти меню (ва юқорига чиқиб турган «＋» квадрати) тепасидан пастга
+    // тушмайди ва ўлчанган менюгача етади (захира 64 px эмас) — ҳар ёритиладиган бетда, «＋» бетида ҳам.
+    for (final scale in [1.0, 1.5, 2.0]) {
+      for (final inset in [0.0, 48.0]) {
+        testWidgets('катта карточка ҳақиқий пастки меню устида: шрифт $scale, пастки чизиқ $inset, 360×740', (t) async {
+          await pumpTour(t, screen: const Size(360, 740), scale: scale, realNav: true, bottomInset: inset);
+          final why = 'nav s$scale i$inset';
+          final nav = t.getRect(find.byType(AvaBottomNav));
+          final square = t.getRect(find
+              .ancestor(
+                  of: find.descendant(of: find.byType(AvaBottomNav), matching: find.byIcon(Icons.add_rounded)),
+                  matching: find.byType(Container))
+              .first);
+          final navTop = nav.top < square.top ? nav.top : square.top;
+          await t.tap(find.byKey(AvaTourView.startKey));
+          await t.pumpAndSettle();
+          await t.tap(find.byKey(AvaTourView.expandKey));
+          await t.pumpAndSettle();
+          var pages = 0;
+          var plusPage = false;
+          for (; find.byKey(AvaTourView.beginKey).evaluate().isEmpty; pages++) {
+            expect(pages, lessThan(25), reason: why);
+            final step = '$why бет ${pages + 1}';
+            expect(t.takeException(), isNull, reason: step);
+            if (find.byKey(AvaTourView.expandKey).evaluate().isNotEmpty) {
+              final c = card(t);
+              expect(c.bottom, lessThanOrEqualTo(navTop), reason: '$step: карточка $c меню $nav («＋» $square) устида');
+              expect(c.bottom, greaterThan(navTop - kAvaTourNavGap - 4), reason: '$step: ўлчанган менюгача (захира эмас)');
+              expectButton(t, AvaTourView.nextKey, step);
+              expectButton(t, AvaTourView.gripKey, step);
+              plusPage |= t.widget<Text>(find.byKey(AvaTourView.titleKey)).data == cyr['tour_business_title'];
+            }
+            await t.tap(find.byKey(AvaTourView.nextKey));
+            await t.pumpAndSettle();
+          }
+          expect(pages, 19, reason: why);
+          expect(plusPage, isTrue, reason: '$why: «＋» бети текширилди');
           expect(t.takeException(), isNull, reason: '$why якун');
         });
       }

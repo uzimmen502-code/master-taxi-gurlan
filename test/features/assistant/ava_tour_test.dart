@@ -879,15 +879,17 @@ void main() {
     });
 
     // ─── Катталаштириш (эга 2026-12-19 «маъқул, бошла»; намуна placeCard / wireGrips / act('expand')) ─────────
-    // Экран 360×780 (padding 0): катта карточка — тепа 8, баландлиги 780 − 64 − 8 − 8 = 700.
-    final bigBox = avaTourBigCard(const Size(360, 780), EdgeInsets.zero);
+    Rect el(AvaTourTarget id) => avaTourRectOf((id == AvaTourTarget.ad ? keys[AvaTourTarget.wallet]! : keys[id]!).currentContext)!;
+    // Экран 360×780 (padding 0): катта карточка — тепа 8, пасти — ўлчанган пастки меню («＋») тепасидан 8 юқори.
+    ({double top, double height}) bigBox() =>
+        avaTourBigCard(const Size(360, 780), EdgeInsets.zero, navTop: el(AvaTourTarget.plus).top);
     Rect card(WidgetTester t) => t.getRect(find.byKey(AvaTourView.cardKey));
     bool isBig(WidgetTester t) {
       final c = card(t);
-      return (c.top - bigBox.top).abs() < 0.5 && (c.height - bigBox.height).abs() < 0.5;
+      final b = bigBox();
+      return (c.top - b.top).abs() < 0.5 && (c.height - b.height).abs() < 0.5;
     }
 
-    Rect el(AvaTourTarget id) => avaTourRectOf((id == AvaTourTarget.ad ? keys[AvaTourTarget.wallet]! : keys[id]!).currentContext)!;
     String tooltip(WidgetTester t) => t.widget<IconButton>(find.byKey(AvaTourView.expandKey)).tooltip!;
     double? bodyFont(WidgetTester t, String key) => t.widget<Text>(find.byKey(AvaTourView.paraKey(key))).style?.fontSize;
 
@@ -956,7 +958,7 @@ void main() {
       await settle(t);
       expect(isBig(t), isTrue);
       // Катта ҳолатда тутқич тепада; пастга тортиш — ихчам.
-      expect(t.getRect(find.byKey(AvaTourView.gripKey)).center.dy, lessThan(bigBox.top + kAvaTourGripHeight + 0.5));
+      expect(t.getRect(find.byKey(AvaTourView.gripKey)).center.dy, lessThan(bigBox().top + kAvaTourGripHeight + 0.5));
       await t.drag(find.byKey(AvaTourView.gripKey), const Offset(0, 500));
       await settle(t);
       expect(isBig(t), isFalse);
@@ -1041,7 +1043,7 @@ void main() {
           expect(isBig(t), isTrue, reason: 'дарҳол');
         } else {
           expect(mid, greaterThan(h0 + 1));
-          expect(mid, lessThan(bigBox.height - 1), reason: 'оралиқ кадр');
+          expect(mid, lessThan(bigBox().height - 1), reason: 'оралиқ кадр');
         }
         for (var k = 0; k < 30; k++) {
           await t.pump(const Duration(milliseconds: 16));
@@ -1066,6 +1068,34 @@ void main() {
       expect(ink.onTap, isNotNull);
       h.dispose();
     });
+
+    testWidgets('катта карточка пастки меню («＋») устигача; меню ўлчанмаса — захира жой ва NAV_UNMEASURED (бир марта)',
+        (t) async {
+      await pumpTour(t);
+      await tap(t, AvaTourView.startKey);
+      await tap(t, AvaTourView.expandKey);
+      expect(card(t).bottom, closeTo(el(AvaTourTarget.plus).top - kAvaTourNavGap, 0.5), reason: 'ўлчанган менюгача');
+      await tap(t, AvaTourView.closeKey);
+
+      final logs = <String>[];
+      final orig = debugPrint;
+      debugPrint = (String? m, {int? wrapWidth}) {
+        if (m != null && m.contains('NAV_UNMEASURED')) logs.add(m);
+      };
+      try {
+        await pumpTour(t, missing: {AvaTourTarget.plus});
+        await tap(t, AvaTourView.startKey);
+        await tap(t, AvaTourView.expandKey);
+        final b = avaTourBigCard(const Size(360, 780), EdgeInsets.zero);
+        expect(card(t).top, closeTo(b.top, 0.5));
+        expect(card(t).bottom, closeTo(780 - kAvaTourNavBand - kAvaTourNavGap, 0.5), reason: 'захира');
+        await tap(t, AvaTourView.nextKey);
+        expect(card(t).bottom, closeTo(780 - kAvaTourNavBand - kAvaTourNavGap, 0.5));
+      } finally {
+        debugPrint = orig;
+      }
+      expect(logs, hasLength(1), reason: 'журналда бир марта: $logs');
+    });
   });
 
   group('катталаштириш — соф ҳисоб', () {
@@ -1073,8 +1103,22 @@ void main() {
       const pad = EdgeInsets.only(top: 24, bottom: 16);
       final b = avaTourBigCard(const Size(360, 780), pad);
       expect(b.top, 32);
-      expect(b.top + b.height, 780 - 16 - kAvaTourNavBand - 8);
+      expect(b.top + b.height, 780 - 16 - kAvaTourNavBand - kAvaTourNavGap, reason: 'меню ўлчанмаган — захира');
+      final m = avaTourBigCard(const Size(360, 780), pad, navTop: 690);
+      expect(m.top, 32);
+      expect(m.top + m.height, 690 - kAvaTourNavGap, reason: 'ўлчанган меню устигача');
       expect(avaTourBigCard(const Size(360, 200), pad).height, kAvaTourGripMin, reason: 'жуда паст экран — энг кичиги');
+    });
+    test('пастки меню тепаси «＋» дан: ишончсиз ўлчов — null (захира)', () {
+      const size = Size(360, 780);
+      const pad = EdgeInsets.only(top: 24, bottom: 16);
+      expect(avaTourNavTop(const Rect.fromLTWH(144, 700, 72, 64), size, pad), 700);
+      expect(avaTourNavTop(null, size, pad), isNull);
+      expect(avaTourNavTop(Rect.zero, size, pad), isNull, reason: 'бўш');
+      expect(avaTourNavTop(const Rect.fromLTWH(144, 780, 72, 64), size, pad), isNull, reason: 'экрандан ташқарида');
+      final lowest = 24 + 8 + kAvaTourGripMin + kAvaTourNavGap;
+      expect(avaTourNavTop(Rect.fromLTWH(144, lowest, 72, 64), size, pad), lowest, reason: 'чегара — энг кичик карточка');
+      expect(avaTourNavTop(Rect.fromLTWH(144, lowest - 1, 72, 64), size, pad), isNull, reason: 'жой қолмайди');
     });
     test('тортилган баландлик: тепа тутқич юқорига / пастки тутқич пастга — катталашади; чегарада', () {
       expect(avaTourDragHeight(300, -100, topEdge: true, max: 700), 400);

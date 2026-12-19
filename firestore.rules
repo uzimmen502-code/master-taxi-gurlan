@@ -570,42 +570,37 @@ service cloud.firestore {
               || request.resource.data.get('rating', 0) == 4.5);
     }
 
-    // Шаҳарлараро ЁШ ОРАЛИҒИ (эга 2026-12-19): аниқ ёш/сана рейс ҳужжатига ёзилмайди, фақат розилик
-    // берганларники. ЯГОНА рўйхат — илова `RideAgeRange` (lib/core/utils/ride_age_range.dart) ва сервер
-    // `functions/intercity_age_range.js` билан БИР ХИЛ.
-    //   `driverAgeRange`     — эгаси: рўйхатдаги қиймат (фақат `users/{токен}.showAgeRange == true` бўлса) ёки ўчириш;
-    //   `passengerAgeRanges` — фақат сервер (`updateDriverGenderStats`, Admin SDK), клиент тегмайди.
-    // Эски APK бу майдонларга тегмайди — ёзувлари аввалгидек ўтади. Тест: functions/test/intercity_age_range_rules.test.js
-    function rideAgeRanges() {
-      return ['18-24', '25-34', '35-44', '45-54', '55+'];
+    // Шаҳарлараро АНИҚ ЁШ (эга 2026-12-19: «фойдаланувчиларнинг аниқ ёши кўрсатилсин»; «розилигини ҳам олиб
+    // ташла» — розилик майдони йўқ): туғилган сана рейс ҳужжатига ёзилмайди — фақат ёш (бутун йил). ЯГОНА
+    // чегара 18..99 — илова `RideAge` (lib/core/utils/ride_age.dart) ва сервер `functions/intercity_age.js`.
+    //   `driverAge` — эгаси: 18..99 бутун сон ёки ўчириш (туғилган санага мослиги текширилмайди — илова
+    //   `users.birthDate` дан ҳисоблайди; сана эгаси томонидан бир марта киритилади, `ownerBirthDateLockOk`).
+    // Тест: functions/test/intercity_age_rules.test.js
+    function rideAgeOk(v) {
+      return v is int && v >= 18 && v <= 99;
     }
 
-    function callerShowsAgeRange() {
-      let uid = userDocIdFromPhoneToken();
-      return uid != ''
-          && exists(/databases/$(database)/documents/users/$(uid))
-          && get(/databases/$(database)/documents/users/$(uid)).data.get('showAgeRange', false) == true;
+    // СЕРВЕР ҳисоблайдиган рейс майдонлари (`updateDriverGenderStats`, Admin SDK) — клиент (эгаси ҳам) ёза,
+    // ўзгартира, ўчира олмайди (эга 2026-12-19 «ҳа, тузат»: аввал ҳайдовчи ўз рейсида femaleCount'ни ошириб
+    // ёки maleCount'ни 0 қилиб кўрсата оларди). Текширилди: илова (git тарихи бўйича ҳамма версиялар) бу
+    // майдонларни ҳеч қачон ёзмаган — фақат ўқийди; ўзгармаган қиймат affectedKeys'га тушмайди, шунинг учун
+    // эски APK set-merge ёзувлари ўтади. Админ йўли ўзгармади.
+    function intercityServerStatKeys() {
+      return ['maleCount', 'femaleCount', 'genderUpdatedAt', 'passengerAges'];
     }
 
-    function intercityAgeCreateOk() {
+    function intercityRideStatsCreateOk() {
       let d = request.resource.data;
-      return !d.keys().hasAny(['passengerAgeRanges'])
-          && (!('driverAgeRange' in d)
-              || (d.driverAgeRange in rideAgeRanges() && callerShowsAgeRange()));
+      return !d.keys().hasAny(intercityServerStatKeys())
+          && (!('driverAge' in d) || rideAgeOk(d.driverAge));
     }
 
-    function intercityAgeUpdateOk() {
+    function intercityRideStatsUpdateOk() {
       let changed = request.resource.data.diff(resource.data).affectedKeys();
-      return !changed.hasAny(['passengerAgeRanges'])
-          && (!changed.hasAny(['driverAgeRange'])
-              || !('driverAgeRange' in request.resource.data)
-              || (request.resource.data.driverAgeRange in rideAgeRanges() && callerShowsAgeRange()));
-    }
-
-    // Ёш оралиғи розилиги `users/{uid}.showAgeRange` — фақат ЭГАСИ ва фақат bool (админ ҳам ўзгартирмайди).
-    function usersShowAgeRangeOk(userId) {
-      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['showAgeRange'])
-          || (isOwner(userId) && request.resource.data.get('showAgeRange', false) is bool);
+      return !changed.hasAny(intercityServerStatKeys())
+          && (!changed.hasAny(['driverAge'])
+              || !('driverAge' in request.resource.data)
+              || rideAgeOk(request.resource.data.driverAge));
     }
 
 
@@ -1255,12 +1250,10 @@ service cloud.firestore {
                // Махфийлик 2-қисм (эга 2026-12-15): фақат сервер (walletFieldsUntouched изоҳи).
                'authUid', 'actorAlias'
              ])
-          && (!('showAgeRange' in request.resource.data) || request.resource.data.showAgeRange is bool)
           && (!('role' in request.resource.data) || request.resource.data.role == 'user');
 
       allow update: if (
           walletFieldsUntouched()
-          && usersShowAgeRangeOk(userId)
           && (
             // `usersCourierRolePromotion`/`usersLeaveCourierDemotion` ОЛИБ
             // ТАШЛАНДИ (D-SERVICE-4, D-CLEAN-1): курьерлик — `role` эмас,
@@ -3417,10 +3410,10 @@ service cloud.firestore {
       // Рейтинг — фақат сервер/админ (`intercityRating*Ok`, эга 2026-12-06).
       allow create: if isAdmin()
           || (isOwner(id) && intercityPublishGateOk()
-              && intercityRatingCreateOk() && intercityAgeCreateOk());
+              && intercityRatingCreateOk() && intercityRideStatsCreateOk());
       allow update: if isAdmin()
           || (isOwner(id) && intercityPublishGateUpdateOk()
-              && intercityRatingUpdateOk() && intercityAgeUpdateOk())
+              && intercityRatingUpdateOk() && intercityRideStatsUpdateOk())
           || intercityDriverEntertainmentPatch();
       allow delete: if false;
 

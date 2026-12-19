@@ -88,6 +88,8 @@ const { attachTaxiBilling } = require('./taxi_billing');
 const { runAutoShift, hhmm: tashkentHhmm } = require('./intercity_auto_shift');
 // Shaharlararo bron muddati - har bron o'z tranzaksiyasida (audit M4, 2026-10).
 const intercityExpiry = require('./intercity_expiry');
+// Шаҳарлараро ёш оралиғи (эга 2026-12-19) — розилик берганларники, аниқ ёш ёзилмайди.
+const intercityAgeRange = require('./intercity_age_range');
 attachTaxiBilling(exports, {
   functions, db, admin, callerPhone, canonicalUid, settlementLedger, notifyUserInApp,
   // adminGet/SetTaxiCommission (ega 2026-11-28) — admin/superadmin.
@@ -12377,11 +12379,18 @@ async function updateDriverGenderStats(driverId) {
       if (d.userGender === 'female') femaleCount += count;
     });
 
+    // Ёш оралиқлари (эга 2026-12-19) — ўша фаол бронлардан, ўша ёзувда. Тўлиқ қайта санаш:
+    // бекор/якун/муддат ўтса камаяди, trigger retry икки марта санамайди. Розилиги йўқ / эски бронь
+    // (`userAgeRange` йўқ) санамайди.
+    const passengerAgeRanges = intercityAgeRange.aggregatePassengerAgeRanges(
+        snap.docs.map((doc) => doc.data()));
+
     await db.collection('intercity_drivers')
         .doc(driverId)
         .update({
           maleCount,
           femaleCount,
+          passengerAgeRanges,
           genderUpdatedAt:
               admin.firestore.FieldValue.serverTimestamp(),
         });
@@ -12633,6 +12642,10 @@ exports.intercityCreateBooking = functions.https.onCall(async (data, context) =>
     ? db.collection('intercity_booking_idem').doc(idem)
     : null;
   const bookingRef = bookingsCol.doc();
+  // Ёш оралиғи (эга 2026-12-19): фақат СЕРВЕР манбаидан (`users/{caller}`: birthDate + showAgeRange),
+  // клиент юборган `userBirthDate` эмас. Транзакциядан ТАШҚАРИДА (users ҳужжатига қулф/рақобат йўқ);
+  // ўқиб бўлмаса null — бронь шу сабабли йиқилмайди.
+  const userAgeRange = await intercityAgeRange.readConsentedAgeRange(db, userKey);
 
   return db.runTransaction(async (tx) => {
     // ── READS ────────────────────────────────────────────────────────
@@ -12750,6 +12763,7 @@ exports.intercityCreateBooking = functions.https.onCall(async (data, context) =>
       archivedByDriver: false,
       createdBy: 'cf',
       ...(status === 'confirmed' ? {confirmedAt: now} : {}),
+      ...(userAgeRange ? {userAgeRange} : {}),
     });
 
     const clientPatch = {

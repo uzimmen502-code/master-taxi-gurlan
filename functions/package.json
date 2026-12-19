@@ -172,6 +172,8 @@
     "test:taxi-billing-refund": "firebase emulators:exec --only firestore --project demo-taxi-billing \"node test/taxi_billing_refund_cf.test.js\"",
     "test:taxi-audit": "firebase emulators:exec --only firestore --project demo-taxi-audit \"node test/taxi_intercity_audit_cf.test.js\"",
     "test:intercity-audit": "firebase emulators:exec --only firestore --project demo-intercity-audit \"node test/intercity_audit_cf.test.js\"",
+    "test:intercity-age": "node test/intercity_age_pure.test.js",
+    "test:intercity-age-cf": "firebase emulators:exec --only firestore --project demo-ic-age-cf \"node test/intercity_age_cf.test.js\"",
     "test:intercity-auto-shift": "firebase emulators:exec --only firestore --project demo-auto-shift \"node test/intercity_auto_shift.test.js\"",
     "test:intercity-gate-rules": "firebase emulators:exec --only firestore --project demo-ic-gate \"node test/intercity_billing_gate_rules.test.js\"",
     "test:ops-cost-report": "node test/ops_cost_report_pure.test.js",

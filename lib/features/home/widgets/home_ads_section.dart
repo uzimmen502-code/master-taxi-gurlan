@@ -26,6 +26,7 @@ import '../../tv_market/models/tv_shop.dart';
 import '../home_demo_feed.dart';
 import '../home_strip_mix.dart';
 import 'ava_section.dart';
+import 'home_lazy.dart';
 import 'home_row_badge.dart';
 
 /// 2 ва 3-бўлимлар: «Яқинингиздаги эълонлар» ва «…хизмат таклифлари».
@@ -96,7 +97,7 @@ class HomeAdsSection extends StatefulWidget {
   State<HomeAdsSection> createState() => _HomeAdsSectionState();
 }
 
-class _HomeAdsSectionState extends State<HomeAdsSection> {
+class _HomeAdsSectionState extends State<HomeAdsSection> with HomeLazyStartMixin<HomeAdsSection> {
   final _repo = JobsRepository();
   final Random _rnd = sessionRandom();
   StreamSubscription<List<JobAd>>? _sub;
@@ -110,9 +111,9 @@ class _HomeAdsSectionState extends State<HomeAdsSection> {
 
   bool get _withExtras => widget.adType == 'ad';
 
+  /// Сўровлар — бўлим кўринишга яқинлашганда (эга 2026-12-19, [HomeLazyStartMixin]); аввал `initState`да эди.
   @override
-  void initState() {
-    super.initState();
+  void onHomeNear() {
     _listen();
     if (_withExtras && (widget.onOpenShopItem != null || widget.onOpenRealty != null)) unawaited(_loadExtras());
     if (_withExtras && widget.onOpenRestaurant != null) unawaited(_loadNewCooks());
@@ -224,6 +225,9 @@ class _HomeAdsSectionState extends State<HomeAdsSection> {
           types: [widget.adType],
           limit: HomeAdsSection.limit,
         ))
+        // БИР МАРТАЛИК (эга 2026-12-19, аудит A2-02): `ads` ҳужжатлари тингланмайди — эълон кўрилганда (`views`)
+        // ўқиш ҳар очиқ бош саҳифага тарқалмасин. Янгиси — тортиб янгилашда (бўлим қайта яратилади).
+        .take(1)
         .listen(
       (list) {
         if (!mounted) return;

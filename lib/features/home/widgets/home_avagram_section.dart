@@ -14,6 +14,7 @@ import '../../tv_market/repositories/tv_clips_repository.dart';
 import '../../tv_market/widgets/tv_ad_label.dart';
 import '../../tv_market/widgets/tv_clip_poster.dart';
 import 'ava_section.dart';
+import 'home_lazy.dart';
 
 /// 11-бўлим: AVAGram.
 ///
@@ -41,7 +42,7 @@ class HomeAvagramSection extends StatefulWidget {
   State<HomeAvagramSection> createState() => _HomeAvagramSectionState();
 }
 
-class _HomeAvagramSectionState extends State<HomeAvagramSection> {
+class _HomeAvagramSectionState extends State<HomeAvagramSection> with HomeLazyStartMixin<HomeAvagramSection> {
   final _repo = TvClipsRepository();
   final _scroll = ScrollController();
   final Random _rnd = sessionRandom();
@@ -60,8 +61,11 @@ class _HomeAvagramSectionState extends State<HomeAvagramSection> {
   void initState() {
     super.initState();
     _scroll.addListener(_onScroll);
-    unawaited(_load());
   }
+
+  /// Лента — бўлим кўринишга яқинлашганда (эга 2026-12-19, [HomeLazyStartMixin]); аввал `initState`да эди.
+  @override
+  void onHomeNear() => unawaited(_load());
 
   @override
   void dispose() {

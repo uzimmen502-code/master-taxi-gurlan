@@ -118,6 +118,7 @@ import '../../models/search_index_entry.dart';
 import 'widgets/all_services_screen.dart';
 import 'widgets/home_alive_background.dart';
 import 'widgets/home_global_search.dart';
+import 'widgets/home_lazy.dart';
 import 'widgets/wallet_card.dart';
 import '../realty/screens/realty_detail_screen.dart';
 import '../realty/screens/realty_screen.dart';
@@ -285,17 +286,36 @@ class _HomeViewState extends State<_HomeView> {
   /// ошади — карусел ҳамёнга қайтиб яна 12 с кўрсатади (хизматдан қайтганда — йўқ, аввалги қоида).
   int _walletReveal = 0;
 
+  // ─── Тингловчилар ҳаёти (эга 2026-12-19 «розиман тузат», аудит A2-02) ────────────────────────────────────────
+  /// «Бош» таби фойдаланувчига кўринадими ([HomeLiveProbe]): `users/{uid}`, тепа банер матнлари ва фаол буюртма
+  /// тингловчилари фақат шунда очиқ; бошқа таб / устида саҳифа / илова фонда — [kHomeLivePauseGrace]дан кейин
+  /// ёпилади, қайтганда бир марта қайта уланади.
+  final _homeLive = ValueNotifier<bool>(true);
+
+  /// Илова (бу саҳифа) кўринадими — табдан қатъи назар: «Хабарлар» белгиси пастки менюда бошқа табларда ҳам
+  /// кўринади, шунинг учун у фақат устида саҳифа ёки илова фонда бўлганда тўхтайди.
+  final _appLive = ValueNotifier<bool>(true);
+
+  /// Скролл/ўлчам ўзгарди — пастдаги бўлимлар кўринишга яқинлашдими ([HomeLazyStartMixin]).
+  final _lazyRecheck = HomeLazyRecheck();
+
+  void _onHomeLiveChanged() {
+    if (!mounted) return;
+    context.read<ActiveOrdersController>().setLive(_homeLive.value);
+  }
+
   @override
   void initState() {
     super.initState();
     final news = context.read<NewsRepository>();
     _unread = HomeUnreadBadge(
       watch: ({required userId, required audiences}) =>
-          news.watchUnreadTotal(userId: userId, audiences: audiences),
+          homeLiveStream(() => news.watchUnreadTotal(userId: userId, audiences: audiences), _appLive),
       audience: UserAudience.current,
       // «Буюртма чатлари»даги ўқилмаганлар ҳам белгига қўшилади (эга, 2026-11-01).
-      watchExtra: (uid) => _dealRepo().watchUnreadTotal(canonicalPhoneId(uid)),
+      watchExtra: (uid) => homeLiveStream(() => _dealRepo().watchUnreadTotal(canonicalPhoneId(uid)), _appLive),
     );
+    _homeLive.addListener(_onHomeLiveChanged);
     _configListener = () {
       if (!mounted) return;
       setState(() {});
@@ -882,6 +902,10 @@ class _HomeViewState extends State<_HomeView> {
     _tourActive.dispose();
     _crowdPaused.dispose();
     _tourWalletHold.dispose();
+    _homeLive.removeListener(_onHomeLiveChanged);
+    _homeLive.dispose();
+    _appLive.dispose();
+    _lazyRecheck.dispose();
     _deferredBootstrapTimer?.cancel();
     _promoSub?.cancel();
     _unread.dispose();
@@ -1127,7 +1151,8 @@ class _HomeViewState extends State<_HomeView> {
   Stream<UserModel?> _userStreamFor(UserRepository repo, String uid) {
     if (_userStream == null || _userStreamUid != uid) {
       _userStreamUid = uid;
-      _userStream = uid.length >= 9 ? repo.watch(uid) : Stream<UserModel?>.value(null);
+      // Эга 2026-12-19: тингловчи «Бош» кўринмаганда ёпилади ([_homeLive]); охирги ҳолат (ҳамён, исм) қолади.
+      _userStream = uid.length >= 9 ? homeLiveStream(() => repo.watch(uid), _homeLive) : Stream<UserModel?>.value(null);
     }
     return _userStream!;
   }
@@ -1140,7 +1165,8 @@ class _HomeViewState extends State<_HomeView> {
     final key = '${_driverRoles.isDriver}|$_refreshEpoch';
     if (_tickerStream == null || _tickerStreamKey != key) {
       _tickerStreamKey = key;
-      _tickerStream = repo.watchForModuleCurrentRole('home_search');
+      // Эга 2026-12-19: «Бош» кўринмаганда тингловчи ёпилади ([_homeLive]); карусел охирги матнларни кўрсатиб туради.
+      _tickerStream = homeLiveStream(() => repo.watchForModuleCurrentRole('home_search'), _homeLive);
     }
     return _tickerStream!;
   }
@@ -2467,7 +2493,10 @@ class _HomeViewState extends State<_HomeView> {
       });
     }
 
-    return Scaffold(
+    // Илова/саҳифа кўринадими (устида саҳифа, splash, фон) — «Хабарлар» белгиси тингловчиси учун ([_appLive]).
+    return HomeLiveProbe(
+      live: _appLive,
+      child: Scaffold(
       backgroundColor: context.ava.bg,
       // Белги ўзгарганда фақат меню қайта чизилади, бутун саҳифа эмас.
       // Клавиатура очиқ вақтида меню яширилади (чат/қидирувда жой егани учун).
@@ -2489,6 +2518,9 @@ class _HomeViewState extends State<_HomeView> {
         home: AvaBubbleScope(
         patrol: true,
         patrolTop: _robotPatrolTop,
+        // «Бош» таби кўринадими (таб тикери + илова ҳолати) — жонли тингловчилар учун ([_homeLive], эга 2026-12-19).
+        child: HomeLiveProbe(
+        live: _homeLive,
         child: Stack(
         fit: StackFit.expand,
         children: [
@@ -2510,7 +2542,13 @@ class _HomeViewState extends State<_HomeView> {
                       return RefreshIndicator(
                         color: context.ava.brandText,
                         onRefresh: _refreshHome,
-                        child: CustomScrollView(
+                        // Пастдаги бўлимлар ўз сўровларини кўринишга яқинлашганда бошлайди (эга 2026-12-19 «розиман
+                        // тузат», аудит A6 SP-1): скролл ва ўлчам ўзгариши [HomeLazyScope] орқали текширилади.
+                        child: NotificationListener<Notification>(
+                          onNotification: _lazyRecheck.onNotification,
+                          child: HomeLazyScope(
+                            recheck: _lazyRecheck,
+                            child: CustomScrollView(
                     controller: _homeScroll,
                     // Бўлим кам бўлса ҳам тортиб янгилаш ишлайверсин.
                     physics: const AlwaysScrollableScrollPhysics(),
@@ -2782,6 +2820,8 @@ class _HomeViewState extends State<_HomeView> {
                       ),
                       const SliverToBoxAdapter(child: SizedBox(height: 16)),
                     ],
+                            ),
+                          ),
                         ),
                       );
                 },
@@ -2798,6 +2838,8 @@ class _HomeViewState extends State<_HomeView> {
             child: const _HomeShareButton(),
           ),
         ],
+      ),
+      ),
       ),
       ),
       ),

@@ -10,6 +10,7 @@ import '../../../services/geo_math_service.dart';
 import '../../../services/location_service.dart';
 import 'ava_chip.dart';
 import 'ava_section.dart';
+import 'home_lazy.dart';
 
 /// Бош саҳифадаги ЖОНСИЗ харита расмининг манзили.
 ///
@@ -172,7 +173,7 @@ class HomeEvSection extends StatefulWidget {
   State<HomeEvSection> createState() => _HomeEvSectionState();
 }
 
-class _HomeEvSectionState extends State<HomeEvSection> {
+class _HomeEvSectionState extends State<HomeEvSection> with HomeLazyStartMixin<HomeEvSection> {
   late final EvStationRepository _repo =
       widget.repository ?? EvStationRepository();
 
@@ -185,9 +186,9 @@ class _HomeEvSectionState extends State<HomeEvSection> {
   /// Ўқиш қилинган нуқта (GPS ёки профил); `null` — координата йўқ.
   ({double lat, double lng})? _coords;
 
+  /// Ўқиш ва харита токени — бўлим кўринишга яқинлашганда (эга 2026-12-19, [HomeLazyStartMixin]).
   @override
-  void initState() {
-    super.initState();
+  void onHomeNear() {
     _load();
     _loadMapHeaders();
   }

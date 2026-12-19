@@ -34,6 +34,7 @@ import '../../wholesale/repositories/wholesale_products_repository.dart';
 import 'home_wholesale_section.dart' show formatShelfPrice;
 import 'ava_list_row.dart';
 import 'ava_section.dart';
+import 'home_lazy.dart';
 
 /// Тасма карточкаси расми (~132 px квадрат, [AvaTileCard]) декод эни, px: тўлиқ ўлчамли фото (3–4 минг px)
 /// хотирага шундай кичрайтириб ёзилади — 3x экранда ҳам аниқ (аудит H7, 2026-12-07).
@@ -103,7 +104,7 @@ class HomeMarketSection extends StatefulWidget {
   State<HomeMarketSection> createState() => _HomeMarketSectionState();
 }
 
-class _HomeMarketSectionState extends State<HomeMarketSection> {
+class _HomeMarketSectionState extends State<HomeMarketSection> with HomeLazyStartMixin<HomeMarketSection> {
   // Лазй: тест оқими ([HomeMarketSection.watchAds]) берилса, репозиторий (Storage) умуман яратилмайди.
   late final _repo = AdsRepository();
   final _scroll = ScrollController();
@@ -124,6 +125,11 @@ class _HomeMarketSectionState extends State<HomeMarketSection> {
   void initState() {
     super.initState();
     _scroll.addListener(_onScroll);
+  }
+
+  /// Сўровлар — бўлим кўринишга яқинлашганда (эга 2026-12-19, [HomeLazyStartMixin]); аввал `initState`да эди.
+  @override
+  void onHomeNear() {
     _listen();
     if (widget.onOpenPlatform != null) unawaited(_loadPlatform());
     if (widget.onOpenWholesale != null) {
@@ -240,8 +246,12 @@ class _HomeMarketSectionState extends State<HomeMarketSection> {
     }
     // Модул танлови (туман/вилоят/Республика, D-GEO-1) — модул экрани
     // билан бир хил. Аввал бош саҳифа туман, «Барчаси» Республика эди.
+    // БИР МАРТАЛИК (эга 2026-12-19, аудит A2-02): биринчи жавобдан кейин Firestore тингловчиси ёпилади — аввал
+    // жонли эди ва ҳар эълон кўрилганда (`ads.views` ўсиши) очиқ турган ҳар бир бош саҳифага ўқиш тарқаларди.
+    // Янгиси — тортиб янгилашда (бўлим қайта яратилади) ва «яна» юкланишда.
     _sub = (widget.watchAds?.call(_limit) ??
             _repo.watchScoped(GeoContext.homeScopeFor('cheap_products_home'), limit: _limit))
+        .take(1)
         .listen(
       (list) {
         if (!mounted) return;

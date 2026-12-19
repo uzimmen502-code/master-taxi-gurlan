@@ -20,6 +20,7 @@ import '../../restaurants/domain/restaurants_access.dart';
 import '../../restaurants/widgets/restaurant_row.dart';
 import '../../tv_market/services/shop_stats_recorder.dart';
 import 'ava_section.dart';
+import 'home_lazy.dart';
 import 'home_row_badge.dart';
 
 class HomeRestaurantsSection extends StatefulWidget {
@@ -64,7 +65,8 @@ class HomeRestaurantsSection extends StatefulWidget {
   State<HomeRestaurantsSection> createState() => _HomeRestaurantsSectionState();
 }
 
-class _HomeRestaurantsSectionState extends State<HomeRestaurantsSection> {
+class _HomeRestaurantsSectionState extends State<HomeRestaurantsSection>
+    with HomeLazyStartMixin<HomeRestaurantsSection> {
   late final RestaurantsRepository _repo = widget.repository ?? RestaurantsRepository();
   StreamSubscription<List<Restaurant>>? _sub;
 
@@ -83,6 +85,12 @@ class _HomeRestaurantsSectionState extends State<HomeRestaurantsSection> {
     super.initState();
     _lat = widget.userLat;
     _lng = widget.userLng;
+  }
+
+  /// Дарвоза (callable), GPS ва рўйхат — бўлим кўринишга яқинлашганда (эга 2026-12-19, [HomeLazyStartMixin]);
+  /// аввал `initState`да эди.
+  @override
+  void onHomeNear() {
     ServiceConfigHolder.revision.addListener(_resolveGate);
     _resolveGate();
     _loadGps();
@@ -143,7 +151,9 @@ class _HomeRestaurantsSectionState extends State<HomeRestaurantsSection> {
             neighborCellLimit: HomeRestaurantsSection.nearbyNeighborCellLimit,
           )
         : _repo.watchApproved(limit: HomeRestaurantsSection.limit);
-    _sub = stream.listen(
+    // БИР МАРТАЛИК (эга 2026-12-19): 9 катак + намуналар тингловчиси биринчи жавобдан кейин ёпилади (аввал бош
+    // саҳифа очиқ турганча ҳаммаси жонли эди). Янгиси — GPS/манзил ўзгарганда ва тортиб янгилашда.
+    _sub = stream.take(1).listen(
       (list) {
         if (!mounted) return;
         setState(() {

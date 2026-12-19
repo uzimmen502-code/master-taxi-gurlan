@@ -114,6 +114,26 @@ class ActiveOrdersController extends ChangeNotifier {
   /// «+1» белгиси учун — қолганлари сони.
   int get extraCount => _orders.isEmpty ? 0 : _orders.length - 1;
 
+  /// Бош саҳифа кўринадими (эга 2026-12-19): `false` — тингловчилар ёпилади (охирги ҳолат карточкада қолади),
+  /// `true` — БИР марта қайта уланади. Қаранг: `HomeLiveProbe`.
+  bool _live = true;
+  bool get live => _live;
+
+  /// Обуналар сони (тест ва ўлчов учун).
+  @visibleForTesting
+  int get activeSubscriptions =>
+      [_localSub, _marshrutSub, _intercitySub, _restaurantSub].where((s) => s != null).length;
+
+  void setLive(bool live) {
+    if (_disposed || live == _live) return;
+    _live = live;
+    if (!live) {
+      _cancel();
+    } else if (_phone.isNotEmpty) {
+      _subscribe(_phone);
+    }
+  }
+
   /// Телефон ўзгарса (кириш/чиқиш) — обуналар қайта уланади.
   void bind(String phone) {
     final p = phone.trim();
@@ -131,7 +151,11 @@ class ActiveOrdersController extends ChangeNotifier {
     }
     _loading = true;
     _notify();
+    if (_live) _subscribe(p);
+  }
 
+  void _subscribe(String p) {
+    _cancel();
     _localSub = _rides.watchActiveLocalTripsForUser(p).listen((v) {
       _local = v;
       _loading = false;

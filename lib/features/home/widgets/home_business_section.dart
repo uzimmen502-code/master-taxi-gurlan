@@ -6,6 +6,7 @@ import '../../../core/theme/ava_tokens.dart';
 import '../../../services/location_service.dart';
 import '../../business_map/data/business_repository.dart';
 import 'ava_section.dart';
+import 'home_lazy.dart';
 
 /// Бош саҳифа бўлими «Яқиндаги бизнеслар» (B-7). Дарвоза: `business_map` модули (`HomeModuleGate.showInGrid`).
 ///
@@ -51,15 +52,13 @@ class HomeBusinessSection extends StatefulWidget {
   State<HomeBusinessSection> createState() => _HomeBusinessSectionState();
 }
 
-class _HomeBusinessSectionState extends State<HomeBusinessSection> {
+class _HomeBusinessSectionState extends State<HomeBusinessSection> with HomeLazyStartMixin<HomeBusinessSection> {
   /// Яқиндаги объектлар сони; `null` — номаълум (жой йўқ, 0, хато) — сон кўрсатилмайди.
   int? _nearby;
 
+  /// Санаш — бўлим кўринишга яқинлашганда (эга 2026-12-19, [HomeLazyStartMixin]).
   @override
-  void initState() {
-    super.initState();
-    _loadCount();
-  }
+  void onHomeNear() => _loadCount();
 
   Future<void> _loadCount() async {
     LocationCoords? at;

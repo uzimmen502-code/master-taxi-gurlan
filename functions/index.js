@@ -88,8 +88,8 @@ const { attachTaxiBilling } = require('./taxi_billing');
 const { runAutoShift, hhmm: tashkentHhmm } = require('./intercity_auto_shift');
 // Shaharlararo bron muddati - har bron o'z tranzaksiyasida (audit M4, 2026-10).
 const intercityExpiry = require('./intercity_expiry');
-// Шаҳарлараро ёш оралиғи (эга 2026-12-19) — розилик берганларники, аниқ ёш ёзилмайди.
-const intercityAgeRange = require('./intercity_age_range');
+// Шаҳарлараро аниқ ёш (эга 2026-12-19) — фақат розилик берганларники, туғилган сана ёзилмайди.
+const intercityAge = require('./intercity_age');
 attachTaxiBilling(exports, {
   functions, db, admin, callerPhone, canonicalUid, settlementLedger, notifyUserInApp,
   // adminGet/SetTaxiCommission (ega 2026-11-28) — admin/superadmin.
@@ -12379,10 +12379,10 @@ async function updateDriverGenderStats(driverId) {
       if (d.userGender === 'female') femaleCount += count;
     });
 
-    // Ёш оралиқлари (эга 2026-12-19) — ўша фаол бронлардан, ўша ёзувда. Тўлиқ қайта санаш:
-    // бекор/якун/муддат ўтса камаяди, trigger retry икки марта санамайди. Розилиги йўқ / эски бронь
-    // (`userAgeRange` йўқ) санамайди.
-    const passengerAgeRanges = intercityAgeRange.aggregatePassengerAgeRanges(
+    // Йўловчилар аниқ ёши (эга 2026-12-19) — ўша фаол бронлардан, ўша ёзувда. Тўлиқ қайта санаш:
+    // бекор/якун/муддат ўтса чиқади, trigger retry икки марта санамайди. Розилиги йўқ / эски бронь
+    // (`userAge` йўқ) санамайди. Бу майдонларни клиент ёза олмайди (rules — фақат сервер).
+    const passengerAges = intercityAge.aggregatePassengerAges(
         snap.docs.map((doc) => doc.data()));
 
     await db.collection('intercity_drivers')
@@ -12390,7 +12390,7 @@ async function updateDriverGenderStats(driverId) {
         .update({
           maleCount,
           femaleCount,
-          passengerAgeRanges,
+          passengerAges,
           genderUpdatedAt:
               admin.firestore.FieldValue.serverTimestamp(),
         });
@@ -12642,10 +12642,10 @@ exports.intercityCreateBooking = functions.https.onCall(async (data, context) =>
     ? db.collection('intercity_booking_idem').doc(idem)
     : null;
   const bookingRef = bookingsCol.doc();
-  // Ёш оралиғи (эга 2026-12-19): фақат СЕРВЕР манбаидан (`users/{caller}`: birthDate + showAgeRange),
-  // клиент юборган `userBirthDate` эмас. Транзакциядан ТАШҚАРИДА (users ҳужжатига қулф/рақобат йўқ);
-  // ўқиб бўлмаса null — бронь шу сабабли йиқилмайди.
-  const userAgeRange = await intercityAgeRange.readConsentedAgeRange(db, userKey);
+  // Аниқ ёш (эга 2026-12-19): фақат СЕРВЕР манбаидан (`users/{caller}`: birthDate + showAge), клиент
+  // юборган `userBirthDate` эмас; бронга фақат ҳисобланган ёш (йил) ёзилади. Транзакциядан ТАШҚАРИДА
+  // (users ҳужжатига қулф/рақобат йўқ); ўқиб бўлмаса null — бронь шу сабабли йиқилмайди.
+  const userAge = await intercityAge.readConsentedAge(db, userKey);
 
   return db.runTransaction(async (tx) => {
     // ── READS ────────────────────────────────────────────────────────
@@ -12763,7 +12763,7 @@ exports.intercityCreateBooking = functions.https.onCall(async (data, context) =>
       archivedByDriver: false,
       createdBy: 'cf',
       ...(status === 'confirmed' ? {confirmedAt: now} : {}),
-      ...(userAgeRange ? {userAgeRange} : {}),
+      ...(userAge != null ? {userAge} : {}),
     });
 
     const clientPatch = {

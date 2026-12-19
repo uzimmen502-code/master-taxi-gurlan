@@ -1,19 +1,19 @@
 /**
- * Шаҳарлараро ёш оралиғи (эга 2026-12-19) — ҲАҚИҚИЙ `functions/index.js`: `intercityCreateBooking`,
+ * Шаҳарлараро аниқ ёш (эга 2026-12-19) — ҲАҚИҚИЙ `functions/index.js`: `intercityCreateBooking`,
  * `intercityCancelBooking`, `intercityCompleteBooking` (callable) ва `onIntercityBookingCreated` /
  * `onIntercityBookingUpdated` (trigger) `.run()` орқали, Firestore Emulator.
  *
  *   firebase emulators:exec --only firestore --project demo-ic-age-cf \
- *     "node functions/test/intercity_age_range_cf.test.js"
+ *     "node functions/test/intercity_age_cf.test.js"
  *
  * Қулфланади:
- *   A1  бронь эгасининг оралиғи СЕРВЕР `users/{caller}` дан (birthDate + showAgeRange); клиент юборган
- *       `userBirthDate` оралиққа таъсир қилмайди
- *   A2  розилик йўқ/false, сана йўқ/нотўғри, 18 дан кичик → `userAgeRange` ёзилмайди (бронь барибир яратилади)
+ *   A1  бронь эгасининг ёши СЕРВЕР `users/{caller}` дан (birthDate + showAge); клиент юборган
+ *       `userBirthDate` ёшга таъсир қилмайди; бронга фақат `userAge` (йил), сана эмас
+ *   A2  розилик йўқ/false, сана йўқ/нотўғри, 18 дан кичик → `userAge` ёзилмайди (бронь барибир яратилади)
  *   A3  9 хонали мерос `users` ҳужжати ҳам ўқилади
- *   A4  `passengerAgeRanges` — pending+confirmed бронлардан, maleCount/femaleCount билан бир ёзувда
- *   A5  бекор/якун → камаяди; trigger қайта ишласа (retry) икки марта санамайди
- *   A6  эски бронь (`userAgeRange` йўқ) санамайди; аниқ сана/ёш рейс ҳужжатига ёзилмайди
+ *   A4  `passengerAges` — pending+confirmed бронлардан, ўсиш тартибида, maleCount/femaleCount билан бир ёзувда
+ *   A5  бекор/якун → чиқади; trigger қайта ишласа (retry) икки марта санамайди
+ *   A6  эски бронь (`userAge` йўқ) / нотўғри қиймат санамайди; туғилган сана рейс ҳужжатига ёзилмайди
  */
 'use strict';
 process.env.TZ = 'UTC';
@@ -50,7 +50,7 @@ async function clearEmulator() {
 }
 const get = async (path) => (await db.doc(path).get()).data();
 
-/** Бугун (сервер вақти) айнан [age] ёшга тўлган сана (ой/кун — бугунги Тошкент санасидан 1 ой олдин). */
+/** Бугун (Тошкент) айнан [age] ёшда: туғилган куни бир ой олдин ўтган. */
 function bornYearsAgo(age) {
   const t = new Date(Date.now() + 5 * 3600 * 1000);
   t.setUTCMonth(t.getUTCMonth() - 1);
@@ -91,100 +91,102 @@ async function runUpdated(bookingId, beforeData) {
   await seedDriver();
 
   // ══ A1 / A2 / A3: бронь ёзуви ═══════════════════════════════════════
-  let b1;
-  await check('A1: розилик + сана → userAgeRange серверда users ҳужжатидан (клиент санаси 1950 эмас)', async () => {
-    await seedUser(P1, { showAgeRange: true, birthDate: bornYearsAgo(30) });
-    b1 = await book(P1, { userBirthDate: '1950-01-01' });
-    const b = await get(`intercity_bookings/${b1}`);
-    assert.strictEqual(b.userAgeRange, '25-34');
+  await check('A1: розилик + сана → userAge серверда users ҳужжатидан (клиент санаси 1950 эмас)', async () => {
+    await seedUser(P1, { showAge: true, birthDate: bornYearsAgo(30) });
+    const id = await book(P1, { userBirthDate: '1950-01-01' });
+    const b = await get(`intercity_bookings/${id}`);
+    assert.strictEqual(b.userAge, 30);
+    assert.ok(Number.isInteger(b.userAge));
+    assert.ok(!('userAgeRange' in b));
   });
-  await check('A2: showAgeRange false → userAgeRange йўқ, бронь яратилди', async () => {
-    await seedUser(P2, { showAgeRange: false, birthDate: bornYearsAgo(40) });
+  await check('A2: showAge false → userAge йўқ, бронь яратилди', async () => {
+    await seedUser(P2, { showAge: false, birthDate: bornYearsAgo(40) });
     const id = await book(P2);
     const b = await get(`intercity_bookings/${id}`);
     assert.strictEqual(b.status, 'pending');
-    assert.ok(!('userAgeRange' in b));
+    assert.ok(!('userAge' in b));
   });
-  await check('A2: розилик майдони йўқ (ҳеч сўралмаган) → userAgeRange йўқ', async () => {
-    await clearEmulator(); await seedDriver();
-    await seedUser(P3, { birthDate: bornYearsAgo(40) });
-    const id = await book(P3);
-    assert.ok(!('userAgeRange' in (await get(`intercity_bookings/${id}`))));
-  });
-  await check('A2: розилик бор, лекин сана йўқ / нотўғри / 17 ёш → userAgeRange йўқ', async () => {
-    for (const [phone, bd] of [[P1, undefined], [P2, '1990-02-30'], [P3, bornYearsAgo(17)]]) {
+  await check('A2: розилик майдони йўқ (ҳеч сўралмаган) ёки эски showAgeRange → userAge йўқ', async () => {
+    for (const data of [{ birthDate: bornYearsAgo(40) }, { showAgeRange: true, birthDate: bornYearsAgo(40) }]) {
       await clearEmulator(); await seedDriver();
-      await seedUser(phone, bd === undefined ? { showAgeRange: true } : { showAgeRange: true, birthDate: bd });
-      const id = await book(phone);
-      assert.ok(!('userAgeRange' in (await get(`intercity_bookings/${id}`))), String(bd));
+      await seedUser(P3, data);
+      const id = await book(P3);
+      assert.ok(!('userAge' in (await get(`intercity_bookings/${id}`))), JSON.stringify(data));
     }
   });
-  await check('A2: users ҳужжати умуман йўқ → бронь яратилади, userAgeRange йўқ', async () => {
+  await check('A2: розилик бор, лекин сана йўқ / нотўғри / 17 ёш → userAge йўқ', async () => {
+    for (const [phone, bd] of [[P1, undefined], [P2, '1990-02-30'], [P3, bornYearsAgo(17)]]) {
+      await clearEmulator(); await seedDriver();
+      await seedUser(phone, bd === undefined ? { showAge: true } : { showAge: true, birthDate: bd });
+      const id = await book(phone);
+      assert.ok(!('userAge' in (await get(`intercity_bookings/${id}`))), String(bd));
+    }
+  });
+  await check('A2: users ҳужжати умуман йўқ → бронь яратилади, userAge йўқ', async () => {
     await clearEmulator(); await seedDriver();
     const id = await book(P4);
-    assert.ok(!('userAgeRange' in (await get(`intercity_bookings/${id}`))));
+    assert.ok(!('userAge' in (await get(`intercity_bookings/${id}`))));
   });
   await check('A3: 9 хонали мерос users ҳужжати ҳам ўқилади', async () => {
     await clearEmulator(); await seedDriver();
-    await seedUser(P2.slice(3), { showAgeRange: true, birthDate: bornYearsAgo(60) });
+    await seedUser(P2.slice(3), { showAge: true, birthDate: bornYearsAgo(60) });
     const id = await book(P2);
-    assert.strictEqual((await get(`intercity_bookings/${id}`)).userAgeRange, '55+');
+    assert.strictEqual((await get(`intercity_bookings/${id}`)).userAge, 60);
   });
 
-  // ══ A4 / A5 / A6: рейс ҳужжатидаги йиғинди ══════════════════════════
+  // ══ A4 / A5 / A6: рейс ҳужжатидаги рўйхат ═══════════════════════════
   await clearEmulator(); await seedDriver({ seats: 4 });
-  await seedUser(P1, { showAgeRange: true, birthDate: bornYearsAgo(30) });
-  await seedUser(P2, { showAgeRange: true, birthDate: bornYearsAgo(50) });
-  await seedUser(P3, { showAgeRange: false, birthDate: bornYearsAgo(20) });
+  await seedUser(P1, { showAge: true, birthDate: bornYearsAgo(41) });
+  await seedUser(P2, { showAge: true, birthDate: bornYearsAgo(25) });
+  await seedUser(P3, { showAge: false, birthDate: bornYearsAgo(20) });
   let ids = [];
-  await check('A4: 3 бронь (2 розиликли) → passengerAgeRanges {25-34:1, 45-54:1}, maleCount/femaleCount ҳам', async () => {
+  await check('A4: 3 бронь (2 розиликли) → passengerAges [25, 41] (ўсиш тартиби), maleCount/femaleCount ҳам', async () => {
     ids = [await book(P1), await book(P2, { userGender: 'male' }), await book(P3)];
     for (const id of ids) await runCreated(id);
     const d = await get(`intercity_drivers/${D}`);
-    assert.deepStrictEqual(d.passengerAgeRanges, { '25-34': 1, '45-54': 1 });
+    assert.deepStrictEqual(d.passengerAges, [25, 41]);
     assert.strictEqual(d.femaleCount, 2); assert.strictEqual(d.maleCount, 1);
+    assert.ok(d.genderUpdatedAt);
   });
-  await check('A6: рейс ҳужжатида аниқ сана/ёш йўқ (фақат оралиқ калитлари ва сон)', async () => {
+  await check('A6: рейс ҳужжатида туғилган сана йўқ (фақат ёшлар рўйхати)', async () => {
     const d = await get(`intercity_drivers/${D}`);
     const json = JSON.stringify(d);
-    for (const bad of ['birthDate', 'userBirthDate', bornYearsAgo(30), bornYearsAgo(50), '1950-01-01']) {
+    for (const bad of ['birthDate', 'userBirthDate', bornYearsAgo(41), bornYearsAgo(25), '1950-01-01']) {
       assert.ok(!json.includes(bad), bad);
     }
-    for (const [k, v] of Object.entries(d.passengerAgeRanges)) {
-      assert.ok(['18-24', '25-34', '35-44', '45-54', '55+'].includes(k)); assert.ok(Number.isInteger(v) && v > 0);
-    }
+    assert.ok(d.passengerAges.every((a) => Number.isInteger(a) && a >= 18 && a <= 99));
   });
-  await check('A5: trigger қайта ишласа (retry) — сон ўзгармайди', async () => {
+  await check('A5: trigger қайта ишласа (retry) — рўйхат ўзгармайди', async () => {
     await runCreated(ids[0]); await runCreated(ids[0]);
-    assert.deepStrictEqual((await get(`intercity_drivers/${D}`)).passengerAgeRanges, { '25-34': 1, '45-54': 1 });
+    assert.deepStrictEqual((await get(`intercity_drivers/${D}`)).passengerAges, [25, 41]);
   });
-  await check('A5: йўловчи бекор қилди → камаяди (45-54 йўқолади)', async () => {
+  await check('A5: йўловчи бекор қилди → 25 чиқади', async () => {
     const before = await get(`intercity_bookings/${ids[1]}`);
     const r = await call('intercityCancelBooking', { bookingId: ids[1] }, P2);
     assert.strictEqual(r.ok, true);
     await runUpdated(ids[1], before);
     await runUpdated(ids[1], before); // retry
     const d = await get(`intercity_drivers/${D}`);
-    assert.deepStrictEqual(d.passengerAgeRanges, { '25-34': 1 });
+    assert.deepStrictEqual(d.passengerAges, [41]);
     assert.strictEqual(d.maleCount, 0);
   });
-  await check('A5: ҳайдовчи якунлади → 0 та, бўш объект', async () => {
+  await check('A5: ҳайдовчи якунлади → бўш рўйхат', async () => {
     const before = await get(`intercity_bookings/${ids[0]}`);
     const r = await call('intercityCompleteBooking', { bookingId: ids[0] }, D);
     assert.strictEqual(r.ok, true);
     await runUpdated(ids[0], before);
-    assert.deepStrictEqual((await get(`intercity_drivers/${D}`)).passengerAgeRanges, {});
+    assert.deepStrictEqual((await get(`intercity_drivers/${D}`)).passengerAges, []);
   });
-  await check('A6: эски бронь (userAgeRange йўқ) ва бузилган қиймат санамайди', async () => {
+  await check('A6: эски бронь (userAge йўқ) ва нотўғри қиймат санамайди', async () => {
     await db.collection('intercity_bookings').doc('legacy1').set({
       driverId: D, userPhone: P4, status: 'confirmed', passengers: 2, userGender: 'male', userBirthDate: '1990-01-01',
     });
     await db.collection('intercity_bookings').doc('legacy2').set({
-      driverId: D, userPhone: P4, status: 'pending', passengers: 1, userAgeRange: '30-40',
+      driverId: D, userPhone: P4, status: 'pending', passengers: 1, userAge: 15,
     });
     await runCreated('legacy1');
     const d = await get(`intercity_drivers/${D}`);
-    assert.deepStrictEqual(d.passengerAgeRanges, {});
+    assert.deepStrictEqual(d.passengerAges, []);
     assert.strictEqual(d.maleCount, 2);
   });
 

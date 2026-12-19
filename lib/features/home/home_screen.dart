@@ -67,10 +67,13 @@ import '../driver_hub/driver_hub_actions.dart';
 import '../driver_hub/screens/driver_hub_screen.dart';
 import '../../shared/car/car_edit_dialog.dart';
 import '../assistant/assistant_entry.dart';
-import '../assistant/floating/ava_bubble_controller.dart' show AvaBubbleController, AvaBubbleScope;
+import '../assistant/floating/ava_bubble_controller.dart' show AvaBubbleController, AvaBubbleModules, AvaBubbleScope;
+import '../assistant/floating/ava_bubble_messages.dart' show AvaBubbleHello;
 import '../assistant/floating/ava_bubble_overlay.dart' show avaBubbleRestRect;
+import '../assistant/floating/ava_quick_sheet.dart' show openAvaBubbleAssistant;
 import '../assistant/digest/ava_digest_hub.dart';
 import '../assistant/digest/ava_digest_model.dart';
+import '../assistant/digest/ava_digest_repository.dart' show AvaDigestRepository;
 import '../assistant/tour/ava_tour_model.dart';
 import '../assistant/tour/ava_tour_overlay.dart';
 import '../favorites/screens/favorites_screen.dart' show FavoritesScreen;
@@ -97,6 +100,7 @@ import '../tutors/open_tutors.dart';
 import '../supermarket/partner/sm_partner_screen.dart' show SmPartnerScreen;
 import '../vacancies/screens/vacancies_screen.dart';
 import '../vacancies/screens/vacancy_detail_screen.dart';
+import '../vacancies/screens/vacancy_form_screen.dart';
 import '../local_taxi/passenger/screens/local_taxi_active_trip_screen.dart';
 import '../local_taxi/passenger/screens/local_taxi_screen.dart';
 import '../local_taxi/passenger/screens/searching_screen.dart';
@@ -273,6 +277,9 @@ class _HomeViewState extends State<_HomeView> {
   /// ① қадамда тепа карусел ҳамён слайдида ушлаб турилади ([HomeTopCarousel.hold]).
   final _tourWalletHold = ValueNotifier<bool>(false);
 
+  /// Тур v2 ⑥ «Бизнесингизни танитинг» бети: тепа карусел «Реклама бериш» слайдида ушлаб турилади.
+  final _tourAdHold = ValueNotifier<bool>(false);
+
   /// Тур ёритадиган ҲАҚИҚИЙ бўлимлар (ўлчами `findRenderObject` орқали; бошқа қадамлар мавжуд ValueKey бўйича).
   final _tourCarouselKey = GlobalKey(debugLabel: 'tour_carousel');
   final _tourMarketsKey = GlobalKey(debugLabel: 'tour_markets');
@@ -396,9 +403,11 @@ class _HomeViewState extends State<_HomeView> {
       }
       await _waitHomeIdle();
       if (!mounted) return;
-      await _maybeAutoStartTour();
+      final tour = await _maybeAutoStartTour();
       // «Бугун AVA'да» — турдан КЕЙИН (тур тугаса [_afterTourFinish] аллақачон кўрсатган — сессия белгиси).
-      await _maybeShowDigest();
+      final digest = await _maybeShowDigest();
+      // Эга 2026-12-19: тур ҳам, дайжест карточкаси ҳам чиқмаган совуқ очилишда — робот саломлашиш балони.
+      if (!tour && !digest && mounted) await _requestHello();
     } catch (e) {
       debugPrint('[Home] FIRST_OPEN_SEQUENCE_FAILED: $e');
     }
@@ -409,16 +418,17 @@ class _HomeViewState extends State<_HomeView> {
   Future<void> _afterTourFinish(BuildContext _) => _maybeShowDigest();
 
   /// Карточка қоида бўйича (1–7 кун — ҳар очилишда; 8-кундан — кунига бир марта). Бош саҳифа бўш бўлгач (биринчи
-  /// очилиш ойналари билан тўқнашмайди). Вебда `?ava_preview=digest&day=N` — намуна, ёзувсиз.
-  Future<void> _maybeShowDigest() async {
+  /// очилиш ойналари билан тўқнашмайди). Вебда `?ava_preview=digest&day=N` — намуна, ёзувсиз. `true` — карточка
+  /// кўрсатилди.
+  Future<bool> _maybeShowDigest() async {
     try {
       await _waitHomeIdle();
-      if (!mounted) return;
+      if (!mounted) return false;
       final preview = _webPreview == 'digest';
       final day = int.tryParse(kIsWeb ? (Uri.base.queryParameters['day'] ?? '') : '');
       final tourDone = preview || await const AvaTourStore().done();
-      if (!mounted) return;
-      await maybeShowAvaDigestCard(
+      if (!mounted) return false;
+      return await maybeShowAvaDigestCard(
         context,
         preview: preview,
         previewDay: preview ? (day != null && day > 0 ? day : 1) : null,
@@ -426,7 +436,18 @@ class _HomeViewState extends State<_HomeView> {
       );
     } catch (e) {
       debugPrint('[Home] DIGEST_OPEN_FAILED: $e');
+      return false;
     }
+  }
+
+  /// Совуқ очилишдаги робот саломи (эга 2026-12-19): робот ўчиқ — йўқ; исм — рўйхатдан ўтганга; «Сиз учун N та
+  /// янгилик» — қурилмадаги бугунги дайжест кэшидан (янги ўқиш йўқ), бўлмаса «Бугун нима арзон…».
+  Future<void> _requestHello() async {
+    if (!AvaBubbleController.instance.robotEnabled) return;
+    final viewer = _digestViewer();
+    final news = await AvaDigestRepository().cachedNewsTotal(districtId: GeoContext.active.districtId);
+    if (!mounted) return;
+    AvaBubbleHello.request(firstName: viewer.registered ? viewer.firstName : '', news: news);
   }
 
   AvaDigestViewer _digestViewer() {
@@ -441,8 +462,20 @@ class _HomeViewState extends State<_HomeView> {
         age: u == null ? null : ageFromBirthDate(u.birthDate),
         hasCar: u?.hasCar ?? false,
       ),
+      // «Кун имконияти» 2–7-кун (эга 2026-12-19): илова аллақачон биладиган ҳолатлар — янги ўқиш йўқ.
+      hasShop: _shop.any,
+      isDriver: _driverRoles.isDriver,
     );
   }
+
+  /// Бош саҳифа устидаги саҳифаларни ёпади (бош саҳифанинг ўзи қолади).
+  void _popToHome() {
+    final route = ModalRoute.of(context);
+    if (route != null && !route.isCurrent) Navigator.of(context).popUntil((r) => r == route);
+  }
+
+  /// Бош экран қидирув майдони (2-кун «Қидириш» хабари шу ерга фокус беради).
+  final _searchFocus = FocusNode(debugLabel: 'home_search');
 
   AvaCreateGates _createGates() => AvaCreateGates.compute(
         statusOf: ServiceConfigHolder.statusOf,
@@ -461,7 +494,10 @@ class _HomeViewState extends State<_HomeView> {
         final gates = _createGates();
         return !gates.hidden.contains(action) && gates.locked[action] != AvaRowLock.appOnly;
       case 'work':
+        if (a.id == 'hub') return const ['intercity', 'local_taxi', 'marshrut'].any(ServiceConfigHolder.isVisible);
         return ServiceConfigHolder.isVisible(a.id == 'intercity' ? 'intercity' : 'local_taxi');
+      case 'screen':
+        return a.id != 'sell' || ServiceConfigHolder.isVisible('cheap_products_home');
       case 'nav':
         final module = switch (a.id) {
           'vacancies.home' => 'jobs',
@@ -489,6 +525,11 @@ class _HomeViewState extends State<_HomeView> {
           needPhoneForAction(context);
           return;
         }
+        // «Иш панели» (2–7-кун машина эгаси хабари) — ＋ → «Ҳайдовчи бўлиш» билан бир хил.
+        if (a.id == 'hub') {
+          await _runCreateAction(AvaCreateAction.driver, _createGates(), hasPhone: hasPhone);
+          return;
+        }
         final choice = a.id == 'intercity' ? WorkChoice.intercity : WorkChoice.local;
         final module = choice == WorkChoice.intercity ? 'intercity' : 'local_taxi';
         if (!HomeModuleGate.canOpen(module)) {
@@ -514,25 +555,39 @@ class _HomeViewState extends State<_HomeView> {
             await _openGated('business_map', const BusinessMapScreen());
           case 'factories':
             await _openGated('business_map', const FactoriesScreen());
+          // «Кун имконияти» 2–7-кун (эга 2026-12-19): қидирув қатори, тур ③ амали, якундаги йўналиш танлови.
+          // Қидирув ва танлов — бош саҳифанинг ўзида (тўлиқ «Бугун AVA'да» экранидан чақирилса — аввал бош саҳифага).
+          case 'search':
+            _popToHome();
+            await _tourScrollTo(AvaTourTarget.search);
+            if (mounted) _searchFocus.requestFocus();
+          case 'sell':
+            await _runTourTarget(AvaTourCtaTarget.marketProduct);
+          case 'tour_choice':
+            _popToHome();
+            await _waitHomeIdle();
+            if (mounted) await _startTour(atFinale: true);
         }
     }
   }
 
-  // ─── Тур: иловани жонли таништириш (эга дизайни 2026-12-15, 2026-12-17) ─────
+  // ─── Тур v2: иловани жонли таништириш (эга 2026-12-19; v1 — 2026-12-15/17) ─────
 
   /// Бир марта ўзи: биринчи очилишда ва эски фойдаланувчига янгиланишдан кейин ([shouldAutoShowAvaTour], битта
-  /// белги). Вебда `?ava_preview=tour` — ҳар сафар, қурилмага ҳеч нарса ёзилмайди.
-  Future<void> _maybeAutoStartTour() async {
+  /// белги). Вебда `?ava_preview=tour` — ҳар сафар, қурилмага ҳеч нарса ёзилмайди. `true` — тур кўрсатилди (шу
+  /// очилишда саломлашиш балони чиқмайди).
+  Future<bool> _maybeAutoStartTour() async {
     final preview = _webPreview == 'tour';
     if (preview) {
       await _startTour(preview: true);
-      return;
+      return true;
     }
     // Дайжест намунаси — турсиз (қурилмага «тур кўрилди» белгиси ҳам ёзилмайди).
-    if (_webPreview == 'digest') return;
-    if (!shouldAutoShowAvaTour(seen: await const AvaTourStore().seen())) return;
-    if (!mounted) return;
+    if (_webPreview == 'digest') return false;
+    if (!shouldAutoShowAvaTour(seen: await const AvaTourStore().seen())) return false;
+    if (!mounted) return false;
     await _startTour(auto: true);
+    return true;
   }
 
   /// «Иловани таништир» сўрови ([AvaTourHub.request]) — бош саҳифа бўш бўлгач очилади.
@@ -551,49 +606,67 @@ class _HomeViewState extends State<_HomeView> {
           if (e.id != 'supermarket') e.id,
       ];
 
-  /// Шу туманда кўринадиган бўлимлар — «1 / N» даги N шулардан (ёпиқ бўлим турда ҳам йўқ).
-  Set<AvaTourStepId> _tourVisibleSteps({required bool robot}) => {
-        AvaTourStepId.wallet,
-        if (HomeModuleGate.showInGrid('supermarket')) AvaTourStepId.supermarket,
-        if (_tourMarketIds().isNotEmpty) AvaTourStepId.markets,
-        if (_adsServicesCards(_user).isNotEmpty) AvaTourStepId.services,
-        if (_transportCards().isNotEmpty) AvaTourStepId.transport,
-        AvaTourStepId.plus,
-        if (robot) AvaTourStepId.robot,
-      };
+  /// Шу туманда кўринадиган жойлар: нишони йўқ бет (ва ҳамма бети йўқ қадам) турда ҳам йўқ — «② 2 / N» даги N шундан.
+  Set<AvaTourTarget> _tourVisibleTargets({required bool robot}) {
+    final transport = _transportCards().isNotEmpty;
+    return {
+      AvaTourTarget.search,
+      if (HomeModuleGate.showInGrid('supermarket')) AvaTourTarget.supermarket,
+      if (HomeModuleGate.showInGrid('wholesale_market')) AvaTourTarget.wholesale,
+      if (_tourMarketIds().isNotEmpty) AvaTourTarget.markets,
+      if (_adsServicesCards(_user).isNotEmpty) AvaTourTarget.services,
+      if (transport) AvaTourTarget.ride,
+      if (transport) AvaTourTarget.transport,
+      AvaTourTarget.plus,
+      AvaTourTarget.ad,
+      AvaTourTarget.wallet,
+      if (robot) AvaTourTarget.robot,
+    };
+  }
 
   /// Элементнинг экрандаги жойи (глобал). Бўлимлар — GlobalKey; карточкалар ва «＋» — мавжуд ValueKey'лар.
-  Rect? _tourRectOf(AvaTourStepId id) {
-    switch (id) {
-      case AvaTourStepId.wallet:
-        return avaTourRectOf(_tourCarouselKey.currentContext);
-      case AvaTourStepId.supermarket:
-        return avaTourRectOfKey(_tourMarketsKey.currentContext, const ValueKey('home_lite_card_market_supermarket'));
-      case AvaTourStepId.markets:
-        final root = _tourMarketsKey.currentContext;
+  Rect? _tourRectOf(AvaTourTarget t) {
+    final markets = _tourMarketsKey.currentContext;
+    switch (t) {
+      case AvaTourTarget.search:
+        return avaTourRectOf(_searchCeilingKey.currentContext);
+      case AvaTourTarget.supermarket:
+        return avaTourRectOfKey(markets, const ValueKey('home_lite_card_market_supermarket'));
+      case AvaTourTarget.wholesale:
+        return avaTourRectOfKey(markets, const ValueKey('home_lite_card_market_wholesale'));
+      case AvaTourTarget.markets:
         return avaTourUnion([
-          for (final m in _tourMarketIds().take(3)) avaTourRectOfKey(root, ValueKey('home_lite_card_market_$m')),
+          for (final m in _tourMarketIds().take(3)) avaTourRectOfKey(markets, ValueKey('home_lite_card_market_$m')),
         ]);
-      case AvaTourStepId.services:
+      case AvaTourTarget.services:
         return avaTourRectOf(_tourServicesKey.currentContext);
-      case AvaTourStepId.transport:
+      case AvaTourTarget.ride:
+        // Шаҳарлараро карточкаси; йўқ бўлса (модул ёпиқ) — «Транспорт ва логистика» бўлими.
+        final section = _tourTransportKey.currentContext;
+        return avaTourRectOfKey(section, const ValueKey('home_lite_card_intercity')) ?? avaTourRectOf(section);
+      case AvaTourTarget.transport:
         return avaTourRectOf(_tourTransportKey.currentContext);
-      case AvaTourStepId.plus:
+      case AvaTourTarget.plus:
         return mounted ? avaTourRectOfKey(context, const ValueKey('ava_nav_create')) : null;
-      case AvaTourStepId.robot:
+      case AvaTourTarget.ad:
+      case AvaTourTarget.wallet:
+        // Тепа карусел: «Реклама бериш» — реклама слайдларида; ҳамён бетида карусел ҳамён слайдида ушлаб турилади.
+        return avaTourRectOf(_tourCarouselKey.currentContext);
+      case AvaTourTarget.robot:
         return null; // [AvaTourConfig.robotRect]
     }
   }
 
-  /// Элементни кўринадиган жойга суриш: ① — тепага; бошқалари — тепа қатор остига. «＋» ва робот — сурилмайди.
-  Future<void> _tourScrollTo(AvaTourStepId id) async {
-    if (id == AvaTourStepId.plus || id == AvaTourStepId.robot || !mounted || !_homeScroll.hasClients) return;
+  /// Элементни кўринадиган жойга суриш: тепа карусел ва қидирув — тепага; бошқалари — тепа қатор остига. «＋» ва
+  /// робот — сурилмайди.
+  Future<void> _tourScrollTo(AvaTourTarget t) async {
+    if (t == AvaTourTarget.plus || t == AvaTourTarget.robot || !mounted || !_homeScroll.hasClients) return;
     final pos = _homeScroll.position;
     double target;
-    if (id == AvaTourStepId.wallet) {
+    if (t == AvaTourTarget.wallet || t == AvaTourTarget.ad || t == AvaTourTarget.search) {
       target = pos.minScrollExtent;
     } else {
-      final r = _tourRectOf(id);
+      final r = _tourRectOf(t);
       if (r == null) return;
       target = (pos.pixels + r.top - (MediaQuery.paddingOf(context).top + 64))
           .clamp(pos.minScrollExtent, pos.maxScrollExtent)
@@ -607,22 +680,60 @@ class _HomeViewState extends State<_HomeView> {
     await _homeScroll.animateTo(target, duration: const Duration(milliseconds: 420), curve: Curves.easeInOutCubic);
   }
 
-  /// ① қадам: тепа банер реклама нархи — тарифдан (`splashAdGetPurchaseInfo`, жой `home_top_ticker`; «Реклама бериш»
-  /// маркази билан бир манба). Туман нархи бўлмаса ёки хато — `null` (рақамсиз матн; 9-банд: hardcode йўқ).
-  Future<String?> _tourAdPrice() async {
+  /// ⑥ реклама тарифи жадвали: тепа банер тарифи (`splashAdGetPurchaseInfo`, жой `home_top_ticker`; «Реклама бериш»
+  /// маркази билан бир манба) — туман / вилоят / республика. Хато ёки нарх йўқ — бўш (жадвалсиз матн; 9-банд:
+  /// hardcode йўқ).
+  Future<List<AvaTourTariffRow>> _tourAdTariff() async {
     try {
       final info = await SplashAdPurchaseService().getInfo(placement: AdPlacementIds.homeTopTicker);
-      final perDay = info.available && info.areaLevels.contains('district') ? info.perDay['district'] : null;
-      return perDay != null && perDay > 0 ? formatMoney(perDay) : null;
+      return avaTourTariffRows(
+        available: info.available,
+        levels: info.areaLevels,
+        perDay: info.perDay,
+        format: formatMoney,
+      );
     } catch (e) {
-      debugPrint('[Home] TOUR_AD_PRICE_FAILED: $e');
-      return null;
+      debugPrint('[Home] TOUR_AD_TARIFF_FAILED: $e');
+      return const [];
     }
   }
 
-  /// Турни очиш (ўзи ёки «Иловани таништир»). [auto] — бир марталик белги шу пайтда қўйилади (тур ёпилмай илова
-  /// ўчса ҳам қайта ўзи чиқмайди). [preview] — веб кўриниши: қурилмага ҳеч нарса ёзилмайди.
-  Future<void> _startTour({bool auto = false, bool preview = false}) async {
+  /// Варақ бандлари — бош экран/＋ менюсидаги ўша дарвоза: модул ёпиқ — банд йўқ («Тез кунда» — кўринади, босилса
+  /// мавжуд хабар).
+  Set<AvaTourSheetItem> _tourSheetItemsVisible() {
+    final hidden = _createGates().hidden;
+    final catalog = _catalogById();
+    bool tile(String id) => HomeModuleGate.showInGrid(id) && catalog.containsKey(id);
+    return {
+      for (final i in AvaTourSheetItem.values)
+        if (switch (i) {
+          AvaTourSheetItem.service => !hidden.contains(AvaCreateAction.service),
+          AvaTourSheetItem.vacancies || AvaTourSheetItem.hire => homeVacanciesCardVisible(HomeModuleGate.showInGrid),
+          AvaTourSheetItem.tutor => !hidden.contains(AvaCreateAction.tutor),
+          AvaTourSheetItem.homeCook => !hidden.contains(AvaCreateAction.homeCook),
+          AvaTourSheetItem.taxi => tile('local_taxi'),
+          AvaTourSheetItem.intercity => tile('intercity'),
+          AvaTourSheetItem.marshrut => tile('marshrut'),
+          AvaTourSheetItem.driver => const ['intercity', 'local_taxi', 'marshrut'].any(HomeModuleGate.showInGrid),
+          AvaTourSheetItem.cargo => tile('yuk_local'),
+          AvaTourSheetItem.courier => !hidden.contains(AvaCreateAction.courier),
+        })
+          i,
+    };
+  }
+
+  /// Якундаги танлов — оқими шу ҳудудда бор бўлса (варақли танловлар — тур ўзи варақ бандлари бўйича текширади).
+  bool _tourChoiceVisible(AvaTourPersona p) => switch (p) {
+        AvaTourPersona.save => HomeModuleGate.showInGrid('supermarket'),
+        AvaTourPersona.sell => HomeModuleGate.showInGrid('cheap_products_home'),
+        AvaTourPersona.biz => _shop.any || HomeModuleGate.showInGrid('cheap_products_home'),
+        AvaTourPersona.job || AvaTourPersona.car || AvaTourPersona.cust || AvaTourPersona.ai => true,
+      };
+
+  /// Турни очиш (ўзи, «Иловани таништир» ёки [atFinale] — «Бугун AVA'да» → «Йўналиш танлаш»: тўғридан-тўғри якун
+  /// танлови). [auto] — бир марталик белги шу пайтда қўйилади (тур ёпилмай илова ўчса ҳам қайта ўзи чиқмайди).
+  /// [preview] — веб кўриниши: қурилмага ҳеч нарса ёзилмайди.
+  Future<void> _startTour({bool auto = false, bool preview = false, bool atFinale = false}) async {
     if (!mounted || _tourActive.value) return;
     if (_tab != AvaNavTab.home) _selectTab(AvaNavTab.home);
     final home = context.read<HomeController>();
@@ -631,7 +742,8 @@ class _HomeViewState extends State<_HomeView> {
     final bubble = AvaBubbleController.instance;
     // Робот чегаралари (эга 2026-12-14): `ai_bubble` ёпиқ ёки фойдаланувчи ўчирган — роботсиз, ⑦ қадамсиз.
     final robot = bubble.robotEnabled;
-    final steps = buildAvaTourSteps(_tourVisibleSteps(robot: robot));
+    final steps = buildAvaTourSteps(_tourVisibleTargets(robot: robot));
+    final sheetItems = _tourSheetItemsVisible();
     const store = AvaTourStore();
     if (auto && !preview) await store.markSeen();
     if (!mounted) return;
@@ -639,7 +751,8 @@ class _HomeViewState extends State<_HomeView> {
     // Тур бўлимларни ёритади — пастдаги тасмалар ҳам дарҳол юклансин, ёритиш пайтида жойлар силжимасин
     // (аввалгидек; эга 2026-12-19, [HomeLazyRecheck.forceAll]).
     _lazyRecheck.forceAll();
-    debugPrint('[Home] tour start auto=$auto preview=$preview steps=${steps.length} robot=$robot registered=$registered');
+    debugPrint('[Home] tour start auto=$auto preview=$preview finale=$atFinale steps=${steps.length} '
+        'pages=${steps.fold<int>(0, (n, s) => n + s.pages.length)} robot=$robot registered=$registered');
     final AvaTourOutcome outcome;
     try {
       outcome = await showAvaTour(
@@ -652,34 +765,42 @@ class _HomeViewState extends State<_HomeView> {
           rectOf: _tourRectOf,
           scrollTo: _tourScrollTo,
           robotRect: (size, padding) => avaBubbleRestRect(size, padding, right: bubble.onRight, dy: bubble.dy),
-          adPrice: registered ? _tourAdPrice : null,
-          onStep: (id) {
-            final hold = id == AvaTourStepId.wallet;
+          adTariff: registered ? _tourAdTariff : null,
+          onTarget: (t) {
+            final hold = t == AvaTourTarget.wallet;
             if (hold && !_tourWalletHold.value && mounted) setState(() => _walletReveal++);
             _tourWalletHold.value = hold;
+            _tourAdHold.value = t == AvaTourTarget.ad;
           },
+          chipVisible: HomeModuleGate.showInGrid,
+          sheetItemVisible: sheetItems.contains,
+          choiceVisible: _tourChoiceVisible,
+          startAtFinale: atFinale,
         ),
       );
     } finally {
       _tourWalletHold.value = false;
+      _tourAdHold.value = false;
       _tourActive.value = false;
       _lazyRecheck.endForce();
     }
     final persona = outcome.persona;
     if (!preview) {
       if (persona != null) unawaited(store.savePersona(persona));
-      if (outcome.completed) unawaited(store.markDone());
+      if (outcome.completed && !atFinale) unawaited(store.markDone());
     }
     if (!mounted) return;
     // Якун / «Ўтказиб юбориш» / «×» — бош экран силлиқ тепага қайтади (2026-12-17 веб текшируви).
-    if (outcome.returnsHomeToTop) unawaited(_tourScrollTo(AvaTourStepId.wallet));
+    if (outcome.returnsHomeToTop) unawaited(_tourScrollTo(AvaTourTarget.wallet));
     switch (outcome.end) {
       case AvaTourEnd.finished:
-        // ҲУК: «Бугун AVA'да» (B4) тур тугагач шу ерда очилади; ҳозир уланмаган (`null`).
-        await AvaTourHub.afterFinish?.call(context);
+        // Танланган оқим очилади; ундан қайтгач — «Бугун AVA'да» (шу очилишда кўрсатилган бўлса — йўқ).
+        final target = outcome.target;
+        if (target != null) await _runTourTarget(target, item: outcome.item);
+        if (mounted) await AvaTourHub.afterFinish?.call(context);
       case AvaTourEnd.cta:
-        final step = outcome.step;
-        if (step != null) await _runTourCta(step);
+        final target = outcome.target;
+        if (target != null) await _runTourTarget(target, item: outcome.item);
       case AvaTourEnd.register:
         needPhoneForAction(context);
       case AvaTourEnd.later:
@@ -695,13 +816,11 @@ class _HomeViewState extends State<_HomeView> {
     }
   }
 
-  /// Қадам амали — МАВЖУД экранлар ва дарвозалар (＋ менюси билан бир хил йўллар).
-  Future<void> _runTourCta(AvaTourStepId step) async {
+  /// Тур амали ёки якундаги танлов — МАВЖУД экранлар ва дарвозалар (＋ менюси ва бош экран билан бир хил йўллар).
+  Future<void> _runTourTarget(AvaTourCtaTarget target, {AvaTourSheetItem? item}) async {
     final phone = canonicalPhoneId(context.read<HomeController>().phone);
     final hasPhone = phoneDigits(phone).length >= 9;
-    switch (avaTourCtaTarget(step)) {
-      case AvaTourCtaTarget.adCenter:
-        await _push(const AdCenterScreen(initial: AdPlacementKind.homeTopTicker));
+    switch (target) {
       case AvaTourCtaTarget.supermarket:
         await _openHomeMarket(kHomeMarketEntries.firstWhere((e) => e.id == 'supermarket'));
       case AvaTourCtaTarget.marketProduct:
@@ -714,12 +833,9 @@ class _HomeViewState extends State<_HomeView> {
         await openNewProduct(context, push: _push);
         AralashFeedCache.invalidate(AralashFeedCache.shop);
         if (mounted) unawaited(_refreshShopPresence());
-      case AvaTourCtaTarget.serviceAd:
-        if (!hasPhone) { needPhoneForAction(context); return; }
-        await _openGated('jobs', const JobsScreen(kind: AdKind.service, openAddSheet: true));
-      case AvaTourCtaTarget.driverHub:
-        if (!hasPhone) { needPhoneForAction(context); return; }
-        await _openWork();
+      case AvaTourCtaTarget.skillsSheet:
+      case AvaTourCtaTarget.transportSheet:
+        if (item != null) await _runTourSheetItem(item);
       case AvaTourCtaTarget.myShop:
         if (!hasPhone) { needPhoneForAction(context); return; }
         // ＋ → «Онлайн дўкон» билан бир хил: дўкони бор — доим; йўқ — `cheap_products_home` дарвозаси.
@@ -729,8 +845,45 @@ class _HomeViewState extends State<_HomeView> {
         }
         await openMyShop(context, phone: phone, presence: _shop, push: _push);
         if (mounted) unawaited(_refreshShopPresence());
-      case null:
-        break;
+      case AvaTourCtaTarget.adCenter:
+        await _push(const AdCenterScreen());
+      case AvaTourCtaTarget.robotSheet:
+        // Робот тугмалари варағи (6 тугма, чат йўқ) — пуфакча босилгандаги ўша варақ.
+        await openAvaBubbleAssistant(Navigator.of(context), module: AvaBubbleModules.home);
+    }
+  }
+
+  /// Варақ банди — ＋ менюсидаги амал ([_runCreateAction]: дарвоза, телефон, «Тез кунда») ёки бош экран карточкаси.
+  Future<void> _runTourSheetItem(AvaTourSheetItem item) async {
+    final hasPhone = phoneDigits(context.read<HomeController>().phone).length >= 9;
+    final gates = _createGates();
+    Future<void> create(AvaCreateAction a) async => await _runCreateAction(a, gates, hasPhone: hasPhone);
+    void tile(String id) => _catalogById()[id]?.onTap();
+    debugPrint('[Home] tour sheet item=${item.name}');
+    switch (item) {
+      case AvaTourSheetItem.service:
+        await create(AvaCreateAction.service);
+      case AvaTourSheetItem.vacancies:
+        await _openGated('jobs', const VacanciesScreen());
+      case AvaTourSheetItem.hire:
+        if (!hasPhone) { needPhoneForAction(context); return; }
+        await _openGated('jobs', const VacancyFormScreen());
+      case AvaTourSheetItem.tutor:
+        await create(AvaCreateAction.tutor);
+      case AvaTourSheetItem.homeCook:
+        await create(AvaCreateAction.homeCook);
+      case AvaTourSheetItem.taxi:
+        tile('local_taxi');
+      case AvaTourSheetItem.intercity:
+        tile('intercity');
+      case AvaTourSheetItem.marshrut:
+        tile('marshrut');
+      case AvaTourSheetItem.driver:
+        await create(AvaCreateAction.driver);
+      case AvaTourSheetItem.cargo:
+        tile('yuk_local');
+      case AvaTourSheetItem.courier:
+        await create(AvaCreateAction.courier);
     }
   }
 
@@ -917,6 +1070,8 @@ class _HomeViewState extends State<_HomeView> {
     _tourActive.dispose();
     _crowdPaused.dispose();
     _tourWalletHold.dispose();
+    _tourAdHold.dispose();
+    _searchFocus.dispose();
     _homeLive.removeListener(_onHomeLiveChanged);
     _homeLive.dispose();
     _appLive.dispose();
@@ -2628,6 +2783,7 @@ class _HomeViewState extends State<_HomeView> {
                                 builder: (context, paid, _) => HomeTopCarousel(
                                   walletReveal: _walletReveal,
                                   hold: _tourWalletHold,
+                                  showAdvertise: _tourAdHold,
                                   texts: snap.data ?? const <HomeTickerAd>[],
                                   paid: paid,
                                   paidEligible: _tickerPaidEligible,
@@ -2662,6 +2818,7 @@ class _HomeViewState extends State<_HomeView> {
                               key: _searchCeilingKey,
                               child: HomeGlobalSearchBar(
                                 key: const ValueKey('home_global_search_top'),
+                                focusNode: _searchFocus,
                                 // «Уста чақириш» (аудит №4): дарвоза ёпиқ бўлса
                                 // `null` — карточка умуман чиқмайди.
                                 onIntent: ServiceConfigHolder.isOpenable(

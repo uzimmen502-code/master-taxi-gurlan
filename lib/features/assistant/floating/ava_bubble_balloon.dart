@@ -17,9 +17,13 @@ class AvaBubbleBalloon extends StatelessWidget {
     required this.onTap,
     required this.tailOnRight,
     this.maxWidth = kAvaBalloonMaxWidth,
+    this.maxLines = 2,
   });
 
   final String text;
+
+  /// Матн қаторлари (сукут 2; совуқ очилиш саломи — 3: «Хайрли тун, {исм}! Уйқунгиз келмаяптими? 🙂»).
+  final int maxLines;
 
   /// Амал ёзуви (масалан «Кўриш →»); `null` — йўқ.
   final String? action;
@@ -43,7 +47,7 @@ class AvaBubbleBalloon extends StatelessWidget {
         Text(
           text,
           key: const ValueKey('ava_bubble_balloon_text'),
-          maxLines: 2,
+          maxLines: maxLines,
           overflow: TextOverflow.ellipsis,
           style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600, height: 1.3),
         ),

@@ -233,6 +233,16 @@ class AvaDigestRepository {
     }
   }
 
+  /// Совуқ очилиш саломи учун (эга 2026-12-19, «дайжест сонлари, янги ўқишсиз»): қурилмадаги дайжест кэшидан шу
+  /// туманнинг БУГУНГИ «Ҳудуд янгиликлари» сонлари йиғиндиси. Тармоқ ЙЎҚ; кэш йўқ, бошқа туман ёки бошқа кун — 0.
+  Future<int> cachedNewsTotal({required String districtId}) async {
+    final cached = _read(await _p(), kDocsKey);
+    final at = cached?['at'];
+    if (cached == null || at is! int || districtId.isEmpty || cached['districtId'] != districtId) return 0;
+    if (avaDigestDayKey(DateTime.fromMillisecondsSinceEpoch(at)) != avaDigestDayKey(_now())) return 0;
+    return AvaDigestCounts.fromMap(cached['district']).news.values.fold<int>(0, (a, b) => a + b);
+  }
+
   /// Бошқа вилоятлар учун гуруҳ ҳужжати (`sm_price_index_groups/{groupId}`), сессияда [kAvaDigestDocsTtl].
   Future<SmPriceIndex?> loadGroup(String groupId) async {
     final now = _now();

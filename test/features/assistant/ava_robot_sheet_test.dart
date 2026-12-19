@@ -169,7 +169,7 @@ void main() {
         final m = loadLang(l);
         expect(m['home_module_chatgpt'], 'AVA AI', reason: '$l: «＋», плитка ва робот варақаси кириши');
         expect(m['ava_bubble_title'], 'AVA AI', reason: '$l: робот варақаси сарлавҳаси');
-        expect(m['tour_s_robot_title'], startsWith('AVA AI — '), reason: '$l: тур ⑦');
+        expect(m['tour_ai_title'], startsWith('AVA AI — '), reason: '$l: тур ⑦ (v2)');
       }
     });
 

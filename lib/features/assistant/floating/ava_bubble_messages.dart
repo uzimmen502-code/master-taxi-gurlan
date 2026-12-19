@@ -94,6 +94,61 @@ abstract final class AvaBubbleSession {
   static void resetForTest() => _acted.clear();
 }
 
+// ─── Совуқ очилиш саломи (эга 2026-12-19, тур v2 9-банд) ─────────────────────
+
+/// Тошкент вақти (UTC+5, қурилма вақт зонасидан қатъи назар) бўйича салом калити: 04:00–10:59 тонг, 11:00–17:59 кун,
+/// 18:00–22:59 кеч, 23:00–03:59 тун.
+String avaHelloKey(DateTime now) {
+  final h = now.toUtc().add(const Duration(hours: 5)).hour;
+  if (h >= 4 && h < 11) return 'ava_hello_morning';
+  if (h >= 11 && h < 18) return 'ava_hello_day';
+  if (h >= 18 && h < 23) return 'ava_hello_evening';
+  return 'ava_hello_night';
+}
+
+/// Салом сўрови: исм (меҳмон — бўш), бугунги янгиликлар сони (дайжест кэшидан; 0 — «Бугун нима арзон…»), пайти.
+@immutable
+class AvaHelloRequest {
+  const AvaHelloRequest({required this.firstName, required this.news, required this.at});
+
+  final String firstName;
+  final int news;
+  final DateTime at;
+}
+
+/// Салом матни: 1-қатор — соатга қараб, исм билан (меҳмонда исмсиз); 2-қатор — «Сиз учун {n} та янгилик бор» ёки
+/// «Бугун нима арзонлигини кўрасизми?».
+({String title, String line2}) avaHelloText(String Function(String key) tr, AvaHelloRequest r) {
+  final key = avaHelloKey(r.at);
+  final name = r.firstName.trim();
+  final title = name.isEmpty ? tr('${key}_guest') : tr(key).replaceAll('{name}', name);
+  final line2 = r.news > 0 ? tr('ava_hello_news').replaceAll('{n}', '${r.news}') : tr('ava_hello_cheap');
+  return (title: title, line2: line2);
+}
+
+/// Совуқ очилишдаги робот саломи: бош саҳифа фақат тур ҳам, «Бугун AVA'да» карточкаси ҳам чиқмаган очилишда сўрайди
+/// ([request]); пуфакча ([AvaBubbleOverlay]) робот кўринган ва бўш пайтда БИР марта кўрсатади (гап — 6 с). Робот ўчиқ
+/// бўлса пуфакча умуман йўқ — салом ҳам йўқ. [ttl] дан эски сўров ташланади (масалан, робот бошқа экранда яширин қолди).
+abstract final class AvaBubbleHello {
+  static final ValueNotifier<AvaHelloRequest?> pending = ValueNotifier<AvaHelloRequest?>(null);
+
+  static const ttl = Duration(seconds: 60);
+
+  static void request({required String firstName, required int news, DateTime? now}) =>
+      pending.value = AvaHelloRequest(firstName: firstName, news: news, at: now ?? DateTime.now());
+
+  /// Кўрсатиш учун олади (навбатдан чиқаради); эскирган — `null`.
+  static AvaHelloRequest? take(DateTime now) {
+    final r = pending.value;
+    pending.value = null;
+    if (r == null || now.difference(r.at) > ttl) return null;
+    return r;
+  }
+
+  @visibleForTesting
+  static void resetForTest() => pending.value = null;
+}
+
 // ─── Тоза ясовчилар (тармоқсиз; тестланади) ──────────────────────────────────
 
 /// a) «Талабингизга мос {n} та уй топилди»; 0 ва кам — йўқ.

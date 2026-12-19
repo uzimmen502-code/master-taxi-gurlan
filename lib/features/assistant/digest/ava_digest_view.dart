@@ -25,6 +25,7 @@ class AvaDigestView {
     this.opportunities = const [],
     this.offers = const [],
     this.featured,
+    this.dayTip,
     this.loadOther,
   });
 
@@ -45,11 +46,19 @@ class AvaDigestView {
   final List<AvaDigestOffer> offers;
   final AvaDigestOffer? featured;
 
+  /// 2–7-кун: эга хабари ([avaDayTipFor]) — «Кун имконияти» шу (бўлса [featured] ўрнига; янги ойна йўқ).
+  final AvaDayTip? dayTip;
+
   /// 4-бўлим (фақат тўлиқ экранда; гуруҳ ҳужжатлари шунда ўқилади). `null` — бўлим йўқ.
   final Future<List<({AvaDigestOtherRegion row, String regionName})>> Function()? loadOther;
 
   bool get hasAnything =>
-      waiting.isNotEmpty || news.isNotEmpty || prices.isNotEmpty || opportunities.isNotEmpty || featured != null;
+      waiting.isNotEmpty ||
+      news.isNotEmpty ||
+      prices.isNotEmpty ||
+      opportunities.isNotEmpty ||
+      featured != null ||
+      dayTip != null;
 
   /// Ихчам «Г» карточкада кўрсатиладиган қисм борми («Кун имконияти» намунада йўқ — фақат тўлиқ экранда).
   bool get hasCompact => waiting.isNotEmpty || news.isNotEmpty || prices.isNotEmpty || opportunities.isNotEmpty;
@@ -141,17 +150,17 @@ class AvaDigestSections extends StatelessWidget {
         _title(context, 'digest_s_opps', 'digest_sec_opps'),
         for (final r in v.opportunities) _rowTile(context, r),
       ],
-      if (v.featured != null) ...[
+      if (v.dayTip != null || v.featured != null) ...[
         _title(context, 'digest_s_tip', 'digest_sec_tip'),
-        _offerTile(context, v.featured!, featured: true),
-        if (full && v.offers.length > 1) ...[
+        if (v.dayTip != null) _dayTipTile(context, v.dayTip!) else _offerTile(context, v.featured!, featured: true),
+        if (full && v.offers.any((o) => o.id != v.featured?.id)) ...[
           Padding(
             padding: const EdgeInsets.only(top: 10, bottom: 2),
             child: Text(context.tr('digest_tip_more'),
                 style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: context.ava.ink2)),
           ),
           for (final o in v.offers)
-            if (o.id != v.featured!.id) _offerTile(context, o),
+            if (o.id != v.featured?.id) _offerTile(context, o),
         ],
       ],
     ];
@@ -182,6 +191,34 @@ class AvaDigestSections extends StatelessWidget {
         text: _avaDigestRowText(context, r),
         onTap: () => onAction(r.action),
       );
+
+  /// 2–7-кун эга хабари: матн ва мавжуд оқимга тугма (намуна `MSG.b`, «Қидириш ›»).
+  Widget _dayTipTile(BuildContext context, AvaDayTip tip) {
+    final t = context.ava;
+    final spec = kAvaDayTips[tip]!;
+    return Container(
+      key: ValueKey('digest_day_tip_${tip.name}'),
+      margin: const EdgeInsets.only(top: 6),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+      decoration: BoxDecoration(color: t.brandSoft, borderRadius: BorderRadius.circular(12)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(context.tr(spec.textKey),
+            style: TextStyle(fontSize: 13.5, height: 1.35, fontWeight: FontWeight.w700, color: t.ink)),
+        const SizedBox(height: 6),
+        OutlinedButton(
+          key: const ValueKey('digest_day_tip_go'),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: t.ink,
+            side: BorderSide(color: t.brand),
+            visualDensity: VisualDensity.compact,
+            textStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+          ),
+          onPressed: () => onAction(spec.action),
+          child: Text('${context.tr(spec.buttonKey)} ›'),
+        ),
+      ]),
+    );
+  }
 
   Widget _offerTile(BuildContext context, AvaDigestOffer o, {bool featured = false}) {
     final t = context.ava;

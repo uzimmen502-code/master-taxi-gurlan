@@ -171,13 +171,16 @@ void main() {
       'opportunities': {'factories': 12, 'wholesale': 40, 'suppliers': 0, 'transport': 15},
     });
     List<String> ids(AvaTourPersona? p) => [for (final r in avaDigestOpportunityRows(district, national, p)) r.id];
-    test('персона йўқ — эга рўйхати тартиби', () {
+    test('персона йўқ ёки рўйхатда йўқ (biz, cust, ai) — эга рўйхати тартиби', () {
       expect(ids(null), ['opp_jobs', 'opp_transport', 'opp_factories']);
-      expect(ids(AvaTourPersona.all), ids(null));
+      for (final p in [AvaTourPersona.biz, AvaTourPersona.cust, AvaTourPersona.ai]) {
+        expect(ids(p), ids(null), reason: p.name);
+      }
     });
     test('тежаш — улгуржи олдин; ҳайдаш — транспорт олдин; сотиш — (таъминотчи 0 — ташланди) завод олдин', () {
       expect(ids(AvaTourPersona.save), ['opp_wholesale', 'opp_factories', 'opp_transport']);
-      expect(ids(AvaTourPersona.drive), ['opp_transport', 'opp_jobs', 'opp_wholesale']);
+      // Тур v2: эски «Ҳайдовчи / курьер» → «Автомобилимдан даромад олиш» (car) — ўша тартиб.
+      expect(ids(AvaTourPersona.car), ['opp_transport', 'opp_jobs', 'opp_wholesale']);
       expect(ids(AvaTourPersona.sell), ['opp_factories', 'opp_wholesale', 'opp_transport']);
       expect(ids(AvaTourPersona.job), ['opp_jobs', 'opp_transport', 'opp_factories']);
     });
@@ -322,6 +325,28 @@ void main() {
         ],
       },
     };
+    // Совуқ очилиш саломи (эга 2026-12-19): «Сиз учун N та янгилик» — қурилмадаги БУГУНГИ кэшдан, тармоқсиз.
+    test('cachedNewsTotal: кэш йўқ — 0; шу туман ва бугун — йиғинди; бошқа туман / эртаси кун — 0; ўқиш йўқ', () async {
+      var now = DateTime(2026, 12, 17, 9);
+      final api = _FakeApi(docs: {
+        'district_digest/gurlan': {
+          'news': {'ads': 3, 'jobs': 2, 'services': 0},
+        },
+      }, personal: personal);
+      final repo = AvaDigestRepository(api: api, now: () => now);
+      expect(await repo.cachedNewsTotal(districtId: 'gurlan'), 0);
+      expect(api.gets, isEmpty, reason: 'тармоқ ЙЎҚ');
+      await repo.load(districtId: 'gurlan', regionId: 'xorazm', phone: '');
+      final gets = api.gets.length;
+      now = DateTime(2026, 12, 17, 23, 59);
+      expect(await repo.cachedNewsTotal(districtId: 'gurlan'), 5);
+      expect(await repo.cachedNewsTotal(districtId: 'urganch'), 0);
+      expect(await repo.cachedNewsTotal(districtId: ''), 0);
+      now = DateTime(2026, 12, 18, 0, 1);
+      expect(await repo.cachedNewsTotal(districtId: 'gurlan'), 0, reason: 'кечаги сонлар — йўқ');
+      expect(api.gets.length, gets);
+    });
+
     test('биринчи очилиш — 3 get (туман, мамлакат, нарх) + 1 getMyDigest; 1 соат ичида — 0', () async {
       var now = DateTime(2026, 12, 17, 9);
       final api = _FakeApi(docs: docs, personal: personal);
@@ -697,6 +722,88 @@ void main() {
     });
   });
 
+  // Тур v2 (эга 2026-12-19, 7-банд): 2–7-кун «Кун имконияти» — эга хабарлари (намуна `MSG`, `seq()`).
+  group('2–7-кун «Кун имконияти»: эга хабарлари ва тартиби', () {
+    const d = AvaDayTip.values;
+    List<AvaDayTip> seq({AvaTourPersona? i, bool shop = false, bool driver = false, bool Function(AvaDayTip)? av}) =>
+        avaDayTipSequence(interest: i, hasShop: shop, isDriver: driver, available: av);
+
+    test('танлов йўқ — 2…7; танланган йўналиш хабари биринчи (намуна FIRST)', () {
+      expect(seq(), [d[0], d[1], d[2], d[3], d[4], d[5]]);
+      expect(seq(i: AvaTourPersona.sell), [AvaDayTip.d3, AvaDayTip.d2, AvaDayTip.d4, AvaDayTip.d5, AvaDayTip.d6, AvaDayTip.d7]);
+      expect(seq(i: AvaTourPersona.cust).first, AvaDayTip.d6);
+      expect(seq(i: AvaTourPersona.ai).first, AvaDayTip.d7);
+      expect(seq(i: AvaTourPersona.save).first, AvaDayTip.d2);
+      expect(seq(i: AvaTourPersona.job).first, AvaDayTip.d4);
+      expect(seq(i: AvaTourPersona.biz).first, AvaDayTip.d5);
+      for (final p in AvaTourPersona.values) {
+        final s = seq(i: p);
+        expect(s.length, kAvaDayTipDays, reason: p.name);
+        expect(s.toSet().length, s.length, reason: '${p.name}: такрорсиз');
+      }
+    });
+    test('машина хабари — фақат «Автомобилимдан даромад олиш»да ва ҳайдовчи эмасда', () {
+      expect(seq(i: AvaTourPersona.car), [AvaDayTip.car, AvaDayTip.d2, AvaDayTip.d3, AvaDayTip.d4, AvaDayTip.d5, AvaDayTip.d6]);
+      expect(seq(i: AvaTourPersona.car, driver: true), isNot(contains(AvaDayTip.car)));
+      for (final p in AvaTourPersona.values.where((p) => p != AvaTourPersona.car)) {
+        expect(seq(i: p), isNot(contains(AvaDayTip.car)), reason: p.name);
+      }
+    });
+    test('онлайн дўкони бор — 3 ва 5 ўтказилади, етмаса 7 билан тўлдирилади (намуна мисоли)', () {
+      expect(seq(i: AvaTourPersona.sell, shop: true),
+          [AvaDayTip.d2, AvaDayTip.d4, AvaDayTip.d6, AvaDayTip.d7, AvaDayTip.d7, AvaDayTip.d7]);
+      expect(seq(shop: true), [AvaDayTip.d2, AvaDayTip.d4, AvaDayTip.d6, AvaDayTip.d7, AvaDayTip.d7, AvaDayTip.d7]);
+    });
+    test('оқими йўқ хабар ташланади (модул ёпиқ), 7 доим қолади', () {
+      expect(seq(av: (t) => t != AvaDayTip.d4), [AvaDayTip.d2, AvaDayTip.d3, AvaDayTip.d5, AvaDayTip.d6, AvaDayTip.d7, AvaDayTip.d7]);
+      expect(seq(av: (_) => false), List.filled(6, AvaDayTip.d7));
+    });
+    test('N-кун: 2–7 — тартибнинг (N−2)-банди; 1-кун ва 8-кундан — йўқ (аввалги таклиф қоидаси)', () {
+      final s = seq(i: AvaTourPersona.car);
+      expect(avaDayTipFor(1, s), isNull);
+      expect(avaDayTipFor(2, s), AvaDayTip.car);
+      expect(avaDayTipFor(7, s), s[5]);
+      expect(avaDayTipFor(8, s), isNull);
+      expect(avaDayTipFor(0, s), isNull);
+    });
+    test('тугма — мавжуд оқим (намуна MSG.b); матн — намунадан айнан', () {
+      expect(kAvaDayTips.keys.toSet(), AvaDayTip.values.toSet());
+      expect(kAvaDayTips[AvaDayTip.d2]!.action, const AvaDigestAction.screen('search'));
+      expect(kAvaDayTips[AvaDayTip.d3]!.action, const AvaDigestAction.screen('sell'));
+      expect(kAvaDayTips[AvaDayTip.d4]!.action, const AvaDigestAction.create('service'));
+      expect(kAvaDayTips[AvaDayTip.d5]!.action, const AvaDigestAction.create('shopOnline'));
+      expect(kAvaDayTips[AvaDayTip.d6]!.action, const AvaDigestAction.create('video'));
+      expect(kAvaDayTips[AvaDayTip.d7]!.action, const AvaDigestAction.screen('tour_choice'));
+      expect(kAvaDayTips[AvaDayTip.car]!.action, const AvaDigestAction.work('hub'));
+      final cyr = loadLang('uz_Cyrl');
+      expect(cyr['digest_tip_d2'], "Керакли маҳсулотни харид қилишдан олдин нархини AVA'да излаб кўрдингизми?");
+      expect(cyr['digest_tip_car'],
+          "Бугун йўлга чиқасизми? Машинангиздаги бўш ўринлар ҳақида AVA'да хабар беринг — йўловчилар сизни топсин.");
+      expect([for (final s in kAvaDayTips.values) cyr[s.buttonKey]],
+          ['Қидириш', 'Маҳсулотимни сотиш', 'Хизматимни жойлаш', 'Дўкон очиш', 'Видео жойлаш', 'Йўналиш танлаш', 'Иш панели']);
+    });
+    testWidgets('карточка ичида (янги ойна йўқ): «Кун имконияти» — эга хабари ва тугмаси; бошқа таклифлар — «Яна»да',
+        (t) async {
+      final actions = <AvaDigestAction>[];
+      final v = AvaDigestView(
+        now: DateTime(2026, 12, 17, 9),
+        day: 2,
+        offers: const [AvaDigestOffer('w1', AvaDigestAction.create('shopOnline'))],
+        dayTip: AvaDayTip.d2,
+      );
+      await t.pumpWidget(l10nApp(
+        home: Scaffold(body: SingleChildScrollView(child: AvaDigestSections(view: v, onAction: actions.add, full: true))),
+      ));
+      expect(find.byKey(const ValueKey('digest_sec_tip')), findsOneWidget);
+      expect(find.byKey(const ValueKey('digest_day_tip_d2')), findsOneWidget);
+      expect(find.text('${loadLang('uz_Latn')['digest_tip_d2_btn']} ›'), findsOneWidget);
+      expect(find.byKey(const ValueKey('digest_offer_w1')), findsOneWidget, reason: 'тўлиқ экранда — бошқа таклифлар');
+      await t.tap(find.byKey(const ValueKey('digest_day_tip_go')));
+      expect(actions, [const AvaDigestAction.screen('search')]);
+      expect(v.hasAnything, isTrue);
+    });
+  });
+
   group('3 тилда калитлар (uz_Cyrl / uz_Latn / ru)', () {
     final langs = {for (final l in ['uz_Cyrl', 'uz_Latn', 'ru']) l: loadLang(l)};
     final keys = <String>{
@@ -710,6 +817,7 @@ void main() {
       for (final k in kAvaDigestNewsKeys) 'digest_n_$k',
       for (final k in kAvaDigestOpportunityKeys) 'digest_o_$k',
       'digest_tomorrow', 'digest_s_news_compact',
+      for (final s in kAvaDayTips.values) ...[s.textKey, s.buttonKey],
       for (final k in kAvaDigestNewsKeys) 'digest_cn_$k',
       for (final k in kAvaDigestOpportunityKeys) 'digest_co_$k',
       for (final o in [...kAvaDigestWomenOffers, ...kAvaDigestMenOffers]) o.textKey,

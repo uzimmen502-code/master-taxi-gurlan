@@ -123,6 +123,59 @@ void main() {
     AvaBubbleSession.resetForTest();
   });
 
+  // Тур v2 9-банд (эга 2026-12-19): совуқ очилиш саломи — Тошкент вақти бўйича, исм билан / исмсиз, 2-қатор —
+  // янгиликлар сони ёки «Бугун нима арзон…».
+  group('совуқ очилиш саломи (AvaBubbleHello)', () {
+    // Тошкент = UTC+5: қурилма вақт зонасидан қатъи назар.
+    DateTime tash(int h, int m) => DateTime.utc(2026, 12, 19, 0, 0).add(Duration(hours: h - 5, minutes: m));
+    test('соат чегаралари: 03:59 тун · 04:00 тонг · 10:59 тонг · 11:00 кун · 17:59 кун · 18:00 кеч · 22:59 кеч · 23:00 тун',
+        () {
+      expect(avaHelloKey(tash(3, 59)), 'ava_hello_night');
+      expect(avaHelloKey(tash(4, 0)), 'ava_hello_morning');
+      expect(avaHelloKey(tash(10, 59)), 'ava_hello_morning');
+      expect(avaHelloKey(tash(11, 0)), 'ava_hello_day');
+      expect(avaHelloKey(tash(17, 59)), 'ava_hello_day');
+      expect(avaHelloKey(tash(18, 0)), 'ava_hello_evening');
+      expect(avaHelloKey(tash(22, 59)), 'ava_hello_evening');
+      expect(avaHelloKey(tash(23, 0)), 'ava_hello_night');
+      expect(avaHelloKey(tash(0, 0)), 'ava_hello_night');
+      // Маҳаллий вақт зонаси аралашмайди: ўша пайт бошқа шаклда ҳам ўша калит.
+      expect(avaHelloKey(tash(9, 0).toLocal()), 'ava_hello_morning');
+    });
+    test('матн: исм билан / меҳмонда исмсиз; янгилик бор — сони, йўқ — «Бугун нима арзон…» (ҳақиқий uz_Cyrl)', () {
+      final cyr = loadLang('uz_Cyrl');
+      String tr(String k) => cyr[k]!;
+      final named = avaHelloText(tr, AvaHelloRequest(firstName: 'Дилноза', news: 5, at: tash(23, 30)));
+      expect(named.title, 'Хайрли тун, Дилноза! Уйқунгиз келмаяптими? 🙂');
+      expect(named.line2, 'Сиз учун 5 та янгилик бор');
+      final guest = avaHelloText(tr, AvaHelloRequest(firstName: ' ', news: 0, at: tash(8, 0)));
+      expect(guest.title, 'Хайрли тонг!');
+      expect(guest.line2, 'Бугун нима арзонлигини кўрасизми?');
+      expect(avaHelloText(tr, AvaHelloRequest(firstName: 'Ali', news: 0, at: tash(12, 0))).title, 'Хайрли кун, Ali!');
+      expect(avaHelloText(tr, AvaHelloRequest(firstName: '', news: 1, at: tash(19, 0))).title, 'Хайрли кеч!');
+      for (final l in ['uz_Cyrl', 'uz_Latn', 'ru']) {
+        final m = loadLang(l);
+        for (final k in ['morning', 'day', 'evening', 'night']) {
+          expect(m['ava_hello_$k'], contains('{name}'), reason: '$l $k');
+          expect(m['ava_hello_${k}_guest']?.trim(), isNotEmpty, reason: '$l $k guest');
+          expect(m['ava_hello_${k}_guest'], isNot(contains('{name}')), reason: '$l $k guest');
+        }
+        expect(m['ava_hello_news'], contains('{n}'), reason: l);
+        expect(m['ava_hello_cheap']?.trim(), isNotEmpty, reason: l);
+      }
+    });
+    test('сўров бир марта олинади; эскирган (> 60 с) — ташланади', () {
+      AvaBubbleHello.resetForTest();
+      final at = DateTime(2026, 12, 19, 9);
+      AvaBubbleHello.request(firstName: 'A', news: 2, now: at);
+      expect(AvaBubbleHello.take(at.add(const Duration(seconds: 5)))?.news, 2);
+      expect(AvaBubbleHello.take(at), isNull, reason: 'бир марта');
+      AvaBubbleHello.request(firstName: 'A', news: 2, now: at);
+      expect(AvaBubbleHello.take(at.add(AvaBubbleHello.ttl + const Duration(seconds: 1))), isNull);
+      expect(AvaBubbleHello.pending.value, isNull);
+    });
+  });
+
   group('қидирув тарихи (фақат қурилмада)', () {
     test('янгиси биринчи; такрор (катта-кичик, кирилл/лотин, oʻ/ö) — битта; 10 тагача; қисқаси ёзилмайди', () {
       var l = <String>[];

@@ -11,6 +11,7 @@ import 'package:ava_gurlan/features/home/widgets/home_info_ticker.dart';
 import 'package:ava_gurlan/features/home/widgets/home_top_carousel.dart';
 import 'package:ava_gurlan/features/home/widgets/wallet_card.dart';
 import 'package:ava_gurlan/models/home_ticker_ad.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
@@ -65,6 +66,7 @@ Widget _screen({
   _Probe? probe,
   bool Function(HomeBannerPaidAd, DateTime)? eligible,
   double width = 360,
+  ValueListenable<bool>? showAdvertise,
 }) =>
     MaterialApp(
       theme: AppTheme.light,
@@ -80,6 +82,7 @@ Widget _screen({
                 texts: texts,
                 paid: paid,
                 walletReveal: reveal,
+                showAdvertise: showAdvertise,
                 random: math.Random(1),
                 paidEligible: eligible,
                 onOpenPaid: (a) => probe?.opened.add(a.id),
@@ -184,6 +187,26 @@ void main() {
       expect(_centered(t, find.byKey(const ValueKey('wallet'))), isFalse, reason: 'кейинги даврларда ҳамён йўқ ($k)');
     }
     expect(_belowY(t), y0);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  // Тур v2 (эга 2026-12-19) ⑥ «Бизнесингизни танитинг»: карусел «Реклама бериш» слайдида ушлаб турилади.
+  testWidgets('showAdvertise: «Реклама бериш» слайдига ўтади ва шу ерда туради; ҳамёнга қайтиш — walletReveal', (t) async {
+    final show = ValueNotifier<bool>(false);
+    addTearDown(show.dispose);
+    await _pump(t, _screen(texts: [_ad('1')], paid: [_paid('a')], showAdvertise: show));
+    expect(_centered(t, find.byKey(const ValueKey('wallet'))), isTrue);
+    show.value = true;
+    await t.pump();
+    await t.pump();
+    expect(_centered(t, find.byKey(const ValueKey('home_top_text_slide'))), isTrue, reason: 'матн слайдида «Реклама бериш»');
+    await t.pump(const Duration(seconds: 20));
+    await t.pump();
+    expect(_centered(t, find.byKey(const ValueKey('home_top_text_slide'))), isTrue, reason: 'ушлаб турилади');
+    show.value = false;
+    await _pump(t, _screen(texts: [_ad('1')], paid: [_paid('a')], showAdvertise: show, reveal: 1));
+    await t.pump();
+    expect(_centered(t, find.byKey(const ValueKey('wallet'))), isTrue, reason: 'ҳамён бетида — ҳамён');
     await t.pumpWidget(const SizedBox());
   });
 

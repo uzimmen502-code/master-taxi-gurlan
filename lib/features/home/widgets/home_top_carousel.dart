@@ -111,6 +111,7 @@ class HomeTopCarousel extends StatefulWidget {
     this.paidEligible,
     this.walletReveal = 0,
     this.hold,
+    this.showAdvertise,
     this.random,
     this.interval = defaultInterval,
     this.walletHold = defaultWalletHold,
@@ -138,6 +139,10 @@ class HomeTopCarousel extends StatefulWidget {
   /// `true` бўлганда айланиш тўхтайди (кўриниб турган слайд қолади) — тур (эга 2026-12-17) ① қадамида ҳамён слайди
   /// ушлаб турилади ([walletReveal] билан ҳамёнга қайтгандан кейин). `null` — аввалгидек.
   final ValueListenable<bool>? hold;
+
+  /// `true` бўлганда «Реклама бериш» тугмаси бор биринчи слайдга (намуна расм ёки матн) ўтиб, шу ерда ушлаб турилади
+  /// — тур v2 (эга 2026-12-19) ⑥ «Бизнесингизни танитинг» бети каруселдаги «Реклама бериш»ни ёритади. `null` — йўқ.
+  final ValueListenable<bool>? showAdvertise;
   final math.Random? random;
   final Duration interval;
   final Duration walletHold;
@@ -205,11 +210,25 @@ class _HomeTopCarouselState extends State<HomeTopCarousel> with HomeVisibilityMi
     _slides = _compute();
     _controller = PageController(initialPage: _virtualCycles * _n, viewportFraction: _fraction);
     _schedule(widget.walletHold);
+    widget.showAdvertise?.addListener(_onShowAdvertise);
+  }
+
+  /// «Реклама бериш» слайдига ўтиш (тур): ҳамён рўйхатдан олинади ([_onPageChanged] → [_dropWallet]), айланиш тўхтайди.
+  void _onShowAdvertise() {
+    if (widget.showAdvertise?.value != true || !mounted) return;
+    final idx = _slides.indexWhere((s) => s.kind == HomeTopSlideKind.sample || s.kind == HomeTopSlideKind.text);
+    final c = _controller;
+    if (idx < 0 || c == null || !c.hasClients || _current.value == idx) return;
+    c.jumpToPage(_virtualCycles * _n + idx);
   }
 
   @override
   void didUpdateWidget(HomeTopCarousel old) {
     super.didUpdateWidget(old);
+    if (!identical(old.showAdvertise, widget.showAdvertise)) {
+      old.showAdvertise?.removeListener(_onShowAdvertise);
+      widget.showAdvertise?.addListener(_onShowAdvertise);
+    }
     if (old.walletReveal != widget.walletReveal) {
       _applyAndShowWallet();
       return;
@@ -297,7 +316,12 @@ class _HomeTopCarouselState extends State<HomeTopCarousel> with HomeVisibilityMi
       return;
     }
     final c = _controller;
-    if (_touched || widget.hold?.value == true || c == null || !c.hasClients || _n < 2) {
+    if (_touched ||
+        widget.hold?.value == true ||
+        widget.showAdvertise?.value == true ||
+        c == null ||
+        !c.hasClients ||
+        _n < 2) {
       _schedule(widget.interval);
       return;
     }
@@ -364,6 +388,7 @@ class _HomeTopCarouselState extends State<HomeTopCarousel> with HomeVisibilityMi
 
   @override
   void dispose() {
+    widget.showAdvertise?.removeListener(_onShowAdvertise);
     _timer?.cancel();
     _controller?.dispose();
     _current.dispose();

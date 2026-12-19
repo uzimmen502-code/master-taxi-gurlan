@@ -19,15 +19,24 @@ import 'ava_digest_model.dart';
 import 'ava_digest_repository.dart';
 import 'ava_digest_view.dart';
 
-/// Кўрувчи (бош саҳифа беради — [AvaDigestHub.viewer]): телефон (рақамлар; меҳмон — ''), исм, профил.
+/// Кўрувчи (бош саҳифа беради — [AvaDigestHub.viewer]): телефон (рақамлар; меҳмон — ''), исм, профил; онлайн дўкони
+/// борми ва ҳайдовчими (2–7-кун «Кун имконияти» тартиби, [avaDayTipSequence]; илова биладиган ҳолатдан, янги ўқишсиз).
 @immutable
 class AvaDigestViewer {
-  const AvaDigestViewer({this.phone = '', this.firstName = '', this.profile = const AvaDigestProfile()});
+  const AvaDigestViewer({
+    this.phone = '',
+    this.firstName = '',
+    this.profile = const AvaDigestProfile(),
+    this.hasShop = false,
+    this.isDriver = false,
+  });
   static const guest = AvaDigestViewer();
 
   final String phone;
   final String firstName;
   final AvaDigestProfile profile;
+  final bool hasShop;
+  final bool isDriver;
 
   bool get registered => phone.length >= 9;
 }
@@ -115,9 +124,20 @@ Future<AvaDigestView> buildAvaDigestView(BuildContext context, {DateTime? now, b
   final day = previewDay ?? await avaDigestDayOf(viewer, at, preview: preview);
   final persona = await AvaDigestHub.persona();
   final offers = avaDigestOffersFor(viewer.profile, available: (o) => AvaDigestHub.available?.call(o.action) ?? true);
-  final featured = avaDigestFeaturedOffer(offers, day);
+  // 2–7-кун — эга хабари (тур якунидаги танлов биринчи); бошқа кунлар — аввалгидек таклиф.
+  final dayTip = avaDayTipFor(
+    day,
+    avaDayTipSequence(
+      interest: persona,
+      hasShop: viewer.hasShop,
+      isDriver: viewer.isDriver,
+      available: (t) => AvaDigestHub.available?.call(kAvaDayTips[t]!.action) ?? true,
+    ),
+  );
+  final featured = dayTip == null ? avaDigestFeaturedOffer(offers, day) : null;
   if (preview) {
-    return avaDigestFixtureView(now: at, day: day, viewer: viewer, area: area, persona: persona, offers: offers);
+    return avaDigestFixtureView(
+        now: at, day: day, viewer: viewer, area: area, persona: persona, offers: offers, dayTip: dayTip);
   }
   final repo = AvaDigestHub.repository();
   final terms = viewer.registered ? (await AvaDigestHub.recentSearches()).take(3).toList() : const <String>[];
@@ -165,6 +185,7 @@ Future<AvaDigestView> buildAvaDigestView(BuildContext context, {DateTime? now, b
     opportunities: avaDigestOpportunityRows(data.district, data.national, persona),
     offers: offers,
     featured: featured,
+    dayTip: dayTip,
     loadOther: prices.isEmpty ? null : () => _loadOther(repo, area.regionId, prices, lang),
   );
 }
@@ -207,6 +228,7 @@ AvaDigestView avaDigestFixtureView({
   required GeoArea area,
   AvaTourPersona? persona,
   List<AvaDigestOffer> offers = const [],
+  AvaDayTip? dayTip,
 }) {
   final personal = AvaDigestPersonal.fromMap({
     'ok': true,
@@ -254,7 +276,8 @@ AvaDigestView avaDigestFixtureView({
     groupNames: const {'preview_rice': 'Гуруч', 'preview_sugar': 'Шакар', 'preview_flour': 'Ун'},
     opportunities: avaDigestOpportunityRows(district, national, persona),
     offers: offers,
-    featured: avaDigestFeaturedOffer(offers, day),
+    featured: dayTip == null ? avaDigestFeaturedOffer(offers, day) : null,
+    dayTip: dayTip,
   );
 }
 
@@ -289,8 +312,9 @@ Future<void> openAvaDigestScreen(BuildContext context, {bool scrollToPrices = fa
 }
 
 /// Илова очилганда (тур тугагач / биринчи очилиш навбатидан кейин): қоида бўйича карточка. [preview] — веб намуна
-/// (қурилмага ёзилмайди, ҳар сафар). [onTour] — тур тугамаган бўлса карточкада [Иловани таништир].
-Future<void> maybeShowAvaDigestCard(
+/// (қурилмага ёзилмайди, ҳар сафар). [onTour] — тур тугамаган бўлса карточкада [Иловани таништир]. `true` — карточка
+/// кўрсатилди (шу очилишда робот саломлашиш балони чиқмайди, эга 2026-12-19).
+Future<bool> maybeShowAvaDigestCard(
   BuildContext context, {
   bool preview = false,
   int? previewDay,
@@ -311,14 +335,14 @@ Future<void> maybeShowAvaDigestCard(
           today: today,
         );
   debugPrint('[AvaDigest] open day=$day mode=${mode.name} preview=$preview');
-  if (mode == AvaDigestShow.none || !context.mounted) return;
+  if (mode == AvaDigestShow.none || !context.mounted) return false;
   // Белги кўрсатишдан ОЛДИН (илова шу пайтда ёпилса ҳам қайта чиқмайди).
   AvaDigestHub.shownThisSession = true;
   if (!preview && mode == AvaDigestShow.compact) await store.markCompact(today);
-  if (!context.mounted) return;
+  if (!context.mounted) return false;
   final view = await buildAvaDigestView(context, now: at, preview: preview, previewDay: day);
   // Ихчам «Г»да «Кун имконияти» йўқ — фақат шу қолган бўлса, бўш карточка чиқмасин.
-  if (!context.mounted || !(mode == AvaDigestShow.compact ? view.hasCompact : view.hasAnything)) return;
+  if (!context.mounted || !(mode == AvaDigestShow.compact ? view.hasCompact : view.hasAnything)) return false;
   final r = await showDialog<String>(
     context: context,
     barrierDismissible: true,
@@ -347,4 +371,5 @@ Future<void> maybeShowAvaDigestCard(
     ),
   );
   if (r == 'all' && context.mounted) await openAvaDigestScreen(context, view: view);
+  return true;
 }

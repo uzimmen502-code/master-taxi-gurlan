@@ -751,6 +751,52 @@ void main() {
     });
   });
 
+  // Тур v2 9-банд (эга 2026-12-19): совуқ очилишда (тур ва дайжест чиқмаганда) робот саломи — мавжуд гап механизми.
+  group('совуқ очилиш саломи', () {
+    setUp(AvaBubbleHello.resetForTest);
+    tearDown(AvaBubbleHello.resetForTest);
+
+    testWidgets('робот кўринса — дарҳол, ~6 с, 2-қатор амал ўрнида; босилса — робот варағи', (tester) async {
+      await _pumpApp(tester);
+      AvaBubbleHello.request(firstName: 'Ali', news: 3, now: DateTime.now());
+      await tester.pump();
+      expect(_events.where((e) => e.startsWith('hello:')), hasLength(1));
+      expect(_balloonF, findsOneWidget);
+      expect(find.byKey(const ValueKey('ava_bubble_balloon_action')), findsOneWidget, reason: '2-қатор');
+      expect(AvaBubbleHello.pending.value, isNull, reason: 'бир марта');
+      await _advance(tester, _s(5.8));
+      expect(_balloonF, findsOneWidget);
+      await _until(tester, () => _balloonF.evaluate().isEmpty, max: _s(1));
+      // Қайта сўралса ҳам — фақат янги сўров; босилса мини-варақа (салом каби).
+      AvaBubbleHello.request(firstName: '', news: 0, now: DateTime.now());
+      await tester.pump();
+      await tester.tap(_balloonF);
+      await tester.pump();
+      expect(_opened, [AvaBubbleModules.home]);
+    });
+
+    testWidgets('хабар кўриниб турганда — кутади, кейинги бўш пайтда (хабардан олдин навбатда)', (tester) async {
+      await _pumpApp(tester, hopEvery: _s(3), messages: (_) async => [_msg('x'), _msg('y')]);
+      await _until(tester, () => _events.contains('balloon:x'), max: _s(4));
+      AvaBubbleHello.request(firstName: 'Ali', news: 0, now: DateTime.now());
+      await tester.pump();
+      expect(_events.where((e) => e.startsWith('hello:')), isEmpty, reason: 'гап устига гап йўқ');
+      await _until(tester, () => _events.any((e) => e.startsWith('hello:')), max: _s(12));
+      final hello = _events.indexWhere((e) => e.startsWith('hello:'));
+      final y = _events.indexOf('balloon:y');
+      expect(y < 0 || y > hello, isTrue, reason: 'салом навбатдаги хабардан олдин');
+    });
+
+    testWidgets('робот ўчиқ (ai_bubble) — салом йўқ; эскирган сўров кейин кўрсатилмайди', (tester) async {
+      _moduleOn(false);
+      await _pumpApp(tester);
+      AvaBubbleHello.request(firstName: 'Ali', news: 1, now: DateTime.now());
+      await _advance(tester, _s(2));
+      expect(_balloonF, findsNothing);
+      expect(_events.where((e) => e.startsWith('hello:')), isEmpty);
+    });
+  });
+
   group('хабарлар (ҳақиқий маълумотдан)', () {
     testWidgets('пуфакча модули ўчиқ — ҳеч нарса ўқилмайди; ёқилгач — бир марта', (tester) async {
       var loads = 0;

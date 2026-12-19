@@ -243,13 +243,21 @@ class AvaBubbleOverlay extends StatefulWidget {
 
 enum _Pose { out, peek }
 
-/// Гап: маълумот хабари ([message]) ёки салом ([greetingKey]).
+/// Гап: маълумот хабари ([message]), экранга мос салом ([greetingKey]) ёки совуқ очилиш саломи ([hello]).
 class _Balloon {
-  const _Balloon.message(AvaBubbleMessage this.message) : greetingKey = null;
-  const _Balloon.greeting(String this.greetingKey) : message = null;
+  const _Balloon.message(AvaBubbleMessage this.message)
+      : greetingKey = null,
+        hello = null;
+  const _Balloon.greeting(String this.greetingKey)
+      : message = null,
+        hello = null;
+  const _Balloon.hello(AvaHelloRequest this.hello)
+      : message = null,
+        greetingKey = null;
 
   final AvaBubbleMessage? message;
   final String? greetingKey;
+  final AvaHelloRequest? hello;
 }
 
 class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProviderStateMixin, WidgetsBindingObserver {
@@ -337,6 +345,7 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
     _resumed = ls == null || ls == AppLifecycleState.resumed;
     _c.addListener(_onController);
     ServiceConfigHolder.revision.addListener(_c.refresh);
+    AvaBubbleHello.pending.addListener(_onHello);
     if (!_c.loaded) unawaited(_c.load());
   }
 
@@ -380,6 +389,7 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
     _tickerNotifier?.removeListener(_onTickerMode);
     _c.removeListener(_onController);
     ServiceConfigHolder.revision.removeListener(_c.refresh);
+    AvaBubbleHello.pending.removeListener(_onHello);
     _hop.dispose();
     _peek.dispose();
     _fade.dispose();
@@ -542,11 +552,28 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
     });
   }
 
-  /// Сакрашдан кейин — навбатдаги хабар (бўлса). Ўзича мўраламайди (эга 2026-12-14: фақат айлантирилганда).
+  /// Сакрашдан кейин — навбатдаги хабар (бўлса; совуқ очилиш саломи — биринчи). Ўзича мўраламайди (эга 2026-12-14:
+  /// фақат айлантирилганда).
   void _afterHop() {
     if (!mounted || !_running || _pose != _Pose.out || _drag != null) return;
+    if (_tryHello()) return;
     final m = _nextMessage();
     if (m != null) _showBalloon(_Balloon.message(m));
+  }
+
+  void _onHello() {
+    if (mounted) _tryHello();
+  }
+
+  /// Совуқ очилиш саломи ([AvaBubbleHello]) — робот кўринган, ташқарида ва гапсиз бўлса ҳозир; акс ҳолда кейинги
+  /// бўш пайтда (сакрашдан кейин, гап тугагач). `true` — кўрсатилди.
+  bool _tryHello() {
+    if (AvaBubbleHello.pending.value == null) return false;
+    if (!_shown || !_running || _pose != _Pose.out || _drag != null || _balloon != null) return false;
+    final r = AvaBubbleHello.take(_now());
+    if (r == null) return false;
+    _showBalloon(_Balloon.hello(r));
+    return true;
   }
 
   AvaBubbleMessage? _nextMessage() {
@@ -759,7 +786,9 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
     _update(() => _balloon = b);
     final m = b.message;
     if (m != null) debugPrint('[AvaBubble] message shown kind=${m.kind.name}');
-    _emit(m != null ? 'balloon:${m.id}' : 'greeting:${b.greetingKey}');
+    final h = b.hello;
+    if (h != null) debugPrint('[AvaBubble] hello shown key=${avaHelloKey(h.at)} news=${h.news > 0}');
+    _emit(m != null ? 'balloon:${m.id}' : (h != null ? 'hello:${avaHelloKey(h.at)}' : 'greeting:${b.greetingKey}'));
     if (_reduceMotion) {
       _fade.value = 1;
     } else {
@@ -1116,8 +1145,13 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
           child: FadeTransition(
             opacity: _fade,
             child: AvaBubbleBalloon(
-              text: b.message?.text(context) ?? context.tr(b.greetingKey!),
-              action: b.message == null ? null : context.tr('ava_msg_view'),
+              text: b.message?.text(context) ??
+                  (b.hello != null ? avaHelloText(context.tr, b.hello!).title : context.tr(b.greetingKey!)),
+              // Совуқ очилиш саломи: 2-қатор — янгиликлар сони ёки «Бугун нима арзон…» (амал ёзуви ўрнида).
+              action: b.message != null
+                  ? context.tr('ava_msg_view')
+                  : (b.hello != null ? avaHelloText(context.tr, b.hello!).line2 : null),
+              maxLines: b.hello != null ? 3 : 2,
               onTap: () => unawaited(_onBalloonTap()),
               tailOnRight: right,
               maxWidth: math.min(

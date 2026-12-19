@@ -80,7 +80,12 @@ class HomeGlobalSearchBar extends StatefulWidget {
     this.history,
     this.resultsOpen,
     this.engine,
+    this.focusNode,
   });
+
+  /// Майдон фокуси (бош саҳифа «Бугун AVA'да» → «Қидириш» дан фокус беради, эга 2026-12-19); `null` — ўзиники.
+  /// Ташқаридан берилгани бу виджетда ёпилмайди (эгаси ёпади).
+  final FocusNode? focusNode;
 
   final Future<void> Function(SearchIndexEntry entry) onOpenEntry;
   final Future<void> Function(TvClip clip) onOpenClip;
@@ -116,7 +121,7 @@ class HomeGlobalSearchBar extends StatefulWidget {
 class _HomeGlobalSearchBarState extends State<HomeGlobalSearchBar> {
   HomeSearchEngine get _engine => widget.engine ?? HomeSearchEngine.instance;
   final _ctrl = TextEditingController();
-  final _focus = FocusNode();
+  late final FocusNode _focus = widget.focusNode ?? FocusNode();
 
   /// Ёзиш тугагач шунча кутилади (аудит 2026-12-14: ~200 мс; ҳар ҳарфда қидирув йўқ).
   static const debounce = Duration(milliseconds: 200);
@@ -188,7 +193,7 @@ class _HomeGlobalSearchBarState extends State<HomeGlobalSearchBar> {
     _debounce?.cancel();
     _ctrl.dispose();
     _focus.removeListener(_warmOnFocus);
-    _focus.dispose();
+    if (widget.focusNode == null) _focus.dispose();
     _listCtrl.dispose();
     super.dispose();
   }

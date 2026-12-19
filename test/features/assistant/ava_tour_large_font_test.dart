@@ -3,7 +3,8 @@
 // лекин карточка баландлиги пастки меню чегараси (150 px) билан чекланган, кўриниш чегараси қаторни ярмидан кесарди,
 // айлантириш чизиғи ҳам, сўниш ҳам йўқ эди — матн давоми борлиги билинмасди. Паст экранда (640) савол карточкаси
 // тугмалари ва ③–⑤ қадам «Кейинги» тугмаси карточкадан чиқиб босилмасди (RenderFlex тошиши).
-// Текширув ҳақиқий Inter шрифти ва ҳақиқий uz_Cyrl матнлари билан.
+// Текширув ҳақиқий Inter шрифти ва ҳақиқий uz_Cyrl матнлари билан. Тур v2 (эга 2026-12-19): узун матн бетларга
+// бўлинган, карточка катта, лекин экранга мос — ҳар бетда (19 бет), якун танловида ва танлов варағида тошиш йўқ.
 import 'dart:io';
 import 'dart:ui' show BoxHeightStyle;
 
@@ -102,9 +103,10 @@ void main() {
     });
   });
 
-  group('тур виджети: катта шрифт ва паст экран (ҳақиқий Inter шрифти, uz_Cyrl)', () {
+
+  group('тур v2 виджети: катта шрифт ва паст экран (ҳақиқий Inter шрифти, uz_Cyrl)', () {
     late ScrollController scroll;
-    late Map<AvaTourStepId, GlobalKey> keys;
+    late Map<AvaTourTarget, GlobalKey> keys;
 
     Future<void> pumpTour(WidgetTester t, {required Size screen, required double scale, bool registered = true}) async {
       await _loadInter(t);
@@ -114,10 +116,11 @@ void main() {
       addTearDown(t.view.reset);
       scroll = ScrollController();
       addTearDown(scroll.dispose);
-      keys = {for (final id in AvaTourStepId.values) id: GlobalKey(debugLabel: id.name)};
-      Rect? rectOf(AvaTourStepId id) => avaTourRectOf(keys[id]!.currentContext);
-      Future<void> scrollTo(AvaTourStepId id) async {
-        if (id == AvaTourStepId.plus) return;
+      keys = {for (final id in AvaTourTarget.values) id: GlobalKey(debugLabel: id.name)};
+      Rect? rectOf(AvaTourTarget id) =>
+          avaTourRectOf((id == AvaTourTarget.ad ? keys[AvaTourTarget.wallet]! : keys[id]!).currentContext);
+      Future<void> scrollTo(AvaTourTarget id) async {
+        if (id == AvaTourTarget.plus) return;
         final r = rectOf(id);
         if (r == null || !scroll.hasClients) return;
         final p = scroll.position;
@@ -125,13 +128,18 @@ void main() {
       }
 
       final config = AvaTourConfig(
-        steps: buildAvaTourSteps({...AvaTourStepId.values}),
+        steps: buildAvaTourSteps({...AvaTourTarget.values}),
         registered: registered,
         firstName: 'Алишер',
         rectOf: rectOf,
         scrollTo: scrollTo,
         robotRect: (size, padding) =>
             Rect.fromLTWH(size.width - 12 - kAvaBubbleSize, size.height - 260, kAvaBubbleSize, kAvaBubbleSize),
+        adTariff: () async => const [
+          (level: 'district', price: '1 000 сўм'),
+          (level: 'region', price: '1 000 сўм'),
+          (level: 'republic', price: '5 000 сўм'),
+        ],
       );
       await t.pumpWidget(MaterialApp(
         theme: AppTheme.light,
@@ -153,12 +161,21 @@ void main() {
             body: SingleChildScrollView(
               controller: scroll,
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                SizedBox(key: keys[AvaTourStepId.wallet], height: 120),
-                const SizedBox(height: 40),
-                SizedBox(key: keys[AvaTourStepId.supermarket], height: 76),
-                SizedBox(key: keys[AvaTourStepId.markets], height: 900),
-                SizedBox(key: keys[AvaTourStepId.services], height: 300),
-                SizedBox(key: keys[AvaTourStepId.transport], height: 200),
+                SizedBox(key: keys[AvaTourTarget.wallet], height: 120),
+                const SizedBox(height: 12),
+                SizedBox(key: keys[AvaTourTarget.search], height: 48),
+                SizedBox(key: keys[AvaTourTarget.supermarket], height: 76),
+                SizedBox(key: keys[AvaTourTarget.markets], height: 900),
+                SizedBox(key: keys[AvaTourTarget.wholesale], height: 76),
+                SizedBox(key: keys[AvaTourTarget.services], height: 300),
+                SizedBox(
+                  key: keys[AvaTourTarget.transport],
+                  height: 200,
+                  child: Align(
+                    alignment: Alignment.topLeft,
+                    child: SizedBox(key: keys[AvaTourTarget.ride], width: 160, height: 120),
+                  ),
+                ),
                 const SizedBox(height: 900),
               ]),
             ),
@@ -168,7 +185,7 @@ void main() {
                 child: TextButton(
                   key: const ValueKey('start_tour'),
                   onPressed: () => showAvaTour(context, config),
-                  child: SizedBox(key: keys[AvaTourStepId.plus], width: 48, height: 40),
+                  child: SizedBox(key: keys[AvaTourTarget.plus], width: 48, height: 40),
                 ),
               ),
             ),
@@ -219,11 +236,10 @@ void main() {
       await t.pumpAndSettle();
     }
 
-    void expectButton(WidgetTester t, Key k, String why) {
+    void expectButton(WidgetTester t, Key k, String why, {bool inCard = true}) {
       final screen = t.view.physicalSize / t.view.devicePixelRatio;
       final b = t.getRect(find.byKey(k));
-      final c = card(t);
-      expect(_inside(b, c), isTrue, reason: '$why: тугма $k ($b) карточка ($c) ичида');
+      if (inCard) expect(_inside(b, card(t)), isTrue, reason: '$why: тугма $k ($b) карточка (${card(t)}) ичида');
       expect(b.bottom, lessThanOrEqualTo(screen.height - _pad + 0.5), reason: '$why: тугма экранда');
       expect(find.byKey(k).hitTestable(), findsOneWidget, reason: '$why: тугма босилади');
     }
@@ -235,67 +251,35 @@ void main() {
           await pumpTour(t, screen: Size(width, 640), scale: scale);
           expect(t.takeException(), isNull);
           final why = 's$scale w$width';
-          final screen = Size(width, 640);
           final c = card(t);
           expect(c.top, greaterThanOrEqualTo(_pad), reason: why);
-          expect(c.bottom, lessThanOrEqualTo(screen.height - _pad - kAvaTourCardSide + 0.5), reason: '$why: экранда');
+          expect(c.bottom, lessThanOrEqualTo(640 - _pad - kAvaTourCardSide + 0.5), reason: '$why: экранда');
           expectButton(t, AvaTourView.startKey, why);
           expectButton(t, AvaTourView.laterKey, why);
-
-          // Эга кўрган қатор: tour_greet_reg_p2 нинг охирги қатори тўлиқ кўринади (жой етмаса — айлантириб).
-          final p2 = cyr['tour_greet_reg_p2']!;
-          expect(p2, endsWith('ёрдам бераман.'));
           final p = body(t);
           if (p.maxScrollExtent > 0) {
             // Айланади — бу кўриниб туради: чизиқ доим кўринади, пастда сўниш.
             expect(t.widget<Scrollbar>(find.byType(Scrollbar)).thumbVisibility, isTrue, reason: why);
             expect(fade(t, AvaTourView.fadeBottomKey), 1, reason: '$why: давоми бор — пастда сўниш');
             expect(fade(t, AvaTourView.fadeTopKey), 0, reason: '$why: тепа — сўнишсиз');
-          } else {
-            expect(fade(t, AvaTourView.fadeBottomKey), 0, reason: why);
           }
-          await reveal(t, p2);
-          expectReadable(t, lastLine(t, p2), '$why p2');
-
-          // Матн охиригача бармоқ билан айлантирилади — охирги қатор (sub) ҳам тўлиқ ўқилади.
+          final p6 = cyr['tour_greet_p6']!;
+          await reveal(t, p6);
+          expectReadable(t, lastLine(t, p6), '$why p6');
+          // Матн охиригача бармоқ билан айлантирилади — охирги жумла ҳам тўлиқ ўқилади.
           await t.drag(find.byKey(AvaTourView.bodyKey), const Offset(0, -3000));
           await t.pumpAndSettle();
           expect(body(t).pixels, closeTo(body(t).maxScrollExtent, 0.5), reason: '$why: охиригача айланади');
           expect(fade(t, AvaTourView.fadeBottomKey), 0, reason: '$why: охирида пастки сўниш йўқ');
-          if (body(t).maxScrollExtent > 0) expect(fade(t, AvaTourView.fadeTopKey), 1, reason: why);
-          final sub = cyr['tour_greet_reg_sub']!;
-          expectReadable(t, lastLine(t, sub), '$why sub');
+          expectReadable(t, lastLine(t, cyr['tour_greet_sub']!), '$why sub');
           expectButton(t, AvaTourView.startKey, '$why (айлантирилгач)');
-
-          // Тугма ҳақиқатан босилади — савол карточкаси.
           await t.tap(find.byKey(AvaTourView.startKey));
           await t.pumpAndSettle();
-          expect(find.text(cyr['tour_persona_title']!), findsOneWidget, reason: why);
+          expect(find.text(cyr['tour_buy_title']!), findsOneWidget, reason: why);
           expect(t.takeException(), isNull);
         });
       }
     }
-
-    testWidgets('одатдаги шрифт, 360×800 — саломлашиш карточкаси аввалгидек (пастки меню чегарасида, айланмайди)',
-        (t) async {
-      await pumpTour(t, screen: const Size(360, 800), scale: 1.0);
-      expect(t.takeException(), isNull);
-      expect(body(t).maxScrollExtent, 0);
-      expect(fade(t, AvaTourView.fadeTopKey), 0);
-      expect(fade(t, AvaTourView.fadeBottomKey), 0);
-      expect(card(t).bottom, lessThanOrEqualTo(800 - _pad - 150 + 0.5));
-    });
-
-    testWidgets('эга ҳолати: шрифт 1.3, 360×800 — карточка ўсади, «… ёрдам бераман.» айлантирмасдан тўлиқ кўринади',
-        (t) async {
-      await pumpTour(t, screen: const Size(360, 800), scale: 1.3);
-      expect(t.takeException(), isNull);
-      expect(card(t).bottom, greaterThan(800 - _pad - 150), reason: 'карточка пастки меню чегарасидан ўтиб ўсди');
-      expect(body(t).pixels, 0);
-      expect(body(t).maxScrollExtent, lessThan(40), reason: 'аввал ≈123 px матн кўринмасди (ойна 275 px)');
-      expectReadable(t, lastLine(t, cyr['tour_greet_reg_p2']!), 'p2 — айлантирмасдан');
-      expectButton(t, AvaTourView.startKey, '1.3');
-    });
 
     for (final width in [320.0, 412.0]) {
       testWidgets('меҳмон саломлашиши: шрифт 2.0, эни $width, 640 — учала тугма кўринади ва босилади', (t) async {
@@ -306,48 +290,70 @@ void main() {
         expectButton(t, AvaTourView.laterKey, 'guest');
         await t.drag(find.byKey(AvaTourView.bodyKey), const Offset(0, -3000));
         await t.pumpAndSettle();
-        expectReadable(t, lastLine(t, cyr['tour_greet_guest_p2']!), 'guest p2 (охирида)');
+        expectReadable(t, lastLine(t, cyr['tour_greet_sub']!), 'guest sub (охирида)');
       });
     }
 
-    // Бошқа карточкалар (савол, ①–⑦ қадам, якун): 640 баландликда аввал савол тугмалари ва ③–⑤ даги «Кейинги»
-    // карточкадан чиқиб қоларди (RenderFlex тошиши, тугма босилмасди).
+    // ②…⑦ ҳамма бетлари (19), якун танлови ва танлов варағи: 640 баландликда тошиш йўқ, тугмалар карточка ичида
+    // ва босилади, матндан камида ≈3 қатор кўринади.
     for (final scale in [1.0, 1.3, 1.5, 2.0]) {
       for (final width in [320.0, 360.0, 412.0]) {
-        testWidgets('бутун тур: шрифт $scale, эни $width, баландлиги 640 — тошиш йўқ, ҳар карточкада тугмалар босилади',
+        testWidgets('бутун тур: шрифт $scale, эни $width, баландлиги 640 — тошиш йўқ, ҳар бетда тугмалар босилади',
             (t) async {
           await pumpTour(t, screen: Size(width, 640), scale: scale);
           final why = 's$scale w$width';
           expect(t.takeException(), isNull, reason: '$why салом');
           await t.tap(find.byKey(AvaTourView.startKey));
           await t.pumpAndSettle();
-          expect(t.takeException(), isNull, reason: '$why савол');
-          for (final p in AvaTourPersona.values) {
-            if (p == AvaTourPersona.all) continue;
-            expectButton(t, AvaTourView.personaKey(p), '$why савол');
-          }
-          expectButton(t, AvaTourView.personaSkipKey, '$why савол');
-          await t.tap(find.byKey(AvaTourView.personaSkipKey));
-          await t.pumpAndSettle();
-          for (var i = 1; i <= 7; i++) {
-            final step = '$why қадам $i';
+          var pages = 0;
+          for (; find.byKey(AvaTourView.beginKey).evaluate().isEmpty; pages++) {
+            expect(pages, lessThan(25), reason: why);
+            final step = '$why бет ${pages + 1}';
             expect(t.takeException(), isNull, reason: step);
-            expect(t.widget<Text>(find.byKey(AvaTourView.counterKey)).data, '$i / 7', reason: step);
             expectButton(t, AvaTourView.nextKey, step);
             expectButton(t, AvaTourView.skipKey, step);
             expectButton(t, AvaTourView.closeKey, step);
+            if (find.byKey(AvaTourView.backKey).evaluate().isNotEmpty) expectButton(t, AvaTourView.backKey, step);
             if (find.byKey(AvaTourView.ctaKey).evaluate().isNotEmpty) expectButton(t, AvaTourView.ctaKey, step);
             final b = body(t);
             if (b.maxScrollExtent > 0) {
               expect(fade(t, AvaTourView.fadeBottomKey), 1, reason: '$step: давоми бор — сўниш');
-              expect(b.viewportDimension, greaterThanOrEqualTo(kAvaTourCardMinBody - 0.5),
-                  reason: '$step: матндан камида ≈3 қатор кўринади');
+              // ⑦ — карточка робот (ёритилган жой) тепасида ва шу жой билан чекланган: 640 экранда энг тор эн ва катта
+              // шрифтда (320–360 px, 1.3+) матндан камида 1 қатор кўринади ва айланади; қолган бетларда — ≈3 қатор.
+              final robotPage = t.widget<Text>(find.byKey(AvaTourView.titleKey)).data == cyr['tour_ai_title'];
+              expect(b.viewportDimension, greaterThanOrEqualTo(robotPage ? 24 : kAvaTourCardMinBody - 0.5),
+                  reason: '$step: матндан камида ${robotPage ? 1 : 3} қатор кўринади');
             }
             await t.tap(find.byKey(AvaTourView.nextKey));
             await t.pumpAndSettle();
           }
+          expect(pages, 19, reason: '$why: ②…⑦ — 19 бет');
           expect(t.takeException(), isNull, reason: '$why якун');
           expectButton(t, AvaTourView.beginKey, '$why якун');
+          expectButton(t, AvaTourView.laterKey, '$why якун');
+          // Танловлар матн ичида — айлантириб топилади ва танланади; «Бошлаш» ёқилади.
+          for (final p in AvaTourPersona.values) {
+            await t.ensureVisible(find.byKey(AvaTourView.choiceKey(p)));
+            await t.pumpAndSettle();
+            expect(find.byKey(AvaTourView.choiceKey(p)).hitTestable(), findsOneWidget, reason: '$why ${p.name}');
+          }
+          await t.ensureVisible(find.byKey(AvaTourView.choiceKey(AvaTourPersona.job)));
+          await t.pumpAndSettle();
+          await t.tap(find.byKey(AvaTourView.choiceKey(AvaTourPersona.job)));
+          await t.pumpAndSettle();
+          expect(t.widget<FilledButton>(find.byKey(AvaTourView.beginKey)).onPressed, isNotNull, reason: why);
+          // «Иш ва даромад топиш» → ④ варағи (тур ичида): бандлар ва «Бекор қилиш» босилади.
+          await t.tap(find.byKey(AvaTourView.beginKey));
+          await t.pumpAndSettle();
+          expect(t.takeException(), isNull, reason: '$why варақ');
+          for (final i in kAvaTourSheets[AvaTourCtaTarget.skillsSheet]!) {
+            await t.ensureVisible(find.byKey(AvaTourView.sheetItemKey(i)));
+            await t.pumpAndSettle();
+            expectButton(t, AvaTourView.sheetItemKey(i), '$why варақ ${i.name}', inCard: false);
+          }
+          await t.ensureVisible(find.byKey(AvaTourView.sheetCancelKey));
+          await t.pumpAndSettle();
+          expectButton(t, AvaTourView.sheetCancelKey, '$why варақ', inCard: false);
         });
       }
     }

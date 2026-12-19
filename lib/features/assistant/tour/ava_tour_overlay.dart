@@ -24,6 +24,11 @@ import 'ava_tour_model.dart';
 ///   тушмайди), «i / N  [Ўтказиб юбориш] [амал] [Кейинги]  ×»; фойдаланувчи босмагунча кутади;
 /// * ⑦ қадамда (робот — ёритиладиган элементнинг ўзи; эга 2026-12-18) хиралаштириш УМУМАН ЙЎҚ — қатлам тўлиқ
 ///   шаффоф, ҳалқа ва доира йўқ, саҳифа одатдагидек; робот ўз жойида, карточка роботсиз;
+/// * v2 (эга 2026-12-19, намуна `ava_tour_v2.html`): қадамда бир нечта бет — ҳар бетда робот ўша гапга тегишли жойни
+///   ёритади (бет алмашганда ҳам юқоридаги кетма-кетлик); карточка: робот ўрни, «② 2 / 7», сарлавҳа, ×; танаси
+///   айланади; пастда бет нуқталари, [Ўтказиб юбориш] [‹] [амал — охирги бетда] [Кейинги ›]/[Якун]. Ёритишсиз бетда
+///   (⑥ 1–2) — саломлашишдагидек (робот тепада, карточка марказда). Амал ④/⑤ ва якундаги танлов — тур ичидаги танлов
+///   варағи. Якун — «Бугун нимадан бошлаймиз?» танлови;
 /// * «ҳаракатни камайтириш» ёқиқ — сузиш ва очилиш йўқ, ҳаммаси дарҳол;
 /// * робот чегаралари пуфакча билан бир хил ([avaBubbleBand]: тепа 120 px ва пастки 150 px га кирмайди);
 /// * робот ўчиқ (`ai_bubble` ёпиқ / ўчирилган) — роботсиз, фақат карточка ([AvaTourConfig.robot]).
@@ -118,11 +123,15 @@ class AvaTourConfig {
     this.firstName = '',
     this.robot = true,
     this.robotRect,
-    this.adPrice,
-    this.onStep,
+    this.adTariff,
+    this.onTarget,
+    this.chipVisible,
+    this.sheetItemVisible,
+    this.choiceVisible,
+    this.startAtFinale = false,
   });
 
-  /// Кўринадиган бўлимлар бўйича қадамлар ([buildAvaTourSteps]).
+  /// Кўринадиган жойлар бўйича қадамлар ([buildAvaTourSteps]).
   final List<AvaTourStepSpec> steps;
 
   /// Рўйхатдан ўтганми (саломлашиш исм билан; амал тугмалари).
@@ -132,20 +141,33 @@ class AvaTourConfig {
   /// Робот кўрсатиладими (`ai_bubble` ёқиқ ва фойдаланувчи ўчирмаган).
   final bool robot;
 
-  /// Ҳақиқий элементнинг экрандаги жойи; `null` — топилмади (қадам ўтказиб юборилади).
-  final Rect? Function(AvaTourStepId id) rectOf;
+  /// Ҳақиқий элементнинг экрандаги жойи; `null` — топилмади (бет ўтказиб юборилади).
+  final Rect? Function(AvaTourTarget target) rectOf;
 
   /// Элементни кўринадиган жойга суриш (бош экран скролли); сурилиш тугагач қайтади.
-  final Future<void> Function(AvaTourStepId id) scrollTo;
+  final Future<void> Function(AvaTourTarget target) scrollTo;
 
   /// Роботнинг тинч ҳолатдаги жойи (⑦ қадам — пуфакча турадиган жой).
   final Rect Function(Size size, EdgeInsets padding)? robotRect;
 
-  /// Тепа банер реклама нархи (тарифдан, форматланган); `null` — рақамсиз матн.
-  final Future<String?> Function()? adPrice;
+  /// ⑥ реклама тарифи жадвали — ЖОНЛИ тарифдан ([avaTourTariffRows]); бўш / `null` / хато — жадвалсиз матн.
+  final Future<List<AvaTourTariffRow>> Function()? adTariff;
 
-  /// Қадам алмашди (бош экран: ① да ҳамён слайдини ушлаб туриш); `null` — қадам йўқ (саломлашиш/якун/ёпилди).
-  final ValueChanged<AvaTourStepId?>? onStep;
+  /// Бет алмашди: ёритиладиган жой (бош экран: ҳамён бетида карусел ҳамён слайдида ушлаб турилади); `null` — йўқ
+  /// (саломлашиш, ёритишсиз бет, якун, ёпилди).
+  final ValueChanged<AvaTourTarget?>? onTarget;
+
+  /// «Робот кўрсатади» чипи модули шу ҳудудда кўринадими; `null` — ҳаммаси.
+  final bool Function(String moduleId)? chipVisible;
+
+  /// Варақ банди кўринадими (модул дарвозаси — бош экран/＋ менюсидаги); `null` — ҳаммаси.
+  final bool Function(AvaTourSheetItem item)? sheetItemVisible;
+
+  /// Якундаги танлов кўринадими (оқими ҳудудда бор); `null` — ҳаммаси. «AVA ёрдамчиси» — робот ўчиқ бўлса ҳам йўқ.
+  final bool Function(AvaTourPersona persona)? choiceVisible;
+
+  /// Тур тўғридан-тўғри якун танловидан очилади («Бугун AVA'да» → «Йўналиш танлаш»).
+  final bool startAtFinale;
 }
 
 /// Турни очади. Натижа — қандай тугагани ([AvaTourOutcome]); route ташқаридан ёпилса — `closed`.
@@ -158,7 +180,7 @@ Future<AvaTourOutcome> showAvaTour(BuildContext context, AvaTourConfig config) a
     pageBuilder: (_, __, ___) => AvaTourView(config: config),
     transitionsBuilder: (_, a, __, child) => FadeTransition(opacity: a, child: child),
   ));
-  config.onStep?.call(null);
+  config.onTarget?.call(null);
   return r ?? const AvaTourOutcome(AvaTourEnd.closed);
 }
 
@@ -308,7 +330,11 @@ AvaTourLayout avaTourLayout({
   );
 }
 
-enum _Phase { greet, persona, step, finish }
+
+enum _Phase { greet, step, finish }
+
+/// Бет ўрни (қадам ва бет индекси).
+typedef _At = ({int si, int pi});
 
 class AvaTourView extends StatefulWidget {
   const AvaTourView({super.key, required this.config});
@@ -328,19 +354,30 @@ class AvaTourView extends StatefulWidget {
   static const startKey = ValueKey('ava_tour_start');
   static const laterKey = ValueKey('ava_tour_later');
   static const registerKey = ValueKey('ava_tour_register');
-  static const personaSkipKey = ValueKey('ava_tour_persona_skip');
   static const nextKey = ValueKey('ava_tour_next');
+  static const backKey = ValueKey('ava_tour_back');
   static const skipKey = ValueKey('ava_tour_skip');
   static const closeKey = ValueKey('ava_tour_close');
   static const ctaKey = ValueKey('ava_tour_cta');
+
+  /// Саломлашишда пастдаги «1 / N»; қадамда сарлавҳа устидаги «② 2 / N».
   static const counterKey = ValueKey('ava_tour_counter');
+  static const titleKey = ValueKey('ava_tour_title');
+  static const dotsKey = ValueKey('ava_tour_dots');
+  static const chipsKey = ValueKey('ava_tour_chips');
+  static const diagramKey = ValueKey('ava_tour_diagram');
+  static const tariffKey = ValueKey('ava_tour_tariff');
   static const beginKey = ValueKey('ava_tour_begin');
+  static const sheetKey = ValueKey('ava_tour_sheet');
+  static const sheetCancelKey = ValueKey('ava_tour_sheet_cancel');
 
   /// Карточка матни (жой етмаса айланади) ва унинг давоми бор томонидаги сўниш қатламлари.
   static const bodyKey = ValueKey('ava_tour_body');
   static const fadeTopKey = ValueKey('ava_tour_fade_top');
   static const fadeBottomKey = ValueKey('ava_tour_fade_bottom');
-  static Key personaKey(AvaTourPersona p) => ValueKey('ava_tour_persona_${p.name}');
+  static Key choiceKey(AvaTourPersona p) => ValueKey('ava_tour_choice_${p.name}');
+  static Key sheetItemKey(AvaTourSheetItem i) => ValueKey('ava_tour_sheet_${i.name}');
+  static Key paraKey(String key) => ValueKey('ava_tour_para_$key');
 
   @override
   State<AvaTourView> createState() => _AvaTourViewState();
@@ -350,20 +387,30 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
   AvaTourConfig get _cfg => widget.config;
   List<AvaTourStepSpec> get _steps => _cfg.steps;
 
-  _Phase _phase = _Phase.greet;
-  int _i = 0;
-  AvaTourPersona? _persona;
+  late _Phase _phase = _cfg.startAtFinale ? _Phase.finish : _Phase.greet;
+  int _si = 0;
+  int _pi = 0;
 
-  /// Ёритилган элемент (глобал); `null` — йўқ (саломлашиш, савол, якун ёки элемент ҳали ўлчанмаган).
+  /// Якундаги танлов (қизиқиш) — «Бошлаш» шундан кейин ёқилади.
+  AvaTourPersona? _choice;
+
+  /// Очиқ танлов варағи (④/⑤ амали ёки якундаги танлов); [_sheetFromChoice] — якундан очилди.
+  AvaTourCtaTarget? _sheet;
+  bool _sheetFromChoice = false;
+
+  /// Якун карточкасигача етиб борилди.
+  bool _reachedEnd = false;
+
+  /// Ёритилган элемент (глобал); `null` — йўқ (саломлашиш, ёритишсиз бет, якун ёки элемент ҳали ўлчанмаган).
   Rect? _target;
 
   /// Ўтиш кетмоқда (карточка йиғилиши → сурилиш/ўлчаш → робот сузиши → карточка очилиши) — карточка босилмайди.
   bool _moving = true;
   int _gen = 0;
-  String? _adPrice;
+  List<AvaTourTariffRow> _tariff = const [];
   bool _ended = false;
 
-  /// Охирги чизилган ёритиш ва хиралик — кейинги қадам элементи ўлчангунча шу ерда кутади. [_clear] — ⑦ қадам
+  /// Охирги чизилган ёритиш ва хиралик — кейинги бет элементи ўлчангунча шу ерда кутади. [_clear] — ⑦ қадам
   /// (эга 2026-12-18): хира қатлам тўлиқ шаффоф, ҳалқа йўқ.
   Rect? _lastHole;
   bool _clear = false;
@@ -388,7 +435,7 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
   Timer? _remeasure;
 
   /// Карточканинг ўлчанган баландлиги — карточка элемент тепасида бўлса (пастки чети маълум) робот лангари шундан.
-  /// Қадам алмашганда тозаланади.
+  /// Бет алмашганда тозаланади.
   double? _cardHeight;
 
   void _onCardSize(Size s) {
@@ -402,7 +449,7 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
   final Map<_CardPart, double> _parts = {};
 
   /// Жорий ҳолат карточкасининг калити (AnimatedSwitcher ва ўлчовлар учун бир хил).
-  String get _cardTag => '${_phase.name}_$_i';
+  String get _cardTag => '${_phase.name}_${_si}_$_pi';
 
   void _onPart(String tag, _CardPart part, Size s) {
     if (!mounted || tag != _cardTag) return;
@@ -422,23 +469,27 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
     if (_partsTag != _cardTag) return null;
     final body = _parts[_CardPart.body];
     final footer = _parts[_CardPart.footer];
-    final header = _phase == _Phase.step ? _parts[_CardPart.header] : 0.0;
+    final header = _parts[_CardPart.header];
     if (body == null || footer == null || header == null) return null;
     return (natural: header + body + footer, floor: header + math.min(body, kAvaTourCardMinBody) + footer);
   }
 
+  AvaTourStepSpec? get _step => _phase == _Phase.step ? _steps[_si] : null;
+  AvaTourPage? get _page => _step?.pages[_pi];
+
   @override
   void initState() {
     super.initState();
+    if (_cfg.startAtFinale) _reachedEnd = false;
     // Биринчи кадрда робот пуфакча турган жойида — кейин саломлашиш жойига сузиб келади, карточка остидан очилади.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(_arrive(++_gen));
     });
-    final load = _cfg.adPrice;
+    final load = _cfg.adTariff;
     if (load != null) {
       unawaited(load().then((v) {
-        if (mounted && v != null) setState(() => _adPrice = v);
-      }, onError: (Object e) => debugPrint('[AvaTour] AD_PRICE_FAILED: $e')));
+        if (mounted && v.isNotEmpty) setState(() => _tariff = v);
+      }, onError: (Object e) => debugPrint('[AvaTour] AD_TARIFF_FAILED: $e')));
     }
   }
 
@@ -451,16 +502,15 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
     super.dispose();
   }
 
-  void _end(AvaTourEnd end, {AvaTourStepId? step}) {
+  void _end(AvaTourEnd end, {AvaTourCtaTarget? target, AvaTourSheetItem? item, AvaTourPersona? persona}) {
     if (_ended) return;
     _ended = true;
-    debugPrint('[AvaTour] end=${end.name} step=${step?.name ?? (_phase == _Phase.step ? _steps[_i].id.name : '-')}');
-    Navigator.of(context).pop(AvaTourOutcome(end, step: step, persona: _persona));
-  }
-
-  void _pickPersona(AvaTourPersona p) {
-    _persona = p;
-    unawaited(_goStep(0));
+    final where = _phase == _Phase.step ? '${_steps[_si].id.name}.${_pi + 1}' : _phase.name;
+    debugPrint('[AvaTour] end=${end.name} at=$where target=${target?.name ?? '-'} item=${item?.name ?? '-'} '
+        'persona=${persona?.name ?? '-'}');
+    Navigator.of(context).pop(
+      AvaTourOutcome(end, target: target, item: item, persona: persona, reachedEnd: _reachedEnd),
+    );
   }
 
   bool get _reduce => MediaQuery.maybeDisableAnimationsOf(context) ?? false;
@@ -495,7 +545,7 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
     await _run(_reveal.forward());
   }
 
-  /// Робот ҳозир турган жойида қотади (кейинги қадам ўлчангунча жойлашув ўзгарса ҳам қимирламайди).
+  /// Робот ҳозир турган жойида қотади (кейинги бет ўлчангунча жойлашув ўзгарса ҳам қимирламайди).
   void _pin() {
     final r = _shownRobot;
     if (r == null) return;
@@ -569,101 +619,194 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
     return true;
   }
 
-  Future<void> _goStep(int i) async {
-    if (i >= _steps.length) {
+  /// Кейинги / олдинги бет (`null` — якун / бошланиш).
+  _At? _nextOf(int si, int pi) {
+    if (pi < _steps[si].pages.length - 1) return (si: si, pi: pi + 1);
+    if (si < _steps.length - 1) return (si: si + 1, pi: 0);
+    return null;
+  }
+
+  _At? _prevOf(int si, int pi) {
+    if (pi > 0) return (si: si, pi: pi - 1);
+    if (si > 0) return (si: si - 1, pi: _steps[si - 1].pages.length - 1);
+    return null;
+  }
+
+  /// Бетга ўтиш. Нишон ўлчанмаса (кечикиб яширилди) — шу бет ўтказилади ([back] — орқага юрганда олдингисига).
+  Future<void> _goPage(_At? at, {bool back = false}) async {
+    if (at == null) {
       await _finish();
       return;
     }
     final gen = ++_gen;
-    final s = _steps[i];
+    final page = _steps[at.si].pages[at.pi];
     if (!await _leave(gen)) return;
     setState(() {
       _phase = _Phase.step;
-      _i = i;
+      _si = at.si;
+      _pi = at.pi;
       _target = null;
       _cardHeight = null;
+      _sheet = null;
     });
-    _cfg.onStep?.call(s.id);
-    if (s.id != AvaTourStepId.robot) {
+    final t = page.target;
+    _cfg.onTarget?.call(t);
+    if (t != null && t != AvaTourTarget.robot) {
       try {
-        await _cfg.scrollTo(s.id);
+        await _cfg.scrollTo(t);
       } catch (e) {
-        debugPrint('[AvaTour] SCROLL_FAILED ${s.id.name}: $e');
+        debugPrint('[AvaTour] SCROLL_FAILED ${t.name}: $e');
       }
     }
     await WidgetsBinding.instance.endOfFrame;
     if (!_live(gen)) return;
-    final rect = _measure(s.id);
-    if (rect == null) {
-      // Элемент топилмади (масалан, кечикиб яширилди) — кейинги қадам.
-      debugPrint('[AvaTour] TARGET_NOT_FOUND ${s.id.name}');
-      unawaited(_goStep(i + 1));
-      return;
+    if (t != null) {
+      final rect = _measure(t);
+      if (rect == null) {
+        debugPrint('[AvaTour] TARGET_NOT_FOUND ${t.name}');
+        final prev = back ? _prevOf(at.si, at.pi) : null;
+        unawaited(_goPage(prev ?? _nextOf(at.si, at.pi), back: prev != null));
+        return;
+      }
+      // Ёритиш янги элементга ўтади (робот сузиши билан бир вақтда); карточка йиғиқ ҳолда жойлашиб ўлчанади.
+      setState(() => _target = rect);
     }
-    // Ёритиш янги элементга ўтади (робот сузиши билан бир вақтда); карточка йиғиқ ҳолда жойлашиб ўлчанади.
-    setState(() => _target = rect);
     if (!await _arrive(gen)) return;
+    if (t == null) return;
     _remeasure = Timer(const Duration(milliseconds: 350), () {
       if (!_live(gen)) return;
-      final again = _measure(s.id);
+      final again = _measure(t);
       if (again != null && again != _target) setState(() => _target = again);
     });
   }
 
-  Rect? _measure(AvaTourStepId id) {
-    if (id == AvaTourStepId.robot) {
+  Rect? _measure(AvaTourTarget t) {
+    if (t == AvaTourTarget.robot) {
       final f = _cfg.robotRect;
       if (f == null) return null;
       final mq = MediaQuery.of(context);
       return f(mq.size, mq.padding);
     }
-    return _cfg.rectOf(id);
+    return _cfg.rectOf(t);
   }
 
   Future<void> _finish() async {
     final gen = ++_gen;
-    _cfg.onStep?.call(null);
+    _cfg.onTarget?.call(null);
     if (!await _leave(gen)) return;
     setState(() {
       _phase = _Phase.finish;
       _target = null;
       _cardHeight = null;
+      _sheet = null;
+      _reachedEnd = true;
     });
     await _arrive(gen);
   }
 
+  void _start() {
+    if (_moving) return;
+    unawaited(_goPage(_steps.isEmpty ? null : (si: 0, pi: 0)));
+  }
+
   void _next() {
     if (_moving) return;
-    if (_i >= _steps.length - 1) {
-      unawaited(_finish());
+    unawaited(_goPage(_nextOf(_si, _pi)));
+  }
+
+  void _back() {
+    if (_moving) return;
+    final prev = _prevOf(_si, _pi);
+    if (prev != null) unawaited(_goPage(prev, back: true));
+  }
+
+  /// Қадам амали: варақли бўлса — варақ (тур ичида, «Бекор қилиш» — карточкага қайтади), акс ҳолда тур тугайди.
+  void _cta(AvaTourStepSpec s) {
+    if (_moving) return;
+    if (avaTourCtaIsRegister(s, registered: _cfg.registered)) {
+      _end(AvaTourEnd.register);
+      return;
+    }
+    final target = avaTourCtaTarget(s.id);
+    if (kAvaTourSheets.containsKey(target)) {
+      setState(() {
+        _sheet = target;
+        _sheetFromChoice = false;
+      });
+      return;
+    }
+    _end(AvaTourEnd.cta, target: target);
+  }
+
+  /// Якундаги «Бошлаш»: танлов сақланади ва ўз оқимини очади (меҳмонга фақат рўйхатдан ўтганга бўлган танлов —
+  /// «Рўйхатдан ўтиш»).
+  void _begin() {
+    final p = _choice;
+    if (_moving || p == null) return;
+    if (!_cfg.registered && avaTourChoiceNeedsRegistration(p)) {
+      _end(AvaTourEnd.register, persona: p);
+      return;
+    }
+    final target = avaTourChoiceTarget(p);
+    if (kAvaTourSheets.containsKey(target)) {
+      setState(() {
+        _sheet = target;
+        _sheetFromChoice = true;
+      });
+      return;
+    }
+    _end(AvaTourEnd.finished, target: target, persona: p);
+  }
+
+  void _pickItem(AvaTourSheetItem item) {
+    final target = _sheet;
+    if (target == null) return;
+    if (_sheetFromChoice) {
+      _end(AvaTourEnd.finished, target: target, item: item, persona: _choice);
     } else {
-      unawaited(_goStep(_i + 1));
+      _end(AvaTourEnd.cta, target: target, item: item);
     }
   }
 
+  List<AvaTourSheetItem> _sheetItems(AvaTourCtaTarget target) => [
+        for (final i in kAvaTourSheets[target] ?? const <AvaTourSheetItem>[])
+          if (_cfg.sheetItemVisible?.call(i) ?? true) i,
+      ];
+
+  /// Якундаги танловлар: оқими йўқлари (варағи бўш, робот ўчиқ) кўринмайди.
+  List<AvaTourPersona> get _choices => [
+        for (final p in AvaTourPersona.values)
+          if ((p != AvaTourPersona.ai || _cfg.robot) &&
+              (_cfg.choiceVisible?.call(p) ?? true) &&
+              (!kAvaTourSheets.containsKey(avaTourChoiceTarget(p)) ||
+                  !_cfg.registered ||
+                  _sheetItems(avaTourChoiceTarget(p)).isNotEmpty))
+            p,
+      ];
+
   /// Жорий ҳолат учун ёритиш ва жойлашув (build ва ўтиш кетма-кетлиги бир хил ҳисоблайди).
-  ({Rect? hole, AvaTourLayout layout, bool robotStep}) _geometry(MediaQueryData mq) {
-    final step = _phase == _Phase.step ? _steps[_i] : null;
-    final robotStep = step?.id == AvaTourStepId.robot;
-    final t = _target;
-    final hole = step == null || t == null
+  ({Rect? hole, AvaTourLayout layout, bool robotPage}) _geometry(MediaQueryData mq) {
+    final t = _page?.target;
+    final robotPage = t == AvaTourTarget.robot;
+    final r = _target;
+    final hole = t == null || r == null
         ? null
-        : robotStep
-            ? t.inflate(kAvaTourHolePad)
-            : avaTourClipHole(t.inflate(kAvaTourHolePad), mq.size, mq.padding, robot: _cfg.robot);
+        : robotPage
+            ? r.inflate(kAvaTourHolePad)
+            : avaTourClipHole(r.inflate(kAvaTourHolePad), mq.size, mq.padding, robot: _cfg.robot);
     final layout = avaTourLayout(
       size: mq.size,
       padding: mq.padding,
-      hole: robotStep ? null : hole,
+      hole: robotPage ? null : hole,
       robot: _cfg.robot,
-      robotAt: robotStep ? t : null,
+      robotAt: robotPage ? r : null,
       cardHeight: _cardHeight,
       // Карточка ҳали ўлчанмаган (янги ҳолатнинг биринчи кадри; карточка ўша пайтда йиғиқ ёки кўриниши алмашмоқда) —
       // энг катта жой берилади: ўлчаш кадрида ҳам тугмалар сиқилиб тошмайди. Лангар ўлчангандан кейин олинади
       // ([_awaitFit]).
       fit: _fit ?? const (natural: double.infinity, floor: double.infinity),
     );
-    return (hole: hole, layout: layout, robotStep: robotStep);
+    return (hole: hole, layout: layout, robotPage: robotPage);
   }
 
   /// Робот жойи: биринчи кадр — пуфакча жойи [rest] (у ердан сузиб келади); сузиш пайтида [_from] → [_to];
@@ -682,23 +825,28 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
     final reduce = mq.disableAnimations;
     final g = _geometry(mq);
     final layout = g.layout;
-    final step = _phase == _Phase.step ? _steps[_i] : null;
-    // Қадам элементи ҳали ўлчанмаган (сурилиш/ўлчаш) — ёритиш аввалги жойида кутади, карточка йўқ.
-    final pending = step != null && _target == null;
+    // Бет элементи ҳали ўлчанмаган (сурилиш/ўлчаш) — ёритиш аввалги жойида кутади, карточка йўқ.
+    final pending = _page?.target != null && _target == null;
     if (!pending) {
       _lastHole = g.hole;
       // ⑦ (робот — элементнинг ўзи, эга 2026-12-18): хиралаштириш йўқ — қатлам шаффоф, ҳалқа йўқ.
-      _clear = g.robotStep;
+      _clear = g.robotPage;
     }
     final hole = _lastHole;
     final centre = Rect.fromCenter(center: size.center(Offset.zero), width: 0, height: 0);
     final rest = _to == null && _cfg.robot ? _cfg.robotRect?.call(size, mq.padding) : null;
+    final sheet = _sheet;
 
     return PopScope(
       canPop: false,
-      // «Орқага»: саломлашишда — «Кейинроқ», қолган ҳолатда — ёпиш.
+      // «Орқага»: варақ очиқ — варақ ёпилади; саломлашишда — «Кейинроқ»; қолган ҳолатда — ёпиш.
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _end(_phase == _Phase.greet ? AvaTourEnd.later : AvaTourEnd.closed);
+        if (didPop) return;
+        if (_sheet != null) {
+          setState(() => _sheet = null);
+          return;
+        }
+        _end(_phase == _Phase.greet ? AvaTourEnd.later : AvaTourEnd.closed);
       },
       child: Material(
         type: MaterialType.transparency,
@@ -733,7 +881,7 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
               top: layout.cardTop,
               bottom: layout.cardBottom == null ? null : size.height - layout.cardBottom!,
               child: IgnorePointer(
-                ignoring: _moving,
+                ignoring: _moving || sheet != null,
                 child: AnimatedBuilder(
                   animation: _reveal,
                   // Гилам: карточка тепа четидан пастга ёйилади ([AvaTourUnroll]); тепа чети бўйлаб нур ([AvaTourBeam]).
@@ -760,11 +908,11 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
                     child: ConstrainedBox(
                       constraints: BoxConstraints(maxHeight: layout.cardMaxHeight),
                       child: AnimatedSwitcher(
-                        // Матн фақат очиқ карточкада алмашса (салом → савол) силлиқ; йиғиқ ҳолда — дарҳол (ўлчам тоза).
+                        // Матн фақат очиқ карточкада алмашса силлиқ; йиғиқ ҳолда — дарҳол (ўлчам тоза).
                         duration: reduce || _reveal.value < 1 ? Duration.zero : const Duration(milliseconds: 200),
                         child: KeyedSubtree(
                           key: ValueKey(_cardTag),
-                          child: _card(context, step),
+                          child: _card(context),
                         ),
                       ),
                     ),
@@ -798,6 +946,11 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
                 ),
               ),
             ),
+          // Танлов варағи (④/⑤ амали, якундаги танлов) — карточка ва робот устида, пастдан.
+          if (sheet != null) ...[
+            const Positioned.fill(child: ColoredBox(color: Color(0x59000000))),
+            Positioned(left: 0, right: 0, bottom: 0, child: _sheetView(context, sheet)),
+          ],
         ]),
       ),
     );
@@ -805,18 +958,16 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
 
   // ─── Карточка ──────────────────────────────────────────────────────────────
 
-  /// Карточка: қадамда — сарлавҳа қатори (робот ўрни, сарлавҳа, «×»; айланмайди), матн (жой етмаса — ўзи айланади,
+  /// Карточка: сарлавҳа қатори (робот ўрни, «② 2 / 7», сарлавҳа, «×»; айланмайди), матн (жой етмаса — ўзи айланади,
   /// айлантириш чизиғи ва сўниш билан — [_AvaTourScrollBody]) ва остида доим кўринадиган тугмалар қатори. Учала
   /// қисмнинг табиий баландлиги ўлчанади ([_onPart] → [AvaTourCardFit]) — карточка мазмунига қараб жойлашади.
-  Widget _card(BuildContext context, AvaTourStepSpec? step) {
+  Widget _card(BuildContext context) {
     final c = context.ava;
     final tag = _cardTag;
-    (Widget?, Widget, Widget) plain((Widget, Widget) b) => (null, b.$1, b.$2);
     final (header, content, footer) = switch (_phase) {
-      _Phase.greet => plain(_greet(context)),
-      _Phase.persona => plain(_personaQ(context)),
-      _Phase.step => _stepBody(context, step!),
-      _Phase.finish => plain(_finishBody(context)),
+      _Phase.greet => _greet(context),
+      _Phase.step => _stepBody(context, _steps[_si]),
+      _Phase.finish => _finishBody(context),
     };
     Widget part(_CardPart p, Widget child) => _SizeReporter(onSize: (s) => _onPart(tag, p, s), child: child);
     return Container(
@@ -834,16 +985,23 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (header != null) part(_CardPart.header, header),
+              part(_CardPart.header, header),
               Flexible(
                 child: _AvaTourScrollBody(
                   child: part(
                     _CardPart.body,
-                    Padding(padding: EdgeInsets.fromLTRB(14, header == null ? 14 : 4, 14, 0), child: content),
+                    Padding(padding: const EdgeInsets.fromLTRB(14, 2, 14, 6), child: content),
                   ),
                 ),
               ),
-              part(_CardPart.footer, Padding(padding: const EdgeInsets.fromLTRB(14, 12, 14, 14), child: footer)),
+              part(
+                _CardPart.footer,
+                Container(
+                  padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+                  decoration: BoxDecoration(border: Border(top: BorderSide(color: c.line))),
+                  child: footer,
+                ),
+              ),
             ],
           ),
         ),
@@ -851,17 +1009,15 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
     );
   }
 
-  TextStyle _h(BuildContext context) =>
-      TextStyle(fontSize: 15, fontWeight: FontWeight.w700, height: 1.3, color: context.ava.ink);
   TextStyle _p(BuildContext context) => TextStyle(fontSize: 13.5, height: 1.5, color: context.ava.ink);
-  TextStyle _sub(BuildContext context) => TextStyle(fontSize: 13, height: 1.5, color: context.ava.ink2);
 
-  Widget _btn(String label, VoidCallback? onTap, {Key? key, bool primary = false}) {
+  Widget _btn(String label, VoidCallback? onTap, {Key? key, bool primary = false, String? tooltip}) {
     final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(10));
     const pad = EdgeInsets.symmetric(horizontal: 12, vertical: 8);
     const text = TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700);
+    final Widget b;
     if (primary) {
-      return FilledButton(
+      b = FilledButton(
         key: key,
         onPressed: onTap,
         style: FilledButton.styleFrom(
@@ -870,101 +1026,69 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
           foregroundColor: context.ava.brandInk,
           padding: pad,
           minimumSize: const Size(44, 40),
+          visualDensity: VisualDensity.compact,
+          shape: shape,
+          textStyle: text,
+        ),
+        child: Text(label),
+      );
+    } else {
+      b = OutlinedButton(
+        key: key,
+        onPressed: onTap,
+        style: OutlinedButton.styleFrom(
+          foregroundColor: context.ava.ink,
+          side: BorderSide(color: context.ava.line),
+          padding: pad,
+          minimumSize: const Size(44, 40),
+          visualDensity: VisualDensity.compact,
           shape: shape,
           textStyle: text,
         ),
         child: Text(label),
       );
     }
-    return OutlinedButton(
-      key: key,
-      onPressed: onTap,
-      style: OutlinedButton.styleFrom(
-        foregroundColor: context.ava.ink,
-        side: BorderSide(color: context.ava.line),
-        padding: pad,
-        minimumSize: const Size(44, 40),
-        shape: shape,
-        textStyle: text,
-      ),
-      child: Text(label),
-    );
+    return tooltip == null ? b : Tooltip(message: tooltip, child: b);
   }
 
-  (Widget, Widget) _greet(BuildContext context) {
-    final reg = _cfg.registered;
-    final name = _cfg.firstName.trim();
-    final title = reg && name.isNotEmpty
-        ? context.tr('tour_greet_title_reg').replaceAll('{name}', name)
-        : context.tr('tour_greet_title_guest');
-    return (
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(title, style: _h(context)),
-          const SizedBox(height: 8),
-          Text(context.tr(reg ? 'tour_greet_reg_p1' : 'tour_greet_guest_p1'), style: _p(context)),
-          const SizedBox(height: 8),
-          Text(context.tr(reg ? 'tour_greet_reg_p2' : 'tour_greet_guest_p2'), style: _p(context)),
-          const SizedBox(height: 8),
-          Text(context.tr(reg ? 'tour_greet_reg_sub' : 'tour_greet_guest_sub'), style: _sub(context)),
-        ],
-      ),
-      Wrap(spacing: 6, runSpacing: 6, children: [
-        _btn(context.tr('tour_btn_start'), () => setState(() => _phase = _Phase.persona),
-            key: AvaTourView.startKey, primary: true),
-        if (!reg) _btn(context.tr('tour_btn_register'), () => _end(AvaTourEnd.register), key: AvaTourView.registerKey),
-        _btn(context.tr('tour_btn_later'), () => _end(AvaTourEnd.later), key: AvaTourView.laterKey),
-      ]),
-    );
-  }
-
-  (Widget, Widget) _personaQ(BuildContext context) {
-    return (
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(context.tr('tour_persona_title'), style: _h(context)),
-          const SizedBox(height: 8),
-          Text(context.tr('tour_persona_body'), style: _p(context)),
-        ],
-      ),
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Wrap(spacing: 6, runSpacing: 6, children: [
-            for (final p in AvaTourPersona.values)
-              _btn(context.tr(kAvaTourPersonaLabelKeys[p]!), () => _pickPersona(p), key: AvaTourView.personaKey(p)),
-          ]),
-          const SizedBox(height: 4),
-          TextButton(
-            key: AvaTourView.personaSkipKey,
-            onPressed: () => _pickPersona(AvaTourPersona.all),
-            style: TextButton.styleFrom(foregroundColor: AvaLight.brandText, padding: EdgeInsets.zero),
-            child: Text(context.tr('skip')),
+  /// Сарлавҳа қатори: [slot] — робот ўрни (робот шу ерга келади, [avaTourRobotInCard]); [eyebrow] — «② 2 / 7» ва
+  /// унинг ўнгида «×»; сарлавҳа остида — қолган бутун эни (2026-12-19, 320 px ва катта шрифтда узун сарлавҳа 5–6
+  /// қаторга бўлиниб матнга жой қолмасди).
+  Widget _header(BuildContext context,
+      {required String eyebrow, required String title, required bool slot, required bool closable, Key? eyebrowKey}) {
+    final t = context.ava;
+    final top = Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+      Expanded(
+        child: Padding(
+          padding: EdgeInsets.only(top: closable ? 0 : 6),
+          child: Text(
+            eyebrow,
+            key: eyebrowKey,
+            style: TextStyle(
+              fontSize: 11,
+              letterSpacing: 0.6,
+              fontWeight: FontWeight.w700,
+              color: t.brandText,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
           ),
-        ],
+        ),
       ),
-    );
-  }
-
-  (Widget, Widget, Widget) _stepBody(BuildContext context, AvaTourStepSpec s) {
-    final n = _steps.length;
-    final mine = avaTourMineKey(_persona, s.id);
-    final sub = s.id == AvaTourStepId.wallet && _adPrice != null
-        ? context.tr(kAvaTourWalletSubPriceKey).replaceAll('{price}', _adPrice!)
-        : context.tr(s.subKey);
-    final last = _i >= n - 1;
-    final ctaRegister = avaTourCtaIsRegister(s, registered: _cfg.registered);
-    final cta = s.ctaKey;
-    final enabled = !_moving;
-    // Робот шу ўринга келади ([avaTourRobotInCard]); ⑦ қадамда робот ўз жойида — ўрин йўқ.
-    final slot = _cfg.robot && s.id != AvaTourStepId.robot;
-    final header = Padding(
+      if (closable)
+        IconButton(
+          key: AvaTourView.closeKey,
+          tooltip: context.tr('close'),
+          visualDensity: VisualDensity.compact,
+          constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+          padding: EdgeInsets.zero,
+          icon: Icon(Icons.close_rounded, color: t.ink2),
+          onPressed: () => _end(AvaTourEnd.closed),
+        ),
+    ]);
+    return Padding(
       padding: slot
-          ? EdgeInsets.fromLTRB(kAvaTourRobotInset.dx, kAvaTourRobotInset.dy, 4, 0)
-          : const EdgeInsets.fromLTRB(14, 4, 4, 0),
+          ? EdgeInsets.fromLTRB(kAvaTourRobotInset.dx, kAvaTourRobotInset.dy, 4, 2)
+          : const EdgeInsets.fromLTRB(14, 4, 4, 2),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -975,90 +1099,393 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
           Expanded(
             child: ConstrainedBox(
               constraints: BoxConstraints(minHeight: slot ? kAvaBubbleSize : 0),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Padding(
-                  padding: EdgeInsets.only(top: slot ? 0 : 10),
-                  child: Text(context.tr(s.titleKey), style: _h(context)),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+                top,
+                Padding(
+                  padding: const EdgeInsets.only(right: 10, bottom: 2),
+                  child: Text(
+                    title,
+                    key: AvaTourView.titleKey,
+                    style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, height: 1.2, color: t.ink),
+                  ),
                 ),
+              ]),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Жумлалар ва блоклар (робот ўчиқ бўлса роботга ишора қилувчи жумла йўқ).
+  Widget _paras(BuildContext context, List<AvaTourPara> paras) {
+    final t = context.ava;
+    final out = <Widget>[];
+    for (final p in paras) {
+      if (p.robotOnly && !_cfg.robot) continue;
+      final block = p.block;
+      if (block != null) {
+        final w = switch (block) {
+          AvaTourBlock.diagram => _diagram(context),
+          AvaTourBlock.tariff => _tariff.isEmpty ? null : _tariffTable(context),
+        };
+        if (w != null) out.add(Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: w));
+        continue;
+      }
+      final style = switch (p.style) {
+        AvaTourParaStyle.body => _p(context),
+        AvaTourParaStyle.strong => _p(context).copyWith(fontWeight: FontWeight.w800),
+        AvaTourParaStyle.sub => TextStyle(fontSize: 12.5, height: 1.5, color: t.ink2),
+        AvaTourParaStyle.heading => _p(context).copyWith(fontWeight: FontWeight.w800),
+      };
+      out.add(Padding(
+        padding: EdgeInsets.only(top: p.style == AvaTourParaStyle.heading ? 10 : 6, bottom: 2),
+        child: Text(context.tr(p.key), key: AvaTourView.paraKey(p.key), style: style),
+      ));
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: out);
+  }
+
+  /// ⑥ схемаси: Ишлаб чиқарувчи → Сизнинг онлайн дўконингиз → Харидор.
+  Widget _diagram(BuildContext context) {
+    final t = context.ava;
+    Widget box(String key, {bool mid = false}) => Expanded(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+            decoration: BoxDecoration(
+              color: mid ? t.brand : t.brandSoft,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: mid ? t.brand : t.line),
+            ),
+            child: Text(
+              context.tr(key),
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 11.5,
+                height: 1.2,
+                fontWeight: FontWeight.w700,
+                color: mid ? t.brandInk : t.ink,
               ),
             ),
           ),
-          IconButton(
-            key: AvaTourView.closeKey,
-            tooltip: context.tr('close'),
-            icon: Icon(Icons.close_rounded, color: context.ava.ink2),
-            onPressed: () => _end(AvaTourEnd.closed),
-          ),
-        ],
-      ),
+        );
+    final arrow = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 3),
+      child: Text('→', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: t.brandText)),
     );
-    final text = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (mine != null) ...[
-          const SizedBox(height: 4),
-          Container(
-            key: const ValueKey('ava_tour_mine'),
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-            decoration: BoxDecoration(color: AvaLight.brandSoft, borderRadius: BorderRadius.circular(10)),
-            child: Text(
-              context.tr('tour_mine_prefix').replaceAll('{text}', context.tr(mine)),
-              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AvaLight.brandText),
-            ),
-          ),
-        ],
-        const SizedBox(height: 8),
-        Text(context.tr(s.bodyKey), style: _p(context)),
-        const SizedBox(height: 6),
-        Text(sub, key: const ValueKey('ava_tour_sub'), style: _sub(context)),
-      ],
-    );
-    final footer = Wrap(
-      alignment: WrapAlignment.spaceBetween,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      runSpacing: 8,
-      spacing: 8,
-      children: [
-        Text(
-          context.tr('tour_counter').replaceAll('{i}', '${_i + 1}').replaceAll('{n}', '$n'),
-          key: AvaTourView.counterKey,
-          style: TextStyle(fontSize: 13, color: context.ava.ink2, fontFeatures: const [FontFeature.tabularFigures()]),
-        ),
-        Wrap(spacing: 6, runSpacing: 6, children: [
-          _btn(context.tr('skip'), () => _end(AvaTourEnd.skipped), key: AvaTourView.skipKey),
-          if (cta != null)
-            ctaRegister
-                ? _btn(context.tr('tour_btn_register'), enabled ? () => _end(AvaTourEnd.register) : null,
-                    key: AvaTourView.ctaKey)
-                : _btn(context.tr(cta), enabled ? () => _end(AvaTourEnd.cta, step: s.id) : null,
-                    key: AvaTourView.ctaKey),
-          _btn(context.tr(last ? 'tour_btn_finish' : 'next'), enabled ? _next : null,
-              key: AvaTourView.nextKey, primary: true),
+    return Column(key: AvaTourView.diagramKey, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const SizedBox(height: 4),
+      IntrinsicHeight(
+        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          box(kAvaTourDiagramKeys[0]),
+          Center(child: arrow),
+          box(kAvaTourDiagramKeys[1], mid: true),
+          Center(child: arrow),
+          box(kAvaTourDiagramKeys[2]),
         ]),
-      ],
-    );
-    return (header, text, footer);
+      ),
+      const SizedBox(height: 4),
+      Text(
+        context.tr(kAvaTourDiagramKeys[3]),
+        textAlign: TextAlign.center,
+        style: TextStyle(fontSize: 12.5, height: 1.4, color: t.ink2),
+      ),
+    ]);
   }
 
-  (Widget, Widget) _finishBody(BuildContext context) {
+  /// ⑥ реклама тарифи жадвали — жонли тарифдан ([AvaTourConfig.adTariff]).
+  Widget _tariffTable(BuildContext context) {
+    final t = context.ava;
+    Widget row(Widget a, Widget b) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(child: a),
+            const SizedBox(width: 8),
+            b,
+          ]),
+        );
+    return Container(
+      key: AvaTourView.tariffKey,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(border: Border.all(color: t.line), borderRadius: BorderRadius.circular(12)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        row(
+          Text(context.tr(kAvaTourTariffTitleKey), style: _p(context).copyWith(height: 1.3)),
+          Text(context.tr(kAvaTourTariffLiveKey), style: TextStyle(fontSize: 11.5, color: t.ink2)),
+        ),
+        for (final r in _tariff)
+          row(
+            Text(context.tr(kAvaTourTariffLevelKeys[r.level]!), style: _p(context).copyWith(height: 1.3)),
+            Text(
+              context.tr(kAvaTourTariffPerDayKey).replaceAll('{price}', r.price),
+              key: ValueKey('ava_tour_tariff_${r.level}'),
+              style: _p(context).copyWith(
+                height: 1.3,
+                fontWeight: FontWeight.w800,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+      ]),
+    );
+  }
+
+  /// «Робот кўрсатади» чиплари — фақат шу ҳудудда кўринадиган модуллар.
+  Widget? _chips(BuildContext context, AvaTourStepSpec s) {
+    final t = context.ava;
+    final chips = [
+      for (final c in s.chips)
+        if (c.module == null || (_cfg.chipVisible?.call(c.module!) ?? true)) c,
+    ];
+    if (chips.isEmpty) return null;
+    return Container(
+      key: AvaTourView.chipsKey,
+      margin: const EdgeInsets.only(top: 4, bottom: 2),
+      padding: const EdgeInsets.fromLTRB(9, 7, 9, 8),
+      decoration: BoxDecoration(color: t.brandSoft, borderRadius: BorderRadius.circular(12)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(context.tr('tour_shows'),
+            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: t.brandText)),
+        const SizedBox(height: 4),
+        Wrap(spacing: 4, runSpacing: 4, children: [
+          for (final c in chips)
+            Container(
+              key: ValueKey('ava_tour_chip_${c.labelKey}'),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: t.surface,
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: t.line),
+              ),
+              child: Text(context.tr(c.labelKey),
+                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: t.ink)),
+            ),
+        ]),
+      ]),
+    );
+  }
+
+  /// Бет нуқталари (жорий — чўзиқ).
+  Widget _dots(BuildContext context, int n) {
+    final t = context.ava;
+    return Semantics(
+      label: context.tr('tour_page').replaceAll('{i}', '${_pi + 1}').replaceAll('{n}', '$n'),
+      child: Row(key: AvaTourView.dotsKey, mainAxisSize: MainAxisSize.min, children: [
+        for (var k = 0; k < n; k++)
+          Container(
+            key: ValueKey('ava_tour_dot_$k${k == _pi ? '_on' : ''}'),
+            margin: const EdgeInsets.only(right: 4),
+            width: k == _pi ? 14 : 6,
+            height: 6,
+            decoration: BoxDecoration(
+              color: k == _pi ? t.brand : t.line,
+              borderRadius: BorderRadius.circular(4),
+            ),
+          ),
+      ]),
+    );
+  }
+
+  /// Варақ ва якундаги танлов қатори (радио кўринишида).
+  Widget _option(BuildContext context, {required Key key, required String label, required bool selected, required VoidCallback onTap}) {
+    final t = context.ava;
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Semantics(
+        button: true,
+        selected: selected,
+        child: InkWell(
+          key: key,
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+            decoration: BoxDecoration(
+              color: selected ? t.brandSoft : t.surface2,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: selected ? t.brand : t.line),
+            ),
+            child: Row(children: [
+              Icon(selected ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded,
+                  size: 18, color: selected ? t.brandText : t.ink3),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, height: 1.3, color: t.ink)),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+
+  (Widget, Widget, Widget) _greet(BuildContext context) {
+    final reg = _cfg.registered;
+    final name = _cfg.firstName.trim();
+    final title = reg && name.isNotEmpty
+        ? context.tr('tour_greet_title_reg').replaceAll('{name}', name)
+        : context.tr('tour_greet_title_guest');
+    final n = avaTourCount(_steps);
     return (
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      _header(
+        context,
+        eyebrow: '${avaTourCircled(1)} ${context.tr('tour_greet_eyebrow')}',
+        title: title,
+        slot: false,
+        closable: false,
+      ),
+      _paras(context, kAvaTourGreetParas),
+      Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        runSpacing: 8,
+        spacing: 8,
         children: [
-          Text(context.tr('tour_finish_title'), style: _h(context)),
-          const SizedBox(height: 8),
-          Text(context.tr('tour_finish_body'), style: _p(context)),
-          if (_cfg.robot) ...[
-            const SizedBox(height: 6),
-            Text(context.tr('tour_finish_sub'), style: _sub(context)),
-          ],
+          Text(
+            context.tr('tour_counter').replaceAll('{i}', '1').replaceAll('{n}', '$n'),
+            key: AvaTourView.counterKey,
+            style: TextStyle(fontSize: 12.5, color: context.ava.ink2, fontFeatures: const [FontFeature.tabularFigures()]),
+          ),
+          Wrap(spacing: 6, runSpacing: 6, children: [
+            _btn(context.tr('tour_btn_later'), () => _end(AvaTourEnd.later), key: AvaTourView.laterKey),
+            if (!reg) _btn(context.tr('tour_btn_register'), () => _end(AvaTourEnd.register), key: AvaTourView.registerKey),
+            _btn(context.tr('tour_btn_start'), _start, key: AvaTourView.startKey, primary: true),
+          ]),
         ],
       ),
-      Align(
-        alignment: Alignment.centerLeft,
-        child: _btn(context.tr('tour_btn_begin'), () => _end(AvaTourEnd.finished),
+    );
+  }
+
+  (Widget, Widget, Widget) _stepBody(BuildContext context, AvaTourStepSpec s) {
+    final page = s.pages[_pi];
+    final n = avaTourCount(_steps);
+    final no = _si + 2;
+    final lastPage = _pi >= s.pages.length - 1;
+    final lastStep = _si >= _steps.length - 1;
+    final enabled = !_moving;
+    final target = page.target;
+    // Робот шу ўринга келади ([avaTourRobotInCard]); ёритишсиз бетда — карточка тепасида, ⑦ да — ўз жойида.
+    final slot = _cfg.robot && target != null && target != AvaTourTarget.robot;
+    final chips = _pi == 0 ? _chips(context, s) : null;
+    final header = _header(
+      context,
+      eyebrow: '${avaTourCircled(no)} ${context.tr('tour_counter').replaceAll('{i}', '$no').replaceAll('{n}', '$n')}',
+      eyebrowKey: AvaTourView.counterKey,
+      title: context.tr(s.titleKey),
+      slot: slot,
+      closable: true,
+    );
+    final body = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (chips != null) chips,
+      _paras(context, page.paras),
+    ]);
+    final cta = s.ctaKey;
+    final ctaRegister = avaTourCtaIsRegister(s, registered: _cfg.registered);
+    final back = _prevOf(_si, _pi) != null;
+    // Икки қатор (тор экран ва катта шрифтда ҳам ихчам): [‹] нуқталар … [Ўтказиб юбориш]; остида [амал] [Кейинги ›].
+    final footer = Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+      // Wrap — ҳеч қачон тошмайди (жой етмаса [Ўтказиб юбориш] кейинги қаторга).
+      Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        Row(mainAxisSize: MainAxisSize.min, children: [
+          if (back) ...[
+            _btn('‹', enabled ? _back : null, key: AvaTourView.backKey, tooltip: context.tr('back')),
+            const SizedBox(width: 8),
+          ],
+          _dots(context, s.pages.length),
+        ]),
+        TextButton(
+          key: AvaTourView.skipKey,
+          onPressed: () => _end(AvaTourEnd.skipped),
+          style: TextButton.styleFrom(
+            foregroundColor: context.ava.ink2,
+            minimumSize: const Size(44, 36),
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            visualDensity: VisualDensity.compact,
+            textStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+          ),
+          child: Text(context.tr('skip')),
+        ),
+      ]),
+      const SizedBox(height: 2),
+      Wrap(spacing: 6, runSpacing: 6, alignment: WrapAlignment.end, children: [
+        if (lastPage && cta != null)
+          _btn(context.tr(ctaRegister ? 'tour_btn_register' : cta), enabled ? () => _cta(s) : null,
+              key: AvaTourView.ctaKey),
+        _btn(lastPage && lastStep ? context.tr('tour_btn_finish') : '${context.tr('next')} ›', enabled ? _next : null,
+            key: AvaTourView.nextKey, primary: true),
+      ]),
+    ]);
+    return (header, body, footer);
+  }
+
+  (Widget, Widget, Widget) _finishBody(BuildContext context) {
+    final choices = _choices;
+    return (
+      _header(context, eyebrow: context.tr('tour_finish_eyebrow'), title: context.tr('tour_finish_title'), slot: false,
+          closable: true),
+      Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        _paras(context, kAvaTourFinaleParas),
+        for (final p in choices)
+          _option(
+            context,
+            key: AvaTourView.choiceKey(p),
+            label: context.tr(kAvaTourChoiceKeys[p]!),
+            selected: _choice == p,
+            onTap: () => setState(() => _choice = p),
+          ),
+        const SizedBox(height: 4),
+      ]),
+      Wrap(alignment: WrapAlignment.end, spacing: 6, runSpacing: 6, children: [
+        _btn(context.tr('tour_btn_later'), () => _end(AvaTourEnd.later), key: AvaTourView.laterKey),
+        _btn(context.tr('tour_btn_begin'), _choice == null || _moving ? null : _begin,
             key: AvaTourView.beginKey, primary: true),
+      ]),
+    );
+  }
+
+  /// Танлов варағи: сарлавҳа (амал номи), «Нимадан бошлаймиз?», бандлар, «Бекор қилиш».
+  Widget _sheetView(BuildContext context, AvaTourCtaTarget target) {
+    final t = context.ava;
+    final items = _sheetItems(target);
+    final title = _sheetFromChoice
+        ? context.tr(kAvaTourChoiceKeys[_choice] ?? '')
+        : context.tr(_steps[_si].ctaKey ?? '');
+    final maxH = MediaQuery.sizeOf(context).height * 0.85;
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.3,
+      child: Container(
+        key: AvaTourView.sheetKey,
+        constraints: BoxConstraints(maxHeight: maxH),
+        decoration: BoxDecoration(
+          color: t.surface,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+          boxShadow: const [BoxShadow(color: Color(0x4D000000), blurRadius: 30, offset: Offset(0, -10))],
+        ),
+        child: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 16),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text(title, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: t.ink)),
+              const SizedBox(height: 2),
+              Text(context.tr('tour_sheet_sub'), style: TextStyle(fontSize: 12.5, color: t.ink2)),
+              const SizedBox(height: 4),
+              for (final i in items)
+                _option(
+                  context,
+                  key: AvaTourView.sheetItemKey(i),
+                  label: context.tr(kAvaTourSheetItemKeys[i]!),
+                  selected: false,
+                  onTap: () => _pickItem(i),
+                ),
+              const SizedBox(height: 10),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: _btn(context.tr('cancel'), () => setState(() => _sheet = null), key: AvaTourView.sheetCancelKey),
+              ),
+            ]),
+          ),
+        ),
       ),
     );
   }

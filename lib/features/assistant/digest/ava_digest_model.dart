@@ -400,14 +400,14 @@ List<AvaDigestRow> avaDigestNewsRows(AvaDigestCounts district) => [
 
 // ═══════════════════════════ 5. СИЗ УЧУН ИМКОНИЯТЛАР ═══════════════════════════
 
-/// Персона бўйича тартиб (PROPOSED, эга ўзгартириши мумкин). Персона йўқ / «Ҳаммаси» — эга рўйхати тартиби.
+/// Қизиқиш бўйича тартиб (PROPOSED, эга ўзгартириши мумкин). Қизиқиш йўқ ёки рўйхатда йўқ — эга рўйхати тартиби.
+/// Тур v2 (2026-12-19): эски «Ҳайдовчи / курьер» → «Автомобилимдан даромад олиш» ([AvaTourPersona.car]).
 const kAvaDigestOpportunityOrder = <AvaTourPersona?, List<String>>{
   null: ['jobs', 'transport', 'suppliers', 'factories', 'wholesale'],
-  AvaTourPersona.all: ['jobs', 'transport', 'suppliers', 'factories', 'wholesale'],
   AvaTourPersona.save: ['wholesale', 'factories', 'suppliers', 'transport', 'jobs'],
   AvaTourPersona.sell: ['suppliers', 'factories', 'wholesale', 'transport', 'jobs'],
   AvaTourPersona.job: ['jobs', 'transport', 'factories', 'suppliers', 'wholesale'],
-  AvaTourPersona.drive: ['transport', 'jobs', 'wholesale', 'suppliers', 'factories'],
+  AvaTourPersona.car: ['transport', 'jobs', 'wholesale', 'suppliers', 'factories'],
 };
 
 /// 5-бўлимда энг кўпи билан.
@@ -603,5 +603,76 @@ List<AvaDigestOffer> avaDigestOffersFor(AvaDigestProfile p, {bool Function(AvaDi
 }
 
 /// Кун таклифи: N-кун — тартибланган рўйхатнинг N-банди; 8-кундан — кунма-кун айланади (ўша формула). Бўш — `null`.
+/// 2–7-кунларда «Кун имконияти» — эга хабари ([avaDayTipFor]); бу рўйхат 1-кун ва 8-кундан.
 AvaDigestOffer? avaDigestFeaturedOffer(List<AvaDigestOffer> ordered, int day) =>
     ordered.isEmpty ? null : ordered[(day < 1 ? 0 : day - 1) % ordered.length];
+
+// ═══════════════════════════ 6б. КУН ИМКОНИЯТИ: 2–7-КУН (тур v2) ═══════════════════════════
+
+/// Эга хабарлари 2–7-кун (эга 2026-12-19, намуна `MSG` 2…7 ва `car` — машина эгаси хабари, тасдиқланган).
+enum AvaDayTip { d2, d3, d4, d5, d6, d7, car }
+
+/// Хабар матни, тугма ёрлиғи ва тугма очадиган МАВЖУД оқим (намуна `MSG.b`).
+@immutable
+class AvaDayTipSpec {
+  const AvaDayTipSpec(this.textKey, this.buttonKey, this.action);
+  final String textKey;
+  final String buttonKey;
+  final AvaDigestAction action;
+}
+
+/// * d2 «Қидириш» — бош экран қидирув қатори; d3 «Маҳсулотимни сотиш» — тур ③ амали (бозорга маҳсулот қўшиш);
+///   d4 «Хизматимни жойлаш» — ＋ «Хизмат»; d5 «Дўкон очиш» — ＋ «Онлайн дўкон»; d6 «Видео жойлаш» — ＋ «Видео»;
+///   d7 «Йўналиш танлаш» — тур якунидаги танлов; car «Иш панели» — ＋ «Ҳайдовчи бўлиш».
+const kAvaDayTips = <AvaDayTip, AvaDayTipSpec>{
+  AvaDayTip.d2: AvaDayTipSpec('digest_tip_d2', 'digest_tip_d2_btn', AvaDigestAction.screen('search')),
+  AvaDayTip.d3: AvaDayTipSpec('digest_tip_d3', 'digest_tip_d3_btn', AvaDigestAction.screen('sell')),
+  AvaDayTip.d4: AvaDayTipSpec('digest_tip_d4', 'digest_tip_d4_btn', AvaDigestAction.create('service')),
+  AvaDayTip.d5: AvaDayTipSpec('digest_tip_d5', 'digest_tip_d5_btn', AvaDigestAction.create('shopOnline')),
+  AvaDayTip.d6: AvaDayTipSpec('digest_tip_d6', 'digest_tip_d6_btn', AvaDigestAction.create('video')),
+  AvaDayTip.d7: AvaDayTipSpec('digest_tip_d7', 'digest_tip_d7_btn', AvaDigestAction.screen('tour_choice')),
+  AvaDayTip.car: AvaDayTipSpec('digest_tip_car', 'digest_tip_car_btn', AvaDigestAction.work('hub')),
+};
+
+/// Тур якунида танланган йўналиш хабари — биринчи (намуна `FIRST`).
+const kAvaDayTipFirst = <AvaTourPersona, AvaDayTip>{
+  AvaTourPersona.save: AvaDayTip.d2,
+  AvaTourPersona.sell: AvaDayTip.d3,
+  AvaTourPersona.job: AvaDayTip.d4,
+  AvaTourPersona.biz: AvaDayTip.d5,
+  AvaTourPersona.car: AvaDayTip.car,
+  AvaTourPersona.cust: AvaDayTip.d6,
+  AvaTourPersona.ai: AvaDayTip.d7,
+};
+
+/// 2–7-кун: 6 кун.
+const kAvaDayTipDays = 6;
+
+/// 2–7-кун хабарлари тартиби (намуна `seq()`, эга 2026-12-19): танланган йўналиш хабари биринчи, кейин 2…7; `car` —
+/// фақат «Автомобилимдан даромад олиш» танланганда; онлайн дўкони бор ([hasShop]) — 3 ва 5 ўтказилади; ҳайдовчи
+/// ([isDriver]) — `car` ўтказилади; 6 тага етмаса — 7 билан тўлдирилади. [available] — тугма оқими шу ҳудудда йўқ
+/// хабар ташланади (модул ёпиқ; 7 доим бор).
+List<AvaDayTip> avaDayTipSequence({
+  AvaTourPersona? interest,
+  bool hasShop = false,
+  bool isDriver = false,
+  bool Function(AvaDayTip tip)? available,
+}) {
+  final first = interest == null ? null : kAvaDayTipFirst[interest];
+  final s = <AvaDayTip>[];
+  for (final t in [if (first != null) first, AvaDayTip.d2, AvaDayTip.d3, AvaDayTip.d4, AvaDayTip.d5, AvaDayTip.d6, AvaDayTip.d7, AvaDayTip.car]) {
+    if (!s.contains(t)) s.add(t);
+  }
+  if (interest != AvaTourPersona.car) s.remove(AvaDayTip.car);
+  if (hasShop) s.removeWhere((t) => t == AvaDayTip.d3 || t == AvaDayTip.d5);
+  if (isDriver) s.remove(AvaDayTip.car);
+  if (available != null) s.removeWhere((t) => t != AvaDayTip.d7 && !available(t));
+  while (s.length < kAvaDayTipDays) {
+    s.add(AvaDayTip.d7);
+  }
+  return s.take(kAvaDayTipDays).toList();
+}
+
+/// N-кун хабари: 2–7-кун — тартибнинг (N − 2)-банди; бошқа кунлар — `null` (ҳозирги «Кун имконияти» қоидаси).
+AvaDayTip? avaDayTipFor(int day, List<AvaDayTip> sequence) =>
+    day >= 2 && day <= 7 && day - 2 < sequence.length ? sequence[day - 2] : null;

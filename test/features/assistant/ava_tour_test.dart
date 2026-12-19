@@ -75,6 +75,34 @@ void main() {
       expect(avaTourCtaIsRegister(markets, registered: true), isFalse);
       expect(avaTourCtaIsRegister(sm, registered: false), isFalse);
     });
+    // Эга 2026-12-19 (инвентаризация): ③ бозорни кўрсатиб оддий эълон шаклини очарди; ⑤ «Батафсил» — ҳайдовчи панели.
+    test('амал очадиган оқим: ③ — бозорга маҳсулот, ⑤ — ҳайдовчи панели; амали бор ҳар қадамда оқим бор', () {
+      expect(avaTourCtaTarget(AvaTourStepId.markets), AvaTourCtaTarget.marketProduct);
+      expect(avaTourCtaTarget(AvaTourStepId.services), AvaTourCtaTarget.serviceAd);
+      expect(avaTourCtaTarget(AvaTourStepId.transport), AvaTourCtaTarget.driverHub);
+      expect(avaTourCtaTarget(AvaTourStepId.plus), AvaTourCtaTarget.myShop);
+      for (final s in kAvaTourSteps) {
+        expect(avaTourCtaTarget(s.id) != null, s.ctaKey != null, reason: s.id.name);
+      }
+    });
+    test('⑤ тугма номи — ＋ даги «Ҳайдовчи бўлиш» билан бир хил (учала тилда)', () {
+      for (final l in ['uz_Cyrl', 'uz_Latn', 'ru']) {
+        final m = loadLang(l);
+        expect(m['tour_s_transport_cta'], m['home_create_driver'], reason: l);
+      }
+      expect(loadLang('uz_Cyrl')['tour_s_transport_cta'], 'Ҳайдовчи бўлиш');
+    });
+    test('бош экран: ③ амали Аралаш «＋» шаклини очади, оддий эълон (`AdKind.ad`) эмас', () {
+      final src = File('lib/features/home/home_screen.dart').readAsStringSync();
+      final start = src.indexOf('case AvaTourCtaTarget.marketProduct:');
+      final end = src.indexOf('case AvaTourCtaTarget.serviceAd:');
+      expect(start, greaterThan(0));
+      expect(end, greaterThan(start));
+      final block = src.substring(start, end);
+      expect(block.contains('openNewProduct('), isTrue);
+      expect(block.contains("'cheap_products_home'"), isTrue);
+      expect(block.contains('AdKind.ad'), isFalse);
+    });
   });
 
   group('бир марта: битта белги (янги ва янгиланган эски фойдаланувчи бир хил)', () {

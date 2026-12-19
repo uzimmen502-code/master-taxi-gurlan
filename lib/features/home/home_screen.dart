@@ -132,7 +132,9 @@ import 'widgets/home_ads_section.dart';
 import '../business_map/screens/business_map_screen.dart';
 import '../business_map/screens/my_businesses_screen.dart';
 import '../my_shop/my_shop_presence.dart';
+import '../my_shop/my_shop_entry.dart' show openNewProduct;
 import '../my_shop/open_my_shop.dart';
+import '../ads/utils/aralash_feed_cache.dart' show AralashFeedCache;
 import 'widgets/home_markets_block.dart';
 import 'widgets/home_market_section.dart';
 import 'widgets/home_ev_section.dart';
@@ -697,22 +699,28 @@ class _HomeViewState extends State<_HomeView> {
   Future<void> _runTourCta(AvaTourStepId step) async {
     final phone = canonicalPhoneId(context.read<HomeController>().phone);
     final hasPhone = phoneDigits(phone).length >= 9;
-    switch (step) {
-      case AvaTourStepId.wallet:
+    switch (avaTourCtaTarget(step)) {
+      case AvaTourCtaTarget.adCenter:
         await _push(const AdCenterScreen(initial: AdPlacementKind.homeTopTicker));
-      case AvaTourStepId.supermarket:
+      case AvaTourCtaTarget.supermarket:
         await _openHomeMarket(kHomeMarketEntries.firstWhere((e) => e.id == 'supermarket'));
-      case AvaTourStepId.markets:
-      case AvaTourStepId.services:
+      case AvaTourCtaTarget.marketProduct:
         if (!hasPhone) { needPhoneForAction(context); return; }
-        await _openGated(
-          'jobs',
-          JobsScreen(kind: step == AvaTourStepId.markets ? AdKind.ad : AdKind.service, openAddSheet: true),
-        );
-      case AvaTourStepId.transport:
+        // Аралаш «＋» билан бир хил (`cheap_products_screen.dart`): шаклда Аралаш танланган, бошқа очиқ бозорлар чипда.
+        if (!HomeModuleGate.canOpen('cheap_products_home')) {
+          HomeModuleGate.onTapBlocked(context, 'cheap_products_home');
+          return;
+        }
+        await openNewProduct(context, push: _push);
+        AralashFeedCache.invalidate(AralashFeedCache.shop);
+        if (mounted) unawaited(_refreshShopPresence());
+      case AvaTourCtaTarget.serviceAd:
+        if (!hasPhone) { needPhoneForAction(context); return; }
+        await _openGated('jobs', const JobsScreen(kind: AdKind.service, openAddSheet: true));
+      case AvaTourCtaTarget.driverHub:
         if (!hasPhone) { needPhoneForAction(context); return; }
         await _openWork();
-      case AvaTourStepId.plus:
+      case AvaTourCtaTarget.myShop:
         if (!hasPhone) { needPhoneForAction(context); return; }
         // ＋ → «Онлайн дўкон» билан бир хил: дўкони бор — доим; йўқ — `cheap_products_home` дарвозаси.
         if (!_shop.any && !HomeModuleGate.canOpen('cheap_products_home')) {
@@ -721,7 +729,7 @@ class _HomeViewState extends State<_HomeView> {
         }
         await openMyShop(context, phone: phone, presence: _shop, push: _push);
         if (mounted) unawaited(_refreshShopPresence());
-      case AvaTourStepId.robot:
+      case null:
         break;
     }
   }

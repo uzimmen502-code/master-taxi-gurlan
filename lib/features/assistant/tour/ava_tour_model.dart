@@ -91,6 +91,39 @@ const kAvaTourSteps = <AvaTourStepSpec>[
   ),
 ];
 
+/// Қадам амали очадиган МАВЖУД оқим (бош экран [AvaTourStepSpec.ctaKey] тугмасини шу бўйича очади).
+enum AvaTourCtaTarget {
+  /// «Реклама бериш» (тепа банер).
+  adCenter,
+
+  /// Супермаркет.
+  supermarket,
+
+  /// Бозорга маҳсулот қўшиш — Аралаш «＋» шакли, «Қаерда сотасиз?» чиплари (туманда очиқ бозорлар).
+  marketProduct,
+
+  /// Хизмат эълони шакли.
+  serviceAd,
+
+  /// ＋ → «Ҳайдовчи бўлиш» иш панели.
+  driverHub,
+
+  /// ＋ → «Онлайн дўкон».
+  myShop,
+}
+
+/// Эга 2026-12-19 (инвентаризация): ③ «Эълон бериш» бозорни кўрсатиб оддий эълон шаклини очарди → бозорга маҳсулот
+/// қўшиш; ⑤ тугмаси «Батафсил» деб ҳайдовчи панелини очарди → ёзуви «Ҳайдовчи бўлиш» (амал ўша).
+AvaTourCtaTarget? avaTourCtaTarget(AvaTourStepId step) => switch (step) {
+      AvaTourStepId.wallet => AvaTourCtaTarget.adCenter,
+      AvaTourStepId.supermarket => AvaTourCtaTarget.supermarket,
+      AvaTourStepId.markets => AvaTourCtaTarget.marketProduct,
+      AvaTourStepId.services => AvaTourCtaTarget.serviceAd,
+      AvaTourStepId.transport => AvaTourCtaTarget.driverHub,
+      AvaTourStepId.plus => AvaTourCtaTarget.myShop,
+      AvaTourStepId.robot => null,
+    };
+
 /// ① қадамда тарифдан ўқилган нарх бўлса — шу матн (`{price}`); бўлмаса — [AvaTourStepSpec.subKey] (рақамсиз).
 const kAvaTourWalletSubPriceKey = 'tour_s_wallet_sub_price';
 

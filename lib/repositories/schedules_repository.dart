@@ -1,10 +1,14 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 
 import '../core/service_config_holder.dart';
 import '../core/utils/formatters.dart';
 import 'driver_repository.dart';
 import 'intercity_bookings_repository.dart';
 import 'queue_daily_counters.dart';
+import 'ride_age_repository.dart';
 import '../models/schedule.dart';
 import '../utils/intercity_places.dart';
 
@@ -432,6 +436,13 @@ class SchedulesRepository {
     }
 
     await batch.commit();
+    if (taxiType == 'intercity') {
+      // Аниқ ёш (эга 2026-12-19): эълондан КЕЙИН алоҳида best-effort ёзув (розилик бўлса ёш,
+      // бўлмаса ўчади) — эълон ҳеч қачон шу сабабли йиқилмайди ва секинлашмайди.
+      unawaited(RideAgeRepository(db: _db).syncDriverRide(canonId).catchError((Object e) {
+        debugPrint('[Schedules] RIDE_AGE_SYNC_FAILED: $e');
+      }));
+    }
     return schedRef.id;
   }
 }

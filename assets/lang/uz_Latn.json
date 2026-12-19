@@ -4590,6 +4590,8 @@
   "restaurants_a11y_utensils_less": "Idiş-tovoqni kamaytiriş",
   "restaurants_a11y_utensils_more": "Idiş-tovoqni köpaytiriş",
   "ic_ux_new_driver": "Yangi haydovçi",
+  "ic_age_driver": "Haydovçi: {age} yoş",
+  "ic_age_passengers": "Yölovçilar: {ages} yoş",
   "ic_ux_confirm_booking": "Bronni tasdiqlang",
   "ic_ux_passengers_title": "Yölovçilar soni",
   "ic_ux_free_seats": "Böş örin: {n}",

@@ -4590,6 +4590,8 @@
   "restaurants_a11y_utensils_less": "Идиш-товоқни камайтириш",
   "restaurants_a11y_utensils_more": "Идиш-товоқни кўпайтириш",
   "ic_ux_new_driver": "Янги ҳайдовчи",
+  "ic_age_driver": "Ҳайдовчи: {age} ёш",
+  "ic_age_passengers": "Йўловчилар: {ages} ёш",
   "ic_ux_confirm_booking": "Бронни тасдиқланг",
   "ic_ux_passengers_title": "Йўловчилар сони",
   "ic_ux_free_seats": "Бўш ўрин: {n}",

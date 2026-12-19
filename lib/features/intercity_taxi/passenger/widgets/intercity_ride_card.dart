@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/l10n/l10n_extension.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/formatters.dart';
+import '../../../../core/utils/ride_age.dart';
 import '../../../../models/intercity_ride.dart';
 import '../../intercity_tap_target.dart';
 import '../intercity_colors.dart';
@@ -263,6 +264,41 @@ class IntercityRideCard extends StatelessWidget {
                         iconColor: IntercityColors.textMuted,
                         text: '${context.tr('gender_male')}: '
                             '${ride.maleCount} ${context.tr('passengers_unit')}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: IntercityColors.textMuted,
+                        ),
+                      ),
+                  ],
+                ),
+              // Аниқ ёш (эга 2026-12-19) — фақат розилик берганлар; туғилган сана кўрсатилмайди.
+              // Майдон йўқ (эски рейс / эски APK) — қатор чиқмайди.
+              if (ride.driverAge != null || ride.passengerAges.isNotEmpty)
+                Wrap(
+                  key: const ValueKey('ic_ride_age_row'),
+                  spacing: 12,
+                  runSpacing: 2,
+                  children: [
+                    if (ride.driverAge != null)
+                      IntercityIconText(
+                        icon: Icons.person_outline,
+                        iconSize: 16,
+                        iconColor: IntercityColors.textMuted,
+                        text: context
+                            .tr('ic_age_driver')
+                            .replaceAll('{age}', '${ride.driverAge}'),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: IntercityColors.textMuted,
+                        ),
+                      ),
+                    if (ride.passengerAges.isNotEmpty)
+                      IntercityIconText(
+                        icon: Icons.groups_outlined,
+                        iconSize: 16,
+                        iconColor: IntercityColors.textMuted,
+                        text: context.tr('ic_age_passengers').replaceAll(
+                            '{ages}', RideAge.listLabel(ride.passengerAges)),
                         style: const TextStyle(
                           fontSize: 12,
                           color: IntercityColors.textMuted,

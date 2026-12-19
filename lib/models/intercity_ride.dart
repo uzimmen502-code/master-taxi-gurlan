@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
+import '../core/utils/ride_age.dart';
 import '../utils/intercity_places.dart';
 
 /// `intercity_drivers/{id}` hujjati асосида қурилган view-model. Firestore
@@ -27,6 +28,8 @@ class IntercityRide {
     this.driverTo = '',
     this.maleCount = 0,
     this.femaleCount = 0,
+    this.driverAge,
+    this.passengerAges = const [],
   });
 
   final String id;
@@ -47,6 +50,12 @@ class IntercityRide {
   final String driverTo;
   final int maleCount;
   final int femaleCount;
+
+  /// Ҳайдовчининг аниқ ёши (розилик билан, 18..99) — йўқ бўлса кўрсатилмайди.
+  final int? driverAge;
+
+  /// Йўловчилар аниқ ёши, ўсиш тартибида (фақат сервер, розилик билан; ҳар бронь = 1 киши). Эски рейсда — бўш.
+  final List<int> passengerAges;
 
   List<String> get routeStops {
     if (stops.length >= 2) return stops;
@@ -95,6 +104,8 @@ class IntercityRide {
       driverTo: driverTo,
       maleCount: maleCount ?? this.maleCount,
       femaleCount: femaleCount ?? this.femaleCount,
+      driverAge: driverAge,
+      passengerAges: passengerAges,
     );
   }
 
@@ -133,6 +144,8 @@ class IntercityRide {
       driverTo: (d['to'] ?? '') as String,
       maleCount: (d['maleCount'] as num?)?.toInt() ?? 0,
       femaleCount: (d['femaleCount'] as num?)?.toInt() ?? 0,
+      driverAge: RideAge.parse(d['driverAge']),
+      passengerAges: RideAge.parseList(d['passengerAges']),
     );
   }
 }

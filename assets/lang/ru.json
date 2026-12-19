@@ -4590,6 +4590,8 @@
   "restaurants_a11y_utensils_less": "Уменьшить количество приборов",
   "restaurants_a11y_utensils_more": "Увеличить количество приборов",
   "ic_ux_new_driver": "Новый водитель",
+  "ic_age_driver": "Возраст водителя: {age}",
+  "ic_age_passengers": "Возраст пассажиров: {ages}",
   "ic_ux_confirm_booking": "Подтвердите бронь",
   "ic_ux_passengers_title": "Количество пассажиров",
   "ic_ux_free_seats": "Свободных мест: {n}",

@@ -9,7 +9,6 @@ import '../../../repositories/marshrut_driver_repository.dart';
 import '../../../repositories/schedules_repository.dart';
 import '../../../shared/widgets/intercity_billing_flow.dart';
 import '../../../shared/widgets/mfy_field.dart';
-import '../../../shared/widgets/ride_age_consent_sheet.dart';
 import '../../../shared/widgets/seat_selector.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../utils/gurlan_places.dart';
@@ -236,11 +235,6 @@ class _DriverScheduleViewState extends State<_DriverScheduleView> {
     final ok = await c.confirm();
     if (!mounted) return;
     if (ok) {
-      // Ёш оралиғи розилиги (эга 2026-12-19) — шаҳарлараро рейс эълонидан КЕЙИН бир марта.
-      if (c.isIntercity) {
-        await maybeAskRideAgeConsent(context, syncDriverRide: true);
-        if (!mounted) return;
-      }
       Navigator.pop(context, true);
     } else if (c.errorMessage != null) {
       _showError(c.errorMessage!);

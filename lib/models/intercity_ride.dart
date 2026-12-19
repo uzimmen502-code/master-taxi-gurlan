@@ -1,7 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
-import '../core/utils/ride_age_range.dart';
+import '../core/utils/ride_age.dart';
 import '../utils/intercity_places.dart';
 
 /// `intercity_drivers/{id}` hujjati асосида қурилган view-model. Firestore
@@ -28,8 +28,8 @@ class IntercityRide {
     this.driverTo = '',
     this.maleCount = 0,
     this.femaleCount = 0,
-    this.driverAgeRange,
-    this.passengerAgeRanges = const {},
+    this.driverAge,
+    this.passengerAges = const [],
   });
 
   final String id;
@@ -51,11 +51,11 @@ class IntercityRide {
   final int maleCount;
   final int femaleCount;
 
-  /// Ҳайдовчи ёш оралиғи (розилик билан, [RideAgeRange.keys] дан бири) — йўқ бўлса кўрсатилмайди.
-  final String? driverAgeRange;
+  /// Ҳайдовчининг аниқ ёши (розилик билан, 18..99) — йўқ бўлса кўрсатилмайди.
+  final int? driverAge;
 
-  /// Йўловчилар ёш оралиқлари бўйича сони (сервер, ҳар бронь = 1 киши). Эски рейсда — бўш.
-  final Map<String, int> passengerAgeRanges;
+  /// Йўловчилар аниқ ёши, ўсиш тартибида (фақат сервер, розилик билан; ҳар бронь = 1 киши). Эски рейсда — бўш.
+  final List<int> passengerAges;
 
   List<String> get routeStops {
     if (stops.length >= 2) return stops;
@@ -104,8 +104,8 @@ class IntercityRide {
       driverTo: driverTo,
       maleCount: maleCount ?? this.maleCount,
       femaleCount: femaleCount ?? this.femaleCount,
-      driverAgeRange: driverAgeRange,
-      passengerAgeRanges: passengerAgeRanges,
+      driverAge: driverAge,
+      passengerAges: passengerAges,
     );
   }
 
@@ -144,8 +144,8 @@ class IntercityRide {
       driverTo: (d['to'] ?? '') as String,
       maleCount: (d['maleCount'] as num?)?.toInt() ?? 0,
       femaleCount: (d['femaleCount'] as num?)?.toInt() ?? 0,
-      driverAgeRange: RideAgeRange.parseKey(d['driverAgeRange']),
-      passengerAgeRanges: RideAgeRange.parseCounts(d['passengerAgeRanges']),
+      driverAge: RideAge.parse(d['driverAge']),
+      passengerAges: RideAge.parseList(d['passengerAges']),
     );
   }
 }

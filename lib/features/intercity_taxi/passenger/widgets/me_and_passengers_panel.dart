@@ -9,7 +9,6 @@ import '../../../../core/utils/phone_launcher.dart';
 import '../../../../models/intercity_booking.dart';
 import '../../../../repositories/entertainment_repository.dart';
 import '../../../../repositories/intercity_bookings_repository.dart';
-import '../../../../shared/widgets/ride_age_consent_sheet.dart';
 import '../../../entertainment/passenger/screens/entertainment_list_screen.dart';
 import '../../intercity_tap_target.dart';
 import '../controllers/intercity_taxi_controller.dart';
@@ -729,14 +728,9 @@ class _MeAndPassengersPanelState extends State<MeAndPassengersPanel> {
 
     try {
       final taxiCtrl = context.read<IntercityTaxiController>();
-      final defaultPassengerName = context.tr('default_passenger_name');
-      // Ёш оралиғи розилиги (эга 2026-12-19) — биринчи бронда БИР МАРТА, бронь ОЛДИДАН (сервер розиликни
-      // бронь пайтида `users/{uid}` дан ўқийди). Хато ёки варақ ёпилса — бронь аввалгидек давом этади.
-      await maybeAskRideAgeConsent(context);
-      if (!context.mounted) return;
       final (booking, errorKey) = await taxiCtrl.bookRide(
         ride,
-        defaultPassengerName: defaultPassengerName,
+        defaultPassengerName: context.tr('default_passenger_name'),
       );
 
       if (!mounted) return;

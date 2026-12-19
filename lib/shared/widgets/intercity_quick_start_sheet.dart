@@ -7,6 +7,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../repositories/schedules_repository.dart';
 import 'intercity_billing_flow.dart';
+import 'ride_age_consent_sheet.dart';
 import '../../utils/intercity_departure.dart';
 import '../../utils/intercity_places.dart';
 
@@ -253,6 +254,10 @@ class _IntercityQuickStartSheetState extends State<IntercityQuickStartSheet> {
       await prefs.setBool('intercity_departure_tomorrow', _departureIsTomorrow);
       await prefs.setString('intercity_price_intercity', priceText);
 
+      if (!mounted) return;
+      // Ёш оралиғи розилиги (эга 2026-12-19) — биринчи рейс эълонидан КЕЙИН бир марта; «Ҳа» бўлса
+      // ўз рейсига оралиқ ёзилади. Хато/ёпилса — эълон аввалгидек (у аллақачон рўйхатда).
+      await maybeAskRideAgeConsent(context, syncDriverRide: true);
       if (!mounted) return;
       Navigator.of(context).pop(true);
     } on DriverScheduleApprovalException {

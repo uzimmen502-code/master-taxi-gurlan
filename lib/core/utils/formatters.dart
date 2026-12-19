@@ -182,10 +182,11 @@ DateTime? parseBirthDate(String birthDate) {
 }
 
 /// Tug'ilgan sana → yosh (butun son). Noto'g'ri bo'lsa `null`.
-int? ageFromBirthDate(String birthDate) {
+/// [now] — test uchun (standart: qurilma vaqti).
+int? ageFromBirthDate(String birthDate, {DateTime? now}) {
   final born = parseBirthDate(birthDate);
   if (born == null) return null;
-  final now = DateTime.now();
+  now ??= DateTime.now();
   var age = now.year - born.year;
   if (now.month < born.month ||
       (now.month == born.month && now.day < born.day)) {

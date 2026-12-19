@@ -380,6 +380,23 @@ function testDecideWithoutStats() {
       feedStatsDue(meta, meta.lastBuildAtMs + FEED_STATS_MIN_MS) &&
       !feedStatsDue(meta, meta.lastBuildAtMs + FEED_STATS_MIN_MS - 1) &&
       feedStatsDue(meta, meta.lastBuildAtMs + 5 * M, 5 * M) && !feedStatsDue(meta, meta.lastBuildAtMs, 5 * M));
+  // statsCheckedAtMs: o‘qildi, o‘zgarmadi → keyingi 60 daqiqada qayta o‘qilmaydi; qurilishdan 60 daqiqa o‘tmagan
+  // bo‘lsa — baribir kutiladi (ega qoidasi: oxirgi qurishdan 60 daqiqa).
+  const old = {...meta, lastBuildAtMs: now - 3 * 60 * M};
+  check('feedStatsDue: tekshiruvdan 5 daqiqa — yo‘q; 60 daqiqa — ha; 1 ms kam — yo‘q',
+      !feedStatsDue({...old, statsCheckedAtMs: now - 5 * M}, now) &&
+      feedStatsDue({...old, statsCheckedAtMs: now - FEED_STATS_MIN_MS}, now) &&
+      !feedStatsDue({...old, statsCheckedAtMs: now - FEED_STATS_MIN_MS + 1}, now));
+  check('feedStatsDue: tekshiruv vaqti yo‘q/buzuq (kelajakda, matn) — ha (xavfsiz tomon)',
+      feedStatsDue({...old, statsCheckedAtMs: null}, now) && feedStatsDue({...old, statsCheckedAtMs: now + M}, now) &&
+      feedStatsDue({...old, statsCheckedAtMs: 'x'}, now));
+  check('feedStatsDue: yangi qurish (10 daqiqa) + eski tekshiruv — yo‘q (qurishdan 60 daqiqa kutiladi)',
+      !feedStatsDue({...meta, statsCheckedAtMs: now - 5 * 60 * M}, now));
+  check('qaror: stats o‘zgardi, lekin 5 daqiqa oldin tekshirilgan — skip; tekshiruvdan 60 daqiqa — stats_changed',
+      decideFeedRun({meta: {...old, statsCheckedAtMs: now - 5 * M, lastFullAtMs: now - M}, marker: '3|100',
+        statsSig: 'T', nowMs: now}).action === 'skip' &&
+      decideFeedRun({meta: {...old, statsCheckedAtMs: now - FEED_STATS_MIN_MS, lastFullAtMs: now - M},
+        marker: '3|100', statsSig: 'T', nowMs: now}).reason === 'stats_changed');
 
   // Ekvivalentlik: stats-siz qaror chiqsa — u HAR QANDAY haqiqiy imzo bilan chiqadigan qarorga teng
   // (xulq o‘zgarmadi); chiqmasa — stats o‘qiladi va qaror avvalgidek decideFeedRun’dan.
@@ -393,14 +410,17 @@ function testDecideWithoutStats() {
         for (const nb of [null, now - 1, now + 1]) {
           for (const marker of ['3|100', '4|200', null]) {
             for (const statsMinMs of [undefined, 5 * M]) {
-              const m = {...meta, v, lastBuildAtMs: lastBuild, lastFullAtMs: lastFull, nextBoundaryMs: nb};
-              const pre = decideFeedRunWithoutStats({meta: m, marker, nowMs: now, statsMinMs});
-              for (const statsSig of ['S', 'T']) {
-                cases++;
-                const real = decideFeedRun({meta: m, marker, statsSig, nowMs: now, statsMinMs});
-                if (pre && (pre.action !== real.action || pre.reason !== real.reason)) bad++;
+              for (const checked of [undefined, now - 2 * M, now - FEED_STATS_MIN_MS, now + M]) {
+                const m = {...meta, v, lastBuildAtMs: lastBuild, lastFullAtMs: lastFull, nextBoundaryMs: nb,
+                  statsCheckedAtMs: checked};
+                const pre = decideFeedRunWithoutStats({meta: m, marker, nowMs: now, statsMinMs});
+                for (const statsSig of ['S', 'T']) {
+                  cases++;
+                  const real = decideFeedRun({meta: m, marker, statsSig, nowMs: now, statsMinMs});
+                  if (pre && (pre.action !== real.action || pre.reason !== real.reason)) bad++;
+                }
+                if (pre) early++;
               }
-              if (pre) early++;
             }
           }
         }

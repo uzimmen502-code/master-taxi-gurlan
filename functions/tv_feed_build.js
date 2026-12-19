@@ -23,7 +23,8 @@
  *       `onTvClipSocialPublish` оширади ([markTvFeedDirty]);
  *   server_config/tv_feed_meta  — {v, marker, statsSig, nextBoundaryMs,
  *       lastFullAtMs, lastBuildAtMs, lastReason, pages{калит: хеш}}:
- *       охирги муваффақиятли қуриш (фақат builder ёзади).
+ *       охирги муваффақиятли қуриш (фақат builder ёзади); + `statsCheckedAtMs` — статистика
+ *       ўқилиб ўзгармаган skip юриши вақти (A2-03; кейинги қайта қуришда тушиб қолади).
  *
  * Тестлар: `test/tv_feed.test.js` (соф), `test/tv_feed_build_cf.test.js` (Emulator).
  */
@@ -247,7 +248,17 @@ async function runTvFeedBuild(deps) {
   let reads = 2 + markerReads + Math.max(1, statsById.size);
 
   const decision = tvFeed.decideFeedRun({...runOpts, statsSig});
-  if (decision.action === 'skip') return skipped(decision, reads, true);
+  if (decision.action === 'skip') {
+    // Статистика ўқилди ва ўзгармаган: текширув вақти ёзилади — кейинги 60 дақиқада яна ўқилмайди
+    // (`tv_feed.feedStatsDue`). Хато — зарарсиз: кейинги юриш яна ўқийди (аввалги хулқ).
+    try {
+      await metaRef.update({statsCheckedAtMs: nowMs});
+    } catch (e) {
+      log({action: 'buildTvFeedJson', result: 'error', errorCode: 'TV_FEED_STATS_CHECK_WRITE_FAILED',
+        message: String((e && e.message) || e).slice(0, 200)}, true);
+    }
+    return skipped(decision, reads, true);
+  }
   const full = decision.action === 'full';
 
   // 2. Клиплар (аввалгидек: фаоллари, туман бўйича, фақат лентага лойиқлари).

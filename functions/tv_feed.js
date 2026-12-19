@@ -655,17 +655,30 @@ function nextFeedBoundaryMs(items, nowMs) {
 
 /**
  * Эганинг «60 дақиқа» қоидаси (эга 2026-12-14, [FEED_STATS_MIN_MS]) шу юришда ишлай оладими: охирги қуришдан
- * [statsMinMs] ўтган (ёки вақт бузуқ — хавфсиз томон: ҳа). `false` бўлса `tv_clip_stats` имзоси қарорга
- * ТАЪСИР ҚИЛМАЙДИ. [decideFeedRun] ва [decideFeedRunWithoutStats] учун ЯГОНА шарт (7-банд).
+ * ВА охирги статистика текширувидан (`statsCheckedAtMs`, A2-03) [statsMinMs] ўтган (вақт бузуқ — хавфсиз томон:
+ * ҳа). `false` бўлса `tv_clip_stats` имзоси қарорга ТАЪСИР ҚИЛМАЙДИ. [decideFeedRun] ва
+ * [decideFeedRunWithoutStats] учун ЯГОНА шарт (7-банд).
+ *
+ * `statsCheckedAtMs` (A2-03, эга 2026-12-19): статистика ўқилиб, ўзгармаган бўлса builder шу вақтни ёзади —
+ * аввал бундай ҳолатда кейинги ҲАР 5 дақиқалик юриш бутун коллекцияни қайта ўқирди (тунда, тинч пайтда ҳам).
+ * Энди статистика соатига кўпи билан бир марта ўқилади; сон кечикиши аввалгидек ≤ 60 дақиқа (+1 тик).
+ * Қайта қуришда мета бутун ёзилади — бу майдон тушиб қолади (`lastBuildAtMs` унинг ўрнини босади).
  * @param {object|null} meta `server_config/tv_feed_meta`.
  * @param {number} nowMs юриш вақти.
  * @param {number} [statsMinMs] берилмаса — [FEED_STATS_MIN_MS].
  * @return {boolean}
  */
 function feedStatsDue(meta, nowMs, statsMinMs) {
+  const m = meta || {};
   const minMs = Number.isFinite(statsMinMs) ? statsMinMs : FEED_STATS_MIN_MS;
-  const sinceBuild = nowMs - (Number((meta || {}).lastBuildAtMs) || 0);
-  return !(sinceBuild >= 0 && sinceBuild < minMs);
+  const since = (v) => nowMs - (Number(v) || 0);
+  const ok = (d) => d >= 0 && d < minMs;
+  const build = since(m.lastBuildAtMs);
+  if (!ok(build)) {
+    // Охирги қуришдан 60 дақ ўтган: охирги текширув ҳам 60 дақиқадан эски бўлса (ёки йўқ/бузуқ) — вақти келди.
+    return m.statsCheckedAtMs === undefined || m.statsCheckedAtMs === null || !ok(since(m.statsCheckedAtMs));
+  }
+  return false;
 }
 
 /**

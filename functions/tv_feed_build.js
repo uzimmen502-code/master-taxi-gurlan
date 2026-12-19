@@ -211,6 +211,9 @@ async function stampFeedPages(out, meta, nowMs, log) {
   const map = meta && meta.pages && typeof meta.pages === 'object' ? meta.pages : {};
   const keys = Object.keys(map);
   const res = {pages: keys.length, gets: 0, puts: 0, stamped: 0, mismatched: 0, getFailed: 0, putFailed: 0};
+  // 1. Аввал ҲАММАСИ ўқилиб текширилади: бирортаси мос бўлмаса — ҳеч нарса ёзилмайди (чақирувчи барибир барча
+  //    саҳифани Firestore'дан қайта ёзади — икки марта ёзиш бўлмасин).
+  const read = new Map();
   await mapPool(keys, tvFeed.FEED_PUT_CONCURRENCY, async (key) => {
     let page;
     try {
@@ -222,14 +225,16 @@ async function stampFeedPages(out, meta, nowMs, log) {
         message: String((e && e.message) || e).slice(0, 200)}, true);
       return;
     }
-    if (!page || typeof page !== 'object' || tvFeed.feedPageHash(page) !== map[key]) {
-      res.mismatched++;
-      return;
-    }
+    if (!page || typeof page !== 'object' || tvFeed.feedPageHash(page) !== map[key]) res.mismatched++;
+    else read.set(key, page);
+  });
+  if (res.mismatched > 0) return res;
+  // 2. Ўқилганлари ёзилади (GET хатоси бўлса ҳам — қолганлари эскирмасин; кейинги юриш яна уринади).
+  await mapPool([...read.keys()], tvFeed.FEED_PUT_CONCURRENCY, async (key) => {
     try {
       res.puts++;
       // Spread калит тартибини сақлайди: `builtAtMs` ўз жойида қолади, фақат қиймати янги.
-      await out.putJson(key, {...page, builtAtMs: nowMs});
+      await out.putJson(key, {...read.get(key), builtAtMs: nowMs});
       res.stamped++;
     } catch (e) {
       res.putFailed++;

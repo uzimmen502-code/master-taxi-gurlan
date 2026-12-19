@@ -4,7 +4,11 @@ import 'dart:async';
 
 import 'package:ava_gurlan/core/service_config_holder.dart';
 import 'package:ava_gurlan/features/ads/models/ad_model.dart';
+import 'package:ava_gurlan/core/geo/geo_context.dart';
+import 'package:ava_gurlan/core/geo/module_geo_policy.dart';
 import 'package:ava_gurlan/features/home/controllers/active_orders_controller.dart';
+import 'package:ava_gurlan/features/home/home_strip_mix.dart' show HomeRealtyFeed;
+import 'package:ava_gurlan/models/realty_listing.dart';
 import 'package:ava_gurlan/features/home/widgets/home_ads_section.dart';
 import 'package:ava_gurlan/features/home/widgets/home_lazy.dart';
 import 'package:ava_gurlan/features/home/widgets/home_market_section.dart';
@@ -23,10 +27,9 @@ import 'package:flutter_test/flutter_test.dart';
 
 /// Сўров бошланганини санайдиган бўлим.
 class _Probe extends StatefulWidget {
-  const _Probe({required this.onStart, this.height = 200});
+  const _Probe({required this.onStart});
 
   final VoidCallback onStart;
-  final double height;
 
   @override
   State<_Probe> createState() => _ProbeState();
@@ -37,7 +40,7 @@ class _ProbeState extends State<_Probe> with HomeLazyStartMixin<_Probe> {
   void onHomeNear() => widget.onStart();
 
   @override
-  Widget build(BuildContext context) => SizedBox(height: widget.height, child: const Placeholder());
+  Widget build(BuildContext context) => const SizedBox(height: 200, child: Placeholder());
 }
 
 /// Бош саҳифа каби: скролл + [HomeLazyScope] + хабар тингловчиси. [above] — бўлим тепасидаги жой баландлиги.
@@ -284,6 +287,40 @@ void main() {
     });
   });
 
+  group('HomeRealtyFeed (иккала тасма — битта уй-жой сўрови)', () {
+    tearDown(() {
+      HomeRealtyFeed.debugLoader = null;
+      HomeRealtyFeed.invalidate();
+    });
+
+    test('2 дақиқа ичида — битта сўров; бошқа доира/лимит — алоҳида; invalidate — қайта; хато — кешланмайди', () async {
+      var calls = 0;
+      var fail = false;
+      HomeRealtyFeed.debugLoader = (scope, limit) async {
+        calls++;
+        if (fail) throw StateError('x');
+        return const <RealtyListing>[];
+      };
+      const a = GeoScope(level: GeoLevel.district, area: GeoArea(regionId: 'xorazm', districtId: 'gurlan'));
+      const b = GeoScope(level: GeoLevel.region, area: GeoArea(regionId: 'xorazm', districtId: 'gurlan'));
+      await HomeRealtyFeed.scoped(a, limit: 10);
+      await HomeRealtyFeed.scoped(a, limit: 10);
+      expect(calls, 1, reason: 'Аралаш + «Янги эълонлар» — битта ўқиш');
+      await HomeRealtyFeed.scoped(b, limit: 10);
+      await HomeRealtyFeed.scoped(a, limit: 20);
+      expect(calls, 3);
+      HomeRealtyFeed.invalidate();
+      await HomeRealtyFeed.scoped(a, limit: 10);
+      expect(calls, 4, reason: 'тортиб янгилаш — серверга');
+      HomeRealtyFeed.invalidate();
+      fail = true;
+      await expectLater(HomeRealtyFeed.scoped(a, limit: 10), throwsStateError);
+      await Future<void>.delayed(Duration.zero);
+      fail = false;
+      await HomeRealtyFeed.scoped(a, limit: 10);
+      expect(calls, 6, reason: 'хатодан кейин қайта сўралади');
+    });
+  });
   group('homeLiveStream', () {
     test('кўринмаганда манба ёпилади, кўрингач БИР марта қайта очилади; икки тингловчи — битта манба', () async {
       final live = ValueNotifier<bool>(true);

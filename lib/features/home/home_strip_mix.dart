@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../../core/geo/geo_context.dart';
 import '../../core/geo/module_geo_policy.dart';
 import '../../models/realty_listing.dart';
+import '../../repositories/realty_repository.dart';
 import '../markets/domain/market_taxonomy.dart';
 import '../restaurants/domain/restaurant_models.dart';
 import '../tv_market/models/tv_shop.dart';
@@ -348,6 +349,37 @@ class HomeShopFeed {
         _future = null;
         _at = null;
       }
+    }));
+    return next;
+  }
+}
+
+/// Уй-жой эълонлари — иккала уй тасмаси (Аралаш ва «Янги эълонлар») бўлишадиган БИТТА сўров, [ttl] ичида
+/// (эга 2026-12-19). Аввал иккала бўлим биринчи кадрда бир вақтда очилгани учун Firestore битта сўровни
+/// бўлишарди; энди бўлимлар кўринишга яқинлашганда ҳар хил вақтда юкланади (`HomeLazyStartMixin`) — шу кеш
+/// иккинчи ўқишни олдини олади. Калит — ҳудуд доираси ва лимит; тортиб янгилашда [invalidate].
+class HomeRealtyFeed {
+  HomeRealtyFeed._();
+
+  static const ttl = Duration(minutes: 2);
+
+  static final Map<String, ({DateTime at, Future<List<RealtyListing>> future})> _cache = {};
+
+  @visibleForTesting
+  static Future<List<RealtyListing>> Function(GeoScope scope, int limit)? debugLoader;
+
+  /// Тортиб янгилаш — кейинги сўров серверга боради.
+  static void invalidate() => _cache.clear();
+
+  static Future<List<RealtyListing>> scoped(GeoScope scope, {required int limit}) {
+    final key = '${scope.key}|$limit';
+    final now = DateTime.now();
+    final hit = _cache[key];
+    if (hit != null && now.difference(hit.at) < ttl) return hit.future;
+    final next = (debugLoader ?? (s, l) => RealtyRepository().watchScoped(s, limit: l).first)(scope, limit);
+    _cache[key] = (at: now, future: next);
+    unawaited(next.then((_) {}, onError: (Object e) {
+      if (identical(_cache[key]?.future, next)) _cache.remove(key);
     }));
     return next;
   }

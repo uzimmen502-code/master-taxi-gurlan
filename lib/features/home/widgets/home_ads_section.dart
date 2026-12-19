@@ -14,7 +14,6 @@ import '../../../models/job_ad.dart';
 import '../../vacancies/domain/job_vacancy.dart';
 import '../../../models/realty_listing.dart';
 import '../../../repositories/jobs_repository.dart';
-import '../../../repositories/realty_repository.dart';
 import '../../business_map/data/business_repository.dart';
 import '../../jobs/jobs_sections.dart';
 import '../../markets/data/market_taxonomy_repository.dart';
@@ -148,7 +147,8 @@ class _HomeAdsSectionState extends State<HomeAdsSection> with HomeLazyStartMixin
     final taxF = _safe<MarketTaxonomy?>(MarketTaxonomyRepository.load, null, 'HOME_ADS_TAXONOMY_FAILED');
     final realtyF = widget.onOpenRealty == null
         ? Future.value(const <RealtyListing>[])
-        : _safe(() => RealtyRepository().watchScoped(scope, limit: HomeAdsSection.realtyLimit).first,
+        // Аралаш тасмаси билан битта сўров ([HomeRealtyFeed], эга 2026-12-19).
+        : _safe(() => HomeRealtyFeed.scoped(scope, limit: HomeAdsSection.realtyLimit),
             const <RealtyListing>[], 'HOME_ADS_REALTY_FAILED');
     final shop = await shopF;
     final tax = await taxF;

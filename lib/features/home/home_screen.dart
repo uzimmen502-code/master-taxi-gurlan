@@ -172,6 +172,7 @@ import '../markets/data/market_taxonomy_repository.dart';
 import '../markets/domain/market_taxonomy.dart';
 import '../markets/screens/market_screen.dart';
 import 'home_market_nav.dart';
+import 'home_strip_mix.dart' show HomeRealtyFeed;
 import 'create_sheet_loop.dart';
 
 // ─── Design tokens ───────────────────────────────────────────────────────────
@@ -792,6 +793,8 @@ class _HomeViewState extends State<_HomeView> {
     if (!mounted) return;
     final home = context.read<HomeController>();
     setState(() => _refreshEpoch++);
+    // Тасмалар бўлишадиган уй-жой сўрови (эга 2026-12-19) — тортиб янгилашда кешдан эмас.
+    HomeRealtyFeed.invalidate();
     _restaurantsTester = null;
     _lastLocationCheckAt = null;
     _lastDeferredBootstrapAt = null;

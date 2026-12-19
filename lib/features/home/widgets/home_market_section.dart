@@ -18,7 +18,6 @@ import '../../../core/utils/session_shuffle.dart';
 import '../../../models/platform_product.dart';
 import '../../../models/realty_listing.dart';
 import '../../../repositories/platform_products_repository.dart';
-import '../../../repositories/realty_repository.dart';
 import '../../ads/models/ad_model.dart';
 import '../../ads/repositories/ads_repository.dart';
 import '../../ads/screens/cheap_products_screen.dart' show aralashPlatformBadgeKey, aralashPlatformVisible;
@@ -170,9 +169,8 @@ class _HomeMarketSectionState extends State<HomeMarketSection> with HomeLazyStar
   /// Фаол Уй-жой эълонлари — бўлимнинг ҳудуд танлови бўйича (эълонлар билан бир хил).
   Future<void> _loadRealty() async {
     try {
-      final list = await RealtyRepository()
-          .watchScoped(GeoContext.homeScopeFor('cheap_products_home'), limit: HomeMarketSection.realtyLimit)
-          .first;
+      // «Янги эълонлар» тасмаси билан битта сўров ([HomeRealtyFeed], эга 2026-12-19).
+      final list = await HomeRealtyFeed.scoped(GeoContext.homeScopeFor('cheap_products_home'), limit: HomeMarketSection.realtyLimit);
       if (!mounted) return;
       setState(() {
         _realty = list;

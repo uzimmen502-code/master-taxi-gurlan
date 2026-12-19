@@ -429,6 +429,28 @@ class R2Output {
   }
 
   /**
+   * [putJson] ёзган JSON объектни ўқийди (лента саҳифасини қайта штамплаш учун, эга 2026-12-19).
+   * @param {string} key R2 калити.
+   * @return {Promise<object|null>} объект; калит йўқ бўлса `null`. Бошқа хато — ташланади.
+   */
+  async getJson(key) {
+    const {GetObjectCommand} = this.sdk();
+    let res;
+    try {
+      res = await this.client.send(new GetObjectCommand({Bucket: this.bucket, Key: key}));
+    } catch (e) {
+      const name = String((e && (e.name || e.Code)) || '');
+      const status = e && e.$metadata && e.$metadata.httpStatusCode;
+      if (name === 'NoSuchKey' || name === 'NotFound' || status === 404) return null;
+      throw e;
+    }
+    const body = res && res.Body;
+    const text = body && typeof body.transformToString === 'function' ?
+      await body.transformToString('utf-8') : String(body == null ? '' : body);
+    return JSON.parse(text);
+  }
+
+  /**
    * @param {string} prefix калит префикси.
    * @return {Promise<string[]>} барча калитлар (саҳифалаб).
    */

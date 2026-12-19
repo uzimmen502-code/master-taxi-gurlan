@@ -3,8 +3,9 @@
  *
  * Аввал бу код `index.js` → `buildTvFeedJson` ичида эди ва ҳар 5 дақиқада
  * барча фаол клипларни ўқиб, барча саҳифаларни ёзарди. Энди:
- *   1. арзон имзо: белги ҳужжати + мета (2 read) + `tv_clip_stats` (кичик);
- *   2. ҳеч нарса ўзгармаган бўлса — чиқилади (`skipped_unchanged`);
+ *   1. арзон имзо: белги ҳужжати + мета (2 read); `tv_clip_stats` — фақат статистика қарорга таъсир қила
+ *      оладиган юришда (охирги қуришдан 60 дақ ўтгач) ёки қайта қуришда (A2-03, эга 2026-12-19);
+ *   2. ҳеч нарса ўзгармаган бўлса — чиқилади (`skipped_unchanged`, `statsRead` — статистика ўқилдими);
  *   3. қайта қурилса — фақат мазмуни (хеши) ўзгарган саҳифалар ёзилади,
  *      параллел (FEED_PUT_CONCURRENCY), йўқолган саҳифалар ўчирилади;
  *   4. тўлиқ қуриш (хавфсизлик): 1 соат + ҳар 1000 фаол клипга 120 дақиқа, кўпи билан 5 соат
@@ -226,21 +227,27 @@ async function runTvFeedBuild(deps) {
   }
   const marker = markerToken(dirtySnap);
   const meta = metaSnap.exists ? (metaSnap.data() || {}) : null;
+  const runOpts = {meta, marker, nowMs, fullEveryMs: deps.fullEveryMs, statsMinMs: deps.statsMinMs};
+  const skipped = (decision, reads, statsRead) => {
+    const res = {
+      action: 'buildTvFeedJson', result: 'skipped_unchanged', reason: decision.reason,
+      readsEstimate: reads, statsRead, pagesWritten: 0, durationMs: Date.now() - started,
+    };
+    log(res);
+    return res;
+  };
+  // A2-03 (эга 2026-12-19): статистика қарорга таъсир қила олмаса ва ҳеч нарса ўзгармаган бўлса —
+  // `tv_clip_stats` ЎҚИЛМАЙДИ (аввал ҳар 5 дақиқада бутун коллекция ўқиларди). Хулқ айни: 60 дақиқа ичида
+  // статистика барибир эътиборсиз (`tv_feed.decideFeedRunWithoutStats`).
+  const early = tvFeed.decideFeedRunWithoutStats(runOpts);
+  if (early) return skipped(early, 2 + markerReads, false);
+
   const statsById = await tvClipStats.readTvClipStatsMap(db);
   const statsSig = tvFeed.feedStatsSignature(statsById);
   let reads = 2 + markerReads + Math.max(1, statsById.size);
 
-  const decision = tvFeed.decideFeedRun({
-    meta, marker, statsSig, nowMs, fullEveryMs: deps.fullEveryMs, statsMinMs: deps.statsMinMs,
-  });
-  if (decision.action === 'skip') {
-    const res = {
-      action: 'buildTvFeedJson', result: 'skipped_unchanged', reason: decision.reason,
-      readsEstimate: reads, pagesWritten: 0, durationMs: Date.now() - started,
-    };
-    log(res);
-    return res;
-  }
+  const decision = tvFeed.decideFeedRun({...runOpts, statsSig});
+  if (decision.action === 'skip') return skipped(decision, reads, true);
   const full = decision.action === 'full';
 
   // 2. Клиплар (аввалгидек: фаоллари, туман бўйича, фақат лентага лойиқлари).

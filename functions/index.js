@@ -16124,6 +16124,7 @@ async function deleteTvClipMedia(clipId, data) {
 // ўқилиб, 33 саҳифа қайта ёзиларди (кунига ≈66.5k read). Энди арзон имзо
 // (белги + мета + `tv_clip_stats`) ўзгармаган бўлса юриш чиқади; қайта
 // қурилса фақат ўзгарган саҳифалар ёзилади; ҳар 60 дақиқада тўлиқ қуриш.
+// A2-03 (эга 2026-12-19): `tv_clip_stats` skip юришида ўқилмайди (2 read) — фақат 60 дақ ўтгач ёки қайта қуришда.
 const TV_FEED_SECRETS = ['R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY'];
 
 exports.buildTvFeedJson = fnCaps.schedule(functions

@@ -35,6 +35,8 @@ const {
   feedPageHash,
   nextFeedBoundaryMs,
   decideFeedRun,
+  feedStatsDue,
+  decideFeedRunWithoutStats,
   planFeedWrites,
 } = require('../tv_feed');
 
@@ -350,6 +352,65 @@ function testDecide() {
       d({meta: {...meta, lastFullAtMs: now - H}}).reason === 'safety_interval');
 }
 
+// A2-03 (ega 2026-12-19): statistika faqat qarorga ta’sir qila oladigan yurishda o‘qiladi.
+function testDecideWithoutStats() {
+  const now = 1800000000000;
+  const M = 60000;
+  const meta = {v: FEED_META_VERSION, marker: '3|100', statsSig: 'S',
+    lastFullAtMs: now - 10 * M, lastBuildAtMs: now - 10 * M, nextBoundaryMs: now + 5000};
+  const w = (o) => decideFeedRunWithoutStats({meta, marker: '3|100', nowMs: now, ...o});
+
+  check('stats-siz: o‘zgarishsiz, 60 daqiqa ichida — skip, stats O‘QILMAYDI',
+      w({}) !== null && w({}).action === 'skip' && w({}).reason === 'unchanged');
+  check('stats-siz: meta yo‘q / eski versiya — null (to‘liq qurish, stats kerak)',
+      w({meta: null}) === null && w({meta: {...meta, v: 0}}) === null);
+  check('stats-siz: belgi o‘zgardi / belgi yo‘q — null (qayta qurish, sonlar uchun stats kerak)',
+      w({marker: '4|200'}) === null && w({marker: null}) === null);
+  check('stats-siz: vaqt chegarasi — null; 1 ms oldin — skip',
+      w({nowMs: now + 5000}) === null && w({nowMs: now + 4999}).action === 'skip');
+  check('stats-siz: chegara — oxirgi qurishdan roppa-rosa 60 daqiqa: null (stats solishtiriladi); 1 ms kam: skip',
+      w({meta: {...meta, lastBuildAtMs: now - FEED_STATS_MIN_MS}}) === null &&
+      w({meta: {...meta, lastBuildAtMs: now - FEED_STATS_MIN_MS + 1}}).action === 'skip');
+  check('stats-siz: lastBuildAtMs yo‘q / kelajakda (buzuq) — null (xavfsiz tomon)',
+      w({meta: {...meta, lastBuildAtMs: undefined}}) === null &&
+      w({meta: {...meta, lastBuildAtMs: now + M}}) === null);
+  check('stats-siz: safety_interval — null (to‘liq qurish)',
+      w({meta: {...meta, lastFullAtMs: now - FEED_FULL_REBUILD_MS}}) === null);
+  check('feedStatsDue: 60 daqiqa / 1 ms kam / statsMinMs berilsa',
+      feedStatsDue(meta, meta.lastBuildAtMs + FEED_STATS_MIN_MS) &&
+      !feedStatsDue(meta, meta.lastBuildAtMs + FEED_STATS_MIN_MS - 1) &&
+      feedStatsDue(meta, meta.lastBuildAtMs + 5 * M, 5 * M) && !feedStatsDue(meta, meta.lastBuildAtMs, 5 * M));
+
+  // Ekvivalentlik: stats-siz qaror chiqsa — u HAR QANDAY haqiqiy imzo bilan chiqadigan qarorga teng
+  // (xulq o‘zgarmadi); chiqmasa — stats o‘qiladi va qaror avvalgidek decideFeedRun’dan.
+  let cases = 0;
+  let bad = 0;
+  let early = 0;
+  for (const v of [FEED_META_VERSION, 0]) {
+    for (const lastBuild of [undefined, now - 1, now - 30 * M, now - FEED_STATS_MIN_MS + 1, now - FEED_STATS_MIN_MS,
+      now - 3 * 60 * M, now + M]) {
+      for (const lastFull of [now - M, now - FEED_FULL_REBUILD_MS, now + M]) {
+        for (const nb of [null, now - 1, now + 1]) {
+          for (const marker of ['3|100', '4|200', null]) {
+            for (const statsMinMs of [undefined, 5 * M]) {
+              const m = {...meta, v, lastBuildAtMs: lastBuild, lastFullAtMs: lastFull, nextBoundaryMs: nb};
+              const pre = decideFeedRunWithoutStats({meta: m, marker, nowMs: now, statsMinMs});
+              for (const statsSig of ['S', 'T']) {
+                cases++;
+                const real = decideFeedRun({meta: m, marker, statsSig, nowMs: now, statsMinMs});
+                if (pre && (pre.action !== real.action || pre.reason !== real.reason)) bad++;
+              }
+              if (pre) early++;
+            }
+          }
+        }
+      }
+    }
+  }
+  check(`stats-siz qaror = haqiqiy qaror (${cases} holat, ${early} tasida stats o‘qilmaydi, farq ${bad})`,
+      bad === 0 && early > 0);
+}
+
 function testPlan() {
   const next = new Map([['feed/v1/g/all/p1.json', 'h1'],
     ['feed/v1/g/all/p2.json', 'h2']]);
@@ -579,6 +640,7 @@ function main() {
   testChangeRelevant();
   testBoundary();
   testDecide();
+  testDecideWithoutStats();
   testPlan();
   testOwnerCard();
   testV2();

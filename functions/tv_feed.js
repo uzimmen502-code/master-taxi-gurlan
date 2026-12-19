@@ -474,7 +474,8 @@ function buildFeedPages(clips, meta, perPage = FEED_PAGE_SIZE) {
 //      → ҳар ўзгариш `onTvClipSocialPublish` (onWrite) орқали
 //      `server_config/tv_feed_dirty` белгисини оширади ([feedClipChangeRelevant]).
 //   2. `tv_clip_stats` дельталари (кўриш/лайк/изоҳ) — триггерсиз коллекция,
-//      кичик (кунда йиғилади) → ҳар юришда ўқилади, имзоси [feedStatsSignature].
+//      кунда йиғилади; имзоси [feedStatsSignature]. A2-03 (эга 2026-12-19): фақат таъсир қила оладиган
+//      юришда ўқилади — 60 дақиқа ўтгач ёки қайта қуришда ([decideFeedRunWithoutStats]); skip = 2 read.
 //   3. ВАҚТ: ягона чегара — янги товар/хизматнинг 24 соатлик ойнаси
 //      ([isFreshNonNews]: `news` → `all` га ўтади). Кейинги чегара
 //      [nextFeedBoundaryMs]. Янгилик/реклама муддати тугаши эса ҳужжат
@@ -653,6 +654,39 @@ function nextFeedBoundaryMs(items, nowMs) {
 }
 
 /**
+ * Эганинг «60 дақиқа» қоидаси (эга 2026-12-14, [FEED_STATS_MIN_MS]) шу юришда ишлай оладими: охирги қуришдан
+ * [statsMinMs] ўтган (ёки вақт бузуқ — хавфсиз томон: ҳа). `false` бўлса `tv_clip_stats` имзоси қарорга
+ * ТАЪСИР ҚИЛМАЙДИ. [decideFeedRun] ва [decideFeedRunWithoutStats] учун ЯГОНА шарт (7-банд).
+ * @param {object|null} meta `server_config/tv_feed_meta`.
+ * @param {number} nowMs юриш вақти.
+ * @param {number} [statsMinMs] берилмаса — [FEED_STATS_MIN_MS].
+ * @return {boolean}
+ */
+function feedStatsDue(meta, nowMs, statsMinMs) {
+  const minMs = Number.isFinite(statsMinMs) ? statsMinMs : FEED_STATS_MIN_MS;
+  const sinceBuild = nowMs - (Number((meta || {}).lastBuildAtMs) || 0);
+  return !(sinceBuild >= 0 && sinceBuild < minMs);
+}
+
+/**
+ * A2-03 (эга 2026-12-19 «розиман тузат»): `tv_clip_stats`ни ЎҚИМАСДАН қарор чиқариб бўладими.
+ * Аввал ҳар 5 дақиқалик юриш «ўтказаман» қароридан ОЛДИН бутун `tv_clip_stats`ни ўқирди, ваҳоланки 60 дақиқа
+ * ичида статистика қарорга таъсир қилмайди ([feedStatsDue] — йўқ). Шу ҳолатда мета имзоси билан чиқарилган
+ * қарор ҳақиқий имзо билан чиқариладиганидан фарқ қилмайди → `skip` бўлса — шу қарор қайтади (ўқиш йўқ).
+ * Акс ҳолда `null`: статистика ўқилади — қайта қуришда сонлар учун ёки имзони солиштириш учун (хулқ айни).
+ * @param {{meta: object|null, marker: string|null, nowMs: number,
+ *   fullEveryMs?: number, statsMinMs?: number}} o [decideFeedRun] кириши (`statsSig`сиз).
+ * @return {{action: string, reason: string}|null}
+ */
+function decideFeedRunWithoutStats(o) {
+  const meta = o.meta || null;
+  if (!meta || meta.v !== FEED_META_VERSION) return null;
+  if (feedStatsDue(meta, o.nowMs, o.statsMinMs)) return null;
+  const d = decideFeedRun({...o, statsSig: meta.statsSig});
+  return d.action === 'skip' ? d : null;
+}
+
+/**
  * Шу юришда нима қилиш керак.
  *   full    — мета йўқ/эски версия ёки охирги тўлиқ қуришдан
  *             [fullEveryMs] ўтган: барча клиплар ўқилади, барча саҳифалар
@@ -682,12 +716,8 @@ function decideFeedRun(o) {
     return {action: 'rebuild', reason: 'no_marker'};
   }
   if (o.marker !== meta.marker) return {action: 'rebuild', reason: 'clips_changed'};
-  if (o.statsSig !== meta.statsSig) {
-    const statsMinMs = Number.isFinite(o.statsMinMs) ? o.statsMinMs : FEED_STATS_MIN_MS;
-    const sinceBuild = nowMs - (Number(meta.lastBuildAtMs) || 0);
-    if (!(sinceBuild >= 0 && sinceBuild < statsMinMs)) {
-      return {action: 'rebuild', reason: 'stats_changed'};
-    }
+  if (o.statsSig !== meta.statsSig && feedStatsDue(meta, nowMs, o.statsMinMs)) {
+    return {action: 'rebuild', reason: 'stats_changed'};
   }
   const nb = Number(meta.nextBoundaryMs);
   if (Number.isFinite(nb) && nb > 0 && nowMs >= nb) {
@@ -770,6 +800,8 @@ module.exports = {
   feedStatsSignature,
   feedPageHash,
   nextFeedBoundaryMs,
+  feedStatsDue,
+  decideFeedRunWithoutStats,
   decideFeedRun,
   planFeedWrites,
 };

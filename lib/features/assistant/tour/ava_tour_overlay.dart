@@ -95,9 +95,43 @@ typedef AvaTourCardFit = ({double natural, double floor});
 double _avaTourGrow(double max, double? need, double limit) =>
     need == null || need <= max ? max : math.max(max, math.min(need, limit));
 
-/// Карточкадаги робот жойи (карточканинг тепа чети [cardTop] бўйича).
-Rect avaTourRobotInCard(double cardTop) => Rect.fromLTWH(
-    kAvaTourCardSide + kAvaTourRobotInset.dx, cardTop + kAvaTourRobotInset.dy, kAvaBubbleSize, kAvaBubbleSize);
+/// Карточкадаги робот жойи (карточканинг тепа чети [cardTop] бўйича; [grip] — тепадаги тутқич баландлиги, бўлса).
+Rect avaTourRobotInCard(double cardTop, {double grip = 0}) => Rect.fromLTWH(kAvaTourCardSide + kAvaTourRobotInset.dx,
+    cardTop + grip + kAvaTourRobotInset.dy, kAvaBubbleSize, kAvaBubbleSize);
+
+// ─── Карточкани катталаштириш (эга 2026-12-19 «маъқул, бошла»; намуна `placeCard` / `wireGrips`) ─────────────────
+// Ёритиладиган жойи бор бетда: сарлавҳадаги ⤢ / ⤡ ёки ёритилган жой томонидаги тутқич (тортиш — бармоқ билан
+// жонли; қўйиб юборилса яқин ҳолатга ёпишади; тегиш — алмаштиради). Танлов тур охиригача сақланади.
+
+/// Катта карточка пастида пастки меню учун жой (меню 56 px + «＋» чиқиб турган қисми).
+const kAvaTourNavBand = 64.0;
+
+/// Тутқич (карточканинг ёритилган жой томонидаги чети) баландлиги.
+const kAvaTourGripHeight = 18.0;
+
+/// Тортилганда карточка шундан кичраймайди.
+const kAvaTourGripMin = 140.0;
+
+/// Қўйиб юборилгач ёпишиш («ҳаракатни камайтириш»да — дарҳол).
+const kAvaTourSnap = Duration(milliseconds: 220);
+
+/// Катта карточка: ҳолат қатори остидан пастки меню устигача (тепа ва баландлик, экранда).
+({double top, double height}) avaTourBigCard(Size size, EdgeInsets padding) {
+  final top = padding.top + 8;
+  final bottom = size.height - padding.bottom - kAvaTourNavBand - 8;
+  return (top: top, height: math.max(kAvaTourGripMin, bottom - top));
+}
+
+/// Тортилган баландлик: тепа тутқич юқорига — катталашади, пастки тутқич пастга — катталашади;
+/// [min] (камида [kAvaTourGripMin]; карточкада сарлавҳа ва тугмалар сиғадиган баландлик) … [max] оралиғида.
+double avaTourDragHeight(double start, double dy, {required bool topEdge, required double max, double min = 0}) {
+  final lo = math.max(kAvaTourGripMin, min);
+  return (topEdge ? start - dy : start + dy).clamp(lo, math.max(lo, max)).toDouble();
+}
+
+/// Қўйиб юборилганда: баландлик ихчам ва катта ўртасидан катта бўлса — катта (намуна `wireGrips`).
+bool avaTourSnapBig({required double height, required double compact, required double big}) =>
+    height > (math.min(compact, big) + big) / 2;
 
 /// Карточканинг очиқлиги [t] (0 — йиғиқ, 1 — тўлиқ очиқ) бўйича «гилам» ҳолати (соф ҳисоб — тест учун):
 /// * `beam` — нур узунлиги, карточка кенглигига улуш (чап четдан ўнгга);
@@ -245,7 +279,7 @@ Rect avaTourClipHole(Rect hole, Size size, EdgeInsets padding, {required bool ro
 /// (ҳеч нарса ёритилмаган, бутун экран хира) карточка мазмунига қараб [avaTourCardSafeBottom] гача ўсади — матн
 /// тўлиқ кўринади; қадамларда пастки меню чегараси сақланади, фақат тугмалар сиғмаса (`floor`) карточка ўсади (керак
 /// бўлса тепага сурилади) — тугмалар ҳеч қачон карточкадан чиқиб қолмайди. Бунда ҳам сиғмаган матн карточка ичида
-/// айланади.
+/// айланади. [topGrip] — карточка элемент остида бўлса тепа четидаги тутқич баландлиги (робот ўрни шунча пастда).
 AvaTourLayout avaTourLayout({
   required Size size,
   required EdgeInsets padding,
@@ -254,6 +288,7 @@ AvaTourLayout avaTourLayout({
   Rect? robotAt,
   double? cardHeight,
   AvaTourCardFit? fit,
+  double topGrip = 0,
 }) {
   const r = kAvaBubbleSize;
   final band = avaBubbleBand(size, padding);
@@ -309,7 +344,7 @@ AvaTourLayout avaTourLayout({
       maxH = safeBottom - cardTop;
     }
     return (
-      robot: robot ? avaTourRobotInCard(cardTop) : null,
+      robot: robot ? avaTourRobotInCard(cardTop, grip: topGrip) : null,
       cardTop: cardTop,
       cardBottom: null,
       cardMaxHeight: maxH,
@@ -371,6 +406,10 @@ class AvaTourView extends StatefulWidget {
   static const sheetKey = ValueKey('ava_tour_sheet');
   static const sheetCancelKey = ValueKey('ava_tour_sheet_cancel');
 
+  /// Карточкани катталаштириш / кичрайтириш (сарлавҳада ⤢ / ⤡) ва тутқич (ёритилган жой томонидаги четда).
+  static const expandKey = ValueKey('ava_tour_expand');
+  static const gripKey = ValueKey('ava_tour_grip');
+
   /// Карточка матни (жой етмаса айланади) ва унинг давоми бор томонидаги сўниш қатламлари.
   static const bodyKey = ValueKey('ava_tour_body');
   static const fadeTopKey = ValueKey('ava_tour_fade_top');
@@ -400,6 +439,25 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
 
   /// Якун карточкасигача етиб борилди.
   bool _reachedEnd = false;
+
+  /// Карточка катта (эга 2026-12-19): фойдаланувчи танлови тур охиригача сақланади; янги тур — ихчам.
+  bool _expanded = false;
+
+  /// Тортиш пайтидаги ҳолат: қайси чет ([topEdge]), қимирламайдиган чет ([fixed], экранда), бошланғич баландлик,
+  /// жорий силжиш ва энг катта силжиш (тегиш ёки тортишни ажратиш учун).
+  ({bool topEdge, double fixed, double start, double dy, double moved})? _drag;
+
+  /// Тортиш пайтидаги карточка жойи (тепа ва баландлик, экранда); `null` — одатдаги жойлашув.
+  Rect? _box;
+
+  /// Ёпишиш анимацияси [_snapFrom] → [_snapTo] ([kAvaTourSnap]).
+  late final AnimationController _snap = AnimationController(vsync: this, duration: kAvaTourSnap)
+    ..addListener(_onSnapTick);
+  Rect? _snapFrom;
+  Rect? _snapTo;
+
+  /// Карточканинг экрандаги жойи (тортиш бошланганда ўлчанади).
+  final _cardFrameKey = GlobalKey(debugLabel: 'ava_tour_card_frame');
 
   /// Ёритилган элемент (глобал); `null` — йўқ (саломлашиш, ёритишсиз бет, якун ёки элемент ҳали ўлчанмаган).
   Rect? _target;
@@ -477,6 +535,24 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
   AvaTourStepSpec? get _step => _phase == _Phase.step ? _steps[_si] : null;
   AvaTourPage? get _page => _step?.pages[_pi];
 
+  /// Бетда ёритиладиган жой бор — карточкани катталаштириш мумкин (ёритишсиз бет, салом ва якунда — йўқ).
+  bool get _expandable => _phase == _Phase.step && _page?.target != null;
+
+  /// Карточка ҳозир катта ҳолатда.
+  bool get _big => _expanded && _expandable;
+
+  void _onSnapTick() {
+    if (mounted) setState(() {});
+  }
+
+  /// Карточканинг жорий кадрдаги жойи: тортилаётган ёки ёпишаётган бўлса — шу; акс ҳолда `null`.
+  Rect? get _boxNow {
+    final from = _snapFrom;
+    final to = _snapTo;
+    if (from != null && to != null) return Rect.lerp(from, to, Curves.easeOutCubic.transform(_snap.value));
+    return _box;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -496,6 +572,7 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
   @override
   void dispose() {
     _gen++;
+    _snap.dispose();
     _remeasure?.cancel();
     _reveal.dispose();
     _float.dispose();
@@ -640,6 +717,7 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
     }
     final gen = ++_gen;
     final page = _steps[at.si].pages[at.pi];
+    _resetResize();
     if (!await _leave(gen)) return;
     setState(() {
       _phase = _Phase.step;
@@ -680,6 +758,15 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
     });
   }
 
+  /// Тортиш / ёпишиш тўхтайди (бет алмашганда) — карточка танланган ҳолатда ([_expanded]) одатдагидек жойлашади.
+  void _resetResize() {
+    _snap.stop();
+    _snapFrom = null;
+    _snapTo = null;
+    _box = null;
+    _drag = null;
+  }
+
   Rect? _measure(AvaTourTarget t) {
     if (t == AvaTourTarget.robot) {
       final f = _cfg.robotRect;
@@ -693,6 +780,7 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
   Future<void> _finish() async {
     final gen = ++_gen;
     _cfg.onTarget?.call(null);
+    _resetResize();
     if (!await _leave(gen)) return;
     setState(() {
       _phase = _Phase.finish;
@@ -785,16 +873,20 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
       ];
 
   /// Жорий ҳолат учун ёритиш ва жойлашув (build ва ўтиш кетма-кетлиги бир хил ҳисоблайди).
-  ({Rect? hole, AvaTourLayout layout, bool robotPage}) _geometry(MediaQueryData mq) {
+  /// [compact] — ихчам жойлашув (катта ҳолатдан қайтишда ёпишиш чегараси учун); [gripTop] — тутқич тепа четдами
+  /// (`null` — тутқич йўқ: ёритилмаган бет, салом, якун).
+  ({Rect? hole, AvaTourLayout layout, AvaTourLayout compact, bool robotPage, bool? gripTop}) _geometry(
+      MediaQueryData mq) {
     final t = _page?.target;
     final robotPage = t == AvaTourTarget.robot;
     final r = _target;
+    final expandable = _expandable;
     final hole = t == null || r == null
         ? null
         : robotPage
             ? r.inflate(kAvaTourHolePad)
             : avaTourClipHole(r.inflate(kAvaTourHolePad), mq.size, mq.padding, robot: _cfg.robot);
-    final layout = avaTourLayout(
+    final compact = avaTourLayout(
       size: mq.size,
       padding: mq.padding,
       hole: robotPage ? null : hole,
@@ -805,8 +897,131 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
       // энг катта жой берилади: ўлчаш кадрида ҳам тугмалар сиқилиб тошмайди. Лангар ўлчангандан кейин олинади
       // ([_awaitFit]).
       fit: _fit ?? const (natural: double.infinity, floor: double.infinity),
+      topGrip: expandable ? kAvaTourGripHeight : 0,
     );
-    return (hole: hole, layout: layout, robotPage: robotPage);
+    // Тутқич — ёритилган жой томонидаги четда: карточка жой остида бўлса тепада, тепасида бўлса пастда; катта
+    // ҳолатда — тепада (намуна `placeCard`).
+    final gripTop = !expandable ? null : (_drag?.topEdge ?? (_big || compact.cardTop != null));
+    var layout = compact;
+    if (_big) {
+      final b = avaTourBigCard(mq.size, mq.padding);
+      layout = (
+        robot: _cfg.robot ? avaTourRobotInCard(b.top, grip: kAvaTourGripHeight) : null,
+        cardTop: b.top,
+        cardBottom: null,
+        cardMaxHeight: b.height,
+      );
+    }
+    // Тортилаётган / ёпишаётган карточка: робот (карточка ичида бўлса) у билан бирга юради.
+    final box = _boxNow;
+    if (box != null) {
+      final inCard = _cfg.robot && (!robotPage || _big);
+      layout = (
+        robot: inCard ? avaTourRobotInCard(box.top, grip: gripTop == true ? kAvaTourGripHeight : 0) : layout.robot,
+        cardTop: box.top,
+        cardBottom: null,
+        cardMaxHeight: box.height,
+      );
+    }
+    return (hole: hole, layout: layout, compact: compact, robotPage: robotPage, gripTop: gripTop);
+  }
+
+  // ─── Катталаштириш / кичрайтириш ───────────────────────────────────────────
+
+  /// Карточканинг экрандаги жойи (тепа ва баландлик); ўлчанмаган — `null`.
+  Rect? _frameRect() {
+    final r = avaTourRectOf(_cardFrameKey.currentContext);
+    return r == null ? null : Rect.fromLTWH(0, r.top, 0, r.height);
+  }
+
+  void _toggleExpand() {
+    if (_moving) return;
+    _setExpanded(!_expanded);
+  }
+
+  /// Ҳолатни алмаштиради; карточка жорий жойидан ([from]) янги ҳолатга ёпишиб ўтади («ҳаракатни камайтириш»да —
+  /// дарҳол). ⑦ да робот карточкадаги ўрнига (катта) ёки ўз жойига (ихчам) сузади.
+  void _setExpanded(bool v, {Rect? from}) {
+    if (!_expandable) return;
+    final start = from ?? _frameRect();
+    final gen = _gen;
+    _snap.stop();
+    setState(() {
+      _expanded = v;
+      _drag = null;
+      _box = null;
+      _snapFrom = null;
+      _snapTo = null;
+    });
+    debugPrint('[AvaTour] card=${v ? 'big' : 'compact'}');
+    final g = _geometry(MediaQuery.of(context));
+    if (g.robotPage && _cfg.robot) {
+      final to = g.layout.robot;
+      if (to != null) {
+        unawaited(_floatTo(to).then((_) {
+          if (_live(gen)) setState(() => _settled = true);
+        }));
+      }
+    }
+    if (start == null || _reduce) return;
+    final l = g.layout;
+    final h = v ? l.cardMaxHeight : math.min(_fit?.natural ?? l.cardMaxHeight, l.cardMaxHeight);
+    final top = l.cardTop ?? (l.cardBottom! - h);
+    _snapFrom = start;
+    _snapTo = Rect.fromLTWH(0, top, 0, h);
+    _snap.forward(from: 0).whenComplete(() {
+      if (mounted && _live(gen)) {
+        setState(() {
+          _snapFrom = null;
+          _snapTo = null;
+        });
+      }
+    });
+  }
+
+  void _dragStart(bool topEdge) {
+    if (_moving || !_expandable) return;
+    final r = _frameRect();
+    if (r == null) return;
+    _snap.stop();
+    setState(() {
+      _snapFrom = null;
+      _snapTo = null;
+      _drag = (topEdge: topEdge, fixed: topEdge ? r.bottom : r.top, start: r.height, dy: 0, moved: 0);
+      _box = r;
+    });
+  }
+
+  /// Бармоқ билан жонли: тутқич чети силжийди, қарама-қарши чет жойида (экрандан чиқмайди).
+  void _dragUpdate(double delta) {
+    final d = _drag;
+    if (d == null) return;
+    final mq = MediaQuery.of(context);
+    final big = avaTourBigCard(mq.size, mq.padding);
+    final dy = d.dy + delta;
+    // Сарлавҳа ва тугмалар ҳамиша сиғади (матн ойнаси кичраяди) — тошиш йўқ.
+    final parts = _partsTag == _cardTag ? (_parts[_CardPart.header] ?? 0) + (_parts[_CardPart.footer] ?? 0) : 0.0;
+    final h = avaTourDragHeight(d.start, dy, topEdge: d.topEdge, max: big.height, min: parts);
+    final top = (d.topEdge ? d.fixed - h : d.fixed).clamp(big.top, big.top + big.height - h).toDouble();
+    setState(() {
+      _drag = (topEdge: d.topEdge, fixed: d.fixed, start: d.start, dy: dy, moved: math.max(d.moved, dy.abs()));
+      _box = Rect.fromLTWH(0, top, 0, h);
+    });
+  }
+
+  /// Қўйиб юборилди: деярли қимирламаган бўлса — алмаштиради (тегиш); акс ҳолда яқин ҳолатга ёпишади.
+  void _dragEnd() {
+    final d = _drag;
+    final box = _box;
+    if (d == null || box == null) return;
+    if (d.moved < 4) {
+      _setExpanded(!_expanded, from: box);
+      return;
+    }
+    final mq = MediaQuery.of(context);
+    final big = avaTourBigCard(mq.size, mq.padding);
+    final compact = _geometry(mq).compact.cardMaxHeight;
+    _setExpanded(avaTourSnapBig(height: box.height, compact: compact, big: big.height), from: box);
   }
 
   /// Робот жойи: биринчи кадр — пуфакча жойи [rest] (у ердан сузиб келади); сузиш пайтида [_from] → [_to];
@@ -825,6 +1040,8 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
     final reduce = mq.disableAnimations;
     final g = _geometry(mq);
     final layout = g.layout;
+    // Катта ҳолатда ёки тортилаётганда/ёпишаётганда карточка аниқ баландликда (матн ойнаси қолган жойни эгаллайди).
+    final fillH = _big || _boxNow != null ? layout.cardMaxHeight : null;
     // Бет элементи ҳали ўлчанмаган (сурилиш/ўлчаш) — ёритиш аввалги жойида кутади, карточка йўқ.
     final pending = _page?.target != null && _target == null;
     if (!pending) {
@@ -879,8 +1096,12 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
               left: kAvaTourCardSide,
               right: kAvaTourCardSide,
               top: layout.cardTop,
-              bottom: layout.cardBottom == null ? null : size.height - layout.cardBottom!,
-              child: IgnorePointer(
+              // Катта, тортилаётган ёки ёпишаётган карточка — аниқ баландликда (тепа ва баландлик).
+              bottom: fillH != null || layout.cardBottom == null ? null : size.height - layout.cardBottom!,
+              height: fillH,
+              child: KeyedSubtree(
+                key: _cardFrameKey,
+                child: IgnorePointer(
                 ignoring: _moving || sheet != null,
                 child: AnimatedBuilder(
                   animation: _reveal,
@@ -906,18 +1127,20 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
                   child: _SizeReporter(
                     onSize: _onCardSize,
                     child: ConstrainedBox(
-                      constraints: BoxConstraints(maxHeight: layout.cardMaxHeight),
+                      constraints: BoxConstraints(maxHeight: fillH ?? layout.cardMaxHeight),
                       child: AnimatedSwitcher(
                         // Матн фақат очиқ карточкада алмашса силлиқ; йиғиқ ҳолда — дарҳол (ўлчам тоза).
                         duration: reduce || _reveal.value < 1 ? Duration.zero : const Duration(milliseconds: 200),
                         child: KeyedSubtree(
                           key: ValueKey(_cardTag),
-                          child: _card(context),
+                          // Дарахт тузилиши ўзгармайди (SizedBox доим): тортиш бошланганда тутқич қайта яратилмайди.
+                          child: SizedBox(height: fillH, child: _card(context, gripTop: g.gripTop, fill: fillH != null)),
                         ),
                       ),
                     ),
                   ),
                 ),
+              ),
               ),
             ),
           // Робот карточкадан (ва нурдан) кейин чизилади — қадамда карточка ичидаги ўрнида (сарлавҳа ёнида) кўринади,
@@ -961,15 +1184,36 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
   /// Карточка: сарлавҳа қатори (робот ўрни, «② 2 / 7», сарлавҳа, «×»; айланмайди), матн (жой етмаса — ўзи айланади,
   /// айлантириш чизиғи ва сўниш билан — [_AvaTourScrollBody]) ва остида доим кўринадиган тугмалар қатори. Учала
   /// қисмнинг табиий баландлиги ўлчанади ([_onPart] → [AvaTourCardFit]) — карточка мазмунига қараб жойлашади.
-  Widget _card(BuildContext context) {
+  /// [gripTop] — тутқич (`true` — тепа четда, `false` — пастки четда, `null` — йўқ); [fill] — карточка аниқ
+  /// баландликда (катта / тортилмоқда): матн ойнаси қолган бутун жойни эгаллайди.
+  Widget _card(BuildContext context, {bool? gripTop, bool fill = false}) {
     final c = context.ava;
     final tag = _cardTag;
-    final (header, content, footer) = switch (_phase) {
+    final (header0, content, footer0) = switch (_phase) {
       _Phase.greet => _greet(context),
       _Phase.step => _stepBody(context, _steps[_si]),
       _Phase.finish => _finishBody(context),
     };
+    // Тутқич ўлчанадиган қисм ичида (сарлавҳа ёки тугмалар қатори) — жойлашув уни ҳам ҳисоблайди.
+    final header = gripTop == true
+        ? Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            _grip(context, topEdge: true),
+            header0,
+          ])
+        : header0;
     Widget part(_CardPart p, Widget child) => _SizeReporter(onSize: (s) => _onPart(tag, p, s), child: child);
+    Widget footer = Container(
+      // Пастки тутқич бўлса — унинг ўзи оралиқ (матнга жой қолсин).
+      padding: EdgeInsets.fromLTRB(12, 6, 12, gripTop == false ? 2 : 10),
+      decoration: BoxDecoration(border: Border(top: BorderSide(color: c.line))),
+      child: footer0,
+    );
+    if (gripTop == false) {
+      footer = Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        footer,
+        _grip(context, topEdge: false),
+      ]);
+    }
     return Container(
       key: AvaTourView.cardKey,
       decoration: BoxDecoration(
@@ -987,6 +1231,7 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
             children: [
               part(_CardPart.header, header),
               Flexible(
+                fit: fill ? FlexFit.tight : FlexFit.loose,
                 child: _AvaTourScrollBody(
                   child: part(
                     _CardPart.body,
@@ -994,14 +1239,7 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
                   ),
                 ),
               ),
-              part(
-                _CardPart.footer,
-                Container(
-                  padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
-                  decoration: BoxDecoration(border: Border(top: BorderSide(color: c.line))),
-                  child: footer,
-                ),
-              ),
+              part(_CardPart.footer, footer),
             ],
           ),
         ),
@@ -1009,7 +1247,8 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
     );
   }
 
-  TextStyle _p(BuildContext context) => TextStyle(fontSize: 13.5, height: 1.5, color: context.ava.ink);
+  /// Матн; катта карточкада бироз каттароқ (намуна `.tcard.big .tb` 13,5 → 14,5).
+  TextStyle _p(BuildContext context) => TextStyle(fontSize: _big ? 14.5 : 13.5, height: 1.5, color: context.ava.ink);
 
   Widget _btn(String label, VoidCallback? onTap, {Key? key, bool primary = false, String? tooltip}) {
     final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(10));
@@ -1055,7 +1294,12 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
   /// унинг ўнгида «×»; сарлавҳа остида — қолган бутун эни (2026-12-19, 320 px ва катта шрифтда узун сарлавҳа 5–6
   /// қаторга бўлиниб матнга жой қолмасди).
   Widget _header(BuildContext context,
-      {required String eyebrow, required String title, required bool slot, required bool closable, Key? eyebrowKey}) {
+      {required String eyebrow,
+      required String title,
+      required bool slot,
+      required bool closable,
+      bool expandable = false,
+      Key? eyebrowKey}) {
     final t = context.ava;
     final top = Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
       Expanded(
@@ -1074,6 +1318,17 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
           ),
         ),
       ),
+      // ⤢ «Катталаштириш» / ⤡ «Кичрайтириш» — ёритиладиган жойи бор бетда (эга 2026-12-19).
+      if (expandable)
+        IconButton(
+          key: AvaTourView.expandKey,
+          tooltip: context.tr(_big ? 'tour_collapse' : 'tour_expand'),
+          visualDensity: VisualDensity.compact,
+          constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+          padding: EdgeInsets.zero,
+          icon: Icon(_big ? Icons.close_fullscreen_rounded : Icons.open_in_full_rounded, color: t.brandText, size: 20),
+          onPressed: _toggleExpand,
+        ),
       if (closable)
         IconButton(
           key: AvaTourView.closeKey,
@@ -1117,6 +1372,43 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
     );
   }
 
+  /// Тутқич (намуна `.grip`): ёритилган жой томонидаги четда; тортиш — карточка бармоқ билан катталашади/кичраяди,
+  /// тегиш (ёки клавиатурада Enter/Space) — ҳолатни алмаштиради.
+  Widget _grip(BuildContext context, {required bool topEdge}) {
+    final t = context.ava;
+    return GestureDetector(
+      key: AvaTourView.gripKey,
+      behavior: HitTestBehavior.opaque,
+      onVerticalDragStart: (_) => _dragStart(topEdge),
+      onVerticalDragUpdate: (d) => _dragUpdate(d.delta.dy),
+      onVerticalDragEnd: (_) => _dragEnd(),
+      onVerticalDragCancel: _dragEnd,
+      child: Semantics(
+        button: true,
+        label: context.tr('tour_resize'),
+        hint: context.tr(_big ? 'tour_collapse' : 'tour_expand'),
+        excludeSemantics: true,
+        child: InkWell(
+          onTap: _toggleExpand,
+          mouseCursor: SystemMouseCursors.resizeUpDown,
+          child: SizedBox(
+            height: kAvaTourGripHeight,
+            child: Center(
+              child: Container(
+                width: 46,
+                height: 5,
+                decoration: BoxDecoration(
+                  color: t.brand.withValues(alpha: 0.45),
+                  borderRadius: BorderRadius.circular(3),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   /// Жумлалар ва блоклар (робот ўчиқ бўлса роботга ишора қилувчи жумла йўқ).
   Widget _paras(BuildContext context, List<AvaTourPara> paras) {
     final t = context.ava;
@@ -1135,7 +1427,7 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
       final style = switch (p.style) {
         AvaTourParaStyle.body => _p(context),
         AvaTourParaStyle.strong => _p(context).copyWith(fontWeight: FontWeight.w800),
-        AvaTourParaStyle.sub => TextStyle(fontSize: 12.5, height: 1.5, color: t.ink2),
+        AvaTourParaStyle.sub => TextStyle(fontSize: _big ? 13.5 : 12.5, height: 1.5, color: t.ink2),
         AvaTourParaStyle.heading => _p(context).copyWith(fontWeight: FontWeight.w800),
       };
       out.add(Padding(
@@ -1365,7 +1657,8 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
     final enabled = !_moving;
     final target = page.target;
     // Робот шу ўринга келади ([avaTourRobotInCard]); ёритишсиз бетда — карточка тепасида, ⑦ да — ўз жойида.
-    final slot = _cfg.robot && target != null && target != AvaTourTarget.robot;
+    // Катта ҳолатда ⑦ да ҳам — робот карточка сарлавҳасидаги ўрнига киради (ёритилган жой карточка остида қолади).
+    final slot = _cfg.robot && target != null && (target != AvaTourTarget.robot || _big);
     final chips = _pi == 0 ? _chips(context, s) : null;
     final header = _header(
       context,
@@ -1374,6 +1667,7 @@ class _AvaTourViewState extends State<AvaTourView> with TickerProviderStateMixin
       title: context.tr(s.titleKey),
       slot: slot,
       closable: true,
+      expandable: _expandable,
     );
     final body = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (chips != null) chips,

@@ -294,6 +294,55 @@ void main() {
       });
     }
 
+    // Катта карточка (эга 2026-12-19): ⤢ билан бутун тур — 640 баландликда ҳар ёритиладиган бетда (⑦ ҳам) матндан
+    // камида ≈3 қатор кўринади (ихчамдаги ⑦ «≈1 қатор» чеклови йўқолади), тошиш йўқ, тугмалар босилади; ⤡ — ихчамга.
+    for (final scale in [1.0, 1.3, 1.5, 2.0]) {
+      for (final width in [320.0, 360.0, 412.0]) {
+        testWidgets('катта карточка: шрифт $scale, эни $width, баландлиги 640 — тошиш йўқ, матн ≥ 3 қатор', (t) async {
+          await pumpTour(t, screen: Size(width, 640), scale: scale);
+          final why = 'big s$scale w$width';
+          final big = avaTourBigCard(Size(width, 640), const EdgeInsets.only(top: _pad, bottom: _pad));
+          await t.tap(find.byKey(AvaTourView.startKey));
+          await t.pumpAndSettle();
+          expectButton(t, AvaTourView.expandKey, '$why ⤢');
+          await t.tap(find.byKey(AvaTourView.expandKey));
+          await t.pumpAndSettle();
+          var pages = 0;
+          for (; find.byKey(AvaTourView.beginKey).evaluate().isEmpty; pages++) {
+            expect(pages, lessThan(25), reason: why);
+            final step = '$why бет ${pages + 1}';
+            expect(t.takeException(), isNull, reason: step);
+            if (find.byKey(AvaTourView.expandKey).evaluate().isNotEmpty) {
+              final c = card(t);
+              expect(c.top, closeTo(big.top, 0.5), reason: '$step: катта');
+              expect(c.height, closeTo(big.height, 0.5), reason: '$step: катта');
+              expectButton(t, AvaTourView.expandKey, step);
+              expectButton(t, AvaTourView.gripKey, step);
+              expect(body(t).viewportDimension, greaterThanOrEqualTo(kAvaTourCardMinBody - 0.5),
+                  reason: '$step: матндан камида ≈3 қатор');
+            }
+            expectButton(t, AvaTourView.nextKey, step);
+            expectButton(t, AvaTourView.skipKey, step);
+            if (find.byKey(AvaTourView.ctaKey).evaluate().isNotEmpty) expectButton(t, AvaTourView.ctaKey, step);
+            if (find.byKey(AvaTourView.backKey).evaluate().isNotEmpty) expectButton(t, AvaTourView.backKey, step);
+            // ⑦ охирги бети: ⤡ — ихчамга қайтади, тошиш йўқ.
+            if (t.widget<Text>(find.byKey(AvaTourView.titleKey)).data == cyr['tour_ai_title'] &&
+                find.byKey(AvaTourView.ctaKey).evaluate().isNotEmpty) {
+              await t.tap(find.byKey(AvaTourView.expandKey));
+              await t.pumpAndSettle();
+              expect(t.takeException(), isNull, reason: '$step ⤡');
+              expectButton(t, AvaTourView.nextKey, '$step ⤡');
+              expect(card(t).height, lessThan(big.height - 1), reason: '$step: ихчам');
+            }
+            await t.tap(find.byKey(AvaTourView.nextKey));
+            await t.pumpAndSettle();
+          }
+          expect(pages, 19, reason: why);
+          expect(t.takeException(), isNull, reason: '$why якун');
+        });
+      }
+    }
+
     // ②…⑦ ҳамма бетлари (19), якун танлови ва танлов варағи: 640 баландликда тошиш йўқ, тугмалар карточка ичида
     // ва босилади, матндан камида ≈3 қатор кўринади.
     for (final scale in [1.0, 1.3, 1.5, 2.0]) {
@@ -318,11 +367,16 @@ void main() {
             final b = body(t);
             if (b.maxScrollExtent > 0) {
               expect(fade(t, AvaTourView.fadeBottomKey), 1, reason: '$step: давоми бор — сўниш');
-              // ⑦ — карточка робот (ёритилган жой) тепасида ва шу жой билан чекланган: 640 экранда энг тор эн ва катта
-              // шрифтда (320–360 px, 1.3+) матндан камида 1 қатор кўринади ва айланади; қолган бетларда — ≈3 қатор.
+              // ⑦ — ихчам карточка робот (ёритилган жой) тепасида ва шу жой билан чекланган: 640 экранда энг тор эн ва
+              // катта шрифтда (320–360 px, 1.3+) матн ойнаси жуда паст — шунда ⤢ бор ва катта ҳолатда ≥ 3 қатор (юқоридаги
+              // «катта карточка» тести); қолган бетларда ихчамда ҳам ≈3 қатор.
               final robotPage = t.widget<Text>(find.byKey(AvaTourView.titleKey)).data == cyr['tour_ai_title'];
-              expect(b.viewportDimension, greaterThanOrEqualTo(robotPage ? 24 : kAvaTourCardMinBody - 0.5),
-                  reason: '$step: матндан камида ${robotPage ? 1 : 3} қатор кўринади');
+              if (robotPage) {
+                expectButton(t, AvaTourView.expandKey, '$step: ⤢ бор');
+              } else {
+                expect(b.viewportDimension, greaterThanOrEqualTo(kAvaTourCardMinBody - 0.5),
+                    reason: '$step: матндан камида 3 қатор кўринади');
+              }
             }
             await t.tap(find.byKey(AvaTourView.nextKey));
             await t.pumpAndSettle();

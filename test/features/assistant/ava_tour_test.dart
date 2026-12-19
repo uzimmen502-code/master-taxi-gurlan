@@ -62,6 +62,9 @@ const _viewKeys = [
   'tour_finish_eyebrow',
   'tour_finish_title',
   'tour_sheet_sub',
+  'tour_expand',
+  'tour_collapse',
+  'tour_resize',
 ];
 
 void main() {
@@ -873,6 +876,223 @@ void main() {
         await t.pump(const Duration(milliseconds: 16));
       }
       expect(outcomes.single.end, AvaTourEnd.closed);
+    });
+
+    // ─── Катталаштириш (эга 2026-12-19 «маъқул, бошла»; намуна placeCard / wireGrips / act('expand')) ─────────
+    // Экран 360×780 (padding 0): катта карточка — тепа 8, баландлиги 780 − 64 − 8 − 8 = 700.
+    final bigBox = avaTourBigCard(const Size(360, 780), EdgeInsets.zero);
+    Rect card(WidgetTester t) => t.getRect(find.byKey(AvaTourView.cardKey));
+    bool isBig(WidgetTester t) {
+      final c = card(t);
+      return (c.top - bigBox.top).abs() < 0.5 && (c.height - bigBox.height).abs() < 0.5;
+    }
+
+    Rect el(AvaTourTarget id) => avaTourRectOf((id == AvaTourTarget.ad ? keys[AvaTourTarget.wallet]! : keys[id]!).currentContext)!;
+    String tooltip(WidgetTester t) => t.widget<IconButton>(find.byKey(AvaTourView.expandKey)).tooltip!;
+    double? bodyFont(WidgetTester t, String key) => t.widget<Text>(find.byKey(AvaTourView.paraKey(key))).style?.fontSize;
+
+    testWidgets('⤢ — катта (ҳолат қатори остидан пастки меню устигача, матн каттароқ); ⤡ — ихчам, жойни ёпмайди', (t) async {
+      await pumpTour(t);
+      await tap(t, AvaTourView.startKey);
+      expect(find.byKey(AvaTourView.expandKey), findsOneWidget);
+      expect(find.byKey(AvaTourView.gripKey), findsOneWidget);
+      expect(tooltip(t), tr('tour_expand'));
+      expect(isBig(t), isFalse);
+      expect(bodyFont(t, 'tour_buy_1_1'), 13.5);
+      await tap(t, AvaTourView.expandKey);
+      expect(isBig(t), isTrue);
+      expect(tooltip(t), tr('tour_collapse'));
+      expect(bodyFont(t, 'tour_buy_1_1'), 14.5);
+      expect(t.takeException(), isNull);
+      // Катта ҳолатда ҳам тугмалар карточка ичида ва босилади; робот карточка ўрнида.
+      expect(find.byKey(AvaTourView.nextKey).hitTestable(), findsOneWidget);
+      final robot = t.getRect(find.byKey(AvaTourView.robotKey));
+      expect((robot.topLeft - t.getRect(find.byKey(AvaTourView.robotSlotKey)).topLeft).distance, lessThan(0.5));
+      await tap(t, AvaTourView.expandKey);
+      expect(isBig(t), isFalse);
+      expect(card(t).overlaps(el(AvaTourTarget.search)), isFalse, reason: 'ихчам — ёритилган жойни ёпмайди');
+    });
+
+    testWidgets('танлов тур охиригача сақланади; ёритишсиз бет ва якунда тугма/тутқич йўқ; янги тур — ихчам', (t) async {
+      await pumpTour(t);
+      expect(find.byKey(AvaTourView.expandKey), findsNothing, reason: 'салом');
+      await tap(t, AvaTourView.startKey);
+      await tap(t, AvaTourView.expandKey);
+      await tap(t, AvaTourView.nextKey);
+      expect(page(t), 1);
+      expect(isBig(t), isTrue, reason: 'кейинги бет ҳам катта');
+      await goTo(t, 'tour_markets_title', 0);
+      expect(isBig(t), isTrue, reason: 'кейинги қадам ҳам катта');
+      await goTo(t, 'tour_business_title', 0);
+      expect(find.byKey(AvaTourView.expandKey), findsNothing, reason: 'ёритишсиз бет');
+      expect(find.byKey(AvaTourView.gripKey), findsNothing);
+      expect(isBig(t), isFalse);
+      await goTo(t, 'tour_business_title', 2);
+      expect(isBig(t), isTrue, reason: 'ёритиладиган бетда яна катта');
+      await toFinale(t);
+      expect(find.byKey(AvaTourView.expandKey), findsNothing, reason: 'якун');
+      await tap(t, AvaTourView.closeKey);
+      await t.tap(find.byKey(const ValueKey('start_tour')));
+      await t.pumpAndSettle();
+      await tap(t, AvaTourView.startKey);
+      expect(isBig(t), isFalse, reason: 'янги тур — ихчам');
+      expect(tooltip(t), tr('tour_expand'));
+    });
+
+    testWidgets('тутқич (карточка жой остида — тепа четда): тортиш юқорига — катта, пастга — ихчам; озгина — қайтади',
+        (t) async {
+      await pumpTour(t);
+      await tap(t, AvaTourView.startKey);
+      final c0 = card(t);
+      final grip = t.getRect(find.byKey(AvaTourView.gripKey));
+      expect(grip.center.dy, lessThan(c0.top + kAvaTourGripHeight + 0.5), reason: 'тепа четда');
+      // Озгина (ўртагача етмайди) — ихчамга қайтади.
+      await t.drag(find.byKey(AvaTourView.gripKey), const Offset(0, -40));
+      await settle(t);
+      expect(isBig(t), isFalse);
+      expect((card(t).top - c0.top).abs(), lessThan(1));
+      // Ўртадан ўтиб — катта.
+      await t.drag(find.byKey(AvaTourView.gripKey), const Offset(0, -500));
+      await settle(t);
+      expect(isBig(t), isTrue);
+      // Катта ҳолатда тутқич тепада; пастга тортиш — ихчам.
+      expect(t.getRect(find.byKey(AvaTourView.gripKey)).center.dy, lessThan(bigBox.top + kAvaTourGripHeight + 0.5));
+      await t.drag(find.byKey(AvaTourView.gripKey), const Offset(0, 500));
+      await settle(t);
+      expect(isBig(t), isFalse);
+      expect(card(t).overlaps(el(AvaTourTarget.search)), isFalse);
+    });
+
+    testWidgets('тутқич (карточка жой тепасида — пастки четда, ＋): пастга тортиш — катта; тегиш — алмаштиради',
+        (t) async {
+      await pumpTour(t);
+      await tap(t, AvaTourView.startKey);
+      await goTo(t, 'tour_business_title', 2);
+      expect(seen.last, AvaTourTarget.plus);
+      final c0 = card(t);
+      final grip = t.getRect(find.byKey(AvaTourView.gripKey));
+      expect(grip.center.dy, greaterThan(c0.bottom - kAvaTourGripHeight - 0.5), reason: 'пастки четда (＋ томонида)');
+      await t.drag(find.byKey(AvaTourView.gripKey), const Offset(0, 400));
+      await settle(t);
+      expect(isBig(t), isTrue);
+      // Тегиш (қимирламасдан) — алмаштиради.
+      await tap(t, AvaTourView.gripKey);
+      expect(isBig(t), isFalse);
+      expect(card(t).bottom, lessThanOrEqualTo(el(AvaTourTarget.plus).top), reason: 'ихчам — ＋ ни ёпмайди');
+      await tap(t, AvaTourView.gripKey);
+      expect(isBig(t), isTrue);
+    });
+
+    testWidgets('тортиш — бармоқ билан жонли (оралиқ баландлик); энг кичигида ҳам сарлавҳа ва тугмалар сиғади', (t) async {
+      await pumpTour(t);
+      await tap(t, AvaTourView.startKey);
+      final c0 = card(t);
+      final g = await t.startGesture(t.getCenter(find.byKey(AvaTourView.gripKey)));
+      await g.moveBy(const Offset(0, -30));
+      await t.pump();
+      await g.moveBy(const Offset(0, -60));
+      await t.pump();
+      final mid = card(t);
+      expect(mid.height, greaterThan(c0.height + 40));
+      expect((mid.bottom - c0.bottom).abs(), lessThan(1), reason: 'пастки чет жойида');
+      await g.moveBy(const Offset(0, 900));
+      await t.pump();
+      expect(t.takeException(), isNull, reason: 'тошиш йўқ');
+      final low = card(t);
+      expect(low.height, greaterThanOrEqualTo(kAvaTourGripMin));
+      expect(low.height, lessThan(c0.height));
+      expect(t.getRect(find.byKey(AvaTourView.nextKey)).bottom, lessThanOrEqualTo(low.bottom + 0.5));
+      await g.up();
+      await settle(t);
+      expect(isBig(t), isFalse);
+    });
+
+    testWidgets('⑦: катта ҳолатда робот карточка ўрнига киради; ихчамда — ўз жойига қайтади', (t) async {
+      await pumpTour(t);
+      await tap(t, AvaTourView.startKey);
+      await goTo(t, 'tour_ai_title', 0);
+      expect(find.byKey(AvaTourView.robotSlotKey), findsNothing);
+      await tap(t, AvaTourView.expandKey);
+      expect(isBig(t), isTrue);
+      final slot = t.getRect(find.byKey(AvaTourView.robotSlotKey));
+      expect((t.getRect(find.byKey(AvaTourView.robotKey)).topLeft - slot.topLeft).distance, lessThan(0.5));
+      await tap(t, AvaTourView.expandKey);
+      final screen = t.view.physicalSize / t.view.devicePixelRatio;
+      final rest = Rect.fromLTWH(screen.width - 12 - kAvaBubbleSize, 560, kAvaBubbleSize, kAvaBubbleSize);
+      expect((t.getRect(find.byKey(AvaTourView.robotKey)).topLeft - rest.topLeft).distance, lessThan(0.5));
+    });
+
+    testWidgets('ёпишиш анимацияси: оралиқ кадрлар бор; «ҳаракатни камайтириш»да — дарҳол', (t) async {
+      for (final reduce in [false, true]) {
+        await pumpTour(t, reduce: reduce);
+        for (var k = 0; k < 140; k++) {
+          await t.pump(const Duration(milliseconds: 16));
+        }
+        await t.tap(find.byKey(AvaTourView.startKey));
+        for (var k = 0; k < 170; k++) {
+          await t.pump(const Duration(milliseconds: 16));
+        }
+        final h0 = card(t).height;
+        await t.tap(find.byKey(AvaTourView.expandKey));
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 80));
+        final mid = card(t).height;
+        if (reduce) {
+          expect(isBig(t), isTrue, reason: 'дарҳол');
+        } else {
+          expect(mid, greaterThan(h0 + 1));
+          expect(mid, lessThan(bigBox.height - 1), reason: 'оралиқ кадр');
+        }
+        for (var k = 0; k < 30; k++) {
+          await t.pump(const Duration(milliseconds: 16));
+        }
+        expect(isBig(t), isTrue, reason: 'reduce=$reduce');
+        await t.tap(find.byKey(AvaTourView.closeKey));
+        for (var k = 0; k < 20; k++) {
+          await t.pump(const Duration(milliseconds: 16));
+        }
+        await t.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('кириш имкони: тугма ва тутқич номлари (Semantics), тутқич клавиатурада фокус олади', (t) async {
+      final h = t.ensureSemantics();
+      await pumpTour(t);
+      await tap(t, AvaTourView.startKey);
+      expect(find.bySemanticsLabel(tr('tour_resize')), findsOneWidget);
+      expect(find.byTooltip(tr('tour_expand')), findsOneWidget);
+      final ink = t.widget<InkWell>(find.descendant(of: find.byKey(AvaTourView.gripKey), matching: find.byType(InkWell)));
+      expect(ink.canRequestFocus, isTrue);
+      expect(ink.onTap, isNotNull);
+      h.dispose();
+    });
+  });
+
+  group('катталаштириш — соф ҳисоб', () {
+    test('катта карточка: ҳолат қатори остидан пастки меню устигача', () {
+      const pad = EdgeInsets.only(top: 24, bottom: 16);
+      final b = avaTourBigCard(const Size(360, 780), pad);
+      expect(b.top, 32);
+      expect(b.top + b.height, 780 - 16 - kAvaTourNavBand - 8);
+      expect(avaTourBigCard(const Size(360, 200), pad).height, kAvaTourGripMin, reason: 'жуда паст экран — энг кичиги');
+    });
+    test('тортилган баландлик: тепа тутқич юқорига / пастки тутқич пастга — катталашади; чегарада', () {
+      expect(avaTourDragHeight(300, -100, topEdge: true, max: 700), 400);
+      expect(avaTourDragHeight(300, 100, topEdge: true, max: 700), 200);
+      expect(avaTourDragHeight(300, 100, topEdge: false, max: 700), 400);
+      expect(avaTourDragHeight(300, -1000, topEdge: true, max: 700), 700);
+      expect(avaTourDragHeight(300, 1000, topEdge: true, max: 700), kAvaTourGripMin);
+      expect(avaTourDragHeight(300, 1000, topEdge: true, max: 700, min: 220), 220, reason: 'сарлавҳа + тугмалар');
+      expect(avaTourDragHeight(300, -1000, topEdge: false, max: 700, min: 220), 220);
+    });
+    test('ёпишиш: ихчам ва катта ўртасидан катта — катта (чегара — ихчам)', () {
+      expect(avaTourSnapBig(height: 501, compact: 300, big: 700), isTrue);
+      expect(avaTourSnapBig(height: 500, compact: 300, big: 700), isFalse, reason: 'роппа-роса ўрта — ихчам');
+      expect(avaTourSnapBig(height: 200, compact: 300, big: 700), isFalse);
+      expect(avaTourSnapBig(height: 600, compact: 900, big: 700), isFalse, reason: 'ихчам каттадан катта бўлса — катта билан');
+    });
+    test('робот ўрни тепа тутқич бўлса шунча пастда', () {
+      expect(avaTourRobotInCard(100, grip: kAvaTourGripHeight).top - avaTourRobotInCard(100).top, kAvaTourGripHeight);
     });
   });
 

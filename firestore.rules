@@ -570,6 +570,44 @@ service cloud.firestore {
               || request.resource.data.get('rating', 0) == 4.5);
     }
 
+    // Шаҳарлараро ЁШ ОРАЛИҒИ (эга 2026-12-19): аниқ ёш/сана рейс ҳужжатига ёзилмайди, фақат розилик
+    // берганларники. ЯГОНА рўйхат — илова `RideAgeRange` (lib/core/utils/ride_age_range.dart) ва сервер
+    // `functions/intercity_age_range.js` билан БИР ХИЛ.
+    //   `driverAgeRange`     — эгаси: рўйхатдаги қиймат (фақат `users/{токен}.showAgeRange == true` бўлса) ёки ўчириш;
+    //   `passengerAgeRanges` — фақат сервер (`updateDriverGenderStats`, Admin SDK), клиент тегмайди.
+    // Эски APK бу майдонларга тегмайди — ёзувлари аввалгидек ўтади. Тест: functions/test/intercity_age_range_rules.test.js
+    function rideAgeRanges() {
+      return ['18-24', '25-34', '35-44', '45-54', '55+'];
+    }
+
+    function callerShowsAgeRange() {
+      let uid = userDocIdFromPhoneToken();
+      return uid != ''
+          && exists(/databases/$(database)/documents/users/$(uid))
+          && get(/databases/$(database)/documents/users/$(uid)).data.get('showAgeRange', false) == true;
+    }
+
+    function intercityAgeCreateOk() {
+      let d = request.resource.data;
+      return !d.keys().hasAny(['passengerAgeRanges'])
+          && (!('driverAgeRange' in d)
+              || (d.driverAgeRange in rideAgeRanges() && callerShowsAgeRange()));
+    }
+
+    function intercityAgeUpdateOk() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return !changed.hasAny(['passengerAgeRanges'])
+          && (!changed.hasAny(['driverAgeRange'])
+              || !('driverAgeRange' in request.resource.data)
+              || (request.resource.data.driverAgeRange in rideAgeRanges() && callerShowsAgeRange()));
+    }
+
+    // Ёш оралиғи розилиги `users/{uid}.showAgeRange` — фақат ЭГАСИ ва фақат bool (админ ҳам ўзгартирмайди).
+    function usersShowAgeRangeOk(userId) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['showAgeRange'])
+          || (isOwner(userId) && request.resource.data.get('showAgeRange', false) is bool);
+    }
+
 
     function marshrutDispatchEventCreateOk() {
       return request.resource.data.keys().hasAll(['type', 'tripId', 'createdAt'])
@@ -1217,10 +1255,12 @@ service cloud.firestore {
                // Махфийлик 2-қисм (эга 2026-12-15): фақат сервер (walletFieldsUntouched изоҳи).
                'authUid', 'actorAlias'
              ])
+          && (!('showAgeRange' in request.resource.data) || request.resource.data.showAgeRange is bool)
           && (!('role' in request.resource.data) || request.resource.data.role == 'user');
 
       allow update: if (
           walletFieldsUntouched()
+          && usersShowAgeRangeOk(userId)
           && (
             // `usersCourierRolePromotion`/`usersLeaveCourierDemotion` ОЛИБ
             // ТАШЛАНДИ (D-SERVICE-4, D-CLEAN-1): курьерлик — `role` эмас,
@@ -3377,10 +3417,10 @@ service cloud.firestore {
       // Рейтинг — фақат сервер/админ (`intercityRating*Ok`, эга 2026-12-06).
       allow create: if isAdmin()
           || (isOwner(id) && intercityPublishGateOk()
-              && intercityRatingCreateOk());
+              && intercityRatingCreateOk() && intercityAgeCreateOk());
       allow update: if isAdmin()
           || (isOwner(id) && intercityPublishGateUpdateOk()
-              && intercityRatingUpdateOk())
+              && intercityRatingUpdateOk() && intercityAgeUpdateOk())
           || intercityDriverEntertainmentPatch();
       allow delete: if false;
 

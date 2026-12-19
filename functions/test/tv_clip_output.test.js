@@ -80,6 +80,7 @@ function fakeSdk() {
     PutObjectCommand: mk('put'),
     ListObjectsV2Command: mk('list'),
     DeleteObjectsCommand: mk('delete'),
+    GetObjectCommand: mk('get'),
   };
 }
 
@@ -437,7 +438,39 @@ async function testPurge() {
   }
 }
 
+// ── 10. getJson (лента саҳифасини қайта штамплаш, эга 2026-12-19) ───
+async function testGetJson() {
+  const objects = new Map([['feed/v1/g/all/p1.json', '{"v":"v1","builtAtMs":5,"clips":[{"id":"a"}]}']]);
+  const sent = [];
+  const client = {
+    async send(cmd) {
+      sent.push(cmd);
+      if (cmd.type !== 'get') return {};
+      if (cmd.input.Key === 'boom') throw Object.assign(new Error('R2 503'), {name: 'InternalError'});
+      const body = objects.get(cmd.input.Key);
+      if (body === undefined) {
+        throw Object.assign(new Error('nope'), {name: 'NoSuchKey', $metadata: {httpStatusCode: 404}});
+      }
+      return {Body: {transformToString: async () => body}};
+    },
+  };
+  const r2 = new R2Output({client, bucket: 'ava-video', sdk: fakeSdk()});
+  const page = await r2.getJson('feed/v1/g/all/p1.json');
+  check('[r2] getJson: JSON qaytadi, bucket/kalit to\'g\'ri',
+      page && page.builtAtMs === 5 && page.clips[0].id === 'a' &&
+      sent[0].input.Bucket === 'ava-video' && sent[0].input.Key === 'feed/v1/g/all/p1.json');
+  check('[r2] getJson: kalit yo\'q (NoSuchKey/404) - null', (await r2.getJson('feed/v1/x/all/p1.json')) === null);
+  let threw = false;
+  try {
+    await r2.getJson('boom');
+  } catch (_) {
+    threw = true;
+  }
+  check('[r2] getJson: boshqa xato - tashlanadi (yashirilmaydi)', threw);
+}
+
 async function main() {
+  await testGetJson();
   await testFirebaseUnchanged();
   await testR2Upload();
   testContentTypes();

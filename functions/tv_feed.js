@@ -474,63 +474,108 @@ function buildFeedPages(clips, meta, perPage = FEED_PAGE_SIZE) {
 //      → ҳар ўзгариш `onTvClipSocialPublish` (onWrite) орқали
 //      `server_config/tv_feed_dirty` белгисини оширади ([feedClipChangeRelevant]).
 //   2. `tv_clip_stats` дельталари (кўриш/лайк/изоҳ) — триггерсиз коллекция,
-//      кичик (кунда йиғилади) → ҳар юришда ўқилади, имзоси [feedStatsSignature].
+//      кунда йиғилади; имзоси [feedStatsSignature]. A2-03 (эга 2026-12-19): фақат таъсир қила оладиган
+//      юришда ўқилади — 60 дақиқа ўтгач ёки қайта қуришда ([decideFeedRunWithoutStats]); skip = 2 read.
 //   3. ВАҚТ: ягона чегара — янги товар/хизматнинг 24 соатлик ойнаси
 //      ([isFreshNonNews]: `news` → `all` га ўтади). Кейинги чегара
 //      [nextFeedBoundaryMs]. Янгилик/реклама муддати тугаши эса ҳужжат
 //      `status`ини ўзгартиради (`expireTvContent`) → 1-банд.
 //   4. ЭГА ВИЗИТКАСИ (`tv_public_profiles`, `tv_shops`; эга 2026-12-15): триггер ЙЎҚ —
 //      белги оширилмайди. Ҳар қайта қуришда (ҳар қандай сабаб) эгалар ўқилади, ўзгарган
-//      исм/расм саҳифа хешини ўзгартиради; энг кечи — кейинги тўлиқ қуришда
-//      ([feedFullRebuildMs], ≤ 5 соат < иловадаги 6 соат). Skip юришида ўқилмайди.
+//      исм/расм саҳифа хешини ўзгартиради; энг кечи — кунлик тўлиқ қуришда
+//      (Тошкент 04:00, эга 2026-12-19). Skip/штамп юришида ўқилмайди.
 //   `builtAtMs` — фақат метадата (клиент 6 соатдан эски саҳифани ташлайди),
-//   хешга КИРМАЙДИ; уни янги тутиш учун ҳар [FEED_FULL_REBUILD_MS] да барча
-//   саҳифалар мажбуран қайта ёзилади.
+//   хешга КИРМАЙДИ; уни янги тутиш учун ҳар [FEED_STAMP_EVERY_MS] да барча
+//   саҳифалар R2'дан ўқилиб, фақат `builtAtMs` янгиланиб қайта ёзилади (штамп,
+//   Firestore'сиз) ёки шу пайтдаги қайта қуришда мажбуран ёзилади.
 // ─────────────────────────────────────────────────────────────────────
 
-/**
- * Хавфсизлик: шунча вақтда камида бир марта ТЎЛИҚ қайта қуриш — барча
- * клиплар ўқилади ва барча саҳифалар ёзилади (белги ўтказиб юборилган
- * бўлса ҳам эски маълумот бундан узоқ турмайди; `builtAtMs` клиентнинг
- * 6 соатлик чегарасидан анча янги қолади).
- */
-const FEED_FULL_REBUILD_MS = 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
 
 /**
- * Эга 2026-12-14: «ҳозир бир соат қолсин, видеолар ҳар мингтага ошганида вақт ҳам 120 дақиқага ошиб борсин» —
- * ҳар 1000 фаол клипга +120 дақиқа ([feedFullRebuildMs]).
+ * Эга 2026-12-19 («кўчир, бу мени талабим»): ТЎЛИҚ қайта қуриш (барча клиплар + stats + эгалар, барча
+ * саҳифалар, R2 рўйхати) кунига БИР марта, Тошкент вақти билан шу соатда. Аввалги эга 2026-12-14 қоидаси
+ * (1 соат + ҳар 1000 клипга 120 дақ, кўпи билан 5 соат) БЕКОР. 03:30 да `reconcileTvProfileViews` stats'ни
+ * клипларга йиғади — 04:00 даги тўлиқ қуриш йиғилган сонлар билан.
  */
-const FEED_FULL_REBUILD_STEP_MS = 120 * 60 * 1000;
-const FEED_FULL_REBUILD_STEP_CLIPS = 1000;
+const FEED_DAILY_FULL_HOUR = 4;
+
+/** Asia/Tashkent = UTC+5 (ёзги вақт йўқ). */
+const FEED_TZ_OFFSET_MS = 5 * HOUR_MS;
 
 /**
- * Юқори чегара 5 соат: илова 6 соатдан эски саҳифани ташлайди (`tv_feed_cdn.dart` `maxAge`) ва Firestore'га
- * қайтади. 2000+ клипда эга қоидаси шу чегарага етади — ундан узоғи учун саҳифаларни Firestore'сиз қайта
- * штамплаш керак (PROPOSED, эгага айтилган 2026-12-14).
+ * Илова (APK ≤ 151, `tv_feed_cdn.dart` `maxAge`) шундан эски `builtAtMs`ли саҳифани ташлайди ва Firestore'га
+ * қайтади. Ўзгармас — илова билан бир хил бўлиши керак.
  */
-const FEED_FULL_REBUILD_MAX_MS = 5 * 60 * 60 * 1000;
+const FEED_CLIENT_MAX_AGE_MS = 6 * HOUR_MS;
+
+/**
+ * Штамп оралиғи (эга 2026-12-19: тўлиқ қуришлар орасида ≤ 5 соатда): барча саҳифаларнинг `builtAtMs`и
+ * Firestore'сиз янгиланади. 4 соат — R2 хатосида 2 соат захира (24 та 5 дақиқалик уриниш) [FEED_CLIENT_MAX_AGE_MS]
+ * гача.
+ */
+const FEED_STAMP_EVERY_MS = 4 * HOUR_MS;
 
 /**
  * Эга 2026-12-14 «60 дақиқа»: фақат статистика (кўриш/лайк/изоҳ сонлари) ўзгарса, лента охирги қуришдан
  * камида шунча ўтгач қайта қурилади. Тартибга таъсир қилмайди — фақат кўрсатиладиган сонлар кечикади.
+ * Эга 2026-12-19: ҳозирча 60 дақиқа қолади (кунлик қилиш — алоҳида қарор). КУНЛИК қилиш учун ШУ қатор:
+ * `= DAY_MS` — шунда сонлар кунлик тўлиқ қуришда (ёки клип ўзгарган қайта қуришда) янгиланади.
  */
 const FEED_STATS_MIN_MS = 60 * 60 * 1000;
 
 /**
- * Тўлиқ қайта қуриш оралиғи фаол клиплар сонига қараб.
- * @param {number} clips охирги қуришдаги фаол клиплар сони.
- * @return {number} мс.
+ * Энг охирги кунлик тўлиқ қуриш лаҳзаси (Тошкент [FEED_DAILY_FULL_HOUR]:00), `nowMs` дан кеч эмас.
+ * @param {number} nowMs вақт.
+ * @return {number} мс (UTC epoch).
  */
-function feedFullRebuildMs(clips) {
-  const n = Math.max(0, Math.trunc(Number(clips)) || 0);
-  const ms = FEED_FULL_REBUILD_MS + Math.floor(n / FEED_FULL_REBUILD_STEP_CLIPS) * FEED_FULL_REBUILD_STEP_MS;
-  return Math.min(ms, FEED_FULL_REBUILD_MAX_MS);
+function feedDailyFullBoundaryMs(nowMs) {
+  const local = nowMs + FEED_TZ_OFFSET_MS;
+  let b = Math.floor(local / DAY_MS) * DAY_MS + FEED_DAILY_FULL_HOUR * HOUR_MS - FEED_TZ_OFFSET_MS;
+  if (b > nowMs) b -= DAY_MS;
+  return b;
+}
+
+/**
+ * Кунлик тўлиқ қуриш вақти келдими: охирги тўлиқ қуриш энг сўнгги 04:00 дан олдин (ёки йўқ/келажакда — бузуқ).
+ * [fullEveryMs] — ФАҚАТ тестлар учун: берилса, ёшга қараб (аввалги каби).
+ * @param {object} meta мета.
+ * @param {number} nowMs вақт.
+ * @param {number} [fullEveryMs] тест учун.
+ * @return {{due: boolean, reason: string}}
+ */
+function feedFullDue(meta, nowMs, fullEveryMs) {
+  const last = Number((meta || {}).lastFullAtMs) || 0;
+  if (Number.isFinite(fullEveryMs) && fullEveryMs > 0) {
+    const age = nowMs - last;
+    return {due: !(age >= 0 && age < fullEveryMs), reason: 'safety_interval'};
+  }
+  if (last > nowMs) return {due: true, reason: 'safety_interval'};
+  return {due: last < feedDailyFullBoundaryMs(nowMs), reason: 'daily_full'};
+}
+
+/**
+ * Штамп вақти келдими: барча саҳифалар охирги марта ёзилганидан (`lastStampAtMs`; эски метада — `lastFullAtMs`)
+ * [stampEveryMs] ўтган ёки вақт бузуқ. Инвариант: ҳар саҳифанинг `builtAtMs`и ≥ `lastStampAtMs`.
+ * @param {object} meta мета.
+ * @param {number} nowMs вақт.
+ * @param {number} [stampEveryMs] берилмаса — [FEED_STAMP_EVERY_MS].
+ * @return {boolean}
+ */
+function feedStampDue(meta, nowMs, stampEveryMs) {
+  const m = meta || {};
+  const every = Number.isFinite(stampEveryMs) && stampEveryMs > 0 ? stampEveryMs : FEED_STAMP_EVERY_MS;
+  const last = Number(m.lastStampAtMs) || Number(m.lastFullAtMs) || 0;
+  const since = nowMs - last;
+  return !(since >= 0 && since < every);
 }
 
 /**
  * `server_config/tv_feed_meta` схемаси версияси (бошқача бўлса — тўлиқ қуриш).
  * 2 (эга 2026-12-15): `pages`да `v2` калитлари ҳам — deploy'дан кейинги биринчи юриш тўлиқ қуради ва `v2`ни
- * дарҳол ёзади (акс ҳолда ўзгариш бўлмаса соатлик тўлиқ қуришгача кутарди).
+ * дарҳол ёзади (акс ҳолда ўзгариш бўлмаса навбатдаги тўлиқ қуришгача кутарди).
+ * Кунлик тўлиқ қуриш + штамп (эга 2026-12-19) версияни ОШИРМАЙДИ: янги `lastStampAtMs` йўқ бўлса — `lastFullAtMs`.
  */
 const FEED_META_VERSION = 2;
 
@@ -653,19 +698,69 @@ function nextFeedBoundaryMs(items, nowMs) {
 }
 
 /**
+ * Эганинг «60 дақиқа» қоидаси (эга 2026-12-14, [FEED_STATS_MIN_MS]) шу юришда ишлай оладими: охирги қуришдан
+ * ВА охирги статистика текширувидан (`statsCheckedAtMs`, A2-03) [statsMinMs] ўтган (вақт бузуқ — хавфсиз томон:
+ * ҳа). `false` бўлса `tv_clip_stats` имзоси қарорга ТАЪСИР ҚИЛМАЙДИ. [decideFeedRun] ва
+ * [decideFeedRunWithoutStats] учун ЯГОНА шарт (7-банд).
+ *
+ * `statsCheckedAtMs` (A2-03, эга 2026-12-19): статистика ўқилиб, ўзгармаган бўлса builder шу вақтни ёзади —
+ * аввал бундай ҳолатда кейинги ҲАР 5 дақиқалик юриш бутун коллекцияни қайта ўқирди (тунда, тинч пайтда ҳам).
+ * Энди статистика соатига кўпи билан бир марта ўқилади; сон кечикиши аввалгидек ≤ 60 дақиқа (+1 тик).
+ * Қайта қуришда мета бутун ёзилади — бу майдон тушиб қолади (`lastBuildAtMs` унинг ўрнини босади).
+ * @param {object|null} meta `server_config/tv_feed_meta`.
+ * @param {number} nowMs юриш вақти.
+ * @param {number} [statsMinMs] берилмаса — [FEED_STATS_MIN_MS].
+ * @return {boolean}
+ */
+function feedStatsDue(meta, nowMs, statsMinMs) {
+  const m = meta || {};
+  const minMs = Number.isFinite(statsMinMs) ? statsMinMs : FEED_STATS_MIN_MS;
+  const since = (v) => nowMs - (Number(v) || 0);
+  const ok = (d) => d >= 0 && d < minMs;
+  const build = since(m.lastBuildAtMs);
+  if (!ok(build)) {
+    // Охирги қуришдан 60 дақ ўтган: охирги текширув ҳам 60 дақиқадан эски бўлса (ёки йўқ/бузуқ) — вақти келди.
+    return m.statsCheckedAtMs === undefined || m.statsCheckedAtMs === null || !ok(since(m.statsCheckedAtMs));
+  }
+  return false;
+}
+
+/**
+ * A2-03 (эга 2026-12-19 «розиман тузат»): `tv_clip_stats`ни ЎҚИМАСДАН қарор чиқариб бўладими.
+ * Аввал ҳар 5 дақиқалик юриш «ўтказаман» қароридан ОЛДИН бутун `tv_clip_stats`ни ўқирди, ваҳоланки 60 дақиқа
+ * ичида статистика қарорга таъсир қилмайди ([feedStatsDue] — йўқ). Шу ҳолатда мета имзоси билан чиқарилган
+ * қарор ҳақиқий имзо билан чиқариладиганидан фарқ қилмайди → `skip` ёки `stamp` бўлса — шу қарор қайтади
+ * (статистика ўқилмайди; штамп Firestore'дан фақат белги + мета). Акс ҳолда `null`: статистика ўқилади —
+ * қайта қуришда сонлар учун ёки имзони солиштириш учун (хулқ айни).
+ * @param {{meta: object|null, marker: string|null, nowMs: number,
+ *   fullEveryMs?: number, statsMinMs?: number, stampEveryMs?: number}} o [decideFeedRun] кириши (`statsSig`сиз).
+ * @return {{action: string, reason: string}|null}
+ */
+function decideFeedRunWithoutStats(o) {
+  const meta = o.meta || null;
+  if (!meta || meta.v !== FEED_META_VERSION) return null;
+  if (feedStatsDue(meta, o.nowMs, o.statsMinMs)) return null;
+  const d = decideFeedRun({...o, statsSig: meta.statsSig});
+  return d.action === 'skip' || d.action === 'stamp' ? d : null;
+}
+
+/**
  * Шу юришда нима қилиш керак.
- *   full    — мета йўқ/эски версия ёки охирги тўлиқ қуришдан
- *             [fullEveryMs] ўтган: барча клиплар ўқилади, барча саҳифалар
- *             ёзилади, R2 префикси рўйхатланиб эскилари ўчирилади;
+ *   full    — мета йўқ/эски версия ёки кунлик тўлиқ қуриш вақти келди ([feedFullDue], Тошкент 04:00, эга
+ *             2026-12-19): барча клиплар ўқилади, барча саҳифалар ёзилади, R2 префикси рўйхатланиб эскилари
+ *             ўчирилади;
  *   rebuild — белги ўзгарган, статистика ўзгарган ва охирги қуришдан
  *             [statsMinMs] ўтган, вақт чегараси ўтган ёки белги
  *             ҳужжати ҳали йўқ (триггер ҳали ёзмаган — ишонмаймиз):
  *             клиплар ўқилади, фақат хеши ўзгарган саҳифалар ёзилади;
+ *             `stamp: true` — штамп вақти ҳам келган: БАРЧА саҳифалар ёзилади (алоҳида штамп керак эмас);
+ *   stamp   — ўзгариш йўқ, лекин штамп вақти келди ([feedStampDue]): саҳифалар R2'дан ўқилиб, фақат
+ *             `builtAtMs` янгиланиб қайта ёзилади (Firestore'дан клип/stats/эга ўқилмайди);
  *   skip    — ҳеч нарса ўзгармаган (ёки фақат статистика, [statsMinMs] ичида).
- * [fullEveryMs] берилмаса — [feedFullRebuildMs] (мета `clips`).
  * @param {{meta: object|null, marker: string|null, statsSig: string,
- *   nowMs: number, fullEveryMs?: number, statsMinMs?: number}} o
- * @return {{action: string, reason: string}}
+ *   nowMs: number, fullEveryMs?: number, statsMinMs?: number, stampEveryMs?: number}} o
+ *   `fullEveryMs` — фақат тест учун ([feedFullDue]).
+ * @return {{action: string, reason: string, stamp?: boolean}}
  */
 function decideFeedRun(o) {
   const meta = o.meta || null;
@@ -673,26 +768,21 @@ function decideFeedRun(o) {
   if (!meta || meta.v !== FEED_META_VERSION) {
     return {action: 'full', reason: 'no_meta'};
   }
-  const fullEveryMs = o.fullEveryMs || feedFullRebuildMs(meta.clips);
-  const age = nowMs - (Number(meta.lastFullAtMs) || 0);
-  if (!(age >= 0 && age < fullEveryMs)) {
-    return {action: 'full', reason: 'safety_interval'};
-  }
+  const full = feedFullDue(meta, nowMs, o.fullEveryMs);
+  if (full.due) return {action: 'full', reason: full.reason};
+  const stamp = feedStampDue(meta, nowMs, o.stampEveryMs);
   if (o.marker === null || o.marker === undefined) {
-    return {action: 'rebuild', reason: 'no_marker'};
+    return {action: 'rebuild', reason: 'no_marker', stamp};
   }
-  if (o.marker !== meta.marker) return {action: 'rebuild', reason: 'clips_changed'};
-  if (o.statsSig !== meta.statsSig) {
-    const statsMinMs = Number.isFinite(o.statsMinMs) ? o.statsMinMs : FEED_STATS_MIN_MS;
-    const sinceBuild = nowMs - (Number(meta.lastBuildAtMs) || 0);
-    if (!(sinceBuild >= 0 && sinceBuild < statsMinMs)) {
-      return {action: 'rebuild', reason: 'stats_changed'};
-    }
+  if (o.marker !== meta.marker) return {action: 'rebuild', reason: 'clips_changed', stamp};
+  if (o.statsSig !== meta.statsSig && feedStatsDue(meta, nowMs, o.statsMinMs)) {
+    return {action: 'rebuild', reason: 'stats_changed', stamp};
   }
   const nb = Number(meta.nextBoundaryMs);
   if (Number.isFinite(nb) && nb > 0 && nowMs >= nb) {
-    return {action: 'rebuild', reason: 'time_boundary'};
+    return {action: 'rebuild', reason: 'time_boundary', stamp};
   }
+  if (stamp) return {action: 'stamp', reason: 'stamp_due'};
   return {action: 'skip', reason: 'unchanged'};
 }
 
@@ -743,12 +833,14 @@ module.exports = {
   FEED_FIELDS,
   FEED_OWNER_FIELDS,
   FEED_OWNER_READ_CHUNK,
-  FEED_FULL_REBUILD_MS,
-  FEED_FULL_REBUILD_STEP_MS,
-  FEED_FULL_REBUILD_STEP_CLIPS,
-  FEED_FULL_REBUILD_MAX_MS,
+  FEED_DAILY_FULL_HOUR,
+  FEED_TZ_OFFSET_MS,
+  FEED_CLIENT_MAX_AGE_MS,
+  FEED_STAMP_EVERY_MS,
   FEED_STATS_MIN_MS,
-  feedFullRebuildMs,
+  feedDailyFullBoundaryMs,
+  feedFullDue,
+  feedStampDue,
   FEED_META_VERSION,
   FEED_PUT_CONCURRENCY,
   FEED_IRRELEVANT_KEYS,
@@ -770,6 +862,8 @@ module.exports = {
   feedStatsSignature,
   feedPageHash,
   nextFeedBoundaryMs,
+  feedStatsDue,
+  decideFeedRunWithoutStats,
   decideFeedRun,
   planFeedWrites,
 };

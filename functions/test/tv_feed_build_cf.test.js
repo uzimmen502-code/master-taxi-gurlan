@@ -33,17 +33,27 @@ const ts = (ms) => admin.firestore.Timestamp.fromMillis(ms);
 /** Сохта R2: хотирада объектлар + ҳар амал ёзилади. */
 function fakeR2() {
   const store = new Map();
-  const ops = {put: [], list: 0, del: []};
+  const ops = {put: [], list: 0, del: [], get: []};
   let failKey = null;
+  let failGetKey = null;
   return {
     store, ops,
     failOn(key) {
       failKey = key;
     },
+    failGetOn(key) {
+      failGetKey = key;
+    },
     async putJson(key, obj) {
       if (key === failKey) throw new Error('R2 put boom');
       ops.put.push(key);
       store.set(key, JSON.parse(JSON.stringify(obj)));
+    },
+    // Штамп (эга 2026-12-19): R2Output.getJson каби — йўқ калит → null.
+    async getJson(key) {
+      ops.get.push(key);
+      if (key === failGetKey) throw new Error('R2 get boom');
+      return store.has(key) ? JSON.parse(JSON.stringify(store.get(key))) : null;
     },
     async listKeys(prefix) {
       ops.list++;
@@ -58,6 +68,7 @@ function fakeR2() {
     reset() {
       ops.put.length = 0;
       ops.del.length = 0;
+      ops.get.length = 0;
       ops.list = 0;
     },
   };
@@ -86,6 +97,33 @@ function spyDb({failGetAll = null} = {}) {
     },
   };
 }
+
+/**
+ * Ҳужжат ўқишлари ҳисоблагичи (A2-03, эга 2026-12-19) — Firestore ҳисоб қоидаси бўйича: сўров — қайтган
+ * ҳужжатлар сони (бўш натижа — 1), `getAll`/`doc.get()` — ҳар ҳужжат 1 (`DocumentReference.get` ичида `getAll`).
+ * SDK прототипларида — builder қайси йўл билан ўқиса ҳам саналади; фақат [run] ичида (`on`).
+ */
+const reads = {on: false, total: 0, byCol: new Map()};
+{
+  const {Firestore, Query} = require('@google-cloud/firestore');
+  const add = (col, n) => {
+    if (!reads.on) return;
+    reads.total += n;
+    reads.byCol.set(col, (reads.byCol.get(col) || 0) + n);
+  };
+  const qGet = Query.prototype.get;
+  Query.prototype.get = async function(...a) {
+    const snap = await qGet.apply(this, a);
+    add(this._queryOptions.collectionId, Math.max(1, snap.size));
+    return snap;
+  };
+  const getAll = Firestore.prototype.getAll;
+  Firestore.prototype.getAll = function(...refs) {
+    for (const r of refs) if (r && r.path) add(r.parent.id, 1);
+    return getAll.apply(this, refs);
+  };
+}
+const readsOf = (col) => reads.byCol.get(col) || 0;
 
 const results = [];
 const check = async (name, fn) => {
@@ -143,8 +181,15 @@ async function writeClip(id, patch, {del = false} = {}) {
 
 async function run(r2, nowMs, extra = {}, spyOpts = {}) {
   const db = spyDb(spyOpts);
-  const res = await build.runTvFeedBuild({db, admin, auth: fakeAuth, out: r2, nowMs, log: quietLog, ...extra});
-  return {res, calls: db.calls, gets: db.gets};
+  reads.total = 0;
+  reads.byCol.clear();
+  reads.on = true;
+  try {
+    const res = await build.runTvFeedBuild({db, admin, auth: fakeAuth, out: r2, nowMs, log: quietLog, ...extra});
+    return {res, calls: db.calls, gets: db.gets, reads: reads.total, byCol: new Map(reads.byCol)};
+  } finally {
+    reads.on = false;
+  }
 }
 
 /** `getAll` йўлларидан шу коллекцияникилари (тартибланган). */
@@ -247,25 +292,26 @@ async function main() {
 
   await check('B7 24 soat chegarasi — g3 news’dan all’ga o‘tadi (hujjat o‘zgarmagan)', async () => {
     const b = T0 - 2 * H + 24 * H;
-    // Хавфсизлик тўлиқ қуриши аралашмасин — қисқа интервал эмас, катта интервал.
+    // Хавфсизлик тўлиқ қуриши ва штамп (эга 2026-12-19) аралашмасин — катта интервал.
+    const quiet = {fullEveryMs: 48 * H, stampEveryMs: 48 * H};
     r2.reset();
-    const pre = await run(r2, b - 1, {fullEveryMs: 48 * H});
+    const pre = await run(r2, b - 1, quiet);
     assert.strictEqual(pre.res.result, 'skipped_unchanged');
-    const {res} = await run(r2, b, {fullEveryMs: 48 * H});
+    const {res} = await run(r2, b, quiet);
     assert.deepStrictEqual([res.result, res.reason], ['rebuilt', 'time_boundary']);
     assert.deepStrictEqual(r2.store.get('feed/v1/g/news/p1.json').clips.map((c) => c.id), []);
     assert.ok(r2.store.get('feed/v1/g/all/p1.json').clips.some((c) => c.id === 'g3'));
     assert.strictEqual((await meta()).nextBoundaryMs, null);
   });
 
-  await check('B8 60 daqiqa — xavfsizlik to‘liq qurishi: hamma sahifa qayta yoziladi (builtAtMs yangilanadi)', async () => {
+  await check('B8 kunlik to‘liq qurish (Toshkent 04:00, ega 2026-12-19): hamma sahifa qayta yoziladi (builtAtMs yangilanadi)', async () => {
     const m0 = await meta();
     r2.reset();
-    // Сукут интервал (60 дақ): охирги тўлиқ қуриш T0 да эди, B7 — 22 соат кейин.
-    assert.ok(m0.lastBuildAtMs - m0.lastFullAtMs >= tvFeed.FEED_FULL_REBUILD_MS);
+    // Охирги тўлиқ қуриш T0 да (12-14 11:00 Тошкент); B7 — 22 соат кейин, 12-15 04:00 дан ўтган.
+    assert.ok(m0.lastFullAtMs < tvFeed.feedDailyFullBoundaryMs(m0.lastBuildAtMs));
     const now = m0.lastBuildAtMs + 1000;
     const {res} = await run(r2, now);
-    assert.deepStrictEqual([res.result, res.reason, res.pagesWritten, r2.ops.list], ['rebuilt_full', 'safety_interval', 12, 1]);
+    assert.deepStrictEqual([res.result, res.reason, res.pagesWritten, r2.ops.list], ['rebuilt_full', 'daily_full', 12, 1]);
     assert.ok([...r2.store.values()].every((p) => p.builtAtMs === now));
     assert.strictEqual((await meta()).lastFullAtMs, now);
   });
@@ -384,8 +430,9 @@ async function main() {
     assert.strictEqual(r2.store.get('feed/v1/g/all/p1.json').clips.find((c) => c.id === 'g1').ownerPhotoUrl,
         'https://p/ali.jpg', 'eski rasm — to‘liq qurishgacha (qabul qilingan eskirish)');
     r2.reset();
-    const b = await run(r2, m0.lastFullAtMs + tvFeed.FEED_FULL_REBUILD_MS);
-    assert.deepStrictEqual([b.res.result, b.res.reason], ['rebuilt_full', 'safety_interval']);
+    // Эга 2026-12-19: навбатдаги тўлиқ қуриш — эртанги Тошкент 04:00.
+    const b = await run(r2, tvFeed.feedDailyFullBoundaryMs(m0.lastFullAtMs) + 24 * H);
+    assert.deepStrictEqual([b.res.result, b.res.reason], ['rebuilt_full', 'daily_full']);
     assert.strictEqual(getsOf(b.gets, 'tv_public_profiles').length, 3, 'to‘liq qurishda ham har ega bir marta');
     assert.strictEqual(r2.store.get('feed/v1/g/all/p1.json').clips.find((c) => c.id === 'g1').ownerPhotoUrl,
         'https://p/ali2.jpg');
@@ -500,6 +547,265 @@ async function main() {
     const {res} = await run(r2, m0.lastBuildAtMs + 60000);
     assert.deepStrictEqual([res.result, res.reason], ['rebuilt_full', 'no_meta']);
     assert.ok(v2Pages().length > 0 && v2Pages().length === [...r2.store.keys()].filter((k) => k.startsWith('feed/v1/')).length);
+  });
+
+  // ── A2-03 (эга 2026-12-19 «розиман тузат»): `tv_clip_stats` фақат таъсир қила оладиган юришда ўқилади ──
+  const statsDocs = async () => (await realDb.collection('tv_clip_stats').get()).size;
+  const activeClips = async () => (await clips.where('status', '==', 'active').get()).size;
+  const noFull = {fullEveryMs: 48 * H};
+
+  await check('B20 skip (60 daqiqa ichida, stats bor) — ROPPA-ROSA 2 read: belgi + meta; tv_clip_stats SO‘RALMAYDI', async () => {
+    const m0 = await meta();
+    await realDb.doc('tv_clip_stats/g1').set({viewCount: 50});
+    r2.reset();
+    const r = await run(r2, m0.lastBuildAtMs + 5 * 60000);
+    assert.deepStrictEqual([r.res.result, r.res.reason, r.res.statsRead], ['skipped_unchanged', 'unchanged', false]);
+    assert.deepStrictEqual([r.reads, r.res.readsEstimate, readsOf('server_config')], [2, 2, 2]);
+    assert.deepStrictEqual([...r.byCol], [['server_config', 2]]);
+    assert.ok(!r.calls.includes('tv_clip_stats') && !r.calls.includes('tv_clips'), `calls: ${r.calls}`);
+    assert.deepStrictEqual([r2.ops.put.length, r2.ops.list, r2.ops.del.length], [0, 0, 0]);
+  });
+
+  await check('B21 60 daqiqa o‘tdi — stats o‘qiladi va solishtiriladi: o‘zgargan bo‘lsa stats_changed, son jamlangan', async () => {
+    const m0 = await meta();
+    r2.reset();
+    const r = await run(r2, m0.lastBuildAtMs + tvFeed.FEED_STATS_MIN_MS, noFull);
+    assert.deepStrictEqual([r.res.result, r.res.reason], ['rebuilt', 'stats_changed']);
+    const [s, a] = [await statsDocs(), await activeClips()];
+    assert.deepStrictEqual([r.byCol.get('tv_clip_stats'), r.byCol.get('tv_clips')], [s, a], 'stats va klip — bir martadan');
+    assert.strictEqual(r.reads, r.res.readsEstimate, 'log readsEstimate = haqiqiy hisob');
+    const g1 = allFeedClips(r2).find((c) => c.id === 'g1');
+    assert.strictEqual(g1.viewCount, 5 + 50);
+    assert.deepStrictEqual(r2.ops.put.sort(), ['feed/v1/g/all/p1.json', 'feed/v2/g/all/p1.json'], 'faqat g1 sahifalari');
+  });
+
+  await check('B22 60 daqiqa o‘tdi, stats O‘ZGARMAGAN — skip: 2 + stats read, tekshiruv vaqti yoziladi; keyingi 60 daqiqa — yana 2 read', async () => {
+    const m0 = await meta();
+    r2.reset();
+    const t = m0.lastBuildAtMs + tvFeed.FEED_STATS_MIN_MS + 1;
+    const r = await run(r2, t, noFull);
+    assert.deepStrictEqual([r.res.result, r.res.statsRead], ['skipped_unchanged', true]);
+    assert.deepStrictEqual([r.reads, readsOf('tv_clips')], [2 + await statsDocs(), 0]);
+    assert.strictEqual(r2.ops.put.length, 0);
+    const m1 = await meta();
+    assert.strictEqual(m1.statsCheckedAtMs, t);
+    assert.deepStrictEqual({...m1, statsCheckedAtMs: undefined, updatedAt: null}, {...m0, statsCheckedAtMs: undefined,
+      updatedAt: null}, 'boshqa meta maydonlari tegilmadi');
+    // Avval (A2-03 gacha) shu yerdan boshlab HAR 5 daqiqalik yurish butun stats’ni qayta o‘qirdi.
+    const next = await run(r2, t + 5 * 60000, noFull);
+    assert.deepStrictEqual([next.res.result, next.res.statsRead, next.reads], ['skipped_unchanged', false, 2]);
+    // Tekshiruvdan keyin stats o‘zgarsa — keyingi tekshiruvda (≤ 60 daqiqa) ko‘rinadi.
+    await realDb.doc('tv_clip_stats/g1').set({viewCount: 51});
+    assert.strictEqual((await run(r2, t + 30 * 60000, noFull)).res.result, 'skipped_unchanged');
+    const due = await run(r2, t + tvFeed.FEED_STATS_MIN_MS, noFull);
+    assert.deepStrictEqual([due.res.result, due.res.reason], ['rebuilt', 'stats_changed']);
+    assert.strictEqual(allFeedClips(r2).find((c) => c.id === 'g1').viewCount, 5 + 51);
+    assert.ok(!('statsCheckedAtMs' in (await meta())), 'qayta qurishda maydon tushib qoladi');
+  });
+
+  await check('B23 klip O‘CHIRILDI — keyingi yurish (60 daqiqa ichida ham) uni barcha sahifa/metadan olib tashlaydi', async () => {
+    const m0 = await meta();
+    assert.ok(allFeedClips(r2).some((c) => c.id === 'g2'), 'oldin lentada');
+    assert.strictEqual(await writeClip('g2', null, {del: true}), 'marked');
+    r2.reset();
+    const r = await run(r2, m0.lastBuildAtMs + 60000, noFull);
+    assert.deepStrictEqual([r.res.result, r.res.reason, r.res.putFailed], ['rebuilt', 'clips_changed', 0]);
+    assert.ok(!allFeedClips(r2).some((c) => c.id === 'g2'), 'R2’da g2 yo‘q');
+    assert.ok(r2.ops.put.includes('feed/v1/g/market/p1.json') && r2.ops.put.includes('feed/v2/g/market/p1.json'));
+    assert.strictEqual((await meta()).marker, build.markerToken(await realDb.doc('server_config/tv_feed_dirty').get()));
+    r2.reset();
+    assert.strictEqual((await run(r2, m0.lastBuildAtMs + 120000, noFull)).res.result, 'skipped_unchanged');
+  });
+
+  /** R2 мазмуни `builtAtMs`сиз (тўлиқ ва инкрементал натижасини солиштириш учун). */
+  const contentOf = (r2x) => JSON.stringify([...r2x.store.entries()].sort(([a], [b]) => (a < b ? -1 : 1))
+      .map(([k, p]) => [k, {...p, builtAtMs: 0}]));
+
+  await check('B24 to‘liq qurish natijasi = inkremental natija (sahifa xeshlari va R2 mazmuni bir xil)', async () => {
+    const m0 = await meta();
+    const before = contentOf(r2);
+    r2.reset();
+    const r = await run(r2, m0.lastBuildAtMs + 60000, {fullEveryMs: 1});
+    assert.deepStrictEqual([r.res.result, r.res.reason], ['rebuilt_full', 'safety_interval']);
+    assert.strictEqual(r.res.pagesWritten, Object.keys(m0.pages).length, 'to‘liq — hammasi qayta yoziladi');
+    assert.deepStrictEqual((await meta()).pages, m0.pages, 'xeshlar bir xil');
+    assert.strictEqual(contentOf(r2), before, 'mazmun bir xil (builtAtMs’dan tashqari)');
+  });
+
+  await check('B25 ikki yurish BIR VAQTDA (o‘zgarishdan keyin) — ikkalasi xatosiz, natija bitta yurishnikiga teng, keyin skip', async () => {
+    await writeClip('g1', {title: 'parallel'});
+    const m0 = await meta();
+    r2.reset();
+    const now = m0.lastBuildAtMs + 60000;
+    const [a, b] = await Promise.all([run(r2, now, noFull), run(r2, now, noFull)]);
+    assert.deepStrictEqual([a.res.result, b.res.result, a.res.putFailed, b.res.putFailed],
+        ['rebuilt', 'rebuilt', 0, 0]);
+    const par = contentOf(r2);
+    const parMeta = await meta();
+    assert.ok(allFeedClips(r2).filter((c) => c.id === 'g1').every((c) => c.title === 'parallel'));
+    // Шу маълумотдан ЯККА тўлиқ қуриш — айни натижа.
+    r2.reset();
+    await run(r2, now + 1, {fullEveryMs: 1});
+    assert.strictEqual(contentOf(r2), par);
+    assert.deepStrictEqual((await meta()).pages, parMeta.pages);
+    r2.reset();
+    const c = await run(r2, now + 2 * 60000, noFull);
+    assert.deepStrictEqual([c.res.result, c.reads], ['skipped_unchanged', 2]);
+  });
+
+  // ── Kunlik to‘liq qurish + shtamp (ega 2026-12-19 «кўчир, бу мени талабим») ──
+  const noTs = (p) => JSON.stringify(p).replace(/"builtAtMs":\d+/, '"builtAtMs":0');
+  const stampBase = (m) => Number(m.lastStampAtMs) || Number(m.lastFullAtMs);
+
+  await check('B27 shtamp (4 soat, o‘zgarish yo‘q): tv_clips/egalar O‘QILMAYDI; har sahifa 1 GET + 1 PUT; mazmun bayt-bayt bir xil, faqat builtAtMs yangi; idempotent', async () => {
+    const m0 = await meta();
+    const t = stampBase(m0) + tvFeed.FEED_STAMP_EVERY_MS;
+    assert.ok(t < tvFeed.feedDailyFullBoundaryMs(m0.lastFullAtMs) + 24 * H, 'kunlik chegaradan oldin');
+    const before = new Map([...r2.store].map(([k, p]) => [k, noTs(p)]));
+    const n = Object.keys(m0.pages).length;
+    r2.reset();
+    const r = await run(r2, t);
+    assert.deepStrictEqual([r.res.result, r.res.reason, r.res.pagesStamped, r.res.r2Gets, r.res.r2Puts],
+        ['stamped', 'stamp_due', n, n, n]);
+    assert.deepStrictEqual([r2.ops.get.length, r2.ops.put.length, r2.ops.list, r2.ops.del.length], [n, n, 0, 0]);
+    // Охирги қуришдан 4 соат — статистика ҳам текширилди (ўзгармаган); клип/эга/дўкон ЎҚИЛМАДИ.
+    assert.deepStrictEqual([readsOf('tv_clips'), readsOf('tv_public_profiles'), readsOf('tv_shops')], [0, 0, 0]);
+    assert.strictEqual(r.reads, 2 + readsOf('tv_clip_stats'));
+    for (const [k, p] of r2.store) {
+      assert.strictEqual(p.builtAtMs, t, `${k} builtAtMs`);
+      assert.strictEqual(noTs(p), before.get(k), `${k}: mazmun o‘zgardi`);
+    }
+    const m1 = await meta();
+    assert.deepStrictEqual([m1.lastStampAtMs, m1.lastBuildAtMs, m1.lastFullAtMs, m1.statsCheckedAtMs],
+        [t, m0.lastBuildAtMs, m0.lastFullAtMs, t]);
+    assert.deepStrictEqual(m1.pages, m0.pages, 'xeshlar o‘zgarmadi');
+    // Такрор (идемпотент): айни вақт билан яна — ҳамма саҳифа мос, мазмун айни.
+    const snap1 = JSON.stringify([...r2.store]);
+    const again = await build.stampFeedPages(r2, m1, t, quietLog);
+    assert.deepStrictEqual([again.stamped, again.mismatched, again.getFailed, again.putFailed], [n, 0, 0, 0]);
+    assert.strictEqual(JSON.stringify([...r2.store]), snap1);
+    r2.reset();
+    const next = await run(r2, t + 5 * 60000);
+    assert.deepStrictEqual([next.res.result, next.reads, r2.ops.get.length], ['skipped_unchanged', 2, 0]);
+  });
+
+  await check('B28 shtamp: R2’da sahifa YO‘Q (yoki mazmuni meta xeshiga mos emas) — Firestore’dan majburiy qayta qurish, sahifa tiklanadi', async () => {
+    const m0 = await meta();
+    const t = stampBase(m0) + tvFeed.FEED_STAMP_EVERY_MS;
+    const keys = Object.keys(m0.pages).sort();
+    r2.store.delete(keys[0]);
+    const bad = r2.store.get(keys[1]);
+    r2.store.set(keys[1], {...bad, clips: []});
+    r2.reset();
+    const r = await run(r2, t);
+    assert.deepStrictEqual([r.res.result, r.res.reason, r.res.stamped, r.res.putFailed],
+        ['rebuilt', 'stamp_fallback', true, 0]);
+    assert.ok(readsOf('tv_clips') > 0, 'Firestore’dan qayta qurildi');
+    assert.deepStrictEqual([r2.ops.get.length, r2.ops.put.length], [keys.length, keys.length],
+        'shtamp hech narsa yozmadi (avval hammasi tekshirildi), qayta qurish — hamma sahifa');
+    assert.ok(r2.store.has(keys[0]) && tvFeed.feedPageHash(r2.store.get(keys[1])) === m0.pages[keys[1]]);
+    assert.ok([...r2.store.values()].every((p) => p.builtAtMs === t));
+    assert.strictEqual((await meta()).lastStampAtMs, t);
+  });
+
+  await check('B29 shtamp: R2 GET/PUT xatosi — stamp_partial_failed, lastStampAtMs YOZILMAYDI; keyingi tik qayta urinadi va o‘tadi', async () => {
+    const m0 = await meta();
+    const t = stampBase(m0) + tvFeed.FEED_STAMP_EVERY_MS;
+    const keys = Object.keys(m0.pages).sort();
+    r2.failGetOn(keys[0]);
+    r2.failOn(keys[1]);
+    r2.reset();
+    const a = await run(r2, t);
+    assert.deepStrictEqual([a.res.result, a.res.getFailed, a.res.putFailed], ['stamp_partial_failed', 1, 1]);
+    assert.strictEqual((await meta()).lastStampAtMs, m0.lastStampAtMs);
+    r2.failGetOn(null);
+    r2.failOn(null);
+    r2.reset();
+    const b = await run(r2, t + 5 * 60000);
+    assert.deepStrictEqual([b.res.result, b.res.pagesStamped], ['stamped', keys.length]);
+    assert.ok([...r2.store.values()].every((p) => p.builtAtMs === t + 5 * 60000));
+    assert.strictEqual((await meta()).lastStampAtMs, t + 5 * 60000);
+  });
+
+  await check('B30 26 soat (5 daqiqalik tiklar, klip va stats o‘zgarib turadi): ilovaning 6 soatlik tekshiruvi HECH QACHON eskirgan sahifa ko‘rmaydi; kuniga 1 ta to‘liq qurish — 04:00 Toshkent tikida', async () => {
+    const m0 = await meta();
+    const tick = 5 * 60000;
+    const start = Math.ceil((m0.lastBuildAtMs + tick) / tick) * tick;
+    const ids = (await clips.where('status', '==', 'active').get()).docs.map((d) => d.id).sort();
+    const tally = new Map();
+    let maxAge = 0;
+    let fullAt = null;
+    let reads24 = 0;
+    const r2ops = {get: 0, put: 0, list: 0, del: 0};
+    for (let k = 0; k < 26 * 12; k++) {
+      const now = start + k * tick;
+      if (k % 7 === 3) await writeClip(ids[k % ids.length], {title: `t${k}`}); // бир клип ўзгаради
+      if (k % 12 === 5) await realDb.doc('tv_clip_stats/g1').set({viewCount: 100 + k}); // соатига кўриш
+      r2.reset();
+      const r = await run(r2, now);
+      const key = r.res.stamped ? `${r.res.result}+stamp` : r.res.result;
+      tally.set(key, (tally.get(key) || 0) + 1);
+      if (r.res.result === 'rebuilt_full') fullAt = now;
+      if (k < 288) {
+        reads24 += r.reads;
+        r2ops.get += r2.ops.get.length;
+        r2ops.put += r2.ops.put.length;
+        r2ops.list += r2.ops.list;
+        r2ops.del += r2.ops.del.length;
+      }
+      // Илова кейинги тикгача (энг ёмон лаҳза) ҳар саҳифани текширади — v1 ҳам, v2 ҳам.
+      for (const [pk, p] of r2.store) {
+        const age = now + tick - 1 - p.builtAtMs;
+        maxAge = Math.max(maxAge, age);
+        assert.ok(age < tvFeed.FEED_CLIENT_MAX_AGE_MS, `${pk}: ${Math.round(age / 60000)} daqiqa eski (k=${k})`);
+      }
+    }
+    console.log(`      26 SOAT: ${JSON.stringify(Object.fromEntries(tally))}; eng eski sahifa ${Math.round(maxAge / 60000)} daqiqa; ` +
+      `24 soatda Firestore read=${reads24}, R2 ${JSON.stringify(r2ops)}`);
+    assert.strictEqual(tally.get('rebuilt_full'), 1, 'kuniga bitta to‘liq qurish');
+    assert.strictEqual((fullAt + tvFeed.FEED_TZ_OFFSET_MS) % (24 * H) < 5 * 60000 + 4 * H &&
+      (fullAt + tvFeed.FEED_TZ_OFFSET_MS) % (24 * H) >= 4 * H, true, '04:00–04:05 Toshkent');
+    assert.ok(maxAge <= tvFeed.FEED_STAMP_EVERY_MS + 2 * tick, `eng eski ${maxAge}`);
+  });
+
+  // ── O‘lchov: 313 faol klip (har biri stats bilan — eng yomon holat), 10 tuman, 31 ega ──
+  await check('B26 o‘lchov 313 klip: skip = 2 read (avval 2 + 313); stats vaqti = 2 + 313; qayta qurish = 2 + 313 + 313 + 31', async () => {
+    await clearEmulator();
+    const N = 313;
+    const OWNERS = 31;
+    const owner = (i) => `998912${100000 + (i % OWNERS)}`;
+    let batch = realDb.batch();
+    for (let i = 0; i < N; i++) {
+      batch.set(clips.doc(`m${String(i).padStart(4, '0')}`), clip({ownerPhone: owner(i), districtId: `d${i % 10}`,
+        category: ['product', 'ad', 'news'][i % 3], createdAt: ts(T0 - (i + 30) * H), viewCount: i}));
+      batch.set(realDb.doc(`tv_clip_stats/m${String(i).padStart(4, '0')}`), {viewCount: 1, likeCount: 0});
+      if (i < OWNERS) batch.set(profiles.doc(owner(i)), {name: `Ega ${i}`});
+      if ((i + 1) % 150 === 0) {
+        await batch.commit();
+        batch = realDb.batch();
+      }
+    }
+    await batch.commit();
+    const r2m = fakeR2();
+    const full = await run(r2m, T0);
+    const skip = await run(r2m, T0 + 5 * 60000);
+    const due = await run(r2m, T0 + tvFeed.FEED_STATS_MIN_MS, noFull);
+    await realDb.doc('tv_clip_stats/m0007').set({viewCount: 2, likeCount: 0});
+    const changed = await run(r2m, T0 + tvFeed.FEED_STATS_MIN_MS + 5 * 60000, noFull); // 60 дақ ичида — skip
+    const rebuild = await run(r2m, T0 + 2 * tvFeed.FEED_STATS_MIN_MS, noFull);
+    console.log(`      O‘LCHOV N=${N}: full=${full.reads} skip=${skip.reads} statsDue=${due.reads} ` +
+      `changedWithin60=${changed.reads} statsRebuild=${rebuild.reads} (${JSON.stringify([...rebuild.byCol])})`);
+    assert.deepStrictEqual([full.res.result, skip.res.result, due.res.result, changed.res.result, rebuild.res.reason],
+        ['rebuilt_full', 'skipped_unchanged', 'skipped_unchanged', 'skipped_unchanged', 'stats_changed']);
+    assert.deepStrictEqual([skip.reads, due.reads, changed.reads], [2, 2 + N, 2]);
+    assert.deepStrictEqual([rebuild.byCol.get('server_config'), rebuild.byCol.get('tv_clip_stats'),
+      rebuild.byCol.get('tv_clips'), rebuild.byCol.get('tv_public_profiles'), rebuild.byCol.get('tv_shops') || 0],
+    [2, N, N, OWNERS, 0]);
+    assert.strictEqual(rebuild.reads, 2 + N + N + OWNERS);
+    // Биринчи юриш: белги ҳужжати йўқ эди — builder уни яратиб қайта ўқийди (+1).
+    assert.strictEqual(full.reads, 3 + N + N + OWNERS);
+    const m7 = [...r2m.store.values()].flatMap((p) => p.clips).find((c) => c.id === 'm0007');
+    assert.strictEqual(m7.viewCount, 7 + 2);
   });
 
   const failed = results.filter((r) => !r).length;

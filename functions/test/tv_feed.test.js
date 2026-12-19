@@ -25,16 +25,22 @@ const {
   isFeedEligible,
   buildFeedPages,
   clipsForFeedTab,
-  FEED_FULL_REBUILD_MS,
-  FEED_FULL_REBUILD_MAX_MS,
+  FEED_DAILY_FULL_HOUR,
+  FEED_TZ_OFFSET_MS,
+  FEED_CLIENT_MAX_AGE_MS,
+  FEED_STAMP_EVERY_MS,
   FEED_STATS_MIN_MS,
-  feedFullRebuildMs,
+  feedDailyFullBoundaryMs,
+  feedFullDue,
+  feedStampDue,
   FEED_META_VERSION,
   feedClipChangeRelevant,
   feedStatsSignature,
   feedPageHash,
   nextFeedBoundaryMs,
   decideFeedRun,
+  feedStatsDue,
+  decideFeedRunWithoutStats,
   planFeedWrites,
 } = require('../tv_feed');
 
@@ -311,13 +317,19 @@ function testDecide() {
   check('qaror: vaqt chegarasi — 1 ms oldin skip, chegarada rebuild',
       d({nowMs: now + 4999}).action === 'skip' &&
       d({nowMs: now + 5000}).reason === 'time_boundary');
-  const full0 = {...meta, lastFullAtMs: now - FEED_FULL_REBUILD_MS};
-  check('qaror: 60 daqiqa — full (safety), 1 ms kam — full emas',
-      d({meta: full0}).reason === 'safety_interval' &&
-      d({meta: {...full0, lastFullAtMs: full0.lastFullAtMs + 1},
-        nowMs: now}).action !== 'full');
+  // Ega 2026-12-19: to‘liq qurish kuniga bir marta, Toshkent 04:00 (now = 13:00 Toshkent).
+  const b0 = feedDailyFullBoundaryMs(now);
+  check('qaror: oxirgi to‘liq qurish bugungi 04:00 dan 1 ms oldin — full (daily_full); 04:00 da — full emas',
+      d({meta: {...meta, lastFullAtMs: b0 - 1}}).reason === 'daily_full' &&
+      d({meta: {...meta, lastFullAtMs: b0}}).action !== 'full');
+  check('qaror: 20 soat oldingi to‘liq qurish, lekin 04:00 dan keyin — full EMAS (eski 1 soat qoidasi yo‘q)',
+      d({meta: {...meta, lastFullAtMs: b0 + 1, lastStampAtMs: now - 1000}, nowMs: b0 + 20 * 3600e3}).action !==
+      'full');
   check('qaror: lastFullAtMs kelajakda (buzuq) — full',
       d({meta: {...meta, lastFullAtMs: now + 60000}}).action === 'full');
+  check('qaror: fullEveryMs (faqat test) — yosh bo‘yicha safety_interval',
+      d({meta: {...meta, lastFullAtMs: now - 5000}, fullEveryMs: 5000}).reason === 'safety_interval' &&
+      d({meta: {...meta, lastFullAtMs: now - 4999}, fullEveryMs: 5000}).action !== 'full');
 
   // Ega 2026-12-14: faqat statistika — 60 daqiqada bir.
   const H = 60 * 60 * 1000;
@@ -332,22 +344,128 @@ function testDecide() {
   check('qaror: stats kutilayotganda vaqt chegarasi — rebuild (time_boundary)',
       d({meta: sm, statsSig: 'T', nowMs: now + 5000}).reason === 'time_boundary');
 
-  // Ega 2026-12-14: 1 soat + har 1000 klipga 120 daqiqa, ko‘pi bilan 5 soat (ilova 6 soatlik chegarasi).
-  check('oraliq: 0 / 999 klip — 60 daqiqa',
-      feedFullRebuildMs(0) === H && feedFullRebuildMs(999) === H && feedFullRebuildMs(undefined) === H);
-  check('oraliq: 1000 klip — 3 soat, 1999 — 3 soat',
-      feedFullRebuildMs(1000) === 3 * H && feedFullRebuildMs(1999) === 3 * H);
-  check('oraliq: 2000 klip — 5 soat (chegara), 5000 — baribir 5 soat',
-      feedFullRebuildMs(2000) === 5 * H && feedFullRebuildMs(5000) === FEED_FULL_REBUILD_MAX_MS &&
-      FEED_FULL_REBUILD_MAX_MS < 6 * H);
-  check('oraliq: manfiy/buzuq son — 60 daqiqa',
-      feedFullRebuildMs(-5) === H && feedFullRebuildMs('x') === H);
-  const big = {...meta, clips: 1500, lastFullAtMs: now - 2 * H};
-  check('qaror: 1500 klip, 2 soat — full emas; 3 soat — full',
-      d({meta: big}).action !== 'full' &&
-      d({meta: {...big, lastFullAtMs: now - 3 * H}}).reason === 'safety_interval');
-  check('qaror: meta.clips yo‘q (eski meta) — 60 daqiqa',
-      d({meta: {...meta, lastFullAtMs: now - H}}).reason === 'safety_interval');
+  // Ega 2026-12-19: kunlik chegara — Toshkent 04:00 = 23:00 UTC (oldingi kun).
+  const utc = (s) => Date.parse(s);
+  check('kunlik chegara: 04:00 Toshkent = 23:00Z; 03:59 da — kechagi, 04:00 da — bugungi',
+      FEED_DAILY_FULL_HOUR === 4 && FEED_TZ_OFFSET_MS === 5 * H &&
+      feedDailyFullBoundaryMs(utc('2026-12-19T23:00:00Z')) === utc('2026-12-19T23:00:00Z') &&
+      feedDailyFullBoundaryMs(utc('2026-12-19T22:59:59Z')) === utc('2026-12-18T23:00:00Z') &&
+      feedDailyFullBoundaryMs(utc('2026-12-20T18:59:00Z')) === utc('2026-12-19T23:00:00Z'));
+  check('feedFullDue: kecha 23:30 Toshkent qurilgan, bugun 03:59 — yo‘q; 04:00 — ha',
+      !feedFullDue({lastFullAtMs: utc('2026-12-19T18:30:00Z')}, utc('2026-12-19T22:59:00Z')).due &&
+      feedFullDue({lastFullAtMs: utc('2026-12-19T18:30:00Z')}, utc('2026-12-19T23:00:00Z')).due);
+  // 3 kun, 5 daqiqalik tiklar: kuniga ROPPA-ROSA bitta to‘liq qurish, har biri 04:00–04:05 Toshkent oralig‘ida.
+  let lf = utc('2026-12-19T07:00:00Z');
+  const fulls = [];
+  const simEnd = lf + 3 * 24 * H;
+  for (let t = lf + 5 * 60e3; t < simEnd; t += 5 * 60e3) {
+    if (feedFullDue({lastFullAtMs: lf}, t).due) {
+      fulls.push(t);
+      lf = t;
+    }
+  }
+  check(`kunlik: 3 kunda ${fulls.length} ta to‘liq qurish, hammasi 04:00 Toshkent tikida`,
+      fulls.length === 3 && fulls.every((t) => ((t + FEED_TZ_OFFSET_MS) % (24 * H)) === 4 * H));
+
+  // Shtamp (ega 2026-12-19): har ≤ 5 soatda builtAtMs yangilanadi; ilova 6 soatdan eskisini tashlaydi.
+  check('shtamp: oraliq ≤ 5 soat va ilova 6 soatidan kichik (2 soat zaxira)',
+      FEED_STAMP_EVERY_MS <= 5 * H && FEED_CLIENT_MAX_AGE_MS === 6 * H &&
+      FEED_CLIENT_MAX_AGE_MS - FEED_STAMP_EVERY_MS >= 2 * H);
+  check('feedStampDue: lastStampAtMs dan 4 soat — ha; 1 ms kam — yo‘q; yo‘q bo‘lsa lastFullAtMs; buzuq — ha',
+      feedStampDue({lastStampAtMs: now - FEED_STAMP_EVERY_MS}, now) &&
+      !feedStampDue({lastStampAtMs: now - FEED_STAMP_EVERY_MS + 1}, now) &&
+      feedStampDue({lastFullAtMs: now - FEED_STAMP_EVERY_MS}, now) &&
+      !feedStampDue({lastFullAtMs: now - H}, now) && feedStampDue({lastStampAtMs: now + H}, now) &&
+      feedStampDue({}, now));
+  const st = {...meta, lastStampAtMs: now - FEED_STAMP_EVERY_MS};
+  check('qaror: o‘zgarish yo‘q + shtamp vaqti — stamp/stamp_due',
+      d({meta: st}).action === 'stamp' && d({meta: st}).reason === 'stamp_due');
+  check('qaror: klip o‘zgardi + shtamp vaqti — rebuild, stamp: true (alohida shtamp kerak emas); vaqti emas — false',
+      d({meta: st, marker: '4|200'}).reason === 'clips_changed' && d({meta: st, marker: '4|200'}).stamp === true &&
+      d({marker: '4|200'}).stamp === false);
+}
+
+// A2-03 (ega 2026-12-19): statistika faqat qarorga ta’sir qila oladigan yurishda o‘qiladi.
+function testDecideWithoutStats() {
+  const now = 1800000000000;
+  const M = 60000;
+  const meta = {v: FEED_META_VERSION, marker: '3|100', statsSig: 'S',
+    lastFullAtMs: now - 10 * M, lastBuildAtMs: now - 10 * M, nextBoundaryMs: now + 5000};
+  const w = (o) => decideFeedRunWithoutStats({meta, marker: '3|100', nowMs: now, ...o});
+
+  check('stats-siz: o‘zgarishsiz, 60 daqiqa ichida — skip, stats O‘QILMAYDI',
+      w({}) !== null && w({}).action === 'skip' && w({}).reason === 'unchanged');
+  check('stats-siz: meta yo‘q / eski versiya — null (to‘liq qurish, stats kerak)',
+      w({meta: null}) === null && w({meta: {...meta, v: 0}}) === null);
+  check('stats-siz: belgi o‘zgardi / belgi yo‘q — null (qayta qurish, sonlar uchun stats kerak)',
+      w({marker: '4|200'}) === null && w({marker: null}) === null);
+  check('stats-siz: vaqt chegarasi — null; 1 ms oldin — skip',
+      w({nowMs: now + 5000}) === null && w({nowMs: now + 4999}).action === 'skip');
+  check('stats-siz: chegara — oxirgi qurishdan roppa-rosa 60 daqiqa: null (stats solishtiriladi); 1 ms kam: skip',
+      w({meta: {...meta, lastBuildAtMs: now - FEED_STATS_MIN_MS}}) === null &&
+      w({meta: {...meta, lastBuildAtMs: now - FEED_STATS_MIN_MS + 1}}).action === 'skip');
+  check('stats-siz: lastBuildAtMs yo‘q / kelajakda (buzuq) — null (xavfsiz tomon)',
+      w({meta: {...meta, lastBuildAtMs: undefined}}) === null &&
+      w({meta: {...meta, lastBuildAtMs: now + M}}) === null);
+  check('stats-siz: kunlik to‘liq qurish vaqti — null (to‘liq qurish)',
+      w({meta: {...meta, lastFullAtMs: feedDailyFullBoundaryMs(now) - 1}}) === null);
+  check('stats-siz: shtamp vaqti (o‘zgarish yo‘q) — stamp, stats O‘QILMAYDI',
+      w({meta: {...meta, lastStampAtMs: now - FEED_STAMP_EVERY_MS}}).action === 'stamp');
+  check('feedStatsDue: 60 daqiqa / 1 ms kam / statsMinMs berilsa',
+      feedStatsDue(meta, meta.lastBuildAtMs + FEED_STATS_MIN_MS) &&
+      !feedStatsDue(meta, meta.lastBuildAtMs + FEED_STATS_MIN_MS - 1) &&
+      feedStatsDue(meta, meta.lastBuildAtMs + 5 * M, 5 * M) && !feedStatsDue(meta, meta.lastBuildAtMs, 5 * M));
+  // statsCheckedAtMs: o‘qildi, o‘zgarmadi → keyingi 60 daqiqada qayta o‘qilmaydi; qurilishdan 60 daqiqa o‘tmagan
+  // bo‘lsa — baribir kutiladi (ega qoidasi: oxirgi qurishdan 60 daqiqa).
+  const old = {...meta, lastBuildAtMs: now - 3 * 60 * M};
+  check('feedStatsDue: tekshiruvdan 5 daqiqa — yo‘q; 60 daqiqa — ha; 1 ms kam — yo‘q',
+      !feedStatsDue({...old, statsCheckedAtMs: now - 5 * M}, now) &&
+      feedStatsDue({...old, statsCheckedAtMs: now - FEED_STATS_MIN_MS}, now) &&
+      !feedStatsDue({...old, statsCheckedAtMs: now - FEED_STATS_MIN_MS + 1}, now));
+  check('feedStatsDue: tekshiruv vaqti yo‘q/buzuq (kelajakda, matn) — ha (xavfsiz tomon)',
+      feedStatsDue({...old, statsCheckedAtMs: null}, now) && feedStatsDue({...old, statsCheckedAtMs: now + M}, now) &&
+      feedStatsDue({...old, statsCheckedAtMs: 'x'}, now));
+  check('feedStatsDue: yangi qurish (10 daqiqa) + eski tekshiruv — yo‘q (qurishdan 60 daqiqa kutiladi)',
+      !feedStatsDue({...meta, statsCheckedAtMs: now - 5 * 60 * M}, now));
+  check('qaror: stats o‘zgardi, lekin 5 daqiqa oldin tekshirilgan — skip; tekshiruvdan 60 daqiqa — stats_changed',
+      decideFeedRun({meta: {...old, statsCheckedAtMs: now - 5 * M, lastFullAtMs: now - M}, marker: '3|100',
+        statsSig: 'T', nowMs: now}).action === 'skip' &&
+      decideFeedRun({meta: {...old, statsCheckedAtMs: now - FEED_STATS_MIN_MS, lastFullAtMs: now - M},
+        marker: '3|100', statsSig: 'T', nowMs: now}).reason === 'stats_changed');
+
+  // Ekvivalentlik: stats-siz qaror chiqsa — u HAR QANDAY haqiqiy imzo bilan chiqadigan qarorga teng
+  // (xulq o‘zgarmadi); chiqmasa — stats o‘qiladi va qaror avvalgidek decideFeedRun’dan.
+  let cases = 0;
+  let bad = 0;
+  let early = 0;
+  for (const v of [FEED_META_VERSION, 0]) {
+    for (const lastBuild of [undefined, now - 1, now - 30 * M, now - FEED_STATS_MIN_MS + 1, now - FEED_STATS_MIN_MS,
+      now - 3 * 60 * M, now + M]) {
+      for (const lastFull of [now - M, feedDailyFullBoundaryMs(now) - 1, now + M]) {
+        for (const nb of [null, now - 1, now + 1]) {
+          for (const marker of ['3|100', '4|200', null]) {
+            for (const statsMinMs of [undefined, 5 * M]) {
+              for (const checked of [undefined, now - 2 * M, now - FEED_STATS_MIN_MS, now + M]) {
+                for (const lastStamp of [undefined, now - FEED_STAMP_EVERY_MS]) {
+                  const m = {...meta, v, lastBuildAtMs: lastBuild, lastFullAtMs: lastFull, nextBoundaryMs: nb,
+                    statsCheckedAtMs: checked, lastStampAtMs: lastStamp};
+                  const pre = decideFeedRunWithoutStats({meta: m, marker, nowMs: now, statsMinMs});
+                  for (const statsSig of ['S', 'T']) {
+                    cases++;
+                    const real = decideFeedRun({meta: m, marker, statsSig, nowMs: now, statsMinMs});
+                    if (pre && (pre.action !== real.action || pre.reason !== real.reason)) bad++;
+                  }
+                  if (pre) early++;
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  check(`stats-siz qaror = haqiqiy qaror (${cases} holat, ${early} tasida stats o‘qilmaydi, farq ${bad})`,
+      bad === 0 && early > 0);
 }
 
 function testPlan() {
@@ -579,6 +697,7 @@ function main() {
   testChangeRelevant();
   testBoundary();
   testDecide();
+  testDecideWithoutStats();
   testPlan();
   testOwnerCard();
   testV2();

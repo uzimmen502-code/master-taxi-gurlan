@@ -88,7 +88,7 @@ const { attachTaxiBilling } = require('./taxi_billing');
 const { runAutoShift, hhmm: tashkentHhmm } = require('./intercity_auto_shift');
 // Shaharlararo bron muddati - har bron o'z tranzaksiyasida (audit M4, 2026-10).
 const intercityExpiry = require('./intercity_expiry');
-// Шаҳарлараро аниқ ёш (эга 2026-12-19) — фақат розилик берганларники, туғилган сана ёзилмайди.
+// Шаҳарлараро аниқ ёш (эга 2026-12-19, розиликсиз) — туғилган сананинг ўзи ёзилмайди.
 const intercityAge = require('./intercity_age');
 attachTaxiBilling(exports, {
   functions, db, admin, callerPhone, canonicalUid, settlementLedger, notifyUserInApp,
@@ -12380,7 +12380,7 @@ async function updateDriverGenderStats(driverId) {
     });
 
     // Йўловчилар аниқ ёши (эга 2026-12-19) — ўша фаол бронлардан, ўша ёзувда. Тўлиқ қайта санаш:
-    // бекор/якун/муддат ўтса чиқади, trigger retry икки марта санамайди. Розилиги йўқ / эски бронь
+    // бекор/якун/муддат ўтса чиқади, trigger retry икки марта санамайди. Сана йўқ / эски бронь
     // (`userAge` йўқ) санамайди. Бу майдонларни клиент ёза олмайди (rules — фақат сервер).
     const passengerAges = intercityAge.aggregatePassengerAges(
         snap.docs.map((doc) => doc.data()));
@@ -12642,10 +12642,10 @@ exports.intercityCreateBooking = functions.https.onCall(async (data, context) =>
     ? db.collection('intercity_booking_idem').doc(idem)
     : null;
   const bookingRef = bookingsCol.doc();
-  // Аниқ ёш (эга 2026-12-19): фақат СЕРВЕР манбаидан (`users/{caller}`: birthDate + showAge), клиент
+  // Аниқ ёш (эга 2026-12-19, розиликсиз): фақат СЕРВЕР манбаидан (`users/{caller}.birthDate`), клиент
   // юборган `userBirthDate` эмас; бронга фақат ҳисобланган ёш (йил) ёзилади. Транзакциядан ТАШҚАРИДА
   // (users ҳужжатига қулф/рақобат йўқ); ўқиб бўлмаса null — бронь шу сабабли йиқилмайди.
-  const userAge = await intercityAge.readConsentedAge(db, userKey);
+  const userAge = await intercityAge.readUserAge(db, userKey);
 
   return db.runTransaction(async (tx) => {
     // ── READS ────────────────────────────────────────────────────────

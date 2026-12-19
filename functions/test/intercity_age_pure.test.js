@@ -23,8 +23,9 @@ const bornAge = (age) => `${2026 - age}-12-19`;
 /** Эртага [age] га тўлади — бугун ҳали age-1. */
 const bornTomorrow = (age) => `${2026 - age}-12-20`;
 
-check('чегаралар ва розилик майдони', () => {
-  assert.strictEqual(m.MIN_AGE, 18); assert.strictEqual(m.MAX_AGE, 99); assert.strictEqual(m.CONSENT_FIELD, 'showAge');
+check('чегаралар 18..99; розилик коди йўқ (эга 2026-12-19 «розилигини ҳам олиб ташла»)', () => {
+  assert.strictEqual(m.MIN_AGE, 18); assert.strictEqual(m.MAX_AGE, 99);
+  for (const k of ['CONSENT_FIELD', 'consentedAge', 'readConsentedAge']) assert.ok(!(k in m), k);
 });
 
 check('isShownAge: 17/18/99/100, бутун эмас → йўқ', () => {
@@ -59,18 +60,6 @@ check('shownAgeFromBirthDate: ёш Тошкент куни бўйича (UTC 19:
   const lateUtc = Date.UTC(2026, 11, 19, 19, 30, 0); // Тошкент 2026-12-20 00:30
   assert.strictEqual(m.shownAgeFromBirthDate('2008-12-20', lateUtc), 18);
   assert.strictEqual(m.shownAgeFromBirthDate('2008-12-20', NOW), null);
-});
-
-check('consentedAge: фақат showAge === true (эски showAgeRange ҳисобга олинмайди)', () => {
-  const bd = bornAge(30);
-  assert.strictEqual(m.consentedAge({ showAge: true, birthDate: bd }, NOW), 30);
-  for (const v of [false, undefined, null, 'true', 1]) {
-    assert.strictEqual(m.consentedAge({ showAge: v, birthDate: bd }, NOW), null, String(v));
-  }
-  assert.strictEqual(m.consentedAge({ showAgeRange: true, birthDate: bd }, NOW), null);
-  assert.strictEqual(m.consentedAge({ showAge: true }, NOW), null, 'сана йўқ');
-  assert.strictEqual(m.consentedAge({ showAge: true, birthDate: bornAge(17) }, NOW), null, '17 ёш');
-  assert.strictEqual(m.consentedAge(null, NOW), null);
 });
 
 check('aggregatePassengerAges: ҳар бронь = 1 киши, ўсиш тартиби, нотўғри/йўқ санамайди', () => {

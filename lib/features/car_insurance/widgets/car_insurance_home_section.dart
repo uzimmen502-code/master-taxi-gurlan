@@ -72,7 +72,7 @@ HomeLiteCardData carInsuranceHomeCard(BuildContext context, {required String pho
     HomeLiteCardData(
       id: kCarInsuranceHomeCardId,
       // Сарлавҳа — бош экран ва админ «Ҳудудлар ва хизматлар» учун ягона жадвалдан (эга 2026-12-06).
-      title: context.tr(kHomeAdsServicesCardTitleKeys[kCarInsuranceHomeCardId]!),
+      title: context.tr(kHomeTransportCardTitleKeys[kCarInsuranceHomeCardId]!),
       caption: context.tr('ins_home_caption'),
       imagePath: kCarInsuranceCardImage,
       fit: HomeLiteImageFit.cover,

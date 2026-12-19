@@ -2120,21 +2120,12 @@ class _HomeViewState extends State<_HomeView> {
   }
 
   List<HomeLiteCardData> _adsServicesCards(UserModel? user) {
-    final catalog = _catalogById();
-    final insurance = _insuranceVisible
-        ? homeInsuranceCard(
-            context,
-            phone: context.read<HomeController>().phone,
-            onReturn: () => unawaited(_resolveInsuranceCard(refresh: true)),
-          )
-        : null;
     final birthMissing = birthDatePromptVisibleFor(
       hasUser: user != null,
       phoneDigits: phoneDigits(context.read<HomeController>().phone),
       birthDate: user?.birthDate,
     );
     final ids = homeAdsServicesCardIds(
-      insuranceAvailable: insurance != null,
       isVisible: HomeModuleGate.showInGrid,
       viewerBirthDate: user?.birthDate ?? '',
       restaurantsAllowed: _restaurantsAllowed,
@@ -2144,37 +2135,48 @@ class _HomeViewState extends State<_HomeView> {
       datingBirthHintVisible: birthMissing,
     );
     // Карточкалар — `home_ads_services_cards.dart` (эга 2026-12-14: номаълум ID — карточка йўқ; тест қулфлайди).
-    return buildHomeAdsServicesCards(
-      context,
-      ids: ids,
-      a: HomeAdsServicesActions(
-        openUserInfo: () => openUserInfoScreen(context),
-        openVacancies: () => _openGated('jobs', const VacanciesScreen()),
-        openTutors: () {
-          if (!HomeModuleGate.canOpen('tutors')) {
-            HomeModuleGate.onTapBlocked(context, 'tutors');
-            return;
-          }
-          openTutorsSection(
-            context,
-            phone: context.read<HomeController>().phone,
-            onNeedPhone: () => needPhoneForAction(context),
-          );
-        },
-        openRelativesAdd: _openRelativesAdd,
-        openDating: _openDating,
-        openAds: () => _openGated('jobs', const JobsScreen(kind: AdKind.ad)),
-        openLogistics: catalog['logistics']!.onTap,
-        openPayTransfers: () => _openPayTransfers(catalog),
-        openRestaurants: () => _openRestaurants(lat: user?.address.lat, lng: user?.address.lng),
-        // «Поезд чипталари» / «Авиа билетлар» (эга 2026-12-14): дарвоза + босиш қулфи [HomeTravelTicketsOpeners] ичида.
-        openRailwayTickets: () => _travelTickets.railway(context),
-        openAirTickets: () => _travelTickets.air(context),
-        insuranceCard: insurance,
-        relativesProgress: relativesBonusProgress(
-          bonusActive: _holidayState.bonusActive,
-          birthdaysCount: _holidayState.birthdays,
-        ),
+    return buildHomeAdsServicesCards(context, ids: ids, a: _adsServicesActions(user));
+  }
+
+  /// «Суғурта» карточкаси (сервер босқичи очиқ бўлса); `null` — йўқ. Эга 2026-12-19 дан «Транспорт ва логистика»да.
+  HomeLiteCardData? _insuranceCard() => _insuranceVisible
+      ? homeInsuranceCard(
+          context,
+          phone: context.read<HomeController>().phone,
+          onReturn: () => unawaited(_resolveInsuranceCard(refresh: true)),
+        )
+      : null;
+
+  /// «Эълон ва хизматлар» ва кўчган «Транспорт» карточкалари (поезд, авиа, суғурта) амаллари — бир манба.
+  HomeAdsServicesActions _adsServicesActions(UserModel? user) {
+    final catalog = _catalogById();
+    return HomeAdsServicesActions(
+      openUserInfo: () => openUserInfoScreen(context),
+      openVacancies: () => _openGated('jobs', const VacanciesScreen()),
+      openTutors: () {
+        if (!HomeModuleGate.canOpen('tutors')) {
+          HomeModuleGate.onTapBlocked(context, 'tutors');
+          return;
+        }
+        openTutorsSection(
+          context,
+          phone: context.read<HomeController>().phone,
+          onNeedPhone: () => needPhoneForAction(context),
+        );
+      },
+      openRelativesAdd: _openRelativesAdd,
+      openDating: _openDating,
+      openAds: () => _openGated('jobs', const JobsScreen(kind: AdKind.ad)),
+      openLogistics: catalog['logistics']!.onTap,
+      openPayTransfers: () => _openPayTransfers(catalog),
+      openRestaurants: () => _openRestaurants(lat: user?.address.lat, lng: user?.address.lng),
+      // «Поезд чипталари» / «Авиа билетлар» (эга 2026-12-14): дарвоза + босиш қулфи [HomeTravelTicketsOpeners] ичида.
+      openRailwayTickets: () => _travelTickets.railway(context),
+      openAirTickets: () => _travelTickets.air(context),
+      insuranceCard: _insuranceCard(),
+      relativesProgress: relativesBonusProgress(
+        bonusActive: _holidayState.bonusActive,
+        birthdaysCount: _holidayState.birthdays,
       ),
     );
   }
@@ -2240,9 +2242,22 @@ class _HomeViewState extends State<_HomeView> {
       'yuk_intercity': ('home_lite_yuk_intercity_caption',
           kHomeYukIntercityCardImage, HomeLiteImageFit.cover),
     };
+    final ids = homeTransportCardIds(HomeModuleGate.showInGrid, insuranceAvailable: _insuranceVisible);
+    // Поезд, авиа, суғурта (эга 2026-12-19: «Эълон ва хизматлар»дан кўчди) — ўша карточкалар ўша амаллар билан
+    // ([buildHomeAdsServicesCards]; дарвоза ва босиш қулфи ўзгармаган).
+    final moved = {
+      for (final c in buildHomeAdsServicesCards(
+        context,
+        ids: [for (final id in ids) if (kHomeTransportMovedCardIds.contains(id)) id],
+        a: _adsServicesActions(_user),
+      ))
+        c.id: c,
+    };
     return [
-      for (final id in homeTransportCardIds(HomeModuleGate.showInGrid))
-        if (catalog[id] != null && meta[id] != null && kHomeTransportCardTitleKeys[id] != null)
+      for (final id in ids)
+        if (moved[id] case final card?)
+          card
+        else if (catalog[id] != null && meta[id] != null && kHomeTransportCardTitleKeys[id] != null)
           HomeLiteCardData(
             id: id,
             title: context.tr(kHomeTransportCardTitleKeys[id]!),

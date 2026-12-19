@@ -13,7 +13,8 @@ import 'widgets/home_markets_block.dart';
 // Манбалар (бош экран тепадан пастга):
 //   1. «Бозорлар»            — [kHomeMarketEntries] (`home_markets_block.dart`);
 //   2. «Эълон ва хизматлар»  — [homeAdsServicesCardIds] тартиби + [kHomeAdsServicesCardTitleKeys] / [kHomeAdsServicesCardModules];
-//   3. «Транспорт ва логистика» — [kHomeTransportModuleIds] + [kHomeTransportCardTitleKeys];
+//   3. «Транспорт ва логистика» — [kHomeTransportCardOrder] + [kHomeTransportCardTitleKeys] (поезд, авиа, суғурта —
+//      эга 2026-12-19 дан шу бўлимда);
 //   4. «Барча хизматлар»     — [kHomeServiceLabelKeys] (`buildHomeServices` ёрлиқлари), [kAllServicesHiddenIds]сиз.
 // Бош экран тасмалари (Аралаш, EV, Бизнес, AVAGram) алоҳида гуруҳ эмас: улар модуллари юқоридаги рўйхатларда бор.
 
@@ -104,7 +105,6 @@ List<String> _adsServicesCardOrder() => homeAdsServicesCardIds(
       isVisible: (_) => true,
       viewerBirthDate: '${DateTime.now().year - 30}-01-01',
       restaurantsAllowed: true,
-      insuranceAvailable: true,
     );
 
 /// Бош экран йўналишлари — тепадан пастга: «Бозорлар» → «Эълон ва хизматлар» → «Транспорт ва логистика» →
@@ -141,7 +141,7 @@ List<HomeDirectionSection> homeDirectionSections() {
       id: 'transport',
       titleKey: kHomeTransportSectionTitleKey,
       faces: [
-        for (final id in kHomeTransportModuleIds)
+        for (final id in kHomeTransportCardOrder)
           HomeDirectionFace(moduleId: id, labelKey: kHomeTransportCardTitleKeys[id]!),
       ],
     ),

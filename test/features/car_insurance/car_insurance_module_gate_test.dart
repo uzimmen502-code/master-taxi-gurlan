@@ -14,7 +14,6 @@ import 'package:flutter_test/flutter_test.dart';
 import '../restaurants/restaurants_l10n_harness.dart';
 
 const _id = 'car_insurance';
-final _adult = '${DateTime.now().year - 30}-01-01';
 
 ServiceModuleConfig _cfg(Map<String, ModuleStatus> m) => ServiceModuleConfig(m);
 
@@ -45,13 +44,10 @@ class _FakeFunctions extends Fake implements FirebaseFunctions {
   HttpsCallable httpsCallable(String name, {HttpsCallableOptions? options}) => _FakeCallable(name, this);
 }
 
-/// Бош экран: «Эълон ва хизматлар» тартибида суғурта карточкаси борми (ҳақиқий [HomeModuleGate.showInGrid] билан).
-bool _cardShown({required bool stage}) => homeAdsServicesCardIds(
-      isVisible: HomeModuleGate.showInGrid,
-      viewerBirthDate: _adult,
-      restaurantsAllowed: false,
-      insuranceAvailable: stage,
-    ).contains(_id);
+/// Бош экран: «Транспорт ва логистика» тартибида (эга 2026-12-19 дан; аввал «Эълон ва хизматлар») суғурта карточкаси
+/// борми (ҳақиқий [HomeModuleGate.showInGrid] билан).
+bool _cardShown({required bool stage}) =>
+    homeTransportCardIds(HomeModuleGate.showInGrid, insuranceAvailable: stage).contains(_id);
 
 void main() {
   setUp(ServiceConfigHolder.resetForTest);

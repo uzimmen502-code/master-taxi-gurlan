@@ -46,15 +46,15 @@ HomeLiteCardData _card(String id, {String? image, HomeLiteImageFit fit = HomeLit
 void main() {
   group('«Эълон ва хизматлар» — тартиб ва дарвозалар', () {
     // Эга тартиби 2026-11-28.
-    // Эга 2026-12-14: «Поезд чипталари» ва «Авиа билетлар» — Суғуртадан кейин, Почтадан олдин.
-    test('ҳаммаси очиқ, ёш 30 — Танишув · Янги эълонлар · Кафе · Вакансиялар · Ўқув марказлари · Поезд · Авиа · Почта · Пул', () {
+    // Эга 2026-12-19 (тур v2 8-банд): Суғурта, Поезд, Авиа — «Транспорт ва логистика»га кўчди.
+    test('ҳаммаси очиқ, ёш 30 — Танишув · Янги эълонлар · Кафе · Вакансиялар · Ўқув марказлари · Почта · Пул', () {
       expect(
         homeAdsServicesCardIds(isVisible: _all, viewerBirthDate: _birthDateForAge(30), restaurantsAllowed: true),
-        ['dating', 'ads', 'restaurants', 'vacancies', 'tutors', 'railway_tickets', 'air_tickets', 'logistics', 'pay'],
+        ['dating', 'ads', 'restaurants', 'vacancies', 'tutors', 'logistics', 'pay'],
       );
     });
 
-    test('тўлиқ тартиб (эга 2026-11-28, 2026-12-14): … Ўқув марказлари · Суғурта · Поезд · Авиа · Почта · Пул · Туғилган кун · Яқинлар; саватча йўқ', () {
+    test('тўлиқ тартиб (эга 2026-11-28, 2026-12-19): … Ўқув марказлари · Почта · Пул · Туғилган кун · Яқинлар; саватча, суғурта, поезд, авиа йўқ', () {
       expect(
         homeAdsServicesCardIds(
           isVisible: _all,
@@ -63,21 +63,19 @@ void main() {
           holidayVisible: true,
           relativesPromptVisible: true,
           birthDatePromptVisible: true,
-          insuranceAvailable: true,
         ),
-        ['dating', 'ads', 'restaurants', 'vacancies', 'tutors', 'car_insurance', 'railway_tickets', 'air_tickets', 'logistics', 'pay', 'birth_date', 'relatives_bday'],
+        ['dating', 'ads', 'restaurants', 'vacancies', 'tutors', 'logistics', 'pay', 'birth_date', 'relatives_bday'],
       );
     });
 
-    test('дарвозалар: Вакансиялар — jobs; Яқинлар — саватча ВА таклиф; Суғурта — ҳук бўлса', () {
-      List<String> ids({bool h = false, bool r = false, bool ins = false, bool Function(String)? v}) =>
+    test('дарвозалар: Вакансиялар — jobs; Яқинлар — саватча ВА таклиф; Суғурта бу бўлимда йўқ', () {
+      List<String> ids({bool h = false, bool r = false, bool Function(String)? v}) =>
           homeAdsServicesCardIds(
             isVisible: v ?? _all,
             viewerBirthDate: '',
             restaurantsAllowed: false,
             holidayVisible: h,
             relativesPromptVisible: r,
-            insuranceAvailable: ins,
           );
       expect(ids(v: (id) => id != 'jobs').contains('vacancies'), isFalse);
       expect(ids().contains('vacancies'), isTrue);
@@ -85,10 +83,10 @@ void main() {
       expect(ids(r: true).contains('relatives_bday'), isFalse);
       expect(ids(h: true, r: true).contains('relatives_bday'), isTrue);
       expect(ids(h: true, r: true).contains('holiday'), isFalse, reason: 'саватча «Бозорлар»га кўчди');
-      expect(ids().contains('car_insurance'), isFalse);
-      expect(ids(ins: true).contains('car_insurance'), isTrue);
-      // Эга 2026-12-06: босқич очиқ, лекин модул `car_insurance` ёпиқ — йўқ.
-      expect(ids(ins: true, v: (id) => id != 'car_insurance').contains('car_insurance'), isFalse);
+      // Эга 2026-12-19: суғурта, поезд, авиа — «Транспорт ва логистика»да (бу ерда модул очиқ бўлса ҳам йўқ).
+      for (final moved in kHomeTransportMovedCardIds) {
+        expect(ids().contains(moved), isFalse, reason: moved);
+      }
       expect(ids(v: (id) => id != 'tutors').contains('tutors'), isFalse);
     });
 
@@ -147,19 +145,50 @@ void main() {
         viewerBirthDate: '',
         restaurantsAllowed: false,
       );
-      expect(ids, ['tutors', 'railway_tickets', 'air_tickets', 'pay']); // tutors — ўз дарвозаси (	utors); поезд, авиа — ўз дарвозаси
+      expect(ids, ['tutors', 'pay']); // tutors — ўз дарвозаси; поезд, авиа — 2026-12-19 дан «Транспорт»да
+    });
+  });
+
+  // Эга 2026-12-19 (тур v2 8-банд): «Поезд чипталари», «Авиа чипталари», «Машинангизни суғурталанг» — «Эълон ва
+  // хизматлар»дан «Транспорт ва логистика»га; модул ID'лари ўзгармайди; бош экран ва админ матрицаси — бир манба.
+  group('карточкалар кўчиши: поезд, авиа, суғурта → «Транспорт ва логистика»', () {
+    test('кўчган карточкалар — транспорт охирида, шу тартибда; ID = модул ID', () {
+      expect(kHomeTransportMovedCardIds, ['railway_tickets', 'air_tickets', 'car_insurance']);
+      expect(kHomeTransportCardOrder, [...kHomeTransportModuleIds, ...kHomeTransportMovedCardIds]);
+      for (final id in kHomeTransportMovedCardIds) {
+        expect(kHomeTransportCardTitleKeys[id], isNotNull, reason: id);
+        expect(kHomeAdsServicesCardTitleKeys.containsKey(id), isFalse, reason: id);
+        expect(kHomeAdsServicesCardModules.containsKey(id), isFalse, reason: id);
+      }
+    });
+    test('суғурта: модул ВА сервер босқичи — иккаласи бўлсагина; поезд/авиа — ўз дарвозаси', () {
+      expect(homeTransportCardIds(_all), isNot(contains('car_insurance')), reason: 'босқич ёпиқ');
+      expect(homeTransportCardIds(_all, insuranceAvailable: true), contains('car_insurance'));
+      expect(homeTransportCardIds((id) => id != 'car_insurance', insuranceAvailable: true), isNot(contains('car_insurance')));
+      expect(homeTransportCardIds((id) => id == 'railway_tickets'), ['railway_tickets']);
+      expect(homeTransportCardIds((id) => id == 'air_tickets', insuranceAvailable: true), ['air_tickets']);
+    });
+    test('«Эълон ва хизматлар»да йўқ (модул очиқ, босқич очиқ бўлса ҳам)', () {
+      final ads = homeAdsServicesCardIds(isVisible: _all, viewerBirthDate: _birthDateForAge(30), restaurantsAllowed: true);
+      for (final id in kHomeTransportMovedCardIds) {
+        expect(ads, isNot(contains(id)), reason: id);
+      }
     });
   });
 
   group('«Транспорт ва логистика»', () {
-    test('тартиб: Шаҳарлараро · Маҳаллий · Маршрут · Юк (туман ичида) · Юк (шаҳарлараро/халқаро)', () {
-      expect(homeTransportCardIds(_all), ['intercity', 'local_taxi', 'marshrut', 'yuk_local', 'yuk_intercity']);
+    test('тартиб: Шаҳарлараро · Маҳаллий · Маршрут · Юк (туман ичида) · Юк (шаҳарлараро/халқаро) · Поезд · Авиа · Суғурта', () {
+      expect(homeTransportCardIds(_all, insuranceAvailable: true), [
+        'intercity', 'local_taxi', 'marshrut', 'yuk_local', 'yuk_intercity',
+        'railway_tickets', 'air_tickets', 'car_insurance',
+      ]);
       expect(homeTransportCardIds((id) => id == 'marshrut'), ['marshrut']);
     });
 
     test('yuk_intercity (эга 2026-11-27): yuk_local дан кейин; модул яширин бўлса — карточка йўқ', () {
       expect(homeTransportCardIds((id) => id == 'yuk_local' || id == 'yuk_intercity'), ['yuk_local', 'yuk_intercity']);
-      expect(homeTransportCardIds((id) => id != 'yuk_intercity'), ['intercity', 'local_taxi', 'marshrut', 'yuk_local']);
+      expect(homeTransportCardIds((id) => id != 'yuk_intercity' && !kHomeTransportMovedCardIds.contains(id)),
+          ['intercity', 'local_taxi', 'marshrut', 'yuk_local']);
       expect(homeTransportCardIds((id) => id == 'yuk_intercity'), ['yuk_intercity']);
       expect(homeTransportCardIds((_) => false), isEmpty);
       expect(kHomeYukIntercityCardImage, startsWith('assets/images/home/'));

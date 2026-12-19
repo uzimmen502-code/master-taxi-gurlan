@@ -84,24 +84,21 @@ void main() {
   tearDown(ServiceConfigHolder.resetForTest);
 
   group('тартиб, модул, админ қатори', () {
-    test('Суғурта → Поезд чипталари → Авиа билетлар → Почта', () {
-      final ids = homeAdsServicesCardIds(
-          isVisible: (_) => true, viewerBirthDate: _adult, restaurantsAllowed: true, insuranceAvailable: true);
-      expect(ids.indexOf('railway_tickets'), ids.indexOf('car_insurance') + 1);
+    // Эга 2026-12-19 (тур v2 8-банд): «Транспорт ва логистика»да — Поезд чипталари → Авиа билетлар → Суғурта.
+    test('Транспорт: Поезд чипталари → Авиа билетлар → Суғурта; «Эълон ва хизматлар»да йўқ', () {
+      final ids = homeTransportCardIds((_) => true, insuranceAvailable: true);
       expect(ids.indexOf('air_tickets'), ids.indexOf('railway_tickets') + 1);
-      expect(ids.indexOf('logistics'), ids.indexOf('air_tickets') + 1);
-      // Поезд ёпиқ — Авиа ўз ўрнида (Суғуртадан кейин).
-      final noRail = homeAdsServicesCardIds(
-          isVisible: (id) => id != 'railway_tickets',
-          viewerBirthDate: _adult,
-          restaurantsAllowed: true,
-          insuranceAvailable: true);
-      expect(noRail.indexOf('air_tickets'), noRail.indexOf('car_insurance') + 1);
-      final faces = homeDirectionSections().firstWhere((s) => s.id == 'ads_services').faces;
+      expect(ids.indexOf('car_insurance'), ids.indexOf('air_tickets') + 1);
+      expect(homeAdsServicesCardIds(isVisible: (_) => true, viewerBirthDate: _adult, restaurantsAllowed: true),
+          isNot(contains('air_tickets')));
+      // Поезд ёпиқ — Авиа ўз ўрнида (юк ташишдан кейин).
+      final noRail = homeTransportCardIds((id) => id != 'railway_tickets', insuranceAvailable: true);
+      expect(noRail.indexOf('air_tickets'), noRail.indexOf('yuk_intercity') + 1);
+      final faces = homeDirectionSections().firstWhere((s) => s.id == 'transport').faces;
       final admin = faces.map((f) => f.moduleId).toList();
       expect(admin.indexOf('air_tickets'), admin.indexOf('railway_tickets') + 1);
       expect(faces.firstWhere((f) => f.moduleId == 'air_tickets').labelKey, 'home_lite_air_title');
-      expect(kHomeAdsServicesCardModules['air_tickets'], ['air_tickets']);
+      expect(kHomeTransportCardTitleKeys['air_tickets'], 'home_lite_air_title');
       expect(serviceIconFor('air_tickets'), Icons.flight_takeoff_rounded);
       expect(olxTintFor('air_tickets'), const Color(0xFF1E88E5));
     });
@@ -111,8 +108,10 @@ void main() {
       expect(kKnownModuleIds.indexOf('air_tickets'), kKnownModuleIds.indexOf('railway_tickets') + 1);
       expect(kModulesOpenWhenUnset, isNot(contains('air_tickets')));
       expect(unsetModuleStatus('air_tickets'), ModuleStatus.hidden);
-      List<String> ids() =>
-          homeAdsServicesCardIds(isVisible: HomeModuleGate.showInGrid, viewerBirthDate: '', restaurantsAllowed: false);
+      List<String> ids() => [
+            for (final id in homeTransportCardIds(HomeModuleGate.showInGrid))
+              if (kHomeTransportMovedCardIds.contains(id)) id,
+          ];
       ServiceConfigHolder.resetForTest();
       expect(HomeModuleGate.showInGrid('air_tickets'), isFalse);
       for (final enforce in [false, true]) {

@@ -48,30 +48,27 @@ void main() {
         isVisible: (id) => modules.contains(id),
         viewerBirthDate: _adult,
         restaurantsAllowed: isRestaurants,
-        insuranceAvailable: true,
       );
       final off = homeAdsServicesCardIds(
         isVisible: (_) => false,
         viewerBirthDate: _adult,
         restaurantsAllowed: false,
-        insuranceAvailable: true,
       );
       expect(on, contains(card), reason: '$card: $modules ёқилса кўринади');
       expect(off, isNot(contains(card)), reason: '$card: дарвоза ёпиқ бўлса йўқ');
       expect(kHomeAdsServicesCardTitleKeys.containsKey(card), isTrue, reason: card);
     }
-    // Эга 2026-12-06: «Суғурта» ҳам модул (`car_insurance`) — модулга боғланмаган карточка қолмади
-    // (туғилган кун изоҳлари бу тартибда йўқ).
+    // Модулга боғланмаган карточка қолмади (туғилган кун изоҳлари бу тартибда йўқ). Эга 2026-12-19: «Суғурта», «Поезд»,
+    // «Авиа» — «Транспорт ва логистика»да ([kHomeTransportMovedCardIds]), бу бўлимда йўқ.
     final all = homeAdsServicesCardIds(
       isVisible: (_) => true,
       viewerBirthDate: _adult,
       restaurantsAllowed: true,
-      insuranceAvailable: true,
     );
-    expect(all, contains('car_insurance'));
+    expect(all, isNot(contains('car_insurance')));
     expect(all.where((c) => !kHomeAdsServicesCardModules.containsKey(c)).toList(), isEmpty);
-    expect(kHomeAdsServicesCardModules['car_insurance'], ['car_insurance']);
-    expect(kHomeAdsServicesCardTitleKeys['car_insurance'], 'ins_home_title');
+    expect(kHomeTransportCardTitleKeys['car_insurance'], 'ins_home_title');
+    expect(homeTransportCardIds((_) => true, insuranceAvailable: true), containsAll(kHomeTransportMovedCardIds));
   });
 
   test('homeDirectionSections: бош экран тартибида; ҳамма калит uz_Cyrl да бор ва бўш эмас', () {
@@ -90,6 +87,10 @@ void main() {
     final all = sections.last.faces.map((f) => f.moduleId);
     expect(all, isNot(contains('courier')));
     expect(sections[1].nonModuleCardIds, isEmpty, reason: 'суғурта 2026-12-06 дан модул');
-    expect(sections[1].faces.map((f) => f.moduleId), contains('car_insurance'));
+    // Эга 2026-12-19 (тур v2 8-банд): суғурта, поезд, авиа — «Транспорт ва логистика» гуруҳида (бош экрандагидек).
+    for (final id in kHomeTransportMovedCardIds) {
+      expect(sections[1].faces.map((f) => f.moduleId), isNot(contains(id)), reason: id);
+      expect(sections[2].faces.map((f) => f.moduleId), contains(id), reason: id);
+    }
   });
 }

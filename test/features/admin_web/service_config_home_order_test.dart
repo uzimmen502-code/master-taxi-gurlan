@@ -152,7 +152,6 @@ void main() {
         isVisible: (_) => true,
         viewerBirthDate: '${DateTime.now().year - 30}-01-01',
         restaurantsAllowed: true,
-        insuranceAvailable: true,
       );
       final placedEarlier = _group('markets').rows.map((r) => r.moduleId).toSet();
       final ads = <String, String>{};
@@ -170,25 +169,27 @@ void main() {
       );
       expect(_row('pay_payme').label, 'Пул ўтказмалари — Payme');
       expect(_row('jobs').homeFaces, contains('Эълон ва хизматлар — ${_tr('home_section_ads')}'));
-      // Эга 2026-12-06: «Суғурта» — бош экрандаги ўрнида (Ўқув марказлари → Суғурта → Почта) ва карточка номи билан.
+      // Эга 2026-12-19 (тур v2 8-банд): «Суғурта», «Поезд чипталари», «Авиа билетлар» — «Транспорт ва логистика»да
+      // (бош экрандагидек, транспорт охирида); номи — карточка номи; модул ID'лари ўзгармаган.
       final adsIds = _group('ads_services').rows.map((r) => r.moduleId).toList();
-      expect(adsIds.indexOf('car_insurance'), adsIds.indexOf('tutors') + 1);
-      // Эга 2026-12-14: «Поезд чипталари», кейин «Авиа билетлар» — Суғуртадан кейин, Почтадан олдин; номи — карточка номи.
-      expect(adsIds.indexOf('railway_tickets'), adsIds.indexOf('car_insurance') + 1);
-      expect(adsIds.indexOf('air_tickets'), adsIds.indexOf('railway_tickets') + 1);
-      expect(adsIds.indexOf('logistics'), adsIds.indexOf('air_tickets') + 1);
+      expect(adsIds, isNot(contains('car_insurance')));
+      expect(adsIds, isNot(contains('railway_tickets')));
+      expect(adsIds, isNot(contains('air_tickets')));
+      expect(adsIds.indexOf('logistics'), adsIds.indexOf('tutors') + 1);
       expect(_row('railway_tickets').label, 'Поезд чипталари');
-      expect(_row('railway_tickets').homeFaces, ['Эълон ва хизматлар — Поезд чипталари']);
+      expect(_row('railway_tickets').homeFaces, ['Транспорт ва логистика — Поезд чипталари']);
       expect(_row('air_tickets').label, 'Авиа билетлар');
-      expect(_row('air_tickets').homeFaces, ['Эълон ва хизматлар — Авиа билетлар']);
+      expect(_row('air_tickets').homeFaces, ['Транспорт ва логистика — Авиа билетлар']);
       expect(_row('car_insurance').label, _tr('ins_home_title'));
       expect(_row('car_insurance').label, 'Машинангизни суғурталанг');
-      expect(_row('car_insurance').homeFaces, ['Эълон ва хизматлар — Машинангизни суғурталанг']);
+      expect(_row('car_insurance').homeFaces, ['Транспорт ва логистика — Машинангизни суғурталанг']);
 
       expect(
         [for (final r in _group('transport').rows) (r.moduleId, r.label)],
-        [for (final id in kHomeTransportModuleIds) (id, _tr(kHomeTransportCardTitleKeys[id]!))],
+        [for (final id in kHomeTransportCardOrder) (id, _tr(kHomeTransportCardTitleKeys[id]!))],
       );
+      final transportIds = _group('transport').rows.map((r) => r.moduleId).toList();
+      expect(transportIds.sublist(transportIds.length - 3), ['railway_tickets', 'air_tickets', 'car_insurance']);
       expect(_row('local_taxi').label, 'Маҳаллий такси');
     });
 

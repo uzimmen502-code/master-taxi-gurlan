@@ -87,10 +87,10 @@ HomeLiteCardData? _card(BuildContext context, String id, HomeAdsServicesActions 
         ),
       // «Суғурта» — [homeInsuranceCard] → `carInsuranceHomeCard`; сервер босқичи ёки модул ёпиқ бўлса [ids]да йўқ.
       'car_insurance' => a.insuranceCard,
-      // «Поезд чипталари» (эга 2026-12-14): Суғуртадан кейин; расмий илова ([openRailwayTickets]).
+      // «Поезд чипталари» (эга 2026-12-14; 2026-12-19 дан «Транспорт ва логистика»да): расмий илова ([openRailwayTickets]).
       'railway_tickets' => HomeLiteCardData(
           id: 'railway_tickets',
-          title: context.tr(kHomeAdsServicesCardTitleKeys['railway_tickets']!),
+          title: context.tr(kHomeTransportCardTitleKeys['railway_tickets']!),
           caption: context.tr('home_lite_railway_caption'),
           imagePath: kHomeRailwayTicketsCardImage,
           icon: Icons.train_rounded,
@@ -101,7 +101,7 @@ HomeLiteCardData? _card(BuildContext context, String id, HomeAdsServicesActions 
       // «AVA Авиачипталар» баннери (бутунлай кўринади, четлари ўша расм билан).
       'air_tickets' => HomeLiteCardData(
           id: 'air_tickets',
-          title: context.tr(kHomeAdsServicesCardTitleKeys['air_tickets']!),
+          title: context.tr(kHomeTransportCardTitleKeys['air_tickets']!),
           caption: context.tr('home_lite_air_caption'),
           imagePath: kHomeAirTicketsCardImage,
           icon: Icons.flight_takeoff_rounded,

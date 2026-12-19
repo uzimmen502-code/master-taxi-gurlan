@@ -58,27 +58,24 @@ void main() {
   tearDown(ServiceConfigHolder.resetForTest);
 
   group('тартиб, модул, админ қатори', () {
-    test('Суғурта → Поезд чипталари → Почта; суғурта йўқ бўлса — Ўқув марказларидан кейин', () {
-      final ids = homeAdsServicesCardIds(
-          isVisible: (_) => true, viewerBirthDate: _adult, restaurantsAllowed: true, insuranceAvailable: true);
-      expect(ids.indexOf('railway_tickets'), ids.indexOf('car_insurance') + 1);
-      expect(ids.indexOf('railway_tickets'), lessThan(ids.indexOf('logistics')));
-      final noInsurance = homeAdsServicesCardIds(isVisible: (_) => true, viewerBirthDate: _adult, restaurantsAllowed: true);
-      expect(noInsurance.indexOf('railway_tickets'), noInsurance.indexOf('tutors') + 1);
+    // Эга 2026-12-19 (тур v2 8-банд): «Транспорт ва логистика»да — юк ташишдан кейин, Авиадан олдин.
+    test('Транспорт: юк ташиш → Поезд чипталари → Авиа; «Эълон ва хизматлар»да йўқ', () {
+      final ids = homeTransportCardIds((_) => true, insuranceAvailable: true);
+      expect(ids.indexOf('railway_tickets'), ids.indexOf('yuk_intercity') + 1);
+      expect(ids.indexOf('railway_tickets'), lessThan(ids.indexOf('air_tickets')));
+      expect(homeAdsServicesCardIds(isVisible: (_) => true, viewerBirthDate: _adult, restaurantsAllowed: true),
+          isNot(contains('railway_tickets')));
       // Модул ёпиқ — карточка йўқ (бошқалари ўрнида).
-      expect(
-        homeAdsServicesCardIds(isVisible: (id) => id != 'railway_tickets', viewerBirthDate: _adult, restaurantsAllowed: true),
-        isNot(contains('railway_tickets')),
-      );
+      expect(homeTransportCardIds((id) => id != 'railway_tickets'), isNot(contains('railway_tickets')));
     });
 
-    test('админ «Ҳудудлар ва хизматлар»: қатор Суғуртадан кейин, карточка номи; доира иконкаси ва ранги', () {
-      final faces = homeDirectionSections().firstWhere((s) => s.id == 'ads_services').faces;
+    test('админ «Ҳудудлар ва хизматлар»: «Транспорт» қатори, карточка номи; доира иконкаси ва ранги', () {
+      final faces = homeDirectionSections().firstWhere((s) => s.id == 'transport').faces;
       final ids = faces.map((f) => f.moduleId).toList();
-      expect(ids.indexOf('railway_tickets'), ids.indexOf('car_insurance') + 1);
+      expect(ids.indexOf('railway_tickets'), ids.indexOf('yuk_intercity') + 1);
       expect(faces.firstWhere((f) => f.moduleId == 'railway_tickets').labelKey, 'home_lite_railway_title');
-      expect(kHomeAdsServicesCardTitleKeys['railway_tickets'], 'home_lite_railway_title');
-      expect(kHomeAdsServicesCardModules['railway_tickets'], ['railway_tickets']);
+      expect(kHomeTransportCardTitleKeys['railway_tickets'], 'home_lite_railway_title');
+      expect(kHomeAdsServicesCardModules.containsKey('railway_tickets'), isFalse);
       expect(serviceIconFor('railway_tickets'), Icons.train_rounded);
       expect(olxTintFor('railway_tickets'), const Color(0xFF088F28));
     });
@@ -88,8 +85,10 @@ void main() {
       expect(kKnownModuleIds, contains('railway_tickets'));
       expect(kModulesOpenWhenUnset, isNot(contains('railway_tickets')));
       expect(unsetModuleStatus('railway_tickets'), ModuleStatus.hidden);
-      List<String> ids() =>
-          homeAdsServicesCardIds(isVisible: HomeModuleGate.showInGrid, viewerBirthDate: '', restaurantsAllowed: false);
+      List<String> ids() => [
+            for (final id in homeTransportCardIds(HomeModuleGate.showInGrid))
+              if (kHomeTransportMovedCardIds.contains(id)) id,
+          ];
 
       ServiceConfigHolder.resetForTest(); // конфиг умуман йўқ
       expect(HomeModuleGate.showInGrid('railway_tickets'), isFalse);
@@ -127,8 +126,9 @@ void main() {
           holidayVisible: true,
           relativesPromptVisible: true,
           birthDatePromptVisible: true,
-          insuranceAvailable: true,
         ),
+        // Кўчган транспорт карточкалари (эга 2026-12-19) — ўша қурувчи ва амаллар.
+        ...kHomeTransportMovedCardIds,
         // Сана йўқ — «18+» изоҳи (dating ўрнида).
         ...homeAdsServicesCardIds(
             isVisible: (_) => true, viewerBirthDate: '', restaurantsAllowed: true, datingBirthHintVisible: true),
@@ -143,7 +143,8 @@ void main() {
         return const SizedBox();
       })));
 
-      expect(allIds.toSet(), containsAll([...kHomeAdsServicesCardModules.keys, 'dating_birth', 'birth_date', 'relatives_bday']));
+      expect(allIds.toSet(),
+          containsAll([...kHomeAdsServicesCardModules.keys, ...kHomeTransportMovedCardIds, 'dating_birth', 'birth_date', 'relatives_bday']));
       expect(cards.map((e) => e.id).toList(), allIds, reason: 'ҳар ID — ўз карточкаси, тартиб ўзгармайди');
       expect(unknown, isEmpty, reason: 'аввал номаълум ID «Кафе-ресторанлар» бўлиб чиқарди');
       expect(noInsurance, isEmpty);

@@ -189,6 +189,15 @@ List<({SmGroup group, SmOffer offer})> smTodayPrices(
   return _cheapestPerGroup(tx, offersByGroup, limit, (o) => o.visible && o.sample);
 }
 
+/// Йўриқнома ② (эга 2026-12-20, «кўриб қидириш»): таққослаш экранини кўрсатиш учун «Бугунги нархлар» тартибидаги
+/// биринчи гуруҳ, унда ≥ 2 таққосланадиган таклиф бор ([smCompareGroupOffers]); йўқ — `null` (тугма кўрсатилмайди).
+SmGroup? smGuideCompareGroup(SmTaxonomy tx, Map<String, List<SmOffer>> offersByGroup) {
+  for (final item in smTodayPrices(tx, offersByGroup)) {
+    if (smCompareGroupOffers(offersByGroup[item.group.id] ?? const <SmOffer>[]).length >= 2) return item.group;
+  }
+  return null;
+}
+
 List<({SmGroup group, SmOffer offer})> _cheapestPerGroup(
   SmTaxonomy tx,
   Map<String, List<SmOffer>> offersByGroup,

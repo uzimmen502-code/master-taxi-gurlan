@@ -212,7 +212,11 @@ void main() {
       bool none(String _) => false;
       expect(_ids(avaGuideButtons(_req(AvaGuideKind.offer), hasAction: none)), ['start', 'later']);
       expect(_ids(avaGuideButtons(_req(AvaGuideKind.step), hasAction: all)), ['next']);
-      expect(_ids(avaGuideButtons(_req(AvaGuideKind.step, step: 1), hasAction: all)), ['next']);
+      final second = avaGuideButtons(_req(AvaGuideKind.step, step: 1), hasAction: all);
+      expect(_ids(second), [AvaGuideActions.compare, 'next'], reason: '② — мавжуд таққослаш экрани');
+      expect(second.first.labelKey, 'guide_sm_tip_compare_btn');
+      expect(_ids(avaGuideButtons(_req(AvaGuideKind.step, step: 1), hasAction: none)), ['next'],
+          reason: 'таққослаш гуруҳи йўқ — тугма йўқ');
       final last = avaGuideButtons(_req(AvaGuideKind.step, step: 2), hasAction: all);
       expect(_ids(last), [AvaGuideActions.weekly, 'done']);
       expect(last.first.labelKey, 'guide_sm_step3_btn');
@@ -220,6 +224,15 @@ void main() {
       expect(_ids(avaGuideButtons(_req(AvaGuideKind.step, step: 2), hasAction: none)), ['done'],
           reason: 'амал берилмаса — тугма йўқ');
       expect(avaGuideTexts(_req(AvaGuideKind.step, step: 1)).circled, '②');
+    });
+
+    test('эга 2026-12-20 «кўриб қидириш»: қадамлар маҳсулотни кўрсатади, қидирув майдони ёритилмайди', () {
+      final spots = {for (final s in _section.steps) s.spot};
+      expect(spots, {AvaGuideSpots.smDepartments, AvaGuideSpots.smOffers, AvaGuideSpots.smWeekly});
+      expect(spots.every((s) => s != null && !s.contains('search')), isTrue);
+      for (final tip in _section.tips.values) {
+        expect(tip.spot?.contains('search') ?? false, isFalse);
+      }
     });
 
     test('ҳар trigger: матн, ёритиш ва мавжуд оқим тугмаси', () {
@@ -304,6 +317,37 @@ void main() {
       await h.enter(ctx, _sm);
       expect(h.hasWaiting, isFalse);
       expect((await const AvaGuideStore().load([_sm])).introDone, {_sm});
+    });
+
+    testWidgets('② [Таққослаш] — таққослаш экрани; ③ шу экранга қайтганда (30 с дан кейин ҳам); амал bind билан',
+        (t) async {
+      await host(t);
+      final h = _hub();
+      var compare = 0;
+      await h.enter(ctx, _sm, actions: {AvaGuideActions.weekly: () {}});
+      var r = h.take(top: route)!;
+      h.press(r, 'start');
+      h.dismissed(r);
+      r = h.take(top: route)!;
+      h.press(r, 'next');
+      h.dismissed(r);
+      r = h.take(top: route)!;
+      expect(r.step, 1);
+      expect(h.hasAction(r, AvaGuideActions.compare), isFalse, reason: 'каталог юкланмаган — тугма йўқ');
+      h.bind(_sm, {AvaGuideActions.weekly: () {}, AvaGuideActions.compare: () => compare++});
+      expect(h.hasAction(r, AvaGuideActions.compare), isTrue, reason: 'юклангач — бор');
+      h.press(r, AvaGuideActions.compare);
+      h.dismissed(r);
+      expect(compare, 1);
+      final other = MaterialPageRoute<void>(builder: (_) => const SizedBox());
+      expect(h.take(top: other), isNull, reason: 'таққослаш экранида — кутади');
+      _clock = _clock.add(AvaGuideHub.ttl + const Duration(minutes: 2));
+      r = h.take(top: route)!;
+      expect((r.kind, r.step), (AvaGuideKind.step, 2), reason: 'қайтганда — ③');
+      expect(h.highlight.value, AvaGuideSpots.smWeekly);
+      h.press(r, 'done');
+      h.dismissed(r);
+      expect(h.hasWaiting, isFalse);
     });
 
     testWidgets('маслаҳат: бир марта; кунига 2 та; таништирув олдин; бошқа экранда кутади; 30 с дан кейин ташланади',

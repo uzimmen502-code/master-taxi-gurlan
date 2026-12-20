@@ -19,6 +19,7 @@ import '../widgets/sm_showcase_widgets.dart';
 import '../widgets/sm_widgets.dart';
 import 'sm_cart_screen.dart';
 import 'sm_department_screen.dart';
+import 'sm_group_compare_screen.dart';
 import 'sm_group_screen.dart';
 import 'sm_mixed_category_screen.dart';
 import 'sm_offer_detail_screen.dart';
@@ -151,18 +152,31 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
   void initState() {
     super.initState();
     appRouteObserver.addPushListener(_onRoutePushed);
-    // Бўлим йўриқномаси (эга 2026-12-20, G1): биринчи киришда таништирув таклифи; ③ тугмаси — мавжуд ҳафталик саватча.
+    // Бўлим йўриқномаси (эга 2026-12-20, G1): биринчи киришда таништирув таклифи; ② тугмаси — таққослаш экрани,
+    // ③ тугмаси — мавжуд ҳафталик саватча.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      unawaited(AvaGuideHub.instance.enter(context, AvaGuideSections.supermarket, actions: {
-        AvaGuideActions.weekly: () => _push(SmBasketScreen(controller: _c, store: widget.listsStore)),
-      }));
+      unawaited(AvaGuideHub.instance.enter(context, AvaGuideSections.supermarket, actions: _guideActions()));
     });
     if (widget.controller == null || widget.loadOnStart) {
-      _c.load().then((_) => _openInitialGroup());
+      _c.load().then((_) {
+        // Каталог юклангач — таққослаш гуруҳи пайдо бўлди (② тугмаси).
+        if (mounted) AvaGuideHub.instance.bind(AvaGuideSections.supermarket, _guideActions());
+        _openInitialGroup();
+      });
     } else {
       WidgetsBinding.instance.addPostFrameCallback((_) => _openInitialGroup());
     }
+  }
+
+  /// Йўриқнома тугмалари (эга 2026-12-20: «кўриб қидириш» — маҳсулотни кўрсатиш): ② — «Бугунги нархлар»даги ≥ 2
+  /// таклифли биринчи гуруҳнинг мавжуд таққослаш экрани (бундай гуруҳ йўқ — тугма йўқ); ③ — ҳафталик саватча.
+  Map<String, VoidCallback> _guideActions() {
+    final g = smGuideCompareGroup(_c.taxonomy, _c.offersByGroup);
+    return {
+      AvaGuideActions.weekly: () => _push(SmBasketScreen(controller: _c, store: widget.listsStore)),
+      if (g != null) AvaGuideActions.compare: () => _push(SmGroupCompareScreen(controller: _c, group: g)),
+    };
   }
 
   /// Бошланғич гуруҳ/рўйхат (пуфакча ёки ҳафталик эслатмадан очилганда) — каталог юклангач. Бу орада эскирган бўлса

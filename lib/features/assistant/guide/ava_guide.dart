@@ -125,6 +125,8 @@ class AvaGuideSection {
 }
 
 /// Эга матни (2026-12-20) — `assets/lang/*.json`, калитлар `guide_sm_*`.
+/// Эга 2026-12-20: «Ёзиб қидириш эффектсиз бўлади, кўриб қидирса яхши самара беради» — таништирув қадамлари
+/// маҳсулотни КЎРСАТАДИ (расмли бўлимлар, таклиф карточкалари, таққослаш экрани), қидирув майдонини ҳеч қачон ёритмайди.
 const kAvaGuideSections = <String, AvaGuideSection>{
   AvaGuideSections.supermarket: AvaGuideSection(
     id: AvaGuideSections.supermarket,
@@ -134,7 +136,13 @@ const kAvaGuideSections = <String, AvaGuideSection>{
     bodyKey: 'guide_sm_body',
     steps: [
       AvaGuideStep(textKey: 'guide_sm_step1', spot: AvaGuideSpots.smDepartments),
-      AvaGuideStep(textKey: 'guide_sm_step2', spot: AvaGuideSpots.smOffers),
+      // ② тугмаси — мавжуд таққослаш экрани (≥ 2 таклифли гуруҳ бўлса); қайтганда ③ давом этади.
+      AvaGuideStep(
+        textKey: 'guide_sm_step2',
+        spot: AvaGuideSpots.smOffers,
+        actionKey: 'guide_sm_tip_compare_btn',
+        action: AvaGuideActions.compare,
+      ),
       AvaGuideStep(
         textKey: 'guide_sm_step3',
         spot: AvaGuideSpots.smWeekly,
@@ -454,6 +462,9 @@ class AvaGuideHub {
     _push(AvaGuideRequest(section: s, kind: AvaGuideKind.offer, at: _now(), route: route, actions: actions));
   }
 
+  /// Экран амалларини янгилаш (маълумот юклангач амал пайдо бўлди/йўқолди — масалан, таққослаш гуруҳи).
+  void bind(String sectionId, Map<String, VoidCallback> actions) => _bound[sectionId] = actions;
+
   /// Ҳаракат-маслаҳати. [anyScreen] — исталган экранда кўрсатилади (масалан, варақа ёпилгач). `true` — навбатга қўйилди.
   Future<bool> tip(
     BuildContext context,
@@ -499,7 +510,10 @@ class AvaGuideHub {
   AvaGuideRequest? take({required Route<dynamic>? top, String? topModule, bool exactOnly = false}) {
     if (_current != null) return null;
     final now = _now();
-    _queue.removeWhere((q) => now.difference(q.at) > ttl || (q.route != null && !q.route!.isActive));
+    // Экранга боғлиқ таништирув қадами (масалан ② дан таққослаш экранига ўтилди) — экран ёпилмагунча кутади.
+    _queue.removeWhere((q) =>
+        (q.route != null && !q.route!.isActive) ||
+        (now.difference(q.at) > ttl && !(q.kind == AvaGuideKind.step && q.route != null)));
     if (top == null || _queue.isEmpty) return null;
     final ordered = [
       ..._queue.where((q) => q.kind != AvaGuideKind.tip),
@@ -589,6 +603,10 @@ class AvaGuideHub {
       default:
         final f = r.actions[id] ?? _bound[r.section.id]?[id];
         if (f == null) return;
+        // Оралиқ қадам амали (② → таққослаш экрани): кейинги қадам шу экранга қайтганда кўрсатилади.
+        if (r.kind == AvaGuideKind.step && r.step < r.section.steps.length - 1) {
+          _push(r.copyWith(step: r.step + 1, at: _now()), front: true);
+        }
         try {
           f();
         } catch (e) {

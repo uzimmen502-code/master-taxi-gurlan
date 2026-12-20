@@ -1138,11 +1138,18 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
         child: dim == null ? robot : ColorFiltered(colorFilter: ColorFilter.mode(dim, BlendMode.srcATop), child: robot),
       ),
       if (holiday)
-        const Positioned(
-          key: ValueKey('ava_bubble_hat'),
-          left: (s - hat) / 2,
-          top: s * 0.24 - hat * 1.1,
-          child: IgnorePointer(child: AvaRobotPartyHat(size: hat)),
+        // Бошнинг тепа-чап томонида, қия — антенналарни (янгилик белгисини) ёпмайди.
+        Positioned(
+          key: const ValueKey('ava_bubble_hat'),
+          left: s * 0.30 - hat / 2,
+          top: s * 0.25 - hat * 1.1,
+          child: IgnorePointer(
+            child: Transform.rotate(
+              angle: -0.6,
+              alignment: Alignment.bottomCenter,
+              child: const AvaRobotPartyHat(size: hat),
+            ),
+          ),
         ),
       if (badge != null)
         Positioned(

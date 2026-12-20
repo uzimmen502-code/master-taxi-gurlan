@@ -1074,3 +1074,74 @@ class _AvaPartyHatPainter extends CustomPainter {
   @override
   bool shouldRepaint(_AvaPartyHatPainter old) => false;
 }
+
+/// Силкитаётган қўл (эга 2026-12-20: «қулоқ эмас — ён томондан кичик қўл ва кафт чиқиб силкитсин»): ингичка
+/// кулранг билак (антенна ранги), тўқ манжет ва дубулға рангидаги қўлқоп кафт (бош бармоғи билан). Пастки ўрта нуқта —
+/// елка (айланиш маркази). Эмодзи эмас — Android ва вебда бир хил чизилади.
+class AvaRobotWaveArm extends StatelessWidget {
+  const AvaRobotWaveArm({super.key, this.width = 24, this.mirror = false});
+
+  final double width;
+
+  /// Кафт бош бармоғи ўнгда (роботнинг ўнг томонидаги қўл).
+  final bool mirror;
+
+  @override
+  Widget build(BuildContext context) =>
+      CustomPaint(size: Size(width, width * 1.5), painter: _AvaWaveArmPainter(mirror: mirror));
+}
+
+class _AvaWaveArmPainter extends CustomPainter {
+  const _AvaWaveArmPainter({required this.mirror});
+
+  final bool mirror;
+
+  static final _edge = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 0.9
+    ..color = const Color(0xFF15181C);
+  static final _goldEdge = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 0.9
+    ..color = AvaRobotColors.helmetEdge;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    if (mirror) {
+      canvas.translate(size.width, 0);
+      canvas.scale(-1, 1);
+    }
+    // 20 × 30 бирликда: елка (10, 30), кафт маркази (10, 9).
+    canvas.scale(size.width / 20, size.height / 30);
+    final arm = RRect.fromRectAndRadius(const Rect.fromLTWH(7.5, 14, 5, 16), const Radius.circular(2.5));
+    canvas.drawRRect(arm, Paint()..color = AvaRobotColors.antenna);
+    canvas.drawRRect(arm, _edge);
+    final cuff = RRect.fromRectAndRadius(const Rect.fromLTWH(5.5, 13, 9, 4), const Radius.circular(2));
+    canvas.drawRRect(cuff, Paint()..color = AvaRobotColors.earBottom);
+    final mitten = Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [AvaRobotColors.helmetTop, AvaRobotColors.helmetBottom],
+      ).createShader(const Rect.fromLTWH(3, 1, 14, 14));
+    // Бош бармоқ (чапда) — кафтдан олдин, остида.
+    final thumb = Rect.fromCenter(center: const Offset(4.6, 10), width: 5, height: 7.5);
+    canvas.save();
+    canvas.translate(thumb.center.dx, thumb.center.dy);
+    canvas.rotate(-0.5);
+    canvas.translate(-thumb.center.dx, -thumb.center.dy);
+    canvas.drawOval(thumb, mitten);
+    canvas.drawOval(thumb, _goldEdge);
+    canvas.restore();
+    final palm = RRect.fromRectAndRadius(const Rect.fromLTWH(5, 1.5, 11, 12.5), const Radius.circular(5.5));
+    canvas.drawRRect(palm, mitten);
+    canvas.drawRRect(palm, _goldEdge);
+    // Ялтироқ.
+    canvas.drawCircle(const Offset(8.5, 5), 1.6, Paint()..color = const Color(0x8CFFFFFF));
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_AvaWaveArmPainter old) => old.mirror != mirror;
+}

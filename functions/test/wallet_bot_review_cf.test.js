@@ -435,6 +435,103 @@ const linkMsg = (tgId, code) => ({ message: { chat: { id: tgId }, from: { id: tg
     assert.strictEqual((await openTopUps()).length, 0);
   });
 
+  // ─── «Сумма кутилмоқда» ҳолати ва қайта боғлаш (эга 2026-12-20, батч 153) ─────────────
+  // Илова ҳар «Ҳамённи тўлдириш»да янги код билан қайта боғлайди (`/start link_<код>`). Аввал эски `deposit_amount`
+  // сессияси қолган бўлса код СУММА деб ўқилиб, кодга тенг сохта сўров очиларди.
+  const textMsg = (tgId, text) => ({ message: { chat: { id: tgId }, from: { id: tgId, username: `u${tgId}` }, text } });
+  const sessionOf = async (tgId) => ((await db.collection('telegram_bot_sessions').doc(String(tgId)).get()).data() || {});
+  const linkCode = (code, amount) => db.collection('telegram_link_codes').doc(code).set({
+    uid: USER, used: false, ...(amount ? { pendingTopUpAmount: amount } : {}),
+    expiresAt: admin.firestore.Timestamp.fromMillis(Date.now() + 600000),
+  });
+
+  await check('S1 deposit_amount кутилаётганда /start link_<код> — СУММА ДЕБ ЎҚИЛМАЙДИ: боғланади, сўров — илова суммасига', async () => {
+    await depositSetup();
+    await db.collection('telegram_bot_sessions').doc('910').set({
+      expect: 'deposit_amount', updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+    await linkCode('482913', 50000);
+    await hook({ secretEnv: SECRET, header: SECRET, body: startMsg(910, 'link_482913') });
+    const open = await openTopUps();
+    assert.strictEqual(open.length, 1);
+    assert.strictEqual(open[0].amount, 50000, 'код (482913) сумма бўлмаслиги керак');
+    assert.strictEqual((await db.collection('telegram_links').doc('910').get()).data().status, 'active');
+    assert.notStrictEqual((await sessionOf(910)).expect, 'deposit_amount');
+  });
+
+  await check('S2 withdraw_amount кутилаётганда /start link_<код> — ЕЧИШ аризаси ОЧИЛМАЙДИ', async () => {
+    await depositSetup();
+    await db.collection('telegram_bot_sessions').doc('910').set({
+      expect: 'withdraw_amount', updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+    await linkCode('135135');
+    await hook({ secretEnv: SECRET, header: SECRET, body: startMsg(910, 'link_135135') });
+    assert.strictEqual((await db.collection('wallet_withdraw_requests').get()).size, 0);
+    assert.strictEqual((await openTopUps()).length, 0);
+    assert.strictEqual((await db.collection('telegram_link_codes').doc('135135').get()).data().used, true);
+  });
+
+  await check('S3 муддати ўтган deposit_amount (16 дақ.) — рақам эътиборсиз, сўров ОЧИЛМАЙДИ; ҳолат тозаланади', async () => {
+    await depositSetup();
+    await db.collection('telegram_bot_sessions').doc('910').set({
+      expect: 'deposit_amount', updatedAt: admin.firestore.Timestamp.fromMillis(Date.now() - 16 * 60 * 1000),
+    });
+    await hook({ secretEnv: SECRET, header: SECRET, body: textMsg(910, '150000') });
+    assert.strictEqual((await openTopUps()).length, 0);
+    assert.strictEqual((await sessionOf(910)).expect, undefined);
+    // Вақтсиз эски ҳужжат ҳам — эътиборсиз.
+    await db.collection('telegram_bot_sessions').doc('910').set({ expect: 'deposit_amount' });
+    await hook({ secretEnv: SECRET, header: SECRET, body: textMsg(910, '150000') });
+    assert.strictEqual((await openTopUps()).length, 0);
+  });
+
+  await check('S4 амалдаги deposit_amount (/deposit → дарҳол сумма) — аввалгидек сўров очилади', async () => {
+    await depositSetup();
+    await hook({ secretEnv: SECRET, header: SECRET, body: textMsg(910, '/deposit') });
+    assert.strictEqual((await sessionOf(910)).expect, 'deposit_amount');
+    await hook({ secretEnv: SECRET, header: SECRET, body: textMsg(910, '70000') });
+    const open = await openTopUps();
+    assert.strictEqual(open.length, 1);
+    assert.strictEqual(open[0].amount, 70000);
+  });
+
+  await check('S5 ўша /start link_<код> такрор (2×) — битта боғланиш, битта сўров, хато уриниш ҳисобланмайди', async () => {
+    await depositSetup();
+    await linkCode('606060', 80000);
+    await hook({ secretEnv: SECRET, header: SECRET, body: startMsg(910, 'link_606060') });
+    const linkedAt1 = (await db.collection('telegram_links').doc('910').get()).data().linkedAt;
+    sent.length = 0;
+    await hook({ secretEnv: SECRET, header: SECRET, body: startMsg(910, 'link_606060') });
+    const open = await openTopUps();
+    assert.strictEqual(open.length, 1, 'иккинчи сўров очилмаслиги керак');
+    assert.strictEqual(open[0].amount, 80000);
+    const l = (await db.collection('telegram_links').doc('910').get()).data();
+    assert.ok(l.linkedAt && linkedAt1 && l.linkedAt.isEqual(linkedAt1), 'боғланиш қайта ёзилмайди');
+    assert.strictEqual((await db.collection('telegram_link_attempts').doc('910').get()).exists, false);
+    assert.ok(!said().includes('аллақачон ишлатилган'), said());
+    assert.ok(said().includes('80'), 'мавжуд сўров қайта кўрсатилади');
+  });
+
+  await check('S6 бошқа Telegram ўша (ишлатилган) кодни юборса — рад, ҳисобга киради (эски хавфсизлик)', async () => {
+    await depositSetup();
+    await linkCode('707070');
+    await hook({ secretEnv: SECRET, header: SECRET, body: startMsg(910, 'link_707070') });
+    await hook({ secretEnv: SECRET, header: SECRET, body: startMsg(912, 'link_707070') });
+    assert.strictEqual((await db.collection('telegram_links').doc('912').get()).exists, false);
+    assert.strictEqual((await db.collection('telegram_link_attempts').doc('912').get()).data().fails, 1);
+  });
+
+  await check('S7 ҳар босишда янги код (қайта боғлаш) — бир кунда иккинчи тўлдириш ҳам очилади; аввалги очиқ сўров тегилмайди', async () => {
+    await depositSetup();
+    await linkCode('111222', 50000);
+    await hook({ secretEnv: SECRET, header: SECRET, body: startMsg(910, 'link_111222') });
+    await linkCode('333444', 60000);
+    await hook({ secretEnv: SECRET, header: SECRET, body: startMsg(910, 'link_333444') });
+    const amounts = (await openTopUps()).map((x) => x.amount).sort();
+    assert.deepStrictEqual(amounts, [50000, 60000]);
+    assert.strictEqual((await db.collection('telegram_link_attempts').doc('910').get()).exists, false);
+  });
+
   // ─── Telegram /withdraw: tug'ilgan sana (ega 2026-11-29) ─────────────
   const wdMsg = (tgId, amount) => ({
     message: { chat: { id: tgId }, from: { id: tgId, username: `u${tgId}` }, text: `/withdraw ${amount}` },

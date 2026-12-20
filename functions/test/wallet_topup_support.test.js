@@ -6,7 +6,8 @@
 'use strict';
 const assert = require('assert');
 const {cardIsValid, topUpReadiness, makeFinanceNotifier, parseDepositPayload, sanitizePendingAmount, cardLast4, makeCardChangeNotifier,
-  withdrawBirthDateOk, WITHDRAW_BIRTH_DATE_CODE, WITHDRAW_BIRTH_DATE_MESSAGES} = require('../wallet_topup_support');
+  withdrawBirthDateOk, WITHDRAW_BIRTH_DATE_CODE, WITHDRAW_BIRTH_DATE_MESSAGES,
+  AMOUNT_STATE_TTL_MS, isAmountState, amountStateActive, isBotCommand} = require('../wallet_topup_support');
 const { hasBirthDate } = require('../birthday_prompt');
 
 const results = [];
@@ -50,6 +51,27 @@ check('кутилаётган сумма: бутун, 1..max; чегарада �
     sanitizePendingAmount(-1, 500000) === 0 && sanitizePendingAmount(1.5, 500000) === 0 &&
     sanitizePendingAmount('150000', 500000) === 150000 && sanitizePendingAmount('abc', 500000) === 0 &&
     sanitizePendingAmount(undefined, 500000) === 0 && sanitizePendingAmount(null, 500000) === 0);
+// ── «сумма кутилмоқда» ҳолати (эга 2026-12-20, батч 153) ──
+{
+  const now = 1_800_000_000_000;
+  const ts = (ms) => ({ toMillis: () => ms });
+  check('AMOUNT_STATE_TTL_MS = 15 дақиқа', AMOUNT_STATE_TTL_MS === 15 * 60 * 1000);
+  check('isAmountState: deposit_amount/withdraw_amount — ҳа; чек кутиш ва бўш — йўқ',
+      isAmountState('deposit_amount') && isAmountState('withdraw_amount') &&
+      !isAmountState('deposit_receipt') && !isAmountState('') && !isAmountState(undefined));
+  check('amountStateActive: муддат ичида (Timestamp ва мс) — ҳа; чегарада — ҳа',
+      amountStateActive({ expect: 'deposit_amount', updatedAt: ts(now - 60 * 1000) }, now) &&
+      amountStateActive({ expect: 'withdraw_amount', updatedAt: now - AMOUNT_STATE_TTL_MS }, now));
+  check('amountStateActive: эскирган / вақтсиз / келажакда / бошқа ҳолат — йўқ',
+      !amountStateActive({ expect: 'deposit_amount', updatedAt: ts(now - AMOUNT_STATE_TTL_MS - 1) }, now) &&
+      !amountStateActive({ expect: 'deposit_amount' }, now) &&
+      !amountStateActive({ expect: 'deposit_amount', updatedAt: ts(now + 10 * 60 * 1000) }, now) &&
+      !amountStateActive({ expect: 'deposit_receipt', updatedAt: ts(now) }, now) &&
+      !amountStateActive(null, now) && !amountStateActive(undefined, now));
+  check('isBotCommand: «/start link_123456», « /link 1» — ҳа; «150000», бўш — йўқ',
+      isBotCommand('/start link_123456') && isBotCommand('  /link 1') &&
+      !isBotCommand('150000') && !isBotCommand('') && !isBotCommand(null));
+}
 // ── карта ўзгариши ──
 check('cardLast4: охирги 4 рақам; қисқа/бўш/нотўғри — бўш',
     cardLast4('4111 1111 1111 4821') === '4821' && cardLast4('8600000000000007') === '0007' &&

@@ -11,6 +11,7 @@ const fnCaps = require('./function_caps'); // maxInstances чегаралари 
 const {
   cardIsValid, topUpReadiness, makeFinanceNotifier, sweepExpiredTopUps,
   parseDepositPayload, sanitizePendingAmount, makeCardChangeNotifier, cardLast4,
+  isAmountState, amountStateActive, isBotCommand,
   withdrawBirthDateOk, WITHDRAW_BIRTH_DATE_CODE, WITHDRAW_BIRTH_DATE_MESSAGES,
 } = require('./wallet_topup_support');
 // Telefon tasdig'i bot matnlari (3 til), ega 2026-12-06.
@@ -261,6 +262,14 @@ function attachTelegramWalletBot(exports, deps) {
 
   async function clearSession(tgId) {
     await db.collection(SESSION_COL).doc(String(tgId)).delete().catch(() => {});
+  }
+
+  /** Фақат «сумма кутилмоқда» белгисини олиб ташлайди (чек кутиш ва бошқа майдонлар тегилмайди). */
+  async function clearAmountState(tgId) {
+    await db.collection(SESSION_COL).doc(String(tgId)).set({
+      expect: admin.firestore.FieldValue.delete(),
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    }, { merge: true }).catch(() => {});
   }
 
   async function sumCreditedTopUpsToday(uid) {
@@ -1426,7 +1435,15 @@ function attachTelegramWalletBot(exports, deps) {
       const [snap, existing] = await Promise.all([tx.get(ref), tx.get(linkRef)]);
       if (!snap.exists) return { fail: 'LINK_CODE_NOT_FOUND' };
       const d = snap.data() || {};
-      if (d.used) return { fail: 'LINK_CODE_USED' };
+      const pending = { pendingAmount: Number(d.pendingTopUpAmount) || 0, purpose: String(d.purpose || '') };
+      if (d.used) {
+        // Идемпотент (эга 2026-12-20): ўша Telegram ўша кодни ҚАЙТА юборди (икки марта босиш, Telegram webhook'ни
+        // қайта юбориши) — хато эмас ва уриниш ҳисобига кирмайди; боғланиш қайта ёзилмайди, сўров такрорланмайди.
+        if (!d.revoked && String(d.telegramUserId || '') === tgId) {
+          return { uid: canonicalUid(d.uid), ...pending, repeat: true };
+        }
+        return { fail: 'LINK_CODE_USED' };
+      }
       const exp = d.expiresAt && d.expiresAt.toMillis ? d.expiresAt.toMillis() : 0;
       if (exp && exp < Date.now()) return { fail: 'LINK_CODE_EXPIRED' };
       const uid = canonicalUid(d.uid);
@@ -1440,7 +1457,7 @@ function attachTelegramWalletBot(exports, deps) {
         usedAt: admin.firestore.FieldValue.serverTimestamp(),
         telegramUserId: tgId,
       }, { merge: true });
-      return { uid, pendingAmount: Number(d.pendingTopUpAmount) || 0, purpose: String(d.purpose || '') };
+      return { uid, ...pending };
     });
     if (res.fail) {
       await recordLinkFail(tgId, res.fail);
@@ -1458,6 +1475,36 @@ function attachTelegramWalletBot(exports, deps) {
       return;
     }
     const uid = res.uid;
+    if (res.repeat) {
+      // Ўша код такрор: боғланиш ҳали шу Telegram'да фаол бўлса — давом (сумма бўлса мавжуд очиқ сўров қайта
+      // кўрсатилади, `startDeposit` ўзи идемпотент); орада бекор қилинган бўлса — одатий «ишлатилган» жавоби.
+      if ((await resolveUidByTelegram(tgId)) !== uid) {
+        await tgSend(chatId, '❌ Код аллақачон ишлатилган.');
+        return;
+      }
+      console.log(JSON.stringify({ action: 'telegramLink', result: 'repeat_ignored' }));
+    } else {
+      await writeLink(tgId, tgUser, uid);
+    }
+
+    // «Рақамни Telegram орқали тасдиқлаш» (эга 2026-12-06): боғлангач — «Рақамни юбориш» тугмаси.
+    if (res.purpose === PHONE_VERIFY_PURPOSE) {
+      await tgSend(chatId, `✅ Боғланди: <code>+${uid}</code>`);
+      await askPhoneContact(chatId);
+      return;
+    }
+    // Иловада сумма танланган бўлса — боғлангач дарҳол шу суммага сўров.
+    if (res.pendingAmount > 0) {
+      await tgSend(chatId, `✅ Боғланди: <code>+${uid}</code>`);
+      await startDeposit(chatId, tgUser, uid, res.pendingAmount, await loadBotSettings());
+      return;
+    }
+    await tgSend(chatId,
+        `✅ Боғланди: <code>+${uid}</code>\nЭнди /deposit орқали тўлдиришингиз мумкин.`);
+  }
+
+  /** Муваффақиятли боғлаш ёзуви: уринишлар ҳисоби тозаланади, шу uid'нинг бошқа Telegram'лари бекор қилинади. */
+  async function writeLink(tgId, tgUser, uid) {
     await db.collection(LINK_ATTEMPTS_COL).doc(tgId).delete().catch(() => {});
 
     // One uid → preferably one telegram (revoke old)
@@ -1488,21 +1535,6 @@ function attachTelegramWalletBot(exports, deps) {
       telegramLinkedAt: admin.firestore.FieldValue.serverTimestamp(),
     }, { merge: true });
     await batch.commit();
-
-    // «Рақамни Telegram орқали тасдиқлаш» (эга 2026-12-06): боғлангач — «Рақамни юбориш» тугмаси.
-    if (res.purpose === PHONE_VERIFY_PURPOSE) {
-      await tgSend(chatId, `✅ Боғланди: <code>+${uid}</code>`);
-      await askPhoneContact(chatId);
-      return;
-    }
-    // Иловада сумма танланган бўлса — боғлангач дарҳол шу суммага сўров.
-    if (res.pendingAmount > 0) {
-      await tgSend(chatId, `✅ Боғланди: <code>+${uid}</code>`);
-      await startDeposit(chatId, tgUser, uid, res.pendingAmount, await loadBotSettings());
-      return;
-    }
-    await tgSend(chatId,
-        `✅ Боғланди: <code>+${uid}</code>\nЭнди /deposit орқали тўлдиришингиз мумкин.`);
   }
 
   async function cmdBalance(chatId, tgUser) {
@@ -1878,8 +1910,20 @@ function attachTelegramWalletBot(exports, deps) {
 
   async function handleTextMessage(chatId, tgUser, text) {
     const t = String(text || '').trim();
-    const session = await getSession(tgUser.id);
+    let session = await getSession(tgUser.id);
     const settings = await loadBotSettings();
+
+    // «Сумма кутилмоқда» (эга 2026-12-20, батч 153): команда — масалан иловадан `/start link_<код>` — ҲЕЧ ҚАЧОН сумма
+    // деб ўқилмайди (аввал кодга тенг сохта тўлдириш сўрови очиларди); муддати ўтган ҳолат (AMOUNT_STATE_TTL_MS) —
+    // эътиборсиз. Иккала ҳолатда белги командани бажаришдан ОЛДИН тозаланади.
+    if (isAmountState(session.expect) && (isBotCommand(t) || !amountStateActive(session, Date.now()))) {
+      console.log(JSON.stringify({
+        action: 'walletBotAmountState', result: 'cleared',
+        reason: isBotCommand(t) ? 'command' : 'expired', state: session.expect,
+      }));
+      await clearAmountState(tgUser.id);
+      session = { ...session, expect: undefined };
+    }
 
     if (session.expect === 'deposit_amount') {
       const amount = Math.trunc(Number(t.replace(/\D/g, '')) || 0);

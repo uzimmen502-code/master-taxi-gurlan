@@ -163,6 +163,38 @@ function sanitizePendingAmount(v, max) {
 }
 
 /**
+ * Бот «сумма кутилмоқда» ҳолатлари (`/deposit`, `/withdraw` суммасиз юборилганда сессияга ёзилади) ва уларнинг
+ * яшаш муддати (эга 2026-12-20, батч 153: ҳолат муддатсиз эди — бир ҳафтадан кейин иловадан келган
+ * `/start link_<код>` хабари СУММА деб ўқилиб, кодга тенг сохта тўлдириш сўрови очиларди). 15 дақиқа: фойдаланувчи
+ * суммани одатда дарҳол ёзади; кечикса — `/deposit` ни қайта босади. PROPOSED қиймат.
+ */
+const AMOUNT_STATE_TTL_MS = 15 * 60 * 1000;
+const AMOUNT_STATES = Object.freeze(['deposit_amount', 'withdraw_amount']);
+
+/** Сессия ҳолати «сумма кутилмоқда» туридами (муддатидан қатъи назар). */
+function isAmountState(expect) {
+  return AMOUNT_STATES.includes(String(expect || ''));
+}
+
+/**
+ * «Сумма кутилмоқда» ҳолати ҲОЗИР амалдами: тури тўғри ВА `updatedAt` (сессия ёзилган пайт; Firestore Timestamp
+ * ёки мс) [ttlMs] ичида. Вақти йўқ (эски ҳужжат) ёки келажакда — амалда эмас (хавфсиз томон: эътиборсиз).
+ */
+function amountStateActive(session, nowMs = Date.now(), ttlMs = AMOUNT_STATE_TTL_MS) {
+  const s = session && typeof session === 'object' ? session : {};
+  if (!isAmountState(s.expect)) return false;
+  const at = s.updatedAt;
+  const ms = at && typeof at.toMillis === 'function' ? at.toMillis() : (typeof at === 'number' ? at : 0);
+  if (!ms || ms > nowMs + 60 * 1000) return false;
+  return nowMs - ms <= ttlMs;
+}
+
+/** Бот командаси (`/start …`, `/link …` ва ҳ.к.) — ҲЕЧ ҚАЧОН сумма деб ўқилмайди. */
+function isBotCommand(text) {
+  return String(text == null ? '' : text).trim().startsWith('/');
+}
+
+/**
  * Чек юборилмаган эски сўровларни `expired` қилади (sweeper).
  *
  * Нега: бот `awaiting_transfer` сўровга `expiresAt` (24 соат) ёзади, лекин уни
@@ -263,6 +295,11 @@ module.exports = {
   sweepExpiredTopUps,
   parseDepositPayload,
   sanitizePendingAmount,
+  AMOUNT_STATE_TTL_MS,
+  AMOUNT_STATES,
+  isAmountState,
+  amountStateActive,
+  isBotCommand,
   FINANCE_ROLES,
   withdrawBirthDateOk,
   WITHDRAW_BIRTH_DATE_CODE,

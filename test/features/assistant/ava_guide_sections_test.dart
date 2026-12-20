@@ -62,6 +62,11 @@ void main() {
         AvaGuideSections.china,
         AvaGuideSections.factories,
         AvaGuideSections.mixed,
+        AvaGuideSections.services,
+        AvaGuideSections.ads,
+        AvaGuideSections.vacancies,
+        AvaGuideSections.tutors,
+        AvaGuideSections.restaurants,
       ]));
     });
 
@@ -104,6 +109,7 @@ void main() {
         AvaGuideSections.china,
         AvaGuideSections.factories,
         AvaGuideSections.mixed,
+        AvaGuideSections.restaurants,
       ]) {
         final s = kAvaGuideSections[id]!;
         for (final st in s.steps) {

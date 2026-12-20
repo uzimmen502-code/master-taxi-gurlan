@@ -45,6 +45,17 @@ abstract final class AvaGuideSpots {
   static const fcAdd = 'fc.add';
   static const mxGeo = 'mx.geo';
   static const mxShop = 'mx.shop';
+  static const jbSearch = 'jb.search';
+  static const jbGeo = 'jb.geo';
+  static const jbAdd = 'jb.add';
+  static const vcGeo = 'vc.geo';
+  static const vcCard = 'vc.card';
+  static const vcAdd = 'vc.add';
+  static const ttSubjects = 'tt.subjects';
+  static const ttFilters = 'tt.filters';
+  static const ttJoin = 'tt.join';
+  static const rsChips = 'rs.chips';
+  static const rsAdd = 'rs.add';
 }
 
 /// Ёрдамчи тугма амаллари — экран ўзи беради ([AvaGuideHub.enter] / [AvaGuideHub.tip] `actions`); [show] — ички:
@@ -62,6 +73,9 @@ abstract final class AvaGuideActions {
   static const contact = 'contact';
   static const favorites = 'favorites';
   static const next = 'next_category';
+  static const myAds = 'my_ads';
+  static const register = 'register';
+  static const republic = 'republic';
 }
 
 abstract final class AvaGuideSections {
@@ -75,6 +89,13 @@ abstract final class AvaGuideSections {
   static const china = 'china';
   static const factories = 'factories';
   static const mixed = 'mixed';
+
+  // G2 · эълон ва хизматлар (R3 2-тўплам).
+  static const services = 'services';
+  static const ads = 'ads';
+  static const vacancies = 'vacancies';
+  static const tutors = 'tutors';
+  static const restaurants = 'restaurants';
 }
 
 /// 6 тоифали бозор (умумий `market_screen.dart`) модуллари.
@@ -133,6 +154,25 @@ abstract final class AvaGuideTriggers {
   static const mxPinned = 'mx_pinned'; // бош экран тасмасидан эълон босиб келди
   static const mxNone = 'mx_none'; // қидирув натижасиз
   static const mxShop = 'mx_shop'; // «Менинг дўконим» очилди
+
+  // G2 · эълон ва хизматлар.
+  static const svNone = 'sv_none'; // қидирув натижасиз
+  static const svEmpty = 'sv_empty'; // рўйхат бўш (қидирувсиз)
+  static const svReview = 'sv_review'; // хизмат текширувга кетди
+  static const svVideo = 'sv_video'; // видеоли карточка рўйхатда
+  static const adHighlight = 'ad_highlight'; // тасмадан босилган эълон тепада
+  static const adPosted = 'ad_posted';
+  static const adFew = 'ad_few'; // < 5 эълон
+  static const vcDetail = 'vc_detail';
+  static const vcEmpty = 'vc_empty';
+  static const vcForm = 'vc_form';
+  static const ttEmpty = 'tt_empty';
+  static const ttSort = 'tt_sort'; // биринчи марта рўйхат очилди
+  static const ttForm = 'tt_form';
+  static const rsPage = 'rs_page';
+  static const rsMin = 'rs_min';
+  static const rsBook = 'rs_book';
+  static const rsBooked = 'rs_booked';
 }
 
 const kAvaGuideIntroMaxOffers = 3;
@@ -386,6 +426,106 @@ const kAvaGuideSections = <String, AvaGuideSection>{
       AvaGuideTriggers.mxPinned: AvaGuideTip(textKey: 'guide_mx_tip_pinned'),
       AvaGuideTriggers.mxNone: AvaGuideTip(textKey: 'guide_mx_tip_none'),
       AvaGuideTriggers.mxShop: AvaGuideTip(textKey: 'guide_mx_tip_shop'),
+    },
+  ),
+
+  // ─── G2 · Эълон ва хизматлар (R3 2-тўплам) ──────────────────────────────────────────────────────────────────
+  // Хизматлар/эълонлар — матнли рўйхат: қидирув фойдали, қадам қолди (эга: «ортиқча қўллама»).
+  AvaGuideSections.services: AvaGuideSection(
+    id: AvaGuideSections.services,
+    moduleId: 'jobs',
+    bubbleModule: AvaBubbleModules.services,
+    titleKey: 'guide_sv_title',
+    bodyKey: 'guide_sv_body',
+    steps: [
+      AvaGuideStep(textKey: 'guide_sv_step1', spot: AvaGuideSpots.jbSearch),
+      AvaGuideStep(textKey: 'guide_sv_step2', spot: AvaGuideSpots.jbGeo),
+      AvaGuideStep(
+          textKey: 'guide_sv_step3', spot: AvaGuideSpots.jbAdd, actionKey: 'jobs_add_service', action: AvaGuideActions.add),
+    ],
+    tips: {
+      AvaGuideTriggers.svNone: AvaGuideTip(textKey: 'guide_sv_tip_none'),
+      AvaGuideTriggers.svEmpty:
+          AvaGuideTip(textKey: 'guide_sv_tip_empty', actionKey: 'jobs_add_service', action: AvaGuideActions.add),
+      AvaGuideTriggers.svReview:
+          AvaGuideTip(textKey: 'guide_sv_tip_review', actionKey: 'jobs_my_ads', action: AvaGuideActions.myAds),
+      AvaGuideTriggers.svVideo: AvaGuideTip(textKey: 'guide_sv_tip_video'),
+    },
+  ),
+  AvaGuideSections.ads: AvaGuideSection(
+    id: AvaGuideSections.ads,
+    moduleId: 'jobs',
+    bubbleModule: AvaBubbleModules.ads,
+    titleKey: 'guide_ad_title',
+    bodyKey: 'guide_ad_body',
+    steps: [
+      AvaGuideStep(textKey: 'guide_ad_step1', spot: AvaGuideSpots.jbSearch),
+      AvaGuideStep(textKey: 'guide_ad_step2', spot: AvaGuideSpots.jbGeo),
+      AvaGuideStep(
+          textKey: 'guide_ad_step3', spot: AvaGuideSpots.jbAdd, actionKey: 'jobs_add_ad', action: AvaGuideActions.add),
+    ],
+    tips: {
+      AvaGuideTriggers.adHighlight: AvaGuideTip(textKey: 'guide_ad_tip_highlight'),
+      AvaGuideTriggers.adPosted:
+          AvaGuideTip(textKey: 'guide_ad_tip_posted', actionKey: 'jobs_my_ads', action: AvaGuideActions.myAds),
+      AvaGuideTriggers.adFew: AvaGuideTip(textKey: 'guide_ad_tip_few'),
+    },
+  ),
+  AvaGuideSections.vacancies: AvaGuideSection(
+    id: AvaGuideSections.vacancies,
+    moduleId: 'jobs',
+    bubbleModule: AvaBubbleModules.vacancies,
+    titleKey: 'guide_vc_title',
+    bodyKey: 'guide_vc_body',
+    steps: [
+      AvaGuideStep(textKey: 'guide_vc_step1', spot: AvaGuideSpots.vcGeo),
+      AvaGuideStep(textKey: 'guide_vc_step2', spot: AvaGuideSpots.vcCard),
+      AvaGuideStep(textKey: 'guide_vc_step3', spot: AvaGuideSpots.vcAdd, actionKey: 'vac_add', action: AvaGuideActions.add),
+    ],
+    tips: {
+      AvaGuideTriggers.vcDetail: AvaGuideTip(textKey: 'guide_vc_tip_detail'),
+      AvaGuideTriggers.vcEmpty: AvaGuideTip(textKey: 'guide_vc_tip_empty'),
+      AvaGuideTriggers.vcForm: AvaGuideTip(textKey: 'guide_vc_tip_form'),
+    },
+  ),
+  AvaGuideSections.tutors: AvaGuideSection(
+    id: AvaGuideSections.tutors,
+    moduleId: 'tutors',
+    bubbleModule: AvaBubbleModules.tutors,
+    titleKey: 'guide_tt_title',
+    bodyKey: 'guide_tt_body',
+    steps: [
+      AvaGuideStep(textKey: 'guide_tt_step1', spot: AvaGuideSpots.ttSubjects),
+      // ② — фан рўйхати экранидаги чиплар (у ерда «Бу экран ҳақида» дан ёритилади).
+      AvaGuideStep(textKey: 'guide_tt_step2', spot: AvaGuideSpots.ttFilters),
+      AvaGuideStep(
+          textKey: 'guide_tt_step3',
+          spot: AvaGuideSpots.ttJoin,
+          actionKey: 'tour_btn_register',
+          action: AvaGuideActions.register),
+    ],
+    tips: {
+      AvaGuideTriggers.ttEmpty:
+          AvaGuideTip(textKey: 'guide_tt_tip_empty', actionKey: 'tutor_area_republic', action: AvaGuideActions.republic),
+      AvaGuideTriggers.ttSort: AvaGuideTip(textKey: 'guide_tt_tip_sort'),
+      AvaGuideTriggers.ttForm: AvaGuideTip(textKey: 'guide_tt_tip_form'),
+    },
+  ),
+  AvaGuideSections.restaurants: AvaGuideSection(
+    id: AvaGuideSections.restaurants,
+    moduleId: 'restaurants',
+    bubbleModule: AvaBubbleModules.restaurants,
+    titleKey: 'guide_rs_title',
+    bodyKey: 'guide_rs_body',
+    steps: [
+      AvaGuideStep(textKey: 'guide_rs_step_chips', spot: AvaGuideSpots.rsChips),
+      AvaGuideStep(textKey: 'guide_rs_step_add', spot: AvaGuideSpots.rsAdd),
+    ],
+    tips: {
+      AvaGuideTriggers.rsPage: AvaGuideTip(textKey: 'guide_rs_tip_page'),
+      AvaGuideTriggers.rsMin: AvaGuideTip(textKey: 'guide_rs_tip_min'),
+      AvaGuideTriggers.rsBook: AvaGuideTip(textKey: 'guide_rs_tip_book'),
+      AvaGuideTriggers.rsBooked: AvaGuideTip(textKey: 'guide_rs_tip_booked'),
     },
   ),
 };
@@ -906,6 +1046,29 @@ void avaGuideEnter(BuildContext context, String section,
       if (!context.mounted) return;
       unawaited((hub ?? AvaGuideHub.instance).enter(context, section, actions: actions, moduleId: moduleId));
     });
+
+/// Ҳолатсиз экран учун: [child] биринчи марта қурилганда бир марта [avaGuideEnter] (қайта қурилишда — йўқ).
+class AvaGuideEntry extends StatefulWidget {
+  const AvaGuideEntry({super.key, required this.section, required this.child, this.actions = const {}});
+
+  final String section;
+  final Map<String, VoidCallback> actions;
+  final Widget child;
+
+  @override
+  State<AvaGuideEntry> createState() => _AvaGuideEntryState();
+}
+
+class _AvaGuideEntryState extends State<AvaGuideEntry> {
+  @override
+  void initState() {
+    super.initState();
+    avaGuideEnter(context, widget.section, actions: widget.actions);
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
 
 /// Ҳаракат-маслаҳати (кейинги кадрда — `build` ичидан ҳам хавфсиз; навбат ўзгариши қурилиш пайтида эмас):
 /// [AvaGuideHub.tip]. Ҳар trigger бир марта — такрор чақириш зарарсиз.

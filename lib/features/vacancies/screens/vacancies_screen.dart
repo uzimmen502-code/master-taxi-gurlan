@@ -10,6 +10,8 @@ import '../../../core/utils/formatters.dart';
 import '../../../models/job_ad.dart';
 import '../../../repositories/jobs_repository.dart';
 import '../../../shared/widgets/market_add_button.dart';
+import '../../assistant/floating/ava_bubble_controller.dart' show AvaBubbleModules, AvaBubbleScope;
+import '../../assistant/guide/ava_guide.dart';
 import '../domain/job_vacancy.dart';
 import 'vacancy_detail_screen.dart';
 import 'vacancy_form_screen.dart';
@@ -60,6 +62,14 @@ class _VacanciesScreenState extends State<VacanciesScreen> {
         if (mounted && p.isNotEmpty) setState(() => _myPhone = p);
       });
     }
+    // Бўлим йўриқномаси (эга 2026-12-20, G2): ① ҳудуд ② вакансия карточкаси ③ «Вакансия қўшиш».
+    avaGuideEnter(context, AvaGuideSections.vacancies, actions: {AvaGuideActions.add: () => _add()});
+  }
+
+  void _openDetail(JobAd ad) {
+    final route = MaterialPageRoute<void>(builder: (_) => VacancyDetailScreen(ad: ad));
+    Navigator.of(context).push<void>(route);
+    avaGuideTip(context, AvaGuideSections.vacancies, AvaGuideTriggers.vcDetail, route: route);
   }
 
   Stream<List<JobAd>> _open() => widget.watch?.call(_scope) ?? JobsRepository().watchVacancies(_scope);
@@ -73,13 +83,15 @@ class _VacanciesScreenState extends State<VacanciesScreen> {
   }
 
   Future<void> _add() async {
-    await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => const VacancyFormScreen()));
+    final route = MaterialPageRoute<void>(builder: (_) => const VacancyFormScreen());
+    avaGuideTip(context, AvaGuideSections.vacancies, AvaGuideTriggers.vcForm, route: route);
+    await Navigator.of(context).push<void>(route);
   }
 
   @override
   Widget build(BuildContext context) {
     final c = context.ava;
-    return Scaffold(
+    return AvaBubbleScope(module: AvaBubbleModules.vacancies, child: Scaffold(
       backgroundColor: c.bg,
       appBar: AppBar(
         // Тўлиқ ном (эга 2026-11-28: «Вакансиялар: Бўш иш ўринлари») тор экранда кесилмасин — шрифт кичраяди.
@@ -90,16 +102,24 @@ class _VacanciesScreenState extends State<VacanciesScreen> {
         ),
         actions: [
           // Анъанавий қизил «+» — бозорлардаги [MarketAddButton] (эга 2026-12-20, батч 153 4-банд); амали ўша.
-          MarketAddButton(
-            key: const ValueKey('vac_add'),
-            tooltip: context.tr('vac_add'),
-            onTap: _add,
+          AvaGuideSpot(
+            id: AvaGuideSpots.vcAdd,
+            radius: 12,
+            child: MarketAddButton(
+              key: const ValueKey('vac_add'),
+              tooltip: context.tr('vac_add'),
+              onTap: _add,
+            ),
           ),
         ],
       ),
       body: Column(
         children: [
-          GeoTierBar(moduleId: VacanciesScreen.moduleId, scope: _scope, onChanged: _setScope),
+          AvaGuideSpot(
+            id: AvaGuideSpots.vcGeo,
+            radius: 12,
+            child: GeoTierBar(moduleId: VacanciesScreen.moduleId, scope: _scope, onChanged: _setScope),
+          ),
           Expanded(
             child: StreamBuilder<List<JobAd>>(
               stream: _stream,
@@ -111,6 +131,7 @@ class _VacanciesScreenState extends State<VacanciesScreen> {
                 if (!snap.hasData) return const Center(child: CircularProgressIndicator());
                 final list = vacanciesWithHighlightFirst(snap.data!, widget.highlightAdId);
                 if (list.isEmpty) {
+                  avaGuideTip(ctx, AvaGuideSections.vacancies, AvaGuideTriggers.vcEmpty);
                   return Center(
                     child: Padding(
                       padding: const EdgeInsets.all(28),
@@ -126,24 +147,26 @@ class _VacanciesScreenState extends State<VacanciesScreen> {
                   padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
                   itemCount: list.length,
                   separatorBuilder: (_, __) => const SizedBox(height: 8),
-                  itemBuilder: (_, i) => VacancyCard(
-                    ad: list[i],
-                    highlighted: list[i].id == widget.highlightAdId,
-                    onTap: () => Navigator.of(context).push<void>(
-                      MaterialPageRoute(builder: (_) => VacancyDetailScreen(ad: list[i])),
-                    ),
-                    // Ўз вакансиясини шу ерда ўчириш (эга 2026-12-03).
-                    onDelete: isOwnVacancy(list[i], _myPhone)
-                        ? () => confirmDeleteOwnVacancy(context, list[i], phone: _myPhone, delete: widget.deleteAd)
-                        : null,
-                  ),
+                  itemBuilder: (_, i) {
+                    final card = VacancyCard(
+                      ad: list[i],
+                      highlighted: list[i].id == widget.highlightAdId,
+                      onTap: () => _openDetail(list[i]),
+                      // Ўз вакансиясини шу ерда ўчириш (эга 2026-12-03).
+                      onDelete: isOwnVacancy(list[i], _myPhone)
+                          ? () => confirmDeleteOwnVacancy(context, list[i], phone: _myPhone, delete: widget.deleteAd)
+                          : null,
+                    );
+                    // Йўриқнома ② — биринчи карточка.
+                    return i == 0 ? AvaGuideSpot(id: AvaGuideSpots.vcCard, radius: 12, child: card) : card;
+                  },
                 );
               },
             ),
           ),
         ],
       ),
-    );
+    ));
   }
 }
 

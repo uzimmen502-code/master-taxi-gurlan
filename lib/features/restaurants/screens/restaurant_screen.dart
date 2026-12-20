@@ -16,6 +16,7 @@ import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/phone_launcher.dart';
+import '../../assistant/guide/ava_guide.dart';
 import '../../home/widgets/ava_chip.dart';
 import '../../complaints/widgets/content_complaint_button.dart';
 import '../../home/widgets/ava_section.dart';
@@ -139,9 +140,13 @@ class _RestaurantScreenState extends State<RestaurantScreen> {
   MenuRowMetrics? _metrics;
   Object? _metricsKey;
 
+  bool _guideBookTipped = false;
+
   @override
   void initState() {
     super.initState();
+    // Йўриқнома (эга 2026-12-20, G2): ресторан саҳифаси — сават, «Буюртма бериш», ⓘ (бир марта).
+    avaGuideTip(context, AvaGuideSections.restaurants, AvaGuideTriggers.rsPage);
     _right.addListener(_onRightScroll);
     if (widget.openCartOnStart) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -243,6 +248,7 @@ class _RestaurantScreenState extends State<RestaurantScreen> {
     final sent = await showBookingSheet(context, restaurant: _r, config: _bookingCfg, repository: _repo);
     if (sent != true || !mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.tr('restaurants_booking_sent'))));
+    avaGuideTip(context, AvaGuideSections.restaurants, AvaGuideTriggers.rsBooked, anyScreen: true);
     await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => MyBookingsScreen(uid: uid, repository: _repo)));
   }
 
@@ -634,6 +640,11 @@ class _RestaurantScreenState extends State<RestaurantScreen> {
     // Буюртма мумкинми — ЯГОНА қоида: намуна ресторан ҳеч қачон; ёпиқ ресторан фақат олдиндан буюртма олса (S4b).
     final canOrder = _r.canTakeOrdersNow;
     final mode = menuNavModeFor(sections.length);
+    // Йўриқнома (G2): стол банд қилса бўладиган ресторан — стул белгиси маслаҳати (бир марта).
+    if (_canBook && !_guideBookTipped) {
+      _guideBookTipped = true;
+      avaGuideTip(context, AvaGuideSections.restaurants, AvaGuideTriggers.rsBook);
+    }
     return Scaffold(
       backgroundColor: c.bg,
       appBar: AppBar(
@@ -1254,6 +1265,8 @@ class _CartBar extends StatelessWidget {
         final total = cart.itemsTotal;
         final missing = restaurant.minOrderAmount - cart.itemsTotal;
         final canCheckout = enabled && missing <= 0;
+        // Йўриқнома (G2): минимал буюртмага етмади — яна таом қўшиш маслаҳати (бир марта).
+        if (missing > 0) avaGuideTip(context, AvaGuideSections.restaurants, AvaGuideTriggers.rsMin);
         return Container(
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
           decoration: BoxDecoration(

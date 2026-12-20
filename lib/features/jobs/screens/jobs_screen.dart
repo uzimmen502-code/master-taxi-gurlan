@@ -11,6 +11,8 @@ import '../../../core/l10n/l10n_extension.dart';
 import '../../../models/job_ad.dart';
 import '../../../repositories/jobs_repository.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../assistant/floating/ava_bubble_controller.dart' show AvaBubbleModules, AvaBubbleScope;
+import '../../assistant/guide/ava_guide.dart';
 import '../jobs_colors.dart';
 import '../jobs_sections.dart';
 import '../controllers/jobs_controller.dart';
@@ -138,8 +140,15 @@ class _JobsViewState extends State<_JobsView> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _openAddAdSheet();
       });
+    } else {
+      // Бўлим йўриқномаси (эга 2026-12-20, G2): ① қидирув ② ҳудуд ③ «Хизмат/Эълон қўшиш».
+      avaGuideEnter(context, _guideSection, actions: {AvaGuideActions.add: _openAddAdSheet});
     }
   }
+
+  bool get _isService => widget.kind == AdKind.service;
+
+  String get _guideSection => _isService ? AvaGuideSections.services : AvaGuideSections.ads;
 
   @override
   void dispose() {
@@ -153,18 +162,28 @@ class _JobsViewState extends State<_JobsView> {
   }
 
   void _openAddAdSheet() {
+    final c = context.read<JobsController>();
     showAddAdSheet(
       context: context,
-      controller: context.read<JobsController>(),
+      controller: c,
       presetKind: widget.kind,
-    );
+    ).then((status) {
+      if (status == null || !mounted) return;
+      // Йўриқнома (G2): юборилди — ҳолатини «Менинг эълонларим»да кузатиш (бир марта). Хизмат — фақат текширувда.
+      final my = {AvaGuideActions.myAds: () => unawaited(openJobsMyAds(context, c))};
+      if (_isService) {
+        if (status != 'active') avaGuideTip(context, AvaGuideSections.services, AvaGuideTriggers.svReview, actions: my);
+      } else {
+        avaGuideTip(context, AvaGuideSections.ads, AvaGuideTriggers.adPosted, actions: my);
+      }
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final c = context.watch<JobsController>();
     final color = _color;
-    return Scaffold(
+    return AvaBubbleScope(module: _isService ? AvaBubbleModules.services : AvaBubbleModules.ads, child: Scaffold(
       backgroundColor: JobsColors.scaffold,
       appBar: AppBar(
         // «＋ Хизмат қўшиш» тугмаси жой олгани учун катта шрифтда сарлавҳа
@@ -187,7 +206,10 @@ class _JobsViewState extends State<_JobsView> {
           Padding(
             padding: const EdgeInsets.only(right: 10),
             child: Center(
-              child: SizedBox(
+              child: AvaGuideSpot(
+                id: AvaGuideSpots.jbAdd,
+                radius: 10,
+                child: SizedBox(
                 height: 34,
                 child: ElevatedButton.icon(
                   onPressed: _openAddAdSheet,
@@ -217,6 +239,7 @@ class _JobsViewState extends State<_JobsView> {
                   ),
                 ),
               ),
+              ),
             ),
           ),
         ],
@@ -230,7 +253,10 @@ class _JobsViewState extends State<_JobsView> {
           // Текширувдаги/рад этилган эълонларни ҳам кўради (лента фақат фаол).
           child: Row(children: [
             Expanded(
-                child: TextField(
+                child: AvaGuideSpot(
+              id: AvaGuideSpots.jbSearch,
+              radius: 12,
+              child: TextField(
               controller: _searchCtrl,
               onChanged: _onSearchChanged,
               style: const TextStyle(
@@ -269,7 +295,7 @@ class _JobsViewState extends State<_JobsView> {
                 contentPadding:
                     const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               ),
-            )),
+            ))),
             const SizedBox(width: 8),
             Tooltip(
               message: context.tr('jobs_my_ads'),
@@ -293,19 +319,44 @@ class _JobsViewState extends State<_JobsView> {
             ),
           ]),
         ),
-        GeoTierBar(moduleId: 'jobs', scope: c.scope, onChanged: c.setScope),
+        AvaGuideSpot(
+          id: AvaGuideSpots.jbGeo,
+          radius: 12,
+          child: GeoTierBar(moduleId: 'jobs', scope: c.scope, onChanged: c.setScope),
+        ),
         Expanded(
           child: _Feed(
             kindFilter: widget.kind,
             highlightAdId: widget.highlightAdId,
             color: color,
             clipFor: _clipFor,
+            onGuide: _feedTips,
           ),
         ),
       ]),
-    );
+    ));
+  }
+
+  /// Йўриқнома (G2) — лента ҳолатидан (янги ўқиш йўқ): хизмат — натижасиз қидирув / бўш / видеоли карточка;
+  /// эълон — тасмадан босилган эълон тепада / яқин атрофда кам (< 5).
+  void _feedTips(BuildContext ctx, {required bool empty, required bool searching, required bool highlighted,
+      required bool hasVideo, required int count}) {
+    if (_isService) {
+      if (empty && searching) avaGuideTip(ctx, AvaGuideSections.services, AvaGuideTriggers.svNone);
+      if (empty && !searching) {
+        avaGuideTip(ctx, AvaGuideSections.services, AvaGuideTriggers.svEmpty,
+            actions: {AvaGuideActions.add: _openAddAdSheet});
+      }
+      if (hasVideo) avaGuideTip(ctx, AvaGuideSections.services, AvaGuideTriggers.svVideo);
+    } else {
+      if (highlighted) avaGuideTip(ctx, AvaGuideSections.ads, AvaGuideTriggers.adHighlight);
+      if (!empty && count < 5 && !searching) avaGuideTip(ctx, AvaGuideSections.ads, AvaGuideTriggers.adFew);
+    }
   }
 }
+
+typedef _FeedGuide = void Function(BuildContext ctx,
+    {required bool empty, required bool searching, required bool highlighted, required bool hasVideo, required int count});
 
 /// Бўлим рўйхати.
 class _Feed extends StatelessWidget {
@@ -314,11 +365,15 @@ class _Feed extends StatelessWidget {
     required this.color,
     required this.clipFor,
     this.highlightAdId = '',
+    this.onGuide,
   });
 
   final AdKind kindFilter;
   final Color color;
   final String highlightAdId;
+
+  /// Бўлим йўриқномаси (G2): лента ҳолати (ҳар қурилишда; маслаҳат ўзи бир марта).
+  final _FeedGuide? onGuide;
 
   /// Эълон учун эгаси қўшган видео (эгалик текширилган) ёки `null`.
   final TvClip? Function(JobAd ad) clipFor;
@@ -363,6 +418,14 @@ class _Feed extends StatelessWidget {
           moduleId: 'jobs',
           scope: c.scope,
           onChanged: c.setScope,
+        );
+        onGuide?.call(
+          ctx,
+          empty: list.isEmpty,
+          searching: c.searchQuery.isNotEmpty,
+          highlighted: highlight.isNotEmpty && list.any((a) => a.id == highlight),
+          hasVideo: list.any((a) => clipFor(a) != null),
+          count: list.length,
         );
         // Саҳифалаш (B7): қидирув юкланган эълонлар ичида; яна бор бўлса — тугма.
         final loadMore = c.canLoadMore

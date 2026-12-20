@@ -25,6 +25,11 @@ abstract final class AvaBubbleModules {
   static const china = 'china';
   static const factories = 'factories';
   static const mixed = 'mixed';
+  static const services = 'services';
+  static const ads = 'ads';
+  static const vacancies = 'vacancies';
+  static const tutors = 'tutors';
+  static const restaurants = 'restaurants';
 }
 
 /// Илдиз навигатор route'лари стеки — [AvaBubbleController] учун ([MaterialApp.navigatorObservers]).

@@ -23,6 +23,9 @@ const fnCaps = require('./function_caps'); // maxInstances чегаралари 
  * - `refreshYukDemoPresence`: намуналар муддатини фақат керак бўлганда
  *   чўзади ва `updatedAt`ни ЁЗМАЙДИ (аввал ҳар 10 дақиқада барча тингловчиларга
  *   ўзгариш юборарди ва намуналарни рўйхат тепасига чиқарарди).
+ * - `publishYukLocalCargo` (callable, 2026-12-20): «Юким бор» эълони `yuk_local_cargo` га —
+ *   текширув, 10 та фаол чеклови, идемпотент `listingId`, муддат 5 сутка; кунлик job ўчиради.
+ * - `listYukLocalPublic` (callable, 2026-12-20): меҳмон учун машиналар рўйхати ПИИсиз.
  *
  * Deploy бирлиги ўзгармаган — index.js require қилади.
  */
@@ -52,6 +55,25 @@ const META_SKEW_MS = 2000;
 const OWNER_STATE = 'yuk_local_owner_state';
 const CREATED_LOG = 'yuk_local_created_log';
 const DEMO_STATE_DOC = 'config/yuk_local_demo';
+
+// «Юким бор» (эга 2026-12-20 «Юким бор — қўш»): юк жўнатувчи эълони. Модель — шаҳарлараро
+// `yuk_listings` билан бир хил майдонлар (type/from/to/cargo/weight/unit/departDate/phone/expiresAt),
+// лекин АЛОҲИДА коллекция: эски APK шаҳарлараро доскаси `yuk_listings`даги ҳар бир фаол эълонни
+// кўрсатади — туман юки у ерга аралашмасин (CLAUDE.md 26-банд). Яратиш — фақат сервер (callable).
+const CARGO_COL = 'yuk_local_cargo';
+// Шаҳарлараро юк эълони каби (илова `YukListing.ttl` = 5 сутка, `maxDepartDays` = 4).
+const CARGO_TTL_MS = 5 * DAY_MS;
+const CARGO_MAX_DEPART_DAYS = 4;
+const CARGO_TEXT_MAX = 120;
+const CARGO_NAME_MAX = 60;
+const CARGO_WEIGHT_MAX_KG = 100000;
+const TASHKENT_OFFSET_MS = 5 * 60 * 60 * 1000;
+
+// Меҳмон рўйхати (эга 2026-12-20 «розиман»): рўйхатни кўради, рақам — рўйхатдан ўтгач (40-банд).
+const PUBLIC_MAX_DISTRICTS = 30;
+const PUBLIC_LIMIT = 200;
+const PUBLIC_CACHE_MS = 60 * 1000;
+const PUBLIC_CACHE_MAX_KEYS = 300;
 
 function digits(v) {
   return String(v || '').replace(/[^\d]/g, '');
@@ -83,6 +105,96 @@ function isActiveListing(v, nowMs) {
 
 function log(fields) {
   console.log(JSON.stringify({ module: 'yuk_local', ...fields }));
+}
+
+/** Фаол юк эълони: намуна эмас, `active`, муддати ўтмаган. */
+function isActiveCargo(v, nowMs) {
+  if (!v || v.isDemo === true || v.status !== 'active') return false;
+  return ms(v.expiresAt) > nowMs;
+}
+
+/** Тошкент вақти бўйича кун калити `YYYY-MM-DD` (+[addDays]). */
+function tashkentDayKey(nowMs, addDays = 0) {
+  return new Date(nowMs + TASHKENT_OFFSET_MS + addDays * DAY_MS).toISOString().slice(0, 10);
+}
+
+function cleanText(v, max) {
+  const s = typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '';
+  return s.length > max ? null : s;
+}
+
+function coord(v, lo, hi) {
+  return typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi && Math.abs(v) > 0.000001 ? v : null;
+}
+
+/**
+ * «Юким бор» киритмасини текшириш (клиентга ишонилмайди, 18-банд). Қайтаради:
+ * `{ ok: true, value }` ёки `{ ok: false, code }`.
+ */
+function validateCargoInput(input, nowMs) {
+  const bad = (field) => ({ ok: false, code: 'YUK_CARGO_BAD_INPUT', field });
+  const d = input && typeof input === 'object' ? input : {};
+  const listingId = typeof d.listingId === 'string' ? d.listingId.trim() : '';
+  if (!/^[A-Za-z0-9_-]{10,40}$/.test(listingId)) return bad('listingId');
+  const cargo = cleanText(d.cargo, CARGO_TEXT_MAX);
+  if (!cargo || cargo.length < 2) return bad('cargo');
+  const weight = Number(d.weightKg);
+  if (!Number.isInteger(weight) || weight <= 0 || weight > CARGO_WEIGHT_MAX_KG) return bad('weightKg');
+  const departDate = typeof d.departDate === 'string' ? d.departDate.trim() : '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(departDate)
+    || departDate < tashkentDayKey(nowMs) || departDate > tashkentDayKey(nowMs, CARGO_MAX_DEPART_DAYS)) {
+    return bad('departDate');
+  }
+  const departTime = typeof d.departTime === 'string' ? d.departTime.trim() : '';
+  if (departTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(departTime)) return bad('departTime');
+  const from = d.from && typeof d.from === 'object' ? d.from : {};
+  const fromLat = coord(from.lat, -90, 90);
+  const fromLng = coord(from.lng, -180, 180);
+  const fromLabel = cleanText(from.label, CARGO_TEXT_MAX);
+  if (fromLat === null || fromLng === null || fromLabel === null) return bad('from');
+  const to = d.to && typeof d.to === 'object' ? d.to : {};
+  const toLabel = cleanText(to.label, CARGO_TEXT_MAX);
+  if (!toLabel) return bad('to');
+  const hasToLat = to.lat !== undefined && to.lat !== null;
+  const toLat = hasToLat ? coord(to.lat, -90, 90) : null;
+  const toLng = hasToLat ? coord(to.lng, -180, 180) : null;
+  if (hasToLat && (toLat === null || toLng === null)) return bad('to');
+  const ownerName = cleanText(d.ownerName, CARGO_NAME_MAX);
+  const districtId = cleanText(d.districtId, 64);
+  const regionId = cleanText(d.regionId, 64);
+  if (ownerName === null || districtId === null || regionId === null) return bad('meta');
+  return {
+    ok: true,
+    value: {
+      listingId, cargo, weight, departDate, departTime, fromLat, fromLng, fromLabel,
+      toLabel, toLat, toLng, ownerName, districtId, regionId,
+    },
+  };
+}
+
+/** Меҳмонга бериладиган қатор: телефон/ownerId/исм/давлат рақами/манзил матни ЙЎҚ, координата ~110 м. */
+function publicDriverRow(id, d) {
+  const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+  const r3 = (v) => Math.round(num(v) * 1000) / 1000;
+  const capacityKg = d.capacityKg !== undefined ? num(d.capacityKg) : num(d.capacityTons) * 1000;
+  return {
+    id,
+    vehicleType: String(d.vehicleType || ''),
+    capacityKg,
+    bodyLengthM: num(d.bodyLengthM),
+    bodyWidthM: num(d.bodyWidthM),
+    bodyHeightM: num(d.bodyHeightM),
+    acceptRadiusKm: Math.round(num(d.acceptRadiusKm)),
+    loadStatus: d.loadStatus === 'busy' ? 'busy' : 'empty',
+    lat: r3(d.lat),
+    lng: r3(d.lng),
+    workStartMinutes: Number.isInteger(d.workStartMinutes) ? d.workStartMinutes : 0,
+    workEndMinutes: Number.isInteger(d.workEndMinutes) ? d.workEndMinutes : 24 * 60,
+    districtId: String(d.districtId || ''),
+    regionId: String(d.regionId || ''),
+    updatedAtMs: ms(d.updatedAt) || ms(d.createdAt),
+    expiresAtMs: ms(d.expiresAt),
+  };
 }
 
 function createYukLocal(deps) {
@@ -328,8 +440,121 @@ function createYukLocal(deps) {
       await flush(false);
     }
     await flush(true);
+
+    // «Юким бор»: муддати ўтган юк эълонлари (5 сутка) ўчирилади — эгаси ҳам кўрмайди.
+    stats.cargoDeleted = 0;
+    const oldCargo = await db.collection(CARGO_COL)
+      .where('expiresAt', '<', Timestamp.fromMillis(nowMs))
+      .get();
+    for (const doc of oldCargo.docs) {
+      batch.delete(doc.ref);
+      writes += 1;
+      stats.cargoDeleted += 1;
+      await flush(false);
+    }
+    await flush(true);
     log({ action: 'dailyMaintenance', ...stats });
     return stats;
+  }
+
+  /**
+   * «Юким бор» эълонини яратиш. [callerId] — токендаги телефон. Идемпотент: ўша
+   * `listingId` қайта келса (тармоқ хатосидан кейинги қайта юбориш) — иккинчи эълон
+   * йўқ, аввалгиси қайтади. 10 та фаол эълон чегараси эга ҳолати ҳужжати орқали
+   * сериялаштирилади (икки параллел сўровдан фақат бири ўтади, 22-банд).
+   */
+  async function publishCargo(callerId, input, nowMs = Date.now()) {
+    const owner = canonicalId(callerId);
+    if (owner.length < 9) return { ok: false, code: 'YUK_CARGO_UNAUTHENTICATED' };
+    const v = validateCargoInput(input, nowMs);
+    if (!v.ok) return v;
+    const c = v.value;
+    const ref = db.collection(CARGO_COL).doc(c.listingId);
+    const stateRef = db.collection(OWNER_STATE).doc(owner);
+    return db.runTransaction(async (tx) => {
+      const [snap, , mine] = await Promise.all([
+        tx.get(ref),
+        tx.get(stateRef),
+        tx.get(db.collection(CARGO_COL).where('ownerId', '==', owner)),
+      ]);
+      if (snap.exists) {
+        const old = snap.data() || {};
+        if (canonicalId(old.ownerId) !== owner) return { ok: false, code: 'YUK_CARGO_NOT_OWNER' };
+        return { ok: true, listingId: ref.id, expiresAtMs: ms(old.expiresAt), retried: true };
+      }
+      const active = mine.docs.filter((x) => isActiveCargo(x.data(), nowMs)).length;
+      if (active >= MAX_ACTIVE_LISTINGS) {
+        return { ok: false, code: 'YUK_ACTIVE_LIMIT', activeCount: active };
+      }
+      const expiresAtMs = nowMs + CARGO_TTL_MS;
+      tx.set(ref, {
+        type: 'cargo',
+        scope: 'local',
+        ownerId: owner,
+        ownerName: c.ownerName,
+        phone: `+${owner}`,
+        status: 'active',
+        cargo: c.cargo,
+        unit: 'kg',
+        weight: c.weight,
+        from: c.fromLabel,
+        fromLat: c.fromLat,
+        fromLng: c.fromLng,
+        to: c.toLabel,
+        ...(c.toLat !== null ? { toLat: c.toLat, toLng: c.toLng } : {}),
+        departDate: c.departDate,
+        ...(c.departTime ? { departTime: c.departTime } : {}),
+        districtId: c.districtId,
+        regionId: c.regionId,
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+        expiresAt: Timestamp.fromMillis(expiresAtMs),
+      });
+      tx.set(stateRef, {
+        ownerId: owner,
+        cargoCreated: FieldValue.increment(1),
+        lastCargoAt: FieldValue.serverTimestamp(),
+      }, { merge: true });
+      return { ok: true, listingId: ref.id, expiresAtMs, retried: false };
+    });
+  }
+
+  // Функция нусхаси ичидаги кэш: меҳмонлар бир туманни такрор очса Firestore ўқилмайди (37-банд).
+  const publicCache = new Map();
+
+  /**
+   * Меҳмон рўйхати: туман(лар) эълонлари + ҳудудсизлари, намунасиз, муддати
+   * ўтмаганлари, ПИИсиз ([publicDriverRow]).
+   */
+  async function listPublic(rawIds, nowMs = Date.now()) {
+    const ids = Array.isArray(rawIds)
+      ? [...new Set(rawIds.map((x) => (typeof x === 'string' ? x.trim() : '')).filter(Boolean))]
+      : [];
+    if (!ids.length || ids.length > PUBLIC_MAX_DISTRICTS || ids.some((x) => x.length > 64)) {
+      return { ok: false, code: 'YUK_PUBLIC_BAD_INPUT' };
+    }
+    const key = ids.slice().sort().join('|');
+    const hit = publicCache.get(key);
+    if (hit && nowMs - hit.at < PUBLIC_CACHE_MS) return { ok: true, rows: hit.rows, cached: true };
+    const [byIds, legacy] = await Promise.all([
+      db.collection(COL).where('districtId', 'in', ids).limit(PUBLIC_LIMIT).get(),
+      db.collection(COL).where('districtId', '==', '').limit(PUBLIC_LIMIT).get(),
+    ]);
+    const seen = new Map();
+    for (const doc of [...byIds.docs, ...legacy.docs]) {
+      const d = doc.data() || {};
+      if (d.isDemo === true) continue;
+      const exp = ms(d.expiresAt);
+      if (exp && exp <= nowMs) continue;
+      if (coord(d.lat, -90, 90) === null || coord(d.lng, -180, 180) === null) continue;
+      seen.set(doc.id, publicDriverRow(doc.id, d));
+    }
+    const rows = [...seen.values()]
+      .sort((a, b) => b.updatedAtMs - a.updatedAtMs)
+      .slice(0, PUBLIC_LIMIT);
+    publicCache.set(key, { at: nowMs, rows });
+    if (publicCache.size > PUBLIC_CACHE_MAX_KEYS) publicCache.delete(publicCache.keys().next().value);
+    return { ok: true, rows, cached: false };
   }
 
   /** Намуналар: муддати 30 кундан кам қолса чўзилади; `updatedAt` ёзилмайди. */
@@ -361,7 +586,13 @@ function createYukLocal(deps) {
     return { total: snap.size };
   }
 
-  return { onListingWrite, maybeDeleteDemos, renew, runDaily, refreshDemos };
+  return { onListingWrite, maybeDeleteDemos, renew, runDaily, refreshDemos, publishCargo, listPublic };
+}
+
+function tokenPhone(context) {
+  return context && context.auth && context.auth.token
+    ? digits(context.auth.token.phone_number || '')
+    : '';
 }
 
 function attachYukLocal(exportsObj, deps) {
@@ -410,6 +641,36 @@ function attachYukLocal(exportsObj, deps) {
     throw new functions.https.HttpsError(status, r.code, { code: r.code, expiresAtMs: r.expiresAtMs || 0 });
   });
 
+  // «Юким бор» — яратиш фақат шу ерда (rules: клиент create/update — йўқ).
+  exportsObj.publishYukLocalCargo = functions.https.onCall(async (data, context) => {
+    const started = Date.now();
+    const caller = tokenPhone(context);
+    if (!context || !context.auth || caller.length < 9) {
+      throw new functions.https.HttpsError('unauthenticated', 'Phone sign-in required',
+        { code: 'YUK_CARGO_UNAUTHENTICATED' });
+    }
+    const r = await yuk.publishCargo(caller, data);
+    log({ action: 'publishYukLocalCargo', listingId: r.listingId || '', result: r.ok ? 'ok' : 'rejected', errorCode: r.code || '', field: r.field || '', retried: r.retried === true, durationMs: Date.now() - started });
+    if (r.ok) return { ok: true, listingId: r.listingId, expiresAtMs: r.expiresAtMs };
+    const status = r.code === 'YUK_CARGO_NOT_OWNER' ? 'permission-denied'
+      : r.code === 'YUK_ACTIVE_LIMIT' ? 'failed-precondition'
+        : 'invalid-argument';
+    throw new functions.https.HttpsError(status, r.code, { code: r.code, field: r.field || '' });
+  });
+
+  // Меҳмон (аноним) рўйхати — телефонсиз қаторлар. Рўйхатдан ўтганлар Firestore'дан тўғри ўқийди.
+  exportsObj.listYukLocalPublic = functions.https.onCall(async (data, context) => {
+    const started = Date.now();
+    if (!context || !context.auth) {
+      throw new functions.https.HttpsError('unauthenticated', 'Sign-in required',
+        { code: 'YUK_PUBLIC_UNAUTHENTICATED' });
+    }
+    const r = await yuk.listPublic(data && data.districtIds);
+    log({ action: 'listYukLocalPublic', result: r.ok ? 'ok' : 'rejected', errorCode: r.code || '', rows: r.ok ? r.rows.length : 0, cached: r.cached === true, durationMs: Date.now() - started });
+    if (!r.ok) throw new functions.https.HttpsError('invalid-argument', r.code, { code: r.code });
+    return { rows: r.rows };
+  });
+
   exportsObj.yukLocalDailyMaintenance = functions.runWith(fnCaps.scheduler()).pubsub
     .schedule('every day 10:00')
     .timeZone('Asia/Tashkent')
@@ -419,4 +680,6 @@ function attachYukLocal(exportsObj, deps) {
     });
 }
 
-module.exports = { attachYukLocal, createYukLocal, daysLeft };
+module.exports = {
+  attachYukLocal, createYukLocal, daysLeft, validateCargoInput, publicDriverRow, tashkentDayKey,
+};

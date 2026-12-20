@@ -141,7 +141,16 @@ class PriceSearchScreen extends StatefulWidget {
     this.recent,
     this.popular,
     this.openSupermarketOffer,
+    this.supermarketOpen,
+    this.openSupermarket,
   });
+
+  /// Тест учун: `supermarket` модул дарвозаси (сукут — [ServiceConfigHolder.isOpenable]); ёпиқ бўлса тепадаги
+  /// Супермаркет изоҳи ва тугмаси кўрсатилмайди.
+  final bool Function()? supermarketOpen;
+
+  /// Тест учун: [Супермаркетга ўтиш] (сукут — [openSupermarketWith], мавжуд очиш оқими).
+  final Future<void> Function(NavigatorState nav)? openSupermarket;
 
   /// Тест учун: охирги қидирувлар хотираси (сукут — SharedPreferences).
   final PriceSearchRecentStore? recent;
@@ -301,6 +310,8 @@ class _PriceSearchScreenState extends State<PriceSearchScreen> {
       appBar: AppBar(title: Text(context.tr('ps_title'))),
       body: Column(
         children: [
+          // Тепада изоҳ + [Супермаркетга ўтиш] (эга 2026-12-20, батч 153 2-банд); модул ёпиқ ҳудудда — кўрсатилмайди.
+          if ((widget.supermarketOpen ?? () => ServiceConfigHolder.isOpenable('supermarket'))()) _smNote(context),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
             child: Row(
@@ -378,6 +389,35 @@ class _PriceSearchScreenState extends State<PriceSearchScreen> {
         ],
       ),
     ));
+  }
+
+  /// Супермаркет изоҳи (эга матни) ва тугмаси — мавжуд Супермаркет очиш оқими ([openSupermarketWith]).
+  Widget _smNote(BuildContext context) {
+    final c = context.ava;
+    return Container(
+      key: const ValueKey('ps_sm_note'),
+      margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+      decoration: BoxDecoration(color: c.brandSoft, borderRadius: BorderRadius.circular(14)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(context.tr('ps_sm_note'), style: TextStyle(fontSize: 13.5, height: 1.35, color: c.ink)),
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: TextButton.icon(
+              key: const ValueKey('ps_sm_go'),
+              onPressed: () {
+                final nav = Navigator.of(context);
+                (widget.openSupermarket ?? (n) => openSupermarketWith(n))(nav);
+              },
+              icon: const Icon(Icons.shopping_basket_outlined, size: 18),
+              label: Text(context.tr('ps_sm_go')),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   /// Сарлавҳа ва горизонтал тугмачалар қатори; босилса — шу сўз билан қидирув.

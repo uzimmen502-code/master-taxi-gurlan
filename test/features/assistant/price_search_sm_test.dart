@@ -229,7 +229,7 @@ void main() {
 
   group('экран', () {
     Widget screen(_Svc s, {PriceSearchRecentStore? recent, List<String> popular = const [],
-            List<PriceOffer>? opened}) =>
+            List<PriceOffer>? opened, bool smOpen = true, List<String>? smOpened}) =>
         PriceSearchScreen(
           phone: '998901234567',
           service: s,
@@ -238,7 +238,41 @@ void main() {
           recent: recent ?? _MemRecent(),
           popular: (_) async => popular,
           openSupermarketOffer: (_, o) async => opened?.add(o),
+          supermarketOpen: () => smOpen,
+          openSupermarket: (_) async => smOpened?.add('sm'),
         );
+
+    testWidgets('батч 153: тепада Супермаркет изоҳи + [Супермаркетга ўтиш] — мавжуд очиш оқими чақирилади', (tester) async {
+      final svc = _Svc(PriceSearchResult.fromMap(const {'offers': [], 'partial': false}));
+      final smOpened = <String>[];
+      await _pump(tester, screen(svc, smOpened: smOpened));
+      expect(find.byKey(const ValueKey('ps_sm_note')), findsOneWidget);
+      expect(find.text('ps_sm_note'), findsOneWidget);
+      // Изоҳ қидирув майдонидан ТЕПАДА.
+      expect(tester.getTopLeft(find.byKey(const ValueKey('ps_sm_note'))).dy,
+          lessThan(tester.getTopLeft(find.byKey(const ValueKey('ps_query'))).dy));
+      await tester.tap(find.byKey(const ValueKey('ps_sm_go')));
+      await tester.pumpAndSettle();
+      expect(smOpened, ['sm']);
+      expect(svc.queries, isEmpty, reason: 'тугма қидирувни бошламайди');
+    });
+
+    testWidgets('батч 153: `supermarket` модули ёпиқ — изоҳ ва тугма йўқ', (tester) async {
+      final svc = _Svc(PriceSearchResult.fromMap(const {'offers': [], 'partial': false}));
+      await _pump(tester, screen(svc, smOpen: false));
+      expect(find.byKey(const ValueKey('ps_sm_note')), findsNothing);
+      expect(find.byKey(const ValueKey('ps_sm_go')), findsNothing);
+    });
+
+    test('батч 153: изоҳ калитлари учала тилда (эга матни)', () {
+      for (final l in ['uz_Cyrl', 'uz_Latn', 'ru']) {
+        final m = loadLang(l);
+        for (final k in ['ps_sm_note', 'ps_sm_go']) {
+          expect(m[k]?.trim().isNotEmpty, isTrue, reason: '$l: $k');
+        }
+      }
+      expect(loadLang('uz_Cyrl')['ps_sm_note'], contains('бозорма-бозор юришингиз шарт эмас'));
+    });
 
     testWidgets('SM плиткаси: «AVA Супермаркет», ҳамкор/жой йўқ, ёзиш йўқ, энг кам миқдор 0,5 кг; чаканада ёзиш бор',
         (tester) async {

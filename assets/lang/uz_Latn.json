@@ -6028,6 +6028,8 @@
   "ps_hint": "Nima kerak? Masalan: olma",
   "ps_search": "Qidiriş",
   "ps_intro": "AVA Supermarket, bozorlar va ulgurjidagi takliflar mahsulot narxi va sizgaça yetkaziş narxi böyiça soliştiriladi. Yetkaziş narxi taxminiy — aniq narx buyurtmada.",
+  "ps_sm_note": "AVA Supermarket orqali xarid qilsangiz, ham vaqt, ham pul tejaysiz: mahsulotlar ulgurji bozordan olinadi — bozorma-bozor yurişingiz şart emas.",
+  "ps_sm_go": "Supermarketga ötiş",
   "ps_empty": "Mos taklif topilmadi. Boşqa söz bilan urinib köring.",
   "ps_partial": "Töliq mos taklif yöq — yaqinlarini körsatdik.",
   "ps_badge_retail": "Çakana",

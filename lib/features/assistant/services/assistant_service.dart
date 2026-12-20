@@ -8,7 +8,6 @@ import '../models/assistant_chat_context.dart';
 import '../models/assistant_conversation.dart';
 import '../models/assistant_message.dart';
 import '../models/assistant_status.dart';
-import '../models/price_offer.dart';
 
 /// «AVA ёрдамчиси» — Cloud Functions wrapper (`functions/assistant_chat.js`).
 ///
@@ -189,25 +188,8 @@ class AssistantService {
     );
   }
 
-  /// «Нарх қидириш» (Plus). [districtId] — харидор тумани (тепадаги ҳудуд); [lat]/[lng] — бўлса
-  /// шу туман ичидаги етказишни ҳисоблаш учун (бўлмаса сервер «нарх ҳали йўқ» қайтаради).
-  Future<PriceSearchResult> priceSearch({
-    required String query,
-    required String districtId,
-    double? lat,
-    double? lng,
-  }) async {
-    final res = await _call('assistantPriceSearch', {
-      'query': query.trim(),
-      'districtId': districtId,
-      if (lat != null && lng != null) 'lat': lat,
-      if (lat != null && lng != null) 'lng': lng,
-      // AVA Супермаркет таклифлари ҳам (эга 2026-12-18). Сервер бу белгисиз SM қайтармайди (APK 148 SM таклифини
-      // нотўғри экранда очарди); эски сервер майдонни эътиборсиз қолдиради.
-      'includeSupermarket': true,
-    });
-    return PriceSearchResult.fromMap(res);
-  }
+  // «Нарх қидириш» (`assistantPriceSearch`) клиент чақируви олиб ташланди (эга 2026-12-20, релиз 154: «Қаердан олсам
+  // арзон?» экранида қидирув йўқ). Сервер функцияси ўзгармаган.
 
   Future<void> deleteConversation(String conversationId) async {
     await _call('assistantDeleteConversation', {'conversationId': conversationId});

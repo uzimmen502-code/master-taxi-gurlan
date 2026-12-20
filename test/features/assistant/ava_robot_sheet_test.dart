@@ -309,30 +309,12 @@ void main() {
 
   // Эга 2026-12-18: «Қаердан олсам арзон?» — мавжуд нарх қидируви; AI чат калитига боғлиқ ЭМАС (чат ёпилса ҳам очиқ).
   group('«Қаердан олсам арзон?» (нарх қидируви)', () {
-    testWidgets('рўйхатдан ўтган — PriceSearchScreen очилади (телефони билан), рўйхатдан ўтиш таклифи йўқ', (tester) async {
+    // Релиз 154 (эга 2026-12-20): экранда қидирув ва сервер чақируви йўқ — телефон талаб қилинмайди, меҳмонга ҳам очилади.
+    testWidgets('PriceSearchScreen очилади (рўйхатдан ўтган ҳам, меҳмон ҳам — рақам сўралмайди)', (tester) async {
       await _pumpNav(tester);
       final pushed = <Widget>[];
-      var prompted = 0;
-      await openAvaPriceSearch(_navKey.currentContext!,
-          phone: () async => '+998 90 123 45 67',
-          push: (w) async => pushed.add(w),
-          promptPhone: (_) => prompted++);
-      expect(prompted, 0);
-      final screen = pushed.single as PriceSearchScreen;
-      expect(screen.phone, '998901234567');
-      expect(screen.onPlusRequired, isNotNull, reason: 'Plus талаб қилинса — хабар (навигатордагидек)');
-    });
-
-    testWidgets('меҳмон (рақамсиз) — рўйхатдан ўтиш таклифи, экран очилмайди (сервер телефон талаб қилади)', (tester) async {
-      await _pumpNav(tester);
-      final pushed = <Widget>[];
-      var prompted = 0;
-      for (final p in ['', '99890']) {
-        await openAvaPriceSearch(_navKey.currentContext!,
-            phone: () async => p, push: (w) async => pushed.add(w), promptPhone: (_) => prompted++);
-      }
-      expect(prompted, 2);
-      expect(pushed, isEmpty);
+      await openAvaPriceSearch(_navKey.currentContext!, push: (w) async => pushed.add(w));
+      expect(pushed.single, isA<PriceSearchScreen>());
     });
 
     testWidgets('чат калити ўчиқ — варақада тугма бор ва босилса нарх қидируви очилади (чат эмас)', (tester) async {

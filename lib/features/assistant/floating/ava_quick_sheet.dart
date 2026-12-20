@@ -6,7 +6,6 @@ import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/service_config_holder.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../repositories/service_config_repository.dart';
-import '../../home/home_screen.dart' show needPhoneForAction;
 import '../../supermarket/data/sm_price_index_repository.dart';
 import '../../supermarket/data/supermarket_repository.dart'
     show FirebaseSupermarketApi, SupermarketAccessCache, smTaxonomyCachedOrLoad;
@@ -83,41 +82,17 @@ Future<void> runAvaRobotButton(
   }
 }
 
-/// «Қаердан олсам арзон?» (эга 2026-12-18) — мавжуд [PriceSearchScreen] (сервер `assistantPriceSearch`, LLM йўқ).
-/// Эркин AI ЧАТ калитига ([assistantChatOpen]) ва «chatgpt» модул дарвозасига ҚАРАМАЙДИ (эга: чат ёпилса ҳам нарх
-/// қидируви очиқ) — шунинг учун `price_search.home` нишони (модул 'chatgpt') ишлатилмайди. Сервер телефон талаб
-/// қилади (`requireUid`): рақамсиз меҳмонга — рўйхатдан ўтиш таклифи ([promptPhone], сукут [needPhoneForAction]).
-/// Сервер Plus талаб қилса (`plus_required`) — навигатордагидек фақат хабар. [phone], [push], [promptPhone] — тест учун.
+/// «Қаердан олсам арзон?» (эга 2026-12-18) — [PriceSearchScreen]. Эга 2026-12-20 (релиз 154): экранда қидирув ва сервер
+/// чақируви йўқ — фақат Супермаркет / FOOD City изоҳи ва тугмалари; шунинг учун телефон талаб қилинмайди (аввал сервер
+/// `requireUid` сабабли меҳмонга рўйхатдан ўтиш таклиф қилинарди). Эркин AI ЧАТ калитига ва «chatgpt» модул
+/// дарвозасига ҚАРАМАЙДИ — `price_search.home` нишони ишлатилмайди. [push] — тест учун.
 Future<void> openAvaPriceSearch(
   BuildContext context, {
-  Future<String> Function()? phone,
   Future<void> Function(Widget screen)? push,
-  void Function(BuildContext context)? promptPhone,
 }) async {
-  final p = phoneDigits(await (phone ?? _savedPhoneSafe)());
-  if (!context.mounted) return;
-  if (p.length < 9) {
-    debugPrint('[AvaBubble] action=price_search result=need_phone');
-    (promptPhone ?? needPhoneForAction)(context);
-    return;
-  }
-  final messenger = ScaffoldMessenger.maybeOf(context);
-  final plusText = context.tr('ps_plus_title');
-  final screen = PriceSearchScreen(
-    phone: p,
-    onPlusRequired: () async => messenger?.showSnackBar(SnackBar(content: Text(plusText))),
-  );
+  const screen = PriceSearchScreen();
   final nav = Navigator.of(context);
   await (push ?? (Widget s) => nav.push<void>(MaterialPageRoute<void>(builder: (_) => s)))(screen);
-}
-
-Future<String> _savedPhoneSafe() async {
-  try {
-    return await _savedPhone();
-  } catch (e) {
-    debugPrint('[AvaBubble] PHONE_READ_FAILED: $e');
-    return '';
-  }
 }
 
 /// Экранга мос тайёр саволлар (канвас BubbleQuestions, эга 2026-12-13 «саволларини мантиқан ўзгартир»):

@@ -472,17 +472,8 @@ class AvaNavigator implements AvaNavigatorApi {
       case 'wallet.home':
         return _started(openWalletScreenFor(ui, phone));
       case 'price_search.home':
-        // Plus қоидаси ўзгармайди: сервер `plus_required` берса — Plus сотиб олиш варағи ЭМАС, фақат хабар.
-        return _push(
-          nav,
-          (_) => PriceSearchScreen(
-            phone: phone,
-            initialQuery: p('query'),
-            onPlusRequired: () async {
-              if (nav.mounted) _deps.showMessage(nav.context, 'ps_plus_title');
-            },
-          ),
-        );
+        // Эга 2026-12-20 (релиз 154): экранда қидирув йўқ — Супермаркет / FOOD City изоҳи ва тугмалари (`query` эътиборсиз).
+        return _push(nav, (_) => const PriceSearchScreen());
       case 'aralash.home':
         return _push(nav, (_) => CheapProductsScreen(initialQuery: p('query') ?? ''));
       case 'bread.home':

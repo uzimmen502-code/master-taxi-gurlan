@@ -1463,7 +1463,9 @@ function attachSupermarket(exportsObj, deps) {
    */
   const warmHttps = functions.runWith({ minInstances: 1 }).https;
 
-  exportsObj.getSupermarketAccess = warmHttps.onCall(async (data, context) => {
+  // Эга 2026-12-20 (splash V2): доим уйғоқлик Европа нусхасига (`getSupermarketAccessEu`) кўчди — Америка нусхаси
+  // энди уйғоқ эмас (фақат эски APK'лар, 5 кунда 9 чақирув).
+  exportsObj.getSupermarketAccess = functions.https.onCall(async (data, context) => {
     const uid = callerUidOrThrow(context);
     const [{ settings, feeConfig, user }, farmerSettings, partnerDoc] = await Promise.all([loadGateContext(uid), loadFarmerSettings(), partnerDocOf(uid)]);
     const reqDistrict = typeof (data && data.districtId) === 'string' ? data.districtId.trim() : '';

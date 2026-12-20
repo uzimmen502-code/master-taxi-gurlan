@@ -29,7 +29,8 @@ const { MAX_INSTANCES: CAP } = fnCaps;
 const INTENTIONAL_WARM = new Set([
   'checkDeviceBinding',
   'createPhoneSession',
-  'getSupermarketAccess',
+  // Эга 2026-12-20: US getSupermarketAccess → Европа нусхаси уйғоқ.
+  'getSupermarketAccessEu',
   'partnerListSupermarketOffers',
   'partnerGetSmRegistration',
   'partnerListSupermarketOrders',

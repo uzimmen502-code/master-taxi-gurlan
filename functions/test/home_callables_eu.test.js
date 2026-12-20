@@ -70,20 +70,23 @@ function fakeUs(reply, opts) {
       assert.deepStrictEqual(eu.__endpoint.region, ['europe-west1']);
       assert.strictEqual(eu.__endpoint.platform, 'gcfv1');
     });
-    await check(`${name}Eu: minInstances йўқ, maxInstances йўқ, тайм-аут US билан бир хил, хотира ${H.HOME_CALLABLES_EU[name].hot ? '512' : 'сукут'}`, () => {
+    await check(`${name}Eu: minInstances ${H.HOME_CALLABLES_EU[name].warm ? '1 (эга 12-20)' : 'йўқ'}, maxInstances йўқ, тайм-аут US билан бир хил, хотира ${H.HOME_CALLABLES_EU[name].hot ? '512' : 'сукут'}`, () => {
       const us = fns[name].__endpoint;
       const eu = fns[`${name}Eu`].__endpoint;
-      assert.strictEqual(num(eu.minInstances), null, 'EU minInstances такрорланмасин (эга 2026-12-15)');
+      assert.strictEqual(num(eu.minInstances), H.HOME_CALLABLES_EU[name].warm ? 1 : null, 'EU minInstances');
+      assert.ok(!(num(us.minInstances) > 0 && num(eu.minInstances) > 0), 'иккала нусха бирга уйғоқ эмас (такрорланмасин)');
       assert.strictEqual(num(eu.maxInstances), null);
       assert.strictEqual(num(eu.timeoutSeconds), num(us.timeoutSeconds));
       assert.strictEqual(num(eu.availableMemoryMb), H.HOME_CALLABLES_EU[name].hot ? 512 : null);
     });
   }
 
-  await check('Америка нусхалари: getSupermarketAccess доим уйғоқ (1, 256 MB сукут) ўзгармаган; қолган иссиқлари 512 MB', () => {
+  await check('Эга 12-20: getSupermarketAccess — Америка уйғоқ ЭМАС, Европа уйғоқ (1, 256 MB сукут); қолган иссиқлари 512 MB', () => {
     const sm = fns.getSupermarketAccess.__endpoint;
-    assert.strictEqual(num(sm.minInstances), 1);
-    assert.strictEqual(num(sm.availableMemoryMb), null, 'уйғоқ функцияга 512 — бўш нарх 2× (эга қарори)');
+    assert.strictEqual(num(sm.minInstances), null);
+    const smEu = fns.getSupermarketAccessEu.__endpoint;
+    assert.strictEqual(num(smEu.minInstances), 1);
+    assert.strictEqual(num(smEu.availableMemoryMb), null, 'уйғоқ функцияга 512 — бўш нарх 2× (эга қарори)');
     for (const n of ['getHolidayCatalog', 'insuranceGetMyState', 'getMyIncentiveOffers', 'getCustomerPendingConfirmations']) {
       assert.strictEqual(num(fns[n].__endpoint.availableMemoryMb), 512, n);
       assert.strictEqual(num(fns[n].__endpoint.minInstances), null, n);

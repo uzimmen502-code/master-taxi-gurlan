@@ -32,7 +32,9 @@ const EU_SUFFIX = 'Eu';
  */
 const HOME_CALLABLES_EU = Object.freeze({
   // home_markets_block.dart, home_holiday_cards → holidayAvailable, AI пуфакча. 7 кун: 86 чақирув, p50 976 мс.
-  getSupermarketAccess: Object.freeze({ hot: true }),
+  // Эга 2026-12-20 («ок», splash V2): доим уйғоқлик (minInstances 1) Америка нусхасидан ШУ Европа нусхасига кўчди
+  // (янги APK'лар Европани чақиради; US 5 кунда 9 чақирув). Уйғоқ функция — 256 MB (бўш нарх 2× бўлмасин, эга қарори).
+  getSupermarketAccess: Object.freeze({ hot: false, warm: true }),
   // home_holiday_cards (саватча / бозор байрами). 77 чақирув, p50 1337 мс.
   getHolidayCatalog: Object.freeze({ hot: true }),
   // «Суғурта» карточкаси дарвозаси (home_lite_cards → carInsuranceHomeVisible). 68 чақирув, p50 2073 мс.
@@ -62,10 +64,11 @@ function attachHomeCallablesEu(exportsObj, { functions }) {
     if (Object.prototype.hasOwnProperty.call(exportsObj, euName)) {
       throw new Error(`HOME_CALLABLE_EU_NAME_TAKEN ${euName}`);
     }
-    // Тайм-аут Америка нусхасиникидек (берилган бўлса); minInstances атайлаб кўчирилмайди.
+    // Тайм-аут Америка нусхасиникидек (берилган бўлса); minInstances фақат `warm: true` да (эга 2026-12-20).
     const t = us.__endpoint.timeoutSeconds;
     const base = typeof t === 'number' ? { timeoutSeconds: t } : {};
-    const opts = cfg.hot ? fnCaps.hotCallable(base) : base;
+    let opts = cfg.hot ? fnCaps.hotCallable(base) : base;
+    if (cfg.warm) opts = { ...opts, minInstances: 1 };
     // Ҳар функцияга ЯНГИ builder (4e17bb06 / f4b92f1f сабоғи: умумий builder созламаси бошқасига юқади).
     exportsObj[euName] = functions.region(EU_REGION).runWith(opts)
       .https.onCall((data, context) => us.run(data, context));

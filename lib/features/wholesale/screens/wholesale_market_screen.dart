@@ -14,6 +14,8 @@ import '../../../core/l10n/l10n_extension.dart';
 import '../../../shared/widgets/load_error_view.dart';
 import '../../../shared/widgets/market_add_button.dart';
 import '../../../shared/widgets/market_search_field.dart';
+import '../../assistant/floating/ava_bubble_controller.dart' show AvaBubbleModules, AvaBubbleScope;
+import '../../assistant/guide/ava_guide.dart';
 import '../../china_inquiry/widgets/china_inquiry_entry.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/fair_mix.dart';
@@ -135,7 +137,11 @@ class _WholesaleMarketScreenState extends State<WholesaleMarketScreen> {
     if (_showPlatform) unawaited(_loadPlatform());
     unawaited(_loadAllAreas());
     _restart();
+    // Бўлим йўриқномаси (эга 2026-12-20, G2): Улгуржи — ① таблар ② «+»; Хитой — ① ҳудуд ② «+».
+    avaGuideEnter(context, _guideSection);
   }
+
+  String get _guideSection => _isChina ? AvaGuideSections.china : AvaGuideSections.wholesale;
 
   void _changed() {
     if (mounted) setState(() {});
@@ -227,6 +233,14 @@ class _WholesaleMarketScreenState extends State<WholesaleMarketScreen> {
   /// 0 — маҳсулотлар, 1 — «Сотувчилар» (эга, 2026-11-13; фақат Улгуржида).
   int _tab = 0;
 
+  /// Маҳсулот саҳифаси; йўриқнома маслаҳати (G2) — шу саҳифада, бир марта.
+  void _openProduct(WholesaleProduct p, List<WholesaleProduct> items) {
+    final route = MaterialPageRoute<void>(builder: (_) => WholesaleProductDetailScreen(product: p, catalog: items));
+    Navigator.push(context, route);
+    avaGuideTip(context, _guideSection, _isChina ? AvaGuideTriggers.cnProduct : AvaGuideTriggers.wsProduct,
+        route: route);
+  }
+
   void _openStore(String sellerId, String sellerName) {
     Navigator.push(
       context,
@@ -245,7 +259,7 @@ class _WholesaleMarketScreenState extends State<WholesaleMarketScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return AvaBubbleScope(module: _isChina ? AvaBubbleModules.china : AvaBubbleModules.wholesale, child: Scaffold(
       appBar: AppBar(
         // Ихчам тепа (эга, 2026-11-16; аввал 48).
         toolbarHeight: kMarketAppBarHeight,
@@ -257,15 +271,19 @@ class _WholesaleMarketScreenState extends State<WholesaleMarketScreen> {
         // Харидор буюртмалари (4-босқич) — Хитой бозорида буюртма йўқ.
         actions: [
           if (!_isChina) WholesaleBuyerOrdersAction(userPhone: widget.userPhone),
-          MarketAddButton(
-            key: const ValueKey('wholesale-add-ad'),
-            onTap: _openAdd,
-            tooltip: context.tr('wholesale_new_product'),
+          AvaGuideSpot(
+            id: AvaGuideSpots.wsAdd,
+            radius: 12,
+            child: MarketAddButton(
+              key: const ValueKey('wholesale-add-ad'),
+              onTap: _openAdd,
+              tooltip: context.tr('wholesale_new_product'),
+            ),
           ),
         ],
       ),
       body: _marketTab(),
-    );
+    ));
   }
 
   Widget _marketTab() {
@@ -286,7 +304,11 @@ class _WholesaleMarketScreenState extends State<WholesaleMarketScreen> {
         onClear: _clearSearch,
       ),
       const SizedBox(height: kMarketTopRowGap),
-      GeoTierBar(compact: true, moduleId: _geoModule, scope: _scope, onChanged: _setScope),
+      AvaGuideSpot(
+        id: AvaGuideSpots.wsGeo,
+        radius: 12,
+        child: GeoTierBar(compact: true, moduleId: _geoModule, scope: _scope, onChanged: _setScope),
+      ),
       const SizedBox(height: kMarketTopRowGap),
       if (_isChina) ChinaInquiryEntry(phone: widget.userPhone),
       if (showTabs)
@@ -295,7 +317,10 @@ class _WholesaleMarketScreenState extends State<WholesaleMarketScreen> {
           child: SizedBox(
             width: double.infinity,
             height: kMarketTopRowHeight,
-            child: SegmentedButton<int>(
+            child: AvaGuideSpot(
+              id: AvaGuideSpots.wsTabs,
+              radius: 20,
+              child: SegmentedButton<int>(
               key: const ValueKey('wholesale-market-tabs'),
               showSelectedIcon: false,
               style: const ButtonStyle(
@@ -307,7 +332,14 @@ class _WholesaleMarketScreenState extends State<WholesaleMarketScreen> {
                 ButtonSegment(value: 1, label: Text(context.tr('wholesale_tab_sellers'))),
               ],
               selected: {tab},
-              onSelectionChanged: (s) => setState(() => _tab = s.first),
+              onSelectionChanged: (s) {
+                setState(() => _tab = s.first);
+                // Йўриқнома (G2): «Сотувчилар» таби — сотувчини очиш маслаҳати (бир марта, фақат Улгуржида).
+                if (s.first == 1 && !_isChina) {
+                  avaGuideTip(context, AvaGuideSections.wholesale, AvaGuideTriggers.wsSellers);
+                }
+              },
+            ),
             ),
           ),
         ),
@@ -383,15 +415,7 @@ class _WholesaleMarketScreenState extends State<WholesaleMarketScreen> {
               onSellerTap: p.sellerId.trim().isEmpty
                   ? null
                   : () => _openStore(p.sellerId, p.sellerCompanyName),
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => WholesaleProductDetailScreen(
-                    product: p,
-                    catalog: items,
-                  ),
-                ),
-              ),
+              onTap: () => _openProduct(p, items),
             );
           },
           ),
@@ -559,6 +583,10 @@ class _WholesaleSellerAreaState extends State<WholesaleSellerArea> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(context.tr('wholesale_register_sent'))),
       );
+      // Йўриқнома (G2): ариза админга кетди — тасдиқлангач маҳсулот жойлайди (бир марта; Улгуржи).
+      if (widget.market != WholesaleProduct.marketChina) {
+        avaGuideTip(context, AvaGuideSections.wholesale, AvaGuideTriggers.wsSent);
+      }
     } catch (e) {
       debugPrint('[Wholesale] register failed: $e');
       if (!mounted) return;
@@ -609,6 +637,10 @@ class _WholesaleSellerAreaState extends State<WholesaleSellerArea> {
   /// [rejected] берилса — рад этилган сотувчи маълумотини тузатиб қайта юбориш.
   Widget _registerForm({WholesaleSeller? rejected}) {
     final resubmit = rejected != null;
+    // Йўриқнома (G2): Хитойда «+» → рўйхатдан ўтиш (сотувчи эмас) — рўйхат Улгуржи билан умумий (бир марта).
+    if (!resubmit && widget.market == WholesaleProduct.marketChina) {
+      avaGuideTip(context, AvaGuideSections.china, AvaGuideTriggers.cnJoin);
+    }
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [

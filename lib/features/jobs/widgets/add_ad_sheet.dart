@@ -15,12 +15,14 @@ import '../../tv_market/widgets/tv_clip_link_widgets.dart';
 /// Янги эълон қўшиш bottom sheet — тур танлаш.
 ///
 /// Хато йўли: турни танлашсиз эълон юбормайди. Ҳар бир тур ўз муддатига эга.
-Future<void> showAddAdSheet({
+/// Юборилди: сервер ҳолати (`active` — дарҳол лентада, бошқаси — текширувда); `null` — юборилмади (йўриқнома
+/// маслаҳати учун, эга 2026-12-20 G2).
+Future<String?> showAddAdSheet({
   required BuildContext context,
   required JobsController controller,
   AdKind? presetKind,
 }) {
-  return showModalBottomSheet<void>(
+  return showModalBottomSheet<String>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
@@ -135,7 +137,7 @@ class _AddAdViewState extends State<_AddAdView> {
     final message =
         context.tr(JobsSections.postedKeyFor(kind, live: live));
     final viewLabel = context.tr('jobs_view_my');
-    navigator.pop();
+    navigator.pop(live ? 'active' : 'review');
     messenger.showSnackBar(SnackBar(
       content: Text(message, style: const TextStyle(color: JobsColors.onBar)),
       backgroundColor: _color,

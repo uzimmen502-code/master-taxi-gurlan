@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
+import '../../assistant/guide/ava_guide.dart' show AvaGuideSections, AvaGuideTriggers, avaGuideTip;
 import 'home_lite_cards.dart';
 import 'home_travel_tickets.dart';
 
@@ -66,7 +67,11 @@ HomeLiteCardData? _card(BuildContext context, String id, HomeAdsServicesActions 
           caption: context.tr('home_lite_birth_caption'),
           icon: Icons.cake_rounded,
           fit: HomeLiteImageFit.contain,
-          onTap: a.openUserInfo,
+          onTap: () {
+            // Йўриқнома (эга 2026-12-20, G2): нима очилишини айтади (бир марта; профил шаклида).
+            avaGuideTip(context, AvaGuideSections.birthday, AvaGuideTriggers.bdCard, anyScreen: true);
+            a.openUserInfo();
+          },
         ),
       // «Вакансиялар» (эга 2026-11-28): аввалги алоҳида бўлим ўрнига шу бўлимда.
       'vacancies' => HomeLiteCardData(

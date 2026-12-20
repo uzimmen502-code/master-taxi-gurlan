@@ -432,7 +432,8 @@ void main() {
       'home_market_services_slogan': 'Усталар ва мутахассислар хизматидан фойдаланинг',
       'home_market_realty_slogan': 'Сотиб олиш, сотиш ва ижара',
       'home_market_wholesale_slogan': 'Катта партияда қулай харид',
-      'home_market_china_slogan': 'Хитой маҳсулотларига буюртма',
+      // G2 (2026-12-20): Хитой бозорида буюртма йўқ — шиорда «буюртма» эмас (R3 1-тўплам очиқ масаласи).
+      'home_market_china_slogan': 'Хитой маҳсулотлари ва сотувчилари',
       'home_market_aralash_slogan': 'Барча бозорлардаги таклифлар',
       'home_market_services_title': 'Хизматлар бозори',
       'home_market_china_title': 'Хитой товарлари бозори',

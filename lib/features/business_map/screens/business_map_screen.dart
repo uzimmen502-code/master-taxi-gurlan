@@ -8,6 +8,8 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../../../core/geo/uz_bounds.dart';
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../assistant/floating/ava_bubble_controller.dart' show AvaBubbleModules, AvaBubbleScope;
+import '../../assistant/guide/ava_guide.dart';
 import '../controllers/business_map_gps_controller.dart';
 import '../data/business_pin_loader.dart';
 import '../domain/business_category.dart';
@@ -68,6 +70,8 @@ class _BusinessMapScreenState extends State<BusinessMapScreen> with WidgetsBindi
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // Бўлим йўриқномаси (эга 2026-12-20, G2): ① ном бўйича қидирув (харита) ② тур чиплари ③ «Бизнесимни қўшиш».
+    avaGuideEnter(context, AvaGuideSections.businessMap, actions: {AvaGuideActions.add: _addMine});
     _gps.addListener(_onGps);
     BusinessMarkerIcons.warmUp().then((_) {
       if (mounted) setState(() => _iconsReady = true);
@@ -206,11 +210,15 @@ class _BusinessMapScreenState extends State<BusinessMapScreen> with WidgetsBindi
       hint = context.tr('bizmap_zoom_in');
     } else if (_loadedOnce && !_loading && visible.isEmpty) {
       hint = context.tr('bizmap_empty');
+      // Йўриқнома (эга 2026-12-20, G2): объект йўқ — харитани суриш / ўз бизнесини қўшиш (бир марта).
+      avaGuideTip(context, AvaGuideSections.businessMap, AvaGuideTriggers.bmEmpty,
+          actions: {AvaGuideActions.add: _addMine});
     } else if (_failed.isNotEmpty && !_loading) {
       hint = context.tr('bizmap_load_partial');
     }
+    if (gpsError != null) avaGuideTip(context, AvaGuideSections.businessMap, AvaGuideTriggers.bmGps);
 
-    return Scaffold(
+    return AvaBubbleScope(module: AvaBubbleModules.businessMap, child: Scaffold(
       body: Stack(
         children: [
           GoogleMap(
@@ -249,7 +257,10 @@ class _BusinessMapScreenState extends State<BusinessMapScreen> with WidgetsBindi
                     ),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: Material(
+                      child: AvaGuideSpot(
+                        id: AvaGuideSpots.bmSearch,
+                        radius: 24,
+                        child: Material(
                         elevation: 3,
                         borderRadius: BorderRadius.circular(24),
                         child: SizedBox(
@@ -278,11 +289,16 @@ class _BusinessMapScreenState extends State<BusinessMapScreen> with WidgetsBindi
                           ),
                         ),
                       ),
+                      ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 8),
-                BusinessCategoryChips(selected: _category, onChanged: (c) => setState(() => _category = c)),
+                AvaGuideSpot(
+                  id: AvaGuideSpots.bmChips,
+                  radius: 12,
+                  child: BusinessCategoryChips(selected: _category, onChanged: (c) => setState(() => _category = c)),
+                ),
                 if (gpsError != null) ...[
                   const SizedBox(height: 8),
                   _GpsBanner(text: context.trMsg(gpsError)),
@@ -320,16 +336,21 @@ class _BusinessMapScreenState extends State<BusinessMapScreen> with WidgetsBindi
             ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => Navigator.of(context)
-            .push(MaterialPageRoute<void>(builder: (_) => const MyBusinessesScreen())),
-        backgroundColor: AppColors.buttonFill,
-        foregroundColor: AppColors.onPrimary,
-        icon: const Icon(Icons.add_business_rounded),
-        label: Text(context.tr('bizmap_add_mine')),
+      floatingActionButton: AvaGuideSpot(
+        id: AvaGuideSpots.bmAdd,
+        child: FloatingActionButton.extended(
+          onPressed: _addMine,
+          backgroundColor: AppColors.buttonFill,
+          foregroundColor: AppColors.onPrimary,
+          icon: const Icon(Icons.add_business_rounded),
+          label: Text(context.tr('bizmap_add_mine')),
+        ),
       ),
-    );
+    ));
   }
+
+  void _addMine() =>
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const MyBusinessesScreen()));
 }
 
 /// «GPS ўчиқ» — сузиб юрувчи огоҳлантириш (EV харитасидаги `EvMapGpsBanner` каби; босилмайди, харитани тўсмайди).

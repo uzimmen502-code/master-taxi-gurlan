@@ -12,6 +12,7 @@ import '../../supermarket/data/holiday_repository.dart' show HolidayCatalogCache
 import '../../supermarket/domain/sm_holiday.dart' show smTashkentDate;
 import '../digest/ava_digest_hub.dart' show openAvaDigestScreen;
 import '../digest/ava_digest_repository.dart' show AvaDigestRepository;
+import '../guide/ava_guide.dart';
 import 'ava_bubble_balloon.dart';
 import 'ava_bubble_controller.dart';
 import 'ava_bubble_messages.dart';
@@ -204,7 +205,11 @@ class AvaBubbleOverlay extends StatefulWidget {
     this.random,
     this.newsCount,
     this.holidayToday,
+    this.guide,
   });
+
+  /// Бўлим йўриқномаси (эга 2026-12-20, G1; сукут — [AvaGuideHub.instance]; тест учун алмаштирилади).
+  final AvaGuideHub? guide;
 
   /// Тест учун: саломдаги [Кўриш] — туман янгиликлари (сукут — [openAvaDigestScreen] `scrollToNews`, робот
   /// варағидаги «Ҳудудингиздаги янгиликлар» билан бир хил).
@@ -273,21 +278,32 @@ enum _WanderMode { off, enter, entrance, cycle, settle }
 class _Balloon {
   const _Balloon.message(AvaBubbleMessage this.message)
       : greetingKey = null,
-        hello = null;
+        hello = null,
+        guide = null;
   const _Balloon.greeting(String this.greetingKey)
       : message = null,
-        hello = null;
+        hello = null,
+        guide = null;
   const _Balloon.hello(AvaHelloRequest this.hello)
       : message = null,
-        greetingKey = null;
+        greetingKey = null,
+        guide = null;
+
+  /// Бўлим йўриқномаси (эга 2026-12-20, G1): таништирув таклифи/қадами ёки ҳаракат-маслаҳати.
+  const _Balloon.guide(AvaGuideRequest this.guide)
+      : message = null,
+        greetingKey = null,
+        hello = null;
 
   final AvaBubbleMessage? message;
   final String? greetingKey;
   final AvaHelloRequest? hello;
+  final AvaGuideRequest? guide;
 }
 
 class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProviderStateMixin, WidgetsBindingObserver {
   AvaBubbleController get _c => widget.controller ?? AvaBubbleController.instance;
+  AvaGuideHub get _guide => widget.guide ?? AvaGuideHub.instance;
   DateTime _now() => (widget.now ?? DateTime.now)();
 
   _Pose _pose = _Pose.out;
@@ -409,6 +425,7 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
     _c.addListener(_onController);
     ServiceConfigHolder.revision.addListener(_c.refresh);
     AvaBubbleHello.pending.addListener(_onHello);
+    _guide.revision.addListener(_onGuide);
     if (!_c.loaded) unawaited(_c.load());
   }
 
@@ -454,6 +471,7 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
     _c.removeListener(_onController);
     ServiceConfigHolder.revision.removeListener(_c.refresh);
     AvaBubbleHello.pending.removeListener(_onHello);
+    _guide.revision.removeListener(_onGuide);
     _hop.dispose();
     _peek.dispose();
     _fade.dispose();
@@ -482,6 +500,10 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
 
   void _onController() {
     if (!mounted) return;
+    // Йўриқнома балони ўз экранига боғлиқ: экран алмашди (ёки устида варақа) — ёпилади; кутаётгани — бўш бўлса.
+    final g = _balloon?.guide;
+    if (g != null && !g.matches(_c.guideRoute, _c.scopedModule)) _hideBalloon(animate: false);
+    if (_guide.hasWaiting && _balloon == null) scheduleMicrotask(_tryGuideNow);
     _sync();
     _update(() {});
   }
@@ -628,6 +650,8 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
   void _afterHop() {
     if (!mounted || !_running || _pose != _Pose.out || _drag != null) return;
     if (_tryHello()) return;
+    // Бўлим йўриқномаси (фойдаланувчи ҳаракатига жавоб) — маълумот хабарларидан олдин.
+    if (_tryGuide()) return;
     final m = _nextMessage();
     if (m != null) _showBalloon(_Balloon.message(m));
   }
@@ -677,6 +701,109 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
     if (r == null) return false;
     _showBalloon(_Balloon.hello(r));
     return true;
+  }
+
+  /// Йўриқнома навбати ўзгарди — кейинги микровазифада (ҳозирги ҳодиса, масалан мўралашга ўтиш, тугагач).
+  void _onGuide() {
+    if (mounted) scheduleMicrotask(_tryGuideNow);
+  }
+
+  void _tryGuideNow() {
+    if (mounted) _tryGuide();
+  }
+
+  /// Бўлим йўриқномаси балони (эга 2026-12-20, G1) — бир вақтда битта балон: робот кўринса — у ташқарида, гапсиз,
+  /// салом балони кутмаётган бўлса, ёнида; робот кўринмаса (модул ўчиқ, яширилган, экран яширган) — пастки бурчакда.
+  /// Устида варақа/диалог/тур, клавиатура очиқ, илова фонда — кутади ([AvaGuideHub.ttl]). `true` — кўрсатилди.
+  bool _tryGuide() {
+    if (!mounted || !_guide.hasWaiting || _balloon != null || _drag != null || _keyboard || !_resumed) return false;
+    if (_shown) {
+      if (!_running || _pose != _Pose.out) return false;
+      if (AvaBubbleHello.pending.value != null) return false;
+    }
+    final r = _guide.take(top: _c.guideRoute, topModule: _c.scopedModule, exactOnly: _c.topHidden);
+    if (r == null) return false;
+    _showBalloon(_Balloon.guide(r));
+    return true;
+  }
+
+  /// Йўриқнома тугмаси ([AvaGuideButton.id]; [×] — `close`).
+  void _onGuideButton(AvaGuideRequest g, String id) {
+    if (!identical(_balloon?.guide, g)) return;
+    _interaction();
+    _emit('guide_btn:$id');
+    _guide.press(g, id);
+    _hideBalloon(animate: false);
+  }
+
+  Widget _guideBalloon(
+    BuildContext context,
+    AvaGuideRequest g, {
+    required bool tailOnRight,
+    required bool tailAtBottom,
+    required double maxWidth,
+    required double maxHeight,
+  }) {
+    final t = avaGuideTexts(g);
+    return AvaBubbleBalloon(
+      key: ValueKey('ava_guide_${g.logId}'),
+      text: t.titleKey != null ? context.tr(t.titleKey!) : t.circled!,
+      body: t.bodyKey == null ? null : context.tr(t.bodyKey!),
+      buttons: [
+        for (final b in avaGuideButtons(g, hasAction: (a) => _guide.hasAction(g, a)))
+          AvaBalloonButton(
+            key: ValueKey('ava_guide_btn_${b.id}'),
+            label: context.tr(b.labelKey),
+            primary: b.primary,
+            onTap: () => _onGuideButton(g, b.id),
+          ),
+      ],
+      onTap: () {},
+      onClose: () => _onGuideButton(g, 'close'),
+      closeLabel: context.tr('guide_close'),
+      tailOnRight: tailOnRight,
+      tailAtBottom: tailAtBottom,
+      maxWidth: maxWidth,
+      maxHeight: maxHeight,
+      // Эга матни кесилмайди — узун бўлса карточка ичида айланади.
+      maxLines: 20,
+    );
+  }
+
+  /// Робот кўринмаганда — пастки бурчакда кичик робот ва балон (робот услуби; пастки 150 px ёпилмайди).
+  Widget _guideCorner(BuildContext context, AvaGuideRequest g) {
+    final mq = MediaQuery.of(context);
+    final size = mq.size;
+    final right = _c.onRight;
+    const avatar = 44.0;
+    final bottom = mq.padding.bottom + kAvaBubbleBottomBand;
+    final top = math.max(kAvaBubbleTopBand, mq.padding.top + kToolbarHeight + 8);
+    final robot = Padding(
+      padding: const EdgeInsets.only(bottom: 2),
+      child: AvaRobot(size: avatar, mood: AvaRobotMood.listening, animate: false),
+    );
+    final balloon = _guideBalloon(
+      context,
+      g,
+      tailOnRight: right,
+      tailAtBottom: true,
+      maxWidth: math.min(kAvaGuideBalloonMaxWidth, size.width - 2 * _margin - avatar - 4 - 7),
+      maxHeight: math.max(120.0, size.height - bottom - top),
+    );
+    return Positioned(
+      key: const ValueKey('ava_guide_corner'),
+      right: right ? _margin : null,
+      left: right ? null : _margin,
+      bottom: bottom,
+      child: FadeTransition(
+        opacity: _fade,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [if (!right) robot, balloon, if (right) robot],
+        ),
+      ),
+    );
   }
 
   AvaBubbleMessage? _nextMessage() {
@@ -1050,13 +1177,22 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
     if (m != null) debugPrint('[AvaBubble] message shown kind=${m.kind.name}');
     final h = b.hello;
     if (h != null) debugPrint('[AvaBubble] hello shown key=${avaHelloKey(h.at)} news=${h.news > 0}');
-    _emit(m != null ? 'balloon:${m.id}' : (h != null ? 'hello:${avaHelloKey(h.at)}' : 'greeting:${b.greetingKey}'));
+    final g = b.guide;
+    _emit(g != null
+        ? 'guide:${g.logId}'
+        : (m != null ? 'balloon:${m.id}' : (h != null ? 'hello:${avaHelloKey(h.at)}' : 'greeting:${b.greetingKey}')));
     // Салом балони (эга 2026-12-20): қўл силкитади.
     if (h != null) _waveHand();
     if (_reduceMotion) {
       _fade.value = 1;
     } else {
       _fade.forward(from: 0);
+    }
+    if (g != null) {
+      // Йўриқнома: таклиф/маслаҳат — ўз вақти; таништирув қадами — тугма босилгунча.
+      final d = avaGuideShowFor(g.kind);
+      _balloonTimer = d == null ? null : Timer(d, _hideBalloon);
+      return;
     }
     // Тугмали салом (савол + 2 тугма) — ўқиб, танлашга улгуриш учун узоқроқ.
     _balloonTimer = Timer(h != null && avaHelloHasActions(h) ? kAvaHelloActionsShow : kAvaBalloonShow, _hideBalloon);
@@ -1091,11 +1227,16 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
     if (b == null) return;
     final m = b.message;
     if (requeue && m != null && !AvaBubbleSession.acted(m.id)) _queue.insert(0, m);
+    final g = b.guide;
     void done() {
       if (!mounted || !identical(_balloon, b)) return;
       _update(() => _balloon = null);
+      // Узилган йўриқнома (айлантириш, фон) — навбат бошига (частота қайта ҳисобланмайди).
+      if (g != null) _guide.dismissed(g, requeue: requeue);
       _emit('balloon_end');
       if (_cycleDeferred) _scheduleCycle(const Duration(milliseconds: 400));
+      // Кутаётган йўриқнома (масалан, таништирувнинг кейинги қадами) — дарҳол; узилганда эса кейинги бўш пайтда.
+      if (!requeue) _tryGuide();
     }
 
     if (!animate || _reduceMotion || !_running) {
@@ -1266,7 +1407,10 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
       },
       child: Stack(children: [
         Positioned.fill(child: widget.child),
-        if (show) ..._bubble(context),
+        if (show)
+          ..._bubble(context)
+        else if (_balloon?.guide != null && !_keyboard)
+          _guideCorner(context, _balloon!.guide!),
       ]),
     );
   }
@@ -1569,6 +1713,37 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
       ),
       if (b != null && _drag == null)
         Builder(builder: (context) {
+          final g = b.guide;
+          if (g != null) {
+            // Йўриқнома (G1): узун матн — робот экраннинг пастки ярмида бўлса юқорига ўсади; баландлиги экранга сиғади
+            // (ортиғи карточка ичида айланади).
+            final rest = _restTop();
+            final up = rest + kAvaBubbleSize / 2 > size.height / 2;
+            final maxH = up
+                ? rest + kAvaBubbleSize - mq.padding.top - 8
+                : size.height - (rest + 6) - mq.padding.bottom - 8;
+            return Positioned(
+              key: const ValueKey('ava_bubble_balloon_slot'),
+              top: up ? null : rest + 6,
+              bottom: up ? size.height - (rest + kAvaBubbleSize) : null,
+              left: right ? null : outLeft + kAvaBubbleSize + 6,
+              right: right ? size.width - outLeft + 6 : null,
+              child: FadeTransition(
+                opacity: _fade,
+                child: _guideBalloon(
+                  context,
+                  g,
+                  tailOnRight: right,
+                  tailAtBottom: up,
+                  maxWidth: math.min(
+                    kAvaGuideBalloonMaxWidth,
+                    (right ? outLeft - 6 : size.width - outLeft - kAvaBubbleSize - 6) - 16 - 7,
+                  ),
+                  maxHeight: math.max(120.0, maxH),
+                ),
+              ),
+            );
+          }
           final hello = b.hello;
           final ask = hello != null && avaHelloHasActions(hello);
           final rest = _restTop();

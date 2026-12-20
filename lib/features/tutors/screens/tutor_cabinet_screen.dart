@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
+import '../../assistant/guide/ava_guide.dart';
 import '../data/tutors_repository.dart';
 import '../domain/tutor.dart';
 import '../widgets/tutor_card_tile.dart';
@@ -31,9 +32,10 @@ class _TutorCabinetScreenState extends State<TutorCabinetScreen> {
   }
 
   Future<void> _edit(TutorProfile? p) async {
-    final saved = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(builder: (_) => TutorFormScreen(phone: widget.phone, initial: p)),
-    );
+    final route = MaterialPageRoute<bool>(builder: (_) => TutorFormScreen(phone: widget.phone, initial: p));
+    // Йўриқнома (эга 2026-12-20, G2): шаклда — Telegram канали ҳаволаси маслаҳати (бир марта).
+    avaGuideTip(context, AvaGuideSections.tutors, AvaGuideTriggers.ttForm, route: route);
+    final saved = await Navigator.of(context).push<bool>(route);
     if (saved == true && mounted) {
       setState(() {
         _future = _load();

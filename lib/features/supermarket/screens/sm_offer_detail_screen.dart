@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart' show VideoPlayerController;
 
 import '../../../core/l10n/l10n_extension.dart';
+import '../../assistant/guide/ava_guide.dart';
 import '../../../core/theme/ava_tokens.dart';
 import '../../../core/utils/formatters.dart';
 import '../../tv_market/models/product_video.dart' show ProductVideoRef;
@@ -15,6 +18,7 @@ import '../supermarket_controller.dart';
 import '../widgets/sm_showcase_widgets.dart';
 import '../widgets/sm_waitlist.dart';
 import '../widgets/sm_widgets.dart';
+import 'sm_group_compare_screen.dart';
 import 'sm_group_screen.dart' show smAddToCartWithSnack, smOpenOfferVideo;
 import 'supermarket_home_screen.dart';
 
@@ -112,6 +116,25 @@ class _SmOfferDetailScreenState extends State<SmOfferDetailScreen> {
   /// Тўлиқ плеер очиқ — ички плеер бўшатилган.
   bool _videoSuspended = false;
   late int _qty = smQuickAddQty(widget.offer) ?? widget.offer.minOrderMilli;
+
+  @override
+  void initState() {
+    super.initState();
+    // Йўриқнома маслаҳати (эга 2026-12-20, G1): таклиф кўриляпти ва гуруҳда бошқа таклифлар бор — таққослаш
+    // (солиштириш экранидан келган бўлса — йўқ). Тугаган маҳсулот маслаҳати — «Келганда хабар беринг» тугмасида.
+    final c = widget.controller;
+    final o = widget.offer;
+    final group = c.taxonomy.group(o.groupId);
+    if (!o.available || widget.closeOnAdd || group == null) return;
+    if (smCompareGroupOffers(c.offersByGroup[group.id] ?? const <SmOffer>[]).length < 2) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(AvaGuideHub.instance.tip(context, AvaGuideSections.supermarket, AvaGuideTriggers.smOfferView, actions: {
+        AvaGuideActions.compare: () => Navigator.of(context)
+            .push(MaterialPageRoute<void>(builder: (_) => SmGroupCompareScreen(controller: c, group: group))),
+      }));
+    });
+  }
 
   @override
   void dispose() {

@@ -7,6 +7,8 @@ import '../../../core/geo/geo_context.dart';
 import '../../../core/geo/geo_selector.dart';
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
+import '../../assistant/floating/ava_bubble_controller.dart' show AvaBubbleModules, AvaBubbleScope;
+import '../../assistant/guide/ava_guide.dart';
 import '../data/tutors_repository.dart';
 import '../domain/tutor.dart';
 import '../tutor_catalog.dart';
@@ -100,7 +102,7 @@ class _TutorListScreenState extends State<TutorListScreen> {
   Widget build(BuildContext context) {
     final c = context.ava;
     final a = _area;
-    return Scaffold(
+    return AvaBubbleScope(module: AvaBubbleModules.tutors, child: Scaffold(
       backgroundColor: c.bg,
       appBar: AppBar(title: Text(context.tr(tutorSubjectKey(widget.subject)))),
       body: Column(children: [
@@ -117,7 +119,10 @@ class _TutorListScreenState extends State<TutorListScreen> {
             ),
           ),
         ),
-        SizedBox(
+        AvaGuideSpot(
+          id: AvaGuideSpots.ttFilters,
+          radius: 12,
+          child: SizedBox(
           height: 44,
           child: ListView(
             scrollDirection: Axis.horizontal,
@@ -148,6 +153,7 @@ class _TutorListScreenState extends State<TutorListScreen> {
                 ),
             ],
           ),
+        ),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
@@ -189,6 +195,15 @@ class _TutorListScreenState extends State<TutorListScreen> {
                 mode: _mode,
                 sort: _sort,
               );
+              // Йўриқнома (эга 2026-12-20, G2): бўш — «Бутун Республика»; бор — саралаш маслаҳати (ҳар бири бир марта).
+              if (list.isEmpty) {
+                avaGuideTip(ctx, AvaGuideSections.tutors, AvaGuideTriggers.ttEmpty, actions: {
+                  if (_areaMode != TutorAreaMode.republic)
+                    AvaGuideActions.republic: () => unawaited(_pickArea(TutorAreaMode.republic)),
+                });
+              } else {
+                avaGuideTip(ctx, AvaGuideSections.tutors, AvaGuideTriggers.ttSort);
+              }
               if (list.isEmpty) {
                 return Center(
                   child: Padding(
@@ -214,7 +229,7 @@ class _TutorListScreenState extends State<TutorListScreen> {
           ),
         ),
       ]),
-    );
+    ));
   }
 }
 

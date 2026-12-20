@@ -32,6 +32,7 @@ import '../domain/market_taxonomy.dart';
 import '../widgets/auto_parts_header.dart';
 import '../widgets/market_listing_card.dart';
 import '../../assistant/floating/ava_bubble_controller.dart' show AvaBubbleScope, AvaBubbleModules;
+import '../../assistant/guide/ava_guide.dart';
 
 /// «Бозорлар» умумий экрани (6-босқич, эга 2026-11-15) — битта экран, таксономия бошқаради (Мол / Мошина /
 /// Гўшт / Деҳқон).
@@ -217,8 +218,19 @@ class _MarketScreenState extends State<MarketScreen> {
         _scope = GeoContext.scopeFor(m.moduleId);
       }
     });
-    if (m != null) _restart();
+    if (m != null) {
+      _restart();
+      // Бўлим йўриқномаси (эга 2026-12-20, G2): шу бозор модули очиқ бўлса — биринчи киришда таништирув.
+      if (!_guideEntered) {
+        _guideEntered = true;
+        avaGuideEnter(context, AvaGuideSections.markets,
+            moduleId: m.moduleId, actions: {AvaGuideActions.add: () => unawaited(_openAdd())});
+      }
+    }
   }
+
+  bool _guideEntered = false;
+  bool _guideEmptyTipped = false;
 
   /// Биринчи ~6 муқова олдиндан юкланади (карточка ўлчамида).
   void _precacheCovers(Iterable<TvShopItem> items) {
@@ -432,6 +444,7 @@ class _MarketScreenState extends State<MarketScreen> {
 
   Future<void> _openAdd() async {
     final custom = widget.openAdd;
+    avaGuideTip(context, AvaGuideSections.markets, AvaGuideTriggers.mkAdd, anyScreen: true, moduleId: _def?.moduleId);
     if (custom != null) return custom(context, widget.marketId, _category);
     await openNewProduct(context, market: widget.marketId, category: _category.isEmpty ? null : _category);
     // Янги эълон кейинги очилишда/чипда кўринсин — кешланган саҳифалар ва сервер рўйхати (5 дақ кечикади) четлаб ўтилади.
@@ -442,14 +455,16 @@ class _MarketScreenState extends State<MarketScreen> {
   void _openItem(TvShopItem item) {
     final custom = widget.openDetail;
     if (custom != null) return custom(context, item);
-    Navigator.of(context).push(MaterialPageRoute<void>(
+    final route = MaterialPageRoute<void>(
       builder: (_) => TvShopItemDetailScreen(
         item: item,
         showShopButton: true,
         similarPool: _visible,
         source: 'market',
       ),
-    ));
+    );
+    Navigator.of(context).push(route);
+    avaGuideTip(context, AvaGuideSections.markets, AvaGuideTriggers.mkItem, route: route, moduleId: _def?.moduleId);
   }
 
   Future<void> _editPrice() async {
@@ -474,7 +489,9 @@ class _MarketScreenState extends State<MarketScreen> {
     return '$a – $b';
   }
 
-  Widget _addButton() => Padding(
+  Widget _addButton() => AvaGuideSpot(id: AvaGuideSpots.mkAdd, radius: 12, child: _addButtonBody());
+
+  Widget _addButtonBody() => Padding(
         padding: const EdgeInsets.symmetric(horizontal: 2),
         child: Center(
           child: InkWell(
@@ -551,14 +568,18 @@ class _MarketScreenState extends State<MarketScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: kMarketTopRowGap),
-        GeoTierBar(
-          compact: true,
-          moduleId: m.moduleId,
-          scope: scope,
-          onChanged: (s) {
-            _scope = s;
-            _restart();
-          },
+        AvaGuideSpot(
+          id: AvaGuideSpots.mkGeo,
+          radius: 12,
+          child: GeoTierBar(
+            compact: true,
+            moduleId: m.moduleId,
+            scope: scope,
+            onChanged: (s) {
+              _scope = s;
+              _restart();
+            },
+          ),
         ),
         const SizedBox(height: kMarketTopRowGap),
         SizedBox(
@@ -617,6 +638,11 @@ class _MarketScreenState extends State<MarketScreen> {
       return ListView(padding: const EdgeInsets.fromLTRB(12, 4, 12, 24), children: [header, err]);
     }
     if (visible.isEmpty && !hasMore && !loading) {
+      if (!_guideEmptyTipped) {
+        _guideEmptyTipped = true;
+        avaGuideTip(context, AvaGuideSections.markets, AvaGuideTriggers.mkEmpty,
+            moduleId: _def?.moduleId, actions: {AvaGuideActions.add: () => unawaited(_openAdd())});
+      }
       final empty = Padding(
         padding: const EdgeInsets.all(24),
         child: Text(context.tr('market_empty'),

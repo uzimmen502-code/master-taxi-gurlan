@@ -9,6 +9,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
 import '../../../core/utils/formatters.dart';
+import '../../assistant/floating/ava_bubble_controller.dart' show AvaBubbleModules, AvaBubbleScope;
+import '../../assistant/guide/ava_guide.dart';
 import '../../../repositories/user_repository.dart';
 import '../../../services/location_service.dart';
 import '../../../shared/widgets/market_add_button.dart';
@@ -513,7 +515,10 @@ class _RestaurantsListScreenState extends State<RestaurantsListScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.ava;
-    return Scaffold(
+    // Бўлим йўриқномаси (эга 2026-12-20, G2): ① бўлим/саралаш чиплари ② қизил «+» (қидирув — таништирувда эмас).
+    return AvaBubbleScope(module: AvaBubbleModules.restaurants, child: AvaGuideEntry(
+      section: AvaGuideSections.restaurants,
+      child: Scaffold(
       backgroundColor: c.bg,
       appBar: AppBar(
         backgroundColor: c.surface,
@@ -535,10 +540,14 @@ class _RestaurantsListScreenState extends State<RestaurantsListScreen> {
               )),
             ),
           // Анъанавий қизил «+» (бозорлардаги [MarketAddButton]): бизнеси бор — таом қўшиш, йўқ — кафе/уй ошпази.
-          MarketAddButton(
-            key: const ValueKey('restaurants-add'),
-            tooltip: context.tr('restaurants_m_add_item'),
-            onTap: _openAdd,
+          AvaGuideSpot(
+            id: AvaGuideSpots.rsAdd,
+            radius: 12,
+            child: MarketAddButton(
+              key: const ValueKey('restaurants-add'),
+              tooltip: context.tr('restaurants_m_add_item'),
+              onTap: _openAdd,
+            ),
           ),
         ],
       ),
@@ -586,7 +595,10 @@ class _RestaurantsListScreenState extends State<RestaurantsListScreen> {
               ),
             ),
             if (_chips.length > 1)
-              SizedBox(
+              AvaGuideSpot(
+                id: AvaGuideSpots.rsChips,
+                radius: 12,
+                child: SizedBox(
                 height: 44,
                 child: ListView(
                   key: const ValueKey('section-chips'),
@@ -599,6 +611,7 @@ class _RestaurantsListScreenState extends State<RestaurantsListScreen> {
                       _chip(context, _chips[i]),
                     ],                  ],
                 ),
+              ),
               ),
             if (_sectionsReady && _section == null)
               SizedBox(
@@ -733,6 +746,6 @@ class _RestaurantsListScreenState extends State<RestaurantsListScreen> {
           ],
         ),
       ),
-    );
+    )));
   }
 }

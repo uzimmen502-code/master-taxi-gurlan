@@ -22,6 +22,8 @@ import '../../../repositories/platform_products_repository.dart';
 import '../../../repositories/realty_repository.dart';
 import '../../../repositories/search_index_repository.dart';
 import '../../../core/utils/formatters.dart';
+import '../../assistant/floating/ava_bubble_controller.dart' show AvaBubbleModules, AvaBubbleScope;
+import '../../assistant/guide/ava_guide.dart';
 import '../../home/home_market_nav.dart';
 import '../../home/home_module_gate.dart';
 import '../../home/home_strip_mix.dart' show HomeShopFeed;
@@ -248,6 +250,19 @@ class _CheapProductsScreenState extends State<CheapProductsScreen> {
     unawaited(_loadMyPhone());
     unawaited(_loadRegionDistricts());
     if (CatalogSearch.normalize(_streamQuery).isNotEmpty) unawaited(_runShopSearch(_streamQuery));
+    // Бўлим йўриқномаси (эга 2026-12-20, G2): ① ҳудуд ② «Менинг дўконим» ва «+» (қидирув — таништирувда эмас);
+    // бош экран тасмасидан эълон босиб келса — у рўйхат бошида (бир марта).
+    avaGuideEnter(context, AvaGuideSections.mixed);
+    if (widget.pinnedAd != null || widget.pinnedPlatform != null) {
+      avaGuideTip(context, AvaGuideSections.mixed, AvaGuideTriggers.mxPinned);
+    }
+  }
+
+  bool _guideNoneTipped = false;
+
+  void _openMyShop() {
+    openMyShopFromMarket(context);
+    avaGuideTip(context, AvaGuideSections.mixed, AvaGuideTriggers.mxShop, anyScreen: true);
   }
 
   Future<void> _loadShopItems() async {
@@ -553,7 +568,7 @@ class _CheapProductsScreenState extends State<CheapProductsScreen> {
   Widget build(BuildContext context) {
     final repo = context.read<AdsRepository>();
 
-    return Scaffold(
+    return AvaBubbleScope(module: AvaBubbleModules.mixed, child: Scaffold(
       backgroundColor: AppColors.scaffold,
       appBar: AppBar(
         toolbarHeight: kMarketAppBarHeight,
@@ -561,13 +576,21 @@ class _CheapProductsScreenState extends State<CheapProductsScreen> {
         backgroundColor: AppColors.appBar,
         foregroundColor: AppColors.onPrimary,
         actions: [
-          IconButton(
-            icon: const Icon(Icons.storefront_outlined),
-            tooltip: context.tr('my_shop_title'),
-            onPressed: () => openMyShopFromMarket(context),
+          // Йўриқнома ② — дўкон белгиси ва қизил «+» бирга ёритилади (бир калит).
+          AvaGuideSpot(
+            id: AvaGuideSpots.mxShop,
+            radius: 24,
+            child: IconButton(
+              icon: const Icon(Icons.storefront_outlined),
+              tooltip: context.tr('my_shop_title'),
+              onPressed: _openMyShop,
+            ),
           ),
           // «+» — юқоридаги барнинг ўнг томонида, ихчам (эга, 2026-10-19; аввал қидирув қаторининг ёнида эди).
-          Padding(
+          AvaGuideSpot(
+            id: AvaGuideSpots.mxShop,
+            radius: 12,
+            child: Padding(
             padding: const EdgeInsets.only(right: 2, left: 2),
             child: Center(
               // Кўриниши 32×32, босиш майдони 48×48 (≥48dp қоидаси).
@@ -598,6 +621,7 @@ class _CheapProductsScreenState extends State<CheapProductsScreen> {
               ),
             ),
           ),
+          ),
         ],
       ),
       // Ихчам тепа (эга, 2026-11-16): ягона қидирув майдони (барча манбалар: эълонлар, дўкон/бозор
@@ -612,7 +636,11 @@ class _CheapProductsScreenState extends State<CheapProductsScreen> {
             onClear: _clearSearch,
           ),
           const SizedBox(height: kMarketTopRowGap),
-          GeoTierBar(compact: true, moduleId: _moduleId, scope: _scope, onChanged: _setScope),
+          AvaGuideSpot(
+            id: AvaGuideSpots.mxGeo,
+            radius: 12,
+            child: GeoTierBar(compact: true, moduleId: _moduleId, scope: _scope, onChanged: _setScope),
+          ),
           const SizedBox(height: kMarketTopRowGap),
           Expanded(
             child: StreamBuilder<List<AdModel>>(
@@ -678,6 +706,10 @@ class _CheapProductsScreenState extends State<CheapProductsScreen> {
                 }
 
                 if (found == 0) {
+                  if (CatalogSearch.normalize(_query).isNotEmpty && !_guideNoneTipped) {
+                    _guideNoneTipped = true;
+                    avaGuideTip(context, AvaGuideSections.mixed, AvaGuideTriggers.mxNone);
+                  }
                   return Center(
                     child: SingleChildScrollView(
                       padding: const EdgeInsets.all(24),
@@ -840,7 +872,7 @@ class _CheapProductsScreenState extends State<CheapProductsScreen> {
           ),
         ],
       ),
-    );
+    ));
   }
 }
 

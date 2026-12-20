@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
+import '../../assistant/guide/ava_guide.dart';
 import '../../favorites/domain/favorite_ref.dart';
 import '../../markets/domain/market_taxonomy.dart';
 import '../../tv_market/models/tv_shop.dart';
@@ -48,7 +49,7 @@ class _GoldItemScreenState extends State<GoldItemScreen> {
   @override
   void initState() {
     super.initState();
-    _refresh();
+    _refresh().whenComplete(_guideTip);
     if (_taxonomy == null) _loadTaxonomy();
     if (_poolVariants(widget.pool).isEmpty && widget.item.category.isNotEmpty) {
       _feed = GoldCategoryFeed(
@@ -65,6 +66,18 @@ class _GoldItemScreenState extends State<GoldItemScreen> {
     _gallery.dispose();
     _feed?.dispose();
     super.dispose();
+  }
+
+  /// Бўлим йўриқномаси (эга 2026-12-20, G2): сотувда — «сотувчи киритган, AVA текширмаган» (+ сотувчи билан
+  /// боғланиш); сотувдан чиққан — бошқа дизайнларга қаранг. Ҳолат — мавжуд янгилашдан (янги ўқиш йўқ).
+  void _guideTip() {
+    if (!mounted) return;
+    if (_available) {
+      avaGuideTip(context, AvaGuideSections.gold, AvaGuideTriggers.gdItem,
+          actions: {AvaGuideActions.contact: () => openGoldSeller(context, _item, deps: widget.deps)});
+    } else {
+      avaGuideTip(context, AvaGuideSections.gold, AvaGuideTriggers.gdSold);
+    }
   }
 
   Future<void> _loadTaxonomy() async {
@@ -156,7 +169,11 @@ class _GoldItemScreenState extends State<GoldItemScreen> {
               Positioned(
                 top: 12,
                 right: 14,
-                child: GoldHeart(favorite: FavoriteRef.fromShopItem(item), controller: widget.deps.favorites),
+                child: GoldHeart(
+                  favorite: FavoriteRef.fromShopItem(item),
+                  controller: widget.deps.favorites,
+                  onAdded: () => avaGuideGoldHeartTip(context, widget.deps),
+                ),
               ),
               if (item.video != null)
                 Positioned(

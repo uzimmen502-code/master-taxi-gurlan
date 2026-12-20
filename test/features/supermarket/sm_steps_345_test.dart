@@ -80,6 +80,23 @@ Future<void> _big(WidgetTester t) async {
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({'user_phone': '+998901234567'}));
 
+  test('йўриқнома ② (эга 2026-12-20, «кўриб қидириш»): «Бугунги нархлар»даги ≥ 2 таклифли биринчи гуруҳ', () {
+    Map<String, List<SmOffer>> by(List<SmOffer> l) {
+      final m = <String, List<SmOffer>>{};
+      for (final o in l) {
+        (m[o.groupId] ??= []).add(o);
+      }
+      return m;
+    }
+
+    expect(smGuideCompareGroup(_tx, by(_offers))?.id, 'beef');
+    expect(smGuideCompareGroup(_tx, by([_o('b1', 90000), _o('f1', 40000, group: 'fish'), _o('f2', 41000, group: 'fish')]))?.id,
+        'fish', reason: 'биринчи гуруҳда 1 та — кейингиси');
+    expect(smGuideCompareGroup(_tx, by([_o('b1', 90000), _o('f1', 40000, group: 'fish')])), isNull,
+        reason: 'ҳар гуруҳда 1 тадан — таққослаш йўқ');
+    expect(smGuideCompareGroup(_tx, const {}), isNull);
+  });
+
   group('4-қадам: хусусиятлар (соф)', () {
     test('SmGroupAttr: таъриф ўқилади; кўрсатиш — вариант номи, сон+бирлик, сана dd.MM.yyyy, бўш — ""', () {
       final a = {for (final x in _tx.group('beef')!.attrs) x.key: x};

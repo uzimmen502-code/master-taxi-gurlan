@@ -27,6 +27,7 @@ import '../widgets/intercity_pickup_sheet.dart';
 import '../widgets/intercity_settlement_watcher.dart';
 import '../widgets/me_and_passengers_panel.dart';
 import '../../../assistant/floating/ava_bubble_controller.dart' show AvaBubbleScope, AvaBubbleModules;
+import '../../../assistant/guide/ava_guide.dart';
 import '../../../driver_hub/open_driver_work.dart' show DriverPlusButton;
 
 class IntercityTaxiScreen extends StatelessWidget {
@@ -121,6 +122,8 @@ class _IntercityTaxiViewState extends State<_IntercityTaxiView> {
   @override
   void initState() {
     super.initState();
+    // Бўлим йўриқномаси (эга 2026-12-20, G2): ① йўналиш ② кун ③ «Рейсларни қидириш».
+    avaGuideEnter(context, AvaGuideSections.intercity);
     _fromCtrl.addListener(_syncFromController);
     _toCtrl.addListener(_syncToController);
     _fromFocus.addListener(_onFromFocusChanged);
@@ -644,7 +647,7 @@ class _IntercityTaxiViewState extends State<_IntercityTaxiView> {
                     color: AppColors.primaryText,
                   ),
                 )
-              : c.rides.isEmpty
+              : _guideResults(c) ?? (c.rides.isEmpty
                   ? IntercityNoRidesView(
                       reasonKey: c.emptyStateKey,
                       isToday: c.isToday,
@@ -669,10 +672,26 @@ class _IntercityTaxiViewState extends State<_IntercityTaxiView> {
                         onCall: () => _callDriver(c.rides[i].phoneNumber),
                         onBook: () => _bookRide(c.rides[i]),
                       ),
-                    ),
+                    )),
         ),
       ],
     );
+  }
+
+  /// Йўриқнома (G2): натижа ҳолатидан маслаҳат (рейслар бор / йўқ — ҳар бири бир марта). Ҳеч нарса қурмайди.
+  Widget? _guideResults(IntercityTaxiController c) {
+    if (c.rides.isNotEmpty) {
+      avaGuideTip(context, AvaGuideSections.intercity, AvaGuideTriggers.icRides);
+    } else if (!c.isLoading) {
+      avaGuideTip(context, AvaGuideSections.intercity, AvaGuideTriggers.icNoRides, actions: {
+        if (c.dayOffset < IntercityTaxiController.maxDayOffset)
+          AvaGuideActions.nextDay: () {
+            c.setDayOffset(c.dayOffset + 1);
+            c.search();
+          },
+      });
+    }
+    return null;
   }
 
   // ───────────────────── Search form ─────────────────────
@@ -685,6 +704,7 @@ class _IntercityTaxiViewState extends State<_IntercityTaxiView> {
         _lastRouteTo != null &&
         _lastRouteFrom!.isNotEmpty &&
         _lastRouteTo!.isNotEmpty;
+    if (showLastRouteChip) avaGuideTip(context, AvaGuideSections.intercity, AvaGuideTriggers.icLastRoute);
 
     return GestureDetector(
       onTap: () {
@@ -719,7 +739,7 @@ class _IntercityTaxiViewState extends State<_IntercityTaxiView> {
             ),
             const SizedBox(height: 10),
           ],
-          _RouteCard(
+          AvaGuideSpot(id: AvaGuideSpots.icRoute, child: _RouteCard(
             locale: locale,
             fromCtrl: _fromCtrl,
             toCtrl: _toCtrl,
@@ -776,9 +796,9 @@ class _IntercityTaxiViewState extends State<_IntercityTaxiView> {
               c.clearTo();
               setState(() => _toSuggestions = const []);
             },
-          ),
+          )),
           const SizedBox(height: 16),
-          Row(children: [
+          AvaGuideSpot(id: AvaGuideSpots.icDays, radius: 12, child: Row(children: [
             Expanded(
                 child: _dateCard(
                     context.tr('today'),
@@ -811,11 +831,14 @@ class _IntercityTaxiViewState extends State<_IntercityTaxiView> {
                         : '…',
                     c.dayOffset >= 2,
                     () => _pickSearchDay(c))),
-          ]),
+          ])),
           const SizedBox(height: 24),
-          _SearchButton(
-            isLoading: c.isLoading,
-            onTap: c.isLoading ? null : _onSearchTap,
+          AvaGuideSpot(
+            id: AvaGuideSpots.icSearch,
+            child: _SearchButton(
+              isLoading: c.isLoading,
+              onTap: c.isLoading ? null : _onSearchTap,
+            ),
           ),
           const SizedBox(height: 8),
         ],

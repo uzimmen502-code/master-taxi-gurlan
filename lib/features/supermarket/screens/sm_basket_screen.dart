@@ -4,6 +4,7 @@ import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/service_config_holder.dart';
 import '../../../core/theme/ava_tokens.dart';
 import '../../../core/utils/formatters.dart';
+import '../../assistant/guide/ava_guide.dart' show avaGuideRemindTip;
 import '../../restaurants/domain/restaurants_access.dart' show kRestaurantsModuleId;
 import '../../restaurants/screens/restaurants_list_screen.dart';
 import '../data/holiday_repository.dart' show HolidayCatalogCache;
@@ -917,7 +918,11 @@ class _SmBasketRemindSheetState extends State<SmBasketRemindSheet> {
           contentPadding: EdgeInsets.zero,
           value: _r.enabled,
           title: Text(context.tr('smb_remind'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: c.ink)),
-          onChanged: (v) => setState(() => _r = SmRemind(enabled: v, weekday: _r.weekday, minute: _r.minute)),
+          onChanged: (v) {
+            setState(() => _r = SmRemind(enabled: v, weekday: _r.weekday, minute: _r.minute));
+            // Йўриқнома маслаҳати (G1): эслатма ёқилмоқда — варақа ёпилгач кўрсатилади.
+            if (v) avaGuideRemindTip(context);
+          },
         ),
         Text(context.tr('sm_remind_note'), style: TextStyle(fontSize: 14, color: c.ink2)),
         if (_r.enabled) ...[

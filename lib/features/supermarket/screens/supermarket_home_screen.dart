@@ -19,12 +19,14 @@ import '../widgets/sm_showcase_widgets.dart';
 import '../widgets/sm_widgets.dart';
 import 'sm_cart_screen.dart';
 import 'sm_department_screen.dart';
+import 'sm_group_compare_screen.dart';
 import 'sm_group_screen.dart';
 import 'sm_mixed_category_screen.dart';
 import 'sm_offer_detail_screen.dart';
 import 'sm_order_history_screen.dart';
 import 'sm_basket_screen.dart';
 import '../../assistant/floating/ava_bubble_controller.dart' show AvaBubbleScope, AvaBubbleModules;
+import '../../assistant/guide/ava_guide.dart';
 
 /// Категория иконкаси: сервер `icon` калити (seed `supermarket_taxonomy_v1.json`: meat, grain, vegetable,
 /// fruit, oil, dairy, egg, drink, household; v3 — holiday) → Material иконка; номаълум — умумий.
@@ -150,11 +152,31 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
   void initState() {
     super.initState();
     appRouteObserver.addPushListener(_onRoutePushed);
+    // Бўлим йўриқномаси (эга 2026-12-20, G1): биринчи киришда таништирув таклифи; ② тугмаси — таққослаш экрани,
+    // ③ тугмаси — мавжуд ҳафталик саватча.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(AvaGuideHub.instance.enter(context, AvaGuideSections.supermarket, actions: _guideActions()));
+    });
     if (widget.controller == null || widget.loadOnStart) {
-      _c.load().then((_) => _openInitialGroup());
+      _c.load().then((_) {
+        // Каталог юклангач — таққослаш гуруҳи пайдо бўлди (② тугмаси).
+        if (mounted) AvaGuideHub.instance.bind(AvaGuideSections.supermarket, _guideActions());
+        _openInitialGroup();
+      });
     } else {
       WidgetsBinding.instance.addPostFrameCallback((_) => _openInitialGroup());
     }
+  }
+
+  /// Йўриқнома тугмалари (эга 2026-12-20: «кўриб қидириш» — маҳсулотни кўрсатиш): ② — «Бугунги нархлар»даги ≥ 2
+  /// таклифли биринчи гуруҳнинг мавжуд таққослаш экрани (бундай гуруҳ йўқ — тугма йўқ); ③ — ҳафталик саватча.
+  Map<String, VoidCallback> _guideActions() {
+    final g = smGuideCompareGroup(_c.taxonomy, _c.offersByGroup);
+    return {
+      AvaGuideActions.weekly: () => _push(SmBasketScreen(controller: _c, store: widget.listsStore)),
+      if (g != null) AvaGuideActions.compare: () => _push(SmGroupCompareScreen(controller: _c, group: g)),
+    };
   }
 
   /// Бошланғич гуруҳ/рўйхат (пуфакча ёки ҳафталик эслатмадан очилганда) — каталог юклангач. Бу орада эскирган бўлса
@@ -380,9 +402,12 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
                 // қолган йўналишлар 2×2; 2) озиқ-овқат категориялари қатори; 3) «Бугунги нархлар»; 4) «AVA ҳамкори
                 // бўлинг!» (ҳамкор — ягона «Ҳамкор кабинети»); деҳқон карусели; 5) «Қайта харид» + «Ҳафталик сават».
                 // Кичик ёзувлар тизим шрифти 130 % да сўз ўртасида бўлинмасин (эга телефонида кўрилди) — 1.15 гача.
-                MediaQuery.withClampedTextScaling(
-                  maxScaleFactor: 1.15,
-                  child: _DepartmentsBlock(controller: _c, lang: lang, onOpen: _openDepartment),
+                AvaGuideSpot(
+                  id: AvaGuideSpots.smDepartments,
+                  child: MediaQuery.withClampedTextScaling(
+                    maxScaleFactor: 1.15,
+                    child: _DepartmentsBlock(controller: _c, lang: lang, onOpen: _openDepartment),
+                  ),
                 ),
                 // Эга 2026-12-07: «Бугунги нархлар» ва «Категориялар» ўрни алмаштирилди — аввал нархлар, кейин категориялар.
                 ..._todayPrices(context, lang),
@@ -412,11 +437,14 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
                   ),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: _ShortcutTile(
-                      key: const ValueKey('sm_weekly_tile'),
-                      icon: Icons.event_repeat_rounded,
-                      label: context.tr('sm_weekly_title'),
-                      onTap: () => _push(SmBasketScreen(controller: _c, store: widget.listsStore)),
+                    child: AvaGuideSpot(
+                      id: AvaGuideSpots.smWeekly,
+                      child: _ShortcutTile(
+                        key: const ValueKey('sm_weekly_tile'),
+                        icon: Icons.event_repeat_rounded,
+                        label: context.tr('sm_weekly_title'),
+                        onTap: () => _push(SmBasketScreen(controller: _c, store: widget.listsStore)),
+                      ),
                     ),
                   ),
                 ]),
@@ -493,7 +521,10 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
     if (items.isEmpty) return const [];
     return [
       _SectionHeader(title: context.tr('sm_home_today_prices')),
-      MediaQuery.withClampedTextScaling(
+      // Йўриқнома ② (G1): таклифлар ва нархлар — таққослаш шу ердан бошланади.
+      AvaGuideSpot(
+        id: AvaGuideSpots.smOffers,
+        child: MediaQuery.withClampedTextScaling(
         maxScaleFactor: 1.15,
         child: SizedBox(
         key: const ValueKey('sm_home_today'),
@@ -516,6 +547,7 @@ class _SupermarketHomeScreenState extends State<SupermarketHomeScreen> {
             );
           },
         ),
+      ),
       ),
       ),
       const SizedBox(height: 4),

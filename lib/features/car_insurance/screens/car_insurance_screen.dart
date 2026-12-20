@@ -12,6 +12,8 @@ import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../shared/car/car_edit_dialog.dart';
+import '../../assistant/floating/ava_bubble_controller.dart' show AvaBubbleModules, AvaBubbleScope;
+import '../../assistant/guide/ava_guide.dart';
 import '../car_insurance_service.dart';
 
 /// «Автомобил суғуртаси» (эга 2026-11-28): машина · суғурта муддати (эслатма 4/3 кун) · машина рағбати
@@ -172,14 +174,14 @@ class _CarInsuranceScreenState extends State<CarInsuranceScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return AvaBubbleScope(module: AvaBubbleModules.insurance, child: Scaffold(
       appBar: AppBar(
         title: Text(context.tr('ins_title')),
         backgroundColor: AppColors.appBar,
         foregroundColor: AppColors.onPrimary,
       ),
       body: _body(context),
-    );
+    ));
   }
 
   Widget _body(BuildContext context) {
@@ -217,6 +219,7 @@ class _CarInsuranceScreenState extends State<CarInsuranceScreen> {
         ),
       );
     }
+    _guideOnce(s);
     return RefreshIndicator(
       onRefresh: () async {
         _reload();
@@ -240,14 +243,26 @@ class _CarInsuranceScreenState extends State<CarInsuranceScreen> {
                 label: Text(context.tr('ins_err_retry')),
               ),
             ),
-          _carCard(s),
-          _expiryCard(s),
+          AvaGuideSpot(id: AvaGuideSpots.inCar, child: _carCard(s)),
+          AvaGuideSpot(id: AvaGuideSpots.inExpiry, child: _expiryCard(s)),
           _offerCard(s),
-          _requestCard(s),
+          AvaGuideSpot(id: AvaGuideSpots.inRequest, child: _requestCard(s)),
           _myRequests(),
         ],
       ),
     );
+  }
+
+  bool _guideStarted = false;
+
+  /// Бўлим йўриқномаси (эга 2026-12-20, G2): сервер «available» деганда — таништирув; машина/муддат киритилмаган
+  /// бўлса — маслаҳат (ҳар бири бир марта). Ҳолат — мавжуд юклашдан (янги ўқиш йўқ).
+  void _guideOnce(InsuranceState s) {
+    if (_guideStarted) return;
+    _guideStarted = true;
+    avaGuideEnter(context, AvaGuideSections.insurance);
+    if (!s.carComplete) avaGuideTip(context, AvaGuideSections.insurance, AvaGuideTriggers.inNoCar);
+    if (s.expiresOn.isEmpty) avaGuideTip(context, AvaGuideSections.insurance, AvaGuideTriggers.inNoExpiry);
   }
 
   Widget _section({required Widget child, Key? key}) => Card(

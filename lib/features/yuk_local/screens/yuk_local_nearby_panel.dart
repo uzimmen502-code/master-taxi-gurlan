@@ -15,6 +15,7 @@ import '../../../core/utils/formatters.dart';
 import '../../../core/utils/phone_launcher.dart';
 import '../../../services/geo_math_service.dart';
 import '../../../services/location_service.dart';
+import '../../assistant/guide/ava_guide.dart';
 import '../../yuk_intercity/models/yuk_listing.dart';
 import '../../yuk_shared/yuk_vehicle_types.dart';
 import '../models/yuk_local_driver.dart';
@@ -133,6 +134,8 @@ class YukLocalNearbyPanelState extends State<YukLocalNearbyPanel> with WidgetsBi
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _bootstrap();
+    // Бўлим йўриқномаси (эга 2026-12-20, G2): ① яқиндаги машиналар ② қидирув (бу ерда фойдали) ③ «Машинам бор».
+    avaGuideEnter(context, AvaGuideSections.yukLocal, actions: {AvaGuideActions.add: () => _openDriverSheet(null)});
   }
 
   @override
@@ -726,6 +729,7 @@ class YukLocalNearbyPanelState extends State<YukLocalNearbyPanel> with WidgetsBi
 
   Widget _gpsHint() {
     final c = context.ava;
+    avaGuideTip(context, AvaGuideSections.yukLocal, AvaGuideTriggers.ylGps);
     return _pad(
       Row(children: [
         Expanded(
@@ -895,10 +899,11 @@ class YukLocalNearbyPanelState extends State<YukLocalNearbyPanel> with WidgetsBi
           onSelected: (ch) => setState(() => _chip = ch),
         )),
       ),
-      SliverToBoxAdapter(child: _searchField('yuk_local_search_hint')),
+      SliverToBoxAdapter(
+          child: AvaGuideSpot(id: AvaGuideSpots.ylSearch, radius: 12, child: _searchField('yuk_local_search_hint'))),
       if (!_hasSearcherGps && !_loadingGps) SliverToBoxAdapter(child: _gpsHint()),
       SliverToBoxAdapter(
-        child: _pad(Row(children: [
+        child: AvaGuideSpot(id: AvaGuideSpots.ylIntro, radius: 12, child: _pad(Row(children: [
           Expanded(
             child: Text(
               context.tr('yuk_lc_count').replaceAll('{n}', '${visible.length}'),
@@ -924,7 +929,7 @@ class YukLocalNearbyPanelState extends State<YukLocalNearbyPanel> with WidgetsBi
                   style: TextStyle(color: c.ink, fontSize: YukLocalText.s12, fontWeight: FontWeight.w600)),
             ]),
           ),
-        ])),
+        ]))),
       ),
       if (_error == 'yuk_load_error')
         SliverToBoxAdapter(
@@ -1004,6 +1009,10 @@ class YukLocalNearbyPanelState extends State<YukLocalNearbyPanel> with WidgetsBi
     if (_hasSearcherGps) {
       cargo.sort((a, b) => (_cargoDistance(a) ?? 1e9).compareTo(_cargoDistance(b) ?? 1e9));
     }
+    // Бўлим йўриқномаси (G2): ўз эълонида «Узайтириш» кўринди — бир марта маслаҳат.
+    if (_mine.any((m) => YukLocalSchedule.canRenew(m.expiresAt))) {
+      avaGuideTip(context, AvaGuideSections.yukLocal, AvaGuideTriggers.ylExpiring);
+    }
     return [
       if (_mine.isNotEmpty) ...[
         SliverToBoxAdapter(child: _sectionTitle('yuk_lc_my_cars')),
@@ -1082,7 +1091,10 @@ class YukLocalNearbyPanelState extends State<YukLocalNearbyPanel> with WidgetsBi
       physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
       slivers: [
         SliverToBoxAdapter(
-          child: _pad(YukLocalSegment(haveSelected: _have, onChanged: _setHave), top: 8),
+          child: AvaGuideSpot(
+              id: AvaGuideSpots.ylAdd,
+              radius: 12,
+              child: _pad(YukLocalSegment(haveSelected: _have, onChanged: _setHave), top: 8)),
         ),
         ...(_have ? _haveTab() : _needTab()),
       ],

@@ -9,6 +9,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../core/geo/geo_context.dart';
 import '../../../../core/l10n/l10n_extension.dart';
+import '../../../assistant/floating/ava_bubble_controller.dart' show AvaBubbleModules, AvaBubbleScope;
+import '../../../assistant/guide/ava_guide.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../core/utils/user_error.dart';
 import '../../../../repositories/driver_repository.dart';
@@ -105,6 +107,8 @@ class _MarshrutTaxiViewState extends State<_MarshrutTaxiView> {
     _searchCtrl!.addListener(_onSearchBlockUpdate);
     _loadMfyHistory();
     _loadPendingReminder();
+    // Бўлим йўриқномаси (эга 2026-12-20, G2): ① МФЙ ② натижа сарлавҳаси ③ «Чақириш».
+    avaGuideEnter(context, AvaGuideSections.marshrut);
     if (widget.startDriverOnOpen) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _openDriverPanel();
@@ -354,6 +358,7 @@ class _MarshrutTaxiViewState extends State<_MarshrutTaxiView> {
     await _loadPendingReminder();
     if (!mounted) return;
     _snack(context.tr('marshrut_remind_scheduled'));
+    avaGuideTip(context, AvaGuideSections.marshrut, AvaGuideTriggers.mrScheduled);
   }
 
   Future<void> _cancelSearchReminder() async {
@@ -650,7 +655,7 @@ class _MarshrutTaxiViewState extends State<_MarshrutTaxiView> {
       });
     }
 
-    return Scaffold(
+    return AvaBubbleScope(module: AvaBubbleModules.marshrut, child: Scaffold(
       backgroundColor: AppColors.moduleBg,
       appBar: AppBar(
         title: Text(
@@ -703,7 +708,7 @@ class _MarshrutTaxiViewState extends State<_MarshrutTaxiView> {
                 ],
               ),
             ),
-          _SearchPanel(
+          AvaGuideSpot(id: AvaGuideSpots.mrPanel, child: _SearchPanel(
             fromMfy: c.fromMfy,
             toMfy: c.toMfy,
             recentRoutes: _recentRoutes,
@@ -727,10 +732,10 @@ class _MarshrutTaxiViewState extends State<_MarshrutTaxiView> {
             onRouteSelected: (route) => _applyRoutePair(c, route),
             onSwapDirection: () => _swapDirection(c),
             onManualSearch: c.isSearching ? null : () => _runSearch(c),
-          ),
+          )),
           Expanded(child: _buildResults(c)),
         ]),
-    );
+    ));
   }
 
   String _resultsHeaderText(MarshrutSearchController c) {
@@ -802,6 +807,11 @@ class _MarshrutTaxiViewState extends State<_MarshrutTaxiView> {
       ]));
     }
     if (c.results.isEmpty) {
+      // Йўриқнома (G2): мос машина йўқ — 15/30 дақиқадан кейин эслатма маслаҳати (бир марта).
+      if (!c.isSearching && _reminderScheduledLabel(c) == null) {
+        avaGuideTip(context, AvaGuideSections.marshrut, AvaGuideTriggers.mrNoDrivers,
+            actions: {AvaGuideActions.remind: () => _showRemindLaterSheet(c)});
+      }
       final hint = marshrutHumanFilterHint(context, c.filterStats,
           emptyResults: true);
       return Center(
@@ -879,12 +889,16 @@ class _MarshrutTaxiViewState extends State<_MarshrutTaxiView> {
         child: Row(
           children: [
             Expanded(
-              child: Text(
+              child: AvaGuideSpot(
+                id: AvaGuideSpots.mrHeader,
+                radius: 8,
+                child: Text(
                 _resultsHeaderText(c),
                 style: const TextStyle(
                   fontSize: AppText.bodyMedium,
                   fontWeight: FontWeight.bold,
                 ),
+              ),
               ),
             ),
             MarshrutResultsViewToggle(

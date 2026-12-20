@@ -24,6 +24,7 @@ import '../widgets/sm_gift_form.dart';
 import '../widgets/sm_widgets.dart';
 import 'sm_order_placed_screen.dart';
 import '../../assistant/floating/ava_bubble_controller.dart' show AvaBubbleScope;
+import '../../assistant/guide/ava_guide.dart';
 
 /// Харитадаги нуқта мажбурийми: иловада — ҳа, вебда — йўқ (эга 2026-12-03 «веб версияда керакмас»).
 const bool kSmPinRequired = !kIsWeb;
@@ -166,6 +167,11 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
     _incentiveSub = (widget.incentive ?? smIncentiveBalanceStream()).listen((v) {
       if (mounted) setState(() => _incentive = v < 0 ? 0 : v);
     }, onError: (Object e) => debugPrint('[Supermarket] incentive balance: $e'));
+    // Йўриқнома маслаҳати (эга 2026-12-20, G1): буюртма расмийлаштирилмоқда — мавжуд тўлов ва етказиш шартлари
+    // («Кўрсатиш» — тўлов бўлимига айлантириб ёритади). Бу экранда робот яширин — балон пастки бурчакда.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(AvaGuideHub.instance.tip(context, AvaGuideSections.supermarket, AvaGuideTriggers.smCheckout));
+    });
   }
 
   StreamSubscription<int>? _balanceSub;
@@ -623,7 +629,7 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
               // Сервер аниқ етишмовчилик айтган бўлса — ўша (бонус кутилгандан кам қўлланган).
               final short = _onDelivery ? 0 : (_shortfall > 0 ? _shortfall : _serverShort);
               final giftOnly = _holiday && _asGift;
-              return _Section(title: context.tr('sm_payment_title'), children: [
+              return AvaGuideSpot(id: AvaGuideSpots.smPayment, child: _Section(title: context.tr('sm_payment_title'), children: [
                 // Эга 2026-12-08: «Ҳозир тўлаш (ҳамёндан)» (сукут) ёки «Олиб келганда тўлаш (нақд/карта)».
                 SmPaymentMethodPicker(
                   value: _onDelivery ? smPayOnDelivery : smPayWallet,
@@ -705,7 +711,7 @@ class _SmCheckoutScreenState extends State<SmCheckoutScreen> {
                     child: Text(context.tr('sm_topup'), style: const TextStyle(fontSize: 16)),
                   ),
                 ],
-              ]);
+              ]));
             },
           ),
           if (_errorKey != null) ...[

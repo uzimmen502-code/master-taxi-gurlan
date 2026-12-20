@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/utils/formatters.dart';
+import '../../assistant/guide/ava_guide.dart';
 import '../../../core/utils/phone_launcher.dart';
 import '../../../utils/intercity_places.dart';
 import '../models/yuk_listing.dart';
@@ -90,6 +91,8 @@ class _YukIntercityBoardState extends State<YukIntercityBoard> {
       _appliedTo = to;
     }
     unawaited(_store.load());
+    // Бўлим йўриқномаси (эга 2026-12-20, G2): ① юк/машина ② йўналиш ва қидирув ③ «Юклар»/«Машиналар».
+    avaGuideEnter(context, AvaGuideSections.yukIntercity);
     _uiTick = Timer.periodic(const Duration(minutes: 1), (_) {
       if (mounted) setState(() {});
     });
@@ -205,6 +208,8 @@ class _YukIntercityBoardState extends State<YukIntercityBoard> {
       _snack(context.tr('yuk_own_listing_call'));
       return;
     }
+    // Йўриқнома (эга 2026-12-20, G2): нарх ва шартлар телефонда, AVA пул олмайди (бир марта; қайтганда).
+    avaGuideTip(context, AvaGuideSections.yukIntercity, AvaGuideTriggers.yiCall);
     final ok = await callPhone(item.phone);
     if (!ok && mounted) _snack(context.tr('yuk_call_fail'));
   }
@@ -393,7 +398,7 @@ class _YukIntercityBoardState extends State<YukIntercityBoard> {
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                  child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  child: AvaGuideSpot(id: AvaGuideSpots.yiActions, child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Expanded(
                       child: _YukActionCard(
                         key: const ValueKey('yuk_action_cargo'),
@@ -415,11 +420,11 @@ class _YukIntercityBoardState extends State<YukIntercityBoard> {
                         onTap: () => _openCreate(cargo: false),
                       ),
                     ),
-                  ]),
+                  ])),
                 ),
               ),
               SliverToBoxAdapter(
-                child: _YukSearchCard(
+                child: AvaGuideSpot(id: AvaGuideSpots.yiSearch, child: _YukSearchCard(
                   fromCtrl: _fromCtrl,
                   toCtrl: _toCtrl,
                   fromFocus: _fromFocus,
@@ -437,7 +442,7 @@ class _YukIntercityBoardState extends State<YukIntercityBoard> {
                   onDay: (d) => setState(() => _draftDay = d),
                   onPickDay: _pickDraftDay,
                   onSearch: _runSearch,
-                ),
+                )),
               ),
               SliverPersistentHeader(
                 pinned: true,
@@ -930,15 +935,24 @@ class _YukTabsHeader extends SliverPersistentHeaderDelegate {
     return Container(
       color: bg,
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-      child: Container(
+      child: AvaGuideSpot(id: AvaGuideSpots.yiTabs, radius: 14, child: Container(
         decoration: BoxDecoration(color: c.surface2, borderRadius: BorderRadius.circular(14)),
         child: Row(children: [
           seg('all', context.tr('yuk_tab_all'), all),
           seg('cargo', context.tr('yuk_tab_cargo'), cargo),
           seg('truck', context.tr('yuk_tab_truck'), trucks),
         ]),
-      ),
+      )),
     );
+  }
+}
+
+/// Йўриқнома (эга 2026-12-20, G2): ўз эълони кўринди — «Келишилди» маслаҳати (бир марта; ўзи ҳеч нарса чизмайди).
+class _MineGuide extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    avaGuideTip(context, AvaGuideSections.yukIntercity, AvaGuideTriggers.yiMine);
+    return const SizedBox.shrink();
   }
 }
 
@@ -953,7 +967,9 @@ class _YukEmpty extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.ava;
-    return Padding(
+    // Йўриқнома (G2): бу йўналишда эълон йўқ — ўзингиз эълон беринг (икки тугма шу ерда ёритилади; бир марта).
+    if (!error) avaGuideTip(context, AvaGuideSections.yukIntercity, AvaGuideTriggers.yiEmpty);
+    return AvaGuideSpot(id: AvaGuideSpots.yiEmpty, child: Padding(
       key: const ValueKey('yuk_empty'),
       padding: const EdgeInsets.fromLTRB(24, 24, 24, 8),
       child: Column(children: [
@@ -980,7 +996,7 @@ class _YukEmpty extends StatelessWidget {
           ]),
         ],
       ]),
-    );
+    ));
   }
 }
 
@@ -1166,6 +1182,7 @@ class _ListingCard extends StatelessWidget {
               style: TextStyle(color: c.ink2, fontSize: 14, height: 1.4, fontStyle: FontStyle.italic)),
         ],
         const SizedBox(height: 12),
+        if (mine) _MineGuide(),
         if (mine)
           Row(children: [
             Expanded(

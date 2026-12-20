@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
+import '../../assistant/guide/ava_guide.dart';
 import '../../../core/theme/ava_tokens.dart';
 import '../../../core/utils/formatters.dart';
 import '../data/sm_lists_repository.dart';
@@ -79,6 +82,16 @@ class SmCartScreen extends StatelessWidget {
           }
           final t = controller.totals;
           final hasWeighed = cart.lines.any((l) => controller.offers[l.productId]?.weighed == true);
+          // Йўриқнома маслаҳати (эга 2026-12-20, G1): сават тўлди — «Ҳафталик саватчамга қўшиш» (у фақат Супермаркет
+          // маҳсулотларини олади — шулар саналади). Такрор чақирилса ҳам маслаҳат бир марта (марказ қоидаси).
+          if (cart.lines.where((l) => controller.offers[l.productId]?.isSupermarket == true).length >=
+              kAvaGuideCartFilledMin) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!context.mounted) return;
+              unawaited(AvaGuideHub.instance.tip(context, AvaGuideSections.supermarket, AvaGuideTriggers.smCartFilled,
+                  actions: {AvaGuideActions.saveWeekly: () => unawaited(_saveAsWeekly(context))}));
+            });
+          }
           return ListView(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
             children: [
@@ -133,12 +146,16 @@ class SmCartScreen extends StatelessWidget {
                       key: const ValueKey('sm_cart_unavailable_note'), style: TextStyle(fontSize: 14, color: c.danger)),
                 ),
               const SizedBox(height: 8),
-              OutlinedButton.icon(
-                key: const ValueKey('sm_cart_save_weekly'),
-                style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-                onPressed: () => _saveAsWeekly(context),
-                icon: const Icon(Icons.bookmark_add_outlined),
-                label: Text(context.tr('sm_cart_save_weekly'), style: const TextStyle(fontSize: 15)),
+              AvaGuideSpot(
+                id: AvaGuideSpots.smCartSave,
+                radius: 24,
+                child: OutlinedButton.icon(
+                  key: const ValueKey('sm_cart_save_weekly'),
+                  style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                  onPressed: () => _saveAsWeekly(context),
+                  icon: const Icon(Icons.bookmark_add_outlined),
+                  label: Text(context.tr('sm_cart_save_weekly'), style: const TextStyle(fontSize: 15)),
+                ),
               ),
             ],
           );

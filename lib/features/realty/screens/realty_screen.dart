@@ -14,6 +14,8 @@ import '../../../models/realty_listing.dart';
 import '../../../repositories/realty_repository.dart';
 import '../../../shared/widgets/market_add_button.dart';
 import '../../../shared/widgets/market_search_field.dart';
+import '../../assistant/floating/ava_bubble_controller.dart' show AvaBubbleModules, AvaBubbleScope;
+import '../../assistant/guide/ava_guide.dart';
 import '../../onboarding/screens/onboarding_screen.dart';
 import '../data/realty_ring_source.dart';
 import '../realty_tabs.dart';
@@ -75,7 +77,22 @@ class _RealtyScreenState extends State<RealtyScreen>
       FirebaseAuth.instance.currentUser?.isAnonymous ?? false;
 
   void _onTab() {
-    if (!_tabs.indexIsChanging && mounted) setState(() {});
+    if (!_tabs.indexIsChanging && mounted) {
+      setState(() {});
+      // Йўриқнома (эга 2026-12-20, G2): таб алмашди — «СРОЧНО» алоҳида табда (бир марта).
+      avaGuideTip(context, AvaGuideSections.realty, AvaGuideTriggers.rlTab);
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    // Бўлим йўриқномаси (эга 2026-12-20, G2): ① Сотиш/Ижара ва тур ② ҳудуд ③ хабарнома (рўйхатдан ўтганга).
+    avaGuideEnter(context, AvaGuideSections.realty, actions: {if (!_isGuest) AvaGuideActions.alerts: _openAlerts});
+  }
+
+  void _openAlerts() {
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const RealtyAlertsScreen()));
   }
 
   @override
@@ -95,30 +112,30 @@ class _RealtyScreenState extends State<RealtyScreen>
 
   Future<void> _openAdd() async {
     if (_isGuest) return _requireRegistration();
-    await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const AddRealtyListingScreen()),
-    );
+    final route = MaterialPageRoute<void>(builder: (_) => const AddRealtyListingScreen());
+    avaGuideTip(context, AvaGuideSections.realty, AvaGuideTriggers.rlAdd, route: route);
+    await Navigator.of(context).push(route);
   }
 
   void _openDetail(RealtyListing listing) {
-    Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => RealtyDetailScreen(listing: listing)),
-    );
+    final route = MaterialPageRoute<void>(builder: (_) => RealtyDetailScreen(listing: listing));
+    Navigator.of(context).push(route);
+    avaGuideTip(context, AvaGuideSections.realty, AvaGuideTriggers.rlDetail, route: route);
   }
 
   /// Харита — алоҳида тўлиқ экран. Жорий Сотиш/Ижара филтри у ерга
   /// ҳам узатилади, шунда фойдаланувчи танловини қайта қилмайди.
   void _openMap() {
     if (_isGuest) return _requireRegistration();
-    Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => RealtyMapScreen(deal: _deal)),
-    );
+    final route = MaterialPageRoute<void>(builder: (_) => RealtyMapScreen(deal: _deal));
+    Navigator.of(context).push(route);
+    avaGuideTip(context, AvaGuideSections.realty, AvaGuideTriggers.rlMap, route: route);
   }
 
   @override
   Widget build(BuildContext context) {
     final c = context.ava;
-    return Scaffold(
+    return AvaBubbleScope(module: AvaBubbleModules.realty, child: Scaffold(
       backgroundColor: c.bg,
       appBar: AppBar(
         toolbarHeight: kMarketAppBarHeight,
@@ -149,16 +166,18 @@ class _RealtyScreenState extends State<RealtyScreen>
               builder: (context, snap) {
                 final unseen =
                     (snap.data ?? const <RealtyMatch>[]).where((m) => !m.seen).length;
-                return IconButton(
-                  key: const ValueKey('realty_alerts_entry'),
-                  tooltip: context.tr('realty_alerts_title'),
-                  icon: Badge(
-                    isLabelVisible: unseen > 0,
-                    label: Text('$unseen'),
-                    child: const Icon(Icons.notifications_outlined),
-                  ),
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const RealtyAlertsScreen()),
+                return AvaGuideSpot(
+                  id: AvaGuideSpots.rlAlerts,
+                  radius: 24,
+                  child: IconButton(
+                    key: const ValueKey('realty_alerts_entry'),
+                    tooltip: context.tr('realty_alerts_title'),
+                    icon: Badge(
+                      isLabelVisible: unseen > 0,
+                      label: Text('$unseen'),
+                      child: const Icon(Icons.notifications_outlined),
+                    ),
+                    onPressed: _openAlerts,
                   ),
                 );
               },
@@ -204,22 +223,32 @@ class _RealtyScreenState extends State<RealtyScreen>
       // Қидирув йўқ (эга, 2026-11-16: уй-жой филтрлар орқали топилади) — бошқа бозорларда қидирув қолади.
       body: Column(
         children: [
-          RealtyDealFilter(
-            compact: true,
-            deal: _deal,
-            onChanged: (d) => setState(() => _deal = d),
+          AvaGuideSpot(
+            id: AvaGuideSpots.rlFilters,
+            radius: 12,
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              RealtyDealFilter(
+                compact: true,
+                deal: _deal,
+                onChanged: (d) => setState(() => _deal = d),
+              ),
+              const SizedBox(height: kMarketTopRowGap),
+              RealtyTypeFilter(
+                type: _type,
+                onChanged: (t) => setState(() => _type = t),
+              ),
+            ]),
           ),
           const SizedBox(height: kMarketTopRowGap),
-          RealtyTypeFilter(
-            type: _type,
-            onChanged: (t) => setState(() => _type = t),
-          ),
-          const SizedBox(height: kMarketTopRowGap),
-          GeoTierBar(
-            compact: true,
-            moduleId: 'realty',
-            scope: _scope,
-            onChanged: (s) => setState(() => _scope = s),
+          AvaGuideSpot(
+            id: AvaGuideSpots.rlGeo,
+            radius: 12,
+            child: GeoTierBar(
+              compact: true,
+              moduleId: 'realty',
+              scope: _scope,
+              onChanged: (s) => setState(() => _scope = s),
+            ),
           ),
           const SizedBox(height: kMarketTopRowGap),
           Expanded(
@@ -234,13 +263,16 @@ class _RealtyScreenState extends State<RealtyScreen>
                     scope: _scope,
                     onOpen: _openDetail,
                     onScope: (s) => setState(() => _scope = s),
+                    // Йўриқнома (эга 2026-12-20, G2): мос уй йўқ — хабарнома маслаҳати (бир марта).
+                    onEmpty: (ctx) => avaGuideTip(ctx, AvaGuideSections.realty, AvaGuideTriggers.rlEmpty,
+                        actions: {if (!_isGuest) AvaGuideActions.alerts: _openAlerts}),
                   ),
               ],
             ),
           ),
         ],
       ),
-    );
+    ));
   }
 }
 
@@ -252,7 +284,10 @@ class _TierFeed extends StatefulWidget {
     required this.scope,
     required this.onOpen,
     required this.onScope,
+    this.onEmpty,
   });
+
+  final void Function(BuildContext context)? onEmpty;
 
   final RealtyListingSource source;
   final RealtyRingFilter filter;
@@ -313,6 +348,7 @@ class _TierFeedState extends State<_TierFeed> {
       return const Center(child: CircularProgressIndicator());
     }
     if (items.isEmpty && !_feed.hasMore) {
+      widget.onEmpty?.call(context);
       return ListView(
         padding: const EdgeInsets.all(24),
         children: [

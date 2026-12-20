@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../assistant/guide/ava_guide.dart' show AvaGuideSpot, AvaGuideSpots;
 
 /// Харита устидаги думалоқ «орқага» тугмаси (ярим шаффоф оқ). AppBar'нинг
 /// оддий орқага стрелкаси билан бир хил белги ([BackButtonIcon]) ва бир хил
@@ -164,7 +165,8 @@ class EvMapTopOverlay extends StatelessWidget {
             const SizedBox(height: _gap),
             // ⚡ «Қаерга борамиз?» — EV модули оддий станциялар харитаси
             // бўлиб қолмаслиги учун сафар ёрдамчиси.
-            EvTripPlannerBar(onTap: onTripPlanner),
+            // Йўриқнома ③ (эга 2026-12-20, G2) — «Сафар ёрдамчиси» ёритилади.
+            AvaGuideSpot(id: AvaGuideSpots.evTrip, child: EvTripPlannerBar(onTap: onTripPlanner)),
             if (errorText != null) ...[
               const SizedBox(height: _gap),
               EvMapGpsBanner(text: errorText!),

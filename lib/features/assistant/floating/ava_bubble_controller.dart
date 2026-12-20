@@ -17,6 +17,30 @@ abstract final class AvaBubbleModules {
   static const markets = 'markets';
   static const taxi = 'taxi';
   static const wallet = 'wallet';
+
+  // Бўлим йўриқномаси (эга 2026-12-20, G2) — «Бу экран ҳақида» учун экран турлари; саволлар/салом — сукут.
+  static const gold = 'gold';
+  static const realty = 'realty';
+  static const wholesale = 'wholesale';
+  static const china = 'china';
+  static const factories = 'factories';
+  static const mixed = 'mixed';
+  static const services = 'services';
+  static const ads = 'ads';
+  static const vacancies = 'vacancies';
+  static const tutors = 'tutors';
+  static const restaurants = 'restaurants';
+  static const localTaxi = 'local_taxi';
+  static const marshrut = 'marshrut';
+  static const yukLocal = 'yuk_local';
+  static const yukIntercity = 'yuk_intercity';
+  static const insurance = 'insurance';
+  static const adCenter = 'ad_center';
+  static const allServices = 'all_services';
+  static const ev = 'ev';
+  static const businessMap = 'business_map';
+  static const relatives = 'relatives';
+  static const avagram = 'avagram';
 }
 
 /// Илдиз навигатор route'лари стеки — [AvaBubbleController] учун ([MaterialApp.navigatorObservers]).
@@ -243,6 +267,24 @@ class AvaBubbleController extends ChangeNotifier {
     final top = stack.last;
     if (isOverlayRoute(top)) return false;
     return !_scopes.any((e) => identical(e.route, top) && e.active && e.hidden);
+  }
+
+  /// Бўлим йўриқномаси балони (эга 2026-12-20, G1) учун юқори экран: илова асосий оқимида (илдизда бош саҳифа),
+  /// устида варақа/диалог/тур йўқ — робот кўринмаса ҳам (модул ўчиқ, яширилган, экран роботни яширган: балон
+  /// пастки бурчакда). Акс ҳолда — `null` (кутади).
+  Route<dynamic>? get guideRoute {
+    final stack = tracker.stack;
+    if (stack.isEmpty) return null;
+    if (!_scopes.any((e) => identical(e.route, stack.first) && e.root)) return null;
+    final top = stack.last;
+    return isOverlayRoute(top) ? null : top;
+  }
+
+  /// Юқори экран роботни яширган ([AvaBubbleScope.hidden]: тўлов, чат, тўлиқ экран видео) — у ерда фақат шу экраннинг
+  /// ўз йўриқномаси кўрсатилади.
+  bool get topHidden {
+    final top = _top;
+    return top != null && _scopes.any((e) => identical(e.route, top) && e.active && e.hidden);
   }
 
   Object register(

@@ -59,6 +59,7 @@ import 'tv_shop_item_detail_screen.dart';
 import 'tv_shop_public_screen.dart';
 import '../../../core/theme/ava_tokens.dart';
 import '../../assistant/floating/ava_bubble_controller.dart' show AvaBubbleScope;
+import '../../assistant/guide/ava_guide.dart';
 
 /// TV Market — тўлиқ экран вертикал видео лента.
 class TvMarketFeedScreen extends StatefulWidget {
@@ -166,6 +167,8 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
   void initState() {
     super.initState();
     tvBindPlayback();
+    // Бўлим йўриқномаси (эга 2026-12-20, G2): ① уч таб ② видео ёнидаги тугмалар ③ «Видео жойлаш».
+    avaGuideEnter(context, AvaGuideSections.avagram, actions: {AvaGuideActions.publish: () => unawaited(_openPublish())});
     _pageCtrl = PageController();
     _tabController = TabController(length: 3, vsync: this);
     _tabController.addListener(_onTabChanged);
@@ -1268,6 +1271,16 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
 
   String get _meId => canonicalPhoneId(_mePhone);
 
+  /// Йўриқнома (эга 2026-12-20, G2): лента бўш (хатосиз) — биринчи бўлиб видео жойлаш маслаҳати (бир марта).
+  /// Ҳеч нарса қурмайди.
+  Widget? _guideEmpty() {
+    if (_loadErrorKey == null) {
+      avaGuideTip(context, AvaGuideSections.avagram, AvaGuideTriggers.tvEmpty,
+          actions: {AvaGuideActions.publish: () => unawaited(_openPublish())});
+    }
+    return null;
+  }
+
   Future<void> _onLike(TvClip clip) async {
     final uid = _meId;
     if (uid.isEmpty) {
@@ -1278,6 +1291,8 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
     }
     if (!_likeBusy.add(clip.id)) return;
     final was = _likedIds.contains(clip.id);
+    // Йўриқнома (G2): биринчи ёқтириш — сақлаш тугмаси маслаҳати (бир марта).
+    if (!was) avaGuideTip(context, AvaGuideSections.avagram, AvaGuideTriggers.tvLike);
     setState(() {
       if (was) {
         _likedIds.remove(clip.id);
@@ -1789,7 +1804,10 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
               children: [
                 const _PublishArrowHint(),
                 const SizedBox(width: 4),
-                Tooltip(
+                AvaGuideSpot(
+                  id: AvaGuideSpots.tvPublish,
+                  radius: 22,
+                  child: Tooltip(
                   message: context.tr('tv_publish_fab'),
                   // Кўриниши 30% кичик (43→30), лекин БОСИШ МАЙДОНИ 44×44
                   // бўлиб қолади — акс ҳолда тугма Material'нинг минимал
@@ -1828,13 +1846,14 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
                     ),
                   ),
                 ),
+                ),
               ],
             ),
           ),
         ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(48),
-          child: TabBar(
+          child: AvaGuideSpot(id: AvaGuideSpots.tvTabs, radius: 8, child: TabBar(
             controller: _tabController,
             isScrollable: false,
             // Material 3 таблар қатори остига тўлиқ кенгликдаги
@@ -1866,7 +1885,7 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
               ),
               tvFeedTabLabel(context.tr('tv_tab_ads')),
             ],
-          ),
+          )),
         ),
       ),
       body: _loading
@@ -1875,7 +1894,7 @@ class _TvMarketFeedScreenState extends State<TvMarketFeedScreen>
               // Ҳудуд тугмалари одатда клип ичида чизилади — бўш/хато
               // ҳолатда ҳам кўринсин, акс ҳолда видеоси йўқ ҳудуд
               // танланса, бошқасига қайтиб бўлмасди (танлов сақланади).
-              ? TvFeedEmptyView(
+              ? _guideEmpty() ?? TvFeedEmptyView(
                   errorKey: _loadErrorKey,
                   onPublish: _openPublish,
                   onRetry: _retryLoad,

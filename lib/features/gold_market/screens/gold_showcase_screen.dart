@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/geo/geo_context.dart';
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/utils/formatters.dart';
+import '../../assistant/guide/ava_guide.dart';
 import '../../favorites/domain/favorite_ref.dart';
 import '../../markets/domain/market_taxonomy.dart';
 import '../../tv_market/models/tv_shop.dart';
@@ -265,7 +266,11 @@ class _CategorySectionState extends State<_CategorySection> {
             Positioned(
               top: 10,
               right: 10,
-              child: GoldHeart(favorite: FavoriteRef.fromShopItem(item), controller: widget.deps.favorites),
+              child: GoldHeart(
+                favorite: FavoriteRef.fromShopItem(item),
+                controller: widget.deps.favorites,
+                onAdded: () => avaGuideGoldHeartTip(context, widget.deps),
+              ),
             ),
             if (item.video != null)
               Positioned(left: 10, top: 12, child: ProductVideoBadge.ref(item.video!)),
@@ -349,6 +354,9 @@ class _CategorySectionState extends State<_CategorySection> {
             ]));
           }
           if (feed.isEmpty) {
+            // Бўлим йўриқномаси (эга 2026-12-20, G2): бўш бўлим — кейинги бўлимга ўтиш маслаҳати (бир марта).
+            avaGuideTip(context, AvaGuideSections.gold, AvaGuideTriggers.gdEmpty,
+                actions: {if (widget.nextId != null) AvaGuideActions.next: widget.onNext});
             return _state(Column(key: ValueKey('gold-empty-${widget.id}'), mainAxisSize: MainAxisSize.min, children: [
               const Icon(Icons.diamond_outlined, color: GoldDark.goldDeep, size: 44),
               const SizedBox(height: 10),

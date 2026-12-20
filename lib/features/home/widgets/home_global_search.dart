@@ -9,6 +9,7 @@ import '../../../core/geo/geo_context.dart';
 import '../../../core/theme/ava_tokens.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../models/search_index_entry.dart';
+import '../../assistant/guide/ava_guide.dart';
 import '../../demand_offer/intent/intent_router.dart';
 import '../../demand_offer/presentation/service_intent_card/service_intent_card.dart';
 import '../../demand_offer/ui_adapters/demand_ui_adapter.dart';
@@ -164,6 +165,9 @@ class _HomeGlobalSearchBarState extends State<HomeGlobalSearchBar> {
   /// ([HomeSearchEngine.warm] ўзи чеклайди).
   void _warmOnFocus() {
     if (!_focus.hasFocus) return;
+    // Йўриқнома (эга 2026-12-20, G2): биринчи марта қидирувга босди — натижа турлари маслаҳати (бир марта;
+    // клавиатура ёпилгач кўрсатилади).
+    avaGuideTip(context, AvaGuideSections.homeSearch, AvaGuideTriggers.hsFocus);
     _engine.warm(districtId: GeoContext.active.districtId, supermarket: _withSupermarket);
   }
 
@@ -269,6 +273,10 @@ class _HomeGlobalSearchBarState extends State<HomeGlobalSearchBar> {
         _pendingSm = null;
         _loading = false;
       });
+      // Йўриқнома (эга 2026-12-20, G2): натижа йўқ — бошқача/қисқароқ ёзиш маслаҳати (бир марта).
+      if (_results.isEmpty && !r.supermarketPending) {
+        avaGuideTip(context, AvaGuideSections.homeSearch, AvaGuideTriggers.hsNone);
+      }
       // Супермаркет каталоги ҳали юкланмоқда — тайёр бўлгач шу сўров бир марта қайта ҳисобланади (тармоқсиз).
       if (r.supermarketPending && !afterSupermarket) {
         unawaited(_engine.supermarketReady.then((_) {

@@ -4,6 +4,8 @@ import '../../../core/geo/geo_context.dart';
 import '../../../core/geo/geo_names.dart';
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
+import '../../assistant/floating/ava_bubble_controller.dart' show AvaBubbleModules, AvaBubbleScope;
+import '../../assistant/guide/ava_guide.dart';
 import '../../business_map/domain/business.dart';
 import '../../business_map/domain/business_subtypes.dart';
 import '../../business_map/screens/my_businesses_screen.dart';
@@ -40,6 +42,13 @@ class _FactoriesScreenState extends State<FactoriesScreen> {
   bool _loadingMore = false;
   String _query = '';
   FactoryKind? _kind;
+
+  @override
+  void initState() {
+    super.initState();
+    // Бўлим йўриқномаси (эга 2026-12-20, G2): ① тур чиплари ② «Заводимни қўшиш» (қидирув — таништирувда эмас).
+    avaGuideEnter(context, AvaGuideSections.factories, actions: {AvaGuideActions.add: _addMine});
+  }
 
   Future<List<Business>> _open() {
     final custom = widget.load;
@@ -95,7 +104,10 @@ class _FactoriesScreenState extends State<FactoriesScreen> {
           ),
         ),
         const SizedBox(height: 8),
-        SingleChildScrollView(
+        AvaGuideSpot(
+          id: AvaGuideSpots.fcKinds,
+          radius: 12,
+          child: SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Row(children: [
             Padding(
@@ -119,24 +131,41 @@ class _FactoriesScreenState extends State<FactoriesScreen> {
               ),
           ]),
         ),
+        ),
       ]),
     );
+  }
+
+  void _addMine() =>
+      Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => const MyBusinessesScreen()));
+
+  /// Корхона саҳифаси; йўриқнома (G2) — шу саҳифада: ёзиш/қўнғироқ, тасдиқланган белги (ҳар бири бир марта).
+  void _openPage(Business b) {
+    final route = MaterialPageRoute<void>(builder: (_) => FactoryPageScreen(business: b));
+    Navigator.of(context).push<void>(route);
+    avaGuideTip(context, AvaGuideSections.factories, AvaGuideTriggers.fcPage, route: route);
+    if (showsVerifiedProducerBadge(b)) {
+      avaGuideTip(context, AvaGuideSections.factories, AvaGuideTriggers.fcVerified, route: route);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final c = context.ava;
-    return Scaffold(
+    return AvaBubbleScope(module: AvaBubbleModules.factories, child: Scaffold(
       backgroundColor: c.bg,
       appBar: AppBar(
         title: Text(context.tr('factory_title')),
         actions: [
-          IconButton(
-            key: const ValueKey('factory_add_mine'),
-            tooltip: context.tr('factory_add_mine'),
-            icon: const Icon(Icons.add_business_rounded),
-            onPressed: () => Navigator.of(context)
-                .push<void>(MaterialPageRoute(builder: (_) => const MyBusinessesScreen())),
+          AvaGuideSpot(
+            id: AvaGuideSpots.fcAdd,
+            radius: 24,
+            child: IconButton(
+              key: const ValueKey('factory_add_mine'),
+              tooltip: context.tr('factory_add_mine'),
+              icon: const Icon(Icons.add_business_rounded),
+              onPressed: _addMine,
+            ),
           ),
         ],
       ),
@@ -158,6 +187,8 @@ class _FactoriesScreenState extends State<FactoriesScreen> {
           if (!snap.hasData) return const Center(child: CircularProgressIndicator());
           _last = snap.data!;
           if (_last.isEmpty) {
+            avaGuideTip(ctx, AvaGuideSections.factories, AvaGuideTriggers.fcEmpty,
+                actions: {AvaGuideActions.add: _addMine});
             return Center(
               child: Padding(
                 padding: const EdgeInsets.all(28),
@@ -166,6 +197,9 @@ class _FactoriesScreenState extends State<FactoriesScreen> {
             );
           }
           final list = filterFactories(_last, query: _query, kind: _kind);
+          if (list.isEmpty && _kind != null) {
+            avaGuideTip(ctx, AvaGuideSections.factories, AvaGuideTriggers.fcFilterEmpty);
+          }
           final lang = ctx.contentLang;
           return Column(children: [
             _filters(ctx),
@@ -216,8 +250,7 @@ class _FactoriesScreenState extends State<FactoriesScreen> {
                               overflow: TextOverflow.ellipsis,
                             ),
                             trailing: const Icon(Icons.chevron_right_rounded),
-                            onTap: () => Navigator.of(context)
-                                .push<void>(MaterialPageRoute(builder: (_) => FactoryPageScreen(business: b))),
+                            onTap: () => _openPage(b),
                           ),
                         );
                       },
@@ -226,6 +259,6 @@ class _FactoriesScreenState extends State<FactoriesScreen> {
           ]);
         },
       ),
-    );
+    ));
   }
 }

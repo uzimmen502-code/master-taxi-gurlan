@@ -1,17 +1,24 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/formatters.dart' show canonicalPhoneId;
 import '../../../core/utils/telegram_link_code.dart';
 import '../../../core/utils/user_error.dart';
 import 'wallet_amount_sheet.dart';
 
-/// Telegram бот орқали ҳамён тўлдириш — бир тугмали боғлаш.
+/// Telegram бот орқали ҳамён тўлдириш — БИТТА тугма «Ҳамённи тўлдириш» (эга 2026-12-20, батч 153 6-банд: аввалги
+/// «Қайта боғлаш» иккинчи тугмаси олиб ташланди — фойдаланувчи икки тугма орасида танламайди).
+///
+/// Босилганда: сумма → боғланиш ФАОЛ бўлса ([telegramLinkActive]: `telegram_links/{telegramId}` `status == active`
+/// ва шу телефонники) — тўғридан-тўғри бот тўлдириш ҳаволаси; боғланмаган, бекор қилинган ёки текшириб бўлмаган
+/// бўлса — аввал ўзи қайта боғлайди (мавжуд `createTelegramLinkCode`), кейин бот. Пул оқими ва сервер ўзгармаган.
 ///
 /// [enabled] `false` бўлса (бот ўчиқ ёки депозит картаси созланмаган — қаранг
-/// `getWalletTopUpStatus`) тугмалар ўчиқ: фойдаланувчи ботга боришдан олдин
+/// `getWalletTopUpStatus`) тугма ўчиқ: фойдаланувчи ботга боришдан олдин
 /// сабабини билади.
 class WalletTelegramLinkPanel extends StatefulWidget {
   const WalletTelegramLinkPanel({
@@ -23,7 +30,15 @@ class WalletTelegramLinkPanel extends StatefulWidget {
     this.maxAmount = 0,
     this.pickAmount,
     this.openUrl,
+    this.linkActive,
+    this.requestLink,
   });
+
+  /// Тест учун: боғланиш фаолми (сукут — [telegramLinkActive]).
+  final Future<bool> Function(String telegramId)? linkActive;
+
+  /// Тест учун: боғлаш коди сўрови (сукут — [requestTelegramLinkCode]).
+  final Future<TelegramLinkCode> Function(int? amount)? requestLink;
 
   final String phone;
   final bool enabled;
@@ -61,26 +76,38 @@ class _WalletTelegramLinkPanelState extends State<WalletTelegramLinkPanel> {
     return u.isNotEmpty ? u : _fallbackBotUsername;
   }
 
-  /// «Ҳамённи тўлдириш»: аввал сумма танланади, кейин бот шу сумма билан очилади.
+  /// «Ҳамённи тўлдириш»: аввал сумма танланади; боғланиш фаол бўлса — бот шу сумма билан очилади, акс ҳолда аввал
+  /// ўзи қайта боғлайди ([_linkAndOpen]).
   Future<void> _topUp() async {
+    if (_busy) return;
     final amount = await (widget.pickAmount ?? _defaultPick)(
         context, widget.suggestedAmount, widget.maxAmount);
     // Варақ ёпилган (бекор қилинган) — бот очилмайди.
     if (amount == null || !mounted) return;
-    if (_lastLinked) {
-      setState(() => _notOpened = false);
-      final opened = await _openUrl(walletBotDepositUrl(_resolvedBotUsername, amount));
-      if (mounted && !opened) setState(() => _notOpened = true);
-    } else {
-      await _linkAndOpen(amount: amount);
+    final tgId = _lastTelegramId;
+    if (tgId.isNotEmpty) {
+      setState(() {
+        _busy = true;
+        _notOpened = false;
+      });
+      final active = await (widget.linkActive ?? (id) => telegramLinkActive(id, phone: widget.phone))(tgId);
+      if (!mounted) return;
+      setState(() => _busy = false);
+      if (active) {
+        final opened = await _openUrl(walletBotDepositUrl(_resolvedBotUsername, amount));
+        if (mounted && !opened) setState(() => _notOpened = true);
+        return;
+      }
+      debugPrint('[WalletTopUp] WALLET_TG_RELINK_AUTO');
     }
+    await _linkAndOpen(amount: amount);
   }
 
   static Future<int?> _defaultPick(BuildContext context, int? suggested, int max) =>
       showWalletAmountSheet(context, suggested: suggested, max: max);
 
-  /// Охирги кўрилган ҳолат: Telegram боғланганми (build'да ёзилади).
-  bool _lastLinked = false;
+  /// Охирги кўрилган ҳолат: боғланган Telegram ID (`users/{uid}.telegramId`; бўш — боғланмаган; build'да ёзилади).
+  String _lastTelegramId = '';
 
   Future<void> _linkAndOpen({int? amount}) async {
     setState(() {
@@ -88,8 +115,7 @@ class _WalletTelegramLinkPanelState extends State<WalletTelegramLinkPanel> {
       _notOpened = false;
     });
     try {
-      final link =
-          await requestTelegramLinkCode(phone: widget.phone, amount: amount);
+      final link = await (widget.requestLink ?? (a) => requestTelegramLinkCode(phone: widget.phone, amount: a))(amount);
 
       if (!mounted) return;
       setState(() {
@@ -136,7 +162,7 @@ class _WalletTelegramLinkPanelState extends State<WalletTelegramLinkPanel> {
             final tgUser =
                 (data?['telegramUsername'] ?? '').toString().trim();
             final linked = telegramId.isNotEmpty;
-            _lastLinked = linked;
+            _lastTelegramId = telegramId;
 
             if (linked) {
               return _linkedBody(context, tgUser);
@@ -148,8 +174,25 @@ class _WalletTelegramLinkPanelState extends State<WalletTelegramLinkPanel> {
     );
   }
 
+  /// Ягона «Ҳамённи тўлдириш» тугмаси (иккала ҳолатда ҳам; [_topUp] ўзи ҳал қилади).
+  Widget _topUpButton(Key key) => FilledButton.icon(
+        key: key,
+        onPressed: widget.enabled && !_busy ? _topUp : null,
+        icon: _busy
+            ? const SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: AppColors.onPrimary,
+                ),
+              )
+            : const Icon(Icons.telegram),
+        label: Text(context.tr('wlt_topup_btn')),
+        style: FilledButton.styleFrom(backgroundColor: AppColors.buttonFill),
+      );
+
   Widget _linkedBody(BuildContext context, String tgUser) {
-    final canTap = widget.enabled && !_busy;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -182,23 +225,14 @@ class _WalletTelegramLinkPanelState extends State<WalletTelegramLinkPanel> {
           style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
         ),
         const SizedBox(height: 12),
-        FilledButton.icon(
-          key: const ValueKey('wallet-open-bot'),
-          onPressed: canTap ? _topUp : null,
-          icon: const Icon(Icons.telegram),
-          label: Text(context.tr('wlt_topup_btn')),
-          style: FilledButton.styleFrom(backgroundColor: AppColors.buttonFill),
-        ),
-        TextButton(
-          onPressed: canTap ? () => _linkAndOpen() : null,
-          child: Text(context.tr('wlt_tg_relink')),
-        ),
+        _topUpButton(const ValueKey('wallet-open-bot')),
+        // Боғланиш фаол бўлмай ўзи қайта боғланганда — код ва «очилмади» изоҳи шу ерда ҳам.
+        ..._codeBlock(context),
       ],
     );
   }
 
   Widget _unlinkedBody(BuildContext context) {
-    final canTap = widget.enabled && !_busy;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -212,22 +246,14 @@ class _WalletTelegramLinkPanelState extends State<WalletTelegramLinkPanel> {
           style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
         ),
         const SizedBox(height: 12),
-        FilledButton.icon(
-          key: const ValueKey('wallet-link-bot'),
-          onPressed: canTap ? _topUp : null,
-          icon: _busy
-              ? const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: AppColors.onPrimary,
-                  ),
-                )
-              : const Icon(Icons.telegram),
-          label: Text(context.tr('wlt_topup_btn')),
-          style: FilledButton.styleFrom(backgroundColor: AppColors.buttonFill),
-        ),
+        _topUpButton(const ValueKey('wallet-link-bot')),
+        ..._codeBlock(context),
+      ],
+    );
+  }
+
+  /// Бот очилмади — изоҳ; боғлаш коди — нусха олиш билан (ботга қўлда `/link`).
+  List<Widget> _codeBlock(BuildContext context) => [
         if (_notOpened || _code != null) ...[
           const SizedBox(height: 12),
           if (_notOpened)
@@ -268,7 +294,36 @@ class _WalletTelegramLinkPanelState extends State<WalletTelegramLinkPanel> {
               ),
           ],
         ],
-      ],
-    );
+      ];
+}
+
+/// Ҳамённинг Telegram боғланиши ФАОЛми (эга 2026-12-20): `telegram_links/{telegramId}` — `status == 'active'` ва
+/// `uid` шу телефонники. Ҳужжат йўқ, бекор қилинган (`revoked`), бошқа ҳамёники, вақт тугади ёки рухсат/тармоқ хатоси —
+/// `false` (хавфсиз томон: тугма ўзи қайта боғлайди). Rules: эгаси ўз боғланишини ўқий олади (`telegram_links`
+/// `read`). Фақат «Ҳамённи тўлдириш» босилганда — 1 ўқиш.
+Future<bool> telegramLinkActive(
+  String telegramId, {
+  required String phone,
+  FirebaseFirestore? db,
+  Duration timeout = const Duration(seconds: 6),
+}) async {
+  if (telegramId.trim().isEmpty) return false;
+  try {
+    final snap = await (db ?? FirebaseFirestore.instance)
+        .collection('telegram_links')
+        .doc(telegramId.trim())
+        .get()
+        .timeout(timeout);
+    return telegramLinkDocActive(snap.data(), phone: phone);
+  } catch (e) {
+    debugPrint('[WalletTopUp] WALLET_TG_LINK_CHECK_FAILED: $e');
+    return false;
   }
+}
+
+/// `telegram_links/{id}` ҳужжати шу телефон учун фаолми (соф — тест учун).
+bool telegramLinkDocActive(Map<String, dynamic>? d, {required String phone}) {
+  if (d == null) return false;
+  final me = canonicalPhoneId(phone);
+  return d['status'] == 'active' && me.isNotEmpty && canonicalPhoneId('${d['uid'] ?? ''}') == me;
 }

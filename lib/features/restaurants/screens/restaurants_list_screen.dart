@@ -11,8 +11,11 @@ import '../../../core/theme/ava_tokens.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../repositories/user_repository.dart';
 import '../../../services/location_service.dart';
+import '../../../shared/widgets/market_add_button.dart';
+import '../../home/home_screen.dart' show needPhoneForAction;
 import '../../home/widgets/ava_section.dart';
 import '../data/restaurants_repository.dart';
+import '../merchant/restaurant_entry_flow.dart' show openRestaurantPlus;
 import '../domain/restaurant_models.dart';
 import '../domain/bookings.dart';
 import '../domain/restaurant_sections.dart';
@@ -43,7 +46,11 @@ class RestaurantsListScreen extends StatefulWidget {
     this.itemClipsLoader,
     this.itemClipOpener,
     this.preorderOnly = false,
+    this.onAdd,
   });
+
+  /// Тест учун: тепадаги қизил «+» (сукут — [openRestaurantPlus], эга 2026-12-20 батч 153).
+  final Future<void> Function(BuildContext context)? onAdd;
 
   /// Туғилган кун саватчасидан «Торт/таомга олдиндан буюртма» (эга 2026-11-26): фақат олдиндан буюртма оладиган
   /// ресторанлар (мавжуд `acceptsPreorder`, 7 кун — сервер қоидаси ўзгармаган); фойдаланувчи чипни ўчира олади.
@@ -481,6 +488,28 @@ class _RestaurantsListScreenState extends State<RestaurantsListScreen> {
     );
   }
 
+  bool _addBusy = false;
+
+  /// Қизил «+»: қўш босишдан ҳимоя (бир вақтда битта оқим).
+  Future<void> _openAdd() async {
+    if (_addBusy) return;
+    _addBusy = true;
+    try {
+      final custom = widget.onAdd;
+      if (custom != null) return await custom(context);
+      final uid = widget.currentUid ?? await RestaurantsRepository.currentUid();
+      if (!mounted) return;
+      await openRestaurantPlus(
+        context,
+        ownerUid: uid,
+        onNeedPhone: () => needPhoneForAction(context),
+        repository: _repo,
+      );
+    } finally {
+      _addBusy = false;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.ava;
@@ -505,6 +534,12 @@ class _RestaurantsListScreenState extends State<RestaurantsListScreen> {
                 builder: (_) => MyBookingsScreen(uid: _uid!, repository: _repo),
               )),
             ),
+          // Анъанавий қизил «+» (бозорлардаги [MarketAddButton]): бизнеси бор — таом қўшиш, йўқ — кафе/уй ошпази.
+          MarketAddButton(
+            key: const ValueKey('restaurants-add'),
+            tooltip: context.tr('restaurants_m_add_item'),
+            onTap: _openAdd,
+          ),
         ],
       ),
       body: SafeArea(

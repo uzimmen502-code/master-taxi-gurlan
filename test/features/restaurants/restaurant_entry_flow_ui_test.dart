@@ -97,6 +97,75 @@ void main() {
     expect(screen.homeCook, isTrue);
   });
 
+  group('батч 153: кафе-ресторанлар экранидаги қизил «+» (openRestaurantPlus)', () {
+    late List<String> log;
+    Future<void> plus(WidgetTester t, _FakeRepo repo, {String? uid = '998901234567'}) async {
+      log = [];
+      await t.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: ElevatedButton(
+              onPressed: () => openRestaurantPlus(
+                context,
+                ownerUid: uid,
+                onNeedPhone: () => log.add('need_phone'),
+                repository: repo,
+                openBusiness: (_, {required bool homeCook}) async => log.add('business:$homeCook'),
+                openMenu: (_, r) async => log.add('menu:${r.id}'),
+              ),
+              child: const Text('plus'),
+            ),
+          ),
+        ),
+      ));
+      await t.tap(find.text('plus'));
+      await t.pumpAndSettle();
+    }
+
+    testWidgets('меҳмон (телефон йўқ) — телефон сўрови, Firestore ўқилмайди', (t) async {
+      await plus(t, _FakeRepo(const [_cafe1]), uid: null);
+      expect(log, ['need_phone']);
+      await plus(t, _FakeRepo(const [_cafe1]), uid: '');
+      expect(log, ['need_phone']);
+    });
+
+    testWidgets('бизнеси йўқ — танлов «Кафе-ресторан очиш» / «Уй ошпази бўлиш» → мавжуд оқим', (t) async {
+      await plus(t, _FakeRepo(const []));
+      expect(find.byKey(const ValueKey('rest-plus-cafe')), findsOneWidget);
+      expect(find.byKey(const ValueKey('rest-plus-home-cook')), findsOneWidget);
+      expect(find.text('restaurants_m_open_cafe'), findsOneWidget);
+      expect(find.text('home_create_home_cook'), findsOneWidget);
+      await t.tap(find.byKey(const ValueKey('rest-plus-home-cook')));
+      await t.pumpAndSettle();
+      expect(log, ['business:true']);
+      await plus(t, _FakeRepo(const []));
+      await t.tap(find.byKey(const ValueKey('rest-plus-cafe')));
+      await t.pumpAndSettle();
+      expect(log, ['business:false']);
+    });
+
+    testWidgets('бизнеси йўқ, танлов ёпилди — ҳеч нарса очилмайди', (t) async {
+      await plus(t, _FakeRepo(const []));
+      await t.tapAt(const Offset(10, 10));
+      await t.pumpAndSettle();
+      expect(log, isEmpty);
+    });
+
+    testWidgets('битта бизнес (кафе ёки уй ошпази) — тўғридан-тўғри таом қўшиш (Меню)', (t) async {
+      await plus(t, _FakeRepo(const [_home1]));
+      expect(log, ['menu:h1']);
+    });
+
+    testWidgets('бир нечта — танлов, кейин танланганининг Менюси', (t) async {
+      await plus(t, _FakeRepo(const [_cafe1, _home1]));
+      expect(log, isEmpty);
+      await t.tap(find.byKey(const ValueKey('rest-plus-pick-h1')));
+      await t.pumpAndSettle();
+      expect(log, ['menu:h1']);
+    });
+  });
+
   testWidgets('уй ошпази варағи «ресторан» эмас: ўз сарлавҳаси ва ошхона белгиси', (t) async {
     await _open(t, _FakeRepo(const [_home1]), homeCook: true);
     expect(find.text('restaurants_m_choose_home_cook'), findsOneWidget);

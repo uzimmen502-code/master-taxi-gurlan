@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
@@ -15,6 +17,7 @@ import '../../supermarket/data/sm_price_index_repository.dart';
 import '../../supermarket/data/supermarket_repository.dart' show SupermarketAccessCache, smTaxonomyCachedOrLoad;
 import '../../supermarket/domain/sm_price_index.dart';
 import '../../supermarket/domain/sm_qty.dart' show smFormatQty;
+import '../../supermarket/screens/sm_food_city_screen.dart' show openFoodCity;
 import '../../supermarket/screens/supermarket_home_screen.dart' show openSupermarketWith;
 import '../../supermarket/supermarket_controller.dart' show smBuyerRegionOf;
 import '../../tv_market/domain/price_unit.dart';
@@ -141,7 +144,21 @@ class PriceSearchScreen extends StatefulWidget {
     this.recent,
     this.popular,
     this.openSupermarketOffer,
+    this.supermarketOpen,
+    this.openSupermarket,
+    this.openFoodCityFn,
   });
+
+  /// Тест учун: `supermarket` модул дарвозаси (сукут — [ServiceConfigHolder.isOpenable]); ёпиқ бўлса тепадаги
+  /// Супермаркет изоҳи ва тугмаси кўрсатилмайди.
+  final bool Function()? supermarketOpen;
+
+  /// Тест учун: [Супермаркетга ўтиш] (сукут — [openSupermarketWith], мавжуд очиш оқими).
+  final Future<void> Function(NavigatorState nav)? openSupermarket;
+
+  /// Тест учун: [FOOD City'га ўтиш] (сукут — [openFoodCity], бош саҳифа FOOD City карточкасининг ўша оқими; дарвоза —
+  /// ўша `supermarket` модули).
+  final Future<void> Function(NavigatorState nav)? openFoodCityFn;
 
   /// Тест учун: охирги қидирувлар хотираси (сукут — SharedPreferences).
   final PriceSearchRecentStore? recent;
@@ -301,6 +318,8 @@ class _PriceSearchScreenState extends State<PriceSearchScreen> {
       appBar: AppBar(title: Text(context.tr('ps_title'))),
       body: Column(
         children: [
+          // Тепада изоҳ + [Супермаркетга ўтиш] (эга 2026-12-20, батч 153 2-банд); модул ёпиқ ҳудудда — кўрсатилмайди.
+          if ((widget.supermarketOpen ?? () => ServiceConfigHolder.isOpenable('supermarket'))()) _smNote(context),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
             child: Row(
@@ -378,6 +397,63 @@ class _PriceSearchScreenState extends State<PriceSearchScreen> {
         ],
       ),
     ));
+  }
+
+  /// Супермаркет ва FOOD City изоҳи (эга матни, 2026-12-20 — «Сабаби: …» билан ТЎЛИҚ, доим) ва иккита тугма — мавжуд
+  /// очиш оқимлари ([openSupermarketWith], [openFoodCity]). Иккаласининг дарвозаси — `supermarket` модули (FOOD City —
+  /// Супермаркет ичидаги «Озиқ-овқат» йўналиши; бош саҳифа карточкаси ҳам шу дарвоза билан). Иккала тугма бир қаторда
+  /// (катта шрифтда матни тугма ичида 2 қатор). Баландлиги чекланган (клавиатура очиқ бўлса ҳам қидирув майдони
+  /// сиғади; ошса — фақат матн ичида айланади, тугмалар доим кўринади).
+  Widget _smNote(BuildContext context) {
+    final c = context.ava;
+    final mq = MediaQuery.of(context);
+    final free = mq.size.height - mq.viewInsets.bottom - mq.padding.top - kToolbarHeight;
+    // Иккала тугма бир қаторда, тенг энда (матн катталашса — тугма ичида 2 қаторга ўтади).
+    final style = TextButton.styleFrom(
+      backgroundColor: c.surface,
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+      minimumSize: const Size(0, 40),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      textStyle: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+    );
+    Widget go(String key, String label, Future<void> Function(NavigatorState nav) open) => Expanded(
+          child: TextButton(
+            key: ValueKey(key),
+            style: style,
+            onPressed: () => open(Navigator.of(context)),
+            child: Text(label, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis),
+          ),
+        );
+    final text = TextStyle(fontSize: 13, height: 1.35, color: c.ink);
+    return Container(
+      key: const ValueKey('ps_sm_note'),
+      margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      // Клавиатура очиқ — бўш жойнинг 40 %; ёпиқ — 60 % (катта шрифтда ҳам тўлиқ матн кўринади).
+      constraints: BoxConstraints(maxHeight: math.max(140, free * (mq.viewInsets.bottom > 0 ? 0.4 : 0.6))),
+      decoration: BoxDecoration(color: c.brandSoft, borderRadius: BorderRadius.circular(14)),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Сиғмаса — фақат матн ичида айланади; тугмалар доим кўринади.
+          Flexible(
+            child: SingleChildScrollView(
+              child: Text(context.tr('ps_sm_note'), key: const ValueKey('ps_sm_text'), style: text),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              go('ps_sm_go', context.tr('ps_sm_go'), widget.openSupermarket ?? (n) => openSupermarketWith(n)),
+              const SizedBox(width: 8),
+              go('ps_fc_go', context.tr('ps_fc_go'), widget.openFoodCityFn ?? (n) => openFoodCity(n)),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 
   /// Сарлавҳа ва горизонтал тугмачалар қатори; босилса — шу сўз билан қидирув.

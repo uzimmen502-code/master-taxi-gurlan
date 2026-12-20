@@ -18,6 +18,7 @@ import '../../../../services/location_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../local_taxi_colors.dart';
 import '../../../map_picker/screens/map_picker_screen.dart';
+import '../../../driver_hub/open_driver_work.dart' show DriverPlusButton;
 import '../controllers/local_taxi_controller.dart';
 import '../../../driver_home/screens/driver_home_screen.dart';
 import '../../../../shared/navigation/ensure_car_info_via_profile.dart';
@@ -666,6 +667,8 @@ class _LocalTaxiViewState extends State<_LocalTaxiView> {
           icon: const Icon(Icons.arrow_back),
           onPressed: () => Navigator.pop(context),
         ),
+        // Қизил «+» = «Ҳайдовчи бўлиш» («＋» менюсидаги ўша оқим; батч 153 5-банд).
+        actions: const [DriverPlusButton()],
       ),
       body: Column(
         children: [

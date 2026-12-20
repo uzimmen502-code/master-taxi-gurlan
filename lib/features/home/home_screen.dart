@@ -63,9 +63,7 @@ import '../../repositories/courier_capability_repository.dart';
 import '../courier/widgets/courier_apply_flow.dart';
 import 'widgets/work_roles_sheet.dart';
 import '../../services/user_audience.dart';
-import '../driver_hub/driver_hub_actions.dart';
-import '../driver_hub/screens/driver_hub_screen.dart';
-import '../../shared/car/car_edit_dialog.dart';
+import '../driver_hub/open_driver_work.dart' show openDriverWork, runDriverWorkChoice;
 import '../assistant/assistant_entry.dart';
 import '../assistant/floating/ava_bubble_controller.dart' show AvaBubbleController, AvaBubbleModules, AvaBubbleScope;
 import '../assistant/floating/ava_bubble_messages.dart' show AvaBubbleHello;
@@ -88,9 +86,7 @@ import 'home_intent_router.dart';
 import '../book/screens/ava_book_screen.dart';
 import '../restaurants/merchant/restaurant_entry_flow.dart';
 import '../restaurants/open_restaurant_checked.dart';
-import '../../shared/widgets/taxi_agreement_sheet.dart';
 import '../../repositories/driver_repository.dart';
-import '../intercity_taxi/driver/intercity_driver_onboarding.dart';
 import '../intercity_taxi/driver/intercity_driver_resume.dart';
 import '../intercity_taxi/passenger/screens/intercity_taxi_screen.dart';
 import '../../models/job_ad.dart';
@@ -1868,81 +1864,29 @@ class _HomeViewState extends State<_HomeView> {
   }
 
   /// «＋» → «Ҳайдовчи бўлиш»: «Иш панели» (автомобиль, учта йўналиш, текширув,
-  /// ҳамён). Курьер алоҳида банд (эга, 2026-10-16) — бу ерда йўқ. Амаллар мавжуд
-  /// оқимларни чақиради — [_runWorkChoice] ва ҳ.к.
-  Future<void> _openWork() async {
-    final choices = <WorkChoice>[
-      if (HomeModuleGate.canOpen('intercity')) WorkChoice.intercity,
-      if (HomeModuleGate.canOpen('local_taxi')) WorkChoice.local,
-      if (HomeModuleGate.canOpen('marshrut')) WorkChoice.marshrut,
-    ];
-    final uid = phoneDigits(context.read<HomeController>().phone);
-    final driverRepo = context.read<DriverRepository>();
-    await _push(DriverHubScreen(
-      choices: choices,
-      loadRoles: () => driverRepo.driverRoles(uid),
-      loadCar: () => UserRepository().getCarInfo(canonicalPhoneId(uid)),
-      onAction: _runWorkChoice,
-      onEditCar: () async {
-        await showCarEditDialog(context, uid: uid);
-      },
-      onDeleteCar: () => confirmAndDeleteCar(context, uid: canonicalPhoneId(uid)),
-      onEndShift: () => endDriverShiftWithConfirm(
+  /// ҳамён). Курьер алоҳида банд (эга, 2026-10-16) — бу ерда йўқ. Мантиқ — умумий
+  /// [openDriverWork] (батч 153: такси/маршрут экранларидаги қизил «+» ҳам шуни чақиради).
+  Future<void> _openWork() => openDriverWork(
         context,
-        uid: canonicalPhoneId(uid),
-        driverRepo: driverRepo,
-      ),
-      onLeaveType: (choice) async {
-        await leaveDriverTypeWithConfirm(
-          context,
-          uid: canonicalPhoneId(uid),
-          taxiType: choice.name,
-        );
-      },
-      onSubmitVerification: _submitTaxiVerification,
-      onOpenWallet: () => openWalletScreen(context),
-    ));
-    if (mounted) unawaited(_refreshDriverRoles());
-  }
-
-  /// «Текширувга юбориш»: сервер ҳал қилади (`requestCapability`) — келишув
-  /// керак бўлса варақ тақдим қилинади, қабул қилингач админ текшируви
-  /// кутилади. Янги ҳолат (`verified` ва ҳ.к.) фақат админ/тизим томонидан.
-  Future<HubSubmitResult> _submitTaxiVerification() async {
-    try {
-      final res = await context.read<DriverRepository>().requestTaxiCapability();
-      if ((res['accountId'] ?? '').toString().isEmpty) return HubSubmitResult.failed;
-      if (res['agreementRequired'] != true) return HubSubmitResult.alreadySent;
-      if (!mounted) return HubSubmitResult.cancelled;
-      final ok = await showTaxiAgreementSheet(
-        context,
-        version: (res['agreementVersion'] as int?) ?? 1,
-        primaryColor: AppColors.primary,
+        phone: context.read<HomeController>().phone,
+        push: _push,
+        openCourierWork: _openCourierWork,
+        onRolesChanged: () {
+          if (mounted) unawaited(_refreshDriverRoles());
+        },
       );
-      return ok ? HubSubmitResult.sent : HubSubmitResult.cancelled;
-    } catch (_) {
-      return HubSubmitResult.failed;
-    }
-  }
 
-  /// Иш панелидаги тур амали: ҳали ҳайдовчи бўлмаган тур — аввал тасдиқ
-  /// (бекор қилиш ҳеч нарса ёзмайди), кейин мавжуд оқим.
-  Future<void> _runWorkChoice(WorkChoice picked, DriverRoles roles) async {
-    if (picked != WorkChoice.courier && !roles.types.contains(picked.name)) {
-      if (!await confirmBecomeDriver(context, picked) || !mounted) return;
-    }
-    switch (picked) {
-      case WorkChoice.intercity:
-        await IntercityDriverOnboarding.run(context);
-      case WorkChoice.local:
-        await _push(const LocalTaxiScreen(startDriverOnOpen: true));
-      case WorkChoice.marshrut:
-        await _push(const MarshrutTaxiScreen(startDriverOnOpen: true));
-      case WorkChoice.courier:
-        await _openCourierWork();
-    }
-    if (mounted) unawaited(_refreshDriverRoles());
-  }
+  /// Тур амали («Бугун AVA'да» иш таклифи) — умумий [runDriverWorkChoice] (Иш панели билан бир хил).
+  Future<void> _runWorkChoice(WorkChoice picked, DriverRoles roles) => runDriverWorkChoice(
+        context,
+        picked,
+        roles,
+        push: _push,
+        openCourierWork: _openCourierWork,
+        onRolesChanged: () {
+          if (mounted) unawaited(_refreshDriverRoles());
+        },
+      );
 
   /// Бош саҳифа бўлими тугмаси: модул «Тез кунда»/«Ҳамкорлик» бўлса бўлим кўринади-ю,
   /// очилмайди — сабаби айтилади («＋» билан бир хил қоида, эга 2026-10-30 Q-1).

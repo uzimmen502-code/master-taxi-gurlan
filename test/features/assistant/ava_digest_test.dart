@@ -720,6 +720,25 @@ void main() {
       await t.scrollUntilVisible(find.byKey(const ValueKey('digest_offer_m10')), 200);
       expect(find.byKey(const ValueKey('digest_offer_m10')), findsOneWidget);
     });
+
+    // Батч 153 (эга 2026-12-20): робот «Ҳудудингиздаги янгиликлар» — туман янгиликлари бўлимига (нархларга эмас).
+    testWidgets('scrollToNews — янгиликлар бўлими экран тепасига; сукут — экран бошидан', (t) async {
+      t.view.physicalSize = const Size(400, 300);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      final offers = avaDigestOffersFor(const AvaDigestProfile(gender: 'male', age: 30));
+      Future<double> newsY({required bool scroll}) async {
+        await t.pumpWidget(l10nApp(
+            home: AvaDigestScreen(key: UniqueKey(), view: view(offers: offers), onAction: (_) {}, scrollToNews: scroll)));
+        await t.pumpAndSettle();
+        return t.getTopLeft(find.byKey(const ValueKey('digest_sec_news'))).dy;
+      }
+
+      final plain = await newsY(scroll: false);
+      final scrolled = await newsY(scroll: true);
+      expect(scrolled, lessThan(plain));
+      expect(find.byKey(const ValueKey('digest_greeting')).hitTestable(), findsNothing, reason: 'сарлавҳа юқорига кетди');
+    });
   });
 
   // Тур v2 (эга 2026-12-19, 7-банд): 2–7-кун «Кун имконияти» — эга хабарлари (намуна `MSG`, `seq()`).
@@ -821,7 +840,7 @@ void main() {
       for (final k in kAvaDigestNewsKeys) 'digest_cn_$k',
       for (final k in kAvaDigestOpportunityKeys) 'digest_co_$k',
       for (final o in [...kAvaDigestWomenOffers, ...kAvaDigestMenOffers]) o.textKey,
-      'robot_btn_orders', 'robot_btn_money', 'robot_btn_cheap', 'robot_btn_today', 'robot_btn_tour',
+      'robot_btn_orders', 'robot_btn_money', 'robot_btn_today', 'robot_btn_tour',
     };
     final ph = RegExp(r'\{(\w+)\}');
     test('ҳар калит — 3 тилда, бўш эмас, ўрин белгилари бир хил', () {
@@ -838,7 +857,9 @@ void main() {
       expect(langs['uz_Cyrl']!['digest_title'], "Бугун AVA'да");
       expect(langs['uz_Latn']!['digest_title'], "Bugun AVA'da");
       expect(langs['ru']!['digest_title'], 'Сегодня в AVA');
-      expect(langs['ru']!['robot_btn_today'], 'Сегодня в AVA');
+      // Батч 153: робот тугмаси номи алоҳида («AVA'да мени имкониятларим»), карточка сарлавҳаси ўзгармайди.
+      expect(langs['uz_Cyrl']!['robot_btn_today'], "AVA'да мени имкониятларим");
+      expect(langs['ru']!['robot_btn_today'], 'Мои возможности в AVA');
     });
     test('сон ва бирлик («— 15 та») қатор охирида бўлинмайди: оддий бўшлиқ йўқ, узилмас (U+00A0) (2026-12-17)', () {
       for (final e in langs.entries) {

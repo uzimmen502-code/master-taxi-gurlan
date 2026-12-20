@@ -21,7 +21,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../restaurants/restaurants_l10n_harness.dart' show loadLang;
+import '../restaurants/restaurants_l10n_harness.dart' show JsonL10nDelegate, l10nApp, loadLang;
 
 class _FakeResult<T> extends Fake implements HttpsCallableResult<T> {
   _FakeResult(this._data);
@@ -229,7 +229,7 @@ void main() {
 
   group('экран', () {
     Widget screen(_Svc s, {PriceSearchRecentStore? recent, List<String> popular = const [],
-            List<PriceOffer>? opened}) =>
+            List<PriceOffer>? opened, bool smOpen = true, List<String>? smOpened}) =>
         PriceSearchScreen(
           phone: '998901234567',
           service: s,
@@ -238,7 +238,99 @@ void main() {
           recent: recent ?? _MemRecent(),
           popular: (_) async => popular,
           openSupermarketOffer: (_, o) async => opened?.add(o),
+          supermarketOpen: () => smOpen,
+          openSupermarket: (_) async => smOpened?.add('sm'),
+          openFoodCityFn: (_) async => smOpened?.add('food_city'),
         );
+
+    testWidgets('батч 153: тепада изоҳ + [Супермаркетга ўтиш] [FOOD City\'га ўтиш] — мавжуд очиш оқимлари', (tester) async {
+      final svc = _Svc(PriceSearchResult.fromMap(const {'offers': [], 'partial': false}));
+      final smOpened = <String>[];
+      await _pump(tester, screen(svc, smOpened: smOpened));
+      expect(find.byKey(const ValueKey('ps_sm_note')), findsOneWidget);
+      // Эга матни доим ТЎЛИҚ (координатор 2026-12-20: «Нега арзон?» йиғиш бекор).
+      expect(tester.widget<Text>(find.byKey(const ValueKey('ps_sm_text'))).data, 'ps_sm_note');
+      expect(find.byKey(const ValueKey('ps_sm_why_btn')), findsNothing);
+      // Изоҳ қидирув майдонидан ТЕПАДА.
+      expect(tester.getTopLeft(find.byKey(const ValueKey('ps_sm_note'))).dy,
+          lessThan(tester.getTopLeft(find.byKey(const ValueKey('ps_query'))).dy));
+      await tester.tap(find.byKey(const ValueKey('ps_sm_go')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ps_fc_go')));
+      await tester.pumpAndSettle();
+      expect(smOpened, ['sm', 'food_city']);
+      expect(svc.queries, isEmpty, reason: 'тугмалар қидирувни бошламайди');
+    });
+
+    testWidgets('батч 153: `supermarket` модули ёпиқ — изоҳ ва иккала тугма йўқ (FOOD City ҳам шу дарвоза)', (tester) async {
+      final svc = _Svc(PriceSearchResult.fromMap(const {'offers': [], 'partial': false}));
+      await _pump(tester, screen(svc, smOpen: false));
+      expect(find.byKey(const ValueKey('ps_sm_note')), findsNothing);
+      expect(find.byKey(const ValueKey('ps_sm_go')), findsNothing);
+      expect(find.byKey(const ValueKey('ps_fc_go')), findsNothing);
+    });
+
+    testWidgets('батч 153: катта шрифт (1,3×, ҳақиқий uz_Cyrl матни) — тошмайди, иккала тугма кўринади', (tester) async {
+      final svc = _Svc(PriceSearchResult.fromMap(const {'offers': [], 'partial': false}));
+      tester.view.physicalSize = const Size(412 * 2, 915 * 2);
+      tester.view.devicePixelRatio = 2;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(l10nApp(home: screen(svc), delegate: JsonL10nDelegate('uz_Cyrl'), textScale: 1.3));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('улгуржи савдогарлардан'), findsOneWidget, reason: 'тўлиқ ҳақиқий матн («Сабаби»)');
+      expect(tester.takeException(), isNull);
+      final note = tester.getRect(find.byKey(const ValueKey('ps_sm_note')));
+      for (final k in ['ps_sm_go', 'ps_fc_go']) {
+        final b = tester.getRect(find.byKey(ValueKey(k)));
+        expect(b.bottom, lessThanOrEqualTo(note.bottom), reason: k);
+        expect(b.right, lessThanOrEqualTo(note.right), reason: k);
+      }
+      // Клавиатура ёпиқ: бўш жойнинг 60 % идан ошмайди (+ тепадаги 12 px ҳошия) — қидирув майдони доим кўринади.
+      expect(note.height, lessThanOrEqualTo((915 - kToolbarHeight) * 0.6 + 12 + 0.5));
+      expect(tester.getRect(find.byKey(const ValueKey('ps_query'))).bottom, lessThan(915));
+    });
+
+    testWidgets('батч 153: клавиатура очиқ (1,3×) — изоҳ кичраяди (ичида айланади), тошиш йўқ', (tester) async {
+      final svc = _Svc(PriceSearchResult.fromMap(const {'offers': [], 'partial': false}));
+      tester.view.physicalSize = const Size(412 * 2, 915 * 2);
+      tester.view.devicePixelRatio = 2;
+      tester.view.viewInsets = const FakeViewPadding(bottom: 330 * 2);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(l10nApp(
+        home: screen(svc, recent: _MemRecent(['гуруч']), popular: ['Олма']),
+        delegate: JsonL10nDelegate('uz_Cyrl'),
+        textScale: 1.3,
+      ));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(tester.getRect(find.byKey(const ValueKey('ps_query'))).bottom, lessThan(915 - 330));
+      // Матн ичида айланади, тугмалар изоҳ ичида кўринади.
+      final note = tester.getRect(find.byKey(const ValueKey('ps_sm_note')));
+      for (final k in ['ps_sm_go', 'ps_fc_go']) {
+        expect(tester.getRect(find.byKey(ValueKey(k))).bottom, lessThanOrEqualTo(note.bottom), reason: k);
+      }
+    });
+
+    test('батч 153: изоҳ калитлари учала тилда (эга матни 2026-12-20)', () {
+      for (final l in ['uz_Cyrl', 'uz_Latn', 'ru']) {
+        final m = loadLang(l);
+        for (final k in ['ps_sm_note', 'ps_sm_go', 'ps_fc_go']) {
+          expect(m[k]?.trim().isNotEmpty, isTrue, reason: '$l: $k');
+        }
+        expect(m['ps_sm_note'], contains('FOOD City'), reason: l);
+        expect(m['ps_fc_go'], contains('FOOD City'), reason: l);
+        expect(m.containsKey('ps_sm_why'), isFalse, reason: '$l: йиғиш бекор — бир калит');
+        expect(m.containsKey('ps_sm_why_btn'), isFalse, reason: l);
+      }
+      // Эга матни сўзма-сўз.
+      final cyr = loadLang('uz_Cyrl');
+      expect(
+        cyr['ps_sm_note'],
+        "AVA Супермаркет ва FOOD City'дан харид қилиш анча арзон — ҳам вақт, ҳам пул тежайсиз, бозорма-бозор "
+        'юришингиз шарт эмас. Сабаби: маҳсулотлар улгуржи савдогарлардан улгуржи нархларда олинади ва AVA '
+        'харидорлари ўртасида тақсимланади — кўпчилик биргаликда олгани учун ҳар бир харидорга нарх арзонроқ тушади.',
+      );
+    });
 
     testWidgets('SM плиткаси: «AVA Супермаркет», ҳамкор/жой йўқ, ёзиш йўқ, энг кам миқдор 0,5 кг; чаканада ёзиш бор',
         (tester) async {

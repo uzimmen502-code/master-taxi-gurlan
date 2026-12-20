@@ -27,6 +27,7 @@ import '../widgets/intercity_pickup_sheet.dart';
 import '../widgets/intercity_settlement_watcher.dart';
 import '../widgets/me_and_passengers_panel.dart';
 import '../../../assistant/floating/ava_bubble_controller.dart' show AvaBubbleScope, AvaBubbleModules;
+import '../../../driver_hub/open_driver_work.dart' show DriverPlusButton;
 
 class IntercityTaxiScreen extends StatelessWidget {
   final String? autoFrom;
@@ -550,6 +551,8 @@ class _IntercityTaxiViewState extends State<_IntercityTaxiView> {
                 ),
                 title: Text(context.tr('intercity_taxi'),
                     style: const TextStyle(fontWeight: FontWeight.bold)),
+                // Қизил «+» = «Ҳайдовчи бўлиш» («＋» менюсидаги ўша оқим; батч 153 5-банд).
+                actions: const [DriverPlusButton()],
               ),
         body: Stack(
           children: [

@@ -1,6 +1,7 @@
 import 'package:ava_gurlan/features/restaurants/data/restaurants_repository.dart';
 import 'package:ava_gurlan/features/restaurants/domain/restaurant_models.dart';
 import 'package:ava_gurlan/features/restaurants/screens/restaurants_list_screen.dart';
+import 'package:ava_gurlan/shared/widgets/market_add_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -62,6 +63,28 @@ void main() {
           locate: () async => null,
         ),
       );
+
+  testWidgets('батч 153: тепада анъанавий қизил «+» (бозорлардаги MarketAddButton) — босилса «+» оқими', (tester) async {
+    final repo = _FakeRepo([_r('Gurlan Somsa', lat: 41.84, lng: 60.39)]);
+    var taps = 0;
+    await tester.pumpWidget(MaterialApp(
+      home: RestaurantsListScreen(
+        repository: repo,
+        userLat: 41.84,
+        userLng: 60.39,
+        locate: () async => null,
+        onAdd: (_) async => taps++,
+      ),
+    ));
+    await tester.pumpAndSettle();
+    final add = find.byKey(const ValueKey('restaurants-add'));
+    expect(add, findsOneWidget);
+    expect(tester.widget(add), isA<MarketAddButton>());
+    expect(find.descendant(of: find.byType(AppBar), matching: add), findsOneWidget);
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+    expect(taps, 1);
+  });
 
   testWidgets('яқинда йўқ — бўш ҳолат + «Бутун Ўзбекистон»; босилса ҳаммаси', (tester) async {
     final repo = _FakeRepo([_r('Toshkent', lat: 41.31, lng: 69.28)]);

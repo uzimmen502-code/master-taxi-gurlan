@@ -107,14 +107,14 @@ class AvaDigestHeader extends StatelessWidget {
   }
 }
 
-/// Бўлимлар (ихчам ёки тўлиқ). Бўш бўлим — йўқ. [pricesKey] — «Бугун нима арзон» шу ерга суради.
+/// Бўлимлар (ихчам ёки тўлиқ). Бўш бўлим — йўқ. [newsKey] — робот «Ҳудудингиздаги янгиликлар» шу ерга суради.
 class AvaDigestSections extends StatelessWidget {
-  const AvaDigestSections({super.key, required this.view, required this.onAction, this.full = false, this.pricesKey});
+  const AvaDigestSections({super.key, required this.view, required this.onAction, this.full = false, this.newsKey});
 
   final AvaDigestView view;
   final AvaDigestActionRun onAction;
   final bool full;
-  final GlobalKey? pricesKey;
+  final GlobalKey? newsKey;
 
   List<T> _cap<T>(List<T> l) => full || l.length <= kAvaDigestCompactRows ? l : l.sublist(0, kAvaDigestCompactRows);
 
@@ -128,19 +128,16 @@ class AvaDigestSections extends StatelessWidget {
         for (final r in _cap(v.waiting)) _rowTile(context, r),
       ],
       if (v.news.isNotEmpty) ...[
-        _title(context, 'digest_s_news', 'digest_sec_news'),
+        KeyedSubtree(key: newsKey, child: _title(context, 'digest_s_news', 'digest_sec_news')),
         for (final r in _cap(v.news)) _rowTile(context, r),
       ],
       if (prices.isNotEmpty) ...[
-        KeyedSubtree(
-          key: pricesKey,
-          child: _title(
-            context,
-            v.regionLabel.isEmpty ? 'digest_s_prices_plain' : 'digest_s_prices',
-            'digest_sec_prices',
-            params: {'region': v.regionLabel},
-            sub: context.tr('digest_prices_sub'),
-          ),
+        _title(
+          context,
+          v.regionLabel.isEmpty ? 'digest_s_prices_plain' : 'digest_s_prices',
+          'digest_sec_prices',
+          params: {'region': v.regionLabel},
+          sub: context.tr('digest_prices_sub'),
         ),
         for (final p in prices)
           _PriceTile(key: ValueKey('digest_price_${p.row.groupId}'), price: p, view: v, onAction: onAction),
@@ -704,27 +701,28 @@ class _CompactLine extends StatelessWidget {
   }
 }
 
-/// Тўлиқ экран (6 бўлим, барча таклифлар, бошқа вилоятлар). [scrollToPrices] — «Бугун нима арзон».
+/// Тўлиқ экран (6 бўлим, барча таклифлар, бошқа вилоятлар). [scrollToNews] — робот «Ҳудудингиздаги янгиликлар»
+/// (туман янгиликлари бўлимига суради; бўлим бўш бўлса — экран бошидан).
 class AvaDigestScreen extends StatefulWidget {
-  const AvaDigestScreen({super.key, required this.view, required this.onAction, this.scrollToPrices = false});
+  const AvaDigestScreen({super.key, required this.view, required this.onAction, this.scrollToNews = false});
 
   final AvaDigestView view;
   final AvaDigestActionRun onAction;
-  final bool scrollToPrices;
+  final bool scrollToNews;
 
   @override
   State<AvaDigestScreen> createState() => _AvaDigestScreenState();
 }
 
 class _AvaDigestScreenState extends State<AvaDigestScreen> {
-  final _pricesKey = GlobalKey();
+  final _newsKey = GlobalKey();
 
   @override
   void initState() {
     super.initState();
-    if (widget.scrollToPrices) {
+    if (widget.scrollToNews) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        final c = _pricesKey.currentContext;
+        final c = _newsKey.currentContext;
         if (c != null && mounted) unawaited(Scrollable.ensureVisible(c, duration: const Duration(milliseconds: 300)));
       });
     }
@@ -741,7 +739,7 @@ class _AvaDigestScreenState extends State<AvaDigestScreen> {
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
         children: [
           AvaDigestHeader(view: widget.view),
-          AvaDigestSections(view: widget.view, onAction: widget.onAction, full: true, pricesKey: _pricesKey),
+          AvaDigestSections(view: widget.view, onAction: widget.onAction, full: true, newsKey: _newsKey),
         ],
       ),
     );

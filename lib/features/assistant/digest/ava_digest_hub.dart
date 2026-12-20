@@ -281,9 +281,10 @@ AvaDigestView avaDigestFixtureView({
   );
 }
 
-/// Тўлиқ экран («Барчаси», робот «Бугун AVA'да» / «Бугун нима арзон»). Маълумот тайёр бўлмаса ([view] йўқ) — экран
-/// дарҳол очилади, юкланаётганда айланувчи белги (робот тугмаси «жавобсиз» қолмасин).
-Future<void> openAvaDigestScreen(BuildContext context, {bool scrollToPrices = false, AvaDigestView? view}) async {
+/// Тўлиқ экран («Барчаси», робот «AVA'да мени имкониятларим» / «Ҳудудингиздаги янгиликлар» — [scrollToNews]).
+/// Маълумот тайёр бўлмаса ([view] йўқ) — экран дарҳол очилади, юкланаётганда айланувчи белги (робот тугмаси
+/// «жавобсиз» қолмасин).
+Future<void> openAvaDigestScreen(BuildContext context, {bool scrollToNews = false, AvaDigestView? view}) async {
   final nav = Navigator.of(context);
   final data = view != null ? Future.value(view) : buildAvaDigestView(context);
   await nav.push(MaterialPageRoute<void>(
@@ -294,7 +295,7 @@ Future<void> openAvaDigestScreen(BuildContext context, {bool scrollToPrices = fa
         if (v != null) {
           return AvaDigestScreen(
             view: v,
-            scrollToPrices: scrollToPrices,
+            scrollToNews: scrollToNews,
             onAction: (a) => unawaited(runAvaDigestAction(c, a)),
           );
         }

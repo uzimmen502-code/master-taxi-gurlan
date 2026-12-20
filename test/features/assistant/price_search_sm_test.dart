@@ -21,7 +21,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../restaurants/restaurants_l10n_harness.dart' show loadLang;
+import '../restaurants/restaurants_l10n_harness.dart' show JsonL10nDelegate, l10nApp, loadLang;
 
 class _FakeResult<T> extends Fake implements HttpsCallableResult<T> {
   _FakeResult(this._data);
@@ -240,38 +240,81 @@ void main() {
           openSupermarketOffer: (_, o) async => opened?.add(o),
           supermarketOpen: () => smOpen,
           openSupermarket: (_) async => smOpened?.add('sm'),
+          openFoodCityFn: (_) async => smOpened?.add('food_city'),
         );
 
-    testWidgets('батч 153: тепада Супермаркет изоҳи + [Супермаркетга ўтиш] — мавжуд очиш оқими чақирилади', (tester) async {
+    testWidgets('батч 153: тепада изоҳ + [Супермаркетга ўтиш] [FOOD City\'га ўтиш] — мавжуд очиш оқимлари', (tester) async {
       final svc = _Svc(PriceSearchResult.fromMap(const {'offers': [], 'partial': false}));
       final smOpened = <String>[];
       await _pump(tester, screen(svc, smOpened: smOpened));
       expect(find.byKey(const ValueKey('ps_sm_note')), findsOneWidget);
-      expect(find.text('ps_sm_note'), findsOneWidget);
+      String noteText() => tester.widget<Text>(find.byKey(const ValueKey('ps_sm_text'))).textSpan!.toPlainText();
+      expect(noteText(), 'ps_sm_note', reason: 'ихчам: сукут — фақат асосий гап');
+      // «Нега арзон?» — эга матнининг «Сабаби: …» қисми очилади, тугма йўқолади.
+      await tester.tap(find.byKey(const ValueKey('ps_sm_why_btn')));
+      await tester.pumpAndSettle();
+      expect(noteText(), 'ps_sm_note ps_sm_why');
+      expect(find.byKey(const ValueKey('ps_sm_why_btn')), findsNothing);
       // Изоҳ қидирув майдонидан ТЕПАДА.
       expect(tester.getTopLeft(find.byKey(const ValueKey('ps_sm_note'))).dy,
           lessThan(tester.getTopLeft(find.byKey(const ValueKey('ps_query'))).dy));
       await tester.tap(find.byKey(const ValueKey('ps_sm_go')));
       await tester.pumpAndSettle();
-      expect(smOpened, ['sm']);
-      expect(svc.queries, isEmpty, reason: 'тугма қидирувни бошламайди');
+      await tester.tap(find.byKey(const ValueKey('ps_fc_go')));
+      await tester.pumpAndSettle();
+      expect(smOpened, ['sm', 'food_city']);
+      expect(svc.queries, isEmpty, reason: 'тугмалар қидирувни бошламайди');
     });
 
-    testWidgets('батч 153: `supermarket` модули ёпиқ — изоҳ ва тугма йўқ', (tester) async {
+    testWidgets('батч 153: `supermarket` модули ёпиқ — изоҳ ва иккала тугма йўқ (FOOD City ҳам шу дарвоза)', (tester) async {
       final svc = _Svc(PriceSearchResult.fromMap(const {'offers': [], 'partial': false}));
       await _pump(tester, screen(svc, smOpen: false));
       expect(find.byKey(const ValueKey('ps_sm_note')), findsNothing);
       expect(find.byKey(const ValueKey('ps_sm_go')), findsNothing);
+      expect(find.byKey(const ValueKey('ps_fc_go')), findsNothing);
     });
 
-    test('батч 153: изоҳ калитлари учала тилда (эга матни)', () {
+    testWidgets('батч 153: катта шрифт (1,3×, ҳақиқий uz_Cyrl матни) — тошмайди, иккала тугма кўринади', (tester) async {
+      final svc = _Svc(PriceSearchResult.fromMap(const {'offers': [], 'partial': false}));
+      tester.view.physicalSize = const Size(412 * 2, 915 * 2);
+      tester.view.devicePixelRatio = 2;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(l10nApp(home: screen(svc), delegate: JsonL10nDelegate('uz_Cyrl'), textScale: 1.3));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('FOOD City', findRichText: true), findsWidgets, reason: 'ҳақиқий матн');
+      expect(tester.takeException(), isNull);
+      var note = tester.getRect(find.byKey(const ValueKey('ps_sm_note')));
+      for (final k in ['ps_sm_go', 'ps_fc_go']) {
+        final b = tester.getRect(find.byKey(ValueKey(k)));
+        expect(b.bottom, lessThanOrEqualTo(note.bottom), reason: k);
+        expect(b.right, lessThanOrEqualTo(note.right), reason: k);
+      }
+      expect(note.height, lessThan(915 * 0.36), reason: 'ихчам (ёпиқ ҳолат)');
+      // Очилганда ҳам 40 % дан ошмайди (ичида айланади), тошиш йўқ.
+      await tester.tap(find.byKey(const ValueKey('ps_sm_why_btn')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      note = tester.getRect(find.byKey(const ValueKey('ps_sm_note')));
+      expect(note.height, lessThanOrEqualTo(915 * 0.4 + 12 + 0.5), reason: '40 % + тепадаги 12 px ҳошия');
+    });
+
+    test('батч 153: изоҳ калитлари учала тилда (эга матни 2026-12-20)', () {
       for (final l in ['uz_Cyrl', 'uz_Latn', 'ru']) {
         final m = loadLang(l);
-        for (final k in ['ps_sm_note', 'ps_sm_go']) {
+        for (final k in ['ps_sm_note', 'ps_sm_why', 'ps_sm_why_btn', 'ps_sm_go', 'ps_fc_go']) {
           expect(m[k]?.trim().isNotEmpty, isTrue, reason: '$l: $k');
         }
+        expect(m['ps_sm_note'], contains('FOOD City'), reason: l);
+        expect(m['ps_fc_go'], contains('FOOD City'), reason: l);
       }
-      expect(loadLang('uz_Cyrl')['ps_sm_note'], contains('бозорма-бозор юришингиз шарт эмас'));
+      // Эга матни сўзма-сўз (иккала қисм бирга).
+      final cyr = loadLang('uz_Cyrl');
+      expect(
+        '${cyr['ps_sm_note']} ${cyr['ps_sm_why']}',
+        "AVA Супермаркет ва FOOD City'дан харид қилиш анча арзон — ҳам вақт, ҳам пул тежайсиз, бозорма-бозор "
+        'юришингиз шарт эмас. Сабаби: маҳсулотлар улгуржи савдогарлардан улгуржи нархларда олинади ва AVA '
+        'харидорлари ўртасида тақсимланади — кўпчилик биргаликда олгани учун ҳар бир харидорга нарх арзонроқ тушади.',
+      );
     });
 
     testWidgets('SM плиткаси: «AVA Супермаркет», ҳамкор/жой йўқ, ёзиш йўқ, энг кам миқдор 0,5 кг; чаканада ёзиш бор',

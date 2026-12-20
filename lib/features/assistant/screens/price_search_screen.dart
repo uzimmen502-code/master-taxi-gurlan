@@ -15,6 +15,7 @@ import '../../supermarket/data/sm_price_index_repository.dart';
 import '../../supermarket/data/supermarket_repository.dart' show SupermarketAccessCache, smTaxonomyCachedOrLoad;
 import '../../supermarket/domain/sm_price_index.dart';
 import '../../supermarket/domain/sm_qty.dart' show smFormatQty;
+import '../../supermarket/screens/sm_food_city_screen.dart' show openFoodCity;
 import '../../supermarket/screens/supermarket_home_screen.dart' show openSupermarketWith;
 import '../../supermarket/supermarket_controller.dart' show smBuyerRegionOf;
 import '../../tv_market/domain/price_unit.dart';
@@ -143,6 +144,7 @@ class PriceSearchScreen extends StatefulWidget {
     this.openSupermarketOffer,
     this.supermarketOpen,
     this.openSupermarket,
+    this.openFoodCityFn,
   });
 
   /// Тест учун: `supermarket` модул дарвозаси (сукут — [ServiceConfigHolder.isOpenable]); ёпиқ бўлса тепадаги
@@ -151,6 +153,10 @@ class PriceSearchScreen extends StatefulWidget {
 
   /// Тест учун: [Супермаркетга ўтиш] (сукут — [openSupermarketWith], мавжуд очиш оқими).
   final Future<void> Function(NavigatorState nav)? openSupermarket;
+
+  /// Тест учун: [FOOD City'га ўтиш] (сукут — [openFoodCity], бош саҳифа FOOD City карточкасининг ўша оқими; дарвоза —
+  /// ўша `supermarket` модули).
+  final Future<void> Function(NavigatorState nav)? openFoodCityFn;
 
   /// Тест учун: охирги қидирувлар хотираси (сукут — SharedPreferences).
   final PriceSearchRecentStore? recent;
@@ -391,31 +397,79 @@ class _PriceSearchScreenState extends State<PriceSearchScreen> {
     ));
   }
 
-  /// Супермаркет изоҳи (эга матни) ва тугмаси — мавжуд Супермаркет очиш оқими ([openSupermarketWith]).
+  /// «Нега арзон?» очилганми (эга матнининг «Сабаби: …» қисми; ихчамлик учун сукут — ёпиқ).
+  bool _smWhyOpen = false;
+
+  /// Супермаркет ва FOOD City изоҳи (эга матни, 2026-12-20) ва иккита тугма — мавжуд очиш оқимлари
+  /// ([openSupermarketWith], [openFoodCity]). Иккаласининг дарвозаси — `supermarket` модули (FOOD City — Супермаркет
+  /// ичидаги «Озиқ-овқат» йўналиши; бош саҳифа карточкаси ҳам шу дарвоза билан). Ихчам: асосий гап доим, «Сабаби: …» —
+  /// «Нега арзон?» босилса; иккала тугма бир қаторда (катта шрифтда матни тугма ичида 2 қатор); баландлиги экраннинг 40 % идан
+  /// ошмайди (ичида айланади — клавиатура очиқ бўлса ҳам қидирув майдони сиғади).
   Widget _smNote(BuildContext context) {
     final c = context.ava;
+    // Иккала тугма бир қаторда, тенг энда (матн катталашса — тугма ичида 2 қаторга ўтади).
+    final style = TextButton.styleFrom(
+      backgroundColor: c.surface,
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+      minimumSize: const Size(0, 40),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      textStyle: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+    );
+    Widget go(String key, String label, Future<void> Function(NavigatorState nav) open) => Expanded(
+          child: TextButton(
+            key: ValueKey(key),
+            style: style,
+            onPressed: () => open(Navigator.of(context)),
+            child: Text(label, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis),
+          ),
+        );
+    final text = TextStyle(fontSize: 13, height: 1.35, color: c.ink);
     return Container(
       key: const ValueKey('ps_sm_note'),
       margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.4),
       decoration: BoxDecoration(color: c.brandSoft, borderRadius: BorderRadius.circular(14)),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(context.tr('ps_sm_note'), style: TextStyle(fontSize: 13.5, height: 1.35, color: c.ink)),
-          Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: TextButton.icon(
-              key: const ValueKey('ps_sm_go'),
-              onPressed: () {
-                final nav = Navigator.of(context);
-                (widget.openSupermarket ?? (n) => openSupermarketWith(n))(nav);
-              },
-              icon: const Icon(Icons.shopping_basket_outlined, size: 18),
-              label: Text(context.tr('ps_sm_go')),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text.rich(
+              TextSpan(children: [
+                TextSpan(text: context.tr('ps_sm_note')),
+                if (_smWhyOpen) TextSpan(text: ' ${context.tr('ps_sm_why')}'),
+              ]),
+              key: const ValueKey('ps_sm_text'),
+              style: text,
             ),
-          ),
-        ],
+            if (!_smWhyOpen)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: InkWell(
+                  key: const ValueKey('ps_sm_why_btn'),
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () => setState(() => _smWhyOpen = true),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Text(
+                      context.tr('ps_sm_why_btn'),
+                      style: text.copyWith(fontWeight: FontWeight.w700, decoration: TextDecoration.underline),
+                    ),
+                  ),
+                ),
+              )
+            else
+              const SizedBox(height: 8),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                go('ps_sm_go', context.tr('ps_sm_go'), widget.openSupermarket ?? (n) => openSupermarketWith(n)),
+                const SizedBox(width: 8),
+                go('ps_fc_go', context.tr('ps_fc_go'), widget.openFoodCityFn ?? (n) => openFoodCity(n)),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

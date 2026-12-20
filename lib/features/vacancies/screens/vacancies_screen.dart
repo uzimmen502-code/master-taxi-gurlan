@@ -9,6 +9,7 @@ import '../../../core/theme/ava_tokens.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../models/job_ad.dart';
 import '../../../repositories/jobs_repository.dart';
+import '../../../shared/widgets/market_add_button.dart';
 import '../domain/job_vacancy.dart';
 import 'vacancy_detail_screen.dart';
 import 'vacancy_form_screen.dart';
@@ -88,11 +89,11 @@ class _VacanciesScreenState extends State<VacanciesScreen> {
           child: Text(context.tr('vac_title'), key: const ValueKey('vac_appbar_title')),
         ),
         actions: [
-          IconButton(
+          // Анъанавий қизил «+» — бозорлардаги [MarketAddButton] (эга 2026-12-20, батч 153 4-банд); амали ўша.
+          MarketAddButton(
             key: const ValueKey('vac_add'),
             tooltip: context.tr('vac_add'),
-            icon: const Icon(Icons.add_rounded),
-            onPressed: _add,
+            onTap: _add,
           ),
         ],
       ),

@@ -12,6 +12,7 @@ import 'package:ava_gurlan/features/vacancies/screens/vacancies_screen.dart';
 import 'package:ava_gurlan/features/vacancies/screens/vacancy_detail_screen.dart';
 import 'package:ava_gurlan/features/vacancies/screens/vacancy_form_screen.dart';
 import 'package:ava_gurlan/models/job_ad.dart';
+import 'package:ava_gurlan/shared/widgets/market_add_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -269,6 +270,18 @@ void main() {
     expect(find.byKey(const ValueKey('vac_appbar_title')), findsOneWidget);
     expect(find.ancestor(of: find.byKey(const ValueKey('vac_appbar_title')), matching: find.byType(FittedBox)), findsOneWidget);
     expect(t.takeException(), isNull);
+  });
+
+  testWidgets('батч 153: «+» — анъанавий қизил (бозорлардаги MarketAddButton), AppBar\'да', (t) async {
+    await t.pumpWidget(_app(VacanciesScreen(watch: (_) => Stream.value(const <JobAd>[]))));
+    await t.pump();
+    final add = find.byKey(const ValueKey('vac_add'));
+    expect(t.widget(add), isA<MarketAddButton>());
+    expect(find.descendant(of: find.byType(AppBar), matching: add), findsOneWidget);
+    final box = t.widget<Container>(find.descendant(of: add, matching: find.byType(Container)));
+    expect((box.decoration! as BoxDecoration).color, MarketAddButton.red);
+    expect(find.descendant(of: find.byType(AppBar), matching: find.byType(IconButton)), findsNothing,
+        reason: 'эски оддий IconButton «+» қолмади');
   });
 
   group('Ўз вакансиясини ўчириш (эга 2026-12-03)', () {

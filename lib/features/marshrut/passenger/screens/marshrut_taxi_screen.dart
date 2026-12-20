@@ -25,6 +25,7 @@ import '../../driver/screens/driver_register_marshrut_screen.dart';
 import '../../../../services/location_service.dart';
 import '../../../../services/user_role_sync.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../driver_hub/open_driver_work.dart' show DriverPlusButton;
 import '../models/marshrut_route_pair.dart';
 import '../utils/marshrut_popular_routes.dart';
 import '../utils/marshrut_filter_hint.dart';
@@ -661,6 +662,8 @@ class _MarshrutTaxiViewState extends State<_MarshrutTaxiView> {
         backgroundColor: AppColors.appBar,
         foregroundColor: AppColors.onPrimary,
         elevation: 0,
+        // Қизил «+» = «Ҳайдовчи бўлиш» («＋» менюсидаги ўша оқим; батч 153 5-банд).
+        actions: const [DriverPlusButton()],
       ),
       body: Column(children: [
           if (c.isBlockActive && c.effectiveCancelCount >= 7)

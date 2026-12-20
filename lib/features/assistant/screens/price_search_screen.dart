@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
@@ -397,16 +399,15 @@ class _PriceSearchScreenState extends State<PriceSearchScreen> {
     ));
   }
 
-  /// «Нега арзон?» очилганми (эга матнининг «Сабаби: …» қисми; ихчамлик учун сукут — ёпиқ).
-  bool _smWhyOpen = false;
-
-  /// Супермаркет ва FOOD City изоҳи (эга матни, 2026-12-20) ва иккита тугма — мавжуд очиш оқимлари
-  /// ([openSupermarketWith], [openFoodCity]). Иккаласининг дарвозаси — `supermarket` модули (FOOD City — Супермаркет
-  /// ичидаги «Озиқ-овқат» йўналиши; бош саҳифа карточкаси ҳам шу дарвоза билан). Ихчам: асосий гап доим, «Сабаби: …» —
-  /// «Нега арзон?» босилса; иккала тугма бир қаторда (катта шрифтда матни тугма ичида 2 қатор); баландлиги экраннинг 40 % идан
-  /// ошмайди (ичида айланади — клавиатура очиқ бўлса ҳам қидирув майдони сиғади).
+  /// Супермаркет ва FOOD City изоҳи (эга матни, 2026-12-20 — «Сабаби: …» билан ТЎЛИҚ, доим) ва иккита тугма — мавжуд
+  /// очиш оқимлари ([openSupermarketWith], [openFoodCity]). Иккаласининг дарвозаси — `supermarket` модули (FOOD City —
+  /// Супермаркет ичидаги «Озиқ-овқат» йўналиши; бош саҳифа карточкаси ҳам шу дарвоза билан). Иккала тугма бир қаторда
+  /// (катта шрифтда матни тугма ичида 2 қатор). Баландлиги чекланган (клавиатура очиқ бўлса ҳам қидирув майдони
+  /// сиғади; ошса — фақат матн ичида айланади, тугмалар доим кўринади).
   Widget _smNote(BuildContext context) {
     final c = context.ava;
+    final mq = MediaQuery.of(context);
+    final free = mq.size.height - mq.viewInsets.bottom - mq.padding.top - kToolbarHeight;
     // Иккала тугма бир қаторда, тенг энда (матн катталашса — тугма ичида 2 қаторга ўтади).
     final style = TextButton.styleFrom(
       backgroundColor: c.surface,
@@ -427,49 +428,30 @@ class _PriceSearchScreenState extends State<PriceSearchScreen> {
     return Container(
       key: const ValueKey('ps_sm_note'),
       margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.4),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      // Клавиатура очиқ — бўш жойнинг 40 %; ёпиқ — 60 % (катта шрифтда ҳам тўлиқ матн кўринади).
+      constraints: BoxConstraints(maxHeight: math.max(140, free * (mq.viewInsets.bottom > 0 ? 0.4 : 0.6))),
       decoration: BoxDecoration(color: c.brandSoft, borderRadius: BorderRadius.circular(14)),
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text.rich(
-              TextSpan(children: [
-                TextSpan(text: context.tr('ps_sm_note')),
-                if (_smWhyOpen) TextSpan(text: ' ${context.tr('ps_sm_why')}'),
-              ]),
-              key: const ValueKey('ps_sm_text'),
-              style: text,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Сиғмаса — фақат матн ичида айланади; тугмалар доим кўринади.
+          Flexible(
+            child: SingleChildScrollView(
+              child: Text(context.tr('ps_sm_note'), key: const ValueKey('ps_sm_text'), style: text),
             ),
-            if (!_smWhyOpen)
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: InkWell(
-                  key: const ValueKey('ps_sm_why_btn'),
-                  borderRadius: BorderRadius.circular(8),
-                  onTap: () => setState(() => _smWhyOpen = true),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    child: Text(
-                      context.tr('ps_sm_why_btn'),
-                      style: text.copyWith(fontWeight: FontWeight.w700, decoration: TextDecoration.underline),
-                    ),
-                  ),
-                ),
-              )
-            else
-              const SizedBox(height: 8),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                go('ps_sm_go', context.tr('ps_sm_go'), widget.openSupermarket ?? (n) => openSupermarketWith(n)),
-                const SizedBox(width: 8),
-                go('ps_fc_go', context.tr('ps_fc_go'), widget.openFoodCityFn ?? (n) => openFoodCity(n)),
-              ],
-            ),
-          ],
-        ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              go('ps_sm_go', context.tr('ps_sm_go'), widget.openSupermarket ?? (n) => openSupermarketWith(n)),
+              const SizedBox(width: 8),
+              go('ps_fc_go', context.tr('ps_fc_go'), widget.openFoodCityFn ?? (n) => openFoodCity(n)),
+            ],
+          ),
+        ],
       ),
     );
   }

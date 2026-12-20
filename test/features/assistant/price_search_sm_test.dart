@@ -248,12 +248,8 @@ void main() {
       final smOpened = <String>[];
       await _pump(tester, screen(svc, smOpened: smOpened));
       expect(find.byKey(const ValueKey('ps_sm_note')), findsOneWidget);
-      String noteText() => tester.widget<Text>(find.byKey(const ValueKey('ps_sm_text'))).textSpan!.toPlainText();
-      expect(noteText(), 'ps_sm_note', reason: 'ихчам: сукут — фақат асосий гап');
-      // «Нега арзон?» — эга матнининг «Сабаби: …» қисми очилади, тугма йўқолади.
-      await tester.tap(find.byKey(const ValueKey('ps_sm_why_btn')));
-      await tester.pumpAndSettle();
-      expect(noteText(), 'ps_sm_note ps_sm_why');
+      // Эга матни доим ТЎЛИҚ (координатор 2026-12-20: «Нега арзон?» йиғиш бекор).
+      expect(tester.widget<Text>(find.byKey(const ValueKey('ps_sm_text'))).data, 'ps_sm_note');
       expect(find.byKey(const ValueKey('ps_sm_why_btn')), findsNothing);
       // Изоҳ қидирув майдонидан ТЕПАДА.
       expect(tester.getTopLeft(find.byKey(const ValueKey('ps_sm_note'))).dy,
@@ -281,36 +277,55 @@ void main() {
       addTearDown(tester.view.reset);
       await tester.pumpWidget(l10nApp(home: screen(svc), delegate: JsonL10nDelegate('uz_Cyrl'), textScale: 1.3));
       await tester.pumpAndSettle();
-      expect(find.textContaining('FOOD City', findRichText: true), findsWidgets, reason: 'ҳақиқий матн');
+      expect(find.textContaining('улгуржи савдогарлардан'), findsOneWidget, reason: 'тўлиқ ҳақиқий матн («Сабаби»)');
       expect(tester.takeException(), isNull);
-      var note = tester.getRect(find.byKey(const ValueKey('ps_sm_note')));
+      final note = tester.getRect(find.byKey(const ValueKey('ps_sm_note')));
       for (final k in ['ps_sm_go', 'ps_fc_go']) {
         final b = tester.getRect(find.byKey(ValueKey(k)));
         expect(b.bottom, lessThanOrEqualTo(note.bottom), reason: k);
         expect(b.right, lessThanOrEqualTo(note.right), reason: k);
       }
-      expect(note.height, lessThan(915 * 0.36), reason: 'ихчам (ёпиқ ҳолат)');
-      // Очилганда ҳам 40 % дан ошмайди (ичида айланади), тошиш йўқ.
-      await tester.tap(find.byKey(const ValueKey('ps_sm_why_btn')));
+      // Клавиатура ёпиқ: бўш жойнинг 60 % идан ошмайди (+ тепадаги 12 px ҳошия) — қидирув майдони доим кўринади.
+      expect(note.height, lessThanOrEqualTo((915 - kToolbarHeight) * 0.6 + 12 + 0.5));
+      expect(tester.getRect(find.byKey(const ValueKey('ps_query'))).bottom, lessThan(915));
+    });
+
+    testWidgets('батч 153: клавиатура очиқ (1,3×) — изоҳ кичраяди (ичида айланади), тошиш йўқ', (tester) async {
+      final svc = _Svc(PriceSearchResult.fromMap(const {'offers': [], 'partial': false}));
+      tester.view.physicalSize = const Size(412 * 2, 915 * 2);
+      tester.view.devicePixelRatio = 2;
+      tester.view.viewInsets = const FakeViewPadding(bottom: 330 * 2);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(l10nApp(
+        home: screen(svc, recent: _MemRecent(['гуруч']), popular: ['Олма']),
+        delegate: JsonL10nDelegate('uz_Cyrl'),
+        textScale: 1.3,
+      ));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      note = tester.getRect(find.byKey(const ValueKey('ps_sm_note')));
-      expect(note.height, lessThanOrEqualTo(915 * 0.4 + 12 + 0.5), reason: '40 % + тепадаги 12 px ҳошия');
+      expect(tester.getRect(find.byKey(const ValueKey('ps_query'))).bottom, lessThan(915 - 330));
+      // Матн ичида айланади, тугмалар изоҳ ичида кўринади.
+      final note = tester.getRect(find.byKey(const ValueKey('ps_sm_note')));
+      for (final k in ['ps_sm_go', 'ps_fc_go']) {
+        expect(tester.getRect(find.byKey(ValueKey(k))).bottom, lessThanOrEqualTo(note.bottom), reason: k);
+      }
     });
 
     test('батч 153: изоҳ калитлари учала тилда (эга матни 2026-12-20)', () {
       for (final l in ['uz_Cyrl', 'uz_Latn', 'ru']) {
         final m = loadLang(l);
-        for (final k in ['ps_sm_note', 'ps_sm_why', 'ps_sm_why_btn', 'ps_sm_go', 'ps_fc_go']) {
+        for (final k in ['ps_sm_note', 'ps_sm_go', 'ps_fc_go']) {
           expect(m[k]?.trim().isNotEmpty, isTrue, reason: '$l: $k');
         }
         expect(m['ps_sm_note'], contains('FOOD City'), reason: l);
         expect(m['ps_fc_go'], contains('FOOD City'), reason: l);
+        expect(m.containsKey('ps_sm_why'), isFalse, reason: '$l: йиғиш бекор — бир калит');
+        expect(m.containsKey('ps_sm_why_btn'), isFalse, reason: l);
       }
-      // Эга матни сўзма-сўз (иккала қисм бирга).
+      // Эга матни сўзма-сўз.
       final cyr = loadLang('uz_Cyrl');
       expect(
-        '${cyr['ps_sm_note']} ${cyr['ps_sm_why']}',
+        cyr['ps_sm_note'],
         "AVA Супермаркет ва FOOD City'дан харид қилиш анча арзон — ҳам вақт, ҳам пул тежайсиз, бозорма-бозор "
         'юришингиз шарт эмас. Сабаби: маҳсулотлар улгуржи савдогарлардан улгуржи нархларда олинади ва AVA '
         'харидорлари ўртасида тақсимланади — кўпчилик биргаликда олгани учун ҳар бир харидорга нарх арзонроқ тушади.',

@@ -7,38 +7,49 @@ import '../../../core/theme/ava_tokens.dart' show AvaLight;
 import '../../supermarket/domain/sm_holiday.dart' show HolidayOccasion, nextOccasionDate, smTashkentDate;
 
 /// Робот 1-босқичи (эга 2026-12-20, «маъқул, роботни биринчи босқичдан бошла»; тасдиқланган намуна
-/// `ava_robot_live.html`: `MOVES.wander/edge/float/peek`, `loop`, `setLook`) — соф мантиқ (тест учун).
+/// `ava_robot_live.html`) — соф мантиқ (тест учун).
 ///
-/// Бош экранда эркин юриш (аввалги 20 с патрул ўрнига): ҳар ҳаракатда [kAvaWanderEdgeShare] (85 %) — периметр
-/// бўйлаб хаотик мўралаш (чап/ўнг четдан ярим чиқиб, қия; хавфсиз оралиқнинг тепа/пастки чегарасида эгилиб),
-/// қолгани (15 %) — экран устида сузиш (хавфсиз оралиқ ичида тасодифий нуқта). Ҳар тўхташ 2–5,5 с.
+/// Бош экранда эркин юриш — ВАҚТ бўйича такрорланадиган давра (эга 2026-12-20, аниқлаштириш: «10 секунд бўлса шу
+/// вақтнинг … ида экран периметри бўйича мўралаб юрсин, қолган … вақт давомида экран бўйлаб сузиб юрсин»; кейин —
+/// «8 с / 2 с», «периметр бўйлаб доим мўралаб»): [kAvaWanderCycle] нинг [kAvaWanderEdgeShare] қисмида робот хавфсиз
+/// оралиқ периметри ([AvaWanderLoop]) бўйлаб ТЎХТОВСИЗ сирпанади ва доим мўралаш ҳолатида: чап/ўнг четда ярим
+/// яширинган ва ичкарига қия; оралиқнинг тепа чегарасида — тескари осилиб пастга мўралайди, пастки чегарасида —
+/// эгилиб; бурчакларда қиялик силлиқ айланади. Қолган вақтда — экран ичидан бошқа томонга сузиб ўтади (тўлиқ
+/// кўринади). Тепа 120 px ва пастки 150 px (хавфсиз оралиқ) — ўзгармайди.
 
-/// Бир ҳаракат (жойдан жойга) — силлиқ (намунада 1,2 с).
+/// Давра (эга 2026-12-20: «8 с / 2 с»).
+const kAvaWanderCycle = Duration(seconds: 10);
+
+/// Даврнинг периметр бўйлаб мўралаш улуши (қолгани — экран устида сузиш).
+const kAvaWanderEdgeShare = 0.8;
+
+double get kAvaWanderCycleSeconds => kAvaWanderCycle.inMicroseconds / 1e6;
+
+/// Периметр қисми (8 с) ва сузиш қисми (2 с), сонияларда.
+double get kAvaWanderEdgeSeconds => kAvaWanderCycleSeconds * kAvaWanderEdgeShare;
+double get kAvaWanderFloatSeconds => kAvaWanderCycleSeconds - kAvaWanderEdgeSeconds;
+
+/// Периметр бўйлаб тезлик (px/с) — секин сирпаниш.
+const kAvaWanderSpeed = 60.0;
+
+/// Дам олиш жойидан периметрга ўтиш ва «четдан чиқиб келиш» ҳаракати.
+const kAvaWanderEnter = Duration(milliseconds: 600);
 const kAvaWanderMove = Duration(milliseconds: 1200);
 
-/// Тўхташ оралиғи (эга 2026-12-20: «Тўхташ 2–5,5 с»).
-const kAvaWanderPauseMin = Duration(seconds: 2);
-const kAvaWanderPauseMax = Duration(milliseconds: 5500);
-
-/// Периметр бўйлаб мўралаш улуши (қолгани — экран устида сузиш).
-const kAvaWanderEdgeShare = 0.85;
-
-/// Периметр ичида (намунадаги `edge`): чап 35 %, ўнг 35 %, тепа чегара 15 %, пастки чегара 15 %.
-const kAvaWanderEdgeLeft = 0.35;
-const kAvaWanderEdgeRight = 0.35;
-const kAvaWanderEdgeTop = 0.15;
-
-/// Чап/ўнг четда роботнинг кўринадиган қисми («ярим чиқиб») ва қиялиги (намунада 18°).
+/// Чап/ўнг четда роботнинг кўринадиган қисми («ярим яширинган») ва ичкарига қиялиги (намунада 18°).
 const kAvaWanderEdgeVisible = 0.6;
 const kAvaWanderEdgeTilt = math.pi / 10;
 
-/// Пастки чегарада эгилиш (намунада −8°); тепа чегарада — тескари осилиб (намунада 180°).
-const kAvaWanderBottomTilt = -math.pi / 22.5;
+/// Оралиқ тепасида — тескари осилиб пастга мўралаш (намунадаги `peekT`, 180°); пастида — эгилиш (`peekB`, −8°).
 const kAvaWanderTopTilt = math.pi;
+const kAvaWanderBottomTilt = -math.pi / 22.5;
+
+/// Бурчакда қиялик шу масофада (px) силлиқ алмашади.
+const kAvaWanderCorner = 70.0;
 
 enum AvaWanderKind { edgeLeft, edgeRight, edgeTop, edgeBottom, float }
 
-/// Ҳаракат нуқтаси: робот квадратининг чап-юқори нуқтаси (экранда) ва қиялиги (радиан, соат йўналишида).
+/// Ҳолат: робот квадратининг чап-юқори нуқтаси (экранда) ва қиялиги (радиан, соат йўналишида).
 class AvaWanderStep {
   const AvaWanderStep(this.kind, this.at, this.tilt);
 
@@ -52,43 +63,152 @@ class AvaWanderStep {
   String toString() => 'AvaWanderStep(${kind.name}, $at, $tilt)';
 }
 
-/// Навбатдаги ҳаракат нуқтаси. [lane] — робот ТЕПА четининг хавфсиз оралиғи (тепа 120 px ва пастки 150 px дан
-/// ташқарида, бош экранда — қидирув майдончаси остида); ҳамма нуқталар шу оралиқда. [robot] — робот ўлчами,
-/// [margin] — экран четидан оддий ҳошия. Тасодиф — [rng] (тест учун seed'ли).
-AvaWanderStep avaWanderPick(
-  math.Random rng, {
-  required Size size,
-  required ({double top, double bottom}) lane,
-  required double robot,
-  double margin = 12,
-}) {
-  final span = math.max(0.0, lane.bottom - lane.top);
-  double y() => lane.top + rng.nextDouble() * span;
-  final xMin = margin;
-  final xMax = math.max(xMin, size.width - margin - robot);
-  double x() => xMin + rng.nextDouble() * (xMax - xMin);
-  if (rng.nextDouble() >= kAvaWanderEdgeShare) {
-    return AvaWanderStep(AvaWanderKind.float, Offset(x(), y()), 0);
-  }
-  final r = rng.nextDouble();
-  final hidden = (1 - kAvaWanderEdgeVisible) * robot;
-  if (r < kAvaWanderEdgeLeft) {
-    return AvaWanderStep(AvaWanderKind.edgeLeft, Offset(-hidden, y()), kAvaWanderEdgeTilt);
-  }
-  if (r < kAvaWanderEdgeLeft + kAvaWanderEdgeRight) {
-    return AvaWanderStep(AvaWanderKind.edgeRight, Offset(size.width - robot + hidden, y()), -kAvaWanderEdgeTilt);
-  }
-  if (r < kAvaWanderEdgeLeft + kAvaWanderEdgeRight + kAvaWanderEdgeTop) {
-    return AvaWanderStep(AvaWanderKind.edgeTop, Offset(x(), lane.top), kAvaWanderTopTilt);
-  }
-  return AvaWanderStep(AvaWanderKind.edgeBottom, Offset(x(), lane.top + span), kAvaWanderBottomTilt);
+double _wrapAngle(double a) {
+  var x = (a + math.pi) % (2 * math.pi);
+  if (x < 0) x += 2 * math.pi;
+  return x - math.pi;
 }
 
-/// Тўхташ: [kAvaWanderPauseMin]…[kAvaWanderPauseMax] оралиғида тасодифий.
-Duration avaWanderPause(math.Random rng) {
-  final lo = kAvaWanderPauseMin.inMilliseconds;
-  final hi = kAvaWanderPauseMax.inMilliseconds;
-  return Duration(milliseconds: lo + (rng.nextDouble() * (hi - lo)).round());
+/// Бурчакни энг қисқа йўл билан алмаштириш ([a] → [b], `t` 0…1).
+double avaLerpAngle(double a, double b, double t) => a + _wrapAngle(b - a) * t;
+
+/// Хавфсиз оралиқ периметри (робот чап-юқори нуқтаси учун тўртбурчак): чап/ўнг — экран четидан ярим чиқиб
+/// ([kAvaWanderEdgeVisible]), тепа/паст — [lane] (тепа 120 px / пастки 150 px дан ташқарида, бош экранда —
+/// қидирув остида). Масофа `d` соат йўналишида тепа-чап бурчакдан: тепа (чапдан ўнгга) → ўнг (пастга) → паст
+/// (ўнгдан чапга) → чап (тепага).
+class AvaWanderLoop {
+  AvaWanderLoop({required this.size, required ({double top, double bottom}) lane, required this.robot, this.margin = 12})
+      : hidden = (1 - kAvaWanderEdgeVisible) * robot,
+        top = lane.top,
+        bottom = math.max(lane.top, lane.bottom);
+
+  final Size size;
+  final double robot;
+  final double margin;
+  final double hidden;
+  final double top;
+  final double bottom;
+
+  double get left => -hidden;
+  double get right => size.width - robot + hidden;
+  double get _w => right - left;
+  double get _h => bottom - top;
+  double get length => 2 * _w + 2 * _h;
+
+  double wrap(double d) {
+    final l = length;
+    if (l <= 0) return 0;
+    final x = d % l;
+    return x < 0 ? x + l : x;
+  }
+
+  static const _tilts = [kAvaWanderTopTilt, -kAvaWanderEdgeTilt, kAvaWanderBottomTilt, kAvaWanderEdgeTilt];
+  static const _kinds = [AvaWanderKind.edgeTop, AvaWanderKind.edgeRight, AvaWanderKind.edgeBottom, AvaWanderKind.edgeLeft];
+
+  /// Периметрдаги [d] нуқта: жой, қиялик (бурчакда силлиқ) ва томон.
+  AvaWanderStep point(double d) {
+    final w = _w, h = _h;
+    final x = wrap(d);
+    final int side;
+    final double u, len;
+    final Offset at;
+    if (x < w) {
+      side = 0;
+      u = x;
+      len = w;
+      at = Offset(left + x, top);
+    } else if (x < w + h) {
+      side = 1;
+      u = x - w;
+      len = h;
+      at = Offset(right, top + u);
+    } else if (x < 2 * w + h) {
+      side = 2;
+      u = x - w - h;
+      len = w;
+      at = Offset(right - u, bottom);
+    } else {
+      side = 3;
+      u = x - 2 * w - h;
+      len = h;
+      at = Offset(left, bottom - u);
+    }
+    final base = _tilts[side];
+    final cz = math.min(kAvaWanderCorner, len / 2);
+    var tilt = base;
+    if (cz > 0 && u < cz) {
+      tilt = avaLerpAngle(_tilts[(side + 3) % 4], base, 0.5 + 0.5 * u / cz);
+    } else if (cz > 0 && len - u < cz) {
+      tilt = avaLerpAngle(_tilts[(side + 1) % 4], base, 0.5 + 0.5 * (len - u) / cz);
+    } else if (cz <= 0) {
+      tilt = avaLerpAngle(_tilts[(side + 3) % 4], _tilts[(side + 1) % 4], 0.5);
+    }
+    return AvaWanderStep(_kinds[side], at, tilt);
+  }
+
+  /// [p] (робот чап-юқори нуқтаси) га энг яқин периметр нуқтасининг масофаси.
+  double nearest(Offset p) {
+    final x = p.dx.clamp(left, right).toDouble();
+    final y = p.dy.clamp(top, bottom).toDouble();
+    final dTop = y - top, dRight = right - x, dBottom = bottom - y, dLeft = x - left;
+    final m = [dTop, dRight, dBottom, dLeft].reduce(math.min);
+    if (m == dTop) return x - left;
+    if (m == dRight) return _w + (y - top);
+    if (m == dBottom) return _w + _h + (right - x);
+    return 2 * _w + _h + (bottom - y);
+  }
+}
+
+/// Битта давра режаси: периметрда [start] дан [dir] йўналишда сирпаниш, кейин [control] орқали [floatTo] га сузиш.
+class AvaWanderCycle {
+  const AvaWanderCycle({
+    required this.loop,
+    required this.start,
+    required this.dir,
+    required this.floatTo,
+    required this.control,
+  });
+
+  final AvaWanderLoop loop;
+  final double start;
+  final int dir;
+  final double floatTo;
+  final Offset control;
+
+  /// Периметр қисми охиридаги масофа (сузиш шу ердан бошланади).
+  double get edgeEnd => start + dir * kAvaWanderSpeed * kAvaWanderEdgeSeconds;
+}
+
+/// Янги давра: йўналиш тасодифий; сузиш — периметрнинг қарама-қаршироқ томонига (35–65 % узоқда), экран ичидаги
+/// тасодифий нуқта орқали (хавфсиз оралиқ ичида).
+AvaWanderCycle avaWanderCycle(math.Random rng, AvaWanderLoop loop, {required double start}) {
+  final dir = rng.nextBool() ? 1 : -1;
+  final end = start + dir * kAvaWanderSpeed * kAvaWanderEdgeSeconds;
+  final floatTo = loop.wrap(end + dir * loop.length * (0.35 + 0.3 * rng.nextDouble()));
+  final xMin = loop.margin;
+  final xMax = math.max(xMin, loop.size.width - loop.margin - loop.robot);
+  final control = Offset(
+    xMin + rng.nextDouble() * (xMax - xMin),
+    loop.top + rng.nextDouble() * (loop.bottom - loop.top),
+  );
+  return AvaWanderCycle(loop: loop, start: loop.wrap(start), dir: dir, floatTo: floatTo, control: control);
+}
+
+double _ease(double t) => (1 - math.cos(math.pi * t.clamp(0.0, 1.0))) / 2;
+
+/// Давранинг [seconds] пайтидаги ҳолати: 0…8 с — периметрда (доим мўралаб), 8…10 с — сузиш (силлиқ, тўлиқ кўринади).
+/// Давра охирида робот кейинги давра бошида ([AvaWanderCycle.floatTo]) туради — ҳаракат узилмайди.
+AvaWanderStep avaWanderPose(AvaWanderCycle c, double seconds) {
+  final s = seconds.clamp(0.0, kAvaWanderCycleSeconds).toDouble();
+  final edge = kAvaWanderEdgeSeconds;
+  if (s < edge) return c.loop.point(c.start + c.dir * kAvaWanderSpeed * s);
+  final k = _ease((s - edge) / kAvaWanderFloatSeconds);
+  final a = c.loop.point(c.edgeEnd);
+  final b = c.loop.point(c.floatTo);
+  final m = 1 - k;
+  final at = a.at * (m * m) + c.control * (2 * m * k) + b.at * (k * k);
+  final tilt = k < 0.5 ? avaLerpAngle(a.tilt, 0, k * 2) : avaLerpAngle(0, b.tilt, (k - 0.5) * 2);
+  return AvaWanderStep(AvaWanderKind.float, at, tilt);
 }
 
 /// «Четдан чиқиб келиш» (бош экранга қайтганда): робот ўз томонидаги экран четидан ярим чиқиб, қия ([from]) —

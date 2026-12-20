@@ -83,6 +83,9 @@ const _box = kAvaBubbleSize + 2 * _pad;
 const _margin = 12.0;
 const _hand = 18.0;
 
+/// Силкитаётган қўл эни (баландлиги — 1,5 баравар).
+const _armW = kAvaBubbleSize * 0.3;
+
 /// Робот ТЕПА чети (дам олиш ҳолатида) учун рухсат этилган оралиқ: тепа — [kAvaBubbleTopBand] (ёки AppBar пасти,
 /// қайси катта бўлса) + сакраш баландлиги; паст — пастки [kAvaBubbleBottomBand] дан юқорида. Тур (эга 2026-12-17) ҳам
 /// роботни шу оралиқда юритади.
@@ -163,10 +166,11 @@ typedef AvaBubbleMessageRun = Future<void> Function(
 ///   ҳар сакрашда биттадан (гап 6 с), кейин одатдаги қоида;
 /// * бармоқ билан сурилади (жойи эсда), узоқ босилса — «Бугунга яшириш» / «Ўчириш»; тепа 120 px ва пастки 150 px
 ///   ёпилмайди;
-/// * ФАҚАТ бош экранда (эга 2026-12-20, робот 1-босқичи; аввалги 20 с патрул ўрнига) — эркин юриш
-///   ([avaWanderPick]): 85 % — периметр бўйлаб мўралаш (чап/ўнг четдан ярим чиқиб, қия; оралиқ тепаси/пастида
-///   эгилиб), 15 % — экран устида сузиш; ҳар тўхташ 2–5,5 с; оралиқ — [avaPatrolLane]. Бош экранга бошқа экран/табдан
-///   қайтганда — четдан чиқиб келади, бир марта сакрайди ва қўл силкитади. Гап кўринганда, тур, варақа/чат очиқ,
+/// * ФАҚАТ бош экранда (эга 2026-12-20, робот 1-босқичи; аввалги 20 с патрул ўрнига) — эркин юриш, вақт бўйича
+///   давра ([kAvaWanderCycle] 10 с): 8 с — хавфсиз оралиқ периметри бўйлаб тўхтовсиз сирпаниб доим мўралайди (чап/ўнг
+///   четда ярим яширинган ва қия, тепада тескари осилиб, пастда эгилиб), 2 с — экран ичидан сузиб ўтади
+///   ([avaWanderPose]; оралиқ — [avaPatrolLane]). Бош экранга бошқа экран/табдан қайтганда — четдан чиқиб келади,
+///   бир марта сакрайди ва қўл силкитади ([AvaRobotWaveArm]; салом балонида ҳам). Гап кўринганда, тур, варақа/чат очиқ,
 ///   бошқа таб ёки устида бошқа экран, илова фонда — яқин четга, ўша баландликка ўтиб жойида туради (бошқа
 ///   экранларда ҳам шу жойда); айлантирилса — мўралайди; сурилса — қўйилган жойидан.
 /// * Кўриниш (эга 2026-12-20, [avaRobotLookAt], Тошкент вақти): тонг — ёруғ нур ☀, кун — оддий, кеч — бир оз хира 🌙,
@@ -246,6 +250,9 @@ class AvaBubbleOverlay extends StatefulWidget {
 
 enum _Pose { out, peek }
 
+/// Эркин юриш: йўқ / периметрга кириш / четдан чиқиб келиш / давра / тўхтаб яқин четга ўтиш.
+enum _WanderMode { off, enter, entrance, cycle, settle }
+
 /// Гап: маълумот хабари ([message]), экранга мос салом ([greetingKey]) ёки совуқ очилиш саломи ([hello]).
 class _Balloon {
   const _Balloon.message(AvaBubbleMessage this.message)
@@ -319,21 +326,28 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
   /// Роботнинг бош ҳаракати — робот ёзади, ер сояси ўқийди (бир кадрда).
   final _motion = AvaRobotMotion();
 
-  /// Бош экран эркин юриши (эга 2026-12-20): битта ҳаракат ([_wFrom] → [_wTo]) фазаси 0…1. Тўхташдаги яқин четга
-  /// ўтиш ҳам шу ([_settling]).
+  /// Бош экран эркин юриши (эга 2026-12-20): давра соати ([kAvaWanderCycle], такрорланади); ҳолат —
+  /// [avaWanderPose] ([_plan] бўйича).
   late final AnimationController _wander;
 
-  /// «Четдан чиқиб келиш»даги қўл силкитиш фазаси.
+  /// Бир марталик ҳаракат ([_mFrom] → [_mTo]): периметрга кириш, четдан чиқиб келиш, тўхтаганда яқин четга ўтиш.
+  late final AnimationController _move;
+
+  /// Қўл силкитиш фазаси (четдан чиқиб келганда ва салом балонида).
   late final AnimationController _wave;
   late final math.Random _rng;
 
-  /// Юриш роботнинг жойини белгилайди (сақланган жой устига силжиш ва қиялик). `false` — робот сақланган жойда.
-  bool _wanderOwns = false;
-  bool _settling = false;
-  AvaWanderStep _wFrom = const AvaWanderStep(AvaWanderKind.float, Offset.zero, 0);
-  AvaWanderStep _wTo = const AvaWanderStep(AvaWanderKind.float, Offset.zero, 0);
+  /// Юриш ҳолати; [_WanderMode.off] — робот сақланган жойда.
+  _WanderMode _mode = _WanderMode.off;
+  AvaWanderStep _mFrom = const AvaWanderStep(AvaWanderKind.float, Offset.zero, 0);
+  AvaWanderStep _mTo = const AvaWanderStep(AvaWanderKind.float, Offset.zero, 0);
+  AvaWanderCycle? _plan;
+  double _lastT = 0;
 
-  /// Ҳаракатлар орасидаги тўхташ.
+  /// Давранинг сузиш қисми (робот тўлиқ кўринади, ер сояси бор).
+  bool _floating = false;
+
+  /// Четдан чиқиб келгач — қўл силкитиш тугагунча кутиш.
   Timer? _wanderTimer;
 
   /// Робот бош экрандан бошқа жойда (бошқа экран/таб) кўринди — бош экранга қайтганда четдан чиқиб келади.
@@ -362,7 +376,8 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
     _peek = AnimationController(vsync: this, duration: kAvaPeekDuration);
     _fade = AnimationController(vsync: this, duration: kAvaBalloonFade);
     _laugh = AnimationController(vsync: this, duration: kAvaLaughDuration);
-    _wander = AnimationController(vsync: this, duration: kAvaWanderMove);
+    _wander = AnimationController(vsync: this, duration: kAvaWanderCycle)..addListener(_onWanderTick);
+    _move = AnimationController(vsync: this, duration: kAvaWanderMove);
     _wave = AnimationController(vsync: this, duration: kAvaWaveDuration);
     _rng = widget.random ?? math.Random();
     WidgetsBinding.instance.addObserver(this);
@@ -421,6 +436,7 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
     _fade.dispose();
     _laugh.dispose();
     _wander.dispose();
+    _move.dispose();
     _wave.dispose();
     _motion.dispose();
     super.dispose();
@@ -775,10 +791,16 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
       !_snapping &&
       _c.patrolHere;
 
-  /// Юриш давом этмоқда (ҳаракат ёки тўхташ; четга ўтиш — ҳисобга олинмайди).
-  bool get _wanderActive => (_wanderTimer?.isActive ?? false) || (_wander.isAnimating && !_settling);
+  /// Юриш давом этмоқда (давра, периметрга кириш, четдан чиқиб келиш; тўхтаб четга ўтиш — ҳисобга олинмайди).
+  bool get _wanderActive =>
+      (_wanderTimer?.isActive ?? false) ||
+      _mode == _WanderMode.enter ||
+      _mode == _WanderMode.entrance ||
+      _mode == _WanderMode.cycle;
 
   ({double top, double bottom}) _lane() => avaPatrolLane(_size!, _padding, searchBottom: _patrolSearch);
+
+  AvaWanderLoop _loop() => AvaWanderLoop(size: _size!, lane: _lane(), robot: kAvaBubbleSize, margin: _margin);
 
   Rect _restRect() => avaBubbleRestRect(_size ?? Size.zero, _padding, right: _c.onRight, dy: _c.dy);
 
@@ -792,15 +814,28 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
     return span <= 0 ? 1.0 : ((top - band.top) / span).clamp(0.0, 1.0);
   }
 
-  /// Юриш белгилаган ҳозирги жой ва қиялик (ҳаракат ёки четга ўтиш фазаси бўйича; силлиқ).
-  AvaWanderStep _wanderNow() {
-    final k = Curves.easeInOutCubic.transform(_wander.value.clamp(0.0, 1.0));
-    return AvaWanderStep(_wTo.kind, Offset.lerp(_wFrom.at, _wTo.at, k)!, lerpDouble(_wFrom.tilt, _wTo.tilt, k)!);
+  /// Юриш белгилаган ҳозирги жой ва қиялик; `null` — робот сақланган жойида.
+  AvaWanderStep? _wanderNow() {
+    switch (_mode) {
+      case _WanderMode.off:
+        return null;
+      case _WanderMode.cycle:
+        final p = _plan;
+        return p == null ? null : avaWanderPose(p, _wander.value * kAvaWanderCycleSeconds);
+      case _WanderMode.enter:
+      case _WanderMode.entrance:
+      case _WanderMode.settle:
+        final k = Curves.easeInOutCubic.transform(_move.value.clamp(0.0, 1.0));
+        return AvaWanderStep(_mTo.kind, Offset.lerp(_mFrom.at, _mTo.at, k)!, avaLerpAngle(_mFrom.tilt, _mTo.tilt, k));
+    }
   }
 
-  /// Юришни ҳолатга мослайди: юриши керак бўлса — ҳозирги жойидан (тўхташдан кейин) давом этади; бош экранга бошқа
-  /// экран/табдан қайтганда — четдан чиқиб келади; тўхташи керак бўлса — яқин четга, ўша баландликка ўтади ва жойи
-  /// контроллерга ёзилади (фақат хотирада: бошқа экранларда ва турда ҳам шу жойда).
+  /// Ер сояси йўқ: периметрда мўралаб турганда (ярим яширинган/қия) ва периметрга кираётганда.
+  bool get _shadowHidden => _mode == _WanderMode.enter || (_mode == _WanderMode.cycle && !_floating);
+
+  /// Юришни ҳолатга мослайди: юриши керак бўлса — ҳозирги жойидан периметрга кириб давра бошланади; бош экранга бошқа
+  /// экран/табдан қайтганда — аввал четдан чиқиб келади; тўхташи керак бўлса — яқин четга, ўша баландликка ўтади ва
+  /// жойи контроллерга ёзилади (фақат хотирада: бошқа экранларда ва турда ҳам шу жойда).
   void _syncPatrol() {
     if (!mounted) return;
     if (_shown && _running && _size != null && !_c.patrolHere) _awayFromHome = true;
@@ -813,98 +848,136 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
     }
   }
 
+  AvaWanderStep _restStep() => AvaWanderStep(AvaWanderKind.float, _restRect().topLeft, 0);
+
   void _startWander() {
     _patrolSearch = _c.patrolTop() ?? _patrolSearch;
-    final lane = _lane();
-    final cur = _wanderOwns ? _wanderNow() : AvaWanderStep(AvaWanderKind.float, _restRect().topLeft, 0);
-    _wanderOwns = true;
-    _settling = false;
+    final cur = _wanderNow() ?? _restStep();
     _emit('patrol');
     if (_awayFromHome) {
       _awayFromHome = false;
+      final lane = _lane();
       final top = cur.at.dy.clamp(lane.top, lane.bottom).toDouble();
       final e = avaWanderEntrance(size: _size!, right: _c.onRight, top: top, robot: kAvaBubbleSize, margin: _margin);
       _emit('entrance');
-      _move(e.from, e.to, entrance: true);
+      _oneOff(_WanderMode.entrance, e.from, e.to, kAvaWanderMove, () {
+        _greetEntrance();
+        _wanderTimer?.cancel();
+        _wanderTimer = Timer(kAvaWaveDuration, () {
+          if (mounted && _patrolMoving && _mode == _WanderMode.entrance) _enterCycle();
+        });
+      });
       return;
     }
+    _enterCycle(cur);
+  }
+
+  /// Ҳозирги жойдан энг яқин периметр нуқтасига силлиқ ўтиб ([kAvaWanderEnter]) давра бошланади.
+  void _enterCycle([AvaWanderStep? from]) {
+    final cur = from ?? _wanderNow() ?? _restStep();
+    final loop = _loop();
+    final plan = avaWanderCycle(_rng, loop, start: loop.nearest(cur.at));
+    _oneOff(_WanderMode.enter, cur, avaWanderPose(plan, 0), kAvaWanderEnter, () {
+      _plan = plan;
+      _mode = _WanderMode.cycle;
+      _lastT = 0;
+      _floating = false;
+      _wander.value = 0;
+      _wander.repeat();
+      _emit('wander:edge');
+    });
+  }
+
+  /// Бир марталик ҳаракат; тугагач [done] (тўхтатилса — йўқ).
+  void _oneOff(_WanderMode mode, AvaWanderStep from, AvaWanderStep to, Duration d, VoidCallback done) {
+    _wanderTimer?.cancel();
     if (_wander.isAnimating) _wander.stop();
-    _wFrom = cur;
-    _wTo = cur;
-    _wander.value = 0;
-    _wanderTimer?.cancel();
-    _wanderTimer = Timer(avaWanderPause(_rng), _nextMove);
-  }
-
-  void _nextMove() {
-    if (!mounted || !_patrolMoving) return;
-    _patrolSearch = _c.patrolTop() ?? _patrolSearch;
-    final to = avaWanderPick(_rng, size: _size!, lane: _lane(), robot: kAvaBubbleSize, margin: _margin);
-    _emit('wander:${to.kind.name}');
-    _move(_wanderNow(), to);
-  }
-
-  /// Битта силлиқ ҳаракат ([kAvaWanderMove]); етиб боргач — тўхташ ([avaWanderPause]), кейин навбатдагиси.
-  void _move(AvaWanderStep from, AvaWanderStep to, {bool entrance = false}) {
-    _wanderTimer?.cancel();
-    _wFrom = from;
-    _wTo = to;
-    _settling = false;
-    _wander.duration = kAvaWanderMove;
+    _plan = null;
+    _floating = false;
+    _mode = mode;
+    _mFrom = from;
+    _mTo = to;
+    _move.duration = d;
+    _update(() {});
     // TickerFuture фақат охиригача бориб тугаса чақирилади (тўхтатилса — йўқ).
-    _wander.forward(from: 0).then((_) {
-      if (!mounted || _settling) return;
-      if (entrance) _greetEntrance();
-      _wanderTimer?.cancel();
-      if (_patrolMoving) _wanderTimer = Timer(avaWanderPause(_rng), _nextMove);
+    _move.forward(from: 0).then((_) {
+      if (!mounted || _mode != mode) return;
+      done();
+      _update(() {});
+    });
+  }
+
+  /// Давра соати: янги давра (режа — олдингисининг охиридан) ва сузиш қисмининг боши — фақат шу пайтларда қайта
+  /// қурилади (ер сояси); қолган кадрларда фақат қатлам Transform'и ўзгаради.
+  void _onWanderTick() {
+    if (_mode != _WanderMode.cycle) return;
+    final plan = _plan;
+    if (plan == null) return;
+    final t = _wander.value;
+    if (t < _lastT) {
+      final loop = _loop();
+      _plan = avaWanderCycle(_rng, loop, start: loop.nearest(plan.loop.point(plan.floatTo).at));
+      _emit('wander:edge');
+      if (_floating) {
+        _floating = false;
+        _update(() {});
+      }
+    }
+    _lastT = t;
+    if (!_floating && t * kAvaWanderCycleSeconds >= kAvaWanderEdgeSeconds) {
+      _floating = true;
+      _emit('wander:float');
+      _update(() {});
+    }
+  }
+
+  /// Қўл силкитиш (эга 2026-12-20: қулоқ эмас — ён томондан кичик қўл ва қўлқоп кафт чиқиб силкитади).
+  void _waveHand() {
+    if (!_running || _reduceMotion) return;
+    _emit('wave');
+    _wave.forward(from: 0).then((_) {
+      if (mounted) _wave.value = 0;
     });
   }
 
   /// Четдан чиқиб келгач (эга 2026-12-20, 2-банд): бир марта сакраш (айланишсиз) + қўл силкитиш.
   void _greetEntrance() {
     if (!_running || _reduceMotion || _pose != _Pose.out || _drag != null) return;
-    _emit('wave');
     if (!_hop.isAnimating) {
       _hopSpin = false;
       _hop.forward(from: 0).then((_) {
         if (mounted) _hop.value = 0;
       });
     }
-    _wave.forward(from: 0).then((_) {
-      if (mounted) _wave.value = 0;
-    });
+    _waveHand();
   }
 
   /// Юриш тўхтайди: яқин четга, ўша баландликка (хавфсиз оралиқ ичида) ўтади — кўриниб турса силлиқ
   /// ([kAvaWanderSettle]; мўралашга кетаётган бўлса ҳам — мўралаш шу ердан давом этади), акс ҳолда дарҳол.
   void _stopWander() {
     _wanderTimer?.cancel();
+    final cur = _wanderNow();
     if (_wander.isAnimating) _wander.stop();
+    if (_move.isAnimating) _move.stop();
     if (_wave.isAnimating) _wave.stop();
     _wave.value = 0;
+    _plan = null;
+    _floating = false;
     _emit('patrol_stop');
-    if (!_wanderOwns || _size == null) return;
-    final cur = _wanderNow();
+    if (cur == null || _size == null) {
+      _mode = _WanderMode.off;
+      return;
+    }
     final band = avaBubbleBand(_size!, _padding);
     final right = cur.at.dx + kAvaBubbleSize / 2 > _size!.width / 2;
     final top = cur.at.dy.clamp(band.top, band.bottom).toDouble();
-    _wFrom = cur;
-    _wTo = AvaWanderStep(
+    final rest = AvaWanderStep(
         AvaWanderKind.float, Offset(right ? _size!.width - _margin - kAvaBubbleSize : _margin, top), 0);
     if (_reduceMotion || !_running || !_shown || _drag != null) {
-      _wanderOwns = false;
-      _settling = false;
-      _wander.value = 0;
+      _mode = _WanderMode.off;
+      _move.value = 0;
     } else {
-      _settling = true;
-      _wander.duration = kAvaWanderSettle;
-      _wander.forward(from: 0).then((_) {
-        if (!mounted || !_settling) return;
-        _update(() {
-          _settling = false;
-          _wanderOwns = false;
-        });
-      });
+      _oneOff(_WanderMode.settle, cur, rest, kAvaWanderSettle, () => _mode = _WanderMode.off);
     }
     // Жой — контроллерда (бошқа экранда ва турда ҳам шу жой; гап шу жойнинг ёнида).
     _c.setPatrolDy(_dyFor(top), right: right);
@@ -920,6 +993,8 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
     final h = b.hello;
     if (h != null) debugPrint('[AvaBubble] hello shown key=${avaHelloKey(h.at)} news=${h.news > 0}');
     _emit(m != null ? 'balloon:${m.id}' : (h != null ? 'hello:${avaHelloKey(h.at)}' : 'greeting:${b.greetingKey}'));
+    // Салом балони (эга 2026-12-20): қўл силкитади.
+    if (h != null) _waveHand();
     if (_reduceMotion) {
       _fade.value = 1;
     } else {
@@ -1076,8 +1151,10 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
     // Юриш тўхтайди; қўйиб юборилгач — қўйилган жойидан ([_panEnd] жойни сақлайди).
     _wanderTimer?.cancel();
     if (_wander.isAnimating) _wander.stop();
-    _settling = false;
-    _wanderOwns = false;
+    if (_move.isAnimating) _move.stop();
+    _mode = _WanderMode.off;
+    _plan = null;
+    _floating = false;
     _interaction();
     _cycle?.cancel();
     _returnTimer?.cancel();
@@ -1092,7 +1169,6 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
       _pose = _Pose.out;
       _snapping = false;
       _drag = robotTopLeft;
-      _wanderOwns = false;
     });
   }
 
@@ -1213,13 +1289,16 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
     // Гап роботнинг ички томонида, ёнида (мўралаётганда гап йўқ — эга 2026-12-14). Баландлиги — роботникидек.
     return [
       AnimatedBuilder(
-        animation: Listenable.merge([_hop, _peek, _wander, _wave]),
+        animation: Listenable.merge([_hop, _peek, _wave]),
         builder: (context, _) {
           final p = _peek.value;
-          // Эркин юриш (эга 2026-12-20): сақланган жой устига силжиш ва қиялик (фақат ҳаракат/четга ўтиш пайтида кадр).
-          final w = _wanderOwns && _drag == null ? _wanderNow() : null;
-          final shift = w == null ? Offset.zero : w.at - Offset(outLeft, outTop);
-          final wTilt = w?.tilt ?? 0.0;
+          // Эркин юриш (эга 2026-12-20): сақланган жой устига силжиш ва қиялик — қатлам ташқарисидаги Transform'да
+          // (пастда); бу ерда фақат суриш бошланган пайтдаги жой учун.
+          Offset shiftNow() {
+            final w = _drag == null ? _wanderNow() : null;
+            return w == null ? Offset.zero : w.at - Offset(outLeft, outTop);
+          }
+
           final drag = _drag;
           final left = drag?.dx ?? lerpDouble(outLeft, peekLeft, p)!;
           final top = drag?.dy ?? outTop;
@@ -1278,7 +1357,7 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
               onTap: _onTap,
               onLongPress: () => unawaited(_menu()),
               // Патрулда — роботнинг ҳозир кўринаётган жойидан.
-              onPanStart: (_) => _panStart(Offset(left, top) + shift),
+              onPanStart: (_) => _panStart(Offset(left, top) + shiftNow()),
               onPanUpdate: (d) => _update(() => _drag = (_drag ?? Offset(left, top)) + d.delta),
               onPanEnd: (_) => _panEnd(size, band),
               onPanCancel: () => _panEnd(size, band),
@@ -1291,21 +1370,28 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
                     dimension: kAvaBubbleSize,
                     child: Transform.rotate(
                       key: const ValueKey('ava_bubble_tilt'),
-                      angle: tilt + wTilt,
+                      angle: tilt,
                       child: _looks(look, holiday, robot),
                     ),
                   ),
                 ),
                 if (wave > 0 && wave < 1)
-                  // Қўл силкитиш (эга 2026-12-20, «четдан чиқиб келиш»): роботнинг ички томонида, тепароқда.
+                  // Қўл силкитиш (эга 2026-12-20: қулоқ эмас — қўл): роботнинг ички томонидаги қулоқ ёнидан (елка)
+                  // кичик қўл чиқади (катталашиб), ташқарига қия ҳолда 3 марта силкитади ва яна йиғилади.
                   Positioned(
                     key: const ValueKey('ava_bubble_wave'),
-                    left: right ? _pad - _hand + 4 : _pad + kAvaBubbleSize - 4,
-                    top: _pad + kAvaBubbleSize * 0.28,
-                    child: Transform.rotate(
-                      alignment: Alignment.bottomCenter,
-                      angle: (right ? -1 : 1) * 0.5 * math.sin(wave * 8 * math.pi),
-                      child: AvaRobotHand(fromRight: right, size: _hand),
+                    left: _pad + kAvaBubbleSize * (right ? 0.10 : 0.90) - _armW / 2,
+                    top: _pad + kAvaBubbleSize * 0.52 - _armW * 1.5,
+                    child: IgnorePointer(
+                      child: Transform.rotate(
+                        alignment: Alignment.bottomCenter,
+                        angle: (right ? -1 : 1) * (0.55 + 0.35 * math.sin(wave * 6 * math.pi)),
+                        child: Transform.scale(
+                          alignment: Alignment.bottomCenter,
+                          scale: math.min(1.0, math.min(wave, 1 - wave) * 6),
+                          child: AvaRobotWaveArm(width: _armW, mirror: !right),
+                        ),
+                      ),
                     ),
                   ),
                 if (hands > 0) ...[
@@ -1337,7 +1423,7 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
               laugh: _laugh,
               elevation: -lift,
               // Четда қия/тескари турганда — соя сўнади.
-              fade: (1 - p) * (1 - (wTilt.abs() / kAvaWanderEdgeTilt).clamp(0.0, 1.0)),
+              fade: _shadowHidden ? 0 : 1 - p,
             ),
           );
           // Пуфакча ўз қатламида (аудит P1): сакраш — Transform (жой ва ўлчам ўзгармайди → overlay қайта жойланмайди
@@ -1351,10 +1437,10 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
             top: top - _pad - kAvaHopHeight,
             width: _box,
             height: _box + kAvaHopHeight,
-            // Эркин юриш (эга 2026-12-20): қатлам ташқарисидаги силжиш (жой ва ўлчам ўзгармайди).
-            child: Transform.translate(
-              key: const ValueKey('ava_bubble_patrol'),
-              offset: shift,
+            // Эркин юриш (эга 2026-12-20): қатлам ташқарисидаги силжиш ва қиялик (робот маркази атрофида) — ҳар кадрда
+            // фақат шу иккита Transform қайта қурилади (қатлам ичи [child] сифатида сақланади, қайта чизилмайди).
+            child: AnimatedBuilder(
+              animation: Listenable.merge([_wander, _move]),
               child: RepaintBoundary(
                 key: const ValueKey('ava_bubble_layer'),
                 child: Align(
@@ -1368,6 +1454,19 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
                   ),
                 ),
               ),
+              builder: (context, layer) {
+                final w = _drag == null ? _wanderNow() : null;
+                return Transform.translate(
+                  key: const ValueKey('ava_bubble_patrol'),
+                  offset: w == null ? Offset.zero : w.at - Offset(outLeft, outTop),
+                  child: Transform.rotate(
+                    key: const ValueKey('ava_bubble_wander_tilt'),
+                    angle: w?.tilt ?? 0,
+                    alignment: const Alignment(0, kAvaHopHeight / (_box + kAvaHopHeight)),
+                    child: layer,
+                  ),
+                );
+              },
             ),
           );
         },

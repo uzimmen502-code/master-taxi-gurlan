@@ -284,7 +284,7 @@ void main() {
     });
 
     test('белгилар: тонг ☀, кун — йўқ, кеч 🌙, тун 💤', () {
-      expect(avaRobotLookBadge(AvaRobotLook.morning), '☀');
+      expect(avaRobotLookBadge(AvaRobotLook.morning), '☀️');
       expect(avaRobotLookBadge(AvaRobotLook.day), isNull);
       expect(avaRobotLookBadge(AvaRobotLook.evening), '🌙');
       expect(avaRobotLookBadge(AvaRobotLook.night), '💤');
@@ -292,7 +292,7 @@ void main() {
 
     testWidgets('тонг — нур ва ☀; кеч — 🌙; тун — уйқусираган кўз ва 💤; кун — оддий', (t) async {
       for (final (h, look, badge, sleepy) in [
-        (8, 'morning', '☀', false),
+        (8, 'morning', '☀️', false),
         (13, 'day', null, false),
         (20, 'evening', '🌙', false),
         (1, 'night', '💤', true),

@@ -119,7 +119,7 @@ AvaRobotLook avaRobotLookAt(DateTime now) {
 
 /// Кичик белги (роботни ёпмайди): тонг ☀, кеч 🌙, тун 💤; кун — йўқ.
 String? avaRobotLookBadge(AvaRobotLook look) => switch (look) {
-      AvaRobotLook.morning => '☀',
+      AvaRobotLook.morning => '☀️',
       AvaRobotLook.evening => '🌙',
       AvaRobotLook.night => '💤',
       AvaRobotLook.day => null,

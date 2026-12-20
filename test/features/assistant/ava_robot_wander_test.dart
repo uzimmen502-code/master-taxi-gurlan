@@ -190,10 +190,10 @@ void main() {
     AvaWanderLoop loop0() => AvaWanderLoop(size: _size, lane: lane, robot: robot);
     const hidden = (1 - kAvaWanderEdgeVisible) * robot;
 
+    // Эга 2026-12-20: тепа томон йўқ — «U» йўл (чап, паст, ўнг).
     bool onPerimeter(AvaWanderLoop l, Offset p) =>
         (p.dx - l.left).abs() < 1e-6 ||
         (p.dx - l.right).abs() < 1e-6 ||
-        (p.dy - l.top).abs() < 1e-6 ||
         (p.dy - l.bottom).abs() < 1e-6;
 
     test('ном берилган константалар: давра 10 с, 8 с / 2 с', () {
@@ -232,24 +232,28 @@ void main() {
           if (p.kind == AvaWanderKind.edgeRight) {
             expect(p.at.dx + robot, _size.width + hidden, reason: 'ярим яширинган');
           }
-          if (p.kind == AvaWanderKind.edgeTop) {
-            expect(p.at.dy, closeTo(lane.top - hidden, 1e-9), reason: 'тепада ҳам ярим яширинган (чизиқ ортида)');
-          }
+          expect(p.kind, isNot(AvaWanderKind.edgeTop), reason: 'тепа томон йўқ (эга 12-20)');
+          expect(p.at.dy, greaterThanOrEqualTo(lane.top - 1e-9), reason: 'экраннинг тепа қисмида юрмайди');
         }
       }
     });
 
-    test('томонлар ўртасида қиялик: чап 18°, ўнг −18°, тепа 18° (тескари осилиш ЙЎҚ), паст −8°', () {
+    test('«U» йўл: чап 18°, паст −8°, ўнг −18°; тепа томон йўқ; учида орқага қайтади', () {
       final l = loop0();
       final w = l.right - l.left, h = l.bottom - l.top;
-      expect(l.point(w / 2).tilt, closeTo(kAvaWanderEdgeTilt, 1e-9));
-      expect(l.point(w / 2).at.dy, closeTo(lane.top - hidden, 1e-9));
-      for (var d = 0.0; d < l.length; d += 5) {
-        expect(l.point(d).tilt.abs(), lessThan(math.pi / 4), reason: 'ҳеч қаерда тескари эмас ()');
+      expect(l.length, closeTo(2 * h + w, 1e-9));
+      expect(l.point(h / 2).tilt, closeTo(kAvaWanderEdgeTilt, 1e-9));
+      expect(l.point(h + w / 2).tilt, closeTo(kAvaWanderBottomTilt, 1e-9));
+      expect(l.point(h + w + h / 2).tilt, closeTo(-kAvaWanderEdgeTilt, 1e-9));
+      for (var d = -l.length; d < 3 * l.length; d += 5) {
+        final p = l.point(d);
+        expect(p.tilt.abs(), lessThan(math.pi / 4), reason: 'ҳеч қаерда тескари эмас');
+        expect(p.kind, isNot(AvaWanderKind.edgeTop));
+        expect(p.at.dy, greaterThanOrEqualTo(lane.top - 1e-9), reason: '$d');
       }
-      expect(l.point(w + h / 2).tilt, closeTo(-kAvaWanderEdgeTilt, 1e-9));
-      expect(l.point(w + h + w / 2).tilt, closeTo(kAvaWanderBottomTilt, 1e-9));
-      expect(l.point(2 * w + h + h / 2).tilt, closeTo(kAvaWanderEdgeTilt, 1e-9));
+      // Ўнг четнинг тепасига етгач — тепадан ўтмай орқага қайтади.
+      expect((l.point(l.length + 10).at - l.point(l.length - 10).at).distance, lessThan(1e-6));
+      expect((l.point(-10).at - l.point(10).at).distance, lessThan(1e-6));
     });
 
     test('ҳаракат тўхтовсиз ва силлиқ: кадрлар орасида сакраш йўқ (давра чегарасида ҳам)', () {
@@ -276,8 +280,8 @@ void main() {
         final c = avaWanderCycle(rng, l, start: rng.nextDouble() * l.length);
         for (var s = 0.0; s <= 10; s += 0.05) {
           final p = avaWanderPose(c, s).at;
-          // Тепада ярим яширинган қисм чизиқдан юқорида — у кесилади (виджет тести); пастки чегара — қатъий.
-          expect(p.dy, inInclusiveRange(lane.top - hidden - 1e-6, lane.bottom + 1e-6));
+          // Эга 12-20: тепа томон йўқ — робот [lane.top] дан юқорига чиқмайди; пастки чегара — қатъий.
+          expect(p.dy, inInclusiveRange(lane.top - 1e-6, lane.bottom + 1e-6));
           expect(p.dx, inInclusiveRange(l.left - 1e-6, l.right + 1e-6));
         }
       }
@@ -300,7 +304,7 @@ void main() {
       final l = AvaWanderLoop(size: const Size(640, 360), lane: (top: 140, bottom: 140), robot: robot);
       final c = avaWanderCycle(math.Random(9), l, start: 50);
       for (var s = 0.0; s <= 10; s += 0.1) {
-        expect(avaWanderPose(c, s).at.dy, inInclusiveRange(140 - hidden - 1e-9, 140 + 1e-9));
+        expect(avaWanderPose(c, s).at.dy, inInclusiveRange(140 - 1e-9, 140 + 1e-9));
       }
     });
 

@@ -74,16 +74,16 @@ double _wrapAngle(double a) {
 /// Бурчакни энг қисқа йўл билан алмаштириш ([a] → [b], `t` 0…1).
 double avaLerpAngle(double a, double b, double t) => a + _wrapAngle(b - a) * t;
 
-/// Хавфсиз оралиқ периметри (робот чап-юқори нуқтаси учун тўртбурчак): чап/ўнг — экран четидан ярим чиқиб
-/// ([kAvaWanderEdgeVisible]); тепа — [laneTop] чизиғи ортида ярим яширинган ([top] = [laneTop] − яширин қисм;
-/// пуфакча [laneTop] дан юқорисини кесади — тепа 120 px га ҳеч нарса чизилмайди); паст — [lane] пасти (пастки 150 px дан
-/// юқорида). Бош экранда [lane] тепаси — қидирув остида. Масофа `d` соат йўналишида тепа-чап бурчакдан: тепа (чапдан ўнгга) → ўнг (пастга) → паст
-/// (ўнгдан чапга) → чап (тепага).
+/// Хавфсиз оралиқ периметри — эга 2026-12-20 «робот экраннинг тепа қисмида юрмасин»: ТЕПА ТОМОН ЙЎҚ, «U» йўл:
+/// чап чет (тепадан пастга) → паст (чапдан ўнгга) → ўнг чет (пастдан тепага); учига етганда орқага қайтади
+/// ([wrap] — бориб-келиш). Чап/ўнг — экран четидан ярим чиқиб ([kAvaWanderEdgeVisible]); паст — [lane] пасти (пастки
+/// 150 px дан юқорида); вертикал четлар [laneTop] дан пастда (тепа 120 px га кирмайди). Бош экранда [lane] тепаси —
+/// қидирув остида.
 class AvaWanderLoop {
   AvaWanderLoop({required this.size, required ({double top, double bottom}) lane, required this.robot, this.margin = 12})
       : hidden = (1 - kAvaWanderEdgeVisible) * robot,
         laneTop = lane.top,
-        top = lane.top - (1 - kAvaWanderEdgeVisible) * robot,
+        top = lane.top,
         bottom = math.max(lane.top, lane.bottom);
 
   final Size size;
@@ -94,7 +94,7 @@ class AvaWanderLoop {
   /// Хавфсиз оралиқ тепаси (кесиш чизиғи).
   final double laneTop;
 
-  /// Тепа томондаги робот тепаси — [laneTop] дан яширин қисмича юқорида (кесилади).
+  /// Вертикал четларнинг тепаси (= [laneTop]; тепа томон йўқ).
   final double top;
   final double bottom;
 
@@ -102,69 +102,67 @@ class AvaWanderLoop {
   double get right => size.width - robot + hidden;
   double get _w => right - left;
   double get _h => bottom - top;
-  double get length => 2 * _w + 2 * _h;
 
+  /// «U» йўл узунлиги: чап + паст + ўнг.
+  double get length => 2 * _h + _w;
+
+  /// Бориб-келиш: `d` ни [0, length] га келтиради (учига етгач орқага қайтади, тепадан ўтмайди).
   double wrap(double d) {
     final l = length;
     if (l <= 0) return 0;
-    final x = d % l;
-    return x < 0 ? x + l : x;
+    final p = 2 * l;
+    var x = d % p;
+    if (x < 0) x += p;
+    return x > l ? p - x : x;
   }
 
-  static const _tilts = [kAvaWanderTopTilt, -kAvaWanderEdgeTilt, kAvaWanderBottomTilt, kAvaWanderEdgeTilt];
-  static const _kinds = [AvaWanderKind.edgeTop, AvaWanderKind.edgeRight, AvaWanderKind.edgeBottom, AvaWanderKind.edgeLeft];
+  static const _tilts = [kAvaWanderEdgeTilt, kAvaWanderBottomTilt, -kAvaWanderEdgeTilt];
+  static const _kinds = [AvaWanderKind.edgeLeft, AvaWanderKind.edgeBottom, AvaWanderKind.edgeRight];
 
-  /// Периметрдаги [d] нуқта: жой, қиялик (бурчакда силлиқ) ва томон.
+  /// Йўлдаги [d] нуқта: жой, қиялик (бурчакда силлиқ) ва томон.
   AvaWanderStep point(double d) {
     final w = _w, h = _h;
     final x = wrap(d);
     final int side;
     final double u, len;
     final Offset at;
-    if (x < w) {
+    if (x < h) {
       side = 0;
       u = x;
-      len = w;
-      at = Offset(left + x, top);
-    } else if (x < w + h) {
+      len = h;
+      at = Offset(left, top + x);
+    } else if (x < h + w) {
       side = 1;
-      u = x - w;
-      len = h;
-      at = Offset(right, top + u);
-    } else if (x < 2 * w + h) {
-      side = 2;
-      u = x - w - h;
+      u = x - h;
       len = w;
-      at = Offset(right - u, bottom);
+      at = Offset(left + u, bottom);
     } else {
-      side = 3;
-      u = x - 2 * w - h;
+      side = 2;
+      u = math.min(x - h - w, h);
       len = h;
-      at = Offset(left, bottom - u);
+      at = Offset(right, bottom - u);
     }
     final base = _tilts[side];
     final cz = math.min(kAvaWanderCorner, len / 2);
     var tilt = base;
-    if (cz > 0 && u < cz) {
-      tilt = avaLerpAngle(_tilts[(side + 3) % 4], base, 0.5 + 0.5 * u / cz);
-    } else if (cz > 0 && len - u < cz) {
-      tilt = avaLerpAngle(_tilts[(side + 1) % 4], base, 0.5 + 0.5 * (len - u) / cz);
-    } else if (cz <= 0) {
-      tilt = avaLerpAngle(_tilts[(side + 3) % 4], _tilts[(side + 1) % 4], 0.5);
+    // Бурчак фақат чап↔паст ва паст↔ўнг орасида; «U» нинг тепа учларида қўшни томон йўқ.
+    if (cz > 0 && u < cz && side > 0) {
+      tilt = avaLerpAngle(_tilts[side - 1], base, 0.5 + 0.5 * u / cz);
+    } else if (cz > 0 && len - u < cz && side < 2) {
+      tilt = avaLerpAngle(_tilts[side + 1], base, 0.5 + 0.5 * (len - u) / cz);
     }
     return AvaWanderStep(_kinds[side], at, tilt);
   }
 
-  /// [p] (робот чап-юқори нуқтаси) га энг яқин периметр нуқтасининг масофаси.
+  /// [p] (робот чап-юқори нуқтаси) га энг яқин йўл нуқтасининг масофаси.
   double nearest(Offset p) {
     final x = p.dx.clamp(left, right).toDouble();
     final y = p.dy.clamp(top, bottom).toDouble();
-    final dTop = y - top, dRight = right - x, dBottom = bottom - y, dLeft = x - left;
-    final m = [dTop, dRight, dBottom, dLeft].reduce(math.min);
-    if (m == dTop) return x - left;
-    if (m == dRight) return _w + (y - top);
-    if (m == dBottom) return _w + _h + (right - x);
-    return 2 * _w + _h + (bottom - y);
+    final dLeft = x - left, dBottom = bottom - y, dRight = right - x;
+    final m = [dLeft, dBottom, dRight].reduce(math.min);
+    if (m == dLeft) return y - top;
+    if (m == dBottom) return _h + (x - left);
+    return _h + _w + (bottom - y);
   }
 }
 
@@ -193,7 +191,11 @@ class AvaWanderCycle {
 AvaWanderCycle avaWanderCycle(math.Random rng, AvaWanderLoop loop, {required double start}) {
   final dir = rng.nextBool() ? 1 : -1;
   final end = start + dir * kAvaWanderSpeed * kAvaWanderEdgeSeconds;
-  final floatTo = loop.wrap(end + dir * loop.length * (0.35 + 0.3 * rng.nextDouble()));
+  // «U» йўлда (бориб-келиш) масофа қўшиш акс этиб яқин жойга қайтиши мумкин — шунинг учун йўл бўйлаб
+  // 35–65 % олдинга, айланма тарзда (0…length ичида) танланади: ҳар доим бошқа жой.
+  final l = loop.length;
+  final e = loop.wrap(end);
+  final floatTo = l <= 0 ? 0.0 : (e + l * (0.35 + 0.3 * rng.nextDouble())) % l;
   final xMin = loop.margin;
   final xMax = math.max(xMin, loop.size.width - loop.margin - loop.robot);
   final control = Offset(

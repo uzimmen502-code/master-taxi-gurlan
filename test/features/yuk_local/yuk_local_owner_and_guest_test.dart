@@ -60,7 +60,9 @@ void main() {
     expect(log, ['initState:']);
   });
 
-  testWidgets('O-7: меҳмон панели — рўйхат эмас, «Кабинетда рўйхатдан ўтинг»',
+  // O-7 эга 2026-12-20 «розиман» билан ўзгарди: меҳмон рўйхатни кўради (ПИИсиз, сервердан),
+  // рақам/эълон — рўйхатдан ўтгач. Тўлиқ текширув: yuk_local_panel_test.dart («меҳмон»).
+  testWidgets('O-7 (2026-12-20): меҳмон «Машинам бор» — эълон тугмаси йўқ, «Кабинетга ўтиш»',
       (t) async {
     var tapped = 0;
     await t.pumpWidget(MaterialApp(
@@ -69,11 +71,13 @@ void main() {
           ownerId: '',
           ownerName: '',
           ownerPhone: '',
+          openPublishOnStart: true,
+          debugCoords: (lat: 41.84, lng: 60.39),
           onRegister: () => tapped++,
         ),
       ),
     ));
-    await t.pumpAndSettle();
+    await t.pump();
     expect(find.byKey(const ValueKey('yuk_local_guest_message')),
         findsOneWidget);
     expect(find.byKey(const ValueKey('yuk_local_add_btn')), findsNothing);

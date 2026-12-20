@@ -112,9 +112,9 @@ class YukLocalDriver {
         now: now,
       );
 
-  /// Қидирувчига кўринадими.
+  /// Қидирувчига кўринадими. Намуналар кўрсатилмайди (эга 2026-12-20).
   bool get isVisibleInSearch =>
-      hasGps && !isExpired() && isWithinWorkHours();
+      !isDemo && hasGps && !isExpired() && isWithinWorkHours();
 
   bool coversDistance(double straightKm) {
     if (YukAcceptRadius.isCitywide(acceptRadiusKm)) return true;

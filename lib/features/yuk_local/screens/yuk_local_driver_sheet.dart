@@ -1,29 +1,30 @@
 import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
-import '../../../core/theme/ava_tokens.dart';
 import 'package:flutter/services.dart';
-import 'package:geolocator/geolocator.dart';
 
-import '../../../core/geo/geo_context.dart';
-import '../../../core/geo/location_area_service.dart';
 import '../../../core/l10n/l10n_extension.dart';
+import '../../../core/theme/ava_tokens.dart';
 import '../../../services/location_service.dart';
 import '../models/yuk_local_driver.dart';
 import '../repositories/yuk_local_drivers_repository.dart';
 import '../yuk_accept_radius.dart';
+import '../yuk_local_filters.dart';
 import '../yuk_local_schedule.dart';
-import '../../yuk_shared/yuk_vehicle_types.dart';
+import 'yuk_local_place_field.dart';
+import 'yuk_local_widgets.dart';
 
-/// Ҳайдовчи: туман ичида эълон (GPS + иш вақти). Онлайн/офлайн йўқ.
+/// «Машинам бор» эълони — ихчам шакл (эга 2026-12-20, тасдиқланган намуна):
+/// тур чиплари, рақам, сиғим, иш вақти, «Қаергача боради», жой (GPS ёки харита).
+/// Кузов ўлчами ва ҳолат («Бўш/Банд») — фақат таҳрирда / аввалги қиймат сақланади.
 Future<bool?> showYukLocalDriverSheet({
   required BuildContext context,
   required String ownerId,
   required String ownerName,
   required String ownerPhone,
   YukLocalDriver? initial,
+  YukLocalDriversRepository? repository,
 }) {
   return showModalBottomSheet<bool>(
     context: context,
@@ -37,6 +38,7 @@ Future<bool?> showYukLocalDriverSheet({
       ownerName: ownerName,
       ownerPhone: ownerPhone,
       initial: initial,
+      repository: repository,
     ),
   );
 }
@@ -47,8 +49,10 @@ class _YukLocalDriverSheet extends StatefulWidget {
     required this.ownerName,
     required this.ownerPhone,
     this.initial,
+    this.repository,
   });
 
+  final YukLocalDriversRepository? repository;
   final String ownerId;
   final String ownerName;
   final String ownerPhone;
@@ -59,17 +63,9 @@ class _YukLocalDriverSheet extends StatefulWidget {
 }
 
 class _YukLocalDriverSheetState extends State<_YukLocalDriverSheet> {
-  static const _muted = AvaLight.ink2;
-  static const _accent = AvaLight.brand;
-  static const _border = AvaLight.line;
-
-  final _repo = YukLocalDriversRepository();
+  late final _repo = widget.repository ?? YukLocalDriversRepository();
   final _plate = TextEditingController();
   final _capacity = TextEditingController();
-  final _len = TextEditingController();
-  final _width = TextEditingController();
-  final _height = TextEditingController();
-  final _location = TextEditingController();
 
   String _vehicle = 'moto';
   int _radiusKm = YukAcceptRadius.defaultKm;
@@ -78,30 +74,14 @@ class _YukLocalDriverSheetState extends State<_YukLocalDriverSheet> {
   bool _busy = false;
   String? _error;
 
-  /// «Бўш» / «Банд» (аудит P-3: аввал ҳар сақлашда «Бўш» ёзиларди).
+  /// «Бўш» / «Банд» (аудит P-3) — таҳрирда кўрсатилади; янги эълон — «Бўш».
   YukLocalLoadStatus _loadStatus = YukLocalLoadStatus.empty;
 
-  /// Таҳрирда жойлашув фақат эга сўраса янгиланади — аввал ҳар таҳрир машинани
-  /// эга турган жойга «кўчирарди» (аудит P-3). Янги эълонда доим GPS.
-  bool _updateLocation = true;
+  /// Янги танланган жой. `null` + таҳрир — аввалги жой сақланади (аудит P-3:
+  /// таҳрир машинани эга турган жойга «кўчирмасин»).
+  YukLocalPlace? _place;
 
-  /// GPS олинмади — варақ ичида созламаларга ўтиш тугмаси (аудит P-6).
-  bool _gpsFailed = false;
-
-  Future<void> _openGpsSettings() async {
-    try {
-      if (await Geolocator.isLocationServiceEnabled()) {
-        await Geolocator.openAppSettings();
-      } else {
-        await Geolocator.openLocationSettings();
-      }
-    } catch (e) {
-      _log('error', errorCode: 'YUK_LOCAL_GPS_SETTINGS_${e.runtimeType}');
-    }
-  }
-
-  /// Бир форма = бир ҳужжат (C-2): таҳрирда — мавжуд ID, янги эълонда — форма
-  /// очилганда бир марта олинган ID. Хатодан кейин қайта юбориш дубликат ясамайди.
+  /// Бир форма = бир ҳужжат (C-2): хатодан кейин қайта юбориш дубликат ясамайди.
   late final String _docId = widget.initial?.id ?? _repo.newListingId();
 
   @override
@@ -111,122 +91,63 @@ class _YukLocalDriverSheetState extends State<_YukLocalDriverSheet> {
     if (i != null) {
       _vehicle = i.vehicleType;
       _plate.text = i.plateNumber;
-      if (i.capacityKg > 0) {
-        _capacity.text = '${i.capacityKg.round()}';
-      }
-      if (i.bodyLengthM > 0) _len.text = _fmtNum(i.bodyLengthM);
-      if (i.bodyWidthM > 0) _width.text = _fmtNum(i.bodyWidthM);
-      if (i.bodyHeightM > 0) _height.text = _fmtNum(i.bodyHeightM);
+      if (i.capacityKg > 0) _capacity.text = '${i.capacityKg.round()}';
       _radiusKm = i.acceptRadiusKm;
-      _location.text = i.locationLabel;
       _workStart = i.workStartMinutes;
       _workEnd = i.workEndMinutes;
-      _loadStatus = i.loadStatus == YukLocalLoadStatus.busy
-          ? YukLocalLoadStatus.busy
-          : YukLocalLoadStatus.empty;
-      // Координатаси йўқ эски эълонда барибир GPS олинади.
-      _updateLocation = !i.hasGps;
+      _loadStatus = i.loadStatus == YukLocalLoadStatus.busy ? YukLocalLoadStatus.busy : YukLocalLoadStatus.empty;
     }
   }
-
-  String _fmtNum(double v) {
-    if (v == v.roundToDouble()) return '${v.round()}';
-    return v.toStringAsFixed(1);
-  }
-
-  double _num(TextEditingController c) =>
-      double.tryParse(c.text.trim().replaceAll(',', '.')) ?? 0;
 
   @override
   void dispose() {
     _plate.dispose();
     _capacity.dispose();
-    _len.dispose();
-    _width.dispose();
-    _height.dispose();
-    _location.dispose();
     super.dispose();
   }
 
-  InputDecoration _deco(String hint) => InputDecoration(
-        hintText: hint,
-        hintStyle: const TextStyle(color: AvaLight.ink2, fontSize: 13),
-        isDense: true,
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-        filled: true,
-        fillColor: AvaLight.bg,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: _border),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: _border),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: _accent),
-        ),
-      );
+  double _num(TextEditingController c) => double.tryParse(c.text.trim().replaceAll(',', '.')) ?? 0;
+
+  InputDecoration _deco(String hint) {
+    final c = context.ava;
+    OutlineInputBorder b(Color col) =>
+        OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: col));
+    return InputDecoration(
+      hintText: hint,
+      hintStyle: TextStyle(color: c.ink3, fontSize: YukLocalText.s13),
+      isDense: true,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      filled: true,
+      fillColor: c.bg,
+      border: b(c.line),
+      enabledBorder: b(c.line),
+      focusedBorder: b(c.brand),
+    );
+  }
 
   Future<void> _pickWorkTime({required bool isStart}) async {
-    final current = isStart ? _workStart : _workEnd;
-    final parts = YukLocalSchedule.splitMinutes(current);
+    final parts = YukLocalSchedule.splitMinutes(isStart ? _workStart : _workEnd);
     final picked = await showTimePicker(
       context: context,
       initialTime: TimeOfDay(hour: parts.$1, minute: parts.$2),
-      builder: (ctx, child) {
-        return Theme(
-          data: Theme.of(ctx).copyWith(
-            colorScheme: const ColorScheme.dark(
-              primary: _accent,
-              surface: AvaLight.surface,
-            ),
-          ),
-          child: child!,
-        );
-      },
     );
     if (picked == null || !mounted) return;
-    final minutes =
-        YukLocalSchedule.timeOfDayToMinutes(picked.hour, picked.minute);
+    final minutes = YukLocalSchedule.timeOfDayToMinutes(picked.hour, picked.minute);
     setState(() {
       if (isStart) {
         _workStart = minutes;
       } else {
-        // 00:00 танланса — кун охири (24:00) деб қабул.
+        // 00:00 танланса — кун охири (24:00).
         _workEnd = minutes == 0 ? 24 * 60 : minutes;
       }
     });
   }
 
-  /// Форма текшируви (аудит P-1): рақам ва сиғим мажбурий; кузов ўлчами
-  /// ихтиёрий, лекин киритилган бўлса мусбат сон бўлсин. Хато калити ёки null.
+  /// Рақам ва сиғим мажбурий (аудит P-1).
   String? _validate() {
     if (_plate.text.trim().isEmpty) return 'yuk_local_err_plate';
     if (_num(_capacity) <= 0) return 'yuk_local_err_capacity';
-    for (final c in [_len, _width, _height]) {
-      if (c.text.trim().isEmpty) continue;
-      final v = double.tryParse(c.text.trim().replaceAll(',', '.'));
-      if (v == null || v <= 0) return 'yuk_local_err_body';
-    }
     return null;
-  }
-
-  /// Эълон тумани — GPS нуқтасидан (эга қарори 2026-10-31). Телефон
-  /// geocoder'и аниқламаса (вебда geocoder йўқ) — тепадаги танланган ҳудуд;
-  /// у ҳам бўш бўлса репозиторий профил муҳрини қолдиради.
-  Future<({String districtId, String regionId})> _areaOf(
-    double lat,
-    double lng,
-  ) async {
-    final area = await LocationAreaService().areaAt(lat, lng);
-    if (area != null && area.districtId.isNotEmpty) {
-      return (districtId: area.districtId, regionId: area.regionId);
-    }
-    final active = GeoContext.active;
-    return (districtId: active.districtId, regionId: active.regionId);
   }
 
   void _log(String result, {String errorCode = ''}) {
@@ -239,8 +160,7 @@ class _YukLocalDriverSheetState extends State<_YukLocalDriverSheet> {
   }
 
   Future<void> _submit() async {
-    // Қайта кириш ҳимояси (C-2): юбориш давом этаётганда иккинчи босиш ҳеч нима қилмайди.
-    if (_busy) return;
+    if (_busy) return; // C-2: иккинчи босиш ҳеч нима қилмайди.
     if (widget.ownerId.isEmpty) {
       setState(() => _error = context.tr('yuk_need_phone'));
       return;
@@ -253,47 +173,32 @@ class _YukLocalDriverSheetState extends State<_YukLocalDriverSheet> {
     setState(() {
       _busy = true;
       _error = null;
-      _gpsFailed = false;
     });
     try {
       final initial = widget.initial;
-      final keepLocation =
-          initial != null && initial.hasGps && !_updateLocation;
-      double lat;
-      double lng;
-      String districtId;
-      String regionId;
-      if (keepLocation) {
-        lat = initial.lat!;
-        lng = initial.lng!;
-        // Жой ўзгармади — тумани ҳам ўзгармайди (профил муҳри устидан ёзилмасин).
-        districtId = initial.districtId;
-        regionId = initial.regionId;
-      } else {
-        LocationCoords coords;
+      var place = _place;
+      final keep = place == null && initial != null && initial.hasGps;
+      if (place == null && !keep) {
+        // Жой танланмаган — аввалгидек GPS'дан уриниб кўрамиз.
         try {
-          coords = await const LocationService().getCurrentCoords();
-        } catch (e) {
+          final c = await const LocationService().getCurrentCoords();
+          final a = (await const LocationService().addressFromCoords(c.lat, c.lng) ?? '').trim();
+          place = (lat: c.lat, lng: c.lng, label: a);
+        } catch (_) {
           _log('error', errorCode: 'YUK_LOCAL_GPS_UNAVAILABLE');
           if (!mounted) return;
           setState(() {
             _busy = false;
-            _gpsFailed = true;
-            _error = context.tr('yuk_local_need_gps');
+            _error = context.tr('yuk_lc_err_from');
           });
           return;
         }
-        lat = coords.lat;
-        lng = coords.lng;
-        final area = await _areaOf(lat, lng);
-        districtId = area.districtId;
-        regionId = area.regionId;
       }
-      String label = _location.text.trim();
-      if (label.isEmpty && !keepLocation) {
-        final addr = await const LocationService().addressFromCoords(lat, lng);
-        label = (addr ?? '').trim();
-      }
+      final lat = keep ? initial.lat! : place!.lat;
+      final lng = keep ? initial.lng! : place!.lng;
+      final area = keep
+          ? (districtId: initial.districtId, regionId: initial.regionId)
+          : await yukLocalAreaOf(lat, lng);
       await _repo.publishListing(
         docId: _docId,
         ownerId: widget.ownerId,
@@ -302,28 +207,26 @@ class _YukLocalDriverSheetState extends State<_YukLocalDriverSheet> {
         vehicleType: _vehicle,
         plateNumber: _plate.text.trim(),
         capacityKg: _num(_capacity),
-        bodyLengthM: _num(_len),
-        bodyWidthM: _num(_width),
-        bodyHeightM: _num(_height),
+        // Кузов шаклдан олиб ташланди — аввалги қиймат йўқолмасин.
+        bodyLengthM: initial?.bodyLengthM ?? 0,
+        bodyWidthM: initial?.bodyWidthM ?? 0,
+        bodyHeightM: initial?.bodyHeightM ?? 0,
         acceptRadiusKm: _radiusKm,
         loadStatus: _loadStatus,
         lat: lat,
         lng: lng,
-        locationLabel: label,
+        locationLabel: keep ? initial.locationLabel : place!.label,
         workStartMinutes: _workStart,
         workEndMinutes: _workEnd,
-        districtId: districtId,
-        regionId: regionId,
+        districtId: area.districtId,
+        regionId: area.regionId,
       );
       _log('ok');
       if (!mounted) return;
       Navigator.pop(context, true);
     } catch (e) {
-      // Ички код — логда; фойдаланувчига умумий матн (25-банд).
       _log('error',
-          errorCode: e is FirebaseException
-              ? 'YUK_LOCAL_SAVE_${e.code}'
-              : 'YUK_LOCAL_SAVE_${e.runtimeType}');
+          errorCode: e is FirebaseException ? 'YUK_LOCAL_SAVE_${e.code}' : 'YUK_LOCAL_SAVE_${e.runtimeType}');
       if (!mounted) return;
       setState(() {
         _busy = false;
@@ -332,343 +235,182 @@ class _YukLocalDriverSheetState extends State<_YukLocalDriverSheet> {
     }
   }
 
-  Widget _workTimeChip({
-    required String label,
-    required int minutes,
-    required VoidCallback onTap,
-  }) {
+  Widget _label(String key) => Padding(
+        padding: const EdgeInsets.only(bottom: 4),
+        child: Text(context.tr(key),
+            style: TextStyle(color: context.ava.ink2, fontSize: YukLocalText.s12, fontWeight: FontWeight.w700)),
+      );
+
+  Widget _timeBox(String labelKey, int minutes, VoidCallback onTap) {
+    final c = context.ava;
     return Expanded(
-      child: Material(
-        color: AvaLight.bg,
-        borderRadius: BorderRadius.circular(14),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(14),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: _border),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(label, style: const TextStyle(color: _muted, fontSize: 11)),
-                const SizedBox(height: 2),
-                Text(
-                  YukLocalSchedule.formatMinutes(minutes),
-                  style: const TextStyle(
-                    color: AvaLight.ink,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 16,
-                  ),
-                ),
-              ],
-            ),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: c.bg,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: c.line),
           ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(context.tr(labelKey), style: TextStyle(color: c.ink2, fontSize: YukLocalText.s12)),
+            Text(YukLocalSchedule.formatMinutes(minutes),
+                style: TextStyle(color: c.ink, fontWeight: FontWeight.w700, fontSize: YukLocalText.s15)),
+          ]),
         ),
       ),
     );
   }
 
+  Widget _choice(String label, bool selected, VoidCallback onTap, {Key? key}) {
+    final c = context.ava;
+    return ChoiceChip(
+      key: key,
+      label: Text(label),
+      selected: selected,
+      showCheckmark: false,
+      selectedColor: c.okSoft,
+      backgroundColor: c.bg,
+      labelStyle: TextStyle(
+          color: selected ? c.ok : c.ink2, fontWeight: FontWeight.w600, fontSize: YukLocalText.s12),
+      side: BorderSide(color: selected ? c.ok : c.line),
+      onSelected: (_) => onTap(),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final bottom = MediaQuery.viewInsetsOf(context).bottom;
-    final maxH = MediaQuery.sizeOf(context).height * 0.92;
+    final c = context.ava;
+    final initial = widget.initial;
+    final keepPlace = _place == null && initial != null && initial.hasGps;
+    final shownPlace = _place ??
+        (keepPlace ? (lat: initial.lat!, lng: initial.lng!, label: initial.locationLabel) : null);
     return Padding(
-      padding: EdgeInsets.only(bottom: bottom),
-      child: Align(
-        alignment: Alignment.bottomCenter,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: maxH),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Center(
-                      child: Container(
-                        width: 40,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: _border,
-                          borderRadius: BorderRadius.circular(99),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      context.tr(
-                        widget.initial == null
-                            ? 'yuk_local_publish_title'
-                            : 'yuk_local_edit_title',
-                      ),
-                      style: const TextStyle(
-                        color: AvaLight.ink,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 18,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      context.tr('yuk_local_publish_hint'),
-                      style: const TextStyle(color: _muted, fontSize: 13),
-                    ),
-                  ],
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.92),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(color: c.line, borderRadius: BorderRadius.circular(99)),
                 ),
               ),
-              Flexible(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      DropdownButtonFormField<String>(
-                        initialValue: _vehicle,
-                        dropdownColor: AvaLight.surface,
-                        decoration: _deco(context.tr('yuk_vehicle_all')),
-                        items: [
-                          for (final t in yukVehicleTypesForLocal())
-                            DropdownMenuItem(
-                              value: t.value,
-                              child: Text(
-                                context.tr(t.labelKey),
-                                style: const TextStyle(color: AvaLight.ink),
-                              ),
-                            ),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) setState(() => _vehicle = v);
-                        },
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        context.tr('yuk_local_status_title'),
-                        style: const TextStyle(color: _muted, fontSize: 12),
-                      ),
-                      const SizedBox(height: 4),
-                      Wrap(
-                        spacing: 8,
-                        children: [
-                          for (final s in const [
-                            YukLocalLoadStatus.empty,
-                            YukLocalLoadStatus.busy,
-                          ])
-                            ChoiceChip(
-                              key: ValueKey('yuk_local_status_${s.wire}'),
-                              label: Text(context.tr(
-                                s == YukLocalLoadStatus.busy
-                                    ? 'yuk_local_status_busy'
-                                    : 'yuk_local_status_empty',
-                              )),
-                              selected: _loadStatus == s,
-                              selectedColor: _accent.withValues(alpha: 0.25),
-                              labelStyle: TextStyle(
-                                color: _loadStatus == s ? _accent : _muted,
-                                fontWeight: FontWeight.w600,
-                                fontSize: 12,
-                              ),
-                              side: BorderSide(
-                                color: _loadStatus == s ? _accent : _border,
-                              ),
-                              backgroundColor: AvaLight.bg,
-                              onSelected: (_) =>
-                                  setState(() => _loadStatus = s),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: _plate,
-                        style: const TextStyle(color: AvaLight.ink),
-                        textCapitalization: TextCapitalization.characters,
-                        decoration: _deco(context.tr('yuk_local_plate_hint')),
-                      ),
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: _capacity,
-                        style: const TextStyle(color: AvaLight.ink),
-                        keyboardType: TextInputType.number,
-                        inputFormatters: [
-                          FilteringTextInputFormatter.digitsOnly,
-                        ],
-                        decoration: _deco(context.tr('yuk_capacity_kg')),
-                      ),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: _len,
-                              style: const TextStyle(color: AvaLight.ink),
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
-                                      decimal: true),
-                              decoration: _deco(context.tr('yuk_local_body_l')),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: TextField(
-                              controller: _width,
-                              style: const TextStyle(color: AvaLight.ink),
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
-                                      decimal: true),
-                              decoration: _deco(context.tr('yuk_local_body_w')),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: TextField(
-                              controller: _height,
-                              style: const TextStyle(color: AvaLight.ink),
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
-                                      decimal: true),
-                              decoration: _deco(context.tr('yuk_local_body_h')),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: _location,
-                        style: const TextStyle(color: AvaLight.ink),
-                        decoration:
-                            _deco(context.tr('yuk_local_location_hint')),
-                      ),
-                      if (widget.initial != null &&
-                          widget.initial!.hasGps) ...[
-                        const SizedBox(height: 4),
-                        SwitchListTile(
-                          key: const ValueKey('yuk_local_update_location'),
-                          contentPadding: EdgeInsets.zero,
-                          dense: true,
-                          activeThumbColor: _accent,
-                          value: _updateLocation,
-                          onChanged: (v) =>
-                              setState(() => _updateLocation = v),
-                          title: Text(
-                            context.tr('yuk_local_update_location'),
-                            style: const TextStyle(
-                                color: AvaLight.ink, fontSize: 13),
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: 14),
-                      Text(
-                        context.tr('yuk_local_work_hours'),
-                        style: const TextStyle(
-                          color: AvaLight.ink,
-                          fontWeight: FontWeight.w600,
-                          fontSize: 14,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          _workTimeChip(
-                            label: context.tr('yuk_local_work_from'),
-                            minutes: _workStart,
-                            onTap: () => _pickWorkTime(isStart: true),
-                          ),
-                          const SizedBox(width: 8),
-                          _workTimeChip(
-                            label: context.tr('yuk_local_work_to'),
-                            minutes: _workEnd,
-                            onTap: () => _pickWorkTime(isStart: false),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-                      Text(
-                        context.tr('yuk_local_radius_title'),
-                        style: const TextStyle(
-                          color: AvaLight.ink,
-                          fontWeight: FontWeight.w600,
-                          fontSize: 14,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          for (final o in YukAcceptRadius.options)
-                            ChoiceChip(
-                              label: Text(context.tr(o.labelKey)),
-                              selected: _radiusKm == o.valueKm,
-                              selectedColor: _accent.withValues(alpha: 0.25),
-                              labelStyle: TextStyle(
-                                color:
-                                    _radiusKm == o.valueKm ? _accent : _muted,
-                                fontWeight: FontWeight.w600,
-                                fontSize: 12,
-                              ),
-                              side: BorderSide(
-                                color: _radiusKm == o.valueKm
-                                    ? _accent
-                                    : _border,
-                              ),
-                              backgroundColor: AvaLight.bg,
-                              onSelected: (_) =>
-                                  setState(() => _radiusKm = o.valueKm),
-                            ),
-                        ],
-                      ),
-                      if (_error != null) ...[
-                        const SizedBox(height: 12),
-                        Text(
-                          _error!,
-                          style: const TextStyle(
-                              color: AvaLight.danger, fontSize: 13),
-                        ),
-                        if (_gpsFailed && !kIsWeb)
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: TextButton(
-                              key: const ValueKey('yuk_local_sheet_gps_settings'),
-                              onPressed: _openGpsSettings,
-                              child: Text(
-                                context.tr('yuk_local_open_gps_settings'),
-                                style: const TextStyle(color: _accent),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-              SafeArea(
-                top: false,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                  child: FilledButton(
-                    onPressed: _busy ? null : _submit,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: _accent,
-                      foregroundColor: AvaLight.brandInk,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                    ),
-                    child: _busy
-                        ? const SizedBox(
-                            height: 20,
-                            width: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : Text(context.tr('save')),
-                  ),
-                ),
-              ),
-            ],
+              const SizedBox(height: 12),
+              Text(context.tr(initial == null ? 'yuk_local_publish_title' : 'yuk_local_edit_title'),
+                  style: TextStyle(color: c.ink, fontWeight: FontWeight.w800, fontSize: YukLocalText.s16)),
+            ]),
           ),
-        ),
+          Flexible(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                _label('yuk_ic_f_vehicle'),
+                YukLocalTypeChips(
+                  chips: kYukLocalFormChips,
+                  selected: yukLocalChipOf(_vehicle),
+                  keyPrefix: 'yuk_lc_form_chip_',
+                  onSelected: (chip) =>
+                      setState(() => _vehicle = yukLocalVehicleForChip(chip, previous: _vehicle)),
+                ),
+                const SizedBox(height: 10),
+                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      _label('yuk_lc_plate'),
+                      TextField(
+                        key: const ValueKey('yuk_lc_form_plate'),
+                        controller: _plate,
+                        style: TextStyle(color: c.ink, fontSize: YukLocalText.s15),
+                        textCapitalization: TextCapitalization.characters,
+                        decoration: _deco('90 A 123 BC'),
+                      ),
+                    ]),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      _label('yuk_capacity_kg'),
+                      TextField(
+                        key: const ValueKey('yuk_lc_form_capacity'),
+                        controller: _capacity,
+                        style: TextStyle(color: c.ink, fontSize: YukLocalText.s15),
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                        decoration: _deco('1500'),
+                      ),
+                    ]),
+                  ),
+                ]),
+                if (initial != null) ...[
+                  const SizedBox(height: 10),
+                  _label('yuk_local_status_title'),
+                  Wrap(spacing: 8, children: [
+                    for (final s in const [YukLocalLoadStatus.empty, YukLocalLoadStatus.busy])
+                      _choice(
+                        context.tr(s == YukLocalLoadStatus.busy ? 'yuk_lc_status_busy' : 'yuk_lc_status_free'),
+                        _loadStatus == s,
+                        () => setState(() => _loadStatus = s),
+                        key: ValueKey('yuk_local_status_${s.wire}'),
+                      ),
+                  ]),
+                ],
+                const SizedBox(height: 10),
+                _label('yuk_local_work_hours'),
+                Row(children: [
+                  _timeBox('yuk_local_work_from', _workStart, () => _pickWorkTime(isStart: true)),
+                  const SizedBox(width: 8),
+                  _timeBox('yuk_local_work_to', _workEnd, () => _pickWorkTime(isStart: false)),
+                ]),
+                const SizedBox(height: 10),
+                _label('yuk_local_radius_title'),
+                Wrap(spacing: 6, runSpacing: 6, children: [
+                  for (final o in YukAcceptRadius.options)
+                    _choice(context.tr(o.labelKey), _radiusKm == o.valueKm,
+                        () => setState(() => _radiusKm = o.valueKm)),
+                ]),
+                const SizedBox(height: 10),
+                YukLocalPlaceField(
+                  label: context.tr('yuk_lc_place'),
+                  value: shownPlace,
+                  onChanged: (p) => setState(() => _place = p),
+                ),
+                const SizedBox(height: 10),
+                Text(context.tr('yuk_local_publish_hint'),
+                    style: TextStyle(color: c.ink2, fontSize: YukLocalText.s12)),
+                if (_error != null) ...[
+                  const SizedBox(height: 8),
+                  Text(_error!,
+                      key: const ValueKey('yuk_lc_form_error'),
+                      style: TextStyle(color: c.danger, fontSize: YukLocalText.s13)),
+                ],
+              ]),
+            ),
+          ),
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              child: FilledButton(
+                key: const ValueKey('yuk_lc_form_save'),
+                onPressed: _busy ? null : _submit,
+                style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                ),
+                child: _busy
+                    ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                    : Text(context.tr(initial == null ? 'yuk_lc_publish' : 'save'),
+                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: YukLocalText.s15)),
+              ),
+            ),
+          ),
+        ]),
       ),
     );
   }

@@ -342,6 +342,13 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
   /// Роботнинг бош ҳаракати — робот ёзади, ер сояси ўқийди (бир кадрда).
   final _motion = AvaRobotMotion();
 
+  /// Жонли юз ишораси (эга 2026-12-20): робот жойи, қиялиги, сакраш қисми ва қўнгандан бери вақт — робот чизувчиси
+  /// ўқийди (тингланмайди; қайта қуриш йўқ). Юриш тикерида ва бир марталик ҳаракатда янгиланади.
+  final _faceCue = ValueNotifier<AvaFaceCue>(const AvaFaceCue());
+
+  /// Давра бошқа деворга сакрашдан кейин бошланди (қўнгач табассум учун).
+  bool _jumped = false;
+
   /// Бош экран эркин юриши (эга 2026-12-20): давра соати ([kAvaWanderCycle], такрорланади); ҳолат —
   /// [avaWanderPose] ([_plan] бўйича).
   late final AnimationController _wander;
@@ -393,7 +400,7 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
     _fade = AnimationController(vsync: this, duration: kAvaBalloonFade);
     _laugh = AnimationController(vsync: this, duration: kAvaLaughDuration);
     _wander = AnimationController(vsync: this, duration: kAvaWanderCycle)..addListener(_onWanderTick);
-    _move = AnimationController(vsync: this, duration: kAvaWanderMove);
+    _move = AnimationController(vsync: this, duration: kAvaWanderMove)..addListener(_syncFaceCue);
     _wave = AnimationController(vsync: this, duration: kAvaWaveDuration);
     _rng = widget.random ?? math.Random();
     WidgetsBinding.instance.addObserver(this);
@@ -455,6 +462,7 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
     _move.dispose();
     _wave.dispose();
     _motion.dispose();
+    _faceCue.dispose();
     super.dispose();
   }
 
@@ -903,6 +911,7 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
       _mode = _WanderMode.cycle;
       _lastT = 0;
       _floating = false;
+      _jumped = false;
       _wander.value = 0;
       _wander.repeat();
       _emit('wander:wall');
@@ -940,6 +949,7 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
       _plan = avaWanderCycle(_rng, walls,
           rightWall: !plan.rightWall, startY: plan.jumpToY.clamp(walls.top, walls.bottom).toDouble());
       _emit('wander:wall');
+      _jumped = true;
       if (_floating) {
         _floating = false;
         _update(() {});
@@ -951,6 +961,32 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
       _emit('wander:jump');
       _update(() {});
     }
+    _syncFaceCue();
+  }
+
+  /// Жонли юз ишораси ([AvaFaceCue]): робот маркази экран марказига нисбатан (−1…1), қиялиги; даврада — сакраш
+  /// қисми ва йўналиши, сакрашдан кейинги деворда — қўнгандан бери ўтган вақт.
+  void _syncFaceCue() {
+    final size = _size;
+    if (size == null || size.isEmpty) return;
+    final w = _wanderNow() ?? _restStep();
+    final c = w.at + const Offset(kAvaBubbleSize / 2, kAvaBubbleSize / 2);
+    final where = Offset((c.dx - size.width / 2) / (size.width / 2), (c.dy - size.height / 2) / (size.height / 2));
+    final plan = _plan;
+    if (_mode != _WanderMode.cycle || plan == null) {
+      _faceCue.value = AvaFaceCue(where: where, tilt: w.tilt);
+      return;
+    }
+    final s = _wander.value * kAvaWanderCycleSeconds;
+    final jump = avaJumpPhase(s);
+    _faceCue.value = AvaFaceCue(
+      where: where,
+      tilt: w.tilt,
+      jump: jump,
+      jumpT: jump == null ? 0 : (s - kAvaWanderWallSeconds) / kAvaWanderJumpSeconds,
+      jumpDir: plan.rightWall ? -1 : 1,
+      sinceLand: jump == null && _jumped ? s : double.infinity,
+    );
   }
 
   /// Қўл силкитиш (эга 2026-12-20: қулоқ эмас — ён томондан кичик қўл ва қўлқоп кафт чиқиб силкитади).
@@ -1365,6 +1401,9 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
             // Кун вақти (эга 2026-12-20): тунда кўзлар уйқусираган; туман янгилиги бўлса — антенна учи қизил милтиллайди.
             sleepy: look == AvaRobotLook.night,
             alert: _news > 0,
+            // Жонли юз (эга 2026-12-20): қараш, мижжа, кўз қисиш, табассум/кулги, сакрашда завқ — роботнинг ўз тикерида.
+            lively: true,
+            faceCue: _faceCue,
           );
           if (spin != 0) {
             // Айланиш пайти белгиси (тестлар ва кузатув учун); ўлчам ва жой ўзгармайди.

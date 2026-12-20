@@ -221,7 +221,31 @@ void main() {
       expect(avaJumpPhase(9.95), AvaJumpPhase.land);
     });
 
-    test('фақат чап ва ўнг деворда (тепа/паст бўйлаб юриш йўқ): ярим яширинган ва ичкарига қия', () {
+    test('деворда 75 % кўринади, 25 % экран четида яширин (эга 2026-12-20) — иккала деворда ва четдан чиқиб келишда',
+        () {
+      expect(kAvaWanderEdgeVisible, 0.75);
+      final w = walls0();
+      // Чап девор: кўринадиган қисм 0 … left + robot; ўнг: right … эни.
+      expect((w.left + robot) / robot, closeTo(0.75, 1e-9));
+      expect((_size.width - w.right) / robot, closeTo(0.75, 1e-9));
+      expect(-w.left / robot, closeTo(0.25, 1e-9));
+      expect((w.right + robot - _size.width) / robot, closeTo(0.25, 1e-9));
+      for (final right in [false, true]) {
+        final e = avaWanderEntrance(size: _size, right: right, top: 300, robot: robot);
+        final visible = right ? _size.width - e.from.at.dx : e.from.at.dx + robot;
+        expect(visible / robot, closeTo(0.75, 1e-9), reason: 'right=$right');
+      }
+      // Деворда ҳамма пайтда (итарилишдан ташқари) 75 % — давра бўйлаб.
+      for (final c in chain(11, 10)) {
+        for (var s = 0.0; s < kAvaWanderWallSeconds; s += 0.25) {
+          final x = avaWanderPose(c, s).at.dx;
+          final visible = c.rightWall ? _size.width - x : x + robot;
+          expect(visible / robot, closeTo(0.75, 1e-9));
+        }
+      }
+    });
+
+    test('фақат чап ва ўнг деворда (тепа/паст бўйлаб юриш йўқ): 25 % яширин ва ичкарига қия', () {
       final w = walls0();
       for (final c in chain(7, 30)) {
         for (var s = 0.0; s < kAvaWanderWallSeconds; s += 0.05) {
@@ -348,7 +372,7 @@ void main() {
       expect(avaLerpAngle(math.pi, -kAvaWanderEdgeTilt, 0.5), closeTo(math.pi + (math.pi - kAvaWanderEdgeTilt) / 2, 1e-9));
     });
 
-    test('четдан чиқиб келиш: ўз томонидан, ярим чиқиб қия → оддий жойига, ўша баландликда', () {
+    test('четдан чиқиб келиш: ўз томонидан, 75 % чиқиб қия → оддий жойига, ўша баландликда', () {
       final r = avaWanderEntrance(size: _size, right: true, top: 300, robot: robot);
       expect(r.from.at.dx, greaterThan(_size.width - robot));
       expect(r.from.tilt, -kAvaWanderEdgeTilt);
@@ -495,6 +519,30 @@ void main() {
       }
       expect(_count('wander:jump'), greaterThanOrEqualTo(3), reason: '25 с да ≥ 2 давра; $_events');
       expect(ys.length, greaterThan(10), reason: 'деворда тепа/паст юради');
+    });
+
+    testWidgets('жонли юз: робот lively; ишора — деворда жойи, сакрашда фаза/йўналиш, қўнгач табассум вақти', (t) async {
+      await _pump(t);
+      await _until(t, () => _count('wander:wall') == 1);
+      await t.pump(const Duration(milliseconds: 100));
+      final r = _robotWidget(t);
+      expect(r.lively, isTrue);
+      final cue = r.faceCue!;
+      final wallRight = _at(t).dx > _size.width / 2;
+      expect(cue.value.jump, isNull);
+      expect(cue.value.where.dx.sign, wallRight ? 1 : -1);
+      expect(cue.value.where.dx.abs(), greaterThan(0.6), reason: 'деворда — экран четида');
+      expect(cue.value.tilt, wallRight ? -kAvaWanderEdgeTilt : kAvaWanderEdgeTilt);
+      expect(cue.value.sinceLand, double.infinity, reason: 'биринчи девор — сакрашсиз');
+      await _until(t, () => _count('wander:jump') == 1);
+      await t.pump(const Duration(milliseconds: 400));
+      expect(cue.value.jump, AvaJumpPhase.flight);
+      expect(cue.value.jumpDir, wallRight ? -1 : 1, reason: 'бошқа девор томонга');
+      await _until(t, () => _count('wander:wall') == 2);
+      await t.pump(const Duration(milliseconds: 300));
+      expect(cue.value.jump, isNull);
+      expect(cue.value.sinceLand, inInclusiveRange(0.2, 0.5), reason: 'қўнгач табассум вақти');
+      expect(cue.value.where.dx.sign, wallRight ? -1 : 1);
     });
 
     testWidgets('кафт деворни маҳкам ушлайди: экранда қимирламайди, робот юраётганда', (t) async {

@@ -13,7 +13,7 @@ import '../../supermarket/domain/sm_holiday.dart' show HolidayOccasion, nextOcca
 /// юрганида секинроқ ҳаракатлансин ва … қўлларининг деворда ушлаб юргани …, экран устидан чапдан ўнгга (ўнгдан чапга)
 /// сузиб ўтиш тезроқ бўлсин, гўёки сакраб ўтса ҳам майли») — вақт бўйича давра [kAvaWanderCycle]:
 /// * [kAvaWanderWallSeconds] (≈9 с) — ФАҚАТ чап ёки ўнг деворда ([AvaWanderWalls]) секин тепага/пастга юради, мўралаш
-///   ҳолатида (ярим яширинган, ичкарига қия), оралиқ учларида орқага қайтади; иккита кафт деворни навбат билан ушлаб
+///   ҳолатида (75 % кўринади, 25 % экран четида яширин, ичкарига қия), оралиқ учларида орқага қайтади; иккита кафт деворни навбат билан ушлаб
 ///   туради ([avaClimbHands]). Тепа ва пастки томон бўйлаб юриш ЙЎҚ.
 /// * [kAvaWanderJumpSeconds] (≈1 с) — бошқа деворга ёй бўйлаб тез сакраб ўтади (кафтлар йўқ), кейин ўша деворда
 ///   давом этади. Тепа 120 px ва пастки 150 px (хавфсиз оралиқ) — ўзгармайди: ёй ҳам оралиқ тепасидан юқорига
@@ -41,8 +41,10 @@ const kAvaWanderGripStroke = 16.0;
 const kAvaWanderEnter = Duration(milliseconds: 600);
 const kAvaWanderMove = Duration(milliseconds: 1200);
 
-/// Деворда роботнинг кўринадиган қисми («ярим яширинган») ва ичкарига қиялиги (намунада 18°).
-const kAvaWanderEdgeVisible = 0.6;
+/// Деворда роботнинг кўринадиган қисми (эга 2026-12-20: «75 % кўриниб, 25 % яширин»; аввал 0,6) ва ичкарига
+/// қиялиги (намунада 18°). Кафтлар девор чизиғида ([AvaWanderWalls.left]/[AvaWanderWalls.right] дан ҳисобланади),
+/// юз (кўзлар 40–60 % оралиғида) тўлиқ кўринади.
+const kAvaWanderEdgeVisible = 0.75;
 const kAvaWanderEdgeTilt = math.pi / 10;
 
 enum AvaWanderKind { edgeLeft, edgeRight, float }
@@ -71,7 +73,7 @@ double _wrapAngle(double a) {
 /// Бурчакни энг қисқа йўл билан алмаштириш ([a] → [b], `t` 0…1).
 double avaLerpAngle(double a, double b, double t) => a + _wrapAngle(b - a) * t;
 
-/// Иккита девор йўлаги: чап ([left], экран четидан ярим чиқиб) ва ўнг ([right]); тик оралиқ — [top]…[bottom]
+/// Иккита девор йўлаги: чап ([left], экран четидан [kAvaWanderEdgeVisible] қисми чиқиб) ва ўнг ([right]); тик оралиқ — [top]…[bottom]
 /// (хавфсиз оралиқ: тепа 120 px дан, бош экранда — қидирув остидан; пастки 150 px дан юқорида).
 class AvaWanderWalls {
   AvaWanderWalls({required this.size, required ({double top, double bottom}) lane, required this.robot, this.margin = 12})
@@ -284,7 +286,8 @@ bool avaClimbGripA(double y) {
   return (a: h.a, b: h.b, rightWall: right);
 }
 
-/// «Четдан чиқиб келиш» (бош экранга қайтганда): робот ўз томонидаги экран четидан ярим чиқиб, қия ([from]) —
+/// «Четдан чиқиб келиш» (бош экранга қайтганда): робот ўз томонидаги экран четидан деворлардагидек
+/// ([kAvaWanderEdgeVisible]) чиқиб, қия ([from]) —
 /// ўша баландликда оддий жойига ([to]) киради; кейин бир марта сакраш + қўл силкитиш.
 ({AvaWanderStep from, AvaWanderStep to}) avaWanderEntrance({
   required Size size,

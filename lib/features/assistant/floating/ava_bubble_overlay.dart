@@ -1106,7 +1106,7 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
   }
 
   /// Кун вақтига кўра кўриниш (эга 2026-12-20; намунадаги `setLook`): тонг — орқада ёруғ нур, кеч — бир оз хира,
-  /// тун — хирароқ (кўзлар — роботда); байрам — қалпоқ; кичик белги (☀/🌙/💤) — тепа-ўнг бурчакда, бошни ёпмайди.
+  /// тун — хирароқ (кўзлар — роботда); байрам — қалпоқ; кичик белги (Material иконкаси: қуёш/ой/уйқу) — тепа-ўнг бурчакда, бошни ёпмайди.
   /// Ҳаммаси статик (кадр йўқ), босилмайди.
   Widget _looks(AvaRobotLook look, bool holiday, Widget robot) {
     const s = kAvaBubbleSize;
@@ -1156,10 +1156,7 @@ class _AvaBubbleOverlayState extends State<AvaBubbleOverlay> with TickerProvider
           key: const ValueKey('ava_bubble_look_badge'),
           right: -2,
           top: -2,
-          child: IgnorePointer(
-            child: Text(badge,
-                style: const TextStyle(fontSize: 13, height: 1, decoration: TextDecoration.none, color: Color(0xFF1F2328))),
-          ),
+          child: IgnorePointer(child: Icon(badge.icon, size: 14, color: badge.color)),
         ),
     ]);
   }

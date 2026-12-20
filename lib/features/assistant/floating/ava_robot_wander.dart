@@ -1,6 +1,9 @@
 import 'dart:math' as math;
-import 'dart:ui' show Offset, Size;
+import 'dart:ui' show Color, Offset, Size;
 
+import 'package:flutter/material.dart' show IconData, Icons;
+
+import '../../../core/theme/ava_tokens.dart' show AvaLight;
 import '../../supermarket/domain/sm_holiday.dart' show HolidayOccasion, nextOccasionDate, smTashkentDate;
 
 /// Робот 1-босқичи (эга 2026-12-20, «маъқул, роботни биринчи босқичдан бошла»; тасдиқланган намуна
@@ -117,11 +120,12 @@ AvaRobotLook avaRobotLookAt(DateTime now) {
   return AvaRobotLook.night;
 }
 
-/// Кичик белги (роботни ёпмайди): тонг ☀, кеч 🌙, тун 💤; кун — йўқ.
-String? avaRobotLookBadge(AvaRobotLook look) => switch (look) {
-      AvaRobotLook.morning => '☀️',
-      AvaRobotLook.evening => '🌙',
-      AvaRobotLook.night => '💤',
+/// Кичик белги (роботни ёпмайди): тонг — қуёш, кеч — ой, тун — уйқу; кун — йўқ. Material иконкалари ва AVA ранглари
+/// (эмодзи эмас — Android ва вебда бир хил чизилади; вебда эмодзи шрифти юкланмаса бўш катак чиқарди).
+({IconData icon, Color color})? avaRobotLookBadge(AvaRobotLook look) => switch (look) {
+      AvaRobotLook.morning => (icon: Icons.wb_sunny_rounded, color: AvaLight.brand),
+      AvaRobotLook.evening => (icon: Icons.nightlight_round, color: AvaLight.brandText),
+      AvaRobotLook.night => (icon: Icons.bedtime_rounded, color: AvaLight.ink2),
       AvaRobotLook.day => null,
     };
 

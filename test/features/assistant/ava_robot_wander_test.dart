@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:ava_gurlan/core/service_config_holder.dart';
+import 'package:ava_gurlan/core/theme/ava_tokens.dart' show AvaLight;
 import 'package:ava_gurlan/features/assistant/floating/ava_bubble_controller.dart';
 import 'package:ava_gurlan/features/assistant/floating/ava_bubble_messages.dart';
 import 'package:ava_gurlan/features/assistant/floating/ava_bubble_overlay.dart';
@@ -283,19 +284,19 @@ void main() {
       expect(avaRobotLookAt(DateTime.utc(2026, 12, 20, 23, 30)), AvaRobotLook.morning);
     });
 
-    test('белгилар: тонг ☀, кун — йўқ, кеч 🌙, тун 💤', () {
-      expect(avaRobotLookBadge(AvaRobotLook.morning), '☀️');
+    test('белгилар — Material иконкалари, AVA ранглари (эмодзи эмас): тонг қуёш, кун — йўқ, кеч ой, тун уйқу', () {
+      expect(avaRobotLookBadge(AvaRobotLook.morning), (icon: Icons.wb_sunny_rounded, color: AvaLight.brand));
       expect(avaRobotLookBadge(AvaRobotLook.day), isNull);
-      expect(avaRobotLookBadge(AvaRobotLook.evening), '🌙');
-      expect(avaRobotLookBadge(AvaRobotLook.night), '💤');
+      expect(avaRobotLookBadge(AvaRobotLook.evening), (icon: Icons.nightlight_round, color: AvaLight.brandText));
+      expect(avaRobotLookBadge(AvaRobotLook.night), (icon: Icons.bedtime_rounded, color: AvaLight.ink2));
     });
 
-    testWidgets('тонг — нур ва ☀; кеч — 🌙; тун — уйқусираган кўз ва 💤; кун — оддий', (t) async {
+    testWidgets('тонг — нур ва қуёш; кеч — ой; тун — уйқусираган кўз ва уйқу белгиси; кун — оддий', (t) async {
       for (final (h, look, badge, sleepy) in [
-        (8, 'morning', '☀️', false),
+        (8, 'morning', Icons.wb_sunny_rounded, false),
         (13, 'day', null, false),
-        (20, 'evening', '🌙', false),
-        (1, 'night', '💤', true),
+        (20, 'evening', Icons.nightlight_round, false),
+        (1, 'night', Icons.bedtime_rounded, true),
       ]) {
         _events.clear();
         await _pump(t, now: () => _tk(h, 15), home: false);
@@ -304,7 +305,9 @@ void main() {
         if (badge == null) {
           expect(find.byKey(const ValueKey('ava_bubble_look_badge')), findsNothing);
         } else {
-          expect(find.text(badge), findsOneWidget);
+          expect(
+              find.descendant(of: find.byKey(const ValueKey('ava_bubble_look_badge')), matching: find.byIcon(badge)),
+              findsOneWidget);
           // Белги кичик ва роботни ёпмайди: бурчакда, бош доирасидан ташқарида.
           final b = t.getRect(find.byKey(const ValueKey('ava_bubble_look_badge')));
           final r = t.getRect(_robot);

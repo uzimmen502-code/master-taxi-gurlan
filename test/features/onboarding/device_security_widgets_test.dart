@@ -1,3 +1,4 @@
+import 'package:ava_gurlan/core/theme/ava_tokens.dart' show AvaLight;
 import 'package:ava_gurlan/features/admin_web/screens/device_approvals_screen.dart';
 import 'package:ava_gurlan/features/onboarding/screens/device_admin_review_screen.dart';
 import 'package:ava_gurlan/features/onboarding/widgets/device_binding_conflict_sheet.dart';
@@ -108,6 +109,9 @@ void main() {
       );
       expect(calls, 1, reason: 'тугма босилмасдан');
       expect(find.byKey(const ValueKey('dev_review_sent')), findsOneWidget);
+      // AVA кўриниши: крем фон, бренд тугма (стандарт Material эмас).
+      expect(tester.widget<Scaffold>(find.byType(Scaffold).last).backgroundColor, AvaLight.brandSoft);
+      expect(find.widgetWithText(FilledButton, 'close'), findsOneWidget);
       expect(find.text('ob_dev_admin_sent'), findsOneWidget);
       expect(find.byKey(const ValueKey('dev_review_retry')), findsNothing);
       expect(find.byType(CircularProgressIndicator), findsNothing, reason: 'чексиз кутиш йўқ');

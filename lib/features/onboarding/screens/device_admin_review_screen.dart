@@ -128,8 +128,29 @@ class _DeviceAdminReviewScreenState extends State<DeviceAdminReviewScreen> {
           Icons.wifi_off_rounded
         ),
     };
+    // AVA кўриниши (онбординг экранларидагидек; мавжуд токенлар): крем фон, пастел AppBar, бренд тугма.
+    final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(14));
+    final primary = FilledButton.styleFrom(
+      backgroundColor: AppColors.buttonFill,
+      foregroundColor: AppColors.onPrimary,
+      minimumSize: const Size.fromHeight(50),
+      elevation: 0,
+      shape: shape,
+      textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: AppText.titleMedium),
+    );
+    final retrying = _st == DeviceAdminReviewState.failed;
     return Scaffold(
-      appBar: AppBar(title: Text(title)),
+      backgroundColor: AvaLight.brandSoft,
+      appBar: AppBar(
+        backgroundColor: AppColors.appBar,
+        foregroundColor: AvaLight.ink,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        title: Text(
+          title,
+          style: const TextStyle(color: AvaLight.ink, fontSize: AppText.titleLarge, fontWeight: FontWeight.w700),
+        ),
+      ),
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
@@ -140,36 +161,56 @@ class _DeviceAdminReviewScreenState extends State<DeviceAdminReviewScreen> {
               Icon(icon, size: 56, color: AppColors.primaryText),
               const SizedBox(height: 16),
               if (_st == DeviceAdminReviewState.sending) ...[
-                const Center(child: CircularProgressIndicator(key: ValueKey('dev_review_wait'))),
+                const Center(
+                  child: CircularProgressIndicator(key: ValueKey('dev_review_wait'), color: AppColors.primaryText),
+                ),
                 const SizedBox(height: 12),
-                Text(context.tr('ob_dev_admin_sending'), textAlign: TextAlign.center),
+                Text(
+                  context.tr('ob_dev_admin_sending'),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: AvaLight.ink2, fontSize: AppText.bodyLarge),
+                ),
               ] else
                 Text(
                   body ?? '',
                   key: const ValueKey('dev_review_body'),
                   textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 16, height: 1.4),
+                  style: const TextStyle(
+                    color: AvaLight.ink,
+                    fontSize: AppText.titleMedium,
+                    fontWeight: FontWeight.w600,
+                    height: 1.4,
+                  ),
                 ),
               const Spacer(),
-              if (_st == DeviceAdminReviewState.failed) ...[
+              if (retrying) ...[
                 FilledButton(
                   key: const ValueKey('dev_review_retry'),
                   onPressed: () => unawaited(_send()),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.buttonFill,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                  ),
+                  style: primary,
                   child: Text(context.tr('ob_retry')),
                 ),
                 const SizedBox(height: 10),
               ],
+              // Ёпиш: асосий амал (юборилди/лимит/рад этилган) — бренд тугма; хатода — иккинчи даражали.
               if (_st != DeviceAdminReviewState.sending)
-                OutlinedButton(
-                  key: const ValueKey('dev_review_close'),
-                  onPressed: _close,
-                  style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14)),
-                  child: Text(context.tr('close')),
-                ),
+                retrying
+                    ? TextButton(
+                        key: const ValueKey('dev_review_close'),
+                        onPressed: _close,
+                        style: TextButton.styleFrom(
+                          foregroundColor: AppColors.primaryText,
+                          minimumSize: const Size.fromHeight(48),
+                          textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: AppText.titleSmall),
+                        ),
+                        child: Text(context.tr('close')),
+                      )
+                    : FilledButton(
+                        key: const ValueKey('dev_review_close'),
+                        onPressed: _close,
+                        style: primary,
+                        child: Text(context.tr('close')),
+                      ),
             ],
           ),
         ),

@@ -13,7 +13,8 @@ import '../../supermarket/domain/sm_holiday.dart' show HolidayOccasion, nextOcca
 /// вақтнинг … ида экран периметри бўйича мўралаб юрсин, қолган … вақт давомида экран бўйлаб сузиб юрсин»; кейин —
 /// «8 с / 2 с», «периметр бўйлаб доим мўралаб»): [kAvaWanderCycle] нинг [kAvaWanderEdgeShare] қисмида робот хавфсиз
 /// оралиқ периметри ([AvaWanderLoop]) бўйлаб ТЎХТОВСИЗ сирпанади ва доим мўралаш ҳолатида: чап/ўнг четда ярим
-/// яширинган ва ичкарига қия; оралиқнинг тепа чегарасида — тескари осилиб пастга мўралайди, пастки чегарасида —
+/// яширинган ва ичкарига қия; оралиқнинг тепа чегарасида ҳам худди шундай — ярим яширинган (чегара чизиғи ортида,
+/// чизиқдан юқориси чизилмайди) ва бироз қия, пастга қараб (эга 2026-12-20: «тескари осилиш йўқ»); пастки чегарасида —
 /// эгилиб; бурчакларда қиялик силлиқ айланади. Қолган вақтда — экран ичидан бошқа томонга сузиб ўтади (тўлиқ
 /// кўринади). Тепа 120 px ва пастки 150 px (хавфсиз оралиқ) — ўзгармайди.
 
@@ -40,8 +41,9 @@ const kAvaWanderMove = Duration(milliseconds: 1200);
 const kAvaWanderEdgeVisible = 0.6;
 const kAvaWanderEdgeTilt = math.pi / 10;
 
-/// Оралиқ тепасида — тескари осилиб пастга мўралаш (намунадаги `peekT`, 180°); пастида — эгилиш (`peekB`, −8°).
-const kAvaWanderTopTilt = math.pi;
+/// Оралиқ тепасида — ён четлардагидек ярим яширинган ва бироз қия (эга 2026-12-20: тескари осилиш ЙЎҚ); пастида —
+/// эгилиш (намунадаги `peekB`, −8°).
+const kAvaWanderTopTilt = kAvaWanderEdgeTilt;
 const kAvaWanderBottomTilt = -math.pi / 22.5;
 
 /// Бурчакда қиялик шу масофада (px) силлиқ алмашади.
@@ -73,19 +75,26 @@ double _wrapAngle(double a) {
 double avaLerpAngle(double a, double b, double t) => a + _wrapAngle(b - a) * t;
 
 /// Хавфсиз оралиқ периметри (робот чап-юқори нуқтаси учун тўртбурчак): чап/ўнг — экран четидан ярим чиқиб
-/// ([kAvaWanderEdgeVisible]), тепа/паст — [lane] (тепа 120 px / пастки 150 px дан ташқарида, бош экранда —
-/// қидирув остида). Масофа `d` соат йўналишида тепа-чап бурчакдан: тепа (чапдан ўнгга) → ўнг (пастга) → паст
+/// ([kAvaWanderEdgeVisible]); тепа — [laneTop] чизиғи ортида ярим яширинган ([top] = [laneTop] − яширин қисм;
+/// пуфакча [laneTop] дан юқорисини кесади — тепа 120 px га ҳеч нарса чизилмайди); паст — [lane] пасти (пастки 150 px дан
+/// юқорида). Бош экранда [lane] тепаси — қидирув остида. Масофа `d` соат йўналишида тепа-чап бурчакдан: тепа (чапдан ўнгга) → ўнг (пастга) → паст
 /// (ўнгдан чапга) → чап (тепага).
 class AvaWanderLoop {
   AvaWanderLoop({required this.size, required ({double top, double bottom}) lane, required this.robot, this.margin = 12})
       : hidden = (1 - kAvaWanderEdgeVisible) * robot,
-        top = lane.top,
+        laneTop = lane.top,
+        top = lane.top - (1 - kAvaWanderEdgeVisible) * robot,
         bottom = math.max(lane.top, lane.bottom);
 
   final Size size;
   final double robot;
   final double margin;
   final double hidden;
+
+  /// Хавфсиз оралиқ тепаси (кесиш чизиғи).
+  final double laneTop;
+
+  /// Тепа томондаги робот тепаси — [laneTop] дан яширин қисмича юқорида (кесилади).
   final double top;
   final double bottom;
 
@@ -189,7 +198,7 @@ AvaWanderCycle avaWanderCycle(math.Random rng, AvaWanderLoop loop, {required dou
   final xMax = math.max(xMin, loop.size.width - loop.margin - loop.robot);
   final control = Offset(
     xMin + rng.nextDouble() * (xMax - xMin),
-    loop.top + rng.nextDouble() * (loop.bottom - loop.top),
+    loop.laneTop + rng.nextDouble() * (loop.bottom - loop.laneTop),
   );
   return AvaWanderCycle(loop: loop, start: loop.wrap(start), dir: dir, floatTo: floatTo, control: control);
 }

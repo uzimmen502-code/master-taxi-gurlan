@@ -12,6 +12,7 @@ import 'package:ava_gurlan/features/home/widgets/ava_tab_shell.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_holiday.dart';
 import 'package:ava_gurlan/models/service_module_config.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderClipRect;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -231,14 +232,21 @@ void main() {
           if (p.kind == AvaWanderKind.edgeRight) {
             expect(p.at.dx + robot, _size.width + hidden, reason: 'ярим яширинган');
           }
+          if (p.kind == AvaWanderKind.edgeTop) {
+            expect(p.at.dy, closeTo(lane.top - hidden, 1e-9), reason: 'тепада ҳам ярим яширинган (чизиқ ортида)');
+          }
         }
       }
     });
 
-    test('томонлар ўртасида қиялик: чап 18°, ўнг −18°, тепа 180° (тескари осилиб), паст −8°', () {
+    test('томонлар ўртасида қиялик: чап 18°, ўнг −18°, тепа 18° (тескари осилиш ЙЎҚ), паст −8°', () {
       final l = loop0();
       final w = l.right - l.left, h = l.bottom - l.top;
-      expect(l.point(w / 2).tilt, closeTo(math.pi, 1e-9));
+      expect(l.point(w / 2).tilt, closeTo(kAvaWanderEdgeTilt, 1e-9));
+      expect(l.point(w / 2).at.dy, closeTo(lane.top - hidden, 1e-9));
+      for (var d = 0.0; d < l.length; d += 5) {
+        expect(l.point(d).tilt.abs(), lessThan(math.pi / 4), reason: 'ҳеч қаерда тескари эмас ()');
+      }
       expect(l.point(w + h / 2).tilt, closeTo(-kAvaWanderEdgeTilt, 1e-9));
       expect(l.point(w + h + w / 2).tilt, closeTo(kAvaWanderBottomTilt, 1e-9));
       expect(l.point(2 * w + h + h / 2).tilt, closeTo(kAvaWanderEdgeTilt, 1e-9));
@@ -268,7 +276,8 @@ void main() {
         final c = avaWanderCycle(rng, l, start: rng.nextDouble() * l.length);
         for (var s = 0.0; s <= 10; s += 0.05) {
           final p = avaWanderPose(c, s).at;
-          expect(p.dy, inInclusiveRange(lane.top - 1e-6, lane.bottom + 1e-6));
+          // Тепада ярим яширинган қисм чизиқдан юқорида — у кесилади (виджет тести); пастки чегара — қатъий.
+          expect(p.dy, inInclusiveRange(lane.top - hidden - 1e-6, lane.bottom + 1e-6));
           expect(p.dx, inInclusiveRange(l.left - 1e-6, l.right + 1e-6));
         }
       }
@@ -291,7 +300,7 @@ void main() {
       final l = AvaWanderLoop(size: const Size(640, 360), lane: (top: 140, bottom: 140), robot: robot);
       final c = avaWanderCycle(math.Random(9), l, start: 50);
       for (var s = 0.0; s <= 10; s += 0.1) {
-        expect(avaWanderPose(c, s).at.dy, closeTo(140, 1e-9));
+        expect(avaWanderPose(c, s).at.dy, inInclusiveRange(140 - hidden - 1e-9, 140 + 1e-9));
       }
     });
 
@@ -438,7 +447,11 @@ void main() {
         await t.pump(const Duration(milliseconds: 100));
         final at = _at(t);
         xs.add(at.dx.roundToDouble());
-        expect(at.dy, greaterThanOrEqualTo(lane.top - 0.5), reason: 'тепа чегара ($i)');
+        expect(at.dy, greaterThanOrEqualTo(lane.top - hidden - 0.5), reason: 'тепа чегара ($i)');
+        // Чизилган қисм хавфсиз оралиқ тепасидан юқорига чиқмайди: кесиш чизиғи — оралиқ тепаси.
+        final clip = t.renderObject<RenderClipRect>(find.byKey(const ValueKey('ava_bubble_safe_clip')));
+        expect(clip.clipBehavior, Clip.hardEdge);
+        expect(clip.localToGlobal(Offset(0, clip.clipper!.getClip(clip.size).top)).dy, closeTo(lane.top, 0.5));
         expect(at.dy, lessThanOrEqualTo(lane.bottom + 0.5), reason: 'пастки чегара ($i)');
         expect(at.dx, greaterThanOrEqualTo(-hidden - 0.5));
         expect(at.dx + kAvaBubbleSize, lessThanOrEqualTo(_size.width + hidden + 0.5));
@@ -467,9 +480,15 @@ void main() {
       expect(_count('wave'), 1);
       await t.pump(const Duration(milliseconds: 400));
       expect(find.byKey(const ValueKey('ava_bubble_wave')), findsOneWidget);
-      expect(find.byType(AvaRobotWaveArm), findsOneWidget);
+      expect(find.byType(AvaRobotWaveHand), findsOneWidget);
+      // Танага уланмаган: кафт роботдан четда (оралиқ билан), қулоқдан эмас.
+      final hand = t.getRect(find.byType(AvaRobotWaveHand));
+      final body = t.getRect(_robot);
+      final head = Offset(body.left + body.width * 0.5, body.top + body.height * 107 / 200);
+      expect((hand.center - head).distance, greaterThan(body.width * 69 / 200 + hand.width / 2), reason: 'бошдан ташқарида $hand $body');
+      expect(hand.center.dy, lessThan(body.top + body.height * 0.4), reason: 'қулоқ баландлигида эмас');
       await t.pump(const Duration(seconds: 2));
-      expect(find.byType(AvaRobotWaveArm), findsNothing, reason: 'бошқа пайт яширин');
+      expect(find.byType(AvaRobotWaveHand), findsNothing, reason: 'бошқа пайт яширин');
     });
 
     testWidgets('«камроқ ҳаракат» ёқиқ — жойида туради', (t) async {

@@ -188,11 +188,19 @@ class AvaRobot extends StatefulWidget {
     this.laugh,
     this.motion,
     this.dropShadow = true,
+    this.sleepy = false,
+    this.alert = false,
   });
 
   final double size;
   final AvaRobotMood mood;
   final bool animate;
+
+  /// Тун (эга 2026-12-20, 23:00–03:59 Тошкент): кутишдаги кўзлар уйқусираган (ярим юмуқ).
+  final bool sleepy;
+
+  /// Янгилик белгиси (эга 2026-12-20): антенна учлари қизил милтиллайди.
+  final bool alert;
 
   /// Орқа томони — [yaw] га π қўшилгандек (юз шар ортида, ўрнида орқа қопқоқ); юз ҳеч қачон кўзгудагидек тескари
   /// чизилмайди.
@@ -304,6 +312,8 @@ class AvaRobotState extends State<AvaRobot> with SingleTickerProviderStateMixin 
             sway: _sway,
             laugh: widget.laugh,
             dropShadow: widget.dropShadow,
+            sleepy: widget.sleepy,
+            alert: widget.alert,
           ),
         ),
       );
@@ -349,7 +359,17 @@ class AvaRobotPainter extends CustomPainter {
     this.sway,
     this.laugh,
     this.dropShadow = true,
+    this.sleepy = false,
+    this.alert = false,
   }) : super(repaint: Listenable.merge([time, laugh]));
+
+  /// [AvaRobot.sleepy] — кутишдаги кўзлар уйқусираган.
+  final bool sleepy;
+
+  /// [AvaRobot.alert] — антенна учлари қизил милтиллайди.
+  final bool alert;
+
+  static const kAlertColor = Color(0xFFFF3B30);
 
   final AvaRobotMood mood;
   final ValueListenable<double> time;
@@ -564,9 +584,13 @@ class AvaRobotPainter extends CustomPainter {
     // V антенналар (бош тепасидаги битта нуқтадан; учлари 2.4 с да милтиллайди): оралиғи cos θ — ёнидан қаралганда
     // устма-уст тушади.
     final tipOpacity = _keys(avaPhase(t, 2.4), const [(0, 1), (.5, .55), (1, 1)]);
-    final tipPaint = Paint()
-      ..shader = _earShader(
-          Rect.fromCircle(center: const Offset(100, _antennaTipY), radius: _antennaSpread + _antennaBall), tipOpacity);
+    // Янгилик (эга 2026-12-20): учлари қизил, 0,8 с да милтиллайди (намунадаги `blink`).
+    final tipPaint = alert
+        ? (Paint()..color = kAlertColor.withValues(alpha: _keys(avaPhase(t, 0.8), const [(0, 1), (.5, .2), (1, 1)])))
+        : (Paint()
+          ..shader = _earShader(
+              Rect.fromCircle(center: const Offset(100, _antennaTipY), radius: _antennaSpread + _antennaBall),
+              tipOpacity));
     for (final tipX in g.antennaTipsX) {
       final tip = Offset(tipX, _antennaTipY);
       canvas.drawLine(_antennaBase, tip, _antennaPaint);
@@ -653,7 +677,8 @@ class AvaRobotPainter extends CustomPainter {
   void _paintFace(Canvas canvas, double t) {
     switch (mood) {
       case AvaRobotMood.idle:
-        _paintEyes(canvas, t, look: _look(t), scale: 1, height: 26);
+        // Тун (эга 2026-12-20): уйқусираган — ярим юмуқ, қаёққадир қарамайди.
+        _paintEyes(canvas, t, look: sleepy ? Offset.zero : _look(t), scale: 1, height: sleepy ? 9 : 26);
       case AvaRobotMood.listening:
         final s = _keys(avaPhase(t, 1.4), const [(0, 1), (.5, 1.12), (1, 1)]);
         _paintEyes(canvas, t, look: Offset.zero, scale: s, height: 26);
@@ -802,7 +827,9 @@ class AvaRobotPainter extends CustomPainter {
       old.yaw != yaw ||
       old.sway != sway ||
       old.laugh != laugh ||
-      old.dropShadow != dropShadow;
+      old.dropShadow != dropShadow ||
+      old.sleepy != sleepy ||
+      old.alert != alert;
 }
 
 /// Ер сояси (эга 2026-12-14: «остидаги соя Роботни сузиб юрганга ўхшатсин, соя шунга мос бўлсин»): роботдан пастда,
@@ -998,4 +1025,52 @@ class _AvaRobotHandPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_AvaRobotHandPainter old) => old.fromRight != fromRight;
+}
+
+/// Байрам қалпоғи (эга 2026-12-20, 5-банд; намунадаги `.hat`): бош тепасида кичик конус — пушти, оқ чизиқли,
+/// учида оқ попук. Байрам куни (байрам саватчаси календаридан, янги ўқишсиз) пуфакча кўрсатади.
+class AvaRobotPartyHat extends StatelessWidget {
+  const AvaRobotPartyHat({super.key, this.size = 20});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) =>
+      CustomPaint(size: Size(size, size * 1.1), painter: const _AvaPartyHatPainter());
+}
+
+class _AvaPartyHatPainter extends CustomPainter {
+  const _AvaPartyHatPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.scale(size.width / 20, size.height / 22);
+    final cone = Path()
+      ..moveTo(10, 3)
+      ..lineTo(19, 21)
+      ..lineTo(1, 21)
+      ..close();
+    canvas.drawPath(cone, Paint()..color = const Color(0xFFD6336C));
+    canvas.save();
+    canvas.clipPath(cone);
+    final stripe = Paint()
+      ..color = const Color(0xCCFFFFFF)
+      ..strokeWidth = 2;
+    for (final y in const [10.0, 16.0]) {
+      canvas.drawLine(Offset(0, y + 3), Offset(20, y - 3), stripe);
+    }
+    canvas.restore();
+    canvas.drawPath(
+        cone,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.8
+          ..color = const Color(0xFF8E1F48));
+    canvas.drawCircle(const Offset(10, 3), 2.8, Paint()..color = Colors.white);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_AvaPartyHatPainter old) => false;
 }

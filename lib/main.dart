@@ -66,6 +66,7 @@ import 'features/splash_ad/splash_ad_prefetcher.dart';
 import 'core/widgets/zone_gate.dart';
 import 'features/home/screens/home_screen.dart';
 import 'features/home/controllers/home_card_hints.dart';
+import 'features/home/controllers/home_controller.dart';
 import 'features/supermarket/data/holiday_repository.dart' show HolidayCatalogCache;
 import 'core/utils/formatters.dart';
 import 'features/onboarding/screens/auth_restore_screen.dart';
@@ -395,7 +396,9 @@ Future<void> _deferredMobileBootstrap({
   // saqlanadi va ilova baribir ishlayveradi (qarang: AppVersionGate).
   unawaited(AppVersionGate.refresh());
 
-  if (deferRoleSync) {
+  // V1 (эга 2026-12-20): бош экран ([HomeController]) ролни splash остида аллақачон синхронлаган бўлса — такрорий
+  // `users/{id}` ўқиши йўқ. Бош экран ҳали йўқ (кириш тиклаш, ҳудуд танлаш) — аввалгидек шу ерда.
+  if (HomeController.needsDeferredRoleSync(deferRoleSync)) {
     try {
       await UserRoleSync().syncToPreferences();
     } catch (e, st) {

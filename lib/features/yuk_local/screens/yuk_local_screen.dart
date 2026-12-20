@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 
-import '../../profile/screens/profile_screen.dart';
+import '../../home/home_screen.dart' show needPhoneForAction;
 import '../../yuk_shared/yuk_module_scaffold.dart';
 import 'yuk_local_nearby_panel.dart';
 
 /// «Туман ичида юк» модули — кириш экрани (moduleId `yuk_local`).
-/// GPS асосида яқин юк машиналари каталоги.
+/// GPS асосида яқин юк машиналари каталоги + «Юким бор» эълонлари.
 class YukLocalScreen extends StatelessWidget {
   const YukLocalScreen({
     super.key,
@@ -22,7 +22,8 @@ class YukLocalScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return YukModuleScaffold(
-      titleKey: 'home_module_yuk_local',
+      // Сарлавҳа оддий ҳарфда (эга 2026-12-20); бош саҳифа плиткаси ўз калитида қолади.
+      titleKey: 'yuk_lc_title',
       light: true,
       builder: (context, owner, name) => YukLocalNearbyPanel(
         ownerId: owner.id,
@@ -32,9 +33,8 @@ class YukLocalScreen extends StatelessWidget {
         ownerPhone: owner.phone,
         openPublishOnStart: openPublish,
         highlightListingId: highlightListingId,
-        onRegister: () => Navigator.of(context).push(
-          MaterialPageRoute<void>(builder: (_) => const ProfileScreen()),
-        ),
+        // Меҳмон: рақам/эълон — мавжуд «телефон керак» оқими (хабар + профил).
+        onRegister: () => needPhoneForAction(context),
       ),
     );
   }

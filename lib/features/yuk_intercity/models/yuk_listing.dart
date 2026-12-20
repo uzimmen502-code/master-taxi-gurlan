@@ -26,6 +26,10 @@ class YukListing {
     this.comment = '',
     this.stars = 5.0,
     this.isDemo = false,
+    this.fromLat,
+    this.fromLng,
+    this.departTime = '',
+    this.districtId = '',
     DateTime? createdAt,
     DateTime? expiresAt,
     DateTime? departDate,
@@ -93,6 +97,13 @@ class YukListing {
   /// Намойиш (сийд) эълони — картада «Намойиш» белгиси кўринади.
   /// Ҳақиқий фойдаланувчилар етарли бўлганда бу ёзувлар ўчирилади.
   final bool isDemo;
+
+  /// «Туман ичида юк» юк эълони (yuk_local_cargo, эга 2026-12-20): юк олинадиган нуқта,
+  /// жўнаш соати HH:MM ва туман. Шаҳарлараро эълонларда йўқ (null / '').
+  final double? fromLat;
+  final double? fromLng;
+  final String departTime;
+  final String districtId;
   final DateTime createdAt;
   final DateTime expiresAt;
 
@@ -176,6 +187,10 @@ class YukListing {
       comment: (j['comment'] ?? '').toString(),
       stars: (j['stars'] as num?)?.toDouble() ?? 5,
       isDemo: j['isDemo'] == true,
+      fromLat: (j['fromLat'] as num?)?.toDouble(),
+      fromLng: (j['fromLng'] as num?)?.toDouble(),
+      departTime: (j['departTime'] ?? '').toString(),
+      districtId: (j['districtId'] ?? '').toString(),
       createdAt: created,
       expiresAt: expires,
       departDate: parseDateKey(j['departDate']),
@@ -226,6 +241,10 @@ class YukListing {
       comment: comment ?? this.comment,
       stars: stars ?? this.stars,
       isDemo: isDemo,
+      fromLat: fromLat,
+      fromLng: fromLng,
+      departTime: departTime,
+      districtId: districtId,
       createdAt: createdAt ?? this.createdAt,
       expiresAt: expiresAt ?? this.expiresAt,
       departDate: departDate ?? this.departDate,

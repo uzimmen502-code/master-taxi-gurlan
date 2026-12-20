@@ -103,20 +103,25 @@ void main() {
       expect(ids(r), ['ok']);
     });
 
-    test('demo эълон муддати ўтган бўлса ҳам қолади', () {
+    // Эга 2026-12-20 «намуна керакмас»: намуналар рўйхатда ҳам, GPSсиз рўйхатда ҳам йўқ
+    // (аввал муддати ўтган намуна ҳам кўринарди).
+    test('намуна (isDemo) ҳеч қачон қайтмайди — rank ва listWithoutGps', () {
+      final drivers = [
+        _driver('demo', lat: _userLat, lng: _userLng, isDemo: true),
+        _driver('real', lat: _userLat, lng: _userLng),
+      ];
+      expect(ids(ranker.rank(drivers: drivers, userLat: _userLat, userLng: _userLng, now: now)), ['real']);
+      expect(ids(ranker.listWithoutGps(drivers: drivers, now: now)), ['real']);
+      expect(drivers.first.isVisibleInSearch, isFalse);
+    });
+
+    test('onlyWorking=false — иш вақтидан ташқариси ҳам қайтади (бўш ҳолат учун)', () {
+      final off = _driver('off', lat: _userLat, lng: _userLng, workStart: 1, workEnd: 2);
+      final on = _driver('on', lat: _userLat, lng: _userLng);
       final r = ranker.rank(
-        drivers: [
-          _driver('demo',
-              lat: _userLat,
-              lng: _userLng,
-              isDemo: true,
-              expiresAt: now.subtract(const Duration(days: 1))),
-        ],
-        userLat: _userLat,
-        userLng: _userLng,
-        now: now,
-      );
-      expect(ids(r), ['demo']);
+          drivers: [off, on], userLat: _userLat, userLng: _userLng, now: now, onlyWorking: false);
+      expect(ids(r)..sort(), ['off', 'on']);
+      expect(ids(ranker.rank(drivers: [off, on], userLat: _userLat, userLng: _userLng, now: now)), ['on']);
     });
   });
 

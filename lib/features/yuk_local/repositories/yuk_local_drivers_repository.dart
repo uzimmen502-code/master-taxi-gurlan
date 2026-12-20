@@ -2,7 +2,10 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 
 import '../../../core/geo/geo_context.dart';
+import '../../../core/geo/geo_districts_cache.dart';
 import '../../../core/geo/geo_query.dart';
+import '../../../core/geo/module_geo_policy.dart';
+import '../../yuk_intercity/models/yuk_listing.dart';
 import '../../../core/service_config_holder.dart';
 import '../../../core/utils/formatters.dart';
 import '../models/yuk_local_driver.dart';
@@ -240,5 +243,136 @@ class YukLocalDriversRepository {
 
   YukLocalDriver _fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
     return YukLocalDriver.fromFirestore(doc.id, doc.data() ?? {});
+  }
+
+  /// Туман(лар) ID'лари — сервер сўрови учун ([geoScopedStream] мантиғи билан бир хил).
+  static Future<List<String>> districtIdsFor(GeoScope scope) async {
+    switch (scope.level) {
+      case GeoLevel.district:
+        final id = scope.area.districtId.trim();
+        return id.isEmpty ? const [] : [id];
+      case GeoLevel.region:
+        final rid = scope.area.regionId.trim();
+        if (rid.isEmpty) return const [];
+        return GeoDistrictsCache.districtIdsOf(rid);
+      case GeoLevel.nation:
+        return const [];
+    }
+  }
+
+  /// Меҳмон (телефонсиз) рўйхати — сервер `listYukLocalPublic` (эга 2026-12-20):
+  /// телефон, эга ID'си, исм, давлат рақами ва манзил матнисиз. Рўйхатдан ўтганлар
+  /// [watchScoped] ни ишлатади (rules меҳмонга коллекцияни очмайди — рақам ҳужжатда).
+  Future<List<YukLocalDriver>> listPublic(GeoScope scope) async {
+    final ids = await districtIdsFor(scope);
+    if (ids.isEmpty) return const [];
+    final res = await _fns
+        .httpsCallable('listYukLocalPublic')
+        .call<Object?>({'districtIds': ids.take(30).toList()});
+    final data = res.data;
+    final rows = data is Map ? data['rows'] : null;
+    if (rows is! List) return const [];
+    DateTime? at(Object? v) =>
+        v is num && v > 0 ? DateTime.fromMillisecondsSinceEpoch(v.toInt()) : null;
+    return [
+      for (final r in rows)
+        if (r is Map && '${r['id'] ?? ''}'.isNotEmpty)
+          YukLocalDriver.fromFirestore('${r['id']}', {
+            ...Map<String, dynamic>.from(r),
+            'ownerId': '',
+            'updatedAt': at(r['updatedAtMs']),
+            'expiresAt': at(r['expiresAtMs']),
+          }),
+    ];
+  }
+
+  // ─── «Юким бор» (эга 2026-12-20) ─────────────────────────────────────────
+  // Модель — шаҳарлараро [YukListing] (type cargo); коллекция алоҳида
+  // `yuk_local_cargo`: эски APK шаҳарлараро доскаси `yuk_listings`даги ҳар бир
+  // фаол эълонни кўрсатарди. Яратиш — фақат сервер (`publishYukLocalCargo`).
+
+  CollectionReference<Map<String, dynamic>> get _cargo =>
+      _db.collection('yuk_local_cargo');
+
+  /// Машина эгаси учун юк эълонлари (танланган туман/вилоят + ҳудудсиз).
+  Stream<List<YukListing>> watchCargoScoped(GeoScope scope, {int limit = watchLimit}) {
+    int ms(YukListing d) => d.createdAt.millisecondsSinceEpoch;
+    YukListing from(DocumentSnapshot<Map<String, dynamic>> d) =>
+        YukListing.fromFirestore(d.id, d.data() ?? {});
+    return geoScopedStream<YukListing>(
+      scope: scope,
+      nation: () => _cargo
+          .orderBy('createdAt', descending: true)
+          .limit(limit)
+          .snapshots()
+          .map((s) => s.docs.map(from).toList()),
+      byDistricts: (ids) => _cargo
+          .where('districtId', whereIn: ids)
+          .limit(limit)
+          .snapshots()
+          .map((s) => s.docs.map(from).toList()),
+      legacy: () => _cargo
+          .where('districtId', isEqualTo: '')
+          .limit(limit)
+          .snapshots()
+          .map((s) => s.docs.map(from).toList()),
+      idOf: (d) => d.id,
+      compare: (a, b) => ms(b).compareTo(ms(a)),
+      limit: limit,
+    );
+  }
+
+  /// Юк жўнатувчининг ўз эълонлари.
+  Stream<List<YukListing>> watchMyCargo(String ownerId) {
+    final id = canonicalPhoneId(ownerId);
+    if (id.isEmpty) return Stream.value(const <YukListing>[]);
+    return _cargo.where('ownerId', isEqualTo: id).snapshots().map((s) {
+      final list = s.docs.map((d) => YukListing.fromFirestore(d.id, d.data())).toList()
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      return list;
+    });
+  }
+
+  /// Шакл очилганда БИР марта — қайта юбориш иккинчи эълон ясамайди (21-банд).
+  String newCargoId() => _cargo.doc().id;
+
+  /// Сервер текширади ва ёзади. Хато — [FirebaseFunctionsException] (`details.code`).
+  Future<void> publishCargo({
+    required String listingId,
+    required String ownerName,
+    required String cargo,
+    required int weightKg,
+    required String departDate,
+    String departTime = '',
+    required double fromLat,
+    required double fromLng,
+    String fromLabel = '',
+    required String toLabel,
+    double? toLat,
+    double? toLng,
+    String districtId = '',
+    String regionId = '',
+  }) async {
+    await _fns.httpsCallable('publishYukLocalCargo').call<Object?>({
+      'listingId': listingId,
+      'ownerName': ownerName.trim(),
+      'cargo': cargo.trim(),
+      'weightKg': weightKg,
+      'departDate': departDate,
+      if (departTime.isNotEmpty) 'departTime': departTime,
+      'from': {'lat': fromLat, 'lng': fromLng, 'label': fromLabel.trim()},
+      'to': {
+        'label': toLabel.trim(),
+        if (toLat != null && toLng != null) ...{'lat': toLat, 'lng': toLng},
+      },
+      'districtId': districtId.trim(),
+      'regionId': regionId.trim(),
+    });
+  }
+
+  /// Эгаси ўчиради (rules: фақат эгаси/админ).
+  Future<void> deleteCargo(String id) async {
+    if (id.trim().isEmpty) return;
+    await _cargo.doc(id).delete();
   }
 }

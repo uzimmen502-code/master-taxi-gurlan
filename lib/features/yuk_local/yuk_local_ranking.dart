@@ -15,19 +15,23 @@ class YukLocalRanking {
   /// Шаҳар ичида юк машинаси ўртача тезлиги (км/соат) — ETA учун.
   static const avgSpeedKmh = 27.0;
 
+  /// [onlyWorking] = false — иш вақтидан ташқаридагилар ҳам қайтади (бўш ҳолат
+  /// «Ҳозир иш вақтида машина йўқ» учун ажратиш; рўйхатда барибир кўрсатилмайди).
+  /// Намуналар (`isDemo`) ҳеч қачон қайтмайди (эга 2026-12-20).
   List<YukLocalDriverRanked> rank({
     required List<YukLocalDriver> drivers,
     required double userLat,
     required double userLng,
     DateTime? now,
+    bool onlyWorking = true,
   }) {
     final at = now ?? DateTime.now();
     final ranked = <YukLocalDriverRanked>[];
 
     for (final d in drivers) {
-      if (!d.hasGps) continue;
+      if (d.isDemo || !d.hasGps) continue;
       if (d.isExpired(at)) continue;
-      if (!d.isWithinWorkHours(at)) continue;
+      if (onlyWorking && !d.isWithinWorkHours(at)) continue;
 
       final straight = _geo.haversineKm(userLat, userLng, d.lat!, d.lng!);
       final road = straight * roadFactor;
@@ -69,11 +73,15 @@ class YukLocalRanking {
   List<YukLocalDriverRanked> listWithoutGps({
     required List<YukLocalDriver> drivers,
     DateTime? now,
+    bool onlyWorking = true,
   }) {
     final at = now ?? DateTime.now();
     final rows = [
       for (final d in drivers)
-        if (d.hasGps && !d.isExpired(at) && d.isWithinWorkHours(at))
+        if (!d.isDemo &&
+            d.hasGps &&
+            !d.isExpired(at) &&
+            (!onlyWorking || d.isWithinWorkHours(at)))
           YukLocalDriverRanked(
             driver: d,
             straightKm: 0,

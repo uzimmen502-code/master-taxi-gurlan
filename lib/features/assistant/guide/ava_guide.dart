@@ -56,6 +56,24 @@ abstract final class AvaGuideSpots {
   static const ttJoin = 'tt.join';
   static const rsChips = 'rs.chips';
   static const rsAdd = 'rs.add';
+  static const icRoute = 'ic.route';
+  static const icDays = 'ic.days';
+  static const icSearch = 'ic.search';
+  static const ltHero = 'lt.hero';
+  static const ltSaved = 'lt.saved';
+  static const ltSearch = 'lt.search';
+  static const mrPanel = 'mr.panel';
+  static const mrHeader = 'mr.header';
+  static const ylIntro = 'yl.intro';
+  static const ylSearch = 'yl.search';
+  static const ylAdd = 'yl.add';
+  static const yiActions = 'yi.actions';
+  static const yiSearch = 'yi.search';
+  static const yiTabs = 'yi.tabs';
+  static const yiEmpty = 'yi.empty';
+  static const inCar = 'in.car';
+  static const inExpiry = 'in.expiry';
+  static const inRequest = 'in.request';
 }
 
 /// Ёрдамчи тугма амаллари — экран ўзи беради ([AvaGuideHub.enter] / [AvaGuideHub.tip] `actions`); [show] — ички:
@@ -76,6 +94,8 @@ abstract final class AvaGuideActions {
   static const myAds = 'my_ads';
   static const register = 'register';
   static const republic = 'republic';
+  static const nextDay = 'next_day';
+  static const remind = 'remind';
 }
 
 abstract final class AvaGuideSections {
@@ -96,6 +116,14 @@ abstract final class AvaGuideSections {
   static const vacancies = 'vacancies';
   static const tutors = 'tutors';
   static const restaurants = 'restaurants';
+
+  // G2 · транспорт ва логистика (R3 3-тўплам).
+  static const intercity = 'intercity';
+  static const localTaxi = 'local_taxi';
+  static const marshrut = 'marshrut';
+  static const yukLocal = 'yuk_local';
+  static const yukIntercity = 'yuk_intercity';
+  static const insurance = 'insurance';
 }
 
 /// 6 тоифали бозор (умумий `market_screen.dart`) модуллари.
@@ -173,6 +201,24 @@ abstract final class AvaGuideTriggers {
   static const rsMin = 'rs_min';
   static const rsBook = 'rs_book';
   static const rsBooked = 'rs_booked';
+
+  // G2 · транспорт.
+  static const icRides = 'ic_rides'; // рейслар топилди
+  static const icNoRides = 'ic_no_rides';
+  static const icLastRoute = 'ic_last_route'; // олдинги йўналиш чипи чиқди
+  static const ltMapPicked = 'lt_map_picked'; // манзил харитадан танланди
+  static const ltSaved = 'lt_saved'; // сақланган манзиллар бор
+  static const ltGps = 'lt_gps'; // жойлашув аниқланмади
+  static const mrNoDrivers = 'mr_no_drivers';
+  static const mrScheduled = 'mr_scheduled'; // эслатма ўрнатилди
+  static const ylGps = 'yl_gps';
+  static const ylDemo = 'yl_demo';
+  static const ylExpiring = 'yl_expiring'; // ўз эълони — «Узайтириш» кўринди
+  static const yiEmpty = 'yi_empty';
+  static const yiCall = 'yi_call';
+  static const yiMine = 'yi_mine';
+  static const inNoCar = 'in_no_car';
+  static const inNoExpiry = 'in_no_expiry';
 }
 
 const kAvaGuideIntroMaxOffers = 3;
@@ -526,6 +572,115 @@ const kAvaGuideSections = <String, AvaGuideSection>{
       AvaGuideTriggers.rsMin: AvaGuideTip(textKey: 'guide_rs_tip_min'),
       AvaGuideTriggers.rsBook: AvaGuideTip(textKey: 'guide_rs_tip_book'),
       AvaGuideTriggers.rsBooked: AvaGuideTip(textKey: 'guide_rs_tip_booked'),
+    },
+  ),
+
+  // ─── G2 · Транспорт ва логистика (R3 3-тўплам) ──────────────────────────────────────────────────────────────
+  AvaGuideSections.intercity: AvaGuideSection(
+    id: AvaGuideSections.intercity,
+    moduleId: 'intercity',
+    bubbleModule: AvaBubbleModules.taxi,
+    titleKey: 'guide_ic_title',
+    bodyKey: 'guide_ic_body',
+    steps: [
+      AvaGuideStep(textKey: 'guide_ic_step1', spot: AvaGuideSpots.icRoute),
+      AvaGuideStep(textKey: 'guide_ic_step2', spot: AvaGuideSpots.icDays),
+      AvaGuideStep(textKey: 'guide_ic_step3', spot: AvaGuideSpots.icSearch),
+    ],
+    tips: {
+      AvaGuideTriggers.icRides: AvaGuideTip(textKey: 'guide_ic_tip_rides'),
+      AvaGuideTriggers.icNoRides: AvaGuideTip(
+          textKey: 'guide_ic_tip_no_rides', actionKey: 'intercity_search_next_day', action: AvaGuideActions.nextDay),
+      AvaGuideTriggers.icLastRoute: AvaGuideTip(textKey: 'guide_ic_tip_last_route'),
+    },
+  ),
+  AvaGuideSections.localTaxi: AvaGuideSection(
+    id: AvaGuideSections.localTaxi,
+    moduleId: 'local_taxi',
+    bubbleModule: AvaBubbleModules.localTaxi,
+    titleKey: 'guide_lt_title',
+    bodyKey: 'guide_lt_body',
+    steps: [
+      AvaGuideStep(textKey: 'guide_lt_step1', spot: AvaGuideSpots.ltHero),
+      AvaGuideStep(textKey: 'guide_lt_step2', spot: AvaGuideSpots.ltSaved),
+      AvaGuideStep(textKey: 'guide_lt_step3', spot: AvaGuideSpots.ltSearch),
+    ],
+    tips: {
+      AvaGuideTriggers.ltMapPicked:
+          AvaGuideTip(textKey: 'guide_lt_tip_map', actionKey: 'add', action: AvaGuideActions.add),
+      AvaGuideTriggers.ltSaved: AvaGuideTip(textKey: 'guide_lt_tip_saved', spot: AvaGuideSpots.ltSaved),
+      AvaGuideTriggers.ltGps: AvaGuideTip(textKey: 'guide_lt_tip_gps'),
+    },
+  ),
+  AvaGuideSections.marshrut: AvaGuideSection(
+    id: AvaGuideSections.marshrut,
+    moduleId: 'marshrut',
+    bubbleModule: AvaBubbleModules.marshrut,
+    titleKey: 'guide_mr_title',
+    bodyKey: 'guide_mr_body',
+    steps: [
+      AvaGuideStep(textKey: 'guide_mr_step1', spot: AvaGuideSpots.mrPanel),
+      // ②③ — натижалар чиққач кўринади (сарлавҳа, «Чақириш»); биринчи киришда фақат матн.
+      AvaGuideStep(textKey: 'guide_mr_step2', spot: AvaGuideSpots.mrHeader),
+      AvaGuideStep(textKey: 'guide_mr_step3'),
+    ],
+    tips: {
+      AvaGuideTriggers.mrNoDrivers: AvaGuideTip(
+          textKey: 'guide_mr_tip_no_drivers', actionKey: 'marshrut_remind_later', action: AvaGuideActions.remind),
+      AvaGuideTriggers.mrScheduled: AvaGuideTip(textKey: 'guide_mr_tip_scheduled'),
+    },
+  ),
+  // Юк (туман ичида) — машина/рақам/исм бўйича қидирув ҳақиқатан фойдали: қидирув қадами қолди (эга).
+  AvaGuideSections.yukLocal: AvaGuideSection(
+    id: AvaGuideSections.yukLocal,
+    moduleId: 'yuk_local',
+    bubbleModule: AvaBubbleModules.yukLocal,
+    titleKey: 'guide_yl_title',
+    bodyKey: 'guide_yl_body',
+    steps: [
+      AvaGuideStep(textKey: 'guide_yl_step1', spot: AvaGuideSpots.ylIntro),
+      AvaGuideStep(textKey: 'guide_yl_step2', spot: AvaGuideSpots.ylSearch),
+      AvaGuideStep(textKey: 'guide_yl_step3', spot: AvaGuideSpots.ylAdd),
+    ],
+    tips: {
+      AvaGuideTriggers.ylGps: AvaGuideTip(textKey: 'guide_yl_tip_gps'),
+      AvaGuideTriggers.ylDemo: AvaGuideTip(textKey: 'guide_yl_tip_demo'),
+      AvaGuideTriggers.ylExpiring: AvaGuideTip(textKey: 'guide_yl_tip_expiring'),
+    },
+  ),
+  AvaGuideSections.yukIntercity: AvaGuideSection(
+    id: AvaGuideSections.yukIntercity,
+    moduleId: 'yuk_intercity',
+    bubbleModule: AvaBubbleModules.yukIntercity,
+    titleKey: 'guide_yi_title',
+    bodyKey: 'guide_yi_body',
+    steps: [
+      AvaGuideStep(textKey: 'guide_yi_step1', spot: AvaGuideSpots.yiActions),
+      AvaGuideStep(textKey: 'guide_yi_step2', spot: AvaGuideSpots.yiSearch),
+      AvaGuideStep(textKey: 'guide_yi_step3', spot: AvaGuideSpots.yiTabs),
+    ],
+    tips: {
+      // Тасдиқланган [Юк жўнатаман] [Машинам бўш] — бўш ҳолатдаги шу икки мавжуд тугма ёритилади (балонда битта
+      // тугма жойи бор).
+      AvaGuideTriggers.yiEmpty: AvaGuideTip(textKey: 'guide_yi_tip_empty', spot: AvaGuideSpots.yiEmpty),
+      AvaGuideTriggers.yiCall: AvaGuideTip(textKey: 'guide_yi_tip_call'),
+      AvaGuideTriggers.yiMine: AvaGuideTip(textKey: 'guide_yi_tip_mine'),
+    },
+  ),
+  AvaGuideSections.insurance: AvaGuideSection(
+    id: AvaGuideSections.insurance,
+    moduleId: 'car_insurance',
+    bubbleModule: AvaBubbleModules.insurance,
+    titleKey: 'guide_in_title',
+    bodyKey: 'guide_in_body',
+    steps: [
+      AvaGuideStep(textKey: 'guide_in_step1', spot: AvaGuideSpots.inCar),
+      AvaGuideStep(textKey: 'guide_in_step2', spot: AvaGuideSpots.inExpiry),
+      AvaGuideStep(textKey: 'guide_in_step3', spot: AvaGuideSpots.inRequest),
+    ],
+    tips: {
+      AvaGuideTriggers.inNoCar: AvaGuideTip(textKey: 'guide_in_tip_no_car', spot: AvaGuideSpots.inCar),
+      AvaGuideTriggers.inNoExpiry: AvaGuideTip(textKey: 'guide_in_tip_no_expiry', spot: AvaGuideSpots.inExpiry),
     },
   ),
 };

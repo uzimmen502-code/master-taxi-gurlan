@@ -19,6 +19,8 @@ import '../../../../core/theme/app_theme.dart';
 import '../local_taxi_colors.dart';
 import '../../../map_picker/screens/map_picker_screen.dart';
 import '../../../driver_hub/open_driver_work.dart' show DriverPlusButton;
+import '../../../assistant/floating/ava_bubble_controller.dart' show AvaBubbleModules, AvaBubbleScope;
+import '../../../assistant/guide/ava_guide.dart';
 import '../controllers/local_taxi_controller.dart';
 import '../../../driver_home/screens/driver_home_screen.dart';
 import '../../../../shared/navigation/ensure_car_info_via_profile.dart';
@@ -82,6 +84,8 @@ class _LocalTaxiViewState extends State<_LocalTaxiView> {
   @override
   void initState() {
     super.initState();
+    // Бўлим йўриқномаси (эга 2026-12-20, G2): ① манзил ② сақланган манзиллар ③ «Ҳайдовчи қидириш».
+    if (!widget.startDriverOnOpen) avaGuideEnter(context, AvaGuideSections.localTaxi);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _onGpsTap(auto: true);
       _tryResumeActiveTrip();
@@ -150,7 +154,12 @@ class _LocalTaxiViewState extends State<_LocalTaxiView> {
             }
           : null,
     );
-    if (!mounted || addr == null) return;
+    if (!mounted) return;
+    if (addr == null) {
+      // Йўриқнома (эга 2026-12-20, G2): жойлашув аниқланмади — GPS ёқиш маслаҳати (бир марта).
+      avaGuideTip(context, AvaGuideSections.localTaxi, AvaGuideTriggers.ltGps);
+      return;
+    }
     if (auto && (_pickupManual || (_fromCtrl.text.isNotEmpty && _fromCtrl.text != preview))) {
       return;
     }
@@ -178,6 +187,9 @@ class _LocalTaxiViewState extends State<_LocalTaxiView> {
       _snack(context.tr('local_gps_required_for_search'));
       return;
     }
+    // Йўриқнома (G2): харитадан танланди — «Сақланган манзиллар»га қўшиш маслаҳати (бир марта).
+    avaGuideTip(context, AvaGuideSections.localTaxi, AvaGuideTriggers.ltMapPicked,
+        actions: {AvaGuideActions.add: _onAddPlace});
     setState(() {
       if (isFrom) {
         _fromCtrl.text = result.label;
@@ -655,8 +667,9 @@ class _LocalTaxiViewState extends State<_LocalTaxiView> {
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context)!;
     final c = context.watch<LocalTaxiController>();
+    if (c.savedPlaces.isNotEmpty) avaGuideTip(context, AvaGuideSections.localTaxi, AvaGuideTriggers.ltSaved);
 
-    return Scaffold(
+    return AvaBubbleScope(module: AvaBubbleModules.localTaxi, child: Scaffold(
       backgroundColor: LocalTaxiColors.bg,
       appBar: AppBar(
         title: Text(loc.translate('local_taxi')),
@@ -672,7 +685,7 @@ class _LocalTaxiViewState extends State<_LocalTaxiView> {
       ),
       body: Column(
         children: [
-          _HeroCard(
+          AvaGuideSpot(id: AvaGuideSpots.ltHero, child: _HeroCard(
             fromCtrl: _fromCtrl,
             toCtrl: _toCtrl,
             fromFocus: _fromFocus,
@@ -704,14 +717,14 @@ class _LocalTaxiViewState extends State<_LocalTaxiView> {
             },
             onPickFromSug: (_) {},
             onPickToSug: (_) {},
-          ),
+          )),
           Expanded(
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(16),
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _SavedPlacesSection(
+                    AvaGuideSpot(id: AvaGuideSpots.ltSaved, child: _SavedPlacesSection(
                       places: c.savedPlaces,
                       addLabel: loc.translate('add'),
                       sectionLabel: loc.translate('saved_places'),
@@ -731,9 +744,9 @@ class _LocalTaxiViewState extends State<_LocalTaxiView> {
                         });
                       },
                       onLongPress: _onDeletePlace,
-                    ),
+                    )),
                     const SizedBox(height: 24),
-                    SizedBox(
+                    AvaGuideSpot(id: AvaGuideSpots.ltSearch, radius: 14, child: SizedBox(
                       height: 54,
                       width: double.infinity,
                       child: Material(
@@ -784,13 +797,13 @@ class _LocalTaxiViewState extends State<_LocalTaxiView> {
                           ),
                         ),
                       ),
-                    ),
+                    )),
                   ]),
             ),
           ),
         ],
       ),
-    );
+    ));
   }
 }
 

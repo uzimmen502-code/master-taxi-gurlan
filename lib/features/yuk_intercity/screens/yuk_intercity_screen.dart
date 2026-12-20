@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../assistant/floating/ava_bubble_controller.dart' show AvaBubbleModules, AvaBubbleScope;
 import '../../yuk_shared/yuk_module_scaffold.dart';
 import 'yuk_intercity_board.dart';
 
@@ -22,7 +23,8 @@ class YukIntercityScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return YukModuleScaffold(
+    // «Бу экран ҳақида» (эга 2026-12-20, G2) — экран тури.
+    return AvaBubbleScope(module: AvaBubbleModules.yukIntercity, child: YukModuleScaffold(
       titleKey: 'home_module_yuk_intercity',
       light: true,
       builder: (context, owner, name) => YukIntercityBoard(
@@ -33,6 +35,6 @@ class YukIntercityScreen extends StatelessWidget {
         autoFrom: autoFrom,
         autoTo: autoTo,
       ),
-    );
+    ));
   }
 }

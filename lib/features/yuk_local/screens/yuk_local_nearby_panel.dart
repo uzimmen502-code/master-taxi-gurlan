@@ -8,6 +8,7 @@ import 'package:geolocator/geolocator.dart';
 
 import '../../../core/geo/geo_context.dart';
 import '../../../core/geo/geo_tier_bar.dart';
+import '../../assistant/guide/ava_guide.dart';
 import '../../../core/geo/module_geo_policy.dart';
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/utils/catalog_search.dart';
@@ -119,6 +120,8 @@ class YukLocalNearbyPanelState extends State<YukLocalNearbyPanel>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _bootstrap();
+    // Бўлим йўриқномаси (эга 2026-12-20, G2): ① яқиндаги машиналар ② қидирув (бу ерда фойдали) ③ «Машинам бор».
+    avaGuideEnter(context, AvaGuideSections.yukLocal, actions: {AvaGuideActions.add: () => _openDriverSheet(null)});
   }
 
   @override
@@ -858,6 +861,7 @@ class YukLocalNearbyPanelState extends State<YukLocalNearbyPanel>
 
   /// GPS йўқ — рўйхат ёпилмайди (3а), фақат «ёқсангиз яқинлари биринчи».
   Widget _gpsHintBlock(BuildContext context) {
+    avaGuideTip(context, AvaGuideSections.yukLocal, AvaGuideTriggers.ylGps);
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
       child: Column(
@@ -933,7 +937,7 @@ class YukLocalNearbyPanelState extends State<YukLocalNearbyPanel>
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Container(
+        AvaGuideSpot(id: AvaGuideSpots.ylIntro, radius: 20, child: Container(
           key: const ValueKey('yuk_local_intro'),
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
           decoration: BoxDecoration(
@@ -957,9 +961,9 @@ class YukLocalNearbyPanelState extends State<YukLocalNearbyPanel>
             const SizedBox(height: 10),
             Text(context.tr('yuk_lc_intro_body'), style: TextStyle(color: c.ink2, fontSize: 15, height: 1.45)),
           ]),
-        ),
+        )),
         const SizedBox(height: 12),
-        Material(
+        AvaGuideSpot(id: AvaGuideSpots.ylAdd, radius: 18, child: Material(
           color: c.surface,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(18),
@@ -990,7 +994,7 @@ class YukLocalNearbyPanelState extends State<YukLocalNearbyPanel>
               ]),
             ),
           ),
-        ),
+        )),
       ]),
     );
   }
@@ -1094,7 +1098,10 @@ class YukLocalNearbyPanelState extends State<YukLocalNearbyPanel>
   /// (0xFF131A22) ва 12px бурчак — майдон эса ундан ОЧРОҚ фон, ёрқин чегара
   /// ва тўлиқ юмалоқ шакл. Аввал иккиси бир хил эди, шу сабабли майдон «яна
   /// битта карта» бўлиб кўзга ташланмасди.
-  Widget _searchField(BuildContext context) {
+  Widget _searchField(BuildContext context) => AvaGuideSpot(
+      id: AvaGuideSpots.ylSearch, radius: 24, child: _searchFieldBody(context));
+
+  Widget _searchFieldBody(BuildContext context) {
     return TextField(
       controller: _searchCtrl,
       style: const TextStyle(color: AvaLight.ink, fontSize: 14),
@@ -1230,6 +1237,19 @@ class _StickySearchBar extends SliverPersistentHeaderDelegate {
 /// Яқиндаги юк машинаси карточкаси (эга 2026-11-30: «туманлараро — шаҳарлараро билан айнан бир хил бўлмасин»):
 /// ўзига хос — яшил урғу, масофа ва етиб келиш вақти ўнгда йирик («қанча яқин» — асосий савол), чапда машина,
 /// рақам, юк кўтариши ва жой; ҳолат белгилари (иш вақтида / ташқарида, меники, намойиш). Босилса — тўлиқ маълумот.
+/// Бўлим йўриқномаси (эга 2026-12-20, G2): кўринганда бир марта маслаҳат (ўзи ҳеч нарса чизмайди).
+class _GuideTip extends StatelessWidget {
+  const _GuideTip({required this.trigger});
+
+  final String trigger;
+
+  @override
+  Widget build(BuildContext context) {
+    avaGuideTip(context, AvaGuideSections.yukLocal, trigger);
+    return const SizedBox.shrink();
+  }
+}
+
 class _LocalTruckCard extends StatelessWidget {
   const _LocalTruckCard({
     required this.row,
@@ -1345,6 +1365,8 @@ class _LocalTruckCard extends StatelessWidget {
                 pill(place, c.ink2, c.surface2, icon: Icons.place_outlined),
             ]),
             const SizedBox(height: 10),
+            if (mine && onRenew != null) const _GuideTip(trigger: AvaGuideTriggers.ylExpiring),
+            if (d.isDemo) const _GuideTip(trigger: AvaGuideTriggers.ylDemo),
             if (mine)
               Row(children: [
                 if (onRenew != null) ...[

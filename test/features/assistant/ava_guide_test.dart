@@ -387,7 +387,9 @@ void main() {
       expect(h.hasWaiting, isFalse);
       expect(h.sectionForModule(AvaBubbleModules.supermarket), isNull);
       expect(_hub().sectionForModule(AvaBubbleModules.supermarket)?.id, _sm);
-      expect(_hub().sectionForModule(AvaBubbleModules.taxi), isNull);
+      // G2 (2026-12-20): шаҳарлараро такси экранининг ҳам йўриқномаси бор; йўриқномасиз экран тури — йўқ.
+      expect(_hub().sectionForModule(AvaBubbleModules.taxi)?.id, AvaGuideSections.intercity);
+      expect(_hub().sectionForModule(AvaBubbleModules.home), isNull);
     });
 
     testWidgets('«Бу экран ҳақида» — истаган пайт қайта (таклифлар сонига қўшилмайди)', (t) async {

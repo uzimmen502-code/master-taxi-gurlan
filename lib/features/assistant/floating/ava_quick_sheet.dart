@@ -18,6 +18,7 @@ import '../agent/ava_agent_runtime.dart';
 import '../agent/ava_ai_contract.dart' show AvaTarget;
 import '../assistant_entry.dart' show AssistantChatGate, assistantChatOpen, assistantStatusOrNull, openAssistantEntry;
 import '../digest/ava_digest_hub.dart' show openAvaDigestScreen;
+import '../guide/ava_guide.dart' show AvaGuideHub;
 import '../models/assistant_chat_context.dart';
 import '../models/assistant_status.dart';
 import '../screens/assistant_chat_screen.dart';
@@ -170,16 +171,27 @@ AssistantChatContext avaBubbleChatContext({required String module, String? subje
 class AvaQuickResult {
   const AvaQuickResult(this.prompt)
       : groupId = null,
-        button = null;
+        button = null,
+        about = false;
   const AvaQuickResult.openGroup(String this.groupId)
       : prompt = null,
-        button = null;
+        button = null,
+        about = false;
   const AvaQuickResult.button(AvaRobotButton this.button)
       : prompt = null,
-        groupId = null;
+        groupId = null,
+        about = false;
+
+  /// «Бу экран ҳақида» (эга 2026-12-20, G1) — шу бўлим таништируви қайта ([AvaGuideHub.about]).
+  const AvaQuickResult.about()
+      : prompt = null,
+        groupId = null,
+        button = null,
+        about = true;
   final String? prompt;
   final String? groupId;
   final AvaRobotButton? button;
+  final bool about;
 }
 
 /// Эркин AI савол-жавоби (саволлар, ёзиш майдони, «Тўлиқ чат») кўринадими: фақат сервер калити ЁҚИҚ бўлса
@@ -241,8 +253,12 @@ Future<void> openAvaBubbleAssistant(
   Future<void> Function(BuildContext context, AvaRobotButton button)? runButton,
   Future<bool> Function()? guestChat,
   Future<void> Function(BuildContext context)? openGuestEntry,
+  AvaGuideHub? guide,
 }) async {
   final ctx = nav.overlay?.context ?? nav.context;
+  // Шу экран бўлимининг таништируви (модул ёпиқ — йўқ).
+  final hub = guide ?? AvaGuideHub.instance;
+  final aboutSection = scoped ? hub.sectionForModule(module) : null;
   final pushScreen = push ?? (Widget s) => nav.push<void>(MaterialPageRoute<void>(builder: (_) => s));
   final p = phoneDigits(await (phone ?? _savedPhone)());
   if (!ctx.mounted) return;
@@ -285,6 +301,7 @@ Future<void> openAvaBubbleAssistant(
       module: module,
       status: status,
       guestChat: guestOpen,
+      about: aboutSection != null,
       tools: priceTools
           ? AvaPriceTools(
               regionId: region,
@@ -301,9 +318,15 @@ Future<void> openAvaBubbleAssistant(
   );
   final kind = r == null
       ? 'closed'
-      : (r.button != null ? 'button' : (r.groupId != null ? 'group' : (r.prompt == null ? 'full' : 'ask')));
+      : (r.about
+          ? 'about'
+          : (r.button != null ? 'button' : (r.groupId != null ? 'group' : (r.prompt == null ? 'full' : 'ask'))));
   debugPrint('[AvaBubble] open module=$module registered=$registered result=$kind');
   if (r == null) return;
+  if (r.about) {
+    if (aboutSection != null) hub.about(aboutSection.id);
+    return;
+  }
   final button = r.button;
   if (button != null) {
     if (ctx.mounted) await (runButton ?? runAvaRobotButton)(ctx, button);
@@ -342,9 +365,18 @@ Future<Map<String, String>> avaRegionNamesLoad(String lang) async =>
 
 class AvaQuickSheet extends StatefulWidget {
   const AvaQuickSheet(
-      {super.key, required this.module, this.status, this.guestChat, this.animateRobot = true, this.tools});
+      {super.key,
+      required this.module,
+      this.status,
+      this.guestChat,
+      this.animateRobot = true,
+      this.tools,
+      this.about = false});
 
   final String module;
+
+  /// «Бу экран ҳақида» тугмаси (шу экран бўлимининг йўриқномаси бор — G1).
+  final bool about;
   final Future<AssistantStatus?>? status;
 
   /// Эга 2026-12-17: меҳмон — сервер калити ёқиқми (фақат «AVA AI» кириши кўринади, саволлар ва ёзиш майдони йўқ).
@@ -441,7 +473,19 @@ class _AvaQuickSheetState extends State<AvaQuickSheet> {
             Column(
               key: const ValueKey('ava_robot_buttons'),
               mainAxisSize: MainAxisSize.min,
-              children: [for (final b in AvaRobotButton.values) _button(context, b)],
+              children: [
+                if (widget.about)
+                  ListTile(
+                    key: const ValueKey('ava_robot_btn_about'),
+                    dense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                    leading: const Icon(Icons.lightbulb_outline_rounded),
+                    title: Text(context.tr('guide_about'), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => Navigator.pop(context, const AvaQuickResult.about()),
+                  ),
+                for (final b in AvaRobotButton.values) _button(context, b),
+              ],
             ),
             if (ai) ...[
               const SizedBox(height: 8),

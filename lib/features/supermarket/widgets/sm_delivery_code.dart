@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
+import '../../assistant/guide/ava_guide.dart';
 
 /// Топшириш коди (эга 2026-12-03: «Буюртма коди тасдиқлансин»): харидор (ёки совға олувчи — AVA фойдаланувчиси)
 /// 6 рақамни курьерга айтади; курьер киритмагунча буюртма «етказилди» бўлмайди. Код фақат серверда ҳисобланади
@@ -34,6 +37,7 @@ class SmDeliveryCodeCard extends StatefulWidget {
 
 class _SmDeliveryCodeCardState extends State<SmDeliveryCodeCard> {
   late Future<String?> _f = _load();
+  bool _tipped = false;
 
   Future<String?> _load() => (widget.loader ?? smLoadDeliveryCode)(widget.orderId);
 
@@ -45,7 +49,16 @@ class _SmDeliveryCodeCardState extends State<SmDeliveryCodeCard> {
       builder: (context, snap) {
         if (snap.connectionState == ConnectionState.done && !snap.hasError && snap.data == null) return const SizedBox.shrink();
         final code = snap.data;
-        return Container(
+        // Йўриқнома маслаҳати (эга 2026-12-20, G1): кодли буюртма етказилмоқда — кодни қабул пайтида курьерга айтинг.
+        if (code != null && !_tipped) {
+          _tipped = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) {
+              unawaited(AvaGuideHub.instance.tip(context, AvaGuideSections.supermarket, AvaGuideTriggers.smCodeDelivery));
+            }
+          });
+        }
+        return AvaGuideSpot(id: AvaGuideSpots.smCode, child: Container(
           key: const ValueKey('sm_delivery_code'),
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
@@ -78,7 +91,7 @@ class _SmDeliveryCodeCardState extends State<SmDeliveryCodeCard> {
               ]),
             ),
           ]),
-        );
+        ));
       },
     );
   }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
+import '../../assistant/guide/ava_guide.dart' show avaGuideRemindTip;
 import '../data/sm_lists_repository.dart';
 import '../data/supermarket_repository.dart' show smOriginWeekly;
 import '../domain/sm_basket.dart' show kSmBasketListId;
@@ -469,7 +470,10 @@ class _SmListEditorScreenState extends State<SmListEditorScreen> {
                     contentPadding: EdgeInsets.zero,
                     value: r.enabled,
                     title: Text(context.tr('sm_remind_title'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: c.ink)),
-                    onChanged: (v) => setState(() => _list = _list.copyWith(remind: SmRemind(enabled: v, weekday: r.weekday, minute: r.minute))),
+                    onChanged: (v) {
+                      setState(() => _list = _list.copyWith(remind: SmRemind(enabled: v, weekday: r.weekday, minute: r.minute)));
+                      if (v) avaGuideRemindTip(context);
+                    },
                   ),
                 ),
                 Text(context.tr('sm_remind_note'), key: const ValueKey('sm_remind_note'), style: TextStyle(fontSize: 14, color: c.ink2)),

@@ -34,7 +34,18 @@ class AvaBubbleBalloon extends StatelessWidget {
     this.tailAtBottom = false,
     this.maxWidth = kAvaBalloonMaxWidth,
     this.maxLines = 2,
+    this.maxHeight,
+    this.onClose,
+    this.closeLabel = '',
   });
+
+  /// Йўриқнома балони (эга 2026-12-20, G1): узун матн — карточка шу баландликдан ошмайди, мазмуни ичида айланади
+  /// (катта шрифтда ҳам тошмайди); `null` — аввалгидек.
+  final double? maxHeight;
+
+  /// [×] — балонни ёпиш (йўриқнома маслаҳати); `null` — йўқ. [closeLabel] — экран ўқувчиси учун.
+  final VoidCallback? onClose;
+  final String closeLabel;
 
   /// Сарлавҳа остидаги оддий матн (саволли салом); `null` — йўқ. [action] дан фарқи — урғусиз, қатор чекловисиз
   /// (катта шрифтда кесилмайди).
@@ -61,28 +72,46 @@ class AvaBubbleBalloon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final card = Container(
-      constraints: BoxConstraints(maxWidth: maxWidth),
-      padding: const EdgeInsets.fromLTRB(12, 9, 11, 9),
-      decoration: BoxDecoration(
-        color: kAvaBalloonColor,
-        borderRadius: BorderRadius.circular(14),
-        boxShadow: const [BoxShadow(color: Color(0x26000000), blurRadius: 10, offset: Offset(0, 2))],
+    final title = Text(
+      text,
+      key: const ValueKey('ava_bubble_balloon_text'),
+      maxLines: maxLines,
+      overflow: TextOverflow.ellipsis,
+      // Саволли саломда сарлавҳа урғули (иерархия: сарлавҳа → матн → тугмалар).
+      style: TextStyle(
+        color: Colors.white,
+        fontSize: body != null ? 14 : 13,
+        fontWeight: body != null ? FontWeight.w700 : FontWeight.w600,
+        height: 1.3,
       ),
-      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(
-          text,
-          key: const ValueKey('ava_bubble_balloon_text'),
-          maxLines: maxLines,
-          overflow: TextOverflow.ellipsis,
-          // Саволли саломда сарлавҳа урғули (иерархия: сарлавҳа → матн → тугмалар).
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: body != null ? 14 : 13,
-            fontWeight: body != null ? FontWeight.w700 : FontWeight.w600,
-            height: 1.3,
-          ),
-        ),
+    );
+    final column = Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (onClose == null)
+          title
+        else
+          Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Flexible(child: title),
+            const SizedBox(width: 4),
+            Semantics(
+              button: true,
+              label: closeLabel,
+              excludeSemantics: true,
+              child: GestureDetector(
+                key: const ValueKey('ava_bubble_balloon_close'),
+                behavior: HitTestBehavior.opaque,
+                onTap: onClose,
+                // Кичик белги, босиш майдони 40 × 40 (матн устидан чиқмайди).
+                child: const SizedBox(
+                  width: 40,
+                  height: 40,
+                  child: Align(
+                    alignment: Alignment.topRight,
+                    child: Icon(Icons.close_rounded, size: 18, color: Color(0xB3FFFFFF)),
+                  ),
+                ),
+              ),
+            ),
+          ]),
         if (body != null)
           Padding(
             padding: const EdgeInsets.only(top: 4),
@@ -106,7 +135,22 @@ class AvaBubbleBalloon extends StatelessWidget {
               style: const TextStyle(color: AvaLight.brand, fontSize: 12.5, fontWeight: FontWeight.w800),
             ),
           ),
-      ]),
+      ]);
+    final card = Container(
+      constraints: BoxConstraints(maxWidth: maxWidth, maxHeight: maxHeight ?? double.infinity),
+      padding: const EdgeInsets.fromLTRB(12, 9, 11, 9),
+      decoration: BoxDecoration(
+        color: kAvaBalloonColor,
+        borderRadius: BorderRadius.circular(14),
+        boxShadow: const [BoxShadow(color: Color(0x26000000), blurRadius: 10, offset: Offset(0, 2))],
+      ),
+      child: maxHeight == null
+          ? column
+          // Ички айлантириш пуфакчага «экран айлантирилди» бўлиб етмасин (робот мўраламасин).
+          : NotificationListener<ScrollNotification>(
+              onNotification: (_) => true,
+              child: SingleChildScrollView(key: const ValueKey('ava_bubble_balloon_scroll'), child: column),
+            ),
     );
     final tail = CustomPaint(size: const Size(7, 14), painter: _TailPainter(pointsRight: tailOnRight));
     // Пуфакча қатлами навигатордан ТАШҚАРИДА (Material йўқ): матн мавзу шрифти билан, debug тагчизиқсиз.

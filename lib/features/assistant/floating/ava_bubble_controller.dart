@@ -245,6 +245,24 @@ class AvaBubbleController extends ChangeNotifier {
     return !_scopes.any((e) => identical(e.route, top) && e.active && e.hidden);
   }
 
+  /// Бўлим йўриқномаси балони (эга 2026-12-20, G1) учун юқори экран: илова асосий оқимида (илдизда бош саҳифа),
+  /// устида варақа/диалог/тур йўқ — робот кўринмаса ҳам (модул ўчиқ, яширилган, экран роботни яширган: балон
+  /// пастки бурчакда). Акс ҳолда — `null` (кутади).
+  Route<dynamic>? get guideRoute {
+    final stack = tracker.stack;
+    if (stack.isEmpty) return null;
+    if (!_scopes.any((e) => identical(e.route, stack.first) && e.root)) return null;
+    final top = stack.last;
+    return isOverlayRoute(top) ? null : top;
+  }
+
+  /// Юқори экран роботни яширган ([AvaBubbleScope.hidden]: тўлов, чат, тўлиқ экран видео) — у ерда фақат шу экраннинг
+  /// ўз йўриқномаси кўрсатилади.
+  bool get topHidden {
+    final top = _top;
+    return top != null && _scopes.any((e) => identical(e.route, top) && e.active && e.hidden);
+  }
+
   Object register(
     Route<dynamic> route, {
     String? module,

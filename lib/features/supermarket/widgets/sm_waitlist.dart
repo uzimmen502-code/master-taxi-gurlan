@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
+import '../../assistant/guide/ava_guide.dart';
 
 /// «Келганда хабар беринг» (эга 2026-12-03): тугаган маҳсулотга — тўловсиз навбат; маҳсулот келганда сервер хабар
 /// юборади (onSupermarketStockChange), харидор истаса оддий буюртма беради. Қурилмада эслаб қолинади (кўриниш учун).
@@ -96,7 +99,17 @@ class _SmNotifyWhenBackButtonState extends State<SmNotifyWhenBackButton> {
   void initState() {
     super.initState();
     _svc.subscribed().then((s) {
-      if (mounted && s.contains(widget.productId)) setState(() => _done = true);
+      if (!mounted) return;
+      if (s.contains(widget.productId)) {
+        setState(() => _done = true);
+        return;
+      }
+      // Йўриқнома маслаҳати (эга 2026-12-20, G1): маҳсулот сотувда йўқ — шу тугма оқими (таклиф саҳифасида; рўйхат
+      // карточкаларидаги ихчам тугмада — йўқ).
+      if (!widget.compact) {
+        unawaited(AvaGuideHub.instance.tip(context, AvaGuideSections.supermarket, AvaGuideTriggers.smOutOfStock,
+            actions: {AvaGuideActions.notify: () => unawaited(_tap())}));
+      }
     });
   }
 
@@ -137,7 +150,7 @@ class _SmNotifyWhenBackButtonState extends State<SmNotifyWhenBackButton> {
         Flexible(child: Text(context.tr('sm_wait_on'), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.ok))),
       ]);
     }
-    return TextButton.icon(
+    final button = TextButton.icon(
       key: ValueKey('sm_wait_${widget.productId}'),
       style: TextButton.styleFrom(
         visualDensity: VisualDensity.compact,
@@ -149,5 +162,6 @@ class _SmNotifyWhenBackButtonState extends State<SmNotifyWhenBackButton> {
       icon: const Icon(Icons.notifications_none_rounded, size: 16),
       label: Text(context.tr('sm_wait_btn'), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
     );
+    return widget.compact ? button : AvaGuideSpot(id: AvaGuideSpots.smNotify, radius: 10, child: button);
   }
 }

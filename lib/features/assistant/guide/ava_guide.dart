@@ -1,0 +1,699 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../../core/service_config_holder.dart';
+import '../../../core/theme/ava_tokens.dart';
+import '../floating/ava_bubble_controller.dart' show AvaBubbleModules;
+
+/// Бўлим ичидаги робот йўриқномаси (эга 2026-12-20, батч 153 G1): «Асосий экрандаги барча бўлимлар ва йўналишлар
+/// бўйича ички таништирув сценарийси бўлиши керак. Робот барча маълумотни бирданига айтмасдан, фойдаланувчининг
+/// ҳаракатига қараб маслаҳат бериши керак.»
+///
+/// Ягона маълумотга асосланган механизм — янги бўлим фақат [kAvaGuideSections] га матн/триггер билан қўшилади:
+/// * таништирув — бўлимга БИРИНЧИ киришда бир марта таклиф ([Танишамиз] [Кейинроқ]); «Кейинроқ» — кейинги киришда
+///   яна, кўпи билан [kAvaGuideIntroMaxOffers] марта; робот варағидаги «Бу экран ҳақида» — истаган пайт қайта;
+/// * ҳаракат-маслаҳати — ҳар trigger бир марта, кунига кўпи билан [kAvaGuideTipsPerDay] та, бир вақтда битта балон;
+///   тур, таништирув, салом балони, диалог/варақ очиқ бўлса — кутади ([AvaGuideHub.ttl] ичида), [×] — ёпиш.
+/// Балонни робот қатлами кўрсатади (`ava_bubble_overlay.dart`, мавжуд [AvaBubbleBalloon]); робот кўринмаса — пастки
+/// бурчакда, робот услубида. Маълумот фақат қурилмада ([AvaGuideStore], SharedPreferences) — Firestore ЙЎҚ.
+
+/// Ёритиладиган элемент калитлари ([AvaGuideSpot.id]).
+abstract final class AvaGuideSpots {
+  static const smDepartments = 'sm.departments';
+  static const smOffers = 'sm.offers';
+  static const smWeekly = 'sm.weekly';
+  static const smNotify = 'sm.notify';
+  static const smCartSave = 'sm.cart_save';
+  static const smPayment = 'sm.payment';
+  static const smCode = 'sm.code';
+}
+
+/// Ёрдамчи тугма амаллари — экран ўзи беради ([AvaGuideHub.enter] / [AvaGuideHub.tip] `actions`); [show] — ички:
+/// ёритилган элементга айлантириш.
+abstract final class AvaGuideActions {
+  static const weekly = 'weekly';
+  static const compare = 'compare';
+  static const notify = 'notify';
+  static const saveWeekly = 'save_weekly';
+  static const show = 'show';
+}
+
+abstract final class AvaGuideSections {
+  static const supermarket = 'supermarket';
+}
+
+/// Ҳаракат-маслаҳати триггерлари.
+abstract final class AvaGuideTriggers {
+  /// Маҳсулот/таклиф кўриляпти (таклиф саҳифаси, гуруҳда ≥ 2 таклиф).
+  static const smOfferView = 'sm_offer_view';
+
+  /// Маҳсулот сотувда йўқ (таклиф саҳифасида «Келганда хабар беринг» кўринди).
+  static const smOutOfStock = 'sm_out_of_stock';
+
+  /// Сават тўлдирилди (≥ [kAvaGuideCartFilledMin] Супермаркет маҳсулоти — «Ҳафталик саватчамга қўшиш» шуларни олади).
+  static const smCartFilled = 'sm_cart_filled';
+
+  /// Ҳафталик эслатма ёқилди.
+  static const smRemindOn = 'sm_remind_on';
+
+  /// Буюртма расмийлаштирилмоқда (расмийлаштириш экрани).
+  static const smCheckout = 'sm_checkout';
+
+  /// Кодли буюртма етказилмоқда (топшириш коди кўринди).
+  static const smCodeDelivery = 'sm_code_delivery';
+}
+
+const kAvaGuideIntroMaxOffers = 3;
+const kAvaGuideTipsPerDay = 2;
+const kAvaGuideCartFilledMin = 3;
+
+/// Йўриқнома балони эни (узун матн; роботли салом балонидан кенгроқ, экранга сиғади).
+const kAvaGuideBalloonMaxWidth = 300.0;
+
+/// Кўриниш вақти: таклиф — 15 с, маслаҳат — 12 с (ўқиб, танлашга улгуриш учун); қадам — тугма босилгунча.
+Duration? avaGuideShowFor(AvaGuideKind kind) => switch (kind) {
+      AvaGuideKind.offer => const Duration(seconds: 15),
+      AvaGuideKind.tip => const Duration(seconds: 12),
+      AvaGuideKind.step => null,
+    };
+
+@immutable
+class AvaGuideStep {
+  const AvaGuideStep({required this.textKey, this.spot, this.actionKey, this.action});
+
+  final String textKey;
+  final String? spot;
+  final String? actionKey;
+  final String? action;
+}
+
+@immutable
+class AvaGuideTip {
+  const AvaGuideTip({required this.textKey, this.spot, this.actionKey, this.action});
+
+  final String textKey;
+  final String? spot;
+  final String? actionKey;
+  final String? action;
+}
+
+@immutable
+class AvaGuideSection {
+  const AvaGuideSection({
+    required this.id,
+    required this.moduleId,
+    required this.bubbleModule,
+    required this.titleKey,
+    required this.bodyKey,
+    required this.steps,
+    required this.tips,
+  });
+
+  final String id;
+
+  /// Модул ID (админ «Ҳудудлар ва хизматлар»): ёпиқ бўлса — таништирув ҳам, маслаҳат ҳам йўқ.
+  final String moduleId;
+
+  /// Пуфакча экран тури ([AvaBubbleModules]) — «Бу экран ҳақида» шу турдаги экранда.
+  final String bubbleModule;
+  final String titleKey;
+  final String bodyKey;
+  final List<AvaGuideStep> steps;
+  final Map<String, AvaGuideTip> tips;
+}
+
+/// Эга матни (2026-12-20) — `assets/lang/*.json`, калитлар `guide_sm_*`.
+const kAvaGuideSections = <String, AvaGuideSection>{
+  AvaGuideSections.supermarket: AvaGuideSection(
+    id: AvaGuideSections.supermarket,
+    moduleId: 'supermarket',
+    bubbleModule: AvaBubbleModules.supermarket,
+    titleKey: 'guide_sm_title',
+    bodyKey: 'guide_sm_body',
+    steps: [
+      AvaGuideStep(textKey: 'guide_sm_step1', spot: AvaGuideSpots.smDepartments),
+      AvaGuideStep(textKey: 'guide_sm_step2', spot: AvaGuideSpots.smOffers),
+      AvaGuideStep(
+        textKey: 'guide_sm_step3',
+        spot: AvaGuideSpots.smWeekly,
+        actionKey: 'guide_sm_step3_btn',
+        action: AvaGuideActions.weekly,
+      ),
+    ],
+    tips: {
+      AvaGuideTriggers.smOfferView: AvaGuideTip(
+          textKey: 'guide_sm_tip_compare', actionKey: 'guide_sm_tip_compare_btn', action: AvaGuideActions.compare),
+      AvaGuideTriggers.smOutOfStock: AvaGuideTip(
+          textKey: 'guide_sm_tip_notify',
+          spot: AvaGuideSpots.smNotify,
+          actionKey: 'sm_wait_btn',
+          action: AvaGuideActions.notify),
+      AvaGuideTriggers.smCartFilled: AvaGuideTip(
+          textKey: 'guide_sm_tip_cart',
+          spot: AvaGuideSpots.smCartSave,
+          actionKey: 'sm_cart_save_weekly',
+          action: AvaGuideActions.saveWeekly),
+      AvaGuideTriggers.smRemindOn: AvaGuideTip(textKey: 'guide_sm_tip_remind'),
+      AvaGuideTriggers.smCheckout: AvaGuideTip(
+          textKey: 'guide_sm_tip_checkout',
+          spot: AvaGuideSpots.smPayment,
+          actionKey: 'guide_btn_show',
+          action: AvaGuideActions.show),
+      AvaGuideTriggers.smCodeDelivery: AvaGuideTip(textKey: 'guide_sm_tip_code', spot: AvaGuideSpots.smCode),
+    },
+  ),
+};
+
+// ─── Частота қоидалари (соф) ─────────────────────────────────────────────────
+
+@immutable
+class AvaGuideState {
+  const AvaGuideState({
+    this.offers = const {},
+    this.introDone = const {},
+    this.tipsShown = const {},
+    this.tipDay = '',
+    this.tipsToday = 0,
+  });
+
+  /// Бўлим → таништирув неча марта таклиф қилинди (ўзи; «Бу экран ҳақида» ҳисобланмайди).
+  final Map<String, int> offers;
+
+  /// [Танишамиз] босилган бўлимлар — қайта ўзи таклиф қилинмайди.
+  final Set<String> introDone;
+
+  /// Кўрсатилган маслаҳатлар (`бўлим/trigger`) — қайта йўқ.
+  final Set<String> tipsShown;
+  final String tipDay;
+  final int tipsToday;
+}
+
+String avaGuideDay(DateTime d) => '${d.year}-${d.month}-${d.day}';
+
+String avaGuideTipId(String section, String trigger) => '$section/$trigger';
+
+bool avaGuideShouldOffer(AvaGuideState s, String section) =>
+    !s.introDone.contains(section) && (s.offers[section] ?? 0) < kAvaGuideIntroMaxOffers;
+
+bool avaGuideCanTip(AvaGuideState s, String section, String trigger, String today) =>
+    !s.tipsShown.contains(avaGuideTipId(section, trigger)) &&
+    (s.tipDay == today ? s.tipsToday : 0) < kAvaGuideTipsPerDay;
+
+// ─── Қурилма хотираси ────────────────────────────────────────────────────────
+
+/// Белгилар фақат қурилмада (ҳар бири try/catch — хусусий ойна/тозаланган маълумотда ҳам ишлайди).
+class AvaGuideStore {
+  const AvaGuideStore();
+
+  static String offersKey(String section) => 'ava_guide_offers_$section';
+  static String doneKey(String section) => 'ava_guide_done_$section';
+  static const kTips = 'ava_guide_tips_v1';
+  static const kTipDay = 'ava_guide_tip_day_v1';
+  static const kTipCount = 'ava_guide_tip_count_v1';
+
+  Future<SharedPreferences?> _prefs() async {
+    try {
+      return await SharedPreferences.getInstance();
+    } catch (e) {
+      debugPrint('[AvaGuide] PREFS_UNAVAILABLE: $e');
+      return null;
+    }
+  }
+
+  Future<AvaGuideState> load(Iterable<String> sections) async {
+    try {
+      final p = await _prefs();
+      if (p == null) return const AvaGuideState();
+      return AvaGuideState(
+        offers: {for (final s in sections) s: p.getInt(offersKey(s)) ?? 0},
+        introDone: {for (final s in sections) if (p.getBool(doneKey(s)) ?? false) s},
+        tipsShown: (p.getStringList(kTips) ?? const <String>[]).toSet(),
+        tipDay: p.getString(kTipDay) ?? '',
+        tipsToday: p.getInt(kTipCount) ?? 0,
+      );
+    } catch (e) {
+      debugPrint('[AvaGuide] PREFS_READ_FAILED: $e');
+      return const AvaGuideState();
+    }
+  }
+
+  Future<void> save(AvaGuideState s) async {
+    try {
+      final p = await _prefs();
+      if (p == null) return;
+      for (final e in s.offers.entries) {
+        await p.setInt(offersKey(e.key), e.value);
+      }
+      for (final id in s.introDone) {
+        await p.setBool(doneKey(id), true);
+      }
+      await p.setStringList(kTips, s.tipsShown.toList()..sort());
+      await p.setString(kTipDay, s.tipDay);
+      await p.setInt(kTipCount, s.tipsToday);
+    } catch (e) {
+      debugPrint('[AvaGuide] PREFS_WRITE_FAILED: $e');
+    }
+  }
+}
+
+// ─── Сўровлар ва марказ ──────────────────────────────────────────────────────
+
+/// Балон тури: таништирув таклифи, таништирув қадами, ҳаракат-маслаҳати.
+enum AvaGuideKind { offer, step, tip }
+
+/// Балондаги тугма: [id] — `start`, `later`, `next`, `done` ёки амал ([AvaGuideActions]).
+typedef AvaGuideButton = ({String id, String labelKey, bool primary});
+
+@immutable
+class AvaGuideRequest {
+  const AvaGuideRequest({
+    required this.section,
+    required this.kind,
+    required this.at,
+    this.step = 0,
+    this.trigger,
+    this.route,
+    this.module,
+    this.actions = const {},
+    this.replay = false,
+    this.recorded = false,
+  });
+
+  final AvaGuideSection section;
+  final AvaGuideKind kind;
+  final DateTime at;
+  final int step;
+  final String? trigger;
+
+  /// Шу экран юқорида бўлгандагина кўрсатилади; `null` — [module] турдаги экранда ([module] ҳам `null` — исталган
+  /// экранда, масалан варақадаги эслатма ёпилгач).
+  final Route<dynamic>? route;
+  final String? module;
+  final Map<String, VoidCallback> actions;
+
+  /// «Бу экран ҳақида» — таклифлар сонига қўшилмайди.
+  final bool replay;
+
+  /// Кўрсатилиб узилган (айлантириш, фон) ва навбатга қайтган — частота қайта ҳисобланмайди.
+  final bool recorded;
+
+  AvaGuideTip? get tip => trigger == null ? null : section.tips[trigger];
+
+  String? get spot => switch (kind) {
+        AvaGuideKind.step => section.steps[step].spot,
+        AvaGuideKind.tip => tip?.spot,
+        AvaGuideKind.offer => null,
+      };
+
+  /// Ҳозирги юқори экранда кўрсатса бўладими.
+  bool matches(Route<dynamic>? top, String? topModule) {
+    if (top == null) return false;
+    final r = route;
+    if (r != null) return identical(r, top);
+    return module == null || module == topModule;
+  }
+
+  AvaGuideRequest copyWith({AvaGuideKind? kind, int? step, DateTime? at, bool? recorded}) => AvaGuideRequest(
+        section: section,
+        kind: kind ?? this.kind,
+        at: at ?? this.at,
+        step: step ?? this.step,
+        trigger: trigger,
+        route: route,
+        module: module,
+        actions: actions,
+        replay: replay,
+        recorded: recorded ?? this.recorded,
+      );
+
+  String get logId => switch (kind) {
+        AvaGuideKind.offer => '${section.id}:offer',
+        AvaGuideKind.step => '${section.id}:step${step + 1}',
+        AvaGuideKind.tip => '${section.id}:$trigger',
+      };
+}
+
+/// Балон матни калитлари: сарлавҳа (тип/қадам рақами — [AvaGuideTexts.circled]) ва матн.
+typedef AvaGuideTexts = ({String? titleKey, String? circled, String? bodyKey});
+
+AvaGuideTexts avaGuideTexts(AvaGuideRequest r) => switch (r.kind) {
+      AvaGuideKind.offer => (titleKey: r.section.titleKey, circled: null, bodyKey: r.section.bodyKey),
+      AvaGuideKind.step => (
+          titleKey: null,
+          circled: String.fromCharCode(0x2460 + r.step),
+          bodyKey: r.section.steps[r.step].textKey
+        ),
+      AvaGuideKind.tip => (titleKey: r.tip!.textKey, circled: null, bodyKey: null),
+    };
+
+/// Балон тугмалари (соф). [hasAction] — экран шу амални берганми ([AvaGuideActions.show] — ёритиладиган элемент бўлса).
+List<AvaGuideButton> avaGuideButtons(AvaGuideRequest r, {required bool Function(String action) hasAction}) {
+  switch (r.kind) {
+    case AvaGuideKind.offer:
+      return const [
+        (id: 'start', labelKey: 'guide_btn_start', primary: true),
+        (id: 'later', labelKey: 'guide_btn_later', primary: false),
+      ];
+    case AvaGuideKind.step:
+      final s = r.section.steps[r.step];
+      final act = s.action != null && s.actionKey != null && hasAction(s.action!);
+      final last = r.step >= r.section.steps.length - 1;
+      return [
+        if (act) (id: s.action!, labelKey: s.actionKey!, primary: true),
+        last
+            ? (id: 'done', labelKey: 'guide_btn_done', primary: !act)
+            : (id: 'next', labelKey: 'guide_btn_next', primary: !act),
+      ];
+    case AvaGuideKind.tip:
+      final t = r.tip!;
+      final act = t.action != null && t.actionKey != null && hasAction(t.action!);
+      return [if (act) (id: t.action!, labelKey: t.actionKey!, primary: true)];
+  }
+}
+
+/// Йўриқнома маркази (илованинг ягона нусхаси [instance]). Экранлар [enter] / [tip] чақиради; робот қатлами
+/// [revision] ни тинглайди, бўш пайтда [take] қилади ва тугмаларни [press] га узатади.
+class AvaGuideHub {
+  AvaGuideHub({
+    DateTime Function()? now,
+    AvaGuideStore store = const AvaGuideStore(),
+    bool Function(String moduleId)? moduleOpen,
+    Map<String, AvaGuideSection> sections = kAvaGuideSections,
+  })  : _now = now ?? DateTime.now,
+        _store = store,
+        _moduleOpen = moduleOpen ?? ServiceConfigHolder.isOpenable,
+        _sections = sections;
+
+  static final AvaGuideHub instance = AvaGuideHub();
+
+  /// Кутаётган сўров шунча вақтда кўрсатилмаса — ташланади (фойдаланувчи бошқа ишга ўтди).
+  static const ttl = Duration(seconds: 30);
+
+  final DateTime Function() _now;
+  final AvaGuideStore _store;
+  final bool Function(String moduleId) _moduleOpen;
+  final Map<String, AvaGuideSection> _sections;
+
+  /// Навбат ўзгарди — робот қатлами бўш бўлса кўрсатади.
+  final ValueNotifier<int> revision = ValueNotifier<int>(0);
+
+  /// Ҳозир ёритилган элемент ([AvaGuideSpot]).
+  final ValueNotifier<String?> highlight = ValueNotifier<String?>(null);
+
+  final _queue = <AvaGuideRequest>[];
+  final _bound = <String, Map<String, VoidCallback>>{};
+  final _spots = <String, BuildContext>{};
+  AvaGuideRequest? _current;
+  AvaGuideState _state = const AvaGuideState();
+  Future<void>? _loading;
+
+  AvaGuideRequest? get current => _current;
+  bool get hasWaiting => _queue.isNotEmpty;
+  AvaGuideState get state => _state;
+
+  /// Бўлим (модули очиқ бўлса); ёпиқ ёки номаълум — `null`.
+  AvaGuideSection? sectionFor(String id) {
+    final s = _sections[id];
+    return s != null && _moduleOpen(s.moduleId) ? s : null;
+  }
+
+  /// Экран турига мос бўлим («Бу экран ҳақида» учун).
+  AvaGuideSection? sectionForModule(String bubbleModule) {
+    for (final s in _sections.values) {
+      if (s.bubbleModule == bubbleModule && _moduleOpen(s.moduleId)) return s;
+    }
+    return null;
+  }
+
+  Future<void> _ensureLoaded() => _loading ??= () async {
+        _state = await _store.load(_sections.keys);
+      }();
+
+  void _push(AvaGuideRequest r, {bool front = false}) {
+    if (front) {
+      _queue.insert(0, r);
+    } else {
+      _queue.add(r);
+    }
+    revision.value++;
+  }
+
+  /// Бўлимга кирилди: таништирув таклифи (қоида бўйича) навбатга. [actions] — таништирув тугмалари амали.
+  Future<void> enter(BuildContext context, String sectionId, {Map<String, VoidCallback> actions = const {}}) async {
+    final s = sectionFor(sectionId);
+    if (s == null) return;
+    final route = ModalRoute.of(context);
+    _bound[sectionId] = actions;
+    await _ensureLoaded();
+    if (!avaGuideShouldOffer(_state, sectionId)) return;
+    final busy = _current?.section.id == sectionId && _current?.kind != AvaGuideKind.tip;
+    if (busy || _queue.any((q) => q.section.id == sectionId && q.kind != AvaGuideKind.tip)) return;
+    debugPrint('[AvaGuide] action=offer_queued section=$sectionId');
+    _push(AvaGuideRequest(section: s, kind: AvaGuideKind.offer, at: _now(), route: route, actions: actions));
+  }
+
+  /// Ҳаракат-маслаҳати. [anyScreen] — исталган экранда кўрсатилади (масалан, варақа ёпилгач). `true` — навбатга қўйилди.
+  Future<bool> tip(
+    BuildContext context,
+    String sectionId,
+    String trigger, {
+    Map<String, VoidCallback> actions = const {},
+    bool anyScreen = false,
+  }) async {
+    final s = sectionFor(sectionId);
+    if (s == null || !s.tips.containsKey(trigger)) return false;
+    final route = anyScreen ? null : ModalRoute.of(context);
+    await _ensureLoaded();
+    if (!avaGuideCanTip(_state, sectionId, trigger, avaGuideDay(_now()))) return false;
+    if (_current?.trigger == trigger || _queue.any((q) => q.trigger == trigger)) return false;
+    debugPrint('[AvaGuide] action=tip_queued section=$sectionId trigger=$trigger');
+    _push(AvaGuideRequest(
+        section: s, kind: AvaGuideKind.tip, at: _now(), trigger: trigger, route: route, actions: actions));
+    return true;
+  }
+
+  /// «Бу экран ҳақида» (робот варағи): таништирув қайта — шу турдаги экранда, таклифлар сонига қўшилмайди.
+  void about(String sectionId) {
+    final s = sectionFor(sectionId);
+    if (s == null) return;
+    _queue.removeWhere((q) => q.section.id == sectionId && q.kind != AvaGuideKind.tip);
+    debugPrint('[AvaGuide] action=about section=$sectionId');
+    _push(
+      AvaGuideRequest(
+        section: s,
+        kind: AvaGuideKind.offer,
+        at: _now(),
+        module: s.bubbleModule,
+        actions: _bound[sectionId] ?? const {},
+        replay: true,
+      ),
+      front: true,
+    );
+  }
+
+  /// Робот қатлами бўш: [top] экранга мос биринчи сўров (таништирув — маслаҳатдан олдин). Кўрсатилгани частотага
+  /// ёзилади. Бир вақтда битта ([current] бор бўлса — `null`).
+  /// [exactOnly] — юқори экран роботни яширган: фақат шу экраннинг ўз сўрови (бошқа экрандан қолгани эмас).
+  AvaGuideRequest? take({required Route<dynamic>? top, String? topModule, bool exactOnly = false}) {
+    if (_current != null) return null;
+    final now = _now();
+    _queue.removeWhere((q) => now.difference(q.at) > ttl || (q.route != null && !q.route!.isActive));
+    if (top == null || _queue.isEmpty) return null;
+    final ordered = [
+      ..._queue.where((q) => q.kind != AvaGuideKind.tip),
+      ..._queue.where((q) => q.kind == AvaGuideKind.tip),
+    ];
+    for (final q in ordered) {
+      if (!q.matches(top, topModule) || (exactOnly && q.route == null)) continue;
+      if (q.kind == AvaGuideKind.tip && !q.recorded && !avaGuideCanTip(_state, q.section.id, q.trigger!, avaGuideDay(now))) {
+        _queue.remove(q);
+        continue;
+      }
+      _queue.remove(q);
+      if (!q.recorded) _record(q, now);
+      _current = q;
+      highlight.value = q.spot;
+      if (q.kind == AvaGuideKind.step && q.spot != null) _revealLater(q.spot!);
+      debugPrint('[AvaGuide] action=shown id=${q.logId}');
+      return q;
+    }
+    return null;
+  }
+
+  void _record(AvaGuideRequest q, DateTime now) {
+    final s = _state;
+    final id = q.section.id;
+    switch (q.kind) {
+      case AvaGuideKind.offer:
+        if (q.replay) return;
+        _state = AvaGuideState(
+          offers: {...s.offers, id: (s.offers[id] ?? 0) + 1},
+          introDone: s.introDone,
+          tipsShown: s.tipsShown,
+          tipDay: s.tipDay,
+          tipsToday: s.tipsToday,
+        );
+      case AvaGuideKind.tip:
+        final today = avaGuideDay(now);
+        _state = AvaGuideState(
+          offers: s.offers,
+          introDone: s.introDone,
+          tipsShown: {...s.tipsShown, avaGuideTipId(id, q.trigger!)},
+          tipDay: today,
+          tipsToday: (s.tipDay == today ? s.tipsToday : 0) + 1,
+        );
+      case AvaGuideKind.step:
+        return;
+    }
+    unawaited(_store.save(_state));
+  }
+
+  void _markDone(String id) {
+    final s = _state;
+    if (s.introDone.contains(id)) return;
+    _state = AvaGuideState(
+      offers: s.offers,
+      introDone: {...s.introDone, id},
+      tipsShown: s.tipsShown,
+      tipDay: s.tipDay,
+      tipsToday: s.tipsToday,
+    );
+    unawaited(_store.save(_state));
+  }
+
+  /// Амал бор-йўқлиги ([avaGuideButtons] учун).
+  bool hasAction(AvaGuideRequest r, String action) {
+    if (action == AvaGuideActions.show) return r.spot != null;
+    return (r.actions[action] ?? _bound[r.section.id]?[action]) != null;
+  }
+
+  /// Балон тугмаси босилди ([AvaGuideButton.id]). Кейинги қадам навбат бошига қўйилади; балонни робот қатлами
+  /// ёпади ([dismissed]).
+  void press(AvaGuideRequest r, String id) {
+    debugPrint('[AvaGuide] action=press id=${r.logId} button=$id');
+    switch (id) {
+      case 'start':
+        _markDone(r.section.id);
+        _push(r.copyWith(kind: AvaGuideKind.step, step: 0, at: _now(), recorded: true), front: true);
+      case 'next':
+        _push(r.copyWith(step: r.step + 1, at: _now()), front: true);
+      case 'later':
+      case 'done':
+      case 'close':
+        break;
+      case AvaGuideActions.show:
+        final spot = r.spot;
+        if (spot != null) reveal(spot, keep: true);
+      default:
+        final f = r.actions[id] ?? _bound[r.section.id]?[id];
+        if (f == null) return;
+        try {
+          f();
+        } catch (e) {
+          debugPrint('[AvaGuide] ACTION_FAILED id=${r.logId} action=$id: $e');
+        }
+    }
+  }
+
+  /// Балон ёпилди (тугма, [×], вақт тугади, экран алмашди).
+  void dismissed(AvaGuideRequest r, {bool requeue = false}) {
+    if (!identical(_current, r)) return;
+    _current = null;
+    if (!_keepHighlight) highlight.value = null;
+    _keepHighlight = false;
+    if (requeue) _push(r.copyWith(at: _now(), recorded: true), front: true);
+  }
+
+  bool _keepHighlight = false;
+
+  /// Ёритилган элементга айлантириш ([AvaGuideSpot] рўйхатдан ўтган бўлса). [keep] — балон ёпилгач ҳам ёритиш
+  /// бир оз қолади («Кўрсатиш»).
+  void reveal(String spot, {bool keep = false}) {
+    if (keep) {
+      _keepHighlight = true;
+      highlight.value = spot;
+      Timer(const Duration(seconds: 3), () {
+        if (highlight.value == spot && _current?.spot != spot) highlight.value = null;
+      });
+    }
+    final ctx = _spots[spot];
+    if (ctx == null || !ctx.mounted) return;
+    try {
+      unawaited(Scrollable.ensureVisible(ctx, alignment: 0.2, duration: const Duration(milliseconds: 300)));
+    } catch (e) {
+      debugPrint('[AvaGuide] REVEAL_FAILED spot=$spot: $e');
+    }
+  }
+
+  void _revealLater(String spot) =>
+      WidgetsBinding.instance.addPostFrameCallback((_) => reveal(spot));
+
+  @visibleForTesting
+  void debugReset() {
+    _queue.clear();
+    _bound.clear();
+    _current = null;
+    _state = const AvaGuideState();
+    _loading = null;
+    _keepHighlight = false;
+    highlight.value = null;
+  }
+}
+
+/// Супермаркет: ҳафталик эслатма ёқилмоқда (саватча варағи ёки рўйхат муҳаррири) — исталган экранда, варақа
+/// ёпилгач (бир марта).
+void avaGuideRemindTip(BuildContext context) => unawaited(AvaGuideHub.instance
+    .tip(context, AvaGuideSections.supermarket, AvaGuideTriggers.smRemindOn, anyScreen: true));
+
+/// Таништирувда ёритиладиган элемент: [AvaGuideHub.highlight] [id] га тенг бўлса — бренд рангли чегара (дарахт
+/// тузилиши ўзгармайди — ичидаги ҳолат йўқолмайди).
+class AvaGuideSpot extends StatefulWidget {
+  const AvaGuideSpot({super.key, required this.id, required this.child, this.hub, this.radius = 16});
+
+  final String id;
+  final Widget child;
+  final AvaGuideHub? hub;
+  final double radius;
+
+  @override
+  State<AvaGuideSpot> createState() => _AvaGuideSpotState();
+}
+
+class _AvaGuideSpotState extends State<AvaGuideSpot> {
+  AvaGuideHub get _hub => widget.hub ?? AvaGuideHub.instance;
+
+  @override
+  void initState() {
+    super.initState();
+    _hub._spots[widget.id] = context;
+  }
+
+  @override
+  void dispose() {
+    if (identical(_hub._spots[widget.id], context)) _hub._spots.remove(widget.id);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<String?>(
+        valueListenable: _hub.highlight,
+        builder: (context, h, child) {
+          final on = h == widget.id;
+          // Калит доим бир хил (калит алмашса ички элемент қайта яратилади).
+          return DecoratedBox(
+            key: ValueKey('ava_guide_spot_${widget.id}'),
+            position: DecorationPosition.foreground,
+            decoration: on
+                ? BoxDecoration(
+                    borderRadius: BorderRadius.circular(widget.radius),
+                    border: Border.all(color: AvaLight.brand, width: 3),
+                  )
+                : const BoxDecoration(),
+            child: child,
+          );
+        },
+        child: widget.child,
+      );
+}

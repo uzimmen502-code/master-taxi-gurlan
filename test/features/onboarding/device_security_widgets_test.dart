@@ -1,13 +1,14 @@
 import 'package:ava_gurlan/features/admin_web/screens/device_approvals_screen.dart';
-import 'package:ava_gurlan/features/onboarding/screens/device_transfer_approve_screen.dart';
+import 'package:ava_gurlan/features/onboarding/screens/device_admin_review_screen.dart';
 import 'package:ava_gurlan/features/onboarding/widgets/device_binding_conflict_sheet.dart';
 import 'package:ava_gurlan/repositories/device_binding_repository.dart';
+import 'package:ava_gurlan/services/device_fingerprint_service.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// Qurilma xavfsizligi (ega 2026-11-28): «Бу сизми?» ekrani, «Эски телефоним
-/// йўқ» tugmasi, admin «Қурилма тасдиқлари». Firebase'siz; lokalizatsiya
+/// Qurilma xavfsizligi: admin tasdig'i ekrani (ega 2026-12-20 — «eski telefon» yo'llari yo'q),
+/// admin «Қурилма тасдиқлари» (navbat + Авто/Мануал). Firebase'siz; lokalizatsiya
 /// delegati ulanmagan — `context.tr` kalitni qaytaradi.
 
 void _tallSurface(WidgetTester tester) {
@@ -81,178 +82,149 @@ class _FakeApi implements DeviceApprovalsApi {
   }
 }
 
+const _snap = DeviceFingerprintSnapshot(hash: 'a', components: {});
+
+DeviceAdminReviewScreen _screen(DeviceBindingCheckResult r, DeviceAdminReviewRequest req) =>
+    DeviceAdminReviewScreen(result: r, phone: '998911000001', snapshot: _snap, request: req);
+
+const _phoneOther = DeviceBindingCheckResult(status: DeviceBindingStatus.phoneBoundOtherDevice);
+const _deviceOther = DeviceBindingCheckResult(status: DeviceBindingStatus.deviceBoundOtherPhone);
+
+FirebaseFunctionsException _ex(String code, String c) =>
+    FirebaseFunctionsException(code: code, message: 'x', details: {'code': c});
+
 void main() {
-  group('«Бу сизми?» (DeviceTransferApproveScreen)', () {
-    testWidgets('qurilma, platforma, shahar va vaqt ko\'rinadi; Ҳа/Йўқ bor',
-        (tester) async {
+  // Эга 2026-12-20: «Эски телефонингиздан тасдиқланг / Эски телефоним йўқ … бунақа қадам умуман бўлмасин»;
+  // «телефон олдин бошқа рақамга боғланган бўлса админ тасдиғи қолсин».
+  group('Админ тасдиғи экрани (эски телефон йўллари йўқ)', () {
+    testWidgets('қурилма бошқа рақамга боғланган — сўров АВТОМАТ юборилади, «юборилди» + [Ёпиш]', (tester) async {
+      var calls = 0;
       await _pumpLauncher(
         tester,
-        DeviceTransferApproveScreen(
-          requestId: 'r1',
-          newDeviceLabel: 'Xiaomi Redmi 12',
-          platform: 'android',
-          approxCity: 'Urganch',
-          createdAtMs: DateTime(2026, 11, 28, 14, 5).millisecondsSinceEpoch,
-          responder: (_) async =>
-              const DeviceTransferRespondResult(status: 'approved'),
-        ),
+        _screen(_deviceOther, () async {
+          calls++;
+          return const DeviceTransferRequestResult(status: 'pending', requestId: 'r1', channel: 'admin_review');
+        }),
       );
-      expect(find.text('ob_dev_isyou_title'), findsOneWidget);
-      expect(find.text('Xiaomi Redmi 12'), findsOneWidget);
-      expect(find.text('ob_dev_platform_android'), findsOneWidget);
-      expect(find.text('Urganch'), findsOneWidget);
-      expect(find.text('28.11 14:05'), findsOneWidget);
-      expect(find.byKey(const Key('devApproveYes')), findsOneWidget);
-      expect(find.byKey(const Key('devApproveNo')), findsOneWidget);
-      expect(find.text('ob_dev_isyou_admin_note'), findsNothing);
-    });
-
-    testWidgets('Йўқ → responder(false), sessiya bekor bo\'lsa jim qayta kirish',
-        (tester) async {
-      final calls = <bool>[];
-      var reauthed = 0;
-      await _pumpLauncher(
-        tester,
-        DeviceTransferApproveScreen(
-          requestId: 'r2',
-          responder: (approve) async {
-            calls.add(approve);
-            return const DeviceTransferRespondResult(
-                status: 'rejected', reauthRequired: true);
-          },
-          reauth: () async => reauthed++,
-        ),
-      );
-      await tester.tap(find.byKey(const Key('devApproveNo')));
+      expect(calls, 1, reason: 'тугма босилмасдан');
+      expect(find.byKey(const ValueKey('dev_review_sent')), findsOneWidget);
+      expect(find.text('ob_dev_admin_sent'), findsOneWidget);
+      expect(find.byKey(const ValueKey('dev_review_retry')), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsNothing, reason: 'чексиз кутиш йўқ');
+      // Эски телефон йўллари йўқ.
+      expect(find.text('ob_dev_no_old_phone'), findsNothing);
+      expect(find.text('ob_dev_confirm_old'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('dev_review_close')));
       await tester.pumpAndSettle();
-      expect(calls, [false]);
-      expect(reauthed, 1);
-      expect(find.text('ob_dev_isyou_no_done'), findsOneWidget);
-      expect(find.text('OPEN'), findsOneWidget, reason: 'ekran yopildi');
+      expect(find.text('OPEN'), findsOneWidget);
     });
 
-    testWidgets('Ҳа → responder(true), qayta kirish chaqirilmaydi',
-        (tester) async {
-      final calls = <bool>[];
-      var reauthed = 0;
+    testWidgets('рақам бошқа қурилмада (қўлда режим) — ўша экран, сўров юборилади', (tester) async {
+      var calls = 0;
       await _pumpLauncher(
         tester,
-        DeviceTransferApproveScreen(
-          requestId: 'r3',
-          responder: (approve) async {
-            calls.add(approve);
-            return const DeviceTransferRespondResult(status: 'approved');
-          },
-          reauth: () async => reauthed++,
-        ),
+        _screen(_phoneOther, () async {
+          calls++;
+          return const DeviceTransferRequestResult(status: 'pending', requestId: 'r2');
+        }),
       );
-      await tester.tap(find.byKey(const Key('devApproveYes')));
-      await tester.pumpAndSettle();
-      expect(calls, [true]);
-      expect(reauthed, 0);
-      expect(find.text('ob_dev_approve_done'), findsOneWidget);
+      expect(calls, 1);
+      expect(find.text('ob_dev_admin_sent'), findsOneWidget);
     });
 
-    testWidgets('admin ko\'rigi so\'rovi — ogohlantirish; DEVICE_NOT_BOUND xatosi',
-        (tester) async {
+    testWidgets('кунлик лимит — оддий матн, қайта уриниш йўқ', (tester) async {
       await _pumpLauncher(
         tester,
-        DeviceTransferApproveScreen(
-          requestId: 'r4',
-          channel: 'admin_review',
-          responder: (_) async => throw FirebaseFunctionsException(
-            code: 'permission-denied',
-            message: 'x',
-            details: const {'code': 'DEVICE_NOT_BOUND'},
+        _screen(_deviceOther, () async => throw _ex('resource-exhausted', 'ADMIN_REVIEW_LIMIT')),
+      );
+      expect(find.byKey(const ValueKey('dev_review_limit')), findsOneWidget);
+      expect(find.text('ob_dev_review_limit'), findsOneWidget);
+      expect(find.byKey(const ValueKey('dev_review_retry')), findsNothing);
+      expect(find.byKey(const ValueKey('dev_review_close')), findsOneWidget);
+    });
+
+    testWidgets('24 соат рад этилган (сервер жавоби) — оддий матн', (tester) async {
+      await _pumpLauncher(
+        tester,
+        _screen(_phoneOther, () async => throw _ex('failed-precondition', 'DEVICE_DENIED_24H')),
+      );
+      expect(find.byKey(const ValueKey('dev_review_denied')), findsOneWidget);
+      expect(find.text('ob_dev_denied_body'), findsOneWidget);
+    });
+
+    testWidgets('текширувда рад этилган / вақтинча чекланган — сўров юборилмайди', (tester) async {
+      var calls = 0;
+      Future<DeviceTransferRequestResult> req() async {
+        calls++;
+        return const DeviceTransferRequestResult(status: 'pending', requestId: 'x');
+      }
+
+      await _pumpLauncher(
+        tester,
+        _screen(
+            const DeviceBindingCheckResult(
+                status: DeviceBindingStatus.blocked, code: 'DEVICE_DENIED_24H', reason: 'owner_rejected'),
+            req),
+      );
+      expect(find.text('ob_dev_denied_title'), findsWidgets);
+      await tester.tap(find.byKey(const ValueKey('dev_review_close')));
+      await tester.pumpAndSettle();
+      await _pumpLauncher(tester, _screen(const DeviceBindingCheckResult(status: DeviceBindingStatus.blocked), req));
+      expect(find.byKey(const ValueKey('dev_review_blocked')), findsOneWidget);
+      expect(find.text('ob_dev_blocked_body'), findsOneWidget);
+      expect(calls, 0);
+    });
+
+    testWidgets('хато → қисқа матн + «Қайта уриниш» → юборилди', (tester) async {
+      final results = <Object>[StateError('net'), const DeviceTransferRequestResult(status: 'pending', requestId: 'r3')];
+      await _pumpLauncher(
+        tester,
+        _screen(_deviceOther, () async {
+          final r = results.removeAt(0);
+          if (r is DeviceTransferRequestResult) return r;
+          throw r;
+        }),
+      );
+      expect(find.byKey(const ValueKey('dev_review_failed')), findsOneWidget);
+      expect(find.text('ob_dev_admin_failed'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('dev_review_retry')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('dev_review_sent')), findsOneWidget);
+      expect(results, isEmpty);
+    });
+
+    testWidgets('сўров ID қайтмади — хато ҳолати (сохта «юборилди» йўқ)', (tester) async {
+      await _pumpLauncher(
+        tester,
+        _screen(_deviceOther, () async => const DeviceTransferRequestResult(status: 'pending', requestId: '')),
+      );
+      expect(find.byKey(const ValueKey('dev_review_failed')), findsOneWidget);
+    });
+
+    testWidgets('қурилма аллақачон шу рақамда — экран true билан ёпилади (кириш давом этади)', (tester) async {
+      _tallSurface(tester);
+      bool? popped;
+      await tester.pumpWidget(MaterialApp(
+        home: Builder(
+          builder: (ctx) => TextButton(
+            onPressed: () async => popped = await Navigator.push<bool>(
+                ctx,
+                MaterialPageRoute<bool>(
+                    builder: (_) =>
+                        _screen(_deviceOther, () async => const DeviceTransferRequestResult(status: 'already_bound', requestId: '')))),
+            child: const Text('OPEN'),
           ),
         ),
-      );
-      expect(find.text('ob_dev_isyou_admin_note'), findsOneWidget);
-      expect(find.text('ob_dev_isyou_unknown_device'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('devApproveYes')));
+      ));
+      await tester.tap(find.text('OPEN'));
       await tester.pumpAndSettle();
-      expect(find.text('ob_dev_isyou_not_bound'), findsOneWidget);
-      expect(find.byType(DeviceTransferApproveScreen), findsOneWidget);
-    });
-  });
-
-  group('Conflict sheet — «Эски телефоним йўқ»', () {
-    Future<void> pumpBody(WidgetTester tester, DeviceBindingCheckResult r) =>
-        tester.pumpWidget(MaterialApp(
-          home: Scaffold(body: DeviceBindingConflictSheetBody(result: r)),
-        ));
-
-    testWidgets('raqam boshqa qurilmada: eski qurilmadan tasdiq + «Эски телефоним йўқ»',
-        (tester) async {
-      await pumpBody(
-        tester,
-        const DeviceBindingCheckResult(
-          status: DeviceBindingStatus.phoneBoundOtherDevice,
-          selfServeAvailable: true,
-          adminReviewAvailable: true,
-          oldDeviceLabel: 'samsung SM-A515F',
-        ),
-      );
-      expect(find.byKey(const Key('devConflictConfirmOld')), findsOneWidget);
-      expect(find.byKey(const Key('devConflictNoOldPhone')), findsOneWidget);
-      expect(find.text('ob_dev_no_old_phone'), findsOneWidget);
-      expect(find.text('ob_dev_no_old_phone_hint'), findsOneWidget);
-    });
-
-    testWidgets('hisob bor, bog\'langan qurilma yo\'q: faqat «Эски телефоним йўқ»',
-        (tester) async {
-      await pumpBody(
-        tester,
-        const DeviceBindingCheckResult(
-          status: DeviceBindingStatus.phoneBoundOtherDevice,
-          adminReviewAvailable: true,
-          reason: 'account_unbound',
-        ),
-      );
-      expect(find.text('ob_dev_unbound_title'), findsOneWidget);
-      expect(find.byKey(const Key('devConflictConfirmOld')), findsNothing);
-      expect(find.byKey(const Key('devConflictNoOldPhone')), findsOneWidget);
-    });
-
-    testWidgets('egasi «Йўқ» degan (24 s blok) — tushuntirish, tugma yo\'q',
-        (tester) async {
-      await pumpBody(
-        tester,
-        const DeviceBindingCheckResult(
-          status: DeviceBindingStatus.blocked,
-          code: 'DEVICE_DENIED_24H',
-          reason: 'owner_rejected',
-        ),
-      );
-      expect(find.text('ob_dev_denied_title'), findsOneWidget);
-      expect(find.byKey(const Key('devConflictNoOldPhone')), findsNothing);
-      expect(find.text('ob_dev_lost_hint'), findsOneWidget);
-    });
-
-    testWidgets('eski server javobi (adminReviewAvailable yo\'q) — avvalgidek',
-        (tester) async {
-      await pumpBody(
-        tester,
-        const DeviceBindingCheckResult(
-          status: DeviceBindingStatus.phoneBoundOtherDevice,
-          selfServeAvailable: true,
-        ),
-      );
-      expect(find.byKey(const Key('devConflictConfirmOld')), findsOneWidget);
-      expect(find.byKey(const Key('devConflictNoOldPhone')), findsNothing);
+      expect(popped, isTrue);
     });
 
     test('server ichki kodlari → 3 tildagi kalit', () {
-      FirebaseFunctionsException ex(String code, String c) =>
-          FirebaseFunctionsException(code: code, message: 'x', details: {'code': c});
-      expect(deviceSecurityErrorKey(ex('failed-precondition', 'DEVICE_DENIED_24H')),
-          'ob_dev_denied_body');
-      expect(deviceSecurityErrorKey(ex('resource-exhausted', 'ADMIN_REVIEW_LIMIT')),
-          'ob_dev_review_limit');
-      expect(deviceSecurityErrorKey(ex('resource-exhausted', 'DEVICE_BINDING_RATE_LIMITED')),
-          'err_too_many');
-      expect(deviceSecurityErrorKey(ex('failed-precondition', 'PHONE_NOT_BOUND')),
-          'ob_dev_phone_not_bound');
+      expect(deviceSecurityErrorKey(_ex('failed-precondition', 'DEVICE_DENIED_24H')), 'ob_dev_denied_body');
+      expect(deviceSecurityErrorKey(_ex('resource-exhausted', 'ADMIN_REVIEW_LIMIT')), 'ob_dev_review_limit');
+      expect(deviceSecurityErrorKey(_ex('resource-exhausted', 'DEVICE_BINDING_RATE_LIMITED')), 'err_too_many');
     });
   });
 

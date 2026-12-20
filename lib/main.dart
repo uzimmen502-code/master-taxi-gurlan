@@ -47,7 +47,6 @@ import 'services/admin_service.dart';
 import 'services/user_role_sync.dart';
 import 'services/daily_report_service.dart';
 import 'services/fcm_service.dart';
-import 'services/device_transfer_inbox_service.dart';
 import 'services/background_gps_service.dart';
 import 'services/location_service.dart';
 import 'services/notification_delivery.dart';
@@ -443,8 +442,6 @@ Future<void> _deferredMobileBootstrap({
     debugPrint('FCM init (deferred): $e\n$st');
   }
 
-  unawaited(DeviceTransferInboxService.instance.checkOnce());
-
   if (defaultTargetPlatform == TargetPlatform.android ||
       defaultTargetPlatform == TargetPlatform.iOS) {
     try {
@@ -529,8 +526,6 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       unawaited(ServiceConfigHolder.bootstrap());
       unawaited(DeferredSettlementQueue.flush());
       unawaited(DatingYouthPromoService.maybeShowOnAppOpen());
-      // «Бу сизми?» — ilova fonda turgan paytda kelgan qurilma so'rovi.
-      unawaited(DeviceTransferInboxService.instance.checkOnce());
     }
   }
 

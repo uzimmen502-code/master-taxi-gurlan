@@ -75,40 +75,6 @@ class DeviceTransferRequestResult {
   final String channel;
 }
 
-class DeviceTransferPendingItem {
-  const DeviceTransferPendingItem({
-    required this.requestId,
-    this.newDeviceLabel = '',
-    this.expiresAtMs,
-    this.platform = '',
-    this.approxCity = '',
-    this.channel = 'old_device_push',
-    this.createdAtMs,
-  });
-
-  final String requestId;
-  final String newDeviceLabel;
-  final int? expiresAtMs;
-  final String platform;
-  final String approxCity;
-  final String channel;
-  final int? createdAtMs;
-}
-
-/// «Бу сизми?» javobi natijasi.
-class DeviceTransferRespondResult {
-  const DeviceTransferRespondResult({
-    required this.status,
-    this.reauthRequired = false,
-  });
-
-  final String status;
-
-  /// «Йўқ» → server hisobning barcha sessiyalarini bekor qildi: shu (bog'langan)
-  /// telefon o'z bog'lanishi bilan jim qayta kirishi kerak.
-  final bool reauthRequired;
-}
-
 class DeviceBindingRepository {
   DeviceBindingRepository({
     FirebaseFunctions? functions,
@@ -229,60 +195,9 @@ class DeviceBindingRepository {
     }
   }
 
-  Future<DeviceTransferRequestResult> requestDeviceTransfer({
-    required String phone,
-    required DeviceFingerprintSnapshot snapshot,
-  }) async {
-    final hash = normalizeFingerprintHash(snapshot.hash);
-    if (!isValidFingerprintHash(hash)) {
-      throw StateError('deviceFingerprintHash noto\'g\'ri');
-    }
-    final callable = _functions.httpsCallable(
-      'requestDeviceTransfer',
-      options: HttpsCallableOptions(timeout: const Duration(seconds: 45)),
-    );
-    final result = await callable.call<Map<String, dynamic>>({
-      'phone': phoneDigits(phone),
-      'deviceFingerprintHash': hash,
-      'fingerprint': Map<String, String>.from(snapshot.components),
-    });
-    final data = Map<String, dynamic>.from(result.data as Map);
-    return DeviceTransferRequestResult(
-      status: (data['status'] ?? '').toString(),
-      requestId: (data['requestId'] ?? '').toString(),
-      expiresAtMs: (data['expiresAtMs'] as num?)?.toInt(),
-      oldDeviceLabel: (data['oldDeviceLabel'] ?? '').toString(),
-      message: data['message'] as String?,
-    );
-  }
-
-  Future<DeviceTransferRequestResult> getDeviceTransferStatus({
-    required String phone,
-    required DeviceFingerprintSnapshot snapshot,
-    required String requestId,
-  }) async {
-    final hash = normalizeFingerprintHash(snapshot.hash);
-    final callable = _functions.httpsCallable(
-      'getDeviceTransferStatus',
-      options: HttpsCallableOptions(timeout: const Duration(seconds: 30)),
-    );
-    final result = await callable.call<Map<String, dynamic>>({
-      'phone': phoneDigits(phone),
-      'deviceFingerprintHash': hash,
-      'requestId': requestId,
-    });
-    final data = Map<String, dynamic>.from(result.data as Map);
-    return DeviceTransferRequestResult(
-      status: (data['status'] ?? '').toString(),
-      requestId: (data['requestId'] ?? requestId).toString(),
-      expiresAtMs: (data['expiresAtMs'] as num?)?.toInt(),
-      oldDeviceLabel: (data['oldDeviceLabel'] ?? '').toString(),
-      channel: (data['channel'] ?? 'old_device_push').toString(),
-    );
-  }
-
-  /// «Эски телефоним йўқ»: admin ko'rigi so'rovi (auth yo'q — yangi qurilma).
-  /// Bir qurilma uchun qayta chaqirilsa o'sha faol so'rov qaytadi.
+  /// Admin ko'rigi so'rovi (auth yo'q — yangi qurilma). Bir qurilma uchun qayta chaqirilsa o'sha faol so'rov qaytadi.
+  /// Эга 2026-12-20: «эски телефон» йўллари олиб ташланди — `device_bound_other_phone` / `phone_bound_other_device`
+  /// да шу сўров автомат юборилади (`DeviceAdminReviewScreen`).
   Future<DeviceTransferRequestResult> requestDeviceAdminReview({
     required String phone,
     required DeviceFingerprintSnapshot snapshot,
@@ -310,60 +225,6 @@ class DeviceBindingRepository {
       oldDeviceLabel: (data['oldDeviceLabel'] ?? '').toString(),
       channel: (data['channel'] ?? 'admin_review').toString(),
     );
-  }
-
-  /// `fingerprint` ham yuboriladi: OS yangilanishidan keyin hash siljigan
-  /// bo'lsa server shu o'rnatmani bog'langan qurilma deb taniydi (2026-11-28).
-  Future<DeviceTransferRespondResult> respondDeviceTransfer({
-    required String requestId,
-    required bool approve,
-    required DeviceFingerprintSnapshot snapshot,
-  }) async {
-    final hash = normalizeFingerprintHash(snapshot.hash);
-    final callable = _functions.httpsCallable(
-      'respondDeviceTransfer',
-      options: HttpsCallableOptions(timeout: const Duration(seconds: 45)),
-    );
-    final result = await callable.call<Map<String, dynamic>>({
-      'requestId': requestId,
-      'approve': approve,
-      'deviceFingerprintHash': hash,
-      'fingerprint': Map<String, String>.from(snapshot.components),
-    });
-    final data = Map<String, dynamic>.from(result.data as Map);
-    return DeviceTransferRespondResult(
-      status: (data['status'] ?? '').toString(),
-      reauthRequired: data['reauthRequired'] == true,
-    );
-  }
-
-  Future<List<DeviceTransferPendingItem>> listMyPendingDeviceTransfers({
-    required DeviceFingerprintSnapshot snapshot,
-  }) async {
-    final hash = normalizeFingerprintHash(snapshot.hash);
-    final callable = _functions.httpsCallable(
-      'listMyPendingDeviceTransfers',
-      options: HttpsCallableOptions(timeout: const Duration(seconds: 30)),
-    );
-    final result = await callable.call<Map<String, dynamic>>({
-      'deviceFingerprintHash': hash,
-      'fingerprint': Map<String, String>.from(snapshot.components),
-    });
-    final data = Map<String, dynamic>.from(result.data as Map);
-    final raw = data['items'];
-    if (raw is! List) return const [];
-    return raw.map((e) {
-      final m = Map<String, dynamic>.from(e as Map);
-      return DeviceTransferPendingItem(
-        requestId: (m['requestId'] ?? '').toString(),
-        newDeviceLabel: (m['newDeviceLabel'] ?? '').toString(),
-        expiresAtMs: (m['expiresAtMs'] as num?)?.toInt(),
-        platform: (m['platform'] ?? '').toString(),
-        approxCity: (m['approxCity'] ?? '').toString(),
-        channel: (m['channel'] ?? 'old_device_push').toString(),
-        createdAtMs: (m['createdAtMs'] as num?)?.toInt(),
-      );
-    }).where((e) => e.requestId.isNotEmpty).toList();
   }
 
   /// Bog'langan (shu) telefon uchun yangi token — «Йўқ» dan keyin server barcha

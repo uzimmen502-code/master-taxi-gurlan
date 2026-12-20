@@ -78,7 +78,6 @@ import '../features/wholesale/wholesale_celebrations.dart';
 import '../shared/widgets/celebration_dialog.dart';
 import '../features/yuk_intercity/screens/yuk_intercity_screen.dart';
 import '../features/yuk_local/screens/yuk_local_screen.dart';
-import '../features/onboarding/screens/device_transfer_approve_screen.dart';
 // ТАЛАБ → ТАКЛИФ ядроси (13.4.10).
 import '../features/demand_offer/data/match_repository.dart';
 import '../features/demand_offer/domain/canonical_id.dart';
@@ -329,21 +328,9 @@ class PushNavigation {
       }
     }
 
-    if (type == 'device_transfer_request' || screen == 'device_transfer') {
-      final requestId = (data['requestId'] ?? '').trim();
-      if (requestId.isEmpty) return;
-      await nav.push(
-        MaterialPageRoute(
-          builder: (_) => DeviceTransferApproveScreen(
-            requestId: requestId,
-            newDeviceLabel: (data['newDeviceLabel'] ?? '').trim(),
-            platform: (data['platform'] ?? '').trim(),
-            approxCity: (data['approxCity'] ?? '').trim(),
-          ),
-        ),
-      );
-      return;
-    }
+    // «Бу сизми?» (эски телефондан тасдиқлаш) олиб ташланди (эга 2026-12-20): сервер хабари — фақат маълумот,
+    // қурилма сўровини администратор кўради («Қурилма тасдиқлари»). Босилса — илова очилади, бошқа амал йўқ.
+    if (type == 'device_transfer_request' || screen == 'device_transfer') return;
 
     // Мижоз тасдиғи (D2/D7): сервер push'и `type: customer_confirm` +
     // `module`/`id`/`step`. Push'даги қиймат ишонилмайди — экран рўйхатни

@@ -5145,6 +5145,16 @@ service cloud.firestore {
           && request.resource.data.ownerId == ownerId
           && request.resource.data.everPublished == true;
     }
+    // «Юким бор» (эга 2026-12-20): яратиш/ўзгартириш — ФАҚАТ сервер (`publishYukLocalCargo`, functions/yuk_local.js:
+    // текширув, 10 фаол чеклови, идемпотентлик, телефон токендан). Ўқиш — телефони тасдиқланган (машина эгаси
+    // қўнғироқ қилади; рақам ҳужжатда — меҳмонга эмас, CLAUDE.md 40-банд). Ўчириш — эгаси ёки админ.
+    // Тест: functions/test/yuk_local_cargo_rules.test.js
+    match /yuk_local_cargo/{id} {
+      allow read: if isAdmin() || userDocIdFromPhoneToken() != '';
+      allow create, update: if false;
+      allow delete: if isAdmin()
+          || (isAuth() && phoneDocIdsMatch(userDocIdFromPhoneToken(), resource.data.ownerId));
+    }
 
     // AVA расмий тармоқларига жойлаш розилиги (7-босқич, 2026-10-25):
     // «Рухсат бераман» вақти — фақат сервер вақти (`serverTimestamp`),

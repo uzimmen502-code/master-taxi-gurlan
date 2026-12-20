@@ -411,8 +411,8 @@ void main() {
       expect(w.phone, _phone);
       final lh = await openOne(const AvaTarget('logistics.home')) as LogisticsHomeScreen;
       expect(lh.ownerId, _phone);
-      final ps = await openOne(const AvaTarget('price_search.home', {'query': 'гуруч'})) as PriceSearchScreen;
-      expect(ps.initialQuery, 'гуруч');
+      // Релиз 154 (эга 2026-12-20): экранда қидирув йўқ — `query` эътиборсиз, экран очилади.
+      expect(await openOne(const AvaTarget('price_search.home', {'query': 'гуруч'})), isA<PriceSearchScreen>());
       final tl = await openOne(const AvaTarget('tutors.home', {'subject': 'english'})) as TutorListScreen;
       expect(tl.subject, 'english');
 

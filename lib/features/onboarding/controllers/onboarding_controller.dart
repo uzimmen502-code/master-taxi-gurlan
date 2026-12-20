@@ -264,7 +264,7 @@ class OnboardingController extends ChangeNotifier {
           return false;
 
         case DeviceBindingStatus.phoneBoundOtherDevice:
-          phoneStepError = 'ob_dev_phone_other_short';
+          phoneStepError = 'ob_dev_unbound_body';
           return false;
 
         case DeviceBindingStatus.blocked:

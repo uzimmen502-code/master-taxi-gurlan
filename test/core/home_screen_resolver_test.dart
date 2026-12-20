@@ -17,7 +17,7 @@ void main() {
 
     test(
         '2) birinchi ochilish: til tanlangan, hech qanday sessiya yo\'q '
-        '— GuestIntroScreen', () {
+        '— GuestStartScreen (интросиз аноним сессия, эга 2026-12-20)', () {
       expect(
         resolveHomeScreenKind(
           languageSelected: true,
@@ -25,12 +25,12 @@ void main() {
           hasFirebaseAuth: false,
           isAnonymousAuth: false,
         ),
-        HomeScreenKind.guestIntro,
+        HomeScreenKind.guestStart,
       );
     });
 
     test(
-        '3) qaytgan anonim (guest) foydalanuvchi — intro qayta '
+        '3) qaytgan anonim (guest) foydalanuvchi — '
         'ko\'rsatilmaydi, to\'g\'ridan-to\'g\'ri Home', () {
       expect(
         resolveHomeScreenKind(

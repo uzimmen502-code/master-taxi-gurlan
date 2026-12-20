@@ -8,7 +8,7 @@ import '../../qr_login/services/qr_web_auth.dart';
 import '../../../repositories/device_binding_repository.dart';
 import '../../../services/device_fingerprint_service.dart';
 import '../../../shared/navigation/app_home_route.dart';
-import 'guest_intro_screen.dart';
+import 'guest_start_screen.dart';
 import 'phone_reverify_screen.dart';
 
 /// Restores Firebase Auth (trusted device) before Home or full reverify.
@@ -41,7 +41,7 @@ class _AuthRestoreScreenState extends State<AuthRestoreScreen> {
           if (!mounted) return;
           Navigator.pushReplacement(
             context,
-            MaterialPageRoute(builder: (_) => const GuestIntroScreen()),
+            MaterialPageRoute(builder: (_) => const GuestStartScreen()),
           );
           return;
         }

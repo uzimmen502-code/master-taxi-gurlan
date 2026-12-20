@@ -8234,6 +8234,7 @@
   "yuk_lc_add_car": "Машина эълонини бериш",
   "yuk_lc_cargo_list": "Юк эълонлари",
   "yuk_lc_cargo_empty": "Ҳозирча юк эълони йўқ. Юк эгалари эълон берганда шу ерда кўринади.",
+  "yuk_lc_cargo_search_hint": "Қидирув: юк, қаерга",
   "yuk_lc_cargo_from_you": "~{n} км сиздан",
   "yuk_lc_cargo_title": "Юким бор",
   "yuk_lc_cargo_what": "Нима ташилади",

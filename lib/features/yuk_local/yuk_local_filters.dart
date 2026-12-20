@@ -1,3 +1,6 @@
+import '../../core/utils/catalog_search.dart';
+import '../ads/utils/ad_search_text.dart';
+import '../yuk_intercity/models/yuk_listing.dart';
 import '../yuk_shared/yuk_vehicle_types.dart';
 import 'models/yuk_local_driver.dart';
 
@@ -65,7 +68,45 @@ enum YukLocalEmptyKind {
 
   /// (в) Иш вақтидагилар бор, танланган тур / «Ҳозир ишлаяпти» бўйича йўқ.
   noMatch,
+
+  /// (в') Иш вақтидагилар бор, матн қидируви бўйича йўқ.
+  noSearchMatch,
 }
+
+/// Матн қидируви (эга 2026-12-20 «юк ташишда қидирув бўлгани яхши-ку»): каталог
+/// қидируви (сўз/ўзак, кирилл↔лотин) ёки ҳар бир сўз — оддий substring (рақам,
+/// давлат рақами бўлаги, қисқа сўз). Бўш сўров — ҳаммаси мос.
+bool yukLocalTextMatches(String query, Iterable<String> fields) {
+  final q = query.trim();
+  if (q.isEmpty) return true;
+  final list = fields.where((f) => f.trim().isNotEmpty).toList();
+  if (list.isEmpty) return false;
+  if (CatalogSearch.matches(q, list)) return true;
+  final n = CatalogSearch.normalize(list.join(' '));
+  final hays = {n, AdSearchText.toLatin(n)};
+  final hayAll = [...hays, ...hays.map((h) => h.replaceAll(' ', ''))];
+  return CatalogSearch.normalize(q).split(' ').where((t) => t.isNotEmpty).every((t) {
+    final forms = {t, AdSearchText.toLatin(t)};
+    return forms.any((f) => hayAll.any((h) => h.contains(f)));
+  });
+}
+
+/// Машина эълони: давлат рақами, исм, тур (код + [vehicleLabel] — жорий тилда),
+/// манзил, сиғим, рақам (меҳмон қаторида рақам ва исм йўқ — сервер бермайди).
+bool yukLocalDriverMatchesQuery(String query, YukLocalDriver d, {String vehicleLabel = ''}) =>
+    yukLocalTextMatches(query, [
+      d.plateNumber,
+      d.ownerName,
+      vehicleLabel,
+      d.vehicleType,
+      d.locationLabel,
+      d.phone,
+      if (d.capacityKg > 0) '${d.capacityKg.round()}',
+    ]);
+
+/// «Юким бор» эълони: юк матни, қаердан/қаерга, исм.
+bool yukLocalCargoMatchesQuery(String query, YukListing l) =>
+    yukLocalTextMatches(query, [l.cargo ?? '', l.to, l.from, l.ownerName]);
 
 class YukLocalEmptyState {
   const YukLocalEmptyState(this.kind, {this.nextStartMinutes});
@@ -82,28 +123,37 @@ class YukLocalListFilter {
   YukLocalListFilter._();
 
   /// [working] — иш вақтидаги (сараланган) машиналар; чип ва «Ҳозир ишлаяпти»
-  /// (= «Бўш», банд эмас — тасдиқланган намуна) бўйича.
+  /// (= «Бўш», банд эмас — тасдиқланган намуна) бўйича; [query] — матн қидируви
+  /// ([yukLocalDriverMatchesQuery]; [vehicleLabel] — тур номи жорий тилда).
   static List<YukLocalDriverRanked> apply(
     List<YukLocalDriverRanked> working, {
     YukLocalTypeChip chip = YukLocalTypeChip.all,
     bool onlyFree = false,
+    String query = '',
+    String Function(String vehicleType)? vehicleLabel,
   }) {
     return working
         .where((r) => yukLocalChipMatches(chip, r.driver.vehicleType))
         .where((r) => !onlyFree || r.driver.loadStatus == YukLocalLoadStatus.empty)
+        .where((r) => yukLocalDriverMatchesQuery(query, r.driver,
+            vehicleLabel: vehicleLabel?.call(r.driver.vehicleType) ?? ''))
         .toList();
   }
 
   /// [workingCount] — иш вақтидагилар (фильтргача); [offHours] — шу доирадаги,
-  /// фақат иш вақти сабабли яширилганлар; [visibleCount] — фильтрдан кейин.
+  /// фақат иш вақти сабабли яширилганлар; [visibleCount] — фильтрдан кейин;
+  /// [searching] — матн қидируви бўш эмас.
   static YukLocalEmptyState resolve({
     required int workingCount,
     required int visibleCount,
     required List<YukLocalDriver> offHours,
+    bool searching = false,
     DateTime? now,
   }) {
     if (visibleCount > 0) return const YukLocalEmptyState(YukLocalEmptyKind.none);
-    if (workingCount > 0) return const YukLocalEmptyState(YukLocalEmptyKind.noMatch);
+    if (workingCount > 0) {
+      return YukLocalEmptyState(searching ? YukLocalEmptyKind.noSearchMatch : YukLocalEmptyKind.noMatch);
+    }
     if (offHours.isEmpty) return const YukLocalEmptyState(YukLocalEmptyKind.noListings);
     return YukLocalEmptyState(
       YukLocalEmptyKind.offHours,

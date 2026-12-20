@@ -8234,6 +8234,7 @@
   "yuk_lc_add_car": "Maşina e'lonini beriş",
   "yuk_lc_cargo_list": "Yuk e'lonlari",
   "yuk_lc_cargo_empty": "Hozirça yuk e'loni yöq. Yuk egalari e'lon berganda şu yerda körinadi.",
+  "yuk_lc_cargo_search_hint": "Qidiruv: yuk, qayerga",
   "yuk_lc_cargo_from_you": "~{n} km sizdan",
   "yuk_lc_cargo_title": "Yukim bor",
   "yuk_lc_cargo_what": "Nima taşiladi",

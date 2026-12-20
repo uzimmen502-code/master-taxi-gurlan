@@ -100,6 +100,11 @@ class YukLocalNearbyPanelState extends State<YukLocalNearbyPanel> with WidgetsBi
   YukLocalTypeChip _chip = YukLocalTypeChip.all;
   bool _onlyFree = false;
 
+  /// Матн қидируви (эга 2026-12-20 «юк ташишда қидирув бўлгани яхши-ку») — чиплар
+  /// билан бирга; бўлим алмашганда тозаланади (машина / юк эълони — бошқа майдонлар).
+  final _searchCtrl = TextEditingController();
+  String _query = '';
+
   static const _geoModule = 'yuk_local';
 
   /// D-GEO-6: аввал туман, вилоят — тугма билан (танлов сақланади).
@@ -269,7 +274,11 @@ class YukLocalNearbyPanelState extends State<YukLocalNearbyPanel> with WidgetsBi
 
   void _setHave(bool have) {
     if (have == _have) return;
-    setState(() => _have = have);
+    _searchCtrl.clear();
+    setState(() {
+      _have = have;
+      _query = '';
+    });
     if (have) _subscribeCargo();
   }
 
@@ -416,6 +425,7 @@ class YukLocalNearbyPanelState extends State<YukLocalNearbyPanel> with WidgetsBi
     _mineSub?.cancel();
     _cargoSub?.cancel();
     _myCargoSub?.cancel();
+    _searchCtrl.dispose();
     super.dispose();
   }
 
@@ -746,6 +756,14 @@ class YukLocalNearbyPanelState extends State<YukLocalNearbyPanel> with WidgetsBi
           actionLabel: _seeRegion == null ? null : context.tr('yuk_lc_see_region'),
           onAction: _seeRegion,
         );
+      case YukLocalEmptyKind.noSearchMatch:
+        return YukLocalEmptyCard(
+          key: const ValueKey('yuk_lc_empty_search'),
+          icon: Icons.search_off_rounded,
+          title: context.tr('yuk_local_search_empty'),
+          actionLabel: context.tr('yuk_local_search_clear'),
+          onAction: _clearSearch,
+        );
       case YukLocalEmptyKind.noMatch:
         return YukLocalEmptyCard(
           key: const ValueKey('yuk_lc_empty_match'),
@@ -798,6 +816,52 @@ class YukLocalNearbyPanelState extends State<YukLocalNearbyPanel> with WidgetsBi
     );
   }
 
+  void _clearSearch() {
+    _searchCtrl.clear();
+    setState(() => _query = '');
+  }
+
+  /// Ихчам (40 px) қидирув қатори — сегмент/чиплар остида, эски катта сарлавҳасиз.
+  Widget _searchField(String hintKey) {
+    final c = context.ava;
+    final border = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: BorderSide(color: c.line),
+    );
+    return _pad(
+      SizedBox(
+        height: 40,
+        child: TextField(
+          key: const ValueKey('yuk_lc_search'),
+          controller: _searchCtrl,
+          textInputAction: TextInputAction.search,
+          style: TextStyle(color: c.ink, fontSize: YukLocalText.s13),
+          onChanged: (v) => setState(() => _query = v),
+          decoration: InputDecoration(
+            isDense: true,
+            filled: true,
+            fillColor: c.surface,
+            hintText: context.tr(hintKey),
+            hintStyle: TextStyle(color: c.ink2, fontSize: YukLocalText.s13),
+            prefixIcon: Icon(Icons.search_rounded, size: 20, color: c.ink2),
+            prefixIconConstraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+            suffixIcon: _query.isEmpty
+                ? null
+                : IconButton(
+                    tooltip: context.tr('yuk_local_search_clear'),
+                    icon: Icon(Icons.close_rounded, size: 18, color: c.ink2),
+                    onPressed: _clearSearch,
+                  ),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+            border: border,
+            enabledBorder: border,
+            focusedBorder: border.copyWith(borderSide: BorderSide(color: c.brand, width: 1.4)),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _sectionTitle(String key) => _pad(
         Text(context.tr(key),
             style: TextStyle(color: context.ava.ink, fontSize: YukLocalText.s15, fontWeight: FontWeight.w800)),
@@ -807,11 +871,18 @@ class YukLocalNearbyPanelState extends State<YukLocalNearbyPanel> with WidgetsBi
   List<Widget> _needTab() {
     final c = context.ava;
     final loading = _loadingList || (_loadingGps && !_hasSearcherGps && _raw.isEmpty);
-    final visible = YukLocalListFilter.apply(_working, chip: _chip, onlyFree: _onlyFree);
+    final visible = YukLocalListFilter.apply(
+      _working,
+      chip: _chip,
+      onlyFree: _onlyFree,
+      query: _query,
+      vehicleLabel: (code) => context.tr(yukVehicleLabelKey(code)),
+    );
     final empty = YukLocalListFilter.resolve(
       workingCount: _working.length,
       visibleCount: visible.length,
       offHours: _offHours,
+      searching: _query.trim().isNotEmpty,
       now: _now,
     );
     final myCargo = _myCargo.where((x) => x.isActive && !x.isExpired()).toList();
@@ -824,6 +895,7 @@ class YukLocalNearbyPanelState extends State<YukLocalNearbyPanel> with WidgetsBi
           onSelected: (ch) => setState(() => _chip = ch),
         )),
       ),
+      SliverToBoxAdapter(child: _searchField('yuk_local_search_hint')),
       if (!_hasSearcherGps && !_loadingGps) SliverToBoxAdapter(child: _gpsHint()),
       SliverToBoxAdapter(
         child: _pad(Row(children: [
@@ -924,10 +996,11 @@ class YukLocalNearbyPanelState extends State<YukLocalNearbyPanel> with WidgetsBi
       ];
     }
     final now = _now;
-    final cargo = _cargo
+    final allCargo = _cargo
         .where((x) =>
             x.isActive && !x.isDemo && !x.isExpired(now) && !x.departed(now) && !phonesMatch(widget.ownerId, x.ownerId))
         .toList();
+    final cargo = allCargo.where((x) => yukLocalCargoMatchesQuery(_query, x)).toList();
     if (_hasSearcherGps) {
       cargo.sort((a, b) => (_cargoDistance(a) ?? 1e9).compareTo(_cargoDistance(b) ?? 1e9));
     }
@@ -964,9 +1037,21 @@ class YukLocalNearbyPanelState extends State<YukLocalNearbyPanel> with WidgetsBi
       ),
       SliverToBoxAdapter(child: _sectionTitle('yuk_lc_cargo_list')),
       SliverToBoxAdapter(child: _tierBar()),
+      if (allCargo.isNotEmpty || _query.isNotEmpty)
+        SliverToBoxAdapter(child: _searchField('yuk_lc_cargo_search_hint')),
       if (_loadingCargo)
         const SliverToBoxAdapter(
           child: Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator())),
+        )
+      else if (cargo.isEmpty && allCargo.isNotEmpty)
+        SliverToBoxAdapter(
+          child: _pad(YukLocalEmptyCard(
+            key: const ValueKey('yuk_lc_empty_search'),
+            icon: Icons.search_off_rounded,
+            title: context.tr('yuk_local_search_empty'),
+            actionLabel: context.tr('yuk_local_search_clear'),
+            onAction: _clearSearch,
+          )),
         )
       else if (cargo.isEmpty)
         SliverToBoxAdapter(

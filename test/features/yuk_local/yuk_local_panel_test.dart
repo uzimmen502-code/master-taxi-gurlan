@@ -157,6 +157,34 @@ void main() {
     expect(find.byKey(const ValueKey('yuk_lc_empty_match')), findsOneWidget);
   });
 
+  testWidgets('қидирув (эга 12-20 «қидирув бўлгани яхши»): давлат рақами; топилмаса — тозалаш', (t) async {
+    await _pump(t, _FakeRepo(drivers: [_d('a1'), _d('b2', type: 'labo')]));
+    expect(find.byKey(const ValueKey('yuk_lc_search')), findsOneWidget);
+    await t.enterText(find.byKey(const ValueKey('yuk_lc_search')), '90ab2');
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('yuk_local_call_b2')), findsOneWidget);
+    expect(find.byKey(const ValueKey('yuk_local_call_a1')), findsNothing);
+    await t.enterText(find.byKey(const ValueKey('yuk_lc_search')), 'zzz');
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('yuk_lc_empty_search')), findsOneWidget);
+    await t.tap(find.text('yuk_local_search_clear').last);
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('yuk_local_call_a1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('yuk_local_call_b2')), findsOneWidget);
+  });
+
+  testWidgets('«Машинам бор»: юк матни бўйича қидирув; бўлим алмашса сўров тозаланади', (t) async {
+    await _pump(t, _FakeRepo(drivers: [_d('a1')], cargo: [_cargo('un'), _cargo('sement')]));
+    await t.enterText(find.byKey(const ValueKey('yuk_lc_search')), 'zzz');
+    await t.tap(find.byKey(const ValueKey('yuk_lc_seg_have')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('yuk_lc_cargo_call_un')), findsOneWidget);
+    await t.enterText(find.byKey(const ValueKey('yuk_lc_search')), 'sement');
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('yuk_lc_cargo_call_sement')), findsOneWidget);
+    expect(find.byKey(const ValueKey('yuk_lc_cargo_call_un')), findsNothing);
+  });
+
   testWidgets('«Ҳозир ишлаяпти» — банд машина яширилади', (t) async {
     await _pump(t, _FakeRepo(drivers: [_d('a'), _d('b', status: YukLocalLoadStatus.busy)]));
     expect(find.byKey(const ValueKey('yuk_local_call_b')), findsOneWidget);

@@ -8234,6 +8234,7 @@
   "yuk_lc_add_car": "Разместить машину",
   "yuk_lc_cargo_list": "Объявления о грузе",
   "yuk_lc_cargo_empty": "Пока нет объявлений о грузе. Когда они появятся — будут здесь.",
+  "yuk_lc_cargo_search_hint": "Поиск: груз, куда",
   "yuk_lc_cargo_from_you": "~{n} км от вас",
   "yuk_lc_cargo_title": "Есть груз",
   "yuk_lc_cargo_what": "Что везти",

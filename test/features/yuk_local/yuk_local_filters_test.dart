@@ -1,17 +1,24 @@
+import 'package:ava_gurlan/features/yuk_intercity/models/yuk_listing.dart';
 import 'package:ava_gurlan/features/yuk_local/models/yuk_local_driver.dart';
 import 'package:ava_gurlan/features/yuk_local/screens/yuk_local_cargo_sheet.dart';
 import 'package:ava_gurlan/features/yuk_local/yuk_local_filters.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Эга 2026-12-20: тур чиплари, «Ҳозир ишлаяпти», бўш ҳолатлар (а/б/в), «Юким бор» шакли.
-YukLocalDriver _d(String id, {String type = 'gazel', YukLocalLoadStatus status = YukLocalLoadStatus.empty, int start = 0, int end = 1440}) =>
+YukLocalDriver _d(String id,
+        {String type = 'gazel',
+        YukLocalLoadStatus status = YukLocalLoadStatus.empty,
+        int start = 0,
+        int end = 1440,
+        String plate = '',
+        String name = ''}) =>
     YukLocalDriver(
       id: id,
       ownerId: '99890$id',
-      ownerName: '',
+      ownerName: name,
       phone: '',
       vehicleType: type,
-      plateNumber: '',
+      plateNumber: plate,
       capacityKg: 500,
       bodyLengthM: 0,
       bodyWidthM: 0,
@@ -62,6 +69,57 @@ void main() {
     });
     test('«Ҳозир ишлаяпти» — банд яширилади', () {
       expect(YukLocalListFilter.apply(rows, onlyFree: true).map((r) => r.driver.id), ['a', 'c']);
+    });
+  });
+
+  group('матн қидируви (эга 2026-12-20 «юк ташишда қидирув бўлгани яхши-ку»)', () {
+    final rows = [
+      _r(_d('a', plate: '90 A 123 BC', name: 'Азамат', type: 'labo')),
+      _r(_d('b', plate: '90 B 777 AA', name: 'Бахтиёр', type: 'isuzu')),
+      _r(_d('c', type: 'samosval')), // меҳмон қатори: исм/рақамсиз
+    ];
+    String label(String code) => {'labo': 'Лабо', 'isuzu': 'Исузу', 'samosval': 'Самосвал'}[code] ?? code;
+
+    test('бўш сўров — ҳаммаси', () {
+      expect(YukLocalListFilter.apply(rows, query: '  ').length, 3);
+    });
+    test('давлат рақами бўлаги (бўшлиқсиз ҳам), исм, тур номи', () {
+      expect(YukLocalListFilter.apply(rows, query: '123').map((r) => r.driver.id), ['a']);
+      expect(YukLocalListFilter.apply(rows, query: 'b777').map((r) => r.driver.id), ['b']);
+      expect(YukLocalListFilter.apply(rows, query: 'бахтиёр').map((r) => r.driver.id), ['b']);
+      expect(YukLocalListFilter.apply(rows, query: 'самосвал', vehicleLabel: label).map((r) => r.driver.id), ['c']);
+    });
+    test('кирилл ↔ лотин: «azamat» кириллча исмни топади', () {
+      expect(YukLocalListFilter.apply(rows, query: 'azamat').map((r) => r.driver.id), ['a']);
+    });
+    test('салбий: мос йўқ; чип + сўров бирга', () {
+      expect(YukLocalListFilter.apply(rows, query: 'трактор', vehicleLabel: label), isEmpty);
+      expect(YukLocalListFilter.apply(rows, chip: YukLocalTypeChip.labo, query: 'бахтиёр'), isEmpty);
+    });
+    test('бўш ҳолат: сўров бўйича йўқ — noSearchMatch, сўровсиз — noMatch', () {
+      expect(YukLocalListFilter.resolve(workingCount: 2, visibleCount: 0, offHours: const [], searching: true).kind,
+          YukLocalEmptyKind.noSearchMatch);
+      expect(YukLocalListFilter.resolve(workingCount: 0, visibleCount: 0, offHours: const [], searching: true).kind,
+          YukLocalEmptyKind.noListings);
+    });
+    test('«Юким бор»: юк матни ва қаерга бўйича', () {
+      final l = YukListing(
+        id: 'x',
+        type: YukListingType.cargo,
+        from: 'Бозор',
+        to: 'Қоровул маҳалла',
+        stops: const [],
+        vehicleType: '',
+        ownerId: '998901112233',
+        ownerName: '',
+        phone: '',
+        status: YukListingStatus.active,
+        cargo: '20 қоп ун',
+      );
+      expect(yukLocalCargoMatchesQuery('ун', l), isTrue);
+      expect(yukLocalCargoMatchesQuery('qorovul', l), isTrue);
+      expect(yukLocalCargoMatchesQuery('', l), isTrue);
+      expect(yukLocalCargoMatchesQuery('цемент', l), isFalse);
     });
   });
 

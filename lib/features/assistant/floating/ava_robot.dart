@@ -4,6 +4,10 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import 'ava_robot_face.dart';
+
+export 'ava_robot_face.dart';
+
 /// AVA AI пуфакчаси — робот боши (эга 2026-12-13: «#FFC75A + ҳаворанг кўз»; канвас тахтаси BubbleRobotPick).
 /// Расм файлисиз чизилади: ўлчамлар канвасдаги SVG'дан (viewBox 200×200) олинган.
 ///
@@ -190,11 +194,26 @@ class AvaRobot extends StatefulWidget {
     this.dropShadow = true,
     this.sleepy = false,
     this.alert = false,
+    this.lively = false,
+    this.faceCue,
+    this.faceRandom,
   });
 
   final double size;
   final AvaRobotMood mood;
   final bool animate;
+
+  /// Жонли юз (эга 2026-12-20, пуфакча роботи): кутишда ([AvaRobotMood.idle], тун эмас) кўзлар фойдаланувчига,
+  /// экран марказига, бурчакларга қарайди, мижжа қоқади, секин юмиб-очади, кўз қисади, табассум қилади, кулади
+  /// ([AvaFaceDirector]; вақт — шу роботнинг тикери). Тикер ишламаса (анимация ўчиқ, «камроқ ҳаракат», пауза) —
+  /// оддий тинч юз ([AvaLiveFace.neutral]).
+  final bool lively;
+
+  /// Жонли юз учун пуфакчадан ишора (жойи, сакраш, қўниш); ўқилади, тингланмайди (робот ўз тикерида чизилади).
+  final ValueListenable<AvaFaceCue>? faceCue;
+
+  /// Жонли юз тасодифийлиги (тестда — seed); берилмаса — янги [math.Random].
+  final math.Random? faceRandom;
 
   /// Тун (эга 2026-12-20, 23:00–03:59 Тошкент): кутишдаги кўзлар уйқусираган (ярим юмуқ).
   final bool sleepy;
@@ -281,6 +300,21 @@ class AvaRobotState extends State<AvaRobot> with SingleTickerProviderStateMixin 
   @visibleForTesting
   AvaRobotFace? get debugFace => widget.facingAway ? null : avaLaughFace(widget.laugh?.value ?? 0);
 
+  /// Жонли юз режиссёри ([AvaRobot.lively]); ресурс тутмайди (таймер йўқ — вақт тикердан).
+  AvaFaceDirector? _director;
+  AvaFaceDirector get _live => _director ??= AvaFaceDirector(widget.faceRandom);
+
+  /// Жонли юз чизиладими: [AvaRobot.lively] ва тикер ишлайди (акс ҳолда — тинч оддий юз).
+  bool get _liveOn => widget.lively && _shouldRun;
+
+  /// Тест учун: жонли юз ҳозир (чизувчи айнан шуни чизади); жонли эмас — `null`, тикер ишламаса — оддий юз.
+  @visibleForTesting
+  AvaLiveFace? get debugLiveFace {
+    if (!widget.lively) return null;
+    if (!_shouldRun) return AvaLiveFace.neutral;
+    return _live.faceAt(_t.value, widget.faceCue?.value ?? const AvaFaceCue());
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -314,6 +348,8 @@ class AvaRobotState extends State<AvaRobot> with SingleTickerProviderStateMixin 
             dropShadow: widget.dropShadow,
             sleepy: widget.sleepy,
             alert: widget.alert,
+            live: _liveOn ? _live : null,
+            cue: widget.faceCue,
           ),
         ),
       );
@@ -361,7 +397,15 @@ class AvaRobotPainter extends CustomPainter {
     this.dropShadow = true,
     this.sleepy = false,
     this.alert = false,
+    this.live,
+    this.cue,
   }) : super(repaint: Listenable.merge([time, laugh]));
+
+  /// [AvaRobot.lively] — кутишда жонли юз (вақт [time] дан); `null` — аввалгидек.
+  final AvaFaceDirector? live;
+
+  /// [AvaRobot.faceCue] — ўқилади (қайта чизиш [time] бўйича).
+  final ValueListenable<AvaFaceCue>? cue;
 
   /// [AvaRobot.sleepy] — кутишдаги кўзлар уйқусираган.
   final bool sleepy;
@@ -678,7 +722,12 @@ class AvaRobotPainter extends CustomPainter {
     switch (mood) {
       case AvaRobotMood.idle:
         // Тун (эга 2026-12-20): уйқусираган — ярим юмуқ, қаёққадир қарамайди.
-        _paintEyes(canvas, t, look: sleepy ? Offset.zero : _look(t), scale: 1, height: sleepy ? 9 : 26);
+        final l = live;
+        if (l != null && !sleepy) {
+          _paintLive(canvas, l.faceAt(t, cue?.value ?? const AvaFaceCue()));
+        } else {
+          _paintEyes(canvas, t, look: sleepy ? Offset.zero : _look(t), scale: 1, height: sleepy ? 9 : 26);
+        }
       case AvaRobotMood.listening:
         final s = _keys(avaPhase(t, 1.4), const [(0, 1), (.5, 1.12), (1, 1)]);
         _paintEyes(canvas, t, look: Offset.zero, scale: s, height: 26);
@@ -701,9 +750,9 @@ class AvaRobotPainter extends CustomPainter {
   }
 
   /// Ёй шаклидаги кўз (^ ёки юмуқ) ёғдуси билан.
-  static void _paintArcEye(Canvas canvas, double x, Path arc) {
+  static void _paintArcEye(Canvas canvas, double x, Path arc, [Offset look = Offset.zero]) {
     canvas.save();
-    canvas.translate(x, 108);
+    canvas.translate(x + look.dx, 108 + look.dy);
     for (final g in _arcGlow) {
       canvas.drawPath(arc, g);
     }
@@ -732,18 +781,68 @@ class AvaRobotPainter extends CustomPainter {
       }
     }
     if (f.mouth > 0) {
-      // Юқори лаб — 127 да (ўртаси бироз эгилган), пастки — 6…14 бирлик чуқурликда.
-      final depth = 6 + 8 * f.mouth;
-      final mouth = Path()
-        ..moveTo(86, 127)
-        ..quadraticBezierTo(100, 129, 114, 127)
-        ..quadraticBezierTo(100, 127 + 2 * depth, 86, 127)
-        ..close();
-      canvas.drawPath(mouth, _mouthGlow);
-      canvas.drawPath(mouth, _mouthFill);
-      canvas.drawPath(mouth, _mouthEdge);
+      _paintOpenMouth(canvas, f.mouth);
     } else {
       canvas.drawPath(_smile, _smilePaint);
+    }
+  }
+
+  /// Очиқ оғиз (0…1): юқори лаб — 127 да (ўртаси бироз эгилган), пастки — 6…14 бирлик чуқурликда.
+  static void _paintOpenMouth(Canvas canvas, double open) {
+    final depth = 6 + 8 * open;
+    final mouth = Path()
+      ..moveTo(86, 127)
+      ..quadraticBezierTo(100, 129, 114, 127)
+      ..quadraticBezierTo(100, 127 + 2 * depth, 86, 127)
+      ..close();
+    canvas.drawPath(mouth, _mouthGlow);
+    canvas.drawPath(mouth, _mouthFill);
+    canvas.drawPath(mouth, _mouthEdge);
+  }
+
+  /// Табассум (0…1) тиниқлиги бўйича бўёқлар (10 даража; ҳар кадрда яратилмайди).
+  static final _smileFade = [
+    for (var i = 1; i <= 10; i++)
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3.2
+        ..strokeCap = StrokeCap.round
+        ..color = const Color(0xFF7DF3FF).withValues(alpha: 0.9 * i / 10),
+  ];
+
+  /// Жонли юз ([AvaLiveFace]): кўзлар [AvaLiveFace.look] томон сурилган, ҳар бири ўз очиқлигида (юмуқ — ёй
+  /// чизиқ), учишда катталашган; кулгида ^ ^; оғиз — очиқ (кулги, завқ) ёки табассум ёйи (0 — оғиз йўқ, аввалги
+  /// кутиш юзи каби).
+  void _paintLive(Canvas canvas, AvaLiveFace f) {
+    const h = 26.0;
+    final rr = RRect.fromRectAndRadius(Rect.fromCenter(center: Offset.zero, width: 20, height: h), const Radius.circular(9));
+    for (final (x, open) in [(80.0, f.left), (120.0, f.right)]) {
+      if (f.arcEyes) {
+        _paintArcEye(canvas, x, _laughArc, f.look);
+      } else if (open < 0.12) {
+        _paintArcEye(canvas, x, _winkArc, f.look);
+      } else {
+        canvas.save();
+        canvas.translate(x + f.look.dx, 108 + f.look.dy);
+        canvas.scale(f.eyeScale, f.eyeScale * open);
+        canvas.drawOval(_eyeGlowRect(h), _eyeGlow(h));
+        canvas.drawRRect(rr, _eyeFill(h));
+        canvas.restore();
+      }
+    }
+    // Оғиз кўзлар билан бироз бирга сурилади (бош бурилгандек).
+    final mx = f.look.dx * 0.35;
+    if (f.mouthOpen > 0.02) {
+      canvas.save();
+      canvas.translate(mx, 0);
+      _paintOpenMouth(canvas, f.mouthOpen);
+      canvas.restore();
+    } else if (f.smile > 0.05) {
+      final s = f.smile.clamp(0.0, 1.0);
+      final smile = Path()
+        ..moveTo(90 + mx - 2 * s, 131)
+        ..quadraticBezierTo(100 + mx, 131 + 10 * s, 110 + mx + 2 * s, 131);
+      canvas.drawPath(smile, _smileFade[(s * 10).ceil().clamp(1, 10) - 1]);
     }
   }
 
@@ -829,7 +928,9 @@ class AvaRobotPainter extends CustomPainter {
       old.laugh != laugh ||
       old.dropShadow != dropShadow ||
       old.sleepy != sleepy ||
-      old.alert != alert;
+      old.alert != alert ||
+      old.live != live ||
+      old.cue != cue;
 }
 
 /// Ер сояси (эга 2026-12-14: «остидаги соя Роботни сузиб юрганга ўхшатсин, соя шунга мос бўлсин»): роботдан пастда,

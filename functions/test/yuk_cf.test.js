@@ -141,27 +141,9 @@ async function testLocalDemoBackfill() {
     },
   };
   attachYukLocal(exp, { functions: fakeFunctions, db, admin });
-  check('attachYukLocal: refreshYukDemoPresence eksport qilinadi',
-    typeof exp.refreshYukDemoPresence.run === 'function');
-
-  await db.collection('yuk_local_drivers').doc('demo1').set({
-    isDemo: true, ownerId: 'demo', workStartMinutes: 540, workEndMinutes: 1080,
-    expiresAt: Timestamp.fromMillis(Date.now() - 1000),
-    online: true, lastOnlineAt: Timestamp.now(),
-  });
-  await db.collection('yuk_local_drivers').doc('real1').set({
-    isDemo: false, ownerId: '998901112233', workStartMinutes: 540, workEndMinutes: 1080,
-    expiresAt: Timestamp.fromMillis(Date.now() - 1000), online: true,
-  });
-  await exp.refreshYukDemoPresence.run();
-  const demo = (await db.doc('yuk_local_drivers/demo1').get()).data();
-  const real = (await db.doc('yuk_local_drivers/real1').get()).data();
-  const farEnough = demo.expiresAt.toMillis() > Date.now() + 170 * 24 * 3600 * 1000;
-  check('demo: 0–1440 ish vaqti, expiresAt ≈ +180 kun, online/lastOnlineAt o\'chirildi',
-    demo.workStartMinutes === 0 && demo.workEndMinutes === 1440 && farEnough
-      && demo.online === undefined && demo.lastOnlineAt === undefined);
-  check('real e\'lon tegilmadi',
-    real.workStartMinutes === 540 && real.online === true);
+  // Эга 2026-12-20: намуналар production'дан ўчирилди — кунлик намуна янгилаш вазифаси олиб ташланди.
+  check('attachYukLocal: refreshYukDemoPresence ЭНДИ эксport қилинмайди (эга 12-20)',
+    exp.refreshYukDemoPresence === undefined);
 }
 
 async function main() {

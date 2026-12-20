@@ -20,9 +20,7 @@ const fnCaps = require('./function_caps'); // maxInstances чегаралари 
  *   ўтганларни ўчиради.
  * - Намуналар (`isDemo`): шу триггер ишга тушгандан кейин берилган 10 та
  *   ҳақиқий эълон тўпланганда барчаси автоматик ўчирилади.
- * - `refreshYukDemoPresence`: намуналар муддатини фақат керак бўлганда
- *   чўзади ва `updatedAt`ни ЁЗМАЙДИ (аввал ҳар 10 дақиқада барча тингловчиларга
- *   ўзгариш юборарди ва намуналарни рўйхат тепасига чиқарарди).
+ * - `refreshYukDemoPresence` — 2026-12-20 олиб ташланди (намуналар ўчирилди, эга «намуна керак эмас»).
  * - `publishYukLocalCargo` (callable, 2026-12-20): «Юким бор» эълони `yuk_local_cargo` га —
  *   текширув, 10 та фаол чеклови, идемпотент `listingId`, муддат 5 сутка; кунлик job ўчиради.
  * - `listYukLocalPublic` (callable, 2026-12-20): меҳмон учун машиналар рўйхати ПИИсиз.
@@ -599,14 +597,8 @@ function attachYukLocal(exportsObj, deps) {
   const { functions } = deps;
   const yuk = createYukLocal(deps);
 
-  exportsObj.refreshYukDemoPresence = functions.runWith(fnCaps.scheduler()).pubsub
-    .schedule('every 24 hours')
-    .timeZone('Asia/Tashkent')
-    .onRun(async () => {
-      const r = await yuk.refreshDemos();
-      log({ action: 'refreshYukDemoPresence', ...r });
-      return null;
-    });
+  // Эга 2026-12-20 «намуна керак эмас»: намуналар production'дан ўчирилди — `refreshYukDemoPresence` (кунлик намуна
+  // янгилаш) олиб ташланди; жонли функция релизда `firebase functions:delete` билан ўчирилади.
 
   if (!functions.firestore || !functions.https) return;
 

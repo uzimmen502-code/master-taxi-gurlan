@@ -7312,7 +7312,8 @@ exports.checkDeviceBinding = authFunctions
     }
 
     // Эга 2026-12-15: режим `auto` — бошқа модел ҳам ўзи тасдиқланади ([autoApproveAnyDevice]).
-    if (!privileged && !deviceSecurity.isWebFingerprint(fingerprint)
+    // Эга 2026-12-20 («А», хавф тушунтирилди): админ (панел роли) рақамлари ҳам — эски телефон/админ кўриги йўқ.
+    if (!deviceSecurity.isWebFingerprint(fingerprint)
         && (await deviceSec.approvalMode()) === 'auto'
         && !(await deviceSec.hasActiveDenial(phone))) {
       return autoApproveAnyDevice({ phone, dev, fingerprint, evBase, label, prevHash: aliasHash });
@@ -7345,8 +7346,9 @@ exports.checkDeviceBinding = authFunctions
   // Raqamda faol bog'lanish yo'q. Hisob bo'lsa (ilgari kirilgan / admin raqami) — begona
   // qurilma uni «birinchi bog'lash» bilan egallay olmaydi: faqat admin ko'rigi.
   if (privileged || await deviceSec.accountExists(phone)) {
-    // Эга 2026-12-15: режим `auto` — боғланиши йўқ мавжуд ҳисоб ҳам ўзи тасдиқланади (имтиёзли/веб/«Йўқ» — қўлда).
-    if (!privileged && !deviceSecurity.isWebFingerprint(fingerprint)
+    // Эга 2026-12-15: режим `auto` — боғланиши йўқ мавжуд ҳисоб ҳам ўзи тасдиқланади (веб/«Йўқ» — қўлда).
+    // Эга 2026-12-20 («А»): имтиёзли (админ) рақамлар ҳам.
+    if (!deviceSecurity.isWebFingerprint(fingerprint)
         && (await deviceSec.approvalMode()) === 'auto'
         && !(await deviceSec.hasActiveDenial(phone))) {
       return autoApproveAnyDevice({ phone, dev, fingerprint, evBase, label, prevHash: '' });

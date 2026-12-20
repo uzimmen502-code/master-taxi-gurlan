@@ -695,7 +695,7 @@ async function main() {
     assert.ok(news.docs.some((d) => d.data().source === 'device_security'), 'ҳисоб эгасига хабар');
   });
 
-  await check('K26 Авто (эга 2026-12-15): бошқа модель / янгида ssaid йўқ / бошқа ssaid — ўзи тасдиқланади (any_device_auto); админ рақами ва «Йўқ» блоки — қўлда', async () => {
+  await check('K26 Авто (эга 2026-12-15): бошқа модель / янгида ssaid йўқ / бошқа ssaid — ўзи тасдиқланади (any_device_auto); 12-20: админ рақами ҳам авто; «Йўқ» блоки — қўлда', async () => {
     await setMode('auto');
     const cases = [
       ['998988000043', LEGACY('fid_b43_old_0001'), { ...LEGACY('fid_b43_new_0001'), ssaid: 'ss_real_b43_0001', model: 'SM-A556E' }],
@@ -729,8 +729,10 @@ async function main() {
     const P = '998988000046';
     await seedBound(P, H('b41'), LEGACY('fid_b46_old_0001'), 'admin');
     const rp = await check_({ phone: P, deviceFingerprintHash: H('b42'), fingerprint: { ...LEGACY('fid_b46_new_0001'), ssaid: 'ss_real_b46_0001' } });
-    assert.notStrictEqual(rp.status, 'trusted_device', 'админ рақами ҳеч қачон автомат эмас');
-    assert.strictEqual(rp.customToken, undefined);
+    // Эга 2026-12-20 («А»): авто режимда админ рақами ҳам ўзи тасдиқланади.
+    assert.strictEqual(rp.status, 'trusted_device', `админ рақами авто режимда: ${JSON.stringify(rp)}`);
+    assert.ok(rp.customToken);
+    assert.strictEqual((await binding(H('b42'))).verifiedMethod, 'any_device_auto');
     const D = '998988000047';
     await seedBound(D, H('b51'), LEGACY('fid_b47_old_0001'));
     await db.collection('device_binding_denials').add({

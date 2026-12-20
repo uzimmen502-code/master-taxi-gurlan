@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/utils/data_url_image.dart';
+import '../../assistant/guide/ava_guide.dart' show AvaGuideSpot;
 import '../../favorites/domain/favorite_ref.dart';
 import '../../favorites/favorites_controller.dart';
 import '../../favorites/widgets/favorite_heart.dart' show toggleFavoriteWithFeedback;
@@ -22,7 +23,11 @@ class GoldTopBar extends StatelessWidget implements PreferredSizeWidget {
     required this.onFavorites,
     this.favorites,
     this.trailing,
+    this.favoritesSpot,
   });
+
+  /// Бўлим йўриқномаси (эга 2026-12-20, G2): ❤ тугмаси ёритиладиган элемент калити (фақат 1-экранда).
+  final String? favoritesSpot;
 
   /// Сарлавҳа (ёки нон ушоғининг биринчи қисми).
   final String title;
@@ -97,7 +102,11 @@ class GoldTopBar extends StatelessWidget implements PreferredSizeWidget {
                   icon: const Icon(Icons.search_rounded, color: GoldDark.ink, size: 26),
                   onPressed: onSearch,
                 ),
-              GoldFavButton(controller: favorites, onTap: onFavorites),
+              if (favoritesSpot == null)
+                GoldFavButton(controller: favorites, onTap: onFavorites)
+              else
+                AvaGuideSpot(
+                    id: favoritesSpot!, radius: 24, child: GoldFavButton(controller: favorites, onTap: onFavorites)),
               if (trailing != null) trailing!,
               const SizedBox(width: 4),
             ],
@@ -407,11 +416,14 @@ class GoldPillButton extends StatelessWidget {
 /// мавжуд ❤ ([toggleFavoriteWithFeedback]: меҳмонга кириш таклифи, оптимистик, хатода қайтади, икки марта
 /// қўшилмайди — калит `tv_shop_items_<id>`).
 class GoldHeart extends StatefulWidget {
-  const GoldHeart({super.key, required this.favorite, this.controller, this.size = 52});
+  const GoldHeart({super.key, required this.favorite, this.controller, this.size = 52, this.onAdded});
 
   final FavoriteRef favorite;
   final FavoritesController? controller;
   final double size;
+
+  /// ❤ қўйилди (аввал йўқ эди, энди бор) — йўриқнома маслаҳати учун (эга 2026-12-20, G2).
+  final VoidCallback? onAdded;
 
   @override
   State<GoldHeart> createState() => _GoldHeartState();
@@ -441,7 +453,11 @@ class _GoldHeartState extends State<GoldHeart> {
           child: InkResponse(
             key: ValueKey('gold-heart-$key'),
             radius: s / 2 + 4,
-            onTap: () => toggleFavoriteWithFeedback(context, widget.favorite, controller: _c),
+            onTap: () async {
+              final was = _c.isFavorite(key);
+              await toggleFavoriteWithFeedback(context, widget.favorite, controller: _c);
+              if (!was && _c.isFavorite(key) && mounted) widget.onAdded?.call();
+            },
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 160),
               width: s,

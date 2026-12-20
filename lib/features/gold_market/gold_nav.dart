@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../assistant/guide/ava_guide.dart';
 import '../tv_market/models/tv_shop.dart';
 import 'data/gold_deps.dart';
 import 'open_gold_market.dart' show openGoldListingForm;
@@ -8,6 +9,11 @@ import 'screens/gold_search_screen.dart';
 import 'screens/gold_selected_screen.dart';
 import 'screens/gold_seller_screen.dart';
 import 'screens/gold_showcase_screen.dart';
+
+/// Бўлим йўриқномаси (эга 2026-12-20, G2): биринчи ❤ — «Танланган дизайнлар»да солиштириш маслаҳати (бир марта).
+void avaGuideGoldHeartTip(BuildContext context, GoldDeps deps) => avaGuideTip(
+    context, AvaGuideSections.gold, AvaGuideTriggers.gdHeart,
+    actions: {AvaGuideActions.favorites: () => openGoldSelected(context, deps: deps)});
 
 /// «Тилла бозори» харидор экранлари орасидаги ўтишлар — ягона жой (номли маршрутлар: «Яна дизайнлар» витринага
 /// қайтиши учун). Ҳар экран ўзини [GoldMarketTheme]га ўрайди.

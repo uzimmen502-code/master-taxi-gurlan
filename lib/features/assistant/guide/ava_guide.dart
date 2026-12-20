@@ -28,6 +28,23 @@ abstract final class AvaGuideSpots {
   static const smCartSave = 'sm.cart_save';
   static const smPayment = 'sm.payment';
   static const smCode = 'sm.code';
+
+  // G2 (эга 2026-12-20): қолган бўлимлар.
+  static const mkGeo = 'mk.geo';
+  static const mkAdd = 'mk.add';
+  static const gdCategories = 'gd.categories';
+  static const gdFavorites = 'gd.favorites';
+  static const gdAdd = 'gd.add';
+  static const rlFilters = 'rl.filters';
+  static const rlGeo = 'rl.geo';
+  static const rlAlerts = 'rl.alerts';
+  static const wsGeo = 'ws.geo';
+  static const wsTabs = 'ws.tabs';
+  static const wsAdd = 'ws.add';
+  static const fcKinds = 'fc.kinds';
+  static const fcAdd = 'fc.add';
+  static const mxGeo = 'mx.geo';
+  static const mxShop = 'mx.shop';
 }
 
 /// Ёрдамчи тугма амаллари — экран ўзи беради ([AvaGuideHub.enter] / [AvaGuideHub.tip] `actions`); [show] — ички:
@@ -38,11 +55,37 @@ abstract final class AvaGuideActions {
   static const notify = 'notify';
   static const saveWeekly = 'save_weekly';
   static const show = 'show';
+
+  // G2: экран мавжуд оқимини беради (эълон қўшиш, хабарнома, сотувчи, танланганлар, кейинги бўлим…).
+  static const add = 'add';
+  static const alerts = 'alerts';
+  static const contact = 'contact';
+  static const favorites = 'favorites';
+  static const next = 'next_category';
 }
 
 abstract final class AvaGuideSections {
   static const supermarket = 'supermarket';
+
+  // G2 · бозорлар (R3 1-тўплам, эга «тасдиқлайман» 2026-12-20).
+  static const markets = 'markets';
+  static const gold = 'gold';
+  static const realty = 'realty';
+  static const wholesale = 'wholesale';
+  static const china = 'china';
+  static const factories = 'factories';
+  static const mixed = 'mixed';
 }
+
+/// 6 тоифали бозор (умумий `market_screen.dart`) модуллари.
+const kAvaGuideMarketModules = <String>[
+  'electronics_market',
+  'appliances_market',
+  'farm_market',
+  'meat_market',
+  'livestock_market',
+  'auto_market',
+];
 
 /// Ҳаракат-маслаҳати триггерлари.
 abstract final class AvaGuideTriggers {
@@ -63,6 +106,33 @@ abstract final class AvaGuideTriggers {
 
   /// Кодли буюртма етказилмоқда (топшириш коди кўринди).
   static const smCodeDelivery = 'sm_code_delivery';
+
+  // G2 · бозорлар. Ҳар бири — экрандаги мавжуд ҳолат/амал (янги ўқиш йўқ).
+  static const mkItem = 'mk_item'; // эълон очилди
+  static const mkEmpty = 'mk_empty'; // рўйхат бўш
+  static const mkAdd = 'mk_add'; // «+» босилди
+  static const gdItem = 'gd_item'; // буюм очилди (сотувда)
+  static const gdHeart = 'gd_heart'; // биринчи ❤
+  static const gdEmpty = 'gd_empty'; // бўлим бўш
+  static const gdSold = 'gd_sold'; // сотувдан чиққан
+  static const rlEmpty = 'rl_empty';
+  static const rlDetail = 'rl_detail';
+  static const rlTab = 'rl_tab';
+  static const rlMap = 'rl_map';
+  static const rlAdd = 'rl_add';
+  static const wsProduct = 'ws_product';
+  static const wsOrder = 'ws_order'; // «Буюртма бериш» фаол (сервер рухсати)
+  static const wsSellers = 'ws_sellers';
+  static const wsSent = 'ws_sent';
+  static const cnProduct = 'cn_product';
+  static const cnJoin = 'cn_join'; // «+» → рўйхатдан ўтиш шакли (сотувчи эмас)
+  static const fcPage = 'fc_page';
+  static const fcEmpty = 'fc_empty';
+  static const fcFilterEmpty = 'fc_filter_empty';
+  static const fcVerified = 'fc_verified';
+  static const mxPinned = 'mx_pinned'; // бош экран тасмасидан эълон босиб келди
+  static const mxNone = 'mx_none'; // қидирув натижасиз
+  static const mxShop = 'mx_shop'; // «Менинг дўконим» очилди
 }
 
 const kAvaGuideIntroMaxOffers = 3;
@@ -109,14 +179,21 @@ class AvaGuideSection {
     required this.bodyKey,
     required this.steps,
     required this.tips,
+    this.anyOf = const [],
   });
 
   final String id;
 
-  /// Модул ID (админ «Ҳудудлар ва хизматлар»): ёпиқ бўлса — таништирув ҳам, маслаҳат ҳам йўқ.
+  /// Модул ID (админ «Ҳудудлар ва хизматлар»): ёпиқ бўлса — таништирув ҳам, маслаҳат ҳам йўқ. Бўш — модулсиз экран
+  /// (ҳамён, реклама маркази, бош экран қидируви).
   final String moduleId;
 
-  /// Пуфакча экран тури ([AvaBubbleModules]) — «Бу экран ҳақида» шу турдаги экранда.
+  /// Бир экран бир нечта модулга хизмат қилса (6 тоифали бозор): экран ўз модулини [AvaGuideHub.enter] /
+  /// [AvaGuideHub.tip] `moduleId` да беради; берилмаса — шулардан бири очиқ бўлса етарли.
+  final List<String> anyOf;
+
+  /// Пуфакча экран тури ([AvaBubbleModules]) — «Бу экран ҳақида» шу турдаги экранда; бўш — таништируви йўқ
+  /// (фақат ҳаракат-маслаҳатлари).
   final String bubbleModule;
   final String titleKey;
   final String bodyKey;
@@ -170,6 +247,145 @@ const kAvaGuideSections = <String, AvaGuideSection>{
           actionKey: 'guide_btn_show',
           action: AvaGuideActions.show),
       AvaGuideTriggers.smCodeDelivery: AvaGuideTip(textKey: 'guide_sm_tip_code', spot: AvaGuideSpots.smCode),
+    },
+  ),
+
+  // ─── G2 · Бозорлар (R3 1-тўплам; эга «тасдиқлайман» 2026-12-20) ─────────────────────────────────────────────
+  // Эга: «ёзиб қидириш эффектсиз, кўриб қидириш самарали» — расмли эълон/маҳсулот бўлимларида қидирув қадами
+  // таништирувга киритилмади (матн тасдиқланган қадамлардан олинади, янги матн ўйлаб топилмади).
+  AvaGuideSections.markets: AvaGuideSection(
+    id: AvaGuideSections.markets,
+    moduleId: '',
+    anyOf: kAvaGuideMarketModules,
+    bubbleModule: AvaBubbleModules.markets,
+    titleKey: 'guide_mk_title',
+    bodyKey: 'guide_mk_body',
+    steps: [
+      AvaGuideStep(textKey: 'guide_mk_step_geo', spot: AvaGuideSpots.mkGeo),
+      AvaGuideStep(
+          textKey: 'guide_mk_step_add', spot: AvaGuideSpots.mkAdd, actionKey: 'market_add', action: AvaGuideActions.add),
+    ],
+    tips: {
+      AvaGuideTriggers.mkItem: AvaGuideTip(textKey: 'guide_mk_tip_item'),
+      AvaGuideTriggers.mkEmpty:
+          AvaGuideTip(textKey: 'guide_mk_tip_empty', actionKey: 'market_add', action: AvaGuideActions.add),
+      AvaGuideTriggers.mkAdd: AvaGuideTip(textKey: 'guide_mk_tip_add'),
+    },
+  ),
+  AvaGuideSections.gold: AvaGuideSection(
+    id: AvaGuideSections.gold,
+    moduleId: 'gold_market',
+    bubbleModule: AvaBubbleModules.gold,
+    titleKey: 'guide_gd_title',
+    bodyKey: 'guide_gd_body',
+    steps: [
+      AvaGuideStep(textKey: 'guide_gd_step1', spot: AvaGuideSpots.gdCategories),
+      AvaGuideStep(textKey: 'guide_gd_step2', spot: AvaGuideSpots.gdFavorites),
+      AvaGuideStep(
+          textKey: 'guide_gd_step3', spot: AvaGuideSpots.gdAdd, actionKey: 'gold_add', action: AvaGuideActions.add),
+    ],
+    tips: {
+      AvaGuideTriggers.gdItem:
+          AvaGuideTip(textKey: 'guide_gd_tip_item', actionKey: 'gold_contact_seller', action: AvaGuideActions.contact),
+      AvaGuideTriggers.gdHeart:
+          AvaGuideTip(textKey: 'guide_gd_tip_heart', actionKey: 'fav_title', action: AvaGuideActions.favorites),
+      AvaGuideTriggers.gdEmpty:
+          AvaGuideTip(textKey: 'guide_gd_tip_empty', actionKey: 'gold_next_category', action: AvaGuideActions.next),
+      AvaGuideTriggers.gdSold: AvaGuideTip(textKey: 'guide_gd_tip_sold'),
+    },
+  ),
+  AvaGuideSections.realty: AvaGuideSection(
+    id: AvaGuideSections.realty,
+    moduleId: 'realty',
+    bubbleModule: AvaBubbleModules.realty,
+    titleKey: 'guide_rl_title',
+    bodyKey: 'guide_rl_body',
+    steps: [
+      AvaGuideStep(textKey: 'guide_rl_step1', spot: AvaGuideSpots.rlFilters),
+      AvaGuideStep(textKey: 'guide_rl_step2', spot: AvaGuideSpots.rlGeo),
+      AvaGuideStep(
+          textKey: 'guide_rl_step3',
+          spot: AvaGuideSpots.rlAlerts,
+          actionKey: 'guide_rl_alerts_btn',
+          action: AvaGuideActions.alerts),
+    ],
+    tips: {
+      AvaGuideTriggers.rlEmpty:
+          AvaGuideTip(textKey: 'guide_rl_tip_empty', actionKey: 'guide_rl_alerts_btn', action: AvaGuideActions.alerts),
+      AvaGuideTriggers.rlDetail: AvaGuideTip(textKey: 'guide_rl_tip_detail'),
+      AvaGuideTriggers.rlTab: AvaGuideTip(textKey: 'guide_rl_tip_tab'),
+      AvaGuideTriggers.rlMap: AvaGuideTip(textKey: 'guide_rl_tip_map'),
+      AvaGuideTriggers.rlAdd: AvaGuideTip(textKey: 'guide_rl_tip_add'),
+    },
+  ),
+  AvaGuideSections.wholesale: AvaGuideSection(
+    id: AvaGuideSections.wholesale,
+    moduleId: 'wholesale_market',
+    bubbleModule: AvaBubbleModules.wholesale,
+    titleKey: 'guide_ws_title',
+    bodyKey: 'guide_ws_body',
+    steps: [
+      AvaGuideStep(textKey: 'guide_ws_step_tabs', spot: AvaGuideSpots.wsTabs),
+      AvaGuideStep(textKey: 'guide_ws_step_add', spot: AvaGuideSpots.wsAdd),
+    ],
+    tips: {
+      AvaGuideTriggers.wsProduct: AvaGuideTip(textKey: 'guide_ws_tip_product'),
+      AvaGuideTriggers.wsOrder: AvaGuideTip(textKey: 'guide_ws_tip_order'),
+      AvaGuideTriggers.wsSellers: AvaGuideTip(textKey: 'guide_ws_tip_sellers'),
+      AvaGuideTriggers.wsSent: AvaGuideTip(textKey: 'guide_ws_tip_sent'),
+    },
+  ),
+  AvaGuideSections.china: AvaGuideSection(
+    id: AvaGuideSections.china,
+    moduleId: 'china_market',
+    bubbleModule: AvaBubbleModules.china,
+    titleKey: 'guide_cn_title',
+    bodyKey: 'guide_cn_body',
+    steps: [
+      AvaGuideStep(textKey: 'guide_cn_step_geo', spot: AvaGuideSpots.wsGeo),
+      AvaGuideStep(textKey: 'guide_cn_step_add', spot: AvaGuideSpots.wsAdd),
+    ],
+    tips: {
+      AvaGuideTriggers.cnProduct: AvaGuideTip(textKey: 'guide_cn_tip_product'),
+      AvaGuideTriggers.cnJoin: AvaGuideTip(textKey: 'guide_cn_tip_join'),
+    },
+  ),
+  AvaGuideSections.factories: AvaGuideSection(
+    id: AvaGuideSections.factories,
+    moduleId: 'business_map',
+    bubbleModule: AvaBubbleModules.factories,
+    titleKey: 'guide_fc_title',
+    bodyKey: 'guide_fc_body',
+    steps: [
+      AvaGuideStep(textKey: 'guide_fc_step_kinds', spot: AvaGuideSpots.fcKinds),
+      AvaGuideStep(
+          textKey: 'guide_fc_step_add',
+          spot: AvaGuideSpots.fcAdd,
+          actionKey: 'factory_add_mine',
+          action: AvaGuideActions.add),
+    ],
+    tips: {
+      AvaGuideTriggers.fcPage: AvaGuideTip(textKey: 'guide_fc_tip_page'),
+      AvaGuideTriggers.fcEmpty:
+          AvaGuideTip(textKey: 'guide_fc_tip_empty', actionKey: 'factory_add_mine', action: AvaGuideActions.add),
+      AvaGuideTriggers.fcFilterEmpty: AvaGuideTip(textKey: 'guide_fc_tip_filter_empty'),
+      AvaGuideTriggers.fcVerified: AvaGuideTip(textKey: 'guide_fc_tip_verified'),
+    },
+  ),
+  AvaGuideSections.mixed: AvaGuideSection(
+    id: AvaGuideSections.mixed,
+    moduleId: 'cheap_products_home',
+    bubbleModule: AvaBubbleModules.mixed,
+    titleKey: 'guide_mx_title',
+    bodyKey: 'guide_mx_body',
+    steps: [
+      AvaGuideStep(textKey: 'guide_mx_step_geo', spot: AvaGuideSpots.mxGeo),
+      AvaGuideStep(textKey: 'guide_mx_step_shop', spot: AvaGuideSpots.mxShop),
+    ],
+    tips: {
+      AvaGuideTriggers.mxPinned: AvaGuideTip(textKey: 'guide_mx_tip_pinned'),
+      AvaGuideTriggers.mxNone: AvaGuideTip(textKey: 'guide_mx_tip_none'),
+      AvaGuideTriggers.mxShop: AvaGuideTip(textKey: 'guide_mx_tip_shop'),
     },
   ),
 };
@@ -251,11 +467,12 @@ class AvaGuideStore {
     try {
       final p = await _prefs();
       if (p == null) return;
-      for (final e in s.offers.entries) {
-        await p.setInt(offersKey(e.key), e.value);
-      }
       for (final id in s.introDone) {
         await p.setBool(doneKey(id), true);
+      }
+      // Таклиф қилинмаган бўлимлар (0) ёзилмайди — бўлимлар кўп (G2), сукут 0.
+      for (final e in s.offers.entries) {
+        if (e.value > 0) await p.setInt(offersKey(e.key), e.value);
       }
       await p.setStringList(kTips, s.tipsShown.toList()..sort());
       await p.setString(kTipDay, s.tipDay);
@@ -421,16 +638,25 @@ class AvaGuideHub {
   bool get hasWaiting => _queue.isNotEmpty;
   AvaGuideState get state => _state;
 
-  /// Бўлим (модули очиқ бўлса); ёпиқ ёки номаълум — `null`.
-  AvaGuideSection? sectionFor(String id) {
-    final s = _sections[id];
-    return s != null && _moduleOpen(s.moduleId) ? s : null;
+  /// Модул очиқми: [moduleId] — экран аниқ билган модул (масалан, 6 бозорнинг биттаси); бўлмаса бўлимнинг
+  /// [AvaGuideSection.anyOf] дан бири ёки [AvaGuideSection.moduleId]; бўш модул — ҳамма учун (ҳамён, реклама маркази).
+  bool _open(AvaGuideSection s, String? moduleId) {
+    if (moduleId != null && moduleId.isNotEmpty) return _moduleOpen(moduleId);
+    if (s.anyOf.isNotEmpty) return s.anyOf.any(_moduleOpen);
+    return s.moduleId.isEmpty || _moduleOpen(s.moduleId);
   }
 
-  /// Экран турига мос бўлим («Бу экран ҳақида» учун).
+  /// Бўлим (модули очиқ бўлса); ёпиқ ёки номаълум — `null`.
+  AvaGuideSection? sectionFor(String id, {String? moduleId}) {
+    final s = _sections[id];
+    return s != null && _open(s, moduleId) ? s : null;
+  }
+
+  /// Экран турига мос, таништируви бор бўлим («Бу экран ҳақида» учун).
   AvaGuideSection? sectionForModule(String bubbleModule) {
+    if (bubbleModule.isEmpty) return null;
     for (final s in _sections.values) {
-      if (s.bubbleModule == bubbleModule && _moduleOpen(s.moduleId)) return s;
+      if (s.bubbleModule == bubbleModule && s.steps.isNotEmpty && _open(s, null)) return s;
     }
     return null;
   }
@@ -449,9 +675,14 @@ class AvaGuideHub {
   }
 
   /// Бўлимга кирилди: таништирув таклифи (қоида бўйича) навбатга. [actions] — таништирув тугмалари амали.
-  Future<void> enter(BuildContext context, String sectionId, {Map<String, VoidCallback> actions = const {}}) async {
-    final s = sectionFor(sectionId);
-    if (s == null) return;
+  Future<void> enter(
+    BuildContext context,
+    String sectionId, {
+    Map<String, VoidCallback> actions = const {},
+    String? moduleId,
+  }) async {
+    final s = sectionFor(sectionId, moduleId: moduleId);
+    if (s == null || s.steps.isEmpty) return;
     final route = ModalRoute.of(context);
     _bound[sectionId] = actions;
     await _ensureLoaded();
@@ -465,30 +696,33 @@ class AvaGuideHub {
   /// Экран амалларини янгилаш (маълумот юклангач амал пайдо бўлди/йўқолди — масалан, таққослаш гуруҳи).
   void bind(String sectionId, Map<String, VoidCallback> actions) => _bound[sectionId] = actions;
 
-  /// Ҳаракат-маслаҳати. [anyScreen] — исталган экранда кўрсатилади (масалан, варақа ёпилгач). `true` — навбатга қўйилди.
+  /// Ҳаракат-маслаҳати. [anyScreen] — исталган экранда кўрсатилади (масалан, варақа ёпилгач); [route] — шу экранда
+  /// (масалан, ҳозиргина очилган эълон саҳифаси). `true` — навбатга қўйилди.
   Future<bool> tip(
     BuildContext context,
     String sectionId,
     String trigger, {
     Map<String, VoidCallback> actions = const {},
     bool anyScreen = false,
+    String? moduleId,
+    Route<dynamic>? route,
   }) async {
-    final s = sectionFor(sectionId);
+    final s = sectionFor(sectionId, moduleId: moduleId);
     if (s == null || !s.tips.containsKey(trigger)) return false;
-    final route = anyScreen ? null : ModalRoute.of(context);
+    final target = route ?? (anyScreen ? null : ModalRoute.of(context));
     await _ensureLoaded();
     if (!avaGuideCanTip(_state, sectionId, trigger, avaGuideDay(_now()))) return false;
     if (_current?.trigger == trigger || _queue.any((q) => q.trigger == trigger)) return false;
     debugPrint('[AvaGuide] action=tip_queued section=$sectionId trigger=$trigger');
     _push(AvaGuideRequest(
-        section: s, kind: AvaGuideKind.tip, at: _now(), trigger: trigger, route: route, actions: actions));
+        section: s, kind: AvaGuideKind.tip, at: _now(), trigger: trigger, route: target, actions: actions));
     return true;
   }
 
   /// «Бу экран ҳақида» (робот варағи): таништирув қайта — шу турдаги экранда, таклифлар сонига қўшилмайди.
   void about(String sectionId) {
     final s = sectionFor(sectionId);
-    if (s == null) return;
+    if (s == null || s.steps.isEmpty) return;
     _queue.removeWhere((q) => q.section.id == sectionId && q.kind != AvaGuideKind.tip);
     debugPrint('[AvaGuide] action=about section=$sectionId');
     _push(
@@ -664,6 +898,28 @@ class AvaGuideHub {
 /// ёпилгач (бир марта).
 void avaGuideRemindTip(BuildContext context) => unawaited(AvaGuideHub.instance
     .tip(context, AvaGuideSections.supermarket, AvaGuideTriggers.smRemindOn, anyScreen: true));
+
+/// Бўлимга кириш (кейинги кадрда — `initState`/`build` ичидан чақирса бўлади): [AvaGuideHub.enter].
+void avaGuideEnter(BuildContext context, String section,
+        {Map<String, VoidCallback> actions = const {}, String? moduleId, AvaGuideHub? hub}) =>
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!context.mounted) return;
+      unawaited((hub ?? AvaGuideHub.instance).enter(context, section, actions: actions, moduleId: moduleId));
+    });
+
+/// Ҳаракат-маслаҳати (кейинги кадрда — `build` ичидан ҳам хавфсиз; навбат ўзгариши қурилиш пайтида эмас):
+/// [AvaGuideHub.tip]. Ҳар trigger бир марта — такрор чақириш зарарсиз.
+void avaGuideTip(BuildContext context, String section, String trigger,
+        {Map<String, VoidCallback> actions = const {},
+        bool anyScreen = false,
+        String? moduleId,
+        Route<dynamic>? route,
+        AvaGuideHub? hub}) =>
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!context.mounted) return;
+      unawaited((hub ?? AvaGuideHub.instance)
+          .tip(context, section, trigger, actions: actions, anyScreen: anyScreen, moduleId: moduleId, route: route));
+    });
 
 /// Таништирувда ёритиладиган элемент: [AvaGuideHub.highlight] [id] га тенг бўлса — бренд рангли чегара (дарахт
 /// тузилиши ўзгармайди — ичидаги ҳолат йўқолмайди).

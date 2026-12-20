@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
+import '../../assistant/floating/ava_bubble_controller.dart' show AvaBubbleModules, AvaBubbleScope;
+import '../../assistant/guide/ava_guide.dart';
 import '../../markets/domain/market_taxonomy.dart';
 import '../data/gold_deps.dart';
 import '../gold_labels.dart';
@@ -29,6 +33,8 @@ class _GoldMarketEntryScreenState extends State<GoldMarketEntryScreen> {
   void initState() {
     super.initState();
     if (_taxonomy == null) _load();
+    // Бўлим йўриқномаси (эга 2026-12-20, G2): ① бўлимлар (расмли) ② ❤ ③ «Эълон жойлаштириш».
+    avaGuideEnter(context, AvaGuideSections.gold, actions: {AvaGuideActions.add: () => unawaited(_openAdd())});
   }
 
   Future<void> _load() async {
@@ -153,7 +159,9 @@ class _GoldMarketEntryScreenState extends State<GoldMarketEntryScreen> {
   Widget build(BuildContext context) {
     final ids = goldCategoryIds(_taxonomy);
     final deps = widget.deps;
-    return GoldMarketTheme(
+    return AvaBubbleScope(
+      module: AvaBubbleModules.gold,
+      child: GoldMarketTheme(
       child: Scaffold(
         backgroundColor: GoldDark.bg,
         appBar: GoldTopBar(
@@ -161,7 +169,8 @@ class _GoldMarketEntryScreenState extends State<GoldMarketEntryScreen> {
           onSearch: () => openGoldSearch(context, deps: deps),
           onFavorites: () => openGoldSelected(context, deps: deps),
           favorites: deps.favorites,
-          trailing: GoldAddButton(onTap: _openAdd),
+          favoritesSpot: AvaGuideSpots.gdFavorites,
+          trailing: AvaGuideSpot(id: AvaGuideSpots.gdAdd, radius: 12, child: GoldAddButton(onTap: _openAdd)),
         ),
         body: ListView(
           key: const ValueKey('gold-categories'),
@@ -172,17 +181,24 @@ class _GoldMarketEntryScreenState extends State<GoldMarketEntryScreen> {
             for (var i = 0; i < ids.length; i += 2)
               Padding(
                 padding: const EdgeInsets.only(bottom: 10),
-                child: Row(
-                  children: [
-                    Expanded(child: _card(ids[i])),
-                    const SizedBox(width: 10),
-                    Expanded(child: i + 1 < ids.length ? _card(ids[i + 1]) : const SizedBox.shrink()),
-                  ],
+                child: _guideRow(
+                  i,
+                  Row(
+                    children: [
+                      Expanded(child: _card(ids[i])),
+                      const SizedBox(width: 10),
+                      Expanded(child: i + 1 < ids.length ? _card(ids[i + 1]) : const SizedBox.shrink()),
+                    ],
+                  ),
                 ),
               ),
           ],
         ),
       ),
-    );
+    ));
   }
+
+  /// Йўриқнома ① — биринчи қатор бўлим карточкалари (расмли) ёритилади.
+  Widget _guideRow(int i, Widget row) =>
+      i == 0 ? AvaGuideSpot(id: AvaGuideSpots.gdCategories, radius: 18, child: row) : row;
 }

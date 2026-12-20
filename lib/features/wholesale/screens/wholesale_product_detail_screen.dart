@@ -12,6 +12,7 @@ import '../../../core/theme/product_detail_dark.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/phone_launcher.dart';
 import '../../../core/widgets/edge_swipe_pager.dart';
+import '../../assistant/guide/ava_guide.dart';
 import '../../../shared/widgets/seller_other_products_row.dart';
 import '../../ads/widgets/ad_image_slider.dart';
 import '../../deal_chat/open_deal_chat.dart';
@@ -197,6 +198,8 @@ class _WholesaleProductDetailViewState
         canonicalPhoneId(p.sellerId) != uid &&
         (await _ordersRepo.gate()).allows(uid);
     if (mounted && allowed != _canOrder) setState(() => _canOrder = allowed);
+    // Йўриқнома (эга 2026-12-20, G2): сервер рухсат берди — илова ичида буюртма маслаҳати (бир марта).
+    if (mounted && allowed) avaGuideTip(context, AvaGuideSections.wholesale, AvaGuideTriggers.wsOrder);
   }
 
   Future<void> _placeOrder(int qty) async {

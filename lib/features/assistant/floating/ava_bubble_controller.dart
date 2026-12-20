@@ -17,6 +17,14 @@ abstract final class AvaBubbleModules {
   static const markets = 'markets';
   static const taxi = 'taxi';
   static const wallet = 'wallet';
+
+  // Бўлим йўриқномаси (эга 2026-12-20, G2) — «Бу экран ҳақида» учун экран турлари; саволлар/салом — сукут.
+  static const gold = 'gold';
+  static const realty = 'realty';
+  static const wholesale = 'wholesale';
+  static const china = 'china';
+  static const factories = 'factories';
+  static const mixed = 'mixed';
 }
 
 /// Илдиз навигатор route'лари стеки — [AvaBubbleController] учун ([MaterialApp.navigatorObservers]).

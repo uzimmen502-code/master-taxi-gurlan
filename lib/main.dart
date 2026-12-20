@@ -71,7 +71,7 @@ import 'features/supermarket/data/holiday_repository.dart' show HolidayCatalogCa
 import 'core/utils/formatters.dart';
 import 'features/onboarding/screens/auth_restore_screen.dart';
 import 'features/qr_login/services/qr_web_auth.dart';
-import 'features/onboarding/screens/guest_intro_screen.dart';
+import 'features/onboarding/screens/guest_start_screen.dart';
 import 'features/onboarding/screens/language_select_screen.dart';
 import 'services/anon_session_service.dart';
 import 'features/ads/repositories/ads_repository.dart';
@@ -415,7 +415,7 @@ Future<void> _deferredMobileBootstrap({
     // чиқиш, кейинги кириш — янги QR скан (эга 2026-11-28; жим тиклаш йўқ).
     QrWebSessionGuard.instance.onEnded = () {
       MyApp.navigatorKey.currentState?.pushAndRemoveUntil(
-        MaterialPageRoute<void>(builder: (_) => const GuestIntroScreen()),
+        MaterialPageRoute<void>(builder: (_) => const GuestStartScreen()),
         (_) => false,
       );
     };
@@ -459,8 +459,8 @@ Widget _homeFor(HomeScreenKind kind) {
   switch (kind) {
     case HomeScreenKind.languageSelect:
       return const LanguageSelectScreen();
-    case HomeScreenKind.guestIntro:
-      return const GuestIntroScreen();
+    case HomeScreenKind.guestStart:
+      return const GuestStartScreen();
     case HomeScreenKind.authRestore:
       return const AuthRestoreScreen();
     case HomeScreenKind.home:

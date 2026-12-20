@@ -9,7 +9,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../l10n/app_localizations.dart';
 import '../controllers/onboarding_controller.dart';
-import 'guest_intro_screen.dart';
+import '../../../shared/navigation/app_home_route.dart';
 
 /// Device binding OK → шу экран дарҳол очилади.
 /// Фонда: Auth session → prefs → Home; profile ‖ zone ‖ FCM.
@@ -88,12 +88,10 @@ class _OnboardingBootstrapScreenState extends State<OnboardingBootstrapScreen> {
         phone: widget.phone,
       ),
     );
-    // Ro'yxatdan yangi o'tgan foydalanuvchiga AVA imkoniyatlari
-    // 8-sahifali turi eslatma sifatida qayta ko'rsatiladi.
+    // Эга 2026-12-20: интро варақлари олиб ташланди (вазифаси — роботда: тур ва «Бугун AVA'да») — рўйхатдан ўтгач
+    // дарҳол бош экран.
     if (!mounted) return;
-    Navigator.of(context).pushReplacement(
-      MaterialPageRoute(builder: (_) => const GuestIntroScreen(isReminder: true)),
-    );
+    pushAppHome(context);
   }
 
   @override

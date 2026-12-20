@@ -3,7 +3,8 @@
 /// Testlanadigan qilib alohida chiqarilgan (Firebase/Widget'siz).
 enum HomeScreenKind {
   languageSelect,
-  guestIntro,
+  /// Ҳақиқий биринчи очилиш: аноним сессия → бош экран (эга 2026-12-20: интро варақлари олиб ташланди).
+  guestStart,
   authRestore,
   home,
 }
@@ -22,6 +23,6 @@ HomeScreenKind resolveHomeScreenKind({
   }
   // Hali hech qachon telefon-orqali ro'yxatdan o'tmagan:
   // anonim sessiya allaqachon bo'lsa (qaytgan guest) — to'g'ridan-to'g'ri
-  // feed, aks holda (haqiqiy birinchi ochilish) — intro.
-  return hasFirebaseAuth ? HomeScreenKind.home : HomeScreenKind.guestIntro;
+  // feed, aks holda (haqiqiy birinchi ochilish) — аноним сессия (интросиз).
+  return hasFirebaseAuth ? HomeScreenKind.home : HomeScreenKind.guestStart;
 }

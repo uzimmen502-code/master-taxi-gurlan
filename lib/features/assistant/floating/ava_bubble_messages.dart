@@ -116,15 +116,20 @@ class AvaHelloRequest {
   final DateTime at;
 }
 
-/// Салом матни: 1-қатор — соатга қараб, исм билан (меҳмонда исмсиз); 2-қатор — «Сиз учун {n} та янгилик бор» ёки
-/// «Бугун нима арзонлигини кўрасизми?».
+/// Салом матни: 1-қатор — соатга қараб, исм билан (меҳмонда исмсиз); 2-қатор — янгилик бор: «Бугун туманингизда
+/// {n} та янгилик бор. Кўрасизми ёки бошқа ёрдам керакми?» (батч 153 7-банд, эга 2026-12-20; сон — бугунги туман
+/// дайжести кэшидан, «охирги очилишдан бери» эмас: кэшда фақат кунлик йиғинди бор), йўқ — «Бугун нима арзонлигини
+/// кўрасизми?».
 ({String title, String line2}) avaHelloText(String Function(String key) tr, AvaHelloRequest r) {
   final key = avaHelloKey(r.at);
   final name = r.firstName.trim();
   final title = name.isEmpty ? tr('${key}_guest') : tr(key).replaceAll('{name}', name);
-  final line2 = r.news > 0 ? tr('ava_hello_news').replaceAll('{n}', '${r.news}') : tr('ava_hello_cheap');
+  final line2 = avaHelloHasActions(r) ? tr('ava_hello_news_q').replaceAll('{n}', '${r.news}') : tr('ava_hello_cheap');
   return (title: title, line2: line2);
 }
+
+/// Саломда [Кўриш] (туман янгиликлари) ва [Бошқа ёрдам] (робот варағи) тугмалари — фақат янгилик сони > 0 бўлса.
+bool avaHelloHasActions(AvaHelloRequest r) => r.news > 0;
 
 /// Совуқ очилишдаги робот саломи: бош саҳифа фақат тур ҳам, «Бугун AVA'да» карточкаси ҳам чиқмаган очилишда сўрайди
 /// ([request]); пуфакча ([AvaBubbleOverlay]) робот кўринган ва бўш пайтда БИР марта кўрсатади (гап — 6 с). Робот ўчиқ

@@ -75,6 +75,9 @@ AssistantStatus _status({bool pro = false, int used = 0}) => AssistantStatus.fro
 final _navKey = GlobalKey<NavigatorState>();
 final _opened = <String>[];
 
+/// Совуқ очилиш саломидаги [Кўриш] (туман янгиликлари) очилди (батч 153 7-банд).
+final _newsOpened = <String>[];
+
 /// Босилган пайтдаги экран ҳолати (тур, белгиланганми, мавзу, гуруҳ очувчи) — варақага шу узатилади.
 final _targets = <AvaBubbleTarget>[];
 
@@ -101,6 +104,7 @@ Future<void> _pumpApp(
   Duration hopEvery = const Duration(seconds: 7),
   DateTime Function()? now,
   bool animateRobot = false,
+  double textScale = 1.0,
 }) async {
   tester.view.physicalSize = const Size(400 * 2, 800 * 2);
   tester.view.devicePixelRatio = 2;
@@ -138,6 +142,7 @@ Future<void> _pumpApp(
           _opened.add(module);
           _targets.add((module: module, scoped: scoped, subject: subject, openGroup: openGroup));
         },
+        openNews: (_) async => _newsOpened.add('news'),
         child: child!,
       );
       if (ticker != null) {
@@ -148,6 +153,9 @@ Future<void> _pumpApp(
         );
       }
       if (reduceMotion) w = MediaQuery(data: MediaQuery.of(context).copyWith(disableAnimations: true), child: w);
+      if (textScale != 1.0) {
+        w = MediaQuery(data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)), child: w);
+      }
       return w;
     },
     home: rootScope ? AvaBubbleScope(controller: c, root: true, module: AvaBubbleModules.home, child: body) : body,
@@ -306,6 +314,7 @@ void main() {
     AvaBubbleController.instance.debugReset();
     AvaBubbleSession.resetForTest();
     _opened.clear();
+    _newsOpened.clear();
     _targets.clear();
     _events.clear();
     _acted.clear();
@@ -756,13 +765,15 @@ void main() {
     setUp(AvaBubbleHello.resetForTest);
     tearDown(AvaBubbleHello.resetForTest);
 
-    testWidgets('робот кўринса — дарҳол, ~6 с, 2-қатор амал ўрнида; босилса — робот варағи', (tester) async {
+    testWidgets('янгилик йўқ — дарҳол, ~6 с, 2-қатор амал ўрнида, тугмасиз; босилса — робот варағи', (tester) async {
       await _pumpApp(tester);
-      AvaBubbleHello.request(firstName: 'Ali', news: 3, now: DateTime.now());
+      AvaBubbleHello.request(firstName: 'Ali', news: 0, now: DateTime.now());
       await tester.pump();
       expect(_events.where((e) => e.startsWith('hello:')), hasLength(1));
       expect(_balloonF, findsOneWidget);
       expect(find.byKey(const ValueKey('ava_bubble_balloon_action')), findsOneWidget, reason: '2-қатор');
+      expect(find.byKey(const ValueKey('ava_hello_view')), findsNothing, reason: 'N = 0 — тугмалар йўқ');
+      expect(find.byKey(const ValueKey('ava_bubble_balloon_body')), findsNothing);
       expect(AvaBubbleHello.pending.value, isNull, reason: 'бир марта');
       await _advance(tester, _s(5.8));
       expect(_balloonF, findsOneWidget);
@@ -773,6 +784,51 @@ void main() {
       await tester.tap(_balloonF);
       await tester.pump();
       expect(_opened, [AvaBubbleModules.home]);
+    });
+
+    // Батч 153 7-банд (эга 2026-12-20): «Бугун туманингизда {N} та янгилик бор. Кўрасизми ёки бошқа ёрдам керакми?»
+    // [Кўриш] [Бошқа ёрдам]; ўқиб улгуриш учун ~10 с.
+    testWidgets('янгилик бор — савол + [Кўриш] (туман янгиликлари) ва [Бошқа ёрдам] (робот варағи), ~10 с', (tester) async {
+      await _pumpApp(tester);
+      AvaBubbleHello.request(firstName: 'Ali', news: 3, now: DateTime.now());
+      await tester.pump();
+      expect(find.byKey(const ValueKey('ava_bubble_balloon_body')), findsOneWidget);
+      expect(find.byKey(const ValueKey('ava_bubble_balloon_action')), findsNothing, reason: 'савол — матн, амал ёзуви эмас');
+      expect(find.byKey(const ValueKey('ava_hello_view')), findsOneWidget);
+      expect(find.byKey(const ValueKey('ava_hello_help')), findsOneWidget);
+      await _advance(tester, _s(9.5));
+      expect(_balloonF, findsOneWidget, reason: '6 с да йўқолмайди');
+      await _until(tester, () => _balloonF.evaluate().isEmpty, max: _s(1.5));
+      // [Кўриш] → туман янгиликлари (варақ очилмайди).
+      AvaBubbleHello.request(firstName: 'Ali', news: 3, now: DateTime.now());
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('ava_hello_view')));
+      await tester.pump();
+      expect(_newsOpened, ['news']);
+      expect(_opened, isEmpty);
+      expect(_balloonF, findsNothing);
+      // [Бошқа ёрдам] → робот варағи.
+      AvaBubbleHello.request(firstName: 'Ali', news: 3, now: DateTime.now());
+      await _until(tester, () => find.byKey(const ValueKey('ava_hello_help')).evaluate().isNotEmpty, max: _s(12));
+      await tester.tap(find.byKey(const ValueKey('ava_hello_help')));
+      await tester.pump();
+      expect(_opened, [AvaBubbleModules.home]);
+      expect(_newsOpened, ['news']);
+    });
+
+    testWidgets('тугмали салом катта шрифтда (1,3×) ва робот пастда — экрандан чиқмайди, тугмалар кўринади', (tester) async {
+      SharedPreferences.setMockInitialValues({AvaBubbleController.kPrefSide: 'r', AvaBubbleController.kPrefDy: 1.0});
+      AvaBubbleController.instance.debugReset();
+      await _pumpApp(tester, textScale: 1.3);
+      await tester.pump();
+      AvaBubbleHello.request(firstName: 'Дилноза', news: 12, now: DateTime.now());
+      await tester.pump();
+      final card = tester.getRect(_balloonF);
+      final screen = tester.getRect(find.byType(MaterialApp));
+      expect(card.bottom, lessThanOrEqualTo(screen.bottom));
+      expect(card.top, greaterThanOrEqualTo(screen.top));
+      expect(tester.getRect(find.byKey(const ValueKey('ava_hello_help'))).bottom, lessThanOrEqualTo(screen.bottom));
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('хабар кўриниб турганда — кутади, кейинги бўш пайтда (хабардан олдин навбатда)', (tester) async {

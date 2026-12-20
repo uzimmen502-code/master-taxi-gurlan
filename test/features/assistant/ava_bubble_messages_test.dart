@@ -145,12 +145,18 @@ void main() {
     test('матн: исм билан / меҳмонда исмсиз; янгилик бор — сони, йўқ — «Бугун нима арзон…» (ҳақиқий uz_Cyrl)', () {
       final cyr = loadLang('uz_Cyrl');
       String tr(String k) => cyr[k]!;
-      final named = avaHelloText(tr, AvaHelloRequest(firstName: 'Дилноза', news: 5, at: tash(23, 30)));
+      final namedReq = AvaHelloRequest(firstName: 'Дилноза', news: 5, at: tash(23, 30));
+      final named = avaHelloText(tr, namedReq);
       expect(named.title, 'Хайрли тун, Дилноза! Уйқунгиз келмаяптими? 🙂');
-      expect(named.line2, 'Сиз учун 5 та янгилик бор');
-      final guest = avaHelloText(tr, AvaHelloRequest(firstName: ' ', news: 0, at: tash(8, 0)));
+      // Батч 153 7-банд (эга 2026-12-20): «охирги очилишдан бери» ҳисоблаб бўлмайди (кэшда кунлик йиғинди) —
+      // «Бугун туманингизда {N} та янгилик» варианти + савол; тугмалар фақат N > 0.
+      expect(named.line2, 'Бугун туманингизда 5 та янгилик бор. Кўрасизми ёки бошқа ёрдам керакми?');
+      expect(avaHelloHasActions(namedReq), isTrue);
+      final guestReq = AvaHelloRequest(firstName: ' ', news: 0, at: tash(8, 0));
+      final guest = avaHelloText(tr, guestReq);
       expect(guest.title, 'Хайрли тонг!');
-      expect(guest.line2, 'Бугун нима арзонлигини кўрасизми?');
+      expect(guest.line2, 'Бугун нима арзонлигини кўрасизми?', reason: 'N = 0 — савол матни чиқмайди');
+      expect(avaHelloHasActions(guestReq), isFalse);
       expect(avaHelloText(tr, AvaHelloRequest(firstName: 'Ali', news: 0, at: tash(12, 0))).title, 'Хайрли кун, Ali!');
       expect(avaHelloText(tr, AvaHelloRequest(firstName: '', news: 1, at: tash(19, 0))).title, 'Хайрли кеч!');
       for (final l in ['uz_Cyrl', 'uz_Latn', 'ru']) {
@@ -160,7 +166,9 @@ void main() {
           expect(m['ava_hello_${k}_guest']?.trim(), isNotEmpty, reason: '$l $k guest');
           expect(m['ava_hello_${k}_guest'], isNot(contains('{name}')), reason: '$l $k guest');
         }
-        expect(m['ava_hello_news'], contains('{n}'), reason: l);
+        expect(m['ava_hello_news_q'], contains('{n}'), reason: l);
+        expect(m['ava_hello_view']?.trim(), isNotEmpty, reason: l);
+        expect(m['ava_hello_help']?.trim(), isNotEmpty, reason: l);
         expect(m['ava_hello_cheap']?.trim(), isNotEmpty, reason: l);
       }
     });

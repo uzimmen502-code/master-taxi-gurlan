@@ -7169,7 +7169,7 @@ exports.checkDeviceBinding = authFunctions
   const autoHonored = await isDeviceBindingAutoApproveEnabled(privileged);
 
   if (binding && canonicalUid(binding.phone || '')) {
-    // Qurilma BOSHQA raqamga bog'langan.
+    // Qurilma BOSHQA raqamga bog'langan. Эга 2026-12-20: бу ҳолатда АДМИН ТАСДИҒИ ҚОЛАДИ (авто эмас).
     if (autoHonored) {
       await forceDeviceBindingLink({
         device: dev, phone, verifiedMethod: 'admin_auto', fingerprint,

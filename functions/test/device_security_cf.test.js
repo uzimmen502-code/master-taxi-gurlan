@@ -764,6 +764,18 @@ async function main() {
     assert.strictEqual((await get('settings/device_approval')).mode, 'manual');
   });
 
+  await check('K28 Авто (эга 2026-12-20): қурилма олдин БОШҚА рақамга боғланган — авто ЭМАС (админ тасдиғи қолади)', async () => {
+    await setMode('auto');
+    const A = '998988000051';
+    const B = '998988000052';
+    await seedBound(A, H('c11'), LEGACY('fid_c51_dev_0001'));
+    const r = await check_({ phone: B, deviceFingerprintHash: H('c11'), fingerprint: { ...LEGACY('fid_c51_dev_0001'), ssaid: 'ss_real_c51_0001' } });
+    assert.notStrictEqual(r.status, 'trusted_device', JSON.stringify(r));
+    assert.strictEqual(r.customToken, undefined);
+    assert.strictEqual(String((await binding(H('c11'))).phone).replace(/\D/g, ''), A, 'қурилма эски рақамда қолди');
+    await setMode('manual');
+  });
+
   // ── Brauzer = faqat QR (ega 2026-12-01) ─────────────────────────────────────
   const WEB = (over = {}) => ({
     platform: 'web', model: 'Mozilla/5.0 (Windows NT 10.0) Chrome/158', device: 'chrome', product: 'Win32', ...over,

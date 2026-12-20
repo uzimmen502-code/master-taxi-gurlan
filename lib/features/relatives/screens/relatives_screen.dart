@@ -14,6 +14,8 @@ import '../../../models/relative_person.dart';
 import '../../../repositories/relatives_repository.dart';
 import '../../../repositories/tree_repository.dart';
 import '../../../models/tree_person.dart';
+import '../../assistant/floating/ava_bubble_controller.dart' show AvaBubbleModules, AvaBubbleScope;
+import '../../assistant/guide/ava_guide.dart';
 import '../../circles/screens/circles_hub_screen.dart';
 import '../services/relative_photo_storage.dart';
 import '../services/relative_reminder_scheduler.dart';
@@ -125,8 +127,14 @@ class _RelativesScreenState extends State<RelativesScreen>
       ..addListener(() {
         // FAB faqat kerakli tabda ko'rinishi uchun qayta chizamiz.
         if (mounted) setState(() {});
+        // Йўриқнома (эга 2026-12-20, G2): «Насаб дарахти» очилди — экспорт маслаҳати (бир марта).
+        if (mounted && _tab.index == _treeTabIndex && !_tab.indexIsChanging) {
+          avaGuideTip(context, AvaGuideSections.relatives, AvaGuideTriggers.relTree);
+        }
       });
     _loadPhone();
+    // Бўлим йўриқномаси (эга 2026-12-20, G2): ① уч кўриниш ② «Қариндош» ③ сана/учрашув қўшиш.
+    avaGuideEnter(context, AvaGuideSections.relatives, actions: {AvaGuideActions.addRelative: _add});
   }
 
   @override
@@ -392,7 +400,7 @@ class _RelativesScreenState extends State<RelativesScreen>
   @override
   Widget build(BuildContext context) {
     final phone = _phone;
-    return Scaffold(
+    return AvaBubbleScope(module: AvaBubbleModules.relatives, child: Scaffold(
       backgroundColor: const Color(0xFFF5F4F8),
       appBar: AppBar(
         title: Text(context.tr('rel_title')),
@@ -472,13 +480,17 @@ class _RelativesScreenState extends State<RelativesScreen>
             icon: const Icon(Icons.history),
             onPressed: phone == null ? null : () => _openHistory(phone),
           ),
-          IconButton(
-            tooltip: context.tr('rel_tooltip_add_event'),
-            icon: const Icon(Icons.event_available_outlined),
-            onPressed: _addEvent,
+          AvaGuideSpot(
+            id: AvaGuideSpots.relEvent,
+            radius: 24,
+            child: IconButton(
+              tooltip: context.tr('rel_tooltip_add_event'),
+              icon: const Icon(Icons.event_available_outlined),
+              onPressed: _addEvent,
+            ),
           ),
         ],
-        bottom: TabBar(
+        bottom: _guideTabs(TabBar(
           controller: _tab,
           isScrollable: true,
           indicatorColor: Colors.white,
@@ -503,18 +515,21 @@ class _RelativesScreenState extends State<RelativesScreen>
               ),
             Tab(text: context.tr('rel_tab_dates')),
           ],
-        ),
+        )),
       ),
       // FAB ("Қариндош") nasab daraxti tabida ko'rinmaydi — daraxt ro'yxatdan
       // quriladi, bu yerda qo'shish chalkashtiradi.
       floatingActionButton: _tab.index == _treeTabIndex
           ? null
-          : FloatingActionButton.extended(
-              backgroundColor: RelativesScreen._accent,
-              foregroundColor: Colors.white,
-              onPressed: _add,
-              icon: const Icon(Icons.person_add_alt),
-              label: Text(context.tr('rel_fab_add')),
+          : AvaGuideSpot(
+              id: AvaGuideSpots.relAdd,
+              child: FloatingActionButton.extended(
+                backgroundColor: RelativesScreen._accent,
+                foregroundColor: Colors.white,
+                onPressed: _add,
+                icon: const Icon(Icons.person_add_alt),
+                label: Text(context.tr('rel_fab_add')),
+              ),
             ),
       body: phone == null
           ? const Center(child: CircularProgressIndicator())
@@ -547,11 +562,19 @@ class _RelativesScreenState extends State<RelativesScreen>
                 );
               },
             ),
-    );
+    ));
   }
+
+  /// Йўриқнома ① — уч таб ёритилади (AppBar.bottom учун ўлчам сақланади).
+  PreferredSizeWidget _guideTabs(TabBar bar) => PreferredSize(
+        preferredSize: bar.preferredSize,
+        child: AvaGuideSpot(id: AvaGuideSpots.relTabs, radius: 8, child: bar),
+      );
 
   Widget _listTab(List<RelativePerson> people) {
     if (people.isEmpty) {
+      avaGuideTip(context, AvaGuideSections.relatives, AvaGuideTriggers.relEmpty,
+          actions: {AvaGuideActions.addRelative: _add});
       return _empty(context.tr('rel_empty_list'));
     }
     final sorted = [...people]
@@ -628,6 +651,7 @@ class _RelativesScreenState extends State<RelativesScreen>
         final items = _buildReminders(people, events)
           ..sort((a, b) => a.days.compareTo(b.days));
         if (items.isEmpty) {
+          avaGuideTip(context, AvaGuideSections.relatives, AvaGuideTriggers.relDatesEmpty);
           return _empty(context.tr('rel_empty_dates'));
         }
         return ListView.separated(

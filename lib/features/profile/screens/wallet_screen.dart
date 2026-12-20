@@ -13,6 +13,8 @@ import '../widgets/wallet_topup_notice.dart';
 import '../widgets/wallet_topup_requests.dart';
 import '../widgets/wallet_withdraw_panel.dart';
 import '../../assistant/floating/ava_bubble_controller.dart' show AvaBubbleScope, AvaBubbleModules;
+import '../../assistant/guide/ava_guide.dart';
+import 'user_info_screen.dart' show openUserInfoScreen;
 
 /// Ҳамён — баланс + Telegram тўлдириш (+ сўровлар ҳолати) + ечиш.
 ///
@@ -57,6 +59,20 @@ class _WalletScreenState extends State<WalletScreen> {
             .snapshots()
             .map((s) => s.data());
     _loadStatus();
+    // Бўлим йўриқномаси (эга 2026-12-20, G2): ① Telegram орқали тўлдириш ② сўровлар ③ пул ечиш.
+    avaGuideEnter(context, AvaGuideSections.wallet);
+  }
+
+  /// Йўриқнома (G2) — профил оқимидан (янги ўқиш йўқ): туғилган кун йўқ / Telegram боғланган (ҳар бири бир марта).
+  void _guideTips(Map<String, dynamic>? profile) {
+    if (profile == null) return;
+    if (walletBonusBirthDateHintVisible(profile)) {
+      avaGuideTip(context, AvaGuideSections.wallet, AvaGuideTriggers.wlBirth,
+          actions: {AvaGuideActions.birthday: () => openUserInfoScreen(context)});
+    }
+    if ((profile['telegramId'] ?? '').toString().trim().isNotEmpty) {
+      avaGuideTip(context, AvaGuideSections.wallet, AvaGuideTriggers.wlTelegram);
+    }
   }
 
   Future<void> _loadStatus() async {
@@ -81,6 +97,7 @@ class _WalletScreenState extends State<WalletScreen> {
           // Тезлик аудити 2-тўлқин (эга 2026-12-15): `users/{uid}` фақат шу БИТТА оқимдан — қолдиқ, Telegram
           // ва қурилма чеклови пастга маълумот бўлиб узатилади (аввал 4 та listener, ҳар build'да қайта уланарди).
           final profile = profileSnap.hasError ? null : profileSnap.data;
+          _guideTips(profile);
           return SingleChildScrollView(
             padding: const EdgeInsets.symmetric(vertical: 16),
             child: Column(
@@ -98,18 +115,24 @@ class _WalletScreenState extends State<WalletScreen> {
                           margin: EdgeInsets.only(top: 8, bottom: 10),
                         ),
                       WalletTopUpNotice(status: _status),
-                      WalletTelegramLinkPanel(
-                        phone: widget.phone,
-                        userData: profile,
-                        enabled: enabled,
-                        suggestedAmount: widget.suggestedAmount,
-                        maxAmount: _status?.maxTopUp ?? 0,
+                      AvaGuideSpot(
+                        id: AvaGuideSpots.wlTopUp,
+                        child: WalletTelegramLinkPanel(
+                          phone: widget.phone,
+                          userData: profile,
+                          enabled: enabled,
+                          suggestedAmount: widget.suggestedAmount,
+                          maxAmount: _status?.maxTopUp ?? 0,
+                        ),
                       ),
-                      WalletTopUpRequests(uid: widget.phone),
-                      WalletWithdrawPanel(
-                        phone: widget.phone,
-                        birthDateRequired: withdrawBirthDateRequired(profile),
-                        deviceTrustLimited: DeviceBindingRepository.deviceTrustLimitedFrom(profile),
+                      AvaGuideSpot(id: AvaGuideSpots.wlRequests, child: WalletTopUpRequests(uid: widget.phone)),
+                      AvaGuideSpot(
+                        id: AvaGuideSpots.wlWithdraw,
+                        child: WalletWithdrawPanel(
+                          phone: widget.phone,
+                          birthDateRequired: withdrawBirthDateRequired(profile),
+                          deviceTrustLimited: DeviceBindingRepository.deviceTrustLimitedFrom(profile),
+                        ),
                       ),
                     ],
                   ),

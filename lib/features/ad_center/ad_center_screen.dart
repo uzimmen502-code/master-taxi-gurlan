@@ -4,6 +4,8 @@ import '../../core/l10n/l10n_extension.dart';
 import '../../core/theme/ava_tokens.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/widgets/app_launch_splash.dart' show AppLaunchSplash;
+import '../assistant/floating/ava_bubble_controller.dart' show AvaBubbleModules, AvaBubbleScope;
+import '../assistant/guide/ava_guide.dart';
 import '../splash_ad/splash_ad_actions.dart';
 import '../splash_ad/splash_ad_purchase_screen.dart' show SplashBuyTexts;
 import '../splash_ad/splash_ad_purchase_service.dart';
@@ -240,7 +242,11 @@ class _AdCenterScreenState extends State<AdCenterScreen> {
   Widget build(BuildContext context) {
     final c = context.ava;
     final sel = _selected;
-    return Scaffold(
+    // Йўриқнома (эга 2026-12-20, G2): жой танланди — тепадаги ёзув ва «Давом этиш» маслаҳати (бир марта).
+    if (sel != null) avaGuideTip(context, AvaGuideSections.adCenter, AvaGuideTriggers.adcSelected);
+    return AvaBubbleScope(module: AvaBubbleModules.adCenter, child: AvaGuideEntry(
+      section: AvaGuideSections.adCenter,
+      child: Scaffold(
       backgroundColor: c.bg,
       appBar: AppBar(
         title: Text(context.tr('adc_title')),
@@ -283,12 +289,15 @@ class _AdCenterScreenState extends State<AdCenterScreen> {
                   Text(context.tr('adc_intro'), style: AvaText.body.copyWith(color: c.ink2)),
                   const SizedBox(height: 12),
                   for (final k in AdPlacementKind.values) ...[
-                    _PlacementTile(
-                      key: _tileAnchors[k],
-                      kind: k,
-                      selected: k == sel,
-                      price: _priceText(k),
-                      onTap: () => setState(() => _selected = k),
+                    _guideTile(
+                      k == AdPlacementKind.values.first,
+                      _PlacementTile(
+                        key: _tileAnchors[k],
+                        kind: k,
+                        selected: k == sel,
+                        price: _priceText(k),
+                        onTap: () => setState(() => _selected = k),
+                      ),
                     ),
                     const SizedBox(height: 10),
                   ],
@@ -297,7 +306,10 @@ class _AdCenterScreenState extends State<AdCenterScreen> {
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-              child: SizedBox(
+              child: AvaGuideSpot(
+                id: AvaGuideSpots.adcContinue,
+                radius: 20,
+                child: SizedBox(
                 width: double.infinity,
                 child: FilledButton(
                   key: AdCenterScreen.continueKey,
@@ -311,12 +323,17 @@ class _AdCenterScreenState extends State<AdCenterScreen> {
                       style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
                 ),
               ),
+              ),
             ),
           ],
         ),
       ),
-    );
+    )));
   }
+
+  /// Йўриқнома ① — биринчи жой карточкаси ёритилади.
+  Widget _guideTile(bool first, Widget tile) =>
+      first ? AvaGuideSpot(id: AvaGuideSpots.adcTile, child: tile) : tile;
 }
 
 class _PlacementTile extends StatelessWidget {

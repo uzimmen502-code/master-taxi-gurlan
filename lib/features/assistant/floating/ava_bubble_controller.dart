@@ -35,6 +35,12 @@ abstract final class AvaBubbleModules {
   static const yukLocal = 'yuk_local';
   static const yukIntercity = 'yuk_intercity';
   static const insurance = 'insurance';
+  static const adCenter = 'ad_center';
+  static const allServices = 'all_services';
+  static const ev = 'ev';
+  static const businessMap = 'business_map';
+  static const relatives = 'relatives';
+  static const avagram = 'avagram';
 }
 
 /// Илдиз навигатор route'лари стеки — [AvaBubbleController] учун ([MaterialApp.navigatorObservers]).

@@ -74,6 +74,21 @@ abstract final class AvaGuideSpots {
   static const inCar = 'in.car';
   static const inExpiry = 'in.expiry';
   static const inRequest = 'in.request';
+  static const wlTopUp = 'wl.topup';
+  static const wlRequests = 'wl.requests';
+  static const wlWithdraw = 'wl.withdraw';
+  static const adcTile = 'adc.tile';
+  static const adcContinue = 'adc.continue';
+  static const allFirst = 'all.first';
+  static const evTrip = 'ev.trip';
+  static const bmSearch = 'bm.search';
+  static const bmChips = 'bm.chips';
+  static const bmAdd = 'bm.add';
+  static const relTabs = 'rel.tabs';
+  static const relAdd = 'rel.add';
+  static const relEvent = 'rel.event';
+  static const tvTabs = 'tv.tabs';
+  static const tvPublish = 'tv.publish';
 }
 
 /// Ёрдамчи тугма амаллари — экран ўзи беради ([AvaGuideHub.enter] / [AvaGuideHub.tip] `actions`); [show] — ички:
@@ -96,6 +111,9 @@ abstract final class AvaGuideActions {
   static const republic = 'republic';
   static const nextDay = 'next_day';
   static const remind = 'remind';
+  static const birthday = 'birthday';
+  static const addRelative = 'add_relative';
+  static const publish = 'publish';
 }
 
 abstract final class AvaGuideSections {
@@ -124,6 +142,17 @@ abstract final class AvaGuideSections {
   static const yukLocal = 'yuk_local';
   static const yukIntercity = 'yuk_intercity';
   static const insurance = 'insurance';
+
+  // G2 · бош экраннинг қолган бўлимлари (R3 4-тўплам).
+  static const wallet = 'wallet';
+  static const adCenter = 'ad_center';
+  static const homeSearch = 'home_search'; // фақат ҳаракат-маслаҳатлари
+  static const allServices = 'all_services';
+  static const ev = 'ev';
+  static const businessMap = 'business_map';
+  static const relatives = 'relatives';
+  static const birthday = 'birthday'; // фақат ҳаракат-маслаҳати
+  static const avagram = 'avagram';
 }
 
 /// 6 тоифали бозор (умумий `market_screen.dart`) модуллари.
@@ -219,6 +248,25 @@ abstract final class AvaGuideTriggers {
   static const yiMine = 'yi_mine';
   static const inNoCar = 'in_no_car';
   static const inNoExpiry = 'in_no_expiry';
+
+  // G2 · қолган бўлимлар.
+  static const wlBirth = 'wl_birth'; // туғилган кун йўқ — изоҳ чиқди
+  static const wlTelegram = 'wl_telegram'; // Telegram боғланган
+  static const adcSelected = 'adc_selected';
+  static const hsFocus = 'hs_focus'; // бош экран қидирувига биринчи марта босди
+  static const hsNone = 'hs_none';
+  static const evGuest = 'ev_guest';
+  static const evCard = 'ev_card';
+  static const evNoGps = 'ev_no_gps';
+  static const evAdd = 'ev_add';
+  static const bmEmpty = 'bm_empty';
+  static const bmGps = 'bm_gps';
+  static const relEmpty = 'rel_empty';
+  static const relDatesEmpty = 'rel_dates_empty';
+  static const relTree = 'rel_tree';
+  static const bdCard = 'bd_card';
+  static const tvLike = 'tv_like'; // биринчи ёқтириш
+  static const tvEmpty = 'tv_empty';
 }
 
 const kAvaGuideIntroMaxOffers = 3;
@@ -681,6 +729,153 @@ const kAvaGuideSections = <String, AvaGuideSection>{
     tips: {
       AvaGuideTriggers.inNoCar: AvaGuideTip(textKey: 'guide_in_tip_no_car', spot: AvaGuideSpots.inCar),
       AvaGuideTriggers.inNoExpiry: AvaGuideTip(textKey: 'guide_in_tip_no_expiry', spot: AvaGuideSpots.inExpiry),
+    },
+  ),
+
+  // ─── G2 · Бош экраннинг қолган бўлимлари (R3 4-тўплам) ──────────────────────────────────────────────────────
+  AvaGuideSections.wallet: AvaGuideSection(
+    id: AvaGuideSections.wallet,
+    moduleId: '',
+    bubbleModule: AvaBubbleModules.wallet,
+    titleKey: 'guide_wl_title',
+    bodyKey: 'guide_wl_body',
+    steps: [
+      AvaGuideStep(textKey: 'guide_wl_step1', spot: AvaGuideSpots.wlTopUp),
+      AvaGuideStep(textKey: 'guide_wl_step2', spot: AvaGuideSpots.wlRequests),
+      AvaGuideStep(textKey: 'guide_wl_step3', spot: AvaGuideSpots.wlWithdraw),
+    ],
+    tips: {
+      AvaGuideTriggers.wlBirth:
+          AvaGuideTip(textKey: 'guide_wl_tip_birth', actionKey: 'birth_req_enter', action: AvaGuideActions.birthday),
+      AvaGuideTriggers.wlTelegram: AvaGuideTip(textKey: 'guide_wl_tip_telegram'),
+    },
+  ),
+  AvaGuideSections.adCenter: AvaGuideSection(
+    id: AvaGuideSections.adCenter,
+    moduleId: '',
+    bubbleModule: AvaBubbleModules.adCenter,
+    titleKey: 'guide_adc_title',
+    bodyKey: 'guide_adc_body',
+    steps: [
+      AvaGuideStep(textKey: 'guide_adc_step1', spot: AvaGuideSpots.adcTile),
+      AvaGuideStep(textKey: 'guide_adc_step2', spot: AvaGuideSpots.adcContinue),
+    ],
+    tips: {
+      AvaGuideTriggers.adcSelected: AvaGuideTip(textKey: 'guide_adc_tip_selected', spot: AvaGuideSpots.adcContinue),
+    },
+  ),
+  // Бош экран қидируви — алоҳида экран эмас: таништирув йўқ, фақат маслаҳатлар (4.3).
+  AvaGuideSections.homeSearch: AvaGuideSection(
+    id: AvaGuideSections.homeSearch,
+    moduleId: '',
+    bubbleModule: '',
+    titleKey: '',
+    bodyKey: '',
+    steps: [],
+    tips: {
+      AvaGuideTriggers.hsFocus: AvaGuideTip(textKey: 'guide_hs_tip_focus'),
+      AvaGuideTriggers.hsNone: AvaGuideTip(textKey: 'guide_hs_tip_none'),
+    },
+  ),
+  AvaGuideSections.allServices: AvaGuideSection(
+    id: AvaGuideSections.allServices,
+    moduleId: '',
+    bubbleModule: AvaBubbleModules.allServices,
+    titleKey: 'guide_all_title',
+    bodyKey: 'guide_all_body',
+    steps: [AvaGuideStep(textKey: 'guide_all_step1', spot: AvaGuideSpots.allFirst)],
+    tips: {},
+  ),
+  AvaGuideSections.ev: AvaGuideSection(
+    id: AvaGuideSections.ev,
+    moduleId: 'ev_charging',
+    bubbleModule: AvaBubbleModules.ev,
+    titleKey: 'guide_ev_title',
+    bodyKey: 'guide_ev_body',
+    steps: [
+      // ①② — харита белгиси ва станция варағи (белгилар харитада, варақ — алоҳида): фақат матн.
+      AvaGuideStep(textKey: 'guide_ev_step1'),
+      AvaGuideStep(textKey: 'guide_ev_step2'),
+      AvaGuideStep(textKey: 'guide_ev_step3', spot: AvaGuideSpots.evTrip),
+    ],
+    tips: {
+      AvaGuideTriggers.evGuest:
+          AvaGuideTip(textKey: 'guide_ev_tip_guest', actionKey: 'tour_btn_register', action: AvaGuideActions.register),
+      AvaGuideTriggers.evCard: AvaGuideTip(textKey: 'guide_ev_tip_card'),
+      AvaGuideTriggers.evNoGps: AvaGuideTip(textKey: 'guide_ev_tip_no_gps'),
+      AvaGuideTriggers.evAdd: AvaGuideTip(textKey: 'guide_ev_tip_add'),
+    },
+  ),
+  // Бизнес харитаси — харита (расмли эълон тасмаси эмас): ном бўйича қидирув фойдали, қадам қолди.
+  AvaGuideSections.businessMap: AvaGuideSection(
+    id: AvaGuideSections.businessMap,
+    moduleId: 'business_map',
+    bubbleModule: AvaBubbleModules.businessMap,
+    titleKey: 'guide_bm_title',
+    bodyKey: 'guide_bm_body',
+    steps: [
+      AvaGuideStep(textKey: 'guide_bm_step1', spot: AvaGuideSpots.bmSearch),
+      AvaGuideStep(textKey: 'guide_bm_step2', spot: AvaGuideSpots.bmChips),
+      AvaGuideStep(
+          textKey: 'guide_bm_step3', spot: AvaGuideSpots.bmAdd, actionKey: 'bizmap_add_mine', action: AvaGuideActions.add),
+    ],
+    tips: {
+      AvaGuideTriggers.bmEmpty:
+          AvaGuideTip(textKey: 'guide_bm_tip_empty', actionKey: 'bizmap_add_mine', action: AvaGuideActions.add),
+      AvaGuideTriggers.bmGps: AvaGuideTip(textKey: 'guide_bm_tip_gps'),
+    },
+  ),
+  AvaGuideSections.relatives: AvaGuideSection(
+    id: AvaGuideSections.relatives,
+    moduleId: 'circles',
+    bubbleModule: AvaBubbleModules.relatives,
+    titleKey: 'guide_rel_title',
+    bodyKey: 'guide_rel_body',
+    steps: [
+      AvaGuideStep(textKey: 'guide_rel_step1', spot: AvaGuideSpots.relTabs),
+      AvaGuideStep(
+          textKey: 'guide_rel_step2',
+          spot: AvaGuideSpots.relAdd,
+          actionKey: 'rel_form_add_title',
+          action: AvaGuideActions.addRelative),
+      AvaGuideStep(textKey: 'guide_rel_step3', spot: AvaGuideSpots.relEvent),
+    ],
+    tips: {
+      AvaGuideTriggers.relEmpty: AvaGuideTip(
+          textKey: 'guide_rel_tip_empty', actionKey: 'rel_form_add_title', action: AvaGuideActions.addRelative),
+      AvaGuideTriggers.relDatesEmpty: AvaGuideTip(textKey: 'guide_rel_tip_dates_empty', spot: AvaGuideSpots.relEvent),
+      AvaGuideTriggers.relTree: AvaGuideTip(textKey: 'guide_rel_tip_tree'),
+    },
+  ),
+  // «Туғилган кунингизни киритинг» карточкаси — фақат маслаҳат (4.8).
+  AvaGuideSections.birthday: AvaGuideSection(
+    id: AvaGuideSections.birthday,
+    moduleId: '',
+    bubbleModule: '',
+    titleKey: '',
+    bodyKey: '',
+    steps: [],
+    tips: {AvaGuideTriggers.bdCard: AvaGuideTip(textKey: 'guide_bd_tip_card')},
+  ),
+  AvaGuideSections.avagram: AvaGuideSection(
+    id: AvaGuideSections.avagram,
+    moduleId: 'tv_market',
+    bubbleModule: AvaBubbleModules.avagram,
+    titleKey: 'guide_tv_title',
+    bodyKey: 'guide_tv_body',
+    steps: [
+      AvaGuideStep(textKey: 'guide_tv_step1', spot: AvaGuideSpots.tvTabs),
+      AvaGuideStep(textKey: 'guide_tv_step2'),
+      AvaGuideStep(
+          textKey: 'guide_tv_step3',
+          spot: AvaGuideSpots.tvPublish,
+          actionKey: 'tv_publish_fab',
+          action: AvaGuideActions.publish),
+    ],
+    tips: {
+      AvaGuideTriggers.tvLike: AvaGuideTip(textKey: 'guide_tv_tip_like'),
+      AvaGuideTriggers.tvEmpty:
+          AvaGuideTip(textKey: 'guide_tv_tip_empty', actionKey: 'tv_publish_fab', action: AvaGuideActions.publish),
     },
   ),
 };

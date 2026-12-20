@@ -39,7 +39,7 @@ Set<String> _keys(AvaGuideSection s) => {
     };
 
 /// Кирилл матнидаги рухсат этилган лотин сўзлар (бренд/қисқартма).
-final _latinOk = RegExp(r'AVA|QR|GPS|Telegram|PDF|/deposit|Payme|Click|Paynet');
+final _latinOk = RegExp(r'AVAGram|AVA|QR|GPS|Telegram|PDF|/deposit|Payme|Click|Paynet');
 
 final _navKey = GlobalKey<NavigatorState>();
 
@@ -67,7 +67,27 @@ void main() {
         AvaGuideSections.vacancies,
         AvaGuideSections.tutors,
         AvaGuideSections.restaurants,
+        AvaGuideSections.intercity,
+        AvaGuideSections.localTaxi,
+        AvaGuideSections.marshrut,
+        AvaGuideSections.yukLocal,
+        AvaGuideSections.yukIntercity,
+        AvaGuideSections.insurance,
+        AvaGuideSections.wallet,
+        AvaGuideSections.adCenter,
+        AvaGuideSections.homeSearch,
+        AvaGuideSections.allServices,
+        AvaGuideSections.ev,
+        AvaGuideSections.businessMap,
+        AvaGuideSections.relatives,
+        AvaGuideSections.birthday,
+        AvaGuideSections.avagram,
       ]));
+      // Фақат маслаҳат (алоҳида экран эмас): таништирув ва «Бу экран ҳақида» йўқ.
+      for (final id in [AvaGuideSections.homeSearch, AvaGuideSections.birthday]) {
+        expect(kAvaGuideSections[id]!.steps, isEmpty, reason: id);
+        expect(kAvaGuideSections[id]!.tips, isNotEmpty, reason: id);
+      }
     });
 
     for (final s in _g2.values) {
@@ -135,6 +155,27 @@ void main() {
       expect(_cyr['home_market_china_slogan'], isNot(contains('буюртма')));
       expect(_lat['home_market_china_slogan'], isNot(contains('buyurtma')));
       expect(_ru['home_market_china_slogan']!.toLowerCase(), isNot(contains('заказ')));
+    });
+
+    test('Маршрут: «Кейинроқ эслатиш» изоҳи — ҳақиқий хатти-ҳаракат (15/30 дақиқадан кейин эслатма)', () {
+      for (final m in [_cyr, _lat, _ru]) {
+        expect(m['marshrut_remind_later_hint'], allOf(contains('15'), contains('30')));
+      }
+      expect(_cyr['marshrut_remind_later_hint'], isNot(contains('Ҳайдовчи пайдо бўлса')));
+    });
+
+    test('Қариндошлар: uz_Cyrl матнида лотин ҳарфи йўқ', () {
+      for (final k in [
+        'rel_tab_dates',
+        'rel_tooltip_add_event',
+        'rel_empty_dates',
+        'rel_birthday_subtitle',
+        'rel_delete_self_forbidden',
+        'rel_field_degree',
+      ]) {
+        expect(_cyr[k]!.replaceAll(RegExp(r'\{\w+\}'), '').contains(RegExp('[A-Za-z]')), isFalse, reason: k);
+      }
+      expect(_cyr['rel_tab_dates'], '📅 Саналар');
     });
   });
 

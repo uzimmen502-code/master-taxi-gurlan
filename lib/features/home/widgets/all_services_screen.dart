@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/ava_tokens.dart';
+import '../../assistant/floating/ava_bubble_controller.dart' show AvaBubbleModules, AvaBubbleScope;
+import '../../assistant/guide/ava_guide.dart';
 import '../home_directions.dart' show kHomeAllServicesTitleKey;
 import '../home_module_gate.dart';
 import 'service_circle_tile.dart';
@@ -25,7 +27,10 @@ class AllServicesScreen extends StatelessWidget {
         .where((e) => HomeModuleGate.showInGrid(e.gate))
         .toList(growable: false);
 
-    return Scaffold(
+    // Бўлим йўриқномаси (эга 2026-12-20, G2): ① биринчи доира — хизмат очилади.
+    return AvaBubbleScope(module: AvaBubbleModules.allServices, child: AvaGuideEntry(
+      section: AvaGuideSections.allServices,
+      child: Scaffold(
       backgroundColor: c.bg,
       appBar: AppBar(
         backgroundColor: c.surface,
@@ -64,9 +69,11 @@ class AllServicesScreen extends StatelessWidget {
                 crossAxisSpacing: 6,
               ),
               itemCount: visible.length,
-              itemBuilder: (context, index) =>
-                  ServiceCircleTile(item: visible[index]),
+              itemBuilder: (context, index) => index == 0
+                  ? AvaGuideSpot(
+                      id: AvaGuideSpots.allFirst, radius: 24, child: ServiceCircleTile(item: visible[index]))
+                  : ServiceCircleTile(item: visible[index]),
             ),
-    );
+    )));
   }
 }

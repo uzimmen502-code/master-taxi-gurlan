@@ -15,6 +15,8 @@ import '../../../core/utils/map_launcher.dart';
 import '../../../models/ev_charging_station.dart';
 import '../../../repositories/ev_station_repository.dart';
 import '../../../services/location_service.dart';
+import '../../assistant/floating/ava_bubble_controller.dart' show AvaBubbleModules, AvaBubbleScope;
+import '../../assistant/guide/ava_guide.dart';
 import '../../onboarding/screens/onboarding_screen.dart';
 import '../controllers/ev_charging_map_controller.dart';
 import '../controllers/ev_navigation_session_controller.dart';
@@ -53,8 +55,18 @@ class EvChargingMapScreen extends StatelessWidget {
 class EvChargingAnonymousGate extends StatelessWidget {
   const EvChargingAnonymousGate({super.key});
 
+  void _register(BuildContext context) {
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const OnboardingScreen()),
+      (_) => false,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    // Йўриқнома (эга 2026-12-20, G2): меҳмон — рўйхатдан ўтиш маслаҳати (бир марта).
+    avaGuideTip(context, AvaGuideSections.ev, AvaGuideTriggers.evGuest,
+        actions: {AvaGuideActions.register: () => _register(context)});
     return Scaffold(
       backgroundColor: AppColors.scaffold,
       appBar: AppBar(title: Text('⚡ ${context.tr('ev_guest_gate_title')}')),
@@ -76,12 +88,7 @@ class EvChargingAnonymousGate extends StatelessWidget {
                 width: double.infinity,
                 height: 48,
                 child: ElevatedButton(
-                  onPressed: () {
-                    Navigator.of(context).pushAndRemoveUntil(
-                      MaterialPageRoute(builder: (_) => const OnboardingScreen()),
-                      (_) => false,
-                    );
-                  },
+                  onPressed: () => _register(context),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.buttonFill,
                     foregroundColor: AppColors.onPrimary,
@@ -135,6 +142,8 @@ class _EvChargingMapViewState extends State<_EvChargingMapView>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // Бўлим йўриқномаси (эга 2026-12-20, G2): ① станция белгиси ② «Бўш/Банд» ③ «Сафар ёрдамчиси».
+    avaGuideEnter(context, AvaGuideSections.ev);
     // Тезкор панелдан GPS ёқилса — илова ёпилмайди, шунинг учун хизмат ҳолатини ҳам тинглаймиз.
     if (!kIsWeb) {
       try {
@@ -202,6 +211,8 @@ class _EvChargingMapViewState extends State<_EvChargingMapView>
             ) /
             1000
         : null;
+    // Йўриқнома (G2): маълумот фойдаланувчилардан — ҳолатини белгилаш маслаҳати (бир марта; варақ ёпилгач).
+    avaGuideTip(context, AvaGuideSections.ev, AvaGuideTriggers.evCard);
     showModalBottomSheet<void>(
       context: context,
       shape: const RoundedRectangleBorder(
@@ -245,7 +256,7 @@ class _EvChargingMapViewState extends State<_EvChargingMapView>
     // Харита бутун экранда: AppBar ва AC/DC филтр чиплари йўқ (эга қарори,
     // 2026-10-16). Филтр мантиқи контроллерда қолган, лекин UI йўқ —
     // харита доим барча станцияларни кўрсатади.
-    return EvChargingMapLayout(
+    return AvaBubbleScope(module: AvaBubbleModules.ev, child: EvChargingMapLayout(
       loading: controller.loading,
       // [EvChargingMapController.error] — l10n КАЛИТИ (`loc_err_*`); аввал калит ўзи экранда кўринарди (аудит 12-07).
       errorText: evMapErrorText(context.tr, controller.error),
@@ -266,7 +277,7 @@ class _EvChargingMapViewState extends State<_EvChargingMapView>
           bottom: MediaQuery.paddingOf(context).bottom,
         ),
       ),
-    );
+    ));
   }
 
   /// ⚡ Сафар ёрдамчиси. GPS бўлмаса очилмайди — режа бошланғич нуқтасиз
@@ -276,6 +287,7 @@ class _EvChargingMapViewState extends State<_EvChargingMapView>
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(context.tr('ev_trip_location_missing'))),
       );
+      avaGuideTip(context, AvaGuideSections.ev, AvaGuideTriggers.evNoGps);
       return;
     }
     final phone =
@@ -305,6 +317,8 @@ class _EvChargingMapViewState extends State<_EvChargingMapView>
   ) async {
     final phone = canonicalPhoneId(FirebaseAuth.instance.currentUser?.phoneNumber ?? '');
     if (phone.length < 9) return; // Гейт allaqachon юқорида — назарий ҳимоя.
+    // Йўриқнома (G2): станция қўшиш пуллик — аввал тариф, кейин шакл (бир марта).
+    avaGuideTip(context, AvaGuideSections.ev, AvaGuideTriggers.evAdd, anyScreen: true);
 
     final tariff = await showModalBottomSheet<EvStationTariff>(
       context: context,

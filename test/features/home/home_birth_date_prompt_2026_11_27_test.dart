@@ -72,7 +72,9 @@ void main() {
     final card = cards.substring(i, cards.indexOf("'vacancies' =>", i));
     expect(card.contains("context.tr('home_lite_birth_title')"), isTrue);
     expect(card.contains("context.tr('home_lite_birth_caption')"), isTrue);
-    expect(card.contains('onTap: a.openUserInfo'), isTrue);
+    // G2 (эга 2026-12-20): босилганда аввал робот маслаҳати (бир марта), кейин ўша профил экрани.
+    expect(card.contains('a.openUserInfo()'), isTrue);
+    expect(card.contains('AvaGuideTriggers.bdCard'), isTrue);
     expect(src.contains('openUserInfo: () => openUserInfoScreen(context),'), isTrue);
     // Эга 2026-11-29: битта ҳисоб — туғилган кун карточкаси ва танишув изоҳи бир хил қоидада.
     expect(src.contains('final birthMissing = birthDatePromptVisibleFor('), isTrue);

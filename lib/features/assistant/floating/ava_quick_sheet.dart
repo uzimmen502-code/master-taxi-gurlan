@@ -30,47 +30,50 @@ import 'ava_robot.dart';
 
 /// Робот варақаси тугмалари (эга 2026-12-17: савол-жавоб AI'си ёпилади, робот — AI'сиз тугмалар; тур ⑦ қадами
 /// матнидаги тартиб). Ҳар бири МАВЖУД экранни очади ([runAvaRobotButton]) — AI модели чақирилмайди.
-/// Эга 2026-12-18: 6-тугма «Қаердан олсам арзон?» ([AvaRobotButton.where]) — мавжуд нарх қидируви ([PriceSearchScreen]).
-enum AvaRobotButton { orders, money, cheap, where, today, tour }
+/// Эга 2026-12-18: «Қаердан олсам арзон?» ([AvaRobotButton.where]) — мавжуд нарх қидируви ([PriceSearchScreen]).
+/// Эга 2026-12-20 (батч 153): «Бугун нима арзон» ўрнига БИРИНЧИ қаторда «Ҳудудингиздаги янгиликлар» ([AvaRobotButton.news]
+/// — дайжестнинг туман янгиликлари бўлими; номи шу бўлим сарлавҳаси калити `digest_s_news`, бир манба); «Бугун AVA'да»
+/// тугмаси номи — «AVA'да мени имкониятларим» (`robot_btn_today`; дайжест карточкасининг ўз сарлавҳаси ўзгармайди).
+enum AvaRobotButton { news, orders, money, where, today, tour }
 
 const kAvaRobotButtonKeys = <AvaRobotButton, String>{
+  AvaRobotButton.news: 'digest_s_news',
   AvaRobotButton.orders: 'robot_btn_orders',
   AvaRobotButton.money: 'robot_btn_money',
-  AvaRobotButton.cheap: 'robot_btn_cheap',
   AvaRobotButton.where: 'robot_btn_where',
   AvaRobotButton.today: 'robot_btn_today',
   AvaRobotButton.tour: 'robot_btn_tour',
 };
 
 const _kAvaRobotButtonIcons = <AvaRobotButton, IconData>{
+  AvaRobotButton.news: Icons.campaign_outlined,
   AvaRobotButton.orders: Icons.receipt_long_outlined,
   AvaRobotButton.money: Icons.account_balance_wallet_outlined,
-  AvaRobotButton.cheap: Icons.local_offer_outlined,
   AvaRobotButton.where: Icons.travel_explore_outlined,
   AvaRobotButton.today: Icons.wb_sunny_outlined,
   AvaRobotButton.tour: Icons.explore_outlined,
 };
 
-/// Тугма амали: «Буюртмаларим» — «Хабарлар» → «Буюртмалар» (`orders.all`); «Пулим нимага ечилди» — ҳамён (операциялар
-/// тарихи, `wallet.home`); «Бугун нима арзон» — «Бугун AVA'да» нархлар бўлимида; «Қаердан олсам арзон?» — нарх
-/// қидируви ([openAvaPriceSearch]); «Бугун AVA'да» — тўлиқ экран; «Иловани таништир» — тур ([AvaTourHub.request]).
-/// Нишонлар — ягона навигатор орқали (дарвоза ва телефон ўша ерда).
+/// Тугма амали: «Ҳудудингиздаги янгиликлар» — «Бугун AVA'да» туман янгиликлари бўлимида; «Буюртмаларим» — «Хабарлар»
+/// → «Буюртмалар» (`orders.all`); «Пулим нимага ечилди» — ҳамён (операциялар тарихи, `wallet.home`); «Қаердан олсам
+/// арзон?» — нарх қидируви ([openAvaPriceSearch]); «AVA'да мени имкониятларим» — дайжест тўлиқ экрани; «Иловани
+/// таништир» — тур ([AvaTourHub.request]). Нишонлар — ягона навигатор орқали (дарвоза ва телефон ўша ерда).
 /// [openDigest], [openPriceSearch] — тест учун (сукут [openAvaDigestScreen], [openAvaPriceSearch]).
 Future<void> runAvaRobotButton(
   BuildContext context,
   AvaRobotButton b, {
-  Future<void> Function(BuildContext context, {bool scrollToPrices})? openDigest,
+  Future<void> Function(BuildContext context, {bool scrollToNews})? openDigest,
   Future<void> Function(BuildContext context)? openPriceSearch,
 }) async {
   debugPrint('[AvaBubble] action=robot_button button=${b.name}');
   final digest = openDigest ?? openAvaDigestScreen;
   switch (b) {
+    case AvaRobotButton.news:
+      await digest(context, scrollToNews: true);
     case AvaRobotButton.orders:
       await AvaAgentRuntime.navigator.open(context, const AvaTarget('orders.all'));
     case AvaRobotButton.money:
       await AvaAgentRuntime.navigator.open(context, const AvaTarget('wallet.home'));
-    case AvaRobotButton.cheap:
-      await digest(context, scrollToPrices: true);
     case AvaRobotButton.where:
       await (openPriceSearch ?? openAvaPriceSearch)(context);
     case AvaRobotButton.today:

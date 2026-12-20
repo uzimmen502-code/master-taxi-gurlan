@@ -75,24 +75,37 @@ Future<NavigatorState> _pumpNav(WidgetTester tester) async {
 
 void main() {
   group('тугмалар ва AI кириши', () {
-    test('тартиб — тур ⑦ матнидагидек; калитлар 3 тилда (6-тугма «Қаердан олсам арзон?», эга 2026-12-18)', () {
+    test('тартиб — тур ⑦ матнидагидек; калитлар 3 тилда (батч 153: «Ҳудудингиздаги янгиликлар» биринчи, '
+        '«AVA\'да мени имкониятларим», «Бугун нима арзон» йўқ)', () {
       expect(AvaRobotButton.values, [
+        AvaRobotButton.news,
         AvaRobotButton.orders,
         AvaRobotButton.money,
-        AvaRobotButton.cheap,
         AvaRobotButton.where,
         AvaRobotButton.today,
         AvaRobotButton.tour,
       ]);
       final cyr = loadLang('uz_Cyrl');
       expect([for (final b in AvaRobotButton.values) cyr[kAvaRobotButtonKeys[b]]], [
+        'Ҳудудингиздаги янгиликлар',
         'Буюртмаларим',
         'Пулим нимага ечилди',
-        'Бугун нима арзон',
         'Қаердан олсам арзон?',
-        "Бугун AVA'да",
+        "AVA'да мени имкониятларим",
         'Иловани таништир',
       ]);
+      for (final (l, news, today) in [
+        ('uz_Cyrl', 'Ҳудудингиздаги янгиликлар', "AVA'да мени имкониятларим"),
+        ('uz_Latn', 'Hududingizdagi yangiliklar', "AVA'da meni imkoniyatlarim"),
+        ('ru', 'Новое в вашем районе', 'Мои возможности в AVA'),
+      ]) {
+        final m = loadLang(l);
+        expect(m[kAvaRobotButtonKeys[AvaRobotButton.news]], news, reason: '$l: тугма = дайжест бўлими сарлавҳаси');
+        expect(m['robot_btn_today'], today, reason: l);
+        expect(m['robot_btn_cheap'], isNull, reason: '$l: эски тугма калити олиб ташланди');
+        expect(m.values.any((v) => v.contains('«Бугун нима арзон»') || v.contains('«Bugun nima arzon»') ||
+            v.contains('«Что сегодня дешевле»')), isFalse, reason: '$l: йўқ тугмага ҳавола қолмасин');
+      }
       // Нарх қидируви экрани сарлавҳаси — тугма номи билан бир хил (учала тилда).
       for (final (l, want) in [('uz_Cyrl', 'Қаердан олсам арзон?'), ('uz_Latn', 'Qayerdan olsam arzon?'), ('ru', 'Где купить дешевле?')]) {
         final m = loadLang(l);
@@ -273,14 +286,14 @@ void main() {
       });
     }
 
-    testWidgets('нишонлар: буюртмалар → orders.all, пул → wallet.home, арзон → нархлар бўлими, қаердан → нарх '
-        'қидируви, бугун → тўлиқ экран, таништир → тур', (tester) async {
+    testWidgets('нишонлар: янгиликлар → дайжест туман янгиликлари бўлими, буюртмалар → orders.all, пул → wallet.home, '
+        'қаердан → нарх қидируви, имкониятларим → тўлиқ экран, таништир → тур', (tester) async {
       await _pumpNav(tester);
       final fake = _Nav();
       AvaAgentRuntime.navigator = fake;
       final digest = <bool>[];
       var priceSearch = 0;
-      Future<void> openDigest(BuildContext _, {bool scrollToPrices = false}) async => digest.add(scrollToPrices);
+      Future<void> openDigest(BuildContext _, {bool scrollToNews = false}) async => digest.add(scrollToNews);
       final ctx = _navKey.currentContext!;
       final tour = AvaTourHub.requests.value;
       for (final b in AvaRobotButton.values) {

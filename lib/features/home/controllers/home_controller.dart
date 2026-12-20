@@ -11,9 +11,29 @@ import '../../dating/services/dating_youth_promo_service.dart';
 
 /// Бош экран controller'и — фойдаланувчи, интернет, бир марталик agro promo.
 class HomeController extends ChangeNotifier {
-  HomeController() {
-    _init();
+  /// [roleSync] / [autoInit] — фақат тест учун (Firebase'сиз); сукут — ҳозирги [UserRoleSync] ва тўлиқ `_init`.
+  HomeController({
+    Future<String> Function()? roleSync,
+    bool autoInit = true,
+  }) : _roleSync = roleSync ?? (() => UserRoleSync().syncToPreferences()) {
+    if (autoInit) _init();
   }
+
+  final Future<String> Function() _roleSync;
+
+  /// Шу ишга туширишда бош экран роль синхронини бошладими (splash остида). Бошлаган бўлса splash'дан кейинги
+  /// такрорий синхрон (`main.dart` `_deferredMobileBootstrap`) ортиқча `users/{id}` ўқиши бўларди (V1, эга 2026-12-20).
+  static bool _roleSyncStarted = false;
+
+  /// Splash'дан кейин роль синхрони керакми: онбординг ўтган ВА бош экран уни ҳали бошламаган (кириш тиклаш, ҳудуд
+  /// танлаш экранлари — аввалгидек).
+  static bool needsDeferredRoleSync(bool onboardingDone) => onboardingDone && !_roleSyncStarted;
+
+  @visibleForTesting
+  static void debugResetRoleSyncStarted() => _roleSyncStarted = false;
+
+  /// Охирги `_loadUser` чақируви — эскироқ (секинроқ) синхрон натижаси янгисининг устига ёзмасин.
+  int _loadGen = 0;
 
   // UI qatlami `user_default_name` ni ko'rsatadi; bu yerda offline fallback.
   String name = '';
@@ -41,13 +61,32 @@ class HomeController extends ChangeNotifier {
     await DatingYouthPromoService.maybeShowOnAppOpen();
   }
 
+  /// V1 (эга 2026-12-20, splash тезлиги): телефон/исм/жинс қурилмадан ДАРҲОЛ — ҳамён оқими, исм, ўқилмаганлар,
+  /// ҳайдовчи роллари роль синхронини (сервер-биринчи `users/{id}` ўқиши, 1+ RTT) кутмайди. Роль фақат сервер
+  /// синхронидан ([UserRoleSync]); у тугагач prefs қайта ўқилади (синхрон пайтида кириш/профил ёзган бўлса — шу ютади).
+  /// Ҳуқуқ серверда — бу ердаги қийматлар фақат кўрсатиш/йўналтириш учун.
   Future<void> _loadUser() async {
+    final gen = ++_loadGen;
     final prefs = await SharedPreferences.getInstance();
-    role = await UserRoleSync().syncToPreferences();
-    name = (prefs.getString('user_name') ?? '').trim();
-    gender = prefs.getString('user_gender') ?? 'male';
-    phone = phoneDigits(prefs.getString('user_phone') ?? '');
+    if (_applyDeviceUser(prefs) && !_disposed) notifyListeners();
+    _roleSyncStarted = true;
+    final syncedRole = await _roleSync();
+    if (gen != _loadGen) return;
+    role = syncedRole;
+    _applyDeviceUser(prefs);
     if (!_disposed) notifyListeners();
+  }
+
+  /// Қурилмадаги фойдаланувчи майдонлари; ўзгарган бўлса `true`.
+  bool _applyDeviceUser(SharedPreferences prefs) {
+    final n = (prefs.getString('user_name') ?? '').trim();
+    final g = prefs.getString('user_gender') ?? 'male';
+    final p = phoneDigits(prefs.getString('user_phone') ?? '');
+    final changed = n != name || g != gender || p != phone;
+    name = n;
+    gender = g;
+    phone = p;
+    return changed;
   }
 
   /// Бош саҳифада «Админ панели» — `ProfileScreen` билан бир xил мантик.

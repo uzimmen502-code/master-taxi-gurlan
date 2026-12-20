@@ -12,7 +12,6 @@ import 'package:ava_gurlan/features/home/widgets/ava_tab_shell.dart';
 import 'package:ava_gurlan/features/supermarket/domain/sm_holiday.dart';
 import 'package:ava_gurlan/models/service_module_config.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show RenderClipRect;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -184,136 +183,168 @@ void main() {
 
   tearDown(ServiceConfigHolder.resetForTest);
 
-  group('давра (соф): 8 с периметрда доим мўралаб, 2 с сузиш', () {
+  group('давра (соф): деворда ≈9 с (жонли), ≈1 с сакраш (итарилиш → учиш → қўниш)', () {
     const lane = (top: 200.0, bottom: 560.0);
     const robot = 83.0;
-    AvaWanderLoop loop0() => AvaWanderLoop(size: _size, lane: lane, robot: robot);
+    AvaWanderWalls walls0() => AvaWanderWalls(size: _size, lane: lane, robot: robot);
     const hidden = (1 - kAvaWanderEdgeVisible) * robot;
 
-    // Эга 2026-12-20: тепа томон йўқ — «U» йўл (чап, паст, ўнг).
-    bool onPerimeter(AvaWanderLoop l, Offset p) =>
-        (p.dx - l.left).abs() < 1e-6 ||
-        (p.dx - l.right).abs() < 1e-6 ||
-        (p.dy - l.bottom).abs() < 1e-6;
+    List<AvaWanderCycle> chain(int seed, int n) {
+      final rng = math.Random(seed);
+      final w = walls0();
+      final out = <AvaWanderCycle>[avaWanderCycle(rng, w, rightWall: true, startY: 400)];
+      for (var i = 1; i < n; i++) {
+        final p = out.last;
+        out.add(avaWanderCycle(rng, w, rightWall: !p.rightWall, startY: p.jumpToY));
+      }
+      return out;
+    }
 
-    test('ном берилган константалар: давра 10 с, 8 с / 2 с', () {
+    test('ном берилган константалар: давра 10 с, девор 9 с / сакраш 1 с', () {
       expect(kAvaWanderCycle, const Duration(seconds: 10));
-      expect(kAvaWanderEdgeShare, 0.8);
-      expect(kAvaWanderEdgeSeconds, closeTo(8, 1e-9));
-      expect(kAvaWanderFloatSeconds, closeTo(2, 1e-9));
+      expect(kAvaWanderWallShare, 0.9);
+      expect(kAvaWanderWallSeconds, closeTo(9, 1e-9));
+      expect(kAvaWanderJumpSeconds, closeTo(1, 1e-9));
+      expect(kAvaWanderPushShare + kAvaWanderLandShare, lessThan(0.5));
     });
 
-    test('вақт тақсимоти: даврнинг 80 % — периметр (мўралаш), 20 % — сузиш (seed 42, 50 давра)', () {
-      final rng = math.Random(42);
-      var edge = 0, all = 0;
-      var c = avaWanderCycle(rng, loop0(), start: 0);
-      for (var k = 0; k < 50; k++) {
-        for (var s = 0.0; s < 10; s += 0.01) {
-          all++;
-          if (avaWanderPose(c, s).edge) edge++;
-        }
-        c = avaWanderCycle(rng, c.loop, start: c.floatTo);
+    test('вақт тақсимоти: 90 % деворда, 10 % сакраш; сакраш ичида итарилиш → учиш → қўниш', () {
+      var wall = 0, all = 0;
+      for (var s = 0.0; s < 10; s += 0.001) {
+        all++;
+        if (avaJumpPhase(s) == null) wall++;
       }
-      expect(edge / all, closeTo(0.8, 0.002));
+      expect(wall / all, closeTo(0.9, 0.002));
+      expect(avaJumpPhase(8.99), isNull);
+      expect(avaJumpPhase(9.05), AvaJumpPhase.push);
+      expect(avaJumpPhase(9.5), AvaJumpPhase.flight);
+      expect(avaJumpPhase(9.95), AvaJumpPhase.land);
     });
 
-    test('периметр қисмида доим периметрда ва мўралаш ҳолатида: чап/ўнгда ярим яширинган ва қия', () {
-      final rng = math.Random(7);
-      final l = loop0();
-      for (var k = 0; k < 20; k++) {
-        final c = avaWanderCycle(rng, l, start: rng.nextDouble() * l.length);
-        for (var s = 0.0; s < kAvaWanderEdgeSeconds; s += 0.05) {
+    test('фақат чап ва ўнг деворда (тепа/паст бўйлаб юриш йўқ): ярим яширинган ва ичкарига қия', () {
+      final w = walls0();
+      for (final c in chain(7, 30)) {
+        for (var s = 0.0; s < kAvaWanderWallSeconds; s += 0.05) {
           final p = avaWanderPose(c, s);
-          expect(p.edge, isTrue, reason: '$s');
-          expect(onPerimeter(l, p.at), isTrue, reason: '$s $p');
-          if (p.kind == AvaWanderKind.edgeLeft) {
-            expect(p.at.dx, -hidden, reason: 'ярим яширинган');
+          expect(p.at.dx, c.rightWall ? w.right : w.left, reason: '$s');
+          expect(p.kind, c.rightWall ? AvaWanderKind.edgeRight : AvaWanderKind.edgeLeft);
+          expect(p.tilt, c.rightWall ? -kAvaWanderEdgeTilt : kAvaWanderEdgeTilt);
+        }
+        expect(w.left, -hidden);
+        expect(w.right + robot, _size.width + hidden);
+      }
+    });
+
+    test('кафтлар: ушлаб турган кафт экранда қимирламайди, иккинчиси янги жойга ўтади (навбат билан)', () {
+      var anchored = 0, reaching = 0, switches = 0;
+      for (final c in chain(3, 20)) {
+        var prevY = avaClimbY(c, 0);
+        var prevA = avaClimbGripA(prevY);
+        for (var s = 1 / 120; s < kAvaWanderWallSeconds; s += 1 / 120) {
+          final y = avaClimbY(c, s);
+          final a = avaClimbGripA(y);
+          if (a != prevA) switches++;
+          if (a == prevA && (y - prevY).abs() > 1e-6) {
+            final h0 = avaClimbHands(prevY), h1 = avaClimbHands(y);
+            final grip0 = a ? prevY + h0.a : prevY + h0.b;
+            final grip1 = a ? y + h1.a : y + h1.b;
+            expect(grip1, closeTo(grip0, 1e-9), reason: 'ушлаган кафт маҳкам ($s)');
+            anchored++;
+            final free0 = a ? prevY + h0.b : prevY + h0.a;
+            final free1 = a ? y + h1.b : y + h1.a;
+            if ((free1 - free0).abs() > 1e-6) reaching++;
           }
-          if (p.kind == AvaWanderKind.edgeRight) {
-            expect(p.at.dx + robot, _size.width + hidden, reason: 'ярим яширинган');
+          prevY = y;
+          prevA = a;
+        }
+      }
+      expect(anchored, greaterThan(1000));
+      expect(reaching, greaterThan(1000), reason: 'иккинчи кафт янги жойга ўтади');
+      expect(switches, greaterThan(20), reason: 'навбат билан алмашади');
+    });
+
+    test('сакраш: қўллар билан итарилади (деворга босилиб), учади, бошқа деворни ушлаб юмшоқ тўхтайди', () {
+      final w = walls0();
+      for (final c in chain(5, 20)) {
+        final push = avaWanderPose(c, kAvaWanderWallSeconds + kAvaWanderJumpSeconds * kAvaWanderPushShare / 2);
+        // Итарилишда девор томонга босилади (экран четидан чуқурроқ).
+        expect(c.rightWall ? push.at.dx > w.right : push.at.dx < w.left, isTrue, reason: '$push');
+        final h = avaClimbHandsAt(c, kAvaWanderWallSeconds + 0.05);
+        expect(h, isNotNull, reason: 'итарилишда кафтлар бор');
+        expect(h!.rightWall, c.rightWall);
+        expect(avaClimbHandsAt(c, kAvaWanderWallSeconds + 0.5), isNull, reason: 'учишда кафтлар йўқ');
+        final land = avaClimbHandsAt(c, 9.95);
+        expect(land, isNotNull, reason: 'қўнишда деворни ушлайди');
+        expect(land!.rightWall, !c.rightWall);
+        // Қўниш юмшоқ: охирги кадрларда тезлик камайиб нолга яқинлашади.
+        final a = avaWanderPose(c, 9.90).at, b = avaWanderPose(c, 9.95).at, e = avaWanderPose(c, 10).at;
+        expect((e - b).distance, lessThan((b - a).distance + 1e-9));
+        expect((e - Offset(c.rightWall ? w.left : w.right, c.jumpToY)).distance, lessThan(1e-9));
+      }
+    });
+
+    test('табиий хилма-хиллик: баландлик, йўналиш, масофа, тезлик ва тўхташлар ҳар сафар бошқача', () {
+      final cs = chain(42, 200);
+      final takeoffs = cs.map((c) => c.takeoffY.round()).toSet();
+      final landings = cs.map((c) => c.jumpToY.round()).toSet();
+      final segCounts = cs.map((c) => c.segs.length).toSet();
+      var up = 0, down = 0, pauses = 0;
+      final durations = <int>{};
+      for (final c in cs) {
+        for (final s in c.segs) {
+          if (s.pause) {
+            pauses++;
+          } else {
+            s.y1 > s.y0 ? down++ : up++;
           }
-          expect(p.kind, isNot(AvaWanderKind.edgeTop), reason: 'тепа томон йўқ (эга 12-20)');
-          expect(p.at.dy, greaterThanOrEqualTo(lane.top - 1e-9), reason: 'экраннинг тепа қисмида юрмайди');
+          durations.add(((s.t1 - s.t0) * 100).round());
+        }
+      }
+      expect(takeoffs.length, greaterThan(120));
+      expect(landings.length, greaterThan(120));
+      expect(segCounts.length, greaterThanOrEqualTo(3));
+      expect(up, greaterThan(100));
+      expect(down, greaterThan(100));
+      expect(pauses, greaterThan(200));
+      expect(durations.length, greaterThan(50));
+      // Бир хил seed — бир хил йўл (тестлар учун детерминистик).
+      expect(chain(42, 5).map((c) => c.takeoffY), cs.take(5).map((c) => c.takeoffY));
+    });
+
+    test('хавфсиз оралиқ: ҳамма пайтда тепа/паст чегара ичида (ёй ҳам тепадан чиқмайди)', () {
+      final w = walls0();
+      for (final c in chain(11, 40)) {
+        for (var s = 0.0; s <= 10; s += 0.01) {
+          final p = avaWanderPose(c, s).at;
+          expect(p.dy, inInclusiveRange(lane.top - 1e-6, lane.bottom + 1e-6), reason: '$s');
+          expect(p.dx, inInclusiveRange(w.left - kAvaWanderPushDepth - 1e-6, w.right + kAvaWanderPushDepth + 1e-6));
         }
       }
     });
 
-    test('«U» йўл: чап 18°, паст −8°, ўнг −18°; тепа томон йўқ; учида орқага қайтади', () {
-      final l = loop0();
-      final w = l.right - l.left, h = l.bottom - l.top;
-      expect(l.length, closeTo(2 * h + w, 1e-9));
-      expect(l.point(h / 2).tilt, closeTo(kAvaWanderEdgeTilt, 1e-9));
-      expect(l.point(h + w / 2).tilt, closeTo(kAvaWanderBottomTilt, 1e-9));
-      expect(l.point(h + w + h / 2).tilt, closeTo(-kAvaWanderEdgeTilt, 1e-9));
-      for (var d = -l.length; d < 3 * l.length; d += 5) {
-        final p = l.point(d);
-        expect(p.tilt.abs(), lessThan(math.pi / 4), reason: 'ҳеч қаерда тескари эмас');
-        expect(p.kind, isNot(AvaWanderKind.edgeTop));
-        expect(p.at.dy, greaterThanOrEqualTo(lane.top - 1e-9), reason: '$d');
-      }
-      // Ўнг четнинг тепасига етгач — тепадан ўтмай орқага қайтади.
-      expect((l.point(l.length + 10).at - l.point(l.length - 10).at).distance, lessThan(1e-6));
-      expect((l.point(-10).at - l.point(10).at).distance, lessThan(1e-6));
-    });
-
-    test('ҳаракат тўхтовсиз ва силлиқ: кадрлар орасида сакраш йўқ (давра чегарасида ҳам)', () {
-      final rng = math.Random(3);
-      final l = loop0();
-      var c = avaWanderCycle(rng, l, start: 100);
-      var prev = avaWanderPose(c, 0);
-      for (var k = 0; k < 10; k++) {
+    test('ҳаракат узилмайди: кадрлар орасида катта сакраш йўқ, давралар чегарасида ҳам', () {
+      final cs = chain(9, 10);
+      var prev = avaWanderPose(cs.first, 0);
+      for (var i = 0; i < cs.length; i++) {
+        final c = cs[i];
+        if (i > 0) expect((avaWanderPose(c, 0).at - prev.at).distance, lessThan(1e-6), reason: 'давра чегараси');
         for (var s = 1 / 60; s <= 10 + 1e-9; s += 1 / 60) {
           final p = avaWanderPose(c, s);
-          expect((p.at - prev.at).distance, lessThan(25), reason: 'k=$k s=$s');
-          expect((avaLerpAngle(prev.tilt, p.tilt, 1) - prev.tilt).abs(), lessThan(0.25), reason: 'k=$k s=$s');
+          expect((p.at - prev.at).distance, lessThan(30), reason: 'i=$i s=$s');
           prev = p;
         }
-        c = avaWanderCycle(rng, l, start: c.floatTo);
-        expect((avaWanderPose(c, 0).at - prev.at).distance, lessThan(1e-6), reason: 'давра чегараси');
       }
     });
 
-    test('хавфсиз оралиқ: ҳамма пайтда тепа/паст чегара ичида (120 / 150 px га кирмайди)', () {
-      final rng = math.Random(11);
-      final l = loop0();
-      for (var k = 0; k < 40; k++) {
-        final c = avaWanderCycle(rng, l, start: rng.nextDouble() * l.length);
-        for (var s = 0.0; s <= 10; s += 0.05) {
-          final p = avaWanderPose(c, s).at;
-          // Эга 12-20: тепа томон йўқ — робот [lane.top] дан юқорига чиқмайди; пастки чегара — қатъий.
-          expect(p.dy, inInclusiveRange(lane.top - 1e-6, lane.bottom + 1e-6));
-          expect(p.dx, inInclusiveRange(l.left - 1e-6, l.right + 1e-6));
-        }
-      }
-    });
-
-    test('сузиш: робот тўлиқ кўринади (ўртасида), бошқа томонга ўтади', () {
-      final rng = math.Random(5);
-      final l = loop0();
-      for (var k = 0; k < 20; k++) {
-        final c = avaWanderCycle(rng, l, start: rng.nextDouble() * l.length);
-        final mid = avaWanderPose(c, 9);
-        expect(mid.kind, AvaWanderKind.float);
-        final a = avaWanderPose(c, kAvaWanderEdgeSeconds - 0.01).at;
-        final b = avaWanderPose(c, 10).at;
-        expect((b - a).distance, greaterThan(100), reason: 'бошқа жойга');
-      }
-    });
-
-    test('оралиқ нолга тенг (ётқизилган экран) — ҳамма нуқта ўша баландликда', () {
-      final l = AvaWanderLoop(size: const Size(640, 360), lane: (top: 140, bottom: 140), robot: robot);
-      final c = avaWanderCycle(math.Random(9), l, start: 50);
+    test('оралиқ нолга тенг (ётқизилган экран) — деворда ҳамма нуқта ўша баландликда', () {
+      final w = AvaWanderWalls(size: const Size(640, 360), lane: (top: 140, bottom: 140), robot: robot);
+      final c = avaWanderCycle(math.Random(9), w, rightWall: false, startY: 140);
       for (var s = 0.0; s <= 10; s += 0.1) {
-        expect(avaWanderPose(c, s).at.dy, inInclusiveRange(140 - 1e-9, 140 + 1e-9));
+        expect(avaWanderPose(c, s).at.dy, closeTo(140, 1e-9));
       }
     });
 
-    test('энг яқин периметр нуқтаси ва бурчакни қисқа йўл билан айлантириш', () {
-      final l = loop0();
-      for (final d in [30.0, 250.0, 500.0, 800.0, 1200.0]) {
-        expect(l.nearest(l.point(d).at), closeTo(l.wrap(d), 1e-6), reason: '$d');
-      }
-      // π → −18°: 180° орқага эмас, олдинга (қисқа йўл) айланади.
+    test('бурчакни қисқа йўл билан айлантириш', () {
       expect(avaLerpAngle(math.pi, -kAvaWanderEdgeTilt, 0.5), closeTo(math.pi + (math.pi - kAvaWanderEdgeTilt) / 2, 1e-9));
     });
 
@@ -425,52 +456,79 @@ void main() {
   });
 
   group('бош экранда эркин юриш', () {
-    testWidgets('давра: периметрга кириш → 8 с мўралаш → 2 с сузиш → яна периметр; ҳар пайт хавфсиз оралиқда',
+    testWidgets('давра: деворга кириш → ≈9 с деворда (кафтлар билан) → ≈1 с сакраш → бошқа девор; хавфсиз оралиқда',
         (t) async {
       await _pump(t);
       final lane = _lane(t);
-      await _until(t, () => _count('wander:edge') == 1);
+      await _until(t, () => _count('wander:wall') == 1);
       expect(_count('patrol'), 1);
-      // Периметрда мўралаётганда ер сояси йўқ.
       await t.pump(const Duration(milliseconds: 100));
+      expect(find.byKey(const ValueKey('ava_bubble_grip_a')), findsOneWidget, reason: 'деворда кафтлар');
+      expect(find.byKey(const ValueKey('ava_bubble_grip_b')), findsOneWidget);
+      final wallX = _at(t).dx;
       var spent = 0.1;
-      while (_count('wander:float') == 0) {
+      while (_count('wander:jump') == 0) {
+        await t.pump(const Duration(milliseconds: 50));
+        spent += 0.05;
+        expect(_at(t).dx, closeTo(wallX, 0.5), reason: 'фақат деворда (тепа/паст бўйлаб юриш йўқ)');
+      }
+      expect(spent, closeTo(9, 0.15), reason: '9 с деворда');
+      await t.pump(const Duration(milliseconds: 500));
+      expect(find.byKey(const ValueKey('ava_bubble_grip_a')), findsNothing, reason: 'учишда кафтлар йўқ');
+      spent = 0.5;
+      while (_count('wander:wall') == 1) {
         await t.pump(const Duration(milliseconds: 50));
         spent += 0.05;
       }
-      expect(spent, closeTo(8, 0.15), reason: '8 с периметр');
-      spent = 0;
-      while (_count('wander:edge') == 1) {
-        await t.pump(const Duration(milliseconds: 50));
-        spent += 0.05;
-      }
-      expect(spent, closeTo(2, 0.15), reason: '2 с сузиш');
-      final xs = <double>{};
+      expect(spent, closeTo(1, 0.15), reason: '1 с сакраш');
+      expect((_at(t).dx - wallX).abs(), greaterThan(_size.width / 2), reason: 'бошқа деворга ўтди');
       const hidden = (1 - kAvaWanderEdgeVisible) * kAvaBubbleSize;
+      final ys = <double>{};
       for (var i = 0; i < 250; i++) {
         await t.pump(const Duration(milliseconds: 100));
         final at = _at(t);
-        xs.add(at.dx.roundToDouble());
-        expect(at.dy, greaterThanOrEqualTo(lane.top - hidden - 0.5), reason: 'тепа чегара ($i)');
-        // Чизилган қисм хавфсиз оралиқ тепасидан юқорига чиқмайди: кесиш чизиғи — оралиқ тепаси.
-        final clip = t.renderObject<RenderClipRect>(find.byKey(const ValueKey('ava_bubble_safe_clip')));
-        expect(clip.clipBehavior, Clip.hardEdge);
-        expect(clip.localToGlobal(Offset(0, clip.clipper!.getClip(clip.size).top)).dy, closeTo(lane.top, 0.5));
+        ys.add(at.dy.roundToDouble());
+        expect(at.dy, greaterThanOrEqualTo(lane.top - 0.5), reason: 'тепа чегара ($i)');
         expect(at.dy, lessThanOrEqualTo(lane.bottom + 0.5), reason: 'пастки чегара ($i)');
-        expect(at.dx, greaterThanOrEqualTo(-hidden - 0.5));
-        expect(at.dx + kAvaBubbleSize, lessThanOrEqualTo(_size.width + hidden + 0.5));
+        expect(at.dx, greaterThanOrEqualTo(-hidden - kAvaWanderPushDepth - 0.5));
+        expect(at.dx + kAvaBubbleSize, lessThanOrEqualTo(_size.width + hidden + kAvaWanderPushDepth + 0.5));
       }
-      expect(_count('wander:float'), greaterThanOrEqualTo(3), reason: '25 с да ≥ 2 давра; $_events');
-      expect(xs.length, greaterThan(20), reason: 'тўхтовсиз юради');
+      expect(_count('wander:jump'), greaterThanOrEqualTo(3), reason: '25 с да ≥ 2 давра; $_events');
+      expect(ys.length, greaterThan(10), reason: 'деворда тепа/паст юради');
+    });
+
+    testWidgets('кафт деворни маҳкам ушлайди: экранда қимирламайди, робот юраётганда', (t) async {
+      await _pump(t);
+      await _until(t, () => _count('wander:wall') == 1);
+      var checked = 0;
+      Offset? prevA, prevB;
+      double? prevY;
+      for (var i = 0; i < 200 && checked < 20; i++) {
+        await t.pump(const Duration(milliseconds: 16));
+        if (_count('wander:jump') > 0) break;
+        final a = t.getTopLeft(find.byKey(const ValueKey('ava_bubble_grip_a')));
+        final b = t.getTopLeft(find.byKey(const ValueKey('ava_bubble_grip_b')));
+        final y = _at(t).dy;
+        if (prevY != null && (y - prevY).abs() > 0.05) {
+          // Иккаласидан бири (ушлагани) жойида — иккинчиси юради.
+          final aStill = (a - prevA!).distance < 0.01;
+          final bStill = (b - prevB!).distance < 0.01;
+          if (aStill != bStill) checked++;
+        }
+        prevA = a;
+        prevB = b;
+        prevY = y;
+      }
+      expect(checked, greaterThanOrEqualTo(20), reason: 'бир кафт маҳкам, иккинчиси юради');
     });
 
     testWidgets('ҳар кадрда фақат қатлам Transform\'и: робот виджети қайта қурилмайди', (t) async {
       await _pump(t);
-      await _until(t, () => _count('wander:edge') == 1);
-      await t.pump(const Duration(milliseconds: 500));
+      await _until(t, () => _count('wander:wall') == 1);
+      await t.pump(const Duration(milliseconds: 300));
       final robot = _robotWidget(t);
       final a = _at(t);
-      for (var i = 0; i < 20; i++) {
+      for (var i = 0; i < 60; i++) {
         await t.pump(const Duration(milliseconds: 50));
       }
       expect(_at(t), isNot(a), reason: 'юраяпти');

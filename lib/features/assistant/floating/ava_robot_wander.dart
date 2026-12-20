@@ -9,47 +9,43 @@ import '../../supermarket/domain/sm_holiday.dart' show HolidayOccasion, nextOcca
 /// Робот 1-босқичи (эга 2026-12-20, «маъқул, роботни биринчи босқичдан бошла»; тасдиқланган намуна
 /// `ava_robot_live.html`) — соф мантиқ (тест учун).
 ///
-/// Бош экранда эркин юриш — ВАҚТ бўйича такрорланадиган давра (эга 2026-12-20, аниқлаштириш: «10 секунд бўлса шу
-/// вақтнинг … ида экран периметри бўйича мўралаб юрсин, қолган … вақт давомида экран бўйлаб сузиб юрсин»; кейин —
-/// «8 с / 2 с», «периметр бўйлаб доим мўралаб»): [kAvaWanderCycle] нинг [kAvaWanderEdgeShare] қисмида робот хавфсиз
-/// оралиқ периметри ([AvaWanderLoop]) бўйлаб ТЎХТОВСИЗ сирпанади ва доим мўралаш ҳолатида: чап/ўнг четда ярим
-/// яширинган ва ичкарига қия; оралиқнинг тепа чегарасида ҳам худди шундай — ярим яширинган (чегара чизиғи ортида,
-/// чизиқдан юқориси чизилмайди) ва бироз қия, пастга қараб (эга 2026-12-20: «тескари осилиш йўқ»); пастки чегарасида —
-/// эгилиб; бурчакларда қиялик силлиқ айланади. Қолган вақтда — экран ичидан бошқа томонга сузиб ўтади (тўлиқ
-/// кўринади). Тепа 120 px ва пастки 150 px (хавфсиз оралиқ) — ўзгармайди.
+/// Бош экранда эркин юриш (эга 2026-12-20, релиз 154: «ўнг ва чап деворларда мўралаб тепа/паст юрса етарли, тепа-паст
+/// юрганида секинроқ ҳаракатлансин ва … қўлларининг деворда ушлаб юргани …, экран устидан чапдан ўнгга (ўнгдан чапга)
+/// сузиб ўтиш тезроқ бўлсин, гўёки сакраб ўтса ҳам майли») — вақт бўйича давра [kAvaWanderCycle]:
+/// * [kAvaWanderWallSeconds] (≈9 с) — ФАҚАТ чап ёки ўнг деворда ([AvaWanderWalls]) секин тепага/пастга юради, мўралаш
+///   ҳолатида (ярим яширинган, ичкарига қия), оралиқ учларида орқага қайтади; иккита кафт деворни навбат билан ушлаб
+///   туради ([avaClimbHands]). Тепа ва пастки томон бўйлаб юриш ЙЎҚ.
+/// * [kAvaWanderJumpSeconds] (≈1 с) — бошқа деворга ёй бўйлаб тез сакраб ўтади (кафтлар йўқ), кейин ўша деворда
+///   давом этади. Тепа 120 px ва пастки 150 px (хавфсиз оралиқ) — ўзгармайди: ёй ҳам оралиқ тепасидан юқорига
+///   чиқмайди.
 
-/// Давра (эга 2026-12-20: «8 с / 2 с»).
+/// Давра.
 const kAvaWanderCycle = Duration(seconds: 10);
 
-/// Даврнинг периметр бўйлаб мўралаш улуши (қолгани — экран устида сузиш).
-const kAvaWanderEdgeShare = 0.8;
+/// Даврнинг деворда юриш улуши (қолгани — бошқа деворга сакраш).
+const kAvaWanderWallShare = 0.9;
 
 double get kAvaWanderCycleSeconds => kAvaWanderCycle.inMicroseconds / 1e6;
 
-/// Периметр қисми (8 с) ва сузиш қисми (2 с), сонияларда.
-double get kAvaWanderEdgeSeconds => kAvaWanderCycleSeconds * kAvaWanderEdgeShare;
-double get kAvaWanderFloatSeconds => kAvaWanderCycleSeconds - kAvaWanderEdgeSeconds;
+/// Деворда юриш (≈9 с) ва сакраш (≈1 с), сонияларда.
+double get kAvaWanderWallSeconds => kAvaWanderCycleSeconds * kAvaWanderWallShare;
+double get kAvaWanderJumpSeconds => kAvaWanderCycleSeconds - kAvaWanderWallSeconds;
 
-/// Периметр бўйлаб тезлик (px/с) — секин сирпаниш.
-const kAvaWanderSpeed = 60.0;
+/// Сакраш ёйининг энг катта баландлиги (px; оралиқ тепасидан юқорига чиқмайди).
+const kAvaWanderJumpArc = 70.0;
 
-/// Дам олиш жойидан периметрга ўтиш ва «четдан чиқиб келиш» ҳаракати.
+/// Кафт деворни ушлаб турган пайтдаги йўл (px): бир кафт шунча ушлайди, кейин иккинчиси.
+const kAvaWanderGripStroke = 16.0;
+
+/// Дам олиш жойидан деворга ўтиш ва «четдан чиқиб келиш» ҳаракати.
 const kAvaWanderEnter = Duration(milliseconds: 600);
 const kAvaWanderMove = Duration(milliseconds: 1200);
 
-/// Чап/ўнг четда роботнинг кўринадиган қисми («ярим яширинган») ва ичкарига қиялиги (намунада 18°).
+/// Деворда роботнинг кўринадиган қисми («ярим яширинган») ва ичкарига қиялиги (намунада 18°).
 const kAvaWanderEdgeVisible = 0.6;
 const kAvaWanderEdgeTilt = math.pi / 10;
 
-/// Оралиқ тепасида — ён четлардагидек ярим яширинган ва бироз қия (эга 2026-12-20: тескари осилиш ЙЎҚ); пастида —
-/// эгилиш (намунадаги `peekB`, −8°).
-const kAvaWanderTopTilt = kAvaWanderEdgeTilt;
-const kAvaWanderBottomTilt = -math.pi / 22.5;
-
-/// Бурчакда қиялик шу масофада (px) силлиқ алмашади.
-const kAvaWanderCorner = 70.0;
-
-enum AvaWanderKind { edgeLeft, edgeRight, edgeTop, edgeBottom, float }
+enum AvaWanderKind { edgeLeft, edgeRight, float }
 
 /// Ҳолат: робот квадратининг чап-юқори нуқтаси (экранда) ва қиялиги (радиан, соат йўналишида).
 class AvaWanderStep {
@@ -59,6 +55,7 @@ class AvaWanderStep {
   final Offset at;
   final double tilt;
 
+  /// Деворда (сакраш эмас).
   bool get edge => kind != AvaWanderKind.float;
 
   @override
@@ -74,15 +71,11 @@ double _wrapAngle(double a) {
 /// Бурчакни энг қисқа йўл билан алмаштириш ([a] → [b], `t` 0…1).
 double avaLerpAngle(double a, double b, double t) => a + _wrapAngle(b - a) * t;
 
-/// Хавфсиз оралиқ периметри — эга 2026-12-20 «робот экраннинг тепа қисмида юрмасин»: ТЕПА ТОМОН ЙЎҚ, «U» йўл:
-/// чап чет (тепадан пастга) → паст (чапдан ўнгга) → ўнг чет (пастдан тепага); учига етганда орқага қайтади
-/// ([wrap] — бориб-келиш). Чап/ўнг — экран четидан ярим чиқиб ([kAvaWanderEdgeVisible]); паст — [lane] пасти (пастки
-/// 150 px дан юқорида); вертикал четлар [laneTop] дан пастда (тепа 120 px га кирмайди). Бош экранда [lane] тепаси —
-/// қидирув остида.
-class AvaWanderLoop {
-  AvaWanderLoop({required this.size, required ({double top, double bottom}) lane, required this.robot, this.margin = 12})
+/// Иккита девор йўлаги: чап ([left], экран четидан ярим чиқиб) ва ўнг ([right]); тик оралиқ — [top]…[bottom]
+/// (хавфсиз оралиқ: тепа 120 px дан, бош экранда — қидирув остидан; пастки 150 px дан юқорида).
+class AvaWanderWalls {
+  AvaWanderWalls({required this.size, required ({double top, double bottom}) lane, required this.robot, this.margin = 12})
       : hidden = (1 - kAvaWanderEdgeVisible) * robot,
-        laneTop = lane.top,
         top = lane.top,
         bottom = math.max(lane.top, lane.bottom);
 
@@ -90,136 +83,205 @@ class AvaWanderLoop {
   final double robot;
   final double margin;
   final double hidden;
-
-  /// Хавфсиз оралиқ тепаси (кесиш чизиғи).
-  final double laneTop;
-
-  /// Вертикал четларнинг тепаси (= [laneTop]; тепа томон йўқ).
   final double top;
   final double bottom;
 
+  /// Хавфсиз оралиқ тепаси (кесиш чизиғи).
+  double get laneTop => top;
   double get left => -hidden;
   double get right => size.width - robot + hidden;
-  double get _w => right - left;
-  double get _h => bottom - top;
-
-  /// «U» йўл узунлиги: чап + паст + ўнг.
-  double get length => 2 * _h + _w;
-
-  /// Бориб-келиш: `d` ни [0, length] га келтиради (учига етгач орқага қайтади, тепадан ўтмайди).
-  double wrap(double d) {
-    final l = length;
-    if (l <= 0) return 0;
-    final p = 2 * l;
-    var x = d % p;
-    if (x < 0) x += p;
-    return x > l ? p - x : x;
-  }
-
-  static const _tilts = [kAvaWanderEdgeTilt, kAvaWanderBottomTilt, -kAvaWanderEdgeTilt];
-  static const _kinds = [AvaWanderKind.edgeLeft, AvaWanderKind.edgeBottom, AvaWanderKind.edgeRight];
-
-  /// Йўлдаги [d] нуқта: жой, қиялик (бурчакда силлиқ) ва томон.
-  AvaWanderStep point(double d) {
-    final w = _w, h = _h;
-    final x = wrap(d);
-    final int side;
-    final double u, len;
-    final Offset at;
-    if (x < h) {
-      side = 0;
-      u = x;
-      len = h;
-      at = Offset(left, top + x);
-    } else if (x < h + w) {
-      side = 1;
-      u = x - h;
-      len = w;
-      at = Offset(left + u, bottom);
-    } else {
-      side = 2;
-      u = math.min(x - h - w, h);
-      len = h;
-      at = Offset(right, bottom - u);
-    }
-    final base = _tilts[side];
-    final cz = math.min(kAvaWanderCorner, len / 2);
-    var tilt = base;
-    // Бурчак фақат чап↔паст ва паст↔ўнг орасида; «U» нинг тепа учларида қўшни томон йўқ.
-    if (cz > 0 && u < cz && side > 0) {
-      tilt = avaLerpAngle(_tilts[side - 1], base, 0.5 + 0.5 * u / cz);
-    } else if (cz > 0 && len - u < cz && side < 2) {
-      tilt = avaLerpAngle(_tilts[side + 1], base, 0.5 + 0.5 * (len - u) / cz);
-    }
-    return AvaWanderStep(_kinds[side], at, tilt);
-  }
-
-  /// [p] (робот чап-юқори нуқтаси) га энг яқин йўл нуқтасининг масофаси.
-  double nearest(Offset p) {
-    final x = p.dx.clamp(left, right).toDouble();
-    final y = p.dy.clamp(top, bottom).toDouble();
-    final dLeft = x - left, dBottom = bottom - y, dRight = right - x;
-    final m = [dLeft, dBottom, dRight].reduce(math.min);
-    if (m == dLeft) return y - top;
-    if (m == dBottom) return _h + (x - left);
-    return _h + _w + (bottom - y);
-  }
+  double get span => bottom - top;
 }
 
-/// Битта давра режаси: периметрда [start] дан [dir] йўналишда сирпаниш, кейин [control] орқали [floatTo] га сузиш.
+/// Деворда битта бўлак: [t0]…[t1] сонияда баландлик [y0] → [y1] (силлиқ бошланиб, силлиқ тўхтайди); `y0 == y1` —
+/// тўхтаб, иккала кафт билан ушлаб туради.
+class AvaClimbSeg {
+  const AvaClimbSeg(this.t0, this.t1, this.y0, this.y1);
+
+  final double t0;
+  final double t1;
+  final double y0;
+  final double y1;
+
+  bool get pause => y0 == y1;
+}
+
+/// Битта давра (эга 2026-12-20, «жонли қаҳрамон»): [rightWall] деворда тасодифий бўлаклар ([segs]: турли масофа,
+/// йўналиш, тезлик ва тўхташлар), кейин [takeoffY] дан қўллар билан итарилиб, бошқа деворнинг [jumpToY] баландлигига
+/// енгил ёй бўйлаб учиб, деворни ушлаб юмшоқ тўхтайди.
 class AvaWanderCycle {
   const AvaWanderCycle({
-    required this.loop,
-    required this.start,
-    required this.dir,
-    required this.floatTo,
-    required this.control,
+    required this.walls,
+    required this.rightWall,
+    required this.segs,
+    required this.jumpToY,
   });
 
-  final AvaWanderLoop loop;
-  final double start;
-  final int dir;
-  final double floatTo;
-  final Offset control;
+  final AvaWanderWalls walls;
+  final bool rightWall;
+  final List<AvaClimbSeg> segs;
+  final double jumpToY;
 
-  /// Периметр қисми охиридаги масофа (сузиш шу ердан бошланади).
-  double get edgeEnd => start + dir * kAvaWanderSpeed * kAvaWanderEdgeSeconds;
+  double get startY => segs.first.y0;
+  double get takeoffY => segs.last.y1;
 }
 
-/// Янги давра: йўналиш тасодифий; сузиш — периметрнинг қарама-қаршироқ томонига (35–65 % узоқда), экран ичидаги
-/// тасодифий нуқта орқали (хавфсиз оралиқ ичида).
-AvaWanderCycle avaWanderCycle(math.Random rng, AvaWanderLoop loop, {required double start}) {
-  final dir = rng.nextBool() ? 1 : -1;
-  final end = start + dir * kAvaWanderSpeed * kAvaWanderEdgeSeconds;
-  // «U» йўлда (бориб-келиш) масофа қўшиш акс этиб яқин жойга қайтиши мумкин — шунинг учун йўл бўйлаб
-  // 35–65 % олдинга, айланма тарзда (0…length ичида) танланади: ҳар доим бошқа жой.
-  final l = loop.length;
-  final e = loop.wrap(end);
-  final floatTo = l <= 0 ? 0.0 : (e + l * (0.35 + 0.3 * rng.nextDouble())) % l;
-  final xMin = loop.margin;
-  final xMax = math.max(xMin, loop.size.width - loop.margin - loop.robot);
-  final control = Offset(
-    xMin + rng.nextDouble() * (xMax - xMin),
-    loop.laneTop + rng.nextDouble() * (loop.bottom - loop.laneTop),
+/// Деворда ҳаракат тезлиги оралиғи (px/с) — секин, ҳар бўлакда тасодифий.
+const kAvaWanderClimbSpeedMin = 26.0;
+const kAvaWanderClimbSpeedMax = 42.0;
+
+/// Бир бўлакдаги масофа (px) ва тўхташ (с) оралиқлари.
+const kAvaWanderClimbMin = 24.0;
+const kAvaWanderClimbMax = 130.0;
+const kAvaWanderPauseMin = 0.3;
+const kAvaWanderPauseMax = 1.0;
+
+/// Сакраш ичида: итарилиш (0…15 %), учиш (15…85 %), қўнганда ушлаб юмшоқ тўхташ (85…100 %).
+const kAvaWanderPushShare = 0.15;
+const kAvaWanderLandShare = 0.15;
+
+/// Итарилишда деворга босилиш ва қўнганда деворга кириб-қайтиш (px).
+const kAvaWanderPushDepth = 6.0;
+const kAvaWanderLandOvershoot = 6.0;
+
+/// Янги давра: [rightWall] деворда [startY] дан тасодифий бўлаклар (масофа, йўналиш, тезлик, тўхташ — ҳар сафар
+/// бошқача), сакраш — бошқа деворнинг тасодифий баландлигига (ҳаммаси хавфсиз оралиқ ичида).
+AvaWanderCycle avaWanderCycle(math.Random rng, AvaWanderWalls walls, {required bool rightWall, required double startY}) {
+  final wall = kAvaWanderWallSeconds;
+  final segs = <AvaClimbSeg>[];
+  var t = 0.0;
+  var y = startY.clamp(walls.top, walls.bottom).toDouble();
+  var dir = rng.nextBool() ? 1.0 : -1.0;
+  double lerp(double a, double b, double r) => a + (b - a) * r;
+  while (t < wall - 1e-9) {
+    // Ҳаракат: тасодифий масофа ва тезлик; оралиқ четида — орқага.
+    final dist = lerp(kAvaWanderClimbMin, kAvaWanderClimbMax, rng.nextDouble());
+    final speed = lerp(kAvaWanderClimbSpeedMin, kAvaWanderClimbSpeedMax, rng.nextDouble());
+    var target = (y + dir * dist).clamp(walls.top, walls.bottom).toDouble();
+    if ((target - y).abs() < kAvaWanderClimbMin / 2) {
+      dir = -dir;
+      target = (y + dir * dist).clamp(walls.top, walls.bottom).toDouble();
+    }
+    final need = (target - y).abs() / speed;
+    if (need > 1e-6) {
+      final dur = math.min(need, wall - t);
+      final y1 = y + (target - y) * (dur / need);
+      segs.add(AvaClimbSeg(t, t + dur, y, y1));
+      t += dur;
+      y = y1;
+    }
+    if (t >= wall - 1e-9) break;
+    // Тўхташ: иккала кафт билан ушлаб туради.
+    final p = math.min(lerp(kAvaWanderPauseMin, kAvaWanderPauseMax, rng.nextDouble()), wall - t);
+    segs.add(AvaClimbSeg(t, t + p, y, y));
+    t += p;
+    if (rng.nextDouble() < 0.4) dir = -dir;
+  }
+  if (segs.isEmpty) segs.add(AvaClimbSeg(0, wall, y, y));
+  return AvaWanderCycle(
+    walls: walls,
+    rightWall: rightWall,
+    segs: List.unmodifiable(segs),
+    jumpToY: walls.top + rng.nextDouble() * walls.span,
   );
-  return AvaWanderCycle(loop: loop, start: loop.wrap(start), dir: dir, floatTo: floatTo, control: control);
 }
 
 double _ease(double t) => (1 - math.cos(math.pi * t.clamp(0.0, 1.0))) / 2;
 
-/// Давранинг [seconds] пайтидаги ҳолати: 0…8 с — периметрда (доим мўралаб), 8…10 с — сузиш (силлиқ, тўлиқ кўринади).
-/// Давра охирида робот кейинги давра бошида ([AvaWanderCycle.floatTo]) туради — ҳаракат узилмайди.
+double _easeOut(double t) {
+  final u = 1 - t.clamp(0.0, 1.0);
+  return 1 - u * u;
+}
+
+/// Деворда [seconds] пайтидаги баландлик (бўлаклар бўйича, силлиқ).
+double avaClimbY(AvaWanderCycle c, double seconds) {
+  for (final s in c.segs) {
+    if (seconds <= s.t1) {
+      if (s.pause || s.t1 <= s.t0) return s.y0;
+      return s.y0 + (s.y1 - s.y0) * _ease((seconds - s.t0) / (s.t1 - s.t0));
+    }
+  }
+  return c.takeoffY;
+}
+
+/// Давранинг [seconds] пайтидаги ҳолати: деворда (мўралаб, бўлаклар бўйича) → итарилиш → ёй бўйлаб учиш (тўлиқ
+/// кўринади) → бошқа деворни ушлаб юмшоқ тўхташ. Давра охирида робот кейинги давра бошида — ҳаракат узилмайди.
 AvaWanderStep avaWanderPose(AvaWanderCycle c, double seconds) {
   final s = seconds.clamp(0.0, kAvaWanderCycleSeconds).toDouble();
-  final edge = kAvaWanderEdgeSeconds;
-  if (s < edge) return c.loop.point(c.start + c.dir * kAvaWanderSpeed * s);
-  final k = _ease((s - edge) / kAvaWanderFloatSeconds);
-  final a = c.loop.point(c.edgeEnd);
-  final b = c.loop.point(c.floatTo);
-  final m = 1 - k;
-  final at = a.at * (m * m) + c.control * (2 * m * k) + b.at * (k * k);
-  final tilt = k < 0.5 ? avaLerpAngle(a.tilt, 0, k * 2) : avaLerpAngle(0, b.tilt, (k - 0.5) * 2);
-  return AvaWanderStep(AvaWanderKind.float, at, tilt);
+  final w = c.walls;
+  final wall = kAvaWanderWallSeconds;
+  final fromX = c.rightWall ? w.right : w.left;
+  final toX = c.rightWall ? w.left : w.right;
+  final fromTilt = c.rightWall ? -kAvaWanderEdgeTilt : kAvaWanderEdgeTilt;
+  final toTilt = -fromTilt;
+  final fromKind = c.rightWall ? AvaWanderKind.edgeRight : AvaWanderKind.edgeLeft;
+  final toKind = c.rightWall ? AvaWanderKind.edgeLeft : AvaWanderKind.edgeRight;
+  // Девор томони: чап девор — экраннинг чапи (−1), ўнг — ўнги (+1).
+  final fromSide = c.rightWall ? 1.0 : -1.0;
+  if (s < wall) return AvaWanderStep(fromKind, Offset(fromX, avaClimbY(c, s)), fromTilt);
+  final j = (s - wall) / kAvaWanderJumpSeconds;
+  final y0 = c.takeoffY;
+  if (j < kAvaWanderPushShare) {
+    // Итарилиш: қўллар билан деворга босилиб, ундан итарилади.
+    final u = j / kAvaWanderPushShare;
+    return AvaWanderStep(fromKind, Offset(fromX + fromSide * kAvaWanderPushDepth * math.sin(math.pi * u), y0), fromTilt);
+  }
+  final landAt = 1 - kAvaWanderLandShare;
+  final overX = toX - fromSide * kAvaWanderLandOvershoot;
+  if (j < landAt) {
+    // Учиш: тез бошланиб, деворга яқинлашганда секинлашади; ёй хавфсиз оралиқ тепасидан юқорига чиқмайди.
+    final k = _easeOut((j - kAvaWanderPushShare) / (landAt - kAvaWanderPushShare));
+    final arc = math.max(0.0, math.min(kAvaWanderJumpArc, math.min(y0, c.jumpToY) - w.top));
+    final at = Offset(fromX + (overX - fromX) * k, y0 + (c.jumpToY - y0) * k - arc * 4 * k * (1 - k));
+    final tilt = k < 0.5 ? avaLerpAngle(fromTilt, 0, k * 2) : avaLerpAngle(0, toTilt, (k - 0.5) * 2);
+    return AvaWanderStep(AvaWanderKind.float, at, tilt);
+  }
+  // Қўниш: деворни ушлаб, бироз кириб юмшоқ тўхтайди.
+  final u = _easeOut((j - landAt) / kAvaWanderLandShare);
+  return AvaWanderStep(toKind, Offset(overX + (toX - overX) * u, c.jumpToY), toTilt);
+}
+
+/// Сакраш ичидаги қисм: итарилиш / учиш / қўниш (деворда — `null`).
+enum AvaJumpPhase { push, flight, land }
+
+AvaJumpPhase? avaJumpPhase(double seconds) {
+  if (seconds < kAvaWanderWallSeconds) return null;
+  final j = (seconds - kAvaWanderWallSeconds) / kAvaWanderJumpSeconds;
+  if (j < kAvaWanderPushShare) return AvaJumpPhase.push;
+  if (j < 1 - kAvaWanderLandShare) return AvaJumpPhase.flight;
+  return AvaJumpPhase.land;
+}
+
+/// Деворда кафтлар (эга 2026-12-20: «бир қўл деворни маҳкам ушлайди, иккинчиси янги жойга ўтади; кейин алмашади»):
+/// иккита кафтнинг робот марказига нисбатан тик силжиши (px) — робот баландлиги [y] бўйича учбурчак тўлқин. Ушлаб
+/// турган кафт ЭКРАНДА қимирламайди (`y + rel` ўзгармас — робот ундан ўтиб кетади), иккинчиси янги жойга узатилади;
+/// йўналиш ўзгарса ва тўхтаганда ҳам узилмайди.
+({double a, double b}) avaClimbHands(double y) {
+  const l = kAvaWanderGripStroke;
+  double rel(double phase) {
+    final f = phase - phase.floorToDouble();
+    return f < 0.5 ? l / 2 - 2 * l * f : -l / 2 + 2 * l * (f - 0.5);
+  }
+
+  final phase = y / (2 * l);
+  return (a: rel(phase), b: rel(phase + 0.5));
+}
+
+/// [y] баландликда қайси кафт деворни ушлаб турибди: `true` — биринчиси (a), `false` — иккинчиси (b).
+bool avaClimbGripA(double y) {
+  final phase = y / (2 * kAvaWanderGripStroke);
+  return phase - phase.floorToDouble() < 0.5;
+}
+
+/// Давранинг [seconds] пайтидаги кафтлар ва қайси деворда: деворда юришда, итарилишда (кетаётган девор) ва қўнишда
+/// (келган девор); учишда — `null` (кафтлар йўқ).
+({double a, double b, bool rightWall})? avaClimbHandsAt(AvaWanderCycle c, double seconds) {
+  final ph = avaJumpPhase(seconds);
+  if (ph == AvaJumpPhase.flight) return null;
+  final pose = avaWanderPose(c, seconds);
+  final h = avaClimbHands(pose.at.dy);
+  final right = ph == AvaJumpPhase.land ? !c.rightWall : c.rightWall;
+  return (a: h.a, b: h.b, rightWall: right);
 }
 
 /// «Четдан чиқиб келиш» (бош экранга қайтганда): робот ўз томонидаги экран четидан ярим чиқиб, қия ([from]) —

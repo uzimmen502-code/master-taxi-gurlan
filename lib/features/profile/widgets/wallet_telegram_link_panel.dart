@@ -1,11 +1,9 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../core/l10n/l10n_extension.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/utils/formatters.dart' show canonicalPhoneId;
 import '../../../core/utils/telegram_link_code.dart';
 import '../../../core/utils/user_error.dart';
 import 'wallet_amount_sheet.dart';
@@ -13,9 +11,10 @@ import 'wallet_amount_sheet.dart';
 /// Telegram бот орқали ҳамён тўлдириш — БИТТА тугма «Ҳамённи тўлдириш» (эга 2026-12-20, батч 153 6-банд: аввалги
 /// «Қайта боғлаш» иккинчи тугмаси олиб ташланди — фойдаланувчи икки тугма орасида танламайди).
 ///
-/// Босилганда: сумма → боғланиш ФАОЛ бўлса ([telegramLinkActive]: `telegram_links/{telegramId}` `status == active`
-/// ва шу телефонники) — тўғридан-тўғри бот тўлдириш ҳаволаси; боғланмаган, бекор қилинган ёки текшириб бўлмаган
-/// бўлса — аввал ўзи қайта боғлайди (мавжуд `createTelegramLinkCode`), кейин бот. Пул оқими ва сервер ўзгармаган.
+/// Босилганда: сумма → ҲАР САФАР янги боғлаш коди (мавжуд `createTelegramLinkCode`, сумма билан —
+/// `pendingTopUpAmount`) ва ўша `link_<код>` ҳаволаси: бот қайси Telegram аккаунтдан очилса ҳам ҳамённи шунга
+/// боғлайди ва дарҳол шу суммага тўлдириш сўровини очади (эга 2026-12-20 «қайта боғланиш сўралиши тайин»;
+/// бот тузатиши `fix/wallet-bot-state`: код ҳеч қачон сумма деб ўқилмайди, такрор — идемпотент). Пул оқими ўзгармаган.
 ///
 /// [enabled] `false` бўлса (бот ўчиқ ёки депозит картаси созланмаган — қаранг
 /// `getWalletTopUpStatus`) тугма ўчиқ: фойдаланувчи ботга боришдан олдин
@@ -30,12 +29,8 @@ class WalletTelegramLinkPanel extends StatefulWidget {
     this.maxAmount = 0,
     this.pickAmount,
     this.openUrl,
-    this.linkActive,
     this.requestLink,
   });
-
-  /// Тест учун: боғланиш фаолми (сукут — [telegramLinkActive]).
-  final Future<bool> Function(String telegramId)? linkActive;
 
   /// Тест учун: боғлаш коди сўрови (сукут — [requestTelegramLinkCode]).
   final Future<TelegramLinkCode> Function(int? amount)? requestLink;
@@ -63,51 +58,23 @@ class WalletTelegramLinkPanel extends StatefulWidget {
 }
 
 class _WalletTelegramLinkPanelState extends State<WalletTelegramLinkPanel> {
-  /// Prod bot (setup doc). API javob берса шу ўрнига ёзилади.
-  static const _fallbackBotUsername = 'AvaZonaWalletBot';
-
   bool _busy = false;
   String? _code;
   String? _botUsername;
   bool _notOpened = false;
 
-  String get _resolvedBotUsername {
-    final u = (_botUsername ?? '').trim();
-    return u.isNotEmpty ? u : _fallbackBotUsername;
-  }
-
-  /// «Ҳамённи тўлдириш»: аввал сумма танланади; боғланиш фаол бўлса — бот шу сумма билан очилади, акс ҳолда аввал
-  /// ўзи қайта боғлайди ([_linkAndOpen]).
+  /// «Ҳамённи тўлдириш»: аввал сумма танланади, кейин ҲАР САФАР қайта боғлаш ва бот ([_linkAndOpen]).
   Future<void> _topUp() async {
     if (_busy) return;
     final amount = await (widget.pickAmount ?? _defaultPick)(
         context, widget.suggestedAmount, widget.maxAmount);
     // Варақ ёпилган (бекор қилинган) — бот очилмайди.
     if (amount == null || !mounted) return;
-    final tgId = _lastTelegramId;
-    if (tgId.isNotEmpty) {
-      setState(() {
-        _busy = true;
-        _notOpened = false;
-      });
-      final active = await (widget.linkActive ?? (id) => telegramLinkActive(id, phone: widget.phone))(tgId);
-      if (!mounted) return;
-      setState(() => _busy = false);
-      if (active) {
-        final opened = await _openUrl(walletBotDepositUrl(_resolvedBotUsername, amount));
-        if (mounted && !opened) setState(() => _notOpened = true);
-        return;
-      }
-      debugPrint('[WalletTopUp] WALLET_TG_RELINK_AUTO');
-    }
     await _linkAndOpen(amount: amount);
   }
 
   static Future<int?> _defaultPick(BuildContext context, int? suggested, int max) =>
       showWalletAmountSheet(context, suggested: suggested, max: max);
-
-  /// Охирги кўрилган ҳолат: боғланган Telegram ID (`users/{uid}.telegramId`; бўш — боғланмаган; build'да ёзилади).
-  String _lastTelegramId = '';
 
   Future<void> _linkAndOpen({int? amount}) async {
     setState(() {
@@ -162,7 +129,6 @@ class _WalletTelegramLinkPanelState extends State<WalletTelegramLinkPanel> {
             final tgUser =
                 (data?['telegramUsername'] ?? '').toString().trim();
             final linked = telegramId.isNotEmpty;
-            _lastTelegramId = telegramId;
 
             if (linked) {
               return _linkedBody(context, tgUser);
@@ -295,35 +261,4 @@ class _WalletTelegramLinkPanelState extends State<WalletTelegramLinkPanel> {
           ],
         ],
       ];
-}
-
-/// Ҳамённинг Telegram боғланиши ФАОЛми (эга 2026-12-20): `telegram_links/{telegramId}` — `status == 'active'` ва
-/// `uid` шу телефонники. Ҳужжат йўқ, бекор қилинган (`revoked`), бошқа ҳамёники, вақт тугади ёки рухсат/тармоқ хатоси —
-/// `false` (хавфсиз томон: тугма ўзи қайта боғлайди). Rules: эгаси ўз боғланишини ўқий олади (`telegram_links`
-/// `read`). Фақат «Ҳамённи тўлдириш» босилганда — 1 ўқиш.
-Future<bool> telegramLinkActive(
-  String telegramId, {
-  required String phone,
-  FirebaseFirestore? db,
-  Duration timeout = const Duration(seconds: 6),
-}) async {
-  if (telegramId.trim().isEmpty) return false;
-  try {
-    final snap = await (db ?? FirebaseFirestore.instance)
-        .collection('telegram_links')
-        .doc(telegramId.trim())
-        .get()
-        .timeout(timeout);
-    return telegramLinkDocActive(snap.data(), phone: phone);
-  } catch (e) {
-    debugPrint('[WalletTopUp] WALLET_TG_LINK_CHECK_FAILED: $e');
-    return false;
-  }
-}
-
-/// `telegram_links/{id}` ҳужжати шу телефон учун фаолми (соф — тест учун).
-bool telegramLinkDocActive(Map<String, dynamic>? d, {required String phone}) {
-  if (d == null) return false;
-  final me = canonicalPhoneId(phone);
-  return d['status'] == 'active' && me.isNotEmpty && canonicalPhoneId('${d['uid'] ?? ''}') == me;
 }
